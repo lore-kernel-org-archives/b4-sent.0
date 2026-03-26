@@ -1,34 +1,73 @@
-From: Dickson Wu <dickson.wu@certik.com>
-Date: Fri, 11 Dec 2026 22:15:46 +0000
-Message-Id: <20261211-jammy-2026-43067-v1-0-32fa65b295c0@certik.com>
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-X-B4-Tracking: v=1; b=H4sIABJ2HGsC/yWMQQ6DIBBFr2Jm3UkAicRepekCcFoxFRpGmxrj3
- YV2+V7+fzsw5UAM12aHTJ/AIcUC8tKAH218EoahMCihOqmkxMnO84YVUbeiMyh6pU3bO6GFgXJ
- 7Z3qE7y95u/+ZVzeRX2qnLpxlQpdt9GNVTHFYUnph9XAcJ5sO7hqUAAAA
-X-Change-ID: 20261211-jammy-2026-43067-0924739b0407
-Subject: [SRU][Jammy][PATCH 0/1] CVE-2026-43067
+Message-Id: <20261211-jammy-2026-43067-v1-1-32fa65b295c0@certik.com>
+References: <20261211-jammy-2026-43067-v1-0-32fa65b295c0@certik.com>
+In-Reply-To: <20261211-jammy-2026-43067-v1-0-32fa65b295c0@certik.com>
+From: Dickson Wu <dickson.wu@certik.com>
+Date: Thu, 26 Mar 2026 00:58:34 -0400
+Subject: [SRU][Jammy][PATCH 1/1] ext4: handle wraparound when searching for
+ blocks for indirect mapped blocks
 To: kernel-team@lists.ubuntu.com
 X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1797027346; l=938;
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1797027346; l=3012;
  i=dickson.wu@certik.com; s=dickson-b4; h=from:subject:message-id;
- bh=HMDs4sVM9qwhB4hetYOHrbCdCNpOh5X5kGYFlhzj0jA=;
- b=w66dBjtngubQTSXzNvtRA8xjVEg6WV0tmX/5G41z6Dw2qeN43LeniEOajJGMR02dV5P11zaC8
- TXGEIU3ljaTCiQZyhXUS4c04uiet9iY+e+MJlTNGWnO0kQRnRQnEHFb
+ bh=88UWmzqNmOWdiAw7IMTotgIO6zzLb8PFMdCOM20iYHw=;
+ b=C4Fwkn+WJfTYdCuwqevgk2IwoFaKhVrUc8JKTorOjRKj81qIlzr45f3mUaCdvsmHgATXkwuHo
+ SM97HyJ0ffKCtQt8ZIDfg32+nf1QfGIqFsWjEMg1uWvh60LBZeC8o+/
 X-Developer-Key: i=dickson.wu@certik.com; a=ed25519;
  pk=fxH7FS4FdojeJSGLJzgKdfO51Rvr4EW30yinj2mc1vg=
 X-Endpoint-Received: by B4 Relay for dickson.wu@certik.com/dickson-b4 with auth_id=1647
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-[Impact]
-The ext4 allocator can start its group search beyond the allocation group
-limit for an indirect-mapped file.
+From: Theodore Ts'o <tytso@mit.edu>
 
-[Fix]
-Apply the upstream wraparound guard to the inline group search in Jammy.
+Commit 4865c768b563 ("ext4: always allocate blocks only from groups
+inode can use") restricts what blocks will be allocated for indirect
+block based files to block numbers that fit within 32-bit block
+numbers.
 
-[Test Plan]
+However, when using a review bot running on the latest Gemini LLM to
+check this commit when backporting into an LTS based kernel, it raised
+this concern:
+
+   If ac->ac_g_ex.fe_group is >= ngroups (for instance, if the goal
+   group was populated via stream allocation from s_mb_last_groups),
+   then start will be >= ngroups.
+
+   Does this allow allocating blocks beyond the 32-bit limit for
+   indirect block mapped files? The commit message mentions that
+   ext4_mb_scan_groups_linear() takes care to not select unsupported
+   groups. However, its loop uses group = *start, and the very first
+   iteration will call ext4_mb_scan_group() with this unsupported
+   group because next_linear_group() is only called at the end of the
+   iteration.
+
+After reviewing the code paths involved and considering the LLM
+review, I determined that this can happen when there is a file system
+where some files/directories are extent-mapped and others are
+indirect-block mapped.  To address this, add a safety clamp in
+ext4_mb_scan_groups().
+
+Fixes: 4865c768b563 ("ext4: always allocate blocks only from groups inode can use")
+Cc: Jan Kara <jack@suse.cz>
+Reviewed-by: Baokun Li <libaokun@linux.alibaba.com>
+Reviewed-by: Jan Kara <jack@suse.cz>
+Signed-off-by: Theodore Ts'o <tytso@mit.edu>
+Link: https://patch.msgid.link/20260326045834.1175822-1-tytso@mit.edu
+Signed-off-by: Theodore Ts'o <tytso@mit.edu>
+Cc: stable@kernel.org
+
+(backported from commit bb81702370fad22c06ca12b6e1648754dbc37e0f)
+[dickson: Jammy keeps the group scan inline and uses group as its starting index.]
+
+CVE-2026-43067
+Signed-off-by: Dickson Wu <dickson.wu@certik.com>
+
+---
+Jammy keeps the group scan inline and uses group as its starting index.
+
+Tested on 29d6deffc4ca6f73143cae15da680259895be0d6:
 Both kernels built fs/ext4/mballoc.o with W=1 and matching diagnostics,
 built bzImage and booted under KVM. Both passed ext4_inode_test. A
 separate guest run mounted an ext4 filesystem without extents or
@@ -36,15 +75,23 @@ separate guest run mounted an ext4 filesystem without extents or
 verified the file. The high-group wraparound case was outside runtime
 coverage.
 
-[Where problems could occur]
-Watch allocation near group boundaries, including free-space search and
-group prefetch behavior.
-
----
-Theodore Ts'o (1):
-      ext4: handle wraparound when searching for blocks for indirect mapped blocks
+The backport and the test runs were prepared with AI coding tools
+(OpenAI Codex agents, with review by Claude). I went over the result
+before signing off.
 
  fs/ext4/mballoc.c | 2 ++
  1 file changed, 2 insertions(+)
----
-base-commit: 29d6deffc4ca6f73143cae15da680259895be0d6
+
+diff --git a/fs/ext4/mballoc.c b/fs/ext4/mballoc.c
+index 82a9121826ea..f6f9959f3e75 100644
+--- a/fs/ext4/mballoc.c
++++ b/fs/ext4/mballoc.c
+@@ -2777,6 +2777,8 @@
+ 		 * from the goal value specified
+ 		 */
+ 		group = ac->ac_g_ex.fe_group;
++		if (group >= ngroups)
++			group = 0;
+ 		ac->ac_last_optimal_group = group;
+ 		ac->ac_groups_linear_remaining = sbi->s_mb_max_linear_groups;
+ 		prefetch_grp = group;
