@@ -1,10 +1,11 @@
 From: Rajan Yadav <rajanyadav0307@gmail.com>
-Date: Sat, 28 Nov 2026 17:32:56 -0600
-Subject: [PATCH v2 2/4] dt-bindings: arm: sunxi: Add KickPi K5C
+Date: Sat, 28 Nov 2026 17:32:57 -0600
+Subject: [PATCH v2 3/4] arm64: dts: allwinner: a100: Add I2C3 pins on
+ PH12/PH13
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261128-k5c-dt-v1-v2-2-eac2647049cd@gmail.com>
+Message-Id: <20261128-k5c-dt-v1-v2-3-eac2647049cd@gmail.com>
 References: <20261128-k5c-dt-v1-v2-0-eac2647049cd@gmail.com>
 In-Reply-To: <20261128-k5c-dt-v1-v2-0-eac2647049cd@gmail.com>
 To: Rob Herring <robh@kernel.org>, Krzysztof Kozlowski <krzk+dt@kernel.org>, 
@@ -17,50 +18,54 @@ Cc: devicetree@vger.kernel.org, linux-kernel@vger.kernel.org,
  Paul Kocialkowski <paulk@sys-base.io>, 
  Rajan Yadav <rajanyadav0307@gmail.com>
 X-Mailer: b4 0.15.2
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1795908775; l=1206;
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1795908775; l=1346;
  i=rajanyadav0307@gmail.com; s=20261103; h=from:subject:message-id;
- bh=URv5cj4OXEjTgq7mQVOobiIz+ANbpqloXfreM/pbqHs=;
- b=64MjMjUO7oZ+EvwtdmkupIUDipCdal91Ier8pWg11eIy+82cKChwRGbXwUUlPMmrKWtLdA4ZN
- SOuiSy+BFB9AwQIkjTaaCIrjXKEVwdhB2lMaXCL9n0NpsqRdOP8tw8W
+ bh=Wj2ZhrXUK+Nov7yo3N6SjKe8vDCkbkMgQ946xvMDykQ=;
+ b=IHjeE9mMSb3KGUZGhk6bSlF6vDWTyJkGtn6xmCHiVfQl9ripKn4t+DpR9krG+atJlAdhUMVjO
+ +i+2t2R2ZN4A7PQdQuPF/iFh3q4IEhW2Ctr12sGPh36D0kGXDNMuVeE
 X-Developer-Key: i=rajanyadav0307@gmail.com; a=ed25519;
  pk=4ZPeiP5qrv2b44q/Obxi2koUS70Q6npbttJnpUoTlgg=
 X-Endpoint-Received: by B4 Relay for rajanyadav0307@gmail.com/20261103 with auth_id=1391
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-KickPi K5C is a Single Board Computer with Allwinner A133 SoC.
-Add its compatible.
+Add pin setting for I2C3 on PH12 & PH13.
+The KickPi K5C's RTC (Real Time Clock) is wired to PH12 & PH13.
+"/omit-if-no-ref/" keeps the setting only in boards that use it.
 
+Reviewed-by: Andre Przywara <andre.przywara@arm.com>
 Signed-off-by: Rajan Yadav <rajanyadav0307@gmail.com>
 ---
 Changes in v2:
-- rebased on next-20261127
-- moved AI note from commit message below "---" line
+- rebased on next-20261127; no code changes
+- moved AI note below "---" line
+- added Andre's Reviewed-by
 
-Anthropic's Claude Code (Opus 5.5) added the 5 YAML lines in v1.
-For v2 it rebased the patch onto next-20261127 and ran checkpatch,
-dt_binding_check and dtbs_check.
+Anthropic's Claude Code (Opus 5.5) added the 6 lines in v1.
+For v2 it rebased the patch onto next-20261127;
+ran dtbs_check, a W=1 build and checkpatch.
 I reviewed the code line by line, ensuring correctness and purpose
 of change.
 ---
- Documentation/devicetree/bindings/arm/sunxi.yaml | 5 +++++
- 1 file changed, 5 insertions(+)
+ arch/arm64/boot/dts/allwinner/sun50i-a100.dtsi | 6 ++++++
+ 1 file changed, 6 insertions(+)
 
-diff --git a/Documentation/devicetree/bindings/arm/sunxi.yaml b/Documentation/devicetree/bindings/arm/sunxi.yaml
-index 7da84e2de748..b21205f327ff 100644
---- a/Documentation/devicetree/bindings/arm/sunxi.yaml
-+++ b/Documentation/devicetree/bindings/arm/sunxi.yaml
-@@ -405,6 +405,11 @@ properties:
-           - const: jesurun,q5
-           - const: allwinner,sun4i-a10
+diff --git a/arch/arm64/boot/dts/allwinner/sun50i-a100.dtsi b/arch/arm64/boot/dts/allwinner/sun50i-a100.dtsi
+index fce91dc2c280..3b53d64f25ee 100644
+--- a/arch/arm64/boot/dts/allwinner/sun50i-a100.dtsi
++++ b/arch/arm64/boot/dts/allwinner/sun50i-a100.dtsi
+@@ -215,6 +215,12 @@ pio: pinctrl@300b000 {
+ 			interrupt-controller;
+ 			#interrupt-cells = <3>;
  
-+      - description: KickPi K5C
-+        items:
-+          - const: kickpi,k5c
-+          - const: allwinner,sun50i-a133
++			/omit-if-no-ref/
++			i2c3_ph_pins: i2c3-ph-pins {
++				pins = "PH12", "PH13";
++				function = "i2c3";
++			};
 +
-       - description: Lamobo R1
-         items:
-           - const: lamobo,lamobo-r1
+ 			mmc0_pins: mmc0-pins {
+ 				pins = "PF0", "PF1", "PF2", "PF3",
+ 				       "PF4", "PF5";
 
 -- 
 2.34.1
