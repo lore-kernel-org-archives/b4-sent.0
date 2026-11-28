@@ -1,14 +1,15 @@
 From: TAKANO Mitsuhiro <takano32@gmail.com>
-Date: Sat, 28 Nov 2026 23:05:37 +0000
-Subject: [PATCH] scsi: be2iscsi: fix NULL pointer dereference in
+Date: Sat, 28 Nov 2026 23:17:25 +0000
+Subject: [PATCH v2] scsi: be2iscsi: fix NULL pointer dereference in
  beiscsi_alloc_mem() error path
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261128-b4-scsi-be2iscsi-null-mem-array-v1-1-82c66b29ab81@gmail.com>
-X-B4-Tracking: v=1; b=H4sIAEBeC2sC/yXNSw7CMAyE4atUXmOpiXiVqyAWeQxg1AZkUwSqe
- ndC2c23+WcigwqMDs1EipeY3EuFWzWUrqFcwJKrybd+65zfc1yzJROO8LKMMvY9Dxg4qIYP79o
- EZJc3XeqoVh6Ks7yXh+PpbxvjDen5y9I8fwFdeijmgwAAAA==
+Message-Id: <20261128-b4-scsi-be2iscsi-null-mem-array-v2-1-78a10bdf86b4@gmail.com>
+X-B4-Tracking: v=1; b=H4sIAARhC2sC/42OQQ6CQBAEv0L27Bhnowie/IfhsDuMMIYFswNEQ
+ vi7gB/w1pV0qns2ylFYzS2ZTeRRVLp2BXtIDNWurRikXNnYk00RbQb+DEoq4NnKHtqhaSBwABe
+ jm+B6IuYSy0tOuVkt78hP+ewLj+LHOvgXU79pt0Yt2ndx2i+MuPX+XxsREDJLaept7nyG9yo4a
+ Y7UBVMsy/IFTSWDKeAAAAA=
 X-Change-ID: 20261128-b4-scsi-be2iscsi-null-mem-array-70ceed1d59c9
 To: Ketan Mukadam <ketan.mukadam@broadcom.com>, 
  "James E.J. Bottomley" <James.Bottomley@HansenPartnership.com>, 
@@ -16,11 +17,11 @@ To: Ketan Mukadam <ketan.mukadam@broadcom.com>,
 Cc: linux-scsi@vger.kernel.org, linux-kernel@vger.kernel.org, 
  TAKANO Mitsuhiro <takano32@gmail.com>
 X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1795907136; l=2728;
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1795907844; l=3057;
  i=takano32@gmail.com; s=20261128; h=from:subject:message-id;
- bh=o4M4U8cmy9jdG/RtY28bL+/dmvj2KTtenncObjA1m/Y=;
- b=uwaznkKWeGMmkPOtYUWX1huPL+Be5nFgG0byKMCoplY6DI+MNqRHQDIRvfM3kOXbWx1nW9Gg1
- Px5CWZ/DzUjCclHopY5fIsvsD1Qk2srjcWJjDPYcRWdUjNEIdfbiCDm
+ bh=ZzPGJQjzHbMHWDARu6CofuYmgi3cNJiMSWgHHEBnW60=;
+ b=/2GCPF8/VvOZQDpa0voeXfIBSaEs0dpmwbRkdE6mXqwOMebjr9atuazlZd4SFRuvdcRRq6FKH
+ nEZeL0q6T48BjkM2tQNtJfJ1U8cm3ocyFgKBQE4uHZQDyWDsaoicK5y
 X-Developer-Key: i=takano32@gmail.com; a=ed25519;
  pk=TRagOzwhUH617+mf3t6zOBDec87yxkHafrF76srBcI8=
 X-Endpoint-Received: by B4 Relay for takano32@gmail.com/20261128 with auth_id=1682
@@ -36,6 +37,7 @@ when unwinding earlier descriptors.
 Free the j fragments from mem_arr_orig first, then unwind and free all
 previously completed descriptors from i - 1 down to 0.
 
+Fixes: 6733b39a1301 ("[SCSI] be2iscsi: add 10Gbps iSCSI - BladeEngine 2 driver")
 Signed-off-by: TAKANO Mitsuhiro <takano32@gmail.com>
 ---
 Verification: compile-tested on x86_64 with CONFIG_BE2ISCSI=m
@@ -47,6 +49,11 @@ hardware.
 The change and the changelog text were produced with an AI coding
 assistant (Gemini) working from the tree; I reviewed the diff and the
 reasoning, and I am responsible for the submission.
+---
+Changes in v2:
+- Add Fixes tag pointing to the initial be2iscsi driver commit.
+- EDITME: use bulletpoints and terse descriptions.
+- Link to v1: https://patch.msgid.link/20261128-b4-scsi-be2iscsi-null-mem-array-v1-1-82c66b29ab81@gmail.com
 ---
  drivers/scsi/be2iscsi/be_main.c | 28 ++++++++++++++--------------
  1 file changed, 14 insertions(+), 14 deletions(-)
