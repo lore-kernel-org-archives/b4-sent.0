@@ -1,110 +1,85 @@
-From: TAKANO Mitsuhiro <takano32@gmail.com>
-Date: Sat, 28 Nov 2026 23:17:25 +0000
-Subject: [PATCH v2] scsi: be2iscsi: fix NULL pointer dereference in
- beiscsi_alloc_mem() error path
+From: Rajan Yadav <rajanyadav0307@gmail.com>
+Subject: [PATCH v2 0/4] arm64: dts: allwinner: Add KickPi K5C
+Date: Sat, 28 Nov 2026 17:32:54 -0600
+Message-Id: <20261128-k5c-dt-v1-v2-0-eac2647049cd@gmail.com>
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261128-b4-scsi-be2iscsi-null-mem-array-v2-1-78a10bdf86b4@gmail.com>
-X-B4-Tracking: v=1; b=H4sIAARhC2sC/42OQQ6CQBAEv0L27Bhnowie/IfhsDuMMIYFswNEQ
- vi7gB/w1pV0qns2ylFYzS2ZTeRRVLp2BXtIDNWurRikXNnYk00RbQb+DEoq4NnKHtqhaSBwABe
- jm+B6IuYSy0tOuVkt78hP+ewLj+LHOvgXU79pt0Yt2ndx2i+MuPX+XxsREDJLaept7nyG9yo4a
- Y7UBVMsy/IFTSWDKeAAAAA=
-X-Change-ID: 20261128-b4-scsi-be2iscsi-null-mem-array-70ceed1d59c9
-To: Ketan Mukadam <ketan.mukadam@broadcom.com>, 
- "James E.J. Bottomley" <James.Bottomley@HansenPartnership.com>, 
- "Martin K. Petersen" <mkp@kernel.org>
-Cc: linux-scsi@vger.kernel.org, linux-kernel@vger.kernel.org, 
- TAKANO Mitsuhiro <takano32@gmail.com>
-X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1795907844; l=3057;
- i=takano32@gmail.com; s=20261128; h=from:subject:message-id;
- bh=ZzPGJQjzHbMHWDARu6CofuYmgi3cNJiMSWgHHEBnW60=;
- b=/2GCPF8/VvOZQDpa0voeXfIBSaEs0dpmwbRkdE6mXqwOMebjr9atuazlZd4SFRuvdcRRq6FKH
- nEZeL0q6T48BjkM2tQNtJfJ1U8cm3ocyFgKBQE4uHZQDyWDsaoicK5y
-X-Developer-Key: i=takano32@gmail.com; a=ed25519;
- pk=TRagOzwhUH617+mf3t6zOBDec87yxkHafrF76srBcI8=
-X-Endpoint-Received: by B4 Relay for takano32@gmail.com/20261128 with auth_id=1682
+X-B4-Tracking: v=1; b=H4sIAKZkC2sC/22NwQ6CMBAFf4Xs2Zq2QkFO/ofhAO0Cq0JNi0RD+
+ u+2eDV5l0km8zbw6Ag91NkGDlfyZOcI8pCBHtt5QEYmMkgulRCSs3uhmVnYKtipKlEVbZULnUP
+ 0nw57eu+ta/Nj/+puqJcUSMZIfrHus5+tInn/unGcmbOqhOlV2Wl+GaaWHkdtJ2hCCF+YfwkQt
+ AAAAA==
+X-Change-ID: 20261120-k5c-dt-v1-387e65a841c4
+To: Rob Herring <robh@kernel.org>, Krzysztof Kozlowski <krzk+dt@kernel.org>, 
+ Conor Dooley <conor+dt@kernel.org>, Chen-Yu Tsai <wens@kernel.org>, 
+ Jernej Skrabec <jernej.skrabec@gmail.com>, 
+ Samuel Holland <samuel@sholland.org>, Maxime Ripard <mripard@kernel.org>
+Cc: devicetree@vger.kernel.org, linux-kernel@vger.kernel.org, 
+ linux-arm-kernel@lists.infradead.org, linux-sunxi@lists.linux.dev, 
+ Andre Przywara <andre.przywara@arm.com>, 
+ Paul Kocialkowski <paulk@sys-base.io>, 
+ Rajan Yadav <rajanyadav0307@gmail.com>
+X-Mailer: b4 0.15.2
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1795908775; l=1978;
+ i=rajanyadav0307@gmail.com; s=20261103; h=from:subject:message-id;
+ bh=7o2q8CAVmn4F8suBzsZnm2bnMMpXk6mhTAZ59CtJUI4=;
+ b=sycHswf7f76sKaSZl1bWBJxwSYy5qhQVra7UevcqfhFI4s2TF3+9HDSp6dTxnpD2O5gXkBrvs
+ +3sbj0PQGcrDHqEI7kxA0ALuvazYAlHNvYH1wUsum2mDkkUhs5l7ZD6
+X-Developer-Key: i=rajanyadav0307@gmail.com; a=ed25519;
+ pk=4ZPeiP5qrv2b44q/Obxi2koUS70Q6npbttJnpUoTlgg=
+X-Endpoint-Received: by B4 Relay for rajanyadav0307@gmail.com/20261103 with auth_id=1391
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-In beiscsi_alloc_mem(), both jumps to free_mem occur while the current
-mem_descr->mem_array is still NULL and the j DMA fragments allocated for
-the current descriptor are stored in mem_arr_orig[0..j-1]. The error path
-dereferences mem_descr->mem_array[j - 1] directly, causing a NULL pointer
-dereference whenever j > 0, and also skips freeing init_mem[0].mem_array
-when unwinding earlier descriptors.
+The KickPi K5C is an SBC based on Allwinner A133 SoC.
+4 patches add:
+- KickPi vendor prefix
+- board compatible
+- I2C3 pin group on PH12/PH13 (for RTC)
+- board device tree
 
-Free the j fragments from mem_arr_orig first, then unwind and free all
-previously completed descriptors from i - 1 down to 0.
+Testing (KickPi K5C, PCB V1.3):
+Compiled board file is identical to the one tested for v1.
+30 warm reboots, 3 cold boots, soaks of 1 hour and 3 hours
+under full load with no errors.
+dtbs_check with W=1 adds no warning;
+dt_binding_check and checkpatch are clean.
 
-Fixes: 6733b39a1301 ("[SCSI] be2iscsi: add 10Gbps iSCSI - BladeEngine 2 driver")
-Signed-off-by: TAKANO Mitsuhiro <takano32@gmail.com>
----
-Verification: compile-tested on x86_64 with CONFIG_BE2ISCSI=m
-(make W=1 drivers/scsi/be2iscsi/be_main.o; 0 warnings) and checked with
-scripts/checkpatch.pl --strict. Checked against linux-next (next-20261127)
-and lore.kernel.org for duplicates. Not runtime-tested on OneConnect
-hardware.
-
-The change and the changelog text were produced with an AI coding
-assistant (Gemini) working from the tree; I reviewed the diff and the
-reasoning, and I am responsible for the submission.
 ---
 Changes in v2:
-- Add Fixes tag pointing to the initial be2iscsi driver commit.
-- EDITME: use bulletpoints and terse descriptions.
-- Link to v1: https://patch.msgid.link/20261128-b4-scsi-be2iscsi-null-mem-array-v1-1-82c66b29ab81@gmail.com
----
- drivers/scsi/be2iscsi/be_main.c | 28 ++++++++++++++--------------
- 1 file changed, 14 insertions(+), 14 deletions(-)
+- rebased on next-20261127 (v1 failed to apply for the DT bot)
+- AI notes moved below --- (Krzysztof)
+- commit messages rewritten
+- 1/4: subject shortened, trademark sentence dropped
+- 3/4: added Andre's Reviewed-by
+- 4/4: dropped the AXP707/AXP803 paragraph;
+  Ethernet note now says the schematic shows an RTL8211F
+  and the board has a Maxio PHY (Andre); DTS unchanged.
+- Link to v1: https://patch.msgid.link/20261120-k5c-dt-v1-v1-0-d9681df67bc0@gmail.com
 
-diff --git a/drivers/scsi/be2iscsi/be_main.c b/drivers/scsi/be2iscsi/be_main.c
-index cadcaefaa..b420715ea 100644
---- a/drivers/scsi/be2iscsi/be_main.c
-+++ b/drivers/scsi/be2iscsi/be_main.c
-@@ -2555,22 +2555,22 @@ static int beiscsi_alloc_mem(struct beiscsi_hba *phba)
- 	kfree(mem_arr_orig);
- 	return 0;
- free_mem:
--	mem_descr->num_elements = j;
--	while ((i) || (j)) {
-+	for (; j > 0; j--) {
-+		mem_arr = &mem_arr_orig[j - 1];
-+		dma_free_coherent(&phba->pcidev->dev, mem_arr->size,
-+				  mem_arr->virtual_address,
-+				  (unsigned long)mem_arr->bus_address.u.a64.address);
-+	}
-+	while (i > 0) {
-+		i--;
-+		mem_descr--;
- 		for (j = mem_descr->num_elements; j > 0; j--) {
--			dma_free_coherent(&phba->pcidev->dev,
--					    mem_descr->mem_array[j - 1].size,
--					    mem_descr->mem_array[j - 1].
--					    virtual_address,
--					    (unsigned long)mem_descr->
--					    mem_array[j - 1].
--					    bus_address.u.a64.address);
--		}
--		if (i) {
--			i--;
--			kfree(mem_descr->mem_array);
--			mem_descr--;
-+			mem_arr = &mem_descr->mem_array[j - 1];
-+			dma_free_coherent(&phba->pcidev->dev, mem_arr->size,
-+					  mem_arr->virtual_address,
-+					  (unsigned long)mem_arr->bus_address.u.a64.address);
- 		}
-+		kfree(mem_descr->mem_array);
- 	}
- 	kfree(mem_arr_orig);
- 	kfree(phba->init_mem);
+Anthropic's Claude Code (Opus 5.5) drafted v1 patches and their messages.
+For v2, I wrote all messages. The AI tool helped rebase the series
+and ran the checks.
+I reviewed the code line by line, ensuring correctness and purpose
+of change. I tested it on my K5C board.
 
 ---
-base-commit: f93eb7cfc4bfa5d46340f360873726e3e77f2365
-change-id: 20261128-b4-scsi-be2iscsi-null-mem-array-70ceed1d59c9
+Rajan Yadav (4):
+      dt-bindings: vendor-prefixes: Add KickPi
+      dt-bindings: arm: sunxi: Add KickPi K5C
+      arm64: dts: allwinner: a100: Add I2C3 pins on PH12/PH13
+      arm64: dts: allwinner: a133: Add KickPi K5C
+
+ Documentation/devicetree/bindings/arm/sunxi.yaml   |   5 +
+ .../devicetree/bindings/vendor-prefixes.yaml       |   2 +
+ arch/arm64/boot/dts/allwinner/Makefile             |   1 +
+ arch/arm64/boot/dts/allwinner/sun50i-a100.dtsi     |   6 +
+ .../boot/dts/allwinner/sun50i-a133-kickpi-k5c.dts  | 228 +++++++++++++++++++++
+ 5 files changed, 242 insertions(+)
+---
+base-commit: e5aad2bdbbee783611d32599f89cea3f12f9593d
+change-id: 20261120-k5c-dt-v1-387e65a841c4
 
 Best regards,
 --  
-TAKANO Mitsuhiro <takano32@gmail.com>
+Rajan Yadav <rajanyadav0307@gmail.com>
 
