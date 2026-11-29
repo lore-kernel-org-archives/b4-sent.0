@@ -1,136 +1,119 @@
-From: Christopher Lusk <clusk@northecho.dev>
-Date: Sun, 29 Nov 2026 10:23:52 -0500
-Subject: [PATCH -next] tomoyo: check file getattr permission in
- file_getattr()
+From: Dickson Wu <dickson.wu@certik.com>
+Date: Sun, 29 Nov 2026 15:27:53 +0000
+Subject: [PATCH 6.6.y] media: cec: disable delayed work before freeing an
+ interrupted transmit
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261129-tomoyo-file-getattr-v1-1-b922309ea61f@northecho.dev>
-X-B4-Tracking: v=1; b=H4sIAAAAAAAA/03NQU7DMBCF4atYs64rTxgnTYQQ90Bd2M6kGQnbx
- XYhqOrdES0Ltv+T3neFykW4wqSuUPhTquQEk8KdgrC6dGItM0wKOtP1iN2oW475O+tF3lmfuLn
- Wih6D9dxbj24wsFNwLrzIdn99A514a3B85MIfF6nS/rb/RUeu1d3BST0/PBzQGkvdHrEfyaJGH
- ZxsksLKCV/Xi/ti2YccX35Z7yrrkGOUNqmBRkczPw2GzEg9heVgDXKwviOL80I2HIg9wfF2+wE
- 7RNHyBgEAAA==
-X-Change-ID: 20261129-tomoyo-file-getattr-9c5be65b1a70
-To: Tetsuo Handa <penguin-kernel@I-love.SAKURA.ne.jp>, 
- Kentaro Takeda <takedakn@nttdata.co.jp>
-Cc: Cai Xinchen <caixinchen1@huawei.com>, 
- =?utf-8?q?Micka=C3=ABl_Sala=C3=BCn?= <mic@digikod.net>, 
- Paul Moore <paul@paul-moore.com>, James Morris <jmorris@namei.org>, 
- "Serge E. Hallyn" <serge@hallyn.com>, 
- Christian Brauner <brauner@kernel.org>, 
- Andrey Albershteyn <aalbersh@redhat.com>, shaos <shawnq1@163.com>, 
- linux-security-module@vger.kernel.org, 
- Christopher Lusk <clusk@northecho.dev>
-X-Mailer: b4 0.14.3
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1795965833; l=4161;
- i=clusk@northecho.dev; s=20261128; h=from:subject:message-id;
- bh=4ljDJg1NqJBhsh0lwJm0FwG0BMuSZrd3TGX8suWw68M=;
- b=w4LUq2Oiib/gBxxlBw9Hr7i6TgHxKhYvjnPmqYS3yEUEi1wWKd9wgtpCzy0U1Y9aFhaEe0pB1
- 4WUKJzvZWT2BBQbaFY97a5cRNbjYG3XJq9FAPcAPsv4DkhoScfkucKr
-X-Developer-Key: i=clusk@northecho.dev; a=ed25519;
- pk=ZM3GLuxrIQN40dt+s1cLwHjpuFeiMfiEYnQ/qyYhVGo=
-X-Endpoint-Received: by B4 Relay for clusk@northecho.dev/20261128 with auth_id=1681
+Message-Id: <20261129-cec-xmit-66-v1-1-16e56acc44be@certik.com>
+X-B4-Tracking: v=1; b=H4sIAHhEDGsC/02NwQ7CIBBEf6XZs1sFDSn+ivEAdLEYBcOiqWn67
+ 4JePM7LzJsFmHIghmO3QKZX4JBiDWLTgZtMvBCGsWaQO6mEkBodOZzvoaBSaDxZvdd+EIcB6uK
+ RyYf5azuB6lX/hvMP89NeyZVmakVrmNBmE93UEFMcS0o3bHz79wDr+gGkQS2+ogAAAA==
+X-Change-ID: 20261129-cec-xmit-66-afeb939f8148
+In-Reply-To: <2026090930-spry-diving-8f70@gregkh>
+References: <2026090930-spry-diving-8f70@gregkh>
+To: stable@vger.kernel.org
+Cc: hdanton@sina.com, birenpandya@gmail.com, hverkuil+cisco@kernel.org, 
+ linux-media@vger.kernel.org
+X-Mailer: b4 0.16.0
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1795966072; l=3748;
+ i=dickson.wu@certik.com; s=dickson-b4; h=from:subject:message-id;
+ bh=yP374bViYNBiKC5HwOJFEqRNKIgVmGWp7G1C7PKeSEI=;
+ b=lL+keawocsbQjs4U66NZEto59IeNbw8GcfG1IU2Jt4qkTx9fvFu9u1jSPNqM6/LcNQXmuQ3Zn
+ 1FpGPZ8fHYnDtMEysKceTwAN+FLGg7jEMKtuOoT4WSuy68s7/20yYJb
+X-Developer-Key: i=dickson.wu@certik.com; a=ed25519;
+ pk=fxH7FS4FdojeJSGLJzgKdfO51Rvr4EW30yinj2mc1vg=
+X-Endpoint-Received: by B4 Relay for dickson.wu@certik.com/dickson-b4 with auth_id=1647
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-file_getattr(2) reaches the path_file_getattr hook but not path_getattr.
-TOMOYO does not implement path_file_getattr, so "file getattr" is not
-checked: in a domain that enforces file::getattr, stat() on a path
-without a "file getattr" entry fails with EPERM, but file_getattr() on
-the same path succeeds and returns the file's attribute flags and
-project ID.
+From: Biren Pandya <birenpandya@gmail.com>
 
-Check "file getattr" in the path_file_getattr hook, as
-tomoyo_path_getattr() does for stat(). The FS_IOC_GETFLAGS and
-FS_IOC_FSGETXATTR ioctls reach the same hook, so they now need
-"file getattr" in addition to "file ioctl", as fstat() does.
+commit 0fbd5c2327020858c45b2d1c65775d64cdeca523 upstream.
 
-Found with LLM-assisted testing of LSM hook coverage.
+cec_transmit_msg_fh() drops adap->lock to wait for a blocking transmit in
+wait_for_completion_killable(). If that wait is interrupted by a signal,
+cancel_delayed_work_sync() can run before the CEC kthread arms the reply
+timeout via schedule_delayed_work(&data->work) in cec_transmit_done_ts().
+The work is then armed after the cancel, and the data is freed with its
+delayed_work still pending:
 
-Fixes: be7efb2d20d6 ("fs: introduce file_getattr and file_setattr syscalls")
-Signed-off-by: Christopher Lusk <clusk@northecho.dev>
+  ODEBUG: free active (active state 0) object: ... hint: cec_wait_timeout
+
+Use disable_delayed_work_sync(): it cancels the work and disables it, so
+the later schedule_delayed_work() becomes a no-op and the work cannot be
+re-armed. The data is freed right after, so it need not be re-enabled.
+
+Fixes: 490d84f6d73c ("media: cec: forgot to cancel delayed work")
+Reported-by: syzbot+051024d603432b4ab395@syzkaller.appspotmail.com
+Closes: https://syzkaller.appspot.com/bug?extid=051024d603432b4ab395
+Suggested-by: Hillf Danton <hdanton@sina.com>
+Cc: stable@vger.kernel.org
+Signed-off-by: Biren Pandya <birenpandya@gmail.com>
+Signed-off-by: Hans Verkuil <hverkuil+cisco@kernel.org>
+[ adapted to 6.6.y: detach blocked transmit before draining timeout ]
+Signed-off-by: Dickson Wu <dickson.wu@certik.com>
 ---
-This is on top of Cai Xinchen's "landlock: Add READ_METADATA and
-WRITE_METADATA access rights" v4 [1], which passes a struct path to the
-fileattr hooks. In mainline the hook gets only a dentry, which TOMOYO
-cannot turn into the pathname its policy matches, so the fix needs a
-path. Cai, please fold this into your series if that is easier; I can
-rebase it on v5.
+6.6 has no disable_delayed_work_sync(), so the waiter can't stop the
+timeout work from being re-armed. Instead it drains the work only after
+cec_data_cancel() has taken the transmit off the adapter, when nothing
+can schedule it again, and cec_received_msg_ts() leaves that drain to
+the blocking waiter. list_del() becomes list_del_init() so a late
+cec_wait_timeout() sees an empty list and returns.
 
-Tested in QEMU on next-20261116 plus Cai's v4, with and without this
-patch. In a domain whose profile enforces only file::getattr, with
-"file getattr" allowed on one file, uid 1000 on another file gets:
+Tested on v6.6.163: W=1 build of drivers/media/cec/core/cec-adap.o,
+base vs patched with the same config, no new warnings. Both kernels
+booted in a KVM guest with vivid and registered two CEC devices. I
+didn't reproduce the interrupted-transmit race itself.
 
-                               without   with
-  stat()                       EPERM     EPERM
-  file_getattr()               ok        EPERM
-  file_getattr(AT_EMPTY_PATH)  ok        EPERM
-  ioctl(FS_IOC_FSGETXATTR)     ok        EPERM
-  file_setattr()               ok        ok
-
-Each denial is logged as "file getattr <path>". The allowed file works
-on both kernels. Same results in three fresh VMs per kernel.
-
-Two questions for Tetsuo:
-
-- With this patch FS_IOC_GETFLAGS and FS_IOC_FSGETXATTR need
-  "file getattr" as well as "file ioctl". The same applies on the real
-  path under stacked filesystems: overlayfs, whose copy-up already
-  checks those ioctls there, and ecryptfs, on the lower path. Is that
-  what you want?
-- TOMOYO does not check file_setattr(2), while FS_IOC_FSSETXATTR is
-  checked as "file ioctl". No TOMOYO permission seems to fit attribute
-  changes, so I left it alone. Should it map to one?
-
-The gap was found with LLM-assisted testing. The patch and the test were
-written with an AI coding assistant (Claude); I reviewed the change and
-checked the results.
-
-[1] https://lore.kernel.org/r/20261117150542.1169451-1-caixinchen1@huawei.com
+The backport and the test runs were prepared with AI coding tools
+(OpenAI Codex agents, with review by Claude). I went over the result
+before signing off.
 ---
- security/tomoyo/tomoyo.c | 16 ++++++++++++++++
- 1 file changed, 16 insertions(+)
+ drivers/media/cec/core/cec-adap.c | 10 ++++++----
+ 1 file changed, 6 insertions(+), 4 deletions(-)
 
-diff --git a/security/tomoyo/tomoyo.c b/security/tomoyo/tomoyo.c
-index cf0090df7eab..5d0fe089919e 100644
---- a/security/tomoyo/tomoyo.c
-+++ b/security/tomoyo/tomoyo.c
-@@ -125,6 +125,21 @@ static int tomoyo_path_getattr(const struct path *path,
- 	return tomoyo_path_perm(TOMOYO_TYPE_GETATTR, path, NULL);
- }
+diff --git a/drivers/media/cec/core/cec-adap.c b/drivers/media/cec/core/cec-adap.c
+index 6bd1dbf0e24a..863fd200e4cd 100644
+--- a/drivers/media/cec/core/cec-adap.c
++++ b/drivers/media/cec/core/cec-adap.c
+@@ -919,7 +919,6 @@ int cec_transmit_msg_fh(struct cec_adapter *adap, struct cec_msg *msg,
+ 	 */
+ 	mutex_unlock(&adap->lock);
+ 	err = wait_for_completion_killable(&data->c);
+-	cancel_delayed_work_sync(&data->work);
+ 	mutex_lock(&adap->lock);
  
-+/**
-+ * tomoyo_path_file_getattr - Target for security_path_file_getattr().
-+ *
-+ * @path: Pointer to "struct path".
-+ * @fa:   Pointer to "struct file_kattr".
-+ * @file: Pointer to "struct file", or NULL.
-+ *
-+ * Returns 0 on success, negative value otherwise.
-+ */
-+static int tomoyo_path_file_getattr(const struct path *path,
-+				    struct file_kattr *fa, struct file *file)
-+{
-+	return tomoyo_path_perm(TOMOYO_TYPE_GETATTR, path, NULL);
-+}
-+
- /**
-  * tomoyo_path_truncate - Target for security_path_truncate().
-  *
-@@ -573,6 +588,7 @@ static struct security_hook_list tomoyo_hooks[] __ro_after_init = {
- 	LSM_HOOK_INIT(path_link, tomoyo_path_link),
- 	LSM_HOOK_INIT(path_rename, tomoyo_path_rename),
- 	LSM_HOOK_INIT(path_getattr, tomoyo_path_getattr),
-+	LSM_HOOK_INIT(path_file_getattr, tomoyo_path_file_getattr),
- 	LSM_HOOK_INIT(file_ioctl, tomoyo_file_ioctl),
- 	LSM_HOOK_INIT(file_ioctl_compat, tomoyo_file_ioctl),
- 	LSM_HOOK_INIT(path_chmod, tomoyo_path_chmod),
+ 	if (err)
+@@ -936,9 +935,12 @@ int cec_transmit_msg_fh(struct cec_adapter *adap, struct cec_msg *msg,
+ 	/* The transmit completed (possibly with an error) */
+ 	*msg = data->msg;
+ 	if (WARN_ON(!list_empty(&data->list)))
+-		list_del(&data->list);
++		list_del_init(&data->list);
+ 	if (WARN_ON(!list_empty(&data->xfer_list)))
+-		list_del(&data->xfer_list);
++		list_del_init(&data->xfer_list);
++	mutex_unlock(&adap->lock);
++	cancel_delayed_work_sync(&data->work);
++	mutex_lock(&adap->lock);
+ 	kfree(data);
+ 	return 0;
+ }
+@@ -1211,7 +1213,7 @@ void cec_received_msg_ts(struct cec_adapter *adap,
+ 			list_del_init(&data->list);
+ 
+ 			/* Cancel the pending timeout work */
+-			if (!cancel_delayed_work(&data->work)) {
++			if (!cancel_delayed_work(&data->work) && !data->blocking) {
+ 				mutex_unlock(&adap->lock);
+ 				cancel_delayed_work_sync(&data->work);
+ 				mutex_lock(&adap->lock);
 
 ---
-base-commit: 749a4de370409464cf8501ec5b2451df45c84eb4
-change-id: 20261129-tomoyo-file-getattr-9c5be65b1a70
+base-commit: e2bb30811e063ce0db964484357973b855b06572
+change-id: 20261129-cec-xmit-66-afeb939f8148
 
 Best regards,
--- 
-Christopher Lusk <clusk@northecho.dev>
+--  
+Dickson Wu <dickson.wu@certik.com>
 
