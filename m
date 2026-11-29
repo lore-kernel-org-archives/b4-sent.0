@@ -1,134 +1,131 @@
 From: Arina Kharlamova <arina.kharlamova@mbzuai.ac.ae>
-Date: Sun, 29 Nov 2026 11:31:18 +0400
-Subject: [PATCH] thermal/drivers/rzg2l: Release the TSU after the thermal
- zone is gone
+Date: Sun, 29 Nov 2026 11:31:23 +0400
+Subject: [PATCH] ASoC: imx-pcm-rpmsg: Destroy the workqueue after the
+ component is gone
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261129-s2p-d98-v1-1-bc490653a604@mbzuai.ac.ae>
-X-B4-Tracking: v=1; b=H4sIAAAAAAAC/yXMQQ5AMBCF4avIrDUxFaKuIhbaDsYC6SAScXfF8
- kv+9y4QCkwCdXJBoIOFlzkC0wTc2M0DKfbRoDNdImqjRK/Km0oheY+5LQrTO4j1Gqjn83tq2t+
- y24nc9s7hvh/IrMRTawAAAA==
-X-Change-ID: 20261129-s2p-d98-1edd13b559fc
-To: "Rafael J. Wysocki" <rafael@kernel.org>, 
- Daniel Lezcano <daniel.lezcano@kernel.org>, Zhang Rui <rui.zhang@intel.com>, 
- Lukasz Luba <lukasz.luba@arm.com>, Biju Das <biju.das.jz@bp.renesas.com>, 
- Lad Prabhakar <prabhakar.mahadev-lad.rj@bp.renesas.com>
-Cc: linux-pm@vger.kernel.org, 
+Message-Id: <20261129-s2p-d102-v1-1-3e8ad20db1b9@mbzuai.ac.ae>
+X-B4-Tracking: v=1; b=H4sIAAAAAAAC/yXM0QpAQBCF4VfRXNsyQ1u8ilywOxgXaAcpeXeLy
+ 6/+cy5QDsIKVXJB4ENUljkC0wTc2M4DG/HRQBlZRCqN0mo8ZmRyKrHIHTvqLcR8DdzL+V3VzW/
+ du4nd9u7hvh8f85QybAAAAA==
+X-Change-ID: 20261129-s2p-d102-329143cec2f6
+To: Shengjiu Wang <shengjiu.wang@gmail.com>, Xiubo Li <Xiubo.Lee@gmail.com>, 
+ Fabio Estevam <festevam@gmail.com>, Nicolin Chen <nicoleotsuka@gmail.com>, 
+ Liam Girdwood <lgirdwood@gmail.com>, Mark Brown <broonie@kernel.org>, 
+ Jaroslav Kysela <perex@perex.cz>, Takashi Iwai <tiwai@suse.com>, 
+ Frank Li <Frank.Li@nxp.com>, Sascha Hauer <s.hauer@pengutronix.de>, 
+ Pengutronix Kernel Team <kernel@pengutronix.de>
+Cc: Shengjiu Wang <shengjiu.wang@nxp.com>, linux-sound@vger.kernel.org, 
+ linuxppc-dev@lists.ozlabs.org, imx@lists.linux.dev, 
+ linux-arm-kernel@lists.infradead.org, 
  Arina Kharlamova <arina.kharlamova@mbzuai.ac.ae>
 X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1795937479; l=3638;
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1795937484; l=3503;
  i=arina.kharlamova@mbzuai.ac.ae; s=20261123; h=from:subject:message-id;
- bh=/RPBL1sInF/YK7mHsxWop5bac84oaZraBjPsAAr6RUg=;
- b=7iHqBZyns869JVnGA/Vdr1i7vNb1mMnjLrMTFSwI+Udu1Y3rqinwF15vvdq9DvwoygV1yu/UK
- FHfeH7tB1U9Awg+dxEtjxVrtIqTv/y69U/r8TdgE7jmlhn33sYY4Djm
+ bh=t9WKqhqtxAjT1D9micbQtDx7yLuoTVRocuvK8Sc7Wjo=;
+ b=Z7iMnnpL1xG1hVJj/EHDckCRk3zJnI4xl1gVl4lDKXeB5P0BBUQnt+f1oLttJhgVGWG3jndMA
+ QyFekvvk7nPBXaSha7DI1fvBrqB6oHy/zcOhTjzGTKZj7PHgsVZL1GV
 X-Developer-Key: i=arina.kharlamova@mbzuai.ac.ae; a=ed25519;
  pk=DzQWwMpUtJvSDuzprqvRdbrC72n4Sq8dW6cq3NRt2Mk=
 X-Endpoint-Received: by B4 Relay for arina.kharlamova@mbzuai.ac.ae/20261123 with auth_id=1625
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-The thermal zone is registered with devm_thermal_of_zone_register(),
-but remove() asserts the TSU reset, drops the runtime PM reference and
-disables runtime PM by hand. devres unregisters the zone only after
-remove() has returned, so in that window the polling work or a sysfs
-read can still call rzg2l_thermal_get_temp() and read TSU_SAD from a
-block held in reset. The probe error path does the same after the zone
-is registered.
+The component is registered with devm_snd_soc_register_component(), but
+the workqueue used to send messages to the remote core is destroyed by
+hand in remove(). devres unregisters the component only after remove()
+has returned, which unbinds the card and closes any stream that is
+still open. Stopping and freeing that stream goes through
+imx_rpmsg_insert_workqueue() and imx_rpmsg_pcm_hw_free(), which call
+queue_work() and flush_workqueue() on the workqueue that was already
+destroyed.
 
-Register the reset and runtime PM teardown as a devres action right
-after they are set up, so it runs after the zone is unregistered, and
-drop the manual calls from remove() and the error path.
+Allocate the workqueue with devm_alloc_ordered_workqueue() before the
+component is registered, so devres destroys it after the component is
+gone, and drop remove() and the error path that are no longer needed.
 
-Fixes: 673c68bd4839 ("thermal/drivers: Add TSU driver for RZ/G2L")
+Fixes: 3c00eceb2a53 ("ASoC: imx-pcm-rpmsg: Add platform driver for audio base on rpmsg")
 Signed-off-by: Arina Kharlamova <arina.kharlamova@mbzuai.ac.ae>
 ---
 Found by checks derived from the spec2patch kernel API specifications,
 with the help of an AI coding assistant (Claude); I reviewed the
 analysis and the fix.
 ---
- drivers/thermal/renesas/rzg2l_thermal.c | 26 +++++++++++++-------------
- 1 file changed, 13 insertions(+), 13 deletions(-)
+ sound/soc/fsl/imx-pcm-rpmsg.c | 36 +++++++++---------------------------
+ 1 file changed, 9 insertions(+), 27 deletions(-)
 
-diff --git a/drivers/thermal/renesas/rzg2l_thermal.c b/drivers/thermal/renesas/rzg2l_thermal.c
-index 90e2ba378a4b..08441ec4b68e 100644
---- a/drivers/thermal/renesas/rzg2l_thermal.c
-+++ b/drivers/thermal/renesas/rzg2l_thermal.c
-@@ -140,12 +140,12 @@ static int rzg2l_thermal_init(struct rzg2l_thermal_priv *priv)
- 				  RZG2L_TSU_SS_TIMEOUT_US);
- }
- 
--static void rzg2l_thermal_reset_assert_pm_disable_put(struct platform_device *pdev)
-+static void rzg2l_thermal_reset_assert_pm_disable_put(void *data)
+diff --git a/sound/soc/fsl/imx-pcm-rpmsg.c b/sound/soc/fsl/imx-pcm-rpmsg.c
+index 6852f49a18ad..266ce3b3d333 100644
+--- a/sound/soc/fsl/imx-pcm-rpmsg.c
++++ b/sound/soc/fsl/imx-pcm-rpmsg.c
+@@ -696,7 +696,7 @@ static void imx_rpmsg_pcm_work(struct work_struct *work)
+ static int imx_rpmsg_pcm_probe(struct platform_device *pdev)
  {
--	struct rzg2l_thermal_priv *priv = dev_get_drvdata(&pdev->dev);
-+	struct rzg2l_thermal_priv *priv = data;
+ 	struct rpmsg_info *info;
+-	int ret, i;
++	int i;
  
--	pm_runtime_put(&pdev->dev);
--	pm_runtime_disable(&pdev->dev);
-+	pm_runtime_put(priv->dev);
-+	pm_runtime_disable(priv->dev);
- 	reset_control_assert(priv->rstc);
- }
+ 	info = devm_kzalloc_obj(&pdev->dev, *info);
+ 	if (!info)
+@@ -707,10 +707,11 @@ static int imx_rpmsg_pcm_probe(struct platform_device *pdev)
+ 	info->rpdev = container_of(pdev->dev.parent, struct rpmsg_device, dev);
+ 	info->dev = &pdev->dev;
+ 	/* Setup work queue */
+-	info->rpmsg_wq = alloc_ordered_workqueue(info->rpdev->id.name,
+-						 WQ_HIGHPRI |
+-						 WQ_UNBOUND |
+-						 WQ_FREEZABLE);
++	info->rpmsg_wq = devm_alloc_ordered_workqueue(&pdev->dev,
++						      info->rpdev->id.name,
++						      WQ_HIGHPRI |
++						      WQ_UNBOUND |
++						      WQ_FREEZABLE);
+ 	if (!info->rpmsg_wq) {
+ 		dev_err(&pdev->dev, "workqueue create failed\n");
+ 		return -ENOMEM;
+@@ -740,27 +741,9 @@ static int imx_rpmsg_pcm_probe(struct platform_device *pdev)
+ 	spin_lock_init(&info->lock[RX]);
+ 	spin_lock_init(&info->wq_lock);
  
-@@ -154,7 +154,6 @@ static void rzg2l_thermal_remove(struct platform_device *pdev)
- 	struct rzg2l_thermal_priv *priv = dev_get_drvdata(&pdev->dev);
- 
- 	thermal_remove_hwmon_sysfs(priv->zone);
--	rzg2l_thermal_reset_assert_pm_disable_put(pdev);
- }
- 
- static int rzg2l_thermal_probe(struct platform_device *pdev)
-@@ -185,6 +184,12 @@ static int rzg2l_thermal_probe(struct platform_device *pdev)
- 	pm_runtime_enable(dev);
- 	pm_runtime_get_sync(dev);
- 
-+	ret = devm_add_action_or_reset(dev,
-+				       rzg2l_thermal_reset_assert_pm_disable_put,
-+				       priv);
-+	if (ret)
-+		return ret;
-+
- 	priv->calib0 = rzg2l_thermal_read(priv, OTPTSUTRIM_REG(0));
- 	if (priv->calib0 & OTPTSUTRIM_EN_MASK)
- 		priv->calib0 &= OTPTSUTRIM_MASK;
-@@ -201,30 +206,25 @@ static int rzg2l_thermal_probe(struct platform_device *pdev)
- 	ret = rzg2l_thermal_init(priv);
- 	if (ret) {
- 		dev_err(dev, "Failed to start TSU");
--		goto err;
-+		return ret;
- 	}
- 
- 	zone = devm_thermal_of_zone_register(dev, 0, priv,
- 					     &rzg2l_tz_of_ops);
- 	if (IS_ERR(zone)) {
- 		dev_err(dev, "Can't register thermal zone");
--		ret = PTR_ERR(zone);
--		goto err;
-+		return PTR_ERR(zone);
- 	}
- 
- 	priv->zone = zone;
- 	ret = thermal_add_hwmon_sysfs(priv->zone);
- 	if (ret)
--		goto err;
-+		return ret;
- 
- 	dev_dbg(dev, "TSU probed with %s calibration values",
- 		rzg2l_thermal_read(priv, OTPTSUTRIM_REG(0)) ?  "hw" : "sw");
- 
- 	return 0;
+-	ret = devm_snd_soc_register_component(&pdev->dev,
+-					      &imx_rpmsg_soc_component,
+-					      NULL, 0);
+-	if (ret)
+-		goto fail;
 -
--err:
--	rzg2l_thermal_reset_assert_pm_disable_put(pdev);
+-	return 0;
+-
+-fail:
+-	if (info->rpmsg_wq)
+-		destroy_workqueue(info->rpmsg_wq);
+-
 -	return ret;
+-}
+-
+-static void imx_rpmsg_pcm_remove(struct platform_device *pdev)
+-{
+-	struct rpmsg_info *info = platform_get_drvdata(pdev);
+-
+-	if (info->rpmsg_wq)
+-		destroy_workqueue(info->rpmsg_wq);
++	return devm_snd_soc_register_component(&pdev->dev,
++					       &imx_rpmsg_soc_component,
++					       NULL, 0);
  }
  
- static const struct of_device_id rzg2l_thermal_dt_ids[] = {
+ static int imx_rpmsg_pcm_runtime_resume(struct device *dev)
+@@ -832,7 +815,6 @@ MODULE_DEVICE_TABLE(platform, imx_rpmsg_pcm_id_table);
+ 
+ static struct platform_driver imx_pcm_rpmsg_driver = {
+ 	.probe  = imx_rpmsg_pcm_probe,
+-	.remove = imx_rpmsg_pcm_remove,
+ 	.id_table = imx_rpmsg_pcm_id_table,
+ 	.driver = {
+ 		.name = IMX_PCM_DRV_NAME,
 
 ---
 base-commit: 25faec9ce61c01fb45abf812a222c5b43c3cd5c5
-change-id: 20261129-s2p-d98-1edd13b559fc
+change-id: 20261129-s2p-d102-329143cec2f6
 
 Best regards,
 --  
