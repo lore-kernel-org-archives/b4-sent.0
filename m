@@ -1,15 +1,15 @@
 From: Haruka Amakawa <macchacat@pm.me>
-Date: Sun, 29 Nov 2026 21:38:55 +0900
-Subject: [PATCH RFC v2] configfs: don't lock the root inode in
+Date: Sun, 29 Nov 2026 21:56:21 +0900
+Subject: [PATCH RFC v3] configfs: don't lock the root inode in
  configfs_depend_item_unlocked()
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261129-configfs-depend-root-lock-v2-1-8e7210fac4f3@pm.me>
-X-B4-Tracking: v=1; b=H4sIAAAAAAAC/42OTQ6CMBCFr0Jm7Rg7agFXJiYewK1hIe0UqtKSF
- omGcHcBL+Dye3l/A0QOliMckgEC9zZa7yagVQKqvrmK0eqJgTYkhaAclXfGViai5padxuB9h0+
- vHriXWZlpaSRpA1O+DWzse+m+wuV8guInxld5Z9XNrbOttrHz4bM86MVi/mOsFygwJ70rZZrxN
- qVj26wbhmIcxy95Go0i1QAAAA==
+Message-Id: <20261129-configfs-depend-root-lock-v3-1-82417fbbaba0@pm.me>
+X-B4-Tracking: v=1; b=H4sIAAAAAAAC/42OQQ6CMBREr0K6toZ+sKArExMP4Na4gPYXqtKSF
+ hsN4e4WjHuWM5l5MyPx6DR6ckhG4jBor62JItskRLSVaZBqGTWBFDhjsKfCGqUb5anEHo2kztq
+ BPq140B0v61JyxUEqEvu9Q6XfC/tKLucTuf1M/6rvKIaZOsda7QfrPsuDwJbwirHAKKN7kHnNi
+ xKzAo59t+1w2QiwmgKRUmIBLFWVyFX2p0zT9AW7zintGwEAAA==
 X-Change-ID: 20261129-configfs-depend-root-lock-568b8d6f62df
 To: Breno Leitao <leitao@debian.org>
 Cc: Greg Kroah-Hartman <gregkh@linuxfoundation.org>, 
@@ -18,13 +18,16 @@ Cc: Greg Kroah-Hartman <gregkh@linuxfoundation.org>,
  linux-fsdevel@vger.kernel.org, linux-usb@vger.kernel.org, 
  target-devel@vger.kernel.org, linux-kernel@vger.kernel.org, 
  syzbot+8c0a48f6c8357c9da819@syzkaller.appspotmail.com, 
- Haruka Amakawa <macchacat@pm.me>
+ Haruka Amakawa <macchacat@pm.me>, Nathan Chancellor <nathan@kernel.org>, 
+ Nick Desaulniers <ndesaulniers@google.com>, 
+ Bill Wendling <morbo@google.com>, Justin Stitt <justinstitt@google.com>, 
+ llvm@lists.linux.dev
 X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1795955935; l=16173;
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1795956981; l=16960;
  i=macchacat@pm.me; s=arch214; h=from:subject:message-id;
- bh=hi5VXovSI3a3o51Fqo0kmUJPDnmxSuWuXrOxC3SYrA4=;
- b=iwfsvJmghcokb8SFrAndUL7qZsRSnfhyQgtj4QL+opFCLfnNYMJOSwBm9KK43Lb9jG58qkdFP
- jspwDlt3aDiAX1OxB8d0nrRl0waa2Pw3gosUan/2G9gf5p8YzUUz8Qn
+ bh=UNBD/B60KrZu/NrEbHrnyfzblELTlXLS4y3d/Sr6Bpc=;
+ b=iAH9sEsOhowMsJk1W6V4rdXyXqeab1Q6qK/00sV3CylauGuqpovEOzStXVmnPBp9gqax7wVLW
+ sdonZSb6+XmCS4Vs8pDyM1lDHJyuClZCWyj4uB4xLpQia6vD8j9iLlH
 X-Developer-Key: i=macchacat@pm.me; a=ed25519;
  pk=r6NpNWPLq1yPUwtaO/MpNl2rZY3S0JrA2xPu9HXWuac=
 X-Endpoint-Received: by B4 Relay for macchacat@pm.me/arch214 with auth_id=1683
@@ -180,16 +183,33 @@ Not in this patch, but found while looking at this:
   usbg_make_tpg() about the root inode lock becomes stale with this
   patch.
 ---
+Changes in v3:
+- Annotate the two new helpers with __must_hold(&configfs_dirent_lock)
+  instead of a comment, as Greg asked; no other code changes. Checked
+  with CONFIG_WARN_CONTEXT_ANALYSIS and CONTEXT_ANALYSIS=y for
+  fs/configfs (clang 23): no warnings, and dropping the spin_lock() in
+  front of them makes it report the calls.
+- Link to v2: https://patch.msgid.link/20261129-configfs-depend-root-lock-v2-1-8e7210fac4f3@pm.me
+
 Changes in v2:
 - Use my real name for the author and Signed-off-by, as Greg asked
   (no code changes).
 - Link to v1: https://patch.msgid.link/20261129-configfs-depend-root-lock-v1-1-92d4b678e372@pm.me
+
+To: Breno Leitao <leitao@debian.org>
+To: Andreas Hindborg <a.hindborg@kernel.org>
+To: Nathan Chancellor <nathan@kernel.org>
+To: Nick Desaulniers <ndesaulniers@google.com>
+To: Bill Wendling <morbo@google.com>
+To: Justin Stitt <justinstitt@google.com>
+Cc: linux-kernel@vger.kernel.org
+Cc: llvm@lists.linux.dev
 ---
- fs/configfs/dir.c | 124 ++++++++++++++++++++++++++++++++----------------------
- 1 file changed, 74 insertions(+), 50 deletions(-)
+ fs/configfs/dir.c | 125 ++++++++++++++++++++++++++++++++----------------------
+ 1 file changed, 75 insertions(+), 50 deletions(-)
 
 diff --git a/fs/configfs/dir.c b/fs/configfs/dir.c
-index c4f570686bd2..d9e08d5e02df 100644
+index c4f570686bd2..09bd2a6c7750 100644
 --- a/fs/configfs/dir.c
 +++ b/fs/configfs/dir.c
 @@ -907,7 +907,9 @@ static int configfs_attach_group(struct config_item *item,
@@ -208,9 +228,9 @@ index c4f570686bd2..d9e08d5e02df 100644
  
 -static int configfs_do_depend_item(struct configfs_dirent *subsys_sd,
 -				   struct config_item *target)
-+/* Caller must hold configfs_dirent_lock. */
 +static int __configfs_do_depend_item(struct configfs_dirent *subsys_sd,
 +				     struct config_item *target)
++	__must_hold(&configfs_dirent_lock)
  {
  	struct configfs_dirent *p;
  	int ret;
@@ -226,7 +246,7 @@ index c4f570686bd2..d9e08d5e02df 100644
  
  	/*
  	 * We are sure that the item is not about to be removed by rmdir(), and
-@@ -1122,27 +1126,46 @@ static int configfs_do_depend_item(struct configfs_dirent *subsys_sd,
+@@ -1122,27 +1126,47 @@ static int configfs_do_depend_item(struct configfs_dirent *subsys_sd,
  	p = target->ci_dentry->d_fsdata;
  	p->s_dependent_count += 1;
  
@@ -252,6 +272,7 @@ index c4f570686bd2..d9e08d5e02df 100644
 +static struct configfs_dirent *
 +__configfs_find_subsys_dentry(struct configfs_dirent *root_sd,
 +			      struct config_item *subsys_item)
++	__must_hold(&configfs_dirent_lock)
  {
  	struct configfs_dirent *p;
 -	struct configfs_dirent *ret = NULL;
@@ -283,7 +304,7 @@ index c4f570686bd2..d9e08d5e02df 100644
  	spin_unlock(&configfs_dirent_lock);
  
  	return ret;
-@@ -1224,19 +1247,26 @@ EXPORT_SYMBOL(configfs_undepend_item);
+@@ -1224,19 +1248,26 @@ EXPORT_SYMBOL(configfs_undepend_item);
  
  /*
   * caller_subsys is a caller's subsystem not target's. This is used to
@@ -317,7 +338,7 @@ index c4f570686bd2..d9e08d5e02df 100644
  	int ret = -ENOENT;
  
  	/* Disallow this function for configfs root */
-@@ -1260,43 +1290,36 @@ int configfs_depend_item_unlocked(struct configfs_subsystem *caller_subsys,
+@@ -1260,43 +1291,36 @@ int configfs_depend_item_unlocked(struct configfs_subsystem *caller_subsys,
  		root = parent;
  	} else {
  		target_subsys = parent->cg_subsys;
@@ -382,7 +403,7 @@ index c4f570686bd2..d9e08d5e02df 100644
  
  	return ret;
  }
-@@ -1963,7 +1986,8 @@ void configfs_unregister_subsystem(struct configfs_subsystem *subsys)
+@@ -1963,7 +1987,8 @@ void configfs_unregister_subsystem(struct configfs_subsystem *subsys)
  	}
  
  	down_write(&frag->frag_sem);
