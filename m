@@ -1,306 +1,221 @@
 From: Dickson Wu <dickson.wu@certik.com>
-Date: Sun, 29 Nov 2026 05:31:12 +0000
-Subject: [PATCH 6.6.y] fs: don't silently unmount busy mounts
+Date: Sun, 29 Nov 2026 05:29:23 +0000
+Subject: [PATCH 6.1.y] dm-verity-fec: fix reading parity bytes split across
+ blocks (take 3)
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261129-mount-66-v1-1-1ae5787f1784@certik.com>
-X-B4-Tracking: v=1; b=H4sIAJ+4C2sC/zWMQQ7CIBAAv9Ls2a0FIo1+xXgAulqMgmGp0TT9u
- 2DT40wmMwNT8sRwamZI9PbsYyggdg240YQboR8Kg+ykFkIe8RmnkFFrJKU6Iw+96g1ByV+Jrv7
- zX51Bt7r9wmXVPNk7uVw3NbSGCW0ywY1VMYUhx/jA6vfbHpblB6uDxCecAAAA
-X-Change-ID: 20261129-mount-66-e330a25737ae
-In-Reply-To: <2026101215-sniff-providing-9de9@gregkh>
-References: <2026101215-sniff-providing-9de9@gregkh>
+Message-Id: <20261129-dmverity-fec-61-v1-1-89985e68573a@certik.com>
+X-B4-Tracking: v=1; b=H4sIADK4C2sC/12Nyw7CIBREf6W5a28F0qD1V4wLHheLUTCAjU3Tf
+ xd053JO5syskCl5ynDqVkg0++xjqIHvOjCTCldCb2sGwYTkXIxoH3M1yoKODEqOA3NMjHo46CN
+ BtZ6JnH9/F88ge94vcPnh/NI3MqWttaJWmVAnFczUUKZgS4x3bHz/9wLb9gEQIgKFqgAAAA==
+X-Change-ID: 20261129-dmverity-fec-61-40f029b47b8e
+In-Reply-To: <2026051205-secular-hazing-d19e@gregkh>
+References: <2026051205-secular-hazing-d19e@gregkh>
 To: stable@vger.kernel.org
-Cc: Christian Brauner <brauner@kernel.org>, linux-fsdevel@vger.kernel.org
+Cc: Eric Biggers <ebiggers@kernel.org>, 
+ Mikulas Patocka <mpatocka@redhat.com>, dm-devel@lists.linux.dev
 X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1795930271; l=10224;
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1795930162; l=7359;
  i=dickson.wu@certik.com; s=dickson-b4; h=from:subject:message-id;
- bh=qwF5ppMxWNAE3e6Kc+gHQZ+nJXyuT4Md0eHstMnp6Yw=;
- b=bLXY6EJNSaPUKg1uNa9bz+WtRAUoZ24az6irufwKzoXKdA+fk1FlK2wfh9qBTCuGtHbI1lN/B
- rAedl/HnoYQAx+5u+y12lk1u/14xQ4Wj5CX+47mmGwyApJoKZY6I+9x
+ bh=yzH/jUe1QVGOIA1Fv2fHKJaVgMzNsbvW8yAlzI4q2CQ=;
+ b=kD2Sd94/flDt8UeY6MX6uSko46fMjIo0ZxecE5YNfF9TCgSFrXGsukDwG9Nc5oTVMFmIRU6iH
+ IRE3DXG99tsBDtrqAR7nR606gxT5HN5L3UWUwqYBFgqY427WMCtgeGe
 X-Developer-Key: i=dickson.wu@certik.com; a=ed25519;
  pk=fxH7FS4FdojeJSGLJzgKdfO51Rvr4EW30yinj2mc1vg=
 X-Endpoint-Received: by B4 Relay for dickson.wu@certik.com/dickson-b4 with auth_id=1647
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-From: Christian Brauner <brauner@kernel.org>
+From: Eric Biggers <ebiggers@kernel.org>
 
-commit 6857e209015f95be7a8f19a9cd5dac345b9b9859 upstream.
+commit 430a05cb926f6bdf53e81460a2c3a553257f3f61 upstream.
 
-The propagate_mount_busy() helper exists to decide whether a synchronous
-can suceed. It does that by looking at the copies of the victims in the
-mounts its parent propagates to. One of those functions from propagation
-hell.
+fec_decode_bufs() assumes that the parity bytes of the first RS codeword
+it decodes are never split across parity blocks.
 
-It skips a copy that has child mounts except for the case of a single
-child mount covering the copy's root. That algorithm used to be exact.
-It isn't anymore.
+This assumption is false.  Consider v->fec->block_size == 4096 &&
+v->fec->roots == 17 && fio->nbufs == 1, for example.  In that case, each
+call to fec_decode_bufs() consumes v->fec->roots * (fio->nbufs <<
+DM_VERITY_FEC_BUF_RS_BITS) = 272 parity bytes.
 
-Originally only childless copies were unmounted during propagation.
-And 1064f874abc0 ("mnt: Tuck mounts under others instead of creating
-shadow/side mounts.") ended up adding covered mounts to both sides in
-one go.
+Considering that the parity data for each message block starts on a
+block boundary, the byte alignment in the parity data will iterate
+through 272*i mod 4096 until the 3 parity blocks have been consumed.  On
+the 16th call (i=15), the alignment will be 4080 bytes into the first
+block.  Only 16 bytes remain in that block, but 17 parity bytes will be
+needed.  The code reads out-of-bounds from the parity block buffer.
 
-Along came 99b19d16471e ("mnt: In propgate_umount handle visiting mounts
-in any order") and that started to unmount more than before:
+Fortunately this doesn't normally happen, since it can occur only for
+certain non-default values of fec_roots *and* when the maximum number of
+buffers couldn't be allocated due to low memory.  For example with
+block_size=4096 only the following cases are affected:
 
-[1]: A copy of a mount is unmounted when each of its children is either
-     its overmount or a copy of the victim itself. In the former case
-     the overmount gets reparented. In the latter case the copy of the
-     victim will end up being unmounted.
+    fec_roots=17: nbufs in [1, 3, 5, 15]
+    fec_roots=19: nbufs in [1, 229]
+    fec_roots=21: nbufs in [1, 3, 5, 13, 15, 39, 65, 195]
+    fec_roots=23: nbufs in [1, 89]
 
-So propagate_umount() ended up being rewritten without adjusting
-propagate_mount_busy(). And currently propagate_mount_busy() doesn't
-look at copies of the victim that have two or more children nor a single
-child that is not the overmount.
+Regardless, fix it by refactoring how the parity blocks are read.
 
-So any such copy in [1] is not checked for
-references. The result is that a synchronous unmount succeeds, pulling
-out a mount that is still in use.
-
-A container can run into this with its own mounts. The host shares a
-tree with the container and the host has a mount in that tree:
-
-  mount -t tmpfs none /mnt
-  mount --make-shared /mnt
-  mount -t tmpfs none /mnt/a
-
-The container's /mnt is a slave copy of the host mount. The container
-now takes a detached copy of the tree and mounts that copy beneath its
-propagated copy of /mnt/a and keeps the file descriptor to the tree
-open:
-
-  unshare -m --propagation unchanged
-  mount --make-rslave /
-  fd = open_tree(AT_FDCWD, "/mnt", OPEN_TREE_CLONE | AT_RECURSIVE)
-  move_mount(fd, "", AT_FDCWD, "/mnt/a", MOVE_MOUNT_BENEATH)
-
-  grep /mnt /proc/self/mountinfo
-  775 355 ... /mnt ...     master:646
-  777 775 ... /mnt/a ...   master:646
-  776 777 ... /mnt/a ...   master:647
-  778 777 ... /mnt/a/a ... master:647
-
-The now attached tree (777) is now mounted beneath the container's copy
-of /mnt/a. That's also where the host mount sits (as seen from the host
-mount namespace). So the propagated copy (776) of the host's mount is on
-top of its root and the copy of that (778) is inside it. Now the host
-runs:
-
-  umount /mnt/a
-
-and it succeeds. The moved tree tree and the copy inside of it are gone
-from the container. Now only the propagated copy is left and it got
-reparented to where it was before:
-
-  grep /mnt /proc/self/mountinfo
-  775 355 ... /mnt ... master:646
-  776 775 ... /mnt/a ...
-
-But the file descriptor still refers to the moved tree. So a synchronous
-umount detached a mount that is still in use.
-
-Teach propagate_mount_busy() the same checks that propagate_umount()
-does. It now checks for a single victim mount without children
-for which it can assume that MNT_LOCKED is cleared on every copy like
-propagate_umount() does. The copies form chains. IOW, when a copy itself
-receives propagation from the victim's parent then the mount at the same
-mountpoint inside that copy is a copy as well. Whether a mount receives
-propagation from the victim's can simply be checked by walking its
-masters. Walk each chain once from its top so we are sure that nested
-copies stay linear. Check every reference once of every copy that gets
-unmounted.
-
-Link: https://patch.msgid.link/20260923-work-mount-fixes-v1-5-f424cf8d3242@kernel.org
-Fixes: 99b19d16471e ("mnt: In propgate_umount handle visiting mounts in any order")
+Fixes: 6df90c02bae4 ("dm-verity FEC: Fix RS FEC repair for roots unaligned to block size (take 2)")
 Cc: stable@vger.kernel.org
-Signed-off-by: Christian Brauner (Amutable) <brauner@kernel.org>
-[ adapted to 6.6.y: identify overmounts by their root mountpoint ]
+Signed-off-by: Eric Biggers <ebiggers@kernel.org>
+Signed-off-by: Mikulas Patocka <mpatocka@redhat.com>
+[ adapted to 6.1.y: use dm_bufio_read and the u8 parity buffer ]
 Signed-off-by: Dickson Wu <dickson.wu@certik.com>
 ---
-6.6 has no m->overmount, so this follows the 6.12.y backport
-97c9ca40b67e: overmounts are found by comparing the child's mountpoint
-with the parent's root, the refcount check counts the allowed children
-that pin the parent, and the now unused find_topper() goes away. I
-also dropped the comment lines that name trim_one(), trim_ancestors(),
-handle_locked() and Documentation/filesystems/propagate_umount.txt,
-since 6.6 has none of them.
+6.1 has no dm_bufio_read_with_ioprio() and keeps parity in a u8 buffer,
+so this uses dm_bufio_read() and memcpy, the same as the 6.6.y backport
+03348b440f69.
 
-Tested on v6.6.163: W=1 build of fs/pnode.o, base vs patched, no new
-warnings. In a KVM guest, the existing mount propagation selftest fails
-its busy-copy check on base and passes with the patch. A manual test
-with a shared peer showed umount refused while a file on the peer was
-open, and propagated once it was closed. Only the single-peer case was
-exercised.
+Tested on v6.1.193: W=1 build of drivers/md/dm-verity-fec.o, base vs
+patched, no new warnings. In a KVM guest, an FEC-enabled verity mapping
+read and authenticated all 16 blocks on both kernels. The data was
+valid, so the parity recovery path itself was not exercised.
 
 The backport and the test runs were prepared with AI coding tools
 (OpenAI Codex agents, with review by Claude). I went over the result
 before signing off.
 ---
- fs/pnode.c | 117 ++++++++++++++++++++++++++++++++++++++++++++-----------------
- 1 file changed, 85 insertions(+), 32 deletions(-)
+ drivers/md/dm-verity-fec.c | 97 ++++++++++++++++++++--------------------------
+ 1 file changed, 43 insertions(+), 54 deletions(-)
 
-diff --git a/fs/pnode.c b/fs/pnode.c
-index e4d0340393d5..daf19052d60f 100644
---- a/fs/pnode.c
-+++ b/fs/pnode.c
-@@ -331,21 +331,6 @@ int propagate_mnt(struct mount *dest_mnt, struct mountpoint *dest_mp,
- 	return ret;
+diff --git a/drivers/md/dm-verity-fec.c b/drivers/md/dm-verity-fec.c
+index b5b70cb522ac..47305ab92508 100644
+--- a/drivers/md/dm-verity-fec.c
++++ b/drivers/md/dm-verity-fec.c
+@@ -55,36 +55,6 @@ static int fec_decode_rs8(struct dm_verity *v, struct dm_verity_fec_io *fio,
+ 			  fio->erasures, 0, NULL);
  }
  
--static struct mount *find_topper(struct mount *mnt)
+-/*
+- * Read error-correcting codes for the requested RS block. Returns a pointer
+- * to the data block. Caller is responsible for releasing buf.
+- */
+-static u8 *fec_read_parity(struct dm_verity *v, u64 rsb, int index,
+-			   unsigned int *offset, unsigned int par_buf_offset,
+-			  struct dm_buffer **buf)
 -{
--	/* If there is exactly one mount covering mnt completely return it. */
--	struct mount *child;
+-	u64 position, block, rem;
+-	u8 *res;
 -
--	if (!list_is_singular(&mnt->mnt_mounts))
--		return NULL;
+-	/* We have already part of parity bytes read, skip to the next block */
+-	if (par_buf_offset)
+-		index++;
 -
--	child = list_first_entry(&mnt->mnt_mounts, struct mount, mnt_child);
--	if (child->mnt_mountpoint != mnt->mnt.mnt_root)
--		return NULL;
+-	position = (index + rsb) * v->fec->roots;
+-	block = div64_u64_rem(position, v->fec->io_size, &rem);
+-	*offset = par_buf_offset ? 0 : (unsigned int)rem;
 -
--	return child;
+-	res = dm_bufio_read(v->fec->bufio, block, buf);
+-	if (IS_ERR(res)) {
+-		DMERR("%s: FEC %llu: parity read failed (block %llu): %ld",
+-		      v->data_dev->name, (unsigned long long)rsb,
+-		      (unsigned long long)block, PTR_ERR(res));
+-		*buf = NULL;
+-	}
+-
+-	return res;
 -}
 -
- /*
-  * return true if the refcount is greater than count
-  */
-@@ -394,20 +379,95 @@ bool propagation_would_overmount(const struct mount *from,
- 	return false;
- }
- 
-+/* Does @m receive propagation from @parent? */
-+static bool receives_from(struct mount *m, struct mount *parent)
-+{
-+	if (m == parent)
-+		return false;
-+	for (; m; m = m->mnt_master)
-+		if (m == parent || peers(m, parent))
-+			return true;
-+	return false;
-+}
-+
-+/*
-+ * Does @m receive propagation from the victim's parent as well? If so, then
-+ * the mount at the victim's mountpoint inside of @m is a umount candidate as
-+ * well. So it's the next candidate in the chain. Otherwise the chain ends at
-+ * @m.
-+ */
-+static struct mount *next_candidate(struct mount *m, struct mount *victim)
-+{
-+	if (!receives_from(m, victim->mnt_parent))
-+		return NULL;
-+	return __lookup_mnt(&m->mnt, victim->mnt_mountpoint);
-+}
-+
-+/*
-+ * Would propagate_umount() pull out a mount of the chain of candidates that
-+ * starts at @c, and does that mount have references beyond its own?
-+ *
-+ * A copy of the victim gets unmounted when each of its children is
-+ * the next candidate in the chain or its overmount, unless the next
-+ * unmount candidate is not its overmount and some unmount candidate further
-+ * down has a child outside the chain.
-+ */
-+static bool chain_busy(struct mount *c, struct mount *victim)
-+{
-+	struct mount *m, *n, *next, *deepest = NULL;
-+	bool above;
-+
-+	/* the deepest candidate with a child outside the chain */
-+	for (m = c; m; m = next) {
-+		next = next_candidate(m, victim);
-+		list_for_each_entry(n, &m->mnt_mounts, mnt_child) {
-+			if (n != next && n != victim) {
-+				deepest = m;
-+				break;
-+			}
-+		}
-+	}
-+
-+	above = deepest != NULL;	/* @deepest is at or below @m */
-+	for (m = c; m; m = next) {
-+		bool goes = true;
-+		int count = 1;
-+
-+		next = next_candidate(m, victim);
-+		list_for_each_entry(n, &m->mnt_mounts, mnt_child) {
-+			if (n != next && n->mnt_mountpoint != m->mnt.mnt_root &&
-+			    n != victim) {
-+				goes = false;
-+				break;
-+			}
-+			count++;
-+		}
-+		if (goes && next && next->mnt_mountpoint != m->mnt.mnt_root &&
-+		    above && m != deepest)
-+			goes = false;
-+		if (m == deepest)
-+			above = false;
-+		if (goes && do_refcount_check(m, count))
-+			return true;
-+	}
-+	return false;
-+}
-+
- /*
-  * check if the mount 'mnt' can be unmounted successfully.
-  * @mnt: the mount to be checked for unmount
-  * NOTE: unmounting 'mnt' would naturally propagate to all
-  * other mounts its parent propagates to.
-- * Check if any of these mounts that **do not have submounts**
-- * have more references than 'refcnt'. If so return busy.
-+ * Check if any of the mounts that propagate_umount() would pull out
-+ * along with it have more references than their own. If so return busy.
-  *
-  * vfsmount lock must be held for write
-  */
- int propagate_mount_busy(struct mount *mnt, int refcnt)
+ /* Loop over each preallocated buffer slot. */
+ #define fec_for_each_prealloc_buffer(__i) \
+ 	for (__i = 0; __i < DM_VERITY_FEC_BUF_PREALLOC; __i++)
+@@ -132,13 +102,27 @@ static int fec_decode_bufs(struct dm_verity *v, struct dm_verity_fec_io *fio,
  {
--	struct mount *m, *child, *topper;
- 	struct mount *parent = mnt->mnt_parent;
-+	struct dentry *mp = mnt->mnt_mountpoint;
-+	struct mount *m;
+ 	int r, corrected = 0, res;
+ 	struct dm_buffer *buf;
+-	unsigned int n, i, offset, par_buf_offset = 0;
++	unsigned int n, i, parity_pos, to_copy;
+ 	u8 *par, *block, par_buf[DM_VERITY_FEC_RSM - DM_VERITY_FEC_MIN_RSN];
++	u64 parity_block;
  
- 	if (mnt == parent)
- 		return do_refcount_check(mnt, refcnt);
-@@ -420,23 +480,16 @@ int propagate_mount_busy(struct mount *mnt, int refcnt)
- 	if (!list_empty(&mnt->mnt_mounts) || do_refcount_check(mnt, refcnt))
- 		return 1;
+-	par = fec_read_parity(v, rsb, block_offset, &offset,
+-			      par_buf_offset, &buf);
+-	if (IS_ERR(par))
++	/*
++	 * Compute the index of the first parity block that will be needed and
++	 * the starting position in that block.  Then read that block.
++	 *
++	 * io_size is always a power of 2, but roots might not be.  Note that
++	 * when it's not, a codeword's parity bytes can span a block boundary.
++	 */
++	parity_block = (rsb + block_offset) * v->fec->roots;
++	parity_pos = parity_block & (v->fec->io_size - 1);
++	parity_block >>= v->data_dev_block_bits;
++	par = dm_bufio_read(v->fec->bufio, parity_block, &buf);
++	if (IS_ERR(par)) {
++		DMERR("%s: FEC %llu: parity read failed (block %llu): %ld",
++		      v->data_dev->name, (unsigned long long)rsb,
++		      (unsigned long long)parity_block, PTR_ERR(par));
+ 		return PTR_ERR(par);
++	}
  
-+	/* the candidates are the mounts at @mp below the receivers */
- 	for (m = propagation_next(parent, parent); m;
--	     		m = propagation_next(m, parent)) {
--		int count = 1;
--		child = __lookup_mnt(&m->mnt, mnt->mnt_mountpoint);
--		if (!child)
--			continue;
-+	     m = propagation_next(m, parent)) {
-+		struct mount *c = __lookup_mnt(&m->mnt, mp);
- 
--		/* Is there exactly one mount on the child that covers
--		 * it completely whose reference should be ignored?
--		 */
--		topper = find_topper(child);
--		if (topper)
--			count += 1;
--		else if (!list_empty(&child->mnt_mounts))
-+		/* each chain once, from its top: skip receivers that are candidates */
-+		if (!c || (mnt_has_parent(m) && m->mnt_mountpoint == mp &&
-+			   receives_from(m->mnt_parent, parent)))
- 			continue;
+ 	/*
+ 	 * Decode the RS blocks we have in bufs. Each RS block results in
+@@ -146,7 +130,31 @@ static int fec_decode_bufs(struct dm_verity *v, struct dm_verity_fec_io *fio,
+ 	 */
+ 	fec_for_each_buffer_rs_block(fio, n, i) {
+ 		block = fec_buffer_rs_block(v, fio, n, i);
+-		memcpy(&par_buf[par_buf_offset], &par[offset], v->fec->roots - par_buf_offset);
++
++		/*
++		 * Copy the next 'roots' parity bytes to 'par_buf', reading
++		 * another parity block if needed.
++		 */
++		to_copy = min(v->fec->io_size - parity_pos, v->fec->roots);
++		memcpy(par_buf, &par[parity_pos], to_copy);
++		parity_pos += to_copy;
++		if (to_copy < v->fec->roots) {
++			parity_block++;
++			parity_pos = 0;
++
++			dm_bufio_release(buf);
++			par = dm_bufio_read(v->fec->bufio, parity_block, &buf);
++			if (IS_ERR(par)) {
++				DMERR("%s: FEC %llu: parity read failed (block %llu): %ld",
++				      v->data_dev->name, (unsigned long long)rsb,
++				      (unsigned long long)parity_block,
++				      PTR_ERR(par));
++				return PTR_ERR(par);
++			}
++			memcpy(&par_buf[to_copy], par, v->fec->roots - to_copy);
++			parity_pos = v->fec->roots - to_copy;
++		}
++
+ 		res = fec_decode_rs8(v, fio, block, par_buf, neras);
+ 		if (res < 0) {
+ 			r = res;
+@@ -159,25 +167,6 @@ static int fec_decode_bufs(struct dm_verity *v, struct dm_verity_fec_io *fio,
+ 		block_offset++;
+ 		if (block_offset >= 1 << v->data_dev_block_bits)
+ 			goto done;
 -
--		if (do_refcount_check(child, count))
-+		if (chain_busy(c, mnt))
- 			return 1;
+-		/* Read the next block when we run out of parity bytes */
+-		offset += (v->fec->roots - par_buf_offset);
+-		/* Check if parity bytes are split between blocks */
+-		if (offset < v->fec->io_size && (offset + v->fec->roots) > v->fec->io_size) {
+-			par_buf_offset = v->fec->io_size - offset;
+-			memcpy(par_buf, &par[offset], par_buf_offset);
+-			offset += par_buf_offset;
+-		} else
+-			par_buf_offset = 0;
+-
+-		if (offset >= v->fec->io_size) {
+-			dm_bufio_release(buf);
+-
+-			par = fec_read_parity(v, rsb, block_offset, &offset,
+-					      par_buf_offset, &buf);
+-			if (IS_ERR(par))
+-				return PTR_ERR(par);
+-		}
  	}
- 	return 0;
+ done:
+ 	r = corrected;
 
 ---
-base-commit: e2bb30811e063ce0db964484357973b855b06572
-change-id: 20261129-mount-66-e330a25737ae
+base-commit: 1ca1436ccc68275d0b43b6a730b3940fcc46b7c2
+change-id: 20261129-dmverity-fec-61-40f029b47b8e
 
 Best regards,
 --  
