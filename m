@@ -1,64 +1,73 @@
 From: Arina Kharlamova <arina.kharlamova@mbzuai.ac.ae>
-Date: Sun, 29 Nov 2026 11:26:36 +0400
-Subject: [PATCH] usb: xhci: Fix runtime PM usage count leak in port
- bandwidth debugfs
+Date: Sun, 29 Nov 2026 11:26:43 +0400
+Subject: [PATCH] media: i2c: ov5648: Fix runtime PM leak when s_stream
+ fails
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261129-s2p-c11-v1-1-104ac0679b2d@mbzuai.ac.ae>
-X-B4-Tracking: v=1; b=H4sIAAAAAAAC/yXMyw5AQAyF4VeRrk2ilbi9iliMUdQCmSIS8e4Gy
- y/5z7lA2QsrVNEFng9RWeYAjCNwo50HNtIFAyWUIVJplFbjEA2XOdk0LbhwLYR69dzL+T3VzW/
- d24nd9s7hvh9FOeWPawAAAA==
-X-Change-ID: 20261129-s2p-c11-e972a338e8cb
-To: Mathias Nyman <mathias.nyman@intel.com>, 
- Greg Kroah-Hartman <gregkh@linuxfoundation.org>, 
- Xu Rao <raoxu@uniontech.com>
-Cc: Mathias Nyman <mathias.nyman@linux.intel.com>, 
- linux-usb@vger.kernel.org, Arina Kharlamova <arina.kharlamova@mbzuai.ac.ae>
+Message-Id: <20261129-s2p-c23-v1-1-efebd0e28e01@mbzuai.ac.ae>
+X-B4-Tracking: v=1; b=H4sIAAAAAAAC/yXMQQ5AMBCF4avIrDXRaZC6ilhUDcYC6SAScXfF8
+ kv+9y4QCkwCVXJBoIOFlzlCpwn40c0DKe6iATMstEarBFfl0SjEztnc2NL0BLFeA/V8fk9181v
+ 2diK/vXO47wdjBXM3awAAAA==
+X-Change-ID: 20261129-s2p-c23-22da953973fe
+To: Sakari Ailus <sakari.ailus@linux.intel.com>, 
+ Mauro Carvalho Chehab <mchehab@kernel.org>, 
+ Paul Kocialkowski <paul.kocialkowski@bootlin.com>
+Cc: Mauro Carvalho Chehab <mchehab+huawei@kernel.org>, 
+ linux-media@vger.kernel.org, 
+ Arina Kharlamova <arina.kharlamova@mbzuai.ac.ae>
 X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1795937199; l=1345;
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1795937204; l=1421;
  i=arina.kharlamova@mbzuai.ac.ae; s=20261123; h=from:subject:message-id;
- bh=W+VlnwoUCWZAv2ef/sNoxKTmzwwG+ivkQWqT4WXTC2c=;
- b=c3I60rK5jCxBEJ4M9vdLTE/MWDhMON9SGvQVCgTU15HTR+HnS8nAmdOCMq/4fULJ9FcKN43bG
- v3Sei1B8S56Aj7uuoRmmprCvJoGm67hRKaJBLSPlB2ZYq0XqYmedvyo
+ bh=Lc2QEpqtjnUmcudSdnR+5zGImX6sDLI5XiNKaQuYfhI=;
+ b=6zNoWe+B2U0/QoivepzOxW4zCUai3dhPeow446ee7eVFs7KqydsvtzPhwawKRAG0K/KnaCBVH
+ 3alOhdnauvLCr6PxxujEEjh6hdpScz91VbRuuaNiT41kYyytoIjiU8q
 X-Developer-Key: i=arina.kharlamova@mbzuai.ac.ae; a=ed25519;
  pk=DzQWwMpUtJvSDuzprqvRdbrC72n4Sq8dW6cq3NRt2Mk=
 X-Endpoint-Received: by B4 Relay for arina.kharlamova@mbzuai.ac.ae/20261123 with auth_id=1625
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-xhci_port_bw_show() returns when pm_runtime_get_sync() fails without
-dropping the usage count that pm_runtime_get_sync() always takes, so
-each failed read of the debugfs file leaks one count.
+ov5648_s_stream() returns when ov5648_sw_standby() fails without
+dropping the runtime PM reference. When enabling, the reference taken
+at the start of the function is leaked. When disabling, the reference
+held by the stream is never dropped.
 
-Use pm_runtime_resume_and_get(), which drops the count on failure.
+Drop the reference on both paths.
 
-Fixes: 59d50e53e070 ("usb: xhci: Add debugfs support for xHCI port bandwidth")
+Fixes: e43ccb0a045f ("media: i2c: Add support for the OV5648 image sensor")
 Signed-off-by: Arina Kharlamova <arina.kharlamova@mbzuai.ac.ae>
 ---
 Found by checks derived from the spec2patch kernel API specifications,
 with the help of an AI coding assistant (Claude); I reviewed the
 analysis and the fix.
 ---
- drivers/usb/host/xhci-debugfs.c | 2 +-
- 1 file changed, 1 insertion(+), 1 deletion(-)
+ drivers/media/i2c/ov5648.c | 7 ++-----
+ 1 file changed, 2 insertions(+), 5 deletions(-)
 
-diff --git a/drivers/usb/host/xhci-debugfs.c b/drivers/usb/host/xhci-debugfs.c
-index 2aa01d99f23d..1fe8387882f6 100644
---- a/drivers/usb/host/xhci-debugfs.c
-+++ b/drivers/usb/host/xhci-debugfs.c
-@@ -679,7 +679,7 @@ static int xhci_port_bw_show(struct xhci_hcd *xhci, u8 dev_speed,
- 	struct usb_hcd			*hcd = xhci_to_hcd(xhci);
- 	struct device			*dev = hcd->self.controller;
+diff --git a/drivers/media/i2c/ov5648.c b/drivers/media/i2c/ov5648.c
+index bb06e66d28e0..6b27ca35a6a6 100644
+--- a/drivers/media/i2c/ov5648.c
++++ b/drivers/media/i2c/ov5648.c
+@@ -2149,13 +2149,10 @@ static int ov5648_s_stream(struct v4l2_subdev *subdev, int enable)
+ 		state->streaming = !!enable;
+ 	mutex_unlock(&sensor->mutex);
  
--	ret = pm_runtime_get_sync(dev);
-+	ret = pm_runtime_resume_and_get(dev);
- 	if (ret < 0)
- 		return ret;
+-	if (ret)
+-		return ret;
+-
+-	if (!enable)
++	if (!enable || ret)
+ 		pm_runtime_put(sensor->dev);
  
+-	return 0;
++	return ret;
+ }
+ 
+ static const struct v4l2_subdev_video_ops ov5648_subdev_video_ops = {
 
 ---
 base-commit: 25faec9ce61c01fb45abf812a222c5b43c3cd5c5
-change-id: 20261129-s2p-c11-e972a338e8cb
+change-id: 20261129-s2p-c23-22da953973fe
 
 Best regards,
 --  
