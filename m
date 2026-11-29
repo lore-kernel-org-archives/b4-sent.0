@@ -1,201 +1,109 @@
-From: Arun Iyengar <aiyengar1990@gmail.com>
-Date: Sun, 29 Nov 2026 19:32:37 +0000
-Subject: [PATCH RFC] media: verisilicon: hevc: Find the reference buffers
- by timestamp
+From: =?utf-8?q?Eren_=C3=96zen?= <erenozen@protonmail.com>
+Date: Sun, 29 Nov 2026 22:50:41 +0300
+Subject: [PATCH] drm/amdgpu/gfx9: make room for the SPM VMID write in the
+ compute rings
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
-Content-Transfer-Encoding: 7bit
-Message-Id: <20261129-hantro-hevc-ref-ts-v1-1-e0ef7325d3f3@gmail.com>
-X-B4-Tracking: v=1; b=H4sIAAAAAAAC/yWMwQqCUBBFf0XuugHnCWZtgz6gbbTI55jTQuPNS
- wLx35tseQ6cs8AkqRiOxYIks5pOowPvCsThPj6EtHNGKEPNHA7kMqeJBpkjJekpG+25rppQlZE
- bhocv9/rZpldczifc/tLe7VNi/u2wrl9Hs/d1ewAAAA==
-X-Change-ID: 20261129-hantro-hevc-ref-ts-71638230c181
-To: Nicolas Dufresne <nicolas.dufresne@collabora.com>, 
- Benjamin Gaignard <benjamin.gaignard@collabora.com>, 
- Philipp Zabel <p.zabel@pengutronix.de>, 
- Mauro Carvalho Chehab <mchehab@kernel.org>, 
- Ezequiel Garcia <ezequiel@vanguardiasur.com.ar>, 
- Hans Verkuil <hverkuil@kernel.org>
-Cc: linux-media@vger.kernel.org, linux-rockchip@lists.infradead.org, 
- linux-kernel@vger.kernel.org, Arun Iyengar <aiyengar1990@gmail.com>
-X-Mailer: b4 0.15.2
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1795980757; l=6454;
- i=aiyengar1990@gmail.com; s=20261110; h=from:subject:message-id;
- bh=gbhT4T8ndZl23qHsXs6tR5Dz9P1+GvWOxUxgA52GChk=;
- b=7H0LeMrZxORYhk38W+8qnYIIAfpeKaaUlpqag67lCZ1Zi5ZOCfSfE1PWq9WiDpqEk0sKScSlK
- NaL2GmqFSUwDgIzJHxrbJV3TmCEbsm04VSsAL41KBotP3XxYTLcVGJn
-X-Developer-Key: i=aiyengar1990@gmail.com; a=ed25519;
- pk=zXpRgUTrhaFe6jLyPqbBy3ccfkj04w0g2690Wv3mg+0=
-X-Endpoint-Received: by B4 Relay for aiyengar1990@gmail.com/20261110 with auth_id=1480
+Content-Transfer-Encoding: 8bit
+Message-Id: <20261129-gfx9-ring-max-dw-v1-1-76044838f8fb@protonmail.com>
+X-B4-Tracking: v=1; b=H4sIAAAAAAAA/x3MTQqAIBAG0KsM37qBlJDyKtGin8lmkYVCCdHdg
+ 94B3oMsSSXD04Mkl2Y9IjyZijBvYwzCusATbG2dMbbjsJaOk8bA+1h4ubkRK66tp7ZxgopwJlm
+ 1/GU/vO8HGmg0mGIAAAA=
+X-Change-ID: 20261129-gfx9-ring-max-dw-4e2e680b846e
+To: Alex Deucher <alexander.deucher@amd.com>, 
+ =?utf-8?q?Christian_K=C3=B6nig?= <christian.koenig@amd.com>, 
+ David Airlie <airlied@gmail.com>, Simona Vetter <simona@ffwll.ch>, 
+ Vitaly Prosyak <vitaly.prosyak@amd.com>
+Cc: amd-gfx@lists.freedesktop.org, dri-devel@lists.freedesktop.org, 
+ linux-kernel@vger.kernel.org, 
+ =?utf-8?q?Eren_=C3=96zen?= <erenozen@protonmail.com>
+X-Mailer: b4 0.14.3
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1795981845; l=3855;
+ i=erenozen@protonmail.com; s=20261110; h=from:subject:message-id;
+ bh=ZV5MlOmGURx+7iCufF3eQ3Vn69Fx5wyvkv0ima+Neuk=;
+ b=YX9bpuGVVVXGlIlqPxKSJF8pj6vhNtP3imnS0mwD6/DnoGzg5s7fGitG7dsDXu1gcD/wLC/ve
+ HAHuF8f/5NvBFH6CDJDW5Grn94m3y6Bq2QTS7KbnoJRFi2JocbGzmke
+X-Developer-Key: i=erenozen@protonmail.com; a=ed25519;
+ pk=tPAwfVmIbYF3QziJ3LcoTIZDU12BsjVK+EkAB9nN1gA=
+X-Endpoint-Received: by B4 Relay for erenozen@protonmail.com/20261110 with auth_id=1479
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-The G2 HEVC decoder keeps a table of CAPTURE buffer addresses keyed
-by POC. Entries that left the DPB stay in the table and still match a
-POC, so a DPB entry can get the address of a buffer that was requeued
-or removed with VIDIOC_REMOVE_BUFS, and the hardware then reads freed
-memory.
+Commit f7053847051c ("drm/amdgpu: bring back the ring parameter for
+update_spm_vmid()") added 5 dwords for the RLC_SPM_MC_CNTL write to the
+emit_frame_size of the gfx9 compute rings, raising it from 145 to 150.
+With up to 125 IBs of 7 dwords each, a worst-case submission is now
+150 + 125 * 7 = 1025 dwords, or 1280 after aligning to the 256-dword
+fetch size, but gfx_v9_0_compute_ring_init() still passes a max_dw of
+1024. amdgpu_ring_init() therefore hits WARN_ON(max_ibs_dw > max_dw)
+once per compute ring on every GC 9.0.1 to 9.4.2 part (the ones that
+use gfx_v9_0_ring_funcs_compute): eight splats at every boot on a
+Cezanne laptop, and a panic with panic_on_warn.
 
-Look the references up by their DPB timestamp instead, like the other
-codecs do, and drop the table.
+The rings still work, because the fallback after the WARN raises max_dw
+to 1280, so amdgpu_ring_alloc() does not reject a worst-case submission.
 
-Fixes: cb5dd5a0fa51 ("media: hantro: Introduce G2/HEVC decoder")
-Signed-off-by: Arun Iyengar <aiyengar1990@gmail.com>
+Pass 2048 instead, as gfx_v6_0 already does for its gfx ring. The driver
+forces sched_hw_submission to a power of two, so
+roundup_pow_of_two(2048 * 4 * n) equals roundup_pow_of_two(1280 * 4 * n)
+and the ring keeps the size the fallback already gives it (16 KiB with
+the default of 2, up from 8 KiB before that commit). ring_size is again
+exactly sched_hw_submission * max_dw dwords.
+
+The other rings whose emit_frame_size that commit raised still fit in
+1024 dwords: gfx9 gfx and sw gfx (972), gfx10 gfx/compute (969/1006)
+and gfx12.0 gfx/compute (927/986). gfx11 already counted the write.
+
+The Sashiko AI review pointed out this mismatch when that commit was
+posted.
+
+Tested on a Ryzen 7 5800H (Cezanne, GC 9.3.0): the eight WARNs are
+gone, the compute rings keep their 16 KiB size and the debugfs
+amdgpu_test_ib ring tests pass.
+
+Fixes: f7053847051c ("drm/amdgpu: bring back the ring parameter for update_spm_vmid()")
+Link: https://lore.kernel.org/all/sashiko-outbox-217433@kernel.org/
+Signed-off-by: Eren Özen <erenozen@protonmail.com>
 ---
-Found by code reading. The G2 HEVC decoder (i.MX8MQ, i.MX8MM, i.MX8MP)
-can reach this through the DPB controls: an entry whose picture was
-not decoded through the table matches a stale slot. RFC because it is compile-tested only (arm64
-allmodconfig, W=1); I have no i.MX8M board.
+f7053847051c is also in the amd-drm-next-7.5-2026-11-19 pull request
+as e9ebb72a64b6, so the WARNs will reach 7.5 unless this fix goes in
+with it. Fixes: uses the amd-staging-drm-next hash; please swap it if
+you prefer the other one.
 
-Developed with Claude (Anthropic), which wrote the code and the commit messages. I reviewed every change.
+While checking the frame sizes I noticed that amdgpu_ib_schedule()
+emits the wave limit twice on high-priority compute rings (set and
+restore, 20 dwords each on gfx8, gfx9 and gfx9.4.3), but their
+emit_frame_size counts it only once. This predates f7053847051c and is
+not fixed here. From reading the code (not tested): at some IB counts
+amdgpu_ring_commit() would print "writing more dwords to the ring than
+expected!", and on gfx9.4.3 a high-priority submission with 123 or more
+IBs needs 1040 dwords, padded to 1280, while max_dw is 1024 and the
+ring holds 2048, so two of them in flight could overwrite each other.
+I can send separate patches for that if you agree.
+
+I used an AI coding assistant to help analyse and draft this patch.
 ---
- .../platform/verisilicon/hantro_g2_hevc_dec.c      |  8 +---
- drivers/media/platform/verisilicon/hantro_hevc.c   | 44 ----------------------
- drivers/media/platform/verisilicon/hantro_hw.h     | 11 ------
- 3 files changed, 1 insertion(+), 62 deletions(-)
+ drivers/gpu/drm/amd/amdgpu/gfx_v9_0.c | 2 +-
+ 1 file changed, 1 insertion(+), 1 deletion(-)
 
-diff --git a/drivers/media/platform/verisilicon/hantro_g2_hevc_dec.c b/drivers/media/platform/verisilicon/hantro_g2_hevc_dec.c
-index e7a7c7a42467..c988dd579b2f 100644
---- a/drivers/media/platform/verisilicon/hantro_g2_hevc_dec.c
-+++ b/drivers/media/platform/verisilicon/hantro_g2_hevc_dec.c
-@@ -448,14 +448,11 @@ static int set_ref(struct hantro_ctx *ctx)
+diff --git a/drivers/gpu/drm/amd/amdgpu/gfx_v9_0.c b/drivers/gpu/drm/amd/amdgpu/gfx_v9_0.c
+index 2d8ab438c9f7..b6d9943a8c20 100644
+--- a/drivers/gpu/drm/amd/amdgpu/gfx_v9_0.c
++++ b/drivers/gpu/drm/amd/amdgpu/gfx_v9_0.c
+@@ -2191,7 +2191,7 @@ static int gfx_v9_0_compute_ring_init(struct amdgpu_device *adev, int ring_id,
+ 	hw_prio = amdgpu_gfx_is_high_priority_compute_queue(adev, ring) ?
+ 			AMDGPU_RING_PRIO_2 : AMDGPU_RING_PRIO_DEFAULT;
+ 	/* type-2 packets are deprecated on MEC, use type-3 instead */
+-	return amdgpu_ring_init(adev, ring, 1024, &adev->gfx.eop_irq, irq_type,
++	return amdgpu_ring_init(adev, ring, 2048, &adev->gfx.eop_irq, irq_type,
+ 				hw_prio, NULL);
+ }
  
- 	set_ref_pic_list(ctx);
- 
--	/* We will only keep the reference pictures that are still used */
--	hantro_hevc_ref_init(ctx);
--
- 	/* Set up addresses of DPB buffers */
- 	dpb_longterm_e = 0;
- 	for (i = 0; i < decode_params->num_active_dpb_entries &&
- 	     i < (V4L2_HEVC_DPB_ENTRIES_NUM_MAX - 1); i++) {
--		luma_addr = hantro_hevc_get_ref_buf(ctx, dpb[i].pic_order_cnt_val);
-+		luma_addr = hantro_get_ref(ctx, dpb[i].timestamp);
- 		if (!luma_addr)
- 			return -ENOMEM;
- 
-@@ -480,9 +477,6 @@ static int set_ref(struct hantro_ctx *ctx)
- 	if (!luma_addr)
- 		return -ENOMEM;
- 
--	if (hantro_hevc_add_ref_buf(ctx, decode_params->pic_order_cnt_val, luma_addr))
--		return -EINVAL;
--
- 	chroma_addr = luma_addr + cr_offset;
- 	mv_addr = luma_addr + mv_offset;
- 	compress_luma_addr = luma_addr + compress_luma_offset;
-diff --git a/drivers/media/platform/verisilicon/hantro_hevc.c b/drivers/media/platform/verisilicon/hantro_hevc.c
-index 83cd12b0ddd6..7a38012cbb32 100644
---- a/drivers/media/platform/verisilicon/hantro_hevc.c
-+++ b/drivers/media/platform/verisilicon/hantro_hevc.c
-@@ -30,48 +30,6 @@ module_param_named(hevc_use_compression, hevc_use_compression, bool, 0644);
- MODULE_PARM_DESC(hevc_use_compression,
- 		 "Use reference frame compression for HEVC");
- 
--void hantro_hevc_ref_init(struct hantro_ctx *ctx)
--{
--	struct hantro_hevc_dec_hw_ctx *hevc_dec = &ctx->hevc_dec;
--
--	hevc_dec->ref_bufs_used = 0;
--}
--
--dma_addr_t hantro_hevc_get_ref_buf(struct hantro_ctx *ctx,
--				   s32 poc)
--{
--	struct hantro_hevc_dec_hw_ctx *hevc_dec = &ctx->hevc_dec;
--	int i;
--
--	/* Find the reference buffer in already known ones */
--	for (i = 0;  i < NUM_REF_PICTURES; i++) {
--		if (hevc_dec->ref_bufs_poc[i] == poc) {
--			hevc_dec->ref_bufs_used |= 1 << i;
--			return hevc_dec->ref_bufs[i].dma;
--		}
--	}
--
--	return 0;
--}
--
--int hantro_hevc_add_ref_buf(struct hantro_ctx *ctx, int poc, dma_addr_t addr)
--{
--	struct hantro_hevc_dec_hw_ctx *hevc_dec = &ctx->hevc_dec;
--	int i;
--
--	/* Add a new reference buffer */
--	for (i = 0; i < NUM_REF_PICTURES; i++) {
--		if (!(hevc_dec->ref_bufs_used & 1 << i)) {
--			hevc_dec->ref_bufs_used |= 1 << i;
--			hevc_dec->ref_bufs_poc[i] = poc;
--			hevc_dec->ref_bufs[i].dma = addr;
--			return 0;
--		}
--	}
--
--	return -EINVAL;
--}
--
- static int tile_buffer_reallocate(struct hantro_ctx *ctx)
- {
- 	struct hantro_dev *vpu = ctx->dev;
-@@ -278,8 +236,6 @@ int hantro_hevc_dec_init(struct hantro_ctx *ctx)
- 
- 	hevc_dec->scaling_lists.size = SCALING_LIST_SIZE;
- 
--	hantro_hevc_ref_init(ctx);
--
- 	hevc_dec->use_compression =
- 		hevc_use_compression & hantro_needs_postproc(ctx, ctx->vpu_dst_fmt);
- 
-diff --git a/drivers/media/platform/verisilicon/hantro_hw.h b/drivers/media/platform/verisilicon/hantro_hw.h
-index 13e573f1f19d..87f0eaf31869 100644
---- a/drivers/media/platform/verisilicon/hantro_hw.h
-+++ b/drivers/media/platform/verisilicon/hantro_hw.h
-@@ -36,8 +36,6 @@
- #define FMT_4K_WIDTH		4096
- #define FMT_4K_HEIGHT		2304
- 
--#define NUM_REF_PICTURES	(V4L2_HEVC_DPB_ENTRIES_NUM_MAX + 1)
--
- #define AV1_MAX_FRAME_BUF_COUNT	(V4L2_AV1_TOTAL_REFS_PER_FRAME + 1)
- 
- #define MAX_POSTPROC_BUFFERS	64
-@@ -145,10 +143,7 @@ struct hantro_hevc_dec_ctrls {
-  * @tile_filter:	Tile vertical filter buffer
-  * @tile_sao:		Tile SAO buffer
-  * @tile_bsd:		Tile BSD control buffer
-- * @ref_bufs:		Internal reference buffers
-  * @scaling_lists:	Scaling lists buffer
-- * @ref_bufs_poc:	Internal reference buffers picture order count
-- * @ref_bufs_used:	Bitfield of used reference buffers
-  * @ctrls:		V4L2 controls attached to a run
-  * @num_tile_cols_allocated: number of allocated tiles
-  * @use_compression:	use reference buffer compression
-@@ -158,10 +153,7 @@ struct hantro_hevc_dec_hw_ctx {
- 	struct hantro_aux_buf tile_filter;
- 	struct hantro_aux_buf tile_sao;
- 	struct hantro_aux_buf tile_bsd;
--	struct hantro_aux_buf ref_bufs[NUM_REF_PICTURES];
- 	struct hantro_aux_buf scaling_lists;
--	s32 ref_bufs_poc[NUM_REF_PICTURES];
--	u32 ref_bufs_used;
- 	struct hantro_hevc_dec_ctrls ctrls;
- 	unsigned int num_tile_cols_allocated;
- 	bool use_compression;
-@@ -454,9 +446,6 @@ int hantro_hevc_dec_init(struct hantro_ctx *ctx);
- void hantro_hevc_dec_exit(struct hantro_ctx *ctx);
- int hantro_g2_hevc_dec_run(struct hantro_ctx *ctx);
- int hantro_hevc_dec_prepare_run(struct hantro_ctx *ctx);
--void hantro_hevc_ref_init(struct hantro_ctx *ctx);
--dma_addr_t hantro_hevc_get_ref_buf(struct hantro_ctx *ctx, s32 poc);
--int hantro_hevc_add_ref_buf(struct hantro_ctx *ctx, int poc, dma_addr_t addr);
- 
- int rockchip_vpu981_av1_dec_init(struct hantro_ctx *ctx);
- void rockchip_vpu981_av1_dec_exit(struct hantro_ctx *ctx);
 
 ---
-base-commit: fb8b2c10a588f1384b98280b1c32307da9db4747
-change-id: 20261129-hantro-hevc-ref-ts-71638230c181
+base-commit: da37959f4a22c6bb25a337fcc7946101c8a10f7b
+change-id: 20261129-gfx9-ring-max-dw-4e2e680b846e
 
 Best regards,
---  
-Arun Iyengar <aiyengar1990@gmail.com>
+-- 
+Eren Özen <erenozen@protonmail.com>
 
