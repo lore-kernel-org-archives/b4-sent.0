@@ -1,328 +1,397 @@
-From: Rajan Yadav <rajanyadav0307@gmail.com>
-Date: Sat, 28 Nov 2026 17:32:58 -0600
-Subject: [PATCH v2 4/4] arm64: dts: allwinner: a133: Add KickPi K5C
+From: MacchaCat <macchacat@pm.me>
+Date: Sun, 29 Nov 2026 10:02:18 +0900
+Subject: [PATCH RFC] configfs: don't lock the root inode in
+ configfs_depend_item_unlocked()
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261128-k5c-dt-v1-v2-4-eac2647049cd@gmail.com>
-References: <20261128-k5c-dt-v1-v2-0-eac2647049cd@gmail.com>
-In-Reply-To: <20261128-k5c-dt-v1-v2-0-eac2647049cd@gmail.com>
-To: Rob Herring <robh@kernel.org>, Krzysztof Kozlowski <krzk+dt@kernel.org>, 
- Conor Dooley <conor+dt@kernel.org>, Chen-Yu Tsai <wens@kernel.org>, 
- Jernej Skrabec <jernej.skrabec@gmail.com>, 
- Samuel Holland <samuel@sholland.org>, Maxime Ripard <mripard@kernel.org>
-Cc: devicetree@vger.kernel.org, linux-kernel@vger.kernel.org, 
- linux-arm-kernel@lists.infradead.org, linux-sunxi@lists.linux.dev, 
- Andre Przywara <andre.przywara@arm.com>, 
- Paul Kocialkowski <paulk@sys-base.io>, 
- Rajan Yadav <rajanyadav0307@gmail.com>
-X-Mailer: b4 0.15.2
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1795908775; l=7802;
- i=rajanyadav0307@gmail.com; s=20261103; h=from:subject:message-id;
- bh=L0LxXNK6NJJJaQ4GmFy6llpz6/US9PuN21c+khra9zE=;
- b=QqK22FxhpCG+SYky60LK53Kq3QT8WWLrYPx/JXP8bQbZ/JPxFtce/51b0FDshT+iZsMiu1FOO
- /IaxVu4z4IrBKVffJXpWRmWnxOrVy5Ah4iLGd7UV4Kt/Z0O3PGmYNGE
-X-Developer-Key: i=rajanyadav0307@gmail.com; a=ed25519;
- pk=4ZPeiP5qrv2b44q/Obxi2koUS70Q6npbttJnpUoTlgg=
-X-Endpoint-Received: by B4 Relay for rajanyadav0307@gmail.com/20261103 with auth_id=1391
+Message-Id: <20261129-configfs-depend-root-lock-v1-1-92d4b678e372@pm.me>
+X-B4-Tracking: v=1; b=H4sIAAAAAAAC/yWMQQrCMBAAv1L27IIJGKpXwQd4FQ9tdreuSrYkt
+ QilfzfqcQZmFiiclQscmgUyz1rUUgW3aSDeujQwKlUGv/XBOb/HaEl0kILEIyfCbDbh0+IDd6H
+ tWwoSPAnUfsws+v69L3A+HeH6l+XV3zlO3yus6wd0fLc7ggAAAA==
+X-Change-ID: 20261129-configfs-depend-root-lock-568b8d6f62df
+To: Breno Leitao <leitao@debian.org>
+Cc: Andreas Hindborg <a.hindborg@kernel.org>, 
+ Slawomir Stepien <sst@poczta.fm>, William Chuang <founder@logarcheon.com>, 
+ Roy <rongh7426@gmail.com>, linux-fsdevel@vger.kernel.org, 
+ linux-usb@vger.kernel.org, target-devel@vger.kernel.org, 
+ linux-kernel@vger.kernel.org, 
+ syzbot+8c0a48f6c8357c9da819@syzkaller.appspotmail.com, 
+ MacchaCat <macchacat@pm.me>
+X-Mailer: b4 0.16.0
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1795914137; l=15953;
+ i=macchacat@pm.me; s=arch214; h=from:subject:message-id;
+ bh=vwMbShwMn+8OeRKt7R+AmNhD9hamfrwWANON68dhiS8=;
+ b=Z84VnHNf/jGM8E+SxQAibjFbJaivN0mCWL1uGPLxqmEHpFIdGqD04p8UQopZsrEcyDHGbfJX5
+ tIZ0sv8B9VBAEAQwTommWThyO8wMG80RW7l0dElbIUwqtubmqMoKFYp
+X-Developer-Key: i=macchacat@pm.me; a=ed25519;
+ pk=r6NpNWPLq1yPUwtaO/MpNl2rZY3S0JrA2xPu9HXWuac=
+X-Endpoint-Received: by B4 Relay for macchacat@pm.me/arch214 with auth_id=1683
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-The KickPi K5C is a Single Board Computer (SBC).
-It uses an Allwinner A133.
-Add a device tree for PCB V1.3.
+configfs_depend_item_unlocked() is meant to be called from configfs
+callbacks. Directory operation callbacks such as ->make_group() run
+with a directory inode locked by the VFS. When the target item lives in
+another subsystem, configfs_depend_item_unlocked() additionally locks
+the configfs root inode, so that the target subsystem cannot be
+unregistered while it is looked up and the dependency is taken.
 
-Features:
-- 2 GB DDR3, 8-bit eMMC (HS200), microSD (card detect on PF6)
-- the AXP707 PMIC, DCDC2 + DCDC3 in dual phase for CPU
-- HYM8563 RTC on I2C3 (PH12/PH13)
-- power input: 12V jack or USB-C (5V)
-- 2 USB-A ports are behind a USB hub, power switch on PL8
-- blue status LED on PL10
-- debug UART on PB9/PB10
+From such a callback, that nests the root inode lock inside a directory
+inode lock. A rename() whose two parent directories are the configfs
+root and a directory below it nests them the other way round:
+lock_rename() locks both parents before the last components are looked
+up and before vfs_rename() gets to fail, and lock_two_directories()
+locks the ancestor first. f_tcm runs into this on mkdir of
+target/usb_gadget/<wwn>/tpgt_N: configfs_mkdir() calls the
+->make_group() callback, target_fabric_make_tpg(), with the VFS still
+holding the <wwn> directory lock, and its usbg_make_tpg() depends on the
+tcm function instance under usb_gadget/:
 
-The values come from board schematic V1.3.
-Checked them on the running board; register reads and the tests
-(eMMC, SD, USB, RTC, LED).
+  mkdir(.../naa.X/tpgt_1)                rename(".../config/a",
+                                                ".../naa.X/a")
+  inode_lock(naa.X)        [VFS]
+                                         lock_two_directories()
+                                           inode_lock(root)
+                                           inode_lock(naa.X)
+  usbg_make_tpg()
+    configfs_depend_item_unlocked()
+      inode_lock(root)
 
-Not described yet:
-- Ethernet: V1.3 schematic shows a Realtek RTL8211F PHY;
-  this board has a Maxio MAE0621A-Q2C (PHY ID 0x7b744411);
-  so left out for now.
-- Wi-Fi/BT module on MMC1
-- USB data on the USB-C port (not yet tested)
-- RTC alarm interrupt
-- display, camera, audio, IR, fan, battery
+Sashiko pointed this inversion out in review, and William Chuang
+reproduced the hang: one process looping over mkdir/rmdir of tpgt_1 and
+another looping over rename() attempts like the one above (the source
+does not even exist) both hang within about a second. Giving the root
+inode its own lockdep class makes lockdep stop reporting the cycle, but
+the deadlock is still there. With that class split applied, the same
+two loops stop after the first mkdir of tpgt_1, lockdep reports
+nothing, and only the hung task detector notices:
 
-Suggested-by: Andre Przywara <andre.przywara@arm.com>
-Link: https://lore.kernel.org/all/d4d89cf9-884d-424b-927d-5b6692f50327@arm.com/
-Signed-off-by: Rajan Yadav <rajanyadav0307@gmail.com>
+  INFO: task rename_vs_mkdir:92 blocked for more than 30 seconds.
+   down_write+0x1ae/0x1e0
+   configfs_depend_item_unlocked+0xd8/0x5c0
+   usbg_make_tpg+0x1f5/0x650
+   target_fabric_make_tpg+0xa6/0x7f0
+   configfs_mkdir+0x4ea/0xfe0
+   vfs_mkdir+0x2b7/0x920
+  INFO: task rename_vs_mkdir:93 blocked for more than 30 seconds.
+   down_write_nested+0x1bd/0x1f0
+   lock_two_directories+0x186/0x330
+   __start_renaming+0xff/0x4e0
+   filename_renameat2+0x5bf/0x920
+
+The root inode lock is not needed for what it protects here.
+Subsystem directories are added to and removed from the root's
+s_children under configfs_dirent_lock. A subsystem's dirent carries
+CONFIGFS_USET_CREATING until configfs_register_subsystem() has attached
+it, and configfs_unregister_subsystem() marks the subsystem's fragment
+dead before it takes the root inode lock, and later gives the dirent
+CONFIGFS_USET_DROPPING in configfs_detach_prep() under
+configfs_dirent_lock. So look the target subsystem up, check that it is
+neither being registered nor being unregistered, and take the
+dependency, all in one configfs_dirent_lock section, and don't take the
+root inode lock at all.
+
+The one s_type update of a subsystem dirent that was only covered by
+the root inode lock, setting CONFIGFS_USET_DIR in
+configfs_attach_group(), happens after the dirent is already on the
+root's s_children, so move it under configfs_dirent_lock too. frag_dead
+is now read without frag_sem here, so write it with WRITE_ONCE() in
+configfs_unregister_subsystem().
+
+A depend that used to wait for a concurrent register of the target
+subsystem now fails with -ENOENT while the subsystem is not on the
+root's s_children yet or still marked CONFIGFS_USET_CREATING; once
+configfs_dir_set_ready() has cleared that, it goes on to the usual scan
+for the target. One that races with unregister fails with -ENOENT once
+it observes the fragment marked dead or the dirent marked
+CONFIGFS_USET_DROPPING. As before, unregister marks the fragment dead
+before it takes the root inode lock.
+configfs_unregister_subsystem() still does not look at
+s_dependent_count; that is unchanged.
+
+The same-subsystem case and configfs_depend_item() are unchanged.
+
+Claude Opus 5.5 (Claude Code) was used to analyse the problem and to
+write the code, this changelog and the test programs. The result was
+reviewed by me and cross-checked with GPT-6.2-Sol and Gemini 4 Carbon.
+
+Fixes: d79d75b5c518 ("fs: configfs: Add unlocked version of configfs_depend_item()")
+Reported-by: William Chuang <founder@logarcheon.com>
+Closes: https://lore.kernel.org/all/20261117150358.8149-1-founder@logarcheon.com/
+Reported-by: syzbot+8c0a48f6c8357c9da819@syzkaller.appspotmail.com
+Closes: https://syzkaller.appspot.com/bug?extid=8c0a48f6c8357c9da819
+Signed-off-by: MacchaCat <macchacat@pm.me>
 ---
-Changes in v2:
-- rebased on next-20261127; DTS unchanged
-- dropped the AXP707/AXP803 explanation (Andre)
-- corrected Ethernet note: v1 only discussed Maxio PHY,
-  now it also says schematic's RTL8211F (Andre).
-- moved AI note below "---" line
+RFC because it changes how a cross-subsystem depend synchronizes with
+subsystem (un)registration, and because of the lockdep-class commit
+below.
 
-Anthropic's Claude Code (Opus 5.5) drafted board file and Makefile in v1
-from board schematic (V1.3), KickPi's documentation,
-vendor's device tree (only for reference values), board measurements.
-For v2 it rebased the patch onto next-20261127;
-ran dtbs_check, a W=1 build and checkpatch.
-I reviewed the code line by line, ensuring correctness and purpose
-of change. I tested it on my K5C board.
+Breno: "configfs: give the root inode its own lockdep class"
+(https://patch.msgid.link/20261022134443.1122318-2-sst@poczta.fm) is
+queued in configfs-next. Its changelog says that no holder of the root
+inode lock waits for a directory inode lock held by a depend caller;
+for the rename path above, though, lock_two_directories() can hold the
+root inode lock while waiting for the descendant's inode lock, and with
+the class split applied lockdep no longer reports that hang. With this
+patch the root inode lock is no longer taken under a directory inode
+lock on this path, so the class split is not needed for it either. If
+this approach looks right, would you consider dropping the queued class
+split? I tested this patch both on configfs-next and on configfs-next
+with that commit reverted, with the same pass/fail results.
+
+Testing (QEMU/KVM via virtme-ng, x86_64, PROVE_LOCKING + KASAN + hung
+task detector at 30s). "Without the patch" is mainline 946d9ed1aa02 and
+next-20261127; "with" is configfs-next 2e0fad9d2eae plus this patch:
+- 60s loop of mkdir/rmdir of target/usb_gadget/naa.X/tpgt_1 against a
+  loop of rename("/sys/kernel/config/nonexistent",
+  ".../naa.X/nonexistent"): without the patch both loops stop (on
+  mainline after 5 successful mkdirs, within the first second; on
+  next-20261127 after the first one) and the hung task detector fires
+  twice; with the patch, 5616 successful mkdirs and 17070 rename()
+  calls (5328 and 21653 with the class split reverted), no lockdep,
+  hung task or KASAN reports. rmdir of functions/tcm.usb0 still fails
+  with -EBUSY while tpgt_1 exists, and succeeds after it is removed.
+- syzbot C reproducers for 8c0a48f6c8357c9da819 (uvc_func_allow_link)
+  and 300213c2b5b55c0244f4 (uvcg_extension_bm_controls_store): lockdep
+  report on mainline, none with the patch (also with the class commit
+  reverted). I did not add tags for the latter, since usb-next already
+  breaks that cycle on the UVC side with commit a3f3e1390f47 ("usb:
+  gadget: uvc: remove su_mutex from configfs _show/_store callbacks",
+  https://patch.msgid.link/20261119161742.758715-1-timo.joannin@gmail.com).
+- tools/testing/selftests/filesystems/configfs: 25/25.
+- Not tested: a depend racing with configfs_register_subsystem() or
+  configfs_unregister_subsystem() of the target subsystem.
+
+Not in this patch, but found while looking at this:
+- configfs_depend_item() takes the root inode lock the same way, and at
+  least vhost-scsi can call it with a mutex held that its ->make_group()
+  takes under a directory inode lock: vhost_scsi_set_endpoint() holds
+  vhost_scsi_mutex across target_depend_item(), and
+  vhost_scsi_make_tpg() takes vhost_scsi_mutex on mkdir of
+  target/vhost/<wwn>/tpgt_N with the <wwn> directory locked. Together
+  with an analogous rename() whose destination parent is
+  target/vhost/<wwn>, that looks like a three-task cycle. I have only
+  checked this by reading the code, not reproduced it. If this approach
+  is acceptable I can send the same change for configfs_depend_item() as
+  a follow-up.
+- configfs_depend_item_unlocked() still walks target->ci_group up to the
+  root without any lock, as before; and the comment in f_tcm's
+  usbg_make_tpg() about the root inode lock becomes stale with this
+  patch.
 ---
- arch/arm64/boot/dts/allwinner/Makefile             |   1 +
- .../boot/dts/allwinner/sun50i-a133-kickpi-k5c.dts  | 228 +++++++++++++++++++++
- 2 files changed, 229 insertions(+)
+ fs/configfs/dir.c | 124 ++++++++++++++++++++++++++++++++----------------------
+ 1 file changed, 74 insertions(+), 50 deletions(-)
 
-diff --git a/arch/arm64/boot/dts/allwinner/Makefile b/arch/arm64/boot/dts/allwinner/Makefile
-index da39f02252d4..0176de509fb7 100644
---- a/arch/arm64/boot/dts/allwinner/Makefile
-+++ b/arch/arm64/boot/dts/allwinner/Makefile
-@@ -25,6 +25,7 @@ dtb-$(CONFIG_ARCH_SUNXI) += sun50i-a64-teres-i.dtb
- dtb-$(CONFIG_ARCH_SUNXI) += sun50i-h64-remix-mini-pc.dtb
- dtb-$(CONFIG_ARCH_SUNXI) += sun50i-a100-allwinner-perf1.dtb
- dtb-$(CONFIG_ARCH_SUNXI) += sun50i-a133-helperboard.dtb
-+dtb-$(CONFIG_ARCH_SUNXI) += sun50i-a133-kickpi-k5c.dtb
- dtb-$(CONFIG_ARCH_SUNXI) += sun50i-a133-liontron-h-a133l.dtb
- dtb-$(CONFIG_ARCH_SUNXI) += sun50i-a133-teclast-p80.dtb
- dtb-$(CONFIG_ARCH_SUNXI) += sun50i-h5-bananapi-m2-plus.dtb
-diff --git a/arch/arm64/boot/dts/allwinner/sun50i-a133-kickpi-k5c.dts b/arch/arm64/boot/dts/allwinner/sun50i-a133-kickpi-k5c.dts
-new file mode 100644
-index 000000000000..ce977e9edbd2
---- /dev/null
-+++ b/arch/arm64/boot/dts/allwinner/sun50i-a133-kickpi-k5c.dts
-@@ -0,0 +1,228 @@
-+// SPDX-License-Identifier: (GPL-2.0+ OR MIT)
-+/*
-+ * Copyright (c) 2026 Rajan Yadav <rajanyadav0307@gmail.com>
-+ */
+diff --git a/fs/configfs/dir.c b/fs/configfs/dir.c
+index c4f570686bd2..d9e08d5e02df 100644
+--- a/fs/configfs/dir.c
++++ b/fs/configfs/dir.c
+@@ -907,7 +907,9 @@ static int configfs_attach_group(struct config_item *item,
+ 	ret = configfs_attach_item(item, dentry, frag);
+ 	if (!ret) {
+ 		sd = dentry->d_fsdata;
++		spin_lock(&configfs_dirent_lock);
+ 		sd->s_type |= CONFIGFS_USET_DIR;
++		spin_unlock(&configfs_dirent_lock);
+ 
+ 		/*
+ 		 * FYI, we're faking mkdir in populate_groups()
+@@ -1103,17 +1105,19 @@ static int configfs_depend_prep(struct configfs_dirent *sd,
+ 	return ret;
+ }
+ 
+-static int configfs_do_depend_item(struct configfs_dirent *subsys_sd,
+-				   struct config_item *target)
++/* Caller must hold configfs_dirent_lock. */
++static int __configfs_do_depend_item(struct configfs_dirent *subsys_sd,
++				     struct config_item *target)
+ {
+ 	struct configfs_dirent *p;
+ 	int ret;
+ 
+-	spin_lock(&configfs_dirent_lock);
++	lockdep_assert_held(&configfs_dirent_lock);
 +
-+/dts-v1/;
+ 	/* Scan the tree, return 0 if found */
+ 	ret = configfs_depend_prep(subsys_sd, target);
+ 	if (ret)
+-		goto out_unlock_dirent_lock;
++		return ret;
+ 
+ 	/*
+ 	 * We are sure that the item is not about to be removed by rmdir(), and
+@@ -1122,27 +1126,46 @@ static int configfs_do_depend_item(struct configfs_dirent *subsys_sd,
+ 	p = target->ci_dentry->d_fsdata;
+ 	p->s_dependent_count += 1;
+ 
+-out_unlock_dirent_lock:
++	return 0;
++}
 +
-+#include "sun50i-a100.dtsi"
-+#include "sun50i-a100-cpu-opp.dtsi"
++static int configfs_do_depend_item(struct configfs_dirent *subsys_sd,
++				   struct config_item *target)
++{
++	int ret;
 +
-+#include <dt-bindings/gpio/gpio.h>
-+#include <dt-bindings/interrupt-controller/irq.h>
-+#include <dt-bindings/leds/common.h>
++	spin_lock(&configfs_dirent_lock);
++	ret = __configfs_do_depend_item(subsys_sd, target);
+ 	spin_unlock(&configfs_dirent_lock);
+ 
+ 	return ret;
+ }
+ 
+-static inline struct configfs_dirent *
+-configfs_find_subsys_dentry(struct configfs_dirent *root_sd,
+-			    struct config_item *subsys_item)
++static struct configfs_dirent *
++__configfs_find_subsys_dentry(struct configfs_dirent *root_sd,
++			      struct config_item *subsys_item)
+ {
+ 	struct configfs_dirent *p;
+-	struct configfs_dirent *ret = NULL;
+ 
+-	spin_lock(&configfs_dirent_lock);
++	lockdep_assert_held(&configfs_dirent_lock);
 +
-+/{
-+	model = "KickPi K5C";
-+	compatible = "kickpi,k5c", "allwinner,sun50i-a133";
+ 	list_for_each_entry(p, &root_sd->s_children, s_sibling) {
+ 		if (p->s_type & CONFIGFS_DIR &&
+-		    p->s_element == subsys_item) {
+-			ret = p;
+-			break;
+-		}
++		    p->s_element == subsys_item)
++			return p;
+ 	}
 +
-+	aliases {
-+		serial0 = &uart0;
-+	};
++	return NULL;
++}
 +
-+	chosen {
-+		stdout-path = "serial0:115200n8";
-+	};
++static struct configfs_dirent *
++configfs_find_subsys_dentry(struct configfs_dirent *root_sd,
++			    struct config_item *subsys_item)
++{
++	struct configfs_dirent *ret;
 +
-+	leds {
-+		compatible = "gpio-leds";
-+
-+		led {
-+			function = LED_FUNCTION_STATUS;
-+			color = <LED_COLOR_ID_BLUE>;
-+			gpios = <&r_pio 0 10 GPIO_ACTIVE_HIGH>; /* PL10 */
-+		};
-+	};
-+
-+	reg_usb1_vbus: regulator-usb1-vbus {
-+		/* USB-A port power switch, also powers the on-board USB hub */
-+		compatible = "regulator-fixed";
-+		enable-active-high;
-+		gpio = <&r_pio 0 8 GPIO_ACTIVE_HIGH>; /* PL8 */
-+		regulator-min-microvolt = <5000000>;
-+		regulator-max-microvolt = <5000000>;
-+		regulator-name = "usb1-vbus";
-+		vin-supply = <&reg_vcc5v>;
-+	};
-+
-+	reg_vcc5v: regulator-vcc5v {
-+		/* 5V rail, powered from the USB-C port or the 12V DC jack */
-+		compatible = "regulator-fixed";
-+		regulator-always-on;
-+		regulator-min-microvolt = <5000000>;
-+		regulator-max-microvolt = <5000000>;
-+		regulator-name = "vcc-5v";
-+	};
-+};
-+
-+&cpu0 {
-+	cpu-supply = <&reg_dcdc2>;
-+};
-+
-+&ehci1 {
-+	status = "okay";
-+};
-+
-+&i2c3 {
-+	pinctrl-0 = <&i2c3_ph_pins>;
-+	pinctrl-names = "default";
-+
-+	status = "okay";
-+
-+	rtc@51 {
-+		compatible = "haoyu,hym8563";
-+		reg = <0x51>;
-+		#clock-cells = <0>;
-+	};
-+};
-+
-+&mmc0 {
-+	bus-width = <4>;
-+	cd-gpios = <&pio 5 6 GPIO_ACTIVE_LOW>; /* PF6 */
-+	disable-wp;
-+	vmmc-supply = <&reg_dcdc1>;
-+
-+	status = "okay";
-+};
-+
-+&mmc2 {
-+	bus-width = <8>;
-+	cap-mmc-hw-reset;
-+	mmc-ddr-1_8v;
-+	mmc-hs200-1_8v;
-+	non-removable;
-+	vmmc-supply = <&reg_dcdc1>;
-+	vqmmc-supply = <&reg_eldo1>;
-+
-+	status = "okay";
-+};
-+
-+&ohci1 {
-+	status = "okay";
-+};
-+
-+&pio {
-+	vcc-pb-supply = <&reg_dcdc1>;
-+	vcc-pc-supply = <&reg_eldo1>;
-+	vcc-pd-supply = <&reg_dcdc1>;
-+	vcc-pe-supply = <&reg_dldo2>;
-+	vcc-pf-supply = <&reg_dcdc1>;
-+	vcc-pg-supply = <&reg_dldo1>;
-+	vcc-ph-supply = <&reg_dcdc1>;
-+};
-+
-+&r_i2c0 {
-+	status = "okay";
-+
-+	axp803: pmic@34 {
-+		compatible = "x-powers,axp803";
-+		reg = <0x34>;
-+		interrupt-parent = <&r_intc>;
-+		interrupts = <0 IRQ_TYPE_LEVEL_LOW>;
-+	};
-+};
-+
-+#include "axp803.dtsi"
-+
-+&reg_aldo1 {
-+	/* AVCC, PLL and DRAM 1.8V */
-+	regulator-always-on;
-+	regulator-min-microvolt = <1800000>;
-+	regulator-max-microvolt = <1800000>;
-+	regulator-name = "vcc-pll-avcc";
-+};
-+
-+/* ALDO2 is for LPDDR and not used with the DDR3 on this board */
-+
-+&reg_aldo3 {
++	spin_lock(&configfs_dirent_lock);
++	ret = __configfs_find_subsys_dentry(root_sd, subsys_item);
+ 	spin_unlock(&configfs_dirent_lock);
+ 
+ 	return ret;
+@@ -1224,19 +1247,26 @@ EXPORT_SYMBOL(configfs_undepend_item);
+ 
+ /*
+  * caller_subsys is a caller's subsystem not target's. This is used to
+- * determine if we should lock root and check subsys or not. When we are
+- * in the same subsystem as our target there is no need to do locking as
+- * we know that subsys is valid and is not unregistered during this function
+- * as we are called from callback of one of his children and VFS holds a lock
+- * on some inode. Otherwise we have to lock our root to  ensure that target's
+- * subsystem it is not unregistered during this function.
++ * determine if we have to check that the target's subsystem is still
++ * registered. When we are in the same subsystem as our target there is no
++ * need to, as we know that subsys is valid and is not unregistered during
++ * this function as we are called from callback of one of his children and
++ * VFS holds a lock on some inode.
++ *
++ * Otherwise the target's subsystem is looked up and the dependency is taken
++ * in one configfs_dirent_lock section, so the subsystem cannot be unlinked
++ * from the root in between. This must not take the root inode lock: the
++ * caller may be a directory operation callback such as ->make_group(), which
++ * runs with a directory inode locked by VFS, and a rename() between the root
++ * and a directory below it locks the root inode first (see
++ * lock_two_directories()), so that would be an ABBA deadlock.
+  */
+ int configfs_depend_item_unlocked(struct configfs_subsystem *caller_subsys,
+ 				  struct config_item *target)
+ {
+ 	struct configfs_subsystem *target_subsys;
++	struct configfs_dirent *subsys_sd, *root_sd;
+ 	struct config_group *root, *parent;
+-	struct configfs_dirent *subsys_sd;
+ 	int ret = -ENOENT;
+ 
+ 	/* Disallow this function for configfs root */
+@@ -1260,43 +1290,36 @@ int configfs_depend_item_unlocked(struct configfs_subsystem *caller_subsys,
+ 		root = parent;
+ 	} else {
+ 		target_subsys = parent->cg_subsys;
+-		/* Find a cofnigfs root as we may need it for locking */
++		/* Find the configfs root to look the subsystem up from */
+ 		for (root = parent; !configfs_is_root(&root->cg_item);
+ 		     root = root->cg_item.ci_group)
+ 			;
+ 	}
+ 
+-	if (target_subsys != caller_subsys) {
+-		/*
+-		 * We are in other configfs subsystem, so we have to do
+-		 * additional locking to prevent other subsystem from being
+-		 * unregistered
+-		 */
+-		inode_lock(d_inode(root->cg_item.ci_dentry));
+-
+-		/*
+-		 * As we are trying to depend item from other subsystem
+-		 * we have to check if this subsystem is still registered
+-		 */
+-		subsys_sd = configfs_find_subsys_dentry(
+-				root->cg_item.ci_dentry->d_fsdata,
+-				&target_subsys->su_group.cg_item);
+-		if (!subsys_sd)
+-			goto out_root_unlock;
+-	} else {
++	if (target_subsys == caller_subsys) {
+ 		subsys_sd = target_subsys->su_group.cg_item.ci_dentry->d_fsdata;
++		return configfs_do_depend_item(subsys_sd, target);
+ 	}
+ 
+-	/* Now we can execute core of depend item */
+-	ret = configfs_do_depend_item(subsys_sd, target);
 +	/*
-+	 * Supply of the PL pin bank. It is not given to r_pio as
-+	 * vcc-pl-supply: the PMIC is reached through PL0/PL1, so r_pio and
-+	 * the PMIC would each wait for the other and the boot stops.
++	 * The target is in another subsystem: check that it is still
++	 * registered, and not being registered or unregistered, and take the
++	 * dependency without dropping configfs_dirent_lock in between.
++	 * configfs_unregister_subsystem() marks the subsystem's fragment dead
++	 * before it takes the root inode lock, and the dirent
++	 * CONFIGFS_USET_DROPPING later.
 +	 */
-+	regulator-always-on;
-+	regulator-min-microvolt = <3300000>;
-+	regulator-max-microvolt = <3300000>;
-+	regulator-name = "vcc-pl";
-+};
-+
-+&reg_dcdc1 {
-+	/* SoC I/O, USB analog, eMMC and SD card */
-+	regulator-always-on;
-+	regulator-min-microvolt = <3300000>;
-+	regulator-max-microvolt = <3300000>;
-+	regulator-name = "vcc-3v3";
-+};
-+
-+&reg_dcdc2 {
-+	regulator-always-on;
-+	regulator-min-microvolt = <810000>;
-+	regulator-max-microvolt = <1200000>;
-+	regulator-name = "vdd-cpux";
-+};
-+
-+/* DCDC3 runs in dual phase with DCDC2 for VDD-CPUX and has no node */
-+
-+&reg_dcdc4 {
-+	/* VDD-SYS, also used as VDD-USB */
-+	regulator-always-on;
-+	regulator-min-microvolt = <950000>;
-+	regulator-max-microvolt = <950000>;
-+	regulator-name = "vdd-sys";
-+};
-+
-+&reg_dcdc5 {
-+	/* DDR3 */
-+	regulator-always-on;
-+	regulator-min-microvolt = <1500000>;
-+	regulator-max-microvolt = <1500000>;
-+	regulator-name = "vcc-dram";
-+};
-+
-+/* DCDC6 is not connected */
-+&reg_dcdc6 {
-+	status = "disabled";
-+};
-+
-+&reg_dldo1 {
-+	regulator-min-microvolt = <1800000>;
-+	regulator-max-microvolt = <1800000>;
-+	regulator-name = "vcc-pg";
-+};
-+
-+&reg_dldo2 {
-+	regulator-min-microvolt = <1800000>;
-+	regulator-max-microvolt = <1800000>;
-+	regulator-name = "vcc-pe";
-+};
-+
-+&reg_eldo1 {
-+	regulator-min-microvolt = <1800000>;
-+	regulator-max-microvolt = <1800000>;
-+	regulator-name = "vcc-pc";
-+};
-+
-+&reg_fldo1 {
-+	/* VDD-CPUS */
-+	regulator-always-on;
-+	regulator-min-microvolt = <900000>;
-+	regulator-max-microvolt = <900000>;
-+	regulator-name = "vdd-cpus";
-+};
-+
-+&uart0 {
-+	pinctrl-0 = <&uart0_pb_pins>;
-+	pinctrl-names = "default";
-+
-+	status = "okay";
-+};
-+
-+&usb_power_supply {
-+	status = "okay";
-+};
-+
-+&usbphy {
-+	usb1_vbus-supply = <&reg_usb1_vbus>;
-+
-+	status = "okay";
-+};
++	root_sd = root->cg_item.ci_dentry->d_fsdata;
+ 
+-	if (target_subsys != caller_subsys)
+-out_root_unlock:
+-		/*
+-		 * We were called from subsystem other than our target so we
+-		 * took some locks so now it's time to release them
+-		 */
+-		inode_unlock(d_inode(root->cg_item.ci_dentry));
++	spin_lock(&configfs_dirent_lock);
++	subsys_sd = __configfs_find_subsys_dentry(root_sd,
++						  &target_subsys->su_group.cg_item);
++	if (subsys_sd &&
++	    !(subsys_sd->s_type & (CONFIGFS_USET_CREATING |
++				   CONFIGFS_USET_DROPPING)) &&
++	    !READ_ONCE(subsys_sd->s_frag->frag_dead))
++		ret = __configfs_do_depend_item(subsys_sd, target);
++	spin_unlock(&configfs_dirent_lock);
+ 
+ 	return ret;
+ }
+@@ -1963,7 +1986,8 @@ void configfs_unregister_subsystem(struct configfs_subsystem *subsys)
+ 	}
+ 
+ 	down_write(&frag->frag_sem);
+-	frag->frag_dead = true;
++	/* Read locklessly by configfs_depend_item_unlocked() */
++	WRITE_ONCE(frag->frag_dead, true);
+ 	up_write(&frag->frag_sem);
+ 
+ 	inode_lock_nested(d_inode(root),
 
--- 
-2.34.1
+---
+base-commit: 2e0fad9d2eaec7d4ce24ecb087d7f58ed9ad57e2
+change-id: 20261129-configfs-depend-root-lock-568b8d6f62df
+
+Best regards,
+--  
+MacchaCat <macchacat@pm.me>
 
