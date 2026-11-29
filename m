@@ -1,45 +1,39 @@
 From: Arina Kharlamova <arina.kharlamova@mbzuai.ac.ae>
-Date: Sun, 29 Nov 2026 11:27:38 +0400
-Subject: [PATCH] drm/nouveau/gsp: Set the registry value length before
- copying it
+Date: Sun, 29 Nov 2026 11:27:43 +0400
+Subject: [PATCH] ALSA: us144mkii: Do not submit a MIDI URB when there is no
+ data
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261129-s2p-c18-v1-1-d4809e8f064b@mbzuai.ac.ae>
+Message-Id: <20261129-s2p-c02-v1-1-b697e1fe317f@mbzuai.ac.ae>
 X-B4-Tracking: v=1; b=H4sIAAAAAAAC/6tWKk4tykwtVrJSqFYqSi3LLM7MzwNyDHUUlJIzE
- vPSU3UzU4B8JSMDIzNDQyNL3WKjAt1kQwtdAwtzk+SUFBMLoyRDJaDqgqLUtMwKsEnRsRB+cWl
- SVmpyCUi7Um0tAAf7PUlrAAAA
-X-Change-ID: 20261129-s2p-c18-0874cdd482b1
-To: Lyude Paul <lyude@redhat.com>, Danilo Krummrich <dakr@kernel.org>, 
- Maarten Lankhorst <maarten.lankhorst@linux.intel.com>, 
- Maxime Ripard <mripard@kernel.org>, Thomas Zimmermann <tzimmermann@suse.de>, 
- David Airlie <airlied@gmail.com>, Simona Vetter <simona@ffwll.ch>, 
- Kees Cook <kees@kernel.org>, "Gustavo A. R. Silva" <gustavoars@kernel.org>, 
- Timur Tabi <ttabi@nvidia.com>
-Cc: dri-devel@lists.freedesktop.org, nouveau@lists.freedesktop.org, 
- linux-hardening@vger.kernel.org, stable@vger.kernel.org, 
- Arina Kharlamova <arina.kharlamova@mbzuai.ac.ae>
+ vPSU3UzU4B8JSMDIzNDQyNL3WKjAt1kAyNdQ4NEIwMDSxNj00QLJaDqgqLUtMwKsEnRsRB+cWl
+ SVmpyCUi7Um0tAOeKnIhrAAAA
+X-Change-ID: 20261129-s2p-c02-10a2009435a8
+To: Jaroslav Kysela <perex@perex.cz>, Takashi Iwai <tiwai@suse.com>, 
+ =?utf-8?q?=C5=A0erif_Rami?= <ramiserifpersia@gmail.com>
+Cc: Takashi Iwai <tiwai@suse.de>, linux-sound@vger.kernel.org, 
+ stable@vger.kernel.org, Arina Kharlamova <arina.kharlamova@mbzuai.ac.ae>
 X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1795937259; l=1822;
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1795937264; l=1543;
  i=arina.kharlamova@mbzuai.ac.ae; s=20261123; h=from:subject:message-id;
- bh=/k/dzkmKH4NdLUIuNOjoZmUvIQ1syx6naLnCc7IJT0U=;
- b=HpcGkLV23lGMgJNGkcKXJnW3XPv1bFiJDeFDzE5husXzgyoHRRXdgU01S6IDqbHzmipyDkSRL
- hfL3lMzmawLBOFqksQ3BddCI95dskbkaYjMW6nBUnVNnxmLe8An7t/y
+ bh=Xo3QeaO3jnQzVTvxm6jGR/FFZlKUW4AeCDTf3Ivr24k=;
+ b=6aAW/X6VQYf3aPpLShPF9/1nWA3G7fvk+Ot4eiHPTdjjqOVRhqdNC07ipuS8cWa2Wp9IhgLux
+ 7FkfeqZZb23AIby4n22mmcQwwF/B1eVUUF8EbZRNdo3hZawbX9m3Xfd
 X-Developer-Key: i=arina.kharlamova@mbzuai.ac.ae; a=ed25519;
  pk=DzQWwMpUtJvSDuzprqvRdbrC72n4Sq8dW6cq3NRt2Mk=
 X-Endpoint-Received: by B4 Relay for arina.kharlamova@mbzuai.ac.ae/20261123 with auth_id=1625
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-binary[] in struct registry_list_entry is annotated __counted_by(vlen),
-but add_registry() copies the value into it before vlen is set, and the
-entry comes from kmalloc(). With FORTIFY_SOURCE and a compiler that
-supports counted_by, the memcpy() is checked against an uninitialized
-length and can trigger a fortify panic for string entries given with
-NVreg_RegistryDwords.
+In tascam_midi_out_work_handler() the "No more data" break sits inside
+scoped_guard(), so it only leaves the guarded block and not the while
+loop. The URB is then anchored and submitted with the previous buffer
+contents and length, without its bit set in midi_out_urbs_in_flight.
 
-Set vlen right after the allocation.
+Return from the handler instead, as the "no free URBs" case already
+does. The guard drops the lock on return.
 
-Fixes: b58a0bc904ff ("nouveau: add command-line GSP-RM registry support")
+Fixes: 67afec157fe6 ("ALSA: usb-audio: us144mkii: Add MIDI support and mixer controls")
 Cc: stable@vger.kernel.org
 Signed-off-by: Arina Kharlamova <arina.kharlamova@mbzuai.ac.ae>
 ---
@@ -47,34 +41,26 @@ Found by checks derived from the spec2patch kernel API specifications,
 with the help of an AI coding assistant (Claude); I reviewed the
 analysis and the fix.
 ---
- drivers/gpu/drm/nouveau/nvkm/subdev/gsp/rm/r535/gsp.c | 3 ++-
- 1 file changed, 2 insertions(+), 1 deletion(-)
+ sound/usb/usx2y/us144mkii_midi.c | 2 +-
+ 1 file changed, 1 insertion(+), 1 deletion(-)
 
-diff --git a/drivers/gpu/drm/nouveau/nvkm/subdev/gsp/rm/r535/gsp.c b/drivers/gpu/drm/nouveau/nvkm/subdev/gsp/rm/r535/gsp.c
-index fe590a045d70..e10e41879639 100644
---- a/drivers/gpu/drm/nouveau/nvkm/subdev/gsp/rm/r535/gsp.c
-+++ b/drivers/gpu/drm/nouveau/nvkm/subdev/gsp/rm/r535/gsp.c
-@@ -426,6 +426,8 @@ static int add_registry(struct nvkm_gsp *gsp, const char *key,
- 	if (!reg)
- 		return -ENOMEM;
+diff --git a/sound/usb/usx2y/us144mkii_midi.c b/sound/usb/usx2y/us144mkii_midi.c
+index 4871797b1670..15299c27dad8 100644
+--- a/sound/usb/usx2y/us144mkii_midi.c
++++ b/sound/usb/usx2y/us144mkii_midi.c
+@@ -252,7 +252,7 @@ static void tascam_midi_out_work_handler(struct work_struct *work)
+ 			bytes_to_send = snd_rawmidi_transmit(substream, buf, 8);
  
-+	reg->vlen = length;
-+
- 	switch (type) {
- 	case REGISTRY_TABLE_ENTRY_TYPE_DWORD:
- 		reg->dword = *(const u32 *)(data);
-@@ -443,7 +445,6 @@ static int add_registry(struct nvkm_gsp *gsp, const char *key,
+ 			if (bytes_to_send <= 0)
+-				break; /* No more data */
++				return; /* No more data */
  
- 	memcpy(reg->key, key, nlen);
- 	reg->klen = nlen;
--	reg->vlen = length;
- 	reg->type = type;
- 
- 	list_add_tail(&reg->head, &gsp->registry_list);
+ 			if (bytes_to_send < 9)
+ 				memset(buf + bytes_to_send, 0xfd,
 
 ---
 base-commit: 25faec9ce61c01fb45abf812a222c5b43c3cd5c5
-change-id: 20261129-s2p-c18-0874cdd482b1
+change-id: 20261129-s2p-c02-10a2009435a8
 
 Best regards,
 --  
