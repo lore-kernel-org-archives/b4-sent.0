@@ -1,131 +1,77 @@
 From: Arina Kharlamova <arina.kharlamova@mbzuai.ac.ae>
-Date: Sun, 29 Nov 2026 11:28:17 +0400
-Subject: [PATCH net] net: qcom/emac: only disable the clocks that probe
- enabled
+Date: Sun, 29 Nov 2026 11:28:45 +0400
+Subject: [PATCH] i2c: iop3xx: Delete the adapter and free the IRQ on remove
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261129-s2p-v09-v1-1-6b488c52f34e@mbzuai.ac.ae>
-X-B4-Tracking: v=1; b=H4sIAAAAAAAC/yWMQQqDMBQFryJv3YCJIsSriIs2+anfRQz5Ggri3
- Zva5QzDnBDKTIKxOZGpsPAWK+hHA7c845sU+8owrRm0NlaJSaq0VgXqtO+s874PqHXKFPhznyZ
- E2jH/pRyvldz+e+C6vvFuaWxwAAAA
-X-Change-ID: 20261129-s2p-v09-fe31d39cdd4f
-To: Timur Tabi <timur@kernel.org>, Andrew Lunn <andrew+netdev@lunn.ch>, 
- "David S. Miller" <davem@davemloft.net>, Eric Dumazet <edumazet@kernel.org>, 
- Jakub Kicinski <kuba@kernel.org>, Paolo Abeni <pabeni@redhat.com>
-Cc: Timur Tabi <timur@codeaurora.org>, netdev@vger.kernel.org, 
+Message-Id: <20261129-s2p-d14-v1-1-10505712b89f@mbzuai.ac.ae>
+X-B4-Tracking: v=1; b=H4sIAAAAAAAC/yXMyw5AMBCF4VeRWWvSC4pXEQuXwVggHUTSeHfF8
+ kv+czwwOkKGMvLg8CSmdQlQcQTd1CwjCuqDQUudKaULwXoTvUqELKxJTW5lbg2EenM40PU9VfV
+ vPtoZu/2dw30/Os1lvWsAAAA=
+X-Change-ID: 20261129-s2p-d14-097353870873
+To: Andi Shyti <andi.shyti@kernel.org>
+Cc: linux-i2c@vger.kernel.org, 
  Arina Kharlamova <arina.kharlamova@mbzuai.ac.ae>
 X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1795937298; l=3490;
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1795937328; l=2046;
  i=arina.kharlamova@mbzuai.ac.ae; s=20261123; h=from:subject:message-id;
- bh=bMDYyP+WO1DQzCjKpJDWgKiWNvaRuSPA7lgHX2fFrj8=;
- b=eLf4UAWsb7IKIMUOY64Eo/wWWOoEWa1trTAUhDAzXk8eCidQJxG4cuN/ufWtUYledD+iNjzvt
- HGK5pXhg1TUBp8ommg8rpWfFDarszSg7q0MNnRvKk1Prw0auB8HZEuL
+ bh=oemNL5dFT+xnY5QM63ZSBceEUjB+0ckPwmgFsixV+CU=;
+ b=b/BGi1LUe/knjqbavXldfFoI8bpCtwr7bAzLQNJeCUC97/hMpEGOMW3L6cdrMgfV39tUzUvir
+ JxokU/N5fj6AZ8pxScjBhP2SDnXNBicO/IV/8RY2XYKsiMI50tcebD7
 X-Developer-Key: i=arina.kharlamova@mbzuai.ac.ae; a=ed25519;
  pk=DzQWwMpUtJvSDuzprqvRdbrC72n4Sq8dW6cq3NRt2Mk=
 X-Endpoint-Received: by B4 Relay for arina.kharlamova@mbzuai.ac.ae/20261123 with auth_id=1625
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-emac_probe() enables three clocks in emac_clks_phase1_init() and the
-other four in emac_clks_phase2_init(), but every error path after
-phase 1 runs emac_clks_teardown(), which disables and unprepares all
-seven. When emac_phy_config(), emac_sgmii_config() or phase 2 itself
-fails, the clock core warns about clocks that are already disabled
-and unprepared, and a clock shared with another consumer loses that
-consumer's reference.
+iop3xx_i2c_remove() frees the adapter and its algo data with kfree(),
+but it never calls i2c_del_adapter() and never frees the interrupt
+requested in probe. After an unbind the adapter device stays registered
+in freed memory, the interrupt handler stays installed with the freed
+algo data as dev_id, and a new bind fails to request the IRQ.
 
-Let phase 2 undo its own clocks on failure. In probe, disable the phase
-2 clocks only on the path taken after phase 2 succeeded, and only the
-phase 1 clocks on the earlier ones.
+Delete the adapter first, then mask the interrupts as before and free
+the IRQ before the registers are unmapped and the memory is freed.
 
-Fixes: b9b17debc69d ("net: emac: emac gigabit ethernet controller driver")
+Fixes: 1da177e4c3f4 ("Linux-2.6.12-rc2")
 Signed-off-by: Arina Kharlamova <arina.kharlamova@mbzuai.ac.ae>
 ---
-Found by the spec2patch formal prover, with the help of an AI coding
-assistant (Claude); I reviewed the analysis and the fix.
+Found by checks derived from the spec2patch kernel API specifications,
+with the help of an AI coding assistant (Claude); I reviewed the
+analysis and the fix.
 ---
- drivers/net/ethernet/qualcomm/emac/emac.c | 43 ++++++++++++++++++++++++++-----
- 1 file changed, 37 insertions(+), 6 deletions(-)
+ drivers/i2c/busses/i2c-iop3xx.c | 7 ++++++-
+ 1 file changed, 6 insertions(+), 1 deletion(-)
 
-diff --git a/drivers/net/ethernet/qualcomm/emac/emac.c b/drivers/net/ethernet/qualcomm/emac/emac.c
-index 699a8afc214a..8b70412d8cef 100644
---- a/drivers/net/ethernet/qualcomm/emac/emac.c
-+++ b/drivers/net/ethernet/qualcomm/emac/emac.c
-@@ -513,21 +513,51 @@ static int emac_clks_phase2_init(struct platform_device *pdev,
- 
- 	ret = clk_set_rate(adpt->clk[EMAC_CLK_HIGH_SPEED], 125000000);
- 	if (ret)
--		return ret;
-+		goto disable_clk_tx;
- 
- 	ret = clk_set_rate(adpt->clk[EMAC_CLK_MDIO], 25000000);
- 	if (ret)
--		return ret;
-+		goto disable_clk_tx;
- 
- 	ret = clk_prepare_enable(adpt->clk[EMAC_CLK_MDIO]);
- 	if (ret)
--		return ret;
-+		goto disable_clk_tx;
- 
- 	ret = clk_prepare_enable(adpt->clk[EMAC_CLK_RX]);
- 	if (ret)
--		return ret;
-+		goto disable_clk_mdio;
+diff --git a/drivers/i2c/busses/i2c-iop3xx.c b/drivers/i2c/busses/i2c-iop3xx.c
+index 4c67c5d18f34..cdfe2a5c7d95 100644
+--- a/drivers/i2c/busses/i2c-iop3xx.c
++++ b/drivers/i2c/busses/i2c-iop3xx.c
+@@ -392,15 +392,20 @@ iop3xx_i2c_remove(struct platform_device *pdev)
+ 	struct i2c_algo_iop3xx_data *adapter_data =
+ 		(struct i2c_algo_iop3xx_data *)padapter->algo_data;
+ 	struct resource *res = platform_get_resource(pdev, IORESOURCE_MEM, 0);
+-	unsigned long cr = __raw_readl(adapter_data->ioaddr + CR_OFFSET);
++	unsigned long cr;
 +
-+	ret = clk_prepare_enable(adpt->clk[EMAC_CLK_SYS]);
-+	if (ret)
-+		goto disable_clk_rx;
-+
-+	return 0;
++	i2c_del_adapter(padapter);
  
--	return clk_prepare_enable(adpt->clk[EMAC_CLK_SYS]);
-+disable_clk_rx:
-+	clk_disable_unprepare(adpt->clk[EMAC_CLK_RX]);
-+disable_clk_mdio:
-+	clk_disable_unprepare(adpt->clk[EMAC_CLK_MDIO]);
-+disable_clk_tx:
-+	clk_disable_unprepare(adpt->clk[EMAC_CLK_TX]);
-+
-+	return ret;
-+}
-+
-+/* Disable the clocks emac_clks_phase1_init enabled */
-+static void emac_clks_phase1_teardown(struct emac_adapter *adpt)
-+{
-+	clk_disable_unprepare(adpt->clk[EMAC_CLK_HIGH_SPEED]);
-+	clk_disable_unprepare(adpt->clk[EMAC_CLK_CFG_AHB]);
-+	clk_disable_unprepare(adpt->clk[EMAC_CLK_AXI]);
-+}
-+
-+/* Disable the clocks emac_clks_phase2_init enabled */
-+static void emac_clks_phase2_teardown(struct emac_adapter *adpt)
-+{
-+	clk_disable_unprepare(adpt->clk[EMAC_CLK_SYS]);
-+	clk_disable_unprepare(adpt->clk[EMAC_CLK_RX]);
-+	clk_disable_unprepare(adpt->clk[EMAC_CLK_MDIO]);
-+	clk_disable_unprepare(adpt->clk[EMAC_CLK_TX]);
- }
+ 	/*
+ 	 * Disable the actual HW unit
+ 	 */
++	cr = __raw_readl(adapter_data->ioaddr + CR_OFFSET);
+ 	cr &= ~(IOP3XX_ICR_ALD_IE | IOP3XX_ICR_BERR_IE |
+ 		IOP3XX_ICR_RXFULL_IE | IOP3XX_ICR_TXEMPTY_IE);
+ 	__raw_writel(cr, adapter_data->ioaddr + CR_OFFSET);
  
- static void emac_clks_teardown(struct emac_adapter *adpt)
-@@ -707,11 +737,12 @@ static int emac_probe(struct platform_device *pdev)
- 
- err_undo_napi:
- 	netif_napi_del(&adpt->rx_q.napi);
-+	emac_clks_phase2_teardown(adpt);
- err_undo_mdiobus:
- 	put_device(&adpt->phydev->mdio.dev);
- 	mdiobus_unregister(adpt->mii_bus);
- err_undo_clocks:
--	emac_clks_teardown(adpt);
-+	emac_clks_phase1_teardown(adpt);
- err_undo_netdev:
- 	free_netdev(netdev);
- 
++	free_irq(platform_get_irq(pdev, 0), adapter_data);
++
+ 	iounmap(adapter_data->ioaddr);
+ 	release_mem_region(res->start, IOP3XX_I2C_IO_SIZE);
+ 	kfree(adapter_data);
 
 ---
 base-commit: 25faec9ce61c01fb45abf812a222c5b43c3cd5c5
-change-id: 20261129-s2p-v09-fe31d39cdd4f
+change-id: 20261129-s2p-d14-097353870873
 
 Best regards,
 --  
