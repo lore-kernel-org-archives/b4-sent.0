@@ -1,397 +1,153 @@
-From: MacchaCat <macchacat@pm.me>
-Date: Sun, 29 Nov 2026 10:02:18 +0900
-Subject: [PATCH RFC] configfs: don't lock the root inode in
- configfs_depend_item_unlocked()
+From: Weidong Wang <weidongw@illinois.edu>
+Date: Sat, 28 Nov 2026 21:11:28 -0600
+Subject: [PATCH] ata: libata-core: Do not use pcim_enable_device() on PCI
+ resume
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261129-configfs-depend-root-lock-v1-1-92d4b678e372@pm.me>
-X-B4-Tracking: v=1; b=H4sIAAAAAAAC/yWMQQrCMBAAv1L27IIJGKpXwQd4FQ9tdreuSrYkt
- QilfzfqcQZmFiiclQscmgUyz1rUUgW3aSDeujQwKlUGv/XBOb/HaEl0kILEIyfCbDbh0+IDd6H
- tWwoSPAnUfsws+v69L3A+HeH6l+XV3zlO3yus6wd0fLc7ggAAAA==
-X-Change-ID: 20261129-configfs-depend-root-lock-568b8d6f62df
-To: Breno Leitao <leitao@debian.org>
-Cc: Andreas Hindborg <a.hindborg@kernel.org>, 
- Slawomir Stepien <sst@poczta.fm>, William Chuang <founder@logarcheon.com>, 
- Roy <rongh7426@gmail.com>, linux-fsdevel@vger.kernel.org, 
- linux-usb@vger.kernel.org, target-devel@vger.kernel.org, 
- linux-kernel@vger.kernel.org, 
- syzbot+8c0a48f6c8357c9da819@syzkaller.appspotmail.com, 
- MacchaCat <macchacat@pm.me>
+Message-Id: <20261128-kbug-l080-v1-1-90f7309990ea@illinois.edu>
+X-B4-Tracking: v=1; b=H4sIAN+XC2sC/yXM0QpAMBSA4VfRubbaRhteRS5mDg5CG1Ly7obLr
+ /7+Czw6Qg9FdIHDgzwtc4CII7C9mTtk1ASD5FIJITM21nvHJp5xppXROlEy56mF0K8OWzq/V1n
+ 99ns9oN3eAdz3A/pOkcttAAAA
+X-Change-ID: 20261128-kbug-l080-76a77362904c
+To: Damien Le Moal <dlemoal@kernel.org>, Niklas Cassel <cassel@kernel.org>
+Cc: linux-ide@vger.kernel.org, Philipp Stanner <pstanner@redhat.com>, 
+ Bjorn Helgaas <bhelgaas@google.com>, 
+ =?utf-8?q?Krzysztof_Wilczy=C5=84ski?= <kwilczynski@kernel.org>, 
+ linux-kernel@vger.kernel.org, stable@vger.kernel.org, 
+ Weidong Wang <weidongw@illinois.edu>
 X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1795914137; l=15953;
- i=macchacat@pm.me; s=arch214; h=from:subject:message-id;
- bh=vwMbShwMn+8OeRKt7R+AmNhD9hamfrwWANON68dhiS8=;
- b=Z84VnHNf/jGM8E+SxQAibjFbJaivN0mCWL1uGPLxqmEHpFIdGqD04p8UQopZsrEcyDHGbfJX5
- tIZ0sv8B9VBAEAQwTommWThyO8wMG80RW7l0dElbIUwqtubmqMoKFYp
-X-Developer-Key: i=macchacat@pm.me; a=ed25519;
- pk=r6NpNWPLq1yPUwtaO/MpNl2rZY3S0JrA2xPu9HXWuac=
-X-Endpoint-Received: by B4 Relay for macchacat@pm.me/arch214 with auth_id=1683
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1795922015; l=5152;
+ i=weidongw@illinois.edu; s=20261108; h=from:subject:message-id;
+ bh=+PekEe/DCS+Da0lseHP312Y4/SnPNRazxK36WfbL9kk=;
+ b=FT9gJnJM0cz1FC51BTxIolpZtxsj5uVN3/2DjEtNgX8k/vwVtU2mnVCRKlM7B+jZmku6Dbo7Q
+ u/bSex2iVLoDeHFee2PXCpb/pTH/rj8/UIeiE6ML493Y7ZTV16QwHTR
+X-Developer-Key: i=weidongw@illinois.edu; a=ed25519;
+ pk=DR2S1xPEa5sELrWPfOpvUphJQ2VHC+MDc/wJavE/ifg=
+X-Endpoint-Received: by B4 Relay for weidongw@illinois.edu/20261108 with auth_id=1449
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-configfs_depend_item_unlocked() is meant to be called from configfs
-callbacks. Directory operation callbacks such as ->make_group() run
-with a directory inode locked by the VFS. When the target item lives in
-another subsystem, configfs_depend_item_unlocked() additionally locks
-the configfs root inode, so that the target subsystem cannot be
-unregistered while it is looked up and the dependency is taken.
+ata_pci_device_do_suspend() drops the enable reference taken at probe
+time with pci_disable_device(), and ata_pci_device_do_resume() takes it
+back with pcim_enable_device().
 
-From such a callback, that nests the root inode lock inside a directory
-inode lock. A rename() whose two parent directories are the configfs
-root and a directory below it nests them the other way round:
-lock_rename() locks both parents before the last components are looked
-up and before vfs_rename() gets to fail, and lock_two_directories()
-locks the ancestor first. f_tcm runs into this on mkdir of
-target/usb_gadget/<wwn>/tpgt_N: configfs_mkdir() calls the
-->make_group() callback, target_fabric_make_tpg(), with the VFS still
-holding the <wwn> directory lock, and its usbg_make_tpg() depends on the
-tcm function instance under usb_gadget/:
+Since commit f748a07a0b64 ("PCI: Remove legacy pcim_release()"),
+pcim_enable_device() adds a new pcim_disable_device() devres action on
+every call instead of reusing a single devres entry. The action
+registered at probe time is not removed by the pci_disable_device() on
+suspend, so each suspend/resume cycle leaves one more disable action on
+the device while the enable count stays at one.
 
-  mkdir(.../naa.X/tpgt_1)                rename(".../config/a",
-                                                ".../naa.X/a")
-  inode_lock(naa.X)        [VFS]
-                                         lock_two_directories()
-                                           inode_lock(root)
-                                           inode_lock(naa.X)
-  usbg_make_tpg()
-    configfs_depend_item_unlocked()
-      inode_lock(root)
+When the driver is then detached (unbind, module unload, hot-unplug),
+every action calls pci_disable_device(). The first one drops the enable
+count to zero; each further one triggers
 
-Sashiko pointed this inversion out in review, and William Chuang
-reproduced the hang: one process looping over mkdir/rmdir of tpgt_1 and
-another looping over rename() attempts like the one above (the source
-does not even exist) both hang within about a second. Giving the root
-inode its own lockdep class makes lockdep stop reporting the cycle, but
-the deadlock is still there. With that class split applied, the same
-two loops stop after the first mkdir of tpgt_1, lockdep reports
-nothing, and only the hung task detector notices:
+  WARNING: disabling already-disabled device
 
-  INFO: task rename_vs_mkdir:92 blocked for more than 30 seconds.
-   down_write+0x1ae/0x1e0
-   configfs_depend_item_unlocked+0xd8/0x5c0
-   usbg_make_tpg+0x1f5/0x650
-   target_fabric_make_tpg+0xa6/0x7f0
-   configfs_mkdir+0x4ea/0xfe0
-   vfs_mkdir+0x2b7/0x920
-  INFO: task rename_vs_mkdir:93 blocked for more than 30 seconds.
-   down_write_nested+0x1bd/0x1f0
-   lock_two_directories+0x186/0x330
-   __start_renaming+0xff/0x4e0
-   filename_renameat2+0x5bf/0x920
+in pci_disable_device() and makes the enable count negative. With a
+negative count, a later bind of the device no longer disables it on
+detach, as pci_disable_device() only does so when the count reaches
+exactly zero.
 
-The root inode lock is not needed for what it protects here.
-Subsystem directories are added to and removed from the root's
-s_children under configfs_dirent_lock. A subsystem's dirent carries
-CONFIGFS_USET_CREATING until configfs_register_subsystem() has attached
-it, and configfs_unregister_subsystem() marks the subsystem's fragment
-dead before it takes the root inode lock, and later gives the dirent
-CONFIGFS_USET_DROPPING in configfs_detach_prep() under
-configfs_dirent_lock. So look the target subsystem up, check that it is
-neither being registered nor being unregistered, and take the
-dependency, all in one configfs_dirent_lock section, and don't take the
-root inode lock at all.
+Use pci_enable_device() in ata_pci_device_do_resume(). It balances the
+pci_disable_device() of ata_pci_device_do_suspend() and leaves the
+probe time devres action as the only one.
 
-The one s_type update of a subsystem dirent that was only covered by
-the root inode lock, setting CONFIGFS_USET_DIR in
-configfs_attach_group(), happens after the dirent is already on the
-root's s_children, so move it under configfs_dirent_lock too. frag_dead
-is now read without frag_sem here, so write it with WRITE_ONCE() in
-configfs_unregister_subsystem().
+pata_cs5520 is the one user of ata_pci_device_do_resume() whose suspend
+callback does not disable the device. It was only balanced because
+every resume added both an enable reference and a disable action. Open
+code its resume without the enable call so that its enable count does
+not grow with the change above. As the count was already above zero
+there, the enable call did not touch the hardware, so this does not
+change what is done to the device.
 
-A depend that used to wait for a concurrent register of the target
-subsystem now fails with -ENOENT while the subsystem is not on the
-root's s_children yet or still marked CONFIGFS_USET_CREATING; once
-configfs_dir_set_ready() has cleared that, it goes on to the usual scan
-for the target. One that races with unregister fails with -ENOENT once
-it observes the fragment marked dead or the dirent marked
-CONFIGFS_USET_DROPPING. As before, unregister marks the fragment dead
-before it takes the root inode lock.
-configfs_unregister_subsystem() still does not look at
-s_dependent_count; that is unchanged.
+This does not cover a detach while the device is still disabled, that
+is after a failed ata_pci_device_do_resume() or a removal before the
+resume callback ran. The probe time action then still calls
+pci_disable_device() with a zero enable count. Before the commit below,
+pcim_release() checked pci_is_enabled() for that; pcim_disable_device()
+does not, and libata cannot cancel that action. This needs a change in
+drivers/pci/devres.c and is left for a separate patch.
 
-The same-subsystem case and configfs_depend_item() are unchanged.
+Found by code inspection with an automated source scanner. Reproduced
+in QEMU with ata_piix: after two suspend/resume cycles with pm_test set
+to "devices", unbinding the driver triggers the warning above and
+leaves the enable count at -2. With this patch the unbind is clean and
+the count is 0. The pata_cs5520 change is compile tested only.
 
-Claude Opus 5.5 (Claude Code) was used to analyse the problem and to
-write the code, this changelog and the test programs. The result was
-reviewed by me and cross-checked with GPT-6.2-Sol and Gemini 4 Carbon.
+The fix and this changelog were drafted with AI assistance (Claude Code,
+with a second review by OpenAI Codex), then reviewed by the submitter.
 
-Fixes: d79d75b5c518 ("fs: configfs: Add unlocked version of configfs_depend_item()")
-Reported-by: William Chuang <founder@logarcheon.com>
-Closes: https://lore.kernel.org/all/20261117150358.8149-1-founder@logarcheon.com/
-Reported-by: syzbot+8c0a48f6c8357c9da819@syzkaller.appspotmail.com
-Closes: https://syzkaller.appspot.com/bug?extid=8c0a48f6c8357c9da819
-Signed-off-by: MacchaCat <macchacat@pm.me>
+Fixes: f748a07a0b64 ("PCI: Remove legacy pcim_release()")
+Cc: stable@vger.kernel.org
+Signed-off-by: Weidong Wang <weidongw@illinois.edu>
 ---
-RFC because it changes how a cross-subsystem depend synchronizes with
-subsystem (un)registration, and because of the lockdep-class commit
-below.
+The case of a detach while the device is still disabled (failed resume)
+is left out, see the commit message: it would need a pci_is_enabled()
+check in pcim_disable_device(). I can send that as a separate patch if
+the PCI side agrees.
 
-Breno: "configfs: give the root inode its own lockdep class"
-(https://patch.msgid.link/20261022134443.1122318-2-sst@poczta.fm) is
-queued in configfs-next. Its changelog says that no holder of the root
-inode lock waits for a directory inode lock held by a depend caller;
-for the rename path above, though, lock_two_directories() can hold the
-root inode lock while waiting for the descendant's inode lock, and with
-the class split applied lockdep no longer reports that hang. With this
-patch the root inode lock is no longer taken under a directory inode
-lock on this path, so the class split is not needed for it either. If
-this approach looks right, would you consider dropping the queued class
-split? I tested this patch both on configfs-next and on configfs-next
-with that commit reverted, with the same pass/fail results.
+pata_mpiix never enables the device at probe but uses these helpers;
+that older imbalance is not touched here.
 
-Testing (QEMU/KVM via virtme-ng, x86_64, PROVE_LOCKING + KASAN + hung
-task detector at 30s). "Without the patch" is mainline 946d9ed1aa02 and
-next-20261127; "with" is configfs-next 2e0fad9d2eae plus this patch:
-- 60s loop of mkdir/rmdir of target/usb_gadget/naa.X/tpgt_1 against a
-  loop of rename("/sys/kernel/config/nonexistent",
-  ".../naa.X/nonexistent"): without the patch both loops stop (on
-  mainline after 5 successful mkdirs, within the first second; on
-  next-20261127 after the first one) and the hung task detector fires
-  twice; with the patch, 5616 successful mkdirs and 17070 rename()
-  calls (5328 and 21653 with the class split reverted), no lockdep,
-  hung task or KASAN reports. rmdir of functions/tcm.usb0 still fails
-  with -EBUSY while tpgt_1 exists, and succeeds after it is removed.
-- syzbot C reproducers for 8c0a48f6c8357c9da819 (uvc_func_allow_link)
-  and 300213c2b5b55c0244f4 (uvcg_extension_bm_controls_store): lockdep
-  report on mainline, none with the patch (also with the class commit
-  reverted). I did not add tags for the latter, since usb-next already
-  breaks that cycle on the UVC side with commit a3f3e1390f47 ("usb:
-  gadget: uvc: remove su_mutex from configfs _show/_store callbacks",
-  https://patch.msgid.link/20261119161742.758715-1-timo.joannin@gmail.com).
-- tools/testing/selftests/filesystems/configfs: 25/25.
-- Not tested: a depend racing with configfs_register_subsystem() or
-  configfs_unregister_subsystem() of the target subsystem.
-
-Not in this patch, but found while looking at this:
-- configfs_depend_item() takes the root inode lock the same way, and at
-  least vhost-scsi can call it with a mutex held that its ->make_group()
-  takes under a directory inode lock: vhost_scsi_set_endpoint() holds
-  vhost_scsi_mutex across target_depend_item(), and
-  vhost_scsi_make_tpg() takes vhost_scsi_mutex on mkdir of
-  target/vhost/<wwn>/tpgt_N with the <wwn> directory locked. Together
-  with an analogous rename() whose destination parent is
-  target/vhost/<wwn>, that looks like a three-task cycle. I have only
-  checked this by reading the code, not reproduced it. If this approach
-  is acceptable I can send the same change for configfs_depend_item() as
-  a follow-up.
-- configfs_depend_item_unlocked() still walks target->ci_group up to the
-  root without any lock, as before; and the comment in f_tcm's
-  usbg_make_tpg() about the root inode lock becomes stale with this
-  patch.
+Testing:
+- Compile-tested on x86_64 (allmodconfig, W=1):
+  drivers/ata/libata-core.o drivers/ata/pata_cs5520.o; no new warnings.
+- checkpatch.pl --strict: no errors or warnings.
 ---
- fs/configfs/dir.c | 124 ++++++++++++++++++++++++++++++++----------------------
- 1 file changed, 74 insertions(+), 50 deletions(-)
+ drivers/ata/libata-core.c |  8 +++++++-
+ drivers/ata/pata_cs5520.c | 12 ++++++++----
+ 2 files changed, 15 insertions(+), 5 deletions(-)
 
-diff --git a/fs/configfs/dir.c b/fs/configfs/dir.c
-index c4f570686bd2..d9e08d5e02df 100644
---- a/fs/configfs/dir.c
-+++ b/fs/configfs/dir.c
-@@ -907,7 +907,9 @@ static int configfs_attach_group(struct config_item *item,
- 	ret = configfs_attach_item(item, dentry, frag);
- 	if (!ret) {
- 		sd = dentry->d_fsdata;
-+		spin_lock(&configfs_dirent_lock);
- 		sd->s_type |= CONFIGFS_USET_DIR;
-+		spin_unlock(&configfs_dirent_lock);
+diff --git a/drivers/ata/libata-core.c b/drivers/ata/libata-core.c
+index f41ab71fc9e2..587a393d2753 100644
+--- a/drivers/ata/libata-core.c
++++ b/drivers/ata/libata-core.c
+@@ -6622,7 +6622,13 @@ int ata_pci_device_do_resume(struct pci_dev *pdev)
+ 	pci_set_power_state(pdev, PCI_D0);
+ 	pci_restore_state(pdev);
  
- 		/*
- 		 * FYI, we're faking mkdir in populate_groups()
-@@ -1103,17 +1105,19 @@ static int configfs_depend_prep(struct configfs_dirent *sd,
- 	return ret;
- }
- 
--static int configfs_do_depend_item(struct configfs_dirent *subsys_sd,
--				   struct config_item *target)
-+/* Caller must hold configfs_dirent_lock. */
-+static int __configfs_do_depend_item(struct configfs_dirent *subsys_sd,
-+				     struct config_item *target)
- {
- 	struct configfs_dirent *p;
- 	int ret;
- 
--	spin_lock(&configfs_dirent_lock);
-+	lockdep_assert_held(&configfs_dirent_lock);
-+
- 	/* Scan the tree, return 0 if found */
- 	ret = configfs_depend_prep(subsys_sd, target);
- 	if (ret)
--		goto out_unlock_dirent_lock;
-+		return ret;
- 
- 	/*
- 	 * We are sure that the item is not about to be removed by rmdir(), and
-@@ -1122,27 +1126,46 @@ static int configfs_do_depend_item(struct configfs_dirent *subsys_sd,
- 	p = target->ci_dentry->d_fsdata;
- 	p->s_dependent_count += 1;
- 
--out_unlock_dirent_lock:
-+	return 0;
-+}
-+
-+static int configfs_do_depend_item(struct configfs_dirent *subsys_sd,
-+				   struct config_item *target)
-+{
-+	int ret;
-+
-+	spin_lock(&configfs_dirent_lock);
-+	ret = __configfs_do_depend_item(subsys_sd, target);
- 	spin_unlock(&configfs_dirent_lock);
- 
- 	return ret;
- }
- 
--static inline struct configfs_dirent *
--configfs_find_subsys_dentry(struct configfs_dirent *root_sd,
--			    struct config_item *subsys_item)
-+static struct configfs_dirent *
-+__configfs_find_subsys_dentry(struct configfs_dirent *root_sd,
-+			      struct config_item *subsys_item)
- {
- 	struct configfs_dirent *p;
--	struct configfs_dirent *ret = NULL;
- 
--	spin_lock(&configfs_dirent_lock);
-+	lockdep_assert_held(&configfs_dirent_lock);
-+
- 	list_for_each_entry(p, &root_sd->s_children, s_sibling) {
- 		if (p->s_type & CONFIGFS_DIR &&
--		    p->s_element == subsys_item) {
--			ret = p;
--			break;
--		}
-+		    p->s_element == subsys_item)
-+			return p;
- 	}
-+
-+	return NULL;
-+}
-+
-+static struct configfs_dirent *
-+configfs_find_subsys_dentry(struct configfs_dirent *root_sd,
-+			    struct config_item *subsys_item)
-+{
-+	struct configfs_dirent *ret;
-+
-+	spin_lock(&configfs_dirent_lock);
-+	ret = __configfs_find_subsys_dentry(root_sd, subsys_item);
- 	spin_unlock(&configfs_dirent_lock);
- 
- 	return ret;
-@@ -1224,19 +1247,26 @@ EXPORT_SYMBOL(configfs_undepend_item);
- 
- /*
-  * caller_subsys is a caller's subsystem not target's. This is used to
-- * determine if we should lock root and check subsys or not. When we are
-- * in the same subsystem as our target there is no need to do locking as
-- * we know that subsys is valid and is not unregistered during this function
-- * as we are called from callback of one of his children and VFS holds a lock
-- * on some inode. Otherwise we have to lock our root to  ensure that target's
-- * subsystem it is not unregistered during this function.
-+ * determine if we have to check that the target's subsystem is still
-+ * registered. When we are in the same subsystem as our target there is no
-+ * need to, as we know that subsys is valid and is not unregistered during
-+ * this function as we are called from callback of one of his children and
-+ * VFS holds a lock on some inode.
-+ *
-+ * Otherwise the target's subsystem is looked up and the dependency is taken
-+ * in one configfs_dirent_lock section, so the subsystem cannot be unlinked
-+ * from the root in between. This must not take the root inode lock: the
-+ * caller may be a directory operation callback such as ->make_group(), which
-+ * runs with a directory inode locked by VFS, and a rename() between the root
-+ * and a directory below it locks the root inode first (see
-+ * lock_two_directories()), so that would be an ABBA deadlock.
-  */
- int configfs_depend_item_unlocked(struct configfs_subsystem *caller_subsys,
- 				  struct config_item *target)
- {
- 	struct configfs_subsystem *target_subsys;
-+	struct configfs_dirent *subsys_sd, *root_sd;
- 	struct config_group *root, *parent;
--	struct configfs_dirent *subsys_sd;
- 	int ret = -ENOENT;
- 
- 	/* Disallow this function for configfs root */
-@@ -1260,43 +1290,36 @@ int configfs_depend_item_unlocked(struct configfs_subsystem *caller_subsys,
- 		root = parent;
- 	} else {
- 		target_subsys = parent->cg_subsys;
--		/* Find a cofnigfs root as we may need it for locking */
-+		/* Find the configfs root to look the subsystem up from */
- 		for (root = parent; !configfs_is_root(&root->cg_item);
- 		     root = root->cg_item.ci_group)
- 			;
- 	}
- 
--	if (target_subsys != caller_subsys) {
--		/*
--		 * We are in other configfs subsystem, so we have to do
--		 * additional locking to prevent other subsystem from being
--		 * unregistered
--		 */
--		inode_lock(d_inode(root->cg_item.ci_dentry));
--
--		/*
--		 * As we are trying to depend item from other subsystem
--		 * we have to check if this subsystem is still registered
--		 */
--		subsys_sd = configfs_find_subsys_dentry(
--				root->cg_item.ci_dentry->d_fsdata,
--				&target_subsys->su_group.cg_item);
--		if (!subsys_sd)
--			goto out_root_unlock;
--	} else {
-+	if (target_subsys == caller_subsys) {
- 		subsys_sd = target_subsys->su_group.cg_item.ci_dentry->d_fsdata;
-+		return configfs_do_depend_item(subsys_sd, target);
- 	}
- 
--	/* Now we can execute core of depend item */
--	ret = configfs_do_depend_item(subsys_sd, target);
+-	rc = pcim_enable_device(pdev);
 +	/*
-+	 * The target is in another subsystem: check that it is still
-+	 * registered, and not being registered or unregistered, and take the
-+	 * dependency without dropping configfs_dirent_lock in between.
-+	 * configfs_unregister_subsystem() marks the subsystem's fragment dead
-+	 * before it takes the root inode lock, and the dirent
-+	 * CONFIGFS_USET_DROPPING later.
++	 * Balance the pci_disable_device() done on suspend. The devres action
++	 * registered by pcim_enable_device() at probe time is still in place,
++	 * so do not use pcim_enable_device() here or one more disable action
++	 * would be added on every resume.
 +	 */
-+	root_sd = root->cg_item.ci_dentry->d_fsdata;
++	rc = pci_enable_device(pdev);
+ 	if (rc) {
+ 		dev_err(&pdev->dev,
+ 			"failed to enable device after resume (%d)\n", rc);
+diff --git a/drivers/ata/pata_cs5520.c b/drivers/ata/pata_cs5520.c
+index 3163c8d9cef5..4337db7f9359 100644
+--- a/drivers/ata/pata_cs5520.c
++++ b/drivers/ata/pata_cs5520.c
+@@ -225,11 +225,15 @@ static int cs5520_reinit_one(struct pci_dev *pdev)
+ {
+ 	struct ata_host *host = pci_get_drvdata(pdev);
+ 	u8 pcicfg;
+-	int rc;
  
--	if (target_subsys != caller_subsys)
--out_root_unlock:
--		/*
--		 * We were called from subsystem other than our target so we
--		 * took some locks so now it's time to release them
--		 */
--		inode_unlock(d_inode(root->cg_item.ci_dentry));
-+	spin_lock(&configfs_dirent_lock);
-+	subsys_sd = __configfs_find_subsys_dentry(root_sd,
-+						  &target_subsys->su_group.cg_item);
-+	if (subsys_sd &&
-+	    !(subsys_sd->s_type & (CONFIGFS_USET_CREATING |
-+				   CONFIGFS_USET_DROPPING)) &&
-+	    !READ_ONCE(subsys_sd->s_frag->frag_dead))
-+		ret = __configfs_do_depend_item(subsys_sd, target);
-+	spin_unlock(&configfs_dirent_lock);
+-	rc = ata_pci_device_do_resume(pdev);
+-	if (rc)
+-		return rc;
++	/*
++	 * The device was not disabled on suspend, so do not enable it again
++	 * as ata_pci_device_do_resume() would: that would leave the enable
++	 * count unbalanced.
++	 */
++	pci_set_power_state(pdev, PCI_D0);
++	pci_restore_state(pdev);
++	pci_set_master(pdev);
  
- 	return ret;
- }
-@@ -1963,7 +1986,8 @@ void configfs_unregister_subsystem(struct configfs_subsystem *subsys)
- 	}
- 
- 	down_write(&frag->frag_sem);
--	frag->frag_dead = true;
-+	/* Read locklessly by configfs_depend_item_unlocked() */
-+	WRITE_ONCE(frag->frag_dead, true);
- 	up_write(&frag->frag_sem);
- 
- 	inode_lock_nested(d_inode(root),
+ 	pci_read_config_byte(pdev, 0x60, &pcicfg);
+ 	if ((pcicfg & 0x40) == 0)
 
 ---
-base-commit: 2e0fad9d2eaec7d4ce24ecb087d7f58ed9ad57e2
-change-id: 20261129-configfs-depend-root-lock-568b8d6f62df
+base-commit: 3391ac405dca60fb78c1ae129240848b631b11eb
+change-id: 20261128-kbug-l080-76a77362904c
 
 Best regards,
 --  
-MacchaCat <macchacat@pm.me>
+Weidong Wang <weidongw@illinois.edu>
 
