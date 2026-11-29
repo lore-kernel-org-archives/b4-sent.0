@@ -1,110 +1,111 @@
-From: Joas Antonio dos Santos <joasantonio108@gmail.com>
-Date: Sun, 29 Nov 2026 16:25:37 +0000
-Subject: [PATCH net v4 2/2] nfc: st21nfca: prevent double completion of SE
- APDU request
+From: Jerome Berclaz <jerome.berclaz@proton.me>
+Date: Sun, 29 Nov 2026 09:08:22 -0800
+Subject: [PATCH] ARM: tegra: warmboot: encrypt the header fields and the
+ copied code
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261129-st21nfca-v2-v4-2-7d18b104ad46@gmail.com>
-References: <20261129-st21nfca-v2-v4-0-7d18b104ad46@gmail.com>
-In-Reply-To: <20261129-st21nfca-v2-v4-0-7d18b104ad46@gmail.com>
-To: david@ixit.cz, krzk@kernel.org, joasantonio108@gmail.com
-Cc: oe-linux-nfc@lists.linux.dev, netdev@vger.kernel.org, 
- linux-kernel@vger.kernel.org, horms@kernel.org
-X-Mailer: b4 0.13.0
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1795969535; l=3220;
- i=joasantonio108@gmail.com; s=20261031; h=from:subject:message-id;
- bh=pD6itiUASKDLB1kcs4yFpVu4eTLyxU6GaTSomgb5dQE=;
- b=NmvA1Yfcp9pUiEPmNSdAhTNb0QW/4tPj5+GT4cnYxZqjdh279jLHvZBm7SFho/fY9kUTRw79E
- Ofu0NiXAOpaCYOqSwqsRqoNcvGvrKE6DqC2D90X1KOY2YWBnQz3RcZ2
-X-Developer-Key: i=joasantonio108@gmail.com; a=ed25519;
- pk=ZxAznJT/FcPPdzLrDDFJQm4LLjjHVGBBqDSG3TXS23w=
-X-Endpoint-Received: by B4 Relay for joasantonio108@gmail.com/20261031 with auth_id=1371
+Message-Id: <20261129-tegra-warmboot-encrypt-v1-1-972cd7fcf791@proton.me>
+X-B4-Tracking: v=1; b=H4sIAAAAAAAC/yXMTQqDMBBA4avIrDtgIhTTq5QuknTUEUxkEn+Ke
+ Pemdfkt3jsgkTAleFQHCK2cOIYCdavADzb0hPwuBl3ru1LaYKZeLG5WJhdjRgpePnNG7xrTttr
+ VqjNQ4lmo4/0/fr4up8WN5PPvBuf5Bf+jtst6AAAA
+X-Change-ID: 20261129-tegra-warmboot-encrypt-cb39882b01f9
+To: Ion Agorria <ion@agorria.com>, u-boot@lists.u-boot-project.org
+Cc: Tom Rini <trini@konsulko.com>, 
+ Ilias Apalodimas <ilias.apalodimas@linaro.org>, 
+ Thierry Reding <treding@nvidia.com>, Svyatoslav Ryhel <clamor95@gmail.com>, 
+ Jerome Berclaz <jerome.berclaz@proton.me>
+X-Mailer: b4 0.16.0
+X-Developer-Signature: v=1; a=openpgp-sha256; l=3502;
+ i=jerome.berclaz@proton.me; s=2026-11; h=from:subject:message-id;
+ bh=cENW+omC2Uij1/6mJLjb8Opa4nBulvYreCZazbp3eIQ=;
+ b=owGbwMvMwCVmvC9341tRgSLG02pJDNk8Mezp27/x96T+DedTLAl26Yuw3tL/6GdYecskvqALv
+ sZVbQIdpSwMYlwMsmKKLKwNhqnzT7AFFOrPOwQzh5UJZAgDF6cATMR/MsM/O1ctt9w1X/MXthhp
+ nmCNLl7HaXKMq+UJK2+sqryWPcNxRoYmnaK87WGHphX8uWOxs3biD68k+7CfxT9Yo+d9idWuSmA
+ GAA==
+X-Developer-Key: i=jerome.berclaz@proton.me; a=openpgp;
+ fpr=058031659FC80650712F9EC233BE6DB1ED151072
+X-Endpoint-Received: by B4 Relay for jerome.berclaz@proton.me/2026-11 with auth_id=1658
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-Use the spinlock added in the previous commit to prevent completing an
-SE APDU request more than once.  Without this, the timeout work handler
-(st21nfca_se_wt_work) and the EVT_TRANSMIT_DATA event handler can both
-invoke the callback for the same request.  The callback frees its
-context, so the second call is a use-after-free followed by a double
-free.
+On ODM production secure devices, the encrypted warm boot image built
+by warmboot_prepare_code() is corrupt, and the boot ROM rejects it.
 
-Check bwi_active under the lock in both completion paths and only
-complete a request that is still pending.  A response that arrives
-after the timeout still gets its EVT_SE_END_OF_APDU_TRANSFER, as
-before, but no callback.
+encrypt_wb_code() expects its source to have the same layout as the
+image, a header followed by the code, and skips the first 0x20 bytes
+(up to random_aes_block) of both. But it is called with wb_start, the
+bare code without a header, as the source. As a result, the header
+fields after random_aes_block (length_secure, destination, entry_point,
+code_length) hold code bytes 0x20-0x3f instead, the first 0x40 bytes of
+the code are missing from the image, and 0x40 bytes past the end of the
+code are read. The boot ROM decrypts the image, finds invalid header
+fields and rejects it.
 
-Also reject a new SE APDU request in st21nfca_hci_se_io() with -EBUSY
-while one is in progress, instead of overwriting the callback and
-context of the pending request.  The callback is not called in that
-case, so free the context like the -ENODEV path does; nfc_se_io() does
-not free it once the driver has been called.
+Fix this the way the unencrypted case already works: copy the code
+behind the header first, then encrypt the header and the code in place.
+Also stop on an encryption error instead of signing a partly written
+image.
 
-Found by code review.
+Tested on a Tegra30 device (Microsoft Surface RT, ODM production secure)
+with a port of this code, by decrypting the generated image with the
+device's SBK. Before this change, the destination and entry_point fields
+held code bytes. After it, the header is as expected (destination =
+entry_point = NV_WB_RUN_ADDRESS, correct lengths), the CMAC is valid and
+the code is intact. LP0 resume itself could not be tested on that
+device, which fails later for unrelated reasons. Build-tested for
+seaboard.
 
-Fixes: 2130fb97fecf ("NFC: st21nfca: Adding support for secure element")
-Cc: Simon Horman <horms@kernel.org>
-Signed-off-by: Joas Antonio dos Santos <joasantonio108@gmail.com>
+Fixes: f230bc6cf7b1 ("ARM: tegra: Add LP0 support for ODM production")
+Signed-off-by: Jerome Berclaz <jerome.berclaz@proton.me>
 ---
- drivers/nfc/st21nfca/se.c | 16 +++++++++++++++-
- 1 file changed, 15 insertions(+), 1 deletion(-)
+I found this while porting the Tegra20 warm boot code to Tegra30 for the
+Microsoft Surface RT. The bug is in the shared Tegra20 code, so I'm sending
+the fix on its own.
 
-diff --git a/drivers/nfc/st21nfca/se.c b/drivers/nfc/st21nfca/se.c
-index 3726b00b7580..33882f873909 100644
---- a/drivers/nfc/st21nfca/se.c
-+++ b/drivers/nfc/st21nfca/se.c
-@@ -228,6 +228,12 @@ int st21nfca_hci_se_io(struct nfc_hci_dev *hdev, u32 se_idx,
- 	switch (se_idx) {
- 	case ST21NFCA_ESE_HOST_ID:
- 		spin_lock(&info->se_info.se_lock);
-+		if (info->se_info.bwi_active) {
-+			spin_unlock(&info->se_info.se_lock);
-+			/* The callback is not called, see the comment below */
-+			kfree(cb_context);
-+			return -EBUSY;
-+		}
- 		info->se_info.cb = cb;
- 		info->se_info.cb_context = cb_context;
- 		info->se_info.bwi_active = true;
-@@ -269,6 +275,10 @@ static void st21nfca_se_wt_work(struct work_struct *work)
- 						se_info.timeout_work);
+The problem was investigated, and this change and its description written,
+with the help of an AI coding assistant; I reviewed the change and
+checked it on my device as described above.
+---
+ arch/arm/mach-tegra/tegra20/warmboot.c | 20 ++++++++++++++------
+ 1 file changed, 14 insertions(+), 6 deletions(-)
+
+diff --git a/arch/arm/mach-tegra/tegra20/warmboot.c b/arch/arm/mach-tegra/tegra20/warmboot.c
+index 3fd39fe3c..153d74e03 100644
+--- a/arch/arm/mach-tegra/tegra20/warmboot.c
++++ b/arch/arm/mach-tegra/tegra20/warmboot.c
+@@ -284,12 +284,20 @@ int warmboot_prepare_code(u32 seg_address, u32 seg_length)
+ 	dst_header->entry_point = NV_WB_RUN_ADDRESS;
+ 	dst_header->code_length = length;
  
- 	spin_lock(&info->se_info.se_lock);
-+	if (!info->se_info.bwi_active) {
-+		spin_unlock(&info->se_info.se_lock);
-+		return;
+-	if (is_encrypted)
+-		encrypt_wb_code((u8 *)wb_start, (u8 *)dst_header,
+-				length + sizeof(struct wb_header));
+-	else
+-		/* copy the wb code directly following dst_header */
+-		memcpy((char *)(dst_header + 1), (char *)wb_start, length);
++	/* copy the wb code directly following dst_header */
++	memcpy((char *)(dst_header + 1), (char *)wb_start, length);
++
++	/*
++	 * Encrypt in place, from random_aes_block on: the header fields the
++	 * boot ROM checks after decryption (length_secure, destination,
++	 * entry_point, code_length) and the code that follows them.
++	 */
++	if (is_encrypted) {
++		err = encrypt_wb_code((u8 *)dst_header, (u8 *)dst_header,
++				      length + sizeof(struct wb_header));
++		if (err)
++			goto fail;
 +	}
- 	info->se_info.bwi_active = false;
- 	cb = info->se_info.cb;
- 	cb_context = info->se_info.cb_context;
-@@ -383,6 +393,7 @@ int st21nfca_apdu_reader_event_received(struct nfc_hci_dev *hdev,
- 					u8 event, struct sk_buff *skb)
- {
- 	int r = 0;
-+	bool active;
- 	se_io_cb_t cb;
- 	void *cb_context;
- 	struct st21nfca_hci_info *info = nfc_hci_get_clientdata(hdev);
-@@ -395,6 +406,7 @@ int st21nfca_apdu_reader_event_received(struct nfc_hci_dev *hdev,
- 		cancel_work_sync(&info->se_info.timeout_work);
  
- 		spin_lock(&info->se_info.se_lock);
-+		active = info->se_info.bwi_active;
- 		info->se_info.bwi_active = false;
- 		cb = info->se_info.cb;
- 		cb_context = info->se_info.cb_context;
-@@ -405,7 +417,9 @@ int st21nfca_apdu_reader_event_received(struct nfc_hci_dev *hdev,
- 		if (r < 0)
- 			goto exit;
- 
--		cb(cb_context, skb->data, skb->len, 0);
-+		/* The request may have been completed by the timeout already */
-+		if (active)
-+			cb(cb_context, skb->data, skb->len, 0);
- 		break;
- 	case ST21NFCA_EVT_WTX_REQUEST:
- 		mod_timer(&info->se_info.bwi_timer, jiffies +
+ 	if (is_signed)
+ 		err = sign_wb_code(seg_address, dst_header->length_insecure);
 
--- 
-2.43.0
+---
+base-commit: b5fc0252c90c6949f9b72a727bc87b066a183986
+change-id: 20261129-tegra-warmboot-encrypt-cb39882b01f9
+
+Best regards,
+--  
+Jerome Berclaz <jerome.berclaz@proton.me>
 
