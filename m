@@ -1,172 +1,139 @@
 From: Dickson Wu <dickson.wu@certik.com>
-Date: Sun, 29 Nov 2026 05:22:46 +0000
-Subject: [PATCH 6.6.y] wifi: mac80211: validate extension-frame layout
- before RX
+Date: Sun, 29 Nov 2026 05:24:43 +0000
+Subject: [PATCH 6.6.y] netpoll: fix a use-after-free on shutdown path
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261129-mac80211-s1g-66-v1-1-f197441f251b@certik.com>
-X-B4-Tracking: v=1; b=H4sIAKW2C2sC/12NwQ6CMBBEf4Xs2cVuE1fxV4yH0q5Qo4V00WgI/
- y7Vm8d5mXkzg0qOonCsZsjyjBqHtAbaVOB7lzrBGNYM1lgmsg3enT8YS4RKHTIj73fGNsFwwwT
- rasxyia+v8QRcc/2G8w/ro72Kn4qtFFungm12yfcFqaQwDcMNC9/+vcCyfAD3jwmAqgAAAA==
-X-Change-ID: 20261129-mac80211-s1g-66-675029d06961
-In-Reply-To: <2026072109-language-whoops-8789@gregkh>
-References: <2026072109-language-whoops-8789@gregkh>
+Message-Id: <20261129-netpoll-66-v1-1-453b55c91c75@certik.com>
+X-B4-Tracking: v=1; b=H4sIABq3C2sC/0WNwQ7CIBBEf6XZs1sLGmL9lcYD0NViCDQsGpum/
+ 17Qg8d5mXmzAlNyxHBtVkj0duxiKEEcGrCTDg9CN5YMspNKCNljoDxH71EplEJQJ6nX59MFymB
+ OdHefr2wA1ap2gdsP88s8yeYqqkWjmdAkHexUEVMYc4weKz/+D2DbdmAM6OCgAAAA
+X-Change-ID: 20261129-netpoll-66-211e02e9a438
+In-Reply-To: <2026071349-stiffly-worried-8d88@gregkh>
+References: <2026071349-stiffly-worried-8d88@gregkh>
 To: stable@vger.kernel.org
-Cc: Zhao Li <enderaoelyther@gmail.com>, 
- Johannes Berg <johannes.berg@intel.com>, linux-wireless@vger.kernel.org
+Cc: Breno Leitao <leitao@debian.org>, Jakub Kicinski <kuba@kernel.org>, 
+ netdev@vger.kernel.org
 X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1795929765; l=5534;
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1795929882; l=4149;
  i=dickson.wu@certik.com; s=dickson-b4; h=from:subject:message-id;
- bh=QFa8iIFrMkuHXpbr0aPVFLvK4T4r0wu1FgaI3LomrQ0=;
- b=w9rw7ilte5BVY0eiBzxLc24uueVrJXtfR0cR2tajGQsgX83XDv3l3EtQNaLivO4/0gkxNXwft
- YYpg0c8qNkJDtScZIH74ZL178ArcgjeSyR4tEvwl/k5dAs0NFiBmfXS
+ bh=bikRPWTQlZ0aURz1LQRo4uAVLcgCz7Y/LBdF6jYEmn4=;
+ b=whTMFac3QlgL2eBaeWb1W1hirFNvGS3u9PcqWfyCIEk5DzaO8JdaKrNb1Focd0mQ+61AlhtXR
+ eJShMMZVLC2AbanOVl1mxrleh/tLGsgoP1NP20z3p/u9pNxaZED9v10
 X-Developer-Key: i=dickson.wu@certik.com; a=ed25519;
  pk=fxH7FS4FdojeJSGLJzgKdfO51Rvr4EW30yinj2mc1vg=
 X-Endpoint-Received: by B4 Relay for dickson.wu@certik.com/dickson-b4 with auth_id=1647
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-From: Zhao Li <enderaoelyther@gmail.com>
+From: Breno Leitao <leitao@debian.org>
 
-commit 57d503ce32eccfa7650065ca4c560f7e29a2e676 upstream.
+commit 45f1458a85017a023f138b22ac5c76abd477db42 upstream.
 
-Extension frames only have the extension header at the regular 802.11
-header offset. The generic RX path can still reach helpers and interface
-dispatch code that read regular header address fields before unsupported
-extension subtypes are dropped.
+There is a use-after-free error on netpoll, which is clearly detected by
+KASAN.
 
-mac80211 currently only handles S1G beacon extension frames. Drop other
-extension subtypes before they can reach regular-header RX processing.
-For S1G beacons, linearize the SKB with the management-frame path and
-require the fixed S1G beacon header, including optional fixed fields
-indicated by frame control, before generic RX dispatch.
+      BUG: KASAN: slab-use-after-free in _raw_spin_lock_irqsave+0x3b/0x80
+      Read of size 1 at addr ... by task kworker/9:1
+      Workqueue: events queue_process
+      Call Trace:
+       skb_dequeue+0x1e/0xb0
+       queue_process+0x2c/0x600
+       process_scheduled_works+0x4b6/0x850
+       worker_thread+0x414/0x5a0
+      Allocated by task 242:
+       __netpoll_setup+0x201/0x4a0
+       netpoll_setup+0x249/0x550
+       enabled_store+0x32f/0x380
+      Freed by task 0:
+       kfree+0x1b7/0x540
+       rcu_core+0x3f8/0x7a0
 
-Route S1G beacons through the station/default-link RX path without
-regular-header station lookup. Avoid regular-header address reads in the
-mac80211 RX paths that process S1G extension beacons, including
-accept-frame, duplicate-detection, address-copy, and MLO
-address-translation paths.
+The problem happens when there is a pending TX worker running in
+parallel with the cleanup path.
 
-Also make ieee80211_get_bssid() length-safe before returning the S1G
-source-address pointer.
+This is what happens on netpoll shutdown path:
 
-Fixes: 09a740ce352e ("mac80211: receive and process S1G beacons")
+1) __netpoll_cleanup() is called
+2) set dev->npinfo to NULL
+3) call_rcu() with rcu_cleanup_netpoll_info()
+  3.1) rcu_cleanup_netpoll_info() tries to cancel all workers with
+       cancel_delayed_work(), but doesn't wait for the worker to finish
+4) and kfree(npinfo);
+
+Because 3.1) doesn't really cancel the work, as the comment says "we
+can't call cancel_delayed_work_sync here, as we are in softirq", the TX
+worker can run after 4).
+
+Tl;DR: queue_process() is not an RCU reader, it reaches npinfo through
+the work item via container_of().
+
+Use disable_delayed_work_sync() to ensure the worker is completely
+stopped and prevent any future re-arming attempts. Once npinfo is set
+to NULL, senders will bail out and not queue new work. The disable flag
+ensures any in-flight re-arming attempts also fail silently.
+
+In the future, we can do the cleanup inline here without needing the
+npinfo->rcu rcu_head, but that is net-next material.
+
 Cc: stable@vger.kernel.org
-Signed-off-by: Zhao Li <enderaoelyther@gmail.com>
-Link: https://patch.msgid.link/20260611161943.91069-5-enderaoelyther@gmail.com
-Signed-off-by: Johannes Berg <johannes.berg@intel.com>
-[ adapted to 6.6.y: use the branch S1G beacon layouts for lengths ]
+Fixes: 38e6bc185d95 ("netpoll: make __netpoll_cleanup non-block")
+Reviewed-by: Pavan Chebbi <pavan.chebbi@broadcom.com>
+Signed-off-by: Breno Leitao <leitao@debian.org>
+Link: https://patch.msgid.link/20260625-netpoll_rcu_fix-v2-1-0748ffac1e98@debian.org
+Signed-off-by: Jakub Kicinski <kuba@kernel.org>
+[ adapted to 6.6.y: drain RCU senders before cancelling TX work ]
 Signed-off-by: Dickson Wu <dickson.wu@certik.com>
 ---
-6.6 has no ieee80211_s1g_optional_len(), so the S1G header length
-check uses the s1g_beacon / s1g_short_beacon variable offsets, which
-is how 6.6 already finds the IEs in mlme.c and wireless/scan.c. The
-rest matches upstream and the 6.12.y backport 7aba69b61100.
+6.6 has no disable_delayed_work_sync(), so this does what the 6.1.y
+backport b67625b85c4b does: wait for RCU senders with synchronize_rcu()
+after clearing dev->npinfo, then cancel_delayed_work_sync() on the TX
+work before call_rcu().
 
-Tested on v6.6.163: W=1 build of net/mac80211/rx.o and util.o, base vs
-patched, no new warnings. In a KVM guest, mac80211_hwsim registered a
-radio and wlan0 came up and down on both kernels. I didn't send S1G or
-malformed extension frames, so the new checks weren't hit.
+Tested on v6.6.163: allmodconfig W=1 build of net/core/netpoll.o, base
+vs patched, no new warnings. In a KVM guest, two dynamic netconsole
+targets were enabled and disabled through the shared and final
+references, then one was re-enabled and logged a message, on both
+kernels. I didn't reproduce the use-after-free itself.
 
 The backport and the test runs were prepared with AI coding tools
 (OpenAI Codex agents, with review by Claude). I went over the result
 before signing off.
 ---
- net/mac80211/rx.c   | 34 ++++++++++++++++++++++++++++++++--
- net/mac80211/util.c |  3 +++
- 2 files changed, 35 insertions(+), 2 deletions(-)
+ net/core/netpoll.c | 10 ++--------
+ 1 file changed, 2 insertions(+), 8 deletions(-)
 
-diff --git a/net/mac80211/rx.c b/net/mac80211/rx.c
-index a58870b45272..8ebc58c81fe2 100644
---- a/net/mac80211/rx.c
-+++ b/net/mac80211/rx.c
-@@ -1416,6 +1416,9 @@ ieee80211_rx_h_check_dup(struct ieee80211_rx_data *rx)
- 	if (status->flag & RX_FLAG_DUP_VALIDATED)
- 		return RX_CONTINUE;
+diff --git a/net/core/netpoll.c b/net/core/netpoll.c
+index a78340bb25ba..0ac37b93e2b7 100644
+--- a/net/core/netpoll.c
++++ b/net/core/netpoll.c
+@@ -824,14 +824,6 @@ static void rcu_cleanup_netpoll_info(struct rcu_head *rcu_head)
+ 			container_of(rcu_head, struct netpoll_info, rcu);
  
-+	if (ieee80211_is_ext(hdr->frame_control))
-+		return RX_CONTINUE;
-+
- 	/*
- 	 * Drop duplicate 802.11 retransmissions
- 	 * (IEEE 802.11-2012: 9.3.2.10 "Duplicate detection and recovery")
-@@ -4386,8 +4389,12 @@ static bool ieee80211_accept_frame(struct ieee80211_rx_data *rx)
- 	struct ieee80211_hdr *hdr = (void *)skb->data;
- 	struct ieee80211_rx_status *status = IEEE80211_SKB_RXCB(skb);
- 	u8 *bssid = ieee80211_get_bssid(hdr, skb->len, sdata->vif.type);
--	bool multicast = is_multicast_ether_addr(hdr->addr1) ||
--			 ieee80211_is_s1g_beacon(hdr->frame_control);
-+	bool multicast;
-+
-+	if (ieee80211_is_s1g_beacon(hdr->frame_control))
-+		return sdata->vif.type == NL80211_IFTYPE_STATION && bssid;
-+
-+	multicast = is_multicast_ether_addr(hdr->addr1);
+ 	skb_queue_purge(&npinfo->txq);
+-
+-	/* we can't call cancel_delayed_work_sync here, as we are in softirq */
+-	cancel_delayed_work(&npinfo->tx_work);
+-
+-	/* clean after last, unfinished work */
+-	__skb_queue_purge(&npinfo->txq);
+-	/* now cancel it again */
+-	cancel_delayed_work(&npinfo->tx_work);
+ 	kfree(npinfo);
+ }
  
- 	switch (sdata->vif.type) {
- 	case NL80211_IFTYPE_STATION:
-@@ -5026,6 +5033,11 @@ static bool ieee80211_prepare_and_rx_handle(struct ieee80211_rx_data *rx,
- 		hdr = (struct ieee80211_hdr *)rx->skb->data;
- 	}
+@@ -855,6 +847,8 @@ void __netpoll_cleanup(struct netpoll *np)
+ 			ops->ndo_netpoll_cleanup(np->dev);
  
-+	if (ieee80211_is_s1g_beacon(hdr->frame_control)) {
-+		ieee80211_invoke_rx_handlers(rx);
-+		return true;
-+	}
-+
- 	if (unlikely(rx->sta && rx->sta->sta.mlo) &&
- 	    is_unicast_ether_addr(hdr->addr1) &&
- 	    !ieee80211_is_probe_resp(hdr->frame_control) &&
-@@ -5110,6 +5122,13 @@ static bool ieee80211_rx_for_interface(struct ieee80211_rx_data *rx,
- 	struct sta_info *sta;
- 	int link_id = -1;
- 
-+	if (ieee80211_is_s1g_beacon(hdr->frame_control)) {
-+		if (!ieee80211_rx_data_set_sta(rx, NULL, -1))
-+			return false;
-+
-+		return ieee80211_prepare_and_rx_handle(rx, skb, consume);
-+	}
-+
- 	/*
- 	 * Look up link station first, in case there's a
- 	 * chance that they might have a link address that
-@@ -5169,6 +5188,17 @@ static void __ieee80211_rx_handle_packet(struct ieee80211_hw *hw,
- 			err = -ENOBUFS;
- 		else
- 			err = skb_linearize(skb);
-+	} else if (ieee80211_is_s1g_beacon(fc)) {
-+		size_t s1g_hdr_len = ieee80211_is_s1g_short_beacon(fc) ?
-+			offsetof(struct ieee80211_ext, u.s1g_short_beacon.variable) :
-+			offsetof(struct ieee80211_ext, u.s1g_beacon.variable);
-+
-+		if (skb->len < s1g_hdr_len)
-+			err = -ENOBUFS;
-+		else
-+			err = skb_linearize(skb);
-+	} else if (ieee80211_is_ext(fc)) {
-+		err = -EINVAL;
- 	} else {
- 		err = !pskb_may_pull(skb, ieee80211_hdrlen(fc));
- 	}
-diff --git a/net/mac80211/util.c b/net/mac80211/util.c
-index 28d2a7fafc31..246fdc1508ca 100644
---- a/net/mac80211/util.c
-+++ b/net/mac80211/util.c
-@@ -67,6 +67,9 @@ u8 *ieee80211_get_bssid(struct ieee80211_hdr *hdr, size_t len,
- 	if (ieee80211_is_s1g_beacon(fc)) {
- 		struct ieee80211_ext *ext = (void *) hdr;
- 
-+		if (len < offsetofend(struct ieee80211_ext, u.s1g_beacon.sa))
-+			return NULL;
-+
- 		return ext->u.s1g_beacon.sa;
+ 		RCU_INIT_POINTER(np->dev->npinfo, NULL);
++		synchronize_rcu();
++		cancel_delayed_work_sync(&npinfo->tx_work);
+ 		call_rcu(&npinfo->rcu, rcu_cleanup_netpoll_info);
  	}
  
 
 ---
 base-commit: e2bb30811e063ce0db964484357973b855b06572
-change-id: 20261129-mac80211-s1g-66-675029d06961
+change-id: 20261129-netpoll-66-211e02e9a438
 
 Best regards,
 --  
