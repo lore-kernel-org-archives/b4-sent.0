@@ -1,119 +1,123 @@
-From: Dickson Wu <dickson.wu@certik.com>
-Date: Sun, 29 Nov 2026 15:30:55 +0000
-Subject: [PATCH 6.1.y] rxrpc: Also unshare DATA/RESPONSE packets when paged
- frags are present
+From: Joas Antonio dos Santos <joasantonio108@gmail.com>
+Date: Sun, 29 Nov 2026 16:20:25 +0000
+Subject: [PATCH v2] SUNRPC: serialize pipedir removal on the
+ rpc_client_register() error path
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261129-rxrpc-frag-61-v1-1-49b8e1820511@certik.com>
-X-B4-Tracking: v=1; b=H4sIAC5FDGsC/1WNzQ6CMBCEX4Xs2UVbYmN9FeKhP1uoMYVs0WAI7
- 26rJ4/zZeabDTJxpAzXZgOmV8xxSiWIQwNuNGkgjL5kkCephJAaeeXZYWAzoBJ4drbT2l86Fwj
- KZmYKcf36elCtaN9w++H8tHdyS3XVojWZ0LJJbqwoU/LLND2w8uPfB+z7B0z/GXumAAAA
-X-Change-ID: 20261129-rxrpc-frag-61-5cb399d83cfe
-In-Reply-To: <2026051117-cassette-storeroom-241e@gregkh>
-References: <2026051117-cassette-storeroom-241e@gregkh>
-To: stable@vger.kernel.org
-Cc: dhowells@redhat.com, jiayuan.chen@linux.dev, imv4bel@gmail.com, 
- torvalds@linux-foundation.org, linux-afs@lists.infradead.org
-X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1795966254; l=3514;
- i=dickson.wu@certik.com; s=dickson-b4; h=from:subject:message-id;
- bh=OhcqZAGbUP8wJPzC2lQriiCwetIzPFh9pxYjY4sB7sU=;
- b=93M4upNBZayQ0VFZqOHBk9et2Rxy0F0J3CkpEkGuOeGniIW0yQfcvindaCxVzsJEyCRPcPtYz
- l7JuEw2efMKAaBRrSmbg2XsCWMMcizfl3cZz9gWD1xPYkei3ySBXWVs
-X-Developer-Key: i=dickson.wu@certik.com; a=ed25519;
- pk=fxH7FS4FdojeJSGLJzgKdfO51Rvr4EW30yinj2mc1vg=
-X-Endpoint-Received: by B4 Relay for dickson.wu@certik.com/dickson-b4 with auth_id=1647
+Message-Id: <20261129-sunrpc-err-auth-v2-v2-1-7749f7c18ef0@gmail.com>
+X-B4-Tracking: v=1; b=H4sIAMhQDGsC/x3MMQqAMAxA0atIZgM2iKJXEYdqo2apktoiFO9uc
+ XzD/xkCq3CAscqgnCTI6QuormA9rN8ZxRUDNdQZQwOG6PVakVXRxvvARNhtzpJzpqV+gRJeyps
+ 8/3Sa3/cDoErIDGQAAAA=
+To: Trond Myklebust <trondmy@kernel.org>, Anna Schumaker <anna@kernel.org>, 
+ joasantonio108@gmail.com
+Cc: Chuck Lever <cel@kernel.org>, Jeff Layton <jlayton@kernel.org>, 
+ NeilBrown <neil@brown.name>, Olga Kornievskaia <okorniev@redhat.com>, 
+ Dai Ngo <Dai.Ngo@oracle.com>, Tom Talpey <tom@talpey.com>, 
+ linux-nfs@vger.kernel.org, netdev@vger.kernel.org, 
+ linux-kernel@vger.kernel.org, 
+ syzbot+2e3c70a51d4ac0f6bdd9@syzkaller.appspotmail.com, 
+ stable@vger.kernel.org
+X-Mailer: b4 0.13.0
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1795969224; l=3602;
+ i=joasantonio108@gmail.com; s=20261031; h=from:subject:message-id;
+ bh=kU3n++SprzMhrKY1yTOEoMlGf1yVRr5JKIHFCEXe4rA=;
+ b=kwq7zLrSCzV5p1Zqcv6GFvt9yaXY7QJW9Pbu8sPrnsb+zcEMLGr29b8qAr7VWDlfsQ06Mfqcl
+ c0NkOpgEQCKAFrtG7KWA9PIyuSEA7/Ec24vzArz57VHTRNs5oHMmqYi
+X-Developer-Key: i=joasantonio108@gmail.com; a=ed25519;
+ pk=ZxAznJT/FcPPdzLrDDFJQm4LLjjHVGBBqDSG3TXS23w=
+X-Endpoint-Received: by B4 Relay for joasantonio108@gmail.com/20261031 with auth_id=1371
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-From: Hyunwoo Kim <imv4bel@gmail.com>
+When rpcauth_create() fails, rpc_client_register() only holds
+sn->pipefs_sb_lock for the pipedir removal if rpc_get_sb_net() finds a
+pipefs superblock.  If it does not, the client is taken off
+sn->all_clients and its directory is removed with no lock held, and a
+pipefs mount in that window gives the client a new directory that is
+then removed while a concurrent umount drops the same dentries.
 
-commit aa54b1d27fe0c2b78e664a34fd0fdf7cd1960d71 upstream.
+syzbot hit this racing rpc_pipefs mount/umount with NFSv4 mounts:
 
-The DATA-packet handler in rxrpc_input_call_event() and the RESPONSE
-handler in rxrpc_verify_response() copy the skb to a linear one before
-calling into the security ops only when skb_cloned() is true.  An skb
-that is not cloned but still carries externally-owned paged fragments
-(e.g. SKBFL_SHARED_FRAG set by splice() into a UDP socket via
-__ip_append_data, or a chained skb_has_frag_list()) falls through to
-the in-place decryption path, which binds the frag pages directly into
-the AEAD/skcipher SGL via skb_to_sgvec().
+  WARNING: fs/dcache.c:1063 at d_make_discardable+0x28e/0x2f0
+   __simple_recursive_removal+0x276/0x5c0 fs/libfs.c:625
+   rpc_remove_client_dir+0xf0/0x140 net/sunrpc/rpc_pipe.c:898
+   rpc_client_register+0x605/0x6f0 net/sunrpc/clnt.c:333
+   rpc_new_client+0x977/0x1300 net/sunrpc/clnt.c:437
 
-Extend the gate to also unshare when skb_has_frag_list() or
-skb_has_shared_frag() is true.  This catches the splice-loopback vector
-and other externally-shared frag sources while preserving the
-zero-copy fast path for skbs whose frags are kernel-private (e.g. NIC
-page_pool RX, GRO).  The OOM/trace handling already in place is reused.
+Take pipefs_sb_lock unconditionally around rpc_unregister_client() and
+__rpc_clnt_remove_pipedir(), so no mount or umount notification can run
+between the two.
 
-Fixes: d0d5c0cd1e71 ("rxrpc: Use skb_unshare() rather than skb_cow_data()")
+Fixes: eeee245268c9 ("SUNRPC: Fix a deadlock in rpc_client_register()")
+Reported-by: syzbot+2e3c70a51d4ac0f6bdd9@syzkaller.appspotmail.com
+Closes: https://syzkaller.appspot.com/bug?extid=2e3c70a51d4ac0f6bdd9
 Cc: stable@vger.kernel.org
-Signed-off-by: Hyunwoo Kim <imv4bel@gmail.com>
-Reviewed-by: Jiayuan Chen <jiayuan.chen@linux.dev>
-Acked-by: David Howells <dhowells@redhat.com>
-Signed-off-by: Linus Torvalds <torvalds@linux-foundation.org>
-[ adapted to 6.1.y: copy DATA at input; RESPONSE already private ]
-Signed-off-by: Dickson Wu <dickson.wu@certik.com>
+Signed-off-by: Joas Antonio dos Santos <joasantonio108@gmail.com>
 ---
-In 6.1 the unshare happens once in rxrpc_input_packet(), before the
-packet is queued, so the extended check goes there. skb_unshare() only
-copies cloned skbs, so it becomes skb_copy() and the original is freed.
-The RESPONSE half isn't needed here: 6.1 only has rxkad, and
-rxkad_verify_response() already copies the response and ticket into
-private buffers before decrypting.
+Tested on Linus' master 4f069ab1ec24 (arm64, QEMU, generic KASAN,
+PROVE_LOCKING, NFSv4 without RPCSEC_GSS_KRB5) with the syzbot C
+reproducer.  The window is narrow, so a test-only msleep(20) was added
+on the err_auth path to widen it (after rpc_get_sb_net() returns NULL
+in the unpatched code; before the lock and between the two calls with
+this patch):
 
-Tested on v6.1.193: W=1 build of net/rxrpc/input.o, base vs patched
-with the same config, no new warnings. Both kernels booted in a KVM
-guest and registered RxRPC. I didn't exercise the shared-frag
-decryption path at runtime.
+  unpatched + delay:  2 of 2 boots hit d_make_discardable / fast_dput
+                      WARNINGs (9 and 12)
+  patched + delay:    3 of 3 boots (9 runs) clean
+  patched, no delay:  2 of 2 boots (6 runs) clean
 
-The backport and the test runs were prepared with AI coding tools
-(OpenAI Codex agents, with review by Claude). I went over the result
-before signing off.
+No lockdep report.  net/sunrpc/clnt.o builds cleanly with W=1.
 ---
- net/rxrpc/input.c | 20 +++++++++++---------
- 1 file changed, 11 insertions(+), 9 deletions(-)
+Changes in v2:
+- Hold pipefs_sb_lock across rpc_unregister_client() as well, instead of
+  unregistering first and locking afterwards.  v1 left a window where a
+  umount no longer found the client and its directory was never removed
+  (Trond Myklebust).
+- Link to v1: https://lore.kernel.org/r/179327818020.63233.759139320736692367@gmail.com
+---
+ net/sunrpc/clnt.c | 11 ++++++++++-
+ 1 file changed, 10 insertions(+), 1 deletion(-)
 
-diff --git a/net/rxrpc/input.c b/net/rxrpc/input.c
-index 721d847ba92b..2c9da0978f75 100644
---- a/net/rxrpc/input.c
-+++ b/net/rxrpc/input.c
-@@ -1313,19 +1313,21 @@ int rxrpc_input_packet(struct sock *udp_sk, struct sk_buff *skb)
- 		/* Unshare the packet so that it can be modified for in-place
- 		 * decryption.
- 		 */
--		if (sp->hdr.securityIndex != 0) {
--			struct sk_buff *nskb = skb_unshare(skb, GFP_ATOMIC);
-+		if (sp->hdr.securityIndex != 0 &&
-+		    (skb_cloned(skb) ||
-+		     skb_has_frag_list(skb) ||
-+		     skb_has_shared_frag(skb))) {
-+			struct sk_buff *nskb = skb_copy(skb, GFP_ATOMIC);
-+
- 			if (!nskb) {
--				rxrpc_eaten_skb(skb, rxrpc_skb_unshared_nomem);
-+				rxrpc_free_skb(skb, rxrpc_skb_unshared_nomem);
- 				goto out;
- 			}
+diff --git a/net/sunrpc/clnt.c b/net/sunrpc/clnt.c
+index 2f076b4bfd54..98fe954944b4 100644
+--- a/net/sunrpc/clnt.c
++++ b/net/sunrpc/clnt.c
+@@ -303,6 +303,7 @@ static int rpc_client_register(struct rpc_clnt *clnt,
+ 	};
+ 	struct rpc_auth *auth;
+ 	struct net *net = rpc_net_ns(clnt);
++	struct sunrpc_net *sn = net_generic(net, sunrpc_net_id);
+ 	struct super_block *pipefs_sb;
+ 	int err;
  
--			if (nskb != skb) {
--				rxrpc_eaten_skb(skb, rxrpc_skb_received);
--				skb = nskb;
--				rxrpc_new_skb(skb, rxrpc_skb_unshared);
--				sp = rxrpc_skb(skb);
--			}
-+			rxrpc_free_skb(skb, rxrpc_skb_freed);
-+			skb = nskb;
-+			rxrpc_new_skb(skb, rxrpc_skb_unshared);
-+			sp = rxrpc_skb(skb);
- 		}
- 		break;
- 
+@@ -328,12 +329,20 @@ static int rpc_client_register(struct rpc_clnt *clnt,
+ 	}
+ 	return 0;
+ err_auth:
+-	pipefs_sb = rpc_get_sb_net(net);
++	/*
++	 * Hold pipefs_sb_lock across both steps, whether or not pipefs is
++	 * mounted, so that no mount or umount notification can run between
++	 * taking the client off the list and removing its directory.
++	 */
++	mutex_lock(&sn->pipefs_sb_lock);
+ 	rpc_unregister_client(clnt);
+ 	__rpc_clnt_remove_pipedir(clnt);
++	mutex_unlock(&sn->pipefs_sb_lock);
++	goto out_destroy;
+ out:
+ 	if (pipefs_sb)
+ 		rpc_put_sb_net(net);
++out_destroy:
+ 	rpc_sysfs_client_destroy(clnt);
+ 	rpc_clnt_debugfs_unregister(clnt);
+ 	return err;
 
 ---
-base-commit: 1ca1436ccc68275d0b43b6a730b3940fcc46b7c2
-change-id: 20261129-rxrpc-frag-61-5cb399d83cfe
+base-commit: 4f069ab1ec243e6b60dc438772905855c60774e8
+change-id: 20261129-sunrpc-err-auth-v2-6fda2dd1427b
 
 Best regards,
---  
-Dickson Wu <dickson.wu@certik.com>
+-- 
+Joas Antonio dos Santos <joasantonio108@gmail.com>
 
