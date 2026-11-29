@@ -1,143 +1,146 @@
-From: Jim Cromie <jim.cromie@gmail.com>
-Date: Sun, 29 Nov 2026 00:44:20 -0700
-Subject: [PATCH v2 7/7] dyndbg: Hoist lock and static_key_batch across
- queries
+From: Arina Kharlamova <arina.kharlamova@mbzuai.ac.ae>
+Date: Sun, 29 Nov 2026 15:28:46 +0400
+Subject: [PATCH v2] thermal/drivers/rzg2l: Release the TSU after the
+ thermal zone is gone
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261129-jump-batch-261128-v2-7-b1829d2429f0@gmail.com>
-References: <20261129-jump-batch-261128-v2-0-b1829d2429f0@gmail.com>
-In-Reply-To: <20261129-jump-batch-261128-v2-0-b1829d2429f0@gmail.com>
-To: Thomas Gleixner <tglx@kernel.org>, Ingo Molnar <mingo@redhat.com>, 
- Borislav Petkov <bp@alien8.de>, Dave Hansen <dave.hansen@linux.intel.com>, 
- x86@kernel.org, "H. Peter Anvin" <hpa@zytor.com>, 
- Peter Zijlstra <peterz@infradead.org>, Josh Poimboeuf <jpoimboe@kernel.org>, 
- Jason Baron <jbaron@akamai.com>, Alice Ryhl <aliceryhl@google.com>, 
- Steven Rostedt <rostedt@goodmis.org>, Ard Biesheuvel <ardb@kernel.org>, 
- Andrew Morton <akpm@linux-foundation.org>
-Cc: linux-kernel@vger.kernel.org, Jim Cromie <jim.cromie@gmail.com>
-X-Mailer: b4 0.14.3
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1795938258; l=3923;
- i=jim.cromie@gmail.com; s=20260203; h=from:subject:message-id;
- bh=NslrMHUPFZK6+KZCeDLJnk3HpLByU0WM8Z6tZH8/AfA=;
- b=p21Kzn3Ujyl3tZzoafP3GAZWDbmFdnMbPgoLd/QJodB6wKCgz54qHcd/PboeiGFOiHga5/Ish
- Rqlues8GocjDVp//jQReiSxDDCmEtbXE71ocOwQfKHUceQj6ZIKcYQd
-X-Developer-Key: i=jim.cromie@gmail.com; a=ed25519;
- pk=C6E5ODlPQo7ZBynATXH9wg7K6HxP0pIXyf4s38Qw0XE=
-X-Endpoint-Received: by B4 Relay for jim.cromie@gmail.com/20260203 with auth_id=958
+Message-Id: <20261129-s2p-d98-v2-1-a063d752cbe5@mbzuai.ac.ae>
+X-B4-Tracking: v=1; b=H4sIAAAAAAAC/2WNyw6CMBBFf4XM2hKmPGJd+R+GRR+DjIlAWiAq6
+ b9LcenyJOeeu0EgzxTgkm3gaeXA47CDPGVgez3cSbDbGWQhG0SpRJCTcOoskJzD0tS16izs9uS
+ p49dRurU/Dot5kJ3TPBk9h3n07+NqxeT9V1cUKIytVNHUpW6K6vo0n0Vzrm2uCdoY4xeTO4zjs
+ wAAAA==
+X-Change-ID: 20261129-s2p-d98-1edd13b559fc
+To: "Rafael J. Wysocki" <rafael@kernel.org>, 
+ Daniel Lezcano <daniel.lezcano@kernel.org>, Zhang Rui <rui.zhang@intel.com>, 
+ Lukasz Luba <lukasz.luba@arm.com>, Biju Das <biju.das.jz@bp.renesas.com>, 
+ Lad Prabhakar <prabhakar.mahadev-lad.rj@bp.renesas.com>
+Cc: linux-pm@vger.kernel.org, 
+ Arina Kharlamova <arina.kharlamova@mbzuai.ac.ae>
+X-Mailer: b4 0.16.0
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1795951728; l=4006;
+ i=arina.kharlamova@mbzuai.ac.ae; s=20261123; h=from:subject:message-id;
+ bh=2ej1ESkfIYHC9STWqo5He/ZxvY0UFz5/Zlw1PLcL0hs=;
+ b=ouxcJx5K2/pTlAnOOZ1lv+FoFlaHHgkthp4NmYfEQoaqJLWicd5nKsXwOVUkN9SRxT/dgb+rv
+ lHOGP8aGZxIBoM51DEAlHNVdvqN+IkddKSD572wmAwXBkv25ZATriXJ
+X-Developer-Key: i=arina.kharlamova@mbzuai.ac.ae; a=ed25519;
+ pk=DzQWwMpUtJvSDuzprqvRdbrC72n4Sq8dW6cq3NRt2Mk=
+X-Endpoint-Received: by B4 Relay for arina.kharlamova@mbzuai.ac.ae/20261123 with auth_id=1625
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-ddebug_change() acquires and releases ddebug_lock and flushes the
-static-key batch on every single query, forcing semicolon-separated
-multi-queries (such as ddebug_apply_class_bitmap() updates or
-echo "class A +p; class B +p" > control) to send a separate text-poke
-IPI per sub-query.
+The thermal zone is registered with devm_thermal_of_zone_register(),
+but remove() asserts the TSU reset, drops the runtime PM reference and
+disables runtime PM by hand. devres unregisters the zone only after
+remove() has returned, so in that window the polling work or a sysfs
+read can still call rzg2l_thermal_get_temp() and read TSU_SAD from a
+block held in reset. The probe error path does the same after the zone
+is registered.
 
-Hoist both ddebug_lock and static_key_batch up to ddebug_exec_queries():
+Register the reset and runtime PM teardown as a devres action right
+after they are set up, so it runs after the zone is unregistered, and
+drop the manual calls from remove() and the error path.
 
-0. Replace mutex_lock(&ddebug_lock) and static_branch_batch_begin/end()
-   in ddebug_change() with lockdep_assert_held(&ddebug_lock).
-1. Acquire ddebug_lock once around ddebug_exec_queries() and wrap the
-   sub-query loop in scoped_guard(static_key_batch), coalescing static
-   branch updates across all ';' and '\n' delimited sub-queries into a
-   single batched flush before releasing ddebug_lock.
-
-What's Unchanged:
-
-0. Same-batch key reversals (e.g. "module foo +p; func bar -p") remain
-   safe: __static_key_set_queued() flushes the prior batch when a key is
-   already in-flight in the opposite direction.
-1. Lock hierarchy (ddebug_lock -> cpus_read_lock -> jump_label_mutex ->
-   text_mutex) is unchanged, and queries that toggle no static keys skip
-   text_mutex in static_key_batch_end().
-
-Signed-off-by: Jim Cromie <jim.cromie@gmail.com>
+Fixes: 673c68bd4839 ("thermal/drivers: Add TSU driver for RZ/G2L")
+Signed-off-by: Arina Kharlamova <arina.kharlamova@mbzuai.ac.ae>
 ---
- lib/dynamic_debug.c | 44 +++++++++++++++++++++++---------------------
- 1 file changed, 23 insertions(+), 21 deletions(-)
+Found by checks derived from the spec2patch kernel API specifications,
+with the help of an AI coding assistant (Claude); I reviewed the
+analysis and the fix.
+---
+Changes in v2:
+- Use dev_err_probe() for the two error messages in probe (Biju Das)
+- Link to v1: https://patch.msgid.link/20261129-s2p-d98-v1-1-bc490653a604@mbzuai.ac.ae
+---
+ drivers/thermal/renesas/rzg2l_thermal.c | 35 +++++++++++++++------------------
+ 1 file changed, 16 insertions(+), 19 deletions(-)
 
-diff --git a/lib/dynamic_debug.c b/lib/dynamic_debug.c
-index 02dfe37aa834..9aedffe4938e 100644
---- a/lib/dynamic_debug.c
-+++ b/lib/dynamic_debug.c
-@@ -170,7 +170,7 @@ static struct ddebug_class_map *ddebug_find_valid_class(struct ddebug_table cons
-  * Search the tables for _ddebug's which match the given `query' and
-  * apply the `flags' and `mask' to them.  Returns number of matching
-  * callsites, normally the same as number of changes.  If verbose,
-- * logs the changes.  Takes ddebug_lock.
-+ * logs the changes.  Caller must hold ddebug_lock.
-  */
- static int ddebug_change(const struct ddebug_query *query,
- 			 struct flag_settings *modifiers)
-@@ -183,9 +183,9 @@ static int ddebug_change(const struct ddebug_query *query,
- 	struct ddebug_class_map *map = NULL;
- 	int __outvar valid_class;
+diff --git a/drivers/thermal/renesas/rzg2l_thermal.c b/drivers/thermal/renesas/rzg2l_thermal.c
+index 90e2ba378a4b..b83304bab05f 100644
+--- a/drivers/thermal/renesas/rzg2l_thermal.c
++++ b/drivers/thermal/renesas/rzg2l_thermal.c
+@@ -140,12 +140,12 @@ static int rzg2l_thermal_init(struct rzg2l_thermal_priv *priv)
+ 				  RZG2L_TSU_SS_TIMEOUT_US);
+ }
  
-+	lockdep_assert_held(&ddebug_lock);
+-static void rzg2l_thermal_reset_assert_pm_disable_put(struct platform_device *pdev)
++static void rzg2l_thermal_reset_assert_pm_disable_put(void *data)
+ {
+-	struct rzg2l_thermal_priv *priv = dev_get_drvdata(&pdev->dev);
++	struct rzg2l_thermal_priv *priv = data;
+ 
+-	pm_runtime_put(&pdev->dev);
+-	pm_runtime_disable(&pdev->dev);
++	pm_runtime_put(priv->dev);
++	pm_runtime_disable(priv->dev);
+ 	reset_control_assert(priv->rstc);
+ }
+ 
+@@ -154,7 +154,6 @@ static void rzg2l_thermal_remove(struct platform_device *pdev)
+ 	struct rzg2l_thermal_priv *priv = dev_get_drvdata(&pdev->dev);
+ 
+ 	thermal_remove_hwmon_sysfs(priv->zone);
+-	rzg2l_thermal_reset_assert_pm_disable_put(pdev);
+ }
+ 
+ static int rzg2l_thermal_probe(struct platform_device *pdev)
+@@ -185,6 +184,12 @@ static int rzg2l_thermal_probe(struct platform_device *pdev)
+ 	pm_runtime_enable(dev);
+ 	pm_runtime_get_sync(dev);
+ 
++	ret = devm_add_action_or_reset(dev,
++				       rzg2l_thermal_reset_assert_pm_disable_put,
++				       priv);
++	if (ret)
++		return ret;
 +
- 	/* search for matching ddebugs */
--	mutex_lock(&ddebug_lock);
--	static_branch_batch_begin();
- 	list_for_each_entry(dt, &ddebug_tables, link) {
+ 	priv->calib0 = rzg2l_thermal_read(priv, OTPTSUTRIM_REG(0));
+ 	if (priv->calib0 & OTPTSUTRIM_EN_MASK)
+ 		priv->calib0 &= OTPTSUTRIM_MASK;
+@@ -199,32 +204,24 @@ static int rzg2l_thermal_probe(struct platform_device *pdev)
  
- 		/* match against the module name */
-@@ -264,8 +264,6 @@ static int ddebug_change(const struct ddebug_query *query,
- 			dp->flags = newflags;
- 		}
- 	}
--	static_branch_batch_end();
--	mutex_unlock(&ddebug_lock);
- 	v2pr_info("applied %d queued updates to sites in total\n", nfound);
+ 	platform_set_drvdata(pdev, priv);
+ 	ret = rzg2l_thermal_init(priv);
+-	if (ret) {
+-		dev_err(dev, "Failed to start TSU");
+-		goto err;
+-	}
++	if (ret)
++		return dev_err_probe(dev, ret, "Failed to start TSU\n");
  
- 	if (!nfound && verbose)
-@@ -576,26 +574,30 @@ static int ddebug_exec_queries(char *query, const char *modname)
- 	char *split;
- 	int i, errs = 0, exitcode = 0, rc, nfound = 0;
+ 	zone = devm_thermal_of_zone_register(dev, 0, priv,
+ 					     &rzg2l_tz_of_ops);
+-	if (IS_ERR(zone)) {
+-		dev_err(dev, "Can't register thermal zone");
+-		ret = PTR_ERR(zone);
+-		goto err;
+-	}
++	if (IS_ERR(zone))
++		return dev_err_probe(dev, PTR_ERR(zone),
++				     "Can't register thermal zone\n");
  
--	for (i = 0; query; query = split) {
--		split = strpbrk(query, ";\n");
--		if (split)
--			*split++ = '\0';
+ 	priv->zone = zone;
+ 	ret = thermal_add_hwmon_sysfs(priv->zone);
+ 	if (ret)
+-		goto err;
++		return ret;
+ 
+ 	dev_dbg(dev, "TSU probed with %s calibration values",
+ 		rzg2l_thermal_read(priv, OTPTSUTRIM_REG(0)) ?  "hw" : "sw");
+ 
+ 	return 0;
 -
--		query = skip_spaces(query);
--		if (!query || !*query || *query == '#')
--			continue;
-+	mutex_lock(&ddebug_lock);
-+	scoped_guard(static_key_batch) {
-+		for (i = 0; query; query = split) {
-+			split = strpbrk(query, ";\n");
-+			if (split)
-+				*split++ = '\0';
-+
-+			query = skip_spaces(query);
-+			if (!query || !*query || *query == '#')
-+				continue;
+-err:
+-	rzg2l_thermal_reset_assert_pm_disable_put(pdev);
+-	return ret;
+ }
  
--		vpr_info("query %d: \"%s\" mod:%s\n", i, query, modname ?: "*");
-+			vpr_info("query %d: \"%s\" mod:%s\n", i, query, modname ?: "*");
- 
--		rc = ddebug_exec_query(query, modname);
--		if (rc < 0) {
--			errs++;
--			exitcode = rc;
--		} else {
--			nfound += rc;
-+			rc = ddebug_exec_query(query, modname);
-+			if (rc < 0) {
-+				errs++;
-+				exitcode = rc;
-+			} else {
-+				nfound += rc;
-+			}
-+			i++;
- 		}
--		i++;
- 	}
-+	mutex_unlock(&ddebug_lock);
- 	if (i)
- 		v2pr_info("processed %d queries, with %d matches, %d errs\n",
- 			 i, nfound, errs);
+ static const struct of_device_id rzg2l_thermal_dt_ids[] = {
 
--- 
-2.56.1
+---
+base-commit: 25faec9ce61c01fb45abf812a222c5b43c3cd5c5
+change-id: 20261129-s2p-d98-1edd13b559fc
+
+Best regards,
+--  
+Arina Kharlamova <arina.kharlamova@mbzuai.ac.ae>
 
