@@ -1,177 +1,151 @@
-From: Peder Bergan <peder.bergan@gmail.com>
-Date: Sun, 29 Nov 2026 19:49:07 +0100
-Subject: [PATCH v2] rust_binder: Reuse the free-index node in the range
- allocator
+From: Patrick Fischer <admin@tsv-stahl-riesa.de>
+Subject: [PATCH RFC 0/2] Input: Maxim MAX11936 touchscreen (NVIDIA Tegra
+ Note 7)
+Date: Sun, 29 Nov 2026 19:54:47 +0100
+Message-Id: <20261129-upstream-touch-max11936-v1-0-6f98b121b56b@tsv-stahl-riesa.de>
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261129-perf-binder-range-allocator-v2-1-dfb801051c61@gmail.com>
-X-B4-Tracking: v=1; b=H4sIAKJzDGsC/42Oyw6CMBBFf4V07agtb1f+h2FR2gHGQCEtEgzh3
- 21xbeLyzNw5czfm0BI6dos2ZnEhR6PxIE4RU500LQJpz0xcRca5yGBC20BNRqMFewRk349KzqO
- FpojjUstcJzpj3jBZbGg97I/qy+5VP1HNQRkStXQItfeoLowCXn7IfR0LAzkFBtc5HHfk/OJ9d
- F94ePJfzYUDh1yXIkmLVOdxem8HSf1ZjQOr9n3/AM4LkV0VAQAA
-X-Change-ID: 20261126-perf-binder-range-allocator-f8339da7d4d6
-To: Alice Ryhl <aliceryhl@google.com>, Carlos Llamas <cmllamas@google.com>, 
- Greg Kroah-Hartman <gregkh@linuxfoundation.org>
-Cc: =?utf-8?q?Arve_Hj=C3=B8nnev=C3=A5g?= <arve@android.com>, 
- Todd Kjos <tkjos@android.com>, Christian Brauner <brauner@kernel.org>, 
- rust-for-linux@vger.kernel.org, linux-kernel@vger.kernel.org
-X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1795978150; l=5881;
- i=peder.bergan@gmail.com; s=kernel-contributions; h=from:subject:message-id;
- bh=w45B9cQw4zLnqSvbmHnxQROkJ2Hx4cbmCsSh3Z7Q+ZU=;
- b=mFMNF2ud2e5AU76HhZdToEyb8zFw+B4ghenveYSoBYzv6Ji8PtavSpC6UPuwrZK3pkU+gZwLs
- dXSNWkkWOlVCOZng++ervhe3H9m4nxYUpqzFF4K8j/5KLRv5OJsXc7o
-X-Developer-Key: i=peder.bergan@gmail.com; a=ed25519;
- pk=39790pn1YZCulHBoUG1uiQI1Hm01EvhBEa2zVrS/yN0=
-X-Endpoint-Received: by B4 Relay for peder.bergan@gmail.com/kernel-contributions with auth_id=1395
+X-B4-Tracking: v=1; b=H4sIAAAAAAAC/yWMywrCMBAAf6Xs2YVsxAa9Cn5Ar+Ihxo1doQ+yi
+ RRK/92oxxmYWUE5CSucmhUSv0VlGivQroHQ+/HJKI/KYI1tiazBMmtO7AfMUwk9Dn4hOu5bpOi
+ M8y7SgQhqPSeOsvzOV+guZ7j9pZb7i0P+PmHbPqZKF8aAAAAA
+X-Change-ID: 20261120-upstream-touch-max11936-1f707a7f1511
+To: Dmitry Torokhov <dmitry.torokhov@gmail.com>, 
+ Rob Herring <robh@kernel.org>, Krzysztof Kozlowski <krzk+dt@kernel.org>, 
+ Conor Dooley <conor+dt@kernel.org>
+Cc: Henrik Rydberg <rydberg@bitmath.org>, 
+ Svyatoslav Ryhel <clamor95@gmail.com>, linux-input@vger.kernel.org, 
+ devicetree@vger.kernel.org, linux-tegra@vger.kernel.org, 
+ linux-kernel@vger.kernel.org, Patrick Fischer <admin@tsv-stahl-riesa.de>
+X-Mailer: b4 0.15.2
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1795978495; l=6290;
+ i=admin@tsv-stahl-riesa.de; s=20261020; h=from:subject:message-id;
+ bh=Pim5M0Q4dt2PWyeSbIDLyq0c/vFgM837ONgpyX1frTc=;
+ b=xnJ4FfPK9q853iA8X69tAUVOZCbtLGI+gr5pSYYbr/e6lwa9pISVYFICxP1nFDm0tP+0HgTE9
+ w0W4bq0nk/yCCqj1+NTa4FLL7v0i3dvvgIiFzuUBcaPnMUeL/RTOqsH
+X-Developer-Key: i=admin@tsv-stahl-riesa.de; a=ed25519;
+ pk=D+v6EloYcEY9PIUHFyTM5sqcGIU/fIXzLUdkR8vjAtk=
+X-Endpoint-Received: by B4 Relay for admin@tsv-stahl-riesa.de/20261020 with auth_id=1251
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-A tree reservation prepares a spare free-index node so releasing the
-buffer can reinsert the free range without allocating under the
-process spinlock. When the allocator selects a range, it removes and
-frees that range's existing free-index node.
+The NVIDIA Tegra Note 7 is a tablet with a Tegra 4 (T114); it came in two
+production board revisions, P1640 and P1988. Its touchscreen has a Maxim
+MAX11936 controller on SPI. Four names belong to this setup; below each
+is used in one role only:
 
-Keep a mutable cursor at the selected free-index node and remove the
-node through that cursor after finding the corresponding descriptor.
-This avoids searching the free tree again to remove the same node.
+- SmartTouch: Maxim's name for the controller family;
+- DirectTouch: NVIDIA's name for touch processing on the SoC;
+- touch_fusion: the closed vendor daemon on Android that did that
+  processing;
+- maxim_sti: NVIDIA's Android kernel driver that passed the frames to
+  touch_fusion and its touches on to the input layer.
 
-Convert the detached node into an RBTreeNodeReservation and store it
-with the buffer. The release path can initialize the key after
-coalescing the range. This reduces preparation from three fresh node
-allocations to two and avoids one free under the process spinlock
-per successful tree reservation, for both exact fits and splits.
+The controller does not compute touches. It delivers raw frames, 224 per
+second, which touch_fusion turned into touches; without the daemon there
+is no touch on this tablet. This RFC finds the touches in the kernel.
+There is no daemon, no netlink and no firmware file: the controller runs
+from its own flash, which the driver never writes, and the two tables it
+needs before scanning are generated from a few constants. The start and
+idle sequences were taken from recordings of touch_fusion running on
+mainline; nothing was decompiled. Patch 2 has the details and the
+numbers.
 
-Reviewed-by: Alice Ryhl <aliceryhl@google.com>
-Signed-off-by: Peder Bergan <peder.bergan@gmail.com>
----
-Changes in v2:
-- Run rustfmt on drivers/android/binder/range_alloc/tree.rs.
-- Remove the selected free-index node through the mutable cursor (Alice).
+Questions:
 
-v1: https://lore.kernel.org/rust-for-linux/20261126-perf-binder-range-allocator-v1-1-7d924585d735@gmail.com/
+1. The main question: is evaluating raw frames in the kernel acceptable
+   for an input driver, or should this be a userspace program feeding
+   uinput (a daemon again, but an open one)?
 
-OpenAI Codex assisted with coding and testing.
----
- drivers/android/binder/range_alloc/tree.rs | 60 ++++++++++++------------------
- 1 file changed, 24 insertions(+), 36 deletions(-)
+   The evaluation is about 500 lines of integer code (max11936-algo.c).
+   While the controller scans, the interrupt thread takes 14 to 15 % of
+   one CPU (measured). Of that, the evaluation is about 3 % (0.14 ms per
+   frame, as timed by the driver); the rest is reading the frames over
+   SPI, which a userspace variant needs as well. After 10 s without a
+   contact the controller goes into its idle mode and the driver sees
+   nothing until the next touch. Over 12 minutes with a few touches the
+   interrupt thread averaged 1 % of one CPU.
 
-diff --git a/drivers/android/binder/range_alloc/tree.rs b/drivers/android/binder/range_alloc/tree.rs
-index f0cd46f223d56..ad2b42811a560 100644
---- a/drivers/android/binder/range_alloc/tree.rs
-+++ b/drivers/android/binder/range_alloc/tree.rs
-@@ -139,12 +139,6 @@ pub(crate) fn debug_print(&self, m: &SeqFile) -> Result {
-         Ok(())
-     }
- 
--    fn find_best_match(&mut self, size: usize) -> Option<&mut Descriptor<T>> {
--        let free_cursor = self.free_tree.cursor_lower_bound(&(size, 0))?;
--        let ((_, offset), ()) = free_cursor.current();
--        self.tree.get_mut(offset)
--    }
--
-     /// Try to reserve a new buffer, using the provided allocation if necessary.
-     pub(crate) fn reserve_new(
-         &mut self,
-@@ -164,32 +158,34 @@ pub(crate) fn reserve_new(
-             self.free_oneway_space
-         };
- 
--        let (found_size, found_off, tree_node, free_tree_node) = match self.find_best_match(size) {
--            None => {
-+        let (cursor, desc) = self
-+            .free_tree
-+            .cursor_lower_bound_mut(&(size, 0))
-+            .and_then(|cursor| {
-+                let ((_, offset), ()) = cursor.current();
-+                let desc = self.tree.get_mut(offset)?;
-+                Some((cursor, desc))
-+            })
-+            .ok_or_else(|| {
-                 pr_warn_ratelimited!("ENOSPC from range_alloc.reserve_new - size: {}\n", size);
--                return Err(ENOSPC);
--            }
--            Some(desc) => {
--                let found_size = desc.size;
--                let found_offset = desc.offset;
-+                ENOSPC
-+            })?;
-+        let found_size = desc.size;
-+        let found_off = desc.offset;
- 
--                // In case we need to break up the descriptor
--                let new_desc = Descriptor::new(found_offset + size, found_size - size);
--                let (tree_node, free_tree_node, desc_node_res) = alloc.initialize(new_desc);
--
--                desc.state = Some((
--                    DescriptorState::new(is_oneway, debug_id, pid),
--                    desc_node_res,
--                ));
--                desc.size = size;
--
--                (found_size, found_offset, tree_node, free_tree_node)
--            }
--        };
-+        // Keep the removed index node so releasing this buffer can restore a free range
-+        // without allocating under the lock.
-+        let free_node_res = cursor.remove_current().1.into_reservation();
-+        desc.state = Some((
-+            DescriptorState::new(is_oneway, debug_id, pid),
-+            free_node_res,
-+        ));
-+        desc.size = size;
-         self.free_oneway_space = new_oneway_space;
--        self.free_tree.remove(&(found_size, found_off));
- 
-         if found_size != size {
-+            let remainder = Descriptor::new(found_off + size, found_size - size);
-+            let (tree_node, free_tree_node) = alloc.initialize(remainder);
-             self.tree.insert(tree_node);
-             self.free_tree.insert(free_tree_node);
-         }
-@@ -430,35 +426,27 @@ fn try_change_state<F, Data>(&mut self, f: F) -> Result<Data>
- pub(crate) struct ReserveNewTreeAlloc<T> {
-     tree_node_res: RBTreeNodeReservation<usize, Descriptor<T>>,
-     free_tree_node_res: FreeNodeRes,
--    desc_node_res: FreeNodeRes,
- }
- 
- impl<T> ReserveNewTreeAlloc<T> {
-     pub(crate) fn try_new() -> Result<Self> {
-         let tree_node_res = RBTreeNodeReservation::new(GFP_KERNEL)?;
-         let free_tree_node_res = RBTreeNodeReservation::new(GFP_KERNEL)?;
--        let desc_node_res = RBTreeNodeReservation::new(GFP_KERNEL)?;
-         Ok(Self {
-             tree_node_res,
-             free_tree_node_res,
--            desc_node_res,
-         })
-     }
- 
-     fn initialize(
-         self,
-         desc: Descriptor<T>,
--    ) -> (
--        RBTreeNode<usize, Descriptor<T>>,
--        RBTreeNode<FreeKey, ()>,
--        FreeNodeRes,
--    ) {
-+    ) -> (RBTreeNode<usize, Descriptor<T>>, RBTreeNode<FreeKey, ()>) {
-         let size = desc.size;
-         let offset = desc.offset;
-         (
-             self.tree_node_res.into_node(offset, desc),
-             self.free_tree_node_res.into_node((size, offset), ()),
--            self.desc_node_res,
-         )
-     }
- }
+   Part of the evaluation are a few rules: it tells pen from finger
+   (MT_TOOL_PEN) by the size and strength of a contact in its first
+   frames, keeps a contact that vanished for 3 frames, and takes two
+   contacts closer than 48 pixels as one. Are such rules fine in an input
+   driver?
+
+   The question came up in 2014 for DirectTouch in "Touch processing on
+   host CPU" [1]. Dmitry, you advised thinking long and hard before doing
+   the processing in userspace [2]: it either goes back into the kernel
+   through uinput with added latency, or needs device-specific drivers
+   again in X, Wayland, Chrome and Android. Alan Cox suggested that basic
+   processing might be better in the kernel, providing it can be simple
+   enough, and that the raw data would otherwise belong in IIO [3]. As far
+   as I can see, no driver came out of that thread.
+
+2. The panel and tuning data (lines, drive code, thresholds, mapping to
+   the screen, the pen rule) are match data of the compatible, not DT
+   properties. The matrix geometry (40 x 24) is fixed for this tablet: I
+   know of no other production device with this controller (the Nexus 9
+   shipped with a Synaptics controller; Maxim parts appear only on its
+   early prototypes). Is match data the right place? Patch 1 has the
+   questions on the binding itself.
+
+3. Slots come from input_mt_assign_slots(). A new contact is not reported
+   before its tool is decided (up to 6 frames), so the core sees its slot
+   as free; a small helper (max11936_slots_match()) moves such contacts
+   back to the slot they had in the previous frame. Is that acceptable
+   next to input_mt_assign_slots(), or is there a better way to hold back
+   a contact for a few frames?
+
+4. There is no debugfs in this version. For tuning another panel a dump
+   of the last raw and decoded frame helped a lot. Would that rather be a
+   V4L2 touch device, as atmel_mxt_ts and rmi4 F54 do for their raw data,
+   or should it stay out of tree?
+
+Testing: on a Tegra Note 7 (P1640) with avdd at 3.0 V, the driver built as
+a module for v7.4-rc3 with the board's device tree; the series is based on
+input next. Patch 2 lists what was tested. Not tested: system suspend, pen
+and finger on the screen at the same time, the power-off after a fault,
+and a long run (the longest stretch of continuous scanning was 70 s).
+Svyatoslav Ryhel tested the out-of-tree predecessor of this driver on his
+P1988 in early November: touch and pen worked.
+
+avdd needs to be 3.0 V: at 2.85 V the controller flagged about 11 % of
+the frames as bad (status bit 0x04) and the driver dropped them; at
+3.0 V it was 24 of about 60000, all during pen strokes. NVIDIA's board
+file uses 3.0 to 3.3 V, and Svyatoslav's board series [4] sets it to
+3.0 V.
+
+The device tree node is not part of this series. Svyatoslav posted the
+board support for the Tegra Note 7 as a work-in-progress series [4],
+which does not have the touchscreen node yet.
+
+[1] https://lore.kernel.org/all/5440F282.8040306@itdev.co.uk/
+[2] https://lore.kernel.org/all/20141017171756.GA22238@dtor-ws/
+[3] https://lore.kernel.org/all/20141021132229.37a1197c@alan.etchedpixels.co.uk/
+[4] https://lore.kernel.org/all/20261122201407.23742-1-clamor95@gmail.com/
+
+Tool use (see Documentation/process/generated-content.rst): Claude Code
+(Anthropic) wrote the code and the analysis of the recorded traffic,
+and an independent review by another Claude Code session went over the
+driver before this posting; I reviewed it, ran the tests on the device
+and take responsibility for it.
 
 ---
-base-commit: 917fcbf033154a6c8d83cfa6c88f012b71eb37b2
-change-id: 20261126-perf-binder-range-allocator-f8339da7d4d6
+Patrick Fischer (2):
+      dt-bindings: input: touchscreen: Add Maxim MAX11936
+      Input: add Maxim MAX11936 touchscreen driver
+
+ .../bindings/input/touchscreen/maxim,max11936.yaml |   73 ++
+ drivers/input/touchscreen/Kconfig                  |   14 +
+ drivers/input/touchscreen/Makefile                 |    2 +
+ drivers/input/touchscreen/max11936-algo.c          |  508 +++++++++
+ drivers/input/touchscreen/max11936-core.c          | 1155 ++++++++++++++++++++
+ drivers/input/touchscreen/max11936.h               |  141 +++
+ 6 files changed, 1893 insertions(+)
+---
+base-commit: 0d4a5266e498ac7c25511cb1fa40d5f3c0a600bc
+change-id: 20261120-upstream-touch-max11936-1f707a7f1511
 
 Best regards,
 --  
-Peder Bergan <peder.bergan@gmail.com>
+Patrick Fischer <admin@tsv-stahl-riesa.de>
 
