@@ -1,92 +1,85 @@
-From: Weidong Wang <weidongw@illinois.edu>
-Date: Sat, 28 Nov 2026 21:17:49 -0600
-Subject: [PATCH] power: supply: hwmon: reject writes that do not fit in an
- int
+From: Christopher Lusk <clusk@northecho.dev>
+Date: Sat, 28 Nov 2026 23:37:35 -0500
+Subject: [PATCH] ext4: do not report interrupted truncate as filesystem
+ error
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261128-kbug-l100-v1-1-a175549834af@illinois.edu>
-X-B4-Tracking: v=1; b=H4sIAFyZC2sC/yXM0QpAMBSA4VfRubbaxoRXkQvmjIPQZlLy7obLr
- /7+CxxaQgdldIHFgxytS4CII9BDs/TIqAsGyWUmhMzZ1PqezYJzxovUmETlSqsMQr9ZNHR+r6r
- +7Xw7ot7fAdz3A1vSHJdtAAAA
-X-Change-ID: 20261128-kbug-l100-094ff3585c56
-To: Sebastian Reichel <sre@kernel.org>
-Cc: Andrey Smirnov <andrew.smirnov@gmail.com>, 
- Guenter Roeck <linux@roeck-us.net>, linux-pm@vger.kernel.org, 
- linux-kernel@vger.kernel.org, Weidong Wang <weidongw@illinois.edu>
-X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1795922271; l=2518;
- i=weidongw@illinois.edu; s=20261108; h=from:subject:message-id;
- bh=2IG9qfrBHVY5zndSoWUsPmZPFy3E1SqQ/V8fB6MNPJk=;
- b=caJmUE7GYtR4qXuToBhNiF9BxVFtI9MP3Ds3Shb3p0Tz+hYwRvycABgeVz/wq0yXAQn7+55sc
- 3KL1P3G/6SEBrF7/WDNeS7aJB+7LfwLz75sh8CmO962ady980Efac+U
-X-Developer-Key: i=weidongw@illinois.edu; a=ed25519;
- pk=DR2S1xPEa5sELrWPfOpvUphJQ2VHC+MDc/wJavE/ifg=
-X-Endpoint-Received: by B4 Relay for weidongw@illinois.edu/20261108 with auth_id=1449
+Message-Id: <20261128-b4-ext4-eintr-v1-1-dc38ab39d1e7@northecho.dev>
+X-B4-Tracking: v=1; b=H4sIAAAAAAAA/x3MwQmEMBAF0FaGf3bAhGw2phXxoGZc5xIlkUUQe
+ xd8BbwLVYpKRaQLRf5adcuIZBrCvI75J6wJkWBb642xgSfHch6ORfNROIWvT93igv14NIS9yKL
+ n+/XDfT+qtTbPXwAAAA==
+X-Change-ID: 20261128-b4-ext4-eintr-d876d9f48256
+To: Theodore Ts'o <tytso@mit.edu>
+Cc: Andreas Dilger <adilger.kernel@dilger.ca>, 
+ Baokun Li <libaokun@linux.alibaba.com>, Jan Kara <jack@suse.cz>, 
+ Ojaswin Mujoo <ojaswin@linux.ibm.com>, 
+ "Ritesh Harjani (IBM)" <ritesh.list@gmail.com>, 
+ Zhang Yi <yi.zhang@huawei.com>, linux-ext4@vger.kernel.org, 
+ Christopher Lusk <clusk@northecho.dev>
+X-Mailer: b4 0.14.3
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1795927056; l=1984;
+ i=clusk@northecho.dev; s=20261128; h=from:subject:message-id;
+ bh=cgWFKxM42IhWnHwwXuHwp7OymtM3VGB9erlqWixPDmw=;
+ b=QlWjpWzLxivcmoNlrWRzqbQQwC26F5UV288BJdgIrdmDcV2jvR1o6bNeHES5rYuci6kmXIKW5
+ /m+MDvU6cSjDC35PQS1iTjUxCa0Gv3hKfM35NZCHWlNFT5+ddS4+Olp
+X-Developer-Key: i=clusk@northecho.dev; a=ed25519;
+ pk=ZM3GLuxrIQN40dt+s1cLwHjpuFeiMfiEYnQ/qyYhVGo=
+X-Endpoint-Received: by B4 Relay for clusk@northecho.dev/20261128 with auth_id=1681
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-hwmon_attr_store() parses the user buffer with kstrtol() and passes the
-resulting long to power_supply_hwmon_write(), which stores it in the int
-member of union power_supply_propval before converting the unit:
+A fatal signal can interrupt the buffered iomap truncate-up path with
+-EINTR. ext4_setattr() then routes that transient error through
+ext4_std_error(), which sets the filesystem error flag and can remount
+a healthy filesystem read-only with errors=remount-ro.
 
-	pspval.intval = val;
+Ignore the interrupted error only while a fatal signal is pending, so
+real -EINTR errors are still reported.
 
-On 64-bit kernels a value outside the int range is silently truncated by
-this assignment. For current and voltage attributes the following
-check_mul_overflow() only sees the truncated value, and for temperature
-attributes there is no check at all. Writing 4294967297 to in0_max, for
-example, is accepted and sets VOLTAGE_MAX to 1000 uV instead of failing.
+Found by LLM-driven ext4 concurrency testing.
 
-Return -EOVERFLOW, as the scaling overflow check already does, when the
-value does not fit in an int.
-
-The affected attributes are only writable by root and only exist for
-supplies that mark the property writable.
-
-Found by an automated code scan and confirmed by code inspection.
-
-The fix and this changelog were drafted with AI assistance (Claude Code,
-with a second review by OpenAI Codex), then reviewed by the submitter.
-
-Fixes: e67d4dfc9ff1 ("power: supply: Add HWMON compatibility layer")
-Signed-off-by: Weidong Wang <weidongw@illinois.edu>
+Fixes: 68738d77ce86 ("ext4: implement partial block zero range path using iomap")
+Signed-off-by: Christopher Lusk <clusk@northecho.dev>
 ---
-The range check is placed before the narrowing assignment so that it
-covers all three sensor types. -EOVERFLOW was chosen to match the error
-the existing check_mul_overflow() path already returns. Clamping to the
-int range, as many hwmon drivers do for limits, would be an alternative;
-I kept rejecting because this function already rejects on overflow.
+Tested in a 2-CPU network-less KVM lab on v7.4-rc4, both KASAN and
+non-KASAN. The stock kernel reproduced ext4_setattr:7161 with error 4
+and an emergency read-only remount in 3/3 runs; the patched kernel was
+clean in 3/3 runs. e2fsck was not rerun after the fixed validation, and
+no other buffered_iomap configurations were tested.
 
-On 32-bit long and int have the same width, so nothing changes there.
-
-Testing:
-- Compile-tested on x86_64 (allmodconfig, W=1):
-  drivers/power/supply/power_supply_hwmon.o; no new warnings.
-- checkpatch.pl --strict: no errors or warnings.
+Drafted with LLM assistance; I reviewed, tested and edited it.
 ---
- drivers/power/supply/power_supply_hwmon.c | 3 +++
- 1 file changed, 3 insertions(+)
+ fs/ext4/super.c | 4 ++++
+ 1 file changed, 4 insertions(+)
 
-diff --git a/drivers/power/supply/power_supply_hwmon.c b/drivers/power/supply/power_supply_hwmon.c
-index 95245e6a6baa..f76cbd7a6da1 100644
---- a/drivers/power/supply/power_supply_hwmon.c
-+++ b/drivers/power/supply/power_supply_hwmon.c
-@@ -279,6 +279,9 @@ power_supply_hwmon_write(struct device *dev, enum hwmon_sensor_types type,
- 	if (prop < 0)
- 		return prop;
+diff --git a/fs/ext4/super.c b/fs/ext4/super.c
+index 880f664d6c04..112dfae7a738 100644
+--- a/fs/ext4/super.c
++++ b/fs/ext4/super.c
+@@ -43,6 +43,7 @@
+ #include <linux/iversion.h>
+ #include <linux/unicode.h>
+ #include <linux/part_stat.h>
++#include <linux/sched/signal.h>
+ #include <linux/kthread.h>
+ #include <linux/freezer.h>
+ #include <linux/fsnotify.h>
+@@ -1022,6 +1023,9 @@ void __ext4_std_error(struct super_block *sb, const char *function,
+ 	if (errno == -EROFS && journal_current_handle() == NULL && sb_rdonly(sb))
+ 		return;
  
-+	if (val < INT_MIN || val > INT_MAX)
-+		return -EOVERFLOW;
++	if (errno == -EINTR && fatal_signal_pending(current))
++		return;
 +
- 	pspval.intval = val;
- 
- 	switch (type) {
+ 	if (ext4_error_ratelimit(sb)) {
+ 		errstr = ext4_decode_error(sb, errno, nbuf);
+ 		printk(KERN_CRIT "EXT4-fs error (device %s) in %s:%d: %s\n",
 
 ---
-base-commit: f49a9afecd6d55842dab3f9b0ccb702d49db6654
-change-id: 20261128-kbug-l100-094ff3585c56
+base-commit: aceadbccd428fb8e6593b27a3091d961f80225d1
+change-id: 20261128-b4-ext4-eintr-d876d9f48256
 
 Best regards,
---  
-Weidong Wang <weidongw@illinois.edu>
+-- 
+Christopher Lusk <clusk@northecho.dev>
 
