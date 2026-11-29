@@ -1,11 +1,11 @@
 From: Cody Kang <codykang.hk@gmail.com>
-Date: Sun, 29 Nov 2026 20:32:14 +0800
-Subject: [PATCH v4 02/16] dt-bindings: phy: add SpacemiT K3 Innosilicon DP
- PHY
+Date: Sun, 29 Nov 2026 20:32:15 +0800
+Subject: [PATCH v4 03/16] dt-bindings: display: spacemit: add K3
+ Innosilicon DP/eDP controller
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261129-k3-display-v4-2-ce6cf7988202@gmail.com>
+Message-Id: <20261129-k3-display-v4-3-ce6cf7988202@gmail.com>
 References: <20261129-k3-display-v4-0-ce6cf7988202@gmail.com>
 In-Reply-To: <20261129-k3-display-v4-0-ce6cf7988202@gmail.com>
 To: David Airlie <airlied@gmail.com>, Simona Vetter <simona@ffwll.ch>, 
@@ -32,11 +32,11 @@ Cc: Cody Kang <codykang@vsit.ai>, James Morris <jmorris@namei.org>,
  linux-kernel@vger.kernel.org, linux-phy@lists.infradead.org, 
  linux-clk@vger.kernel.org
 X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1795955545; l=2696;
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1795955545; l=4906;
  i=codykang.hk@gmail.com; s=codykang; h=from:subject:message-id;
- bh=OneVBb1jXRQQD1t08xbP9vC9oUD68lFb6+QJIOIh2cI=;
- b=z1SdtsikwDZ3Ty7/nQqIC/AcwVMMLFffOdpp2wGq+8gcQHHV/w2/S4u142FkenmA4c1YA4fHg
- CPOMUgsrp26AzeDtd7af//40fdycc1lSLy4/wwgRaWJrl//mSgNeY7s
+ bh=ZGJEHjJAS5sFl4L7q/pAsSN/NfALyn4A2bS1ya/2AhU=;
+ b=Rz56kuqSJdjG5JvBFJxwXKeZ2fFuSsyyxWWbZv1aA/h2utoS2le+TzhDz1WezimSVdAYcOx2T
+ T2VMvLftu9KDcJKNSfDVIFtXYDtd2mhVcwvjO0UkiBWG4sBwwmCcGSe
 X-Developer-Key: i=codykang.hk@gmail.com; a=ed25519;
  pk=Osn6/cs9Su/mHHw4P19cmVc3v2FMQfiWahjsN0vEkuk=
 X-Endpoint-Received: by B4 Relay for codykang.hk@gmail.com/codykang with auth_id=895
@@ -44,92 +44,172 @@ List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
 From: Cody Kang <codykang@vsit.ai>
 
-The SpacemiT K3 DisplayPort controller drives its four transmit lanes
-through an integrated Innosilicon DP PHY, one PHY per controller. Add a
-binding so the controller can reference its transmit PHY and the pixel
-clock the PHY's PLL sources.
-
-The PHY's registers are interleaved with its parent controller's inside
-one MMIO window, so it owns neither a reg nor a reset and is modelled as
-a child of the controller.
-
-It exposes its PLL-generated pixel clock through #clock-cells, so the
-APMU pixel-clock mux can select it as a parent through the clock
-framework. The reference of its two PLLs is a clock input.
+Both K3 instances are the same IP and share one compatible; which one
+behaves as eDP is decided by what its downstream port is wired to, not by
+which register window it sits in, so the binding does not distinguish them.
 
 Reviewed-by: Rob Herring (Arm) <robh@kernel.org>
 Signed-off-by: Cody Kang <codykang@vsit.ai>
 
 ---
 v4:
-- add the reference clock input and require it
+- give the example PHY its reference clock
 v3:
 - no change
 v2:
+- make port@1 required (Rob Herring)
 - add Reviewed-by: Rob Herring (Arm)
 ---
- .../bindings/phy/spacemit,k3-inno-dp-phy.yaml      | 54 ++++++++++++++++++++++
- 1 file changed, 54 insertions(+)
+ .../display/spacemit/spacemit,k3-inno-dp.yaml      | 142 +++++++++++++++++++++
+ 1 file changed, 142 insertions(+)
 
-diff --git a/Documentation/devicetree/bindings/phy/spacemit,k3-inno-dp-phy.yaml b/Documentation/devicetree/bindings/phy/spacemit,k3-inno-dp-phy.yaml
+diff --git a/Documentation/devicetree/bindings/display/spacemit/spacemit,k3-inno-dp.yaml b/Documentation/devicetree/bindings/display/spacemit/spacemit,k3-inno-dp.yaml
 new file mode 100644
-index 0000000000000..ec3b6378b31bd
+index 0000000000000..8a734c48748a9
 --- /dev/null
-+++ b/Documentation/devicetree/bindings/phy/spacemit,k3-inno-dp-phy.yaml
-@@ -0,0 +1,54 @@
++++ b/Documentation/devicetree/bindings/display/spacemit/spacemit,k3-inno-dp.yaml
+@@ -0,0 +1,142 @@
 +# SPDX-License-Identifier: (GPL-2.0-only OR BSD-2-Clause)
 +%YAML 1.2
 +---
-+$id: http://devicetree.org/schemas/phy/spacemit,k3-inno-dp-phy.yaml#
++$id: http://devicetree.org/schemas/display/spacemit/spacemit,k3-inno-dp.yaml#
 +$schema: http://devicetree.org/meta-schemas/core.yaml#
 +
-+title: SpacemiT K3 Innosilicon DisplayPort PHY
++title: SpacemiT K3 Innosilicon DisplayPort / embedded DisplayPort Controller
 +
 +maintainers:
 +  - Cody Kang <codykang.hk@gmail.com>
 +
 +description:
-+  Innosilicon four-lane DisplayPort transmit PHY integrated in the SpacemiT
-+  K3 SoC, one per DisplayPort controller. Its registers are interleaved with
-+  the controller's own inside a single register window, so it is described as
-+  a child of the controller and owns neither a reg nor a reset.
-+
-+  The PHY provides the pixel clock its PLL generates, which the APMU
-+  pixel-clock mux takes as one of its inputs.
++  Innosilicon DisplayPort transmit controller integrated in the SpacemiT K3
++  SoC. The K3 has two instances of the same block sharing one compatible;
++  each acts as embedded or external DisplayPort depending on whether its
++  output port drives a panel or a connector.
 +
 +properties:
 +  compatible:
-+    const: spacemit,k3-inno-dp-phy
++    const: spacemit,k3-inno-dp
++
++  reg:
++    maxItems: 1
++
++  interrupts:
++    maxItems: 1
++    description: Link and hot-plug events.
 +
 +  clocks:
 +    items:
-+      - description: 24 MHz reference clock of the link and pixel PLLs.
++      - description: Pixel clock for the controller.
++      - description:
++          Pixel clock generated by the DP PHY PLL; the pixel clock above is
++          parented onto it in use.
 +
-+  "#phy-cells":
-+    const: 0
++  clock-names:
++    items:
++      - const: pxclk
++      - const: pll
 +
-+  "#clock-cells":
-+    const: 0
-+
-+  clock-output-names:
++  resets:
 +    maxItems: 1
++    description: Controller-wide reset signal.
++
++  phys:
++    maxItems: 1
++    description: Phandle to the K3 Innosilicon DP PHY.
++
++  phy-names:
++    items:
++      - const: dp
++
++  ports:
++    $ref: /schemas/graph.yaml#/properties/ports
++
++    properties:
++      port@0:
++        $ref: /schemas/graph.yaml#/properties/port
++        description: Video input from the DPU.
++
++      port@1:
++        $ref: /schemas/graph.yaml#/properties/port
++        description: Output to the panel or to the DisplayPort connector.
++
++    required:
++      - port@0
++      - port@1
++
++  aux-bus:
++    $ref: /schemas/display/dp-aux-bus.yaml#
++    description:
++      The DisplayPort AUX bus. Present when the output drives an embedded
++      panel, which is described as a child of this node and identifies itself
++      over AUX. Absent when the output is a connector.
++
++  phy:
++    $ref: /schemas/phy/spacemit,k3-inno-dp-phy.yaml#
++    description:
++      The DisplayPort PHY. Its registers live inside this controller's
++      register window, so it is described here as a child node.
 +
 +required:
 +  - compatible
++  - reg
++  - interrupts
 +  - clocks
-+  - "#phy-cells"
-+  - "#clock-cells"
++  - clock-names
++  - resets
++  - phys
++  - phy-names
++  - ports
 +
 +additionalProperties: false
 +
 +examples:
 +  - |
-+    phy {
-+        compatible = "spacemit,k3-inno-dp-phy";
-+        clocks = <&vctcxo_24m>;
-+        #phy-cells = <0>;
-+        #clock-cells = <0>;
-+        clock-output-names = "edp0_pll_pxclk";
++    #include <dt-bindings/clock/spacemit,k3-clocks.h>
++    #include <dt-bindings/reset/spacemit,k3-resets.h>
++    #include <dt-bindings/interrupt-controller/irq.h>
++
++    soc {
++        #address-cells = <2>;
++        #size-cells = <2>;
++
++        edp@cac84000 {
++            compatible = "spacemit,k3-inno-dp";
++            reg = <0x0 0xcac84000 0x0 0x4000>;
++            interrupts = <132 IRQ_TYPE_LEVEL_HIGH>;
++            clocks = <&syscon_apmu CLK_APMU_EDP0_PXCLK>, <&edp0_phy>;
++            clock-names = "pxclk", "pll";
++            resets = <&syscon_apmu RESET_APMU_EDP0>;
++            phys = <&edp0_phy>;
++            phy-names = "dp";
++
++            edp0_phy: phy {
++                compatible = "spacemit,k3-inno-dp-phy";
++                clocks = <&vctcxo_24m>;
++                #phy-cells = <0>;
++                #clock-cells = <0>;
++                clock-output-names = "edp0_pll_pxclk";
++            };
++
++            ports {
++                #address-cells = <1>;
++                #size-cells = <0>;
++
++                port@0 {
++                    reg = <0>;
++                    endpoint {
++                        remote-endpoint = <&dpu0_out>;
++                    };
++                };
++
++                port@1 {
++                    reg = <1>;
++                    endpoint {
++                        remote-endpoint = <&panel_in>;
++                    };
++                };
++            };
++        };
 +    };
 
 -- 
