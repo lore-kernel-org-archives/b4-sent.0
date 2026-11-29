@@ -1,111 +1,76 @@
-From: Jerome Berclaz <jerome.berclaz@proton.me>
-Date: Sun, 29 Nov 2026 09:08:22 -0800
-Subject: [PATCH] ARM: tegra: warmboot: encrypt the header fields and the
- copied code
+From: Dickson Wu <dickson.wu@certik.com>
+Subject: [PATCH 6.1.y 0/3] zram: wait for backing reads before partial I/O
+ uses the page
+Date: Sun, 29 Nov 2026 17:58:39 +0000
+Message-Id: <20261129-zram-sync-61c-v1-0-01e080d45ad1@certik.com>
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261129-tegra-warmboot-encrypt-v1-1-972cd7fcf791@proton.me>
-X-B4-Tracking: v=1; b=H4sIAAAAAAAC/yXMTQqDMBBA4avIrDtgIhTTq5QuknTUEUxkEn+Ke
- Pemdfkt3jsgkTAleFQHCK2cOIYCdavADzb0hPwuBl3ru1LaYKZeLG5WJhdjRgpePnNG7xrTttr
- VqjNQ4lmo4/0/fr4up8WN5PPvBuf5Bf+jtst6AAAA
-X-Change-ID: 20261129-tegra-warmboot-encrypt-cb39882b01f9
-To: Ion Agorria <ion@agorria.com>, u-boot@lists.u-boot-project.org
-Cc: Tom Rini <trini@konsulko.com>, 
- Ilias Apalodimas <ilias.apalodimas@linaro.org>, 
- Thierry Reding <treding@nvidia.com>, Svyatoslav Ryhel <clamor95@gmail.com>, 
- Jerome Berclaz <jerome.berclaz@proton.me>
+X-B4-Tracking: v=1; b=H4sIAM9nDGsC/1WNSw7CMAxEr1J5jUsdqkhwFcQiH5cGQYLigihV7
+ 04CK5bzNPNmAeEcWODQLJD5GSSkWAJtGnCjiWfG4EsG1SlNpPb4zuaGMkeHmhyqbmBvup7croe
+ yuWcewuvrO4JuqZ3h9MPysBd2U3XVojXCaLOJbqxIOPoppStWvv37gHX9ALh4QyOmAAAA
+X-Change-ID: 20261129-zram-sync-61c-20feda041c34
+To: stable@vger.kernel.org
+Cc: hch@lst.de, akpm@linux-foundation.org, senozhatsky@chromium.org, 
+ minchan@kernel.org, ngupta@vflare.org, linux-block@vger.kernel.org, 
+ axboe@kernel.dk, shenxiaogll@gmail.com
 X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=openpgp-sha256; l=3502;
- i=jerome.berclaz@proton.me; s=2026-11; h=from:subject:message-id;
- bh=cENW+omC2Uij1/6mJLjb8Opa4nBulvYreCZazbp3eIQ=;
- b=owGbwMvMwCVmvC9341tRgSLG02pJDNk8Mezp27/x96T+DedTLAl26Yuw3tL/6GdYecskvqALv
- sZVbQIdpSwMYlwMsmKKLKwNhqnzT7AFFOrPOwQzh5UJZAgDF6cATMR/MsM/O1ctt9w1X/MXthhp
- nmCNLl7HaXKMq+UJK2+sqryWPcNxRoYmnaK87WGHphX8uWOxs3biD68k+7CfxT9Yo+d9idWuSmA
- GAA==
-X-Developer-Key: i=jerome.berclaz@proton.me; a=openpgp;
- fpr=058031659FC80650712F9EC233BE6DB1ED151072
-X-Endpoint-Received: by B4 Relay for jerome.berclaz@proton.me/2026-11 with auth_id=1658
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1795975119; l=2081;
+ i=dickson.wu@certik.com; s=dickson-b4; h=from:subject:message-id;
+ bh=A+9i1hX0s9Fs7qaRsUF0gZiZ5S6b2s8PRPHRPjuAkFo=;
+ b=hnIxPFG6NJguvTF7tfRCYgZAVmcYRIiCM2inp4MFr1MuH/TaVZNb4ERHxzWImFtI9B9ltHyIe
+ BppRUN8QtC9AVElp7hI9sDLMcgBDflwvZdExMFUwSxft9wzDqtVeGYX
+X-Developer-Key: i=dickson.wu@certik.com; a=ed25519;
+ pk=fxH7FS4FdojeJSGLJzgKdfO51Rvr4EW30yinj2mc1vg=
+X-Endpoint-Received: by B4 Relay for dickson.wu@certik.com/dickson-b4 with auth_id=1647
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-On ODM production secure devices, the encrypted warm boot image built
-by warmboot_prepare_code() is corrupt, and the boot ROM rejects it.
+This replaces a 6.1 backport of commit 732fd9f0b9c1 ("zram: fix
+use-after-free in zram_bvec_write_partial()"), which failed to apply
+in <2026061535-fraying-pronto-cba0@gregkh>.
 
-encrypt_wb_code() expects its source to have the same layout as the
-image, a header followed by the code, and skips the first 0x20 bytes
-(up to random_aes_block) of both. But it is called with wb_start, the
-bare code without a header, as the source. As a result, the header
-fields after random_aes_block (length_secure, destination, entry_point,
-code_length) hold code bytes 0x20-0x3f instead, the first 0x40 bytes of
-the code are missing from the image, and 0x40 bytes past the end of the
-code are read. The boot ROM decrypts the image, finds invalid header
-fields and rejects it.
+On 6.1 a partial read or write of a written-back slot goes through
+read_from_bdev_sync(), but its worker only submits the read and
+returns. The caller then copies from or frees the temporary page while
+the read is still in flight. Upstream fixed that worker in commit
+4e3c87b9421d ("zram: fix synchronous reads") and commit 1e9460d132cc
+("zram: return errors from read_from_bdev_sync"), which never came to
+6.1. This series backports those two plus commit 1b1a4e4d6797 ("zram:
+read slot block idx under slot lock").
 
-Fix this the way the unencrypted case already works: copy the code
-behind the header first, then encrypt the header and the code in place.
-Also stop on an encryption error instead of signing a partly written
-image.
+The one-line upstream fix itself isn't included. It passes a NULL
+parent to pick the sync path, but 6.1 picks it by partial_io, and a NULL
+parent on a written-back slot returns -EOPNOTSUPP there. After patches
+1 and 2 the partial path already waits and returns the read status.
 
-Tested on a Tegra30 device (Microsoft Surface RT, ODM production secure)
-with a port of this code, by decrypting the generated image with the
-device's SBK. Before this change, the destination and entry_point fields
-held code bytes. After it, the header is as expected (destination =
-entry_point = NV_WB_RUN_ADDRESS, correct lengths), the CMAC is valid and
-the code is intact. LP0 resume itself could not be tested on that
-device, which fails later for unrelated reasons. Build-tested for
-seaboard.
+Tested on v6.1.193:
+- arm64 with 64K pages (the only config that uses the sync worker),
+  W=1 build of drivers/block/zram/zram_drv.o, base vs patched with the
+  same config, no new warnings.
+- In a QEMU guest, a slot was written back to a backing device, then
+  read and written with partial I/O. Both data checks failed on the
+  base kernel and passed with the series.
+- A full-page writeback smoke boot passed on both kernels.
 
-Fixes: f230bc6cf7b1 ("ARM: tegra: Add LP0 support for ODM production")
-Signed-off-by: Jerome Berclaz <jerome.berclaz@proton.me>
----
-I found this while porting the Tegra20 warm boot code to Tegra30 for the
-Microsoft Surface RT. The bug is in the shared Tegra20 code, so I'm sending
-the fix on its own.
-
-The problem was investigated, and this change and its description written,
-with the help of an AI coding assistant; I reviewed the change and
-checked it on my device as described above.
----
- arch/arm/mach-tegra/tegra20/warmboot.c | 20 ++++++++++++++------
- 1 file changed, 14 insertions(+), 6 deletions(-)
-
-diff --git a/arch/arm/mach-tegra/tegra20/warmboot.c b/arch/arm/mach-tegra/tegra20/warmboot.c
-index 3fd39fe3c..153d74e03 100644
---- a/arch/arm/mach-tegra/tegra20/warmboot.c
-+++ b/arch/arm/mach-tegra/tegra20/warmboot.c
-@@ -284,12 +284,20 @@ int warmboot_prepare_code(u32 seg_address, u32 seg_length)
- 	dst_header->entry_point = NV_WB_RUN_ADDRESS;
- 	dst_header->code_length = length;
- 
--	if (is_encrypted)
--		encrypt_wb_code((u8 *)wb_start, (u8 *)dst_header,
--				length + sizeof(struct wb_header));
--	else
--		/* copy the wb code directly following dst_header */
--		memcpy((char *)(dst_header + 1), (char *)wb_start, length);
-+	/* copy the wb code directly following dst_header */
-+	memcpy((char *)(dst_header + 1), (char *)wb_start, length);
-+
-+	/*
-+	 * Encrypt in place, from random_aes_block on: the header fields the
-+	 * boot ROM checks after decryption (length_secure, destination,
-+	 * entry_point, code_length) and the code that follows them.
-+	 */
-+	if (is_encrypted) {
-+		err = encrypt_wb_code((u8 *)dst_header, (u8 *)dst_header,
-+				      length + sizeof(struct wb_header));
-+		if (err)
-+			goto fail;
-+	}
- 
- 	if (is_signed)
- 		err = sign_wb_code(seg_address, dst_header->length_insecure);
+The backport and the test runs were prepared with AI coding tools
+(OpenAI Codex agents, with review by Claude). I went over the result
+before signing off.
 
 ---
-base-commit: b5fc0252c90c6949f9b72a727bc87b066a183986
-change-id: 20261129-tegra-warmboot-encrypt-cb39882b01f9
+Christoph Hellwig (2):
+      zram: fix synchronous reads
+      zram: return errors from read_from_bdev_sync
+
+Sergey Senozhatsky (1):
+      zram: read slot block idx under slot lock
+
+ drivers/block/zram/zram_drv.c | 39 ++++++++++++++++++---------------------
+ 1 file changed, 18 insertions(+), 21 deletions(-)
+---
+base-commit: 1ca1436ccc68275d0b43b6a730b3940fcc46b7c2
+change-id: 20261129-zram-sync-61c-20feda041c34
 
 Best regards,
 --  
-Jerome Berclaz <jerome.berclaz@proton.me>
+Dickson Wu <dickson.wu@certik.com>
 
