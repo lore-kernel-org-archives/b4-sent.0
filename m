@@ -1,10 +1,10 @@
 From: Cody Kang <codykang.hk@gmail.com>
-Date: Sun, 29 Nov 2026 20:32:17 +0800
-Subject: [PATCH v4 05/16] phy: spacemit: add Innosilicon DP TX PHY driver
+Date: Sun, 29 Nov 2026 20:32:18 +0800
+Subject: [PATCH v4 06/16] drm/spacemit: add Saturn DPU register model
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261129-k3-display-v4-5-ce6cf7988202@gmail.com>
+Message-Id: <20261129-k3-display-v4-6-ce6cf7988202@gmail.com>
 References: <20261129-k3-display-v4-0-ce6cf7988202@gmail.com>
 In-Reply-To: <20261129-k3-display-v4-0-ce6cf7988202@gmail.com>
 To: David Airlie <airlied@gmail.com>, Simona Vetter <simona@ffwll.ch>, 
@@ -31,11 +31,11 @@ Cc: Cody Kang <codykang@vsit.ai>, James Morris <jmorris@namei.org>,
  linux-kernel@vger.kernel.org, linux-phy@lists.infradead.org, 
  linux-clk@vger.kernel.org
 X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1795955545; l=40550;
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1795955545; l=18582;
  i=codykang.hk@gmail.com; s=codykang; h=from:subject:message-id;
- bh=eycwrsE5RL3EUUlNaGDK+QCzoxzlVnbrdl3fNUvKmbY=;
- b=yveiOQYNk51M8VZoqPlELQNNbHLYMI14l3P2jDhtpqaZM35PSIf7LYoWIoEOFj9cWFo6Ta54a
- OptgyV6qb7yBWaB8/kquskElS0n6K5p1fYc1g4ON/Yyszhmr1xoag4t
+ bh=HUBuFMS6c3sLPRH1CrrbZH49JHYjHY5J/BrTPNUTOx4=;
+ b=Jmqb6NepnEolhDyU0pcLhdHtZfbe3nioxOXm5e85gOBNEK9bUqOQ6KuzCRMUhPqWZNJE4z7/M
+ DbJNe9hdD+sDKo63p0W5AapJwbhvlY2zgbmurKrfhPlZsVe88AcNLV/
 X-Developer-Key: i=codykang.hk@gmail.com; a=ed25519;
  pk=Osn6/cs9Su/mHHw4P19cmVc3v2FMQfiWahjsN0vEkuk=
 X-Endpoint-Received: by B4 Relay for codykang.hk@gmail.com/codykang with auth_id=895
@@ -43,1199 +43,458 @@ List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
 From: Cody Kang <codykang@vsit.ai>
 
-The PHY's registers are interleaved into its parent DP controller's MMIO
-window rather than a window of its own, so it probes as a child of the
-controller, carries no reg or reset, and reaches its registers through
-the controller's regmap. It takes the 24 MHz reference of both PLLs
-from a clock.
-
-It registers its pixel PLL as a clock provider. That lets the DP
-controller ask for a mode's pixel rate through clk_set_rate(), and it
-lets the APMU pixel-clock mux parent to the PHY through the clock
-framework.
+The Saturn display processing unit is programmed through a set of
+register blocks (composer, RDMA, timing generator, cmdlist engine,
+display MMU) laid out identically in both DPU instances of the K3.
+Add the block address map, the per-field word offset and mask tables
+consumed by the field accessors, the interrupt bit layout and the
+compositor and output-format ID encodings. The address map covers the
+whole IP block, including blocks the driver does not touch; the field
+tables carry only the fields the driver programs.
 
 Signed-off-by: Cody Kang <codykang@vsit.ai>
 
 ---
 v4:
-- take the reference clock from the device tree instead of assuming 24
-  MHz
-- add init, exit, reset and calibrate callbacks: the analog set-up the
-  controller driver used to write is done here
-- drop the pixel PLL table; the solver returns the same settings for
-  every row
-- wait for the link PLL to lock before starting the pixel PLL
-- no sysfs unbind: the controller holds the PHY for its whole life
+- drop an offset that nothing uses
+- drop fields that nothing programs
 v3:
-- park the pixel PLL when the lane enable write fails
-- share one pixel PLL lookup between determine_rate and set_rate
-- describe the lane trim fields with GENMASK() and FIELD_PREP()
-- drop redundant checks and initialisers
-- commit message: reword why the PHY is a clock provider
+- write single-bit register fields as BIT()
+- name the include guards after their files
+- commit message: reworded
 v2:
-- drop the mod_devicetable.h include (Uwe Kleine-Koenig)
-- unwind the lanes and pixel PLL on the power_on lock-timeout paths
-  (Sashiko)
-- document why power_off keeps the MPLL up: it feeds the 16 MHz AUX
-  reference, and AUX must survive link drops (Sashiko)
-- register the PHY and clock providers last in probe (Sashiko)
+- no change
 ---
- drivers/phy/spacemit/Kconfig          |   13 +
- drivers/phy/spacemit/Makefile         |    1 +
- drivers/phy/spacemit/phy-k3-inno-dp.c | 1115 +++++++++++++++++++++++++++++++++
- 3 files changed, 1129 insertions(+)
+ drivers/gpu/drm/spacemit/dpu/saturn_regs/dpu_int.h |  24 ++
+ .../gpu/drm/spacemit/dpu/saturn_regs/reg_map_hee.h |  64 +++++
+ .../drm/spacemit/dpu/saturn_regs/saturn_fields.h   | 286 +++++++++++++++++++++
+ drivers/gpu/drm/spacemit/spacemit_dpu_ids.h        |  26 ++
+ 4 files changed, 400 insertions(+)
 
-diff --git a/drivers/phy/spacemit/Kconfig b/drivers/phy/spacemit/Kconfig
-index b5f36621b2075..6b6071c965d9e 100644
---- a/drivers/phy/spacemit/Kconfig
-+++ b/drivers/phy/spacemit/Kconfig
-@@ -42,3 +42,16 @@ config PHY_SPACEMIT_K3_COMBO_PHY
- 	  driver takes care of enabling and clock setup and will be used
- 	  by K3 dwc3 driver.
- 	  If unsure, say N.
-+
-+config PHY_SPACEMIT_K3_INNO_DP
-+	tristate "SpacemiT K3 Innosilicon DisplayPort PHY driver"
-+	depends on (ARCH_SPACEMIT || COMPILE_TEST) && OF
-+	depends on COMMON_CLK
-+	select GENERIC_PHY
-+	select REGMAP
-+	help
-+	  Enable support for the Innosilicon DisplayPort transmit PHY
-+	  integrated in the SpacemiT K3 SoC. The PHY shares its MMIO window
-+	  with its parent DP/eDP controller (drivers/gpu/drm/spacemit/) and
-+	  exposes lane / rate / vswing / pre-emphasis control through the
-+	  generic PHY framework.
-diff --git a/drivers/phy/spacemit/Makefile b/drivers/phy/spacemit/Makefile
-index f679c1851b4f0..cdd88d9cc18bc 100644
---- a/drivers/phy/spacemit/Makefile
-+++ b/drivers/phy/spacemit/Makefile
-@@ -3,3 +3,4 @@ obj-$(CONFIG_PHY_SPACEMIT_K1_PCIE)		+= phy-k1-pcie.o
- obj-$(CONFIG_PHY_SPACEMIT_K1_USB2)		+= phy-k1-usb2.o
- obj-$(CONFIG_PHY_SPACEMIT_K3_COMBO_PHY)		+= phy-k3-combo.o
- obj-$(CONFIG_PHY_SPACEMIT_K3_COMMON_OPS)	+= phy-k3-common.o
-+obj-$(CONFIG_PHY_SPACEMIT_K3_INNO_DP)		+= phy-k3-inno-dp.o
-diff --git a/drivers/phy/spacemit/phy-k3-inno-dp.c b/drivers/phy/spacemit/phy-k3-inno-dp.c
+diff --git a/drivers/gpu/drm/spacemit/dpu/saturn_regs/dpu_int.h b/drivers/gpu/drm/spacemit/dpu/saturn_regs/dpu_int.h
 new file mode 100644
-index 0000000000000..75ec9e16d2757
+index 0000000000000..ce8c7e5964b2c
 --- /dev/null
-+++ b/drivers/phy/spacemit/phy-k3-inno-dp.c
-@@ -0,0 +1,1115 @@
-+// SPDX-License-Identifier: GPL-2.0-only
++++ b/drivers/gpu/drm/spacemit/dpu/saturn_regs/dpu_int.h
+@@ -0,0 +1,24 @@
++/* SPDX-License-Identifier: GPL-2.0 */
 +/*
-+ * SpacemiT K3 Innosilicon DisplayPort PHY driver.
++ * Copyright (C) 2025-2026 SpacemiT Co., Ltd.
 + *
++ */
++
++#ifndef DPU_INT_H
++#define DPU_INT_H
++
++#include <linux/bits.h>
++
++#define DPU_INT_CMDLIST_CH_FRM_CFG_DONE		GENMASK(18, 11)
++#define DPU_INT_FRM_TIMING_UNFLOW		BIT(8)
++#define DPU_INT_CFG_RDY_CLR			BIT(5)
++#define DPU_INT_FRM_TIMING_CFG_LINE		BIT(4)
++#define DPU_INT_FRM_TIMING_CFG_EOF		(BIT(2) | BIT(3))
++#define DPU_INT_FRM_TIMING_EOF			BIT(1)
++#define DPU_INT_FRM_TIMING_VSYNC		BIT(0)
++#define DPU_REST_INT_BITS			(DPU_INT_FRM_TIMING_CFG_EOF | \
++						 DPU_INT_FRM_TIMING_CFG_LINE | \
++						 DPU_INT_FRM_TIMING_EOF | \
++						 DPU_INT_CMDLIST_CH_FRM_CFG_DONE)
++
++#endif /* DPU_INT_H */
+diff --git a/drivers/gpu/drm/spacemit/dpu/saturn_regs/reg_map_hee.h b/drivers/gpu/drm/spacemit/dpu/saturn_regs/reg_map_hee.h
+new file mode 100644
+index 0000000000000..f58922745bde6
+--- /dev/null
++++ b/drivers/gpu/drm/spacemit/dpu/saturn_regs/reg_map_hee.h
+@@ -0,0 +1,64 @@
++/* SPDX-License-Identifier: GPL-2.0 */
++/*
++ * Copyright (C) 2025-2026 SpacemiT Co., Ltd.
++ *
++ */
++
++#ifndef _SATURN_REG_MAP_HEE_H_
++#define _SATURN_REG_MAP_HEE_H_
++
++#include "dpu_int.h"
++
++/* Block base addresses */
++
++#define DPU_TOP_BASE_ADDR 0x0
++#define DPU_CTRL_BASE_ADDR 0x3c0 /* dpu_ctl_top start address */
++#define CMDLIST_BASE_ADDR 0x500
++#define DPU_INT_BASE_ADDR 0x700
++
++#define DPU_ONLINE_IRQ_MSK	(3 * 4)
++#define DPU_ONLINE_IRQ_STS	(12 * 4)
++
++#define DMA_TOP_BASE_ADDR (RDMA0_BASE_ADDR + 0x280)
++
++#define RDMA0_BASE_ADDR (0x00001000)
++#define RDMA1_BASE_ADDR (RDMA0_BASE_ADDR + 0x1000)
++#define RDMA2_BASE_ADDR (RDMA0_BASE_ADDR + 0xa000)
++#define RDMA3_BASE_ADDR (RDMA0_BASE_ADDR + 0xb000)
++
++#define MMU_BASE_ADDR (0x1100)
++#define MMU_TOP_BASE_ADDR (MMU_BASE_ADDR + 0x100)
++
++#define TBU0_ADDR 0x1100
++#define TBU1_ADDR 0x1180
++#define TBU2_ADDR 0x2100
++#define TBU3_ADDR 0x2180
++#define TBU4_ADDR 0xb100
++#define TBU5_ADDR 0xb180
++#define TBU6_ADDR 0xc100
++#define TBU7_ADDR 0xc180
++
++#define CMP0_BASE_ADDR 0x00018000
++#define CMP1_BASE_ADDR (CMP0_BASE_ADDR + 0x18000)
++#define CMP2_BASE_ADDR (CMP0_BASE_ADDR + 0x30000)
++
++#define PREPIPE_SCAL0_BASE_ADDR 0x14000
++#define PREPIPE_SCAL1_BASE_ADDR 0x14400
++#define PREPIPE_SCAL2_BASE_ADDR 0x14800
++#define PREPIPE_SCAL3_BASE_ADDR 0x14c00
++
++#define POST_PIPE_ADDR (CMP1_BASE_ADDR + 0x300)
++
++#define EE_ADDR (CMP1_BASE_ADDR + 0xd00)
++
++#define DPU_SCENE_CTL_BASE_ADDR (0x300)
++#define DPU_SCENE_CTL_SIZE 0x40
++#define DPU_SCENE_CTL_ADDR(i) (DPU_SCENE_CTL_BASE_ADDR + (i) * DPU_SCENE_CTL_SIZE)
++
++#define TMG0_BASE_ADDR (0x00051000 + 0x200)
++
++/* Byte offsets from DPU_CTRL_BASE_ADDR */
++#define CMDLIST_CH_START_CMPS_Y      0x90
++#define CMDLIST_CFG_READY            0x34
++
++#endif
+diff --git a/drivers/gpu/drm/spacemit/dpu/saturn_regs/saturn_fields.h b/drivers/gpu/drm/spacemit/dpu/saturn_regs/saturn_fields.h
+new file mode 100644
+index 0000000000000..6eff698b0d12c
+--- /dev/null
++++ b/drivers/gpu/drm/spacemit/dpu/saturn_regs/saturn_fields.h
+@@ -0,0 +1,286 @@
++/* SPDX-License-Identifier: GPL-2.0 */
++/*
++ * Copyright (C) 2025-2026 SpacemiT Co., Ltd.
++ *
++ * Saturn DPU register field map: word offset and mask per field, consumed by
++ * the accessors in spacemit_dpu_reg.h and spacemit_cmdlist.h.
++ */
++
++#ifndef SATURN_FIELDS_H
++#define SATURN_FIELDS_H
++
++#include <linux/bits.h>
++
++/* CMDLIST_REG: 128 x 32-bit registers */
++#define CMDLIST_REG__NWORDS	128
++#define CMDLIST_REG__cmdlist_reg_0__cmdlist_ch_start_addrl_WORD(i)	(0 + (i))
++#define CMDLIST_REG__cmdlist_reg_0__cmdlist_ch_start_addrl_MASK	GENMASK(31, 4)
++#define CMDLIST_REG__cmdlist_reg_16__cmdlist_ch_start_addrh_WORD(i)	(16 + (i))
++#define CMDLIST_REG__cmdlist_reg_16__cmdlist_ch_start_addrh_MASK	GENMASK(5, 0)
++#define CMDLIST_REG__cmdlist_reg_48__cmdlist_ch_y_first_WORD(i)	(48 + (i))
++#define CMDLIST_REG__cmdlist_reg_48__cmdlist_ch_y_first_MASK	GENMASK(24, 12)
++
++/* CMPS_X_REG: 146 x 32-bit registers */
++#define CMPS_X_REG__NWORDS	146
++#define CMPS_X_REG__module_enable_WORD	0
++#define CMPS_X_REG__module_enable_MASK	BIT(0)
++#define CMPS_X_REG__dst_w_WORD	1
++#define CMPS_X_REG__dst_w_MASK	GENMASK(15, 0)
++#define CMPS_X_REG__dst_h_WORD	1
++#define CMPS_X_REG__dst_h_MASK	GENMASK(31, 16)
++#define CMPS_X_REG__bg_color_r_WORD	2
++#define CMPS_X_REG__bg_color_r_MASK	GENMASK(9, 0)
++#define CMPS_X_REG__bg_color_g_WORD	3
++#define CMPS_X_REG__bg_color_g_MASK	GENMASK(9, 0)
++#define CMPS_X_REG__bg_color_b_WORD	4
++#define CMPS_X_REG__bg_color_b_MASK	GENMASK(9, 0)
++#define CMPS_X_REG__layer00_area_left_WORD	8
++#define CMPS_X_REG__layer00_area_left_MASK	GENMASK(15, 0)
++#define CMPS_X_REG__layer00_area_right_WORD	8
++#define CMPS_X_REG__layer00_area_right_MASK	GENMASK(31, 16)
++#define CMPS_X_REG__layer00_area_top_WORD	9
++#define CMPS_X_REG__layer00_area_top_MASK	GENMASK(15, 0)
++#define CMPS_X_REG__layer00_area_bottom_WORD	9
++#define CMPS_X_REG__layer00_area_bottom_MASK	GENMASK(31, 16)
++#define CMPS_X_REG__layer00_blend_mode_WORD	13
++#define CMPS_X_REG__layer00_blend_mode_MASK	GENMASK(15, 14)
++#define CMPS_X_REG__layer00_colorkey_en_WORD	13
++#define CMPS_X_REG__layer00_colorkey_en_MASK	BIT(18)
++#define CMPS_X_REG__layer00_en_WORD	14
++#define CMPS_X_REG__layer00_en_MASK	BIT(0)
++#define CMPS_X_REG__layer00_blend_sel_WORD	14
++#define CMPS_X_REG__layer00_blend_sel_MASK	GENMASK(2, 1)
++#define CMPS_X_REG__layer00_solid_en_WORD	14
++#define CMPS_X_REG__layer00_solid_en_MASK	BIT(3)
++#define CMPS_X_REG__layer00_dma_id_WORD	14
++#define CMPS_X_REG__layer00_dma_id_MASK	GENMASK(7, 4)
++#define CMPS_X_REG__layer00_layer_alpha_WORD	14
++#define CMPS_X_REG__layer00_layer_alpha_MASK	GENMASK(15, 8)
++#define CMPS_X_REG__layer00_alpha_ratio_WORD	14
++#define CMPS_X_REG__layer00_alpha_ratio_MASK	GENMASK(23, 16)
++#define CMPS_X_REG__layer01_en_WORD	21
++#define CMPS_X_REG__layer01_en_MASK	BIT(0)
++#define CMPS_X_REG__layer02_en_WORD	28
++#define CMPS_X_REG__layer02_en_MASK	BIT(0)
++#define CMPS_X_REG__layer03_en_WORD	35
++#define CMPS_X_REG__layer03_en_MASK	BIT(0)
++#define CMPS_X_REG__layer04_en_WORD	42
++#define CMPS_X_REG__layer04_en_MASK	BIT(0)
++#define CMPS_X_REG__layer05_en_WORD	49
++#define CMPS_X_REG__layer05_en_MASK	BIT(0)
++#define CMPS_X_REG__layer06_en_WORD	56
++#define CMPS_X_REG__layer06_en_MASK	BIT(0)
++#define CMPS_X_REG__layer07_en_WORD	63
++#define CMPS_X_REG__layer07_en_MASK	BIT(0)
++#define CMPS_X_REG__layer08_en_WORD	70
++#define CMPS_X_REG__layer08_en_MASK	BIT(0)
++#define CMPS_X_REG__layer09_en_WORD	77
++#define CMPS_X_REG__layer09_en_MASK	BIT(0)
++#define CMPS_X_REG__layer10_en_WORD	84
++#define CMPS_X_REG__layer10_en_MASK	BIT(0)
++#define CMPS_X_REG__layer11_en_WORD	91
++#define CMPS_X_REG__layer11_en_MASK	BIT(0)
++#define CMPS_X_REG__layer12_en_WORD	98
++#define CMPS_X_REG__layer12_en_MASK	BIT(0)
++#define CMPS_X_REG__layer13_en_WORD	105
++#define CMPS_X_REG__layer13_en_MASK	BIT(0)
++#define CMPS_X_REG__layer14_en_WORD	112
++#define CMPS_X_REG__layer14_en_MASK	BIT(0)
++#define CMPS_X_REG__layer15_en_WORD	119
++#define CMPS_X_REG__layer15_en_MASK	BIT(0)
++
++/* DMA_TOP_REG: 25 x 32-bit registers */
++#define DMA_TOP_REG__NWORDS	25
++#define DMA_TOP_REG__pixel_num_th_WORD	1
++#define DMA_TOP_REG__pixel_num_th_MASK	GENMASK(14, 9)
++
++/* DPU_CTL_REG: 15 x 32-bit registers */
++#define DPU_CTL_REG__NWORDS	15
++#define DPU_CTL_REG__nml_rch_en_WORD	0
++#define DPU_CTL_REG__nml_rch_en_MASK	GENMASK(9, 0)
++#define DPU_CTL_REG__nml_scl_en_WORD	0
++#define DPU_CTL_REG__nml_scl_en_MASK	GENMASK(13, 10)
++#define DPU_CTL_REG__nml_outctl_en_WORD	0
++#define DPU_CTL_REG__nml_outctl_en_MASK	BIT(18)
++#define DPU_CTL_REG__nml_frm_timing_en_WORD	0
++#define DPU_CTL_REG__nml_frm_timing_en_MASK	GENMASK(25, 23)
++#define DPU_CTL_REG__both_cfg_rdy_WORD	2
++#define DPU_CTL_REG__both_cfg_rdy_MASK	BIT(0)
++#define DPU_CTL_REG__video_mod_WORD	3
++#define DPU_CTL_REG__video_mod_MASK	BIT(0)
++#define DPU_CTL_REG__dbg_mod_WORD	3
++#define DPU_CTL_REG__dbg_mod_MASK	BIT(1)
++#define DPU_CTL_REG__timing_inter0_WORD	3
++#define DPU_CTL_REG__timing_inter0_MASK	GENMASK(7, 2)
++#define DPU_CTL_REG__timing_inter1_WORD	3
++#define DPU_CTL_REG__timing_inter1_MASK	GENMASK(13, 8)
++#define DPU_CTL_REG__sw_start_WORD	4
++#define DPU_CTL_REG__sw_start_MASK	BIT(0)
++#define DPU_CTL_REG__nml_rch_vrt_reuse_WORD	7
++#define DPU_CTL_REG__nml_rch_vrt_reuse_MASK	GENMASK(9, 0)
++
++/* DPU_CTL_TOP_REG: 53 x 32-bit registers */
++#define DPU_CTL_TOP_REG__NWORDS	53
++#define DPU_CTL_TOP_REG__dpu_ctl_top_reg_0__cmdlist_rch_en_WORD(i)	(0 + (i))
++#define DPU_CTL_TOP_REG__dpu_ctl_top_reg_0__cmdlist_rch_en_MASK	BIT(0)
++#define DPU_CTL_TOP_REG__dpu_ctl_top_reg_10__cmdlist_cmps_other_en_WORD(i)	(10 + (i))
++#define DPU_CTL_TOP_REG__dpu_ctl_top_reg_10__cmdlist_cmps_other_en_MASK	BIT(0)
++#define DPU_CTL_TOP_REG__dpu_ctl_top_reg_10__cmdlist_cmps_top_en_WORD(i)	(10 + (i))
++#define DPU_CTL_TOP_REG__dpu_ctl_top_reg_10__cmdlist_cmps_top_en_MASK	BIT(1)
++
++/* DPU_INTP_REG: 50 x 32-bit registers */
++#define DPU_INTP_REG__NWORDS	50
++
++/* EE_REG: 51 x 32-bit registers */
++#define EE_REG__NWORDS	51
++#define EE_REG__m_benable_WORD	0
++#define EE_REG__m_benable_MASK	BIT(0)
++
++/* MMU_TBU_REG: 21 x 32-bit registers */
++#define MMU_TBU_REG__NWORDS	21
++#define MMU_TBU_REG__tbu_en_WORD	0
++#define MMU_TBU_REG__tbu_en_MASK	BIT(0)
++#define MMU_TBU_REG__tbu_burst_limit_en_WORD	0
++#define MMU_TBU_REG__tbu_burst_limit_en_MASK	BIT(4)
++#define MMU_TBU_REG__tlb_fetch_active_en_WORD	0
++#define MMU_TBU_REG__tlb_fetch_active_en_MASK	BIT(5)
++#define MMU_TBU_REG__tbu_qos_WORD	0
++#define MMU_TBU_REG__tbu_qos_MASK	GENMASK(11, 8)
++#define MMU_TBU_REG__tbu_base_addr0_low_WORD	1
++#define MMU_TBU_REG__tbu_base_addr0_low_MASK	GENMASK(31, 0)
++#define MMU_TBU_REG__tbu_base_addr0_high_WORD	2
++#define MMU_TBU_REG__tbu_base_addr0_high_MASK	GENMASK(11, 0)
++#define MMU_TBU_REG__tbu_base_addr1_low_WORD	3
++#define MMU_TBU_REG__tbu_base_addr1_low_MASK	GENMASK(31, 0)
++#define MMU_TBU_REG__tbu_base_addr1_high_WORD	4
++#define MMU_TBU_REG__tbu_base_addr1_high_MASK	GENMASK(11, 0)
++#define MMU_TBU_REG__tbu_base_addr2_low_WORD	5
++#define MMU_TBU_REG__tbu_base_addr2_low_MASK	GENMASK(31, 0)
++#define MMU_TBU_REG__tbu_base_addr2_high_WORD	6
++#define MMU_TBU_REG__tbu_base_addr2_high_MASK	GENMASK(11, 0)
++#define MMU_TBU_REG__tbu_va0_WORD	7
++#define MMU_TBU_REG__tbu_va0_MASK	GENMASK(31, 0)
++#define MMU_TBU_REG__tbu_va1_WORD	8
++#define MMU_TBU_REG__tbu_va1_MASK	GENMASK(31, 0)
++#define MMU_TBU_REG__tbu_va2_WORD	9
++#define MMU_TBU_REG__tbu_va2_MASK	GENMASK(31, 0)
++#define MMU_TBU_REG__tbu_size0_WORD	10
++#define MMU_TBU_REG__tbu_size0_MASK	GENMASK(15, 0)
++#define MMU_TBU_REG__tbu_size1_WORD	11
++#define MMU_TBU_REG__tbu_size1_MASK	GENMASK(15, 0)
++#define MMU_TBU_REG__tbu_size2_WORD	12
++#define MMU_TBU_REG__tbu_size2_MASK	GENMASK(15, 0)
++#define MMU_TBU_REG__vsync_update_en_WORD	13
++#define MMU_TBU_REG__vsync_update_en_MASK	BIT(1)
++
++/* MMU_TOP_REG: 23 x 32-bit registers */
++#define MMU_TOP_REG__NWORDS	23
++#define MMU_TOP_REG__sram0_tlb_axi_port_sel_WORD	1
++#define MMU_TOP_REG__sram0_tlb_axi_port_sel_MASK	GENMASK(1, 0)
++#define MMU_TOP_REG__sram1_tlb_axi_port_sel_WORD	1
++#define MMU_TOP_REG__sram1_tlb_axi_port_sel_MASK	GENMASK(3, 2)
++
++/* POSTPIPE_REG: 50 x 32-bit registers */
++#define POSTPIPE_REG__NWORDS	50
++#define POSTPIPE_REG__m_inwidth_WORD	13
++#define POSTPIPE_REG__m_inwidth_MASK	GENMASK(15, 0)
++#define POSTPIPE_REG__m_inheight_WORD	13
++#define POSTPIPE_REG__m_inheight_MASK	GENMASK(31, 16)
++
++/* RDMA_PATH_X_REG: 60 x 32-bit registers */
++#define RDMA_PATH_X_REG__NWORDS	60
++#define RDMA_PATH_X_REG__layer_mode_WORD	0
++#define RDMA_PATH_X_REG__layer_mode_MASK	GENMASK(1, 0)
++#define RDMA_PATH_X_REG__layer_cmpsr_id_WORD	0
++#define RDMA_PATH_X_REG__layer_cmpsr_id_MASK	GENMASK(15, 13)
++#define RDMA_PATH_X_REG__is_two_layers_WORD	1
++#define RDMA_PATH_X_REG__is_two_layers_MASK	BIT(0)
++#define RDMA_PATH_X_REG__is_offline_WORD	1
++#define RDMA_PATH_X_REG__is_offline_MASK	BIT(1)
++#define RDMA_PATH_X_REG__base_addr0_low_ly0_WORD	9
++#define RDMA_PATH_X_REG__base_addr0_low_ly0_MASK	GENMASK(31, 0)
++#define RDMA_PATH_X_REG__base_addr0_high_ly0_WORD	10
++#define RDMA_PATH_X_REG__base_addr0_high_ly0_MASK	GENMASK(1, 0)
++#define RDMA_PATH_X_REG__base_addr1_low_ly0_WORD	11
++#define RDMA_PATH_X_REG__base_addr1_low_ly0_MASK	GENMASK(31, 0)
++#define RDMA_PATH_X_REG__base_addr1_high_ly0_WORD	12
++#define RDMA_PATH_X_REG__base_addr1_high_ly0_MASK	GENMASK(1, 0)
++#define RDMA_PATH_X_REG__base_addr2_low_ly0_WORD	13
++#define RDMA_PATH_X_REG__base_addr2_low_ly0_MASK	GENMASK(31, 0)
++#define RDMA_PATH_X_REG__base_addr2_high_ly0_WORD	14
++#define RDMA_PATH_X_REG__base_addr2_high_ly0_MASK	GENMASK(1, 0)
++#define RDMA_PATH_X_REG__rdma_stride0_layer0_WORD	15
++#define RDMA_PATH_X_REG__rdma_stride0_layer0_MASK	GENMASK(15, 0)
++#define RDMA_PATH_X_REG__rdma_stride1_layer0_WORD	15
++#define RDMA_PATH_X_REG__rdma_stride1_layer0_MASK	GENMASK(31, 16)
++#define RDMA_PATH_X_REG__img_width_ly0_WORD	16
++#define RDMA_PATH_X_REG__img_width_ly0_MASK	GENMASK(15, 0)
++#define RDMA_PATH_X_REG__img_height_ly0_WORD	16
++#define RDMA_PATH_X_REG__img_height_ly0_MASK	GENMASK(31, 16)
++#define RDMA_PATH_X_REG__bbox_start_x_ly0_WORD	17
++#define RDMA_PATH_X_REG__bbox_start_x_ly0_MASK	GENMASK(15, 0)
++#define RDMA_PATH_X_REG__bbox_start_y_ly0_WORD	17
++#define RDMA_PATH_X_REG__bbox_start_y_ly0_MASK	GENMASK(31, 16)
++#define RDMA_PATH_X_REG__bbox_end_x_ly0_WORD	18
++#define RDMA_PATH_X_REG__bbox_end_x_ly0_MASK	GENMASK(15, 0)
++#define RDMA_PATH_X_REG__bbox_end_y_ly0_WORD	18
++#define RDMA_PATH_X_REG__bbox_end_y_ly0_MASK	GENMASK(31, 16)
++#define RDMA_PATH_X_REG__pixel_format_WORD	29
++#define RDMA_PATH_X_REG__pixel_format_MASK	GENMASK(5, 0)
++#define RDMA_PATH_X_REG__uv_swap_WORD	29
++#define RDMA_PATH_X_REG__uv_swap_MASK	BIT(6)
++#define RDMA_PATH_X_REG__rot_mode_ly0_WORD	29
++#define RDMA_PATH_X_REG__rot_mode_ly0_MASK	GENMASK(10, 8)
++#define RDMA_PATH_X_REG__fbc_mem_size_WORD	31
++#define RDMA_PATH_X_REG__fbc_mem_size_MASK	GENMASK(15, 0)
++#define RDMA_PATH_X_REG__fbc_mem_map_WORD	31
++#define RDMA_PATH_X_REG__fbc_mem_map_MASK	BIT(28)
++
++/* TMG_REG: 30 x 32-bit registers */
++#define TMG_REG__NWORDS	30
++#define TMG_REG__split_en_WORD	0
++#define TMG_REG__split_en_MASK	BIT(0)
++#define TMG_REG__cmd_screen_WORD	0
++#define TMG_REG__cmd_screen_MASK	BIT(1)
++#define TMG_REG__fm_timing_en_WORD	0
++#define TMG_REG__fm_timing_en_MASK	BIT(2)
++#define TMG_REG__cmd_wait_en_WORD	0
++#define TMG_REG__cmd_wait_en_MASK	BIT(3)
++#define TMG_REG__cmd_wait_te_WORD	0
++#define TMG_REG__cmd_wait_te_MASK	BIT(4)
++#define TMG_REG__disp_ready_man_en_WORD	0
++#define TMG_REG__disp_ready_man_en_MASK	BIT(5)
++#define TMG_REG__hsp_WORD	0
++#define TMG_REG__hsp_MASK	BIT(7)
++#define TMG_REG__vsp_WORD	0
++#define TMG_REG__vsp_MASK	BIT(8)
++#define TMG_REG__user_WORD	2
++#define TMG_REG__user_MASK	GENMASK(15, 12)
++#define TMG_REG__hfp_WORD	3
++#define TMG_REG__hfp_MASK	GENMASK(27, 16)
++#define TMG_REG__hsync_width_WORD	4
++#define TMG_REG__hsync_width_MASK	GENMASK(9, 0)
++#define TMG_REG__hbp_WORD	4
++#define TMG_REG__hbp_MASK	GENMASK(27, 16)
++#define TMG_REG__vfp_WORD	5
++#define TMG_REG__vfp_MASK	GENMASK(15, 0)
++#define TMG_REG__vsync_width_WORD	5
++#define TMG_REG__vsync_width_MASK	GENMASK(25, 16)
++#define TMG_REG__vbp_WORD	6
++#define TMG_REG__vbp_MASK	GENMASK(11, 0)
++#define TMG_REG__h_active_WORD	6
++#define TMG_REG__h_active_MASK	GENMASK(29, 16)
++#define TMG_REG__v_active_WORD	7
++#define TMG_REG__v_active_MASK	GENMASK(13, 0)
++#define TMG_REG__background_r_WORD	9
++#define TMG_REG__background_r_MASK	GENMASK(11, 0)
++#define TMG_REG__background_g_WORD	9
++#define TMG_REG__background_g_MASK	GENMASK(27, 16)
++#define TMG_REG__background_b_WORD	10
++#define TMG_REG__background_b_MASK	GENMASK(11, 0)
++#define TMG_REG__sof_pre_ln_num_WORD	14
++#define TMG_REG__sof_pre_ln_num_MASK	GENMASK(16, 0)
++#define TMG_REG__vsync_align_with_hsync_WORD	15
++#define TMG_REG__vsync_align_with_hsync_MASK	BIT(0)
++
++#endif /* SATURN_FIELDS_H */
+diff --git a/drivers/gpu/drm/spacemit/spacemit_dpu_ids.h b/drivers/gpu/drm/spacemit/spacemit_dpu_ids.h
+new file mode 100644
+index 0000000000000..d5ec7d51ca3a4
+--- /dev/null
++++ b/drivers/gpu/drm/spacemit/spacemit_dpu_ids.h
+@@ -0,0 +1,26 @@
++/* SPDX-License-Identifier: GPL-2.0 */
++/*
 + * Copyright (C) 2025-2026 SpacemiT Co., Ltd.
 + */
 +
-+#include <linux/bitfield.h>
-+#include <linux/bitops.h>
-+#include <linux/clk-provider.h>
-+#include <linux/clk.h>
-+#include <linux/delay.h>
-+#include <linux/iopoll.h>
-+#include <linux/math.h>
-+#include <linux/math64.h>
-+#include <linux/module.h>
-+#include <linux/of.h>
-+#include <linux/phy/phy.h>
-+#include <linux/phy/phy-dp.h>
-+#include <linux/platform_device.h>
-+#include <linux/regmap.h>
-+#include <linux/units.h>
-+
-+/* Offsets are into the parent controller's MMIO window */
-+#define DPTX_PHY_CTRL			0x0100
-+#define DPTX_PHY_CTRL_XMIT_EN		GENMASK(20, 17)
-+#define DPTX_PHY_CTRL_NUM_LANES		GENMASK(6, 5)
-+#define DPTX_PHY_CTRL_RATE		GENMASK(1, 0)
-+
-+/* One 6-bit slot per lane; only the low 4 bits of each slot are used. */
-+#define DPTX_PHY_LANE_TRIM		0x0104
-+#define DPTX_PHY_LANE_BITS_PER		6
-+#define DPTX_PHY_LANE_PREEMP		GENMASK(1, 0)	/* within a lane slot */
-+#define DPTX_PHY_LANE_VSWING		GENMASK(3, 2)
-+
-+/* MPLL is the link PLL (lane rate) */
-+#define DPTX_ANA_MPLL			0x0180
-+#define DPTX_ANA_MPLL_FBDIV_LBIT	GENMASK(31, 24)
-+#define DPTX_ANA_MPLL_FBDIV_HBIT	GENMASK(19, 16)
-+#define DPTX_ANA_MPLL_PREDIV		GENMASK(13, 8)
-+#define DPTX_ANA_MPLL_LOCKED		BIT(7)
-+#define DPTX_ANA_MPLL_DACPD		BIT(5)
-+#define DPTX_ANA_MPLL_DSMPD		BIT(4)
-+#define DPTX_ANA_MPLL_PD		BIT(0)
-+
-+#define DPTX_ANA_MPLL_FRAC		0x0184
-+#define DPTX_ANA_MPLL_FRAC_LBIT		GENMASK(23, 16)
-+#define DPTX_ANA_MPLL_FRAC_MBIT		GENMASK(15, 8)
-+#define DPTX_ANA_MPLL_FRAC_HBIT		GENMASK(7, 0)
-+
-+#define DPTX_ANA_MPLL_DIV		0x0188
-+#define DPTX_ANA_MPLL_VCOCLK_DIV8_EN	BIT(16)
-+#define DPTX_ANA_MPLL_POSTDIVEN		BIT(11)
-+#define DPTX_ANA_MPLL_POSTDIV		GENMASK(10, 8)
-+
-+/* PREPLL is the pixel PLL exposed as a clock. */
-+#define DPTX_ANA_PREPLL			0x0190
-+#define DPTX_ANA_PREPLL_FBDIV2_LBIT	GENMASK(31, 24)
-+#define DPTX_ANA_PREPLL_FBDIV2_HBIT	GENMASK(19, 16)
-+#define DPTX_ANA_PREPLL_PREDIV		GENMASK(13, 8)
-+#define DPTX_ANA_PREPLL_LOCKED		BIT(7)
-+#define DPTX_ANA_PREPLL_DACPD		BIT(5)
-+#define DPTX_ANA_PREPLL_DSMPD		BIT(4)
-+#define DPTX_ANA_PREPLL_PCLK_NORMAL	BIT(1)
-+#define DPTX_ANA_PREPLL_PD		BIT(0)
-+
-+#define DPTX_ANA_PREPLL_DIV		0x0194
-+#define DPTX_ANA_PREPLL_PRECLK_DIVM	GENMASK(17, 16)
-+#define DPTX_ANA_PREPLL_PRECLK_DIVAUX	GENMASK(12, 8)
-+
-+#define DPTX_ANA_PREPLL_CTRL		0x0198
-+#define DPTX_ANA_PREPLL_PCLKDIV5_EN	BIT(31)
-+#define DPTX_ANA_PREPLL_PCLK_DIVAUX	GENMASK(28, 24)
-+#define DPTX_ANA_PREPLL_LOCK_BYPEN	BIT(17)
-+#define DPTX_ANA_PREPLL_HDMI_EN		BIT(9)
-+#define DPTX_ANA_PREPLL_DP_EN		BIT(8)
-+
-+#define DPTX_ANA_PREPLL_FRAC		0x019c
-+#define DPTX_ANA_PREPLL_FRAC2_LBIT	GENMASK(23, 16)
-+#define DPTX_ANA_PREPLL_FRAC2_MBIT	GENMASK(15, 8)
-+#define DPTX_ANA_PREPLL_FRAC2_HBIT	GENMASK(7, 0)
-+
-+#define DPTX_ANA_TX_CTRL		0x01a0
-+#define DPTX_ANA_MPLL_CLKDIV_16M	GENMASK(13, 8)
-+
-+#define DPTX_ANA_TX_ENABLE		0x01a4
-+#define DPTX_ANA_TX_ISEL_DRV_D3		GENMASK(31, 28)
-+#define DPTX_ANA_TX_ISEL_DRV_D2		GENMASK(27, 24)
-+#define DPTX_ANA_TX_EN_LDO_D3		BIT(11)
-+#define DPTX_ANA_TX_EN_LDO_D2		BIT(10)
-+#define DPTX_ANA_TX_EN_LDO_D1		BIT(9)
-+#define DPTX_ANA_TX_EN_LDO_D0		BIT(8)
-+#define DPTX_ANA_TX_EN_DRV_D3		BIT(3)
-+#define DPTX_ANA_TX_EN_DRV_D2		BIT(2)
-+#define DPTX_ANA_TX_EN_DRV_D1		BIT(1)
-+#define DPTX_ANA_TX_EN_DRV_D0		BIT(0)
-+
-+#define DPTX_ANA_TX_CTRL1		0x01a8
-+#define DPTX_ANA_TX_MAINSEL_D2		GENMASK(28, 24)
-+#define DPTX_ANA_TX_MAINSEL_D3		GENMASK(20, 16)
-+#define DPTX_ANA_TX_ISEL_DRV_D1		GENMASK(7, 4)
-+#define DPTX_ANA_TX_ISEL_DRV_D0		GENMASK(3, 0)
-+
-+#define DPTX_ANA_TX_CTRL2		0x01ac
-+#define DPTX_ANA_TX_POSTSEL_D1		GENMASK(31, 28)
-+#define DPTX_ANA_TX_POSTSEL_D0		GENMASK(27, 24)
-+#define DPTX_ANA_TX_POSTSEL_D3		GENMASK(23, 20)
-+#define DPTX_ANA_TX_POSTSEL_D2		GENMASK(19, 16)
-+#define DPTX_ANA_TX_MAINSEL_D0		GENMASK(12, 8)
-+#define DPTX_ANA_TX_MAINSEL_D1		GENMASK(4, 0)
-+
-+#define DPTX_ANA_TX_CTRL3		0x01b0
-+#define DPTX_ANA_TX_EN_P2S_D3		BIT(31)
-+#define DPTX_ANA_TX_EN_P2S_D2		BIT(30)
-+#define DPTX_ANA_TX_EN_P2S_D1		BIT(29)
-+#define DPTX_ANA_TX_EN_P2S_D0		BIT(28)
-+#define DPTX_ANA_TX_MODE_D3		BIT(27)
-+#define DPTX_ANA_TX_MODE_D2		BIT(26)
-+#define DPTX_ANA_TX_MODE_D1		BIT(25)
-+#define DPTX_ANA_TX_MODE_D0		BIT(24)
-+#define DPTX_ANA_TX_PRESEL_D1		GENMASK(14, 12)
-+#define DPTX_ANA_TX_PRESEL_D0		GENMASK(10, 8)
-+#define DPTX_ANA_TX_PRESEL_D3		GENMASK(6, 4)
-+#define DPTX_ANA_TX_PRESEL_D2		GENMASK(2, 0)
-+
-+#define DPTX_ANA_TX_CTRL6		0x01bc
-+#define DPTX_ANA_BG_EN			BIT(2)
-+
-+#define DPTX_ANA_TX_CTRL7		0x01c0
-+#define DPTX_ANA_BG_EN_RCAL		BIT(27)
-+#define DPTX_ANA_BG_RCAL_SEL		GENMASK(26, 25)
-+#define DPTX_ANA_RTCAL_FREQDIV_LBIT	GENMASK(23, 16)
-+#define DPTX_ANA_RTCAL_BYPASS		BIT(15)
-+#define DPTX_ANA_RTCAL_FREQDIV_HBIT	GENMASK(14, 8)
-+
-+#define DPTX_ANA_TX_CTRL8		0x01c4
-+#define DPTX_ANA_TX_RTM_D3		GENMASK(29, 24)
-+#define DPTX_ANA_TX_RTM_D2		GENMASK(21, 16)
-+#define DPTX_ANA_TX_RTM_D1		GENMASK(13, 8)
-+#define DPTX_ANA_TX_RTM_D0		GENMASK(5, 0)
-+
-+#define DPTX_ANA_TX_AUX_CTRL		0x01d0
-+#define DPTX_ANA_TX_AUX_RX_VSEL		GENMASK(13, 12)
-+
-+#define DPTX_ANA_LANE_EMPH		0x01dc
-+#define DPTX_ANA_TX_POSTSEL_PRE_D3	GENMASK(23, 20)
-+#define DPTX_ANA_TX_POSTSEL_PRE_D2	GENMASK(19, 16)
-+#define DPTX_ANA_TX_POSTSEL_PRE_D1	GENMASK(15, 12)
-+#define DPTX_ANA_TX_POSTSEL_PRE_D0	GENMASK(11, 8)
-+#define DPTX_ANA_TX_MODE_DE_D3		BIT(7)
-+#define DPTX_ANA_TX_MODE_DE_D2		BIT(6)
-+#define DPTX_ANA_TX_MODE_DE_D1		BIT(5)
-+#define DPTX_ANA_TX_MODE_DE_D0		BIT(4)
-+#define DPTX_ANA_TX_MODE_PRE_D3		BIT(3)
-+#define DPTX_ANA_TX_MODE_PRE_D2		BIT(2)
-+#define DPTX_ANA_TX_MODE_PRE_D1		BIT(1)
-+#define DPTX_ANA_TX_MODE_PRE_D0		BIT(0)
-+
-+/* PRECLK_DIVM register value -> divide factor */
-+static const u8 k3_inno_dp_divm_factors[] = { 1, 2, 3, 5 };
-+
-+/* The MPLL settings are only valid for this reference rate */
-+#define DPTX_REF_CLK_HZ			(24 * HZ_PER_MHZ)
-+
-+#define DPTX_VCO_MIN_KHZ		1000000
-+#define DPTX_VCO_MAX_KHZ		3000000
-+/* fbdiv is 12 bits (FBDIV2_HBIT:FBDIV2_LBIT), frac is 24. */
-+#define DPTX_PLL_FBDIV_MAX		(BIT(12) - 1)
-+#define DPTX_PLL_FRAC_MOD		BIT(24)
-+#define DPTX_PLL_ERR_TOLERANCE		10
-+
-+struct k3_inno_dp_phy {
-+	struct device	*dev;
-+	struct regmap	*regmap;
-+	struct phy	*phy;
-+	u8		lanes;		/* tracks last set_lanes */
-+
-+	struct clk_hw	pxclk_hw;	/* the PREPLL's pixel clock */
-+	unsigned long	pxclk_rate;	/* last programmed PREPLL rate */
-+	u32		ref_clk_khz;	/* PLL reference */
-+};
-+
-+static int k3_inno_dp_phy_wait_mpll_lock(struct k3_inno_dp_phy *p)
-+{
-+	u32 val;
-+
-+	return regmap_read_poll_timeout(p->regmap, DPTX_ANA_MPLL, val,
-+					val & DPTX_ANA_MPLL_LOCKED,
-+					2000, 10 * 1000);
-+}
-+
-+static int k3_inno_dp_phy_power_on(struct phy *phy)
-+{
-+	struct k3_inno_dp_phy *p = phy_get_drvdata(phy);
-+	u32 lane_en;
-+	u32 val;
-+	int ret;
-+
-+	/* One transmit enable bit per lane; all four until a count is set. */
-+	lane_en = GENMASK((p->lanes ?: 4) - 1, 0);
-+
-+	ret = regmap_write_bits(p->regmap, DPTX_ANA_MPLL, DPTX_ANA_MPLL_PD, 0);
-+	if (ret)
-+		return ret;
-+
-+	/* The pixel PLL may only be started once the MPLL has locked. */
-+	ret = k3_inno_dp_phy_wait_mpll_lock(p);
-+	if (ret) {
-+		dev_err(p->dev,
-+			"DP PHY core PLL not locked, pixel PLL not started\n");
-+		goto err_power_down;
-+	}
-+
-+	ret = regmap_write_bits(p->regmap, DPTX_ANA_PREPLL,
-+				DPTX_ANA_PREPLL_PD, 0);
-+	if (ret)
-+		return ret;
-+	usleep_range(2000, 4000);
-+
-+	ret = regmap_write_bits(p->regmap, DPTX_PHY_CTRL,
-+				DPTX_PHY_CTRL_XMIT_EN,
-+				FIELD_PREP(DPTX_PHY_CTRL_XMIT_EN, lane_en));
-+	if (ret)
-+		goto err_power_down;
-+	usleep_range(2000, 4000);
-+
-+	ret = k3_inno_dp_phy_wait_mpll_lock(p);
-+	if (ret) {
-+		dev_err(p->dev, "DP PHY core PLL lock timed out\n");
-+		goto err_power_down;
-+	}
-+
-+	ret = regmap_read_poll_timeout(p->regmap, DPTX_ANA_PREPLL, val,
-+				       val & DPTX_ANA_PREPLL_LOCKED,
-+				       2000, 10 * 1000);
-+	if (ret) {
-+		dev_err(p->dev, "DP PHY pixel PLL lock timed out\n");
-+		goto err_power_down;
-+	}
-+
-+	return 0;
-+
-+	/*
-+	 * The PHY core does not call power_off after a failed power_on, so
-+	 * park what power_off parks. Not the MPLL: see power_off.
-+	 */
-+err_power_down:
-+	regmap_write_bits(p->regmap, DPTX_PHY_CTRL, DPTX_PHY_CTRL_XMIT_EN, 0);
-+	regmap_write_bits(p->regmap, DPTX_ANA_PREPLL, DPTX_ANA_PREPLL_PD,
-+			  DPTX_ANA_PREPLL_PD);
-+	return ret;
-+}
++#ifndef _SPACEMIT_DPU_IDS_H_
++#define _SPACEMIT_DPU_IDS_H_
 +
 +/*
-+ * Asymmetric with power_on on purpose: the MPLL stays up because it also
-+ * feeds the 16 MHz AUX reference (DPTX_ANA_MPLL_CLKDIV_16M), and AUX must
-+ * keep working while the link is down (EDID, DPCD, panel detection).
++ * Saturn online compositor ids. Both K3 DPU instances are wired as COMPOSER1,
++ * which selects the composer registers, the scene control block and the
++ * composer's command-list enable and CFG_RDY bits.
 + */
-+static int k3_inno_dp_phy_power_off(struct phy *phy)
-+{
-+	struct k3_inno_dp_phy *p = phy_get_drvdata(phy);
-+
-+	regmap_write_bits(p->regmap, DPTX_PHY_CTRL, DPTX_PHY_CTRL_XMIT_EN, 0);
-+	usleep_range(2000, 4000);
-+
-+	regmap_write_bits(p->regmap, DPTX_ANA_PREPLL, DPTX_ANA_PREPLL_PD,
-+			  DPTX_ANA_PREPLL_PD);
-+	usleep_range(2000, 4000);
-+
-+	return 0;
-+}
-+
-+/* Bandgap and lane supplies back on after exit. */
-+static int k3_inno_dp_phy_init(struct phy *phy)
-+{
-+	struct k3_inno_dp_phy *p = phy_get_drvdata(phy);
-+	struct regmap *rm = p->regmap;
-+	int ret;
-+
-+	ret = regmap_set_bits(rm, DPTX_ANA_TX_CTRL6, DPTX_ANA_BG_EN);
-+	if (ret)
-+		return ret;
-+
-+	ret = regmap_set_bits(rm, DPTX_ANA_TX_ENABLE,
-+			      DPTX_ANA_TX_EN_LDO_D3 | DPTX_ANA_TX_EN_LDO_D2 |
-+			      DPTX_ANA_TX_EN_LDO_D1 | DPTX_ANA_TX_EN_LDO_D0 |
-+			      DPTX_ANA_TX_EN_DRV_D3 | DPTX_ANA_TX_EN_DRV_D2 |
-+			      DPTX_ANA_TX_EN_DRV_D1 | DPTX_ANA_TX_EN_DRV_D0);
-+	if (ret)
-+		return ret;
-+
-+	return regmap_set_bits(rm, DPTX_ANA_TX_CTRL3,
-+			       DPTX_ANA_TX_EN_P2S_D3 | DPTX_ANA_TX_EN_P2S_D2 |
-+			       DPTX_ANA_TX_EN_P2S_D1 | DPTX_ANA_TX_EN_P2S_D0);
-+}
-+
-+static int k3_inno_dp_phy_exit(struct phy *phy)
-+{
-+	struct k3_inno_dp_phy *p = phy_get_drvdata(phy);
-+	struct regmap *rm = p->regmap;
-+
-+	regmap_write_bits(rm, DPTX_PHY_CTRL, DPTX_PHY_CTRL_XMIT_EN, 0);
-+
-+	regmap_write_bits(rm, DPTX_ANA_TX_ENABLE, DPTX_ANA_TX_EN_LDO_D0,
-+			  FIELD_PREP(DPTX_ANA_TX_EN_LDO_D0, 0));
-+	regmap_write_bits(rm, DPTX_ANA_TX_ENABLE, DPTX_ANA_TX_EN_LDO_D1,
-+			  FIELD_PREP(DPTX_ANA_TX_EN_LDO_D1, 0));
-+	regmap_write_bits(rm, DPTX_ANA_TX_ENABLE, DPTX_ANA_TX_EN_LDO_D2,
-+			  FIELD_PREP(DPTX_ANA_TX_EN_LDO_D2, 0));
-+	regmap_write_bits(rm, DPTX_ANA_TX_ENABLE, DPTX_ANA_TX_EN_LDO_D3,
-+			  FIELD_PREP(DPTX_ANA_TX_EN_LDO_D3, 0));
-+
-+	regmap_write_bits(rm, DPTX_ANA_TX_ENABLE, DPTX_ANA_TX_EN_DRV_D0,
-+			  FIELD_PREP(DPTX_ANA_TX_EN_DRV_D0, 0));
-+	regmap_write_bits(rm, DPTX_ANA_TX_ENABLE, DPTX_ANA_TX_EN_DRV_D1,
-+			  FIELD_PREP(DPTX_ANA_TX_EN_DRV_D1, 0));
-+	regmap_write_bits(rm, DPTX_ANA_TX_ENABLE, DPTX_ANA_TX_EN_DRV_D2,
-+			  FIELD_PREP(DPTX_ANA_TX_EN_DRV_D2, 0));
-+	regmap_write_bits(rm, DPTX_ANA_TX_ENABLE, DPTX_ANA_TX_EN_DRV_D3,
-+			  FIELD_PREP(DPTX_ANA_TX_EN_DRV_D3, 0));
-+
-+	regmap_write_bits(rm, DPTX_ANA_TX_CTRL3, DPTX_ANA_TX_EN_P2S_D0,
-+			  FIELD_PREP(DPTX_ANA_TX_EN_P2S_D0, 0));
-+	regmap_write_bits(rm, DPTX_ANA_TX_CTRL3, DPTX_ANA_TX_EN_P2S_D1,
-+			  FIELD_PREP(DPTX_ANA_TX_EN_P2S_D1, 0));
-+	regmap_write_bits(rm, DPTX_ANA_TX_CTRL3, DPTX_ANA_TX_EN_P2S_D2,
-+			  FIELD_PREP(DPTX_ANA_TX_EN_P2S_D2, 0));
-+	regmap_write_bits(rm, DPTX_ANA_TX_CTRL3, DPTX_ANA_TX_EN_P2S_D3,
-+			  FIELD_PREP(DPTX_ANA_TX_EN_P2S_D3, 0));
-+
-+	regmap_write_bits(rm, DPTX_ANA_TX_CTRL6, DPTX_ANA_BG_EN,
-+			  FIELD_PREP(DPTX_ANA_BG_EN, 0));
-+	regmap_write_bits(rm, DPTX_ANA_TX_CTRL7, DPTX_ANA_BG_EN_RCAL,
-+			  FIELD_PREP(DPTX_ANA_BG_EN_RCAL, 0));
-+
-+	regmap_write_bits(rm, DPTX_ANA_MPLL, DPTX_ANA_MPLL_PD,
-+			  DPTX_ANA_MPLL_PD);
-+	regmap_write_bits(rm, DPTX_ANA_PREPLL, DPTX_ANA_PREPLL_PD,
-+			  DPTX_ANA_PREPLL_PD);
-+
-+	return 0;
-+}
-+
-+/* Lanes off and both PLLs down, for the controller to reset the block. */
-+static int k3_inno_dp_phy_reset(struct phy *phy)
-+{
-+	struct k3_inno_dp_phy *p = phy_get_drvdata(phy);
-+	struct regmap *rm = p->regmap;
-+
-+	regmap_write_bits(rm, DPTX_PHY_CTRL, DPTX_PHY_CTRL_XMIT_EN, 0);
-+	usleep_range(2000, 4000);
-+
-+	regmap_write_bits(rm, DPTX_ANA_MPLL, DPTX_ANA_MPLL_PD,
-+			  DPTX_ANA_MPLL_PD);
-+	regmap_write_bits(rm, DPTX_ANA_PREPLL, DPTX_ANA_PREPLL_PD,
-+			  DPTX_ANA_PREPLL_PD);
-+	usleep_range(2000, 4000);
-+
-+	return 0;
-+}
-+
-+static int k3_inno_dp_phy_set_lanes(struct k3_inno_dp_phy *p, u8 lanes)
-+{
-+	u32 val;
-+	int ret;
-+
-+	switch (lanes) {
-+	case 1:
-+		val = 0;
-+		break;
-+	case 2:
-+		val = 1;
-+		break;
-+	case 4:
-+		val = 2;
-+		break;
-+	default:
-+		return -EINVAL;
-+	}
-+
-+	ret = regmap_write_bits(p->regmap, DPTX_PHY_CTRL,
-+				DPTX_PHY_CTRL_NUM_LANES,
-+				FIELD_PREP(DPTX_PHY_CTRL_NUM_LANES, val));
-+	if (ret)
-+		return ret;
-+
-+	p->lanes = lanes;
-+	return 0;
-+}
-+
-+struct k3_inno_dp_mpll_cfg {
-+	unsigned int link_rate;		/* Mbps per lane */
-+	u8 prediv;
-+	u16 fbdiv;
-+	u32 frac;
-+	u8 postdiv;
-+	u8 postdiv_en;
-+	u8 frac_pd;
-+	u8 vcoclk_div8_en;
-+	u8 clk_16mdiv;
-+};
-+
-+static const struct k3_inno_dp_mpll_cfg k3_inno_dp_mpll_cfgs[] = {
-+	{
-+		.link_rate	= 1620,
-+		.prediv		= 0x02,
-+		.fbdiv		= 0x87,
-+		.frac		= 0,
-+		.postdiv	= 0,
-+		.postdiv_en	= 1,
-+		.frac_pd	= 0x3,
-+		.vcoclk_div8_en	= 1,
-+		.clk_16mdiv	= 12,
-+	}, {
-+		.link_rate	= 2700,
-+		.prediv		= 0x02,
-+		.fbdiv		= 0xe1,
-+		.frac		= 0,
-+		.postdiv	= 0,
-+		.postdiv_en	= 1,
-+		.frac_pd	= 0x3,
-+		.vcoclk_div8_en	= 1,
-+		.clk_16mdiv	= 21,
-+	}, {
-+		.link_rate	= 5400,
-+		.prediv		= 0x02,
-+		.fbdiv		= 0xe1,
-+		.frac		= 0,
-+		.postdiv	= 0,
-+		.postdiv_en	= 0,
-+		.frac_pd	= 0x3,
-+		.vcoclk_div8_en	= 0,
-+		.clk_16mdiv	= 42,
-+	},
-+};
-+
-+static void k3_inno_dp_phy_program_mpll(struct k3_inno_dp_phy *p,
-+					const struct k3_inno_dp_mpll_cfg *cfg)
-+{
-+	struct regmap *rm = p->regmap;
-+
-+	/*
-+	 * Shared with an unwired HDMI path: select DP first, otherwise the
-+	 * PLLs still lock but nothing reaches the lanes and AUX times out.
-+	 */
-+	regmap_write_bits(rm, DPTX_ANA_PREPLL_CTRL, DPTX_ANA_PREPLL_DP_EN,
-+			  DPTX_ANA_PREPLL_DP_EN);
-+	regmap_write_bits(rm, DPTX_ANA_PREPLL_CTRL, DPTX_ANA_PREPLL_HDMI_EN, 0);
-+
-+	regmap_write_bits(rm, DPTX_ANA_MPLL, DPTX_ANA_MPLL_PD,
-+			  FIELD_PREP(DPTX_ANA_MPLL_PD, 1));
-+	usleep_range(2000, 4000);
-+
-+	regmap_write_bits(rm, DPTX_ANA_MPLL, DPTX_ANA_MPLL_PREDIV,
-+			  FIELD_PREP(DPTX_ANA_MPLL_PREDIV, cfg->prediv));
-+	regmap_write_bits(rm, DPTX_ANA_MPLL, DPTX_ANA_MPLL_FBDIV_LBIT,
-+			  FIELD_PREP(DPTX_ANA_MPLL_FBDIV_LBIT, cfg->fbdiv & 0xff));
-+	regmap_write_bits(rm, DPTX_ANA_MPLL, DPTX_ANA_MPLL_FBDIV_HBIT,
-+			  FIELD_PREP(DPTX_ANA_MPLL_FBDIV_HBIT, (cfg->fbdiv >> 8) & 0xf));
-+	regmap_write_bits(rm, DPTX_ANA_MPLL, DPTX_ANA_MPLL_DACPD,
-+			  FIELD_PREP(DPTX_ANA_MPLL_DACPD, (cfg->frac_pd >> 1) & 0x1));
-+	regmap_write_bits(rm, DPTX_ANA_MPLL, DPTX_ANA_MPLL_DSMPD,
-+			  FIELD_PREP(DPTX_ANA_MPLL_DSMPD, cfg->frac_pd & 0x1));
-+
-+	regmap_write_bits(rm, DPTX_ANA_MPLL_FRAC, DPTX_ANA_MPLL_FRAC_LBIT,
-+			  FIELD_PREP(DPTX_ANA_MPLL_FRAC_LBIT, cfg->frac & 0xff));
-+	regmap_write_bits(rm, DPTX_ANA_MPLL_FRAC, DPTX_ANA_MPLL_FRAC_MBIT,
-+			  FIELD_PREP(DPTX_ANA_MPLL_FRAC_MBIT, (cfg->frac >> 8) & 0xff));
-+	regmap_write_bits(rm, DPTX_ANA_MPLL_FRAC, DPTX_ANA_MPLL_FRAC_HBIT,
-+			  FIELD_PREP(DPTX_ANA_MPLL_FRAC_HBIT, (cfg->frac >> 16) & 0xff));
-+
-+	regmap_write_bits(rm, DPTX_ANA_MPLL_DIV, DPTX_ANA_MPLL_POSTDIV,
-+			  FIELD_PREP(DPTX_ANA_MPLL_POSTDIV, cfg->postdiv));
-+	regmap_write_bits(rm, DPTX_ANA_MPLL_DIV, DPTX_ANA_MPLL_POSTDIVEN,
-+			  FIELD_PREP(DPTX_ANA_MPLL_POSTDIVEN, cfg->postdiv_en));
-+	regmap_write_bits(rm, DPTX_ANA_MPLL_DIV, DPTX_ANA_MPLL_VCOCLK_DIV8_EN,
-+			  FIELD_PREP(DPTX_ANA_MPLL_VCOCLK_DIV8_EN, cfg->vcoclk_div8_en));
-+
-+	regmap_write_bits(rm, DPTX_ANA_TX_CTRL, DPTX_ANA_MPLL_CLKDIV_16M,
-+			  FIELD_PREP(DPTX_ANA_MPLL_CLKDIV_16M, cfg->clk_16mdiv));
-+
-+	regmap_write_bits(rm, DPTX_ANA_PREPLL_CTRL, DPTX_ANA_PREPLL_LOCK_BYPEN,
-+			  FIELD_PREP(DPTX_ANA_PREPLL_LOCK_BYPEN, 1));
-+
-+	regmap_write_bits(rm, DPTX_ANA_MPLL, DPTX_ANA_MPLL_PD,
-+			  FIELD_PREP(DPTX_ANA_MPLL_PD, 0));
-+	usleep_range(2000, 4000);
-+}
-+
-+static int k3_inno_dp_phy_set_rate(struct k3_inno_dp_phy *p,
-+				   unsigned int link_rate)
-+{
-+	u32 sel;
-+
-+	/* The table is indexed by the rate select value. */
-+	for (sel = 0; sel < ARRAY_SIZE(k3_inno_dp_mpll_cfgs); sel++) {
-+		if (k3_inno_dp_mpll_cfgs[sel].link_rate == link_rate)
-+			break;
-+	}
-+	if (sel == ARRAY_SIZE(k3_inno_dp_mpll_cfgs))
-+		return -EINVAL;
-+
-+	k3_inno_dp_phy_program_mpll(p, &k3_inno_dp_mpll_cfgs[sel]);
-+
-+	return regmap_write_bits(p->regmap, DPTX_PHY_CTRL,
-+				 DPTX_PHY_CTRL_RATE,
-+				 FIELD_PREP(DPTX_PHY_CTRL_RATE, sel));
-+}
-+
-+static int k3_inno_dp_phy_set_voltages(struct k3_inno_dp_phy *p,
-+				       struct phy_configure_opts_dp *opts)
-+{
-+	u8 lane;
-+	int ret;
-+
-+	for (lane = 0; lane < opts->lanes; lane++) {
-+		unsigned int shift = lane * DPTX_PHY_LANE_BITS_PER;
-+		u32 mask = (DPTX_PHY_LANE_VSWING | DPTX_PHY_LANE_PREEMP) << shift;
-+		u32 val = (FIELD_PREP(DPTX_PHY_LANE_VSWING, opts->voltage[lane]) |
-+			   FIELD_PREP(DPTX_PHY_LANE_PREEMP, opts->pre[lane])) << shift;
-+
-+		ret = regmap_write_bits(p->regmap, DPTX_PHY_LANE_TRIM, mask,
-+					val);
-+		if (ret)
-+			return ret;
-+	}
-+
-+	return 0;
-+}
-+
-+static int k3_inno_dp_phy_configure(struct phy *phy,
-+				    union phy_configure_opts *opts)
-+{
-+	struct k3_inno_dp_phy *p = phy_get_drvdata(phy);
-+	int ret;
-+
-+	if (opts->dp.set_lanes) {
-+		ret = k3_inno_dp_phy_set_lanes(p, opts->dp.lanes);
-+		if (ret)
-+			return ret;
-+	}
-+
-+	if (opts->dp.set_rate) {
-+		ret = k3_inno_dp_phy_set_rate(p, opts->dp.link_rate);
-+		if (ret)
-+			return ret;
-+	}
-+
-+	if (opts->dp.set_voltages) {
-+		ret = k3_inno_dp_phy_set_voltages(p, &opts->dp);
-+		if (ret)
-+			return ret;
-+	}
-+
-+	return 0;
-+}
-+
-+/* Static transmitter settings, applied after power_on. */
-+static int k3_inno_dp_phy_calibrate(struct phy *phy)
-+{
-+	struct k3_inno_dp_phy *p = phy_get_drvdata(phy);
-+	struct regmap *rm = p->regmap;
-+	u32 m_isel = 0x5, m_mainsel = 0x19;
-+	u32 m_pre = 0x0, m_post = 0x2;
-+	u32 tx_mode = 0x1, tx_pre = 0x0;
-+	u32 clk_div = p->ref_clk_khz / 100;
-+
-+	regmap_write_bits(rm, DPTX_ANA_TX_CTRL3, DPTX_ANA_TX_MODE_D0,
-+			  FIELD_PREP(DPTX_ANA_TX_MODE_D0, 0));
-+	regmap_write_bits(rm, DPTX_ANA_TX_CTRL3, DPTX_ANA_TX_MODE_D1,
-+			  FIELD_PREP(DPTX_ANA_TX_MODE_D1, 0));
-+	regmap_write_bits(rm, DPTX_ANA_TX_CTRL3, DPTX_ANA_TX_MODE_D2,
-+			  FIELD_PREP(DPTX_ANA_TX_MODE_D2, 0));
-+	regmap_write_bits(rm, DPTX_ANA_TX_CTRL3, DPTX_ANA_TX_MODE_D3,
-+			  FIELD_PREP(DPTX_ANA_TX_MODE_D3, 0));
-+	regmap_write_bits(rm, DPTX_ANA_TX_CTRL7, DPTX_ANA_RTCAL_FREQDIV_HBIT,
-+			  FIELD_PREP(DPTX_ANA_RTCAL_FREQDIV_HBIT, (clk_div >> 8) & 0x7f));
-+	regmap_write_bits(rm, DPTX_ANA_TX_CTRL7, DPTX_ANA_RTCAL_BYPASS,
-+			  FIELD_PREP(DPTX_ANA_RTCAL_BYPASS, 1));
-+	regmap_write_bits(rm, DPTX_ANA_TX_CTRL7, DPTX_ANA_RTCAL_FREQDIV_LBIT,
-+			  FIELD_PREP(DPTX_ANA_RTCAL_FREQDIV_LBIT, clk_div & 0xff));
-+	regmap_write_bits(rm, DPTX_ANA_TX_CTRL7, DPTX_ANA_BG_RCAL_SEL,
-+			  FIELD_PREP(DPTX_ANA_BG_RCAL_SEL, 0));
-+
-+	regmap_write_bits(rm, DPTX_ANA_TX_CTRL8, DPTX_ANA_TX_RTM_D3,
-+			  FIELD_PREP(DPTX_ANA_TX_RTM_D3, 0));
-+	regmap_write_bits(rm, DPTX_ANA_TX_CTRL8, DPTX_ANA_TX_RTM_D2,
-+			  FIELD_PREP(DPTX_ANA_TX_RTM_D2, 0));
-+	regmap_write_bits(rm, DPTX_ANA_TX_CTRL8, DPTX_ANA_TX_RTM_D1,
-+			  FIELD_PREP(DPTX_ANA_TX_RTM_D1, 0));
-+	regmap_write_bits(rm, DPTX_ANA_TX_CTRL8, DPTX_ANA_TX_RTM_D0,
-+			  FIELD_PREP(DPTX_ANA_TX_RTM_D0, 0));
-+	regmap_write_bits(rm, DPTX_ANA_TX_CTRL7, DPTX_ANA_RTCAL_BYPASS,
-+			  FIELD_PREP(DPTX_ANA_RTCAL_BYPASS, 1));
-+	regmap_write_bits(rm, DPTX_ANA_TX_CTRL7, DPTX_ANA_RTCAL_BYPASS,
-+			  FIELD_PREP(DPTX_ANA_RTCAL_BYPASS, 0));
-+	msleep(100);
-+
-+	regmap_write_bits(rm, DPTX_ANA_LANE_EMPH, DPTX_ANA_TX_MODE_PRE_D3,
-+			  FIELD_PREP(DPTX_ANA_TX_MODE_PRE_D3, 1));
-+	regmap_write_bits(rm, DPTX_ANA_LANE_EMPH, DPTX_ANA_TX_MODE_PRE_D2,
-+			  FIELD_PREP(DPTX_ANA_TX_MODE_PRE_D2, 1));
-+	regmap_write_bits(rm, DPTX_ANA_LANE_EMPH, DPTX_ANA_TX_MODE_PRE_D1,
-+			  FIELD_PREP(DPTX_ANA_TX_MODE_PRE_D1, 1));
-+	regmap_write_bits(rm, DPTX_ANA_LANE_EMPH, DPTX_ANA_TX_MODE_PRE_D0,
-+			  FIELD_PREP(DPTX_ANA_TX_MODE_PRE_D0, 1));
-+	regmap_write_bits(rm, DPTX_ANA_LANE_EMPH, DPTX_ANA_TX_MODE_DE_D3,
-+			  FIELD_PREP(DPTX_ANA_TX_MODE_DE_D3, 1));
-+	regmap_write_bits(rm, DPTX_ANA_LANE_EMPH, DPTX_ANA_TX_MODE_DE_D2,
-+			  FIELD_PREP(DPTX_ANA_TX_MODE_DE_D2, 1));
-+	regmap_write_bits(rm, DPTX_ANA_LANE_EMPH, DPTX_ANA_TX_MODE_DE_D1,
-+			  FIELD_PREP(DPTX_ANA_TX_MODE_DE_D1, 1));
-+	regmap_write_bits(rm, DPTX_ANA_LANE_EMPH, DPTX_ANA_TX_MODE_DE_D0,
-+			  FIELD_PREP(DPTX_ANA_TX_MODE_DE_D0, 1));
-+	regmap_write_bits(rm, DPTX_ANA_LANE_EMPH, DPTX_ANA_TX_POSTSEL_PRE_D3,
-+			  FIELD_PREP(DPTX_ANA_TX_POSTSEL_PRE_D3, tx_pre));
-+	regmap_write_bits(rm, DPTX_ANA_LANE_EMPH, DPTX_ANA_TX_POSTSEL_PRE_D2,
-+			  FIELD_PREP(DPTX_ANA_TX_POSTSEL_PRE_D2, tx_pre));
-+	regmap_write_bits(rm, DPTX_ANA_LANE_EMPH, DPTX_ANA_TX_POSTSEL_PRE_D1,
-+			  FIELD_PREP(DPTX_ANA_TX_POSTSEL_PRE_D1, tx_pre));
-+	regmap_write_bits(rm, DPTX_ANA_LANE_EMPH, DPTX_ANA_TX_POSTSEL_PRE_D0,
-+			  FIELD_PREP(DPTX_ANA_TX_POSTSEL_PRE_D0, tx_pre));
-+	regmap_write_bits(rm, DPTX_ANA_TX_ENABLE, DPTX_ANA_TX_ISEL_DRV_D3,
-+			  FIELD_PREP(DPTX_ANA_TX_ISEL_DRV_D3, m_isel));
-+	regmap_write_bits(rm, DPTX_ANA_TX_ENABLE, DPTX_ANA_TX_ISEL_DRV_D2,
-+			  FIELD_PREP(DPTX_ANA_TX_ISEL_DRV_D2, m_isel));
-+	regmap_write_bits(rm, DPTX_ANA_TX_CTRL1, DPTX_ANA_TX_MAINSEL_D2,
-+			  FIELD_PREP(DPTX_ANA_TX_MAINSEL_D2, m_mainsel));
-+	regmap_write_bits(rm, DPTX_ANA_TX_CTRL1, DPTX_ANA_TX_MAINSEL_D3,
-+			  FIELD_PREP(DPTX_ANA_TX_MAINSEL_D3, m_mainsel));
-+	regmap_write_bits(rm, DPTX_ANA_TX_CTRL1, DPTX_ANA_TX_ISEL_DRV_D1,
-+			  FIELD_PREP(DPTX_ANA_TX_ISEL_DRV_D1, m_isel));
-+	regmap_write_bits(rm, DPTX_ANA_TX_CTRL1, DPTX_ANA_TX_ISEL_DRV_D0,
-+			  FIELD_PREP(DPTX_ANA_TX_ISEL_DRV_D0, m_isel));
-+	regmap_write_bits(rm, DPTX_ANA_TX_CTRL2, DPTX_ANA_TX_POSTSEL_D1,
-+			  FIELD_PREP(DPTX_ANA_TX_POSTSEL_D1, m_post));
-+	regmap_write_bits(rm, DPTX_ANA_TX_CTRL2, DPTX_ANA_TX_POSTSEL_D0,
-+			  FIELD_PREP(DPTX_ANA_TX_POSTSEL_D0, m_post));
-+	regmap_write_bits(rm, DPTX_ANA_TX_CTRL2, DPTX_ANA_TX_POSTSEL_D3,
-+			  FIELD_PREP(DPTX_ANA_TX_POSTSEL_D3, m_post));
-+	regmap_write_bits(rm, DPTX_ANA_TX_CTRL2, DPTX_ANA_TX_POSTSEL_D2,
-+			  FIELD_PREP(DPTX_ANA_TX_POSTSEL_D2, m_post));
-+	regmap_write_bits(rm, DPTX_ANA_TX_CTRL2, DPTX_ANA_TX_MAINSEL_D0,
-+			  FIELD_PREP(DPTX_ANA_TX_MAINSEL_D0, m_mainsel));
-+	regmap_write_bits(rm, DPTX_ANA_TX_CTRL2, DPTX_ANA_TX_MAINSEL_D1,
-+			  FIELD_PREP(DPTX_ANA_TX_MAINSEL_D1, m_mainsel));
-+	regmap_write_bits(rm, DPTX_ANA_TX_CTRL3, DPTX_ANA_TX_PRESEL_D1,
-+			  FIELD_PREP(DPTX_ANA_TX_PRESEL_D1, m_pre));
-+	regmap_write_bits(rm, DPTX_ANA_TX_CTRL3, DPTX_ANA_TX_PRESEL_D0,
-+			  FIELD_PREP(DPTX_ANA_TX_PRESEL_D0, m_pre));
-+	regmap_write_bits(rm, DPTX_ANA_TX_CTRL3, DPTX_ANA_TX_PRESEL_D3,
-+			  FIELD_PREP(DPTX_ANA_TX_PRESEL_D3, m_pre));
-+	regmap_write_bits(rm, DPTX_ANA_TX_CTRL3, DPTX_ANA_TX_PRESEL_D2,
-+			  FIELD_PREP(DPTX_ANA_TX_PRESEL_D2, m_pre));
-+	regmap_write_bits(rm, DPTX_ANA_TX_CTRL3, DPTX_ANA_TX_MODE_D3,
-+			  FIELD_PREP(DPTX_ANA_TX_MODE_D3, tx_mode));
-+	regmap_write_bits(rm, DPTX_ANA_TX_CTRL3, DPTX_ANA_TX_MODE_D2,
-+			  FIELD_PREP(DPTX_ANA_TX_MODE_D2, tx_mode));
-+	regmap_write_bits(rm, DPTX_ANA_TX_CTRL3, DPTX_ANA_TX_MODE_D1,
-+			  FIELD_PREP(DPTX_ANA_TX_MODE_D1, tx_mode));
-+	regmap_write_bits(rm, DPTX_ANA_TX_CTRL3, DPTX_ANA_TX_MODE_D0,
-+			  FIELD_PREP(DPTX_ANA_TX_MODE_D0, tx_mode));
-+	regmap_write_bits(rm, DPTX_ANA_TX_AUX_CTRL, DPTX_ANA_TX_AUX_RX_VSEL,
-+			  FIELD_PREP(DPTX_ANA_TX_AUX_RX_VSEL, 0x0));
-+
-+	return 0;
-+}
-+
-+static int k3_inno_dp_better_cfg(bool new_valid, bool new_is_int, u8 new_pre, u32 new_vco,
-+				 bool best_valid, bool best_is_int, u8 best_pre, u32 best_vco)
-+{
-+	if (!new_valid)
-+		return 0;
-+	if (!best_valid)
-+		return 1;
-+
-+	if (new_is_int && !best_is_int)
-+		return 1;
-+	if (!new_is_int && best_is_int)
-+		return 0;
-+
-+	if (new_pre < best_pre)
-+		return 1;
-+	if (new_pre > best_pre)
-+		return 0;
-+
-+	if (new_vco > best_vco)
-+		return 1;
-+
-+	return 0;
-+}
-+
-+struct k3_inno_dp_prepll_cfg {
-+	u32 vco_freq_khz;
-+	u8 prediv;
-+	u16 fbdiv;
-+	u32 frac_pd;
-+	u32 frac;
-+	u8 div5_en;
-+	u8 divm;
-+	u8 divaux;
-+	u8 divp;
-+	u32 actual_pclk_khz;
-+	bool valid;
-+};
-+
-+static u32 k3_inno_dp_pll_rate_khz(u8 pre, u16 fb, u32 frac,
-+				   u32 ref_clk_khz, u32 total_div)
-+{
-+	u64 vco_hz;
-+	u64 ref_hz = (u64)ref_clk_khz * 1000;
-+	u64 int_part;
-+	u64 frac_part;
-+
-+	/* Integer part: (Ref * FB) / Pre */
-+	int_part = ref_hz * fb;
-+	int_part += (pre / 2);
-+	do_div(int_part, pre);
-+
-+	/* Fractional part: (Ref * Frac) / (Pre * 2^24) */
-+	frac_part = ref_hz * frac;
-+
-+	frac_part += (pre / 2);
-+	do_div(frac_part, pre);
-+
-+	frac_part += (DPTX_PLL_FRAC_MOD / 2);
-+	do_div(frac_part, DPTX_PLL_FRAC_MOD);
-+
-+	vco_hz = int_part + frac_part;
-+
-+	/* Final Rate = VCO / total_div */
-+	vco_hz += (total_div / 2);
-+	do_div(vco_hz, total_div);
-+
-+	vco_hz += 500;
-+	do_div(vco_hz, 1000);
-+
-+	return (u32)vco_hz;
-+}
-+
-+static int k3_inno_dp_solve_frac(u32 target_vco_khz, u32 ref_clk_khz,
-+				 u8 *best_pre, u16 *best_fb, u32 *best_frac)
-+{
-+	u64 min_err = ~0ULL;
-+	int found = 0;
-+	bool best_is_int = false;
-+	int pre;
-+
-+	for (pre = 1; pre <= FIELD_MAX(DPTX_ANA_PREPLL_PREDIV); pre++) {
-+		u64 ref_clk_hz = (u64)ref_clk_khz * 1000;
-+		u64 target_vco_hz = (u64)target_vco_khz * 1000;
-+
-+		/*
-+		 * Calculate required multiplier: Mult = (TargetVCO * Pre) / Ref
-+		 */
-+		u64 num = target_vco_hz * pre;
-+		u64 den = ref_clk_hz;
-+		u64 remainder;
-+		u64 fb_val;
-+		u64 frac_val;
-+		u64 vco_int, vco_frac;
-+		u64 actual_vco;
-+		u64 diff;
-+		bool current_is_int;
-+
-+		fb_val = num;
-+		remainder = do_div(fb_val, (u32)den);
-+
-+		if (fb_val > DPTX_PLL_FBDIV_MAX)
-+			continue;
-+
-+		/* Frac = (Remainder * 2^24 + Ref/2) / Ref */
-+		frac_val = remainder * DPTX_PLL_FRAC_MOD;
-+		frac_val += (den / 2);
-+		do_div(frac_val, (u32)den);
-+
-+		if (frac_val >= DPTX_PLL_FRAC_MOD)
-+			frac_val = DPTX_PLL_FRAC_MOD - 1;
-+
-+		/* VCO = (Ref * FB / Pre) + (Ref * Frac / (Pre * 2^24)) */
-+		vco_int = ref_clk_hz * fb_val;
-+		do_div(vco_int, pre);
-+		vco_frac = ref_clk_hz * frac_val;
-+		do_div(vco_frac, pre);
-+		do_div(vco_frac, DPTX_PLL_FRAC_MOD);
-+
-+		actual_vco = vco_int + vco_frac;
-+
-+		diff = abs_diff(actual_vco, target_vco_hz);
-+		current_is_int = (frac_val == 0);
-+
-+		if (diff < min_err) {
-+			min_err = diff;
-+			*best_pre = pre;
-+			*best_fb = (u16)fb_val;
-+			*best_frac = (u32)frac_val;
-+			best_is_int = current_is_int;
-+			found = 1;
-+		} else if (diff == min_err) {
-+			if (current_is_int && !best_is_int) {
-+				*best_pre = pre;
-+				*best_fb = (u16)fb_val;
-+				*best_frac = (u32)frac_val;
-+				best_is_int = true;
-+				found = 1;
-+			}
-+		}
-+	}
-+
-+	return found ? 0 : -EINVAL;
-+}
-+
-+/* divaux must be 1 for the DivM path and > 1 for the DivAux path. */
-+static void k3_inno_dp_try_prepll(u32 target_pclk_khz, u32 ref_clk_khz,
-+				  u32 div_total, u8 div5_en, u8 divaux,
-+				  u8 divm, u8 divp,
-+				  struct k3_inno_dp_prepll_cfg *best)
-+{
-+	struct k3_inno_dp_prepll_cfg curr = {0};
-+	u32 target_vco = target_pclk_khz * div_total;
-+	u32 actual_pclk;
-+	u32 frac;
-+	u16 fb;
-+	u8 pre;
-+
-+	if (target_vco < DPTX_VCO_MIN_KHZ || target_vco > DPTX_VCO_MAX_KHZ)
-+		return;
-+
-+	if (k3_inno_dp_solve_frac(target_vco, ref_clk_khz, &pre, &fb, &frac))
-+		return;
-+
-+	actual_pclk = k3_inno_dp_pll_rate_khz(pre, fb, frac, ref_clk_khz,
-+					      div_total);
-+	if (abs_diff(actual_pclk, target_pclk_khz) > DPTX_PLL_ERR_TOLERANCE)
-+		return;
-+
-+	curr.valid = true;
-+	curr.vco_freq_khz = target_vco;
-+	curr.actual_pclk_khz = actual_pclk;
-+	curr.prediv = pre;
-+	curr.fbdiv = fb;
-+	curr.frac = frac;
-+	curr.frac_pd = (frac == 0) ? 3 : 0;
-+	curr.div5_en = div5_en;
-+	curr.divaux = divaux;
-+	curr.divm = divm;
-+	curr.divp = divp;
-+
-+	if (k3_inno_dp_better_cfg(curr.valid, curr.frac == 0, curr.prediv,
-+				  curr.vco_freq_khz, best->valid,
-+				    best->frac == 0, best->prediv,
-+				    best->vco_freq_khz))
-+		*best = curr;
-+}
-+
-+static int k3_inno_dp_solve_prepll(u32 target_pclk_khz, u32 ref_clk_khz,
-+				   struct k3_inno_dp_prepll_cfg *cfg)
-+{
-+	struct k3_inno_dp_prepll_cfg best = {0};
-+	int pclk_div;
-+	int i;
-+
-+	/* Strategy 1: Div5 path (VCO = PCLK * 5) */
-+	k3_inno_dp_try_prepll(target_pclk_khz, ref_clk_khz, 5, 1, 0, 0, 0,
-+			      &best);
-+
-+	for (pclk_div = 1; pclk_div <= FIELD_MAX(DPTX_ANA_PREPLL_PCLK_DIVAUX);
-+	     pclk_div++) {
-+		/* Strategy 2: DivM path */
-+		for (i = 0; i < ARRAY_SIZE(k3_inno_dp_divm_factors); i++)
-+			k3_inno_dp_try_prepll(target_pclk_khz, ref_clk_khz,
-+					      2 * k3_inno_dp_divm_factors[i] * pclk_div, 0, 1,
-+					      i, pclk_div, &best);
-+
-+		/* Strategy 3: DivAux path */
-+		for (i = 2; i <= FIELD_MAX(DPTX_ANA_PREPLL_PRECLK_DIVAUX); i++)
-+			k3_inno_dp_try_prepll(target_pclk_khz, ref_clk_khz,
-+					      2 * i * pclk_div,
-+					      0, i, 0, pclk_div, &best);
-+	}
-+
-+	if (!best.valid)
-+		return -EINVAL;
-+
-+	*cfg = best;
-+	return 0;
-+}
-+
-+static void k3_inno_dp_program_prepll(struct k3_inno_dp_phy *p,
-+				      const struct k3_inno_dp_prepll_cfg *cfg)
-+{
-+	regmap_write_bits(p->regmap, DPTX_ANA_PREPLL, DPTX_ANA_PREPLL_PD,
-+			  FIELD_PREP(DPTX_ANA_PREPLL_PD, 1));
-+	usleep_range(2000, 4000);
-+
-+	regmap_write_bits(p->regmap, DPTX_ANA_PREPLL, DPTX_ANA_PREPLL_PREDIV,
-+			  FIELD_PREP(DPTX_ANA_PREPLL_PREDIV, cfg->prediv));
-+
-+	regmap_write_bits(p->regmap, DPTX_ANA_PREPLL,
-+			  DPTX_ANA_PREPLL_FBDIV2_LBIT,
-+			  FIELD_PREP(DPTX_ANA_PREPLL_FBDIV2_LBIT, cfg->fbdiv & 0xff));
-+	regmap_write_bits(p->regmap, DPTX_ANA_PREPLL,
-+			  DPTX_ANA_PREPLL_FBDIV2_HBIT,
-+			  FIELD_PREP(DPTX_ANA_PREPLL_FBDIV2_HBIT, (cfg->fbdiv >> 8) & 0xf));
-+
-+	regmap_write_bits(p->regmap, DPTX_ANA_PREPLL, DPTX_ANA_PREPLL_DACPD,
-+			  FIELD_PREP(DPTX_ANA_PREPLL_DACPD, (cfg->frac_pd >> 1) & 0x1));
-+	regmap_write_bits(p->regmap, DPTX_ANA_PREPLL, DPTX_ANA_PREPLL_DSMPD,
-+			  FIELD_PREP(DPTX_ANA_PREPLL_DSMPD, cfg->frac_pd & 0x1));
-+
-+	regmap_write_bits(p->regmap, DPTX_ANA_PREPLL_FRAC,
-+			  DPTX_ANA_PREPLL_FRAC2_LBIT,
-+			  FIELD_PREP(DPTX_ANA_PREPLL_FRAC2_LBIT, cfg->frac & 0xff));
-+	regmap_write_bits(p->regmap, DPTX_ANA_PREPLL_FRAC,
-+			  DPTX_ANA_PREPLL_FRAC2_MBIT,
-+			  FIELD_PREP(DPTX_ANA_PREPLL_FRAC2_MBIT, (cfg->frac >> 8) & 0xff));
-+	regmap_write_bits(p->regmap, DPTX_ANA_PREPLL_FRAC,
-+			  DPTX_ANA_PREPLL_FRAC2_HBIT,
-+			  FIELD_PREP(DPTX_ANA_PREPLL_FRAC2_HBIT, (cfg->frac >> 16) & 0xff));
-+
-+	regmap_write_bits(p->regmap, DPTX_ANA_PREPLL_DIV,
-+			  DPTX_ANA_PREPLL_PRECLK_DIVM,
-+			  FIELD_PREP(DPTX_ANA_PREPLL_PRECLK_DIVM, cfg->divm));
-+	regmap_write_bits(p->regmap, DPTX_ANA_PREPLL_DIV,
-+			  DPTX_ANA_PREPLL_PRECLK_DIVAUX,
-+			  FIELD_PREP(DPTX_ANA_PREPLL_PRECLK_DIVAUX, cfg->divaux));
-+
-+	regmap_write_bits(p->regmap, DPTX_ANA_PREPLL_CTRL,
-+			  DPTX_ANA_PREPLL_PCLKDIV5_EN,
-+			  FIELD_PREP(DPTX_ANA_PREPLL_PCLKDIV5_EN, cfg->div5_en));
-+	regmap_write_bits(p->regmap, DPTX_ANA_PREPLL_CTRL,
-+			  DPTX_ANA_PREPLL_PCLK_DIVAUX,
-+			  FIELD_PREP(DPTX_ANA_PREPLL_PCLK_DIVAUX, cfg->divp));
-+
-+	regmap_write_bits(p->regmap, DPTX_ANA_PREPLL,
-+			  DPTX_ANA_PREPLL_PCLK_NORMAL,
-+			  FIELD_PREP(DPTX_ANA_PREPLL_PCLK_NORMAL, 1));
-+	usleep_range(2000, 4000);
-+
-+	/*
-+	 * The pixel PLL may only be started once the MPLL has locked. Leave
-+	 * it parked otherwise: power_on starts it after the MPLL.
-+	 */
-+	if (k3_inno_dp_phy_wait_mpll_lock(p))
-+		return;
-+
-+	regmap_write_bits(p->regmap, DPTX_ANA_PREPLL, DPTX_ANA_PREPLL_PD,
-+			  FIELD_PREP(DPTX_ANA_PREPLL_PD, 0));
-+	usleep_range(2000, 4000);
-+}
-+
-+#define to_k3_inno_dp_phy_clk(_hw) \
-+	container_of(_hw, struct k3_inno_dp_phy, pxclk_hw)
-+
-+static unsigned long k3_inno_dp_pxclk_recalc_rate(struct clk_hw *hw,
-+						  unsigned long parent_rate)
-+{
-+	struct k3_inno_dp_phy *p = to_k3_inno_dp_phy_clk(hw);
-+
-+	return p->pxclk_rate;
-+}
-+
-+static int k3_inno_dp_pxclk_determine_rate(struct clk_hw *hw,
-+					   struct clk_rate_request *req)
-+{
-+	struct k3_inno_dp_phy *p = to_k3_inno_dp_phy_clk(hw);
-+	struct k3_inno_dp_prepll_cfg cfg;
-+	int ret;
-+
-+	ret = k3_inno_dp_solve_prepll(div_u64(req->rate, 1000),
-+				      p->ref_clk_khz, &cfg);
-+	if (ret)
-+		return ret;
-+
-+	req->rate = (unsigned long)cfg.actual_pclk_khz * 1000;
-+
-+	return 0;
-+}
-+
-+static int k3_inno_dp_pxclk_set_rate(struct clk_hw *hw, unsigned long rate,
-+				     unsigned long parent_rate)
-+{
-+	struct k3_inno_dp_phy *p = to_k3_inno_dp_phy_clk(hw);
-+	struct k3_inno_dp_prepll_cfg cfg;
-+	int ret;
-+
-+	ret = k3_inno_dp_solve_prepll(div_u64(rate, 1000), p->ref_clk_khz,
-+				      &cfg);
-+	if (ret) {
-+		dev_err(p->dev, "no PLL setting for %lu Hz\n", rate);
-+		return ret;
-+	}
-+
-+	k3_inno_dp_program_prepll(p, &cfg);
-+	p->pxclk_rate = (unsigned long)cfg.actual_pclk_khz * 1000;
-+
-+	return 0;
-+}
-+
-+/*
-+ * No prepare/enable ops: power_on starts the pixel PLL and power_off parks
-+ * it.
-+ */
-+static const struct clk_ops k3_inno_dp_pxclk_ops = {
-+	.recalc_rate	= k3_inno_dp_pxclk_recalc_rate,
-+	.determine_rate	= k3_inno_dp_pxclk_determine_rate,
-+	.set_rate	= k3_inno_dp_pxclk_set_rate,
-+};
-+
-+/* The PLLs run from the PHY's only clock input */
-+static const struct clk_parent_data k3_inno_dp_pxclk_parent = {
-+	.index = 0,
-+};
-+
-+static const struct phy_ops k3_inno_dp_phy_ops = {
-+	.init		= k3_inno_dp_phy_init,
-+	.exit		= k3_inno_dp_phy_exit,
-+	.power_on	= k3_inno_dp_phy_power_on,
-+	.power_off	= k3_inno_dp_phy_power_off,
-+	.configure	= k3_inno_dp_phy_configure,
-+	.reset		= k3_inno_dp_phy_reset,
-+	.calibrate	= k3_inno_dp_phy_calibrate,
-+	.owner		= THIS_MODULE,
-+};
-+
-+static int k3_inno_dp_phy_probe(struct platform_device *pdev)
-+{
-+	struct device *dev = &pdev->dev;
-+	struct k3_inno_dp_phy *p;
-+	struct phy_provider *provider;
-+	struct clk_init_data init = {};
-+	unsigned long ref_rate;
-+	struct clk *ref;
-+	int ret;
-+
-+	p = devm_kzalloc_obj(dev, *p);
-+	if (!p)
-+		return -ENOMEM;
-+
-+	p->dev = dev;
-+
-+	p->regmap = dev_get_regmap(dev->parent, "dp");
-+	if (!p->regmap)
-+		return dev_err_probe(dev, -ENODEV,
-+				     "parent DP regmap not available\n");
-+
-+	p->phy = devm_phy_create(dev, dev->of_node, &k3_inno_dp_phy_ops);
-+	if (IS_ERR(p->phy))
-+		return dev_err_probe(dev, PTR_ERR(p->phy),
-+				     "failed to create DP PHY\n");
-+
-+	phy_set_drvdata(p->phy, p);
-+
-+	/* On while bound: the MPLL stays up for AUX with the link down. */
-+	ref = devm_clk_get_enabled(dev, NULL);
-+	if (IS_ERR(ref))
-+		return dev_err_probe(dev, PTR_ERR(ref),
-+				     "failed to get reference clock\n");
-+
-+	ref_rate = clk_get_rate(ref);
-+	if (ref_rate != DPTX_REF_CLK_HZ)
-+		return dev_err_probe(dev, -EINVAL,
-+				     "unsupported reference clock rate %lu Hz\n",
-+				     ref_rate);
-+
-+	p->ref_clk_khz = ref_rate / HZ_PER_KHZ;
-+
-+	of_property_read_string(dev->of_node, "clock-output-names", &init.name);
-+	if (!init.name)
-+		init.name = dev_name(dev);
-+	init.ops = &k3_inno_dp_pxclk_ops;
-+	init.parent_data = &k3_inno_dp_pxclk_parent;
-+	init.num_parents = 1;
-+	p->pxclk_hw.init = &init;
-+
-+	ret = devm_clk_hw_register(dev, &p->pxclk_hw);
-+	if (ret)
-+		return dev_err_probe(dev, ret,
-+				     "failed to register pixel clock\n");
-+
-+	ret = devm_of_clk_add_hw_provider(dev, of_clk_hw_simple_get,
-+					  &p->pxclk_hw);
-+	if (ret)
-+		return dev_err_probe(dev, ret,
-+				     "failed to add pixel clock provider\n");
-+
-+	/* Providers last: nothing may resolve a half-initialized PHY. */
-+	provider = devm_of_phy_provider_register(dev, of_phy_simple_xlate);
-+	if (IS_ERR(provider))
-+		return dev_err_probe(dev, PTR_ERR(provider),
-+				     "failed to register PHY provider\n");
-+
-+	return 0;
-+}
-+
-+static const struct of_device_id k3_inno_dp_phy_of_match[] = {
-+	{ .compatible = "spacemit,k3-inno-dp-phy" },
-+	{ }
-+};
-+MODULE_DEVICE_TABLE(of, k3_inno_dp_phy_of_match);
-+
-+static struct platform_driver k3_inno_dp_phy_driver = {
-+	.probe = k3_inno_dp_phy_probe,
-+	.driver = {
-+		.name		= "spacemit-k3-inno-dp-phy",
-+		.of_match_table	= k3_inno_dp_phy_of_match,
-+		/* An unbind would leave the parent controller a dead PHY */
-+		.suppress_bind_attrs = true,
-+	},
-+};
-+module_platform_driver(k3_inno_dp_phy_driver);
-+
-+MODULE_DESCRIPTION("SpacemiT K3 Innosilicon DisplayPort PHY driver");
-+MODULE_AUTHOR("Cody Kang <codykang.hk@gmail.com>");
-+MODULE_LICENSE("GPL");
++#define COMPOSER0	0
++#define COMPOSER1	1
++#define COMPOSER2	2
++#define COMPOSER3	3
++
++/* Output-format encoding of the timing generator's user field. */
++#define OUTFMT_RGB121212	0
++#define OUTFMT_RGB101010	1
++#define OUTFMT_RGB888		2
++#define OUTFMT_RGB666		12
++#define OUTFMT_RGB565		13
++
++#endif /* _SPACEMIT_DPU_IDS_H_ */
 
 -- 
 2.43.0
