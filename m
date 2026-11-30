@@ -1,15 +1,13 @@
 From: Alexandre Rapaille <arapaille@atlr-engineering.com>
-Subject: [PATCH v3 0/3] msm8974/wcn36xx: recover Wi-Fi after a WCNSS crash
-Date: Mon, 30 Nov 2026 07:22:23 +0100
-Message-Id: <20261130-wcnss-series-v1-v3-0-d8fb64bd551c@atlr-engineering.com>
+Date: Mon, 30 Nov 2026 07:22:24 +0100
+Subject: [PATCH v3 1/3] ARM: dts: qcom: msm8974: Fix WCNSS wifi interrupt
+ trigger type
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-X-B4-Tracking: v=1; b=H4sIAB8WDWsC/3XNywrCMBAF0F8pWRvJpA+KK/9DXOQxaSOalqRGp
- fTfTdqNIIXZXLj3zEwCeouBnIqZeIw22MGlUB4KonrhOqRWp0w44w0AtPSlXAh0W9EI1Jiq0ZL
- VogRF0mr0aOx7FS/XLYenvKGaMpMbvQ3T4D/rywi5t6+nY1Q0lW45Qg3SnMV09xRdZx2mluuOa
- niQ/CjyH4qzf4onqjSoa2g1KiN3qGVZvp76SyYWAQAA
-X-Change-ID: 20261118-wcnss-series-v1-ff46db05a31c
+Message-Id: <20261130-wcnss-series-v1-v3-1-d8fb64bd551c@atlr-engineering.com>
+References: <20261130-wcnss-series-v1-v3-0-d8fb64bd551c@atlr-engineering.com>
+In-Reply-To: <20261130-wcnss-series-v1-v3-0-d8fb64bd551c@atlr-engineering.com>
 To: Bjorn Andersson <andersson@kernel.org>, 
  Konrad Dybcio <konradybcio@kernel.org>, Abel Vesa <abelvesa@kernel.org>, 
  Rob Herring <robh@kernel.org>, Krzysztof Kozlowski <krzk+dt@kernel.org>, 
@@ -22,63 +20,45 @@ Cc: linux-arm-msm@vger.kernel.org, devicetree@vger.kernel.org,
  Alexandre Rapaille <arapaille@atlr-engineering.com>, stable@vger.kernel.org, 
  Luca Weiss <luca.weiss@fairphone.com>
 X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1796019743; l=2212;
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1796019743; l=1276;
  i=arapaille@atlr-engineering.com; s=20261118; h=from:subject:message-id;
- bh=QpLaJodyu/r4wWB6B7OlQT44jEuB4+XiUFZRQEnD1ss=;
- b=tc97Cbl+HmOkp/DQxw7dmAaur4IExLov1ayvpDzLjQ4+PsXzAZzpkJCijBCq4aH6m/RHK1yGk
- nXcaz4fZ5rZCX2HXR3dAdXKEB8cs/MVs4eQNO9fo/wuhCzerNJUhD+g
+ bh=d0WtMls8EeSPgNg60+WuSIGDIaj3IyLSd50oad8U2u8=;
+ b=+FU33e3B4ubO59WygC6pVuNUk11+Z11nIpk5Np/kFZM8Ce4uhApRSfAjuKxvD+jSx7mRhb2FA
+ ebwUeNEZMevApISVdpsRXDLLF7Aww1uEzOVZ4iqkHG3Xug20C8Yqu12
 X-Developer-Key: i=arapaille@atlr-engineering.com; a=ed25519;
  pk=xskH/sIiNU/aZCeGeBB1TK/AuiG3MXlX0m2wMlbMl08=
 X-Endpoint-Received: by B4 Relay for arapaille@atlr-engineering.com/20261118 with auth_id=1560
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-On msm8974 the wcn36xx re-probe after a WCNSS crash fails on an IRQ type
-mismatch (DT edge, driver level), so wlan0 stays gone until reboot; seen
-on deployed Fairphone 2 gateways.
+wcn36xx requests tx/rx as IRQF_TRIGGER_HIGH, overriding this edge type, so
+the re-probe after a WCNSS restart fails ("type mismatch, failed to map
+hwirq-177") and wlan0 never returns. Use level high like other WCNSS SoCs.
 
-Tested on a Fairphone 2 (6.12.113 plus this series): 10/10 forced WCNSS
-crashes recovered in ~20 s; unpatched, none did. Build-tested on
-next-20261117, dtbs_check unchanged.
-
-Patch 1 is for the qcom tree, 2-3 for ath. Patch 2 needs patch 1 on
-msm8974, or its WCNSS IRQs would turn edge-triggered.
-
+Fixes: c7c0edecfba8 ("ARM: dts: msm8974: Introduce the wcnss remoteproc node")
+Cc: stable@vger.kernel.org
+Reviewed-by: Luca Weiss <luca.weiss@fairphone.com>
+Reviewed-by: Loic Poulain <loic.poulain@oss.qualcomm.com>
 Signed-off-by: Alexandre Rapaille <arapaille@atlr-engineering.com>
 ---
-Changes in v3:
-- Patch 1: kept. Tested Konrad's question on a Fairphone 2 (6.18 with
-  patches 2-3): with the DT left at IRQ_TYPE_EDGE_RISING, 2 of 5 forced
-  WCNSS crashes never recovered (wlan0 re-associated but no data, the
-  DXE interrupts were lost) and one lost 53% of pings; with
-  IRQ_TYPE_LEVEL_HIGH, 12/12 recovered in ~20 s with 0-3% loss.
-- Patch 2: no longer refers to patch 1 as the previous patch, since they
-  go through different trees (Konrad).
-- Link to v2: https://patch.msgid.link/20261120-wcnss-series-v1-v2-0-3fed518decfb@atlr-engineering.com
+ arch/arm/boot/dts/qcom/qcom-msm8974.dtsi | 4 ++--
+ 1 file changed, 2 insertions(+), 2 deletions(-)
 
-Changes in v2:
-- Patch 1: Cc stable; picked up Luca's Reviewed-by
-- Patch 2: explain the failure in the message; drop Fixes: so only
-  patch 1 goes to stable (Loic)
-- Patch 3: say why removing alone is not enough (Loic)
-- Link to v1: https://patch.msgid.link/20261118-wcnss-series-v1-v1-0-a64d82e151bf@atlr-engineering.com
+diff --git a/arch/arm/boot/dts/qcom/qcom-msm8974.dtsi b/arch/arm/boot/dts/qcom/qcom-msm8974.dtsi
+index f300de74c47d..b9666feb8bbb 100644
+--- a/arch/arm/boot/dts/qcom/qcom-msm8974.dtsi
++++ b/arch/arm/boot/dts/qcom/qcom-msm8974.dtsi
+@@ -814,8 +814,8 @@ bluetooth {
+ 					wifi {
+ 						compatible = "qcom,wcnss-wlan";
+ 
+-						interrupts = <GIC_SPI 145 IRQ_TYPE_EDGE_RISING>,
+-							     <GIC_SPI 146 IRQ_TYPE_EDGE_RISING>;
++						interrupts = <GIC_SPI 145 IRQ_TYPE_LEVEL_HIGH>,
++							     <GIC_SPI 146 IRQ_TYPE_LEVEL_HIGH>;
+ 						interrupt-names = "tx", "rx";
+ 
+ 						qcom,smem-states = <&apps_smsm 10>, <&apps_smsm 9>;
 
----
-Alexandre Rapaille (3):
-      ARM: dts: qcom: msm8974: Fix WCNSS wifi interrupt trigger type
-      wifi: wcn36xx: Do not enforce interrupt trigger type
-      wifi: wcn36xx: Stop waiting on a dead firmware during remove
-
- arch/arm/boot/dts/qcom/qcom-msm8974.dtsi   | 4 ++--
- drivers/net/wireless/ath/wcn36xx/dxe.c     | 6 +++---
- drivers/net/wireless/ath/wcn36xx/main.c    | 1 +
- drivers/net/wireless/ath/wcn36xx/smd.c     | 8 ++++++++
- drivers/net/wireless/ath/wcn36xx/wcn36xx.h | 4 ++++
- 5 files changed, 18 insertions(+), 5 deletions(-)
----
-base-commit: 20eef29b7c8465ac98d7dd6d6f2ac07a8d8056ca
-change-id: 20261118-wcnss-series-v1-ff46db05a31c
-
-Best regards,
---  
-Alexandre Rapaille <arapaille@atlr-engineering.com>
+-- 
+2.43.0
 
