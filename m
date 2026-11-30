@@ -1,135 +1,136 @@
-From: Christopher Griffin <christophergriffin05@gmail.com>
-Date: Sun, 29 Nov 2026 22:54:03 -0600
-Subject: [PATCH ath-next] wifi: ath11k: don't send the probe request OUI to
- IPQ6018
+From: Moncef Mechri <moncef.mechri@gmail.com>
+Date: Mon, 30 Nov 2026 02:06:05 -0300
+Subject: [PATCH] ACPI: LPIT: Avoid u64 multiplication overflow in residency
+ counters
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261129-b4-ath11k-ipq6018-prob-req-oui-v1-1-95dd9cb03a7b@gmail.com>
-X-B4-Tracking: v=1; b=H4sIAGoBDWsC/yWNQQ6CMBBFr0Jm7SRMRSxehbigdZTRpC1tISSEu
- 1N1+fLy398gcRROcKs2iLxIEu8K0KkCOw7uxSiPwqBq1RKpDk2DQx6JPihhamvSGKI3GHlCPwv
- q7sqWWJ9Vc4ESCZGfsv4OeihDdLxmuP9Nms2bbf72Yd8P2bhycowAAAA=
-X-Change-ID: 20261129-b4-ath11k-ipq6018-prob-req-oui-897ec1e83245
-To: Jeff Johnson <jjohnson@kernel.org>
-Cc: Baochen Qiang <baochen.qiang@oss.qualcomm.com>, 
- Vasanthakumar Thiagarajan <vasanthakumar.thiagarajan@oss.qualcomm.com>, 
- Jeff Johnson <jeff.johnson@oss.qualcomm.com>, 
- linux-wireless@vger.kernel.org, ath11k@lists.infradead.org, 
- linux-kernel@vger.kernel.org, 
- Christopher Griffin <christophergriffin05@gmail.com>
-X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1796014442; l=4461;
- i=christophergriffin05@gmail.com; s=20261024; h=from:subject:message-id;
- bh=f79M9IB8RX4xODFQepyFMslWviz373zQRLfMdp1I27s=;
- b=YyoSghdYxfB6q7LFN+v4lxhYsjvukeYykxkf0scS0HL2g/q4NNY5408/0FIfM8JqJQ3OkCbfd
- iWDSs12xihkDvm90JAHlGOEXwF4g2qAuwNQw2mj5dzscOeZx/feL3bX
-X-Developer-Key: i=christophergriffin05@gmail.com; a=ed25519;
- pk=oa9tkTNpiGoFWdGvpDHXLSobApmsh9BfrJRJrRJAvWA=
-X-Endpoint-Received: by B4 Relay for christophergriffin05@gmail.com/20261024 with auth_id=1309
+Message-Id: <20261130-acpi-lpit-residency-overflow-v1-1-baa9d8b085ce@gmail.com>
+X-B4-Tracking: v=1; b=H4sIAAAAAAAA/x3MQQqEMAwAwK+EnA3YCrr2K4sHaVMNSFtS0V3Ev
+ wvOA+bCyipc0cGFyodUyQkdmAbQr3NamCSgA7St7Y2xI82+CG1FdlKuEjj5P+WDNW75pN527dg
+ Nn8BDxAawKEf5vf13uu8H5bmC+m4AAAA=
+X-Change-ID: 20261129-acpi-lpit-residency-overflow-62309378de7f
+To: "Rafael J. Wysocki" <rafael@kernel.org>, Len Brown <lenb@kernel.org>
+Cc: linux-acpi@vger.kernel.org, 
+ Srinivas Pandruvada <srinivas.pandruvada@linux.intel.com>, 
+ linux-kernel@vger.kernel.org, Moncef Mechri <moncef.mechri@gmail.com>
+X-Mailer: b4 0.14.3
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1796015167; l=4509;
+ i=moncef.mechri@gmail.com; s=20261130; h=from:subject:message-id;
+ bh=/1ly5peAEJDuqD3JMt8KfYhT4WHsL06ys+TP/PJfR4s=;
+ b=2HSBSAmz3Ii3ioWUAJ+Jt8aeE9xycHHgbVxx0fFUrbSTmDIcAG2nwjmv9g+THpdVXbVoFGEFZ
+ rtwzeXziCwXBIOf5TMfhX90EsL9IMlx9g9z5HRCraB4Hxc5nUCiDxoO
+X-Developer-Key: i=moncef.mechri@gmail.com; a=ed25519;
+ pk=JBiV0QQIDgdWrPavu3mnOMkgdVrKnei/lJ8j9BxANVM=
+X-Endpoint-Received: by B4 Relay for moncef.mechri@gmail.com/20261130 with auth_id=1692
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-IPQ6018 firmware WLAN.HK.2.7.0.1-02409, the build in linux-firmware,
-asserts when an AP vdev is deleted after the chip's other radio was
-started while that vdev existed. Every Wi-Fi reload does both, so with
-this firmware a reload can take the radios down. The q6 reports a
-fatal error in the thread of the radio being torn down, always at
-the same PC, and recovery asserts again:
+lpit_read_residency_counter_us() converts a raw residency counter to
+microseconds as div64_u64(counter * 1000000ULL, frequency). The
+multiplication overflows u64 once the counter exceeds U64_MAX / 1000000,
+about 1.8e13 ticks, so a wide counter can wrap in the conversion long
+before the hardware counter rolls over.
 
-  qcom-wcss-secure-pil cd00000.remoteproc: fatal error received:
-  Thread ID      : 0x00000069  Thread name    : WLAN RT0  Process ID     : 0
-  PC : 0x4acdd5cc
+On a Dell XPS 13 7390 (i7-10710U), the LPIT CPU residency counter is
+MSR 0x632, 64 bits wide, with a counter frequency of 0, so
+lpit_update_residency() uses tsc_khz (1,599,960 kHz at that point). The
+exported low_power_idle_cpu_residency_us therefore wraps after about
+11,529 s (3.2 hours) of total residency. On that laptop, MSR 0x632 read
+36462035739024 while the sysfs file showed 11259838786 us, which is
+exactly ((36462035739024 * 1000000) mod 2^64) / 1599960000. The
+correct value is 22789342070 us. Across a 20,995 s suspend-to-idle the
+sysfs value went up by only 9,464 s, which made the package look as if
+it had been in C10 for less than half of the suspend.
 
-On an Arista W-318 it asserted at 8 of 11 AP teardowns, with the
-board's own board data and with Qualcomm's, and on an Arista C-200 at
-the first one.
+The memory-mapped system residency counter on this laptop is 32 bits
+wide at 9580 Hz, so its conversion cannot overflow there.
 
-It does not happen when the driver leaves out the
-WMI_SCAN_PROB_REQ_OUI command it sends at every radio start. Without
-that command the same firmware went through 17 AP teardowns on the
-W-318 with no assert, 11 of them in the condition above, and with this
-change 10 each on a W-318 and a C-200, 7 of them in that condition.
-WLAN.HK.2.5.0.1-03982 takes the command without trouble.
+Convert whole seconds and the remainder separately. The remainder is
+smaller than the frequency, so mul_u64_u64_div_u64() can scale it
+without overflowing, and its quotient always fits in u64. Applied to
+the full counter instead, that helper would raise #DE on x86-64 when the
+quotient does not fit, which the frequency = 1 fallback in
+lpit_update_residency() could cause. Use the new helper for both the
+FFH and the memory-mapped counters.
 
-The command sets the OUI of probe requests sent from a random address,
-which only a station's scans use. Don't send it to IPQ6018, and don't
-advertise random address scans there.
+The result is now exact whenever it fits in u64. One that does not,
+which takes a frequency below 1 MHz, still wraps modulo 2^64.
 
-The change and this message were written with Claude, an AI coding
-assistant.
+Checked in userspace against an exact 128-bit computation, including
+frequencies up to U64_MAX and 2 million pseudorandom inputs. On the
+same laptop, a test module containing the same helper ran it in kernel
+context on boundary inputs and on the live MSR value, and matched the
+expected u64 results, including the wrap when the quotient exceeded
+U64_MAX. The patched file was compile-tested with W=1 against
+Fedora 7.3.6 x86-64 headers; a kernel with this patch has not been
+booted.
 
-Tested-on: IPQ6018 hw1.0 AHB WLAN.HK.2.7.0.1-02409-QCAHKSWPL_SILICONZ-1
-Signed-off-by: Christopher Griffin <christophergriffin05@gmail.com>
+Fixes: eeb2d80d502a ("ACPI / LPIT: Add Low Power Idle Table (LPIT) support")
+Assisted-by: Claude:claude-opus-5-5
+Assisted-by: Codex:gpt-6.2-sol
+Signed-off-by: Moncef Mechri <moncef.mechri@gmail.com>
 ---
-Found on Arista W-318 and C-200 APs (IPQ6018) running OpenWrt, when
-moving them from WLAN.HK.2.5.0.1-03982 to 2.7.0.1-02409. Tested on
-both boards with Linux 6.18 and ath11k from backports 7.2 carrying the
-same change; the W-318 and C-200 have run it on 02409 since. On
-ath-next the patch is compile-tested only.
+ drivers/acpi/acpi_lpit.c | 20 ++++++++++++++++++--
+ 1 file changed, 18 insertions(+), 2 deletions(-)
 
-A question for Qualcomm: is this assert known, and is it fixed in a
-later IPQ6018 build? If it is, the flag can go once linux-firmware
-carries that build.
----
- drivers/net/wireless/ath/ath11k/core.c | 1 +
- drivers/net/wireless/ath/ath11k/hw.h   | 2 ++
- drivers/net/wireless/ath/ath11k/mac.c  | 6 ++++--
- 3 files changed, 7 insertions(+), 2 deletions(-)
-
-diff --git a/drivers/net/wireless/ath/ath11k/core.c b/drivers/net/wireless/ath/ath11k/core.c
-index 766ae27306f43..0511b559ea201 100644
---- a/drivers/net/wireless/ath/ath11k/core.c
-+++ b/drivers/net/wireless/ath/ath11k/core.c
-@@ -214,6 +214,7 @@ static const struct ath11k_hw_params ath11k_hw_params[] = {
- 		.cfr_support = false,
- 		.cfr_num_stream_bufs = 0,
- 		.cfr_stream_buf_size = 0,
-+		.scan_prob_req_oui_broken = true,
- 	},
- 	{
- 		.name = "qca6390 hw2.0",
-diff --git a/drivers/net/wireless/ath/ath11k/hw.h b/drivers/net/wireless/ath/ath11k/hw.h
-index 4996536fbd14f..f52b3808b494d 100644
---- a/drivers/net/wireless/ath/ath11k/hw.h
-+++ b/drivers/net/wireless/ath/ath11k/hw.h
-@@ -231,6 +231,8 @@ struct ath11k_hw_params {
- 	bool cfr_support;
- 	u32 cfr_num_stream_bufs;
- 	u32 cfr_stream_buf_size;
-+	/* the firmware mishandles WMI_SCAN_PROB_REQ_OUI: don't send it */
-+	bool scan_prob_req_oui_broken;
- };
+diff --git a/drivers/acpi/acpi_lpit.c b/drivers/acpi/acpi_lpit.c
+index b8d98b1b4..cab51d8dd 100644
+--- a/drivers/acpi/acpi_lpit.c
++++ b/drivers/acpi/acpi_lpit.c
+@@ -8,6 +8,7 @@
  
- struct ath11k_hw_ops {
-diff --git a/drivers/net/wireless/ath/ath11k/mac.c b/drivers/net/wireless/ath/ath11k/mac.c
-index 04acd526a3ab9..2c227a155dab7 100644
---- a/drivers/net/wireless/ath/ath11k/mac.c
-+++ b/drivers/net/wireless/ath/ath11k/mac.c
-@@ -6671,7 +6671,8 @@ static int ath11k_mac_op_start(struct ieee80211_hw *hw)
- 		goto err;
+ #include <linux/cpu.h>
+ #include <linux/acpi.h>
++#include <linux/math64.h>
+ #include <asm/msr.h>
+ #include <asm/tsc.h>
+ #include "internal.h"
+@@ -22,6 +23,21 @@ struct lpit_residency_info {
+ static struct lpit_residency_info residency_info_mem;
+ static struct lpit_residency_info residency_info_ffh;
+ 
++/*
++ * Convert a residency counter value to microseconds. Multiplying the full
++ * counter by 1000000 overflows u64 once it exceeds about 1.8e13 ticks
++ * (about 3.2 hours at 1.6 GHz), so convert whole seconds and the
++ * remainder separately. The remainder is below the frequency, so its
++ * scaled quotient is below 1000000 and cannot overflow.
++ */
++static u64 lpit_residency_us(u64 count, u64 frequency)
++{
++	u64 rem, sec;
++
++	sec = div64_u64_rem(count, frequency, &rem);
++	return sec * 1000000ULL + mul_u64_u64_div_u64(rem, 1000000ULL, frequency);
++}
++
+ static int lpit_read_residency_counter_us(u64 *counter, bool io_mem)
+ {
+ 	int err;
+@@ -35,7 +51,7 @@ static int lpit_read_residency_counter_us(u64 *counter, bool io_mem)
+ 		if (error)
+ 			return error;
+ 
+-		*counter = div64_u64(count * 1000000ULL, residency_info_mem.frequency);
++		*counter = lpit_residency_us(count, residency_info_mem.frequency);
+ 		return 0;
  	}
  
--	if (test_bit(WMI_TLV_SERVICE_SPOOF_MAC_SUPPORT, ar->wmi->wmi_ab->svc_map)) {
-+	if (test_bit(WMI_TLV_SERVICE_SPOOF_MAC_SUPPORT, ar->wmi->wmi_ab->svc_map) &&
-+	    !ab->hw_params.scan_prob_req_oui_broken) {
- 		ret = ath11k_wmi_scan_prob_req_oui(ar, ar->mac_addr);
- 		if (ret) {
- 			ath11k_err(ab, "failed to set prob req oui: %i\n", ret);
-@@ -10568,7 +10569,8 @@ static int __ath11k_mac_register(struct ath11k *ar)
+@@ -47,7 +63,7 @@ static int lpit_read_residency_counter_us(u64 *counter, bool io_mem)
  
- 	ar->hw->wiphy->max_ap_assoc_sta = ar->max_num_stations;
- 
--	if (test_bit(WMI_TLV_SERVICE_SPOOF_MAC_SUPPORT, ar->wmi->wmi_ab->svc_map)) {
-+	if (test_bit(WMI_TLV_SERVICE_SPOOF_MAC_SUPPORT, ar->wmi->wmi_ab->svc_map) &&
-+	    !ar->ab->hw_params.scan_prob_req_oui_broken) {
- 		ar->hw->wiphy->features |=
- 			NL80211_FEATURE_SCAN_RANDOM_MAC_ADDR;
+ 		*counter &= mask;
+ 		*counter >>= residency_info_ffh.gaddr.bit_offset;
+-		*counter = div64_u64(*counter * 1000000ULL, residency_info_ffh.frequency);
++		*counter = lpit_residency_us(*counter, residency_info_ffh.frequency);
+ 		return 0;
  	}
+ 
 
 ---
-base-commit: 18d0bedbb5f0538396cb7f763ed9cd1dd69c5b23
-change-id: 20261129-b4-ath11k-ipq6018-prob-req-oui-897ec1e83245
+base-commit: 4f069ab1ec243e6b60dc438772905855c60774e8
+change-id: 20261129-acpi-lpit-residency-overflow-62309378de7f
 
 Best regards,
---  
-Christopher Griffin <christophergriffin05@gmail.com>
+-- 
+Moncef Mechri <moncef.mechri@gmail.com>
 
