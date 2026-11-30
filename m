@@ -1,142 +1,144 @@
-From: Ilia Snezhkov <iasnezhkov@gmail.com>
-To: rafael@kernel.org, daniel.lezcano@kernel.org
-Cc: rui.zhang@intel.com, lukasz.luba@arm.com, linux-pm@vger.kernel.org, 
- phone-devel@vger.kernel.org, linux-kernel@vger.kernel.org
-Subject: [PATCH] thermal: core: drop duplicate CDEV_STATE_UPDATE netlink
- events
-Date: Mon, 30 Nov 2026 15:48:55 +0000
-Message-Id: <20261130154855.95907-1-iasnezhkov@gmail.com>
+From: Gary Guo <gary@garyguo.net>
+Date: Mon, 30 Nov 2026 16:44:47 +0000
+Subject: [PATCH v2] rust: macros: drop underscores from `#[optional]`
+ methods
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
-Content-Transfer-Encoding: 8bit
-X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1796053735; l=4851;
- i=iasnezhkov@gmail.com; s=mindone2026; h=from:subject:message-id;
- bh=U5PQ8WXftCP6fNuFsTpnl0jBQfbBRfXc6q7BviETLxE=;
- b=ovzZJMnxWfHrFGMtKiNFSd5gMUn/YB7X3wMnarYj98qckXg+uFx/U7zIpTTVTwcnJzjMxkyVJ
- UtAChIPnNQCDCwY97Hn1vKZzWoobaiV25uHg5oCQQOH+3QGN2ofIEb8
-X-Developer-Key: i=iasnezhkov@gmail.com; a=ed25519;
- pk=hQgXfiWi4ukk2jh4BHu1vRVhg9BUivo//AFp50AKMag=
-X-Endpoint-Received: by B4 Relay for iasnezhkov@gmail.com/mindone2026 with auth_id=1643
+Content-Transfer-Encoding: 7bit
+Message-Id: <20261130-dev-optional-v2-1-c29e08707002@garyguo.net>
+X-B4-Tracking: v=1; b=H4sIAAAAAAAC/3WOSw6DIBBAr2JYl1Zo6qer3qNxMcBUaSwYQKIx3
+ r1g112+yZs3sxGPTqMn92IjDqP22poE/FQQOYDpkWqVmPCSV4zxiiqM1E4haTDSWwlC8hrLSkq
+ SViaHL70cuWf3Yz+LN8qQG9kQ4JEKB0YOeTRqMy/U4BIuH/ABXXYG7YN16/FTZLn153xklNEWG
+ 3WFpqxVKx49uLWf7dlgIN2+71+AYLi14AAAAA==
+X-Change-ID: 20261126-dev-optional-50abc27e06cc
+To: Arnd Bergmann <arnd@arndb.de>, 
+ Greg Kroah-Hartman <gregkh@linuxfoundation.org>, 
+ Miguel Ojeda <ojeda@kernel.org>, Boqun Feng <boqun@kernel.org>, 
+ =?utf-8?q?Bj=C3=B6rn_Roy_Baron?= <bjorn3_gh@protonmail.com>, 
+ Benno Lossin <lossin@kernel.org>, Andreas Hindborg <a.hindborg@kernel.org>, 
+ Alice Ryhl <aliceryhl@google.com>, Trevor Gross <tmgross@umich.edu>, 
+ Danilo Krummrich <dakr@kernel.org>, 
+ Daniel Almeida <daniel.almeida@collabora.com>, 
+ Tamir Duberstein <tamird@kernel.org>, 
+ Alexandre Courbot <acourbot@nvidia.com>, 
+ =?utf-8?q?Onur_=C3=96zkan?= <work@onurozkan.dev>
+Cc: rust-for-linux@vger.kernel.org, Gary Guo <gary@garyguo.net>
+X-Mailer: b4 0.15.2
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1796057098; l=3988;
+ i=gary@garyguo.net; s=20221204; h=from:subject:message-id;
+ bh=h9CbLO72C485MlEo+R/pDfMd6Wvnpa7Oi7RWiWYIN1w=;
+ b=xr1ZsDs38KyR885W82VZTZL3CDZBHgNAy5m0HXhbeA3dNU5jKyir4umGJizFA2gPnlDCjveNB
+ b8aBHNaSqeVD0IX/5xE/mVqBIexeICJrPpxLeWrkudLTI8iwT0vOM+V
+X-Developer-Key: i=gary@garyguo.net; a=ed25519;
+ pk=vB3uIX95SM4eVrIqo1DWNWKDKD2xzB+yLLLr0yOPYMo=
+X-Endpoint-Received: by B4 Relay for gary@garyguo.net/20221204 with auth_id=11
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-thermal_cdev_set_cur_state() calls thermal_notify_cdev_state_update()
-unconditionally on every governor update even when the cooling device
-target state did not change. Under polling governors such as
-power_allocator, a thermal zone bound to multiple cooling devices
-(for example little CPU, big CPU and GPU) broadcasts identical
-THERMAL_GENL_EVENT_CDEV_STATE_UPDATE netlink messages on every polling
-tick even when each cooling device stays at state 0 or holds a steady
-throttling level.
+In the `vtable` macro, `#[optional]` methods do not have a body, so they
+should not require underscore-prefixing the function parameters just like
+mandatory trait methods. Add `#[allow(unused_variables)]` to make
+underscore unnecessary and drop the prefix from existing users.
 
-On Android devices running Pixel Thermal HAL's ThermalWatcher (which
-logs every received CDEV_STATE_UPDATE event at INFO level), this
-generates ~12 redundant netlink broadcasts per second under warm
-workloads (~25% of total logcat output during sustained benchmarks)
-without representing any actual state transition.
-
-Track the last notified cooling state in struct thermal_cooling_device
-(initialized from the existing get_cur_state() call in
-thermal_cooling_device_add(), invalidated to THERMAL_CSTATE_INVALID on
-sysfs cur_state_store() and thermal_cooling_device_update() under
-cdev->lock), and emit thermal_notify_cdev_state_update() only when the
-state actually changes.
-
-Leave cdev->ops->set_cur_state(), thermal_cooling_device_stats_update(),
-and thermal_debug_cdev_state_update() untouched so drivers that rely on
-periodic set_cur_state() invocations keep their existing behavior and no
-extra per-tick get_cur_state() hardware reads are introduced.
-
-Tested on an MT6789 smartphone (Linux 6.18) with power_allocator across
-a 45C-52C thermal sweep via kprobe on thermal_notify_cdev_state_update():
-102 trace_cdev_update calls over 32 ticks emitted 19 netlink
-notifications (state transitions only) with 0 consecutive duplicates,
-and sysfs cur_state writes invalidated last_state as expected.
-
-Fixes: 55cdf0a283b8 ("thermal: core: Add notifications call in the framework")
-Signed-off-by: Ilia Snezhkov <iasnezhkov@gmail.com>
+Suggested-by: Miguel Ojeda <ojeda@kernel.org>
+Link: https://lore.kernel.org/rust-for-linux/CANiq72neqitKHftQ9UVJaKLkcUdX8uAWLtoE08-G784mqX+H9w@mail.gmail.com/
+Reviewed-by: Alice Ryhl <aliceryhl@google.com>
+Signed-off-by: Gary Guo <gary@garyguo.net>
 ---
-Found and drafted with an AI coding assistant.
+Changes in v2:
+- Also remove prefix from compat_ioctl (Sashiko)
+- Link to v1: https://patch.msgid.link/20261126-dev-optional-v1-1-9e8d3a807d9b@garyguo.net
+---
+ rust/kernel/miscdevice.rs | 32 ++++++++++++++------------------
+ rust/macros/vtable.rs     |  2 ++
+ 2 files changed, 16 insertions(+), 18 deletions(-)
 
- drivers/thermal/thermal_core.c    | 4 ++++
- drivers/thermal/thermal_helpers.c | 8 ++++++--
- drivers/thermal/thermal_sysfs.c   | 1 +
- include/linux/thermal.h           | 1 +
- 4 files changed, 12 insertions(+), 2 deletions(-)
-
-diff --git a/drivers/thermal/thermal_core.c b/drivers/thermal/thermal_core.c
-index e8d4da0..43b592f 100644
---- a/drivers/thermal/thermal_core.c
-+++ b/drivers/thermal/thermal_core.c
-@@ -1040,6 +1040,9 @@ int thermal_cooling_device_add(struct thermal_cooling_device *cdev,
- 	if (ret)
- 		current_state = ULONG_MAX;
+diff --git a/rust/kernel/miscdevice.rs b/rust/kernel/miscdevice.rs
+index 900676ea6bbc..3a672f4ac914 100644
+--- a/rust/kernel/miscdevice.rs
++++ b/rust/kernel/miscdevice.rs
+@@ -179,18 +179,18 @@ fn release(device: Self::File, _file: &File) {
+     /// `vma`.
+     #[optional]
+     fn mmap(
+-        _device: <Self::File as ForeignOwnable>::Borrowed<'_>,
+-        _file: &File,
+-        _vma: &VmaNew,
++        device: <Self::File as ForeignOwnable>::Borrowed<'_>,
++        file: &File,
++        vma: &VmaNew,
+     ) -> Result;
  
-+	cdev->last_state = current_state <= cdev->max_state ?
-+			   current_state : THERMAL_CSTATE_INVALID;
-+
- 	thermal_cooling_device_setup_sysfs(cdev);
+     /// Read from this miscdevice.
+     #[optional]
+-    fn read_iter(_kiocb: Kiocb<'_, Self::File>, _iov: &mut IovIterDest<'_>) -> Result<usize>;
++    fn read_iter(kiocb: Kiocb<'_, Self::File>, iov: &mut IovIterDest<'_>) -> Result<usize>;
  
- 	ret = device_add(&cdev->device);
-@@ -1188,6 +1191,7 @@ void thermal_cooling_device_update(struct thermal_cooling_device *cdev)
- 		return;
+     /// Write to this miscdevice.
+     #[optional]
+-    fn write_iter(_kiocb: Kiocb<'_, Self::File>, _iov: &mut IovIterSource<'_>) -> Result<usize>;
++    fn write_iter(kiocb: Kiocb<'_, Self::File>, iov: &mut IovIterSource<'_>) -> Result<usize>;
  
- 	thermal_cooling_device_stats_reinit(cdev);
-+	cdev->last_state = THERMAL_CSTATE_INVALID;
+     /// Handler for ioctls.
+     ///
+@@ -199,10 +199,10 @@ fn mmap(
+     /// [`kernel::ioctl`]: mod@crate::ioctl
+     #[optional]
+     fn ioctl(
+-        _device: <Self::File as ForeignOwnable>::Borrowed<'_>,
+-        _file: &File,
+-        _cmd: u32,
+-        _arg: usize,
++        device: <Self::File as ForeignOwnable>::Borrowed<'_>,
++        file: &File,
++        cmd: u32,
++        arg: usize,
+     ) -> Result<isize>;
  
- 	list_for_each_entry(ti, &cdev->thermal_instances, cdev_node) {
- 		if (ti->upper == cdev->max_state)
-diff --git a/drivers/thermal/thermal_helpers.c b/drivers/thermal/thermal_helpers.c
-index b1152ad..4f13eb6 100644
---- a/drivers/thermal/thermal_helpers.c
-+++ b/drivers/thermal/thermal_helpers.c
-@@ -144,7 +144,8 @@ int thermal_zone_get_temp(struct thermal_zone_device *tz, int *temp)
+     /// Handler for ioctls.
+@@ -215,19 +215,15 @@ fn ioctl(
+     #[cfg(CONFIG_COMPAT)]
+     #[optional]
+     fn compat_ioctl(
+-        _device: <Self::File as ForeignOwnable>::Borrowed<'_>,
+-        _file: &File,
+-        _cmd: u32,
+-        _arg: usize,
++        device: <Self::File as ForeignOwnable>::Borrowed<'_>,
++        file: &File,
++        cmd: u32,
++        arg: usize,
+     ) -> Result<isize>;
+ 
+     /// Show info for this fd.
+     #[optional]
+-    fn show_fdinfo(
+-        _device: <Self::File as ForeignOwnable>::Borrowed<'_>,
+-        _m: &SeqFile,
+-        _file: &File,
+-    );
++    fn show_fdinfo(device: <Self::File as ForeignOwnable>::Borrowed<'_>, m: &SeqFile, file: &File);
  }
- EXPORT_SYMBOL_GPL(thermal_zone_get_temp);
  
--static int thermal_cdev_set_cur_state(struct thermal_cooling_device *cdev, int state)
-+static int thermal_cdev_set_cur_state(struct thermal_cooling_device *cdev,
-+				      unsigned long state)
- {
- 	int ret;
+ /// A vtable for the file operations of a Rust miscdevice.
+diff --git a/rust/macros/vtable.rs b/rust/macros/vtable.rs
+index 981ad2e49647..aa41cb2f3ba9 100644
+--- a/rust/macros/vtable.rs
++++ b/rust/macros/vtable.rs
+@@ -79,6 +79,8 @@ fn handle_trait(mut item: ItemTrait) -> Result<ItemTrait> {
+                 }));
+                 // Ensure that the function is never code generated unless used.
+                 fn_item.attrs.push(parse_quote!(#[inline]));
++                // Injected default implementation does not use function parameters.
++                fn_item.attrs.push(parse_quote!(#[allow(unused_variables)]));
+             }
  
-@@ -156,7 +157,10 @@ static int thermal_cdev_set_cur_state(struct thermal_cooling_device *cdev, int s
- 	if (ret)
- 		return ret;
- 
--	thermal_notify_cdev_state_update(cdev, state);
-+	if (cdev->last_state != state) {
-+		cdev->last_state = state;
-+		thermal_notify_cdev_state_update(cdev, state);
-+	}
- 	thermal_cooling_device_stats_update(cdev, state);
- 	thermal_debug_cdev_state_update(cdev, state);
- 
-diff --git a/drivers/thermal/thermal_sysfs.c b/drivers/thermal/thermal_sysfs.c
-index 0c2313c..863bcd5 100644
---- a/drivers/thermal/thermal_sysfs.c
-+++ b/drivers/thermal/thermal_sysfs.c
-@@ -558,6 +558,7 @@ cur_state_store(struct device *dev, struct device_attribute *attr,
- 	if (result)
- 		return result;
- 
-+	cdev->last_state = THERMAL_CSTATE_INVALID;
- 	thermal_cooling_device_stats_update(cdev, state);
- 
- 	return count;
-diff --git a/include/linux/thermal.h b/include/linux/thermal.h
-index 306ad17..494feea 100644
---- a/include/linux/thermal.h
-+++ b/include/linux/thermal.h
-@@ -124,6 +124,7 @@ struct thermal_cooling_device {
- 	int id;
- 	const char *type;
- 	unsigned long max_state;
-+	unsigned long last_state;
- 	struct device device;
- 	void *devdata;
- 	void *stats;
--- 
-2.54.0 (Apple Git-157)
+             // We don't know on the implementation-site whether a method is required or provided
 
+---
+base-commit: e5aad2bdbbee783611d32599f89cea3f12f9593d
+change-id: 20261126-dev-optional-50abc27e06cc
+
+Best regards,
+--  
+Gary Guo <gary@garyguo.net>
 
