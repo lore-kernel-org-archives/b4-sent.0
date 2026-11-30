@@ -1,146 +1,81 @@
-From: Arijit Desai <arijit.desai@crusoe.ai>
-Date: Mon, 30 Nov 2026 21:53:45 +0000
-Subject: [PATCH] mm/damon/reclaim: use age_ms filter for min_age
+From: Igor Velkov <iav@iav.lv>
+Subject: [PATCH 0/5] mmc: meson_gx_mmc: resample and DDR52 for the
+ ODROID-N2 eMMC
+Date: Mon, 30 Nov 2026 22:01:44 +0000
+Message-Id: <20261130-n2-emmc-adj-ddr52-v1-0-95dbefeda608@iav.lv>
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261130-damon-reclaim-age-ms-v1-1-595659163211@crusoe.ai>
-X-B4-Tracking: v=1; b=H4sIAGjwDWsC/yXMywqDQAyF4VeRrBvIWKzYVyldzCVqxBnLpC2C+
- O6O7fKDc/4NlLOwwr3aIPNXVJZUYC4V+NGmgVFCMdRU34y5EgYbl4SZ/Wwloi2DqEjUdn3jHVM
- wUK6vzL2sv+zj+bd+3MT+fbZg3w9H9zgxeAAAAA==
-X-Change-ID: 20261130-damon-reclaim-age-ms-0079f5cbe0d1
-To: SJ Park <sj@kernel.org>, Andrew Morton <akpm@linux-foundation.org>
-Cc: damon@lists.linux.dev, linux-mm@kvack.org, 
- Arijit Desai <arijit.desai@crusoe.ai>
-X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1796075649; l=5093;
- i=arijit.desai@crusoe.ai; s=20261130; h=from:subject:message-id;
- bh=LdF+QuirIhJzIn3yy0UgtjQsetGFQ6EAujPWgFqD3GY=;
- b=LHhd6xA1kS4LmVCRmqnqABInyQJalxWWuiJPWOY4dBFAQubnW6yWX44zvW3Q53iaD9Yk7WuRD
- O8/6X8KlEVKBSQN73b8OS3Fe1XKb37zWuutxVzllkENuq6psh9FyAsq
-X-Developer-Key: i=arijit.desai@crusoe.ai; a=ed25519;
- pk=fhZ7RksdC2CoJKc9JE6T3wo7VKQBq4PybPWqWa0K248=
-X-Endpoint-Received: by B4 Relay for arijit.desai@crusoe.ai/20261130 with auth_id=1704
+X-B4-Tracking: v=1; b=H4sIAEjyDWsC/x3MQQqAIBBA0avErBtQM4OuEi3MmWqCLBQiiO6et
+ HyL/x/InIQz9NUDiS/JcsQCXVcQVh8XRqFiMMo4rRuF0SDve0BPGxKl1qClEGzTsZush9KdiWe
+ 5/+cwvu8H+PlsaGMAAAA=
+To: Neil Armstrong <neil.armstrong@linaro.org>, 
+ Sean Anderson <sanderson@brivo.com>, u-boot-amlogic@groups.io, 
+ u-boot@lists.u-boot-project.org
+Cc: Tom Rini <trini@konsulko.com>, 
+ Ilias Apalodimas <ilias.apalodimas@linaro.org>, Peng Fan <peng.fan@nxp.com>, 
+ Jaehoon Chung <jh80.chung@samsung.com>, 
+ Tanmay Kathpalia <tanmay.kathpalia@altera.com>, Nick Xie <nick@khadas.com>, 
+ Igor Velkov <iav@iav.lv>
+X-Mailer: b4 0.13.0
+X-Developer-Signature: v=1; a=openpgp-sha256; l=2303; i=iav@iav.lv;
+ h=from:subject:message-id; bh=W5nfhy1KR075jK54Dbvijp+kzm3FNdN1Svi4trPe9/A=;
+ b=owGbwMvMwCVmNH1q96v4SmbG02pJDNm8n4IOuc1cunjhLz+5dd8mKLwxmB4yvy6OXzKA8eN9h
+ s5HpnbGHaUsDGJcDLJiiiwTDmncylhy9a+/h/kDmDmsTCBDGLg4BWAi2aKMDHuyp6S+n9ggx3dE
+ 0JRhrcVWY1ndPQfzL/JWTlxtutLiLhsjw28xI9XGmuZkttZfD/2KVKbs7g2sty68GJG88Nzb+wu
+ f8gEA
+X-Developer-Key: i=iav@iav.lv; a=openpgp;
+ fpr=90C228DA68A4D5FD4F4837E03297958BEA5F7903
+X-Endpoint-Received: by B4 Relay for iav@iav.lv/default with auth_id=1060
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-DAMON_RECLAIM converts its min_age parameter (in microseconds) into
-DAMOS min_age_region, which is in aggregation intervals, once when the
-parameters are applied.  When autotune_monitoring_intervals is enabled,
-the conversion uses the initial 100 ms aggregation interval, but the
-auto-tuning soon grows the interval.  The region age threshold therefore
-stays at the same number of aggregation intervals while each interval
-becomes much longer.  For the default min_age of 120 seconds, the
-threshold becomes 1,200 aggregation intervals, which is about 2.5 hours
-once the aggregation interval grows to about 7.5 seconds.  As a result,
-DAMON_RECLAIM reclaims almost nothing in that setup.
+Since commit f7e3eaebd300 ("mmc: meson: Parse devicetree properties") the
+eMMC clock of ODROID-N2 and N2+ in high speed mode is 50 MHz instead of
+40 MHz. With core phase 180, TX phase 0 and ADJUST reading 0 (no input
+resampling), the N2+ falls back to a 1-bit bus and reads on the N2 are
+intermittent.
 
-Use a DAMOS_FILTER_TYPE_AGE_MS filter that rejects regions younger than
-min_age instead, and set min_age_region to zero.  The filter compares
-the region age converted with the current aggregation interval, so it
-stays correct while the intervals change.  For fixed intervals, the
-behavior is unchanged.  Regions rejected by the filter are not charged
-to the quota and do not count as tried regions.
+Patches 1 and 2 add a U-Boot-only "amlogic,adj-delay" property for the
+input resampling delay and set it on the N2 eMMC. They fix a regression
+of v2027.01: f7e3eaebd300 went in for v2027.01-rc1. The delay is set per
+board and not as a SoC default because it is tested only on N2 and N2+.
+HS200 with tuning, as Linux uses on these boards, is not available: the
+driver has no tuning.
 
-Keep accepting any min_age, as before.  If min_age is smaller than a
-millisecond, add no filter, so every region is old enough.
+Patch 3 stops the clock while the rate changes, as Linux does. Patches 4
+and 5 let a board opt in to DDR52, which the MMC core already tries first
+when the node has "mmc-ddr-1_8v", and enable it on the N2 eMMC. Patches 3
+to 5 are not fixes and can wait for next.
 
-Tested on a 16 vCPU / 62 GiB VM with a cold anonymous buffer plus 1 GiB
-of hot anonymous memory, autotune_monitoring_intervals=Y, min_age=120 s
-and watermarks forced active:
+On N2 with a SanDisk SDW32G a read of 256 MiB plus crc32 takes 13.8 s at
+24 MHz in the Armbian build of U-Boot v2026.07, 7.5 s in high speed mode
+at 50 MHz and 4.9 s in DDR52.
 
-  kernel     cold buffer  10 min result
-  unpatched  8 GiB        no region tried, nothing paged out
-  unpatched  48 GiB       no region tried, nothing paged out
-  patched    48 GiB       nothing paged out before 181 s, then
-                          steady pageout (~1 GiB swapped out by
-                          600 s, limited by the time quota)
+This replaces "arm: dts: meson-g12b-odroid-n2-u-boot: limit the eMMC to
+40 MHz" <20261128-n2-emmc-40mhz-v1-1-fbfa199affdd@iav.lv>, which capped
+the clock instead of moving the sampling point.
 
-The same age_ms filter based min_age was also tested with a DAMOS
-pageout scheme set up via the DAMON sysfs interface, on a vLLM CPU
-inference workload (3B model, 32 concurrent users, intervals
-auto-tuning, min_age 120 s, 4 runs per setup).  Compared to no DAMON,
-it reduced the vLLM worker's resident memory by about 1.8 GiB (of
-18.4 GiB), at a cost of 0.2% output throughput and 0.3% inter-token
-latency.  With the classic LRU instead of MGLRU, it reduced 1.55 GiB at
-0.1% throughput and 0.1% latency cost.  The same scheme with min_age
-converted to aggregation intervals once, as DAMON_RECLAIM does now,
-reduced only 0.06 GiB.
-
-The DAMON kunit tests pass.
-
-An AI coding assistant (Claude Code) helped write this patch and the
-changelog, and ran the tests above.  I reviewed the change and the
-test results.
-
-Link: https://lore.kernel.org/20261121015324.83753-1-sj@kernel.org
-Signed-off-by: Arijit Desai <arijit.desai@crusoe.ai>
----
- mm/damon/reclaim.c | 25 +++++++++++++++++++++----
- 1 file changed, 21 insertions(+), 4 deletions(-)
-
-diff --git a/mm/damon/reclaim.c b/mm/damon/reclaim.c
-index a84cea070..f46822656 100644
---- a/mm/damon/reclaim.c
-+++ b/mm/damon/reclaim.c
-@@ -164,7 +164,7 @@ DEFINE_DAMON_MODULES_DAMOS_STATS_PARAMS(damon_reclaim_stat,
- static struct damon_ctx *ctx;
- static struct damon_target *target;
- 
--static struct damos *damon_reclaim_new_scheme(unsigned long aggr_interval)
-+static struct damos *damon_reclaim_new_scheme(void)
- {
- 	struct damos_access_pattern pattern = {
- 		/* Find regions having PAGE_SIZE or larger size */
-@@ -173,8 +173,8 @@ static struct damos *damon_reclaim_new_scheme(unsigned long aggr_interval)
- 		/* and not accessed at all */
- 		.min_nr_accesses = 0,
- 		.max_nr_accesses = 0,
--		/* for min_age or more micro-seconds */
--		.min_age_region = min_age / aggr_interval,
-+		/* min_age is applied via a DAMOS_FILTER_TYPE_AGE_MS filter */
-+		.min_age_region = 0,
- 		.max_age_region = UINT_MAX,
- 	};
- 
-@@ -227,7 +227,7 @@ static int damon_reclaim_apply_parameters(void)
- 		goto out;
- 
- 	err = -ENOMEM;
--	scheme = damon_reclaim_new_scheme(attrs.aggr_interval);
-+	scheme = damon_reclaim_new_scheme();
- 	if (!scheme)
- 		goto out;
- 	damon_set_schemes(param_ctx, &scheme, 1);
-@@ -249,6 +249,23 @@ static int damon_reclaim_apply_parameters(void)
- 		damos_add_quota_goal(&scheme->quota, goal);
- 	}
- 
-+	/*
-+	 * Reject regions younger than min_age.  Use an age_ms filter rather
-+	 * than min_age_region, because the latter is in aggregation intervals
-+	 * and becomes wrong once intervals auto-tuning changes the aggregation
-+	 * interval.  Keep the old behavior of accepting any min_age; values
-+	 * smaller than a millisecond make every region old enough.
-+	 */
-+	if (min_age >= USEC_PER_MSEC) {
-+		filter = damos_new_filter(DAMOS_FILTER_TYPE_AGE_MS, true,
-+				false);
-+		if (!filter)
-+			goto out;
-+		filter->range_min = 0;
-+		filter->range_max = min_age / USEC_PER_MSEC - 1;
-+		damos_add_filter(scheme, filter);
-+	}
-+
- 	if (skip_anon) {
- 		filter = damos_new_filter(DAMOS_FILTER_TYPE_ANON, true, false);
- 		if (!filter)
+The bus speed matters to us because we copy, back up and deploy whole
+partition images of 1-3 GB with U-Boot.
 
 ---
-base-commit: 7d1a16abe4cc5dccd21e3d6262e44433a5885d27
-change-id: 20261130-damon-reclaim-age-ms-0079f5cbe0d1
+Igor Velkov (5):
+      mmc: meson_gx_mmc: add the amlogic,adj-delay property
+      arm: dts: meson-g12b-odroid-n2-u-boot: resample the eMMC input
+      mmc: meson_gx_mmc: stop the clock while changing the rate
+      mmc: meson_gx_mmc: support DDR52 on boards that ask for it
+      arm: dts: meson-g12b-odroid-n2-u-boot: use DDR52 on the eMMC
+
+ arch/arm/dts/meson-g12b-odroid-n2-u-boot.dtsi      |  6 +++
+ .../mmc/amlogic,meson-gx-mmc.txt                   | 26 +++++++++++
+ drivers/mmc/meson_gx_mmc.c                         | 53 ++++++++++++++++++++--
+ drivers/mmc/meson_gx_mmc.h                         | 10 ++++
+ 4 files changed, 90 insertions(+), 5 deletions(-)
+---
+base-commit: 40bafcab3bea0511eb3925da2f0fdc1df9758e3d
+change-id: 20261130-n2-emmc-adj-ddr52-4dcc437e6b4a
 
 Best regards,
---  
-Arijit Desai <arijit.desai@crusoe.ai>
+-- 
+Igor Velkov <iav@iav.lv>
 
