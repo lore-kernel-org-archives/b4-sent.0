@@ -1,110 +1,99 @@
-From: Ilia Snezhkov <iasnezhkov@gmail.com>
-To: heikki.krogerus@linux.intel.com, gregkh@linuxfoundation.org, 
- linux@roeck-us.net
-Cc: badhri@google.com, shufan_lee@richtek.com, linux-usb@vger.kernel.org, 
- phone-devel@vger.kernel.org, linux-kernel@vger.kernel.org
-Subject: [PATCH v2] usb: typec: tcpm: restart DRP toggling on Ra/Open in
- TOGGLING
-Date: Mon, 30 Nov 2026 22:26:59 +0000
-Message-Id: <20261130222659.37286-1-iasnezhkov@gmail.com>
+From: Igor Velkov <iav@iav.lv>
+Subject: [PATCH v2 0/2] rockchip: Double the dw_mmc card clock in the mmc
+ driver
+Date: Mon, 30 Nov 2026 22:28:11 +0000
+Message-Id: <20261130-rk3568-sdmmc-clk-v2-0-a87194e3bf0c@iav.lv>
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
-Content-Transfer-Encoding: 8bit
-X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1796077619; l=4051;
- i=iasnezhkov@gmail.com; s=mindone2026; h=from:subject:message-id;
- bh=9Z8nBwuB1zW4ozK+k2wk3A0sClbSTvQ1HSrJdcMNBjs=;
- b=KcOHes/v53ASlZxtQry+gvbOGB6jSGrUfLtQHsFKK7U3Kp+v4WU1BP4ZhWGHmzzYSKKFWz8uj
- aH7dNNsBDRdAlqONEorKTIEJa8I+57kTyyxxdlXPTrKgUuofrASGhMH
-X-Developer-Key: i=iasnezhkov@gmail.com; a=ed25519;
- pk=hQgXfiWi4ukk2jh4BHu1vRVhg9BUivo//AFp50AKMag=
-X-Endpoint-Received: by B4 Relay for iasnezhkov@gmail.com/mindone2026 with auth_id=1643
+Content-Transfer-Encoding: 7bit
+X-B4-Tracking: v=1; b=H4sIAHv4DWsC/32NSw6CQBAFr0J6bRu6BQZZeQ/DAoZGOvzMjJloC
+ Hd35AAuq5JXbwMvTsVDlWzgJKjXdYnApwTs0CwPQe0iA6dcEFGKbrzkRYm+m2eLdhrxmrfWNmK
+ YjYE4ezrp9X0k73XkQf1rdZ/jIdDP/okFQsKsZJE24z43dNMmnKcA9b7vX1hRp5mtAAAA
+To: Quentin Schulz <u-boot@0leil.net>, Jonas Karlman <jonas@kwiboo.se>
+Cc: Peng Fan <peng.fan@nxp.com>, Jaehoon Chung <jh80.chung@samsung.com>, 
+ Tanmay Kathpalia <tanmay.kathpalia@altera.com>, 
+ Lukasz Majewski <lukma@nabladev.com>, Tom Rini <trini@konsulko.com>, 
+ Kever Yang <kever.yang@rock-chips.com>, 
+ Elaine Zhang <zhangqing@rock-chips.com>, u-boot@lists.u-boot-project.org, 
+ Igor Velkov <iav@iav.lv>
+X-Mailer: b4 0.13.0
+X-Developer-Signature: v=1; a=openpgp-sha256; l=3068; i=iav@iav.lv;
+ h=from:subject:message-id; bh=bWtl+1kdOr8ZPjupDOm29/q0NWWFqrI0bhTfOff1U+0=;
+ b=owGbwMvMwCVmNH1q96v4SmbG02pJDNm8P2qUtPJ5WOw+Pv9Wfe6YxQQVk38/dddYax5cE51l4
+ TvrnNufjlIWBjEuBlkxRZYJhzRuZSy5+tffw/wBzBxWJpAhDFycAjCRg/sZGfZLbHknNbv3kXPY
+ Js7SNrW5BWemif6Yucrmq4QK076UrPUM/4td+yRL3yZ+YS4o3ma+pP28yfV81dqvPfes90+8aC+
+ 0hQcA
+X-Developer-Key: i=iav@iav.lv; a=openpgp;
+ fpr=90C228DA68A4D5FD4F4837E03297958BEA5F7903
+X-Endpoint-Received: by B4 Relay for iav@iav.lv/default with auth_id=1060
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-When a DRP port using a TCPCI controller such as RT1711H/RT1715 or its
-ETEK ET7303/ET7304 compatible silicon is connected via an e-marked
-USB-C cable (for example to a USB-C PD charger whose own port is
-temporarily open), the TCPC can stop DRP toggling during its Rp phase
-upon detecting a single Ra pull-down, reporting CC_STATUS with
-LOOKING4CONNECTION=0, CONNECTRESULT=0 (Rp), and (Ra, Open) or (Open, Ra).
+The Rockchip dw_mmc controllers divide their ciu clock by 2. Thirteen
+clock drivers hide it by setting twice the requested rate, the newer
+ones do not, and there the card runs at half the requested clock.
 
-In _tcpm_cc_change(), case TOGGLING only transitions out of TOGGLING
-for source (Rd), sink (Rp), audio accessory (Ra+Ra), and debug accessory
-(Rd+Rd / Rp+Rp) states. (Ra, Open) and (Open, Ra) fall through with no
-state change and no call to tcpm_start_toggling(). Because the TCPC has
-already exited hardware toggling, the port remains stuck presenting
-static Rp: PD chargers never see Rd and never source VBUS, and
-subsequent USB host connections fail to enumerate until another
-TCPC_CMD_LOOK4CONNECTION command is issued. (fusb302 already avoids this
-internally by restarting toggling in fusb302_handle_togdone_src() on
-unexpected CC states.)
+v1 doubled the rate in the RK3568 clock driver. As Jonas and Quentin
+asked, this version requests twice the card clock in rockchip_dw_mmc
+and drops the doubling from the clock drivers, in one commit. Patch 1
+only prepares the RK3568 clock driver for the rates this asks for.
 
-In _tcpm_cc_change(), under port->lock, when port->state is TOGGLING
-on a TYPEC_PORT_DRP port and the reported CC state is (Ra, Open) or
-(Open, Ra), restart DRP toggling starting in Rd via
-tcpm_start_toggling(port, TYPEC_CC_RD). Starting the next cycle in Rd
-lets an attached PD source detect Rd and apply VBUS instead of
-immediately re-triggering Rp+Ra. If tcpm_start_toggling() fails (for
-example on a transient bus error), fall back to SNK_UNATTACHED so the
-state machine does not remain stuck in TOGGLING with hardware toggling
-stopped.
+U-Boot proper with this series was chainloaded from the installed
+U-Boot and read 512 MiB from an SD card in high speed mode; the CRC32
+is the same as without the series:
 
-Per TCPCI Rev 2.0 Table 4-15, while LOOKING4CONNECTION=1 the CC1/CC2
-fields report Open/Open (00b), never Ra, so (Ra, Open) and (Open, Ra)
-cannot false-trigger while a TCPCI controller is still toggling.
+- RK3568, ODROID-M1: 44.5 s without, 22.3 s with; the clk_sdmmc0
+  parent goes from 50 MHz to 100 MHz
+- RK3328, ROCK64: 23.2 s both; CLKSEL_CON30 stays 0x105
+- RK3399, Helios64, with the board patch from the list on top: 22.7 s
+  both; CLKSEL_CON16 stays 0x105
 
-The wedged (Ra, Open) failure mode was observed on an MT6789 smartphone
-using an ETEK ET7303 TCPC (RT1711H/RT1715 compatible) with Anker and
-Apple USB-C PD chargers over e-marked C-to-C cables.
+On ODROID-M1, with SPL and U-Boot of this series written to the SD
+card and the SPI SPL erased, the board boots from the card after a
+reboot and after a power cycle. eMMC and SDIO were not tested.
 
-Fixes: f0690a25a140 ("staging: typec: USB Type-C Port Manager (tcpm)")
-Cc: stable@vger.kernel.org
-Signed-off-by: Ilia Snezhkov <iasnezhkov@gmail.com>
+Built for one board of each SoC that enables the driver: evb-rk3036,
+mk808, evb-rk3128, rock, evb-rk3229, firefly-rk3288, rock-pi-s-rk3308,
+rock64-rk3328, evb-px5, rock-pi-4-rk3399, evb-px30, elgin-rv1108,
+sonoff-ihost-rv1126, generic-rk3528, odroid-m1-rk3568, generic-rk3576,
+generic-rk3588.
+
+By the code, RK3506, RK3528, RK3576 and RK3588 now run the card at
+the requested clock instead of half of it. I have none of them.
+
+Signed-off-by: Igor Velkov <iav@iav.lv>
 ---
 Changes in v2:
-- Move recovery from rt1711h_irq() in tcpci_rt1711h.c into
-  _tcpm_cc_change() case TOGGLING in tcpm.c, serializing all TCPC writes
-  under port->lock via tcpm_start_toggling(port, TYPEC_CC_RD).
-- Fall back to SNK_UNATTACHED if tcpm_start_toggling() fails.
-- Update Fixes tag to f0690a25a140 and add stable@vger.kernel.org to Cc
-  (per Heikki Krogerus).
+- Request twice the card clock in rockchip_dw_mmc and drop the doubling
+  from the thirteen clock drivers that had it (Jonas, Quentin)
+- RK3568: keep only the parent selection, as a separate patch
+- Link to v1: https://lore.kernel.org/r/20261110-rk3568-sdmmc-clk-v1-1-482eeb42f571@iav.lv
 
-v1 (withdrawn):
-https://lore.kernel.org/r/20261126003308.48940-1-iasnezhkov@gmail.com
+---
+Igor Velkov (2):
+      clk: rockchip: rk3568: Select an SD/SDIO parent for any rate
+      rockchip: Move the dw_mmc clock doubling into the mmc driver
 
-Testing note:
-- Regression-tested on an MT6789 smartphone with ETEK ET7303/RT1715
-  (tcpci_rt1711h without driver-local recovery) across 10 USB-C
-  PD/PPS, Type-C, and USB host attach/detach cycles in both
-  orientations with no regressions.
-- The wedged CC_STATUS=0x01 (LOOKING4CONNECTION=0, Rp, Ra/Open)
-  failure mode was directly captured in ET7303 I2C registers on the
-  same board.
+ drivers/clk/rockchip/clk_px30.c   |  9 ++++-----
+ drivers/clk/rockchip/clk_rk3036.c |  7 +++----
+ drivers/clk/rockchip/clk_rk3066.c |  7 +++----
+ drivers/clk/rockchip/clk_rk3128.c |  5 ++---
+ drivers/clk/rockchip/clk_rk3188.c |  7 +++----
+ drivers/clk/rockchip/clk_rk322x.c |  7 +++----
+ drivers/clk/rockchip/clk_rk3288.c |  5 ++---
+ drivers/clk/rockchip/clk_rk3308.c |  9 ++++-----
+ drivers/clk/rockchip/clk_rk3328.c |  9 ++++-----
+ drivers/clk/rockchip/clk_rk3368.c |  6 +++---
+ drivers/clk/rockchip/clk_rk3399.c | 12 +++---------
+ drivers/clk/rockchip/clk_rk3568.c | 29 ++++++++---------------------
+ drivers/clk/rockchip/clk_rv1108.c |  8 ++++----
+ drivers/clk/rockchip/clk_rv1126.c | 11 +++++------
+ drivers/mmc/rockchip_dw_mmc.c     |  5 ++++-
+ 15 files changed, 55 insertions(+), 81 deletions(-)
+---
+base-commit: 55e5c6c34c519947641c3a02e449f09a6c5e8fad
+change-id: 20261110-rk3568-sdmmc-clk-95bccae72277
 
-Found and drafted with an AI coding assistant.
-
- drivers/usb/typec/tcpm/tcpm.c | 8 ++++++++
- 1 file changed, 8 insertions(+)
-
-diff --git a/drivers/usb/typec/tcpm/tcpm.c b/drivers/usb/typec/tcpm/tcpm.c
-index bf7fd63..91a7296 100644
---- a/drivers/usb/typec/tcpm/tcpm.c
-+++ b/drivers/usb/typec/tcpm/tcpm.c
-@@ -6624,6 +6624,14 @@ static void _tcpm_cc_change(struct tcpm_port *port, enum typec_cc_status cc1,
- 			tcpm_set_state(port, SRC_ATTACH_WAIT, 0);
- 		else if (tcpm_port_is_debug_sink(port) || tcpm_port_is_sink(port))
- 			tcpm_set_state(port, SNK_ATTACH_WAIT, 0);
-+		else if (port->port_type == TYPEC_PORT_DRP &&
-+			 ((port->cc1 == TYPEC_CC_RA &&
-+			   port->cc2 == TYPEC_CC_OPEN) ||
-+			  (port->cc1 == TYPEC_CC_OPEN &&
-+			   port->cc2 == TYPEC_CC_RA))) {
-+			if (!tcpm_start_toggling(port, TYPEC_CC_RD))
-+				tcpm_set_state(port, SNK_UNATTACHED, 0);
-+		}
- 		break;
- 	case CHECK_CONTAMINANT:
- 		/* Wait for Toggling to be resumed */
+Best regards,
 -- 
-2.54.0 (Apple Git-157)
+Igor Velkov <iav@iav.lv>
 
