@@ -1,93 +1,105 @@
-From: Moncef Mechri <moncef.mechri@gmail.com>
-Date: Mon, 30 Nov 2026 11:21:03 -0300
-Subject: [PATCH v2] nvme-pci: Ignore StorageD3Enable on Dell XPS 13 7390
+From: Jai Menon <jai.menon@datadoghq.com>
+Date: Mon, 30 Nov 2026 15:32:57 +0000
+Subject: [PATCH] arm64: csum: Fix carry loss in ip_fast_csum()
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261130-nvme-xps13-7390-quirk-v2-1-fe966855ee42@gmail.com>
-X-B4-Tracking: v=1; b=H4sIAAAAAAAA/3XNyw6CMBBA0V9pZs2YTisorPwPw4LHFCbKw1YbD
- OHfjcSt27s4d4XAXjhAoVbwHCXINEKhTKKg6auxY5QWCgVGm4zI5DjGgXGZA1k82Vzj4yX+hql
- 2OZ+Prm4cQaJg9uxk2d1rmSjoJTwn/943kb71J1r9R4yEhLXOUtYVaWvbSzdUcj800wDltm0fN
- NNNmroAAAA=
-X-Change-ID: 20261129-nvme-xps13-7390-quirk-50f9e84fbcf1
-To: Keith Busch <kbusch@kernel.org>, Jens Axboe <axboe@kernel.dk>, 
- Christoph Hellwig <hch@lst.de>, Sagi Grimberg <sagi@grimberg.me>
-Cc: linux-nvme@lists.infradead.org, linux-kernel@vger.kernel.org, 
- Mario Limonciello <mario.limonciello@amd.com>, linux-pci@vger.kernel.org, 
- Moncef Mechri <moncef.mechri@gmail.com>
-X-Mailer: b4 0.14.3
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1796048469; l=2667;
- i=moncef.mechri@gmail.com; s=20261130; h=from:subject:message-id;
- bh=gCYJGw4E7l3syzKkZ71NC8JBYBdEUiCbbc8dGuhqYT4=;
- b=2JqaftKqnJdPeWNv33Cdyhyb9c2NwgLA+IEYzuxLxXGOOvmBhqPqHQY2rSZUGFTFCIMhFFJDc
- p6gNqvNJTWUDFZgz/Z12zEJVeQOVhk9qei4+RkuXXS+rInokFFIR+lM
-X-Developer-Key: i=moncef.mechri@gmail.com; a=ed25519;
- pk=JBiV0QQIDgdWrPavu3mnOMkgdVrKnei/lJ8j9BxANVM=
-X-Endpoint-Received: by B4 Relay for moncef.mechri@gmail.com/20261130 with auth_id=1692
+Message-Id: <20261130-arm64-ip-fast-csum-carry-v1-1-009f6a39adad@datadoghq.com>
+X-B4-Tracking: v=1; b=H4sIACiXDWsC/yWMQQrCMBBFr1Jm7UASNKhXEReTOLEREstMK0rp3
+ U10+T7/vRWUJbPCeVhB+JU1P2sDuxsgjlTvjPnWGJxx3lp3RJLi95gnTKQzRl0KRhL5IB8MsfM
+ nMilC0yfhlN+/9OX6Z13Cg+Pce/0RSBmDUI1jn0oLssC2fQG6wXCalQAAAA==
+X-Change-ID: 20261128-arm64-ip-fast-csum-carry-e50ae269a0fc
+To: Catalin Marinas <catalin.marinas@arm.com>, 
+ Will Deacon <will@kernel.org>
+Cc: Mark Rutland <mark.rutland@arm.com>, 
+ linux-arm-kernel@lists.infradead.org, Jai Menon <jai.menon@datadoghq.com>
+X-Mailer: b4 0.16.0
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1796052787; l=2716;
+ i=jai.menon@datadoghq.com; s=20261128; h=from:subject:message-id;
+ bh=KCS5B+Qo6V7MFJTQF61LA6sh8sKP8NhzA9zM7leCW8g=;
+ b=oo7K7SvZNo2qcrHVN1pFtD6+HgNNs7qSG4w5qDMxzxhar/mMYty9hFqjprsbcst2JUwU/5XtB
+ vTNziDMlbgqCXB6gU3QQ2G+KDU+tne/82nbwTzVYcYFf5anZMU1QBKf
+X-Developer-Key: i=jai.menon@datadoghq.com; a=ed25519;
+ pk=EuoMlBYnUl5qlgxjoTOoEFnnjJ2ZS6chLTxI22v+Nwc=
+X-Endpoint-Received: by B4 Relay for jai.menon@datadoghq.com/20261128 with auth_id=1678
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-The Dell XPS 13 7390 firmware sets StorageD3Enable for the internal
-NVMe slot. With an Intel 760p in that slot, honoring the hint selects
-simple suspend and puts the controller in D3hot during s2idle. The
-CPU package reaches C10, but the PCH SLP_S0 residency counter does
-not move. The laptop draws roughly 0.8 W in this state.
+ip_fast_csum() accumulates the trailing 32-bit header words without
+end-around carry. Overflow of the 64-bit accumulator produces
+incorrect IPv4 header checksums on TX and false checksum failures on RX.
 
-Booting with nvme.noacpi=1 restores 556.8 s of S0ix residency over a
-596.7 s suspend. An Intel 760p-specific override measured 556.5 s of
-S0ix over a 596.5 s suspend and roughly 0.2 W over a 5.8 h suspend.
-These measurements are from a 7390 with BIOS 1.29.0 and an Intel
-SSDPEMKF512G8 (firmware 7002) on Linux 7.3.6.
+Preserve the end-around carry while retaining two loads for a typical
+20-byte IPv4 header.
 
-The firmware exposes the same StorageD3Enable value for the internal
-NVMe endpoint regardless of which SSD is installed. Set
-NVME_QUIRK_FORCE_NO_SIMPLE_SUSPEND based on the exact Dell system vendor
-and product name. This reuses the existing probe check that skips the
-ACPI hint.
+An AI-based formal verification tool identified the carry loss in the
+arm64 IPv4 receive path.
 
-With this change, the same laptop resumed successfully on Linux 7.3.6.
-The PCH spent 556.6 s in S0ix during 596.6 s of timekeeping suspension.
-
-Fixes: df4f9bc4fb9c ("nvme-pci: add support for ACPI StorageD3Enable property")
-Suggested-by: Christoph Hellwig <hch@lst.de>
+Fixes: 0e455d8e80aa ("arm64: Implement optimised IP checksum helpers")
 Cc: stable@vger.kernel.org
-Assisted-by: Claude:claude-opus-5-5
-Assisted-by: Codex:gpt-6.2-sol
-Signed-off-by: Moncef Mechri <moncef.mechri@gmail.com>
+Signed-off-by: Jai Menon <jai.menon@datadoghq.com>
 ---
-Changes in v2:
-- Match the Dell XPS 13 7390 by DMI, regardless of SSD PCI ID.
-- Reuse NVME_QUIRK_FORCE_NO_SIMPLE_SUSPEND to skip the firmware hint.
-- Add Mario Limonciello and linux-pci to the recipients.
-- Link to v1: https://lore.kernel.org/r/20261130-nvme-xps13-7390-quirk-v1-1-b065e0a1033d@gmail.com
----
- drivers/nvme/host/pci.c | 8 ++++++++
- 1 file changed, 8 insertions(+)
+All five arm64 checksum KUnit tests passed with GCC 15.2 and Clang 22.
+Reference checks covered all valid IPv4 header lengths, all byte
+alignments modulo 16, and both byte orders.
 
-diff --git a/drivers/nvme/host/pci.c b/drivers/nvme/host/pci.c
-index 076603df0..3c1fc555f 100644
---- a/drivers/nvme/host/pci.c
-+++ b/drivers/nvme/host/pci.c
-@@ -3876,6 +3876,14 @@ static unsigned long check_vendor_combination_bug(struct pci_dev *pdev)
- 			return NVME_QUIRK_FORCE_NO_SIMPLE_SUSPEND;
- 	}
+For a compile-time header length of 20 bytes, both compilers emit 12
+instructions before and after the change. The microbenchmark used
+cache-hot 20-byte inputs and 17 batches of 1,048,576 calls on a pinned
+Neoverse-N1 core. Both rows use 20-byte headers. Each cell shows the
+median before and after the change.
+
+Length argument         GCC 15.2 (cycles/call)   Clang 22 (cycles/call)
+Compile-time constant   6.21 -> 6.26             6.39 -> 6.58
+Runtime value           7.54 -> 6.36             9.08 -> 6.78
+
+An AI agent assisted with drafting and testing this patch.
+---
+ arch/arm64/include/asm/checksum.h | 21 ++++++++++++++-------
+ 1 file changed, 14 insertions(+), 7 deletions(-)
+
+diff --git a/arch/arm64/include/asm/checksum.h b/arch/arm64/include/asm/checksum.h
+index dc52b7336..d32969b16 100644
+--- a/arch/arm64/include/asm/checksum.h
++++ b/arch/arm64/include/asm/checksum.h
+@@ -23,18 +23,25 @@ static inline __sum16 csum_fold(__wsum csum)
+ static inline __sum16 ip_fast_csum(const void *iph, unsigned int ihl)
+ {
+ 	__uint128_t tmp;
+-	u64 sum;
++	u64 sum, tail;
+ 	int n = ihl; /* we want it signed */
  
-+	/*
-+	 * The Dell XPS 13 7390 advertises StorageD3Enable for its internal
-+	 * NVMe slot. Following the hint can prevent S0ix during s2idle.
-+	 */
-+	if (dmi_match(DMI_SYS_VENDOR, "Dell Inc.") &&
-+	    dmi_match(DMI_PRODUCT_NAME, "XPS 13 7390"))
-+		return NVME_QUIRK_FORCE_NO_SIMPLE_SUSPEND;
+ 	tmp = *(const __uint128_t *)iph;
+-	iph += 16;
++	tail = *(const u32 *)(iph + 16);
++	iph += 20;
+ 	n -= 4;
+-	tmp += ((tmp >> 64) | (tmp << 64));
+-	sum = tmp >> 64;
+-	do {
+-		sum += *(const u32 *)iph;
++	while (--n > 0) {
++		tail += *(const u32 *)iph;
+ 		iph += 4;
+-	} while (--n > 0);
++	}
 +
- 	/*
- 	 * NVMe SSD drops off the PCIe bus after system idle
- 	 * for 10 hours on a Lenovo N60z board.
++	/* Feed the pair's carry into the tail addition, then fold its carry. */
++	asm("adds\t%0, %1, %2\n\t"
++	    "adcs\t%0, %0, %3\n\t"
++	    "adc\t%0, %0, xzr"
++	    : "=&r" (sum)
++	    : "r" ((u64)tmp), "r" ((u64)(tmp >> 64)), "r" (tail)
++	    : "cc");
+ 
+ 	sum += ((sum >> 32) | (sum << 32));
+ 	return csum_fold((__force __wsum)(sum >> 32));
 
 ---
-base-commit: 4f069ab1ec243e6b60dc438772905855c60774e8
-change-id: 20261129-nvme-xps13-7390-quirk-50f9e84fbcf1
+base-commit: 7cd8495c0f16275c4f9abe1cef09a7b5fcd6d046
+change-id: 20261128-arm64-ip-fast-csum-carry-e50ae269a0fc
 
 Best regards,
--- 
-Moncef Mechri <moncef.mechri@gmail.com>
+--  
+Jai Menon <jai.menon@datadoghq.com>
 
