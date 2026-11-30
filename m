@@ -1,76 +1,110 @@
-From: Mateo Amado Ares <mateoamadoares@gmail.com>
-Date: Mon, 30 Nov 2026 23:24:30 +0100
-Subject: [PATCH 2/2] media: amd: isp4: propagate the capture format to the
- subdev on stream start
+From: Ilia Snezhkov <iasnezhkov@gmail.com>
+To: heikki.krogerus@linux.intel.com, gregkh@linuxfoundation.org, 
+ linux@roeck-us.net
+Cc: badhri@google.com, shufan_lee@richtek.com, linux-usb@vger.kernel.org, 
+ phone-devel@vger.kernel.org, linux-kernel@vger.kernel.org
+Subject: [PATCH v2] usb: typec: tcpm: restart DRP toggling on Ra/Open in
+ TOGGLING
+Date: Mon, 30 Nov 2026 22:26:59 +0000
+Message-Id: <20261130222659.37286-1-iasnezhkov@gmail.com>
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
-Content-Transfer-Encoding: 7bit
-Message-Id: <20261130-isp4-start-stream-deadlock-v1-2-9bf5a6647ef9@gmail.com>
-References: <20261130-isp4-start-stream-deadlock-v1-0-9bf5a6647ef9@gmail.com>
-In-Reply-To: <20261130-isp4-start-stream-deadlock-v1-0-9bf5a6647ef9@gmail.com>
-To: Bin Du <bin.du@amd.com>, Nirujogi Pratap <pratap.nirujogi@amd.com>, 
- Mauro Carvalho Chehab <mchehab@kernel.org>
-Cc: Sakari Ailus <sakari.ailus@linux.intel.com>, 
- linux-media@vger.kernel.org, stable@vger.kernel.org, 
- Mateo Amado Ares <mateoamadoares@gmail.com>
-X-Mailer: b4 0.15.2
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1796077480; l=1976;
- i=mateoamadoares@gmail.com; s=20261130; h=from:subject:message-id;
- bh=nOhmu+Wf9mQuzJ/oW2Gs1l4WsyqO5wkGHsyPnCho7vg=;
- b=l2dkW/sXMo7bxdO6VbBXRdW8/Si9FTv4mnY1xdZ5HzmUqrWkyoQ7PLzMD3sgy7tH3UAAwkc2G
- qo5Z+W2qSM5Ca77vZa6aT7LvGCFEnSwLecpcsz8999K/YeV7A8XjsYf
-X-Developer-Key: i=mateoamadoares@gmail.com; a=ed25519;
- pk=H39pWupQ8AzWlWDq2wp73pvcRDIYI/xM7zPT3ovEvos=
-X-Endpoint-Received: by B4 Relay for mateoamadoares@gmail.com/20261130 with auth_id=1706
+Content-Transfer-Encoding: 8bit
+X-Mailer: b4 0.16.0
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1796077619; l=4051;
+ i=iasnezhkov@gmail.com; s=mindone2026; h=from:subject:message-id;
+ bh=9Z8nBwuB1zW4ozK+k2wk3A0sClbSTvQ1HSrJdcMNBjs=;
+ b=KcOHes/v53ASlZxtQry+gvbOGB6jSGrUfLtQHsFKK7U3Kp+v4WU1BP4ZhWGHmzzYSKKFWz8uj
+ aH7dNNsBDRdAlqONEorKTIEJa8I+57kTyyxxdlXPTrKgUuofrASGhMH
+X-Developer-Key: i=iasnezhkov@gmail.com; a=ed25519;
+ pk=hQgXfiWi4ukk2jh4BHu1vRVhg9BUivo//AFp50AKMag=
+X-Endpoint-Received: by B4 Relay for iasnezhkov@gmail.com/mindone2026 with auth_id=1643
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-The subdev pad format is only set from VIDIOC_S_FMT on the video node,
-there is no init_state, and isp4sd_uninit_stream() clears it whenever a
-stream stops. Any STREAMON not directly preceded by S_FMT, either the
-first one with the default format or a STREAMOFF/STREAMON cycle on the
-same file handle, therefore reaches isp4sd_setup_output() with a 0x0
-format and fails:
+When a DRP port using a TCPCI controller such as RT1711H/RT1715 or its
+ETEK ET7303/ET7304 compatible silicon is connected via an e-marked
+USB-C cable (for example to a USB-C PD charger whose own port is
+temporarily open), the TCPC can stop DRP toggling during its Rp phase
+upon detecting a single Ra pull-down, reporting CC_STATUS with
+LOOKING4CONNECTION=0, CONNECTRESULT=0 (Rp), and (Ra, Open) or (Open, Ra).
 
-  amd_isp_capture amd_isp_capture: fail to get out prop
-  amd_isp_capture amd_isp_capture: fail to setup output
+In _tcpm_cc_change(), case TOGGLING only transitions out of TOGGLING
+for source (Rd), sink (Rp), audio accessory (Ra+Ra), and debug accessory
+(Rd+Rd / Rp+Rp) states. (Ra, Open) and (Open, Ra) fall through with no
+state change and no call to tcpm_start_toggling(). Because the TCPC has
+already exited hardware toggling, the port remains stuck presenting
+static Rp: PD chargers never see Rd and never source VBUS, and
+subsequent USB host connections fail to enumerate until another
+TCPC_CMD_LOOK4CONNECTION command is issued. (fusb302 already avoids this
+internally by restarting toggling in fusb302_handle_togdone_src() on
+unexpected CC states.)
 
-Both sequences are valid V4L2 usage. This failure is what triggered the
-isp4sd_start_stream() error path deadlock during a browser video call.
+In _tcpm_cc_change(), under port->lock, when port->state is TOGGLING
+on a TYPEC_PORT_DRP port and the reported CC state is (Ra, Open) or
+(Open, Ra), restart DRP toggling starting in Rd via
+tcpm_start_toggling(port, TYPEC_CC_RD). Starting the next cycle in Rd
+lets an attached PD source detect Rd and apply VBUS instead of
+immediately re-triggering Rp+Ra. If tcpm_start_toggling() fails (for
+example on a transient bus error), fall back to SNK_UNATTACHED so the
+state machine does not remain stuck in TOGGLING with hardware toggling
+stopped.
 
-Set the video node's current format on the subdev in
-isp4vid_qops_start_streaming() before powering up, so the subdev always
-streams with the format the video node reports.
+Per TCPCI Rev 2.0 Table 4-15, while LOOKING4CONNECTION=1 the CC1/CC2
+fields report Open/Open (00b), never Ra, so (Ra, Open) and (Open, Ra)
+cannot false-trigger while a TCPCI controller is still toggling.
 
-Fixes: 2ccf48af2270 ("media: platform: amd: isp4 video node and buffers handling added")
+The wedged (Ra, Open) failure mode was observed on an MT6789 smartphone
+using an ETEK ET7303 TCPC (RT1711H/RT1715 compatible) with Anker and
+Apple USB-C PD chargers over e-marked C-to-C cables.
+
+Fixes: f0690a25a140 ("staging: typec: USB Type-C Port Manager (tcpm)")
 Cc: stable@vger.kernel.org
-Assisted-by: Claude:claude-opus-5-5
-Signed-off-by: Mateo Amado Ares <mateoamadoares@gmail.com>
+Signed-off-by: Ilia Snezhkov <iasnezhkov@gmail.com>
 ---
- drivers/media/platform/amd/isp4/isp4_video.c | 10 ++++++++++
- 1 file changed, 10 insertions(+)
+Changes in v2:
+- Move recovery from rt1711h_irq() in tcpci_rt1711h.c into
+  _tcpm_cc_change() case TOGGLING in tcpm.c, serializing all TCPC writes
+  under port->lock via tcpm_start_toggling(port, TYPEC_CC_RD).
+- Fall back to SNK_UNATTACHED if tcpm_start_toggling() fails.
+- Update Fixes tag to f0690a25a140 and add stable@vger.kernel.org to Cc
+  (per Heikki Krogerus).
 
-diff --git a/drivers/media/platform/amd/isp4/isp4_video.c b/drivers/media/platform/amd/isp4/isp4_video.c
-index 856a2a0..85ee9d5 100644
---- a/drivers/media/platform/amd/isp4/isp4_video.c
-+++ b/drivers/media/platform/amd/isp4/isp4_video.c
-@@ -540,6 +540,16 @@ static int isp4vid_qops_start_streaming(struct vb2_queue *vq,
- 
- 	isp_vdev->sequence = 0;
- 
-+	/*
-+	 * The subdev format is only set by VIDIOC_S_FMT and is cleared when a
-+	 * stream stops, so propagate the current format on every start.
-+	 */
-+	ret = isp4vid_set_fmt_2_isp(isp_vdev->isp_sdev, &isp_vdev->format);
-+	if (ret) {
-+		dev_err(isp_vdev->dev, "fail to set isp format %d\n", ret);
-+		goto release_buffers;
-+	}
-+
- 	ret = isp4sd_pwron_and_init(isp_vdev->isp_sdev);
- 	if (ret) {
- 		dev_err(isp_vdev->dev, "power up isp fail %d\n", ret);
+v1 (withdrawn):
+https://lore.kernel.org/r/20261126003308.48940-1-iasnezhkov@gmail.com
 
+Testing note:
+- Regression-tested on an MT6789 smartphone with ETEK ET7303/RT1715
+  (tcpci_rt1711h without driver-local recovery) across 10 USB-C
+  PD/PPS, Type-C, and USB host attach/detach cycles in both
+  orientations with no regressions.
+- The wedged CC_STATUS=0x01 (LOOKING4CONNECTION=0, Rp, Ra/Open)
+  failure mode was directly captured in ET7303 I2C registers on the
+  same board.
+
+Found and drafted with an AI coding assistant.
+
+ drivers/usb/typec/tcpm/tcpm.c | 8 ++++++++
+ 1 file changed, 8 insertions(+)
+
+diff --git a/drivers/usb/typec/tcpm/tcpm.c b/drivers/usb/typec/tcpm/tcpm.c
+index bf7fd63..91a7296 100644
+--- a/drivers/usb/typec/tcpm/tcpm.c
++++ b/drivers/usb/typec/tcpm/tcpm.c
+@@ -6624,6 +6624,14 @@ static void _tcpm_cc_change(struct tcpm_port *port, enum typec_cc_status cc1,
+ 			tcpm_set_state(port, SRC_ATTACH_WAIT, 0);
+ 		else if (tcpm_port_is_debug_sink(port) || tcpm_port_is_sink(port))
+ 			tcpm_set_state(port, SNK_ATTACH_WAIT, 0);
++		else if (port->port_type == TYPEC_PORT_DRP &&
++			 ((port->cc1 == TYPEC_CC_RA &&
++			   port->cc2 == TYPEC_CC_OPEN) ||
++			  (port->cc1 == TYPEC_CC_OPEN &&
++			   port->cc2 == TYPEC_CC_RA))) {
++			if (!tcpm_start_toggling(port, TYPEC_CC_RD))
++				tcpm_set_state(port, SNK_UNATTACHED, 0);
++		}
+ 		break;
+ 	case CHECK_CONTAMINANT:
+ 		/* Wait for Toggling to be resumed */
 -- 
-2.56.1
+2.54.0 (Apple Git-157)
 
