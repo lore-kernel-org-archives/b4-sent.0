@@ -1,71 +1,73 @@
-From: Demeter Barna <me@fromdisposition.org>
-Date: Mon, 30 Nov 2026 05:59:45 +0000
-Subject: [PATCH 4/4] arm64: dts: qcom: Add Razer Edge Wi-Fi
+From: Xiubo Li <xiubo.li@clyso.com>
+Subject: [PATCH 0/2] libceph: support pg_upmap_primary (the read balancer)
+Date: Mon, 30 Nov 2026 07:12:03 +0100
+Message-Id: <20261130-b4-libceph-upmap-primary-v1-0-247b0a3d2e13@clyso.com>
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261130-razer-edge-v1-4-7cc9274057ab@fromdisposition.org>
-References: <20261130-razer-edge-v1-0-7cc9274057ab@fromdisposition.org>
-In-Reply-To: <20261130-razer-edge-v1-0-7cc9274057ab@fromdisposition.org>
-To: Rob Herring <robh@kernel.org>, Krzysztof Kozlowski <krzk+dt@kernel.org>, 
- Conor Dooley <conor+dt@kernel.org>, Bjorn Andersson <andersson@kernel.org>, 
- Konrad Dybcio <konradybcio@kernel.org>, Abel Vesa <abelvesa@kernel.org>
-Cc: devicetree@vger.kernel.org, linux-arm-msm@vger.kernel.org, 
- linux-kernel@vger.kernel.org, Demeter Barna <me@fromdisposition.org>
-X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1796018424; l=1675;
- i=me@fromdisposition.org; s=20261012; h=from:subject:message-id;
- bh=n4VX2VCbiQAa5a99r2Kb3wazQMoTt1IBl/7J+Df1jhU=;
- b=C/g41aTZu8P7dg2xLL6fCWvPZpJNkbjem7A8D/pgfFQo3fkFIRKhBDF3uNCWsyRQaIpm5S5cK
- x6to1eq6ZGfAPWbhTmUjjjzCIc+1s2JjS2JdjMEcPc/20EFyK4N8MSh
-X-Developer-Key: i=me@fromdisposition.org; a=ed25519;
- pk=S0QFlGq1BQEaAtPPdAH8YKEOXMeRuSkTgctXuvtU+1Y=
-X-Endpoint-Received: by B4 Relay for me@fromdisposition.org/20261012 with auth_id=1163
+X-B4-Tracking: v=1; b=H4sIAAAAAAAC/yXMQQ6CQAxA0auQrmnCjErEqxAW06FIjWDTAaMh3
+ N1Rl2/x/waJTTjBpdjA+ClJHnOGKwuIY5ivjNJng6987dyhQjriXSiyjrjqFBTVZAr2xmaITU+
+ BzvXJQ87VeJDXb912f6eVbhyX7w/2/QOoF0EofAAAAA==
+X-Change-ID: 20261130-b4-libceph-upmap-primary-9fc9dbab8652
+To: Ilya Dryomov <idryomov@gmail.com>, Alex Markuze <amarkuze@redhat.com>, 
+ Viacheslav Dubeyko <slava@dubeyko.com>
+Cc: ceph-devel@vger.kernel.org, linux-kernel@vger.kernel.org, 
+ Xiubo Li <xiubo.li@clyso.com>
+X-Mailer: b4 0.15.2
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1796019157; l=2123;
+ i=xiubo.li@clyso.com; s=20260625; h=from:subject:message-id;
+ bh=a03fZRdicpP3MTe/EhgRsAPoFkrKycv7XkjPc2F+8fA=;
+ b=tnVkbPNtjCQp1CnwW6AFNMvr9AH0wnp25QARD9jRuZyJpqMNgTAUrQypMMM7VH8bdfDGu8zhH
+ CAd372P5lEcDNCqnxo4yW3Q976O7suA+tAszJgPxsXQSaBduIYEll8D
+X-Developer-Key: i=xiubo.li@clyso.com; a=ed25519;
+ pk=V3NGr0AgAopiUhaLY51ipBkLN5LlcLhjOEfLEq1RoZ8=
+X-Endpoint-Received: by B4 Relay for xiubo.li@clyso.com/20260625 with auth_id=840
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-The Wi-Fi model of the Razer Edge (RZ45-0461) is built on the PCB of the
-5G model. It has no 5G module, no M.2 socket for it and no cellular
-antennas; everything else is the same, so its devicetree is the common
-part alone.
+Since reef, the mgr read balancer ("ceph balancer mode read" or
+"upmap-read") and "ceph osd pg-upmap-primary" choose the primary of
+each PG explicitly, so that reads, which normally go to the primary,
+are spread evenly over the OSDs.
 
-Signed-off-by: Demeter Barna <me@fromdisposition.org>
+Kernel clients cannot take part today.  libceph does not decode
+pg_upmap_primary and does not advertise SERVER_REEF, the feature the
+monitors require from every client once the OSDMap holds such an
+entry.  So "ceph osd set-require-min-compat-client reef" is refused
+while kernel clients are connected, and a kernel client can neither
+mount CephFS nor map an rbd image on a cluster that already uses the
+read balancer:
+
+  libceph: RADOS feature set mismatch: server's required > my supported 0x2f018fb87aa4aafe, missing 0x80000000
+  libceph: mon0 (2)127.0.0.1:17300 missing required protocol features
+
+Patch 1 decodes the mappings from full and incremental maps and
+applies them the way OSDMap::_apply_upmap() does.  Patch 2 advertises
+SERVER_REEF, which towards clients only selects the OSDMap encodings
+that carry pg_upmap_primary.
+
+Tested with the series applied to a 7.2-based tree, built as the
+libceph, ceph and rbd modules, against a 3-OSD tentacle cluster:
+CephFS mounts and rbd maps work with the read balancer on, the
+kernel's pg_upmap_primary entries follow the cluster through full and
+incremental maps, and all I/O of a PG goes to the chosen primary.
+Without entries, krbd fio and an IO500 run show no difference from the
+unpatched modules.  The read balancer numbers are in patch 2.
+
 ---
- arch/arm64/boot/dts/qcom/Makefile                     |  1 +
- arch/arm64/boot/dts/qcom/sm8350-razer-nicole-wifi.dts | 13 +++++++++++++
- 2 files changed, 14 insertions(+)
+Xiubo Li (2):
+      libceph: decode and apply pg_upmap_primary mappings
+      libceph: advertise SERVER_REEF
 
-diff --git a/arch/arm64/boot/dts/qcom/Makefile b/arch/arm64/boot/dts/qcom/Makefile
-index 9a4868c4e..a93fda61c 100644
---- a/arch/arm64/boot/dts/qcom/Makefile
-+++ b/arch/arm64/boot/dts/qcom/Makefile
-@@ -466,6 +466,7 @@ dtb-$(CONFIG_ARCH_QCOM)	+= sm8350-hdk.dtb
- dtb-$(CONFIG_ARCH_QCOM)	+= sm8350-microsoft-surface-duo2.dtb
- dtb-$(CONFIG_ARCH_QCOM)	+= sm8350-mtp.dtb
- dtb-$(CONFIG_ARCH_QCOM)	+= sm8350-razer-nicole-5g.dtb
-+dtb-$(CONFIG_ARCH_QCOM)	+= sm8350-razer-nicole-wifi.dtb
- dtb-$(CONFIG_ARCH_QCOM)	+= sm8350-sony-xperia-sagami-pdx214.dtb
- dtb-$(CONFIG_ARCH_QCOM)	+= sm8350-sony-xperia-sagami-pdx215.dtb
- dtb-$(CONFIG_ARCH_QCOM)	+= sm8450-hdk.dtb
-diff --git a/arch/arm64/boot/dts/qcom/sm8350-razer-nicole-wifi.dts b/arch/arm64/boot/dts/qcom/sm8350-razer-nicole-wifi.dts
-new file mode 100644
-index 000000000..5d8137a5b
---- /dev/null
-+++ b/arch/arm64/boot/dts/qcom/sm8350-razer-nicole-wifi.dts
-@@ -0,0 +1,13 @@
-+// SPDX-License-Identifier: BSD-3-Clause
-+/*
-+ * Copyright (c) 2026, Demeter Barna <me@fromdisposition.org>
-+ */
-+
-+/dts-v1/;
-+
-+#include "sm8350-razer-nicole.dtsi"
-+
-+/ {
-+	model = "Razer Edge";
-+	compatible = "razer,nicole-wifi", "qcom,sm8350";
-+};
+ include/linux/ceph/ceph_features.h |  4 +-
+ include/linux/ceph/osdmap.h        |  4 ++
+ net/ceph/debugfs.c                 |  7 +++
+ net/ceph/osdmap.c                  | 99 +++++++++++++++++++++++++++++++++++++-
+ 4 files changed, 112 insertions(+), 2 deletions(-)
+---
+base-commit: 3f90412e989cb381d4bf96260468f5c7b2d08655
+change-id: 20261130-b4-libceph-upmap-primary-9fc9dbab8652
 
--- 
-2.53.0
+Best regards,
+--  
+Xiubo Li <xiubo.li@clyso.com>
 
