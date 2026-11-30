@@ -1,180 +1,88 @@
-From: Ernest Borowski <ernest.borowski.git@proton.me>
-Date: Mon, 30 Nov 2026 13:58:34 +0100
-Subject: [PATCH v3 11/11] ntfs: revalidate a buffered write's mapping after
- its clusters were allocated
+From: Shigeaki Asai <y-asai.0816@docomonet.jp>
+Subject: [PATCH 0/7] media: s5p-mfc: fix seeking and some v4l2-compliance
+ failures
+Date: Mon, 30 Nov 2026 22:02:31 +0900
+Message-Id: <20261130-s5p-mfc-seek-v1-0-6787e278c1d1@docomonet.jp>
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261130-b4-ntfs-delalloc-fixes-v3-11-874d34a6f1fe@proton.me>
-References: <20261130-b4-ntfs-delalloc-fixes-v3-0-874d34a6f1fe@proton.me>
-In-Reply-To: <20261130-b4-ntfs-delalloc-fixes-v3-0-874d34a6f1fe@proton.me>
-To: Namjae Jeon <linkinjeon@kernel.org>, Hyunchul Lee <hyc.lee@gmail.com>, 
- Baolin Liu <liubaolin12138@163.com>
-Cc: Christian Brauner <brauner@kernel.org>, Christoph Hellwig <hch@lst.de>, 
- "Darrick J. Wong" <djwong@kernel.org>, ntfs@lists.linux.dev, 
- linux-fsdevel@vger.kernel.org, linux-xfs@vger.kernel.org, 
- linux-kernel@vger.kernel.org, Zhan Xusheng <zhanxusheng1024@gmail.com>, 
- stable@vger.kernel.org, Ernest Borowski <ernest.borowski.git@proton.me>
-X-Mailer: b4 0.15.2
-X-Developer-Signature: v=1; a=openpgp-sha256; l=5793;
- i=ernest.borowski.git@proton.me; s=default; h=from:subject:message-id;
- bh=yCoJjM7IHRqUgh9D3VYNX18xVNcnwv+jsRFipFv29x0=;
- b=owGbwMvMwCVWzJ65uCpJ5D/jabUkhmzeoo9bruzblnJyufqc5/7fGd5fXL1TPHXO6RNSF75qH
- Lv8fY1TZkcpC4MYF4OsmCJLx/8bIT4h3z4ti9Pqg5nDygQyhIGLUwAmUhrM8D/wLVM/u8/9KKe5
- EqZ7u9y6L51M0O2/fGrh867LdsnKidMZ/rtx7PmS7/Jhp2TBnxPH71xuj4lzCjoQOc0/LK14Y+y
- mHVwA
-X-Developer-Key: i=ernest.borowski.git@proton.me; a=openpgp;
- fpr=88FFD8544C54F6F2A65E2A8E730769A37A6214FF
-X-Endpoint-Received: by B4 Relay for ernest.borowski.git@proton.me/default with auth_id=1589
+X-B4-Tracking: v=1; b=H4sIAOdzDWsC/yXMQQ6CQAxG4auQrmnCjAGNVzEscPgL1YhkCoSEc
+ HcGXX6L9zYyRIXRPdsoYlHT75Dg8oxC3wwdWNtk8oWvnPMVWznyRwIb8GZXSCNyDf6GC6VkjBB
+ df7tH/bfNzxfCdD5o3w8N30oZcAAAAA==
+X-Change-ID: 20261126-s5p-mfc-seek-10faff7c28e3
+To: Marek Szyprowski <m.szyprowski@samsung.com>, 
+ Andrzej Hajda <andrzej.hajda@intel.com>, 
+ Mauro Carvalho Chehab <mchehab@kernel.org>, 
+ Kyngmin Park <kyungmin.park@samsung.com>, 
+ Kamil Debski <k.debski@samsung.com>, Philipp Zabel <p.zabel@pengutronix.de>
+Cc: linux-arm-kernel@lists.infradead.org, linux-media@vger.kernel.org, 
+ linux-kernel@vger.kernel.org, Shigeaki Asai <y-asai.0816@docomonet.jp>
+X-Mailer: b4 0.16.0
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1796043786; l=2529;
+ i=y-asai.0816@docomonet.jp; s=20261004; h=from:subject:message-id;
+ bh=cKp/uPj7WK5N5MaQRZ1PbW/02mVPsCpa4GYkcxNgb2c=;
+ b=hF0f50hMThNIwA7FIScKfO2v4k06hBXwesDuAB0vnXcLofVAW2QY0k7bo6Dd388dq2QJIN0NY
+ 5oMuTmuEApGCbC/xkUYO+iesUiHsQKSSGWrsAsV4Ta49/f2QwsrKLC0
+X-Developer-Key: i=y-asai.0816@docomonet.jp; a=ed25519;
+ pk=jkd95ViSn8i/X3oPMHYG1A8mae8IOwOKGE64kzLqC5c=
+X-Endpoint-Received: by B4 Relay for y-asai.0816@docomonet.jp/20261004 with auth_id=1110
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-A buffered write turns a hole into an LCN_DELALLOC run in
-->iomap_begin() and copies into the page cache afterwards, with only
-the inode lock held.  A write fault or writeback does not take that
-lock and can allocate the clusters in the meantime.  If the folio the
-write has not reached yet is then written back and reclaimed,
-__iomap_write_begin() still sees IOMAP_DELALLOC and zeroes the parts of
-the block that the write does not cover instead of reading them, and
-data that a write through a shared mapping put there is lost.
+On the ODROID-XU4 (Exynos5422), MFC decoding stops after a seek in
+Kodi on LibreELEC, which uses the FFmpeg v4l2m2m decoder.
 
-Reproducer: block the copy of a write into a hole on a userfaultfd page
-before its second page, store a byte through a shared mapping next to
-where the write ends, sync_file_range() the file and drop the page with
-POSIX_FADV_DONTNEED, then let the copy go on.  The byte reads back as
-zero.
+Patches 1, 2 and 4 fix seeking. FFmpeg drains the decoder with
+V4L2_DEC_CMD_STOP before a seek and resumes it with V4L2_DEC_CMD_START,
+but the driver did not handle this sequence correctly.
+(FFmpeg also needs a fix to queue the empty capture buffer again after
+a drain. I will send it to FFmpeg separately.)
 
-Give the delalloc mapping of a buffered write a validity cookie.
-ntfs_attr_map_cluster() bumps a per-inode count whenever it allocates
-clusters, and ->iomap_valid() calls the mapping stale when the count
-moved and its clusters are no longer all delalloc.  ->iomap_end() then
-releases what was not copied, as for a short write, and the rest of the
-write is mapped again.
+Patch 3 reports the supported H.264 profiles, so that applications can
+use another decoder for profiles that the MFC cannot decode (e.g. High
+10).
+(FFmpeg does not check this control yet. I will send a patch for it to
+FFmpeg separately.)
 
-Fixes: b041ca562526 ("ntfs: update iomap and address space operations")
-Cc: stable@vger.kernel.org
-Signed-off-by: Ernest Borowski <ernest.borowski.git@proton.me>
+Patches 5, 6 and 7 fix failures found by v4l2-compliance.
+
+Tested on the ODROID-XU4 (Exynos5422, MFC v8) with a 7.3.4 kernel
+(LibreELEC):
+
+- Kodi plays and seeks H.264 and MPEG-2 videos, with no errors or
+  warnings in dmesg.
+- fluster, JVT-AVC_V1 with FFmpeg-H.264-v4l2m2m: 122/135 passed. The
+  other 13 use features that the MFC does not support (Extended
+  profile, FMO), are decoded wrongly by the MFC itself, or hit a crop
+  offset issue in FFmpeg.
+- v4l2-compliance 1.32.0: 42/49 passed without this series, 44/49 with
+  it. The remaining 5 failures come from reading controls and formats
+  before the stream header is parsed, and from the limit on the number
+  of instances.
+
+The analysis, the code and the changelogs were prepared with the help
+of Claude (Anthropic), an AI assistant. I wrote this cover letter
+myself, and Claude checked my English. I reviewed the code and tested
+it on the hardware myself.
+
+Signed-off-by: Shigeaki Asai <y-asai.0816@docomonet.jp>
 ---
- fs/ntfs/attrib.c |  2 ++
- fs/ntfs/inode.c  |  1 +
- fs/ntfs/inode.h  |  3 +++
- fs/ntfs/iomap.c  | 48 ++++++++++++++++++++++++++++++++++++++++++++++++
- 4 files changed, 54 insertions(+)
+Shigeaki Asai (7):
+      media: s5p-mfc: clear the EOS flag when a buffer is queued
+      media: s5p-mfc: support V4L2_DEC_CMD_START
+      media: s5p-mfc: report the supported H.264 decoder profiles
+      media: s5p-mfc: keep the remaining capture buffers queued after a drain
+      media: s5p-mfc: support VIDIOC_TRY_DECODER_CMD
+      media: s5p-mfc: allow subscribing to control events
+      media: s5p-mfc: do not fail V4L2_DEC_CMD_STOP when not streaming
 
-diff --git a/fs/ntfs/attrib.c b/fs/ntfs/attrib.c
-index cc24259fb6..4ec4ca3d87 100644
---- a/fs/ntfs/attrib.c
-+++ b/fs/ntfs/attrib.c
-@@ -5643,6 +5643,8 @@ int ntfs_attr_map_cluster(struct ntfs_inode *ni, s64 vcn_start, s64 *lcn_start,
- 	}
- 	ni->runlist.rl = rl;
- 	ni->runlist.count = new_rl_count;
-+	/* Delalloc mappings of buffered writes in flight go stale. */
-+	WRITE_ONCE(ni->alloc_seq, ni->alloc_seq + 1);
- 
- 	if (!update_mp) {
- 		u64 free = atomic64_read(&vol->free_clusters) * 100;
-diff --git a/fs/ntfs/inode.c b/fs/ntfs/inode.c
-index 651427c31f..ba00c09e1b 100644
---- a/fs/ntfs/inode.c
-+++ b/fs/ntfs/inode.c
-@@ -557,6 +557,7 @@ void __ntfs_init_inode(struct super_block *sb, struct ntfs_inode *ni)
- 	ni->target = NULL;
- 	ni->linuxflags = 0;
- 	ni->i_dealloc_clusters = 0;
-+	ni->alloc_seq = 0;
- }
- 
- /*
-diff --git a/fs/ntfs/inode.h b/fs/ntfs/inode.h
-index 8c1929bebe..9ccaf55682 100644
---- a/fs/ntfs/inode.h
-+++ b/fs/ntfs/inode.h
-@@ -94,6 +94,8 @@ enum ntfs_inode_mutex_lock_class {
-  *   record. For fake inodes, the real (base) inode to which the attribute
-  *   belongs.
-  * @i_dealloc_clusters: delayed allocated clusters.
-+ * @alloc_seq: bumped under the runlist lock whenever clusters are allocated
-+ *   for a hole or delalloc run; a buffered write's ->iomap_valid() uses it.
-  * @target: symlink buffer.
-  * @linuxflags: Linux-specific file attributes loaded from the $LINUXFLAGS EA.
-  */
-@@ -144,6 +146,7 @@ struct ntfs_inode {
- 		struct ntfs_inode *base_ntfs_ino;
- 	} ext;
- 	unsigned int i_dealloc_clusters;
-+	unsigned int alloc_seq;
- 	__le32 reparse_tag;
- 	__le32 reparse_flags;
- 	char *target;
-diff --git a/fs/ntfs/iomap.c b/fs/ntfs/iomap.c
-index 928ccb685a..bdb176fdd4 100644
---- a/fs/ntfs/iomap.c
-+++ b/fs/ntfs/iomap.c
-@@ -80,8 +80,55 @@ static void ntfs_iomap_put_folio(struct inode *inode, loff_t pos,
- 	folio_put(folio);
- }
- 
-+/* Never 0: a mapping with no cookie is not checked. */
-+static u64 ntfs_alloc_cookie(struct ntfs_inode *ni)
-+{
-+	return (u64)READ_ONCE(ni->alloc_seq) + 1;
-+}
-+
-+/*
-+ * A buffered write maps a hole or delalloc run as delalloc and copies into
-+ * the page cache afterwards, without the locks a write fault or writeback
-+ * takes to allocate the clusters.  If one of them allocates them meanwhile
-+ * and the folio is written back and reclaimed, __iomap_write_begin() would
-+ * zero the parts of a block that the write does not cover instead of
-+ * reading what a write through a mapping put there.  Every allocation
-+ * bumps ni->alloc_seq; when it moved since the mapping was made, the
-+ * mapping is still good only if its clusters are all still delalloc.
-+ * A stale mapping ends like a short write (->iomap_end() releases what was
-+ * not copied) and the rest of the write is mapped again.
-+ */
-+static bool ntfs_iomap_valid(struct inode *inode, const struct iomap *iomap)
-+{
-+	struct ntfs_inode *ni = NTFS_I(inode);
-+	struct ntfs_volume *vol = ni->vol;
-+	struct runlist_element *rl;
-+	s64 vcn, end;
-+	bool valid = true;
-+
-+	if (!iomap->validity_cookie ||
-+	    iomap->validity_cookie == ntfs_alloc_cookie(ni))
-+		return true;
-+
-+	vcn = ntfs_bytes_to_cluster(vol, iomap->offset);
-+	end = ntfs_bytes_to_cluster(vol, round_up(iomap->offset + iomap->length,
-+						  vol->cluster_size));
-+	down_read(&ni->runlist.lock);
-+	rl = __ntfs_attr_find_vcn_nolock(&ni->runlist, vcn);
-+	if (IS_ERR(rl))
-+		valid = false;
-+	for (; valid && vcn < end; rl++) {
-+		if (!rl->length || rl->lcn != LCN_DELALLOC)
-+			valid = false;
-+		vcn = rl->vcn + rl->length;
-+	}
-+	up_read(&ni->runlist.lock);
-+	return valid;
-+}
-+
- const struct iomap_write_ops ntfs_iomap_folio_ops = {
- 	.put_folio = ntfs_iomap_put_folio,
-+	.iomap_valid = ntfs_iomap_valid,
- };
- 
- static int ntfs_read_iomap_begin_resident(struct inode *inode, loff_t offset, loff_t length,
-@@ -469,6 +516,7 @@ static int ntfs_write_simple_iomap_begin_non_resident(struct inode *inode, loff_
- 			ni->runlist.count = new_rl_count;
- 			ni->i_dealloc_clusters += max_clu_count;
- 		}
-+		iomap->validity_cookie = ntfs_alloc_cookie(ni);
- 		up_write(&ni->runlist.lock);
- 		mutex_unlock(&mrec_ni->mrec_lock);
- 
+ drivers/media/platform/samsung/s5p-mfc/s5p_mfc.c   | 17 ++++--
+ .../media/platform/samsung/s5p-mfc/s5p_mfc_dec.c   | 66 +++++++++++++++++++++-
+ 2 files changed, 76 insertions(+), 7 deletions(-)
+---
+base-commit: 0b19af378cd5004bdf6bfaf7b3809fbbb0711a9b
+change-id: 20261126-s5p-mfc-seek-10faff7c28e3
 
--- 
-2.56.1
+Best regards,
+--  
+Shigeaki Asai <y-asai.0816@docomonet.jp>
 
