@@ -1,101 +1,161 @@
-From: Alexandre Rapaille <arapaille@atlr-engineering.com>
-Date: Mon, 30 Nov 2026 14:56:11 +0100
-Subject: [PATCH v4 3/3] wifi: wcn36xx: Stop waiting on a dead firmware
- during remove
+From: =?utf-8?q?Yannick_Vo=C3=9Fen?= <Y.Vossen@beckhoff.com>
+Date: Mon, 30 Nov 2026 15:07:48 +0100
+Subject: [PATCH] i2c: piix4: Reset AMD FCH SMBus controller when HOST_BUSY
+ is stuck
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
-Content-Transfer-Encoding: 7bit
-Message-Id: <20261130-wcnss-series-v1-v4-3-83143e2bcd88@atlr-engineering.com>
-References: <20261130-wcnss-series-v1-v4-0-83143e2bcd88@atlr-engineering.com>
-In-Reply-To: <20261130-wcnss-series-v1-v4-0-83143e2bcd88@atlr-engineering.com>
-To: Bjorn Andersson <andersson@kernel.org>, 
- Konrad Dybcio <konradybcio@kernel.org>, Abel Vesa <abelvesa@kernel.org>, 
- Rob Herring <robh@kernel.org>, Krzysztof Kozlowski <krzk+dt@kernel.org>, 
- Conor Dooley <conor+dt@kernel.org>, 
- Loic Poulain <loic.poulain@oss.qualcomm.com>, 
- Luca Weiss <luca@lucaweiss.eu>, Eugene Krasnikov <k.eugene.e@gmail.com>
-Cc: linux-arm-msm@vger.kernel.org, devicetree@vger.kernel.org, 
- linux-kernel@vger.kernel.org, wcn36xx@lists.infradead.org, 
- linux-wireless@vger.kernel.org, 
- Alexandre Rapaille <arapaille@atlr-engineering.com>
+Content-Transfer-Encoding: 8bit
+Message-Id: <20261130-piix4-fch-reset-v1-1-b19497ed5514@beckhoff.com>
+X-B4-Tracking: v=1; b=H4sIADODDWsC/yXMMQqDQBBG4avI1BnY3ahIrhJS6PgbJ4XKjgZBv
+ Lurll/x3kaGqDB6ZRtF/NV0HBL8IyPp6+EL1jaZggul90/Hk+qacyc9RxhmLhvJXYXCS6gpVVN
+ Ep+t1fH9u29L8IPO5oX0/ALqPSRRzAAAA
+X-Change-ID: 20261130-piix4-fch-reset-6bc408e51c2a
+To: Jean Delvare <jdelvare@suse.com>, Andi Shyti <andi.shyti@kernel.org>
+Cc: linux-i2c@vger.kernel.org, linux-kernel@vger.kernel.org, 
+ Shyam Sundar S K <Shyam-sundar.S-k@amd.com>, 
+ Mario Limonciello <superm1@kernel.org>, stable@vger.kernel.org, 
+ =?utf-8?q?Yannick_Vo=C3=9Fen?= <Y.Vossen@beckhoff.com>
 X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1796046969; l=2717;
- i=arapaille@atlr-engineering.com; s=20261118; h=from:subject:message-id;
- bh=cKJeiKofOA+tgEaBYRRqawq1r39FRlXeXpELJBFnmFs=;
- b=zuocRvS171aln6OSEIE6KxVSnvl1jZAEehNGiab9G95wmpib38ggYuJDqd/k/W68N4K1YyCX0
- Tq36SAzK+2HByMq/XrI/+I2KLey/i/DTooemfEgJleGd0fdwJZEd/Uc
-X-Developer-Key: i=arapaille@atlr-engineering.com; a=ed25519;
- pk=xskH/sIiNU/aZCeGeBB1TK/AuiG3MXlX0m2wMlbMl08=
-X-Endpoint-Received: by B4 Relay for arapaille@atlr-engineering.com/20261118 with auth_id=1560
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1796047677; l=5038;
+ i=Y.Vossen@beckhoff.com; s=20261130; h=from:subject:message-id;
+ bh=cgskQWKouhMx+4mGTx3HqW6AVgIKP52r3Ycb86JeewQ=;
+ b=smbT4+hY9p4J6iK5TeE40w0MI6AGP2Lo7hBF5BqWezR6LHKZBdF13XjHsg2DZgWoeNjfF24+N
+ f4O6Yn/QoK5AXBBwgatvhc74yLMwlUA1K1t/mf9u7WDJFtP/vc+ONZF
+X-Developer-Key: i=Y.Vossen@beckhoff.com; a=ed25519;
+ pk=qE5YaSoYGWOdoC4hSfo47yB8LFdvfHi58cFb99t/i6s=
+X-Endpoint-Received: by B4 Relay for Y.Vossen@beckhoff.com/20261130 with auth_id=1693
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-After a WCNSS crash, remove sends a dozen or more HAL commands nobody
-can answer, each waiting HAL_MSG_TIMEOUT (10 s): over a minute before
-the WCNSS stops on msm8974. Once one times out during remove, fail the
-rest at once; recovery now takes ~20 s. Testing removing alone would
-also skip the teardown on a normal unbind with live firmware.
+On AMD KERNCZ FCH SMBus controllers, HOST_BUSY can remain set after a
+transaction collided with another bus master. Clearing the status
+register does not recover the controller, so all following
+transactions fail with -EBUSY until the next reboot.
 
-Signed-off-by: Alexandre Rapaille <arapaille@atlr-engineering.com>
+The FCH host control register provides a controller reset in bit 7.
+Use it when a transaction failed and HOST_BUSY is still set, while the
+SMBus semaphore is held and the port is still selected. Restrict this
+to the KERNCZ main SMBus controller, since bit 7 is reserved on PIIX4
+and has a different meaning on the ASF controller. The reset is only
+issued in this error case and holds the semaphore for at most 10 ms.
+
+Tested on a Beckhoff CX20x3 (AMD Ryzen Embedded V1202B, FCH SMBus
+[1022:790b] rev 0x61) with a second SMBus master on the same bus that
+sends a transaction every few milliseconds. Without this patch, the
+first collision (presumably arbitration loss) leaves HOST_BUSY set and
+the bus unusable until reboot. With this patch the controller is
+reset and subsequent transactions succeed.
+
+Cc: stable@vger.kernel.org
+Signed-off-by: Yannick Voßen <Y.Vossen@beckhoff.com>
 ---
- drivers/net/wireless/ath/wcn36xx/main.c    | 1 +
- drivers/net/wireless/ath/wcn36xx/smd.c     | 8 ++++++++
- drivers/net/wireless/ath/wcn36xx/wcn36xx.h | 4 ++++
- 3 files changed, 13 insertions(+)
+On boards with an additional SMBus master on the same bus, the AMD FCH
+host controller can end up with HOST_BUSY stuck after a collision. The
+hang is sporadic: it may not show up for hours, or it may happen within
+minutes. Once it does, the bus stays unusable until reboot, so Cc
+stable for boards that already ship with such a setup.
 
-diff --git a/drivers/net/wireless/ath/wcn36xx/main.c b/drivers/net/wireless/ath/wcn36xx/main.c
-index ad8a4bd910d2..77a102910855 100644
---- a/drivers/net/wireless/ath/wcn36xx/main.c
-+++ b/drivers/net/wireless/ath/wcn36xx/main.c
-@@ -1651,6 +1651,7 @@ static void wcn36xx_remove(struct platform_device *pdev)
+There is no Fixes: tag, as the driver never had a recovery path for
+this condition.
+
+It would be great if someone at AMD could confirm that bit 7 is a
+full controller reset on KERNCZ FCH and whether it affects any other
+SMBus/ASF state.
+---
+ drivers/i2c/busses/i2c-piix4.c | 47 ++++++++++++++++++++++++++++++++++++++++++
+ 1 file changed, 47 insertions(+)
+
+diff --git a/drivers/i2c/busses/i2c-piix4.c b/drivers/i2c/busses/i2c-piix4.c
+index 7b6a4e201be4..f32f5ba8df22 100644
+--- a/drivers/i2c/busses/i2c-piix4.c
++++ b/drivers/i2c/busses/i2c-piix4.c
+@@ -34,6 +34,7 @@
+ #include <linux/dmi.h>
+ #include <linux/acpi.h>
+ #include <linux/io.h>
++#include <linux/iopoll.h>
+ #include <linux/platform_data/x86/amd-fch.h>
  
- 	release_firmware(wcn->nv);
+ #include "i2c-piix4.h"
+@@ -153,6 +154,7 @@ struct i2c_piix4_adapdata {
+ 	/* SB800 */
+ 	bool sb800_main;
+ 	bool notify_imc;
++	bool fch_reset;
+ 	u8 port;		/* Port number, shifted */
+ 	struct sb800_mmio_cfg mmio_cfg;
+ };
+@@ -769,6 +771,43 @@ int piix4_sb800_port_sel(u8 port, struct sb800_mmio_cfg *mmio_cfg)
+ }
+ EXPORT_SYMBOL_NS_GPL(piix4_sb800_port_sel, "PIIX4_SMBUS");
  
-+	WRITE_ONCE(wcn->removing, true);
- 	ieee80211_unregister_hw(hw);
- 
- 	qcom_smem_state_put(wcn->tx_enable_state);
-diff --git a/drivers/net/wireless/ath/wcn36xx/smd.c b/drivers/net/wireless/ath/wcn36xx/smd.c
-index c0b477345832..d07ea967ac48 100644
---- a/drivers/net/wireless/ath/wcn36xx/smd.c
-+++ b/drivers/net/wireless/ath/wcn36xx/smd.c
-@@ -427,6 +427,12 @@ static int wcn36xx_smd_send_and_wait(struct wcn36xx *wcn, size_t len)
- 		(struct wcn36xx_hal_msg_header *)wcn->hal_buf;
- 	u16 req_type = hdr->msg_type;
- 
-+	/* After a WCNSS crash every teardown command would wait the full
-+	 * timeout; one is enough to know nobody will answer.
++/*
++ * HOST_BUSY can get stuck on AMD FCH SMBus controllers, e.g. after a
++ * collision with another bus master. Clearing the status register does
++ * not recover from this, only a controller reset does.
++ */
++static void piix4_fch_reset(struct i2c_adapter *adap,
++			    unsigned short piix4_smba)
++{
++	int ret;
++	u8 sts;
++
++	dev_warn_ratelimited(&adap->dev,
++			     "SMBus host stuck busy, resetting controller\n");
++
++	/*
++	 * Bit 7 resets the controller. This is only valid on the AMD FCH main
++	 * SMBus controller: the bit is reserved on PIIX4 and means DataEn on
++	 * the AMD ASF controller.
 +	 */
-+	if (wcn->fw_dead)
-+		return -ETIME;
++	outb_p(0x80, SMBHSTCNT);
 +
- 	wcn36xx_dbg_dump(WCN36XX_DBG_SMD_DUMP, "HAL >>> ", wcn->hal_buf, len);
- 
- 	init_completion(&wcn->hal_rsp_compl);
-@@ -440,6 +446,8 @@ static int wcn36xx_smd_send_and_wait(struct wcn36xx *wcn, size_t len)
- 		msecs_to_jiffies(HAL_MSG_TIMEOUT)) <= 0) {
- 		wcn36xx_err("Timeout! No SMD response to req %d in %dms\n",
- 			    req_type, HAL_MSG_TIMEOUT);
-+		if (READ_ONCE(wcn->removing))
-+			wcn->fw_dead = true;
- 		ret = -ETIME;
- 		goto out;
- 	}
-diff --git a/drivers/net/wireless/ath/wcn36xx/wcn36xx.h b/drivers/net/wireless/ath/wcn36xx/wcn36xx.h
-index 8c43f67bd780..9e5f3918ca2e 100644
---- a/drivers/net/wireless/ath/wcn36xx/wcn36xx.h
-+++ b/drivers/net/wireless/ath/wcn36xx/wcn36xx.h
-@@ -276,6 +276,10 @@ struct wcn36xx {
- 	spinlock_t	dxe_lock;
- 	bool                    queues_stopped;
- 
-+	/* Set in remove; a HAL timeout then means the firmware is gone. */
-+	bool			removing;
-+	bool			fw_dead;
++	/*
++	 * The reset does not generate bus traffic and is expected to complete
++	 * within microseconds, no value is documented. 10 ms is a generous
++	 * upper bound that keeps the time the SMBus semaphore is held short.
++	 */
++	ret = read_poll_timeout(inb_p, sts, !(sts & 0x01),
++				100, 10 * USEC_PER_MSEC, false, SMBHSTSTS);
++	outb_p(0, SMBHSTCNT);
++	outb_p(inb_p(SMBHSTSTS), SMBHSTSTS);
 +
- 	/* Memory pools */
- 	struct wcn36xx_dxe_mem_pool mgmt_mem_pool;
- 	struct wcn36xx_dxe_mem_pool data_mem_pool;
++	if (ret)
++		dev_err_ratelimited(&adap->dev,
++				    "SMBus controller reset failed (%02x)\n",
++				    inb_p(SMBHSTSTS));
++}
++
+ /*
+  * Handles access to multiple SMBus ports on the SB800.
+  * The port is selected by bits 2:1 of the smb_en register (0x2c).
+@@ -850,6 +889,11 @@ static s32 piix4_access_sb800(struct i2c_adapter *adap, u16 addr,
+ 	retval = piix4_access(adap, addr, flags, read_write,
+ 			      command, size, data);
+ 
++	/* Recover while we still own the semaphore and the port is selected */
++	if (retval && adapdata->fch_reset &&
++	    (inb_p(SMBHSTSTS) & 0x01))
++		piix4_fch_reset(adap, piix4_smba);
++
+ 	piix4_sb800_port_sel(prev_port, &adapdata->mmio_cfg);
+ 
+ 	/* Release the semaphore */
+@@ -942,6 +986,9 @@ static int piix4_add_adapter(struct pci_dev *dev, unsigned short smba,
+ 	adapdata->sb800_main = sb800_main;
+ 	adapdata->port = port << piix4_port_shift_sb800;
+ 	adapdata->notify_imc = notify_imc;
++	adapdata->fch_reset = sb800_main &&
++			      dev->vendor == PCI_VENDOR_ID_AMD &&
++			      dev->device == PCI_DEVICE_ID_AMD_KERNCZ_SMBUS;
+ 
+ 	/* set up the sysfs linkage to our parent device */
+ 	adap->dev.parent = &dev->dev;
 
--- 
-2.43.0
+---
+base-commit: 04e9bf1648f846976b543e91c1838a712433772a
+change-id: 20261130-piix4-fch-reset-6bc408e51c2a
+
+Best regards,
+--  
+Yannick Voßen <Y.Vossen@beckhoff.com>
 
