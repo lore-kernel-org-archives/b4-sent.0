@@ -1,10 +1,10 @@
 From: David Heidelberg <david@ixit.cz>
-Date: Mon, 30 Nov 2026 01:13:51 +0100
-Subject: [PATCH v8 4/9] arm64: dts: qcom: pmi8998: Add haptics node
+Date: Mon, 30 Nov 2026 01:13:52 +0100
+Subject: [PATCH v8 5/9] arm64: dts: qcom: sdm845-oneplus: Enable haptics
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261130-qcom-pmi8998-haptics-v8-4-a64ecd72d3bb@ixit.cz>
+Message-Id: <20261130-qcom-pmi8998-haptics-v8-5-a64ecd72d3bb@ixit.cz>
 References: <20261130-qcom-pmi8998-haptics-v8-0-a64ecd72d3bb@ixit.cz>
 In-Reply-To: <20261130-qcom-pmi8998-haptics-v8-0-a64ecd72d3bb@ixit.cz>
 To: Dmitry Torokhov <dmitry.torokhov@gmail.com>, 
@@ -22,67 +22,87 @@ Cc: David Collins <david.collins@oss.qualcomm.com>,
  linux-kernel@vger.kernel.org, mfd@lists.linux.dev, 
  phone-devel@vger.kernel.org
 X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=openpgp-sha256; l=1271; i=david@ixit.cz;
- h=from:subject:message-id; bh=7hfRM1i2W3CWdkenbG0Yl/RbZumEJEW2Ng29gaA6d7E=;
- b=owEBbQKS/ZANAwAIAWACP8TTSSByAcsmYgBrDL/FuFEuv/fuFr5PMFY0a6BlmF/HcF6tMDfbg
- cPi3ueOjJ+JAjMEAAEIAB0WIQTXegnP7twrvVOnBHRgAj/E00kgcgUCawy/xQAKCRBgAj/E00kg
- cgXyD/0cIn6g2zTR/ctWPIH2jWZgVj43Q0eekZRJ0NgMZh5AzjaWw6fLDmioZbNAXmZAvuV8Tim
- jm8wXBe7SG5pFROBAWDGJUqdwpLsypqLUKTY9td0cpe8ps1Pfm25pHt6Dn8J4wj1CPYApSLH5qI
- ZIYXadmw5KBLiEkk/W8D0L6/IxZ5XOi2YBpdn4ltfcVNQ5DzoLcl+SorOa4p2lxoIecdlaf6VsC
- L9xt2Y0U5FopugfXO13y4vWYiwiFKPIaGdJ7qeTYykHt/CxKJdVkD164Pjfg7+xZqdoPzjzeQfV
- 6sP5f52YbLhDw26W/Kb6cTV4ntD2YKye8ZMZHa7aNT8mOMLIkN1uC4lzOqQ2O17hTSkRdq5dWEr
- 2L4NE2GlG/Rf36n0hV6fnToLkqBXXoBBmhEEQzxyQjIlsekvAwWVurh14340CvU7Ix3AgX/Xn08
- vXlwxQ1iiJD1T1ckZVq20v1zQd14iViuI5o6Btj1mmW5kI3D5PSumcUmw9Q4xAReKy68CoFKOCc
- dWCdc1WJXDsI13uPagej280FkMhsYXoN2Dji7o6mD/ytYNbwFvur5xBE7SdBDYG5KQDIVW6CxYK
- LPGb0ijJkfqV1cO+1RbCV0QjmoZVjlc4pgWdC/iTbNkfZ2zUnDfbCtrN2psb1NSERf0fgF+IBrg
- 03tIn1Uju8HnDDQ==
+X-Developer-Signature: v=1; a=openpgp-sha256; l=1983; i=david@ixit.cz;
+ h=from:subject:message-id; bh=YCm+setULJuvaMgzZWTiENuhZnJtfCIo8ZvJ4Fe3L0Y=;
+ b=owEBbQKS/ZANAwAIAWACP8TTSSByAcsmYgBrDL/FLpnAbw+5ASuM2MupU7E04d8JkVNuB/EDj
+ iPBiqVgPUqJAjMEAAEIAB0WIQTXegnP7twrvVOnBHRgAj/E00kgcgUCawy/xQAKCRBgAj/E00kg
+ cjrmEACTH3WalxFSeXNbLWiUA3auPlXiOuHUS7H4I+16qDcByDkMTRsrjPlyIz/nEz1EzgTf09K
+ yZsWzgxxj1SqI4jqfeN1a5glGr7EHdIWgYAzFHxZ4YL3RZcAuFtDXfz87hZHC2ZE9ZN6gMbHVbI
+ GG6mWnCYFqoxw7EYMdNHFF+i/R8vwKmYy9dWujZoi+kl/rblhntgvGwqTUD4KVJeK6Ae+wk1Fp3
+ pPLhOafG0FEX+lIi+Q8lC2r/Rb2JUo1UZ/XqRRPr4XwiWjxnzg5XyA3EY4r+If1jwthb6g/dz89
+ 8QWwQlBwsNQx+KLXS4pgJkYq4/VqK7S7vVo9Pt9JukCqVhjxhC4c4C/48EEyKSCA9dXV6bVjoO1
+ FLgq6rNQjlYpiZJ4OVjDs55+ycYReeRQd4rfXHn2AGhk3qk/tM/eHjhiJCQjtp7b5plygO4twUi
+ 81YAKQFCtCc8qZbzyuXU1rrUYK+F8fevK25H8ApYztd4PtWufRAZuMRUOhyYkUU7seU/JKRi1iT
+ wJwGJhM1BD3ALYMEYKJYr28GW6Ap6aSDHkbDBi4xZdbT8/3yittomAyQ5dNQ+KuL0GsDoGdbcH1
+ soqYJ2gbsVjO6BlN+JfTEus0Nu/dsplFqVHlAZNoUUirbXaSdxHSN9iy2ewlLsnAzJB415dxHQp
+ w5J5HjEQiyPFi9A==
 X-Developer-Key: i=david@ixit.cz; a=openpgp;
  fpr=D77A09CFEEDC2BBD53A7047460023FC4D3492072
 X-Endpoint-Received: by B4 Relay for david@ixit.cz/default with auth_id=355
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-Add the haptics module of the PMI8998 PMIC. It stays disabled until a
-board configures its actuator.
+The OnePlus 6 and 6T use an LRA resonating at 235 Hz, a 4255 us period,
+driven with up to 2088 mV as in the vendor device tree.
 
-Co-developed-by: Casey Connolly <casey@connolly.tech>
-Signed-off-by: Casey Connolly <casey@connolly.tech>
 Signed-off-by: David Heidelberg <david@ixit.cz>
 ---
- arch/arm64/boot/dts/qcom/pmi8998.dtsi | 11 +++++++++++
- 1 file changed, 11 insertions(+)
+ arch/arm64/boot/dts/qcom/sdm845-oneplus-common.dtsi | 16 ++++++++++++++++
+ 1 file changed, 16 insertions(+)
 
-diff --git a/arch/arm64/boot/dts/qcom/pmi8998.dtsi b/arch/arm64/boot/dts/qcom/pmi8998.dtsi
-index cd3f0790fd420..5489602843119 100644
---- a/arch/arm64/boot/dts/qcom/pmi8998.dtsi
-+++ b/arch/arm64/boot/dts/qcom/pmi8998.dtsi
-@@ -73,16 +73,27 @@ pmi8998_lpg: pwm {
+diff --git a/arch/arm64/boot/dts/qcom/sdm845-oneplus-common.dtsi b/arch/arm64/boot/dts/qcom/sdm845-oneplus-common.dtsi
+index 1df09da3c4d71..1aa1b754de3a4 100644
+--- a/arch/arm64/boot/dts/qcom/sdm845-oneplus-common.dtsi
++++ b/arch/arm64/boot/dts/qcom/sdm845-oneplus-common.dtsi
+@@ -4,16 +4,17 @@
+  *
+  * Copyright (c) 2020, The Linux Foundation. All rights reserved.
+  */
  
- 			#address-cells = <1>;
- 			#size-cells = <0>;
- 			#pwm-cells = <2>;
+ /dts-v1/;
  
- 			status = "disabled";
- 		};
+ #include <dt-bindings/arm/qcom,ids.h>
+ #include <dt-bindings/input/linux-event-codes.h>
++#include <dt-bindings/input/qcom,haptics.h>
+ #include <dt-bindings/leds/common.h>
+ #include <dt-bindings/regulator/qcom,rpmh-regulator.h>
+ #include <dt-bindings/sound/qcom,q6afe.h>
+ #include <dt-bindings/sound/qcom,q6asm.h>
  
-+		pmi8998_haptics: haptics@c000 {
-+			compatible = "qcom,pmi8998-haptics";
-+			reg = <0xc000>;
+ #include "sdm845.dtsi"
+ #include "sdm845-wcd9340.dtsi"
+ #include "pm8998.dtsi"
+@@ -660,16 +661,31 @@ led-1 {
+ 		color = <LED_COLOR_ID_YELLOW>;
+ 		led-sources = <2>;
+ 		led-max-microamp = <500000>;
+ 		flash-max-microamp = <1500000>;
+ 		flash-max-timeout-us = <1280000>;
+ 	};
+ };
+ 
++&pmi8998_haptics {
++	qcom,lra-period-us = <4255>;
++	qcom,vmax-microvolt = <2088000>;
++	qcom,lra-auto-res-mode = <QCOM_LRA_AUTO_RES_MODE_ZXD_EOP>;
++	qcom,lra-res-cal-period = <32>;
++	qcom,play-mode = <QCOM_HAPTICS_PLAY_MODE_BUFFER>;
++	qcom,wave-shape = <QCOM_HAPTICS_WAVE_SHAPE_SINE>;
++	qcom,lra-high-z = <QCOM_HAPTICS_LRA_HIGH_Z_OPT1>;
++	qcom,brake-pattern = <0x3 0x3 0x3 0x3>;
++	qcom,drive-period-min-variation-percent = <5>;
++	qcom,drive-period-max-variation-percent = <5>;
 +
-+			interrupts = <0x3 0xc0 0x0 IRQ_TYPE_EDGE_BOTH>,
-+				     <0x3 0xc0 0x1 IRQ_TYPE_EDGE_BOTH>;
-+			interrupt-names = "short", "play";
++	status = "okay";
++};
 +
-+			status = "disabled";
-+		};
-+
- 		pmi8998_flash: led-controller@d300 {
- 			compatible = "qcom,pmi8998-flash-led", "qcom,spmi-flash-led";
- 			reg = <0xd300>;
- 			status = "disabled";
- 		};
+ &q6afedai {
+ 	dai@22 {
+ 		reg = <QUATERNARY_MI2S_RX>;
+ 		qcom,sd-lines = <1>;
+ 	};
  
- 		pmi8998_wled: leds@d800 {
- 			compatible = "qcom,pmi8998-wled";
+ 	dai@23 {
+ 		reg = <QUATERNARY_MI2S_TX>;
 
 -- 
 2.55.0
