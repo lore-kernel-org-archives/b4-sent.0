@@ -1,14 +1,13 @@
 From: Arina Kharlamova <arina.kharlamova@mbzuai.ac.ae>
-Subject: [PATCH 0/2] serial: pic32_uart: fix two error and remove paths
-Date: Tue, 01 Dec 2026 02:57:16 +0400
-Message-Id: <20261201-s2p-v02-v1-0-3d50322ceb25@mbzuai.ac.ae>
+Date: Tue, 01 Dec 2026 02:57:17 +0400
+Subject: [PATCH 1/2] serial: pic32_uart: do not free an IRQ that failed to
+ be requested
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-X-B4-Tracking: v=1; b=H4sIAAAAAAAC/yXMQQ5AQAyF4atI1ybpdCHhKmKhFLVApohE5u4Gy
- y/537vBJKgYVNkNQU41XZcEn2fQTe0yitM+GQip8J5KZ7S5E8kxErOnlpERUr0FGfT6nurmtx0
- 8S7e/c4jxAfXErtZrAAAA
-X-Change-ID: 20261129-s2p-v02-b02bb12ab0b0
+Message-Id: <20261201-s2p-v02-v1-1-3d50322ceb25@mbzuai.ac.ae>
+References: <20261201-s2p-v02-v1-0-3d50322ceb25@mbzuai.ac.ae>
+In-Reply-To: <20261201-s2p-v02-v1-0-3d50322ceb25@mbzuai.ac.ae>
 To: Greg Kroah-Hartman <gregkh@linuxfoundation.org>, 
  Jiri Slaby <jirislaby@kernel.org>, Alan Cox <alan@linux.intel.com>, 
  Joshua Henderson <joshua.henderson@microchip.com>, 
@@ -17,36 +16,70 @@ To: Greg Kroah-Hartman <gregkh@linuxfoundation.org>,
 Cc: linux-kernel@vger.kernel.org, linux-serial@vger.kernel.org, 
  Arina Kharlamova <arina.kharlamova@mbzuai.ac.ae>
 X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1796079439; l=794;
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1796079439; l=1870;
  i=arina.kharlamova@mbzuai.ac.ae; s=20261123; h=from:subject:message-id;
- bh=nLBFC3XTziVtYb/hC0MwWVv2mTG19DbS/N3ItHj3SxE=;
- b=Mh7UBMZ4J0tgwLF+ziPXCpShpA3D5hGXsLT7oRoobayu8eNT7fSN5bieLFGuZiEDHXBQeAF8P
- 7WWffk3+GjgB9hBmeaWgFPSe7MmLxlscCbTzdqwRs0AzKOzZxbF42mz
+ bh=yG4erdoRW+uompUnGP01KJtFw8Ymx1HfL0tKStlh7qI=;
+ b=SJo9ZtxL2d8P18AJy3LKbloyUtNXbISU4f+rFDC6XngSQr+Efsa4WyPxFUv6W9x7zhVKkIwC8
+ 7dooTYcXv1rDmDqCOMwaKP3UY8NiWjWS93UmfMFoDpf9PY0vkHE0K5U
 X-Developer-Key: i=arina.kharlamova@mbzuai.ac.ae; a=ed25519;
  pk=DzQWwMpUtJvSDuzprqvRdbrC72n4Sq8dW6cq3NRt2Mk=
 X-Endpoint-Received: by B4 Relay for arina.kharlamova@mbzuai.ac.ae/20261123 with auth_id=1625
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-Two fixes for the PIC32 UART driver. The error path of
-pic32_uart_startup() frees the interrupt whose request has just failed,
-and pic32_uart_remove() disables a clock that the shutdown of the port
-has already disabled.
+When one of the three request_irq() calls in pic32_uart_startup()
+fails, the error path jumps to the label that frees that same IRQ:
+out_f after the fault IRQ, out_r after the RX IRQ and out_t after the
+TX IRQ. free_irq() then finds no action for the port and warns
+"Trying to free already-free IRQ".
 
-Found by the spec2patch formal prover, with the help of an AI coding
-assistant (Claude); I reviewed the analysis and the fix.
+Jump past the free_irq() of the IRQ that was not requested and only
+free its name.
 
+Fixes: 157b9394709e ("serial: pic32_uart: Add PIC32 UART driver")
+Signed-off-by: Arina Kharlamova <arina.kharlamova@mbzuai.ac.ae>
 ---
-Arina Kharlamova (2):
-      serial: pic32_uart: do not free an IRQ that failed to be requested
-      serial: pic32_uart: do not disable the clock in remove
+ drivers/tty/serial/pic32_uart.c | 7 ++++---
+ 1 file changed, 4 insertions(+), 3 deletions(-)
 
- drivers/tty/serial/pic32_uart.c | 8 ++++----
- 1 file changed, 4 insertions(+), 4 deletions(-)
----
-base-commit: 25faec9ce61c01fb45abf812a222c5b43c3cd5c5
-change-id: 20261129-s2p-v02-b02bb12ab0b0
+diff --git a/drivers/tty/serial/pic32_uart.c b/drivers/tty/serial/pic32_uart.c
+index a645b646bf8d..6c8874e50fa4 100644
+--- a/drivers/tty/serial/pic32_uart.c
++++ b/drivers/tty/serial/pic32_uart.c
+@@ -498,7 +498,7 @@ static int pic32_uart_startup(struct uart_port *port)
+ 		dev_err(port->dev, "%s: request irq(%d) err! ret:%d name:%s\n",
+ 			__func__, sport->irq_fault, ret,
+ 			pic32_uart_type(port));
+-		goto out_f;
++		goto out_f_name;
+ 	}
+ 
+ 	sport->irq_rx_name = kasprintf(GFP_KERNEL, "%s%d-rx",
+@@ -516,7 +516,7 @@ static int pic32_uart_startup(struct uart_port *port)
+ 		dev_err(port->dev, "%s: request irq(%d) err! ret:%d name:%s\n",
+ 			__func__, sport->irq_rx, ret,
+ 			pic32_uart_type(port));
+-		goto out_r;
++		goto out_r_name;
+ 	}
+ 
+ 	sport->irq_tx_name = kasprintf(GFP_KERNEL, "%s%d-tx",
+@@ -557,13 +557,14 @@ static int pic32_uart_startup(struct uart_port *port)
+ 	return 0;
+ 
+ out_t:
+-	free_irq(sport->irq_tx, port);
+ 	kfree(sport->irq_tx_name);
+ out_r:
+ 	free_irq(sport->irq_rx, port);
++out_r_name:
+ 	kfree(sport->irq_rx_name);
+ out_f:
+ 	free_irq(sport->irq_fault, port);
++out_f_name:
+ 	kfree(sport->irq_fault_name);
+ out_disable_clk:
+ 	clk_disable_unprepare(sport->clk);
 
-Best regards,
---  
-Arina Kharlamova <arina.kharlamova@mbzuai.ac.ae>
+-- 
+Git-157)
 
