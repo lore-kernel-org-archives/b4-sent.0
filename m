@@ -1,10 +1,11 @@
 From: David Heidelberg <david@ixit.cz>
-Date: Mon, 30 Nov 2026 01:13:52 +0100
-Subject: [PATCH v8 5/9] arm64: dts: qcom: sdm845-oneplus: Enable haptics
+Date: Mon, 30 Nov 2026 01:13:53 +0100
+Subject: [PATCH v8 6/9] arm64: dts: qcom: sdm845-xiaomi-beryllium: Enable
+ haptics
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261130-qcom-pmi8998-haptics-v8-5-a64ecd72d3bb@ixit.cz>
+Message-Id: <20261130-qcom-pmi8998-haptics-v8-6-a64ecd72d3bb@ixit.cz>
 References: <20261130-qcom-pmi8998-haptics-v8-0-a64ecd72d3bb@ixit.cz>
 In-Reply-To: <20261130-qcom-pmi8998-haptics-v8-0-a64ecd72d3bb@ixit.cz>
 To: Dmitry Torokhov <dmitry.torokhov@gmail.com>, 
@@ -22,56 +23,54 @@ Cc: David Collins <david.collins@oss.qualcomm.com>,
  linux-kernel@vger.kernel.org, mfd@lists.linux.dev, 
  phone-devel@vger.kernel.org
 X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=openpgp-sha256; l=1983; i=david@ixit.cz;
- h=from:subject:message-id; bh=YCm+setULJuvaMgzZWTiENuhZnJtfCIo8ZvJ4Fe3L0Y=;
- b=owEBbQKS/ZANAwAIAWACP8TTSSByAcsmYgBrDL/FLpnAbw+5ASuM2MupU7E04d8JkVNuB/EDj
- iPBiqVgPUqJAjMEAAEIAB0WIQTXegnP7twrvVOnBHRgAj/E00kgcgUCawy/xQAKCRBgAj/E00kg
- cjrmEACTH3WalxFSeXNbLWiUA3auPlXiOuHUS7H4I+16qDcByDkMTRsrjPlyIz/nEz1EzgTf09K
- yZsWzgxxj1SqI4jqfeN1a5glGr7EHdIWgYAzFHxZ4YL3RZcAuFtDXfz87hZHC2ZE9ZN6gMbHVbI
- GG6mWnCYFqoxw7EYMdNHFF+i/R8vwKmYy9dWujZoi+kl/rblhntgvGwqTUD4KVJeK6Ae+wk1Fp3
- pPLhOafG0FEX+lIi+Q8lC2r/Rb2JUo1UZ/XqRRPr4XwiWjxnzg5XyA3EY4r+If1jwthb6g/dz89
- 8QWwQlBwsNQx+KLXS4pgJkYq4/VqK7S7vVo9Pt9JukCqVhjxhC4c4C/48EEyKSCA9dXV6bVjoO1
- FLgq6rNQjlYpiZJ4OVjDs55+ycYReeRQd4rfXHn2AGhk3qk/tM/eHjhiJCQjtp7b5plygO4twUi
- 81YAKQFCtCc8qZbzyuXU1rrUYK+F8fevK25H8ApYztd4PtWufRAZuMRUOhyYkUU7seU/JKRi1iT
- wJwGJhM1BD3ALYMEYKJYr28GW6Ap6aSDHkbDBi4xZdbT8/3yittomAyQ5dNQ+KuL0GsDoGdbcH1
- soqYJ2gbsVjO6BlN+JfTEus0Nu/dsplFqVHlAZNoUUirbXaSdxHSN9iy2ewlLsnAzJB415dxHQp
- w5J5HjEQiyPFi9A==
+X-Developer-Signature: v=1; a=openpgp-sha256; l=1949; i=david@ixit.cz;
+ h=from:subject:message-id; bh=TEtvhECtI/ftrvDfB3vOH+4dFr19QBGFmXFUa//0G1E=;
+ b=owEBbQKS/ZANAwAIAWACP8TTSSByAcsmYgBrDL/FMXesPtk4xkrEe2Ch4o6P5uLfeotZJwtjX
+ 5Xyq5A7ueSJAjMEAAEIAB0WIQTXegnP7twrvVOnBHRgAj/E00kgcgUCawy/xQAKCRBgAj/E00kg
+ cm/nD/400BVm4/teD94Bo6O2+T5Dva6Jl5RxIXXdr7YPd4w0fzr2w4dbSvEUz0bg+F30usy83XO
+ wJgTbsUQ+FI2B4m7M2oYLGZHrazRldowfBfynZ2ePtRQ8WnVFMl1RI2vBN2ziGhWnwwEuWA92x4
+ wbSqmTPgDh7CMGloHAsBgRx+n29gfxvUaMUFt2zat11SyonM1U1p+Kwcq0sLy4pIB118toCI+DL
+ lYNG2lQ4L+bZZJyFlGKwi5McvybKQsQiATwrhIhPMo6tHxm7gax7K/LY6kaNVlInOGl2oYbrXYI
+ fAORVuRdC2FjZPimN38rWkJxueWoBuXPhWHCdfWGtRu9h+DQB3WtrbZThHoDEb8M7USsYhprT3e
+ L1DDCZ+7tshx/BZiV7bNcHEopPj7/eHQQUgSeqJ8eVhSNfPsMStjq6eMVdIurI3UzEU0xO2VnHU
+ a17wufnyvL1SMtusJCkNs0dbSDVImV26DnZiXw0Aq2A2vkhlS6KJyF95n5bxwVQUNp5xGDFntLz
+ NiIH4WiGQvQlOseGhcY3mG8hZp8C3DyHYZwz6dRjJ8Tjxg6pnu8mL6Gc2Ri+vfVQp+/G3lKQC7X
+ 3ZHr4arWkFwIIsFWSFrY1D5trjI5OQbkAEo2JcdqscvvhCbauPr+FiYRjluHpoLyx1Ohq6Fax2V
+ kuZMlPuNBdTG4kg==
 X-Developer-Key: i=david@ixit.cz; a=openpgp;
  fpr=D77A09CFEEDC2BBD53A7047460023FC4D3492072
 X-Endpoint-Received: by B4 Relay for david@ixit.cz/default with auth_id=355
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-The OnePlus 6 and 6T use an LRA resonating at 235 Hz, a 4255 us period,
-driven with up to 2088 mV as in the vendor device tree.
+The Poco F1 uses an LRA resonating at 205 Hz, a 4875 us period rounded
+to the 5 us step of the RATE_CFG registers, driven with up to 2784 mV,
+the vendor's 2812 mV rounded down to the 116 mV step of VMAX.
 
 Signed-off-by: David Heidelberg <david@ixit.cz>
 ---
- arch/arm64/boot/dts/qcom/sdm845-oneplus-common.dtsi | 16 ++++++++++++++++
- 1 file changed, 16 insertions(+)
+ .../arm64/boot/dts/qcom/sdm845-xiaomi-beryllium-common.dtsi | 13 +++++++++++++
+ 1 file changed, 13 insertions(+)
 
-diff --git a/arch/arm64/boot/dts/qcom/sdm845-oneplus-common.dtsi b/arch/arm64/boot/dts/qcom/sdm845-oneplus-common.dtsi
-index 1df09da3c4d71..1aa1b754de3a4 100644
---- a/arch/arm64/boot/dts/qcom/sdm845-oneplus-common.dtsi
-+++ b/arch/arm64/boot/dts/qcom/sdm845-oneplus-common.dtsi
-@@ -4,16 +4,17 @@
-  *
-  * Copyright (c) 2020, The Linux Foundation. All rights reserved.
-  */
+diff --git a/arch/arm64/boot/dts/qcom/sdm845-xiaomi-beryllium-common.dtsi b/arch/arm64/boot/dts/qcom/sdm845-xiaomi-beryllium-common.dtsi
+index d57851b0b9419..0b9940027caf7 100644
+--- a/arch/arm64/boot/dts/qcom/sdm845-xiaomi-beryllium-common.dtsi
++++ b/arch/arm64/boot/dts/qcom/sdm845-xiaomi-beryllium-common.dtsi
+@@ -1,13 +1,14 @@
+ // SPDX-License-Identifier: GPL-2.0
  
  /dts-v1/;
  
  #include <dt-bindings/arm/qcom,ids.h>
- #include <dt-bindings/input/linux-event-codes.h>
 +#include <dt-bindings/input/qcom,haptics.h>
  #include <dt-bindings/leds/common.h>
+ #include <dt-bindings/pinctrl/qcom,pmic-gpio.h>
  #include <dt-bindings/regulator/qcom,rpmh-regulator.h>
  #include <dt-bindings/sound/qcom,q6afe.h>
  #include <dt-bindings/sound/qcom,q6asm.h>
- 
  #include "sdm845.dtsi"
  #include "sdm845-wcd9340.dtsi"
  #include "pm8998.dtsi"
-@@ -660,16 +661,31 @@ led-1 {
+@@ -413,16 +414,28 @@ led-1 {
  		color = <LED_COLOR_ID_YELLOW>;
  		led-sources = <2>;
  		led-max-microamp = <500000>;
@@ -81,28 +80,25 @@ index 1df09da3c4d71..1aa1b754de3a4 100644
  };
  
 +&pmi8998_haptics {
-+	qcom,lra-period-us = <4255>;
-+	qcom,vmax-microvolt = <2088000>;
-+	qcom,lra-auto-res-mode = <QCOM_LRA_AUTO_RES_MODE_ZXD_EOP>;
-+	qcom,lra-res-cal-period = <32>;
++	qcom,lra-period-us = <4875>;
++	qcom,vmax-microvolt = <2784000>;
++	qcom,lra-auto-res-mode = <QCOM_LRA_AUTO_RES_MODE_QWD>;
++	qcom,lra-res-cal-period = <4>;
 +	qcom,play-mode = <QCOM_HAPTICS_PLAY_MODE_BUFFER>;
 +	qcom,wave-shape = <QCOM_HAPTICS_WAVE_SHAPE_SINE>;
 +	qcom,lra-high-z = <QCOM_HAPTICS_LRA_HIGH_Z_OPT1>;
-+	qcom,brake-pattern = <0x3 0x3 0x3 0x3>;
-+	qcom,drive-period-min-variation-percent = <5>;
-+	qcom,drive-period-max-variation-percent = <5>;
 +
 +	status = "okay";
 +};
 +
+ &pm8998_resin {
+ 	linux,code = <KEY_VOLUMEDOWN>;
+ 	status = "okay";
+ };
+ 
+ /* QUAT I2S Uses 1 I2S SD Line for audio on TAS2559/60 amplifiers */
  &q6afedai {
  	dai@22 {
- 		reg = <QUATERNARY_MI2S_RX>;
- 		qcom,sd-lines = <1>;
- 	};
- 
- 	dai@23 {
- 		reg = <QUATERNARY_MI2S_TX>;
 
 -- 
 2.55.0
