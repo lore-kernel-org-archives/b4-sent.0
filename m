@@ -1,223 +1,105 @@
-From: Dickson Wu <dickson.wu@certik.com>
-Date: Mon, 30 Nov 2026 01:12:54 +0000
-Subject: [PATCH 6.12.y v2] block: Remove queue freezing from several sysfs
- store callbacks
+From: Gibson Bell <gibson@gibsonbell.com>
+Date: Sun, 29 Nov 2026 22:07:34 -0500
+Subject: [PATCH] docs: refcheck: handle Rustdoc srctree links
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261130-blk-612v2-v2-1-135ec32566d4@certik.com>
-X-B4-Tracking: v=1; b=H4sIAJbNDGsC/z2NywrCMBBFf6XM2tTOVAL1V8RFHqONlkQytSil/
- 26i4PIcLueuIJwDCxybFTIvQUKKBWjXgBtNvLIKvjBQRxqx75Sd7kojLaRcjwN2B28dDVD2j8y
- X8Pq2TqBbpPYN55+Xp72xm2uoLq0RVjab6MaqhKOfU5pU9fv/AWzbB8tjNqSfAAAA
-X-Change-ID: 20261130-blk-612v2-c319104dbc29
-To: stable@vger.kernel.org
-Cc: Bart Van Assche <bvanassche@acm.org>, Jens Axboe <axboe@kernel.dk>, 
- Nilay Shroff <nilay@linux.ibm.com>, Christoph Hellwig <hch@lst.de>, 
- Ming Lei <ming.lei@redhat.com>, linux-block@vger.kernel.org
+Message-Id: <20261129-docs-refcheck-rustdoc-v1-1-09b05e09a714@gibsonbell.com>
+X-B4-Tracking: v=1; b=H4sIAAAAAAAA/yWMQQqDQAxFryJZN9AMKp1eRbrQmNa0oDIZRRDvb
+ tou3+e/t4NJUjG4FzskWdV0Gh3oUgAP7fgS1N4ZwjXURCFiP7FhkicPwh9Mi2VfMFZEHOsbSRn
+ B3dkfuv26zePPtnRv4fyNwXGc28xvk3kAAAA=
+X-Change-ID: 20261129-docs-refcheck-rustdoc-9511c9681e49
+To: Jonathan Corbet <corbet@lwn.net>, 
+ Shuah Khan <skhan@linuxfoundation.org>, 
+ Randy Dunlap <rdunlap@infradead.org>, 
+ Mauro Carvalho Chehab <mchehab@kernel.org>
+Cc: linux-doc@vger.kernel.org, Gibson Bell <gibson@gibsonbell.com>
 X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1796001174; l=6466;
- i=dickson.wu@certik.com; s=dickson-b4; h=from:subject:message-id;
- bh=0uUI/TgG1V6pRUJIgE2zgE4ErkCI47t2Z1aF01VpxCE=;
- b=8QGi7JXvSmLYPPDoarWlP385l5t97qyEaGFa8WR2oteNJjqDP7e1+uJFfH1IfXbXBEYHaXefU
- SuIcTm7fso/Dj/B4BKq+zPfRv5SRvuxYvzVQ1yU1xW68xKZvl+fu/U2
-X-Developer-Key: i=dickson.wu@certik.com; a=ed25519;
- pk=fxH7FS4FdojeJSGLJzgKdfO51Rvr4EW30yinj2mc1vg=
-X-Endpoint-Received: by B4 Relay for dickson.wu@certik.com/dickson-b4 with auth_id=1647
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1796008081; l=2709;
+ i=gibson@gibsonbell.com; s=linux-kernel; h=from:subject:message-id;
+ bh=emq3ZYKPNahT/BN0aDSDo8mEirYIq68MjZ2RbFMxejg=;
+ b=x6ZwB2N7CGjVQ5A0kG6Ytly7IwB9aD+Vth6L1aa6ry6HCLpPsfqpPfxjVGWlVpuAbKMokVYFe
+ 5sdsA4BDNAOCAlfLPwBehe7lwckAv7kSYAYNNb31xEFOR2bvnqXquat
+X-Developer-Key: i=gibson@gibsonbell.com; a=ed25519;
+ pk=9ReweI7XAGgipcu8TGu8iwDZKJdI4tmRA0JeLA9jUjc=
+X-Endpoint-Received: by B4 Relay for gibson@gibsonbell.com/linux-kernel with auth_id=1690
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-From: Bart Van Assche <bvanassche@acm.org>
+The reference checker reports a broken link in ordering.rs even
+though the linked LKMM explanation exists. Rustdoc's srctree/
+prefix refers to the root of the kernel source tree.
 
-commit 935a20d1bebf6236076785fac3ff81e3931834e9 upstream.
+Resolve these links from the source root and exclude missing
+Rustdoc targets from the auto-fix candidates.
 
-Freezing the request queue from inside sysfs store callbacks may cause a
-deadlock in combination with the dm-multipath driver and the
-queue_if_no_path option. Additionally, freezing the request queue slows
-down system boot on systems where sysfs attributes are set synchronously.
+Running the checker before and after the change removes only
+the false warning in ordering.rs.
 
-Fix this by removing the blk_mq_freeze_queue() / blk_mq_unfreeze_queue()
-calls from the store callbacks that do not strictly need these callbacks.
-Add the __data_racy annotation to request_queue.rq_timeout to suppress
-KCSAN data race reports about the rq_timeout reads.
-
-This patch may cause a small delay in applying the new settings.
-
-For all the attributes affected by this patch, I/O will complete
-correctly whether the old or the new value of the attribute is used.
-
-This patch affects the following sysfs attributes:
-* io_poll_delay
-* io_timeout
-* nomerges
-* read_ahead_kb
-* rq_affinity
-
-Here is an example of a deadlock triggered by running test srp/002
-if this patch is not applied:
-
-task:multipathd
-Call Trace:
- <TASK>
- __schedule+0x8c1/0x1bf0
- schedule+0xdd/0x270
- schedule_preempt_disabled+0x1c/0x30
- __mutex_lock+0xb89/0x1650
- mutex_lock_nested+0x1f/0x30
- dm_table_set_restrictions+0x823/0xdf0
- __bind+0x166/0x590
- dm_swap_table+0x2a7/0x490
- do_resume+0x1b1/0x610
- dev_suspend+0x55/0x1a0
- ctl_ioctl+0x3a5/0x7e0
- dm_ctl_ioctl+0x12/0x20
- __x64_sys_ioctl+0x127/0x1a0
- x64_sys_call+0xe2b/0x17d0
- do_syscall_64+0x96/0x3a0
- entry_SYSCALL_64_after_hwframe+0x4b/0x53
- </TASK>
-task:(udev-worker)
-Call Trace:
- <TASK>
- __schedule+0x8c1/0x1bf0
- schedule+0xdd/0x270
- blk_mq_freeze_queue_wait+0xf2/0x140
- blk_mq_freeze_queue_nomemsave+0x23/0x30
- queue_ra_store+0x14e/0x290
- queue_attr_store+0x23e/0x2c0
- sysfs_kf_write+0xde/0x140
- kernfs_fop_write_iter+0x3b2/0x630
- vfs_write+0x4fd/0x1390
- ksys_write+0xfd/0x230
- __x64_sys_write+0x76/0xc0
- x64_sys_call+0x276/0x17d0
- do_syscall_64+0x96/0x3a0
- entry_SYSCALL_64_after_hwframe+0x4b/0x53
- </TASK>
-
-Cc: Christoph Hellwig <hch@lst.de>
-Cc: Ming Lei <ming.lei@redhat.com>
-Cc: Nilay Shroff <nilay@linux.ibm.com>
-Cc: Martin Wilck <mwilck@suse.com>
-Cc: Benjamin Marzinski <bmarzins@redhat.com>
-Cc: stable@vger.kernel.org
-Fixes: af2814149883 ("block: freeze the queue in queue_attr_store")
-Signed-off-by: Bart Van Assche <bvanassche@acm.org>
-Reviewed-by: Nilay Shroff <nilay@linux.ibm.com>
-Signed-off-by: Jens Axboe <axboe@kernel.dk>
-[ adapted to 6.12.y: skip the freeze in queue_attr_store() instead ]
-Signed-off-by: Dickson Wu <dickson.wu@certik.com>
+Fixes: b638c9bc4710 ("rust: sync: atomic: Add ordering annotation types")
+Signed-off-by: Gibson Bell <gibson@gibsonbell.com>
 ---
-Changes in v2:
- - Rebased onto the current 6.12 stable queue per Sasha Levin's
-   request: the queue_io_timeout_show() hunk now sits on top of the
-   queued sysfs_emit() conversion and only adds READ_ONCE().
+Tested on macOS against v7.4-rc5. Only the false warning
+in ordering.rs disappears.
 
-Tested on 6.12.119 plus the full 6.12 queue and staging series: the
-patch applies cleanly; allmodconfig W=1 builds of blk-sysfs.o and
-blk-settings.o on base and patched, no warnings; the patched kernel
-boots under KVM and passes 24 sysfs checks during NVMe I/O, including
-io_timeout, nomerges, rq_affinity and read_ahead_kb.
-
-The backport and the test runs were prepared with AI coding tools
-(OpenAI Codex agents, with review by Claude). I went over the result
-before signing off.
+ChatGPT helped investigate the warning, prepare the fix,
+and test edge cases.
 ---
- block/blk-settings.c   |  2 +-
- block/blk-sysfs.c      | 26 ++++++++++++++++++++++++--
- include/linux/blkdev.h |  2 +-
- 3 files changed, 26 insertions(+), 4 deletions(-)
+ tools/docs/documentation-file-ref-check | 29 +++++++++++++++++++----------
+ 1 file changed, 19 insertions(+), 10 deletions(-)
 
-diff --git a/block/blk-settings.c b/block/blk-settings.c
-index d72a283401c3..1a173d443750 100644
---- a/block/blk-settings.c
-+++ b/block/blk-settings.c
-@@ -21,7 +21,7 @@
+diff --git a/tools/docs/documentation-file-ref-check b/tools/docs/documentation-file-ref-check
+index 93b53f3a5..57e91c0f3 100755
+--- a/tools/docs/documentation-file-ref-check
++++ b/tools/docs/documentation-file-ref-check
+@@ -140,15 +140,23 @@ while (<IN>) {
+ 		# Discard some build examples from Documentation/target/tcm_mod_builder.rst
+ 		next if ($fulref =~ m,mnt/sdb/lio-core-2.6.git/Documentation/target,);
  
- void blk_queue_rq_timeout(struct request_queue *q, unsigned int timeout)
- {
--	q->rq_timeout = timeout;
-+	WRITE_ONCE(q->rq_timeout, timeout);
- }
- EXPORT_SYMBOL_GPL(blk_queue_rq_timeout);
- 
-diff --git a/block/blk-sysfs.c b/block/blk-sysfs.c
-index f21de1898ff1..94c9e94468ef 100644
---- a/block/blk-sysfs.c
-+++ b/block/blk-sysfs.c
-@@ -88,11 +88,22 @@ queue_ra_store(struct gendisk *disk, const char *page, size_t count)
- {
- 	unsigned long ra_kb;
- 	ssize_t ret;
-+	struct request_queue *q = disk->queue;
- 
- 	ret = queue_var_store(&ra_kb, page, count);
- 	if (ret < 0)
- 		return ret;
--	disk->bdi->ra_pages = ra_kb >> (PAGE_SHIFT - 10);
-+	/*
-+	 * The ->ra_pages change below is protected by ->limits_lock because it
-+	 * is usually calculated from the queue limits by
-+	 * queue_limits_commit_update().
-+	 *
-+	 * bdi->ra_pages reads are not serialized against bdi->ra_pages writes.
-+	 * Use WRITE_ONCE() to write bdi->ra_pages once.
-+	 */
-+	mutex_lock(&q->limits_lock);
-+	WRITE_ONCE(disk->bdi->ra_pages, ra_kb >> (PAGE_SHIFT - 10));
-+	mutex_unlock(&q->limits_lock);
- 	return ret;
- }
- 
-@@ -342,7 +353,8 @@ static ssize_t queue_poll_store(struct gendisk *disk, const char *page,
- 
- static ssize_t queue_io_timeout_show(struct gendisk *disk, char *page)
- {
--	return sysfs_emit(page, "%u\n", jiffies_to_msecs(disk->queue->rq_timeout));
-+	return sysfs_emit(page, "%u\n",
-+			jiffies_to_msecs(READ_ONCE(disk->queue->rq_timeout)));
- }
- 
- static ssize_t queue_io_timeout_store(struct gendisk *disk, const char *page,
-@@ -701,11 +713,21 @@ queue_attr_store(struct kobject *kobj, struct attribute *attr,
- 	}
- 
- 	mutex_lock(&q->sysfs_lock);
-+	if (entry == &queue_ra_entry || entry == &queue_nomerges_entry ||
-+	    entry == &queue_rq_affinity_entry || entry == &queue_poll_entry ||
-+	    entry == &queue_poll_delay_entry || entry == &queue_io_timeout_entry) {
-+		noio_flag = memalloc_noio_save();
-+		res = entry->store(disk, page, length);
-+		memalloc_noio_restore(noio_flag);
-+		goto unlock;
-+	}
+-		# Check if exists, evaluating wildcards
+-		next if (grep -e, glob("$ref $fulref"));
+-
+-		# Accept relative Documentation paths for tools/
+-		if ($f =~ m/tools/) {
+-			my $path = $f;
+-			$path =~ s,(.*)/.*,$1,;
+-			$path =~ s,testing/selftests/bpf,bpf/bpftool,;
+-			next if (grep -e, glob("$path/$ref $path/../$ref $path/$fulref"));
++		# Rustdoc links prefixed with srctree/ start at the source root.
++		my $rustdoc = $f =~ m/\.rs$/ &&
++			      $fulref =~ m,(?:^|\]\()srctree/(.*)$,;
++		if ($rustdoc) {
++			next if (-e $1);
++			$fulref = "srctree/$1";
++		} else {
++			# Check if exists, evaluating wildcards
++			next if (grep -e, glob("$ref $fulref"));
 +
- 	blk_mq_freeze_queue(q);
- 	noio_flag = memalloc_noio_save();
- 	res = entry->store(disk, page, length);
- 	memalloc_noio_restore(noio_flag);
- 	blk_mq_unfreeze_queue(q);
-+unlock:
- 	mutex_unlock(&q->sysfs_lock);
- 	return res;
- }
-diff --git a/include/linux/blkdev.h b/include/linux/blkdev.h
-index 33f5b16c0fd9..eb60179e3b36 100644
---- a/include/linux/blkdev.h
-+++ b/include/linux/blkdev.h
-@@ -460,7 +460,7 @@ struct request_queue {
- 	 */
- 	unsigned long		queue_flags;
++			# Accept relative Documentation paths for tools/
++			if ($f =~ m/tools/) {
++				my $path = $f;
++				$path =~ s,(.*)/.*,$1,;
++				$path =~ s,testing/selftests/bpf,bpf/bpftool,;
++				next if (grep -e, glob("$path/$ref $path/../$ref $path/$fulref"));
++			}
+ 		}
  
--	unsigned int		rq_timeout;
-+	unsigned int __data_racy rq_timeout;
+ 		# Discard known false-positives
+@@ -156,7 +164,8 @@ while (<IN>) {
+ 			next if ($false_positives{$f} eq $fulref);
+ 		}
  
- 	unsigned int		queue_depth;
- 
+-		if ($fix) {
++		# Auto-fixing only $ref would corrupt source-tree-relative links.
++		if ($fix && !$rustdoc) {
+ 			if (!($ref =~ m/(scripts|Kconfig|Kbuild)/)) {
+ 				$broken_ref{$ref}++;
+ 			}
 
 ---
-base-commit: 11e8de895f1ebb9bd42824b16be17271cbafa0b5
-change-id: 20261130-blk-612v2-c319104dbc29
+base-commit: fe6ff8d5d675c01793b9f051d16055dd4aa75244
+change-id: 20261129-docs-refcheck-rustdoc-9511c9681e49
 
 Best regards,
 --  
-Dickson Wu <dickson.wu@certik.com>
+Gibson Bell <gibson@gibsonbell.com>
 
