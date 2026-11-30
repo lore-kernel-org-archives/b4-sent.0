@@ -1,14 +1,12 @@
 From: Igor Velkov <iav@iav.lv>
-Subject: [PATCH 0/5] mmc: meson_gx_mmc: resample and DDR52 for the
- ODROID-N2 eMMC
-Date: Mon, 30 Nov 2026 22:01:44 +0000
-Message-Id: <20261130-n2-emmc-adj-ddr52-v1-0-95dbefeda608@iav.lv>
+Date: Mon, 30 Nov 2026 22:01:45 +0000
+Subject: [PATCH 1/5] mmc: meson_gx_mmc: add the amlogic,adj-delay property
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-X-B4-Tracking: v=1; b=H4sIAEjyDWsC/x3MQQqAIBBA0avErBtQM4OuEi3MmWqCLBQiiO6et
- HyL/x/InIQz9NUDiS/JcsQCXVcQVh8XRqFiMMo4rRuF0SDve0BPGxKl1qClEGzTsZush9KdiWe
- 5/+cwvu8H+PlsaGMAAAA=
+Message-Id: <20261130-n2-emmc-adj-ddr52-v1-1-95dbefeda608@iav.lv>
+References: <20261130-n2-emmc-adj-ddr52-v1-0-95dbefeda608@iav.lv>
+In-Reply-To: <20261130-n2-emmc-adj-ddr52-v1-0-95dbefeda608@iav.lv>
 To: Neil Armstrong <neil.armstrong@linaro.org>, 
  Sean Anderson <sanderson@brivo.com>, u-boot-amlogic@groups.io, 
  u-boot@lists.u-boot-project.org
@@ -18,64 +16,172 @@ Cc: Tom Rini <trini@konsulko.com>,
  Tanmay Kathpalia <tanmay.kathpalia@altera.com>, Nick Xie <nick@khadas.com>, 
  Igor Velkov <iav@iav.lv>
 X-Mailer: b4 0.13.0
-X-Developer-Signature: v=1; a=openpgp-sha256; l=2303; i=iav@iav.lv;
- h=from:subject:message-id; bh=W5nfhy1KR075jK54Dbvijp+kzm3FNdN1Svi4trPe9/A=;
- b=owGbwMvMwCVmNH1q96v4SmbG02pJDNm8n4IOuc1cunjhLz+5dd8mKLwxmB4yvy6OXzKA8eN9h
- s5HpnbGHaUsDGJcDLJiiiwTDmncylhy9a+/h/kDmDmsTCBDGLg4BWAi2aKMDHuyp6S+n9ggx3dE
- 0JRhrcVWY1ndPQfzL/JWTlxtutLiLhsjw28xI9XGmuZkttZfD/2KVKbs7g2sty68GJG88Nzb+wu
- f8gEA
+X-Developer-Signature: v=1; a=openpgp-sha256; l=5444; i=iav@iav.lv;
+ h=from:subject:message-id; bh=jsih/rD8qrFaeQbK4GaG07JTGe5Ha8wHN0LmNnOGyqc=;
+ b=owGbwMvMwCVmNH1q96v4SmbG02pJDNm8n4K+2W+S2Wg85e/hj4Kx08wEHs95x+nEePjorD3dK
+ z2SknvWdpSyMIhxMciKKbJMOKRxK2PJ1b/+HuYPYOawMoEMYeDiFICJzDdl+O+eUH9YeRbXh9Zv
+ 23gMQzYrHCy+w5v59JSdYjGnbNOn85WMDG+3rz2yNm6qpWFW7brcJxvfHD+wduWf8ipm5nse777
+ ++8oKAA==
 X-Developer-Key: i=iav@iav.lv; a=openpgp;
  fpr=90C228DA68A4D5FD4F4837E03297958BEA5F7903
 X-Endpoint-Received: by B4 Relay for iav@iav.lv/default with auth_id=1060
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-Since commit f7e3eaebd300 ("mmc: meson: Parse devicetree properties") the
-eMMC clock of ODROID-N2 and N2+ in high speed mode is 50 MHz instead of
-40 MHz. With core phase 180, TX phase 0 and ADJUST reading 0 (no input
-resampling), the N2+ falls back to a 1-bit bus and reads on the N2 are
-intermittent.
+The driver does not write the ADJUST register, so input resampling stays
+as the previous boot stage left it.
 
-Patches 1 and 2 add a U-Boot-only "amlogic,adj-delay" property for the
-input resampling delay and set it on the N2 eMMC. They fix a regression
-of v2027.01: f7e3eaebd300 went in for v2027.01-rc1. The delay is set per
-board and not as a SoC default because it is tested only on N2 and N2+.
-HS200 with tuning, as Linux uses on these boards, is not available: the
-driver has no tuning.
+Add a U-Boot-only "amlogic,adj-delay" property. When a controller node
+has it, write ADJUST with ADJ_EN set and the value as ADJ_DELAY each time
+the driver programs the clock. The other ADJUST bits are written as zero.
+ADJ_DELAY counts cycles of the controller source clock: 1 GHz for card
+clocks above 16 MHz, 24 MHz otherwise. Reject a value that does not fit
+the field. Without the property the driver does not write ADJUST.
 
-Patch 3 stops the clock while the rate changes, as Linux does. Patches 4
-and 5 let a board opt in to DDR52, which the MMC core already tries first
-when the node has "mmc-ddr-1_8v", and enable it on the N2 eMMC. Patches 3
-to 5 are not fixes and can wait for next.
+ADJUST is at offset 0x08 on GX and at 0x0c on the other SoCs, as in the
+Linux driver. Give "amlogic,meson-axg-mmc" its own driver data to tell
+the two apart.
 
-On N2 with a SanDisk SDW32G a read of 256 MiB plus crc32 takes 13.8 s at
-24 MHz in the Armbian build of U-Boot v2026.07, 7.5 s in high speed mode
-at 50 MHz and 4.9 s in DDR52.
+Linux enables resampling only from its HS200/UHS tuning and turns it off
+in legacy, high speed and DDR52 modes (meson_mmc_check_resampling()).
+This driver has no tuning, hence a fixed value from the devicetree.
 
-This replaces "arm: dts: meson-g12b-odroid-n2-u-boot: limit the eMMC to
-40 MHz" <20261128-n2-emmc-40mhz-v1-1-fbfa199affdd@iav.lv>, which capped
-the clock instead of moving the sampling point.
-
-The bus speed matters to us because we copy, back up and deploy whole
-partition images of 1-3 GB with U-Boot.
-
+Signed-off-by: Igor Velkov <iav@iav.lv>
 ---
-Igor Velkov (5):
-      mmc: meson_gx_mmc: add the amlogic,adj-delay property
-      arm: dts: meson-g12b-odroid-n2-u-boot: resample the eMMC input
-      mmc: meson_gx_mmc: stop the clock while changing the rate
-      mmc: meson_gx_mmc: support DDR52 on boards that ask for it
-      arm: dts: meson-g12b-odroid-n2-u-boot: use DDR52 on the eMMC
+ .../mmc/amlogic,meson-gx-mmc.txt                   | 20 ++++++++++++++++++
+ drivers/mmc/meson_gx_mmc.c                         | 24 +++++++++++++++++++++-
+ drivers/mmc/meson_gx_mmc.h                         |  8 ++++++++
+ 3 files changed, 51 insertions(+), 1 deletion(-)
 
- arch/arm/dts/meson-g12b-odroid-n2-u-boot.dtsi      |  6 +++
- .../mmc/amlogic,meson-gx-mmc.txt                   | 26 +++++++++++
- drivers/mmc/meson_gx_mmc.c                         | 53 ++++++++++++++++++++--
- drivers/mmc/meson_gx_mmc.h                         | 10 ++++
- 4 files changed, 90 insertions(+), 5 deletions(-)
----
-base-commit: 40bafcab3bea0511eb3925da2f0fdc1df9758e3d
-change-id: 20261130-n2-emmc-adj-ddr52-4dcc437e6b4a
+diff --git a/doc/device-tree-bindings/mmc/amlogic,meson-gx-mmc.txt b/doc/device-tree-bindings/mmc/amlogic,meson-gx-mmc.txt
+new file mode 100644
+index 00000000000..7f7ca5e2b97
+--- /dev/null
++++ b/doc/device-tree-bindings/mmc/amlogic,meson-gx-mmc.txt
+@@ -0,0 +1,20 @@
++Amlogic SD/eMMC controller, U-Boot specific properties
++
++These properties extend the binding in
++dts/upstream/Bindings/mmc/amlogic,meson-gx-mmc.yaml.
++
++Optional properties:
++
++* amlogic,adj-delay: input resampling delay, 0..63. Each time the driver
++  programs the clock it writes the ADJUST register with ADJ_EN set, this
++  value as ADJ_DELAY and the other bits zero. The unit is one cycle of the
++  controller source clock: 1 GHz for module clocks above 16 MHz, 24 MHz
++  otherwise. Useful values are below the clock divider (source clock /
++  module clock) at the rates in use. Without this property the driver does
++  not write the ADJUST register.
++
++Example:
++
++&sd_emmc_c {
++	amlogic,adj-delay = <4>;
++};
+diff --git a/drivers/mmc/meson_gx_mmc.c b/drivers/mmc/meson_gx_mmc.c
+index b5b4e60d8ec..49d16244829 100644
+--- a/drivers/mmc/meson_gx_mmc.c
++++ b/drivers/mmc/meson_gx_mmc.c
+@@ -12,6 +12,8 @@
+ #include <mmc.h>
+ #include <asm/io.h>
+ #include <asm/gpio.h>
++#include <dm/device_compat.h>
++#include <linux/bitfield.h>
+ #include <linux/delay.h>
+ #include <linux/log2.h>
+ #include "meson_gx_mmc.h"
+@@ -45,6 +47,7 @@ static inline void meson_write(struct mmc *mmc, uint32_t val, int offset)
+ 
+ static void meson_mmc_config_clock(struct mmc *mmc)
+ {
++	struct meson_mmc_plat *pdata = mmc->priv;
+ 	uint32_t meson_mmc_clk = 0;
+ 	unsigned int clk, clk_src, clk_div;
+ 
+@@ -85,6 +88,9 @@ static void meson_mmc_config_clock(struct mmc *mmc)
+ 	meson_mmc_clk |= clk_src;
+ 	meson_mmc_clk |= clk_div;
+ 
++	if (pdata->adjust)
++		meson_write(mmc, pdata->adjust, pdata->adjust_reg);
++
+ 	meson_write(mmc, meson_mmc_clk, MESON_SD_EMMC_CLOCK);
+ }
+ 
+@@ -314,6 +320,7 @@ static int meson_mmc_of_to_plat(struct udevice *dev)
+ {
+ 	struct meson_mmc_plat *pdata = dev_get_plat(dev);
+ 	fdt_addr_t addr;
++	u32 delay;
+ 
+ 	addr = dev_read_addr(dev);
+ 	if (addr == FDT_ADDR_T_NONE)
+@@ -321,6 +328,21 @@ static int meson_mmc_of_to_plat(struct udevice *dev)
+ 
+ 	pdata->regbase = (void *)addr;
+ 
++	if (!dev_read_u32(dev, "amlogic,adj-delay", &delay)) {
++		if (delay > FIELD_MAX(ADJUST_ADJ_DELAY_MASK)) {
++			dev_err(dev, "amlogic,adj-delay %u is out of range\n",
++				delay);
++			return -EINVAL;
++		}
++
++		pdata->adjust = ADJUST_ADJ_EN |
++				FIELD_PREP(ADJUST_ADJ_DELAY_MASK, delay);
++		if (meson_gx_mmc_is_compatible(dev, MMC_COMPATIBLE_GX))
++			pdata->adjust_reg = MESON_SD_EMMC_ADJUST;
++		else
++			pdata->adjust_reg = MESON_SD_EMMC_V3_ADJUST;
++	}
++
+ 	return 0;
+ }
+ 
+@@ -400,7 +422,7 @@ int meson_mmc_bind(struct udevice *dev)
+ 
+ static const struct udevice_id meson_mmc_match[] = {
+ 	{ .compatible = "amlogic,meson-gx-mmc", .data = MMC_COMPATIBLE_GX },
+-	{ .compatible = "amlogic,meson-axg-mmc", .data = MMC_COMPATIBLE_GX },
++	{ .compatible = "amlogic,meson-axg-mmc", .data = MMC_COMPATIBLE_AXG },
+ 	{ .compatible = "amlogic,meson-sm1-mmc", .data = MMC_COMPATIBLE_SM1 },
+ 	{ /* sentinel */ }
+ };
+diff --git a/drivers/mmc/meson_gx_mmc.h b/drivers/mmc/meson_gx_mmc.h
+index 8974b78f559..67babac123d 100644
+--- a/drivers/mmc/meson_gx_mmc.h
++++ b/drivers/mmc/meson_gx_mmc.h
+@@ -11,6 +11,7 @@
+ 
+ enum meson_gx_mmc_compatible {
+ 	MMC_COMPATIBLE_GX,
++	MMC_COMPATIBLE_AXG,
+ 	MMC_COMPATIBLE_SM1,
+ };
+ 
+@@ -35,6 +36,11 @@ enum meson_gx_mmc_compatible {
+ #define   CLK_TX_PHASE_270		(3 << 10)
+ #define   CLK_ALWAYS_ON			BIT(24)
+ 
++#define MESON_SD_EMMC_ADJUST		0x08
++#define MESON_SD_EMMC_V3_ADJUST		0x0c
++#define   ADJUST_ADJ_EN			BIT(13)
++#define   ADJUST_ADJ_DELAY_MASK		GENMASK(21, 16)	/* source clock cycles */
++
+ #define MESON_SD_EMMC_CFG		0x44
+ #define   CFG_BUS_WIDTH_MASK		GENMASK(1, 0)
+ #define   CFG_BUS_WIDTH_1		0
+@@ -89,6 +95,8 @@ struct meson_mmc_plat {
+ 	struct mmc mmc;
+ 	void *regbase;
+ 	void *w_buf;
++	u32 adjust;	/* ADJUST value to write at adjust_reg, 0: none */
++	int adjust_reg;
+ };
+ 
+ #endif
 
-Best regards,
 -- 
-Igor Velkov <iav@iav.lv>
+2.43.0
 
