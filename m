@@ -1,10 +1,10 @@
 From: He Xin <hexin@hexin.host>
-Date: Mon, 30 Nov 2026 14:29:38 +0800
-Subject: [PATCH v2 09/18] iio: accel: da280: support mount matrix
+Date: Mon, 30 Nov 2026 14:29:39 +0800
+Subject: [PATCH v2 10/18] iio: accel: da311: support mount matrix
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261130-work-v2-9-9eccecc71702@hexin.host>
+Message-Id: <20261130-work-v2-10-9eccecc71702@hexin.host>
 References: <20261130-work-v2-0-9eccecc71702@hexin.host>
 In-Reply-To: <20261130-work-v2-0-9eccecc71702@hexin.host>
 To: linux-iio@vger.kernel.org, 
@@ -20,11 +20,11 @@ Cc: Jonathan Cameron <jic23@kernel.org>,
  Andy Shevchenko <andy@kernel.org>, linux@analog.com, 
  He Xin <hexin@hexin.host>
 X-Mailer: b4 0.14.3
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1796020192; l=2041;
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1796020192; l=2048;
  i=hexin@hexin.host; s=20261130; h=from:subject:message-id;
- bh=TSDjAvjUS/GE7AV0y50zIiPxJgN3WdtZVwi7+r70RNA=;
- b=jbDS5ZjI4HzXG8ZHOBOjoUVsGspPLpWJA+CGnk//ripAucFuh44xTKtoFVeCAq+wSvVuQbd5e
- 5yYSFQgdPh/Bx/bnUglaeY50Lu2JBfQtidIQq3UzzB4HbSJSfs9ab07
+ bh=eE69FVc6k9hPlB892Iaqpa3HqtbFUckfERfmRH68JsU=;
+ b=2T3KiyKztL3RCMYCoAds2Atw7HMXl5j0Gys6eGn7XlUn3SwUOKLGScWLEzTY+AzqlsVjPAWYh
+ w4gUTFsvyNZD4VeljjD9NYt6Zs2Rws6ne9ckYZTaG9Ix16vyFdkx4VO
 X-Developer-Key: i=hexin@hexin.host; a=ed25519;
  pk=XShmjlZrsbSLtSY1GT4Ptl+4KQ/QVjE9VGdvbN87rFk=
 X-Endpoint-Received: by B4 Relay for hexin@hexin.host/20261130 with auth_id=1691
@@ -40,52 +40,52 @@ IIO_MOUNT_MATRIX(), as several other accelerometer drivers already do.
 
 Signed-off-by: He Xin <hexin@hexin.host>
 ---
- drivers/iio/accel/da280.c | 25 +++++++++++++++++++++++++
+ drivers/iio/accel/da311.c | 25 +++++++++++++++++++++++++
  1 file changed, 25 insertions(+)
 
-diff --git a/drivers/iio/accel/da280.c b/drivers/iio/accel/da280.c
-index 15acbe1c2c..7ed3624221 100644
---- a/drivers/iio/accel/da280.c
-+++ b/drivers/iio/accel/da280.c
-@@ -30,8 +30,18 @@
+diff --git a/drivers/iio/accel/da311.c b/drivers/iio/accel/da311.c
+index dcb69c8eaf..a3d0105428 100644
+--- a/drivers/iio/accel/da311.c
++++ b/drivers/iio/accel/da311.c
+@@ -77,8 +77,18 @@
  
- static const int da280_nscale = 2395019;
+ static const int da311_nscale = 9580078;
  
 +static const struct iio_mount_matrix *
-+da280_get_mount_matrix(const struct iio_dev *indio_dev,
++da311_get_mount_matrix(const struct iio_dev *indio_dev,
 +		       const struct iio_chan_spec *chan);
 +
-+static const struct iio_chan_spec_ext_info da280_ext_info[] = {
-+	IIO_MOUNT_MATRIX(IIO_SHARED_BY_TYPE, da280_get_mount_matrix),
++static const struct iio_chan_spec_ext_info da311_ext_info[] = {
++	IIO_MOUNT_MATRIX(IIO_SHARED_BY_TYPE, da311_get_mount_matrix),
 +	{ }
 +};
 +
- #define DA280_CHANNEL(reg, axis) {	\
+ #define DA311_CHANNEL(reg, axis) {	\
  	.type = IIO_ACCEL,	\
-+	.ext_info = da280_ext_info,\
++	.ext_info = da311_ext_info,\
  	.address = reg,	\
  	.modified = 1,	\
  	.channel2 = IIO_MOD_##axis,	\
-@@ -52,8 +62,18 @@ struct da280_match_data {
+@@ -95,8 +105,18 @@ static const struct iio_chan_spec da311_channels[] = {
  
- struct da280_data {
+ struct da311_data {
  	struct i2c_client *client;
 +	struct iio_mount_matrix orientation;
  };
  
 +static const struct iio_mount_matrix *
-+da280_get_mount_matrix(const struct iio_dev *indio_dev,
++da311_get_mount_matrix(const struct iio_dev *indio_dev,
 +		       const struct iio_chan_spec *chan)
 +{
-+	struct da280_data *data = iio_priv(indio_dev);
++	struct da311_data *data = iio_priv(indio_dev);
 +
 +	return &data->orientation;
 +}
 +
- static int da280_enable(struct i2c_client *client, bool enable)
+ static int da311_register_mask_write(struct i2c_client *client, u16 addr,
+ 				     u8 mask, u8 data)
  {
- 	u8 data = enable ? DA280_MODE_ENABLE : DA280_MODE_DISABLE;
-@@ -119,6 +139,11 @@ static int da280_probe(struct i2c_client *client)
+@@ -232,6 +252,11 @@ static int da311_probe(struct i2c_client *client)
  		return -ENOMEM;
  
  	data = iio_priv(indio_dev);
@@ -96,7 +96,7 @@ index 15acbe1c2c..7ed3624221 100644
 +
  	data->client = client;
  
- 	indio_dev->info = &da280_info;
+ 	indio_dev->info = &da311_info;
 
 -- 
 2.53.0
