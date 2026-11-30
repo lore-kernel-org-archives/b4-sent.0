@@ -1,97 +1,83 @@
 From: Robert Ijtsma <robertijtsma@gmail.com>
-Date: Mon, 30 Nov 2026 21:10:36 +0100
-Subject: [PATCH v3 4/4] media: i2c: ov7251: support non-continuous MIPI
- clock mode
+Subject: [PATCH v3 0/2] arm64: dts: qcom: sc8180x: add IMEM and IPA nodes
+Date: Mon, 30 Nov 2026 21:11:15 +0100
+Message-Id: <20261130-sc8180x-dts-ipa-v3-0-141ff9b0d2ef@gmail.com>
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261130-ov7251-strobe-ncont-v3-4-cc706dd0e716@gmail.com>
-References: <20261130-ov7251-strobe-ncont-v3-0-cc706dd0e716@gmail.com>
-In-Reply-To: <20261130-ov7251-strobe-ncont-v3-0-cc706dd0e716@gmail.com>
-To: Sakari Ailus <sakari.ailus@linux.intel.com>, 
- Mauro Carvalho Chehab <mchehab@kernel.org>, Rob Herring <robh@kernel.org>, 
- Krzysztof Kozlowski <krzk+dt@kernel.org>, 
- Conor Dooley <conor+dt@kernel.org>, Jacopo Mondi <jacopo@jmondi.org>, 
- Todor Tomov <todor.too@gmail.com>, Daniel Scally <djrscally@gmail.com>, 
- Andy Shevchenko <andriy.shevchenko@linux.intel.com>
-Cc: Antoine Pichot <antoine.pichot@gmail.com>, 
- Dave Stevenson <dave.stevenson@raspberrypi.com>, 
- linux-media@vger.kernel.org, devicetree@vger.kernel.org, 
- linux-kernel@vger.kernel.org, Robert Ijtsma <robertijtsma@gmail.com>, 
- Mauro Carvalho Chehab <mchehab+samsung@kernel.org>
+X-B4-Tracking: v=1; b=H4sIAAAAAAAC/3WNywrCMBBFf6Vk7UiSmj5c+R/iIo+xjdgHSQ2V0
+ n83qZuCyKwO3HNmIR6dRU/O2UIcBuvt0EfIDxnRrewbBGsiE055wRgX4HXFKjqDmTzYUQKlFdY
+ ohK6VIdEaHd7tvBWvty/7l3qgnlImLVrrp8G9t5eBpd3/emAQj6M46RJZrsSl6aR9HvXQkVQPf
+ O8Xvz4HCtKIUjGFpS7p3l/X9QNdoOAfAAEAAA==
+X-Change-ID: 20261125-sc8180x-dts-ipa-008e9e55c9bd
+To: Rob Herring <robh@kernel.org>, Krzysztof Kozlowski <krzk+dt@kernel.org>, 
+ Conor Dooley <conor+dt@kernel.org>, Bjorn Andersson <andersson@kernel.org>, 
+ Konrad Dybcio <konradybcio@kernel.org>, 
+ Konrad Dybcio <konrad.dybcio@oss.qualcomm.com>, 
+ Abel Vesa <abelvesa@kernel.org>
+Cc: devicetree@vger.kernel.org, linux-arm-msm@vger.kernel.org, 
+ linux-kernel@vger.kernel.org, Robert Ijtsma <robertijtsma@gmail.com>
 X-Mailer: b4 0.15.2
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1796069435; l=1840;
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1796069476; l=2210;
  i=robertijtsma@gmail.com; s=20261122; h=from:subject:message-id;
- bh=iYMD7W8d2+XvLhklCu7QmGnta3lKpQRyUp4O5aryU5g=;
- b=i/dGdtQ3zNZIqoEKYdCGbYVH+s8kdMn9xBSCvqmZDeTuU31NaLOSKT6vcLoHWk4uRgmR1iZ+h
- 0OrNCoHb3DDAhOMd/fZWxFP+0conlMCn88+K46YN/S0HQak/mFPPQV6
+ bh=V0j68VUikChW4YG+6DfMwTYZ9HaSpa1E5Gb+zRzSjcg=;
+ b=72YvOrqmyS4P9M5z4zeizb5eCo33FCWAY46UEfFAl8Pd33/EQ7Z0W/w6VvfbrxVKtCMan6IEQ
+ TzdFDWbUsraDCrpFeKDEOLVVup3F5KtW0MedKBrhjbmoR+TD3Ie0mz6
 X-Developer-Key: i=robertijtsma@gmail.com; a=ed25519;
  pk=qiDyKVqFicxFIR5sB5m+p9SWPKL2/+mMoiQnUx0C9P0=
 X-Endpoint-Received: by B4 Relay for robertijtsma@gmail.com/20261122 with auth_id=1604
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-Check V4L2_MBUS_CSI2_NONCONTINUOUS_CLOCK from the parsed CSI-2 endpoint
-in ov7251_check_hwcfg() and set BIT(5) (CLOCK_LANE_GATE) in
-OV7251_MIPI_CTRL00 (0x4800) during power-on when non-continuous clock
-mode is configured, allowing the sensor to gate the MIPI clock lane in
-LP-11 idle periods (required by Qualcomm SC8180X CSIPHY).
+Document the SC8180X on-chip SRAM (IMEM) compatible string under the
+generic mmio-sram binding and add the IMEM (sram@14680000) and disabled
+IPA v4.1 (ipa@1e40000) nodes to sc8180x.dtsi so board devicetrees can
+enable IPA with their board-specific firmware and reserved memory region.
+
+Note: Patch 2/2 references the "qcom,sc8180x-ipa" compatible string
+documented in the companion net-next IPA v4.1 series [1].
+
+[1] https://lore.kernel.org/r/20261126-qcom-ipa-sc8180x-v2-0-89eba621da95@gmail.com
 
 Signed-off-by: Robert Ijtsma <robertijtsma@gmail.com>
 ---
- drivers/media/i2c/ov7251.c | 18 ++++++++++++++++++
- 1 file changed, 18 insertions(+)
+Changes in v3:
+- Update ipa@1e40000 reg sizes in sc8180x.dtsi to 0x19000 for
+  ipa-shared and 0x28000 for gsi (Konrad Dybcio).
+- Leave iommus at the two streams allowed by qcom,ipa.yaml (maxItems: 2,
+  AP 0x520 and uC 0x522), as upstream drivers/net/ipa does not handle
+  the 0x521 IPA<->WLAN stream.
+- Link to v2: https://patch.msgid.link/20261126-sc8180x-dts-ipa-v2-0-ad57b1be7c70@gmail.com
 
-diff --git a/drivers/media/i2c/ov7251.c b/drivers/media/i2c/ov7251.c
-index 8c6e610586cd..f4ba9e000a66 100644
---- a/drivers/media/i2c/ov7251.c
-+++ b/drivers/media/i2c/ov7251.c
-@@ -81,6 +81,8 @@
- #define OV7251_TIMING_VTS_REG		0x380e
- #define OV7251_TIMING_MIN_VTS		1
- #define OV7251_TIMING_MAX_VTS		0xffff
-+#define OV7251_MIPI_CTRL00		0x4800
-+#define OV7251_MIPI_CTRL00_CLOCK_LANE_GATE	BIT(5)
- #define OV7251_INTEGRATION_MARGIN	20
- 
- struct reg_value {
-@@ -171,6 +173,7 @@ struct ov7251 {
- 	u8 timing_format2;
- 
- 	bool power_on;
-+	bool clock_ncont;
- 
- 	struct gpio_desc *enable_gpio;
- };
-@@ -714,6 +717,19 @@ static int ov7251_set_power_on(struct device *dev)
- 		goto err_power_off;
- 	}
- 
-+	if (ov7251->clock_ncont) {
-+		u8 val;
-+
-+		ret = ov7251_read_reg(ov7251, OV7251_MIPI_CTRL00, &val);
-+		if (ret < 0)
-+			goto err_power_off;
-+
-+		ret = ov7251_write_reg(ov7251, OV7251_MIPI_CTRL00,
-+				       val | OV7251_MIPI_CTRL00_CLOCK_LANE_GATE);
-+		if (ret < 0)
-+			goto err_power_off;
-+	}
-+
- 	return 0;
- 
- err_power_off:
-@@ -1309,6 +1325,8 @@ static int ov7251_check_hwcfg(struct ov7251 *ov7251)
- 	}
- 
- 	ov7251->link_freq_idx = j;
-+	ov7251->clock_ncont = bus_cfg.bus.mipi_csi2.flags &
-+			      V4L2_MBUS_CSI2_NONCONTINUOUS_CLOCK;
- 
- out_free_bus_cfg:
- 	v4l2_fwnode_endpoint_free(&bus_cfg);
+Changes in v2:
+- Document qcom,sc8180x-imem in Documentation/devicetree/bindings/sram/sram.yaml
+  as generic mmio-sram.
+- Add sram@14680000 with modem-tables-sram@3d000 to sc8180x.dtsi and
+  reference it via sram = <&ipa_modem_tables> from ipa@1e40000 so the
+  IPA driver obtains the IMEM slice from Devicetree (Konrad Dybcio).
+- Link to v1: https://patch.msgid.link/20261125-sc8180x-dts-ipa-v1-1-12e54c7e13b5@gmail.com
 
--- 
-2.56.0
+To: Rob Herring <robh@kernel.org>
+To: Krzysztof Kozlowski <krzk+dt@kernel.org>
+To: Conor Dooley <conor+dt@kernel.org>
+To: Bjorn Andersson <andersson@kernel.org>
+To: Konrad Dybcio <konradybcio@kernel.org>
+To: Abel Vesa <abelvesa@kernel.org>
+Cc: devicetree@vger.kernel.org
+Cc: linux-arm-msm@vger.kernel.org
+
+---
+Robert Ijtsma (2):
+      dt-bindings: sram: document qcom,sc8180x-imem compatible
+      arm64: dts: qcom: sc8180x: add IMEM and IPA nodes
+
+ Documentation/devicetree/bindings/sram/sram.yaml |  1 +
+ arch/arm64/boot/dts/qcom/sc8180x.dtsi            | 60 ++++++++++++++++++++++++
+ 2 files changed, 61 insertions(+)
+---
+base-commit: 4843f6873f7c4835e62f2c73ba0fd538e57a2f22
+change-id: 20261125-sc8180x-dts-ipa-008e9e55c9bd
+
+Best regards,
+--  
+Robert Ijtsma <robertijtsma@gmail.com>
 
