@@ -1,144 +1,144 @@
-From: Gary Guo <gary@garyguo.net>
-Date: Mon, 30 Nov 2026 16:44:47 +0000
-Subject: [PATCH v2] rust: macros: drop underscores from `#[optional]`
- methods
+From: Fernando Monticelli <Fernando.Monticelli@cern.ch>
+Date: Mon, 30 Nov 2026 14:40:09 -0300
+Subject: [PATCH] arm64: dts: qcom: x1e80100-medion-sprchrgd-14-s1: Enable
+ PWM backlight
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261130-dev-optional-v2-1-c29e08707002@garyguo.net>
-X-B4-Tracking: v=1; b=H4sIAAAAAAAC/3WOSw6DIBBAr2JYl1Zo6qer3qNxMcBUaSwYQKIx3
- r1g112+yZs3sxGPTqMn92IjDqP22poE/FQQOYDpkWqVmPCSV4zxiiqM1E4haTDSWwlC8hrLSkq
- SViaHL70cuWf3Yz+LN8qQG9kQ4JEKB0YOeTRqMy/U4BIuH/ABXXYG7YN16/FTZLn153xklNEWG
- 3WFpqxVKx49uLWf7dlgIN2+71+AYLi14AAAAA==
-X-Change-ID: 20261126-dev-optional-50abc27e06cc
-To: Arnd Bergmann <arnd@arndb.de>, 
- Greg Kroah-Hartman <gregkh@linuxfoundation.org>, 
- Miguel Ojeda <ojeda@kernel.org>, Boqun Feng <boqun@kernel.org>, 
- =?utf-8?q?Bj=C3=B6rn_Roy_Baron?= <bjorn3_gh@protonmail.com>, 
- Benno Lossin <lossin@kernel.org>, Andreas Hindborg <a.hindborg@kernel.org>, 
- Alice Ryhl <aliceryhl@google.com>, Trevor Gross <tmgross@umich.edu>, 
- Danilo Krummrich <dakr@kernel.org>, 
- Daniel Almeida <daniel.almeida@collabora.com>, 
- Tamir Duberstein <tamird@kernel.org>, 
- Alexandre Courbot <acourbot@nvidia.com>, 
- =?utf-8?q?Onur_=C3=96zkan?= <work@onurozkan.dev>
-Cc: rust-for-linux@vger.kernel.org, Gary Guo <gary@garyguo.net>
+Message-Id: <20261130-arm64-for-7-5-v1-1-c67eb7f42a47@cern.ch>
+X-B4-Tracking: v=1; b=H4sIAAAAAAAC/yXMTQqDMBBA4avIrDtgbGrAq0gX+ZnoFBplolKQ3
+ L2xXX6L907IJEwZhuYEoYMzL6lC3Rrws00TIYdq6NquV+reopV3rzEuggYf6C35aFzQjgLUZhW
+ K/Pn9xuffeXcv8ts1gVK+RthGmXEAAAA=
+X-Change-ID: 20261130-arm64-for-7-5-caecf7bd4bed
+To: Bjorn Andersson <andersson@kernel.org>, 
+ Konrad Dybcio <konradybcio@kernel.org>, Abel Vesa <abelvesa@kernel.org>, 
+ Rob Herring <robh@kernel.org>, Krzysztof Kozlowski <krzk+dt@kernel.org>, 
+ Conor Dooley <conor+dt@kernel.org>
+Cc: linux-arm-msm@vger.kernel.org, devicetree@vger.kernel.org, 
+ linux-kernel@vger.kernel.org, ggo@tuxedocomputers.com, 
+ Fernando Monticelli <Fernando.Monticelli@cern.ch>
 X-Mailer: b4 0.15.2
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1796057098; l=3988;
- i=gary@garyguo.net; s=20221204; h=from:subject:message-id;
- bh=h9CbLO72C485MlEo+R/pDfMd6Wvnpa7Oi7RWiWYIN1w=;
- b=xr1ZsDs38KyR885W82VZTZL3CDZBHgNAy5m0HXhbeA3dNU5jKyir4umGJizFA2gPnlDCjveNB
- b8aBHNaSqeVD0IX/5xE/mVqBIexeICJrPpxLeWrkudLTI8iwT0vOM+V
-X-Developer-Key: i=gary@garyguo.net; a=ed25519;
- pk=vB3uIX95SM4eVrIqo1DWNWKDKD2xzB+yLLLr0yOPYMo=
-X-Endpoint-Received: by B4 Relay for gary@garyguo.net/20221204 with auth_id=11
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1796060409; l=3446;
+ i=Fernando.Monticelli@cern.ch; s=20261130; h=from:subject:message-id;
+ bh=u46OMmdEKQXGz9dKgSpo6x9ptlBsjcfZK3TbKnxlxBY=;
+ b=P8U6QpinkeNWMnA0ccIfzHE/6oQQRfbnK6TVhiu/pNTywgYd1+Wh0FwcUHxaxeXsTIx6htu5E
+ 7Y9+B/uR8M7DrSGYlu9XlkKlaOO0uXUScVR9dfiYLVn90bWu8JdBA1/
+X-Developer-Key: i=Fernando.Monticelli@cern.ch; a=ed25519;
+ pk=I/3Wph1Zz2cDgjBGY03IXvUaL5iq6PZZEatU/bxj7Tw=
+X-Endpoint-Received: by B4 Relay for Fernando.Monticelli@cern.ch/20261130 with auth_id=1699
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-In the `vtable` macro, `#[optional]` methods do not have a body, so they
-should not require underscore-prefixing the function parameters just like
-mandatory trait methods. Add `#[allow(unused_variables)]` to make
-underscore unnecessary and drop the prefix from existing users.
+The CSOT MNE007ZA3-2 eDP panel used in this laptop only supports
+brightness control through its PWM input pin (DPCD 0x702 = 0x81:
+BACKLIGHT_BRIGHTNESS_PWM_PIN_CAP set, BRIGHTNESS_AUX_SET_CAP clear), so
+the DP AUX backlight that panel-edp registers ends up with
+max_brightness = 0 and brightness cannot be changed.
 
-Suggested-by: Miguel Ojeda <ojeda@kernel.org>
-Link: https://lore.kernel.org/rust-for-linux/CANiq72neqitKHftQ9UVJaKLkcUdX8uAWLtoE08-G784mqX+H9w@mail.gmail.com/
-Reviewed-by: Alice Ryhl <aliceryhl@google.com>
-Signed-off-by: Gary Guo <gary@garyguo.net>
----
-Changes in v2:
-- Also remove prefix from compat_ioctl (Sashiko)
-- Link to v1: https://patch.msgid.link/20261126-dev-optional-v1-1-9e8d3a807d9b@garyguo.net
----
- rust/kernel/miscdevice.rs | 32 ++++++++++++++------------------
- rust/macros/vtable.rs     |  2 ++
- 2 files changed, 16 insertions(+), 18 deletions(-)
+The Windows ACPI panel configuration (\_SB.GPU0._ROM) describes the
+backlight as PMIC PWM on PMIC index 1 (pm8550), bank 3, 9 bit, 2 kHz.
+The PWM input of the panel is connected to pm8550 gpio9. Routing LPG
+channel 4 to that pin through function "func1" does not work on this
+board (the panel stays dark at any duty cycle), but routing it through
+the DTEST1 line does. The backlight enable is pmc8380_3 gpio4, which
+the Windows display power sequence drives high and the firmware already
+leaves high.
 
-diff --git a/rust/kernel/miscdevice.rs b/rust/kernel/miscdevice.rs
-index 900676ea6bbc..3a672f4ac914 100644
---- a/rust/kernel/miscdevice.rs
-+++ b/rust/kernel/miscdevice.rs
-@@ -179,18 +179,18 @@ fn release(device: Self::File, _file: &File) {
-     /// `vma`.
-     #[optional]
-     fn mmap(
--        _device: <Self::File as ForeignOwnable>::Borrowed<'_>,
--        _file: &File,
--        _vma: &VmaNew,
-+        device: <Self::File as ForeignOwnable>::Borrowed<'_>,
-+        file: &File,
-+        vma: &VmaNew,
-     ) -> Result;
+Describe the pwm-backlight and wire it up to the panel.
+
+Tested on a Medion SPRCHRGD 14 S1 (X1E78100, BIOS 1.04): brightness
+keys and the GNOME slider work across the whole range, and the
+backlight survives suspend/resume.
+
+Signed-off-by: Fernando Monticelli <Fernando.Monticelli@cern.ch>
+---
+ .../dts/qcom/x1e80100-medion-sprchrgd-14-s1.dts    | 40 ++++++++++++++++++++++
+ 1 file changed, 40 insertions(+)
+
+diff --git a/arch/arm64/boot/dts/qcom/x1e80100-medion-sprchrgd-14-s1.dts b/arch/arm64/boot/dts/qcom/x1e80100-medion-sprchrgd-14-s1.dts
+index 9b599917c15a..b161c98ba219 100644
+--- a/arch/arm64/boot/dts/qcom/x1e80100-medion-sprchrgd-14-s1.dts
++++ b/arch/arm64/boot/dts/qcom/x1e80100-medion-sprchrgd-14-s1.dts
+@@ -52,6 +52,20 @@ wcd938x: audio-codec {
+ 		#sound-dai-cells = <1>;
+ 	};
  
-     /// Read from this miscdevice.
-     #[optional]
--    fn read_iter(_kiocb: Kiocb<'_, Self::File>, _iov: &mut IovIterDest<'_>) -> Result<usize>;
-+    fn read_iter(kiocb: Kiocb<'_, Self::File>, iov: &mut IovIterDest<'_>) -> Result<usize>;
++	backlight: backlight {
++		compatible = "pwm-backlight";
++		pwms = <&pm8550_pwm 3 500000>;
++
++		brightness-levels = <0 2048 4096 8192 16384 65535>;
++		num-interpolated-steps = <20>;
++		default-brightness-level = <80>;
++
++		enable-gpios = <&pmc8380_3_gpios 4 GPIO_ACTIVE_HIGH>;
++
++		pinctrl-0 = <&edp_bl_en>, <&edp_bl_pwm>;
++		pinctrl-names = "default";
++	};
++
+ 	chosen {
+ 		stdout-path = "serial0:115200n8";
+ 	};
+@@ -997,6 +1011,7 @@ &mdss_dp3 {
+ 	aux-bus {
+ 		panel {
+ 			compatible = "edp-panel";
++			backlight = <&backlight>;
+ 			power-supply = <&vreg_edp_3p3>;
  
-     /// Write to this miscdevice.
-     #[optional]
--    fn write_iter(_kiocb: Kiocb<'_, Self::File>, _iov: &mut IovIterSource<'_>) -> Result<usize>;
-+    fn write_iter(kiocb: Kiocb<'_, Self::File>, iov: &mut IovIterSource<'_>) -> Result<usize>;
+ 			port {
+@@ -1084,6 +1099,11 @@ &pcie6a_port0 {
+ };
  
-     /// Handler for ioctls.
-     ///
-@@ -199,10 +199,10 @@ fn mmap(
-     /// [`kernel::ioctl`]: mod@crate::ioctl
-     #[optional]
-     fn ioctl(
--        _device: <Self::File as ForeignOwnable>::Borrowed<'_>,
--        _file: &File,
--        _cmd: u32,
--        _arg: usize,
-+        device: <Self::File as ForeignOwnable>::Borrowed<'_>,
-+        file: &File,
-+        cmd: u32,
-+        arg: usize,
-     ) -> Result<isize>;
+ &pm8550_gpios {
++	edp_bl_pwm: edp-bl-pwm-state {
++		pins = "gpio9";
++		function = "dtest1";
++	};
++
+ 	rtmr0_default: rtmr0-reset-n-active-state {
+ 		pins = "gpio10";
+ 		function = "normal";
+@@ -1103,6 +1123,16 @@ usb0_3p3_reg_en: usb0-3p3-reg-en-state {
+ 	};
+ };
  
-     /// Handler for ioctls.
-@@ -215,19 +215,15 @@ fn ioctl(
-     #[cfg(CONFIG_COMPAT)]
-     #[optional]
-     fn compat_ioctl(
--        _device: <Self::File as ForeignOwnable>::Borrowed<'_>,
--        _file: &File,
--        _cmd: u32,
--        _arg: usize,
-+        device: <Self::File as ForeignOwnable>::Borrowed<'_>,
-+        file: &File,
-+        cmd: u32,
-+        arg: usize,
-     ) -> Result<isize>;
++&pm8550_pwm {
++	/*
++	 * The panel PWM input is on pm8550 gpio9, which LPG channel 4 only
++	 * reaches through the DTEST1 line (the func1 path does not work).
++	 */
++	qcom,dtest = <0 0>, <0 0>, <0 0>, <1 1>;
++
++	status = "okay";
++};
++
+ &pm8550ve_9_gpios {
+ 	usb0_1p8_reg_en: usb0-1p8-reg-en-state {
+ 		pins = "gpio8";
+@@ -1114,6 +1144,16 @@ usb0_1p8_reg_en: usb0-1p8-reg-en-state {
+ 	};
+ };
  
-     /// Show info for this fd.
-     #[optional]
--    fn show_fdinfo(
--        _device: <Self::File as ForeignOwnable>::Borrowed<'_>,
--        _m: &SeqFile,
--        _file: &File,
--    );
-+    fn show_fdinfo(device: <Self::File as ForeignOwnable>::Borrowed<'_>, m: &SeqFile, file: &File);
- }
- 
- /// A vtable for the file operations of a Rust miscdevice.
-diff --git a/rust/macros/vtable.rs b/rust/macros/vtable.rs
-index 981ad2e49647..aa41cb2f3ba9 100644
---- a/rust/macros/vtable.rs
-+++ b/rust/macros/vtable.rs
-@@ -79,6 +79,8 @@ fn handle_trait(mut item: ItemTrait) -> Result<ItemTrait> {
-                 }));
-                 // Ensure that the function is never code generated unless used.
-                 fn_item.attrs.push(parse_quote!(#[inline]));
-+                // Injected default implementation does not use function parameters.
-+                fn_item.attrs.push(parse_quote!(#[allow(unused_variables)]));
-             }
- 
-             // We don't know on the implementation-site whether a method is required or provided
++&pmc8380_3_gpios {
++	edp_bl_en: edp-bl-en-state {
++		pins = "gpio4";
++		function = "normal";
++		power-source = <1>; /* 1.8V */
++		input-disable;
++		output-enable;
++	};
++};
++
+ &pmc8380_5_gpios {
+ 	usb0_pwr_1p15_reg_en: usb0-pwr-1p15-reg-en-state {
+ 		pins = "gpio8";
 
 ---
-base-commit: e5aad2bdbbee783611d32599f89cea3f12f9593d
-change-id: 20261126-dev-optional-50abc27e06cc
+base-commit: dde0308a2f8867806a444df1fdd7e685b1c56d5b
+change-id: 20261130-arm64-for-7-5-caecf7bd4bed
 
 Best regards,
 --  
-Gary Guo <gary@garyguo.net>
+Fernando Monticelli <Fernando.Monticelli@cern.ch>
 
