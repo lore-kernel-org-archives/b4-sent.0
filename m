@@ -1,185 +1,102 @@
-From: Devin Armstrong <darmstrong@tantalus.com>
-Date: Mon, 30 Nov 2026 10:58:31 -0700
-Subject: [PATCH v2] ubifs: Bound lpt_gc() retries when LPT GC makes no
- progress
+From: =?utf-8?q?Alexandru_Andrie=C8=99?= <alex.andries.aa@gmail.com>
+Date: Mon, 30 Nov 2026 20:30:28 +0100
+Subject: [PATCH v2] drm/msm/dpu: use single DSC encoder when slice_count is
+ 1
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
-Content-Transfer-Encoding: 7bit
-Message-Id: <20261130-lpt-gc-send-v2-1-01849f3f5d29@tantalus.com>
-X-B4-Tracking: v=1; b=H4sIAEa5DWsC/23Myw6CMBCF4Vchs3ZMWy5VVr6HYVHLAE2wJZ1KN
- IR3t7J2+Z/kfBswRUcMbbFBpNWxCz6HOhVgJ+NHQtfnBiVUI6WqcF4SjhaZfI8lGTFQqRrSAvJ
- jiTS496Hdu9yT4xTi58BX+Vv/O6tEifS46rq6aNv09S0Zn8z84rMNT+j2ff8CNsjMQakAAAA=
-To: Richard Weinberger <richard@nod.at>, 
- Zhihao Cheng <chengzhihao1@huawei.com>
-Cc: linux-mtd@lists.infradead.org, linux-kernel@vger.kernel.org, 
- jpark@tantalus.com, Devin Armstrong <darmstrong@tantalus.com>
-X-Mailer: b4 0.13.0
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1796061519; l=5604;
- i=darmstrong@tantalus.com; s=20261124; h=from:subject:message-id;
- bh=yUBqMZx3U77kiok7/yWMPo9hjv18OUHfGUotmzY4ioA=;
- b=WDZXgE1eC+XZ0XNq6aL8L7gqyTDxYSLnCAQC5uIbbT8oZ/MjM9B81efhgXoaeX1mnBr18PReX
- bbqoM99f6gdAwhqclNltaC8V8FlHmq87FZEquCaisLlh4sA7sQyIcOV
-X-Developer-Key: i=darmstrong@tantalus.com; a=ed25519;
- pk=jD9P/SgqHx/uS8fXsiq6ZAlPE3b8spE6dAOF7r+On3Y=
-X-Endpoint-Received: by B4 Relay for darmstrong@tantalus.com/20261124 with auth_id=1630
+Content-Transfer-Encoding: 8bit
+Message-Id: <20261130-upstream-drm-msm-dpu-dsc-single-slice-v1-v2-1-0df82a030ab8@gmail.com>
+X-B4-Tracking: v=1; b=H4sIAAAAAAAC/52OUQqDMBBEr1Ly3S2NxKb2q/cofsTNVrcYlaxKi
+ 3j3RnuDwsDwYJiZRQlFJlG3w6IizSzcdwmy40Fh47qagH1ilZ2zi9a6gGmQMZIL4GOAIMmHCbw
+ gCHd1SyAtI8GsIc8torNYXA2qVDdEevJ7n3qUP5apehGOW/+WaFjGPn72L7Pecn/MJmkw1hjn8
+ 6qwxt7r4Lg9YR9Uua7rF6s106DyAAAA
+X-Change-ID: 20261119-upstream-drm-msm-dpu-dsc-single-slice-v1-557cca7c984c
+To: Rob Clark <robin.clark@oss.qualcomm.com>, 
+ Dmitry Baryshkov <lumag@kernel.org>, 
+ Abhinav Kumar <abhinav.kumar@linux.dev>, 
+ Jessica Zhang <jesszhan0024@gmail.com>, Sean Paul <sean@poorly.run>, 
+ Marijn Suijten <marijn.suijten@somainline.org>, 
+ David Airlie <airlied@gmail.com>, Simona Vetter <simona@ffwll.ch>
+Cc: linux-arm-msm@vger.kernel.org, dri-devel@lists.freedesktop.org, 
+ freedreno@lists.freedesktop.org, linux-kernel@vger.kernel.org, 
+ stable@vger.kernel.org, 
+ Dmitry Baryshkov <dmitry.baryshkov@oss.qualcomm.com>, 
+ =?utf-8?q?Alexandru_Andrie=C8=99?= <alex.andries.aa@gmail.com>
+X-Mailer: b4 0.15.2
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1796067057; l=2873;
+ i=alex.andries.aa@gmail.com; s=20261118; h=from:subject:message-id;
+ bh=JiHS4zMCsNN4LZxTBPAtvgLgcOe+TM8aQi5SK6QrawM=;
+ b=MkFGlrgaNQLM0rWjP6Hw+KldoPMubujQdVXk5dNFrzi8N7quVIShdQvUaFXv6gIzc0/kKqBgt
+ tvLyd8AmOHUBKSoSB/9VKia29zzQ2JtAUX32yHwKLs4YWXAdVu4UrJ3
+X-Developer-Key: i=alex.andries.aa@gmail.com; a=ed25519;
+ pk=kNAqgavfB7uUd1mA8o8TszhGxzyqBwY71PGO/oK4v84=
+X-Endpoint-Received: by B4 Relay for alex.andries.aa@gmail.com/20261118 with auth_id=1564
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-ubifs_lpt_start_commit() and ubifs_lpt_post_commit() call lpt_gc() in a
-"while (need_write_all(c))" loop. If lpt_gc_lnum() cannot dirty every
-node of the LEB it was given, that LEB's free + dirty space never
-reaches leb_size, need_write_all() keeps returning 1, lpt_gc() keeps
-selecting the same LEB, and the loop never ends.
+dpu_encoder_update_topology() currently selects 2 DSC encoders whenever
+catalog->dsc_count >= 2, even when the panel only uses a single DSC
+slice (dsc->slice_count == 1).
 
-One way to get there is the LPT scanning problem reported in the link
-below: the 0xff padding at the end of an LPT commit followed by the
-first bytes of the next commit's lsave node can form a valid-looking
-node (the 16-bit CRC matches by chance). When this happens, a read-write
-mount or remount spins in the kernel at 100% CPU and can't be killed.
-Read-only mounts never commit, so they are not affected.
+A single slice cannot be split across two DSC encoders: merge mode
+halves the per-encoder input width below slice_width and, on DPU 7.0+,
+computes num_active_slice_per_enc = dsc->slice_count / 2 = 0 in
+dpu_hw_dsc_config_1_2(), dividing by zero in
+_dsc_calc_output_buf_max_addr().
 
-Track the LEB and its dirty space selected by lpt_gc() in the caller's
-loop. If the same LEB is selected UBIFS_LPT_GC_MAX_RETRIES times in a
-row with unchanged dirty space, return -EUCLEAN. Any pass that makes
-progress changes the dirty space and restarts the count, so the normal
-GC retry cycle is unaffected.
+Require dsc->slice_count >= 2 before selecting 2 DSC encoders on a
+single interface so single-slice panels use 1 DSC encoder.
 
-The error makes the commit fail, which puts UBIFS in read-only mode, so
-the mount or remount fails with an error instead of hanging. This does
-not repair the LPT, it only turns an endless loop into a failure.
-
-Link: https://lore.kernel.org/linux-mtd/97ca7fe4-4ad4-edd1-e97a-1d540aeabe2d@huawei.com/
-Fixes: 1e51764a3c2a ("UBIFS: add new flash file system")
-Reviewed-by: Zhihao Cheng <chengzhihao1@huawei.com>
-Signed-off-by: Devin Armstrong <darmstrong@tantalus.com>
+Fixes: 7e9cc175b159 ("drm/msm/disp/dpu1: Add support for DSC in topology")
+Cc: stable@vger.kernel.org # 6.15+
+Reviewed-by: Dmitry Baryshkov <dmitry.baryshkov@oss.qualcomm.com>
+Signed-off-by: Alexandru Andrieș <alex.andries.aa@gmail.com>
 ---
-Tested on a v7.0 based kernel (out-of-tree ubifs.ko built with this patch).
-Remounting a volume with the linked issue as read-write now fails
-immediately with -EUCLEAN and UBIFS goes read-only, instead of spinning 
-in the kernel.
+Testing:
+- Tested on a Xiaomi MIX 4 (SM8350, DPU 7.0) with a 1080x2400@120Hz
+  single-DSI single-slice DSC panel; dual-DSI topologies were not
+  hardware-tested.
 
-Also tested on a 4.19 based kernel on SPI NOR hardware with the same result.
-
-On a healthy volume, 2 million commits of mixed xattr/utime workload
-showed no change in behavior and no "LPT GC" errors.
+AI disclosure:
+- Debugged and drafted with assistance from Gemini 4 Carbon
+  (Antigravity), and reviewed and tested on hardware by the submitter.
 ---
 Changes in v2:
-- Add Fixes: tag (suggested by Sashiko)
-- Reviewed-by from Zhihao Cheng
-- No code changes
-- Link to v1: https://lore.kernel.org/r/20261124-lpt-gc-send-v1-1-eb975487c6d5@tantalus.com
+- Point Fixes: tag to 7e9cc175b159 ("drm/msm/disp/dpu1: Add support for
+  DSC in topology") instead of b6090ffb30f3, and constrain Cc: stable to
+  6.15+ (where b6090ffb30f3 added 1:1:1 support) (Marijn Suijten).
+- Pick up Dmitry Baryshkov's Reviewed-by tag.
+- Link to v1: https://patch.msgid.link/20261119-upstream-drm-msm-dpu-dsc-single-slice-v1-v1-1-4744ad5b9747@gmail.com
 ---
- fs/ubifs/lpt_commit.c | 51 +++++++++++++++++++++++++++++++++++++++++++++++----
- 1 file changed, 47 insertions(+), 4 deletions(-)
+ drivers/gpu/drm/msm/disp/dpu1/dpu_encoder.c | 5 +++--
+ 1 file changed, 3 insertions(+), 2 deletions(-)
 
-diff --git a/fs/ubifs/lpt_commit.c b/fs/ubifs/lpt_commit.c
-index f2cb214581..1e583f070c 100644
---- a/fs/ubifs/lpt_commit.c
-+++ b/fs/ubifs/lpt_commit.c
-@@ -1140,14 +1140,39 @@ static int lpt_gc_lnum(struct ubifs_info *c, int lnum)
- 	return 0;
- }
- 
-+/*
-+ * Maximum number of times in a row 'lpt_gc()' may select the same LPT LEB
-+ * without its dirty space changing, before LPT GC is considered stuck.
-+ */
-+#define UBIFS_LPT_GC_MAX_RETRIES 10
-+
-+/**
-+ * struct lpt_gc_leb_retry - state for detecting LPT GC that makes no progress.
-+ * @lnum: LEB selected by the previous 'lpt_gc()' call (-1 if none)
-+ * @dirty: dirty space of @lnum when it was selected
-+ * @count: number of consecutive times @lnum was selected with @dirty unchanged
-+ *
-+ * The caller keeps this on its stack for the duration of its GC loop.
-+ */
-+struct lpt_gc_leb_retry {
-+	int lnum;
-+	int dirty;
-+	int count;
-+};
-+
- /**
-  * lpt_gc - LPT garbage collection.
-  * @c: UBIFS file-system description object
-+ * @retry: LPT GC progress tracking, see 'struct lpt_gc_leb_retry'
-  *
-  * Select a LPT LEB for LPT garbage collection and call 'lpt_gc_lnum()'.
-+ * If the same LEB keeps being selected and its dirty space does not change,
-+ * the LPT is damaged and collecting it again cannot help, so give up instead
-+ * of looping forever.
-+ *
-  * Returns %0 on success and a negative error code on failure.
-  */
--static int lpt_gc(struct ubifs_info *c)
-+static int lpt_gc(struct ubifs_info *c, struct lpt_gc_leb_retry *retry)
- {
- 	int i, lnum = -1, dirty = 0;
- 
-@@ -1165,6 +1190,19 @@ static int lpt_gc(struct ubifs_info *c)
- 	mutex_unlock(&c->lp_mutex);
- 	if (lnum == -1)
- 		return -ENOSPC;
-+
-+	if (lnum == retry->lnum && dirty == retry->dirty) {
-+		if (++retry->count >= UBIFS_LPT_GC_MAX_RETRIES) {
-+			ubifs_err(c, "LPT GC of LEB %d made no progress after %d attempts",
-+				  lnum, retry->count);
-+			return -EUCLEAN;
-+		}
-+	} else {
-+		retry->count = 0;
-+	}
-+	retry->lnum = lnum;
-+	retry->dirty = dirty;
-+
- 	return lpt_gc_lnum(c, lnum);
- }
- 
-@@ -1193,6 +1231,8 @@ int ubifs_lpt_start_commit(struct ubifs_info *c)
- 		goto out;
- 
- 	if (c->check_lpt_free) {
-+		struct lpt_gc_leb_retry retry = { .lnum = -1 };
-+
+diff --git a/drivers/gpu/drm/msm/disp/dpu1/dpu_encoder.c b/drivers/gpu/drm/msm/disp/dpu1/dpu_encoder.c
+index 0a6be69a3e83..ffccee6b41f1 100644
+--- a/drivers/gpu/drm/msm/disp/dpu1/dpu_encoder.c
++++ b/drivers/gpu/drm/msm/disp/dpu1/dpu_encoder.c
+@@ -680,13 +680,14 @@ void dpu_encoder_update_topology(struct drm_encoder *drm_enc,
  		/*
- 		 * We ensure there is enough free space in
- 		 * ubifs_lpt_post_commit() by marking nodes dirty. That
-@@ -1202,7 +1242,7 @@ int ubifs_lpt_start_commit(struct ubifs_info *c)
- 		c->check_lpt_free = 0;
- 		while (need_write_all(c)) {
- 			mutex_unlock(&c->lp_mutex);
--			err = lpt_gc(c);
-+			err = lpt_gc(c, &retry);
- 			if (err)
- 				return err;
- 			mutex_lock(&c->lp_mutex);
-@@ -1315,14 +1355,17 @@ int ubifs_lpt_post_commit(struct ubifs_info *c)
- 	err = lpt_tgc_end(c);
- 	if (err)
- 		goto out;
--	if (c->big_lpt)
-+	if (c->big_lpt) {
-+		struct lpt_gc_leb_retry retry = { .lnum = -1 };
-+
- 		while (need_write_all(c)) {
- 			mutex_unlock(&c->lp_mutex);
--			err = lpt_gc(c);
-+			err = lpt_gc(c, &retry);
- 			if (err)
- 				return err;
- 			mutex_lock(&c->lp_mutex);
- 		}
-+	}
- out:
- 	mutex_unlock(&c->lp_mutex);
- 	return err;
+ 		 * Use 2 DSC encoders, 2 layer mixers and 1 or 2 interfaces
+ 		 * when Display Stream Compression (DSC) is enabled,
+-		 * and when enough DSC blocks are available.
++		 * and when enough DSC blocks and slices are available.
+ 		 * This is power-optimal and can drive up to (including) 4k
+ 		 * screens.
+ 		 */
+ 		WARN(topology->num_intf > 2,
+ 		     "DSC topology cannot support more than 2 interfaces\n");
+-		if (topology->num_intf >= 2 || dpu_kms->catalog->dsc_count >= 2)
++		if (topology->num_intf >= 2 ||
++		    (dpu_kms->catalog->dsc_count >= 2 && dsc->slice_count >= 2))
+ 			topology->num_dsc = 2;
+ 		else
+ 			topology->num_dsc = 1;
 
 ---
-base-commit: a5e0055eac837a1168c781653943d4a0d9920af3
-change-id: 20261124-lpt-gc-send-3ea0fe326e70
+base-commit: 97d73c8251226cf27cc6656b4c542869bb8c69fa
+change-id: 20261119-upstream-drm-msm-dpu-dsc-single-slice-v1-557cca7c984c
 
 Best regards,
--- 
-Devin Armstrong <darmstrong@tantalus.com>
+--  
+Alexandru Andrieș <alex.andries.aa@gmail.com>
 
