@@ -1,11 +1,11 @@
 From: David Heidelberg <david@ixit.cz>
-Date: Mon, 30 Nov 2026 01:13:48 +0100
-Subject: [PATCH v8 1/9] dt-bindings: input: Add Qualcomm PMI8998 / PM660
- haptics
+Date: Mon, 30 Nov 2026 01:13:49 +0100
+Subject: [PATCH v8 2/9] dt-bindings: mfd: qcom,spmi-pmic: Allow the PMI8998
+ haptics child node
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261130-qcom-pmi8998-haptics-v8-1-a64ecd72d3bb@ixit.cz>
+Message-Id: <20261130-qcom-pmi8998-haptics-v8-2-a64ecd72d3bb@ixit.cz>
 References: <20261130-qcom-pmi8998-haptics-v8-0-a64ecd72d3bb@ixit.cz>
 In-Reply-To: <20261130-qcom-pmi8998-haptics-v8-0-a64ecd72d3bb@ixit.cz>
 To: Dmitry Torokhov <dmitry.torokhov@gmail.com>, 
@@ -23,395 +23,60 @@ Cc: David Collins <david.collins@oss.qualcomm.com>,
  linux-kernel@vger.kernel.org, mfd@lists.linux.dev, 
  phone-devel@vger.kernel.org
 X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=openpgp-sha256; l=12302; i=david@ixit.cz;
- h=from:subject:message-id; bh=WAfBnNt7UbC5lXoE7KezBX9/S+kco458s0kJeIcI7Kg=;
- b=owEBbQKS/ZANAwAIAWACP8TTSSByAcsmYgBrDL/F+yqjPhnPDD/YgggDRjDuM8GN768Q2hqi4
- iRoJvhVfY2JAjMEAAEIAB0WIQTXegnP7twrvVOnBHRgAj/E00kgcgUCawy/xQAKCRBgAj/E00kg
- co+TD/9+YmS8h2f35QFVcFJbsdJWEe//P+RMGa2/3uC7HfDBjIi4cDQ07rbkr5k2sx2Hqfj8oak
- lBBLnflJTcNBpgtwh5mRhK3GiRrDEHfWlMYVftpm8yyLEtnyzAsQG8gUazuQLnW8obd0wDRNyhb
- XwXt626fg/Y6g4rWBNDKwS/2iCGsuoWmyY7tGNpRx3BSpJLULEHDsYhRLGR509rdbFQUCwY1bEh
- HIEfYd6OyeHuRcKAhanGQz2993XKOR/2ElDqtMM0aaJz6/+zKE/BPcBgdldiYrJbg801VIVGvwP
- i5Yw/kp8/jgnHmlzEww1a67m+ilL0ySSrPERAYO25fNND4BwmtwlD9xzeNHAeLv1irLZro+JHo2
- S7fgv+zkSUTsEwamXexTOLB8H+DE4TWB0W/XVRcWvao8JKiuXrGvnR0WPHBgqtyj0ltlFjcVqLH
- q66P3/PxPTQGYKbDCuESh0S1VYEntljbyPyss6gXacC0mcmFZWXXUjxmyUoAXSXHgjADvJPTi5d
- 2YQqkUHo55Ag3E8qVxJxEQFmbIS17KNistRN/RrDHQlx1d4In8fllLtLGx2Pt7NVNJ/UjyvBVYG
- mN54i1JkTlTq11hFi4oR2vUqpVIyruYEUZrjXEkbJXgKFryN7BEfp/D+fpTh24XTelpbb0p27zD
- yaVVXggNfDpevOw==
+X-Developer-Signature: v=1; a=openpgp-sha256; l=1348; i=david@ixit.cz;
+ h=from:subject:message-id; bh=iHpDHn7lPwampnx4gsZVhykCCDefIKrxqc/WqJwAP6M=;
+ b=owEBbQKS/ZANAwAIAWACP8TTSSByAcsmYgBrDL/FvbfO41rH/dmsLzX933Ky3OwFqi5haTOJB
+ 5unpaphvg+JAjMEAAEIAB0WIQTXegnP7twrvVOnBHRgAj/E00kgcgUCawy/xQAKCRBgAj/E00kg
+ cpTiD/0dr2YKcrfXioP8i8ozojsQcDJjRxW0LBNzFMaMdR/8crg7B14AZjybyoBisFs3ZsfHo7m
+ 8jujIJOccVNqg/VK/3yw7qkcl6/9XggjVSE3JE2GJ6d4l/0N3SaV2rMAc28QyQ9i95Ktnu//USP
+ EhOAAtA4h0aPdacphte+p6hLs3WVoVrY6jg+pxxFqwaubPL6kVsFC9H1EP98PEDuGFEg+vgrorM
+ XlWKGj47H1HT3GrPoaV7bzdrhQN1GZzjnEl0N5aUBC8lzdaHyQLZlrxS39MNUvFSR6x0EbP/3O/
+ zwZMISma+ZWl0H8J1/vyw7izQ2VWlc3Bgw5RfD3G/d7lGCZGX3Eus/CgqajymjoLlQIfzhqt3s9
+ lba7q/uZDuMDFsWVkNNFqLnbQuO0QmSJU7StOg8bY4950t3YXxfUxpq/J3g05GvmT8vPdC22mAk
+ O6bt3rUErBqL5V0jaIpTGdeuh97VyUnto5z3Y+zOZK9rDiTGDeX7mG68RgB3FxFFQOvCN6GlHYX
+ uZSi+lhW0zrCfQlf36GSpenv7xHD1wS0QWHtF5yGbemOmHuhoc+12tUWZSAgLY+RuvKY7YBRdxC
+ TRXvczUt+x6ofib+aaZIjJaAgIOnRlaIZN1xrLE80dQUjcej9GqzdkqVVZV7mNR83f9mW4zQ1/N
+ OCVTTKIEvkKjrsQ==
 X-Developer-Key: i=david@ixit.cz; a=openpgp;
  fpr=D77A09CFEEDC2BBD53A7047460023FC4D3492072
 X-Endpoint-Received: by B4 Relay for david@ixit.cz/default with auth_id=355
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-Document the haptics module found in the Qualcomm PMI8998 PMIC. It drives
-an LRA or ERM actuator from an 8-sample waveform buffer, a fixed voltage,
-an audio stream or a PWM input, and reports short circuits and buffer
-completion through two interrupts.
-
-The module predates the HAP530 design covered by qcom,spmi-haptics.yaml
-and has a different register layout, so it gets its own schema and no
-qcom,spmi-haptics fallback compatible. The resonance period and maximum
-drive voltage properties reuse the qcom,lra-period-us and
-qcom,vmax-microvolt names from that binding.
-
-Add the shared constants header include/dt-bindings/input/qcom,haptics.h
-for the actuator type, auto-resonance detection mode, play mode, waveform
-shape and high-impedance options, along with properties for ERM sample
-duration, repeat counts, brake pattern and accepted auto-resonance drive
-period variation. LRA-only properties are required for LRA actuators (the
-default) and disallowed for ERM actuators.
-
-Based on work of Casey Connolly.
+The haptics child node currently validates only against the
+qcom,spmi-haptics schema. Let it also match qcom,pmi8998-haptics.yaml,
+which describes the older haptics module in PMI8998 with a different
+register layout.
 
 Signed-off-by: David Heidelberg <david@ixit.cz>
 ---
- .../bindings/input/qcom,pmi8998-haptics.yaml       | 256 +++++++++++++++++++++
- MAINTAINERS                                        |   8 +
- include/dt-bindings/input/qcom,haptics.h           |  46 ++++
- 3 files changed, 310 insertions(+)
+ Documentation/devicetree/bindings/mfd/qcom,spmi-pmic.yaml | 4 +++-
+ 1 file changed, 3 insertions(+), 1 deletion(-)
 
-diff --git a/Documentation/devicetree/bindings/input/qcom,pmi8998-haptics.yaml b/Documentation/devicetree/bindings/input/qcom,pmi8998-haptics.yaml
-new file mode 100644
-index 0000000000000..2a296b6096e02
---- /dev/null
-+++ b/Documentation/devicetree/bindings/input/qcom,pmi8998-haptics.yaml
-@@ -0,0 +1,256 @@
-+# SPDX-License-Identifier: GPL-2.0-only
-+%YAML 1.2
-+---
-+$id: http://devicetree.org/schemas/input/qcom,pmi8998-haptics.yaml#
-+$schema: http://devicetree.org/meta-schemas/core.yaml#
-+
-+title: Qualcomm PMI8998 / PM660 PMIC haptics
-+
-+maintainers:
-+  - David Heidelberg <david@ixit.cz>
-+
-+description:
-+  The haptics module inside the Qualcomm PMI8998 and PM660 PMICs drives a
-+  linear resonant actuator (LRA) or an eccentric rotating mass (ERM) motor
-+  from an internal 8-sample waveform buffer, a fixed voltage, an audio stream
-+  or a PWM input.
-+
-+properties:
-+  compatible:
-+    enum:
-+      - qcom,pm660-haptics
-+      - qcom,pmi8998-haptics
-+
-+  reg:
-+    maxItems: 1
-+
-+  interrupts:
-+    items:
-+      - description: Short circuit detected on the actuator output
-+      - description: Waveform buffer played, next set of samples can be loaded
-+
-+  interrupt-names:
-+    items:
-+      - const: short
-+      - const: play
-+
-+  qcom,actuator-type:
-+    description:
-+      Type of actuator connected to the haptics output.
-+      See include/dt-bindings/input/qcom,haptics.h for the available types.
-+    $ref: /schemas/types.yaml#/definitions/uint32
-+    enum:
-+      - 0  # QCOM_HAPTICS_ACTUATOR_LRA
-+      - 1  # QCOM_HAPTICS_ACTUATOR_ERM
-+    default: 0
-+
-+  qcom,lra-period-us:
-+    description:
-+      Resonance period of the LRA in microseconds (1000000 / resonant
-+      frequency in Hz). Each waveform sample is played for this long.
-+    minimum: 5
-+    maximum: 20475
-+    multipleOf: 5
-+
-+  qcom,play-rate-us:
-+    description:
-+      Play duration of each sample in the 8-sample waveform buffer
-+      for an ERM actuator.
-+    default: 5715
-+    minimum: 5
-+    maximum: 20475
-+    multipleOf: 5
-+
-+  qcom,vmax-microvolt:
-+    description:
-+      Maximum drive voltage of the actuator.
-+    minimum: 116000
-+    maximum: 3596000
-+    multipleOf: 116000
-+
-+  qcom,lra-auto-res-mode:
-+    description:
-+      Detection mode of the auto resonance of the LRA.
-+      See include/dt-bindings/input/qcom,haptics.h for the available modes.
-+    $ref: /schemas/types.yaml#/definitions/uint32
-+    enum:
-+      - 0  # QCOM_LRA_AUTO_RES_MODE_QWD
-+      - 1  # QCOM_LRA_AUTO_RES_MODE_ZXD_EOP
-+
-+  qcom,lra-res-cal-period:
-+    description:
-+      Number of LRA cycles used to calibrate the resonance frequency during
-+      the auto resonance detection.
-+    $ref: /schemas/types.yaml#/definitions/uint32
-+    enum: [4, 8, 16, 32, 64, 128, 256]
-+
-+  qcom,play-mode:
-+    description:
-+      Play mode of the haptics module. In the direct mode the actuator is
-+      driven at the resonance frequency (LRA) or with a constant voltage
-+      (ERM), in the buffer mode the waveform buffer of the module is played.
-+      See include/dt-bindings/input/qcom,haptics.h for the available modes.
-+    $ref: /schemas/types.yaml#/definitions/uint32
-+    enum: [0, 1]
-+
-+  qcom,wave-shape:
-+    description:
-+      Shape of the waveform driven into the LRA actuator.
-+      See include/dt-bindings/input/qcom,haptics.h for the available shapes.
-+    $ref: /schemas/types.yaml#/definitions/uint32
-+    enum:
-+      - 0  # QCOM_HAPTICS_WAVE_SHAPE_SINE
-+      - 1  # QCOM_HAPTICS_WAVE_SHAPE_SQUARE
-+
-+  qcom,lra-high-z:
-+    description:
-+      High impedance option applied to the LRA while the auto resonance
-+      detection runs. See include/dt-bindings/input/qcom,haptics.h for the
-+      available options.
-+    $ref: /schemas/types.yaml#/definitions/uint32
-+    enum: [0, 1, 2, 3]
-+
-+  qcom,wave-rep-cnt:
-+    description:
-+      Number of times the waveform is repeated in buffer mode.
-+    $ref: /schemas/types.yaml#/definitions/uint32
-+    default: 1
-+    enum: [1, 2, 4, 8, 16, 32, 64, 128]
-+
-+  qcom,wave-samp-rep-cnt:
-+    description:
-+      Number of times the waveform samples are repeated in buffer mode.
-+    $ref: /schemas/types.yaml#/definitions/uint32
-+    default: 1
-+    enum: [1, 2, 4, 8]
-+
-+  qcom,brake-pattern:
-+    $ref: /schemas/types.yaml#/definitions/uint32-array
-+    description:
-+      Brake pattern applied at the end of the playback. It consists of four
-+      values, one for each cycle of the brake. 0 disables the brake for the
-+      cycle, 1 drives a quarter of the maximum voltage, 2 a half and 3 the
-+      maximum voltage. The brake is disabled if the property is absent.
-+    minItems: 4
-+    maxItems: 4
-+    items:
-+      minimum: 0
-+      maximum: 3
-+
-+  qcom,drive-period-min-variation-percent:
-+    description:
-+      Minimum variation of the drive period measured by the auto resonance
-+      detection. The auto resonance is disabled when the measured drive
-+      period is outside of the accepted range.
-+    default: 25
-+    minimum: 1
-+    maximum: 99
-+
-+  qcom,drive-period-max-variation-percent:
-+    description:
-+      Maximum variation of the drive period measured by the auto resonance
-+      detection. The auto resonance is disabled when the measured drive
-+      period is outside of the accepted range.
-+    default: 25
-+    minimum: 1
-+    maximum: 99
-+
-+required:
-+  - compatible
-+  - reg
-+  - interrupts
-+  - interrupt-names
-+  - qcom,vmax-microvolt
-+  - qcom,play-mode
-+
-+allOf:
-+  - if:
-+      properties:
-+        qcom,actuator-type:
-+          const: 1
-+      required:
-+        - qcom,actuator-type
-+    then:
-+      properties:
-+        qcom,lra-period-us: false
-+        qcom,lra-auto-res-mode: false
-+        qcom,lra-res-cal-period: false
-+        qcom,wave-shape: false
-+        qcom,lra-high-z: false
-+        qcom,drive-period-min-variation-percent: false
-+        qcom,drive-period-max-variation-percent: false
-+    else:
-+      properties:
-+        qcom,play-rate-us: false
-+      required:
-+        - qcom,lra-period-us
-+        - qcom,lra-auto-res-mode
-+        - qcom,lra-res-cal-period
-+        - qcom,wave-shape
-+        - qcom,lra-high-z
-+
-+  - if:
-+      properties:
-+        compatible:
-+          contains:
-+            const: qcom,pmi8998-haptics
-+    then:
-+      properties:
-+        qcom,lra-res-cal-period:
-+          maximum: 32
-+
-+additionalProperties: false
-+
-+examples:
-+  - |
-+    #include <dt-bindings/input/qcom,haptics.h>
-+    #include <dt-bindings/interrupt-controller/irq.h>
-+    #include <dt-bindings/spmi/spmi.h>
-+
-+    pmic@3 {
-+      compatible = "qcom,pmi8998", "qcom,spmi-pmic";
-+      reg = <0x3 SPMI_USID>;
-+      #address-cells = <1>;
-+      #size-cells = <0>;
-+
-+      haptics@c000 {
-+        compatible = "qcom,pmi8998-haptics";
-+        reg = <0xc000>;
-+        interrupts = <0x3 0xc0 0x0 IRQ_TYPE_EDGE_BOTH>,
-+                     <0x3 0xc0 0x1 IRQ_TYPE_EDGE_BOTH>;
-+        interrupt-names = "short", "play";
-+
-+        qcom,lra-auto-res-mode = <QCOM_LRA_AUTO_RES_MODE_ZXD_EOP>;
-+        qcom,lra-high-z = <QCOM_HAPTICS_LRA_HIGH_Z_OPT1>;
-+        qcom,lra-period-us = <4255>;
-+        qcom,lra-res-cal-period = <32>;
-+        qcom,play-mode = <QCOM_HAPTICS_PLAY_MODE_BUFFER>;
-+        qcom,vmax-microvolt = <2088000>;
-+        qcom,wave-shape = <QCOM_HAPTICS_WAVE_SHAPE_SINE>;
-+      };
-+    };
-+
-+  - |
-+    #include <dt-bindings/input/qcom,haptics.h>
-+    #include <dt-bindings/interrupt-controller/irq.h>
-+    #include <dt-bindings/spmi/spmi.h>
-+
-+    pmic@1 {
-+      compatible = "qcom,pm660";
-+      reg = <0x1 SPMI_USID>;
-+      #address-cells = <1>;
-+      #size-cells = <0>;
-+
-+      haptics@c000 {
-+        compatible = "qcom,pm660-haptics";
-+        reg = <0xc000>;
-+        interrupts = <0x1 0xc0 0x0 IRQ_TYPE_EDGE_BOTH>,
-+                     <0x1 0xc0 0x1 IRQ_TYPE_EDGE_BOTH>;
-+        interrupt-names = "short", "play";
-+
-+        qcom,actuator-type = <QCOM_HAPTICS_ACTUATOR_ERM>;
-+        qcom,play-mode = <QCOM_HAPTICS_PLAY_MODE_DIRECT>;
-+        qcom,play-rate-us = <6665>;
-+        qcom,vmax-microvolt = <3132000>;
-+      };
-+    };
-diff --git a/MAINTAINERS b/MAINTAINERS
-index c00d3612c9acf..301689be7665d 100644
---- a/MAINTAINERS
-+++ b/MAINTAINERS
-@@ -23383,16 +23383,24 @@ F:	include/linux/firmware/qcom/qcom_pas.h
+diff --git a/Documentation/devicetree/bindings/mfd/qcom,spmi-pmic.yaml b/Documentation/devicetree/bindings/mfd/qcom,spmi-pmic.yaml
+index 7a889d8883835..3ed0e69e43ad2 100644
+--- a/Documentation/devicetree/bindings/mfd/qcom,spmi-pmic.yaml
++++ b/Documentation/devicetree/bindings/mfd/qcom,spmi-pmic.yaml
+@@ -166,17 +166,19 @@ patternProperties:
+       - $ref: /schemas/power/supply/qcom,pmi8998-charger.yaml#
  
- QUALCOMM SMB CHARGER DRIVER
- M:	Casey Connolly <casey.connolly@linaro.org>
- L:	linux-arm-msm@vger.kernel.org
- S:	Maintained
- F:	Documentation/devicetree/bindings/power/supply/qcom,pmi8998-charger.yaml
- F:	drivers/power/supply/qcom_smbx.c
+   "gpio@[0-9a-f]+$":
+     type: object
+     $ref: /schemas/pinctrl/qcom,pmic-gpio.yaml#
  
-+QUALCOMM PMI8998 HAPTICS DRIVER
-+M:	David Heidelberg <david@ixit.cz>
-+L:	linux-arm-msm@vger.kernel.org
-+L:	linux-input@vger.kernel.org
-+S:	Maintained
-+F:	Documentation/devicetree/bindings/input/qcom,pmi8998-haptics.yaml
-+F:	include/dt-bindings/input/qcom,haptics.h
-+
- QUALCOMM PPE DRIVER
- M:	Luo Jie <jie.luo@oss.qualcomm.com>
- L:	netdev@vger.kernel.org
- S:	Maintained
- F:	Documentation/devicetree/bindings/net/qcom,ipq9574-ppe.yaml
- F:	Documentation/networking/device_drivers/ethernet/qualcomm/ppe/ppe.rst
- F:	drivers/net/ethernet/qualcomm/ppe/
+   "^haptics@[0-9a-f]+$":
+     type: object
+-    $ref: /schemas/input/qcom,spmi-haptics.yaml#
++    oneOf:
++      - $ref: /schemas/input/qcom,pmi8998-haptics.yaml#
++      - $ref: /schemas/input/qcom,spmi-haptics.yaml#
  
-diff --git a/include/dt-bindings/input/qcom,haptics.h b/include/dt-bindings/input/qcom,haptics.h
-new file mode 100644
-index 0000000000000..7ac0d426a16d0
---- /dev/null
-+++ b/include/dt-bindings/input/qcom,haptics.h
-@@ -0,0 +1,46 @@
-+/* SPDX-License-Identifier: (GPL-2.0-only OR BSD-2-Clause) */
-+
-+#ifndef _DT_BINDINGS_INPUT_QCOM_HAPTICS_H
-+#define _DT_BINDINGS_INPUT_QCOM_HAPTICS_H
-+
-+/*
-+ * Actuator types driven by the haptics module
-+ */
-+#define QCOM_HAPTICS_ACTUATOR_LRA		0
-+#define QCOM_HAPTICS_ACTUATOR_ERM		1
-+
-+/*
-+ * Auto resonance detection modes of the LRA
-+ *
-+ * QCOM_LRA_AUTO_RES_MODE_QWD detects the quarter wave of the actuator,
-+ * QCOM_LRA_AUTO_RES_MODE_ZXD_EOP detects the zero crossing at the end of
-+ * a period. The mode depends on the actuator.
-+ */
-+#define QCOM_LRA_AUTO_RES_MODE_QWD		0
-+#define QCOM_LRA_AUTO_RES_MODE_ZXD_EOP		1
-+
-+/*
-+ * Play modes of the haptics module
-+ *
-+ * QCOM_HAPTICS_PLAY_MODE_DIRECT drives the actuator at the resonance
-+ * frequency with the drive voltage, QCOM_HAPTICS_PLAY_MODE_BUFFER plays
-+ * the waveform buffer of the module.
-+ */
-+#define QCOM_HAPTICS_PLAY_MODE_DIRECT	0
-+#define QCOM_HAPTICS_PLAY_MODE_BUFFER	1
-+
-+/*
-+ * Shape of the waveform driven into the actuator
-+ */
-+#define QCOM_HAPTICS_WAVE_SHAPE_SINE	0
-+#define QCOM_HAPTICS_WAVE_SHAPE_SQUARE	1
-+
-+/*
-+ * High impedance options of the auto resonance detection
-+ */
-+#define QCOM_HAPTICS_LRA_HIGH_Z_NONE	0
-+#define QCOM_HAPTICS_LRA_HIGH_Z_OPT1	1
-+#define QCOM_HAPTICS_LRA_HIGH_Z_OPT2	2
-+#define QCOM_HAPTICS_LRA_HIGH_Z_OPT3	3
-+
-+#endif
+   "^led-controller@[0-9a-f]+$":
+     type: object
+     $ref: /schemas/leds/qcom,spmi-flash-led.yaml#
+ 
+   "^nvram@[0-9a-f]+$":
+     type: object
+     $ref: /schemas/nvmem/qcom,spmi-sdam.yaml#
 
 -- 
 2.55.0
