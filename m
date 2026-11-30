@@ -1,104 +1,147 @@
-From: Dickson Wu <dickson.wu@certik.com>
-Date: Mon, 30 Nov 2026 00:14:02 +0000
-Subject: [PATCH 6.1.y v2 2/2] nvme-tcp: sanitize request list handling
+From: Christopher Griffin <christophergriffin05@gmail.com>
+Date: Sun, 29 Nov 2026 18:49:03 -0600
+Subject: [PATCH ath-next v2] wifi: ath12k: don't zero the 6 GHz TX power on
+ a vdev restart
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261130-nvme-r2t-61v2-v2-2-bcb5d92ced96@certik.com>
-References: <20261130-nvme-r2t-61v2-v2-0-bcb5d92ced96@certik.com>
-In-Reply-To: <20261130-nvme-r2t-61v2-v2-0-bcb5d92ced96@certik.com>
-To: stable@vger.kernel.org
-Cc: Hannes Reinecke <hare@kernel.org>, Sagi Grimberg <sagi@grimberg.me>, 
- Christoph Hellwig <hch@lst.de>, Keith Busch <kbusch@kernel.org>, 
- Jens Axboe <axboe@fb.com>, linux-nvme@lists.infradead.org
+Message-Id: <20261129-ath12k-6ghz-tpc-vdev-restart-v2-1-069877cfc1c2@gmail.com>
+X-B4-Tracking: v=1; b=H4sIAP7HDGsC/42OzQ6CMBCEX4Xs2TVsgUI8+R6GQykLVOUnbW1Qw
+ rsL+AIeJzPzzSzg2Bp2cIkWsByMM+OwCXGKQHdqaBlNvWkQsZBElKLyHYkHyrb7oJ80hpoDWnZ
+ eWY9NVpFMm4SSSsKGmCw3Zj7wN9iaOPDsofw57lXdWfudvmc74/xo38eTQEfjv9FASJjJIla1K
+ nKd5Ne2V+Z51mMP5bquX9r+6OfkAAAA
+X-Change-ID: 20261114-ath12k-6ghz-tpc-vdev-restart-f5b164f313b6
+To: Jeff Johnson <jjohnson@kernel.org>
+Cc: Baochen Qiang <baochen.qiang@oss.qualcomm.com>, 
+ Vasanthakumar Thiagarajan <vasanthakumar.thiagarajan@oss.qualcomm.com>, 
+ Jeff Johnson <jeff.johnson@oss.qualcomm.com>, 
+ linux-wireless@vger.kernel.org, ath12k@lists.infradead.org, 
+ linux-kernel@vger.kernel.org, 
+ Christopher Griffin <christophergriffin05@gmail.com>
 X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1795997640; l=2511;
- i=dickson.wu@certik.com; s=dickson-b4; h=from:subject:message-id;
- bh=B3Xv/awJWbeOaZBaXvQSD9RVZXeL74n+3KGNSyaKnFc=;
- b=LwU+pJ1gMMhpRfu5EstoPmErfyLlw3zU44VjD+rLmXDGcmiaj6c1nyXLp1p/JhjNsAKfGoLAp
- RkIHgNmk44OBpty3Wb77XE36zHJpe3726q4KJRYQgwAa/UXGLxHifzM
-X-Developer-Key: i=dickson.wu@certik.com; a=ed25519;
- pk=fxH7FS4FdojeJSGLJzgKdfO51Rvr4EW30yinj2mc1vg=
-X-Endpoint-Received: by B4 Relay for dickson.wu@certik.com/dickson-b4 with auth_id=1647
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1795999742; l=4871;
+ i=christophergriffin05@gmail.com; s=20261024; h=from:subject:message-id;
+ bh=LyQPAg0F477UjivX2GOeSfg18eYALXp9kJbKY7d18c8=;
+ b=Hv6EzhXX6syS2Hg7llru7r3q7ZIJEylgbdZhcFtnf1MGTzkZvnaVPi2U3vpbMmXFpol6lf8ev
+ EtAgShD8T6nAi0pMX6JugaUS9NlwuvWAcvnUHdIAaTsMV/3xjTmtqQ7
+X-Developer-Key: i=christophergriffin05@gmail.com; a=ed25519;
+ pk=oa9tkTNpiGoFWdGvpDHXLSobApmsh9BfrJRJrRJAvWA=
+X-Endpoint-Received: by B4 Relay for christophergriffin05@gmail.com/20261024 with auth_id=1309
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-From: Hannes Reinecke <hare@kernel.org>
+ath12k_mac_fill_reg_tpc_info() takes a non-zero
+reg_tpc_info.num_pwr_levels to mean that a TPE element was parsed, and
+then limits every power level by reg_tpc_info.tpe[]. But it also stores
+the number of levels it filled in that same field.
 
-commit 0bf04c874fcb1ae46a863034296e4b33d8fbd66c upstream.
+An AP vdev never parses a TPE element. Its first vdev start finds the
+field zero and fills the levels from the regulatory rules; every later
+start or restart of the vdev, such as a channel switch, finds the count
+of the last fill there, takes the "TPE received" branch with the level
+count of the old width, and limits every level by tpe[], which is all
+zeroes. WMI_VDEV_SET_TPC_POWER_CMDID then carries a limit of 0 dBm, and
+the AP transmits at that until the interface is removed and added
+again. A station whose AP sent no TPE element for its power type goes
+the same way on its next vdev start.
 
-Validate the request in nvme_tcp_handle_r2t() to ensure it's not part of
-any list, otherwise a malicious R2T PDU might inject a loop in request
-list processing.
+On a 6 GHz AP, after a channel switch from channel 149 to 165 at
+80 MHz, or one that only changes the width (80 to 320 MHz, or back),
+iw reports "txpower 0.00 dBm", tpc_stats shows "power limit-0" where it
+showed 48 before the switch, and a station next to the AP hears it
+15 dB lower.
 
-Signed-off-by: Hannes Reinecke <hare@kernel.org>
-Reviewed-by: Sagi Grimberg <sagi@grimberg.me>
-Signed-off-by: Christoph Hellwig <hch@lst.de>
-[ adapted to 6.1.y: async queue_request() has a third argument ]
-Signed-off-by: Dickson Wu <dickson.wu@certik.com>
+Keep whether a TPE element was parsed in a flag of its own, set by
+ath12k_mac_parse_tx_pwr_env(), and test that instead. With the change
+the power is the same before and after seven channel switches, three of
+them width changes.
+
+The change and this message were written with Claude, an AI coding
+assistant.
+
+Tested-on: QCN9274 hw2.0 PCI WLAN.WBE.1.4.1-00199-QCAHKSWPL_SILICONZ-1
+
+Fixes: aeda163bb0c7 ("wifi: ath12k: fill parameters for vdev set TPC power WMI command")
+Fixes: a44958c83e52 ("wifi: ath12k: Send WMI_VDEV_SET_TPC_POWER_CMD for AP vdev")
+Signed-off-by: Christopher Griffin <christophergriffin05@gmail.com>
 ---
-Same added and removed lines as upstream; the only context
-difference is 6.1.y's three-argument nvme_tcp_queue_request().
-6.6.y carries this as 8f27d152b2a5.
+Found on an Arista C-460 (IPQ9574 with three QCN9274 hw2.0) running
+OpenWrt: its 6 GHz AP went to 0 dBm after every channel switch, and
+stayed there until the interface was taken down and brought up again.
+The cause was found by reading the code.
 
-Tested on 6.1.193: W=1 build of drivers/nvme/host/tcp.o on base
-and patched, no warnings; both kernels boot under KVM and complete
-an NVMe/TCP loopback connect, I/O and disconnect.
+Tested on that board with Linux 6.18 and ath12k from backports 7.2,
+carrying the same change: without it four of four channel switches
+left "txpower 0.00 dBm"; with it seven of seven kept the power. The
+code in ath-next is the same there. On ath-next the patch is
+compile-tested only.
+---
+Changes in v2:
+- No code change. Rebased on ath-next 18d0bedbb5f0, which still has the
+  fault.
+- Name the target tree (ath-next) in the subject.
+- Cc Vasanthakumar Thiagarajan.
+- Link to v1: https://patch.msgid.link/20261114-ath12k-6ghz-tpc-vdev-restart-v1-1-5680ada87c37@gmail.com
+---
+ drivers/net/wireless/ath/ath12k/mac.c | 5 ++++-
+ drivers/net/wireless/ath/ath12k/mac.h | 2 ++
+ 2 files changed, 6 insertions(+), 1 deletion(-)
 
-The backport and the test runs were prepared with AI coding tools
-(OpenAI Codex agents, with review by Claude). I went over the result
-before signing off.
-
- drivers/nvme/host/tcp.c | 15 ++++++++++++++-
- 1 file changed, 14 insertions(+), 1 deletion(-)
-
-diff --git a/drivers/nvme/host/tcp.c b/drivers/nvme/host/tcp.c
-index d434c24e035d..d9bd7b757d3a 100644
---- a/drivers/nvme/host/tcp.c
-+++ b/drivers/nvme/host/tcp.c
-@@ -386,7 +386,8 @@ nvme_tcp_fetch_request(struct nvme_tcp_queue *queue)
- 			return NULL;
+diff --git a/drivers/net/wireless/ath/ath12k/mac.c b/drivers/net/wireless/ath/ath12k/mac.c
+index a247dcf387def..201ced1afb6d4 100644
+--- a/drivers/net/wireless/ath/ath12k/mac.c
++++ b/drivers/net/wireless/ath/ath12k/mac.c
+@@ -12138,7 +12138,7 @@ void ath12k_mac_fill_reg_tpc_info(struct ath12k *ar,
+ 	start_freq = ath12k_mac_get_6ghz_start_frequency(&ctx->def);
+ 	pwr_reduction = bss_conf->pwr_reduction;
+ 
+-	if (arvif->reg_tpc_info.num_pwr_levels) {
++	if (reg_tpc_info->tpe_present) {
+ 		is_tpe_present = true;
+ 		num_pwr_levels = arvif->reg_tpc_info.num_pwr_levels;
+ 	} else {
+@@ -12327,6 +12327,7 @@ static void ath12k_mac_parse_tx_pwr_env(struct ath12k *ar,
+ 		ath12k_warn(ab,
+ 			    "no transmit power envelope match client power type %d\n",
+ 			    client_type);
++		tpc_info->tpe_present = false;
+ 		return;
  	}
  
--	list_del(&req->entry);
-+	list_del_init(&req->entry);
-+	init_llist_node(&req->lentry);
- 	return req;
- }
- 
-@@ -494,6 +495,8 @@ static int nvme_tcp_init_request(struct blk_mq_tag_set *set,
- 	req->queue = queue;
- 	nvme_req(rq)->ctrl = &ctrl->ctrl;
- 	nvme_req(rq)->cmd = &pdu->cmd;
-+	init_llist_node(&req->lentry);
-+	INIT_LIST_HEAD(&req->entry);
- 
- 	return 0;
- }
-@@ -740,6 +743,14 @@ static int nvme_tcp_handle_r2t(struct nvme_tcp_queue *queue,
- 		return -EPROTO;
+@@ -12366,6 +12367,8 @@ static void ath12k_mac_parse_tx_pwr_env(struct ath12k *ar,
+ 				   i, tpc_info->tpe[i]);
+ 		}
  	}
- 
-+	if (llist_on_list(&req->lentry) ||
-+	    !list_empty(&req->entry)) {
-+		dev_err(queue->ctrl->ctrl.device,
-+			"req %d unexpected r2t while processing request\n",
-+			rq->tag);
-+		return -EPROTO;
-+	}
 +
- 	req->pdu_len = 0;
- 	req->h2cdata_left = r2t_length;
- 	req->h2cdata_offset = r2t_offset;
-@@ -2376,6 +2387,8 @@ static void nvme_tcp_submit_async_event(struct nvme_ctrl *arg)
- 	ctrl->async_req.offset = 0;
- 	ctrl->async_req.curr_bio = NULL;
- 	ctrl->async_req.data_len = 0;
-+	init_llist_node(&ctrl->async_req.lentry);
-+	INIT_LIST_HEAD(&ctrl->async_req.entry);
- 
- 	nvme_tcp_queue_request(&ctrl->async_req, true, true);
++	tpc_info->tpe_present = tpc_info->num_pwr_levels > 0;
  }
+ 
+ int
+diff --git a/drivers/net/wireless/ath/ath12k/mac.h b/drivers/net/wireless/ath/ath12k/mac.h
+index 61c2ec8865a39..1da758837c7b1 100644
+--- a/drivers/net/wireless/ath/ath12k/mac.h
++++ b/drivers/net/wireless/ath/ath12k/mac.h
+@@ -119,6 +119,7 @@ struct ath12k_chan_power_info {
+ /**
+  * struct ath12k_reg_tpc_power_info - regulatory TPC power info
+  * @is_psd_power: is PSD power or not
++ * @tpe_present: @num_pwr_levels and @tpe are from a parsed TPE element
+  * @eirp_power: Maximum EIRP power (dBm), valid only if power is PSD
+  * @ap_power_type: type of power (SP/LPI/VLP)
+  * @num_pwr_levels: number of power levels
+@@ -129,6 +130,7 @@ struct ath12k_chan_power_info {
+  */
+ struct ath12k_reg_tpc_power_info {
+ 	bool is_psd_power;
++	bool tpe_present;
+ 	u8 eirp_power;
+ 	enum wmi_reg_6g_ap_type ap_power_type;
+ 	u8 num_pwr_levels;
 
--- 
-2.43.0
+---
+base-commit: 18d0bedbb5f0538396cb7f763ed9cd1dd69c5b23
+change-id: 20261114-ath12k-6ghz-tpc-vdev-restart-f5b164f313b6
+
+Best regards,
+--  
+Christopher Griffin <christophergriffin05@gmail.com>
 
