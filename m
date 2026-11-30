@@ -1,126 +1,141 @@
 From: Ilia Snezhkov <iasnezhkov@gmail.com>
-To: heikki.krogerus@linux.intel.com, gregkh@linuxfoundation.org
-Cc: hdegoede@redhat.com, sven@kernel.org, j@jannau.net, 
- Thinh.Nguyen@synopsys.com, asahi@lists.linux.dev, linux-usb@vger.kernel.org, 
- linux-kernel@vger.kernel.org
-Subject: [PATCH v3 2/2] usb: roles: serialize registered checks and
- unregister under sw->lock
-Date: Mon, 30 Nov 2026 15:43:06 +0000
-Message-Id: <20261130154304.90482-3-iasnezhkov@gmail.com>
-In-Reply-To: <20261130154304.90482-1-iasnezhkov@gmail.com>
-References: <20261130154304.90482-1-iasnezhkov@gmail.com>
+To: rafael@kernel.org, daniel.lezcano@kernel.org
+Cc: rui.zhang@intel.com, lukasz.luba@arm.com, linux-pm@vger.kernel.org, 
+ phone-devel@vger.kernel.org, linux-kernel@vger.kernel.org
+Subject: [PATCH] thermal: core: drop duplicate CDEV_STATE_UPDATE netlink
+ events
+Date: Mon, 30 Nov 2026 15:48:55 +0000
+Message-Id: <20261130154855.95907-1-iasnezhkov@gmail.com>
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 8bit
 X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1796053384; l=3149;
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1796053735; l=4851;
  i=iasnezhkov@gmail.com; s=mindone2026; h=from:subject:message-id;
- bh=qXzjBP76llt9RP0PtElyV4OoBYbjVPNqnTxyLr5UEE0=;
- b=AvrsZ9lSpDiEDOmnAmtoIOVGx1S6aFPX3m7nH+bg/+thjmi7C6tQsA6vR3FlnIxx5xtC9vjX+
- Xpy+hEkyuBQBE8IUmylLHXd4wAtoasoOiR/5NrXpK5PsHNrm/Xi4Ge/
+ bh=U5PQ8WXftCP6fNuFsTpnl0jBQfbBRfXc6q7BviETLxE=;
+ b=ovzZJMnxWfHrFGMtKiNFSd5gMUn/YB7X3wMnarYj98qckXg+uFx/U7zIpTTVTwcnJzjMxkyVJ
+ UtAChIPnNQCDCwY97Hn1vKZzWoobaiV25uHg5oCQQOH+3QGN2ofIEb8
 X-Developer-Key: i=iasnezhkov@gmail.com; a=ed25519;
  pk=hQgXfiWi4ukk2jh4BHu1vRVhg9BUivo//AFp50AKMag=
 X-Endpoint-Received: by B4 Relay for iasnezhkov@gmail.com/mindone2026 with auth_id=1643
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-usb_role_switch_set_role() and usb_role_switch_get_role() check
-sw->registered outside sw->lock, while usb_role_switch_unregister()
-clears sw->registered without acquiring sw->lock.
+thermal_cdev_set_cur_state() calls thermal_notify_cdev_state_update()
+unconditionally on every governor update even when the cooling device
+target state did not change. Under polling governors such as
+power_allocator, a thermal zone bound to multiple cooling devices
+(for example little CPU, big CPU and GPU) broadcasts identical
+THERMAL_GENL_EVENT_CDEV_STATE_UPDATE netlink messages on every polling
+tick even when each cooling device stays at state 0 or holds a steady
+throttling level.
 
-A consumer can observe sw->registered == true, be preempted before
-acquiring sw->lock, and still invoke sw->set() or sw->get() after
-usb_role_switch_unregister() has returned and the provider driver has
-torn down its state. Likewise, an in-flight callback already holding
-sw->lock is not drained before usb_role_switch_unregister() returns.
+On Android devices running Pixel Thermal HAL's ThermalWatcher (which
+logs every received CDEV_STATE_UPDATE event at INFO level), this
+generates ~12 redundant netlink broadcasts per second under warm
+workloads (~25% of total logcat output during sustained benchmarks)
+without representing any actual state transition.
 
-Move the sw->registered check inside sw->lock in both
-usb_role_switch_set_role() and usb_role_switch_get_role(), clear
-sw->registered under sw->lock in usb_role_switch_unregister() so new
-callbacks are rejected and in-flight callbacks finish before teardown
-proceeds, and document the lock-ordering contract on
-usb_role_switch_unregister().
+Track the last notified cooling state in struct thermal_cooling_device
+(initialized from the existing get_cur_state() call in
+thermal_cooling_device_add(), invalidated to THERMAL_CSTATE_INVALID on
+sysfs cur_state_store() and thermal_cooling_device_update() under
+cdev->lock), and emit thermal_notify_cdev_state_update() only when the
+state actually changes.
 
-Fixes: b787a3e78175 ("usb: roles: don't get/set_role() when usb_role_switch is unregistered")
-Cc: stable@vger.kernel.org
+Leave cdev->ops->set_cur_state(), thermal_cooling_device_stats_update(),
+and thermal_debug_cdev_state_update() untouched so drivers that rely on
+periodic set_cur_state() invocations keep their existing behavior and no
+extra per-tick get_cur_state() hardware reads are introduced.
+
+Tested on an MT6789 smartphone (Linux 6.18) with power_allocator across
+a 45C-52C thermal sweep via kprobe on thermal_notify_cdev_state_update():
+102 trace_cdev_update calls over 32 ticks emitted 19 netlink
+notifications (state transitions only) with 0 consecutive duplicates,
+and sysfs cur_state writes invalidated last_state as expected.
+
+Fixes: 55cdf0a283b8 ("thermal: core: Add notifications call in the framework")
 Signed-off-by: Ilia Snezhkov <iasnezhkov@gmail.com>
 ---
-Changes in v3:
-- Add Cc: stable@vger.kernel.org (per Heikki Krogerus).
-- Move the AI coding assistant note below ---.
-
 Found and drafted with an AI coding assistant.
 
- drivers/usb/roles/class.c | 19 ++++++++++++++-----
- 1 file changed, 14 insertions(+), 5 deletions(-)
+ drivers/thermal/thermal_core.c    | 4 ++++
+ drivers/thermal/thermal_helpers.c | 8 ++++++--
+ drivers/thermal/thermal_sysfs.c   | 1 +
+ include/linux/thermal.h           | 1 +
+ 4 files changed, 12 insertions(+), 2 deletions(-)
 
-diff --git a/drivers/usb/roles/class.c b/drivers/usb/roles/class.c
-index edec139..ce23e95 100644
---- a/drivers/usb/roles/class.c
-+++ b/drivers/usb/roles/class.c
-@@ -79,10 +79,11 @@ int usb_role_switch_set_role(struct usb_role_switch *sw, enum usb_role role)
- 	if (IS_ERR_OR_NULL(sw))
- 		return 0;
+diff --git a/drivers/thermal/thermal_core.c b/drivers/thermal/thermal_core.c
+index e8d4da0..43b592f 100644
+--- a/drivers/thermal/thermal_core.c
++++ b/drivers/thermal/thermal_core.c
+@@ -1040,6 +1040,9 @@ int thermal_cooling_device_add(struct thermal_cooling_device *cdev,
+ 	if (ret)
+ 		current_state = ULONG_MAX;
  
--	if (!sw->registered)
--		return -EOPNOTSUPP;
--
- 	mutex_lock(&sw->lock);
-+	if (!sw->registered) {
-+		ret = -EOPNOTSUPP;
-+		goto out;
-+	}
++	cdev->last_state = current_state <= cdev->max_state ?
++			   current_state : THERMAL_CSTATE_INVALID;
++
+ 	thermal_cooling_device_setup_sysfs(cdev);
  
- 	ret = sw->set(sw, role);
- 	if (!ret) {
-@@ -90,6 +91,7 @@ int usb_role_switch_set_role(struct usb_role_switch *sw, enum usb_role role)
- 		kobject_uevent(&sw->dev.kobj, KOBJ_CHANGE);
- 	}
- 
-+out:
- 	mutex_unlock(&sw->lock);
- 
- 	return ret;
-@@ -105,18 +107,21 @@ EXPORT_SYMBOL_GPL(usb_role_switch_set_role);
-  */
- enum usb_role usb_role_switch_get_role(struct usb_role_switch *sw)
- {
--	enum usb_role role;
-+	enum usb_role role = USB_ROLE_NONE;
- 
--	if (IS_ERR_OR_NULL(sw) || !sw->registered)
-+	if (IS_ERR_OR_NULL(sw))
- 		return USB_ROLE_NONE;
- 
- 	mutex_lock(&sw->lock);
-+	if (!sw->registered)
-+		goto out;
- 
- 	if (sw->get)
- 		role = sw->get(sw);
- 	else
- 		role = sw->role;
- 
-+out:
- 	mutex_unlock(&sw->lock);
- 
- 	return role;
-@@ -418,12 +423,16 @@ EXPORT_SYMBOL_GPL(usb_role_switch_register);
-  * @sw: USB Role Switch
-  *
-  * Unregister switch that was registered with usb_role_switch_register().
-+ * Callers must not hold locks acquired by the switch's ->set() or ->get()
-+ * callbacks.
-  */
- void usb_role_switch_unregister(struct usb_role_switch *sw)
- {
- 	if (IS_ERR_OR_NULL(sw))
+ 	ret = device_add(&cdev->device);
+@@ -1188,6 +1191,7 @@ void thermal_cooling_device_update(struct thermal_cooling_device *cdev)
  		return;
-+	mutex_lock(&sw->lock);
- 	sw->registered = false;
-+	mutex_unlock(&sw->lock);
- 	if (dev_fwnode(&sw->dev))
- 		component_del(&sw->dev, &connector_ops);
- 	device_unregister(&sw->dev);
+ 
+ 	thermal_cooling_device_stats_reinit(cdev);
++	cdev->last_state = THERMAL_CSTATE_INVALID;
+ 
+ 	list_for_each_entry(ti, &cdev->thermal_instances, cdev_node) {
+ 		if (ti->upper == cdev->max_state)
+diff --git a/drivers/thermal/thermal_helpers.c b/drivers/thermal/thermal_helpers.c
+index b1152ad..4f13eb6 100644
+--- a/drivers/thermal/thermal_helpers.c
++++ b/drivers/thermal/thermal_helpers.c
+@@ -144,7 +144,8 @@ int thermal_zone_get_temp(struct thermal_zone_device *tz, int *temp)
+ }
+ EXPORT_SYMBOL_GPL(thermal_zone_get_temp);
+ 
+-static int thermal_cdev_set_cur_state(struct thermal_cooling_device *cdev, int state)
++static int thermal_cdev_set_cur_state(struct thermal_cooling_device *cdev,
++				      unsigned long state)
+ {
+ 	int ret;
+ 
+@@ -156,7 +157,10 @@ static int thermal_cdev_set_cur_state(struct thermal_cooling_device *cdev, int s
+ 	if (ret)
+ 		return ret;
+ 
+-	thermal_notify_cdev_state_update(cdev, state);
++	if (cdev->last_state != state) {
++		cdev->last_state = state;
++		thermal_notify_cdev_state_update(cdev, state);
++	}
+ 	thermal_cooling_device_stats_update(cdev, state);
+ 	thermal_debug_cdev_state_update(cdev, state);
+ 
+diff --git a/drivers/thermal/thermal_sysfs.c b/drivers/thermal/thermal_sysfs.c
+index 0c2313c..863bcd5 100644
+--- a/drivers/thermal/thermal_sysfs.c
++++ b/drivers/thermal/thermal_sysfs.c
+@@ -558,6 +558,7 @@ cur_state_store(struct device *dev, struct device_attribute *attr,
+ 	if (result)
+ 		return result;
+ 
++	cdev->last_state = THERMAL_CSTATE_INVALID;
+ 	thermal_cooling_device_stats_update(cdev, state);
+ 
+ 	return count;
+diff --git a/include/linux/thermal.h b/include/linux/thermal.h
+index 306ad17..494feea 100644
+--- a/include/linux/thermal.h
++++ b/include/linux/thermal.h
+@@ -124,6 +124,7 @@ struct thermal_cooling_device {
+ 	int id;
+ 	const char *type;
+ 	unsigned long max_state;
++	unsigned long last_state;
+ 	struct device device;
+ 	void *devdata;
+ 	void *stats;
 -- 
 2.54.0 (Apple Git-157)
 
