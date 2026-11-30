@@ -1,11 +1,11 @@
 From: Alexandre Rapaille <arapaille@atlr-engineering.com>
-Date: Mon, 30 Nov 2026 14:56:09 +0100
-Subject: [PATCH v4 1/3] ARM: dts: qcom: msm8974: Fix WCNSS wifi interrupt
- trigger type
+Date: Mon, 30 Nov 2026 14:56:10 +0100
+Subject: [PATCH v4 2/3] wifi: wcn36xx: Do not enforce interrupt trigger
+ type
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261130-wcnss-series-v1-v4-1-83143e2bcd88@atlr-engineering.com>
+Message-Id: <20261130-wcnss-series-v1-v4-2-83143e2bcd88@atlr-engineering.com>
 References: <20261130-wcnss-series-v1-v4-0-83143e2bcd88@atlr-engineering.com>
 In-Reply-To: <20261130-wcnss-series-v1-v4-0-83143e2bcd88@atlr-engineering.com>
 To: Bjorn Andersson <andersson@kernel.org>, 
@@ -17,47 +17,50 @@ To: Bjorn Andersson <andersson@kernel.org>,
 Cc: linux-arm-msm@vger.kernel.org, devicetree@vger.kernel.org, 
  linux-kernel@vger.kernel.org, wcn36xx@lists.infradead.org, 
  linux-wireless@vger.kernel.org, 
- Alexandre Rapaille <arapaille@atlr-engineering.com>, stable@vger.kernel.org, 
- Luca Weiss <luca.weiss@fairphone.com>
+ Alexandre Rapaille <arapaille@atlr-engineering.com>
 X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1796046969; l=1276;
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1796046969; l=1287;
  i=arapaille@atlr-engineering.com; s=20261118; h=from:subject:message-id;
- bh=d0WtMls8EeSPgNg60+WuSIGDIaj3IyLSd50oad8U2u8=;
- b=EsC+fIcHLf1UmtX8mo+JpHBxBfhcCoozagraUIHEFjfh1rph9n1n74MuWxSBkxsjy1js+3R5q
- 5KgznibR9s7DJ/NJxs+x4MhTTjFIEMSK7s61CQCFSJi/LcXHpLW9xHv
+ bh=opg2pIdQt1BIXScPcwff7J+9nDVwePEaBNHsTBD8+xA=;
+ b=XvW0qxngSQnUP/3QyO/JBresWHneg5PySFY9UNXah0muf4iPk795o1fxos3ltjsfH7LhIaJy4
+ EBy49TkjFr+Agqk4+Hlzp15VyNTzqtRlnjD9ULUdZ1P6ReWUIJWBXf/
 X-Developer-Key: i=arapaille@atlr-engineering.com; a=ed25519;
  pk=xskH/sIiNU/aZCeGeBB1TK/AuiG3MXlX0m2wMlbMl08=
 X-Endpoint-Received: by B4 Relay for arapaille@atlr-engineering.com/20261118 with auth_id=1560
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-wcn36xx requests tx/rx as IRQF_TRIGGER_HIGH, overriding this edge type, so
-the re-probe after a WCNSS restart fails ("type mismatch, failed to map
-hwirq-177") and wlan0 never returns. Use level high like other WCNSS SoCs.
+request_irq() with IRQF_TRIGGER_HIGH stores level on the IRQ mapping,
+which outlives the driver, so a DT with another type gets "type
+mismatch" and -ENXIO on the next probe. Rely on the DT, as ath10k does.
 
-Fixes: c7c0edecfba8 ("ARM: dts: msm8974: Introduce the wcnss remoteproc node")
-Cc: stable@vger.kernel.org
-Reviewed-by: Luca Weiss <luca.weiss@fairphone.com>
 Reviewed-by: Loic Poulain <loic.poulain@oss.qualcomm.com>
 Signed-off-by: Alexandre Rapaille <arapaille@atlr-engineering.com>
 ---
- arch/arm/boot/dts/qcom/qcom-msm8974.dtsi | 4 ++--
- 1 file changed, 2 insertions(+), 2 deletions(-)
+ drivers/net/wireless/ath/wcn36xx/dxe.c | 6 +++---
+ 1 file changed, 3 insertions(+), 3 deletions(-)
 
-diff --git a/arch/arm/boot/dts/qcom/qcom-msm8974.dtsi b/arch/arm/boot/dts/qcom/qcom-msm8974.dtsi
-index f300de74c47d..b9666feb8bbb 100644
---- a/arch/arm/boot/dts/qcom/qcom-msm8974.dtsi
-+++ b/arch/arm/boot/dts/qcom/qcom-msm8974.dtsi
-@@ -814,8 +814,8 @@ bluetooth {
- 					wifi {
- 						compatible = "qcom,wcnss-wlan";
+diff --git a/drivers/net/wireless/ath/wcn36xx/dxe.c b/drivers/net/wireless/ath/wcn36xx/dxe.c
+index 801f1218ef89..7852f7136801 100644
+--- a/drivers/net/wireless/ath/wcn36xx/dxe.c
++++ b/drivers/net/wireless/ath/wcn36xx/dxe.c
+@@ -552,14 +552,14 @@ static int wcn36xx_dxe_request_irqs(struct wcn36xx *wcn)
+ {
+ 	int ret;
  
--						interrupts = <GIC_SPI 145 IRQ_TYPE_EDGE_RISING>,
--							     <GIC_SPI 146 IRQ_TYPE_EDGE_RISING>;
-+						interrupts = <GIC_SPI 145 IRQ_TYPE_LEVEL_HIGH>,
-+							     <GIC_SPI 146 IRQ_TYPE_LEVEL_HIGH>;
- 						interrupt-names = "tx", "rx";
+-	ret = request_irq(wcn->tx_irq, wcn36xx_irq_tx_complete,
+-			  IRQF_TRIGGER_HIGH, "wcn36xx_tx", wcn);
++	ret = request_irq(wcn->tx_irq, wcn36xx_irq_tx_complete, 0,
++			  "wcn36xx_tx", wcn);
+ 	if (ret) {
+ 		wcn36xx_err("failed to alloc tx irq\n");
+ 		goto out_err;
+ 	}
  
- 						qcom,smem-states = <&apps_smsm 10>, <&apps_smsm 9>;
+-	ret = request_irq(wcn->rx_irq, wcn36xx_irq_rx_ready, IRQF_TRIGGER_HIGH,
++	ret = request_irq(wcn->rx_irq, wcn36xx_irq_rx_ready, 0,
+ 			  "wcn36xx_rx", wcn);
+ 	if (ret) {
+ 		wcn36xx_err("failed to alloc rx irq\n");
 
 -- 
 2.43.0
