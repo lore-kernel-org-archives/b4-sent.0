@@ -1,10 +1,10 @@
 From: He Xin <hexin@hexin.host>
-Date: Mon, 30 Nov 2026 14:29:45 +0800
-Subject: [PATCH v2 16/18] iio: accel: mxc6255: support mount matrix
+Date: Mon, 30 Nov 2026 14:29:46 +0800
+Subject: [PATCH v2 17/18] iio: accel: sca3300: support mount matrix
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261130-work-v2-16-9eccecc71702@hexin.host>
+Message-Id: <20261130-work-v2-17-9eccecc71702@hexin.host>
 References: <20261130-work-v2-0-9eccecc71702@hexin.host>
 In-Reply-To: <20261130-work-v2-0-9eccecc71702@hexin.host>
 To: linux-iio@vger.kernel.org, 
@@ -20,11 +20,11 @@ Cc: Jonathan Cameron <jic23@kernel.org>,
  Andy Shevchenko <andy@kernel.org>, linux@analog.com, 
  He Xin <hexin@hexin.host>
 X-Mailer: b4 0.14.3
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1796020192; l=1931;
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1796020192; l=2377;
  i=hexin@hexin.host; s=20261130; h=from:subject:message-id;
- bh=F4pdCYwRPfjocr90sJdrb8kATgJffPzUoUibcpyiiwI=;
- b=OdD4/JhH00wjkIbS6Japta/d3hs6f0veIcviaJroHybYzv0XtROEjtbykpA+hhG4GlNs/lBU9
- 9x7J2wnWgrPCA6U+bFWgs/rM9Nm8MesP1oZRcqn6aSoOB3mfVZv11Tc
+ bh=8LRmt4gfdWD/+MXhxzM+lZBOElv/mVNDfNoxCjNKgBg=;
+ b=1rBLvDQ+7a8/JWvaC3g4y2k3HJ8a+nVpv0/BswFyWTe+oYaggaGRguqjB3+vAHcZgVzzQGNJi
+ +XA5A89AIZuBZUEen9itdmGlQ1JNi+dsbuoPL4cx6+7GjeFGcELHeFf
 X-Developer-Key: i=hexin@hexin.host; a=ed25519;
  pk=XShmjlZrsbSLtSY1GT4Ptl+4KQ/QVjE9VGdvbN87rFk=
 X-Endpoint-Received: by B4 Relay for hexin@hexin.host/20261130 with auth_id=1691
@@ -40,57 +40,71 @@ IIO_MOUNT_MATRIX(), as several other accelerometer drivers already do.
 
 Signed-off-by: He Xin <hexin@hexin.host>
 ---
- drivers/iio/accel/mxc6255.c | 21 +++++++++++++++++++++
- 1 file changed, 21 insertions(+)
+ drivers/iio/accel/sca3300.c | 26 ++++++++++++++++++++++++++
+ 1 file changed, 26 insertions(+)
 
-diff --git a/drivers/iio/accel/mxc6255.c b/drivers/iio/accel/mxc6255.c
-index a9f41cf27a..7a53cdff50 100644
---- a/drivers/iio/accel/mxc6255.c
-+++ b/drivers/iio/accel/mxc6255.c
-@@ -42,6 +42,7 @@ enum mxc6255_axis {
- struct mxc6255_data {
- 	struct i2c_client *client;
- 	struct regmap *regmap;
-+	struct iio_mount_matrix orientation;
- };
- 
- static int mxc6255_read_raw(struct iio_dev *indio_dev,
-@@ -76,8 +77,23 @@ static const struct iio_info mxc6255_info = {
- 	.read_raw	= mxc6255_read_raw,
+diff --git a/drivers/iio/accel/sca3300.c b/drivers/iio/accel/sca3300.c
+index 67582cc341..2b4d0df48e 100644
+--- a/drivers/iio/accel/sca3300.c
++++ b/drivers/iio/accel/sca3300.c
+@@ -56,8 +56,18 @@ enum sca3300_scan_indexes {
+ 	SCA3300_SCAN_MAX
  };
  
 +static const struct iio_mount_matrix *
-+mxc6255_get_mount_matrix(const struct iio_dev *indio_dev,
-+			 const struct iio_chan_spec *chan)
-+{
-+	struct mxc6255_data *data = iio_priv(indio_dev);
++sca3300_get_mount_matrix(const struct iio_dev *indio_dev,
++			 const struct iio_chan_spec *chan);
 +
-+	return &data->orientation;
-+}
-+
-+static const struct iio_chan_spec_ext_info mxc6255_ext_info[] = {
-+	IIO_MOUNT_MATRIX(IIO_SHARED_BY_TYPE, mxc6255_get_mount_matrix),
++static const struct iio_chan_spec_ext_info sca3300_ext_info[] = {
++	IIO_MOUNT_MATRIX(IIO_SHARED_BY_TYPE, sca3300_get_mount_matrix),
 +	{ }
 +};
 +
- #define MXC6255_CHANNEL(_axis, reg) {				\
- 	.type = IIO_ACCEL,					\
-+	.ext_info = mxc6255_ext_info,				\
- 	.modified = 1,						\
- 	.channel2 = IIO_MOD_##_axis,				\
- 	.address = reg,						\
-@@ -130,6 +146,11 @@ static int mxc6255_probe(struct i2c_client *client)
- 	}
+ #define SCA3300_ACCEL_CHANNEL(index, reg, axis) {			\
+ 	.type = IIO_ACCEL,						\
++	.ext_info = sca3300_ext_info,					\
+ 	.address = reg,							\
+ 	.modified = 1,							\
+ 	.channel2 = IIO_MOD_##axis,					\
+@@ -184,15 +194,26 @@ struct sca3300_chip_info {
+  * @chip: Sensor chip specific information
+  * @txbuf: Transmit buffer
+  * @rxbuf: Receive buffer
++ * @orientation: mount matrix describing the sensor mounting orientation
+  */
+ struct sca3300_data {
+ 	struct spi_device *spi;
+ 	struct mutex lock;
+ 	const struct sca3300_chip_info *chip;
++	struct iio_mount_matrix orientation;
+ 	u8 txbuf[4] __aligned(IIO_DMA_MINALIGN);
+ 	u8 rxbuf[4];
+ };
  
- 	data = iio_priv(indio_dev);
++static const struct iio_mount_matrix *
++sca3300_get_mount_matrix(const struct iio_dev *indio_dev,
++			 const struct iio_chan_spec *chan)
++{
++	struct sca3300_data *sca_data = iio_priv(indio_dev);
 +
-+	ret = iio_read_mount_matrix(&client->dev, &data->orientation);
++	return &sca_data->orientation;
++}
++
+ static const struct sca3300_chip_info sca3300_chip_tbl[] = {
+ 	{
+ 		.name = "sca3300",
+@@ -619,6 +640,11 @@ static int sca3300_probe(struct spi_device *spi)
+ 		return -ENOMEM;
+ 
+ 	sca_data = iio_priv(indio_dev);
++
++	ret = iio_read_mount_matrix(&spi->dev, &sca_data->orientation);
 +	if (ret)
 +		return ret;
 +
- 	i2c_set_clientdata(client, indio_dev);
- 	data->client = client;
- 	data->regmap = regmap;
+ 	mutex_init(&sca_data->lock);
+ 	sca_data->spi = spi;
+ 
 
 -- 
 2.53.0
