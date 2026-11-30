@@ -1,73 +1,244 @@
 From: Xiubo Li <xiubo.li@clyso.com>
-Subject: [PATCH 0/2] libceph: support pg_upmap_primary (the read balancer)
-Date: Mon, 30 Nov 2026 07:12:03 +0100
-Message-Id: <20261130-b4-libceph-upmap-primary-v1-0-247b0a3d2e13@clyso.com>
+Date: Mon, 30 Nov 2026 07:12:04 +0100
+Subject: [PATCH 1/2] libceph: decode and apply pg_upmap_primary mappings
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-X-B4-Tracking: v=1; b=H4sIAAAAAAAC/yXMQQ6CQAxA0auQrmnCjErEqxAW06FIjWDTAaMh3
- N1Rl2/x/waJTTjBpdjA+ClJHnOGKwuIY5ivjNJng6987dyhQjriXSiyjrjqFBTVZAr2xmaITU+
- BzvXJQ87VeJDXb912f6eVbhyX7w/2/QOoF0EofAAAAA==
-X-Change-ID: 20261130-b4-libceph-upmap-primary-9fc9dbab8652
+Message-Id: <20261130-b4-libceph-upmap-primary-v1-1-247b0a3d2e13@clyso.com>
+References: <20261130-b4-libceph-upmap-primary-v1-0-247b0a3d2e13@clyso.com>
+In-Reply-To: <20261130-b4-libceph-upmap-primary-v1-0-247b0a3d2e13@clyso.com>
 To: Ilya Dryomov <idryomov@gmail.com>, Alex Markuze <amarkuze@redhat.com>, 
  Viacheslav Dubeyko <slava@dubeyko.com>
 Cc: ceph-devel@vger.kernel.org, linux-kernel@vger.kernel.org, 
  Xiubo Li <xiubo.li@clyso.com>
 X-Mailer: b4 0.15.2
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1796019157; l=2123;
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1796019157; l=6876;
  i=xiubo.li@clyso.com; s=20260625; h=from:subject:message-id;
- bh=a03fZRdicpP3MTe/EhgRsAPoFkrKycv7XkjPc2F+8fA=;
- b=tnVkbPNtjCQp1CnwW6AFNMvr9AH0wnp25QARD9jRuZyJpqMNgTAUrQypMMM7VH8bdfDGu8zhH
- CAd372P5lEcDNCqnxo4yW3Q976O7suA+tAszJgPxsXQSaBduIYEll8D
+ bh=g6rkSdw+JnIbbKAkfX2Ry2iN7tAmxtIrKwb68JGWnYE=;
+ b=/iFIFn4VMOLTte1Ob0fe8xmaf6XS07OijPpJUS9x4xOeMC7q3R3SQMVz15WN1aT1MHFaNzrWi
+ m6KnKk7zKidBy6JrLMm8SmP6zHEDu2wMy4snvOS3RZ4Pk+Db/L/45Vw
 X-Developer-Key: i=xiubo.li@clyso.com; a=ed25519;
  pk=V3NGr0AgAopiUhaLY51ipBkLN5LlcLhjOEfLEq1RoZ8=
 X-Endpoint-Received: by B4 Relay for xiubo.li@clyso.com/20260625 with auth_id=840
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-Since reef, the mgr read balancer ("ceph balancer mode read" or
-"upmap-read") and "ceph osd pg-upmap-primary" choose the primary of
-each PG explicitly, so that reads, which normally go to the primary,
-are spread evenly over the OSDs.
+Since reef, the mgr read balancer and "ceph osd pg-upmap-primary" can
+choose the primary of a PG explicitly.  The mapping is kept in the
+OSDMap as pg_upmap_primaries (client data v10 of a full map) and as
+new_pg_upmap_primary/old_pg_upmap_primary (client data v9 of an
+incremental), and the OSDs apply it after pg_upmap and pg_upmap_items:
+if the chosen OSD is in the raw set and not marked out, it is swapped
+into the first position.
 
-Kernel clients cannot take part today.  libceph does not decode
-pg_upmap_primary and does not advertise SERVER_REEF, the feature the
-monitors require from every client once the OSDMap holds such an
-entry.  So "ceph osd set-require-min-compat-client reef" is refused
-while kernel clients are connected, and a kernel client can neither
-mount CephFS nor map an rbd image on a cluster that already uses the
-read balancer:
+libceph stops decoding after pg_upmap_items, so for every such PG it
+computes a different primary than the OSDs do.  Decode the mapping,
+skipping the crush_version, removed/purged snaps and last up/in change
+fields in front of it, apply it in apply_upmap() the same way
+OSDMap::_apply_upmap() does, and list it in the osdmap debugfs file.
 
-  libceph: RADOS feature set mismatch: server's required > my supported 0x2f018fb87aa4aafe, missing 0x80000000
-  libceph: mon0 (2)127.0.0.1:17300 missing required protocol features
+The monitors and OSDs send these encodings only to clients that have
+the SERVER_REEF feature, which the next patch advertises.
 
-Patch 1 decodes the mappings from full and incremental maps and
-applies them the way OSDMap::_apply_upmap() does.  Patch 2 advertises
-SERVER_REEF, which towards clients only selects the OSDMap encodings
-that carry pg_upmap_primary.
-
-Tested with the series applied to a 7.2-based tree, built as the
-libceph, ceph and rbd modules, against a 3-OSD tentacle cluster:
-CephFS mounts and rbd maps work with the read balancer on, the
-kernel's pg_upmap_primary entries follow the cluster through full and
-incremental maps, and all I/O of a PG goes to the chosen primary.
-Without entries, krbd fio and an IO500 run show no difference from the
-unpatched modules.  The read balancer numbers are in patch 2.
-
+Signed-off-by: Xiubo Li <xiubo.li@clyso.com>
 ---
-Xiubo Li (2):
-      libceph: decode and apply pg_upmap_primary mappings
-      libceph: advertise SERVER_REEF
+ include/linux/ceph/osdmap.h |  4 ++
+ net/ceph/debugfs.c          |  7 ++++
+ net/ceph/osdmap.c           | 99 ++++++++++++++++++++++++++++++++++++++++++++-
+ 3 files changed, 109 insertions(+), 1 deletion(-)
 
- include/linux/ceph/ceph_features.h |  4 +-
- include/linux/ceph/osdmap.h        |  4 ++
- net/ceph/debugfs.c                 |  7 +++
- net/ceph/osdmap.c                  | 99 +++++++++++++++++++++++++++++++++++++-
- 4 files changed, 112 insertions(+), 2 deletions(-)
----
-base-commit: 3f90412e989cb381d4bf96260468f5c7b2d08655
-change-id: 20261130-b4-libceph-upmap-primary-9fc9dbab8652
+diff --git a/include/linux/ceph/osdmap.h b/include/linux/ceph/osdmap.h
+index 5553019c3f07..a13316417e6a 100644
+--- a/include/linux/ceph/osdmap.h
++++ b/include/linux/ceph/osdmap.h
+@@ -164,6 +164,9 @@ struct ceph_pg_mapping {
+ 			int len;
+ 			int from_to[][2];
+ 		} pg_upmap_items;
++		struct {
++			int osd;
++		} pg_upmap_primary;
+ 	};
+ };
+ 
+@@ -185,6 +188,7 @@ struct ceph_osdmap {
+ 	/* remap (post-CRUSH, pre-up) */
+ 	struct rb_root pg_upmap;	/* PG := raw set */
+ 	struct rb_root pg_upmap_items;	/* from -> to within raw set */
++	struct rb_root pg_upmap_primaries; /* new primary within raw set */
+ 
+ 	u32 *osd_primary_affinity;
+ 
+diff --git a/net/ceph/debugfs.c b/net/ceph/debugfs.c
+index 20674e5d2711..aa79dd63bef7 100644
+--- a/net/ceph/debugfs.c
++++ b/net/ceph/debugfs.c
+@@ -138,6 +138,13 @@ static int osdmap_show(struct seq_file *s, void *p)
+ 				   pg->pg_upmap_items.from_to[i][1]);
+ 		seq_printf(s, "]\n");
+ 	}
++	for (n = rb_first(&map->pg_upmap_primaries); n; n = rb_next(n)) {
++		struct ceph_pg_mapping *pg =
++			rb_entry(n, struct ceph_pg_mapping, node);
++
++		seq_printf(s, "pg_upmap_primary %llu.%x %d\n", pg->pgid.pool,
++			   pg->pgid.seed, pg->pg_upmap_primary.osd);
++	}
+ 
+ out_unlock:
+ 	up_read(&osdc->lock);
+diff --git a/net/ceph/osdmap.c b/net/ceph/osdmap.c
+index a946724d4ef7..aedb8b15c972 100644
+--- a/net/ceph/osdmap.c
++++ b/net/ceph/osdmap.c
+@@ -1152,6 +1152,7 @@ struct ceph_osdmap *ceph_osdmap_alloc(void)
+ 	map->primary_temp = RB_ROOT;
+ 	map->pg_upmap = RB_ROOT;
+ 	map->pg_upmap_items = RB_ROOT;
++	map->pg_upmap_primaries = RB_ROOT;
+ 
+ 	init_workspace_manager(&map->crush_wsm);
+ 
+@@ -1194,6 +1195,13 @@ void ceph_osdmap_destroy(struct ceph_osdmap *map)
+ 		rb_erase(&pg->node, &map->pg_upmap_items);
+ 		kfree(pg);
+ 	}
++	while (!RB_EMPTY_ROOT(&map->pg_upmap_primaries)) {
++		struct ceph_pg_mapping *pg =
++			rb_entry(rb_first(&map->pg_upmap_primaries),
++				 struct ceph_pg_mapping, node);
++		rb_erase(&pg->node, &map->pg_upmap_primaries);
++		kfree(pg);
++	}
+ 	while (!RB_EMPTY_ROOT(&map->pg_pools)) {
+ 		struct ceph_pg_pool_info *pi =
+ 			rb_entry(rb_first(&map->pg_pools),
+@@ -1678,6 +1686,44 @@ static int decode_old_pg_upmap_items(void **p, void *end,
+ 	return decode_pg_mapping(p, end, &map->pg_upmap_items, NULL, true);
+ }
+ 
++static struct ceph_pg_mapping *__decode_pg_upmap_primary(void **p, void *end,
++							 bool incremental)
++{
++	struct ceph_pg_mapping *pg;
++	u32 osd;
++
++	ceph_decode_32_safe(p, end, osd, e_inval);
++	pg = alloc_pg_mapping(0);
++	if (!pg)
++		return ERR_PTR(-ENOMEM);
++
++	pg->pg_upmap_primary.osd = osd;
++	return pg;
++
++e_inval:
++	return ERR_PTR(-EINVAL);
++}
++
++static int decode_pg_upmap_primaries(void **p, void *end,
++				     struct ceph_osdmap *map)
++{
++	return decode_pg_mapping(p, end, &map->pg_upmap_primaries,
++				 __decode_pg_upmap_primary, false);
++}
++
++static int decode_new_pg_upmap_primaries(void **p, void *end,
++					 struct ceph_osdmap *map)
++{
++	return decode_pg_mapping(p, end, &map->pg_upmap_primaries,
++				 __decode_pg_upmap_primary, true);
++}
++
++static int decode_old_pg_upmap_primaries(void **p, void *end,
++					 struct ceph_osdmap *map)
++{
++	return decode_pg_mapping(p, end, &map->pg_upmap_primaries, NULL, true);
++}
++
+ /*
+  * decode a full map.
+  */
+@@ -1812,6 +1858,23 @@ static int osdmap_decode(void **p, void *end, bool msgr2,
+ 		WARN_ON(!RB_EMPTY_ROOT(&map->pg_upmap_items));
+ 	}
+ 
++	if (struct_v >= 10) {
++		/* crush_version */
++		ceph_decode_skip_32(p, end, e_inval);
++		/* new_removed_snaps, new_purged_snaps */
++		ceph_decode_skip_map_of_map(p, end, 64, 64, 64, e_inval);
++		ceph_decode_skip_map_of_map(p, end, 64, 64, 64, e_inval);
++		/* last_up_change, last_in_change */
++		ceph_decode_skip_n(p, end, 2 * sizeof(struct ceph_timespec),
++				   e_inval);
++
++		err = decode_pg_upmap_primaries(p, end, map);
++		if (err)
++			goto bad;
++	} else {
++		WARN_ON(!RB_EMPTY_ROOT(&map->pg_upmap_primaries));
++	}
++
+ 	/* ignore the rest */
+ 	*p = end;
+ 
+@@ -2127,6 +2190,23 @@ struct ceph_osdmap *osdmap_apply_incremental(void **p, void *end, bool msgr2,
+ 			goto bad;
+ 	}
+ 
++	if (struct_v >= 9) {
++		/* new_removed_snaps, new_purged_snaps */
++		ceph_decode_skip_map_of_map(p, end, 64, 64, 64, e_inval);
++		ceph_decode_skip_map_of_map(p, end, 64, 64, 64, e_inval);
++		/* new_last_up_change, new_last_in_change */
++		ceph_decode_skip_n(p, end, 2 * sizeof(struct ceph_timespec),
++				   e_inval);
++
++		err = decode_new_pg_upmap_primaries(p, end, map);
++		if (err)
++			goto bad;
++
++		err = decode_old_pg_upmap_primaries(p, end, map);
++		if (err)
++			goto bad;
++	}
++
+ 	/* ignore the rest */
+ 	*p = end;
+ 
+@@ -2631,7 +2711,7 @@ static void pg_to_raw_osds(struct ceph_osdmap *osdmap,
+ 	remove_nonexistent_osds(osdmap, pi, raw);
+ }
+ 
+-/* apply pg_upmap[_items] mappings */
++/* apply pg_upmap[_items] and pg_upmap_primary mappings */
+ static void apply_upmap(struct ceph_osdmap *osdmap,
+ 			const struct ceph_pg *pgid,
+ 			struct ceph_osds *raw)
+@@ -2690,6 +2770,23 @@ static void apply_upmap(struct ceph_osdmap *osdmap,
+ 				raw->osds[pos] = to;
+ 		}
+ 	}
++
++	pg = lookup_pg_mapping(&osdmap->pg_upmap_primaries, pgid);
++	if (pg) {
++		int osd = pg->pg_upmap_primary.osd;
++
++		/* ignore mapping if new primary is invalid or marked out */
++		if (osd != CRUSH_ITEM_NONE && osd >= 0 &&
++		    osd < osdmap->max_osd && osdmap->osd_weight[osd] != 0) {
++			for (i = 1; i < raw->size; i++) {
++				if (raw->osds[i] == osd) {
++					raw->osds[i] = raw->osds[0];
++					raw->osds[0] = osd;
++					break;
++				}
++			}
++		}
++	}
+ }
+ 
+ /*
 
-Best regards,
---  
-Xiubo Li <xiubo.li@clyso.com>
+-- 
+2.53.0
 
