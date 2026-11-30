@@ -1,101 +1,121 @@
-From: Alexandre Rapaille <arapaille@atlr-engineering.com>
-Date: Mon, 30 Nov 2026 07:22:26 +0100
-Subject: [PATCH v3 3/3] wifi: wcn36xx: Stop waiting on a dead firmware
- during remove
+From: He Xin <hexin@hexin.host>
+Subject: [PATCH v2 00/18] iio: accel: add mount matrix support to 18
+ accelerometer drivers
+Date: Mon, 30 Nov 2026 14:29:29 +0800
+Message-Id: <20261130-work-v2-0-9eccecc71702@hexin.host>
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261130-wcnss-series-v1-v3-3-d8fb64bd551c@atlr-engineering.com>
-References: <20261130-wcnss-series-v1-v3-0-d8fb64bd551c@atlr-engineering.com>
-In-Reply-To: <20261130-wcnss-series-v1-v3-0-d8fb64bd551c@atlr-engineering.com>
-To: Bjorn Andersson <andersson@kernel.org>, 
- Konrad Dybcio <konradybcio@kernel.org>, Abel Vesa <abelvesa@kernel.org>, 
- Rob Herring <robh@kernel.org>, Krzysztof Kozlowski <krzk+dt@kernel.org>, 
- Conor Dooley <conor+dt@kernel.org>, 
- Loic Poulain <loic.poulain@oss.qualcomm.com>, 
- Luca Weiss <luca@lucaweiss.eu>, Eugene Krasnikov <k.eugene.e@gmail.com>
-Cc: linux-arm-msm@vger.kernel.org, devicetree@vger.kernel.org, 
- linux-kernel@vger.kernel.org, wcn36xx@lists.infradead.org, 
- linux-wireless@vger.kernel.org, 
- Alexandre Rapaille <arapaille@atlr-engineering.com>
-X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1796019743; l=2681;
- i=arapaille@atlr-engineering.com; s=20261118; h=from:subject:message-id;
- bh=WUJsI+zqT5bCHDJhd/NBg3IuCHXzOiPUeK2WuAoCJ30=;
- b=slL6+V0hnSKzxrfSi77oANXwBlRy+pOkXq2DoLndFuinGYTvfZBnfFrOj8816PT2HBq/2eWFZ
- AdEBw5Vhcd2BmkhzoJ/3IYQD88vbmB6TN0nj3/wVjM95Y5If3XhWuLZ
-X-Developer-Key: i=arapaille@atlr-engineering.com; a=ed25519;
- pk=xskH/sIiNU/aZCeGeBB1TK/AuiG3MXlX0m2wMlbMl08=
-X-Endpoint-Received: by B4 Relay for arapaille@atlr-engineering.com/20261118 with auth_id=1560
+X-B4-Tracking: v=1; b=H4sIAAAAAAAC/6tWKk4tykwtVrJSqFYqSi3LLM7MzwNyjHQUlJIzE
+ vPSU3UzU4B8JSMDIzNDQ2MD3fL8omzdxCSDFEuz1GQzQ5NUJaDSgqLUtMwKsDHRsbW1AE+JPfd
+ WAAAA
+X-Change-ID: 20261130-work-ab0d96ec614e
+To: linux-iio@vger.kernel.org, 
+ Michael Hennerich <Michael.Hennerich@analog.com>, 
+ Puranjay Mohan <puranjay@kernel.org>, 
+ Marcelo Schmitt <marcelo.schmitt@analog.com>, 
+ Antoniu Miclaus <antoniu.miclaus@analog.com>, 
+ Ramona Gradinariu <ramona.gradinariu@analog.com>, 
+ Petre Rodan <petre.rodan@subdimension.ro>
+Cc: Jonathan Cameron <jic23@kernel.org>, 
+ David Lechner <dlechner@baylibre.com>, 
+ =?utf-8?q?Nuno_S=C3=A1?= <nuno.sa@analog.com>, 
+ Andy Shevchenko <andy@kernel.org>, linux@analog.com, 
+ He Xin <hexin@hexin.host>
+X-Mailer: b4 0.14.3
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1796020192; l=4460;
+ i=hexin@hexin.host; s=20261130; h=from:subject:message-id;
+ bh=18K405pR/z2mJ7T4pXHVfrEeE+/kEuX7KkJjKtsfnmM=;
+ b=0s6WuTGTjphuadC/bJB7zLTvtK8oZkgzFgoESjUL4ORpmWoOMKltWKSxqQOKmeOm5k8fINPr7
+ Xvt2EmDR89ABuuD6pA/c6evyz2TfhAKtud63VkjOF+WORBBeMm6VzvH
+X-Developer-Key: i=hexin@hexin.host; a=ed25519;
+ pk=XShmjlZrsbSLtSY1GT4Ptl+4KQ/QVjE9VGdvbN87rFk=
+X-Endpoint-Received: by B4 Relay for hexin@hexin.host/20261130 with auth_id=1691
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-After a WCNSS crash, remove sends ~16 HAL commands nobody can answer,
-each waiting HAL_MSG_TIMEOUT: recovery took 160 s on msm8974. Once one
-times out during remove, fail the rest at once; recovery now takes
-~20 s. Testing removing alone would also skip the teardown on a normal
-unbind with live firmware.
+These drivers ignore the "mount-matrix" property that other accelerometer
+drivers already honour, so userspace gets raw sensor axes on any board
+whose sensor is not mounted axis-aligned with the display.  A udev/hwdb
+override does not cover it either: it keys off the sensor modalias and
+DMI, which do not tell such boards apart.
 
-Signed-off-by: Alexandre Rapaille <arapaille@atlr-engineering.com>
+Each patch is mechanical and independent: store the matrix in the driver's
+private data, add an IIO_MOUNT_MATRIX() ext_info entry to the accelerometer
+channels, and read the property once in probe.
+
+One behaviour change: a board whose firmware describes a matrix with the
+wrong number of entries now fails to probe with -EINVAL instead of being
+ignored, which is what the drivers that already support the property do.
+
+Not converted here, because the change would not have the same shape:
+adis16201, adis16209 and sca3000 list their channels as array literals,
+adxl313_core and fxls8962af-core keep the probe in the bus wrappers, and
+mma9551/mma9553 differ in both.  hid-sensor-accel-3d, ssp_accel_sensor and
+cros_ec_accel_legacy take the orientation from the HID/SSP/EC side rather
+than from a firmware property.
+
+Changes in v2:
+ - move stk8ba50 to patch 1
+ - place the mount matrix before the __aligned(IIO_DMA_MINALIGN) members in
+   adxl345, adxl355, adxl367, adxl380, bma220, bmi088 and sca3300, so the
+   DMA buffers keep their own cacheline
+ - add the missing blank line after the mount matrix read in probe
+ - add the @orientation kernel-doc entry for msa311 and sca3300
+ - shorten the stk8ba50 test note to the behaviour observed on the device
+ - v1 lost its threading because the sending MTA rewrote Message-IDs while
+   leaving References untouched; v2 is posted as a new series
+
+Build tested with allmodconfig: drivers/iio/accel, 71 objects, no warnings;
+checkpatch.pl is silent in default and in --strict mode.  Only stk8ba50 was
+tested on hardware; the other 17 are compile tested.
+
+Link: https://lore.kernel.org/linux-iio/5F08289E852625FC+20261127030810.3150676-1-hexin@hexin.host/
+Signed-off-by: He Xin <hexin@hexin.host>
 ---
- drivers/net/wireless/ath/wcn36xx/main.c    | 1 +
- drivers/net/wireless/ath/wcn36xx/smd.c     | 8 ++++++++
- drivers/net/wireless/ath/wcn36xx/wcn36xx.h | 4 ++++
- 3 files changed, 13 insertions(+)
+He Xin (18):
+      iio: accel: stk8ba50: support mount matrix
+      iio: accel: adxl345_core: support mount matrix
+      iio: accel: adxl355_core: support mount matrix
+      iio: accel: adxl367: support mount matrix
+      iio: accel: adxl372: support mount matrix
+      iio: accel: adxl380: support mount matrix
+      iio: accel: bma220_core: support mount matrix
+      iio: accel: bmi088-accel-core: support mount matrix
+      iio: accel: da280: support mount matrix
+      iio: accel: da311: support mount matrix
+      iio: accel: dmard06: support mount matrix
+      iio: accel: dmard09: support mount matrix
+      iio: accel: dmard10: support mount matrix
+      iio: accel: mma7455_core: support mount matrix
+      iio: accel: msa311: support mount matrix
+      iio: accel: mxc6255: support mount matrix
+      iio: accel: sca3300: support mount matrix
+      iio: accel: stk8312: support mount matrix
 
-diff --git a/drivers/net/wireless/ath/wcn36xx/main.c b/drivers/net/wireless/ath/wcn36xx/main.c
-index ad8a4bd910d2..77a102910855 100644
---- a/drivers/net/wireless/ath/wcn36xx/main.c
-+++ b/drivers/net/wireless/ath/wcn36xx/main.c
-@@ -1651,6 +1651,7 @@ static void wcn36xx_remove(struct platform_device *pdev)
- 
- 	release_firmware(wcn->nv);
- 
-+	WRITE_ONCE(wcn->removing, true);
- 	ieee80211_unregister_hw(hw);
- 
- 	qcom_smem_state_put(wcn->tx_enable_state);
-diff --git a/drivers/net/wireless/ath/wcn36xx/smd.c b/drivers/net/wireless/ath/wcn36xx/smd.c
-index c0b477345832..d07ea967ac48 100644
---- a/drivers/net/wireless/ath/wcn36xx/smd.c
-+++ b/drivers/net/wireless/ath/wcn36xx/smd.c
-@@ -427,6 +427,12 @@ static int wcn36xx_smd_send_and_wait(struct wcn36xx *wcn, size_t len)
- 		(struct wcn36xx_hal_msg_header *)wcn->hal_buf;
- 	u16 req_type = hdr->msg_type;
- 
-+	/* After a WCNSS crash every teardown command would wait the full
-+	 * timeout; one is enough to know nobody will answer.
-+	 */
-+	if (wcn->fw_dead)
-+		return -ETIME;
-+
- 	wcn36xx_dbg_dump(WCN36XX_DBG_SMD_DUMP, "HAL >>> ", wcn->hal_buf, len);
- 
- 	init_completion(&wcn->hal_rsp_compl);
-@@ -440,6 +446,8 @@ static int wcn36xx_smd_send_and_wait(struct wcn36xx *wcn, size_t len)
- 		msecs_to_jiffies(HAL_MSG_TIMEOUT)) <= 0) {
- 		wcn36xx_err("Timeout! No SMD response to req %d in %dms\n",
- 			    req_type, HAL_MSG_TIMEOUT);
-+		if (READ_ONCE(wcn->removing))
-+			wcn->fw_dead = true;
- 		ret = -ETIME;
- 		goto out;
- 	}
-diff --git a/drivers/net/wireless/ath/wcn36xx/wcn36xx.h b/drivers/net/wireless/ath/wcn36xx/wcn36xx.h
-index 8c43f67bd780..9e5f3918ca2e 100644
---- a/drivers/net/wireless/ath/wcn36xx/wcn36xx.h
-+++ b/drivers/net/wireless/ath/wcn36xx/wcn36xx.h
-@@ -276,6 +276,10 @@ struct wcn36xx {
- 	spinlock_t	dxe_lock;
- 	bool                    queues_stopped;
- 
-+	/* Set in remove; a HAL timeout then means the firmware is gone. */
-+	bool			removing;
-+	bool			fw_dead;
-+
- 	/* Memory pools */
- 	struct wcn36xx_dxe_mem_pool mgmt_mem_pool;
- 	struct wcn36xx_dxe_mem_pool data_mem_pool;
+ drivers/iio/accel/adxl345_core.c      | 21 +++++++++++++++++++++
+ drivers/iio/accel/adxl355_core.c      | 21 +++++++++++++++++++++
+ drivers/iio/accel/adxl367.c           | 21 +++++++++++++++++++++
+ drivers/iio/accel/adxl372.c           | 25 +++++++++++++++++++++++++
+ drivers/iio/accel/adxl380.c           | 20 ++++++++++++++++++++
+ drivers/iio/accel/bma220_core.c       | 25 +++++++++++++++++++++++++
+ drivers/iio/accel/bmi088-accel-core.c | 21 +++++++++++++++++++++
+ drivers/iio/accel/da280.c             | 25 +++++++++++++++++++++++++
+ drivers/iio/accel/da311.c             | 25 +++++++++++++++++++++++++
+ drivers/iio/accel/dmard06.c           | 25 +++++++++++++++++++++++++
+ drivers/iio/accel/dmard09.c           | 21 +++++++++++++++++++++
+ drivers/iio/accel/dmard10.c           | 25 +++++++++++++++++++++++++
+ drivers/iio/accel/mma7455_core.c      | 21 +++++++++++++++++++++
+ drivers/iio/accel/msa311.c            | 22 ++++++++++++++++++++++
+ drivers/iio/accel/mxc6255.c           | 21 +++++++++++++++++++++
+ drivers/iio/accel/sca3300.c           | 26 ++++++++++++++++++++++++++
+ drivers/iio/accel/stk8312.c           | 25 +++++++++++++++++++++++++
+ drivers/iio/accel/stk8ba50.c          | 21 +++++++++++++++++++++
+ 18 files changed, 411 insertions(+)
+---
+base-commit: fe6ff8d5d675c01793b9f051d16055dd4aa75244
+change-id: 20261130-work-ab0d96ec614e
 
+Best regards,
 -- 
-2.43.0
+He Xin <hexin@hexin.host>
 
