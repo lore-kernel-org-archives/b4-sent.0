@@ -1,11 +1,11 @@
 From: Manivannan Sadhasivam <manivannan.sadhasivam@oss.qualcomm.com>
-Date: Mon, 30 Nov 2026 17:49:40 +0530
-Subject: [PATCH v2 1/5] Bluetooth: hci_qca: Add auxiliary driver for PCIe
+Date: Mon, 30 Nov 2026 17:49:41 +0530
+Subject: [PATCH v2 2/5] Bluetooth: btnxpuart: Add auxiliary driver for PCIe
  M.2 modules
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261130-pci-m2-bt-rework-v2-1-922fcad88987@oss.qualcomm.com>
+Message-Id: <20261130-pci-m2-bt-rework-v2-2-922fcad88987@oss.qualcomm.com>
 References: <20261130-pci-m2-bt-rework-v2-0-922fcad88987@oss.qualcomm.com>
 In-Reply-To: <20261130-pci-m2-bt-rework-v2-0-922fcad88987@oss.qualcomm.com>
 To: Marcel Holtmann <marcel@holtmann.org>, 
@@ -22,255 +22,374 @@ Cc: linux-kernel@vger.kernel.org, linux-bluetooth@vger.kernel.org,
  Rahul Samana <rahul.samana@oss.qualcomm.com>, 
  Loic Poulain <loic.poulain@oss.qualcomm.com>, 
  Manivannan Sadhasivam <manivannan.sadhasivam@oss.qualcomm.com>, 
- Bartosz Golaszewski <bartosz.golaszewski@oss.qualcomm.com>
+ Sherry Sun <sherry.sun@nxp.com>
 X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=openpgp-sha256; l=7842;
+X-Developer-Signature: v=1; a=openpgp-sha256; l=10724;
  i=manivannan.sadhasivam@oss.qualcomm.com; h=from:subject:message-id;
- bh=zr3Cu70U6gyP//rVVQWzxgV9sHOo0xtGUNErFT7HOHQ=;
- b=owEBbQGS/pANAwAKAVWfEeb+kc71AcsmYgBrDWnfhg7WHVP0sohfwZFv9KojrYGDLE9yHtg2h
- Q0jJc/il4CJATMEAAEKAB0WIQRnpUMqgUjL2KRYJ5dVnxHm/pHO9QUCaw1p3wAKCRBVnxHm/pHO
- 9ceXCACFq+zM3zKLbTCZw9Cd5IkcfwT+BLxpJ4VN3M+Z9ApcbDTJNgUvYyYiqxOlGYP3om4xbEC
- +n7gAiO0GzEGXeUI/CFuj7MgfFW2Nnbo59ZnWG0JiqdQxYhcKpQ0V3RdUVpthBI/RQ8oACgTidn
- 6cYWA1qc4sY3HeRbVmiX25PbCP9ASjdQ7CYR045ixrwJl3y7BZZ42Xe/yy//MnYOA8Q4UkHog3D
- CoL+Ap22Rjta28SlZuL0t29yD6O14P5Kmi+fI8bo07Hla9TospjZQXNVVr8OY7XEkuXrX9zfRQk
- PvRtyPp0kiEhM7oPC49pzpj3FaverIMWthbecjXNpGjmbySk
+ bh=N6f1BxJhcnFsWcqT45rUAyoepgWtgP5vTq0ohCFr7EU=;
+ b=owEBbQGS/pANAwAKAVWfEeb+kc71AcsmYgBrDWnfe9L+0kwh2aiGLtb/iPoevBe/71pCgUA9d
+ BxImUYVexOJATMEAAEKAB0WIQRnpUMqgUjL2KRYJ5dVnxHm/pHO9QUCaw1p3wAKCRBVnxHm/pHO
+ 9Qz8B/95Te95dmMNZcJOp9YJZjUBLfDReeOUDGU6IMZdp9whCyAhJhw6rZs1cWjsS8Dj4vhs8ep
+ Fhwqf/fdBQ/eVbDxYmnksBwHJET9UV1TiYB7p/xmAzzJ0vSBFQv02bPbG0e5l1IuSQAfRFDqUkS
+ aGXkTXM+ua7h/HCo2JaNhQEk+b1IHH0OuiM7DR9ocoywpSDK1pMUw1ao6uG9fzVfNgj5Axi858g
+ RSQy9wqRuLWWEPffv4C34bi+MCcro8TD5RBmSbTvIbdzpjDezbJyQb9XJINglchpYtnOBu3lkjw
+ Ev4IgqTQ8j9LzhNmC5FcxI1SVoXhx246FyGZD3uYl+/1Zm8g
 X-Developer-Key: i=manivannan.sadhasivam@oss.qualcomm.com; a=openpgp;
  fpr=C668AEC3C3188E4C611465E7488550E901166008
 X-Endpoint-Received: by B4 Relay for manivannan.sadhasivam@oss.qualcomm.com/default with auth_id=461
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-The QCA2066, WCN6855 and WCN7850 combo modules expose Bluetooth over
-UART. Since these modules are attached over PCIe, these are not described
-in firmware like devicetree. So these modules are discovered at runtime
-over PCIe by the power sequencing driver, which allocates the UART serdev
-and creates an auxiliary device carrying that transport and the power
-sequencing target to power up the Bluetooth function.
+The 88W8987 combo module exposes Bluetooth over UART. Since this module is
+attached over PCIe, it is not described in firmware like devicetree. So it
+is discovered at runtime over PCIe by the power sequencing driver, which
+allocates the UART serdev and creates an auxiliary device carrying that
+transport and the power sequencing target to power up the Bluetooth
+function.
 
 Add an auxiliary driver that binds to this device. It reuses the serdev
 provided by the producer, brings up the controller through the existing
-UART transport with hci_uart_register_device() and drives power through
-the sequencer obtained with devm_pwrseq_get().
+UART transport with nxp_register_dev() and drives power through the
+sequencer obtained with pwrseq_get().
 
-Add a shared header describing the auxiliary device so that the power
-sequencing driver and hci_qca agree on its layout.
+Factor the HCI device setup and teardown shared with the serdev probe into
+helpers so both paths register the same controller.
 
-Tested-by: Wei Deng <wei.deng@oss.qualcomm.com> # QCC2072 over UART
-Reviewed-by: Bartosz Golaszewski <bartosz.golaszewski@oss.qualcomm.com>
+Tested-by: Sherry Sun <sherry.sun@nxp.com>
 Signed-off-by: Manivannan Sadhasivam <manivannan.sadhasivam@oss.qualcomm.com>
 ---
- MAINTAINERS                       |   1 +
- drivers/bluetooth/Kconfig         |   1 +
- drivers/bluetooth/hci_qca.c       | 105 ++++++++++++++++++++++++++++++++++++++
- include/linux/pwrseq/pcie-m2-bt.h |  38 ++++++++++++++
- 4 files changed, 145 insertions(+)
+ drivers/bluetooth/Kconfig     |   1 +
+ drivers/bluetooth/btnxpuart.c | 209 ++++++++++++++++++++++++++++++++----------
+ 2 files changed, 161 insertions(+), 49 deletions(-)
 
-diff --git a/MAINTAINERS b/MAINTAINERS
-index 09713dc4c6a7..d670f691b6da 100644
---- a/MAINTAINERS
-+++ b/MAINTAINERS
-@@ -22219,6 +22219,7 @@ S:	Maintained
- F:	Documentation/devicetree/bindings/connector/pcie-m2-e-connector.yaml
- F:	Documentation/devicetree/bindings/connector/pcie-m2-m-connector.yaml
- F:	drivers/power/sequencing/pwrseq-pcie-m2.c
-+F:	include/linux/pwrseq/pcie-m2-bt.h
- 
- POWER STATE COORDINATION INTERFACE (PSCI)
- M:	Mark Rutland <mark.rutland@arm.com>
 diff --git a/drivers/bluetooth/Kconfig b/drivers/bluetooth/Kconfig
-index b18482b5677f..c77f526495e5 100644
+index c77f526495e5..7bf159ca4cf6 100644
 --- a/drivers/bluetooth/Kconfig
 +++ b/drivers/bluetooth/Kconfig
-@@ -258,6 +258,7 @@ config BT_HCIUART_QCA
- 	depends on BT_HCIUART_SERDEV
+@@ -468,6 +468,7 @@ config BT_NXPUART
  	select BT_HCIUART_H4
- 	select BT_QCA
+ 	select CRC32
+ 	select CRC8
 +	select AUXILIARY_BUS
  	help
- 	  The Qualcomm Atheros protocol supports HCI In-Band Sleep feature
- 	  over serial port interface(H4) between controller and host.
-diff --git a/drivers/bluetooth/hci_qca.c b/drivers/bluetooth/hci_qca.c
-index d51db761f5a6..1212520ab6f0 100644
---- a/drivers/bluetooth/hci_qca.c
-+++ b/drivers/bluetooth/hci_qca.c
-@@ -16,6 +16,7 @@
-  */
- 
+ 	  NXP is serial driver required for NXP Bluetooth
+ 	  devices with UART interface.
+diff --git a/drivers/bluetooth/btnxpuart.c b/drivers/bluetooth/btnxpuart.c
+index 5c730e336114..c7209b3b59aa 100644
+--- a/drivers/bluetooth/btnxpuart.c
++++ b/drivers/bluetooth/btnxpuart.c
+@@ -7,10 +7,12 @@
+ #include <linux/module.h>
  #include <linux/kernel.h>
+ 
 +#include <linux/auxiliary_bus.h>
- #include <linux/clk.h>
- #include <linux/completion.h>
- #include <linux/debugfs.h>
-@@ -29,6 +30,7 @@
- #include <linux/acpi.h>
- #include <linux/platform_device.h>
+ #include <linux/serdev.h>
+ #include <linux/of.h>
+ #include <linux/of_graph.h>
  #include <linux/pwrseq/consumer.h>
 +#include <linux/pwrseq/pcie-m2-bt.h>
- #include <linux/regulator/consumer.h>
- #include <linux/serdev.h>
- #include <linux/string_choices.h>
-@@ -2920,15 +2922,118 @@ static struct serdev_device_driver qca_serdev_driver = {
- 	},
- };
+ #include <linux/skbuff.h>
+ #include <linux/unaligned.h>
+ #include <linux/firmware.h>
+@@ -212,7 +214,7 @@ struct btnxpuart_dev {
+ 	bool helper_downloaded;
  
-+static int qca_bt_aux_probe(struct auxiliary_device *adev,
+ 	struct ps_data psdata;
+-	struct btnxpuart_data *nxp_data;
++	const struct btnxpuart_data *nxp_data;
+ 	struct pwrseq_desc *pwrseq;
+ 	struct reset_control *pdn;
+ 	struct hci_uart hu;
+@@ -961,7 +963,7 @@ static int nxp_recv_chip_ver_v1(struct hci_dev *hdev, struct sk_buff *skb)
+ static int nxp_recv_fw_req_v1(struct hci_dev *hdev, struct sk_buff *skb)
+ {
+ 	struct btnxpuart_dev *nxpdev = hci_get_drvdata(hdev);
+-	struct btnxpuart_data *nxp_data = nxpdev->nxp_data;
++	const struct btnxpuart_data *nxp_data = nxpdev->nxp_data;
+ 	struct v1_data_req *req;
+ 	__u16 len;
+ 
+@@ -1840,20 +1842,14 @@ static bool nxp_m2_connector_is_available(struct device *dev)
+ 	return remote && of_device_is_available(remote);
+ }
+ 
+-static int nxp_serdev_probe(struct serdev_device *serdev)
++static int nxp_register_dev(struct btnxpuart_dev *nxpdev)
+ {
++	struct serdev_device *serdev = nxpdev->serdev;
++	struct device *dev = &serdev->dev;
+ 	struct hci_dev *hdev;
+-	struct btnxpuart_dev *nxpdev;
+ 	bdaddr_t ba = {0};
+ 	int err;
+ 
+-	nxpdev = devm_kzalloc(&serdev->dev, sizeof(*nxpdev), GFP_KERNEL);
+-	if (!nxpdev)
+-		return -ENOMEM;
+-
+-	nxpdev->nxp_data = (struct btnxpuart_data *)device_get_match_data(&serdev->dev);
+-
+-	nxpdev->serdev = serdev;
+ 	serdev_device_set_drvdata(serdev, nxpdev);
+ 
+ 	serdev_device_set_client_ops(serdev, &btnxpuart_client_ops);
+@@ -1864,18 +1860,17 @@ static int nxp_serdev_probe(struct serdev_device *serdev)
+ 	init_waitqueue_head(&nxpdev->fw_dnld_done_wait_q);
+ 	init_waitqueue_head(&nxpdev->check_boot_sign_wait_q);
+ 
+-	device_property_read_u32(&nxpdev->serdev->dev, "fw-init-baudrate",
++	device_property_read_u32(dev, "fw-init-baudrate",
+ 				 &nxpdev->fw_init_baudrate);
+ 	if (!nxpdev->fw_init_baudrate)
+ 		nxpdev->fw_init_baudrate = FW_INIT_BAUDRATE;
+ 
+-	device_property_read_u32(&nxpdev->serdev->dev, "max-speed",
+-				 &nxpdev->secondary_baudrate);
++	device_property_read_u32(dev, "max-speed", &nxpdev->secondary_baudrate);
+ 	if (!nxpdev->secondary_baudrate ||
+ 	    (nxpdev->secondary_baudrate != HCI_NXP_SEC_BAUDRATE_3M &&
+ 	     nxpdev->secondary_baudrate != HCI_NXP_SEC_BAUDRATE_4M)) {
+ 		if (nxpdev->secondary_baudrate)
+-			dev_err(&serdev->dev,
++			dev_err(dev,
+ 				"Invalid max-speed. Using default 3000000.");
+ 		nxpdev->secondary_baudrate = HCI_NXP_SEC_BAUDRATE_3M;
+ 	}
+@@ -1884,36 +1879,11 @@ static int nxp_serdev_probe(struct serdev_device *serdev)
+ 
+ 	crc8_populate_msb(crc8_table, POLYNOMIAL8);
+ 
+-	nxpdev->pdn = devm_reset_control_get_optional_shared(&serdev->dev, NULL);
+-	if (IS_ERR(nxpdev->pdn))
+-		return PTR_ERR(nxpdev->pdn);
+-
+-	err = devm_regulator_get_enable(&serdev->dev, "vcc");
+-	if (err) {
+-		dev_err(&serdev->dev, "Failed to enable vcc regulator\n");
+-		return err;
+-	}
+-
+-	if (nxp_m2_connector_is_available(&serdev->ctrl->dev)) {
+-		struct pwrseq_desc *pwrseq;
+-
+-		pwrseq = pwrseq_get(&serdev->ctrl->dev, "uart");
+-		if (IS_ERR(pwrseq))
+-			return dev_err_probe(&serdev->dev, PTR_ERR(pwrseq),
+-					     "failed to get pwrseq\n");
+-
+-		nxpdev->pwrseq = pwrseq;
+-		err = pwrseq_enable(pwrseq);
+-		if (err)
+-			goto err_pwrseq_put;
+-	}
+-
+ 	/* Initialize and register HCI device */
+ 	hdev = hci_alloc_dev();
+ 	if (!hdev) {
+-		dev_err(&serdev->dev, "Can't allocate HCI device\n");
+-		err = -ENOMEM;
+-		goto err_pwrseq_put;
++		dev_err(dev, "Can't allocate HCI device\n");
++		return -ENOMEM;
+ 	}
+ 
+ 	reset_control_deassert(nxpdev->pdn);
+@@ -1936,17 +1906,16 @@ static int nxp_serdev_probe(struct serdev_device *serdev)
+ 	hdev->wakeup = nxp_wakeup;
+ 	hdev->reset = nxp_reset;
+ 	hdev->set_bdaddr = nxp_set_bdaddr;
+-	SET_HCIDEV_DEV(hdev, &serdev->dev);
++	SET_HCIDEV_DEV(hdev, dev);
+ 
+-	device_property_read_u8_array(&nxpdev->serdev->dev,
+-				      "local-bd-address",
++	device_property_read_u8_array(dev, "local-bd-address",
+ 				      (u8 *)&ba, sizeof(ba));
+ 	if (bacmp(&ba, BDADDR_ANY))
+ 		hci_set_quirk(hdev, HCI_QUIRK_USE_BDADDR_PROPERTY);
+ 
+ 	err = hci_register_dev(hdev);
+ 	if (err < 0) {
+-		dev_err(&serdev->dev, "Can't register HCI device\n");
++		dev_err(dev, "Can't register HCI device\n");
+ 		goto probe_fail;
+ 	}
+ 
+@@ -1965,15 +1934,64 @@ static int nxp_serdev_probe(struct serdev_device *serdev)
+ probe_fail:
+ 	reset_control_assert(nxpdev->pdn);
+ 	hci_free_dev(hdev);
++
++	return err;
++}
++
++static int nxp_serdev_probe(struct serdev_device *serdev)
++{
++	struct device *dev = &serdev->dev;
++	struct btnxpuart_dev *nxpdev;
++	int err;
++
++	nxpdev = devm_kzalloc_obj(dev, *nxpdev);
++	if (!nxpdev)
++		return -ENOMEM;
++
++	nxpdev->nxp_data = device_get_match_data(dev);
++	if (!nxpdev->nxp_data)
++		return -ENODATA;
++
++	nxpdev->serdev = serdev;
++
++	nxpdev->pdn = devm_reset_control_get_optional_shared(dev, NULL);
++	if (IS_ERR(nxpdev->pdn))
++		return PTR_ERR(nxpdev->pdn);
++
++	err = devm_regulator_get_enable(dev, "vcc");
++	if (err) {
++		dev_err(dev, "Failed to enable vcc regulator\n");
++		return err;
++	}
++
++	if (nxp_m2_connector_is_available(&serdev->ctrl->dev)) {
++		struct pwrseq_desc *pwrseq;
++
++		pwrseq = pwrseq_get(&serdev->ctrl->dev, "uart");
++		if (IS_ERR(pwrseq))
++			return dev_err_probe(&serdev->dev, PTR_ERR(pwrseq),
++					     "failed to get pwrseq\n");
++
++		nxpdev->pwrseq = pwrseq;
++		err = pwrseq_enable(pwrseq);
++		if (err)
++			goto err_pwrseq_put;
++	}
++
++	err = nxp_register_dev(nxpdev);
++	if (err)
++		goto err_pwrseq_put;
++
++	return 0;
++
+ err_pwrseq_put:
+ 	if (nxpdev->pwrseq)
+ 		pwrseq_put(nxpdev->pwrseq);
+ 	return err;
+ }
+ 
+-static void nxp_serdev_remove(struct serdev_device *serdev)
++static void __nxp_remove(struct btnxpuart_dev *nxpdev)
+ {
+-	struct btnxpuart_dev *nxpdev = serdev_device_get_drvdata(serdev);
+ 	struct hci_dev *hdev = nxpdev->hdev;
+ 
+ 	if (is_fw_downloading(nxpdev)) {
+@@ -2000,6 +2018,62 @@ static void nxp_serdev_remove(struct serdev_device *serdev)
+ 	hci_free_dev(hdev);
+ }
+ 
++static void nxp_serdev_remove(struct serdev_device *serdev)
++{
++	struct btnxpuart_dev *nxpdev = serdev_device_get_drvdata(serdev);
++
++	__nxp_remove(nxpdev);
++}
++
++static int nxp_bt_aux_probe(struct auxiliary_device *adev,
 +			    const struct auxiliary_device_id *id)
 +{
 +	struct pcie_m2_bt_auxdev *bt_auxdev = to_pcie_m2_bt_auxdev(adev);
-+	struct serdev_device *serdev = bt_auxdev->serdev;
-+	const struct qca_device_data *data;
 +	struct device *dev = &adev->dev;
-+	struct qca_serdev *qcadev;
-+	struct hci_dev *hdev;
-+	bool controllable;
++	struct btnxpuart_dev *nxpdev;
++	struct pwrseq_desc *pwrseq;
 +	int err;
 +
-+	data = (const struct qca_device_data *)id->driver_data;
-+	if (!data)
-+		return -ENODATA;
-+
-+	qcadev = devm_kzalloc_obj(dev, *qcadev);
-+	if (!qcadev)
++	nxpdev = devm_kzalloc_obj(dev, *nxpdev);
++	if (!nxpdev)
 +		return -ENOMEM;
 +
-+	qcadev->serdev_hu.serdev = serdev;
-+	qcadev->btsoc_type = data->soc_type;
-+	serdev_device_set_drvdata(serdev, qcadev);
++	nxpdev->nxp_data = (const struct btnxpuart_data *)id->driver_data;
++	if (!nxpdev->nxp_data)
++		return -ENODATA;
 +
-+	qcadev->pwrseq = devm_pwrseq_get(dev, bt_auxdev->pwrseq_target);
-+	if (IS_ERR(qcadev->pwrseq))
-+		return dev_err_probe(dev, PTR_ERR(qcadev->pwrseq),
-+				     "failed to acquire power sequencer\n");
++	nxpdev->serdev = bt_auxdev->serdev;
 +
-+	/*
-+	 * When the host cannot gate the BT power individually, treat it as
-+	 * always-on.
-+	 */
-+	controllable = pwrseq_is_controllable(qcadev->pwrseq);
-+	if (!controllable) {
-+		err = pwrseq_enable(qcadev->pwrseq);
-+		if (err)
-+			return dev_err_probe(dev, err,
-+					     "failed to power on BT device\n");
-+		qcadev->pwrseq = NULL;
-+	}
++	pwrseq = pwrseq_get(dev, bt_auxdev->pwrseq_target);
++	if (IS_ERR(pwrseq))
++		return dev_err_probe(dev, PTR_ERR(pwrseq),
++				     "failed to get pwrseq\n");
 +
-+	err = hci_uart_register_device(&qcadev->serdev_hu, &qca_proto);
++	nxpdev->pwrseq = pwrseq;
++	err = pwrseq_enable(pwrseq);
 +	if (err)
-+		return dev_err_probe(dev, err,
-+				     "failed to register hci_uart device\n");
++		goto err_pwrseq_put;
 +
-+	hdev = qcadev->serdev_hu.hdev;
++	err = nxp_register_dev(nxpdev);
++	if (err)
++		goto err_pwrseq_put;
 +
-+	if (controllable) {
-+		hci_set_quirk(hdev, HCI_QUIRK_NON_PERSISTENT_SETUP);
-+		hdev->shutdown = qca_hci_shutdown;
-+	}
-+
-+	if (data->capabilities & QCA_CAP_WIDEBAND_SPEECH)
-+		hci_set_quirk(hdev, HCI_QUIRK_WIDEBAND_SPEECH_SUPPORTED);
-+
-+	if (!(data->capabilities & QCA_CAP_VALID_LE_STATES))
-+		hci_set_quirk(hdev, HCI_QUIRK_BROKEN_LE_STATES);
-+
-+	if (data->capabilities & QCA_CAP_HFP_HW_OFFLOAD)
-+		qcadev->support_hfp_hw_offload = true;
-+
-+	auxiliary_set_drvdata(adev, qcadev);
++	auxiliary_set_drvdata(adev, nxpdev);
 +
 +	return 0;
++
++err_pwrseq_put:
++	pwrseq_put(nxpdev->pwrseq);
++	return err;
 +}
 +
-+static void qca_bt_aux_remove(struct auxiliary_device *adev)
++static void nxp_bt_aux_remove(struct auxiliary_device *adev)
 +{
-+	struct qca_serdev *qcadev = auxiliary_get_drvdata(adev);
++	struct btnxpuart_dev *nxpdev = auxiliary_get_drvdata(adev);
 +
-+	hci_uart_unregister_device(&qcadev->serdev_hu);
++	__nxp_remove(nxpdev);
 +}
 +
-+static const struct auxiliary_device_id qca_bt_aux_id_table[] = {
+ static int __maybe_unused nxp_serdev_suspend(struct device *dev)
+ {
+ 	struct btnxpuart_dev *nxpdev = dev_get_drvdata(dev);
+@@ -2075,7 +2149,44 @@ static struct serdev_device_driver nxp_serdev_driver = {
+ 	},
+ };
+ 
+-module_serdev_device_driver(nxp_serdev_driver);
++static const struct auxiliary_device_id nxp_bt_aux_id_table[] = {
 +	{
-+		.name = "pwrseq_pcie_m2.qca2066-bt",
-+		.driver_data = (kernel_ulong_t)&qca_soc_data_qca2066,
-+	},
-+	{
-+		.name = "pwrseq_pcie_m2.wcn6855-bt",
-+		.driver_data = (kernel_ulong_t)&qca_soc_data_wcn6855,
-+	},
-+	{
-+		.name = "pwrseq_pcie_m2.wcn7850-bt",
-+		.driver_data = (kernel_ulong_t)&qca_soc_data_wcn7850,
++		.name = "pwrseq_pcie_m2.88w8987-bt",
++		.driver_data = (kernel_ulong_t)&w8987_data,
 +	},
 +	{ }
 +};
-+MODULE_DEVICE_TABLE(auxiliary, qca_bt_aux_id_table);
++MODULE_DEVICE_TABLE(auxiliary, nxp_bt_aux_id_table);
 +
-+static struct auxiliary_driver qca_bt_aux_driver = {
-+	.name = "qca_bt",
-+	.probe = qca_bt_aux_probe,
-+	.remove = qca_bt_aux_remove,
-+	.id_table = qca_bt_aux_id_table,
++static struct auxiliary_driver nxp_bt_aux_driver = {
++	.name = "nxp_bt",
++	.probe = nxp_bt_aux_probe,
++	.remove = nxp_bt_aux_remove,
++	.id_table = nxp_bt_aux_id_table,
 +};
 +
- int __init qca_init(void)
- {
- 	serdev_device_driver_register(&qca_serdev_driver);
++static int __init nxp_bt_init(void)
++{
++	int err;
++
++	err = serdev_device_driver_register(&nxp_serdev_driver);
++	if (err)
++		return err;
++
++	err = auxiliary_driver_register(&nxp_bt_aux_driver);
++	if (err)
++		serdev_device_driver_unregister(&nxp_serdev_driver);
++
++	return err;
++}
++module_init(nxp_bt_init);
++
++static void __exit nxp_bt_exit(void)
++{
++	auxiliary_driver_unregister(&nxp_bt_aux_driver);
++	serdev_device_driver_unregister(&nxp_serdev_driver);
++}
++module_exit(nxp_bt_exit);
  
-+	auxiliary_driver_register(&qca_bt_aux_driver);
-+
- 	return hci_uart_register_proto(&qca_proto);
- }
- 
- int __exit qca_deinit(void)
- {
-+	auxiliary_driver_unregister(&qca_bt_aux_driver);
-+
- 	serdev_device_driver_unregister(&qca_serdev_driver);
- 
- 	return hci_uart_unregister_proto(&qca_proto);
-diff --git a/include/linux/pwrseq/pcie-m2-bt.h b/include/linux/pwrseq/pcie-m2-bt.h
-new file mode 100644
-index 000000000000..39e7475d7962
---- /dev/null
-+++ b/include/linux/pwrseq/pcie-m2-bt.h
-@@ -0,0 +1,38 @@
-+/* SPDX-License-Identifier: GPL-2.0-only */
-+/*
-+ * Copyright (c) Qualcomm Technologies, Inc. and/or its subsidiaries.
-+ * Author: Manivannan Sadhasivam <manivannan.sadhasivam@oss.qualcomm.com>
-+ */
-+
-+#ifndef __POWER_SEQUENCING_PCIE_M2_BT_H__
-+#define __POWER_SEQUENCING_PCIE_M2_BT_H__
-+
-+#include <linux/auxiliary_bus.h>
-+#include <linux/container_of.h>
-+
-+struct serdev_device;
-+
-+/**
-+ * struct pcie_m2_bt_auxdev - Auxiliary device for the Bluetooth function of a
-+ *                            PCIe M.2 module.
-+ * @adev: Auxiliary device.
-+ * @serdev: Serdev device representing the UART transport. Allocated and owned
-+ *          by the producer (power sequencing driver).
-+ * @pwrseq_target: Power sequencing target the consumer requests to power up the
-+ *                 Bluetooth function.
-+ *
-+ * On M.2 modules exposing Bluetooth over UART, the controller is not described
-+ * in firmware. The power sequencing driver detects the module over PCIe and
-+ * publishes this auxiliary device so that the Bluetooth driver can bind to the
-+ * pre-allocated serdev transport and drive power sequencing.
-+ */
-+struct pcie_m2_bt_auxdev {
-+	struct auxiliary_device adev;
-+	struct serdev_device *serdev;
-+	const char *pwrseq_target;
-+};
-+
-+#define to_pcie_m2_bt_auxdev(_adev) \
-+	container_of(_adev, struct pcie_m2_bt_auxdev, adev)
-+
-+#endif /* __POWER_SEQUENCING_PCIE_M2_BT_H__ */
+ MODULE_AUTHOR("Neeraj Sanjay Kale <neeraj.sanjaykale@nxp.com>");
+ MODULE_DESCRIPTION("NXP Bluetooth Serial driver");
 
 -- 
 2.53.0
