@@ -1,11 +1,11 @@
 From: Manivannan Sadhasivam <manivannan.sadhasivam@oss.qualcomm.com>
-Date: Mon, 30 Nov 2026 17:49:42 +0530
-Subject: [PATCH v2 3/5] power: sequencing: pcie-m2: Create auxiliary device
- for the M.2 BT interface
+Date: Mon, 30 Nov 2026 17:49:43 +0530
+Subject: [PATCH v2 4/5] Bluetooth: hci_qca: Drop serdev based M.2 power
+ sequencing code
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261130-pci-m2-bt-rework-v2-3-922fcad88987@oss.qualcomm.com>
+Message-Id: <20261130-pci-m2-bt-rework-v2-4-922fcad88987@oss.qualcomm.com>
 References: <20261130-pci-m2-bt-rework-v2-0-922fcad88987@oss.qualcomm.com>
 In-Reply-To: <20261130-pci-m2-bt-rework-v2-0-922fcad88987@oss.qualcomm.com>
 To: Marcel Holtmann <marcel@holtmann.org>, 
@@ -23,318 +23,129 @@ Cc: linux-kernel@vger.kernel.org, linux-bluetooth@vger.kernel.org,
  Loic Poulain <loic.poulain@oss.qualcomm.com>, 
  Manivannan Sadhasivam <manivannan.sadhasivam@oss.qualcomm.com>
 X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=openpgp-sha256; l=10325;
+X-Developer-Signature: v=1; a=openpgp-sha256; l=3803;
  i=manivannan.sadhasivam@oss.qualcomm.com; h=from:subject:message-id;
- bh=dR+77FZGB6/Jfj8eSJPqXhoGBzzpqyRC7uRQFFcpo6Q=;
- b=owEBbQGS/pANAwAKAVWfEeb+kc71AcsmYgBrDWngAC0d25XF4aB9qzq/yAeGGPr6PlNZz5Go4
- k4LoTv7RAmJATMEAAEKAB0WIQRnpUMqgUjL2KRYJ5dVnxHm/pHO9QUCaw1p4AAKCRBVnxHm/pHO
- 9TQXCACPev1ESCFgJfIx3SnRsBMuD9gJGlD5K7wSSfTvmJkmKPecsW43cJhXebC4ZGAENfULrsv
- QsPUl53jVwZcSk8B7GF2Vkbgu0dtUimQqtagjBTRX13suF54cjxkdLc4qZGZFSSqsOet8UxMwOo
- XOIRk93qCkrJ+8Wv8NmT6AdcNxIehsiJg1DWHc8bi1l4ngkkZ74RfB8mu8LOjAukYmNAuN4EBGu
- Iz3iFSgSmHSnBhuYP/W8hHJP0xR9QmXptXTyPOC71h5f5CmPsM5UaSB0nLuvjc0wUYy6qxvORuz
- wkFc3dT2J/L/19QckZbGOh0whgS+lGbVZCMNdF14bAl9/EqW
+ bh=RZnU/JuDugSA8WpMa/BKiD9x2d+BJwtM5xDQC/d/FBU=;
+ b=owEBbQGS/pANAwAKAVWfEeb+kc71AcsmYgBrDWngjglSZ3ODrojoZvMcfp1FrMrLsXd3IVIcB
+ u0ZzD0qGcuJATMEAAEKAB0WIQRnpUMqgUjL2KRYJ5dVnxHm/pHO9QUCaw1p4AAKCRBVnxHm/pHO
+ 9RlQB/9SQDR1sWDJAI/UjsXmkzIQDTMY8MrJugtAWLgrQryArdYc/0WEhFgcrxVRUmHlQh7UB6V
+ sD29kwy3ifwqSE3W4DdyYZd9nc7vYq88R7aVpAEL2+WpXTE/2kWDZtc9d9dsGvgVTTPMZKQsiI0
+ HWd4xvU6qcHvLD9P7lYIvf53jaxlH4bh60+7d3m4OyvkgPSePFhx7yjrOl3IQ1N1/g7JUN3dAxl
+ CN3yTtsoRv+mTqoUz2op/p7DsNL7Ei92nn0OZig+CsMjpx9oCWvPMJ4ZPVls+a6bmszISVEirEa
+ uGi+/HJGZ3D1pOj8xfz7Ru9lKV5C9SoiPoD0AC13Ga1cJ+4/
 X-Developer-Key: i=manivannan.sadhasivam@oss.qualcomm.com; a=openpgp;
  fpr=C668AEC3C3188E4C611465E7488550E901166008
 X-Endpoint-Received: by B4 Relay for manivannan.sadhasivam@oss.qualcomm.com/default with auth_id=461
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-Currently, the driver instantiates the BT interface of the WCN6855 and
-WCN7850 combo modules by creating a devicetree node at runtime using an
-of_changeset, with the compatible passed through the PCI ID table. But this
-method of creating a devicetree node just for matching with the driver is
-not recommended.
+Bluetooth interface in M.2 modules is now enumerated using an auxiliary
+device instead of serdev. The power sequencing driver now allocates an
+auxiliary device for the Bluetooth interface whenever a compatible
+M.2 module shows up over PCIe. And the auxiliary device gets bind to this
+hci_qca driver using the existing auxiliary driver matching logic.
 
-So create an auxiliary device for the BT interface instead. The serdev
-transport is still allocated here and handed over to the Bluetooth driver
-through the auxiliary device, along with the power sequencing target used
-to power up the controller. Also extend the provider match so that the
-auxiliary device created for this connector is matched as its power
-sequencing consumer.
+Earlier the same modules were brought up by fabricating a bluetooth
+node under the UART controller, so that the serdev bus matched this
+driver, and qca_serdev_probe grabbed the "uart" sequencer when the M.2
+connector was reachable over the OF graph. That node is no longer
+created, so the serdev driver never binds for an M.2 module.
 
-Since the runtime node creation is now gone, select AUXILIARY_BUS in
-place of OF_DYNAMIC.
+Hence, remove the serdev based M.2 power sequencing code.
 
 Tested-by: Wei Deng <wei.deng@oss.qualcomm.com> # QCC2072 over UART
 Signed-off-by: Manivannan Sadhasivam <manivannan.sadhasivam@oss.qualcomm.com>
 ---
- drivers/power/sequencing/Kconfig          |   2 +-
- drivers/power/sequencing/pwrseq-pcie-m2.c | 141 ++++++++++++++++--------------
- 2 files changed, 77 insertions(+), 66 deletions(-)
+ drivers/bluetooth/hci_qca.c | 56 ---------------------------------------------
+ 1 file changed, 56 deletions(-)
 
-diff --git a/drivers/power/sequencing/Kconfig b/drivers/power/sequencing/Kconfig
-index b6a9f25fe3e3..9b44082348b7 100644
---- a/drivers/power/sequencing/Kconfig
-+++ b/drivers/power/sequencing/Kconfig
-@@ -50,7 +50,7 @@ config POWER_SEQUENCING_PCIE_M2
- 	depends on OF
- 	depends on PCI
- 	depends on SERIAL_DEV_BUS
--	select OF_DYNAMIC
-+	select AUXILIARY_BUS
- 	help
- 	  Say Y here to enable the power sequencing driver for PCIe M.2
- 	  connectors. This driver handles the power sequencing for the M.2
-diff --git a/drivers/power/sequencing/pwrseq-pcie-m2.c b/drivers/power/sequencing/pwrseq-pcie-m2.c
-index 56c5d51293c1..3ff21fa33e3e 100644
---- a/drivers/power/sequencing/pwrseq-pcie-m2.c
-+++ b/drivers/power/sequencing/pwrseq-pcie-m2.c
-@@ -4,16 +4,18 @@
-  * Author: Manivannan Sadhasivam <manivannan.sadhasivam@oss.qualcomm.com>
-  */
- 
-+#include <linux/auxiliary_bus.h>
- #include <linux/device.h>
- #include <linux/delay.h>
+diff --git a/drivers/bluetooth/hci_qca.c b/drivers/bluetooth/hci_qca.c
+index 1212520ab6f0..7599ead74287 100644
+--- a/drivers/bluetooth/hci_qca.c
++++ b/drivers/bluetooth/hci_qca.c
+@@ -26,7 +26,6 @@
  #include <linux/gpio/consumer.h>
-+#include <linux/idr.h>
- #include <linux/list.h>
  #include <linux/module.h>
  #include <linux/of.h>
- #include <linux/of_graph.h>
--#include <linux/of_platform.h>
- #include <linux/pci.h>
+-#include <linux/of_graph.h>
+ #include <linux/acpi.h>
  #include <linux/platform_device.h>
-+#include <linux/pwrseq/pcie-m2-bt.h>
- #include <linux/pwrseq/provider.h>
- #include <linux/regulator/consumer.h>
- #include <linux/serdev.h>
-@@ -21,7 +23,7 @@
- 
- struct pwrseq_pci_dev {
- 	struct serdev_device *serdev;
--	struct of_changeset *ocs;
-+	struct pcie_m2_bt_auxdev *bt;
- 	struct pci_dev *pdev;
- 	struct list_head list;
- };
-@@ -196,6 +198,14 @@ static int pwrseq_pcie_m2_match(struct pwrseq_device *pwrseq,
- 	struct pwrseq_pcie_m2_ctx *ctx = pwrseq_device_get_drvdata(pwrseq);
- 	struct device_node *endpoint __free(device_node) = NULL;
- 
-+	/*
-+	 * The Bluetooth function is represented by an auxiliary device created
-+	 * by this driver. It has no OF node, so match it by verifying that it
-+	 * is a child of this connector.
-+	 */
-+	if (dev_is_auxiliary(dev) && dev->parent == ctx->dev)
-+		return PWRSEQ_MATCH_OK;
-+
- 	/*
- 	 * Traverse the 'remote-endpoint' nodes and check if the remote node's
- 	 * parent matches the OF node of 'dev'.
-@@ -210,82 +220,90 @@ static int pwrseq_pcie_m2_match(struct pwrseq_device *pwrseq,
- 	return PWRSEQ_NO_MATCH;
+ #include <linux/pwrseq/consumer.h>
+@@ -2429,49 +2428,6 @@ static int qca_init_regulators(struct qca_serdev *qcadev,
+ 	return 0;
  }
  
-+/*
-+ * The Bluetooth interface of a supported module is exposed as an auxiliary
-+ * device. Its name (combined with this driver's module name) is matched by
-+ * the Bluetooth driver. Store that name as the PCI ID driver data.
-+ */
- static const struct pci_device_id pwrseq_m2_pci_ids[] = {
- 	{ PCI_DEVICE(PCI_VENDOR_ID_MARVELL_EXT, 0x2b43),
--	  .driver_data = (kernel_ulong_t)"nxp,88w8987-bt" },
-+	  .driver_data = (kernel_ulong_t)"88w8987-bt" },
- 	{ PCI_DEVICE(PCI_VENDOR_ID_PHILIPS, 0x3003),
--	  .driver_data = (kernel_ulong_t)"nxp,88w8987-bt" },
-+	  .driver_data = (kernel_ulong_t)"88w8987-bt" },
- 	{ PCI_DEVICE_SUB(PCI_VENDOR_ID_QCOM, 0x1103, PCI_VENDOR_ID_QCOM, 0x0108),
--	  .driver_data = (kernel_ulong_t)"qcom,qca2066-bt" },
-+	  .driver_data = (kernel_ulong_t)"qca2066-bt" },
- 	{ PCI_DEVICE_SUB(PCI_VENDOR_ID_QCOM, 0x1103, PCI_VENDOR_ID_FOXCONN, 0xe105),
--	  .driver_data = (kernel_ulong_t)"qcom,wcn6855-bt" },
-+	  .driver_data = (kernel_ulong_t)"wcn6855-bt" },
- 	{ PCI_DEVICE_SUB(PCI_VENDOR_ID_QCOM, 0x1103, PCI_VENDOR_ID_QCOM, 0x337e),
--	  .driver_data = (kernel_ulong_t)"qcom,wcn6855-bt" },
-+	  .driver_data = (kernel_ulong_t)"wcn6855-bt" },
- 	{ PCI_DEVICE_SUB(PCI_VENDOR_ID_QCOM, 0x1107, PCI_VENDOR_ID_QCOM, 0x337c),
--	  .driver_data = (kernel_ulong_t)"qcom,wcn7850-bt" },
-+	  .driver_data = (kernel_ulong_t)"wcn7850-bt" },
- 	{ PCI_DEVICE_SUB(PCI_VENDOR_ID_QCOM, 0x1107, PCI_VENDOR_ID_LENOVO, 0xe0e9),
--	  .driver_data = (kernel_ulong_t)"qcom,wcn7850-bt" },
-+	  .driver_data = (kernel_ulong_t)"wcn7850-bt" },
- 	{ PCI_DEVICE_SUB(PCI_VENDOR_ID_QCOM, 0x1107, PCI_VENDOR_ID_FOXCONN, 0xe0ee),
--	  .driver_data = (kernel_ulong_t)"qcom,wcn7850-bt" },
-+	  .driver_data = (kernel_ulong_t)"wcn7850-bt" },
- 	{ } /* Sentinel */
- };
- 
--static int pwrseq_pcie_m2_create_bt_node(struct pwrseq_pcie_m2_ctx *ctx,
-+static DEFINE_IDA(pwrseq_pcie_m2_bt_ida);
-+
-+static void pwrseq_pcie_m2_bt_release(struct device *dev)
-+{
-+	struct pcie_m2_bt_auxdev *bt =
-+		to_pcie_m2_bt_auxdev(to_auxiliary_dev(dev));
-+
-+	ida_free(&pwrseq_pcie_m2_bt_ida, bt->adev.id);
-+	kfree(bt);
-+}
-+
-+static int pwrseq_pcie_m2_create_bt_aux(struct pwrseq_pcie_m2_ctx *ctx,
- 					struct pwrseq_pci_dev *pci_dev,
--					struct device_node *parent,
- 					struct pci_dev *pdev)
- {
- 	const struct pci_device_id *id;
- 	struct device *dev = ctx->dev;
--	const char *compatible;
--	struct device_node *np;
-+	struct pcie_m2_bt_auxdev *bt;
- 	int ret;
- 
- 	id = pci_match_id(pwrseq_m2_pci_ids, pdev);
- 	if (WARN_ON_ONCE(!id)) /* Shouldn't happen */
- 		return -ENODEV;
- 
--	compatible = (const char *)id->driver_data;
+-/*
+- * A BT device attached through an M.2 Key E connector is described by an OF
+- * graph link from the serdev controller to the connector node. Resolve the
+- * remote endpoint instead of merely testing for the presence of a local
+- * 'port', as some device trees carry an unconnected port anchor which must
+- * not be mistaken for an M.2 connector.
+- */
+-static bool qca_serdev_is_m2(struct serdev_device *serdev)
+-{
+-	struct device_node *connector __free(device_node) =
+-		of_graph_get_remote_node(dev_of_node(&serdev->ctrl->dev), 0, 0);
 -
--	pci_dev->ocs = kzalloc_obj(*pci_dev->ocs);
--	if (!pci_dev->ocs)
-+	bt = kzalloc_obj(*bt);
-+	if (!bt)
- 		return -ENOMEM;
- 
--	of_changeset_init(pci_dev->ocs);
-+	ret = ida_alloc(&pwrseq_pcie_m2_bt_ida, GFP_KERNEL);
-+	if (ret < 0)
-+		goto err_free_bt;
- 
--	np = of_changeset_create_node(pci_dev->ocs, parent, "bluetooth");
--	if (!np) {
--		dev_err(dev, "Failed to create bluetooth node\n");
--		ret = -ENODEV;
--		goto err_destroy_changeset;
--	}
-+	bt->serdev = pci_dev->serdev;
-+	bt->pwrseq_target = "uart";
-+	bt->adev.id = ret;
-+	bt->adev.name = (const char *)id->driver_data;
-+	bt->adev.dev.parent = dev;
-+	bt->adev.dev.release = pwrseq_pcie_m2_bt_release;
- 
--	ret = of_changeset_add_prop_string(pci_dev->ocs, np, "compatible", compatible);
--	if (ret) {
--		dev_err(dev, "Failed to add bluetooth compatible: %d\n", ret);
--		goto err_destroy_changeset;
--	}
-+	ret = auxiliary_device_init(&bt->adev);
-+	if (ret)
-+		goto err_free_ida;
- 
--	ret = of_changeset_apply(pci_dev->ocs);
-+	ret = auxiliary_device_add(&bt->adev);
- 	if (ret) {
--		dev_err(dev, "Failed to apply changeset: %d\n", ret);
--		goto err_destroy_changeset;
-+		dev_err(dev, "Failed to add bluetooth auxiliary device: %d\n",
-+			ret);
-+		auxiliary_device_uninit(&bt->adev);
-+		return ret;
- 	}
- 
--	ret = device_add_of_node(&pci_dev->serdev->dev, np);
--	if (ret) {
--		dev_err(dev, "Failed to add OF node: %d\n", ret);
--		goto err_revert_changeset;
--	}
-+	pci_dev->bt = bt;
- 
- 	return 0;
- 
--err_revert_changeset:
--	of_changeset_revert(pci_dev->ocs);
--err_destroy_changeset:
--	of_changeset_destroy(pci_dev->ocs);
--	kfree(pci_dev->ocs);
--	pci_dev->ocs = NULL;
-+err_free_ida:
-+	ida_free(&pwrseq_pcie_m2_bt_ida, bt->adev.id);
-+err_free_bt:
-+	kfree(bt);
- 
- 	return ret;
- }
-@@ -333,17 +351,17 @@ static int pwrseq_pcie_m2_create_serdev_one(struct pwrseq_pcie_m2_ctx *ctx,
- 		goto err_free_pci_dev;
- 	}
- 
--	ret = pwrseq_pcie_m2_create_bt_node(ctx, pci_dev, serdev_parent, pdev);
--	if (ret)
--		goto err_free_serdev;
+-	return !!connector;
+-}
 -
- 	ret = serdev_device_add(pci_dev->serdev);
- 	if (ret) {
- 		dev_err(dev, "Failed to add serdev for PCI device (%s): %d\n",
- 			pci_name(pdev), ret);
--		goto err_free_dt_node;
-+		goto err_free_serdev;
- 	}
- 
-+	ret = pwrseq_pcie_m2_create_bt_aux(ctx, pci_dev, pdev);
-+	if (ret)
-+		goto err_remove_serdev;
-+
- 	serdev_controller_put(serdev_ctrl);
- 
- 	pci_dev->pdev = pci_dev_get(pdev);
-@@ -354,15 +372,11 @@ static int pwrseq_pcie_m2_create_serdev_one(struct pwrseq_pcie_m2_ctx *ctx,
- 
- 	return 0;
- 
--err_free_dt_node:
--	device_remove_of_node(&pci_dev->serdev->dev);
--	of_changeset_revert(pci_dev->ocs);
--	of_changeset_destroy(pci_dev->ocs);
--	kfree(pci_dev->ocs);
--	pci_dev->ocs = NULL;
-+err_remove_serdev:
-+	serdev_device_remove(pci_dev->serdev);
-+	goto err_free_pci_dev;
- err_free_serdev:
- 	serdev_device_put(pci_dev->serdev);
--	pci_dev->serdev = NULL;
- err_free_pci_dev:
- 	kfree(pci_dev);
- err_put_ctrl:
-@@ -374,16 +388,13 @@ static int pwrseq_pcie_m2_create_serdev_one(struct pwrseq_pcie_m2_ctx *ctx,
- static void __pwrseq_pcie_m2_remove_serdev(struct pwrseq_pcie_m2_ctx *ctx,
- 					   struct pwrseq_pci_dev *pci_dev)
+-static void qca_serdev_put_pwrseq(void *data)
+-{
+-	pwrseq_put(data);
+-}
+-
+-static int qca_serdev_get_m2_pwrseq(struct qca_serdev *qcadev)
+-{
+-	struct serdev_device *serdev = qcadev->serdev_hu.serdev;
+-	struct pwrseq_desc *pwrseq;
+-
+-	if (!qca_serdev_is_m2(serdev))
+-		return 0;
+-
+-	/* The pwrseq is looked up on the serdev controller (which holds the
+-	 * OF graph to the M.2 connector), but its lifetime must follow this
+-	 * serdev consumer device, not the controller. So acquire it with the
+-	 * non-devres pwrseq_get() and release it via a devres action bound to
+-	 * &serdev->dev instead of using devm_pwrseq_get(&serdev->ctrl->dev).
+-	 */
+-	pwrseq = pwrseq_get(&serdev->ctrl->dev, "uart");
+-	if (IS_ERR(pwrseq))
+-		return PTR_ERR(pwrseq);
+-
+-	qcadev->pwrseq = pwrseq;
+-
+-	return devm_add_action_or_reset(&serdev->dev, qca_serdev_put_pwrseq, pwrseq);
+-}
+-
+ static int qca_serdev_probe(struct serdev_device *serdev)
  {
--	if (pci_dev->serdev) {
--		device_remove_of_node(&pci_dev->serdev->dev);
--		serdev_device_remove(pci_dev->serdev);
-+	if (pci_dev->bt) {
-+		auxiliary_device_delete(&pci_dev->bt->adev);
-+		auxiliary_device_uninit(&pci_dev->bt->adev);
+ 	struct qca_serdev *qcadev;
+@@ -2502,17 +2458,6 @@ static int qca_serdev_probe(struct serdev_device *serdev)
+ 	else
+ 		qcadev->btsoc_type = QCA_ROME;
+ 
+-	err = qca_serdev_get_m2_pwrseq(qcadev);
+-	if (err)
+-		return err;
+-
+-	/*
+-	 * A module behind a connector is powered entirely by the
+-	 * connector's power sequencer.
+-	 */
+-	if (qcadev->pwrseq)
+-		goto power_ctrl_done;
+-
+ 	switch (qcadev->btsoc_type) {
+ 	case QCA_WCN3950:
+ 	case QCA_WCN3988:
+@@ -2613,7 +2558,6 @@ static int qca_serdev_probe(struct serdev_device *serdev)
+ 		}
  	}
  
--	if (pci_dev->ocs) {
--		of_changeset_revert(pci_dev->ocs);
--		of_changeset_destroy(pci_dev->ocs);
--		kfree(pci_dev->ocs);
--	}
-+	if (pci_dev->serdev)
-+		serdev_device_remove(pci_dev->serdev);
- 
- 	pci_dev_put(pci_dev->pdev);
- 	list_del(&pci_dev->list);
-@@ -545,6 +556,7 @@ static int pwrseq_pcie_m2_probe(struct platform_device *pdev)
- 		return -ENOMEM;
- 
- 	platform_set_drvdata(pdev, ctx);
-+	ctx->dev = dev;
- 	ctx->of_node = dev_of_node(dev);
- 	ctx->pdata = device_get_match_data(dev);
- 	if (!ctx->pdata)
-@@ -592,7 +604,6 @@ static int pwrseq_pcie_m2_probe(struct platform_device *pdev)
- 
- 	mutex_init(&ctx->list_lock);
- 	INIT_LIST_HEAD(&ctx->pci_devices);
--	ctx->dev = dev;
- 
- 	/* Create serdev for available PCI devices (if required) */
- 	ret = pwrseq_pcie_m2_create_serdev(ctx);
+-power_ctrl_done:
+ 	if (qcadev->pwrseq) {
+ 		bt_en_available = pwrseq_is_controllable(qcadev->pwrseq);
+ 		if (!bt_en_available) {
 
 -- 
 2.53.0
