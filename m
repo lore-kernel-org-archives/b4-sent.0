@@ -1,16 +1,13 @@
 From: Arun Iyengar <aiyengar1990@gmail.com>
-Subject: [PATCH v3 0/5] media: verisilicon: Keep the CAPTURE format in line
- with the decoder
-Date: Mon, 30 Nov 2026 21:53:01 +0000
-Message-Id: <20261130-hantro-fixes-v3-0-5324f239c22e@gmail.com>
+Date: Mon, 30 Nov 2026 21:53:02 +0000
+Subject: [PATCH v3 1/5] media: verisilicon: Size the VP8 segment map for
+ the largest frame
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-X-B4-Tracking: v=1; b=H4sIAAAAAAAC/12Nyw7CIBBFf6WZtRigz7jyP4wLoNN2jBUDlWia/
- rtQY1Jd3jv3nJnBoyP0cMhmcBjIk73FkO8yMIO69ciojRkkl5UQImexnJxlHT3RM6UM8qItZdV
- oiMjd4XqIxOn8yf6hL2im5EiLgfxk3Wv9F0TafdXFrzoIxpnSum5kVTRc4LEfFV33xo6Q1EFu4
- fIPlhHWHZpO81rlWG/hZVnePWb33vcAAAA=
-X-Change-ID: 20261113-hantro-fixes-aace04d5268b
+Message-Id: <20261130-hantro-fixes-v3-1-5324f239c22e@gmail.com>
+References: <20261130-hantro-fixes-v3-0-5324f239c22e@gmail.com>
+In-Reply-To: <20261130-hantro-fixes-v3-0-5324f239c22e@gmail.com>
 To: Nicolas Dufresne <nicolas.dufresne@collabora.com>, 
  Benjamin Gaignard <benjamin.gaignard@collabora.com>, 
  Philipp Zabel <p.zabel@pengutronix.de>, 
@@ -23,60 +20,44 @@ Cc: linux-media@vger.kernel.org, linux-rockchip@lists.infradead.org,
  linux-kernel@vger.kernel.org, stable@vger.kernel.org, 
  Arun Iyengar <aiyengar1990@gmail.com>
 X-Mailer: b4 0.15.2
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1796075583; l=2122;
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1796075583; l=1244;
  i=aiyengar1990@gmail.com; s=20261110; h=from:subject:message-id;
- bh=ZSZqlRrcrWKzhSHLWQqhgG8qM+NB2mvuAkeICBMFquY=;
- b=dn8KNBMuOljMpVLQ+KjG+OLGgPBZKxvq5XetNDwlw4JcFtWguaB0Dn0Nu4Bqf2PJHhkoPwaWq
- 4re5ByZkl1mAFIiHIROClY6yLC14VIKRKVZxXPtiswgis7q6Q8ZPCfO
+ bh=jhIjKz1M8/YCrd0xprl/cX9blsCjlQoYFwPm6x3MKEw=;
+ b=NZBDc346ppQRr8bPCj8rZ8sqGEJaIeN22cNF5rLAsXcBEQsu+UoC4MmwavX38ikaPLKw44hqC
+ /zmOrqXsoHnAyxBdaa3vTI7wc4q8XN6yJJGT+FnfavgY7mubKkBHqpm
 X-Developer-Key: i=aiyengar1990@gmail.com; a=ed25519;
  pk=zXpRgUTrhaFe6jLyPqbBy3ccfkj04w0g2690Wv3mg+0=
 X-Endpoint-Received: by B4 Relay for aiyengar1990@gmail.com/20261110 with auth_id=1480
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-Fixes for cases where the decoder writes past the CAPTURE format or an
-auxiliary buffer, found by Sashiko on hantro-dec-size-check v1 [1].
+The segment map is sized at STREAMON, but the CAPTURE format can grow
+while streaming and overrun it. Size it for the largest frame, as VP9
+does.
 
-Tested with AV1 on an Orange Pi 5 (RK3588S): CAPTURE format checks for
-patches 2, 4 and 5; 64 10-bit vectors to NV12 bit-exact with libdav1d
-for patch 3. VP8 and AV1 fluster on v2: no new failures. The overrun in
-patch 1 was not reproduced. HEVC and VP9 (G2) are untested.
-
-Developed with Claude (Anthropic), which wrote the code and the commit
-messages. I reviewed every change.
-
-[1] https://lore.kernel.org/r/20261112-hantro-dec-size-check-v1-1-e5f1180b625f@gmail.com
-
+Fixes: bbd267daf4fc ("media: verisilicon: vp9: Allow to change resolution while streaming")
+Cc: stable@vger.kernel.org
+Reviewed-by: Benjamin Gaignard <benjamin.gaignard@collabora.com>
+Signed-off-by: Arun Iyengar <aiyengar1990@gmail.com>
 ---
-Changes in v3:
-- New 3/5: size reference frames by the stream bit depth (Sashiko on v2 3/4)
-- 5/5: drop the NULL check, v4l2_ctrl_new() now sets the handler error
-- Reviewed-by from Benjamin on 1/5 and 2/5
-- Rebased on media-committers next
-- Link to v2: https://patch.msgid.link/20261115-hantro-fixes-v2-0-bfecfb07a3e7@gmail.com
+ drivers/media/platform/verisilicon/hantro_vp8.c | 4 ++--
+ 1 file changed, 2 insertions(+), 2 deletions(-)
 
-Changes in v2:
-- 3/4: also replace a native format when post-processing; second Fixes tag (Sashiko)
-- 4/4: check the control returned by v4l2_ctrl_new_custom() (Sashiko)
-- Shorter commit messages, fewer code comments
-- Link to v1: https://patch.msgid.link/20261114-hantro-fixes-v1-0-abb78264801e@gmail.com
+diff --git a/drivers/media/platform/verisilicon/hantro_vp8.c b/drivers/media/platform/verisilicon/hantro_vp8.c
+index 65648c017e76..19a89722bf05 100644
+--- a/drivers/media/platform/verisilicon/hantro_vp8.c
++++ b/drivers/media/platform/verisilicon/hantro_vp8.c
+@@ -150,8 +150,8 @@ int hantro_vp8_dec_init(struct hantro_ctx *ctx)
+ 	int ret;
+ 
+ 	/* segment map table size calculation */
+-	mb_width = DIV_ROUND_UP(ctx->dst_fmt.width, 16);
+-	mb_height = DIV_ROUND_UP(ctx->dst_fmt.height, 16);
++	mb_width = DIV_ROUND_UP(ctx->vpu_src_fmt->frmsize.max_width, 16);
++	mb_height = DIV_ROUND_UP(ctx->vpu_src_fmt->frmsize.max_height, 16);
+ 	segment_map_size = round_up(DIV_ROUND_UP(mb_width * mb_height, 4), 64);
+ 
+ 	/*
 
----
-Arun Iyengar (5):
-      media: verisilicon: Size the VP8 segment map for the largest frame
-      media: verisilicon: Set need_postproc before resetting the CAPTURE format
-      media: verisilicon: Size reference frames by the stream bit depth
-      media: verisilicon: Keep the CAPTURE format at the stream's bit depth
-      media: verisilicon: Set the bit depth again when its control is rewritten
-
- drivers/media/platform/verisilicon/hantro_drv.c  | 11 +++++++++--
- drivers/media/platform/verisilicon/hantro_v4l2.c | 23 ++++++++++++++++++-----
- drivers/media/platform/verisilicon/hantro_vp8.c  |  4 ++--
- 3 files changed, 29 insertions(+), 9 deletions(-)
----
-base-commit: 95c189b26efb07257888ccf9d873a5c366aafbc6
-change-id: 20261113-hantro-fixes-aace04d5268b
-
-Best regards,
---  
-Arun Iyengar <aiyengar1990@gmail.com>
+-- 
+2.55.0
 
