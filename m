@@ -1,133 +1,72 @@
-From: Arina Kharlamova <arina.kharlamova@mbzuai.ac.ae>
-Date: Tue, 01 Dec 2026 02:57:25 +0400
-Subject: [PATCH net] net: cirrus: ep93xx: fix the probe error path
+From: Binoy Ravindran <binoy@vt.edu>
+Subject: [PATCH v2 0/2] objtool/klp: Copy constant pool entries for local
+ labels
+Date: Mon, 30 Nov 2026 18:50:36 -0500
+Message-Id: <20261130-objtool-klp-cst-v2-0-2718c17fca37@vt.edu>
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261201-s2p-v04-v1-1-23946f9466c9@mbzuai.ac.ae>
-X-B4-Tracking: v=1; b=H4sIAAAAAAAC/yWMSwrCQBAFrxLe2oHpJvi7irgw44u2izFMJ0EIu
- XtGXVZR1AJnMTrOzYLC2dzeuYLsGqTnLT8Y7F4ZGnUvoqfgOoQ5tiFJy9QL40GPqPVQ2Nvnd7o
- gc8T1L33qXkzj94F13QAAha4xcAAAAA==
-X-Change-ID: 20261129-s2p-v04-c14ecf1e0728
-To: Hartley Sweeten <hsweeten@visionengravers.com>, 
- Andrew Lunn <andrew+netdev@lunn.ch>, 
- "David S. Miller" <davem@davemloft.net>, Eric Dumazet <edumazet@kernel.org>, 
- Jakub Kicinski <kuba@kernel.org>, Paolo Abeni <pabeni@redhat.com>, 
- Guenter Roeck <linux@roeck-us.net>, 
- Miquel Raynal <miquel.raynal@bootlin.com>, 
- Linus Walleij <linusw@kernel.org>, Krzysztof Kozlowski <krzk@kernel.org>, 
- Jeff Garzik <jeff@garzik.org>, Lennert Buytenhek <buytenh@wantstofly.org>
-Cc: Andy Shevchenko <andriy.shevchenko@linux.intel.com>, 
- Vinod Koul <vkoul@kernel.org>, Nikita Shubin <nikita.shubin@maquefel.me>, 
- Arnd Bergmann <arnd@arndb.de>, netdev@vger.kernel.org, 
- Arina Kharlamova <arina.kharlamova@mbzuai.ac.ae>
+X-B4-Tracking: v=1; b=H4sIAMwLDmsC/3WNwQ6CMBAFf4Xs2TVtxQKe/A/DAcoiRUJJWxoN6
+ b9L8exxknnzNnBkNTm4ZRtYCtppM+8gThmooZmfhLrbGQQTknNRoGlHb8yEr2lB5TxeL43IWV7
+ 0jCrYV4ulXr+P4qP+sVvbkZRPmWQM2nljP8dl4Mn7Xw8cOXaKVy0rVSkLeQ/+TN0KdYzxCyZrs
+ p+9AAAA
+X-Change-ID: 20261127-objtool-klp-cst-53a24047f0e9
+To: Josh Poimboeuf <jpoimboe@kernel.org>, 
+ Peter Zijlstra <peterz@infradead.org>, Song Liu <song@kernel.org>, 
+ Nathan Chancellor <nathan@kernel.org>, 
+ Nick Desaulniers <ndesaulniers@google.com>, 
+ Bill Wendling <morbo@google.com>, Justin Stitt <justinstitt@google.com>
+Cc: Joe Lawrence <joe.lawrence@redhat.com>, linux-kernel@vger.kernel.org, 
+ llvm@lists.linux.dev, Binoy Ravindran <binoy@vt.edu>
 X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1796079447; l=3491;
- i=arina.kharlamova@mbzuai.ac.ae; s=20261123; h=from:subject:message-id;
- bh=yIs6h82xWHPYHlSNlaGWXQZqFI/Ddq4LG0RvPz7Lh8I=;
- b=e50KUQepIyoF94y3GcE6mgY7aNz8uX8MT7EfwWQuX58pupT8GvyN7Z5E15Eo8xOPx/rg4VoL0
- Sk/nldnJvshBzLOMPtK97A1EpFVz2OEM1leoqQKgeiWznevDmW5TLbC
-X-Developer-Key: i=arina.kharlamova@mbzuai.ac.ae; a=ed25519;
- pk=DzQWwMpUtJvSDuzprqvRdbrC72n4Sq8dW6cq3NRt2Mk=
-X-Endpoint-Received: by B4 Relay for arina.kharlamova@mbzuai.ac.ae/20261123 with auth_id=1625
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1796082649; l=1734;
+ i=binoy@vt.edu; s=20261123; h=from:subject:message-id;
+ bh=0dTaL35XT2RiJMusiM4h/MVFWHcDHnjosCK27zIvPAw=;
+ b=VcLjNQgB4Re2+yiE3hIDAyJlQvogcxzVKJJ6AxPbT8LSPCK9skRAtdEBBFMUd7U3ngNpDeo/C
+ sjyz5OwoU3xDPK7iNOTn267C/F6w+ljze30UTRLevKjYOoODoEc4HUx
+X-Developer-Key: i=binoy@vt.edu; a=ed25519;
+ pk=4cNdKPHP0InmhK/9bb7Tm2ZMUXUvLGfw1pmVt5b98fA=
+X-Endpoint-Received: by B4 Relay for binoy@vt.edu/20261123 with auth_id=1622
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-ep93xx_eth_probe() maps the registers before it looks up the PHY and
-allocates the net_device. The early returns for a missing "phy-handle"
-or "reg" do not unmap them. The error path calls ep93xx_eth_remove(),
-which does nothing when the allocation failed, and does not unmap the
-registers when reserving the memory region failed, because the mapping
-is stored in the private data only after that.
+A small problem in __clone_symbol(): a .LC label in a .rodata.cst*
+pool has no size, so its constant is never copied into the livepatch
+module, and the patched function reads whatever bytes follow. Patch 1
+fixes it. Details and the three affected modules are in that patch.
 
-ep93xx_eth_remove() also unregisters the net_device even when
-register_netdev() was never called or failed: unregister_netdevice
-warns about a device that never was registered, or hits its BUG_ON()
-when registration failed after the device was marked unregistered.
+Patch 2 adds a test to tools/objtool/tests, as Joe suggested. With
+patch 1's change to klp-diff.c reverted it fails, and with the change
+in place it passes, under gcc 12.2.0 and clang 14.0.6. The whole suite
+passes under both compilers.
 
-Unwind in probe instead: release the region, free the net_device and
-unmap the registers, in that order and only as far as probe got.
-
-Fixes: 770e709e38bf ("net: cirrus: add DT support for Cirrus EP93xx")
-Fixes: 1d22e05df818 ("[PATCH] Cirrus Logic ep93xx ethernet driver")
-Signed-off-by: Arina Kharlamova <arina.kharlamova@mbzuai.ac.ae>
----
-Found by the spec2patch formal prover, with the help of an AI coding
-assistant (Claude); I reviewed the analysis and the fix.
----
- drivers/net/ethernet/cirrus/ep93xx_eth.c | 26 +++++++++++++++++---------
- 1 file changed, 17 insertions(+), 9 deletions(-)
-
-diff --git a/drivers/net/ethernet/cirrus/ep93xx_eth.c b/drivers/net/ethernet/cirrus/ep93xx_eth.c
-index a4972457edd9..8f893ed441d2 100644
---- a/drivers/net/ethernet/cirrus/ep93xx_eth.c
-+++ b/drivers/net/ethernet/cirrus/ep93xx_eth.c
-@@ -789,18 +789,22 @@ static int ep93xx_eth_probe(struct platform_device *pdev)
- 		return dev_err_probe(&pdev->dev, -EIO, "Failed to ioremap ethernet registers\n");
- 
- 	np = of_parse_phandle(pdev->dev.of_node, "phy-handle", 0);
--	if (!np)
--		return dev_err_probe(&pdev->dev, -ENODEV, "Please provide \"phy-handle\"\n");
-+	if (!np) {
-+		err = dev_err_probe(&pdev->dev, -ENODEV, "Please provide \"phy-handle\"\n");
-+		goto err_unmap;
-+	}
- 
- 	err = of_property_read_u32(np, "reg", &phy_id);
- 	of_node_put(np);
--	if (err)
--		return dev_err_probe(&pdev->dev, -ENOENT, "Failed to locate \"phy_id\"\n");
-+	if (err) {
-+		err = dev_err_probe(&pdev->dev, -ENOENT, "Failed to locate \"phy_id\"\n");
-+		goto err_unmap;
-+	}
- 
- 	dev = alloc_etherdev(sizeof(struct ep93xx_priv));
- 	if (dev == NULL) {
- 		err = -ENOMEM;
--		goto err_out;
-+		goto err_unmap;
- 	}
- 
- 	memcpy_fromio(addr, base_addr + 0x50, ETH_ALEN);
-@@ -821,7 +825,7 @@ static int ep93xx_eth_probe(struct platform_device *pdev)
- 	if (ep->res == NULL) {
- 		dev_err(&pdev->dev, "Could not reserve memory region\n");
- 		err = -ENOMEM;
--		goto err_out;
-+		goto err_free_netdev;
- 	}
- 
- 	ep->base_addr = base_addr;
-@@ -841,7 +845,7 @@ static int ep93xx_eth_probe(struct platform_device *pdev)
- 	err = register_netdev(dev);
- 	if (err) {
- 		dev_err(&pdev->dev, "Failed to register netdev\n");
--		goto err_out;
-+		goto err_release;
- 	}
- 
- 	printk(KERN_INFO "%s: ep93xx on-chip ethernet, IRQ %d, %pM\n",
-@@ -849,8 +853,12 @@ static int ep93xx_eth_probe(struct platform_device *pdev)
- 
- 	return 0;
- 
--err_out:
--	ep93xx_eth_remove(pdev);
-+err_release:
-+	release_mem_region(mem->start, resource_size(mem));
-+err_free_netdev:
-+	free_netdev(dev);
-+err_unmap:
-+	iounmap(base_addr);
- 	return err;
- }
- 
+One thing I noticed while running the suite: with a gcc built with
+--enable-default-pie, as Debian's is, -mnop-mcount is rejected,
+preflight falls back to objtool's mcount, and every gcc test that
+needs an ftrace call site fails with "no ftrace call site, can't
+patch". CC="gcc -fno-PIE -fcf-protection=none" avoids it. The kernel
+always builds with -fno-PIE, so FIXTURE_CFLAGS might want it as well.
+I can send a patch for that if it is useful.
 
 ---
-base-commit: 25faec9ce61c01fb45abf812a222c5b43c3cd5c5
-change-id: 20261129-s2p-v04-c14ecf1e0728
+Changes in v2:
+- Add a test for the fix (Joe).
+- Add Joe's Acked-by to patch 1.
+- Link to v1: https://patch.msgid.link/20261127-objtool-klp-cst-v1-1-dc19b08c8676@vt.edu
+
+---
+Binoy Ravindran (2):
+      objtool/klp: Copy constant pool entries for local labels
+      objtool/klp: Add test for constant pool labels
+
+ tools/objtool/klp-diff.c                           | 15 +++-
+ .../objtool/tests/generic/fixtures/constant_pool.c | 31 ++++++++
+ tools/objtool/tests/generic/test-constant-pool.sh  | 91 ++++++++++++++++++++++
+ 3 files changed, 135 insertions(+), 2 deletions(-)
+---
+base-commit: b99a5337da3c847db216476d645b69acd714c3ba
+change-id: 20261127-objtool-klp-cst-53a24047f0e9
 
 Best regards,
 --  
-Arina Kharlamova <arina.kharlamova@mbzuai.ac.ae>
+Binoy Ravindran <binoy@vt.edu>
 
