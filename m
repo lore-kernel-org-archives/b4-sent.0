@@ -1,90 +1,84 @@
-From: Xiubo Li <xiubo.li@clyso.com>
-Date: Mon, 30 Nov 2026 07:12:05 +0100
-Subject: [PATCH 2/2] libceph: advertise SERVER_REEF
+From: Alexandre Rapaille <arapaille@atlr-engineering.com>
+Subject: [PATCH v3 0/3] msm8974/wcn36xx: recover Wi-Fi after a WCNSS crash
+Date: Mon, 30 Nov 2026 07:22:23 +0100
+Message-Id: <20261130-wcnss-series-v1-v3-0-d8fb64bd551c@atlr-engineering.com>
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261130-b4-libceph-upmap-primary-v1-2-247b0a3d2e13@clyso.com>
-References: <20261130-b4-libceph-upmap-primary-v1-0-247b0a3d2e13@clyso.com>
-In-Reply-To: <20261130-b4-libceph-upmap-primary-v1-0-247b0a3d2e13@clyso.com>
-To: Ilya Dryomov <idryomov@gmail.com>, Alex Markuze <amarkuze@redhat.com>, 
- Viacheslav Dubeyko <slava@dubeyko.com>
-Cc: ceph-devel@vger.kernel.org, linux-kernel@vger.kernel.org, 
- Xiubo Li <xiubo.li@clyso.com>
-X-Mailer: b4 0.15.2
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1796019157; l=3156;
- i=xiubo.li@clyso.com; s=20260625; h=from:subject:message-id;
- bh=UlSPXT5LKbM68fvpA3AoOqo5WRMIpeEmI8oGxpSoJEs=;
- b=hcJjhxRuz1S9i3q0dQP0L9Nppe4qX3fDxgMo5swevgI/aQ8YPi0i3PRi3Jd6gtJxhNZR4KFx0
- EmMlLCmcNEAD9fjq3o5nieiTdXjfu8364PZYlyUKLyfWIpSXvG3pKPT
-X-Developer-Key: i=xiubo.li@clyso.com; a=ed25519;
- pk=V3NGr0AgAopiUhaLY51ipBkLN5LlcLhjOEfLEq1RoZ8=
-X-Endpoint-Received: by B4 Relay for xiubo.li@clyso.com/20260625 with auth_id=840
+X-B4-Tracking: v=1; b=H4sIAB8WDWsC/3XNywrCMBAF0F8pWRvJpA+KK/9DXOQxaSOalqRGp
+ fTfTdqNIIXZXLj3zEwCeouBnIqZeIw22MGlUB4KonrhOqRWp0w44w0AtPSlXAh0W9EI1Jiq0ZL
+ VogRF0mr0aOx7FS/XLYenvKGaMpMbvQ3T4D/rywi5t6+nY1Q0lW45Qg3SnMV09xRdZx2mluuOa
+ niQ/CjyH4qzf4onqjSoa2g1KiN3qGVZvp76SyYWAQAA
+X-Change-ID: 20261118-wcnss-series-v1-ff46db05a31c
+To: Bjorn Andersson <andersson@kernel.org>, 
+ Konrad Dybcio <konradybcio@kernel.org>, Abel Vesa <abelvesa@kernel.org>, 
+ Rob Herring <robh@kernel.org>, Krzysztof Kozlowski <krzk+dt@kernel.org>, 
+ Conor Dooley <conor+dt@kernel.org>, 
+ Loic Poulain <loic.poulain@oss.qualcomm.com>, 
+ Luca Weiss <luca@lucaweiss.eu>, Eugene Krasnikov <k.eugene.e@gmail.com>
+Cc: linux-arm-msm@vger.kernel.org, devicetree@vger.kernel.org, 
+ linux-kernel@vger.kernel.org, wcn36xx@lists.infradead.org, 
+ linux-wireless@vger.kernel.org, 
+ Alexandre Rapaille <arapaille@atlr-engineering.com>, stable@vger.kernel.org, 
+ Luca Weiss <luca.weiss@fairphone.com>
+X-Mailer: b4 0.16.0
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1796019743; l=2212;
+ i=arapaille@atlr-engineering.com; s=20261118; h=from:subject:message-id;
+ bh=QpLaJodyu/r4wWB6B7OlQT44jEuB4+XiUFZRQEnD1ss=;
+ b=tc97Cbl+HmOkp/DQxw7dmAaur4IExLov1ayvpDzLjQ4+PsXzAZzpkJCijBCq4aH6m/RHK1yGk
+ nXcaz4fZ5rZCX2HXR3dAdXKEB8cs/MVs4eQNO9fo/wuhCzerNJUhD+g
+X-Developer-Key: i=arapaille@atlr-engineering.com; a=ed25519;
+ pk=xskH/sIiNU/aZCeGeBB1TK/AuiG3MXlX0m2wMlbMl08=
+X-Endpoint-Received: by B4 Relay for arapaille@atlr-engineering.com/20261118 with auth_id=1560
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-Once the OSDMap holds a pg_upmap_primary entry, the monitors require
-the SERVER_REEF feature from every client, and "ceph osd
-set-require-min-compat-client reef", which pg-upmap-primary needs
-first, is refused while clients without it are connected.  So a
-cluster with kernel clients cannot use the read balancer, and a kernel
-client cannot connect to a cluster that already uses it.
+On msm8974 the wcn36xx re-probe after a WCNSS crash fails on an IRQ type
+mismatch (DT edge, driver level), so wlan0 stays gone until reboot; seen
+on deployed Fairphone 2 gateways.
 
-SERVER_REEF reuses bit 31, whose first incarnation MON_SINGLE_PAXOS is
-retired.  Towards clients it only selects the OSDMap encodings that
-carry pg_upmap_primary, which libceph decodes now, so advertise it.
+Tested on a Fairphone 2 (6.12.113 plus this series): 10/10 forced WCNSS
+crashes recovered in ~20 s; unpatched, none did. Build-tested on
+next-20261117, dtbs_check unchanged.
 
-Tested on a 3-OSD tentacle cluster with the read balancer
-(osdmaptool --read) applied to its pools.  Without this series the
-monitors drop the session ("missing required protocol features",
-0x80000000), so neither a CephFS mount nor an rbd map succeeds.  With
-it, both work; after the full map at mount time and after a burst of
-22 incrementals the kernel's pg_upmap_primary list matches the
-cluster's, all reads and writes of a PG go to the chosen primary, and
-no OSD logs a misdirected op.
+Patch 1 is for the qcom tree, 2-3 for ath. Patch 2 needs patch 1 on
+msm8974, or its WCNSS IRQs would turn edge-triggered.
 
-krbd fio on a 128-PG pool whose primaries were split 40/48/40, and
-43/43/42 after the read balancer added 5 entries (O_DIRECT, 30 s,
-median of 3 runs, MiB/s with p99 latency):
-
-  +-----------------------------+------------------+------------------+
-  |                             | primary reads    | read balancer    |
-  +-----------------------------+------------------+------------------+
-  | 4M seq read, 4 x qd16       | 4713 (163 ms)    | 4995 (128 ms)    |
-  | 4K random read, 4 x qd32    |  586 (1.93 ms)   |  594 (1.73 ms)   |
-  +-----------------------------+------------------+------------------+
-
-4K random writes do not change beyond the run-to-run spread.  The gain
-follows how uneven the primaries were: the busiest OSD went from 37.5%
-to 33.6% of the primaries here.
-
-Signed-off-by: Xiubo Li <xiubo.li@clyso.com>
+Signed-off-by: Alexandre Rapaille <arapaille@atlr-engineering.com>
 ---
- include/linux/ceph/ceph_features.h | 4 +++-
- 1 file changed, 3 insertions(+), 1 deletion(-)
+Changes in v3:
+- Patch 1: kept. Tested Konrad's question on a Fairphone 2 (6.18 with
+  patches 2-3): with the DT left at IRQ_TYPE_EDGE_RISING, 2 of 5 forced
+  WCNSS crashes never recovered (wlan0 re-associated but no data, the
+  DXE interrupts were lost) and one lost 53% of pings; with
+  IRQ_TYPE_LEVEL_HIGH, 12/12 recovered in ~20 s with 0-3% loss.
+- Patch 2: no longer refers to patch 1 as the previous patch, since they
+  go through different trees (Konrad).
+- Link to v2: https://patch.msgid.link/20261120-wcnss-series-v1-v2-0-3fed518decfb@atlr-engineering.com
 
-diff --git a/include/linux/ceph/ceph_features.h b/include/linux/ceph/ceph_features.h
-index 1e4dce93a8a1..9202749a820d 100644
---- a/include/linux/ceph/ceph_features.h
-+++ b/include/linux/ceph/ceph_features.h
-@@ -118,7 +118,8 @@ DEFINE_CEPH_FEATURE_RETIRED(28, 1, OSD_HBMSGS, HAMMER, JEWEL)
- DEFINE_CEPH_FEATURE(28, 2, SERVER_MIMIC)
- DEFINE_CEPH_FEATURE(29, 1, MDSENC)
- DEFINE_CEPH_FEATURE(30, 1, OSDHASHPSPOOL)
--DEFINE_CEPH_FEATURE(31, 1, MON_SINGLE_PAXOS)  // deprecate me
-+DEFINE_CEPH_FEATURE_RETIRED(31, 1, MON_SINGLE_PAXOS, NAUTILUS, PACIFIC)
-+DEFINE_CEPH_FEATURE(31, 3, SERVER_REEF)
- DEFINE_CEPH_FEATURE_RETIRED(32, 1, OSD_SNAPMAPPER, JEWEL, LUMINOUS)
- 
- DEFINE_CEPH_FEATURE_RETIRED(33, 1, MON_SCRUB, JEWEL, LUMINOUS)
-@@ -210,6 +211,7 @@ DEFINE_CEPH_FEATURE_DEPRECATED(63, 1, RESERVED_BROKEN, LUMINOUS) // client-facin
- 	 CEPH_FEATURE_CRUSH_TUNABLES2 |		\
- 	 CEPH_FEATURE_REPLY_CREATE_INODE |	\
- 	 CEPH_FEATURE_SERVER_MIMIC |		\
-+	 CEPH_FEATURE_SERVER_REEF |		\
- 	 CEPH_FEATURE_MDSENC |			\
- 	 CEPH_FEATURE_OSDHASHPSPOOL |		\
- 	 CEPH_FEATURE_OSD_CACHEPOOL |		\
+Changes in v2:
+- Patch 1: Cc stable; picked up Luca's Reviewed-by
+- Patch 2: explain the failure in the message; drop Fixes: so only
+  patch 1 goes to stable (Loic)
+- Patch 3: say why removing alone is not enough (Loic)
+- Link to v1: https://patch.msgid.link/20261118-wcnss-series-v1-v1-0-a64d82e151bf@atlr-engineering.com
 
--- 
-2.53.0
+---
+Alexandre Rapaille (3):
+      ARM: dts: qcom: msm8974: Fix WCNSS wifi interrupt trigger type
+      wifi: wcn36xx: Do not enforce interrupt trigger type
+      wifi: wcn36xx: Stop waiting on a dead firmware during remove
+
+ arch/arm/boot/dts/qcom/qcom-msm8974.dtsi   | 4 ++--
+ drivers/net/wireless/ath/wcn36xx/dxe.c     | 6 +++---
+ drivers/net/wireless/ath/wcn36xx/main.c    | 1 +
+ drivers/net/wireless/ath/wcn36xx/smd.c     | 8 ++++++++
+ drivers/net/wireless/ath/wcn36xx/wcn36xx.h | 4 ++++
+ 5 files changed, 18 insertions(+), 5 deletions(-)
+---
+base-commit: 20eef29b7c8465ac98d7dd6d6f2ac07a8d8056ca
+change-id: 20261118-wcnss-series-v1-ff46db05a31c
+
+Best regards,
+--  
+Alexandre Rapaille <arapaille@atlr-engineering.com>
 
