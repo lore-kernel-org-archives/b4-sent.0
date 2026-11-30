@@ -1,144 +1,185 @@
-From: Fernando Monticelli <Fernando.Monticelli@cern.ch>
-Date: Mon, 30 Nov 2026 14:40:09 -0300
-Subject: [PATCH] arm64: dts: qcom: x1e80100-medion-sprchrgd-14-s1: Enable
- PWM backlight
+From: Devin Armstrong <darmstrong@tantalus.com>
+Date: Mon, 30 Nov 2026 10:58:31 -0700
+Subject: [PATCH v2] ubifs: Bound lpt_gc() retries when LPT GC makes no
+ progress
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261130-arm64-for-7-5-v1-1-c67eb7f42a47@cern.ch>
-X-B4-Tracking: v=1; b=H4sIAAAAAAAC/yXMTQqDMBBA4avIrDtgbGrAq0gX+ZnoFBplolKQ3
- L2xXX6L907IJEwZhuYEoYMzL6lC3Rrws00TIYdq6NquV+reopV3rzEuggYf6C35aFzQjgLUZhW
- K/Pn9xuffeXcv8ts1gVK+RthGmXEAAAA=
-X-Change-ID: 20261130-arm64-for-7-5-caecf7bd4bed
-To: Bjorn Andersson <andersson@kernel.org>, 
- Konrad Dybcio <konradybcio@kernel.org>, Abel Vesa <abelvesa@kernel.org>, 
- Rob Herring <robh@kernel.org>, Krzysztof Kozlowski <krzk+dt@kernel.org>, 
- Conor Dooley <conor+dt@kernel.org>
-Cc: linux-arm-msm@vger.kernel.org, devicetree@vger.kernel.org, 
- linux-kernel@vger.kernel.org, ggo@tuxedocomputers.com, 
- Fernando Monticelli <Fernando.Monticelli@cern.ch>
-X-Mailer: b4 0.15.2
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1796060409; l=3446;
- i=Fernando.Monticelli@cern.ch; s=20261130; h=from:subject:message-id;
- bh=u46OMmdEKQXGz9dKgSpo6x9ptlBsjcfZK3TbKnxlxBY=;
- b=P8U6QpinkeNWMnA0ccIfzHE/6oQQRfbnK6TVhiu/pNTywgYd1+Wh0FwcUHxaxeXsTIx6htu5E
- 7Y9+B/uR8M7DrSGYlu9XlkKlaOO0uXUScVR9dfiYLVn90bWu8JdBA1/
-X-Developer-Key: i=Fernando.Monticelli@cern.ch; a=ed25519;
- pk=I/3Wph1Zz2cDgjBGY03IXvUaL5iq6PZZEatU/bxj7Tw=
-X-Endpoint-Received: by B4 Relay for Fernando.Monticelli@cern.ch/20261130 with auth_id=1699
+Message-Id: <20261130-lpt-gc-send-v2-1-01849f3f5d29@tantalus.com>
+X-B4-Tracking: v=1; b=H4sIAEa5DWsC/23Myw6CMBCF4Vchs3ZMWy5VVr6HYVHLAE2wJZ1KN
+ IR3t7J2+Z/kfBswRUcMbbFBpNWxCz6HOhVgJ+NHQtfnBiVUI6WqcF4SjhaZfI8lGTFQqRrSAvJ
+ jiTS496Hdu9yT4xTi58BX+Vv/O6tEifS46rq6aNv09S0Zn8z84rMNT+j2ff8CNsjMQakAAAA=
+To: Richard Weinberger <richard@nod.at>, 
+ Zhihao Cheng <chengzhihao1@huawei.com>
+Cc: linux-mtd@lists.infradead.org, linux-kernel@vger.kernel.org, 
+ jpark@tantalus.com, Devin Armstrong <darmstrong@tantalus.com>
+X-Mailer: b4 0.13.0
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1796061519; l=5604;
+ i=darmstrong@tantalus.com; s=20261124; h=from:subject:message-id;
+ bh=yUBqMZx3U77kiok7/yWMPo9hjv18OUHfGUotmzY4ioA=;
+ b=WDZXgE1eC+XZ0XNq6aL8L7gqyTDxYSLnCAQC5uIbbT8oZ/MjM9B81efhgXoaeX1mnBr18PReX
+ bbqoM99f6gdAwhqclNltaC8V8FlHmq87FZEquCaisLlh4sA7sQyIcOV
+X-Developer-Key: i=darmstrong@tantalus.com; a=ed25519;
+ pk=jD9P/SgqHx/uS8fXsiq6ZAlPE3b8spE6dAOF7r+On3Y=
+X-Endpoint-Received: by B4 Relay for darmstrong@tantalus.com/20261124 with auth_id=1630
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-The CSOT MNE007ZA3-2 eDP panel used in this laptop only supports
-brightness control through its PWM input pin (DPCD 0x702 = 0x81:
-BACKLIGHT_BRIGHTNESS_PWM_PIN_CAP set, BRIGHTNESS_AUX_SET_CAP clear), so
-the DP AUX backlight that panel-edp registers ends up with
-max_brightness = 0 and brightness cannot be changed.
+ubifs_lpt_start_commit() and ubifs_lpt_post_commit() call lpt_gc() in a
+"while (need_write_all(c))" loop. If lpt_gc_lnum() cannot dirty every
+node of the LEB it was given, that LEB's free + dirty space never
+reaches leb_size, need_write_all() keeps returning 1, lpt_gc() keeps
+selecting the same LEB, and the loop never ends.
 
-The Windows ACPI panel configuration (\_SB.GPU0._ROM) describes the
-backlight as PMIC PWM on PMIC index 1 (pm8550), bank 3, 9 bit, 2 kHz.
-The PWM input of the panel is connected to pm8550 gpio9. Routing LPG
-channel 4 to that pin through function "func1" does not work on this
-board (the panel stays dark at any duty cycle), but routing it through
-the DTEST1 line does. The backlight enable is pmc8380_3 gpio4, which
-the Windows display power sequence drives high and the firmware already
-leaves high.
+One way to get there is the LPT scanning problem reported in the link
+below: the 0xff padding at the end of an LPT commit followed by the
+first bytes of the next commit's lsave node can form a valid-looking
+node (the 16-bit CRC matches by chance). When this happens, a read-write
+mount or remount spins in the kernel at 100% CPU and can't be killed.
+Read-only mounts never commit, so they are not affected.
 
-Describe the pwm-backlight and wire it up to the panel.
+Track the LEB and its dirty space selected by lpt_gc() in the caller's
+loop. If the same LEB is selected UBIFS_LPT_GC_MAX_RETRIES times in a
+row with unchanged dirty space, return -EUCLEAN. Any pass that makes
+progress changes the dirty space and restarts the count, so the normal
+GC retry cycle is unaffected.
 
-Tested on a Medion SPRCHRGD 14 S1 (X1E78100, BIOS 1.04): brightness
-keys and the GNOME slider work across the whole range, and the
-backlight survives suspend/resume.
+The error makes the commit fail, which puts UBIFS in read-only mode, so
+the mount or remount fails with an error instead of hanging. This does
+not repair the LPT, it only turns an endless loop into a failure.
 
-Signed-off-by: Fernando Monticelli <Fernando.Monticelli@cern.ch>
+Link: https://lore.kernel.org/linux-mtd/97ca7fe4-4ad4-edd1-e97a-1d540aeabe2d@huawei.com/
+Fixes: 1e51764a3c2a ("UBIFS: add new flash file system")
+Reviewed-by: Zhihao Cheng <chengzhihao1@huawei.com>
+Signed-off-by: Devin Armstrong <darmstrong@tantalus.com>
 ---
- .../dts/qcom/x1e80100-medion-sprchrgd-14-s1.dts    | 40 ++++++++++++++++++++++
- 1 file changed, 40 insertions(+)
+Tested on a v7.0 based kernel (out-of-tree ubifs.ko built with this patch).
+Remounting a volume with the linked issue as read-write now fails
+immediately with -EUCLEAN and UBIFS goes read-only, instead of spinning 
+in the kernel.
 
-diff --git a/arch/arm64/boot/dts/qcom/x1e80100-medion-sprchrgd-14-s1.dts b/arch/arm64/boot/dts/qcom/x1e80100-medion-sprchrgd-14-s1.dts
-index 9b599917c15a..b161c98ba219 100644
---- a/arch/arm64/boot/dts/qcom/x1e80100-medion-sprchrgd-14-s1.dts
-+++ b/arch/arm64/boot/dts/qcom/x1e80100-medion-sprchrgd-14-s1.dts
-@@ -52,6 +52,20 @@ wcd938x: audio-codec {
- 		#sound-dai-cells = <1>;
- 	};
+Also tested on a 4.19 based kernel on SPI NOR hardware with the same result.
+
+On a healthy volume, 2 million commits of mixed xattr/utime workload
+showed no change in behavior and no "LPT GC" errors.
+---
+Changes in v2:
+- Add Fixes: tag (suggested by Sashiko)
+- Reviewed-by from Zhihao Cheng
+- No code changes
+- Link to v1: https://lore.kernel.org/r/20261124-lpt-gc-send-v1-1-eb975487c6d5@tantalus.com
+---
+ fs/ubifs/lpt_commit.c | 51 +++++++++++++++++++++++++++++++++++++++++++++++----
+ 1 file changed, 47 insertions(+), 4 deletions(-)
+
+diff --git a/fs/ubifs/lpt_commit.c b/fs/ubifs/lpt_commit.c
+index f2cb214581..1e583f070c 100644
+--- a/fs/ubifs/lpt_commit.c
++++ b/fs/ubifs/lpt_commit.c
+@@ -1140,14 +1140,39 @@ static int lpt_gc_lnum(struct ubifs_info *c, int lnum)
+ 	return 0;
+ }
  
-+	backlight: backlight {
-+		compatible = "pwm-backlight";
-+		pwms = <&pm8550_pwm 3 500000>;
++/*
++ * Maximum number of times in a row 'lpt_gc()' may select the same LPT LEB
++ * without its dirty space changing, before LPT GC is considered stuck.
++ */
++#define UBIFS_LPT_GC_MAX_RETRIES 10
 +
-+		brightness-levels = <0 2048 4096 8192 16384 65535>;
-+		num-interpolated-steps = <20>;
-+		default-brightness-level = <80>;
-+
-+		enable-gpios = <&pmc8380_3_gpios 4 GPIO_ACTIVE_HIGH>;
-+
-+		pinctrl-0 = <&edp_bl_en>, <&edp_bl_pwm>;
-+		pinctrl-names = "default";
-+	};
-+
- 	chosen {
- 		stdout-path = "serial0:115200n8";
- 	};
-@@ -997,6 +1011,7 @@ &mdss_dp3 {
- 	aux-bus {
- 		panel {
- 			compatible = "edp-panel";
-+			backlight = <&backlight>;
- 			power-supply = <&vreg_edp_3p3>;
- 
- 			port {
-@@ -1084,6 +1099,11 @@ &pcie6a_port0 {
- };
- 
- &pm8550_gpios {
-+	edp_bl_pwm: edp-bl-pwm-state {
-+		pins = "gpio9";
-+		function = "dtest1";
-+	};
-+
- 	rtmr0_default: rtmr0-reset-n-active-state {
- 		pins = "gpio10";
- 		function = "normal";
-@@ -1103,6 +1123,16 @@ usb0_3p3_reg_en: usb0-3p3-reg-en-state {
- 	};
- };
- 
-+&pm8550_pwm {
-+	/*
-+	 * The panel PWM input is on pm8550 gpio9, which LPG channel 4 only
-+	 * reaches through the DTEST1 line (the func1 path does not work).
-+	 */
-+	qcom,dtest = <0 0>, <0 0>, <0 0>, <1 1>;
-+
-+	status = "okay";
++/**
++ * struct lpt_gc_leb_retry - state for detecting LPT GC that makes no progress.
++ * @lnum: LEB selected by the previous 'lpt_gc()' call (-1 if none)
++ * @dirty: dirty space of @lnum when it was selected
++ * @count: number of consecutive times @lnum was selected with @dirty unchanged
++ *
++ * The caller keeps this on its stack for the duration of its GC loop.
++ */
++struct lpt_gc_leb_retry {
++	int lnum;
++	int dirty;
++	int count;
 +};
 +
- &pm8550ve_9_gpios {
- 	usb0_1p8_reg_en: usb0-1p8-reg-en-state {
- 		pins = "gpio8";
-@@ -1114,6 +1144,16 @@ usb0_1p8_reg_en: usb0-1p8-reg-en-state {
- 	};
- };
+ /**
+  * lpt_gc - LPT garbage collection.
+  * @c: UBIFS file-system description object
++ * @retry: LPT GC progress tracking, see 'struct lpt_gc_leb_retry'
+  *
+  * Select a LPT LEB for LPT garbage collection and call 'lpt_gc_lnum()'.
++ * If the same LEB keeps being selected and its dirty space does not change,
++ * the LPT is damaged and collecting it again cannot help, so give up instead
++ * of looping forever.
++ *
+  * Returns %0 on success and a negative error code on failure.
+  */
+-static int lpt_gc(struct ubifs_info *c)
++static int lpt_gc(struct ubifs_info *c, struct lpt_gc_leb_retry *retry)
+ {
+ 	int i, lnum = -1, dirty = 0;
  
-+&pmc8380_3_gpios {
-+	edp_bl_en: edp-bl-en-state {
-+		pins = "gpio4";
-+		function = "normal";
-+		power-source = <1>; /* 1.8V */
-+		input-disable;
-+		output-enable;
-+	};
-+};
+@@ -1165,6 +1190,19 @@ static int lpt_gc(struct ubifs_info *c)
+ 	mutex_unlock(&c->lp_mutex);
+ 	if (lnum == -1)
+ 		return -ENOSPC;
 +
- &pmc8380_5_gpios {
- 	usb0_pwr_1p15_reg_en: usb0-pwr-1p15-reg-en-state {
- 		pins = "gpio8";
++	if (lnum == retry->lnum && dirty == retry->dirty) {
++		if (++retry->count >= UBIFS_LPT_GC_MAX_RETRIES) {
++			ubifs_err(c, "LPT GC of LEB %d made no progress after %d attempts",
++				  lnum, retry->count);
++			return -EUCLEAN;
++		}
++	} else {
++		retry->count = 0;
++	}
++	retry->lnum = lnum;
++	retry->dirty = dirty;
++
+ 	return lpt_gc_lnum(c, lnum);
+ }
+ 
+@@ -1193,6 +1231,8 @@ int ubifs_lpt_start_commit(struct ubifs_info *c)
+ 		goto out;
+ 
+ 	if (c->check_lpt_free) {
++		struct lpt_gc_leb_retry retry = { .lnum = -1 };
++
+ 		/*
+ 		 * We ensure there is enough free space in
+ 		 * ubifs_lpt_post_commit() by marking nodes dirty. That
+@@ -1202,7 +1242,7 @@ int ubifs_lpt_start_commit(struct ubifs_info *c)
+ 		c->check_lpt_free = 0;
+ 		while (need_write_all(c)) {
+ 			mutex_unlock(&c->lp_mutex);
+-			err = lpt_gc(c);
++			err = lpt_gc(c, &retry);
+ 			if (err)
+ 				return err;
+ 			mutex_lock(&c->lp_mutex);
+@@ -1315,14 +1355,17 @@ int ubifs_lpt_post_commit(struct ubifs_info *c)
+ 	err = lpt_tgc_end(c);
+ 	if (err)
+ 		goto out;
+-	if (c->big_lpt)
++	if (c->big_lpt) {
++		struct lpt_gc_leb_retry retry = { .lnum = -1 };
++
+ 		while (need_write_all(c)) {
+ 			mutex_unlock(&c->lp_mutex);
+-			err = lpt_gc(c);
++			err = lpt_gc(c, &retry);
+ 			if (err)
+ 				return err;
+ 			mutex_lock(&c->lp_mutex);
+ 		}
++	}
+ out:
+ 	mutex_unlock(&c->lp_mutex);
+ 	return err;
 
 ---
-base-commit: dde0308a2f8867806a444df1fdd7e685b1c56d5b
-change-id: 20261130-arm64-for-7-5-caecf7bd4bed
+base-commit: a5e0055eac837a1168c781653943d4a0d9920af3
+change-id: 20261124-lpt-gc-send-3ea0fe326e70
 
 Best regards,
---  
-Fernando Monticelli <Fernando.Monticelli@cern.ch>
+-- 
+Devin Armstrong <darmstrong@tantalus.com>
 
