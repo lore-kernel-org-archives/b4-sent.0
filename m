@@ -1,191 +1,118 @@
-From: Peder Bergan <peder.bergan@gmail.com>
-Date: Mon, 30 Nov 2026 10:31:34 +0100
-Subject: [PATCH RFC 2/2] block: rnull: track uncached discard coverage by
- sector
+From: Ernest Borowski <ernest.borowski.git@proton.me>
+Subject: [PATCH v3 0/4] fstests: ntfs support and three buffered write
+ tests
+Date: Mon, 30 Nov 2026 10:34:44 +0100
+Message-Id: <20261130-ntfs-reproducers-v3-0-11c111ad6b18@proton.me>
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261130-fix-rnull-memory-backed-correctness-v1-2-ff16977610c0@gmail.com>
-References: <20261130-fix-rnull-memory-backed-correctness-v1-0-ff16977610c0@gmail.com>
-In-Reply-To: <20261130-fix-rnull-memory-backed-correctness-v1-0-ff16977610c0@gmail.com>
-To: Andreas Hindborg <a.hindborg@kernel.org>, Jens Axboe <axboe@kernel.dk>
-Cc: Boqun Feng <boqun@kernel.org>, linux-block@vger.kernel.org, 
- rust-for-linux@vger.kernel.org, linux-kernel@vger.kernel.org
-X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1796031096; l=6799;
- i=peder.bergan@gmail.com; s=kernel-contributions; h=from:subject:message-id;
- bh=rjv5/rW5JZKQDbFKZhS5F/ZVtTTmjZiB/auqZW8iToc=;
- b=VaFkz1zUbfqhTSOB/2mIwer04xU8mnOqPpXMZbqL/oPTgzeNKVL6oOhSKbZ2T6DwrllnZwVyw
- NKjtMddq7n0BlJilbaXTXpvchIsDchlLD+iNFT6tsyWj5Sk3mBFmiCe
-X-Developer-Key: i=peder.bergan@gmail.com; a=ed25519;
- pk=39790pn1YZCulHBoUG1uiQI1Hm01EvhBEa2zVrS/yN0=
-X-Endpoint-Received: by B4 Relay for peder.bergan@gmail.com/kernel-contributions with auth_id=1395
+X-B4-Tracking: v=1; b=H4sIAAAAAAAC/33NTQ7CIBAF4Ks0rMXwE2h15T2MCwpTi4nQACWap
+ ncX6qYL4/Jl3vtmQRGChYjOzYICZButdyXwQ4P0qNwdsDUlI0aYpJQJ7NIQcYApeDNrCBEbArQ
+ n9EQkVajMpgCDfW3k9fbNce4foFN1amO0Mfnw3n5mWnt/+EwxwURr2QrOTUf4pdySd8cnoMpnt
+ gfkD4AVoDViUELJrutPe2Bd1w9q2zH+AwEAAA==
+X-Change-ID: 20261125-ntfs-reproducers-d0e1b019061a
+To: fstests@vger.kernel.org, Zorro Lang <zlang@kernel.org>
+Cc: ntfs@lists.linux.dev, Namjae Jeon <linkinjeon@kernel.org>, 
+ Hyunchul Lee <hyc.lee@gmail.com>, Zhan Xusheng <zhanxusheng1024@gmail.com>, 
+ Baolin Liu <liubaolin@kylinos.cn>, 
+ Ernest Borowski <ernest.borowski.git@proton.me>
+X-Mailer: b4 0.15.2
+X-Developer-Signature: v=1; a=openpgp-sha256; l=4291;
+ i=ernest.borowski.git@proton.me; s=default; h=from:subject:message-id;
+ bh=ZCrxWSsIeZ8DnkhUAr0DJjHZaxFm0Hgh+i7Ah5gUg6c=;
+ b=owGbwMvMwCVWzJ65uCpJ5D/jabUkhmxeZ5Mn1Sd7lwR/e8O4Kt/6qUzL0ROfekwb81odPiicf
+ fDye9bVjlIWBjEuBlkxRZaO/zdCfEK+fVoWp9UHM4eVCWQIAxenAExk/k1GhqZy9wXRyXeE75Wt
+ /P065mCK/A6ObQ8sdhzzm1kasCAj1YCR4eWEUMV7PRceR73zNcua9nepRkeeZV9NlMLW4gOtFfY
+ nmQE=
+X-Developer-Key: i=ernest.borowski.git@proton.me; a=openpgp;
+ fpr=88FFD8544C54F6F2A65E2A8E730769A37A6214FF
+X-Endpoint-Received: by B4 Relay for ernest.borowski.git@proton.me/default with auth_id=1589
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-A configfs device can retain its backing storage when it is
-powered off and brought back with a different logical block
-size. Block-based occupancy cannot then describe which sectors
-a discard covers. A partial discard can drop a page with data
-outside the requested range, or leave a fully discarded page
-allocated.
+This series lets fstests run on the ntfs driver in fs/ntfs and adds three
+generic tests for buffered write bugs found in it.
 
-Mark the sectors actually written to uncached pages. Step through
-uncached discard ranges by backing page and free a page when
-its final occupied sector is discarded.
+Patch 1 adds FSTYP=ntfs for the kernel driver. Volumes are made with
+mkfs.ntfs and checked with fsck.ntfs from ntfsprogs-plus [1]. Mounts pass
+-i, so that mount(8) always uses the kernel driver.
 
-Keep block-based occupancy for cached storage. Iterate cached
-discard ranges in sectors, fixing a byte-to-sector conversion
-that shifted in the wrong direction.
+Patches 2-4 add the tests. Each names its fix with _fixed_by_fs_commit;
+none of the fixes is merged yet:
 
-Fixes: b2e667324057 ("block: rnull: add volatile cache emulation")
-Fixes: 7b0bda2a523b ("block: rnull: add zoned storage support")
-Signed-off-by: Peder Bergan <peder.bergan@gmail.com>
+- generic/816 checks the size after a buffered write runs out of space.
+  Fixed by "ntfs: trim the sizes after a short write" from Zhan Xusheng,
+  at v12 now [2].
+- generic/817 runs fallocate, punch hole, collapse and insert range after
+  a buffered write that faulted. Fixed by patches 7 and 8 of the ntfs
+  delalloc series [3].
+- generic/818 makes a short copy into a hole over freed blocks and checks
+  that no old data shows. Fixed by patch 10 of the same series.
+
+The tests need only xfs_io and one small helper, src/pwrite-short-copy.c.
+I ran them on ntfs-next at cluster sizes 512, 4096 and 65536, and with
+4096 byte sectors and clusters. All three fail on ntfs-next as it is; with
+the delalloc series 817 and 818 pass; with Zhan's patch on top all three
+pass. On XFS and ext4 (mounted with buffered_iomap), with 1k and 4k
+blocks, all three pass.
+
+[1] https://github.com/ntfsprogs-plus/ntfsprogs-plus
+[2] https://lore.kernel.org/r/20261127031053.3695758-1-zhanxusheng1024@gmail.com
+[3] https://lore.kernel.org/r/20261124-b4-ntfs-delalloc-fixes-v2-0-f394c800ec03@proton.me
+
 ---
- drivers/block/rnull/disk_storage.rs      | 36 +++++++++++++++++++++++---------
- drivers/block/rnull/disk_storage/page.rs | 16 ++++++++++++++
- drivers/block/rnull/rnull.rs             | 12 ++++++++---
- drivers/block/rnull/util.rs              |  7 -------
- 4 files changed, 51 insertions(+), 20 deletions(-)
+Changes in v3:
+- generic/818: check discard in the options the scratch filesystem is
+  mounted with, as a whole option, so that nodiscard does not skip the
+  test and discard turned on by default does (Baolin)
+- generic/818: fail when a fill pass ends with an error other than
+  ENOSPC or does not run out of space, and when a sync fails (Baolin)
+- patches 1-3: add Baolin's Reviewed-by
+- Link to v2: https://patch.msgid.link/20261126-ntfs-reproducers-v2-0-7d5fa5a688b9@proton.me
 
-diff --git a/drivers/block/rnull/disk_storage.rs b/drivers/block/rnull/disk_storage.rs
-index bb50a1c6cb9ee..2e71500cf26ac 100644
---- a/drivers/block/rnull/disk_storage.rs
-+++ b/drivers/block/rnull/disk_storage.rs
-@@ -1,6 +1,5 @@
- // SPDX-License-Identifier: GPL-2.0
- 
--use crate::util::*;
- use core::pin::Pin;
- use kernel::{
-     block,
-@@ -63,18 +62,35 @@ pub(crate) fn lock(&self) -> SpinLockGuard<'_, Pin<KBox<TreeContainer>>> {
-         self.trees.lock()
-     }
- 
--    pub(crate) fn discard(&self, mut sector: u64, sectors: u32) {
-+    pub(crate) fn discard(&self, sector: u64, sectors: u32) {
-+        let end = sector + u64::from(sectors);
-         let tree_guard = self.lock();
--        let mut cache_guard = tree_guard.cache_tree.lock();
--        let mut disk_guard = tree_guard.disk_tree.lock();
- 
--        let mut remaining_bytes = sectors_to_bytes(sectors);
-+        if self.cache_enabled() {
-+            let mut cache_guard = tree_guard.cache_tree.lock();
-+            let mut disk_guard = tree_guard.disk_tree.lock();
-+            let stride = (self.block_size >> block::SECTOR_SHIFT) as usize;
-+            for sector in (sector..end).step_by(stride) {
-+                self.free_sector(&mut cache_guard, &mut disk_guard, sector);
-+            }
-+        } else {
-+            let mut disk_guard = tree_guard.disk_tree.lock();
-+            Self::discard_uncached(&mut disk_guard, sector, end);
-+        }
-+    }
- 
--        while remaining_bytes > 0 {
--            self.free_sector(&mut cache_guard, &mut disk_guard, sector);
--            let processed = remaining_bytes.min(self.block_size);
--            sector += Into::<u64>::into(bytes_to_sectors(processed));
--            remaining_bytes -= processed;
-+    fn discard_uncached(tree: &mut xarray::MutGuard<'_, TreeNode>, mut sector: u64, end: u64) {
-+        while sector < end {
-+            let offset = sector & u64::from(block::PAGE_SECTOR_MASK);
-+            let count = (end - sector).min(u64::from(PAGE_SECTORS) - offset) as u32;
-+            let index = DiskStorageAccess::to_index(sector);
-+            if let Some(page) = tree.get_mut(index) {
-+                page.free_sectors(sector, count);
-+                if page.is_empty() {
-+                    tree.remove(index);
-+                }
-+            }
-+            sector += u64::from(count);
-         }
-     }
- 
-diff --git a/drivers/block/rnull/disk_storage/page.rs b/drivers/block/rnull/disk_storage/page.rs
-index 1b21b44dd2a37..091573e602db7 100644
---- a/drivers/block/rnull/disk_storage/page.rs
-+++ b/drivers/block/rnull/disk_storage/page.rs
-@@ -47,6 +47,22 @@ pub(crate) fn set_occupied(&mut self, sector: u64) {
-         self.status |= 1 << idx;
-     }
- 
-+    fn sector_mask(sector: u64, count: u32) -> u64 {
-+        if count == 0 {
-+            return 0;
-+        }
-+        let offset = sector & u64::from(PAGE_SECTOR_MASK);
-+        (u64::MAX >> (u64::BITS - count)) << offset
-+    }
-+
-+    pub(crate) fn set_occupied_sectors(&mut self, sector: u64, count: u32) {
-+        self.status |= Self::sector_mask(sector, count);
-+    }
-+
-+    pub(crate) fn free_sectors(&mut self, sector: u64, count: u32) {
-+        self.status &= !Self::sector_mask(sector, count);
-+    }
-+
-     pub(crate) fn set_free(&mut self, sector: u64) {
-         let idx = sector & u64::from(PAGE_SECTOR_MASK);
-         self.status &= !(1 << idx);
-diff --git a/drivers/block/rnull/rnull.rs b/drivers/block/rnull/rnull.rs
-index 0ce1c27b53db6..39484b9286a46 100644
---- a/drivers/block/rnull/rnull.rs
-+++ b/drivers/block/rnull/rnull.rs
-@@ -653,6 +653,7 @@ fn write<'a, 'b, 'c>(
-         bypass_cache: bool,
-     ) -> Result {
-         let mut sheaf: Option<XArraySheaf<'_>> = None;
-+        let cached = self.storage.cache_enabled();
- 
-         while !segment.at_end() {
-             // TODO: Maybe try the write without a sheaf. If it fails, allocate and fill a sheaf and retry.
-@@ -668,7 +669,6 @@ fn write<'a, 'b, 'c>(
-             }
- 
-             let page = access.get_write_page(sector, bypass_cache)?;
--            page.set_occupied(sector);
- 
-             // TODO: use utility functions instead of shifting.
-             // CAST: Page offset always fits in 32 bits.
-@@ -680,8 +680,14 @@ fn write<'a, 'b, 'c>(
-             let page_end = (page_offset + block_size).min(PAGE_SIZE);
-             let dst = &mut page.page_mut().as_pin_mut().as_mut_slice()[page_offset..page_end];
- 
--            // CAST: Casting from `usize` to `u64` never overflows.
--            sector += segment.read(dst) as u64 >> block::SECTOR_SHIFT;
-+            // CAST: A segment copy is no larger than a page.
-+            let written = (segment.read(dst) as u32) >> SECTOR_SHIFT;
-+            if cached {
-+                page.set_occupied(sector);
-+            } else {
-+                page.set_occupied_sectors(sector, written);
-+            }
-+            sector += u64::from(written);
- 
-             sheaf = access.sheaf;
-         }
-diff --git a/drivers/block/rnull/util.rs b/drivers/block/rnull/util.rs
-index 044926c8e2840..49f8c9cbaed7a 100644
---- a/drivers/block/rnull/util.rs
-+++ b/drivers/block/rnull/util.rs
-@@ -50,13 +50,6 @@ pub(crate) fn mib_to_sectors<T>(mib: T) -> T
-     mib << (20 - kernel::block::SECTOR_SHIFT)
- }
- 
--pub(crate) fn sectors_to_bytes<T>(sectors: T) -> T
--where
--    T: core::ops::Shl<u32, Output = T>,
--{
--    sectors << kernel::block::SECTOR_SHIFT
--}
--
- pub(crate) fn bytes_to_sectors<T>(bytes: T) -> T
- where
-     T: core::ops::Shl<u32, Output = T>,
+Changes in v2:
+- common: pass -i in _mount(), so that it also reaches mounts with
+  MOUNT_OPTIONS or TEST_FS_MOUNT_OPTS set (Baolin)
+- common: count the size for _scratch_mkfs_sized in sectors of the -s
+  size when MKFS_OPTIONS gives one (Baolin)
+- generic/816: fail on write errors other than ENOSPC, and report "not
+  run" after the checks when the write stored nothing (Baolin); start the
+  write one unit before the end of the file, so that XFS and ext4 come up
+  short instead of failing with nothing written
+- generic/817: add Baolin's Reviewed-by
+- generic/818: check the helper's exit status and that the write returns
+  between one byte and the readable length; fill the filesystem with data
+  first, so that the hole gets blocks that held data; skip with the
+  discard mount option and with compression (Baolin)
+- all: the added lines pass shellcheck; variables in arguments are
+  quoted, and each line that keeps a warning on purpose (MKFS_OPTIONS
+  split into words, _scratch_cycle_mount without its optional argument)
+  has a disable comment with the reason
+- Link to v1: https://patch.msgid.link/20261125-ntfs-reproducers-v1-0-0cc67533d803@proton.me
 
--- 
-2.56.1
+---
+Ernest Borowski (4):
+      common: add support for the ntfs driver
+      generic: check the size after a buffered write runs out of space
+      generic: test fallocate after a buffered write that faulted
+      generic: test a short copy into a hole of reused blocks
+
+ .gitignore              |   1 +
+ common/config           |   9 ++++
+ common/rc               |  52 ++++++++++++++++++++--
+ src/Makefile            |   2 +-
+ src/pwrite-short-copy.c | 101 ++++++++++++++++++++++++++++++++++++++++++
+ tests/generic/816       |  91 ++++++++++++++++++++++++++++++++++++++
+ tests/generic/816.out   |   2 +
+ tests/generic/817       |  84 +++++++++++++++++++++++++++++++++++
+ tests/generic/817.out   |   2 +
+ tests/generic/818       | 114 ++++++++++++++++++++++++++++++++++++++++++++++++
+ tests/generic/818.out   |   2 +
+ 11 files changed, 456 insertions(+), 4 deletions(-)
+---
+base-commit: 71641219a506ac62bfa231592394265ca812670e
+change-id: 20261125-ntfs-reproducers-d0e1b019061a
+
+Best regards,
+--  
+Ernest Borowski <ernest.borowski.git@proton.me>
 
