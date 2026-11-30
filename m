@@ -1,11 +1,11 @@
 From: Arun Iyengar <aiyengar1990@gmail.com>
-Date: Mon, 30 Nov 2026 21:53:04 +0000
-Subject: [PATCH v3 3/5] media: verisilicon: Size reference frames by the
- stream bit depth
+Date: Mon, 30 Nov 2026 21:53:05 +0000
+Subject: [PATCH v3 4/5] media: verisilicon: Keep the CAPTURE format at the
+ stream's bit depth
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261130-hantro-fixes-v3-3-5324f239c22e@gmail.com>
+Message-Id: <20261130-hantro-fixes-v3-4-5324f239c22e@gmail.com>
 References: <20261130-hantro-fixes-v3-0-5324f239c22e@gmail.com>
 In-Reply-To: <20261130-hantro-fixes-v3-0-5324f239c22e@gmail.com>
 To: Nicolas Dufresne <nicolas.dufresne@collabora.com>, 
@@ -20,43 +20,49 @@ Cc: linux-media@vger.kernel.org, linux-rockchip@lists.infradead.org,
  linux-kernel@vger.kernel.org, stable@vger.kernel.org, 
  Arun Iyengar <aiyengar1990@gmail.com>
 X-Mailer: b4 0.15.2
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1796075583; l=1210;
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1796075583; l=1385;
  i=aiyengar1990@gmail.com; s=20261110; h=from:subject:message-id;
- bh=bPkJrTEXY1a6wMgz+Ze6RWJhGrht5F+GUKGnlOutmIA=;
- b=n068vJo7iSd98wiQKxqDqAURVA3E7tbBe4aKIfmAWO+BblvRybLiYFOhijrFecAKZKXi/rVGx
- /y1XuSFm9CgAVkiwAd6+At8tnJHMxXlmlnZkCTiROs5tAQfe/7bqr/5
+ bh=z6wA5UhKRyhZLv1Z8+PKeHSgyEVM6nTgCwp/U4KkJxs=;
+ b=VladG89h0uzUuslMw/zFBnzN8YLTcnbe0lT2OPH0o8CUrhC7e7ohmAeasdtBBz18SYUGX8fgC
+ HaJVQIfpoN8CAfs93fs+Q6VROeEiNr0CCjNNJjk6scEgD1GGQGKTIAj
 X-Developer-Key: i=aiyengar1990@gmail.com; a=ed25519;
  pk=zXpRgUTrhaFe6jLyPqbBy3ccfkj04w0g2690Wv3mg+0=
 X-Endpoint-Received: by B4 Relay for aiyengar1990@gmail.com/20261110 with auth_id=1480
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-The reference format takes its depth from the CAPTURE format. With an
-8-bit post-processed CAPTURE format (NV12) on a 10-bit stream, the
-reference buffers are sized for 8 bits and the decoder overruns them.
-Use ctx->bit_depth instead.
+S_FMT and TRY_FMT on the decoder CAPTURE queue accept formats ENUM_FMT
+hides: an 8-bit format for a 10-bit stream, which the decoder overruns,
+or a native format while the post-processor is needed. Replace such a
+format with the stream's default one.
 
-Fixes: db300ab0e9d3 ("media: verisilicon: Store reference frames pixels format")
+Fixes: 8d03c2ab881b ("media: hantro: Support format filtering by depth")
+Fixes: 80c7373a456e ("media: verisilicon: Conditionally ignore native formats")
 Cc: stable@vger.kernel.org
 Signed-off-by: Arun Iyengar <aiyengar1990@gmail.com>
 ---
- drivers/media/platform/verisilicon/hantro_v4l2.c | 3 +--
- 1 file changed, 1 insertion(+), 2 deletions(-)
+ drivers/media/platform/verisilicon/hantro_v4l2.c | 9 +++++++++
+ 1 file changed, 9 insertions(+)
 
 diff --git a/drivers/media/platform/verisilicon/hantro_v4l2.c b/drivers/media/platform/verisilicon/hantro_v4l2.c
-index bf5f608bdbe8..315954e090f9 100644
+index 315954e090f9..d7385bcf47f2 100644
 --- a/drivers/media/platform/verisilicon/hantro_v4l2.c
 +++ b/drivers/media/platform/verisilicon/hantro_v4l2.c
-@@ -131,9 +131,8 @@ static int
- hantro_set_reference_frames_format(struct hantro_ctx *ctx)
- {
- 	const struct hantro_fmt *fmt;
--	int dst_bit_depth = hantro_get_format_depth(ctx->vpu_dst_fmt->fourcc);
+@@ -341,6 +341,15 @@ static int hantro_try_fmt(const struct hantro_ctx *ctx,
+ 		pix_mp->pixelformat = fmt->fourcc;
+ 	}
  
--	fmt = hantro_get_default_fmt(ctx, false, dst_bit_depth, HANTRO_AUTO_POSTPROC);
-+	fmt = hantro_get_default_fmt(ctx, false, ctx->bit_depth, HANTRO_AUTO_POSTPROC);
- 	if (!fmt)
- 		return -EINVAL;
- 
++	if (!coded && !ctx->is_encoder &&
++	    (!hantro_check_depth_match(fmt, ctx->bit_depth) ||
++	     (ctx->need_postproc && !fmt->postprocessed))) {
++		fmt = hantro_get_default_fmt(ctx, false, ctx->bit_depth, ctx->need_postproc);
++		if (!fmt)
++			return -EINVAL;
++		pix_mp->pixelformat = fmt->fourcc;
++	}
++
+ 	if (coded) {
+ 		pix_mp->num_planes = 1;
+ 		vpu_fmt = fmt;
 
 -- 
 2.55.0
