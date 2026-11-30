@@ -1,100 +1,89 @@
 From: Arina Kharlamova <arina.kharlamova@mbzuai.ac.ae>
-Date: Tue, 01 Dec 2026 02:57:02 +0400
-Subject: [PATCH] thermal/drivers/stm32: Turn the sensor off after the zone
- is unregistered
+Date: Tue, 01 Dec 2026 02:57:10 +0400
+Subject: [PATCH] ASoC: wm8993: Fix unbalanced regulator disables on remove
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261201-s2p-d100-v1-1-de2b3253b738@mbzuai.ac.ae>
-X-B4-Tracking: v=1; b=H4sIAAAAAAAC/yXMQQqAIBCF4avErBMcicCuEi3KxpoWJk5FEN09q
- +UH/3sXCCUmgaa4INHBwmvIwLIAN/dhIsVjNhhtakRjlZioRtRa+dr3A9rKWUeQ85jI8/ldtd1
- v2YeF3Pbu4b4fTtwj5GwAAAA=
-X-Change-ID: 20261129-s2p-d100-f6fab194c9ce
-To: "Rafael J. Wysocki" <rafael@kernel.org>, 
- Daniel Lezcano <daniel.lezcano@kernel.org>, Zhang Rui <rui.zhang@intel.com>, 
- Lukasz Luba <lukasz.luba@arm.com>, 
- Maxime Coquelin <mcoquelin.stm32@gmail.com>, 
- Alexandre Torgue <alexandre.torgue@foss.st.com>, 
- David HERNANDEZ SANCHEZ <david.hernandezsanchez@st.com>, 
- Eduardo Valentin <edubezval@gmail.com>
-Cc: linux-pm@vger.kernel.org, linux-stm32@st-md-mailman.stormreply.com, 
- linux-arm-kernel@lists.infradead.org, 
+Message-Id: <20261201-s2p-d101-v1-1-84a6b2587e74@mbzuai.ac.ae>
+X-B4-Tracking: v=1; b=H4sIAAAAAAAC/yXMyw5AMBCF4VeRWWtiKi71KmKhNRgLpINIxLsrl
+ l/yn3OBkGcSqKILPB0svMwBGEfgxnYeSHEXDDrROaI2SvSqOkxQmby0BTlrUswg5Kunns/vqm5
+ +y24nctu7h/t+AG/0dcNsAAAA
+X-Change-ID: 20261129-s2p-d101-968b7ecb9315
+To: Liam Girdwood <lgirdwood@gmail.com>, Mark Brown <broonie@kernel.org>, 
+ Jaroslav Kysela <perex@perex.cz>, Takashi Iwai <tiwai@suse.com>
+Cc: Mark Brown <broonie@opensource.wolfsonmicro.com>, 
+ patches@opensource.cirrus.com, linux-sound@vger.kernel.org, 
  Arina Kharlamova <arina.kharlamova@mbzuai.ac.ae>
 X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1796079424; l=2269;
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1796079431; l=2350;
  i=arina.kharlamova@mbzuai.ac.ae; s=20261123; h=from:subject:message-id;
- bh=UUarzhKlXxo8Kzl5/CwVwG5hKVosZgMdllj+jQDohpE=;
- b=DrGDqfeVmtBOdn5uEJfvJlE3r/yZW2xx7+lsOgVsR0b/0jqcTZSh8jaWISOiWnqHdpR6Ohc/T
- y//BPCIstiFDtdP6aG6ZUjqsqcHnnquCLKBRyNKUs1+hOf5XcBBvyB4
+ bh=9djRIuQ6ldcSeBf6TNd4Wn37SpyuytJk1R0sKhTFfIc=;
+ b=/FORCWEP+9UDo0/GmUV1/T1LVguIaHd3osRGDH6ACG21yWtj5ZJNb3DUAciaTCDql57m4qnPb
+ BIWFL8Vj7GJBdUxYD406i6FAuyK4eVhsBq9gsnTXkHTz4CnlWK4LaSo
 X-Developer-Key: i=arina.kharlamova@mbzuai.ac.ae; a=ed25519;
  pk=DzQWwMpUtJvSDuzprqvRdbrC72n4Sq8dW6cq3NRt2Mk=
 X-Endpoint-Received: by B4 Relay for arina.kharlamova@mbzuai.ac.ae/20261123 with auth_id=1625
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-remove() calls stm_thermal_sensor_off(), which powers the sensor down
-and disables its clock. The threaded interrupt requested with
-devm_request_threaded_irq() is only freed by devres after remove()
-returns. If it runs in that window, stm_thermal_irq_handler() reads and
-writes the DTS registers with the clock off and enables the sensor
-interrupts again.
+The supplies are enabled during probe only to identify and reset the
+device, and disabled again before the component is registered. After
+that they are owned by wm8993_set_bias_level(), which enables them on
+the OFF to STANDBY transition and disables them again in OFF.
 
-Also, when probe fails after the sensor was powered on, nothing turns
-it off.
+wm8993_i2c_remove() still calls regulator_bulk_disable() on top of
+this. With no card bound the supplies are already off, so the regulator
+core warns about unbalanced disables on every unbind. With a card bound
+and the codec in STANDBY it cuts the supplies while the component is
+still registered, and the later OFF transition, run when devres
+unregisters the component, then warns. The error path after a failed
+component registration disables them a second time in the same way.
 
-Register the power off as a devres action before the zone and the
-interrupt, so it runs after both are released, and drop the call from
-remove().
+Drop the disable from remove() and from that error path.
 
-Fixes: 1d6931556073 ("thermal: add stm32 thermal driver")
+Fixes: bfea3abb804f ("ASoC: Move WM8993 resource acquisition and device reset to bus probe")
 Signed-off-by: Arina Kharlamova <arina.kharlamova@mbzuai.ac.ae>
 ---
 Found by checks derived from the spec2patch kernel API specifications,
 with the help of an AI coding assistant (Claude); I reviewed the
 analysis and the fix.
 ---
- drivers/thermal/st/stm_thermal.c | 11 ++++++++++-
- 1 file changed, 10 insertions(+), 1 deletion(-)
+ sound/soc/codecs/wm8993.c | 8 +++-----
+ 1 file changed, 3 insertions(+), 5 deletions(-)
 
-diff --git a/drivers/thermal/st/stm_thermal.c b/drivers/thermal/st/stm_thermal.c
-index 46d1db8618e9..77e048e006cb 100644
---- a/drivers/thermal/st/stm_thermal.c
-+++ b/drivers/thermal/st/stm_thermal.c
-@@ -413,6 +413,11 @@ static int stm_thermal_sensor_off(struct stm_thermal_sensor *sensor)
- 	return 0;
- }
- 
-+static void stm_thermal_sensor_off_action(void *data)
-+{
-+	stm_thermal_sensor_off(data);
-+}
-+
- static int stm_thermal_prepare(struct stm_thermal_sensor *sensor)
- {
- 	int ret;
-@@ -529,6 +534,11 @@ static int stm_thermal_probe(struct platform_device *pdev)
- 		return ret;
+diff --git a/sound/soc/codecs/wm8993.c b/sound/soc/codecs/wm8993.c
+index fbadbb33b607..f84736bb5d26 100644
+--- a/sound/soc/codecs/wm8993.c
++++ b/sound/soc/codecs/wm8993.c
+@@ -1729,14 +1729,13 @@ static int wm8993_i2c_probe(struct i2c_client *i2c)
+ 			&soc_component_dev_wm8993, &wm8993_dai, 1);
+ 	if (ret != 0) {
+ 		dev_err(&i2c->dev, "Failed to register CODEC: %d\n", ret);
+-		goto err_irq;
++		if (i2c->irq)
++			free_irq(i2c->irq, wm8993);
++		return ret;
  	}
  
-+	ret = devm_add_action_or_reset(&pdev->dev,
-+				       stm_thermal_sensor_off_action, sensor);
-+	if (ret)
-+		return ret;
-+
- 	sensor->th_dev = devm_thermal_of_zone_register(&pdev->dev, 0,
- 						       sensor,
- 						       &stm_tz_ops);
-@@ -568,7 +578,6 @@ static void stm_thermal_remove(struct platform_device *pdev)
- {
- 	struct stm_thermal_sensor *sensor = platform_get_drvdata(pdev);
+ 	return 0;
  
--	stm_thermal_sensor_off(sensor);
- 	thermal_remove_hwmon_sysfs(sensor->th_dev);
+-err_irq:
+-	if (i2c->irq)
+-		free_irq(i2c->irq, wm8993);
+ err_enable:
+ 	regulator_bulk_disable(ARRAY_SIZE(wm8993->supplies), wm8993->supplies);
+ 	return ret;
+@@ -1748,7 +1747,6 @@ static void wm8993_i2c_remove(struct i2c_client *i2c)
+ 
+ 	if (i2c->irq)
+ 		free_irq(i2c->irq, wm8993);
+-	regulator_bulk_disable(ARRAY_SIZE(wm8993->supplies), wm8993->supplies);
  }
  
+ static const struct i2c_device_id wm8993_i2c_id[] = {
 
 ---
 base-commit: 25faec9ce61c01fb45abf812a222c5b43c3cd5c5
-change-id: 20261129-s2p-d100-f6fab194c9ce
+change-id: 20261129-s2p-d101-968b7ecb9315
 
 Best regards,
 --  
