@@ -1,110 +1,57 @@
-From: David Heidelberg <david@ixit.cz>
-Date: Mon, 30 Nov 2026 01:13:56 +0100
-Subject: [PATCH v8 9/9] arm64: dts: qcom: sdm660-xiaomi-lavender: Enable
- haptics
+From: Dickson Wu <dickson.wu@certik.com>
+Subject: [PATCH 6.1.y v2 0/2] nvme-tcp: sanitize request list handling
+Date: Mon, 30 Nov 2026 00:14:00 +0000
+Message-Id: <20261130-nvme-r2t-61v2-v2-0-bcb5d92ced96@certik.com>
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261130-qcom-pmi8998-haptics-v8-9-a64ecd72d3bb@ixit.cz>
-References: <20261130-qcom-pmi8998-haptics-v8-0-a64ecd72d3bb@ixit.cz>
-In-Reply-To: <20261130-qcom-pmi8998-haptics-v8-0-a64ecd72d3bb@ixit.cz>
-To: Dmitry Torokhov <dmitry.torokhov@gmail.com>, 
- Rob Herring <robh@kernel.org>, Krzysztof Kozlowski <krzk+dt@kernel.org>, 
- Conor Dooley <conor+dt@kernel.org>, Lee Jones <lee@kernel.org>, 
- Stephen Boyd <sboyd@kernel.org>, Bjorn Andersson <andersson@kernel.org>, 
- Konrad Dybcio <konradybcio@kernel.org>, Abel Vesa <abelvesa@kernel.org>, 
- David Heidelberg <david@ixit.cz>
-Cc: David Collins <david.collins@oss.qualcomm.com>, 
- Subbaraman Narayanamurthy <subbaraman.narayanamurthy@oss.qualcomm.com>, 
- Kamal Wadhwa <kamal.wadhwa@oss.qualcomm.com>, 
- Fenglin Wu <fenglin.wu@oss.qualcomm.com>, 
- Casey Connolly <casey@connolly.tech>, linux-arm-msm@vger.kernel.org, 
- linux-input@vger.kernel.org, devicetree@vger.kernel.org, 
- linux-kernel@vger.kernel.org, mfd@lists.linux.dev, 
- phone-devel@vger.kernel.org
+X-B4-Tracking: v=1; b=H4sIAMi/DGsC/1WNzQ7CIBCEX6XZs1u7WNH4KsYDP6vFKBhAomn67
+ oKePM6XmW9mSBwdJzh0M0QuLrngaxCrDsyk/IXR2ZpBDEISbQb05c4YRUZJReBodqPaWiWI9lA
+ 3j8hn9/r6jiB76t9w+uH01Fc2ublaUavEqKPyZmoosbc5hBs2vv77gGX5AD0B0R2mAAAA
+X-Change-ID: 20261130-nvme-r2t-61v2-4c74a5da2118
+To: stable@vger.kernel.org
+Cc: Hannes Reinecke <hare@kernel.org>, Sagi Grimberg <sagi@grimberg.me>, 
+ Christoph Hellwig <hch@lst.de>, Keith Busch <kbusch@kernel.org>, 
+ Jens Axboe <axboe@fb.com>, linux-nvme@lists.infradead.org
 X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=openpgp-sha256; l=1826; i=david@ixit.cz;
- h=from:subject:message-id; bh=/0ACrjVri3GtWcZnRonAPW3rv+LrjXMbfgqlcmRgPXo=;
- b=owEBbQKS/ZANAwAIAWACP8TTSSByAcsmYgBrDL/GEgZlpkDR8W46GZ56UKn3eyf7WYonMpnWs
- sVxybYFICOJAjMEAAEIAB0WIQTXegnP7twrvVOnBHRgAj/E00kgcgUCawy/xgAKCRBgAj/E00kg
- cjlwD/0cJ2i9/OccpbL2MNcR8/XhysGGB2jslmbYjnAiWOwCFF369d8A7G5zYVrIYVa4pEa0EVY
- Yv+meihlJqs2qPOzK8tAEvn7zwQJrECHMRjmQ+Myo+hVktefQpQRJaLB47mRkeJuF+ZjTYe7eJ5
- uQ84HkP7lk6Lte+248liHC10x14lHfUlYJ/MoxBNhdhuBx+dms+00NMdGOkLjcaSjCeOCscHnFT
- Tg3lkc2xHCFu8/EGhC5VdmO2Ow0yucBh7t+lFatE2YDN5AyZk6Uw0XQgCu4uJEKi23RCFFl3R2L
- tPpprnLrDAgwTF0B8x/ZYc1zPIDyrZZja/jqB13pns65kibRhF6bVZTCvCf2HnIBcFEGcszMpSM
- Uvnt5CutauJabrSqJGi4+HlWn1PUdYnTT6WfNF1E6Xf+jHHh/r/o/GbcQbFSXYBShOvuTZhWkq0
- 8yOy1CM/19u+2RZMuYblmMDLJOMWQC6NA2H607W8MupmZMi26GHoemS/b3ZQ42ig0lLRYbH/OTb
- aKTm+Atcav6rN56dhlqBXLcIEQmen8Ch3f901BGm2E7Go+D+BzbvfzD0NNifLhiDduzhu+dAqYW
- /R4O1wakNCy7clVnsZXH9h0yyDnxmXRnntJLIh/QebfQ5vH3wMj8dcOzcvX//gofJFqlz69+SAU
- +t+z4y9qbtvVjQA==
-X-Developer-Key: i=david@ixit.cz; a=openpgp;
- fpr=D77A09CFEEDC2BBD53A7047460023FC4D3492072
-X-Endpoint-Received: by B4 Relay for david@ixit.cz/default with auth_id=355
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1795997640; l=1108;
+ i=dickson.wu@certik.com; s=dickson-b4; h=from:subject:message-id;
+ bh=HCJlug75gBOep6bH5yTTHWPHwLvqCnMVv1lWcHCmX3M=;
+ b=ZOikphyCev+ryv4H8/hzdNRuqHTICQ1hSS0fnwmI6+Vi6vX0DkCK6MFdasDjzJeAyVCwBSryv
+ VyK99lyo6cXDQnUS0z/C6XlmZEDbdJ3b7CNLB++2vfcarq3AWgPz4Qt
+X-Developer-Key: i=dickson.wu@certik.com; a=ed25519;
+ pk=fxH7FS4FdojeJSGLJzgKdfO51Rvr4EW30yinj2mc1vg=
+X-Endpoint-Received: by B4 Relay for dickson.wu@certik.com/dickson-b4 with auth_id=1647
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-The Xiaomi Redmi Note 7 (lavender) uses an ERM vibrator driven by the
-PM660 haptics module with up to 3132 mV (the vendor's 3200 mV rounded
-down to the 116 mV step of VMAX) in direct mode and a 6665 us sample play
-rate (the vendor's 6667 us rounded down to the 5 us step of RATE_CFG).
+This 6.1.y series replaces v1 at
+<20261128-nvme-r2t-61-v1-1-2c1875964e5c@certik.com> per Sasha Levin.
+v1 open-coded the llist node helpers; this version backports the llist
+prerequisite first and then applies the NVMe/TCP fix in the same form
+6.6.y carries, so 6.1.y matches 6.6.y.
 
-The downstream lavender-base.dtsi also sets qcom,lra-resonance-sig-shape,
-which the vendor qti-haptics driver ignores for ERM actuators.
+Changes in v2:
+ - Add the llist helper prerequisite as patch 1/2 ("llist: add
+   interface to check if a node is on a list.") instead of open-coding
+   init_llist_node() and llist_on_list().
+ - Apply the NVMe/TCP fix with only the 6.1.y three-argument
+   nvme_tcp_queue_request() context difference, matching 6.6.y.
 
-Signed-off-by: David Heidelberg <david@ixit.cz>
 ---
- arch/arm64/boot/dts/qcom/sdm660-xiaomi-lavender.dts | 11 +++++++++++
- 1 file changed, 11 insertions(+)
+Hannes Reinecke (1):
+      nvme-tcp: sanitize request list handling
 
-diff --git a/arch/arm64/boot/dts/qcom/sdm660-xiaomi-lavender.dts b/arch/arm64/boot/dts/qcom/sdm660-xiaomi-lavender.dts
-index a9926ad6c6f9f..81d1289c98642 100644
---- a/arch/arm64/boot/dts/qcom/sdm660-xiaomi-lavender.dts
-+++ b/arch/arm64/boot/dts/qcom/sdm660-xiaomi-lavender.dts
-@@ -6,16 +6,17 @@
- 
- /dts-v1/;
- 
- #include "sdm660.dtsi"
- #include "pm660.dtsi"
- #include "pm660l.dtsi"
- #include <dt-bindings/input/input.h>
- #include <dt-bindings/input/gpio-keys.h>
-+#include <dt-bindings/input/qcom,haptics.h>
- 
- / {
- 	model = "Xiaomi Redmi Note 7";
- 	compatible = "xiaomi,lavender", "qcom,sdm660";
- 	chassis-type = "handset";
- 
- 	aliases {
- 		serial0 = &blsp1_uart2;
-@@ -88,16 +89,26 @@ extcon_usb: extcon-usb {
- 		id-gpios = <&tlmm 58 GPIO_ACTIVE_HIGH>;
- 	};
- };
- 
- &blsp1_uart2 {
- 	status = "okay";
- };
- 
-+&pm660_haptics {
-+	qcom,actuator-type = <QCOM_HAPTICS_ACTUATOR_ERM>;
-+	qcom,vmax-microvolt = <3132000>;
-+	qcom,play-mode = <QCOM_HAPTICS_PLAY_MODE_DIRECT>;
-+	qcom,play-rate-us = <6665>;
-+	qcom,brake-pattern = <0x3 0x3 0x0 0x0>;
-+
-+	status = "okay";
-+};
-+
- &pon_pwrkey {
- 	status = "okay";
- };
- 
- &pon_resin {
- 	status = "okay";
- 
- 	linux,code = <KEY_VOLUMEDOWN>;
+NeilBrown (1):
+      llist: add interface to check if a node is on a list.
 
--- 
-2.55.0
+ drivers/nvme/host/tcp.c | 15 ++++++++++++++-
+ include/linux/llist.h   | 42 ++++++++++++++++++++++++++++++++++++++++++
+ 2 files changed, 56 insertions(+), 1 deletion(-)
+---
+base-commit: 1ca1436ccc68275d0b43b6a730b3940fcc46b7c2
+change-id: 20261130-nvme-r2t-61v2-4c74a5da2118
+
+Best regards,
+--  
+Dickson Wu <dickson.wu@certik.com>
 
