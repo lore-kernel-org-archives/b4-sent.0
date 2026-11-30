@@ -1,105 +1,146 @@
-From: Arun Iyengar <aiyengar1990@gmail.com>
-Date: Mon, 30 Nov 2026 21:53:06 +0000
-Subject: [PATCH v3 5/5] media: verisilicon: Set the bit depth again when
- its control is rewritten
+From: Arijit Desai <arijit.desai@crusoe.ai>
+Date: Mon, 30 Nov 2026 21:53:45 +0000
+Subject: [PATCH] mm/damon/reclaim: use age_ms filter for min_age
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261130-hantro-fixes-v3-5-5324f239c22e@gmail.com>
-References: <20261130-hantro-fixes-v3-0-5324f239c22e@gmail.com>
-In-Reply-To: <20261130-hantro-fixes-v3-0-5324f239c22e@gmail.com>
-To: Nicolas Dufresne <nicolas.dufresne@collabora.com>, 
- Benjamin Gaignard <benjamin.gaignard@collabora.com>, 
- Philipp Zabel <p.zabel@pengutronix.de>, 
- Mauro Carvalho Chehab <mchehab@kernel.org>, 
- Andrzej Pietrasiewicz <andrzej.p@collabora.com>, 
- Hans Verkuil <hverkuil@kernel.org>, 
- Jernej Skrabec <jernej.skrabec@gmail.com>, 
- Ezequiel Garcia <ezequiel@vanguardiasur.com.ar>
-Cc: linux-media@vger.kernel.org, linux-rockchip@lists.infradead.org, 
- linux-kernel@vger.kernel.org, stable@vger.kernel.org, 
- Arun Iyengar <aiyengar1990@gmail.com>
-X-Mailer: b4 0.15.2
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1796075583; l=2675;
- i=aiyengar1990@gmail.com; s=20261110; h=from:subject:message-id;
- bh=dPg4/hvuI49+W5jQ2fjJk+Bp4SwXHgVxIlOJ6mbe0t4=;
- b=CRqlnlH1Vz0G5qSXHFzJhrC09vFXnWfYipydzcM9Ill3hgtczUidF5qV7cxknXZSy/HZ0WX33
- cQMso3GvMXTDoCMabldnvDTvAN25iabHMOKagY3DiSNuXDesgCKXeJd
-X-Developer-Key: i=aiyengar1990@gmail.com; a=ed25519;
- pk=zXpRgUTrhaFe6jLyPqbBy3ccfkj04w0g2690Wv3mg+0=
-X-Endpoint-Received: by B4 Relay for aiyengar1990@gmail.com/20261110 with auth_id=1480
+Message-Id: <20261130-damon-reclaim-age-ms-v1-1-595659163211@crusoe.ai>
+X-B4-Tracking: v=1; b=H4sIAGjwDWsC/yXMywqDQAyF4VeRrBvIWKzYVyldzCVqxBnLpC2C+
+ O6O7fKDc/4NlLOwwr3aIPNXVJZUYC4V+NGmgVFCMdRU34y5EgYbl4SZ/Wwloi2DqEjUdn3jHVM
+ wUK6vzL2sv+zj+bd+3MT+fbZg3w9H9zgxeAAAAA==
+X-Change-ID: 20261130-damon-reclaim-age-ms-0079f5cbe0d1
+To: SJ Park <sj@kernel.org>, Andrew Morton <akpm@linux-foundation.org>
+Cc: damon@lists.linux.dev, linux-mm@kvack.org, 
+ Arijit Desai <arijit.desai@crusoe.ai>
+X-Mailer: b4 0.16.0
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1796075649; l=5093;
+ i=arijit.desai@crusoe.ai; s=20261130; h=from:subject:message-id;
+ bh=LdF+QuirIhJzIn3yy0UgtjQsetGFQ6EAujPWgFqD3GY=;
+ b=LHhd6xA1kS4LmVCRmqnqABInyQJalxWWuiJPWOY4dBFAQubnW6yWX44zvW3Q53iaD9Yk7WuRD
+ O8/6X8KlEVKBSQN73b8OS3Fe1XKb37zWuutxVzllkENuq6psh9FyAsq
+X-Developer-Key: i=arijit.desai@crusoe.ai; a=ed25519;
+ pk=fhZ7RksdC2CoJKc9JE6T3wo7VKQBq4PybPWqWa0K248=
+X-Endpoint-Received: by B4 Relay for arijit.desai@crusoe.ai/20261130 with auth_id=1704
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-S_FMT on OUTPUT resets the CAPTURE format to 8 bits, but rewriting an
-unchanged 10-bit HEVC SPS, VP9 frame or AV1 sequence control skips
-s_ctrl, so the format stays 8-bit. Mark these controls EXECUTE_ON_WRITE;
-every write of them then also sends a V4L2_EVENT_CTRL value change.
+DAMON_RECLAIM converts its min_age parameter (in microseconds) into
+DAMOS min_age_region, which is in aggregation intervals, once when the
+parameters are applied.  When autotune_monitoring_intervals is enabled,
+the conversion uses the initial 100 ms aggregation interval, but the
+auto-tuning soon grows the interval.  The region age threshold therefore
+stays at the same number of aggregation intervals while each interval
+becomes much longer.  For the default min_age of 120 seconds, the
+threshold becomes 1,200 aggregation intervals, which is about 2.5 hours
+once the aggregation interval grows to about 7.5 seconds.  As a result,
+DAMON_RECLAIM reclaims almost nothing in that setup.
 
-Fixes: 3c32d94c9c52 ("media: verisilicon: Do not change context bit depth before validating the format")
-Cc: stable@vger.kernel.org
-Signed-off-by: Arun Iyengar <aiyengar1990@gmail.com>
+Use a DAMOS_FILTER_TYPE_AGE_MS filter that rejects regions younger than
+min_age instead, and set min_age_region to zero.  The filter compares
+the region age converted with the current aggregation interval, so it
+stays correct while the intervals change.  For fixed intervals, the
+behavior is unchanged.  Regions rejected by the filter are not charged
+to the quota and do not count as tried regions.
+
+Keep accepting any min_age, as before.  If min_age is smaller than a
+millisecond, add no filter, so every region is old enough.
+
+Tested on a 16 vCPU / 62 GiB VM with a cold anonymous buffer plus 1 GiB
+of hot anonymous memory, autotune_monitoring_intervals=Y, min_age=120 s
+and watermarks forced active:
+
+  kernel     cold buffer  10 min result
+  unpatched  8 GiB        no region tried, nothing paged out
+  unpatched  48 GiB       no region tried, nothing paged out
+  patched    48 GiB       nothing paged out before 181 s, then
+                          steady pageout (~1 GiB swapped out by
+                          600 s, limited by the time quota)
+
+The same age_ms filter based min_age was also tested with a DAMOS
+pageout scheme set up via the DAMON sysfs interface, on a vLLM CPU
+inference workload (3B model, 32 concurrent users, intervals
+auto-tuning, min_age 120 s, 4 runs per setup).  Compared to no DAMON,
+it reduced the vLLM worker's resident memory by about 1.8 GiB (of
+18.4 GiB), at a cost of 0.2% output throughput and 0.3% inter-token
+latency.  With the classic LRU instead of MGLRU, it reduced 1.55 GiB at
+0.1% throughput and 0.1% latency cost.  The same scheme with min_age
+converted to aggregation intervals once, as DAMON_RECLAIM does now,
+reduced only 0.06 GiB.
+
+The DAMON kunit tests pass.
+
+An AI coding assistant (Claude Code) helped write this patch and the
+changelog, and ran the tests above.  I reviewed the change and the
+test results.
+
+Link: https://lore.kernel.org/20261121015324.83753-1-sj@kernel.org
+Signed-off-by: Arijit Desai <arijit.desai@crusoe.ai>
 ---
- drivers/media/platform/verisilicon/hantro_drv.c | 11 +++++++++--
- 1 file changed, 9 insertions(+), 2 deletions(-)
+ mm/damon/reclaim.c | 25 +++++++++++++++++++++----
+ 1 file changed, 21 insertions(+), 4 deletions(-)
 
-diff --git a/drivers/media/platform/verisilicon/hantro_drv.c b/drivers/media/platform/verisilicon/hantro_drv.c
-index 5c962847fdf5..aaafe13585a5 100644
---- a/drivers/media/platform/verisilicon/hantro_drv.c
-+++ b/drivers/media/platform/verisilicon/hantro_drv.c
-@@ -564,6 +564,7 @@ static const struct hantro_ctrl controls[] = {
- 		.cfg = {
- 			.id = V4L2_CID_STATELESS_HEVC_SPS,
- 			.ops = &hantro_hevc_ctrl_ops,
-+			.flags = V4L2_CTRL_FLAG_EXECUTE_ON_WRITE,
- 		},
- 	}, {
- 		.codec = HANTRO_HEVC_DECODER,
-@@ -585,6 +586,7 @@ static const struct hantro_ctrl controls[] = {
- 		.cfg = {
- 			.id = V4L2_CID_STATELESS_VP9_FRAME,
- 			.ops = &hantro_vp9_ctrl_ops,
-+			.flags = V4L2_CTRL_FLAG_EXECUTE_ON_WRITE,
- 		},
- 	}, {
- 		.codec = HANTRO_VP9_DECODER,
-@@ -607,6 +609,7 @@ static const struct hantro_ctrl controls[] = {
- 		.cfg = {
- 			.id = V4L2_CID_STATELESS_AV1_SEQUENCE,
- 			.ops = &hantro_av1_ctrl_ops,
-+			.flags = V4L2_CTRL_FLAG_EXECUTE_ON_WRITE,
- 		},
- 	}, {
- 		.codec = HANTRO_AV1_DECODER,
-@@ -621,6 +624,7 @@ static int hantro_ctrls_setup(struct hantro_dev *vpu,
- 			      int allowed_codecs)
+diff --git a/mm/damon/reclaim.c b/mm/damon/reclaim.c
+index a84cea070..f46822656 100644
+--- a/mm/damon/reclaim.c
++++ b/mm/damon/reclaim.c
+@@ -164,7 +164,7 @@ DEFINE_DAMON_MODULES_DAMOS_STATS_PARAMS(damon_reclaim_stat,
+ static struct damon_ctx *ctx;
+ static struct damon_target *target;
+ 
+-static struct damos *damon_reclaim_new_scheme(unsigned long aggr_interval)
++static struct damos *damon_reclaim_new_scheme(void)
  {
- 	int i, num_ctrls = ARRAY_SIZE(controls);
-+	struct v4l2_ctrl *ctrl;
+ 	struct damos_access_pattern pattern = {
+ 		/* Find regions having PAGE_SIZE or larger size */
+@@ -173,8 +173,8 @@ static struct damos *damon_reclaim_new_scheme(unsigned long aggr_interval)
+ 		/* and not accessed at all */
+ 		.min_nr_accesses = 0,
+ 		.max_nr_accesses = 0,
+-		/* for min_age or more micro-seconds */
+-		.min_age_region = min_age / aggr_interval,
++		/* min_age is applied via a DAMOS_FILTER_TYPE_AGE_MS filter */
++		.min_age_region = 0,
+ 		.max_age_region = UINT_MAX,
+ 	};
  
- 	v4l2_ctrl_handler_init(&ctx->ctrl_handler, num_ctrls);
+@@ -227,7 +227,7 @@ static int damon_reclaim_apply_parameters(void)
+ 		goto out;
  
-@@ -628,8 +632,8 @@ static int hantro_ctrls_setup(struct hantro_dev *vpu,
- 		if (!(allowed_codecs & controls[i].codec))
- 			continue;
- 
--		v4l2_ctrl_new_custom(&ctx->ctrl_handler,
--				     &controls[i].cfg, NULL);
-+		ctrl = v4l2_ctrl_new_custom(&ctx->ctrl_handler,
-+					    &controls[i].cfg, NULL);
- 		if (ctx->ctrl_handler.error) {
- 			vpu_err("Adding control (%d) failed %d\n",
- 				controls[i].cfg.id,
-@@ -637,6 +641,9 @@ static int hantro_ctrls_setup(struct hantro_dev *vpu,
- 			v4l2_ctrl_handler_free(&ctx->ctrl_handler);
- 			return ctx->ctrl_handler.error;
- 		}
-+
-+		/* v4l2_ctrl_new_custom() drops cfg.flags of standard controls. */
-+		ctrl->flags |= controls[i].cfg.flags & V4L2_CTRL_FLAG_EXECUTE_ON_WRITE;
+ 	err = -ENOMEM;
+-	scheme = damon_reclaim_new_scheme(attrs.aggr_interval);
++	scheme = damon_reclaim_new_scheme();
+ 	if (!scheme)
+ 		goto out;
+ 	damon_set_schemes(param_ctx, &scheme, 1);
+@@ -249,6 +249,23 @@ static int damon_reclaim_apply_parameters(void)
+ 		damos_add_quota_goal(&scheme->quota, goal);
  	}
- 	return v4l2_ctrl_handler_setup(&ctx->ctrl_handler);
- }
+ 
++	/*
++	 * Reject regions younger than min_age.  Use an age_ms filter rather
++	 * than min_age_region, because the latter is in aggregation intervals
++	 * and becomes wrong once intervals auto-tuning changes the aggregation
++	 * interval.  Keep the old behavior of accepting any min_age; values
++	 * smaller than a millisecond make every region old enough.
++	 */
++	if (min_age >= USEC_PER_MSEC) {
++		filter = damos_new_filter(DAMOS_FILTER_TYPE_AGE_MS, true,
++				false);
++		if (!filter)
++			goto out;
++		filter->range_min = 0;
++		filter->range_max = min_age / USEC_PER_MSEC - 1;
++		damos_add_filter(scheme, filter);
++	}
++
+ 	if (skip_anon) {
+ 		filter = damos_new_filter(DAMOS_FILTER_TYPE_ANON, true, false);
+ 		if (!filter)
 
--- 
-2.55.0
+---
+base-commit: 7d1a16abe4cc5dccd21e3d6262e44433a5885d27
+change-id: 20261130-damon-reclaim-age-ms-0079f5cbe0d1
+
+Best regards,
+--  
+Arijit Desai <arijit.desai@crusoe.ai>
 
