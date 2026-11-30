@@ -1,147 +1,223 @@
-From: Christopher Griffin <christophergriffin05@gmail.com>
-Date: Sun, 29 Nov 2026 18:49:03 -0600
-Subject: [PATCH ath-next v2] wifi: ath12k: don't zero the 6 GHz TX power on
- a vdev restart
+From: Dickson Wu <dickson.wu@certik.com>
+Date: Mon, 30 Nov 2026 01:12:54 +0000
+Subject: [PATCH 6.12.y v2] block: Remove queue freezing from several sysfs
+ store callbacks
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261129-ath12k-6ghz-tpc-vdev-restart-v2-1-069877cfc1c2@gmail.com>
-X-B4-Tracking: v=1; b=H4sIAP7HDGsC/42OzQ6CMBCEX4Xs2TVsgUI8+R6GQykLVOUnbW1Qw
- rsL+AIeJzPzzSzg2Bp2cIkWsByMM+OwCXGKQHdqaBlNvWkQsZBElKLyHYkHyrb7oJ80hpoDWnZ
- eWY9NVpFMm4SSSsKGmCw3Zj7wN9iaOPDsofw57lXdWfudvmc74/xo38eTQEfjv9FASJjJIla1K
- nKd5Ne2V+Z51mMP5bquX9r+6OfkAAAA
-X-Change-ID: 20261114-ath12k-6ghz-tpc-vdev-restart-f5b164f313b6
-To: Jeff Johnson <jjohnson@kernel.org>
-Cc: Baochen Qiang <baochen.qiang@oss.qualcomm.com>, 
- Vasanthakumar Thiagarajan <vasanthakumar.thiagarajan@oss.qualcomm.com>, 
- Jeff Johnson <jeff.johnson@oss.qualcomm.com>, 
- linux-wireless@vger.kernel.org, ath12k@lists.infradead.org, 
- linux-kernel@vger.kernel.org, 
- Christopher Griffin <christophergriffin05@gmail.com>
+Message-Id: <20261130-blk-612v2-v2-1-135ec32566d4@certik.com>
+X-B4-Tracking: v=1; b=H4sIAJbNDGsC/z2NywrCMBBFf6XM2tTOVAL1V8RFHqONlkQytSil/
+ 26i4PIcLueuIJwDCxybFTIvQUKKBWjXgBtNvLIKvjBQRxqx75Sd7kojLaRcjwN2B28dDVD2j8y
+ X8Pq2TqBbpPYN55+Xp72xm2uoLq0RVjab6MaqhKOfU5pU9fv/AWzbB8tjNqSfAAAA
+X-Change-ID: 20261130-blk-612v2-c319104dbc29
+To: stable@vger.kernel.org
+Cc: Bart Van Assche <bvanassche@acm.org>, Jens Axboe <axboe@kernel.dk>, 
+ Nilay Shroff <nilay@linux.ibm.com>, Christoph Hellwig <hch@lst.de>, 
+ Ming Lei <ming.lei@redhat.com>, linux-block@vger.kernel.org
 X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1795999742; l=4871;
- i=christophergriffin05@gmail.com; s=20261024; h=from:subject:message-id;
- bh=LyQPAg0F477UjivX2GOeSfg18eYALXp9kJbKY7d18c8=;
- b=Hv6EzhXX6syS2Hg7llru7r3q7ZIJEylgbdZhcFtnf1MGTzkZvnaVPi2U3vpbMmXFpol6lf8ev
- EtAgShD8T6nAi0pMX6JugaUS9NlwuvWAcvnUHdIAaTsMV/3xjTmtqQ7
-X-Developer-Key: i=christophergriffin05@gmail.com; a=ed25519;
- pk=oa9tkTNpiGoFWdGvpDHXLSobApmsh9BfrJRJrRJAvWA=
-X-Endpoint-Received: by B4 Relay for christophergriffin05@gmail.com/20261024 with auth_id=1309
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1796001174; l=6466;
+ i=dickson.wu@certik.com; s=dickson-b4; h=from:subject:message-id;
+ bh=0uUI/TgG1V6pRUJIgE2zgE4ErkCI47t2Z1aF01VpxCE=;
+ b=8QGi7JXvSmLYPPDoarWlP385l5t97qyEaGFa8WR2oteNJjqDP7e1+uJFfH1IfXbXBEYHaXefU
+ SuIcTm7fso/Dj/B4BKq+zPfRv5SRvuxYvzVQ1yU1xW68xKZvl+fu/U2
+X-Developer-Key: i=dickson.wu@certik.com; a=ed25519;
+ pk=fxH7FS4FdojeJSGLJzgKdfO51Rvr4EW30yinj2mc1vg=
+X-Endpoint-Received: by B4 Relay for dickson.wu@certik.com/dickson-b4 with auth_id=1647
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-ath12k_mac_fill_reg_tpc_info() takes a non-zero
-reg_tpc_info.num_pwr_levels to mean that a TPE element was parsed, and
-then limits every power level by reg_tpc_info.tpe[]. But it also stores
-the number of levels it filled in that same field.
+From: Bart Van Assche <bvanassche@acm.org>
 
-An AP vdev never parses a TPE element. Its first vdev start finds the
-field zero and fills the levels from the regulatory rules; every later
-start or restart of the vdev, such as a channel switch, finds the count
-of the last fill there, takes the "TPE received" branch with the level
-count of the old width, and limits every level by tpe[], which is all
-zeroes. WMI_VDEV_SET_TPC_POWER_CMDID then carries a limit of 0 dBm, and
-the AP transmits at that until the interface is removed and added
-again. A station whose AP sent no TPE element for its power type goes
-the same way on its next vdev start.
+commit 935a20d1bebf6236076785fac3ff81e3931834e9 upstream.
 
-On a 6 GHz AP, after a channel switch from channel 149 to 165 at
-80 MHz, or one that only changes the width (80 to 320 MHz, or back),
-iw reports "txpower 0.00 dBm", tpc_stats shows "power limit-0" where it
-showed 48 before the switch, and a station next to the AP hears it
-15 dB lower.
+Freezing the request queue from inside sysfs store callbacks may cause a
+deadlock in combination with the dm-multipath driver and the
+queue_if_no_path option. Additionally, freezing the request queue slows
+down system boot on systems where sysfs attributes are set synchronously.
 
-Keep whether a TPE element was parsed in a flag of its own, set by
-ath12k_mac_parse_tx_pwr_env(), and test that instead. With the change
-the power is the same before and after seven channel switches, three of
-them width changes.
+Fix this by removing the blk_mq_freeze_queue() / blk_mq_unfreeze_queue()
+calls from the store callbacks that do not strictly need these callbacks.
+Add the __data_racy annotation to request_queue.rq_timeout to suppress
+KCSAN data race reports about the rq_timeout reads.
 
-The change and this message were written with Claude, an AI coding
-assistant.
+This patch may cause a small delay in applying the new settings.
 
-Tested-on: QCN9274 hw2.0 PCI WLAN.WBE.1.4.1-00199-QCAHKSWPL_SILICONZ-1
+For all the attributes affected by this patch, I/O will complete
+correctly whether the old or the new value of the attribute is used.
 
-Fixes: aeda163bb0c7 ("wifi: ath12k: fill parameters for vdev set TPC power WMI command")
-Fixes: a44958c83e52 ("wifi: ath12k: Send WMI_VDEV_SET_TPC_POWER_CMD for AP vdev")
-Signed-off-by: Christopher Griffin <christophergriffin05@gmail.com>
----
-Found on an Arista C-460 (IPQ9574 with three QCN9274 hw2.0) running
-OpenWrt: its 6 GHz AP went to 0 dBm after every channel switch, and
-stayed there until the interface was taken down and brought up again.
-The cause was found by reading the code.
+This patch affects the following sysfs attributes:
+* io_poll_delay
+* io_timeout
+* nomerges
+* read_ahead_kb
+* rq_affinity
 
-Tested on that board with Linux 6.18 and ath12k from backports 7.2,
-carrying the same change: without it four of four channel switches
-left "txpower 0.00 dBm"; with it seven of seven kept the power. The
-code in ath-next is the same there. On ath-next the patch is
-compile-tested only.
+Here is an example of a deadlock triggered by running test srp/002
+if this patch is not applied:
+
+task:multipathd
+Call Trace:
+ <TASK>
+ __schedule+0x8c1/0x1bf0
+ schedule+0xdd/0x270
+ schedule_preempt_disabled+0x1c/0x30
+ __mutex_lock+0xb89/0x1650
+ mutex_lock_nested+0x1f/0x30
+ dm_table_set_restrictions+0x823/0xdf0
+ __bind+0x166/0x590
+ dm_swap_table+0x2a7/0x490
+ do_resume+0x1b1/0x610
+ dev_suspend+0x55/0x1a0
+ ctl_ioctl+0x3a5/0x7e0
+ dm_ctl_ioctl+0x12/0x20
+ __x64_sys_ioctl+0x127/0x1a0
+ x64_sys_call+0xe2b/0x17d0
+ do_syscall_64+0x96/0x3a0
+ entry_SYSCALL_64_after_hwframe+0x4b/0x53
+ </TASK>
+task:(udev-worker)
+Call Trace:
+ <TASK>
+ __schedule+0x8c1/0x1bf0
+ schedule+0xdd/0x270
+ blk_mq_freeze_queue_wait+0xf2/0x140
+ blk_mq_freeze_queue_nomemsave+0x23/0x30
+ queue_ra_store+0x14e/0x290
+ queue_attr_store+0x23e/0x2c0
+ sysfs_kf_write+0xde/0x140
+ kernfs_fop_write_iter+0x3b2/0x630
+ vfs_write+0x4fd/0x1390
+ ksys_write+0xfd/0x230
+ __x64_sys_write+0x76/0xc0
+ x64_sys_call+0x276/0x17d0
+ do_syscall_64+0x96/0x3a0
+ entry_SYSCALL_64_after_hwframe+0x4b/0x53
+ </TASK>
+
+Cc: Christoph Hellwig <hch@lst.de>
+Cc: Ming Lei <ming.lei@redhat.com>
+Cc: Nilay Shroff <nilay@linux.ibm.com>
+Cc: Martin Wilck <mwilck@suse.com>
+Cc: Benjamin Marzinski <bmarzins@redhat.com>
+Cc: stable@vger.kernel.org
+Fixes: af2814149883 ("block: freeze the queue in queue_attr_store")
+Signed-off-by: Bart Van Assche <bvanassche@acm.org>
+Reviewed-by: Nilay Shroff <nilay@linux.ibm.com>
+Signed-off-by: Jens Axboe <axboe@kernel.dk>
+[ adapted to 6.12.y: skip the freeze in queue_attr_store() instead ]
+Signed-off-by: Dickson Wu <dickson.wu@certik.com>
 ---
 Changes in v2:
-- No code change. Rebased on ath-next 18d0bedbb5f0, which still has the
-  fault.
-- Name the target tree (ath-next) in the subject.
-- Cc Vasanthakumar Thiagarajan.
-- Link to v1: https://patch.msgid.link/20261114-ath12k-6ghz-tpc-vdev-restart-v1-1-5680ada87c37@gmail.com
----
- drivers/net/wireless/ath/ath12k/mac.c | 5 ++++-
- drivers/net/wireless/ath/ath12k/mac.h | 2 ++
- 2 files changed, 6 insertions(+), 1 deletion(-)
+ - Rebased onto the current 6.12 stable queue per Sasha Levin's
+   request: the queue_io_timeout_show() hunk now sits on top of the
+   queued sysfs_emit() conversion and only adds READ_ONCE().
 
-diff --git a/drivers/net/wireless/ath/ath12k/mac.c b/drivers/net/wireless/ath/ath12k/mac.c
-index a247dcf387def..201ced1afb6d4 100644
---- a/drivers/net/wireless/ath/ath12k/mac.c
-+++ b/drivers/net/wireless/ath/ath12k/mac.c
-@@ -12138,7 +12138,7 @@ void ath12k_mac_fill_reg_tpc_info(struct ath12k *ar,
- 	start_freq = ath12k_mac_get_6ghz_start_frequency(&ctx->def);
- 	pwr_reduction = bss_conf->pwr_reduction;
+Tested on 6.12.119 plus the full 6.12 queue and staging series: the
+patch applies cleanly; allmodconfig W=1 builds of blk-sysfs.o and
+blk-settings.o on base and patched, no warnings; the patched kernel
+boots under KVM and passes 24 sysfs checks during NVMe I/O, including
+io_timeout, nomerges, rq_affinity and read_ahead_kb.
+
+The backport and the test runs were prepared with AI coding tools
+(OpenAI Codex agents, with review by Claude). I went over the result
+before signing off.
+---
+ block/blk-settings.c   |  2 +-
+ block/blk-sysfs.c      | 26 ++++++++++++++++++++++++--
+ include/linux/blkdev.h |  2 +-
+ 3 files changed, 26 insertions(+), 4 deletions(-)
+
+diff --git a/block/blk-settings.c b/block/blk-settings.c
+index d72a283401c3..1a173d443750 100644
+--- a/block/blk-settings.c
++++ b/block/blk-settings.c
+@@ -21,7 +21,7 @@
  
--	if (arvif->reg_tpc_info.num_pwr_levels) {
-+	if (reg_tpc_info->tpe_present) {
- 		is_tpe_present = true;
- 		num_pwr_levels = arvif->reg_tpc_info.num_pwr_levels;
- 	} else {
-@@ -12327,6 +12327,7 @@ static void ath12k_mac_parse_tx_pwr_env(struct ath12k *ar,
- 		ath12k_warn(ab,
- 			    "no transmit power envelope match client power type %d\n",
- 			    client_type);
-+		tpc_info->tpe_present = false;
- 		return;
- 	}
+ void blk_queue_rq_timeout(struct request_queue *q, unsigned int timeout)
+ {
+-	q->rq_timeout = timeout;
++	WRITE_ONCE(q->rq_timeout, timeout);
+ }
+ EXPORT_SYMBOL_GPL(blk_queue_rq_timeout);
  
-@@ -12366,6 +12367,8 @@ static void ath12k_mac_parse_tx_pwr_env(struct ath12k *ar,
- 				   i, tpc_info->tpe[i]);
- 		}
- 	}
-+
-+	tpc_info->tpe_present = tpc_info->num_pwr_levels > 0;
+diff --git a/block/blk-sysfs.c b/block/blk-sysfs.c
+index f21de1898ff1..94c9e94468ef 100644
+--- a/block/blk-sysfs.c
++++ b/block/blk-sysfs.c
+@@ -88,11 +88,22 @@ queue_ra_store(struct gendisk *disk, const char *page, size_t count)
+ {
+ 	unsigned long ra_kb;
+ 	ssize_t ret;
++	struct request_queue *q = disk->queue;
+ 
+ 	ret = queue_var_store(&ra_kb, page, count);
+ 	if (ret < 0)
+ 		return ret;
+-	disk->bdi->ra_pages = ra_kb >> (PAGE_SHIFT - 10);
++	/*
++	 * The ->ra_pages change below is protected by ->limits_lock because it
++	 * is usually calculated from the queue limits by
++	 * queue_limits_commit_update().
++	 *
++	 * bdi->ra_pages reads are not serialized against bdi->ra_pages writes.
++	 * Use WRITE_ONCE() to write bdi->ra_pages once.
++	 */
++	mutex_lock(&q->limits_lock);
++	WRITE_ONCE(disk->bdi->ra_pages, ra_kb >> (PAGE_SHIFT - 10));
++	mutex_unlock(&q->limits_lock);
+ 	return ret;
  }
  
- int
-diff --git a/drivers/net/wireless/ath/ath12k/mac.h b/drivers/net/wireless/ath/ath12k/mac.h
-index 61c2ec8865a39..1da758837c7b1 100644
---- a/drivers/net/wireless/ath/ath12k/mac.h
-+++ b/drivers/net/wireless/ath/ath12k/mac.h
-@@ -119,6 +119,7 @@ struct ath12k_chan_power_info {
- /**
-  * struct ath12k_reg_tpc_power_info - regulatory TPC power info
-  * @is_psd_power: is PSD power or not
-+ * @tpe_present: @num_pwr_levels and @tpe are from a parsed TPE element
-  * @eirp_power: Maximum EIRP power (dBm), valid only if power is PSD
-  * @ap_power_type: type of power (SP/LPI/VLP)
-  * @num_pwr_levels: number of power levels
-@@ -129,6 +130,7 @@ struct ath12k_chan_power_info {
-  */
- struct ath12k_reg_tpc_power_info {
- 	bool is_psd_power;
-+	bool tpe_present;
- 	u8 eirp_power;
- 	enum wmi_reg_6g_ap_type ap_power_type;
- 	u8 num_pwr_levels;
+@@ -342,7 +353,8 @@ static ssize_t queue_poll_store(struct gendisk *disk, const char *page,
+ 
+ static ssize_t queue_io_timeout_show(struct gendisk *disk, char *page)
+ {
+-	return sysfs_emit(page, "%u\n", jiffies_to_msecs(disk->queue->rq_timeout));
++	return sysfs_emit(page, "%u\n",
++			jiffies_to_msecs(READ_ONCE(disk->queue->rq_timeout)));
+ }
+ 
+ static ssize_t queue_io_timeout_store(struct gendisk *disk, const char *page,
+@@ -701,11 +713,21 @@ queue_attr_store(struct kobject *kobj, struct attribute *attr,
+ 	}
+ 
+ 	mutex_lock(&q->sysfs_lock);
++	if (entry == &queue_ra_entry || entry == &queue_nomerges_entry ||
++	    entry == &queue_rq_affinity_entry || entry == &queue_poll_entry ||
++	    entry == &queue_poll_delay_entry || entry == &queue_io_timeout_entry) {
++		noio_flag = memalloc_noio_save();
++		res = entry->store(disk, page, length);
++		memalloc_noio_restore(noio_flag);
++		goto unlock;
++	}
++
+ 	blk_mq_freeze_queue(q);
+ 	noio_flag = memalloc_noio_save();
+ 	res = entry->store(disk, page, length);
+ 	memalloc_noio_restore(noio_flag);
+ 	blk_mq_unfreeze_queue(q);
++unlock:
+ 	mutex_unlock(&q->sysfs_lock);
+ 	return res;
+ }
+diff --git a/include/linux/blkdev.h b/include/linux/blkdev.h
+index 33f5b16c0fd9..eb60179e3b36 100644
+--- a/include/linux/blkdev.h
++++ b/include/linux/blkdev.h
+@@ -460,7 +460,7 @@ struct request_queue {
+ 	 */
+ 	unsigned long		queue_flags;
+ 
+-	unsigned int		rq_timeout;
++	unsigned int __data_racy rq_timeout;
+ 
+ 	unsigned int		queue_depth;
+ 
 
 ---
-base-commit: 18d0bedbb5f0538396cb7f763ed9cd1dd69c5b23
-change-id: 20261114-ath12k-6ghz-tpc-vdev-restart-f5b164f313b6
+base-commit: 11e8de895f1ebb9bd42824b16be17271cbafa0b5
+change-id: 20261130-blk-612v2-c319104dbc29
 
 Best regards,
 --  
-Christopher Griffin <christophergriffin05@gmail.com>
+Dickson Wu <dickson.wu@certik.com>
 
