@@ -1,11 +1,10 @@
 From: Arun Iyengar <aiyengar1990@gmail.com>
-Date: Mon, 30 Nov 2026 20:21:21 +0000
-Subject: [PATCH 1/2] regmap: Don't free the bus context when devm init
- fails
+Date: Mon, 30 Nov 2026 20:21:22 +0000
+Subject: [PATCH 2/2] regmap: mmio: Free the context if regmap init fails
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261130-regmap-devm-ctx-v1-1-cfabbeaadee8@gmail.com>
+Message-Id: <20261130-regmap-devm-ctx-v1-2-cfabbeaadee8@gmail.com>
 References: <20261130-regmap-devm-ctx-v1-0-cfabbeaadee8@gmail.com>
 In-Reply-To: <20261130-regmap-devm-ctx-v1-0-cfabbeaadee8@gmail.com>
 To: Mark Brown <broonie@kernel.org>
@@ -17,73 +16,75 @@ Cc: Greg Kroah-Hartman <gregkh@linuxfoundation.org>,
  Guenter Roeck <linux@roeck-us.net>, linux-hwmon@vger.kernel.org, 
  Xu Yilun <yilun.xu@intel.com>, Arun Iyengar <aiyengar1990@gmail.com>
 X-Mailer: b4 0.15.2
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1796070081; l=1775;
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1796070081; l=1946;
  i=aiyengar1990@gmail.com; s=20261110; h=from:subject:message-id;
- bh=O9k7AteiXyotmx4hkyuQ6mt4oU9HN6c9m4N6o6rT0uw=;
- b=SmqbHBJIoOTKiaPzVgm6bTTszhiCEy9pZlndcMnPolMoZLfuWD1sT6jCBfaf2DcxyC7ltZQ67
- 9gEgm23x2nUAde5eiwaTBvXxqB7waaJZYaVMtSb56lODQr9Ww9P3gE0
+ bh=2ks5NTL22DBm9SXl9sr8SKF21OinyVhmA3II7pqSs0U=;
+ b=ejXe4X0xNrT4fOOLLG7qFAgMHoSMXYXkci/jQvxt9iXH59aymrrDzUuBdTGfV4rHononP8QQQ
+ trE9O4bt8N8BYC3Beb6JenhK2823S6ib7uVJA2RhRKZpZHdCaoRHB6i
 X-Developer-Key: i=aiyengar1990@gmail.com; a=ed25519;
  pk=zXpRgUTrhaFe6jLyPqbBy3ccfkj04w0g2690Wv3mg+0=
 X-Endpoint-Received: by B4 Relay for aiyengar1990@gmail.com/20261110 with auth_id=1480
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-Since the devres is added after __regmap_init(), a failure to add it
-runs regmap_exit(), which frees the bus context. Callers that free
-their context when __devm_regmap_init() fails (spi-avmm, sch56xx) then
-free it twice.
+The MMIO context is freed only by regmap_exit(), so it leaks, together
+with its prepared clock, when __regmap_init() or __devm_regmap_init()
+fails. Free it on that error.
 
-Allocate the devres before __regmap_init() again.
+The devm part needs the previous patch: without it a failed devres
+add has already freed the context.
 
-Fixes: b1ef855c6260 ("regmap: Simplify devres handling")
+Fixes: 45f5ff8107a8 ("regmap: add MMIO bus support")
 Signed-off-by: Arun Iyengar <aiyengar1990@gmail.com>
 ---
- drivers/base/regmap/regmap.c | 20 ++++++++++++--------
- 1 file changed, 12 insertions(+), 8 deletions(-)
+ drivers/base/regmap/regmap-mmio.c | 18 ++++++++++++++----
+ 1 file changed, 14 insertions(+), 4 deletions(-)
 
-diff --git a/drivers/base/regmap/regmap.c b/drivers/base/regmap/regmap.c
-index 0ba82fcc55bf..b4e07f8d6e91 100644
---- a/drivers/base/regmap/regmap.c
-+++ b/drivers/base/regmap/regmap.c
-@@ -1212,9 +1212,9 @@ struct regmap *__regmap_init(struct device *dev,
- }
- EXPORT_SYMBOL_GPL(__regmap_init);
- 
--static void devm_regmap_release(void *regmap)
-+static void devm_regmap_release(struct device *dev, void *res)
+diff --git a/drivers/base/regmap/regmap-mmio.c b/drivers/base/regmap/regmap-mmio.c
+index 6adbc950877c..a7eeb9498cd2 100644
+--- a/drivers/base/regmap/regmap-mmio.c
++++ b/drivers/base/regmap/regmap-mmio.c
+@@ -559,13 +559,18 @@ struct regmap *__regmap_init_mmio_clk(struct device *dev, const char *clk_id,
+ 				      const char *lock_name)
  {
--	regmap_exit(regmap);
-+	regmap_exit(*(struct regmap **)res);
- }
+ 	struct regmap_mmio_context *ctx;
++	struct regmap *map;
  
- struct regmap *__devm_regmap_init(struct device *dev,
-@@ -1224,17 +1224,21 @@ struct regmap *__devm_regmap_init(struct device *dev,
- 				  struct lock_class_key *lock_key,
- 				  const char *lock_name)
- {
--	struct regmap *regmap;
--	int ret;
-+	struct regmap **ptr, *regmap;
+ 	ctx = regmap_mmio_gen_context(dev, clk_id, regs, config);
+ 	if (IS_ERR(ctx))
+ 		return ERR_CAST(ctx);
+ 
+-	return __regmap_init(dev, &regmap_mmio, ctx, config,
+-			     lock_key, lock_name);
++	map = __regmap_init(dev, &regmap_mmio, ctx, config,
++			    lock_key, lock_name);
++	if (IS_ERR(map))
++		regmap_mmio_free_context(ctx);
 +
-+	ptr = devres_alloc(devm_regmap_release, sizeof(*ptr), GFP_KERNEL);
-+	if (!ptr)
-+		return ERR_PTR(-ENOMEM);
- 
- 	regmap = __regmap_init(dev, bus, bus_context, config,
- 			       lock_key, lock_name);
--	if (IS_ERR(regmap))
-+	if (IS_ERR(regmap)) {
-+		devres_free(ptr);
- 		return regmap;
-+	}
- 
--	ret = devm_add_action_or_reset(dev, devm_regmap_release, regmap);
--	if (ret)
--		return ERR_PTR(ret);
-+	*ptr = regmap;
-+	devres_add(dev, ptr);
- 
- 	return regmap;
++	return map;
  }
+ EXPORT_SYMBOL_GPL(__regmap_init_mmio_clk);
+ 
+@@ -577,13 +582,18 @@ struct regmap *__devm_regmap_init_mmio_clk(struct device *dev,
+ 					   const char *lock_name)
+ {
+ 	struct regmap_mmio_context *ctx;
++	struct regmap *map;
+ 
+ 	ctx = regmap_mmio_gen_context(dev, clk_id, regs, config);
+ 	if (IS_ERR(ctx))
+ 		return ERR_CAST(ctx);
+ 
+-	return __devm_regmap_init(dev, &regmap_mmio, ctx, config,
+-				  lock_key, lock_name);
++	map = __devm_regmap_init(dev, &regmap_mmio, ctx, config,
++				 lock_key, lock_name);
++	if (IS_ERR(map))
++		regmap_mmio_free_context(ctx);
++
++	return map;
+ }
+ EXPORT_SYMBOL_GPL(__devm_regmap_init_mmio_clk);
+ 
 
 -- 
 2.55.0
