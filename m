@@ -1,10 +1,10 @@
 From: He Xin <hexin@hexin.host>
-Date: Mon, 30 Nov 2026 14:29:35 +0800
-Subject: [PATCH v2 06/18] iio: accel: adxl380: support mount matrix
+Date: Mon, 30 Nov 2026 14:29:36 +0800
+Subject: [PATCH v2 07/18] iio: accel: bma220_core: support mount matrix
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261130-work-v2-6-9eccecc71702@hexin.host>
+Message-Id: <20261130-work-v2-7-9eccecc71702@hexin.host>
 References: <20261130-work-v2-0-9eccecc71702@hexin.host>
 In-Reply-To: <20261130-work-v2-0-9eccecc71702@hexin.host>
 To: linux-iio@vger.kernel.org, 
@@ -20,11 +20,11 @@ Cc: Jonathan Cameron <jic23@kernel.org>,
  Andy Shevchenko <andy@kernel.org>, linux@analog.com, 
  He Xin <hexin@hexin.host>
 X-Mailer: b4 0.14.3
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1796020192; l=1882;
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1796020192; l=2376;
  i=hexin@hexin.host; s=20261130; h=from:subject:message-id;
- bh=Zzd3Lqd5elw8xatNclP3p0lsUYFjC24Cd4jjuYnuITw=;
- b=aH1wpjSE9yyjcyagM1HxAKqGll8wisggXQMrb4kh6dHtL6sdAPUu/qK8u8jtALpzCwydZXqLC
- uR3GXhMD70HBqB3ewsa/0SiBYDut8yoNlxPB8tl7PXmUgjurubXZYcf
+ bh=j3Y4YdLj/16/g/zZKc1J0EKKYP4bk33H8O7bTudMoOU=;
+ b=pszvgEssdQyTVaMObGZ3oxVA4RyI2HBdDqO65XJaR+71B1JlSNrzb7pe3ameTuCphkFHR9fiX
+ GwBKKkNPW9vCzZH6S+ySg30jmjA3CR3I3bQxcdSga79aggcu3aqJyeK
 X-Developer-Key: i=hexin@hexin.host; a=ed25519;
  pk=XShmjlZrsbSLtSY1GT4Ptl+4KQ/QVjE9VGdvbN87rFk=
 X-Endpoint-Received: by B4 Relay for hexin@hexin.host/20261130 with auth_id=1691
@@ -40,56 +40,68 @@ IIO_MOUNT_MATRIX(), as several other accelerometer drivers already do.
 
 Signed-off-by: He Xin <hexin@hexin.host>
 ---
- drivers/iio/accel/adxl380.c | 20 ++++++++++++++++++++
- 1 file changed, 20 insertions(+)
+ drivers/iio/accel/bma220_core.c | 25 +++++++++++++++++++++++++
+ 1 file changed, 25 insertions(+)
 
-diff --git a/drivers/iio/accel/adxl380.c b/drivers/iio/accel/adxl380.c
-index 03b1403035..ca94303a49 100644
---- a/drivers/iio/accel/adxl380.c
-+++ b/drivers/iio/accel/adxl380.c
-@@ -223,6 +223,7 @@ struct adxl380_state {
- 	int lpf_tbl[4];
- 	int hpf_tbl[7][2];
- 
-+	struct iio_mount_matrix orientation;
- 	__be16 fifo_buf[ADXL380_FIFO_SAMPLES] __aligned(IIO_DMA_MINALIGN);
- };
- 
-@@ -1785,8 +1786,23 @@ static const struct iio_event_spec adxl380_events[] = {
- 	},
- };
+diff --git a/drivers/iio/accel/bma220_core.c b/drivers/iio/accel/bma220_core.c
+index b83abfdd84..c718098cad 100644
+--- a/drivers/iio/accel/bma220_core.c
++++ b/drivers/iio/accel/bma220_core.c
+@@ -94,8 +94,18 @@
+ #define BMA220_COF_64Hz				0x4
+ #define BMA220_COF_32Hz				0x5
  
 +static const struct iio_mount_matrix *
-+adxl380_get_mount_matrix(const struct iio_dev *indio_dev,
-+			 const struct iio_chan_spec *chan)
-+{
-+	struct adxl380_state *st = iio_priv(indio_dev);
++bma220_core_get_mount_matrix(const struct iio_dev *indio_dev,
++			     const struct iio_chan_spec *chan);
 +
-+	return &st->orientation;
-+}
-+
-+static const struct iio_chan_spec_ext_info adxl380_ext_info[] = {
-+	IIO_MOUNT_MATRIX(IIO_SHARED_BY_TYPE, adxl380_get_mount_matrix),
++static const struct iio_chan_spec_ext_info bma220_core_ext_info[] = {
++	IIO_MOUNT_MATRIX(IIO_SHARED_BY_TYPE, bma220_core_get_mount_matrix),
 +	{ }
 +};
 +
- #define ADXL380_ACCEL_CHANNEL(index, reg, axis) {			\
+ #define BMA220_ACCEL_CHANNEL(index, reg, axis) {			\
  	.type = IIO_ACCEL,						\
-+	.ext_info = adxl380_ext_info,					\
++	.ext_info = bma220_core_ext_info,				\
  	.address = reg,							\
  	.modified = 1,							\
  	.channel2 = IIO_MOD_##axis,					\
-@@ -1978,6 +1994,10 @@ int adxl380_probe(struct device *dev, struct regmap *regmap,
+@@ -130,6 +140,7 @@ struct bma220_data {
+ 	u8 lpf_3dB_freq_idx;
+ 	u8 range_idx;
+ 	struct iio_trigger *trig;
++	struct iio_mount_matrix orientation;
+ 	struct {
+ 		s8 chans[3];
+ 		/* Ensure timestamp is naturally aligned. */
+@@ -137,6 +148,15 @@ struct bma220_data {
+ 	} scan __aligned(IIO_DMA_MINALIGN);
+ };
  
- 	st = iio_priv(indio_dev);
++static const struct iio_mount_matrix *
++bma220_core_get_mount_matrix(const struct iio_dev *indio_dev,
++			     const struct iio_chan_spec *chan)
++{
++	struct bma220_data *data = iio_priv(indio_dev);
++
++	return &data->orientation;
++}
++
+ static const struct iio_chan_spec bma220_channels[] = {
+ 	BMA220_ACCEL_CHANNEL(0, BMA220_REG_ACCEL_X, X),
+ 	BMA220_ACCEL_CHANNEL(1, BMA220_REG_ACCEL_Y, Y),
+@@ -508,6 +528,11 @@ int bma220_common_probe(struct device *dev, struct regmap *regmap, int irq)
+ 		return -ENOMEM;
  
-+	ret = iio_read_mount_matrix(dev, &st->orientation);
+ 	data = iio_priv(indio_dev);
++
++	ret = iio_read_mount_matrix(dev, &data->orientation);
 +	if (ret)
 +		return ret;
 +
- 	st->dev = dev;
- 	st->regmap = regmap;
- 	st->chip_info = chip_info;
+ 	data->regmap = regmap;
+ 
+ 	ret = bma220_init(dev, data);
 
 -- 
 2.53.0
