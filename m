@@ -1,11 +1,11 @@
 From: Arun Iyengar <aiyengar1990@gmail.com>
-Date: Mon, 30 Nov 2026 21:53:03 +0000
-Subject: [PATCH v3 2/5] media: verisilicon: Set need_postproc before
- resetting the CAPTURE format
+Date: Mon, 30 Nov 2026 21:53:04 +0000
+Subject: [PATCH v3 3/5] media: verisilicon: Size reference frames by the
+ stream bit depth
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261130-hantro-fixes-v3-2-5324f239c22e@gmail.com>
+Message-Id: <20261130-hantro-fixes-v3-3-5324f239c22e@gmail.com>
 References: <20261130-hantro-fixes-v3-0-5324f239c22e@gmail.com>
 In-Reply-To: <20261130-hantro-fixes-v3-0-5324f239c22e@gmail.com>
 To: Nicolas Dufresne <nicolas.dufresne@collabora.com>, 
@@ -20,63 +20,43 @@ Cc: linux-media@vger.kernel.org, linux-rockchip@lists.infradead.org,
  linux-kernel@vger.kernel.org, stable@vger.kernel.org, 
  Arun Iyengar <aiyengar1990@gmail.com>
 X-Mailer: b4 0.15.2
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1796075583; l=1943;
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1796075583; l=1210;
  i=aiyengar1990@gmail.com; s=20261110; h=from:subject:message-id;
- bh=mJbsEGfoGFudE5XICZ/fFq1aPhbQR8B+vDLhcqNk6N8=;
- b=b8d09seCMttg9k8ZP0Xzi/LYkOIt1RPJ49XOx75j8YGcAW1uKcoFkdlA5my2eKFcmUNmA7BXs
- DxcdfdIEsQZBhRCb9IFJje29f7HevaFTS1waY8nYBVmNLz5CBjJWm/A
+ bh=bPkJrTEXY1a6wMgz+Ze6RWJhGrht5F+GUKGnlOutmIA=;
+ b=n068vJo7iSd98wiQKxqDqAURVA3E7tbBe4aKIfmAWO+BblvRybLiYFOhijrFecAKZKXi/rVGx
+ /y1XuSFm9CgAVkiwAd6+At8tnJHMxXlmlnZkCTiROs5tAQfe/7bqr/5
 X-Developer-Key: i=aiyengar1990@gmail.com; a=ed25519;
  pk=zXpRgUTrhaFe6jLyPqbBy3ccfkj04w0g2690Wv3mg+0=
 X-Endpoint-Received: by B4 Relay for aiyengar1990@gmail.com/20261110 with auth_id=1480
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-hantro_reset_raw_fmt() sets bit_depth and need_postproc only after
-hantro_set_fmt_cap(), so hantro_try_fmt() sizes the format with the old
-values: after AV1 film grain is turned off, the CAPTURE buffers lack the
-motion vector area. Set them first and restore them on error.
+The reference format takes its depth from the CAPTURE format. With an
+8-bit post-processed CAPTURE format (NV12) on a 10-bit stream, the
+reference buffers are sized for 8 bits and the decoder overruns them.
+Use ctx->bit_depth instead.
 
-Fixes: 80c7373a456e ("media: verisilicon: Conditionally ignore native formats")
+Fixes: db300ab0e9d3 ("media: verisilicon: Store reference frames pixels format")
 Cc: stable@vger.kernel.org
-Reviewed-by: Benjamin Gaignard <benjamin.gaignard@collabora.com>
 Signed-off-by: Arun Iyengar <aiyengar1990@gmail.com>
 ---
- drivers/media/platform/verisilicon/hantro_v4l2.c | 11 ++++++++---
- 1 file changed, 8 insertions(+), 3 deletions(-)
+ drivers/media/platform/verisilicon/hantro_v4l2.c | 3 +--
+ 1 file changed, 1 insertion(+), 2 deletions(-)
 
 diff --git a/drivers/media/platform/verisilicon/hantro_v4l2.c b/drivers/media/platform/verisilicon/hantro_v4l2.c
-index 8d9545423c65..bf5f608bdbe8 100644
+index bf5f608bdbe8..315954e090f9 100644
 --- a/drivers/media/platform/verisilicon/hantro_v4l2.c
 +++ b/drivers/media/platform/verisilicon/hantro_v4l2.c
-@@ -449,6 +449,8 @@ hantro_reset_raw_fmt(struct hantro_ctx *ctx, int bit_depth, bool need_postproc)
+@@ -131,9 +131,8 @@ static int
+ hantro_set_reference_frames_format(struct hantro_ctx *ctx)
  {
- 	const struct hantro_fmt *raw_vpu_fmt;
- 	struct v4l2_pix_format_mplane raw_fmt, *encoded_fmt;
-+	bool old_need_postproc = ctx->need_postproc;
-+	int old_bit_depth = ctx->bit_depth;
- 	int ret;
+ 	const struct hantro_fmt *fmt;
+-	int dst_bit_depth = hantro_get_format_depth(ctx->vpu_dst_fmt->fourcc);
  
- 	raw_vpu_fmt = hantro_get_default_fmt(ctx, false, bit_depth, need_postproc);
-@@ -465,14 +467,17 @@ hantro_reset_raw_fmt(struct hantro_ctx *ctx, int bit_depth, bool need_postproc)
- 	hantro_reset_fmt(&raw_fmt, raw_vpu_fmt);
- 	raw_fmt.width = encoded_fmt->width;
- 	raw_fmt.height = encoded_fmt->height;
-+
-+	ctx->bit_depth = bit_depth;
-+	ctx->need_postproc = need_postproc;
- 	if (ctx->is_encoder)
- 		ret = hantro_set_fmt_out(ctx, &raw_fmt, need_postproc);
- 	else
- 		ret = hantro_set_fmt_cap(ctx, &raw_fmt);
+-	fmt = hantro_get_default_fmt(ctx, false, dst_bit_depth, HANTRO_AUTO_POSTPROC);
++	fmt = hantro_get_default_fmt(ctx, false, ctx->bit_depth, HANTRO_AUTO_POSTPROC);
+ 	if (!fmt)
+ 		return -EINVAL;
  
--	if (!ret) {
--		ctx->bit_depth = bit_depth;
--		ctx->need_postproc = need_postproc;
-+	if (ret) {
-+		ctx->bit_depth = old_bit_depth;
-+		ctx->need_postproc = old_need_postproc;
- 	}
- 
- 	return ret;
 
 -- 
 2.55.0
