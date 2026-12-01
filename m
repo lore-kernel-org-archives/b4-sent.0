@@ -1,91 +1,71 @@
-From: Benedikt Lang <ben.lang@hexdev.de>
-Date: Tue, 01 Dec 2026 11:36:50 +0100
-Subject: [PATCH] ahci: handle non-contiguous implemented ports
+From: Long Zhao <longzhao@ambarella.com>
+Subject: [PATCH 0/3] i2c: add Ambarella IDC master for CV75
+Date: Tue, 01 Dec 2026 18:46:37 +0800
+Message-Id: <20261201-cv75-i2c-v1-0-729176f61836@ambarella.com>
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
-Content-Transfer-Encoding: 8bit
-Message-Id: <20261201-ahci-sparse-ports-v1-1-7d0a17412b57@hexdev.de>
-X-B4-Tracking: v=1; b=H4sIAEGjDmsC/x3MQQqEMAxG4atI1gZaK4N6FXHR0d8xGy2JiFC8u
- 2WW3+K9TAYVGA1VJsUlJsde4OuK5i3uP7AsxdS45uO96zlus7ClqAZOh57GLiB0Ad8VLah0SbH
- K/X+O0/O8VzUVPmMAAAA=
-X-Change-ID: 20261109-ahci-sparse-ports-03e383ebfe4e
-To: u-boot@lists.u-boot-project.org
-Cc: Tom Rini <trini@konsulko.com>, Benedikt Lang <ben.lang@hexdev.de>
-X-Mailer: b4 0.14.2
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1796121471; l=2475;
- i=ben.lang@hexdev.de; s=20261109; h=from:subject:message-id;
- bh=fDFwkER0glge4ZV2QCIvDPbI/595zwY3FFWwHX2Z2BY=;
- b=McrI9CR07NeXIumed9KcZXZd36rABkJaGNJZsLHb1PckxzjesGkFTRYjRlmL4YRb+6KFl9HkP
- Qp50DAw1wdOAWKVSF9fXTst6DwibXi8ilDM9bI68LcSQni2dD2reNEa
-X-Developer-Key: i=ben.lang@hexdev.de; a=ed25519;
- pk=sAI976wufcXuKRxDqEBSDhIgiAKwJ4x5Pf2lD8gOoQg=
-X-Endpoint-Received: by B4 Relay for ben.lang@hexdev.de/20261109 with auth_id=1459
+Content-Transfer-Encoding: 7bit
+X-B4-Tracking: v=1; b=H4sIAI2lDmsC/6tWKk4tykwtVrJSqFYqSi3LLM7MzwNyDHUUlJIzE
+ vPSU3UzU4B8JSMDIzNDQyMT3eQyc1PdTKNk3UTDJKNk4xSTVNM0MyWg8oKi1LTMCrBR0bG1tQD
+ W+b/+WgAAAA==
+X-Change-ID: 20261124-cv75-i2c-a1b2c3d4e5f6
+To: Andi Shyti <andi.shyti@kernel.org>, linux-i2c@vger.kernel.org
+Cc: Long Zhao <zl020895@163.com>, linux-kernel@vger.kernel.org, 
+ Long Zhao <longzhao@ambarella.com>, Rob Herring <robh@kernel.org>, 
+ Krzysztof Kozlowski <krzk+dt@kernel.org>, 
+ Conor Dooley <conor+dt@kernel.org>, devicetree@vger.kernel.org
+X-Mailer: b4 0.15.2
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1796122012; l=1579;
+ i=longzhao@ambarella.com; s=20260730; h=from:subject:message-id;
+ bh=sjkc4BEIIpL0AWZ9Lr6A6XnEzRqNV5V1Aj8r41Njoa4=;
+ b=/mg8+FgDBf/KsMYX5jcP9oxvEG1Cvw+xdVFjnXEBVZNk73HReBmUkpsepQfCi7UhH47ELdsnz
+ cforfSfw/PFADl7cCf1afPo+Xl2AMSmu34BzgKsFxXbz1AMaj6NFCRJ
+X-Developer-Key: i=longzhao@ambarella.com; a=ed25519;
+ pk=/xGhPTOX0/eYsyTWzyjjgAIW1Z/YD+IlnOnvcdRozow=
+X-Endpoint-Received: by B4 Relay for longzhao@ambarella.com/20260730 with auth_id=903
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-An implemented port can be skipped during SCSI scanning if its
-physical port index is outside the range derived from CAP.NP.
+Add the Ambarella I2C master binding and driver used on the CV75.
+The driver supports standard, fast and fast-plus modes, 7-bit and
+10-bit addressing, and repeated start.
 
-This issue was found on a device where only SATA port 1 is
-implemented, with an SSD containing the operating system
-connected to it. CAP.NP reports 0, which means one supported
-port. The existing loop only checks port 0 and misses port 1.
+Please take this series through the I2C tree. The CV75 SoC and DT
+are already in linux-next; this series is the I2C binding and
+driver only.
 
-This patch uses fls(port_map) to include the highest implemented
-port index in the initialization and scan range. The range is
-determined using the larger value of CAP.NP + 1 and fls(port_map).
+The SoC support, including ARCH_AMBARELLA and the RCT clock ID
+header used by the binding example, is in the arm-soc immutable
+branch:
 
-Tested on hardware with non-contiguous SATA ports, where ports
-0 and 2 are not implemented and only port 1 is implemented.
-With this change, U-Boot successfully detects the SSD on port 1
-during SCSI scanning.
+https://git.kernel.org/pub/scm/linux/kernel/git/soc/soc.git/log/?h=ambarella/common
 
-Build-tested with mainline U-Boot using qemu_arm64_defconfig.
+Tested on the CV75 EVK via the local cv75-mix branch: the board
+boots with CONFIG_I2C_AMBARELLA=y and the four I2C controllers
+probe.
 
-The Linux kernel AHCI platform driver uses a similar approach
-to determine the port range. See ahci_platform_init_host() in
-drivers/ata/libahci_platform.c.
+To: Andi Shyti <andi.shyti@kernel.org>
+To: linux-i2c@vger.kernel.org
+Cc: Long Zhao <zl020895@163.com>
+Cc: linux-kernel@vger.kernel.org
 
-Signed-off-by: Benedikt Lang <ben.lang@hexdev.de>
+Signed-off-by: Long Zhao <longzhao@ambarella.com>
 ---
- drivers/ata/ahci.c | 9 ++++++++-
- 1 file changed, 8 insertions(+), 1 deletion(-)
+Long Zhao (3):
+      dt-bindings: i2c: add Ambarella IDC controller
+      i2c: ambarella: add IDC master for CV75
+      MAINTAINERS: add Ambarella I2C controller
 
-diff --git a/drivers/ata/ahci.c b/drivers/ata/ahci.c
-index 38e953ee79cef8773de82bd88199d297a3a133a5..4de13fd7a47bf3726278a68fb7aac3ca852489fc 100644
---- a/drivers/ata/ahci.c
-+++ b/drivers/ata/ahci.c
-@@ -188,7 +188,14 @@ static int ahci_host_init(struct ahci_uc_priv *uc_priv)
- 	uc_priv->cap = readl(mmio + HOST_CAP);
- 	uc_priv->port_map = readl(mmio + HOST_PORTS_IMPL);
- 	port_map = uc_priv->port_map;
--	uc_priv->n_ports = (uc_priv->cap & 0x1f) + 1;
-+
-+	/*
-+	 * CAP.NP reports the number of supported ports, while PI may contain
-+	 * non-contiguous physical port numbers. Account for the highest
-+	 * implemented port when determining the initialization and scan range.
-+	 */
-+	uc_priv->n_ports = max_t(unsigned int, (uc_priv->cap & 0x1f) + 1,
-+				 fls(port_map));
- 
- 	debug("cap 0x%x  port_map 0x%x  n_ports %d\n",
- 	      uc_priv->cap, uc_priv->port_map, uc_priv->n_ports);
-
+ .../bindings/i2c/ambarella,cv75-i2c.yaml           |  63 +++
+ MAINTAINERS                                        |   7 +
+ drivers/i2c/busses/Kconfig                         |  11 +
+ drivers/i2c/busses/Makefile                        |   1 +
+ drivers/i2c/busses/i2c-ambarella.c                 | 469 +++++++++++++++++++++
+ 5 files changed, 551 insertions(+)
 ---
-base-commit: ece349ade2973e220f524ce59e59711cc919263f
-change-id: 20261109-ahci-sparse-ports-03e383ebfe4e
+base-commit: 34cf6dafc47441dfb6b356a095b89c3585a93714
+change-id: 20261124-cv75-i2c-a1b2c3d4e5f6
 
 Best regards,
--- 
-Benedikt Lang
-﻿hexDEV GmbH
-
-ben.lang@hexdev.de
-https://hexdev.de
-
-Sitz der Gesellschaft:  Stuttgart
-Registergericht: Amtsgericht Stuttgart, HRB 777539
-Anschrift: Sautterweg 20, 70565 Stuttgart
-Geschäftsführer: Christoph Fritz, Konstantin Hristozov
-USt-IdNr.: DE340452004
+--  
+Long Zhao <longzhao@ambarella.com>
 
