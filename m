@@ -1,131 +1,65 @@
-From: Zijie Zhao <zzjas98@gmail.com>
-Date: Tue, 01 Dec 2026 16:43:34 -0600
-Subject: [PATCH] media: samsung: exynos4-is: Drop extra of_node_put() on
- endpoint
+From: =?utf-8?q?Petr_Krac=C3=ADk?= <petrkr@petrkr.net>
+Date: Wed, 02 Dec 2026 00:18:58 +0100
+Subject: [PATCH] usb: cdc-acm: Restore CAP_BRK functionality to CH9102
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
-Content-Transfer-Encoding: 7bit
-Message-Id: <20261201-kbug-l561-exynos4-is-v1-1-3d65e3367109@gmail.com>
-X-B4-Tracking: v=1; b=H4sIAJZND2sC/yXMTQ6CMBBA4auQWTsJLdiAVzEs+jPiACmmAwZDu
- DtVl9/ivR2EEpPArdgh0ZuF55ihLgX4p409IYds0KU2SpcKR7f2OF2NQto+cZYaWdDYprUutN6
- FCnL6SvTg7be9d3/L6gbyy/cFx3ECtTiKjHgAAAA=
-X-Change-ID: 20261201-kbug-l561-exynos4-is-6a89abd9cbd3
-To: Sylwester Nawrocki <s.nawrocki@samsung.com>, 
- Mauro Carvalho Chehab <mchehab@kernel.org>
-Cc: Hans Verkuil <hverkuil@kernel.org>, 
- Krzysztof Kozlowski <krzk@kernel.org>, 
- Peter Griffin <peter.griffin@linaro.org>, 
- Alim Akhtar <alim.akhtar@samsung.com>, Jonathan Bakker <xc-racer2@live.ca>, 
- linux-media@vger.kernel.org, linux-arm-kernel@lists.infradead.org, 
- linux-samsung-soc@vger.kernel.org, linux-kernel@vger.kernel.org, 
- Zijie Zhao <zzjas98@gmail.com>
-X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1796165014; l=3586;
- i=zzjas98@gmail.com; s=20261126; h=from:subject:message-id;
- bh=agvl0Uu7R1ZkGVlX+IPXIcuJybJTrrOcfkiQvcris7A=;
- b=/UspAH7dpAamrRiRFtSE7m6DuqTGnkAvZXlzyoTeE+nHDvz4cSaGZR1/z4W9L1XNQS7gnnz9h
- SEF+BEeoeOQAGt5Tzhth9t9o+sF8IeCMVU5PO9EmiIpIxvUDewomVRj
-X-Developer-Key: i=zzjas98@gmail.com; a=ed25519;
- pk=JH1SXIjc6vLfCjl6NzH9q8FTNJnOj4FyHWYhz1uELOE=
-X-Endpoint-Received: by B4 Relay for zzjas98@gmail.com/20261126 with auth_id=1645
+Content-Transfer-Encoding: 8bit
+Message-Id: <20261202-fix-ch9102-break-v1-1-ff254915e57d@petrkr.net>
+X-B4-Tracking: v=1; b=H4sIAAAAAAAC/yWM2w5AMBBEf0X2WZNWqMuviAetxZIgLSKR/rvFy
+ 2ROMnNu8OgIPVTRDQ5P8rQuDCqOwI7tMqCgjhkSmWjFIXq6hB1LxdU4bGeRG5sanRWpzDTwbXP
+ Im09ZNz/7w0xo99cDITzEb9wFdAAAAA==
+X-Change-ID: 20261202-fix-ch9102-break-7bc4b6584056
+To: Oliver Neukum <oneukum@suse.com>, 
+ Greg Kroah-Hartman <gregkh@linuxfoundation.org>
+Cc: Marc Zyngier <maz@kernel.org>, linux-usb@vger.kernel.org, 
+ stable@kernel.org, =?utf-8?q?Petr_Krac=C3=ADk?= <petrkr@petrkr.net>
+X-Mailer: b4 0.15.2
+X-Developer-Signature: v=1; a=openpgp-sha256; l=1301; i=petrkr@petrkr.net;
+ h=from:subject:message-id; bh=dgHrQOjtFoiiud4Nzrhdxhe0yKj1Xj4Q6lul7VA+Dsw=;
+ b=owGbwMvMwCGcmL3AsYG1kZfxtFoSQzZ/6FMWjhkNU1u6nI2mp7PXFHx+yLbXkSk+8PmzF+f84
+ n71eS7oKGVhEOZgkBVTZNm2Q3Pari7n+bOv1xjBzGFlAhnCwMUpABM585Dhf9mjuFt297Y4fdKc
+ WLyq6aThnNOLo5fcu7/d2ezrCfaPwg0M/7M1NthYPY75eO9PRdLhQ2qn7wkKc3ivvrH9tYP+Uaf
+ 2xB0A
+X-Developer-Key: i=petrkr@petrkr.net; a=openpgp;
+ fpr=B6B82996BA8A439F9BD77C32616BA0418005810D
+X-Endpoint-Received: by B4 Relay for petrkr@petrkr.net/default with auth_id=1672
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-fimc_md_parse_port_node() iterates over the endpoint nodes of a port
-with for_each_child_of_node_scoped() and passes each one to
-fimc_md_parse_one_endpoint(). The reference on the endpoint belongs to
-the iterator: it is dropped by of_get_next_child() when the loop
-advances, or by the scoped cleanup when the loop exits early.
+Like the CH343, the CH9102 (1a86:55d4) does not advertise
+CAP_BRK. Apply the existing MISSING_CAP_BRK quirk to restore
+communication with DS2480B 1-Wire adapters.
 
-fimc_md_parse_one_endpoint() also calls of_node_put() on the endpoint
-on every return path, so probe drops one reference more than it took
-for each parsed endpoint. With CONFIG_OF_DYNAMIC this can release an
-endpoint node that is still attached to the tree, which
-of_node_release() reports as a bad of_node_put(), and leaves the
-node's refcount at zero while it is still in use.
+Tested successfully with DigiTemp and OWServer on Linux 6.12.117.
 
-The helper started doing this when it was split out of
-fimc_md_parse_port_node(), which until then took its own reference on
-the endpoint with of_get_next_child(), and kept the matching puts.
+Fixes: 66aad7d8d3ec5 ("usb: cdc-acm: return correct error code on unsupported break")
+Cc: stable@kernel.org
 
-Drop the of_node_put() calls from fimc_md_parse_one_endpoint() and let
-the iterator manage the reference.
-
-Found by a static analysis tool.
-
-The fix and this changelog were drafted with AI assistance (Claude Code,
-with a second review by OpenAI Codex), then reviewed by the submitter.
-
-Fixes: 18174117ba18 ("media: exynos4-is: Add support for multiple sensors on one port")
-Signed-off-by: Zijie Zhao <zzjas98@gmail.com>
+Signed-off-by: Petr Kracík <petrkr@petrkr.net>
 ---
-An alternative fix would be to take an extra reference with of_node_get() in
-the caller and keep the helper's puts. Removing the puts was chosen because
-the helper never acquires ep and the scoped iterator already owns it.
+ drivers/usb/class/cdc-acm.c | 3 ++-
+ 1 file changed, 2 insertions(+), 1 deletion(-)
 
-Testing:
-- Compile-tested on x86_64 (allmodconfig, W=1):
-  drivers/media/platform/samsung/exynos4-is/media-dev.o; no new
-  warnings.
-- checkpatch.pl --strict: no errors or warnings.
----
- drivers/media/platform/samsung/exynos4-is/media-dev.c | 15 +++------------
- 1 file changed, 3 insertions(+), 12 deletions(-)
-
-diff --git a/drivers/media/platform/samsung/exynos4-is/media-dev.c b/drivers/media/platform/samsung/exynos4-is/media-dev.c
-index 2e08c4435859..5a1d945580b8 100644
---- a/drivers/media/platform/samsung/exynos4-is/media-dev.c
-+++ b/drivers/media/platform/samsung/exynos4-is/media-dev.c
-@@ -405,15 +405,11 @@ static int fimc_md_parse_one_endpoint(struct fimc_md *fmd,
- 	int ret;
+diff --git a/drivers/usb/class/cdc-acm.c b/drivers/usb/class/cdc-acm.c
+index 4a0c7806fc0b..bae3b737dd59 100644
+--- a/drivers/usb/class/cdc-acm.c
++++ b/drivers/usb/class/cdc-acm.c
+@@ -2072,8 +2072,9 @@ static const struct usb_device_id acm_ids[] = {
+ 	.driver_info = IGNORE_DEVICE,
+ 	},
  
- 	ret = v4l2_fwnode_endpoint_parse(of_fwnode_handle(ep), &endpoint);
--	if (ret) {
--		of_node_put(ep);
-+	if (ret)
- 		return ret;
--	}
+-	/* CH343 supports CAP_BRK, but doesn't advertise it */
++	/* CH343 and CH9102 support CAP_BRK, but don't advertise it */
+ 	{ USB_DEVICE(0x1a86, 0x55d3), .driver_info = MISSING_CAP_BRK, },
++	{ USB_DEVICE(0x1a86, 0x55d4), .driver_info = MISSING_CAP_BRK, },
  
--	if (WARN_ON(endpoint.base.port == 0) || index >= FIMC_MAX_SENSORS) {
--		of_node_put(ep);
-+	if (WARN_ON(endpoint.base.port == 0) || index >= FIMC_MAX_SENSORS)
- 		return -EINVAL;
--	}
- 
- 	pd->mux_id = (endpoint.base.port - 1) & 0x1;
- 
-@@ -421,7 +417,6 @@ static int fimc_md_parse_one_endpoint(struct fimc_md *fmd,
- 	if (rem == NULL) {
- 		v4l2_info(&fmd->v4l2_dev, "Remote device at %pOF not found\n",
- 							ep);
--		of_node_put(ep);
- 		return 0;
- 	}
- 
-@@ -458,17 +453,13 @@ static int fimc_md_parse_one_endpoint(struct fimc_md *fmd,
- 		pd->fimc_bus_type = pd->sensor_bus_type;
- 	of_node_put(np);
- 
--	if (WARN_ON(index >= ARRAY_SIZE(fmd->sensor))) {
--		of_node_put(ep);
-+	if (WARN_ON(index >= ARRAY_SIZE(fmd->sensor)))
- 		return -EINVAL;
--	}
- 
- 	asd = v4l2_async_nf_add_fwnode_remote(&fmd->subdev_notifier,
- 					      of_fwnode_handle(ep),
- 					      struct v4l2_async_connection);
- 
--	of_node_put(ep);
--
- 	if (IS_ERR(asd))
- 		return PTR_ERR(asd);
- 
+ 	/*
+ 	 * Lenovo Yoga Book 9 14IAH10 (83KJ) — INGENIC 17EF:6161 touchscreen
 
 ---
-base-commit: b4e3c4b6a36fd76f57bf3e48638f68ddecc54ba4
-change-id: 20261201-kbug-l561-exynos4-is-6a89abd9cbd3
+base-commit: 693c2e04e3f1d4c59af236e1211b7b8cb165a790
+change-id: 20261202-fix-ch9102-break-7bc4b6584056
 
 Best regards,
 --  
-Zijie Zhao <zzjas98@gmail.com>
+Petr Kracík <petrkr@petrkr.net>
 
