@@ -1,121 +1,189 @@
-From: Arun Iyengar <aiyengar1990@gmail.com>
-Date: Tue, 01 Dec 2026 07:28:10 +0000
-Subject: [PATCH] media: verisilicon: av1: Fix the reference scale register
- order
+From: Athira Palliprath <palliprath@chromium.org>
+Date: Tue, 01 Dec 2026 07:33:58 +0000
+Subject: [PATCH v2] mmc: sdhci-pci-gli: GL9763E: Fix LPM ordering and
+ restore hw settings on resume
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261201-av1-ref-scale-v1-1-f0a1002cd279@gmail.com>
-X-B4-Tracking: v=1; b=H4sIAAAAAAAC/6tWKk4tykwtVrJSqFYqSi3LLM7MzwNyDHUUlJIzE
- vPSU3UzU4B8JSMDIzNDIwND3cQyQ92i1DTd4uTEnFRd4xQjE4M0A8Mks5QkJaCeAqBUZgXYvOh
- YCL+4NCkrNbkEZIhSbS0A1dTkiHEAAAA=
-X-Change-ID: 20261201-av1-ref-scale-3d240f01b6db
-To: Nicolas Dufresne <nicolas.dufresne@collabora.com>, 
- Benjamin Gaignard <benjamin.gaignard@collabora.com>, 
- Philipp Zabel <p.zabel@pengutronix.de>, 
- Mauro Carvalho Chehab <mchehab@kernel.org>, 
- Heiko Stuebner <heiko@sntech.de>, Hans Verkuil <hverkuil@kernel.org>
-Cc: linux-media@vger.kernel.org, linux-rockchip@lists.infradead.org, 
- linux-arm-kernel@lists.infradead.org, linux-kernel@vger.kernel.org, 
- stable@vger.kernel.org, Arun Iyengar <aiyengar1990@gmail.com>
-X-Mailer: b4 0.15.2
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1796110090; l=4067;
- i=aiyengar1990@gmail.com; s=20261110; h=from:subject:message-id;
- bh=gYH37YK4hmZ7dxPt0CGlqkYLijUdBBmEV9HQxU5vQdQ=;
- b=X8k8I7K221gjLFwyxZlO3KSXCVihLeA3aVs2xyaSShHc5FvNEyJ0l/K4uzjI/PYIvdH2LdYM6
- Si2s4CdcAMgBz3Rmt39vIoppigeJuxv6bt+z4WTQxpLpRB4ROQEbXM3
-X-Developer-Key: i=aiyengar1990@gmail.com; a=ed25519;
- pk=zXpRgUTrhaFe6jLyPqbBy3ccfkj04w0g2690Wv3mg+0=
-X-Endpoint-Received: by B4 Relay for aiyengar1990@gmail.com/20261110 with auth_id=1480
+Message-Id: <20261201-gl9763e-lpm-ordering-v2-1-85e6bfac7f62@chromium.org>
+X-B4-Tracking: v=1; b=H4sIAGZ4DmsC/4WNTQ6CMBBGr0JmbY1T5aeuvIdhIe1QJgFKpko0p
+ He3cgGX70ve+zaIJEwRrsUGQitHDnMGfSjADo/Zk2KXGfRJV4i6Un40dXUmNS6TCuKyPXtlXVk
+ aNH1jrYasLkI9v/fsvc08cHwG+ewvK/7WP8EVFaoaLWF3Idc15mYHCRO/pmMQD21K6QuFVdt3u
+ wAAAA==
+X-Change-ID: 20261126-gl9763e-lpm-ordering-cd55919f8cc2
+To: Adrian Hunter <adrian.hunter@intel.com>, Ulf Hansson <ulfh@kernel.org>
+Cc: linux-mmc@vger.kernel.org, 
+ Victor Shih <victor.shih@genesyslogic.com.tw>, 
+ Ben Chuang <ben.chuang@genesyslogic.com.tw>, 
+ Sven van Ashbrook <svenva@chromium.org>, Tomasz Figa <tfiga@chromium.org>, 
+ linux-kernel@vger.kernel.org, stable@vger.kernel.org, 
+ Athira Palliprath <palliprath@chromium.org>
+X-Mailer: b4 0.14.3
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1796110441; l=5639;
+ i=palliprath@chromium.org; h=from:subject:message-id;
+ bh=gMIYpQDU6ivmc0g1/TexZyA30GTV8PG/yXa/urssUQs=;
+ b=XDgqGDpiO04/762b45I/5mo/y2yygU+4gx/fc7PWHkyLqWR4+1y0tgT4oOjvZjR1r75qcrjro
+ rr7rXGWRZihA2E4H4CYP0zWjnuZInicmY9VK3st//Qgq6euyvYV/prf
+X-Developer-Key: i=palliprath@chromium.org; a=ed25519;
+ pk=tumKET4w5oWCmHTf0TugEzwRThbeZ+jP/wMfBOM/w9U=
+X-Endpoint-Received: by B4 Relay for palliprath@chromium.org/default with auth_id=1651
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-The horizontal scale field is bits 16-31 and the vertical one bits 0-15.
-The driver wrote the width ratio into the vertical field and the height
-ratio into the horizontal one, so references whose width and height
-ratios differ were scaled with the wrong factors.
+In gl9763e_runtime_suspend() and gl9763e_suspend(), LPM negotiation is
+currently enabled before SDHCI/CQHCI MMIO register accesses finish, and
+in gl9763e_runtime_resume() and gl9763e_resume(), SDHCI/CQHCI MMIO
+registers are accessed before LPM negotiation is disabled. Because the
+GL9763E has known hardware ASPM/L1 exit and replay-timer issues when
+accessed while L1 negotiation is enabled, this ordering allows the
+controller to enter L1 mid-transition and become inaccessible (0xffffffff
+MMIO reads).
 
-Fixes: 727a400686a2 ("media: verisilicon: Add Rockchip AV1 decoder")
+In addition, gl9763e_hw_setting() (which programs AXI_REQ, L1DLY,
+HS400_RXDLY, and masks the AER replay timer timeout) is only executed
+during probe and is not restored after D3cold or a controller reset.
+
+Fix the ordering so LPM negotiation is disabled (and gl9763e_hw_setting()
+is re-applied) before touching SDHCI/CQHCI MMIO on resume, and LPM
+negotiation is re-enabled only after MMIO accesses complete on suspend.
+
+Fixes: f9e5b33934ce ("mmc: host: Improve I/O read/write performance for GL9763E")
+Fixes: 1202d617e3d0 ("mmc: sdhci-pci-gli: fix LPM negotiation so x86/S0ix SoCs can suspend")
+Fixes: 340be332e420 ("mmc: sdhci-pci-gli: GL9763e: Mask the replay timer timeout of AER")
 Cc: stable@vger.kernel.org
-Signed-off-by: Arun Iyengar <aiyengar1990@gmail.com>
+Signed-off-by: Athira Palliprath <palliprath@chromium.org>
 ---
-Tested on RK3588 with five libaom streams whose references scale
-differently in x and y: bit-exact with libdav1d, wrong before.
-
-Developed with Claude (Anthropic), which wrote the code and the commit
-message. I reviewed every change.
+Changes in v2:
+- Disable LPM negotiation before calling gl9763e_hw_setting() in both
+  gl9763e_runtime_resume() and gl9763e_resume() so vendor config registers
+  (such as L1DLY) are not modified while LPM negotiation is enabled.
+- Read back SDHCI_CLOCK_CONTROL in gl9763e_runtime_suspend() to flush the
+  posted MMIO write before enabling LPM negotiation.
+- Link to v1: https://lore.kernel.org/r/20261126-gl9763e-lpm-ordering-v1-1-71ce1b4edb89@chromium.org
 ---
- .../verisilicon/rockchip_vpu981_hw_av1_dec.c       | 28 +++++++++++-----------
- 1 file changed, 14 insertions(+), 14 deletions(-)
+ drivers/mmc/host/sdhci-pci-gli.c | 58 +++++++++++++++++++++-------------------
+ 1 file changed, 30 insertions(+), 28 deletions(-)
 
-diff --git a/drivers/media/platform/verisilicon/rockchip_vpu981_hw_av1_dec.c b/drivers/media/platform/verisilicon/rockchip_vpu981_hw_av1_dec.c
-index f143df99cdb5..3dcbd8095938 100644
---- a/drivers/media/platform/verisilicon/rockchip_vpu981_hw_av1_dec.c
-+++ b/drivers/media/platform/verisilicon/rockchip_vpu981_hw_av1_dec.c
-@@ -86,44 +86,44 @@ rockchip_vpu981_av1_dec_set_ref(struct hantro_ctx *ctx, int ref, int idx,
- 	case 0:
- 		hantro_reg_write(vpu, &av1_ref0_height, height);
- 		hantro_reg_write(vpu, &av1_ref0_width, width);
--		hantro_reg_write(vpu, &av1_ref0_ver_scale, scale_width);
--		hantro_reg_write(vpu, &av1_ref0_hor_scale, scale_height);
-+		hantro_reg_write(vpu, &av1_ref0_hor_scale, scale_width);
-+		hantro_reg_write(vpu, &av1_ref0_ver_scale, scale_height);
- 		break;
- 	case 1:
- 		hantro_reg_write(vpu, &av1_ref1_height, height);
- 		hantro_reg_write(vpu, &av1_ref1_width, width);
--		hantro_reg_write(vpu, &av1_ref1_ver_scale, scale_width);
--		hantro_reg_write(vpu, &av1_ref1_hor_scale, scale_height);
-+		hantro_reg_write(vpu, &av1_ref1_hor_scale, scale_width);
-+		hantro_reg_write(vpu, &av1_ref1_ver_scale, scale_height);
- 		break;
- 	case 2:
- 		hantro_reg_write(vpu, &av1_ref2_height, height);
- 		hantro_reg_write(vpu, &av1_ref2_width, width);
--		hantro_reg_write(vpu, &av1_ref2_ver_scale, scale_width);
--		hantro_reg_write(vpu, &av1_ref2_hor_scale, scale_height);
-+		hantro_reg_write(vpu, &av1_ref2_hor_scale, scale_width);
-+		hantro_reg_write(vpu, &av1_ref2_ver_scale, scale_height);
- 		break;
- 	case 3:
- 		hantro_reg_write(vpu, &av1_ref3_height, height);
- 		hantro_reg_write(vpu, &av1_ref3_width, width);
--		hantro_reg_write(vpu, &av1_ref3_ver_scale, scale_width);
--		hantro_reg_write(vpu, &av1_ref3_hor_scale, scale_height);
-+		hantro_reg_write(vpu, &av1_ref3_hor_scale, scale_width);
-+		hantro_reg_write(vpu, &av1_ref3_ver_scale, scale_height);
- 		break;
- 	case 4:
- 		hantro_reg_write(vpu, &av1_ref4_height, height);
- 		hantro_reg_write(vpu, &av1_ref4_width, width);
--		hantro_reg_write(vpu, &av1_ref4_ver_scale, scale_width);
--		hantro_reg_write(vpu, &av1_ref4_hor_scale, scale_height);
-+		hantro_reg_write(vpu, &av1_ref4_hor_scale, scale_width);
-+		hantro_reg_write(vpu, &av1_ref4_ver_scale, scale_height);
- 		break;
- 	case 5:
- 		hantro_reg_write(vpu, &av1_ref5_height, height);
- 		hantro_reg_write(vpu, &av1_ref5_width, width);
--		hantro_reg_write(vpu, &av1_ref5_ver_scale, scale_width);
--		hantro_reg_write(vpu, &av1_ref5_hor_scale, scale_height);
-+		hantro_reg_write(vpu, &av1_ref5_hor_scale, scale_width);
-+		hantro_reg_write(vpu, &av1_ref5_ver_scale, scale_height);
- 		break;
- 	case 6:
- 		hantro_reg_write(vpu, &av1_ref6_height, height);
- 		hantro_reg_write(vpu, &av1_ref6_width, width);
--		hantro_reg_write(vpu, &av1_ref6_ver_scale, scale_width);
--		hantro_reg_write(vpu, &av1_ref6_hor_scale, scale_height);
-+		hantro_reg_write(vpu, &av1_ref6_hor_scale, scale_width);
-+		hantro_reg_write(vpu, &av1_ref6_ver_scale, scale_height);
- 		break;
- 	default:
- 		pr_warn("AV1 invalid reference frame index\n");
+diff --git a/drivers/mmc/host/sdhci-pci-gli.c b/drivers/mmc/host/sdhci-pci-gli.c
+index 66452ed8c..5e62d3762 100644
+--- a/drivers/mmc/host/sdhci-pci-gli.c
++++ b/drivers/mmc/host/sdhci-pci-gli.c
+@@ -1880,12 +1880,14 @@ static int gl9763e_runtime_suspend(struct sdhci_pci_chip *chip)
+ 	struct sdhci_host *host = slot->host;
+ 	u16 clock;
+ 
+-	/* Enable LPM negotiation to allow entering L1 state */
+-	gl9763e_set_low_power_negotiation(slot, true);
+-
+ 	clock = sdhci_readw(host, SDHCI_CLOCK_CONTROL);
+ 	clock &= ~(SDHCI_CLOCK_PLL_EN | SDHCI_CLOCK_CARD_EN);
+ 	sdhci_writew(host, clock, SDHCI_CLOCK_CONTROL);
++	/* Flush the posted MMIO write before enabling LPM negotiation. */
++	sdhci_readw(host, SDHCI_CLOCK_CONTROL);
++
++	/* Enable LPM negotiation only after SDHCI MMIO accesses complete. */
++	gl9763e_set_low_power_negotiation(slot, true);
+ 
+ 	return 0;
+ }
+@@ -1896,6 +1898,13 @@ static int gl9763e_runtime_resume(struct sdhci_pci_chip *chip)
+ 	struct sdhci_host *host = slot->host;
+ 	u16 clock;
+ 
++	/*
++	 * Disable LPM negotiation and restore vendor PCI settings (lost across
++	 * D3cold/reset) before touching SDHCI MMIO registers.
++	 */
++	gl9763e_set_low_power_negotiation(slot, false);
++	gl9763e_hw_setting(slot);
++
+ 	if (host->mmc->ios.power_mode != MMC_POWER_ON)
+ 		return 0;
+ 
+@@ -1916,9 +1925,6 @@ static int gl9763e_runtime_resume(struct sdhci_pci_chip *chip)
+ 	clock |= SDHCI_CLOCK_CARD_EN;
+ 	sdhci_writew(host, clock, SDHCI_CLOCK_CONTROL);
+ 
+-	/* Disable LPM negotiation to avoid entering L1 state. */
+-	gl9763e_set_low_power_negotiation(slot, false);
+-
+ 	return 0;
+ }
+ #endif
+@@ -1939,21 +1945,19 @@ static int gl9763e_resume(struct sdhci_pci_chip *chip)
+ 	struct sdhci_pci_slot *slot = chip->slots[0];
+ 	int ret;
+ 
+-	ret = sdhci_pci_gli_resume(chip);
+-	if (ret)
+-		return ret;
+-
+-	ret = cqhci_resume(slot->host->mmc);
+-	if (ret)
+-		return ret;
+-
+ 	/*
+-	 * Disable LPM negotiation to bring device back in sync
+-	 * with its runtime_pm state.
++	 * Disable LPM negotiation and restore vendor PCI config settings
++	 * (AXI_REQ, L1DLY, HS400_RXDLY, AER replay-timer-timeout mask) lost
++	 * across D3cold/reset before touching SDHCI/CQHCI MMIO registers.
+ 	 */
+ 	gl9763e_set_low_power_negotiation(slot, false);
++	gl9763e_hw_setting(slot);
+ 
+-	return 0;
++	ret = sdhci_pci_gli_resume(chip);
++	if (ret)
++		return ret;
++
++	return cqhci_resume(slot->host->mmc);
+ }
+ 
+ static int gl9763e_suspend(struct sdhci_pci_chip *chip)
+@@ -1961,28 +1965,26 @@ static int gl9763e_suspend(struct sdhci_pci_chip *chip)
+ 	struct sdhci_pci_slot *slot = chip->slots[0];
+ 	int ret;
+ 
+-	/*
+-	 * Certain SoCs can suspend only with the bus in low-
+-	 * power state, notably x86 SoCs when using S0ix.
+-	 * Re-enable LPM negotiation to allow entering L1 state
+-	 * and entering system suspend.
+-	 */
+-	gl9763e_set_low_power_negotiation(slot, true);
+-
+ 	ret = cqhci_suspend(slot->host->mmc);
+ 	if (ret)
+-		goto err_suspend;
++		return ret;
+ 
+ 	ret = sdhci_suspend_host(slot->host);
+ 	if (ret)
+ 		goto err_suspend_host;
+ 
++	/*
++	 * Certain SoCs can suspend only with the bus in low-
++	 * power state, notably x86 SoCs when using S0ix.
++	 * Re-enable LPM negotiation to allow entering L1 state
++	 * only after CQHCI/SDHCI MMIO suspend accesses finish.
++	 */
++	gl9763e_set_low_power_negotiation(slot, true);
++
+ 	return 0;
+ 
+ err_suspend_host:
+ 	cqhci_resume(slot->host->mmc);
+-err_suspend:
+-	gl9763e_set_low_power_negotiation(slot, false);
+ 	return ret;
+ }
+ #endif
 
 ---
-base-commit: 95c189b26efb07257888ccf9d873a5c366aafbc6
-change-id: 20261201-av1-ref-scale-3d240f01b6db
+base-commit: d2616724e01132376c78872b8324f38659af9f28
+change-id: 20261126-gl9763e-lpm-ordering-cd55919f8cc2
 
 Best regards,
---  
-Arun Iyengar <aiyengar1990@gmail.com>
+-- 
+Athira Palliprath <palliprath@chromium.org>
 
