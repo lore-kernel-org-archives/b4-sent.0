@@ -1,57 +1,62 @@
 From: Arina Kharlamova <arina.kharlamova@mbzuai.ac.ae>
-Date: Tue, 01 Dec 2026 23:25:23 +0400
-Subject: [PATCH v3 2/2] ASoC: wm8994: free the Mic 2 short IRQ on component
- remove
+Subject: [PATCH 0/2] ASoC: fix devm use in pcm512x and wm8994
+Date: Tue, 01 Dec 2026 23:25:48 +0400
+Message-Id: <20261201-s2p-lpr-asoc-v1-0-bd21e3a7a9ae@mbzuai.ac.ae>
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261201-s2p-v07-v3-2-c6f80695b6dc@mbzuai.ac.ae>
-References: <20261201-s2p-v07-v3-0-c6f80695b6dc@mbzuai.ac.ae>
-In-Reply-To: <20261201-s2p-v07-v3-0-c6f80695b6dc@mbzuai.ac.ae>
-To: Liam Girdwood <lgirdwood@gmail.com>, Mark Brown <broonie@kernel.org>, 
- Jaroslav Kysela <perex@perex.cz>, Takashi Iwai <tiwai@suse.com>
-Cc: Charles Keepax <ckeepax@opensource.cirrus.com>, 
- patches@opensource.cirrus.com, linux-sound@vger.kernel.org, 
+X-B4-Tracking: v=1; b=H4sIAAAAAAAC/yXMQQqDQAxA0atI1g2YKCK9irgYx6iRosPEFkG8u
+ 6NdvsX/B5hEFYN3dkCUn5quSwK9MvCTW0ZB7ZOBc66Ic0LjgJ8Q0dnqsa8L4YI6XzqClIQog+7
+ Prmn/tm83i9/uB5znBY60agRwAAAA
+X-Change-ID: 20261201-s2p-lpr-asoc-d83e231bc4a1
+To: Kevin Lu <kevin-lu@ti.com>, Baojun Xu <baojun.xu@ti.com>, 
+ Sen Wang <sen@ti.com>, Liam Girdwood <lgirdwood@gmail.com>, 
+ Mark Brown <broonie@kernel.org>, Jaroslav Kysela <perex@perex.cz>, 
+ Takashi Iwai <tiwai@suse.com>, Peter Rosin <peda@lysator.liu.se>, 
+ Krzysztof Kozlowski <krzk@kernel.org>, 
+ Sylwester Nawrocki <s.nawrocki@samsung.com>, 
+ Charles Keepax <ckeepax@opensource.cirrus.com>, 
+ Shenghao Ding <shenghao-ding@ti.com>
+Cc: linux-sound@vger.kernel.org, patches@opensource.cirrus.com, 
  Arina Kharlamova <arina.kharlamova@mbzuai.ac.ae>
 X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1796153125; l=1190;
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1796153153; l=1204;
  i=arina.kharlamova@mbzuai.ac.ae; s=20261123; h=from:subject:message-id;
- bh=0WI+OEcOTVd8gZEBnjB4Vczain+1yip1LIbRqSUNWcQ=;
- b=9MJP5h2xc3fPLD4j+4RAN04JtFfAZ7BmjILkiNquA67EwQTp+BA21WJueG23GioHmw0JG8FSH
- 0ULIzGqicgcAzuA8tDM8TeDd022V1/IAhiL2DyRHX73bYO2PUVvhiBy
+ bh=xw05a83034GZOaWnXQ4qebZcpsuY+dub4HnYDG2SZhQ=;
+ b=DnkeI4xWZlJS+GejMr+lp1x5qkSV6hmS/YLJHaKQOVVfcqARY+oYv0Qiu0AzcU+2O/5HsyLQw
+ XYzziwneehMDcUMaZqPCo6H+POKZkLuiI/P1SjZ7uYUTYmavQaPiBqz
 X-Developer-Key: i=arina.kharlamova@mbzuai.ac.ae; a=ed25519;
  pk=DzQWwMpUtJvSDuzprqvRdbrC72n4Sq8dW6cq3NRt2Mk=
 X-Endpoint-Received: by B4 Relay for arina.kharlamova@mbzuai.ac.ae/20261123 with auth_id=1625
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-On WM8994, wm8994_component_probe() requests the MIC2_SHRT interrupt,
-but wm8994_component_remove() does not free it. The handler stays
-registered with the driver data as its cookie. A later probe of the
-component cannot request the interrupt again, and if the codec driver
-is unbound the handler can run with freed driver data.
+pcm512x allocates with devm on every stream open. wm8994 gets its
+MCLK clocks with devm on the parent MFD device but keeps them in its
+own private data, which is freed first on unbind.
 
-Free it in remove() like the other microphone interrupts.
+I found this with spec2patch. I model-checked the probe and remove paths
+of the driver with CBMC against formal specifications of the kernel APIs
+it calls. The specifications are checked against the kernel source, and
+some of them are proved in Rocq against a transcription of the kernel
+code. I also checked lock usage separately. With the help of an AI
+coding assistant (Claude); I reviewed the analysis and the fix.
+Compile-tested only, not tested on hardware.
 
-Fixes: 9b7c525dfaa9 ("ASoC: Support WM8958 direct microphone detection IRQ")
-Signed-off-by: Arina Kharlamova <arina.kharlamova@mbzuai.ac.ae>
+To: Shenghao Ding <shenghao-ding@ti.com>
+
 ---
- sound/soc/codecs/wm8994.c | 2 ++
- 1 file changed, 2 insertions(+)
+Arina Kharlamova (2):
+      ASoC: pcm512x: Keep the no-PLL constraint in the private data
+      ASoC: wm8994: Put the MCLK clocks when the codec is unbound
 
-diff --git a/sound/soc/codecs/wm8994.c b/sound/soc/codecs/wm8994.c
-index 20b78dc56fca..6fc42ceeace3 100644
---- a/sound/soc/codecs/wm8994.c
-+++ b/sound/soc/codecs/wm8994.c
-@@ -4654,6 +4654,8 @@ static void wm8994_component_remove(struct snd_soc_component *component)
- 		else
- 			wm8994_free_irq(wm8994->wm8994, WM8994_IRQ_MIC1_DET,
- 					wm8994);
-+		wm8994_free_irq(wm8994->wm8994, WM8994_IRQ_MIC2_SHRT,
-+				wm8994);
- 		wm8994_free_irq(wm8994->wm8994, WM8994_IRQ_MIC2_DET,
- 				wm8994);
- 		wm8994_free_irq(wm8994->wm8994, WM8994_IRQ_MIC1_SHRT,
+ sound/soc/codecs/pcm512x.c | 13 +++++--------
+ sound/soc/codecs/wm8994.c  | 15 +++++++++++++--
+ 2 files changed, 18 insertions(+), 10 deletions(-)
+---
+base-commit: 20ee6031645dbed8ddf8f4833edf415f3760607f
+change-id: 20261201-s2p-lpr-asoc-d83e231bc4a1
 
--- 
-Git-157)
+Best regards,
+--  
+Arina Kharlamova <arina.kharlamova@mbzuai.ac.ae>
 
