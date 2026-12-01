@@ -1,11 +1,11 @@
 From: David Heidelberg <david@ixit.cz>
-Date: Tue, 01 Dec 2026 11:06:59 +0100
-Subject: [PATCH v5 2/9] dt-bindings: display: panel: s6e3ha8: Add
- AMB630QY01 panel
+Date: Tue, 01 Dec 2026 11:07:00 +0100
+Subject: [PATCH v5 3/9] drm/panel: s6e3ha8: Introduce AMB577PX01 panel
+ compatible
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261201-crosshatch-panel-v5-2-fe5a8c0a7fb2@ixit.cz>
+Message-Id: <20261201-crosshatch-panel-v5-3-fe5a8c0a7fb2@ixit.cz>
 References: <20261201-crosshatch-panel-v5-0-fe5a8c0a7fb2@ixit.cz>
 In-Reply-To: <20261201-crosshatch-panel-v5-0-fe5a8c0a7fb2@ixit.cz>
 To: Dzmitry Sankouski <dsankouski@gmail.com>, 
@@ -22,122 +22,62 @@ Cc: Marco Mattiolo <marco.mattiolo@hotmail.it>,
  Petr Vorel <petr.vorel@gmail.com>, dri-devel@lists.freedesktop.org, 
  devicetree@vger.kernel.org, linux-kernel@vger.kernel.org, 
  linux-arm-msm@vger.kernel.org, phone-devel@vger.kernel.org, 
- David Heidelberg <david@ixit.cz>, 
- Krzysztof Kozlowski <krzysztof.kozlowski@oss.qualcomm.com>
+ David Heidelberg <david@ixit.cz>
 X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=openpgp-sha256; l=2564; i=david@ixit.cz;
- h=from:subject:message-id; bh=UyKxMuE6Wqx37iAQ6Vds3Y0EZu49Yl4XtbsWP+qTv2s=;
- b=owEBbQKS/ZANAwAIAWACP8TTSSByAcsmYgBrDpxDHoKGvvE1ptYT96lxzsOu2qDeszMJ6/rWM
- T018XOyqp2JAjMEAAEIAB0WIQTXegnP7twrvVOnBHRgAj/E00kgcgUCaw6cQwAKCRBgAj/E00kg
- cil/D/4vgG1ONV+eolbyMdkAZCGwK6HizBIR2zgsqVz4Orudx2VI49sAydJ+fxziEg9poTRlYej
- i1PocXVKBtCDGMmYHBRVkn+u7JwxhSWyNXDMnPoVXNLhQtb6RnwnioRI+fqVFyDQMdtInwW2Pp9
- 8eI5XfQXw5VoaD1U5S8P93xQc1OPRWr13OUcAlQrlS26thgpb0dBu0TJofA4jYhosqlmocarzr7
- SkNIqHnXHZvQ718zsSR+4s3Lcnpz9pAUGjxfapLKEUJWjKAQMqeLg3ZEo/I4f5va5PEf3AtN8qr
- Cjf3pYD5l5zPeJKCF9t0kn6WU5/or1gYgrq23ruJxzEi2rG4rZ2tNDs53mqZMHzNiqPJeAGt++v
- Z5H20BtxNXY1rF8B4/v2fDPt2TLsQ9pHu/D115M29Fx2qLDrAO6fcqlSU9S3XxAgRtepoB+yk2D
- xjUr3Sf1NhbrOcnPZev+8ruwUQODXeofq2waUdWxpL+YuTNfcB0kCL0ptJ6RdXnaFeu1D3oofaN
- J8wis4yQ20Q1HP+tv3nSzy1fhLJ8UAxEqrmXnyJU+9VI6tJ9L8ep3dT7cT7eP9SFUuCEtyVQrm0
- XPLFgDZfqC3dH+L6wT0pNs61q29kymyA52IJSsGep0iROo/p5Rk/e35ImdVfDb6cG1kZZxxreAl
- uoDoAj/LIcRXDFA==
+X-Developer-Signature: v=1; a=openpgp-sha256; l=1409; i=david@ixit.cz;
+ h=from:subject:message-id; bh=rCrRxpJWEkA+wgegtsEKS9XsmbU7TwkO+KtW1/Btotk=;
+ b=owEBbQKS/ZANAwAIAWACP8TTSSByAcsmYgBrDpxDAdUmvf6y7nvFoGfa10iogzt9pQFoG9cJ0
+ JE+gU3WXxuJAjMEAAEIAB0WIQTXegnP7twrvVOnBHRgAj/E00kgcgUCaw6cQwAKCRBgAj/E00kg
+ crC9D/9f+GNk63l8trskVhB2/zrz+nU9jQhUbyx75HmNEMwVlRjhBBDGXiijljtJ+FiZKMnsgXd
+ jNnRyuPU/H3dIUkAKWlAUdT0IB9QcPCbiJpjblf45xbAPQ9r3AZ1pJLGGmC2IpTzhjuxpMJRb2b
+ gNxzvonFxj5LO6AAiLeH0oZD2l48+QuwT/l71x47RzTdjc4mojbnOrqkca1USXcfTMrtjoCX704
+ llbIg96rSDmpS+e9c7iJv9xIFZLeZzFKPmiEXScWDVtvR0djw5whQEnkr61D2P/rTRiA7TRycV+
+ dKGcApm7LLbGrxQHSPMNiU4oK+XY4P5OQ4ISNxXazYqIPeYM3fr89s7Y1nSwvRAsOOk10EU/6bU
+ 7iHYpPl493t1BqqqeyF937di2Riua3FfBy1pvmtXrfDlwYVjRT3uYjBKY91PcClnIj42wWNaawx
+ VocgKxCm3GPO7Fh2gCqpRIL+Syc5E6zc1TkXsQ5JcpRufqQfdJ/C4NQsR0Z3n8MYYzPB8ni9g1F
+ 5WXg/L3uQA3WSD6TiUPIVKkzyAitjSM1k7om+7coqoix4UMPn24jcYgeiGkcCdEQ8vMl04VQj95
+ pH9v0YISF/028UtvzXVNnsvt+9svXaXTcHwRSfTqaCuQOtc4ZUZskV72nMkyRdJYDChRQlPrmht
+ BBDEsxvYyn851PA==
 X-Developer-Key: i=david@ixit.cz; a=openpgp;
  fpr=D77A09CFEEDC2BBD53A7047460023FC4D3492072
 X-Endpoint-Received: by B4 Relay for david@ixit.cz/default with auth_id=355
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-The Google Pixel 3 XL uses a Samsung AMB630QY01 6.3" 1440x2960 flexible
-AMOLED panel with direct ELVDD/ELVSS supplies.
+S6E3HA8 is the DDIC, while the panel used on the Samsung Galaxy S9 is
+the Samsung AMB577PX01. Match on the new panel compatible, and keep
+the deprecated DDIC-only one working for existing devicetrees.
 
 Reviewed-by: Petr Vorel <petr.vorel@gmail.com>
-Reviewed-by: Krzysztof Kozlowski <krzysztof.kozlowski@oss.qualcomm.com>
+Reviewed-by: Neil Armstrong <neil.armstrong@linaro.org>
 Signed-off-by: David Heidelberg <david@ixit.cz>
 ---
- .../bindings/display/panel/samsung,s6e3ha8.yaml    | 34 +++++++++++++++++++---
- 1 file changed, 30 insertions(+), 4 deletions(-)
+ drivers/gpu/drm/panel/panel-samsung-s6e3ha8.c | 3 ++-
+ 1 file changed, 2 insertions(+), 1 deletion(-)
 
-diff --git a/Documentation/devicetree/bindings/display/panel/samsung,s6e3ha8.yaml b/Documentation/devicetree/bindings/display/panel/samsung,s6e3ha8.yaml
-index dc6bf819585a0..db7ebda59c13c 100644
---- a/Documentation/devicetree/bindings/display/panel/samsung,s6e3ha8.yaml
-+++ b/Documentation/devicetree/bindings/display/panel/samsung,s6e3ha8.yaml
-@@ -7,49 +7,75 @@ $schema: http://devicetree.org/meta-schemas/core.yaml#
- title: Samsung s6e3ha8 AMOLED DSI panel
+diff --git a/drivers/gpu/drm/panel/panel-samsung-s6e3ha8.c b/drivers/gpu/drm/panel/panel-samsung-s6e3ha8.c
+index 078523df48860..45b1c522b0ccf 100644
+--- a/drivers/gpu/drm/panel/panel-samsung-s6e3ha8.c
++++ b/drivers/gpu/drm/panel/panel-samsung-s6e3ha8.c
+@@ -296,17 +296,18 @@ static int s6e3ha8_amb577px01_wqhd_probe(struct mipi_dsi_device *dsi)
+ 		dev_err(dev, "Failed to attach to DSI host: %d\n", ret);
+ 		return ret;
+ 	}
  
- description: |
-   The s6e3ha8 is a display driver IC used in 1440x2960 AMOLED panels from
-   Samsung Mobile Displays (SMD).
+ 	return 0;
+ }
  
-   Known panels:
-     - AMB577PX01, 5.77", Samsung Galaxy S9 (samsung,s6e3ha8-amb577px01)
-+    - AMB630QY01, 6.3", Google Pixel 3 XL (samsung,s6e3ha8-amb630qy01)
+ static const struct of_device_id s6e3ha8_amb577px01_wqhd_of_match[] = {
+-	{ .compatible = "samsung,s6e3ha8" },
++	{ .compatible = "samsung,s6e3ha8" }, /* deprecated */
++	{ .compatible = "samsung,s6e3ha8-amb577px01" },
+ 	{ /* sentinel */ }
+ };
+ MODULE_DEVICE_TABLE(of, s6e3ha8_amb577px01_wqhd_of_match);
  
- maintainers:
-   - Dzmitry Sankouski <dsankouski@gmail.com>
- 
--allOf:
--  - $ref: panel-common.yaml#
--
- properties:
-   compatible:
-     oneOf:
-       - enum:
-           - samsung,s6e3ha8-amb577px01
-+          - samsung,s6e3ha8-amb630qy01
-       - const: samsung,s6e3ha8
-         deprecated: true
- 
-   reg:
-     maxItems: 1
- 
-   vdd3-supply:
-     description: VDD regulator
- 
-   vci-supply:
-     description: VCI regulator
- 
-   vddr-supply:
-     description: VDDR regulator
- 
-+  vddpos-supply:
-+    description: positive boost supply regulator (ELVDD)
-+
-+  vddneg-supply:
-+    description: negative boost supply regulator (ELVSS)
-+
- required:
-   - compatible
-   - reset-gpios
-   - vdd3-supply
-   - vci-supply
--  - vddr-supply
-+
-+allOf:
-+  - $ref: panel-common.yaml#
-+  - if:
-+      properties:
-+        compatible:
-+          contains:
-+            enum:
-+              - samsung,s6e3ha8
-+              - samsung,s6e3ha8-amb577px01
-+    then:
-+      required:
-+        - vddr-supply
-+  - if:
-+      properties:
-+        compatible:
-+          contains:
-+            const: samsung,s6e3ha8-amb630qy01
-+    then:
-+      required:
-+        - vddpos-supply
-+        - vddneg-supply
- 
- unevaluatedProperties: false
- 
- examples:
-   - |
-     #include <dt-bindings/gpio/gpio.h>
- 
-     dsi {
+ static struct mipi_dsi_driver s6e3ha8_amb577px01_wqhd_driver = {
+ 	.probe = s6e3ha8_amb577px01_wqhd_probe,
+ 	.driver = {
+ 		.name = "panel-s6e3ha8",
 
 -- 
 2.55.0
