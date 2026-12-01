@@ -1,15 +1,13 @@
 From: Arina Kharlamova <arina.kharlamova@mbzuai.ac.ae>
-Subject: [PATCH 0/6] ASoC: codecs: Fix runtime PM handling on probe failure
- and unbind
-Date: Tue, 01 Dec 2026 23:06:59 +0400
-Message-Id: <20261201-s2p-asoc-rpm-v1-0-477189293ad4@mbzuai.ac.ae>
+Date: Tue, 01 Dec 2026 23:07:00 +0400
+Subject: [PATCH 1/6] ASoC: cs35l33: Disable runtime PM on component
+ registration failure
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-X-B4-Tracking: v=1; b=H4sIAAAAAAAC/yXMQQqDMBBA0avIrB1IUuiEXkVcmDjWEaoho1IQ7
- 25sl2/x/wHKWVjhVR2QeReVZS6wdQVx7OY3o/TF4Ix7WmcsqkvY6RIxpw8SPQINvafgCUqSMg/
- y/e2a9m/dwsRxvR9wnhfMEVSscAAAAA==
-X-Change-ID: 20261201-s2p-asoc-rpm-773b7fd87b87
+Message-Id: <20261201-s2p-asoc-rpm-v1-1-477189293ad4@mbzuai.ac.ae>
+References: <20261201-s2p-asoc-rpm-v1-0-477189293ad4@mbzuai.ac.ae>
+In-Reply-To: <20261201-s2p-asoc-rpm-v1-0-477189293ad4@mbzuai.ac.ae>
 To: David Rhodes <david.rhodes@cirrus.com>, 
  Richard Fitzgerald <rf@opensource.cirrus.com>, 
  Liam Girdwood <lgirdwood@gmail.com>, Mark Brown <broonie@kernel.org>, 
@@ -22,49 +20,42 @@ Cc: linux-sound@vger.kernel.org, patches@opensource.cirrus.com,
  linux-arm-msm@vger.kernel.org, 
  Arina Kharlamova <arina.kharlamova@mbzuai.ac.ae>
 X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1796152210; l=1579;
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1796152210; l=971;
  i=arina.kharlamova@mbzuai.ac.ae; s=20261123; h=from:subject:message-id;
- bh=WhjJrSKI1tickqfz3npILDuXmjI+k33hdcZpNLumm3w=;
- b=qUdyouChJeZC6n+2uM+9C/RxBacuQGUn/DbqDRdMHqMpLdw8kJVLgy3X6g6szjPKECj04pXxP
- 1jsInnp3JK7C5PgIr+F+us9rZPx0STA+SpZZPnZFVvspsI1p8pw7rGY
+ bh=HcdSKcUMBMXpHlDghDD0qr3N08dE4ZETSJc8SxFRByk=;
+ b=oG38oZBCzXxGnvzZrBBs6dzpqQ4T55e75w8FnMVmGGPhmjGb8eccmNz1H1al2w0tHU+ntnoDl
+ N43okSPDAdHCVxYCB5dG0VQ4jNrVuCpldqjNjaC1/TvPtWeyD5TT4Yq
 X-Developer-Key: i=arina.kharlamova@mbzuai.ac.ae; a=ed25519;
  pk=DzQWwMpUtJvSDuzprqvRdbrC72n4Sq8dW6cq3NRt2Mk=
 X-Endpoint-Received: by B4 Relay for arina.kharlamova@mbzuai.ac.ae/20261123 with auth_id=1625
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-Six codec drivers leave runtime PM enabled, or keep a runtime PM
-reference, when probe fails or when the driver is unbound. In five of
-them a later probe then warns about an unbalanced pm_runtime_enable().
+cs35l33_i2c_probe() enables runtime PM before it registers the
+component, but the error path of the registration does not disable it
+again. remove() is not called after a failed probe, so the next probe
+warns about an unbalanced pm_runtime_enable().
 
-I found these with spec2patch. I model-checked the probe and remove
-paths of each driver with CBMC against formal specifications of the
-kernel APIs they call. The specifications are checked against the kernel
-source, and some of them are proved in Rocq against a transcription of
-the kernel code. I also checked lock usage separately. With the help of
-an AI coding assistant (Claude); I reviewed the analysis and the fix.
-Compile-tested only, not tested on hardware.
+Disable runtime PM on that error path.
 
+Fixes: 3333cb7187b9 ("ASoC: cs35l33: Initial commit of the cs35l33 CODEC driver.")
+Signed-off-by: Arina Kharlamova <arina.kharlamova@mbzuai.ac.ae>
 ---
-Arina Kharlamova (6):
-      ASoC: cs35l33: Disable runtime PM on component registration failure
-      ASoC: cs35l34: Disable runtime PM on component registration failure
-      ASoC: cs47l24: Disable runtime PM on probe failure
-      ASoC: es9356: disable runtime PM in remove unconditionally
-      ASoC: codecs: rtq9128: Drop runtime PM reference on probe errors
-      ASoC: codecs: wsa881x: Disable runtime PM on unbind
-
  sound/soc/codecs/cs35l33.c | 1 +
- sound/soc/codecs/cs35l34.c | 1 +
- sound/soc/codecs/cs47l24.c | 4 +++-
- sound/soc/codecs/es9356.c  | 3 +--
- sound/soc/codecs/rtq9128.c | 7 ++++---
- sound/soc/codecs/wsa881x.c | 5 ++++-
- 6 files changed, 14 insertions(+), 7 deletions(-)
----
-base-commit: 20ee6031645dbed8ddf8f4833edf415f3760607f
-change-id: 20261201-s2p-asoc-rpm-773b7fd87b87
+ 1 file changed, 1 insertion(+)
 
-Best regards,
---  
-Arina Kharlamova <arina.kharlamova@mbzuai.ac.ae>
+diff --git a/sound/soc/codecs/cs35l33.c b/sound/soc/codecs/cs35l33.c
+index 40a3a7449a66..f3d0843fb5fd 100644
+--- a/sound/soc/codecs/cs35l33.c
++++ b/sound/soc/codecs/cs35l33.c
+@@ -1245,6 +1245,7 @@ static int cs35l33_i2c_probe(struct i2c_client *i2c_client)
+ 	if (ret < 0) {
+ 		dev_err(&i2c_client->dev, "%s: Register component failed\n",
+ 			__func__);
++		pm_runtime_disable(&i2c_client->dev);
+ 		goto err_enable;
+ 	}
+ 
+
+-- 
+Git-157)
 
