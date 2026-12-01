@@ -1,10 +1,10 @@
 From: Xianwei Zhao <xianwei.zhao@amlogic.com>
-Date: Tue, 01 Dec 2026 03:34:13 +0000
-Subject: [PATCH v6 2/3] pwm: meson: add the PWM count driver data
+Date: Tue, 01 Dec 2026 03:34:14 +0000
+Subject: [PATCH v6 3/3] pwm: meson: Add support for Amlogic S7
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261201-s6-s7-pwm-v6-2-703cc13d4da5@amlogic.com>
+Message-Id: <20261201-s6-s7-pwm-v6-3-703cc13d4da5@amlogic.com>
 References: <20261201-s6-s7-pwm-v6-0-703cc13d4da5@amlogic.com>
 In-Reply-To: <20261201-s6-s7-pwm-v6-0-703cc13d4da5@amlogic.com>
 To: =?utf-8?q?Uwe_Kleine-K=C3=B6nig?= <ukleinek@kernel.org>, 
@@ -18,146 +18,54 @@ Cc: linux-pwm@vger.kernel.org, devicetree@vger.kernel.org,
  linux-amlogic@lists.infradead.org, Xianwei Zhao <xianwei.zhao@amlogic.com>, 
  Alexandre Mergnat <amergnat@baylibre.com>
 X-Mailer: b4 0.14.3
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1796096055; l=4472;
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1796096055; l=1238;
  i=xianwei.zhao@amlogic.com; s=20251216; h=from:subject:message-id;
- bh=pJmPfSjrLy+aF8ACF0qLVlPkUg23JW3ODuezyMtYQcM=;
- b=YteqhLptLY+roG6cwTb5EiD4YxZctpd9UrTuPcVhWrZqBHvEIDLH/UtyrHhlOsxl/+Im3kyEb
- 6LozwtIg2FSDAdb5KMK8diOSYmpklRJNzh631LM8rMjqBn1tN/Wpdlk
+ bh=tYaa6AjPQxOqlo8ANxV+cPEbERsuPF+vRFwaDCXJgfI=;
+ b=8keiTO41yf7fnMhYd6VWSMvlKf0JAkWCo5VMvBZx9hRP9oholIvDjuW4GcfHs8TzVjuJC8+d9
+ HxqoZi+/D10DZQaSB+hHdGX1dal90DU2sLUnIvwndNTWXJtWftVrPnb
 X-Developer-Key: i=xianwei.zhao@amlogic.com; a=ed25519;
  pk=dWwxtWCxC6FHRurOmxEtr34SuBYU+WJowV/ZmRJ7H+k=
 X-Endpoint-Received: by B4 Relay for xianwei.zhao@amlogic.com/20251216 with auth_id=578
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-To prepare adding support for S6, S7 and S7D SoCs which don't have 2
-but 1 PWM outputs, make the various loops iterate using chip->npwm
-instead of the constant MESON_NUM_PWMS. Add npwm to struct
-meson_pwm_data, and set .npwm = 2 for existing variants.
+Add support for Amlogic S7 PWM. Amlogic S7 different from the previous
+SoCs, a controller includes one pwm, at the same time, the controller has
+only one input clock source.
 
 Reviewed-by: Alexandre Mergnat <amergnat@baylibre.com>
 Signed-off-by: Xianwei Zhao <xianwei.zhao@amlogic.com>
 ---
- drivers/pwm/pwm-meson.c | 20 +++++++++++++++++---
- 1 file changed, 17 insertions(+), 3 deletions(-)
+ drivers/pwm/pwm-meson.c | 10 ++++++++++
+ 1 file changed, 10 insertions(+)
 
 diff --git a/drivers/pwm/pwm-meson.c b/drivers/pwm/pwm-meson.c
-index 3a28c853089f..a4b5f3877607 100644
+index a4b5f3877607..c4515f494f34 100644
 --- a/drivers/pwm/pwm-meson.c
 +++ b/drivers/pwm/pwm-meson.c
-@@ -108,6 +108,7 @@ struct meson_pwm_data {
- 	int (*channels_init)(struct pwm_chip *chip);
- 	bool has_constant;
- 	bool has_polarity;
-+	u8 npwm;
+@@ -653,6 +653,13 @@ static const struct meson_pwm_data pwm_s4_data = {
+ 	.npwm = 2,
  };
  
- struct meson_pwm {
-@@ -440,7 +441,7 @@ static int meson_pwm_init_clocks_meson8b(struct pwm_chip *chip,
- 	char name[255];
- 	int err;
- 
--	for (i = 0; i < MESON_NUM_PWMS; i++) {
-+	for (i = 0; i < chip->npwm; i++) {
- 		struct meson_pwm_channel *channel = &meson->channels[i];
- 		struct clk_parent_data div_parent = {}, gate_parent = {};
- 		struct clk_init_data init = {};
-@@ -580,6 +581,7 @@ static int meson_pwm_init_channels_per_channel_clk(struct pwm_chip *chip)
- static const struct meson_pwm_data pwm_meson8b_data = {
- 	.parent_names = { "xtal", NULL, "fclk_div4", "fclk_div3" },
- 	.channels_init = meson_pwm_init_channels_meson8b_legacy,
-+	.npwm = 2,
- };
- 
- /*
-@@ -589,6 +591,7 @@ static const struct meson_pwm_data pwm_meson8b_data = {
- static const struct meson_pwm_data pwm_gxbb_ao_data = {
- 	.parent_names = { "xtal", "clk81", NULL, NULL },
- 	.channels_init = meson_pwm_init_channels_meson8b_legacy,
-+	.npwm = 2,
- };
- 
- static const struct meson_pwm_data pwm_axg_ee_data = {
-@@ -596,6 +599,7 @@ static const struct meson_pwm_data pwm_axg_ee_data = {
- 	.channels_init = meson_pwm_init_channels_meson8b_legacy,
- 	.has_constant = true,
- 	.has_polarity = true,
-+	.npwm = 2,
- };
- 
- static const struct meson_pwm_data pwm_axg_ao_data = {
-@@ -603,6 +607,7 @@ static const struct meson_pwm_data pwm_axg_ao_data = {
- 	.channels_init = meson_pwm_init_channels_meson8b_legacy,
- 	.has_constant = true,
- 	.has_polarity = true,
-+	.npwm = 2,
- };
- 
- static const struct meson_pwm_data pwm_g12a_ee_data = {
-@@ -610,6 +615,7 @@ static const struct meson_pwm_data pwm_g12a_ee_data = {
- 	.channels_init = meson_pwm_init_channels_meson8b_legacy,
- 	.has_constant = true,
- 	.has_polarity = true,
-+	.npwm = 2,
- };
- 
- static const struct meson_pwm_data pwm_g12a_ao_ab_data = {
-@@ -617,6 +623,7 @@ static const struct meson_pwm_data pwm_g12a_ao_ab_data = {
- 	.channels_init = meson_pwm_init_channels_meson8b_legacy,
- 	.has_constant = true,
- 	.has_polarity = true,
-+	.npwm = 2,
- };
- 
- static const struct meson_pwm_data pwm_g12a_ao_cd_data = {
-@@ -624,22 +631,26 @@ static const struct meson_pwm_data pwm_g12a_ao_cd_data = {
- 	.channels_init = meson_pwm_init_channels_meson8b_legacy,
- 	.has_constant = true,
- 	.has_polarity = true,
-+	.npwm = 2,
- };
- 
- static const struct meson_pwm_data pwm_meson8_v2_data = {
- 	.channels_init = meson_pwm_init_channels_meson8b_v2,
-+	.npwm = 2,
- };
- 
- static const struct meson_pwm_data pwm_meson_axg_v2_data = {
- 	.channels_init = meson_pwm_init_channels_meson8b_v2,
- 	.has_constant = true,
- 	.has_polarity = true,
-+	.npwm = 2,
- };
- 
- static const struct meson_pwm_data pwm_s4_data = {
- 	.channels_init = meson_pwm_init_channels_per_channel_clk,
- 	.has_constant = true,
- 	.has_polarity = true,
-+	.npwm = 2,
- };
- 
++static const struct meson_pwm_data pwm_s7_data = {
++	.channels_init = meson_pwm_init_channels_per_channel_clk,
++	.has_constant = true,
++	.has_polarity = true,
++	.npwm = 1,
++};
++
  static const struct of_device_id meson_pwm_matches[] = {
-@@ -699,9 +710,12 @@ static int meson_pwm_probe(struct platform_device *pdev)
- {
- 	struct pwm_chip *chip;
- 	struct meson_pwm *meson;
-+	const struct meson_pwm_data *pdata = of_device_get_match_data(&pdev->dev);
- 	int err;
+ 	{
+ 		.compatible = "amlogic,meson8-pwm-v2",
+@@ -663,6 +670,9 @@ static const struct of_device_id meson_pwm_matches[] = {
+ 	}, {
+ 		.compatible = "amlogic,meson-g12-pwm-v2",
+ 		.data = &pwm_meson_axg_v2_data
++	}, {
++		.compatible = "amlogic,s7-pwm",
++		.data = &pwm_s7_data
+ 	},
  
--	chip = devm_pwmchip_alloc(&pdev->dev, MESON_NUM_PWMS, sizeof(*meson));
-+	if (pdata->npwm > 2)
-+		return -EINVAL;
-+	chip = devm_pwmchip_alloc(&pdev->dev, pdata->npwm, sizeof(*meson));
- 	if (IS_ERR(chip))
- 		return PTR_ERR(chip);
- 	meson = to_meson_pwm(chip);
-@@ -713,7 +727,7 @@ static int meson_pwm_probe(struct platform_device *pdev)
- 	spin_lock_init(&meson->lock);
- 	chip->ops = &meson_pwm_ops;
- 
--	meson->data = of_device_get_match_data(&pdev->dev);
-+	meson->data = pdata;
- 
- 	err = meson->data->channels_init(chip);
- 	if (err < 0)
+ 	/* The following compatibles are obsolete */
 
 -- 
 2.52.0
