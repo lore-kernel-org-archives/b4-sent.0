@@ -1,11 +1,10 @@
 From: Arina Kharlamova <arina.kharlamova@mbzuai.ac.ae>
-Date: Tue, 01 Dec 2026 23:24:06 +0400
-Subject: [PATCH 1/2] ASoC: tas2552: Fix runtime PM usage count underflow in
- probe
+Date: Tue, 01 Dec 2026 23:24:07 +0400
+Subject: [PATCH 2/2] ASoC: tas2552: Disable supplies on component remove
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261201-tas2552-rpm-v1-1-2bac34f9f68f@mbzuai.ac.ae>
+Message-Id: <20261201-tas2552-rpm-v1-2-2bac34f9f68f@mbzuai.ac.ae>
 References: <20261201-tas2552-rpm-v1-0-2bac34f9f68f@mbzuai.ac.ae>
 In-Reply-To: <20261201-tas2552-rpm-v1-0-2bac34f9f68f@mbzuai.ac.ae>
 To: Baojun Xu <baojun.xu@ti.com>, Sen Wang <sen@ti.com>, 
@@ -16,58 +15,45 @@ To: Baojun Xu <baojun.xu@ti.com>, Sen Wang <sen@ti.com>,
 Cc: linux-sound@vger.kernel.org, 
  Arina Kharlamova <arina.kharlamova@mbzuai.ac.ae>
 X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1796153050; l=1818;
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1796153050; l=1122;
  i=arina.kharlamova@mbzuai.ac.ae; s=20261123; h=from:subject:message-id;
- bh=zUw2Tm3BzAhW+UOhPHM3QAcejXNy0Ux/B+ZC6U8TH/k=;
- b=twNPOHRHi0LRVkWxbtEvrwrXZOoFuB7MHC9MRBbaY6PhGCEl0QGfNC8UwaAIjBuHKHQ0pnyfb
- RUCHKJ9y7kzBt5xXAM4KvdLyt88KVfZPmCcwamgq/aoE8qCG7kxmsZ7
+ bh=YirT/h3jkOKd8eHBNGWFSukKyBMMrEa3+Uq2MTASzQI=;
+ b=SFsQt2AflKH+M3GG6ftAj+Bkf9cdp/uO+FQRVhs3bHbwkkI4eMvuQMVmbDIw3STs0mFWV4ZNu
+ pj6SEA0M9ZyD8bk4s/ZOChFX6yV5dezpRXS6RvijkP0URZMLZfooEf/
 X-Developer-Key: i=arina.kharlamova@mbzuai.ac.ae; a=ed25519;
  pk=DzQWwMpUtJvSDuzprqvRdbrC72n4Sq8dW6cq3NRt2Mk=
 X-Endpoint-Received: by B4 Relay for arina.kharlamova@mbzuai.ac.ae/20261123 with auth_id=1625
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-tas2552_probe() calls pm_runtime_put_sync_autosuspend() right after
-pm_runtime_enable(), but nothing took a usage count reference before
-it. Neither the I2C core nor the driver core holds one on the client
-during probe, so the count is 0 and the runtime PM core prints
-"Runtime PM usage count underflow!" on every probe. Before that check
-was added in v5.19 the count went to -1 instead.
+tas2552_component_probe() enables the supplies, but
+tas2552_component_remove() never disables them. Each card unbind and
+rebind raises the regulator enable count by one, the supplies stay on
+after the card is gone, and unbinding the codec then hits the
+WARN_ON() in _regulator_put().
 
-Remove the put. The device is active after probe as before, and
-tas2552_component_probe() takes the first reference.
-
-The error path after devm_snd_soc_register_component() made up for
-the put with pm_runtime_get_noresume() and left runtime PM enabled.
-Disable runtime PM there instead.
+Disable the supplies in tas2552_component_remove(), as the error path
+of tas2552_component_probe() already does.
 
 Fixes: 5df7f71d5cdf ("ASoC: tas2552: Support TI TAS2552 Amplifier")
-Fixes: 7b3f5b207da5 ("ASoC: codecs: Fix runtime PM imbalance in tas2552_probe")
 Signed-off-by: Arina Kharlamova <arina.kharlamova@mbzuai.ac.ae>
 ---
- sound/soc/codecs/tas2552.c | 3 +--
- 1 file changed, 1 insertion(+), 2 deletions(-)
+ sound/soc/codecs/tas2552.c | 3 +++
+ 1 file changed, 3 insertions(+)
 
 diff --git a/sound/soc/codecs/tas2552.c b/sound/soc/codecs/tas2552.c
-index 7fda383043ed..0f0c6f1afde7 100644
+index 0f0c6f1afde7..88b40154530e 100644
 --- a/sound/soc/codecs/tas2552.c
 +++ b/sound/soc/codecs/tas2552.c
-@@ -746,7 +746,6 @@ static int tas2552_probe(struct i2c_client *client)
- 	pm_runtime_set_autosuspend_delay(&client->dev, 1000);
- 	pm_runtime_use_autosuspend(&client->dev);
- 	pm_runtime_enable(&client->dev);
--	pm_runtime_put_sync_autosuspend(&client->dev);
+@@ -644,6 +644,9 @@ static void tas2552_component_remove(struct snd_soc_component *component)
+ 	pm_runtime_put(component->dev);
  
- 	dev_set_drvdata(&client->dev, data);
+ 	gpiod_set_value_cansleep(tas2552->enable_gpio, 0);
++
++	regulator_bulk_disable(ARRAY_SIZE(tas2552->supplies),
++			       tas2552->supplies);
+ };
  
-@@ -755,7 +754,7 @@ static int tas2552_probe(struct i2c_client *client)
- 				      tas2552_dai, ARRAY_SIZE(tas2552_dai));
- 	if (ret < 0) {
- 		dev_err(&client->dev, "Failed to register component: %d\n", ret);
--		pm_runtime_get_noresume(&client->dev);
-+		pm_runtime_disable(&client->dev);
- 	}
- 
- 	return ret;
+ #ifdef CONFIG_PM
 
 -- 
 Git-157)
