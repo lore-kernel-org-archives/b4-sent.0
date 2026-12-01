@@ -1,11 +1,10 @@
 From: Kairui Song <kasong@tencent.com>
-Date: Wed, 02 Dec 2026 04:18:54 +0800
-Subject: [PATCH v7 14/19] mm/madvise: adapt for LRU refs based operations
- for MGLRU
+Date: Wed, 02 Dec 2026 04:18:55 +0800
+Subject: [PATCH v7 15/19] mm: factor out folio_mark_accessed_vma()
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261202-mglru-fg-v7-14-5965a96d86d0@tencent.com>
+Message-Id: <20261202-mglru-fg-v7-15-5965a96d86d0@tencent.com>
 References: <20261202-mglru-fg-v7-0-5965a96d86d0@tencent.com>
 In-Reply-To: <20261202-mglru-fg-v7-0-5965a96d86d0@tencent.com>
 To: linux-mm@kvack.org
@@ -39,125 +38,89 @@ Cc: Andrew Morton <akpm@linux-foundation.org>,
  damon@lists.linux.dev, linux-doc@vger.kernel.org, 
  Kairui Song <kasong@tencent.com>, Ridong Chen <ridong.chen@linux.dev>
 X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1796156357; l=4183;
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1796156357; l=2672;
  i=kasong@tencent.com; s=kasong-sign-tencent; h=from:subject:message-id;
- bh=Rtt4TZ0m28dwX5GtIjEc/P3wlkAwBd7EBux4f2L1vpo=;
- b=Mt+1NWYbolHdkZBa/vLuqKdv7R8ZKIRUqmC6bh7xgj5NXFQLJl0yX3tju8J3epXH95c3/0wgP
- ZFmTqfsb++PAD431DwOJHhd6xAE2rLvqRqbuDOp4Z4EUY7nmR/5XQxp
+ bh=hHYPfUTNOUA7EleJiuibaOBo5DAptiRfP30RuNnZS/U=;
+ b=34E5dbmRVzm+7EpxlV6abvKM3SEU02HBpKAFHg/AisiR34O6cNcC2squ55xsDdbJd+cS1vUBT
+ fVzmZnrMd+zBrGv+rZNuNsef1n8pa77TsQ/IYlGEbeyT5yd1DBM9uNE
 X-Developer-Key: i=kasong@tencent.com; a=ed25519;
  pk=kCdoBuwrYph+KrkJnrr7Sm1pwwhGDdZKcKrqiK8Y1mI=
 X-Endpoint-Received: by B4 Relay for kasong@tencent.com/kasong-sign-tencent with auth_id=562
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-For the active/inactive LRU, madvise clears PG_referenced so that one more
-access is not enough to reactivate a folio, and keeps PG_workingset on a
-folio demoted out of the active list so its refault is still accounted as
-a workingset refault (PSI).
+The zap paths translate a young page table entry into folio hotness with
+folio_mark_accessed(), but only for a VMA with recency: vma_has_recency()
+is false for VM_SEQ_READ, VM_RAND_READ and FMODE_NOREUSE areas, where an
+access carries no recency info by definition. [1]
 
-MGLRU keeps that history in the folio's refs count instead, which now
-lives in PG_referenced, PG_workingset and LRU_REFS_MASK, so writing to
-those bits directly corrupts the count. The two hints want different
-things:
+Factor that rule out into folio_mark_accessed_vma(), so it lives in one
+place instead of in every page table walk that feeds the LRU, and convert
+the two zap paths. The huge mapping split paths will follow.
 
-- MADV_COLD resets the count in folio_deactivate(), which also requests
-  deactivation.
-- MADV_PAGEOUT clears non-workingset refs and caps the rest at
-  LRU_REFS_WORKINGSET after isolation, before handing the folio to
-  reclaim_pages(). The hint marks the folio as cold, so the
-  eviction shadow records the capped count and does not inflate the
-  eviction/refault counters of the hot tiers that drive aging, while
-  folios at or above the workingset threshold keep their PSI
-  classification.
+No functional change.
 
-PG_young is cleared for both LRUs as before, so the referenced walk does
-not count stale history as a recent access.
-
-Reviewed-by: Kunwu Chan <kunwu.chan@gmail.com>
-Tested-by: Andrew Morton <akpm@linux-foundation.org>
+Link: https://lore.kernel.org/linux-mm/awXABa3dYhEN0YEt@KASONG-MC4/ [1]
 Signed-off-by: Kairui Song <kasong@tencent.com>
 ---
- mm/madvise.c | 50 ++++++++++++++++++++++++++++++++++++--------------
- 1 file changed, 36 insertions(+), 14 deletions(-)
+ include/linux/mm_inline.h | 12 ++++++++++++
+ mm/huge_memory.c          |  5 ++---
+ mm/memory.c               |  4 ++--
+ 3 files changed, 16 insertions(+), 5 deletions(-)
 
-diff --git a/mm/madvise.c b/mm/madvise.c
-index 66600e82605c..c6c2e8189f4b 100644
---- a/mm/madvise.c
-+++ b/mm/madvise.c
-@@ -359,6 +359,38 @@ static inline int madvise_folio_pte_batch(unsigned long addr, unsigned long end,
- 				     FPB_MERGE_YOUNG_DIRTY);
+diff --git a/include/linux/mm_inline.h b/include/linux/mm_inline.h
+index d3f0c29ac340..65bf16503b8b 100644
+--- a/include/linux/mm_inline.h
++++ b/include/linux/mm_inline.h
+@@ -797,6 +797,18 @@ static inline bool vma_has_recency(const struct vm_area_struct *vma)
+ 
+ 	return true;
  }
- 
-+static void madvise_cold_prep_folio(struct folio *folio)
++
++/*
++ * Mark a folio accessed if the VMA has recency: accesses to a VM_SEQ_READ,
++ * VM_RAND_READ or FMODE_NOREUSE mapping do not predict reuse, so bumping
++ * the folio's LRU refs for them may even hurt the performance.
++ */
++static inline void folio_mark_accessed_vma(struct folio *folio,
++					   const struct vm_area_struct *vma)
 +{
-+	/*
-+	 * For the active/inactive LRU, a folio demoted out of the active
-+	 * list should have PG_workingset so its refault is still accounted
-+	 * as a workingset refault, and the referenced bit always needs to
-+	 * be cleared even for inactive folios. For MGLRU, MADV_COLD clears
-+	 * refs in folio_deactivate(); MADV_PAGEOUT handles refs after isolation.
-+	 */
-+	if (!lru_gen_enabled()) {
-+		folio_clear_lru_refs(folio);
-+		if (folio_test_active(folio))
-+			folio_set_workingset(folio);
-+	} else {
-+		folio_test_clear_young(folio);
-+	}
++	if (likely(vma_has_recency(vma)))
++		folio_mark_accessed(folio);
 +}
-+
-+static void madvise_pageout_prep_folio(struct folio *folio)
-+{
-+	unsigned int refs = folio_lru_refs(folio);
-+
-+	/*
-+	 * For MGLRU, clear refs below LRU_REFS_WORKINGSET and cap
-+	 * the rest at it: MADV suggests the folio is cold, so the eviction shadow
-+	 * should not record its hotness in the high tier counters, but
-+	 * the workingset classification is preserved for PSI.
-+	 */
-+	if (lru_gen_enabled())
-+		folio_set_lru_refs(folio, refs >= LRU_REFS_WORKINGSET ? LRU_REFS_WORKINGSET : 0);
-+}
-+
- static int madvise_cold_or_pageout_pte_range(pmd_t *pmd,
- 				unsigned long addr, unsigned long end,
- 				struct mm_walk *walk)
-@@ -433,12 +465,10 @@ static int madvise_cold_or_pageout_pte_range(pmd_t *pmd,
- 			tlb_remove_pmd_tlb_entry(tlb, pmd, addr);
- 		}
+ #endif
  
--		folio_clear_referenced(folio);
--		folio_test_clear_young(folio);
--		if (folio_test_active(folio))
--			folio_set_workingset(folio);
-+		madvise_cold_prep_folio(folio);
- 		if (pageout) {
- 			if (folio_isolate_lru(folio)) {
-+				madvise_pageout_prep_folio(folio);
- 				if (folio_test_unevictable(folio))
- 					folio_putback_lru(folio);
- 				else
-@@ -543,18 +573,10 @@ static int madvise_cold_or_pageout_pte_range(pmd_t *pmd,
- 			tlb_remove_tlb_entries(tlb, pte, nr, addr);
+ /**
+diff --git a/mm/huge_memory.c b/mm/huge_memory.c
+index 4fc888ddfb69..7c535d3bc501 100644
+--- a/mm/huge_memory.c
++++ b/mm/huge_memory.c
+@@ -2525,9 +2525,8 @@ static void zap_huge_pmd_folio(struct mmu_gather *tlb, struct vm_area_struct *vm
+ 			    mapping_can_writeback(vma->vm_file->f_mapping))
+ 				delay_rmap = tlb_can_delay_rmap();
  		}
+-		if (is_present && pmd_young(pmdval) &&
+-		    likely(vma_has_recency(vma)))
+-			folio_mark_accessed(folio);
++		if (is_present && pmd_young(pmdval))
++			folio_mark_accessed_vma(folio, vma);
+ 	}
  
--		/*
--		 * We are deactivating a folio for accelerating reclaiming.
--		 * VM couldn't reclaim the folio unless we clear PG_young.
--		 * As a side effect, it makes confuse idle-page tracking
--		 * because they will miss recent referenced history.
--		 */
--		folio_clear_referenced(folio);
--		folio_test_clear_young(folio);
--		if (folio_test_active(folio))
--			folio_set_workingset(folio);
-+		madvise_cold_prep_folio(folio);
- 		if (pageout) {
- 			if (folio_isolate_lru(folio)) {
-+				madvise_pageout_prep_folio(folio);
- 				if (folio_test_unevictable(folio))
- 					folio_putback_lru(folio);
- 				else
+ 	if (!is_present && !is_device_private)
+diff --git a/mm/memory.c b/mm/memory.c
+index 82e1ec8e44e7..a6b15a4b7ca9 100644
+--- a/mm/memory.c
++++ b/mm/memory.c
+@@ -1761,8 +1761,8 @@ static __always_inline void zap_present_folio_ptes(struct mmu_gather *tlb,
+ 				*force_flush = true;
+ 			}
+ 		}
+-		if (pte_young(ptent) && likely(vma_has_recency(vma)))
+-			folio_mark_accessed(folio);
++		if (pte_young(ptent))
++			folio_mark_accessed_vma(folio, vma);
+ 		rss[mm_counter(folio)] -= nr;
+ 	} else {
+ 		/* We don't need up-to-date accessed/dirty bits. */
 
 -- 
 2.56.1
