@@ -1,75 +1,72 @@
 From: Arina Kharlamova <arina.kharlamova@mbzuai.ac.ae>
-Date: Tue, 01 Dec 2026 23:24:55 +0400
-Subject: [PATCH 6/6] ASoC: codecs: aw88399: Free firmware copy on component
- remove
+Subject: [PATCH v3 0/2] ASoC: wm8994: fix the mic detect IRQ handling
+Date: Tue, 01 Dec 2026 23:25:21 +0400
+Message-Id: <20261201-s2p-v07-v3-0-c6f80695b6dc@mbzuai.ac.ae>
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261201-awinic-reprobe-v1-6-febeb9df7d6a@mbzuai.ac.ae>
-References: <20261201-awinic-reprobe-v1-0-febeb9df7d6a@mbzuai.ac.ae>
-In-Reply-To: <20261201-awinic-reprobe-v1-0-febeb9df7d6a@mbzuai.ac.ae>
-To: Jaroslav Kysela <perex@perex.cz>, Takashi Iwai <tiwai@suse.com>, 
- Weidong Wang <wangweidong.a@awinic.com>, 
- anish kumar <yesanishhere@gmail.com>, Liam Girdwood <lgirdwood@gmail.com>, 
- Mark Brown <broonie@kernel.org>
-Cc: linux-sound@vger.kernel.org, Marco Giunta <marco_giunta@outlook.it>, 
+X-B4-Tracking: v=1; b=H4sIAAAAAAAC/2WNyw6CMBBFf4V0bUlnGl6u/A/joo9BaiISCo1K+
+ HdbXJDo8iT3nLswT6Mjz47ZwkYKzrtHH0EeMmY61V+JOxuZocASABvuceBBVLyqCyiKVqMsLIv
+ rYaTWPbfS+fJlP+sbmSnpadE5Pz3G13YVIO3+qwE4cLKyMaBtXVo63fV7Vi5XJlfEUjjgrqKAX
+ cWo1sKClCWqEvSPuq7rBwmKMoPuAAAA
+X-Change-ID: 20261129-s2p-v07-785155fb235d
+To: Liam Girdwood <lgirdwood@gmail.com>, Mark Brown <broonie@kernel.org>, 
+ Jaroslav Kysela <perex@perex.cz>, Takashi Iwai <tiwai@suse.com>
+Cc: Charles Keepax <ckeepax@opensource.cirrus.com>, 
+ patches@opensource.cirrus.com, linux-sound@vger.kernel.org, 
  Arina Kharlamova <arina.kharlamova@mbzuai.ac.ae>
 X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1796153096; l=1858;
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1796153125; l=1935;
  i=arina.kharlamova@mbzuai.ac.ae; s=20261123; h=from:subject:message-id;
- bh=/99Lf5ninJkl+DMvuPkeckErr8GN2mnXrpdTu8O3lMs=;
- b=odqFCjN0sgFYCWww9a64gkkiyOGU5NFmznPXzR4mibCceCg5wDNwxNenDC3DOOo/Wb1O3egaZ
- 1LKBZrG/Uf5BsF6snyD/MNbdOY0xfe2DuZaf7GIF6bJOKrUyvFgw/pX
+ bh=lcLMTOTNePD2xKsUpIMpoum6w3EDPhx3fyu734lGAS4=;
+ b=ytVbqlbT2Eounes2r5vrxnBauSyRI1XQUbmvNQvPvqeqDUUPmiuZCBmZqxkppS5YCpg1pKkZ5
+ BQlNQZt++DjAHAroF8FqLFqBA420QwAyR+4tvSZtuxu9t32SwCU5pT7
 X-Developer-Key: i=arina.kharlamova@mbzuai.ac.ae; a=ed25519;
  pk=DzQWwMpUtJvSDuzprqvRdbrC72n4Sq8dW6cq3NRt2Mk=
 X-Endpoint-Received: by B4 Relay for arina.kharlamova@mbzuai.ac.ae/20261123 with auth_id=1625
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-aw88399_codec_probe() calls aw88399_request_firmware_file(), which
-copies the firmware file into a buffer allocated with
-devm_kzalloc_flex() on the I2C device. The component probe runs on
-every card bind, but the buffer is freed only when the I2C device is
-unbound, so each card bind leaves another copy allocated.
+Patch 1 frees only the mic detect interrupt that probe really requested,
+and falls back to the internal MIC1_DET interrupt when the platform one
+cannot be requested. Patch 2 frees the Mic 2 short interrupt on
+component remove, which has been left behind since 9b7c525dfaa9.
 
-The copy has to stay while the component is bound, because the profile
-descriptors point into it. The allocation is in the library shared
-with the HDA driver, so keep it and release the buffer with
-devm_kfree() in aw88399_codec_remove(), after the start work is
-cancelled, and when the component probe fails.
+I found the first issue with spec2patch. I model-checked the probe and
+remove paths of the driver with CBMC against formal specifications of
+the kernel APIs it calls. The specifications are checked against the
+kernel source, and some of them are proved in Rocq against a
+transcription of the kernel code. I noticed the second one while
+reworking the first. With the help of an AI coding assistant (Claude);
+I reviewed the analysis and the fixes. Compile-tested only, not tested
+on hardware.
 
-Fixes: 8ade6cc7e261 ("ASoC: codecs: Add aw88399 amplifier driver")
-Signed-off-by: Arina Kharlamova <arina.kharlamova@mbzuai.ac.ae>
 ---
- sound/soc/codecs/aw88399.c | 7 ++++++-
- 1 file changed, 6 insertions(+), 1 deletion(-)
+Changes in v3:
+- Rebase on broonie/sound for-next; v2 did not apply after
+  905d79dffa3e ("ASoC: wm8994: drain delayed works on remove and
+  probe error").
+- Add patch 2, which frees the Mic 2 short IRQ on component remove.
+- Link to v2: https://patch.msgid.link/20261201-s2p-v07-v2-1-80d13362a61b@mbzuai.ac.ae
 
-diff --git a/sound/soc/codecs/aw88399.c b/sound/soc/codecs/aw88399.c
-index 28a9803a693f..1050c56497d6 100644
---- a/sound/soc/codecs/aw88399.c
-+++ b/sound/soc/codecs/aw88399.c
-@@ -728,8 +728,11 @@ static int aw88399_codec_probe(struct snd_soc_component *component)
- 	INIT_DELAYED_WORK(&aw88399->start_work, aw88399_startup_work);
- 
- 	ret = aw88399_request_firmware_file(aw88399, AW88399_ACF_FILE);
--	if (ret)
-+	if (ret) {
- 		dev_err(aw88399->aw_pa->dev, "%s failed\n", __func__);
-+		devm_kfree(aw88399->aw_pa->dev, aw88399->aw_cfg);
-+		aw88399->aw_cfg = NULL;
-+	}
- 
- 	return ret;
- }
-@@ -739,6 +742,8 @@ static void aw88399_codec_remove(struct snd_soc_component *aw_codec)
- 	struct aw88399 *aw88399 = snd_soc_component_get_drvdata(aw_codec);
- 
- 	cancel_delayed_work_sync(&aw88399->start_work);
-+	devm_kfree(aw88399->aw_pa->dev, aw88399->aw_cfg);
-+	aw88399->aw_cfg = NULL;
- }
- 
- static const struct snd_soc_component_driver soc_codec_dev_aw88399 = {
+Changes in v2:
+- Fall back to the internal MIC1_DET interrupt when the platform one
+  cannot be requested, and free the internal one in remove() and on
+  the probe error path only when it was requested (Mark).
+- Drop the Reviewed-by from Charles, the patch changed.
+- Link to v1: https://patch.msgid.link/20261129-s2p-v07-v1-1-ed39c1bd86de@mbzuai.ac.ae
 
--- 
-Git-157)
+---
+Arina Kharlamova (2):
+      ASoC: wm8994: free only the mic detect IRQ that was requested
+      ASoC: wm8994: free the Mic 2 short IRQ on component remove
+
+ sound/soc/codecs/wm8994.c | 43 +++++++++++++++++++++++++++++++------------
+ 1 file changed, 31 insertions(+), 12 deletions(-)
+---
+base-commit: 20ee6031645dbed8ddf8f4833edf415f3760607f
+change-id: 20261129-s2p-v07-785155fb235d
+
+Best regards,
+--  
+Arina Kharlamova <arina.kharlamova@mbzuai.ac.ae>
 
