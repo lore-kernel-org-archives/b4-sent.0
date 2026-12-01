@@ -1,358 +1,153 @@
-From: Christoph Engelbert <me@noctarius.com>
-Date: Tue, 01 Dec 2026 15:18:38 +0100
-Subject: [PATCH 4/4] pnfs/blocklayout: reclaim uncommitted extents after a
- server restart
+From: Jens Taprogge <jens.taprogge@molex.com>
+Date: Tue, 01 Dec 2026 15:37:51 +0100
+Subject: [PATCH] ARM: patch: flush the I-cache before releasing patch_lock
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261201-pnfs-layoutcommit-reclaim-nfs-testing-v1-4-d2b7dff70c94@noctarius.com>
-References: <20261201-pnfs-layoutcommit-reclaim-nfs-testing-v1-0-d2b7dff70c94@noctarius.com>
-In-Reply-To: <20261201-pnfs-layoutcommit-reclaim-nfs-testing-v1-0-d2b7dff70c94@noctarius.com>
-To: Trond Myklebust <trondmy@kernel.org>, Anna Schumaker <anna@kernel.org>
-Cc: linux-nfs@vger.kernel.org, 
- Benjamin Coddington <bcodding@hammerspace.com>, 
- Christoph Hellwig <hch@lst.de>, Chuck Lever <cel@kernel.org>, 
- Christoph Engelbert <me@noctarius.com>
+Message-Id: <20261201-arm-patch-icache-v1-1-07fac14f3f98@molex.com>
+X-B4-Tracking: v=1; b=H4sIAAAAAAAA/yXMQQqEMAxA0atI1gbaSgW9yuCixmgj6EirIhTvP
+ h1dvsX/CSIH4QhtkSDwKVG+a4YuCyDv1olRhmwwytTaKI0uLLi5nTwKOfKMVFtFQ1PZxo6Qsy3
+ wKNez/HSv49HPTPv/A/f9A/8Zs4F0AAAA
+X-Change-ID: 20261201-arm-patch-icache-c650cd93595f
+To: Nicolas Pitre <nico@fluxnic.net>, Rabin Vincent <rabin@rab.in>, 
+ Russell King <linux@armlinux.org.uk>
+Cc: linux-arm-kernel@lists.infradead.org, 
+ Robert Nelson <robertcnelson@gmail.com>, linux-kernel@vger.kernel.org, 
+ Peter Zijlstra <peterz@infradead.org>, Kees Cook <kees@kernel.org>
 X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=openpgp-sha256; l=12228; i=me@noctarius.com;
- h=from:subject:message-id; bh=RDgRskEO/64LFh/AGAsO6zW/a+s8/yD6I+LK8Fu9gE8=;
- b=owEBiQJ2/ZANAwAIAVhbnBNI3YM5AcsmYgBrDtdG5NGwSshgK+/0QhJZ8qrR7DQqCJoM9Udni
- Y4dhkV1hcuJAk8EAAEIADkWIQS7rwhH2diBc7a5gYtYW5wTSN2DOQUCaw7XRhsUgAAAAAAEAA5t
- YW51MiwyLjUrMS4xMiwwLDMACgkQWFucE0jdgzm/hBAAh3vCHgQyNKyzgMm/WAwCUmFmCeG3YP7
- uXmRj9WgO0nYMELjmpOQgBkACA0ERVxMtoA4Ogk6K266QRmWaAHH/pIT58umI4wdP9aa79lcelv
- 1tcDMwC5IiaThrcLvlf1cmCWGrPymYQA5f1Mo8pZU21R5mCFi+sPqTFrGlo2bkY16TYtXW81wB4
- ClPCRmZxILUyBqpobDdnBwC4k30e0SA0kmU0/wzwFCzKrPuK0036rw85jq91jYaZGdbpZ9MRyKt
- b4OvBD3OmLkvuCxOB2tCNEgwMXG1t7ciQWLV09GRWELaPB2vZBpq/uLCuL6L9txPACkcOET9Yjw
- lK9U9fzKSI9l2MRW/DPWN8naWnmh7gQzNV5qdJqHf35B4+F+UvEA2bx9rwIQv9V2qxPXSmlYhsD
- +AHbMpl2FAAzRW5Kp5MJAIeoFbWtFpQRLgr2uqCPBLvVZCNDyz+kpwHVw0mWSOmtliTuWS3O75m
- xAwcd/ZsG0tQ0gdXSiJ7Qw2jUoUz6xTt+1X9MVUQcZKhvLcyXp0UgyK3HeX4XdA4wks+m/dKr1w
- jRkSgihsJ/SALjJwen6KkJ9/OblwOD5K0h+HO243mqNyya80miUQubl2tqtOyFbEqT5MuCvRBRi
- HmkoKs7jAEPvxnESvZho0nn0V4OkiomId4AdENHvF0mIaqs8cwhA=
-X-Developer-Key: i=me@noctarius.com; a=openpgp;
- fpr=BBAF0847D9D88173B6B9818B585B9C1348DD8339
-X-Endpoint-Received: by B4 Relay for me@noctarius.com/default with auth_id=1712
+X-Developer-Signature: v=1; a=openpgp-sha256; l=4813;
+ i=jens.taprogge@molex.com; h=from:subject:message-id;
+ bh=v5QgiveRlJYVnuRHhcC8SEhBqvEMDyYZiBmzNx0/xCk=;
+ b=owEBiQJ2/ZANAwAIAbR25DuIDAGhAcsmYgBrDtvS3exeNIYw8UDts52n8CxXLlWDbP0IC+1H9
+ QN9+ziBgpWJAk8EAAEIADkWIQSQpsttUfvLrbH2hOa0duQ7iAwBoQUCaw7b0hsUgAAAAAAEAA5t
+ YW51MiwyLjUrMS4xMiwwLDMACgkQtHbkO4gMAaF0VQ//ZLjTrksXoR/QvaZoBMqfkecu8NOGYXJ
+ vJ8YO7NT3j2nW85ypspMafl1REVcerRYFep69b4xTzZd4rQIiYY9T8OHkhhKWWAsdKjnqCNOc2s
+ RfusyiGUsqeFPSHFEdWhUAw+BI8E/tTxYDgCHfXEUA76P8l9Fxcafu/pb9w+x6fnRmdAnzNwLbk
+ vZfLj5UksYfoH5yZP9lpe+hCTjpQ+k7Y7Xr3PmpqmxcAbsbRAsCw3abGsV/Um/VlhbvfFYoM8ro
+ U1MLGtOJQj9iRRW8Vl+JmMl0E/qnKbjZeSRivJraaTHQHIQSYFpFkjAXOb+t4c0MGEFegxYNOv7
+ ZdVRP59CfyxSLuGabkY53oocf2u79rYgF3QzIp8dCY8Y47iTPnrPwqIb4JLjOvyraVe2XnQnax0
+ 5OaZnuiiDDSx8jjis+XBYr/hLhCe1nFk4mUfFVGNXUG4UZ5hBUlhlTb5Poo6yOB52ErSbmPKaxA
+ F4uYHwQZy7z1WCFMXq7aXwWwQ59lOG3L6a/ov+EkKYEIXRuTFnvKG9J/+HveNMgIR1n2Iz4siAT
+ ZotG3m4Jz+R8Jxu6dmdaP4GgSeleHXMAHMfn+WDqUYRKIvanFhDioacFf5wjP2/6jCUV0vC1Yjp
+ 1m+yUvf/TtDqgWGNMWJr9zBSqqqh36stm5UM0JxDzopxEeX48woM=
+X-Developer-Key: i=jens.taprogge@molex.com; a=openpgp;
+ fpr=90A6CB6D51FBCBADB1F684E6B476E43B880C01A1
+X-Endpoint-Received: by B4 Relay for jens.taprogge@molex.com/default with auth_id=1711
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-Implement prepare_layoutcommit_reclaim for the block and SCSI layouts.
-It encodes the extents written and not yet committed, as an ordinary
-commit does, and also those still tagged EXTENT_COMMITTING: a commit
-sent before the restart has not been acknowledged by the restarted
-server either, and may be waiting for the recovery the reclaim runs in.
-A successful reclaim marks both kinds committed, so that commit finds
-nothing left to mark when it completes.
+__patch_text_real() releases patch_lock in patch_unmap() before it
+flushes the I-cache for the new instruction. The unlock runs
+_raw_spin_unlock_irqrestore(), which may be the very function being
+patched: ftrace turns the profiling calls of all functions into NOPs
+at boot, including the one in _raw_spin_unlock_irqrestore().
 
-A failed reclaim puts its extents back without recording a writeback
-error. The state manager sends the reclaim again after an error that
-leaves the server unasked, and records the error itself when the server
-refuses it. Reporting every failure, as ext_tree_mark_committed() does
-for an ordinary commit, would fail fsync() and close() for data that
-the next pass of recovery commits.
+With a Thumb-2 kernel, the 32-bit instruction can cross an I-cache
+line. The CPU may then execute the first half from memory and the
+second half from the stale line. On an AM335x this combined the first
+half of the NOP (add.w sp, sp, #4) with the second half of the former
+bl __gnu_mcount_nc into a bl into the kernel's BSS, and the kernel
+panicked in ftrace_init() before the console was up:
 
-The new size is the end of every write the server has not
-acknowledged. bl_lwb cannot give it, since a commit takes it when it is
-sent, so keep the end of those writes in bl_lwb_pending as well, and
-forget it once a commit succeeds with nothing left uncommitted.
+  Unable to handle kernel execution of memory at virtual address c1b4f7b8 when execute
+  Internal error: Oops: 8000000d [#1] SMP THUMB2
+  PC is at __log_buf+0x79cc/0x20000
+  LR is at _raw_spin_unlock_irqrestore+0x7/0x34
+  Kernel panic - not syncing: Attempted to kill the idle task!
 
-Signed-off-by: Christoph Engelbert <me@noctarius.com>
+Whether it happens depends only on the code layout: the call site
+in _raw_spin_unlock_irqrestore() was at offset 62 of a 64 byte cache
+line here, and a build where unrelated changes moved it to offset 30
+booted fine.
+
+The order dates back to the introduction of the fixmap, when only
+kprobes, jump labels and kgdb patched text this way. Commit
+5a735583b764 ("arm/ftrace: Use __patch_text()") in v5.6 made ftrace
+use it for the NOPs it writes at every boot.
+
+Flush the I-cache first, and only then unmap the fixmaps and release
+the lock. Between the write and the flush only the inline and
+assembler cache maintenance functions run.
+
+Fixes: ab0615e2d6fb ("arm: use fixmap for text patching when text is RO")
+Cc: stable@vger.kernel.org
+Signed-off-by: Jens Taprogge <jens.taprogge@molex.com>
 ---
- fs/nfs/blocklayout/blocklayout.c |   8 +++
- fs/nfs/blocklayout/blocklayout.h |   8 +++
- fs/nfs/blocklayout/extent_tree.c | 118 ++++++++++++++++++++++++++++++---------
- 3 files changed, 108 insertions(+), 26 deletions(-)
+How the bug was found and the fix verified:
+- An AM335x board (Cortex-A8, Thumb-2 kernel based on 7.3.5) hung right
+  after "Starting kernel ..." and was reset by the watchdog in a loop.
+  earlycon printed nothing. The oops quoted above was read from __log_buf
+  in RAM with U-Boot after the watchdog reset.
+- The torn instruction matches the oops exactly: the first halfword of
+  the new NOP (f10d) followed by the second halfword of the old
+  bl __gnu_mcount_nc (d6fb) decodes as a bl to 0xc1b4f7b8, the faulting
+  address.
+- With this patch applied, a kernel with the call site at the same
+  offset (62) in a cache line boots normally on the same board.
+- Tested on the 7.3.5 based kernel only. On v7.4-rc5 the patch is build
+  tested (W=1, sparse, no new warnings), but not runtime tested.
 
-diff --git a/fs/nfs/blocklayout/blocklayout.c b/fs/nfs/blocklayout/blocklayout.c
-index 86039e04d4fc..f90e2ac950d9 100644
---- a/fs/nfs/blocklayout/blocklayout.c
-+++ b/fs/nfs/blocklayout/blocklayout.c
-@@ -779,6 +779,12 @@ bl_prepare_layoutcommit(struct nfs4_layoutcommit_args *arg)
- 	return ext_tree_prepare_commit(arg);
- }
+Tool use: an AI coding assistant (Claude Code) helped to analyse the
+crash, wrote the fix and drafted this changelog. I have verified the
+testing. The changes are outside my area of expertise. They do appear
+plausible.
+---
+ arch/arm/kernel/patch.c | 19 +++++++++++++++----
+ 1 file changed, 15 insertions(+), 4 deletions(-)
+
+diff --git a/arch/arm/kernel/patch.c b/arch/arm/kernel/patch.c
+index 4d45e60cd46d..e2b55e73b7f1 100644
+--- a/arch/arm/kernel/patch.c
++++ b/arch/arm/kernel/patch.c
+@@ -60,6 +60,7 @@ void __kprobes __patch_text_real(void *addr, unsigned int insn, bool remap)
+ 	bool thumb2 = IS_ENABLED(CONFIG_THUMB2_KERNEL);
+ 	unsigned int uintaddr = (uintptr_t) addr;
+ 	bool twopage = false;
++	bool unmap_poke1 = false;
+ 	unsigned long flags;
+ 	void *waddr = addr;
+ 	int size;
+@@ -85,7 +86,7 @@ void __kprobes __patch_text_real(void *addr, unsigned int insn, bool remap)
  
-+static int
-+bl_prepare_layoutcommit_reclaim(struct nfs4_layoutcommit_args *arg)
-+{
-+	return ext_tree_prepare_commit_reclaim(arg);
-+}
-+
- static void
- bl_cleanup_layoutcommit(struct nfs4_layoutcommit_data *lcdata)
- {
-@@ -978,6 +984,7 @@ static struct pnfs_layoutdriver_type blocklayout_type = {
- 	.free_lseg			= bl_free_lseg,
- 	.return_range			= bl_return_range,
- 	.prepare_layoutcommit		= bl_prepare_layoutcommit,
-+	.prepare_layoutcommit_reclaim	= bl_prepare_layoutcommit_reclaim,
- 	.cleanup_layoutcommit		= bl_cleanup_layoutcommit,
- 	.set_layoutdriver		= bl_set_layoutdriver,
- 	.alloc_deviceid_node		= bl_alloc_deviceid_node,
-@@ -1044,6 +1051,7 @@ static struct pnfs_layoutdriver_type scsilayout_type = {
- 	.free_lseg			= bl_free_lseg,
- 	.return_range			= bl_return_range,
- 	.prepare_layoutcommit		= bl_prepare_layoutcommit,
-+	.prepare_layoutcommit_reclaim	= bl_prepare_layoutcommit_reclaim,
- 	.cleanup_layoutcommit		= bl_cleanup_layoutcommit,
- 	.set_layoutdriver		= bl_set_layoutdriver,
- 	.alloc_deviceid_node		= bl_alloc_deviceid_node,
-diff --git a/fs/nfs/blocklayout/blocklayout.h b/fs/nfs/blocklayout/blocklayout.h
-index 8a0b4e0d7cd3..fd82b4f700aa 100644
---- a/fs/nfs/blocklayout/blocklayout.h
-+++ b/fs/nfs/blocklayout/blocklayout.h
-@@ -147,6 +147,13 @@ struct pnfs_block_layout {
- 	spinlock_t		bl_ext_lock;   /* Protects list manipulation */
- 	bool			bl_scsi_layout;
- 	u64			bl_lwb;
-+	/*
-+	 * The end of the writes the server has not acknowledged yet: bl_lwb
-+	 * is handed to a LAYOUTCOMMIT when it is sent, this only once one
-+	 * succeeds with nothing left uncommitted. A reclaim after a server
-+	 * restart sends it as the new size.
-+	 */
-+	u64			bl_lwb_pending;
- };
- 
- static inline struct pnfs_block_layout *
-@@ -188,6 +195,7 @@ int ext_tree_mark_written(struct pnfs_block_layout *bl, sector_t start,
- bool ext_tree_lookup(struct pnfs_block_layout *bl, sector_t isect,
- 		struct pnfs_block_extent *ret, bool rw);
- int ext_tree_prepare_commit(struct nfs4_layoutcommit_args *arg);
-+int ext_tree_prepare_commit_reclaim(struct nfs4_layoutcommit_args *arg);
- void ext_tree_mark_committed(struct nfs4_layoutcommit_args *arg, int status);
- 
- /* rpc_pipefs.c */
-diff --git a/fs/nfs/blocklayout/extent_tree.c b/fs/nfs/blocklayout/extent_tree.c
-index aa657be6cf98..88f3b1df1154 100644
---- a/fs/nfs/blocklayout/extent_tree.c
-+++ b/fs/nfs/blocklayout/extent_tree.c
-@@ -500,6 +500,8 @@ ext_tree_mark_written(struct pnfs_block_layout *bl, sector_t start,
- out:
- 	if (bl->bl_lwb < lwb)
- 		bl->bl_lwb = lwb;
-+	if (bl->bl_lwb_pending < lwb)
-+		bl->bl_lwb_pending = lwb;
- 	spin_unlock(&bl->bl_ext_lock);
- 
- 	__ext_put_deviceids(&tmp);
-@@ -529,6 +531,29 @@ static void ext_tree_free_commitdata(struct nfs4_layoutcommit_args *arg,
- 	}
- }
- 
-+/*
-+ * Whether a commit carries the extent: one written and not yet committed,
-+ * and for a reclaim after a server restart also one whose commit was in
-+ * flight, which the restarted server has not acknowledged either.
-+ */
-+static bool ext_tree_uncommitted(struct pnfs_block_extent *be, bool reclaim)
-+{
-+	if (be->be_state != PNFS_BLOCK_INVALID_DATA)
-+		return false;
-+	return be->be_tag == EXTENT_WRITTEN ||
-+	       (reclaim && be->be_tag == EXTENT_COMMITTING);
-+}
-+
-+/* The last byte a commit reports as written. Caller holds bl_ext_lock. */
-+static u64 ext_tree_lastbyte(struct pnfs_block_layout *bl, bool reclaim)
-+{
-+	u64 lwb = reclaim ? bl->bl_lwb_pending : bl->bl_lwb;
-+
-+	if (!reclaim)
-+		bl->bl_lwb = 0;
-+	return lwb ? lwb - 1 : U64_MAX;
-+}
-+
- static __be32 *encode_block_extent(struct pnfs_block_extent *be, __be32 *p)
- {
- 	p = xdr_encode_opaque_fixed(p, be->be_device->deviceid.data,
-@@ -553,6 +578,7 @@ static __be32 *encode_scsi_range(struct pnfs_block_extent *be, __be32 *p)
-  * @buffer_size: size of the output buffer
-  * @count: output pointer to the number of encoded extents
-  * @lastbyte: output pointer to the last written byte
-+ * @reclaim: encode for a reclaim after a server restart
-  *
-  * Return values:
-  *   %0: Success, all required extents encoded, outputs are valid
-@@ -560,14 +586,14 @@ static __be32 *encode_scsi_range(struct pnfs_block_extent *be, __be32 *p)
-  */
- static int
- ext_tree_try_encode_commit(struct pnfs_block_layout *bl, __be32 *p,
--		size_t buffer_size, size_t *count, __u64 *lastbyte)
-+		size_t buffer_size, size_t *count, __u64 *lastbyte,
-+		bool reclaim)
- {
- 	struct pnfs_block_extent *be;
- 
- 	spin_lock(&bl->bl_ext_lock);
- 	for (be = ext_tree_first(&bl->bl_ext_rw); be; be = ext_tree_next(be)) {
--		if (be->be_state != PNFS_BLOCK_INVALID_DATA ||
--		    be->be_tag != EXTENT_WRITTEN)
-+		if (!ext_tree_uncommitted(be, reclaim))
- 			continue;
- 
- 		(*count)++;
-@@ -577,8 +603,7 @@ ext_tree_try_encode_commit(struct pnfs_block_layout *bl, __be32 *p,
- 		}
- 	}
- 	for (be = ext_tree_first(&bl->bl_ext_rw); be; be = ext_tree_next(be)) {
--		if (be->be_state != PNFS_BLOCK_INVALID_DATA ||
--		    be->be_tag != EXTENT_WRITTEN)
-+		if (!ext_tree_uncommitted(be, reclaim))
- 			continue;
- 
- 		if (bl->bl_scsi_layout)
-@@ -587,8 +612,7 @@ ext_tree_try_encode_commit(struct pnfs_block_layout *bl, __be32 *p,
- 			p = encode_block_extent(be, p);
- 		be->be_tag = EXTENT_COMMITTING;
- 	}
--	*lastbyte = (bl->bl_lwb != 0) ? bl->bl_lwb - 1 : U64_MAX;
--	bl->bl_lwb = 0;
-+	*lastbyte = ext_tree_lastbyte(bl, reclaim);
- 	spin_unlock(&bl->bl_ext_lock);
- 
- 	return 0;
-@@ -601,6 +625,7 @@ ext_tree_try_encode_commit(struct pnfs_block_layout *bl, __be32 *p,
-  * @buffer_size: size of the output buffer
-  * @count: output pointer to the number of encoded extents
-  * @lastbyte: output pointer to the last written byte
-+ * @reclaim: encode for a reclaim after a server restart
-  *
-  * Return values:
-  *   %0: Success, all required extents encoded, outputs are valid
-@@ -608,15 +633,15 @@ ext_tree_try_encode_commit(struct pnfs_block_layout *bl, __be32 *p,
-  */
- static int
- ext_tree_encode_commit(struct pnfs_block_layout *bl, __be32 *p,
--		size_t buffer_size, size_t *count, __u64 *lastbyte)
-+		size_t buffer_size, size_t *count, __u64 *lastbyte,
-+		bool reclaim)
- {
- 	struct pnfs_block_extent *be, *be_prev;
- 	int ret = 0;
- 
- 	spin_lock(&bl->bl_ext_lock);
- 	for (be = ext_tree_first(&bl->bl_ext_rw); be; be = ext_tree_next(be)) {
--		if (be->be_state != PNFS_BLOCK_INVALID_DATA ||
--		    be->be_tag != EXTENT_WRITTEN)
-+		if (!ext_tree_uncommitted(be, reclaim))
- 			continue;
- 
- 		(*count)++;
-@@ -634,8 +659,7 @@ ext_tree_encode_commit(struct pnfs_block_layout *bl, __be32 *p,
- 		be_prev = be;
- 	}
- 	if (!ret) {
--		*lastbyte = (bl->bl_lwb != 0) ? bl->bl_lwb - 1 : U64_MAX;
--		bl->bl_lwb = 0;
-+		*lastbyte = ext_tree_lastbyte(bl, reclaim);
- 	} else {
- 		*lastbyte = be_prev->be_f_offset + be_prev->be_length;
- 		*lastbyte <<= SECTOR_SHIFT;
-@@ -646,17 +670,8 @@ ext_tree_encode_commit(struct pnfs_block_layout *bl, __be32 *p,
- 	return ret;
- }
- 
--/**
-- * ext_tree_prepare_commit - encode extents that need to be committed
-- * @arg: layout commit data
-- *
-- * Return values:
-- *   %0: Success, all required extents are encoded
-- *   %-ENOSPC: Some extents are encoded, but not all, due to RPC size limit
-- *   %-ENOMEM: Out of memory, extents not encoded
-- */
--int
--ext_tree_prepare_commit(struct nfs4_layoutcommit_args *arg)
-+static int
-+__ext_tree_prepare_commit(struct nfs4_layoutcommit_args *arg, bool reclaim)
- {
- 	struct pnfs_block_layout *bl = BLK_LO2EXT(NFS_I(arg->inode)->layout);
- 	size_t count = 0, buffer_size = PAGE_SIZE;
-@@ -670,7 +685,11 @@ ext_tree_prepare_commit(struct nfs4_layoutcommit_args *arg)
- 	arg->layoutupdate_pages = &arg->layoutupdate_page;
- 
- 	ret = ext_tree_try_encode_commit(bl, start_p + 1, buffer_size,
--			&count, &arg->lastbytewritten);
-+			&count, &arg->lastbytewritten, reclaim);
-+	if (reclaim && !ret && !count) {
-+		ext_tree_free_commitdata(arg, buffer_size);
-+		return -ENODATA;
-+	}
- 	if (unlikely(ret)) {
- 		ext_tree_free_commitdata(arg, buffer_size);
- 
-@@ -691,7 +710,7 @@ ext_tree_prepare_commit(struct nfs4_layoutcommit_args *arg)
+ 		if (twopage && addrh1 != addr + 2) {
+ 			flush_kernel_vmap_range(addrh1, 2);
+-			patch_unmap(FIX_TEXT_POKE1, NULL);
++			unmap_poke1 = true;
  		}
  
- 		ret = ext_tree_encode_commit(bl, start_p + 1, buffer_size,
--				&count, &arg->lastbytewritten);
-+				&count, &arg->lastbytewritten, reclaim);
+ 		size = sizeof(u32);
+@@ -99,13 +100,23 @@ void __kprobes __patch_text_real(void *addr, unsigned int insn, bool remap)
+ 		size = sizeof(u32);
  	}
  
- 	*start_p = cpu_to_be32(count);
-@@ -715,6 +734,42 @@ ext_tree_prepare_commit(struct nfs4_layoutcommit_args *arg)
- 	return ret;
+-	if (waddr != addr) {
++	if (waddr != addr)
+ 		flush_kernel_vmap_range(waddr, twopage ? size / 2 : size);
+-		patch_unmap(FIX_TEXT_POKE0, &flags);
+-	}
+ 
++	/*
++	 * Make the new instruction visible before calling any function:
++	 * patch_unmap() releases patch_lock, and the instruction may be in
++	 * _raw_spin_unlock_irqrestore() itself, e.g. when ftrace turns its
++	 * profiling call into a NOP. A Thumb-2 instruction crossing an
++	 * I-cache line could then be executed half old and half new.
++	 */
+ 	flush_icache_range((uintptr_t)(addr),
+ 			   (uintptr_t)(addr) + size);
++
++	if (unmap_poke1)
++		patch_unmap(FIX_TEXT_POKE1, NULL);
++	if (waddr != addr)
++		patch_unmap(FIX_TEXT_POKE0, &flags);
  }
  
-+/**
-+ * ext_tree_prepare_commit - encode extents that need to be committed
-+ * @arg: layout commit data
-+ *
-+ * Return values:
-+ *   %0: Success, all required extents are encoded
-+ *   %-ENOSPC: Some extents are encoded, but not all, due to RPC size limit
-+ *   %-ENOMEM: Out of memory, extents not encoded
-+ */
-+int
-+ext_tree_prepare_commit(struct nfs4_layoutcommit_args *arg)
-+{
-+	return __ext_tree_prepare_commit(arg, false);
-+}
-+
-+/**
-+ * ext_tree_prepare_commit_reclaim - encode extents for a reclaim
-+ * @arg: layout commit data
-+ *
-+ * As ext_tree_prepare_commit(), for a LAYOUTCOMMIT with loca_reclaim set
-+ * after a server restart. It also encodes the extents of a commit that was
-+ * in flight, and reports the end of every write the server has not
-+ * acknowledged as the last byte written.
-+ *
-+ * Return values:
-+ *   %0: Success, all required extents are encoded
-+ *   %-ENODATA: Nothing to reclaim, nothing encoded
-+ *   %-ENOSPC: Some extents are encoded, but not all, due to RPC size limit
-+ *   %-ENOMEM: Out of memory, extents not encoded
-+ */
-+int
-+ext_tree_prepare_commit_reclaim(struct nfs4_layoutcommit_args *arg)
-+{
-+	return __ext_tree_prepare_commit(arg, true);
-+}
-+
- void
- ext_tree_mark_committed(struct nfs4_layoutcommit_args *arg, int status)
- {
-@@ -750,9 +805,20 @@ ext_tree_mark_committed(struct nfs4_layoutcommit_args *arg, int status)
- 		be = ext_try_to_merge_left(root, be);
- 		be = ext_try_to_merge_right(root, be);
- 	}
-+	if (!status) {
-+		for (be = ext_tree_first(root); be; be = ext_tree_next(be))
-+			if (ext_tree_uncommitted(be, true))
-+				break;
-+		if (!be)
-+			bl->bl_lwb_pending = 0;
-+	}
- 	spin_unlock(&bl->bl_ext_lock);
- 
--	if (uncommitted) {
-+	/*
-+	 * A failed reclaim is sent again by the state manager, which records
-+	 * the error itself when the server refuses it.
-+	 */
-+	if (uncommitted && !arg->reclaim) {
- 		filemap_set_wb_err(arg->inode->i_mapping, -EIO);
- 		errseq_set(&arg->inode->i_sb->s_wb_err, -EIO);
- 	}
+ static int __kprobes patch_text_stop_machine(void *data)
 
--- 
-Git-157)
+---
+base-commit: 19cc08c1a6a650f8e54c0461ff198be6448f425d
+change-id: 20261201-arm-patch-icache-c650cd93595f
+
+Best regards,
+--  
+Jens Taprogge <jens.taprogge@molex.com>
 
