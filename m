@@ -1,76 +1,76 @@
-From: Joachim Eastwood <joachim.eastwood@gmail.com>
-Date: Tue, 01 Dec 2026 17:34:44 +0100
-Subject: [PATCH v2 4/4] arm64: dts: rockchip: enable hdmi sound on
- rk3588-h96-max-v58
+From: Yu Gao <SuperSkidder@qq.com>
+Subject: [PATCH net v3 0/3] net: lapb: don't call the driver with LAPB
+ locks held
+Date: Wed, 02 Dec 2026 01:18:15 +0800
+Message-Id: <20261202-lapb-unlock-v3-v3-0-65b6ce65141b@qq.com>
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261201-dw-hdmi-qp-bridge_attach-v2-4-a00c3e230898@gmail.com>
-References: <20261201-dw-hdmi-qp-bridge_attach-v2-0-a00c3e230898@gmail.com>
-In-Reply-To: <20261201-dw-hdmi-qp-bridge_attach-v2-0-a00c3e230898@gmail.com>
-To: Sandy Huang <hjc@rock-chips.com>, 
- =?utf-8?q?Heiko_St=C3=BCbner?= <heiko@sntech.de>, 
- Andy Yan <andyshrk@163.com>, Neil Armstrong <neil.armstrong@linaro.org>, 
- Robert Foss <rfoss@kernel.org>, 
- Laurent Pinchart <Laurent.pinchart@ideasonboard.com>, 
- Jernej Skrabec <jernej.skrabec@gmail.com>, 
- Luca Ceresoli <luca.ceresoli@bootlin.com>, 
- Maarten Lankhorst <maarten.lankhorst@linux.intel.com>, 
- Maxime Ripard <mripard@kernel.org>, Thomas Zimmermann <tzimmermann@suse.de>, 
- David Airlie <airlied@gmail.com>, Simona Vetter <simona@ffwll.ch>, 
- Rob Herring <robh@kernel.org>, Krzysztof Kozlowski <krzk+dt@kernel.org>, 
- Conor Dooley <conor+dt@kernel.org>, Alexey Charkov <alchark@gmail.com>, 
- Cristian Ciocaltea <cristian.ciocaltea@collabora.com>, 
- Nicolas Frattaroli <nicolas.frattaroli@collabora.com>, 
- Dmitry Baryshkov <lumag@kernel.org>
-Cc: dri-devel@lists.freedesktop.org, linux-rockchip@lists.infradead.org, 
- devicetree@vger.kernel.org, linux-arm-kernel@lists.infradead.org, 
- Joachim Eastwood <joachim.eastwood@gmail.com>
-X-Mailer: b4 0.15.2
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1796142904; l=838;
- i=joachim.eastwood@gmail.com; s=20260701; h=from:subject:message-id;
- bh=b7QyQgXly/hBCdB+vkjAB5TalYjtRfOimKLF95BAxgA=;
- b=VAWt1rEzjEb/dzRjhJUPh3nfpqAGusI5E/O5c/u2OfEhJAlgbmS/pOjy8Sa/dbNOVyJ3JgnSu
- AU7FkVItD42CPIVg6+i5eD4DUnIXUYVo1TAFe60onvdhWoBgBA24sg5
-X-Developer-Key: i=joachim.eastwood@gmail.com; a=ed25519;
- pk=ZN/8xWtdYaSd5oEfloYSZ1a+/ri0n0VZqjlEeHlbXFU=
-X-Endpoint-Received: by B4 Relay for joachim.eastwood@gmail.com/20260701 with auth_id=846
+X-B4-Tracking: v=1; b=H4sIAAAAAAAA/yWMwQ6CMBBEf4Xs2U2gjQT9FeOhLYtUcSG7hZgQ/
+ t1WL5O8yczbQUkiKVyrHYS2qHHmDPZUQRgdPwhjnxlMbdomB05u8bjyNIcXbhab1vZDdznXxne
+ QT4vQED8/4Q2YEtz/pa7+SSEVVZl5p4ReHIexVG+niQSO4wvRhNz3kAAAAA==
+X-Change-ID: 20261202-lapb-unlock-v3-163df89502b8
+To: Martin Schiller <ms@dev.tdt.de>, netdev@vger.kernel.org
+Cc: Hillf Danton <hdanton@sina.com>, 
+ "David S. Miller" <davem@davemloft.net>, Simon Horman <horms@kernel.org>, 
+ Xie He <xie.he.0141@gmail.com>, Andrew Lunn <andrew+netdev@lunn.ch>, 
+ Eric Dumazet <edumazet@kernel.org>, Jonathan Corbet <corbet@lwn.net>, 
+ Willem de Bruijn <willemb@google.com>, 
+ syzbot+8328573e4d0514392471@syzkaller.appspotmail.com, 
+ linux-doc@vger.kernel.org, Jakub Kicinski <kuba@kernel.org>, 
+ Paolo Abeni <pabeni@redhat.com>, linux-x25@vger.kernel.org, 
+ syzbot+059a2795ad4cff2a2695@syzkaller.appspotmail.com
+X-Mailer: b4 0.16.0
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1796145501; l=1840;
+ i=SuperSkidder@qq.com; s=20261125; h=from:subject:message-id;
+ bh=inLjHHJd/iLkHv67GqEdQbuicgWBvDTPNq696yANwxA=;
+ b=ouXyNeH3gvJxcqWH2Rmf1MX0HzezGKPdnu3PKjhufLd+WFNGZjIXgKSmPNk2REiw7kj1Y0IhZ
+ wDN+j5Hyuv5DQyu31t8g12Ug409UrPDxqOVbBiO81xVBztzRAhNHZgY
+X-Developer-Key: i=SuperSkidder@qq.com; a=ed25519;
+ pk=HtDU+fHDhp/b7yb+opRFNaSEtNxybJRlJ2dM9BnxMwU=
+X-Endpoint-Received: by B4 Relay for SuperSkidder@qq.com/20261125 with auth_id=1634
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-Enable hdmi0_sound and i2s5_8ch to get sound over HDMI.
+syzbot reports two lock cycles between LAPB and lapbeth. LAPB calls
+the driver's transmit callback with lapb->lock held, and a lapbeth
+device on a tunnel that routes back into a lapbeth device re-enters
+LAPB from there.
 
-Signed-off-by: Joachim Eastwood <joachim.eastwood@gmail.com>
+Patch 1 stops lapb_unregister() from holding lapb_list_lock while it
+waits, patch 2 bounds lapbeth's receive queue, and patch 3 sends
+frames after lapb->lock is dropped.
+
+v3:
+- cap the TX FIFO and limit each drain (Sashiko, Martin)
+- add patch 2: lapbeth's rx_queue has no limit; with only patch 3
+  applied, a SABM/DISC flood grew slab by about 200 MB in 150 s
+- fix the schedule_tx() wording and document the new API (Sashiko)
+- add __releases() to the lapb_tx_unlock() prototype (Sashiko)
+- Link to v2: https://lore.kernel.org/all/tencent_3E0B7A77095DABF2713232EE51F7A334BF07@qq.com/
+  (patches: https://lore.kernel.org/all/tencent_BFB53B9AEE4AF90B99337798FB43DACAC506@qq.com/)
+
+v2:
+- fix the lock order in LAPB instead of lapbeth (Willem)
+- Link to v1: https://lore.kernel.org/all/tencent_AD34C10B65771ADD86725F3221EE31778507@qq.com/
+
 ---
- arch/arm64/boot/dts/rockchip/rk3588-h96-max-v58.dts | 8 ++++++++
- 1 file changed, 8 insertions(+)
+Yu Gao (3):
+      net: lapb: drop lapb_list_lock before waiting for users
+      net: lapbether: bound the receive queue
+      net: lapb: transmit frames outside the protocol lock
 
-diff --git a/arch/arm64/boot/dts/rockchip/rk3588-h96-max-v58.dts b/arch/arm64/boot/dts/rockchip/rk3588-h96-max-v58.dts
-index da6282c105255..5dd3f71932ec1 100644
---- a/arch/arm64/boot/dts/rockchip/rk3588-h96-max-v58.dts
-+++ b/arch/arm64/boot/dts/rockchip/rk3588-h96-max-v58.dts
-@@ -239,6 +239,10 @@ hdmi0_out_con: endpoint {
- 	};
- };
- 
-+&hdmi0_sound {
-+	status = "okay";
-+};
-+
- &hdptxphy0 {
- 	status = "okay";
- };
-@@ -299,6 +303,10 @@ hym8563: rtc@51 {
- 	};
- };
- 
-+&i2s5_8ch {
-+	status = "okay";
-+};
-+
- &gmac1 {
- 	clock_in_out = "output";
- 	phy-handle = <&rgmii_phy1>;
+ Documentation/networking/lapb-module.rst |  31 ++++++++
+ drivers/net/wan/lapbether.c              |  26 ++++++
+ include/linux/lapb.h                     |   8 ++
+ include/net/lapb.h                       |  13 +++
+ net/lapb/lapb_iface.c                    | 131 +++++++++++++++++++++++++++----
+ net/lapb/lapb_timer.c                    |   4 +-
+ 6 files changed, 194 insertions(+), 19 deletions(-)
+---
+base-commit: 8d7fe9885c62fc9a95bf55d9db244d9672a8aadc
+change-id: 20261202-lapb-unlock-v3-163df89502b8
 
--- 
-2.56.1
+Best regards,
+--  
+Yu Gao <SuperSkidder@qq.com>
 
