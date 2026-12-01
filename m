@@ -1,125 +1,141 @@
-From: Long Zhao <longzhao@ambarella.com>
-Date: Tue, 01 Dec 2026 12:54:09 +0800
-Subject: [PATCH v2 2/2] serial: 8250_dw: add Ambarella CV75 quirks
+From: Fil Dunsky <filipp.dunsky@gmail.com>
+Subject: [PATCH v5 0/3] rtc: Add Cortina Systems CS7542 calendar clock
+ support
+Date: Tue, 01 Dec 2026 08:27:50 +0300
+Message-Id: <20261201-b4-cs7542-rtc-v5-0-4a86460e1fb5@gmail.com>
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
-Content-Transfer-Encoding: 8bit
-Message-Id: <20261201-cv75-uart-v2-2-12a661f9555e@ambarella.com>
-References: <20261201-cv75-uart-v2-0-12a661f9555e@ambarella.com>
-In-Reply-To: <20261201-cv75-uart-v2-0-12a661f9555e@ambarella.com>
-To: Greg Kroah-Hartman <gregkh@linuxfoundation.org>, 
- Jiri Slaby <jirislaby@kernel.org>, linux-serial@vger.kernel.org
-Cc: Long Zhao <zl020895@163.com>, linux-kernel@vger.kernel.org, 
- Long Zhao <longzhao@ambarella.com>, Linus Walleij <linusw@kernel.org>, 
- Andy Shevchenko <andriy.shevchenko@linux.intel.com>, 
- =?utf-8?q?Ilpo_J=C3=A4rvinen?= <ilpo.jarvinen@linux.intel.com>
-X-Mailer: b4 0.15.2
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1796100855; l=3394;
- i=longzhao@ambarella.com; s=20260730; h=from:subject:message-id;
- bh=r8t/FG9wW+i95rGWMVag4aWVspLRurIpWPfr+INLVog=;
- b=QC76VrBV+YSTCyTHmMPRGux2VyMbPeitXSqZtI2+c1Vppjk05AeUIzT9ToMT6WjUOw/SjOMuT
- eTyW0D32AzED0Tu2hJIo6t+BUI26IAX9GUOaPY/k/pXf5aHPABrqVM7
-X-Developer-Key: i=longzhao@ambarella.com; a=ed25519;
- pk=/xGhPTOX0/eYsyTWzyjjgAIW1Z/YD+IlnOnvcdRozow=
-X-Endpoint-Received: by B4 Relay for longzhao@ambarella.com/20260730 with auth_id=903
+Content-Transfer-Encoding: 7bit
+X-B4-Tracking: v=1; b=H4sIAAAAAAAC/33Nwa7CIBCF4VcxrMXAMC3Vle9hXMB0UIxaA7XRm
+ L67VDfGm+vyJPP98xCZU+QsVrOHSDzEHLtzGdV8JmjvzjuWsS1bgIJaazDSo6RsKwSZepJBNbp
+ prQ2tA1HMJXGIt1dvs33vfPUHpn6KTBf7mPsu3V8PBz3d/dcetFSypsrYWofglFnvTi4eF9Sdx
+ NQe4KeGoo12Hk0Aooa/tfnU+K1N0ZVZKvDBs3J/NP7UWLQn5tA2iMripx7H8QkVaz+6dgEAAA=
+ =
+X-Change-ID: 20261123-b4-cs7542-rtc-f0818d77fda2
+To: Alexandre Belloni <alexandre.belloni@bootlin.com>, 
+ Rob Herring <robh@kernel.org>, Krzysztof Kozlowski <krzk+dt@kernel.org>, 
+ Conor Dooley <conor+dt@kernel.org>
+Cc: linux-rtc@vger.kernel.org, devicetree@vger.kernel.org, 
+ linux-arm-kernel@lists.infradead.org, linux-kernel@vger.kernel.org
+X-Mailer: b4 0.16.0
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1796102882; l=5353;
+ i=filipp.dunsky@gmail.com; s=20260930; h=from:subject:message-id;
+ bh=Vq8lRYcTwc0M26+LhkOgh5Th5HfPzMQLwF6T970Rlp4=;
+ b=yk6vImRsW4Tu809Qx8eeQpO0Z6eteXdJByl91G0rJLQ1XmF/51yh9lK5PwwyYaAu1L797rWX/
+ nosk/Tllb7KARYpDUYPmwnVgcq9e8CYYq3po9wMXM0uOGzpOofdQmFi
+X-Developer-Key: i=filipp.dunsky@gmail.com; a=ed25519;
+ pk=JAYP8e2rJ54DHOmhNtXud8rl1igAaAXoOHxtJmVXI1g=
+X-Endpoint-Received: by B4 Relay for filipp.dunsky@gmail.com/20260930 with auth_id=1085
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-The Ambarella CV75 UART is Ambarella IP, not a Synopsys DesignWare
-licensed block. At the register level it is close enough to DW APB UART
-that a full custom UART driver is unnecessary: reuse 8250_dw with a
-small platform quirk.
+Add the memory-mapped calendar clock of the CS7542, based on the GPL
+vendor and OpenWrt implementation. Use an independent OF/HAS_IOMEM
+Kconfig option so the driver can be reviewed without the pending
+platform series.
 
-Quirks:
-- keep IER ETOI (bit 5) set for RX timeout behaviour
-- skip set_rate; baud clock is managed outside the UART block
+Decode the four-digit BCD year, bound retries across second changes and
+retain RTCEN after programming. Leave a disabled or reset RTC alone at
+probe and report its time as invalid until a known time is set. The RTC
+core validates the decoded calendar and handles absent alarm callbacks.
 
-Reviewed-by: Linus Walleij <linusw@kernel.org>
-Reviewed-by: Andy Shevchenko <andriy.shevchenko@linux.intel.com>
-Reviewed-by: Ilpo Järvinen <ilpo.jarvinen@linux.intel.com>
-Signed-off-by: Long Zhao <longzhao@ambarella.com>
+Validate each BCD digit before decoding. Fill weekday and day of year
+from the validated date. The RTC core supplies the 1970 lower bound
+and the driver advertises 9999 as the upper bound.
+Alarm interrupts and suspend wake are not implemented.
+
+The three patches are the binding, driver/Kconfig/Makefile and a
+MAINTAINERS entry, based on v7.4-rc4 without the pending CS75xx platform
+or clock/pinctrl series.
+
+Validation:
+- strict source checkpatch: no errors, warnings or checks
+- complete minimal ARM vmlinux and modules builds, RTC built in and
+  modular, GCC 14.2, W=1, COMPILE_TEST=n, without the platform
+- actual read/set/probe functions and core calendar validation helpers
+  with mocked MMIO and UBSAN: 10000 BCD-year round trips from 0000 through
+  9999, all 256 control-byte patterns, disabled/reset rejection, probe
+  side effects, known-time enable, future boundaries and error paths;
+  pre-1970 core rejection is checked separately from callback decoding
+
+On Almond+, an additional Linux 7.4-rc4 RAM-only fixture called the actual
+RTC callbacks under ops_lock to check the physical lower range. It
+bypassed core calendar validation only inside the separate test module.
+These six transitions passed, with raw BCDYEAR and decoded callback
+fields recorded:
+- 0000-01-01, 00:00:00 to 00:00:01, with raw year 0
+- 0000-02-28 to February 29
+- 0099-12-31 to 0100-01-01
+- 0100-02-28 to March 1
+- 0400-02-28 to February 29
+- 1969-12-31 to 1970-01-01
+The module recorded 219 checks, no failures, and verified current-UTC
+restoration. The outer RAM supervisor independently verified restoration
+before watchdog return, followed by fresh host-UTC restoration in
+installed OpenWrt. Firmware was not flashed. Direct pre-1970 callback
+reads succeeded while the unchanged core validator returned EINVAL;
+the transition into 1970 became core-valid.
+
+The v3 review run had already checked disabled/reset reprobe, invalid
+reads, known-current-time set/enable and counting. Its separate range
+fixture passed 1970 and 2038 ticks, year 2000 leap day, century carries into
+2100/2200/2400, non-leap 2100/2200, leap 2400, and 9999-12-31 at 23:59:58 to
+23:59:59. These are targeted hardware cases. The 10000-year round trips
+above are software encoding checks, not a hardware sweep of every year.
+
 ---
- drivers/tty/serial/8250/8250_dw.c | 32 ++++++++++++++++++++++++++++++++
- 1 file changed, 32 insertions(+)
+Changes in v5:
+- Reject invalid BCD digits before decoding, populate weekday and day
+  of year, and use the core default lower time bound.
+- Link to v4: https://patch.msgid.link/20261124-b4-cs7542-rtc-v4-0-bceefd844074@gmail.com
 
-diff --git a/drivers/tty/serial/8250/8250_dw.c b/drivers/tty/serial/8250/8250_dw.c
-index 5fba913f3301..06f03e893346 100644
---- a/drivers/tty/serial/8250/8250_dw.c
-+++ b/drivers/tty/serial/8250/8250_dw.c
-@@ -43,6 +43,9 @@
- #define RZN1_UART_xDMACR_8_WORD_BURST	(2 << 1)
- #define RZN1_UART_xDMACR_BLK_SZ(x)	((x) << 3)
- 
-+/* Ambarella IER: receive timeout interrupt enable */
-+#define AMBARELLA_UART_IER_ETOI		BIT(5)
-+
- /* Quirks */
- #define DW_UART_QUIRK_OCTEON		BIT(0)
- #define DW_UART_QUIRK_ARMADA_38X	BIT(1)
-@@ -60,6 +63,7 @@
- 
- struct dw8250_platform_data {
- 	u8 usr_reg;
-+	u8 ier_mask;
- 	u32 cpr_value;
- 	unsigned int quirks;
- };
-@@ -572,6 +576,25 @@ static void dw8250_prepare_rx_dma(struct uart_8250_port *p)
- 	dw8250_writel_ext(up, RZN1_UART_RDMACR, val);
- }
- 
-+static int dw8250_ier_mask_startup(struct uart_port *p)
-+{
-+	struct dw8250_data *d = to_dw8250_data(p->private_data);
-+	struct uart_8250_port *up = up_to_u8250p(p);
-+	int ret;
-+
-+	ret = serial8250_do_startup(p);
-+	if (ret)
-+		return ret;
-+
-+	/*
-+	 * Ambarella keeps variant IER bits (e.g. ETOI) set for correct RX
-+	 * timeout behaviour.
-+	 */
-+	up->ier |= d->pdata->ier_mask;
-+
-+	return 0;
-+}
-+
- static void dw8250_quirks(struct uart_port *p, struct dw8250_data *data)
- {
- 	unsigned int quirks = data->pdata->quirks;
-@@ -606,6 +629,8 @@ static void dw8250_quirks(struct uart_port *p, struct dw8250_data *data)
- 		p->serial_in = dw8250_serial_in32;
- 		data->uart_16550_compatible = true;
- 	}
-+	if (data->pdata->ier_mask)
-+		p->startup = dw8250_ier_mask_startup;
- }
- 
- static void dw8250_reset_control_assert(void *data)
-@@ -879,6 +904,12 @@ static const struct dw8250_platform_data dw8250_intc10ee = {
- 	.quirks = DW_UART_QUIRK_IER_KICK,
- };
- 
-+static const struct dw8250_platform_data dw8250_ambarella_cv75_data = {
-+	.usr_reg = DW_UART_USR,
-+	.ier_mask = AMBARELLA_UART_IER_ETOI,
-+	.quirks = DW_UART_QUIRK_SKIP_SET_RATE,
-+};
-+
- static const struct dw8250_platform_data dw8250_ultrarisc_dp1000_data = {
- 	.usr_reg = DW_UART_USR,
- 	.cpr_value = FIELD_PREP_CONST(DW_UART_CPR_ABP_DATA_WIDTH, 2) |
-@@ -890,6 +921,7 @@ static const struct dw8250_platform_data dw8250_ultrarisc_dp1000_data = {
- 
- static const struct of_device_id dw8250_of_match[] = {
- 	{ .compatible = "snps,dw-apb-uart", .data = &dw8250_dw_apb },
-+	{ .compatible = "ambarella,cv75-uart", .data = &dw8250_ambarella_cv75_data },
- 	{ .compatible = "cavium,octeon-3860-uart", .data = &dw8250_octeon_3860_data },
- 	{ .compatible = "marvell,armada-38x-uart", .data = &dw8250_armada_38x_data },
- 	{ .compatible = "renesas,rzn1-uart", .data = &dw8250_renesas_rzn1_data },
+Changes in v4:
+- Describe the hardware's 0000-9999 range using RTC_TIMESTAMP_BEGIN_0000;
+  keep the core's ordinary pre-1970 calendar validation unchanged.
+- Check year 0000, early-century carry/leap transitions and 1969 to 1970
+  through direct callbacks in a guarded RAM-only fixture.
+- State the hardware calendar range explicitly in Kconfig help.
+- Link to v3: https://patch.msgid.link/20261124-b4-cs7542-rtc-v3-0-53902bfbe0ae@gmail.com
 
--- 
-2.34.1
+Changes in v3:
+- Preserve RTC enable/reset state at probe; report disabled/reset time
+  as invalid and initialise it only when setting a known time.
+- Let the core validate calendar fields and remove redundant ALARM
+  feature clearing and the two noisy probe messages.
+- Advertise 1970-9999 after checking the 16-bit BCD field, critical century
+  carries, Gregorian century leap rules and the 9999 endpoint on hardware.
+- Link to v2: https://patch.msgid.link/20261123-b4-cs7542-rtc-v2-0-31ab43f2cc8e@gmail.com
+
+Changes in v2:
+- Place RTC_DRV_CS75XX in the on-CPU RTC section, outside the HID section.
+- Keep the Makefile entry alphabetical. Driver C code is unchanged.
+- Link to v1: https://patch.msgid.link/20261123-b4-cs7542-rtc-v1-0-6c53761ffa03@gmail.com
+
+To: Fil Dunsky <filipp.dunsky@gmail.com>
+To: Alexandre Belloni <alexandre.belloni@bootlin.com>
+To: Rob Herring <robh@kernel.org>
+To: Krzysztof Kozlowski <krzk+dt@kernel.org>
+To: Conor Dooley <conor+dt@kernel.org>
+Cc: linux-rtc@vger.kernel.org
+Cc: devicetree@vger.kernel.org
+Cc: linux-kernel@vger.kernel.org
+
+---
+Fil Dunsky (3):
+      dt-bindings: rtc: Add Cortina Systems CS7542 RTC
+      rtc: Add Cortina Systems CS7542 RTC driver
+      MAINTAINERS: Add Cortina Systems CS7542 RTC support
+
+ .../bindings/rtc/cortina,cs7542-rtc.yaml           |  48 ++++++
+ MAINTAINERS                                        |   7 +
+ drivers/rtc/Kconfig                                |   9 ++
+ drivers/rtc/Makefile                               |   1 +
+ drivers/rtc/rtc-cs75xx.c                           | 173 +++++++++++++++++++++
+ 5 files changed, 238 insertions(+)
+---
+base-commit: b6a9fa34ce4187cb69d3c588a4bbffc31ce5db8f
+change-id: 20261123-b4-cs7542-rtc-f0818d77fda2
+
+Best regards,
+--  
+Fil Dunsky <filipp.dunsky@gmail.com>
 
