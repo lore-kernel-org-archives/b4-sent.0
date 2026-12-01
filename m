@@ -1,10 +1,11 @@
 From: Ernest Borowski <ernest.borowski.git@proton.me>
-Date: Tue, 01 Dec 2026 13:18:32 +0100
-Subject: [PATCH v4 1/4] common: add support for the ntfs driver
+Date: Tue, 01 Dec 2026 13:18:33 +0100
+Subject: [PATCH v4 2/4] generic: check the size after a buffered write runs
+ out of space
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261201-ntfs-reproducers-v4-1-a4ba02e7444b@proton.me>
+Message-Id: <20261201-ntfs-reproducers-v4-2-a4ba02e7444b@proton.me>
 References: <20261201-ntfs-reproducers-v4-0-a4ba02e7444b@proton.me>
 In-Reply-To: <20261201-ntfs-reproducers-v4-0-a4ba02e7444b@proton.me>
 To: fstests@vger.kernel.org, Zorro Lang <zlang@kernel.org>
@@ -13,197 +14,149 @@ Cc: ntfs@lists.linux.dev, Namjae Jeon <linkinjeon@kernel.org>,
  Baolin Liu <liubaolin@kylinos.cn>, 
  Ernest Borowski <ernest.borowski.git@proton.me>
 X-Mailer: b4 0.15.2
-X-Developer-Signature: v=1; a=openpgp-sha256; l=6263;
+X-Developer-Signature: v=1; a=openpgp-sha256; l=5011;
  i=ernest.borowski.git@proton.me; s=default; h=from:subject:message-id;
- bh=KaRo9fM5KR4mcZ+6EUvnaOA9Zgw1V+Tl/qu0+Ok62SI=;
- b=owGbwMvMwCVWzJ65uCpJ5D/jabUkhmy+3eJtyk+ntl5udzAML8toPBN/rv6PYf+X40xvrnL8b
- t9tz/a3o5SFQYyLQVZMkaXj/40Qn5Bvn5bFafXBzGFlAhnCwMUpABPJrmX4H8Opc8zl3e8zW6Zt
- m7V40uxJwtaTTnz8sz/A6aFQKLfI4T8MfwUW6NoniTQHBjxQdL34cNenuVZvP8eJnD0g+kxTS2H
- SMR4A
+ bh=jaNKLkdhIFRLX3+SPsnBGLwH4YU1MTZiUtphfiiJWQc=;
+ b=owGbwMvMwCVWzJ65uCpJ5D/jabUkhmy+3eKbj0+5sv4U76PsYhfpv+9TKpXztjStfTeTQfqad
+ dhc7Yt9HaUsDGJcDLJiiiwd/2+E+IR8+7QsTqsPZg4rE8gQBi5OAZiIgC0jw+THClfbd84UE2K4
+ 5vLkwL9lqyx//LU7xNdg3dn00fPHD3uG/342u8xYo3vEWeNOrZ8u1f45OWRbssoNZtmkzxIaIpr
+ qnAA=
 X-Developer-Key: i=ernest.borowski.git@proton.me; a=openpgp;
  fpr=88FFD8544C54F6F2A65E2A8E730769A37A6214FF
 X-Endpoint-Received: by B4 Relay for ernest.borowski.git@proton.me/default with auth_id=1589
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-Add fstests support for the kernel ntfs driver (fs/ntfs), using
-mkfs.ntfs and fsck.ntfs from ntfsprogs-plus. Check that both tools
-exist when the filesystem is set up, wire up NTFS_MOUNT_OPTIONS, and
-keep the generic "fsck -t ntfs -n" check path.
+When a buffered write runs out of space part way through, it returns a
+short count and must leave the file size at the end of the bytes it
+wrote. ntfs raised the size to the end of the whole request before
+copying and kept it after the copy stopped early, so the file grew by
+zeroes that were never written. Zhan Xusheng's "ntfs: trim the sizes
+after a short write", now in ntfs-next, fixes this.
 
-Call mkfs.ntfs with --quick to skip zeroing the whole device and with
---force to format a device that is not a partition, and filter its
-warnings about such a device in _scratch_mkfs. Implement
-_try_scratch_mkfs_sized and _scratch_mkfs_blocksized, passing the size
-in sectors and never passing a second -c, which mkfs.ntfs rejects.
+Add a test that fills a small filesystem, frees a little space, and
+issues one larger buffered write. Unlike generic/275, which only checks
+that some data was written, it checks the file size before and after a
+remount and compares the file contents.
 
-List ntfs as lacking metadata journaling. The driver only checks and
-empties $LogFile at mount and never logs a change.
-
-Pass -i in _mount() when FSTYP or OVL_BASE_FSTYP is ntfs. This keeps
-every mount and remount on the kernel driver instead of handing off to
-a mount.ntfs helper if one is installed.
+The write starts inside the existing data rather than at EOF. XFS and
+ext4 reserve space for a whole new range at once, so a write starting
+at EOF fails without writing anything instead of returning a short
+count. If the write still fails with ENOSPC before storing any bytes,
+the test checks that the file is unchanged and reports notrun.
 
 Reviewed-by: Baolin Liu <liubaolin@kylinos.cn>
 Signed-off-by: Ernest Borowski <ernest.borowski.git@proton.me>
 ---
- common/config |  9 +++++++++
- common/rc     | 58 +++++++++++++++++++++++++++++++++++++++++++++++++++++++---
- 2 files changed, 64 insertions(+), 3 deletions(-)
+ tests/generic/816     | 92 +++++++++++++++++++++++++++++++++++++++++++++++++++
+ tests/generic/816.out |  2 ++
+ 2 files changed, 94 insertions(+)
 
-diff --git a/common/config b/common/config
-index 69e5d833..8d5c7178 100644
---- a/common/config
-+++ b/common/config
-@@ -335,6 +335,8 @@ export MKFS_AFS_PROG="false"
- export MKFS_CIFS_PROG="false"
- export MKFS_OVERLAY_PROG="false"
- export MKFS_REISER4_PROG=$(type -P mkfs.reiser4)
-+# shellcheck disable=SC2155 # written like the other _PROG lines
-+export MKFS_NTFS_PROG=$(type -P mkfs.ntfs)
- export E2FSCK_PROG=$(type -P e2fsck)
- export TUNE2FS_PROG=$(type -P tune2fs)
- export FSCK_OVERLAY_PROG=$(type -P fsck.overlay)
-@@ -409,6 +411,9 @@ _common_mount_opts()
- 	ubifs)
- 		echo $UBIFS_MOUNT_OPTIONS
- 		;;
-+	ntfs)
-+		echo "$NTFS_MOUNT_OPTIONS"
-+		;;
- 	*)
- 		;;
- 	esac
-@@ -550,6 +555,10 @@ _source_specific_fs()
- 		;;
- 	pvfs2)
- 		;;
-+	ntfs)
-+		[ "$MKFS_NTFS_PROG" = "" ] && _fatal "mkfs.ntfs not found"
-+		type -P fsck.ntfs >/dev/null || _fatal "fsck.ntfs not found"
-+		;;
- 	ubifs)
- 		[ "$UBIUPDATEVOL_PROG" = "" ] && _fatal "ubiupdatevol not found"
- 		. ./common/ubifs
-diff --git a/common/rc b/common/rc
-index 750a8d83..2e5272e1 100644
---- a/common/rc
-+++ b/common/rc
-@@ -310,10 +310,17 @@ _has_dmesg_since_option()
- 
- _mount()
- {
--	$MOUNT_PROG "$@"
-+	local opts=()
+diff --git a/tests/generic/816 b/tests/generic/816
+new file mode 100755
+index 00000000..624b5373
+--- /dev/null
++++ b/tests/generic/816
+@@ -0,0 +1,92 @@
++#! /bin/bash
++# SPDX-License-Identifier: GPL-2.0
++# Copyright (c) 2026 Ernest Borowski.  All Rights Reserved.
++#
++# FS QA Test No. 816
++#
++# A buffered write that runs out of space part way must leave the file size
++# at the end of the bytes it wrote.  Fill a small filesystem, free a little
++# space again, and write more than that to a file in one write(2) that starts
++# a little before the end of the file and goes past it.  Check that the size
++# ends at the end of the old data or of the bytes the write returned,
++# whichever is further, before and after a remount, and that the file holds
++# the old data with the bytes written over it.
++#
++. ./common/preamble
++_begin_fstest auto quick rw enospc
 +
-+	# mount(8) hands an ntfs mount to a mount.ntfs helper when one is
-+	# installed; -i keeps every mount and remount on the kernel driver,
-+	# including the base filesystem under overlayfs
-+	[ "$FSTYP" = "ntfs" ] || [ "$OVL_BASE_FSTYP" = "ntfs" ] && opts=(-i)
-+	$MOUNT_PROG "${opts[@]}" "$@"
- 	ret=$?
- 	if [ "$ret" -ne 0 ]; then
--		echo "\"$MOUNT_PROG $*\" failed at $(date)" >> "$seqres.mountfail?"
-+		echo "\"$MOUNT_PROG ${opts[*]} $*\" failed at $(date)" \
-+			>> "$seqres.mountfail?"
- 		if _has_dmesg_since_option; then
- 			dmesg --since '30s ago' >> "$seqres.mountfail?"
- 		else
-@@ -904,6 +911,10 @@ _test_mkfs()
-     btrfs)
-         $MKFS_BTRFS_PROG $MKFS_OPTIONS $* $TEST_DEV > /dev/null
- 	;;
-+    ntfs)
-+	# shellcheck disable=SC2048,SC2086 # one word may hold several options
-+	$MKFS_NTFS_PROG --quick --force $MKFS_OPTIONS $* "$TEST_DEV" > /dev/null
-+	;;
-     ext2|ext3|ext4)
- 	$MKFS_PROG -t $FSTYP -- -F $MKFS_OPTIONS $* $TEST_DEV
- 	;;
-@@ -953,6 +964,10 @@ _try_mkfs_dev()
-     btrfs)
-         $MKFS_BTRFS_PROG $MKFS_OPTIONS $*
- 	;;
-+    ntfs)
-+	# shellcheck disable=SC2048,SC2086 # one word may hold several options
-+	$MKFS_NTFS_PROG --quick --force $MKFS_OPTIONS $*
-+	;;
-     ext2|ext3|ext4)
- 	$MKFS_PROG -t $FSTYP -- -F $MKFS_OPTIONS $*
- 	;;
-@@ -1069,6 +1084,16 @@ _scratch_mkfs()
- 		mkfs_cmd="$MKFS_BCACHEFS_PROG"
- 		mkfs_filter="cat"
- 		;;
-+	ntfs)
-+		# --quick skips zeroing the whole device, --force formats a
-+		# device that is not a partition; drop the warnings about that
-+		# and about the boot geometry of such a device
-+		mkfs_cmd="$MKFS_NTFS_PROG --quick --force"
-+		mkfs_filter="grep -v -e \"is entire device\""
-+		mkfs_filter+=" -e \"forced anyway\""
-+		mkfs_filter+=" -e \"could not be obtained automatically\""
-+		mkfs_filter+=" -e \"boot from\""
-+		;;
- 	*)
- 		mkfs_cmd="yes | $MKFS_PROG -t $FSTYP --"
- 		mkfs_filter="cat"
-@@ -1313,6 +1338,10 @@ _try_scratch_mkfs_sized()
- 		# If no block size is given by local.confg or parameter, blocksize_opt is empty.
- 		# Let MKFS_BCACHEFS_PROG decide block size on its own.
- 		;;
-+	ntfs)
-+		def_blksz=$(echo "$MKFS_OPTIONS" | sed -rn \
-+			's/(.* )?(-c|--cluster-size)[ =]?([0-9]+).*/\3/p')
-+		;;
- 	esac
- 
- 	[ -n "$def_blksz" ] && blocksize=$def_blksz
-@@ -1425,6 +1454,22 @@ _try_scratch_mkfs_sized()
- 	bcachefs)
- 		$MKFS_BCACHEFS_PROG $MKFS_OPTIONS --fs_size=$fssize $blocksize_opt "$@" $SCRATCH_DEV
- 		;;
-+	ntfs)
-+		# mkfs.ntfs refuses a second -c, and takes the size after the
-+		# device, in sectors of the -s size or else of the device's
-+		local cluster_opt=(-c "$blocksize")
-+		local sector_size
++. ./common/populate
 +
-+		sector_size=$(echo "$MKFS_OPTIONS" | sed -rn \
-+			's/(.* )?(-s|--sector-size)[ =]?([0-9]+).*/\3/p')
-+		[ -n "$sector_size" ] || \
-+			sector_size=$(blockdev --getss "$SCRATCH_DEV")
-+		[ -n "$def_blksz" ] && cluster_opt=()
-+		# shellcheck disable=SC2086 # MKFS_OPTIONS holds several options
-+		$MKFS_NTFS_PROG --quick --force $MKFS_OPTIONS \
-+			"${cluster_opt[@]}" "$@" "$SCRATCH_DEV" \
-+			$((fssize / sector_size))
-+		;;
- 	*)
- 		_notrun "Filesystem $FSTYP not supported in _scratch_mkfs_sized"
- 		;;
-@@ -1517,6 +1562,13 @@ _scratch_mkfs_blocksized()
- 	udf)
- 		_scratch_mkfs -b $blocksize
- 		;;
-+	ntfs)
-+		# mkfs.ntfs refuses a second -c, so the size asked for here
-+		# replaces one in MKFS_OPTIONS
-+		MKFS_OPTIONS=$(echo "$MKFS_OPTIONS" | \
-+			sed -E 's/(^| )(-c|--cluster-size)[ =]?[0-9]+//') \
-+			_scratch_mkfs -c "$blocksize"
-+		;;
- 	*)
- 		_notrun "Filesystem $FSTYP not supported in _scratch_mkfs_blocksized"
- 		;;
-@@ -4386,7 +4438,7 @@ _has_metadata_journaling()
- 	fi
- 
- 	case "$FSTYP" in
--	ext2|vfat|msdos|udf|exfat|tmpfs|hfs|hfsplus)
-+	ext2|vfat|msdos|udf|exfat|ntfs|tmpfs|hfs|hfsplus)
- 		echo "$FSTYP does not support metadata journaling"
- 		return 1
- 		;;
++_fixed_by_fs_commit ntfs xxxxxxxxxxxx \
++	"ntfs: trim the sizes after a short write"
++
++_require_scratch
++_require_no_compress
++
++_scratch_mkfs_sized $((512 * 1024 * 1024)) >> "$seqres.full" 2>&1
++_scratch_mount
++
++blksz=$(_get_file_block_size "$SCRATCH_MNT")
++unit=$((blksz > 65536 ? blksz : 65536))
++old=$((4 * unit))
++len=$((32 * unit))
++# The write starts inside the old data: a filesystem that reserves space for
++# all of a new range at once, as XFS does, then still stores the part over
++# allocated blocks and comes up short instead of failing with nothing written.
++pos=$((old - unit))
++file=$SCRATCH_MNT/file
++
++$XFS_IO_PROG -f -c "pwrite -q -S 0x11 0 $old" -c fsync "$file"
++$XFS_IO_PROG -f -c "pwrite -q -S 0x33 0 $old" -c fsync "$SCRATCH_MNT/spare"
++_fill_fs $((64 * 1024 * 1024)) "$SCRATCH_MNT/fill" "$blksz" 0 \
++	>> "$seqres.full" 2>&1
++rm -f "$SCRATCH_MNT/spare"
++_scratch_sync
++$DF_PROG "$SCRATCH_MNT" >> "$seqres.full"
++
++# One write(2) of $len bytes at $pos.  xfs_io prints the count
++# the write returned, or the error when the write failed.  ENOSPC before the
++# first byte is checked like a short write of zero bytes, any other error
++# fails the test.
++$XFS_IO_PROG -c "pwrite -S 0x22 -b $len $pos $len" "$file" > "$tmp.write" 2>&1
++cat "$tmp.write" >> "$seqres.full"
++written=$(sed -n -e 's/^wrote \([0-9]*\)\/.*/\1/p' "$tmp.write")
++if [ -z "$written" ]; then
++	grep -q "No space left on device" "$tmp.write" || \
++		_fail "write failed: $(cat "$tmp.write")"
++	written=0
++fi
++[ "$written" -lt "$len" ] || _notrun "could not run the filesystem out of space"
++
++end=$((pos + written > old ? pos + written : old))
++errors=0
++check_size()
++{
++	local size
++
++	size=$(_get_filesize "$file")
++	[ "$size" -eq "$end" ] && return
++	echo "$1: size $size after writing $written bytes at $pos"
++	errors=$((errors + 1))
++}
++
++check_size "after the write"
++# shellcheck disable=SC2119 # the mount options argument is optional
++_scratch_cycle_mount
++check_size "after remount"
++
++$XFS_IO_PROG -f -c "pwrite -q -S 0x11 0 $old" "$tmp.expected"
++[ "$written" -gt 0 ] && \
++	$XFS_IO_PROG -c "pwrite -q -S 0x22 $pos $written" "$tmp.expected"
++if ! cmp -s "$file" "$tmp.expected"; then
++	echo "file contents differ"
++	errors=$((errors + 1))
++fi
++
++# A write that failed before storing anything must not change the file either,
++# but it did not test a short write.
++[ "$written" -eq 0 ] && [ "$errors" -eq 0 ] && \
++	_notrun "the write failed with ENOSPC before storing anything"
++
++echo "Silence is golden"
++_exit 0
+diff --git a/tests/generic/816.out b/tests/generic/816.out
+new file mode 100644
+index 00000000..a9d8f943
+--- /dev/null
++++ b/tests/generic/816.out
+@@ -0,0 +1,2 @@
++QA output created by 816
++Silence is golden
 
 -- 
 2.56.1
