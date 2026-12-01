@@ -1,284 +1,99 @@
-From: Joseph Telaak <joseph@telaak.dev>
-Date: Tue, 01 Dec 2026 02:00:27 -0500
-Subject: [PATCH net-next v2 3/3] net: stmmac: Add Siflower SF19A2890 glue
+From: Logan Larsen <logantolarsen@gmail.com>
+Date: Tue, 01 Dec 2026 00:13:10 -0700
+Subject: [PATCH] i2c: acpi: Force ELAN2514 touchscreens to 100 kHz
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261201-sf19a2890-gmac-v2-3-8d2c513db496@telaak.dev>
-References: <20261201-sf19a2890-gmac-v2-0-8d2c513db496@telaak.dev>
-In-Reply-To: <20261201-sf19a2890-gmac-v2-0-8d2c513db496@telaak.dev>
-To: Andrew Lunn <andrew+netdev@lunn.ch>, 
- "David S. Miller" <davem@davemloft.net>, Eric Dumazet <edumazet@kernel.org>, 
- Jakub Kicinski <kuba@kernel.org>, Paolo Abeni <pabeni@redhat.com>, 
- Rob Herring <robh@kernel.org>, Krzysztof Kozlowski <krzk+dt@kernel.org>, 
- Conor Dooley <conor+dt@kernel.org>, 
- Richard Cochran <richardcochran@gmail.com>, 
- Alexandre Torgue <alexandre.torgue@foss.st.com>, 
- Jose Abreu <joabreu@synopsys.com>, 
- Maxime Chevallier <maxime.chevallier@bootlin.com>, 
- Maxime Coquelin <mcoquelin.stm32@gmail.com>
-Cc: Chuanhong Guo <gch981213@gmail.com>, 
- Russell King <linux@armlinux.org.uk>, linux-mips@vger.kernel.org, 
- netdev@vger.kernel.org, devicetree@vger.kernel.org, 
- linux-kernel@vger.kernel.org, linux-arm-kernel@lists.infradead.org, 
- Joseph Telaak <joseph@telaak.dev>
+Message-Id: <20261201-i2c-acpi-elan2514-100khz-v1-1-6683009dadfc@gmail.com>
+X-B4-Tracking: v=1; b=H4sIAAAAAAAC/yWMyw7CIBBFf6WZtRMBxRh/xXQx4FDGB22gGmPTf
+ xd0eW7uOQsUzsIFTt0CmV9SZEwV9KYDHykNjHKpDEaZgzZKoxiP5CdBvlMyVu9RK3WLH/TkXNg
+ 5ewxsoepT5iDvX/rc/7k83ZX93Hrt4agwukzJxzaNWQZJ2weVmTOs6xfh2gmanAAAAA==
+X-Change-ID: 20261201-i2c-acpi-elan2514-100khz-cabbf3b58fe5
+To: Andi Shyti <andi.shyti@kernel.org>, 
+ Mika Westerberg <westeri@kernel.org>
+Cc: linux-i2c@vger.kernel.org, linux-acpi@vger.kernel.org, 
+ Logan Larsen <logantolarsen@gmail.com>
 X-Mailer: b4 0.15.2
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1796108426; l=8506;
- i=joseph@telaak.dev; s=20261104; h=from:subject:message-id;
- bh=R+n40ptiojasJ0ujsrBir+4FeZ9XX4vOCakTvhU36tw=;
- b=zGORDooQgrhpk1MLsXCO9RH5mlUt44k834OVIZh54Oe1T4GcqOAIoAa/aMXwMIFak5GwDekgR
- frBHsEJhPJqCnyxJWNbwkz2IDHfilqE7hVLSavF1mWrLgIesa9JUXfn
-X-Developer-Key: i=joseph@telaak.dev; a=ed25519;
- pk=oQI+UfddlZ0wK2ac4WKOGNjUl1ZEN8j9ZVFSqEDoNP0=
-X-Endpoint-Received: by B4 Relay for joseph@telaak.dev/20261104 with auth_id=1404
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1796109191; l=3051;
+ i=logantolarsen@gmail.com; s=20261201; h=from:subject:message-id;
+ bh=zUe4UuTRLOnFz7jzodAwSfprmzpTRUyWs/jZMzKgxUk=;
+ b=4Xs/Lj3DehAkhP2CBgLPLp4K7Hr3/zAUki/5V84DsGcCTmxdzBWwqDUEAjDaarEgMJ74cyEgY
+ Q/IFMCeYX3eCIBxnBhflmkgZVX8KjwPS42nFrPSskUcRuWVfs4FKsSI
+X-Developer-Key: i=logantolarsen@gmail.com; a=ed25519;
+ pk=isX9v/tHZlhs5LrkZzQEfSNbUXQN2ktAp/84vn1vVi8=
+X-Endpoint-Received: by B4 Relay for logantolarsen@gmail.com/20261201 with auth_id=1709
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-Add the glue for the DesignWare GMAC of the Siflower SF19A2890. The
-interface type is set in the GMAC's configuration block through the
-set_phy_intf_sel hook, and so are the RGMII clock delays.
+The ELAN2514 touchscreen (HID ID 04F3:43EF) with pen support on the HP
+OmniBook X Flip Laptop 16-as0xxx (BIOS F.20, 04/27/2026) is connected
+to the Lunar Lake I2C #4 controller (8086:a850, \_SB.PC00.I2C4). The
+DSDT picks the bus speed in TPL1._INI from a BIOS NVS variable, and the
+BIOS selects 400 kHz.
 
-Siflower calibrates the delay lines of each unit at the factory and
-stores the settings in flash as four hex digits, TX and then RX. The
-glue programs them from the rgmii-delay nvmem cell and sets
-has_internal_tx_delay and has_internal_rx_delay, so stmmac takes the
-delays off the mode it passes on. Without a calibration it leaves the
-lines as the bootloader set them.
+At 400 kHz pen input is badly broken. i2c-hid frequently reads a
+corrupted length header and drops the report:
 
-Based on Chuanhong Guo's driver from OpenWrt and his siflower-7.1
-branch, which read the same calibration. That driver also set
-STMMAC_FLAG_HAS_INTEGRATED_PCS, because the core reports a PCS that
-does not work in RGMII mode; stmmac now uses the integrated PCS only
-for SGMII, and the flag is gone.
+  i2c-ELAN2514:00: i2c_hid_get_input: incomplete report (67/7167)
 
-Signed-off-by: Joseph Telaak <joseph@telaak.dev>
+With Arch Linux's 7.3.6 kernel, during 45 seconds of continuous drawing
+the pen delivered 22 reports/s, with 258 gaps longer than 50 ms, 273
+position jumps of more than 4% of the screen diagonal and 102 of the
+above errors. Forcing 1 MHz was no better than 400 kHz.
+
+Add ELAN2514 to i2c_acpi_force_100khz_device_ids so that it operates at
+100 kHz.
+
+With this patch on v7.4-rc5 the kernel reports
+
+  DSDT uses known not-working I2C bus speed 400000, forcing it to 100000
+
+and the controller runs in Standard Mode (100 kHz). In the same test the
+pen delivered 150 reports/s over 17 seconds in range, with 11 gaps
+longer than 50 ms (at most 117 ms), no position jumps and none of the
+above errors. Finger input is unaffected.
+
+AI disclosure: this contribution is entirely AI-generated. The AI coding
+assistant Claude Code (model Claude Opus 5.5) did all of the technical
+work: it diagnosed the problem, wrote the test harness and an ACPI
+override used during the investigation, found the existing quirk table,
+wrote this patch, built and tested the patched kernel, analysed the
+results and wrote this changelog. The submitter did not write any of
+the code or text. They only prompted the assistant (roughly: "fix the
+pen on this laptop", "finger touch stops working after using the pen",
+"make this fix mergeable into the mainline kernel"), ran the commands
+that needed root and used the pen and the touchscreen during the
+measurements.
+
+Signed-off-by: Logan Larsen <logantolarsen@gmail.com>
 ---
- MAINTAINERS                                        |   1 +
- drivers/net/ethernet/stmicro/stmmac/Kconfig        |  12 ++
- drivers/net/ethernet/stmicro/stmmac/Makefile       |   1 +
- .../net/ethernet/stmicro/stmmac/dwmac-sf19a2890.c  | 167 +++++++++++++++++++++
- 4 files changed, 181 insertions(+)
+The 400 kHz and 100 kHz numbers in the changelog come from different
+kernels (Arch Linux 7.3.6 and v7.4-rc5 with this patch). To rule out a
+kernel-version effect: on CachyOS 7.3.6, with the bus forced to 100 kHz
+through an ACPI table override instead of this patch, the same test gave
+146 reports/s, no position jumps and 2 "incomplete report" errors over
+39 seconds of pen use.
+---
+ drivers/i2c/i2c-core-acpi.c | 1 +
+ 1 file changed, 1 insertion(+)
 
-diff --git a/MAINTAINERS b/MAINTAINERS
-index c279b28bce86..c659c4e5cce2 100644
---- a/MAINTAINERS
-+++ b/MAINTAINERS
-@@ -25825,6 +25825,7 @@ M:	Joseph Telaak <joseph@telaak.dev>
- L:	netdev@vger.kernel.org
- S:	Maintained
- F:	Documentation/devicetree/bindings/net/siflower,sf19a2890-gmac.yaml
-+F:	drivers/net/ethernet/stmicro/stmmac/dwmac-sf19a2890.c
+diff --git a/drivers/i2c/i2c-core-acpi.c b/drivers/i2c/i2c-core-acpi.c
+index 84841ed13..dc8ab57e6 100644
+--- a/drivers/i2c/i2c-core-acpi.c
++++ b/drivers/i2c/i2c-core-acpi.c
+@@ -377,6 +377,7 @@ static const struct acpi_device_id i2c_acpi_force_100khz_device_ids[] = {
+ 	{ .id = "ELAN0678" },
+ 	{ .id = "ELAN06FA" },
+ 	{ .id = "ELAN1300" },
++	{ .id = "ELAN2514" },
+ 	{ }
+ };
  
- SILEAD TOUCHSCREEN DRIVER
- M:	Hans de Goede <hansg@kernel.org>
-diff --git a/drivers/net/ethernet/stmicro/stmmac/Kconfig b/drivers/net/ethernet/stmicro/stmmac/Kconfig
-index c6559e749c0c..3175f3c2bbc9 100644
---- a/drivers/net/ethernet/stmicro/stmmac/Kconfig
-+++ b/drivers/net/ethernet/stmicro/stmmac/Kconfig
-@@ -201,6 +201,18 @@ config DWMAC_S32
- 	  SOCs GMAC ethernet controller, ie. S32G2xx, S32G3xx and
- 	  S32R45.
- 
-+config DWMAC_SF19A2890
-+	tristate "Siflower SF19A2890 GMAC support"
-+	default MACH_SIFLOWER_MIPS
-+	depends on OF && (MACH_SIFLOWER_MIPS || COMPILE_TEST)
-+	help
-+	  Support for the Ethernet controller of the Siflower SF19A2890 SoC.
-+
-+	  This selects the SF19A2890 glue layer support for the stmmac
-+	  device driver. It sets the interface type and the RGMII clock
-+	  delays, from the unit's factory calibration, in the GMAC's
-+	  configuration block.
-+
- config DWMAC_SOCFPGA
- 	tristate "SOCFPGA dwmac support"
- 	default ARCH_INTEL_SOCFPGA
-diff --git a/drivers/net/ethernet/stmicro/stmmac/Makefile b/drivers/net/ethernet/stmicro/stmmac/Makefile
-index b16a456b730e..9330de094202 100644
---- a/drivers/net/ethernet/stmicro/stmmac/Makefile
-+++ b/drivers/net/ethernet/stmicro/stmmac/Makefile
-@@ -26,6 +26,7 @@ obj-$(CONFIG_DWMAC_RENESAS_GBETH) += dwmac-renesas-gbeth.o
- obj-$(CONFIG_DWMAC_ROCKCHIP)	+= dwmac-rk.o
- obj-$(CONFIG_DWMAC_RZN1)	+= dwmac-rzn1.o
- obj-$(CONFIG_DWMAC_S32)		+= dwmac-s32.o
-+obj-$(CONFIG_DWMAC_SF19A2890)	+= dwmac-sf19a2890.o
- obj-$(CONFIG_DWMAC_SOCFPGA)	+= dwmac-altr-socfpga.o
- obj-$(CONFIG_DWMAC_SOPHGO)	+= dwmac-sophgo.o
- obj-$(CONFIG_DWMAC_SPACEMIT)	+= dwmac-spacemit.o
-diff --git a/drivers/net/ethernet/stmicro/stmmac/dwmac-sf19a2890.c b/drivers/net/ethernet/stmicro/stmmac/dwmac-sf19a2890.c
-new file mode 100644
-index 000000000000..d53f8fbede71
---- /dev/null
-+++ b/drivers/net/ethernet/stmicro/stmmac/dwmac-sf19a2890.c
-@@ -0,0 +1,167 @@
-+// SPDX-License-Identifier: GPL-2.0-only
-+/*
-+ * Siflower SF19A2890 GMAC glue
-+ *
-+ * The SF19A2890 has a DWMAC 3.73a. Its interface type and RGMII clock delays
-+ * are set in a register block of its own.
-+ *
-+ * Based on the driver by Chuanhong Guo <gch981213@gmail.com>.
-+ */
-+
-+#include <linux/bitfield.h>
-+#include <linux/clk.h>
-+#include <linux/io.h>
-+#include <linux/kstrtox.h>
-+#include <linux/minmax.h>
-+#include <linux/module.h>
-+#include <linux/nvmem-consumer.h>
-+#include <linux/of.h>
-+#include <linux/platform_device.h>
-+#include <linux/slab.h>
-+#include <linux/stmmac.h>
-+
-+#include "stmmac_platform.h"
-+
-+/* GMAC configuration block */
-+#define SF19A2890_GMAC_MISC		0x0
-+#define  SF19A2890_PHY_INTF_SEL		GENMASK(2, 0)
-+#define SF19A2890_GMAC_TX_DELAY		0x4
-+#define SF19A2890_GMAC_RX_DELAY		0x8
-+#define SF19A2890_GMAC_RX_DELAY_EN	0xc
-+
-+/* The factory calibration: four hex digits, the TX setting and then RX */
-+#define SF19A2890_DELAY_CAL_LEN		4
-+#define  SF19A2890_DELAY_CAL_TX		GENMASK(15, 8)
-+#define  SF19A2890_DELAY_CAL_RX		GENMASK(7, 0)
-+
-+struct sf19a2890_gmac {
-+	void __iomem *cfg;
-+};
-+
-+static int sf19a2890_gmac_set_phy_intf_sel(void *bsp_priv, u8 phy_intf_sel)
-+{
-+	struct sf19a2890_gmac *gmac = bsp_priv;
-+	u32 val;
-+
-+	if (phy_intf_sel != PHY_INTF_SEL_GMII_MII &&
-+	    phy_intf_sel != PHY_INTF_SEL_RGMII &&
-+	    phy_intf_sel != PHY_INTF_SEL_RMII)
-+		return -EINVAL;
-+
-+	val = readl(gmac->cfg + SF19A2890_GMAC_MISC);
-+	val &= ~SF19A2890_PHY_INTF_SEL;
-+	val |= FIELD_PREP(SF19A2890_PHY_INTF_SEL, phy_intf_sel);
-+	writel(val, gmac->cfg + SF19A2890_GMAC_MISC);
-+
-+	return 0;
-+}
-+
-+/*
-+ * The delay lines are calibrated per unit at the factory, in their own steps.
-+ * Without a calibration, keep what the bootloader set.
-+ */
-+static int sf19a2890_gmac_set_delays(struct device *dev,
-+				     struct sf19a2890_gmac *gmac,
-+				     struct plat_stmmacenet_data *plat_dat)
-+{
-+	char str[SF19A2890_DELAY_CAL_LEN + 1] = {};
-+	struct nvmem_cell *cell;
-+	size_t len;
-+	void *buf;
-+	u16 cal;
-+
-+	cell = devm_nvmem_cell_get(dev, "rgmii-delay");
-+	if (IS_ERR(cell)) {
-+		if (PTR_ERR(cell) == -ENOENT)
-+			return 0;
-+		return dev_err_probe(dev, PTR_ERR(cell),
-+				     "failed to get the delay calibration\n");
-+	}
-+
-+	buf = nvmem_cell_read(cell, &len);
-+	if (IS_ERR(buf))
-+		return dev_err_probe(dev, PTR_ERR(buf),
-+				     "failed to read the delay calibration\n");
-+
-+	memcpy(str, buf, min(len, sizeof(str) - 1));
-+	kfree(buf);
-+
-+	/* An uncalibrated unit reads back erased flash */
-+	if (len != SF19A2890_DELAY_CAL_LEN || kstrtou16(str, 16, &cal)) {
-+		dev_warn(dev, "no valid delay calibration, keeping the bootloader's\n");
-+		return 0;
-+	}
-+
-+	writel(FIELD_GET(SF19A2890_DELAY_CAL_TX, cal),
-+	       gmac->cfg + SF19A2890_GMAC_TX_DELAY);
-+	writel(FIELD_GET(SF19A2890_DELAY_CAL_RX, cal),
-+	       gmac->cfg + SF19A2890_GMAC_RX_DELAY);
-+	/* With RX_DELAY_EN clear, the RX delay line is bypassed */
-+	writel(1, gmac->cfg + SF19A2890_GMAC_RX_DELAY_EN);
-+
-+	/* The MAC adds the delays, so stmmac must not ask the PHY for them */
-+	plat_dat->has_internal_tx_delay = true;
-+	plat_dat->has_internal_rx_delay = true;
-+
-+	return 0;
-+}
-+
-+static int sf19a2890_gmac_probe(struct platform_device *pdev)
-+{
-+	struct plat_stmmacenet_data *plat_dat;
-+	struct stmmac_resources stmmac_res;
-+	struct device *dev = &pdev->dev;
-+	struct sf19a2890_gmac *gmac;
-+	struct clk *clk;
-+	int ret;
-+
-+	gmac = devm_kzalloc(dev, sizeof(*gmac), GFP_KERNEL);
-+	if (!gmac)
-+		return -ENOMEM;
-+
-+	gmac->cfg = devm_platform_ioremap_resource(pdev, 1);
-+	if (IS_ERR(gmac->cfg))
-+		return dev_err_probe(dev, PTR_ERR(gmac->cfg),
-+				     "failed to map the configuration block\n");
-+
-+	clk = devm_clk_get_enabled(dev, "byp_ref");
-+	if (IS_ERR(clk))
-+		return dev_err_probe(dev, PTR_ERR(clk),
-+				     "failed to enable the byp_ref clock\n");
-+
-+	ret = stmmac_get_platform_resources(pdev, &stmmac_res);
-+	if (ret)
-+		return ret;
-+
-+	plat_dat = devm_stmmac_probe_config_dt(pdev, stmmac_res.mac);
-+	if (IS_ERR(plat_dat))
-+		return PTR_ERR(plat_dat);
-+
-+	ret = sf19a2890_gmac_set_delays(dev, gmac, plat_dat);
-+	if (ret)
-+		return ret;
-+
-+	plat_dat->bsp_priv = gmac;
-+	plat_dat->set_phy_intf_sel = sf19a2890_gmac_set_phy_intf_sel;
-+
-+	return devm_stmmac_pltfr_probe(pdev, plat_dat, &stmmac_res);
-+}
-+
-+static const struct of_device_id sf19a2890_gmac_match[] = {
-+	{ .compatible = "siflower,sf19a2890-gmac" },
-+	{ }
-+};
-+MODULE_DEVICE_TABLE(of, sf19a2890_gmac_match);
-+
-+static struct platform_driver sf19a2890_gmac_driver = {
-+	.probe = sf19a2890_gmac_probe,
-+	.driver = {
-+		.name = "sf19a2890-gmac",
-+		.pm = &stmmac_pltfr_pm_ops,
-+		.of_match_table = sf19a2890_gmac_match,
-+	},
-+};
-+module_platform_driver(sf19a2890_gmac_driver);
-+
-+MODULE_DESCRIPTION("Siflower SF19A2890 GMAC glue");
-+MODULE_LICENSE("GPL");
 
--- 
-Git-155)
+---
+base-commit: 19cc08c1a6a650f8e54c0461ff198be6448f425d
+change-id: 20261201-i2c-acpi-elan2514-100khz-cabbf3b58fe5
+
+Best regards,
+--  
+Logan Larsen <logantolarsen@gmail.com>
 
