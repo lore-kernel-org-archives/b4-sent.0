@@ -1,160 +1,146 @@
-From: Xiubo Li <xiubo.li@clyso.com>
-Date: Tue, 01 Dec 2026 03:17:49 +0100
-Subject: [PATCH] libceph: don't assume the primary leads the acting set for
- replica reads
+From: Jiebing Chen <jiebing.chen@amlogic.com>
+Subject: [PATCH v9 0/2] Add Amlogic S4 audio clock controller support.
+Date: Tue, 01 Dec 2026 11:14:02 +0800
+Message-Id: <20261201-audio_drvier-v9-0-cab2614f3807@amlogic.com>
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261201-b4-libceph-replica-read-v1-1-6c4436b238ca@clyso.com>
-X-B4-Tracking: v=1; b=H4sIAAAAAAAC/yXMywqDMBCF4VeRWTtgQr31VaSLZJzoiNiQ2CJI3
- t20rg7f4vwnRA7CEZ7FCYG/EuW9ZaiyAJrNNjHKmA260o3SlUL7wFUssZ8xsF+FTF4zYt07alV
- H1tQN5LcP7OT4l4fX7fixC9P+y0FKF6lbn7N7AAAA
-X-Change-ID: 20261201-b4-libceph-replica-read-59fc718cba56
-To: Ilya Dryomov <idryomov@gmail.com>, Alex Markuze <amarkuze@redhat.com>, 
- Viacheslav Dubeyko <slava@dubeyko.com>
-Cc: ceph-devel@vger.kernel.org, linux-kernel@vger.kernel.org, 
- Xiubo Li <xiubo.li@clyso.com>
+X-B4-Tracking: v=1; b=H4sIAHo7DmsC/2XS20oDMRQF0F8peXYkJ9cTn/wPEcnk0gZsRzIal
+ DL/7mmhjp2Qpx1YO7DJmc2pljSzp92Z1dTKXKYTBfewY+HgT/s0lEiZCS40B+CD/4pleou1lVQ
+ Hbr2WCEE5NTIiHzXl8n2te3mlfCjz51R/ru0NLre3Inlf1GDgAwZQ1vIs0fNnf3yf9iU8hunIL
+ lVNrFyA2nBBXFpEyF7a4FLP5T8ucMMl8TjmKLnmNqnQc7VyCW7DFXGDdGz20YLruV653Y7Y9OV
+ 1BVpnSFYZ1XNz44aDMBtuiDuXpOao9RhEz+0fB9puwy1xMTqffHJhRN9zXHn3AxoSB4VOKKDhU
+ N7zZVl+AZli22pjAgAA
+X-Change-ID: 20250110-audio_drvier-07a5381c494b
+To: Jerome Brunet <jbrunet@baylibre.com>, 
+ Liam Girdwood <lgirdwood@gmail.com>, Mark Brown <broonie@kernel.org>, 
+ Rob Herring <robh@kernel.org>, Krzysztof Kozlowski <krzk+dt@kernel.org>, 
+ Conor Dooley <conor+dt@kernel.org>, Jaroslav Kysela <perex@perex.cz>, 
+ Takashi Iwai <tiwai@suse.com>, Neil Armstrong <neil.armstrong@linaro.org>, 
+ Kevin Hilman <khilman@baylibre.com>, 
+ Martin Blumenstingl <martin.blumenstingl@googlemail.com>, 
+ Michael Turquette <mturquette@baylibre.com>, 
+ Stephen Boyd <sboyd@kernel.org>
+Cc: linux-sound@vger.kernel.org, devicetree@vger.kernel.org, 
+ linux-kernel@vger.kernel.org, linux-arm-kernel@lists.infradead.org, 
+ linux-amlogic@lists.infradead.org, linux-clk@vger.kernel.org, 
+ jian.xu@amlogic.com, shuai.li@amlogic.com, zhe.wang@amlogic.com, 
+ jiebing chen <jiebing.chen@amlogic.com>, 
+ Krzysztof Kozlowski <krzysztof.kozlowski@oss.qualcomm.com>
 X-Mailer: b4 0.15.2
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1796091478; l=5111;
- i=xiubo.li@clyso.com; s=20260625; h=from:subject:message-id;
- bh=Hc64a2Cgrob1Mi3R2ovQ22XepHzAj0tiZSulU+UOmZg=;
- b=q3VFVkntw64Dyb80pQNMCAfB/n7PRM4HxhLBjPH3i6uZbwWm/Hnm6ZOYKEhgH+hDqB38w6BMg
- 8B2D962Ak/fDxdJOV9+5FIJ5RtxkJtxpe/AchfefUiXcDsoP8RU0/BF
-X-Developer-Key: i=xiubo.li@clyso.com; a=ed25519;
- pk=V3NGr0AgAopiUhaLY51ipBkLN5LlcLhjOEfLEq1RoZ8=
-X-Endpoint-Received: by B4 Relay for xiubo.li@clyso.com/20260625 with auth_id=840
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1796094853; l=5582;
+ i=jiebing.chen@amlogic.com; s=20250110; h=from:subject:message-id;
+ bh=VnTTprHRlIfPs+Nulu1eQvC+OroL60LMqKOBVlXUObw=;
+ b=2NtN75rreseef7IH1B1lV2EUuwG8+tcvJXzS37M8Xw4BnH2DIqS+KVaP7JRBNwPe2TJEolUho
+ KLoBoM4Tnh4Cdzm8usDp5uax/HoCfVqBqBAmJ0lz9o4JH0yRqx8MZq9
+X-Developer-Key: i=jiebing.chen@amlogic.com; a=ed25519;
+ pk=6rFvvF45A84pLNRy03hfUHeROxHCnZ+1KAGw/DoqKic=
+X-Endpoint-Received: by B4 Relay for jiebing.chen@amlogic.com/20250110 with auth_id=316
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-A primary_temp ("ceph osd primary-temp") names the primary of a PG
-without moving it to the front of the acting set: get_temp_osds()
-takes it as is, like OSDMap::_get_temp_osds() does.  calc_target()
-however assumes that acting.osds[0] is the primary when it picks a
-replica for a balanced or localized read:
+S4 uses the existing AXG audio clock driver and reuses the SM1 and
+G12A clock hardware. Pad clock and data selection is done by pinmux,
+so those pad clocks are not registered. The controller has an internal
+reset line, like G12A and SM1, and an audio power domain that must be
+enabled before use. The new compatible is amlogic,s4-audio-clkc;
+power-domains is required for S4 and forbidden for the other
+compatibles. 
 
-- it warns, every time the target is recalculated, when that is not
-  the case;
-- it derives used_replica from the index, so a read sent to
-  acting.osds[0], which then is a replica, is not marked as one, and
-  the EAGAIN that replica may return trips the WARN_ON in
-  handle_reply();
-- pick_closest_replica() breaks ties in favour of acting.osds[0]
-  instead of the primary, against its own comment.
-
-Set used_replica by comparing the chosen OSD with the primary, and
-start the locality search from the primary.
-
-Tested with read_from_replica=balance against a 3-OSD cluster with a
-primary_temp on 8 PGs of the data pool, each naming the second OSD of
-the acting set, writing a file and reading it back after dropping the
-page cache:
-
-  +-------------------------------+-----------+-----------+
-  |                               | before    | after     |
-  +-------------------------------+-----------+-----------+
-  | WARN_ON in calc_target()      |        52 |         0 |
-  | data read back matches        |       yes |       yes |
-  | misdirected ops in OSD logs   |         0 |         0 |
-  +-------------------------------+-----------+-----------+
-
-Without a primary_temp the target does not change.  An IO500 run with
-read_from_replica=balance on the same cluster (16 processes over 4
-mounts, one run each) is within the spread seen between repeated runs:
-
-  +-------------------------+-----------+-----------+
-  |                         | before    | after     |
-  +-------------------------+-----------+-----------+
-  | ior-easy-read (GiB/s)   |     5.955 |     6.253 |
-  | ior-hard-read (GiB/s)   |     3.900 |     3.876 |
-  | mdtest-hard-read (kIOPS)|    19.180 |    19.228 |
-  | mdtest-easy-stat (kIOPS)|    31.809 |    31.311 |
-  | score                   |     5.197 |     5.272 |
-  +-------------------------+-----------+-----------+
-
-Fixes: 117d96a04f00 ("libceph: support for balanced and localized reads")
-Signed-off-by: Xiubo Li <xiubo.li@clyso.com>
+Signed-off-by: jiebing chen <jiebing.chen@amlogic.com>
 ---
-A primary_temp leaves the primary where it is in the acting set, and
-balanced and localized reads then warn on every target calculation
-and do not mark a read sent to acting.osds[0] as a replica read.
----
- net/ceph/osd_client.c | 33 ++++++++++++++++++++++-----------
- 1 file changed, 22 insertions(+), 11 deletions(-)
+Changes in v9:
+- Separate out the clk-related patches for independent submission. .
+- Link to v8: https://patch.msgid.link/20261110-audio_drvier-v8-0-1489241e4c83@amlogic.com
 
-diff --git a/net/ceph/osd_client.c b/net/ceph/osd_client.c
-index 22a793a4bdc8..edb5c50045de 100644
---- a/net/ceph/osd_client.c
-+++ b/net/ceph/osd_client.c
-@@ -1549,27 +1549,38 @@ static int pick_random_replica(const struct ceph_osds *acting)
- /*
-  * Picks the closest replica based on client's location given by
-  * crush_location option.  Prefers the primary if the locality is
-- * the same.
-+ * the same.  The primary need not be acting->osds[0]: a primary_temp
-+ * names it without reordering the acting set.
-  */
- static int pick_closest_replica(struct ceph_osd_client *osdc,
- 				const struct ceph_osds *acting)
- {
- 	struct ceph_options *opt = osdc->client->options;
--	int best_i, best_locality;
--	int i = 0, locality;
-+	int best_i = 0, best_locality;
-+	int i, locality;
- 
--	do {
-+	for (i = 0; i < acting->size; i++) {
-+		if (acting->osds[i] == acting->primary) {
-+			best_i = i;
-+			break;
-+		}
-+	}
-+	best_locality = ceph_get_crush_locality(osdc->osdmap,
-+						acting->osds[best_i],
-+						&opt->crush_locs);
-+
-+	for (i = 0; i < acting->size; i++) {
-+		if (i == best_i)
-+			continue;
- 		locality = ceph_get_crush_locality(osdc->osdmap,
- 						   acting->osds[i],
- 						   &opt->crush_locs);
--		if (i == 0 ||
--		    (locality >= 0 && best_locality < 0) ||
--		    (locality >= 0 && best_locality >= 0 &&
--		     locality < best_locality)) {
-+		if (locality >= 0 &&
-+		    (best_locality < 0 || locality < best_locality)) {
- 			best_i = i;
- 			best_locality = locality;
- 		}
--	} while (++i < acting->size);
-+	}
- 
- 	dout("%s picked osd%d with locality %d, primary osd%d\n", __func__,
- 	     acting->osds[best_i], best_locality, acting->primary);
-@@ -1692,14 +1703,14 @@ static enum calc_target_result calc_target(struct ceph_osd_client *osdc,
- 		    acting.size > 1) {
- 			int pos;
- 
--			WARN_ON(!is_read || acting.osds[0] != acting.primary);
-+			WARN_ON(!is_read);
- 			if (t->flags & CEPH_OSD_FLAG_BALANCE_READS) {
- 				pos = pick_random_replica(&acting);
- 			} else {
- 				pos = pick_closest_replica(osdc, &acting);
- 			}
- 			t->osd = acting.osds[pos];
--			t->used_replica = pos > 0;
-+			t->used_replica = t->osd != acting.primary;
- 		} else {
- 			t->osd = acting.primary;
- 			t->used_replica = false;
+Changes in v8: 
+- The S4 clock-enable macros now have an _S4 suffix, and S4 uses its own source mux at the correct bit instead of the SM1 one.
+- Align the new CTRL0_BCLK_ENABLE_SHIFT and CTRL0_MCLK_ENABLE_SHIFT macros with the existing style: two spaces after #define, 
+  and the values lined up with the other CTRL0_* macros.
+- Rename the DAPM supplies from I2S BCLK Gate and I2S MCLK Gate to I2S BCLK EN and I2S MCLK EN.
+- Connect both clock supplies directly to OUT EN. They are no longer chained, so the audio path does not pass through them. 
+  OUT EN enables BCLK and MCLK when it is powered on. The audio path remains IN -> SRC -> OUT EN -> OUT Capture.
+- 5 V regulator. Drop regulator-boot-on and regulator-always-on from vcc5v_reg. It stays the amplifier VCC-supply and is enabled only when the amplifier is in use.
+- Unused codec. Remove the dmics node. Nothing referenced it.
+- Amplifier name. Change sound-name-prefix from 10U2 to Analog_PA, and update the audio-routing entries to Analog_PA INL, 
+  Analog_PA INR, Analog_PA OUTL, and Analog_PA OUTR.
+- 64 kHz clocks. Keep CLKID_HIFI_PLL at 1179648000 for the 48 kHz family and CLKID_MPLL0 at 270950400 for the 44.1 kHz family. Add CLKID_MPLL1 at 393216000 for the 64 kHz family.
+- Coaxial SPDIF output. Add spdif_out_h_pins in meson-s4.dtsi. GPIOH_4 is muxed as spdif_out_h / spdif_out, with a 3 mA drive and the bias disabled. 
+  &spdifout_a uses that pinctrl so the coaxial output can be enabled.
+- Disabled by default. Mark the audio controllers, the audio clock controller, and the audio arbiter as status = "disabled" in meson-s4.dtsi. AQ222 enables only the instances it uses.
+- Codec supply. Move AVDD-supply = <&vddio_ao1v8> out of the SoC dtsi and onto the board-level &acodec node.
+- Add the missing blank lines after the new power-domains property and after the new allOf conditional block.
+- Link to v7: https://patch.msgid.link/20261021-audio_drvier-v7-0-2b9aeae9cb8a@amlogic.com
+
+Changes in v7:
+- Use the supply widget to manage the tocodec clock enable signal.
+- Remove redundant MPLL frequencies.
+- Fixed dt_binding warning
+- Link to v6: https://lore.kernel.org/r/20260126-audio_drvier-v6-0-99e350855bc2@amlogic.com
+
+Changes in v6:
+- Fix the problem of string for Documentation/devicetree/bindings/clock/amlogic,axg-audio-clkc.yaml
+- Remove clock pad register, and it will be submitted as an independent patch.
+- Redescribe sound/soc/meson/g12a-toacodec.c
+- Link to v5: https://lore.kernel.org/r/20250710-audio_drvier-v5-0-d4155f1e7464@amlogic.com
+
+Changes in v5:
+- Fix warning Documentation/devicetree/bindings/clock/amlogic,axg-audio-clkc.yam when make dt_binding_check
+- The audio reg is mounted below the APB bus in dts file.
+- Deal with pad clock in a distinct controller.
+- Fix warning for sound/soc/meson/g12a-toacodec.c
+- Link to v4: https://lore.kernel.org/r/20250319-audio_drvier-v4-0-686867fad719@amlogic.com
+
+Changes in v4:
+- fix dtb check warning 
+- add maxItems of power domain for dt-bindings
+- fixed audio clock pads regmap base and reg offset 
+- use dapm widget to control tocodec bclk and mclk enable
+- Link to v3: https://lore.kernel.org/r/20250228-audio_drvier-v3-0-dbfd30507e4c@amlogic.com
+
+Changes in v3:
+- remove g12a tocodec switch event
+- Modify the incorrect title for dt-bindings
+- Link to v2: https://lore.kernel.org/r/20250214-audio_drvier-v2-0-37881fa37c9e@amlogic.com
+
+Changes in v2:
+- remove tdm pad control and change tocodec base on g12a
+- change hifipll rate to support 24bit
+- add s4 audio clock
+- Link to v1: https://lore.kernel.org/r/20250113-audio_drvier-v1-0-8c14770f38a0@amlogic.com
+
+To: Neil Armstrong <neil.armstrong@linaro.org>
+To: Jerome Brunet <jbrunet@baylibre.com>
+To: Michael Turquette <mturquette@baylibre.com>
+To: Stephen Boyd <sboyd@kernel.org>
+To: Rob Herring <robh@kernel.org>
+To: Krzysztof Kozlowski <krzk+dt@kernel.org>
+To: Conor Dooley <conor+dt@kernel.org>
+To: Liam Girdwood <lgirdwood@gmail.com>
+To: Mark Brown <broonie@kernel.org>
+To: Jaroslav Kysela <perex@perex.cz>
+To: Takashi Iwai <tiwai@suse.com>
+To: Kevin Hilman <khilman@baylibre.com>
+To: Martin Blumenstingl <martin.blumenstingl@googlemail.com>
+Cc: linux-amlogic@lists.infradead.org
+Cc: linux-clk@vger.kernel.org
+Cc: devicetree@vger.kernel.org
+Cc: linux-kernel@vger.kernel.org
+Cc: linux-sound@vger.kernel.org
+Cc: linux-arm-kernel@lists.infradead.org
 
 ---
-base-commit: 3f90412e989cb381d4bf96260468f5c7b2d08655
-change-id: 20261201-b4-libceph-replica-read-59fc718cba56
+Jiebing Chen (2):
+      clk: meson: axg_audio: add S4 support
+      dt-bindings: clock: meson: Add audio power domain for S4 soc
+
+ .../bindings/clock/amlogic,axg-audio-clkc.yaml     |  17 +++
+ drivers/clk/meson/axg-audio.c                      | 165 +++++++++++++++++++++
+ 2 files changed, 182 insertions(+)
+---
+base-commit: a0c666c25aeefd16f4b088c6549a6fb6b65a8a1d
+change-id: 20250110-audio_drvier-07a5381c494b
 
 Best regards,
 --  
-Xiubo Li <xiubo.li@clyso.com>
+Jiebing Chen <jiebing.chen@amlogic.com>
 
