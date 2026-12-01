@@ -1,194 +1,103 @@
-From: Ernest Borowski <ernest.borowski.git@proton.me>
-Date: Tue, 01 Dec 2026 13:18:35 +0100
-Subject: [PATCH v4 4/4] generic: test a short copy into a hole of reused
- blocks
+From: Andreas Claesson <andreas@aclaesson.com>
+Date: Tue, 01 Dec 2026 13:14:19 +0000
+Subject: [PATCH] ksmbd: refuse to write to a handle that is not open for
+ writing
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261201-ntfs-reproducers-v4-4-a4ba02e7444b@proton.me>
-References: <20261201-ntfs-reproducers-v4-0-a4ba02e7444b@proton.me>
-In-Reply-To: <20261201-ntfs-reproducers-v4-0-a4ba02e7444b@proton.me>
-To: fstests@vger.kernel.org, Zorro Lang <zlang@kernel.org>
-Cc: ntfs@lists.linux.dev, Namjae Jeon <linkinjeon@kernel.org>, 
- Hyunchul Lee <hyc.lee@gmail.com>, Zhan Xusheng <zhanxusheng1024@gmail.com>, 
- Baolin Liu <liubaolin@kylinos.cn>, 
- Ernest Borowski <ernest.borowski.git@proton.me>
-X-Mailer: b4 0.15.2
-X-Developer-Signature: v=1; a=openpgp-sha256; l=7163;
- i=ernest.borowski.git@proton.me; s=default; h=from:subject:message-id;
- bh=R8yx0UyndnmP0J2J54Q0ypoHztrgWY9WFHiPZO1hGyE=;
- b=owGbwMvMwCVWzJ65uCpJ5D/jabUkhmy+3RLLvu9lWcJaseuIQNW+A1efKep0CJ1NdzJvPnq61
- 451/qqCjlIWBjEuBlkxRZaO/zdCfEK+fVoWp9UHM4eVCWQIAxenAExkqQLDP9U/EUIMTPlVl4u/
- Xi4/tNwrw1jU+WKIVMe76U2tB8ul0hn+hxyR/cpnab2yJ/YUz/8dPDNEzD7rvvkiKnvO8OPpn0U
- 5XAA=
-X-Developer-Key: i=ernest.borowski.git@proton.me; a=openpgp;
- fpr=88FFD8544C54F6F2A65E2A8E730769A37A6214FF
-X-Endpoint-Received: by B4 Relay for ernest.borowski.git@proton.me/default with auth_id=1589
+Message-Id: <20261201-ksmbd-write-fmode-v1-1-2848c4e5b36b@aclaesson.com>
+X-B4-Tracking: v=1; b=H4sIACvIDmsC/yXMPQ6DMAxA4asgz7WUZKCEq6AOhJhiUAKK+ZMQd
+ 2/ajt/w3gVCiUmgLi5ItLPwHDP0o4BuaOObkH02GGVKbZTGSYLzeCReCfswe8KqavXTWeWtsZC
+ 7JVHP5+/ZvP6WzY3Urd8R3PcHOxybMnUAAAA=
+X-Change-ID: 20261201-ksmbd-write-fmode-88a17b90d929
+To: Namjae Jeon <linkinjeon@kernel.org>
+Cc: Sergey Senozhatsky <senozhatsky@chromium.org>, 
+ Tom Talpey <tom@talpey.com>, ChenXiaoSong <chenxiaosong@chenxiaosong.com>, 
+ linux-cifs@vger.kernel.org, linux-kernel@vger.kernel.org
+X-Mailer: b4 0.16.0
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1796130859; l=2835;
+ i=andreas@aclaesson.com; s=20261109; h=from:subject:message-id;
+ bh=vcAlWtzrEiL36yYSNM8HQbZOblWoIQTgeCTZkMrYlxg=;
+ b=PBcVRCX+D4xbl7xQe0LVa1TGo+NX9xGKkVlO+p6T8H4Pck0QuyPUGsX30ABZ3F1PnyV3umJzq
+ ee9uljGBzGICFYytA419E4XczrgtiSFgZiGsTA25tQDB4mlCkACc+aS
+X-Developer-Key: i=andreas@aclaesson.com; a=ed25519;
+ pk=oC+38UX0rqcrEjNMgnKAF1zmrTUMbQ2aH/P5Z4TZOIQ=
+X-Endpoint-Received: by B4 Relay for andreas@aclaesson.com/20261109 with auth_id=1465
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-When a buffered write into a hole stops part way through a block
-because the source buffer hits an unreadable page, only the copied
-bytes are dirty. A filesystem that allocates in units larger than the
-blocks it tracks as dirty must zero the rest of the allocation, or the
-reused blocks expose old data.
+smb2_create_open_flags() opens block and character device nodes with
+O_PATH, whatever access the client asks for, but the open still grants
+the requested access. A client that opens a device node in a share with
+FILE_WRITE_DATA and then sends a WRITE passes the access check in
+ksmbd_vfs_write(), and kernel_write() is called on a file without
+FMODE_WRITE:
 
-On ntfs the rest of the cluster read back old file contents after an
-fsync and a remount, with 4 KiB and with 64 KiB clusters. The fix is
-"ntfs: zero the rest of a new cluster after a short buffered write"
-from the ntfs delayed allocation series, still under review.
+  WARNING: fs/read_write.c:608 at __kernel_write_iter+0x7ad/0x9a0
+  Workqueue: ksmbd-io handle_ksmbd_work
+  Call Trace:
+   kernel_write+0x1f4/0x680
+   ksmbd_vfs_write+0x30c/0xcc0
+   smb2_write+0x1000/0x2050
+   handle_ksmbd_work+0xff6/0x2a30
 
-Add a test that fills a 512 MiB filesystem with data, frees the blocks
-of a file by truncating it to zero and back, and writes two and a half
-blocks into the hole from a buffer whose readable part ends in the
-first, second or third block. After an fsync and a remount it compares
-the file with the expected data and zeroes.
+__kernel_write_iter() returns -EBADF after the warning, so nothing is
+written, but any client with write access to a share that contains a
+device node can trigger the warning.
 
-A fill pass that does not run out of space or fails in another way,
-or a sync that fails, fails the test, as some blocks may then never
-have held data. The test does not run when online discard is on, as
-discard may zero the freed blocks. It reads the options the filesystem
-is mounted with, as some filesystems turn discard on by default.
+Check the file mode before the write and return -EACCES, as
+ksmbd_vfs_read() does since commit 2fd145f8865b ("ksmbd: refuse to read
+a handle that is not open for reading").
 
-Link: https://lore.kernel.org/all/20261130-b4-ntfs-delalloc-fixes-v3-0-874d34a6f1fe@proton.me/
-Reviewed-by: Baolin Liu <liubaolin@kylinos.cn>
-Signed-off-by: Ernest Borowski <ernest.borowski.git@proton.me>
+Fixes: 8e2f6a0e2dc9 ("ksmbd: fix open failure from block and char device file")
+Assisted-by: Claude:claude-mythos-5-2
+Signed-off-by: Andreas Claesson <andreas@aclaesson.com>
 ---
- tests/generic/818     | 117 ++++++++++++++++++++++++++++++++++++++++++++++++++
- tests/generic/818.out |   2 +
- 2 files changed, 119 insertions(+)
+Found with syzkaller, using local descriptions for ksmbd.
 
-diff --git a/tests/generic/818 b/tests/generic/818
-new file mode 100755
-index 00000000..e894b778
---- /dev/null
-+++ b/tests/generic/818
-@@ -0,0 +1,117 @@
-+#! /bin/bash
-+# SPDX-License-Identifier: GPL-2.0
-+# Copyright (c) 2026 Ernest Borowski.  All Rights Reserved.
-+#
-+# FS QA Test No. 818
-+#
-+# A buffered write into a hole whose copy from user space stops part way
-+# through a block, because the source buffer runs into an unreadable page,
-+# must leave everything it did not write reading as zeroes once the data is on
-+# the disk.  The blocks the hole gets may have held data before, so a block
-+# that is allocated but only partly written would expose that old data.
-+#
-+# Fill a small filesystem with data, so that every block the hole can get held
-+# data before.  Then fill a file and fsync it, truncate it to zero and back to
-+# its size so that its old blocks are free again, write its last byte, and
-+# write two and a half blocks at a block boundary from a buffer with only part
-+# of it readable.  After an fsync and a remount the file must hold the bytes
-+# the write returned and zeroes around them.
-+#
-+. ./common/preamble
-+_begin_fstest auto quick rw
-+
-+_fixed_by_fs_commit ntfs xxxxxxxxxxxx \
-+	"ntfs: zero the rest of a new cluster after a short buffered write"
-+
-+_require_scratch
-+# Compressed data would not fill the filesystem.
-+_require_no_compress
-+_require_test_program "pwrite-short-copy"
-+
-+_scratch_mkfs_sized $((512 * 1024 * 1024)) >> "$seqres.full" 2>&1
-+_scratch_mount
-+
-+# Online discard can make freed blocks read back as zeroes, which hides the
-+# missing zeroing.  Some filesystems turn it on by default, so look at the
-+# options the filesystem is mounted with, not at MOUNT_OPTIONS.
-+if findmnt -rn -o OPTIONS "$SCRATCH_MNT" | tr ',' '\n' | \
-+		grep -E -q '^discard(=|$)'; then
-+	_notrun "online discard is enabled on the scratch filesystem"
-+fi
-+
-+blksz=$(_get_file_block_size "$SCRATCH_MNT")
-+size=$((32 * blksz))
-+off=$((8 * blksz))
-+len=$((2 * blksz + blksz / 2))
-+file=$SCRATCH_MNT/file
-+
-+# Write file $2 with writes of $1 bytes until the filesystem is full.  A pass
-+# that fails in another way, or that does not fill the filesystem, would leave
-+# blocks that never held data, and the test would then prove nothing.
-+fill_pass()
-+{
-+	local out
-+	local enospc="^(pwrite|$2): No space left on device\$"
-+
-+	out=$($XFS_IO_PROG -f -c "pwrite -S 0xcd -b $1 0 512m" "$2" 2>&1)
-+	echo "$out" >> "$seqres.full"
-+	# A write that runs out of space part way comes back short, and xfs_io
-+	# then stops without an error message; a write with no space left
-+	# fails with ENOSPC, and so may creating the file after a full pass.
-+	# shellcheck disable=SC2016 # $2 is the awk field, not a shell variable
-+	if ! echo "$out" | grep -q -E "$enospc" &&
-+	   ! echo "$out" | $AWK_PROG '/^wrote [0-9]+\/[0-9]+ bytes/ {
-+			split($2, n, "/"); if (n[1] + 0 < n[2] + 0) short = 1 }
-+			END { exit !short }'; then
-+		_fail "writes of $1 bytes to $2 did not run out of space"
-+	fi
-+	if echo "$out" | grep -E "^(pwrite|$2): " | \
-+			grep -q -v 'No space left on device'; then
-+		_fail "writes of $1 bytes to $2 failed, see $seqres.full"
-+	fi
-+	_scratch_sync || _fail "syncfs after writes of $1 bytes failed"
-+}
-+
-+# Write until ENOSPC, in large and then in single blocks, so that the only free
-+# space left is what the file and the spare file free again.  _fill_fs is not
-+# used, as it may preallocate, which writes no data.  The syncs let delayed
-+# allocation give back what it reserved, so that the next pass writes it.
-+$XFS_IO_PROG -f -c "pwrite -q -S 0xab 0 $size" -c fsync "$file"
-+$XFS_IO_PROG -f -c "pwrite -q -S 0x33 0 $((2 * size))" -c fsync \
-+	"$SCRATCH_MNT/spare"
-+fill_pass 1m "$SCRATCH_MNT/fill1"
-+fill_pass "$blksz" "$SCRATCH_MNT/fill2"
-+rm -f "$SCRATCH_MNT/spare"
-+_scratch_sync || _fail "syncfs after removing the spare file failed"
-+$DF_PROG "$SCRATCH_MNT" >> "$seqres.full"
-+
-+# _scratch_cycle_mount sets $ret, so the write's result is kept in $written.
-+# Short copies that end in the first, second and third block of the write.
-+for copy in $((blksz / 4)) $((blksz + blksz / 4)) $((2 * blksz + blksz / 8)); do
-+	$XFS_IO_PROG -f -c "pwrite -q -S 0xab 0 $size" -c fsync \
-+		-c "truncate 0" -c "truncate $size" \
-+		-c "pwrite -q -S 0x01 $((size - 1)) 1" "$file"
-+	written=$("$here/src/pwrite-short-copy" "$file" "$off" "$len" \
-+		"$copy") || _fail "pwrite-short-copy failed"
-+	msg="copy $copy: write of $len bytes at $off returned $written"
-+	echo "$msg" >> "$seqres.full"
-+	# The first $copy bytes of the buffer are readable, so the write must
-+	# store some of them and stop at the first unreadable byte.
-+	if [ "$written" -le 0 ] || [ "$written" -gt "$copy" ]; then
-+		echo "$msg"
-+		continue
-+	fi
-+	$XFS_IO_PROG -c fsync "$file"
-+	# shellcheck disable=SC2119 # the mount options argument is optional
-+	_scratch_cycle_mount
-+
-+	rm -f "$tmp.expected"
-+	$XFS_IO_PROG -f -c "truncate $size" \
-+		-c "pwrite -q -S 0x01 $((size - 1)) 1" \
-+		-c "pwrite -q -S 0x5c $off $written" "$tmp.expected"
-+	cmp -s "$file" "$tmp.expected" || \
-+		echo "copy $copy: file contents differ after a short copy"
-+done
-+
-+echo "Silence is golden"
-+_exit 0
-diff --git a/tests/generic/818.out b/tests/generic/818.out
-new file mode 100644
-index 00000000..cb099786
---- /dev/null
-+++ b/tests/generic/818.out
-@@ -0,0 +1,2 @@
-+QA output created by 818
-+Silence is golden
+Tested on ksmbd-for-next (87ff512becd4) in QEMU with KASAN. The
+reproducer opens a character device node in a share with
+FILE_WRITE_DATA and sends a WRITE; a second one does the same with a
+block device node.
 
--- 
-2.56.1
+Without the patch both give the warning above and the WRITE fails with
+STATUS_INVALID_HANDLE. With the patch there is no warning and the WRITE
+fails with STATUS_ACCESS_DENIED. A WRITE to a FIFO, which is not opened
+with O_PATH, succeeds as before.
+
+I also sent FSCTL_SET_ZERO_DATA, FSCTL_SET_SPARSE, FSCTL_COPYCHUNK_WRITE
+and FLUSH on a device node handle. None of them reaches kernel_write()
+and none gives a warning, with or without the patch, so WRITE is the
+only path I found.
+
+I did not add a stable tag. The warning is the only effect, as nothing
+is written. Please add one if you think it is worth it.
+---
+ fs/smb/server/vfs.c | 6 ++++++
+ 1 file changed, 6 insertions(+)
+
+diff --git a/fs/smb/server/vfs.c b/fs/smb/server/vfs.c
+index 35d449ee3dae3..7340691609f9e 100644
+--- a/fs/smb/server/vfs.c
++++ b/fs/smb/server/vfs.c
+@@ -564,6 +564,12 @@ int ksmbd_vfs_write(struct ksmbd_work *work, struct ksmbd_file *fp,
+ 		goto out;
+ 	}
+ 
++	/* A device node is opened with O_PATH, whatever access was granted */
++	if (!(filp->f_mode & FMODE_WRITE)) {
++		err = -EACCES;
++		goto out;
++	}
++
+ 	if (!fp->is_posix_ctxt) {
+ 		err = check_lock_range(filp, *pos, *pos + count - 1, WRITE);
+ 		if (err) {
+
+---
+base-commit: 87ff512becd45a08c44fd47a9f03e607af9ef6bd
+change-id: 20261201-ksmbd-write-fmode-88a17b90d929
+
+Best regards,
+--  
+Andreas Claesson <andreas@aclaesson.com>
 
