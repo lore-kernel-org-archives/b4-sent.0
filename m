@@ -1,11 +1,11 @@
 From: Christoph Engelbert <me@noctarius.com>
-Date: Tue, 01 Dec 2026 15:18:37 +0100
-Subject: [PATCH 3/4] pNFS: reclaim uncommitted layout writes after a server
- restart
+Date: Tue, 01 Dec 2026 15:18:38 +0100
+Subject: [PATCH 4/4] pnfs/blocklayout: reclaim uncommitted extents after a
+ server restart
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261201-pnfs-layoutcommit-reclaim-nfs-testing-v1-3-d2b7dff70c94@noctarius.com>
+Message-Id: <20261201-pnfs-layoutcommit-reclaim-nfs-testing-v1-4-d2b7dff70c94@noctarius.com>
 References: <20261201-pnfs-layoutcommit-reclaim-nfs-testing-v1-0-d2b7dff70c94@noctarius.com>
 In-Reply-To: <20261201-pnfs-layoutcommit-reclaim-nfs-testing-v1-0-d2b7dff70c94@noctarius.com>
 To: Trond Myklebust <trondmy@kernel.org>, Anna Schumaker <anna@kernel.org>
@@ -14,254 +14,344 @@ Cc: linux-nfs@vger.kernel.org,
  Christoph Hellwig <hch@lst.de>, Chuck Lever <cel@kernel.org>, 
  Christoph Engelbert <me@noctarius.com>
 X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=openpgp-sha256; l=8308; i=me@noctarius.com;
- h=from:subject:message-id; bh=Gd1SacRsXv74sFiS2PUWYF9YBPC8vHoPLzr3ygRgIGE=;
- b=owEBiQJ2/ZANAwAIAVhbnBNI3YM5AcsmYgBrDtdFzPld9c75p6BR4BZVsHcjXQDNOmQUmPoQO
- glneCbDsBSJAk8EAAEIADkWIQS7rwhH2diBc7a5gYtYW5wTSN2DOQUCaw7XRRsUgAAAAAAEAA5t
- YW51MiwyLjUrMS4xMiwwLDMACgkQWFucE0jdgzmV6RAAgZ4IZWFu3OU7uLJ2j6Q5G1ypdOCRIZL
- yS5DvV53ihAnf+L8ABMRg4QZVim0jG30tBTSkYVbrm/6HiT6JQEm8q1I+vVqlR+mBoOZVUVrOUR
- zVhSDlBgqWpOhEIYkR+cvizeY/jX8jKG26OSPZLNdfqUYjqSb6jfsU45vLjM9bjSdXw3MahVIm4
- kRWz/fMFi5IfB2NEXzT0GsO5X42ukn5GkKvJbfM7CVBJqB4wX2Z5qHr8GL5ukMEFw+dL9SNXVzu
- PBL8/0NhSUjz6ZluDj8vtK1w0fEQHfvwEfZkxNQZ4PvnJ/HS6JBRoqH6SDmhTjkRV8LsuYd4HGJ
- ATlmIbUeY7YRQ2GEEDdH29UY3te3YPpUDa+w3vfe5DHwyC6OBAambl9nmpwBWqoz/krDUkr2cLe
- laAlBZXGjGoMHo7K4nj7OY/yXLthETZClV9YM2mBwhym1QRqu/mj2S5k6hsjBrqWH49tuc4cNmy
- 60YkzzrFQvGr9qZohW67Jsqhvk62TxFQe5FPDHj2A6dExc5/QBFOtEW4swnVDsHKOmsxEY2osGg
- +Xj0P1Tv/zo22teBViPBE846Y6xN9rWm1eJoBXLclS8KuFxCVGHcU+G4ZKlcZZmiOP99H4550Rb
- nqMdd4W1DKledzjwFR+JDMztgFIUyu97SllUBdgg3+ihZRoAy47M=
+X-Developer-Signature: v=1; a=openpgp-sha256; l=12228; i=me@noctarius.com;
+ h=from:subject:message-id; bh=RDgRskEO/64LFh/AGAsO6zW/a+s8/yD6I+LK8Fu9gE8=;
+ b=owEBiQJ2/ZANAwAIAVhbnBNI3YM5AcsmYgBrDtdG5NGwSshgK+/0QhJZ8qrR7DQqCJoM9Udni
+ Y4dhkV1hcuJAk8EAAEIADkWIQS7rwhH2diBc7a5gYtYW5wTSN2DOQUCaw7XRhsUgAAAAAAEAA5t
+ YW51MiwyLjUrMS4xMiwwLDMACgkQWFucE0jdgzm/hBAAh3vCHgQyNKyzgMm/WAwCUmFmCeG3YP7
+ uXmRj9WgO0nYMELjmpOQgBkACA0ERVxMtoA4Ogk6K266QRmWaAHH/pIT58umI4wdP9aa79lcelv
+ 1tcDMwC5IiaThrcLvlf1cmCWGrPymYQA5f1Mo8pZU21R5mCFi+sPqTFrGlo2bkY16TYtXW81wB4
+ ClPCRmZxILUyBqpobDdnBwC4k30e0SA0kmU0/wzwFCzKrPuK0036rw85jq91jYaZGdbpZ9MRyKt
+ b4OvBD3OmLkvuCxOB2tCNEgwMXG1t7ciQWLV09GRWELaPB2vZBpq/uLCuL6L9txPACkcOET9Yjw
+ lK9U9fzKSI9l2MRW/DPWN8naWnmh7gQzNV5qdJqHf35B4+F+UvEA2bx9rwIQv9V2qxPXSmlYhsD
+ +AHbMpl2FAAzRW5Kp5MJAIeoFbWtFpQRLgr2uqCPBLvVZCNDyz+kpwHVw0mWSOmtliTuWS3O75m
+ xAwcd/ZsG0tQ0gdXSiJ7Qw2jUoUz6xTt+1X9MVUQcZKhvLcyXp0UgyK3HeX4XdA4wks+m/dKr1w
+ jRkSgihsJ/SALjJwen6KkJ9/OblwOD5K0h+HO243mqNyya80miUQubl2tqtOyFbEqT5MuCvRBRi
+ HmkoKs7jAEPvxnESvZho0nn0V4OkiomId4AdENHvF0mIaqs8cwhA=
 X-Developer-Key: i=me@noctarius.com; a=openpgp;
  fpr=BBAF0847D9D88173B6B9818B585B9C1348DD8339
 X-Endpoint-Received: by B4 Relay for me@noctarius.com/default with auth_id=1712
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-A client that wrote to the storage devices through a layout, and had
-not committed the layout when the metadata server restarted, has data
-on the devices that the server does not know about. On a block or SCSI
-layout it sits in blocks the server allocated as unwritten, which every
-other client reads as zeros. The writer finds out only if a
-LAYOUTCOMMIT it sends after the restart fails.
-RFC 8881, section 12.7.4 gives a LAYOUTCOMMIT with loca_reclaim set,
-sent during the server's grace period, as the only way to recover it.
+Implement prepare_layoutcommit_reclaim for the block and SCSI layouts.
+It encodes the extents written and not yet committed, as an ordinary
+commit does, and also those still tagged EXTENT_COMMITTING: a commit
+sent before the restart has not been acknowledged by the restarted
+server either, and may be waiting for the recovery the reclaim runs in.
+A successful reclaim marks both kinds committed, so that commit finds
+nothing left to mark when it completes.
 
-The client never sends one. On a restart, pnfs_layout_handle_reboot()
-returns and invalidates the layouts, and the layout driver's record of
-what was written under them goes with them.
+A failed reclaim puts its extents back without recording a writeback
+error. The state manager sends the reclaim again after an error that
+leaves the server unasked, and records the error itself when the server
+refuses it. Reporting every failure, as ext_tree_mark_committed() does
+for an ordinary commit, would fail fsync() and close() for data that
+the next pass of recovery commits.
 
-Add a prepare_layoutcommit_reclaim operation for layout drivers that
-can say which writes the server has not acknowledged, and send a
-reclaiming LAYOUTCOMMIT from pnfs_layout_handle_reboot(), which runs in
-the state manager after the opens are reclaimed and before
-RECLAIM_COMPLETE, for every layout before it is returned or
-invalidated. The reclaim does not take NFS_INO_LAYOUTCOMMITTING: a
-commit sent before the restart may still hold it, waiting for the
-recovery this runs in.
+The new size is the end of every write the server has not
+acknowledged. bl_lwb cannot give it, since a commit takes it when it is
+sent, so keep the end of those writes in bl_lwb_pending as well, and
+forget it once a commit succeeds with nothing left uncommitted.
 
-An error that leaves the server unasked keeps the layout and retries
-recovery. A server that refuses the reclaim has lost the data, which is
-recorded as a writeback error on the mapping, so that the next fsync()
-or close() reports it instead of returning 0.
-
-Fixes: 863a3c6c686d ("NFSv4.1: layoutcommit")
 Signed-off-by: Christoph Engelbert <me@noctarius.com>
 ---
- fs/nfs/pnfs.c | 130 ++++++++++++++++++++++++++++++++++++++++++++++++++++++++--
- fs/nfs/pnfs.h |   8 ++++
- 2 files changed, 135 insertions(+), 3 deletions(-)
+ fs/nfs/blocklayout/blocklayout.c |   8 +++
+ fs/nfs/blocklayout/blocklayout.h |   8 +++
+ fs/nfs/blocklayout/extent_tree.c | 118 ++++++++++++++++++++++++++++++---------
+ 3 files changed, 108 insertions(+), 26 deletions(-)
 
-diff --git a/fs/nfs/pnfs.c b/fs/nfs/pnfs.c
-index d2ff78acbed9..f0906f27f99c 100644
---- a/fs/nfs/pnfs.c
-+++ b/fs/nfs/pnfs.c
-@@ -919,6 +919,110 @@ pnfs_layout_bulk_destroy_byserver_locked(struct nfs_client *clp,
- 	return 0;
+diff --git a/fs/nfs/blocklayout/blocklayout.c b/fs/nfs/blocklayout/blocklayout.c
+index 86039e04d4fc..f90e2ac950d9 100644
+--- a/fs/nfs/blocklayout/blocklayout.c
++++ b/fs/nfs/blocklayout/blocklayout.c
+@@ -779,6 +779,12 @@ bl_prepare_layoutcommit(struct nfs4_layoutcommit_args *arg)
+ 	return ext_tree_prepare_commit(arg);
  }
  
-+/*
-+ * Errors after which a reclaiming LAYOUTCOMMIT is sent again on the next
-+ * pass of recovery, rather than taken as the server's refusal.
-+ */
-+static bool pnfs_layoutcommit_reclaim_again(int status)
++static int
++bl_prepare_layoutcommit_reclaim(struct nfs4_layoutcommit_args *arg)
 +{
-+	switch (status) {
-+	case -NFS4ERR_DELAY:
-+	case -NFS4ERR_BADSESSION:
-+	case -NFS4ERR_DEADSESSION:
-+	case -NFS4ERR_BADSLOT:
-+	case -NFS4ERR_SEQ_MISORDERED:
-+	case -NFS4ERR_CONN_NOT_BOUND_TO_SESSION:
-+	case -NFS4ERR_STALE_CLIENTID:
-+	case -ENOMEM:
-+	case -EAGAIN:
-+	case -ETIMEDOUT:
-+		return true;
-+	}
-+	return false;
++	return ext_tree_prepare_commit_reclaim(arg);
 +}
 +
-+/*
-+ * Send one reclaiming LAYOUTCOMMIT. Returns 1 when the layout driver could
-+ * fit only part of the writes into it and another has to follow, 0 when
-+ * none are left, and a negative error otherwise.
-+ */
-+static int pnfs_layoutcommit_reclaim_one(struct inode *inode)
-+{
-+	struct pnfs_layoutdriver_type *ld = NFS_SERVER(inode)->pnfs_curr_ld;
-+	struct nfs4_layoutcommit_data *data;
-+	struct pnfs_layout_hdr *lo;
-+	int status, more = 0;
-+
-+	data = kzalloc_obj(*data, GFP_NOFS);
-+	if (!data)
-+		return -ENOMEM;
-+
-+	spin_lock(&inode->i_lock);
-+	lo = NFS_I(inode)->layout;
-+	if (!lo || !pnfs_layout_is_valid(lo)) {
-+		spin_unlock(&inode->i_lock);
-+		kfree(data);
-+		return 0;
-+	}
-+	nfs4_stateid_copy(&data->args.stateid, &lo->plh_stateid);
-+	data->cred = get_cred(lo->plh_lc_cred);
-+	spin_unlock(&inode->i_lock);
-+
-+	INIT_LIST_HEAD(&data->lseg_list);
-+	data->args.inode = inode;
-+	data->args.reclaim = true;
-+	data->args.bitmask = NFS_SERVER(inode)->cache_consistency_bitmask;
-+	nfs_fattr_init(&data->fattr);
-+	data->res.fattr = &data->fattr;
-+	data->res.server = NFS_SERVER(inode);
-+
-+	status = ld->prepare_layoutcommit_reclaim(&data->args);
-+	if (status == -ENOSPC) {
-+		more = 1;
-+	} else if (status) {
-+		put_cred(data->cred);
-+		kfree(data);
-+		return status == -ENODATA ? 0 : status;
-+	}
-+
-+	status = nfs4_proc_layoutcommit(data, true);
-+	return status ? status : more;
-+}
-+
-+/*
-+ * Commit the writes made under a layout granted before the server
-+ * restarted. The data is on the storage devices, but only a LAYOUTCOMMIT
-+ * with loca_reclaim set, sent during the server's grace period, makes the
-+ * server record where (RFC 8881, section 12.7.4), and once the layout is
-+ * destroyed the layout driver no longer knows either.
-+ *
-+ * Returns -EAGAIN when recovery should try again. A server that refuses
-+ * the reclaim has lost the data, which is recorded as a writeback error on
-+ * the mapping for fsync() and close() to report.
-+ */
-+static int pnfs_layoutcommit_reclaim(struct inode *inode)
-+{
-+	struct pnfs_layoutdriver_type *ld = NFS_SERVER(inode)->pnfs_curr_ld;
-+	int status;
-+
-+	if (!ld || !ld->prepare_layoutcommit_reclaim)
-+		return 0;
-+
-+	do {
-+		status = pnfs_layoutcommit_reclaim_one(inode);
-+	} while (status == 1);
-+
-+	if (!status)
-+		return 0;
-+	if (pnfs_layoutcommit_reclaim_again(status))
-+		return -EAGAIN;
-+	mapping_set_error(inode->i_mapping, -EIO);
-+	pr_warn_ratelimited("NFS: %s refused to reclaim writes to inode %llu after a restart: %d\n",
-+			    NFS_SERVER(inode)->nfs_client->cl_hostname,
-+			    inode->i_ino, status);
-+	return 0;
-+}
-+
- static int
- pnfs_layout_free_bulk_destroy_list(struct list_head *layout_list,
- 				   enum pnfs_layout_destroy_mode mode)
-@@ -935,6 +1039,21 @@ pnfs_layout_free_bulk_destroy_list(struct list_head *layout_list,
- 			lo->plh_inode->i_ino);
- 		inode = lo->plh_inode;
- 
-+		if (mode == PNFS_LAYOUT_REBOOT &&
-+		    pnfs_layoutcommit_reclaim(inode) == -EAGAIN) {
-+			/*
-+			 * Keep the layout for the next pass: once it is
-+			 * invalid, its writes can no longer be reclaimed.
-+			 */
-+			spin_lock(&inode->i_lock);
-+			list_del_init(&lo->plh_bulk_destroy);
-+			spin_unlock(&inode->i_lock);
-+			pnfs_put_layout_hdr(lo);
-+			nfs_iput_and_deactive(inode);
-+			ret = -EAGAIN;
-+			continue;
-+		}
-+
- 		pnfs_layoutcommit_inode(inode, false);
- 
- 		spin_lock(&inode->i_lock);
-@@ -1054,6 +1173,10 @@ static int pnfs_layout_bulk_list_reboot(struct list_head *list)
- 
- 	list_for_each_entry(lo, list, plh_bulk_destroy) {
- 		server = NFS_SERVER(lo->plh_inode);
-+		/* Returning the layout ends the record of what it wrote. */
-+		ret = pnfs_layoutcommit_reclaim(lo->plh_inode);
-+		if (ret)
-+			goto err;
- 		ret = pnfs_layout_return_on_reboot(lo);
- 		switch (ret) {
- 		case 0:
-@@ -1081,8 +1204,7 @@ int pnfs_layout_handle_reboot(struct nfs_client *clp)
- 	pnfs_layout_build_recover_list_byclient(clp, &list);
- 	if (!list_empty(&list))
- 		ret = pnfs_layout_bulk_list_reboot(&list);
--	ret2 = pnfs_layout_do_destroy_byclid(clp, &list,
--					     PNFS_LAYOUT_INVALIDATE);
-+	ret2 = pnfs_layout_do_destroy_byclid(clp, &list, PNFS_LAYOUT_REBOOT);
- 	if (!ret)
- 		ret = ret2;
- 	return (ret == 0) ?  0 : -EAGAIN;
-@@ -3741,7 +3863,9 @@ void pnfs_cleanup_layoutcommit(struct nfs4_layoutcommit_data *data)
- 
- 	if (nfss->pnfs_curr_ld->cleanup_layoutcommit)
- 		nfss->pnfs_curr_ld->cleanup_layoutcommit(data);
--	pnfs_list_write_lseg_done(data->args.inode, &data->lseg_list);
-+	/* A reclaim takes neither segments nor NFS_INO_LAYOUTCOMMITTING. */
-+	if (!data->args.reclaim)
-+		pnfs_list_write_lseg_done(data->args.inode, &data->lseg_list);
- }
- 
- /*
-diff --git a/fs/nfs/pnfs.h b/fs/nfs/pnfs.h
-index bbe56b682dc0..b4d212e990cd 100644
---- a/fs/nfs/pnfs.h
-+++ b/fs/nfs/pnfs.h
-@@ -127,6 +127,7 @@ enum pnfs_layout_destroy_mode {
- 	PNFS_LAYOUT_INVALIDATE = 0,
- 	PNFS_LAYOUT_BULK_RETURN,
- 	PNFS_LAYOUT_FILE_BULK_RETURN,
-+	PNFS_LAYOUT_REBOOT,
+ static void
+ bl_cleanup_layoutcommit(struct nfs4_layoutcommit_data *lcdata)
+ {
+@@ -978,6 +984,7 @@ static struct pnfs_layoutdriver_type blocklayout_type = {
+ 	.free_lseg			= bl_free_lseg,
+ 	.return_range			= bl_return_range,
+ 	.prepare_layoutcommit		= bl_prepare_layoutcommit,
++	.prepare_layoutcommit_reclaim	= bl_prepare_layoutcommit_reclaim,
+ 	.cleanup_layoutcommit		= bl_cleanup_layoutcommit,
+ 	.set_layoutdriver		= bl_set_layoutdriver,
+ 	.alloc_deviceid_node		= bl_alloc_deviceid_node,
+@@ -1044,6 +1051,7 @@ static struct pnfs_layoutdriver_type scsilayout_type = {
+ 	.free_lseg			= bl_free_lseg,
+ 	.return_range			= bl_return_range,
+ 	.prepare_layoutcommit		= bl_prepare_layoutcommit,
++	.prepare_layoutcommit_reclaim	= bl_prepare_layoutcommit_reclaim,
+ 	.cleanup_layoutcommit		= bl_cleanup_layoutcommit,
+ 	.set_layoutdriver		= bl_set_layoutdriver,
+ 	.alloc_deviceid_node		= bl_alloc_deviceid_node,
+diff --git a/fs/nfs/blocklayout/blocklayout.h b/fs/nfs/blocklayout/blocklayout.h
+index 8a0b4e0d7cd3..fd82b4f700aa 100644
+--- a/fs/nfs/blocklayout/blocklayout.h
++++ b/fs/nfs/blocklayout/blocklayout.h
+@@ -147,6 +147,13 @@ struct pnfs_block_layout {
+ 	spinlock_t		bl_ext_lock;   /* Protects list manipulation */
+ 	bool			bl_scsi_layout;
+ 	u64			bl_lwb;
++	/*
++	 * The end of the writes the server has not acknowledged yet: bl_lwb
++	 * is handed to a LAYOUTCOMMIT when it is sent, this only once one
++	 * succeeds with nothing left uncommitted. A reclaim after a server
++	 * restart sends it as the new size.
++	 */
++	u64			bl_lwb_pending;
  };
  
- struct nfs4_deviceid_node;
-@@ -198,6 +199,13 @@ struct pnfs_layoutdriver_type {
+ static inline struct pnfs_block_layout *
+@@ -188,6 +195,7 @@ int ext_tree_mark_written(struct pnfs_block_layout *bl, sector_t start,
+ bool ext_tree_lookup(struct pnfs_block_layout *bl, sector_t isect,
+ 		struct pnfs_block_extent *ret, bool rw);
+ int ext_tree_prepare_commit(struct nfs4_layoutcommit_args *arg);
++int ext_tree_prepare_commit_reclaim(struct nfs4_layoutcommit_args *arg);
+ void ext_tree_mark_committed(struct nfs4_layoutcommit_args *arg, int status);
  
- 	void (*cleanup_layoutcommit) (struct nfs4_layoutcommit_data *data);
- 	int (*prepare_layoutcommit) (struct nfs4_layoutcommit_args *args);
+ /* rpc_pipefs.c */
+diff --git a/fs/nfs/blocklayout/extent_tree.c b/fs/nfs/blocklayout/extent_tree.c
+index aa657be6cf98..88f3b1df1154 100644
+--- a/fs/nfs/blocklayout/extent_tree.c
++++ b/fs/nfs/blocklayout/extent_tree.c
+@@ -500,6 +500,8 @@ ext_tree_mark_written(struct pnfs_block_layout *bl, sector_t start,
+ out:
+ 	if (bl->bl_lwb < lwb)
+ 		bl->bl_lwb = lwb;
++	if (bl->bl_lwb_pending < lwb)
++		bl->bl_lwb_pending = lwb;
+ 	spin_unlock(&bl->bl_ext_lock);
+ 
+ 	__ext_put_deviceids(&tmp);
+@@ -529,6 +531,29 @@ static void ext_tree_free_commitdata(struct nfs4_layoutcommit_args *arg,
+ 	}
+ }
+ 
++/*
++ * Whether a commit carries the extent: one written and not yet committed,
++ * and for a reclaim after a server restart also one whose commit was in
++ * flight, which the restarted server has not acknowledged either.
++ */
++static bool ext_tree_uncommitted(struct pnfs_block_extent *be, bool reclaim)
++{
++	if (be->be_state != PNFS_BLOCK_INVALID_DATA)
++		return false;
++	return be->be_tag == EXTENT_WRITTEN ||
++	       (reclaim && be->be_tag == EXTENT_COMMITTING);
++}
++
++/* The last byte a commit reports as written. Caller holds bl_ext_lock. */
++static u64 ext_tree_lastbyte(struct pnfs_block_layout *bl, bool reclaim)
++{
++	u64 lwb = reclaim ? bl->bl_lwb_pending : bl->bl_lwb;
++
++	if (!reclaim)
++		bl->bl_lwb = 0;
++	return lwb ? lwb - 1 : U64_MAX;
++}
++
+ static __be32 *encode_block_extent(struct pnfs_block_extent *be, __be32 *p)
+ {
+ 	p = xdr_encode_opaque_fixed(p, be->be_device->deviceid.data,
+@@ -553,6 +578,7 @@ static __be32 *encode_scsi_range(struct pnfs_block_extent *be, __be32 *p)
+  * @buffer_size: size of the output buffer
+  * @count: output pointer to the number of encoded extents
+  * @lastbyte: output pointer to the last written byte
++ * @reclaim: encode for a reclaim after a server restart
+  *
+  * Return values:
+  *   %0: Success, all required extents encoded, outputs are valid
+@@ -560,14 +586,14 @@ static __be32 *encode_scsi_range(struct pnfs_block_extent *be, __be32 *p)
+  */
+ static int
+ ext_tree_try_encode_commit(struct pnfs_block_layout *bl, __be32 *p,
+-		size_t buffer_size, size_t *count, __u64 *lastbyte)
++		size_t buffer_size, size_t *count, __u64 *lastbyte,
++		bool reclaim)
+ {
+ 	struct pnfs_block_extent *be;
+ 
+ 	spin_lock(&bl->bl_ext_lock);
+ 	for (be = ext_tree_first(&bl->bl_ext_rw); be; be = ext_tree_next(be)) {
+-		if (be->be_state != PNFS_BLOCK_INVALID_DATA ||
+-		    be->be_tag != EXTENT_WRITTEN)
++		if (!ext_tree_uncommitted(be, reclaim))
+ 			continue;
+ 
+ 		(*count)++;
+@@ -577,8 +603,7 @@ ext_tree_try_encode_commit(struct pnfs_block_layout *bl, __be32 *p,
+ 		}
+ 	}
+ 	for (be = ext_tree_first(&bl->bl_ext_rw); be; be = ext_tree_next(be)) {
+-		if (be->be_state != PNFS_BLOCK_INVALID_DATA ||
+-		    be->be_tag != EXTENT_WRITTEN)
++		if (!ext_tree_uncommitted(be, reclaim))
+ 			continue;
+ 
+ 		if (bl->bl_scsi_layout)
+@@ -587,8 +612,7 @@ ext_tree_try_encode_commit(struct pnfs_block_layout *bl, __be32 *p,
+ 			p = encode_block_extent(be, p);
+ 		be->be_tag = EXTENT_COMMITTING;
+ 	}
+-	*lastbyte = (bl->bl_lwb != 0) ? bl->bl_lwb - 1 : U64_MAX;
+-	bl->bl_lwb = 0;
++	*lastbyte = ext_tree_lastbyte(bl, reclaim);
+ 	spin_unlock(&bl->bl_ext_lock);
+ 
+ 	return 0;
+@@ -601,6 +625,7 @@ ext_tree_try_encode_commit(struct pnfs_block_layout *bl, __be32 *p,
+  * @buffer_size: size of the output buffer
+  * @count: output pointer to the number of encoded extents
+  * @lastbyte: output pointer to the last written byte
++ * @reclaim: encode for a reclaim after a server restart
+  *
+  * Return values:
+  *   %0: Success, all required extents encoded, outputs are valid
+@@ -608,15 +633,15 @@ ext_tree_try_encode_commit(struct pnfs_block_layout *bl, __be32 *p,
+  */
+ static int
+ ext_tree_encode_commit(struct pnfs_block_layout *bl, __be32 *p,
+-		size_t buffer_size, size_t *count, __u64 *lastbyte)
++		size_t buffer_size, size_t *count, __u64 *lastbyte,
++		bool reclaim)
+ {
+ 	struct pnfs_block_extent *be, *be_prev;
+ 	int ret = 0;
+ 
+ 	spin_lock(&bl->bl_ext_lock);
+ 	for (be = ext_tree_first(&bl->bl_ext_rw); be; be = ext_tree_next(be)) {
+-		if (be->be_state != PNFS_BLOCK_INVALID_DATA ||
+-		    be->be_tag != EXTENT_WRITTEN)
++		if (!ext_tree_uncommitted(be, reclaim))
+ 			continue;
+ 
+ 		(*count)++;
+@@ -634,8 +659,7 @@ ext_tree_encode_commit(struct pnfs_block_layout *bl, __be32 *p,
+ 		be_prev = be;
+ 	}
+ 	if (!ret) {
+-		*lastbyte = (bl->bl_lwb != 0) ? bl->bl_lwb - 1 : U64_MAX;
+-		bl->bl_lwb = 0;
++		*lastbyte = ext_tree_lastbyte(bl, reclaim);
+ 	} else {
+ 		*lastbyte = be_prev->be_f_offset + be_prev->be_length;
+ 		*lastbyte <<= SECTOR_SHIFT;
+@@ -646,17 +670,8 @@ ext_tree_encode_commit(struct pnfs_block_layout *bl, __be32 *p,
+ 	return ret;
+ }
+ 
+-/**
+- * ext_tree_prepare_commit - encode extents that need to be committed
+- * @arg: layout commit data
+- *
+- * Return values:
+- *   %0: Success, all required extents are encoded
+- *   %-ENOSPC: Some extents are encoded, but not all, due to RPC size limit
+- *   %-ENOMEM: Out of memory, extents not encoded
+- */
+-int
+-ext_tree_prepare_commit(struct nfs4_layoutcommit_args *arg)
++static int
++__ext_tree_prepare_commit(struct nfs4_layoutcommit_args *arg, bool reclaim)
+ {
+ 	struct pnfs_block_layout *bl = BLK_LO2EXT(NFS_I(arg->inode)->layout);
+ 	size_t count = 0, buffer_size = PAGE_SIZE;
+@@ -670,7 +685,11 @@ ext_tree_prepare_commit(struct nfs4_layoutcommit_args *arg)
+ 	arg->layoutupdate_pages = &arg->layoutupdate_page;
+ 
+ 	ret = ext_tree_try_encode_commit(bl, start_p + 1, buffer_size,
+-			&count, &arg->lastbytewritten);
++			&count, &arg->lastbytewritten, reclaim);
++	if (reclaim && !ret && !count) {
++		ext_tree_free_commitdata(arg, buffer_size);
++		return -ENODATA;
++	}
+ 	if (unlikely(ret)) {
+ 		ext_tree_free_commitdata(arg, buffer_size);
+ 
+@@ -691,7 +710,7 @@ ext_tree_prepare_commit(struct nfs4_layoutcommit_args *arg)
+ 		}
+ 
+ 		ret = ext_tree_encode_commit(bl, start_p + 1, buffer_size,
+-				&count, &arg->lastbytewritten);
++				&count, &arg->lastbytewritten, reclaim);
+ 	}
+ 
+ 	*start_p = cpu_to_be32(count);
+@@ -715,6 +734,42 @@ ext_tree_prepare_commit(struct nfs4_layoutcommit_args *arg)
+ 	return ret;
+ }
+ 
++/**
++ * ext_tree_prepare_commit - encode extents that need to be committed
++ * @arg: layout commit data
++ *
++ * Return values:
++ *   %0: Success, all required extents are encoded
++ *   %-ENOSPC: Some extents are encoded, but not all, due to RPC size limit
++ *   %-ENOMEM: Out of memory, extents not encoded
++ */
++int
++ext_tree_prepare_commit(struct nfs4_layoutcommit_args *arg)
++{
++	return __ext_tree_prepare_commit(arg, false);
++}
++
++/**
++ * ext_tree_prepare_commit_reclaim - encode extents for a reclaim
++ * @arg: layout commit data
++ *
++ * As ext_tree_prepare_commit(), for a LAYOUTCOMMIT with loca_reclaim set
++ * after a server restart. It also encodes the extents of a commit that was
++ * in flight, and reports the end of every write the server has not
++ * acknowledged as the last byte written.
++ *
++ * Return values:
++ *   %0: Success, all required extents are encoded
++ *   %-ENODATA: Nothing to reclaim, nothing encoded
++ *   %-ENOSPC: Some extents are encoded, but not all, due to RPC size limit
++ *   %-ENOMEM: Out of memory, extents not encoded
++ */
++int
++ext_tree_prepare_commit_reclaim(struct nfs4_layoutcommit_args *arg)
++{
++	return __ext_tree_prepare_commit(arg, true);
++}
++
+ void
+ ext_tree_mark_committed(struct nfs4_layoutcommit_args *arg, int status)
+ {
+@@ -750,9 +805,20 @@ ext_tree_mark_committed(struct nfs4_layoutcommit_args *arg, int status)
+ 		be = ext_try_to_merge_left(root, be);
+ 		be = ext_try_to_merge_right(root, be);
+ 	}
++	if (!status) {
++		for (be = ext_tree_first(root); be; be = ext_tree_next(be))
++			if (ext_tree_uncommitted(be, true))
++				break;
++		if (!be)
++			bl->bl_lwb_pending = 0;
++	}
+ 	spin_unlock(&bl->bl_ext_lock);
+ 
+-	if (uncommitted) {
 +	/*
-+	 * As prepare_layoutcommit, for a LAYOUTCOMMIT with loca_reclaim set
-+	 * after a server restart: encode every write made under the layout
-+	 * that the server has not acknowledged, including those of a commit
-+	 * still in flight. Returns -ENODATA when there is none.
++	 * A failed reclaim is sent again by the state manager, which records
++	 * the error itself when the server refuses it.
 +	 */
-+	int (*prepare_layoutcommit_reclaim) (struct nfs4_layoutcommit_args *args);
- 	int (*prepare_layoutstats) (struct nfs42_layoutstat_args *args);
- 
- 	void (*cancel_io)(struct pnfs_layout_segment *lseg,
++	if (uncommitted && !arg->reclaim) {
+ 		filemap_set_wb_err(arg->inode->i_mapping, -EIO);
+ 		errseq_set(&arg->inode->i_sb->s_wb_err, -EIO);
+ 	}
 
 -- 
 Git-157)
