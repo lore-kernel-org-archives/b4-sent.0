@@ -1,11 +1,11 @@
 From: Arina Kharlamova <arina.kharlamova@mbzuai.ac.ae>
-Date: Tue, 01 Dec 2026 23:11:59 +0400
-Subject: [PATCH 3/4] ASoC: codecs: twl6040: Allocate private data in the
- platform probe
+Date: Tue, 01 Dec 2026 23:12:00 +0400
+Subject: [PATCH 4/4] ASoC: ux500: Do not allocate the DMA data on every DAI
+ probe
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261201-s2p-asoc-bind-v1-3-2f9fb8031225@mbzuai.ac.ae>
+Message-Id: <20261201-s2p-asoc-bind-v1-4-2f9fb8031225@mbzuai.ac.ae>
 References: <20261201-s2p-asoc-bind-v1-0-2f9fb8031225@mbzuai.ac.ae>
 In-Reply-To: <20261201-s2p-asoc-bind-v1-0-2f9fb8031225@mbzuai.ac.ae>
 To: Lars-Peter Clausen <lars@metafoo.de>, 
@@ -20,88 +20,75 @@ Cc: linux-sound@vger.kernel.org, linux-kernel@vger.kernel.org,
  linux-arm-kernel@lists.infradead.org, linux-mediatek@lists.infradead.org, 
  Arina Kharlamova <arina.kharlamova@mbzuai.ac.ae>
 X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1796152323; l=2744;
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1796152323; l=2311;
  i=arina.kharlamova@mbzuai.ac.ae; s=20261123; h=from:subject:message-id;
- bh=X4w2060WbtKBFwegtbuoYh4H9W/WPqqUql44lJFTMvU=;
- b=9r6IT3Fcc38+DmZLdztDBHY1Lu1AkxVtA8aq/pio1M0LVrpqDpoAq2Fh1k6EWwDhYzferHAH7
- QWfKtu4UN0/A25682x9ajoizCcUbGjCX/oOKItcFCK9piLiwZY+mztZ
+ bh=L6MqdbIStayw2TTOuOHyfHRgdF9zd40ivwu+5XN/cM4=;
+ b=RfTgqUCdHCMND2MN2rKn6jL0xv2w96RfREZjYVXGPeWqME5b+4gYoeLPGbHx0M6hWxYsx9X8e
+ FOOE86OSIDaC8jrRV/sZ8h9FqW/W5EYUgfdkprReKDCU7uHLieEjg/n
 X-Developer-Key: i=arina.kharlamova@mbzuai.ac.ae; a=ed25519;
  pk=DzQWwMpUtJvSDuzprqvRdbrC72n4Sq8dW6cq3NRt2Mk=
 X-Endpoint-Received: by B4 Relay for arina.kharlamova@mbzuai.ac.ae/20261123 with auth_id=1625
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-twl6040_probe() is the component probe and runs every time a sound
-card binds the codec, but it allocates struct twl6040_data with
-devm_kzalloc_obj() on the codec platform device. That memory is
-released only when the platform device is unbound, so every card bind
-leaves one more copy behind. The same happens when twl6040_probe()
-fails after the allocation.
+ux500_msp_dai_of_probe() is the DAI probe callback and runs every
+time a sound card binds the MSP DAI. It allocates the playback and
+capture struct snd_dmaengine_dai_dma_data with devm_kzalloc_obj() on
+the MSP platform device, so the two allocations are released only
+when that device is unbound and every card bind adds two more.
 
-Allocate the data once in twl6040_codec_probe() and initialize the
-mutex and the jack work there too, so that they are not initialized
-again on the next bind. The data now survives a card rebind, so clear
-the jack pointer in twl6040_probe(). Otherwise a plug interrupt could
-report to the jack of the previous card before the machine driver
-calls twl6040_hs_jack_detect() again.
+Keep the two structures in struct ux500_msp_i2s_drvdata, which lives
+as long as the platform device is bound, and only fill them in the
+DAI probe.
 
-Fixes: 9523fcdcc02e ("ASoC: twl6040: Convert to use devm_* when possible")
+Fixes: f382acbe163a ("ASoC: ux500: Store DMA data in the DAI differently in the pdata and DT case")
 Signed-off-by: Arina Kharlamova <arina.kharlamova@mbzuai.ac.ae>
 ---
- sound/soc/codecs/twl6040.c | 24 +++++++++++++-----------
- 1 file changed, 13 insertions(+), 11 deletions(-)
+ sound/soc/ux500/ux500_msp_dai.c | 9 ++-------
+ sound/soc/ux500/ux500_msp_dai.h | 4 ++++
+ 2 files changed, 6 insertions(+), 7 deletions(-)
 
-diff --git a/sound/soc/codecs/twl6040.c b/sound/soc/codecs/twl6040.c
-index aab3273f2ecc..dc111e85b998 100644
---- a/sound/soc/codecs/twl6040.c
-+++ b/sound/soc/codecs/twl6040.c
-@@ -1095,27 +1095,18 @@ static struct snd_soc_dai_driver twl6040_dai[] = {
+diff --git a/sound/soc/ux500/ux500_msp_dai.c b/sound/soc/ux500/ux500_msp_dai.c
+index a8ad64e91936..d191298a6574 100644
+--- a/sound/soc/ux500/ux500_msp_dai.c
++++ b/sound/soc/ux500/ux500_msp_dai.c
+@@ -602,13 +602,8 @@ static int ux500_msp_dai_of_probe(struct snd_soc_dai *dai)
+ 	struct snd_dmaengine_dai_dma_data *playback_dma_data;
+ 	struct snd_dmaengine_dai_dma_data *capture_dma_data;
  
- static int twl6040_probe(struct snd_soc_component *component)
- {
--	struct twl6040_data *priv;
-+	struct twl6040_data *priv = snd_soc_component_get_drvdata(component);
- 	struct snd_soc_dapm_context *dapm = snd_soc_component_to_dapm(component);
- 	struct platform_device *pdev = to_platform_device(component->dev);
- 	int ret = 0;
- 
--	priv = devm_kzalloc_obj(component->dev, *priv);
--	if (priv == NULL)
+-	playback_dma_data = devm_kzalloc_obj(dai->dev, *playback_dma_data);
+-	if (!playback_dma_data)
 -		return -ENOMEM;
 -
--	snd_soc_component_set_drvdata(component, priv);
--
- 	priv->component = component;
-+	priv->hs_jack.jack = NULL;
+-	capture_dma_data = devm_kzalloc_obj(dai->dev, *capture_dma_data);
+-	if (!capture_dma_data)
+-		return -ENOMEM;
++	playback_dma_data = &drvdata->playback_dma_data;
++	capture_dma_data = &drvdata->capture_dma_data;
  
- 	priv->plug_irq = platform_get_irq(pdev, 0);
- 	if (priv->plug_irq < 0)
- 		return priv->plug_irq;
+ 	playback_dma_data->addr = drvdata->msp->tx_rx_addr;
+ 	capture_dma_data->addr = drvdata->msp->tx_rx_addr;
+diff --git a/sound/soc/ux500/ux500_msp_dai.h b/sound/soc/ux500/ux500_msp_dai.h
+index 7e63e8c0b5b4..d5d9ec6b120f 100644
+--- a/sound/soc/ux500/ux500_msp_dai.h
++++ b/sound/soc/ux500/ux500_msp_dai.h
+@@ -13,6 +13,8 @@
+ #include <linux/types.h>
+ #include <linux/spinlock.h>
  
--	INIT_DELAYED_WORK(&priv->hs_jack.work, twl6040_accessory_work);
--
--	mutex_init(&priv->mutex);
--
- 	ret = request_threaded_irq(priv->plug_irq, NULL,
- 					twl6040_audio_handler,
- 					IRQF_NO_SUSPEND | IRQF_ONESHOT,
-@@ -1158,6 +1149,17 @@ static const struct snd_soc_component_driver soc_component_dev_twl6040 = {
++#include <sound/dmaengine_pcm.h>
++
+ #include "ux500_msp_i2s.h"
  
- static int twl6040_codec_probe(struct platform_device *pdev)
- {
-+	struct twl6040_data *priv;
-+
-+	priv = devm_kzalloc_obj(&pdev->dev, *priv);
-+	if (priv == NULL)
-+		return -ENOMEM;
-+
-+	INIT_DELAYED_WORK(&priv->hs_jack.work, twl6040_accessory_work);
-+	mutex_init(&priv->mutex);
-+
-+	platform_set_drvdata(pdev, priv);
-+
- 	return devm_snd_soc_register_component(&pdev->dev,
- 				      &soc_component_dev_twl6040,
- 				      twl6040_dai, ARRAY_SIZE(twl6040_dai));
+ #define UX500_NBR_OF_DAI	4
+@@ -40,6 +42,8 @@ struct ux500_msp_i2s_drvdata {
+ 	unsigned int rx_mask;
+ 	int slots;
+ 	int slot_width;
++	struct snd_dmaengine_dai_dma_data playback_dma_data;
++	struct snd_dmaengine_dai_dma_data capture_dma_data;
+ 
+ 	/* Clocks */
+ 	unsigned int master_clk;
 
 -- 
 Git-157)
