@@ -1,741 +1,156 @@
-From: Manivannan Sadhasivam <mani@kernel.org>
-Date: Tue, 01 Dec 2026 07:33:51 +0100
-Subject: [PATCH 2/2] arm64: dts: qcom: Add HP OmniBook X Laptop
+From: Joseph Telaak <joseph@telaak.dev>
+Subject: [PATCH net-next v2 0/3] net: stmmac: Add the Siflower SF19A2890
+ glue
+Date: Tue, 01 Dec 2026 02:00:24 -0500
+Message-Id: <20261201-sf19a2890-gmac-v2-0-8d2c513db496@telaak.dev>
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261201-omnibook-v1-2-48e94b2e4414@kernel.org>
-References: <20261201-omnibook-v1-0-48e94b2e4414@kernel.org>
-In-Reply-To: <20261201-omnibook-v1-0-48e94b2e4414@kernel.org>
-To: Bjorn Andersson <andersson@kernel.org>, 
- Konrad Dybcio <konradybcio@kernel.org>, Abel Vesa <abelvesa@kernel.org>, 
+X-B4-Tracking: v=1; b=H4sIAIhwDmsC/12Oyw6DIBBFf6WZdWmAoIWu+h+NC8RB6UNbQGNj/
+ PfiY9Xlzdx7zkwQ0DsMcDlM4HFwwXVtCvx4ANPotkbiqpSBU54zRjkJlinNpaKkfmlDhC2FpNL
+ KXBlIo7dH68YVeIMWI2lxjFBsl9CXdzRx4e1dj58+OeM2WGqNC7Hz3/Whga2Y3S3+3QMjlGiWq
+ TzTQmVncY341PpxqnCAYp7nH1xPi+XeAAAA
+X-Change-ID: 20261102-sf19a2890-gmac-4fb4808f869c
+To: Andrew Lunn <andrew+netdev@lunn.ch>, 
+ "David S. Miller" <davem@davemloft.net>, Eric Dumazet <edumazet@kernel.org>, 
+ Jakub Kicinski <kuba@kernel.org>, Paolo Abeni <pabeni@redhat.com>, 
  Rob Herring <robh@kernel.org>, Krzysztof Kozlowski <krzk+dt@kernel.org>, 
- Conor Dooley <conor+dt@kernel.org>
-Cc: linux-arm-msm@vger.kernel.org, devicetree@vger.kernel.org, 
- linux-kernel@vger.kernel.org, mani@kernel.org, 
- Manivannan Sadhasivam <manivannan.sadhasivam@oss.qualcomm.com>
-X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=openpgp-sha256; l=14140; i=mani@kernel.org;
- h=from:subject:message-id; bh=hEA4H98bFfsEGa/5XwioNZSk4lHxt0F8dYKJ/M0RZ9E=;
- b=owEBbQGS/pANAwAKAVWfEeb+kc71AcsmYgBrDmpWjefHy3xtQXA1QVCjRfAaQM9m7zthoXzH9
- eRo4Ada8huJATMEAAEKAB0WIQRnpUMqgUjL2KRYJ5dVnxHm/pHO9QUCaw5qVgAKCRBVnxHm/pHO
- 9W0pCAClsAcWqrRUQbHtkiRElLFCkuiSYyyJjON/GND8d4YA52IEISn25Lg8HcHhwewKjj3JmBz
- Ko2jzv0LltsZyo019gHDBe1Kr8U8d5ZWfeXDIdBflzCIjlpbWgLU9gImCw7T++ZhsS3Y39Z5Vw3
- 1FgitD1iWGZwaGH8bHkcgxJcHFRHjE/QLL4yyaS8Kr2mt+0x81+VeUwVL+r75tLl1R+0Tu0B4ab
- DB/doh9dLQikaK5z9P52H4pgv1/C/d2+Bl+ggpAEJDVzrfgmYPluudBXM/ASNflMjEJeKE+kZgm
- BGIQyGdsHb37UwGqVCLnpZh0p4o0UIiItfbW3Av1B3h5g6Qg
-X-Developer-Key: i=mani@kernel.org; a=openpgp;
- fpr=C668AEC3C3188E4C611465E7488550E901166008
-X-Endpoint-Received: by B4 Relay for mani@kernel.org/default with auth_id=787
+ Conor Dooley <conor+dt@kernel.org>, 
+ Richard Cochran <richardcochran@gmail.com>, 
+ Alexandre Torgue <alexandre.torgue@foss.st.com>, 
+ Jose Abreu <joabreu@synopsys.com>, 
+ Maxime Chevallier <maxime.chevallier@bootlin.com>, 
+ Maxime Coquelin <mcoquelin.stm32@gmail.com>
+Cc: Chuanhong Guo <gch981213@gmail.com>, 
+ Russell King <linux@armlinux.org.uk>, linux-mips@vger.kernel.org, 
+ netdev@vger.kernel.org, devicetree@vger.kernel.org, 
+ linux-kernel@vger.kernel.org, linux-arm-kernel@lists.infradead.org, 
+ Joseph Telaak <joseph@telaak.dev>
+X-Mailer: b4 0.15.2
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1796108426; l=6235;
+ i=joseph@telaak.dev; s=20261104; h=from:subject:message-id;
+ bh=t6t1ru5VaVb5Q5TCh0IcBf3h4I1iawP4xAYxXAeXo0M=;
+ b=CBPmD+OxM7zcdsiNc76ByDZw6wTcY0MNMKQ1TelyThUOqZqoUZ1eatshIFA/XD7PeMowBkpfQ
+ TZ4q8EjGNctBs2QegS21Ajcs7cm9CgEfjh0mbUlJFarVmDyQSzQb6ov
+X-Developer-Key: i=joseph@telaak.dev; a=ed25519;
+ pk=oQI+UfddlZ0wK2ac4WKOGNjUl1ZEN8j9ZVFSqEDoNP0=
+X-Endpoint-Received: by B4 Relay for joseph@telaak.dev/20261104 with auth_id=1404
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-From: Manivannan Sadhasivam <manivannan.sadhasivam@oss.qualcomm.com>
+The Siflower SF19A2890, a MIPS SoC for home routers, has a DesignWare
+GMAC 3.73a. Its interface type and RGMII clock delays are set in a small
+configuration block next to its clock and reset manager. This series
+adds a binding and the glue.
 
-Add a device tree for the HP OmniBook X Laptop 14-kr1xxx, a laptop based on
-the Snapdragon X2 Plus SoC (X2P-42-100) codenamed Kalambo, which is the
-6-core variant of the Mahua SoC.
+The SoC support itself (MACH_SIFLOWER_MIPS) comes through the MIPS or
+the clk tree, both of which carry its patch; until then the glue builds
+with COMPILE_TEST.
 
-Features enabled:
+v1 took the delays in picoseconds from rx-internal-delay-ps and
+tx-internal-delay-ps. Andrew asked whether a TX delay of 0 really adds
+nothing, and that cannot be established: the TX delay line has no
+bypass, Siflower publishes no timing for the SoC, and its own material
+gives 40 ps per step where a sweep measures 55 ps. So v2 does what
+Siflower's and GL.iNet's firmware and Chuanhong Guo's driver, which this
+glue is based on, do. Siflower calibrates both delay lines of each unit
+at the factory and stores the settings, in the lines' own steps, in the
+factory partition; the glue programs them from that nvmem cell, and
+without one it leaves the lines as the bootloader set them. Nothing in
+picoseconds enters the binding, which rejects rx-internal-delay-ps and
+tx-internal-delay-ps.
 
-  - Internal eDP panel (samsung,atna33xc20)
-  - 2x USB Type-C ports (SS) on the left side and 1x USB Type-A port (HS)
-    on the right side
-  - Internal USB2 camera (HS)
-  - Wi-Fi and Bluetooth on the M.2 Key E connector, through PCIe4 and
-    UART14
-  - NVMe SSD on the M.2 Key M connector through PCIe5
-  - Keyboard on I2C0, Touchpad on I2C4 and Touchscreen on I2C8
-  - GPU
-  - aDSP and cDSP
-  - RTC
+Andrew also suggested making the glue depend on BROKEN, so that device
+trees could be broken once the delays are understood. v2 does not,
+because the device tree no longer holds a delay value: the board's tree
+says only where the unit's calibration is stored. If the delays later
+need handling differently, only the glue changes, and existing device
+trees keep working.
 
-Features missing:
+Patch 1 lets ethernet-controller.yaml take a second nvmem cell after
+mac-address, named by the device's own binding. Today it allows only
+mac-address, and every MAC binding includes it, so no binding can add a
+calibration cell.
 
-  - Audio
+The measurements behind this, on the GL.iNet GL-SFT1200, where the GMAC
+is the CPU port of a MaxLinear GSW150 switch over RGMII:
 
-Signed-off-by: Manivannan Sadhasivam <manivannan.sadhasivam@oss.qualcomm.com>
+- Sweeping each delay register over 0-255 at 1000 Mb/s, the working
+  windows repeat every 145 steps (TX) and 144.5 steps (RX), one 8 ns
+  period of the RGMII clock, so a step is about 55 ps. The TX eye is
+  about 3.1 ns wide and the RX eye about 1.75 ns.
+- With every programmed delay at 0 the link passes traffic, at the early
+  edge of both eyes. Sweeping the switch's own delays with the MAC's at
+  0, switch to MAC works with 0 to 1.5 ns added and fails from 2 ns, and
+  MAC to switch works with 0 to 2 ns and fails from 2.5 ns. The RX delay
+  line at step 0 adds at most about 0.25 ns over its bypass.
+- The GSW150 datasheet, which is public, says that with its delay
+  register at 0 the switch transmits with clock and data aligned to
+  within 0.5 ns and needs the clock 1.0 to 2.6 ns after the data. So the
+  MAC's input samples about 1.1 to 1.3 ns earlier than an RGMII v1.3
+  receiver, and the RX delay it needs, about 0.7 ns, is its own. For TX
+  the datasheet only bounds the MAC's step-0 delay, its output skew and
+  the board together to -0.24 to +1.23 ns.
+- The two units I have read 0x11/0x0a and 0x10/0x09 from their
+  calibration cells. GL.iNet's bootloader programs 0x17 for both lines
+  on every boot, which leaves RX about 0.25 ns inside the edge of the
+  measured window, so the calibration is worth taking.
+
+Tested on a GL-SFT1200 with the GSW150 driver:
+- each of WAN, LAN 1 and LAN 2 links at 1000 Mb/s full duplex and
+  passes iperf3 both ways (160-205 Mb/s out, 262-273 Mb/s in, well
+  under line rate; I have not looked into where the limit is);
+- 10 GB each way through LAN 1, after which every CRC, alignment,
+  error, drop, overflow and underflow counter on eth0 and lan1 is 0;
+- 50 link down/up cycles, after which the link and traffic recover;
+- the MAC address from the factory partition, and ethtool reporting the
+  link without the STMMAC_FLAG_HAS_INTEGRATED_PCS that the OpenWrt
+  driver needed;
+- v2 on a second GL-SFT1200, whose bootloader leaves both delay
+  registers at 0x17: the glue programs the unit's calibration, 0x10 and
+  0x09; 50 of 50 pings of 1400 bytes; iperf3 201 Mb/s out and 288 Mb/s
+  in with no retransmits; and every CRC, error and drop counter at 0.
+
 ---
- arch/arm64/boot/dts/qcom/Makefile                  |   1 +
- .../dts/qcom/kalambo-hp-omnibook-x-14-kr1xxx.dts   | 658 +++++++++++++++++++++
- 2 files changed, 659 insertions(+)
+Changes in v2:
+- Patch 1 (new): let ethernet-controller.yaml take a device-specific
+  nvmem cell after mac-address.
+- Patches 2 and 3 were patches 1 and 2 in v1.
+- Take the RGMII delays from the unit's factory calibration, the
+  rgmii-delay nvmem cell, in the delay lines' own steps, instead of
+  rx-internal-delay-ps and tx-internal-delay-ps, which the binding now
+  rejects (Andrew).
+- Do not depend on BROKEN: the device tree holds no delay value, so
+  later changes stay in the glue (Andrew).
+- Pass the device to the delay helper instead of storing it (Maxime).
+- Add a MAINTAINERS entry for the glue and its binding (Maxime).
+- Set has_internal_tx_delay and has_internal_rx_delay where the MAC adds
+  the delays, so the same delays are not asked of the PHY.
+- Probe with devm_stmmac_pltfr_probe() and drop .remove.
+- Say in a comment that the RX delay line is bypassed while RX_DELAY_EN
+  is clear (Andrew).
+- Describe the measured delays and what the GSW150 datasheet and
+  Siflower's firmware say about them.
+- Link to v1: https://patch.msgid.link/20261104-sf19a2890-gmac-v1-0-a15965a49574@telaak.dev
 
-diff --git a/arch/arm64/boot/dts/qcom/Makefile b/arch/arm64/boot/dts/qcom/Makefile
-index 19310879349d..d61e5dd3b96b 100644
---- a/arch/arm64/boot/dts/qcom/Makefile
-+++ b/arch/arm64/boot/dts/qcom/Makefile
-@@ -65,6 +65,7 @@ dtb-$(CONFIG_ARCH_QCOM)	+= kaanapali-mtp.dtb
- dtb-$(CONFIG_ARCH_QCOM)	+= kaanapali-qrd.dtb
- dtb-$(CONFIG_ARCH_QCOM)	+= kaanapali-xiaomi-nezha-cn.dtb kaanapali-xiaomi-nezha-eea.dtb
- dtb-$(CONFIG_ARCH_QCOM)	+= kalambo-crd.dtb
-+dtb-$(CONFIG_ARCH_QCOM)	+= kalambo-hp-omnibook-x-14-kr1xxx.dtb
- dtb-$(CONFIG_ARCH_QCOM)	+= lemans-evk.dtb
- 
- lemans-evk-camera-csi1-imx577-dtbs	:= lemans-evk.dtb lemans-evk-camera-csi1-imx577.dtbo
-diff --git a/arch/arm64/boot/dts/qcom/kalambo-hp-omnibook-x-14-kr1xxx.dts b/arch/arm64/boot/dts/qcom/kalambo-hp-omnibook-x-14-kr1xxx.dts
-new file mode 100644
-index 000000000000..7ed0c42c5ea3
---- /dev/null
-+++ b/arch/arm64/boot/dts/qcom/kalambo-hp-omnibook-x-14-kr1xxx.dts
-@@ -0,0 +1,658 @@
-+// SPDX-License-Identifier: BSD-3-Clause
-+/*
-+ * Copyright (c) Qualcomm Technologies, Inc. and/or its subsidiaries.
-+ */
-+/dts-v1/;
-+
-+#include "kalambo.dtsi"
-+
-+#include <dt-bindings/pinctrl/qcom,pmic-gpio.h>
-+
-+/ {
-+	model = "HP OmniBook X Laptop 14-kr1xxx";
-+	compatible = "hp,omnibook-x-14-kr1xxx", "qcom,kalambo";
-+
-+	aliases {
-+		i2c0 = &i2c0;
-+	};
-+
-+	clocks {
-+		sleep_clk: sleep-clk {
-+			compatible = "fixed-clock";
-+			clock-frequency = <32000>;
-+			#clock-cells = <0>;
-+		};
-+
-+		xo_board: xo-board {
-+			compatible = "fixed-clock";
-+			clock-frequency = <38400000>;
-+			#clock-cells = <0>;
-+		};
-+	};
-+
-+	nvme-connector {
-+		compatible = "pcie-m2-m-connector";
-+		vpcie3v3-supply = <&vreg_nvme>;
-+
-+		ports {
-+			#address-cells = <1>;
-+			#size-cells = <0>;
-+
-+			port@0 {
-+				reg = <0>;
-+				#address-cells = <1>;
-+				#size-cells = <0>;
-+
-+				m2_m_pcie_ep: endpoint@0 {
-+					reg = <0>;
-+					remote-endpoint = <&pcie5_port0_ep>;
-+				};
-+			};
-+		};
-+	};
-+
-+	pmic-glink {
-+		compatible = "qcom,glymur-pmic-glink",
-+			     "qcom,pmic-glink";
-+		#address-cells = <1>;
-+		#size-cells = <0>;
-+
-+		/* Left side, front */
-+		connector@0 {
-+			compatible = "usb-c-connector";
-+			reg = <0>;
-+			power-role = "dual";
-+			data-role = "dual";
-+
-+			ports {
-+				#address-cells = <1>;
-+				#size-cells = <0>;
-+
-+				port@0 {
-+					reg = <0>;
-+
-+					pmic_glink_hs_in: endpoint {
-+						remote-endpoint = <&usb_0_dwc3_hs>;
-+					};
-+				};
-+
-+				port@1 {
-+					reg = <1>;
-+
-+					pmic_glink_ss_in: endpoint {
-+						remote-endpoint = <&usb_0_qmpphy_out>;
-+					};
-+				};
-+			};
-+		};
-+
-+		/* Left side, rear */
-+		connector@1 {
-+			compatible = "usb-c-connector";
-+			reg = <1>;
-+			power-role = "dual";
-+			data-role = "dual";
-+
-+			ports {
-+				#address-cells = <1>;
-+				#size-cells = <0>;
-+
-+				port@0 {
-+					reg = <0>;
-+
-+					pmic_glink_hs_in1: endpoint {
-+						remote-endpoint = <&usb_1_dwc3_hs>;
-+					};
-+				};
-+
-+				port@1 {
-+					reg = <1>;
-+
-+					pmic_glink_ss_in1: endpoint {
-+						remote-endpoint = <&usb_1_qmpphy_out>;
-+					};
-+				};
-+			};
-+		};
-+	};
-+
-+	vreg_edp_3p3: regulator-edp-3p3 {
-+		compatible = "regulator-fixed";
-+
-+		regulator-name = "VREG_EDP_3P3";
-+		regulator-min-microvolt = <3300000>;
-+		regulator-max-microvolt = <3300000>;
-+
-+		gpio = <&tlmm 70 GPIO_ACTIVE_HIGH>;
-+		enable-active-high;
-+
-+		pinctrl-0 = <&edp_reg_en>;
-+		pinctrl-names = "default";
-+
-+		regulator-boot-on;
-+	};
-+
-+	vreg_misc_3p3: regulator-misc-3p3 {
-+		compatible = "regulator-fixed";
-+
-+		regulator-name = "VREG_MISC_3P3";
-+		regulator-min-microvolt = <3300000>;
-+		regulator-max-microvolt = <3300000>;
-+
-+		gpio = <&pmh0110_f_e0_gpios 7 GPIO_ACTIVE_HIGH>;
-+		enable-active-high;
-+
-+		pinctrl-0 = <&misc_3p3_reg_en>;
-+		pinctrl-names = "default";
-+
-+		regulator-boot-on;
-+		regulator-always-on;
-+	};
-+
-+	vreg_nvme: regulator-nvme {
-+		compatible = "regulator-fixed";
-+
-+		regulator-name = "VREG_NVME_3P3";
-+		regulator-min-microvolt = <3300000>;
-+		regulator-max-microvolt = <3300000>;
-+
-+		gpio = <&pmh0101_gpios 14 GPIO_ACTIVE_HIGH>;
-+		enable-active-high;
-+
-+		pinctrl-0 = <&nvme_reg_en>;
-+		pinctrl-names = "default";
-+
-+		regulator-boot-on;
-+	};
-+
-+	vreg_wcn_3p3: regulator-wcn-3p3 {
-+		compatible = "regulator-fixed";
-+
-+		regulator-name = "VDD_HMLT_M2_3P3";
-+		regulator-min-microvolt = <3300000>;
-+		regulator-max-microvolt = <3300000>;
-+
-+		gpio = <&tlmm 94 GPIO_ACTIVE_HIGH>;
-+		enable-active-high;
-+
-+		pinctrl-0 = <&wcn_sw_en>;
-+		pinctrl-names = "default";
-+	};
-+
-+	wlan-connector {
-+		compatible = "pcie-m2-e-connector";
-+		vpcie3v3-supply = <&vreg_wcn_3p3>;
-+		vpcie1v8-supply = <&vreg_l15b0>;
-+		w-disable1-gpios = <&tlmm 117 GPIO_ACTIVE_LOW>;
-+		w-disable2-gpios = <&tlmm 116 GPIO_ACTIVE_LOW>;
-+
-+		pinctrl-0 = <&wcn_wlan_bt_en>;
-+		pinctrl-names = "default";
-+
-+		ports {
-+			#address-cells = <1>;
-+			#size-cells = <0>;
-+
-+			port@0 {
-+				reg = <0>;
-+				#address-cells = <1>;
-+				#size-cells = <0>;
-+
-+				m2_e_pcie_ep: endpoint@0 {
-+					reg = <0>;
-+					remote-endpoint = <&pcie4_port0_ep>;
-+				};
-+			};
-+
-+			port@3 {
-+				reg = <3>;
-+				#address-cells = <1>;
-+				#size-cells = <0>;
-+
-+				m2_e_uart_ep: endpoint@0 {
-+					reg = <0>;
-+					remote-endpoint = <&uart14_ep>;
-+				};
-+			};
-+		};
-+	};
-+};
-+
-+&rpmh_vregs_b_e0 {
-+	vreg_l8b0: ldo8 {
-+		regulator-name = "vreg_l8b0";
-+		regulator-min-microvolt = <1504000>;
-+		regulator-max-microvolt = <3304000>;
-+		regulator-initial-mode = <RPMH_REGULATOR_MODE_HPM>;
-+	};
-+};
-+
-+&gmu {
-+	status = "okay";
-+};
-+
-+&gpu {
-+	status = "okay";
-+};
-+
-+/* KB_I2C, driven by the NPCE68ALA0BX EC */
-+&i2c0 {
-+	clock-frequency = <400000>;
-+
-+	status = "okay";
-+
-+	keyboard@3a {
-+		compatible = "hid-over-i2c";
-+		reg = <0x3a>;
-+
-+		hid-descr-addr = <0x1>;
-+		interrupts-extended = <&tlmm 67 IRQ_TYPE_LEVEL_LOW>;
-+
-+		vdd-supply = <&vreg_misc_3p3>;
-+		vddl-supply = <&vreg_l15b0>;
-+
-+		pinctrl-0 = <&kybd_default>;
-+		pinctrl-names = "default";
-+
-+		wakeup-source;
-+	};
-+};
-+
-+&i2c4 {
-+	clock-frequency = <400000>;
-+
-+	status = "okay";
-+
-+	touchpad@15 {
-+		compatible = "hid-over-i2c";
-+		reg = <0x15>;
-+
-+		hid-descr-addr = <0x1>;
-+		interrupts-extended = <&tlmm 3 IRQ_TYPE_LEVEL_LOW>;
-+
-+		pinctrl-0 = <&tpad_default>;
-+		pinctrl-names = "default";
-+
-+		wakeup-source;
-+	};
-+};
-+
-+&i2c5 {
-+	clock-frequency = <400000>;
-+
-+	status = "okay";
-+
-+	eusb2_rpt_cam: redriver@4b {
-+		compatible = "nxp,ptn3222";
-+		reg = <0x4b>;
-+
-+		reset-gpios = <&tlmm 9 GPIO_ACTIVE_LOW>;
-+
-+		vdd3v3-supply = <&vreg_l8b0>;
-+		vdd1v8-supply = <&vreg_l15b0>;
-+
-+		#phy-cells = <0>;
-+	};
-+
-+	eusb2_rpt_typea: redriver@4f {
-+		compatible = "nxp,ptn3222";
-+		reg = <0x4f>;
-+
-+		reset-gpios = <&tlmm 8 GPIO_ACTIVE_LOW>;
-+
-+		vdd3v3-supply = <&vreg_l8b0>;
-+		vdd1v8-supply = <&vreg_l15b0>;
-+
-+		#phy-cells = <0>;
-+	};
-+};
-+
-+&i2c8 {
-+	clock-frequency = <400000>;
-+
-+	status = "okay";
-+
-+	touchscreen@10 {
-+		compatible = "hid-over-i2c";
-+		reg = <0x10>;
-+
-+		hid-descr-addr = <0x1>;
-+		interrupts-extended = <&tlmm 51 IRQ_TYPE_LEVEL_LOW>;
-+
-+		post-power-on-delay-ms = <200>;
-+
-+		pinctrl-0 = <&ts0_default>;
-+		pinctrl-names = "default";
-+	};
-+};
-+
-+&mdss {
-+	status = "okay";
-+};
-+
-+&mdss_dp0 {
-+	status = "okay";
-+};
-+
-+&mdss_dp0_out {
-+	link-frequencies = /bits/ 64 <1620000000 2700000000 5400000000 8100000000>;
-+};
-+
-+&mdss_dp1 {
-+	status = "okay";
-+};
-+
-+&mdss_dp1_out {
-+	link-frequencies = /bits/ 64 <1620000000 2700000000 5400000000 8100000000>;
-+};
-+
-+&mdss_dp3 {
-+	/delete-property/ #sound-dai-cells;
-+
-+	pinctrl-0 = <&edp0_hpd_default>;
-+	pinctrl-names = "default";
-+
-+	status = "okay";
-+
-+	aux-bus {
-+		panel {
-+			compatible = "samsung,atna33xc20";
-+			enable-gpios = <&tlmm 18 GPIO_ACTIVE_HIGH>;
-+
-+			power-supply = <&vreg_edp_3p3>;
-+
-+			pinctrl-0 = <&edp_bl_en>;
-+			pinctrl-names = "default";
-+
-+			port {
-+				edp_panel_in: endpoint {
-+					remote-endpoint = <&mdss_dp3_out>;
-+				};
-+			};
-+		};
-+	};
-+};
-+
-+&mdss_dp3_out {
-+	data-lanes = <0 1 2 3>;
-+	link-frequencies = /bits/ 64 <1620000000 2700000000 5400000000 8100000000>;
-+
-+	remote-endpoint = <&edp_panel_in>;
-+};
-+
-+&mdss_dp3_phy {
-+	status = "okay";
-+};
-+
-+/* M.2 2230 Key E WLAN/BT */
-+&pcie4 {
-+	pinctrl-0 = <&pcie4_default>;
-+	pinctrl-names = "default";
-+
-+	status = "okay";
-+};
-+
-+&pcie4_phy {
-+	status = "okay";
-+};
-+
-+&pcie4_port0 {
-+	reset-gpios = <&tlmm 146 GPIO_ACTIVE_LOW>;
-+	wake-gpios = <&tlmm 148 GPIO_ACTIVE_LOW>;
-+
-+	port {
-+		pcie4_port0_ep: endpoint {
-+			remote-endpoint = <&m2_e_pcie_ep>;
-+		};
-+	};
-+};
-+
-+/* M.2 2280 Key M NVMe */
-+&pcie5 {
-+	pinctrl-0 = <&pcie5_default>;
-+	pinctrl-names = "default";
-+
-+	status = "okay";
-+};
-+
-+&pcie5_phy {
-+	status = "okay";
-+};
-+
-+&pcie5_port0 {
-+	reset-gpios = <&tlmm 152 GPIO_ACTIVE_LOW>;
-+	wake-gpios = <&tlmm 154 GPIO_ACTIVE_LOW>;
-+
-+	port {
-+		pcie5_port0_ep: endpoint {
-+			remote-endpoint = <&m2_m_pcie_ep>;
-+		};
-+	};
-+};
-+
-+&pmh0101_gpios {
-+	nvme_reg_en: nvme-reg-en-state {
-+		pins = "gpio14";
-+		function = "normal";
-+		bias-disable;
-+	};
-+};
-+
-+&pmh0110_f_e0_gpios {
-+	misc_3p3_reg_en: misc-3p3-reg-en-state {
-+		pins = "gpio7";
-+		function = "normal";
-+		bias-disable;
-+		input-disable;
-+		output-enable;
-+		drive-push-pull;
-+		power-source = <1>; /* 1.8 V */
-+		qcom,drive-strength = <PMIC_GPIO_STRENGTH_LOW>;
-+	};
-+};
-+
-+&pmk8850_rtc {
-+	qcom,no-alarm;
-+};
-+
-+&remoteproc_adsp {
-+	firmware-name = "qcom/glymur/hp/omnibook-x-14-kr1xxx/qcadsp8480.mbn",
-+			"qcom/glymur/hp/omnibook-x-14-kr1xxx/adsp_dtbs.elf";
-+
-+	status = "okay";
-+};
-+
-+&remoteproc_cdsp {
-+	firmware-name = "qcom/glymur/hp/omnibook-x-14-kr1xxx/qccdsp8480.mbn",
-+			"qcom/glymur/hp/omnibook-x-14-kr1xxx/cdsp_dtbs.elf";
-+
-+	status = "okay";
-+};
-+
-+&tlmm {
-+	gpio-reserved-ranges = <4 4>,   /* EC TZ Secure I3C */
-+			       <10 2>,  /* OOB UART */
-+			       <27 1>,  /* TZ trigger  */
-+			       <44 4>,  /* TPM */
-+			       <139 1>; /* TZ trigger */
-+
-+	edp_bl_en: edp-bl-en-state {
-+		pins = "gpio18";
-+		function = "gpio";
-+		drive-strength = <16>;
-+		bias-disable;
-+	};
-+
-+	edp_reg_en: edp-reg-en-state {
-+		pins = "gpio70";
-+		function = "gpio";
-+		drive-strength = <16>;
-+		bias-disable;
-+	};
-+
-+	edp0_hpd_default: edp0-hpd-default-state {
-+		pins = "gpio119";
-+		function = "edp0_hot";
-+		bias-disable;
-+	};
-+
-+	kybd_default: kybd-default-state {
-+		pins = "gpio67";
-+		function = "gpio";
-+		bias-disable;
-+	};
-+
-+	pcie4_default: pcie4-default-state {
-+		clkreq-n-pins {
-+			pins = "gpio147";
-+			function = "pcie4_clk_req_n";
-+			drive-strength = <2>;
-+			bias-pull-up;
-+		};
-+
-+		perst-n-pins {
-+			pins = "gpio146";
-+			function = "gpio";
-+			drive-strength = <2>;
-+			bias-disable;
-+		};
-+
-+		wake-n-pins {
-+			pins = "gpio148";
-+			function = "gpio";
-+			drive-strength = <2>;
-+			bias-pull-up;
-+		};
-+	};
-+
-+	pcie5_default: pcie5-default-state {
-+		clkreq-n-pins {
-+			pins = "gpio153";
-+			function = "pcie5_clk_req_n";
-+			drive-strength = <2>;
-+			bias-pull-up;
-+		};
-+
-+		perst-n-pins {
-+			pins = "gpio152";
-+			function = "gpio";
-+			drive-strength = <2>;
-+			bias-disable;
-+		};
-+
-+		wake-n-pins {
-+			pins = "gpio154";
-+			function = "gpio";
-+			drive-strength = <2>;
-+			bias-pull-up;
-+		};
-+	};
-+
-+	tpad_default: tpad-default-state {
-+		pins = "gpio3";
-+		function = "gpio";
-+		bias-disable;
-+	};
-+
-+	ts0_default: ts0-default-state {
-+		pins = "gpio51";
-+		function = "gpio";
-+		bias-disable;
-+	};
-+
-+	wcn_sw_en: wcn-sw-en-state {
-+		pins = "gpio94";
-+		function = "gpio";
-+		drive-strength = <2>;
-+		bias-disable;
-+	};
-+
-+	wcn_wlan_bt_en: wcn-wlan-bt-en-state {
-+		pins = "gpio117", "gpio116";
-+		function = "gpio";
-+		drive-strength = <2>;
-+		bias-disable;
-+	};
-+};
-+
-+&uart14 {
-+	status = "okay";
-+
-+	port {
-+		uart14_ep: endpoint {
-+			remote-endpoint = <&m2_e_uart_ep>;
-+		};
-+	};
-+};
-+
-+&usb_0 {
-+	status = "okay";
-+};
-+
-+&usb_0_dwc3_hs {
-+	remote-endpoint = <&pmic_glink_hs_in>;
-+};
-+
-+&usb_0_hsphy {
-+	phys = <&smb2370_j_e2_eusb2_repeater>;
-+
-+	status = "okay";
-+};
-+
-+&usb_0_qmpphy {
-+	status = "okay";
-+};
-+
-+&usb_0_qmpphy_out {
-+	remote-endpoint = <&pmic_glink_ss_in>;
-+};
-+
-+&usb_1 {
-+	status = "okay";
-+};
-+
-+&usb_1_dwc3_hs {
-+	remote-endpoint = <&pmic_glink_hs_in1>;
-+};
-+
-+&usb_1_hsphy {
-+	phys = <&smb2370_k_e2_eusb2_repeater>;
-+
-+	status = "okay";
-+};
-+
-+&usb_1_qmpphy {
-+	status = "okay";
-+};
-+
-+&usb_1_qmpphy_out {
-+	remote-endpoint = <&pmic_glink_ss_in1>;
-+};
-+
-+&usb_2 {
-+	dr_mode = "host";
-+
-+	phys = <&usb_2_hsphy>;
-+	phy-names = "usb2-phy";
-+
-+	status = "okay";
-+};
-+
-+&usb_2_hsphy {
-+	phys = <&eusb2_rpt_typea>;
-+
-+	status = "okay";
-+};
-+
-+&usb_hs {
-+	dr_mode = "host";
-+
-+	status = "okay";
-+};
-+
-+&usb_hs_phy {
-+	phys = <&eusb2_rpt_cam>;
-+
-+	status = "okay";
-+};
-+
+---
+Joseph Telaak (3):
+      dt-bindings: net: ethernet-controller: Allow a device-specific nvmem cell
+      dt-bindings: net: Add Siflower SF19A2890 GMAC
+      net: stmmac: Add Siflower SF19A2890 glue
 
--- 
-2.43.0
+ .../bindings/net/ethernet-controller.yaml          |  11 +-
+ .../bindings/net/siflower,sf19a2890-gmac.yaml      | 119 +++++++++++++++
+ .../devicetree/bindings/net/snps,dwmac.yaml        |   1 +
+ MAINTAINERS                                        |   7 +
+ drivers/net/ethernet/stmicro/stmmac/Kconfig        |  12 ++
+ drivers/net/ethernet/stmicro/stmmac/Makefile       |   1 +
+ .../net/ethernet/stmicro/stmmac/dwmac-sf19a2890.c  | 167 +++++++++++++++++++++
+ 7 files changed, 315 insertions(+), 3 deletions(-)
+---
+base-commit: d35a725a7c96504f7deece4dfaa83bee6a98fe0e
+change-id: 20261102-sf19a2890-gmac-4fb4808f869c
+
+Best regards,
+--  
+Joseph Telaak <joseph@telaak.dev>
 
