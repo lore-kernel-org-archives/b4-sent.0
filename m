@@ -1,11 +1,11 @@
 From: Arina Kharlamova <arina.kharlamova@mbzuai.ac.ae>
-Date: Tue, 01 Dec 2026 23:13:00 +0400
-Subject: [PATCH net 1/3] net: natsemi: xtsonic: fix release of the register
- memory region
+Date: Tue, 01 Dec 2026 23:13:01 +0400
+Subject: [PATCH net 2/3] xirc2ps_cs: free the net device when
+ xirc2ps_config() fails
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261201-s2p-net2-v1-1-53345764a1dc@mbzuai.ac.ae>
+Message-Id: <20261201-s2p-net2-v1-2-53345764a1dc@mbzuai.ac.ae>
 References: <20261201-s2p-net2-v1-0-53345764a1dc@mbzuai.ac.ae>
 In-Reply-To: <20261201-s2p-net2-v1-0-53345764a1dc@mbzuai.ac.ae>
 To: Andrew Lunn <andrew+netdev@lunn.ch>, 
@@ -17,77 +17,58 @@ To: Andrew Lunn <andrew+netdev@lunn.ch>,
 Cc: netdev@vger.kernel.org, Max Filippov <jcmvbkbc@gmail.com>, 
  Arina Kharlamova <arina.kharlamova@mbzuai.ac.ae>
 X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1796152382; l=2351;
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1796152382; l=1616;
  i=arina.kharlamova@mbzuai.ac.ae; s=20261123; h=from:subject:message-id;
- bh=qYdk6K8lhEJQ7+AVXeepLtHfHoUe623m/UXRqs50muk=;
- b=DoWPjGySMmlF8obiuhTdrQjNHRluB87oEkhaz8DpDVyTavl9iu3AeJvCTgqkpRM0rVoeDRcNb
- sLsw/mCIp7QB2/SOE9UZhjCknqumh6Mn6QRdxV9Yh4P5SAyALBGKt1I
+ bh=RtsypteCnsJg1664KfPSUPagX/zc7u0ruTAjG3ZMrHY=;
+ b=1PhVt6AM4A0FDKBKdXiikXj9HAt6sUuyUQ6cmHzEGAFBOlgu+U9n9JcgXuQ7OE5WIfN8xmz3a
+ Lq/StT0m8nfDBQ5B/qu0K3Do+wj6nJyQ36ZcTgWEEyMf9QRcnsjQsdl
 X-Developer-Key: i=arina.kharlamova@mbzuai.ac.ae; a=ed25519;
  pk=DzQWwMpUtJvSDuzprqvRdbrC72n4Sq8dW6cq3NRt2Mk=
 X-Endpoint-Received: by B4 Relay for arina.kharlamova@mbzuai.ac.ae/20261123 with auth_id=1625
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-sonic_probe1() reserves the register area with request_mem_region(),
-but the error paths of sonic_probe1() and xtsonic_probe() and
-xtsonic_device_remove() release it with release_region(). That looks
-the range up in the I/O port resource tree, where it was never
-inserted, so __release_region() prints "Trying to free nonexistent
-resource" and the memory region stays reserved. The next probe of the
-device then fails with -EBUSY.
+xirc2ps_probe() allocates the net device with alloc_etherdev() and
+returns the result of xirc2ps_config(). When xirc2ps_config() fails,
+the net device is never freed. xirc2ps_detach() is the only caller of
+free_netdev() and the PCMCIA core does not call the remove callback
+after a failed probe.
 
-sonic_probe1() also returns -ENODEV without releasing the region when
-the silicon revision is not a known one.
+Free the net device in xirc2ps_probe() when xirc2ps_config() returns
+an error. The interrupt that was requested with the net device as
+dev_id is already gone at that point, because the config_error path
+calls xirc2ps_release() and pcmcia_disable_device() frees it.
 
-Use release_mem_region() in all three places and leave through the
-existing error label when the revision check fails.
-
-Fixes: 74f2a5f0ef64 ("xtensa: Add support for the Sonic Ethernet device for the XT2000 board.")
+Fixes: 15b99ac17295 ("[PATCH] pcmcia: add return value to _config() functions")
 Signed-off-by: Arina Kharlamova <arina.kharlamova@mbzuai.ac.ae>
 ---
- drivers/net/ethernet/natsemi/xtsonic.c | 9 +++++----
- 1 file changed, 5 insertions(+), 4 deletions(-)
+ drivers/net/ethernet/xircom/xirc2ps_cs.c | 7 ++++++-
+ 1 file changed, 6 insertions(+), 1 deletion(-)
 
-diff --git a/drivers/net/ethernet/natsemi/xtsonic.c b/drivers/net/ethernet/natsemi/xtsonic.c
-index ca229c688a71..d727bf3eae76 100644
---- a/drivers/net/ethernet/natsemi/xtsonic.c
-+++ b/drivers/net/ethernet/natsemi/xtsonic.c
-@@ -146,7 +146,8 @@ static int sonic_probe1(struct net_device *dev)
- 	if (known_revisions[i] == 0xffff) {
- 		pr_info("SONIC ethernet controller not found (0x%4x)\n",
- 			silicon_revision);
--		return -ENODEV;
-+		err = -ENODEV;
-+		goto out;
- 	}
+diff --git a/drivers/net/ethernet/xircom/xirc2ps_cs.c b/drivers/net/ethernet/xircom/xirc2ps_cs.c
+index 97e88886253f..4e57b7657d94 100644
+--- a/drivers/net/ethernet/xircom/xirc2ps_cs.c
++++ b/drivers/net/ethernet/xircom/xirc2ps_cs.c
+@@ -475,6 +475,7 @@ xirc2ps_probe(struct pcmcia_device *link)
+ {
+     struct net_device *dev;
+     struct local_info *local;
++    int err;
  
- 	/*
-@@ -187,7 +188,7 @@ static int sonic_probe1(struct net_device *dev)
+     dev_dbg(&link->dev, "attach()\n");
  
- 	return 0;
- out:
--	release_region(dev->base_addr, SONIC_MEM_SIZE);
-+	release_mem_region(dev->base_addr, SONIC_MEM_SIZE);
- 	return err;
- }
+@@ -496,7 +497,11 @@ xirc2ps_probe(struct pcmcia_device *link)
+     dev->watchdog_timeo = TX_TIMEOUT;
+     INIT_WORK(&local->tx_timeout_task, xirc2ps_tx_timeout_task);
  
-@@ -238,7 +239,7 @@ undo_probe1:
- 	dma_free_coherent(lp->device,
- 			  SIZEOF_SONIC_DESC * SONIC_BUS_SCALE(lp->dma_bitmode),
- 			  lp->descriptors, lp->descriptors_laddr);
--	release_region(dev->base_addr, SONIC_MEM_SIZE);
-+	release_mem_region(dev->base_addr, SONIC_MEM_SIZE);
- out:
- 	free_netdev(dev);
+-    return xirc2ps_config(link);
++    err = xirc2ps_config(link);
++    if (err)
++	free_netdev(dev);
++
++    return err;
+ } /* xirc2ps_attach */
  
-@@ -258,7 +259,7 @@ static void xtsonic_device_remove(struct platform_device *pdev)
- 	dma_free_coherent(lp->device,
- 			  SIZEOF_SONIC_DESC * SONIC_BUS_SCALE(lp->dma_bitmode),
- 			  lp->descriptors, lp->descriptors_laddr);
--	release_region (dev->base_addr, SONIC_MEM_SIZE);
-+	release_mem_region(dev->base_addr, SONIC_MEM_SIZE);
- 	free_netdev(dev);
- }
- 
+ static void
 
 -- 
 Git-157)
