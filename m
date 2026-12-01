@@ -1,1119 +1,133 @@
-From: Birk Skyum <birk.skyum@pm.me>
-Date: Tue, 01 Dec 2026 12:36:45 +0100
-Subject: [PATCH 2/2] arm64: dts: qcom: Add the ASUS ProArt PZ14 (HT7407NA)
+From: Ernest Borowski <ernest.borowski.git@proton.me>
+Subject: [PATCH v4 0/4] fstests: ntfs support and three buffered write
+ tests
+Date: Tue, 01 Dec 2026 13:18:31 +0100
+Message-Id: <20261201-ntfs-reproducers-v4-0-a4ba02e7444b@proton.me>
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261201-qcom-asus-proart-pz14-v1-2-84d98e88d8d2@pm.me>
-References: <20261201-qcom-asus-proart-pz14-v1-0-84d98e88d8d2@pm.me>
-In-Reply-To: <20261201-qcom-asus-proart-pz14-v1-0-84d98e88d8d2@pm.me>
-To: Bjorn Andersson <andersson@kernel.org>, 
- Konrad Dybcio <konradybcio@kernel.org>, Abel Vesa <abelvesa@kernel.org>, 
- Rob Herring <robh@kernel.org>, Krzysztof Kozlowski <krzk+dt@kernel.org>, 
- Conor Dooley <conor+dt@kernel.org>
-Cc: linux-arm-msm@vger.kernel.org, devicetree@vger.kernel.org, 
- linux-kernel@vger.kernel.org, Birk Skyum <birk.skyum@pm.me>
-X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1796125004; l=26067;
- i=birk.skyum@pm.me; s=20261201; h=from:subject:message-id;
- bh=rGU0/jNZIy5ZXxsN8JGTyWWRSxjER3Vm8B5/fVuPoQo=;
- b=yDnxTjGn/2yN6ivDha8T5BJs67NI3Ws2ZOlUdjx16f+5zaq/8h7WPGPzTOhNRkQ1YAVUxMbQs
- 61rjFLiHdchD0W0Of6covZl2H8cwrfRmyELpvGvmr1NFhFg53yzjBVg
-X-Developer-Key: i=birk.skyum@pm.me; a=ed25519;
- pk=larBsKApouuUWo4r/sm8B5rrJR9lnlpxuR0Cc29nYu8=
-X-Endpoint-Received: by B4 Relay for birk.skyum@pm.me/20261201 with auth_id=1710
+X-B4-Tracking: v=1; b=H4sIAAAAAAAC/33NQQ6CMBAF0KuQrq3ptFKKK+9hXJR2kJpYSAtEQ
+ 7i7BTfEEJc/8/+biUQMDiM5ZxMJOLroWp/C6ZAR02h/R+psyoQzLgF4Tn1fRxqwC60dDIZILUO
+ oGJRMgiZp1gWs3Wslr7dvjkP1QNMvztJoXOzb8F5/jrD0/vAjUEaZMbLIhbCKiUu69a0/PpEs/
+ Mi3gNwBeAIKm9c611KpqvwFxAYQbAcQCQAwAKCtrEBtgXmeP2Qpk8REAQAA
+X-Change-ID: 20261125-ntfs-reproducers-d0e1b019061a
+To: fstests@vger.kernel.org, Zorro Lang <zlang@kernel.org>
+Cc: ntfs@lists.linux.dev, Namjae Jeon <linkinjeon@kernel.org>, 
+ Hyunchul Lee <hyc.lee@gmail.com>, Zhan Xusheng <zhanxusheng1024@gmail.com>, 
+ Baolin Liu <liubaolin@kylinos.cn>, 
+ Ernest Borowski <ernest.borowski.git@proton.me>
+X-Mailer: b4 0.15.2
+X-Developer-Signature: v=1; a=openpgp-sha256; l=5152;
+ i=ernest.borowski.git@proton.me; s=default; h=from:subject:message-id;
+ bh=Y8HpuVVe2j4Uj89byEmoB2ltKqM7e/YdbOlcHVrkQd8=;
+ b=owGbwMvMwCVWzJ65uCpJ5D/jabUkhmy+3eL+fG1iRVmi+5LMHR9KSrdOf19W/MPo/HX7IFHN/
+ W4PVRd1lLIwiHExyIopsnT8vxHiE/Lt07I4rT6YOaxMIEMYuDgFYCJp4owMLS/a58tOWX8mk/dJ
+ q3hWjw5LTUtibsnirbteCZ9yXCkwi+E3C4NA+d59H9b/T930SF23+vK7Xztlds83CBO9Hfbr+j1
+ 1FgA=
+X-Developer-Key: i=ernest.borowski.git@proton.me; a=openpgp;
+ fpr=88FFD8544C54F6F2A65E2A8E730769A37A6214FF
+X-Endpoint-Received: by B4 Relay for ernest.borowski.git@proton.me/default with auth_id=1589
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-The ProArt PZ14 (HT7407NA) is a 14 inch OLED tablet on the Snapdragon X2
-Elite X2E-88-100, with a keyboard cover on a connector at its lower
-edge. Its board is close to the Zenbook A14 (UX3407NA): the PEP power
-tables of the two DSDTs are the same apart from the Zenbook's keyboard
-I2C bus and one touchscreen pin state, so the tree starts from
-glymur-asus-zenbook-a14-ux3407na.dts.
+This series lets fstests run on the ntfs driver in fs/ntfs and adds three
+generic tests for buffered write bugs found in it.
 
-What differs, from this machine's DSDT and the devices Windows
-enumerates on it:
+Patch 1 adds FSTYP=ntfs for the kernel driver. Volumes are made with
+mkfs.ntfs and checked with fsck.ntfs from ntfsprogs-plus [1]. Mounts pass
+-i, so that mount(8) always uses the kernel driver.
 
-- No keyboard, touchpad or keyboard LEDs on I2C or GPIO. The keyboard
-  cover is a USB device (0b05:1cd9) on the high-speed only controller,
-  so usb_hs is on as a host. The controller's device owns TLMM 9 as an
-  output, the reset of the USB 2.0 repeater on the reference board. The
-  repeater's I2C address is not in the DSDT, so it is not described,
-  its reset is held released and its 3.3 V rail stays on.
-- No HDMI port, the third USB controller is off, and Windows does not
-  enumerate the multiport controller. So the HDMI bridge, usb_2's PHY,
-  mdss_dp2, usb_mp and its two repeaters are gone.
-- The touchscreen is a FocalTech FTCS1000 at 0x10 on the same bus and
-  interrupt (TLMM 51). Its reset, TLMM 48, is driven high while the
-  device is on.
-- PCIe 5 is populated, with a Realtek RTS5264 SD Express card reader
-  (10ec:5264). Reset, clock request and wake are TLMM 152, 153 and 154,
-  and the PHY runs from L2F_E0 and L4H_E0.
-- The Wi-Fi and Bluetooth card is a FastConnect C7700 (QCC2072,
-  17cb:1112, subsystem 105b:e14f), the card of the Zenbook A16
-  (UX3607OA). It is powered the way that board's tree does it.
-- The panel is a BOE NB140B9M-T03, which panel-edp identifies by its
-  EDID.
-- The ADSP and CDSP firmware are this model's, under
-  qcom/glymur/ASUSTeK/HT7407NA/.
+Patches 2-4 add the tests. Each names its fix with _fixed_by_fs_commit.
+None of the fixes is in mainline yet:
 
-The lid sensor (TLMM 92), the embedded controller's HID device (0x17 on
-i2c10, TLMM 43), the NVMe and Wi-Fi ports and the two USB Type-C ports
-are where the Zenbook A14 has them. The interrupts were mapped back
-from the GPIO controller's wake interrupt list through the PDC ranges.
+- generic/816 checks the size after a buffered write runs out of space.
+  Fixed by "ntfs: trim the sizes after a short write" from Zhan Xusheng,
+  now in ntfs-next [2].
+- generic/817 runs fallocate, punch hole, collapse and insert range after
+  a buffered write that faulted. Fixed by patches 7 and 8 of the ntfs
+  delalloc series [3], at v3 and still under review.
+- generic/818 makes a short copy into a hole over freed blocks and checks
+  that no old data shows. Fixed by patch 10 of the same series.
 
-The tablet has two speakers and two digital microphones like the
-Zenbook A14, so the sound card keeps that machine's name and loads its
-topology.
+The tests need only xfs_io and one small helper, src/pwrite-short-copy.c.
+I ran them on ntfs-next at cluster sizes 512, 4096 and 65536, and with
+4096 byte sectors and clusters. On ntfs-next, which now has Zhan's fix,
+816 passes and 817 and 818 fail. With the delalloc series v3 on top all
+three pass. On XFS and ext4 (mounted with buffered_iomap), with 1k and 4k
+blocks, all three pass.
 
-Not described: the volume buttons (PMIC lines the DSDT names by an
-index that is not mapped yet), the embedded controller at 0x76 on i2c9,
-the two cameras and the sensors behind the ADSP.
+[1] https://github.com/ntfsprogs-plus/ntfsprogs-plus
+[2] https://lore.kernel.org/r/20261127031053.3695758-1-zhanxusheng1024@gmail.com
+[3] https://lore.kernel.org/r/20261130-b4-ntfs-delalloc-fixes-v3-0-874d34a6f1fe@proton.me
 
-Nothing here has run on the tablet yet.
-
-Signed-off-by: Birk Skyum <birk.skyum@pm.me>
 ---
- arch/arm64/boot/dts/qcom/Makefile                  |    1 +
- .../dts/qcom/glymur-asus-proart-pz14-ht7407na.dts  | 1017 ++++++++++++++++++++
- 2 files changed, 1018 insertions(+)
+Changes in v4:
+- generic/817: write the last byte of each file before the failing
+  write. With Zhan's fix in ntfs-next, a failed write that moves the
+  initialized size is rolled back by zeroing its range, and 817 then
+  passed without the delalloc fixes.
+- Rewrite the commit messages in short paragraphs (Christoph)
+- Write the copyright lines in the fstests format, without the e-mail
+  address (Christoph)
+- Wrap the lines over 80 columns in common/rc, generic/816 and
+  generic/818, which changes nothing in what they do.
+- patch 4: add Baolin's Reviewed-by, given for all of v3
+- patches 3 and 4 and the cover: link to v3 of the ntfs delalloc
+  series. Zhan's fix for generic/816 is in ntfs-next now.
+- Link to v3: https://patch.msgid.link/20261130-ntfs-reproducers-v3-0-11c111ad6b18@proton.me
 
-diff --git a/arch/arm64/boot/dts/qcom/Makefile b/arch/arm64/boot/dts/qcom/Makefile
-index 193108793..1e82724c7 100644
---- a/arch/arm64/boot/dts/qcom/Makefile
-+++ b/arch/arm64/boot/dts/qcom/Makefile
-@@ -19,6 +19,7 @@ dtb-$(CONFIG_ARCH_QCOM)	+= eliza-cqs-evk-ufs.dtb
- dtb-$(CONFIG_ARCH_QCOM)	+= eliza-mtp.dtb
- dtb-$(CONFIG_ARCH_QCOM)	+= eliza-nothing-froggerpro.dtb
- dtb-$(CONFIG_ARCH_QCOM)	+= glymur-asus-ascent-qn10.dtb
-+dtb-$(CONFIG_ARCH_QCOM)	+= glymur-asus-proart-pz14-ht7407na.dtb
- dtb-$(CONFIG_ARCH_QCOM)	+= glymur-asus-zenbook-a14-ux3407na.dtb
- dtb-$(CONFIG_ARCH_QCOM)	+= glymur-asus-zenbook-a16-ux3607oa.dtb
- dtb-$(CONFIG_ARCH_QCOM)	+= glymur-crd.dtb
-diff --git a/arch/arm64/boot/dts/qcom/glymur-asus-proart-pz14-ht7407na.dts b/arch/arm64/boot/dts/qcom/glymur-asus-proart-pz14-ht7407na.dts
-new file mode 100644
-index 000000000..f7bbc0fb9
---- /dev/null
-+++ b/arch/arm64/boot/dts/qcom/glymur-asus-proart-pz14-ht7407na.dts
-@@ -0,0 +1,1017 @@
-+// SPDX-License-Identifier: BSD-3-Clause
-+/*
-+ * Copyright (c) Qualcomm Technologies, Inc. and/or its subsidiaries.
-+ * Copyright (c) 2026, Birk Skyum <birk.skyum@pm.me>
-+ */
-+/dts-v1/;
-+
-+#include "glymur.dtsi"
-+
-+#include "pmcx0102.dtsi"
-+#include "pmh0101.dtsi"
-+#include "pmh0110-glymur.dtsi"
-+#include "pmh0104-glymur.dtsi"
-+#include "pmk8850.dtsi"
-+#include "smb2370.dtsi"
-+
-+#include <dt-bindings/input/gpio-keys.h>
-+#include <dt-bindings/input/input.h>
-+#include <dt-bindings/pinctrl/qcom,pmic-gpio.h>
-+
-+/ {
-+	compatible = "asus,proart-pz14-ht7407na", "qcom,glymur";
-+	model = "ASUS ProArt PZ14 (HT7407NA)";
-+
-+	aliases {
-+		i2c8 = &i2c8;
-+		i2c10 = &i2c10;
-+		serial0 = &uart14;
-+	};
-+
-+	clocks {
-+		sleep_clk: sleep-clk {
-+			compatible = "fixed-clock";
-+			clock-frequency = <32000>;
-+			#clock-cells = <0>;
-+		};
-+
-+		xo_board: xo-board {
-+			compatible = "fixed-clock";
-+			clock-frequency = <38400000>;
-+			#clock-cells = <0>;
-+		};
-+	};
-+
-+	gpio-keys {
-+		compatible = "gpio-keys";
-+
-+		pinctrl-0 = <&hall_int_n_default>;
-+		pinctrl-names = "default";
-+
-+		switch-lid {
-+			label = "lid";
-+			gpios = <&tlmm 92 GPIO_ACTIVE_LOW>;
-+			linux,input-type = <EV_SW>;
-+			linux,code = <SW_LID>;
-+			wakeup-source;
-+			wakeup-event-action = <EV_ACT_DEASSERTED>;
-+		};
-+	};
-+
-+	pmic-glink {
-+		compatible = "qcom,glymur-pmic-glink",
-+			     "qcom,pmic-glink";
-+		#address-cells = <1>;
-+		#size-cells = <0>;
-+
-+		connector@0 {
-+			compatible = "usb-c-connector";
-+			reg = <0>;
-+			power-role = "dual";
-+			data-role = "dual";
-+
-+			ports {
-+				#address-cells = <1>;
-+				#size-cells = <0>;
-+
-+				port@0 {
-+					reg = <0>;
-+
-+					pmic_glink_hs_in: endpoint {
-+						remote-endpoint = <&usb_0_dwc3_hs>;
-+					};
-+				};
-+
-+				port@1 {
-+					reg = <1>;
-+
-+					pmic_glink_ss_in: endpoint {
-+						remote-endpoint = <&usb_0_qmpphy_out>;
-+					};
-+				};
-+			};
-+		};
-+
-+		connector@1 {
-+			compatible = "usb-c-connector";
-+			reg = <1>;
-+			power-role = "dual";
-+			data-role = "dual";
-+
-+			ports {
-+				#address-cells = <1>;
-+				#size-cells = <0>;
-+
-+				port@0 {
-+					reg = <0>;
-+
-+					pmic_glink_hs_in1: endpoint {
-+						remote-endpoint = <&usb_1_dwc3_hs>;
-+					};
-+				};
-+
-+				port@1 {
-+					reg = <1>;
-+
-+					pmic_glink_ss_in1: endpoint {
-+						remote-endpoint = <&usb_1_qmpphy_out>;
-+					};
-+				};
-+			};
-+		};
-+	};
-+
-+	vreg_edp: regulator-edp {
-+		compatible = "regulator-fixed";
-+
-+		regulator-name = "VREG_EDP_3P3";
-+		regulator-min-microvolt = <3300000>;
-+		regulator-max-microvolt = <3300000>;
-+
-+		gpio = <&tlmm 70 GPIO_ACTIVE_HIGH>;
-+		enable-active-high;
-+
-+		pinctrl-0 = <&edp_pwr_en>;
-+		pinctrl-names = "default";
-+
-+		regulator-boot-on;
-+	};
-+
-+	vreg_misc_3p3: regulator-misc-3p3 {
-+		compatible = "regulator-fixed";
-+
-+		regulator-name = "VREG_MISC_3P3";
-+		regulator-min-microvolt = <3300000>;
-+		regulator-max-microvolt = <3300000>;
-+
-+		gpio = <&pmh0110_f_e0_gpios 6 GPIO_ACTIVE_HIGH>;
-+		enable-active-high;
-+
-+		pinctrl-0 = <&misc_3p3_reg_en>;
-+		pinctrl-names = "default";
-+
-+		regulator-always-on;
-+		regulator-boot-on;
-+	};
-+
-+	vreg_nvme: regulator-nvme {
-+		compatible = "regulator-fixed";
-+
-+		regulator-name = "VREG_NVME_3P3";
-+		regulator-min-microvolt = <3300000>;
-+		regulator-max-microvolt = <3300000>;
-+
-+		gpio = <&pmh0101_gpios 14 GPIO_ACTIVE_HIGH>;
-+		enable-active-high;
-+
-+		pinctrl-0 = <&nvme_reg_en>;
-+		pinctrl-names = "default";
-+
-+		regulator-boot-on;
-+	};
-+
-+	vreg_wcn_3p3: regulator-wcn-3p3 {
-+		compatible = "regulator-fixed";
-+
-+		regulator-name = "VREG_WCN_3P3";
-+		regulator-min-microvolt = <3300000>;
-+		regulator-max-microvolt = <3300000>;
-+
-+		gpio = <&tlmm 94 GPIO_ACTIVE_HIGH>;
-+		enable-active-high;
-+
-+		pinctrl-0 = <&wcn_sw_en>;
-+		pinctrl-names = "default";
-+
-+		/*
-+		 * The power sequencer only holds this rail while it runs, so
-+		 * without this the card loses power once unused regulators
-+		 * are switched off.
-+		 */
-+		regulator-always-on;
-+		regulator-boot-on;
-+	};
-+
-+	/* Stands for the card's own regulator, fed from its 3.3 V rail */
-+	vreg_wcn_0p95: regulator-wcn-0p95 {
-+		compatible = "regulator-fixed";
-+
-+		regulator-name = "VREG_WCN_0P95";
-+		regulator-min-microvolt = <950000>;
-+		regulator-max-microvolt = <950000>;
-+
-+		regulator-always-on;
-+
-+		vin-supply = <&vreg_wcn_3p3>;
-+	};
-+
-+	reserved-memory {
-+		linux,cma {
-+			compatible = "shared-dma-pool";
-+			size = <0x0 0x10000000>;
-+			reusable;
-+			linux,cma-default;
-+		};
-+	};
-+
-+	sound {
-+		compatible = "qcom,glymur-sndcard";
-+		/*
-+		 * Two WSA8845 speakers and two digital microphones, the same
-+		 * layout as the Zenbook A14 (UX3407NA), whose topology this
-+		 * name loads.
-+		 */
-+		model = "GLYMUR-ASUS-Zenbook-A14-UX3407NA";
-+
-+		audio-routing = "SpkrLeft IN", "WSA WSA_SPK1 OUT",
-+				"SpkrRight IN", "WSA WSA_SPK2 OUT",
-+				"VA DMIC0", "vdd-micb",
-+				"VA DMIC1", "vdd-micb";
-+
-+		va-dai-link {
-+			link-name = "VA Capture";
-+
-+			codec {
-+				sound-dai = <&lpass_vamacro 0>;
-+			};
-+
-+			cpu {
-+				sound-dai = <&q6apmbedai VA_CODEC_DMA_TX_0>;
-+			};
-+
-+			platform {
-+				sound-dai = <&q6apm>;
-+			};
-+		};
-+
-+		wsa-dai-link {
-+			link-name = "WSA Playback";
-+
-+			codec {
-+				sound-dai = <&left_speaker>, <&right_speaker>,
-+					    <&swr0 0>, <&lpass_wsamacro 0>;
-+			};
-+
-+			cpu {
-+				sound-dai = <&q6apmbedai WSA_CODEC_DMA_RX_0>;
-+			};
-+
-+			platform {
-+				sound-dai = <&q6apm>;
-+			};
-+		};
-+	};
-+
-+	/* Qualcomm FastConnect C7700 (QCC2072, NCM820A), Wi-Fi on PCIe and Bluetooth on UART */
-+	wcn7850-pmu {
-+		compatible = "qcom,wcn7850-pmu";
-+
-+		vdd-supply = <&vreg_wcn_0p95>;
-+		vddio-supply = <&vreg_l15b0>;
-+		vddaon-supply = <&vreg_l15b0>;
-+		vdddig-supply = <&vreg_l15b0>;
-+		vddrfa1p2-supply = <&vreg_l15b0>;
-+		vddrfa1p8-supply = <&vreg_l15b0>;
-+
-+		wlan-enable-gpios = <&tlmm 117 GPIO_ACTIVE_HIGH>;
-+		bt-enable-gpios = <&tlmm 116 GPIO_ACTIVE_HIGH>;
-+
-+		pinctrl-0 = <&wcn_wlan_bt_en>;
-+		pinctrl-names = "default";
-+
-+		regulators {
-+			vreg_pmu_rfa_cmn: ldo0 {
-+				regulator-name = "vreg_pmu_rfa_cmn";
-+			};
-+
-+			vreg_pmu_aon_0p59: ldo1 {
-+				regulator-name = "vreg_pmu_aon_0p59";
-+			};
-+
-+			vreg_pmu_wlcx_0p8: ldo2 {
-+				regulator-name = "vreg_pmu_wlcx_0p8";
-+			};
-+
-+			vreg_pmu_wlmx_0p85: ldo3 {
-+				regulator-name = "vreg_pmu_wlmx_0p85";
-+			};
-+
-+			vreg_pmu_btcmx_0p85: ldo4 {
-+				regulator-name = "vreg_pmu_btcmx_0p85";
-+			};
-+
-+			vreg_pmu_rfa_0p8: ldo5 {
-+				regulator-name = "vreg_pmu_rfa_0p8";
-+			};
-+
-+			vreg_pmu_rfa_1p2: ldo6 {
-+				regulator-name = "vreg_pmu_rfa_1p2";
-+			};
-+
-+			vreg_pmu_rfa_1p8: ldo7 {
-+				regulator-name = "vreg_pmu_rfa_1p8";
-+			};
-+
-+			vreg_pmu_pcie_0p9: ldo8 {
-+				regulator-name = "vreg_pmu_pcie_0p9";
-+			};
-+
-+			vreg_pmu_pcie_1p8: ldo9 {
-+				regulator-name = "vreg_pmu_pcie_1p8";
-+			};
-+		};
-+	};
-+};
-+
-+&apps_rsc {
-+	regulators-0 {
-+		compatible = "qcom,pmh0101-rpmh-regulators";
-+		qcom,pmic-id = "B_E0";
-+
-+		vreg_l1b0: ldo1 {
-+			regulator-name = "vreg_l1b0";
-+			regulator-min-microvolt = <1800000>;
-+			regulator-max-microvolt = <1800000>;
-+			regulator-initial-mode = <RPMH_REGULATOR_MODE_HPM>;
-+		};
-+
-+		vreg_l7b0: ldo7 {
-+			regulator-name = "vreg_l7b0";
-+			regulator-min-microvolt = <3072000>;
-+			regulator-max-microvolt = <3072000>;
-+			regulator-initial-mode = <RPMH_REGULATOR_MODE_HPM>;
-+		};
-+
-+		vreg_l8b0: ldo8 {
-+			regulator-name = "vreg_l8b0";
-+			regulator-min-microvolt = <3304000>;
-+			regulator-max-microvolt = <3304000>;
-+			regulator-initial-mode = <RPMH_REGULATOR_MODE_HPM>;
-+			/*
-+			 * Feeds the USB 2.0 repeater of the keyboard connector
-+			 * and the display, neither of which is described.
-+			 */
-+			regulator-always-on;
-+		};
-+
-+		vreg_l15b0: ldo15 {
-+			regulator-name = "vreg_l15b0";
-+			regulator-min-microvolt = <1800000>;
-+			regulator-max-microvolt = <1800000>;
-+			regulator-initial-mode = <RPMH_REGULATOR_MODE_HPM>;
-+			/* Provides reference voltage for many undescribed components */
-+			regulator-always-on;
-+		};
-+
-+		vreg_l18b0: ldo18 {
-+			regulator-name = "vreg_l18b0";
-+			regulator-min-microvolt = <1200000>;
-+			regulator-max-microvolt = <1200000>;
-+			regulator-initial-mode = <RPMH_REGULATOR_MODE_HPM>;
-+
-+			/*
-+			 * This is also reference voltage for &pcie3b wake and
-+			 * reset signals.
-+			 */
-+			regulator-always-on;
-+		};
-+	};
-+
-+	regulators-1 {
-+		compatible = "qcom,pmcx0102-rpmh-regulators";
-+		qcom,pmic-id = "C_E1";
-+
-+		vreg_l1c1: ldo1 {
-+			regulator-name = "vreg_l1c1";
-+			regulator-min-microvolt = <912000>;
-+			regulator-max-microvolt = <912000>;
-+			regulator-initial-mode = <RPMH_REGULATOR_MODE_HPM>;
-+		};
-+
-+		vreg_l2c1: ldo2 {
-+			regulator-name = "vreg_l2c1";
-+			regulator-min-microvolt = <1200000>;
-+			regulator-max-microvolt = <1200000>;
-+			regulator-initial-mode = <RPMH_REGULATOR_MODE_HPM>;
-+		};
-+
-+		vreg_l3c1: ldo3 {
-+			regulator-name = "vreg_l3c1";
-+			regulator-min-microvolt = <936000>;
-+			regulator-max-microvolt = <936000>;
-+			regulator-initial-mode = <RPMH_REGULATOR_MODE_HPM>;
-+		};
-+
-+		vreg_l4c1: ldo4 {
-+			regulator-name = "vreg_l4c1";
-+			regulator-min-microvolt = <912000>;
-+			regulator-max-microvolt = <912000>;
-+			regulator-initial-mode = <RPMH_REGULATOR_MODE_HPM>;
-+		};
-+	};
-+
-+	regulators-2 {
-+		compatible = "qcom,pmh0110-rpmh-regulators";
-+		qcom,pmic-id = "F_E0";
-+
-+		vreg_l2f0: ldo2 {
-+			regulator-name = "vreg_l2f0";
-+			regulator-min-microvolt = <936000>;
-+			regulator-max-microvolt = <936000>;
-+			regulator-initial-mode = <RPMH_REGULATOR_MODE_HPM>;
-+		};
-+
-+		vreg_l3f0: ldo3 {
-+			regulator-name = "vreg_l3f0";
-+			regulator-min-microvolt = <912000>;
-+			regulator-max-microvolt = <912000>;
-+			regulator-initial-mode = <RPMH_REGULATOR_MODE_HPM>;
-+		};
-+	};
-+
-+	regulators-3 {
-+		compatible = "qcom,pmh0110-rpmh-regulators";
-+		qcom,pmic-id = "F_E1";
-+
-+		vreg_l1f1: ldo1 {
-+			regulator-name = "vreg_l1f1";
-+			regulator-min-microvolt = <904000>;
-+			regulator-max-microvolt = <904000>;
-+			regulator-initial-mode = <RPMH_REGULATOR_MODE_HPM>;
-+		};
-+
-+		vreg_l2f1: ldo2 {
-+			regulator-name = "vreg_l2f1";
-+			regulator-min-microvolt = <880000>;
-+			regulator-max-microvolt = <880000>;
-+			regulator-initial-mode = <RPMH_REGULATOR_MODE_HPM>;
-+		};
-+
-+		vreg_l4f1: ldo4 {
-+			regulator-name = "vreg_l4f1";
-+			regulator-min-microvolt = <1200000>;
-+			regulator-max-microvolt = <1200000>;
-+			regulator-initial-mode = <RPMH_REGULATOR_MODE_HPM>;
-+		};
-+	};
-+
-+	regulators-4 {
-+		compatible = "qcom,pmh0110-rpmh-regulators";
-+		qcom,pmic-id = "H_E0";
-+
-+		vreg_l1h0: ldo1 {
-+			regulator-name = "vreg_l1h0";
-+			regulator-min-microvolt = <936000>;
-+			regulator-max-microvolt = <936000>;
-+			regulator-initial-mode = <RPMH_REGULATOR_MODE_HPM>;
-+		};
-+
-+		vreg_l2h0: ldo2 {
-+			regulator-name = "vreg_l2h0";
-+			regulator-min-microvolt = <880000>;
-+			regulator-max-microvolt = <880000>;
-+			regulator-initial-mode = <RPMH_REGULATOR_MODE_HPM>;
-+		};
-+
-+		vreg_l4h0: ldo4 {
-+			regulator-name = "vreg_l4h0";
-+			regulator-min-microvolt = <1200000>;
-+			regulator-max-microvolt = <1200000>;
-+			regulator-initial-mode = <RPMH_REGULATOR_MODE_HPM>;
-+		};
-+	};
-+};
-+
-+&gpu {
-+	status = "okay";
-+};
-+
-+&gmu {
-+	status = "okay";
-+};
-+
-+&i2c8 {
-+	clock-frequency = <400000>;
-+
-+	status = "okay";
-+
-+	/* FocalTech FTCS1000 */
-+	touchscreen@10 {
-+		compatible = "hid-over-i2c";
-+		reg = <0x10>;
-+
-+		hid-descr-addr = <0x1>;
-+		interrupts-extended = <&tlmm 51 IRQ_TYPE_LEVEL_LOW>;
-+
-+		pinctrl-0 = <&ts_default>;
-+		pinctrl-names = "default";
-+
-+		wakeup-source;
-+	};
-+};
-+
-+&i2c10 {
-+	clock-frequency = <400000>;
-+
-+	status = "okay";
-+
-+	/* The embedded controller's HID device for the tablet's keys */
-+	hid@17 {
-+		compatible = "hid-over-i2c";
-+		reg = <0x17>;
-+		interrupts-extended = <&tlmm 43 IRQ_TYPE_LEVEL_LOW>;
-+		hid-descr-addr = <0x1>;
-+		wakeup-source;
-+
-+		pinctrl-0 = <&hid_app_default>;
-+		pinctrl-names = "default";
-+	};
-+};
-+
-+&lpass_vamacro {
-+	vdd-micb-supply = <&vreg_l1b0>;
-+
-+	pinctrl-0 = <&dmic01_default>;
-+	pinctrl-names = "default";
-+
-+	qcom,dmic-sample-rate = <2400000>;
-+};
-+
-+&mdss {
-+	status = "okay";
-+};
-+
-+&mdss_dp0 {
-+	status = "okay";
-+};
-+
-+&mdss_dp0_out {
-+	link-frequencies = /bits/ 64 <1620000000 2700000000 5400000000 8100000000>;
-+};
-+
-+&mdss_dp1 {
-+	status = "okay";
-+};
-+
-+&mdss_dp1_out {
-+	link-frequencies = /bits/ 64 <1620000000 2700000000 5400000000 8100000000>;
-+};
-+
-+&mdss_dp3 {
-+	/delete-property/ #sound-dai-cells;
-+
-+	pinctrl-0 = <&edp0_hpd_default>;
-+	pinctrl-names = "default";
-+
-+	status = "okay";
-+
-+	aux-bus {
-+		panel {
-+			/* BOE NB140B9M-T03, 2880x1800 OLED at 144 Hz */
-+			compatible = "edp-panel";
-+			enable-gpios = <&tlmm 18 GPIO_ACTIVE_HIGH>;
-+			power-supply = <&vreg_edp>;
-+
-+			pinctrl-0 = <&edp_bl_en>;
-+			pinctrl-names = "default";
-+
-+			port {
-+				edp_panel_in: endpoint {
-+					remote-endpoint = <&mdss_dp3_out>;
-+				};
-+			};
-+		};
-+	};
-+};
-+
-+&mdss_dp3_out {
-+	data-lanes = <0 1 2 3>;
-+	link-frequencies = /bits/ 64 <1620000000 2700000000 5400000000 8100000000>;
-+
-+	remote-endpoint = <&edp_panel_in>;
-+};
-+
-+&mdss_dp3_phy {
-+	vdda-phy-supply = <&vreg_l2f1>;
-+	vdda-pll-supply = <&vreg_l4f1>;
-+
-+	status = "okay";
-+};
-+
-+&pcie3_phy {
-+	vdda-phy-supply = <&vreg_l3c1>;
-+	vdda-pll-supply = <&vreg_l2c1>;
-+
-+	vdda-refgen0p9-supply = <&vreg_l1c1>;
-+	vdda-refgen1p2-supply = <&vreg_l4f1>;
-+
-+	status = "okay";
-+};
-+
-+&pcie3b {
-+	vddpe-3v3-supply = <&vreg_nvme>;
-+
-+	pinctrl-0 = <&pcie3b_default>;
-+	pinctrl-names = "default";
-+
-+	status = "okay";
-+};
-+
-+&pcie3b_port0 {
-+	reset-gpios = <&tlmm 155 GPIO_ACTIVE_LOW>;
-+	wake-gpios = <&tlmm 157 GPIO_ACTIVE_LOW>;
-+};
-+
-+&pcie4 {
-+	pinctrl-0 = <&pcie4_default>;
-+	pinctrl-names = "default";
-+
-+	status = "okay";
-+};
-+
-+&pcie4_phy {
-+	vdda-phy-supply = <&vreg_l1c1>;
-+	vdda-pll-supply = <&vreg_l4f1>;
-+
-+	status = "okay";
-+};
-+
-+&pcie4_port0 {
-+	reset-gpios = <&tlmm 146 GPIO_ACTIVE_LOW>;
-+	wake-gpios = <&tlmm 148 GPIO_ACTIVE_LOW>;
-+
-+	wifi@0 {
-+		compatible = "pci17cb,1112";
-+		reg = <0x10000 0 0 0 0>;
-+
-+		vddaon-supply = <&vreg_pmu_aon_0p59>;
-+		vddwlcx-supply = <&vreg_pmu_wlcx_0p8>;
-+		vddwlmx-supply = <&vreg_pmu_wlmx_0p85>;
-+		vddrfacmn-supply = <&vreg_pmu_rfa_cmn>;
-+		vddrfa0p8-supply = <&vreg_pmu_rfa_0p8>;
-+		vddrfa1p2-supply = <&vreg_pmu_rfa_1p2>;
-+		vddrfa1p8-supply = <&vreg_pmu_rfa_1p8>;
-+		vddpcie0p9-supply = <&vreg_pmu_pcie_0p9>;
-+		vddpcie1p8-supply = <&vreg_pmu_pcie_1p8>;
-+	};
-+};
-+
-+/* Realtek RTS5264 SD Express card reader */
-+&pcie5 {
-+	pinctrl-0 = <&pcie5_default>;
-+	pinctrl-names = "default";
-+
-+	status = "okay";
-+};
-+
-+&pcie5_phy {
-+	vdda-phy-supply = <&vreg_l2f0>;
-+	vdda-pll-supply = <&vreg_l4h0>;
-+
-+	status = "okay";
-+};
-+
-+&pcie5_port0 {
-+	reset-gpios = <&tlmm 152 GPIO_ACTIVE_LOW>;
-+	wake-gpios = <&tlmm 154 GPIO_ACTIVE_LOW>;
-+};
-+
-+&pmh0101_gpios {
-+	nvme_reg_en: nvme-reg-en-state {
-+		pins = "gpio14";
-+		function = "normal";
-+		bias-disable;
-+	};
-+};
-+
-+&pmh0110_f_e0_gpios {
-+	misc_3p3_reg_en: misc-3p3-reg-en-state {
-+		pins = "gpio6";
-+		function = "normal";
-+		bias-disable;
-+		input-disable;
-+		output-enable;
-+		drive-push-pull;
-+		power-source = <1>; /* 1.8 V */
-+		qcom,drive-strength = <PMIC_GPIO_STRENGTH_LOW>;
-+	};
-+};
-+
-+&pmk8850_rtc {
-+	qcom,no-alarm;
-+};
-+
-+&remoteproc_adsp {
-+	firmware-name = "qcom/glymur/ASUSTeK/HT7407NA/qcadsp8480.mbn",
-+			"qcom/glymur/ASUSTeK/HT7407NA/adsp_dtbs.elf";
-+
-+	status = "okay";
-+};
-+
-+&remoteproc_cdsp {
-+	firmware-name = "qcom/glymur/ASUSTeK/HT7407NA/qccdsp8480.mbn",
-+			"qcom/glymur/ASUSTeK/HT7407NA/cdsp_dtbs.elf";
-+
-+	status = "okay";
-+};
-+
-+&remoteproc_soccp {
-+	status = "okay";
-+};
-+
-+&smb2370_j_e2_eusb2_repeater {
-+	vdd18-supply = <&vreg_l15b0>;
-+	vdd3-supply = <&vreg_l7b0>;
-+};
-+
-+&smb2370_k_e2_eusb2_repeater {
-+	vdd18-supply = <&vreg_l15b0>;
-+	vdd3-supply = <&vreg_l7b0>;
-+};
-+
-+&swr0 {
-+	status = "okay";
-+
-+	/* WSA8845, left */
-+	left_speaker: speaker@0,0 {
-+		compatible = "sdw20217020400";
-+		reg = <0 0>;
-+		reset-gpios = <&lpass_tlmm 12 GPIO_ACTIVE_LOW>;
-+		#sound-dai-cells = <0>;
-+		sound-name-prefix = "SpkrLeft";
-+		vdd-1p8-supply = <&vreg_l15b0>;
-+		vdd-io-supply = <&vreg_l18b0>;
-+		qcom,port-mapping = <1 2 3 7 12 14>;
-+	};
-+
-+	/* WSA8845, right */
-+	right_speaker: speaker@0,1 {
-+		compatible = "sdw20217020400";
-+		reg = <0 1>;
-+		reset-gpios = <&lpass_tlmm 12 GPIO_ACTIVE_LOW>;
-+		#sound-dai-cells = <0>;
-+		sound-name-prefix = "SpkrRight";
-+		vdd-1p8-supply = <&vreg_l15b0>;
-+		vdd-io-supply = <&vreg_l18b0>;
-+		qcom,port-mapping = <4 5 6 7 13 15>;
-+	};
-+};
-+
-+&tcsr {
-+	vdda-qrefrpt0-0p9-supply = <&vreg_l2f1>;
-+	vdda-qrefrpt1-0p9-supply = <&vreg_l2f1>;
-+	vdda-qrefrpt2-0p9-supply = <&vreg_l2f1>;
-+	vdda-qrefrpt3-0p9-supply = <&vreg_l2h0>;
-+	vdda-qrefrpt4-0p9-supply = <&vreg_l2h0>;
-+	vdda-qrefrx0-0p9-supply = <&vreg_l2f1>;
-+	vdda-qrefrx1-0p9-supply = <&vreg_l2f1>;
-+	vdda-qrefrx2-0p9-supply = <&vreg_l2f1>;
-+	vdda-qrefrx4-0p9-supply = <&vreg_l2h0>;
-+	vdda-qrefrx5-0p9-supply = <&vreg_l3f0>;
-+	vdda-qreftx0-0p9-supply = <&vreg_l3f0>;
-+	vdda-qreftx0-1p2-supply = <&vreg_l4h0>;
-+	vdda-qreftx1-0p9-supply = <&vreg_l1f1>;
-+	vdda-refgen3-0p9-supply = <&vreg_l2f0>;
-+	vdda-refgen3-1p2-supply = <&vreg_l4h0>;
-+	vdda-refgen4-0p9-supply = <&vreg_l1f1>;
-+	vdda-refgen4-1p2-supply = <&vreg_l4f1>;
-+};
-+
-+&tlmm {
-+	gpio-reserved-ranges = <4 4>, /* EC Secure */
-+			       <10 2>, /* OOB UART */
-+			       <44 4>, /* TPM */
-+			       <65 1>, /* EC reset */
-+			       <90 2>; /* TPM */
-+
-+	/* Reset of the USB 2.0 repeater in front of the keyboard connector */
-+	kbd-usb-repeater-reset-hog {
-+		gpio-hog;
-+		gpios = <9 GPIO_ACTIVE_HIGH>;
-+		output-high;
-+		line-name = "kbd-usb-repeater-reset-n";
-+	};
-+
-+	edp_bl_en: edp-bl-en-state {
-+		pins = "gpio18";
-+		function = "gpio";
-+		drive-strength = <16>;
-+		bias-disable;
-+	};
-+
-+	hid_app_default: hid-app-default-state {
-+		pins = "gpio43";
-+		function = "gpio";
-+		bias-disable;
-+	};
-+
-+	ts_default: ts-default-state {
-+		reset-n-pins {
-+			pins = "gpio48";
-+			function = "gpio";
-+			bias-disable;
-+			output-high;
-+		};
-+
-+		int-pins {
-+			pins = "gpio51";
-+			function = "gpio";
-+			bias-disable;
-+		};
-+	};
-+
-+	edp_pwr_en: edp-pwr-en-state {
-+		pins = "gpio70";
-+		function = "gpio";
-+		drive-strength = <16>;
-+		bias-disable;
-+	};
-+
-+	hall_int_n_default: hall-int-n-state {
-+		pins = "gpio92";
-+		function = "gpio";
-+		bias-disable;
-+	};
-+
-+	wcn_sw_en: wcn-sw-en-state {
-+		pins = "gpio94";
-+		function = "gpio";
-+		drive-strength = <2>;
-+		bias-disable;
-+	};
-+
-+	wcn_wlan_bt_en: wcn-wlan-bt-en-state {
-+		pins = "gpio116", "gpio117";
-+		function = "gpio";
-+		drive-strength = <2>;
-+		bias-disable;
-+	};
-+
-+	edp0_hpd_default: edp0-hpd-default-state {
-+		pins = "gpio119";
-+		function = "edp0_hot";
-+		bias-disable;
-+	};
-+
-+	pcie4_default: pcie4-default-state {
-+		clkreq-n-pins {
-+			pins = "gpio147";
-+			function = "pcie4_clk_req_n";
-+			drive-strength = <2>;
-+			bias-pull-up;
-+		};
-+
-+		perst-n-pins {
-+			pins = "gpio146";
-+			function = "gpio";
-+			drive-strength = <2>;
-+			bias-disable;
-+		};
-+
-+		wake-n-pins {
-+			pins = "gpio148";
-+			function = "gpio";
-+			drive-strength = <2>;
-+			bias-pull-up;
-+		};
-+	};
-+
-+	pcie5_default: pcie5-default-state {
-+		clkreq-n-pins {
-+			pins = "gpio153";
-+			function = "pcie5_clk_req_n";
-+			drive-strength = <2>;
-+			bias-pull-up;
-+		};
-+
-+		perst-n-pins {
-+			pins = "gpio152";
-+			function = "gpio";
-+			drive-strength = <2>;
-+			bias-disable;
-+		};
-+
-+		wake-n-pins {
-+			pins = "gpio154";
-+			function = "gpio";
-+			drive-strength = <2>;
-+			bias-pull-up;
-+		};
-+	};
-+
-+	pcie3b_default: pcie3b-default-state {
-+		clkreq-n-pins {
-+			pins = "gpio156";
-+			function = "pcie3b_clk";
-+			drive-strength = <2>;
-+			bias-pull-up;
-+		};
-+
-+		perst-n-pins {
-+			pins = "gpio155";
-+			function = "gpio";
-+			drive-strength = <2>;
-+			bias-disable;
-+		};
-+
-+		wake-n-pins {
-+			pins = "gpio157";
-+			function = "gpio";
-+			drive-strength = <2>;
-+			bias-pull-up;
-+		};
-+	};
-+};
-+
-+&uart14 {
-+	status = "okay";
-+
-+	bluetooth {
-+		compatible = "qcom,wcn7850-bt";
-+		max-speed = <3200000>;
-+
-+		vddaon-supply = <&vreg_pmu_aon_0p59>;
-+		vddwlcx-supply = <&vreg_pmu_wlcx_0p8>;
-+		vddwlmx-supply = <&vreg_pmu_wlmx_0p85>;
-+		vddrfacmn-supply = <&vreg_pmu_rfa_cmn>;
-+		vddrfa0p8-supply = <&vreg_pmu_rfa_0p8>;
-+		vddrfa1p2-supply = <&vreg_pmu_rfa_1p2>;
-+		vddrfa1p8-supply = <&vreg_pmu_rfa_1p8>;
-+	};
-+};
-+
-+&uart21 {
-+	status = "disabled";
-+};
-+
-+&usb_0 {
-+	status = "okay";
-+};
-+
-+&usb_0_dwc3_hs {
-+	remote-endpoint = <&pmic_glink_hs_in>;
-+};
-+
-+&usb_0_hsphy {
-+	vdd-supply = <&vreg_l3f0>;
-+	vdda12-supply = <&vreg_l4h0>;
-+
-+	phys = <&smb2370_j_e2_eusb2_repeater>;
-+
-+	status = "okay";
-+};
-+
-+&usb_0_qmpphy {
-+	vdda-phy-supply = <&vreg_l3f0>;
-+	vdda-pll-supply = <&vreg_l4h0>;
-+	refgen-supply = <&vreg_l2f0>;
-+
-+	status = "okay";
-+};
-+
-+&usb_0_qmpphy_out {
-+	remote-endpoint = <&pmic_glink_ss_in>;
-+};
-+
-+&usb_1 {
-+	status = "okay";
-+};
-+
-+&usb_1_dwc3_hs {
-+	remote-endpoint = <&pmic_glink_hs_in1>;
-+};
-+
-+&usb_1_hsphy {
-+	vdd-supply = <&vreg_l3f0>;
-+	vdda12-supply = <&vreg_l4h0>;
-+
-+	phys = <&smb2370_k_e2_eusb2_repeater>;
-+
-+	status = "okay";
-+};
-+
-+&usb_1_qmpphy {
-+	vdda-phy-supply = <&vreg_l1h0>;
-+	vdda-pll-supply = <&vreg_l4h0>;
-+	refgen-supply = <&vreg_l2f0>;
-+
-+	status = "okay";
-+};
-+
-+&usb_1_qmpphy_out {
-+	remote-endpoint = <&pmic_glink_ss_in1>;
-+};
-+
-+/* The keyboard cover's connector, USB 2.0 only */
-+&usb_hs {
-+	dr_mode = "host";
-+
-+	status = "okay";
-+};
-+
-+&usb_hs_phy {
-+	vdd-supply = <&vreg_l2h0>;
-+	vdda12-supply = <&vreg_l4h0>;
-+
-+	status = "okay";
-+};
+Changes in v3:
+- generic/818: check discard in the options the scratch filesystem is
+  mounted with, as a whole option, so that nodiscard does not skip the
+  test and discard turned on by default does (Baolin)
+- generic/818: fail when a fill pass ends with an error other than
+  ENOSPC or does not run out of space, and when a sync fails (Baolin)
+- patches 1-3: add Baolin's Reviewed-by
+- Link to v2: https://patch.msgid.link/20261126-ntfs-reproducers-v2-0-7d5fa5a688b9@proton.me
 
--- 
-2.56.0
+Changes in v2:
+- common: pass -i in _mount(), so that it also reaches mounts with
+  MOUNT_OPTIONS or TEST_FS_MOUNT_OPTS set (Baolin)
+- common: count the size for _scratch_mkfs_sized in sectors of the -s
+  size when MKFS_OPTIONS gives one (Baolin)
+- generic/816: fail on write errors other than ENOSPC, and report "not
+  run" after the checks when the write stored nothing (Baolin); start the
+  write one unit before the end of the file, so that XFS and ext4 come up
+  short instead of failing with nothing written
+- generic/817: add Baolin's Reviewed-by
+- generic/818: check the helper's exit status and that the write returns
+  between one byte and the readable length; fill the filesystem with data
+  first, so that the hole gets blocks that held data; skip with the
+  discard mount option and with compression (Baolin)
+- all: the added lines pass shellcheck; variables in arguments are
+  quoted, and each line that keeps a warning on purpose (MKFS_OPTIONS
+  split into words, _scratch_cycle_mount without its optional argument)
+  has a disable comment with the reason
+- Link to v1: https://patch.msgid.link/20261125-ntfs-reproducers-v1-0-0cc67533d803@proton.me
+
+---
+Ernest Borowski (4):
+      common: add support for the ntfs driver
+      generic: check the size after a buffered write runs out of space
+      generic: test fallocate after a buffered write that faulted
+      generic: test a short copy into a hole of reused blocks
+
+ .gitignore              |   1 +
+ common/config           |   9 ++++
+ common/rc               |  58 ++++++++++++++++++++++--
+ src/Makefile            |   2 +-
+ src/pwrite-short-copy.c | 101 +++++++++++++++++++++++++++++++++++++++++
+ tests/generic/816       |  92 +++++++++++++++++++++++++++++++++++++
+ tests/generic/816.out   |   2 +
+ tests/generic/817       |  89 ++++++++++++++++++++++++++++++++++++
+ tests/generic/817.out   |   2 +
+ tests/generic/818       | 117 ++++++++++++++++++++++++++++++++++++++++++++++++
+ tests/generic/818.out   |   2 +
+ 11 files changed, 471 insertions(+), 4 deletions(-)
+---
+base-commit: 71641219a506ac62bfa231592394265ca812670e
+change-id: 20261125-ntfs-reproducers-d0e1b019061a
+
+Best regards,
+--  
+Ernest Borowski <ernest.borowski.git@proton.me>
 
