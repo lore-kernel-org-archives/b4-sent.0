@@ -1,15 +1,13 @@
 From: Arun Iyengar <aiyengar1990@gmail.com>
-Subject: [PATCH 0/5] media: staging: cedrus: bound and check the bit reader
- setup
-Date: Tue, 01 Dec 2026 15:26:56 +0000
-Message-Id: <20261201-b4-cedrus-bitreader-v1-0-678ded51faf1@gmail.com>
+Date: Tue, 01 Dec 2026 15:26:57 +0000
+Subject: [PATCH 1/5] media: staging: cedrus: h264: bound the wait for the
+ bit skip
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-X-B4-Tracking: v=1; b=H4sIAAAAAAAC/yXMMQ7CMAxG4atUnrFEogharoIYkvgvmKEgu0VIV
- e9OgPEb3lvJYQqnU7eS4aWuj6kh7DqqtzxdwSrNFPfxEELsuSSuEFuci86GLDBOQ+5FxnIcEqi
- VT8Oo79/1fPnbl3JHnb8r2rYP828YsXcAAAA=
-X-Change-ID: 20261128-b4-cedrus-bitreader-49a8ddfb794e
+Message-Id: <20261201-b4-cedrus-bitreader-v1-1-678ded51faf1@gmail.com>
+References: <20261201-b4-cedrus-bitreader-v1-0-678ded51faf1@gmail.com>
+In-Reply-To: <20261201-b4-cedrus-bitreader-v1-0-678ded51faf1@gmail.com>
 To: Maxime Ripard <mripard@kernel.org>, 
  Paul Kocialkowski <paulk@sys-base.io>, 
  Mauro Carvalho Chehab <mchehab@kernel.org>, 
@@ -24,54 +22,115 @@ Cc: linux-media@vger.kernel.org, linux-staging@lists.linux.dev,
  Nicolas Dufresne <nicolas.dufresne@collabora.com>, stable@vger.kernel.org, 
  Arun Iyengar <aiyengar1990@gmail.com>
 X-Mailer: b4 0.15.2
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1796138816; l=1855;
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1796138816; l=3458;
  i=aiyengar1990@gmail.com; s=20261110; h=from:subject:message-id;
- bh=Esv4GGftyOz8FYPDqpYvx1D4chNrGvbZhiN7xyAHvTA=;
- b=rBAe3BQ+oAOLE7JsTCI38VZNFR/GKiDSJ1MKgrT0K+5HyGg2TG4GlNqriBBRb7fAmRIEPAKRH
- Qp0w847aOVRBr55KsgPY/CnWFV6T50c/HEovwLy2G6jYOQhiMhR9UEU
+ bh=CsJ++nqTkpy9Djep2DaoSeJdm8taMvSxbW9ar0q6VwQ=;
+ b=Fls518uxgYLCPy5drLn1h4EqL+P4oCllCJNbnSGnPrUVCx104IOwv0UXKo5bCNVwHH1HspcP8
+ Rq9eWHOitYdA+TaqFaEKMl2OCN4lnw0i8tXVAHjuCNzuBFprDS5xohB
 X-Developer-Key: i=aiyengar1990@gmail.com; a=ed25519;
  pk=zXpRgUTrhaFe6jLyPqbBy3ccfkj04w0g2690Wv3mg+0=
 X-Endpoint-Received: by B4 Relay for aiyengar1990@gmail.com/20261110 with auth_id=1480
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-Cedrus sets up each slice with its bit reader in device_run(), with
-req_queue_mutex held when called from the request queue ioctl:
+cedrus_skip_bits() polls the VLD busy bit without a limit. If the
+bitstream engine does not go idle, device_run() spins forever with
+req_queue_mutex held. Use cedrus_wait_for() as the H.265 code does and
+fail the job on a timeout.
 
-- patch 1: the H.264 bit skip can wait forever, hanging every close();
-- patches 2-3: userspace bit offsets past the slice can lock up the SoC;
-- patches 4-5: H.265 and VP8 ignore bit reader timeouts. Patch 4 is
-  Dmitry Osipenko's 2022 v1 [1], rebased.
-
-Tested on an Orange Pi Zero 2 (H616), 7.3 based kernel, with the bit
-reader stalled by holding the VE's IOMMU masters in reset. Before: the
-H.264 skip spun until a VE reset, H.265 offsets past the slice locked
-up the board in 2 of 3 tries, VP8 decoded until the watchdog. After:
--EINVAL or one -ETIMEDOUT within 30 ms, no lockup in 9 tries, and 42
-conformance decodes run afterwards match the control. On this base:
-build only.
-
-Developed with Claude (Anthropic) as a coding assistant; I reviewed and
-tested it.
-
-[1] https://lore.kernel.org/all/20220914150105.209484-1-dmitry.osipenko@collabora.com/
-
+Fixes: 61ad123318c2 ("media: cedrus: Fix decoding for some H264 videos")
+Cc: stable@vger.kernel.org
+Signed-off-by: Arun Iyengar <aiyengar1990@gmail.com>
 ---
-Arun Iyengar (5):
-      media: staging: cedrus: h264: bound the wait for the bit skip
-      media: staging: cedrus: h264: reject a slice header larger than the slice
-      media: staging: cedrus: h265: reject a slice data offset past the slice
-      media: staging: cedrus: h265: fail the job when the bit reader times out
-      media: staging: cedrus: vp8: fail the job on a bit reader timeout
+ drivers/staging/media/sunxi/cedrus/cedrus_h264.c | 28 +++++++++++++++---------
+ 1 file changed, 18 insertions(+), 10 deletions(-)
 
- drivers/staging/media/sunxi/cedrus/cedrus_h264.c |  31 +++--
- drivers/staging/media/sunxi/cedrus/cedrus_h265.c |  40 ++++--
- drivers/staging/media/sunxi/cedrus/cedrus_vp8.c  | 159 +++++++++++++----------
- 3 files changed, 143 insertions(+), 87 deletions(-)
----
-base-commit: 95c189b26efb07257888ccf9d873a5c366aafbc6
-change-id: 20261128-b4-cedrus-bitreader-49a8ddfb794e
+diff --git a/drivers/staging/media/sunxi/cedrus/cedrus_h264.c b/drivers/staging/media/sunxi/cedrus/cedrus_h264.c
+index e7a3bfbc3531..c683f1261da7 100644
+--- a/drivers/staging/media/sunxi/cedrus/cedrus_h264.c
++++ b/drivers/staging/media/sunxi/cedrus/cedrus_h264.c
+@@ -6,7 +6,6 @@
+  * Copyright (c) 2018 Bootlin
+  */
+ 
+-#include <linux/delay.h>
+ #include <linux/types.h>
+ 
+ #include <media/videobuf2-dma-contig.h>
+@@ -346,7 +345,7 @@ static void cedrus_write_pred_weight_table(struct cedrus_ctx *ctx,
+  * rare cases frame is not decoded correctly. However, setting offset to 0 and
+  * skipping appropriate amount of bits with flush bits trigger always works.
+  */
+-static void cedrus_skip_bits(struct cedrus_dev *dev, int num)
++static int cedrus_skip_bits(struct cedrus_dev *dev, int num)
+ {
+ 	int count = 0;
+ 
+@@ -356,15 +355,21 @@ static void cedrus_skip_bits(struct cedrus_dev *dev, int num)
+ 		cedrus_write(dev, VE_H264_TRIGGER_TYPE,
+ 			     VE_H264_TRIGGER_TYPE_FLUSH_BITS |
+ 			     VE_H264_TRIGGER_TYPE_N_BITS(tmp));
+-		while (cedrus_read(dev, VE_H264_STATUS) & VE_H264_STATUS_VLD_BUSY)
+-			udelay(1);
++		if (cedrus_wait_for(dev, VE_H264_STATUS,
++				    VE_H264_STATUS_VLD_BUSY)) {
++			dev_err_ratelimited(dev->dev,
++					    "timed out waiting to skip bits\n");
++			return -ETIMEDOUT;
++		}
+ 
+ 		count += tmp;
+ 	}
++
++	return 0;
+ }
+ 
+-static void cedrus_set_params(struct cedrus_ctx *ctx,
+-			      struct cedrus_run *run)
++static int cedrus_set_params(struct cedrus_ctx *ctx,
++			     struct cedrus_run *run)
+ {
+ 	const struct v4l2_ctrl_h264_decode_params *decode = run->h264.decode_params;
+ 	const struct v4l2_ctrl_h264_slice_params *slice = run->h264.slice_params;
+@@ -377,6 +382,7 @@ static void cedrus_set_params(struct cedrus_ctx *ctx,
+ 	unsigned int pic_width_in_mbs;
+ 	bool mbaff_pic;
+ 	u32 reg;
++	int ret;
+ 
+ 	cedrus_write(dev, VE_H264_VLD_LEN, slice_bytes * 8);
+ 	cedrus_write(dev, VE_H264_VLD_OFFSET, 0);
+@@ -411,7 +417,9 @@ static void cedrus_set_params(struct cedrus_ctx *ctx,
+ 	cedrus_write(dev, VE_H264_TRIGGER_TYPE,
+ 		     VE_H264_TRIGGER_TYPE_INIT_SWDEC);
+ 
+-	cedrus_skip_bits(dev, slice->header_bit_size);
++	ret = cedrus_skip_bits(dev, slice->header_bit_size);
++	if (ret)
++		return ret;
+ 
+ 	if (V4L2_H264_CTRL_PRED_WEIGHTS_REQUIRED(pps, slice))
+ 		cedrus_write_pred_weight_table(ctx, run);
+@@ -503,6 +511,8 @@ static void cedrus_set_params(struct cedrus_ctx *ctx,
+ 		     VE_H264_CTRL_SLICE_DECODE_INT |
+ 		     VE_H264_CTRL_DECODE_ERR_INT |
+ 		     VE_H264_CTRL_VLD_DATA_REQ_INT);
++
++	return 0;
+ }
+ 
+ static enum cedrus_irq_status
+@@ -562,9 +572,7 @@ static int cedrus_h264_setup(struct cedrus_ctx *ctx, struct cedrus_run *run)
+ 	if (ret)
+ 		return ret;
+ 
+-	cedrus_set_params(ctx, run);
+-
+-	return 0;
++	return cedrus_set_params(ctx, run);
+ }
+ 
+ static int cedrus_h264_start(struct cedrus_ctx *ctx)
 
-Best regards,
---  
-Arun Iyengar <aiyengar1990@gmail.com>
+-- 
+2.55.0
 
