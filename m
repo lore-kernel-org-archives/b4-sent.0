@@ -1,101 +1,130 @@
 From: Andreas Claesson <andreas@aclaesson.com>
-Date: Tue, 01 Dec 2026 13:14:19 +0000
-Subject: [PATCH] ksmbd: refuse to write to a handle that is not open for
- writing
+Date: Tue, 01 Dec 2026 13:14:41 +0000
+Subject: [PATCH] ksmbd: build a response when the connection state stops a
+ request
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261201-ksmbd-write-fmode-v1-1-2848c4e5b36b@aclaesson.com>
-X-B4-Tracking: v=1; b=H4sIACvIDmsC/yXMPQ6DMAxA4asgz7WUZKCEq6AOhJhiUAKK+ZMQd
- 2/ajt/w3gVCiUmgLi5ItLPwHDP0o4BuaOObkH02GGVKbZTGSYLzeCReCfswe8KqavXTWeWtsZC
- 7JVHP5+/ZvP6WzY3Urd8R3PcHOxybMnUAAAA=
-X-Change-ID: 20261201-ksmbd-write-fmode-88a17b90d929
+Message-Id: <20261201-ksmbd-conn-state-rsp-v1-1-9a38d57ab0d5@aclaesson.com>
+X-B4-Tracking: v=1; b=H4sIAEDIDmsC/yXMTQqDMBBA4avIrDuQpPhDr1K6iMnYjmKUTCyCe
+ HejLr/FexsIRSaBV7FBpD8LTyFDPwpwPxu+hOyzwShTaaM0DjK2Ht0UAkqyiTDKjM/adL4pq9q
+ SgpzOkTper+37c1uWtieXzhfs+wE3zr3qeAAAAA==
+X-Change-ID: 20261201-ksmbd-conn-state-rsp-372fd8567ae0
 To: Namjae Jeon <linkinjeon@kernel.org>
-Cc: Sergey Senozhatsky <senozhatsky@chromium.org>, 
- Tom Talpey <tom@talpey.com>, ChenXiaoSong <chenxiaosong@chenxiaosong.com>, 
- linux-cifs@vger.kernel.org, linux-kernel@vger.kernel.org
+Cc: Tom Talpey <tom@talpey.com>, linux-kernel@vger.kernel.org, 
+ Sergey Senozhatsky <senozhatsky@chromium.org>, linux-cifs@vger.kernel.org, 
+ ChenXiaoSong <chenxiaosong@chenxiaosong.com>
 X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1796130859; l=2835;
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1796130881; l=4549;
  i=andreas@aclaesson.com; s=20261109; h=from:subject:message-id;
- bh=vcAlWtzrEiL36yYSNM8HQbZOblWoIQTgeCTZkMrYlxg=;
- b=PBcVRCX+D4xbl7xQe0LVa1TGo+NX9xGKkVlO+p6T8H4Pck0QuyPUGsX30ABZ3F1PnyV3umJzq
- ee9uljGBzGICFYytA419E4XczrgtiSFgZiGsTA25tQDB4mlCkACc+aS
+ bh=kmdvq49ay591HH28fu0r2PEOaCruc5iEoBf09C4P1BI=;
+ b=ensusTU1NwoO/kywsv4SVpgZ6Ne7uDlj5qH0PVakxtMKkACHqEWfph3mn6Xmwv4tSu/EczsTV
+ Pya4nU6r3JHCYcnee+fKP88vnH2ZAXEWOnFJ6v8Tf7tbvnj46cEQsG0
 X-Developer-Key: i=andreas@aclaesson.com; a=ed25519;
  pk=oC+38UX0rqcrEjNMgnKAF1zmrTUMbQ2aH/P5Z4TZOIQ=
 X-Endpoint-Received: by B4 Relay for andreas@aclaesson.com/20261109 with auth_id=1465
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-smb2_create_open_flags() opens block and character device nodes with
-O_PATH, whatever access the client asks for, but the open still grants
-the requested access. A client that opens a device node in a share with
-FILE_WRITE_DATA and then sends a WRITE passes the access check in
-ksmbd_vfs_write(), and kernel_write() is called on a file without
-FMODE_WRITE:
+__process_request() does not run a request when the connection is
+exiting or needs to reconnect. check_conn_state() then writes
+STATUS_CONNECTION_DISCONNECTED at the start of the response buffer,
+through a struct smb_hdr, which is the SMB1 header, and
+__process_request() returns SERVER_HANDLER_CONTINUE, so
+__handle_ksmbd_work() goes on to set the credits and to decide whether
+to sign the response.
 
-  WARNING: fs/read_write.c:608 at __kernel_write_iter+0x7ad/0x9a0
+Since commit e2b76ab8b5c9 ("ksmbd: add support for read compound") a
+response is only sent if it is pinned with ksmbd_iov_pin_rsp(), and
+check_conn_state() does not pin one.
+
+For a single request nothing is sent. On a session that does not
+require signing nothing is signed either, because the command value
+that is passed to is_sign_req() has not been read yet and is still
+zero, which smb2_is_sign_req() takes for a NEGOTIATE.
+
+For a later command of a compound, that value is still the one of the
+previous command, so a signed compound is signed. The status is not in
+the response of that command either: with the SMB1 layout it overwrites
+part of StructureSize, CreditCharge and the low byte of Status in the
+header of the first response. The signing code then does not find the
+response it is asked to sign:
+
+  WARNING: fs/smb/server/smb2pdu.c:13151 at smb2_get_sign_rsp_iov+0x13d/0x260
   Workqueue: ksmbd-io handle_ksmbd_work
   Call Trace:
-   kernel_write+0x1f4/0x680
-   ksmbd_vfs_write+0x30c/0xcc0
-   smb2_write+0x1000/0x2050
-   handle_ksmbd_work+0xff6/0x2a30
+   smb3_set_sign_rsp+0x2ba/0x510
+   handle_ksmbd_work+0x10a2/0x27a0
 
-__kernel_write_iter() returns -EBADF after the warning, so nothing is
-written, but any client with write access to a share that contains a
-device node can trigger the warning.
+A client with a session can trigger this. One connection sends a signed
+compound of a LOCK that blocks and a NEGOTIATE. A second connection
+then sends a SESSION_SETUP with the PreviousSessionId of that session.
+destroy_previous_session() marks the first connection as
+KSMBD_SESS_NEED_RECONNECT and wakes the blocked LOCK, and the NEGOTIATE
+that follows it is stopped by check_conn_state(). A second NEGOTIATE on
+the connection of the compound, which sets it exiting, has the same
+effect on the command after the blocked LOCK.
 
-Check the file mode before the write and return -EACCES, as
-ksmbd_vfs_read() does since commit 2fd145f8865b ("ksmbd: refuse to read
-a handle that is not open for reading").
+Use the set_rsp_status() operation, as the other early error paths of
+__process_request() do. It writes the status into the response of the
+current command and pins an error response, so there is a response to
+sign.
 
-Fixes: 8e2f6a0e2dc9 ("ksmbd: fix open failure from block and char device file")
+A single request that is stopped this way now gets a
+STATUS_CONNECTION_DISCONNECTED response where it got none. Whether that
+response is signed is decided as before, so on a session that does not
+require signing it is not signed even if the request was. This is left
+as it is, since the connection is being torn down.
+
+Fixes: e2b76ab8b5c9 ("ksmbd: add support for read compound")
 Assisted-by: Claude:claude-mythos-5-2
 Signed-off-by: Andreas Claesson <andreas@aclaesson.com>
 ---
 Found with syzkaller, using local descriptions for ksmbd.
 
-Tested on ksmbd-for-next (87ff512becd4) in QEMU with KASAN. The
-reproducer opens a character device node in a share with
-FILE_WRITE_DATA and sends a WRITE; a second one does the same with a
-block device node.
+Tested on ksmbd-for-next (87ff512becd4) in QEMU with KASAN, with the
+PreviousSessionId reproducer from the commit message, on a session that
+does not require signing.
 
-Without the patch both give the warning above and the WRITE fails with
-STATUS_INVALID_HANDLE. With the patch there is no warning and the WRITE
-fails with STATUS_ACCESS_DENIED. A WRITE to a FIFO, which is not opened
-with O_PATH, succeeds as before.
+Without the patch: the warning above. The compound response carries
+only the LOCK response, with status 0xc00000c0 instead of 0xc000007e:
+with the SMB1 layout the last byte of STATUS_CONNECTION_DISCONNECTED
+lands in the first byte of Status.
 
-I also sent FSCTL_SET_ZERO_DATA, FSCTL_SET_SPARSE, FSCTL_COPYCHUNK_WRITE
-and FLUSH on a device node handle. None of them reaches kernel_write()
-and none gives a warning, with or without the patch, so WRITE is the
-only path I found.
+With the patch: no warning. The LOCK response has status 0xc000007e and
+is followed by a signed NEGOTIATE response with
+STATUS_CONNECTION_DISCONNECTED.
 
-I did not add a stable tag. The warning is the only effect, as nothing
-is written. Please add one if you think it is worth it.
+Not tested: a single request that is stopped this way on a session that
+requires signing. From the code the new error response is signed there
+like any other response, but I have no reproducer for that case.
 ---
- fs/smb/server/vfs.c | 6 ++++++
- 1 file changed, 6 insertions(+)
+ fs/smb/server/server.c | 8 +++-----
+ 1 file changed, 3 insertions(+), 5 deletions(-)
 
-diff --git a/fs/smb/server/vfs.c b/fs/smb/server/vfs.c
-index 35d449ee3dae3..7340691609f9e 100644
---- a/fs/smb/server/vfs.c
-+++ b/fs/smb/server/vfs.c
-@@ -564,6 +564,12 @@ int ksmbd_vfs_write(struct ksmbd_work *work, struct ksmbd_file *fp,
- 		goto out;
- 	}
+diff --git a/fs/smb/server/server.c b/fs/smb/server/server.c
+index 962f12e969ba6..4405e717737dc 100644
+--- a/fs/smb/server/server.c
++++ b/fs/smb/server/server.c
+@@ -96,12 +96,10 @@ char *ksmbd_work_group(void)
+  */
+ static inline int check_conn_state(struct ksmbd_work *work)
+ {
+-	struct smb_hdr *rsp_hdr;
++	struct ksmbd_conn *conn = work->conn;
  
-+	/* A device node is opened with O_PATH, whatever access was granted */
-+	if (!(filp->f_mode & FMODE_WRITE)) {
-+		err = -EACCES;
-+		goto out;
-+	}
-+
- 	if (!fp->is_posix_ctxt) {
- 		err = check_lock_range(filp, *pos, *pos + count - 1, WRITE);
- 		if (err) {
+-	if (ksmbd_conn_exiting(work->conn) ||
+-	    ksmbd_conn_need_reconnect(work->conn)) {
+-		rsp_hdr = smb_get_msg(work->response_buf);
+-		rsp_hdr->Status.CifsError = STATUS_CONNECTION_DISCONNECTED;
++	if (ksmbd_conn_exiting(conn) || ksmbd_conn_need_reconnect(conn)) {
++		conn->ops->set_rsp_status(work, STATUS_CONNECTION_DISCONNECTED);
+ 		return 1;
+ 	}
+ 	return 0;
 
 ---
 base-commit: 87ff512becd45a08c44fd47a9f03e607af9ef6bd
-change-id: 20261201-ksmbd-write-fmode-88a17b90d929
+change-id: 20261201-ksmbd-conn-state-rsp-372fd8567ae0
 
 Best regards,
 --  
