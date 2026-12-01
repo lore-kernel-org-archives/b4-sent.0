@@ -1,11 +1,11 @@
 From: Birk Skyum <birk.skyum@pm.me>
-Date: Tue, 01 Dec 2026 12:36:38 +0100
-Subject: [PATCH 2/4] arm64: dts: qcom: x1-hp-omnibook-x14: Add the
+Date: Tue, 01 Dec 2026 12:36:39 +0100
+Subject: [PATCH 3/4] arm64: dts: qcom: x1-asus-zenbook-a14: Add the
  DisplayPort audio links
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261201-qcom-x1-laptop-audio-v1-2-d0b2b8b3a38d@pm.me>
+Message-Id: <20261201-qcom-x1-laptop-audio-v1-3-d0b2b8b3a38d@pm.me>
 References: <20261201-qcom-x1-laptop-audio-v1-0-d0b2b8b3a38d@pm.me>
 In-Reply-To: <20261201-qcom-x1-laptop-audio-v1-0-d0b2b8b3a38d@pm.me>
 To: Bjorn Andersson <andersson@kernel.org>, 
@@ -15,34 +15,35 @@ To: Bjorn Andersson <andersson@kernel.org>,
 Cc: linux-arm-msm@vger.kernel.org, devicetree@vger.kernel.org, 
  linux-kernel@vger.kernel.org, Birk Skyum <birk.skyum@pm.me>
 X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1796124997; l=1533;
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1796124997; l=1835;
  i=birk.skyum@pm.me; s=20261201; h=from:subject:message-id;
- bh=tcaBFHmxGv0V/XWhJZXbygknK7F6k/SYQWHkbiDFwa8=;
- b=d3tAMLRiok4u5ESSXPExq7jGa33gL6EgdYr9XSgVaXTDe14kWcYREbQI+xCA8V89S+cRWKzs4
- o0IQ0+nZRlAA+sO7AJyB33ohF65N59g39m0+6u+3lLUOJDQ6Y06yAyZ
+ bh=bUtdEheQMIhs+aYybIO4GOVeweG7L/8hgmVMonWVdNk=;
+ b=gNIRO+p2Vr36sgLnrPQffMqa8lswiPzMailJ6yPqkoX1ZlXYQErB+EjNW1tv3uGZUFT6++UII
+ 6suyVRBHJDDD8UJdfaVQ+coU1lenPBxVsUb7UIpETNRVfLQDdbgPUa/
 X-Developer-Key: i=birk.skyum@pm.me; a=ed25519;
  pk=larBsKApouuUWo4r/sm8B5rrJR9lnlpxuR0Cc29nYu8=
 X-Endpoint-Received: by B4 Relay for birk.skyum@pm.me/20261201 with auth_id=1710
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-The OmniBook X 14 enables the DisplayPort controllers behind its two
-USB-C ports, but its sound card has no link to them, so a monitor gets
-no sound. Add a playback link from each controller to the audio DSP,
-as the ThinkPad T14s's tree does. The laptop's topology in
-linux-firmware, X1E80100-HP-OMNIBOOK-X14-tplg.bin, is built from the
-T14s's and has the DisplayPort graphs.
+The Zenbook A14 enables all three DisplayPort controllers, for its two
+USB-C ports and for the HDMI port behind the PS185HDM bridge, but its
+sound card has no link to them, so a monitor gets no sound. Add a
+playback link from each controller to the audio DSP, as the ThinkPad
+T14s's tree does. The laptop's topology in linux-firmware,
+X1E80100-ASUS-Zenbook-A14-tplg.bin, is built from the T14s's and has
+the DisplayPort graphs.
 
 Signed-off-by: Birk Skyum <birk.skyum@pm.me>
 ---
- arch/arm64/boot/dts/qcom/x1-hp-omnibook-x14.dtsi | 32 ++++++++++++++++++++++++
- 1 file changed, 32 insertions(+)
+ arch/arm64/boot/dts/qcom/x1-asus-zenbook-a14.dtsi | 48 +++++++++++++++++++++++
+ 1 file changed, 48 insertions(+)
 
-diff --git a/arch/arm64/boot/dts/qcom/x1-hp-omnibook-x14.dtsi b/arch/arm64/boot/dts/qcom/x1-hp-omnibook-x14.dtsi
-index 3f10a7612..6f95f85c2 100644
---- a/arch/arm64/boot/dts/qcom/x1-hp-omnibook-x14.dtsi
-+++ b/arch/arm64/boot/dts/qcom/x1-hp-omnibook-x14.dtsi
-@@ -187,6 +187,38 @@ sound: sound {
- 				"VA DMIC3", "VA MIC BIAS1",
+diff --git a/arch/arm64/boot/dts/qcom/x1-asus-zenbook-a14.dtsi b/arch/arm64/boot/dts/qcom/x1-asus-zenbook-a14.dtsi
+index ceda30b1f..d34ea83c8 100644
+--- a/arch/arm64/boot/dts/qcom/x1-asus-zenbook-a14.dtsi
++++ b/arch/arm64/boot/dts/qcom/x1-asus-zenbook-a14.dtsi
+@@ -227,6 +227,54 @@ sound {
+ 				"VA DMIC1", "VA MIC BIAS1",
  				"TX SWR_INPUT1", "ADC2_OUTPUT";
  
 +		displayport-0-dai-link {
@@ -77,8 +78,24 @@ index 3f10a7612..6f95f85c2 100644
 +			};
 +		};
 +
- 		wcd-playback-dai-link {
- 			link-name = "WCD Playback";
++		displayport-2-dai-link {
++			link-name = "DisplayPort2 Playback";
++
++			codec {
++				sound-dai = <&mdss_dp2>;
++			};
++
++			cpu {
++				sound-dai = <&q6apmbedai DISPLAY_PORT_RX_2>;
++			};
++
++			platform {
++				sound-dai = <&q6apm>;
++			};
++		};
++
+ 		va-dai-link {
+ 			link-name = "VA Capture";
  
 
 -- 
