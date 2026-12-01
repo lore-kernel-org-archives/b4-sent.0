@@ -1,10 +1,11 @@
 From: Kairui Song <kasong@tencent.com>
-Date: Wed, 02 Dec 2026 04:18:55 +0800
-Subject: [PATCH v7 15/19] mm: factor out folio_mark_accessed_vma()
+Date: Wed, 02 Dec 2026 04:18:56 +0800
+Subject: [PATCH v7 16/19] mm/huge_memory: mark folio as accessed more
+ accurately on split
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261202-mglru-fg-v7-15-5965a96d86d0@tencent.com>
+Message-Id: <20261202-mglru-fg-v7-16-5965a96d86d0@tencent.com>
 References: <20261202-mglru-fg-v7-0-5965a96d86d0@tencent.com>
 In-Reply-To: <20261202-mglru-fg-v7-0-5965a96d86d0@tencent.com>
 To: linux-mm@kvack.org
@@ -38,89 +39,68 @@ Cc: Andrew Morton <akpm@linux-foundation.org>,
  damon@lists.linux.dev, linux-doc@vger.kernel.org, 
  Kairui Song <kasong@tencent.com>, Ridong Chen <ridong.chen@linux.dev>
 X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1796156357; l=2672;
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1796156357; l=2343;
  i=kasong@tencent.com; s=kasong-sign-tencent; h=from:subject:message-id;
- bh=hHYPfUTNOUA7EleJiuibaOBo5DAptiRfP30RuNnZS/U=;
- b=34E5dbmRVzm+7EpxlV6abvKM3SEU02HBpKAFHg/AisiR34O6cNcC2squ55xsDdbJd+cS1vUBT
- fVzmZnrMd+zBrGv+rZNuNsef1n8pa77TsQ/IYlGEbeyT5yd1DBM9uNE
+ bh=9CLt9iLw7SH+cKPJ11VJ0FnylHCqZNlcuXuK+ieLD9s=;
+ b=mnfBBdix1p2HmhaCwu5ge1zxCJi2SLWvPu+xYDa80j/B73EWdAQW5tQZyXf4WhgeAkv0EdbY+
+ ZYmxi8iboyGCZ0fVrpbaDDRmpvtznffw7Nn7LpxVBjl+C8GTsZS1Xjc
 X-Developer-Key: i=kasong@tencent.com; a=ed25519;
  pk=kCdoBuwrYph+KrkJnrr7Sm1pwwhGDdZKcKrqiK8Y1mI=
 X-Endpoint-Received: by B4 Relay for kasong@tencent.com/kasong-sign-tencent with auth_id=562
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-The zap paths translate a young page table entry into folio hotness with
-folio_mark_accessed(), but only for a VMA with recency: vma_has_recency()
-is false for VM_SEQ_READ, VM_RAND_READ and FMODE_NOREUSE areas, where an
-access carries no recency info by definition. [1]
+The behavior of updating the folio's access info isn't consistent for
+huge mapping splitting or ordinary unmapping. The page table's young
+flag has to be translated into folio's access info.
 
-Factor that rule out into folio_mark_accessed_vma(), so it lives in one
-place instead of in every page table walk that feeds the LRU, and convert
-the two zap paths. The huge mapping split paths will follow.
+Right now it only checks and sets the folio's referenced flag, which isn't
+enough since folio flag updates on access have their own rules. Ordinary
+unmapping (zapping) calls folio_mark_accessed(), but only for a VMA with
+recency: vma_has_recency() is false for VM_SEQ_READ, VM_RAND_READ and
+FMODE_NOREUSE areas, where an access carries no recency info by
+definition, so a split must not promote such a folio either.
 
-No functional change.
+So use folio_mark_accessed_vma() here too, like the zapping paths. Keep
+accounting the young PTE as a cache access, sticking to the current
+behavior.
 
-Link: https://lore.kernel.org/linux-mm/awXABa3dYhEN0YEt@KASONG-MC4/ [1]
+Tested-by: Zhao Zhenzhuo <zhaozhengzhuo@uniontech.com>
+Reviewed-by: Kunwu Chan <kunwu.chan@gmail.com>
+Tested-by: Andrew Morton <akpm@linux-foundation.org>
+Reviewed-by: Zi Yan <ziy@nvidia.com>
+Tested-by: Wang Lian (ByteDance) <lianux.mm@gmail.com>
+Tested-by: Tianyi Chen <hi@tychen.cc>
 Signed-off-by: Kairui Song <kasong@tencent.com>
 ---
- include/linux/mm_inline.h | 12 ++++++++++++
- mm/huge_memory.c          |  5 ++---
- mm/memory.c               |  4 ++--
- 3 files changed, 16 insertions(+), 5 deletions(-)
+ mm/huge_memory.c | 8 ++++----
+ 1 file changed, 4 insertions(+), 4 deletions(-)
 
-diff --git a/include/linux/mm_inline.h b/include/linux/mm_inline.h
-index d3f0c29ac340..65bf16503b8b 100644
---- a/include/linux/mm_inline.h
-+++ b/include/linux/mm_inline.h
-@@ -797,6 +797,18 @@ static inline bool vma_has_recency(const struct vm_area_struct *vma)
- 
- 	return true;
- }
-+
-+/*
-+ * Mark a folio accessed if the VMA has recency: accesses to a VM_SEQ_READ,
-+ * VM_RAND_READ or FMODE_NOREUSE mapping do not predict reuse, so bumping
-+ * the folio's LRU refs for them may even hurt the performance.
-+ */
-+static inline void folio_mark_accessed_vma(struct folio *folio,
-+					   const struct vm_area_struct *vma)
-+{
-+	if (likely(vma_has_recency(vma)))
-+		folio_mark_accessed(folio);
-+}
- #endif
- 
- /**
 diff --git a/mm/huge_memory.c b/mm/huge_memory.c
-index 4fc888ddfb69..7c535d3bc501 100644
+index 7c535d3bc501..fc4ae1efed17 100644
 --- a/mm/huge_memory.c
 +++ b/mm/huge_memory.c
-@@ -2525,9 +2525,8 @@ static void zap_huge_pmd_folio(struct mmu_gather *tlb, struct vm_area_struct *vm
- 			    mapping_can_writeback(vma->vm_file->f_mapping))
- 				delay_rmap = tlb_can_delay_rmap();
- 		}
--		if (is_present && pmd_young(pmdval) &&
--		    likely(vma_has_recency(vma)))
--			folio_mark_accessed(folio);
-+		if (is_present && pmd_young(pmdval))
-+			folio_mark_accessed_vma(folio, vma);
- 	}
+@@ -3112,8 +3112,8 @@ static void __split_huge_pud_locked(struct vm_area_struct *vma, pud_t *pud,
  
- 	if (!is_present && !is_device_private)
-diff --git a/mm/memory.c b/mm/memory.c
-index 82e1ec8e44e7..a6b15a4b7ca9 100644
---- a/mm/memory.c
-+++ b/mm/memory.c
-@@ -1761,8 +1761,8 @@ static __always_inline void zap_present_folio_ptes(struct mmu_gather *tlb,
- 				*force_flush = true;
- 			}
- 		}
--		if (pte_young(ptent) && likely(vma_has_recency(vma)))
--			folio_mark_accessed(folio);
-+		if (pte_young(ptent))
-+			folio_mark_accessed_vma(folio, vma);
- 		rss[mm_counter(folio)] -= nr;
- 	} else {
- 		/* We don't need up-to-date accessed/dirty bits. */
+ 	if (!folio_test_dirty(folio) && pud_dirty(old_pud))
+ 		folio_mark_dirty(folio);
+-	if (!folio_test_referenced(folio) && pud_young(old_pud))
+-		folio_set_referenced(folio);
++	if (pud_young(old_pud))
++		folio_mark_accessed_vma(folio, vma);
+ 	folio_remove_rmap_pud(folio, page, vma);
+ 	add_mm_counter(vma->vm_mm, mm_counter_file(folio),
+ 		-HPAGE_PUD_NR);
+@@ -3235,8 +3235,8 @@ static void __split_huge_pmd_locked(struct vm_area_struct *vma, pmd_t *pmd,
+ 			folio = page_folio(page);
+ 			if (!folio_test_dirty(folio) && pmd_dirty(old_pmd))
+ 				folio_mark_dirty(folio);
+-			if (!folio_test_referenced(folio) && pmd_young(old_pmd))
+-				folio_set_referenced(folio);
++			if (pmd_young(old_pmd))
++				folio_mark_accessed_vma(folio, vma);
+ 			folio_remove_rmap_pmd(folio, page, vma);
+ 			add_mm_counter(mm, mm_counter_file(folio), -HPAGE_PMD_NR);
+ 			folio_put(folio);
 
 -- 
 2.56.1
