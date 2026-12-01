@@ -1,108 +1,123 @@
-From: Zijie Zhao <zzjas98@gmail.com>
-Date: Tue, 01 Dec 2026 14:36:44 -0600
-Subject: [PATCH] crypto: nx - Fix double of_node_put() in
- find_nx_device_tree()
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261201-kbug-l002-nx-powernv-v1-1-88a8525bb802@gmail.com>
-X-B4-Tracking: v=1; b=H4sIANsvD2sC/yXMTQqDMBBA4avIrDuQiSKtV5EukjjaaUuUxD8Q7
- 27U5bd4b4PIQThClW0QeJYovU+gRwbuY3zHKE0yaKVL0orwZ6cO/0pp9CsO/cLBz5i71tinKeh
- VEqR0CNzKem3r9+042S+78XzBvh/fi7NqeAAAAA==
-X-Change-ID: 20261201-kbug-l002-nx-powernv-3cfab8a41961
-To: Herbert Xu <herbert@gondor.apana.org.au>, 
- "David S. Miller" <davem@davemloft.net>
-Cc: Madhavan Srinivasan <maddy@linux.ibm.com>, 
- Michael Ellerman <mpe@ellerman.id.au>, Nicholas Piggin <npiggin@gmail.com>, 
- "Christophe Leroy (CS GROUP)" <chleroy@kernel.org>, 
- "Ritesh Harjani (IBM)" <ritesh.list@gmail.com>, 
- Shrikanth Hegde <sshegde@linux.ibm.com>, 
- Yang Li <yang.lee@linux.alibaba.com>, Jonathan Cameron <jic23@kernel.org>, 
- linux-crypto@vger.kernel.org, linuxppc-dev@lists.ozlabs.org, 
- linux-kernel@vger.kernel.org, Zijie Zhao <zzjas98@gmail.com>
+Message-Id: <20261201-ktls-recwait-v2-1-12d374acc0ae@certik.com>
+X-B4-Tracking: v=1; b=H4sIAAVyDmsC/yWMSw7CMAwFr1J5jSUSBFG5CmLhJIYaqgTF4SNVv
+ TsJLGf03iygXIQVjsMChV+iklMDuxkgTJSujBIbg93agzHW4b3OioXDm6QiOed24z6YSCO0y6P
+ wRT6/3AkSVzj/pT79jUPtoT7zpIy+UApTV8op1pxn7B7W9Qth0mYylQAAAA==
+X-Change-ID: 20261127-ktls-recwait-a777395c1da9
+From: Dickson Wu <dickson.wu@certik.com>
+Date: Tue, 01 Dec 2026 20:37:45 +0000
+Subject: [PATCH net v2] tls: avoid recursion in tls_rx_rec_wait()
+In-Reply-To: <20261127-ktls-recwait-v1-1-81155599e61e@certik.com>
+References: <20261127-ktls-recwait-v1-1-81155599e61e@certik.com>
+To: netdev@vger.kernel.org
+Cc: John Fastabend <john.fastabend@gmail.com>, 
+ Jakub Kicinski <kuba@kernel.org>, Sabrina Dubroca <sd@queasysnail.net>, 
+ "David S. Miller" <davem@davemloft.net>, Eric Dumazet <edumazet@kernel.org>, 
+ Paolo Abeni <pabeni@redhat.com>, Willem de Bruijn <willemb@google.com>, 
+ Simon Horman <horms@kernel.org>, security@kernel.org
 X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1796157403; l=2951;
- i=zzjas98@gmail.com; s=20261126; h=from:subject:message-id;
- bh=hkXq6JrF7R+T1UalvR3b1JkKkLwFeNj4C2bSox9+rvo=;
- b=jq1qrcpAFxKEgjgRFSY5F9FLpk6Za1lxCurpptKYKipPM2JiBqdi+UJp8nLi/rUyrD1aZD9Df
- VX7Zco6KRMgBpN4nX25SXTxm2Qt8F2p3Ob0wl/QHF8Fucez7kLHPH9k
-X-Developer-Key: i=zzjas98@gmail.com; a=ed25519;
- pk=JH1SXIjc6vLfCjl6NzH9q8FTNJnOj4FyHWYhz1uELOE=
-X-Endpoint-Received: by B4 Relay for zzjas98@gmail.com/20261126 with auth_id=1645
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1796108805; l=3681;
+ i=dickson.wu@certik.com; s=dickson-b4; h=from:subject:message-id;
+ bh=W1dw1HRURDLpJqoyRghdOrlHgY23pLvFQfccEvB6uJY=;
+ b=1rOYFjuaKj9AK8iAE3cFWpKXr0NL0Uzz7m+I61I2KDpTFzaWeGivZALqVUIN8H0GsHXPD1fxP
+ /kv6Qvo1y1LDLsnnnIn9ZxG2h/fRHpYKOIbd/q88bgBCWNRfYf/vpB0
+X-Developer-Key: i=dickson.wu@certik.com; a=ed25519;
+ pk=fxH7FS4FdojeJSGLJzgKdfO51Rvr4EW30yinj2mc1vg=
+X-Endpoint-Received: by B4 Relay for dickson.wu@certik.com/dickson-b4 with auth_id=1647
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-nx_powernv_probe_vas() walks the children of an NX node with
-for_each_child_of_node_scoped() and passes each child to
-find_nx_device_tree(). When the child is a matching NX FIFO node and
-vas_cfg_coproc_info() fails, find_nx_device_tree() drops the child
-reference with of_node_put(). The caller then returns the error, and
-the scoped iterator drops the same reference again when it goes out of
-scope.
+When a ready record disappears from the TCP receive queue while the
+socket lock is released, tls_strp_msg_load() returns false and
+tls_rx_rec_wait() retries by calling itself.
 
-The helper never took a reference of its own, so the put there is
-wrong. It was correct when the caller just returned, but
-commit 1406f0f34402 ("crypto: nx - add missing call to of_node_put()")
-added a second put in the caller's error path, which
-commit f7738c07b5fe ("crypto: nx - Simplify with scoped for each OF
-child loop") later turned into the scoped iterator cleanup.
+The wait-queue helpers receive a pointer to a wait entry on this
+function's stack. The compiler cannot tell whether they still have
+that pointer after the entry is removed, so it keeps the stack frame
+when the function calls itself again. GCC 14.2.0 and 15.3.0 and Clang
+19.1.7 and 20.1.8 all emit a call on x86_64 defconfig with CONFIG_TLS=y,
+both with and without KASAN. Each retry adds 128 to 288 bytes to the
+kernel stack.
 
-With CONFIG_OF_DYNAMIC the node refcount is decremented once too often
-when NX VAS configuration fails at init, which can make
-of_node_release() complain about a bad of_node_put() on a node that is
-still in the tree.
+A local user can keep draining the queue with TCP_ZEROCOPY_RECEIVE while
+a reader waits and overflow the kernel stack. With CONFIG_VMAP_STACK
+that hits the guard page and panics.
 
-Remove the put from find_nx_device_tree() and leave the reference to
-the iterator that owns it.
+Go back to the top of the function instead, as suggested when the
+retry was added, resetting released and ret to what the recursive call
+used.
 
-Jonathan Cameron pointed out this double put in 2024 while reviewing an
-earlier conversion of this loop to the scoped iterator, but no fix
-followed.
-
-Found by a static analysis tool.
-
-The fix and this changelog were drafted with AI assistance (Claude Code,
-with a second review by OpenAI Codex), then reviewed by the submitter.
-
-Fixes: 1406f0f34402 ("crypto: nx - add missing call to of_node_put()")
-Link: https://lore.kernel.org/all/20240204210804.0febf2fc@jic23-huawei/
-Signed-off-by: Zijie Zhao <zzjas98@gmail.com>
+Suggested-by: Paolo Abeni <pabeni@redhat.com>
+Link: https://lore.kernel.org/netdev/b3a83032-8ed4-4d5d-9df9-6dbd02acac1c@redhat.com/
+Fixes: 6db015fc4b5d ("tls: handle data disappearing from under the TLS ULP")
+Signed-off-by: Dickson Wu <dickson.wu@certik.com>
 ---
-The put is removed from the helper rather than the caller because, since
-the switch to for_each_child_of_node_scoped(), the caller no longer has
-an explicit put to drop. The same one-line removal also applies to trees
-that still have the explicit of_node_put() in nx_powernv_probe_vas().
+Changes in v2:
+- Order the local declarations from longest to shortest.
+- Explain why the compiler keeps the wait entry's stack frame.
+- Report GCC 14/15 and Clang 19/20 results with and without KASAN.
 
-Testing:
-- Compile-tested on powerpc (allmodconfig, W=1):
-  drivers/crypto/nx/nx-common-powernv.o; no new warnings.
-- checkpatch.pl --strict: no errors or warnings.
----
- drivers/crypto/nx/nx-common-powernv.c | 5 +----
- 1 file changed, 1 insertion(+), 4 deletions(-)
+Tested under x86_64 UML (VMAP_STACK, 16 KiB stack, PANIC_ON_OOPS) with a
+small UML-only change so the guard page hit gets reported, networking
+code otherwise stock:
 
-diff --git a/drivers/crypto/nx/nx-common-powernv.c b/drivers/crypto/nx/nx-common-powernv.c
-index d6185740ff93..92995af3ff29 100644
---- a/drivers/crypto/nx/nx-common-powernv.c
-+++ b/drivers/crypto/nx/nx-common-powernv.c
-@@ -895,11 +895,8 @@ static int __init find_nx_device_tree(struct device_node *dn, int chip_id,
+- Stock and with the patch reverted: an unprivileged process (uid
+  1000, also tried as uid 65534 in its own user and net namespace)
+  draining a waiting kTLS reader with TCP_ZEROCOPY_RECEIVE hit the
+  stack guard page within 50 retry cycles under KASAN, and within 100
+  cycles on a non-KASAN GCC build.
+- Patched: the same driver completed 5000 drains, up to 743 in a row
+  inside a single recvmsg() call, with no panic.
+- Blocking, non-blocking, MSG_WAITALL, MSG_PEEK, a 4 MiB transfer and
+  EOF on close behave the same on stock and patched.
+- W=1 build of net/tls/ is clean.
+
+The tls module has to be built in or already loaded, since an
+unprivileged TCP_ULP setsockopt won't autoload it. A reproducer is
+available if it helps.
+
+This was found and the fix prepared with AI coding tools (OpenAI Codex
+agents, with review by Claude). I went over the analysis and the patch
+before signing off.
+
+ net/tls/tls_sw.c | 13 ++++++++-----
+ 1 file changed, 8 insertions(+), 5 deletions(-)
+
+diff --git a/net/tls/tls_sw.c b/net/tls/tls_sw.c
+index 226e0f1..17d39d5 100644
+--- a/net/tls/tls_sw.c
++++ b/net/tls/tls_sw.c
+@@ -1101,12 +1101,13 @@ unlock:
+ static int
+ tls_rx_rec_wait(struct sock *sk, bool nonblock, bool released, bool has_copied)
  {
- 	int ret = 0;
+-	struct tls_context *tls_ctx = tls_get_ctx(sk);
+-	struct tls_sw_context_rx *ctx = tls_sw_ctx_rx(tls_ctx);
++	struct tls_sw_context_rx *ctx = tls_sw_ctx_rx(tls_get_ctx(sk));
+ 	DEFINE_WAIT_FUNC(wait, woken_wake_function);
+-	int ret = 0;
+ 	long timeo;
++	int ret;
  
--	if (of_device_is_compatible(dn, devname)) {
-+	if (of_device_is_compatible(dn, devname))
- 		ret  = vas_cfg_coproc_info(dn, chip_id, vasid, type, ct);
--		if (ret)
--			of_node_put(dn);
--	}
++retry:
++	ret = 0;
+ 	/* a rekey is pending, let userspace deal with it */
+ 	if (unlikely(ctx->key_update_pending))
+ 		return -EKEYEXPIRED;
+@@ -1167,8 +1168,10 @@ tls_rx_rec_wait(struct sock *sk, bool nonblock, bool released, bool has_copied)
+ 			return sock_intr_errno(timeo);
+ 	}
  
- 	return ret;
+-	if (unlikely(!tls_strp_msg_load(&ctx->strp, released)))
+-		return tls_rx_rec_wait(sk, nonblock, false, has_copied);
++	if (unlikely(!tls_strp_msg_load(&ctx->strp, released))) {
++		released = false;
++		goto retry;
++	}
+ 
+ 	return 1;
  }
-
----
-base-commit: e1ec0b1e859b0f2261d64b3db95991c2da627af4
-change-id: 20261201-kbug-l002-nx-powernv-3cfab8a41961
-
-Best regards,
---  
-Zijie Zhao <zzjas98@gmail.com>
+-- 
+2.43.0
 
