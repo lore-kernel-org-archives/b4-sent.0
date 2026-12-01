@@ -1,14 +1,13 @@
 From: Birk Skyum <birk.skyum@pm.me>
-Subject: [PATCH 0/4] arm64: dts: qcom: Audio fixes for Snapdragon X laptops
-Date: Tue, 01 Dec 2026 12:36:36 +0100
-Message-Id: <20261201-qcom-x1-laptop-audio-v1-0-d0b2b8b3a38d@pm.me>
+Date: Tue, 01 Dec 2026 12:36:37 +0100
+Subject: [PATCH 1/4] arm64: dts: qcom: x1-hp-omnibook-x14: Power the DMICs
+ from MIC BIAS1
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-X-B4-Tracking: v=1; b=H4sIAAAAAAAC/yXMQQqDMBBA0avIrB1wgsbSqxQXMZnqFDVpokUQ7
- 960Lt/i/wMSR+EE9+KAyB9J4pcMKguwo1kGRnHZoCqlSVWEb+tn3AknE1Yf0GxOPJK7NaZuda8
- bCzkNkZ+y/7eP7nLa+hfb9feC8/wCkauLHHgAAAA=
-X-Change-ID: 20261201-qcom-x1-laptop-audio-1d85a476b65c
+Message-Id: <20261201-qcom-x1-laptop-audio-v1-1-d0b2b8b3a38d@pm.me>
+References: <20261201-qcom-x1-laptop-audio-v1-0-d0b2b8b3a38d@pm.me>
+In-Reply-To: <20261201-qcom-x1-laptop-audio-v1-0-d0b2b8b3a38d@pm.me>
 To: Bjorn Andersson <andersson@kernel.org>, 
  Konrad Dybcio <konradybcio@kernel.org>, Abel Vesa <abelvesa@kernel.org>, 
  Rob Herring <robh@kernel.org>, Krzysztof Kozlowski <krzk+dt@kernel.org>, 
@@ -16,46 +15,53 @@ To: Bjorn Andersson <andersson@kernel.org>,
 Cc: linux-arm-msm@vger.kernel.org, devicetree@vger.kernel.org, 
  linux-kernel@vger.kernel.org, Birk Skyum <birk.skyum@pm.me>
 X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1796124997; l=1400;
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1796124997; l=1480;
  i=birk.skyum@pm.me; s=20261201; h=from:subject:message-id;
- bh=15uxMxyISKwxoSztCzkLnuoRBcPR0ZWXO1ky+lgZy04=;
- b=6eiRsY9yAumfpMpCdTyKWEfauaouyU52bdpP6cPEs3JcSvt3DKhVM5P4azyhOpmcyeB46qGuR
- jzmWRNpiUZFBVEMK5MHdPiIut1l8ZGFOYH/aWt3vVnRxmIjic5ij1ai
+ bh=zis1M7v3J3ic0loFX7wiGgDBq/hiy/xYxR102aSp+hs=;
+ b=K0IQZ8w3qWn4MO1V3fEK5GdzKyP34YDQrIYSL7gJKlooqOF/SP7RuDyY90kIZsDxrGABvau+4
+ Wbky6rqupkGBtjTQxAg2rJ1n9n0S4uFpXwsEEbRowMa7zTNoBiyhbXT
 X-Developer-Key: i=birk.skyum@pm.me; a=ed25519;
  pk=larBsKApouuUWo4r/sm8B5rrJR9lnlpxuR0Cc29nYu8=
 X-Endpoint-Received: by B4 Relay for birk.skyum@pm.me/20261201 with auth_id=1710
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-This series fixes two audio issues across already-upstream Snapdragon X
-laptops:
+The OmniBook X 14's two internal microphones are on VA DMIC0 and
+DMIC1 and are powered by the WCD938x's MIC BIAS1, but the tree routes
+DMIC0/1 to MIC BIAS3, as the CRD's does. DAPM then turns on the wrong
+bias when the microphones are captured, so they stay unpowered and
+record digital silence.
 
-1. Route HP OmniBook X 14 internal microphones (VA DMIC0/1) to MIC BIAS1
-   instead of MIC BIAS3 so they are powered during capture.
-2. Add DisplayPort audio playback DAI links on the HP OmniBook X 14,
-   ASUS Zenbook A14, and Microsoft Surface Laptop 7 (Romulus), matching
-   their upstream topologies in linux-firmware.
-
-All six affected DTBs (x1e80100/x1p42100 OmniBook X 14, Zenbook A14,
-and Romulus 13/15) build cleanly with W=1 and pass dtbs_check with zero
-warnings.
+Route VA DMIC0 and DMIC1 to MIC BIAS1 and VA MIC BIAS1. With this, the
+microphones record speech through the laptop's UCM profile with no
+workaround, and MIC BIAS3 stays off.
 
 Signed-off-by: Birk Skyum <birk.skyum@pm.me>
 ---
-Birk Skyum (4):
-      arm64: dts: qcom: x1-hp-omnibook-x14: Power the DMICs from MIC BIAS1
-      arm64: dts: qcom: x1-hp-omnibook-x14: Add the DisplayPort audio links
-      arm64: dts: qcom: x1-asus-zenbook-a14: Add the DisplayPort audio links
-      arm64: dts: qcom: x1e80100-romulus: Add the DisplayPort audio links
+ arch/arm64/boot/dts/qcom/x1-hp-omnibook-x14.dtsi | 8 ++++----
+ 1 file changed, 4 insertions(+), 4 deletions(-)
 
- arch/arm64/boot/dts/qcom/x1-asus-zenbook-a14.dtsi  | 48 ++++++++++++++++++++++
- arch/arm64/boot/dts/qcom/x1-hp-omnibook-x14.dtsi   | 40 ++++++++++++++++--
- .../boot/dts/qcom/x1e80100-microsoft-romulus.dtsi  | 32 +++++++++++++++
- 3 files changed, 116 insertions(+), 4 deletions(-)
----
-base-commit: ef922b721a5e99348fc1f5801fdeb427ee14ee9f
-change-id: 20261201-qcom-x1-laptop-audio-1d85a476b65c
+diff --git a/arch/arm64/boot/dts/qcom/x1-hp-omnibook-x14.dtsi b/arch/arm64/boot/dts/qcom/x1-hp-omnibook-x14.dtsi
+index 1ae68a71b..3f10a7612 100644
+--- a/arch/arm64/boot/dts/qcom/x1-hp-omnibook-x14.dtsi
++++ b/arch/arm64/boot/dts/qcom/x1-hp-omnibook-x14.dtsi
+@@ -177,12 +177,12 @@ sound: sound {
+ 				"IN1_HPHL", "HPHL_OUT",
+ 				"IN2_HPHR", "HPHR_OUT",
+ 				"AMIC2", "MIC BIAS2",
+-				"VA DMIC0", "MIC BIAS3",
+-				"VA DMIC1", "MIC BIAS3",
++				"VA DMIC0", "MIC BIAS1",
++				"VA DMIC1", "MIC BIAS1",
+ 				"VA DMIC2", "MIC BIAS1",
+ 				"VA DMIC3", "MIC BIAS1",
+-				"VA DMIC0", "VA MIC BIAS3",
+-				"VA DMIC1", "VA MIC BIAS3",
++				"VA DMIC0", "VA MIC BIAS1",
++				"VA DMIC1", "VA MIC BIAS1",
+ 				"VA DMIC2", "VA MIC BIAS1",
+ 				"VA DMIC3", "VA MIC BIAS1",
+ 				"TX SWR_INPUT1", "ADC2_OUTPUT";
 
-Best regards,
---  
-Birk Skyum <birk.skyum@pm.me>
+-- 
+2.56.0
 
