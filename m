@@ -1,11 +1,11 @@
 From: Ronald Claveau <linux-kernel-dev@aliel.fr>
-Date: Tue, 01 Dec 2026 21:12:50 +0100
-Subject: [PATCH v6 02/13] dt-bindings: soc: amlogic: meson-gx-hhi-sysctrl:
- Add #phy-cells
+Date: Tue, 01 Dec 2026 21:12:51 +0100
+Subject: [PATCH v6 03/13] soc: amlogic: Add Meson GX HHI system controller
+ driver
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261201-meson-drm-create-hdmitx-phy-v6-2-5ccdf57a6cf5@aliel.fr>
+Message-Id: <20261201-meson-drm-create-hdmitx-phy-v6-3-5ccdf57a6cf5@aliel.fr>
 References: <20261201-meson-drm-create-hdmitx-phy-v6-0-5ccdf57a6cf5@aliel.fr>
 In-Reply-To: <20261201-meson-drm-create-hdmitx-phy-v6-0-5ccdf57a6cf5@aliel.fr>
 To: Rob Herring <robh@kernel.org>, Krzysztof Kozlowski <krzk+dt@kernel.org>, 
@@ -23,113 +23,131 @@ Cc: devicetree@vger.kernel.org, linux-arm-kernel@lists.infradead.org,
  linux-phy@lists.infradead.org, dri-devel@lists.freedesktop.org, 
  Ronald Claveau <linux-kernel-dev@aliel.fr>, linux-pm@vger.kernel.org
 X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=openpgp-sha256; l=3421;
+X-Developer-Signature: v=1; a=openpgp-sha256; l=4268;
  i=linux-kernel-dev@aliel.fr; h=from:subject:message-id;
- bh=nVF1waO1nRvzJFKOFtlVufKw7dggmoqdppaYYXGr2dE=;
- b=owGbwMvMwCWm1SvKXP3cUInxtFoSQza/VtydEul3l7Uj00RfMGicNZXukne+bV92rYHrrLRIR
- /Sk5oaOUhYGMS4GWTFFlv65lifeXT565use9RSYOaxMIEMYuDgFYCIvNzEy3Jrol2aQeOvp1s+r
- uw1lApdOusBRF2FdePz9sUUJ5Tkypgz/lOWPKhVzdlitfBj0a9PcxZcWlGlf27yVVfV4TDbHnG+
- L2AE=
+ bh=HaSieu6jx4MZRg6GOCITeSl8mFrR6SkXhXM/4vst2vA=;
+ b=owGbwMvMwCWm1SvKXP3cUInxtFoSQza/Vvz0snev/l85HiS9Wk1ntoqcv2Nbr8ErtovTjvhNa
+ RDnj13fUcrCIMbFICumyNI/1/LEu8tHz3zdo54CM4eVCWQIAxenAEykQ4qR4f41qZTJV44sMd/2
+ 4ZFj2QWv64Vv5n6+VPamKKnKXfLaxEiGf8aFSf5rRM/PkanbdJjN7Wx8yJJgFdUzr230NthvT5z
+ kxwoA
 X-Developer-Key: i=linux-kernel-dev@aliel.fr; a=openpgp;
  fpr=DFD863F61375BF917F0012173953305EF1D0EC3E
 X-Endpoint-Received: by B4 Relay for linux-kernel-dev@aliel.fr/default with auth_id=744
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-The HDMI TX PHY found on GXBB, GXL, GXM and G12A SoCs is controlled
-through registers of the HHI system controller and has no resources of
-its own. Instead of describing it as a child node, let the HHI system
-controller act as the PHY provider, so that the HDMI TX controller can
-reference it with "phys = <&sysctrl>". The PHY itself is instantiated
-by the meson-gx-hhi-sysctrl driver as an auxiliary device.
+The HDMI TX PHY on GXBB, GXL, GXM and G12A SoCs is controlled through
+registers of the HHI system controller and has no resources of its
+own, so it is not described in the device tree.
 
-Add the "#phy-cells" property (const 0) and forbid it for the other
-system controller variants. Add it to the example.
-
-The HDMI TX PHY registers differ between SoC families, so the driver
-needs to know which family it is running on. Add SoC-specific
-compatibles (amlogic,meson-gxbb-hhi-sysctrl, amlogic,meson-gxl-hhi-sysctrl,
-amlogic,meson-g12a-hhi-sysctrl) to select the PHY variant.
+Add a driver binding the HHI system controller. It registers the
+controller as a PHY provider ("#phy-cells = <0>") and creates an
+auxiliary device named after the SoC family, selected from the
+SoC-specific compatible. The auxiliary device is bound by the HDMI TX
+PHY driver, which creates the PHY with the system controller node as
+provider node.
 
 Signed-off-by: Ronald Claveau <linux-kernel-dev@aliel.fr>
 ---
- .../soc/amlogic/amlogic,meson-gx-hhi-sysctrl.yaml       | 17 +++++++++++++++++
- 1 file changed, 17 insertions(+)
+ drivers/soc/amlogic/Kconfig                | 13 +++++++
+ drivers/soc/amlogic/Makefile               |  1 +
+ drivers/soc/amlogic/meson-gx-hhi-sysctrl.c | 58 ++++++++++++++++++++++++++++++
+ 3 files changed, 72 insertions(+)
 
-diff --git a/Documentation/devicetree/bindings/soc/amlogic/amlogic,meson-gx-hhi-sysctrl.yaml b/Documentation/devicetree/bindings/soc/amlogic/amlogic,meson-gx-hhi-sysctrl.yaml
-index 285edac4c082..f277e22a98ff 100644
---- a/Documentation/devicetree/bindings/soc/amlogic/amlogic,meson-gx-hhi-sysctrl.yaml
-+++ b/Documentation/devicetree/bindings/soc/amlogic/amlogic,meson-gx-hhi-sysctrl.yaml
-@@ -14,6 +14,9 @@ properties:
-     items:
-       - enum:
-           - amlogic,meson-hhi-sysctrl
-+          - amlogic,meson-g12a-hhi-sysctrl
-+          - amlogic,meson-gxl-hhi-sysctrl
-+          - amlogic,meson-gxbb-hhi-sysctrl
-           - amlogic,meson-gx-hhi-sysctrl
-           - amlogic,meson-gx-ao-sysctrl
-           - amlogic,meson-axg-hhi-sysctrl
-@@ -36,6 +39,12 @@ properties:
-   phy:
-     type: object
+diff --git a/drivers/soc/amlogic/Kconfig b/drivers/soc/amlogic/Kconfig
+index d08e398bdad4..c0d05d92078b 100644
+--- a/drivers/soc/amlogic/Kconfig
++++ b/drivers/soc/amlogic/Kconfig
+@@ -36,4 +36,17 @@ config MESON_MX_SOCINFO
+ 	  Meson8b and Meson8m2 SoC family information about the type
+ 	  and version.
  
-+  "#phy-cells":
-+    const: 0
-+    description:
-+      Present on SoCs where the HDMI TX PHY is controlled through the
-+      HHI registers. The system controller acts as the PHY provider.
++config MESON_GX_HHI_SYSCTRL
++	tristate "Amlogic Meson GX HHI System Controller driver"
++	depends on ARCH_MESON || COMPILE_TEST
++	depends on OF
++	default ARCH_MESON
++	select AUXILIARY_BUS
++	select GENERIC_PHY
++	help
++	  Say yes to enable the HHI system controller driver for
++	  Amlogic Meson GXBB, GXL, GXM and G12 SoCs. It registers
++	  the system controller as the provider of the internal
++	  HDMI TX PHY.
 +
- allOf:
-   - if:
-       properties:
-@@ -50,12 +59,16 @@ allOf:
- 
-         pinctrl: false
-         phy: false
-+        "#phy-cells": false
- 
-   - if:
-       properties:
-         compatible:
-           contains:
-             enum:
-+              - amlogic,meson-g12a-hhi-sysctrl
-+              - amlogic,meson-gxl-hhi-sysctrl
-+              - amlogic,meson-gxbb-hhi-sysctrl
-               - amlogic,meson-gx-hhi-sysctrl
-               - amlogic,meson-axg-hhi-sysctrl
-     then:
-@@ -80,12 +93,14 @@ allOf:
- 
-         power-controller: false
-         phy: false
-+        "#phy-cells": false
- 
-   - if:
-       properties:
-         compatible:
-           contains:
-             enum:
-+              - amlogic,meson-g12a-hhi-sysctrl
-               - amlogic,meson-gx-hhi-sysctrl
-     then:
-       properties:
-@@ -104,6 +119,7 @@ allOf:
-           oneOf:
-             - $ref: /schemas/phy/amlogic,g12a-mipi-dphy-analog.yaml
-             - $ref: /schemas/phy/amlogic,meson-axg-mipi-pcie-analog.yaml
-+        "#phy-cells": false
- 
- required:
-   - compatible
-@@ -124,6 +140,7 @@ examples:
-         sysctrl: system-controller@0 {
-             compatible = "amlogic,meson-gx-hhi-sysctrl", "simple-mfd", "syscon";
-             reg = <0 0x400>;
-+            #phy-cells = <0>;
- 
-             clock-controller {
-                 compatible = "amlogic,gxbb-clkc";
+ endmenu
+diff --git a/drivers/soc/amlogic/Makefile b/drivers/soc/amlogic/Makefile
+index c25f835e6a26..b3cc34a5ae57 100644
+--- a/drivers/soc/amlogic/Makefile
++++ b/drivers/soc/amlogic/Makefile
+@@ -3,3 +3,4 @@ obj-$(CONFIG_MESON_CANVAS) += meson-canvas.o
+ obj-$(CONFIG_MESON_CLK_MEASURE) += meson-clk-measure.o
+ obj-$(CONFIG_MESON_GX_SOCINFO) += meson-gx-socinfo.o
+ obj-$(CONFIG_MESON_MX_SOCINFO) += meson-mx-socinfo.o
++obj-$(CONFIG_MESON_GX_HHI_SYSCTRL) += meson-gx-hhi-sysctrl.o
+diff --git a/drivers/soc/amlogic/meson-gx-hhi-sysctrl.c b/drivers/soc/amlogic/meson-gx-hhi-sysctrl.c
+new file mode 100644
+index 000000000000..d4ef41e422a2
+--- /dev/null
++++ b/drivers/soc/amlogic/meson-gx-hhi-sysctrl.c
+@@ -0,0 +1,58 @@
++// SPDX-License-Identifier: GPL-2.0+
++/*
++ * Amlogic Meson GX HHI System Controller
++ *
++ * Copyright (C) 2026 Ronald Claveau <linux-kernel-dev@aliel.fr>
++ */
++
++#include <linux/auxiliary_bus.h>
++#include <linux/err.h>
++#include <linux/module.h>
++#include <linux/phy/phy.h>
++#include <linux/platform_device.h>
++
++static int meson_gx_hhi_sysctrl_probe(struct platform_device *pdev)
++{
++	struct phy_provider *phy_provider;
++	struct auxiliary_device *auxdev;
++	const char *phy_aux_name;
++	struct device *dev = &pdev->dev;
++
++	phy_aux_name = device_get_match_data(dev);
++	if (!phy_aux_name)
++		return dev_err_probe(dev, -ENODEV, "missing PHY match data\n");
++
++	phy_provider = devm_of_phy_provider_register(dev, of_phy_simple_xlate);
++	if (IS_ERR(phy_provider))
++		return dev_err_probe(dev, PTR_ERR(phy_provider),
++				     "failed to register PHY provider\n");
++
++	auxdev = devm_auxiliary_device_create(dev, phy_aux_name, NULL);
++	if (!auxdev)
++		return dev_err_probe(dev, -ENOMEM,
++				     "failed to create %s auxiliary device\n",
++				     phy_aux_name);
++
++	return 0;
++}
++
++static const struct of_device_id meson_gx_hhi_sysctrl_of_match[] = {
++	{ .compatible = "amlogic,meson-gxbb-hhi-sysctrl", .data = "gxbb-hdmi-phy" },
++	{ .compatible = "amlogic,meson-gxl-hhi-sysctrl",  .data = "gxl-hdmi-phy" },
++	{ .compatible = "amlogic,meson-g12a-hhi-sysctrl", .data = "g12a-hdmi-phy" },
++	{ /* sentinel */ }
++};
++MODULE_DEVICE_TABLE(of, meson_gx_hhi_sysctrl_of_match);
++
++static struct platform_driver meson_gx_hhi_sysctrl_driver = {
++	.probe = meson_gx_hhi_sysctrl_probe,
++	.driver = {
++		.name = "meson-gx-hhi-sysctrl",
++		.of_match_table = meson_gx_hhi_sysctrl_of_match,
++	},
++};
++module_platform_driver(meson_gx_hhi_sysctrl_driver);
++
++MODULE_AUTHOR("Ronald Claveau <linux-kernel-dev@aliel.fr>");
++MODULE_DESCRIPTION("Amlogic Meson GX HHI System Controller driver");
++MODULE_LICENSE("GPL");
 
 -- 
 2.56.1
