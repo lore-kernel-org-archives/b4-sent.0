@@ -1,84 +1,109 @@
-From: Arina Kharlamova <arina.kharlamova@mbzuai.ac.ae>
-Date: Tue, 01 Dec 2026 23:27:02 +0400
-Subject: [PATCH] iio: gyro: fxas21002c: Get the regulators from the sensor
- device
+From: Amir Hosseini <me@amir.fyi>
+Date: Tue, 01 Dec 2026 19:31:32 +0000
+Subject: [PATCH net] tcp: avoid table_perturb overflow on single node hosts
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261201-s2p-lpr-iio-v1-1-dd9309a0c65d@mbzuai.ac.ae>
-X-B4-Tracking: v=1; b=H4sIAAAAAAAC/6tWKk4tykwtVrJSqFYqSi3LLM7MzwNyDHUUlJIzE
- vPSU3UzU4B8JSMDIzNDIwND3WKjAt2cgiLdzMx83UTTRHNzC4tky8Q0cyWgjoKi1LTMCrBp0bE
- QfnFpUlZqcgnICKXaWgAt38tKbwAAAA==
-X-Change-ID: 20261201-s2p-lpr-iio-a5a7788c9af7
-To: Jonathan Cameron <jic23@kernel.org>, 
- David Lechner <dlechner@baylibre.com>, 
- =?utf-8?q?Nuno_S=C3=A1?= <nuno.sa@analog.com>, 
- Andy Shevchenko <andy@kernel.org>
-Cc: Rui Miguel Silva <rui.silva@linaro.org>, linux-iio@vger.kernel.org, 
- stable@vger.kernel.org, Arina Kharlamova <arina.kharlamova@mbzuai.ac.ae>
-X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1796153223; l=2173;
- i=arina.kharlamova@mbzuai.ac.ae; s=20261123; h=from:subject:message-id;
- bh=LpkPQBUeDO+D8i8kLdIy0poJiSFdmKi/uYb27Ugl8jk=;
- b=tlqtTTnE9Hd5nlIUH3pxOVHwMS6mz15FQYnHyKn9yf+LLaX91D3KpujOeXms6EnLToN3eD43g
- psxjBrW7WO2CnIyWJeh67HMFB8Aor/53eHeKMRni/QNFyPTytV9ppMf
-X-Developer-Key: i=arina.kharlamova@mbzuai.ac.ae; a=ed25519;
- pk=DzQWwMpUtJvSDuzprqvRdbrC72n4Sq8dW6cq3NRt2Mk=
-X-Endpoint-Received: by B4 Relay for arina.kharlamova@mbzuai.ac.ae/20261123 with auth_id=1625
+Message-Id: <20261201-tcp-perturb-kvmalloc-v1-1-deee7c745fa3@amir.fyi>
+X-B4-Tracking: v=1; b=H4sIAAAAAAAC/yWMwQ6CMBAFf4Xs2SZ0URP8FeOBloeuYmm2hZgQ/
+ p2qx5lkZqUEFSS6VCspFkkyhQL2UJF/dOEOI31h4prPlmtrso8mQvOszryWdzeOkzeMpsfp6Nq
+ WHZU0Kgb5/LZXCsh0+8s0uyd8/g5p23aPjf2VfQAAAA==
+X-Change-ID: 20261201-tcp-perturb-kvmalloc-2e3de54b992b
+To: Eric Dumazet <edumazet@kernel.org>, 
+ Neal Cardwell <ncardwell@google.com>, Kuniyuki Iwashima <kuniyu@google.com>, 
+ "David S. Miller" <davem@davemloft.net>, Jakub Kicinski <kuba@kernel.org>, 
+ Paolo Abeni <pabeni@redhat.com>, Willem de Bruijn <willemb@google.com>, 
+ Simon Horman <horms@kernel.org>, Muchun Song <muchun.song@linux.dev>
+Cc: Mike Rapoport <rppt@kernel.org>, netdev@vger.kernel.org, 
+ linux-mm@kvack.org, Amir Hosseini <me@amir.fyi>
+X-Mailer: b4 0.15.2
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1796153508; l=3223;
+ i=me@amir.fyi; s=archbox; h=from:subject:message-id;
+ bh=Ai3HPZihEw+5Hz9flZcmgpEEsuAzaMDkx4DOoIO1QLg=;
+ b=s3dhcGGtlkpw6JjlHaQas76jqCioUncm9Pi9ucGyfkkq9zBFvf7ZVYsGtKna1fpVZnZeMxyLA
+ kQHzQf/1Ph3B/J65ekbusCaZjnbnRJxfbp2BCXSfIdrTGMA/rSwSVe5
+X-Developer-Key: i=me@amir.fyi; a=ed25519;
+ pk=YmuzvXl0k+J8pTqIG0kjwtCeJ1ggyIgBHm2jFmzNbeU=
+X-Endpoint-Received: by B4 Relay for me@amir.fyi/archbox with auth_id=1620
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-fxas21002c_regulators_get() passes dev->parent to
-devm_regulator_get(). dev is the I2C client or SPI device, so its
-parent is the bus adapter or controller. The vdd-supply and
-vddio-supply properties of the sensor node are never used, and the
-regulator references are added to the bus device. They are not
-dropped when the sensor driver is unbound or its probe fails, so each
-probe adds two more.
+Since commit e67b72b90b7e ("tcp: use alloc_large_system_hash() to
+allocate table_perturb"), table_perturb is allocated with
+alloc_large_system_hash(). On NUMA hosts it uses vmalloc(), but on
+single node hosts it needs one contiguous 256KB block.
 
-Pass the sensor device.
+When there is no such block, for example after many HugeTLB pages were
+reserved at boot, the table is made smaller without telling the caller.
+__inet_hash_connect() still uses all INET_TABLE_PERTURB_SIZE entries,
+so the first connect() writes past the end of the table.
 
-Fixes: a0701b6263ae ("iio: gyro: add core driver for fxas21002c")
+I hit this on a single node QEMU guest with KASAN and
+fail_page_alloc=1,100,1578,1. The table got half its size and the
+kernel crashed in __inet_lookup_established().
+
+Allocate the table the same way inet_ehash_locks_alloc() does. Use
+vmalloc() on NUMA hosts as before, and kvmalloc() on other hosts. If
+there is no contiguous block, kvmalloc() falls back to vmalloc().
+
+The reproducer and testing were done with the help of Claude Code.
+
+Fixes: e67b72b90b7e ("tcp: use alloc_large_system_hash() to allocate table_perturb")
 Cc: stable@vger.kernel.org
-Signed-off-by: Arina Kharlamova <arina.kharlamova@mbzuai.ac.ae>
+Suggested-by: Mike Rapoport <rppt@kernel.org>
+Link: https://lore.kernel.org/all/aw7fxwCeHX5jFYW1@kernel.org/
+Signed-off-by: Amir Hosseini <me@amir.fyi>
 ---
-The supplies are looked up on the bus device, so the sensor's own
-supply properties are ignored and references leak on every probe.
+Mike suggested kvmalloc_array() in the mm thread [1]. In 2022 Eric
+preferred to spread this table over NUMA nodes [2], so this patch keeps
+vmalloc() on NUMA hosts.
 
-I found this with spec2patch. I model-checked the probe and remove paths
-of the driver with CBMC against formal specifications of the kernel APIs
-it calls. The specifications are checked against the kernel source, and
-some of them are proved in Rocq against a transcription of the kernel
-code. I also checked lock usage separately. With the help of an AI
-coding assistant (Claude); I reviewed the analysis and the fix.
-Compile-tested only, not tested on hardware.
+Since commit a06157804399 ("mm/vmalloc: request large order pages from
+buddy allocator"), vmalloc() takes this table as one large page. So in
+my 2 node test it stays on one node anyway, like the other boot time
+hash tables.
+
+[1] https://lore.kernel.org/all/20261123-mm-hash-low-limit-v1-1-8a803aa8ac70@amir.fyi/
+[2] https://lore.kernel.org/all/CANn89iKeOfDNmy0zPWHctuUQMb4UTiGxza9j3QVMsjuXFmeuhQ@mail.gmail.com/
 ---
- drivers/iio/gyro/fxas21002c_core.c | 4 ++--
- 1 file changed, 2 insertions(+), 2 deletions(-)
+ net/ipv4/inet_hashtables.c | 19 +++++++++++++------
+ 1 file changed, 13 insertions(+), 6 deletions(-)
 
-diff --git a/drivers/iio/gyro/fxas21002c_core.c b/drivers/iio/gyro/fxas21002c_core.c
-index a88670207cec..aa12783579c1 100644
---- a/drivers/iio/gyro/fxas21002c_core.c
-+++ b/drivers/iio/gyro/fxas21002c_core.c
-@@ -912,11 +912,11 @@ static int fxas21002c_regulators_get(struct fxas21002c_data *data)
- {
- 	struct device *dev = regmap_get_device(data->regmap);
+diff --git a/net/ipv4/inet_hashtables.c b/net/ipv4/inet_hashtables.c
+index 860145d810ed..e6a531e1b2cf 100644
+--- a/net/ipv4/inet_hashtables.c
++++ b/net/ipv4/inet_hashtables.c
+@@ -1310,12 +1310,19 @@ void __init inet_hashinfo2_init(struct inet_hashinfo *h, const char *name,
+ 	}
  
--	data->vdd = devm_regulator_get(dev->parent, "vdd");
-+	data->vdd = devm_regulator_get(dev, "vdd");
- 	if (IS_ERR(data->vdd))
- 		return PTR_ERR(data->vdd);
- 
--	data->vddio = devm_regulator_get(dev->parent, "vddio");
-+	data->vddio = devm_regulator_get(dev, "vddio");
- 
- 	return PTR_ERR_OR_ZERO(data->vddio);
+ 	/* this one is used for source ports of outgoing connections */
+-	table_perturb = alloc_large_system_hash("Table-perturb",
+-						sizeof(*table_perturb),
+-						INET_TABLE_PERTURB_SIZE,
+-						0, 0, NULL, NULL,
+-						INET_TABLE_PERTURB_SIZE,
+-						INET_TABLE_PERTURB_SIZE);
++	if (num_online_nodes() > 1) {
++		/* Use vmalloc() to allow NUMA policy to spread pages
++		 * on all available nodes if desired.
++		 */
++		table_perturb = vmalloc_array(INET_TABLE_PERTURB_SIZE,
++					      sizeof(*table_perturb));
++	}
++	if (!table_perturb)
++		table_perturb = kvmalloc_array(INET_TABLE_PERTURB_SIZE,
++					       sizeof(*table_perturb),
++					       GFP_KERNEL);
++	if (!table_perturb)
++		panic("TCP: failed to alloc table_perturb");
  }
+ 
+ int inet_ehash_locks_alloc(struct inet_hashinfo *hashinfo)
 
 ---
-base-commit: 23c47e17ad8c18057f17be2a5beeccde9b5ca112
-change-id: 20261201-s2p-lpr-iio-a5a7788c9af7
+base-commit: c712df600d056cc35ef7621e43c8e12513bae886
+change-id: 20261201-tcp-perturb-kvmalloc-2e3de54b992b
 
 Best regards,
 --  
-Arina Kharlamova <arina.kharlamova@mbzuai.ac.ae>
+Amir Hosseini <me@amir.fyi>
 
