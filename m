@@ -1,16 +1,12 @@
 From: Xianwei Zhao <xianwei.zhao@amlogic.com>
-Subject: [PATCH v6 0/3] Add PWM support Amlogic S7 S7D S6
-Date: Tue, 01 Dec 2026 03:34:11 +0000
-Message-Id: <20261201-s6-s7-pwm-v6-0-703cc13d4da5@amlogic.com>
+Date: Tue, 01 Dec 2026 03:34:12 +0000
+Subject: [PATCH v6 1/3] dt-bindings: pwm: amlogic: Add S6, S7 and S7D PWM
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-X-B4-Tracking: v=1; b=H4sIADNADmsC/2XMTW7DIBCG4atErEsFg4eBrHqPqAvzlyDVcWQqp
- 1XkuxdHao3q5QfzvA9W4pRjYcfDg01xziWP1zr0y4H5S389R55D3QwEaKEAedG8EL/dBw5GajT
- OGFKa1fvbFFP+erZO73Vfcvkcp+9nepbr629FN5VZcsE1RUgEzhrn3/rhYzxn/+rHga2dGTbbC
- WgtrBYp+Fh/LOq9VZtFkK1V1SI5QSq5PsW0t91mDVBru2oDmB6EREkU9hb/rJRKtBarVVZbhQG
- s+W+XZfkBWhqyzZQBAAA=
-X-Change-ID: 20260325-s6-s7-pwm-281658b88736
+Message-Id: <20261201-s6-s7-pwm-v6-1-703cc13d4da5@amlogic.com>
+References: <20261201-s6-s7-pwm-v6-0-703cc13d4da5@amlogic.com>
+In-Reply-To: <20261201-s6-s7-pwm-v6-0-703cc13d4da5@amlogic.com>
 To: =?utf-8?q?Uwe_Kleine-K=C3=B6nig?= <ukleinek@kernel.org>, 
  Rob Herring <robh@kernel.org>, Krzysztof Kozlowski <krzk+dt@kernel.org>, 
  Conor Dooley <conor+dt@kernel.org>, Heiner Kallweit <hkallweit1@gmail.com>, 
@@ -24,61 +20,76 @@ Cc: linux-pwm@vger.kernel.org, devicetree@vger.kernel.org,
  Krzysztof Kozlowski <krzysztof.kozlowski@oss.qualcomm.com>, 
  Alexandre Mergnat <amergnat@baylibre.com>
 X-Mailer: b4 0.14.3
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1796096055; l=1976;
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1796096055; l=1867;
  i=xianwei.zhao@amlogic.com; s=20251216; h=from:subject:message-id;
- bh=HQ0AGzKzoeE71+wMjYr4uaWTlu42cDvicfg8ba6tSGM=;
- b=mc2qvqsjlfMTUrICKrsZVdCfBYLYhw+fS7wMR6OOdW1JxXAC+cz9kTWZYNuDUE2r7n+ZeCAy2
- K8ah+6+XqEBAUr8IPp4KOw5/zq7JszW9UpNKsSCdlasjOzW5Q+biNGB
+ bh=EyhN/nBz1aGm3bA756eZeqYpc8GpJGOBSwKy4zTbe6s=;
+ b=VWP6A0j5zB8K1EBi825553Z+ZNWCquU8xV/0E8ypZCIe8R514tGDF5Htu88+lvlVyf1ZfrqZU
+ xljCoUNYbJgABmUhUOryCWwatwK1hZIeGkoL837hWVZKINZSF6L3MAI
 X-Developer-Key: i=xianwei.zhao@amlogic.com; a=ed25519;
  pk=dWwxtWCxC6FHRurOmxEtr34SuBYU+WJowV/ZmRJ7H+k=
 X-Endpoint-Received: by B4 Relay for xianwei.zhao@amlogic.com/20251216 with auth_id=578
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-Add bindings and driver support Amlogic S7/S7D/S6 SoCs.
+From: Junyi Zhao <junyi.zhao@amlogic.com>
 
+Amlogic S7/S7D/S6 different from the previous SoCs, a controller
+includes one pwm, at the same time, the controller has only one
+input clock source.
+
+Signed-off-by: Junyi Zhao <junyi.zhao@amlogic.com>
+Reviewed-by: Krzysztof Kozlowski <krzysztof.kozlowski@oss.qualcomm.com>
+Reviewed-by: Martin Blumenstingl <martin.blumenstingl@googlemail.com>
+Reviewed-by: Alexandre Mergnat <amergnat@baylibre.com>
 Signed-off-by: Xianwei Zhao <xianwei.zhao@amlogic.com>
 ---
-Changes in v6:
-- Drop the subject of [1/3] redundant characters "bindings".
-- A maximum limit of 2 for npwm in func probe [2/3] and update the commit message.
-- Link to v5: https://lore.kernel.org/r/20261130-s6-s7-pwm-v5-0-396935d2987d@amlogic.com
+ .../devicetree/bindings/pwm/pwm-amlogic.yaml          | 19 +++++++++++++++++++
+ 1 file changed, 19 insertions(+)
 
-Changes in v5:
-- Since [3/4] has already been merged, drop it from the series.
-- Update the commit message of [2/4] to better match the actual change.
-- In [4/4], add the missing space in the commit message and move private_data to a more appropriate location.
-- Link to v4: https://lore.kernel.org/r/20260827-s6-s7-pwm-v4-0-d28a2015177d@amlogic.com
+diff --git a/Documentation/devicetree/bindings/pwm/pwm-amlogic.yaml b/Documentation/devicetree/bindings/pwm/pwm-amlogic.yaml
+index c337d85da40f..93fa97f4011b 100644
+--- a/Documentation/devicetree/bindings/pwm/pwm-amlogic.yaml
++++ b/Documentation/devicetree/bindings/pwm/pwm-amlogic.yaml
+@@ -37,6 +37,7 @@ properties:
+       - enum:
+           - amlogic,meson8-pwm-v2
+           - amlogic,meson-s4-pwm
++          - amlogic,s7-pwm
+       - items:
+           - enum:
+               - amlogic,a4-pwm
+@@ -45,6 +46,11 @@ properties:
+               - amlogic,t7-pwm
+               - amlogic,meson-a1-pwm
+           - const: amlogic,meson-s4-pwm
++      - items:
++          - enum:
++              - amlogic,s6-pwm
++              - amlogic,s7d-pwm
++          - const: amlogic,s7-pwm
+       - items:
+           - enum:
+               - amlogic,meson8b-pwm-v2
+@@ -146,6 +152,19 @@ allOf:
+         clock-names: false
+       required:
+         - clocks
++  - if:
++      properties:
++        compatible:
++          contains:
++            enum:
++              - amlogic,s7-pwm
++    then:
++      properties:
++        clocks:
++          maxItems: 1
++        clock-names: false
++      required:
++        - clocks
+ 
+   - if:
+       properties:
 
-Changes in v4:
-- It is divided into three submissions based on the function-driven part.
-- Merge and modify functions for init clocks, According to Alexandre's suggestion.
-- Link to v3: https://lore.kernel.org/r/20260521-s6-s7-pwm-v3-0-57b073fbafef@amlogic.com
-
-Changes in v3:
-- Use npwm instead of single_pwm in priv_data and format adjustments.
-- Link to v2: https://lore.kernel.org/r/20260402-s6-s7-pwm-v2-0-657dce040956@amlogic.com
-
-Changes in v2:
-- Simpler s7 clock desc, and drop the example in bindings.
-- Make minor changes to probe based on Martin's suggestion.
-- Link to v1: https://lore.kernel.org/r/20260326-s6-s7-pwm-v1-0-67e2f72b98bc@amlogic.com
-
----
-Junyi Zhao (1):
-      dt-bindings: pwm: amlogic: Add S6, S7 and S7D PWM
-
-Xianwei Zhao (2):
-      pwm: meson: add the PWM count driver data
-      pwm: meson: Add support for Amlogic S7
-
- .../devicetree/bindings/pwm/pwm-amlogic.yaml       | 19 ++++++++++++++
- drivers/pwm/pwm-meson.c                            | 30 +++++++++++++++++++---
- 2 files changed, 46 insertions(+), 3 deletions(-)
----
-base-commit: ed17ca6b91b8258eb5fe023992875cbb54d04614
-change-id: 20260325-s6-s7-pwm-281658b88736
-
-Best regards,
 -- 
-Xianwei Zhao <xianwei.zhao@amlogic.com>
+2.52.0
 
