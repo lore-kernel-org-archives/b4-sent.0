@@ -1,135 +1,158 @@
 From: Xiubo Li <xiubo.li@clyso.com>
-Date: Tue, 01 Dec 2026 02:45:56 +0100
-Subject: [PATCH] ceph: do not round random read misses out to the stripe
- unit
+Date: Tue, 01 Dec 2026 03:17:49 +0100
+Subject: [PATCH] libceph: don't assume the primary leads the acting set for
+ replica reads
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261201-b4-ceph-random-read-noexpand-v1-1-19f1fa29e125@clyso.com>
-X-B4-Tracking: v=1; b=H4sIAAAAAAAC/yXMwQrCMAwA0F8ZORtYNyfOXxEPbRJdBNuSzjEY+
- 3erHt/lbVDEVApcmg1MFi2aYoU7NECTjw9B5Wro2u7kXN9iOCJJntB85PRCE88Yk6y5GkMYmQY
- azwMHqEU2uev666+3v8s7PIXm7wn7/gHlYzGkgAAAAA==
-X-Change-ID: 20261130-b4-ceph-random-read-noexpand-bb9dc5c985db
+Message-Id: <20261201-b4-libceph-replica-read-v1-1-6c4436b238ca@clyso.com>
+X-B4-Tracking: v=1; b=H4sIAAAAAAAC/yXMywqDMBCF4VeRWTtgQr31VaSLZJzoiNiQ2CJI3
+ t20rg7f4vwnRA7CEZ7FCYG/EuW9ZaiyAJrNNjHKmA260o3SlUL7wFUssZ8xsF+FTF4zYt07alV
+ H1tQN5LcP7OT4l4fX7fixC9P+y0FKF6lbn7N7AAAA
+X-Change-ID: 20261201-b4-libceph-replica-read-59fc718cba56
 To: Ilya Dryomov <idryomov@gmail.com>, Alex Markuze <amarkuze@redhat.com>, 
  Viacheslav Dubeyko <slava@dubeyko.com>
 Cc: ceph-devel@vger.kernel.org, linux-kernel@vger.kernel.org, 
  Xiubo Li <xiubo.li@clyso.com>
 X-Mailer: b4 0.15.2
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1796089789; l=4501;
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1796091478; l=5111;
  i=xiubo.li@clyso.com; s=20260625; h=from:subject:message-id;
- bh=KaMRBvSHIKGYYd6EpKNTtFkhWT/ERmQTR4AOMbOx4Ds=;
- b=DY3rylN0FhZ/n0x3UOL6fHqI4iBLCAjhXMG/jUQ2bef82viBuY6TMXo3QtJjLNsQ7TK2roL7u
- G0rWTCSrhKOCAcjqwsHveSDPNbIa5IvUOEDAC9AoFo17Pgl101mJclT
+ bh=Hc64a2Cgrob1Mi3R2ovQ22XepHzAj0tiZSulU+UOmZg=;
+ b=q3VFVkntw64Dyb80pQNMCAfB/n7PRM4HxhLBjPH3i6uZbwWm/Hnm6ZOYKEhgH+hDqB38w6BMg
+ 8B2D962Ak/fDxdJOV9+5FIJ5RtxkJtxpe/AchfefUiXcDsoP8RU0/BF
 X-Developer-Key: i=xiubo.li@clyso.com; a=ed25519;
  pk=V3NGr0AgAopiUhaLY51ipBkLN5LlcLhjOEfLEq1RoZ8=
 X-Endpoint-Received: by B4 Relay for xiubo.li@clyso.com/20260625 with auth_id=840
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-ceph_netfs_expand_readahead() rounds every readahead request out to
-the stripe unit, so that a read misses whole objects at a time.  For a
-small random read the VM asks for just the pages it needs, but the
-request still grows to a whole object, 4 MiB by default: each 4 KiB
-random read then reads 4 MiB from the OSDs, and a random read workload
-over a large file is limited by OSD bandwidth after a few thousand
-reads per second.  fio does not show it by default, as it sets
-POSIX_FADV_RANDOM, which turns readahead off.
+A primary_temp ("ceph osd primary-temp") names the primary of a PG
+without moving it to the front of the acting set: get_temp_osds()
+takes it as is, like OSDMap::_get_temp_osds() does.  calc_target()
+however assumes that acting.osds[0] is the primary when it picks a
+replica for a balanced or localized read:
 
-The VM sets the file's readahead window before it reads ahead: after
-a sequential miss, at the start of a file, for an oversized read or
-for a fault.  A random miss is read as is and leaves the window alone.
-Only round out a readahead request that starts inside the window, and
-leave one outside it as the VM asked for it.
+- it warns, every time the target is recalculated, when that is not
+  the case;
+- it derives used_replica from the index, so a read sent to
+  acting.osds[0], which then is a replica, is not marked as one, and
+  the EAGAIN that replica may return trips the WARN_ON in
+  handle_reply();
+- pick_closest_replica() breaks ties in favour of acting.osds[0]
+  instead of the primary, against its own comment.
 
-Buffered fio reads without an fadvise hint (fadvise_hint=0), 16 jobs
-over 16 x 4 GiB files, 60 s, page and OSD caches dropped first, on a
-3-OSD cluster (BlueStore on NVMe); IOPS with p99 latency:
+Set used_replica by comparing the chosen OSD with the primary, and
+start the locality search from the primary.
 
-  +------------------------+-------------------+-------------------+
-  |                        | before            | after             |
-  +------------------------+-------------------+-------------------+
-  | 4K random read         |   1191 (31.9 ms)  |  63351 (0.45 ms)  |
-  | 64K random read        |   1170 (31.6 ms)  |  25965 (1.35 ms)  |
-  | 4K random read, mmap   |  59490 (0.51 ms)  |  59708 (0.51 ms)  |
-  | 4K sequential read     | 1142611 (4 us)    | 1233376 (4 us)    |
-  | 64K sequential read    |  78380 (3.29 ms)  |  79121 (3.23 ms)  |
-  | 1M sequential read     |   4819 (46.9 ms)  |   4814 (46.4 ms)  |
-  +------------------------+-------------------+-------------------+
+Tested with read_from_replica=balance against a 3-OSD cluster with a
+primary_temp on 8 PGs of the data pool, each naming the second OSD of
+the acting set, writing a file and reading it back after dropping the
+page cache:
 
-The OSD read size of a random 4K miss drops from 4 MiB to 4 KiB, and
-sequential reads still go to the OSDs in whole objects.  A random 4K
-read run that checks a checksum in every block found no errors.  ior
-random 4 KiB reads from 16 processes over 4 mounts went from 0.0071
-to 0.218 GiB/s.
+  +-------------------------------+-----------+-----------+
+  |                               | before    | after     |
+  +-------------------------------+-----------+-----------+
+  | WARN_ON in calc_target()      |        52 |         0 |
+  | data read back matches        |       yes |       yes |
+  | misdirected ops in OSD logs   |         0 |         0 |
+  +-------------------------------+-----------+-----------+
 
+Without a primary_temp the target does not change.  An IO500 run with
+read_from_replica=balance on the same cluster (16 processes over 4
+mounts, one run each) is within the spread seen between repeated runs:
+
+  +-------------------------+-----------+-----------+
+  |                         | before    | after     |
+  +-------------------------+-----------+-----------+
+  | ior-easy-read (GiB/s)   |     5.955 |     6.253 |
+  | ior-hard-read (GiB/s)   |     3.900 |     3.876 |
+  | mdtest-hard-read (kIOPS)|    19.180 |    19.228 |
+  | mdtest-easy-stat (kIOPS)|    31.809 |    31.311 |
+  | score                   |     5.197 |     5.272 |
+  +-------------------------+-----------+-----------+
+
+Fixes: 117d96a04f00 ("libceph: support for balanced and localized reads")
 Signed-off-by: Xiubo Li <xiubo.li@clyso.com>
 ---
-Each small random read miss on a CephFS file read a whole object from
-the OSDs.  This keeps random misses at the size the VM asks for and
-leaves sequential readahead as it is.
+A primary_temp leaves the primary where it is in the acting set, and
+balanced and localized reads then warn on every target calculation
+and do not mark a read sent to acting.osds[0] as a replica read.
 ---
- fs/ceph/addr.c  | 23 +++++++++++++++++++++++
- fs/ceph/super.h |  3 +++
- 2 files changed, 26 insertions(+)
+ net/ceph/osd_client.c | 33 ++++++++++++++++++++++-----------
+ 1 file changed, 22 insertions(+), 11 deletions(-)
 
-diff --git a/fs/ceph/addr.c b/fs/ceph/addr.c
-index de3431f28ba9..d42bf5a6c575 100644
---- a/fs/ceph/addr.c
-+++ b/fs/ceph/addr.c
-@@ -370,6 +370,14 @@ static void ceph_netfs_expand_readahead(struct netfs_io_request *rreq)
- 		 */
- 		if (priv->file_ra_strided)
- 			return;
-+
-+		/*
-+		 * A random read miss: the VM reads just the pages asked for,
-+		 * and rounding that out to the stripe unit would read up to
-+		 * a whole object (4 MiB by default) for each small read.
-+		 */
-+		if (priv->file_ra_random)
-+			return;
- 	}
+diff --git a/net/ceph/osd_client.c b/net/ceph/osd_client.c
+index 22a793a4bdc8..edb5c50045de 100644
+--- a/net/ceph/osd_client.c
++++ b/net/ceph/osd_client.c
+@@ -1549,27 +1549,38 @@ static int pick_random_replica(const struct ceph_osds *acting)
+ /*
+  * Picks the closest replica based on client's location given by
+  * crush_location option.  Prefers the primary if the locality is
+- * the same.
++ * the same.  The primary need not be acting->osds[0]: a primary_temp
++ * names it without reordering the acting set.
+  */
+ static int pick_closest_replica(struct ceph_osd_client *osdc,
+ 				const struct ceph_osds *acting)
+ {
+ 	struct ceph_options *opt = osdc->client->options;
+-	int best_i, best_locality;
+-	int i = 0, locality;
++	int best_i = 0, best_locality;
++	int i, locality;
  
- 	/* Readahead is disabled */
-@@ -753,6 +761,21 @@ static int ceph_init_request(struct netfs_io_request *rreq, struct file *file)
- 		priv->file_ra_disabled = file->f_mode & FMODE_RANDOM;
- 		priv->file_ra_strided = READ_ONCE(fi->ra_strided);
- 
-+		/*
-+		 * The VM sets the readahead window before it reads ahead,
-+		 * after a sequential miss, at the start of a file or for a
-+		 * fault, but reads a random miss without touching it.  A
-+		 * readahead request outside the window is a random miss.
-+		 */
-+		if (rreq->origin == NETFS_READAHEAD) {
-+			pgoff_t index = rreq->start >> PAGE_SHIFT;
-+			pgoff_t ra_start = READ_ONCE(file->f_ra.start);
-+			unsigned int ra_size = READ_ONCE(file->f_ra.size);
-+
-+			priv->file_ra_random = index < ra_start ||
-+					       index - ra_start >= ra_size;
+-	do {
++	for (i = 0; i < acting->size; i++) {
++		if (acting->osds[i] == acting->primary) {
++			best_i = i;
++			break;
 +		}
++	}
++	best_locality = ceph_get_crush_locality(osdc->osdmap,
++						acting->osds[best_i],
++						&opt->crush_locs);
 +
- 		/*
- 		 * ceph_read_iter() and ceph_filemap_fault() hold caps and
- 		 * register an rw context before entering the page cache.
-diff --git a/fs/ceph/super.h b/fs/ceph/super.h
-index 978dd7be1778..f0102b1cb475 100644
---- a/fs/ceph/super.h
-+++ b/fs/ceph/super.h
-@@ -565,6 +565,9 @@ struct ceph_netfs_request_data {
++	for (i = 0; i < acting->size; i++) {
++		if (i == best_i)
++			continue;
+ 		locality = ceph_get_crush_locality(osdc->osdmap,
+ 						   acting->osds[i],
+ 						   &opt->crush_locs);
+-		if (i == 0 ||
+-		    (locality >= 0 && best_locality < 0) ||
+-		    (locality >= 0 && best_locality >= 0 &&
+-		     locality < best_locality)) {
++		if (locality >= 0 &&
++		    (best_locality < 0 || locality < best_locality)) {
+ 			best_i = i;
+ 			best_locality = locality;
+ 		}
+-	} while (++i < acting->size);
++	}
  
- 	/* Set it if the file is read in records at a fixed stride */
- 	bool file_ra_strided;
-+
-+	/* Set it if the request is a random read miss, not readahead */
-+	bool file_ra_random;
- };
+ 	dout("%s picked osd%d with locality %d, primary osd%d\n", __func__,
+ 	     acting->osds[best_i], best_locality, acting->primary);
+@@ -1692,14 +1703,14 @@ static enum calc_target_result calc_target(struct ceph_osd_client *osdc,
+ 		    acting.size > 1) {
+ 			int pos;
  
- static inline struct ceph_inode_info *
+-			WARN_ON(!is_read || acting.osds[0] != acting.primary);
++			WARN_ON(!is_read);
+ 			if (t->flags & CEPH_OSD_FLAG_BALANCE_READS) {
+ 				pos = pick_random_replica(&acting);
+ 			} else {
+ 				pos = pick_closest_replica(osdc, &acting);
+ 			}
+ 			t->osd = acting.osds[pos];
+-			t->used_replica = pos > 0;
++			t->used_replica = t->osd != acting.primary;
+ 		} else {
+ 			t->osd = acting.primary;
+ 			t->used_replica = false;
 
 ---
 base-commit: 3f90412e989cb381d4bf96260468f5c7b2d08655
-change-id: 20261130-b4-ceph-random-read-noexpand-bb9dc5c985db
+change-id: 20261201-b4-libceph-replica-read-59fc718cba56
 
 Best regards,
 --  
