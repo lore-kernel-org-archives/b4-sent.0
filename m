@@ -1,11 +1,11 @@
 From: Joseph Telaak <joseph@telaak.dev>
-Date: Tue, 01 Dec 2026 02:00:25 -0500
-Subject: [PATCH net-next v2 1/3] dt-bindings: net: ethernet-controller:
- Allow a device-specific nvmem cell
+Date: Tue, 01 Dec 2026 02:00:26 -0500
+Subject: [PATCH net-next v2 2/3] dt-bindings: net: Add Siflower SF19A2890
+ GMAC
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261201-sf19a2890-gmac-v2-1-8d2c513db496@telaak.dev>
+Message-Id: <20261201-sf19a2890-gmac-v2-2-8d2c513db496@telaak.dev>
 References: <20261201-sf19a2890-gmac-v2-0-8d2c513db496@telaak.dev>
 In-Reply-To: <20261201-sf19a2890-gmac-v2-0-8d2c513db496@telaak.dev>
 To: Andrew Lunn <andrew+netdev@lunn.ch>, 
@@ -24,55 +24,188 @@ Cc: Chuanhong Guo <gch981213@gmail.com>,
  linux-kernel@vger.kernel.org, linux-arm-kernel@lists.infradead.org, 
  Joseph Telaak <joseph@telaak.dev>
 X-Mailer: b4 0.15.2
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1796108426; l=1564;
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1796108426; l=5552;
  i=joseph@telaak.dev; s=20261104; h=from:subject:message-id;
- bh=gm0UQsn5c3RU45CmHud5k6AiHLdpX1zxtixaxoc2xy0=;
- b=pAq93ddqUgIvZ/+REgi+ZKLgCRPl2KTOp0Fqb/qzuLcSt4BA2aFymFRGVrzcCZMbdCYsxxXlQ
- tSz8jxoBU2sAQSCakcLt3MmD26s3zj5NFDRuOxE7pJ8UzodkcBIy9rv
+ bh=Y4tDZmeP9+kIiKEtr2ki+fGAL4Vjg0LyLZt/UFjolQg=;
+ b=LqggZ8BbzwL4zfBON3AdTF5rJYTlImwnzHpo0wivZnhQZYfVpF6OFZxlH463LpyibPKH+LYh5
+ Ay48v165+qvARwCj9q8S/gU9B5MJWQexqFYRYXpLZVW7jkeFbRLBnN4
 X-Developer-Key: i=joseph@telaak.dev; a=ed25519;
  pk=oQI+UfddlZ0wK2ac4WKOGNjUl1ZEN8j9ZVFSqEDoNP0=
 X-Endpoint-Received: by B4 Relay for joseph@telaak.dev/20261104 with auth_id=1404
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-An Ethernet controller may take more from nvmem than its MAC address,
-such as a factory calibration. Every MAC binding includes
-ethernet-controller.yaml, which allows only the mac-address cell, so no
-binding can add a cell of its own.
+The Siflower SF19A2890 has a DesignWare GMAC 3.73a whose interface
+type and RGMII clock delays are set in a configuration block of its
+own, next to its clock and reset manager. It takes a fourth clock, the
+RGMII transmit reference.
 
-Allow a second cell after mac-address, which the device's binding names
-and describes. The first user is the Siflower SF19A2890 GMAC, whose
-RGMII delay lines are calibrated per unit at the factory.
+The delay lines are calibrated per unit at the factory, and the result
+is stored in flash in the lines' own steps, so the delays come from an
+nvmem cell, rgmii-delay. The delay of the TX line at its lowest setting
+is not known, so rx-internal-delay-ps and tx-internal-delay-ps are not
+accepted: a value in picoseconds could not be honored.
 
 Signed-off-by: Joseph Telaak <joseph@telaak.dev>
 ---
- .../devicetree/bindings/net/ethernet-controller.yaml          | 11 ++++++++---
- 1 file changed, 8 insertions(+), 3 deletions(-)
+ .../bindings/net/siflower,sf19a2890-gmac.yaml      | 119 +++++++++++++++++++++
+ .../devicetree/bindings/net/snps,dwmac.yaml        |   1 +
+ MAINTAINERS                                        |   6 ++
+ 3 files changed, 126 insertions(+)
 
-diff --git a/Documentation/devicetree/bindings/net/ethernet-controller.yaml b/Documentation/devicetree/bindings/net/ethernet-controller.yaml
-index 30b2a335116e..da27ff8012eb 100644
---- a/Documentation/devicetree/bindings/net/ethernet-controller.yaml
-+++ b/Documentation/devicetree/bindings/net/ethernet-controller.yaml
-@@ -22,12 +22,17 @@ properties:
-       Specifies maximum speed in Mbit/s supported by the device.
- 
-   nvmem-cells:
--    maxItems: 1
+diff --git a/Documentation/devicetree/bindings/net/siflower,sf19a2890-gmac.yaml b/Documentation/devicetree/bindings/net/siflower,sf19a2890-gmac.yaml
+new file mode 100644
+index 000000000000..f42276c25d2c
+--- /dev/null
++++ b/Documentation/devicetree/bindings/net/siflower,sf19a2890-gmac.yaml
+@@ -0,0 +1,119 @@
++# SPDX-License-Identifier: (GPL-2.0-only OR BSD-2-Clause)
++%YAML 1.2
++---
++$id: http://devicetree.org/schemas/net/siflower,sf19a2890-gmac.yaml#
++$schema: http://devicetree.org/meta-schemas/core.yaml#
++
++title: Siflower SF19A2890 GMAC
++
++maintainers:
++  - Joseph Telaak <joseph@telaak.dev>
++
++description:
++  The Siflower SF19A2890 has a Synopsys DesignWare GMAC 3.73a. Its
++  interface type and RGMII clock delays are set in a configuration block
++  of its own. The delay lines are calibrated per unit at the factory, and
++  the MAC adds the delays only where that calibration is given.
++
++select:
++  properties:
++    compatible:
++      contains:
++        const: siflower,sf19a2890-gmac
++  required:
++    - compatible
++
++properties:
++  compatible:
++    items:
++      - const: siflower,sf19a2890-gmac
++      - const: snps,dwmac
++
++  reg:
++    items:
++      - description: MAC registers
++      - description: Interface configuration registers
++
++  interrupts:
++    maxItems: 3
++
++  interrupt-names:
++    items:
++      - const: macirq
++      - const: eth_wake_irq
++      - const: eth_lpi
++
++  clocks:
++    items:
++      - description: GMAC main clock
++      - description: Peripheral registers interface clock
++      - description: PTP reference clock
++      - description: RGMII transmit reference clock
++
++  clock-names:
++    items:
++      - const: stmmaceth
++      - const: pclk
++      - const: ptp_ref
++      - const: byp_ref
++
++  nvmem-cells:
 +    minItems: 1
 +    maxItems: 2
-     description:
--      Reference to an nvmem node for the MAC address
-+      Reference to an nvmem node for the MAC address, then optionally to a
-+      cell that the device's own binding describes
- 
-   nvmem-cell-names:
--    const: mac-address
++
++  nvmem-cell-names:
 +    minItems: 1
 +    items:
 +      - const: mac-address
-+      - description: Named by the device's own binding
++      - const: rgmii-delay
++    description:
++      rgmii-delay is the factory calibration of the RGMII clock delay
++      lines, four ASCII hexadecimal digits giving the TX setting and then
++      the RX setting, in the lines' own steps.
++
++  # The delay of the TX delay line at its lowest setting is not known, so
++  # the delays cannot be given in picoseconds.
++  rx-internal-delay-ps: false
++  tx-internal-delay-ps: false
++
++required:
++  - compatible
++  - reg
++  - interrupts
++  - interrupt-names
++  - clocks
++  - clock-names
++  - resets
++  - reset-names
++
++allOf:
++  - $ref: snps,dwmac.yaml#
++
++unevaluatedProperties: false
++
++examples:
++  - |
++    #include <dt-bindings/interrupt-controller/irq.h>
++    #include <dt-bindings/interrupt-controller/mips-gic.h>
++
++    ethernet@10800000 {
++        compatible = "siflower,sf19a2890-gmac", "snps,dwmac";
++        reg = <0x10800000 0x200000>, <0x19e04440 0x10>;
++        interrupt-parent = <&gic>;
++        interrupts = <GIC_SHARED 32 IRQ_TYPE_LEVEL_HIGH>,
++                     <GIC_SHARED 34 IRQ_TYPE_LEVEL_HIGH>,
++                     <GIC_SHARED 33 IRQ_TYPE_LEVEL_HIGH>;
++        interrupt-names = "macirq", "eth_wake_irq", "eth_lpi";
++        clocks = <&gmac_crm 0>, <&gmac_crm 1>, <&gmac_crm 3>, <&gmac_crm 2>;
++        clock-names = "stmmaceth", "pclk", "ptp_ref", "byp_ref";
++        resets = <&gmac_crm 0>;
++        reset-names = "stmmaceth";
++        phy-mode = "rgmii-id";
++        nvmem-cells = <&macaddr>, <&rgmii_delay>;
++        nvmem-cell-names = "mac-address", "rgmii-delay";
++
++        fixed-link {
++            speed = <1000>;
++            full-duplex;
++        };
++    };
+diff --git a/Documentation/devicetree/bindings/net/snps,dwmac.yaml b/Documentation/devicetree/bindings/net/snps,dwmac.yaml
+index 69d88a9b1925..225aa597a012 100644
+--- a/Documentation/devicetree/bindings/net/snps,dwmac.yaml
++++ b/Documentation/devicetree/bindings/net/snps,dwmac.yaml
+@@ -99,6 +99,7 @@ properties:
+         - rockchip,rk3588-gmac
+         - rockchip,rv1108-gmac
+         - rockchip,rv1126-gmac
++        - siflower,sf19a2890-gmac
+         - snps,dwmac
+         - snps,dwmac-3.40a
+         - snps,dwmac-3.50a
+diff --git a/MAINTAINERS b/MAINTAINERS
+index 9336fa93ce38..c279b28bce86 100644
+--- a/MAINTAINERS
++++ b/MAINTAINERS
+@@ -25820,6 +25820,12 @@ N:	sifive
+ K:	fu[57]40
+ K:	[^@]sifive
  
-   phy-connection-type:
-     description:
++SIFLOWER SF19A2890 DWMAC GLUE LAYER
++M:	Joseph Telaak <joseph@telaak.dev>
++L:	netdev@vger.kernel.org
++S:	Maintained
++F:	Documentation/devicetree/bindings/net/siflower,sf19a2890-gmac.yaml
++
+ SILEAD TOUCHSCREEN DRIVER
+ M:	Hans de Goede <hansg@kernel.org>
+ L:	linux-input@vger.kernel.org
 
 -- 
 Git-155)
