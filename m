@@ -1,11 +1,11 @@
 From: Arun Iyengar <aiyengar1990@gmail.com>
-Date: Tue, 01 Dec 2026 15:27:00 +0000
-Subject: [PATCH 4/5] media: staging: cedrus: h265: fail the job when the
- bit reader times out
+Date: Tue, 01 Dec 2026 15:27:01 +0000
+Subject: [PATCH 5/5] media: staging: cedrus: vp8: fail the job on a bit
+ reader timeout
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261201-b4-cedrus-bitreader-v1-4-678ded51faf1@gmail.com>
+Message-Id: <20261201-b4-cedrus-bitreader-v1-5-678ded51faf1@gmail.com>
 References: <20261201-b4-cedrus-bitreader-v1-0-678ded51faf1@gmail.com>
 In-Reply-To: <20261201-b4-cedrus-bitreader-v1-0-678ded51faf1@gmail.com>
 To: Maxime Ripard <mripard@kernel.org>, 
@@ -22,126 +22,299 @@ Cc: linux-media@vger.kernel.org, linux-staging@lists.linux.dev,
  Nicolas Dufresne <nicolas.dufresne@collabora.com>, stable@vger.kernel.org, 
  Arun Iyengar <aiyengar1990@gmail.com>
 X-Mailer: b4 0.15.2
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1796138816; l=3882;
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1796138816; l=9040;
  i=aiyengar1990@gmail.com; s=20261110; h=from:subject:message-id;
- bh=4MDbdzEEv6maD3l3XBWBVCpbzc0WAaojv6piD6XP+Kw=;
- b=KuRAcIjiTq3VWapSj31kNmz8uHwWNCG18kU1Q/31pFI1qEXe5GrJklRad/oxsYzxoxx4ma0Jw
- oSsyn4t8HatDF9bVe6PqmULBK0VLv77h8PZz3lF4KVnaTd0u+hlrVqc
+ bh=/bgQxqzIUM8UC3an05hDaY8pNl8cGNKsMYMKngsqjeU=;
+ b=iqjjUQsIG0A0iBgwuk3xYFnszMYKpQ5mrInIsdktEU0gJM80of8TmxHiWS44mn+qzvvaK2na8
+ 1W2G9cNzbE4DcMuHPe9om9lGXrhT359qPyHpKQzgqjJzYldClfrWQre
 X-Developer-Key: i=aiyengar1990@gmail.com; a=ed25519;
  pk=zXpRgUTrhaFe6jLyPqbBy3ccfkj04w0g2690Wv3mg+0=
 X-Endpoint-Received: by B4 Relay for aiyengar1990@gmail.com/20261110 with auth_id=1480
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-From Dmitry Osipenko's v1 [1], as Jernej asked [2].
+The VP8 header parser ignores bit reader timeouts and decodes the frame
+from a wrong position. Stop reading after the first timeout and fail
+the job.
 
-cedrus_h265_skip_bits() logs a timeout and goes on, and
-cedrus_h265_show_bits() ignores it, so the slice is set up from a wrong
-position. Return -ETIMEDOUT from both and fail the job.
-
-Fixes: 91db7a3fc7fe ("media: cedrus: Fix endless loop in cedrus_h265_skip_bits()")
-Fixes: e9120e76a6f7 ("media: cedrus: hevc: Fix offset adjustments")
+Fixes: 3c39a16d30d8 ("media: cedrus: Add support for VP8 decoding")
 Cc: stable@vger.kernel.org
-Link: https://lore.kernel.org/all/20220914150105.209484-1-dmitry.osipenko@collabora.com/ [1]
-Link: https://lore.kernel.org/all/1733932.VLH7GnMWUR@kista/ [2]
-Suggested-by: Jernej Skrabec <jernej.skrabec@gmail.com>
-Co-developed-by: Dmitry Osipenko <dmitry.osipenko@collabora.com>
-Signed-off-by: Dmitry Osipenko <dmitry.osipenko@collabora.com>
 Signed-off-by: Arun Iyengar <aiyengar1990@gmail.com>
 ---
- drivers/staging/media/sunxi/cedrus/cedrus_h265.c | 37 ++++++++++++++++++------
- 1 file changed, 28 insertions(+), 9 deletions(-)
+ drivers/staging/media/sunxi/cedrus/cedrus_vp8.c | 159 ++++++++++++++----------
+ 1 file changed, 91 insertions(+), 68 deletions(-)
 
-diff --git a/drivers/staging/media/sunxi/cedrus/cedrus_h265.c b/drivers/staging/media/sunxi/cedrus/cedrus_h265.c
-index 44539936b550..a00d7bc705c3 100644
---- a/drivers/staging/media/sunxi/cedrus/cedrus_h265.c
-+++ b/drivers/staging/media/sunxi/cedrus/cedrus_h265.c
-@@ -237,7 +237,7 @@ static void cedrus_h265_pred_weight_write(struct cedrus_dev *dev,
- 	}
- }
+diff --git a/drivers/staging/media/sunxi/cedrus/cedrus_vp8.c b/drivers/staging/media/sunxi/cedrus/cedrus_vp8.c
+index bb32232d37ff..b5ae9a2f9d96 100644
+--- a/drivers/staging/media/sunxi/cedrus/cedrus_vp8.c
++++ b/drivers/staging/media/sunxi/cedrus/cedrus_vp8.c
+@@ -433,87 +433,101 @@ static const u8 k_mv_entropy_update_probs[2][V4L2_VP8_MV_PROB_CNT] = {
+ 	  254, 254, 254, 254, 254, 251, 251, 254, 254, 254 }
+ };
  
--static void cedrus_h265_skip_bits(struct cedrus_dev *dev, int num)
-+static int cedrus_h265_skip_bits(struct cedrus_dev *dev, int num)
- {
- 	int count = 0;
- 
-@@ -248,23 +248,32 @@ static void cedrus_h265_skip_bits(struct cedrus_dev *dev, int num)
- 			     VE_DEC_H265_TRIGGER_FLUSH_BITS |
- 			     VE_DEC_H265_TRIGGER_TYPE_N_BITS(tmp));
- 
--		if (cedrus_wait_for(dev, VE_DEC_H265_STATUS, VE_DEC_H265_STATUS_VLD_BUSY))
-+		if (cedrus_wait_for(dev, VE_DEC_H265_STATUS, VE_DEC_H265_STATUS_VLD_BUSY)) {
- 			dev_err_ratelimited(dev->dev, "timed out waiting to skip bits\n");
-+			return -ETIMEDOUT;
-+		}
- 
- 		count += tmp;
- 	}
+-static uint8_t read_bits(struct cedrus_dev *dev, unsigned int bits_count,
++struct cedrus_vp8_bits {
++	struct cedrus_dev *dev;
++	int error;
++};
 +
-+	return 0;
- }
- 
--static u32 cedrus_h265_show_bits(struct cedrus_dev *dev, int num)
-+static int cedrus_h265_show_bits(struct cedrus_dev *dev, int num, u32 *val)
++static uint8_t read_bits(struct cedrus_vp8_bits *b, unsigned int bits_count,
+ 			 unsigned int probability)
  {
- 	cedrus_write(dev, VE_DEC_H265_TRIGGER,
- 		     VE_DEC_H265_TRIGGER_SHOW_BITS |
- 		     VE_DEC_H265_TRIGGER_TYPE_N_BITS(num));
++	struct cedrus_dev *dev = b->dev;
++
++	if (b->error)
++		return 0;
++
+ 	cedrus_write(dev, VE_H264_TRIGGER_TYPE,
+ 		     VE_H264_TRIGGER_TYPE_VP8_GET_BITS |
+ 		     VE_H264_TRIGGER_TYPE_BIN_LENS(bits_count) |
+ 		     VE_H264_TRIGGER_TYPE_PROBABILITY(probability));
  
--	cedrus_wait_for(dev, VE_DEC_H265_STATUS,
--			VE_DEC_H265_STATUS_VLD_BUSY);
-+	if (cedrus_wait_for(dev, VE_DEC_H265_STATUS,
-+			    VE_DEC_H265_STATUS_VLD_BUSY)) {
-+		dev_err_ratelimited(dev->dev, "timed out waiting to show bits\n");
-+		return -ETIMEDOUT;
+-	cedrus_wait_for(dev, VE_H264_STATUS, VE_H264_STATUS_VLD_BUSY);
++	if (cedrus_wait_for(dev, VE_H264_STATUS, VE_H264_STATUS_VLD_BUSY)) {
++		dev_err_ratelimited(dev->dev, "timed out waiting to read bits\n");
++		b->error = -ETIMEDOUT;
++		return 0;
 +	}
  
--	return cedrus_read(dev, VE_DEC_H265_BITS_READ);
-+	*val = cedrus_read(dev, VE_DEC_H265_BITS_READ);
-+
-+	return 0;
+ 	return cedrus_read(dev, VE_H264_BASIC_BITS);
  }
  
- static void cedrus_h265_write_scaling_list(struct cedrus_ctx *ctx,
-@@ -433,8 +442,10 @@ static int cedrus_h265_setup(struct cedrus_ctx *ctx, struct cedrus_run *run)
- 	u32 pic_order_cnt[2];
- 	size_t slice_bytes;
- 	u8 padding;
-+	u32 bits;
- 	int count;
- 	u32 reg;
-+	int ret;
+-static void get_delta_q(struct cedrus_dev *dev)
++static void get_delta_q(struct cedrus_vp8_bits *b)
+ {
+-	if (read_bits(dev, 1, VP8_PROB_HALF)) {
+-		read_bits(dev, 4, VP8_PROB_HALF);
+-		read_bits(dev, 1, VP8_PROB_HALF);
++	if (read_bits(b, 1, VP8_PROB_HALF)) {
++		read_bits(b, 4, VP8_PROB_HALF);
++		read_bits(b, 1, VP8_PROB_HALF);
+ 	}
+ }
  
- 	sps = run->h265.sps;
- 	pps = run->h265.pps;
-@@ -546,9 +557,15 @@ static int cedrus_h265_setup(struct cedrus_ctx *ctx, struct cedrus_run *run)
- 	if (slice_params->data_byte_offset == 0)
- 		return -EOPNOTSUPP;
+-static void process_segmentation_info(struct cedrus_dev *dev)
++static void process_segmentation_info(struct cedrus_vp8_bits *b)
+ {
+ 	int update, i;
  
--	cedrus_h265_skip_bits(dev, (slice_params->data_byte_offset - 1) * 8);
-+	ret = cedrus_h265_skip_bits(dev, (slice_params->data_byte_offset - 1) * 8);
-+	if (ret)
-+		return ret;
+-	update = read_bits(dev, 1, VP8_PROB_HALF);
++	update = read_bits(b, 1, VP8_PROB_HALF);
+ 
+-	if (read_bits(dev, 1, VP8_PROB_HALF)) {
+-		read_bits(dev, 1, VP8_PROB_HALF);
++	if (read_bits(b, 1, VP8_PROB_HALF)) {
++		read_bits(b, 1, VP8_PROB_HALF);
+ 
+ 		for (i = 0; i < 4; i++)
+-			if (read_bits(dev, 1, VP8_PROB_HALF)) {
+-				read_bits(dev, 7, VP8_PROB_HALF);
+-				read_bits(dev, 1, VP8_PROB_HALF);
++			if (read_bits(b, 1, VP8_PROB_HALF)) {
++				read_bits(b, 7, VP8_PROB_HALF);
++				read_bits(b, 1, VP8_PROB_HALF);
+ 			}
+ 
+ 		for (i = 0; i < 4; i++)
+-			if (read_bits(dev, 1, VP8_PROB_HALF)) {
+-				read_bits(dev, 6, VP8_PROB_HALF);
+-				read_bits(dev, 1, VP8_PROB_HALF);
++			if (read_bits(b, 1, VP8_PROB_HALF)) {
++				read_bits(b, 6, VP8_PROB_HALF);
++				read_bits(b, 1, VP8_PROB_HALF);
+ 			}
+ 	}
+ 
+ 	if (update)
+ 		for (i = 0; i < 3; i++)
+-			if (read_bits(dev, 1, VP8_PROB_HALF))
+-				read_bits(dev, 8, VP8_PROB_HALF);
++			if (read_bits(b, 1, VP8_PROB_HALF))
++				read_bits(b, 8, VP8_PROB_HALF);
+ }
+ 
+-static void process_ref_lf_delta_info(struct cedrus_dev *dev)
++static void process_ref_lf_delta_info(struct cedrus_vp8_bits *b)
+ {
+-	if (read_bits(dev, 1, VP8_PROB_HALF)) {
++	if (read_bits(b, 1, VP8_PROB_HALF)) {
+ 		int i;
+ 
+ 		for (i = 0; i < 4; i++)
+-			if (read_bits(dev, 1, VP8_PROB_HALF)) {
+-				read_bits(dev, 6, VP8_PROB_HALF);
+-				read_bits(dev, 1, VP8_PROB_HALF);
++			if (read_bits(b, 1, VP8_PROB_HALF)) {
++				read_bits(b, 6, VP8_PROB_HALF);
++				read_bits(b, 1, VP8_PROB_HALF);
+ 			}
+ 
+ 		for (i = 0; i < 4; i++)
+-			if (read_bits(dev, 1, VP8_PROB_HALF)) {
+-				read_bits(dev, 6, VP8_PROB_HALF);
+-				read_bits(dev, 1, VP8_PROB_HALF);
++			if (read_bits(b, 1, VP8_PROB_HALF)) {
++				read_bits(b, 6, VP8_PROB_HALF);
++				read_bits(b, 1, VP8_PROB_HALF);
+ 			}
+ 	}
+ }
+ 
+-static void process_ref_frame_info(struct cedrus_dev *dev)
++static void process_ref_frame_info(struct cedrus_vp8_bits *b)
+ {
+-	u8 refresh_golden_frame = read_bits(dev, 1, VP8_PROB_HALF);
+-	u8 refresh_alt_ref_frame = read_bits(dev, 1, VP8_PROB_HALF);
++	u8 refresh_golden_frame = read_bits(b, 1, VP8_PROB_HALF);
++	u8 refresh_alt_ref_frame = read_bits(b, 1, VP8_PROB_HALF);
+ 
+ 	if (!refresh_golden_frame)
+-		read_bits(dev, 2, VP8_PROB_HALF);
++		read_bits(b, 2, VP8_PROB_HALF);
+ 
+ 	if (!refresh_alt_ref_frame)
+-		read_bits(dev, 2, VP8_PROB_HALF);
++		read_bits(b, 2, VP8_PROB_HALF);
+ 
+-	read_bits(dev, 1, VP8_PROB_HALF);
+-	read_bits(dev, 1, VP8_PROB_HALF);
++	read_bits(b, 1, VP8_PROB_HALF);
++	read_bits(b, 1, VP8_PROB_HALF);
+ }
+ 
+ static void cedrus_irq_clear(struct cedrus_dev *dev)
+@@ -522,73 +536,79 @@ static void cedrus_irq_clear(struct cedrus_dev *dev)
+ 		     VE_H264_STATUS_INT_MASK);
+ }
+ 
+-static void cedrus_read_header(struct cedrus_dev *dev,
+-			       const struct v4l2_ctrl_vp8_frame *slice)
++static int cedrus_read_header(struct cedrus_dev *dev,
++			      const struct v4l2_ctrl_vp8_frame *slice)
+ {
++	struct cedrus_vp8_bits b = { .dev = dev };
+ 	int i, j;
+ 
+ 	if (V4L2_VP8_FRAME_IS_KEY_FRAME(slice)) {
+-		read_bits(dev, 1, VP8_PROB_HALF);
+-		read_bits(dev, 1, VP8_PROB_HALF);
++		read_bits(&b, 1, VP8_PROB_HALF);
++		read_bits(&b, 1, VP8_PROB_HALF);
+ 	}
+ 
+-	if (read_bits(dev, 1, VP8_PROB_HALF))
+-		process_segmentation_info(dev);
++	if (read_bits(&b, 1, VP8_PROB_HALF))
++		process_segmentation_info(&b);
+ 
+-	read_bits(dev, 1, VP8_PROB_HALF);
+-	read_bits(dev, 6, VP8_PROB_HALF);
+-	read_bits(dev, 3, VP8_PROB_HALF);
++	read_bits(&b, 1, VP8_PROB_HALF);
++	read_bits(&b, 6, VP8_PROB_HALF);
++	read_bits(&b, 3, VP8_PROB_HALF);
+ 
+-	if (read_bits(dev, 1, VP8_PROB_HALF))
+-		process_ref_lf_delta_info(dev);
++	if (read_bits(&b, 1, VP8_PROB_HALF))
++		process_ref_lf_delta_info(&b);
+ 
+-	read_bits(dev, 2, VP8_PROB_HALF);
++	read_bits(&b, 2, VP8_PROB_HALF);
+ 
+ 	/* y_ac_qi */
+-	read_bits(dev, 7, VP8_PROB_HALF);
++	read_bits(&b, 7, VP8_PROB_HALF);
+ 
+ 	/* Parses y_dc_delta, y2_dc_delta, etc. */
+ 	for (i = 0; i < QUANT_DELTA_COUNT; i++)
+-		get_delta_q(dev);
++		get_delta_q(&b);
+ 
+ 	if (!V4L2_VP8_FRAME_IS_KEY_FRAME(slice))
+-		process_ref_frame_info(dev);
++		process_ref_frame_info(&b);
+ 
+-	read_bits(dev, 1, VP8_PROB_HALF);
++	read_bits(&b, 1, VP8_PROB_HALF);
+ 
+ 	if (!V4L2_VP8_FRAME_IS_KEY_FRAME(slice))
+-		read_bits(dev, 1, VP8_PROB_HALF);
++		read_bits(&b, 1, VP8_PROB_HALF);
 +
-+	ret = cedrus_h265_show_bits(dev, 8, &bits);
++	if (b.error)
++		return b.error;
+ 
+ 	cedrus_write(dev, VE_H264_TRIGGER_TYPE, VE_H264_TRIGGER_TYPE_VP8_UPDATE_COEF);
+ 	cedrus_wait_for(dev, VE_H264_STATUS, VE_H264_STATUS_VP8_UPPROB_BUSY);
+ 	cedrus_irq_clear(dev);
+ 
+-	if (read_bits(dev, 1, VP8_PROB_HALF))
+-		read_bits(dev, 8, VP8_PROB_HALF);
++	if (read_bits(&b, 1, VP8_PROB_HALF))
++		read_bits(&b, 8, VP8_PROB_HALF);
+ 
+ 	if (!V4L2_VP8_FRAME_IS_KEY_FRAME(slice)) {
+-		read_bits(dev, 8, VP8_PROB_HALF);
+-		read_bits(dev, 8, VP8_PROB_HALF);
+-		read_bits(dev, 8, VP8_PROB_HALF);
+-
+-		if (read_bits(dev, 1, VP8_PROB_HALF)) {
+-			read_bits(dev, 8, VP8_PROB_HALF);
+-			read_bits(dev, 8, VP8_PROB_HALF);
+-			read_bits(dev, 8, VP8_PROB_HALF);
+-			read_bits(dev, 8, VP8_PROB_HALF);
++		read_bits(&b, 8, VP8_PROB_HALF);
++		read_bits(&b, 8, VP8_PROB_HALF);
++		read_bits(&b, 8, VP8_PROB_HALF);
++
++		if (read_bits(&b, 1, VP8_PROB_HALF)) {
++			read_bits(&b, 8, VP8_PROB_HALF);
++			read_bits(&b, 8, VP8_PROB_HALF);
++			read_bits(&b, 8, VP8_PROB_HALF);
++			read_bits(&b, 8, VP8_PROB_HALF);
+ 		}
+ 
+-		if (read_bits(dev, 1, VP8_PROB_HALF)) {
+-			read_bits(dev, 8, VP8_PROB_HALF);
+-			read_bits(dev, 8, VP8_PROB_HALF);
+-			read_bits(dev, 8, VP8_PROB_HALF);
++		if (read_bits(&b, 1, VP8_PROB_HALF)) {
++			read_bits(&b, 8, VP8_PROB_HALF);
++			read_bits(&b, 8, VP8_PROB_HALF);
++			read_bits(&b, 8, VP8_PROB_HALF);
+ 		}
+ 
+ 		for (i = 0; i < 2; i++)
+ 			for (j = 0; j < V4L2_VP8_MV_PROB_CNT; j++)
+-				if (read_bits(dev, 1, k_mv_entropy_update_probs[i][j]))
+-					read_bits(dev, 7, VP8_PROB_HALF);
++				if (read_bits(&b, 1, k_mv_entropy_update_probs[i][j]))
++					read_bits(&b, 7, VP8_PROB_HALF);
+ 	}
++
++	return b.error;
+ }
+ 
+ static void cedrus_vp8_update_probs(const struct v4l2_ctrl_vp8_frame *slice,
+@@ -659,6 +679,7 @@ static int cedrus_vp8_setup(struct cedrus_ctx *ctx, struct cedrus_run *run)
+ 	struct cedrus_dev *dev = ctx->dev;
+ 	dma_addr_t luma_addr, chroma_addr;
+ 	dma_addr_t src_buf_addr;
++	int ret;
+ 	int header_size;
+ 	u32 reg;
+ 
+@@ -766,7 +787,9 @@ static int cedrus_vp8_setup(struct cedrus_ctx *ctx, struct cedrus_run *run)
+ 		reg |= VE_VP8_PPS_PIC_TYPE_P_FRAME;
+ 	cedrus_write(dev, VE_VP8_PPS, reg);
+ 
+-	cedrus_read_header(dev, slice);
++	ret = cedrus_read_header(dev, slice);
 +	if (ret)
 +		return ret;
  
--	padding = cedrus_h265_show_bits(dev, 8);
-+	padding = bits;
- 
- 	/* at least one bit must be set in that byte */
- 	if (padding == 0)
-@@ -561,7 +578,9 @@ static int cedrus_h265_setup(struct cedrus_ctx *ctx, struct cedrus_run *run)
- 	/* Include the one bit. */
- 	count++;
- 
--	cedrus_h265_skip_bits(dev, 8 - count);
-+	ret = cedrus_h265_skip_bits(dev, 8 - count);
-+	if (ret)
-+		return ret;
- 
- 	/* Bitstream parameters. */
- 
+ 	/* reset registers changed by HW */
+ 	cedrus_write(dev, VE_H264_CUR_MB_NUM, 0);
 
 -- 
 2.55.0
