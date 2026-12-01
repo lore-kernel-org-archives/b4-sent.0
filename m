@@ -1,14 +1,13 @@
 From: Arina Kharlamova <arina.kharlamova@mbzuai.ac.ae>
-Subject: [PATCH 0/4] ASoC: Do not leak allocations across card rebind
-Date: Tue, 01 Dec 2026 23:11:56 +0400
-Message-Id: <20261201-s2p-asoc-bind-v1-0-2f9fb8031225@mbzuai.ac.ae>
+Date: Tue, 01 Dec 2026 23:11:57 +0400
+Subject: [PATCH 1/4] ASoC: adau7002: Allocate private data in platform
+ probe
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-X-B4-Tracking: v=1; b=H4sIAAAAAAAC/yXMQQqEMAyF4atI1hNogwp6lWEWbY0aF1UaFUG8u
- 9VZfg/ef4JyElZoixMS76Iyxwz7KSCMLg6M0mUDGaotGYtKCzqdA3qJHTZ59lRWXDsD+bMk7uV
- 4e9/f37r5icP6ROC6bn5Txb5xAAAA
-X-Change-ID: 20261201-s2p-asoc-bind-9026b245e6a0
+Message-Id: <20261201-s2p-asoc-bind-v1-1-2f9fb8031225@mbzuai.ac.ae>
+References: <20261201-s2p-asoc-bind-v1-0-2f9fb8031225@mbzuai.ac.ae>
+In-Reply-To: <20261201-s2p-asoc-bind-v1-0-2f9fb8031225@mbzuai.ac.ae>
 To: Lars-Peter Clausen <lars@metafoo.de>, 
  =?utf-8?q?Nuno_S=C3=A1?= <nuno.sa@analog.com>, 
  Liam Girdwood <lgirdwood@gmail.com>, Mark Brown <broonie@kernel.org>, 
@@ -21,47 +20,87 @@ Cc: linux-sound@vger.kernel.org, linux-kernel@vger.kernel.org,
  linux-arm-kernel@lists.infradead.org, linux-mediatek@lists.infradead.org, 
  Arina Kharlamova <arina.kharlamova@mbzuai.ac.ae>
 X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1796152323; l=1566;
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1796152323; l=2576;
  i=arina.kharlamova@mbzuai.ac.ae; s=20261123; h=from:subject:message-id;
- bh=DJIWmEBB1uB3aeFdtk/b/EsNM7oYJ00wKqYwkKjxM7I=;
- b=FLO/YwE4m6CIgsmRs+YO0zvOOLEp7TdxdMbm8nJCnWhaR7VweHwdGKm3xUtvRqjYh0B/yjPYO
- AZLe5OzKCciDFN0O5ZA2mwfHQuOc0hwIM5wOowMtFkQB232I9qoClzq
+ bh=88HJ/YZStio6wJPgXM/GOZ8rwO+2M2o1SBCtJeOLUVI=;
+ b=UdL1ONBUBX4bNDubrbMYYHqI3NtRzVUU8E9MIqsDHQCg6mqT9AhFPKovZDPclLi1L0XUZuD/L
+ dp4NVBsW8axBCXpYLNBajasfJc0QQB5OF2yLFABbj7SfiAWOSJ4/g5u
 X-Developer-Key: i=arina.kharlamova@mbzuai.ac.ae; a=ed25519;
  pk=DzQWwMpUtJvSDuzprqvRdbrC72n4Sq8dW6cq3NRt2Mk=
 X-Endpoint-Received: by B4 Relay for arina.kharlamova@mbzuai.ac.ae/20261123 with auth_id=1625
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-These drivers allocate memory or get a supply with devm in a
-callback that runs on every card bind, so each bind adds to what
-stays allocated until the device itself is unbound. Move the
-allocation to the device probe, or release it in the matching remove.
+adau7002_component_probe() allocates the driver private data with
+devm_kzalloc_obj() on the platform device. The component probe runs
+every time a sound card binds the component, but the allocation is
+released only when the platform device is unbound, so every card bind
+leaves one more allocation behind.
 
-I found these with spec2patch. I model-checked the probe and remove
-paths of each driver with CBMC against formal specifications of the
-kernel APIs they call. The specifications are checked against the kernel
-source, and some of them are proved in Rocq against a transcription of
-the kernel code. I also checked lock usage separately. With the help of
-an AI coding assistant (Claude); I reviewed the analysis and the fix.
-Compile-tested only, not tested on hardware.
+Allocate the private data and read the "wakeup-delay-ms" property in
+adau7002_probe() instead and drop the component probe callback. The
+component is registered on the same device, so
+snd_soc_component_get_drvdata() in adau7002_aif_event() still finds it.
 
+Fixes: 7b57085a33ce ("ASoC: ADAU7002: Add optional delay before start of capture")
+Signed-off-by: Arina Kharlamova <arina.kharlamova@mbzuai.ac.ae>
 ---
-Arina Kharlamova (4):
-      ASoC: adau7002: Allocate private data in platform probe
-      ASoC: codecs: mt6358: Fix Avdd supply leak across card bind/unbind
-      ASoC: codecs: twl6040: Allocate private data in the platform probe
-      ASoC: ux500: Do not allocate the DMA data on every DAI probe
+ sound/soc/codecs/adau7002.c | 28 +++++++++++-----------------
+ 1 file changed, 11 insertions(+), 17 deletions(-)
 
- sound/soc/codecs/adau7002.c     | 28 +++++++++++-----------------
- sound/soc/codecs/mt6358.c       | 19 +++++++++++++------
- sound/soc/codecs/twl6040.c      | 24 +++++++++++++-----------
- sound/soc/ux500/ux500_msp_dai.c |  9 ++-------
- sound/soc/ux500/ux500_msp_dai.h |  4 ++++
- 5 files changed, 43 insertions(+), 41 deletions(-)
----
-base-commit: 20ee6031645dbed8ddf8f4833edf415f3760607f
-change-id: 20261201-s2p-asoc-bind-9026b245e6a0
+diff --git a/sound/soc/codecs/adau7002.c b/sound/soc/codecs/adau7002.c
+index 97f54bca1539..3bf48a80153f 100644
+--- a/sound/soc/codecs/adau7002.c
++++ b/sound/soc/codecs/adau7002.c
+@@ -37,22 +37,6 @@ static int adau7002_aif_event(struct snd_soc_dapm_widget *w,
+ 	return 0;
+ }
+ 
+-static int adau7002_component_probe(struct snd_soc_component *component)
+-{
+-	struct adau7002_priv *adau7002;
+-
+-	adau7002 = devm_kzalloc_obj(component->dev, *adau7002);
+-	if (!adau7002)
+-		return -ENOMEM;
+-
+-	device_property_read_u32(component->dev, "wakeup-delay-ms",
+-				 &adau7002->wakeup_delay);
+-
+-	snd_soc_component_set_drvdata(component, adau7002);
+-
+-	return 0;
+-}
+-
+ static const struct snd_soc_dapm_widget adau7002_widgets[] = {
+ 	SND_SOC_DAPM_AIF_OUT_E("ADAU AIF", "Capture", 0,
+ 			       SND_SOC_NOPM, 0, 0, adau7002_aif_event,
+@@ -82,7 +66,6 @@ static struct snd_soc_dai_driver adau7002_dai = {
+ };
+ 
+ static const struct snd_soc_component_driver adau7002_component_driver = {
+-	.probe			= adau7002_component_probe,
+ 	.dapm_widgets		= adau7002_widgets,
+ 	.num_dapm_widgets	= ARRAY_SIZE(adau7002_widgets),
+ 	.dapm_routes		= adau7002_routes,
+@@ -94,6 +77,17 @@ static const struct snd_soc_component_driver adau7002_component_driver = {
+ 
+ static int adau7002_probe(struct platform_device *pdev)
+ {
++	struct adau7002_priv *adau7002;
++
++	adau7002 = devm_kzalloc_obj(&pdev->dev, *adau7002);
++	if (!adau7002)
++		return -ENOMEM;
++
++	device_property_read_u32(&pdev->dev, "wakeup-delay-ms",
++				 &adau7002->wakeup_delay);
++
++	platform_set_drvdata(pdev, adau7002);
++
+ 	return devm_snd_soc_register_component(&pdev->dev,
+ 			&adau7002_component_driver,
+ 			&adau7002_dai, 1);
 
-Best regards,
---  
-Arina Kharlamova <arina.kharlamova@mbzuai.ac.ae>
+-- 
+Git-157)
 
