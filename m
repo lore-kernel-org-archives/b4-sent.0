@@ -1,11 +1,11 @@
 From: Arina Kharlamova <arina.kharlamova@mbzuai.ac.ae>
-Date: Tue, 01 Dec 2026 23:17:51 +0400
-Subject: [PATCH 1/2] serial: owl: Disable the clock when
- uart_add_one_port() fails
+Date: Tue, 01 Dec 2026 23:17:52 +0400
+Subject: [PATCH 2/2] serial: uartlite: Undo clock and runtime PM setup on
+ probe failure
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261201-s2p-tty1-v1-1-731a5142143c@mbzuai.ac.ae>
+Message-Id: <20261201-s2p-tty1-v1-2-731a5142143c@mbzuai.ac.ae>
 References: <20261201-s2p-tty1-v1-0-731a5142143c@mbzuai.ac.ae>
 In-Reply-To: <20261201-s2p-tty1-v1-0-731a5142143c@mbzuai.ac.ae>
 To: Greg Kroah-Hartman <gregkh@linuxfoundation.org>, 
@@ -17,53 +17,54 @@ To: Greg Kroah-Hartman <gregkh@linuxfoundation.org>,
  Shubhrajyoti Datta <shubhrajyoti.datta@amd.com>
 Cc: linux-kernel@vger.kernel.org, linux-serial@vger.kernel.org, 
  linux-arm-kernel@lists.infradead.org, linux-actions@lists.infradead.org, 
- kernel test robot <lkp@intel.com>, Dan Carpenter <error27@gmail.com>, 
  Arina Kharlamova <arina.kharlamova@mbzuai.ac.ae>
 X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1796152730; l=1353;
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1796152730; l=1505;
  i=arina.kharlamova@mbzuai.ac.ae; s=20261123; h=from:subject:message-id;
- bh=1S1Qn3f702TwQppKkg0HqL12lsbCFbfO+E8SW0uAPsQ=;
- b=Hu8QvalKAZZlAKMpP2eKok+7NtZ64TXX/T7oq7OHLURo05P1tFId8vjs7gpi+4/CJ4qPd0AIP
- xt1IFaKBUOODiN3HBdFYQ8aCRKj9CreoYXshZOQDEaIuZoHKUdgT3sO
+ bh=il1JU13uXy1vUPLh32L9ZKbTzqXyF4LjMeGxZVV9cHo=;
+ b=bPJVms0LpLUmZQIHwsxY1d9BjXkMy9ZdJ1pMZd2DN4McIkoWbmT5mA7xbpmnocqfFkjbFSLv8
+ 7znyBV3ZuHSBKXuKxL104WY3ZoNyO6VSMGWHQtNN/NPJ86QeYpwDRZg
 X-Developer-Key: i=arina.kharlamova@mbzuai.ac.ae; a=ed25519;
  pk=DzQWwMpUtJvSDuzprqvRdbrC72n4Sq8dW6cq3NRt2Mk=
 X-Endpoint-Received: by B4 Relay for arina.kharlamova@mbzuai.ac.ae/20261123 with auth_id=1625
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-owl_uart_probe() enables the port clock with clk_prepare_enable()
-before it registers the port. If uart_add_one_port() fails, probe
-clears the owl_uart_ports[] slot and returns the error, but the clock
-is left prepared and enabled. owl_uart_remove() is not called after a
-failed probe, so nothing disables it.
+ulite_probe() enables the clock with clk_prepare_enable() and enables
+runtime PM before it calls ulite_assign(). If ulite_assign() fails,
+for example because the port number is not below ULITE_NR_UARTS, probe
+only drops its usage count and returns the error. The clock is left
+prepared and enabled and runtime PM is left enabled. A later probe of
+the same device then calls pm_runtime_enable() again and gets the
+"Unbalanced pm_runtime_enable!" warning.
 
-Call clk_disable_unprepare() on this path too, as is already done when
-the clock rate is zero.
+When ulite_assign() fails, disable runtime PM, drop the usage count
+without idling the device and disable and unprepare the clock.
 
-Fixes: abf42d2f333b ("tty: serial: owl: add "much needed" clk_prepare_enable()")
-Reported-by: kernel test robot <lkp@intel.com>
-Reported-by: Dan Carpenter <error27@gmail.com>
-Closes: https://lore.kernel.org/r/202609160937.OilPQS0m-lkp@intel.com/
+Fixes: 14288befeb57 ("tty: serial: uartlite: Add clock adaptation")
+Fixes: 5bbe10a6942d ("tty: serial: uartlite: Add runtime pm support")
 Signed-off-by: Arina Kharlamova <arina.kharlamova@mbzuai.ac.ae>
 ---
- drivers/tty/serial/owl-uart.c | 4 +++-
- 1 file changed, 3 insertions(+), 1 deletion(-)
+ drivers/tty/serial/uartlite.c | 7 +++++++
+ 1 file changed, 7 insertions(+)
 
-diff --git a/drivers/tty/serial/owl-uart.c b/drivers/tty/serial/owl-uart.c
-index 863363ddad00..98e6c1fec66f 100644
---- a/drivers/tty/serial/owl-uart.c
-+++ b/drivers/tty/serial/owl-uart.c
-@@ -713,8 +713,10 @@ static int owl_uart_probe(struct platform_device *pdev)
- 	platform_set_drvdata(pdev, owl_port);
+diff --git a/drivers/tty/serial/uartlite.c b/drivers/tty/serial/uartlite.c
+index b9a14dc2f2fd..d2dfdfde72a2 100644
+--- a/drivers/tty/serial/uartlite.c
++++ b/drivers/tty/serial/uartlite.c
+@@ -881,6 +881,13 @@ of_err:
+ 	pm_runtime_enable(&pdev->dev);
  
- 	ret = uart_add_one_port(&owl_uart_driver, &owl_port->port);
--	if (ret)
+ 	ret = ulite_assign(&pdev->dev, id, res->start, irq, pdata);
 +	if (ret) {
- 		owl_uart_ports[pdev->id] = NULL;
-+		clk_disable_unprepare(owl_port->clk);
++		pm_runtime_disable(&pdev->dev);
++		pm_runtime_set_suspended(&pdev->dev);
++		pm_runtime_put_noidle(&pdev->dev);
++		clk_disable_unprepare(pdata->clk);
++		return ret;
 +	}
  
- 	return ret;
- }
+ 	pm_runtime_mark_last_busy(&pdev->dev);
+ 	pm_runtime_put_autosuspend(&pdev->dev);
 
 -- 
 Git-157)
