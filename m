@@ -1,231 +1,174 @@
-From: =?utf-8?q?Kry=C5=A1tof_=C4=8Cern=C3=BD?= <cleverline1mc@gmail.com>
-Date: Tue, 01 Dec 2026 08:32:29 +0100
-Subject: [PATCH v2] dt-bindings: serial: Move rs485.yaml reference to
- serial.yaml
+From: Athira Palliprath <palliprath@chromium.org>
+Date: Tue, 01 Dec 2026 08:19:20 +0000
+Subject: [PATCH v3] mmc: core: poll busy at HS clock if CMD6 errors in
+ mmc_select_hs400
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
-Content-Transfer-Encoding: 8bit
-Message-Id: <20261201-pl011-rs485-v2-1-35dd1fdf6d97@gmail.com>
-X-B4-Tracking: v=1; b=H4sIAAx4DmsC/22Nyw6CMBBFf4XM2ppOBdK48j8Mi0oHGMMrLTYa0
- n+3xa3Lk5x77g6eHJOHa7GDo8CelzmBOhXQDmbuSbBNDEqqGlGhWEeJKJwvdSVqqhAvRnfGWEi
- L1VHH76N2b37sX48ntVtOZGNgvy3uc9wFzN7/ckCBQlrUUuquNKhu/WR4PLfLBE2M8QvtgXaeu
- AAAAA==
-X-Change-ID: 20261121-pl011-rs485-6e5113a8faad
-To: Greg Kroah-Hartman <gregkh@linuxfoundation.org>, 
- Jiri Slaby <jirislaby@kernel.org>, Rob Herring <robh@kernel.org>, 
- Krzysztof Kozlowski <krzk+dt@kernel.org>, 
- Conor Dooley <conor+dt@kernel.org>, 
- Richard Genoud <richard.genoud@bootlin.com>, 
- Radu Pirea <radu_nicolae.pirea@upb.ro>, 
- Nicolas Ferre <nicolas.ferre@microchip.com>, 
- Alexandre Belloni <alexandre.belloni@bootlin.com>, 
- Claudiu Beznea <claudiu.beznea@tuxon.dev>, Frank Li <Frank.Li@nxp.com>, 
- Sascha Hauer <s.hauer@pengutronix.de>, 
- Pengutronix Kernel Team <kernel@pengutronix.de>, 
- Fabio Estevam <festevam@gmail.com>, Markus Probst <markus.probst@posteo.de>, 
- Maxime Coquelin <mcoquelin.stm32@gmail.com>, 
- Alexandre Torgue <alexandre.torgue@foss.st.com>, 
- Vignesh Raghavendra <vigneshr@ti.com>, Michal Simek <michal.simek@amd.com>, 
- Fugang Duan <fugang.duan@nxp.com>, 
- Hugo Villeneuve <hvilleneuve@dimonoff.com>, 
- Le Ray <erwan.leray@foss.st.com>, Lino Sanfilippo <LinoSanfilippo@gmx.de>
-Cc: linux-kernel@vger.kernel.org, linux-serial@vger.kernel.org, 
- devicetree@vger.kernel.org, linux-spi@vger.kernel.org, 
- linux-arm-kernel@lists.infradead.org, imx@lists.linux.dev, 
- linux-stm32@st-md-mailman.stormreply.com, 
- Matous Hybl <hyblmatous@gmail.com>, Miroslav Ondra <ondra@faster.cz>, 
- =?utf-8?q?Kry=C5=A1tof_=C4=8Cern=C3=BD?= <cleverline1mc@gmail.com>
-X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1796112755; l=7558;
- i=cleverline1mc@gmail.com; s=20261121; h=from:subject:message-id;
- bh=iTqo/8pQDWBBvJUe6G3WuyxVv+MfwUoIsXhpdFBgl6Q=;
- b=Po2R+TDADjVGsmYS4ZHLEjrJt6X5w/+QZphlDRRE6itdrfhsJjLN2LAS2VjSpBDfumCCXGw+w
- tde8oeOodibAZ69r9ZTNbZ+3G2HcEuKwv0Yvdbr+Z2kTARBFFNE1kwz
-X-Developer-Key: i=cleverline1mc@gmail.com; a=ed25519;
- pk=2UEUVmQyfsiFZkNS7dkgFg0rUmhbcMIytM6NYhxFt/Y=
-X-Endpoint-Received: by B4 Relay for cleverline1mc@gmail.com/20261121 with auth_id=1594
+Content-Transfer-Encoding: 7bit
+Message-Id: <20261201-fix-hs400-clock-v3-1-7ea08df40078@chromium.org>
+X-B4-Tracking: v=1; b=H4sIAAeDDmsC/3XNwQ6CMAwG4FchPTuzdUCcJ9/DeBhjsEVhZNNFQ
+ 3h3Cyej8da/+ft1hmSjtwmOxQzRZp98GCnIXQHG6bG3zLeUATnWQiBnnX8yl0rOmbkFc2VK0dw
+ 1vETDga6maKmyiecLZefTPcTX9iCLdfvfyoIJpuoKUciD1tKejIth8I9hH2IPK5fxk5C/BBKhW
+ 9koWTWt6tQXsSzLG7X1dF70AAAA
+X-Change-ID: 20261120-fix-hs400-clock-99400fb042c0
+To: Ulf Hansson <ulfh@kernel.org>, Ziyuan Xu <xzy.xu@rock-chips.com>
+Cc: linux-mmc@vger.kernel.org, linux-kernel@vger.kernel.org, 
+ palliprath@google.com, Athira Palliprath <palliprath@chromium.org>
+X-Mailer: b4 0.14.3
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1796113164; l=5770;
+ i=palliprath@chromium.org; h=from:subject:message-id;
+ bh=WTAEh+gAwS9sRRXST1Q9RGiu3BxfoUeinki/ZkcNXZ4=;
+ b=dljoAodpeu9Ny7SJS8KMdS0SJ58IY/bAVYpvxkNyx68p1GHjlUBWSz0akBiLvxXmkSrSJrCrH
+ oQidezLxzEODmlV1fK7nWy4YUls3AaBq46eg2VM0UDKw7lJlD4kkT4T
+X-Developer-Key: i=palliprath@chromium.org; a=ed25519;
+ pk=tumKET4w5oWCmHTf0TugEzwRThbeZ+jP/wMfBOM/w9U=
+X-Endpoint-Received: by B4 Relay for palliprath@chromium.org/default with auth_id=1651
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-RS-485 support is not specific to a particular UART. The rs485.yaml
-properties describe the transceiver attached to the UART and how it is
-wired, so a UART binding should not need to opt in to them, whether its
-driver supports RS-485 or not.
+When switching from HS200 to HS in mmc_select_hs400(), some eMMC cards
+immediately switch to 52 MHz HS timing upon receiving CMD6, causing the
+host at 200 MHz to fail sampling the R1b response (-EILSEQ / -ETIMEDOUT)
+and leaving the host stuck at 200 MHz HS200 while the card is in 52 MHz
+HS mode.
 
-Reference rs485.yaml from serial.yaml and drop the now redundant
-references from the bindings that included it next to serial.yaml.
-UART bindings that reference only serial.yaml, such as arm,pl011, now
-accept the RS-485 properties; dtbs_check rejected
-linux,rs485-enabled-at-boot-time on the PL011 UARTs of a BCM2711 board
-used for RS-485.
+To keep JEDEC JESD84-B51 ordering (send CMD6 first, then lower clock to
+<= 52 MHz), pass retries = 0 to __mmc_switch() and, if it fails with
+-EILSEQ or -ETIMEDOUT, switch the host to HS timing and 52 MHz first
+before polling for busy completion at 52 MHz. Other error codes still
+fail immediately. On this fallback path, read back EXT_CSD_HS_TIMING
+via mmc_get_ext_csd() to confirm the card actually entered HS mode
+before proceeding to EXT_CSD_DDR_BUS_WIDTH_8, avoiding an illegal mode
+transition if a transient bus error dropped CMD6 at 200 MHz on a
+compliant card.
 
-Signed-off-by: Kryštof Černý <cleverline1mc@gmail.com>
+Also temporarily set host->retune_crc_disable across the HS200->HS
+__mmc_switch() and fallback mmc_poll_for_busy(). Since
+mmc_select_hs400() runs right after HS200 tuning enables
+host->can_retune, an expected -EILSEQ on CMD6 (or on a retried CMD13
+while polling) would otherwise flag host->need_retune in
+mmc_request_done(), triggering invalid tuning at 52 MHz HS timing on
+resume/reset or leaving re-tuning pending after returning to HS400.
+
+The retries parameter in __mmc_switch() was added in
+commit 5e52a168be37 ("mmc: core: Add a retries parameter to __mmc_switch
+function") specifically so callers where retrying CMD6 is harmful (such
+as eMMC sanitize in commit 5b96247c68d8 ("mmc: core: Let eMMC sanitize
+not retry in case of timeout/failure")) can pass 0 instead of
+MMC_CMD_RETRIES. Passing 0 here trades off automatic retries if a
+transient bus error corrupts the CMD6 request itself at 200 MHz, in
+order to avoid retrying CMD6 at 200 MHz after the card has already
+switched to 52 MHz.
+
+Fixes: 649c6059d237 ("mmc: mmc: Fix HS switch failure in mmc_select_hs400()")
+Signed-off-by: Athira Palliprath <palliprath@chromium.org>
 ---
-dtbs_check rejects RS-485 properties such as
-linux,rs485-enabled-at-boot-time on PL011 UARTs, although the driver
-supports RS-485. As Rob suggested on v1, the properties are not specific
-to a UART, so reference rs485.yaml from serial.yaml instead of from the
-individual bindings. Thanks for the suggestion.
+Changes in v3:
+- On the fallback path (when HS200->HS CMD6 returns -EILSEQ or
+  -ETIMEDOUT), read back EXT_CSD_HS_TIMING via mmc_get_ext_csd() after
+  mmc_switch_status() to verify the card actually entered HS mode before
+  proceeding to EXT_CSD_DDR_BUS_WIDTH_8 (prevents an illegal switch if a
+  transient bus error dropped CMD6 at 200 MHz on a compliant card).
+- Link to v2: https://lore.kernel.org/r/20261123-fix-hs400-clock-v2-1-ad3b935bd9f9@chromium.org
 
-An AI assistant (Claude) helped write the commit message and this
-cover letter, following the commit-message, find-fixes and stable-tag
-skills from Sasha Levin's agents branch
-(git://git.kernel.org/pub/scm/linux/kernel/git/sashal/linux.git agents,
-d8d07dd58c62).
----
 Changes in v2:
-- Reference rs485.yaml from serial.yaml instead of pl011.yaml and drop
-  the now redundant references from the other serial bindings (Rob)
-- v1 subject was "dt-bindings: serial: pl011: Reference rs485.yaml"
-- Drop the Fixes tag
-- Link to v1: https://patch.msgid.link/20261121-pl011-rs485-v1-1-0d18008f4a12@gmail.com
+- Temporarily set host->retune_crc_disable across the HS200->HS
+  __mmc_switch() and fallback mmc_poll_for_busy() so expected -EILSEQ
+  errors do not set host->need_retune (reported by Sashiko AI review).
+- Link to v1: https://lore.kernel.org/r/20261120-fix-hs400-clock-v1-1-96522138aa3e@chromium.org
 ---
- Documentation/devicetree/bindings/serial/8250_omap.yaml        | 1 -
- Documentation/devicetree/bindings/serial/atmel,at91-usart.yaml | 1 -
- Documentation/devicetree/bindings/serial/cdns,uart.yaml        | 1 -
- Documentation/devicetree/bindings/serial/fsl-imx-uart.yaml     | 1 -
- Documentation/devicetree/bindings/serial/fsl-lpuart.yaml       | 1 -
- Documentation/devicetree/bindings/serial/maxim,max310x.yaml    | 2 --
- Documentation/devicetree/bindings/serial/nxp,sc16is7xx.yaml    | 1 -
- Documentation/devicetree/bindings/serial/serial.yaml           | 2 ++
- Documentation/devicetree/bindings/serial/snps-dw-apb-uart.yaml | 1 -
- Documentation/devicetree/bindings/serial/st,stm32-uart.yaml    | 1 -
- 10 files changed, 2 insertions(+), 10 deletions(-)
+ drivers/mmc/core/mmc.c | 52 +++++++++++++++++++++++++++++++++++++++++---------
+ 1 file changed, 43 insertions(+), 9 deletions(-)
 
-diff --git a/Documentation/devicetree/bindings/serial/8250_omap.yaml b/Documentation/devicetree/bindings/serial/8250_omap.yaml
-index aabacca2b2fa6..b3c1596873349 100644
---- a/Documentation/devicetree/bindings/serial/8250_omap.yaml
-+++ b/Documentation/devicetree/bindings/serial/8250_omap.yaml
-@@ -11,7 +11,6 @@ maintainers:
+diff --git a/drivers/mmc/core/mmc.c b/drivers/mmc/core/mmc.c
+index a02b04938..49d96425d 100644
+--- a/drivers/mmc/core/mmc.c
++++ b/drivers/mmc/core/mmc.c
+@@ -1181,8 +1181,9 @@ static int mmc_select_hs_ddr(struct mmc_card *card)
+ static int mmc_select_hs400(struct mmc_card *card)
+ {
+ 	struct mmc_host *host = card->host;
++	bool retune_crc_disable;
+ 	unsigned int max_dtr;
+-	int err = 0;
++	int err = 0, switch_err;
+ 	u8 val;
  
- allOf:
-   - $ref: /schemas/serial/serial.yaml#
--  - $ref: /schemas/serial/rs485.yaml#
+ 	/*
+@@ -1192,16 +1193,25 @@ static int mmc_select_hs400(struct mmc_card *card)
+ 	      host->ios.bus_width == MMC_BUS_WIDTH_8))
+ 		return 0;
  
- properties:
-   compatible:
-diff --git a/Documentation/devicetree/bindings/serial/atmel,at91-usart.yaml b/Documentation/devicetree/bindings/serial/atmel,at91-usart.yaml
-index 375cd50bc5cca..efc9cfc586ae0 100644
---- a/Documentation/devicetree/bindings/serial/atmel,at91-usart.yaml
-+++ b/Documentation/devicetree/bindings/serial/atmel,at91-usart.yaml
-@@ -127,7 +127,6 @@ allOf:
-     else:
-       allOf:
-         - $ref: /schemas/serial/serial.yaml#
--        - $ref: /schemas/serial/rs485.yaml#
+-	/* Switch card to HS mode */
++	/*
++	 * Switch card to HS mode.
++	 * Temporarily suppress CRC-triggered re-tuning because non-compliant
++	 * cards may switch to 52 MHz HS immediately on CMD6, causing an
++	 * expected -EILSEQ at 200 MHz (or on a retried CMD13 while polling)
++	 * that would otherwise set host->need_retune.
++	 */
+ 	val = EXT_CSD_TIMING_HS;
+-	err = __mmc_switch(card, EXT_CSD_CMD_SET_NORMAL,
+-			   EXT_CSD_HS_TIMING, val,
+-			   card->ext_csd.generic_cmd6_time, 0,
+-			   false, true, MMC_CMD_RETRIES);
+-	if (err) {
++	retune_crc_disable = host->retune_crc_disable;
++	host->retune_crc_disable = true;
++	switch_err = __mmc_switch(card, EXT_CSD_CMD_SET_NORMAL,
++				  EXT_CSD_HS_TIMING, val,
++				  card->ext_csd.generic_cmd6_time, 0,
++				  false, true, 0);
++	if (switch_err && switch_err != -EILSEQ && switch_err != -ETIMEDOUT) {
++		host->retune_crc_disable = retune_crc_disable;
+ 		pr_err("%s: switch to high-speed from hs200 failed, err:%d\n",
+-			mmc_hostname(host), err);
+-		return err;
++		       mmc_hostname(host), switch_err);
++		return switch_err;
+ 	}
  
- unevaluatedProperties: false
+ 	/* Prepare host to downgrade to HS timing */
+@@ -1215,10 +1225,34 @@ static int mmc_select_hs400(struct mmc_card *card)
+ 	max_dtr = card->ext_csd.hs_max_dtr;
+ 	mmc_set_clock(host, max_dtr);
  
-diff --git a/Documentation/devicetree/bindings/serial/cdns,uart.yaml b/Documentation/devicetree/bindings/serial/cdns,uart.yaml
-index 11292de42c67b..3c90c71fdb26f 100644
---- a/Documentation/devicetree/bindings/serial/cdns,uart.yaml
-+++ b/Documentation/devicetree/bindings/serial/cdns,uart.yaml
-@@ -60,7 +60,6 @@ required:
- 
- allOf:
-   - $ref: serial.yaml#
--  - $ref: rs485.yaml#
-   - if:
-       properties:
-         compatible:
-diff --git a/Documentation/devicetree/bindings/serial/fsl-imx-uart.yaml b/Documentation/devicetree/bindings/serial/fsl-imx-uart.yaml
-index 9c6dc16f88a6f..3d66fd55f645a 100644
---- a/Documentation/devicetree/bindings/serial/fsl-imx-uart.yaml
-+++ b/Documentation/devicetree/bindings/serial/fsl-imx-uart.yaml
-@@ -112,7 +112,6 @@ required:
- 
- allOf:
-   - $ref: serial.yaml#
--  - $ref: rs485.yaml#
- 
-   - if:
-       properties:
-diff --git a/Documentation/devicetree/bindings/serial/fsl-lpuart.yaml b/Documentation/devicetree/bindings/serial/fsl-lpuart.yaml
-index c42261b5a80a8..6e1cd91ddd015 100644
---- a/Documentation/devicetree/bindings/serial/fsl-lpuart.yaml
-+++ b/Documentation/devicetree/bindings/serial/fsl-lpuart.yaml
-@@ -10,7 +10,6 @@ maintainers:
-   - Fugang Duan <fugang.duan@nxp.com>
- 
- allOf:
--  - $ref: rs485.yaml#
-   - $ref: serial.yaml#
- 
- properties:
-diff --git a/Documentation/devicetree/bindings/serial/maxim,max310x.yaml b/Documentation/devicetree/bindings/serial/maxim,max310x.yaml
-index e598dda4d13f5..efa7127c6e73b 100644
---- a/Documentation/devicetree/bindings/serial/maxim,max310x.yaml
-+++ b/Documentation/devicetree/bindings/serial/maxim,max310x.yaml
-@@ -67,7 +67,6 @@ allOf:
-     then:
-       allOf:
-         - $ref: /schemas/serial/serial.yaml#
--        - $ref: /schemas/serial/rs485.yaml#
- 
-   - if:
-       properties:
-@@ -88,7 +87,6 @@ allOf:
-           description: A single UART channel of the chip.
-           allOf:
-             - $ref: /schemas/serial/serial.yaml#
--            - $ref: /schemas/serial/rs485.yaml#
-           properties:
-             reg:
-               description: UART channel number on the chip.
-diff --git a/Documentation/devicetree/bindings/serial/nxp,sc16is7xx.yaml b/Documentation/devicetree/bindings/serial/nxp,sc16is7xx.yaml
-index ab39b95dae402..880f7adefd1aa 100644
---- a/Documentation/devicetree/bindings/serial/nxp,sc16is7xx.yaml
-+++ b/Documentation/devicetree/bindings/serial/nxp,sc16is7xx.yaml
-@@ -82,7 +82,6 @@ required:
- allOf:
-   - $ref: /schemas/spi/spi-peripheral-props.yaml#
-   - $ref: /schemas/serial/serial.yaml#
--  - $ref: /schemas/serial/rs485.yaml#
- 
- oneOf:
-   - required:
-diff --git a/Documentation/devicetree/bindings/serial/serial.yaml b/Documentation/devicetree/bindings/serial/serial.yaml
-index 96eb1de8771e9..ca62b3a606ed3 100644
---- a/Documentation/devicetree/bindings/serial/serial.yaml
-+++ b/Documentation/devicetree/bindings/serial/serial.yaml
-@@ -19,6 +19,8 @@ description:
-   where N is the port number (non-negative decimal integer) as printed on the
-   label next to the physical port.
- 
-+$ref: rs485.yaml#
++	if (switch_err)
++		err = mmc_poll_for_busy(card, card->ext_csd.generic_cmd6_time,
++					true, MMC_BUSY_CMD6);
++	host->retune_crc_disable = retune_crc_disable;
++	if (err) {
++		pr_err("%s: switch to high-speed from hs200 failed, err:%d\n",
++		       mmc_hostname(host), err);
++		return err;
++	}
 +
- properties:
-   $nodename:
-     pattern: "^serial(@.*)?$"
-diff --git a/Documentation/devicetree/bindings/serial/snps-dw-apb-uart.yaml b/Documentation/devicetree/bindings/serial/snps-dw-apb-uart.yaml
-index e2ca126d58ba8..f669262f81521 100644
---- a/Documentation/devicetree/bindings/serial/snps-dw-apb-uart.yaml
-+++ b/Documentation/devicetree/bindings/serial/snps-dw-apb-uart.yaml
-@@ -11,7 +11,6 @@ maintainers:
+ 	err = mmc_switch_status(card, true);
+ 	if (err)
+ 		goto out_err;
  
- allOf:
-   - $ref: serial.yaml#
--  - $ref: rs485.yaml#
++	if (switch_err) {
++		u8 *ext_csd;
++
++		err = mmc_get_ext_csd(card, &ext_csd);
++		if (err)
++			goto out_err;
++
++		if ((ext_csd[EXT_CSD_HS_TIMING] & 0x0f) != EXT_CSD_TIMING_HS)
++			err = switch_err;
++		kfree(ext_csd);
++		if (err)
++			goto out_err;
++	}
++
+ 	if (host->ops->hs400_prepare_ddr)
+ 		host->ops->hs400_prepare_ddr(host);
  
-   - if:
-       properties:
-diff --git a/Documentation/devicetree/bindings/serial/st,stm32-uart.yaml b/Documentation/devicetree/bindings/serial/st,stm32-uart.yaml
-index 2ed526139269c..6f5598d139c77 100644
---- a/Documentation/devicetree/bindings/serial/st,stm32-uart.yaml
-+++ b/Documentation/devicetree/bindings/serial/st,stm32-uart.yaml
-@@ -78,7 +78,6 @@ properties:
-     maxItems: 2
- 
- allOf:
--  - $ref: rs485.yaml#
-   - $ref: serial.yaml#
-   - if:
-       required:
 
 ---
-base-commit: 909ef7a9a30fa139e69e555e3606680f5cca7726
-change-id: 20261121-pl011-rs485-6e5113a8faad
+base-commit: d2616724e01132376c78872b8324f38659af9f28
+change-id: 20261120-fix-hs400-clock-99400fb042c0
 
 Best regards,
---  
-Kryštof Černý <cleverline1mc@gmail.com>
+-- 
+Athira Palliprath <palliprath@chromium.org>
 
