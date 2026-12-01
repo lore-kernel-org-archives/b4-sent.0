@@ -1,189 +1,231 @@
-From: Athira Palliprath <palliprath@chromium.org>
-Date: Tue, 01 Dec 2026 07:33:58 +0000
-Subject: [PATCH v2] mmc: sdhci-pci-gli: GL9763E: Fix LPM ordering and
- restore hw settings on resume
+From: =?utf-8?q?Kry=C5=A1tof_=C4=8Cern=C3=BD?= <cleverline1mc@gmail.com>
+Date: Tue, 01 Dec 2026 08:32:29 +0100
+Subject: [PATCH v2] dt-bindings: serial: Move rs485.yaml reference to
+ serial.yaml
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
-Content-Transfer-Encoding: 7bit
-Message-Id: <20261201-gl9763e-lpm-ordering-v2-1-85e6bfac7f62@chromium.org>
-X-B4-Tracking: v=1; b=H4sIAGZ4DmsC/4WNTQ6CMBBGr0JmbY1T5aeuvIdhIe1QJgFKpko0p
- He3cgGX70ve+zaIJEwRrsUGQitHDnMGfSjADo/Zk2KXGfRJV4i6Un40dXUmNS6TCuKyPXtlXVk
- aNH1jrYasLkI9v/fsvc08cHwG+ewvK/7WP8EVFaoaLWF3Idc15mYHCRO/pmMQD21K6QuFVdt3u
- wAAAA==
-X-Change-ID: 20261126-gl9763e-lpm-ordering-cd55919f8cc2
-To: Adrian Hunter <adrian.hunter@intel.com>, Ulf Hansson <ulfh@kernel.org>
-Cc: linux-mmc@vger.kernel.org, 
- Victor Shih <victor.shih@genesyslogic.com.tw>, 
- Ben Chuang <ben.chuang@genesyslogic.com.tw>, 
- Sven van Ashbrook <svenva@chromium.org>, Tomasz Figa <tfiga@chromium.org>, 
- linux-kernel@vger.kernel.org, stable@vger.kernel.org, 
- Athira Palliprath <palliprath@chromium.org>
-X-Mailer: b4 0.14.3
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1796110441; l=5639;
- i=palliprath@chromium.org; h=from:subject:message-id;
- bh=gMIYpQDU6ivmc0g1/TexZyA30GTV8PG/yXa/urssUQs=;
- b=XDgqGDpiO04/762b45I/5mo/y2yygU+4gx/fc7PWHkyLqWR4+1y0tgT4oOjvZjR1r75qcrjro
- rr7rXGWRZihA2E4H4CYP0zWjnuZInicmY9VK3st//Qgq6euyvYV/prf
-X-Developer-Key: i=palliprath@chromium.org; a=ed25519;
- pk=tumKET4w5oWCmHTf0TugEzwRThbeZ+jP/wMfBOM/w9U=
-X-Endpoint-Received: by B4 Relay for palliprath@chromium.org/default with auth_id=1651
+Content-Transfer-Encoding: 8bit
+Message-Id: <20261201-pl011-rs485-v2-1-35dd1fdf6d97@gmail.com>
+X-B4-Tracking: v=1; b=H4sIAAx4DmsC/22Nyw6CMBBFf4XM2ppOBdK48j8Mi0oHGMMrLTYa0
+ n+3xa3Lk5x77g6eHJOHa7GDo8CelzmBOhXQDmbuSbBNDEqqGlGhWEeJKJwvdSVqqhAvRnfGWEi
+ L1VHH76N2b37sX48ntVtOZGNgvy3uc9wFzN7/ckCBQlrUUuquNKhu/WR4PLfLBE2M8QvtgXaeu
+ AAAAA==
+X-Change-ID: 20261121-pl011-rs485-6e5113a8faad
+To: Greg Kroah-Hartman <gregkh@linuxfoundation.org>, 
+ Jiri Slaby <jirislaby@kernel.org>, Rob Herring <robh@kernel.org>, 
+ Krzysztof Kozlowski <krzk+dt@kernel.org>, 
+ Conor Dooley <conor+dt@kernel.org>, 
+ Richard Genoud <richard.genoud@bootlin.com>, 
+ Radu Pirea <radu_nicolae.pirea@upb.ro>, 
+ Nicolas Ferre <nicolas.ferre@microchip.com>, 
+ Alexandre Belloni <alexandre.belloni@bootlin.com>, 
+ Claudiu Beznea <claudiu.beznea@tuxon.dev>, Frank Li <Frank.Li@nxp.com>, 
+ Sascha Hauer <s.hauer@pengutronix.de>, 
+ Pengutronix Kernel Team <kernel@pengutronix.de>, 
+ Fabio Estevam <festevam@gmail.com>, Markus Probst <markus.probst@posteo.de>, 
+ Maxime Coquelin <mcoquelin.stm32@gmail.com>, 
+ Alexandre Torgue <alexandre.torgue@foss.st.com>, 
+ Vignesh Raghavendra <vigneshr@ti.com>, Michal Simek <michal.simek@amd.com>, 
+ Fugang Duan <fugang.duan@nxp.com>, 
+ Hugo Villeneuve <hvilleneuve@dimonoff.com>, 
+ Le Ray <erwan.leray@foss.st.com>, Lino Sanfilippo <LinoSanfilippo@gmx.de>
+Cc: linux-kernel@vger.kernel.org, linux-serial@vger.kernel.org, 
+ devicetree@vger.kernel.org, linux-spi@vger.kernel.org, 
+ linux-arm-kernel@lists.infradead.org, imx@lists.linux.dev, 
+ linux-stm32@st-md-mailman.stormreply.com, 
+ Matous Hybl <hyblmatous@gmail.com>, Miroslav Ondra <ondra@faster.cz>, 
+ =?utf-8?q?Kry=C5=A1tof_=C4=8Cern=C3=BD?= <cleverline1mc@gmail.com>
+X-Mailer: b4 0.16.0
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1796112755; l=7558;
+ i=cleverline1mc@gmail.com; s=20261121; h=from:subject:message-id;
+ bh=iTqo/8pQDWBBvJUe6G3WuyxVv+MfwUoIsXhpdFBgl6Q=;
+ b=Po2R+TDADjVGsmYS4ZHLEjrJt6X5w/+QZphlDRRE6itdrfhsJjLN2LAS2VjSpBDfumCCXGw+w
+ tde8oeOodibAZ69r9ZTNbZ+3G2HcEuKwv0Yvdbr+Z2kTARBFFNE1kwz
+X-Developer-Key: i=cleverline1mc@gmail.com; a=ed25519;
+ pk=2UEUVmQyfsiFZkNS7dkgFg0rUmhbcMIytM6NYhxFt/Y=
+X-Endpoint-Received: by B4 Relay for cleverline1mc@gmail.com/20261121 with auth_id=1594
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-In gl9763e_runtime_suspend() and gl9763e_suspend(), LPM negotiation is
-currently enabled before SDHCI/CQHCI MMIO register accesses finish, and
-in gl9763e_runtime_resume() and gl9763e_resume(), SDHCI/CQHCI MMIO
-registers are accessed before LPM negotiation is disabled. Because the
-GL9763E has known hardware ASPM/L1 exit and replay-timer issues when
-accessed while L1 negotiation is enabled, this ordering allows the
-controller to enter L1 mid-transition and become inaccessible (0xffffffff
-MMIO reads).
+RS-485 support is not specific to a particular UART. The rs485.yaml
+properties describe the transceiver attached to the UART and how it is
+wired, so a UART binding should not need to opt in to them, whether its
+driver supports RS-485 or not.
 
-In addition, gl9763e_hw_setting() (which programs AXI_REQ, L1DLY,
-HS400_RXDLY, and masks the AER replay timer timeout) is only executed
-during probe and is not restored after D3cold or a controller reset.
+Reference rs485.yaml from serial.yaml and drop the now redundant
+references from the bindings that included it next to serial.yaml.
+UART bindings that reference only serial.yaml, such as arm,pl011, now
+accept the RS-485 properties; dtbs_check rejected
+linux,rs485-enabled-at-boot-time on the PL011 UARTs of a BCM2711 board
+used for RS-485.
 
-Fix the ordering so LPM negotiation is disabled (and gl9763e_hw_setting()
-is re-applied) before touching SDHCI/CQHCI MMIO on resume, and LPM
-negotiation is re-enabled only after MMIO accesses complete on suspend.
+Signed-off-by: Kryštof Černý <cleverline1mc@gmail.com>
+---
+dtbs_check rejects RS-485 properties such as
+linux,rs485-enabled-at-boot-time on PL011 UARTs, although the driver
+supports RS-485. As Rob suggested on v1, the properties are not specific
+to a UART, so reference rs485.yaml from serial.yaml instead of from the
+individual bindings. Thanks for the suggestion.
 
-Fixes: f9e5b33934ce ("mmc: host: Improve I/O read/write performance for GL9763E")
-Fixes: 1202d617e3d0 ("mmc: sdhci-pci-gli: fix LPM negotiation so x86/S0ix SoCs can suspend")
-Fixes: 340be332e420 ("mmc: sdhci-pci-gli: GL9763e: Mask the replay timer timeout of AER")
-Cc: stable@vger.kernel.org
-Signed-off-by: Athira Palliprath <palliprath@chromium.org>
+An AI assistant (Claude) helped write the commit message and this
+cover letter, following the commit-message, find-fixes and stable-tag
+skills from Sasha Levin's agents branch
+(git://git.kernel.org/pub/scm/linux/kernel/git/sashal/linux.git agents,
+d8d07dd58c62).
 ---
 Changes in v2:
-- Disable LPM negotiation before calling gl9763e_hw_setting() in both
-  gl9763e_runtime_resume() and gl9763e_resume() so vendor config registers
-  (such as L1DLY) are not modified while LPM negotiation is enabled.
-- Read back SDHCI_CLOCK_CONTROL in gl9763e_runtime_suspend() to flush the
-  posted MMIO write before enabling LPM negotiation.
-- Link to v1: https://lore.kernel.org/r/20261126-gl9763e-lpm-ordering-v1-1-71ce1b4edb89@chromium.org
+- Reference rs485.yaml from serial.yaml instead of pl011.yaml and drop
+  the now redundant references from the other serial bindings (Rob)
+- v1 subject was "dt-bindings: serial: pl011: Reference rs485.yaml"
+- Drop the Fixes tag
+- Link to v1: https://patch.msgid.link/20261121-pl011-rs485-v1-1-0d18008f4a12@gmail.com
 ---
- drivers/mmc/host/sdhci-pci-gli.c | 58 +++++++++++++++++++++-------------------
- 1 file changed, 30 insertions(+), 28 deletions(-)
+ Documentation/devicetree/bindings/serial/8250_omap.yaml        | 1 -
+ Documentation/devicetree/bindings/serial/atmel,at91-usart.yaml | 1 -
+ Documentation/devicetree/bindings/serial/cdns,uart.yaml        | 1 -
+ Documentation/devicetree/bindings/serial/fsl-imx-uart.yaml     | 1 -
+ Documentation/devicetree/bindings/serial/fsl-lpuart.yaml       | 1 -
+ Documentation/devicetree/bindings/serial/maxim,max310x.yaml    | 2 --
+ Documentation/devicetree/bindings/serial/nxp,sc16is7xx.yaml    | 1 -
+ Documentation/devicetree/bindings/serial/serial.yaml           | 2 ++
+ Documentation/devicetree/bindings/serial/snps-dw-apb-uart.yaml | 1 -
+ Documentation/devicetree/bindings/serial/st,stm32-uart.yaml    | 1 -
+ 10 files changed, 2 insertions(+), 10 deletions(-)
 
-diff --git a/drivers/mmc/host/sdhci-pci-gli.c b/drivers/mmc/host/sdhci-pci-gli.c
-index 66452ed8c..5e62d3762 100644
---- a/drivers/mmc/host/sdhci-pci-gli.c
-+++ b/drivers/mmc/host/sdhci-pci-gli.c
-@@ -1880,12 +1880,14 @@ static int gl9763e_runtime_suspend(struct sdhci_pci_chip *chip)
- 	struct sdhci_host *host = slot->host;
- 	u16 clock;
+diff --git a/Documentation/devicetree/bindings/serial/8250_omap.yaml b/Documentation/devicetree/bindings/serial/8250_omap.yaml
+index aabacca2b2fa6..b3c1596873349 100644
+--- a/Documentation/devicetree/bindings/serial/8250_omap.yaml
++++ b/Documentation/devicetree/bindings/serial/8250_omap.yaml
+@@ -11,7 +11,6 @@ maintainers:
  
--	/* Enable LPM negotiation to allow entering L1 state */
--	gl9763e_set_low_power_negotiation(slot, true);
--
- 	clock = sdhci_readw(host, SDHCI_CLOCK_CONTROL);
- 	clock &= ~(SDHCI_CLOCK_PLL_EN | SDHCI_CLOCK_CARD_EN);
- 	sdhci_writew(host, clock, SDHCI_CLOCK_CONTROL);
-+	/* Flush the posted MMIO write before enabling LPM negotiation. */
-+	sdhci_readw(host, SDHCI_CLOCK_CONTROL);
+ allOf:
+   - $ref: /schemas/serial/serial.yaml#
+-  - $ref: /schemas/serial/rs485.yaml#
+ 
+ properties:
+   compatible:
+diff --git a/Documentation/devicetree/bindings/serial/atmel,at91-usart.yaml b/Documentation/devicetree/bindings/serial/atmel,at91-usart.yaml
+index 375cd50bc5cca..efc9cfc586ae0 100644
+--- a/Documentation/devicetree/bindings/serial/atmel,at91-usart.yaml
++++ b/Documentation/devicetree/bindings/serial/atmel,at91-usart.yaml
+@@ -127,7 +127,6 @@ allOf:
+     else:
+       allOf:
+         - $ref: /schemas/serial/serial.yaml#
+-        - $ref: /schemas/serial/rs485.yaml#
+ 
+ unevaluatedProperties: false
+ 
+diff --git a/Documentation/devicetree/bindings/serial/cdns,uart.yaml b/Documentation/devicetree/bindings/serial/cdns,uart.yaml
+index 11292de42c67b..3c90c71fdb26f 100644
+--- a/Documentation/devicetree/bindings/serial/cdns,uart.yaml
++++ b/Documentation/devicetree/bindings/serial/cdns,uart.yaml
+@@ -60,7 +60,6 @@ required:
+ 
+ allOf:
+   - $ref: serial.yaml#
+-  - $ref: rs485.yaml#
+   - if:
+       properties:
+         compatible:
+diff --git a/Documentation/devicetree/bindings/serial/fsl-imx-uart.yaml b/Documentation/devicetree/bindings/serial/fsl-imx-uart.yaml
+index 9c6dc16f88a6f..3d66fd55f645a 100644
+--- a/Documentation/devicetree/bindings/serial/fsl-imx-uart.yaml
++++ b/Documentation/devicetree/bindings/serial/fsl-imx-uart.yaml
+@@ -112,7 +112,6 @@ required:
+ 
+ allOf:
+   - $ref: serial.yaml#
+-  - $ref: rs485.yaml#
+ 
+   - if:
+       properties:
+diff --git a/Documentation/devicetree/bindings/serial/fsl-lpuart.yaml b/Documentation/devicetree/bindings/serial/fsl-lpuart.yaml
+index c42261b5a80a8..6e1cd91ddd015 100644
+--- a/Documentation/devicetree/bindings/serial/fsl-lpuart.yaml
++++ b/Documentation/devicetree/bindings/serial/fsl-lpuart.yaml
+@@ -10,7 +10,6 @@ maintainers:
+   - Fugang Duan <fugang.duan@nxp.com>
+ 
+ allOf:
+-  - $ref: rs485.yaml#
+   - $ref: serial.yaml#
+ 
+ properties:
+diff --git a/Documentation/devicetree/bindings/serial/maxim,max310x.yaml b/Documentation/devicetree/bindings/serial/maxim,max310x.yaml
+index e598dda4d13f5..efa7127c6e73b 100644
+--- a/Documentation/devicetree/bindings/serial/maxim,max310x.yaml
++++ b/Documentation/devicetree/bindings/serial/maxim,max310x.yaml
+@@ -67,7 +67,6 @@ allOf:
+     then:
+       allOf:
+         - $ref: /schemas/serial/serial.yaml#
+-        - $ref: /schemas/serial/rs485.yaml#
+ 
+   - if:
+       properties:
+@@ -88,7 +87,6 @@ allOf:
+           description: A single UART channel of the chip.
+           allOf:
+             - $ref: /schemas/serial/serial.yaml#
+-            - $ref: /schemas/serial/rs485.yaml#
+           properties:
+             reg:
+               description: UART channel number on the chip.
+diff --git a/Documentation/devicetree/bindings/serial/nxp,sc16is7xx.yaml b/Documentation/devicetree/bindings/serial/nxp,sc16is7xx.yaml
+index ab39b95dae402..880f7adefd1aa 100644
+--- a/Documentation/devicetree/bindings/serial/nxp,sc16is7xx.yaml
++++ b/Documentation/devicetree/bindings/serial/nxp,sc16is7xx.yaml
+@@ -82,7 +82,6 @@ required:
+ allOf:
+   - $ref: /schemas/spi/spi-peripheral-props.yaml#
+   - $ref: /schemas/serial/serial.yaml#
+-  - $ref: /schemas/serial/rs485.yaml#
+ 
+ oneOf:
+   - required:
+diff --git a/Documentation/devicetree/bindings/serial/serial.yaml b/Documentation/devicetree/bindings/serial/serial.yaml
+index 96eb1de8771e9..ca62b3a606ed3 100644
+--- a/Documentation/devicetree/bindings/serial/serial.yaml
++++ b/Documentation/devicetree/bindings/serial/serial.yaml
+@@ -19,6 +19,8 @@ description:
+   where N is the port number (non-negative decimal integer) as printed on the
+   label next to the physical port.
+ 
++$ref: rs485.yaml#
 +
-+	/* Enable LPM negotiation only after SDHCI MMIO accesses complete. */
-+	gl9763e_set_low_power_negotiation(slot, true);
+ properties:
+   $nodename:
+     pattern: "^serial(@.*)?$"
+diff --git a/Documentation/devicetree/bindings/serial/snps-dw-apb-uart.yaml b/Documentation/devicetree/bindings/serial/snps-dw-apb-uart.yaml
+index e2ca126d58ba8..f669262f81521 100644
+--- a/Documentation/devicetree/bindings/serial/snps-dw-apb-uart.yaml
++++ b/Documentation/devicetree/bindings/serial/snps-dw-apb-uart.yaml
+@@ -11,7 +11,6 @@ maintainers:
  
- 	return 0;
- }
-@@ -1896,6 +1898,13 @@ static int gl9763e_runtime_resume(struct sdhci_pci_chip *chip)
- 	struct sdhci_host *host = slot->host;
- 	u16 clock;
+ allOf:
+   - $ref: serial.yaml#
+-  - $ref: rs485.yaml#
  
-+	/*
-+	 * Disable LPM negotiation and restore vendor PCI settings (lost across
-+	 * D3cold/reset) before touching SDHCI MMIO registers.
-+	 */
-+	gl9763e_set_low_power_negotiation(slot, false);
-+	gl9763e_hw_setting(slot);
-+
- 	if (host->mmc->ios.power_mode != MMC_POWER_ON)
- 		return 0;
+   - if:
+       properties:
+diff --git a/Documentation/devicetree/bindings/serial/st,stm32-uart.yaml b/Documentation/devicetree/bindings/serial/st,stm32-uart.yaml
+index 2ed526139269c..6f5598d139c77 100644
+--- a/Documentation/devicetree/bindings/serial/st,stm32-uart.yaml
++++ b/Documentation/devicetree/bindings/serial/st,stm32-uart.yaml
+@@ -78,7 +78,6 @@ properties:
+     maxItems: 2
  
-@@ -1916,9 +1925,6 @@ static int gl9763e_runtime_resume(struct sdhci_pci_chip *chip)
- 	clock |= SDHCI_CLOCK_CARD_EN;
- 	sdhci_writew(host, clock, SDHCI_CLOCK_CONTROL);
- 
--	/* Disable LPM negotiation to avoid entering L1 state. */
--	gl9763e_set_low_power_negotiation(slot, false);
--
- 	return 0;
- }
- #endif
-@@ -1939,21 +1945,19 @@ static int gl9763e_resume(struct sdhci_pci_chip *chip)
- 	struct sdhci_pci_slot *slot = chip->slots[0];
- 	int ret;
- 
--	ret = sdhci_pci_gli_resume(chip);
--	if (ret)
--		return ret;
--
--	ret = cqhci_resume(slot->host->mmc);
--	if (ret)
--		return ret;
--
- 	/*
--	 * Disable LPM negotiation to bring device back in sync
--	 * with its runtime_pm state.
-+	 * Disable LPM negotiation and restore vendor PCI config settings
-+	 * (AXI_REQ, L1DLY, HS400_RXDLY, AER replay-timer-timeout mask) lost
-+	 * across D3cold/reset before touching SDHCI/CQHCI MMIO registers.
- 	 */
- 	gl9763e_set_low_power_negotiation(slot, false);
-+	gl9763e_hw_setting(slot);
- 
--	return 0;
-+	ret = sdhci_pci_gli_resume(chip);
-+	if (ret)
-+		return ret;
-+
-+	return cqhci_resume(slot->host->mmc);
- }
- 
- static int gl9763e_suspend(struct sdhci_pci_chip *chip)
-@@ -1961,28 +1965,26 @@ static int gl9763e_suspend(struct sdhci_pci_chip *chip)
- 	struct sdhci_pci_slot *slot = chip->slots[0];
- 	int ret;
- 
--	/*
--	 * Certain SoCs can suspend only with the bus in low-
--	 * power state, notably x86 SoCs when using S0ix.
--	 * Re-enable LPM negotiation to allow entering L1 state
--	 * and entering system suspend.
--	 */
--	gl9763e_set_low_power_negotiation(slot, true);
--
- 	ret = cqhci_suspend(slot->host->mmc);
- 	if (ret)
--		goto err_suspend;
-+		return ret;
- 
- 	ret = sdhci_suspend_host(slot->host);
- 	if (ret)
- 		goto err_suspend_host;
- 
-+	/*
-+	 * Certain SoCs can suspend only with the bus in low-
-+	 * power state, notably x86 SoCs when using S0ix.
-+	 * Re-enable LPM negotiation to allow entering L1 state
-+	 * only after CQHCI/SDHCI MMIO suspend accesses finish.
-+	 */
-+	gl9763e_set_low_power_negotiation(slot, true);
-+
- 	return 0;
- 
- err_suspend_host:
- 	cqhci_resume(slot->host->mmc);
--err_suspend:
--	gl9763e_set_low_power_negotiation(slot, false);
- 	return ret;
- }
- #endif
+ allOf:
+-  - $ref: rs485.yaml#
+   - $ref: serial.yaml#
+   - if:
+       required:
 
 ---
-base-commit: d2616724e01132376c78872b8324f38659af9f28
-change-id: 20261126-gl9763e-lpm-ordering-cd55919f8cc2
+base-commit: 909ef7a9a30fa139e69e555e3606680f5cca7726
+change-id: 20261121-pl011-rs485-6e5113a8faad
 
 Best regards,
--- 
-Athira Palliprath <palliprath@chromium.org>
+--  
+Kryštof Černý <cleverline1mc@gmail.com>
 
