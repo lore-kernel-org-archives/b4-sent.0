@@ -1,135 +1,118 @@
-From: Chuan Liu <chuan.liu@amlogic.com>
-Date: Tue, 01 Dec 2026 17:34:08 +0800
-Subject: [PATCH] opp: Allow multiple clocks for primary clock operations
+From: Mateo Amado Ares <mateoamadoares@gmail.com>
+Date: Tue, 01 Dec 2026 10:57:42 +0100
+Subject: [PATCH v3] media: amd: isp4: keep the subdev format when a stream
+ stops
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261201-opp_core-v1-1-c43c8f010b5f@amlogic.com>
-X-B4-Tracking: v=1; b=H4sIAI+UDmsC/6tWKk4tykwtVrJSqFYqSi3LLM7MzwNyDHUUlJIzE
- vPSU3UzU4B8JSMDIzNDQ2MD3fyCgvjk/KJUXUMDIN/EPMnSxCxFCai8oCg1LbMCbFR0bG0tADM
- wZP5aAAAA
-To: Viresh Kumar <vireshk@kernel.org>, Nishanth Menon <nm@ti.com>, 
- Stephen Boyd <sboyd@kernel.org>
-Cc: linux-pm@vger.kernel.org, linux-kernel@vger.kernel.org, 
- Chuan Liu <chuan.liu@amlogic.com>
-X-Mailer: b4 0.14.1
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1796117656; l=3943;
- i=chuan.liu@amlogic.com; s=20240902; h=from:subject:message-id;
- bh=iEGCwquQM9yLdg8GYvGFatSsiNFmn3sC6uzFLnKzTWg=;
- b=R2KEMeTs4cWc3Tj7EVuvgMZmMwo5y0v+cPV7QxRhbdaVcVzQ+Zdvibk9nCOVNrXVdZm0KMZdm
- 5FhYNPXbvMfBvt2GJjUlF3tR1FW2AFo2lX5fFCt1TILNnv7nRMHqdc4
-X-Developer-Key: i=chuan.liu@amlogic.com; a=ed25519;
- pk=fnKDB+81SoWGKW2GJNFkKy/ULvsDmJZRGBE7pR5Xcpo=
-X-Endpoint-Received: by B4 Relay for chuan.liu@amlogic.com/20240902 with auth_id=203
+Message-Id: <20261201-isp4-start-stream-deadlock-v3-1-21b41d0448d7@gmail.com>
+X-B4-Tracking: v=1; b=H4sIAAAAAAAC/42QzU7EIBSFX6VhLRMuBUobY+Y9jAsolxl0+iMwj
+ WYy7y5tF7pSNyQnufm+w7mRhDFgIl11IxGXkMI0llA/VKQ/m/GENLiSCWdcAdSMhjQLmrKJubw
+ RzUAdGneZ+jfKNAoODi1oIAUwR/ThY4M/v+w5Xe0r9nklrhfnkPIUPzf7Auvdv0QLUEZb66VRS
+ jTo2+NpMOFy6KeBrKKFf6M4g19RnAJtUEmBGpCL+ifqvpeO+H4tw+T9J2TAlMw2TFc9bg7G9R9
+ 1gVpjnWa8qUHo4xynPI2HAZ/WFaxJSItwCLmrPCrvtZNONbJn0LS1bT2T4EAxKZ0TxjSSC1Ha3
+ b8AApVZ2L4BAAA=
+X-Change-ID: 20261130-isp4-start-stream-deadlock-08e421deb181
+To: Bin Du <bin.du@amd.com>, Nirujogi Pratap <pratap.nirujogi@amd.com>, 
+ Mauro Carvalho Chehab <mchehab@kernel.org>
+Cc: Sakari Ailus <sakari.ailus@linux.intel.com>, 
+ Sultan Alsawaf <sultan@kerneltoast.com>, 
+ Mario Limonciello <superm1@kernel.org>, linux-media@vger.kernel.org, 
+ stable@vger.kernel.org, Mateo Amado Ares <mateoamadoares@gmail.com>
+X-Mailer: b4 0.15.2
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1796119061; l=3280;
+ i=mateoamadoares@gmail.com; s=20261130; h=from:subject:message-id;
+ bh=VJ6F4FHeuXIpKHNFCEmLAsFuxfK5VS/tbfvPaTK5leg=;
+ b=bsqda/1XH5FjkfB45P1xm3hSNiZ8+Ulx6hMQ63gD7E6L5DN44mAhIpnhc4tJnl5Xz+7bkohXu
+ /Kjp3E3DJ46BuLc/9fwMnZqznVbnbUXs/Om+RpmaPSf5c6xCdQoEiP7
+X-Developer-Key: i=mateoamadoares@gmail.com; a=ed25519;
+ pk=H39pWupQ8AzWlWDq2wp73pvcRDIYI/xM7zPT3ovEvos=
+X-Endpoint-Received: by B4 Relay for mateoamadoares@gmail.com/20261130 with auth_id=1706
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-The OPP core supports configuring multiple clocks through the
-config_clks callback, but some of its helpers still require the
-OPP table to have only one clock.
+isp4sd_uninit_stream() clears the subdev pad format when a stream stops,
+but the video node only sets it at probe and on VIDIOC_S_FMT. Restarting
+a stream without S_FMT, which Chromium does during video calls, then
+fails:
 
-The CPUFreq helpers use the primary clock (index 0) to build the
-frequency table and find the target OPP. They don't require the
-OPP table to contain only one clock.
+  amd_isp_capture amd_isp_capture: fail to get out prop
+  amd_isp_capture amd_isp_capture: fail to setup output
 
-Use assert_clk_index() instead of assert_single_clk() in these
-helpers to allow CPUFreq to work with multi-clock OPP tables.
+Keep the format across stream stop.
 
-Also, keep the primary clock in opp_table->clk for OPP helpers
-that use it to round the target frequency and find the current
-OPP. The additional clocks continue to be managed through
-opp_table->clks and the config_clks callback.
-
-Signed-off-by: Chuan Liu <chuan.liu@amlogic.com>
+Fixes: 4e5e7a7ddb4a ("media: platform: amd: isp4 subdev and firmware loading handling added")
+Cc: stable@vger.kernel.org
+Suggested-by: Bin Du <bin.du@amd.com>
+Assisted-by: Claude:claude-opus-5-5
+Signed-off-by: Mateo Amado Ares <mateoamadoares@gmail.com>
 ---
-This change is motivated by the Amlogic CPUFreq support discussed in the
-following series:
+Based on Caspar's deadlock fix [1].
 
-https://lore.kernel.org/all/awgLGFpH73_fcnbC@vireshk-B250M-D3H/
+Tested on an HP ZBook Ultra G1a with v7.3.6 plus [1]: STREAMOFF/STREAMON
+without S_FMT now streams frames instead of failing. v3 only drops the
+unused parameters and was build-tested.
 
-Some Amlogic SoCs require the DSU clock to scale alongside the CPU
-clock. The OPP core already provides multi-clock configuration through
-config_clks, but the single-clock checks in the CPUFreq OPP lookup path
-prevent this functionality from being used with cpufreq-dt.
+Changes in v3:
+- Drop the unused state and pad parameters of isp4sd_uninit_stream()
+  (Bin).
+- Rebase on [1].
+- Link to v2: https://lore.kernel.org/r/20261201-isp4-start-stream-deadlock-v2-1-7e654e81e243@gmail.com
 
-This patch removes that limitation for the primary-clock lookup path,
-allowing cpufreq-dt to benefit from the existing multi-clock OPP
-support.
+Changes in v2:
+- Drop patch 1, a duplicate of [1].
+- Keep the format on stream stop instead of setting it on every start
+  (Bin).
+- Link to v1: https://lore.kernel.org/r/20261130-isp4-start-stream-deadlock-v1-0-9bf5a6647ef9@gmail.com
 
-The changes are kept intentionally narrow. Other uses of
-assert_single_clk() are left unchanged, as they may rely on single-clock
-semantics and are not required for this use case. This avoids changing
-the behavior of unrelated OPP paths.
+[1] https://lore.kernel.org/all/20261028-isp4-start-stream-deadlock-v1-1-babd80273148@proton.me/
 ---
- drivers/opp/core.c | 32 ++++++++++++++++----------------
- 1 file changed, 16 insertions(+), 16 deletions(-)
+ drivers/media/platform/amd/isp4/isp4_subdev.c | 14 ++------------
+ 1 file changed, 2 insertions(+), 12 deletions(-)
 
-diff --git a/drivers/opp/core.c b/drivers/opp/core.c
-index 4ccce7b6afcb..089d7327d70f 100644
---- a/drivers/opp/core.c
-+++ b/drivers/opp/core.c
-@@ -766,7 +766,7 @@ static noinline struct dev_pm_opp *_find_freq_ceil(struct opp_table *opp_table,
- 						   unsigned long *freq)
- {
- 	return _opp_table_find_key_ceil(opp_table, freq, 0, true, _read_freq,
--					assert_single_clk);
-+					assert_clk_index);
+diff --git a/drivers/media/platform/amd/isp4/isp4_subdev.c b/drivers/media/platform/amd/isp4/isp4_subdev.c
+index 08512f060..a72d265cd 100644
+--- a/drivers/media/platform/amd/isp4/isp4_subdev.c
++++ b/drivers/media/platform/amd/isp4/isp4_subdev.c
+@@ -348,21 +348,11 @@ static int isp4sd_init_stream(struct isp4_subdev *isp_subdev)
+ 	return 0;
  }
  
- /**
-@@ -790,7 +790,7 @@ static noinline struct dev_pm_opp *_find_freq_ceil(struct opp_table *opp_table,
- struct dev_pm_opp *dev_pm_opp_find_freq_ceil(struct device *dev,
- 					     unsigned long *freq)
+-static void isp4sd_uninit_stream(struct isp4_subdev *isp_subdev,
+-				 struct v4l2_subdev_state *state, u32 pad)
++static void isp4sd_uninit_stream(struct isp4_subdev *isp_subdev)
  {
--	return _find_key_ceil(dev, freq, 0, true, _read_freq, assert_single_clk);
-+	return _find_key_ceil(dev, freq, 0, true, _read_freq, assert_clk_index);
- }
- EXPORT_SYMBOL_GPL(dev_pm_opp_find_freq_ceil);
- 
-@@ -2376,24 +2376,24 @@ static int _opp_set_clknames(struct opp_table *opp_table, struct device *dev,
- 	opp_table->clk_count = count;
- 	opp_table->config_clks = config_clks;
- 
-+	/*
-+	 * We could have just dropped the "clk" field and used "clks"
-+	 * everywhere. Instead we kept the "clk" field around for
-+	 * following reasons:
-+	 *
-+	 * - avoiding clks[0] everywhere else.
-+	 * - not running single clk helpers for multiple clk usecase by
-+	 *   mistake.
-+	 *
-+	 * Since some OPP helpers still rely on the primary clock, update
-+	 * the "clk" pointer to the first clock.
-+	 */
-+	opp_table->clk = opp_table->clks[0];
-+
- 	/* Set generic single clk set here */
- 	if (count == 1) {
- 		if (!opp_table->config_clks)
- 			opp_table->config_clks = _opp_config_clk_single;
+ 	struct isp4sd_sensor_info *sensor_info = &isp_subdev->sensor_info;
+ 	struct isp4sd_output_info *output_info = &sensor_info->output_info;
+ 	struct isp4_interface *ispif = &isp_subdev->ispif;
+-	struct v4l2_mbus_framefmt *format;
 -
--		/*
--		 * We could have just dropped the "clk" field and used "clks"
--		 * everywhere. Instead we kept the "clk" field around for
--		 * following reasons:
--		 *
--		 * - avoiding clks[0] everywhere else.
--		 * - not running single clk helpers for multiple clk usecase by
--		 *   mistake.
--		 *
--		 * Since this is single-clk case, just update the clk pointer
--		 * too.
--		 */
--		opp_table->clk = opp_table->clks[0];
+-	format = v4l2_subdev_state_get_format(state, pad, 0);
+-	if (!format) {
+-		dev_err(isp_subdev->dev, "fail to get v4l2 format\n");
+-	} else {
+-		memset(format, 0, sizeof(*format));
+-		format->code = MEDIA_BUS_FMT_YUYV8_1_5X8;
+-	}
+ 
+ 	isp4if_clear_bufq(ispif);
+ 	isp4if_clear_cmdq(ispif);
+@@ -785,7 +775,7 @@ static void __isp4sd_stop_stream(struct isp4_subdev *isp_subdev,
+ 			dev_dbg(dev, "wait stop stream suc\n");
  	}
  
- 	return 0;
+-	isp4sd_uninit_stream(isp_subdev, state, pad);
++	isp4sd_uninit_stream(isp_subdev);
+ }
+ 
+ static int isp4sd_stop_stream(struct isp4_subdev *isp_subdev,
 
 ---
-base-commit: e237d3ab5ea30ff98c8ca66457863454ec60e4a8
-change-id: 20261130-opp_core-1011347b946d
+base-commit: fe6ff8d5d675c01793b9f051d16055dd4aa75244
+change-id: 20261130-isp4-start-stream-deadlock-08e421deb181
+prerequisite-message-id: <20261028-isp4-start-stream-deadlock-v1-1-babd80273148@proton.me>
+prerequisite-patch-id: c6e32b46d8f414f9ca7d03294132efc76dfd3391
 
 Best regards,
--- 
-Chuan Liu <chuan.liu@amlogic.com>
+--  
+Mateo Amado Ares <mateoamadoares@gmail.com>
 
