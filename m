@@ -1,130 +1,88 @@
 From: Arun Iyengar <aiyengar1990@gmail.com>
-Date: Tue, 01 Dec 2026 10:08:48 +0000
-Subject: [PATCH] PM / devfreq: passive: Use the parent's frequency in
- update_devfreq()
+Date: Tue, 01 Dec 2026 10:08:51 +0000
+Subject: [PATCH] drm/edid: Don't mark DisplayID Type VII YCbCr 4:2:0
+ timings preferred
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261201-devfreq-passive-freq0-v1-1-e5e770518abc@gmail.com>
-X-B4-Tracking: v=1; b=H4sIAAAAAAAC/yXMyw6CMBBG4Vchs2aSXgSir0JcVPirwwKxo40J4
- d0tsvwW56ykSAKlS7VSQhaV51xg64qGR5jvYBmLyRnXWusNj8gx4cVLUJUM3mG4a73z9hTOPjZ
- U2iUhyvf/7a+H9XObMLz3GW3bDwT9kvJ5AAAA
-X-Change-ID: 20261130-devfreq-passive-freq0-7632314a93f5
-To: MyungJoo Ham <myungjoo.ham@samsung.com>, 
- Kyungmin Park <kyungmin.park@samsung.com>, 
- Chanwoo Choi <cw00.choi@samsung.com>
-Cc: linux-pm@vger.kernel.org, linux-kernel@vger.kernel.org, 
+Message-Id: <20261201-displayid-t7-y420-v1-1-da4e2c15ec3f@gmail.com>
+X-B4-Tracking: v=1; b=H4sIAAAAAAAC/yXMTQqDQAxA4atI1gYy41/pVcSFzsQaKVYmtiji3
+ R3t8lu8t4NyEFZ4JjsE/onKZ4owaQJuaKcXo/hosGRLYzJCLzq/2008LhVuuSWk4uGICjJ9RxC
+ 7OXAv6/2sm7/1243slmsEx3ECaBqXqXUAAAA=
+X-Change-ID: 20261130-displayid-t7-y420-058c00501fb0
+To: Maarten Lankhorst <maarten.lankhorst@linux.intel.com>, 
+ Maxime Ripard <mripard@kernel.org>, Thomas Zimmermann <tzimmermann@suse.de>, 
+ David Airlie <airlied@gmail.com>, Simona Vetter <simona@ffwll.ch>, 
+ Jani Nikula <jani.nikula@intel.com>, Yaroslav Bolyukin <iam@lach.pw>
+Cc: dri-devel@lists.freedesktop.org, linux-kernel@vger.kernel.org, 
  Arun Iyengar <aiyengar1990@gmail.com>
 X-Mailer: b4 0.15.2
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1796119727; l=3797;
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1796119731; l=2538;
  i=aiyengar1990@gmail.com; s=20261110; h=from:subject:message-id;
- bh=uB8Rd6gISPtJ/noBGvai63w1BSGasILNPze8lHpJk18=;
- b=L2vfTQcKWvu9Kk2tBWDphXnb4u5KhMH/w8KYB1GKZac0+g9seUKgQQQpyePcRhTEm68bLZJyp
- E3dcytiViJBAB+jiJNzC8qnEbv0UD4Tv+3x1aWzEqicNGg5ZOZeCtkP
+ bh=2KV0f144A8fcF1kPI9sJGsk1CGV+r8YtW1PLRrgqOgM=;
+ b=zik5TBCQ2B6RcqwdIY6U+l+tSw3FndrWER8dfBNpe0ntkGFGDXXkNmohpciTd/nTJo476W+ko
+ 0xj9FPUUwnUCzAYtwsxvQGkkwrl+u0zny+aPJVeeYsWQtRTMS6paTYq
 X-Developer-Key: i=aiyengar1990@gmail.com; a=ed25519;
  pk=zXpRgUTrhaFe6jLyPqbBy3ccfkj04w0g2690Wv3mg+0=
 X-Endpoint-Received: by B4 Relay for aiyengar1990@gmail.com/20261110 with auth_id=1480
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-update_devfreq() calls the passive governor with freq 0, so a PM QoS,
-sysfs min/max or OPP change on a passive device with a devfreq parent
-sets it as if the parent ran at its lowest OPP.
+In a DisplayID Type VII timing data block of revision 2 or later, bit 7
+of the timing options means YCbCr 4:2:0 support, not preferred timing.
+Only treat it as preferred in Type I and older Type VII blocks.
 
-Remember the parent's frequency from its transition notifier and use
-it when freq is 0.
-
-Fixes: 996133119f57 ("PM / devfreq: Add new passive governor")
+Fixes: 80ecb5d7c0f2 ("drm/edid: Support type 7 timings")
 Signed-off-by: Arun Iyengar <aiyengar1990@gmail.com>
 ---
-KUnit, qemu arm64 (KASAN, lockdep): a QoS change keeps the child at the
-parent's frequency; unpatched it drops to the lowest OPP. No hardware test.
+edid-decode reads bit 7 the same way. Local KUnit case: a Type VII
+revision 2 timing with bit 7 set was preferred before and is not after;
+Type I and Type VII revisions 0 and 1 are unchanged. No such display tested.
 
-Claude (Anthropic) wrote the code and commit message; I reviewed both.
+If "drm/edid: Add the modes of CTA Type VII video timing data blocks"
+lands first, I will send a v2 that passes the revision there too.
+
+Developed with Claude (Anthropic), which wrote the code and commit message; I reviewed it.
 ---
- drivers/devfreq/governor_passive.c | 22 ++++++++++++++++++++--
- include/linux/devfreq.h            |  2 ++
- 2 files changed, 22 insertions(+), 2 deletions(-)
+ drivers/gpu/drm/drm_edid.c | 8 +++++---
+ 1 file changed, 5 insertions(+), 3 deletions(-)
 
-diff --git a/drivers/devfreq/governor_passive.c b/drivers/devfreq/governor_passive.c
-index d7feecd900f1..b0d2c788c29e 100644
---- a/drivers/devfreq/governor_passive.c
-+++ b/drivers/devfreq/governor_passive.c
-@@ -161,6 +161,10 @@ static int get_target_freq_with_devfreq(struct devfreq *devfreq,
- 	unsigned long child_freq = ULONG_MAX;
- 	int i, count;
+diff --git a/drivers/gpu/drm/drm_edid.c b/drivers/gpu/drm/drm_edid.c
+index b8f882a17c8f..e171d6fd8377 100644
+--- a/drivers/gpu/drm/drm_edid.c
++++ b/drivers/gpu/drm/drm_edid.c
+@@ -7053,7 +7053,7 @@ static void update_display_info(struct drm_connector *connector,
  
-+	/* update_devfreq() passes 0 */
-+	if (!*freq)
-+		*freq = p_data->parent_freq;
-+
- 	/* Get target freq via required opps */
- 	child_freq = get_target_freq_by_required_opp(parent_devfreq->dev.parent,
- 						parent_devfreq->opp_table,
-@@ -372,11 +376,14 @@ static int devfreq_passive_notifier_call(struct notifier_block *nb,
- 	mutex_lock_nested(&devfreq->lock, SINGLE_DEPTH_NESTING);
- 	switch (event) {
- 	case DEVFREQ_PRECHANGE:
--		if (parent->previous_freq > freq)
-+		if (parent->previous_freq > freq) {
-+			data->parent_freq = freq;
- 			ret = devfreq_update_target(devfreq, freq);
-+		}
+ static struct drm_display_mode *drm_mode_displayid_detailed(struct drm_device *dev,
+ 							    const struct displayid_detailed_timings_1 *timings,
+-							    bool type_7)
++							    bool type_7, u8 block_rev)
+ {
+ 	struct drm_display_mode *mode;
+ 	unsigned int pixel_clock = (timings->pixel_clock[0] |
+@@ -7091,7 +7091,8 @@ static struct drm_display_mode *drm_mode_displayid_detailed(struct drm_device *d
+ 	mode->flags |= vsync_positive ? DRM_MODE_FLAG_PVSYNC : DRM_MODE_FLAG_NVSYNC;
+ 	mode->type = DRM_MODE_TYPE_DRIVER;
  
- 		break;
- 	case DEVFREQ_POSTCHANGE:
-+		data->parent_freq = freq;
- 		if (parent->previous_freq < freq)
- 			ret = devfreq_update_target(devfreq, freq);
- 		break;
-@@ -406,12 +413,23 @@ static int devfreq_passive_register_notifier(struct devfreq *devfreq)
- 			= (struct devfreq_passive_data *)devfreq->data;
- 	struct devfreq *parent = (struct devfreq *)p_data->parent;
- 	struct notifier_block *nb = &p_data->nb;
-+	int ret;
+-	if (timings->flags & 0x80)
++	/* Type VII block revision 2+ uses bit 7 for YCbCr 4:2:0, not preferred */
++	if ((timings->flags & 0x80) && !(type_7 && block_rev >= 2))
+ 		mode->type |= DRM_MODE_TYPE_PREFERRED;
+ 	drm_mode_set_name(mode);
  
- 	if (!parent)
- 		return -EPROBE_DEFER;
+@@ -7115,7 +7116,8 @@ static int add_displayid_detailed_1_modes(struct drm_connector *connector,
+ 	for (i = 0; i < num_timings; i++) {
+ 		struct displayid_detailed_timings_1 *timings = &det->timings[i];
  
- 	nb->notifier_call = devfreq_passive_notifier_call;
--	return devfreq_register_notifier(parent, nb, DEVFREQ_TRANSITION_NOTIFIER);
-+	ret = devfreq_register_notifier(parent, nb, DEVFREQ_TRANSITION_NOTIFIER);
-+	if (ret)
-+		return ret;
-+
-+	mutex_lock(&parent->lock);
-+	mutex_lock_nested(&devfreq->lock, SINGLE_DEPTH_NESTING);
-+	p_data->parent_freq = parent->previous_freq;
-+	mutex_unlock(&devfreq->lock);
-+	mutex_unlock(&parent->lock);
-+
-+	return 0;
- }
+-		newmode = drm_mode_displayid_detailed(connector->dev, timings, type_7);
++		newmode = drm_mode_displayid_detailed(connector->dev, timings, type_7,
++						      block->rev & 0x7);
+ 		if (!newmode)
+ 			continue;
  
- static int devfreq_passive_event_handler(struct devfreq *devfreq,
-diff --git a/include/linux/devfreq.h b/include/linux/devfreq.h
-index 809ef29b9af5..df53adda9951 100644
---- a/include/linux/devfreq.h
-+++ b/include/linux/devfreq.h
-@@ -322,6 +322,7 @@ enum devfreq_parent_dev_type {
-  * @nb:			the notifier block for DEVFREQ_TRANSITION_NOTIFIER or
-  *			CPUFREQ_TRANSITION_NOTIFIER list.
-  * @cpu_data_list:	the list of cpu frequency data for all cpufreq_policy.
-+ * @parent_freq:	the last frequency of the parent devfreq device.
-  *
-  * The devfreq_passive_data have to set the devfreq instance of parent
-  * device with governors except for the passive governor. But, don't need to
-@@ -342,6 +343,7 @@ struct devfreq_passive_data {
- 	struct devfreq *this;
- 	struct notifier_block nb;
- 	struct list_head cpu_data_list;
-+	unsigned long parent_freq;
- };
- 
- #if !defined(CONFIG_PM_DEVFREQ)
 
 ---
-base-commit: e7c25197980f6edcf38a8167996eb4626a0a5c0d
-change-id: 20261130-devfreq-passive-freq0-7632314a93f5
+base-commit: c408466a4dfaee4b12587e926c5b85e68c8b3c40
+change-id: 20261130-displayid-t7-y420-058c00501fb0
 
 Best regards,
 --  
