@@ -1,11 +1,11 @@
 From: Ronald Claveau <linux-kernel-dev@aliel.fr>
-Date: Tue, 01 Dec 2026 21:12:49 +0100
-Subject: [PATCH v6 01/13] dt-bindings: soc: amlogic: meson-gx-hhi-sysctrl:
- Fix compatible matching in conditionals
+Date: Tue, 01 Dec 2026 21:12:50 +0100
+Subject: [PATCH v6 02/13] dt-bindings: soc: amlogic: meson-gx-hhi-sysctrl:
+ Add #phy-cells
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261201-meson-drm-create-hdmitx-phy-v6-1-5ccdf57a6cf5@aliel.fr>
+Message-Id: <20261201-meson-drm-create-hdmitx-phy-v6-2-5ccdf57a6cf5@aliel.fr>
 References: <20261201-meson-drm-create-hdmitx-phy-v6-0-5ccdf57a6cf5@aliel.fr>
 In-Reply-To: <20261201-meson-drm-create-hdmitx-phy-v6-0-5ccdf57a6cf5@aliel.fr>
 To: Rob Herring <robh@kernel.org>, Krzysztof Kozlowski <krzk+dt@kernel.org>, 
@@ -23,119 +23,113 @@ Cc: devicetree@vger.kernel.org, linux-arm-kernel@lists.infradead.org,
  linux-phy@lists.infradead.org, dri-devel@lists.freedesktop.org, 
  Ronald Claveau <linux-kernel-dev@aliel.fr>, linux-pm@vger.kernel.org
 X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=openpgp-sha256; l=3505;
+X-Developer-Signature: v=1; a=openpgp-sha256; l=3421;
  i=linux-kernel-dev@aliel.fr; h=from:subject:message-id;
- bh=qAkjMKNm9MnjQBVJmm1niIIW9tadW7TocfZF1+T0pUI=;
- b=owGbwMvMwCWm1SvKXP3cUInxtFoSQza/Vsy17fG2SW9en+46eCibz81gYXvwsq3qchmVvhuzp
- v5Z7FTaUcrCIMbFICumyNI/1/LEu8tHz3zdo54CM4eVCWQIAxenAEyE7Skjw7WUO+oqWkZT5d6U
- HzsvtPvx/uP65/af1PSKEoox65EV9WD4K/lJNvVcOosAu9f0j4s9/4kIihr3pa55NfNzaMxcBrF
- dvAA=
+ bh=nVF1waO1nRvzJFKOFtlVufKw7dggmoqdppaYYXGr2dE=;
+ b=owGbwMvMwCWm1SvKXP3cUInxtFoSQza/VtydEul3l7Uj00RfMGicNZXukne+bV92rYHrrLRIR
+ /Sk5oaOUhYGMS4GWTFFlv65lifeXT565use9RSYOaxMIEMYuDgFYCIvNzEy3Jrol2aQeOvp1s+r
+ uw1lApdOusBRF2FdePz9sUUJ5Tkypgz/lOWPKhVzdlitfBj0a9PcxZcWlGlf27yVVfV4TDbHnG+
+ L2AE=
 X-Developer-Key: i=linux-kernel-dev@aliel.fr; a=openpgp;
  fpr=DFD863F61375BF917F0012173953305EF1D0EC3E
 X-Endpoint-Received: by B4 Relay for linux-kernel-dev@aliel.fr/default with auth_id=744
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-The conditional schemas select on "compatible" with a bare enum. On a
-list such as:
+The HDMI TX PHY found on GXBB, GXL, GXM and G12A SoCs is controlled
+through registers of the HHI system controller and has no resources of
+its own. Instead of describing it as a child node, let the HHI system
+controller act as the PHY provider, so that the HDMI TX controller can
+reference it with "phys = <&sysctrl>". The PHY itself is instantiated
+by the meson-gx-hhi-sysctrl driver as an auxiliary device.
 
-  compatible = "amlogic,meson-gx-hhi-sysctrl", "syscon", "simple-mfd";
+Add the "#phy-cells" property (const 0) and forbid it for the other
+system controller variants. Add it to the example.
 
-an enum applied to the whole array only matches single-entry lists, so
-the if: blocks never match as intended and the per-variant constraints
-are not applied reliably.
+The HDMI TX PHY registers differ between SoC families, so the driver
+needs to know which family it is running on. Add SoC-specific
+compatibles (amlogic,meson-gxbb-hhi-sysctrl, amlogic,meson-gxl-hhi-sysctrl,
+amlogic,meson-g12a-hhi-sysctrl) to select the PHY variant.
 
-Wrap the enums in "contains" so that the conditions match on any entry
-of the compatible list.
-
-Doing so exposes the "phy" child node of "amlogic,meson-gx-hhi-sysctrl":
-it was forbidden (phy: false), but some DT legitimately describe an
-"amlogic,g12a-mipi-dphy-analog" PHY node under this system controller,
-which resulted in dtbs_check warnings such as:
-
-  system-controller@0 (amlogic,meson-gx-hhi-sysctrl): False schema does
-  not allow {'compatible': ['amlogic,g12a-mipi-dphy-analog'],
-  '#phy-cells': 0, ...}
-
-Allow the phy child node for amlogic,meson-gx-hhi-sysctrl by referencing
-the amlogic,g12a-mipi-dphy-analog binding instead of rejecting it.
-
-Fixes: 4d023beb3998 ("dt-bindings: soc: amlogic: document System Control registers")
-Fixes: 960a4140ade8 ("dt-bindings: soc: amlogic,meson-gx-hhi-sysctrl: Document the System Control registers found on early Meson SoC")
 Signed-off-by: Ronald Claveau <linux-kernel-dev@aliel.fr>
 ---
- .../soc/amlogic/amlogic,meson-gx-hhi-sysctrl.yaml  | 32 +++++++++++++---------
- 1 file changed, 19 insertions(+), 13 deletions(-)
+ .../soc/amlogic/amlogic,meson-gx-hhi-sysctrl.yaml       | 17 +++++++++++++++++
+ 1 file changed, 17 insertions(+)
 
 diff --git a/Documentation/devicetree/bindings/soc/amlogic/amlogic,meson-gx-hhi-sysctrl.yaml b/Documentation/devicetree/bindings/soc/amlogic/amlogic,meson-gx-hhi-sysctrl.yaml
-index f3a85c67ce8a..285edac4c082 100644
+index 285edac4c082..f277e22a98ff 100644
 --- a/Documentation/devicetree/bindings/soc/amlogic/amlogic,meson-gx-hhi-sysctrl.yaml
 +++ b/Documentation/devicetree/bindings/soc/amlogic/amlogic,meson-gx-hhi-sysctrl.yaml
-@@ -40,8 +40,9 @@ allOf:
+@@ -14,6 +14,9 @@ properties:
+     items:
+       - enum:
+           - amlogic,meson-hhi-sysctrl
++          - amlogic,meson-g12a-hhi-sysctrl
++          - amlogic,meson-gxl-hhi-sysctrl
++          - amlogic,meson-gxbb-hhi-sysctrl
+           - amlogic,meson-gx-hhi-sysctrl
+           - amlogic,meson-gx-ao-sysctrl
+           - amlogic,meson-axg-hhi-sysctrl
+@@ -36,6 +39,12 @@ properties:
+   phy:
+     type: object
+ 
++  "#phy-cells":
++    const: 0
++    description:
++      Present on SoCs where the HDMI TX PHY is controlled through the
++      HHI registers. The system controller acts as the PHY provider.
++
+ allOf:
    - if:
        properties:
-         compatible:
--          enum:
--            - amlogic,meson-hhi-sysctrl
-+          contains:
-+            enum:
-+              - amlogic,meson-hhi-sysctrl
-     then:
-       properties:
-         clock-controller:
-@@ -53,9 +54,10 @@ allOf:
-   - if:
-       properties:
-         compatible:
--          enum:
--            - amlogic,meson-gx-hhi-sysctrl
--            - amlogic,meson-axg-hhi-sysctrl
-+          contains:
-+            enum:
-+              - amlogic,meson-gx-hhi-sysctrl
-+              - amlogic,meson-axg-hhi-sysctrl
-     then:
-       properties:
-         clock-controller:
-@@ -67,9 +69,10 @@ allOf:
-   - if:
-       properties:
-         compatible:
--          enum:
--            - amlogic,meson-gx-ao-sysctrl
--            - amlogic,meson-axg-ao-sysctrl
-+          contains:
-+            enum:
-+              - amlogic,meson-gx-ao-sysctrl
-+              - amlogic,meson-axg-ao-sysctrl
-     then:
-       properties:
-         clock-controller:
-@@ -81,17 +84,20 @@ allOf:
-   - if:
-       properties:
-         compatible:
--          enum:
--            - amlogic,meson-gx-hhi-sysctrl
-+          contains:
-+            enum:
-+              - amlogic,meson-gx-hhi-sysctrl
-     then:
-       properties:
--        phy: false
-+        phy:
-+          $ref: /schemas/phy/amlogic,g12a-mipi-dphy-analog.yaml
+@@ -50,12 +59,16 @@ allOf:
+ 
+         pinctrl: false
+         phy: false
++        "#phy-cells": false
  
    - if:
        properties:
          compatible:
--          enum:
--            - amlogic,meson-axg-hhi-sysctrl
-+          contains:
-+            enum:
-+              - amlogic,meson-axg-hhi-sysctrl
+           contains:
+             enum:
++              - amlogic,meson-g12a-hhi-sysctrl
++              - amlogic,meson-gxl-hhi-sysctrl
++              - amlogic,meson-gxbb-hhi-sysctrl
+               - amlogic,meson-gx-hhi-sysctrl
+               - amlogic,meson-axg-hhi-sysctrl
+     then:
+@@ -80,12 +93,14 @@ allOf:
+ 
+         power-controller: false
+         phy: false
++        "#phy-cells": false
+ 
+   - if:
+       properties:
+         compatible:
+           contains:
+             enum:
++              - amlogic,meson-g12a-hhi-sysctrl
+               - amlogic,meson-gx-hhi-sysctrl
      then:
        properties:
-         phy:
+@@ -104,6 +119,7 @@ allOf:
+           oneOf:
+             - $ref: /schemas/phy/amlogic,g12a-mipi-dphy-analog.yaml
+             - $ref: /schemas/phy/amlogic,meson-axg-mipi-pcie-analog.yaml
++        "#phy-cells": false
+ 
+ required:
+   - compatible
+@@ -124,6 +140,7 @@ examples:
+         sysctrl: system-controller@0 {
+             compatible = "amlogic,meson-gx-hhi-sysctrl", "simple-mfd", "syscon";
+             reg = <0 0x400>;
++            #phy-cells = <0>;
+ 
+             clock-controller {
+                 compatible = "amlogic,gxbb-clkc";
 
 -- 
 2.56.1
