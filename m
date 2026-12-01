@@ -1,132 +1,83 @@
-From: Andreas Claesson <andreas@aclaesson.com>
-Date: Tue, 01 Dec 2026 13:14:41 +0000
-Subject: [PATCH] ksmbd: build a response when the connection state stops a
- request
+From: Ricardo Pardini <ricardo@pardini.net>
+Subject: [PATCH 0/2] arm64: dts: rockchip: Add Seeed Studio reComputer
+ RK3576 Dev Kit
+Date: Tue, 01 Dec 2026 14:18:53 +0100
+Message-Id: <20261201-rk3576-recomputer-devkit-v1-0-afd8fb9d7d4d@pardini.net>
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261201-ksmbd-conn-state-rsp-v1-1-9a38d57ab0d5@aclaesson.com>
-X-B4-Tracking: v=1; b=H4sIAEDIDmsC/yXMTQqDMBBA4avIrDuQpPhDr1K6iMnYjmKUTCyCe
- HejLr/FexsIRSaBV7FBpD8LTyFDPwpwPxu+hOyzwShTaaM0DjK2Ht0UAkqyiTDKjM/adL4pq9q
- SgpzOkTper+37c1uWtieXzhfs+wE3zr3qeAAAAA==
-X-Change-ID: 20261201-ksmbd-conn-state-rsp-372fd8567ae0
-To: Namjae Jeon <linkinjeon@kernel.org>
-Cc: Tom Talpey <tom@talpey.com>, linux-kernel@vger.kernel.org, 
- Sergey Senozhatsky <senozhatsky@chromium.org>, linux-cifs@vger.kernel.org, 
- ChenXiaoSong <chenxiaosong@chenxiaosong.com>
+X-B4-Tracking: v=1; b=H4sIAD3JDmsC/yXMwQqDMAyA4VeRnBcwlXbgq4wdZky3KFNJqwjiu
+ 6/bjt/h/w9IYioJ2uoAk02TzlMBXSrg12N6CmpfDK52gcg1aGPjrwFNeH4vaxbDXrZRMwYfIkf
+ uqPYEJV9Mou6/9e3+d1q7QTh/f3CeH8whbCt8AAAA
+X-Change-ID: 20261123-rk3576-recomputer-devkit-656fcfcb1051
+To: Rob Herring <robh@kernel.org>, Krzysztof Kozlowski <krzk+dt@kernel.org>, 
+ Conor Dooley <conor+dt@kernel.org>, Heiko Stuebner <heiko@sntech.de>
+Cc: devicetree@vger.kernel.org, linux-arm-kernel@lists.infradead.org, 
+ linux-rockchip@lists.infradead.org, linux-kernel@vger.kernel.org, 
+ Zhangqun Ming <north_sea@qq.com>, Ricardo Pardini <ricardo@pardini.net>
 X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1796130881; l=4549;
- i=andreas@aclaesson.com; s=20261109; h=from:subject:message-id;
- bh=kmdvq49ay591HH28fu0r2PEOaCruc5iEoBf09C4P1BI=;
- b=ensusTU1NwoO/kywsv4SVpgZ6Ne7uDlj5qH0PVakxtMKkACHqEWfph3mn6Xmwv4tSu/EczsTV
- Pya4nU6r3JHCYcnee+fKP88vnH2ZAXEWOnFJ6v8Tf7tbvnj46cEQsG0
-X-Developer-Key: i=andreas@aclaesson.com; a=ed25519;
- pk=oC+38UX0rqcrEjNMgnKAF1zmrTUMbQ2aH/P5Z4TZOIQ=
-X-Endpoint-Received: by B4 Relay for andreas@aclaesson.com/20261109 with auth_id=1465
+X-Developer-Signature: v=1; a=openpgp-sha256; l=2369; i=ricardo@pardini.net;
+ h=from:subject:message-id; bh=zUWG5HF3/wqivUFE19YlFwjxcBIOElSfyCp5ovoVRXg=;
+ b=owEBbQGS/pANAwAKATteP+Oex+3pAcsmYgBrDslmFsYiOWJKD3gEQBhGu+/48Kvi7/cukzFHA
+ SP+96udu+SJATMEAAEKAB0WIQSsGCMM9q/qytxIiJM7Xj/jnsft6QUCaw7JZgAKCRA7Xj/jnsft
+ 6bDWB/92gwf5NnUlRRcRsoWd45ZJr9fUgJa/cslw/ZaDItSeKLidKEKuW6tEIUBnM62W3Gs011C
+ v+R2NXD2XNA41BVcDimKsdGo7Ne20TFPEchlDGSA1SWkA1WbeO9LWQBBBbSsBIax1Fdbk4u8wFb
+ QPlWdGjoEqSO9DXxa2UIi+MCSDiu6Kje+byz/3Ept+uK/vSl7vuFkB9Gna8NAEaK9qUDhtA5Dwc
+ v2vc1cJDzaY63/SJMLSKJMslCaBBst7dNU5nfItfY++3yz3dLrqEclvvNGmLC3UZmw3fEy5F7ha
+ rUp2RqY7BEMrt+0aA3bajMIiWT7DmnhxwdZmT2aqpnMxlIWv
+X-Developer-Key: i=ricardo@pardini.net; a=openpgp;
+ fpr=AC18230CF6AFEACADC4888933B5E3FE39EC7EDE9
+X-Endpoint-Received: by B4 Relay for ricardo@pardini.net/default with auth_id=588
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-__process_request() does not run a request when the connection is
-exiting or needs to reconnect. check_conn_state() then writes
-STATUS_CONNECTION_DISCONNECTED at the start of the response buffer,
-through a struct smb_hdr, which is the SMB1 header, and
-__process_request() returns SERVER_HANDLER_CONTINUE, so
-__handle_ksmbd_work() goes on to set the credits and to decide whether
-to sign the response.
+The Seeed Studio reComputer RK3576 Dev Kit is a single board computer
+built around the Rockchip RK3576.
 
-Since commit e2b76ab8b5c9 ("ksmbd: add support for read compound") a
-response is only sent if it is pinned with ksmbd_iov_pin_rsp(), and
-check_conn_state() does not pin one.
+The DT follows Seeed's public schematic [1].
 
-For a single request nothing is sent. On a session that does not
-require signing nothing is signed either, because the command value
-that is passed to is_sign_req() has not been read yet and is still
-zero, which smb2_is_sign_req() takes for a NEGOTIATE.
+The USB-C CC controller is an Awinic AW35615, a FUSB302-compatible part,
+described as fcs,fusb302 (as in the vendor DT). The port is source only.
+The USB-C port uses the same graph as the RK3576 EVB1: usbdp_phy with
+mode-switch/orientation-switch, DP0 on VP1. DP alt mode was tested with
+an Apple USB-C to HDMI adapter in both orientations, including hot
+flips, with USB 3.0 on the adapter at the same time, and together with
+HDMI. That needs Sebastian's pending dwc3 glue [2], usbdp part3 [3] and
+dw-dp [4] series.
 
-For a later command of a compound, that value is still the one of the
-previous command, so a signed compound is signed. The status is not in
-the response of that command either: with the SMB1 layout it overwrites
-part of StructureSize, CreditCharge and the low byte of Status in the
-header of the first response. The signing code then does not find the
-response it is asked to sign:
+scripts/dtc/dt-check-style --mode=strict reports only the usual Rockchip
+exceptions.
 
-  WARNING: fs/smb/server/smb2pdu.c:13151 at smb2_get_sign_rsp_iov+0x13d/0x260
-  Workqueue: ksmbd-io handle_ksmbd_work
-  Call Trace:
-   smb3_set_sign_rsp+0x2ba/0x510
-   handle_ksmbd_work+0x10a2/0x27a0
+Tested on the board: boot from NVMe through U-Boot in SPI NOR, both
+Gigabit Ethernet ports, HDMI with audio, USB 3.0 and USB 2.0 Type-A,
+USB 3.0 on the Type-C port in both orientations, DP alt mode as above,
+microSD, headphone audio with jack detection, RTC, EEPROM, keys, LEDs,
+GPU (Panfrost) and the 40-pin header I2C.
 
-A client with a session can trigger this. One connection sends a signed
-compound of a LOCK that blocks and a NEGOTIATE. A second connection
-then sends a SESSION_SETUP with the PreviousSessionId of that session.
-destroy_previous_session() marks the first connection as
-KSMBD_SESS_NEED_RECONNECT and wakes the blocked LOCK, and the NEGOTIATE
-that follows it is stopped by check_conn_state(). A second NEGOTIATE on
-the connection of the compound, which sets it exiting, has the same
-effect on the command after the blocked LOCK.
+The series is based on linux-next (next-20261130) for pd_gpu.
 
-Use the set_rsp_status() operation, as the other early error paths of
-__process_request() do. It writes the status into the response of the
-current command and pins an error response, so there is a response to
-sign.
+Cleanups, ordering and naming were done with Claude's help, based on
+review feedback on recent series.
 
-A single request that is stopped this way now gets a
-STATUS_CONNECTION_DISCONNECTED response where it got none. Whether that
-response is signed is decided as before, so on a session that does not
-require signing it is not signed even if the request was. This is left
-as it is, since the connection is being torn down.
+[1] https://files.seeedstudio.com/wiki/reComputer_RK/Documents/recomputer_rk3576/RECOMPUTER%20RK3576_V1.0_SCH_2026.pdf
+[2] https://lore.kernel.org/all/20261114-b4-rockchip-dwc3-rockchip-glue-v19-0-b79fb5f4b42a@collabora.com/
+[3] https://lore.kernel.org/all/20261119-b4-rockchip-usbdp-cleanup-part3-v18-0-fb325e336494@collabora.com/
+[4] https://lore.kernel.org/all/20261114-synopsys-dw-dp-improvements-v12-0-d42d3dc5bdd4@collabora.com/
 
-Fixes: e2b76ab8b5c9 ("ksmbd: add support for read compound")
-Assisted-by: Claude:claude-mythos-5-2
-Signed-off-by: Andreas Claesson <andreas@aclaesson.com>
+Signed-off-by: Ricardo Pardini <ricardo@pardini.net>
 ---
-Found with syzkaller, using local descriptions for ksmbd.
+Ricardo Pardini (2):
+      dt-bindings: arm: rockchip: Add Seeed Studio reComputer RK3576 Dev Kit
+      arm64: dts: rockchip: Add Seeed Studio reComputer RK3576 Dev Kit
 
-Tested on ksmbd-for-next (87ff512becd4) in QEMU with KASAN, with the
-PreviousSessionId reproducer from the commit message, on a session that
-does not require signing.
-
-Without the patch: the warning above. The compound response carries
-only the LOCK response, with status 0xc00000c0 instead of 0xc000007e:
-with the SMB1 layout the last byte of STATUS_CONNECTION_DISCONNECTED
-lands in the first byte of Status.
-
-With the patch: no warning. The LOCK response has status 0xc000007e and
-is followed by a signed NEGOTIATE response with
-STATUS_CONNECTION_DISCONNECTED.
-
-Not tested: a single request that is stopped this way on a session that
-requires signing. From the code the new error response is signed there
-like any other response, but I have no reproducer for that case.
+ .../devicetree/bindings/arm/rockchip.yaml          |    5 +
+ arch/arm64/boot/dts/rockchip/Makefile              |    1 +
+ .../boot/dts/rockchip/rk3576-recomputer-devkit.dts | 1180 ++++++++++++++++++++
+ 3 files changed, 1186 insertions(+)
 ---
- fs/smb/server/server.c | 8 +++-----
- 1 file changed, 3 insertions(+), 5 deletions(-)
-
-diff --git a/fs/smb/server/server.c b/fs/smb/server/server.c
-index 962f12e969ba6..4405e717737dc 100644
---- a/fs/smb/server/server.c
-+++ b/fs/smb/server/server.c
-@@ -96,12 +96,10 @@ char *ksmbd_work_group(void)
-  */
- static inline int check_conn_state(struct ksmbd_work *work)
- {
--	struct smb_hdr *rsp_hdr;
-+	struct ksmbd_conn *conn = work->conn;
- 
--	if (ksmbd_conn_exiting(work->conn) ||
--	    ksmbd_conn_need_reconnect(work->conn)) {
--		rsp_hdr = smb_get_msg(work->response_buf);
--		rsp_hdr->Status.CifsError = STATUS_CONNECTION_DISCONNECTED;
-+	if (ksmbd_conn_exiting(conn) || ksmbd_conn_need_reconnect(conn)) {
-+		conn->ops->set_rsp_status(work, STATUS_CONNECTION_DISCONNECTED);
- 		return 1;
- 	}
- 	return 0;
-
----
-base-commit: 87ff512becd45a08c44fd47a9f03e607af9ef6bd
-change-id: 20261201-ksmbd-conn-state-rsp-372fd8567ae0
+base-commit: 253f86660c1f882fbf554db5eaa34bc5d66dc7e8
+change-id: 20261123-rk3576-recomputer-devkit-656fcfcb1051
 
 Best regards,
 --  
-Andreas Claesson <andreas@aclaesson.com>
+Ricardo Pardini <ricardo@pardini.net>
 
