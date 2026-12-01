@@ -1,112 +1,118 @@
-From: Zijie Zhao <zzjas98@gmail.com>
-Date: Mon, 30 Nov 2026 17:56:19 -0600
-Subject: [PATCH] ocfs2: don't free a NULL chunk in
- ocfs2_local_quota_add_chunk()
+From: Sean Seymour <sean@seanjseymour.com>
+Date: Mon, 30 Nov 2026 16:06:51 -0800
+Subject: [PATCH] HID: playstation: notify power supply core of battery
+ changes
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261130-kbug-l1059-ocfs2-quota-v1-1-ea88bd28639b@gmail.com>
-X-B4-Tracking: v=1; b=H4sIACINDmsC/yXMwQ6CMAyA4VchPdukK0Kir2I8sFmgaJiuzJgQ3
- t0px+/w/yuYJBWDc7VCkreaxrnAHSoIYzcPgnorBiZunasJ7z4P+HDUnDCG3hhfOS4d+iNxaEU
- 8E0GJn0l6/fzHl+tuy36SsPxusG1fOOryIXoAAAA=
-X-Change-ID: 20261130-kbug-l1059-ocfs2-quota-b402c6eeb200
-To: Mark Fasheh <mark@fasheh.com>, Joel Becker <jlbec@evilplan.org>, 
- Joseph Qi <joseph.qi@linux.alibaba.com>
-Cc: Heming Zhao <heming.zhao@suse.com>, Jan Kara <jack@suse.cz>, 
- ocfs2-devel@lists.linux.dev, stable@vger.kernel.org, 
- Zijie Zhao <zzjas98@gmail.com>
-X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1796082979; l=3251;
- i=zzjas98@gmail.com; s=20261126; h=from:subject:message-id;
- bh=hU7L1nno1ezhxTiJY0rqbyPrOi0DXh7w/cCBz0dL5eY=;
- b=3zZ504Tjx8I31dIsY3mA4ysjIC9ZmPdyhCiCgGelB2T/JVWJGqPc68ulToPGfNSkz9T2bQIxi
- au3w+MsKY8cDm/If1AbzWkElXVWNCagiz+MuCtapUiWXDaZ1Zifkh9o
-X-Developer-Key: i=zzjas98@gmail.com; a=ed25519;
- pk=JH1SXIjc6vLfCjl6NzH9q8FTNJnOj4FyHWYhz1uELOE=
-X-Endpoint-Received: by B4 Relay for zzjas98@gmail.com/20261126 with auth_id=1645
+Message-Id: <20261130-playstation-battery-uevent-v1-1-717657f5ea2b@seanjseymour.com>
+X-B4-Tracking: v=1; b=H4sIAAAAAAAC/yXMQQrCMBBG4auUWRvopLWoVxEXSfurIxJLZlosp
+ Xc36vKDx1tJkQVKp2qljFlUXqmAdxX195BucDIUk699x9zUbnyGRS1Y6VwMZsiLmzAjmfP79oA
+ jc4xNR2UwZlzl/ZufL3/rFB/o7XukbfsAYRuCBH4AAAA=
+X-Change-ID: 20261130-playstation-battery-uevent-2548e911bb36
+To: Roderick Colenbrander <roderick.colenbrander@sony.com>, 
+ Jiri Kosina <jikos@kernel.org>, Benjamin Tissoires <bentiss@kernel.org>
+Cc: linux-input@vger.kernel.org, Sean Seymour <sean@seanjseymour.com>
+X-Mailer: b4 0.15.2
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1796083610; l=3344;
+ i=sean@seanjseymour.com; s=20261130; h=from:subject:message-id;
+ bh=pquaZTUSQVCr1r9M0IaiUipzDVIsre97wUxmd7MgbcU=;
+ b=SjxDdS2krDAqIaiNVGC32OsY/M/QFiSLXvj2PKqUnW5uTobSvKEaBHgTS2G3Mo4xaGW0T0GZk
+ a3YB6e6UhWGBkMgca/HTO2fAIpk5Gxz6xAJtI7JKo3nz1SffxmZ9708
+X-Developer-Key: i=sean@seanjseymour.com; a=ed25519;
+ pk=Zww8IpaE2XE0kOUb1f4zVy15BtbQXBafenxl6n8l7iE=
+X-Endpoint-Received: by B4 Relay for sean@seanjseymour.com/20261130 with auth_id=1707
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-ocfs2_local_quota_add_chunk() allocates the in-memory chunk only after
-the local quota file has been extended. If ocfs2_extend_no_holes() or
-ocfs2_simple_size_update() fails, for example with -ENOSPC on a full
-filesystem, or if kmem_cache_alloc() fails, the function jumps to the
-out label with chunk still NULL. The out label then calls
-kmem_cache_free(ocfs2_qf_chunk_cachep, NULL).
+The driver updates battery_status and battery_capacity from the input
+report handler but never calls power_supply_changed(), so no uevent is
+emitted when they change. Userspace such as UPower only notices on its
+next poll, so plugging in or unplugging the charging cable of a
+DualSense or DualShock 4 shows up in desktop environments late; up to
+30 seconds in my testing with UPower's defaults.
 
-Unlike kfree(), kmem_cache_free() does not accept NULL. It calls
-virt_to_slab() on the pointer and reads the struct page derived from
-address 0. This can oops, or warn about freeing an object that is not
-from a slab page.
+Compare the new values with the cached ones under the lock and call
+power_supply_changed() after dropping it when they differ.
+power_supply_changed() does not sleep, so it can be called from the
+raw_event path, as hid-logitech-hidpp already does. The capacity is
+reported in 10% steps, so this does not generate frequent events.
 
-Allocate the chunk before the file is extended and return right away if
-the allocation fails. Every jump to the out label then has a valid
-chunk to free. A failed allocation also no longer leaves the local
-quota file grown by two unused blocks.
+The battery is always registered by the time reports are parsed: the
+HID core does not deliver input reports to the driver until probe has
+returned, and probe fails if the battery cannot be registered.
 
-Found by a static analysis tool.
+Tested with two DualSense controllers over Bluetooth, swapping a USB
+charging cable between them: the uevent now arrives within a few
+milliseconds of the status change. The DualShock 4 path is
+compile-tested only.
 
-The fix and this changelog were drafted with AI assistance (Claude Code,
-with a second review by OpenAI Codex), then reviewed by the submitter.
+The patch and this message were drafted with an AI coding assistant
+(Claude) and reviewed, built and tested by me.
 
-Fixes: 9e33d69f553a ("ocfs2: Implementation of local and global quota file handling")
-Cc: stable@vger.kernel.org
-Signed-off-by: Zijie Zhao <zzjas98@gmail.com>
+Signed-off-by: Sean Seymour <sean@seanjseymour.com>
 ---
-An alternative was to keep the allocation where it was and guard the free
-with "if (chunk)". Allocating first also stops a failed allocation from
-leaving the local quota file two blocks larger.
+ drivers/hid/hid-playstation.c | 28 ++++++++++++++++++++--------
+ 1 file changed, 20 insertions(+), 8 deletions(-)
 
-Two related issues on this error path predate the patch and are left out of
-it. If ocfs2_simple_size_update() or the chunk initialisation fails, the
-extended local quota file is not shrunk back. Also, ocfs2_acquire_dquot()
-does not undo the dq_use_count it has already committed when
-ocfs2_create_local_dquot() fails. Happy to send separate patches if wanted.
-
-Testing:
-- Compile-tested on x86_64 (allmodconfig, W=1): fs/ocfs2/quota_local.o;
-  no new warnings.
-- checkpatch.pl --strict: no errors or warnings.
----
- fs/ocfs2/quota_local.c | 13 +++++++------
- 1 file changed, 7 insertions(+), 6 deletions(-)
-
-diff --git a/fs/ocfs2/quota_local.c b/fs/ocfs2/quota_local.c
-index 8be76fa784ac..5a241d465f46 100644
---- a/fs/ocfs2/quota_local.c
-+++ b/fs/ocfs2/quota_local.c
-@@ -1003,6 +1003,13 @@ static struct ocfs2_quota_chunk *ocfs2_local_quota_add_chunk(
- 	struct buffer_head *bh = NULL, *dbh = NULL;
- 	u64 p_blkno;
+diff --git a/drivers/hid/hid-playstation.c b/drivers/hid/hid-playstation.c
+index 24e448076..09c9728ce 100644
+--- a/drivers/hid/hid-playstation.c
++++ b/drivers/hid/hid-playstation.c
+@@ -707,6 +707,24 @@ static int ps_battery_get_property(struct power_supply *psy,
+ 	return ret;
+ }
  
-+	chunk = kmem_cache_alloc(ocfs2_qf_chunk_cachep, GFP_NOFS);
-+	if (!chunk) {
-+		status = -ENOMEM;
-+		mlog_errno(status);
-+		return ERR_PTR(status);
++/* Cache the new battery state and notify the power supply core on change. */
++static void ps_device_set_battery(struct ps_device *dev, u8 capacity, int status)
++{
++	bool changed = false;
++
++	scoped_guard(spinlock_irqsave, &dev->lock) {
++		if (dev->battery_capacity != capacity ||
++		    dev->battery_status != status) {
++			dev->battery_capacity = capacity;
++			dev->battery_status = status;
++			changed = true;
++		}
 +	}
 +
- 	/* We are protected by dqio_sem so no locking needed */
- 	status = ocfs2_extend_no_holes(lqinode, NULL,
- 				       i_size_read(lqinode) + 2 * sb->s_blocksize,
-@@ -1018,12 +1025,6 @@ static struct ocfs2_quota_chunk *ocfs2_local_quota_add_chunk(
- 		goto out;
++	if (changed)
++		power_supply_changed(dev->battery);
++}
++
+ static int ps_device_register_battery(struct ps_device *dev)
+ {
+ 	struct power_supply *battery;
+@@ -1639,10 +1657,7 @@ static int dualsense_parse_report(struct ps_device *ps_dev, struct hid_report *r
+ 		battery_status = POWER_SUPPLY_STATUS_UNKNOWN;
  	}
  
--	chunk = kmem_cache_alloc(ocfs2_qf_chunk_cachep, GFP_NOFS);
--	if (!chunk) {
--		status = -ENOMEM;
--		mlog_errno(status);
--		goto out;
+-	scoped_guard(spinlock_irqsave, &ps_dev->lock) {
+-		ps_dev->battery_capacity = battery_capacity;
+-		ps_dev->battery_status = battery_status;
 -	}
- 	/* Local quota info and two new blocks we initialize */
- 	handle = ocfs2_start_trans(OCFS2_SB(sb),
- 			OCFS2_LOCAL_QINFO_WRITE_CREDITS +
++	ps_device_set_battery(ps_dev, battery_capacity, battery_status);
+ 
+ 	return 0;
+ }
+@@ -2589,10 +2604,7 @@ static int dualshock4_parse_report(struct ps_device *ps_dev, struct hid_report *
+ 		battery_status = POWER_SUPPLY_STATUS_DISCHARGING;
+ 	}
+ 
+-	scoped_guard(spinlock_irqsave, &ps_dev->lock) {
+-		ps_dev->battery_capacity = battery_capacity;
+-		ps_dev->battery_status = battery_status;
+-	}
++	ps_device_set_battery(ps_dev, battery_capacity, battery_status);
+ 
+ 	return 0;
+ }
 
 ---
-base-commit: 19cc08c1a6a650f8e54c0461ff198be6448f425d
-change-id: 20261130-kbug-l1059-ocfs2-quota-b402c6eeb200
+base-commit: bb9d297a5b045256691b68ddd3aedd25595f527f
+change-id: 20261130-playstation-battery-uevent-2548e911bb36
 
 Best regards,
 --  
-Zijie Zhao <zzjas98@gmail.com>
+Sean Seymour <sean@seanjseymour.com>
 
