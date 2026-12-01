@@ -1,60 +1,73 @@
 From: Arina Kharlamova <arina.kharlamova@mbzuai.ac.ae>
-Date: Tue, 01 Dec 2026 23:24:07 +0400
-Subject: [PATCH 2/2] ASoC: tas2552: Disable supplies on component remove
+Subject: [PATCH 0/6] ASoC: codecs: awinic: Fix component re-probe
+Date: Tue, 01 Dec 2026 23:24:49 +0400
+Message-Id: <20261201-awinic-reprobe-v1-0-febeb9df7d6a@mbzuai.ac.ae>
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261201-tas2552-rpm-v1-2-2bac34f9f68f@mbzuai.ac.ae>
-References: <20261201-tas2552-rpm-v1-0-2bac34f9f68f@mbzuai.ac.ae>
-In-Reply-To: <20261201-tas2552-rpm-v1-0-2bac34f9f68f@mbzuai.ac.ae>
-To: Baojun Xu <baojun.xu@ti.com>, Sen Wang <sen@ti.com>, 
- Liam Girdwood <lgirdwood@gmail.com>, Mark Brown <broonie@kernel.org>, 
- Jaroslav Kysela <perex@perex.cz>, Takashi Iwai <tiwai@suse.com>, 
- Dinghao Liu <dinghao.liu@zju.edu.cn>, Shenghao Ding <shenghao-ding@ti.com>, 
- Kevin Lu <kevin-lu@ti.com>
-Cc: linux-sound@vger.kernel.org, 
+X-B4-Tracking: v=1; b=H4sIAAAAAAAC/yXMTQqAIBBA4avErBNSwqirRAvTsaaFxdgfRHfPa
+ vkt3rsgIhNGaLILGHeKNIcEmWdgRxMGFOSSQRVKS1VIYQ4KZAXjwnOPwruyrrSXzlgNKVoYPZ3
+ fsO1+x62f0K7vBe77ATalLtlyAAAA
+X-Change-ID: 20261201-awinic-reprobe-fd4976f1dac6
+To: Jaroslav Kysela <perex@perex.cz>, Takashi Iwai <tiwai@suse.com>, 
+ Weidong Wang <wangweidong.a@awinic.com>, 
+ anish kumar <yesanishhere@gmail.com>, Liam Girdwood <lgirdwood@gmail.com>, 
+ Mark Brown <broonie@kernel.org>
+Cc: linux-sound@vger.kernel.org, Marco Giunta <marco_giunta@outlook.it>, 
  Arina Kharlamova <arina.kharlamova@mbzuai.ac.ae>
 X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1796153050; l=1122;
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1796153095; l=2043;
  i=arina.kharlamova@mbzuai.ac.ae; s=20261123; h=from:subject:message-id;
- bh=YirT/h3jkOKd8eHBNGWFSukKyBMMrEa3+Uq2MTASzQI=;
- b=SFsQt2AflKH+M3GG6ftAj+Bkf9cdp/uO+FQRVhs3bHbwkkI4eMvuQMVmbDIw3STs0mFWV4ZNu
- pj6SEA0M9ZyD8bk4s/ZOChFX6yV5dezpRXS6RvijkP0URZMLZfooEf/
+ bh=BsPKgFoUEM3QrBfZcayHsmui9h/fuMyNGa3fIkbuMrY=;
+ b=xCVIfS6OqfGK0Xn9CnfyhGVvB4qpuFI0mUNPc18Z5C/ORX3HfFBIOCiD5z15inm75w7BxtitH
+ mSGAtwFa/j5CCjWN+MwdFNWN+T3rXrGa/KoDv18ngRQRuOmeOoqwIpb
 X-Developer-Key: i=arina.kharlamova@mbzuai.ac.ae; a=ed25519;
  pk=DzQWwMpUtJvSDuzprqvRdbrC72n4Sq8dW6cq3NRt2Mk=
 X-Endpoint-Received: by B4 Relay for arina.kharlamova@mbzuai.ac.ae/20261123 with auth_id=1625
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-tas2552_component_probe() enables the supplies, but
-tas2552_component_remove() never disables them. Each card unbind and
-rebind raises the regulator enable count by one, the supplies stay on
-after the card is gone, and unbinding the codec then hits the
-WARN_ON() in _regulator_put().
+Five Awinic amplifier drivers load their firmware file in the component
+probe, which runs again on every card bind. Patch 1 makes the shared
+parser start from an empty profile list on each load. Patches 2-6 free
+the copy of the firmware file when the component is removed.
 
-Disable the supplies in tas2552_component_remove(), as the error path
-of tas2552_component_probe() already does.
+I found this with spec2patch. I model-checked the probe and remove paths
+of the driver with CBMC against formal specifications of the kernel APIs
+it calls. The specifications are checked against the kernel source, and
+some of them are proved in Rocq against a transcription of the kernel
+code. I also checked lock usage separately. With the help of an AI
+coding assistant (Claude); I reviewed the analysis and the fix.
+Compile-tested only, not tested on hardware.
 
-Fixes: 5df7f71d5cdf ("ASoC: tas2552: Support TI TAS2552 Amplifier")
-Signed-off-by: Arina Kharlamova <arina.kharlamova@mbzuai.ac.ae>
+I noticed the problem fixed in patch 1 while reviewing patches 2-4.
+Patches 5 and 6 apply the same fix to aw88166 and aw88399, which have
+the same code.
+
+To: Liam Girdwood <lgirdwood@gmail.com>
+
+To: Mark Brown <broonie@kernel.org>
+
 ---
- sound/soc/codecs/tas2552.c | 3 +++
- 1 file changed, 3 insertions(+)
+Arina Kharlamova (6):
+      ASoC: codecs: aw88395_lib: Reset the profile info on each load
+      ASoC: codecs: aw87390: Free firmware copy on component remove
+      ASoC: codecs: aw88081: Free firmware copy on component remove
+      ASoC: codecs: aw88261: Free firmware copy on component remove
+      ASoC: codecs: aw88166: Free firmware copy on component remove
+      ASoC: codecs: aw88399: Free firmware copy on component remove
 
-diff --git a/sound/soc/codecs/tas2552.c b/sound/soc/codecs/tas2552.c
-index 0f0c6f1afde7..88b40154530e 100644
---- a/sound/soc/codecs/tas2552.c
-+++ b/sound/soc/codecs/tas2552.c
-@@ -644,6 +644,9 @@ static void tas2552_component_remove(struct snd_soc_component *component)
- 	pm_runtime_put(component->dev);
- 
- 	gpiod_set_value_cansleep(tas2552->enable_gpio, 0);
-+
-+	regulator_bulk_disable(ARRAY_SIZE(tas2552->supplies),
-+			       tas2552->supplies);
- };
- 
- #ifdef CONFIG_PM
+ sound/soc/codecs/aw87390.c             | 18 +++++++++++++++---
+ sound/soc/codecs/aw88081.c             | 11 ++++++++---
+ sound/soc/codecs/aw88166.c             | 11 ++++++++---
+ sound/soc/codecs/aw88261.c             | 33 ++++++++++++++++++++++++++-------
+ sound/soc/codecs/aw88395/aw88395_lib.c |  9 +++++++++
+ sound/soc/codecs/aw88399.c             |  7 ++++++-
+ 6 files changed, 72 insertions(+), 17 deletions(-)
+---
+base-commit: 20ee6031645dbed8ddf8f4833edf415f3760607f
+change-id: 20261201-awinic-reprobe-fd4976f1dac6
 
--- 
-Git-157)
+Best regards,
+--  
+Arina Kharlamova <arina.kharlamova@mbzuai.ac.ae>
 
