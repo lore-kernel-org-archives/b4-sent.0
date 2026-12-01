@@ -1,62 +1,76 @@
 From: Arun Iyengar <aiyengar1990@gmail.com>
-Date: Tue, 01 Dec 2026 10:25:10 +0000
-Subject: [PATCH RESEND 2/2] drm/bridge: synopsys: dw-hdmi-qp: Allow
- interlaced modes
+Subject: [PATCH v2 0/2] drm/rockchip: vop2: Give each RK3588 video port its
+ own cluster
+Date: Tue, 01 Dec 2026 10:28:04 +0000
+Message-Id: <20261201-vop2-axi-primary-v2-0-e111a8c05883@gmail.com>
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261201-rk3588-interlace-v1-2-53b9a9153499@gmail.com>
-References: <20261201-rk3588-interlace-v1-0-53b9a9153499@gmail.com>
-In-Reply-To: <20261201-rk3588-interlace-v1-0-53b9a9153499@gmail.com>
+X-B4-Tracking: v=1; b=H4sIAAAAAAAC/32NQQ6CMBBFr0Jm7ZhOIwKuvIdhUcoAY8SSFhsI4
+ e4C7l2+5P33FwjshQPckgU8Rwni3hvoUwK2M++WUeqNQSt9JdKE0Q0azSQ4eOmNn7HIqLGVUXW
+ RM2yzwXMj05F8lD8On+rJdtw7u9FJGJ2fj89Iu/cnHwkJ8zq12aVQqVbZve2NvM7W9VCu6/oFO
+ 5Gpq8IAAAA=
+X-Change-ID: 20261121-vop2-axi-primary-971fcba0d98e
 To: Sandy Huang <hjc@rock-chips.com>, 
  =?utf-8?q?Heiko_St=C3=BCbner?= <heiko@sntech.de>, 
- Andy Yan <andyshrk@163.com>, Andrzej Hajda <andrzej.hajda@intel.com>, 
- Neil Armstrong <neil.armstrong@linaro.org>, Robert Foss <rfoss@kernel.org>, 
- Laurent Pinchart <Laurent.pinchart@ideasonboard.com>, 
- Jonas Karlman <jonas@kwiboo.se>, Jernej Skrabec <jernej.skrabec@gmail.com>, 
- Luca Ceresoli <luca.ceresoli@bootlin.com>, 
+ Andy Yan <andyshrk@163.com>, 
  Maarten Lankhorst <maarten.lankhorst@linux.intel.com>, 
  Maxime Ripard <mripard@kernel.org>, Thomas Zimmermann <tzimmermann@suse.de>, 
  David Airlie <airlied@gmail.com>, Simona Vetter <simona@ffwll.ch>, 
- Sascha Hauer <s.hauer@pengutronix.de>, Dmitry Baryshkov <lumag@kernel.org>, 
- Chaoyi Chen <chaoyi.chen@rock-chips.com>, 
- Damon Ding <damon.ding@rock-chips.com>
+ Sascha Hauer <s.hauer@pengutronix.de>, Rob Herring <robh@kernel.org>
 Cc: dri-devel@lists.freedesktop.org, linux-rockchip@lists.infradead.org, 
- linux-kernel@vger.kernel.org, linux-arm-kernel@lists.infradead.org, 
+ linux-arm-kernel@lists.infradead.org, linux-kernel@vger.kernel.org, 
+ Chaoyi Chen <chaoyi.chen@rock-chips.com>, 
+ Damon Ding <damon.ding@rock-chips.com>, 
  Cristian Ciocaltea <cristian.ciocaltea@collabora.com>, 
  Arun Iyengar <aiyengar1990@gmail.com>
 X-Mailer: b4 0.15.2
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1796120708; l=903;
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1796120884; l=1623;
  i=aiyengar1990@gmail.com; s=20261110; h=from:subject:message-id;
- bh=JdB991WB7QVchwubHLTwNcdcVa5HjMmWEsErXD/u8W4=;
- b=MEHIAFSe+F/2O8kq6NW+O7uwtRSC5tY1RqJ4xTiLoe510+qmlnU0kDo609QvAIMexCtG9W7Js
- dzmVDA6aSLEBMwu6LUtYoACqP+Ux6PcoxZPHaOa5cS84ZNaJvsJSHDk
+ bh=MRBTdN0WjXpbOMo0GXfYRsOq6pStJWYJ9K8YI0tcp7g=;
+ b=BhJNCzUOVc1E/N2I3MsdNUYQOuQmolgI6az3vuthx+YCSgmLCBpzduxFWDzU/4l0I7ZYt6Z7a
+ fbNZbNSlUt6DfKXXPa38Sm2OYplqe1/vzejKO3O+mwiOt4ltSEfer/2
 X-Developer-Key: i=aiyengar1990@gmail.com; a=ed25519;
  pk=zXpRgUTrhaFe6jLyPqbBy3ccfkj04w0g2690Wv3mg+0=
 X-Endpoint-Received: by B4 Relay for aiyengar1990@gmail.com/20261110 with auth_id=1480
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-drm_bridge_connector drops interlaced modes unless every bridge sets
-interlace_allowed. The controller only forwards the CRTC timing, so set it.
+Tested on Orange Pi 5, HDMI 4K120 + DP 4K60, v7.3 plus local HDMI FRL and
+750 MHz aclk_vop (not in mainline): 7207 bad frames in 60 s before, 0 after.
+With KASAN, an injected vop2_create_crtcs() failure binds on retry without
+a splat (the use-after-free itself was not reproduced), and with VP0 + VP2
+Cluster1 defaults above VP2's primary.
 
-Signed-off-by: Arun Iyengar <aiyengar1990@gmail.com>
+This does not enforce the TRM rule Chaoyi Chen quoted (one video port's
+layers on one AXI port); overlay planes are unchanged.
+Applies with Chaoyi Chen's 8K series [1]: VP0 keeps Cluster0 and Cluster1.
+
+[1] https://lore.kernel.org/all/20261116084555.1061-4-kernel@airkyi.com/
+
+Developed with Claude (Anthropic), which wrote the code and the commit
+messages. I reviewed every change.
+
 ---
- drivers/gpu/drm/bridge/synopsys/dw-hdmi-qp.c | 1 +
- 1 file changed, 1 insertion(+)
+Changes in v2:
+- New patch 1: clean up after a failed vop2_create_crtcs() (Sashiko).
+- Patch 2: primary planes get the lowest default zpos (Sashiko).
+- Patch 2: commit message states overlays and VP0+VP1 boards are
+  unchanged (Sashiko).
+- Patch 2: drop the Fixes tag; mainline cannot reach this load.
+- Link to v1: https://patch.msgid.link/20261121-vop2-axi-primary-v1-1-8d5c74905207@gmail.com
 
-diff --git a/drivers/gpu/drm/bridge/synopsys/dw-hdmi-qp.c b/drivers/gpu/drm/bridge/synopsys/dw-hdmi-qp.c
-index 984220928836..75b5adbe8178 100644
---- a/drivers/gpu/drm/bridge/synopsys/dw-hdmi-qp.c
-+++ b/drivers/gpu/drm/bridge/synopsys/dw-hdmi-qp.c
-@@ -1169,6 +1169,7 @@ struct dw_hdmi_qp *dw_hdmi_qp_bind(struct platform_device *pdev,
- 	hdmi->bridge.type = DRM_MODE_CONNECTOR_HDMIA;
- 	hdmi->bridge.vendor = "Synopsys";
- 	hdmi->bridge.product = "DW HDMI QP TX";
-+	hdmi->bridge.interlace_allowed = true;
- 
- 	if (hdmi->no_hpd) {
- 		hdmi->bridge.supported_hdmi_ver = HDMI_VERSION_1_4;
+---
+Arun Iyengar (2):
+      drm/rockchip: vop2: Clean up after a failed vop2_create_crtcs()
+      drm/rockchip: vop2: Give each RK3588 video port its own cluster
 
--- 
-2.55.0
+ drivers/gpu/drm/rockchip/rockchip_drm_vop2.c | 43 +++++++++++++++++++---------
+ 1 file changed, 30 insertions(+), 13 deletions(-)
+---
+base-commit: c408466a4dfaee4b12587e926c5b85e68c8b3c40
+change-id: 20261121-vop2-axi-primary-971fcba0d98e
+
+Best regards,
+--  
+Arun Iyengar <aiyengar1990@gmail.com>
 
