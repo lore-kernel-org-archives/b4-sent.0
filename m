@@ -1,11 +1,11 @@
 From: Arun Iyengar <aiyengar1990@gmail.com>
-Date: Tue, 01 Dec 2026 15:26:58 +0000
-Subject: [PATCH 2/5] media: staging: cedrus: h264: reject a slice header
- larger than the slice
+Date: Tue, 01 Dec 2026 15:26:59 +0000
+Subject: [PATCH 3/5] media: staging: cedrus: h265: reject a slice data
+ offset past the slice
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261201-b4-cedrus-bitreader-v1-2-678ded51faf1@gmail.com>
+Message-Id: <20261201-b4-cedrus-bitreader-v1-3-678ded51faf1@gmail.com>
 References: <20261201-b4-cedrus-bitreader-v1-0-678ded51faf1@gmail.com>
 In-Reply-To: <20261201-b4-cedrus-bitreader-v1-0-678ded51faf1@gmail.com>
 To: Maxime Ripard <mripard@kernel.org>, 
@@ -22,40 +22,40 @@ Cc: linux-media@vger.kernel.org, linux-staging@lists.linux.dev,
  Nicolas Dufresne <nicolas.dufresne@collabora.com>, stable@vger.kernel.org, 
  Arun Iyengar <aiyengar1990@gmail.com>
 X-Mailer: b4 0.15.2
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1796138816; l=963;
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1796138816; l=1085;
  i=aiyengar1990@gmail.com; s=20261110; h=from:subject:message-id;
- bh=T76nhLvJBZq9g8P1TbaUzzVZJrDUUzRLXIRhekpx50g=;
- b=3NcuFgycv+B/5Myd5Aj4wAD2buoFk3OcaRD0+pE53iZiPXXztafZxyD8MtK5xXLH0NMhVmWgI
- DGzeT0h5CfDBWB2tv/A/tAMarZQS4dgOMFnqhqgxHiPqw6qHqs602S1
+ bh=zvYSqtBnq0K+ugx6KGZGbEkDhuPfTZERABYbYhRHtRA=;
+ b=xC115KpRsQTz3EYc2ko3tRYJ6jw52KilZfQZQKaV5yJu05WljLSiZqTRLzQws8TJnnCPfqkoT
+ W+E0f8iieBtC8BwQzsoXEEabqdBtwDPxAuk1SCErxnodFC9FrH0xgdJ
 X-Developer-Key: i=aiyengar1990@gmail.com; a=ed25519;
  pk=zXpRgUTrhaFe6jLyPqbBy3ccfkj04w0g2690Wv3mg+0=
 X-Endpoint-Received: by B4 Relay for aiyengar1990@gmail.com/20261110 with auth_id=1480
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-header_bit_size comes from userspace and is not checked; skipping up to
-2^31 bits takes seconds. Fail the job when it is larger than the slice.
+data_byte_offset comes from userspace and is only checked against 0; an
+offset past the slice locked up the SoC. Fail the job in that case.
 
-Fixes: 61ad123318c2 ("media: cedrus: Fix decoding for some H264 videos")
+Fixes: 7678c5462680 ("media: cedrus: Fix decoding for some HEVC videos")
 Cc: stable@vger.kernel.org
 Signed-off-by: Arun Iyengar <aiyengar1990@gmail.com>
 ---
- drivers/staging/media/sunxi/cedrus/cedrus_h264.c | 3 +++
+ drivers/staging/media/sunxi/cedrus/cedrus_h265.c | 3 +++
  1 file changed, 3 insertions(+)
 
-diff --git a/drivers/staging/media/sunxi/cedrus/cedrus_h264.c b/drivers/staging/media/sunxi/cedrus/cedrus_h264.c
-index c683f1261da7..5ff13fea9f55 100644
---- a/drivers/staging/media/sunxi/cedrus/cedrus_h264.c
-+++ b/drivers/staging/media/sunxi/cedrus/cedrus_h264.c
-@@ -384,6 +384,9 @@ static int cedrus_set_params(struct cedrus_ctx *ctx,
- 	u32 reg;
- 	int ret;
+diff --git a/drivers/staging/media/sunxi/cedrus/cedrus_h265.c b/drivers/staging/media/sunxi/cedrus/cedrus_h265.c
+index f10178106ba6..44539936b550 100644
+--- a/drivers/staging/media/sunxi/cedrus/cedrus_h265.c
++++ b/drivers/staging/media/sunxi/cedrus/cedrus_h265.c
+@@ -457,6 +457,9 @@ static int cedrus_h265_setup(struct cedrus_ctx *ctx, struct cedrus_run *run)
+ 	    num_entry_point_offsets != run->h265.entry_points_count)
+ 		return -ERANGE;
  
-+	if (slice->header_bit_size > slice_bytes * 8)
++	if (slice_params->data_byte_offset > slice_bytes)
 +		return -EINVAL;
 +
- 	cedrus_write(dev, VE_H264_VLD_LEN, slice_bytes * 8);
- 	cedrus_write(dev, VE_H264_VLD_OFFSET, 0);
- 
+ 	log2_max_luma_coding_block_size =
+ 		sps->log2_min_luma_coding_block_size_minus3 + 3 +
+ 		sps->log2_diff_max_min_luma_coding_block_size;
 
 -- 
 2.55.0
