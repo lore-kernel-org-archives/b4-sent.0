@@ -1,144 +1,92 @@
 From: Arina Kharlamova <arina.kharlamova@mbzuai.ac.ae>
-Date: Tue, 01 Dec 2026 23:13:41 +0400
-Subject: [PATCH net 5/5] nfc: nfcmrvl: do not use devres for the reset GPIO
+Date: Tue, 01 Dec 2026 23:14:13 +0400
+Subject: [PATCH net] net: stmmac: intel: Do not call pcim_enable_device()
+ on resume
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261201-s2p-lpr-net-v1-5-6d9279b0f3f1@mbzuai.ac.ae>
-References: <20261201-s2p-lpr-net-v1-0-6d9279b0f3f1@mbzuai.ac.ae>
-In-Reply-To: <20261201-s2p-lpr-net-v1-0-6d9279b0f3f1@mbzuai.ac.ae>
-To: Andrew Lunn <andrew+netdev@lunn.ch>, 
+Message-Id: <20261201-s2p-d103-v1-1-4304d05f8af8@mbzuai.ac.ae>
+X-B4-Tracking: v=1; b=H4sIAAAAAAAC/yWMQQqDMBQFryJv3UCSihivUrqI5qvfRZR8lULw7
+ k3rcoZhMoQSk6CrMhKdLLzGAuZRYZh9nEhxKAyrbWOsNkrspoLRT1Vr713t2t61ASXfEo38+a9
+ eiLTjfUs5+oWG/TfBdX0BchpjWnEAAAA=
+X-Change-ID: 20261201-s2p-d103-40aa9498b98d
+To: Maxime Chevallier <maxime.chevallier@bootlin.com>, 
+ Andrew Lunn <andrew+netdev@lunn.ch>, 
  "David S. Miller" <davem@davemloft.net>, Eric Dumazet <edumazet@kernel.org>, 
  Jakub Kicinski <kuba@kernel.org>, Paolo Abeni <pabeni@redhat.com>, 
- Michal Simek <michal.simek@amd.com>, Esben Haabendal <esben@geanix.com>, 
- David Heidelberg <david@ixit.cz>, Jialu Xu <xujialu@vimux.org>, 
- Linus Walleij <linusw@kernel.org>, 
- Bartosz Golaszewski <bartosz.golaszewski@oss.qualcomm.com>, 
- Byungho An <bh74.an@samsung.com>, 
- =?utf-8?q?Niklas_S=C3=B6derlund?= <niklas.soderlund@ragnatech.se>
-Cc: =?utf-8?q?Niklas_S=C3=B6derlund?= <niklas.soderlund+renesas@ragnatech.se>, 
- Andrew Lunn <andrew@lunn.ch>, netdev@vger.kernel.org, 
- linux-renesas-soc@vger.kernel.org, linux-arm-kernel@lists.infradead.org, 
- oe-linux-nfc@lists.linux.dev, 
+ Maxime Coquelin <mcoquelin.stm32@gmail.com>, 
+ Alexandre Torgue <alexandre.torgue@foss.st.com>, 
+ Bjorn Helgaas <bhelgaas@google.com>, 
+ =?utf-8?q?Krzysztof_Wilczy=C5=84ski?= <kwilczynski@kernel.org>, 
+ Philipp Stanner <phasta@kernel.org>
+Cc: netdev@vger.kernel.org, linux-stm32@st-md-mailman.stormreply.com, 
+ linux-arm-kernel@lists.infradead.org, linux-pci@vger.kernel.org, 
  Arina Kharlamova <arina.kharlamova@mbzuai.ac.ae>
 X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1796152419; l=3969;
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1796152581; l=2145;
  i=arina.kharlamova@mbzuai.ac.ae; s=20261123; h=from:subject:message-id;
- bh=JH5b1sfldHtFRK0sPds8PPSA29vbY9imPYfw8QN+g0w=;
- b=tTV6MaKrBLxVEHN8IwHdO3SooQVYuac1lFgMzzlkTXuPXU2iHJwkP4TlQJhn8w36bQxHlh7TU
- TC4rUaYXgFQBYlQL9oo50xv/JsZF85yO/K9JsXb4qhEX3LAphJM9Jwp
+ bh=rFvvbm+G/C1TFRCWgLXbVSwvaHvzktYa44u7OeGvpRE=;
+ b=bWXn+vizcWOQjMhOIiiMTzKwMozEJL32rbICRLDFZa5w8K5l9+A5dvU3GL8C4h9+8wZkpH6yC
+ fGfR0TN0dvlDTLYlxw90E9Zl4Q9jFZhHb4qxfojbL9CauHWEeNgKkmD
 X-Developer-Key: i=arina.kharlamova@mbzuai.ac.ae; a=ed25519;
  pk=DzQWwMpUtJvSDuzprqvRdbrC72n4Sq8dW6cq3NRt2Mk=
 X-Endpoint-Received: by B4 Relay for arina.kharlamova@mbzuai.ac.ae/20261123 with auth_id=1625
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-nfcmrvl_nci_uart_open() runs every time the N_NCI line discipline is
-set and passes the tty device to the code that requests the reset GPIO
-with devm helpers. The tty device outlives the line discipline, and
-nfcmrvl_nci_uart_close() does not release the GPIO. The next open gets
--EBUSY and falls back to the module parameters, without the reset line
-and without the DT settings.
-This needs a marvell,nfc-uart child node under the UART and a kernel
-without serdev ttyport (SERIAL_DEV_CTRL_TTYPORT=n).
+intel_eth_pci_resume() calls pcim_enable_device() although the device
+is enabled in probe and intel_eth_pci_suspend() does not disable it.
+Since commit 77f79ac8de0f ("PCI: Remove struct pci_devres.enabled
+status bit") each call raises the enable count. Since commit
+f748a07a0b64 ("PCI: Remove legacy pcim_release()") each call also adds
+a pcim_disable_device() devres action. Both pile up with every
+suspend and resume until the device is unbound. The call does not
+touch the hardware, because the enable count is already above zero
+there.
 
-Commit 0cbe40112f42 ("NFC: nfcmrvl: do not use device-managed
-resources") removed devres from this driver for this reason, and the
-conversion to GPIO descriptors brought it back.
+The device stays enabled across suspend, so drop the call.
 
-Request the GPIO with the unmanaged helpers and put it in
-nfcmrvl_nci_unregister_dev() and in the error paths of
-nfcmrvl_nci_register_dev().
-
-Fixes: 253350dbf3e7 ("nfc: nfcmrvl: convert to gpio descriptors")
+Fixes: 77f79ac8de0f ("PCI: Remove struct pci_devres.enabled status bit")
+Fixes: f748a07a0b64 ("PCI: Remove legacy pcim_release()")
 Signed-off-by: Arina Kharlamova <arina.kharlamova@mbzuai.ac.ae>
 ---
- drivers/nfc/nfcmrvl/main.c |  9 +++++++--
- drivers/nfc/nfcmrvl/uart.c | 15 +++++++--------
- 2 files changed, 14 insertions(+), 10 deletions(-)
+I found this while checking the other drivers that call
+pcim_enable_device() again on resume, after the discussion of the t7xx
+fix:
+https://lore.kernel.org/all/20261201-s2p-d64-v1-1-c9147b2eedb0@mbzuai.ac.ae/
 
-diff --git a/drivers/nfc/nfcmrvl/main.c b/drivers/nfc/nfcmrvl/main.c
-index 6efa83219117..0e2a7f8353b2 100644
---- a/drivers/nfc/nfcmrvl/main.c
-+++ b/drivers/nfc/nfcmrvl/main.c
-@@ -102,8 +102,10 @@ struct nfcmrvl_private *nfcmrvl_nci_register_dev(enum nfcmrvl_phy phy,
- 	u32 protocols;
- 
- 	priv = kzalloc_obj(*priv);
--	if (!priv)
-+	if (!priv) {
-+		gpiod_put(pdata->reset_gpio);
- 		return ERR_PTR(-ENOMEM);
-+	}
- 
- 	priv->drv_data = drv_data;
- 	priv->if_ops = ops;
-@@ -114,7 +116,7 @@ struct nfcmrvl_private *nfcmrvl_nci_register_dev(enum nfcmrvl_phy phy,
- 
- 	if (!priv->config.reset_gpio) {
- 		priv->config.reset_gpio =
--			devm_gpiod_get_optional(dev, "reset", GPIOD_OUT_HIGH);
-+			gpiod_get_optional(dev, "reset", GPIOD_OUT_HIGH);
- 		if (IS_ERR(priv->config.reset_gpio)) {
- 			priv->config.reset_gpio = NULL;
- 			nfc_err(dev, "failed to get reset gpio\n");
-@@ -171,6 +173,7 @@ error_fw_dnld_deinit:
- error_free_dev:
- 	nci_free_device(priv->ndev);
- error_free:
-+	gpiod_put(priv->config.reset_gpio);
- 	kfree(priv);
- 	return ERR_PTR(rc);
- }
-@@ -186,6 +189,8 @@ void nfcmrvl_nci_unregister_dev(struct nfcmrvl_private *priv)
- 
- 	nfcmrvl_fw_dnld_deinit(priv);
- 
-+	gpiod_put(priv->config.reset_gpio);
-+
- 	nci_free_device(ndev);
- 	kfree(priv);
- }
-diff --git a/drivers/nfc/nfcmrvl/uart.c b/drivers/nfc/nfcmrvl/uart.c
-index 9aedd168759c..3023757ab976 100644
---- a/drivers/nfc/nfcmrvl/uart.c
-+++ b/drivers/nfc/nfcmrvl/uart.c
-@@ -62,8 +62,7 @@ static const struct nfcmrvl_if_ops uart_ops = {
- };
- 
- static int nfcmrvl_uart_parse_dt(struct device_node *node,
--				 struct nfcmrvl_platform_data *pdata,
--				 struct device *dev)
-+				 struct nfcmrvl_platform_data *pdata)
+With the help of an AI coding assistant (Claude); I reviewed the
+analysis and the fix. Not triggered at runtime. Compile-tested only,
+not tested on hardware.
+---
+ drivers/net/ethernet/stmicro/stmmac/dwmac-intel.c | 6 ------
+ 1 file changed, 6 deletions(-)
+
+diff --git a/drivers/net/ethernet/stmicro/stmmac/dwmac-intel.c b/drivers/net/ethernet/stmicro/stmmac/dwmac-intel.c
+index fcd8008545c2..d624f61a35d9 100644
+--- a/drivers/net/ethernet/stmicro/stmmac/dwmac-intel.c
++++ b/drivers/net/ethernet/stmicro/stmmac/dwmac-intel.c
+@@ -1269,15 +1269,9 @@ static int intel_eth_pci_suspend(struct device *dev, void *bsp_priv)
+ static int intel_eth_pci_resume(struct device *dev, void *bsp_priv)
  {
- 	struct device_node *matched_node;
- 	struct gpio_desc *reset_gpio;
-@@ -86,11 +85,11 @@ static int nfcmrvl_uart_parse_dt(struct device_node *node,
- 	pdata->flow_control = of_property_read_bool(matched_node, "flow-control");
- 	pdata->break_control = of_property_read_bool(matched_node, "break-control");
+ 	struct pci_dev *pdev = to_pci_dev(dev);
+-	int ret;
  
--	reset_gpio = devm_fwnode_gpiod_get_optional(dev,
--						    of_fwnode_handle(matched_node),
--						    "reset", GPIOD_OUT_HIGH,
--						    "nfcmrvl_reset_n");
--	if (IS_ERR(reset_gpio)) {
-+	reset_gpio = fwnode_gpiod_get(of_fwnode_handle(matched_node), "reset",
-+				      GPIOD_OUT_HIGH, "nfcmrvl_reset_n");
-+	if (reset_gpio == ERR_PTR(-ENOENT)) {
-+		reset_gpio = NULL;
-+	} else if (IS_ERR(reset_gpio)) {
- 		of_node_put(matched_node);
- 		return PTR_ERR(reset_gpio);
- 	}
-@@ -119,7 +118,7 @@ static int nfcmrvl_nci_uart_open(struct nci_uart *nu)
- 	 */
+ 	pci_restore_state(pdev);
+ 	pci_set_power_state(pdev, PCI_D0);
+-
+-	ret = pcim_enable_device(pdev);
+-	if (ret)
+-		return ret;
+-
+ 	pci_set_master(pdev);
  
- 	if (dev && dev->parent && dev->parent->of_node)
--		if (nfcmrvl_uart_parse_dt(dev->parent->of_node, &config, dev) == 0)
-+		if (nfcmrvl_uart_parse_dt(dev->parent->of_node, &config) == 0)
- 			pdata = &config;
- 
- 	if (!pdata) {
+ 	return 0;
 
--- 
-Git-157)
+---
+base-commit: c712df600d056cc35ef7621e43c8e12513bae886
+change-id: 20261201-s2p-d103-40aa9498b98d
+
+Best regards,
+--  
+Arina Kharlamova <arina.kharlamova@mbzuai.ac.ae>
 
