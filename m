@@ -1,11 +1,11 @@
 From: Arina Kharlamova <arina.kharlamova@mbzuai.ac.ae>
-Date: Tue, 01 Dec 2026 23:25:49 +0400
-Subject: [PATCH 1/2] ASoC: pcm512x: Keep the no-PLL constraint in the
- private data
+Date: Tue, 01 Dec 2026 23:25:50 +0400
+Subject: [PATCH 2/2] ASoC: wm8994: Put the MCLK clocks when the codec is
+ unbound
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261201-s2p-lpr-asoc-v1-1-bd21e3a7a9ae@mbzuai.ac.ae>
+Message-Id: <20261201-s2p-lpr-asoc-v1-2-bd21e3a7a9ae@mbzuai.ac.ae>
 References: <20261201-s2p-lpr-asoc-v1-0-bd21e3a7a9ae@mbzuai.ac.ae>
 In-Reply-To: <20261201-s2p-lpr-asoc-v1-0-bd21e3a7a9ae@mbzuai.ac.ae>
 To: Kevin Lu <kevin-lu@ti.com>, Baojun Xu <baojun.xu@ti.com>, 
@@ -19,69 +19,70 @@ To: Kevin Lu <kevin-lu@ti.com>, Baojun Xu <baojun.xu@ti.com>,
 Cc: linux-sound@vger.kernel.org, patches@opensource.cirrus.com, 
  Arina Kharlamova <arina.kharlamova@mbzuai.ac.ae>
 X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1796153153; l=2188;
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1796153153; l=1960;
  i=arina.kharlamova@mbzuai.ac.ae; s=20261123; h=from:subject:message-id;
- bh=cmRGOd+eoqB/xv7pTsLndOPf2h8QI969yHrienUcmRg=;
- b=ksInYgQz/bm4ZxQJA87s/EJEeXxZbFVGdknfLulJn6ZBUCaBHTWz6x4UsF0wm8hjxeEKog+Ex
- SvnT7SxeM1HCHmNFAbpYf6In9paYUpk/Jn5wlx6LT3fIaSGnPh7M3+Y
+ bh=QpIs9ns+pD8X6wi520sKHeBeiiffXISgpeQxACG8a0U=;
+ b=TUGqgjRCLroWkMKp15WfXcHxKd25WBnGNRRmq/9DBDD2mroB5xqmPaNd46jYAw8C/e5vQG2+p
+ uHbKfy1vFJUD1NaeoezKwYY3ZdX4mSmNRnPMg1v9gIu/AJZcjMiwPgY
 X-Developer-Key: i=arina.kharlamova@mbzuai.ac.ae; a=ed25519;
  pk=DzQWwMpUtJvSDuzprqvRdbrC72n4Sq8dW6cq3NRt2Mk=
 X-Endpoint-Received: by B4 Relay for arina.kharlamova@mbzuai.ac.ae/20261123 with auth_id=1625
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-pcm512x_dai_startup_master() allocates the ratnums constraint and its
-snd_ratnum with devm every time a stream is opened while the codec is
-the clock provider without the PLL. Nothing frees them, so each open
-adds two allocations that stay until the codec is unbound.
+wm8994_probe() gets MCLK1 and MCLK2 with devm_clk_bulk_get_optional()
+on the parent MFD device, but the clk_bulk_data array is in the codec
+private data. When the codec is unbound the array is freed while the
+devres entry of the parent still points to it, and clk_bulk_put() then
+uses the freed array when the parent goes away. Each new codec probe
+also adds another entry to the parent.
 
-Embed both in struct pcm512x_priv and fill them in on startup as
-before.
+Get the clocks with clk_bulk_get_optional() and put them from a devm
+action of the codec device.
 
-Fixes: 8124930713f2 ("ASoC: pcm512x: Support mastering BCLK/LRCLK without using the PLL")
+Fixes: 419e2f508336 ("ASoC: wm8994: Add support for setting MCLK clock rate")
 Signed-off-by: Arina Kharlamova <arina.kharlamova@mbzuai.ac.ae>
 ---
- sound/soc/codecs/pcm512x.c | 13 +++++--------
- 1 file changed, 5 insertions(+), 8 deletions(-)
+ sound/soc/codecs/wm8994.c | 15 +++++++++++++--
+ 1 file changed, 13 insertions(+), 2 deletions(-)
 
-diff --git a/sound/soc/codecs/pcm512x.c b/sound/soc/codecs/pcm512x.c
-index f6f07de133c4..dd5ba46634b1 100644
---- a/sound/soc/codecs/pcm512x.c
-+++ b/sound/soc/codecs/pcm512x.c
-@@ -51,6 +51,8 @@ struct pcm512x_priv {
- 	struct mutex mutex;
- 	unsigned int bclk_ratio;
- 	int force_pll_on;
-+	struct snd_ratnum rats_no_pll;
-+	struct snd_pcm_hw_constraint_ratnums constraints_no_pll;
+diff --git a/sound/soc/codecs/wm8994.c b/sound/soc/codecs/wm8994.c
+index fcaeff208eb7..8134be7277f6 100644
+--- a/sound/soc/codecs/wm8994.c
++++ b/sound/soc/codecs/wm8994.c
+@@ -4703,6 +4703,13 @@ static const struct snd_soc_component_driver soc_component_dev_wm8994 = {
+ 	.endianness		= 1,
  };
  
- /*
-@@ -586,8 +588,9 @@ static int pcm512x_dai_startup_master(struct snd_pcm_substream *substream,
- 	struct snd_soc_component *component = dai->component;
- 	struct pcm512x_priv *pcm512x = snd_soc_component_get_drvdata(component);
- 	struct device *dev = dai->dev;
--	struct snd_pcm_hw_constraint_ratnums *constraints_no_pll;
--	struct snd_ratnum *rats_no_pll;
-+	struct snd_pcm_hw_constraint_ratnums *constraints_no_pll =
-+		&pcm512x->constraints_no_pll;
-+	struct snd_ratnum *rats_no_pll = &pcm512x->rats_no_pll;
++static void wm8994_put_mclk(void *data)
++{
++	struct wm8994_priv *wm8994 = data;
++
++	clk_bulk_put(ARRAY_SIZE(wm8994->mclk), wm8994->mclk);
++}
++
+ static int wm8994_probe(struct platform_device *pdev)
+ {
+ 	struct wm8994_priv *wm8994;
+@@ -4720,13 +4727,17 @@ static int wm8994_probe(struct platform_device *pdev)
+ 	wm8994->mclk[WM8994_MCLK1].id = "MCLK1";
+ 	wm8994->mclk[WM8994_MCLK2].id = "MCLK2";
  
- 	if (IS_ERR(pcm512x->sclk)) {
- 		dev_err(dev, "Need SCLK for master mode: %ld\n",
-@@ -603,13 +606,7 @@ static int pcm512x_dai_startup_master(struct snd_pcm_substream *substream,
- 					   SNDRV_PCM_HW_PARAM_FRAME_BITS,
- 					   SNDRV_PCM_HW_PARAM_CHANNELS, -1);
+-	ret = devm_clk_bulk_get_optional(pdev->dev.parent, ARRAY_SIZE(wm8994->mclk),
+-					 wm8994->mclk);
++	ret = clk_bulk_get_optional(pdev->dev.parent, ARRAY_SIZE(wm8994->mclk),
++				    wm8994->mclk);
+ 	if (ret < 0) {
+ 		dev_err(&pdev->dev, "Failed to get clocks: %d\n", ret);
+ 		return ret;
+ 	}
  
--	constraints_no_pll = devm_kzalloc_obj(dev, *constraints_no_pll);
--	if (!constraints_no_pll)
--		return -ENOMEM;
- 	constraints_no_pll->nrats = 1;
--	rats_no_pll = devm_kzalloc_obj(dev, *rats_no_pll);
--	if (!rats_no_pll)
--		return -ENOMEM;
- 	constraints_no_pll->rats = rats_no_pll;
- 	rats_no_pll->num = clk_get_rate(pcm512x->sclk) / 64;
- 	rats_no_pll->den_min = 1;
++	ret = devm_add_action_or_reset(&pdev->dev, wm8994_put_mclk, wm8994);
++	if (ret < 0)
++		return ret;
++
+ 	pm_runtime_enable(&pdev->dev);
+ 	pm_runtime_idle(&pdev->dev);
+ 
 
 -- 
 Git-157)
