@@ -1,103 +1,150 @@
-From: Jerome Mohm <jrmmhm.kernel@eldare.de>
-Date: Tue, 01 Dec 2026 09:32:33 +0100
-Subject: [PATCH net] vsock/bpf: do not count psock->ingress_skb as data to
- read
+From: Jian Hu <jian.hu@amlogic.com>
+Subject: [PATCH RFC RFT v3 00/13] clk: meson: Refactor PLL pre-divider as a
+ divider clock
+Date: Tue, 01 Dec 2026 16:56:13 +0800
+Message-Id: <20261201-meson_refactor_n-v3-0-f85a4460fd80@amlogic.com>
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261201-kup7-ingress-skb-send-v1-1-54ae8d4bf0a7@eldare.de>
-X-B4-Tracking: v=1; b=H4sIAAAAAAAC/yWM0QqDMAwAf0XyvIAp2IK/MvZgbeaikEmjIoj/b
- t0e7+DuAOMsbNBWB2TexOSrBehRQf/pdGCUVBhc7Ty5mnBa54CiQ2YztCmisSZ0XfCJqEnBRyj
- tnPkt++/7BOUFXn9paxy5X+4jnOcFraP4gX4AAAA=
-X-Change-ID: 20261201-kup7-ingress-skb-send-2a76d115d76b
-To: Stefano Garzarella <sgarzare@redhat.com>, 
- Bobby Eshleman <bobbyeshleman@meta.com>, 
- "David S. Miller" <davem@davemloft.net>, Eric Dumazet <edumazet@kernel.org>, 
- Jakub Kicinski <kuba@kernel.org>, Paolo Abeni <pabeni@redhat.com>, 
- Willem de Bruijn <willemb@google.com>, Simon Horman <horms@kernel.org>, 
- "Michael S. Tsirkin" <mst@redhat.com>, Alexei Starovoitov <ast@kernel.org>
-Cc: Michal Luczaj <mhal@rbox.co>, linux-kernel@vger.kernel.org, 
- virtualization@lists.linux.dev, netdev@vger.kernel.org, bpf@vger.kernel.org, 
- Sashiko <sashiko-bot@kernel.org>, stable@vger.kernel.org, 
- Jerome Mohm <jrmmhm.kernel@eldare.de>
-X-Mailer: b4 0.15.2
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1796113960; l=3154;
- i=jrmmhm.kernel@eldare.de; s=20260928; h=from:subject:message-id;
- bh=l/C6wOTK3kAY5rP7XR2Bqf/RMz5IeQOwhkMDLELMwv4=;
- b=CVTQ9tZGKDiDd8YN+DmyOJIbE+iLHt+qBtlJGl2pQXjc3aOdPDazvN90DwI3cSOcAy5lbcDkO
- 8zJWAe0Z2G5CgcS6xu7XU7Aur0sKLF6X5vr2ZaaxVlGok4T82oIQMMp
-X-Developer-Key: i=jrmmhm.kernel@eldare.de; a=ed25519;
- pk=xRCxNXbnNottaHpmvPDAOC9NuMJxqKo24abkehKRVlo=
-X-Endpoint-Received: by B4 Relay for jrmmhm.kernel@eldare.de/20260928 with auth_id=1075
+X-B4-Tracking: v=1; b=H4sIAK2LDmsC/6tWKk4tykwtVrJSqFYqSi3LLM7MzwNyjHUUlJIzE
+ vPSU3UzU4B8JSMDIzNDQyMz3dzU4vy8+KLUtMTkkvyi+DzdNDMDc7PkVEPDRFNjJaC2AqBcZgX
+ YyGilIDdnkFiQW4hSbG0tAH0LCApuAAAA
+X-Change-ID: 20261126-meson_refactor_n-f6076ce11a53
+To: Stephen Boyd <sboyd@kernel.org>, Brian Masney <bmasney+clk@redhat.com>, 
+ Jerome Brunet <jbrunet+clk@baylibre.com>, 
+ Neil Armstrong <neil.armstrong@linaro.org>, 
+ Jerome Brunet <jbrunet@baylibre.com>, Kevin Hilman <khilman@baylibre.com>, 
+ Martin Blumenstingl <martin.blumenstingl@googlemail.com>, 
+ Rob Herring <robh@kernel.org>, Krzysztof Kozlowski <krzk+dt@kernel.org>, 
+ Conor Dooley <conor+dt@kernel.org>
+Cc: Carlo Caione <ccaione@baylibre.com>, linux-clk@vger.kernel.org, 
+ linux-kernel@vger.kernel.org, linux-amlogic@lists.infradead.org, 
+ linux-arm-kernel@lists.infradead.org, devicetree@vger.kernel.org, 
+ Jian Hu <jian.hu@amlogic.com>
+X-Mailer: b4 0.14.3
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1796115398; l=5637;
+ i=jian.hu@amlogic.com; s=20260415; h=from:subject:message-id;
+ bh=xxrf8ecrdTdnDfGPs+Nlvoq4hYn+AKMxQJkhMSrIdPg=;
+ b=Ka1C1Mh+gJI0kL7Hwf6dERMH4F3FZNsYrW4dYOa9tzLC89rN0uOP2hDCokJJ9Z2GdD5N4U7af
+ BjZyZGwwSOfC0SMFZqJEnFsZ8L3wSCv9Tby36zOHhi3+dhfILJ0PrAX
+X-Developer-Key: i=jian.hu@amlogic.com; a=ed25519;
+ pk=zHUE+rNtH9z+Sb8au1/elWknjFQmy5QDVkBoxleuOIA=
+X-Endpoint-Received: by B4 Relay for jian.hu@amlogic.com/20260415 with auth_id=735
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-A blocking recv() on a vsock socket in a sockmap can keep sleeping
-after its data has become readable, until its timeout or a signal.
+This series refactors the Meson PLL driver to remove the dedicated
+PLL pre-divider (N) parameter from the PLL implementation and model it
+as a separate divider clock.
 
-vsock_sk_has_data() counts skbs in psock->ingress_skb, which recvmsg
-cannot read. With skbs only there, vsock_bpf_recvmsg() falls back to
-__vsock_recvmsg(), which waits for transport data and never looks at
-ingress_msg, where a verdict program puts the data. This happens when
-the socket is the target of an egress redirect and its peer does not
-read: the socket's own data queues behind the redirected skbs.
+Currently, the Meson PLL driver models the PLL pre-divider using a
+dedicated n field in struct meson_clk_pll_data. This makes the
+pre-divider part of the PLL-specific implementation, although the
+Common Clock Framework already provides a generic divider clock.
 
-Do not count ingress_skb (tcp_bpf does not either), so the reader
-stays in vsock_msg_wait_data() until the backlog has moved the data to
-ingress_msg. Before the prerequisite named in the stable tag that wait
-held the socket lock, so this must not be backported without it.
+The pre-divider is not intended to be dynamically adjusted. Each PLL
+has a fixed N value as part of its configuration. Most PLLs use N = 1,
+while a few special cases use N = 3 to satisfy their PLL input frequency
+constraints. Modeling the pre-divider as a separate divider clock
+removes PLL-specific handling and simplifies the PLL driver.
 
-One behaviour change, read in the code and not run: a stream read of
-at least the buffer size with MSG_WAITALL (or with SO_RCVLOWAT that
-high) got -ENOMEM at once while skbs sat only in ingress_skb. It now
-waits for data, as it already does when ingress_skb is empty.
+The series updates the Amlogic SoC clock drivers to use standalone
+pre-divider clocks, with the PLL DCO taking the pre-divider clock as
+its parent instead of the input clock directly. It also adds the
+required clock IDs.
 
-Found by the netdev Sashiko review of an earlier patch to this file.
-A way to trigger it, an egress redirect to a socket whose peer does
-not read, was found with the help of Anthropic's Claude. Reproduced on
-an unmodified kernel in a VM over vsock loopback, with stream and
-seqpacket sockets: the reader got -EAGAIN when its SO_RCVTIMEO ran out
-with its data queued. With the fix it gets the data. The vsock
-vmtest.sh single-VM tests and the BPF sockmap_basic, sockmap_listen
-and sockmap_redir tests pass but do not reach this case. I did not run
-this case over the virtio transport and did not test a tree without
-that prerequisite.
+Some Amlogic PLL pre-dividers read as zero after reset, which
+does not produce a usable clock. The existing divider implementation
+reports the parent rate for a zero divisor, potentially hiding this
+invalid state. In addition, when the requested pre-divider rate equals
+the parent rate, the divider must be configured with a divisor of 1.
+The zero value read from the register after reset must not prevent the
+divider from being configured correctly.
 
-Fixes: 634f1a7110b4 ("vsock: support sockmap")
-Reported-by: Sashiko <sashiko-bot@kernel.org>
-Closes: https://lore.kernel.org/netdev/179123556339.434549.8635789838298158117@kernel.org/
-Cc: stable@vger.kernel.org # cfd56c8720f8: vsock/bpf: release sock lock while waiting for data in recvmsg
-Signed-off-by: Jerome Mohm <jrmmhm.kernel@eldare.de>
+To address these issues, the series introduces
+CLK_DIVIDER_INVALID_ZERO, allowing dividers with an invalid zero
+value to report a rate of zero instead of incorrectly reporting the
+parent rate.
+
+The common clock framework gained CLK_DIVIDER_INVALID_ZERO (BIT(9)),
+so the divider flags no longer fit in the u8 field of struct
+clk_regmap_div_data.
+
+Widen the divider flags to u16.
+
+Tested on: T7, C3, S4, AXG, GXL, SM1 and A1.
+
+Signed-off-by: Jian Hu <jian.hu@amlogic.com>
 ---
-The review named an ingress redirect as the way into ingress_skb. For
-vsock that returns SK_DROP since commit 9c5bd93edf7b ("bpf, sockmap:
-SK_DROP on attempted redirects of unsupported af_vsock"); hence the
-egress redirect above.
+Changes in v3:
+- Rebase to clk-amlogic.
+- return -EINVAL when divisor equals 0 in divider_ro_determine_rate().
+- Separate patch for widen the divider flags.
+- Split the SoC changes for prediv clock.
+- Add CLK_DIVIDER_ONE_BASED for RO prediv.
+- Drop CLK_SET_RATE_PARENT for hdmi clock.
+- Update the comment for prediv table.
+- Add CLK_GET_RATE_NOCACHE for pcie prediv clock.
+- Rework meson_clk_pll_determine_rate().
+- Described with a pll_mult_range for contiguous table.
+- Covert the table to const unsigned int * array.
+- Link to v2: https://lore.kernel.org/r/20261029-meson_refactor_n-v2-0-ff4ac74e527b@amlogic.com
 
-Also run: with skbs in ingress_skb the read still ends on timeout,
-signal, shutdown and socket error. The test programs are available
-on request.
----
- net/vmw_vsock/vsock_bpf.c | 1 -
- 1 file changed, 1 deletion(-)
-
-diff --git a/net/vmw_vsock/vsock_bpf.c b/net/vmw_vsock/vsock_bpf.c
-index 41307759da99..c1bc4ed04680 100644
---- a/net/vmw_vsock/vsock_bpf.c
-+++ b/net/vmw_vsock/vsock_bpf.c
-@@ -14,7 +14,6 @@
- 
- #define vsock_sk_has_data(__sk, __psock)				\
- 		({	!skb_queue_empty(&(__sk)->sk_receive_queue) ||	\
--			!skb_queue_empty(&(__psock)->ingress_skb) ||	\
- 			!list_empty(&(__psock)->ingress_msg);		\
- 		})
- 
+Changes in v2:
+- Add CLK_DIVIDER_INVALID_ZERO.
+- Add all SoCs prediv clock index.
+- Support table for pll m.
+- Fix the `determine` logic: when `best_parent_rate` equals 0,
+recalculate a new `parent_rate`.
+- Add all SoCs pll prediv clocks.
+- Link to v1: https://lore.kernel.org/r/20260923-meson_refactor_n-v1-0-3a8ce27121a2@amlogic.com
 
 ---
-base-commit: 656683f2e292a8ab28b1863a9a8aa0f9417b58a5
-change-id: 20261201-kup7-ingress-skb-send-2a76d115d76b
+Jian Hu (13):
+      clk: divider: Add CLK_DIVIDER_INVALID_ZERO flag
+      clk: meson: clk-regmap: Widen the divider flags to 16 bits
+      dt-bindings: clock: amlogic: Add PLL pre-divider clock IDs
+      clk: meson: axg: Model the PLL pre-divider as a divider clock
+      clk: meson: a1: Model the PLL pre-divider as a divider clock
+      clk: meson: c3: Model the PLL pre-divider as a divider clock
+      clk: meson: gxbb: Model the PLL pre-divider as a divider clock
+      clk: meson: g12a: Model the PLL pre-divider as a divider clock
+      clk: meson: meson8: Model the PLL pre-divider as a divider clock
+      clk: meson: s4: Model the PLL pre-divider as a divider clock
+      clk: meson: s7: Model the PLL pre-divider as a divider clock
+      clk: meson: t7: Model the PLL pre-divider as a divider clock
+      clk: meson: pll: Remove the dedicated n parameter
+
+ drivers/clk/clk-divider.c                       |   5 +
+ drivers/clk/meson/a1-pll.c                      |  69 ++++--
+ drivers/clk/meson/axg.c                         | 210 +++++++++++-------
+ drivers/clk/meson/c3-pll.c                      |  97 ++++++--
+ drivers/clk/meson/clk-pll.c                     | 241 +++++++++++---------
+ drivers/clk/meson/clk-pll.h                     |  14 +-
+ drivers/clk/meson/clk-regmap.h                  |   2 +-
+ drivers/clk/meson/g12a.c                        | 282 ++++++++++++++++++------
+ drivers/clk/meson/gxbb.c                        | 260 +++++++++++++---------
+ drivers/clk/meson/meson8-ddr.c                  |  33 ++-
+ drivers/clk/meson/meson8b.c                     | 209 +++++++++++-------
+ drivers/clk/meson/s4-pll.c                      | 130 ++++++++---
+ drivers/clk/meson/s7-pll.c                      |  33 ++-
+ drivers/clk/meson/t7-pll.c                      | 192 ++++++++++++----
+ include/dt-bindings/clock/amlogic,a1-pll-clkc.h |   3 +
+ include/dt-bindings/clock/amlogic,c3-pll-clkc.h |   3 +
+ include/dt-bindings/clock/amlogic,s4-pll-clkc.h |   4 +
+ include/dt-bindings/clock/amlogic,s7-pll-clkc.h |   1 +
+ include/dt-bindings/clock/amlogic,t7-pll-clkc.h |   6 +
+ include/dt-bindings/clock/axg-clkc.h            |   5 +
+ include/dt-bindings/clock/g12a-clkc.h           |   8 +
+ include/dt-bindings/clock/gxbb-clkc.h           |   4 +
+ include/dt-bindings/clock/meson8-ddr-clkc.h     |   1 +
+ include/dt-bindings/clock/meson8b-clkc.h        |   4 +
+ include/linux/clk-provider.h                    |   3 +
+ 25 files changed, 1259 insertions(+), 560 deletions(-)
+---
+base-commit: 48275f2f75fd2a45a15f5fad2c8a2201ac465826
+change-id: 20261126-meson_refactor_n-f6076ce11a53
 
 Best regards,
---  
-Jerome Mohm <jrmmhm.kernel@eldare.de>
+-- 
+Jian Hu <jian.hu@amlogic.com>
 
