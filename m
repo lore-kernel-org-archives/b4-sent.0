@@ -1,118 +1,113 @@
-From: Sean Seymour <sean@seanjseymour.com>
-Date: Mon, 30 Nov 2026 16:06:51 -0800
-Subject: [PATCH] HID: playstation: notify power supply core of battery
- changes
+From: Xiubo Li <xiubo.li@clyso.com>
+Date: Tue, 01 Dec 2026 01:48:39 +0100
+Subject: [PATCH] ceph: only check the caps of a clean file early after its
+ last close
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261130-playstation-battery-uevent-v1-1-717657f5ea2b@seanjseymour.com>
-X-B4-Tracking: v=1; b=H4sIAAAAAAAC/yXMQQrCMBBG4auUWRvopLWoVxEXSfurIxJLZlosp
- Xc36vKDx1tJkQVKp2qljFlUXqmAdxX195BucDIUk699x9zUbnyGRS1Y6VwMZsiLmzAjmfP79oA
- jc4xNR2UwZlzl/ZufL3/rFB/o7XukbfsAYRuCBH4AAAA=
-X-Change-ID: 20261130-playstation-battery-uevent-2548e911bb36
-To: Roderick Colenbrander <roderick.colenbrander@sony.com>, 
- Jiri Kosina <jikos@kernel.org>, Benjamin Tissoires <bentiss@kernel.org>
-Cc: linux-input@vger.kernel.org, Sean Seymour <sean@seanjseymour.com>
+Message-Id: <20261201-ceph-cap-idle-release-clean-only-v1-1-f4bb68a744db@clyso.com>
+X-B4-Tracking: v=1; b=H4sIAAAAAAAC/yWNQQrCMBBFr1Jm7cCkBRGvIi7G8WsjIQ2JilJ69
+ 0519Xl/8d5MDTWi0bGbqeIdW5yyQ9h1ZKPmOzhenamXfh8kCBvKyKbF/wSuSNAGNp/MU05fHkQ
+ 1HFSCDkquKRW3+PklTuc/t9flAXtuXlqWFbpnNaSEAAAA
+X-Change-ID: 20261010-ceph-cap-idle-release-clean-only-30aa18a01a3a
+To: Ilya Dryomov <idryomov@gmail.com>, Alex Markuze <amarkuze@redhat.com>, 
+ Viacheslav Dubeyko <slava@dubeyko.com>
+Cc: ceph-devel@vger.kernel.org, linux-kernel@vger.kernel.org, 
+ Xiubo Li <xiubo.li@clyso.com>
 X-Mailer: b4 0.15.2
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1796083610; l=3344;
- i=sean@seanjseymour.com; s=20261130; h=from:subject:message-id;
- bh=pquaZTUSQVCr1r9M0IaiUipzDVIsre97wUxmd7MgbcU=;
- b=SjxDdS2krDAqIaiNVGC32OsY/M/QFiSLXvj2PKqUnW5uTobSvKEaBHgTS2G3Mo4xaGW0T0GZk
- a3YB6e6UhWGBkMgca/HTO2fAIpk5Gxz6xAJtI7JKo3nz1SffxmZ9708
-X-Developer-Key: i=sean@seanjseymour.com; a=ed25519;
- pk=Zww8IpaE2XE0kOUb1f4zVy15BtbQXBafenxl6n8l7iE=
-X-Endpoint-Received: by B4 Relay for sean@seanjseymour.com/20261130 with auth_id=1707
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1796086123; l=3953;
+ i=xiubo.li@clyso.com; s=20260625; h=from:subject:message-id;
+ bh=ShSGIfa7LGCLX3D78Pr0r2Khql3jKezdS5HO5todwMw=;
+ b=zBtvV/cDIZkqnzz+uF8z/dNKi6ZABrLaIR1jmHMOXzzRbmZ8TmWnK0hK1vUKivtyBWAf8W6LD
+ 292bft8ed8HCZyk7d/iw24uRDafJMIqr+8C8BnOnJBJet+pEkETwxzq
+X-Developer-Key: i=xiubo.li@clyso.com; a=ed25519;
+ pk=V3NGr0AgAopiUhaLY51ipBkLN5LlcLhjOEfLEq1RoZ8=
+X-Endpoint-Received: by B4 Relay for xiubo.li@clyso.com/20260625 with auth_id=840
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-The driver updates battery_status and battery_capacity from the input
-report handler but never calls power_supply_changed(), so no uevent is
-emitted when they change. Userspace such as UPower only notices on its
-next poll, so plugging in or unplugging the charging cable of a
-DualSense or DualShock 4 shows up in desktop environments late; up to
-30 seconds in my testing with UPower's defaults.
+Commit 2377544a8ffe ("ceph: check the caps of a closed file after
+caps_wanted_delay_min") queues every regular file that still holds
+exclusive or write caps for a cap check caps_wanted_delay_min after its
+last close.
 
-Compare the new values with the cached ones under the lock and call
-power_supply_changed() after dropping it when they differ.
-power_supply_changed() does not sleep, so it can be called from the
-raw_event path, as hid-logitech-hidpp already does. The capacity is
-reported in 10% steps, so this does not generate frequent events.
+Leave out a file with dirty data or dirty caps.  Its caps get checked
+anyway when its writeback completes (ceph_put_wrbuffer_cap_refs()),
+which flushes and gives them back in one message, 30-35s after the
+write with the default dirty_expire_centisecs.  An earlier check has to
+flush them first, a second cap message and a second inode update in the
+MDS journal for every such file.
 
-The battery is always registered by the time reports are parsed: the
-HID core does not deliver input reports to the driver until probe has
-returned, and probe fails if the battery cannot be registered.
+That extra cost hits any workload that writes files and closes them
+soon after.  Measured with mdtest on bare metal: 1 MDS, 2 BlueStore OSDs
+on NVMe, 4 kernel mounts, 16 processes.  "small files" creates files in
+one shared directory and writes 3901 bytes to each, "empty files"
+creates empty files, a directory per process.  Medians of 2 runs.  Caps
+messages are the ones the MDS handles, journal events the ones it logs,
+both per file:
 
-Tested with two DualSense controllers over Bluetooth, swapping a USB
-charging cable between them: the uevent now arrives within a few
-milliseconds of the status change. The DualShock 4 path is
-compile-tested only.
+  +-------------+-----------------+--------+-------+
+  | workload    |                 | before | after |
+  +-------------+-----------------+--------+-------+
+  | small files | kops/s          |   6.64 |  7.87 |
+  |             | caps msgs/file  |   1.98 |  1.09 |
+  |             | journal ev/file |   2.98 |  2.09 |
+  | empty files | kops/s          |  10.15 | 10.31 |
+  |             | caps msgs/file  |   1.00 |  0.99 |
+  |             | journal ev/file |   1.99 |  1.98 |
+  +-------------+-----------------+--------+-------+
 
-The patch and this message were drafted with an AI coding assistant
-(Claude) and reviewed, built and tested by me.
+The early check made writing small files 13% slower (from 7.66 kops/s);
+with this it is back to where it was.  Empty files still give their
+caps back early.
 
-Signed-off-by: Sean Seymour <sean@seanjseymour.com>
+Checking such files after a fixed delay instead does not help.  With
+10s or 20s writing small files is as slow as before (6.65, 6.66), with
+30s it is half way (7.36), and from 40s on it is the same as with this
+change (7.81, 7.88): by then writeback has given the caps back.
+
+Fixes: 2377544a8ffe ("ceph: check the caps of a closed file after caps_wanted_delay_min")
+Signed-off-by: Xiubo Li <xiubo.li@clyso.com>
 ---
- drivers/hid/hid-playstation.c | 28 ++++++++++++++++++++--------
- 1 file changed, 20 insertions(+), 8 deletions(-)
+A follow-up to "ceph: check the caps of a closed file after
+caps_wanted_delay_min", which is already in the testing branch: v1
+also checks the caps of files with dirty data early, which costs the
+MDS a second cap message and journal event per file and made writing
+many small files 13% slower in mdtest.  This brings it back, see the
+numbers in the commit message.
 
-diff --git a/drivers/hid/hid-playstation.c b/drivers/hid/hid-playstation.c
-index 24e448076..09c9728ce 100644
---- a/drivers/hid/hid-playstation.c
-+++ b/drivers/hid/hid-playstation.c
-@@ -707,6 +707,24 @@ static int ps_battery_get_property(struct power_supply *psy,
- 	return ret;
- }
- 
-+/* Cache the new battery state and notify the power supply core on change. */
-+static void ps_device_set_battery(struct ps_device *dev, u8 capacity, int status)
-+{
-+	bool changed = false;
-+
-+	scoped_guard(spinlock_irqsave, &dev->lock) {
-+		if (dev->battery_capacity != capacity ||
-+		    dev->battery_status != status) {
-+			dev->battery_capacity = capacity;
-+			dev->battery_status = status;
-+			changed = true;
-+		}
-+	}
-+
-+	if (changed)
-+		power_supply_changed(dev->battery);
-+}
-+
- static int ps_device_register_battery(struct ps_device *dev)
- {
- 	struct power_supply *battery;
-@@ -1639,10 +1657,7 @@ static int dualsense_parse_report(struct ps_device *ps_dev, struct hid_report *r
- 		battery_status = POWER_SUPPLY_STATUS_UNKNOWN;
+Link to v1 of that patch: https://patch.msgid.link/20261008-ceph-cap-idle-release-v1-1-86e7a8bf36d0@clyso.com
+---
+ fs/ceph/caps.c | 9 ++++++++-
+ 1 file changed, 8 insertions(+), 1 deletion(-)
+
+diff --git a/fs/ceph/caps.c b/fs/ceph/caps.c
+index cc8748f7e0bd..fe76da4fe69d 100644
+--- a/fs/ceph/caps.c
++++ b/fs/ceph/caps.c
+@@ -5246,9 +5246,16 @@ void ceph_put_fmode(struct ceph_inode_info *ci, int fmode, int count)
+ 		 * the exclusive caps from us first when another client
+ 		 * looks at the file, e.g. stats a file we just created.
+ 		 * Check again after caps_wanted_delay_min instead.
++		 *
++		 * Only a clean file, though.  One with dirty data gets its
++		 * caps checked anyway when its writeback completes, and
++		 * that check flushes and gives them back in one message.
++		 * Checking it earlier would cost a second cap message and
++		 * a second inode update in the MDS journal.
+ 		 */
+ 		if (S_ISREG(ci->netfs.inode.i_mode) &&
+-		    (__ceph_caps_issued(ci, NULL) & CEPH_CAP_ANY_WR))
++		    (__ceph_caps_issued(ci, NULL) & CEPH_CAP_ANY_WR) &&
++		    !ci->i_wrbuffer_ref && !__ceph_caps_dirty(ci))
+ 			__cap_delay_requeue_idle(mdsc, ci);
  	}
- 
--	scoped_guard(spinlock_irqsave, &ps_dev->lock) {
--		ps_dev->battery_capacity = battery_capacity;
--		ps_dev->battery_status = battery_status;
--	}
-+	ps_device_set_battery(ps_dev, battery_capacity, battery_status);
- 
- 	return 0;
- }
-@@ -2589,10 +2604,7 @@ static int dualshock4_parse_report(struct ps_device *ps_dev, struct hid_report *
- 		battery_status = POWER_SUPPLY_STATUS_DISCHARGING;
- 	}
- 
--	scoped_guard(spinlock_irqsave, &ps_dev->lock) {
--		ps_dev->battery_capacity = battery_capacity;
--		ps_dev->battery_status = battery_status;
--	}
-+	ps_device_set_battery(ps_dev, battery_capacity, battery_status);
- 
- 	return 0;
- }
+ 	spin_unlock(&ci->i_ceph_lock);
 
 ---
-base-commit: bb9d297a5b045256691b68ddd3aedd25595f527f
-change-id: 20261130-playstation-battery-uevent-2548e911bb36
+base-commit: 3f90412e989cb381d4bf96260468f5c7b2d08655
+change-id: 20261010-ceph-cap-idle-release-clean-only-30aa18a01a3a
 
 Best regards,
 --  
-Sean Seymour <sean@seanjseymour.com>
+Xiubo Li <xiubo.li@clyso.com>
 
