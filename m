@@ -1,96 +1,137 @@
-From: Shigeaki Asai <y-asai.0816@docomonet.jp>
-Date: Tue, 01 Dec 2026 10:32:28 +0900
-Subject: [PATCH] ARM: dts: exynos: Increase minimal ACLK400_DISP1 frequency
- on Odroid XU3/XU4
+From: Xiubo Li <xiubo.li@clyso.com>
+Date: Tue, 01 Dec 2026 02:45:56 +0100
+Subject: [PATCH] ceph: do not round random read misses out to the stripe
+ unit
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261201-odroid-aclk400-disp1-v1-1-bb2e79570996@docomonet.jp>
-X-B4-Tracking: v=1; b=H4sIAKsjDmsC/yXMwQ6CMAyA4VchPdtkXYiAr2I8zLVo0TCyqiEhv
- DsTjt/h/xcwySoGl2qBLD81TWMBnSqIzzA+BJWLwTt/Ju8IE+ekjCG+X7VzyGoTYd02Dbcd9SF
- 6KOmUpdd5315vh+17HyR+/i9Y1w0leJh6eAAAAA==
-X-Change-ID: 20261201-odroid-aclk400-disp1-4877d891fac2
-To: Rob Herring <robh@kernel.org>, Krzysztof Kozlowski <krzk+dt@kernel.org>, 
- Conor Dooley <conor+dt@kernel.org>, 
- Peter Griffin <peter.griffin@linaro.org>, 
- Alim Akhtar <alim.akhtar@samsung.com>
-Cc: devicetree@vger.kernel.org, linux-arm-kernel@lists.infradead.org, 
- linux-samsung-soc@vger.kernel.org, linux-kernel@vger.kernel.org, 
- Marek Szyprowski <m.szyprowski@samsung.com>, 
- Shigeaki Asai <y-asai.0816@docomonet.jp>
-X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1796088764; l=2677;
- i=y-asai.0816@docomonet.jp; s=20261004; h=from:subject:message-id;
- bh=ygWOzhM6DezHQArYbEN9wXaaC8geZZ2g0J3XCGzyhi0=;
- b=9bnrB8C23OI8vl7XHX0xYXSDLACipxV8mLZiiF6K7WapU/hhZB1QtZN++D/4TbWc/bR4xSfGX
- bfT0umjGrdYClQNQJif9Mu+3ljMecwEcv8ExrfeRL5Q6k89QhLbxUeY
-X-Developer-Key: i=y-asai.0816@docomonet.jp; a=ed25519;
- pk=jkd95ViSn8i/X3oPMHYG1A8mae8IOwOKGE64kzLqC5c=
-X-Endpoint-Received: by B4 Relay for y-asai.0816@docomonet.jp/20261004 with auth_id=1110
+Message-Id: <20261201-b4-ceph-random-read-noexpand-v1-1-19f1fa29e125@clyso.com>
+X-B4-Tracking: v=1; b=H4sIAAAAAAAC/yXMwQrCMAwA0F8ZORtYNyfOXxEPbRJdBNuSzjEY+
+ 3erHt/lbVDEVApcmg1MFi2aYoU7NECTjw9B5Wro2u7kXN9iOCJJntB85PRCE88Yk6y5GkMYmQY
+ azwMHqEU2uev666+3v8s7PIXm7wn7/gHlYzGkgAAAAA==
+X-Change-ID: 20261130-b4-ceph-random-read-noexpand-bb9dc5c985db
+To: Ilya Dryomov <idryomov@gmail.com>, Alex Markuze <amarkuze@redhat.com>, 
+ Viacheslav Dubeyko <slava@dubeyko.com>
+Cc: ceph-devel@vger.kernel.org, linux-kernel@vger.kernel.org, 
+ Xiubo Li <xiubo.li@clyso.com>
+X-Mailer: b4 0.15.2
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1796089789; l=4501;
+ i=xiubo.li@clyso.com; s=20260625; h=from:subject:message-id;
+ bh=KaMRBvSHIKGYYd6EpKNTtFkhWT/ERmQTR4AOMbOx4Ds=;
+ b=DY3rylN0FhZ/n0x3UOL6fHqI4iBLCAjhXMG/jUQ2bef82viBuY6TMXo3QtJjLNsQ7TK2roL7u
+ G0rWTCSrhKOCAcjqwsHveSDPNbIa5IvUOEDAC9AoFo17Pgl101mJclT
+X-Developer-Key: i=xiubo.li@clyso.com; a=ed25519;
+ pk=V3NGr0AgAopiUhaLY51ipBkLN5LlcLhjOEfLEq1RoZ8=
+X-Endpoint-Received: by B4 Relay for xiubo.li@clyso.com/20260625 with auth_id=840
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-ACLK400_DISP1 feeds internal buses of the display subsystem, including
-the Mixer. When it is set to 120MHz, the Mixer cannot handle two XRGB
-planes at FullHD 60Hz: DMA underruns make it read past the configured
-buffer, which causes an IOMMU page fault and a kernel panic:
+ceph_netfs_expand_readahead() rounds every readahead request out to
+the stripe unit, so that a read misses whole objects at a time.  For a
+small random read the VM asks for just the pages it needs, but the
+request still grows to a whole object, 4 MiB by default: each 4 KiB
+random read then reads 4 MiB from the OSDs, and a random read workload
+over a large file is limited by OSD bandwidth after a few thousand
+reads per second.  fio does not show it by default, as it sets
+POSIX_FADV_RANDOM, which turns readahead off.
 
-  exynos-sysmmu 14650000.sysmmu: 14450000.mixer: [READ] PAGE FAULT occurred at 0x22fe9000
-  Kernel panic - not syncing: Unrecoverable System MMU Fault!
+The VM sets the file's readahead window before it reads ahead: after
+a sequential miss, at the start of a file, for an oversized read or
+for a fault.  A random miss is read as is and leaves the window alone.
+Only round out a readahead request that starts inside the window, and
+leave one outside it as the VM asked for it.
 
-devfreq lowers the bus to 120MHz because the Mixer traffic is not
-visible in the PPMU events.
+Buffered fio reads without an fadvise hint (fadvise_hint=0), 16 jobs
+over 16 x 4 GiB files, 60 s, page and OSD caches dropped first, on a
+3-OSD cluster (BlueStore on NVMe); IOPS with p99 latency:
 
-The same change was proposed for exynos5420.dtsi in 2019, and Krzysztof
-agreed to this workaround if a TODO comment explains it, but it was not
-resent. The bus OPP tables are now in exynos5422-odroid-core.dtsi, so
-use 150MHz, derived from the 600MHz DPLL, as the lowest OPP of bus_disp1
-there and add the TODO comment. This affects all boards using that file
-(XU3, XU3 Lite, XU4 and HC1).
+  +------------------------+-------------------+-------------------+
+  |                        | before            | after             |
+  +------------------------+-------------------+-------------------+
+  | 4K random read         |   1191 (31.9 ms)  |  63351 (0.45 ms)  |
+  | 64K random read        |   1170 (31.6 ms)  |  25965 (1.35 ms)  |
+  | 4K random read, mmap   |  59490 (0.51 ms)  |  59708 (0.51 ms)  |
+  | 4K sequential read     | 1142611 (4 us)    | 1233376 (4 us)    |
+  | 64K sequential read    |  78380 (3.29 ms)  |  79121 (3.23 ms)  |
+  | 1M sequential read     |   4819 (46.9 ms)  |   4814 (46.4 ms)  |
+  +------------------------+-------------------+-------------------+
 
-Tested on an ODROID-XU4 (Exynos5422) with Kodi on a 7.3.4 kernel
-(LibreELEC), showing the GUI and a video as two FullHD XRGB planes.
-At 120MHz the page fault happened within a minute (within 10 seconds
-with bus_disp1 fixed to 120MHz). At 150MHz it did not happen in about
-10 minutes.
+The OSD read size of a random 4K miss drops from 4 MiB to 4 KiB, and
+sequential reads still go to the OSDs in whole objects.  A random 4K
+read run that checks a checksum in every block found no errors.  ior
+random 4 KiB reads from 16 processes over 4 mounts went from 0.0071
+to 0.218 GiB/s.
 
-The problem was investigated and this patch was prepared with the help
-of Claude (AI).
-
-Link: https://lore.kernel.org/all/20190319132601.3589-1-m.szyprowski@samsung.com/
-Suggested-by: Marek Szyprowski <m.szyprowski@samsung.com>
-Signed-off-by: Shigeaki Asai <y-asai.0816@docomonet.jp>
+Signed-off-by: Xiubo Li <xiubo.li@clyso.com>
 ---
- arch/arm/boot/dts/samsung/exynos5422-odroid-core.dtsi | 10 ++++++++--
- 1 file changed, 8 insertions(+), 2 deletions(-)
+Each small random read miss on a CephFS file read a whole object from
+the OSDs.  This keeps random misses at the size the VM asks for and
+leaves sequential readahead as it is.
+---
+ fs/ceph/addr.c  | 23 +++++++++++++++++++++++
+ fs/ceph/super.h |  3 +++
+ 2 files changed, 26 insertions(+)
 
-diff --git a/arch/arm/boot/dts/samsung/exynos5422-odroid-core.dtsi b/arch/arm/boot/dts/samsung/exynos5422-odroid-core.dtsi
-index 2f5b8602e020..a74d07ac264c 100644
---- a/arch/arm/boot/dts/samsung/exynos5422-odroid-core.dtsi
-+++ b/arch/arm/boot/dts/samsung/exynos5422-odroid-core.dtsi
-@@ -248,9 +248,15 @@ opp01 {
- 	bus_disp1_opp_table: opp-table-14 {
- 		compatible = "operating-points-v2";
- 
--		/* derived from 600MHz DPLL */
+diff --git a/fs/ceph/addr.c b/fs/ceph/addr.c
+index de3431f28ba9..d42bf5a6c575 100644
+--- a/fs/ceph/addr.c
++++ b/fs/ceph/addr.c
+@@ -370,6 +370,14 @@ static void ceph_netfs_expand_readahead(struct netfs_io_request *rreq)
+ 		 */
+ 		if (priv->file_ra_strided)
+ 			return;
++
 +		/*
-+		 * derived from 600MHz DPLL
-+		 * TODO: below 150MHz the Mixer cannot handle two XRGB FullHD
-+		 * planes at 60Hz, because devfreq does not see the Mixer
-+		 * traffic. Remove this once the Mixer requests its bandwidth
-+		 * via the interconnect framework.
++		 * A random read miss: the VM reads just the pages asked for,
++		 * and rounding that out to the stripe unit would read up to
++		 * a whole object (4 MiB by default) for each small read.
 +		 */
- 		opp00 {
--			opp-hz = /bits/ 64 <120000000>;
-+			opp-hz = /bits/ 64 <150000000>;
- 		};
- 		opp01 {
- 			opp-hz = /bits/ 64 <200000000>;
++		if (priv->file_ra_random)
++			return;
+ 	}
+ 
+ 	/* Readahead is disabled */
+@@ -753,6 +761,21 @@ static int ceph_init_request(struct netfs_io_request *rreq, struct file *file)
+ 		priv->file_ra_disabled = file->f_mode & FMODE_RANDOM;
+ 		priv->file_ra_strided = READ_ONCE(fi->ra_strided);
+ 
++		/*
++		 * The VM sets the readahead window before it reads ahead,
++		 * after a sequential miss, at the start of a file or for a
++		 * fault, but reads a random miss without touching it.  A
++		 * readahead request outside the window is a random miss.
++		 */
++		if (rreq->origin == NETFS_READAHEAD) {
++			pgoff_t index = rreq->start >> PAGE_SHIFT;
++			pgoff_t ra_start = READ_ONCE(file->f_ra.start);
++			unsigned int ra_size = READ_ONCE(file->f_ra.size);
++
++			priv->file_ra_random = index < ra_start ||
++					       index - ra_start >= ra_size;
++		}
++
+ 		/*
+ 		 * ceph_read_iter() and ceph_filemap_fault() hold caps and
+ 		 * register an rw context before entering the page cache.
+diff --git a/fs/ceph/super.h b/fs/ceph/super.h
+index 978dd7be1778..f0102b1cb475 100644
+--- a/fs/ceph/super.h
++++ b/fs/ceph/super.h
+@@ -565,6 +565,9 @@ struct ceph_netfs_request_data {
+ 
+ 	/* Set it if the file is read in records at a fixed stride */
+ 	bool file_ra_strided;
++
++	/* Set it if the request is a random read miss, not readahead */
++	bool file_ra_random;
+ };
+ 
+ static inline struct ceph_inode_info *
 
 ---
-base-commit: e8ea0df3106d95bc48a14a275e49946510351cba
-change-id: 20261201-odroid-aclk400-disp1-4877d891fac2
+base-commit: 3f90412e989cb381d4bf96260468f5c7b2d08655
+change-id: 20261130-b4-ceph-random-read-noexpand-bb9dc5c985db
 
 Best regards,
 --  
-Shigeaki Asai <y-asai.0816@docomonet.jp>
+Xiubo Li <xiubo.li@clyso.com>
 
