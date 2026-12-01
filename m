@@ -1,84 +1,64 @@
 From: Arun Iyengar <aiyengar1990@gmail.com>
-Date: Tue, 01 Dec 2026 15:27:26 +0000
-Subject: [PATCH] apparmor: don't take chroot root refs in
- d_namespace_path()
+Date: Tue, 01 Dec 2026 15:29:20 +0000
+Subject: [PATCH] media: v4l2-jpeg: do not rewind the stream after Huffman
+ tables
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261201-apparmor-chroot-rel-v1-1-f075c3d7db40@gmail.com>
-X-B4-Tracking: v=1; b=H4sIAAAAAAAC/yXMQQqDMBBA0avIrB1IIlr0KuIixolOaU2Y2CKId
- zety7f4/4BEwpSgKw4Q+nLisGbosgC32HUm5CkbjDKNNkqjjdHKOwi6RULYUOiFTVW13rtH3ao
- achmFPO//az/cTp/xSW77reA8L56WaaZ3AAAA
-X-Change-ID: 20261201-apparmor-chroot-rel-6339ffc75905
-To: John Johansen <john.johansen@canonical.com>, 
- Georgia Garcia <georgia.garcia@canonical.com>, 
- Paul Moore <paul@paul-moore.com>, James Morris <jmorris@namei.org>, 
- "Serge E. Hallyn" <serge@hallyn.com>
-Cc: apparmor@lists.ubuntu.com, linux-security-module@vger.kernel.org, 
- linux-kernel@vger.kernel.org, stable@vger.kernel.org, 
- Arun Iyengar <aiyengar1990@gmail.com>
+Message-Id: <20261201-v4l2-jpeg-dht-rewind-v1-1-edf8b91a5c0f@gmail.com>
+X-B4-Tracking: v=1; b=H4sIAAAAAAAC/yXMSwqDMBRG4a3IHXshCcU+tiIO8virV0oqidqCu
+ PdGO/wG52yUkQSZHtVGCatkeccCXVfkBxt7sIRiMso02ijN6+VleJzQcxhmTvhIDHx12t2UCnf
+ rQSWdEp7yPbdt93de3Ag/Hy/a9x8QEyTyeAAAAA==
+X-Change-ID: 20261201-v4l2-jpeg-dht-rewind-7b1b800d9ace
+To: Mauro Carvalho Chehab <mchehab@kernel.org>, 
+ Hans Verkuil <hverkuil@kernel.org>
+Cc: Philipp Zabel <p.zabel@pengutronix.de>, linux-media@vger.kernel.org, 
+ linux-kernel@vger.kernel.org, Arun Iyengar <aiyengar1990@gmail.com>
 X-Mailer: b4 0.15.2
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1796138846; l=2003;
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1796138959; l=1344;
  i=aiyengar1990@gmail.com; s=20261110; h=from:subject:message-id;
- bh=QrE/SxBFhaZ9dUriojXAPE8uZiHizIkgUs+ONNvWYL4=;
- b=WUIoKzOKrfbI2LcUZUvMBjuzUgoFXmscH5L9uQ2+ZKsv4gNB1lehXDjphO1da0p+U6mo/O4to
- Dv+A5PKoqbMAAeburR5sA28HCiYiuqOyDwSj87lG/uAtS167DzKqFaa
+ bh=aWLp6MqVSailSi0Kcnlrbz0W463h6eMohJFSQQc9yxM=;
+ b=jaZty08v8i9xNLmpau+SDOaO/CIFQD/DGTtLAglBn80Y1amrzagIZJ/qTkkVJUXnEjwFwWba8
+ Gz7ZrKejLqMAqIDIdOUIV5z6+BlBibZEN+1RUUABYEql+RIYQcgmlri
 X-Developer-Key: i=aiyengar1990@gmail.com; a=ed25519;
  pk=zXpRgUTrhaFe6jLyPqbBy3ccfkj04w0g2690Wv3mg+0=
 X-Endpoint-Received: by B4 Relay for aiyengar1990@gmail.com/20261110 with auth_id=1480
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-The unix peer checks call aa_path_perm() under unix_state_lock().
-For a chroot_relative profile, d_namespace_path() then does
-get_fs_root() and path_put(), and dput() may sleep.
+After the table loop len is normally 0, so jpeg_skip(stream, len - 2)
+moves the stream back two bytes and the next marker search rescans the
+end of the last table. Return 0, as the quantization table parser does.
 
-Snapshot the root under RCU and fs->seq, as d_path() does.
-__d_path() only compares against the root.
-
-Fixes: c05e705812d1 ("apparmor: add fine grained af_unix mediation")
-Cc: stable@vger.kernel.org
+Fixes: 50733b5b9102 ("media: add v4l2 JPEG helpers")
 Signed-off-by: Arun Iyengar <aiyengar1990@gmail.com>
 ---
-Tested on an Orange Pi 5 with a 7.3-based tree (KASAN + lockdep), a
-chroot_relative profile and an AF_UNIX stress, on top of [1]:
-133 "sleeping function called from invalid context" (dput) splats
-without this patch, 0 with it on two boots. 7.4-rc1 base build only.
-Independent of [1], which fixes the buffer allocation on the same path.
-Claude (AI) helped write this patch; I reviewed and tested it.
+Host test, parser built in userspace: a DHT ending in FF C4 gives -EINVAL
+before and 0 after; a normal header parses the same.
+arm64 allmodconfig W=1 build is clean. Not run on coda hardware.
 
-[1] https://lore.kernel.org/r/20261121-apparmor-unix-peer-v1-1-99dd1cdb1e27@gmail.com
+Developed with Claude (Anthropic) as a coding assistant, which wrote the
+code and this message. I reviewed it.
 ---
- security/apparmor/path.c | 11 +++++++++--
- 1 file changed, 9 insertions(+), 2 deletions(-)
+ drivers/media/v4l2-core/v4l2-jpeg.c | 2 +-
+ 1 file changed, 1 insertion(+), 1 deletion(-)
 
-diff --git a/security/apparmor/path.c b/security/apparmor/path.c
-index 2494e8101538..dfc782937e49 100644
---- a/security/apparmor/path.c
-+++ b/security/apparmor/path.c
-@@ -117,10 +117,17 @@ static int d_namespace_path(const struct path *path, char *buf, char **name,
+diff --git a/drivers/media/v4l2-core/v4l2-jpeg.c b/drivers/media/v4l2-core/v4l2-jpeg.c
+index 36a0f1a1b0d9..8b80f4b5311b 100644
+--- a/drivers/media/v4l2-core/v4l2-jpeg.c
++++ b/drivers/media/v4l2-core/v4l2-jpeg.c
+@@ -525,7 +525,7 @@ static int jpeg_parse_huffman_tables(struct jpeg_stream *stream,
+ 		}
+ 	}
  
- 	/* resolve paths relative to chroot?*/
- 	if (flags & PATH_CHROOT_REL) {
-+		struct fs_struct *fs = current->fs;
- 		struct path root;
--		get_fs_root(current->fs, &root);
-+		unsigned int seq;
-+
-+		rcu_read_lock();
-+		do {
-+			seq = read_seqbegin(&fs->seq);
-+			root = fs->root;
-+		} while (read_seqretry(&fs->seq, seq));
- 		res = __d_path(path, &root, buf, buflen);
--		path_put(&root);
-+		rcu_read_unlock();
- 	} else {
- 		res = d_absolute_path(path, buf, buflen);
- 		if (!our_mnt(path->mnt))
+-	return jpeg_skip(stream, len - 2);
++	return 0;
+ }
+ 
+ /* B.2.4.4 Restart interval definition syntax */
 
 ---
-base-commit: 6628e7d4c6b25c8d18f1345e3a20d21829aae7e4
-change-id: 20261201-apparmor-chroot-rel-6339ffc75905
+base-commit: 95c189b26efb07257888ccf9d873a5c366aafbc6
+change-id: 20261201-v4l2-jpeg-dht-rewind-7b1b800d9ace
 
 Best regards,
 --  
