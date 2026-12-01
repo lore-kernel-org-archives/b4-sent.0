@@ -1,197 +1,161 @@
-From: Patrick Fischer <admin@tsv-stahl-riesa.de>
-Date: Wed, 02 Dec 2026 00:26:38 +0100
-Subject: [PATCH] cpuidle: tegra: Keep RCU watching for the cluster PM
- notifiers
+From: Fil Dunsky <filipp.dunsky@gmail.com>
+Subject: [PATCH net-next v6 0/3] Add Cortina Systems CS7542 network engine
+ support
+Date: Wed, 02 Dec 2026 02:36:34 +0300
+Message-Id: <20261202-b4-cs7542-ethernet-v6-0-a8c1905efa9f@gmail.com>
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261202-upstream-cpuidle-tegra-rcu-v1-1-288789c98ba6@tsv-stahl-riesa.de>
-X-B4-Tracking: v=1; b=H4sIAAAAAAAC/yXMQQrCMBAF0KuUWTvQxFLEq4iLNPnWEa1hJhGh9
- O5GXb7NW8mgAqNjt5LiJSbPpcHtOorXsMxgSc3kez86t++5ZiuK8OCYq6Q7uGDWwBorTxEHP2I
- YknPUgqy4yPuXn85/W51uiOU70rZ9AOu46Px+AAAA
-X-Change-ID: 20261130-upstream-cpuidle-tegra-rcu-bce826e44d11
-To: "Rafael J. Wysocki" <rafael@kernel.org>, 
- Daniel Lezcano <daniel.lezcano@kernel.org>, 
- Thierry Reding <thierry.reding@kernel.org>, 
- Jonathan Hunter <jonathanh@nvidia.com>
-Cc: Christian Loehle <christian.loehle@arm.com>, 
- Russell King <linux@armlinux.org.uk>, Peter Zijlstra <peterz@infradead.org>, 
- Frederic Weisbecker <frederic@kernel.org>, Ingo Molnar <mingo@kernel.org>, 
- Dmitry Osipenko <digetx@gmail.com>, Svyatoslav Ryhel <clamor95@gmail.com>, 
- linux-pm@vger.kernel.org, linux-tegra@vger.kernel.org, 
- linux-arm-kernel@lists.infradead.org, linux-kernel@vger.kernel.org, 
- Patrick Fischer <admin@tsv-stahl-riesa.de>
-X-Mailer: b4 0.15.2
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1796167611; l=5780;
- i=admin@tsv-stahl-riesa.de; s=20261020; h=from:subject:message-id;
- bh=BmnIONeLkdFG2tgznOQi7T066SJ68AJdbzpAYxAJBno=;
- b=1uB3BzObfA5fPwWflX7F5MAVuMtIKG0k4T87Q4XvMBxViqdXim1feV9Nla2Jq70X5dzRyKaGS
- V8rAiG+d/emCnnzIa1kO9mVqPmSDZFw5Ytmh9pjHjV8uzK39n9jJZff
-X-Developer-Key: i=admin@tsv-stahl-riesa.de; a=ed25519;
- pk=D+v6EloYcEY9PIUHFyTM5sqcGIU/fIXzLUdkR8vjAtk=
-X-Endpoint-Received: by B4 Relay for admin@tsv-stahl-riesa.de/20261020 with auth_id=1251
+X-B4-Tracking: v=1; b=H4sIAAAAAAAC/33Q207DMAwG4FeZck1QzkknhHgPxEXiOFsRbaHpq
+ k3T3p20DK0aFZdW7M+/cyYZ+xoz2W7OpMexznXXlsI8bAjsfbtDWsdSE8GE4VxIGhSFbLUSFIc
+ 99i0OVFfAdQxg0SIpg589pvo4o69kamjxOJC3n5d8CO8Iw2Ree3v8OpS9w3Ug+IwUuqaph+0mG
+ F8lLxWg4s5CMFWUoJ3zKoSUQHLAstmliWowZz8H3m6ernmr37D5lKFr6Wgoo1rLCAoYV4a97Bp
+ ffzyWfc9zwn2dh64/zf8x8jnQf6ePvHgpBo0ORNTM3byZG8WS0KuEKERk6CUYDNLqe0IuCbNKy
+ OmqkiJKK5CHeE+oJWFXCVUI9Co6iAYT/3OIvhGC8VVCF4IBs1WqwAUelsTlcvkGAzaou2wCAAA
+ =
+X-Change-ID: 20261123-b4-cs7542-ethernet-59c15dbc7e7e
+To: Andrew Lunn <andrew+netdev@lunn.ch>, 
+ "David S. Miller" <davem@davemloft.net>, Eric Dumazet <edumazet@kernel.org>, 
+ Jakub Kicinski <kuba@kernel.org>, Paolo Abeni <pabeni@redhat.com>, 
+ Rob Herring <robh@kernel.org>, Krzysztof Kozlowski <krzk+dt@kernel.org>, 
+ Conor Dooley <conor+dt@kernel.org>, Linus Walleij <linusw@kernel.org>
+Cc: Philipp Zabel <p.zabel@pengutronix.de>, 
+ Hans Ulli Kroll <ulli.kroll@googlemail.com>, 
+ Russell King <linux@armlinux.org.uk>, devicetree@vger.kernel.org, 
+ linux-arm-kernel@lists.infradead.org, netdev@vger.kernel.org, 
+ linux-kernel@vger.kernel.org
+X-Mailer: b4 0.16.0
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1796168195; l=6329;
+ i=filipp.dunsky@gmail.com; s=20260930; h=from:subject:message-id;
+ bh=7+0ZeE8NPv6L2kOPIsoaiuGQCP9ZJynHrL2gSFv1oA8=;
+ b=8wmB15BVQHqvxsqSRB89kebb+PZ1O1QhgfHJCTSIIJK1dnsZ7oxmGNSrj2Q3JseRij5dOh+cb
+ 6YxZCYn6qWbDGq+KQuN5nun44+qiVuqMHA35RzgOm2TjzELVI5hKkjR
+X-Developer-Key: i=filipp.dunsky@gmail.com; a=ed25519;
+ pk=JAYP8e2rJ54DHOmhNtXud8rl1igAaAXoOHxtJmVXI1g=
+X-Endpoint-Received: by B4 Relay for filipp.dunsky@gmail.com/20260930 with auth_id=1085
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-On Tegra20 and Tegra30 the coupled CC6 state runs the CPU cluster PM
-notifiers after RCU has stopped watching. With PROVE_LOCKING on a
-Nexus 7 2012 (Tegra30), entering CC6 warns "RCU not watching for
-tracepoint" in lock_acquire(), notifier_call_chain() and
-lock_release(), and reports "suspicious RCU usage" for rcu_read_lock()
-and rcu_read_unlock() in cpu_pm_notify(). I have seen no other effect.
+Add the CS7542 CPU network datapath with phylink for three GMACs.
+Almond+ connects two GMACs to QCA8337 CPU ports handled by DSA.
 
-Since commit 5fca0d9f5d76 ("cpuidle, tegra: Push RCU-idle into
-driver"), tegra_cpuidle_state_enter() calls ct_cpuidle_enter() before
-it enters C7 or CC6. For CC6, CPU0 then calls tegra_pm_enter_lp2(),
-which runs cpu_cluster_pm_enter() and cpu_cluster_pm_exit().
-Commit 924aed1646bf ("cpuidle, cpu_pm: Remove RCU fiddling from
-cpu_pm_{enter,exit}()") from the same series removed the RCU handling
-from these two, so they need RCU to be watching: the first takes a
-raw spinlock and walks the notifier chain, which hits the lock and
-notifier tracepoints; the second walks the chain under
-rcu_read_lock().
+This series depends on the combined CS7542 global controls v6 series,
+posted separately against Linux v7.4-rc4. The consumer acquires the NI,
+FE, TM, SCH, QM, DMA and NI-XRAM reset controls exclusively. Board DTS
+support is separate. The verified 64 MiB no-map queue-manager reservation
+is required. NAND uses PIO; a separate SSP DMA consumer cannot run
+concurrently with the shared DMA reset domain.
 
-Call ct_cpuidle_enter() and ct_cpuidle_exit() only around
-cpu_suspend() instead, as commit b3f46658ce40 ("cpuidle, ARM/imx6:
-Push RCU-idle into driver") did for cpuidle-imx6sx: in the C7 path,
-for the secondary CPUs that park for CC6, and in tegra_pm_enter_lp2(),
-whose only caller is the CC6 path of this driver. Mark these three
-functions __cpuidle.
+Use normal NAPI weight 64 and external-DDR QM/TM setup, with no module
+parameters. Support scatter-gather TX and multi-buffer RX, bounded
+initialization, tracked DMA ownership, shared NI register serialization
+and protective reset before freeing active mappings. No checksum/NAT
+offload or performance capability is added.
 
-The cause was traced from these warnings with the help of Claude Code
-(an LLM coding assistant).
+The port byte counters previously wrapped at 4 GiB on 32-bit ARM.
+Use the network core's 64-bit per-CPU totals and preserve the existing
+error and drop counters. Load the low four MAC bytes as an unaligned
+little-endian word so the upper byte does not enter a signed shift.
 
-Fixes: 5fca0d9f5d76 ("cpuidle, tegra: Push RCU-idle into driver")
-Signed-off-by: Patrick Fischer <admin@tsv-stahl-riesa.de>
----
-Tested on a Nexus 7 2012 (Tegra30) on top of v7.4-rc5 with
-PROVE_LOCKING, 90 s idle after boot. Without this patch: 645 CC6
-entries and the five warnings above. With it: 663 CC6 entries, 2607 to
-3660 C7 entries per secondary CPU, no warning. Without the patch but
-with CC6 disabled there is no warning either, so the C7 path alone
-does not trigger it.
+The driver compiles for ARM with warnings as errors. The new changes
+were checked on the host.
 
-Each of these boots also hits an unrelated lockdep report (EMC,
-reported separately) after 8.4 to 9.3 s. It turns lockdep off and with
-it the two "suspicious RCU usage" checks; without the patch they fire
-before that, at 6.6 s. The tracepoint checks stay armed and cover both
-notifier calls.
-
-Not tested on Tegra20 (CC6 takes the same path; C7 is disabled there)
-or on Tegra114/Tegra124 (CC6 is disabled; only the place of
-ct_cpuidle_enter() in the C7 path changes).
-
-Based on linux-pm linux-next. The patch also touches
-arch/arm/mach-tegra/pm.c, so it needs an ack from the Tegra side, or
-it can go through the Tegra tree if you prefer.
-
-Tool use: Claude Code also drafted this patch and its description; I
-reviewed both.
----
- arch/arm/mach-tegra/pm.c        |  9 ++++++++-
- drivers/cpuidle/cpuidle-tegra.c | 16 +++++++++-------
- 2 files changed, 17 insertions(+), 8 deletions(-)
-
-diff --git a/arch/arm/mach-tegra/pm.c b/arch/arm/mach-tegra/pm.c
-index b21f51b8e19e..673559889719 100644
---- a/arch/arm/mach-tegra/pm.c
-+++ b/arch/arm/mach-tegra/pm.c
-@@ -8,6 +8,7 @@
- #include <linux/clk/tegra.h>
- #include <linux/cpumask.h>
- #include <linux/cpu_pm.h>
-+#include <linux/cpuidle.h>
- #include <linux/delay.h>
- #include <linux/err.h>
- #include <linux/io.h>
-@@ -194,7 +195,7 @@ static void tegra_pm_set(enum tegra_suspend_mode mode)
- 	tegra_pmc_enter_suspend_mode(mode);
- }
- 
--int tegra_pm_enter_lp2(void)
-+int __cpuidle tegra_pm_enter_lp2(void)
- {
- 	int err;
- 
-@@ -203,7 +204,13 @@ int tegra_pm_enter_lp2(void)
- 	cpu_cluster_pm_enter();
- 	suspend_cpu_complex();
- 
-+	/*
-+	 * The cluster PM notifiers called before and after this need RCU
-+	 * to be watching, so stop it only around the actual power-down.
-+	 */
-+	ct_cpuidle_enter();
- 	err = cpu_suspend(PHYS_OFFSET - PAGE_OFFSET, &tegra_sleep_cpu);
-+	ct_cpuidle_exit();
- 
- 	/*
- 	 * Resume L2 cache if it wasn't re-enabled early during resume,
-diff --git a/drivers/cpuidle/cpuidle-tegra.c b/drivers/cpuidle/cpuidle-tegra.c
-index d2fc216c38fc..131cbcb31517 100644
---- a/drivers/cpuidle/cpuidle-tegra.c
-+++ b/drivers/cpuidle/cpuidle-tegra.c
-@@ -109,12 +109,14 @@ static void tegra_cpuidle_unpark_secondary_cpus(void)
- 	}
- }
- 
--static int tegra_cpuidle_cc6_enter(unsigned int cpu)
-+static __cpuidle int tegra_cpuidle_cc6_enter(unsigned int cpu)
- {
- 	int ret;
- 
- 	if (cpu > 0) {
-+		ct_cpuidle_enter();
- 		ret = cpu_suspend(cpu, tegra_pm_park_secondary_cpu);
-+		ct_cpuidle_exit();
- 	} else {
- 		ret = tegra_cpuidle_wait_for_secondary_cpus_parking();
- 		if (!ret)
-@@ -126,7 +128,7 @@ static int tegra_cpuidle_cc6_enter(unsigned int cpu)
- 	return ret;
- }
- 
--static int tegra_cpuidle_c7_enter(void)
-+static __cpuidle int tegra_cpuidle_c7_enter(void)
- {
- 	int err;
- 
-@@ -134,7 +136,11 @@ static int tegra_cpuidle_c7_enter(void)
- 	if (err && err != -ENOSYS)
- 		return err;
- 
--	return cpu_suspend(0, tegra30_pm_secondary_cpu_suspend);
-+	ct_cpuidle_enter();
-+	err = cpu_suspend(0, tegra30_pm_secondary_cpu_suspend);
-+	ct_cpuidle_exit();
-+
-+	return err;
- }
- 
- static int tegra_cpuidle_coupled_barrier(struct cpuidle_device *dev)
-@@ -183,8 +189,6 @@ static __cpuidle int tegra_cpuidle_state_enter(struct cpuidle_device *dev,
- 	tegra_pm_set_cpu_in_lp2();
- 	cpu_pm_enter();
- 
--	ct_cpuidle_enter();
--
- 	switch (index) {
- 	case TEGRA_C7:
- 		err = tegra_cpuidle_c7_enter();
-@@ -199,8 +203,6 @@ static __cpuidle int tegra_cpuidle_state_enter(struct cpuidle_device *dev,
- 		break;
- 	}
- 
--	ct_cpuidle_exit();
--
- 	cpu_pm_exit();
- 	tegra_pm_clear_cpu_in_lp2();
- 	local_fiq_enable();
+Earlier combined-kernel Almond+ checks covered reset/probe/removal, LAN1
+protected-data transfers and automatic watchdog return to normal OpenWrt.
+Separate earlier fixtures checked 600 UDP echoes, 20 ICMPv6 replies and
+448 scatter-gather/jumbo frames. Protected-region hashes and flash layout
+matched; unrelated concurrent settings activity was excluded from any
+unchanged-settings claim. These observations predate the new retry/context
+fixes and are integration/functional checks, not throughput or offload
+results. 
 
 ---
-base-commit: 185f43f084029d63fbb39dc93ad98912059a9d73
-change-id: 20261130-upstream-cpuidle-tegra-rcu-bce826e44d11
+Changes in v6:
+- Keep zero-budget NAPI polling limited to TX completions.
+- Link to v5: https://lore.kernel.org/r/20261201-b4-cs7542-ethernet-v5-0-0c079f9c8b1b@gmail.com
+
+Changes in v5:
+- Use the network core's 64-bit per-CPU packet and byte totals.
+- Pack the MAC register value with get_unaligned_le32().
+- Update the global-controls dependency to v6.
+- Link to v4: https://lore.kernel.org/all/20261127-b4-cs7542-ethernet-v4-0-ea4d8cd6ef18@gmail.com/
+
+Changes in v4:
+- Bound DMA-owned RX head polling and defer retries with the IRQ masked.
+- Schedule NAPI with bottom halves disabled from process context.
+- Link to v3: https://lore.kernel.org/all/20261126-b4-cs7542-ethernet-v3-0-5db5d372e1bd@gmail.com/
+
+Changes in v3:
+- Include FCS in RX buffer recycling and retry transient descriptor ownership.
+- Validate the shared MAC prefix and reject sibling-clobbering changes.
+- Drop the RESET_CONTROLLER select from the Ethernet consumer.
+- Rely on reset provider error propagation instead of redundant status reads.
+- Use bulk deassert on bring-up; preserve all protective assertions on teardown.
+- Link to v2: https://patch.msgid.link/20261125-b4-cs7542-ethernet-v2-0-d0ea3c6eb375@gmail.com
+
+Changes in v2:
+- Use the common parent provider and all seven exclusive reset lines;
+  remove the virtual reset child, duplicate provider and consumer hook.
+- Assert and verify every line without protective-assert rollback;
+  retain active DMA allocations on any error and deassert in reverse order.
+- Use rgmii-id in the binding example for switch-inserted RX/TX delays.
+- Remove module parameters and unused internal-buffer mode; retain the
+  previous default external-DDR initialization policy.
+- Use NAPI weight64, plain static MMIO helpers and goto-based open cleanup;
+  retain the lock-protected publication and stopping gates.
+- Serialize shared NI RMW and stop on the first scheduler command error.
+- Keep MAC preflight before hardware cleanup registration and preserve
+  a late NVMEM probe defer instead of replacing it with a random MAC.
+- Recycle bounded RX fragments also when the frame is dropped.
+- Poll already queued RX after open and retain safe closed-port TX reaping.
+- Review Sashiko 231860: existing NI/SCH/NAPI fixes address the older v1;
+  temporary BM initialization bypass clearing follows the vendor sequence.
+- Link to v1: https://lore.kernel.org/all/20261123-b4-cs7542-ethernet-v1-0-fdb5e8c2d508@gmail.com/
+
+To: Fil Dunsky <filipp.dunsky@gmail.com>
+To: Andrew Lunn <andrew+netdev@lunn.ch>
+To: "David S. Miller" <davem@davemloft.net>
+To: Eric Dumazet <edumazet@kernel.org>
+To: Jakub Kicinski <kuba@kernel.org>
+To: Paolo Abeni <pabeni@redhat.com>
+To: Rob Herring <robh@kernel.org>
+To: Krzysztof Kozlowski <krzk+dt@kernel.org>
+To: Conor Dooley <conor+dt@kernel.org>
+To: Hans Ulli Kroll <ulli.kroll@googlemail.com>
+To: Linus Walleij <linusw@kernel.org>
+To: Philipp Zabel <p.zabel@pengutronix.de>
+To: Russell King <linux@armlinux.org.uk>
+Cc: netdev@vger.kernel.org
+Cc: devicetree@vger.kernel.org
+Cc: linux-kernel@vger.kernel.org
+Cc: linux-arm-kernel@lists.infradead.org
+
+---
+Fil Dunsky (3):
+      dt-bindings: net: Add Cortina CS7542 network engine
+      net: cortina: Add CS7542 CPU network datapath
+      MAINTAINERS: Add CS7542 network engine support
+
+ .../bindings/net/cortina,cs7542-ethernet.yaml      |  162 ++
+ MAINTAINERS                                        |    7 +
+ drivers/net/ethernet/cortina/Kconfig               |   13 +
+ drivers/net/ethernet/cortina/Makefile              |    3 +
+ drivers/net/ethernet/cortina/cs752x_fe.c           |  477 +++++
+ drivers/net/ethernet/cortina/cs752x_ne.c           | 1967 ++++++++++++++++++++
+ drivers/net/ethernet/cortina/cs752x_ne.h           |   13 +
+ drivers/net/ethernet/cortina/cs752x_sch_tm.c       |  688 +++++++
+ 8 files changed, 3330 insertions(+)
+---
+base-commit: b6a9fa34ce4187cb69d3c588a4bbffc31ce5db8f
+change-id: 20261123-b4-cs7542-ethernet-59c15dbc7e7e
+prerequisite-message-id: <20261129-cs7542-syscon-v6-0-553dc4c01460@gmail.com>
+prerequisite-patch-id: 27fe25055bcadb3c3fbc8b6788f31c2fb791df38
+prerequisite-patch-id: ae69b5cca6f4604972300a89411bdca0ea19ab57
+prerequisite-patch-id: 55dc4f1e91fc85340c4422438225f50fdf636799
+prerequisite-patch-id: 66fccae72a8f951ac0ee182490e98543af29bd89
+prerequisite-patch-id: 7fbe9405265ef3d1ec62811415a46c0061afd7c8
+prerequisite-patch-id: 01ece2c91e080d5cae6af81944159373776484ca
 
 Best regards,
 --  
-Patrick Fischer <admin@tsv-stahl-riesa.de>
+Fil Dunsky <filipp.dunsky@gmail.com>
 
