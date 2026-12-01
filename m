@@ -1,11 +1,11 @@
 From: Arun Iyengar <aiyengar1990@gmail.com>
-Date: Tue, 01 Dec 2026 10:25:09 +0000
-Subject: [PATCH RESEND 1/2] drm/rockchip: vop2: Reject double clocked modes
- on RK3588
+Date: Tue, 01 Dec 2026 10:25:10 +0000
+Subject: [PATCH RESEND 2/2] drm/bridge: synopsys: dw-hdmi-qp: Allow
+ interlaced modes
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261201-rk3588-interlace-v1-1-53b9a9153499@gmail.com>
+Message-Id: <20261201-rk3588-interlace-v1-2-53b9a9153499@gmail.com>
 References: <20261201-rk3588-interlace-v1-0-53b9a9153499@gmail.com>
 In-Reply-To: <20261201-rk3588-interlace-v1-0-53b9a9153499@gmail.com>
 To: Sandy Huang <hjc@rock-chips.com>, 
@@ -26,44 +26,36 @@ Cc: dri-devel@lists.freedesktop.org, linux-rockchip@lists.infradead.org,
  Cristian Ciocaltea <cristian.ciocaltea@collabora.com>, 
  Arun Iyengar <aiyengar1990@gmail.com>
 X-Mailer: b4 0.15.2
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1796120708; l=1221;
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1796120708; l=903;
  i=aiyengar1990@gmail.com; s=20261110; h=from:subject:message-id;
- bh=552SdLdmG+KybFPqh32b97uQLYRUzbBP6Eh4nDlCs5k=;
- b=e+8kkBei2OH2R2yCv6nBsKwTPARkubkxFtZ4zakMPTdql3M/tvBIya+5ydykb+YKGSHWk+YIi
- +q/roYPV5mfB0MEYBD5bARZHi7aOC+F1tALm5J2T+DN8EJ36Ho5fgtC
+ bh=JdB991WB7QVchwubHLTwNcdcVa5HjMmWEsErXD/u8W4=;
+ b=MEHIAFSe+F/2O8kq6NW+O7uwtRSC5tY1RqJ4xTiLoe510+qmlnU0kDo609QvAIMexCtG9W7Js
+ dzmVDA6aSLEBMwu6LUtYoACqP+Ux6PcoxZPHaOa5cS84ZNaJvsJSHDk
 X-Developer-Key: i=aiyengar1990@gmail.com; a=ed25519;
  pk=zXpRgUTrhaFe6jLyPqbBy3ccfkj04w0g2690Wv3mg+0=
 X-Endpoint-Received: by B4 Relay for aiyengar1990@gmail.com/20261110 with auth_id=1480
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-Pixel repeated modes (DRM_MODE_FLAG_DBLCLK, e.g. 720(1440)x480i) need
-each pixel sent twice. RK3588 cannot do that: DSP_CTRL.CORE_DCLK_DIV is
-reserved, dclk_core already runs at dclk/4 and the HDMI QP TX has no
-pixel repetition. The doubled dclk then sends a timing that does not
-match the VIC. Reject such modes on RK3588.
+drm_bridge_connector drops interlaced modes unless every bridge sets
+interlace_allowed. The controller only forwards the CRTC timing, so set it.
 
-Fixes: 5a028e8f062f ("drm/rockchip: vop2: Add support for rk3588")
 Signed-off-by: Arun Iyengar <aiyengar1990@gmail.com>
 ---
- drivers/gpu/drm/rockchip/rockchip_drm_vop2.c | 5 +++++
- 1 file changed, 5 insertions(+)
+ drivers/gpu/drm/bridge/synopsys/dw-hdmi-qp.c | 1 +
+ 1 file changed, 1 insertion(+)
 
-diff --git a/drivers/gpu/drm/rockchip/rockchip_drm_vop2.c b/drivers/gpu/drm/rockchip/rockchip_drm_vop2.c
-index 76d151b8bc52..1458d8ae79d6 100644
---- a/drivers/gpu/drm/rockchip/rockchip_drm_vop2.c
-+++ b/drivers/gpu/drm/rockchip/rockchip_drm_vop2.c
-@@ -1581,6 +1581,11 @@ static enum drm_mode_status vop2_crtc_mode_valid(struct drm_crtc *crtc,
- 	if (mode->hdisplay > vp->data->max_output.width)
- 		return MODE_BAD_HVALUE;
+diff --git a/drivers/gpu/drm/bridge/synopsys/dw-hdmi-qp.c b/drivers/gpu/drm/bridge/synopsys/dw-hdmi-qp.c
+index 984220928836..75b5adbe8178 100644
+--- a/drivers/gpu/drm/bridge/synopsys/dw-hdmi-qp.c
++++ b/drivers/gpu/drm/bridge/synopsys/dw-hdmi-qp.c
+@@ -1169,6 +1169,7 @@ struct dw_hdmi_qp *dw_hdmi_qp_bind(struct platform_device *pdev,
+ 	hdmi->bridge.type = DRM_MODE_CONNECTOR_HDMIA;
+ 	hdmi->bridge.vendor = "Synopsys";
+ 	hdmi->bridge.product = "DW HDMI QP TX";
++	hdmi->bridge.interlace_allowed = true;
  
-+	/* RK3588 cannot repeat pixels: no CORE_DCLK_DIV, dclk_core at dclk/4 */
-+	if (mode->flags & DRM_MODE_FLAG_DBLCLK &&
-+	    vp->vop2->version == VOP_VERSION_RK3588)
-+		return MODE_H_ILLEGAL;
-+
- 	return MODE_OK;
- }
- 
+ 	if (hdmi->no_hpd) {
+ 		hdmi->bridge.supported_hdmi_ver = HDMI_VERSION_1_4;
 
 -- 
 2.55.0
