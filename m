@@ -1,11 +1,10 @@
 From: Birk Skyum <birk.skyum@pm.me>
-Date: Tue, 01 Dec 2026 17:28:06 +0100
-Subject: [PATCH 1/2] soundwire: qcom: Take controller IRQ trigger type from
- DT
+Date: Tue, 01 Dec 2026 17:28:07 +0100
+Subject: [PATCH 2/2] soundwire: qcom: Balance runtime PM and hclk in remove
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261201-qcom-soundwire-rebind-fixes-v1-1-6c31d05f15b3@pm.me>
+Message-Id: <20261201-qcom-soundwire-rebind-fixes-v1-2-6c31d05f15b3@pm.me>
 References: <20261201-qcom-soundwire-rebind-fixes-v1-0-6c31d05f15b3@pm.me>
 In-Reply-To: <20261201-qcom-soundwire-rebind-fixes-v1-0-6c31d05f15b3@pm.me>
 To: Srinivas Kandagatla <srini@kernel.org>, Vinod Koul <vkoul@kernel.org>, 
@@ -14,55 +13,67 @@ To: Srinivas Kandagatla <srini@kernel.org>, Vinod Koul <vkoul@kernel.org>,
 Cc: linux-sound@vger.kernel.org, linux-arm-msm@vger.kernel.org, 
  linux-kernel@vger.kernel.org, Birk Skyum <birk.skyum@pm.me>
 X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1796142486; l=1768;
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1796142486; l=2283;
  i=birk.skyum@pm.me; s=20261201; h=from:subject:message-id;
- bh=LF/5JeV7oEDqa5gLkZ7Ct6nNFm7G7vCpCWMLeyysW8A=;
- b=DKpE96JznzTbSGUQdXcUzkl5kB4k4CxP2bBTD17+a6o3V7mz7JWL4+lzuHdy/raDN9Nn6dbo8
- IqQjL9173l7AGVZvDefdkaKZ6/ErpFvwyRfCnr3CMtnHchgJ8+Qz3+a
+ bh=vFnIMImDwwhFXgnOIGJO/ZhdbbPiqq28EVTStsN+4uI=;
+ b=648TKg3m7JiBq7qXCGfBNiJRM//vrRAFd3aAYKtp41paKqqp+i0Mbl1WvWCG/F8BkOW2nxKWM
+ EF9ohhKkGtcCQpAHRgWy41vrZX+mAMo/sikrre0bDObLkNw+XHJ0lJV
 X-Developer-Key: i=birk.skyum@pm.me; a=ed25519;
  pk=larBsKApouuUWo4r/sm8B5rrJR9lnlpxuR0Cc29nYu8=
 X-Endpoint-Received: by B4 Relay for birk.skyum@pm.me/20261201 with auth_id=1710
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-The controller interrupt is requested with IRQF_TRIGGER_RISING even
-though every Qualcomm device tree declares it IRQ_TYPE_LEVEL_HIGH. That
-request changes the IRQ mapping's trigger type to edge, and it stays
-that way after the driver unbinds. The next probe asks for the device
-tree's level type, irq_create_fwspec_mapping() refuses with "type
-mismatch", of_irq_get() returns 0, and probe fails with -EINVAL,
-leaving the sound card gone until reboot.
+qcom_swrm_probe() enables runtime PM and autosuspend at the end of
+probe, but qcom_swrm_remove() never disables runtime PM and
+unconditionally disables and unprepares ctrl->hclk even when runtime
+suspend has already released it.
 
-On a Lenovo Yoga Slim 7x (X1E80100), this triggers whenever the audio
-DSP driver reloads (for example after crash recovery or resuming from
-hibernation), which unbinds and rebinds the LPASS SoundWire controllers.
-Drop the hardcoded IRQF_TRIGGER_RISING flag so the trigger type comes
-from firmware.
+When the controller unbinds and rebinds (on X1E80100 whenever the audio
+DSP restarts, because the LPASS chain depends on clocks provided by the
+DSP), the unbind warns that hclk is already disabled/unprepared, and the
+second probe runs with runtime PM still enabled. sdw_bus_master_add()
+then triggers swrm_runtime_resume() before the bus is initialized and
+oopses with a NULL pointer dereference in sdw_bus_exit_clk_stop().
 
-Fixes: 02efb49aa805 ("soundwire: qcom: add support for SoundWire controller")
+Disable runtime PM and autosuspend in qcom_swrm_remove(), release hclk
+only if the device is not runtime-suspended, and mark the device
+suspended. Tested on a Lenovo Yoga Slim 7x (X1E80100) across ADSP
+reloads and five consecutive hibernation cycles.
+
+Fixes: 74e79da9fd46 ("soundwire: qcom: add runtime pm support")
 Signed-off-by: Birk Skyum <birk.skyum@pm.me>
 ---
- drivers/soundwire/qcom.c | 6 +++++-
- 1 file changed, 5 insertions(+), 1 deletion(-)
+ drivers/soundwire/qcom.c | 15 ++++++++++++++-
+ 1 file changed, 14 insertions(+), 1 deletion(-)
 
 diff --git a/drivers/soundwire/qcom.c b/drivers/soundwire/qcom.c
-index 6e0c5fb10..6dde94e42 100644
+index 6dde94e42..d3fd7ccad 100644
 --- a/drivers/soundwire/qcom.c
 +++ b/drivers/soundwire/qcom.c
-@@ -1713,9 +1713,13 @@ static int qcom_swrm_probe(struct platform_device *pdev)
- 	ctrl->reg_read(ctrl, SWRM_COMP_HW_VERSION, &ctrl->version);
- 	qcom_swrm_set_ee_register_layout(ctrl, data);
+@@ -1789,9 +1789,22 @@ static int qcom_swrm_probe(struct platform_device *pdev)
+ static void qcom_swrm_remove(struct platform_device *pdev)
+ {
+ 	struct qcom_swrm_ctrl *ctrl = dev_get_drvdata(&pdev->dev);
++	struct device *dev = &pdev->dev;
  
+ 	sdw_bus_master_delete(&ctrl->bus);
+-	clk_disable_unprepare(ctrl->hclk);
++
 +	/*
-+	 * Take the trigger type from the device tree. Forcing a rising edge
-+	 * changes the mapping of a level interrupt, and the next probe after
-+	 * an unbind then fails to map it ("type mismatch") and gets IRQ 0.
++	 * Balance pm_runtime_enable() in probe. Left enabled, the next probe
++	 * after an unbind (the audio DSP restarting unbinds the LPASS chain)
++	 * runtime-resumes the controller from sdw_bus_master_add() before its
++	 * bus is set up and oopses in sdw_bus_exit_clk_stop(). Runtime suspend
++	 * already released hclk, so release it here only if still active.
 +	 */
- 	ret = devm_request_threaded_irq(dev, ctrl->irq, NULL,
- 					qcom_swrm_irq_handler,
--					IRQF_TRIGGER_RISING |
- 					IRQF_ONESHOT,
- 					"soundwire", ctrl);
- 	if (ret) {
++	pm_runtime_disable(dev);
++	pm_runtime_dont_use_autosuspend(dev);
++	if (!pm_runtime_status_suspended(dev))
++		clk_disable_unprepare(ctrl->hclk);
++	pm_runtime_set_suspended(dev);
+ }
+ 
+ static int __maybe_unused swrm_runtime_resume(struct device *dev)
 
 -- 
 2.56.0
