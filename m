@@ -1,11 +1,11 @@
 From: David Heidelberg <david@ixit.cz>
-Date: Tue, 01 Dec 2026 11:07:05 +0100
-Subject: [PATCH v5 8/9] arm64: dts: qcom: sdm845-samsung-starqltechn:
- Update panel compatible
+Date: Tue, 01 Dec 2026 11:07:06 +0100
+Subject: [PATCH v5 9/9] arm64: dts: qcom: sdm845-google-crosshatch: Add
+ display panel
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261201-crosshatch-panel-v5-8-fe5a8c0a7fb2@ixit.cz>
+Message-Id: <20261201-crosshatch-panel-v5-9-fe5a8c0a7fb2@ixit.cz>
 References: <20261201-crosshatch-panel-v5-0-fe5a8c0a7fb2@ixit.cz>
 In-Reply-To: <20261201-crosshatch-panel-v5-0-fe5a8c0a7fb2@ixit.cz>
 To: Dzmitry Sankouski <dsankouski@gmail.com>, 
@@ -24,67 +24,120 @@ Cc: Marco Mattiolo <marco.mattiolo@hotmail.it>,
  linux-arm-msm@vger.kernel.org, phone-devel@vger.kernel.org, 
  David Heidelberg <david@ixit.cz>, Abel Vesa <abel.vesa@oss.qualcomm.com>
 X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=openpgp-sha256; l=1497; i=david@ixit.cz;
- h=from:subject:message-id; bh=mkxVrIpbAVEtMAGbgohHi1tEOw9U/nu44YtOaqkhOKA=;
- b=owEBbQKS/ZANAwAIAWACP8TTSSByAcsmYgBrDpxDE5dsuTbWRgXR9YYCdGy6V/zpUsaiGe6Wa
- kwi/fzdG3+JAjMEAAEIAB0WIQTXegnP7twrvVOnBHRgAj/E00kgcgUCaw6cQwAKCRBgAj/E00kg
- cjvcD/9i2/Ab9A0eOMJDNOfnzWW7/U0LyDfqfsudb54rn8MKE4TLT84WIscjMdhb5gU5FHkezvK
- GlUdAShufE08xCOQdNM8xAcoGzqRyPpunsApQOOZvGjrPlLcpnTdeIojy1zhu3AywpHu4Z4Uz3j
- mojA6yDgyJHQE1WN6Pj9n0MP1SK9O7Fupmlsov4IWf8D+ckmgdW2up8hecoHvsojvYKEJXYi2br
- P/fbgNf6yo+99gKosu/JWB9FiShacMIrLqlZfGz1ZQb+QDrb2JVUresW8n+vG0Z2Nr120ZKByuN
- XR0+XKto0eU9WqeQJ37f2sr1Sv+MmgrYI0KIVQh8QxPM9+dohmbAi/Kp60lgzZuN0s3/SAMvGev
- qbHNNNjW1dcOnj6KNXOZG2aHthDhxgTq09pGmW5H23Tdq+Qs2t9vbfojyZCmDxGK+nMybZZj7q9
- Iz/UWCwbg3QNcsE8oiz+FsA+C6OY6QuHir0/zr1LF2Tg6nfYmPj62+SdjdTKvS5zHXcj3MpNo3C
- TowTkJ7DEs3HkQnbj5w9XSjs10eJvWQzGfDEs9oE33yktnh50IkYXBHqFDOF0DJEtURSyern31n
- lEpecwVDG/552cmL8KH28MArT7ypS5eUt00JP/mo68vE0Koxrl58cBpukzt4b8z8yGzhA0vnsWJ
- HgaCvONOgmsrJzg==
+X-Developer-Signature: v=1; a=openpgp-sha256; l=2405; i=david@ixit.cz;
+ h=from:subject:message-id; bh=l8QBTJ8ref1Msq0JKQzugHzcJFNk74/gHb4UTuaLL9s=;
+ b=owEBbQKS/ZANAwAIAWACP8TTSSByAcsmYgBrDpxDGAE+U0/0MoVY/VBjNM3S8GGojuqM4FCzH
+ zy16GrOpHGJAjMEAAEIAB0WIQTXegnP7twrvVOnBHRgAj/E00kgcgUCaw6cQwAKCRBgAj/E00kg
+ cnaUEACxDzPjR33vPWVDn42ZP3FWAdu6ClDCTSPHlZN3kml6k6+msNzMVGyZawZRze+l2JNSJRn
+ N9UtQ6fc+OrBBt5x0jAuBOT3/EpUa4fA9YdSecz0+owLgGEZpTUKtsGwDDXLSWRU70ReZz2YdwM
+ cz15WsYfbQV/TSV1HEW87viHOXsidr5lCOW9afDXZ//f5B5seuBe3MWenDxJ4ADOvnz1/8BnoeA
+ geVPfFbgpgwyZyfqsL/iJPQZc1PXGX9MJEw+9jzpPq6cTVeiSLX8fTul2O+nzFNrfYnF8ttutIQ
+ Tl9IqG9q1Ym7BaKjV8lOZC/bDRuDnj+A5dBBHPL3D/p2ZcyA1bl/7epo7GiA8ASoGhSNL2m4KKD
+ kmp9XbZHKOxEK88LuzgGKVSUvDkw9humlSVmb+3ruHpWUxU1JpV/5zfAJvhwgN21liC/IfDfPHl
+ 6MBWJvj+rlsheVnVaanE/Q5feqDw1uC80y15vA6ngYzU2oQ1DX1+5XKpdbR7JYMWF7fCgjRg9vB
+ aRdWfCyljz/VhGeUjmpvW05xazNZ4R68UUnXr3oIPRvYvhH6kL6LM6eWMB8BsFAv2N4B3cwqIDf
+ lp/Fw8oYnF4ehZxGHJf/onwCi8DhKyoIK6VueyW8yv08v8xAMauJAzu5D/h5fnwNjU0oROauBuX
+ KIQr+jCMRtKy7xQ==
 X-Developer-Key: i=david@ixit.cz; a=openpgp;
  fpr=D77A09CFEEDC2BBD53A7047460023FC4D3492072
 X-Endpoint-Received: by B4 Relay for david@ixit.cz/default with auth_id=355
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-Original compatible describing only the DDIC used, but omit describing
-the panel used (Samsung AMB577PX01), which we have no way to detect.
+Wire up the Samsung AMB630QY01 AMOLED panel on the Pixel 3 XL and drop
+the MDSS/DISPCC disables that kept simple-framebuffer alive.
 
-New compatible allows without breaking ABI fixing the inverted reset.
-
-Reviewed-by: Petr Vorel <petr.vorel@gmail.com>
 Reviewed-by: Abel Vesa <abel.vesa@oss.qualcomm.com>
+Reviewed-by: Konrad Dybcio <konrad.dybcio@oss.qualcomm.com>
+Reviewed-by: Petr Vorel <petr.vorel@gmail.com>
 Signed-off-by: David Heidelberg <david@ixit.cz>
 ---
- arch/arm64/boot/dts/qcom/sdm845-samsung-starqltechn.dts | 4 ++--
- 1 file changed, 2 insertions(+), 2 deletions(-)
+ .../boot/dts/qcom/sdm845-google-crosshatch.dts     | 60 +++++++++++++++++++---
+ 1 file changed, 52 insertions(+), 8 deletions(-)
 
-diff --git a/arch/arm64/boot/dts/qcom/sdm845-samsung-starqltechn.dts b/arch/arm64/boot/dts/qcom/sdm845-samsung-starqltechn.dts
-index bd59f1dcd96dc..c156ed3733b4e 100644
---- a/arch/arm64/boot/dts/qcom/sdm845-samsung-starqltechn.dts
-+++ b/arch/arm64/boot/dts/qcom/sdm845-samsung-starqltechn.dts
-@@ -262,23 +262,23 @@ &mdss {
- 	status = "okay";
+diff --git a/arch/arm64/boot/dts/qcom/sdm845-google-crosshatch.dts b/arch/arm64/boot/dts/qcom/sdm845-google-crosshatch.dts
+index 2a81ca1d00b1b..3b788757b7303 100644
+--- a/arch/arm64/boot/dts/qcom/sdm845-google-crosshatch.dts
++++ b/arch/arm64/boot/dts/qcom/sdm845-google-crosshatch.dts
+@@ -10,27 +10,71 @@ / {
  };
  
- &mdss_dsi0 {
- 	vdda-supply = <&vreg_l26a_1p2>;
- 	status = "okay";
+ &battery {
+ 	charge-full-design-microamp-hours = <3480000>;
+ 	voltage-min-design-microvolt = <3600000>;
+ 	voltage-max-design-microvolt = <4400000>;
+ };
  
- 	panel@0 {
--		compatible = "samsung,s6e3ha8";
-+		compatible = "samsung,s6e3ha8-amb577px01";
- 		reg = <0>;
- 		vci-supply = <&s2dos05_ldo4>;
- 		vddr-supply = <&s2dos05_buck>;
- 		vdd3-supply = <&s2dos05_ldo1>;
- 		te-gpios = <&tlmm 10 GPIO_ACTIVE_HIGH>;
--		reset-gpios = <&tlmm 6 GPIO_ACTIVE_HIGH>;
+-&dispcc {
+-	/* Disable for now so simple-framebuffer continues working */
+-	status = "disabled";
+-};
+-
+ &framebuffer0 {
+ 	width = <1440>;
+ 	height = <2960>;
+ 	stride = <(1440 * 4)>;
+ };
+ 
+-&mdss {
+-	/* Disable for now so simple-framebuffer continues working */
+-	status = "disabled";
++&ibb {
++	regulator-min-microvolt = <4600000>;
++	regulator-max-microvolt = <6000000>;
++	regulator-over-current-protection;
++	regulator-pull-down;
++	regulator-soft-start;
++};
++
++&lab {
++	regulator-min-microvolt = <4600000>;
++	regulator-max-microvolt = <6000000>;
++	regulator-soft-start;
++	regulator-pull-down;
++};
++
++&mdss_dsi0 {
++	vdda-supply = <&vdda_mipi_dsi0_1p2>;
++
++	status = "okay";
++
++	panel@0 {
++		compatible = "samsung,s6e3ha8-amb630qy01";
++		reg = <0>;
++
++		vdd3-supply = <&vreg_l14a_1p8>;
++		vci-supply = <&vreg_l28a_3p0>;
++		vddpos-supply = <&lab>;
++		vddneg-supply = <&ibb>;
++
 +		reset-gpios = <&tlmm 6 GPIO_ACTIVE_LOW>;
- 		pinctrl-0 = <&dsi_default &dsi_te>;
- 		pinctrl-1 = <&dsi_suspend &dsi_te>;
- 		pinctrl-names = "default", "suspend";
++
++		pinctrl-0 = <&panel_default>;
++		pinctrl-names = "default";
++
++		port {
++			panel_in: endpoint {
++				remote-endpoint = <&mdss_dsi0_out>;
++			};
++		};
++	};
++};
++
++&mdss_dsi0_out {
++	data-lanes = <0 1 2 3>;
++	remote-endpoint = <&panel_in>;
++	qcom,te-source = "mdp_vsync_e";
++};
++
++&mdss_dsi0_phy {
++	vdds-supply = <&vdda_mipi_dsi0_pll>;
++
++	status = "okay";
+ };
  
- 		port {
- 			panel_in: endpoint {
- 				remote-endpoint = <&mdss_dsi0_out>;
- 			};
+ &wifi {
+ 	qcom,calibration-variant = "Google_crosshatch";
+ };
 
 -- 
 2.55.0
