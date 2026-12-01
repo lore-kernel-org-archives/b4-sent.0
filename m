@@ -1,118 +1,109 @@
-From: Mateo Amado Ares <mateoamadoares@gmail.com>
-Date: Tue, 01 Dec 2026 10:57:42 +0100
-Subject: [PATCH v3] media: amd: isp4: keep the subdev format when a stream
- stops
+From: David Heidelberg <david@ixit.cz>
+Subject: [PATCH v5 0/9] Pixel 3 XL display panel support
+Date: Tue, 01 Dec 2026 11:06:57 +0100
+Message-Id: <20261201-crosshatch-panel-v5-0-fe5a8c0a7fb2@ixit.cz>
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261201-isp4-start-stream-deadlock-v3-1-21b41d0448d7@gmail.com>
-X-B4-Tracking: v=1; b=H4sIAAAAAAAC/42QzU7EIBSFX6VhLRMuBUobY+Y9jAsolxl0+iMwj
- WYy7y5tF7pSNyQnufm+w7mRhDFgIl11IxGXkMI0llA/VKQ/m/GENLiSCWdcAdSMhjQLmrKJubw
- RzUAdGneZ+jfKNAoODi1oIAUwR/ThY4M/v+w5Xe0r9nklrhfnkPIUPzf7Auvdv0QLUEZb66VRS
- jTo2+NpMOFy6KeBrKKFf6M4g19RnAJtUEmBGpCL+ifqvpeO+H4tw+T9J2TAlMw2TFc9bg7G9R9
- 1gVpjnWa8qUHo4xynPI2HAZ/WFaxJSItwCLmrPCrvtZNONbJn0LS1bT2T4EAxKZ0TxjSSC1Ha3
- b8AApVZ2L4BAAA=
-X-Change-ID: 20261130-isp4-start-stream-deadlock-08e421deb181
-To: Bin Du <bin.du@amd.com>, Nirujogi Pratap <pratap.nirujogi@amd.com>, 
- Mauro Carvalho Chehab <mchehab@kernel.org>
-Cc: Sakari Ailus <sakari.ailus@linux.intel.com>, 
- Sultan Alsawaf <sultan@kerneltoast.com>, 
- Mario Limonciello <superm1@kernel.org>, linux-media@vger.kernel.org, 
- stable@vger.kernel.org, Mateo Amado Ares <mateoamadoares@gmail.com>
-X-Mailer: b4 0.15.2
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1796119061; l=3280;
- i=mateoamadoares@gmail.com; s=20261130; h=from:subject:message-id;
- bh=VJ6F4FHeuXIpKHNFCEmLAsFuxfK5VS/tbfvPaTK5leg=;
- b=bsqda/1XH5FjkfB45P1xm3hSNiZ8+Ulx6hMQ63gD7E6L5DN44mAhIpnhc4tJnl5Xz+7bkohXu
- /Kjp3E3DJ46BuLc/9fwMnZqznVbnbUXs/Om+RpmaPSf5c6xCdQoEiP7
-X-Developer-Key: i=mateoamadoares@gmail.com; a=ed25519;
- pk=H39pWupQ8AzWlWDq2wp73pvcRDIYI/xM7zPT3ovEvos=
-X-Endpoint-Received: by B4 Relay for mateoamadoares@gmail.com/20261130 with auth_id=1706
+X-B4-Tracking: v=1; b=H4sIAAAAAAAC/23NTU7DMBCG4atUXuPKnvgvrLhHxcIZj4kRSio7j
+ QpV7o7TSqVAlp80zzsXVignKux5d2GZ5lTSONShn3YMez+8EU+hbgYCjHBCcsxjKb2fsOdHP9A
+ HFwbJedPGzkZW2TFTTOdr8vB62+XUvRNOa2e96FOZxvx5/TnL9e6Wb0H8z8+SCx7IUKslBN+al
+ 3RO0x6/2Bqf4ZGrDQ6VCxc02i5aiPibN3cupXAbvKnc2RAUoYoW/3D1wEFvcFW5BOEDake2sT9
+ 8WZZvI0y9zn0BAAA=
+X-Change-ID: 20260801-crosshatch-panel-06ce8a69fb7f
+To: Dzmitry Sankouski <dsankouski@gmail.com>, 
+ Neil Armstrong <neil.armstrong@linaro.org>, 
+ Jessica Zhang <jesszhan0024@gmail.com>, David Airlie <airlied@gmail.com>, 
+ Simona Vetter <simona@ffwll.ch>, 
+ Maarten Lankhorst <maarten.lankhorst@linux.intel.com>, 
+ Maxime Ripard <mripard@kernel.org>, Thomas Zimmermann <tzimmermann@suse.de>, 
+ Rob Herring <robh@kernel.org>, Krzysztof Kozlowski <krzk+dt@kernel.org>, 
+ Conor Dooley <conor+dt@kernel.org>, Bjorn Andersson <andersson@kernel.org>, 
+ Konrad Dybcio <konradybcio@kernel.org>, Abel Vesa <abelvesa@kernel.org>
+Cc: Marco Mattiolo <marco.mattiolo@hotmail.it>, 
+ Konrad Dybcio <konrad.dybcio@oss.qualcomm.com>, 
+ Petr Vorel <petr.vorel@gmail.com>, dri-devel@lists.freedesktop.org, 
+ devicetree@vger.kernel.org, linux-kernel@vger.kernel.org, 
+ linux-arm-msm@vger.kernel.org, phone-devel@vger.kernel.org, 
+ David Heidelberg <david@ixit.cz>, 
+ Krzysztof Kozlowski <krzysztof.kozlowski@oss.qualcomm.com>, 
+ Abel Vesa <abel.vesa@oss.qualcomm.com>
+X-Mailer: b4 0.16.0
+X-Developer-Signature: v=1; a=openpgp-sha256; l=2631; i=david@ixit.cz;
+ h=from:subject:message-id; bh=kAuz2mLbOy+S73vQLuDKiC7jeHH+97r2QC3dpPLA5zg=;
+ b=owEBbQKS/ZANAwAIAWACP8TTSSByAcsmYgBrDpxDI8bmQ94lqhIFgBS5nL6lOdSUFtIgZVBNc
+ +c4HUML8LeJAjMEAAEIAB0WIQTXegnP7twrvVOnBHRgAj/E00kgcgUCaw6cQwAKCRBgAj/E00kg
+ cpL6EACuLPMLNYo1PNH7qGR6FWTBKIpcw+0/4P0JR+6QttEwLPOXpriIPHqdhIM/YVwXkoUuK9z
+ 89lgaOZgiwGdlFq43+jbVQYQm81+EEnwd259TKCYbVdwcyihA8J1tylAcLjPyUHaSUW2BtPfXJn
+ IZxl1M7mVQXRYEbVDhYmQHPUx2Yg8UtwJ9dN5fZ+rehmwxHrXj2Em8iXQiWLG7BnnVyn5HJLC3t
+ NnKLgdym5mIf3TB2udQn4tPf3nltqaLCR+nP7AmI6lPOB+PN1pB1HLiCFdTGGaR8SM4YRgngr/8
+ b7NCqpH/6Y4SKNvNzDTJCeHW5Xm4hl10czRWPjemdCPXGZw9KiTew1uB7hLyBfuPr8Q2/v3pu7S
+ 4Jk1YE0VxvZzPogh9SpjyWgbA1dnYeNRqTr50qclKCAbfAmjri+WEFeok3sa6oKNmFok5s/vfaE
+ +VxC8F44zHCDg8CZ1U/7kCYYTf3HdoN213H+BqY771dlMBn1LYsVu9nzeVgp8JcXx/myxjw6gev
+ Nn5NSIbLaEVTUyKQgUsMvhDZrJcMnmQ9DEZJuzoMTWtF6Zwm8IPVNdCSqFL93pzgvFRy0E8T8M8
+ n8bfvqro/Oq0mZtzDnothNPejCWb5ZBMH2Erjt4+EVW7SYSJZQbNUWWqYP0fMLUSQI0LYL5X5h2
+ G1UQrJe3V68Uadg==
+X-Developer-Key: i=david@ixit.cz; a=openpgp;
+ fpr=D77A09CFEEDC2BBD53A7047460023FC4D3492072
+X-Endpoint-Received: by B4 Relay for david@ixit.cz/default with auth_id=355
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-isp4sd_uninit_stream() clears the subdev pad format when a stream stops,
-but the video node only sets it at probe and on VIDIOC_S_FMT. Restarting
-a stream without S_FMT, which Chromium does during video calls, then
-fails:
+Introduce Samsung AMB630QY01 (Google Pixel 3 XL) panel.
 
-  amd_isp_capture amd_isp_capture: fail to get out prop
-  amd_isp_capture amd_isp_capture: fail to setup output
+Includes refactoring and improvements to the S6E3HA8 DDIC which is also
+used by Samsung S9 (Korea version).
 
-Keep the format across stream stop.
+Patches 7 and 9 switch to the new compatibles, so they must not reach
+the qcom tree before the driver patches land.
 
-Fixes: 4e5e7a7ddb4a ("media: platform: amd: isp4 subdev and firmware loading handling added")
-Cc: stable@vger.kernel.org
-Suggested-by: Bin Du <bin.du@amd.com>
-Assisted-by: Claude:claude-opus-5-5
-Signed-off-by: Mateo Amado Ares <mateoamadoares@gmail.com>
+Signed-off-by: David Heidelberg <david@ixit.cz>
 ---
-Based on Caspar's deadlock fix [1].
+Changes in v5:
+- nit: const -> enum (avoid changing the same lines twice). (Krzysztof)
+- Add R-bs.
+- Link to v4: https://patch.msgid.link/20261125-crosshatch-panel-v4-0-120adc58e737@ixit.cz
 
-Tested on an HP ZBook Ultra G1a with v7.3.6 plus [1]: STREAMOFF/STREAMON
-without S_FMT now streams frames instead of failing. v3 only drops the
-unused parameters and was build-tested.
+Changes in v4:
+- Entire allOf goes after required: block. Now really. (Krzysztof)
+- Improved wording of 1st commit. (Krzysztof)
+- Link to v3: https://patch.msgid.link/20261108-crosshatch-panel-v3-0-87dd4ec4f7cc@ixit.cz
 
 Changes in v3:
-- Drop the unused state and pad parameters of isp4sd_uninit_stream()
-  (Bin).
-- Rebase on [1].
-- Link to v2: https://lore.kernel.org/r/20261201-isp4-start-stream-deadlock-v2-1-7e654e81e243@gmail.com
+- Entire allOf goes after required: block. (Krzysztof)
+- Expalin dt-bindings changes more explicitly. (Krzysztof)
+- Dropped "Really assert reset on the failure" as requested by (Krzysztof)
+- Not addressed: "No, this is wrong. You just broke all the users of
+  this DTS.", due to non-existent usage outside of Linux and DTB for
+  this device being shipped always together with the kernel.
+- Link to v2: https://patch.msgid.link/20260924-crosshatch-panel-v2-0-08d5c7bf72fc@ixit.cz
 
 Changes in v2:
-- Drop patch 1, a duplicate of [1].
-- Keep the format on stream stop instead of setting it on every start
-  (Bin).
-- Link to v1: https://lore.kernel.org/r/20261130-isp4-start-stream-deadlock-v1-0-9bf5a6647ef9@gmail.com
-
-[1] https://lore.kernel.org/all/20261028-isp4-start-stream-deadlock-v1-1-babd80273148@proton.me/
----
- drivers/media/platform/amd/isp4/isp4_subdev.c | 14 ++------------
- 1 file changed, 2 insertions(+), 12 deletions(-)
-
-diff --git a/drivers/media/platform/amd/isp4/isp4_subdev.c b/drivers/media/platform/amd/isp4/isp4_subdev.c
-index 08512f060..a72d265cd 100644
---- a/drivers/media/platform/amd/isp4/isp4_subdev.c
-+++ b/drivers/media/platform/amd/isp4/isp4_subdev.c
-@@ -348,21 +348,11 @@ static int isp4sd_init_stream(struct isp4_subdev *isp_subdev)
- 	return 0;
- }
- 
--static void isp4sd_uninit_stream(struct isp4_subdev *isp_subdev,
--				 struct v4l2_subdev_state *state, u32 pad)
-+static void isp4sd_uninit_stream(struct isp4_subdev *isp_subdev)
- {
- 	struct isp4sd_sensor_info *sensor_info = &isp_subdev->sensor_info;
- 	struct isp4sd_output_info *output_info = &sensor_info->output_info;
- 	struct isp4_interface *ispif = &isp_subdev->ispif;
--	struct v4l2_mbus_framefmt *format;
--
--	format = v4l2_subdev_state_get_format(state, pad, 0);
--	if (!format) {
--		dev_err(isp_subdev->dev, "fail to get v4l2 format\n");
--	} else {
--		memset(format, 0, sizeof(*format));
--		format->code = MEDIA_BUS_FMT_YUYV8_1_5X8;
--	}
- 
- 	isp4if_clear_bufq(ispif);
- 	isp4if_clear_cmdq(ispif);
-@@ -785,7 +775,7 @@ static void __isp4sd_stop_stream(struct isp4_subdev *isp_subdev,
- 			dev_dbg(dev, "wait stop stream suc\n");
- 	}
- 
--	isp4sd_uninit_stream(isp_subdev, state, pad);
-+	isp4sd_uninit_stream(isp_subdev);
- }
- 
- static int isp4sd_stop_stream(struct isp4_subdev *isp_subdev,
+- Rebase on top of next-20260923.
+- Cosmetic fix s/Cosmtetic/Cosmetic/ fix in the commit msg. (Neil)
+- Link to v1: https://patch.msgid.link/20260920-crosshatch-panel-v1-0-de6e9512da96@ixit.cz
 
 ---
-base-commit: fe6ff8d5d675c01793b9f051d16055dd4aa75244
-change-id: 20261130-isp4-start-stream-deadlock-08e421deb181
-prerequisite-message-id: <20261028-isp4-start-stream-deadlock-v1-1-babd80273148@proton.me>
-prerequisite-patch-id: c6e32b46d8f414f9ca7d03294132efc76dfd3391
+David Heidelberg (9):
+      dt-bindings: display: panel: s6e3ha8: Adjust to reflect the DDIC and panel used
+      dt-bindings: display: panel: s6e3ha8: Add AMB630QY01 panel
+      drm/panel: s6e3ha8: Introduce AMB577PX01 panel compatible
+      drm/panel: s6e3ha8: Prepare for supporting multiple panels
+      drm/panel: s6e3ha8: Correct the polarity logic within
+      drm/panel: s6e3ha8: Assert reset GPIO in unprepare
+      drm/panel: s6e3ha8: Add Samsung AMB630QY01 (Google Pixel 3 XL) panel
+      arm64: dts: qcom: sdm845-samsung-starqltechn: Update panel compatible
+      arm64: dts: qcom: sdm845-google-crosshatch: Add display panel
+
+ .../bindings/display/panel/samsung,s6e3ha8.yaml    |  52 +++-
+ .../boot/dts/qcom/sdm845-google-crosshatch.dts     |  60 +++-
+ .../boot/dts/qcom/sdm845-samsung-starqltechn.dts   |   4 +-
+ drivers/gpu/drm/panel/panel-samsung-s6e3ha8.c      | 304 +++++++++++++++++----
+ 4 files changed, 354 insertions(+), 66 deletions(-)
+---
+base-commit: 909ef7a9a30fa139e69e555e3606680f5cca7726
+change-id: 20260801-crosshatch-panel-06ce8a69fb7f
 
 Best regards,
 --  
-Mateo Amado Ares <mateoamadoares@gmail.com>
+David Heidelberg <david@ixit.cz>
 
