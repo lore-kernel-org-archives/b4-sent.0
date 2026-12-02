@@ -1,10 +1,11 @@
 From: Xiubo Li <xiubo.li@clyso.com>
-Date: Wed, 02 Dec 2026 14:18:20 +0100
-Subject: [PATCH v3 1/3] ceph: do not read ahead on an mmap fault without Fc
+Date: Wed, 02 Dec 2026 14:18:21 +0100
+Subject: [PATCH v3 2/3] ceph: send the cap messages of an inode in the
+ order they were prepared
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261202-ceph-append-excl-v3-1-68fdbef33f32@clyso.com>
+Message-Id: <20261202-ceph-append-excl-v3-2-68fdbef33f32@clyso.com>
 References: <20261202-ceph-append-excl-v3-0-68fdbef33f32@clyso.com>
 In-Reply-To: <20261202-ceph-append-excl-v3-0-68fdbef33f32@clyso.com>
 To: Ilya Dryomov <idryomov@gmail.com>, Alex Markuze <amarkuze@redhat.com>, 
@@ -12,90 +13,158 @@ To: Ilya Dryomov <idryomov@gmail.com>, Alex Markuze <amarkuze@redhat.com>,
 Cc: ceph-devel@vger.kernel.org, linux-kernel@vger.kernel.org, 
  Anthony D'Atri <anthony.datri@gmail.com>, Xiubo Li <xiubo.li@clyso.com>
 X-Mailer: b4 0.15.2
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1796217507; l=3437;
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1796217507; l=6052;
  i=xiubo.li@clyso.com; s=20260625; h=from:subject:message-id;
- bh=BBAFrI3BKcwBa18DsjULW6cdSvYY9YQs79FFqzdS5gA=;
- b=7aq5uzcuXFlQ89NVZxtenk0dNkiVG3IIS2NMcVrT2nqiP6OUgj6bghGMW8IHwNrKyzkkBWkqT
- xCbGgKhMi0aDK4G/e9uasUwuczBsJlXfBibkHm9KkQFLHzW5OLGHlGD
+ bh=8YHVUnjj0Br3p7SPE+LaNOajN8xE5HB+wvVxwuph7Ts=;
+ b=QrNz0gzPx9Etojfrl5ikfd1G7caGHMIA42ewIG7oFDxBB/laSuG+x/IuiQtqru6EgXDMdTlFB
+ /hZ/VhvwD62BNgw5mRt1ns+PnH5fNpUnEsc3nykMGNgwPPW9hgja78D
 X-Developer-Key: i=xiubo.li@clyso.com; a=ed25519;
  pk=V3NGr0AgAopiUhaLY51ipBkLN5LlcLhjOEfLEq1RoZ8=
 X-Endpoint-Received: by B4 Relay for xiubo.li@clyso.com/20260625 with auth_id=840
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-ceph_filemap_fault() faults a page in through filemap_fault() also when
-it got Fr but not Fc, e.g. while another client writes the file and the
-filelock is in MIX.  It registers an rw context first, and
-ceph_init_request() lets every request with such a context through, so
-the read-around of that fault fills the page cache with the folios next
-to the faulting one as well, without Fc.
+__prep_cap() runs under i_ceph_lock: it drops the released caps from
+cap->implemented and moves the dirty caps to flushing.  __send_cap()
+then allocates and sends the message after the lock was dropped, so
+two threads that check the caps of an inode at the same time, e.g. one
+putting its last cap refs and one handling a revoke, can send their
+messages in the opposite order.
 
-Nothing drops those folios: we do not hold Fc, so no revoke of it
-invalidates them when another client writes the file.  Once we get Fc
-and Fb again, a buffered write into one of them uses it as it is and
-writes the whole folio back, with the old data over what the other
-client wrote in between.  Seen with an mmap writer on one client while
-two clients took turns appending to the file: on every turn change a
-few records of the other client were overwritten with zeroes; with
-MADV_RANDOM on the mapping (no read-around) none were.
+The later message no longer has the dirty caps, nor the caps that the
+earlier one gives up.  If it reaches the MDS first, the MDS sees those
+caps released with nothing dirty, finishes its gather and may hand the
+caps to another client before the flush with our new size and mtime
+arrives.  Seen with two clients appending to a file with O_DIRECT: the
+MDS completed the gather of Fw on an update with dirty=-, sent Fx with
+the old size to the other client, and the flush with the new size
+arrived 1 ms later; the other client wrote over our last record.
 
-Fail the readahead of a request whose rw context holds neither Fc nor
-LAZYIO, as when there is no rw context at all: the fault then reads
-only the folio it needs.
-
-Tested on a vstart cluster, KASAN and lockdep enabled, two mounts, 4
-O_APPEND writers on each taking turns on Fx (patch 3 of this series),
-150 records of 64 bytes per writer, and an mmap writer rewriting the
-first page of the file on one of the mounts:
-
-  +--------------------------------------+------+-------------------+
-  | case                                 | runs | records zeroed    |
-  +--------------------------------------+------+-------------------+
-  | without this patch                   | 12   | 62-88 of 1200     |
-  | without this patch, MADV_RANDOM      | 4    | 0                 |
-  | with this patch                      | 3    | 0                 |
-  +--------------------------------------+------+-------------------+
+Number the messages of an inode in __prep_cap() and let __send_cap()
+send them in that order.  A message that flushes dirty caps must not
+get lost on an allocation failure either, or the next one would reach
+the MDS without them all the same: allocate it with __GFP_NOFAIL.
 
 Signed-off-by: Xiubo Li <xiubo.li@clyso.com>
 ---
- fs/ceph/addr.c | 18 +++++++++++++++++-
- 1 file changed, 17 insertions(+), 1 deletion(-)
+ fs/ceph/caps.c  | 40 +++++++++++++++++++++++++++++++++++++++-
+ fs/ceph/inode.c |  3 +++
+ fs/ceph/super.h |  3 +++
+ 3 files changed, 45 insertions(+), 1 deletion(-)
 
-diff --git a/fs/ceph/addr.c b/fs/ceph/addr.c
-index 49b58f85dc17..d14121694051 100644
---- a/fs/ceph/addr.c
-+++ b/fs/ceph/addr.c
-@@ -754,6 +754,7 @@ static int ceph_init_request(struct netfs_io_request *rreq, struct file *file)
- 	struct ceph_file_info *fi = file ? file->private_data : NULL;
- 	int got = 0, want = CEPH_CAP_FILE_CACHE;
- 	struct ceph_netfs_request_data *priv;
-+	struct ceph_rw_context *rw_ctx;
- 	int ret = 0;
+diff --git a/fs/ceph/caps.c b/fs/ceph/caps.c
+index 3f4ac4d94d5b..ac96d6b85612 100644
+--- a/fs/ceph/caps.c
++++ b/fs/ceph/caps.c
+@@ -1398,6 +1398,7 @@ struct cap_msg_args {
+ 	umode_t			mode;
+ 	bool			inline_data;
+ 	bool			wake;
++	u32			ticket;		/* send order, see __send_cap() */
+ 	bool			encrypted;
+ 	u32			fscrypt_auth_len;
+ 	u8			fscrypt_auth[sizeof(struct ceph_fscrypt_auth)]; // for context
+@@ -1575,6 +1576,7 @@ static void __prep_cap(struct cap_msg_args *arg, struct ceph_inode_info *ci,
+ 	clear_bit(CEPH_I_FLUSH_BIT, &ci->i_ceph_flags);
  
- 	/* [DEPRECATED] Use PG_private_2 to mark folio being written to the cache. */
-@@ -775,7 +776,22 @@ static int ceph_init_request(struct netfs_io_request *rreq, struct file *file)
- 		 * ceph_read_iter() and ceph_filemap_fault() hold caps and
- 		 * register an rw context before entering the page cache.
- 		 */
--		if (ceph_find_rw_context(fi)) {
-+		rw_ctx = ceph_find_rw_context(fi);
-+		if (rw_ctx) {
-+			/*
-+			 * ceph_filemap_fault() may hold Fr only.  Then read
-+			 * just the folio that faulted, not ahead of it: no
-+			 * revoke of Fc would drop the folios read ahead when
-+			 * another client writes the file, and once we get
-+			 * Fc and Fb a buffered write would write them back
-+			 * stale over that client's data.
-+			 */
-+			if (rreq->origin == NETFS_READAHEAD &&
-+			    !(rw_ctx->caps & (CEPH_CAP_FILE_CACHE |
-+					      CEPH_CAP_FILE_LAZYIO))) {
-+				ret = -EACCES;
-+				goto out;
-+			}
- 			rreq->netfs_priv = priv;
- 			return 0;
- 		}
+ 	cap->issued &= retain;  /* drop bits we don't want */
++	arg->ticket = ci->i_cap_msg_next++;
+ 	/*
+ 	 * Wake up any waiters on wanted -> needed transition. This is due to
+ 	 * the weird transition from buffered to sync IO... we need to flush
+@@ -1698,14 +1700,48 @@ static inline int cap_msg_size(struct cap_msg_args *arg)
+  *
+  * Caller should hold snap_rwsem (read), s_mutex.
+  */
++/*
++ * __prep_cap() updates cap->implemented and moves the dirty caps to
++ * flushing under i_ceph_lock, but the message goes out after the lock
++ * was dropped.  Another thread may prepare a later message for the same
++ * inode meanwhile, which then no longer has the dirty caps nor the caps
++ * we are giving up: if it went out first, the MDS would see those caps
++ * released with nothing dirty, finish its gather and hand them (with an
++ * out of date size, say) to another client before our flush arrived.
++ * Send the messages of an inode in the order they were prepared.
++ */
++static void __cap_msg_wait_turn(struct ceph_inode_info *ci, u32 ticket)
++{
++	wait_event(ci->i_cap_msg_wq,
++		   READ_ONCE(ci->i_cap_msg_sent) == ticket);
++}
++
++static void __cap_msg_done(struct ceph_inode_info *ci)
++{
++	spin_lock(&ci->i_ceph_lock);
++	ci->i_cap_msg_sent++;
++	spin_unlock(&ci->i_ceph_lock);
++	wake_up_all(&ci->i_cap_msg_wq);
++}
++
+ static void __send_cap(struct cap_msg_args *arg, struct ceph_inode_info *ci)
+ {
+ 	struct ceph_msg *msg;
+ 	struct inode *inode = &ci->netfs.inode;
+ 	struct ceph_client *cl = ceph_inode_to_client(inode);
++	gfp_t gfp = GFP_NOFS;
+ 
+-	msg = ceph_msg_new(CEPH_MSG_CLIENT_CAPS, cap_msg_size(arg), GFP_NOFS,
++	/*
++	 * Do not drop a flush, e.g. of a new size: __prep_cap() moved the
++	 * dirty caps to flushing, so the later messages of this inode no
++	 * longer carry them and may release the caps.  The MDS could then
++	 * hand them to another client with the old size.
++	 */
++	if (arg->flush_tid)
++		gfp |= __GFP_NOFAIL;
++	msg = ceph_msg_new(CEPH_MSG_CLIENT_CAPS, cap_msg_size(arg), gfp,
+ 			   false);
++	__cap_msg_wait_turn(ci, arg->ticket);
+ 	if (!msg) {
+ 		pr_err_client(cl,
+ 			      "error allocating cap msg: ino (%llx.%llx)"
+@@ -1715,6 +1751,7 @@ static void __send_cap(struct cap_msg_args *arg, struct ceph_inode_info *ci)
+ 		spin_lock(&ci->i_ceph_lock);
+ 		__cap_delay_requeue(arg->session->s_mdsc, ci);
+ 		spin_unlock(&ci->i_ceph_lock);
++		__cap_msg_done(ci);
+ 		ceph_buffer_put(arg->old_xattr_buf);
+ 		ceph_buffer_put(arg->xattr_buf);
+ 		return;
+@@ -1722,6 +1759,7 @@ static void __send_cap(struct cap_msg_args *arg, struct ceph_inode_info *ci)
+ 
+ 	encode_cap_msg(msg, arg);
+ 	ceph_con_send(&arg->session->s_con, msg);
++	__cap_msg_done(ci);
+ 	ceph_buffer_put(arg->old_xattr_buf);
+ 	ceph_buffer_put(arg->xattr_buf);
+ 	if (arg->wake)
+diff --git a/fs/ceph/inode.c b/fs/ceph/inode.c
+index b615326f83bf..2e5d1256a3a5 100644
+--- a/fs/ceph/inode.c
++++ b/fs/ceph/inode.c
+@@ -675,6 +675,9 @@ struct inode *ceph_alloc_inode(struct super_block *sb)
+ 	ci->i_prealloc_cap_flush = NULL;
+ 	INIT_LIST_HEAD(&ci->i_cap_flush_list);
+ 	init_waitqueue_head(&ci->i_cap_wq);
++	ci->i_cap_msg_next = 0;
++	ci->i_cap_msg_sent = 0;
++	init_waitqueue_head(&ci->i_cap_msg_wq);
+ 	ci->i_hold_caps_max = 0;
+ 	INIT_LIST_HEAD(&ci->i_cap_delay_list);
+ 	INIT_LIST_HEAD(&ci->i_cap_snaps);
+diff --git a/fs/ceph/super.h b/fs/ceph/super.h
+index 0e6c8968b80d..b11083ad1da7 100644
+--- a/fs/ceph/super.h
++++ b/fs/ceph/super.h
+@@ -483,6 +483,9 @@ struct ceph_inode_info {
+ 	struct ceph_cap_flush *i_prealloc_cap_flush;
+ 	struct list_head i_cap_flush_list;
+ 	wait_queue_head_t i_cap_wq;      /* threads waiting on a capability */
++	/* cap messages prepared and sent, see __send_cap() */
++	u32 i_cap_msg_next, i_cap_msg_sent;
++	wait_queue_head_t i_cap_msg_wq;
+ 	unsigned long i_hold_caps_max; /* jiffies */
+ 	struct list_head i_cap_delay_list;  /* for delayed cap release to mds */
+ 	struct list_head i_cap_snaps;   /* snapped state pending flush to mds */
 
 -- 
 2.53.0
