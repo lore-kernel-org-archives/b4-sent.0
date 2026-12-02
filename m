@@ -1,15 +1,13 @@
 From: Ben Grisdale <bengris32@protonmail.ch>
-Subject: [PATCH 0/4] pinctrl: mediatek: Add pin configuration and EINT
- support for MT6797
-Date: Wed, 02 Dec 2026 16:46:58 +0000
-Message-Id: <20261202-mt6797-pinctrl-improvements-v1-0-86e87235fcb8@protonmail.ch>
+Date: Wed, 02 Dec 2026 16:46:59 +0000
+Subject: [PATCH 1/4] dt-bindings: pinctrl: mediatek,mt6779-pinctrl: Fix
+ MT6797 drive strengths
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-X-B4-Tracking: v=1; b=H4sIAAAAAAAC/yXMQQrCMBBG4auUWRtoamnQq4iLJv3VEZOGmViE0
- rub6ubBt3krKYShdG5WEiysPKcKe2goPMZ0h+Gpmrq2G2yNiWVwJ2cyp1DkZThmmRdEpKKmdb4
- fcfTWoqd6yIIbf373y/VvffsnQtmXtG1fWA8P6n8AAAA=
-X-Change-ID: 20261202-mt6797-pinctrl-improvements-07b4ae3b11e4
+Message-Id: <20261202-mt6797-pinctrl-improvements-v1-1-86e87235fcb8@protonmail.ch>
+References: <20261202-mt6797-pinctrl-improvements-v1-0-86e87235fcb8@protonmail.ch>
+In-Reply-To: <20261202-mt6797-pinctrl-improvements-v1-0-86e87235fcb8@protonmail.ch>
 To: Sean Wang <sean.wang@kernel.org>, 
  Yassine Oudjana <y.oudjana@protonmail.com>, 
  Linus Walleij <linusw@kernel.org>, Rob Herring <robh@kernel.org>, 
@@ -23,50 +21,38 @@ Cc: linux-mediatek@lists.infradead.org, linux-gpio@vger.kernel.org,
  linux-arm-kernel@lists.infradead.org, 
  Ben Grisdale <bengris32@protonmail.ch>
 X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1796230032; l=1753;
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1796230032; l=937;
  i=bengris32@protonmail.ch; s=20261018; h=from:subject:message-id;
- bh=5BhntKdIZjOxCvT1NGkUwhTi/7BUkUQJ//l0Aynwe1Y=;
- b=YXsmxslL9VzZyTwK/H1+qILmASL72B5bsiAv/oQD9MvpyGyzVi6tdQ7mIqwr+E3l6z2zlFpL9
- KNg+h7uMe1eBHGxuD0zmOLhzPP4QZiouOjEokJXBMUxepScyhmVib9M
+ bh=pFT25F36L6TuzhAa3cZKmQ4gagQT2ijh0awZp30XDRI=;
+ b=sKvUNg7nt0uJO1DgQbwuqGHsOTiVvyz09d8jWbaNuRgDfwTp1mVznj7DSWE/FyRA4zDPs4GSF
+ X8ZKJvHnjZcDsTzbAR3QhlNzyx71l6nxrvnq66cfvV5j8E72YJ1v80E
 X-Developer-Key: i=bengris32@protonmail.ch; a=ed25519;
  pk=4ewFRC2yNph/tXokHVzIDlgOA9Hxecf1AlBuD4eOnaU=
 X-Endpoint-Received: by B4 Relay for bengris32@protonmail.ch/20261018 with auth_id=1233
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-This patch series completes the original MT6797 pinctrl driver submitted
-back in 2018 from Linaro [1] by adding full support for pin configuration:
-pull, drive strength, input enable, Schmitt trigger and slew rate, along
-with External Interrupt (EINT) support.
+MT6797 pins support 2/4/6/8mA, 4/8/12/16mA or 2-16mA (in 2mA steps) drive
+strength, depending on the pin. Allow 6, 10 and 14mA.
 
-Existing DTs that do not provide the "eint" register base and interrupts
-are handled by Lee Jones' recently applied Paris fixes [2] [3].
-
-The associated device tree updates (adding EINT registers and interrupt)
-will be submitted in a later series that includes many fixups for the
-existing MT6797 device tree.
-
-This series has been tested on a 96boards Helio X20 development board.
-
-Link: https://lore.kernel.org/linux-mediatek/20181107174844.5381-1-manivannan.sadhasivam@linaro.org [1]
-Link: https://lore.kernel.org/linux-mediatek/20261119204748.2558209-6-lee@kernel.org [2]
-Link: https://lore.kernel.org/linux-mediatek/20261119204748.2558209-5-lee@kernel.org [3]
 Signed-off-by: Ben Grisdale <bengris32@protonmail.ch>
 ---
-Ben Grisdale (4):
-      dt-bindings: pinctrl: mediatek,mt6779-pinctrl: Fix MT6797 drive strengths
-      pinctrl: mediatek: mt6797: Add pin configuration support
-      dt-bindings: pinctrl: mediatek,mt6779-pinctrl: Add EINT registers
-      pinctrl: mediatek: mt6797: Add EINT support
+ Documentation/devicetree/bindings/pinctrl/mediatek,mt6779-pinctrl.yaml | 2 +-
+ 1 file changed, 1 insertion(+), 1 deletion(-)
 
- .../bindings/pinctrl/mediatek,mt6779-pinctrl.yaml  |   6 +-
- drivers/pinctrl/mediatek/pinctrl-mt6797.c          | 708 +++++++++++++++
- drivers/pinctrl/mediatek/pinctrl-mtk-mt6797.h      | 951 +++++++++++----------
- 3 files changed, 1230 insertions(+), 435 deletions(-)
----
-base-commit: d138596e9f822033490b2e577ec2ea64f2aa246c
-change-id: 20261202-mt6797-pinctrl-improvements-07b4ae3b11e4
+diff --git a/Documentation/devicetree/bindings/pinctrl/mediatek,mt6779-pinctrl.yaml b/Documentation/devicetree/bindings/pinctrl/mediatek,mt6779-pinctrl.yaml
+index 5b61da80da8b..2d394c7f7341 100644
+--- a/Documentation/devicetree/bindings/pinctrl/mediatek,mt6779-pinctrl.yaml
++++ b/Documentation/devicetree/bindings/pinctrl/mediatek,mt6779-pinctrl.yaml
+@@ -222,7 +222,7 @@ allOf:
+             '^pins':
+               properties:
+                 drive-strength:
+-                  enum: [2, 4, 8, 12, 16]
++                  enum: [2, 4, 6, 8, 10, 12, 14, 16]
+ 
+   - if:
+       properties:
 
-Best regards,
---  
-Ben Grisdale <bengris32@protonmail.ch>
+-- 
+2.56.0
 
