@@ -1,112 +1,224 @@
-From: Ahmet Zeren <niko3x@proton.me>
-Date: Thu, 03 Dec 2026 01:23:53 +0300
-Subject: [PATCH wireless-next] wifi: mac80211: reject invalid VHT rate
- combinations in radiotap
+From: Dickson Wu <dickson.wu@certik.com>
+Date: Wed, 02 Dec 2026 22:32:57 +0000
+Subject: [PATCH 6.12.y v3] block: Remove queue freezing from several sysfs
+ store callbacks
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261203-mac80211-vht-valid-v1-1-2309496c48a2@proton.me>
-X-B4-Tracking: v=1; b=H4sIAAAAAAAC/yWMQQ6CMBAAv0L27CZtRUS/YjyUspU1WEm3FhLC3
- 6l6nExmVhCKTALXaoVImYXfoYA+VOAGGx6E3BcGo0yjjTriy7pWGa0xDwmzHbnHc03q1NSdby8
- eSjhF8rz8pjeYOdJIIhhoSXD/a/l0T3LpO4Zt2wFVVDBfhQAAAA==
-X-Change-ID: 20261203-mac80211-vht-valid-74e0564bf89f
-To: Johannes Berg <johannes@sipsolutions.net>
-Cc: linux-wireless@vger.kernel.org, Luka Gejak <luka.gejak@linux.dev>, 
- Ahmet Zeren <niko3x@proton.me>
-X-Mailer: b4 0.15.2
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1796250235; l=3612;
- i=niko3x@proton.me; s=20261119; h=from:subject:message-id;
- bh=IR1f45Nz2PGA1HJHq7aSvW9LwPZRyD2ecvo8o6U0Sc8=;
- b=Nf3h/3yu0bne6U5yXwyFp4If+SUiiza+oV6i3WwU0x9U+Fz4YqOMLDrvgL4hqr0JxxMS0jrEe
- Th/chXvlODUBK9lLiri+1smPazP4q1etCUrRnQ+2jRETIgYhDNoWeNB
-X-Developer-Key: i=niko3x@proton.me; a=ed25519;
- pk=J4zNm2pudzQ/wF+pQ8xO+wW6jpcNa9EJ2C1g4DUAjhM=
-X-Endpoint-Received: by B4 Relay for niko3x@proton.me/20261119 with auth_id=1575
+Message-Id: <20261202-blk-612v3-v3-1-ac10f766d1b5@certik.com>
+X-B4-Tracking: v=1; b=H4sIAJicEGsC/z2NzQrCMBCEX6Xs2a0mlWB9FfGQn42NlqRka1FK3
+ 91Ewcsw8zHMrMCUAzGcmxUyLYFDiiV0uwbsoOONMLiSQR6kEkXQjA8sbunwJNVRON/7Xjso/Sm
+ TD6/v1gVUK2T7huuP89Pcyc51qDaNZkKTdbRDRUzRzSmNWPn+fwDb9gFSfuoynwAAAA==
+X-Change-ID: 20261202-blk-612v3-82641df9f9ad
+To: stable@vger.kernel.org
+Cc: Bart Van Assche <bvanassche@acm.org>, Jens Axboe <axboe@kernel.dk>, 
+ Nilay Shroff <nilay@linux.ibm.com>, Christoph Hellwig <hch@lst.de>, 
+ Ming Lei <ming.lei@redhat.com>, linux-block@vger.kernel.org
+X-Mailer: b4 0.16.0
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1796250776; l=6788;
+ i=dickson.wu@certik.com; s=dickson-b4; h=from:subject:message-id;
+ bh=XTph++v1VZ3U4boAEEHrhJ9b2KAR+25YD16aJ6YlzKA=;
+ b=my3ZHHyP+SrnYCC2CAnWZd/nnZ05LM8Zo6usj+SlXCkmPaJ0S+uKC6oxtv5bYtfAzVlLFsBQF
+ vX658s6LVhIDMhcP9+zj4o8xFsjC6uHbkfDVZkiW2/74wS/8LY+/UtR
+X-Developer-Key: i=dickson.wu@certik.com; a=ed25519;
+ pk=fxH7FS4FdojeJSGLJzgKdfO51Rvr4EW30yinj2mc1vg=
+X-Endpoint-Received: by B4 Relay for dickson.wu@certik.com/dickson-b4 with auth_id=1647
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-ieee80211_parse_tx_radiotap() checks a radiotap VHT rate only against
-the TX MCS map, which doesn't depend on the bandwidth. Some MCS, NSS and
-bandwidth combinations are not valid in 802.11ac, e.g. MCS 9 with one
-stream at 20 MHz, but they are still passed to the driver as the rate
-of the injected frame.
+From: Bart Van Assche <bvanassche@acm.org>
 
-Check the combination as well, so that such frames are handled like
-other frames with an unsupported radiotap rate. The invalid combinations
-are the ones minstrel_get_valid_vht_rates() excludes, plus MCS 9 with
-three streams at 160 MHz.
+commit 935a20d1bebf6236076785fac3ff81e3931834e9 upstream.
 
-Tested with mac80211_hwsim at 20, 40 and 80 MHz: frames with an invalid
-combination are no longer sent at the requested rate (hwsim sent them at
-6 Mbit/s), the others still are.
+Freezing the request queue from inside sysfs store callbacks may cause a
+deadlock in combination with the dm-multipath driver and the
+queue_if_no_path option. Additionally, freezing the request queue slows
+down system boot on systems where sysfs attributes are set synchronously.
 
-Reported-by: Luka Gejak <luka.gejak@linux.dev>
-Closes: https://lore.kernel.org/linux-wireless/179610495595.388673.1196096326230618192.rtw88-v3-reply-1@linux.dev/
-Signed-off-by: Ahmet Zeren <niko3x@proton.me>
+Fix this by removing the blk_mq_freeze_queue() / blk_mq_unfreeze_queue()
+calls from the store callbacks that do not strictly need these callbacks.
+Add the __data_racy annotation to request_queue.rq_timeout to suppress
+KCSAN data race reports about the rq_timeout reads.
+
+This patch may cause a small delay in applying the new settings.
+
+For all the attributes affected by this patch, I/O will complete
+correctly whether the old or the new value of the attribute is used.
+
+This patch affects the following sysfs attributes:
+* io_poll_delay
+* io_timeout
+* nomerges
+* read_ahead_kb
+* rq_affinity
+
+Here is an example of a deadlock triggered by running test srp/002
+if this patch is not applied:
+
+task:multipathd
+Call Trace:
+ <TASK>
+ __schedule+0x8c1/0x1bf0
+ schedule+0xdd/0x270
+ schedule_preempt_disabled+0x1c/0x30
+ __mutex_lock+0xb89/0x1650
+ mutex_lock_nested+0x1f/0x30
+ dm_table_set_restrictions+0x823/0xdf0
+ __bind+0x166/0x590
+ dm_swap_table+0x2a7/0x490
+ do_resume+0x1b1/0x610
+ dev_suspend+0x55/0x1a0
+ ctl_ioctl+0x3a5/0x7e0
+ dm_ctl_ioctl+0x12/0x20
+ __x64_sys_ioctl+0x127/0x1a0
+ x64_sys_call+0xe2b/0x17d0
+ do_syscall_64+0x96/0x3a0
+ entry_SYSCALL_64_after_hwframe+0x4b/0x53
+ </TASK>
+task:(udev-worker)
+Call Trace:
+ <TASK>
+ __schedule+0x8c1/0x1bf0
+ schedule+0xdd/0x270
+ blk_mq_freeze_queue_wait+0xf2/0x140
+ blk_mq_freeze_queue_nomemsave+0x23/0x30
+ queue_ra_store+0x14e/0x290
+ queue_attr_store+0x23e/0x2c0
+ sysfs_kf_write+0xde/0x140
+ kernfs_fop_write_iter+0x3b2/0x630
+ vfs_write+0x4fd/0x1390
+ ksys_write+0xfd/0x230
+ __x64_sys_write+0x76/0xc0
+ x64_sys_call+0x276/0x17d0
+ do_syscall_64+0x96/0x3a0
+ entry_SYSCALL_64_after_hwframe+0x4b/0x53
+ </TASK>
+
+Cc: Christoph Hellwig <hch@lst.de>
+Cc: Ming Lei <ming.lei@redhat.com>
+Cc: Nilay Shroff <nilay@linux.ibm.com>
+Cc: Martin Wilck <mwilck@suse.com>
+Cc: Benjamin Marzinski <bmarzins@redhat.com>
+Cc: stable@vger.kernel.org
+Fixes: af2814149883 ("block: freeze the queue in queue_attr_store")
+Signed-off-by: Bart Van Assche <bvanassche@acm.org>
+Reviewed-by: Nilay Shroff <nilay@linux.ibm.com>
+Signed-off-by: Jens Axboe <axboe@kernel.dk>
+[ adapted: skip store freeze, omit 5e40f4452dc9 lock, fold d23977fee1ee ]
+Signed-off-by: Dickson Wu <dickson.wu@certik.com>
 ---
-Luka noticed this while reviewing rtw88 injection patches, which now
-program the radiotap rate of injected frames as a fixed rate, and asked
-for 160 MHz to be covered too:
-https://lore.kernel.org/linux-wireless/179614018753.510251.8580890911440773532.rtw88-v3-patch-1-followup@linux.dev/
+Changes in v3:
+ - Drop q->limits_lock from queue_ra_store() per Sasha Levin's review.
+   6.12 has no sysfs_lock -> limits_lock order. The stable backport
+   of mainline commit c99f66e4084a is 1645cd7fd42c.
+   Omit the lock inherited from 5e40f4452dc9 ("block: protect
+   read_ahead_kb using q->limits_lock") and retain the timeout accesses
+   from d23977fee1ee ("block: remove q->sysfs_lock for attributes which
+   don't need it").
 
-The list of invalid combinations also matches the VHT validity table in
-Wireshark's radiotap dissector. A VHT field without a known bandwidth is
-checked as 20 MHz, the width the parser already gives it. The hwsim test used a 7.3.4 mac80211
-with this check added; 160 MHz could not be tested there, as hwsim's
-only 160 MHz range needs DFS, which blocks injection.
+Changes in v2:
+ - Rebased onto the current 6.12 stable queue per Sasha Levin's
+   request: the queue_io_timeout_show() hunk now sits on top of the
+   queued sysfs_emit() conversion and only adds READ_ONCE().
 
-AI tool use (Documentation/process/generated-content.rst): the patch was
-written with help from Claude Code (Claude Opus 5.5). It was asked to
-fix the issue Luka reported, check the invalid combinations against
-minstrel and the 802.11ac tables, and test it with mac80211_hwsim. I
-have reviewed and tested the change and take responsibility for it.
+Tested on the mirrored 6.12.119 tip with the 807 released 6.12.120
+patches and all 527 patches in the December 2 6.12 queue. The patch
+applies with git am --no-3way. The base and patched allmodconfig W=1
+builds of blk-sysfs.o and blk-settings.o reported zero diagnostics.
+The patched kernel booted under KVM with lockdep enabled and passed
+24 sysfs checks during NVMe I/O, including io_timeout, nomerges,
+rq_affinity and read_ahead_kb. SCSI disk removal and rediscovery
+passed during read_ahead_kb writes with no lockdep reports.
+
+The backport and the test runs were prepared with AI coding tools
+(OpenAI Codex agents, with review by Claude). I went over the result
+before signing off.
 ---
- net/mac80211/tx.c | 20 +++++++++++++++++++-
- 1 file changed, 19 insertions(+), 1 deletion(-)
+ block/blk-settings.c   |  2 +-
+ block/blk-sysfs.c      | 19 +++++++++++++++++--
+ include/linux/blkdev.h |  2 +-
+ 3 files changed, 19 insertions(+), 4 deletions(-)
 
-diff --git a/net/mac80211/tx.c b/net/mac80211/tx.c
-index cb9ecac25a9..a4eb43d430a 100644
---- a/net/mac80211/tx.c
-+++ b/net/mac80211/tx.c
-@@ -2196,6 +2196,23 @@ ieee80211_vht_tx_rate_supported(const struct ieee80211_sta_vht_cap *vht_cap,
- 	}
+diff --git a/block/blk-settings.c b/block/blk-settings.c
+index d72a283401c3..1a173d443750 100644
+--- a/block/blk-settings.c
++++ b/block/blk-settings.c
+@@ -21,7 +21,7 @@
+ 
+ void blk_queue_rq_timeout(struct request_queue *q, unsigned int timeout)
+ {
+-	q->rq_timeout = timeout;
++	WRITE_ONCE(q->rq_timeout, timeout);
+ }
+ EXPORT_SYMBOL_GPL(blk_queue_rq_timeout);
+ 
+diff --git a/block/blk-sysfs.c b/block/blk-sysfs.c
+index f21de1898ff1..55eff38c19c0 100644
+--- a/block/blk-sysfs.c
++++ b/block/blk-sysfs.c
+@@ -92,7 +92,11 @@ queue_ra_store(struct gendisk *disk, const char *page, size_t count)
+ 	ret = queue_var_store(&ra_kb, page, count);
+ 	if (ret < 0)
+ 		return ret;
+-	disk->bdi->ra_pages = ra_kb >> (PAGE_SHIFT - 10);
++	/*
++	 * bdi->ra_pages reads are not serialized against bdi->ra_pages writes.
++	 * Use WRITE_ONCE() to write bdi->ra_pages once.
++	 */
++	WRITE_ONCE(disk->bdi->ra_pages, ra_kb >> (PAGE_SHIFT - 10));
+ 	return ret;
  }
  
-+/*
-+ * Some VHT MCS, NSS and bandwidth combinations are not valid, as Ndbps / Nes
-+ * is not an integer for them, see also minstrel_get_valid_vht_rates()
-+ */
-+static bool ieee80211_vht_mcs_valid(u16 rate_flags, u8 mcs, u8 nss)
-+{
-+	if (rate_flags & IEEE80211_TX_RC_160_MHZ_WIDTH)
-+		return !(mcs == 9 && nss == 3);
-+	if (rate_flags & IEEE80211_TX_RC_80_MHZ_WIDTH)
-+		return !(mcs == 6 && (nss == 3 || nss == 7)) &&
-+		       !(mcs == 9 && nss == 6);
-+	if (rate_flags & IEEE80211_TX_RC_40_MHZ_WIDTH)
-+		return true;
-+
-+	return mcs != 9 || nss == 3 || nss == 6;
-+}
-+
- bool ieee80211_parse_tx_radiotap(struct sk_buff *skb,
- 				 struct net_device *dev,
- 				 const struct cfg80211_chan_def *chandef,
-@@ -2403,7 +2420,8 @@ bool ieee80211_parse_tx_radiotap(struct sk_buff *skb,
+@@ -342,7 +346,8 @@ static ssize_t queue_poll_store(struct gendisk *disk, const char *page,
  
- 			if (sband &&
- 			    ieee80211_vht_tx_rate_supported(&sband->vht_cap,
--							    vht_mcs, vht_nss))
-+							    vht_mcs, vht_nss) &&
-+			    ieee80211_vht_mcs_valid(rate_flags, vht_mcs, vht_nss))
- 				ieee80211_rate_set_vht(info->control.rates,
- 						       vht_mcs, vht_nss);
- 		} else if (sband) {
+ static ssize_t queue_io_timeout_show(struct gendisk *disk, char *page)
+ {
+-	return sysfs_emit(page, "%u\n", jiffies_to_msecs(disk->queue->rq_timeout));
++	return sysfs_emit(page, "%u\n",
++			jiffies_to_msecs(READ_ONCE(disk->queue->rq_timeout)));
+ }
+ 
+ static ssize_t queue_io_timeout_store(struct gendisk *disk, const char *page,
+@@ -701,11 +706,21 @@ queue_attr_store(struct kobject *kobj, struct attribute *attr,
+ 	}
+ 
+ 	mutex_lock(&q->sysfs_lock);
++	if (entry == &queue_ra_entry || entry == &queue_nomerges_entry ||
++	    entry == &queue_rq_affinity_entry || entry == &queue_poll_entry ||
++	    entry == &queue_poll_delay_entry || entry == &queue_io_timeout_entry) {
++		noio_flag = memalloc_noio_save();
++		res = entry->store(disk, page, length);
++		memalloc_noio_restore(noio_flag);
++		goto unlock;
++	}
++
+ 	blk_mq_freeze_queue(q);
+ 	noio_flag = memalloc_noio_save();
+ 	res = entry->store(disk, page, length);
+ 	memalloc_noio_restore(noio_flag);
+ 	blk_mq_unfreeze_queue(q);
++unlock:
+ 	mutex_unlock(&q->sysfs_lock);
+ 	return res;
+ }
+diff --git a/include/linux/blkdev.h b/include/linux/blkdev.h
+index 33f5b16c0fd9..eb60179e3b36 100644
+--- a/include/linux/blkdev.h
++++ b/include/linux/blkdev.h
+@@ -460,7 +460,7 @@ struct request_queue {
+ 	 */
+ 	unsigned long		queue_flags;
+ 
+-	unsigned int		rq_timeout;
++	unsigned int __data_racy rq_timeout;
+ 
+ 	unsigned int		queue_depth;
+ 
 
 ---
-base-commit: 59b2054f5e1d7f845a07df1504977a05a0c34e8a
-change-id: 20261203-mac80211-vht-valid-74e0564bf89f
+base-commit: 11e8de895f1ebb9bd42824b16be17271cbafa0b5
+change-id: 20261202-blk-612v3-82641df9f9ad
 
 Best regards,
 --  
-Ahmet Zeren <niko3x@proton.me>
+Dickson Wu <dickson.wu@certik.com>
 
