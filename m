@@ -1,165 +1,194 @@
 From: bob <bobmcd@tuta.io>
-Date: Thu, 03 Dec 2026 01:26:08 +0530
-Subject: [PATCH] ksmbd: bound the FileId reads of an unvalidated compound
- request
+Date: Thu, 03 Dec 2026 01:26:19 +0530
+Subject: [PATCH] drm/amdgpu: use the per-remote UALink generation count in
+ Source-Alias mode
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261203-fix-k2-ksmbd-get-file-ids-bound-v1-1-b8290edd7bcc@tuta.io>
-X-B4-Tracking: v=1; b=H4sIAAAAAAAA/yWNwQ6CMBBEf4Xs2U1oCY3yK8aDbRdYkWK6YEgI/
- +4ixzeZebOBUGYSaIoNMn1ZeEoK5lJA6J+pI+SoDLa0ztiywpZXHCwOMvqIHc0avI+SoJ+WFPH
- W1sFVhvzVOVDLJ5NO/g/3x8my+BeF+dDCvv8ALqtzUoMAAAA=
-X-Change-ID: 20261203-fix-k2-ksmbd-get-file-ids-bound-9f5c631eb866
-To: Namjae Jeon <linkinjeon@kernel.org>, 
- Sergey Senozhatsky <senozhatsky@chromium.org>, Tom Talpey <tom@talpey.com>, 
- ChenXiaoSong <chenxiaosong@chenxiaosong.com>, 
- Steve French <stfrench@microsoft.com>
-Cc: linux-cifs@vger.kernel.org, stable@vger.kernel.org, 
+Message-Id: <20261203-fix-u5-amdgpu-ualink-alias-gencount-v1-1-a2e17004b91c@tuta.io>
+X-B4-Tracking: v=1; b=H4sIAAAAAAAA/yWNSw7CMAwFr1J5jaU0qC3lKohFSN1gPmkV1wip6
+ t0xsBlpFm/eCkKFSeBYrVDoxcJTNql3FcRryImQB3Pwzre1d3sc+Y3aYHgOaVbU8OB8R2MQTJT
+ jpHnBsT24ru+MTQ9WmgvZ7PdyOv9d9HKjuHzTsG0fW2zjFYcAAAA=
+X-Change-ID: 20261203-fix-u5-amdgpu-ualink-alias-gencount-f68079768059
+To: Alex Deucher <alexander.deucher@amd.com>, 
+ =?utf-8?q?Christian_K=C3=B6nig?= <christian.koenig@amd.com>, 
+ David Airlie <airlied@gmail.com>, Simona Vetter <simona@ffwll.ch>, 
+ Mukul Joshi <mukul.joshi@amd.com>, Felix Kuehling <felix.kuehling@amd.com>, 
+ Harish Kasiviswanathan <Harish.Kasiviswanathan@amd.com>
+Cc: amd-gfx@lists.freedesktop.org, dri-devel@lists.freedesktop.org, 
  bob <bobmcd@tuta.io>
 X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1796241368; l=6016;
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1796241379; l=7213;
  i=bobmcd@tuta.io; s=bobkernel; h=from:subject:message-id;
- bh=vZdDgA7RgVjoLRj/Dv6nnVlKuhcov7bWY8Td7MZ/MHQ=;
- b=/MmZA5/T1b3u7cGCmd9JFdokDwKcgxSdCXzupzCYs7vINc7gTrwOGjnjmlhq08MJ8O5XnsWIS
- YI0Ylyf5TlbABC3j4l7mEBSFzn6hoQfyxnnEhSkTLOKW6qCL3HWCxLd
+ bh=FXxghDOfQbo5Z8RRsPj9bHxDdSgcn0Lh9bNd6SD/73Q=;
+ b=JHY636QSfI3T9Boe1Lz6gl54y1GR3oPCeLSovAAndKfqWLjWrVy/+wtrvlwDhvmEN3Ltqy7Mw
+ OwWevBjmuGnAVFnTvsWO9QyB/kYd2nsOEJmM36b+3M1QQhAw/MJAU3k
 X-Developer-Key: i=bobmcd@tuta.io; a=ed25519;
  pk=1I3MOmmgXLU7ne0uZsAkBoECke8R/Utq8jOgu673kT8=
 X-Endpoint-Received: by B4 Relay for bobmcd@tuta.io/bobkernel with auth_id=1726
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-init_chained_smb2_rsp() calls smb2_get_file_ids() on the request that was
-just processed to find the FileId to inherit into the next request of a
-related compound. The function reads the CtlCode of an IOCTL, the
-StructureSize of an oplock break and the 16-byte FileId at a per-command
-offset up to 104 bytes from the start of the SMB2 header, without checking
-that this many bytes are part of the message.
+The exporter keeps one importer_entry per remote accelerator, and stores
+the connection generation count the remote imported the handle under in
+that remote's own entry (importer_entries[remote_acc_id], see
+amdgpu_ualink_process_npa_req_msg()). The revoke and timeout loops of
+the cleanup worker read it from there.
 
-For a request that went through ksmbd_verify_smb_message() that is
-implied by the size validation. But __process_request() returns
-SERVER_HANDLER_CONTINUE when check_conn_state() fires, before the
-validation, and the compound is then still chained by
-is_chained_smb2_message(), which only checks that the next 64-byte
-header fits. An element that is, say, a QUERY_INFO with a small
-NextCommand is then only guaranteed to contain its 64-byte header, and
-the FileId is read up to 38 bytes past the end of the request buffer
-(a heap or vmalloc object of the PDU size plus one byte). The value is
-only stored in work->compound_fid and never returned to the client, so
-this is an out-of-bounds read, not an information leak, and it needs the
-connection state to change while the compound is being processed.
+In Source-Alias mode all remotes share one NPA address, which lives in
+importer_entries[0], and four loops select imp_entry = &importer_entries[0]
+to read npa_addr. They also pass imp_entry->generation_count to
+amdgpu_ualink_check_conn_ready() and to
+amdgpu_ualink_handle_connection_reset(): in
+amdgpu_ualink_force_retry_rpcs(), twice in
+amdgpu_ualink_send_tlb_shootdown() and in
+amdgpu_ualink_unmap_all_npa_addr(). That is the generation of accelerator
+0, whatever the remote is. Since a generation count of 0 means "any
+generation" and a non-zero one is matched exactly, the result is wrong in
+both directions:
 
-Pass the number of bytes left in the request message to
-smb2_get_file_ids() and return false when the fields it needs are not
-inside it. The two callers pass the length from the start of the
-current compound element to the end of the message. Requests that
-passed validation are unaffected, since their fixed size covers the
-FileId.
+ - if accelerator 0 did not import the handle, entry 0 holds 0 and every
+   remote is accepted, including one whose connection has been
+   re-established since it imported the handle;
+ - if accelerator 0 imported the handle under generation G0 and another
+   importer R imported it under a different generation, R fails the
+   check: its bit is cleared without sending a TLB shootdown, and the
+   connection reset for R is skipped or done against the wrong
+   generation.
+
+In Source-Alias mode the unmap of the shared NPA address is still done
+once, for the first remote that passes the check. This patch does not
+change that policy.
+
+Use the generation count of the remote's own entry in the four places, and
+keep imp_entry for the shared NPA address. In Source-Ident mode imp_entry
+already is the remote's entry, so nothing changes there.
 
 This issue was found by manual code review with the help of an AI coding
 assistant (Claude Opus 5.5), which also drafted this patch. It has been
 compile-tested with W=1 and smatch on x86_64 allmodconfig (no new
-warnings; smatch reports the same two pre-existing warnings in this file
-before and after). It has not been runtime-tested (no KASAN run) and no
-reproducer was built: the connection state has to flip inside a window of
-a few microseconds, which was not attempted.
+warnings; the only warnings are four pre-existing ones in this file). It
+has not been runtime-tested: it needs UALink hardware and several nodes,
+and no reproducer was built.
 
-Fixes: 318cd7461a7f ("ksmbd: inherit FileIds in related compound requests")
-Fixes: 3f67e624e591 ("ksmbd: propagate failed command status in related compounds")
-Cc: stable@vger.kernel.org
+Fixes: 8ad8d0cdb4c3 ("drm/amdgpu: Cleanup exported UALink handles")
+Fixes: 003da01f2022 ("drm/amdgpu: Send TLB shootdown on exported memory unmap")
+Fixes: e6b969fe8d28 ("drm/amdgpu: Reset UALink connection on failed TLB-shootdown send")
 Signed-off-by: bob <bobmcd@tuta.io>
 ---
-ksmbd: bound the FileId reads of an unvalidated compound request
----
- fs/smb/server/smb2pdu.c | 38 ++++++++++++++++++++++++++++++++++----
- 1 file changed, 34 insertions(+), 4 deletions(-)
+Note for the amdgpu maintainers (not part of the commit message):
 
-diff --git a/fs/smb/server/smb2pdu.c b/fs/smb/server/smb2pdu.c
-index a5601d170d23..c04435f53485 100644
---- a/fs/smb/server/smb2pdu.c
-+++ b/fs/smb/server/smb2pdu.c
-@@ -455,8 +455,27 @@ int smb2_set_rsp_credits(struct ksmbd_work *work)
- 	return 0;
- }
+This patch only fixes which generation count is used. It deliberately
+leaves the Source-Alias unmap policy alone, and I am not sure it is
+right: amdgpu_ualink_unmap_all_npa_addr() and
+amdgpu_ualink_force_retry_rpcs() act once on the shared NPA address,
+gated on the first set-bit remote whose connection check passes. If no
+importer passes, the shared NPA range is still freed
+(amdgpu_ualink_free_all_npa_va()) without the unmap. Should the
+alias-mode PTE.X and unmap of the shared NPA range run unconditionally,
+since they do not depend on the remote?
+
+Also note the check becomes stricter in one case: when entry 0's
+generation_count is 0 it used to match any remote, and now each remote
+is compared exactly. An importer whose bit survived a reconnect can
+therefore cause the only unmap to be skipped.
+---
+ drivers/gpu/drm/amd/amdgpu/amdgpu_ualink.c | 26 +++++++++++++++++++-------
+ 1 file changed, 19 insertions(+), 7 deletions(-)
+
+diff --git a/drivers/gpu/drm/amd/amdgpu/amdgpu_ualink.c b/drivers/gpu/drm/amd/amdgpu/amdgpu_ualink.c
+index d025b4183b29..1546c5d5c675 100644
+--- a/drivers/gpu/drm/amd/amdgpu/amdgpu_ualink.c
++++ b/drivers/gpu/drm/amd/amdgpu/amdgpu_ualink.c
+@@ -2614,7 +2614,7 @@ static void amdgpu_ualink_force_retry_rpcs(struct amdgpu_device *adev,
+ 	struct dma_fence *fence = NULL;
+ 	struct amdgpu_bo *bo;
+ 	struct drm_exec exec;
+-	u32 remote_acc_id;
++	u32 remote_acc_id, gen_count;
+ 	int r;
  
--static bool smb2_get_file_ids(struct smb2_hdr *hdr, u64 *volatile_id,
--			      u64 *persistent_id)
-+/*
-+ * Return the number of bytes of the request message that follow, and include,
-+ * the SMB2 header of the current (possibly compounded) request.
-+ */
-+static unsigned int smb2_req_buf_next_len(struct ksmbd_work *work)
-+{
-+	unsigned int len = get_rfc1002_len(work->request_buf);
-+
-+	if (work->next_smb2_rcv_hdr_off >= len)
-+		return 0;
-+	return len - work->next_smb2_rcv_hdr_off;
-+}
-+
-+/*
-+ * @len is the number of valid bytes starting at @hdr. A compounded request
-+ * that was not validated (check_conn_state() skips the validation) is only
-+ * known to contain a full SMB2 header, so do not read the FileId, or the
-+ * fields that decide where it is, beyond @len.
-+ */
-+static bool smb2_get_file_ids(struct smb2_hdr *hdr, unsigned int len,
-+			      u64 *volatile_id, u64 *persistent_id)
- {
- 	unsigned int offset;
+ 	bo = exp_xa_node->bo;
+@@ -2633,6 +2633,10 @@ static void amdgpu_ualink_force_retry_rpcs(struct amdgpu_device *adev,
+ 		else
+ 			imp_entry = &exp_xa_node->importer_entries[remote_acc_id];
+ 		npa_addr = imp_entry->npa_addr;
++		/* The generation count is per remote, also in Source-Alias
++		 * mode where imp_entry is the shared importer_entries[0].
++		 */
++		gen_count = exp_xa_node->importer_entries[remote_acc_id].generation_count;
  
-@@ -479,6 +498,10 @@ static bool smb2_get_file_ids(struct smb2_hdr *hdr, u64 *volatile_id,
- 	case SMB2_IOCTL: {
- 		struct smb2_ioctl_req *req = (struct smb2_ioctl_req *)hdr;
+ 		/* If the connection state changed while we are freeing
+ 		 * the BO, then ignore this importer. We will unmap this
+@@ -2641,7 +2645,7 @@ static void amdgpu_ualink_force_retry_rpcs(struct amdgpu_device *adev,
+ 		 * the importer_bitmap in the same function.
+ 		 */
+ 		if (!amdgpu_ualink_check_conn_ready(adev, remote_acc_id,
+-					imp_entry->generation_count))
++					gen_count))
+ 			continue;
  
-+		if (len < offsetof(struct smb2_ioctl_req, CtlCode) +
-+			  sizeof(req->CtlCode))
-+			return false;
-+
- 		switch (le32_to_cpu(req->CtlCode)) {
- 		case FSCTL_DFS_GET_REFERRALS:
- 		case FSCTL_DFS_GET_REFERRALS_EX:
-@@ -503,6 +526,8 @@ static bool smb2_get_file_ids(struct smb2_hdr *hdr, u64 *volatile_id,
- 		offset = offsetof(struct smb2_set_info_req, PersistentFileId);
- 		break;
- 	case SMB2_OPLOCK_BREAK:
-+		if (len < offsetof(struct smb2_oplock_break, OplockLevel))
-+			return false;
- 		if (((struct smb2_oplock_break *)hdr)->StructureSize !=
- 		    cpu_to_le16(OP_BREAK_STRUCT_SIZE_20))
- 			return false;
-@@ -512,6 +537,9 @@ static bool smb2_get_file_ids(struct smb2_hdr *hdr, u64 *volatile_id,
- 		return false;
+ 		/* Set PTE.X = 1 */
+@@ -2695,7 +2699,7 @@ static void amdgpu_ualink_send_tlb_shootdown(struct amdgpu_device *adev,
+ 	u32 accel_id = adev->ualink.info->ppod.accel_id;
+ 	struct amdgpu_ualink_importer_entry *imp_entry;
+ 	u64 npa_addr, size;
+-	u32 remote_acc_id;
++	u32 remote_acc_id, gen_count;
+ 	int r;
+ 
+ 	size = amdgpu_bo_ngpu_pages(exp_xa_node->bo);
+@@ -2712,9 +2716,13 @@ static void amdgpu_ualink_send_tlb_shootdown(struct amdgpu_device *adev,
+ 
+ 		npa_addr = STRIP_NPA(imp_entry->npa_addr);
+ 		npa_addr = GENERATE_NPA(npa_addr, accel_id);
++		/* The generation count is per remote, also in Source-Alias
++		 * mode where imp_entry is the shared importer_entries[0].
++		 */
++		gen_count = exp_xa_node->importer_entries[remote_acc_id].generation_count;
+ 
+ 		if (!amdgpu_ualink_check_conn_ready(adev, remote_acc_id,
+-					imp_entry->generation_count)) {
++					gen_count)) {
+ 			clear_bit(remote_acc_id,
+ 				  exp_xa_node->importers_bitmap);
+ 			continue;
+@@ -2737,7 +2745,7 @@ static void amdgpu_ualink_send_tlb_shootdown(struct amdgpu_device *adev,
+ 			 */
+ 			amdgpu_ualink_handle_connection_reset(adev, remote_acc_id,
+ 						AMDGPU_UALINK_CONN_NOT_READY,
+-						imp_entry->generation_count);
++						gen_count);
+ 		}
  	}
+ }
+@@ -2755,7 +2763,7 @@ static void amdgpu_ualink_unmap_all_npa_addr(struct amdgpu_device *adev,
+ 	struct dma_fence *fence = NULL;
+ 	struct drm_exec exec;
+ 	u64 npa_addr, size;
+-	u32 remote_acc_id;
++	u32 remote_acc_id, gen_count;
+ 	int r;
  
-+	if (len < offset + sizeof(*persistent_id) + sizeof(*volatile_id))
-+		return false;
-+
- 	/* FileId contains consecutive persistent and volatile opaque values. */
- 	memcpy(persistent_id, (char *)hdr + offset, sizeof(*persistent_id));
- 	memcpy(volatile_id, (char *)hdr + offset + sizeof(*persistent_id),
-@@ -532,7 +560,8 @@ bool smb2_check_compound_fid(struct ksmbd_work *work)
+ 	size = amdgpu_bo_ngpu_pages(exp_xa_node->bo);
+@@ -2774,9 +2782,13 @@ static void amdgpu_ualink_unmap_all_npa_addr(struct amdgpu_device *adev,
+ 		else
+ 			imp_entry = &exp_xa_node->importer_entries[remote_acc_id];
+ 		npa_addr = imp_entry->npa_addr;
++		/* The generation count is per remote, also in Source-Alias
++		 * mode where imp_entry is the shared importer_entries[0].
++		 */
++		gen_count = exp_xa_node->importer_entries[remote_acc_id].generation_count;
  
- 	if (!work->compound_fid_missing &&
- 	    !work->compound_fid_present &&
--	    smb2_get_file_ids(req, &volatile_id, &persistent_id))
-+	    smb2_get_file_ids(req, smb2_req_buf_next_len(work),
-+			      &volatile_id, &persistent_id))
- 		work->compound_fid_missing = true;
- 
- 	if (!work->compound_fid_missing)
-@@ -559,7 +588,8 @@ static void init_chained_smb2_rsp(struct ksmbd_work *work)
- 	u64 volatile_id = KSMBD_NO_FID, persistent_id = KSMBD_NO_FID;
- 	bool req_has_fid;
- 
--	req_has_fid = smb2_get_file_ids(req, &volatile_id, &persistent_id);
-+	req_has_fid = smb2_get_file_ids(req, smb2_req_buf_next_len(work),
-+					&volatile_id, &persistent_id);
- 	/* A failed CREATE is handled through compound_status instead. */
- 	work->compound_fid_present = req_has_fid || req->Command == SMB2_CREATE;
- 	if (!work->compound_fid_present) {
+ 		if (!amdgpu_ualink_check_conn_ready(adev, remote_acc_id,
+-					imp_entry->generation_count)) {
++					gen_count)) {
+ 			clear_bit(remote_acc_id,
+ 				  exp_xa_node->importers_bitmap);
+ 			continue;
 
 ---
 base-commit: fe6ff8d5d675c01793b9f051d16055dd4aa75244
-change-id: 20261203-fix-k2-ksmbd-get-file-ids-bound-9f5c631eb866
+change-id: 20261203-fix-u5-amdgpu-ualink-alias-gencount-f68079768059
 
 Best regards,
 --  
