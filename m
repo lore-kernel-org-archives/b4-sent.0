@@ -1,130 +1,404 @@
-From: Weidong Wang <weidongw@illinois.edu>
-Date: Tue, 01 Dec 2026 21:45:40 -0600
-Subject: [PATCH v2] fbdev: cirrusfb: Fix overflow in the video memory check
+From: Arun Iyengar <aiyengar1990@gmail.com>
+Date: Wed, 02 Dec 2026 04:30:10 +0000
+Subject: [PATCH v5] PM / devfreq: Do not change the frequency of a
+ suspended device
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261201-c4-n053-v2-1-e18ac50a32cf@illinois.edu>
-X-B4-Tracking: v=1; b=H4sIAGOUD2sC/2WNQQ6CMBREr0L+2pq2gBRX3sOwqO1HviEtaaHRE
- O5uwaWZ1UvezKwQMRBGuBYrBEwUybsM8lSAGbR7IiObGSSXFyGEZKZijtclk02rtLKKy1ZDtqe
- APb2PpXv347g8Xmjmvb4bA8XZh89xlcTu/a8mwXKwqrFv6pJX5kbjSM5TPKNdoNu27Qv0qf29s
- wAAAA==
-X-Change-ID: 20261112-c4-n053-2798a8d8029a
-To: Helge Deller <deller@gmx.de>
-Cc: linux-fbdev@vger.kernel.org, dri-devel@lists.freedesktop.org, 
- linux-kernel@vger.kernel.org, Krzysztof Helt <krzysztof.h1@wp.pl>, 
- Andrew Morton <akpm@linux-foundation.org>, stable@vger.kernel.org, 
- Zijie Zhao <zijie4@illinois.edu>, Weidong Wang <weidongw@illinois.edu>
-X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1796183140; l=4627;
- i=weidongw@illinois.edu; s=20261108; h=from:subject:message-id;
- bh=GP8rfyilCv/Jq6gP4gNVpBBKvDVaQb2EoN2cbSAXEko=;
- b=ClCKsH0FquEGidipy7anFU5zZLmxNvoYINj36+7vwOrJCO+CWdbJ35He1B8NoePyrE60ZeLaB
- LQYJA6/sdBdC0OrkkX7MCgb7ea9cp8d1YiOKXN5HNMAJbPQotNAuBT7
-X-Developer-Key: i=weidongw@illinois.edu; a=ed25519;
- pk=DR2S1xPEa5sELrWPfOpvUphJQ2VHC+MDc/wJavE/ifg=
-X-Endpoint-Received: by B4 Relay for weidongw@illinois.edu/20261108 with auth_id=1449
+Message-Id: <20261202-devfreq-suspend-sync-v5-1-ab29a3417760@gmail.com>
+X-B4-Tracking: v=1; b=H4sIAAAAAAAC/4XOTW7CMBAF4Ksgr+vK45+EsOo9qi4cewaMSgJ2Y
+ hWh3L0OrUSEFLF8o5lv3o0ljAET221uLGIOKfRdCeZtw9zBdnvkwZfMpJAVAEjuMVPEC09jOmP
+ nebp2jtfObskZMEZYVk7PESn83NnPr7+cxvaIbpit/42ijOXf8Fg7hDT08Xovk2GevvibgQO3V
+ OlKKCSt8GN/suH73fUnNoNZLhG9gsiCgCDhFIKW2jwjaok0K4jigiNBQy012m/VM6IfiBSwguj
+ SxPtaet3Wiiq3RKZp+gVj+KdnrgEAAA==
+X-Change-ID: 20261112-devfreq-suspend-sync-7ca8fc51550a
+To: MyungJoo Ham <myungjoo.ham@samsung.com>, 
+ Kyungmin Park <kyungmin.park@samsung.com>, 
+ Chanwoo Choi <cw00.choi@samsung.com>
+Cc: linux-pm@vger.kernel.org, linux-kernel@vger.kernel.org, 
+ Boris Brezillon <boris.brezillon@collabora.com>, 
+ Steven Price <steven.price@arm.com>, Liviu Dudau <liviu.dudau@arm.com>, 
+ Jonas Karlman <jonas@kwiboo.se>, Dong Aisheng <aisheng.dong@nxp.com>, 
+ Arun Iyengar <aiyengar1990@gmail.com>
+X-Mailer: b4 0.15.2
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1796185809; l=13996;
+ i=aiyengar1990@gmail.com; s=20261110; h=from:subject:message-id;
+ bh=ef8mruYw8T5mBCndk2g5wYsMBNcvfxHylBXsWn4Nk8s=;
+ b=EiRwQ961C3U1VNRRNkjdSMmsmjb1WSp65JLkGCytH00LWk3xlcQB7+rKA0u6J8+fSp50zB6Pu
+ lbgomNoIIKEC/M37eTVH4ZaXW++76uz4SA6PZnbNcenpGJPDVFsCf32
+X-Developer-Key: i=aiyengar1990@gmail.com; a=ed25519;
+ pk=zXpRgUTrhaFe6jLyPqbBy3ccfkj04w0g2690Wv3mg+0=
+X-Endpoint-Received: by B4 Relay for aiyengar1990@gmail.com/20261110 with auth_id=1480
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-cirrusfb_check_var() raises xres_virtual to xres and then checks
-xres_virtual * yres_virtual against the video memory in 32-bit
-arithmetic. fb_set_var() checks the product for overflow, but only for
-the values passed in, before the driver raises xres_virtual. A mode with
-xres 65536, xres_virtual 640 and yres_virtual 65536 passes that check,
-becomes 65536 x 65536 here, and the product wraps to 0, so the mode is
-accepted on a 4 MiB card. The framebuffer console then draws far past
-the end of the video memory mapping.
+Once a driver has called devfreq_suspend_device(), its device may be
+powered down, but PM QoS and sysfs limits, cooling, the userspace
+governor's set_freq, OPP notifiers and the passive governor still reach
+->target() through devfreq_update_target(). On RK3588 with the GPU clock
+on SCMI_CLK_GPU (not in mainline yet), TF-A then accesses the GPU GRF
+with its power domain off, which ends in an SError.
 
-Reject an xres_virtual above 16384 and a yres_virtual above 65536, which
-keeps the product below 2^30, and cap the yres_virtual the driver picks
-for -1 ("use highest possible virtual resolution") at the same limit.
-The yres_virtual limit is above 16384 because at 1 bpp a 4 MiB card
-holds 52428 lines of 640 pixels, which the driver picks today.
+Drivers cannot filter these calls in ->target() without races, as the
+suspend count changes outside devfreq->lock.
 
-Found by an AI code review agent. Reproduced on x86_64 under QEMU with
--vga cirrus (GD5446, 4 MiB), KASAN and video=cirrusfb:noaccel: the mode
-above was accepted and fbcon faulted in cfb_imageblit(). With this patch
-it is rejected, and 1024x768x8 and 640x480x1 with yres_virtual -1
-(640x52428) are still accepted.
+Change the suspend count under devfreq->lock. While it is positive,
+devfreq_update_target() only records that an update is pending, except
+for passive updates from the parent, which exynos-bus needs at suspend
+and shutdown. devfreq_resume_device() runs the pending update. Polling
+governors, whose load data the driver has just reset, and the passive
+governor instead resume at the previous frequency within the current
+limits. The userspace governor without set_freq keeps the frequency from
+before suspend.
 
-The reproducer, fix and changelog were drafted with AI assistance
-(Claude), then reviewed and tested by the submitter.
+On error, devfreq_suspend_device() and devfreq_resume_device() leave
+devfreq suspended, as drivers may power the device down regardless. The
+driver's next devfreq_suspend_device() takes the count over and retries.
+devfreq_suspend() and devfreq_resume() always pair: they nest, and a
+failed system resume still resumes devfreq.
 
-Fixes: 09a2910e5464 ("cirrusfb: check_par fixes")
-Cc: stable@vger.kernel.org
-Cc: Zijie Zhao <zijie4@illinois.edu>
-Signed-off-by: Weidong Wang <weidongw@illinois.edu>
+Suggested-by: Boris Brezillon <boris.brezillon@collabora.com>
+Link: https://lore.kernel.org/r/20261110140232.061d6844@fedora1.home
+Signed-off-by: Arun Iyengar <aiyengar1990@gmail.com>
 ---
-Tested on v7.4-rc1 (05441d697f7f), x86_64, KASAN, QEMU/KVM -vga cirrus
-(GD5446, 4 MiB), video=cirrusfb:noaccel. FBIOPUT_VSCREENINFO:
+The panthor side is [1].
 
-                                       unpatched           v2
-  65536x128x8, virtual 640x65536       accepted as         rejected
-                                       65536x65536, fbcon
-                                       faults, panic
-  640x480x1, yres_virtual -1           640x52428           640x52428
-  640x200x8, virtual 16384x200         accepted            accepted
-  640x200x8, virtual 16385x200         accepted            rejected
-  1024x768x8                           accepted            accepted
+Tested on an Orange Pi 5 (RK3588S, v7.3 + [1], GPU clock on SCMI_CLK_GPU):
+limits written while the GPU is runtime suspended apply on resume, no
+SError, also after s2idle and deep suspend. Same results with v5;
+error paths are covered by a KUnit test (not posted).
 
-No KASAN/UBSAN reports with v2; checkpatch clean. The code is the same
-in linux-next. The reproducer is not attached (AI-found issue, see
-security-bugs.rst) and can be shared on request.
+Code and commit message written with Claude (Anthropic); I reviewed every change.
+
+[1] https://lore.kernel.org/r/20261112-panthor-suspend-clk-v2-1-62e1b168052d@gmail.com
+---
+Changes in v5:
+- A driver's resume nested in a system suspend left suspend_retry set;
+  its next suspend then took over the system's count
+- Link to v4: https://patch.msgid.link/20261201-devfreq-suspend-sync-v4-1-dd72d4b73f6c@gmail.com
+
+Changes in v4:
+- Drop 1/2, applied to devfreq-next
+- A driver's suspend after its failed suspend takes the count over
+  instead of nesting (Sashiko)
+- devfreq_suspend() no longer takes over a driver's failed resume (Sashiko)
+- Link to v3: https://patch.msgid.link/20261119-devfreq-suspend-sync-v3-0-ef19fbf94d83@gmail.com
+
+Changes in v3:
+- Run the pending update instead of restoring first, so resume makes
+  one transition; the userspace governor without set_freq keeps the
+  frequency from before suspend (Sashiko)
+- Keep the passive governor out of the pending update, which evaluated
+  it with freq 0 (Sashiko)
+- Leave devfreq suspended when suspend or resume fails, instead of the
+  v2 undo: callers may power the device down regardless. A caller that
+  ignores a failed resume recovers on its next suspend and resume (Sashiko)
+- Add [2] as 1/2: commit message corrected (lima on RK3528 is the
+  mainline case, not panthor), comment shortened
+- Rebase on devfreq-next
+- Link to v2: https://patch.msgid.link/20261114-devfreq-suspend-sync-v2-1-10f0c3e14245@gmail.com
 
 Changes in v2:
-- Bound xres_virtual (16384) and yres_virtual (65536) instead of doing
-  the multiplication in 64 bits, as suggested by Helge. yres_virtual
-  gets the higher limit so that 1 bpp modes that work today still do.
-- Cap the yres_virtual the driver picks for -1 at the same limit.
-- Fixes: 09a2910e5464, which added this check (pointed out by Sashiko).
-- Shorter changelog.
-- Link to v1: https://patch.msgid.link/20261112-c4-n053-v1-1-1e45ef75304c@illinois.edu
+- Keep only the suspend count, now a plain int changed under
+  devfreq->lock, instead of a separate suspended flag that could
+  disagree with it when suspend and resume race (Sashiko)
+- Resume at the resume frequency clamped to the current limits, then
+  run the deferred update: the userspace governor without set_freq
+  stayed at the suspend frequency (Sashiko)
+- Don't defer the passive governor's parent updates: exynos-bus
+  children must follow their parent to its suspend frequency, also at
+  shutdown (Sashiko)
+- Drop pending_freq: the deferred update runs like any update_devfreq()
+  call. If it fails, resume logs the error and still sends
+  DEVFREQ_GOV_RESUME (Sashiko)
+- Undo a failed devfreq_suspend_device(), as rk3399_dmc and lima abort
+  without resuming; an unbalanced devfreq_resume_device() is a no-op
+  (Sashiko)
+- Leave polling governors to their next poll after resume; the driver
+  has just reset their load data (Sashiko)
+- Link to v1: https://patch.msgid.link/20261112-devfreq-suspend-sync-v1-1-af64603ef43e@gmail.com
 ---
- drivers/video/fbdev/cirrusfb.c | 11 +++++++++--
- 1 file changed, 9 insertions(+), 2 deletions(-)
+ drivers/devfreq/devfreq.c            | 150 ++++++++++++++++++++++++++---------
+ drivers/devfreq/governor_userspace.c |   3 +-
+ include/linux/devfreq.h              |  11 ++-
+ 3 files changed, 122 insertions(+), 42 deletions(-)
 
-diff --git a/drivers/video/fbdev/cirrusfb.c b/drivers/video/fbdev/cirrusfb.c
-index 2693b5cc053f..8e6fca3b2fed 100644
---- a/drivers/video/fbdev/cirrusfb.c
-+++ b/drivers/video/fbdev/cirrusfb.c
-@@ -527,6 +527,10 @@ static int cirrusfb_check_pixclock(struct fb_var_screeninfo *var,
+diff --git a/drivers/devfreq/devfreq.c b/drivers/devfreq/devfreq.c
+index 7c01b588fefa..525d69a500e3 100644
+--- a/drivers/devfreq/devfreq.c
++++ b/drivers/devfreq/devfreq.c
+@@ -409,6 +409,16 @@ int devfreq_update_target(struct devfreq *devfreq, unsigned long freq)
+ 	if (!devfreq->governor)
+ 		return -EINVAL;
+ 
++	/*
++	 * The device may be powered down while it is suspended. Leave it
++	 * alone, devfreq_resume_device() does the update. A passive device
++	 * (freq set) still follows its parent, as exynos-bus needs.
++	 */
++	if (devfreq->suspend_count > 0 && !freq) {
++		devfreq->update_pending = true;
++		return 0;
++	}
++
+ 	/* Reevaluate the proper frequency */
+ 	err = devfreq->governor->get_target_freq(devfreq, &freq);
+ 	if (err)
+@@ -873,7 +883,7 @@ struct devfreq *devfreq_add_device(struct device *dev,
+ 	if (IS_ERR(devfreq->opp_table))
+ 		devfreq->opp_table = NULL;
+ 
+-	atomic_set(&devfreq->suspend_count, 0);
++	devfreq->suspend_count = 0;
+ 
+ 	dev_set_name(&devfreq->dev, "%s", dev_name(dev));
+ 	err = device_register(&devfreq->dev);
+@@ -1136,81 +1146,143 @@ void devm_devfreq_remove_device(struct device *dev, struct devfreq *devfreq)
+ }
+ EXPORT_SYMBOL(devm_devfreq_remove_device);
+ 
+-/**
+- * devfreq_suspend_device() - Suspend devfreq of a device.
+- * @devfreq: the devfreq instance to be suspended
+- *
+- * This function is intended to be called by the pm callbacks
+- * (e.g., runtime_suspend, suspend) of the device driver that
+- * holds the devfreq.
+- */
+-int devfreq_suspend_device(struct devfreq *devfreq)
++static int __devfreq_suspend_device(struct devfreq *devfreq, bool sys)
+ {
+ 	unsigned long resume_freq;
+-	int ret;
++	bool retry = false;
++	int ret, count;
+ 
+ 	if (!devfreq)
+ 		return -EINVAL;
+ 
+-	if (atomic_inc_return(&devfreq->suspend_count) > 1)
++	mutex_lock(&devfreq->lock);
++	if (!sys && devfreq->suspend_retry) {
++		devfreq->suspend_retry = false;
++		retry = true;
++	} else {
++		devfreq->suspend_count++;
++	}
++	count = devfreq->suspend_count;
++	mutex_unlock(&devfreq->lock);
++	if (count > 1)
+ 		return 0;
+ 
+-	if (devfreq->governor) {
++	if (devfreq->governor && !retry) {
+ 		ret = devfreq->governor->event_handler(devfreq,
+ 					DEVFREQ_GOV_SUSPEND, NULL);
+ 		if (ret)
+-			return ret;
++			goto err;
+ 	}
+ 
+ 	if (devfreq->suspend_freq) {
+ 		mutex_lock(&devfreq->lock);
+ 		/* devfreq_set_target() overwrites resume_freq; keep the pre-suspend one */
+-		resume_freq = devfreq->previous_freq;
++		resume_freq = retry ? devfreq->resume_freq : devfreq->previous_freq;
+ 		ret = devfreq_set_target(devfreq, devfreq->suspend_freq, 0);
+ 		devfreq->resume_freq = resume_freq;
+ 		mutex_unlock(&devfreq->lock);
+ 		if (ret)
+-			return ret;
++			goto err;
+ 	}
+ 
+ 	return 0;
++
++err:
++	if (!sys) {
++		mutex_lock(&devfreq->lock);
++		devfreq->suspend_retry = true;
++		mutex_unlock(&devfreq->lock);
++	}
++	return ret;
+ }
+-EXPORT_SYMBOL(devfreq_suspend_device);
+ 
+-/**
+- * devfreq_resume_device() - Resume devfreq of a device.
+- * @devfreq: the devfreq instance to be resumed
+- *
+- * This function is intended to be called by the pm callbacks
+- * (e.g., runtime_resume, resume) of the device driver that
+- * holds the devfreq.
+- */
+-int devfreq_resume_device(struct devfreq *devfreq)
++static int __devfreq_resume_device(struct devfreq *devfreq, bool sys)
+ {
+-	int ret;
++	unsigned long min_freq, max_freq, freq;
++	int ret = 0, err;
++	u32 flags;
+ 
+ 	if (!devfreq)
+ 		return -EINVAL;
+ 
+-	if (atomic_dec_return(&devfreq->suspend_count) >= 1)
++	mutex_lock(&devfreq->lock);
++	/* The driver's resume gives back the count its failed call left */
++	if (!sys)
++		devfreq->suspend_retry = false;
++	if (devfreq->suspend_count <= 0 || --devfreq->suspend_count > 0) {
++		mutex_unlock(&devfreq->lock);
+ 		return 0;
++	}
+ 
+-	if (devfreq->resume_freq) {
+-		mutex_lock(&devfreq->lock);
+-		ret = devfreq_set_target(devfreq, devfreq->resume_freq, 0);
++	/*
++	 * Run the update deferred while suspended, except for polling
++	 * governors, which re-evaluate on fresh load data after
++	 * DEVFREQ_GOV_RESUME, and the passive governor, which follows its
++	 * parent. These resume within the current limits.
++	 */
++	if (devfreq->update_pending && devfreq->governor &&
++	    !IS_SUPPORTED_ATTR(devfreq->governor->attrs, POLLING_INTERVAL) &&
++	    strncmp(devfreq->governor->name, DEVFREQ_GOV_PASSIVE,
++		    DEVFREQ_NAME_LEN)) {
++		ret = devfreq_update_target(devfreq, 0);
++	} else {
++		freq = devfreq->resume_freq;
++		if (!freq && devfreq->update_pending)
++			freq = devfreq->previous_freq;
++		if (freq) {
++			devfreq_get_freq_range(devfreq, &min_freq, &max_freq);
++			freq = clamp(freq, min_freq, max_freq);
++			flags = freq == max_freq ? DEVFREQ_FLAG_LEAST_UPPER_BOUND : 0;
++			ret = devfreq_set_target(devfreq, freq, flags);
++		}
++	}
++	if (ret && !sys) {
++		/* The driver may keep the device powered down */
++		devfreq->suspend_count++;
++		devfreq->suspend_retry = true;
+ 		mutex_unlock(&devfreq->lock);
+-		if (ret)
+-			return ret;
++		return ret;
+ 	}
++	devfreq->update_pending = false;
++	devfreq->suspend_retry = false;
++	mutex_unlock(&devfreq->lock);
+ 
+ 	if (devfreq->governor) {
+-		ret = devfreq->governor->event_handler(devfreq,
++		err = devfreq->governor->event_handler(devfreq,
+ 					DEVFREQ_GOV_RESUME, NULL);
+-		if (ret)
+-			return ret;
++		ret = ret ?: err;
+ 	}
+ 
+-	return 0;
++	return ret;
++}
++
++/**
++ * devfreq_suspend_device() - Suspend devfreq of a device.
++ * @devfreq: the devfreq instance to be suspended
++ *
++ * This function is intended to be called by the pm callbacks
++ * (e.g., runtime_suspend, suspend) of the device driver that
++ * holds the devfreq. On error, devfreq stays suspended until
++ * devfreq_resume_device() succeeds.
++ */
++int devfreq_suspend_device(struct devfreq *devfreq)
++{
++	return __devfreq_suspend_device(devfreq, false);
++}
++EXPORT_SYMBOL(devfreq_suspend_device);
++
++/**
++ * devfreq_resume_device() - Resume devfreq of a device.
++ * @devfreq: the devfreq instance to be resumed
++ *
++ * This function is intended to be called by the pm callbacks
++ * (e.g., runtime_resume, resume) of the device driver that
++ * holds the devfreq. If the frequency cannot be set, devfreq stays
++ * suspended until devfreq_resume_device() succeeds.
++ */
++int devfreq_resume_device(struct devfreq *devfreq)
++{
++	return __devfreq_resume_device(devfreq, false);
+ }
+ EXPORT_SYMBOL(devfreq_resume_device);
+ 
+@@ -1229,7 +1301,7 @@ void devfreq_suspend(void)
+ 
+ 	mutex_lock(&devfreq_list_lock);
+ 	list_for_each_entry(devfreq, &devfreq_list, node) {
+-		ret = devfreq_suspend_device(devfreq);
++		ret = __devfreq_suspend_device(devfreq, true);
+ 		if (ret)
+ 			dev_err(&devfreq->dev,
+ 				"failed to suspend devfreq device\n");
+@@ -1250,7 +1322,7 @@ void devfreq_resume(void)
+ 
+ 	mutex_lock(&devfreq_list_lock);
+ 	list_for_each_entry(devfreq, &devfreq_list, node) {
+-		ret = devfreq_resume_device(devfreq);
++		ret = __devfreq_resume_device(devfreq, true);
+ 		if (ret)
+ 			dev_warn(&devfreq->dev,
+ 				 "failed to resume devfreq device\n");
+diff --git a/drivers/devfreq/governor_userspace.c b/drivers/devfreq/governor_userspace.c
+index 8211aadb81f0..eb2b2c7af01f 100644
+--- a/drivers/devfreq/governor_userspace.c
++++ b/drivers/devfreq/governor_userspace.c
+@@ -27,7 +27,8 @@ static int devfreq_userspace_func(struct devfreq *df, unsigned long *freq)
+ 	if (data->valid)
+ 		*freq = data->user_frequency;
+ 	else
+-		*freq = df->previous_freq; /* No user freq specified yet */
++		/* No user freq specified yet: keep the one from before suspend */
++		*freq = df->resume_freq ?: df->previous_freq;
+ 
  	return 0;
  }
+diff --git a/include/linux/devfreq.h b/include/linux/devfreq.h
+index 809ef29b9af5..a7b245ec8546 100644
+--- a/include/linux/devfreq.h
++++ b/include/linux/devfreq.h
+@@ -169,7 +169,12 @@ struct devfreq_stats {
+  * @stop_polling:	 devfreq polling status of a device.
+  * @suspend_freq:	 frequency of a device set during suspend phase.
+  * @resume_freq:	 frequency of a device set in resume phase.
+- * @suspend_count:	 suspend requests counter for a device.
++ * @suspend_count:	 suspend requests counter for a device, protected by
++ *		 @lock. While it is positive, frequency updates are deferred
++ *		 until resume, except the passive governor's parent updates.
++ * @update_pending:	 a frequency update was deferred while suspended.
++ * @suspend_retry:	 a failed devfreq_suspend_device() or devfreq_resume_device()
++ *		 left @suspend_count raised for the next devfreq_suspend_device().
+  * @stats:	Statistics of devfreq device behavior
+  * @transition_notifier_list: list head of DEVFREQ_TRANSITION_NOTIFIER notifier
+  * @cdev:	Cooling device pointer if the devfreq has cooling property
+@@ -212,7 +217,9 @@ struct devfreq {
  
-+/* keep xres_virtual * yres_virtual below 2^30 */
-+#define CIRRUSFB_MAX_XRES_VIRTUAL	16384
-+#define CIRRUSFB_MAX_YRES_VIRTUAL	65536
-+
- static int cirrusfb_check_var(struct fb_var_screeninfo *var,
- 			      struct fb_info *info)
- {
-@@ -579,7 +583,8 @@ static int cirrusfb_check_var(struct fb_var_screeninfo *var,
- 		var->xres_virtual = var->xres;
- 	/* use highest possible virtual resolution */
- 	if (var->yres_virtual == -1) {
--		var->yres_virtual = pixels / var->xres_virtual;
-+		var->yres_virtual = min(pixels / var->xres_virtual,
-+					CIRRUSFB_MAX_YRES_VIRTUAL);
+ 	unsigned long suspend_freq;
+ 	unsigned long resume_freq;
+-	atomic_t suspend_count;
++	int suspend_count;
++	bool update_pending;
++	bool suspend_retry;
  
- 		dev_info(info->device,
- 			 "virtual resolution set to maximum of %dx%d\n",
-@@ -588,7 +593,9 @@ static int cirrusfb_check_var(struct fb_var_screeninfo *var,
- 	if (var->yres_virtual < var->yres)
- 		var->yres_virtual = var->yres;
- 
--	if (var->xres_virtual * var->yres_virtual > pixels) {
-+	if (var->xres_virtual > CIRRUSFB_MAX_XRES_VIRTUAL ||
-+	    var->yres_virtual > CIRRUSFB_MAX_YRES_VIRTUAL ||
-+	    var->xres_virtual * var->yres_virtual > pixels) {
- 		dev_err(info->device, "mode %dx%dx%d rejected... "
- 		      "virtual resolution too high to fit into video memory!\n",
- 			var->xres_virtual, var->yres_virtual,
+ 	/* information for device frequency transitions */
+ 	struct devfreq_stats stats;
 
 ---
-base-commit: 05441d697f7f9a927264f4058cbbc6a03dfcac9d
-change-id: 20261112-c4-n053-2798a8d8029a
+base-commit: e7c25197980f6edcf38a8167996eb4626a0a5c0d
+change-id: 20261112-devfreq-suspend-sync-7ca8fc51550a
 
 Best regards,
 --  
-Weidong Wang <weidongw@illinois.edu>
+Arun Iyengar <aiyengar1990@gmail.com>
 
