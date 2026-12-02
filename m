@@ -1,11 +1,11 @@
 From: Aleksa Paunovic <aleksa.paunovic@htecgroup.com>
-Date: Wed, 02 Dec 2026 16:21:23 +0100
-Subject: [PATCH v5 3/8] dt-bindings: interrupt-controller: Add MIPS P8700
- APLIC
+Date: Wed, 02 Dec 2026 16:21:24 +0100
+Subject: [PATCH v5 4/8] dt-bindings: interrupt-controller: Add MIPS P8700
+ ACLINT MSWI
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261202-p8700-dts-v5-3-9d8829ef4841@htecgroup.com>
+Message-Id: <20261202-p8700-dts-v5-4-9d8829ef4841@htecgroup.com>
 References: <20261202-p8700-dts-v5-0-9d8829ef4841@htecgroup.com>
 In-Reply-To: <20261202-p8700-dts-v5-0-9d8829ef4841@htecgroup.com>
 To: Rob Herring <robh@kernel.org>, Krzysztof Kozlowski <krzk+dt@kernel.org>, 
@@ -26,36 +26,51 @@ Cc: devicetree@vger.kernel.org, linux-kernel@vger.kernel.org,
  Aleksa Paunovic <aleksa.paunovic@htecgroup.com>, 
  Conor Dooley <conor.dooley@microchip.com>
 X-Mailer: b4 0.14.2
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1796224891; l=913;
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1796224891; l=1430;
  i=aleksa.paunovic@htecgroup.com; s=20250806; h=from:subject:message-id;
- bh=nrrwazwcP9azGUHCUTNRCM9hJiAPuvFJXrmCXH0ud7s=;
- b=TWtwZx2mp2jHR8eaDAQxaMziW2mQfYypZEuu7myJmI9+QaTuN2oIxDly2eNkThQzygZavYLA9
- VrcI7Hy6rA6DICH0pX4fEfHbkhGvazBfJUixJK1w6tXHsbL4lOSzznj
+ bh=zFOUG0JTBN6Duoy/8XI+grpvovTujt3/U4G1NG7BFIQ=;
+ b=9Y1HanDKw0H16raCDFLGIFCCqmKfD67tUzUm1znQ7BTJgqcpxEXA1p21y3cwIBExvhzBehjsS
+ MBsIkEAEuL4DbceSC9aALdMhLZ08zaQJSJ6UEDKXb7y0rBlF6wxx9QW
 X-Developer-Key: i=aleksa.paunovic@htecgroup.com; a=ed25519;
  pk=Dn4KMnDdgyhlXJNspQQrlHJ04i7/irG29p2H27Avd+8=
 X-Endpoint-Received: by B4 Relay for aleksa.paunovic@htecgroup.com/20250806 with auth_id=476
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-Document the aplic compatible for the MIPS P8700.
+Document the aclint mswi compatible for the MIPS P8700.
 
 Acked-by: Conor Dooley <conor.dooley@microchip.com>
 Signed-off-by: Aleksa Paunovic <aleksa.paunovic@htecgroup.com>
 ---
- Documentation/devicetree/bindings/interrupt-controller/riscv,aplic.yaml | 1 +
- 1 file changed, 1 insertion(+)
+ .../bindings/interrupt-controller/thead,c900-aclint-mswi.yaml | 11 +++++++++++
+ 1 file changed, 11 insertions(+)
 
-diff --git a/Documentation/devicetree/bindings/interrupt-controller/riscv,aplic.yaml b/Documentation/devicetree/bindings/interrupt-controller/riscv,aplic.yaml
-index 0718071444d29fbfa36283fc9666e8cecd6f77e7..2ab60031ac5d2379a361dfa2bb334796472cf039 100644
---- a/Documentation/devicetree/bindings/interrupt-controller/riscv,aplic.yaml
-+++ b/Documentation/devicetree/bindings/interrupt-controller/riscv,aplic.yaml
-@@ -27,6 +27,7 @@ properties:
-   compatible:
-     items:
-       - enum:
-+          - mips,p8700-aplic
-           - qemu,aplic
-           - spacemit,k3-aplic
-       - const: riscv,aplic
+diff --git a/Documentation/devicetree/bindings/interrupt-controller/thead,c900-aclint-mswi.yaml b/Documentation/devicetree/bindings/interrupt-controller/thead,c900-aclint-mswi.yaml
+index 62fd220e126e650e3800d8eee2a749fdbbde6108..3255ea666e1560ccca239264786fa49d444e8101 100644
+--- a/Documentation/devicetree/bindings/interrupt-controller/thead,c900-aclint-mswi.yaml
++++ b/Documentation/devicetree/bindings/interrupt-controller/thead,c900-aclint-mswi.yaml
+@@ -21,6 +21,7 @@ properties:
+           - enum:
+               - anlogic,dr1v90-aclint-mswi
+           - const: nuclei,ux900-aclint-mswi
++      - const: mips,p8700-aclint-mswi
+ 
+   reg:
+     maxItems: 1
+@@ -46,4 +47,14 @@ examples:
+                             <&cpu4intc 3>;
+       reg = <0x94000000 0x00010000>;
+     };
++
++  - |
++    mswi@16150000 {
++        compatible = "mips,p8700-aclint-mswi";
++        reg = <0x16150000 0x4000>;
++        interrupts-extended = <&cpu1intc 3>,
++                              <&cpu2intc 3>,
++                              <&cpu3intc 3>,
++                              <&cpu4intc 3>;
++    };
+ ...
 
 -- 
 2.43.0
