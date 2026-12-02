@@ -1,99 +1,91 @@
-From: Markus Haberlander <markus.haberlander@rosenberger.com>
-Date: Wed, 02 Dec 2026 17:06:25 +0100
-Subject: [PATCH v3] mfd: cgbc-core: Add support for conga-PA7
+From: Anatoliy Oleinikov <admin@wizle.tech>
+Date: Wed, 02 Dec 2026 19:11:41 +0300
+Subject: [PATCH ethtool] ethtool: let energy-detect-power-down on use the
+ default TX interval
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261202-cgbc-conga-pa7-v3-1-5964985b95c3@rosenberger.com>
-X-B4-Tracking: v=1; b=H4sIAABCEGsC/3XNQQrCMBQE0KuUrI30J6UtrryHuEh+ftMINpLUo
- JTe3aRuhOJyYObNwiIFR5GdqoUFSi46P+UgDxXDUU2WuDM5M1GLFkBIjlYjRz9ZxR+q4wbbzkg
- SZGTL8ugRaHCvDbxcvzk+9Y1wLkppjC7OPry3xwSl9xdPwIEP0kA36FpQI8/BR5o0BUvhiP7Oy
- kUSv0izQ0RGoFcAjYa+Btwj67p+AHCj4xEJAQAA
-X-Change-ID: 20261123-cgbc-conga-pa7-dc67d3e2ed36
-To: Thomas Richard <thomas.richard@bootlin.com>, Lee Jones <lee@kernel.org>
-Cc: mfd@lists.linux.dev, linux-kernel@vger.kernel.org, 
- stable@vger.kernel.org, 
- Markus Haberlander <markus.haberlander@rosenberger.com>
+Message-Id: <20261202-edpd-default-v1-1-50ef70d3ca34@wizle.tech>
+X-B4-Tracking: v=1; b=H4sIAAAAAAAA/yWMQQqDMBREryKzbkBt1dKrFBepf6K/iJEkloJ49
+ 6btZuAxvLcjMigjbsWOwJdG9UuG6lRgmOwy0qhkRl3WbZXHUFYxQme3OZnyehbnpGtoL8jKGuj
+ 0/cvdwTQl72f0/yNujyeH9I3hOD5Qm5sReQAAAA==
+X-Change-ID: 20261202-edpd-default-083dffd75ea4
+To: Michal Kubecek <mkubecek@suse.cz>
+Cc: netdev@vger.kernel.org, Andrew Lunn <andrew@lunn.ch>, 
+ Anatoliy Oleinikov <admin@wizle.tech>
 X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1796227593; l=2774;
- i=markus.haberlander@rosenberger.com; s=20261123; h=from:subject:message-id;
- bh=KAchROYa0zYJuEtNpjS4I0umxFXNsd0UKjI1/ws+dO4=;
- b=ac+B+0P8mhlf6g5cHfmEGJ1zmDp/1eXGCMRFKlS8p41oyjywpDFpyukfM6oq+B6+IEdN/miOE
- 81YMuMrSE+eBZirWhkIqr5D/Mkr76aB7EsSJZNWaq65CEQma+q3iGy6
-X-Developer-Key: i=markus.haberlander@rosenberger.com; a=ed25519;
- pk=baNIWlZCf58g17gE2FS6ir0ymNwyBXguoQENSJkXdeQ=
-X-Endpoint-Received: by B4 Relay for markus.haberlander@rosenberger.com/20261123 with auth_id=1612
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1796227902; l=2688;
+ i=admin@wizle.tech; s=20261202; h=from:subject:message-id;
+ bh=uIEooIbTc2mXR5lWq+EggO+0ll3XzA7CVycNhQuA5oU=;
+ b=HaqqrHTabvkTrWXSKEmaz/XomVt2Wy1349cAdqgONROoWFpTpMSEtuil5tHVle7qB48ppLZNy
+ mseeI60GoJpCSgmXfjuX+7Nw4PEtPPs/r4mP8/6A6Tv5WC9c/9Nsssc
+X-Developer-Key: i=admin@wizle.tech; a=ed25519;
+ pk=hbyYTn3b70/Mc+SQK74Eisxf7NdLpEDQYKQqi8345mA=
+X-Endpoint-Received: by B4 Relay for admin@wizle.tech/20261202 with auth_id=1720
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-The conga-PA7 is a Pico-ITX board with an Intel Elkhart Lake SoC, like
-the conga-SA7 SMARC module. Its board controller is of the same
-generation and is accessed through the same I/O ports, so the existing
-driver works with it once the board is matched.
+Without msecs, "--set-phy-tunable DEV energy-detect-power-down on" is
+meant to send the default TX interval, ETHTOOL_PHY_EDPD_DFLT_TX_MSECS
+(0xffff), as the man page describes. The range check of the interval
+rejects that value as above 65533 first, so EDPD can only be turned on
+with an explicit msecs, and drivers that take only the default interval
+cannot be turned on at all. An explicit msecs of 65534, which is
+ETHTOOL_PHY_EDPD_NO_TX, passes the check instead and turns the TX pulses
+off.
 
-Match the board vendor and name.
+Check the range only when msecs is given, and reject 65534 as well.
 
-Tested on a conga-PA7 (board revision A.2, BIOS PA70R026): the core
-driver loads through its DMI alias and adds its GPIO, I2C and hwmon
-cells.
-
-Cc: stable@vger.kernel.org # 6.13.x
-Signed-off-by: Markus Haberlander <markus.haberlander@rosenberger.com>
+Fixes: e5684313dbf1 ("ethtool: implement support for Energy Detect Power Down")
+Assisted-by: Claude:claude-opus-5-5
+Signed-off-by: Anatoliy Oleinikov <admin@wizle.tech>
 ---
-Hi Lee,
-
-sorry for the confusion, and thanks for looking at this. I am new to
-kernel contributions and tried to follow the rules as closely as I
-could. Since the Assisted-by tag was dropped (1e035297ffd, "docs:
-remove Assisted-by references"), I understood
-Documentation/process/generated-content.rst as asking for a note on
-tool use "in cover letters and changelogs", so I put one in the commit
-message to be on the safe side. I have removed it in v3, as you asked.
-
-I added Cc: stable because the patch only adds the board to the DMI
-table, and the stable rules mention device ID additions; without it,
-the driver, which is already in the stable kernels, does not load on
-this board. As a new board ID has no Fixes: tag, stable-kernel-rules.rst
-suggests giving the first version instead, so that the stable team
-knows which trees to apply it to. That is why I added 6.13, the first
-release with cgbc-core. If you would rather not have it in stable,
-please just drop the tag, or I will send a v4 without it.
+Tested on an RTL8214FC, whose driver takes only the default interval
+and off: "energy-detect-power-down on" failed with "'msecs' max value is
+65533." before and turns EDPD on with this patch; "on msecs 65534" is
+rejected now.
 ---
-Changes in v3:
-- Remove the note on tool use from the commit message (Lee Jones)
-- Link to v2: https://patch.msgid.link/20261124-cgbc-conga-pa7-v2-1-18a114b1801c@rosenberger.com
+ ethtool.c | 8 +++++---
+ 1 file changed, 5 insertions(+), 3 deletions(-)
 
-Changes in v2:
-- Drop the remark on the empty system vendor and product name from the
-  commit message (as requested by Thomas Richard)
-- Link to v1: https://patch.msgid.link/20261123-cgbc-conga-pa7-v1-1-f3d17fb02e43@rosenberger.com
----
- drivers/mfd/cgbc-core.c | 7 +++++++
- 1 file changed, 7 insertions(+)
-
-diff --git a/drivers/mfd/cgbc-core.c b/drivers/mfd/cgbc-core.c
-index 8a63923d1..cd68d396d 100644
---- a/drivers/mfd/cgbc-core.c
-+++ b/drivers/mfd/cgbc-core.c
-@@ -379,6 +379,13 @@ static struct platform_driver cgbc_driver = {
- };
- 
- static const struct dmi_system_id cgbc_dmi_table[] __initconst = {
-+	{
-+		.ident = "PA7",
-+		.matches = {
-+			DMI_MATCH(DMI_BOARD_VENDOR, "congatec"),
-+			DMI_MATCH(DMI_BOARD_NAME, "conga-PA7"),
-+		},
-+	},
- 	{
- 		.ident = "SA7",
- 		.matches = {
+diff --git a/ethtool.c b/ethtool.c
+index 30a1d97..6c02f3d 100644
+--- a/ethtool.c
++++ b/ethtool.c
+@@ -5699,7 +5699,7 @@ static int do_set_phy_tunable(struct cmd_context *ctx)
+ 	u8 ds_changed = 0, ds_has_cnt = 0, ds_enable = 0;
+ 	u8 fld_changed = 0, fld_enable = 0;
+ 	u8 fld_msecs = ETHTOOL_PHY_FAST_LINK_DOWN_ON;
+-	u8 edpd_changed = 0, edpd_enable = 0;
++	u8 edpd_changed = 0, edpd_enable = 0, edpd_has_msecs = 0;
+ 	u16 edpd_tx_interval = ETHTOOL_PHY_EDPD_DFLT_TX_MSECS;
+ 	u8 scp_changed = 0, scp_enable = 0;
+ 	u8 lpf_bw_changed = 0;
+@@ -5719,7 +5719,8 @@ static int do_set_phy_tunable(struct cmd_context *ctx)
+ 				    &edpd_enable)) {
+ 		edpd_changed = 1;
+ 		if (edpd_enable)
+-			parse_named_u16(ctx, "msecs", &edpd_tx_interval);
++			edpd_has_msecs = parse_named_u16(ctx, "msecs",
++							 &edpd_tx_interval);
+ 	} else if (parse_named_bool(ctx, "short-cable-preset", &scp_enable)) {
+ 		scp_changed = 1;
+ 	} else if (parse_named_u32(ctx, "lpf-bandwidth", &lpf_bw)) {
+@@ -5755,7 +5756,8 @@ static int do_set_phy_tunable(struct cmd_context *ctx)
+ 			edpd_tx_interval = ETHTOOL_PHY_EDPD_DISABLE;
+ 		else if (edpd_tx_interval == 0)
+ 			edpd_tx_interval = ETHTOOL_PHY_EDPD_NO_TX;
+-		else if (edpd_tx_interval > ETHTOOL_PHY_EDPD_NO_TX) {
++		else if (edpd_has_msecs &&
++			 edpd_tx_interval >= ETHTOOL_PHY_EDPD_NO_TX) {
+ 			fprintf(stderr, "'msecs' max value is %d.\n",
+ 				(ETHTOOL_PHY_EDPD_NO_TX - 1));
+ 			exit_bad_args();
 
 ---
-base-commit: 1cb7268b6638c411fc32f373e965eb8ba9e9b2b4
-change-id: 20261123-cgbc-conga-pa7-dc67d3e2ed36
+base-commit: bae2dbda89883ba47a8c6e3d1533aaff4f9b3e8f
+change-id: 20261202-edpd-default-083dffd75ea4
 
 Best regards,
 --  
-Markus Haberlander <markus.haberlander@rosenberger.com>
+Anatoliy Oleinikov <admin@wizle.tech>
 
