@@ -1,618 +1,264 @@
-From: Vincent Jardin <vjardin@free.fr>
-Date: Wed, 02 Dec 2026 15:16:36 +0100
-Subject: [PATCH net-next v3 5/5] selftests: net: add a scale test for LISP
+From: Hugo Sales <hugo@hsal.es>
+Date: Wed, 02 Dec 2026 14:35:19 +0000
+Subject: [PATCH RFT] drm/amd/display: Leave IPS alone when VRR turns off
+ with the CRTC
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261202-for-upstream-lisp-v1-v3-5-5106ead913fd@free.fr>
-References: <20261202-for-upstream-lisp-v1-v3-0-5106ead913fd@free.fr>
-In-Reply-To: <20261202-for-upstream-lisp-v1-v3-0-5106ead913fd@free.fr>
-To: Andrew Lunn <andrew+netdev@lunn.ch>, 
- "David S. Miller" <davem@davemloft.net>, Eric Dumazet <edumazet@kernel.org>, 
- Jakub Kicinski <kuba@kernel.org>, Paolo Abeni <pabeni@redhat.com>, 
- Vincent Jardin <vjardin@free.fr>, Donald Hunter <donald.hunter@gmail.com>, 
- Nicolas Dichtel <nicolas.dichtel@6wind.com>, 
- Simon Horman <horms@kernel.org>, Jonathan Corbet <corbet@lwn.net>, 
- Shuah Khan <skhan@linuxfoundation.org>, 
- Randy Dunlap <rdunlap@infradead.org>, Shuah Khan <shuah@kernel.org>
-Cc: linux-kernel@vger.kernel.org, netdev@vger.kernel.org, 
- linux-doc@vger.kernel.org, linux-kselftest@vger.kernel.org, 
- =?utf-8?q?Asbj=C3=B8rn_Sloth_T=C3=B8nnesen?= <ast@fiberby.net>, 
- Danielle Ratson <danieller@nvidia.com>, 
- Willem de Bruijn <willemb@google.com>
-X-Mailer: b4 0.13.0
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1796220996; l=16642;
- i=vjardin@free.fr; s=20260525; h=from:subject:message-id;
- bh=Y/mpFYY2KpOH36pWOqOTm8Dz6Iu9hTTopw6BQR9au48=;
- b=R5vvwib5p9gUNIMl69+WeF8LyLZOCXOfcrcmokSL0T9fvafyZpbDooU9v/J/cOq0gBBWGdg3X
- LjeKoDJl3hXBFz5yqBRZR21p8ZzwG5ru49vEeXXp7za3GGdOLBzqled
-X-Developer-Key: i=vjardin@free.fr; a=ed25519;
- pk=hppgLeFpGpKOi7LNwGEZ4jOYofJCoGd4Jf1ltAabiLw=
-X-Endpoint-Received: by B4 Relay for vjardin@free.fr/20260525 with auth_id=871
+Message-Id: <20261202-amdgpu-vrr-ips-followup-v1-1-9ee6b801271e@hsal.es>
+X-B4-Tracking: v=1; b=H4sIAAAAAAAC/6tWKk4tykwtVrJSqFYqSi3LLM7MzwNyDHUUlJIzE
+ vPSU3UzU4B8JSMDIzNDIKGbmJuSXlCqW1ZUpJtZUKyblp+Tk19eWqCblGJoZmRulGKZYmqhBNR
+ dUJSallkBNjlaKcgtRCkWIlhcmpSVmlwCMlOpthYApGyYAYAAAAA=
+X-Change-ID: 20261202-amdgpu-vrr-ips-followup-bd16272d9d58
+To: Harry Wentland <harry.wentland@amd.com>, Leo Li <sunpeng.li@amd.com>, 
+ Rodrigo Siqueira <siqueira@igalia.com>, 
+ Alex Deucher <alexander.deucher@amd.com>, 
+ =?utf-8?q?Christian_K=C3=B6nig?= <christian.koenig@amd.com>, 
+ David Airlie <airlied@gmail.com>, Simona Vetter <simona@ffwll.ch>, 
+ Wayne Lin <Wayne.Lin@amd.com>, Ivan Lipski <ivan.lipski@amd.com>
+Cc: amd-gfx@lists.freedesktop.org, dri-devel@lists.freedesktop.org, 
+ Alex Hung <alex.hung@amd.com>, linux-kernel@vger.kernel.org, 
+ stable@vger.kernel.org, Hugo Sales <hugo@hsal.es>
+X-Mailer: b4 0.15.2
+X-Developer-Signature: v=1; a=openpgp-sha256; l=9523; i=hugo@hsal.es;
+ h=from:subject:message-id; bh=BuuaTy3HDn4PjDjLbiUDudzfeTxbkXP4VzMW87dpknE=;
+ b=owJ4nJvAy8zAJVbLU7f+5A3TBYyn1ZIYsgV0lskJ7HLj2pd9MlK6MsLVMzN47TvntX1tWx/Ly
+ JzqXJK49V1HKQuDGBeDrJgii+4NTwaWiZNn5hQ9XwIzh5UJZAgDF6cATERkIyPD5gltHqrLOF8Y
+ Sn2rE0pW6LgkucX9lLp4w5JenTtsCQstGf4KR7/zuby66Vzp5bZtVkdUEr5OTv7TIhdT7vn1m8Q
+ mpSIWANr7RzI=
+X-Developer-Key: i=hugo@hsal.es; a=openpgp;
+ fpr=193D095149CF7E8737B39064D912B0DB205A91C1
+X-Endpoint-Received: by B4 Relay for hugo@hsal.es/default with auth_id=1417
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-Scenario: an xTR with the mappings of many remote sites on one LISP
-device.
-1 nexthop per site, half of them with an IPv4 RLOC and half with an
-IPv6 one, and 4 routes per site, 2 IPv4 and 2 IPv6 EID prefixes.
+Since commit ad40065dc8bd ("drm/amd/display: Hold the VRR vblank
+reference only on active CRTCs"), disabling a CRTC with VRR on goes
+through the VRR on->off branch of amdgpu_dm_handle_vrr_transition(). That
+branch calls dc_exit_ips_for_hw_access() before clearing the PSR and
+Replay events
 
-Another xTR stands for all the sites.
+When the last display goes off while VRR is active,
+amdgpu_dm_commit_streams() allows IPS (idle power states), since no
+display is left, but the IPS exit in the VRR transition that follows
+disallows it. DCN 3.5 and later APUs would then stay out of IPS with all
+displays off
 
-Signed-off-by: Vincent Jardin <vjardin@free.fr>
+A disabled CRTC has no stream, so there are no PSR or Replay events to
+clear. Return after dropping the vblank reference when the new state has
+no stream, which skips the IPS exit as well
+
+The test helper is split into setup and run steps so the new IPS case can
+set up the dc before the transition runs
+
+Fixes: ad40065dc8bd ("drm/amd/display: Hold the VRR vblank reference only on active CRTCs")
+Link: https://sashiko.dev/#/patchset/20261031143351.3222033-1-hugo@hsal.es?part=1
+Cc: stable@vger.kernel.org # 7.3.x: ad40065dc8bd: drm/amd/display: Hold the VRR vblank reference only on active CRTCs
+Signed-off-by: Hugo Sales <hugo@hsal.es>
 ---
- tools/testing/selftests/net/Makefile      |   1 +
- tools/testing/selftests/net/lisp_scale.sh | 550 ++++++++++++++++++++++++++++++
- 2 files changed, 551 insertions(+)
+sashiko-bot found this on v1 of "Hold the VRR vblank reference only on
+active CRTCs" [1], but v1 was applied before I got around to sending the
+v2
 
-diff --git a/tools/testing/selftests/net/Makefile b/tools/testing/selftests/net/Makefile
-index 7263049ab7c4..27a1e9e6b4ed 100644
---- a/tools/testing/selftests/net/Makefile
-+++ b/tools/testing/selftests/net/Makefile
-@@ -64,6 +64,7 @@ TEST_PROGS := \
- 	l2tp.sh \
- 	link_netns.py \
- 	lisp.sh \
-+	lisp_scale.sh \
- 	lwt_dst_cache_ref_loop.sh \
- 	macvlan_mcast_shared_mac.sh \
- 	msg_zerocopy.sh \
-diff --git a/tools/testing/selftests/net/lisp_scale.sh b/tools/testing/selftests/net/lisp_scale.sh
-new file mode 100755
-index 000000000000..010c07d93ba6
---- /dev/null
-+++ b/tools/testing/selftests/net/lisp_scale.sh
-@@ -0,0 +1,550 @@
-+#!/bin/bash
-+# SPDX-License-Identifier: GPL-2.0
-+# Copyright (c) 2026 Vincent Jardin <vjardin@free.fr>, Free Mobile
-+#
-+# Scale of the LISP data plane of drivers/net/lisp.c: the mappings of many
-+# remote sites on one device of an xTR. A site is an RLOC, which is a nexthop,
-+# and EID prefixes, which are routes to it. The sites with an even number have
-+# an IPv4 RLOC, the others an IPv6 one. Each site has two IPv4 and two IPv6 EID
-+# prefixes.
-+#
-+# x2 stands for all the remote sites: their RLOCs and their EIDs are local to
-+# it, and it answers to the EIDs of x1.
-+#
-+#   x1 (VRF "site")                                    x2
-+#   172.16.0.1, fd01::1    lisp101 ...... lisp101      10.0.0.0/8, fd00::/16
-+#   192.0.2.1, 2001:db8:1::1  veth        veth         198.18.0.0/15,
-+#                                                      2001:db8:ffff::/48
-+#
-+# LISP_SITES is the number of sites: 40000 by default, 8000 on a slow machine,
-+# which is also the least: the tests change sites of their own, below 8000.
-+
-+# shellcheck disable=SC2154 # variables assigned by setup_ns
-+source lib.sh
-+
-+if [[ $KSFT_MACHINE_SLOW == yes ]]; then
-+	: "${LISP_SITES:=8000}"
-+else
-+	: "${LISP_SITES:=40000}"
-+fi
-+
-+ALL_TESTS="
-+	install_test
-+	stats_test
-+	move_test
-+	replace_test
-+	withdraw_test
-+	churn_test
-+	down_test
-+"
-+
-+X1_RLOC4=192.0.2.1
-+X1_RLOC6=2001:db8:1::1
-+
-+# The nexthop of a site has its number plus 1 as ID. Those of the sites that
-+# move are above the others, and the groups above them.
-+NH_MOVED=1000000
-+NH_GROUP=2000000
-+
-+################################################################################
-+# Helpers
-+
-+site_addr()
-+{
-+	local site=$1; shift
-+	local format=$1; shift
-+
-+	awk -v i="$site" "BEGIN { printf \"$format\", $* }"
-+}
-+
-+site_rloc()
-+{
-+	local site=$1; shift
-+
-+	if (( site % 2 )); then
-+		site_addr "$site" "2001:db8:ffff:%x::1" i
-+	else
-+		site_addr "$site" "198.18.%d.%d" "int(i / 256), i % 256"
-+	fi
-+}
-+
-+# The IPv4 RLOC that a site gets when a test moves it.
-+site_moved_rloc()
-+{
-+	site_addr "$1" "198.19.%d.%d" "int(i / 256), i % 256"
-+}
-+
-+site_eid4()
-+{
-+	site_addr "$1" "10.%d.%d.129" "int(i / 256), i % 256"
-+}
-+
-+site_eid6()
-+{
-+	site_addr "$1" "fd00:%x:1::1" i
-+}
-+
-+sites_batch()
-+{
-+	local family=$1; shift
-+	local first=$1; shift
-+	local last=$1; shift
-+	local program=$1; shift
-+
-+	awk -v first="$first" -v last="$last" -v moved="$NH_MOVED" \
-+	    -v group="$NH_GROUP" "
-+	BEGIN {
-+		for (i = first; i < last; i++) {
-+			nh = i + 1
-+			hi = int(i / 256)
-+			lo = i % 256
-+			if (i % 2) {
-+				encap = \"ip6\"
-+				rloc = sprintf(\"2001:db8:ffff:%x::1\", i)
-+			} else {
-+				encap = \"ip\"
-+				rloc = sprintf(\"198.18.%d.%d\", hi, lo)
-+			}
-+			$program
-+		}
-+	}" | ip -n "$x1" ${family:+-$family} -batch -
-+}
-+
-+SITE_ROUTES='
-+	printf "route %s 10.%d.%d.0/25 vrf site nhid %d\n", cmd, hi, lo, to
-+	printf "route %s 10.%d.%d.128/25 vrf site nhid %d\n", cmd, hi, lo, to
-+	printf "route %s fd00:%x:0::/64 vrf site nhid %d\n", cmd, i, to
-+	printf "route %s fd00:%x:1::/64 vrf site nhid %d\n", cmd, i, to
-+'
-+
-+sites_add()
-+{
-+	local first=$1; shift
-+	local last=$1; shift
-+
-+	sites_batch 6 "$first" "$last" '
-+		printf "nexthop add id %d encap %s dst %s dev lisp101\n", \
-+			nh, encap, rloc
-+	' && sites_batch "" "$first" "$last" \
-+		"cmd = \"add\"; to = nh; $SITE_ROUTES"
-+}
-+
-+count_nexthops()
-+{
-+	ip -n "$x1" nexthop show dev lisp101 | wc -l
-+}
-+
-+count_routes()
-+{
-+	local family=$1; shift
-+
-+	ip -n "$x1" "-$family" route show vrf site | grep -c " nhid "
-+}
-+
-+eid_ping()
-+{
-+	local eid=$1; shift
-+
-+	ip netns exec "$x1" ping -q -c 1 -W 2 -I site "$eid" > /dev/null 2>&1
-+}
-+
-+site_ping()
-+{
-+	local site=$1; shift
-+
-+	eid_ping "$(site_eid4 "$site")" && eid_ping "$(site_eid6 "$site")"
-+}
-+
-+rloc_filter()
-+{
-+	local rloc=$1; shift
-+	local protocol=ip
-+
-+	[[ $rloc == *:* ]] && protocol=ipv6
-+	tc -n "$x2" filter add dev eth0 ingress protocol "$protocol" pref 1 \
-+		flower dst_ip "$rloc" action pass
-+}
-+
-+rloc_packets()
-+{
-+	tc -n "$x2" -j -s filter show dev eth0 ingress pref 1 |
-+		jq '[.[] | select(.options.actions) |
-+		     .options.actions[0].stats.packets] | add'
-+	tc -n "$x2" filter del dev eth0 ingress pref 1
-+}
-+
-+site_check()
-+{
-+	local site=$1; shift
-+	local rloc=$1; shift
-+
-+	rloc_filter "$rloc"
-+	site_ping "$site"
-+	check_err $? "no answer from the site $site"
-+	(( $(rloc_packets) == 2 ))
-+	check_err $? "the site $site is not reached through $rloc"
-+}
-+
-+elapsed()
-+{
-+	local start=$1; shift
-+
-+	echo "$(( $(timestamp_ms) - start )) ms"
-+}
-+
-+################################################################################
-+# Setup
-+
-+setup()
-+{
-+	local ns
-+
-+	setup_ns x1 x2 || return
-+
-+	ip link add eth0 netns "$x1" type veth peer name eth0 netns "$x2"
-+	for ns in "$x1" "$x2"; do
-+		ip netns exec "$ns" sysctl -wq net.ipv4.ip_forward=1
-+		ip netns exec "$ns" sysctl -wq net.ipv6.conf.all.forwarding=1
-+		ip -n "$ns" link set eth0 up
-+	done
-+
-+	ip -n "$x1" addr add $X1_RLOC4/30 dev eth0
-+	ip -n "$x1" addr add $X1_RLOC6/64 dev eth0 nodad
-+	ip -n "$x1" route add 198.18.0.0/15 via 192.0.2.2
-+	ip -n "$x1" -6 route add 2001:db8:ffff::/48 via 2001:db8:1::2
-+	ip -n "$x1" link add site type vrf table 10
-+	ip -n "$x1" link set site up
-+	ip -n "$x1" link add lisp101 type lisp id 101 \
-+		local $X1_RLOC4 local $X1_RLOC6 || return
-+	ip -n "$x1" link set lisp101 master site up
-+	ip -n "$x1" addr add 172.16.0.1/32 dev lisp101
-+	ip -n "$x1" addr add fd01::1/128 dev lisp101 nodad
-+
-+	ip -n "$x2" addr add 192.0.2.2/30 dev eth0
-+	ip -n "$x2" addr add 2001:db8:1::2/64 dev eth0 nodad
-+	ip -n "$x2" route add local 198.18.0.0/15 dev lo
-+	ip -n "$x2" -6 route add local 2001:db8:ffff::/48 dev lo
-+	ip -n "$x2" route add local 10.0.0.0/8 dev lo
-+	ip -n "$x2" -6 route add local fd00::/16 dev lo
-+	ip -n "$x2" link add lisp101 type lisp id 101
-+	ip -n "$x2" link set lisp101 up
-+	ip -n "$x2" route add 172.16.0.1/32 encap ip dst $X1_RLOC4 dev lisp101
-+	ip -n "$x2" -6 route add fd01::1/128 encap ip6 dst $X1_RLOC6 \
-+		dev lisp101
-+	tc -n "$x2" qdisc add dev eth0 clsact
-+}
-+
-+cleanup()
-+{
-+	defer_scopes_cleanup
-+	cleanup_all_ns
-+}
-+
-+################################################################################
-+# Tests
-+
-+install_test()
-+{
-+	local routes=$((4 * LISP_SITES))
-+	local start
-+	local site
-+
-+	RET=0
-+
-+	start=$(timestamp_ms)
-+	sites_add 0 "$LISP_SITES"
-+	check_err $? "the sites are not installed"
-+	log_info "$LISP_SITES sites installed in $(elapsed "$start")"
-+
-+	(( $(count_nexthops) == LISP_SITES ))
-+	check_err $? "unexpected count of nexthops"
-+	(( $(count_routes 4) == 2 * LISP_SITES ))
-+	check_err $? "unexpected count of IPv4 routes"
-+	(( $(count_routes 6) == 2 * LISP_SITES ))
-+	check_err $? "unexpected count of IPv6 routes"
-+
-+	for site in 0 1 $((LISP_SITES / 2)) $((LISP_SITES / 2 + 1)) \
-+		    $((LISP_SITES - 2)) $((LISP_SITES - 1)); do
-+		site_check "$site" "$(site_rloc "$site")"
-+	done
-+
-+	log_test "$LISP_SITES sites: $LISP_SITES nexthops, $routes routes"
-+}
-+
-+stats_test()
-+{
-+	local rx_before
-+	local tx_before
-+	local packets
-+	local i
-+
-+	RET=0
-+
-+	ip -n "$x1" nexthop add id "$NH_GROUP" group 6001/6002
-+	sites_batch "" 6000 6064 "cmd = \"replace\"; to = group; $SITE_ROUTES"
-+
-+	tx_before=$(ip -n "$x1" -j -s link show dev lisp101 |
-+		    jq '.[0].stats64.tx.packets')
-+	rx_before=$(ip -n "$x1" -j -s link show dev lisp101 |
-+		    jq '.[0].stats64.rx.packets')
-+	for i in $(seq 6000 6063); do
-+		site_ping "$i"
-+		check_err $? "no answer from the site $i"
-+	done
-+
-+	(( $(ip -n "$x1" -j -s link show dev lisp101 |
-+	     jq '.[0].stats64.tx.packets') == tx_before + 128 ))
-+	check_err $? "unexpected count of sent packets"
-+	(( $(ip -n "$x1" -j -s link show dev lisp101 |
-+	     jq '.[0].stats64.rx.packets') == rx_before + 128 ))
-+	check_err $? "unexpected count of received packets"
-+
-+	packets=$(ip -n "$x1" -j -s nexthop show id "$NH_GROUP" |
-+		  jq -c '[.[0].group_stats[].packets]')
-+	(( $(jq 'add' <<< "$packets") >= 128 ))
-+	check_err $? "unexpected count of the packets of the group: $packets"
-+	[[ $(jq 'min' <<< "$packets") != 0 ]]
-+	check_err $? "an RLOC of the group is not used: $packets"
-+
-+	sites_batch "" 6000 6064 "cmd = \"replace\"; to = nh; $SITE_ROUTES"
-+	ip -n "$x1" nexthop del id "$NH_GROUP"
-+	log_test "Counters of the device and of a group"
-+}
-+
-+move_test()
-+{
-+	local start
-+
-+	RET=0
-+
-+	start=$(timestamp_ms)
-+	sites_batch 6 1000 2000 '
-+		printf "nexthop add id %d encap ip dst 198.19.%d.%d" \
-+			" dev lisp101\n", moved + i, hi, lo
-+	' && sites_batch "" 1000 2000 \
-+		"cmd = \"replace\"; to = moved + i; $SITE_ROUTES" &&
-+	sites_batch "" 1000 2000 'printf "nexthop del id %d\n", nh'
-+	check_err $? "the sites are not moved"
-+	log_info "1000 sites moved to new nexthops in $(elapsed "$start")"
-+
-+	(( $(count_nexthops) == LISP_SITES ))
-+	check_err $? "unexpected count of nexthops"
-+	site_check 1000 "$(site_moved_rloc 1000)"
-+	site_check 1999 "$(site_moved_rloc 1999)"
-+	site_check 2000 "$(site_rloc 2000)"
-+
-+	log_test "RLOC changed with new nexthops"
-+}
-+
-+replace_test()
-+{
-+	local start
-+
-+	RET=0
-+
-+	start=$(timestamp_ms)
-+	sites_batch 6 2000 2100 '
-+		printf "nexthop replace id %d encap ip dst 198.19.%d.%d" \
-+			" dev lisp101\n", nh, hi, lo
-+	'
-+	check_err $? "the nexthops are not replaced"
-+	log_info "100 nexthops replaced in $(elapsed "$start")"
-+
-+	site_check 2000 "$(site_moved_rloc 2000)"
-+	site_check 2099 "$(site_moved_rloc 2099)"
-+	site_check 2100 "$(site_rloc 2100)"
-+
-+	log_test "RLOC changed in place"
-+}
-+
-+withdraw_test()
-+{
-+	local start
-+
-+	RET=0
-+
-+	start=$(timestamp_ms)
-+	sites_batch "" 3000 4000 '
-+		printf "route del 10.%d.%d.0/25 vrf site\n", hi, lo
-+		printf "route del 10.%d.%d.128/25 vrf site\n", hi, lo
-+		printf "route del fd00:%x:0::/64 vrf site\n", i
-+		printf "route del fd00:%x:1::/64 vrf site\n", i
-+	' && sites_batch "" 3000 4000 'printf "nexthop del id %d\n", nh'
-+	check_err $? "the sites are not withdrawn"
-+	log_info "1000 sites withdrawn in $(elapsed "$start")"
-+
-+	start=$(timestamp_ms)
-+	sites_batch "" 4000 4100 'printf "nexthop del id %d\n", nh'
-+	check_err $? "the nexthops are not removed"
-+	log_info "100 nexthops removed with their routes in $(elapsed "$start")"
-+
-+	(( $(count_nexthops) == LISP_SITES - 1100 ))
-+	check_err $? "unexpected count of nexthops"
-+	(( $(count_routes 4) == 2 * (LISP_SITES - 1100) ))
-+	check_err $? "unexpected count of IPv4 routes"
-+	(( $(count_routes 6) == 2 * (LISP_SITES - 1100) ))
-+	check_err $? "unexpected count of IPv6 routes"
-+
-+	eid_ping "$(site_eid4 3500)"
-+	check_fail $? "an IPv4 answer from a site that left"
-+	eid_ping "$(site_eid6 3500)"
-+	check_fail $? "an IPv6 answer from a site that left"
-+	eid_ping "$(site_eid4 4050)"
-+	check_fail $? "an IPv4 answer from a site whose nexthop was removed"
-+	eid_ping "$(site_eid6 4050)"
-+	check_fail $? "an IPv6 answer from a site whose nexthop was removed"
-+	site_check 4100 "$(site_rloc 4100)"
-+
-+	log_test "Sites withdrawn"
-+}
-+
-+churn_test()
-+{
-+	local nexthops
-+	local loops=()
-+	local pids=()
-+	local rounds=0
-+	local site
-+	local out
-+	local pid
-+
-+	RET=0
-+
-+	nexthops=$(count_nexthops)
-+	out=$(mktemp -d)
-+	defer rm -rf "$out"
-+	for site in 5500 5501; do
-+		ip netns exec "$x1" ping -q -f -w 10 -I site \
-+			"$(site_eid4 "$site")" > "$out/$site.4" 2>&1 &
-+		pids+=($!)
-+		ip netns exec "$x1" ping -q -f -w 10 -I site \
-+			"$(site_eid6 "$site")" > "$out/$site.6" 2>&1 &
-+		pids+=($!)
-+	done
-+
-+	# The loops end with the first ping, if nothing kills them first.
-+	for site in 5000 5001; do
-+		while kill -0 "${pids[0]}" 2> /dev/null; do
-+			ip netns exec "$x1" ping -q -f -w 1 -I site \
-+				"$(site_eid4 "$site")"
-+			ip netns exec "$x1" ping -q -f -w 1 -I site \
-+				"$(site_eid6 "$site")"
-+		done > /dev/null 2>&1 &
-+		loops+=($!)
-+		defer kill_process "$!"
-+	done
-+
-+	while kill -0 "${pids[0]}" 2> /dev/null; do
-+		sites_batch "" 5000 5200 'printf "nexthop del id %d\n", nh'
-+		sites_add 5000 5200
-+		check_err $? "the sites are not installed again"
-+		sites_batch 6 5000 5016 '
-+			printf "nexthop replace id %d encap ip" \
-+				" dst 198.19.%d.%d dev lisp101\n", nh, hi, lo
-+		'
-+		sites_batch 6 5000 5016 '
-+			printf "nexthop replace id %d encap %s dst %s" \
-+				" dev lisp101\n", nh, encap, rloc
-+		'
-+		rounds=$((rounds + 1))
-+	done
-+	log_info "$rounds rounds of changes under traffic"
-+
-+	for pid in "${loops[@]}"; do
-+		kill_process "$pid"
-+	done
-+	for pid in "${pids[@]}"; do
-+		wait "$pid"
-+		check_err $? "no answer from a site that did not change"
-+	done
-+	# The ping that a loop was running goes on for a second without it.
-+	ip netns pids "$x1" | xargs -r kill 2> /dev/null
-+
-+	# The changes of the other sites cost them less than half their packets.
-+	for site in 5500 5501; do
-+		awk '/packets transmitted/ { n++; if ($4 * 2 < $1) lost = 1 }
-+		     END { exit lost || n != 2 }' "$out/$site.4" "$out/$site.6"
-+		check_err $? \
-+			"most packets of a site that did not change are lost"
-+	done
-+
-+	(( $(count_nexthops) == nexthops ))
-+	check_err $? "unexpected count of nexthops"
-+	site_check 5002 "$(site_rloc 5002)"
-+	site_check 5199 "$(site_rloc 5199)"
-+	site_check 5500 "$(site_rloc 5500)"
-+
-+	log_test "Mappings changed under traffic"
-+}
-+
-+down_test()
-+{
-+	local start
-+	local duration
-+	local pid
-+
-+	RET=0
-+
-+	ip netns exec "$x1" ping -q -f -w 4 -I site "$(site_eid4 7500)" \
-+		> /dev/null 2>&1 &
-+	pid=$!
-+
-+	start=$(timestamp_ms)
-+	ip -n "$x1" link set lisp101 down
-+	duration=$(elapsed "$start")
-+	log_info "device down with its nexthops and routes in $duration"
-+	(( $(count_nexthops) == 0 ))
-+	check_err $? "nexthops outlive the device"
-+	(( $(count_routes 4) == 0 && $(count_routes 6) == 0 ))
-+	check_err $? "routes outlive the device"
-+
-+	ip -n "$x1" link set lisp101 up
-+	ip -n "$x1" addr add fd01::1/128 dev lisp101 nodad
-+	sites_add 7000 7100
-+	check_err $? "no site can be installed again"
-+	site_check 7000 "$(site_rloc 7000)"
-+	site_check 7099 "$(site_rloc 7099)"
-+
-+	start=$(timestamp_ms)
-+	ip -n "$x1" link del lisp101
-+	log_info "device deleted in $(elapsed "$start")"
-+	(( $(ip -n "$x1" nexthop | wc -l) == 0 ))
-+	check_err $? "nexthops outlive the device"
-+	wait "$pid"
-+
-+	log_test "Device down and deleted"
-+}
-+
-+################################################################################
-+# Main
-+
-+require_command jq
-+
-+if ! ip link help lisp 2>&1 | grep -q "^Usage: ... lisp"; then
-+	echo "SKIP: iproute2 does not know the lisp devices"
-+	exit "$ksft_skip"
-+fi
-+
-+if (( LISP_SITES < 8000 || LISP_SITES > 65536 )); then
-+	echo "SKIP: LISP_SITES must be between 8000 and 65536"
-+	exit "$ksft_skip"
-+fi
-+
-+trap cleanup EXIT
-+
-+setup_ns probe
-+out=$(ip -n "$probe" link add lisp0 type lisp id 1 2>&1)
-+if [[ $out == *"Unknown device type"* ]]; then
-+	echo "SKIP: the kernel does not have the lisp devices (CONFIG_LISP)"
-+	exit "$ksft_skip"
-+fi
-+cleanup_ns "$probe"
-+
-+if ! setup; then
-+	echo "FAIL: the setup of the test failed"
-+	exit "$ksft_fail"
-+fi
-+
-+tests_run
-+
-+exit "$EXIT_STATUS"
+I couldn't test it on hardware, since my laptop is DCN 2.1 and has no
+IPS. dm_test_vrr_transition_crtc_off_keeps_ips fails without this patch
+and passes with it. The amdgpu_dm_freesync KUnit suite passes 42/42 on
+v7.4-rc5. Other amdgpu_dm suites fail or panic in amdgpu_dm_hpd_init()
+the same way with and without the patch
 
--- 
-2.43.0
+Could someone with a DCN 3.5 or later APU confirm that it stays out of
+IPS when the last display goes off with VRR on, and that this patch
+fixes it?
+
+For stable, this only applies on top of ad40065dc8bd, so on 7.3.y it has
+to go in after that commit's backport. The LTS trees don't have the IPS
+exit in amdgpu_dm_handle_vrr_transition(), so they don't need it
+
+[1] https://lore.kernel.org/r/20261031143351.3222033-1-hugo@hsal.es
+---
+ .../drm/amd/display/amdgpu_dm/amdgpu_dm_freesync.c |   8 ++
+ .../amdgpu_dm/tests/amdgpu_dm_freesync_test.c      | 107 +++++++++++++++++----
+ 2 files changed, 94 insertions(+), 21 deletions(-)
+
+diff --git a/drivers/gpu/drm/amd/display/amdgpu_dm/amdgpu_dm_freesync.c b/drivers/gpu/drm/amd/display/amdgpu_dm/amdgpu_dm_freesync.c
+index f2539bcf824fc..001992111d80b 100644
+--- a/drivers/gpu/drm/amd/display/amdgpu_dm/amdgpu_dm_freesync.c
++++ b/drivers/gpu/drm/amd/display/amdgpu_dm/amdgpu_dm_freesync.c
+@@ -453,6 +453,14 @@ void amdgpu_dm_handle_vrr_transition(struct amdgpu_display_manager *dm,
+ 		drm_dbg_driver(new_state->base.crtc->dev, "%s: crtc=%u VRR on->off: Drop vblank ref\n",
+ 				 __func__, new_state->base.crtc->base.id);
+ 
++		/*
++		 * A disabled CRTC has no stream, so there are no PSR or Replay
++		 * events to clear. Leave IPS as amdgpu_dm_commit_streams() set
++		 * it, which allows it once the last display is gone
++		 */
++		if (!new_state->stream)
++			return;
++
+ 		scoped_guard(mutex, &dm->dc_lock) {
+ 			dc_exit_ips_for_hw_access(dm->dc);
+ 			amdgpu_dm_psr_set_event(dm, new_state->stream, false,
+diff --git a/drivers/gpu/drm/amd/display/amdgpu_dm/tests/amdgpu_dm_freesync_test.c b/drivers/gpu/drm/amd/display/amdgpu_dm/tests/amdgpu_dm_freesync_test.c
+index 8f219f08cd55b..a8b3c1febca1c 100644
+--- a/drivers/gpu/drm/amd/display/amdgpu_dm/tests/amdgpu_dm_freesync_test.c
++++ b/drivers/gpu/drm/amd/display/amdgpu_dm/tests/amdgpu_dm_freesync_test.c
+@@ -939,19 +939,19 @@ static void dm_test_handle_vrr_transition_round_trip(struct kunit *test)
+ }
+ 
+ /*
+- * Runs a transition on a CRTC whose vblank is on with two references held,
+- * so a get or put never has to enable or disable it, and returns the
+- * refcount afterwards
++ * Sets up a transition on a CRTC whose vblank is on with two references
++ * held, so a get or put never has to enable or disable it
+  */
+-static int dm_test_vrr_transition_refcount(struct kunit *test,
+-					   bool old_active, enum mod_vrr_state old_vrr,
+-					   bool new_active, enum mod_vrr_state new_vrr)
++static struct amdgpu_display_manager *
++dm_test_vrr_transition_setup(struct kunit *test,
++			     bool old_active, enum mod_vrr_state old_vrr,
++			     bool new_active, enum mod_vrr_state new_vrr,
++			     struct dm_crtc_state **old_state,
++			     struct dm_crtc_state **new_state)
+ {
+ 	struct amdgpu_device *adev = dm_kunit_alloc_adev(test);
+ 	struct amdgpu_display_manager *dm = dm_kunit_alloc_dm(test);
+-	struct dm_crtc_state *old_state, *new_state;
+ 	struct drm_crtc *crtc;
+-	int refcount;
+ 
+ 	KUNIT_ASSERT_EQ(test, drm_vblank_init(&adev->ddev, 1), 0);
+ 	adev->ip_versions[DCE_HWIP][0] = IP_VERSION(2, 1, 0);
+@@ -962,30 +962,55 @@ static int dm_test_vrr_transition_refcount(struct kunit *test,
+ 	KUNIT_ASSERT_NOT_NULL(test, crtc);
+ 	crtc->dev = &adev->ddev;
+ 
+-	old_state = kunit_kzalloc(test, sizeof(*old_state), GFP_KERNEL);
+-	new_state = kunit_kzalloc(test, sizeof(*new_state), GFP_KERNEL);
+-	KUNIT_ASSERT_NOT_NULL(test, old_state);
+-	KUNIT_ASSERT_NOT_NULL(test, new_state);
+-	old_state->base.crtc = crtc;
+-	old_state->base.active = old_active;
+-	old_state->freesync_config.state = old_vrr;
+-	new_state->base.crtc = crtc;
+-	new_state->base.active = new_active;
+-	new_state->freesync_config.state = new_vrr;
++	*old_state = kunit_kzalloc(test, sizeof(**old_state), GFP_KERNEL);
++	*new_state = kunit_kzalloc(test, sizeof(**new_state), GFP_KERNEL);
++	KUNIT_ASSERT_NOT_NULL(test, *old_state);
++	KUNIT_ASSERT_NOT_NULL(test, *new_state);
++	(*old_state)->base.crtc = crtc;
++	(*old_state)->base.active = old_active;
++	(*old_state)->freesync_config.state = old_vrr;
++	(*new_state)->base.crtc = crtc;
++	(*new_state)->base.active = new_active;
++	(*new_state)->freesync_config.state = new_vrr;
+ 
+ 	adev->ddev.vblank[0].enabled = true;
+ 	atomic_set(&adev->ddev.vblank[0].refcount, 2);
+ 
++	return dm;
++}
++
++/* Returns the refcount after the transition */
++static int dm_test_vrr_transition_run(struct amdgpu_display_manager *dm,
++				      struct dm_crtc_state *old_state,
++				      struct dm_crtc_state *new_state)
++{
++	struct drm_vblank_crtc *vblank = &dm->adev->ddev.vblank[0];
++	int refcount;
++
+ 	amdgpu_dm_handle_vrr_transition(dm, old_state, new_state);
+-	refcount = atomic_read(&adev->ddev.vblank[0].refcount);
++	refcount = atomic_read(&vblank->refcount);
+ 
+ 	/* drm_vblank_init_release() warns if vblank is still enabled */
+-	adev->ddev.vblank[0].enabled = false;
+-	atomic_set(&adev->ddev.vblank[0].refcount, 0);
++	vblank->enabled = false;
++	atomic_set(&vblank->refcount, 0);
+ 
+ 	return refcount;
+ }
+ 
++static int dm_test_vrr_transition_refcount(struct kunit *test,
++					   bool old_active, enum mod_vrr_state old_vrr,
++					   bool new_active, enum mod_vrr_state new_vrr)
++{
++	struct dm_crtc_state *old_state, *new_state;
++	struct amdgpu_display_manager *dm;
++
++	dm = dm_test_vrr_transition_setup(test, old_active, old_vrr,
++					  new_active, new_vrr,
++					  &old_state, &new_state);
++
++	return dm_test_vrr_transition_run(dm, old_state, new_state);
++}
++
+ /**
+  * dm_test_vrr_transition_crtc_off_drops_ref - Test disabling the CRTC drops the ref
+  * @test: The KUnit test context
+@@ -1031,6 +1056,45 @@ static void dm_test_vrr_transition_crtc_off_keeps_ref(struct kunit *test)
+ 			2);
+ }
+ 
++static int dm_test_vrr_idle_calls;
++
++static bool dm_test_vrr_apply_idle(struct dc *dc, bool allow)
++{
++	dm_test_vrr_idle_calls++;
++
++	/* Not applied, so dc_allow_idle_optimizations() skips its logging */
++	return false;
++}
++
++/**
++ * dm_test_vrr_transition_crtc_off_keeps_ips - Test disabling the CRTC leaves IPS alone
++ * @test: The KUnit test context
++ *
++ * amdgpu_dm_commit_streams() allows IPS once the last display is gone. The
++ * disabled CRTC has no stream, so there is nothing for the VRR transition
++ * to program, and it must not disallow IPS again
++ */
++static void dm_test_vrr_transition_crtc_off_keeps_ips(struct kunit *test)
++{
++	struct dm_crtc_state *old_state, *new_state;
++	struct amdgpu_display_manager *dm;
++	struct dc *dc;
++
++	dm = dm_test_vrr_transition_setup(test, true, VRR_STATE_ACTIVE_VARIABLE,
++					  false, VRR_STATE_ACTIVE_VARIABLE,
++					  &old_state, &new_state);
++	dc = dm->dc;
++	dc->caps.ips_support = true;
++	dc->caps.is_apu = true;
++	dc->idle_optimizations_allowed = true;
++	dc->clk_mgr = dm_kunit_alloc_clk_mgr(test);
++	dc->hwss.apply_idle_power_optimizations = dm_test_vrr_apply_idle;
++	dm_test_vrr_idle_calls = 0;
++
++	KUNIT_EXPECT_EQ(test, dm_test_vrr_transition_run(dm, old_state, new_state), 1);
++	KUNIT_EXPECT_EQ(test, dm_test_vrr_idle_calls, 0);
++}
++
+ static struct kunit_case amdgpu_dm_freesync_tests[] = {
+ 	/* amdgpu_dm_is_timing_unchanged_for_freesync */
+ 	KUNIT_CASE(dm_test_timing_unchanged_null_args),
+@@ -1081,6 +1145,7 @@ static struct kunit_case amdgpu_dm_freesync_tests[] = {
+ 	KUNIT_CASE(dm_test_vrr_transition_crtc_off_drops_ref),
+ 	KUNIT_CASE(dm_test_vrr_transition_crtc_on_takes_ref),
+ 	KUNIT_CASE(dm_test_vrr_transition_crtc_off_keeps_ref),
++	KUNIT_CASE(dm_test_vrr_transition_crtc_off_keeps_ips),
+ 	{}
+ };
+ 
+
+---
+base-commit: fe6ff8d5d675c01793b9f051d16055dd4aa75244
+change-id: 20261202-amdgpu-vrr-ips-followup-bd16272d9d58
+
+Best regards,
+--  
+Hugo Sales <hugo@hsal.es>
 
