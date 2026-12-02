@@ -1,104 +1,130 @@
-From: Anh Nguyen Hoang <anhnh.4work@gmail.com>
-Date: Tue, 01 Dec 2026 21:43:25 -0600
-Subject: [PATCH net] devlink: fix bus name copy size in notify filter set
+From: Weidong Wang <weidongw@illinois.edu>
+Date: Tue, 01 Dec 2026 21:45:40 -0600
+Subject: [PATCH v2] fbdev: cirrusfb: Fix overflow in the video memory check
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261201-kbug-l1233-v1-1-e42766f6d4d9@gmail.com>
-X-B4-Tracking: v=1; b=H4sIANyTD2sC/yWMwQqDMBAFf0XeuQE3i6X0V6SHJK52W4kl0VIQ/
- 91YjzMwsyJLUsm4VyuSfDXrFAvQpUJ4ujiI0a4wbG2vZGsyb78MZiTLbJrAHZNj7+iGEnyS9Pr
- 7z1pEmfE4ZV78S8J8bLBtO2xLbvdzAAAA
-X-Change-ID: 20261201-kbug-l1233-5c3d31a3ba18
-To: Jiri Pirko <jiri@resnulli.us>, "David S. Miller" <davem@davemloft.net>, 
- Eric Dumazet <edumazet@kernel.org>, Jakub Kicinski <kuba@kernel.org>, 
- Paolo Abeni <pabeni@redhat.com>, Willem de Bruijn <willemb@google.com>
-Cc: Simon Horman <horms@kernel.org>, netdev@vger.kernel.org, 
- stable@vger.kernel.org, Anh Nguyen Hoang <anhnh.4work@gmail.com>
+Message-Id: <20261201-c4-n053-v2-1-e18ac50a32cf@illinois.edu>
+X-B4-Tracking: v=1; b=H4sIAGOUD2sC/2WNQQ6CMBREr0L+2pq2gBRX3sOwqO1HviEtaaHRE
+ O5uwaWZ1UvezKwQMRBGuBYrBEwUybsM8lSAGbR7IiObGSSXFyGEZKZijtclk02rtLKKy1ZDtqe
+ APb2PpXv347g8Xmjmvb4bA8XZh89xlcTu/a8mwXKwqrFv6pJX5kbjSM5TPKNdoNu27Qv0qf29s
+ wAAAA==
+X-Change-ID: 20261112-c4-n053-2798a8d8029a
+To: Helge Deller <deller@gmx.de>
+Cc: linux-fbdev@vger.kernel.org, dri-devel@lists.freedesktop.org, 
+ linux-kernel@vger.kernel.org, Krzysztof Helt <krzysztof.h1@wp.pl>, 
+ Andrew Morton <akpm@linux-foundation.org>, stable@vger.kernel.org, 
+ Zijie Zhao <zijie4@illinois.edu>, Weidong Wang <weidongw@illinois.edu>
 X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1796183004; l=3303;
- i=anhnh.4work@gmail.com; s=20261127; h=from:subject:message-id;
- bh=CEDQTCGFq+jCAuN4Rv5CMp3K+MBb6mT2C7XFl1dbhIM=;
- b=Yn6D02lh0VdxxCYX7hQTEByzJOFM0carsyoEGVw5yr5PLfJGy+683NSaaelOmK9Nvdl/0EiIB
- ahbvzug92teCNMAywS9Kyi2tvfRT+Yg7acQhRHCvcOCTImM9o6OtuYc
-X-Developer-Key: i=anhnh.4work@gmail.com; a=ed25519;
- pk=9NJ/0SKqaFZmt1/I5XY11TZSNY2ys6RWB3gvqzrLHmI=
-X-Endpoint-Received: by B4 Relay for anhnh.4work@gmail.com/20261127 with auth_id=1662
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1796183140; l=4627;
+ i=weidongw@illinois.edu; s=20261108; h=from:subject:message-id;
+ bh=GP8rfyilCv/Jq6gP4gNVpBBKvDVaQb2EoN2cbSAXEko=;
+ b=ClCKsH0FquEGidipy7anFU5zZLmxNvoYINj36+7vwOrJCO+CWdbJ35He1B8NoePyrE60ZeLaB
+ LQYJA6/sdBdC0OrkkX7MCgb7ea9cp8d1YiOKXN5HNMAJbPQotNAuBT7
+X-Developer-Key: i=weidongw@illinois.edu; a=ed25519;
+ pk=DR2S1xPEa5sELrWPfOpvUphJQ2VHC+MDc/wJavE/ifg=
+X-Endpoint-Received: by B4 Relay for weidongw@illinois.edu/20261108 with auth_id=1449
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-devlink_nl_notify_filter_set_doit() stores the bus name and the device
-name in one buffer of data_size bytes, the sum of both attribute lengths
-plus their terminators. The bus name is copied with nla_strscpy() using
-the whole data_size as the destination size, and the return value plus
-one is added to data_offset without checking it.
+cirrusfb_check_var() raises xres_virtual to xres and then checks
+xres_virtual * yres_virtual against the video memory in 32-bit
+arithmetic. fb_set_var() checks the product for overflow, but only for
+the values passed in, before the driver raises xres_virtual. A mode with
+xres 65536, xres_virtual 640 and yres_virtual 65536 passes that check,
+becomes 65536 x 65536 here, and the product wraps to 0, so the mode is
+accepted on a 4 MiB card. The framebuffer console then draws far past
+the end of the video memory mapping.
 
-The policy does not limit the length of either string, so the sum can
-exceed U16_MAX. nla_strscpy() then triggers WARN_ON_ONCE() and returns
--E2BIG without copying. Adding -E2BIG + 1 to data_offset, a size_t,
-makes pos point 6 bytes before flt->data, inside the filter header. The
-device name copy fails the same way and flt->dev_name is set to the bad
-pos. The command still returns 0 and attaches the broken filter. It
-does not require any capability, so an unprivileged user can trigger:
+Reject an xres_virtual above 16384 and a yres_virtual above 65536, which
+keeps the product below 2^30, and cap the yres_virtual the driver picks
+for -1 ("use highest possible virtual resolution") at the same limit.
+The yres_virtual limit is above 16384 because at 1 bpp a 4 MiB card
+holds 52428 lines of 640 pixels, which the driver picks today.
 
-  WARNING: lib/nlattr.c:779 at nla_strscpy
-  Call Trace:
-  devlink_nl_notify_filter_set_doit
+Found by an AI code review agent. Reproduced on x86_64 under QEMU with
+-vga cirrus (GD5446, 4 MiB), KASAN and video=cirrusfb:noaccel: the mode
+above was accepted and fbcon faulted in cfb_imageblit(). With this patch
+it is rejected, and 1024x768x8 and 640x480x1 with yres_virtual -1
+(640x52428) are still accepted.
 
-Pass the size of the bus name's own part of the buffer to nla_strscpy()
-and advance by that size. Each copy is now bounded by one attribute
-length plus one, which never exceeds U16_MAX, so nla_strscpy() cannot
-fail.
+The reproducer, fix and changelog were drafted with AI assistance
+(Claude), then reviewed and tested by the submitter.
 
-Found by an automated code-checking tool. The warning was reproduced
-in QEMU with an unmodified kernel by sending the command with two 40000
-byte names as an unprivileged user. With the fix the same request
-returns 0 without a warning or KASAN report, and filtering of netdevsim
-notifications by bus and device name works as before.
-
-Fixes: 13b127d25784 ("devlink: add a command to set notification filter and use it for multicasts")
+Fixes: 09a2910e5464 ("cirrusfb: check_par fixes")
 Cc: stable@vger.kernel.org
-Signed-off-by: Anh Nguyen Hoang <anhnh.4work@gmail.com>
+Cc: Zijie Zhao <zijie4@illinois.edu>
+Signed-off-by: Weidong Wang <weidongw@illinois.edu>
 ---
-An alternative is to limit DEVLINK_ATTR_BUS_NAME and DEVLINK_ATTR_DEV_NAME
-in the notify-filter-set policy. That changes the netlink spec and starts
-rejecting requests accepted today, so the copy is fixed locally instead.
+Tested on v7.4-rc1 (05441d697f7f), x86_64, KASAN, QEMU/KVM -vga cirrus
+(GD5446, 4 MiB), video=cirrusfb:noaccel. FBIOPUT_VSCREENINFO:
 
-Tested on net 250b42eb17b7, x86_64 defconfig + NETDEVSIM + KASAN, in QEMU:
-as uid 1000, two 40000 byte names gave the nla_strscpy warning before the
-patch and none after. Sockets filtered to netdevsim10 and netdevsim99 got
-2 and 0 notifications for netdevsim10 add/del, before and after the patch.
+                                       unpatched           v2
+  65536x128x8, virtual 640x65536       accepted as         rejected
+                                       65536x65536, fbcon
+                                       faults, panic
+  640x480x1, yres_virtual -1           640x52428           640x52428
+  640x200x8, virtual 16384x200         accepted            accepted
+  640x200x8, virtual 16385x200         accepted            rejected
+  1024x768x8                           accepted            accepted
 
-Testing:
-- Compile-tested on x86_64 (allmodconfig, W=1): net/devlink/netlink.o;
-  no new warnings.
-- checkpatch.pl --strict: no errors or warnings.
+No KASAN/UBSAN reports with v2; checkpatch clean. The code is the same
+in linux-next. The reproducer is not attached (AI-found issue, see
+security-bugs.rst) and can be shared on request.
 
-This patch was drafted with AI assistance (Claude, claude-fable-5-2).
+Changes in v2:
+- Bound xres_virtual (16384) and yres_virtual (65536) instead of doing
+  the multiplication in 64 bits, as suggested by Helge. yres_virtual
+  gets the higher limit so that 1 bpp modes that work today still do.
+- Cap the yres_virtual the driver picks for -1 at the same limit.
+- Fixes: 09a2910e5464, which added this check (pointed out by Sashiko).
+- Shorter changelog.
+- Link to v1: https://patch.msgid.link/20261112-c4-n053-v1-1-1e45ef75304c@illinois.edu
 ---
- net/devlink/netlink.c | 5 ++---
- 1 file changed, 2 insertions(+), 3 deletions(-)
+ drivers/video/fbdev/cirrusfb.c | 11 +++++++++--
+ 1 file changed, 9 insertions(+), 2 deletions(-)
 
-diff --git a/net/devlink/netlink.c b/net/devlink/netlink.c
-index a8eda727bff1..75fe1074609c 100644
---- a/net/devlink/netlink.c
-+++ b/net/devlink/netlink.c
-@@ -62,9 +62,8 @@ int devlink_nl_notify_filter_set_doit(struct sk_buff *skb,
+diff --git a/drivers/video/fbdev/cirrusfb.c b/drivers/video/fbdev/cirrusfb.c
+index 2693b5cc053f..8e6fca3b2fed 100644
+--- a/drivers/video/fbdev/cirrusfb.c
++++ b/drivers/video/fbdev/cirrusfb.c
+@@ -527,6 +527,10 @@ static int cirrusfb_check_pixclock(struct fb_var_screeninfo *var,
+ 	return 0;
+ }
  
- 	pos = (char *) flt->data;
- 	if (attrs[DEVLINK_ATTR_BUS_NAME]) {
--		data_offset += nla_strscpy(pos,
--					   attrs[DEVLINK_ATTR_BUS_NAME],
--					   data_size) + 1;
-+		data_offset = nla_len(attrs[DEVLINK_ATTR_BUS_NAME]) + 1;
-+		nla_strscpy(pos, attrs[DEVLINK_ATTR_BUS_NAME], data_offset);
- 		flt->bus_name = pos;
- 		pos += data_offset;
- 	}
++/* keep xres_virtual * yres_virtual below 2^30 */
++#define CIRRUSFB_MAX_XRES_VIRTUAL	16384
++#define CIRRUSFB_MAX_YRES_VIRTUAL	65536
++
+ static int cirrusfb_check_var(struct fb_var_screeninfo *var,
+ 			      struct fb_info *info)
+ {
+@@ -579,7 +583,8 @@ static int cirrusfb_check_var(struct fb_var_screeninfo *var,
+ 		var->xres_virtual = var->xres;
+ 	/* use highest possible virtual resolution */
+ 	if (var->yres_virtual == -1) {
+-		var->yres_virtual = pixels / var->xres_virtual;
++		var->yres_virtual = min(pixels / var->xres_virtual,
++					CIRRUSFB_MAX_YRES_VIRTUAL);
+ 
+ 		dev_info(info->device,
+ 			 "virtual resolution set to maximum of %dx%d\n",
+@@ -588,7 +593,9 @@ static int cirrusfb_check_var(struct fb_var_screeninfo *var,
+ 	if (var->yres_virtual < var->yres)
+ 		var->yres_virtual = var->yres;
+ 
+-	if (var->xres_virtual * var->yres_virtual > pixels) {
++	if (var->xres_virtual > CIRRUSFB_MAX_XRES_VIRTUAL ||
++	    var->yres_virtual > CIRRUSFB_MAX_YRES_VIRTUAL ||
++	    var->xres_virtual * var->yres_virtual > pixels) {
+ 		dev_err(info->device, "mode %dx%dx%d rejected... "
+ 		      "virtual resolution too high to fit into video memory!\n",
+ 			var->xres_virtual, var->yres_virtual,
 
 ---
-base-commit: 250b42eb17b7986e9a2cf7f1de6142aced72b64f
-change-id: 20261201-kbug-l1233-5c3d31a3ba18
+base-commit: 05441d697f7f9a927264f4058cbbc6a03dfcac9d
+change-id: 20261112-c4-n053-2798a8d8029a
 
 Best regards,
 --  
-Anh Nguyen Hoang <anhnh.4work@gmail.com>
+Weidong Wang <weidongw@illinois.edu>
 
