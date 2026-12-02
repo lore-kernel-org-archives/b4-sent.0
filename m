@@ -1,89 +1,194 @@
 From: Yassine Ouamer <yassine.ouamer@proton.me>
-Date: Wed, 02 Dec 2026 22:22:28 +0100
-Subject: [PATCH 1/4] HID: bpf: don't allocate an empty device event buffer
+Date: Wed, 02 Dec 2026 22:22:29 +0100
+Subject: [PATCH 2/4] selftests/hid: test a device event on a refused report
+ descriptor
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261202-hid-bpf-event-buffer-v1-1-53e3b6ce8336@proton.me>
+Message-Id: <20261202-hid-bpf-event-buffer-v1-2-53e3b6ce8336@proton.me>
 References: <20261202-hid-bpf-event-buffer-v1-0-53e3b6ce8336@proton.me>
 In-Reply-To: <20261202-hid-bpf-event-buffer-v1-0-53e3b6ce8336@proton.me>
 To: Jiri Kosina <jikos@kernel.org>, Benjamin Tissoires <bentiss@kernel.org>, 
  Greg Kroah-Hartman <gregkh@linuxfoundation.org>, 
  Shuah Khan <shuah@kernel.org>
 Cc: linux-input@vger.kernel.org, bpf@vger.kernel.org, 
- linux-kselftest@vger.kernel.org, Yassine Ouamer <yassine.ouamer@proton.me>, 
- stable@vger.kernel.org
+ linux-kselftest@vger.kernel.org, Yassine Ouamer <yassine.ouamer@proton.me>
 X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1796246553; l=2662;
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1796246553; l=6010;
  i=yassine.ouamer@proton.me; s=20261202; h=from:subject:message-id;
- bh=2LA3Hed/OqXgXRR0pnvSAHT9Wv44SV+rWO0SseNBSdk=;
- b=fK1nqeCDGdBDBzmJ+2jc5dpZNjCMAuj2+4bW1wCGEJIMxBFry208+RMx+HU4aoln3SvH4RlY2
- mcfHe7/jJtwA79n0S2NKT2yPtX1RzcAtnbuGHLwF7GNeMxFcEvVoxEW
+ bh=kL0yWKdHtO4yS8L3SigA70wxaRbvDc1YDsw1CgL8yP0=;
+ b=b8DcQvurwdrevLwJJU8unJWQH6lAxXWVbojAw4kHItjDFIa9a4qyzqOwoyWH6Ykx+mbVKSm97
+ 3+ZFIHSo4aoAVwF9Q9KyeXHhnN6Nie5t8dK5zrgUQqNpeyExmWAW4T4
 X-Developer-Key: i=yassine.ouamer@proton.me; a=ed25519;
  pk=gkJ91ZESe2vybH06g6rhwkRKLj/Uh2p1mvCXczI4azU=
 X-Endpoint-Received: by B4 Relay for yassine.ouamer@proton.me/20261202 with auth_id=1727
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-A device whose own report descriptor the HID core refuses (for instance
-one with a report size over 256 bits) has no reports until a HID-BPF
-report descriptor fixup is attached and the device is probed again. If
-the struct_ops carrying the fixup also has a hid_device_event hook,
-hid_bpf_allocate_event_data() runs when it is attached, before that
-probe, finds no report, and kzalloc(0) returns ZERO_SIZE_PTR. When the
-probe then connects the device, hid_bpf_connect_device() sees a
-non-NULL device_data, takes it as already allocated and keeps it, so
-the first input report is copied to ZERO_SIZE_PTR:
+Create a uhid device whose report descriptor the HID core refuses,
+attach a struct_ops with both a report descriptor fixup that makes it
+valid and a hid_device_event hook, then inject one event: the program
+must see it and be able to change it. Without "HID: bpf: don't
+allocate an empty device event buffer", this oopses in
+dispatch_hid_bpf_device_event().
 
-  BUG: kernel NULL pointer dereference, address: 0000000000000010
-  #PF: supervisor write access in kernel mode
-  RIP: 0010:memcpy_orig+0xcd/0x140
-  Call Trace:
-   dispatch_hid_bpf_device_event
-   __hid_input_report
-   hid_safe_input_report
-   uhid_char_write
-
-Seen with the Apple Siri Remote (4th generation, 004C:0316) over
-Bluetooth LE, whose report descriptor declares a single 1664-bit
-report, and a HID-BPF program replacing it: the machine had to be
-rebooted, bluetoothd being stuck in D state.
-
-Allocate nothing while the device has no reports: device_data stays
-NULL, which dispatch_hid_bpf_device_event() already takes as no buffer
-yet, and hid_bpf_connect_device() allocates it once the fixed report
-descriptor has been parsed.
+The device only starts once the fixup is attached, so the uhid events
+are listened to after the programs are loaded.
 
 The bug was found while writing a HID-BPF program for that device; the
 analysis, this change and its commit message were written with an AI
 coding assistant (Claude, by Anthropic).
 
-Fixes: 658ee5a64fcf ("HID: bpf: allocate data memory for device_event BPF programs")
-Cc: stable@vger.kernel.org
 Signed-off-by: Yassine Ouamer <yassine.ouamer@proton.me>
 ---
- drivers/hid/bpf/hid_bpf_dispatch.c | 9 +++++++++
- 1 file changed, 9 insertions(+)
+ tools/testing/selftests/hid/hid_bpf.c   | 73 +++++++++++++++++++++++++++++++++
+ tools/testing/selftests/hid/progs/hid.c | 53 ++++++++++++++++++++++++
+ 2 files changed, 126 insertions(+)
 
-diff --git a/drivers/hid/bpf/hid_bpf_dispatch.c b/drivers/hid/bpf/hid_bpf_dispatch.c
-index 6b467c74601c..714014560fb8 100644
---- a/drivers/hid/bpf/hid_bpf_dispatch.c
-+++ b/drivers/hid/bpf/hid_bpf_dispatch.c
-@@ -243,6 +243,15 @@ static int __hid_bpf_allocate_data(struct hid_device *hdev, u8 **data, u32 *size
- 		}
- 	}
+diff --git a/tools/testing/selftests/hid/hid_bpf.c b/tools/testing/selftests/hid/hid_bpf.c
+index 8c41ebfb85e4..568d84e0eeaa 100644
+--- a/tools/testing/selftests/hid/hid_bpf.c
++++ b/tools/testing/selftests/hid/hid_bpf.c
+@@ -1010,6 +1010,79 @@ TEST_F(hid_bpf, test_rdesc_fixup_change_uniq_name_phys)
  
-+	/*
-+	 * A device whose own report descriptor was refused has no reports
-+	 * until a report descriptor fixup makes them and the device is probed
-+	 * again: nothing to allocate before, hid_bpf_connect_device() does it
-+	 * then. kzalloc(0) would give ZERO_SIZE_PTR, which looks allocated.
-+	 */
-+	if (!max_report_len)
-+		return 0;
+ }
+ 
++/*
++ * A report descriptor the kernel refuses: a report size over 256 bits
++ */
++static __u8 refused_rdesc[] = {
++	0x06, 0x00, 0xff,	/* Usage Page (Vendor Defined Page 1) */
++	0x09, 0x01,		/* Usage (Vendor Usage 1) */
++	0xa1, 0x01,		/* COLLECTION (Application) */
++	0x85, 0x01,			/* REPORT_ID (1) */
++	0x09, 0x01,			/* Usage (Vendor Usage 1) */
++	0x15, 0x00,			/* LOGICAL_MINIMUM (0) */
++	0x26, 0xff, 0x00,		/* LOGICAL_MAXIMUM (255) */
++	0x95, 0x01,			/* REPORT_COUNT (1) */
++	0x76, 0x00, 0x04,		/* REPORT_SIZE (1024) */
++	0x81, 0x02,			/* INPUT (Data,Var,Abs) */
++	0xc0,			/* END_COLLECTION */
++};
 +
- 	/*
- 	 * Give us a little bit of extra space and some predictability in the
- 	 * buffer length we create. This way, we can tell users that they can
++/*
++ * A device whose own report descriptor the kernel refuses has no reports
++ * until a HID-BPF program fixes it. Attach one that fixes it and also
++ * has a hid_device_event hook, then inject an event: the program must see
++ * it and be able to change it.
++ */
++TEST_F(hid_bpf, test_rdesc_fixup_refused_device_event)
++{
++	const struct test_program progs[] = {
++		{ .name = "hid_rdesc_fixup_refused" },
++	};
++	__u8 buf[MAX_BUF_SIZE] = {0};
++	void *uhid_err;
++	int err;
++
++	if (variant->rdesc != rdesc)
++		SKIP(return, "not compatible report descriptor");
++
++	/*
++	 * The fixture's device replaced with one the kernel refuses. It starts
++	 * only once the program fixed its descriptor, so the uhid events are
++	 * listened to after that.
++	 */
++	uhid_destroy(_metadata, &self->hid);
++	pthread_join(self->hid.tid, &uhid_err);
++	close(self->hid.uhid_fd);
++	self->hid.pid = 0x0a37;
++	self->hid.uhid_fd = open("/dev/uhid", O_RDWR | O_CLOEXEC);
++	ASSERT_GE(self->hid.uhid_fd, 0) TH_LOG("open uhid-cdev failed");
++	err = uhid_create(_metadata, self->hid.uhid_fd, self->hid.dev_id, self->hid.bus,
++			  self->hid.vid, self->hid.pid, refused_rdesc, sizeof(refused_rdesc));
++	ASSERT_OK(err) TH_LOG("create uhid device failed");
++	self->hid.hid_id = get_hid_id(&self->hid);
++	ASSERT_GT(self->hid.hid_id, 0) TH_LOG("Could not locate uhid device id");
++
++	LOAD_PROGRAMS(progs);
++
++	err = uhid_start_listener(_metadata, &self->hid.tid, self->hid.uhid_fd);
++	ASSERT_OK(err) TH_LOG("could not start udev listener");
++
++	/* inject one event */
++	buf[0] = 1;
++	buf[1] = 42;
++	uhid_send_event(_metadata, &self->hid, buf, 9);
++
++	/* check that hid_refused_event() was executed */
++	ASSERT_EQ(self->skel->data->callback_check, 42) TH_LOG("callback_check1");
++
++	/* read the data from hidraw */
++	memset(buf, 0, sizeof(buf));
++	err = read(self->hidraw_fd, buf, sizeof(buf));
++	ASSERT_EQ(err, 9) TH_LOG("read_hidraw");
++	ASSERT_EQ(buf[0], 1);
++	ASSERT_EQ(buf[2], 47);
++}
++
+ static int libbpf_print_fn(enum libbpf_print_level level,
+ 			   const char *format, va_list args)
+ {
+diff --git a/tools/testing/selftests/hid/progs/hid.c b/tools/testing/selftests/hid/progs/hid.c
+index 48aa8088cc53..88aa122f4d94 100644
+--- a/tools/testing/selftests/hid/progs/hid.c
++++ b/tools/testing/selftests/hid/progs/hid.c
+@@ -639,3 +639,56 @@ SEC(".struct_ops.link")
+ struct hid_bpf_ops test_infinite_loop_input_report = {
+ 	.hid_device_event = (void *)hid_test_infinite_loop_input_report,
+ };
++
++/*
++ * A report descriptor for a device whose own one the kernel refuses: one
++ * input report, ID 1, of 8 bytes
++ */
++static const __u8 fixed_refused_rdesc[] = {
++	0x06, 0x00, 0xff,	/* Usage Page (Vendor Defined Page 1) */
++	0x09, 0x01,		/* Usage (Vendor Usage 1) */
++	0xa1, 0x01,		/* COLLECTION (Application) */
++	0x85, 0x01,			/* REPORT_ID (1) */
++	0x19, 0x01,			/* USAGE_MINIMUM (1) */
++	0x29, 0x08,			/* USAGE_MAXIMUM (8) */
++	0x15, 0x00,			/* LOGICAL_MINIMUM (0) */
++	0x26, 0xff, 0x00,		/* LOGICAL_MAXIMUM (255) */
++	0x95, 0x08,			/* REPORT_COUNT (8) */
++	0x75, 0x08,			/* REPORT_SIZE (8) */
++	0x81, 0x02,			/* INPUT (Data,Var,Abs) */
++	0xc0,			/* END_COLLECTION */
++};
++
++SEC("?struct_ops.s/hid_rdesc_fixup")
++int BPF_PROG(hid_rdesc_fixup_refused, struct hid_bpf_ctx *hid_ctx)
++{
++	__u8 *data = hid_bpf_get_data(hid_ctx, 0 /* offset */, 4096 /* size */);
++
++	if (!data)
++		return 0; /* EPERM check */
++
++	__builtin_memcpy(data, fixed_refused_rdesc, sizeof(fixed_refused_rdesc));
++
++	return sizeof(fixed_refused_rdesc);
++}
++
++SEC("?struct_ops/hid_device_event")
++int BPF_PROG(hid_refused_event, struct hid_bpf_ctx *hid_ctx, enum hid_report_type type)
++{
++	__u8 *rw_data = hid_bpf_get_data(hid_ctx, 0 /* offset */, 3 /* size */);
++
++	if (!rw_data)
++		return 0; /* EPERM check */
++
++	callback_check = rw_data[1];
++
++	rw_data[2] = rw_data[1] + 5;
++
++	return hid_ctx->size;
++}
++
++SEC(".struct_ops.link")
++struct hid_bpf_ops rdesc_fixup_refused = {
++	.hid_rdesc_fixup = (void *)hid_rdesc_fixup_refused,
++	.hid_device_event = (void *)hid_refused_event,
++};
 
 -- 
 2.53.0
