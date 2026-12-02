@@ -1,452 +1,118 @@
-From: Anatoliy Oleinikov <admin@wizle.tech>
-Date: Wed, 02 Dec 2026 16:15:47 +0300
-Subject: [PATCH v2 2/2] i2c: i2c-gpio: Enhance driver for buses with shared
- SDA
+From: Xiubo Li <xiubo.li@clyso.com>
+Subject: [PATCH v3 0/3] ceph: serialize O_APPEND writes across clients
+Date: Wed, 02 Dec 2026 14:18:19 +0100
+Message-Id: <20261202-ceph-append-excl-v3-0-68fdbef33f32@clyso.com>
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261202-i2c-gpio-shared-sda-v2-2-7b6afaa5ab2a@wizle.tech>
-References: <20261202-i2c-gpio-shared-sda-v2-0-7b6afaa5ab2a@wizle.tech>
-In-Reply-To: <20261202-i2c-gpio-shared-sda-v2-0-7b6afaa5ab2a@wizle.tech>
-To: Andi Shyti <andi.shyti@kernel.org>, linux-i2c@vger.kernel.org
-Cc: Wolfram Sang <wsa+renesas@sang-engineering.com>, 
- Markus Stockhausen <markus.stockhausen@gmx.de>, 
- Linus Walleij <linusw@kernel.org>, Bartosz Golaszewski <brgl@kernel.org>, 
- linux-gpio@vger.kernel.org, linux-kernel@vger.kernel.org, 
- Anatoliy Oleinikov <admin@wizle.tech>
-X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1796217382; l=15443;
- i=admin@wizle.tech; s=20261202; h=from:subject:message-id;
- bh=tiLeHMYbfXo7LCdOKRXlzXxarzS8IIO0hjHNRO1iQo0=;
- b=neD/jdxuUetSK8z6RrHkETTVp8sci8ecN7pKpVpEpilUe8nJIP8CDJkx5A/AhvHvL3eAHvexU
- T+5YeiBYMhVBeZa40S1Tm6URfq8XjepqjjZLeB5GjLb54TiyoeDauG9
-X-Developer-Key: i=admin@wizle.tech; a=ed25519;
- pk=hbyYTn3b70/Mc+SQK74Eisxf7NdLpEDQYKQqi8345mA=
-X-Endpoint-Received: by B4 Relay for admin@wizle.tech/20261202 with auth_id=1720
+X-B4-Tracking: v=1; b=H4sIAAAAAAAC/33OTQ6CMBAF4KuYrq3pD1DiynsYFzAdpQZp02IDI
+ dzdFjcsjMuXvPneLCSgNxjI+bAQj9EEY4cU5PFAoGuGB1KjUyaCiYpzwSmg62jjHA6a4gQ9rQp
+ AKaTmDStIOnMe72bayOvtm8O7fSKM2cmNzoTR+nnbjDz3/vCRU0bLWjGpStTY1hfo52BPYF8k8
+ 1HsgeoHIBKACVCapzeV2gPrun4Afa34aQMBAAA=
+X-Change-ID: 20261121-ceph-append-excl-64ce323d1a04
+To: Ilya Dryomov <idryomov@gmail.com>, Alex Markuze <amarkuze@redhat.com>, 
+ Viacheslav Dubeyko <slava@dubeyko.com>
+Cc: ceph-devel@vger.kernel.org, linux-kernel@vger.kernel.org, 
+ Anthony D'Atri <anthony.datri@gmail.com>, Xiubo Li <xiubo.li@clyso.com>
+X-Mailer: b4 0.15.2
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1796217507; l=4452;
+ i=xiubo.li@clyso.com; s=20260625; h=from:subject:message-id;
+ bh=0QnECK8sIoDAMTJ078OESYLWJSPH9lGU86oL9+BDRNo=;
+ b=JRfafm84dHeRNsBlxEkQ74/tsRVWwhIZ7bchQ+k0MdYKnC3VgY7m0l4hvQ0H1rseBt6VsMmAU
+ msAfwgqyvtXCpRs7kO/CbKfivx3k/sLGsrQLROzcnYWL54j6drlAW6E
+X-Developer-Key: i=xiubo.li@clyso.com; a=ed25519;
+ pk=V3NGr0AgAopiUhaLY51ipBkLN5LlcLhjOEfLEq1RoZ8=
+X-Endpoint-Received: by B4 Relay for xiubo.li@clyso.com/20260625 with auth_id=840
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-Some Realtek based switches share the data line instead of the clock
-line among the I2C buses of their SFP cages. E.g. the Acorid
-GLS7700-24F8G-4X drives 24 SFP cages through three RTL8231 GPIO
-expanders. Each cage has its own SCL, while every four cages share
-one SDA.
+When two clients append to one file, the filelock is in MIX and both
+hold Fw, so each appends at the end of file it has cached and may
+overwrite what the other one appended.  Commit d2a8d446a09c ("ceph:
+revalidate ki_pos for O_APPEND writes after cap acquisition") does
+not cover this case: neither client waits for caps, and the other
+client's size only arrives after it flushed its caps.
 
-Generalize the shared SCL handling so that it covers both lines.
+The MDS side [1] lets O_APPEND writers take turns on Fx, in request
+order, and sends the current size together with Fx.  It is enabled by
+the new CEPHFS_FEATURE_APPEND_EXCL feature bit; with an MDS that does
+not have it, the client behaves as before, also when the auth cap moves
+to such an MDS while an O_APPEND write waits for its turn.
 
-- Turn the shared SCL structure and its helpers into line based ones.
-  The connection id, the index into the legacy "gpios" property and
-  the lockdep class are passed in. SDA is detected, requested and
-  reference counted exactly like SCL: by the phandle and all
-  additional cells of its devicetree reference.
+Patch 1 fixes an older problem that the turns of patch 3 make easy to
+hit: an mmap fault with Fr but no Fc read ahead into the page cache,
+and a later buffered write on Fb wrote those stale folios back over
+another client's data.
 
-- A pin can be shared as SCL or as SDA, but not as both. Such a
-  devicetree is rejected with -EINVAL.
+Patch 2 fixes a reordering of the cap messages of an inode that this
+work exposed: a later cap update could overtake the flush carrying the
+new size, the MDS then finished its Fw gather early and gave Fx with
+the old size to the other client.
 
-- The custom lock_ops take the adapter bus lock, the SCL mutex and
-  then the SDA mutex, and release them in reverse order. This
-  serializes all buses that share either line. The SCL and SDA
-  mutexes have separate lockdep classes and are always taken in the
-  same order, so the nesting cannot deadlock.
+Patch 3 is the O_APPEND change itself.
 
-- Skip the i2c-algo-bit bus test when SDA can be shared, as it
-  already is for SCL. The test toggles the lines without the bus lock.
+Tested on a vstart cluster with [1], KASAN and lockdep enabled, two
+mounts (noshare, or ceph-fuse + kernel), 4 writers on each, without
+any file locking; a lost record means one append overwrote another:
 
-Buses without a shared SDA behave as before. Their SDA mutex is
-private to the adapter and never contended.
+  +--------------------------------------+--------+------------------+
+  | case                                 | runs   | lost records     |
+  |                                      |        | base / patched   |
+  +--------------------------------------+--------+------------------+
+  | buffered, kernel + kernel            | 4      | ~3300-4000 / 0   |
+  | O_DIRECT, kernel + kernel            | 10     | ~4000 / 0        |
+  | buffered/O_DIRECT, ceph-fuse+kernel  | 6      | - / 0            |
+  | 2 active MDS, export every 3 s       | 4      | - / 0            |
+  | MDS failover during the writes       | 2      | - / 0            |
+  | mmap writer on one client (v3)       | 3      | 62-88 (v2) / 0   |
+  +--------------------------------------+--------+------------------+
 
-Tested on the Acorid GLS7700-24F8G-4X with an OpenWrt 6.18 kernel that
-carries the shared SCL backport and this change, with kzalloc() for
-kzalloc_obj(): the EEPROM of a module read the same 50 times in a row
-while the other three cages on its SDA were probed in parallel.
+With an MDS without the feature the patched client loses records like
+the base one, and does not hang.  xfstests -g quick shows the same 8
+failures (ceph/006, fscrypt key tests) with and without the series.
 
-Assisted-by: Claude:claude-opus-5-5
-Signed-off-by: Anatoliy Oleinikov <admin@wizle.tech>
+[1] https://github.com/ceph/ceph/pull/70279
+
+Signed-off-by: Xiubo Li <xiubo.li@clyso.com>
 ---
- drivers/i2c/busses/i2c-gpio.c | 189 +++++++++++++++++++++++++-----------------
- 1 file changed, 112 insertions(+), 77 deletions(-)
+Changes in v3:
+- New patch 1: do not read ahead on an mmap fault that holds no Fc;
+  the folios read ahead were never invalidated and were written back
+  stale on a later turn (found while testing the review comments).
+- Patch 2: allocate a cap message that flushes dirty caps with
+  __GFP_NOFAIL, so an allocation failure cannot let a later release
+  overtake the size update (Alex Markuze).
+- Patch 3: keep the reserved O_APPEND turn on the flush paths
+  (try_flush_caps(), flush replay) too, unless the write yielded
+  (Alex Markuze).
+- Patch 3: check RLIMIT_FSIZE and s_maxbytes again after moving an
+  O_APPEND write to the new end of file (Alex Markuze).
+- Link to v2: https://patch.msgid.link/20261126-ceph-append-excl-v2-0-e8707d123d77@clyso.com
 
-diff --git a/drivers/i2c/busses/i2c-gpio.c b/drivers/i2c/busses/i2c-gpio.c
-index 552fcbb1eaed..315a46ee64c2 100644
---- a/drivers/i2c/busses/i2c-gpio.c
-+++ b/drivers/i2c/busses/i2c-gpio.c
-@@ -18,12 +18,18 @@
- #include <linux/property.h>
- #include <linux/slab.h>
- 
--static LIST_HEAD(i2c_gpio_scl_list);
--static DEFINE_MUTEX(i2c_gpio_scl_list_lock);
-+static LIST_HEAD(i2c_gpio_line_list);
-+static DEFINE_MUTEX(i2c_gpio_line_list_lock);
- static struct lock_class_key i2c_gpio_scl_lock_key;
-+static struct lock_class_key i2c_gpio_sda_lock_key;
- 
--struct i2c_gpio_scl_data {
-+/*
-+ * An SCL or SDA line, possibly shared by several buses. A transfer holds the lock of its SCL
-+ * line and then that of its SDA line, so buses sharing either line are serialized.
-+ */
-+struct i2c_gpio_line_data {
- 	struct fwnode_reference_args args;
-+	const char *con_id;
- 	struct gpio_desc *gpio;
- 	struct rt_mutex lock;
- 	struct list_head list;
-@@ -31,8 +37,8 @@ struct i2c_gpio_scl_data {
- };
- 
- struct i2c_gpio_private_data {
--	struct gpio_desc *sda;
--	struct i2c_gpio_scl_data *scl;
-+	struct i2c_gpio_line_data *sda;
-+	struct i2c_gpio_line_data *scl;
- 	struct i2c_adapter adap;
- 	struct i2c_algo_bit_data bit_data;
- 	struct i2c_gpio_platform_data pdata;
-@@ -57,7 +63,7 @@ static void i2c_gpio_setsda_val(void *data, int state)
- {
- 	struct i2c_gpio_private_data *priv = data;
- 
--	gpiod_set_value_cansleep(priv->sda, state);
-+	gpiod_set_value_cansleep(priv->sda->gpio, state);
- }
- 
- /*
-@@ -77,7 +83,7 @@ static int i2c_gpio_getsda(void *data)
- {
- 	struct i2c_gpio_private_data *priv = data;
- 
--	return gpiod_get_value_cansleep(priv->sda);
-+	return gpiod_get_value_cansleep(priv->sda->gpio);
- }
- 
- static int i2c_gpio_getscl(void *data)
-@@ -89,17 +95,28 @@ static int i2c_gpio_getscl(void *data)
- 
- static void i2c_gpio_lock_bus(struct i2c_adapter *adap, unsigned int flags)
- {
-+	struct i2c_gpio_private_data *priv = adap_to_priv(adap);
-+
- 	/* Take care about adapter lock. See i2c_adapter_lock_bus() and others. */
- 	rt_mutex_lock_nested(&adap->bus_lock, i2c_adapter_depth(adap));
--	rt_mutex_lock(&adap_to_priv(adap)->scl->lock);
-+	rt_mutex_lock(&priv->scl->lock);
-+	rt_mutex_lock(&priv->sda->lock);
- }
- 
- static int i2c_gpio_trylock_bus(struct i2c_adapter *adap, unsigned int flags)
- {
-+	struct i2c_gpio_private_data *priv = adap_to_priv(adap);
-+
- 	if (!rt_mutex_trylock(&adap->bus_lock))
- 		return 0;
- 
--	if (!rt_mutex_trylock(&adap_to_priv(adap)->scl->lock)) {
-+	if (!rt_mutex_trylock(&priv->scl->lock)) {
-+		rt_mutex_unlock(&adap->bus_lock);
-+		return 0;
-+	}
-+
-+	if (!rt_mutex_trylock(&priv->sda->lock)) {
-+		rt_mutex_unlock(&priv->scl->lock);
- 		rt_mutex_unlock(&adap->bus_lock);
- 		return 0;
- 	}
-@@ -109,7 +126,10 @@ static int i2c_gpio_trylock_bus(struct i2c_adapter *adap, unsigned int flags)
- 
- static void i2c_gpio_unlock_bus(struct i2c_adapter *adap, unsigned int flags)
- {
--	rt_mutex_unlock(&adap_to_priv(adap)->scl->lock);
-+	struct i2c_gpio_private_data *priv = adap_to_priv(adap);
-+
-+	rt_mutex_unlock(&priv->sda->lock);
-+	rt_mutex_unlock(&priv->scl->lock);
- 	rt_mutex_unlock(&adap->bus_lock);
- }
- 
-@@ -358,8 +378,8 @@ static struct gpio_desc *i2c_gpio_get_desc(struct device *dev,
- 	int ret;
- 
- 	/*
--	 * Don't use resource-managed functions. SCL may be shared across adapters and has
--	 * its own lifetime management. SDA uses the same path for consistency.
-+	 * Don't use resource-managed functions. SCL and SDA may be shared across adapters and
-+	 * have their own lifetime management.
- 	 */
- 	retdesc = gpiod_get(dev, con_id, gflags);
- 	if (!IS_ERR(retdesc)) {
-@@ -389,26 +409,30 @@ static struct gpio_desc *i2c_gpio_get_desc(struct device *dev,
- 	return retdesc;
- }
- 
--static struct i2c_gpio_scl_data *i2c_gpio_create_scl(struct device *dev)
-+static struct i2c_gpio_line_data *i2c_gpio_create_line(struct device *dev, const char *con_id,
-+						       unsigned int index,
-+						       struct lock_class_key *key)
- {
- 	struct fwnode_handle *fwnode = dev_fwnode(dev);
-+	char propname[sizeof("scl-gpios")];
- 	struct fwnode_reference_args args;
--	struct i2c_gpio_scl_data *scl;
-+	struct i2c_gpio_line_data *line;
- 	bool sharable = false;
- 	int ret;
- 
- 	/*
--	 * SCL gpios can be shared if they are defined in the devicetree and have at least one
--	 * cell in addition to the phandle. This is usually the pin. To support complex designs
-+	 * SCL and SDA gpios can be shared if they are defined in the devicetree and have at least
-+	 * one cell in addition to the phandle. This is usually the pin. To support complex designs
- 	 * with arbitrary of_xlate() mappings handle the node cells opaque.
- 	 */
- 	if (fwnode) {
--		ret = fwnode_property_get_reference_args(fwnode, "scl-gpios",
-+		snprintf(propname, sizeof(propname), "%s-gpios", con_id);
-+		ret = fwnode_property_get_reference_args(fwnode, propname,
- 							 "#gpio-cells", 0, 0, &args);
- 		if (ret)
- 			/* try the ancient way */
- 			ret = fwnode_property_get_reference_args(fwnode, "gpios",
--								 "#gpio-cells", 0, 1, &args);
-+								 "#gpio-cells", 0, index, &args);
- 
- 		if (!ret) {
- 			if (args.nargs >= 1)
-@@ -418,34 +442,35 @@ static struct i2c_gpio_scl_data *i2c_gpio_create_scl(struct device *dev)
- 		}
- 	}
- 
--	scl = kzalloc_obj(*scl);
--	if (!scl) {
-+	line = kzalloc_obj(*line);
-+	if (!line) {
- 		if (sharable)
- 			fwnode_handle_put(args.fwnode);
- 		return ERR_PTR(-ENOMEM);
- 	}
- 
- 	if (sharable) {
--		scl->args.fwnode = args.fwnode;
--		scl->args.nargs = args.nargs;
--		memcpy(scl->args.args, args.args, sizeof(args.args[0]) * args.nargs);
-+		line->args.fwnode = args.fwnode;
-+		line->args.nargs = args.nargs;
-+		memcpy(line->args.args, args.args, sizeof(args.args[0]) * args.nargs);
- 	}
- 
--	rt_mutex_init(&scl->lock);
--	lockdep_set_class(&scl->lock, &i2c_gpio_scl_lock_key);
--	refcount_set(&scl->ref, 1);
-+	line->con_id = con_id;
-+	rt_mutex_init(&line->lock);
-+	lockdep_set_class(&line->lock, key);
-+	refcount_set(&line->ref, 1);
- 
--	return scl;
-+	return line;
- }
- 
--static void i2c_gpio_free_scl(struct i2c_gpio_scl_data *scl)
-+static void i2c_gpio_free_line(struct i2c_gpio_line_data *line)
- {
--	if (scl->args.fwnode)
--		fwnode_handle_put(scl->args.fwnode);
--	kfree(scl);
-+	if (line->args.fwnode)
-+		fwnode_handle_put(line->args.fwnode);
-+	kfree(line);
- }
- 
--static bool i2c_gpio_scl_matches(struct i2c_gpio_scl_data *a, struct i2c_gpio_scl_data *b)
-+static bool i2c_gpio_line_matches(struct i2c_gpio_line_data *a, struct i2c_gpio_line_data *b)
- {
- 	if (!a->args.fwnode || !b->args.fwnode ||
- 	    a->args.fwnode != b->args.fwnode || a->args.nargs != b->args.nargs)
-@@ -455,67 +480,77 @@ static bool i2c_gpio_scl_matches(struct i2c_gpio_scl_data *a, struct i2c_gpio_sc
- }
- 
- /*
-- * Look up an existing or create a new shared SCL structure. Optimistic setup sequence always
-- * creates and tries to add a new entry to the list. This uses minimum locking and afterwards
-- * requests the GPIO without a lock held. Concurrent probes for the same SCL pin see the entry
-- * and do not race into a second gpiod_get(). Until everything is setup they terminate with
-- * -EPROBE_DEFER.
-+ * Look up an existing or create a new shared SCL or SDA structure. Optimistic setup sequence
-+ * always creates and tries to add a new entry to the list. This uses minimum locking and
-+ * afterwards requests the GPIO without a lock held. Concurrent probes for the same pin see the
-+ * entry and do not race into a second gpiod_get(). Until everything is setup they terminate with
-+ * -EPROBE_DEFER. A pin can be shared as SCL or as SDA, but not as both.
-  */
--static struct i2c_gpio_scl_data *i2c_gpio_lookup_scl(struct device *dev, enum gpiod_flags gflags)
-+static struct i2c_gpio_line_data *i2c_gpio_lookup_line(struct device *dev, const char *con_id,
-+						       unsigned int index,
-+						       struct lock_class_key *key,
-+						       enum gpiod_flags gflags)
- {
--	struct i2c_gpio_scl_data *scl, *new_scl;
-+	struct i2c_gpio_line_data *line, *new_line;
- 	struct gpio_desc *gpio;
- 
--	new_scl = i2c_gpio_create_scl(dev);
--	if (IS_ERR(new_scl))
--		return new_scl;
-+	new_line = i2c_gpio_create_line(dev, con_id, index, key);
-+	if (IS_ERR(new_line))
-+		return new_line;
- 
--	scoped_guard(mutex, &i2c_gpio_scl_list_lock) {
--		list_for_each_entry(scl, &i2c_gpio_scl_list, list) {
--			if (!i2c_gpio_scl_matches(scl, new_scl))
-+	scoped_guard(mutex, &i2c_gpio_line_list_lock) {
-+		list_for_each_entry(line, &i2c_gpio_line_list, list) {
-+			if (!i2c_gpio_line_matches(line, new_line))
- 				continue;
- 
--			i2c_gpio_free_scl(new_scl);
--			if (!scl->gpio)
-+			i2c_gpio_free_line(new_line);
-+			if (strcmp(line->con_id, con_id)) {
-+				dev_err(dev, "%s pin (%pfwP %llu) already used as %s\n", con_id,
-+					line->args.fwnode, line->args.args[0], line->con_id);
-+				return ERR_PTR(-EINVAL);
-+			}
-+
-+			if (!line->gpio)
- 				return ERR_PTR(-EPROBE_DEFER);
- 
--			refcount_inc(&scl->ref);
--			if (scl->args.fwnode)
--				dev_dbg(dev, "reusing shared SCL (%pfwP)\n", scl->args.fwnode);
-+			refcount_inc(&line->ref);
-+			if (line->args.fwnode)
-+				dev_dbg(dev, "reusing shared %s (%pfwP)\n", con_id,
-+					line->args.fwnode);
- 
--			return scl;
-+			return line;
- 		}
--		list_add(&new_scl->list, &i2c_gpio_scl_list);
-+		list_add(&new_line->list, &i2c_gpio_line_list);
- 	}
- 
--	gpio = i2c_gpio_get_desc(dev, "scl", 1, gflags);
-+	gpio = i2c_gpio_get_desc(dev, con_id, index, gflags);
- 	if (IS_ERR(gpio)) {
--		scoped_guard(mutex, &i2c_gpio_scl_list_lock)
--			list_del(&new_scl->list);
--		i2c_gpio_free_scl(new_scl);
-+		scoped_guard(mutex, &i2c_gpio_line_list_lock)
-+			list_del(&new_line->list);
-+		i2c_gpio_free_line(new_line);
- 
- 		return ERR_CAST(gpio);
- 	}
- 
--	scoped_guard(mutex, &i2c_gpio_scl_list_lock)
--		new_scl->gpio = gpio;
-+	scoped_guard(mutex, &i2c_gpio_line_list_lock)
-+		new_line->gpio = gpio;
- 
--	if (new_scl->args.fwnode)
--		dev_dbg(dev, "registered shared SCL (%pfwP)\n", new_scl->args.fwnode);
-+	if (new_line->args.fwnode)
-+		dev_dbg(dev, "registered shared %s (%pfwP)\n", con_id, new_line->args.fwnode);
- 
--	return new_scl;
-+	return new_line;
- }
- 
--static void i2c_gpio_cleanup_scl(struct i2c_gpio_scl_data *scl)
-+static void i2c_gpio_cleanup_line(struct i2c_gpio_line_data *line)
- {
--	if (!refcount_dec_and_mutex_lock(&scl->ref, &i2c_gpio_scl_list_lock))
-+	if (!refcount_dec_and_mutex_lock(&line->ref, &i2c_gpio_line_list_lock))
- 		return;
- 
--	list_del(&scl->list);
-+	list_del(&line->list);
- 	/* An adapter that finds no entry requests the pin, so it must be free by then */
--	gpiod_put(scl->gpio);
--	mutex_unlock(&i2c_gpio_scl_list_lock);
--	i2c_gpio_free_scl(scl);
-+	gpiod_put(line->gpio);
-+	mutex_unlock(&i2c_gpio_line_list_lock);
-+	i2c_gpio_free_line(line);
- }
- 
- static int i2c_gpio_probe(struct platform_device *pdev)
-@@ -560,7 +595,7 @@ static int i2c_gpio_probe(struct platform_device *pdev)
- 		gflags = GPIOD_OUT_HIGH;
- 	else
- 		gflags = GPIOD_OUT_HIGH_OPEN_DRAIN;
--	priv->sda = i2c_gpio_get_desc(dev, "sda", 0, gflags);
-+	priv->sda = i2c_gpio_lookup_line(dev, "sda", 0, &i2c_gpio_sda_lock_key, gflags);
- 	if (IS_ERR(priv->sda))
- 		return PTR_ERR(priv->sda);
- 
-@@ -568,18 +603,18 @@ static int i2c_gpio_probe(struct platform_device *pdev)
- 		gflags = GPIOD_OUT_HIGH;
- 	else
- 		gflags = GPIOD_OUT_HIGH_OPEN_DRAIN;
--	priv->scl = i2c_gpio_lookup_scl(dev, gflags);
-+	priv->scl = i2c_gpio_lookup_line(dev, "scl", 1, &i2c_gpio_scl_lock_key, gflags);
- 	if (IS_ERR(priv->scl)) {
- 		ret = PTR_ERR(priv->scl);
- 		goto err_cleanup_sda;
- 	}
- 
--	if (gpiod_cansleep(priv->sda) || gpiod_cansleep(priv->scl->gpio))
-+	if (gpiod_cansleep(priv->sda->gpio) || gpiod_cansleep(priv->scl->gpio))
- 		dev_warn(dev, "Slow GPIO pins might wreak havoc into I2C/SMBus bus timing");
- 	else
- 		bit_data->can_do_atomic = true;
- 
--	bit_data->skip_bit_test = !!priv->scl->args.fwnode;
-+	bit_data->skip_bit_test = priv->scl->args.fwnode || priv->sda->args.fwnode;
- 	bit_data->setsda = i2c_gpio_setsda_val;
- 	bit_data->setscl = i2c_gpio_setscl_val;
- 
-@@ -608,7 +643,7 @@ static int i2c_gpio_probe(struct platform_device *pdev)
- 	else
- 		snprintf(adap->name, sizeof(adap->name), "i2c-gpio%d", pdev->id);
- 
--	/* Always use shared SCL aware locking */
-+	/* Always use shared SCL and SDA aware locking */
- 	adap->lock_ops = &i2c_gpio_lock_ops;
- 	adap->algo_data = bit_data;
- 	adap->class = I2C_CLASS_HWMON;
-@@ -628,7 +663,7 @@ static int i2c_gpio_probe(struct platform_device *pdev)
- 	 * from the descriptor, then provide that instead.
- 	 */
- 	dev_info(dev, "using lines %u (SDA) and %u (SCL%s)\n",
--		 desc_to_gpio(priv->sda), desc_to_gpio(priv->scl->gpio),
-+		 desc_to_gpio(priv->sda->gpio), desc_to_gpio(priv->scl->gpio),
- 		 pdata->scl_is_output_only
- 		 ? ", no clock stretching" : "");
- 
-@@ -637,9 +672,9 @@ static int i2c_gpio_probe(struct platform_device *pdev)
- 	return 0;
- 
- err_cleanup_scl:
--	i2c_gpio_cleanup_scl(priv->scl);
-+	i2c_gpio_cleanup_line(priv->scl);
- err_cleanup_sda:
--	gpiod_put(priv->sda);
-+	i2c_gpio_cleanup_line(priv->sda);
- 
- 	return ret;
- }
-@@ -653,8 +688,8 @@ static void i2c_gpio_remove(struct platform_device *pdev)
- 	adap = &priv->adap;
- 
- 	i2c_del_adapter(adap);
--	i2c_gpio_cleanup_scl(priv->scl);
--	gpiod_put(priv->sda);
-+	i2c_gpio_cleanup_line(priv->scl);
-+	i2c_gpio_cleanup_line(priv->sda);
- }
- 
- static const struct of_device_id i2c_gpio_dt_ids[] = {
+Changes in v2:
+- Patch 2: fall back to the Fw-only path when the auth cap moves to an
+  MDS without CEPHFS_FEATURE_APPEND_EXCL while an O_APPEND write waits
+  for Fx; such an MDS may never send Fx, so the write hung (Alex Markuze).
+- Link to v1: https://patch.msgid.link/20261121-ceph-append-excl-v1-0-5870375edeb8@clyso.com
 
--- 
-Git-157)
+---
+Xiubo Li (3):
+      ceph: do not read ahead on an mmap fault without Fc
+      ceph: send the cap messages of an inode in the order they were prepared
+      ceph: serialize O_APPEND writes across clients on Fx
+
+ fs/ceph/addr.c               |  18 ++-
+ fs/ceph/caps.c               | 263 ++++++++++++++++++++++++++++++++++++++++++-
+ fs/ceph/file.c               |  51 +++++++--
+ fs/ceph/inode.c              |   6 +
+ fs/ceph/mds_client.h         |   4 +-
+ fs/ceph/super.h              |  17 +++
+ include/linux/ceph/ceph_fs.h |   1 +
+ 7 files changed, 349 insertions(+), 11 deletions(-)
+---
+base-commit: 6a9830a8f414d3830c584782568d0233be969d09
+change-id: 20261121-ceph-append-excl-64ce323d1a04
+
+Best regards,
+--  
+Xiubo Li <xiubo.li@clyso.com>
 
