@@ -1,404 +1,196 @@
-From: Arun Iyengar <aiyengar1990@gmail.com>
-Date: Wed, 02 Dec 2026 04:30:10 +0000
-Subject: [PATCH v5] PM / devfreq: Do not change the frequency of a
- suspended device
+From: Weidong Wang <weidongw@illinois.edu>
+Date: Tue, 01 Dec 2026 23:23:35 -0600
+Subject: [PATCH net v3] net/rds: tcp: bound the memory held for an incoming
+ message
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261202-devfreq-suspend-sync-v5-1-ab29a3417760@gmail.com>
-X-B4-Tracking: v=1; b=H4sIAAAAAAAC/4XOTW7CMBAF4Ksgr+vK45+EsOo9qi4cewaMSgJ2Y
- hWh3L0OrUSEFLF8o5lv3o0ljAET221uLGIOKfRdCeZtw9zBdnvkwZfMpJAVAEjuMVPEC09jOmP
- nebp2jtfObskZMEZYVk7PESn83NnPr7+cxvaIbpit/42ijOXf8Fg7hDT08Xovk2GevvibgQO3V
- OlKKCSt8GN/suH73fUnNoNZLhG9gsiCgCDhFIKW2jwjaok0K4jigiNBQy012m/VM6IfiBSwguj
- SxPtaet3Wiiq3RKZp+gVj+KdnrgEAAA==
-X-Change-ID: 20261112-devfreq-suspend-sync-7ca8fc51550a
-To: MyungJoo Ham <myungjoo.ham@samsung.com>, 
- Kyungmin Park <kyungmin.park@samsung.com>, 
- Chanwoo Choi <cw00.choi@samsung.com>
-Cc: linux-pm@vger.kernel.org, linux-kernel@vger.kernel.org, 
- Boris Brezillon <boris.brezillon@collabora.com>, 
- Steven Price <steven.price@arm.com>, Liviu Dudau <liviu.dudau@arm.com>, 
- Jonas Karlman <jonas@kwiboo.se>, Dong Aisheng <aisheng.dong@nxp.com>, 
- Arun Iyengar <aiyengar1990@gmail.com>
-X-Mailer: b4 0.15.2
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1796185809; l=13996;
- i=aiyengar1990@gmail.com; s=20261110; h=from:subject:message-id;
- bh=ef8mruYw8T5mBCndk2g5wYsMBNcvfxHylBXsWn4Nk8s=;
- b=EiRwQ961C3U1VNRRNkjdSMmsmjb1WSp65JLkGCytH00LWk3xlcQB7+rKA0u6J8+fSp50zB6Pu
- lbgomNoIIKEC/M37eTVH4ZaXW++76uz4SA6PZnbNcenpGJPDVFsCf32
-X-Developer-Key: i=aiyengar1990@gmail.com; a=ed25519;
- pk=zXpRgUTrhaFe6jLyPqbBy3ccfkj04w0g2690Wv3mg+0=
-X-Endpoint-Received: by B4 Relay for aiyengar1990@gmail.com/20261110 with auth_id=1480
+Message-Id: <20261201-h047-send-v3-1-a70043d448b1@illinois.edu>
+X-B4-Tracking: v=1; b=H4sIAFarD2sC/12Nyw7CIBREf8WwFgOXPl35H8ZFC7f2moYaaImm6
+ b9L0UXjciZzzizMoyP07HxYmMNAnkYbgzoemO4be0dOJmYGAgoppeC9yEru0Rqexy43WQYVKBb
+ 3T4cdvZLryixO7PYt/dw+UE+bZZv15KfRvdNjkGn8k8udPEguOZRQNqoybafNhYaB7Ej+hGZO6
+ gA7GPI9DBFuoRZK6q5oa/UHr+v6AfkGj7X5AAAA
+X-Change-ID: 20261110-h047-send-52025d442823
+To: Allison Henderson <achender@kernel.org>, 
+ Andy Grover <andy.grover@oracle.com>
+Cc: "David S. Miller" <davem@davemloft.net>, 
+ Eric Dumazet <edumazet@kernel.org>, Jakub Kicinski <kuba@kernel.org>, 
+ Paolo Abeni <pabeni@redhat.com>, Simon Horman <horms@kernel.org>, 
+ netdev@vger.kernel.org, linux-rdma@vger.kernel.org, 
+ rds-devel@oss.oracle.com, linux-kernel@vger.kernel.org, 
+ stable@vger.kernel.org, Zijie Zhao <zijie4@illinois.edu>, 
+ Weidong Wang <weidongw@illinois.edu>
+X-Mailer: b4 0.16.0
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1796189014; l=5955;
+ i=weidongw@illinois.edu; s=20261108; h=from:subject:message-id;
+ bh=XZBdG4L7hFmyV/S6aOx1ggeNXijrQT3nGyOXh+G92Rs=;
+ b=jpSiLAPsDiRX+JFSf2yexRAeCr5u0lpLXBu0ZPh4lf9wGje3z+toLcRoTSlMXL+gTmxWBI3yr
+ xigaRTX4bDsCYe1gUyXwzuF+521aMbZNJ2899e/hrm4ohMDBcezhEFT
+X-Developer-Key: i=weidongw@illinois.edu; a=ed25519;
+ pk=DR2S1xPEa5sELrWPfOpvUphJQ2VHC+MDc/wJavE/ifg=
+X-Endpoint-Received: by B4 Relay for weidongw@illinois.edu/20261108 with auth_id=1449
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-Once a driver has called devfreq_suspend_device(), its device may be
-powered down, but PM QoS and sysfs limits, cooling, the userspace
-governor's set_freq, OPP notifiers and the passive governor still reach
-->target() through devfreq_update_target(). On RK3588 with the GPU clock
-on SCMI_CLK_GPU (not in mainline yet), TF-A then accesses the GPU GRF
-with its power domain off, which ends in an SError.
+rds_tcp_data_recv() queues pskb_extract() clones on the incoming
+message until h_len bytes, taken from the peer's header, have arrived.
+The clones are not charged to the socket, so a peer can make the
+receiver hold up to 4 GiB by announcing a large h_len, or over 1 GiB
+for a 1 MiB message sent one byte per segment, as each clone keeps the
+truesize of the skb it was cut from.
 
-Drivers cannot filter these calls in ->target() without races, as the
-suspend count changes outside devfreq->lock.
+Drop the connection when h_len exceeds RDS_MAX_MSG_SIZE, the limit
+rds_sendmsg() enforces since v4.11, and discard the rest of the stream
+until shutdown. Copy, rather than clone, pieces smaller than a quarter
+of their skb's truesize, appending to a linear skb until it is full, so
+that a message holds at most about four times its size.
 
-Change the suspend count under devfreq->lock. While it is positive,
-devfreq_update_target() only records that an update is pending, except
-for passive updates from the parent, which exynos-bus needs at suspend
-and shutdown. devfreq_resume_device() runs the pending update. Polling
-governors, whose load data the driver has just reset, and the passive
-governor instead resume at the previous frequency within the current
-limits. The userspace governor without set_freq keeps the frequency from
-before suspend.
+Found by an AI code review agent and reproduced under QEMU. The fix and
+changelog were drafted with AI assistance (Claude), then reviewed and
+tested by the submitter.
 
-On error, devfreq_suspend_device() and devfreq_resume_device() leave
-devfreq suspended, as drivers may power the device down regardless. The
-driver's next devfreq_suspend_device() takes the count over and retries.
-devfreq_suspend() and devfreq_resume() always pair: they nest, and a
-failed system resume still resumes devfreq.
-
-Suggested-by: Boris Brezillon <boris.brezillon@collabora.com>
-Link: https://lore.kernel.org/r/20261110140232.061d6844@fedora1.home
-Signed-off-by: Arun Iyengar <aiyengar1990@gmail.com>
+Fixes: 70041088e3b9 ("RDS: Add TCP transport to RDS")
+Cc: stable@vger.kernel.org
+Cc: Zijie Zhao <zijie4@illinois.edu>
+Signed-off-by: Weidong Wang <weidongw@illinois.edu>
 ---
-The panthor side is [1].
-
-Tested on an Orange Pi 5 (RK3588S, v7.3 + [1], GPU clock on SCMI_CLK_GPU):
-limits written while the GPU is runtime suspended apply on resume, no
-SError, also after s2idle and deep suspend. Same results with v5;
-error paths are covered by a KUnit test (not posted).
-
-Code and commit message written with Claude (Anthropic); I reviewed every change.
-
-[1] https://lore.kernel.org/r/20261112-panthor-suspend-clk-v2-1-62e1b168052d@gmail.com
----
-Changes in v5:
-- A driver's resume nested in a system suspend left suspend_retry set;
-  its next suspend then took over the system's count
-- Link to v4: https://patch.msgid.link/20261201-devfreq-suspend-sync-v4-1-dd72d4b73f6c@gmail.com
-
-Changes in v4:
-- Drop 1/2, applied to devfreq-next
-- A driver's suspend after its failed suspend takes the count over
-  instead of nesting (Sashiko)
-- devfreq_suspend() no longer takes over a driver's failed resume (Sashiko)
-- Link to v3: https://patch.msgid.link/20261119-devfreq-suspend-sync-v3-0-ef19fbf94d83@gmail.com
+Tested under QEMU with KASAN: a 1 MiB message sent one byte per segment
+held 1239 MiB with v2; with v3 it is delivered intact at normal memory
+use. The RDS selftests (-T tcp) pass. The reproducer can be shared on
+request (AI-found issue).
 
 Changes in v3:
-- Run the pending update instead of restoring first, so resume makes
-  one transition; the userspace governor without set_freq keeps the
-  frequency from before suspend (Sashiko)
-- Keep the passive governor out of the pending update, which evaluated
-  it with freq 0 (Sashiko)
-- Leave devfreq suspended when suspend or resume fails, instead of the
-  v2 undo: callers may power the device down regardless. A caller that
-  ignores a failed resume recovers on its next suspend and resume (Sashiko)
-- Add [2] as 1/2: commit message corrected (lima on RK3528 is the
-  mainline case, not panthor), comment shortened
-- Rebase on devfreq-next
-- Link to v2: https://patch.msgid.link/20261114-devfreq-suspend-sync-v2-1-10f0c3e14245@gmail.com
+- Also copy small pieces instead of cloning them (reported by Sashiko).
+  A truesize limit that drops the connection would also drop valid
+  messages, e.g. with a small MSS or 64 KiB pages. New subject.
+- Link to v2: https://patch.msgid.link/20261125-h047-send-v2-1-b29031cf6b93@illinois.edu
 
 Changes in v2:
-- Keep only the suspend count, now a plain int changed under
-  devfreq->lock, instead of a separate suspended flag that could
-  disagree with it when suspend and resume race (Sashiko)
-- Resume at the resume frequency clamped to the current limits, then
-  run the deferred update: the userspace governor without set_freq
-  stayed at the suspend frequency (Sashiko)
-- Don't defer the passive governor's parent updates: exynos-bus
-  children must follow their parent to its suspend frequency, also at
-  shutdown (Sashiko)
-- Drop pending_freq: the deferred update runs like any update_devfreq()
-  call. If it fails, resume logs the error and still sends
-  DEVFREQ_GOV_RESUME (Sashiko)
-- Undo a failed devfreq_suspend_device(), as rk3399_dmc and lima abort
-  without resuming; an unbalanced devfreq_resume_device() is a no-op
-  (Sashiko)
-- Leave polling governors to their next poll after resume; the driver
-  has just reset their load data (Sashiko)
-- Link to v1: https://patch.msgid.link/20261112-devfreq-suspend-sync-v1-1-af64603ef43e@gmail.com
+- Drop the connection once, then discard the rest of the stream, so
+  that the shutdown is not held up (reported by Sashiko). Allison's
+  Reviewed-by is not carried over.
+- Link to v1: https://patch.msgid.link/20261111-h047-send-v1-1-2727a38dbfcd@illinois.edu
 ---
- drivers/devfreq/devfreq.c            | 150 ++++++++++++++++++++++++++---------
- drivers/devfreq/governor_userspace.c |   3 +-
- include/linux/devfreq.h              |  11 ++-
- 3 files changed, 122 insertions(+), 42 deletions(-)
+ net/rds/tcp.h      |  1 +
+ net/rds/tcp_recv.c | 66 +++++++++++++++++++++++++++++++++++++++++++++++++-----
+ 2 files changed, 61 insertions(+), 6 deletions(-)
 
-diff --git a/drivers/devfreq/devfreq.c b/drivers/devfreq/devfreq.c
-index 7c01b588fefa..525d69a500e3 100644
---- a/drivers/devfreq/devfreq.c
-+++ b/drivers/devfreq/devfreq.c
-@@ -409,6 +409,16 @@ int devfreq_update_target(struct devfreq *devfreq, unsigned long freq)
- 	if (!devfreq->governor)
- 		return -EINVAL;
+diff --git a/net/rds/tcp.h b/net/rds/tcp.h
+index 39c86347188c..2bdff97c815b 100644
+--- a/net/rds/tcp.h
++++ b/net/rds/tcp.h
+@@ -22,6 +22,7 @@ struct rds_tcp_net {
+ struct rds_tcp_incoming {
+ 	struct rds_incoming	ti_inc;
+ 	struct sk_buff_head	ti_skb_list;
++	bool			ti_tail_copy;	/* last skb is a copy, can be appended to */
+ };
  
-+	/*
-+	 * The device may be powered down while it is suspended. Leave it
-+	 * alone, devfreq_resume_device() does the update. A passive device
-+	 * (freq set) still follows its parent, as exynos-bus needs.
-+	 */
-+	if (devfreq->suspend_count > 0 && !freq) {
-+		devfreq->update_pending = true;
-+		return 0;
-+	}
-+
- 	/* Reevaluate the proper frequency */
- 	err = devfreq->governor->get_target_freq(devfreq, &freq);
- 	if (err)
-@@ -873,7 +883,7 @@ struct devfreq *devfreq_add_device(struct device *dev,
- 	if (IS_ERR(devfreq->opp_table))
- 		devfreq->opp_table = NULL;
- 
--	atomic_set(&devfreq->suspend_count, 0);
-+	devfreq->suspend_count = 0;
- 
- 	dev_set_name(&devfreq->dev, "%s", dev_name(dev));
- 	err = device_register(&devfreq->dev);
-@@ -1136,81 +1146,143 @@ void devm_devfreq_remove_device(struct device *dev, struct devfreq *devfreq)
+ struct rds_tcp_connection {
+diff --git a/net/rds/tcp_recv.c b/net/rds/tcp_recv.c
+index ffe843ca219c..372218e5ab76 100644
+--- a/net/rds/tcp_recv.c
++++ b/net/rds/tcp_recv.c
+@@ -147,6 +147,15 @@ static void rds_tcp_cong_recv(struct rds_connection *conn,
+ 	rds_cong_map_updated(map, ~(u64) 0);
  }
- EXPORT_SYMBOL(devm_devfreq_remove_device);
  
--/**
-- * devfreq_suspend_device() - Suspend devfreq of a device.
-- * @devfreq: the devfreq instance to be suspended
-- *
-- * This function is intended to be called by the pm callbacks
-- * (e.g., runtime_suspend, suspend) of the device driver that
-- * holds the devfreq.
-- */
--int devfreq_suspend_device(struct devfreq *devfreq)
-+static int __devfreq_suspend_device(struct devfreq *devfreq, bool sys)
- {
- 	unsigned long resume_freq;
--	int ret;
-+	bool retry = false;
-+	int ret, count;
- 
- 	if (!devfreq)
- 		return -EINVAL;
- 
--	if (atomic_inc_return(&devfreq->suspend_count) > 1)
-+	mutex_lock(&devfreq->lock);
-+	if (!sys && devfreq->suspend_retry) {
-+		devfreq->suspend_retry = false;
-+		retry = true;
-+	} else {
-+		devfreq->suspend_count++;
-+	}
-+	count = devfreq->suspend_count;
-+	mutex_unlock(&devfreq->lock);
-+	if (count > 1)
- 		return 0;
- 
--	if (devfreq->governor) {
-+	if (devfreq->governor && !retry) {
- 		ret = devfreq->governor->event_handler(devfreq,
- 					DEVFREQ_GOV_SUSPEND, NULL);
- 		if (ret)
--			return ret;
-+			goto err;
- 	}
- 
- 	if (devfreq->suspend_freq) {
- 		mutex_lock(&devfreq->lock);
- 		/* devfreq_set_target() overwrites resume_freq; keep the pre-suspend one */
--		resume_freq = devfreq->previous_freq;
-+		resume_freq = retry ? devfreq->resume_freq : devfreq->previous_freq;
- 		ret = devfreq_set_target(devfreq, devfreq->suspend_freq, 0);
- 		devfreq->resume_freq = resume_freq;
- 		mutex_unlock(&devfreq->lock);
- 		if (ret)
--			return ret;
-+			goto err;
- 	}
- 
- 	return 0;
++/*
++ * A clone made by pskb_extract() keeps the truesize of the skb it is cut
++ * from, however few bytes it holds, and none of it is charged to a socket.
++ * Pieces smaller than a quarter of that are copied instead, and once a
++ * copy has started, data is appended to it until it is full. A message
++ * then holds at most about four times its size.
++ */
++#define RDS_TCP_MAX_CLONE_RATIO	4
 +
-+err:
-+	if (!sys) {
-+		mutex_lock(&devfreq->lock);
-+		devfreq->suspend_retry = true;
-+		mutex_unlock(&devfreq->lock);
-+	}
-+	return ret;
- }
--EXPORT_SYMBOL(devfreq_suspend_device);
+ struct rds_tcp_desc_arg {
+ 	struct rds_conn_path *conn_path;
+ 	gfp_t gfp;
+@@ -189,6 +198,7 @@ static int rds_tcp_data_recv(read_descriptor_t *desc, struct sk_buff *skb,
+ 			 * we've already serialized at a higher level.
+ 			 */
+ 			skb_queue_head_init(&tinc->ti_skb_list);
++			tinc->ti_tail_copy = false;
+ 		}
  
--/**
-- * devfreq_resume_device() - Resume devfreq of a device.
-- * @devfreq: the devfreq instance to be resumed
-- *
-- * This function is intended to be called by the pm callbacks
-- * (e.g., runtime_resume, resume) of the device driver that
-- * holds the devfreq.
-- */
--int devfreq_resume_device(struct devfreq *devfreq)
-+static int __devfreq_resume_device(struct devfreq *devfreq, bool sys)
- {
--	int ret;
-+	unsigned long min_freq, max_freq, freq;
-+	int ret = 0, err;
-+	u32 flags;
+ 		if (left && tc->t_tinc_hdr_rem) {
+@@ -210,20 +220,64 @@ static int rds_tcp_data_recv(read_descriptor_t *desc, struct sk_buff *skb,
+ 					be32_to_cpu(tinc->ti_inc.i_hdr.h_len);
+ 				tinc->ti_inc.i_rx_lat_trace[RDS_MSG_RX_START] =
+ 					local_clock();
++				/*
++				 * The payload is queued on tinc until the
++				 * whole message has arrived, so a peer must
++				 * not announce more than a sender is allowed
++				 * to send.
++				 */
++				if (tc->t_tinc_data_rem > RDS_MAX_MSG_SIZE)
++					rds_conn_path_drop(cp, false);
+ 			}
+ 		}
  
- 	if (!devfreq)
- 		return -EINVAL;
- 
--	if (atomic_dec_return(&devfreq->suspend_count) >= 1)
-+	mutex_lock(&devfreq->lock);
-+	/* The driver's resume gives back the count its failed call left */
-+	if (!sys)
-+		devfreq->suspend_retry = false;
-+	if (devfreq->suspend_count <= 0 || --devfreq->suspend_count > 0) {
-+		mutex_unlock(&devfreq->lock);
- 		return 0;
-+	}
- 
--	if (devfreq->resume_freq) {
--		mutex_lock(&devfreq->lock);
--		ret = devfreq_set_target(devfreq, devfreq->resume_freq, 0);
-+	/*
-+	 * Run the update deferred while suspended, except for polling
-+	 * governors, which re-evaluate on fresh load data after
-+	 * DEVFREQ_GOV_RESUME, and the passive governor, which follows its
-+	 * parent. These resume within the current limits.
-+	 */
-+	if (devfreq->update_pending && devfreq->governor &&
-+	    !IS_SUPPORTED_ATTR(devfreq->governor->attrs, POLLING_INTERVAL) &&
-+	    strncmp(devfreq->governor->name, DEVFREQ_GOV_PASSIVE,
-+		    DEVFREQ_NAME_LEN)) {
-+		ret = devfreq_update_target(devfreq, 0);
-+	} else {
-+		freq = devfreq->resume_freq;
-+		if (!freq && devfreq->update_pending)
-+			freq = devfreq->previous_freq;
-+		if (freq) {
-+			devfreq_get_freq_range(devfreq, &min_freq, &max_freq);
-+			freq = clamp(freq, min_freq, max_freq);
-+			flags = freq == max_freq ? DEVFREQ_FLAG_LEAST_UPPER_BOUND : 0;
-+			ret = devfreq_set_target(devfreq, freq, flags);
++		/*
++		 * After an oversized header the connection is being dropped:
++		 * consume and discard the rest of the stream until it is shut
++		 * down, so that the receive queue drains and the shutdown is
++		 * not held up.
++		 */
++		if (!tc->t_tinc_hdr_rem &&
++		    tc->t_tinc_data_rem > RDS_MAX_MSG_SIZE) {
++			left = 0;
++			break;
 +		}
-+	}
-+	if (ret && !sys) {
-+		/* The driver may keep the device powered down */
-+		devfreq->suspend_count++;
-+		devfreq->suspend_retry = true;
- 		mutex_unlock(&devfreq->lock);
--		if (ret)
--			return ret;
-+		return ret;
- 	}
-+	devfreq->update_pending = false;
-+	devfreq->suspend_retry = false;
-+	mutex_unlock(&devfreq->lock);
- 
- 	if (devfreq->governor) {
--		ret = devfreq->governor->event_handler(devfreq,
-+		err = devfreq->governor->event_handler(devfreq,
- 					DEVFREQ_GOV_RESUME, NULL);
--		if (ret)
--			return ret;
-+		ret = ret ?: err;
- 	}
- 
--	return 0;
-+	return ret;
-+}
 +
-+/**
-+ * devfreq_suspend_device() - Suspend devfreq of a device.
-+ * @devfreq: the devfreq instance to be suspended
-+ *
-+ * This function is intended to be called by the pm callbacks
-+ * (e.g., runtime_suspend, suspend) of the device driver that
-+ * holds the devfreq. On error, devfreq stays suspended until
-+ * devfreq_resume_device() succeeds.
-+ */
-+int devfreq_suspend_device(struct devfreq *devfreq)
-+{
-+	return __devfreq_suspend_device(devfreq, false);
-+}
-+EXPORT_SYMBOL(devfreq_suspend_device);
-+
-+/**
-+ * devfreq_resume_device() - Resume devfreq of a device.
-+ * @devfreq: the devfreq instance to be resumed
-+ *
-+ * This function is intended to be called by the pm callbacks
-+ * (e.g., runtime_resume, resume) of the device driver that
-+ * holds the devfreq. If the frequency cannot be set, devfreq stays
-+ * suspended until devfreq_resume_device() succeeds.
-+ */
-+int devfreq_resume_device(struct devfreq *devfreq)
-+{
-+	return __devfreq_resume_device(devfreq, false);
- }
- EXPORT_SYMBOL(devfreq_resume_device);
+ 		if (left && tc->t_tinc_data_rem) {
+ 			to_copy = min(tc->t_tinc_data_rem, left);
  
-@@ -1229,7 +1301,7 @@ void devfreq_suspend(void)
+-			clone = pskb_extract(skb, offset, to_copy, arg->gfp);
+-			if (!clone) {
+-				desc->error = -ENOMEM;
+-				goto out;
++			/* unreadable (devmem) frags can only be cloned */
++			clone = skb_peek_tail(&tinc->ti_skb_list);
++			if (skb_frags_readable(skb) &&
++			    ((tinc->ti_tail_copy && skb_tailroom(clone)) ||
++			     skb->truesize > RDS_TCP_MAX_CLONE_RATIO * to_copy)) {
++				if (!tinc->ti_tail_copy || !skb_tailroom(clone)) {
++					clone = alloc_skb(min_t(size_t,
++								tc->t_tinc_data_rem,
++								SKB_MAX_ORDER(0, 0)),
++							  arg->gfp);
++					if (!clone) {
++						desc->error = -ENOMEM;
++						goto out;
++					}
++					skb_queue_tail(&tinc->ti_skb_list, clone);
++					tinc->ti_tail_copy = true;
++				}
++				to_copy = min_t(size_t, to_copy,
++						skb_tailroom(clone));
++				skb_copy_bits(skb, offset,
++					      skb_put(clone, to_copy), to_copy);
++			} else {
++				clone = pskb_extract(skb, offset, to_copy,
++						     arg->gfp);
++				if (!clone) {
++					desc->error = -ENOMEM;
++					goto out;
++				}
++				skb_queue_tail(&tinc->ti_skb_list, clone);
++				tinc->ti_tail_copy = false;
+ 			}
  
- 	mutex_lock(&devfreq_list_lock);
- 	list_for_each_entry(devfreq, &devfreq_list, node) {
--		ret = devfreq_suspend_device(devfreq);
-+		ret = __devfreq_suspend_device(devfreq, true);
- 		if (ret)
- 			dev_err(&devfreq->dev,
- 				"failed to suspend devfreq device\n");
-@@ -1250,7 +1322,7 @@ void devfreq_resume(void)
- 
- 	mutex_lock(&devfreq_list_lock);
- 	list_for_each_entry(devfreq, &devfreq_list, node) {
--		ret = devfreq_resume_device(devfreq);
-+		ret = __devfreq_resume_device(devfreq, true);
- 		if (ret)
- 			dev_warn(&devfreq->dev,
- 				 "failed to resume devfreq device\n");
-diff --git a/drivers/devfreq/governor_userspace.c b/drivers/devfreq/governor_userspace.c
-index 8211aadb81f0..eb2b2c7af01f 100644
---- a/drivers/devfreq/governor_userspace.c
-+++ b/drivers/devfreq/governor_userspace.c
-@@ -27,7 +27,8 @@ static int devfreq_userspace_func(struct devfreq *df, unsigned long *freq)
- 	if (data->valid)
- 		*freq = data->user_frequency;
- 	else
--		*freq = df->previous_freq; /* No user freq specified yet */
-+		/* No user freq specified yet: keep the one from before suspend */
-+		*freq = df->resume_freq ?: df->previous_freq;
- 
- 	return 0;
- }
-diff --git a/include/linux/devfreq.h b/include/linux/devfreq.h
-index 809ef29b9af5..a7b245ec8546 100644
---- a/include/linux/devfreq.h
-+++ b/include/linux/devfreq.h
-@@ -169,7 +169,12 @@ struct devfreq_stats {
-  * @stop_polling:	 devfreq polling status of a device.
-  * @suspend_freq:	 frequency of a device set during suspend phase.
-  * @resume_freq:	 frequency of a device set in resume phase.
-- * @suspend_count:	 suspend requests counter for a device.
-+ * @suspend_count:	 suspend requests counter for a device, protected by
-+ *		 @lock. While it is positive, frequency updates are deferred
-+ *		 until resume, except the passive governor's parent updates.
-+ * @update_pending:	 a frequency update was deferred while suspended.
-+ * @suspend_retry:	 a failed devfreq_suspend_device() or devfreq_resume_device()
-+ *		 left @suspend_count raised for the next devfreq_suspend_device().
-  * @stats:	Statistics of devfreq device behavior
-  * @transition_notifier_list: list head of DEVFREQ_TRANSITION_NOTIFIER notifier
-  * @cdev:	Cooling device pointer if the devfreq has cooling property
-@@ -212,7 +217,9 @@ struct devfreq {
- 
- 	unsigned long suspend_freq;
- 	unsigned long resume_freq;
--	atomic_t suspend_count;
-+	int suspend_count;
-+	bool update_pending;
-+	bool suspend_retry;
- 
- 	/* information for device frequency transitions */
- 	struct devfreq_stats stats;
+-			skb_queue_tail(&tinc->ti_skb_list, clone);
+-
+ 			rdsdebug("skb %p data %p len %d off %u to_copy %zu -> "
+ 				 "clone %p data %p len %d\n",
+ 				 skb, skb->data, skb->len, offset, to_copy,
 
 ---
-base-commit: e7c25197980f6edcf38a8167996eb4626a0a5c0d
-change-id: 20261112-devfreq-suspend-sync-7ca8fc51550a
+base-commit: 05441d697f7f9a927264f4058cbbc6a03dfcac9d
+change-id: 20261110-h047-send-52025d442823
 
 Best regards,
 --  
-Arun Iyengar <aiyengar1990@gmail.com>
+Weidong Wang <weidongw@illinois.edu>
 
