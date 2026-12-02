@@ -1,79 +1,79 @@
-From: Roman Vivchar <rva333@protonmail.com>
-Date: Wed, 02 Dec 2026 20:11:48 +0200
-Subject: [PATCH 3/3] memory: mtk-smi: add mt6797 SMI common support
+From: akaFelixAB <akafelixab@gmail.com>
+Date: Wed, 02 Dec 2026 18:53:10 +0000
+Subject: [PATCH] drm/panel: raydium-rm67191: Use
+ mipi_dsi_generic_write_multi()
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261202-6797-smi-v1-3-993ac3c36b8e@protonmail.com>
-References: <20261202-6797-smi-v1-0-993ac3c36b8e@protonmail.com>
-In-Reply-To: <20261202-6797-smi-v1-0-993ac3c36b8e@protonmail.com>
-To: Yong Wu <yong.wu@mediatek.com>, Krzysztof Kozlowski <krzk@kernel.org>, 
- Rob Herring <robh@kernel.org>, Conor Dooley <conor+dt@kernel.org>, 
- Matthias Brugger <matthias.bgg@gmail.com>, 
- AngeloGioacchino Del Regno <angelogioacchino.delregno@collabora.com>
-Cc: linux-mediatek@lists.infradead.org, linux-kernel@vger.kernel.org, 
- devicetree@vger.kernel.org, linux-arm-kernel@lists.infradead.org, 
- Roman Vivchar <rva333@protonmail.com>
-X-Mailer: b4 0.15.2
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1796235251; l=2102;
- i=rva333@protonmail.com; s=20260510; h=from:subject:message-id;
- bh=trGCl7G2PHpIcrm7sI4sXEY4xQPXAH5QeCnwNSBjh2k=;
- b=rI0NgqDRNLS+hpQDnqBV9gqSQ3x6I583PNJ9VJTw7B+ak95aIAXSsxtZWAjpBbCxvusNs0fyK
- h51nHJLukS/AlmxgnxngAcJYQCsLxrSver1EfyRXy5e0ZoPEi2uwYk7
-X-Developer-Key: i=rva333@protonmail.com; a=ed25519;
- pk=zww/nWjBGoQ4POXCG0BV6fx2iuXK6jx77rsKPA5YK5Y=
-X-Endpoint-Received: by B4 Relay for rva333@protonmail.com/20260510 with auth_id=777
+Message-Id: <20261202-rm67191-generic-write-multi-v1-1-d944a97375ed@gmail.com>
+X-B4-Tracking: v=1; b=H4sIABVpEGsC/x2MQQqDMBAAvxL23AUjNDX9ivSgcY0LJpWNbQXJ3
+ 116GZjDzAmFhKnA05wg9OXC76xibwbCMuRIyJM6tE3rrAIluYf1FiNlLQP+hHfC9Fl3xnAfyY2
+ +89Mwgx42oZmP/71/1XoBt3VuMm0AAAA=
+X-Change-ID: 20261202-rm67191-generic-write-multi-c5be6b989daf
+To: Robert Chiras <robert.chiras@nxp.com>, 
+ Neil Armstrong <neil.armstrong@linaro.org>, 
+ Jessica Zhang <jesszhan0024@gmail.com>, 
+ Maarten Lankhorst <maarten.lankhorst@linux.intel.com>, 
+ Maxime Ripard <mripard@kernel.org>, Thomas Zimmermann <tzimmermann@suse.de>, 
+ David Airlie <airlied@gmail.com>, Simona Vetter <simona@ffwll.ch>
+Cc: dri-devel@lists.freedesktop.org, akaFelixAB <akafelixab@gmail.com>
+X-Mailer: b4 0.14.2
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1796237600; l=1634;
+ i=akafelixab@gmail.com; h=from:subject:message-id;
+ bh=lFgomdqQWx+BMwEK9PtIPBE2GGNe/Z7sRJaizVNMOCQ=;
+ b=nthh6Tog3Eaip0dFV7fxbB7P4m5OZO+1NGYfbyTsoVrwge5I0G/mf2/Me4qLfwsTqUJkyS0Wy
+ AkK3t6+AjQsBc7srRnH3Q7KJiAHMPOqjqp7QyoMMURDUdryHAL4YF3j
+X-Developer-Key: i=akafelixab@gmail.com; a=ed25519;
+ pk=6MoLrBqDKJkot4/sEt5Pr+LeVaA+/rrfU9vhtrwkj1A=
+X-Endpoint-Received: by B4 Relay for akafelixab@gmail.com/default with auth_id=1725
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-Add platform data and initialization settings for the mt6797 SMI common.
+Replace the deprecated mipi_dsi_generic_write() in the manufacturer
+command list. Stop on the first failed write and return its error
+as before.
 
-Signed-off-by: Roman Vivchar <rva333@protonmail.com>
+Signed-off-by: akaFelixAB <akafelixab@gmail.com>
 ---
- drivers/memory/mtk-smi.c | 16 ++++++++++++++++
- 1 file changed, 16 insertions(+)
+Build-tested on x86_64 (panel-raydium-rm67191.o only).
+No hardware testing performed.
+---
+ drivers/gpu/drm/panel/panel-raydium-rm67191.c | 10 +++++-----
+ 1 file changed, 5 insertions(+), 5 deletions(-)
 
-diff --git a/drivers/memory/mtk-smi.c b/drivers/memory/mtk-smi.c
-index fac6d8c64876..d748c59254fb 100644
---- a/drivers/memory/mtk-smi.c
-+++ b/drivers/memory/mtk-smi.c
-@@ -915,6 +915,14 @@ static const struct mtk_smi_reg_pair mtk_smi_common_mt6795_init[SMI_COMMON_INIT_
- 	{SMI_READ_FIFO_TH, 0x191f},
+diff --git a/drivers/gpu/drm/panel/panel-raydium-rm67191.c b/drivers/gpu/drm/panel/panel-raydium-rm67191.c
+index 8564cb3984bbcb1a97b95d47d400bd05ef35537a..453308cc2cfc1fdc57853cf44d7ddad213c2d8d7 100644
+--- a/drivers/gpu/drm/panel/panel-raydium-rm67191.c
++++ b/drivers/gpu/drm/panel/panel-raydium-rm67191.c
+@@ -232,18 +232,18 @@ static int rad_panel_push_cmd_list(struct mipi_dsi_device *dsi)
+ {
+ 	size_t i;
+ 	size_t count = ARRAY_SIZE(manufacturer_cmd_set);
+-	int ret = 0;
++	struct mipi_dsi_multi_context dsi_ctx = { .dsi = dsi };
+ 
+ 	for (i = 0; i < count; i++) {
+ 		const struct cmd_set_entry *entry = &manufacturer_cmd_set[i];
+ 		u8 buffer[2] = { entry->cmd, entry->param };
+ 
+-		ret = mipi_dsi_generic_write(dsi, &buffer, sizeof(buffer));
+-		if (ret < 0)
+-			return ret;
++		mipi_dsi_generic_write_multi(&dsi_ctx, &buffer, sizeof(buffer));
++		if (dsi_ctx.accum_err)
++			break;
+ 	}
+ 
+-	return ret;
++	return dsi_ctx.accum_err;
  };
  
-+static const struct mtk_smi_reg_pair mtk_smi_common_mt6797_init[SMI_COMMON_INIT_REGS_NR] = {
-+	{SMI_L1LEN, 0xb},
-+	{SMI_READ_FIFO_TH, 0x747f},
-+	{SMI_M4U_TH, 0xf7e19085},
-+	{SMI_FIFO_TH1, 0x43214e8},
-+	{SMI_DCM, 0x403},
-+};
-+
- static const struct mtk_smi_reg_pair mtk_smi_common_mt8195_init[SMI_COMMON_INIT_REGS_NR] = {
- 	{SMI_L1LEN, 0xb},
- 	{SMI_M4U_TH, 0xe100e10},
-@@ -945,6 +953,13 @@ static const struct mtk_smi_common_plat mtk_smi_common_mt6795 = {
- 	.init     = mtk_smi_common_mt6795_init,
- };
- 
-+static const struct mtk_smi_common_plat mtk_smi_common_mt6797 = {
-+	.type     = MTK_SMI_GEN2,
-+	.bus_sel  = F_MMU1_LARB(1) | F_MMU1_LARB(2) | F_MMU1_LARB(3) |
-+		    F_MMU1_LARB(4) | F_MMU1_LARB(5) | F_MMU1_LARB(6),
-+	.init     = mtk_smi_common_mt6797_init,
-+};
-+
- static const struct mtk_smi_common_plat mtk_smi_common_mt6893 = {
- 	.type     = MTK_SMI_GEN2,
- 	.has_gals = true,
-@@ -1030,6 +1045,7 @@ static const struct of_device_id mtk_smi_common_of_ids[] = {
- 	{.compatible = "mediatek,mt2712-smi-common", .data = &mtk_smi_common_gen2},
- 	{.compatible = "mediatek,mt6779-smi-common", .data = &mtk_smi_common_mt6779},
- 	{.compatible = "mediatek,mt6795-smi-common", .data = &mtk_smi_common_mt6795},
-+	{.compatible = "mediatek,mt6797-smi-common", .data = &mtk_smi_common_mt6797},
- 	{.compatible = "mediatek,mt6893-smi-common", .data = &mtk_smi_common_mt6893},
- 	{.compatible = "mediatek,mt8167-smi-common", .data = &mtk_smi_common_gen2},
- 	{.compatible = "mediatek,mt8173-smi-common", .data = &mtk_smi_common_gen2},
+ static int color_format_from_dsi_format(enum mipi_dsi_pixel_format format)
 
+---
+base-commit: d138596e9f822033490b2e577ec2ea64f2aa246c
+change-id: 20261202-rm67191-generic-write-multi-c5be6b989daf
+
+Best regards,
 -- 
-2.56.1
+akaFelixAB <akafelixab@gmail.com>
 
