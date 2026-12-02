@@ -1,91 +1,76 @@
-From: Yassine Ouamer <yassine.ouamer@proton.me>
-Date: Wed, 02 Dec 2026 22:22:31 +0100
-Subject: [PATCH 4/4] selftests/hid: test a report longer than its
- descriptor declares
-MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261202-hid-bpf-event-buffer-v1-4-53e3b6ce8336@proton.me>
-References: <20261202-hid-bpf-event-buffer-v1-0-53e3b6ce8336@proton.me>
-In-Reply-To: <20261202-hid-bpf-event-buffer-v1-0-53e3b6ce8336@proton.me>
-To: Jiri Kosina <jikos@kernel.org>, Benjamin Tissoires <bentiss@kernel.org>, 
- Greg Kroah-Hartman <gregkh@linuxfoundation.org>, 
- Shuah Khan <shuah@kernel.org>
-Cc: linux-input@vger.kernel.org, bpf@vger.kernel.org, 
- linux-kselftest@vger.kernel.org, Yassine Ouamer <yassine.ouamer@proton.me>
+From: Mizuno Miotsuki <founder@crepuse.com>
+To: dmitry.torokhov@gmail.com
+Cc: krzk+dt@kernel.org, linux-input@vger.kernel.org, 
+ linux-kernel@vger.kernel.org, icenowy@aosc.io, conor+dt@kernel.org, 
+ robh@kernel.org, devicetree@vger.kernel.org
+Subject: [PATCH v5 RESEND 0/3] Add Nsiway NS2009 resistive touchscreen
+ support
+Date: Wed, 02 Dec 2026 21:45:21 GMT
+Message-ID: <179624792144.94024.11185562601429753102.ns2009-v5-resend-0@crepuse.com>
 X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1796246553; l=2319;
- i=yassine.ouamer@proton.me; s=20261202; h=from:subject:message-id;
- bh=tH6UBc5MFicb4lpR6aYK8dzEpASYP5Ue+JhdwUXY4sA=;
- b=CF9RihPJBIaO/IVNYTC3TuVgvj+zrGSDGYpKQh+iBNqDfYqxMXiEX7lp5iS03qXTeOt6St2ZD
- bL6oxlUyVM0BlaC1SEtOrC3hBv5cmBTMAbXXYV+yV0/JL4dxrsg574x
-X-Developer-Key: i=yassine.ouamer@proton.me; a=ed25519;
- pk=gkJ91ZESe2vybH06g6rhwkRKLj/Uh2p1mvCXczI4azU=
-X-Endpoint-Received: by B4 Relay for yassine.ouamer@proton.me/20261202 with auth_id=1727
+MIME-Version: 1.0
+X-Developer-Signature: v=1; a=openpgp-sha256; l=2126; i=founder@crepuse.com;
+ s=20261012; h=from:subject:message-id;
+ bh=ivea5+cjpRT5P6CESkNzubxokJLNLiDBgIhZfOpgs0o=;
+ b=owGbwMvMwCUmds2G2fVJ/hLG02pJDNkCkwW3HbtY9HzBRvWSJoXdn1NXOixru/9V+//iWwUPD
+ hjk3rVK75jIwiDGxWAppsgyW5S9/FDzimtzJzTZwcxhZQIZIi3SwAAELAx8uYl5pUY6Rnqm2oZ6
+ hkY6BjrGDFycAjDVr94wMjz0/fBiwW4JA0nHjujeE8JTX2f+eKMbxMkxfVfB5o2ayfkM/8PldCf
+ 2XVuuUyZ07Vvi2/OfL50Ty98gsPSc1dPrHLXRxSwA
+X-Developer-Key: i=founder@crepuse.com; a=openpgp;
+ fpr=9B150777C283A8D69D90823E16D63C0345E46FA4
+X-Endpoint-Received: by B4 Relay for founder@crepuse.com/20261012 with auth_id=1166
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-Inject a 128-byte report into a device whose longest declared report
-is far shorter, with a hid_device_event program attached: the program
-must still run, and hidraw must get the report cut to the HID-BPF
-buffer. Without "HID: bpf: don't copy a report longer than the device
-event buffer", KASAN reports a slab-out-of-bounds write in
-dispatch_hid_bpf_device_event() and hidraw gets the whole report.
+Add the Nsiway vendor prefix, hardware binding and standalone polling
+input driver for the NS2009.
 
-The bug was found while writing a HID-BPF program for that device; the
-analysis, this change and its commit message were written with an AI
-coding assistant (Claude, by Anthropic).
+Changes since v4:
+- Remove the review-attribution sentence from the binding commit message.
+- Add Conor Dooley's Reviewed-by to the binding. No code changes.
 
-Signed-off-by: Yassine Ouamer <yassine.ouamer@proton.me>
+Changes since v3:
+- Require vdd-supply following Conor Dooley's review; keep vref-supply
+  optional, including for the 10-pin package without a VREF pin.
+- Manage declared supplies over the input open/close lifecycle and retain
+  an outstanding enable reference if disabling fails.
+- Use a named I2C device-ID initializer following the bot review.
+- Preserve Conor's Acked-by on the unchanged vendor-prefix patch.
+
+Tested on UNIHIKER M10 V1.2 with the real vcc_io regulator: touch, release,
+dragging, open/close and inhibit/uninhibit passed. Tests used a validation
+module and a temporary live-DT supply property; the final DTB has not been
+booted. s2idle resume passed; deep wake remains unresolved.
+
+TSC2007 reuse was investigated, but polling and raw-contact handling still
+need separate policy and TI hardware regression coverage is outstanding.
+
+The board DTS is a separate Rockchip series depending on this binding and
+the previously submitted common I2C2 enablement.
+
+Signed-off-by: Mizuno Miotsuki <founder@crepuse.com>
 ---
- tools/testing/selftests/hid/hid_bpf.c | 34 ++++++++++++++++++++++++++++++++++
- 1 file changed, 34 insertions(+)
+Mizuno Miotsuki (3):
+      dt-bindings: vendor-prefixes: add Nsiway
+      dt-bindings: input: touchscreen: add Nsiway NS2009
+      Input: add Nsiway NS2009 resistive touchscreen driver
 
-diff --git a/tools/testing/selftests/hid/hid_bpf.c b/tools/testing/selftests/hid/hid_bpf.c
-index 568d84e0eeaa..341f74a7d6f2 100644
---- a/tools/testing/selftests/hid/hid_bpf.c
-+++ b/tools/testing/selftests/hid/hid_bpf.c
-@@ -1083,6 +1083,40 @@ TEST_F(hid_bpf, test_rdesc_fixup_refused_device_event)
- 	ASSERT_EQ(buf[2], 47);
- }
- 
-+/*
-+ * A device may send a report longer than its report descriptor declares,
-+ * and so longer than the buffer HID-BPF gives its programs: the programs
-+ * get what fits, and so does hidraw.
-+ */
-+TEST_F(hid_bpf, test_device_event_oversized_report)
-+{
-+	const struct test_program progs[] = {
-+		{ .name = "hid_first_event" },
-+	};
-+	__u8 buf[MAX_BUF_SIZE] = {0};
-+	int err;
-+
-+	LOAD_PROGRAMS(progs);
-+
-+	/* inject one event, longer than any report the descriptor declares */
-+	buf[0] = 1;
-+	buf[1] = 42;
-+	memset(&buf[3], 0xaa, sizeof(buf) - 3);
-+	uhid_send_event(_metadata, &self->hid, buf, sizeof(buf));
-+
-+	/* check that hid_first_event() was executed */
-+	ASSERT_EQ(self->skel->data->callback_check, 42) TH_LOG("callback_check1");
-+
-+	/* read the data from hidraw: cut to the buffer */
-+	memset(buf, 0, sizeof(buf));
-+	err = read(self->hidraw_fd, buf, sizeof(buf));
-+	ASSERT_GT(err, 0) TH_LOG("read_hidraw");
-+	ASSERT_LT(err, sizeof(buf)) TH_LOG("read_hidraw");
-+	ASSERT_EQ(buf[0], 1);
-+	ASSERT_EQ(buf[2], 47);
-+	ASSERT_EQ(buf[err - 1], 0xaa);
-+}
-+
- static int libbpf_print_fn(enum libbpf_print_level level,
- 			   const char *format, va_list args)
- {
+ .../bindings/input/touchscreen/nsiway,ns2009.yaml  |  79 +++++++
+ .../devicetree/bindings/vendor-prefixes.yaml       |   2 +
+ MAINTAINERS                                        |   7 +
+ drivers/input/touchscreen/Kconfig                  |  10 +
+ drivers/input/touchscreen/Makefile                 |   1 +
+ drivers/input/touchscreen/ns2009.c                 | 230 +++++++++++++++++++++
+ 6 files changed, 329 insertions(+)
+---
+base-commit: 24a19b953e2a3d0ea5a8c4951a0ab8f32720c907
+change-id: 20261013-review-self-ns2009-v4-20261013-693ff98b425f
 
--- 
-2.53.0
+Best regards,
+--  
+Mizuno Miotsuki <founder@crepuse.com>
+
+
+
 
