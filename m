@@ -1,371 +1,461 @@
-From: Manuel Janocha <manuel.janocha@amperfied.com>
-Date: Wed, 02 Dec 2026 10:29:30 +0000
-Subject: [PATCH net v3 4/4] net: ethernet: ti: cpsw_ale: verify ALE table
- reads
+From: Anatoliy Oleinikov <admin@wizle.tech>
+Date: Wed, 02 Dec 2026 15:37:43 +0300
+Subject: [PATCH RESEND] i2c: i2c-gpio: Enhance driver for buses with shared
+ SDA
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261202-cpsw-ale-lock-v3-4-b40dc361d6b9@amperfied.com>
-References: <20261202-cpsw-ale-lock-v3-0-b40dc361d6b9@amperfied.com>
-In-Reply-To: <20261202-cpsw-ale-lock-v3-0-b40dc361d6b9@amperfied.com>
-To: Siddharth Vadapalli <s-vadapalli@ti.com>, 
- Roger Quadros <rogerq@kernel.org>, Andrew Lunn <andrew+netdev@lunn.ch>, 
- "David S. Miller" <davem@davemloft.net>, Eric Dumazet <edumazet@kernel.org>, 
- Jakub Kicinski <kuba@kernel.org>, Paolo Abeni <pabeni@redhat.com>, 
- Vignesh Raghavendra <vigneshr@ti.com>
-Cc: linux-omap@vger.kernel.org, netdev@vger.kernel.org, 
- Kuniyuki Iwashima <kuniyu@google.com>, 
- Manuel Janocha <manuel.janocha@amperfied.com>
-X-Mailer: b4 0.15.2
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1796207368; l=12830;
- i=manuel.janocha@amperfied.com; s=20261127; h=from:subject:message-id;
- bh=pQHDu88NptuiaPcOHfMHUoWeXdsgb3uFfXJrKQH/3OY=;
- b=ToTZMmYZJyKZBcGGWkhmgXe+BVvTRxwBGpToz624JFs/6Lv1QIpTDBjHSQoXhn4eGPOi7An0p
- SeER52SBgQGDHuuKJ0DOrhPxEXUWg/kzViMTWwP0wWrJ0DZ/ObtfYOV
-X-Developer-Key: i=manuel.janocha@amperfied.com; a=ed25519;
- pk=DEqXiAa78UfHuuvMWJsylc0F41gl8N+i7WtqrDb4xCQ=
-X-Endpoint-Received: by B4 Relay for manuel.janocha@amperfied.com/20261127 with auth_id=1666
+Message-Id: <20261202-i2c-gpio-shared-sda-v1-1-8b411d498d14@wizle.tech>
+X-B4-Tracking: v=1; b=H4sIAAAAAAAA/6tWKk4tykwtVrJSqFYqSi3LLM7MzwNyDHUUlJIzE
+ vPSU3UzU4B8JSMDIzNDIKGbaZSsm16Qma9bnJFYlJqiW5ySqJuYlpRiaG6UaJlsbqIE1FlQlJq
+ WWQE2NVopyDXY1c9FKRYiXlyalJWaXAIyUqm2FgAXsq61fwAAAA==
+X-Change-ID: 20261202-i2c-gpio-shared-sda-afbd172a9c74
+To: Andi Shyti <andi.shyti@kernel.org>, linux-i2c@vger.kernel.org
+Cc: Wolfram Sang <wsa+renesas@sang-engineering.com>, 
+ Markus Stockhausen <markus.stockhausen@gmx.de>, 
+ Linus Walleij <linusw@kernel.org>, Bartosz Golaszewski <brgl@kernel.org>, 
+ linux-gpio@vger.kernel.org, linux-kernel@vger.kernel.org, 
+ Anatoliy Oleinikov <admin@wizle.tech>
+X-Mailer: b4 0.16.0
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1796215096; l=15643;
+ i=admin@wizle.tech; s=20261202; h=from:subject:message-id;
+ bh=67NC2sZtVZaBUQ2wW02XKG+r+X60zxuNVlp6fRrR4yE=;
+ b=GqcVPH6AreMrAaucE8K7X/GdVQ1n3m4lLaR8jtbf4B89TyfPa3nou1+VyS/Fe66mdB8GaGRlk
+ kon9jMYTfceDilssDlZrs2FhuAk+gkMVuQb/o4Urw2S3fmnwIy5M0mD
+X-Developer-Key: i=admin@wizle.tech; a=ed25519;
+ pk=hbyYTn3b70/Mc+SQK74Eisxf7NdLpEDQYKQqi8345mA=
+X-Endpoint-Received: by B4 Relay for admin@wizle.tech/20261202 with auth_id=1720
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-On the AM64 CPSW3G ALE (am64-cpswxg, as used on AM62x/AM625) a read of
-an ALE table entry occasionally returns the contents of a different
-table index, or all zeros, although the access sequence is the
-documented one and is serialized by the ALE lock. Reading the data
-words again does not help, the wrong value is latched; writing the
-index to ALE_TBLCTL again and then reading returns the right entry.
+Some Realtek based switches share the data line instead of the clock
+line among the I2C buses of their SFP cages. E.g. the Acorid
+GLS7700-24F8G-4X drives 24 SFP cages through three RTL8231 GPIO
+expanders. Each cage has its own SCL, while every four cages share
+one SDA.
 
-The TRM states that after a write to ALE_TBLCTL any access to an ALE
-register is stalled until the table operation completes, so software is
-not expected to wait or poll. TI tracks the same symptom for the J7
-CPSW ("j721e-cpswxg") as EXT_EP-12856, unresolved, with the workaround
-to trigger the read twice. The evidence in this patch is only for the
-am64-cpswxg ALE on AM625. The J7 variant was not tested and is left
-alone.
+Generalize the shared SCL handling so that it covers both lines.
 
-A wrong read is not harmless: when the entry at the index of the
-untagged VLAN reads as free, cpsw_ale_match_free() hands that index out
-and the next multicast address overwrites the VLAN entry. Untagged
-receive on the port is then dead until the link goes down and up again.
+- Turn the shared SCL structure and its helpers into line based ones.
+  The connection id, the index into the legacy "gpios" property and
+  the lockdep class are passed in. SDA is detected, requested and
+  reference counted exactly like SCL: by the phandle and all
+  additional cells of its devicetree reference.
 
-In testing, either the first or the second of two consecutive reads was
-the wrong one, so taking the second read is not sufficient. Add the
-feature flag CPSW_ALE_F_TBL_READ_VERIFY and set it only for
-am64-cpswxg. With the flag, read every entry twice, each time after
-writing the index, and retry until both reads match. Every table read
-then costs two index writes and six data reads instead of one and
-three, and the loops over the table hold the ALE lock correspondingly
-longer. Without the flag a read is one index write and one read of the
-data words, as before.
+- A pin can be shared as SCL or as SDA, but not as both. Such a
+  devicetree is rejected with -EINVAL.
 
-After four unsuccessful tries warn (ratelimited) and return -EIO. The
-callers leave the hardware entry alone in that case:
+- The custom lock_ops take the adapter bus lock, the SCL mutex and
+  then the SDA mutex, and release them in reverse order. This
+  serializes all buses that share either line. The SCL and SDA
+  mutexes have separate lockdep classes and are always taken in the
+  same order, so the nesting cannot deadlock.
 
- - cpsw_ale_match_addr() and cpsw_ale_match_vlan() return -EIO at once.
-   Skipping the entry would turn a match into "not found" and create a
-   duplicate entry. The add functions return -EIO without allocating a
-   free slot or writing, the delete functions return -EIO instead of
-   -ENOENT.
- - The add, delete and modify functions that read a matched entry
-   return -EIO if that read fails.
- - cpsw_ale_match_free() and cpsw_ale_find_ageable() skip the
-   unreadable index.
- - cpsw_ale_flush_multicast(), cpsw_ale_set_unreg_mcast() and
-   cpsw_ale_set_allmulti() skip the unreadable index and do not write
-   it back.
- - cpsw_ale_dump() cannot report an error and keeps what was read.
+- Skip the i2c-algo-bit bus test when SDA can be shared, as it
+  already is for SCL. The test toggles the lines without the bus lock.
 
-The check has a limit: two reads that latch the same wrong value are not
-detected. In testing the two reads of a failing pair differed. The
-give-up path was not seen on hardware.
+Buses without a shared SDA behave as before. Their SDA mutex is
+private to the adapter and never contended.
 
-Testing: AM625 board (PHYTEC phyCORE-AM62x, two CPSW ports in dual
-EMAC mode with VLAN interfaces), reproducer as in the earlier
-patch (multicast joins and leaves on both ports plus VLAN add and
-delete, 120 seconds per run). On the TI vendor kernel 6.18, which has
-the same table access code, the lock patch alone failed in 1 of 29 runs
-and this patch alone, without the lock, failed in the first run with
-torn entries. With both patches 400 runs passed, and the retry corrected
-mismatching reads at index 0 and index 64. On net v7.4-rc3 with both
-patches 60 runs passed.
+Tested on the Acorid GLS7700-24F8G-4X with an OpenWrt 6.18 kernel that
+carries the shared SCL backport and this change, with kzalloc() for
+kzalloc_obj(): the EEPROM of a module read the same 50 times in a row
+while the other three cages on its SDA were probed in parallel.
 
-Those runs used v2 of this patch (verification for all variants, no
-error return). This version was run with the whole series on net
-v7.4-rc3: 60 runs passed (about 309000 multicast joins and 1196 VLAN
-add/delete cycles in total), lockdep stayed silent and the give-up
-warning did not appear.
-
-Tooling: this patch and its changelog were prepared with an AI coding
-assistant (Claude).
-
-Fixes: 1dd3841033b3 ("net: ti: cpsw_ale: add driver data for AM64 CPSW3g")
-Signed-off-by: Manuel Janocha <manuel.janocha@amperfied.com>
+Assisted-by: Claude:claude-opus-5-5
+Signed-off-by: Anatoliy Oleinikov <admin@wizle.tech>
 ---
- drivers/net/ethernet/ti/cpsw_ale.c | 117 +++++++++++++++++++++++++++++--------
- 1 file changed, 92 insertions(+), 25 deletions(-)
+The first submission did not reach the lists: the mail relay it went
+through is on a blocklist that kernel.org uses.
+---
+ drivers/i2c/busses/i2c-gpio.c | 189 +++++++++++++++++++++++++-----------------
+ 1 file changed, 112 insertions(+), 77 deletions(-)
 
-diff --git a/drivers/net/ethernet/ti/cpsw_ale.c b/drivers/net/ethernet/ti/cpsw_ale.c
-index 69861d451ce4..d2a718ebdf60 100644
---- a/drivers/net/ethernet/ti/cpsw_ale.c
-+++ b/drivers/net/ethernet/ti/cpsw_ale.c
-@@ -81,6 +81,7 @@ struct ale_entry_fld {
- enum {
- 	CPSW_ALE_F_STATUS_REG = BIT(0), /* Status register present */
- 	CPSW_ALE_F_HW_AUTOAGING = BIT(1), /* HW auto aging */
-+	CPSW_ALE_F_TBL_READ_VERIFY = BIT(2), /* Table reads must be verified */
+diff --git a/drivers/i2c/busses/i2c-gpio.c b/drivers/i2c/busses/i2c-gpio.c
+index 56d6847cbf6d..40d7d0178af8 100644
+--- a/drivers/i2c/busses/i2c-gpio.c
++++ b/drivers/i2c/busses/i2c-gpio.c
+@@ -18,12 +18,18 @@
+ #include <linux/property.h>
+ #include <linux/slab.h>
  
- 	CPSW_ALE_F_COUNT
- };
-@@ -339,19 +340,50 @@ static inline void cpsw_ale_set_addr(u32 *ale_entry, const u8 *addr)
- 		cpsw_ale_set_field(ale_entry, 40 - 8*i, 8, addr[i]);
- }
+-static LIST_HEAD(i2c_gpio_scl_list);
+-static DEFINE_MUTEX(i2c_gpio_scl_list_lock);
++static LIST_HEAD(i2c_gpio_line_list);
++static DEFINE_MUTEX(i2c_gpio_line_list_lock);
+ static struct lock_class_key i2c_gpio_scl_lock_key;
++static struct lock_class_key i2c_gpio_sda_lock_key;
  
--static int cpsw_ale_read(struct cpsw_ale *ale, int idx, u32 *ale_entry)
+-struct i2c_gpio_scl_data {
 +/*
-+ * A table read occasionally returns the entry of another index or all
-+ * zeros. Reading the data words again does not help, but writing the
-+ * index again and reading returns the right entry. Either of two
-+ * consecutive reads can be the wrong one, so read twice and compare.
++ * An SCL or SDA line, possibly shared by several buses. A transfer holds the lock of its SCL
++ * line and then that of its SDA line, so buses sharing either line are serialized.
 + */
-+#define ALE_TABLE_READ_RETRIES	4
-+
-+static void cpsw_ale_read_entry(struct cpsw_ale *ale, int idx, u32 *ale_entry)
++struct i2c_gpio_line_data {
+ 	struct fwnode_reference_args args;
++	const char *con_id;
+ 	struct gpio_desc *gpio;
+ 	struct rt_mutex lock;
+ 	struct list_head list;
+@@ -31,8 +37,8 @@ struct i2c_gpio_scl_data {
+ };
+ 
+ struct i2c_gpio_private_data {
+-	struct gpio_desc *sda;
+-	struct i2c_gpio_scl_data *scl;
++	struct i2c_gpio_line_data *sda;
++	struct i2c_gpio_line_data *scl;
+ 	struct i2c_adapter adap;
+ 	struct i2c_algo_bit_data bit_data;
+ 	struct i2c_gpio_platform_data pdata;
+@@ -57,7 +63,7 @@ static void i2c_gpio_setsda_val(void *data, int state)
  {
- 	int i;
+ 	struct i2c_gpio_private_data *priv = data;
  
--	WARN_ON(idx > ale->params.ale_entries);
--
- 	writel_relaxed(idx, ale->params.ale_regs + ALE_TABLE_CONTROL);
- 
- 	for (i = 0; i < ALE_ENTRY_WORDS; i++)
- 		ale_entry[i] = readl_relaxed(ale->params.ale_regs +
- 					     ALE_TABLE + 4 * i);
-+}
- 
--	return idx;
-+/* Returns idx, or -EIO if the entry could not be read reliably */
-+static int cpsw_ale_read(struct cpsw_ale *ale, int idx, u32 *ale_entry)
-+{
-+	u32 prev[ALE_ENTRY_WORDS];
-+	int tries;
-+
-+	WARN_ON(idx > ale->params.ale_entries);
-+
-+	if (!(ale->features & CPSW_ALE_F_TBL_READ_VERIFY)) {
-+		cpsw_ale_read_entry(ale, idx, ale_entry);
-+		return idx;
-+	}
-+
-+	for (tries = 0; tries < ALE_TABLE_READ_RETRIES; tries++) {
-+		cpsw_ale_read_entry(ale, idx, prev);
-+		cpsw_ale_read_entry(ale, idx, ale_entry);
-+		if (!memcmp(prev, ale_entry, sizeof(prev)))
-+			return idx;
-+	}
-+
-+	dev_warn_ratelimited(ale->params.dev,
-+			     "ALE table read of entry %d did not stabilize\n",
-+			     idx);
-+
-+	return -EIO;
+-	gpiod_set_value_cansleep(priv->sda, state);
++	gpiod_set_value_cansleep(priv->sda->gpio, state);
  }
  
- static int cpsw_ale_write(struct cpsw_ale *ale, int idx, u32 *ale_entry)
-@@ -378,7 +410,8 @@ static int cpsw_ale_match_addr(struct cpsw_ale *ale, const u8 *addr, u16 vid)
- 	for (idx = 0; idx < ale->params.ale_entries; idx++) {
- 		u8 entry_addr[6];
+ /*
+@@ -77,7 +83,7 @@ static int i2c_gpio_getsda(void *data)
+ {
+ 	struct i2c_gpio_private_data *priv = data;
  
--		cpsw_ale_read(ale, idx, ale_entry);
-+		if (cpsw_ale_read(ale, idx, ale_entry) < 0)
-+			return -EIO;
- 		type = cpsw_ale_get_entry_type(ale_entry);
- 		if (type != ALE_TYPE_ADDR && type != ALE_TYPE_VLAN_ADDR)
- 			continue;
-@@ -397,7 +430,8 @@ static int cpsw_ale_match_vlan(struct cpsw_ale *ale, u16 vid)
- 	int type, idx;
+-	return gpiod_get_value_cansleep(priv->sda);
++	return gpiod_get_value_cansleep(priv->sda->gpio);
+ }
  
- 	for (idx = 0; idx < ale->params.ale_entries; idx++) {
--		cpsw_ale_read(ale, idx, ale_entry);
-+		if (cpsw_ale_read(ale, idx, ale_entry) < 0)
-+			return -EIO;
- 		type = cpsw_ale_get_entry_type(ale_entry);
- 		if (type != ALE_TYPE_VLAN)
- 			continue;
-@@ -413,7 +447,8 @@ static int cpsw_ale_match_free(struct cpsw_ale *ale)
- 	int type, idx;
+ static int i2c_gpio_getscl(void *data)
+@@ -89,17 +95,28 @@ static int i2c_gpio_getscl(void *data)
  
- 	for (idx = 0; idx < ale->params.ale_entries; idx++) {
--		cpsw_ale_read(ale, idx, ale_entry);
-+		if (cpsw_ale_read(ale, idx, ale_entry) < 0)
-+			continue;
- 		type = cpsw_ale_get_entry_type(ale_entry);
- 		if (type == ALE_TYPE_FREE)
- 			return idx;
-@@ -427,7 +462,8 @@ static int cpsw_ale_find_ageable(struct cpsw_ale *ale)
- 	int type, idx;
+ static void i2c_gpio_lock_bus(struct i2c_adapter *adap, unsigned int flags)
+ {
++	struct i2c_gpio_private_data *priv = adap_to_priv(adap);
++
+ 	/* Take care about adapter lock. See i2c_adapter_lock_bus() and others. */
+ 	rt_mutex_lock_nested(&adap->bus_lock, i2c_adapter_depth(adap));
+-	rt_mutex_lock(&adap_to_priv(adap)->scl->lock);
++	rt_mutex_lock(&priv->scl->lock);
++	rt_mutex_lock(&priv->sda->lock);
+ }
  
- 	for (idx = 0; idx < ale->params.ale_entries; idx++) {
--		cpsw_ale_read(ale, idx, ale_entry);
-+		if (cpsw_ale_read(ale, idx, ale_entry) < 0)
-+			continue;
- 		type = cpsw_ale_get_entry_type(ale_entry);
- 		if (type != ALE_TYPE_ADDR && type != ALE_TYPE_VLAN_ADDR)
- 			continue;
-@@ -466,7 +502,8 @@ int cpsw_ale_flush_multicast(struct cpsw_ale *ale, int port_mask, int vid)
+ static int i2c_gpio_trylock_bus(struct i2c_adapter *adap, unsigned int flags)
+ {
++	struct i2c_gpio_private_data *priv = adap_to_priv(adap);
++
+ 	if (!rt_mutex_trylock(&adap->bus_lock))
+ 		return 0;
  
- 	spin_lock_bh(&ale->lock);
- 	for (idx = 0; idx < ale->params.ale_entries; idx++) {
--		cpsw_ale_read(ale, idx, ale_entry);
-+		if (cpsw_ale_read(ale, idx, ale_entry) < 0)
-+			continue;
- 		ret = cpsw_ale_get_entry_type(ale_entry);
- 		if (ret != ALE_TYPE_ADDR && ret != ALE_TYPE_VLAN_ADDR)
- 			continue;
-@@ -524,6 +561,10 @@ int cpsw_ale_add_ucast(struct cpsw_ale *ale, const u8 *addr, int port,
- 
- 	spin_lock_bh(&ale->lock);
- 	idx = cpsw_ale_match_addr(ale, addr, (flags & ALE_VLAN) ? vid : 0);
-+	if (idx == -EIO) {
-+		spin_unlock_bh(&ale->lock);
-+		return -EIO;
+-	if (!rt_mutex_trylock(&adap_to_priv(adap)->scl->lock)) {
++	if (!rt_mutex_trylock(&priv->scl->lock)) {
++		rt_mutex_unlock(&adap->bus_lock);
++		return 0;
 +	}
- 	if (idx < 0)
- 		idx = cpsw_ale_match_free(ale);
- 	if (idx < 0)
-@@ -549,7 +590,7 @@ int cpsw_ale_del_ucast(struct cpsw_ale *ale, const u8 *addr, int port,
- 	idx = cpsw_ale_match_addr(ale, addr, (flags & ALE_VLAN) ? vid : 0);
- 	if (idx < 0) {
- 		spin_unlock_bh(&ale->lock);
--		return -ENOENT;
-+		return idx;
++
++	if (!rt_mutex_trylock(&priv->sda->lock)) {
++		rt_mutex_unlock(&priv->scl->lock);
+ 		rt_mutex_unlock(&adap->bus_lock);
+ 		return 0;
+ 	}
+@@ -109,7 +126,10 @@ static int i2c_gpio_trylock_bus(struct i2c_adapter *adap, unsigned int flags)
+ 
+ static void i2c_gpio_unlock_bus(struct i2c_adapter *adap, unsigned int flags)
+ {
+-	rt_mutex_unlock(&adap_to_priv(adap)->scl->lock);
++	struct i2c_gpio_private_data *priv = adap_to_priv(adap);
++
++	rt_mutex_unlock(&priv->sda->lock);
++	rt_mutex_unlock(&priv->scl->lock);
+ 	rt_mutex_unlock(&adap->bus_lock);
+ }
+ 
+@@ -358,8 +378,8 @@ static struct gpio_desc *i2c_gpio_get_desc(struct device *dev,
+ 	int ret;
+ 
+ 	/*
+-	 * Don't use resource-managed functions. SCL may be shared across adapters and has
+-	 * its own lifetime management. SDA uses the same path for consistency.
++	 * Don't use resource-managed functions. SCL and SDA may be shared across adapters and
++	 * have their own lifetime management.
+ 	 */
+ 	retdesc = gpiod_get(dev, con_id, gflags);
+ 	if (!IS_ERR(retdesc)) {
+@@ -389,26 +409,30 @@ static struct gpio_desc *i2c_gpio_get_desc(struct device *dev,
+ 	return retdesc;
+ }
+ 
+-static struct i2c_gpio_scl_data *i2c_gpio_create_scl(struct device *dev)
++static struct i2c_gpio_line_data *i2c_gpio_create_line(struct device *dev, const char *con_id,
++						       unsigned int index,
++						       struct lock_class_key *key)
+ {
+ 	struct fwnode_handle *fwnode = dev_fwnode(dev);
++	char propname[sizeof("scl-gpios")];
+ 	struct fwnode_reference_args args;
+-	struct i2c_gpio_scl_data *scl;
++	struct i2c_gpio_line_data *line;
+ 	bool sharable = false;
+ 	int ret;
+ 
+ 	/*
+-	 * SCL gpios can be shared if they are defined in the devicetree and have at least one
+-	 * cell in addition to the phandle. This is usually the pin. To support complex designs
++	 * SCL and SDA gpios can be shared if they are defined in the devicetree and have at least
++	 * one cell in addition to the phandle. This is usually the pin. To support complex designs
+ 	 * with arbitrary of_xlate() mappings handle the node cells opaque.
+ 	 */
+ 	if (fwnode) {
+-		ret = fwnode_property_get_reference_args(fwnode, "scl-gpios",
++		snprintf(propname, sizeof(propname), "%s-gpios", con_id);
++		ret = fwnode_property_get_reference_args(fwnode, propname,
+ 							 "#gpio-cells", 0, 0, &args);
+ 		if (ret)
+ 			/* try the ancient way */
+ 			ret = fwnode_property_get_reference_args(fwnode, "gpios",
+-								 "#gpio-cells", 0, 1, &args);
++								 "#gpio-cells", 0, index, &args);
+ 
+ 		if (!ret) {
+ 			if (args.nargs >= 1)
+@@ -418,34 +442,35 @@ static struct i2c_gpio_scl_data *i2c_gpio_create_scl(struct device *dev)
+ 		}
  	}
  
- 	cpsw_ale_set_entry_type(ale_entry, ALE_TYPE_FREE);
-@@ -567,8 +608,14 @@ int cpsw_ale_add_mcast(struct cpsw_ale *ale, const u8 *addr, int port_mask,
- 
- 	spin_lock_bh(&ale->lock);
- 	idx = cpsw_ale_match_addr(ale, addr, (flags & ALE_VLAN) ? vid : 0);
--	if (idx >= 0)
--		cpsw_ale_read(ale, idx, ale_entry);
-+	if (idx == -EIO) {
-+		spin_unlock_bh(&ale->lock);
-+		return -EIO;
-+	}
-+	if (idx >= 0 && cpsw_ale_read(ale, idx, ale_entry) < 0) {
-+		spin_unlock_bh(&ale->lock);
-+		return -EIO;
-+	}
- 
- 	cpsw_ale_set_vlan_entry_type(ale_entry, flags, vid);
- 
-@@ -608,10 +655,13 @@ int cpsw_ale_del_mcast(struct cpsw_ale *ale, const u8 *addr, int port_mask,
- 	idx = cpsw_ale_match_addr(ale, addr, (flags & ALE_VLAN) ? vid : 0);
- 	if (idx < 0) {
- 		spin_unlock_bh(&ale->lock);
--		return -ENOENT;
-+		return idx;
+-	scl = kzalloc_obj(*scl);
+-	if (!scl) {
++	line = kzalloc_obj(*line);
++	if (!line) {
+ 		if (sharable)
+ 			fwnode_handle_put(args.fwnode);
+ 		return ERR_PTR(-ENOMEM);
  	}
  
--	cpsw_ale_read(ale, idx, ale_entry);
-+	if (cpsw_ale_read(ale, idx, ale_entry) < 0) {
-+		spin_unlock_bh(&ale->lock);
-+		return -EIO;
-+	}
- 
- 	if (port_mask) {
- 		mcast_members = cpsw_ale_get_port_mask(ale_entry,
-@@ -667,8 +717,10 @@ static int __cpsw_ale_add_vlan(struct cpsw_ale *ale, u16 vid, int port_mask,
- 	int idx;
- 
- 	idx = cpsw_ale_match_vlan(ale, vid);
--	if (idx >= 0)
--		cpsw_ale_read(ale, idx, ale_entry);
-+	if (idx == -EIO)
-+		return -EIO;
-+	if (idx >= 0 && cpsw_ale_read(ale, idx, ale_entry) < 0)
-+		return -EIO;
- 
- 	cpsw_ale_set_entry_type(ale_entry, ALE_TYPE_VLAN);
- 	cpsw_ale_set_vlan_id(ale_entry, vid);
-@@ -763,10 +815,13 @@ int cpsw_ale_vlan_del_modify(struct cpsw_ale *ale, u16 vid, int port_mask)
- 	idx = cpsw_ale_match_vlan(ale, vid);
- 	if (idx < 0) {
- 		spin_unlock_bh(&ale->lock);
--		return -ENOENT;
-+		return idx;
+ 	if (sharable) {
+-		scl->args.fwnode = args.fwnode;
+-		scl->args.nargs = args.nargs;
+-		memcpy(scl->args.args, args.args, sizeof(args.args[0]) * args.nargs);
++		line->args.fwnode = args.fwnode;
++		line->args.nargs = args.nargs;
++		memcpy(line->args.args, args.args, sizeof(args.args[0]) * args.nargs);
  	}
  
--	cpsw_ale_read(ale, idx, ale_entry);
-+	if (cpsw_ale_read(ale, idx, ale_entry) < 0) {
-+		spin_unlock_bh(&ale->lock);
-+		return -EIO;
-+	}
+-	rt_mutex_init(&scl->lock);
+-	lockdep_set_class(&scl->lock, &i2c_gpio_scl_lock_key);
+-	refcount_set(&scl->ref, 1);
++	line->con_id = con_id;
++	rt_mutex_init(&line->lock);
++	lockdep_set_class(&line->lock, key);
++	refcount_set(&line->ref, 1);
  
- 	cpsw_ale_vlan_del_modify_int(ale, ale_entry, vid, port_mask);
- 	cpsw_ale_write(ale, idx, ale_entry);
-@@ -785,10 +840,13 @@ int cpsw_ale_del_vlan(struct cpsw_ale *ale, u16 vid, int port_mask)
- 	idx = cpsw_ale_match_vlan(ale, vid);
- 	if (idx < 0) {
- 		spin_unlock_bh(&ale->lock);
--		return -ENOENT;
-+		return idx;
+-	return scl;
++	return line;
+ }
+ 
+-static void i2c_gpio_free_scl(struct i2c_gpio_scl_data *scl)
++static void i2c_gpio_free_line(struct i2c_gpio_line_data *line)
+ {
+-	if (scl->args.fwnode)
+-		fwnode_handle_put(scl->args.fwnode);
+-	kfree(scl);
++	if (line->args.fwnode)
++		fwnode_handle_put(line->args.fwnode);
++	kfree(line);
+ }
+ 
+-static bool i2c_gpio_scl_matches(struct i2c_gpio_scl_data *a, struct i2c_gpio_scl_data *b)
++static bool i2c_gpio_line_matches(struct i2c_gpio_line_data *a, struct i2c_gpio_line_data *b)
+ {
+ 	if (!a->args.fwnode || !b->args.fwnode ||
+ 	    a->args.fwnode != b->args.fwnode || a->args.nargs != b->args.nargs)
+@@ -455,66 +480,76 @@ static bool i2c_gpio_scl_matches(struct i2c_gpio_scl_data *a, struct i2c_gpio_sc
+ }
+ 
+ /*
+- * Look up an existing or create a new shared SCL structure. Optimistic setup sequence always
+- * creates and tries to add a new entry to the list. This uses minimum locking and afterwards
+- * requests the GPIO without a lock held. Concurrent probes for the same SCL pin see the entry
+- * and do not race into a second gpiod_get(). Until everything is setup they terminate with
+- * -EPROBE_DEFER.
++ * Look up an existing or create a new shared SCL or SDA structure. Optimistic setup sequence
++ * always creates and tries to add a new entry to the list. This uses minimum locking and
++ * afterwards requests the GPIO without a lock held. Concurrent probes for the same pin see the
++ * entry and do not race into a second gpiod_get(). Until everything is setup they terminate with
++ * -EPROBE_DEFER. A pin can be shared as SCL or as SDA, but not as both.
+  */
+-static struct i2c_gpio_scl_data *i2c_gpio_lookup_scl(struct device *dev, enum gpiod_flags gflags)
++static struct i2c_gpio_line_data *i2c_gpio_lookup_line(struct device *dev, const char *con_id,
++						       unsigned int index,
++						       struct lock_class_key *key,
++						       enum gpiod_flags gflags)
+ {
+-	struct i2c_gpio_scl_data *scl, *new_scl;
++	struct i2c_gpio_line_data *line, *new_line;
+ 	struct gpio_desc *gpio;
+ 
+-	new_scl = i2c_gpio_create_scl(dev);
+-	if (IS_ERR(new_scl))
+-		return new_scl;
++	new_line = i2c_gpio_create_line(dev, con_id, index, key);
++	if (IS_ERR(new_line))
++		return new_line;
+ 
+-	scoped_guard(mutex, &i2c_gpio_scl_list_lock) {
+-		list_for_each_entry(scl, &i2c_gpio_scl_list, list) {
+-			if (!i2c_gpio_scl_matches(scl, new_scl))
++	scoped_guard(mutex, &i2c_gpio_line_list_lock) {
++		list_for_each_entry(line, &i2c_gpio_line_list, list) {
++			if (!i2c_gpio_line_matches(line, new_line))
+ 				continue;
+ 
+-			i2c_gpio_free_scl(new_scl);
+-			if (!scl->gpio)
++			i2c_gpio_free_line(new_line);
++			if (strcmp(line->con_id, con_id)) {
++				dev_err(dev, "%s pin (%pfwP %llu) already used as %s\n", con_id,
++					line->args.fwnode, line->args.args[0], line->con_id);
++				return ERR_PTR(-EINVAL);
++			}
++
++			if (!line->gpio)
+ 				return ERR_PTR(-EPROBE_DEFER);
+ 
+-			refcount_inc(&scl->ref);
+-			if (scl->args.fwnode)
+-				dev_dbg(dev, "reusing shared SCL (%pfwP)\n", scl->args.fwnode);
++			refcount_inc(&line->ref);
++			if (line->args.fwnode)
++				dev_dbg(dev, "reusing shared %s (%pfwP)\n", con_id,
++					line->args.fwnode);
+ 
+-			return scl;
++			return line;
+ 		}
+-		list_add(&new_scl->list, &i2c_gpio_scl_list);
++		list_add(&new_line->list, &i2c_gpio_line_list);
  	}
  
--	cpsw_ale_read(ale, idx, ale_entry);
-+	if (cpsw_ale_read(ale, idx, ale_entry) < 0) {
-+		spin_unlock_bh(&ale->lock);
-+		return -EIO;
-+	}
+-	gpio = i2c_gpio_get_desc(dev, "scl", 1, gflags);
++	gpio = i2c_gpio_get_desc(dev, con_id, index, gflags);
+ 	if (IS_ERR(gpio)) {
+-		scoped_guard(mutex, &i2c_gpio_scl_list_lock)
+-			list_del(&new_scl->list);
+-		i2c_gpio_free_scl(new_scl);
++		scoped_guard(mutex, &i2c_gpio_line_list_lock)
++			list_del(&new_line->list);
++		i2c_gpio_free_line(new_line);
  
- 	/* if !port_mask - force remove VLAN (legacy).
- 	 * Check if there are other VLAN members ports
-@@ -825,8 +883,14 @@ int cpsw_ale_vlan_add_modify(struct cpsw_ale *ale, u16 vid, int port_mask,
+ 		return ERR_CAST(gpio);
+ 	}
  
- 	spin_lock_bh(&ale->lock);
- 	idx = cpsw_ale_match_vlan(ale, vid);
--	if (idx >= 0)
--		cpsw_ale_read(ale, idx, ale_entry);
-+	if (idx == -EIO) {
-+		spin_unlock_bh(&ale->lock);
-+		return -EIO;
-+	}
-+	if (idx >= 0 && cpsw_ale_read(ale, idx, ale_entry) < 0) {
-+		spin_unlock_bh(&ale->lock);
-+		return -EIO;
-+	}
+-	scoped_guard(mutex, &i2c_gpio_scl_list_lock)
+-		new_scl->gpio = gpio;
++	scoped_guard(mutex, &i2c_gpio_line_list_lock)
++		new_line->gpio = gpio;
  
- 	vlan_members = cpsw_ale_vlan_get_fld(ale, ale_entry,
- 					     ALE_ENT_VID_MEMBER_LIST);
-@@ -866,7 +930,8 @@ void cpsw_ale_set_unreg_mcast(struct cpsw_ale *ale, int unreg_mcast_mask,
+-	if (new_scl->args.fwnode)
+-		dev_dbg(dev, "registered shared SCL (%pfwP)\n", new_scl->args.fwnode);
++	if (new_line->args.fwnode)
++		dev_dbg(dev, "registered shared %s (%pfwP)\n", con_id, new_line->args.fwnode);
  
- 	spin_lock_bh(&ale->lock);
- 	for (idx = 0; idx < ale->params.ale_entries; idx++) {
--		cpsw_ale_read(ale, idx, ale_entry);
-+		if (cpsw_ale_read(ale, idx, ale_entry) < 0)
-+			continue;
- 		type = cpsw_ale_get_entry_type(ale_entry);
- 		if (type != ALE_TYPE_VLAN)
- 			continue;
-@@ -932,7 +997,8 @@ void cpsw_ale_set_allmulti(struct cpsw_ale *ale, int allmulti, int port)
- 	for (idx = 0; idx < ale->params.ale_entries; idx++) {
- 		int vlan_members;
+-	return new_scl;
++	return new_line;
+ }
  
--		cpsw_ale_read(ale, idx, ale_entry);
-+		if (cpsw_ale_read(ale, idx, ale_entry) < 0)
-+			continue;
- 		type = cpsw_ale_get_entry_type(ale_entry);
- 		if (type != ALE_TYPE_VLAN)
- 			continue;
-@@ -1518,7 +1584,8 @@ static const struct cpsw_ale_dev_id cpsw_ale_id_match[] = {
- 	},
- 	{
- 		.dev_id = "am64-cpswxg",
--		.features = CPSW_ALE_F_STATUS_REG | CPSW_ALE_F_HW_AUTOAGING,
-+		.features = CPSW_ALE_F_STATUS_REG | CPSW_ALE_F_HW_AUTOAGING |
-+			    CPSW_ALE_F_TBL_READ_VERIFY,
- 		.reg_fields = ale_fields_cpsw_nu,
- 		.num_fields = ARRAY_SIZE(ale_fields_cpsw_nu),
- 		.vlan_entry_tbl = vlan_entry_k3_cpswxg,
+-static void i2c_gpio_cleanup_scl(struct i2c_gpio_scl_data *scl)
++static void i2c_gpio_cleanup_line(struct i2c_gpio_line_data *line)
+ {
+-	if (!refcount_dec_and_mutex_lock(&scl->ref, &i2c_gpio_scl_list_lock))
++	if (!refcount_dec_and_mutex_lock(&line->ref, &i2c_gpio_line_list_lock))
+ 		return;
+ 
+-	list_del(&scl->list);
+-	mutex_unlock(&i2c_gpio_scl_list_lock);
+-	gpiod_put(scl->gpio);
+-	i2c_gpio_free_scl(scl);
++	list_del(&line->list);
++	mutex_unlock(&i2c_gpio_line_list_lock);
++	gpiod_put(line->gpio);
++	i2c_gpio_free_line(line);
+ }
+ 
+ static int i2c_gpio_probe(struct platform_device *pdev)
+@@ -559,7 +594,7 @@ static int i2c_gpio_probe(struct platform_device *pdev)
+ 		gflags = GPIOD_OUT_HIGH;
+ 	else
+ 		gflags = GPIOD_OUT_HIGH_OPEN_DRAIN;
+-	priv->sda = i2c_gpio_get_desc(dev, "sda", 0, gflags);
++	priv->sda = i2c_gpio_lookup_line(dev, "sda", 0, &i2c_gpio_sda_lock_key, gflags);
+ 	if (IS_ERR(priv->sda))
+ 		return PTR_ERR(priv->sda);
+ 
+@@ -567,18 +602,18 @@ static int i2c_gpio_probe(struct platform_device *pdev)
+ 		gflags = GPIOD_OUT_HIGH;
+ 	else
+ 		gflags = GPIOD_OUT_HIGH_OPEN_DRAIN;
+-	priv->scl = i2c_gpio_lookup_scl(dev, gflags);
++	priv->scl = i2c_gpio_lookup_line(dev, "scl", 1, &i2c_gpio_scl_lock_key, gflags);
+ 	if (IS_ERR(priv->scl)) {
+ 		ret = PTR_ERR(priv->scl);
+ 		goto err_cleanup_sda;
+ 	}
+ 
+-	if (gpiod_cansleep(priv->sda) || gpiod_cansleep(priv->scl->gpio))
++	if (gpiod_cansleep(priv->sda->gpio) || gpiod_cansleep(priv->scl->gpio))
+ 		dev_warn(dev, "Slow GPIO pins might wreak havoc into I2C/SMBus bus timing");
+ 	else
+ 		bit_data->can_do_atomic = true;
+ 
+-	bit_data->skip_bit_test = !!priv->scl->args.fwnode;
++	bit_data->skip_bit_test = priv->scl->args.fwnode || priv->sda->args.fwnode;
+ 	bit_data->setsda = i2c_gpio_setsda_val;
+ 	bit_data->setscl = i2c_gpio_setscl_val;
+ 
+@@ -607,7 +642,7 @@ static int i2c_gpio_probe(struct platform_device *pdev)
+ 	else
+ 		snprintf(adap->name, sizeof(adap->name), "i2c-gpio%d", pdev->id);
+ 
+-	/* Always use shared SCL aware locking */
++	/* Always use shared SCL and SDA aware locking */
+ 	adap->lock_ops = &i2c_gpio_lock_ops;
+ 	adap->algo_data = bit_data;
+ 	adap->class = I2C_CLASS_HWMON;
+@@ -627,7 +662,7 @@ static int i2c_gpio_probe(struct platform_device *pdev)
+ 	 * from the descriptor, then provide that instead.
+ 	 */
+ 	dev_info(dev, "using lines %u (SDA) and %u (SCL%s)\n",
+-		 desc_to_gpio(priv->sda), desc_to_gpio(priv->scl->gpio),
++		 desc_to_gpio(priv->sda->gpio), desc_to_gpio(priv->scl->gpio),
+ 		 pdata->scl_is_output_only
+ 		 ? ", no clock stretching" : "");
+ 
+@@ -636,9 +671,9 @@ static int i2c_gpio_probe(struct platform_device *pdev)
+ 	return 0;
+ 
+ err_cleanup_scl:
+-	i2c_gpio_cleanup_scl(priv->scl);
++	i2c_gpio_cleanup_line(priv->scl);
+ err_cleanup_sda:
+-	gpiod_put(priv->sda);
++	i2c_gpio_cleanup_line(priv->sda);
+ 
+ 	return ret;
+ }
+@@ -652,8 +687,8 @@ static void i2c_gpio_remove(struct platform_device *pdev)
+ 	adap = &priv->adap;
+ 
+ 	i2c_del_adapter(adap);
+-	i2c_gpio_cleanup_scl(priv->scl);
+-	gpiod_put(priv->sda);
++	i2c_gpio_cleanup_line(priv->scl);
++	i2c_gpio_cleanup_line(priv->sda);
+ }
+ 
+ static const struct of_device_id i2c_gpio_dt_ids[] = {
 
--- 
-2.34.1
+---
+base-commit: 177501be260dae21d8b095a4ec4c98714a4d9c68
+change-id: 20261202-i2c-gpio-shared-sda-afbd172a9c74
+
+Best regards,
+--  
+Anatoliy Oleinikov <admin@wizle.tech>
 
