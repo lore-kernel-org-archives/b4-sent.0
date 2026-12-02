@@ -1,102 +1,152 @@
-From: Igor Velkov <iav@iav.lv>
-Date: Wed, 02 Dec 2026 07:30:37 +0000
-Subject: [PATCH] arm64: dts: rockchip: Lower the SPI flash frequency on
- ROCK Pi 4A/B/C
+From: Andreas Claesson <andreas@aclaesson.com>
+Date: Wed, 02 Dec 2026 07:45:22 +0000
+Subject: [PATCH v2] ksmbd: build a response when the connection state stops
+ a request
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261202-rp4-spi-10mhz-v1-1-1aaeeee61442@iav.lv>
-X-B4-Tracking: v=1; b=H4sIABzJD2sC/6tWKk4tykwtVrJSqFYqSi3LLM7MzwNyDHUUlJIzE
- vPSU3UzU4B8JSMDIzNDIKFbVGCiW1yQqWtokJtRpWtuYG6WbJFobGRmmaIE1FNQlJqWWQE2Lzq
- 2thYA1NP5PF8AAAA=
-To: Rob Herring <robh@kernel.org>, Krzysztof Kozlowski <krzk+dt@kernel.org>, 
- Conor Dooley <conor+dt@kernel.org>, Heiko Stuebner <heiko@sntech.de>, 
- Stefan Nagy <stefan.nagy@ixypsilon.net>, Dragan Simic <dsimic@manjaro.org>
-Cc: devicetree@vger.kernel.org, linux-arm-kernel@lists.infradead.org, 
- linux-rockchip@lists.infradead.org, linux-kernel@vger.kernel.org, 
- stable@vger.kernel.org, Igor Velkov <iav@iav.lv>
-X-Mailer: b4 0.13.0
-X-Developer-Signature: v=1; a=openpgp-sha256; l=2878; i=iav@iav.lv;
- h=from:subject:message-id; bh=mQfz5XksPxkM/3p5lYr4bYSQ+5uPH96rDXeoV4fJAIU=;
- b=owGbwMvMwCVmNH1q96v4SmbG02pJDNn8J+XOGp3YuHFj8EOreqYLh+42+qo73XA1DFNVuR55i
- +2K/eq6jlIWBjEuBlkxRZYJhzRuZSy5+tffw/wBzBxWJpAhDFycAjCRH80M/1Sb3//fE7/s0LYY
- tmMhanFnso4cXGU7vVo1Ore7Jfqk6XxGhrZgTd1bZ28ULfNIP3238fzxnpYUDtXzrLt/fDzXKLZ
- 9FgcA
-X-Developer-Key: i=iav@iav.lv; a=openpgp;
- fpr=90C228DA68A4D5FD4F4837E03297958BEA5F7903
-X-Endpoint-Received: by B4 Relay for iav@iav.lv/default with auth_id=1060
+Message-Id: <20261202-ksmbd-conn-state-rsp-v2-1-055ed29234dd@aclaesson.com>
+X-B4-Tracking: v=1; b=H4sIAJHMD2sC/4WNTQ6CMBBGr0Jm7Zi2hB9deQ/DorSDVKUlnUo0h
+ LsLeACXL3nf+2Zgio4YztkMkSbHLvgV1CED02t/I3R2ZVBClVIJiQ8eWosmeI+cdCKMPGJeqc7
+ WRVlpErBOx0ide+/Za/NjfrV3MmlrbUbvOIX42X8nuXl/LiaJEk86r21R6VbY4qLNUxNz8EcTB
+ miWZfkCCsMXi84AAAA=
+X-Change-ID: 20261201-ksmbd-conn-state-rsp-372fd8567ae0
+To: Namjae Jeon <linkinjeon@kernel.org>
+Cc: ChenXiaoSong <chenxiaosong@chenxiaosong.com>, 
+ linux-kernel@vger.kernel.org, linux-cifs@vger.kernel.org, 
+ Ian Bridges <icb@fastmail.org>, Tom Talpey <tom@talpey.com>, 
+ Sergey Senozhatsky <senozhatsky@chromium.org>
+X-Mailer: b4 0.16.0
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1796197521; l=5407;
+ i=andreas@aclaesson.com; s=20261109; h=from:subject:message-id;
+ bh=EN6nd27QcJ6UQLtbK2jxD3iKCH74BoS4+wRvc6f+E7A=;
+ b=541+YLNRthiw0IKaKdwy7NnlYVMD4gK5gC7kPwsgIPe4UWCcAHR0lAG9oexb4Hfa4LjHJy9HE
+ vfMpsHE3WxrCtGFOPoeWmLNsx43xsoiQyA3FM7WkMMjUSBEIetwtXM9
+X-Developer-Key: i=andreas@aclaesson.com; a=ed25519;
+ pk=oC+38UX0rqcrEjNMgnKAF1zmrTUMbQ2aH/P5Z4TZOIQ=
+X-Endpoint-Received: by B4 Relay for andreas@aclaesson.com/20261109 with auth_id=1465
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-On a ROCK Pi 4A (XTX XT25F32B flash) running v7.4-rc3, reads from the
-SPI NOR flash come back corrupted from 16.5 MHz up. With clk_spi1 at
-198 MHz, three reads at each of 9.9, 12.4 and 14.1 MHz match a 4 MiB
-test image written at 9.9 MHz byte for byte; at 16.5 MHz every read
-differs from it in 90k to 450k bytes, and at 24.75 and 33 MHz the JEDEC
-ID reads as ff, so the flash is not probed. spi-rockchip caps the bus
-clock at 50 MHz and divides clk_spi1 by an even number, so the 108 MHz
-now in the device tree becomes 49.5 MHz. Raising the drive strength of
-the SPI pins to 12 mA, or setting rx-sample-delay-ns on the controller
-(5 to 45 ns), does not make 16.5 MHz reliable.
+__process_request() does not run a request when the connection is
+exiting or needs to reconnect. check_conn_state() then writes
+STATUS_CONNECTION_DISCONNECTED at the start of the response buffer,
+through a struct smb_hdr, which is the SMB1 header, and
+__process_request() returns SERVER_HANDLER_CONTINUE, so
+__handle_ksmbd_work() goes on to set the credits and to decide whether
+to sign the response.
 
-A Helios64, with the same SoC and SPI1 pins, reads its W25Q128 cleanly
-at 24.75 MHz, so the limit is not in the SoC or the driver.
+Since commit e2b76ab8b5c9 ("ksmbd: add support for read compound") a
+response is only sent if it is pinned with ksmbd_iov_pin_rsp(), and
+check_conn_state() does not pin one.
 
-Go back to 10 MHz, the value used before the commit in Fixes. Tested on
-ROCK Pi 4A; 4B and 4C return to the same earlier value.
+For a single request nothing is sent. On a session that does not
+require signing nothing is signed either, because the command value
+that is passed to is_sign_req() has not been read yet and is still
+zero, which smb2_is_sign_req() takes for a NEGOTIATE.
 
-Fixes: fa16d7a820e4 ("arm64: dts: rockchip: Increase maximum frequency of SPI flash for ROCK Pi 4A/B/C")
-Cc: stable@vger.kernel.org
-Signed-off-by: Igor Velkov <iav@iav.lv>
+For a later command of a compound, that value is still the one of the
+previous command, so a signed compound is signed. The status is not in
+the response of that command either: with the SMB1 layout it overwrites
+part of StructureSize, CreditCharge and the low byte of Status in the
+header of the first response. The signing code then does not find the
+response it is asked to sign:
+
+  WARNING: fs/smb/server/smb2pdu.c:13151 at smb2_get_sign_rsp_iov+0x13d/0x260
+  Workqueue: ksmbd-io handle_ksmbd_work
+  Call Trace:
+   smb3_set_sign_rsp+0x2ba/0x510
+   handle_ksmbd_work+0x10a2/0x27a0
+
+A client with a session can trigger this. One connection sends a signed
+compound of a LOCK that blocks and a NEGOTIATE. A second connection
+then sends a SESSION_SETUP with the PreviousSessionId of that session.
+destroy_previous_session() marks the first connection as
+KSMBD_SESS_NEED_RECONNECT and wakes the blocked LOCK, and the NEGOTIATE
+that follows it is stopped by check_conn_state(). A second NEGOTIATE on
+the connection of the compound, which sets it exiting, has the same
+effect on the command after the blocked LOCK.
+
+Use the set_rsp_status() operation and stop processing the work, as the
+other early error paths of __process_request() do. set_rsp_status()
+writes the status into the response of the current command and pins an
+error response. Returning SERVER_HANDLER_ABORT skips the credit and
+signing steps. They must not run here, because the MessageId, the
+CreditCharge and the signature of the stopped request have not been
+checked.
+
+A request that is stopped this way now gets an unsigned
+STATUS_CONNECTION_DISCONNECTED response, where a single request got
+none. The responses to the earlier commands of a compound are sent as
+before.
+
+Fixes: e2b76ab8b5c9 ("ksmbd: add support for read compound")
+Assisted-by: Claude:claude-mythos-5-2
+Signed-off-by: Andreas Claesson <andreas@aclaesson.com>
 ---
- arch/arm64/boot/dts/rockchip/rk3399-rock-pi-4a.dts | 2 +-
- arch/arm64/boot/dts/rockchip/rk3399-rock-pi-4b.dts | 2 +-
- arch/arm64/boot/dts/rockchip/rk3399-rock-pi-4c.dts | 2 +-
- 3 files changed, 3 insertions(+), 3 deletions(-)
+Found with syzkaller, using local descriptions for ksmbd.
 
-diff --git a/arch/arm64/boot/dts/rockchip/rk3399-rock-pi-4a.dts b/arch/arm64/boot/dts/rockchip/rk3399-rock-pi-4a.dts
-index 32d6bce5e3d4..f2530339593c 100644
---- a/arch/arm64/boot/dts/rockchip/rk3399-rock-pi-4a.dts
-+++ b/arch/arm64/boot/dts/rockchip/rk3399-rock-pi-4a.dts
-@@ -19,6 +19,6 @@ &spi1 {
- 	flash@0 {
- 		compatible = "jedec,spi-nor";
- 		reg = <0>;
--		spi-max-frequency = <108000000>;
-+		spi-max-frequency = <10000000>;
- 	};
- };
-diff --git a/arch/arm64/boot/dts/rockchip/rk3399-rock-pi-4b.dts b/arch/arm64/boot/dts/rockchip/rk3399-rock-pi-4b.dts
-index 55285c7c6e54..672ff0b1eb6c 100644
---- a/arch/arm64/boot/dts/rockchip/rk3399-rock-pi-4b.dts
-+++ b/arch/arm64/boot/dts/rockchip/rk3399-rock-pi-4b.dts
-@@ -37,7 +37,7 @@ &spi1 {
- 	flash@0 {
- 		compatible = "jedec,spi-nor";
- 		reg = <0>;
--		spi-max-frequency = <108000000>;
-+		spi-max-frequency = <10000000>;
- 	};
- };
+Tested on ksmbd-for-next (87ff512becd4) in QEMU with KASAN, with the
+PreviousSessionId reproducer from the commit message, on a session that
+does not require signing, and with the two cases from the review of v1.
+
+Without the patch: the warning above. The compound response carries
+only the LOCK response, with status 0xc00000c0 instead of 0xc000007e:
+with the SMB1 layout the last byte of STATUS_CONNECTION_DISCONNECTED
+lands in the first byte of Status.
+
+With the patch: no warning. The LOCK response has status 0xc000007e and
+is followed by one unsigned NEGOTIATE response with
+STATUS_CONNECTION_DISCONNECTED. This is the same when the stopped
+NEGOTIATE has a wrong signature and when it has a CreditCharge of
+65535.
+---
+Changes in v2:
+- Stop processing the work after the error response is built, so that
+  the credit and signing steps do not run for a request that was not
+  verified. v1 signed the response to a stopped command without checking
+  its signature, and pinned the error response twice when the credit
+  step failed. Both were found by the Sashiko review and confirmed by
+  Ian Bridges.
+- Link to v1: https://patch.msgid.link/20261201-ksmbd-conn-state-rsp-v1-1-9a38d57ab0d5@aclaesson.com
+---
+ fs/smb/server/server.c | 10 ++++------
+ 1 file changed, 4 insertions(+), 6 deletions(-)
+
+diff --git a/fs/smb/server/server.c b/fs/smb/server/server.c
+index 962f12e969ba6..9fd45b114a403 100644
+--- a/fs/smb/server/server.c
++++ b/fs/smb/server/server.c
+@@ -96,12 +96,10 @@ char *ksmbd_work_group(void)
+  */
+ static inline int check_conn_state(struct ksmbd_work *work)
+ {
+-	struct smb_hdr *rsp_hdr;
++	struct ksmbd_conn *conn = work->conn;
  
-diff --git a/arch/arm64/boot/dts/rockchip/rk3399-rock-pi-4c.dts b/arch/arm64/boot/dts/rockchip/rk3399-rock-pi-4c.dts
-index 5dc5505b58e2..12d4a4d95783 100644
---- a/arch/arm64/boot/dts/rockchip/rk3399-rock-pi-4c.dts
-+++ b/arch/arm64/boot/dts/rockchip/rk3399-rock-pi-4c.dts
-@@ -49,7 +49,7 @@ &spi1 {
- 	flash@0 {
- 		compatible = "jedec,spi-nor";
- 		reg = <0>;
--		spi-max-frequency = <108000000>;
-+		spi-max-frequency = <10000000>;
- 	};
- };
+-	if (ksmbd_conn_exiting(work->conn) ||
+-	    ksmbd_conn_need_reconnect(work->conn)) {
+-		rsp_hdr = smb_get_msg(work->response_buf);
+-		rsp_hdr->Status.CifsError = STATUS_CONNECTION_DISCONNECTED;
++	if (ksmbd_conn_exiting(conn) || ksmbd_conn_need_reconnect(conn)) {
++		conn->ops->set_rsp_status(work, STATUS_CONNECTION_DISCONNECTED);
+ 		return 1;
+ 	}
+ 	return 0;
+@@ -179,7 +177,7 @@ static int __process_request(struct ksmbd_work *work, struct ksmbd_conn *conn,
+ 	int ret;
  
+ 	if (check_conn_state(work))
+-		return SERVER_HANDLER_CONTINUE;
++		return SERVER_HANDLER_ABORT;
+ 
+ 	if (ksmbd_verify_smb_message(work)) {
+ 		conn->ops->set_rsp_status(work, STATUS_INVALID_PARAMETER);
 
 ---
-base-commit: 3e016cc87fb9ff7b4174f9338cbd31314428c1a7
-change-id: 20261202-rp4-spi-10mhz-7076c8a3269d
+base-commit: 87ff512becd45a08c44fd47a9f03e607af9ef6bd
+change-id: 20261201-ksmbd-conn-state-rsp-372fd8567ae0
 
 Best regards,
--- 
-Igor Velkov <iav@iav.lv>
+--  
+Andreas Claesson <andreas@aclaesson.com>
 
