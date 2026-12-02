@@ -1,65 +1,53 @@
-From: Anh Nguyen Hoang <anhnh.4work@gmail.com>
-Date: Tue, 01 Dec 2026 21:41:14 -0600
+From: Zijie Zhao <zzjas98@gmail.com>
+Date: Tue, 01 Dec 2026 21:42:05 -0600
 Subject: [PATCH] nbd: use sysfs_emit() in backend_show()
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261201-kbug-l951-v1-1-dd4985088130@gmail.com>
-X-B4-Tracking: v=1; b=H4sIAFmTD2sC/yXM0QpAMBSA4VfRubayIxteRS6Mg4PQhpS8u+Hyq
- 7//AkeWyUEeXGDpYMfL7CHDAOq+mjsS3HgDRqgkRlKMZu/ElCVSoNax0sakKkbw/Wqp5fN7FeV
- vt5uB6u0dwH0/ZlXejm0AAAA=
-X-Change-ID: 20261201-kbug-l951-277367bb8632
+Message-Id: <20261201-kbug-l951-v1-1-71c8ab366542@gmail.com>
+X-B4-Tracking: v=1; b=H4sIAIyTD2sC/6tWKk4tykwtVrJSqFYqSi3LLM7MzwNyDHUUlJIzE
+ vPSU3UzU4B8JSMDIzNDIwND3eyk0nTdHEtTQ12ztDTjJPPUVMOU1CQloPqCotS0zAqwWdGxEH5
+ xaVJWanIJyACl2loAMiyWkm0AAAA=
+X-Change-ID: 20261201-kbug-l951-6ff3b7ee1deb
 To: Josef Bacik <josef@toxicpanda.com>, Jens Axboe <axboe@kernel.dk>
 Cc: Prasanna Kumar Kalever <prasanna.kalever@redhat.com>, 
  Xiubo Li <xiubli@redhat.com>, Ming Lei <ming.lei@redhat.com>, 
  linux-block@vger.kernel.org, nbd@other.debian.org, 
- linux-kernel@vger.kernel.org, Anh Nguyen Hoang <anhnh.4work@gmail.com>
+ linux-kernel@vger.kernel.org, Zijie Zhao <zzjas98@gmail.com>
 X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1796182874; l=2522;
- i=anhnh.4work@gmail.com; s=20261127; h=from:subject:message-id;
- bh=fZVh1agEffWJ5OHtcoWzNpTYzjhzWNP3CvQbJKpT5AM=;
- b=gSMpOL6tQVrxYZX19MD2HSqFISmptNmlsOhb9yWxJps0bE7eY1kxZCOrR+lHl6147XoIA0Vml
- cLlQ665eW/TABdEESXsIDcLRS3j2G3SgTYkm/Wi8R/j2RjqJNKDs9jn
-X-Developer-Key: i=anhnh.4work@gmail.com; a=ed25519;
- pk=9NJ/0SKqaFZmt1/I5XY11TZSNY2ys6RWB3gvqzrLHmI=
-X-Endpoint-Received: by B4 Relay for anhnh.4work@gmail.com/20261127 with auth_id=1662
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1796182924; l=1770;
+ i=zzjas98@gmail.com; s=20261126; h=from:subject:message-id;
+ bh=uOHoe6Gztcf900UsUGm+xbVSY229t+GJoZDN3ozOiIk=;
+ b=dcYg53Zias9RHCCPDuk4EC5oy8rtASaldeZUEdVAERZP/A4JQMTuhzH7mgrjKlQbzT1nh2XWs
+ 0IO8CKz59CfB/1hJpkiik67Ig5rDw+Yq30bQuFB3HcJkQ1e1fAXRpz+
+X-Developer-Key: i=zzjas98@gmail.com; a=ed25519;
+ pk=JH1SXIjc6vLfCjl6NzH9q8FTNJnOj4FyHWYhz1uELOE=
+X-Endpoint-Received: by B4 Relay for zzjas98@gmail.com/20261126 with auth_id=1645
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-backend_show() prints nbd->backend into the sysfs buffer with
-sprintf(). The string is the NBD_ATTR_BACKEND_IDENTIFIER attribute
-that nbd_genl_connect() stores with nla_strdup(), and the netlink
-policy for that attribute is NLA_STRING without a maximum length, so
-it can be much longer than a page. The sysfs buffer is only PAGE_SIZE
-bytes. If a device was connected with an identifier longer than
-PAGE_SIZE - 2 bytes, reading /sys/block/nbdX/backend writes past the
-end of the buffer.
+backend_show() prints nbd->backend into the sysfs buffer with an
+unbounded sprintf(). The string is a copy of the
+NBD_ATTR_BACKEND_IDENTIFIER netlink attribute made by nla_strdup() in
+nbd_genl_connect(), and the attribute policy is a plain NLA_STRING
+without a length limit. With an identifier longer than PAGE_SIZE - 2
+bytes, each time sysfs formats /sys/block/nbdX/backend by calling
+backend_show(), it writes past the end of the PAGE_SIZE buffer that
+sysfs passes to the show callback.
 
-Use sysfs_emit(), which limits the output to PAGE_SIZE. An identifier
-that does not fit is truncated when shown.
+Use sysfs_emit(), which bounds the output to PAGE_SIZE.
 
-Found by an automated code-checking tool. Reproduced with KASAN, which
-reports a slab-out-of-bounds write in backend_show() when the attribute
-of a device connected with a 7999-byte identifier is read. With this
-change the report is gone and the read returns 4095 bytes.
+Found by a static analysis tool.
+
+The fix and this changelog were drafted with AI assistance (Claude Code,
+with a second review by OpenAI Codex), then reviewed by the submitter.
 
 Fixes: 6497ef8df568 ("nbd: provide a way for userspace processes to identify device backends")
-Signed-off-by: Anh Nguyen Hoang <anhnh.4work@gmail.com>
+Signed-off-by: Zijie Zhao <zzjas98@gmail.com>
 ---
-The NBD_ATTR_BACKEND_IDENTIFIER policy is left without a length limit, so
-long identifiers are still accepted at connect time and only the sysfs
-output is truncated. A .len in nbd_attr_policy could be added separately
-if rejecting long identifiers at connect time is preferred.
-
-Runtime test: QEMU, x86_64 defconfig + KASAN + BLK_DEV_NBD, on 348d25516523.
-A 7999-byte identifier gives a KASAN slab-out-of-bounds report on read
-before the patch, none after; a 12-byte one reads back unchanged in both.
-
 Testing:
 - Compile-tested on x86_64 (allmodconfig, W=1): drivers/block/nbd.o; no
   new warnings.
 - checkpatch.pl --strict: no errors or warnings.
-
-This patch was drafted with AI assistance (Claude, claude-fable-5-2).
 ---
  drivers/block/nbd.c | 2 +-
  1 file changed, 1 insertion(+), 1 deletion(-)
@@ -80,9 +68,9 @@ index b2b27f90a7ed..f213ccd69463 100644
 
 ---
 base-commit: 348d25516523c3edfec477d56abde2b2491dbf9d
-change-id: 20261201-kbug-l951-277367bb8632
+change-id: 20261201-kbug-l951-6ff3b7ee1deb
 
 Best regards,
 --  
-Anh Nguyen Hoang <anhnh.4work@gmail.com>
+Zijie Zhao <zzjas98@gmail.com>
 
