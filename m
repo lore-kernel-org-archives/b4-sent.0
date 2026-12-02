@@ -1,344 +1,112 @@
+From: Ahmet Zeren <niko3x@proton.me>
+Date: Thu, 03 Dec 2026 01:23:53 +0300
+Subject: [PATCH wireless-next] wifi: mac80211: reject invalid VHT rate
+ combinations in radiotap
+MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-From: Mizuno Miotsuki <founder@crepuse.com>
-To: dmitry.torokhov@gmail.com
-Cc: krzk+dt@kernel.org, linux-input@vger.kernel.org, 
- linux-kernel@vger.kernel.org, icenowy@aosc.io, conor+dt@kernel.org, 
- robh@kernel.org, devicetree@vger.kernel.org
-Subject: [PATCH v5 RESEND 3/3] Input: add Nsiway NS2009 resistive
- touchscreen  driver
-Date: Wed, 02 Dec 2026 21:45:21 GMT
-Message-ID: <179624792144.94024.9548528515524512270.ns2009-v5-resend-3@crepuse.com>
-In-Reply-To: <179624792144.94024.11185562601429753102.ns2009-v5-resend-0@crepuse.com>
-References: <179624792144.94024.11185562601429753102.ns2009-v5-resend-0@crepuse.com>
-X-Mailer: b4 0.16.0
-MIME-Version: 1.0
-X-Developer-Signature: v=1; a=openpgp-sha256; l=9878; i=founder@crepuse.com;
- s=20261012; h=from:subject:message-id;
- bh=TDCTyGDEUKd8X8csU6CJK+bDq8VurdV+ZeVGdvYWx+w=;
- b=owGbwMvMwCUmds2G2fVJ/hLG02pJDNkCk4Vi3lj3p5S+dWn6csLkh91Xtydm0xNcnxipCmwKm
- jdFp/pjx0QWBjEuBksxRZbZouzlh5pXXJs7ockOZg4rE8gQaZEGBiBgYeDLTcwrNdIx0jPVNtQz
- NNIx0DFm4OIUgKmeLMPwP+TvXv0JVrHTmnxUo/LVdz1v+WRUn1c64Uz2zuZjnv/dHBkZdjRdmdv
- rarOqy//fEckJ078ck2ZV6il+fG+GbHLStB1RrAA=
-X-Developer-Key: i=founder@crepuse.com; a=openpgp;
- fpr=9B150777C283A8D69D90823E16D63C0345E46FA4
-X-Endpoint-Received: by B4 Relay for founder@crepuse.com/20261012 with auth_id=1166
+Message-Id: <20261203-mac80211-vht-valid-v1-1-2309496c48a2@proton.me>
+X-B4-Tracking: v=1; b=H4sIAAAAAAAC/yWMQQ6CMBAAv0L27CZtRUS/YjyUspU1WEm3FhLC3
+ 6l6nExmVhCKTALXaoVImYXfoYA+VOAGGx6E3BcGo0yjjTriy7pWGa0xDwmzHbnHc03q1NSdby8
+ eSjhF8rz8pjeYOdJIIhhoSXD/a/l0T3LpO4Zt2wFVVDBfhQAAAA==
+X-Change-ID: 20261203-mac80211-vht-valid-74e0564bf89f
+To: Johannes Berg <johannes@sipsolutions.net>
+Cc: linux-wireless@vger.kernel.org, Luka Gejak <luka.gejak@linux.dev>, 
+ Ahmet Zeren <niko3x@proton.me>
+X-Mailer: b4 0.15.2
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1796250235; l=3612;
+ i=niko3x@proton.me; s=20261119; h=from:subject:message-id;
+ bh=IR1f45Nz2PGA1HJHq7aSvW9LwPZRyD2ecvo8o6U0Sc8=;
+ b=Nf3h/3yu0bne6U5yXwyFp4If+SUiiza+oV6i3WwU0x9U+Fz4YqOMLDrvgL4hqr0JxxMS0jrEe
+ Th/chXvlODUBK9lLiri+1smPazP4q1etCUrRnQ+2jRETIgYhDNoWeNB
+X-Developer-Key: i=niko3x@proton.me; a=ed25519;
+ pk=J4zNm2pudzQ/wF+pQ8xO+wW6jpcNa9EJ2C1g4DUAjhM=
+X-Endpoint-Received: by B4 Relay for niko3x@proton.me/20261119 with auth_id=1575
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-From: Mizuno Miotsuki <founder@crepuse.com>
+ieee80211_parse_tx_radiotap() checks a radiotap VHT rate only against
+the TX MCS map, which doesn't depend on the bandwidth. Some MCS, NSS and
+bandwidth combinations are not valid in 802.11ac, e.g. MCS 9 with one
+stream at 20 MHz, but they are still passed to the driver as the rate
+of the injected frame.
 
-Add a polling driver for the NS2009 four-wire resistive touchscreen
-controller, derived from Icenowy Zheng's original implementation.
+Check the combination as well, so that such frames are handled like
+other frames with an unsupported radiotap rate. The invalid combinations
+are the ones minstrel_get_valid_vht_rates() excludes, plus MCS 9 with
+three streams at 160 MHz.
 
-Read 12-bit X, Y and Z1 samples every 30 ms. Validate the two-byte response
-and its zero padding, discard incomplete samples and release contact on
-read errors. Report touch state on every valid sample so input-core state
-resets cannot strand a held contact. Apply common touchscreen transforms
-and a configurable raw Z1 contact threshold.
+Tested with mac80211_hwsim at 20, 40 and 80 MHz: frames with an invalid
+combination are no longer sent at the requested rate (hwsim sent them at
+6 Mbit/s), the others still are.
 
-Acquire VDD and an optional external VREF. Enable supplies when input is
-opened and disable them after polling stops. Preserve an outstanding
-reference if disable fails so reopening cannot accumulate references;
-retry cleanup after input unregisters.
-
-Touch reporting and input lifecycle tests passed on an UNIHIKER M10 V1.2
-using the real shared vcc_io regulator. Tests used a registration-name-only
-validation module and a temporary live-DT supply property. The shared rail
-remained always-on; no electrical power switching is claimed.
-
-Signed-off-by: Mizuno Miotsuki <founder@crepuse.com>
+Reported-by: Luka Gejak <luka.gejak@linux.dev>
+Closes: https://lore.kernel.org/linux-wireless/179610495595.388673.1196096326230618192.rtw88-v3-reply-1@linux.dev/
+Signed-off-by: Ahmet Zeren <niko3x@proton.me>
 ---
- MAINTAINERS                        |   1 +
- drivers/input/touchscreen/Kconfig  |  10 ++
- drivers/input/touchscreen/Makefile |   1 +
- drivers/input/touchscreen/ns2009.c | 230 +++++++++++++++++++++++++++++++++++++
- 4 files changed, 242 insertions(+)
+Luka noticed this while reviewing rtw88 injection patches, which now
+program the radiotap rate of injected frames as a fixed rate, and asked
+for 160 MHz to be covered too:
+https://lore.kernel.org/linux-wireless/179614018753.510251.8580890911440773532.rtw88-v3-patch-1-followup@linux.dev/
 
-diff --git a/MAINTAINERS b/MAINTAINERS
-index 696f2badc49c..e282c02ec13f 100644
---- a/MAINTAINERS
-+++ b/MAINTAINERS
-@@ -19472,6 +19472,7 @@ M:	Mizuno Miotsuki <founder@crepuse.com>
- L:	linux-input@vger.kernel.org
- S:	Maintained
- F:	Documentation/devicetree/bindings/input/touchscreen/nsiway,ns2009.yaml
-+F:	drivers/input/touchscreen/ns2009.c
+The list of invalid combinations also matches the VHT validity table in
+Wireshark's radiotap dissector. A VHT field without a known bandwidth is
+checked as 20 MHz, the width the parser already gives it. The hwsim test used a 7.3.4 mac80211
+with this check added; 160 MHz could not be tested there, as hwsim's
+only 160 MHz range needs DFS, which blocks injection.
+
+AI tool use (Documentation/process/generated-content.rst): the patch was
+written with help from Claude Code (Claude Opus 5.5). It was asked to
+fix the issue Luka reported, check the invalid combinations against
+minstrel and the 802.11ac tables, and test it with mac80211_hwsim. I
+have reviewed and tested the change and take responsibility for it.
+---
+ net/mac80211/tx.c | 20 +++++++++++++++++++-
+ 1 file changed, 19 insertions(+), 1 deletion(-)
+
+diff --git a/net/mac80211/tx.c b/net/mac80211/tx.c
+index cb9ecac25a9..a4eb43d430a 100644
+--- a/net/mac80211/tx.c
++++ b/net/mac80211/tx.c
+@@ -2196,6 +2196,23 @@ ieee80211_vht_tx_rate_supported(const struct ieee80211_sta_vht_cap *vht_cap,
+ 	}
+ }
  
- NTB AMD DRIVER
- M:	Basavaraj Natikar <Basavaraj.Natikar@amd.com>
-diff --git a/drivers/input/touchscreen/Kconfig b/drivers/input/touchscreen/Kconfig
-index 9b9ae8ac3f7f..d4cdf1a7e057 100644
---- a/drivers/input/touchscreen/Kconfig
-+++ b/drivers/input/touchscreen/Kconfig
-@@ -691,6 +691,16 @@ config TOUCHSCREEN_MTOUCH
- 	  To compile this driver as a module, choose M here: the
- 	  module will be called mtouch.
- 
-+config TOUCHSCREEN_NS2009
-+	tristate "Nsiway NS2009 touchscreen controller"
-+	depends on I2C
-+	help
-+	  Say Y here if you have a resistive touchscreen using the Nsiway
-+	  NS2009 controller connected over I2C.
-+
-+	  To compile this driver as a module, choose M here: the module will be
-+	  called ns2009.
-+
- config TOUCHSCREEN_NOVATEK_NVT_TS
- 	tristate "Novatek NT11205 touchscreen support"
- 	depends on I2C
-diff --git a/drivers/input/touchscreen/Makefile b/drivers/input/touchscreen/Makefile
-index bfd9de83389d..c5fc2062d7cf 100644
---- a/drivers/input/touchscreen/Makefile
-+++ b/drivers/input/touchscreen/Makefile
-@@ -68,6 +68,7 @@ obj-$(CONFIG_TOUCHSCREEN_MIGOR)		+= migor_ts.o
- obj-$(CONFIG_TOUCHSCREEN_MMS114)	+= mms114.o
- obj-$(CONFIG_TOUCHSCREEN_MSG2638)	+= msg2638.o
- obj-$(CONFIG_TOUCHSCREEN_MTOUCH)	+= mtouch.o
-+obj-$(CONFIG_TOUCHSCREEN_NS2009)	+= ns2009.o
- obj-$(CONFIG_TOUCHSCREEN_NOVATEK_NVT_TS)	+= novatek-nvt-ts.o
- obj-$(CONFIG_TOUCHSCREEN_HP600)		+= hp680_ts_input.o
- obj-$(CONFIG_TOUCHSCREEN_HP7XX)		+= jornada720_ts.o
-diff --git a/drivers/input/touchscreen/ns2009.c b/drivers/input/touchscreen/ns2009.c
-new file mode 100644
-index 000000000000..9d9af1dc9542
---- /dev/null
-+++ b/drivers/input/touchscreen/ns2009.c
-@@ -0,0 +1,230 @@
-+// SPDX-License-Identifier: GPL-2.0-or-later
 +/*
-+ * Nsiway NS2009 resistive touchscreen controller
-+ *
-+ * Copyright (C) 2017 Icenowy Zheng <icenowy@aosc.xyz>
-+ * Portions derived from silead.c:
-+ * Copyright (C) 2014-2015 Intel Corporation
++ * Some VHT MCS, NSS and bandwidth combinations are not valid, as Ndbps / Nes
++ * is not an integer for them, see also minstrel_get_valid_vht_rates()
 + */
-+
-+#include <linux/i2c.h>
-+#include <linux/input.h>
-+#include <linux/input/touchscreen.h>
-+#include <linux/module.h>
-+#include <linux/property.h>
-+#include <linux/regulator/consumer.h>
-+
-+#define NS2009_POLL_INTERVAL_MS		30
-+#define NS2009_MAX_12BIT		0xfff
-+
-+#define NS2009_READ_X_LOW_POWER_12BIT	0xc0
-+#define NS2009_READ_Y_LOW_POWER_12BIT	0xd0
-+#define NS2009_READ_Z1_LOW_POWER_12BIT	0xe0
-+
-+/* Historical driver default; boards may override via firmware properties. */
-+#define NS2009_DEFAULT_PEN_DOWN_Z1	80
-+
-+struct ns2009_data {
-+	struct i2c_client *client;
-+	struct touchscreen_properties prop;
-+	struct regulator_bulk_data supplies[2];
-+	unsigned int num_supplies;
-+	bool supplies_enabled;
-+	u16 pen_down_z1;
-+};
-+
-+static int ns2009_read_data(struct ns2009_data *data, u8 command, u16 *value)
++static bool ieee80211_vht_mcs_valid(u16 rate_flags, u8 mcs, u8 nss)
 +{
-+	u8 raw[2];
-+	int error;
++	if (rate_flags & IEEE80211_TX_RC_160_MHZ_WIDTH)
++		return !(mcs == 9 && nss == 3);
++	if (rate_flags & IEEE80211_TX_RC_80_MHZ_WIDTH)
++		return !(mcs == 6 && (nss == 3 || nss == 7)) &&
++		       !(mcs == 9 && nss == 6);
++	if (rate_flags & IEEE80211_TX_RC_40_MHZ_WIDTH)
++		return true;
 +
-+	error = i2c_smbus_read_i2c_block_data(data->client, command,
-+					      sizeof(raw), raw);
-+	if (error < 0)
-+		return error;
-+	if (error != sizeof(raw))
-+		return -EIO;
-+	/* The 12-bit result is left-aligned; the remaining bits must be zero. */
-+	if (raw[1] & 0x0f) {
-+		dev_err_ratelimited(&data->client->dev,
-+				    "invalid sample for command %#02x: %02x %02x\n",
-+				    command, raw[0], raw[1]);
-+		return -EIO;
-+	}
-+
-+	*value = (raw[0] << 4) | (raw[1] >> 4);
-+	return 0;
++	return mcs != 9 || nss == 3 || nss == 6;
 +}
 +
-+static void ns2009_poll(struct input_dev *input)
-+{
-+	struct ns2009_data *data = input_get_drvdata(input);
-+	u16 x, y, z1;
-+	int error;
-+
-+	error = ns2009_read_data(data, NS2009_READ_Z1_LOW_POWER_12BIT, &z1);
-+	if (error)
-+		goto read_error;
-+
-+	if (z1 < data->pen_down_z1)
-+		goto release;
-+
-+	error = ns2009_read_data(data, NS2009_READ_X_LOW_POWER_12BIT, &x);
-+	if (error)
-+		goto read_error;
-+
-+	error = ns2009_read_data(data, NS2009_READ_Y_LOW_POWER_12BIT, &y);
-+	if (error)
-+		goto read_error;
-+
-+	/* The input core filters repeats and may independently clear key state. */
-+	input_report_key(input, BTN_TOUCH, 1);
-+	touchscreen_report_pos(input, &data->prop, x, y, false);
-+	input_sync(input);
-+	return;
-+
-+read_error:
-+	dev_err_ratelimited(&data->client->dev,
-+			    "failed to poll touch data: %d\n", error);
-+	/* An unreadable sample must not leave an active touch stuck down. */
-+release:
-+	input_report_key(input, BTN_TOUCH, 0);
-+	input_sync(input);
-+}
-+
-+static void ns2009_power_off(void *arg)
-+{
-+	struct ns2009_data *data = arg;
-+	int error;
-+
-+	if (!data->supplies_enabled)
-+		return;
-+
-+	error = regulator_bulk_disable(data->num_supplies, data->supplies);
-+	if (error)
-+		dev_err(&data->client->dev, "failed to disable supplies: %d\n",
-+			error);
-+	else
-+		data->supplies_enabled = false;
-+}
-+
-+static int ns2009_open(struct input_dev *input)
-+{
-+	struct ns2009_data *data = input_get_drvdata(input);
-+	int error;
-+
-+	if (data->supplies_enabled)
-+		return 0;
-+
-+	error = regulator_bulk_enable(data->num_supplies, data->supplies);
-+	if (!error)
-+		data->supplies_enabled = true;
-+	return error;
-+}
-+
-+static void ns2009_close(struct input_dev *input)
-+{
-+	ns2009_power_off(input_get_drvdata(input));
-+}
-+
-+static int ns2009_probe(struct i2c_client *client)
-+{
-+	struct device *dev = &client->dev;
-+	struct ns2009_data *data;
-+	struct input_dev *input;
-+	u32 value;
-+	int error;
-+
-+	if (!i2c_check_functionality(client->adapter,
-+				     I2C_FUNC_SMBUS_READ_I2C_BLOCK))
-+		return dev_err_probe(dev, -EOPNOTSUPP,
-+				     "required SMBus block read is unavailable\n");
-+
-+	data = devm_kzalloc(dev, sizeof(*data), GFP_KERNEL);
-+	if (!data)
-+		return -ENOMEM;
-+
-+	data->client = client;
-+	data->supplies[0].supply = "vdd";
-+	data->num_supplies = 1;
-+	if (device_property_present(dev, "vref-supply")) {
-+		data->supplies[1].supply = "vref";
-+		data->num_supplies++;
-+	}
-+
-+	error = devm_regulator_bulk_get(dev, data->num_supplies, data->supplies);
-+	if (error)
-+		return dev_err_probe(dev, error, "failed to get supplies\n");
-+
-+	error = devm_add_action_or_reset(dev, ns2009_power_off, data);
-+	if (error)
-+		return error;
-+
-+	input = devm_input_allocate_device(dev);
-+	if (!input)
-+		return -ENOMEM;
-+	data->pen_down_z1 = NS2009_DEFAULT_PEN_DOWN_Z1;
-+	if (device_property_present(dev, "touchscreen-min-pressure")) {
-+		error = device_property_read_u32(dev, "touchscreen-min-pressure",
-+						 &value);
-+		if (error)
-+			return dev_err_probe(dev, error,
-+					     "failed to read touchscreen-min-pressure\n");
-+		if (!value || value > NS2009_MAX_12BIT)
-+			return dev_err_probe(dev, -EINVAL,
-+					     "touchscreen-min-pressure must be 1..4095\n");
-+		data->pen_down_z1 = value;
-+	}
-+	input_set_drvdata(input, data);
-+
-+	input->name = "ns2009_ts";
-+	input->phys = "input/ts";
-+	input->open = ns2009_open;
-+	input->close = ns2009_close;
-+	input->id.bustype = BUS_I2C;
-+
-+	__set_bit(INPUT_PROP_DIRECT, input->propbit);
-+	input_set_capability(input, EV_KEY, BTN_TOUCH);
-+	input_set_abs_params(input, ABS_X, 0, NS2009_MAX_12BIT, 32, 0);
-+	input_set_abs_params(input, ABS_Y, 0, NS2009_MAX_12BIT, 16, 0);
-+	touchscreen_parse_properties(input, false, &data->prop);
-+
-+	error = input_setup_polling(input, ns2009_poll);
-+	if (error)
-+		return dev_err_probe(dev, error, "failed to set up polling\n");
-+
-+	input_set_poll_interval(input, NS2009_POLL_INTERVAL_MS);
-+
-+	error = input_register_device(input);
-+	if (error)
-+		return dev_err_probe(dev, error,
-+				     "failed to register input device\n");
-+
-+	return 0;
-+}
-+
-+static const struct i2c_device_id ns2009_id[] = {
-+	{ .name = "ns2009" },
-+	{ }
-+};
-+MODULE_DEVICE_TABLE(i2c, ns2009_id);
-+
-+static const struct of_device_id ns2009_of_match[] = {
-+	{ .compatible = "nsiway,ns2009" },
-+	{ }
-+};
-+MODULE_DEVICE_TABLE(of, ns2009_of_match);
-+
-+static struct i2c_driver ns2009_driver = {
-+	.driver = {
-+		.name = "ns2009",
-+		.of_match_table = ns2009_of_match,
-+	},
-+	.probe = ns2009_probe,
-+	.id_table = ns2009_id,
-+};
-+module_i2c_driver(ns2009_driver);
-+
-+MODULE_AUTHOR("Icenowy Zheng <icenowy@aosc.xyz>");
-+MODULE_DESCRIPTION("Nsiway NS2009 resistive touchscreen controller");
-+MODULE_LICENSE("GPL");
+ bool ieee80211_parse_tx_radiotap(struct sk_buff *skb,
+ 				 struct net_device *dev,
+ 				 const struct cfg80211_chan_def *chandef,
+@@ -2403,7 +2420,8 @@ bool ieee80211_parse_tx_radiotap(struct sk_buff *skb,
+ 
+ 			if (sband &&
+ 			    ieee80211_vht_tx_rate_supported(&sband->vht_cap,
+-							    vht_mcs, vht_nss))
++							    vht_mcs, vht_nss) &&
++			    ieee80211_vht_mcs_valid(rate_flags, vht_mcs, vht_nss))
+ 				ieee80211_rate_set_vht(info->control.rates,
+ 						       vht_mcs, vht_nss);
+ 		} else if (sband) {
 
--- 
-2.56.0
+---
+base-commit: 59b2054f5e1d7f845a07df1504977a05a0c34e8a
+change-id: 20261203-mac80211-vht-valid-74e0564bf89f
 
-
-
+Best regards,
+--  
+Ahmet Zeren <niko3x@proton.me>
 
