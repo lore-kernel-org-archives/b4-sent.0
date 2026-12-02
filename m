@@ -1,61 +1,52 @@
-From: Aleksa Paunovic <aleksa.paunovic@htecgroup.com>
-Date: Wed, 02 Dec 2026 16:21:28 +0100
-Subject: [PATCH v5 8/8] riscv: defconfig: Enable MIPS SoCs
+From: Martin Belanger <martin.nvme.dev@gmail.com>
+Subject: [PATCH 7.3.y 0/3] nvme-tcp: consume TLS records without
+ application data on a live queue
+Date: Wed, 02 Dec 2026 10:56:00 -0500
+Message-Id: <20261202-live-stable-7-3-v1-0-a1c81558f118@gmail.com>
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261202-p8700-dts-v5-8-9d8829ef4841@htecgroup.com>
-References: <20261202-p8700-dts-v5-0-9d8829ef4841@htecgroup.com>
-In-Reply-To: <20261202-p8700-dts-v5-0-9d8829ef4841@htecgroup.com>
-To: Rob Herring <robh@kernel.org>, Krzysztof Kozlowski <krzk+dt@kernel.org>, 
- Conor Dooley <conor+dt@kernel.org>, Paul Walmsley <pjw@kernel.org>, 
- Palmer Dabbelt <palmer@dabbelt.com>, Albert Ou <aou@eecs.berkeley.edu>, 
- Alexandre Ghiti <alex@ghiti.fr>, 
- Djordje Todorovic <djordje.todorovic@htecgroup.com>, 
- Anup Patel <anup@brainfault.org>, Thomas Gleixner <tglx@kernel.org>, 
- Radu Rendec <radu@rendec.net>, Inochi Amaoto <inochiama@outlook.com>, 
- Daniel Lezcano <daniel.lezcano@kernel.org>
-Cc: devicetree@vger.kernel.org, linux-kernel@vger.kernel.org, 
- Paul Walmsley <pjw@kernel.org>, Palmer Dabbelt <palmer@dabbelt.com>, 
- Conor Dooley <conor@kernel.org>, linux-riscv@lists.infradead.org, 
- Vladimir Kondratiev <vladimir.kondratiev@mobileye.com>, 
- Paul Walmsley <paul.walmsley@sifive.com>, 
- Palmer Dabbelt <palmer@sifive.com>, 
- Chao-Ying Fu <chao-ying.fu@globalfoundries.com>, 
- Aleksa Paunovic <aleksa.paunovic@htecgroup.com>, 
- Conor Dooley <conor.dooley@microchip.com>
-X-Mailer: b4 0.14.2
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1796224891; l=702;
- i=aleksa.paunovic@htecgroup.com; s=20250806; h=from:subject:message-id;
- bh=466tDeyPbrAH0ZZbXJHUmWZAi2oQm3IXvaEsJZHNtNU=;
- b=vBA7uuAU32zrpiWEEzEL9s+W4QUBxND/a11MZnvlP/q1JFQsOwzNzIuz7+WoyNIFxgz5QDx5k
- ONimGJbIZWmA11ydPrPMD8PwAcLhYQ78hLrkN1JS5f3ymjzHmcjAkLp
-X-Developer-Key: i=aleksa.paunovic@htecgroup.com; a=ed25519;
- pk=Dn4KMnDdgyhlXJNspQQrlHJ04i7/irG29p2H27Avd+8=
-X-Endpoint-Received: by B4 Relay for aleksa.paunovic@htecgroup.com/20250806 with auth_id=476
+X-B4-Tracking: v=1; b=H4sIAAAAAAAC/yWM0QqCQBBFf0XucyPuLmj1K9HDaLM1IRo7JoX47
+ 635cuFcOGeBSVIxnIsFSWY1HYcM7lCge/BwF9JbZvjK1y4P9ToL2cRtL9RQIMfsjtUp+hgY2Xo
+ lifr5Fy9oylB+cd1ve7dP6aathnX9AXDTQ4h6AAAA
+X-Change-ID: 20261202-live-stable-7-3-1aa1809f2f3a
+To: stable@vger.kernel.org
+Cc: kbusch@kernel.org, sagi@grimberg.me, hch@lst.de, 
+ martin.nvme.dev@gmail.com, hare@kernel.org, linux-nvme@lists.infradead.org, 
+ axboe@kernel.dk
+X-Mailer: b4 0.16.0
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1796227010; l=976;
+ i=martin.nvme.dev@gmail.com; s=20261014; h=from:subject:message-id;
+ bh=6UrYv+Cuo6Q+WKiAWSJETa4r8l9av7rHSyIgWq3Ngts=;
+ b=zcFRolJD86Pvp471jmLeogQU2tZU5vfWZYjuAU/TQ9x6+u2CGIrIecH97bWpoh51njLyHpdjk
+ cn0AnzI1qBPCFMIBQmnD09qFL03jkg4PzNwouXan+9AUwFYufIkNNyt
+X-Developer-Key: i=martin.nvme.dev@gmail.com; a=ed25519;
+ pk=4K+XXetGK35w2LzRRddd/bbHawZU222BN+YZRuSpN+k=
+X-Endpoint-Received: by B4 Relay for martin.nvme.dev@gmail.com/20261014 with auth_id=1176
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-Build the MIPS P8700 Boston dtb by default.
+Backport of the three patches that failed to apply to 7.3-stable
+(FAILED mails of 2026-12-02). Patch 1 had a context conflict next to
+nvme_tcp_cpu_queues. Patches 2 and 3 then apply cleanly.
 
-Acked-by: Conor Dooley <conor.dooley@microchip.com>
-Signed-off-by: Aleksa Paunovic <aleksa.paunovic@htecgroup.com>
+Tested on v7.3.7 with records injected on a live TLS queue:
+NewSessionTickets, close_notify and a warning alert no longer start
+error recovery, and the data read back matches. A fatal alert and a
+KeyUpdate still start error recovery, as upstream.
+
 ---
- arch/riscv/configs/defconfig | 1 +
- 1 file changed, 1 insertion(+)
+Martin Belanger (3):
+      nvme-tcp: use an aligned buffer for the TLS record type
+      nvme-tcp: move the TLS record read loop into a helper
+      nvme-tcp: consume TLS records without application data
 
-diff --git a/arch/riscv/configs/defconfig b/arch/riscv/configs/defconfig
-index 04ae305d5511bb0760247f50d4b69b1e3a00527b..1b0b5346603934058d8348ddb3aa9d7616af999c 100644
---- a/arch/riscv/configs/defconfig
-+++ b/arch/riscv/configs/defconfig
-@@ -26,6 +26,7 @@ CONFIG_ARCH_ANDES=y
- CONFIG_ARCH_ANLOGIC=y
- CONFIG_ARCH_ESWIN=y
- CONFIG_ARCH_MICROCHIP=y
-+CONFIG_ARCH_MIPS=y
- CONFIG_ARCH_SIFIVE=y
- CONFIG_ARCH_SOPHGO=y
- CONFIG_ARCH_SPACEMIT=y
+ drivers/nvme/host/tcp.c | 170 ++++++++++++++++++++++++++++++++++++++----------
+ 1 file changed, 136 insertions(+), 34 deletions(-)
+---
+base-commit: c75c928bb4af01748aa107d9fb254e7ac79c49a9
+change-id: 20261202-live-stable-7-3-1aa1809f2f3a
 
--- 
-2.43.0
+Best regards,
+--  
+Martin Belanger <martin.nvme.dev@gmail.com>
 
