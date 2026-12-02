@@ -5,71 +5,52 @@ To: dmitry.torokhov@gmail.com
 Cc: krzk+dt@kernel.org, linux-input@vger.kernel.org, 
  linux-kernel@vger.kernel.org, icenowy@aosc.io, conor+dt@kernel.org, 
  robh@kernel.org, devicetree@vger.kernel.org
-Subject: [PATCH v5 RESEND 0/3] Add Nsiway NS2009 resistive touchscreen
- support
+Subject: [PATCH v5 RESEND 1/3] dt-bindings: vendor-prefixes: add Nsiway
 Date: Wed, 02 Dec 2026 21:45:21 GMT
-Message-ID: <179624792144.94024.11185562601429753102.ns2009-v5-resend-0@crepuse.com>
+Message-ID: <179624792144.94024.17930611568450859724.ns2009-v5-resend-1@crepuse.com>
+In-Reply-To: <179624792144.94024.11185562601429753102.ns2009-v5-resend-0@crepuse.com>
+References: <179624792144.94024.11185562601429753102.ns2009-v5-resend-0@crepuse.com>
 X-Mailer: b4 0.16.0
 MIME-Version: 1.0
-X-Developer-Signature: v=1; a=openpgp-sha256; l=2126; i=founder@crepuse.com;
+X-Developer-Signature: v=1; a=openpgp-sha256; l=918; i=founder@crepuse.com;
  s=20261012; h=from:subject:message-id;
- bh=ivea5+cjpRT5P6CESkNzubxokJLNLiDBgIhZfOpgs0o=;
- b=owGbwMvMwCUmds2G2fVJ/hLG02pJDNkCkwW3HbtY9HzBRvWSJoXdn1NXOixru/9V+//iWwUPD
- hjk3rVK75jIwiDGxWAppsgyW5S9/FDzimtzJzTZwcxhZQIZIi3SwAAELAx8uYl5pUY6Rnqm2oZ6
- hkY6BjrGDFycAjDVr94wMjz0/fBiwW4JA0nHjujeE8JTX2f+eKMbxMkxfVfB5o2ayfkM/8PldCf
- 2XVuuUyZ07Vvi2/OfL50Ty98gsPSc1dPrHLXRxSwA
+ bh=WXZF/+u+SPxCj0mvhT/nD0fF7Smil0RflWNMJKJzf6A=;
+ b=owGbwMvMwCUmds2G2fVJ/hLG02pJDNkCkwUVNoVufHSLmdd0yw/fdQJL09zPi1s/ztntpF370
+ 95D+8WWjoksDGJcDJZiiiyzRdnLDzWvuDZ3QpMdzBxWJpAh0iINDEDAwsCXm5hXaqRjpGeqbahn
+ aKRjoGPMwMUpAFOd5cXwm7VvqWX6rqW3v016e2O5+aPpXLsO83A8ml89J23F7T0reqwYGZa0smn
+ xL/E0+CORzKz+8dsWYWbvEq7PEkWLfa8uW6V7kRcA
 X-Developer-Key: i=founder@crepuse.com; a=openpgp;
  fpr=9B150777C283A8D69D90823E16D63C0345E46FA4
 X-Endpoint-Received: by B4 Relay for founder@crepuse.com/20261012 with auth_id=1166
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-Add the Nsiway vendor prefix, hardware binding and standalone polling
-input driver for the NS2009.
+From: Mizuno Miotsuki <founder@crepuse.com>
 
-Changes since v4:
-- Remove the review-attribution sentence from the binding commit message.
-- Add Conor Dooley's Reviewed-by to the binding. No code changes.
-
-Changes since v3:
-- Require vdd-supply following Conor Dooley's review; keep vref-supply
-  optional, including for the 10-pin package without a VREF pin.
-- Manage declared supplies over the input open/close lifecycle and retain
-  an outstanding enable reference if disabling fails.
-- Use a named I2C device-ID initializer following the bot review.
-- Preserve Conor's Acked-by on the unchanged vendor-prefix patch.
-
-Tested on UNIHIKER M10 V1.2 with the real vcc_io regulator: touch, release,
-dragging, open/close and inhibit/uninhibit passed. Tests used a validation
-module and a temporary live-DT supply property; the final DTB has not been
-booted. s2idle resume passed; deep wake remains unresolved.
-
-TSC2007 reuse was investigated, but polling and raw-contact handling still
-need separate policy and TI hardware regression coverage is outstanding.
-
-The board DTS is a separate Rockchip series depending on this binding and
-the previously submitted common I2C2 enablement.
+Nsiway manufactures the NS2009 I2C resistive touchscreen controller.
+Add its vendor prefix for the touchscreen binding.
 
 Signed-off-by: Mizuno Miotsuki <founder@crepuse.com>
+Acked-by: Conor Dooley <conor.dooley@microchip.com>
 ---
-Mizuno Miotsuki (3):
-      dt-bindings: vendor-prefixes: add Nsiway
-      dt-bindings: input: touchscreen: add Nsiway NS2009
-      Input: add Nsiway NS2009 resistive touchscreen driver
+ Documentation/devicetree/bindings/vendor-prefixes.yaml | 2 ++
+ 1 file changed, 2 insertions(+)
 
- .../bindings/input/touchscreen/nsiway,ns2009.yaml  |  79 +++++++
- .../devicetree/bindings/vendor-prefixes.yaml       |   2 +
- MAINTAINERS                                        |   7 +
- drivers/input/touchscreen/Kconfig                  |  10 +
- drivers/input/touchscreen/Makefile                 |   1 +
- drivers/input/touchscreen/ns2009.c                 | 230 +++++++++++++++++++++
- 6 files changed, 329 insertions(+)
----
-base-commit: 24a19b953e2a3d0ea5a8c4951a0ab8f32720c907
-change-id: 20261013-review-self-ns2009-v4-20261013-693ff98b425f
+diff --git a/Documentation/devicetree/bindings/vendor-prefixes.yaml b/Documentation/devicetree/bindings/vendor-prefixes.yaml
+index ba2002969373..a180012054c9 100644
+--- a/Documentation/devicetree/bindings/vendor-prefixes.yaml
++++ b/Documentation/devicetree/bindings/vendor-prefixes.yaml
+@@ -1214,6 +1214,8 @@ patternProperties:
+     description: Novatek
+   "^novtech,.*":
+     description: NovTech, Inc.
++  "^nsiway,.*":
++    description: Shenzhen Nsiway Technology Co., Ltd.
+   "^nuclei,.*":
+     description: Nuclei System Technology
+   "^numonyx,.*":
 
-Best regards,
---  
-Mizuno Miotsuki <founder@crepuse.com>
+-- 
+2.56.0
 
 
 
