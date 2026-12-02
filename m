@@ -1,130 +1,91 @@
 From: Anh Nguyen Hoang <anhnh.4work@gmail.com>
-Date: Wed, 02 Dec 2026 09:58:58 -0600
-Subject: [PATCH] perf trace: Fix heap overflow when -e expands a syscall
- alias
+Date: Wed, 02 Dec 2026 10:01:56 -0600
+Subject: [PATCH] smb: client: fix shift of SID authority[0] in
+ sid_to_key_str()
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261202-kbug-l947-v1-1-9c324b56cea5@gmail.com>
-X-B4-Tracking: v=1; b=H4sIAEFAEGsC/6tWKk4tykwtVrJSqFYqSi3LLM7MzwNyDHUUlJIzE
- vPSU3UzU4B8JSMDIzNDIKGbnVSarptjaWKum2JpZmqWZJFkYpKcrARUX1CUmpZZATYrOhbCLy5
- NykpNLgEZoFRbCwCywpgIbQAAAA==
-X-Change-ID: 20261202-kbug-l947-d9656b8b44cc
-To: Arnaldo Carvalho de Melo <acme@kernel.org>, 
- Namhyung Kim <namhyung@kernel.org>
-Cc: Peter Zijlstra <peterz@infradead.org>, Ingo Molnar <mingo@redhat.com>, 
- Mark Rutland <mark.rutland@arm.com>, 
- Alexander Shishkin <alexander.shishkin@linux.intel.com>, 
- Jiri Olsa <jolsa@kernel.org>, Ian Rogers <irogers@google.com>, 
- Adrian Hunter <adrian.hunter@intel.com>, 
- James Clark <james.clark@linaro.org>, linux-perf-users@vger.kernel.org, 
- linux-kernel@vger.kernel.org, Anh Nguyen Hoang <anhnh.4work@gmail.com>
+Message-Id: <20261202-kbug-l990-v1-1-0f894e0f1d77@gmail.com>
+X-B4-Tracking: v=1; b=H4sIAPNAEGsC/6tWKk4tykwtVrJSqFYqSi3LLM7MzwNyDHUUlJIzE
+ vPSU3UzU4B8JSMDIzNDIKGbnVSarptjaWmga26cbJBsYmlqmpSapgRUX1CUmpZZATYrOhbCLy5
+ NykpNLgEZoFRbCwA0qnfvbQAAAA==
+X-Change-ID: 20261202-kbug-l990-73c0c4955bef
+To: Paulo Alcantara <pc@manguebit.org>, Namjae Jeon <linkinjeon@kernel.org>
+Cc: Ronnie Sahlberg <ronniesahlberg@gmail.com>, 
+ Shyam Prasad N <sprasad@microsoft.com>, Tom Talpey <tom@talpey.com>, 
+ Bharath SM <bharathsm@microsoft.com>, Jeff Layton <jlayton@kernel.org>, 
+ Steve French <smfrench@gmail.com>, Pavel Shilovsky <piastry@etersoft.ru>, 
+ linux-cifs@vger.kernel.org, samba-technical@lists.samba.org, 
+ Anh Nguyen Hoang <anhnh.4work@gmail.com>
 X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1796227138; l=3736;
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1796227315; l=2649;
  i=anhnh.4work@gmail.com; s=20261127; h=from:subject:message-id;
- bh=nG/s400s5BBHOS2NRLmDhz7DyaZL4VY+Hsx13dKFWy4=;
- b=me9y3XTDfxDoexLN88jA3tiyDmtn1miinEy7iELFSTjCKcUrKrCvP/XmVZYf6P6f1nJhFxZHx
- wRMaughVT2tDay5cbmpTOlHTpUTbziSNBy8P/H8n7AnTrNv9a7GYRm+
+ bh=mcqJLsapCY85sL0/TisKy/s4jFZwZTZB4cDyeeW0e4A=;
+ b=9iV/D1UNIvsYZAGSdOkO1ay7FGc3RLYORka0Xc8CS51PEE1k/J8Ye12OHtsmO2itjaGHmxsjn
+ HCuMO3/49V8B75cju2sCAdYHtZmsdVvr6JdetYznm/fa0Dvx858nPnu
 X-Developer-Key: i=anhnh.4work@gmail.com; a=ed25519;
  pk=9NJ/0SKqaFZmt1/I5XY11TZSNY2ys6RWB3gvqzrLHmI=
 X-Endpoint-Received: by B4 Relay for anhnh.4work@gmail.com/20261127 with auth_id=1662
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-trace__parse_events_option() splits the -e argument into a list of
-syscalls and a list of other events. Both lists are allocated with
-strlen(str) + 1 bytes, which is enough only as long as every name copied
-into them is a piece of the argument.
+sid_to_key_str() builds the description of the cifs.idmap key from a
+SID. The identifier authority is a 48-bit big-endian number held in six
+bytes, and the function assembles it by shifting authority[5]..[1] by 0,
+8, 16, 24 and 32 bits. authority[0] is then shifted by 48 instead of 40,
+which leaves bits 40-47 empty and puts the top byte in bits 48-55.
 
-That stopped being true when the syscall alias lookup was added: a name
-that is not in the syscall table but matches an alias in syscall_fmts[]
-is replaced with the canonical name, which can be longer than what the
-user typed: "pread" becomes "preadv", "umount" becomes "umount2" and
-"fstatat" becomes "newfstatat". The strcpy() and sprintf() calls then
-write past the end of the allocation.
+A SID whose first authority byte is not zero is therefore converted to
+the wrong string, and the idmap upcall is asked to map a SID other than
+the one the server sent.
 
-Short overruns land in the allocator's padding and go unnoticed, so the
-visible effect depends on the length of the argument. On x86_64 with a
-normal perf build:
+The value can also need 14 hex digits, while SID_STRING_BASE_SIZE
+reserves room for "-0x" plus 12. With a revision of two or three digits
+the string no longer fits and sprintf() writes one or two bytes past
+the size requested from kmalloc().
 
-  $ perf trace -e open,close,read,fstatat true
-  double free or corruption (!prev)
-  Aborted
+Shift authority[0] by 40 so that the authority is the 48-bit value the
+comment and the buffer size expect.
 
-With perf built with -fsanitize=address the overflow is reported
-directly, e.g. for "perf trace -e fstatat true":
+Found by a static analysis tool.
 
-  ERROR: AddressSanitizer: heap-buffer-overflow
-  WRITE of size 11 [...] in trace__parse_events_option
-
-Build the lists from the resolved names instead of using a buffer sized
-from the argument: strdup() the first name and asprintf() each further
-one onto the list.
-
-With the change perf trace with the -e list above traces and prints
-the newfstatat() calls, and the sanitizer no longer reports this
-overflow.
-
-Found by an automated code-checking tool.
-
-Fixes: f932184e282f ("perf trace: Consider syscall aliases too")
+Fixes: 193cdd8a2930 ("cifs: fix SID binary to string conversion")
 Signed-off-by: Anh Nguyen Hoang <anhnh.4work@gmail.com>
 ---
-Built with make -C tools/perf on x86_64 (this tree and linux-next
-20261201), default flags and -fsanitize=address; no new warnings.
-Before: ASan reports the overflow for -e fstatat, umount or pread and
-most lists holding them; the default build aborts for some list lengths,
-also as root in a QEMU guest.
-After: no report in this function, no such abort; the guest traces
-newfstatat(), umount2() and preadv().
-Not fixed here: a separate, older overflow in
-trace__validate_ev_qualifier() when a glob is followed by more names,
-e.g. -e 'newfstatat,*stat*'.
+Runtime test: QEMU, x86_64 defconfig + CIFS + KASAN, on cifs-next
+5449fa133d3a, mounting a loopback SMB2.1 server with cifsacl returning a
+SID with revision 255, authority 12:34:56:78:9a:bc, and 0 subauthorities.
+Before the patch: KASAN reports a slab-out-of-bounds write past the
+24-byte allocation and request-key receives "os:S-255-0x12003456789abc".
+After the patch: no KASAN error and request-key receives
+"os:S-255-0x123456789abc".
 
 Testing:
+- Compile-tested on x86_64 (allmodconfig, W=1): fs/smb/client/cifsacl.o;
+  no new warnings.
 - checkpatch.pl --strict: no errors or warnings.
 
 This patch was drafted with AI assistance (Claude, claude-fable-5-2).
 ---
- tools/perf/builtin-trace.c | 12 ++++++++----
- 1 file changed, 8 insertions(+), 4 deletions(-)
+ fs/smb/client/cifsacl.c | 2 +-
+ 1 file changed, 1 insertion(+), 1 deletion(-)
 
-diff --git a/tools/perf/builtin-trace.c b/tools/perf/builtin-trace.c
-index c08f2c3a8128..d5604a9ee206 100644
---- a/tools/perf/builtin-trace.c
-+++ b/tools/perf/builtin-trace.c
-@@ -5579,7 +5579,7 @@ static int trace__parse_events_option(const struct option *opt, const char *str,
- 	struct trace *trace = (struct trace *)opt->value;
- 	const char *s;
- 	char *strd, *sep = NULL, *lists[2] = { NULL, NULL, };
--	int len = strlen(str) + 1, err = -1, list, idx;
-+	int err = -1, list, idx;
- 	char *strace_groups_dir = system_path(STRACE_GROUPS_DIR);
- 	char group_name[PATH_MAX];
- 	const struct syscall_fmt *fmt;
-@@ -5619,12 +5619,16 @@ static int trace__parse_events_option(const struct option *opt, const char *str,
- 		}
- do_concat:
- 		if (lists[list]) {
--			sprintf(lists[list] + strlen(lists[list]), ",%s", s);
-+			char *tmp;
-+
-+			if (asprintf(&tmp, "%s,%s", lists[list], s) < 0)
-+				goto out;
-+			free(lists[list]);
-+			lists[list] = tmp;
- 		} else {
--			lists[list] = malloc(len);
-+			lists[list] = strdup(s);
- 			if (lists[list] == NULL)
- 				goto out;
--			strcpy(lists[list], s);
- 		}
+diff --git a/fs/smb/client/cifsacl.c b/fs/smb/client/cifsacl.c
+index b23cb226c4d3..fd5a0b72f574 100644
+--- a/fs/smb/client/cifsacl.c
++++ b/fs/smb/client/cifsacl.c
+@@ -148,7 +148,7 @@ sid_to_key_str(struct smb_sid *sidptr, unsigned int type)
+ 	id_auth_val |= (unsigned long long)sidptr->authority[3] << 16;
+ 	id_auth_val |= (unsigned long long)sidptr->authority[2] << 24;
+ 	id_auth_val |= (unsigned long long)sidptr->authority[1] << 32;
+-	id_auth_val |= (unsigned long long)sidptr->authority[0] << 48;
++	id_auth_val |= (unsigned long long)sidptr->authority[0] << 40;
  
- 		if (!sep)
+ 	/*
+ 	 * MS-DTYP states that if the authority is >= 2^32, then it should be
 
 ---
-base-commit: 419442c00c667d33e27db4fef9733fa966e6a149
-change-id: 20261202-kbug-l947-d9656b8b44cc
+base-commit: 5449fa133d3aa0e0fe497b1fe793496b5c8f499f
+change-id: 20261202-kbug-l990-73c0c4955bef
 
 Best regards,
 --  
