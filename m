@@ -1,226 +1,156 @@
-From: =?utf-8?q?Eren_=C3=96zen?= <erenozen@protonmail.com>
-Date: Wed, 02 Dec 2026 09:38:58 +0300
-Subject: [PATCH] drm/amdgpu: count FRAME_CONTROL in the gfx ring frame and
- IB sizes
+From: Fil Dunsky <filipp.dunsky@gmail.com>
+Subject: [PATCH v7 0/3] Add Cortina Systems CS7542 NAND controller support
+Date: Wed, 02 Dec 2026 09:50:01 +0300
+Message-Id: <20261202-b4-cs7542-nand-v7-0-81d3ed341c77@gmail.com>
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
-Content-Transfer-Encoding: 8bit
-Message-Id: <20261202-gfx-frame-cntl-v1-1-a3a8891e01ed@protonmail.com>
-X-B4-Tracking: v=1; b=H4sIAAAAAAAA/x3MWwqDQAwF0K2E+20gBlt0tiJ++MhoQKdlphRB3
- HuhZwHnQrHsVhDoQravF38lBKorwryNaTX2BYGgos9aRXmNJ8c8HsZz+uy8yNRq18hDWkFFeGe
- Lfv7DfrjvHzUam9lgAAAA
-X-Change-ID: 20261202-gfx-frame-cntl-d0b829405080
-To: Alex Deucher <alexander.deucher@amd.com>, 
- =?utf-8?q?Christian_K=C3=B6nig?= <christian.koenig@amd.com>
-Cc: David Airlie <airlied@gmail.com>, Simona Vetter <simona@ffwll.ch>, 
- Huang Rui <ray.huang@amd.com>, Luben Tuikov <ltuikov89@gmail.com>, 
- Pierre-Eric Pelloux-Prayer <pierre-eric.pelloux-prayer@amd.com>, 
- amd-gfx@lists.freedesktop.org, dri-devel@lists.freedesktop.org, 
- linux-kernel@vger.kernel.org, 
- =?utf-8?q?Eren_=C3=96zen?= <erenozen@protonmail.com>
-X-Mailer: b4 0.14.3
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1796193539; l=9764;
- i=erenozen@protonmail.com; s=20261110; h=from:subject:message-id;
- bh=9XZPj5+bMRCLPMwd3rvQFzEWpiuz1vrxwbH5Dde+Wl8=;
- b=MOXqlAwUSsVfB0agwRuhj1twpOBqRmIjFWCgZvt6rzChvXUaqMR7N+DvXx0T/EuzFRSV1/P06
- p/SLBEBM2k+AsY/Etug8GvDaSRmXdqkFwBACG7RXMHaCj3m2WBEumG1
-X-Developer-Key: i=erenozen@protonmail.com; a=ed25519;
- pk=tPAwfVmIbYF3QziJ3LcoTIZDU12BsjVK+EkAB9nN1gA=
-X-Endpoint-Received: by B4 Relay for erenozen@protonmail.com/20261110 with auth_id=1479
+Content-Transfer-Encoding: 7bit
+X-B4-Tracking: v=1; b=H4sIAAAAAAAC/33NTWrDMBCG4asEraswo39l1XuULixpnKg0drFS0
+ xB898jJosamXX4wzzs3VmjIVNhhd2MDjbnkvqvDvuxYPDXdkXhOdTMBwiAKyYPisVitBO+aLnF
+ nvbckAcB6VtHXQG3+eQTf3p+7fIcPipe5Ml+ccrn0w/XxccT57s/4iBy4jYTWR0Ak8Xo8N/lzH
+ /szm+Oj+J+Lyn3yLTgDTku15nLJ9YbLyiGYhAojgqA1V0tuNlxVLh0p51rTuoBrrpfcbriuXOm
+ AjRchoUxrbn65ANxwUzmZAMnWeO0s+TRNdz0hUon5AQAA
+X-Change-ID: 20261123-b4-cs7542-nand-87997e300079
+To: Miquel Raynal <miquel.raynal@bootlin.com>, 
+ Richard Weinberger <richard@nod.at>, Vignesh Raghavendra <vigneshr@ti.com>, 
+ Rob Herring <robh@kernel.org>, Krzysztof Kozlowski <krzk+dt@kernel.org>, 
+ Conor Dooley <conor+dt@kernel.org>, Fil Dunsky <filipp.dunsky@gmail.com>, 
+ Philipp Zabel <p.zabel@pengutronix.de>
+Cc: linux-mtd@lists.infradead.org, devicetree@vger.kernel.org, 
+ linux-kernel@vger.kernel.org
+X-Mailer: b4 0.16.0
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1796194214; l=6664;
+ i=filipp.dunsky@gmail.com; s=20260930; h=from:subject:message-id;
+ bh=P9yRmOV1VuuoO5fagEpf+P8vVrVfFYKZQEJWg+ZugBE=;
+ b=7r5qnymdYeLooX2YpwJQeSogsxkddpQwL+zHp0f2mffryO8x3hfz1M36nFenYqZ0bE6nPyFDi
+ FoboOObUGryD0kW9RVZOAIkPWaBlKPGm0NZqysfwToGh25QYwx1Yiqc
+X-Developer-Key: i=filipp.dunsky@gmail.com; a=ed25519;
+ pk=JAYP8e2rJ54DHOmhNtXud8rl1igAaAXoOHxtJmVXI1g=
+X-Endpoint-Received: by B4 Relay for filipp.dunsky@gmail.com/20260930 with auth_id=1085
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-On rings with emit_frame_cntl, amdgpu_ib_schedule() writes a
-FRAME_CONTROL start before the first IB and an end after the last one,
-and whenever AMDGPU_IB_FLAGS_SECURE changes between two IBs of a job it
-writes an end and a start back to back. Each FRAME_CONTROL is 2 dwords
-on gfx9, gfx10, gfx11 and gfx13, but neither the gfx emit_frame_size
-nor emit_ib_size of these rings counts them. Userspace sets the secure
-flag per IB (amdgpu_cs.c copies the IB flags unchanged), and nothing
-requires the IBs of a job to agree, so a job that switches the flag
-often enough between its IBs writes more than amdgpu_ring_alloc()
-reserved for it.
+Add the CS7542 programmed-I/O NAND controller independently of the
+platform series and ARCH_CORTINA_ACCESS.
 
-On gfx9, one job of 63 NOP IBs that alternate the flag makes
-amdgpu_ring_commit() report "writing more dwords to the ring than
-expected!". A job of 192 such IBs, the gfx limit, needs up to about 1740
-dwords, while the reservation and max_dw are 1024. With the default
-sched_hw_submission of 2 the gfx ring holds 2048 dwords, so such a job
-can overwrite commands of another job that is still in flight
-(inferred, not tested).
+Describe the hardware's two chip selects, 8/16-bit bus and Hamming/BCH
+capabilities in the binding. The initial driver supports one connected
+8-bit target on either CS, on-host Hamming with 256-byte steps, software
+ECC and raw transfers. ECC_NONE is rejected: the core installs split
+raw-page callbacks for that mode, which are not safe for this sequencer. It preserves firmware bus timing by retaining
+the AXI clock rate. The optional flash reset is acquired without a pulse;
+PIO polls completion without claiming the flash IRQ or shared SSP DMA.
 
-Count 4 dwords for the start and end in emit_frame_size, and 4 more per
-IB in emit_ib_size for the end and start of a switch. The worst cases
-become 208 + 192 * 8 = 1744 dwords on gfx9 (also for the gfx9 software
-rings used with MCBP), 1741 on gfx10, 1765 on gfx11 and 1699 on gfx13,
-so raise the max_dw of these gfx rings from 1024 to 2048 (otherwise
-amdgpu_ring_init() WARNs). With the default sched_hw_submission of 2
-that makes each gfx ring 16 KiB instead of 8 KiB.
+Validate generic operation descriptors separately from execution. Use
+NAND core page-operation builders in the hardware ECC callbacks instead
+of assembling read/program opcodes independently. Preserve the existing
+Almond+ Hamming/OOB layout.
 
-Tested on a Ryzen 7 5800H (Cezanne, GC 9.3.0) with one job per IB
-count on the gfx ring, every other IB secure. Before this change every
-job of 53 to 63 IBs made amdgpu_ring_commit() report the error (larger
-jobs were not submitted on that kernel); with it, no job of 1 to 192
-IBs did. The same jobs without secure IBs stayed clean on both kernels.
-No WARNs at boot, the gfx ring is 16 KiB (debugfs amdgpu_ring_gfx is
-16396 bytes), and the IB tests in debugfs amdgpu_test_ib pass. gfx10,
-gfx11, gfx13 and the gfx9 MCBP software rings are not tested.
+Retained v4 validation (the on-host Hamming path is unchanged in v5):
+- Full ARM vmlinux/modules builds with the driver =y and =m, without the
+  platform series and with COMPILE_TEST=n; software Hamming enabled.
+- Binding/example validation and strict source checkpatch.
+- Actual NAND core builders and the driver validator: 9815 cases each
+  against native and OpenWrt 6.18 headers, GCC and Clang ASan/UBSan.
+- Actual hardware-ECC sequencing versus v3: 240 cases per compiler,
+  including command/address registers, CS/bank selection, main/ECC/OOB
+  ordering and fault cleanup.
+- Exact driver compilation with the installed OpenWrt 6.18.64 headers.
 
-Fixes: 0bb5d5b03f78 ("drm/amdgpu: Move to a per-IB secure flag (TMZ)")
-Fixes: f77c9aff85ca ("drm/amdgpu: Fix per-IB secure flag GFX hang")
-Signed-off-by: Eren Özen <erenozen@protonmail.com>
----
-An alternative is to limit the secure-flag switches per job in
-amdgpu_cs and count only that limit. Rejecting mixed flags outright
-would break RADV, which does not set the flag on its postamble IBs, so
-a secure RADV submission can already switch once. I chose the static
-count because the ring has to be sized for the worst case anyway, but I
-can rework it if you prefer a limit.
+The v4 NAND driver booted on Almond+ in a combined OpenWrt
+6.18.64 RAM kernel. It read 56 MiB of protected regions with matching
+SHA-256 and matched raw/generic 64-byte OOB reads in all four banks.
+The real UBI stack created a temporary two-LEB volume, wrote/compared
+two 253952-byte patterns, physically erased both LEBs and read back ff.
+The temporary volume was removed and the normal reserve restored to
+80 blocks (free 0/bad 0, original five volumes intact). The independent
+fixed-deadline watchdog returned to installed OpenWrt automatically;
+all 13 protected hashes and all configuration hashes matched, and the
+four LCD services and normal 30-second watchdog were running.
 
-The test kernel also carried three unrelated amdgpu compute ring
-patches.
+The RAM run tested the retained hardware Hamming layout. Software ECC
+was checked by compilation and the core-operation host tests, rather
+than changing the ECC format of the existing flash. No kernel image
+was installed by the RAM test. Native driver source bytes were identical
+to the tested 6.18 integration; the native full builds are separate.
 
-I found this with an AI coding assistant while reviewing the ring frame
-sizes. A small test program that triggers the message is available on
-request.
----
- drivers/gpu/drm/amd/amdgpu/gfx_v10_0.c |  8 +++++---
- drivers/gpu/drm/amd/amdgpu/gfx_v11_0.c |  8 +++++---
- drivers/gpu/drm/amd/amdgpu/gfx_v13_0.c |  8 +++++---
- drivers/gpu/drm/amd/amdgpu/gfx_v9_0.c  | 16 ++++++++++------
- 4 files changed, 25 insertions(+), 15 deletions(-)
-
-diff --git a/drivers/gpu/drm/amd/amdgpu/gfx_v10_0.c b/drivers/gpu/drm/amd/amdgpu/gfx_v10_0.c
-index b28dd5eaf1bb..fb87fd059b3f 100644
---- a/drivers/gpu/drm/amd/amdgpu/gfx_v10_0.c
-+++ b/drivers/gpu/drm/amd/amdgpu/gfx_v10_0.c
-@@ -4680,7 +4680,7 @@ static int gfx_v10_0_gfx_ring_init(struct amdgpu_device *adev, int ring_id,
- 	irq_type = AMDGPU_CP_IRQ_GFX_ME0_PIPE0_EOP + ring->pipe;
- 	hw_prio = amdgpu_gfx_is_high_priority_graphics_queue(adev, ring) ?
- 			AMDGPU_GFX_PIPE_PRIO_HIGH : AMDGPU_GFX_PIPE_PRIO_NORMAL;
--	return amdgpu_ring_init(adev, ring, 1024, &adev->gfx.eop_irq, irq_type,
-+	return amdgpu_ring_init(adev, ring, 2048, &adev->gfx.eop_irq, irq_type,
- 				hw_prio, NULL);
- }
- 
-@@ -9724,8 +9724,10 @@ static const struct amdgpu_ring_funcs gfx_v10_0_ring_funcs_gfx = {
- 		8 + 8 + /* FENCE x2 */
- 		2 + /* SWITCH_BUFFER */
- 		8 + /* gfx_v10_0_emit_mem_sync */
--		2, /* gfx_v10_0_ring_emit_cleaner_shader */
--	.emit_ib_size =	4, /* gfx_v10_0_ring_emit_ib_gfx */
-+		2 + /* gfx_v10_0_ring_emit_cleaner_shader */
-+		4, /* FRAME_CONTROL start and end */
-+	.emit_ib_size =	4 + /* gfx_v10_0_ring_emit_ib_gfx */
-+		4, /* FRAME_CONTROL end and start when the secure flag changes */
- 	.emit_ib = gfx_v10_0_ring_emit_ib_gfx,
- 	.emit_fence = gfx_v10_0_ring_emit_fence,
- 	.emit_pipeline_sync = gfx_v10_0_ring_emit_pipeline_sync,
-diff --git a/drivers/gpu/drm/amd/amdgpu/gfx_v11_0.c b/drivers/gpu/drm/amd/amdgpu/gfx_v11_0.c
-index 16b211174c8d..24495d07fd6a 100644
---- a/drivers/gpu/drm/amd/amdgpu/gfx_v11_0.c
-+++ b/drivers/gpu/drm/amd/amdgpu/gfx_v11_0.c
-@@ -1247,7 +1247,7 @@ static int gfx_v11_0_gfx_ring_init(struct amdgpu_device *adev, int ring_id,
- 	irq_type = AMDGPU_CP_IRQ_GFX_ME0_PIPE0_EOP + ring->pipe;
- 	hw_prio = amdgpu_gfx_is_high_priority_graphics_queue(adev, ring) ?
- 		AMDGPU_GFX_PIPE_PRIO_HIGH : AMDGPU_GFX_PIPE_PRIO_NORMAL;
--	return amdgpu_ring_init(adev, ring, 1024, &adev->gfx.eop_irq, irq_type,
-+	return amdgpu_ring_init(adev, ring, 2048, &adev->gfx.eop_irq, irq_type,
- 				hw_prio, NULL);
- }
- 
-@@ -7047,8 +7047,10 @@ static const struct amdgpu_ring_funcs gfx_v11_0_ring_funcs_gfx = {
- 		22 + /* SET_Q_PREEMPTION_MODE */
- 		8 + 8 + /* FENCE x2 */
- 		8 + /* gfx_v11_0_emit_mem_sync */
--		2, /* gfx_v11_0_ring_emit_cleaner_shader */
--	.emit_ib_size =	4, /* gfx_v11_0_ring_emit_ib_gfx */
-+		2 + /* gfx_v11_0_ring_emit_cleaner_shader */
-+		4, /* FRAME_CONTROL start and end */
-+	.emit_ib_size =	4 + /* gfx_v11_0_ring_emit_ib_gfx */
-+		4, /* FRAME_CONTROL end and start when the secure flag changes */
- 	.emit_ib = gfx_v11_0_ring_emit_ib_gfx,
- 	.emit_fence = gfx_v11_0_ring_emit_fence,
- 	.emit_pipeline_sync = gfx_v11_0_ring_emit_pipeline_sync,
-diff --git a/drivers/gpu/drm/amd/amdgpu/gfx_v13_0.c b/drivers/gpu/drm/amd/amdgpu/gfx_v13_0.c
-index c06fa6b9b299..48bb10bba677 100644
---- a/drivers/gpu/drm/amd/amdgpu/gfx_v13_0.c
-+++ b/drivers/gpu/drm/amd/amdgpu/gfx_v13_0.c
-@@ -998,7 +998,7 @@ static int gfx_v13_0_gfx_ring_init(struct amdgpu_device *adev, int ring_id,
- 	sprintf(ring->name, "gfx_%d.%d.%d", ring->me, ring->pipe, ring->queue);
- 
- 	irq_type = AMDGPU_CP_IRQ_GFX_ME0_PIPE0_EOP + ring->pipe;
--	r = amdgpu_ring_init(adev, ring, 1024, &adev->gfx.eop_irq, irq_type,
-+	r = amdgpu_ring_init(adev, ring, 2048, &adev->gfx.eop_irq, irq_type,
- 			     AMDGPU_RING_PRIO_DEFAULT, NULL);
- 	if (r)
- 		return r;
-@@ -5524,8 +5524,10 @@ static const struct amdgpu_ring_funcs gfx_v13_0_ring_funcs_gfx = {
- 		5 + /* HDP_INVL */
- 		8 + 8 + /* FENCE x2 */
- 		8 + /* gfx_v13_0_emit_mem_sync */
--		2, /* gfx_v13_0_ring_emit_cleaner_shader */
--	.emit_ib_size =	4, /* gfx_v13_0_ring_emit_ib_gfx */
-+		2 + /* gfx_v13_0_ring_emit_cleaner_shader */
-+		4, /* FRAME_CONTROL start and end */
-+	.emit_ib_size =	4 + /* gfx_v13_0_ring_emit_ib_gfx */
-+		4, /* FRAME_CONTROL end and start when the secure flag changes */
- 	.emit_ib = gfx_v13_0_ring_emit_ib_gfx,
- 	.emit_fence = gfx_v13_0_ring_emit_fence,
- 	.emit_pipeline_sync = gfx_v13_0_ring_emit_pipeline_sync,
-diff --git a/drivers/gpu/drm/amd/amdgpu/gfx_v9_0.c b/drivers/gpu/drm/amd/amdgpu/gfx_v9_0.c
-index c343224423d3..7b90715a2060 100644
---- a/drivers/gpu/drm/amd/amdgpu/gfx_v9_0.c
-+++ b/drivers/gpu/drm/amd/amdgpu/gfx_v9_0.c
-@@ -2355,7 +2355,7 @@ static int gfx_v9_0_sw_init(struct amdgpu_ip_block *ip_block)
- 		/* disable scheduler on the real ring */
- 		ring->no_scheduler = adev->gfx.mcbp;
- 		ring->vm_hub = AMDGPU_GFXHUB(0);
--		r = amdgpu_ring_init(adev, ring, 1024, &adev->gfx.eop_irq,
-+		r = amdgpu_ring_init(adev, ring, 2048, &adev->gfx.eop_irq,
- 				     AMDGPU_CP_IRQ_GFX_ME0_PIPE0_EOP,
- 				     AMDGPU_RING_PRIO_DEFAULT, NULL);
- 		if (r)
-@@ -2373,7 +2373,7 @@ static int gfx_v9_0_sw_init(struct amdgpu_ip_block *ip_block)
- 			ring->is_sw_ring = true;
- 			hw_prio = amdgpu_sw_ring_priority(i);
- 			ring->vm_hub = AMDGPU_GFXHUB(0);
--			r = amdgpu_ring_init(adev, ring, 1024, &adev->gfx.eop_irq,
-+			r = amdgpu_ring_init(adev, ring, 2048, &adev->gfx.eop_irq,
- 					     AMDGPU_CP_IRQ_GFX_ME0_PIPE0_EOP, hw_prio,
- 					     NULL);
- 			if (r)
-@@ -7631,8 +7631,10 @@ static const struct amdgpu_ring_funcs gfx_v9_0_ring_funcs_gfx = {
- 		8 + 8 + /* FENCE x2 */
- 		2 + /* SWITCH_BUFFER */
- 		7 + /* gfx_v9_0_emit_mem_sync */
--		2, /* gfx_v9_0_ring_emit_cleaner_shader */
--	.emit_ib_size =	4, /* gfx_v9_0_ring_emit_ib_gfx */
-+		2 + /* gfx_v9_0_ring_emit_cleaner_shader */
-+		4, /* FRAME_CONTROL start and end */
-+	.emit_ib_size =	4 + /* gfx_v9_0_ring_emit_ib_gfx */
-+		4, /* FRAME_CONTROL end and start when the secure flag changes */
- 	.emit_ib = gfx_v9_0_ring_emit_ib_gfx,
- 	.emit_fence = gfx_v9_0_ring_emit_fence,
- 	.emit_pipeline_sync = gfx_v9_0_ring_emit_pipeline_sync,
-@@ -7689,8 +7691,10 @@ static const struct amdgpu_ring_funcs gfx_v9_0_sw_ring_funcs_gfx = {
- 		8 + 8 + /* FENCE x2 */
- 		2 + /* SWITCH_BUFFER */
- 		7 + /* gfx_v9_0_emit_mem_sync */
--		2, /* gfx_v9_0_ring_emit_cleaner_shader */
--	.emit_ib_size =	4, /* gfx_v9_0_ring_emit_ib_gfx */
-+		2 + /* gfx_v9_0_ring_emit_cleaner_shader */
-+		4, /* FRAME_CONTROL start and end */
-+	.emit_ib_size =	4 + /* gfx_v9_0_ring_emit_ib_gfx */
-+		4, /* FRAME_CONTROL end and start when the secure flag changes */
- 	.emit_ib = gfx_v9_0_ring_emit_ib_gfx,
- 	.emit_fence = gfx_v9_0_ring_emit_fence,
- 	.emit_pipeline_sync = gfx_v9_0_ring_emit_pipeline_sync,
+New v5 checks: full native ARM vmlinux/modules with COMPILE_TEST=n,
+exact Linux 6.18 ARM object compilation with Werror, and 52 actual-source
+attach/child-selection cases per compiler under GCC/Clang ASan/UBSan.
+These cover a disabled CS0 sibling with enabled CS1 and rejection of
+ECC_NONE while retaining software ECC. The board uses a single enabled
+CS0 with on-host Hamming; these changes do not alter that tested path.
+No new hardware write test or installation is claimed for the v5 delta.
 
 ---
-base-commit: 38541b3d475e3eac453e1064014d5d4356383075
-change-id: 20261202-gfx-frame-cntl-d0b829405080
+Changes in v7:
+- Keep the 100 ms PIO transfer budget independent of NAND WAITRDY.
+- Use time-based tight polling for generic PIO completion.
+- Reproduce the v6 regression and check full parameter and page reads,
+  readiness errors and a stuck request in mocked MMIO; compile the
+  affected ARM object for Linux and OpenWrt.
+- Share the 100 ms transfer budget across Hamming page data and OOB.
+  Keep separate ECC and ready/busy waits, and the per-word stall limit.
+- Treat a cleared request bit on the final word as completion. Cover
+  expiry at the boundary, a delayed observation of completion and a
+  final request still pending at the deadline in the MMIO model.
+- Before the final-word change, the driver in an OpenWrt RAM kernel
+  on Almond+   matched ECC data and raw/generic OOB for 128 pages across all four
+  banks, with all MTD partitions read-only. The watchdog returned to
+  OpenWrt. The Hamming write and timeout faults were tested in MMIO
+  mocks with GCC and Clang.
+- Link to v6: https://patch.msgid.link/20261201-b4-cs7542-nand-v6-0-e6b0d712745b@gmail.com
+
+Changes in v6:
+- Bound each PIO transfer with one deadline and preserve the cached
+  read position when rejecting a change-column request.
+- Link to v5: https://patch.msgid.link/20261127-b4-cs7542-nand-v5-0-45b1a92bd13d@gmail.com
+
+Changes in v5:
+- Select the available NAND child, including CS1 when CS0 is disabled.
+- Reject ECC_NONE; retain software ECC and monolithic raw transfers.
+- Check the changed attach and probe paths with actual-source tests.
+- Link to v4: https://patch.msgid.link/20261126-b4-cs7542-nand-v4-0-38e488f6f8b1@gmail.com
+
+Changes in v4:
+- Address Miquel Raynal's binding and driver review on v2.
+- Describe controller capabilities rather than only the initial driver.
+- Add the AXI clock, flash IRQ, optional reset and data aperture binding.
+- Separate supports_op() and remove the NAND opcode whitelist.
+- Use core page helpers for hardware ECC; allow software ECC/raw transfers.
+- Support either chip select and reject multiple connected targets explicitly.
+- Preserve bus timing through clock rate exclusivity; do not pulse flash reset.
+- Clarify the vendor EXTADDR convention; retain the existing Hamming layout.
+- Link to v3: https://patch.msgid.link/20261125-b4-cs7542-nand-v3-0-0b6d141c102e@gmail.com
+
+To: Fil Dunsky <filipp.dunsky@gmail.com>
+To: Miquel Raynal <miquel.raynal@bootlin.com>
+To: Richard Weinberger <richard@nod.at>
+To: Vignesh Raghavendra <vigneshr@ti.com>
+To: Rob Herring <robh@kernel.org>
+To: Krzysztof Kozlowski <krzk+dt@kernel.org>
+To: Conor Dooley <conor+dt@kernel.org>
+To: Philipp Zabel <p.zabel@pengutronix.de>
+Cc: linux-mtd@lists.infradead.org
+Cc: devicetree@vger.kernel.org
+Cc: linux-kernel@vger.kernel.org
+
+---
+Fil Dunsky (3):
+      dt-bindings: mtd: Add Cortina CS7542 NAND controller
+      mtd: rawnand: Add Cortina CS7542 controller support
+      MAINTAINERS: Add Cortina CS7542 NAND controller entry
+
+ .../bindings/mtd/cortina,cs7542-nand.yaml          |  90 +++
+ MAINTAINERS                                        |   7 +
+ drivers/mtd/nand/raw/Kconfig                       |  12 +
+ drivers/mtd/nand/raw/Makefile                      |   1 +
+ drivers/mtd/nand/raw/cs752x_nand.c                 | 767 +++++++++++++++++++++
+ 5 files changed, 877 insertions(+)
+---
+base-commit: b6a9fa34ce4187cb69d3c588a4bbffc31ce5db8f
+change-id: 20261123-b4-cs7542-nand-87997e300079
 
 Best regards,
--- 
-Eren Özen <erenozen@protonmail.com>
+--  
+Fil Dunsky <filipp.dunsky@gmail.com>
 
