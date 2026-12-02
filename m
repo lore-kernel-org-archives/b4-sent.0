@@ -1,11 +1,11 @@
 From: Martin Belanger <martin.nvme.dev@gmail.com>
-Date: Wed, 02 Dec 2026 10:57:29 -0500
-Subject: [PATCH 6.12.y 1/3] nvme-tcp: use an aligned buffer for the TLS
- record type
+Date: Wed, 02 Dec 2026 10:57:30 -0500
+Subject: [PATCH 6.12.y 2/3] nvme-tcp: move the TLS record read loop into a
+ helper
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261202-live-stable-6-12-v1-1-588eb088119f@gmail.com>
+Message-Id: <20261202-live-stable-6-12-v1-2-588eb088119f@gmail.com>
 References: <20261202-live-stable-6-12-v1-0-588eb088119f@gmail.com>
 In-Reply-To: <20261202-live-stable-6-12-v1-0-588eb088119f@gmail.com>
 To: stable@vger.kernel.org
@@ -13,11 +13,11 @@ Cc: hare@kernel.org, martin.nvme.dev@gmail.com, sagi@grimberg.me,
  axboe@kernel.dk, kbusch@kernel.org, linux-nvme@lists.infradead.org, 
  hch@lst.de
 X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1796227050; l=3236;
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1796227050; l=3478;
  i=martin.nvme.dev@gmail.com; s=20261014; h=from:subject:message-id;
- bh=+1RFePX33Gg/3k4/7pwRVB+fCfmzkZWSUi/QaQlNzlM=;
- b=IpdEh8UFC4x81tKNgHL9tu2rKNhwHFZXeK7rp4sk5jIBvD8CYVHc4/0FMh+7YujGD+6cKvuOf
- MMpty/MRWgDBH0ePdvJ6kmDJvnGF4mlDASvB5AkwsZoOhs1YHTPxoK2
+ bh=x46bs4zJwASaORxF5Ad6Wge2/Z21Npd1aAx1aVvRMeQ=;
+ b=yCFdye+EEAPeH+uDujVIAiaascjz1FqksEkdDmwwtxuDA9nxqtl5kDm2tWvlD/RB8w0qgLHEa
+ GXnQQjrCXAhDWu/XTlXEeKckPsF9P06+W4DzplxXZXMOqWXUQOZl6tH
 X-Developer-Key: i=martin.nvme.dev@gmail.com; a=ed25519;
  pk=4K+XXetGK35w2LzRRddd/bbHawZU222BN+YZRuSpN+k=
 X-Endpoint-Received: by B4 Relay for martin.nvme.dev@gmail.com/20261014 with auth_id=1176
@@ -25,93 +25,114 @@ List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
 From: Martin Belanger <martin.belanger@dell.com>
 
-commit 1193566c35ead643e954ff8356bb54b1cd78378a upstream.
+commit 76afef5e29221e68f9a19df767f94b092c31e974 upstream.
 
-The buffers that receive the TLS record type are char arrays.
-put_cmsg() and tls_get_record_type() access them as struct cmsghdr,
-which needs a stricter alignment than a char array has.
+Move the read loop out of nvme_tcp_skip_tls_record() into a new
+helper, nvme_tcp_drain_tls_record(). The next patch uses the helper
+to read TLS records that arrive on a live queue.
 
-Use a union with struct cmsghdr, sized with CMSG_SPACE(), as
-svc_tcp_recv_cmsg() and xs_tls_read_record() in sunrpc do.
+No functional change.
 
-Fixes: 2837966ab2a8 ("nvme-tcp: control message handling for recvmsg()")
 Cc: stable@vger.kernel.org
 Signed-off-by: Martin Belanger <martin.belanger@dell.com>
 Reviewed-by: Hannes Reinecke <hare@kernel.org>
 Signed-off-by: Keith Busch <kbusch@kernel.org>
-[ Martin: resolved a context conflict next to nvme_tcp_cpu_queues ]
 Signed-off-by: Martin Belanger <martin.belanger@dell.com>
 ---
- drivers/nvme/host/tcp.c | 23 ++++++++++++++---------
- 1 file changed, 14 insertions(+), 9 deletions(-)
+ drivers/nvme/host/tcp.c | 60 +++++++++++++++++++++++++++++++------------------
+ 1 file changed, 38 insertions(+), 22 deletions(-)
 
 diff --git a/drivers/nvme/host/tcp.c b/drivers/nvme/host/tcp.c
-index 5c051f5644cc..a2e71d7164d7 100644
+index a2e71d7164d7..e76d450620f9 100644
 --- a/drivers/nvme/host/tcp.c
 +++ b/drivers/nvme/host/tcp.c
-@@ -76,6 +76,12 @@ MODULE_PARM_DESC(tls_handshake_timeout,
- /* TLS records read while waiting for the ICResp, the ICResp included */
- #define NVME_TCP_ICRESP_MAX_RECORDS 8
+@@ -1648,31 +1648,16 @@ static int nvme_tcp_recv_tls_alert(struct nvme_tcp_queue *queue,
+ }
  
-+/* control message buffer for the TLS record type */
-+union nvme_tcp_tls_cmsg {
-+	struct cmsghdr	cmsg;
-+	u8		buf[CMSG_SPACE(sizeof(u8))];
-+};
-+
- static atomic_t nvme_tcp_cpu_queues[NR_CPUS];
+ /*
+- * Discard a TLS record that arrived in place of the ICResp. A peer may send
+- * a NewSessionTicket as soon as the handshake completes.
++ * Read the rest of a TLS record whose first part was read into @msg.
+  *
+- * Returns 0 when the record was discarded and the ICResp can be read, or a
+- * negative errno if the connection cannot continue.
++ * Returns the bytes read, or a negative errno.
+  */
+-static int nvme_tcp_skip_tls_record(struct nvme_tcp_queue *queue,
+-				    struct msghdr *msg, u8 ctype, int len)
++static int nvme_tcp_drain_tls_record(struct nvme_tcp_queue *queue,
++				     struct msghdr *msg, int flags)
+ {
+ 	u8 buf[NVME_TCP_TLS_REC_CHUNK];
+-	int ret;
++	int ret, drained = 0;
  
- #ifdef CONFIG_DEBUG_LOCK_ALLOC
-@@ -1672,11 +1678,11 @@ static int nvme_tcp_skip_tls_record(struct nvme_tcp_queue *queue,
+-	switch (ctype) {
+-	case TLS_RECORD_TYPE_HANDSHAKE:
+-		break;
+-	case TLS_RECORD_TYPE_ALERT:
+-		ret = nvme_tcp_recv_tls_alert(queue, msg, len);
+-		return ret ? : -ENOTCONN;
+-	default:
+-		pr_err("queue %d: unhandled TLS record %u\n",
+-		       nvme_tcp_queue_id(queue), ctype);
+-		return -ENOTCONN;
+-	}
+-
+-	/* the ICResp is in a later record, drain this one first */
+ 	while (!(msg->msg_flags & MSG_EOR)) {
+ 		struct kvec iov = {
  			.iov_base = buf,
- 			.iov_len = sizeof(buf),
- 		};
--		char cbuf[CMSG_LEN(sizeof(char))] = {};
-+		union nvme_tcp_tls_cmsg u = {};
- 		/* kTLS fails a control record read without a cmsg buffer */
- 		struct msghdr drain = {
--			.msg_control = cbuf,
--			.msg_controllen = sizeof(cbuf),
-+			.msg_control = &u,
-+			.msg_controllen = sizeof(u),
+@@ -1686,16 +1671,47 @@ static int nvme_tcp_skip_tls_record(struct nvme_tcp_queue *queue,
  		};
  
  		ret = kernel_recvmsg(queue->sock, &drain, &iov, 1, sizeof(buf),
-@@ -1701,7 +1707,7 @@ static int nvme_tcp_skip_tls_record(struct nvme_tcp_queue *queue,
- static int nvme_tcp_recv_icresp(struct nvme_tcp_queue *queue,
- 				struct nvme_tcp_icresp_pdu *icresp)
- {
--	char cbuf[CMSG_LEN(sizeof(char))];
-+	union nvme_tcp_tls_cmsg u;
- 	struct msghdr msg;
- 	struct kvec iov;
- 	u8 ctype;
-@@ -1709,12 +1715,12 @@ static int nvme_tcp_recv_icresp(struct nvme_tcp_queue *queue,
- 
- 	for (i = 0; i < NVME_TCP_ICRESP_MAX_RECORDS; i++) {
- 		memset(&msg, 0, sizeof(msg));
--		memset(cbuf, 0, sizeof(cbuf));
-+		memset(&u, 0, sizeof(u));
- 		iov.iov_base = icresp;
- 		iov.iov_len = sizeof(*icresp);
- 		if (nvme_tcp_queue_tls(queue)) {
--			msg.msg_control = cbuf;
--			msg.msg_controllen = sizeof(cbuf);
-+			msg.msg_control = &u;
-+			msg.msg_controllen = sizeof(u);
+-				     0);
++				     flags);
+ 		if (ret <= 0) {
+ 			pr_warn("queue %d: failed to drain TLS record: %d\n",
+ 				nvme_tcp_queue_id(queue), ret);
+ 			return ret ? : -ECONNRESET;
  		}
- 		msg.msg_flags = MSG_WAITALL;
- 		ret = kernel_recvmsg(queue->sock, &msg, &iov, 1,
-@@ -1722,8 +1728,7 @@ static int nvme_tcp_recv_icresp(struct nvme_tcp_queue *queue,
- 		if (ret <= 0 || !nvme_tcp_queue_tls(queue))
- 			return ret;
++		drained += ret;
+ 		msg->msg_flags = drain.msg_flags;
+ 	}
  
--		ctype = tls_get_record_type(queue->sock->sk,
--					    (struct cmsghdr *)cbuf);
-+		ctype = tls_get_record_type(queue->sock->sk, &u.cmsg);
- 		if (ctype == TLS_RECORD_TYPE_DATA)
- 			return ret;
+-	return 0;
++	return drained;
++}
++
++/*
++ * Discard a TLS record that arrived in place of the ICResp. A peer may send
++ * a NewSessionTicket as soon as the handshake completes.
++ *
++ * Returns 0 when the record was discarded and the ICResp can be read, or a
++ * negative errno if the connection cannot continue.
++ */
++static int nvme_tcp_skip_tls_record(struct nvme_tcp_queue *queue,
++				    struct msghdr *msg, u8 ctype, int len)
++{
++	int ret;
++
++	switch (ctype) {
++	case TLS_RECORD_TYPE_HANDSHAKE:
++		break;
++	case TLS_RECORD_TYPE_ALERT:
++		ret = nvme_tcp_recv_tls_alert(queue, msg, len);
++		return ret ? : -ENOTCONN;
++	default:
++		pr_err("queue %d: unhandled TLS record %u\n",
++		       nvme_tcp_queue_id(queue), ctype);
++		return -ENOTCONN;
++	}
++
++	/* the ICResp is in a later record, drain this one first */
++	ret = nvme_tcp_drain_tls_record(queue, msg, 0);
++
++	return ret < 0 ? ret : 0;
+ }
  
+ /*
 
 -- 
 2.55.0
