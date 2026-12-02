@@ -1,111 +1,82 @@
-From: Felix Huang <akafelixab@gmail.com>
-Date: Tue, 01 Dec 2026 22:17:22 -0500
-Subject: [PATCH 2/2] kfifo: add tests for kfifo_avail and full-FIFO
- behavior
+From: Zijie Zhao <zzjas98@gmail.com>
+Date: Tue, 01 Dec 2026 21:16:27 -0600
+Subject: [PATCH] libnvdimm/security: Reject security commands with missing
+ key ids
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261201-kfifo-kunit-tests-v1-2-8d2a4ff45ad4@gmail.com>
-References: <20261201-kfifo-kunit-tests-v1-0-8d2a4ff45ad4@gmail.com>
-In-Reply-To: <20261201-kfifo-kunit-tests-v1-0-8d2a4ff45ad4@gmail.com>
-To: linux-kernel@vger.kernel.org, Felix Huang <akafelixab@gmail.com>
-X-Mailer: b4 0.15.2
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1796181444; l=3097;
- i=akafelixab@gmail.com; s=20261128; h=from:subject:message-id;
- bh=tf/3GZrY9J4VD2EbDOLQ26TnXkjoeQtMxKvdaguUW8I=;
- b=8U4p0v4+96d9t/ltCQ7yuzBI9oeff8NkwEt5xxHxHXf8kI5VxBlwdP+uEdeR6qNOvzKICsAyQ
- h5M8Ija/xVYDcuovKOTP+EisFQuI7DdV371ZgzfDGBWxjqpU9I5kV3e
-X-Developer-Key: i=akafelixab@gmail.com; a=ed25519;
- pk=Axl3BM1UWa+m0/AWcEhRIdIk/WY9FnY4wZkyQn64uVY=
-X-Endpoint-Received: by B4 Relay for akafelixab@gmail.com/20261128 with auth_id=1670
+Message-Id: <20261201-kbug-l936-v1-1-a2e78263625c@gmail.com>
+X-B4-Tracking: v=1; b=H4sIAIqND2sC/yXM0QpAMBSA4VfRubbaGS28ilzYHByENqTk3Q2XX
+ /39F3hyTB6K6AJHB3te5gCMI7B9PXckuAkGJZVGJVGMZu/ElCdaSKNSSzWi1hmEfnXU8vm9yuq
+ 3381AdnsHcN8PQbAXum0AAAA=
+X-Change-ID: 20261201-kbug-l936-0b24cea11668
+To: Dan Williams <djbw@kernel.org>, Vishal Verma <vishal.l.verma@intel.com>, 
+ Dave Jiang <dave.jiang@intel.com>, 
+ Alison Schofield <alison.schofield@intel.com>
+Cc: Ira Weiny <iweiny@kernel.org>, nvdimm@lists.linux.dev, 
+ linux-kernel@vger.kernel.org, Zijie Zhao <zzjas98@gmail.com>
+X-Mailer: b4 0.16.0
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1796181386; l=2063;
+ i=zzjas98@gmail.com; s=20261126; h=from:subject:message-id;
+ bh=xkD5xIiz5QSp3+QZl7UDp389VTZ9n+yJRnxi3RpCh5Y=;
+ b=NGgziqb/Lejz5AxUKU65q++Oe8ZiSzPZ8SajZCphywDU0vPQ5rwb/Mum6ZbFQbvuGpmX+VyZj
+ 8glxDTjE4xWDfxVfjOzLi/SImmUnM/5RbqsvkftRtwF7xn8PVnalM7J
+X-Developer-Key: i=zzjas98@gmail.com; a=ed25519;
+ pk=JH1SXIjc6vLfCjl6NzH9q8FTNJnOj4FyHWYhz1uELOE=
+X-Endpoint-Received: by B4 Relay for zzjas98@gmail.com/20261126 with auth_id=1645
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-Add KUnit tests covering kfifo_avail() and the behavior of a full
-FIFO.
+nvdimm_security_store() parses the 'security' attribute with sscanf()
+into the uninitialized stack arrays cmd, keystr and nkeystr, but only
+rejects a return value below 1. Commands that take key ids are then
+parsed with kstrtouint() on keystr and nkeystr according to
+ops[i].args, regardless of how many fields sscanf() actually filled.
 
-Verify that kfifo_avail() reports the remaining writable capacity as
-elements are added and removed. Also verify that a full FIFO rejects
-further kfifo_put() calls and that reading an element makes space
-available again.
+Writing e.g. "disable" without a key id, or "update 1" without the new
+key id, makes kstrtouint() parse uninitialized stack memory that is not
+guaranteed to be NUL terminated within the array. If that memory parses
+as a number, a key id taken from stale stack contents is passed to the
+security operation handler instead of the write failing with -EINVAL,
+and the handler proceeds if its state and key checks succeed.
 
-Signed-off-by: Felix Huang <akafelixab@gmail.com>
+Return -EINVAL when sscanf() converted fewer fields than the matched
+command requires.
+
+Found by a static analysis tool.
+
+The fix and this changelog were drafted with AI assistance (Claude Code,
+with a second review by OpenAI Codex), then reviewed by the submitter.
+
+Fixes: 03b65b22ada8 ("acpi/nfit, libnvdimm: Add disable passphrase support to Intel nvdimm.")
+Signed-off-by: Zijie Zhao <zzjas98@gmail.com>
 ---
- lib/tests/kfifo_kunit.c | 54 +++++++++++++++++++++++++++++++++++++++++++++++++
- 1 file changed, 54 insertions(+)
+Testing:
+- Compile-tested on x86_64 (allmodconfig, W=1):
+  drivers/nvdimm/security.o; no new warnings.
+- checkpatch.pl --strict: no errors or warnings.
+---
+ drivers/nvdimm/security.c | 2 ++
+ 1 file changed, 2 insertions(+)
 
-diff --git a/lib/tests/kfifo_kunit.c b/lib/tests/kfifo_kunit.c
-index dbef9d2c6..eecc20a67 100644
---- a/lib/tests/kfifo_kunit.c
-+++ b/lib/tests/kfifo_kunit.c
-@@ -199,6 +199,58 @@ static void kfifo_test_peek_should_not_remove_elements(struct kunit *test)
- 	KUNIT_EXPECT_EQ(test, kfifo_len(&my_fifo), 3);
- }
- 
-+static void kfifo_test_avail_tracks_free_space(struct kunit *test)
-+{
-+	DEFINE_KFIFO(my_fifo, u8, KFIFO_SIZE);
-+
-+	KUNIT_EXPECT_EQ(test, kfifo_len(&my_fifo), 0);
-+	KUNIT_EXPECT_EQ(test, kfifo_avail(&my_fifo), KFIFO_SIZE);
-+	KUNIT_EXPECT_FALSE(test, kfifo_is_full(&my_fifo));
-+
-+	KUNIT_ASSERT_EQ(test, kfifo_put(&my_fifo, 0), 1);
-+
-+	KUNIT_EXPECT_EQ(test, kfifo_len(&my_fifo), 1);
-+	KUNIT_EXPECT_EQ(test, kfifo_avail(&my_fifo), KFIFO_SIZE - 1);
-+	KUNIT_EXPECT_FALSE(test, kfifo_is_full(&my_fifo));
-+
-+	kfifo_reset(&my_fifo);
-+
-+	KUNIT_EXPECT_EQ(test, kfifo_len(&my_fifo), 0);
-+	KUNIT_EXPECT_EQ(test, kfifo_avail(&my_fifo), KFIFO_SIZE);
-+	KUNIT_EXPECT_FALSE(test, kfifo_is_full(&my_fifo));
-+}
-+
-+static void kfifo_test_full_fifo_rejects_put(struct kunit *test)
-+{
-+	u8 value;
-+
-+	DEFINE_KFIFO(my_fifo, u8, KFIFO_SIZE);
-+
-+	for (int i = 0; i < KFIFO_SIZE; i++)
-+		kfifo_put(&my_fifo, i);
-+
-+	KUNIT_EXPECT_EQ(test, kfifo_len(&my_fifo), KFIFO_SIZE);
-+	KUNIT_EXPECT_EQ(test, kfifo_avail(&my_fifo), 0);
-+	KUNIT_EXPECT_TRUE(test, kfifo_is_full(&my_fifo));
-+
-+	KUNIT_EXPECT_EQ(test, kfifo_put(&my_fifo, U8_MAX), 0);
-+	KUNIT_EXPECT_EQ(test, kfifo_len(&my_fifo), KFIFO_SIZE);
-+	KUNIT_EXPECT_EQ(test, kfifo_avail(&my_fifo), 0);
-+
-+	KUNIT_ASSERT_EQ(test, kfifo_get(&my_fifo, &value), 1);
-+	KUNIT_EXPECT_EQ(test, value, 0);
-+
-+	KUNIT_EXPECT_EQ(test, kfifo_len(&my_fifo), KFIFO_SIZE - 1);
-+	KUNIT_EXPECT_EQ(test, kfifo_avail(&my_fifo), 1);
-+	KUNIT_EXPECT_FALSE(test, kfifo_is_full(&my_fifo));
-+
-+	KUNIT_EXPECT_EQ(test, kfifo_put(&my_fifo, U8_MAX), 1);
-+
-+	KUNIT_EXPECT_EQ(test, kfifo_len(&my_fifo), KFIFO_SIZE);
-+	KUNIT_EXPECT_EQ(test, kfifo_avail(&my_fifo), 0);
-+	KUNIT_EXPECT_TRUE(test, kfifo_is_full(&my_fifo));
-+}
-+
- static struct kunit_case kfifo_test_cases[] = {
- 	KUNIT_CASE(kfifo_test_reset_should_clear_the_fifo),
- 	KUNIT_CASE(kfifo_test_define_should_define_an_empty_fifo),
-@@ -210,6 +262,8 @@ static struct kunit_case kfifo_test_cases[] = {
- 	KUNIT_CASE(kfifo_test_define_should_equal_declare_init),
- 	KUNIT_CASE(kfifo_test_alloc_should_initialize_a_ptr_fifo),
- 	KUNIT_CASE(kfifo_test_peek_should_not_remove_elements),
-+	KUNIT_CASE(kfifo_test_avail_tracks_free_space),
-+	KUNIT_CASE(kfifo_test_full_fifo_rejects_put),
- 	{},
- };
- 
+diff --git a/drivers/nvdimm/security.c b/drivers/nvdimm/security.c
+index e41f6951ca0f..1fc6c0ad1460 100644
+--- a/drivers/nvdimm/security.c
++++ b/drivers/nvdimm/security.c
+@@ -534,6 +534,8 @@ ssize_t nvdimm_security_store(struct device *dev, const char *buf, size_t len)
+ 			break;
+ 	if (i >= ARRAY_SIZE(ops))
+ 		return -EINVAL;
++	if (rc < ops[i].args)
++		return -EINVAL;
+ 	if (ops[i].args > 1)
+ 		rc = kstrtouint(keystr, 0, &key);
+ 	if (rc >= 0 && ops[i].args > 2)
 
--- 
-2.56.1
+---
+base-commit: 5a277aa7eb4d4f1f05534d6c3dcb1a9fa4f6b8f2
+change-id: 20261201-kbug-l936-0b24cea11668
+
+Best regards,
+--  
+Zijie Zhao <zzjas98@gmail.com>
 
