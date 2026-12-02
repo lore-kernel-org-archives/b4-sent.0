@@ -1,128 +1,97 @@
-From: Amir Hosseini <me@amir.fyi>
-Date: Wed, 02 Dec 2026 09:59:43 +0000
-Subject: [PATCH v2] mm/mm_init: don't shrink large system hash tables below
- low_limit
+From: Arun Iyengar <aiyengar1990@gmail.com>
+Date: Wed, 02 Dec 2026 10:15:05 +0000
+Subject: [PATCH v2] drm/edid: Don't mark DisplayID Type VII YCbCr 4:2:0
+ timings preferred
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261202-mm-hash-low-limit-v2-1-44a8d2426acd@amir.fyi>
-X-B4-Tracking: v=1; b=H4sIAAAAAAAC/32NQQ6CMBBFr0Jm7RjaGtu48h6GxViKHUOBtIgSw
- t0tuHf5kvffXyC5yC7BpVgguokT910GeSjAeuoeDrnODLKUZyGkwhDQU/LY9m9sOfCISpOik7b
- a1gLyboiu4c/evFU/Tq/709lxC22G5zT2cd5PJ7F5//qTQIGGTKmIDFldXilwPDYzQ7Wu6xcii
- i5TwwAAAA==
-X-Change-ID: 20261123-mm-hash-low-limit-37a3a47c7cd1
-To: Mike Rapoport <rppt@kernel.org>, 
- Andrew Morton <akpm@linux-foundation.org>
-Cc: Eric Dumazet <edumazet@kernel.org>, 
- "David S. Miller" <davem@davemloft.net>, 
- Willem de Bruijn <willemdebruijn.kernel@gmail.com>, 
- Christian Brauner <brauner@kernel.org>, Muchun Song <muchun.song@linux.dev>, 
- linux-mm@kvack.org, netdev@vger.kernel.org, Amir Hosseini <me@amir.fyi>
+Message-Id: <20261202-displayid-t7-y420-v2-1-de5f730655d2@gmail.com>
+X-B4-Tracking: v=1; b=H4sIAAAAAAAC/22NzQ6CMBCEX4Xs2ZrdAmo88R6GQykLrOEvLRIJ4
+ d0tcPX4TWa+WcGzE/bwjFZwPIuXoQ+gLxHYxvQ1KykDg0Z9I4pRleLH1ixSqumulkSjwvRhEVO
+ kqkAIu9FxJd/D+cpP9p/izXbaRXujET8NbjlOZ9p7p18j/fHPpEJsEtaWUrZxldWdkfZqhw7yb
+ dt+fp8Xd8QAAAA=
+X-Change-ID: 20261130-displayid-t7-y420-058c00501fb0
+To: Maarten Lankhorst <maarten.lankhorst@linux.intel.com>, 
+ Maxime Ripard <mripard@kernel.org>, Thomas Zimmermann <tzimmermann@suse.de>, 
+ David Airlie <airlied@gmail.com>, Simona Vetter <simona@ffwll.ch>, 
+ Jani Nikula <jani.nikula@intel.com>, Yaroslav Bolyukin <iam@lach.pw>
+Cc: dri-devel@lists.freedesktop.org, linux-kernel@vger.kernel.org, 
+ stable@vger.kernel.org, Arun Iyengar <aiyengar1990@gmail.com>
 X-Mailer: b4 0.15.2
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1796205584; l=3981;
- i=me@amir.fyi; s=archbox; h=from:subject:message-id;
- bh=uROSNLpJ4djfqpCSO7dXIrwm4BjpZrlrzBkvx41N+No=;
- b=ZYr0DN3qsJQbCXdSGxKI8mqsvU8Mdx451F96WFUaUzg9l+2QxH0voqli0VllO78ZhFTnxq1w+
- r4TDagPQByGBIQFbtsWXzXPP2QWPV+4OxSXGdrt6RVcA4pbVkL595Z9
-X-Developer-Key: i=me@amir.fyi; a=ed25519;
- pk=YmuzvXl0k+J8pTqIG0kjwtCeJ1ggyIgBHm2jFmzNbeU=
-X-Endpoint-Received: by B4 Relay for me@amir.fyi/archbox with auth_id=1620
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1796206505; l=2821;
+ i=aiyengar1990@gmail.com; s=20261110; h=from:subject:message-id;
+ bh=dV2zBzlrwIYVsrEcW/96Wl0Gn4EtXwDelyH+vezDAFA=;
+ b=lmEha81BG0VyogoUdthfW2WK6on2AxZOJfnNmcWFCMFJn/wP3dIkcgT0eIJCcUY4954yx1C7i
+ LQRPmBETwQqARGBCk6sIy6Cm1pfNMFXywpCq1iuK1k4pfL8122gJSKH
+X-Developer-Key: i=aiyengar1990@gmail.com; a=ed25519;
+ pk=zXpRgUTrhaFe6jLyPqbBy3ccfkj04w0g2690Wv3mg+0=
+X-Endpoint-Received: by B4 Relay for aiyengar1990@gmail.com/20261110 with auth_id=1480
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-alloc_large_system_hash() takes a low_limit, the smallest table the
-caller can work with. But when an allocation fails, it keeps halving
-the table and never looks at low_limit.
+In a DisplayID Type VII timing data block of revision 2 or later, bit 7
+of the timing options means YCbCr 4:2:0 support, not preferred timing.
+Only treat it as preferred in Type I and older Type VII blocks.
 
-UDP and TCP both depend on that limit. Commit 31fe62b95866 ("mm: add a
-low limit to alloc_large_system_hash") added it for UDP and dropped
-UDP's own size check. So if the UDP table comes out too small, bind()
-to port 0 overflows a bitmap on the stack. TCP's table_perturb always
-uses its full size, and the first connect() writes past its end.
-
-This only happens when an allocation fails at boot, for example when
-most memory was reserved for HugeTLB pages. It's rare.
-
-Stop halving at low_limit. If the allocation still fails, the kernel
-panics with "Failed to allocate <name> hash table". It already does
-that when the smallest table it tries can't be allocated. A panic at
-boot is better than memory corruption later on.
-
-Callers that pass a low_limit of 0 see no change. The others now panic
-in this case, instead of getting a smaller table than they asked for.
-
-I tested this in a single node QEMU guest with KASAN, by making the UDP
-and table_perturb allocations fail. Without the patch, both tables
-shrank and KASAN reported out-of-bounds writes. With it, the boot stops
-with the panic.
-
-Fixes: 31fe62b95866 ("mm: add a low limit to alloc_large_system_hash")
-Cc: stable@vger.kernel.org
-Assisted-by: Claude:claude-opus-5-5
-Signed-off-by: Amir Hosseini <me@amir.fyi>
+Fixes: 80ecb5d7c0f2 ("drm/edid: Support type 7 timings")
+Cc: stable@vger.kernel.org # v5.18+
+Reviewed-by: Jani Nikula <jani.nikula@intel.com>
+Signed-off-by: Arun Iyengar <aiyengar1990@gmail.com>
 ---
-For UDP I used a test-only hack that fails its allocation above order 0.
-The table ended up with 64 slots, and KASAN caught a stack-out-of-bounds
-write in udp_lib_lport_inuse(). For table_perturb, plain fail_page_alloc
-was enough. The table got halved and the kernel crashed on the first
-connect().
+edid-decode reads bit 7 the same way. Local KUnit case: a Type VII
+revision 2 timing with bit 7 set was preferred before and is not after;
+Type I and Type VII revisions 0 and 1 are unchanged. No such display tested.
 
-table_perturb also has its own fix in net, which falls back to vmalloc
-[1]. Neither patch depends on the other.
+If "drm/edid: Add the modes of CTA Type VII video timing data blocks"
+lands first, I will send a new version that passes the revision there too.
 
-[1] https://lore.kernel.org/all/20261201-tcp-perturb-kvmalloc-v1-1-deee7c745fa3@amir.fyi/
+Developed with Claude (Anthropic), which wrote the code and commit message; I reviewed it.
 ---
 Changes in v2:
-- Only stop halving at low_limit, drop the vmalloc_huge() fallback (Mike)
-- Rewrite the changelog, rebase on v7.4-rc5
-- Link to v1: https://patch.msgid.link/20261123-mm-hash-low-limit-v1-1-8a803aa8ac70@amir.fyi
+- int block_rev, check the revision before the flag, Cc stable (Jani)
+- Link to v1: https://patch.msgid.link/20261201-displayid-t7-y420-v1-1-da4e2c15ec3f@gmail.com
 ---
- mm/mm_init.c | 6 ++++--
- 1 file changed, 4 insertions(+), 2 deletions(-)
+ drivers/gpu/drm/drm_edid.c | 8 +++++---
+ 1 file changed, 5 insertions(+), 3 deletions(-)
 
-diff --git a/mm/mm_init.c b/mm/mm_init.c
-index d99af80ec752..36031ba34709 100644
---- a/mm/mm_init.c
-+++ b/mm/mm_init.c
-@@ -2359,6 +2359,7 @@ void __init page_alloc_init_late(void)
-  * - it is assumed that the hash table must contain an exact power-of-2
-  *   quantity of entries
-  * - limit is the number of hash buckets, not the total allocation size
-+ * - the table is not shrunk below low_limit buckets when an allocation fails
-  */
- void *__init alloc_large_system_hash(const char *tablename,
- 				     unsigned long bucketsize,
-@@ -2371,7 +2372,7 @@ void *__init alloc_large_system_hash(const char *tablename,
- 				     unsigned long high_limit)
+diff --git a/drivers/gpu/drm/drm_edid.c b/drivers/gpu/drm/drm_edid.c
+index b8f882a17c8f..93e7b1fb8e46 100644
+--- a/drivers/gpu/drm/drm_edid.c
++++ b/drivers/gpu/drm/drm_edid.c
+@@ -7053,7 +7053,7 @@ static void update_display_info(struct drm_connector *connector,
+ 
+ static struct drm_display_mode *drm_mode_displayid_detailed(struct drm_device *dev,
+ 							    const struct displayid_detailed_timings_1 *timings,
+-							    bool type_7)
++							    bool type_7, int block_rev)
  {
- 	unsigned long long max = high_limit;
--	unsigned long log2qty, size;
-+	unsigned long log2qty, min_log2qty, size;
- 	void *table;
- 	gfp_t gfp_flags;
- 	bool virt;
-@@ -2420,6 +2421,7 @@ void *__init alloc_large_system_hash(const char *tablename,
- 		numentries = max;
+ 	struct drm_display_mode *mode;
+ 	unsigned int pixel_clock = (timings->pixel_clock[0] |
+@@ -7091,7 +7091,8 @@ static struct drm_display_mode *drm_mode_displayid_detailed(struct drm_device *d
+ 	mode->flags |= vsync_positive ? DRM_MODE_FLAG_PVSYNC : DRM_MODE_FLAG_NVSYNC;
+ 	mode->type = DRM_MODE_TYPE_DRIVER;
  
- 	log2qty = ilog2(numentries);
-+	min_log2qty = max(order_base_2(low_limit), 1);
+-	if (timings->flags & 0x80)
++	/* Type VII block revision 2+ uses bit 7 for YCbCr 4:2:0, not preferred */
++	if ((!type_7 || block_rev < 2) && (timings->flags & 0x80))
+ 		mode->type |= DRM_MODE_TYPE_PREFERRED;
+ 	drm_mode_set_name(mode);
  
- 	gfp_flags = (flags & HASH_ZERO) ? GFP_ATOMIC | __GFP_ZERO : GFP_ATOMIC;
- 	do {
-@@ -2445,7 +2447,7 @@ void *__init alloc_large_system_hash(const char *tablename,
- 			table = alloc_pages_exact(size, gfp_flags);
- 			kmemleak_alloc(table, size, 1, gfp_flags);
- 		}
--	} while (!table && size > PAGE_SIZE && --log2qty);
-+	} while (!table && size > PAGE_SIZE && --log2qty >= min_log2qty);
+@@ -7115,7 +7116,8 @@ static int add_displayid_detailed_1_modes(struct drm_connector *connector,
+ 	for (i = 0; i < num_timings; i++) {
+ 		struct displayid_detailed_timings_1 *timings = &det->timings[i];
  
- 	if (!table)
- 		panic("Failed to allocate %s hash table\n", tablename);
+-		newmode = drm_mode_displayid_detailed(connector->dev, timings, type_7);
++		newmode = drm_mode_displayid_detailed(connector->dev, timings, type_7,
++						      block->rev & 0x7);
+ 		if (!newmode)
+ 			continue;
+ 
 
 ---
-base-commit: fe6ff8d5d675c01793b9f051d16055dd4aa75244
-change-id: 20261123-mm-hash-low-limit-37a3a47c7cd1
+base-commit: c408466a4dfaee4b12587e926c5b85e68c8b3c40
+change-id: 20261130-displayid-t7-y420-058c00501fb0
 
 Best regards,
 --  
-Amir Hosseini <me@amir.fyi>
+Arun Iyengar <aiyengar1990@gmail.com>
 
