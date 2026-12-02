@@ -1,11 +1,11 @@
 From: Alexandre Rapaille <arapaille@atlr-engineering.com>
-Date: Wed, 02 Dec 2026 14:49:20 +0100
-Subject: [PATCH 1/2] remoteproc: qcom_wcnss: Request the MX and PX
- regulators on pronto-v1/v2
+Date: Wed, 02 Dec 2026 14:49:21 +0100
+Subject: [PATCH 2/2] ARM: dts: qcom: msm8974: Use pronto-v1 for the WCNSS
+ remoteproc
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261202-pronto-v1-send-v1-1-dff86afc652f@atlr-engineering.com>
+Message-Id: <20261202-pronto-v1-send-v1-2-dff86afc652f@atlr-engineering.com>
 References: <20261202-pronto-v1-send-v1-0-dff86afc652f@atlr-engineering.com>
 In-Reply-To: <20261202-pronto-v1-send-v1-0-dff86afc652f@atlr-engineering.com>
 To: Bjorn Andersson <andersson@kernel.org>, 
@@ -18,62 +18,47 @@ To: Bjorn Andersson <andersson@kernel.org>,
 Cc: linux-arm-msm@vger.kernel.org, linux-remoteproc@vger.kernel.org, 
  linux-kernel@vger.kernel.org, devicetree@vger.kernel.org, 
  Luca Weiss <luca.weiss@fairphone.com>, 
- Alexandre Rapaille <arapaille@atlr-engineering.com>, stable@vger.kernel.org
+ Alexandre Rapaille <arapaille@atlr-engineering.com>
 X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1796219360; l=1885;
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1796219360; l=1332;
  i=arapaille@atlr-engineering.com; s=20261118; h=from:subject:message-id;
- bh=JZUgUXDk2q6T622Sb37/pn06F1p6yEh0AR6wOod6Cjk=;
- b=Zl/DSc0UNyaHpzZlzfnRspQeb7PR+T6ElZU5DBsRhRTpD/H5VnL1+/25CRDugcdCKjOnMsUhk
- pfIJtkvabAxBmeOe64KacOdfD2wZoGFzYyB3tl3XWPoQBN1K5PsIa4k
+ bh=T6QC90bpAtkxE1RmGfxTZyihCKMoZnAq9BBsDsWeWxM=;
+ b=8Nr25EYHxxezf47FhENGQubUPm80XNIvN8g2qZNZCh9GPM7SVtHHT0GtVBt/3LHpQKKYeeApz
+ jCsI7+ed7qxAsBDsOMIRKqCU+0duTf1nwj/5mPHP+G/3FCQXIuSwSZf
 X-Developer-Key: i=arapaille@atlr-engineering.com; a=ed25519;
  pk=xskH/sIiNU/aZCeGeBB1TK/AuiG3MXlX0m2wMlbMl08=
 X-Endpoint-Received: by B4 Relay for arapaille@atlr-engineering.com/20261118 with auth_id=1560
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-The pronto-v3 check added by commit 3dbc90b9c22e ("remoteproc:
-qcom_wcnss: Fix handling the lack of PD regulators in v3") compares the
-number of power domain names with num_vregs, which counts only the
-non-PD regulators. On pronto-v1/v2 that is 2 >= 1, so the PD regulators
-are skipped there too: the driver requests only the first entry,
-"vddcx" (a dummy when CX is a power domain), and never votes VDD_MX or
-VDD_PX.
+The pronto-v2 data asks VDD_MX for a fixed 1.2875 V, the msm8916 value.
+msm8974 boards cap pm8841_s1 at 1.05 V, so the vote fails with
+"s1: unsupportable voltage range: 1287500-1050000uV".
 
-Only skip when the vregs list has no PD regulators. Reverting that commit
-would bring back the pronto-v3 out-of-bounds read it fixed.
+The downstream msm8974 kernel asks 0.95-1.15 V, which is the pronto-v1
+data. The two entries differ in nothing else. Changing the pronto-v2 data
+instead would break older msm8916 DTs, which give it a real MX regulator.
 
-Fixes: 3dbc90b9c22e ("remoteproc: qcom_wcnss: Fix handling the lack of PD regulators in v3")
-Cc: stable@vger.kernel.org
+Fixes: c7c0edecfba8 ("ARM: dts: msm8974: Introduce the wcnss remoteproc node")
+Reported-by: Luca Weiss <luca@lucaweiss.eu>
+Closes: https://github.com/msm8974-mainline/linux/issues/15
 Signed-off-by: Alexandre Rapaille <arapaille@atlr-engineering.com>
 ---
- drivers/remoteproc/qcom_wcnss.c | 8 ++------
- 1 file changed, 2 insertions(+), 6 deletions(-)
+ arch/arm/boot/dts/qcom/qcom-msm8974.dtsi | 2 +-
+ 1 file changed, 1 insertion(+), 1 deletion(-)
 
-diff --git a/drivers/remoteproc/qcom_wcnss.c b/drivers/remoteproc/qcom_wcnss.c
-index 02f38fe29f20..e73c4ed0b513 100644
---- a/drivers/remoteproc/qcom_wcnss.c
-+++ b/drivers/remoteproc/qcom_wcnss.c
-@@ -445,19 +445,15 @@ static int wcnss_init_regulators(struct qcom_wcnss *wcnss,
- {
- 	const struct wcnss_vreg_info *info = data->vregs;
- 	struct regulator_bulk_data *bulk;
--	size_t i, possible_pds = 0, num_vregs = data->num_vregs;
-+	size_t i, num_vregs = data->num_vregs;
- 	int ret;
+diff --git a/arch/arm/boot/dts/qcom/qcom-msm8974.dtsi b/arch/arm/boot/dts/qcom/qcom-msm8974.dtsi
+index f300de74c47d..240e92a8618b 100644
+--- a/arch/arm/boot/dts/qcom/qcom-msm8974.dtsi
++++ b/arch/arm/boot/dts/qcom/qcom-msm8974.dtsi
+@@ -766,7 +766,7 @@ rng@f9bff000 {
+ 		};
  
--	for (i = 0; i < WCNSS_MAX_PDS; i++)
--		if (data->pd_names[i])
--			possible_pds++;
--
- 	/*
- 	 * If attaching the power domains suceeded we can skip requesting
- 	 * the regulators for the power domains. For old device trees we need to
- 	 * reserve extra space to manage them through the regulator interface.
- 	 */
--	if (possible_pds >= num_vregs) {
-+	if (!data->num_pd_vregs) {
- 		/* Do nothing if vregs do not include PD regulators (pronto-v3) */
- 	} else if (wcnss->num_pds) {
- 		info += wcnss->num_pds;
+ 		pronto: remoteproc@fb204000 {
+-			compatible = "qcom,pronto-v2-pil", "qcom,pronto";
++			compatible = "qcom,pronto-v1-pil", "qcom,pronto";
+ 			reg = <0xfb204000 0x2000>, <0xfb202000 0x1000>, <0xfb21b000 0x3000>;
+ 			reg-names = "ccu", "dxe", "pmu";
+ 
 
 -- 
 2.43.0
