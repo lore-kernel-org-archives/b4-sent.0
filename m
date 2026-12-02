@@ -1,76 +1,104 @@
-From: Zijie Zhao <zzjas98@gmail.com>
-Date: Tue, 01 Dec 2026 21:42:05 -0600
-Subject: [PATCH] nbd: use sysfs_emit() in backend_show()
+From: Anh Nguyen Hoang <anhnh.4work@gmail.com>
+Date: Tue, 01 Dec 2026 21:43:25 -0600
+Subject: [PATCH net] devlink: fix bus name copy size in notify filter set
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261201-kbug-l951-v1-1-71c8ab366542@gmail.com>
-X-B4-Tracking: v=1; b=H4sIAIyTD2sC/6tWKk4tykwtVrJSqFYqSi3LLM7MzwNyDHUUlJIzE
- vPSU3UzU4B8JSMDIzNDIwND3eyk0nTdHEtTQ12ztDTjJPPUVMOU1CQloPqCotS0zAqwWdGxEH5
- xaVJWanIJyACl2loAMiyWkm0AAAA=
-X-Change-ID: 20261201-kbug-l951-6ff3b7ee1deb
-To: Josef Bacik <josef@toxicpanda.com>, Jens Axboe <axboe@kernel.dk>
-Cc: Prasanna Kumar Kalever <prasanna.kalever@redhat.com>, 
- Xiubo Li <xiubli@redhat.com>, Ming Lei <ming.lei@redhat.com>, 
- linux-block@vger.kernel.org, nbd@other.debian.org, 
- linux-kernel@vger.kernel.org, Zijie Zhao <zzjas98@gmail.com>
+Message-Id: <20261201-kbug-l1233-v1-1-e42766f6d4d9@gmail.com>
+X-B4-Tracking: v=1; b=H4sIANyTD2sC/yWMwQqDMBAFf0XeuQE3i6X0V6SHJK52W4kl0VIQ/
+ 91YjzMwsyJLUsm4VyuSfDXrFAvQpUJ4ujiI0a4wbG2vZGsyb78MZiTLbJrAHZNj7+iGEnyS9Pr
+ 7z1pEmfE4ZV78S8J8bLBtO2xLbvdzAAAA
+X-Change-ID: 20261201-kbug-l1233-5c3d31a3ba18
+To: Jiri Pirko <jiri@resnulli.us>, "David S. Miller" <davem@davemloft.net>, 
+ Eric Dumazet <edumazet@kernel.org>, Jakub Kicinski <kuba@kernel.org>, 
+ Paolo Abeni <pabeni@redhat.com>, Willem de Bruijn <willemb@google.com>
+Cc: Simon Horman <horms@kernel.org>, netdev@vger.kernel.org, 
+ stable@vger.kernel.org, Anh Nguyen Hoang <anhnh.4work@gmail.com>
 X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1796182924; l=1770;
- i=zzjas98@gmail.com; s=20261126; h=from:subject:message-id;
- bh=uOHoe6Gztcf900UsUGm+xbVSY229t+GJoZDN3ozOiIk=;
- b=dcYg53Zias9RHCCPDuk4EC5oy8rtASaldeZUEdVAERZP/A4JQMTuhzH7mgrjKlQbzT1nh2XWs
- 0IO8CKz59CfB/1hJpkiik67Ig5rDw+Yq30bQuFB3HcJkQ1e1fAXRpz+
-X-Developer-Key: i=zzjas98@gmail.com; a=ed25519;
- pk=JH1SXIjc6vLfCjl6NzH9q8FTNJnOj4FyHWYhz1uELOE=
-X-Endpoint-Received: by B4 Relay for zzjas98@gmail.com/20261126 with auth_id=1645
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1796183004; l=3303;
+ i=anhnh.4work@gmail.com; s=20261127; h=from:subject:message-id;
+ bh=CEDQTCGFq+jCAuN4Rv5CMp3K+MBb6mT2C7XFl1dbhIM=;
+ b=Yn6D02lh0VdxxCYX7hQTEByzJOFM0carsyoEGVw5yr5PLfJGy+683NSaaelOmK9Nvdl/0EiIB
+ ahbvzug92teCNMAywS9Kyi2tvfRT+Yg7acQhRHCvcOCTImM9o6OtuYc
+X-Developer-Key: i=anhnh.4work@gmail.com; a=ed25519;
+ pk=9NJ/0SKqaFZmt1/I5XY11TZSNY2ys6RWB3gvqzrLHmI=
+X-Endpoint-Received: by B4 Relay for anhnh.4work@gmail.com/20261127 with auth_id=1662
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-backend_show() prints nbd->backend into the sysfs buffer with an
-unbounded sprintf(). The string is a copy of the
-NBD_ATTR_BACKEND_IDENTIFIER netlink attribute made by nla_strdup() in
-nbd_genl_connect(), and the attribute policy is a plain NLA_STRING
-without a length limit. With an identifier longer than PAGE_SIZE - 2
-bytes, each time sysfs formats /sys/block/nbdX/backend by calling
-backend_show(), it writes past the end of the PAGE_SIZE buffer that
-sysfs passes to the show callback.
+devlink_nl_notify_filter_set_doit() stores the bus name and the device
+name in one buffer of data_size bytes, the sum of both attribute lengths
+plus their terminators. The bus name is copied with nla_strscpy() using
+the whole data_size as the destination size, and the return value plus
+one is added to data_offset without checking it.
 
-Use sysfs_emit(), which bounds the output to PAGE_SIZE.
+The policy does not limit the length of either string, so the sum can
+exceed U16_MAX. nla_strscpy() then triggers WARN_ON_ONCE() and returns
+-E2BIG without copying. Adding -E2BIG + 1 to data_offset, a size_t,
+makes pos point 6 bytes before flt->data, inside the filter header. The
+device name copy fails the same way and flt->dev_name is set to the bad
+pos. The command still returns 0 and attaches the broken filter. It
+does not require any capability, so an unprivileged user can trigger:
 
-Found by a static analysis tool.
+  WARNING: lib/nlattr.c:779 at nla_strscpy
+  Call Trace:
+  devlink_nl_notify_filter_set_doit
 
-The fix and this changelog were drafted with AI assistance (Claude Code,
-with a second review by OpenAI Codex), then reviewed by the submitter.
+Pass the size of the bus name's own part of the buffer to nla_strscpy()
+and advance by that size. Each copy is now bounded by one attribute
+length plus one, which never exceeds U16_MAX, so nla_strscpy() cannot
+fail.
 
-Fixes: 6497ef8df568 ("nbd: provide a way for userspace processes to identify device backends")
-Signed-off-by: Zijie Zhao <zzjas98@gmail.com>
+Found by an automated code-checking tool. The warning was reproduced
+in QEMU with an unmodified kernel by sending the command with two 40000
+byte names as an unprivileged user. With the fix the same request
+returns 0 without a warning or KASAN report, and filtering of netdevsim
+notifications by bus and device name works as before.
+
+Fixes: 13b127d25784 ("devlink: add a command to set notification filter and use it for multicasts")
+Cc: stable@vger.kernel.org
+Signed-off-by: Anh Nguyen Hoang <anhnh.4work@gmail.com>
 ---
+An alternative is to limit DEVLINK_ATTR_BUS_NAME and DEVLINK_ATTR_DEV_NAME
+in the notify-filter-set policy. That changes the netlink spec and starts
+rejecting requests accepted today, so the copy is fixed locally instead.
+
+Tested on net 250b42eb17b7, x86_64 defconfig + NETDEVSIM + KASAN, in QEMU:
+as uid 1000, two 40000 byte names gave the nla_strscpy warning before the
+patch and none after. Sockets filtered to netdevsim10 and netdevsim99 got
+2 and 0 notifications for netdevsim10 add/del, before and after the patch.
+
 Testing:
-- Compile-tested on x86_64 (allmodconfig, W=1): drivers/block/nbd.o; no
-  new warnings.
+- Compile-tested on x86_64 (allmodconfig, W=1): net/devlink/netlink.o;
+  no new warnings.
 - checkpatch.pl --strict: no errors or warnings.
----
- drivers/block/nbd.c | 2 +-
- 1 file changed, 1 insertion(+), 1 deletion(-)
 
-diff --git a/drivers/block/nbd.c b/drivers/block/nbd.c
-index b2b27f90a7ed..f213ccd69463 100644
---- a/drivers/block/nbd.c
-+++ b/drivers/block/nbd.c
-@@ -254,7 +254,7 @@ static ssize_t backend_show(struct device *dev,
- 	struct gendisk *disk = dev_to_disk(dev);
- 	struct nbd_device *nbd = disk->private_data;
+This patch was drafted with AI assistance (Claude, claude-fable-5-2).
+---
+ net/devlink/netlink.c | 5 ++---
+ 1 file changed, 2 insertions(+), 3 deletions(-)
+
+diff --git a/net/devlink/netlink.c b/net/devlink/netlink.c
+index a8eda727bff1..75fe1074609c 100644
+--- a/net/devlink/netlink.c
++++ b/net/devlink/netlink.c
+@@ -62,9 +62,8 @@ int devlink_nl_notify_filter_set_doit(struct sk_buff *skb,
  
--	return sprintf(buf, "%s\n", nbd->backend ?: "");
-+	return sysfs_emit(buf, "%s\n", nbd->backend ?: "");
- }
- 
- static const struct device_attribute backend_attr = {
+ 	pos = (char *) flt->data;
+ 	if (attrs[DEVLINK_ATTR_BUS_NAME]) {
+-		data_offset += nla_strscpy(pos,
+-					   attrs[DEVLINK_ATTR_BUS_NAME],
+-					   data_size) + 1;
++		data_offset = nla_len(attrs[DEVLINK_ATTR_BUS_NAME]) + 1;
++		nla_strscpy(pos, attrs[DEVLINK_ATTR_BUS_NAME], data_offset);
+ 		flt->bus_name = pos;
+ 		pos += data_offset;
+ 	}
 
 ---
-base-commit: 348d25516523c3edfec477d56abde2b2491dbf9d
-change-id: 20261201-kbug-l951-6ff3b7ee1deb
+base-commit: 250b42eb17b7986e9a2cf7f1de6142aced72b64f
+change-id: 20261201-kbug-l1233-5c3d31a3ba18
 
 Best regards,
 --  
-Zijie Zhao <zzjas98@gmail.com>
+Anh Nguyen Hoang <anhnh.4work@gmail.com>
 
