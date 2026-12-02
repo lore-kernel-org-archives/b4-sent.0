@@ -1,11 +1,11 @@
 From: Ishu Brar <patches@brar.si>
-Date: Wed, 02 Dec 2026 12:39:17 +0530
-Subject: [PATCH RFC net-next 1/2] af_unix: Add SO_MAX_DGRAM_QLEN for
- per-socket datagram queue length
+Date: Wed, 02 Dec 2026 12:39:18 +0530
+Subject: [PATCH RFC net-next 2/2] selftests: af_unix: Add test for
+ SO_MAX_DGRAM_QLEN
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261202-af-unix-dgram-qlen-v1-1-043723f83d6d@brar.si>
+Message-Id: <20261202-af-unix-dgram-qlen-v1-2-043723f83d6d@brar.si>
 References: <20261202-af-unix-dgram-qlen-v1-0-043723f83d6d@brar.si>
 In-Reply-To: <20261202-af-unix-dgram-qlen-v1-0-043723f83d6d@brar.si>
 To: Richard Henderson <richard.henderson@linaro.org>, 
@@ -24,177 +24,295 @@ Cc: linux-alpha@vger.kernel.org, linux-mips@vger.kernel.org,
  linux-kernel@vger.kernel.org, linux-kselftest@vger.kernel.org, 
  Christian Brauner <brauner@kernel.org>, Ishu Brar <patches@brar.si>
 X-Mailer: b4 0.15.2
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1796195361; l=5384;
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1796195361; l=7253;
  i=patches@brar.si; h=from:subject:message-id;
- bh=EvaeW8mhO0UXmqLNUjFMlUKMNHCi76d7pLL7r3xBah0=;
- b=4Lfu5owOphW6GYSqmHp7n/K3nlCwzQB9rvV1UXprmN3kC3UwMuVolAEGRzHc5yK8rPCiYk5EI
- OfESwQ0Jn2HD25/xrEeqaul04po1931e6Mnl5K7gzNHTmC6AvEzF0Rt
+ bh=pb303Q2kUOZ5zsckCiJuGOlVWjbJ7Dl2DRD3xMlpbtg=;
+ b=1PUYI+cOYIET3GTVdC3hY2mdXRZJmlfnv134NMd0dondGbq3JVVljc80u1r04BBbpMBgNySF2
+ To8tBpDuX9HBqk5f0iWdYmhP3trAbqFmL5+UTjof0HFwgscfZ0y7rNh
 X-Developer-Key: i=patches@brar.si; a=ed25519;
  pk=Ds+E23E3ntzjPzuBDyVRkOouclcNI5k75R+N42yJtCk=
 X-Endpoint-Received: by B4 Relay for patches@brar.si/default with auth_id=1189
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-Datagram queue length of AF_UNIX socket is sk_max_ack_backlog, copied
-from net.unix.max_dgram_qlen at creation, can't be changed after,
-listen() is refused on datagram sockets.
+Check SO_MAX_DGRAM_QLEN rejects bad values and non-datagram sockets,
+limit applies, lowering keeps queued datagrams, raising wakes sender
+blocked in send() and one waiting in poll() within 1s, and unprivileged
+user can't go above sysctl.
 
-This hurts long-lived sockets created early in boot, like journald's
-/dev/log. PID 1 creates it before sysctl.d is applied, keeps it across
-journald restarts, so admin's value never reaches it. All syslog(3)
-callers share that queue, when it's full, blocking senders stall,
-non-blocking ones drop messages. Only way today is changing sysctl
-globally before socket is created, which hits every other socket created
-meanwhile too.
+Receiver is bound socket, not socketpair(), receiver whose peer is
+sender is exempt from queue limit.
 
-SO_RCVBUF doesn't help, AF_UNIX datagram sockets never check receiver's
-sk_rcvbuf, so queue length is only limit receiver has.
+Wakeup cases checked to fail with wake_up call removed from kernel side.
 
-Add SO_MAX_DGRAM_QLEN to set it per socket:
+Claude wrote these tests
 
- - SOCK_DGRAM only, -ENOPROTOOPT otherwise.
- - negative value gives -EINVAL, same as sysctl.
- - going above sysctl needs CAP_NET_ADMIN in user ns owning socket's
-   netns, sysctl itself can be set there.
- - same meaning as sysctl, queue is full when it holds more than that
-   many datagrams.
- - lowering keeps what's already queued.
- - raising wakes all senders blocked in sendmsg() or waiting in poll(),
-   no recvmsg() will do it for them.
-
-sk_max_ack_backlog is now written while senders read it without lock in
-unix_recvq_full_lockless(), so annotate both sides.
-
-Idea is KF.71 on UAPI group kernel wishlist.
-
-Link: https://github.com/uapi-group/kernel-features
-Link: https://github.com/systemd/systemd/issues/45144
 Signed-off-by: Ishu Brar <patches@brar.si>
 ---
- arch/alpha/include/uapi/asm/socket.h  |  2 ++
- arch/mips/include/uapi/asm/socket.h   |  2 ++
- arch/parisc/include/uapi/asm/socket.h |  2 ++
- arch/sparc/include/uapi/asm/socket.h  |  2 ++
- include/uapi/asm-generic/socket.h     |  2 ++
- net/unix/af_unix.c                    | 27 ++++++++++++++++++++++++++-
- 6 files changed, 36 insertions(+), 1 deletion(-)
+ tools/testing/selftests/net/af_unix/Makefile     |   1 +
+ tools/testing/selftests/net/af_unix/dgram_qlen.c | 243 +++++++++++++++++++++++
+ 2 files changed, 244 insertions(+)
 
-diff --git a/arch/alpha/include/uapi/asm/socket.h b/arch/alpha/include/uapi/asm/socket.h
-index 430ef65e51ea..189acf751a66 100644
---- a/arch/alpha/include/uapi/asm/socket.h
-+++ b/arch/alpha/include/uapi/asm/socket.h
-@@ -163,6 +163,8 @@
+diff --git a/tools/testing/selftests/net/af_unix/Makefile b/tools/testing/selftests/net/af_unix/Makefile
+index fb2e09f0f44b..110cc339598b 100644
+--- a/tools/testing/selftests/net/af_unix/Makefile
++++ b/tools/testing/selftests/net/af_unix/Makefile
+@@ -6,6 +6,7 @@ cc-option = $(call __cc-option, $(CC),,$(1),$(2))
+ CFLAGS += $(KHDR_INCLUDES) -Wall $(call cc-option,-Wflex-array-member-not-at-end)
  
- #define SO_PASSCRED_THREAD     88
- 
-+#define SO_MAX_DGRAM_QLEN     89
+ TEST_GEN_PROGS := \
++	dgram_qlen \
+ 	diag_uid \
+ 	scm_inq \
+ 	scm_pidfd \
+diff --git a/tools/testing/selftests/net/af_unix/dgram_qlen.c b/tools/testing/selftests/net/af_unix/dgram_qlen.c
+new file mode 100644
+index 000000000000..7a5f42339731
+--- /dev/null
++++ b/tools/testing/selftests/net/af_unix/dgram_qlen.c
+@@ -0,0 +1,243 @@
++// SPDX-License-Identifier: GPL-2.0
++/* SO_MAX_DGRAM_QLEN: per-socket datagram queue length for AF_UNIX. */
 +
- #if !defined(__KERNEL__)
- 
- #if __BITS_PER_LONG == 64
-diff --git a/arch/mips/include/uapi/asm/socket.h b/arch/mips/include/uapi/asm/socket.h
-index 7e49b24170d2..93e5a056e6d1 100644
---- a/arch/mips/include/uapi/asm/socket.h
-+++ b/arch/mips/include/uapi/asm/socket.h
-@@ -174,6 +174,8 @@
- 
- #define SO_PASSCRED_THREAD     88
- 
-+#define SO_MAX_DGRAM_QLEN     89
++#define _GNU_SOURCE
++#include <errno.h>
++#include <poll.h>
++#include <stdio.h>
++#include <sys/socket.h>
++#include <sys/types.h>
++#include <sys/un.h>
++#include <sys/wait.h>
++#include <time.h>
++#include <unistd.h>
 +
- #if !defined(__KERNEL__)
- 
- #if __BITS_PER_LONG == 64
-diff --git a/arch/parisc/include/uapi/asm/socket.h b/arch/parisc/include/uapi/asm/socket.h
-index e414c2397224..f79087bfbf4f 100644
---- a/arch/parisc/include/uapi/asm/socket.h
-+++ b/arch/parisc/include/uapi/asm/socket.h
-@@ -155,6 +155,8 @@
- 
- #define SO_PASSCRED_THREAD	0x4056
- 
-+#define SO_MAX_DGRAM_QLEN	0x4057
++#include "kselftest_harness.h"
 +
- #if !defined(__KERNEL__)
- 
- #if __BITS_PER_LONG == 64
-diff --git a/arch/sparc/include/uapi/asm/socket.h b/arch/sparc/include/uapi/asm/socket.h
-index 9ca7ec9ba450..fee3b12313b7 100644
---- a/arch/sparc/include/uapi/asm/socket.h
-+++ b/arch/sparc/include/uapi/asm/socket.h
-@@ -156,6 +156,8 @@
- 
- #define SO_PASSCRED_THREAD       0x0061
- 
-+#define SO_MAX_DGRAM_QLEN       0x0062
-+
- #if !defined(__KERNEL__)
- 
- 
-diff --git a/include/uapi/asm-generic/socket.h b/include/uapi/asm-generic/socket.h
-index 2e5d9db1c9fa..0b392c252307 100644
---- a/include/uapi/asm-generic/socket.h
-+++ b/include/uapi/asm-generic/socket.h
-@@ -158,6 +158,8 @@
- 
- #define SO_PASSCRED_THREAD	88
- 
++#ifndef SO_MAX_DGRAM_QLEN
 +#define SO_MAX_DGRAM_QLEN	89
++#endif
 +
- #if !defined(__KERNEL__)
- 
- #if __BITS_PER_LONG == 64 || (defined(__x86_64__) && defined(__ILP32__))
-diff --git a/net/unix/af_unix.c b/net/unix/af_unix.c
-index 53a5553bfb66..2afa958c8e2b 100644
---- a/net/unix/af_unix.c
-+++ b/net/unix/af_unix.c
-@@ -287,7 +287,8 @@ static inline int unix_may_send(struct sock *sk, struct sock *osk)
- 
- static inline int unix_recvq_full_lockless(const struct sock *sk)
- {
--	return skb_queue_len_lockless(&sk->sk_receive_queue) > sk->sk_max_ack_backlog;
-+	return skb_queue_len_lockless(&sk->sk_receive_queue) >
-+	       READ_ONCE(sk->sk_max_ack_backlog);
- }
- 
- struct sock *unix_peer_get(struct sock *s)
-@@ -945,6 +946,7 @@ static bool unix_custom_sockopt(int optname)
- 	switch (optname) {
- 	case SO_INQ:
- 	case SO_RIGHTS_NOTRUNC:
-+	case SO_MAX_DGRAM_QLEN:
- 		return true;
- 	default:
- 		return false;
-@@ -988,6 +990,29 @@ static int unix_setsockopt(struct socket *sock, int level, int optname,
- 		WRITE_ONCE(u->scm_rights_notrunc, val);
- 		break;
- 
-+	case SO_MAX_DGRAM_QLEN: {
-+		struct net *net = sock_net(sk);
-+		u32 old;
++FIXTURE(dgram_qlen)
++{
++	struct sockaddr_un addr;
++	socklen_t addrlen;
++	int rcv;
++};
 +
-+		if (sk->sk_type != SOCK_DGRAM)
-+			return -ENOPROTOOPT;
++FIXTURE_SETUP(dgram_qlen)
++{
++	/* A bound receiver, not a socketpair: a receiver whose peer is the
++	 * sender is exempt from the queue limit in unix_dgram_sendmsg().
++	 */
++	self->addr.sun_family = AF_UNIX;
++	self->addrlen = offsetof(struct sockaddr_un, sun_path) + 1 +
++		snprintf(self->addr.sun_path + 1,
++			 sizeof(self->addr.sun_path) - 1,
++			 "dgram_qlen.%d", getpid());
 +
-+		if (val < 0)
-+			return -EINVAL;
++	self->rcv = socket(AF_UNIX, SOCK_DGRAM | SOCK_NONBLOCK, 0);
++	ASSERT_LE(0, self->rcv);
++	ASSERT_EQ(0, bind(self->rcv, (struct sockaddr *)&self->addr,
++			  self->addrlen));
++}
 +
-+		if (val > READ_ONCE(net->unx.sysctl_max_dgram_qlen) &&
-+		    !sockopt_ns_capable(net->user_ns, CAP_NET_ADMIN))
-+			return -EPERM;
++FIXTURE_TEARDOWN(dgram_qlen)
++{
++	close(self->rcv);
++}
 +
-+		old = READ_ONCE(sk->sk_max_ack_backlog);
-+		WRITE_ONCE(sk->sk_max_ack_backlog, val);
++static int sender(FIXTURE_DATA(dgram_qlen) *self, int flags)
++{
++	int fd = socket(AF_UNIX, SOCK_DGRAM | flags, 0);
 +
-+		/* Raising frees slots without a read: wake all senders. */
-+		if (val > old)
-+			wake_up_interruptible_all(&u->peer_wait);
-+		break;
++	if (fd < 0)
++		return -1;
++	if (connect(fd, (struct sockaddr *)&self->addr, self->addrlen)) {
++		close(fd);
++		return -1;
++	}
++	return fd;
++}
++
++static int set_qlen(int fd, int val)
++{
++	return setsockopt(fd, SOL_SOCKET, SO_MAX_DGRAM_QLEN, &val, sizeof(val));
++}
++
++/* Send 1-byte datagrams until the queue is full; return how many fit. */
++static int fill(int fd)
++{
++	int n = 0;
++
++	while (send(fd, "x", 1, 0) == 1)
++		n++;
++	return errno == EAGAIN ? n : -errno;
++}
++
++static int drain(int fd)
++{
++	char c;
++	int n = 0;
++
++	while (recv(fd, &c, 1, 0) == 1)
++		n++;
++	return n;
++}
++
++/* Milliseconds since @start. */
++static long since_ms(const struct timespec *start)
++{
++	struct timespec now;
++
++	clock_gettime(CLOCK_MONOTONIC, &now);
++	return (now.tv_sec - start->tv_sec) * 1000 +
++	       (now.tv_nsec - start->tv_nsec) / 1000000;
++}
++
++static int sysctl_qlen(void)
++{
++	FILE *f = fopen("/proc/sys/net/unix/max_dgram_qlen", "r");
++	int val = -1;
++
++	if (f) {
++		if (fscanf(f, "%d", &val) != 1)
++			val = -1;
++		fclose(f);
++	}
++	return val;
++}
++
++TEST_F(dgram_qlen, bad_values)
++{
++	int stream = socket(AF_UNIX, SOCK_STREAM, 0);
++
++	ASSERT_EQ(-1, set_qlen(self->rcv, -1));
++	ASSERT_EQ(EINVAL, errno);
++
++	ASSERT_EQ(-1, set_qlen(stream, 4));
++	ASSERT_EQ(ENOPROTOOPT, errno);
++	close(stream);
++}
++
++/* Same off-by-one as the sysctl: a limit of N admits N + 1 datagrams. */
++TEST_F(dgram_qlen, limit_applies)
++{
++	int fd = sender(self, SOCK_NONBLOCK);
++
++	ASSERT_LE(0, fd);
++	ASSERT_EQ(0, set_qlen(self->rcv, 4));
++	ASSERT_EQ(5, fill(fd));
++	close(fd);
++}
++
++TEST_F(dgram_qlen, lower_keeps_queue)
++{
++	int fd = sender(self, SOCK_NONBLOCK);
++
++	ASSERT_LE(0, fd);
++	ASSERT_EQ(0, set_qlen(self->rcv, 8));
++	ASSERT_EQ(9, fill(fd));
++
++	ASSERT_EQ(0, set_qlen(self->rcv, 2));
++	ASSERT_EQ(0, fill(fd));
++	ASSERT_EQ(9, drain(self->rcv));
++	ASSERT_EQ(3, fill(fd));
++	close(fd);
++}
++
++/* Raising the limit must wake a sender blocked in send(), with no recv(). */
++TEST_F(dgram_qlen, raise_wakes_blocked_sender)
++{
++	struct timeval tv = { .tv_sec = 3 };
++	int fd = sender(self, 0), status;
++	pid_t pid;
++
++	ASSERT_LE(0, fd);
++	ASSERT_EQ(0, set_qlen(self->rcv, 2));
++	ASSERT_EQ(0, setsockopt(fd, SOL_SOCKET, SO_SNDTIMEO, &tv, sizeof(tv)));
++	while (send(fd, "x", 1, MSG_DONTWAIT) == 1)
++		;
++
++	pid = fork();
++	ASSERT_LE(0, pid);
++	if (pid == 0) {
++		struct timespec t;
++		int ret;
++
++		/* Without a wakeup, send() sleeps out the 3 s timeout. */
++		clock_gettime(CLOCK_MONOTONIC, &t);
++		ret = send(fd, "x", 1, 0);
++		ksft_print_msg("send() returned %d after %ld ms\n",
++			       ret, since_ms(&t));
++		_exit(ret == 1 && since_ms(&t) < 1000 ? 0 : 1);
 +	}
 +
- 	default:
- 		return -ENOPROTOOPT;
- 	}
++	usleep(200 * 1000);
++	ASSERT_EQ(0, set_qlen(self->rcv, 100));
++	ASSERT_EQ(pid, waitpid(pid, &status, 0));
++	ASSERT_EQ(0, WEXITSTATUS(status));
++	close(fd);
++}
++
++/* Same for a sender waiting in poll() for POLLOUT. */
++TEST_F(dgram_qlen, raise_wakes_poller)
++{
++	int fd = sender(self, SOCK_NONBLOCK), status;
++	struct pollfd pfd = { .events = POLLOUT };
++	pid_t pid;
++
++	ASSERT_LE(0, fd);
++	ASSERT_EQ(0, set_qlen(self->rcv, 2));
++	ASSERT_EQ(3, fill(fd));
++
++	pid = fork();
++	ASSERT_LE(0, pid);
++	if (pid == 0) {
++		struct timespec t;
++		int ret;
++
++		pfd.fd = fd;
++		clock_gettime(CLOCK_MONOTONIC, &t);
++		ret = poll(&pfd, 1, 3000);
++		ksft_print_msg("poll() returned %d revents %#x after %ld ms\n",
++			       ret, pfd.revents, since_ms(&t));
++		_exit(ret == 1 && (pfd.revents & POLLOUT) &&
++		      since_ms(&t) < 1000 ? 0 : 1);
++	}
++
++	usleep(200 * 1000);
++	ASSERT_EQ(0, set_qlen(self->rcv, 100));
++	ASSERT_EQ(pid, waitpid(pid, &status, 0));
++	ASSERT_EQ(0, WEXITSTATUS(status));
++	close(fd);
++}
++
++/* Without CAP_NET_ADMIN, the sysctl value is the ceiling. */
++TEST_F(dgram_qlen, unprivileged_ceiling)
++{
++	int max = sysctl_qlen(), status;
++	pid_t pid;
++
++	if (geteuid())
++		SKIP(return, "needs root to drop to nobody");
++	ASSERT_LE(0, max);
++
++	pid = fork();
++	ASSERT_LE(0, pid);
++	if (pid == 0) {
++		if (setresuid(65534, 65534, 65534))
++			_exit(10);
++		if (set_qlen(self->rcv, max))
++			_exit(11);
++		if (set_qlen(self->rcv, max + 1) != -1 || errno != EPERM)
++			_exit(12);
++		_exit(0);
++	}
++	ASSERT_EQ(pid, waitpid(pid, &status, 0));
++	ASSERT_EQ(0, WEXITSTATUS(status));
++
++	ASSERT_EQ(0, set_qlen(self->rcv, max + 1));	/* root may */
++}
++
++TEST_HARNESS_MAIN
 
 -- 
 2.56.1
