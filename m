@@ -1,60 +1,68 @@
 From: Matt Moeller <matthew.moeller@kinze.com>
-Subject: [PATCH 0/2] leds: Fix IS31FL3293 reset and leds-group-multicolor
- overflow
-Date: Wed, 02 Dec 2026 11:34:53 -0600
-Message-Id: <20261202-for-upstream-v1-0-709b6da8706b@kinze.com>
+Date: Wed, 02 Dec 2026 11:34:54 -0600
+Subject: [PATCH 1/2] leds: is31fl32xx: Fix the IS31FL3293 reset register
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-X-B4-Tracking: v=1; b=H4sIAAAAAAAC/yWM3Q6CMAyFX4X02ka3iJm+iuFiP0VmdJB2GBLCu
- 7PhTXO+k9NvBSGOJPBoVmD6RYljKqBODfjBphdhDIVBX/RNlYP9yDhPkpnsF69ta1TQZIy+Q3m
- ZmPq4HLpn92eZ3Zt8ro66cFYIHdvkh1p9KMi5KmvAREuGbdsB4q5vB5UAAAA=
-X-Change-ID: 20261202-for-upstream-45581d2e8829
+Message-Id: <20261202-for-upstream-v1-1-709b6da8706b@kinze.com>
+References: <20261202-for-upstream-v1-0-709b6da8706b@kinze.com>
+In-Reply-To: <20261202-for-upstream-v1-0-709b6da8706b@kinze.com>
 To: Lee Jones <lee@kernel.org>, Pavel Machek <pavel@kernel.org>, 
  Griffin Kroah-Hartman <griffin@kroah.com>, Daniel Mack <daniel@zonque.org>, 
  Jean-Jacques Hiblot <jjhiblot@traphandler.com>
 Cc: linux-leds@vger.kernel.org, linux-kernel@vger.kernel.org, 
  stable@vger.kernel.org, Matt Moeller <matthew.moeller@kinze.com>
 X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1796232915; l=1159;
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1796232915; l=1650;
  i=matthew.moeller@kinze.com; s=20261202; h=from:subject:message-id;
- bh=2Ee28NCBtSps3NgnRvhBYxMro4TIBsXCYvGA5oZpfuw=;
- b=/6WaWmVhfn1smCly4Nju7i1k6e4v327PwkBJF+QDfUFJpOpd+umIrtyIOcxgMS1wb9C6do/aY
- wg0LAX11CCAAHcOZFgAs+/UmNndj+clk9fVWgN11TigVK7Uvk+sJLD0
+ bh=WmMYKLinl1fBgft4DkaxJmnowFDgPwhCJQ6mZ6QOeqk=;
+ b=HvLuQ2Eo8cBPwe5nCOJgc9wrNAthMDScIFW+olu+8QEcOcGfFpXR684ZPlNvWTzdB5dFAPdyo
+ TN2HeDmN96aAvV/p9bfi+Z7QT8Y+/AtKl+MjosRlUTCmKxF/PMAiZ7D
 X-Developer-Key: i=matthew.moeller@kinze.com; a=ed25519;
  pk=JySOK4I4nq7IdjCTDrJ2bfdeioLfzUkXqkJX1bcv9Hc=
 X-Endpoint-Received: by B4 Relay for matthew.moeller@kinze.com/20261202 with auth_id=1722
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-Two fixes found while bringing up an IS31FL3293 RGB status LED grouped
-with leds-group-multicolor (three 12-bit channels, max_brightness 4095).
+The IS31FL3293 datasheet (Rev. A, 09/22/2022) lists the Reset Register
+at 3Fh; there is no register at 3Ch. Writing the 0xc5 magic to 0x3c
+does nothing, so is31fl3293_reset() leaves the chip in whatever state
+it was in before probe.
 
-Patch 1: the IS31FL3293 reset register is 0x3f, not 0x3c, so the driver
-never reset the chip and a bootloader-configured mode stayed in effect.
+That matters when a bootloader has already set the chip up. On our
+board U-Boot turns the status LED on in current-level mode (register
+0x02 = 0x2a, current level registers at 0xff); the chip then ignores the
+PWM registers this driver writes, and the LED stays white whatever
+brightness is set.
 
-Patch 2: leds_gmc_set() overflows unsigned int once LED brightness goes
-past 8 bits, sending wrapped values to the LEDs.
+Write the magic to 0x3f. On that board, writing 0xc5 to 0x3c leaves
+every register as it was, and writing it to 0x3f returns them to their
+default values (register 0x02 = 0x00), after which the brightness set
+through sysfs reaches the outputs.
 
-Both were tested on an AM335x board on 6.1.182 with the IS31FL3293
-support backported; on this tree (for-leds-next) they were build-tested
-only (ARM, W=1).
+The problem was found and this fix written with help from Claude
+(Anthropic), and tested on hardware.
 
-The problems were found and the fixes written with help from Claude
-(Anthropic).
-
+Fixes: a18983b95a61 ("leds: is31f132xx: Add support for is31fl3293")
+Cc: stable@vger.kernel.org
+Signed-off-by: Matt Moeller <matthew.moeller@kinze.com>
 ---
-Matt Moeller (2):
-      leds: is31fl32xx: Fix the IS31FL3293 reset register
-      leds: rgb: leds-group-multicolor: Fix overflow with high max_brightness
+ drivers/leds/leds-is31fl32xx.c | 2 +-
+ 1 file changed, 1 insertion(+), 1 deletion(-)
 
- drivers/leds/leds-is31fl32xx.c           | 2 +-
- drivers/leds/rgb/leds-group-multicolor.c | 7 +++++--
- 2 files changed, 6 insertions(+), 3 deletions(-)
----
-base-commit: 6881bcee6db3a7a3f9ff2b5ff01a1b43ee97bc83
-change-id: 20261202-for-upstream-45581d2e8829
+diff --git a/drivers/leds/leds-is31fl32xx.c b/drivers/leds/leds-is31fl32xx.c
+index 513ada8445b4..2abc2d2fb29b 100644
+--- a/drivers/leds/leds-is31fl32xx.c
++++ b/drivers/leds/leds-is31fl32xx.c
+@@ -45,7 +45,7 @@
+ #define IS31FL3293_CL_REG 0x10
+ #define IS31FL3293_COLOR_UPDATE_REG 0x27
+ #define IS31FL3293_COLOR_UPDATE_MAGIC 0xc5
+-#define IS31FL3293_RESET_REG 0x3c
++#define IS31FL3293_RESET_REG 0x3f
+ #define IS31FL3293_RESET_MAGIC 0xc5
+ #define IS31FL3293_MAX_MICROAMP 20000
+ 
 
-Best regards,
---  
-Matt Moeller <matthew.moeller@kinze.com>
+-- 
+2.53.0
 
