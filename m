@@ -1,15 +1,12 @@
 From: Manivannan Sadhasivam <manivannan.sadhasivam@oss.qualcomm.com>
-Subject: [PATCH 0/2] bus: mhi: host: Do not abort system suspend when the
- MHI device is busy
-Date: Wed, 02 Dec 2026 09:43:55 +0100
-Message-Id: <20261202-mhi-suspend-fix-v1-0-451bdce5733c@oss.qualcomm.com>
+Date: Wed, 02 Dec 2026 09:43:56 +0100
+Subject: [PATCH 1/2] bus: mhi: host: Add mhi_pm_suspend_force() API
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
-Content-Transfer-Encoding: 8bit
-X-B4-Tracking: v=1; b=H4sIAEvaD2sC/yWMQQqDQBAEvyJzdmDXg0S/EnIwO504ghvZiSEg/
- t1JvDRUQ9VGhqIw6quNCj5q+soOsa4ojUN+glWcqQlNG314HpVttQVZ+KFfHi4BEpGCSEduLQV
- +/4vX28m23iek9y9D+34ApVCA4nMAAAA=
-X-Change-ID: 20261202-mhi-suspend-fix-a80ed1ec0dd9
+Content-Transfer-Encoding: 7bit
+Message-Id: <20261202-mhi-suspend-fix-v1-1-451bdce5733c@oss.qualcomm.com>
+References: <20261202-mhi-suspend-fix-v1-0-451bdce5733c@oss.qualcomm.com>
+In-Reply-To: <20261202-mhi-suspend-fix-v1-0-451bdce5733c@oss.qualcomm.com>
 To: Manivannan Sadhasivam <mani@kernel.org>, 
  Jeff Hugo <jeff.hugo@oss.qualcomm.com>, 
  Loic Poulain <loic.poulain@oss.qualcomm.com>
@@ -19,60 +16,164 @@ Cc: mhi@lists.linux.dev, linux-arm-msm@vger.kernel.org,
  Manivannan Sadhasivam <manivannan.sadhasivam@oss.qualcomm.com>, 
  stable@vger.kernel.org
 X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=openpgp-sha256; l=1713;
+X-Developer-Signature: v=1; a=openpgp-sha256; l=5294;
  i=manivannan.sadhasivam@oss.qualcomm.com; h=from:subject:message-id;
- bh=2VVmi4atJdKbt06tYU+GCm9g+0MK8JEjcYGIxW1aUKs=;
- b=owEBbQGS/pANAwAKAVWfEeb+kc71AcsmYgBrD9pRj+Aiu70wXKcGjzuQWIxZWsNX5hF7hcR5+
- ZkOH8z1DA2JATMEAAEKAB0WIQRnpUMqgUjL2KRYJ5dVnxHm/pHO9QUCaw/aUQAKCRBVnxHm/pHO
- 9W4fB/9zN1Cj4WPe5TVnsev51MVMrotgRXjVXOhzsW42tgiP65yironXCXletBC5A+NkFPFM/4f
- 1CUJT4+hSdu4pWquM5uHXwDFAavbNNkHqFU1/XOMprmZa6Mpw99qaRoqWbJ4GdeOqDz9GKMjD4M
- VoLn8iXkZ8Qz83tWLDmOBMjHTYoVBUP9ToszPs+QM867yQErITCKvmbziLDqpKmHRhTSJ8NYLFU
- cwqJxaHqdFhFFbN/LJynSJy/PcltyeFdLRhNQVFGqDkOO0R9q34h4uVkuPVcT8ikUa7uZbS2X+q
- qPhtq7eeU6afzhDYywuIMkCp5nkmuU3Mw6aY9CBDQ09MmHCq
+ bh=/0Ru0EYeY1o1/Vp6UVuN6dYK4IUrJZP3b2z6oWC+tLM=;
+ b=owEBbQGS/pANAwAKAVWfEeb+kc71AcsmYgBrD9pSPe0GDfu4ZuoxDeZMqF9fsZRVV1jekWIOb
+ TD+6CdE5OCJATMEAAEKAB0WIQRnpUMqgUjL2KRYJ5dVnxHm/pHO9QUCaw/aUgAKCRBVnxHm/pHO
+ 9TfTCACenmJ4KxnyfRdlTJu1zv2IJnEJ/n1nWp2JusyGQMe6kicnlmjr8d/cwry112m5ZMzrf6A
+ x1HqvnTXBts5EqqsScE1iVRYVgxZQ7937tGnVFjnP1IhMU3J3yPlvedeq6THdEP+eFn80pWi+0x
+ 7LhJpKuaQrm+N1e1+ldTw1pnHb/Z0OhWRSagyFsiE8ZpR2mIX6zI0NO745DvBOCmdhFS53AlO35
+ fWoKh+S+Q8kq9fK39UbDNoizPXxyPq6RO0wQLOYQbK+Ka58CfUMjCm5ySCoQiBRmG0rEXiLVu2Z
+ 8bcrEH3hfHjUCWGjIYBgAcsqPVClYb/dmiPGhj6l8ETA3yrT
 X-Developer-Key: i=manivannan.sadhasivam@oss.qualcomm.com; a=openpgp;
  fpr=C668AEC3C3188E4C611465E7488550E901166008
 X-Endpoint-Received: by B4 Relay for manivannan.sadhasivam@oss.qualcomm.com/default with auth_id=461
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-Hi,
+Currently, mhi_pm_suspend() returns -EBUSY when suspend is not completed
+due to device asserting WAKE or packets pending to be transferred to the
+device. While this suspend abort works fine for runtime suspend, it is a
+disaster for system suspend, because a single driver aborting suspend
+aborts the entire suspend process.
 
-This series fixes the system suspend issue reported on both Qcom Glymur based
-laptops and Lenovo Thinkpad T16. The MHI driver was preventing the system
-suspend by erroring out the suspend callback if the device was busy. But now,
-the series tries to drain the in flight uplink transfers and proceeds with the
-system suspend upon timeout. During resume, the resume callback will recover
-the device if needed.
+So to fix this issue, introduce a new API mhi_pm_suspend_force(), which
+forces the MHI stack to trigger suspend instead of bailing out. It does so
+by waiting 100ms for the pending packets to be drained and ignoring device
+WAKE. Even if the device is wakeup capable, suspend can proceed and the
+device can wakeup the system later.
 
-This series supersedes the series from Len Brown [1], which just ignored the
-error returned by the suspend callback. That lets system suspend proceed, but
-the failed suspend has already cleared MHI_PCI_DEV_SUSPENDED, so the resume
-callback bails out early and never recovers a device that lost power while
-suspended.
-
-[1] https://lore.kernel.org/mhi/20261113151940.2922539-1-lenb@kernel.org
-
-Testing
-=======
-
-I've tested this series on Glymur CRD. But testing needs to be done on Lenovo
-Thinkpad T16. I hope Len can test it on his machine.
+If the packets are not drained within the 100ms timeout, -EIO is returned
+to the caller and the caller is expected to handle that failure
+accordingly.
 
 Signed-off-by: Manivannan Sadhasivam <manivannan.sadhasivam@oss.qualcomm.com>
+Cc: stable@vger.kernel.org
 ---
-Manivannan Sadhasivam (2):
-      bus: mhi: host: Add mhi_pm_suspend_force() API
-      bus: mhi: host: pci_generic: Use mhi_pm_suspend_force() for system suspend
+ drivers/bus/mhi/host/internal.h |  3 +++
+ drivers/bus/mhi/host/pm.c       | 38 ++++++++++++++++++++++++++++++++------
+ include/linux/mhi.h             | 14 ++++++++++++++
+ 3 files changed, 49 insertions(+), 6 deletions(-)
 
- drivers/bus/mhi/host/internal.h    |  3 +++
- drivers/bus/mhi/host/pci_generic.c | 18 +++++++++++++-----
- drivers/bus/mhi/host/pm.c          | 38 ++++++++++++++++++++++++++++++++------
- include/linux/mhi.h                | 14 ++++++++++++++
- 4 files changed, 62 insertions(+), 11 deletions(-)
----
-base-commit: c1d8ed37bf1b82c83c10a390890609e1165bdca4
-change-id: 20261202-mhi-suspend-fix-a80ed1ec0dd9
+diff --git a/drivers/bus/mhi/host/internal.h b/drivers/bus/mhi/host/internal.h
+index 7b0ee5e3a12d..a11a00b2eda5 100644
+--- a/drivers/bus/mhi/host/internal.h
++++ b/drivers/bus/mhi/host/internal.h
+@@ -292,6 +292,9 @@ struct mhi_chan {
+ /* Default MHI timeout */
+ #define MHI_TIMEOUT_MS (1000)
+ 
++#define MHI_PKT_DRAIN_POLL_US (1 * USEC_PER_MSEC)
++#define MHI_PKT_DRAIN_TIMEOUT_US (100 * USEC_PER_MSEC)
++
+ /* debugfs related functions */
+ #ifdef CONFIG_MHI_BUS_DEBUG
+ void mhi_create_debugfs(struct mhi_controller *mhi_cntrl);
+diff --git a/drivers/bus/mhi/host/pm.c b/drivers/bus/mhi/host/pm.c
+index ced83fbb1a51..847774f19161 100644
+--- a/drivers/bus/mhi/host/pm.c
++++ b/drivers/bus/mhi/host/pm.c
+@@ -9,6 +9,7 @@
+ #include <linux/dma-direction.h>
+ #include <linux/dma-mapping.h>
+ #include <linux/interrupt.h>
++#include <linux/iopoll.h>
+ #include <linux/list.h>
+ #include <linux/mhi.h>
+ #include <linux/module.h>
+@@ -856,7 +857,7 @@ void mhi_pm_st_worker(struct work_struct *work)
+ 	}
+ }
+ 
+-int mhi_pm_suspend(struct mhi_controller *mhi_cntrl)
++static int __mhi_pm_suspend(struct mhi_controller *mhi_cntrl, bool force)
+ {
+ 	struct mhi_chan *itr, *tmp;
+ 	struct device *dev = &mhi_cntrl->mhi_dev->dev;
+@@ -869,10 +870,24 @@ int mhi_pm_suspend(struct mhi_controller *mhi_cntrl)
+ 	if (MHI_PM_IN_ERROR_STATE(mhi_cntrl->pm_state))
+ 		return -EIO;
+ 
+-	/* Return busy if there are any pending resources */
+-	if (atomic_read(&mhi_cntrl->dev_wake) ||
+-	    atomic_read(&mhi_cntrl->pending_pkts))
+-		return -EBUSY;
++	if (force) {
++		int pkts;
++
++		ret = readx_poll_timeout(atomic_read, &mhi_cntrl->pending_pkts, pkts,
++					 !pkts || MHI_PM_IN_ERROR_STATE(mhi_cntrl->pm_state),
++					 MHI_PKT_DRAIN_POLL_US, MHI_PKT_DRAIN_TIMEOUT_US);
++
++		if (ret || MHI_PM_IN_ERROR_STATE(mhi_cntrl->pm_state)) {
++			dev_err(dev, "Could not drain pending packets, PM state: %s\n",
++				to_mhi_pm_state_str(mhi_cntrl->pm_state));
++			return -EIO;
++		}
++	} else {
++		/* Return busy if there are any pending resources */
++		if (atomic_read(&mhi_cntrl->dev_wake) ||
++		    atomic_read(&mhi_cntrl->pending_pkts))
++			return -EBUSY;
++	}
+ 
+ 	/* Take MHI out of M2 state */
+ 	read_lock_bh(&mhi_cntrl->pm_lock);
+@@ -897,7 +912,7 @@ int mhi_pm_suspend(struct mhi_controller *mhi_cntrl)
+ 
+ 	write_lock_irq(&mhi_cntrl->pm_lock);
+ 
+-	if (atomic_read(&mhi_cntrl->dev_wake) ||
++	if ((!force && atomic_read(&mhi_cntrl->dev_wake)) ||
+ 	    atomic_read(&mhi_cntrl->pending_pkts)) {
+ 		write_unlock_irq(&mhi_cntrl->pm_lock);
+ 		return -EBUSY;
+@@ -959,8 +974,19 @@ int mhi_pm_suspend(struct mhi_controller *mhi_cntrl)
+ 
+ 	return 0;
+ }
++
++int mhi_pm_suspend(struct mhi_controller *mhi_cntrl)
++{
++	return __mhi_pm_suspend(mhi_cntrl, false);
++}
+ EXPORT_SYMBOL_GPL(mhi_pm_suspend);
+ 
++int mhi_pm_suspend_force(struct mhi_controller *mhi_cntrl)
++{
++	return __mhi_pm_suspend(mhi_cntrl, true);
++}
++EXPORT_SYMBOL_GPL(mhi_pm_suspend_force);
++
+ static int __mhi_pm_resume(struct mhi_controller *mhi_cntrl, bool force)
+ {
+ 	struct mhi_chan *itr, *tmp;
+diff --git a/include/linux/mhi.h b/include/linux/mhi.h
+index 65e8a397cc50..63823214f3fb 100644
+--- a/include/linux/mhi.h
++++ b/include/linux/mhi.h
+@@ -674,6 +674,20 @@ void mhi_unprepare_after_power_down(struct mhi_controller *mhi_cntrl);
+  */
+ int mhi_pm_suspend(struct mhi_controller *mhi_cntrl);
+ 
++/**
++ * mhi_pm_suspend_force - Force MHI into a suspended state
++ * @mhi_cntrl: MHI controller
++ *
++ * Like mhi_pm_suspend(), but instead of returning busy as soon as the device
++ * has pending work, it waits a bounded time for the uplink transfers to drain
++ * and ignores the device WAKE vote. A wakeup capable device can still wake the
++ * system up later. This API is intended for system suspend, where one driver
++ * refusing to suspend aborts the whole transition.
++ *
++ * Return: 0 if the suspend succeeds, a negative error code otherwise
++ */
++int mhi_pm_suspend_force(struct mhi_controller *mhi_cntrl);
++
+ /**
+  * mhi_pm_resume - Resume MHI from suspended state
+  * @mhi_cntrl: MHI controller
 
-Best regards,
---  
-மணிவண்ணன் சதாசிவம்
+-- 
+2.43.0
 
