@@ -1,1727 +1,405 @@
-From: Ben Grisdale <bengris32@protonmail.ch>
-Date: Wed, 02 Dec 2026 16:47:02 +0000
-Subject: [PATCH 4/4] pinctrl: mediatek: mt6797: Add EINT support
+From: Dave Marquardt <davemarq@linux.ibm.com>
+Subject: [PATCH v21 00/13] scsi: ibmvfc: make ibmvfc support FPIN messages
+Date: Wed, 02 Dec 2026 11:28:54 -0600
+Message-Id: <20261202-ibmvfc-fpin-support-v21-0-f678de2c7bb4@linux.ibm.com>
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261202-mt6797-pinctrl-improvements-v1-4-86e87235fcb8@protonmail.ch>
-References: <20261202-mt6797-pinctrl-improvements-v1-0-86e87235fcb8@protonmail.ch>
-In-Reply-To: <20261202-mt6797-pinctrl-improvements-v1-0-86e87235fcb8@protonmail.ch>
-To: Sean Wang <sean.wang@kernel.org>, 
- Yassine Oudjana <y.oudjana@protonmail.com>, 
- Linus Walleij <linusw@kernel.org>, Rob Herring <robh@kernel.org>, 
- Krzysztof Kozlowski <krzk+dt@kernel.org>, 
- Conor Dooley <conor+dt@kernel.org>, 
- Matthias Brugger <matthias.bgg@gmail.com>, 
- AngeloGioacchino Del Regno <angelogioacchino.delregno@collabora.com>, 
- Andy Teng <andy.teng@mediatek.com>
-Cc: linux-mediatek@lists.infradead.org, linux-gpio@vger.kernel.org, 
- devicetree@vger.kernel.org, linux-kernel@vger.kernel.org, 
- linux-arm-kernel@lists.infradead.org, 
- Ben Grisdale <bengris32@protonmail.ch>
-X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1796230032; l=52166;
- i=bengris32@protonmail.ch; s=20261018; h=from:subject:message-id;
- bh=MPgM0coJE1uQCLnTOYLf61YQlbJYhKypma2tl86CYXI=;
- b=ln0bY8ByfiY07n3pxTjUEnjbqukqePyXAbd6F+768YUuBiFtaw+9Fi8SRd1vuGTz3QLND3ELN
- Gc5iLyI3oS/AgQjuetQeum7KDCokLeqPTSAYjV2PMbGpqdw8B3C21Gy
-X-Developer-Key: i=bengris32@protonmail.ch; a=ed25519;
- pk=4ewFRC2yNph/tXokHVzIDlgOA9Hxecf1AlBuD4eOnaU=
-X-Endpoint-Received: by B4 Relay for bengris32@protonmail.ch/20261018 with auth_id=1233
+X-B4-Tracking: v=1; b=H4sIAAAAAAAC/3XSS07DMBAG4KugrHHl94MV90As7HhMjdokctKoV
+ dW7YxcEAezlWPY3v8Zz7WZIEebu6eHaJVjjHMchF5Q8PnT93g5vgKLPBx3FVGJDBYruuIYehSk
+ OaD5N05gWBOAs91g7TkWXX04JQjzf2ZfXz3o+uXfol0KVGyGNR7TsE9hfOubcYLzjhDOOEUHLJ
+ cHBPx/icDrvcuddPx7L832clzFd7rFXQkufL4PhasJ8CWEkmGUhBOWVcn/QEnMl7FsiGKuGxLL
+ kNJHWBctD31clvpGIaEg8SxY7LJnTXlNRlcRWMg1JFEkLragEorStSnIjUdmQZJHyJ1grhQJfz
+ 6R+pEw1JJUlAyACMcL2hlQlvZVac9JZ8lIzp7hi0rKqZDYS5Q3JZIlaG0KOBcrTmkTxRmrtE8V
+ ln7ADJ4E7Sf9N/Ha7fQDKbSDEXgMAAA==
+X-Change-ID: 20260925-ibmvfc-fpin-support-eeba4d08b425
+To: Madhavan Srinivasan <maddy@linux.ibm.com>, 
+ Michael Ellerman <mpe@ellerman.id.au>, Nicholas Piggin <npiggin@gmail.com>, 
+ "Christophe Leroy (CS GROUP)" <chleroy@kernel.org>, 
+ "James E.J. Bottomley" <James.Bottomley@HansenPartnership.com>, 
+ "Martin K. Petersen" <mkp@kernel.org>, 
+ Tyrel Datwyler <tyreld@linux.ibm.com>, 
+ Brian King <brking@linux.vnet.ibm.com>, Brian King <brking@linux.ibm.com>
+Cc: linux-scsi@vger.kernel.org, linuxppc-dev@lists.ozlabs.org, 
+ linux-kernel@vger.kernel.org, Dave Marquardt <davemarq@linux.ibm.com>
+X-Mailer: b4 0.14.3
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1796232537; l=20917;
+ i=davemarq@linux.ibm.com; s=20260216; h=from:subject:message-id;
+ bh=r0mYQk9UaZvAlFO+QS3LAYpCe3IW6hAj/ZzEBQiQHGE=;
+ b=17WOxlc8n3HM7+0uX4PEB4+RU0UzgX60Oi+5HcZEcNq3IevesCnxqDindBRQCK4le+BSMT0Y7
+ TFBg8hys+xcChemWnM5DFkeUV/5cmN7w1bmt4kfZoM7WmW8wCVXAh1B
+X-Developer-Key: i=davemarq@linux.ibm.com; a=ed25519;
+ pk=vy0/nfobrje6EqZxuyw6a3ZstytG8WK2vf5Y3xtGrEg=
+X-Endpoint-Received: by B4 Relay for davemarq@linux.ibm.com/20260216 with auth_id=689
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-The MT6797 EINT controller supports 192 external interrupts. 174 of
-these are routed to GPIOs, though EINT70-EINT72 are unusable as noted
-in the EINT table of the MT6797 functional specification [1].
+This patch series adds FPIN (fabric performance impact notification)
+support to the ibmvfc (IBM Virtual Fibre Channel) driver. This comes
+in three flavors:
 
-Among the GPIO EINTs, only EINT0-EINT15 provide debounce registers [2],
-sharing the same debounce time configuration as MT6765. The functional
-specification also marks EINT16 as debounced, but there is no debounce
-register for it.
+- basic, to recognize existing FPIN messages from the virtual I/O
+  server (VIOS) (patch 6)
+- full, supporting additional FPIN information and using its own
+  asynchronous sub-queue and interrupt (patches 8-12)
+- extended, supporting FC-LS-5 (patch 13)
 
-The EINT signals for the EINT0-EINT16 pins are only routed to the
-controller when they are set to their dedicated EINT function (mode 1).
-The other GPIO EINTs are routed to the controller by default in GPIO
-mode (mode 0).
+Full and extended FPIN support requires a new asynchronous sub-queue
+with its own interrupt. The asynchronous sub-queue support requires
+ibmvfc to also support a new IBMVFC_NOOP command, which the driver
+recognizes and ignores (patch 7).
 
-In addition to the EINTs wired to GPIOs, 12 EINTs are wired internally
-to the PMIC, the C2K modem and SSUSB. Define virtual GPIOs for these
-after the last real GPIO (GPIO262-GPIO273), as they have no physical
-pin. The remaining EINTs marked as "RESERVED" [1] are not included.
+The asynchronous sub-queue work is split across five patches: patch 8
+defines the necessary data structures, patch 9 extends the async event
+handlers to accept events from the new queue, patch 10 adds the
+interrupt and drain routines for the queue, patch 11 extends channel
+registration to accommodate the new queue, and patch 12 registers the
+queue during channel initialization, advertises support to VIOS during
+NPIV login, and routes events from the queue to the handlers. Patches
+1-5 fix IRQ cleanup and error handling bugs exposed during that work.
+Patch 13 adds extended FPIN handling on top of the new queue.
 
-Add the EINT number of each pin and describe the EINT hardware. Also
-use the Paris PM ops, which handle EINT wakeup sources during suspend.
+All three modes convert an incoming FPIN message from VIOS to an FC
+extended link service message, in some cases using default values for
+information not provided by the VIOS FPIN message but expected in the
+FC ELS message. This FC ELS message is passed to fc_host_fpin_rcv for
+updating statistics and sending the information upstream by netlink
+multicast, where it may be read by listeners including the DM
+multipath daemon "multipathd."
 
-Link: https://www.96boards.org/documentation/consumer/mediatekx20/additional-docs/docs/MT6797_Functional_Specification_V1_0.pdf [1]
-Link: https://www.96boards.org/documentation/consumer/mediatekx20/additional-docs/docs/MT6797_Register_Table_Part_1.pdf [2]
-Signed-off-by: Ben Grisdale <bengris32@protonmail.ch>
+Signed-off-by: Tyrel Datwyler <tyreld@linux.ibm.com>
+Signed-off-by: Dave Marquardt <davemarq@linux.ibm.com>
+
 ---
- drivers/pinctrl/mediatek/pinctrl-mt6797.c     |  12 +
- drivers/pinctrl/mediatek/pinctrl-mtk-mt6797.h | 427 +++++++++++++++-----------
- 2 files changed, 268 insertions(+), 171 deletions(-)
+Changes in v21:
+- patch 3: added Fixes: tag
+- patch 12: zero active_queues for the async, SCSI and NVMe channel sets
+  whenever ibmvfc_reenable_crq_queue() and ibmvfc_reset_crq() deregister
+  the sub-CRQs, not only when registration fails
+- Link to v20: https://lore.kernel.org/r/20261130-ibmvfc-fpin-support-v20-0-50beb6e4b62a@linux.ibm.com
 
-diff --git a/drivers/pinctrl/mediatek/pinctrl-mt6797.c b/drivers/pinctrl/mediatek/pinctrl-mt6797.c
-index b2e1a90bf187..df3052f05dcc 100644
---- a/drivers/pinctrl/mediatek/pinctrl-mt6797.c
-+++ b/drivers/pinctrl/mediatek/pinctrl-mt6797.c
-@@ -712,6 +712,8 @@ static const unsigned int mt6797_pull_type[] = {
- 	[232 ... 237] = MTK_PULL_PU_PD_TYPE,		/* URXD1 - SPI1_CS */
- 	[238 ... 241] = MTK_PULL_PD_TYPE,		/* SDA4 - SCL5 */
- 	[242 ... 261] = MTK_PULL_PU_PD_TYPE,		/* SPI2_CK - JTRST_B */
-+	/* Virtual GPIOs have no pull resistors */
-+	[262 ... 273] = 0,
- };
- 
- static const struct mtk_pin_reg_calc mt6797_reg_cals[PINCTRL_PIN_REG_MAX] = {
-@@ -732,6 +734,14 @@ static const struct mtk_pin_reg_calc mt6797_reg_cals[PINCTRL_PIN_REG_MAX] = {
- 	[PINCTRL_PIN_REG_RDSEL] = MTK_RANGE(mt6797_pin_rdsel_range),
- };
- 
-+static const struct mtk_eint_hw mt6797_eint_hw = {
-+	.port_mask = 7,
-+	.ports     = 6,
-+	.ap_num    = 192,
-+	.db_cnt    = 16,
-+	.db_time   = debounce_time_mt6765,
-+};
-+
- static const char * const mt6797_pinctrl_register_base_names[] = {
- 	"gpio", "iocfgl", "iocfgb", "iocfgr", "iocfgt",
- };
-@@ -741,6 +751,7 @@ static const struct mtk_pin_soc mt6797_data = {
- 	.pins = mtk_pins_mt6797,
- 	.npins = ARRAY_SIZE(mtk_pins_mt6797),
- 	.ngrps = ARRAY_SIZE(mtk_pins_mt6797),
-+	.eint_hw = &mt6797_eint_hw,
- 	.gpio_m = 0,
- 	.base_names = mt6797_pinctrl_register_base_names,
- 	.nbase_names = ARRAY_SIZE(mt6797_pinctrl_register_base_names),
-@@ -763,6 +774,7 @@ static struct platform_driver mt6797_pinctrl_driver = {
- 	.driver = {
- 		.name = "mt6797-pinctrl",
- 		.of_match_table = mt6797_pinctrl_of_match,
-+		.pm = pm_sleep_ptr(&mtk_paris_pinctrl_pm_ops),
- 	},
- 	.probe = mtk_paris_pinctrl_probe,
- };
-diff --git a/drivers/pinctrl/mediatek/pinctrl-mtk-mt6797.h b/drivers/pinctrl/mediatek/pinctrl-mtk-mt6797.h
-index e6bffc91664f..bc510a59ebdd 100644
---- a/drivers/pinctrl/mediatek/pinctrl-mtk-mt6797.h
-+++ b/drivers/pinctrl/mediatek/pinctrl-mtk-mt6797.h
-@@ -213,7 +213,7 @@ static const struct mtk_pin_desc mtk_pins_mt6797[] = {
- 	),
- 	MTK_PIN(
- 		28, "GPIO28",
--		MTK_EINT_FUNCTION(NO_EINT_SUPPORT, NO_EINT_SUPPORT),
-+		MTK_EINT_FUNCTION(0, 17),
- 		DRV_GRP2,
- 		MTK_FUNCTION(0, "GPIO28"),
- 		MTK_FUNCTION(1, "SPI5_CLK_A"),
-@@ -226,7 +226,7 @@ static const struct mtk_pin_desc mtk_pins_mt6797[] = {
- 	),
- 	MTK_PIN(
- 		29, "GPIO29",
--		MTK_EINT_FUNCTION(NO_EINT_SUPPORT, NO_EINT_SUPPORT),
-+		MTK_EINT_FUNCTION(0, 18),
- 		DRV_GRP2,
- 		MTK_FUNCTION(0, "GPIO29"),
- 		MTK_FUNCTION(1, "SPI5_MI_A"),
-@@ -247,7 +247,7 @@ static const struct mtk_pin_desc mtk_pins_mt6797[] = {
- 	),
- 	MTK_PIN(
- 		31, "GPIO31",
--		MTK_EINT_FUNCTION(NO_EINT_SUPPORT, NO_EINT_SUPPORT),
-+		MTK_EINT_FUNCTION(0, 19),
- 		DRV_GRP2,
- 		MTK_FUNCTION(0, "GPIO31"),
- 		MTK_FUNCTION(1, "CMMCLK1"),
-@@ -255,7 +255,7 @@ static const struct mtk_pin_desc mtk_pins_mt6797[] = {
- 	),
- 	MTK_PIN(
- 		32, "GPIO32",
--		MTK_EINT_FUNCTION(NO_EINT_SUPPORT, NO_EINT_SUPPORT),
-+		MTK_EINT_FUNCTION(0, 20),
- 		DRV_GRP2,
- 		MTK_FUNCTION(0, "GPIO32"),
- 		MTK_FUNCTION(1, "SPI5_CS_A"),
-@@ -268,7 +268,7 @@ static const struct mtk_pin_desc mtk_pins_mt6797[] = {
- 	),
- 	MTK_PIN(
- 		33, "GPIO33",
--		MTK_EINT_FUNCTION(NO_EINT_SUPPORT, NO_EINT_SUPPORT),
-+		MTK_EINT_FUNCTION(0, 21),
- 		DRV_GRP2,
- 		MTK_FUNCTION(0, "GPIO33"),
- 		MTK_FUNCTION(1, "SPI5_MO_A"),
-@@ -281,7 +281,7 @@ static const struct mtk_pin_desc mtk_pins_mt6797[] = {
- 	),
- 	MTK_PIN(
- 		34, "GPIO34",
--		MTK_EINT_FUNCTION(NO_EINT_SUPPORT, NO_EINT_SUPPORT),
-+		MTK_EINT_FUNCTION(0, 22),
- 		DRV_GRP2,
- 		MTK_FUNCTION(0, "GPIO34"),
- 		MTK_FUNCTION(1, "CMFLASH"),
-@@ -294,7 +294,7 @@ static const struct mtk_pin_desc mtk_pins_mt6797[] = {
- 	),
- 	MTK_PIN(
- 		35, "GPIO35",
--		MTK_EINT_FUNCTION(NO_EINT_SUPPORT, NO_EINT_SUPPORT),
-+		MTK_EINT_FUNCTION(0, 23),
- 		DRV_GRP2,
- 		MTK_FUNCTION(0, "GPIO35"),
- 		MTK_FUNCTION(1, "CMMCLK3"),
-@@ -307,7 +307,7 @@ static const struct mtk_pin_desc mtk_pins_mt6797[] = {
- 	),
- 	MTK_PIN(
- 		36, "GPIO36",
--		MTK_EINT_FUNCTION(NO_EINT_SUPPORT, NO_EINT_SUPPORT),
-+		MTK_EINT_FUNCTION(0, 24),
- 		DRV_GRP2,
- 		MTK_FUNCTION(0, "GPIO36"),
- 		MTK_FUNCTION(1, "CMMCLK2"),
-@@ -320,21 +320,21 @@ static const struct mtk_pin_desc mtk_pins_mt6797[] = {
- 	),
- 	MTK_PIN(
- 		37, "GPIO37",
--		MTK_EINT_FUNCTION(NO_EINT_SUPPORT, NO_EINT_SUPPORT),
-+		MTK_EINT_FUNCTION(0, 25),
- 		DRV_FIXED,
- 		MTK_FUNCTION(0, "GPIO37"),
- 		MTK_FUNCTION(1, "SCL0_0")
- 	),
- 	MTK_PIN(
- 		38, "GPIO38",
--		MTK_EINT_FUNCTION(NO_EINT_SUPPORT, NO_EINT_SUPPORT),
-+		MTK_EINT_FUNCTION(0, 26),
- 		DRV_FIXED,
- 		MTK_FUNCTION(0, "GPIO38"),
- 		MTK_FUNCTION(1, "SDA0_0")
- 	),
- 	MTK_PIN(
- 		39, "GPIO39",
--		MTK_EINT_FUNCTION(NO_EINT_SUPPORT, NO_EINT_SUPPORT),
-+		MTK_EINT_FUNCTION(0, 27),
- 		DRV_GRP0,
- 		MTK_FUNCTION(0, "GPIO39"),
- 		MTK_FUNCTION(1, "DPI_D0"),
-@@ -347,7 +347,7 @@ static const struct mtk_pin_desc mtk_pins_mt6797[] = {
- 	),
- 	MTK_PIN(
- 		40, "GPIO40",
--		MTK_EINT_FUNCTION(NO_EINT_SUPPORT, NO_EINT_SUPPORT),
-+		MTK_EINT_FUNCTION(0, 28),
- 		DRV_GRP0,
- 		MTK_FUNCTION(0, "GPIO40"),
- 		MTK_FUNCTION(1, "DPI_D1"),
-@@ -360,7 +360,7 @@ static const struct mtk_pin_desc mtk_pins_mt6797[] = {
- 	),
- 	MTK_PIN(
- 		41, "GPIO41",
--		MTK_EINT_FUNCTION(NO_EINT_SUPPORT, NO_EINT_SUPPORT),
-+		MTK_EINT_FUNCTION(0, 29),
- 		DRV_GRP0,
- 		MTK_FUNCTION(0, "GPIO41"),
- 		MTK_FUNCTION(1, "DPI_D2"),
-@@ -373,7 +373,7 @@ static const struct mtk_pin_desc mtk_pins_mt6797[] = {
- 	),
- 	MTK_PIN(
- 		42, "GPIO42",
--		MTK_EINT_FUNCTION(NO_EINT_SUPPORT, NO_EINT_SUPPORT),
-+		MTK_EINT_FUNCTION(0, 30),
- 		DRV_GRP0,
- 		MTK_FUNCTION(0, "GPIO42"),
- 		MTK_FUNCTION(1, "DPI_D3"),
-@@ -386,7 +386,7 @@ static const struct mtk_pin_desc mtk_pins_mt6797[] = {
- 	),
- 	MTK_PIN(
- 		43, "GPIO43",
--		MTK_EINT_FUNCTION(NO_EINT_SUPPORT, NO_EINT_SUPPORT),
-+		MTK_EINT_FUNCTION(0, 31),
- 		DRV_GRP0,
- 		MTK_FUNCTION(0, "GPIO43"),
- 		MTK_FUNCTION(1, "DPI_D4"),
-@@ -399,7 +399,7 @@ static const struct mtk_pin_desc mtk_pins_mt6797[] = {
- 	),
- 	MTK_PIN(
- 		44, "GPIO44",
--		MTK_EINT_FUNCTION(NO_EINT_SUPPORT, NO_EINT_SUPPORT),
-+		MTK_EINT_FUNCTION(0, 32),
- 		DRV_GRP0,
- 		MTK_FUNCTION(0, "GPIO44"),
- 		MTK_FUNCTION(1, "DPI_D5"),
-@@ -412,7 +412,7 @@ static const struct mtk_pin_desc mtk_pins_mt6797[] = {
- 	),
- 	MTK_PIN(
- 		45, "GPIO45",
--		MTK_EINT_FUNCTION(NO_EINT_SUPPORT, NO_EINT_SUPPORT),
-+		MTK_EINT_FUNCTION(0, 33),
- 		DRV_GRP0,
- 		MTK_FUNCTION(0, "GPIO45"),
- 		MTK_FUNCTION(1, "DPI_D6"),
-@@ -424,7 +424,7 @@ static const struct mtk_pin_desc mtk_pins_mt6797[] = {
- 	),
- 	MTK_PIN(
- 		46, "GPIO46",
--		MTK_EINT_FUNCTION(NO_EINT_SUPPORT, NO_EINT_SUPPORT),
-+		MTK_EINT_FUNCTION(0, 34),
- 		DRV_GRP0,
- 		MTK_FUNCTION(0, "GPIO46"),
- 		MTK_FUNCTION(1, "DPI_D7"),
-@@ -436,7 +436,7 @@ static const struct mtk_pin_desc mtk_pins_mt6797[] = {
- 	),
- 	MTK_PIN(
- 		47, "GPIO47",
--		MTK_EINT_FUNCTION(NO_EINT_SUPPORT, NO_EINT_SUPPORT),
-+		MTK_EINT_FUNCTION(0, 35),
- 		DRV_GRP0,
- 		MTK_FUNCTION(0, "GPIO47"),
- 		MTK_FUNCTION(1, "DPI_D8"),
-@@ -449,7 +449,7 @@ static const struct mtk_pin_desc mtk_pins_mt6797[] = {
- 	),
- 	MTK_PIN(
- 		48, "GPIO48",
--		MTK_EINT_FUNCTION(NO_EINT_SUPPORT, NO_EINT_SUPPORT),
-+		MTK_EINT_FUNCTION(0, 36),
- 		DRV_GRP0,
- 		MTK_FUNCTION(0, "GPIO48"),
- 		MTK_FUNCTION(1, "DPI_D9"),
-@@ -462,7 +462,7 @@ static const struct mtk_pin_desc mtk_pins_mt6797[] = {
- 	),
- 	MTK_PIN(
- 		49, "GPIO49",
--		MTK_EINT_FUNCTION(NO_EINT_SUPPORT, NO_EINT_SUPPORT),
-+		MTK_EINT_FUNCTION(0, 37),
- 		DRV_GRP0,
- 		MTK_FUNCTION(0, "GPIO49"),
- 		MTK_FUNCTION(1, "DPI_D10"),
-@@ -474,7 +474,7 @@ static const struct mtk_pin_desc mtk_pins_mt6797[] = {
- 	),
- 	MTK_PIN(
- 		50, "GPIO50",
--		MTK_EINT_FUNCTION(NO_EINT_SUPPORT, NO_EINT_SUPPORT),
-+		MTK_EINT_FUNCTION(0, 38),
- 		DRV_GRP0,
- 		MTK_FUNCTION(0, "GPIO50"),
- 		MTK_FUNCTION(1, "DPI_D11"),
-@@ -486,7 +486,7 @@ static const struct mtk_pin_desc mtk_pins_mt6797[] = {
- 	),
- 	MTK_PIN(
- 		51, "GPIO51",
--		MTK_EINT_FUNCTION(NO_EINT_SUPPORT, NO_EINT_SUPPORT),
-+		MTK_EINT_FUNCTION(0, 39),
- 		DRV_GRP0,
- 		MTK_FUNCTION(0, "GPIO51"),
- 		MTK_FUNCTION(1, "DPI_DE"),
-@@ -498,7 +498,7 @@ static const struct mtk_pin_desc mtk_pins_mt6797[] = {
- 	),
- 	MTK_PIN(
- 		52, "GPIO52",
--		MTK_EINT_FUNCTION(NO_EINT_SUPPORT, NO_EINT_SUPPORT),
-+		MTK_EINT_FUNCTION(0, 40),
- 		DRV_GRP0,
- 		MTK_FUNCTION(0, "GPIO52"),
- 		MTK_FUNCTION(1, "DPI_CK"),
-@@ -510,7 +510,7 @@ static const struct mtk_pin_desc mtk_pins_mt6797[] = {
- 	),
- 	MTK_PIN(
- 		53, "GPIO53",
--		MTK_EINT_FUNCTION(NO_EINT_SUPPORT, NO_EINT_SUPPORT),
-+		MTK_EINT_FUNCTION(0, 41),
- 		DRV_GRP0,
- 		MTK_FUNCTION(0, "GPIO53"),
- 		MTK_FUNCTION(1, "DPI_HSYNC"),
-@@ -523,7 +523,7 @@ static const struct mtk_pin_desc mtk_pins_mt6797[] = {
- 	),
- 	MTK_PIN(
- 		54, "GPIO54",
--		MTK_EINT_FUNCTION(NO_EINT_SUPPORT, NO_EINT_SUPPORT),
-+		MTK_EINT_FUNCTION(0, 42),
- 		DRV_GRP0,
- 		MTK_FUNCTION(0, "GPIO54"),
- 		MTK_FUNCTION(1, "DPI_VSYNC"),
-@@ -536,21 +536,21 @@ static const struct mtk_pin_desc mtk_pins_mt6797[] = {
- 	),
- 	MTK_PIN(
- 		55, "GPIO55",
--		MTK_EINT_FUNCTION(NO_EINT_SUPPORT, NO_EINT_SUPPORT),
-+		MTK_EINT_FUNCTION(0, 43),
- 		DRV_FIXED,
- 		MTK_FUNCTION(0, "GPIO55"),
- 		MTK_FUNCTION(1, "SCL1_0")
- 	),
- 	MTK_PIN(
- 		56, "GPIO56",
--		MTK_EINT_FUNCTION(NO_EINT_SUPPORT, NO_EINT_SUPPORT),
-+		MTK_EINT_FUNCTION(0, 44),
- 		DRV_FIXED,
- 		MTK_FUNCTION(0, "GPIO56"),
- 		MTK_FUNCTION(1, "SDA1_0")
- 	),
- 	MTK_PIN(
- 		57, "GPIO57",
--		MTK_EINT_FUNCTION(NO_EINT_SUPPORT, NO_EINT_SUPPORT),
-+		MTK_EINT_FUNCTION(0, 45),
- 		DRV_GRP2,
- 		MTK_FUNCTION(0, "GPIO57"),
- 		MTK_FUNCTION(1, "SPI0_CLK"),
-@@ -561,7 +561,7 @@ static const struct mtk_pin_desc mtk_pins_mt6797[] = {
- 	),
- 	MTK_PIN(
- 		58, "GPIO58",
--		MTK_EINT_FUNCTION(NO_EINT_SUPPORT, NO_EINT_SUPPORT),
-+		MTK_EINT_FUNCTION(0, 46),
- 		DRV_GRP2,
- 		MTK_FUNCTION(0, "GPIO58"),
- 		MTK_FUNCTION(1, "SPI0_MI"),
-@@ -572,7 +572,7 @@ static const struct mtk_pin_desc mtk_pins_mt6797[] = {
- 	),
- 	MTK_PIN(
- 		59, "GPIO59",
--		MTK_EINT_FUNCTION(NO_EINT_SUPPORT, NO_EINT_SUPPORT),
-+		MTK_EINT_FUNCTION(0, 47),
- 		DRV_GRP2,
- 		MTK_FUNCTION(0, "GPIO59"),
- 		MTK_FUNCTION(1, "SPI0_MO"),
-@@ -583,7 +583,7 @@ static const struct mtk_pin_desc mtk_pins_mt6797[] = {
- 	),
- 	MTK_PIN(
- 		60, "GPIO60",
--		MTK_EINT_FUNCTION(NO_EINT_SUPPORT, NO_EINT_SUPPORT),
-+		MTK_EINT_FUNCTION(0, 48),
- 		DRV_GRP2,
- 		MTK_FUNCTION(0, "GPIO60"),
- 		MTK_FUNCTION(1, "SPI0_CS"),
-@@ -594,7 +594,7 @@ static const struct mtk_pin_desc mtk_pins_mt6797[] = {
- 	),
- 	MTK_PIN(
- 		61, "GPIO61",
--		MTK_EINT_FUNCTION(NO_EINT_SUPPORT, NO_EINT_SUPPORT),
-+		MTK_EINT_FUNCTION(1, 0),
- 		DRV_GRP2,
- 		MTK_FUNCTION(0, "GPIO61"),
- 		MTK_FUNCTION(1, "EINT0"),
-@@ -606,7 +606,7 @@ static const struct mtk_pin_desc mtk_pins_mt6797[] = {
- 	),
- 	MTK_PIN(
- 		62, "GPIO62",
--		MTK_EINT_FUNCTION(NO_EINT_SUPPORT, NO_EINT_SUPPORT),
-+		MTK_EINT_FUNCTION(1, 1),
- 		DRV_GRP2,
- 		MTK_FUNCTION(0, "GPIO62"),
- 		MTK_FUNCTION(1, "EINT1"),
-@@ -618,7 +618,7 @@ static const struct mtk_pin_desc mtk_pins_mt6797[] = {
- 	),
- 	MTK_PIN(
- 		63, "GPIO63",
--		MTK_EINT_FUNCTION(NO_EINT_SUPPORT, NO_EINT_SUPPORT),
-+		MTK_EINT_FUNCTION(1, 2),
- 		DRV_GRP2,
- 		MTK_FUNCTION(0, "GPIO63"),
- 		MTK_FUNCTION(1, "EINT2"),
-@@ -630,7 +630,7 @@ static const struct mtk_pin_desc mtk_pins_mt6797[] = {
- 	),
- 	MTK_PIN(
- 		64, "GPIO64",
--		MTK_EINT_FUNCTION(NO_EINT_SUPPORT, NO_EINT_SUPPORT),
-+		MTK_EINT_FUNCTION(1, 3),
- 		DRV_GRP2,
- 		MTK_FUNCTION(0, "GPIO64"),
- 		MTK_FUNCTION(1, "EINT3"),
-@@ -642,7 +642,7 @@ static const struct mtk_pin_desc mtk_pins_mt6797[] = {
- 	),
- 	MTK_PIN(
- 		65, "GPIO65",
--		MTK_EINT_FUNCTION(NO_EINT_SUPPORT, NO_EINT_SUPPORT),
-+		MTK_EINT_FUNCTION(1, 4),
- 		DRV_GRP2,
- 		MTK_FUNCTION(0, "GPIO65"),
- 		MTK_FUNCTION(1, "EINT4"),
-@@ -654,7 +654,7 @@ static const struct mtk_pin_desc mtk_pins_mt6797[] = {
- 	),
- 	MTK_PIN(
- 		66, "GPIO66",
--		MTK_EINT_FUNCTION(NO_EINT_SUPPORT, NO_EINT_SUPPORT),
-+		MTK_EINT_FUNCTION(1, 5),
- 		DRV_GRP2,
- 		MTK_FUNCTION(0, "GPIO66"),
- 		MTK_FUNCTION(1, "EINT5"),
-@@ -666,7 +666,7 @@ static const struct mtk_pin_desc mtk_pins_mt6797[] = {
- 	),
- 	MTK_PIN(
- 		67, "GPIO67",
--		MTK_EINT_FUNCTION(NO_EINT_SUPPORT, NO_EINT_SUPPORT),
-+		MTK_EINT_FUNCTION(1, 6),
- 		DRV_GRP2,
- 		MTK_FUNCTION(0, "GPIO67"),
- 		MTK_FUNCTION(1, "EINT6"),
-@@ -678,7 +678,7 @@ static const struct mtk_pin_desc mtk_pins_mt6797[] = {
- 	),
- 	MTK_PIN(
- 		68, "GPIO68",
--		MTK_EINT_FUNCTION(NO_EINT_SUPPORT, NO_EINT_SUPPORT),
-+		MTK_EINT_FUNCTION(1, 7),
- 		DRV_GRP2,
- 		MTK_FUNCTION(0, "GPIO68"),
- 		MTK_FUNCTION(1, "EINT7"),
-@@ -690,7 +690,7 @@ static const struct mtk_pin_desc mtk_pins_mt6797[] = {
- 	),
- 	MTK_PIN(
- 		69, "GPIO69",
--		MTK_EINT_FUNCTION(NO_EINT_SUPPORT, NO_EINT_SUPPORT),
-+		MTK_EINT_FUNCTION(0, 49),
- 		DRV_GRP2,
- 		MTK_FUNCTION(0, "GPIO69"),
- 		MTK_FUNCTION(1, "I2S0_LRCK"),
-@@ -701,7 +701,7 @@ static const struct mtk_pin_desc mtk_pins_mt6797[] = {
- 	),
- 	MTK_PIN(
- 		70, "GPIO70",
--		MTK_EINT_FUNCTION(NO_EINT_SUPPORT, NO_EINT_SUPPORT),
-+		MTK_EINT_FUNCTION(0, 50),
- 		DRV_GRP2,
- 		MTK_FUNCTION(0, "GPIO70"),
- 		MTK_FUNCTION(1, "I2S0_BCK"),
-@@ -712,7 +712,7 @@ static const struct mtk_pin_desc mtk_pins_mt6797[] = {
- 	),
- 	MTK_PIN(
- 		71, "GPIO71",
--		MTK_EINT_FUNCTION(NO_EINT_SUPPORT, NO_EINT_SUPPORT),
-+		MTK_EINT_FUNCTION(0, 51),
- 		DRV_GRP2,
- 		MTK_FUNCTION(0, "GPIO71"),
- 		MTK_FUNCTION(1, "I2S0_MCK"),
-@@ -723,7 +723,7 @@ static const struct mtk_pin_desc mtk_pins_mt6797[] = {
- 	),
- 	MTK_PIN(
- 		72, "GPIO72",
--		MTK_EINT_FUNCTION(NO_EINT_SUPPORT, NO_EINT_SUPPORT),
-+		MTK_EINT_FUNCTION(0, 52),
- 		DRV_GRP2,
- 		MTK_FUNCTION(0, "GPIO72"),
- 		MTK_FUNCTION(1, "I2S0_DI"),
-@@ -734,7 +734,7 @@ static const struct mtk_pin_desc mtk_pins_mt6797[] = {
- 	),
- 	MTK_PIN(
- 		73, "GPIO73",
--		MTK_EINT_FUNCTION(NO_EINT_SUPPORT, NO_EINT_SUPPORT),
-+		MTK_EINT_FUNCTION(0, 53),
- 		DRV_GRP2,
- 		MTK_FUNCTION(0, "GPIO73"),
- 		MTK_FUNCTION(1, "I2S3_DO"),
-@@ -745,7 +745,7 @@ static const struct mtk_pin_desc mtk_pins_mt6797[] = {
- 	),
- 	MTK_PIN(
- 		74, "GPIO74",
--		MTK_EINT_FUNCTION(NO_EINT_SUPPORT, NO_EINT_SUPPORT),
-+		MTK_EINT_FUNCTION(0, 54),
- 		DRV_FIXED,
- 		MTK_FUNCTION(0, "GPIO74"),
- 		MTK_FUNCTION(1, "SCL3_0"),
-@@ -753,7 +753,7 @@ static const struct mtk_pin_desc mtk_pins_mt6797[] = {
- 	),
- 	MTK_PIN(
- 		75, "GPIO75",
--		MTK_EINT_FUNCTION(NO_EINT_SUPPORT, NO_EINT_SUPPORT),
-+		MTK_EINT_FUNCTION(0, 55),
- 		DRV_FIXED,
- 		MTK_FUNCTION(0, "GPIO75"),
- 		MTK_FUNCTION(1, "SDA3_0"),
-@@ -761,7 +761,7 @@ static const struct mtk_pin_desc mtk_pins_mt6797[] = {
- 	),
- 	MTK_PIN(
- 		76, "GPIO76",
--		MTK_EINT_FUNCTION(NO_EINT_SUPPORT, NO_EINT_SUPPORT),
-+		MTK_EINT_FUNCTION(0, 56),
- 		DRV_GRP2,
- 		MTK_FUNCTION(0, "GPIO76"),
- 		MTK_FUNCTION(1, "CONN_HRST_B"),
-@@ -769,7 +769,7 @@ static const struct mtk_pin_desc mtk_pins_mt6797[] = {
- 	),
- 	MTK_PIN(
- 		77, "GPIO77",
--		MTK_EINT_FUNCTION(NO_EINT_SUPPORT, NO_EINT_SUPPORT),
-+		MTK_EINT_FUNCTION(0, 57),
- 		DRV_GRP2,
- 		MTK_FUNCTION(0, "GPIO77"),
- 		MTK_FUNCTION(1, "CONN_TOP_CLK"),
-@@ -777,7 +777,7 @@ static const struct mtk_pin_desc mtk_pins_mt6797[] = {
- 	),
- 	MTK_PIN(
- 		78, "GPIO78",
--		MTK_EINT_FUNCTION(NO_EINT_SUPPORT, NO_EINT_SUPPORT),
-+		MTK_EINT_FUNCTION(0, 58),
- 		DRV_GRP2,
- 		MTK_FUNCTION(0, "GPIO78"),
- 		MTK_FUNCTION(1, "CONN_TOP_DATA"),
-@@ -785,7 +785,7 @@ static const struct mtk_pin_desc mtk_pins_mt6797[] = {
- 	),
- 	MTK_PIN(
- 		79, "GPIO79",
--		MTK_EINT_FUNCTION(NO_EINT_SUPPORT, NO_EINT_SUPPORT),
-+		MTK_EINT_FUNCTION(0, 59),
- 		DRV_GRP2,
- 		MTK_FUNCTION(0, "GPIO79"),
- 		MTK_FUNCTION(1, "CONN_WB_PTA"),
-@@ -793,7 +793,7 @@ static const struct mtk_pin_desc mtk_pins_mt6797[] = {
- 	),
- 	MTK_PIN(
- 		80, "GPIO80",
--		MTK_EINT_FUNCTION(NO_EINT_SUPPORT, NO_EINT_SUPPORT),
-+		MTK_EINT_FUNCTION(0, 60),
- 		DRV_GRP2,
- 		MTK_FUNCTION(0, "GPIO80"),
- 		MTK_FUNCTION(1, "CONN_WF_HB0"),
-@@ -801,7 +801,7 @@ static const struct mtk_pin_desc mtk_pins_mt6797[] = {
- 	),
- 	MTK_PIN(
- 		81, "GPIO81",
--		MTK_EINT_FUNCTION(NO_EINT_SUPPORT, NO_EINT_SUPPORT),
-+		MTK_EINT_FUNCTION(0, 61),
- 		DRV_GRP2,
- 		MTK_FUNCTION(0, "GPIO81"),
- 		MTK_FUNCTION(1, "CONN_WF_HB1"),
-@@ -809,7 +809,7 @@ static const struct mtk_pin_desc mtk_pins_mt6797[] = {
- 	),
- 	MTK_PIN(
- 		82, "GPIO82",
--		MTK_EINT_FUNCTION(NO_EINT_SUPPORT, NO_EINT_SUPPORT),
-+		MTK_EINT_FUNCTION(0, 62),
- 		DRV_GRP2,
- 		MTK_FUNCTION(0, "GPIO82"),
- 		MTK_FUNCTION(1, "CONN_WF_HB2"),
-@@ -817,7 +817,7 @@ static const struct mtk_pin_desc mtk_pins_mt6797[] = {
- 	),
- 	MTK_PIN(
- 		83, "GPIO83",
--		MTK_EINT_FUNCTION(NO_EINT_SUPPORT, NO_EINT_SUPPORT),
-+		MTK_EINT_FUNCTION(0, 63),
- 		DRV_GRP2,
- 		MTK_FUNCTION(0, "GPIO83"),
- 		MTK_FUNCTION(1, "CONN_BT_CLK"),
-@@ -825,14 +825,14 @@ static const struct mtk_pin_desc mtk_pins_mt6797[] = {
- 	),
- 	MTK_PIN(
- 		84, "GPIO84",
--		MTK_EINT_FUNCTION(NO_EINT_SUPPORT, NO_EINT_SUPPORT),
-+		MTK_EINT_FUNCTION(0, 64),
- 		DRV_GRP2,
- 		MTK_FUNCTION(0, "GPIO84"),
- 		MTK_FUNCTION(1, "CONN_BT_DATA")
- 	),
- 	MTK_PIN(
- 		85, "GPIO85",
--		MTK_EINT_FUNCTION(NO_EINT_SUPPORT, NO_EINT_SUPPORT),
-+		MTK_EINT_FUNCTION(1, 8),
- 		DRV_GRP2,
- 		MTK_FUNCTION(0, "GPIO85"),
- 		MTK_FUNCTION(1, "EINT8"),
-@@ -844,7 +844,7 @@ static const struct mtk_pin_desc mtk_pins_mt6797[] = {
- 	),
- 	MTK_PIN(
- 		86, "GPIO86",
--		MTK_EINT_FUNCTION(NO_EINT_SUPPORT, NO_EINT_SUPPORT),
-+		MTK_EINT_FUNCTION(1, 9),
- 		DRV_GRP2,
- 		MTK_FUNCTION(0, "GPIO86"),
- 		MTK_FUNCTION(1, "EINT9"),
-@@ -856,7 +856,7 @@ static const struct mtk_pin_desc mtk_pins_mt6797[] = {
- 	),
- 	MTK_PIN(
- 		87, "GPIO87",
--		MTK_EINT_FUNCTION(NO_EINT_SUPPORT, NO_EINT_SUPPORT),
-+		MTK_EINT_FUNCTION(1, 10),
- 		DRV_GRP2,
- 		MTK_FUNCTION(0, "GPIO87"),
- 		MTK_FUNCTION(1, "EINT10"),
-@@ -868,7 +868,7 @@ static const struct mtk_pin_desc mtk_pins_mt6797[] = {
- 	),
- 	MTK_PIN(
- 		88, "GPIO88",
--		MTK_EINT_FUNCTION(NO_EINT_SUPPORT, NO_EINT_SUPPORT),
-+		MTK_EINT_FUNCTION(1, 11),
- 		DRV_GRP2,
- 		MTK_FUNCTION(0, "GPIO88"),
- 		MTK_FUNCTION(1, "EINT11"),
-@@ -880,7 +880,7 @@ static const struct mtk_pin_desc mtk_pins_mt6797[] = {
- 	),
- 	MTK_PIN(
- 		89, "GPIO89",
--		MTK_EINT_FUNCTION(NO_EINT_SUPPORT, NO_EINT_SUPPORT),
-+		MTK_EINT_FUNCTION(1, 12),
- 		DRV_GRP2,
- 		MTK_FUNCTION(0, "GPIO89"),
- 		MTK_FUNCTION(1, "EINT12"),
-@@ -892,7 +892,7 @@ static const struct mtk_pin_desc mtk_pins_mt6797[] = {
- 	),
- 	MTK_PIN(
- 		90, "GPIO90",
--		MTK_EINT_FUNCTION(NO_EINT_SUPPORT, NO_EINT_SUPPORT),
-+		MTK_EINT_FUNCTION(1, 13),
- 		DRV_GRP2,
- 		MTK_FUNCTION(0, "GPIO90"),
- 		MTK_FUNCTION(1, "EINT13"),
-@@ -904,7 +904,7 @@ static const struct mtk_pin_desc mtk_pins_mt6797[] = {
- 	),
- 	MTK_PIN(
- 		91, "GPIO91",
--		MTK_EINT_FUNCTION(NO_EINT_SUPPORT, NO_EINT_SUPPORT),
-+		MTK_EINT_FUNCTION(1, 14),
- 		DRV_GRP2,
- 		MTK_FUNCTION(0, "GPIO91"),
- 		MTK_FUNCTION(1, "EINT14"),
-@@ -916,7 +916,7 @@ static const struct mtk_pin_desc mtk_pins_mt6797[] = {
- 	),
- 	MTK_PIN(
- 		92, "GPIO92",
--		MTK_EINT_FUNCTION(NO_EINT_SUPPORT, NO_EINT_SUPPORT),
-+		MTK_EINT_FUNCTION(1, 15),
- 		DRV_GRP2,
- 		MTK_FUNCTION(0, "GPIO92"),
- 		MTK_FUNCTION(1, "EINT15"),
-@@ -927,7 +927,7 @@ static const struct mtk_pin_desc mtk_pins_mt6797[] = {
- 	),
- 	MTK_PIN(
- 		93, "GPIO93",
--		MTK_EINT_FUNCTION(NO_EINT_SUPPORT, NO_EINT_SUPPORT),
-+		MTK_EINT_FUNCTION(1, 16),
- 		DRV_GRP2,
- 		MTK_FUNCTION(0, "GPIO93"),
- 		MTK_FUNCTION(1, "EINT16"),
-@@ -939,7 +939,7 @@ static const struct mtk_pin_desc mtk_pins_mt6797[] = {
- 	),
- 	MTK_PIN(
- 		94, "GPIO94",
--		MTK_EINT_FUNCTION(NO_EINT_SUPPORT, NO_EINT_SUPPORT),
-+		MTK_EINT_FUNCTION(0, 65),
- 		DRV_GRP0,
- 		MTK_FUNCTION(0, "GPIO94"),
- 		MTK_FUNCTION(1, "USB_DRVVBUS"),
-@@ -948,7 +948,7 @@ static const struct mtk_pin_desc mtk_pins_mt6797[] = {
- 	),
- 	MTK_PIN(
- 		95, "GPIO95",
--		MTK_EINT_FUNCTION(NO_EINT_SUPPORT, NO_EINT_SUPPORT),
-+		MTK_EINT_FUNCTION(0, 66),
- 		DRV_FIXED,
- 		MTK_FUNCTION(0, "GPIO95"),
- 		MTK_FUNCTION(1, "SDA2_0"),
-@@ -956,7 +956,7 @@ static const struct mtk_pin_desc mtk_pins_mt6797[] = {
- 	),
- 	MTK_PIN(
- 		96, "GPIO96",
--		MTK_EINT_FUNCTION(NO_EINT_SUPPORT, NO_EINT_SUPPORT),
-+		MTK_EINT_FUNCTION(0, 67),
- 		DRV_FIXED,
- 		MTK_FUNCTION(0, "GPIO96"),
- 		MTK_FUNCTION(1, "SCL2_0"),
-@@ -964,7 +964,7 @@ static const struct mtk_pin_desc mtk_pins_mt6797[] = {
- 	),
- 	MTK_PIN(
- 		97, "GPIO97",
--		MTK_EINT_FUNCTION(NO_EINT_SUPPORT, NO_EINT_SUPPORT),
-+		MTK_EINT_FUNCTION(0, 68),
- 		DRV_GRP0,
- 		MTK_FUNCTION(0, "GPIO97"),
- 		MTK_FUNCTION(1, "URXD0"),
-@@ -977,7 +977,7 @@ static const struct mtk_pin_desc mtk_pins_mt6797[] = {
- 	),
- 	MTK_PIN(
- 		98, "GPIO98",
--		MTK_EINT_FUNCTION(NO_EINT_SUPPORT, NO_EINT_SUPPORT),
-+		MTK_EINT_FUNCTION(0, 69),
- 		DRV_GRP0,
- 		MTK_FUNCTION(0, "GPIO98"),
- 		MTK_FUNCTION(1, "UTXD0"),
-@@ -1039,7 +1039,7 @@ static const struct mtk_pin_desc mtk_pins_mt6797[] = {
- 	),
- 	MTK_PIN(
- 		106, "GPIO106",
--		MTK_EINT_FUNCTION(NO_EINT_SUPPORT, NO_EINT_SUPPORT),
-+		MTK_EINT_FUNCTION(0, 73),
- 		DRV_GRP2,
- 		MTK_FUNCTION(0, "GPIO106"),
- 		MTK_FUNCTION(1, "KPROW0"),
-@@ -1050,7 +1050,7 @@ static const struct mtk_pin_desc mtk_pins_mt6797[] = {
- 	),
- 	MTK_PIN(
- 		107, "GPIO107",
--		MTK_EINT_FUNCTION(NO_EINT_SUPPORT, NO_EINT_SUPPORT),
-+		MTK_EINT_FUNCTION(0, 74),
- 		DRV_GRP2,
- 		MTK_FUNCTION(0, "GPIO107"),
- 		MTK_FUNCTION(1, "KPROW1"),
-@@ -1062,7 +1062,7 @@ static const struct mtk_pin_desc mtk_pins_mt6797[] = {
- 	),
- 	MTK_PIN(
- 		108, "GPIO108",
--		MTK_EINT_FUNCTION(NO_EINT_SUPPORT, NO_EINT_SUPPORT),
-+		MTK_EINT_FUNCTION(0, 75),
- 		DRV_GRP2,
- 		MTK_FUNCTION(0, "GPIO108"),
- 		MTK_FUNCTION(1, "KPROW2"),
-@@ -1074,14 +1074,14 @@ static const struct mtk_pin_desc mtk_pins_mt6797[] = {
- 	),
- 	MTK_PIN(
- 		109, "GPIO109",
--		MTK_EINT_FUNCTION(NO_EINT_SUPPORT, NO_EINT_SUPPORT),
-+		MTK_EINT_FUNCTION(0, 76),
- 		DRV_GRP2,
- 		MTK_FUNCTION(0, "GPIO109"),
- 		MTK_FUNCTION(1, "KPCOL0")
- 	),
- 	MTK_PIN(
- 		110, "GPIO110",
--		MTK_EINT_FUNCTION(NO_EINT_SUPPORT, NO_EINT_SUPPORT),
-+		MTK_EINT_FUNCTION(0, 77),
- 		DRV_GRP2,
- 		MTK_FUNCTION(0, "GPIO110"),
- 		MTK_FUNCTION(1, "KPCOL1"),
-@@ -1093,7 +1093,7 @@ static const struct mtk_pin_desc mtk_pins_mt6797[] = {
- 	),
- 	MTK_PIN(
- 		111, "GPIO111",
--		MTK_EINT_FUNCTION(NO_EINT_SUPPORT, NO_EINT_SUPPORT),
-+		MTK_EINT_FUNCTION(0, 78),
- 		DRV_GRP2,
- 		MTK_FUNCTION(0, "GPIO111"),
- 		MTK_FUNCTION(1, "KPCOL2"),
-@@ -1105,7 +1105,7 @@ static const struct mtk_pin_desc mtk_pins_mt6797[] = {
- 	),
- 	MTK_PIN(
- 		112, "GPIO112",
--		MTK_EINT_FUNCTION(NO_EINT_SUPPORT, NO_EINT_SUPPORT),
-+		MTK_EINT_FUNCTION(0, 79),
- 		DRV_GRP2,
- 		MTK_FUNCTION(0, "GPIO112"),
- 		MTK_FUNCTION(1, "MD_INT1_C2K_UIM1_HOT_PLUG_IN"),
-@@ -1113,7 +1113,7 @@ static const struct mtk_pin_desc mtk_pins_mt6797[] = {
- 	),
- 	MTK_PIN(
- 		113, "GPIO113",
--		MTK_EINT_FUNCTION(NO_EINT_SUPPORT, NO_EINT_SUPPORT),
-+		MTK_EINT_FUNCTION(0, 80),
- 		DRV_GRP2,
- 		MTK_FUNCTION(0, "GPIO113"),
- 		MTK_FUNCTION(1, "MD_INT0_C2K_UIM0_HOT_PLUG_IN"),
-@@ -1205,7 +1205,7 @@ static const struct mtk_pin_desc mtk_pins_mt6797[] = {
- 	),
- 	MTK_PIN(
- 		126, "GPIO126",
--		MTK_EINT_FUNCTION(NO_EINT_SUPPORT, NO_EINT_SUPPORT),
-+		MTK_EINT_FUNCTION(0, 81),
- 		DRV_GRP0,
- 		MTK_FUNCTION(0, "GPIO126"),
- 		MTK_FUNCTION(1, "MD1_SIM1_SCLK"),
-@@ -1215,7 +1215,7 @@ static const struct mtk_pin_desc mtk_pins_mt6797[] = {
- 	),
- 	MTK_PIN(
- 		127, "GPIO127",
--		MTK_EINT_FUNCTION(NO_EINT_SUPPORT, NO_EINT_SUPPORT),
-+		MTK_EINT_FUNCTION(0, 82),
- 		DRV_GRP0,
- 		MTK_FUNCTION(0, "GPIO127"),
- 		MTK_FUNCTION(1, "MD1_SIM1_SRST"),
-@@ -1225,7 +1225,7 @@ static const struct mtk_pin_desc mtk_pins_mt6797[] = {
- 	),
- 	MTK_PIN(
- 		128, "GPIO128",
--		MTK_EINT_FUNCTION(NO_EINT_SUPPORT, NO_EINT_SUPPORT),
-+		MTK_EINT_FUNCTION(0, 83),
- 		DRV_GRP0,
- 		MTK_FUNCTION(0, "GPIO128"),
- 		MTK_FUNCTION(1, "MD1_SIM1_SIO"),
-@@ -1235,7 +1235,7 @@ static const struct mtk_pin_desc mtk_pins_mt6797[] = {
- 	),
- 	MTK_PIN(
- 		129, "GPIO129",
--		MTK_EINT_FUNCTION(NO_EINT_SUPPORT, NO_EINT_SUPPORT),
-+		MTK_EINT_FUNCTION(0, 84),
- 		DRV_GRP4,
- 		MTK_FUNCTION(0, "GPIO129"),
- 		MTK_FUNCTION(1, "MSDC1_CMD"),
-@@ -1246,7 +1246,7 @@ static const struct mtk_pin_desc mtk_pins_mt6797[] = {
- 	),
- 	MTK_PIN(
- 		130, "GPIO130",
--		MTK_EINT_FUNCTION(NO_EINT_SUPPORT, NO_EINT_SUPPORT),
-+		MTK_EINT_FUNCTION(0, 85),
- 		DRV_GRP4,
- 		MTK_FUNCTION(0, "GPIO130"),
- 		MTK_FUNCTION(1, "MSDC1_DAT0"),
-@@ -1257,7 +1257,7 @@ static const struct mtk_pin_desc mtk_pins_mt6797[] = {
- 	),
- 	MTK_PIN(
- 		131, "GPIO131",
--		MTK_EINT_FUNCTION(NO_EINT_SUPPORT, NO_EINT_SUPPORT),
-+		MTK_EINT_FUNCTION(0, 86),
- 		DRV_GRP4,
- 		MTK_FUNCTION(0, "GPIO131"),
- 		MTK_FUNCTION(1, "MSDC1_DAT1"),
-@@ -1268,7 +1268,7 @@ static const struct mtk_pin_desc mtk_pins_mt6797[] = {
- 	),
- 	MTK_PIN(
- 		132, "GPIO132",
--		MTK_EINT_FUNCTION(NO_EINT_SUPPORT, NO_EINT_SUPPORT),
-+		MTK_EINT_FUNCTION(0, 87),
- 		DRV_GRP4,
- 		MTK_FUNCTION(0, "GPIO132"),
- 		MTK_FUNCTION(1, "MSDC1_DAT2"),
-@@ -1276,7 +1276,7 @@ static const struct mtk_pin_desc mtk_pins_mt6797[] = {
- 	),
- 	MTK_PIN(
- 		133, "GPIO133",
--		MTK_EINT_FUNCTION(NO_EINT_SUPPORT, NO_EINT_SUPPORT),
-+		MTK_EINT_FUNCTION(0, 88),
- 		DRV_GRP4,
- 		MTK_FUNCTION(0, "GPIO133"),
- 		MTK_FUNCTION(1, "MSDC1_DAT3"),
-@@ -1287,7 +1287,7 @@ static const struct mtk_pin_desc mtk_pins_mt6797[] = {
- 	),
- 	MTK_PIN(
- 		134, "GPIO134",
--		MTK_EINT_FUNCTION(NO_EINT_SUPPORT, NO_EINT_SUPPORT),
-+		MTK_EINT_FUNCTION(0, 89),
- 		DRV_GRP4,
- 		MTK_FUNCTION(0, "GPIO134"),
- 		MTK_FUNCTION(1, "MSDC1_CLK"),
-@@ -1298,7 +1298,7 @@ static const struct mtk_pin_desc mtk_pins_mt6797[] = {
- 	),
- 	MTK_PIN(
- 		135, "GPIO135",
--		MTK_EINT_FUNCTION(NO_EINT_SUPPORT, NO_EINT_SUPPORT),
-+		MTK_EINT_FUNCTION(0, 90),
- 		DRV_GRP2,
- 		MTK_FUNCTION(0, "GPIO135"),
- 		MTK_FUNCTION(1, "TDM_LRCK"),
-@@ -1310,7 +1310,7 @@ static const struct mtk_pin_desc mtk_pins_mt6797[] = {
- 	),
- 	MTK_PIN(
- 		136, "GPIO136",
--		MTK_EINT_FUNCTION(NO_EINT_SUPPORT, NO_EINT_SUPPORT),
-+		MTK_EINT_FUNCTION(0, 91),
- 		DRV_GRP2,
- 		MTK_FUNCTION(0, "GPIO136"),
- 		MTK_FUNCTION(1, "TDM_BCK"),
-@@ -1322,7 +1322,7 @@ static const struct mtk_pin_desc mtk_pins_mt6797[] = {
- 	),
- 	MTK_PIN(
- 		137, "GPIO137",
--		MTK_EINT_FUNCTION(NO_EINT_SUPPORT, NO_EINT_SUPPORT),
-+		MTK_EINT_FUNCTION(0, 92),
- 		DRV_GRP2,
- 		MTK_FUNCTION(0, "GPIO137"),
- 		MTK_FUNCTION(1, "TDM_MCK"),
-@@ -1334,7 +1334,7 @@ static const struct mtk_pin_desc mtk_pins_mt6797[] = {
- 	),
- 	MTK_PIN(
- 		138, "GPIO138",
--		MTK_EINT_FUNCTION(NO_EINT_SUPPORT, NO_EINT_SUPPORT),
-+		MTK_EINT_FUNCTION(0, 93),
- 		DRV_GRP2,
- 		MTK_FUNCTION(0, "GPIO138"),
- 		MTK_FUNCTION(1, "TDM_DATA0"),
-@@ -1347,7 +1347,7 @@ static const struct mtk_pin_desc mtk_pins_mt6797[] = {
- 	),
- 	MTK_PIN(
- 		139, "GPIO139",
--		MTK_EINT_FUNCTION(NO_EINT_SUPPORT, NO_EINT_SUPPORT),
-+		MTK_EINT_FUNCTION(0, 94),
- 		DRV_GRP2,
- 		MTK_FUNCTION(0, "GPIO139"),
- 		MTK_FUNCTION(1, "TDM_DATA1"),
-@@ -1360,7 +1360,7 @@ static const struct mtk_pin_desc mtk_pins_mt6797[] = {
- 	),
- 	MTK_PIN(
- 		140, "GPIO140",
--		MTK_EINT_FUNCTION(NO_EINT_SUPPORT, NO_EINT_SUPPORT),
-+		MTK_EINT_FUNCTION(0, 95),
- 		DRV_GRP2,
- 		MTK_FUNCTION(0, "GPIO140"),
- 		MTK_FUNCTION(1, "TDM_DATA2"),
-@@ -1373,7 +1373,7 @@ static const struct mtk_pin_desc mtk_pins_mt6797[] = {
- 	),
- 	MTK_PIN(
- 		141, "GPIO141",
--		MTK_EINT_FUNCTION(NO_EINT_SUPPORT, NO_EINT_SUPPORT),
-+		MTK_EINT_FUNCTION(0, 96),
- 		DRV_GRP2,
- 		MTK_FUNCTION(0, "GPIO141"),
- 		MTK_FUNCTION(1, "TDM_DATA3"),
-@@ -1454,35 +1454,35 @@ static const struct mtk_pin_desc mtk_pins_mt6797[] = {
- 	),
- 	MTK_PIN(
- 		151, "GPIO151",
--		MTK_EINT_FUNCTION(NO_EINT_SUPPORT, NO_EINT_SUPPORT),
-+		MTK_EINT_FUNCTION(0, 97),
- 		DRV_GRP2,
- 		MTK_FUNCTION(0, "GPIO151"),
- 		MTK_FUNCTION(1, "SCL6_0")
- 	),
- 	MTK_PIN(
- 		152, "GPIO152",
--		MTK_EINT_FUNCTION(NO_EINT_SUPPORT, NO_EINT_SUPPORT),
-+		MTK_EINT_FUNCTION(0, 98),
- 		DRV_GRP2,
- 		MTK_FUNCTION(0, "GPIO152"),
- 		MTK_FUNCTION(1, "SDA6_0")
- 	),
- 	MTK_PIN(
- 		153, "GPIO153",
--		MTK_EINT_FUNCTION(NO_EINT_SUPPORT, NO_EINT_SUPPORT),
-+		MTK_EINT_FUNCTION(0, 99),
- 		DRV_GRP2,
- 		MTK_FUNCTION(0, "GPIO153"),
- 		MTK_FUNCTION(1, "SCL7_0")
- 	),
- 	MTK_PIN(
- 		154, "GPIO154",
--		MTK_EINT_FUNCTION(NO_EINT_SUPPORT, NO_EINT_SUPPORT),
-+		MTK_EINT_FUNCTION(0, 100),
- 		DRV_GRP2,
- 		MTK_FUNCTION(0, "GPIO154"),
- 		MTK_FUNCTION(1, "SDA7_0")
- 	),
- 	MTK_PIN(
- 		155, "GPIO155",
--		MTK_EINT_FUNCTION(NO_EINT_SUPPORT, NO_EINT_SUPPORT),
-+		MTK_EINT_FUNCTION(0, 101),
- 		DRV_GRP0,
- 		MTK_FUNCTION(0, "GPIO155"),
- 		MTK_FUNCTION(1, "MD1_SIM2_SCLK"),
-@@ -1492,7 +1492,7 @@ static const struct mtk_pin_desc mtk_pins_mt6797[] = {
- 	),
- 	MTK_PIN(
- 		156, "GPIO156",
--		MTK_EINT_FUNCTION(NO_EINT_SUPPORT, NO_EINT_SUPPORT),
-+		MTK_EINT_FUNCTION(0, 102),
- 		DRV_GRP0,
- 		MTK_FUNCTION(0, "GPIO156"),
- 		MTK_FUNCTION(1, "MD1_SIM2_SRST"),
-@@ -1502,7 +1502,7 @@ static const struct mtk_pin_desc mtk_pins_mt6797[] = {
- 	),
- 	MTK_PIN(
- 		157, "GPIO157",
--		MTK_EINT_FUNCTION(NO_EINT_SUPPORT, NO_EINT_SUPPORT),
-+		MTK_EINT_FUNCTION(0, 103),
- 		DRV_GRP0,
- 		MTK_FUNCTION(0, "GPIO157"),
- 		MTK_FUNCTION(1, "MD1_SIM2_SIO"),
-@@ -1662,7 +1662,7 @@ static const struct mtk_pin_desc mtk_pins_mt6797[] = {
- 	),
- 	MTK_PIN(
- 		179, "GPIO179",
--		MTK_EINT_FUNCTION(NO_EINT_SUPPORT, NO_EINT_SUPPORT),
-+		MTK_EINT_FUNCTION(0, 104),
- 		DRV_GRP2,
- 		MTK_FUNCTION(0, "GPIO179"),
- 		MTK_FUNCTION(1, "DSI_TE0"),
-@@ -1670,7 +1670,7 @@ static const struct mtk_pin_desc mtk_pins_mt6797[] = {
- 	),
- 	MTK_PIN(
- 		180, "GPIO180",
--		MTK_EINT_FUNCTION(NO_EINT_SUPPORT, NO_EINT_SUPPORT),
-+		MTK_EINT_FUNCTION(0, 105),
- 		DRV_GRP2,
- 		MTK_FUNCTION(0, "GPIO180"),
- 		MTK_FUNCTION(1, "LCM_RST"),
-@@ -1679,7 +1679,7 @@ static const struct mtk_pin_desc mtk_pins_mt6797[] = {
- 	),
- 	MTK_PIN(
- 		181, "GPIO181",
--		MTK_EINT_FUNCTION(NO_EINT_SUPPORT, NO_EINT_SUPPORT),
-+		MTK_EINT_FUNCTION(0, 106),
- 		DRV_GRP2,
- 		MTK_FUNCTION(0, "GPIO181"),
- 		MTK_FUNCTION(1, "IDDIG"),
-@@ -1695,7 +1695,7 @@ static const struct mtk_pin_desc mtk_pins_mt6797[] = {
- 	),
- 	MTK_PIN(
- 		183, "GPIO183",
--		MTK_EINT_FUNCTION(NO_EINT_SUPPORT, NO_EINT_SUPPORT),
-+		MTK_EINT_FUNCTION(0, 107),
- 		DRV_GRP2,
- 		MTK_FUNCTION(0, "GPIO183"),
- 		MTK_FUNCTION(1, "RFIC0_BSI_CK"),
-@@ -1704,7 +1704,7 @@ static const struct mtk_pin_desc mtk_pins_mt6797[] = {
- 	),
- 	MTK_PIN(
- 		184, "GPIO184",
--		MTK_EINT_FUNCTION(NO_EINT_SUPPORT, NO_EINT_SUPPORT),
-+		MTK_EINT_FUNCTION(0, 108),
- 		DRV_GRP2,
- 		MTK_FUNCTION(0, "GPIO184"),
- 		MTK_FUNCTION(1, "RFIC0_BSI_EN"),
-@@ -1713,7 +1713,7 @@ static const struct mtk_pin_desc mtk_pins_mt6797[] = {
- 	),
- 	MTK_PIN(
- 		185, "GPIO185",
--		MTK_EINT_FUNCTION(NO_EINT_SUPPORT, NO_EINT_SUPPORT),
-+		MTK_EINT_FUNCTION(0, 109),
- 		DRV_GRP2,
- 		MTK_FUNCTION(0, "GPIO185"),
- 		MTK_FUNCTION(1, "RFIC0_BSI_D0"),
-@@ -1722,7 +1722,7 @@ static const struct mtk_pin_desc mtk_pins_mt6797[] = {
- 	),
- 	MTK_PIN(
- 		186, "GPIO186",
--		MTK_EINT_FUNCTION(NO_EINT_SUPPORT, NO_EINT_SUPPORT),
-+		MTK_EINT_FUNCTION(0, 110),
- 		DRV_GRP2,
- 		MTK_FUNCTION(0, "GPIO186"),
- 		MTK_FUNCTION(1, "RFIC0_BSI_D1"),
-@@ -1731,7 +1731,7 @@ static const struct mtk_pin_desc mtk_pins_mt6797[] = {
- 	),
- 	MTK_PIN(
- 		187, "GPIO187",
--		MTK_EINT_FUNCTION(NO_EINT_SUPPORT, NO_EINT_SUPPORT),
-+		MTK_EINT_FUNCTION(0, 111),
- 		DRV_GRP2,
- 		MTK_FUNCTION(0, "GPIO187"),
- 		MTK_FUNCTION(1, "RFIC0_BSI_D2"),
-@@ -1740,7 +1740,7 @@ static const struct mtk_pin_desc mtk_pins_mt6797[] = {
- 	),
- 	MTK_PIN(
- 		188, "GPIO188",
--		MTK_EINT_FUNCTION(NO_EINT_SUPPORT, NO_EINT_SUPPORT),
-+		MTK_EINT_FUNCTION(0, 112),
- 		DRV_GRP2,
- 		MTK_FUNCTION(0, "GPIO188"),
- 		MTK_FUNCTION(1, "MIPI0_SCLK"),
-@@ -1748,35 +1748,35 @@ static const struct mtk_pin_desc mtk_pins_mt6797[] = {
- 	),
- 	MTK_PIN(
- 		189, "GPIO189",
--		MTK_EINT_FUNCTION(NO_EINT_SUPPORT, NO_EINT_SUPPORT),
-+		MTK_EINT_FUNCTION(0, 113),
- 		DRV_GRP2,
- 		MTK_FUNCTION(0, "GPIO189"),
- 		MTK_FUNCTION(1, "MIPI0_SDATA")
- 	),
- 	MTK_PIN(
- 		190, "GPIO190",
--		MTK_EINT_FUNCTION(NO_EINT_SUPPORT, NO_EINT_SUPPORT),
-+		MTK_EINT_FUNCTION(0, 114),
- 		DRV_GRP2,
- 		MTK_FUNCTION(0, "GPIO190"),
- 		MTK_FUNCTION(1, "MIPI1_SCLK")
- 	),
- 	MTK_PIN(
- 		191, "GPIO191",
--		MTK_EINT_FUNCTION(NO_EINT_SUPPORT, NO_EINT_SUPPORT),
-+		MTK_EINT_FUNCTION(0, 115),
- 		DRV_GRP2,
- 		MTK_FUNCTION(0, "GPIO191"),
- 		MTK_FUNCTION(1, "MIPI1_SDATA")
- 	),
- 	MTK_PIN(
- 		192, "GPIO192",
--		MTK_EINT_FUNCTION(NO_EINT_SUPPORT, NO_EINT_SUPPORT),
-+		MTK_EINT_FUNCTION(0, 116),
- 		DRV_GRP2,
- 		MTK_FUNCTION(0, "GPIO192"),
- 		MTK_FUNCTION(1, "BPI_BUS4")
- 	),
- 	MTK_PIN(
- 		193, "GPIO193",
--		MTK_EINT_FUNCTION(NO_EINT_SUPPORT, NO_EINT_SUPPORT),
-+		MTK_EINT_FUNCTION(0, 117),
- 		DRV_GRP2,
- 		MTK_FUNCTION(0, "GPIO193"),
- 		MTK_FUNCTION(1, "BPI_BUS5"),
-@@ -1784,7 +1784,7 @@ static const struct mtk_pin_desc mtk_pins_mt6797[] = {
- 	),
- 	MTK_PIN(
- 		194, "GPIO194",
--		MTK_EINT_FUNCTION(NO_EINT_SUPPORT, NO_EINT_SUPPORT),
-+		MTK_EINT_FUNCTION(0, 118),
- 		DRV_GRP2,
- 		MTK_FUNCTION(0, "GPIO194"),
- 		MTK_FUNCTION(1, "BPI_BUS6"),
-@@ -1792,7 +1792,7 @@ static const struct mtk_pin_desc mtk_pins_mt6797[] = {
- 	),
- 	MTK_PIN(
- 		195, "GPIO195",
--		MTK_EINT_FUNCTION(NO_EINT_SUPPORT, NO_EINT_SUPPORT),
-+		MTK_EINT_FUNCTION(0, 119),
- 		DRV_GRP2,
- 		MTK_FUNCTION(0, "GPIO195"),
- 		MTK_FUNCTION(1, "BPI_BUS7"),
-@@ -1800,7 +1800,7 @@ static const struct mtk_pin_desc mtk_pins_mt6797[] = {
- 	),
- 	MTK_PIN(
- 		196, "GPIO196",
--		MTK_EINT_FUNCTION(NO_EINT_SUPPORT, NO_EINT_SUPPORT),
-+		MTK_EINT_FUNCTION(0, 120),
- 		DRV_GRP2,
- 		MTK_FUNCTION(0, "GPIO196"),
- 		MTK_FUNCTION(1, "BPI_BUS8"),
-@@ -1808,7 +1808,7 @@ static const struct mtk_pin_desc mtk_pins_mt6797[] = {
- 	),
- 	MTK_PIN(
- 		197, "GPIO197",
--		MTK_EINT_FUNCTION(NO_EINT_SUPPORT, NO_EINT_SUPPORT),
-+		MTK_EINT_FUNCTION(0, 121),
- 		DRV_GRP2,
- 		MTK_FUNCTION(0, "GPIO197"),
- 		MTK_FUNCTION(1, "BPI_BUS9"),
-@@ -1816,7 +1816,7 @@ static const struct mtk_pin_desc mtk_pins_mt6797[] = {
- 	),
- 	MTK_PIN(
- 		198, "GPIO198",
--		MTK_EINT_FUNCTION(NO_EINT_SUPPORT, NO_EINT_SUPPORT),
-+		MTK_EINT_FUNCTION(0, 122),
- 		DRV_GRP2,
- 		MTK_FUNCTION(0, "GPIO198"),
- 		MTK_FUNCTION(1, "BPI_BUS10"),
-@@ -1824,7 +1824,7 @@ static const struct mtk_pin_desc mtk_pins_mt6797[] = {
- 	),
- 	MTK_PIN(
- 		199, "GPIO199",
--		MTK_EINT_FUNCTION(NO_EINT_SUPPORT, NO_EINT_SUPPORT),
-+		MTK_EINT_FUNCTION(0, 123),
- 		DRV_GRP2,
- 		MTK_FUNCTION(0, "GPIO199"),
- 		MTK_FUNCTION(1, "BPI_BUS11"),
-@@ -1832,7 +1832,7 @@ static const struct mtk_pin_desc mtk_pins_mt6797[] = {
- 	),
- 	MTK_PIN(
- 		200, "GPIO200",
--		MTK_EINT_FUNCTION(NO_EINT_SUPPORT, NO_EINT_SUPPORT),
-+		MTK_EINT_FUNCTION(0, 124),
- 		DRV_GRP2,
- 		MTK_FUNCTION(0, "GPIO200"),
- 		MTK_FUNCTION(1, "BPI_BUS12"),
-@@ -1840,7 +1840,7 @@ static const struct mtk_pin_desc mtk_pins_mt6797[] = {
- 	),
- 	MTK_PIN(
- 		201, "GPIO201",
--		MTK_EINT_FUNCTION(NO_EINT_SUPPORT, NO_EINT_SUPPORT),
-+		MTK_EINT_FUNCTION(0, 125),
- 		DRV_GRP2,
- 		MTK_FUNCTION(0, "GPIO201"),
- 		MTK_FUNCTION(1, "BPI_BUS13"),
-@@ -1848,7 +1848,7 @@ static const struct mtk_pin_desc mtk_pins_mt6797[] = {
- 	),
- 	MTK_PIN(
- 		202, "GPIO202",
--		MTK_EINT_FUNCTION(NO_EINT_SUPPORT, NO_EINT_SUPPORT),
-+		MTK_EINT_FUNCTION(0, 126),
- 		DRV_GRP2,
- 		MTK_FUNCTION(0, "GPIO202"),
- 		MTK_FUNCTION(1, "BPI_BUS14"),
-@@ -1856,7 +1856,7 @@ static const struct mtk_pin_desc mtk_pins_mt6797[] = {
- 	),
- 	MTK_PIN(
- 		203, "GPIO203",
--		MTK_EINT_FUNCTION(NO_EINT_SUPPORT, NO_EINT_SUPPORT),
-+		MTK_EINT_FUNCTION(0, 127),
- 		DRV_GRP2,
- 		MTK_FUNCTION(0, "GPIO203"),
- 		MTK_FUNCTION(1, "BPI_BUS15"),
-@@ -1864,7 +1864,7 @@ static const struct mtk_pin_desc mtk_pins_mt6797[] = {
- 	),
- 	MTK_PIN(
- 		204, "GPIO204",
--		MTK_EINT_FUNCTION(NO_EINT_SUPPORT, NO_EINT_SUPPORT),
-+		MTK_EINT_FUNCTION(0, 128),
- 		DRV_GRP2,
- 		MTK_FUNCTION(0, "GPIO204"),
- 		MTK_FUNCTION(1, "BPI_BUS16"),
-@@ -1873,7 +1873,7 @@ static const struct mtk_pin_desc mtk_pins_mt6797[] = {
- 	),
- 	MTK_PIN(
- 		205, "GPIO205",
--		MTK_EINT_FUNCTION(NO_EINT_SUPPORT, NO_EINT_SUPPORT),
-+		MTK_EINT_FUNCTION(0, 129),
- 		DRV_GRP2,
- 		MTK_FUNCTION(0, "GPIO205"),
- 		MTK_FUNCTION(1, "BPI_BUS17"),
-@@ -1882,7 +1882,7 @@ static const struct mtk_pin_desc mtk_pins_mt6797[] = {
- 	),
- 	MTK_PIN(
- 		206, "GPIO206",
--		MTK_EINT_FUNCTION(NO_EINT_SUPPORT, NO_EINT_SUPPORT),
-+		MTK_EINT_FUNCTION(0, 130),
- 		DRV_GRP2,
- 		MTK_FUNCTION(0, "GPIO206"),
- 		MTK_FUNCTION(1, "BPI_BUS18"),
-@@ -1891,7 +1891,7 @@ static const struct mtk_pin_desc mtk_pins_mt6797[] = {
- 	),
- 	MTK_PIN(
- 		207, "GPIO207",
--		MTK_EINT_FUNCTION(NO_EINT_SUPPORT, NO_EINT_SUPPORT),
-+		MTK_EINT_FUNCTION(0, 131),
- 		DRV_GRP2,
- 		MTK_FUNCTION(0, "GPIO207"),
- 		MTK_FUNCTION(1, "BPI_BUS19"),
-@@ -1900,7 +1900,7 @@ static const struct mtk_pin_desc mtk_pins_mt6797[] = {
- 	),
- 	MTK_PIN(
- 		208, "GPIO208",
--		MTK_EINT_FUNCTION(NO_EINT_SUPPORT, NO_EINT_SUPPORT),
-+		MTK_EINT_FUNCTION(0, 132),
- 		DRV_GRP2,
- 		MTK_FUNCTION(0, "GPIO208"),
- 		MTK_FUNCTION(1, "BPI_BUS20"),
-@@ -1909,7 +1909,7 @@ static const struct mtk_pin_desc mtk_pins_mt6797[] = {
- 	),
- 	MTK_PIN(
- 		209, "GPIO209",
--		MTK_EINT_FUNCTION(NO_EINT_SUPPORT, NO_EINT_SUPPORT),
-+		MTK_EINT_FUNCTION(0, 133),
- 		DRV_GRP2,
- 		MTK_FUNCTION(0, "GPIO209"),
- 		MTK_FUNCTION(1, "BPI_BUS21"),
-@@ -1918,7 +1918,7 @@ static const struct mtk_pin_desc mtk_pins_mt6797[] = {
- 	),
- 	MTK_PIN(
- 		210, "GPIO210",
--		MTK_EINT_FUNCTION(NO_EINT_SUPPORT, NO_EINT_SUPPORT),
-+		MTK_EINT_FUNCTION(0, 134),
- 		DRV_GRP2,
- 		MTK_FUNCTION(0, "GPIO210"),
- 		MTK_FUNCTION(1, "BPI_BUS22"),
-@@ -1927,7 +1927,7 @@ static const struct mtk_pin_desc mtk_pins_mt6797[] = {
- 	),
- 	MTK_PIN(
- 		211, "GPIO211",
--		MTK_EINT_FUNCTION(NO_EINT_SUPPORT, NO_EINT_SUPPORT),
-+		MTK_EINT_FUNCTION(0, 135),
- 		DRV_GRP2,
- 		MTK_FUNCTION(0, "GPIO211"),
- 		MTK_FUNCTION(1, "BPI_BUS23"),
-@@ -1936,7 +1936,7 @@ static const struct mtk_pin_desc mtk_pins_mt6797[] = {
- 	),
- 	MTK_PIN(
- 		212, "GPIO212",
--		MTK_EINT_FUNCTION(NO_EINT_SUPPORT, NO_EINT_SUPPORT),
-+		MTK_EINT_FUNCTION(0, 136),
- 		DRV_GRP2,
- 		MTK_FUNCTION(0, "GPIO212"),
- 		MTK_FUNCTION(1, "BPI_BUS0"),
-@@ -1944,7 +1944,7 @@ static const struct mtk_pin_desc mtk_pins_mt6797[] = {
- 	),
- 	MTK_PIN(
- 		213, "GPIO213",
--		MTK_EINT_FUNCTION(NO_EINT_SUPPORT, NO_EINT_SUPPORT),
-+		MTK_EINT_FUNCTION(0, 137),
- 		DRV_GRP2,
- 		MTK_FUNCTION(0, "GPIO213"),
- 		MTK_FUNCTION(1, "BPI_BUS1"),
-@@ -1952,7 +1952,7 @@ static const struct mtk_pin_desc mtk_pins_mt6797[] = {
- 	),
- 	MTK_PIN(
- 		214, "GPIO214",
--		MTK_EINT_FUNCTION(NO_EINT_SUPPORT, NO_EINT_SUPPORT),
-+		MTK_EINT_FUNCTION(0, 138),
- 		DRV_GRP2,
- 		MTK_FUNCTION(0, "GPIO214"),
- 		MTK_FUNCTION(1, "BPI_BUS2"),
-@@ -1960,7 +1960,7 @@ static const struct mtk_pin_desc mtk_pins_mt6797[] = {
- 	),
- 	MTK_PIN(
- 		215, "GPIO215",
--		MTK_EINT_FUNCTION(NO_EINT_SUPPORT, NO_EINT_SUPPORT),
-+		MTK_EINT_FUNCTION(0, 139),
- 		DRV_GRP2,
- 		MTK_FUNCTION(0, "GPIO215"),
- 		MTK_FUNCTION(1, "BPI_BUS3"),
-@@ -1968,7 +1968,7 @@ static const struct mtk_pin_desc mtk_pins_mt6797[] = {
- 	),
- 	MTK_PIN(
- 		216, "GPIO216",
--		MTK_EINT_FUNCTION(NO_EINT_SUPPORT, NO_EINT_SUPPORT),
-+		MTK_EINT_FUNCTION(0, 140),
- 		DRV_GRP2,
- 		MTK_FUNCTION(0, "GPIO216"),
- 		MTK_FUNCTION(1, "MIPI2_SCLK"),
-@@ -1976,7 +1976,7 @@ static const struct mtk_pin_desc mtk_pins_mt6797[] = {
- 	),
- 	MTK_PIN(
- 		217, "GPIO217",
--		MTK_EINT_FUNCTION(NO_EINT_SUPPORT, NO_EINT_SUPPORT),
-+		MTK_EINT_FUNCTION(0, 141),
- 		DRV_GRP2,
- 		MTK_FUNCTION(0, "GPIO217"),
- 		MTK_FUNCTION(1, "MIPI2_SDATA"),
-@@ -1984,7 +1984,7 @@ static const struct mtk_pin_desc mtk_pins_mt6797[] = {
- 	),
- 	MTK_PIN(
- 		218, "GPIO218",
--		MTK_EINT_FUNCTION(NO_EINT_SUPPORT, NO_EINT_SUPPORT),
-+		MTK_EINT_FUNCTION(0, 142),
- 		DRV_GRP2,
- 		MTK_FUNCTION(0, "GPIO218"),
- 		MTK_FUNCTION(1, "MIPI3_SCLK"),
-@@ -1992,7 +1992,7 @@ static const struct mtk_pin_desc mtk_pins_mt6797[] = {
- 	),
- 	MTK_PIN(
- 		219, "GPIO219",
--		MTK_EINT_FUNCTION(NO_EINT_SUPPORT, NO_EINT_SUPPORT),
-+		MTK_EINT_FUNCTION(0, 143),
- 		DRV_GRP2,
- 		MTK_FUNCTION(0, "GPIO219"),
- 		MTK_FUNCTION(1, "MIPI3_SDATA"),
-@@ -2084,7 +2084,7 @@ static const struct mtk_pin_desc mtk_pins_mt6797[] = {
- 	),
- 	MTK_PIN(
- 		232, "GPIO232",
--		MTK_EINT_FUNCTION(NO_EINT_SUPPORT, NO_EINT_SUPPORT),
-+		MTK_EINT_FUNCTION(0, 144),
- 		DRV_GRP0,
- 		MTK_FUNCTION(0, "GPIO232"),
- 		MTK_FUNCTION(1, "URXD1"),
-@@ -2097,7 +2097,7 @@ static const struct mtk_pin_desc mtk_pins_mt6797[] = {
- 	),
- 	MTK_PIN(
- 		233, "GPIO233",
--		MTK_EINT_FUNCTION(NO_EINT_SUPPORT, NO_EINT_SUPPORT),
-+		MTK_EINT_FUNCTION(0, 145),
- 		DRV_GRP0,
- 		MTK_FUNCTION(0, "GPIO233"),
- 		MTK_FUNCTION(1, "UTXD1"),
-@@ -2110,7 +2110,7 @@ static const struct mtk_pin_desc mtk_pins_mt6797[] = {
- 	),
- 	MTK_PIN(
- 		234, "GPIO234",
--		MTK_EINT_FUNCTION(NO_EINT_SUPPORT, NO_EINT_SUPPORT),
-+		MTK_EINT_FUNCTION(0, 146),
- 		DRV_GRP2,
- 		MTK_FUNCTION(0, "GPIO234"),
- 		MTK_FUNCTION(1, "SPI1_CLK_B"),
-@@ -2122,7 +2122,7 @@ static const struct mtk_pin_desc mtk_pins_mt6797[] = {
- 	),
- 	MTK_PIN(
- 		235, "GPIO235",
--		MTK_EINT_FUNCTION(NO_EINT_SUPPORT, NO_EINT_SUPPORT),
-+		MTK_EINT_FUNCTION(0, 147),
- 		DRV_GRP2,
- 		MTK_FUNCTION(0, "GPIO235"),
- 		MTK_FUNCTION(1, "SPI1_MI_B"),
-@@ -2134,7 +2134,7 @@ static const struct mtk_pin_desc mtk_pins_mt6797[] = {
- 	),
- 	MTK_PIN(
- 		236, "GPIO236",
--		MTK_EINT_FUNCTION(NO_EINT_SUPPORT, NO_EINT_SUPPORT),
-+		MTK_EINT_FUNCTION(0, 148),
- 		DRV_GRP2,
- 		MTK_FUNCTION(0, "GPIO236"),
- 		MTK_FUNCTION(1, "SPI1_MO_B"),
-@@ -2146,7 +2146,7 @@ static const struct mtk_pin_desc mtk_pins_mt6797[] = {
- 	),
- 	MTK_PIN(
- 		237, "GPIO237",
--		MTK_EINT_FUNCTION(NO_EINT_SUPPORT, NO_EINT_SUPPORT),
-+		MTK_EINT_FUNCTION(0, 149),
- 		DRV_GRP2,
- 		MTK_FUNCTION(0, "GPIO237"),
- 		MTK_FUNCTION(1, "SPI1_CS_B"),
-@@ -2158,35 +2158,35 @@ static const struct mtk_pin_desc mtk_pins_mt6797[] = {
- 	),
- 	MTK_PIN(
- 		238, "GPIO238",
--		MTK_EINT_FUNCTION(NO_EINT_SUPPORT, NO_EINT_SUPPORT),
-+		MTK_EINT_FUNCTION(0, 150),
- 		DRV_FIXED,
- 		MTK_FUNCTION(0, "GPIO238"),
- 		MTK_FUNCTION(1, "SDA4_0")
- 	),
- 	MTK_PIN(
- 		239, "GPIO239",
--		MTK_EINT_FUNCTION(NO_EINT_SUPPORT, NO_EINT_SUPPORT),
-+		MTK_EINT_FUNCTION(0, 151),
- 		DRV_FIXED,
- 		MTK_FUNCTION(0, "GPIO239"),
- 		MTK_FUNCTION(1, "SCL4_0")
- 	),
- 	MTK_PIN(
- 		240, "GPIO240",
--		MTK_EINT_FUNCTION(NO_EINT_SUPPORT, NO_EINT_SUPPORT),
-+		MTK_EINT_FUNCTION(0, 152),
- 		DRV_FIXED,
- 		MTK_FUNCTION(0, "GPIO240"),
- 		MTK_FUNCTION(1, "SDA5_0")
- 	),
- 	MTK_PIN(
- 		241, "GPIO241",
--		MTK_EINT_FUNCTION(NO_EINT_SUPPORT, NO_EINT_SUPPORT),
-+		MTK_EINT_FUNCTION(0, 153),
- 		DRV_FIXED,
- 				MTK_FUNCTION(0, "GPIO241"),
- 		MTK_FUNCTION(1, "SCL5_0")
- 	),
- 	MTK_PIN(
- 		242, "GPIO242",
--		MTK_EINT_FUNCTION(NO_EINT_SUPPORT, NO_EINT_SUPPORT),
-+		MTK_EINT_FUNCTION(0, 154),
- 		DRV_GRP2,
- 		MTK_FUNCTION(0, "GPIO242"),
- 		MTK_FUNCTION(1, "SPI2_CLK_B"),
-@@ -2199,7 +2199,7 @@ static const struct mtk_pin_desc mtk_pins_mt6797[] = {
- 	),
- 	MTK_PIN(
- 		243, "GPIO243",
--		MTK_EINT_FUNCTION(NO_EINT_SUPPORT, NO_EINT_SUPPORT),
-+		MTK_EINT_FUNCTION(0, 155),
- 		DRV_GRP2,
- 		MTK_FUNCTION(0, "GPIO243"),
- 		MTK_FUNCTION(1, "SPI2_MI_B"),
-@@ -2212,7 +2212,7 @@ static const struct mtk_pin_desc mtk_pins_mt6797[] = {
- 	),
- 	MTK_PIN(
- 		244, "GPIO244",
--		MTK_EINT_FUNCTION(NO_EINT_SUPPORT, NO_EINT_SUPPORT),
-+		MTK_EINT_FUNCTION(0, 156),
- 		DRV_GRP2,
- 		MTK_FUNCTION(0, "GPIO244"),
- 		MTK_FUNCTION(1, "SPI2_MO_B"),
-@@ -2225,7 +2225,7 @@ static const struct mtk_pin_desc mtk_pins_mt6797[] = {
- 	),
- 	MTK_PIN(
- 		245, "GPIO245",
--		MTK_EINT_FUNCTION(NO_EINT_SUPPORT, NO_EINT_SUPPORT),
-+		MTK_EINT_FUNCTION(0, 157),
- 		DRV_GRP2,
- 		MTK_FUNCTION(0, "GPIO245"),
- 		MTK_FUNCTION(1, "SPI2_CS_B"),
-@@ -2238,7 +2238,7 @@ static const struct mtk_pin_desc mtk_pins_mt6797[] = {
- 	),
- 	MTK_PIN(
- 		246, "GPIO246",
--		MTK_EINT_FUNCTION(NO_EINT_SUPPORT, NO_EINT_SUPPORT),
-+		MTK_EINT_FUNCTION(0, 158),
- 		DRV_GRP2,
- 		MTK_FUNCTION(0, "GPIO246"),
- 		MTK_FUNCTION(1, "I2S1_LRCK"),
-@@ -2251,7 +2251,7 @@ static const struct mtk_pin_desc mtk_pins_mt6797[] = {
- 	),
- 	MTK_PIN(
- 		247, "GPIO247",
--		MTK_EINT_FUNCTION(NO_EINT_SUPPORT, NO_EINT_SUPPORT),
-+		MTK_EINT_FUNCTION(0, 159),
- 		DRV_GRP2,
- 		MTK_FUNCTION(0, "GPIO247"),
- 		MTK_FUNCTION(1, "I2S1_BCK"),
-@@ -2264,7 +2264,7 @@ static const struct mtk_pin_desc mtk_pins_mt6797[] = {
- 	),
- 	MTK_PIN(
- 		248, "GPIO248",
--		MTK_EINT_FUNCTION(NO_EINT_SUPPORT, NO_EINT_SUPPORT),
-+		MTK_EINT_FUNCTION(0, 160),
- 		DRV_GRP2,
- 		MTK_FUNCTION(0, "GPIO248"),
- 		MTK_FUNCTION(1, "I2S2_DI"),
-@@ -2276,7 +2276,7 @@ static const struct mtk_pin_desc mtk_pins_mt6797[] = {
- 	),
- 	MTK_PIN(
- 		249, "GPIO249",
--		MTK_EINT_FUNCTION(NO_EINT_SUPPORT, NO_EINT_SUPPORT),
-+		MTK_EINT_FUNCTION(0, 161),
- 		DRV_GRP2,
- 		MTK_FUNCTION(0, "GPIO249"),
- 		MTK_FUNCTION(1, "I2S1_DO"),
-@@ -2289,7 +2289,7 @@ static const struct mtk_pin_desc mtk_pins_mt6797[] = {
- 	),
- 	MTK_PIN(
- 		250, "GPIO250",
--		MTK_EINT_FUNCTION(NO_EINT_SUPPORT, NO_EINT_SUPPORT),
-+		MTK_EINT_FUNCTION(0, 162),
- 		DRV_GRP2,
- 		MTK_FUNCTION(0, "GPIO250"),
- 		MTK_FUNCTION(1, "SPI3_MI"),
-@@ -2300,7 +2300,7 @@ static const struct mtk_pin_desc mtk_pins_mt6797[] = {
- 	),
- 	MTK_PIN(
- 		251, "GPIO251",
--		MTK_EINT_FUNCTION(NO_EINT_SUPPORT, NO_EINT_SUPPORT),
-+		MTK_EINT_FUNCTION(0, 163),
- 		DRV_GRP2,
- 		MTK_FUNCTION(0, "GPIO251"),
- 		MTK_FUNCTION(1, "SPI3_MO"),
-@@ -2311,7 +2311,7 @@ static const struct mtk_pin_desc mtk_pins_mt6797[] = {
- 	),
- 	MTK_PIN(
- 		252, "GPIO252",
--		MTK_EINT_FUNCTION(NO_EINT_SUPPORT, NO_EINT_SUPPORT),
-+		MTK_EINT_FUNCTION(0, 164),
- 		DRV_GRP2,
- 		MTK_FUNCTION(0, "GPIO252"),
- 		MTK_FUNCTION(1, "SPI3_CLK"),
-@@ -2321,7 +2321,7 @@ static const struct mtk_pin_desc mtk_pins_mt6797[] = {
- 	),
- 	MTK_PIN(
- 		253, "GPIO253",
--		MTK_EINT_FUNCTION(NO_EINT_SUPPORT, NO_EINT_SUPPORT),
-+		MTK_EINT_FUNCTION(0, 165),
- 		DRV_GRP2,
- 		MTK_FUNCTION(0, "GPIO253"),
- 		MTK_FUNCTION(1, "SPI3_CS"),
-@@ -2331,7 +2331,7 @@ static const struct mtk_pin_desc mtk_pins_mt6797[] = {
- 	),
- 	MTK_PIN(
- 		254, "GPIO254",
--		MTK_EINT_FUNCTION(NO_EINT_SUPPORT, NO_EINT_SUPPORT),
-+		MTK_EINT_FUNCTION(0, 166),
- 		DRV_GRP2,
- 		MTK_FUNCTION(0, "GPIO254"),
- 		MTK_FUNCTION(1, "I2S1_MCK"),
-@@ -2343,7 +2343,7 @@ static const struct mtk_pin_desc mtk_pins_mt6797[] = {
- 	),
- 	MTK_PIN(
- 		255, "GPIO255",
--		MTK_EINT_FUNCTION(NO_EINT_SUPPORT, NO_EINT_SUPPORT),
-+		MTK_EINT_FUNCTION(0, 167),
- 		DRV_GRP2,
- 		MTK_FUNCTION(0, "GPIO255"),
- 		MTK_FUNCTION(1, "CLKM1"),
-@@ -2354,7 +2354,7 @@ static const struct mtk_pin_desc mtk_pins_mt6797[] = {
- 	),
- 	MTK_PIN(
- 		256, "GPIO256",
--		MTK_EINT_FUNCTION(NO_EINT_SUPPORT, NO_EINT_SUPPORT),
-+		MTK_EINT_FUNCTION(0, 168),
- 		DRV_GRP2,
- 		MTK_FUNCTION(0, "GPIO256"),
- 		MTK_FUNCTION(1, "CLKM2"),
-@@ -2365,7 +2365,7 @@ static const struct mtk_pin_desc mtk_pins_mt6797[] = {
- 	),
- 	MTK_PIN(
- 		257, "GPIO257",
--		MTK_EINT_FUNCTION(NO_EINT_SUPPORT, NO_EINT_SUPPORT),
-+		MTK_EINT_FUNCTION(0, 169),
- 		DRV_GRP0,
- 		MTK_FUNCTION(0, "GPIO257"),
- 		MTK_FUNCTION(1, "IO_JTAG_TMS"),
-@@ -2378,7 +2378,7 @@ static const struct mtk_pin_desc mtk_pins_mt6797[] = {
- 	),
- 	MTK_PIN(
- 		258, "GPIO258",
--		MTK_EINT_FUNCTION(NO_EINT_SUPPORT, NO_EINT_SUPPORT),
-+		MTK_EINT_FUNCTION(0, 170),
- 		DRV_GRP0,
- 		MTK_FUNCTION(0, "GPIO258"),
- 		MTK_FUNCTION(1, "IO_JTAG_TCK"),
-@@ -2391,7 +2391,7 @@ static const struct mtk_pin_desc mtk_pins_mt6797[] = {
- 	),
- 	MTK_PIN(
- 		259, "GPIO259",
--		MTK_EINT_FUNCTION(NO_EINT_SUPPORT, NO_EINT_SUPPORT),
-+		MTK_EINT_FUNCTION(0, 171),
- 		DRV_GRP0,
- 		MTK_FUNCTION(0, "GPIO259"),
- 		MTK_FUNCTION(1, "IO_JTAG_TDI"),
-@@ -2403,7 +2403,7 @@ static const struct mtk_pin_desc mtk_pins_mt6797[] = {
- 	),
- 	MTK_PIN(
- 		260, "GPIO260",
--		MTK_EINT_FUNCTION(NO_EINT_SUPPORT, NO_EINT_SUPPORT),
-+		MTK_EINT_FUNCTION(0, 172),
- 		DRV_GRP0,
- 		MTK_FUNCTION(0, "GPIO260"),
- 		MTK_FUNCTION(1, "IO_JTAG_TDO"),
-@@ -2415,7 +2415,7 @@ static const struct mtk_pin_desc mtk_pins_mt6797[] = {
- 	),
- 	MTK_PIN(
- 		261, "GPIO261",
--		MTK_EINT_FUNCTION(NO_EINT_SUPPORT, NO_EINT_SUPPORT),
-+		MTK_EINT_FUNCTION(0, 173),
- 		DRV_GRP0,
- 		MTK_FUNCTION(0, "GPIO261"),
- 		MTK_FUNCTION(2, "LTE_JTAG_TRSTN"),
-@@ -2424,6 +2424,91 @@ static const struct mtk_pin_desc mtk_pins_mt6797[] = {
- 		MTK_FUNCTION(6, "SCP_JTAG_TRSTN"),
- 		MTK_FUNCTION(7, "C2K_DM_JTINTP")
- 	),
-+
-+	/* EINT176: PMIC_EINT_OUT[0] */
-+	MTK_PIN(
-+		262, "GPIO262",
-+		MTK_EINT_FUNCTION(0, 176),
-+		DRV_FIXED,
-+		MTK_FUNCTION(0, NULL)
-+	),
-+	/* EINT177: PMIC_EINT_OUT[1] */
-+	MTK_PIN(
-+		263, "GPIO263",
-+		MTK_EINT_FUNCTION(0, 177),
-+		DRV_FIXED,
-+		MTK_FUNCTION(0, NULL)
-+	),
-+	/* EINT180: C2K_WAKEUP_AP */
-+	MTK_PIN(
-+		264, "GPIO264",
-+		MTK_EINT_FUNCTION(0, 180),
-+		DRV_FIXED,
-+		MTK_FUNCTION(0, NULL)
-+	),
-+	/* EINT181: C2K_TO_AP_READY */
-+	MTK_PIN(
-+		265, "GPIO265",
-+		MTK_EINT_FUNCTION(0, 181),
-+		DRV_FIXED,
-+		MTK_FUNCTION(0, NULL)
-+	),
-+	/* EINT182: C2K_RST_IND */
-+	MTK_PIN(
-+		266, "GPIO266",
-+		MTK_EINT_FUNCTION(0, 182),
-+		DRV_FIXED,
-+		MTK_FUNCTION(0, NULL)
-+	),
-+	/* EINT183: C2K_SDIO_ACK_N */
-+	MTK_PIN(
-+		267, "GPIO267",
-+		MTK_EINT_FUNCTION(0, 183),
-+		DRV_FIXED,
-+		MTK_FUNCTION(0, NULL)
-+	),
-+	/* EINT184: C2K_SDIO_FCTRL_N */
-+	MTK_PIN(
-+		268, "GPIO268",
-+		MTK_EINT_FUNCTION(0, 184),
-+		DRV_FIXED,
-+		MTK_FUNCTION(0, NULL)
-+	),
-+	/* EINT186: SSUSB_EINT_OUT[0] */
-+	MTK_PIN(
-+		269, "GPIO269",
-+		MTK_EINT_FUNCTION(0, 186),
-+		DRV_FIXED,
-+		MTK_FUNCTION(0, NULL)
-+	),
-+	/* EINT187: SSUSB_EINT_OUT[1] */
-+	MTK_PIN(
-+		270, "GPIO270",
-+		MTK_EINT_FUNCTION(0, 187),
-+		DRV_FIXED,
-+		MTK_FUNCTION(0, NULL)
-+	),
-+	/* EINT188: SSUSB_EINT_OUT[2] */
-+	MTK_PIN(
-+		271, "GPIO271",
-+		MTK_EINT_FUNCTION(0, 188),
-+		DRV_FIXED,
-+		MTK_FUNCTION(0, NULL)
-+	),
-+	/* EINT189: SSUSB_EINT_OUT[3] */
-+	MTK_PIN(
-+		272, "GPIO272",
-+		MTK_EINT_FUNCTION(0, 189),
-+		DRV_FIXED,
-+		MTK_FUNCTION(0, NULL)
-+	),
-+	/* EINT190: SSUSB_EINT_OUT[4] */
-+	MTK_PIN(
-+		273, "GPIO273",
-+		MTK_EINT_FUNCTION(0, 190),
-+		DRV_FIXED,
-+		MTK_FUNCTION(0, NULL)
-+	),
- };
- 
- #endif /* __PINCTRL_MTK_MT6797_H */
+Changes in v20:
+- patches 1, 2, 4 and 5: added Fixes: tags
+- patch 12: zero active_queues for the async, SCSI and NVMe channel sets
+  when ibmvfc_channel_setup_done() sees IBMVFC_CHANNELS_CANCELED
+- Link to v19: https://lore.kernel.org/r/20261124-ibmvfc-fpin-support-v19-0-2aaffe5fe7d2@linux.ibm.com
 
+Changes in v19:
+- patch 5 (fix resource leaks on partial queue allocation failure):
+  commit message only; describe the event pool leak fix first, and state
+  that a queue ibmvfc_alloc_queue() failed to allocate must not be
+  passed to ibmvfc_free_queue(), which no caller does
+- patch 6 (add basic FPIN support): initialize tgt and fpin to NULL in
+  ibmvfc_process_async_work() so the zero-identifier path does not call
+  kref_put() on an uninitialized pointer
+- patch 9 (extend async event handlers for async sub-CRQ events): for
+  events whose identifiers are all zero, use ibmvfc_basic_fpin_to_desc()
+  for main CRQ events and ibmvfc_full_fpin_to_desc() for async sub-CRQ
+  events, fixing a NULL crq dereference; drop a sentence from the commit
+  message that described a severity change made in patch 13
+- patch 12 (register and use asynchronous sub CRQ): zero active_queues
+  for the async, SCSI and NVMe channel sets when sub-CRQ registration
+  fails in ibmvfc_reenable_crq_queue() and ibmvfc_reset_crq(); treat the
+  NVMe channel count as 0 in ibmvfc_channel_setup() and
+  ibmvfc_channel_setup_done() when nvme_scrqs.scrqs is not allocated
+- patch 13 (handle extended FPIN events): default severity to 0 for
+  PORT_CLEARED and CONGESTION_CLEARED in ibmvfc_ext_fpin_to_desc(), as
+  the basic and full conversions do, unless the event sets
+  IBMVFC_FPIN_SEVERITY_VALID; build the descriptor after target
+  resolution so that host-scope LINK_CONGESTED and CONGESTION_CLEARED
+  sub-CRQ events (zero identifiers or no matching target) are validated
+  and converted with ibmvfc_ext_fpin_to_desc() like targeted events;
+  correct the commit message, which said ibmvfc_handle_async() was
+  changed and omitted the cleared-status severity default
+- Link to v18: https://lore.kernel.org/r/20261105-ibmvfc-fpin-support-v18-0-d683b74736a3@linux.ibm.com
+
+Changes in v18:
+- Removed stray diffs in commit message for patch 12.
+- Link to v17: https://lore.kernel.org/r/20261102-ibmvfc-fpin-support-v17-0-9ee5f195ac91@linux.ibm.com
+
+Changes in v17:
+- new patch 4 (fix stale rc and IRQ mapping leak in
+  ibmvfc_register_channel()): set rc = -EINVAL in the default: case of
+  the protocol switch to prevent a stale h_reg_sub_crq() return value
+  (0 or H_CLOSED) being returned to the caller after the sub-CRQ is
+  freed; introduce irq_mapping_failed: label to dispose the IRQ mapping
+  and clear scrq->irq before falling through to irq_failed, fixing a
+  leak when irq_create_mapping() succeeds but a later step fails
+- patch 5 (fix resource leaks on partial queue allocation failure):
+  add ibmvfc_free_event_pool() calls on the get_zeroed_page() and
+  dma_mapping_error() failure paths in ibmvfc_alloc_queue() to fix
+  an event pool leak when ibmvfc_init_event_pool() succeeds but a
+  later step fails; rename patch subject to reflect broader scope
+- patch 6 (add basic FPIN support): allocate fpin_workq after
+  ibmvfc_alloc_mem() in ibmvfc_probe() to prevent double-free of
+  resources that ibmvfc_alloc_mem() already unwound on failure; deliver
+  LINK_CONGESTED and CONGESTION_CLEARED events whose identifiers are all
+  zero as host-scope FPIN events, and silently drop other statuses with
+  no identifiers; set detecting_wwpn in the FPIN descriptors from
+  fc_host_port_name() instead of leaving it zero; add KUnit cases for the
+  host-scope and dropped zero-identifier events
+- patch 9 (extend async event handlers for async sub-CRQ events): add
+  assoc_id parameter to ibmvfc_find_target() and match on tgt->assoc_id
+  when nonzero; when an async sub-CRQ event has IBMVFC_ASYNC_ID_IS_ASSOC_ID
+  set, extract assoc_id from subq->id.assoc_id and pass it to the target
+  lookup so NVMe targets sharing a wwpn are distinguished by association ID;
+  propagate assoc_id into the ELS LOGO/PRLO/PLOGI target loops in
+  ibmvfc_handle_async() for the same reason; when no target is found for
+  a LINK_CONGESTED or CONGESTION_CLEARED event, fall back to a
+  host-scope descriptor as for basic FPIN; set detecting_wwpn in the
+  full FPIN descriptors; use a severity of 0 for PORT_CLEARED and
+  CONGESTION_CLEARED events
+- patch 10 (add interrupt routine for asynchronous sub CRQ): collect
+  async sub-CRQ events into a deferred list while holding host_lock and
+  q_lock and dispatch them after releasing both, re-taking host_lock
+  around each ibmvfc_handle_async() call, avoiding a potential lockdep
+  recursive locking warning from ibmvfc_handle_async() calling
+  ibmvfc_purge_requests() which acquires q_lock instances of the same
+  lockdep class
+- patch 11 (extend channel registration for async sub-CRQ): rename the
+  patch and correct its commit message, which said
+  ibmvfc_deregister_channel() was changed when only
+  ibmvfc_register_channel() is
+- patch 12 (register and use asynchronous sub CRQ): move
+  mq_enabled/do_enquiry flag clearing out of ibmvfc_reg_sub_crqs() and
+  into each caller; in ibmvfc_reenable_crq_queue() and
+  ibmvfc_reset_crq(), deregister all channel sets and clear mq_enabled
+  and do_enquiry if any ibmvfc_reg_sub_crqs() call fails, preventing
+  leaked hypervisor sub-CRQ registrations; set async_sub_crq_handle
+  unconditionally in ibmvfc_channel_setup() so the handle is sent to
+  VIOS even on the CANCEL_CHANNELS path
+- patch 13 (handle extended FPIN events): pass detecting_wwpn through
+  ibmvfc_ext_fpin_to_desc(); correct the @severity kernel-doc to say
+  severity is only carried by the congestion descriptor
+  (LINK_CONGESTED and CONGESTION_CLEARED); drop the redundant
+  IBMVFC_FPIN_EVENT_TYPE_VALID test in ibmvfc_ext_fpin_to_desc(); remove
+  volatile from the valid field of struct ibmvfc_async_subq_fpin; move
+  the static_assert() checks to file scope
+- Link to v16: https://lore.kernel.org/r/20261026-ibmvfc-fpin-support-v16-0-a900aa657ed5@linux.ibm.com
+
+Changes in v16:
+- new patch 4: fix unguarded dma_unmap_single() in ibmvfc_free_queue();
+  guard dma_unmap_single() and free_page() together under the msgs.handle
+  check to prevent calling dma_unmap_single() with address 0 on a
+  partially initialized queue
+- patch 5 (add basic FPIN support): restore per-adapter fpin_workq instead
+  of schedule_work(); destroy it after ibmvfc_release_crq_queue() in
+  ibmvfc_remove() to ensure in-flight work items drain before tgt_pool is
+  freed and to close the original race where queue_work() could be called
+  on a destroyed workqueue pointer; fix probe error unwind to call
+  destroy_workqueue() before ibmvfc_free_mem()
+- patch 10 (extend channel reg/dereg helpers): initialize scrq->hwq_id
+  before request_irq() so error logging in ibmvfc_toggle_scrq_irq() shows
+  the correct index if an early interrupt triggers before hwq_id was set
+- patch 11 (register and use asynchronous sub CRQ): clamp
+  scsi->active_queues and nvme->active_queues to max_queues in
+  ibmvfc_channel_setup_done() to prevent out-of-bounds scrqs[] access on
+  a malformed hypervisor response; take host_lock around bitfield writes
+  to mq_enabled, do_enquiry, and nvme_enabled in ibmvfc_reg_sub_crqs()
+  and ibmvfc_init_sub_crqs() to prevent lost updates from concurrent
+  read-modify-write on the packed bitfield word; remove mq_enabled guard
+  from ibmvfc_dereg_sub_crqs() to prevent previously registered channel
+  sets being skipped on teardown after a registration failure; change
+  ibmvfc_reg_sub_crqs() to return int and check its return value in
+  ibmvfc_init_sub_crqs() so each channel set failure triggers correct
+  per-set cleanup
+- Link to v15: https://patch.msgid.link/20261019-ibmvfc-fpin-support-v15-0-a858726e178a@linux.ibm.com
+
+Changes in v15:
+- patch 4 (add basic FPIN support): restore per-adapter fpin_workq instead
+  of schedule_work(); destroy it after ibmvfc_release_crq_queue() in
+  ibmvfc_remove() to ensure in-flight work items drain before tgt_pool is
+  freed and to close the original race where queue_work() could be called
+  on a destroyed workqueue pointer
+- patch 9 (extend channel reg/dereg helpers): initialize scrq->hwq_id
+  before request_irq() so error logging in ibmvfc_toggle_scrq_irq() shows
+  the correct index if an early interrupt triggers before hwq_id was set
+- patch 10 (register and use asynchronous sub CRQ): clamp scsi->active_queues
+  and nvme->active_queues to max_queues in ibmvfc_channel_setup_done() to
+  prevent out-of-bounds scrqs[] access on a malformed hypervisor response;
+  take host_lock around bitfield writes to mq_enabled, do_enquiry, and
+  nvme_enabled in ibmvfc_reg_sub_crqs() and ibmvfc_init_sub_crqs() to
+  prevent lost updates from concurrent read-modify-write on the packed
+  bitfield word
+- Link to v14: https://patch.msgid.link/20261015-ibmvfc-fpin-support-v14-0-a0b063b8d825@linux.ibm.com
+
+Changes in v14:
+- Fix double-free of sub-CRQ at the hypervisor level: guard
+  H_FREE_SUB_CRQ in ibmvfc_deregister_channel() on scrq->cookie != 0
+  and clear cookie to zero on success; also clear cookie in the
+  ibmvfc_register_channel() irq_failed: rollback path (patch 3)
+- Add SCSI_IBMVFC_KUNIT_TEST Kconfig entry, Makefile line, and
+  ibmvfc_kunit.c with ibmvfc_deregister_channel_guard_test() verifying
+  the cookie and msgs.handle guard paths (patch 3)
+- Fix wild pointer dereference in ibmvfc_handle_scrq(): change signature
+  to accept struct ibmvfc_queue *scrq and use &scrq->evt_pool for event
+  validation instead of &evt->queue->evt_pool (patch 5)
+- Fix NULL pointer dereference in ibmvfc_channel_setup_done() when
+  mq_enabled=0: compute async->active_queues from the VIOS response
+  guarded by async->scrqs != NULL; guard async->scrqs[0].cookie access
+  in ibmvfc_channel_setup() with a NULL check (patch 10)
+- Fix host state machine stall on ibmvfc_reg_sub_crqs() failure: clear
+  vhost->mq_enabled in addition to do_enquiry so ibmvfc_npiv_login_done()
+  takes the non-channel fallback path and wakes the work queue (patch 10)
+- Link to v13: https://patch.msgid.link/20261007-ibmvfc-fpin-support-v13-0-b816abfa4fcc@linux.ibm.com
+
+Changes in v13:
+- Updated to 7.4/scsi-staging base
+- Extend ibmvfc_common_fpin_to_desc() with a severity parameter;
+  ibmvfc_ext_fpin_to_desc() now honours IBMVFC_FPIN_SEVERITY_VALID
+  and propagates the severity from the VIOS rather than always
+  defaulting to FPIN_CONGN_SEVERITY_WARNING (patch 11)
+- Handle scsi_host_get() failure in ibmvfc_get_first_vhost() (patch 4)
+- Add kernel-doc comment to ibmvfc_get_first_vhost() (patch 4)
+- Use list_for_each_entry to find an online FCP/NVMe target rport in
+  KUnit tests rather than taking the first list entry unconditionally
+  (patches 4, 7, 11)
+- Link to v12: https://patch.msgid.link/20260930-ibmvfc-fpin-support-v12-0-53a3fff7d77b@linux.ibm.com
+
+Changes in v12:
+- Wrap ibmvfc_handle_async() invocations in KUnit tests with host_lock to
+  prevent races with workqueue destruction on concurrent device removal
+  (patches 4, 7, 11)
+- Add missing scsi_host_put() in success exit path of ibmvfc_async_fpin_test()
+  (patch 4)
+- Pass resolved tgt->wwpn into ibmvfc_full_fpin_to_desc() instead of subq->wwpn
+  so FPIN descriptors are correctly populated when subq->wwpn is 0 (patch 7)
+- Fix kernel-doc comments in ibmvfc_register_channel() and
+  ibmvfc_deregister_channel() that incorrectly directed passing a negative index
+  (patch 9)
+- Fix double registration of scsi_scrqs in ibmvfc_reenable_crq_queue() by
+  registering async_scrqs instead (patch 10)
+- Link to v11: https://lore.kernel.org/linux-scsi/20260925044900.414340-1-tyreld@linux.ibm.com/
+
+Changes in v11:
+- Split the IRQ cleanup and NULL-pointer fixes out of the "register and
+  use" patch into two dedicated bug-fix patches (patches 1-2 and 1-3),
+  making the series 11 patches instead of 9
+- Replaced the single ibmvfc_queue async_sub_crq field in ibmvfc_host with
+  an ibmvfc_channels async_scrqs field, reusing the existing channel
+  infrastructure for allocation, registration, and teardown (patches 6, 9, 10)
+- Added IBMVFC_PROTO_ASYNC to enum ibmvfc_protocol; ibmvfc_register_channel()
+  and ibmvfc_deregister_channel() now dispatch on protocol rather than a
+  negative-index sentinel (patch 9)
+- Added IBMVFC_ASYNC_SUB_CRQ_FMT format enum value and corresponding
+  async_scrq pointer in union ibmvfc_msgs (patch 6)
+- ibmvfc_alloc_channels() selects IBMVFC_ASYNC_SUB_CRQ_FMT for async
+  protocol channels so queues are sized for ibmvfc_async_sub_crq entries
+  (patch 10)
+- Link to v10: https://lore.kernel.org/linux-scsi/20260911021910.1038128-1-tyreld@linux.ibm.com/
+
+Changes in v10:
+- Fix ibmvfc_find_target() to use logical and (&&) instead of logical or (||)
+  when checking whether fc and nvme remote ports are NULL (patch 4)
+- Fix build issues due to missing & operator when referencing the host lock
+  during irqsave/restore calls (patch 4, patch 7, patch 8, patch 11)
+- Fix kunit build issues caused by inclusion of code meant for later patches
+  (patch 4, patch 7, patch 11)
+- Link to v9: https://lore.kernel.org/linux-scsi/20260911021910.1038128-1-tyreld@linux.ibm.com/
+
+Changes in v9:
+- Fix ibmvfc_find_target() to check for either a valid rport or nvme_remote_port
+  so nvme targets are not silently dropped (patch 4)
+- Restore xxx_host_remove() ordering and destroy async work queue prior to these
+  calls. Check that the host is not offline prior to enqueuing new async work
+  (patch 4)
+- Link to v8: https://lore.kernel.org/linux-scsi/20260909-ibmvfc-fpin-support-v8-0-b27183b055af@linux.ibm.com
+
+Changes in v8:
+- Split patch 6 into two patches: extend channel registration/deregistration
+  for async subq (patch 9), and clear sub-CRQ IRQ on registration failure
+  and guard teardown (patch 1)
+- Fixed NULL dereference in ibmvfc_deregister_channel() when called on
+  an unallocated queue: guard memset() behind scrq->msgs.handle check
+- Fixed variable-shadowing bug in ibmvfc_register_channel() error path
+  where H_FREE_SUB_CRQ hcall result clobbered the return code
+- Deregister and re-register async sub-CRQ in ibmvfc_reenable_crq_queue()
+  and ibmvfc_reset_crq() alongside SCSI channel queues
+- Link to v7: https://patch.msgid.link/20260831-ibmvfc-fpin-support-v7-0-77d0b9809080@linux.ibm.com
+
+Changes in v7:
+- Removed CRQ valid bit clearing to callers of ibmvfc_handle_async in
+  all cases
+- Added validity checks that IBMVFC_ASYNC_ID_IS_ASSOC_ID is clear
+  before using node_name
+- Fixed error path cleanup in ibmvfc_init_sub_crqs
+- Deregister and reregister async sub-CRQ in CRQ reset and reenable
+  code.
+- Moved work queue destruction after sub CRQs teardown in ibmvfc_remove
+- Modified async event handling code to use a tagged union rather than
+  void *.
+- Use WQ_UNBOUND rather than WQ_PERCPU for fpin workqueue, as FPIN
+  events should be rare. Hold q_lock only in
+  ibmvfc_drain_async_subq(), like ibmvfc_drain_sub_crq().
+- Hardened KUnit tests to use host_lock and kref.
+- Link to v6: https://patch.msgid.link/20260817-ibmvfc-fpin-support-v6-0-62a2d525e70d@linux.ibm.com
+
+Changes in v6:
+- Use alloc_workqueue rather than devm_alloc_workqueue, and add
+  explicit destroy_workqueue calls
+- Moved ibmvfc_find_target into patch 4
+- Link to v5: https://patch.msgid.link/20260806-ibmvfc-fpin-support-v5-0-13fd6f8a8f8b@linux.ibm.com
+
+Changes in v5:
+- Incorporate changes for NVME-over-FC.
+- Removed now redundant fabric login patch.
+- Link to v4: https://patch.msgid.link/20260710-ibmvfc-fpin-support-v4-0-ef031ac19520@linux.ibm.com
+
+Changes in v4:
+- Refactored channel registration
+- Check whether async work queue is allocated before using or freeing
+- Fixed work queue allocation/destruction
+- Skip basic KUnit test when there are no ibmvfc devices available
+- Fix target not found condition in ibmvfc_process_async_work
+- Link to v3: https://patch.msgid.link/20260702-ibmvfc-fpin-support-v3-0-d95b9747cf88@linux.ibm.com
+
+Changes in v3:
+- Fixed latent bug, exposed by VFC_NOOP, related to dataless CRQs and events
+- Fixed FPIN TLV descriptor length calculations
+- Use safe list walker to walk targets in ibmvfc_process_async_work
+- Added write memory barriers after clearing CRQ valid field
+- Use per-vhost work queue for FPIN work
+- Link to v2: https://patch.msgid.link/20260608-ibmvfc-fpin-support-v2-0-d41f540fba5c@linux.ibm.com
+
+Highlights of changes in v2:
+- Refactored mostly common FPIN conversion routines and async event
+  processing into single routines with wrappers for differences.
+- Moved FPIN processing to a work queue to avoid conflicts with
+  fc_host_fpin_rcv and memory allocation
+- Set descriptor sizes correctly
+- Use target WWPN for basic FPIN descriptor
+- Split patch 4 into 3 patches, for definition, allocation, and use of
+  the asynchronous sub-queue for events
+- Link to v1: https://patch.msgid.link/20260408-ibmvfc-fpin-support-v1-0-52b06c464e03@linux.ibm.com
+
+---
+Dave Marquardt (11):
+      scsi: ibmvfc: fix IRQ leak and guard deregister on channel reg failure
+      scsi: ibmvfc: fix stale rc and IRQ mapping leak in ibmvfc_register_channel()
+      scsi: ibmvfc: fix resource leaks on partial queue allocation failure
+      scsi: ibmvfc: add basic FPIN support
+      scsi: ibmvfc: add NOOP command support
+      scsi: ibmvfc: add FPIN extended flag and async sub-CRQ queue handle
+      scsi: ibmvfc: extend async event handlers for async sub-CRQ events
+      scsi: ibmvfc: add interrupt routine for asynchronous sub CRQ
+      scsi: ibmvfc: extend channel registration for async sub-CRQ
+      scsi: ibmvfc: register and use asynchronous sub CRQ for events
+      scsi: ibmvfc: handle extended FPIN events
+
+Tyrel Datwyler (2):
+      scsi: ibmvfc: fix potential clobbering of rc after failed irq setup
+      scsi: ibmvfc: fix potential NULL pointer dereference on failed queue allocation
+
+ drivers/scsi/Kconfig                 |   10 +
+ drivers/scsi/ibmvscsi/Makefile       |    1 +
+ drivers/scsi/ibmvscsi/ibmvfc-core.c  | 1021 ++++++++++++++++++++++++++++++----
+ drivers/scsi/ibmvscsi/ibmvfc.h       |   69 +++
+ drivers/scsi/ibmvscsi/ibmvfc_kunit.c |  584 +++++++++++++++++++
+ 5 files changed, 1585 insertions(+), 100 deletions(-)
+---
+base-commit: c3cff7fac01638ab58e85fe7df41a04fa25c5bae
+change-id: 20260925-ibmvfc-fpin-support-eeba4d08b425
+
+Best regards,
 -- 
-2.56.0
+Dave Marquardt <davemarq@linux.ibm.com>
 
