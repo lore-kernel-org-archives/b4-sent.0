@@ -1,11 +1,11 @@
 From: Selvamani Rajagopal <Selvamani.Rajagopal@onsemi.com>
-Date: Wed, 02 Dec 2026 09:37:51 -0800
-Subject: [PATCH net-next v13 08/15] net: ethernet: oa_tc6: Drop frames if
- footer has FD bit set
+Date: Wed, 02 Dec 2026 09:37:52 -0800
+Subject: [PATCH net-next v13 09/15] net: ethernet: oa_tc6: Support for
+ vendor specific MMS
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261202-s2500-mac-phy-support-v13-8-a2908fad2693@onsemi.com>
+Message-Id: <20261202-s2500-mac-phy-support-v13-9-a2908fad2693@onsemi.com>
 References: <20261202-s2500-mac-phy-support-v13-0-a2908fad2693@onsemi.com>
 In-Reply-To: <20261202-s2500-mac-phy-support-v13-0-a2908fad2693@onsemi.com>
 To: Selva Rajagopal <selvamani.rajagopal@onsemi.com>, 
@@ -29,111 +29,198 @@ Cc: Selva Rajagopal <Selvamani.Rajagopal@onsemi.com>,
  Jerry Ray <jerry.ray@microchip.com>, 
  Ciprian Regus <ciprian.regus@analog.com>
 X-Mailer: b4 0.13.0
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1796233066; l=4213;
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1796233066; l=6226;
  i=Selvamani.Rajagopal@onsemi.com; s=20260531; h=from:subject:message-id;
- bh=tKwg7HJI307YfQPePKbqk0kbU81/W+K6gP7Xeo6eluA=;
- b=9c58b6u46L7AD2TgY8o2XER1RrtgFz3Ov7M+w8DZoP3yP2G2wiV5pQG8HccqXGbSjhUn6OJys
- /vZpODdwjWkAdZMquEUgbPeKBkZLIQ3wHVy8tzZYtg46xy6ssm+WRcF
+ bh=bq7XHh6UJifmfqaOxXiW+Zzk5c6SVKrqCV0HjPodI+s=;
+ b=Ftj0/0avKkVo2V51Pb/HQC9Sa315pWRPJ2J7l5UqNIoadbBVJAukpojBJtNkdMLJRybXAACF0
+ d1khdc7/78wBWc5wo8SGkWm9a24z+ZHyL7A8yre7de1pC7jRHK7NTAV
 X-Developer-Key: i=Selvamani.Rajagopal@onsemi.com; a=ed25519;
  pk=5QRdM0HS/LGWWcUZZ9hVfZ+qbPQGZCumcTXOiN7Fyug=
 X-Endpoint-Received: by B4 Relay for Selvamani.Rajagopal@onsemi.com/20260531 with auth_id=803
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-Drop a receive frame when the data footer of its last chunk has
-the Frame Drop (FD) bit set, as required by the OPEN Alliance
-specification. The dropped frame is counted in rx_errors.
+Add vend1_mms to struct oa_tc6_quirks to let a vendor driver
+map MDIO_MMD_VEND1 to one of the vendor specific MMS values,
+10 to 15, in table 6 of the OPEN Alliance 10BASE-T1x MAC-PHY
+Serial Interface specification.
 
-Here is one scenario when FD bit will be set. With RX cut-through
-enabled, the MAC-PHY can start forwarding a frame before it knows
-the frame is bad, and uses FD to tell the host to discard it.
+The mapping must be known when oa_tc6_init() scans for the PHY,
+which can access MMD VEND1.
+
+A zero vend1_mms keeps the current behavior. A value outside 10 to 15
+makes oa_tc6_init() fail with -EINVAL.
 
 Signed-off-by: Selvamani Rajagopal <Selvamani.Rajagopal@onsemi.com>
 
 ---
+
 changes in v13
   - No change
 changes in v12
-  - Moved the OA_TC6_DATA_FOOTER_FRAME_DROP bit definition to this
-    patch as this is the patch where it is used.
-  - Dropped frames are counted in rx_errors.
+  - Dropped Reviewed-by from Andrew Lunn as the code has changed.
+  - MMD VEND1 mapping is now part of the quirks, not an API.
 changes in v11
-  - Act on FD bit on the footer in the received data chunk.
-  - New patch in v11
+  - Accidentally patch got removed
+changes in v10
+  - No change
+changes in v9
+  - No change
+changes in v8
+  - No change
+changes in v7
+  - No change
+changes in v6
+  - No change
+changes in v5
+  - no change
+changes in v4
+  - no change
+changes in v3
+  - no change
+changes in v2
+  - Moved the handling of vendor specific MMS mapping to separate patch
+  - new patch
 ---
- Documentation/networking/oa-tc6-framework.rst |  5 +++++
- drivers/net/ethernet/oa_tc6/oa_tc6_main.c     | 23 +++++++++++++++++++++++
- drivers/net/ethernet/oa_tc6/oa_tc6_std_def.h  |  1 +
- 3 files changed, 29 insertions(+)
+ Documentation/networking/oa-tc6-framework.rst | 12 +++++++++++-
+ drivers/net/ethernet/oa_tc6/oa_tc6_main.c     | 22 ++++++++++++++++------
+ drivers/net/ethernet/oa_tc6/oa_tc6_std_def.h  |  6 +++++-
+ include/linux/oa_tc6.h                        |  1 +
+ 4 files changed, 33 insertions(+), 8 deletions(-)
 
 diff --git a/Documentation/networking/oa-tc6-framework.rst b/Documentation/networking/oa-tc6-framework.rst
-index 2df8455bf3ba..390529419133 100644
+index 390529419133..558dc25038d3 100644
 --- a/Documentation/networking/oa-tc6-framework.rst
 +++ b/Documentation/networking/oa-tc6-framework.rst
-@@ -324,6 +324,11 @@ FD (Bit 15) - Frame Drop. When set, this bit indicates that the MAC has
-               of a received Ethernet frame (EV = 1) and shall be zero at
-               all other times.
+@@ -469,7 +469,17 @@ The include/linux/oa_tc6.h defines the following functions:
+                                            struct net_device *netdev, \
+                                            struct oa_tc6_quirks *quirks)
  
-+              The framework accounts for frames it discards in response
-+              to FD in ``rx_errors`` rather than ``rx_dropped``.
-+              A partial frame already discarded during receive recovery
-+              is not counted again when its FD footer arrives.
+-Initialize OA TC6 lib.
++Initialize the OA TC6 lib. Pass ``NULL`` for quirks if no device-specific
++settings are needed.
 +
- EV (Bit 14) - End Valid flag. The MAC-PHY sets this bit when the end of a
-               received Ethernet frame is present in this receive data
-               chunk payload.
++The quirk_flags field supports:
++
++- OA_TC6_BROKEN_PHY: Leave MDIO bus registration and PHY connection to the
++  vendor driver instead of the framework.
++
++A zero value for vend1_mms means no Clause 45 ``MDIO_MMD_VEND1``
++mapping is requested; it does not select MMS 0. For any nonzero value
++outside the range 10 through 15, ``oa_tc6_init()`` fails with ``-EINVAL``.
+ 
+ .. c:function:: void oa_tc6_exit(struct oa_tc6 *tc6)
+ 
 diff --git a/drivers/net/ethernet/oa_tc6/oa_tc6_main.c b/drivers/net/ethernet/oa_tc6/oa_tc6_main.c
-index 3bb274d0f647..1740b9d00a3c 100644
+index 1740b9d00a3c..e9e7b4ad3b2c 100644
 --- a/drivers/net/ethernet/oa_tc6/oa_tc6_main.c
 +++ b/drivers/net/ethernet/oa_tc6/oa_tc6_main.c
-@@ -1185,6 +1185,7 @@ static int oa_tc6_prcs_rx_chunk_payload(struct oa_tc6 *tc6, u8 *data,
- 				       footer);
- 	bool start_valid = FIELD_GET(OA_TC6_DATA_FOOTER_START_VALID, footer);
- 	bool end_valid = FIELD_GET(OA_TC6_DATA_FOOTER_END_VALID, footer);
-+	bool frame_drop = FIELD_GET(OA_TC6_DATA_FOOTER_FRAME_DROP, footer);
- 	u16 size;
+@@ -605,7 +605,7 @@ static int oa_tc6_mdiobus_write(struct mii_bus *bus, int addr, int regnum,
+ 				     val);
+ }
  
- 	/* Restart the new rx frame after receiving rx buffer overflow error */
-@@ -1194,6 +1195,28 @@ static int oa_tc6_prcs_rx_chunk_payload(struct oa_tc6 *tc6, u8 *data,
- 	if (tc6->wait_until_start_valid)
+-static int oa_tc6_get_phy_c45_mms(int devnum)
++static int oa_tc6_get_phy_c45_mms(struct oa_tc6 *tc6, int devnum)
+ {
+ 	switch (devnum) {
+ 	case MDIO_MMD_PCS:
+@@ -618,6 +618,8 @@ static int oa_tc6_get_phy_c45_mms(int devnum)
+ 		return OA_TC6_PHY_C45_AUTO_NEG_MMS5;
+ 	case MDIO_MMD_POWER_UNIT:
+ 		return OA_TC6_PHY_C45_POWER_UNIT_MMS6;
++	case MDIO_MMD_VEND1:
++		return tc6->quirks.vend1_mms;
+ 	default:
+ 		return -EOPNOTSUPP;
+ 	}
+@@ -631,7 +633,7 @@ int oa_tc6_mdiobus_read_c45(struct mii_bus *bus, int addr, int devnum,
+ 	int mms;
+ 	int ret;
+ 
+-	mms = oa_tc6_get_phy_c45_mms(devnum);
++	mms = oa_tc6_get_phy_c45_mms(tc6, devnum);
+ 	if (mms < 0)
+ 		return mms;
+ 
+@@ -649,7 +651,7 @@ int oa_tc6_mdiobus_write_c45(struct mii_bus *bus, int addr, int devnum,
+ 	struct oa_tc6 *tc6 = bus->priv;
+ 	int mms;
+ 
+-	mms = oa_tc6_get_phy_c45_mms(devnum);
++	mms = oa_tc6_get_phy_c45_mms(tc6, devnum);
+ 	if (mms < 0)
+ 		return mms;
+ 
+@@ -708,7 +710,7 @@ static int oa_tc6_phy_init(struct oa_tc6 *tc6)
+ {
+ 	int ret;
+ 
+-	if (tc6->quirk_flags & OA_TC6_BROKEN_PHY)
++	if (tc6->quirks.quirk_flags & OA_TC6_BROKEN_PHY)
  		return 0;
  
-+	/* Drop the frame, if footer sets FD bit. Checking FD bit
-+	 * becomes important, when cut-through operation is enabled.
-+	 */
-+	if (end_valid && frame_drop) {
-+		/* Any buffered frame precedes this complete frame. */
-+		if (start_valid && start_byte_offset < end_byte_offset) {
-+			tc6->netdev->stats.rx_errors++;
-+			oa_tc6_cleanup_ongoing_rx_skb(tc6);
-+			return 0;
-+		}
+ 	ret = oa_tc6_check_phy_reg_direct_access_capability(tc6);
+@@ -747,7 +749,7 @@ static int oa_tc6_phy_init(struct oa_tc6 *tc6)
+ 
+ static void oa_tc6_phy_exit(struct oa_tc6 *tc6)
+ {
+-	if (tc6->quirk_flags & OA_TC6_BROKEN_PHY)
++	if (tc6->quirks.quirk_flags & OA_TC6_BROKEN_PHY)
+ 		return;
+ 
+ 	phy_disconnect(tc6->phydev);
+@@ -1711,7 +1713,15 @@ struct oa_tc6 *oa_tc6_init(struct spi_device *spi, struct net_device *netdev,
+ 	init_completion(&tc6->ts_cfg_done);
+ 
+ 	if (quirks)
+-		tc6->quirk_flags = quirks->quirk_flags;
++		tc6->quirks = *quirks;
 +
-+		/* Recovery may have already discarded the buffered frame. */
-+		if (tc6->rx_skb) {
-+			tc6->netdev->stats.rx_errors++;
-+			oa_tc6_free_rx_skb(tc6);
-+		}
-+
-+		/* The chunk carries only the end of the dropped frame. */
-+		if (!start_valid)
-+			return 0;
-+	}
-+
- 	/* Process the chunk with complete rx frame */
- 	if (start_valid && end_valid && start_byte_offset < end_byte_offset) {
- 		size = end_byte_offset + 1 - start_byte_offset;
++	if (!tc6->quirks.vend1_mms)
++		tc6->quirks.vend1_mms = -EOPNOTSUPP;
++	else if (tc6->quirks.vend1_mms < OA_TC6_VENDOR_MMS_MIN ||
++		 tc6->quirks.vend1_mms > OA_TC6_VENDOR_MMS_MAX)
++		return ERR_PTR(dev_err_probe(&spi->dev, -EINVAL,
++					     "Invalid VEND1 MMS: %d\n",
++					     tc6->quirks.vend1_mms));
+ 
+ 	/* Set the SPI controller to pump at realtime priority */
+ 	tc6->spi->rt = true;
 diff --git a/drivers/net/ethernet/oa_tc6/oa_tc6_std_def.h b/drivers/net/ethernet/oa_tc6/oa_tc6_std_def.h
-index 3edc3834f7b4..ec9a9bb03c0d 100644
+index ec9a9bb03c0d..cbc4fd661113 100644
 --- a/drivers/net/ethernet/oa_tc6/oa_tc6_std_def.h
 +++ b/drivers/net/ethernet/oa_tc6/oa_tc6_std_def.h
-@@ -50,6 +50,7 @@
- #define OA_TC6_DATA_FOOTER_DATA_VALID		BIT(21)
- #define OA_TC6_DATA_FOOTER_START_VALID		BIT(20)
- #define OA_TC6_DATA_FOOTER_START_WORD_OFFSET	GENMASK(19, 16)
-+#define OA_TC6_DATA_FOOTER_FRAME_DROP		BIT(15)
- #define OA_TC6_DATA_FOOTER_END_VALID		BIT(14)
- #define OA_TC6_DATA_FOOTER_RTSA_VALID		BIT(7)
- #define OA_TC6_DATA_FOOTER_RTSP_VALID		BIT(6)
+@@ -32,6 +32,10 @@
+ #define OA_TC6_CTRL_HEADER_LENGTH		GENMASK(7, 1)
+ #define OA_TC6_CTRL_HEADER_PARITY		BIT(0)
+ 
++/* Vendor-specific MMS range from Table 6 of OA TC6 specification. */
++#define OA_TC6_VENDOR_MMS_MIN			10
++#define OA_TC6_VENDOR_MMS_MAX			15
++
+ /* Data header */
+ #define OA_TC6_DATA_HEADER_DATA_NOT_CTRL	BIT(31)
+ #define OA_TC6_DATA_HEADER_DATA_VALID		BIT(21)
+@@ -131,7 +135,7 @@ struct oa_tc6 {
+ 	bool int_flag;
+ 	bool disable_traffic;
+ 	bool prot_ctrl;
+-	enum oa_tc6_quirk_flag quirk_flags;
++	struct oa_tc6_quirks quirks;
+ 	struct gpio_desc *reset_gpio;
+ 	struct list_head ttsc_skb_list;
+ 	struct ptp_clock *ptp_clock;
+diff --git a/include/linux/oa_tc6.h b/include/linux/oa_tc6.h
+index 32c25b5e2aa3..f34ed8218a7c 100644
+--- a/include/linux/oa_tc6.h
++++ b/include/linux/oa_tc6.h
+@@ -86,6 +86,7 @@ enum oa_tc6_quirk_flag {
+ 
+ struct oa_tc6_quirks {
+ 	enum oa_tc6_quirk_flag quirk_flags;
++	int vend1_mms;
+ };
+ 
+ struct oa_tc6 *oa_tc6_init(struct spi_device *spi, struct net_device *netdev,
 
 -- 
 2.43.0
