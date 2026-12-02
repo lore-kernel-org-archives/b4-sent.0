@@ -1,10 +1,11 @@
 From: Matt Moeller <matthew.moeller@kinze.com>
-Date: Wed, 02 Dec 2026 11:34:54 -0600
-Subject: [PATCH 1/2] leds: is31fl32xx: Fix the IS31FL3293 reset register
+Date: Wed, 02 Dec 2026 11:34:55 -0600
+Subject: [PATCH 2/2] leds: rgb: leds-group-multicolor: Fix overflow with
+ high max_brightness
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261202-for-upstream-v1-1-709b6da8706b@kinze.com>
+Message-Id: <20261202-for-upstream-v1-2-709b6da8706b@kinze.com>
 References: <20261202-for-upstream-v1-0-709b6da8706b@kinze.com>
 In-Reply-To: <20261202-for-upstream-v1-0-709b6da8706b@kinze.com>
 To: Lee Jones <lee@kernel.org>, Pavel Machek <pavel@kernel.org>, 
@@ -13,55 +14,61 @@ To: Lee Jones <lee@kernel.org>, Pavel Machek <pavel@kernel.org>,
 Cc: linux-leds@vger.kernel.org, linux-kernel@vger.kernel.org, 
  stable@vger.kernel.org, Matt Moeller <matthew.moeller@kinze.com>
 X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1796232915; l=1650;
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1796232915; l=2026;
  i=matthew.moeller@kinze.com; s=20261202; h=from:subject:message-id;
- bh=WmMYKLinl1fBgft4DkaxJmnowFDgPwhCJQ6mZ6QOeqk=;
- b=HvLuQ2Eo8cBPwe5nCOJgc9wrNAthMDScIFW+olu+8QEcOcGfFpXR684ZPlNvWTzdB5dFAPdyo
- TN2HeDmN96aAvV/p9bfi+Z7QT8Y+/AtKl+MjosRlUTCmKxF/PMAiZ7D
+ bh=SJXehIpsqV+iQImVStely5zJkNszRiMYk2I6KSEgdu4=;
+ b=sCQjulfJt89AINsFIcBqcKRKmORmNZDylq76Zmvu/2bf7jj69MYiAbFW/9Sqo4A+9pMGdSYSo
+ dgdsbQkUgiYDhsEf9xdJa+jXHUpzZWUvFT++IMMeLIGmQDaa9ocF+GK
 X-Developer-Key: i=matthew.moeller@kinze.com; a=ed25519;
  pk=JySOK4I4nq7IdjCTDrJ2bfdeioLfzUkXqkJX1bcv9Hc=
 X-Endpoint-Received: by B4 Relay for matthew.moeller@kinze.com/20261202 with auth_id=1722
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-The IS31FL3293 datasheet (Rev. A, 09/22/2022) lists the Reset Register
-at 3Fh; there is no register at 3Ch. Writing the 0xc5 magic to 0x3c
-does nothing, so is31fl3293_reset() leaves the chip in whatever state
-it was in before probe.
+leds_gmc_set() multiplies brightness, intensity and the monochromatic
+LED's max_brightness in unsigned int, and DIV_ROUND_CLOSEST() then adds
+half the divisor. With 12-bit LEDs (max_brightness 4095, e.g. the
+IS31FL3293) the result passes UINT_MAX as soon as brightness *
+intensity passes about 2^20, and the LEDs get wrapped values: a group at
+4095 with intensities 1605 1284 0 sets red 68 and green 3 instead of
+1605 and 1284, and a group brightness of 256 at full intensity sets 0.
 
-That matters when a bootloader has already set the chip up. On our
-board U-Boot turns the status LED on in current-level mode (register
-0x02 = 0x2a, current level registers at 0xff); the chip then ignores the
-PWM registers this driver writes, and the LED stays white whatever
-brightness is set.
-
-Write the magic to 0x3f. On that board, writing 0xc5 to 0x3c leaves
-every register as it was, and writing it to 0x3f returns them to their
-default values (register 0x02 = 0x00), after which the brightness set
-through sysfs reaches the outputs.
+Do the calculation in 64 bits.
 
 The problem was found and this fix written with help from Claude
 (Anthropic), and tested on hardware.
 
-Fixes: a18983b95a61 ("leds: is31f132xx: Add support for is31fl3293")
+Fixes: 37d0849ed392 ("leds: rgb: Add a multicolor LED driver to group monochromatic LEDs")
 Cc: stable@vger.kernel.org
 Signed-off-by: Matt Moeller <matthew.moeller@kinze.com>
 ---
- drivers/leds/leds-is31fl32xx.c | 2 +-
- 1 file changed, 1 insertion(+), 1 deletion(-)
+ drivers/leds/rgb/leds-group-multicolor.c | 7 +++++--
+ 1 file changed, 5 insertions(+), 2 deletions(-)
 
-diff --git a/drivers/leds/leds-is31fl32xx.c b/drivers/leds/leds-is31fl32xx.c
-index 513ada8445b4..2abc2d2fb29b 100644
---- a/drivers/leds/leds-is31fl32xx.c
-+++ b/drivers/leds/leds-is31fl32xx.c
-@@ -45,7 +45,7 @@
- #define IS31FL3293_CL_REG 0x10
- #define IS31FL3293_COLOR_UPDATE_REG 0x27
- #define IS31FL3293_COLOR_UPDATE_MAGIC 0xc5
--#define IS31FL3293_RESET_REG 0x3c
-+#define IS31FL3293_RESET_REG 0x3f
- #define IS31FL3293_RESET_MAGIC 0xc5
- #define IS31FL3293_MAX_MICROAMP 20000
+diff --git a/drivers/leds/rgb/leds-group-multicolor.c b/drivers/leds/rgb/leds-group-multicolor.c
+index a707d51c6a4b..797538f73115 100644
+--- a/drivers/leds/rgb/leds-group-multicolor.c
++++ b/drivers/leds/rgb/leds-group-multicolor.c
+@@ -15,6 +15,7 @@
+ #include <linux/leds.h>
+ #include <linux/led-class-multicolor.h>
+ #include <linux/math.h>
++#include <linux/math64.h>
+ #include <linux/module.h>
+ #include <linux/platform_device.h>
+ #include <linux/property.h>
+@@ -41,8 +42,10 @@ static int leds_gmc_set(struct led_classdev *cdev, enum led_brightness brightnes
+ 		 * Scale the brightness according to relative intensity of the
+ 		 * color AND the max brightness of the monochromatic LED.
+ 		 */
+-		mono_brightness = DIV_ROUND_CLOSEST(brightness * intensity * mono_max_brightness,
+-						    group_max_brightness * group_max_brightness);
++		mono_brightness = DIV64_U64_ROUND_CLOSEST((u64)brightness * intensity *
++							  mono_max_brightness,
++							  (u64)group_max_brightness *
++							  group_max_brightness);
  
+ 		led_set_brightness(mono, mono_brightness);
+ 	}
 
 -- 
 2.53.0
