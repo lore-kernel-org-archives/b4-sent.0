@@ -1,264 +1,142 @@
-From: Hugo Sales <hugo@hsal.es>
-Date: Wed, 02 Dec 2026 14:35:19 +0000
-Subject: [PATCH RFT] drm/amd/display: Leave IPS alone when VRR turns off
- with the CRTC
+From: Aleksa Paunovic <aleksa.paunovic@htecgroup.com>
+Subject: [PATCH v5 0/8] Add support for MIPS P8700
+Date: Wed, 02 Dec 2026 16:21:20 +0100
+Message-Id: <20261202-p8700-dts-v5-0-9d8829ef4841@htecgroup.com>
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261202-amdgpu-vrr-ips-followup-v1-1-9ee6b801271e@hsal.es>
-X-B4-Tracking: v=1; b=H4sIAAAAAAAC/6tWKk4tykwtVrJSqFYqSi3LLM7MzwNyDHUUlJIzE
- vPSU3UzU4B8JSMDIzNDIKGbmJuSXlCqW1ZUpJtZUKyblp+Tk19eWqCblGJoZmRulGKZYmqhBNR
- dUJSallkBNjlaKcgtRCkWIlhcmpSVmlwCMlOpthYApGyYAYAAAAA=
-X-Change-ID: 20261202-amdgpu-vrr-ips-followup-bd16272d9d58
-To: Harry Wentland <harry.wentland@amd.com>, Leo Li <sunpeng.li@amd.com>, 
- Rodrigo Siqueira <siqueira@igalia.com>, 
- Alex Deucher <alexander.deucher@amd.com>, 
- =?utf-8?q?Christian_K=C3=B6nig?= <christian.koenig@amd.com>, 
- David Airlie <airlied@gmail.com>, Simona Vetter <simona@ffwll.ch>, 
- Wayne Lin <Wayne.Lin@amd.com>, Ivan Lipski <ivan.lipski@amd.com>
-Cc: amd-gfx@lists.freedesktop.org, dri-devel@lists.freedesktop.org, 
- Alex Hung <alex.hung@amd.com>, linux-kernel@vger.kernel.org, 
- stable@vger.kernel.org, Hugo Sales <hugo@hsal.es>
-X-Mailer: b4 0.15.2
-X-Developer-Signature: v=1; a=openpgp-sha256; l=9523; i=hugo@hsal.es;
- h=from:subject:message-id; bh=BuuaTy3HDn4PjDjLbiUDudzfeTxbkXP4VzMW87dpknE=;
- b=owJ4nJvAy8zAJVbLU7f+5A3TBYyn1ZIYsgV0lskJ7HLj2pd9MlK6MsLVMzN47TvntX1tWx/Ly
- JzqXJK49V1HKQuDGBeDrJgii+4NTwaWiZNn5hQ9XwIzh5UJZAgDF6cATERkIyPD5gltHqrLOF8Y
- Sn2rE0pW6LgkucX9lLp4w5JenTtsCQstGf4KR7/zuby66Vzp5bZtVkdUEr5OTv7TIhdT7vn1m8Q
- mpSIWANr7RzI=
-X-Developer-Key: i=hugo@hsal.es; a=openpgp;
- fpr=193D095149CF7E8737B39064D912B0DB205A91C1
-X-Endpoint-Received: by B4 Relay for hugo@hsal.es/default with auth_id=1417
+X-B4-Tracking: v=1; b=H4sIAHA3EGsC/23OQQ7CIBCF4asY1mKYgZbWlfcwLgodLAttA7XRN
+ L27VBOD0eUjfD/MLFLwFNl+M7NAk4++v6ZRbDfMds31TNy3aTMUWAqJBR8qLQRvx8gV6KpyAhS
+ iZun+EMj5+6t1PKXd+Tj24fFKT7Cevis1qKwyARdcYqkdKDKW4NCNZM+hvw0721/YWprwowGEz
+ DWuurFFq2qHVup/WmYaylzLpGnFRrcka/dPq0zj19sq6VIYo42rGt38/HxZlidpHJPzYAEAAA=
+ =
+X-Change-ID: 20260325-p8700-dts-41788f014227
+To: Rob Herring <robh@kernel.org>, Krzysztof Kozlowski <krzk+dt@kernel.org>, 
+ Conor Dooley <conor+dt@kernel.org>, Paul Walmsley <pjw@kernel.org>, 
+ Palmer Dabbelt <palmer@dabbelt.com>, Albert Ou <aou@eecs.berkeley.edu>, 
+ Alexandre Ghiti <alex@ghiti.fr>, 
+ Djordje Todorovic <djordje.todorovic@htecgroup.com>, 
+ Anup Patel <anup@brainfault.org>, Thomas Gleixner <tglx@kernel.org>, 
+ Radu Rendec <radu@rendec.net>, Inochi Amaoto <inochiama@outlook.com>, 
+ Daniel Lezcano <daniel.lezcano@kernel.org>
+Cc: devicetree@vger.kernel.org, linux-kernel@vger.kernel.org, 
+ Paul Walmsley <pjw@kernel.org>, Palmer Dabbelt <palmer@dabbelt.com>, 
+ Conor Dooley <conor@kernel.org>, linux-riscv@lists.infradead.org, 
+ Vladimir Kondratiev <vladimir.kondratiev@mobileye.com>, 
+ Paul Walmsley <paul.walmsley@sifive.com>, 
+ Palmer Dabbelt <palmer@sifive.com>, 
+ Chao-Ying Fu <chao-ying.fu@globalfoundries.com>, 
+ Aleksa Paunovic <aleksa.paunovic@htecgroup.com>, 
+ Conor Dooley <conor.dooley@microchip.com>
+X-Mailer: b4 0.14.2
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1796224891; l=5193;
+ i=aleksa.paunovic@htecgroup.com; s=20250806; h=from:subject:message-id;
+ bh=umNISbPq672joTXl6Y+wBiqr91d8ESI0C/hwjq+otfU=;
+ b=BRTCQA0NDjnP6qAwDTNIbew3U7D1IIWnqDHMt7xP+yki7xKlG6QTLqCz80XVdmUeAnO9Qgfgl
+ Dvo6G0ZoYsgDCvkOSDAd20qGOnAkKR0n7zrsO4xFkN6FFueks/oPAxB
+X-Developer-Key: i=aleksa.paunovic@htecgroup.com; a=ed25519;
+ pk=Dn4KMnDdgyhlXJNspQQrlHJ04i7/irG29p2H27Avd+8=
+X-Endpoint-Received: by B4 Relay for aleksa.paunovic@htecgroup.com/20250806 with auth_id=476
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-Since commit ad40065dc8bd ("drm/amd/display: Hold the VRR vblank
-reference only on active CRTCs"), disabling a CRTC with VRR on goes
-through the VRR on->off branch of amdgpu_dm_handle_vrr_transition(). That
-branch calls dc_exit_ips_for_hw_access() before clearing the PSR and
-Replay events
+The MIPS P8700 is a multi-core RISC-V microprocessor system, supporting
+both single-cluster and multi-cluster configurations. [1]
+This series adds full description of the platform,
+including the Boston FPGA board configured with a P8700 bitfile.
 
-When the last display goes off while VRR is active,
-amdgpu_dm_commit_streams() allows IPS (idle power states), since no
-display is left, but the IPS exit in the VRR transition that follows
-disallows it. DCN 3.5 and later APUs would then stay out of IPS with all
-displays off
+The P8700 cores support the RV64GCZba_Zbb (G = IMAFD) Standard ISA,
+with a caveat: the A extension is only partially supported, and all ZAAMO
+extension instructions are emulated on the SBI level. The device tree
+intentionally does not reflect this fact. Vladimir Kondratiev's series
+improves performance by directly substituting AMO instructions with LR/SC. [4]
+The two patchsets do not depend on one another.
 
-A disabled CRTC has no stream, so there are no PSR or Replay events to
-clear. Return after dropping the vblank reference when the new state has
-no stream, which skips the IPS exit as well
+The board itself is the same board as 'img,boston', configured with a different
+bitfile [3]. The Boston board has been supported since commit 6e62a888029b
+("MIPS: generic: Support MIPS Boston development boards") (thanks to Maciej for finding the ref).
 
-The test helper is split into setup and run steps so the new IPS case can
-set up the dc before the transition runs
+I tested this series both on QEMU and a Boston board
+configured with a single P8700 CPU,
+after applying the necessary U-Boot changes.
+We are planning on upstreaming these as well.
 
-Fixes: ad40065dc8bd ("drm/amd/display: Hold the VRR vblank reference only on active CRTCs")
-Link: https://sashiko.dev/#/patchset/20261031143351.3222033-1-hugo@hsal.es?part=1
-Cc: stable@vger.kernel.org # 7.3.x: ad40065dc8bd: drm/amd/display: Hold the VRR vblank reference only on active CRTCs
-Signed-off-by: Hugo Sales <hugo@hsal.es>
+Following the discussion in [2], I decided to drop the 'gf' prefix for all compatibles
+and to rework the aclint-mtimer binding.
+
+I plan to apply the whole series to the tree in the MAINTAINERS entry.
+
+Links:
+[1] https://mips.com/wp-content/uploads/2025/11/P8700-F_Programmers_Reference_Manual-TM.pdf
+[2] https://lore.kernel.org/linux-riscv/20261109051050.105623-5-joel@jms.id.au/
+[3] https://training.mips.com/cps_mips/Examples/MD00901_Boot-MIPS_Example_Boot_Code_for_MIPS_Cores.pdf
+[4] https://lore.kernel.org/all/20261026-lrsc-only-v3-0-ec29c8190fb1@mobileye.com/
+
+Signed-off-by: Aleksa Paunovic <aleksa.paunovic@htecgroup.com>
 ---
-sashiko-bot found this on v1 of "Hold the VRR vblank reference only on
-active CRTCs" [1], but v1 was applied before I got around to sending the
-v2
+Changes in v5:
+- dts: fixed the mismatch between bus-range and memory-mapped ECAM size. Already
+  upstream img,boston still uses the old PCI layout. Added device_type
+  and ranges for PCI bridges. Drop the underscore-separated names from all PCI devices.
+- Link to v4: https://lore.kernel.org/r/20261123-p8700-dts-v4-0-60bb7bf8a7a1@htecgroup.com
 
-I couldn't test it on hardware, since my laptop is DCN 2.1 and has no
-IPS. dm_test_vrr_transition_crtc_off_keeps_ips fails without this patch
-and passes with it. The amdgpu_dm_freesync KUnit suite passes 42/42 on
-v7.4-rc5. Other amdgpu_dm suites fail or panic in amdgpu_dm_hpd_init()
-the same way with and without the patch
+Changes in v4:
+- Add git tree link to the MAINTAINERS entry.
+- Require the names of mtimer registers to be 'mtime' and 'mtimecmp', as suggested by Sashiko.
+  Update the commit message to reflect the reasoning for changes in v3, suggested by Conor.
+- Link to v3: https://lore.kernel.org/r/20261116-p8700-dts-v3-0-ec5d4b7de39f@htecgroup.com
 
-Could someone with a DCN 3.5 or later APU confirm that it stays out of
-IPS when the last display goes off with VRR on, and that this patch
-fixes it?
+Changes in v3:
+- Drop the 'gf' vendor prefix patch. The prefix isn't used anywhere.
+- Replace 'gf,mips-p8700-*' compatibles with 'mips,p8700-*'
+  to match those already present in OpenSBI.
+  Other compatibles are also renamed for consistency.
+  Match the directory structure and binding names,
+  by replacing 'gf' with 'mips' everywhere.
+- Add a MAINTAINERS entry.
+- Change the `aclint-mtimer` binding, reversing the decision made in v2
+  and putting 'mtime' first when both 'mtime' and 'mtimecmp' are present.
+- Link to v2: https://lore.kernel.org/r/20261103-p8700-dts-v2-0-3ac5d49f2c37@htecgroup.com
 
-For stable, this only applies on top of ad40065dc8bd, so on 7.3.y it has
-to go in after that commit's backport. The LTS trees don't have the IPS
-exit in amdgpu_dm_handle_vrr_transition(), so they don't need it
-
-[1] https://lore.kernel.org/r/20261031143351.3222033-1-hugo@hsal.es
----
- .../drm/amd/display/amdgpu_dm/amdgpu_dm_freesync.c |   8 ++
- .../amdgpu_dm/tests/amdgpu_dm_freesync_test.c      | 107 +++++++++++++++++----
- 2 files changed, 94 insertions(+), 21 deletions(-)
-
-diff --git a/drivers/gpu/drm/amd/display/amdgpu_dm/amdgpu_dm_freesync.c b/drivers/gpu/drm/amd/display/amdgpu_dm/amdgpu_dm_freesync.c
-index f2539bcf824fc..001992111d80b 100644
---- a/drivers/gpu/drm/amd/display/amdgpu_dm/amdgpu_dm_freesync.c
-+++ b/drivers/gpu/drm/amd/display/amdgpu_dm/amdgpu_dm_freesync.c
-@@ -453,6 +453,14 @@ void amdgpu_dm_handle_vrr_transition(struct amdgpu_display_manager *dm,
- 		drm_dbg_driver(new_state->base.crtc->dev, "%s: crtc=%u VRR on->off: Drop vblank ref\n",
- 				 __func__, new_state->base.crtc->base.id);
- 
-+		/*
-+		 * A disabled CRTC has no stream, so there are no PSR or Replay
-+		 * events to clear. Leave IPS as amdgpu_dm_commit_streams() set
-+		 * it, which allows it once the last display is gone
-+		 */
-+		if (!new_state->stream)
-+			return;
-+
- 		scoped_guard(mutex, &dm->dc_lock) {
- 			dc_exit_ips_for_hw_access(dm->dc);
- 			amdgpu_dm_psr_set_event(dm, new_state->stream, false,
-diff --git a/drivers/gpu/drm/amd/display/amdgpu_dm/tests/amdgpu_dm_freesync_test.c b/drivers/gpu/drm/amd/display/amdgpu_dm/tests/amdgpu_dm_freesync_test.c
-index 8f219f08cd55b..a8b3c1febca1c 100644
---- a/drivers/gpu/drm/amd/display/amdgpu_dm/tests/amdgpu_dm_freesync_test.c
-+++ b/drivers/gpu/drm/amd/display/amdgpu_dm/tests/amdgpu_dm_freesync_test.c
-@@ -939,19 +939,19 @@ static void dm_test_handle_vrr_transition_round_trip(struct kunit *test)
- }
- 
- /*
-- * Runs a transition on a CRTC whose vblank is on with two references held,
-- * so a get or put never has to enable or disable it, and returns the
-- * refcount afterwards
-+ * Sets up a transition on a CRTC whose vblank is on with two references
-+ * held, so a get or put never has to enable or disable it
-  */
--static int dm_test_vrr_transition_refcount(struct kunit *test,
--					   bool old_active, enum mod_vrr_state old_vrr,
--					   bool new_active, enum mod_vrr_state new_vrr)
-+static struct amdgpu_display_manager *
-+dm_test_vrr_transition_setup(struct kunit *test,
-+			     bool old_active, enum mod_vrr_state old_vrr,
-+			     bool new_active, enum mod_vrr_state new_vrr,
-+			     struct dm_crtc_state **old_state,
-+			     struct dm_crtc_state **new_state)
- {
- 	struct amdgpu_device *adev = dm_kunit_alloc_adev(test);
- 	struct amdgpu_display_manager *dm = dm_kunit_alloc_dm(test);
--	struct dm_crtc_state *old_state, *new_state;
- 	struct drm_crtc *crtc;
--	int refcount;
- 
- 	KUNIT_ASSERT_EQ(test, drm_vblank_init(&adev->ddev, 1), 0);
- 	adev->ip_versions[DCE_HWIP][0] = IP_VERSION(2, 1, 0);
-@@ -962,30 +962,55 @@ static int dm_test_vrr_transition_refcount(struct kunit *test,
- 	KUNIT_ASSERT_NOT_NULL(test, crtc);
- 	crtc->dev = &adev->ddev;
- 
--	old_state = kunit_kzalloc(test, sizeof(*old_state), GFP_KERNEL);
--	new_state = kunit_kzalloc(test, sizeof(*new_state), GFP_KERNEL);
--	KUNIT_ASSERT_NOT_NULL(test, old_state);
--	KUNIT_ASSERT_NOT_NULL(test, new_state);
--	old_state->base.crtc = crtc;
--	old_state->base.active = old_active;
--	old_state->freesync_config.state = old_vrr;
--	new_state->base.crtc = crtc;
--	new_state->base.active = new_active;
--	new_state->freesync_config.state = new_vrr;
-+	*old_state = kunit_kzalloc(test, sizeof(**old_state), GFP_KERNEL);
-+	*new_state = kunit_kzalloc(test, sizeof(**new_state), GFP_KERNEL);
-+	KUNIT_ASSERT_NOT_NULL(test, *old_state);
-+	KUNIT_ASSERT_NOT_NULL(test, *new_state);
-+	(*old_state)->base.crtc = crtc;
-+	(*old_state)->base.active = old_active;
-+	(*old_state)->freesync_config.state = old_vrr;
-+	(*new_state)->base.crtc = crtc;
-+	(*new_state)->base.active = new_active;
-+	(*new_state)->freesync_config.state = new_vrr;
- 
- 	adev->ddev.vblank[0].enabled = true;
- 	atomic_set(&adev->ddev.vblank[0].refcount, 2);
- 
-+	return dm;
-+}
-+
-+/* Returns the refcount after the transition */
-+static int dm_test_vrr_transition_run(struct amdgpu_display_manager *dm,
-+				      struct dm_crtc_state *old_state,
-+				      struct dm_crtc_state *new_state)
-+{
-+	struct drm_vblank_crtc *vblank = &dm->adev->ddev.vblank[0];
-+	int refcount;
-+
- 	amdgpu_dm_handle_vrr_transition(dm, old_state, new_state);
--	refcount = atomic_read(&adev->ddev.vblank[0].refcount);
-+	refcount = atomic_read(&vblank->refcount);
- 
- 	/* drm_vblank_init_release() warns if vblank is still enabled */
--	adev->ddev.vblank[0].enabled = false;
--	atomic_set(&adev->ddev.vblank[0].refcount, 0);
-+	vblank->enabled = false;
-+	atomic_set(&vblank->refcount, 0);
- 
- 	return refcount;
- }
- 
-+static int dm_test_vrr_transition_refcount(struct kunit *test,
-+					   bool old_active, enum mod_vrr_state old_vrr,
-+					   bool new_active, enum mod_vrr_state new_vrr)
-+{
-+	struct dm_crtc_state *old_state, *new_state;
-+	struct amdgpu_display_manager *dm;
-+
-+	dm = dm_test_vrr_transition_setup(test, old_active, old_vrr,
-+					  new_active, new_vrr,
-+					  &old_state, &new_state);
-+
-+	return dm_test_vrr_transition_run(dm, old_state, new_state);
-+}
-+
- /**
-  * dm_test_vrr_transition_crtc_off_drops_ref - Test disabling the CRTC drops the ref
-  * @test: The KUnit test context
-@@ -1031,6 +1056,45 @@ static void dm_test_vrr_transition_crtc_off_keeps_ref(struct kunit *test)
- 			2);
- }
- 
-+static int dm_test_vrr_idle_calls;
-+
-+static bool dm_test_vrr_apply_idle(struct dc *dc, bool allow)
-+{
-+	dm_test_vrr_idle_calls++;
-+
-+	/* Not applied, so dc_allow_idle_optimizations() skips its logging */
-+	return false;
-+}
-+
-+/**
-+ * dm_test_vrr_transition_crtc_off_keeps_ips - Test disabling the CRTC leaves IPS alone
-+ * @test: The KUnit test context
-+ *
-+ * amdgpu_dm_commit_streams() allows IPS once the last display is gone. The
-+ * disabled CRTC has no stream, so there is nothing for the VRR transition
-+ * to program, and it must not disallow IPS again
-+ */
-+static void dm_test_vrr_transition_crtc_off_keeps_ips(struct kunit *test)
-+{
-+	struct dm_crtc_state *old_state, *new_state;
-+	struct amdgpu_display_manager *dm;
-+	struct dc *dc;
-+
-+	dm = dm_test_vrr_transition_setup(test, true, VRR_STATE_ACTIVE_VARIABLE,
-+					  false, VRR_STATE_ACTIVE_VARIABLE,
-+					  &old_state, &new_state);
-+	dc = dm->dc;
-+	dc->caps.ips_support = true;
-+	dc->caps.is_apu = true;
-+	dc->idle_optimizations_allowed = true;
-+	dc->clk_mgr = dm_kunit_alloc_clk_mgr(test);
-+	dc->hwss.apply_idle_power_optimizations = dm_test_vrr_apply_idle;
-+	dm_test_vrr_idle_calls = 0;
-+
-+	KUNIT_EXPECT_EQ(test, dm_test_vrr_transition_run(dm, old_state, new_state), 1);
-+	KUNIT_EXPECT_EQ(test, dm_test_vrr_idle_calls, 0);
-+}
-+
- static struct kunit_case amdgpu_dm_freesync_tests[] = {
- 	/* amdgpu_dm_is_timing_unchanged_for_freesync */
- 	KUNIT_CASE(dm_test_timing_unchanged_null_args),
-@@ -1081,6 +1145,7 @@ static struct kunit_case amdgpu_dm_freesync_tests[] = {
- 	KUNIT_CASE(dm_test_vrr_transition_crtc_off_drops_ref),
- 	KUNIT_CASE(dm_test_vrr_transition_crtc_on_takes_ref),
- 	KUNIT_CASE(dm_test_vrr_transition_crtc_off_keeps_ref),
-+	KUNIT_CASE(dm_test_vrr_transition_crtc_off_keeps_ips),
- 	{}
- };
- 
+Changes in v2:
+- Patch 1: Replace "MIPS Technology" with "MIPS Technologies".
+- Patch 3: Name the FPGA used and add the versioned bitfile compatible.
+- Patch 5: Drop hart indexes from MSWI.
+- Patch 6: Swap mtimecmp and mtime, require reg-names both for mtime and mtimecmp on P8700.
+- Original patch 7: Dropped.
+- Patch 7 (previously 8): Remove additional harts that are not
+  present in the bitfile I have. Reflect changes made in patches 3, 5 and 6.
+  Remove riscv,cbom-block-size. Drop undocumented compatibles. Other minor changes.
+- Link to v1: https://lore.kernel.org/r/20260914-p8700-dts-v1-0-3267f14ebce1@htecgroup.com
 
 ---
-base-commit: fe6ff8d5d675c01793b9f051d16055dd4aa75244
-change-id: 20261202-amdgpu-vrr-ips-followup-bd16272d9d58
+Aleksa Paunovic (8):
+      dt-bindings: riscv: cpus: add mips,p8700
+      dt-bindings: riscv: Add MIPS Boston board compatible
+      dt-bindings: interrupt-controller: Add MIPS P8700 APLIC
+      dt-bindings: interrupt-controller: Add MIPS P8700 ACLINT MSWI
+      dt-bindings: timer: Add MIPS P8700 ACLINT MTIMER
+      riscv: dts: mips: Initial support for the P8700 Boston board
+      MAINTAINERS: Add entry for MIPS RISC-V SoC support
+      riscv: defconfig: Enable MIPS SoCs
+
+ .../bindings/interrupt-controller/riscv,aplic.yaml |   1 +
+ .../thead,c900-aclint-mswi.yaml                    |  11 ++
+ Documentation/devicetree/bindings/riscv/cpus.yaml  |   1 +
+ Documentation/devicetree/bindings/riscv/mips.yaml  |  33 +++++
+ .../bindings/timer/thead,c900-aclint-mtimer.yaml   |  39 ++++++
+ MAINTAINERS                                        |   8 ++
+ arch/riscv/Kconfig.socs                            |   6 +
+ arch/riscv/boot/dts/Makefile                       |   1 +
+ arch/riscv/boot/dts/mips/Makefile                  |   2 +
+ arch/riscv/boot/dts/mips/p8700-boston.dts          | 141 +++++++++++++++++++++
+ arch/riscv/boot/dts/mips/p8700.dtsi                |  82 ++++++++++++
+ arch/riscv/configs/defconfig                       |   1 +
+ 12 files changed, 326 insertions(+)
+---
+base-commit: fd73f4a6659897191fa0d40695fe370925dd3780
+change-id: 20260325-p8700-dts-41788f014227
 
 Best regards,
---  
-Hugo Sales <hugo@hsal.es>
+-- 
+Aleksa Paunovic <aleksa.paunovic@htecgroup.com>
 
