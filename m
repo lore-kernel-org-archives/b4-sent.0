@@ -1,135 +1,141 @@
-From: Arina Kharlamova <arina.kharlamova@mbzuai.ac.ae>
-Date: Thu, 03 Dec 2026 15:13:30 +0400
-Subject: [PATCH v2] hwmon: (da9052) Tie the tsiref regulator to the hwmon
- device
+From: James Sawyer <james@jamessawyer.co.uk>
+Date: Thu, 03 Dec 2026 11:59:01 +0000
+Subject: [PATCH net] ipv4: do not trust ICMP-locked PMTU while forwarding
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261203-s2p-lpr-hwmon-v2-1-8d808e44d20e@mbzuai.ac.ae>
-X-B4-Tracking: v=1; b=H4sIAAAAAAAC/3WNyw6CMBBFf4XM2iG0+Aiu/A/DYihTGSOPtIAP0
- n+X4trlSc49dwHPTtjDOVnA8Sxe+m4FvUvANNTdGKVeGXSmj0pnCr0e8DE4bJ5t36GtcpvtayI
- 6HWDdDI6tvLbetfyxn6o7mzFGotGIH3v33g5nFb1/7VmhQlPUZGyRM7G6tNVnIknJpMRQhhC+N
- 3aC+b8AAAA=
-X-Change-ID: 20261201-s2p-lpr-hwmon-fb3f04daaa75
-To: Support Opensource <support.opensource@diasemi.com>, 
- Guenter Roeck <linux@roeck-us.net>, Liam Girdwood <lgirdwood@gmail.com>, 
- Mark Brown <broonie@kernel.org>, David Lechner <dlechner@baylibre.com>, 
- Jonathan Cameron <jic23@kernel.org>
-Cc: linux-hwmon@vger.kernel.org, linux-kernel@vger.kernel.org, 
- stable@vger.kernel.org, Arina Kharlamova <arina.kharlamova@mbzuai.ac.ae>
+Message-Id: <20261203-ipv4-fwd-icmp-locked-pmtu-v1-1-e5f48573bbf0@jamessawyer.co.uk>
+X-B4-Tracking: v=1; b=H4sIAAAAAAAC/yWMQQ6CMBAAv0L27CZtbUT9iuEg2wVXpTRtQRPC3
+ 61wnElmFkgchRNcqwUiz5Jk9AX0oQJ63H3PKK4wGGVO2qgjSpgtdh+HQkPA90gvdhiGPKEiXV8
+ cnU1rLZQ+RO7ku71v4DlDs8s0tU+m/L/Cuv4ADnayhYIAAAA=
+X-Change-ID: 20261203-ipv4-fwd-icmp-locked-pmtu-0c179dc82b44
+To: David Ahern <dsahern@kernel.org>, Ido Schimmel <idosch@nvidia.com>, 
+ "David S. Miller" <davem@davemloft.net>, Eric Dumazet <edumazet@kernel.org>, 
+ Jakub Kicinski <kuba@kernel.org>, Paolo Abeni <pabeni@redhat.com>, 
+ Simon Horman <horms@kernel.org>, Stefano Brivio <sbrivio@redhat.com>, 
+ Sabrina Dubroca <sd@queasysnail.net>
+Cc: netdev@vger.kernel.org, linux-kernel@vger.kernel.org, 
+ James Sawyer <james@jamessawyer.co.uk>
 X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1796296517; l=3835;
- i=arina.kharlamova@mbzuai.ac.ae; s=20261123; h=from:subject:message-id;
- bh=wIKeW4rDVEvDlt6TMOfuwZb66zMri7E3syMvbEogvDw=;
- b=wXIrWwb8OSNqKvkNcN+bs2ybGQ1yNT4rAh+LMbMHcn1Y6pkieeATm5qKiViZAE1Ju8FtKEuLg
- 18K6AqTtmQ7CYOwFJLigRykaKJpCtMTc9yGb73EJFJmIoPAMZH3Qm1u
-X-Developer-Key: i=arina.kharlamova@mbzuai.ac.ae; a=ed25519;
- pk=DzQWwMpUtJvSDuzprqvRdbrC72n4Sq8dW6cq3NRt2Mk=
-X-Endpoint-Received: by B4 Relay for arina.kharlamova@mbzuai.ac.ae/20261123 with auth_id=1625
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1796299143; l=5122;
+ i=james@jamessawyer.co.uk; s=20261203; h=from:subject:message-id;
+ bh=9kMa3MDfyXKN+QJN9IT9wVRH5pNztEYdFNYyxYz0LRE=;
+ b=kUscLNtLZYXgWoRqdb9ZVFNqM/zBEqSLKk12fUNZkHTuQHJUjw5i8rWdzeUTJI+qezrg+69Pq
+ /D8mj6ymIKYA2Xk8xBTi/ne2xxmqbXpxNAd4GyAW9JwZHRay20+IMUq
+X-Developer-Key: i=james@jamessawyer.co.uk; a=ed25519;
+ pk=97d0xHacZOmlJXs5Pj8Vv8mVWW2CBNhqBLMVT3VQjis=
+X-Endpoint-Received: by B4 Relay for james@jamessawyer.co.uk/20261203 with auth_id=1733
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-da9052_hwmon_probe() calls devm_regulator_get_enable_read_voltage() on
-the parent MFD device, because the tsiref supply is described in the
-PMIC node. The reference and the enable then belong to the parent and
-are not dropped when the probe fails later or when the hwmon driver is
-unbound. Every new bind enables the regulator once more.
+Commit f87c10a8aa1e ("ipv4: introduce ip_dst_mtu_maybe_forward and
+protect forwarding path against pmtu spoofing") made the forwarding
+path ignore path MTUs learned from ICMP, because they can be forged,
+and only honour an MTU the administrator locked on the route.
 
-Look the regulator up on the parent, but enable it with the plain
-calls and disable and put it from a devm action of the hwmon device.
+Commit d52e5a7e7ca4 ("ipv4: lock mtu in fnhe when received PMTU <
+net.ipv4.route.min_pmtu") made ICMP-learned values below min_pmtu
+"locked" as well, so the host stops setting DF on its own packets, and
+switched ip_dst_mtu_maybe_forward() to ip_mtu_locked(). As a result the
+only learned PMTU that forwarding still trusts is a value below
+min_pmtu, which is the value an off-path attacker would pick.
 
-Fixes: d72fd5228c9f ("hwmon: (da9052) Use devm_regulator_get_enable_read_voltage()")
-Cc: stable@vger.kernel.org
-Reviewed-by: David Lechner <dlechner@baylibre.com>
-Signed-off-by: Arina Kharlamova <arina.kharlamova@mbzuai.ac.ae>
+One ICMP fragmentation-needed message sent to a router, quoting a UDP
+packet from the router to a destination D with an MTU below 552, makes
+the router clamp to 552 every DF packet it forwards to D, for 600 s,
+renewable. Hosts behind the router get frag-needed (mtu = 552) from
+their gateway, and DF traffic larger than that (for example QUIC, which
+needs 1200 bytes) to D fails; their TCP MSS to D drops to 500. No socket
+has to match the quoted packet: a quoted ICMP echo reply reaches
+ipv4_update_pmtu() through icmp_err(), and a quoted UDP packet does so
+through udp_err_update_exception().
+
+While forwarding, trust only the administrative lock again, in both
+places the helper tests it; the 576-byte clamp for gateway routes
+further down must not apply to an ICMP-induced lock either. Local
+traffic keeps the 2018 behaviour (no DF on its own packets).
+
+Reproduced on 7.0.0-43-generic (Ubuntu 26.04) with network namespaces:
+a NAT gateway with two inside hosts, an attacker that can reach only
+the gateway's public address and D, and UDP 1200-byte payloads with
+IP_PMTUDISC_DO and IP_PMTUDISC_PROBE from both inside hosts: 0 of 3
+delivered after one forged message with MTU 551 (3 runs); delivered
+after a forged MTU of 1000 (unlocked) and with net.ipv4.route.min_pmtu=68
+(the same value stored unlocked). Quoting an echo reply instead of UDP
+gave the same result. The same worked from an inside host against a
+gateway whose input policy trusts its LAN. An independent reproduction
+on a second VM with separately written scripts matched every case.
+
+Tested on v7.4-rc1 in QEMU with the same setup: unpatched, one forged
+MTU 551 left 0 of 3 DF datagrams delivered from each inside host; with
+this patch the exception is still stored ("mtu lock 552") but forwarded
+traffic is unaffected (3 of 3, ping -M do 1400 passes), and the
+router's own output still honours the stored PMTU. Built with W=1
+(ip_forward.o, ip_output.o) without warnings.
+
+The netfilter flowtable uses the same helper and is covered by this
+change. IPVS (dst_mtu() in ip_vs_xmit.c) and ipmr have their own MTU
+logic and are not changed here. A reproducer is available on request.
+
+This issue was found and the fix written with AI assistance.
+
+Fixes: d52e5a7e7ca4 ("ipv4: lock mtu in fnhe when received PMTU < net.ipv4.route.min_pmtu")
+Signed-off-by: James Sawyer <james@jamessawyer.co.uk>
 ---
-The tsiref regulator stays enabled after unbind or a failed probe,
-and every bind enables it once more.
-
-I found this with spec2patch. I model-checked the probe and remove paths
-of the driver with CBMC against formal specifications of the kernel APIs
-it calls. The specifications are checked against the kernel source, and
-some of them are proved in Rocq against a transcription of the kernel
-code. I also checked lock usage separately. With the help of an AI
-coding assistant (Claude); I reviewed the analysis and the fix.
-Compile-tested only, not tested on hardware.
+Notes for reviewers (not for the commit):
+- Found and fixed with AI assistance. All measurements were run by me in a
+  lab on 7.0.0-43-generic (Ubuntu 26.04) in network namespaces; the same
+  code is in 7.4-rc1. A reproducer (namespace rig + forged ICMP) is
+  available privately on request and is not being published.
+- Related, sent separately: an ip_tunnel patch for IPv6 payload when the
+  tunnel MTU drops below IPV6_MIN_MTU.
+- Not covered here: IPVS (ip_vs_xmit.c uses dst_mtu()) and ipmr have their
+  own MTU logic; I have not tested them.
 ---
-Changes in v2:
-- Explain in a comment why regulator_get_optional() is used (David Lechner).
-- Rename the helper to da9052_tsiref_get_enable_read_voltage() (David Lechner).
-- Add Reviewed-by from David Lechner.
-- Link to v1: https://patch.msgid.link/20261201-s2p-lpr-hwmon-v1-1-c9dacf93eae1@mbzuai.ac.ae
----
- drivers/hwmon/da9052-hwmon.c | 44 ++++++++++++++++++++++++++++++++++++++++++--
- 1 file changed, 42 insertions(+), 2 deletions(-)
+ include/net/ip.h | 12 ++++++++++--
+ 1 file changed, 10 insertions(+), 2 deletions(-)
 
-diff --git a/drivers/hwmon/da9052-hwmon.c b/drivers/hwmon/da9052-hwmon.c
-index a795b71c54f6..58131398b166 100644
---- a/drivers/hwmon/da9052-hwmon.c
-+++ b/drivers/hwmon/da9052-hwmon.c
-@@ -391,6 +391,47 @@ static irqreturn_t da9052_tsi_datardy_irq(int irq, void *data)
- 	return IRQ_HANDLED;
- }
- 
-+static void da9052_tsiref_disable(void *data)
-+{
-+	struct regulator *tsiref = data;
+diff --git a/include/net/ip.h b/include/net/ip.h
+index 0acc4ba5e5b3..86244604fee6 100644
+--- a/include/net/ip.h
++++ b/include/net/ip.h
+@@ -478,13 +478,21 @@ static inline unsigned int ip_dst_mtu_maybe_forward(const struct dst_entry *dst,
+ 	const struct net_device *dev;
+ 	unsigned int mtu, res;
+ 	struct net *net;
++	bool locked;
 +
-+	regulator_disable(tsiref);
-+	regulator_put(tsiref);
-+}
-+
-+/*
-+ * The tsiref supply is a property of the parent node, so look it up there,
-+ * but let this device own the reference and the enable.
-+ */
-+static int da9052_tsiref_get_enable_read_voltage(struct device *dev)
-+{
-+	struct regulator *tsiref;
-+	int ret;
-+
-+	/*
-+	 * The supply is not optional. As in
-+	 * devm_regulator_get_enable_read_voltage(), use
-+	 * regulator_get_optional() to fail with -ENODEV here instead of
-+	 * getting a dummy regulator and failing later with -EINVAL in
-+	 * regulator_get_voltage().
++	/* While forwarding, trust only an administratively locked route
++	 * MTU. rt_mtu_locked is also set when an ICMP-learned PMTU is below
++	 * min_pmtu, and such ICMP messages can be forged off-path.
 +	 */
-+	tsiref = regulator_get_optional(dev->parent, "tsiref");
-+	if (IS_ERR(tsiref))
-+		return PTR_ERR(tsiref);
-+
-+	ret = regulator_enable(tsiref);
-+	if (ret) {
-+		regulator_put(tsiref);
-+		return ret;
-+	}
-+
-+	ret = devm_add_action_or_reset(dev, da9052_tsiref_disable, tsiref);
-+	if (ret)
-+		return ret;
-+
-+	return regulator_get_voltage(tsiref);
-+}
-+
- static int da9052_hwmon_probe(struct platform_device *pdev)
- {
- 	struct device *dev = &pdev->dev;
-@@ -413,8 +454,7 @@ static int da9052_hwmon_probe(struct platform_device *pdev)
- 		device_property_read_bool(pdev->dev.parent, "dlg,tsi-as-adc");
++	locked = forwarding ? dst_metric_locked(dst, RTAX_MTU) :
++			      ip_mtu_locked(dst);
  
- 	if (hwmon->tsi_as_adc) {
--		tsiref_uv = devm_regulator_get_enable_read_voltage(dev->parent,
--								   "tsiref");
-+		tsiref_uv = da9052_tsiref_get_enable_read_voltage(dev);
- 		if (tsiref_uv < 0)
- 			return dev_err_probe(dev, tsiref_uv,
- 					     "failed to get tsiref voltage\n");
+ 	rcu_read_lock();
+ 
+ 	dev = dst_dev_rcu(dst);
+ 	net = dev_net_rcu(dev);
+ 	if (READ_ONCE(net->ipv4.sysctl_ip_fwd_use_pmtu) ||
+-	    ip_mtu_locked(dst) ||
++	    locked ||
+ 	    !forwarding) {
+ 		mtu = rt->rt_pmtu;
+ 		if (mtu && time_before(jiffies, READ_ONCE(rt->dst.expires)))
+@@ -498,7 +506,7 @@ static inline unsigned int ip_dst_mtu_maybe_forward(const struct dst_entry *dst,
+ 
+ 	mtu = READ_ONCE(dev->mtu);
+ 
+-	if (unlikely(ip_mtu_locked(dst))) {
++	if (unlikely(locked)) {
+ 		if (rt->rt_uses_gateway && mtu > 576)
+ 			mtu = 576;
+ 	}
 
 ---
-base-commit: c4ec4861692504bfac647bad458fef66a150d3ab
-change-id: 20261201-s2p-lpr-hwmon-fb3f04daaa75
+base-commit: 6628e7d4c6b25c8d18f1345e3a20d21829aae7e4
+change-id: 20261203-ipv4-fwd-icmp-locked-pmtu-0c179dc82b44
 
 Best regards,
 --  
-Arina Kharlamova <arina.kharlamova@mbzuai.ac.ae>
+James Sawyer <james@jamessawyer.co.uk>
 
