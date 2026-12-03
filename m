@@ -1,123 +1,214 @@
-From: Pavee Zheng <pavee.zheng@gmail.com>
-Date: Thu, 03 Dec 2026 09:39:36 +0800
-Subject: [PATCH] kconfig: tests: avoid mutating extra_env dicts in Conf
+From: =?utf-8?q?Eren_=C3=96zen?= <erenozen@protonmail.com>
+Date: Thu, 03 Dec 2026 05:01:53 +0300
+Subject: [PATCH v2] drm/amdgpu: count FRAME_CONTROL in the gfx ring frame
+ and IB sizes
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
-Content-Transfer-Encoding: 7bit
-Message-Id: <20261203-patch-kconfig-tests-extra-env-v1-1-e48cf80d6d59@gmail.com>
-X-B4-Tracking: v=1; b=H4sIAAAAAAAC/yXMwQqDMAwA0F+RnBeoFbexXxk71JhqNqjSZCKI/
- 75Oj+/yNlDOwgqPaoPMi6hMqaC+VEBjSAOj9MXgnb/W3jU4B6MRPzSlKAMaqynyajkgpwWd7++
- xvTXUdg7KMWeOsh7/83Vav92byf4p7PsPH2bwZYEAAAA=
-X-Change-ID: 20261203-patch-kconfig-tests-extra-env-02d8f573c5b0
-To: Nathan Chancellor <nathan@kernel.org>, Nicolas Schier <nsc@kernel.org>, 
- Julian Braha <julianbraha@gmail.com>, 
- Masahiro Yamada <yamada.masahiro@socionext.com>, 
- Ulf Magnusson <ulfalizer@gmail.com>
-Cc: linux-kbuild@vger.kernel.org, Pavee Zheng <pavee.zheng@gmail.com>
-X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1796261978; l=4175;
- i=pavee.zheng@gmail.com; s=20261203; h=from:subject:message-id;
- bh=y1XITE1q1zR/O5GZh78iXD0JaXSbB45hmVbyMpMb7jA=;
- b=EtKAAs9PLWDKCPnuuRd4u9iLX8TnUUtSmkG+LcH1xHdP2xpgtpO+ZRQ1zyG9S97Ob8CRKfDV5
- e8N7iDlpuQlDubfTDk357EyzA6xeBD7neA02P8GN/K/yyUOaduumnFt
-X-Developer-Key: i=pavee.zheng@gmail.com; a=ed25519;
- pk=tKWX/JHvHgKJscWsVefc3+t39eSysVDI8/ZkQl1Rlyo=
-X-Endpoint-Received: by B4 Relay for pavee.zheng@gmail.com/20261203 with auth_id=1729
+Content-Transfer-Encoding: 8bit
+Message-Id: <20261203-gfx-frame-cntl-v2-1-5543883833dd@protonmail.com>
+X-B4-Tracking: v=1; b=H4sIAAAAAAAA/3XMSwqDMBAA0KuEWTtlkn6IrnqP4iI1Ex3QRBIRi
+ 3j3UvfdvsXboXAWLtCoHTKvUiRFaJSpFHSDiz2jeGgUGDIPbchgHzYM2U2MXVxG9PS2pr7RnSx
+ BpWDOHGQ7w1dbKRikLCl/zn/VP/1brRo1uquzttZMmv1zzmlJcXIyXro0QXscxxf7pXwnsQAAA
+ A==
+X-Change-ID: 20261202-gfx-frame-cntl-d0b829405080
+To: Alex Deucher <alexander.deucher@amd.com>, 
+ =?utf-8?q?Christian_K=C3=B6nig?= <christian.koenig@amd.com>
+Cc: David Airlie <airlied@gmail.com>, Simona Vetter <simona@ffwll.ch>, 
+ Huang Rui <ray.huang@amd.com>, Luben Tuikov <ltuikov89@gmail.com>, 
+ Pierre-Eric Pelloux-Prayer <pierre-eric.pelloux-prayer@amd.com>, 
+ amd-gfx@lists.freedesktop.org, dri-devel@lists.freedesktop.org, 
+ linux-kernel@vger.kernel.org, 
+ =?utf-8?q?Eren_=C3=96zen?= <erenozen@protonmail.com>
+X-Mailer: b4 0.14.3
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1796263315; l=9150;
+ i=erenozen@protonmail.com; s=20261110; h=from:subject:message-id;
+ bh=ivpD9s1qZY4ju/RDmiqzBAS3JkqgU5x0/0Qb86aJL3o=;
+ b=0CoD9SWXHLSNhFizv17rSTDGHEldg7/zwmM3K9AzSMJRCcdxmGhLsmfTZZiWCETOpSVobKuBI
+ CkbtHCw/KrwCJV1L/W2syOoPfRVwimanrfhFw67CbqE8VYlKA1f/3Qg
+X-Developer-Key: i=erenozen@protonmail.com; a=ed25519;
+ pk=tPAwfVmIbYF3QziJ3LcoTIZDU12BsjVK+EkAB9nN1gA=
+X-Endpoint-Received: by B4 Relay for erenozen@protonmail.com/20261110 with auth_id=1479
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-Conf._run_conf() and Conf._allconfig() both use a mutable default
-argument (extra_env={}) and mutate extra_env in place:
+On rings with emit_frame_cntl, amdgpu_ib_schedule() writes a
+FRAME_CONTROL start before the first IB and an end after the last one,
+and whenever AMDGPU_IB_FLAGS_SECURE changes between two IBs of a job it
+writes an end and a start back to back. Each FRAME_CONTROL is 2 dwords
+on gfx9, gfx10 and gfx11, but neither the gfx emit_frame_size nor
+emit_ib_size of these rings counts them. Userspace sets the secure
+flag per IB (amdgpu_cs.c copies the IB flags unchanged), and nothing
+requires the IBs of a job to agree, so a job that switches the flag
+often enough between its IBs writes more than amdgpu_ring_alloc()
+reserved for it.
 
-- Conf._allconfig() writes extra_env['KCONFIG_ALLCONFIG'] when
-  all_config is set. After any call to allyesconfig(), allmodconfig(),
-  allnoconfig(), or alldefconfig() with all_config, subsequent calls
-  with all_config=None in the same pytest session inherit the stale
-  KCONFIG_ALLCONFIG entry from the shared default dictionary.
-- Conf._run_conf() writes extra_env['srctree'], mutating both its
-  default dictionary and caller-owned dictionaries passed via
-  extra_env (such as warn_changed_input in
-  scripts/kconfig/tests/warn_changed_input/__init__.py).
+On gfx9, one job of 63 NOP IBs that alternate the flag makes
+amdgpu_ring_commit() report "writing more dwords to the ring than
+expected!". A job of 192 such IBs, the gfx limit, needs up to about 1740
+dwords, while the reservation and max_dw are 1024. With the default
+sched_hw_submission of 2 the gfx ring holds 2048 dwords, so such a job
+can overwrite commands of another job that is still in flight
+(inferred, not tested).
 
-Default extra_env to None in both methods. In _run_conf(), merge
-extra_env into the local env dictionary and set env['srctree'] there
-instead of mutating extra_env. In _allconfig(), build a fresh local
-dictionary copy before inserting KCONFIG_ALLCONFIG.
+Count 4 dwords for the start and end in emit_frame_size, and 4 more per
+IB in emit_ib_size for the end and start of a switch. The worst cases
+become 208 + 192 * 8 = 1744 dwords on gfx9 (also for the gfx9 software
+rings used with MCBP), 1741 on gfx10 and 1765 on gfx11, so raise the
+max_dw of these gfx rings from 1024 to 2048 (otherwise
+amdgpu_ring_init() WARNs). With the default sched_hw_submission of 2
+that makes each gfx ring 16 KiB instead of 8 KiB. gfx13 is not
+changed: it supports TMZ only through secure queues, and its frame
+control is removed by "drm/amdgpu/gfx13: remove frame cntl".
 
-Found with ruff (B006) and prepared with AI coding assistant help.
-Verified with ruff (B006,F,E,W), scripts/checkpatch.pl --strict, and in
-a Linux container with "make testconfig" (35 passed) plus an end-to-end
-regression check against the compiled scripts/kconfig/conf binary
-confirming no KCONFIG_ALLCONFIG leak across calls and no mutation of
-caller-owned extra_env dictionaries.
+Tested on a Ryzen 7 5800H (Cezanne, GC 9.3.0) with one job per IB
+count on the gfx ring, every other IB secure. Before this change every
+job of 53 to 63 IBs made amdgpu_ring_commit() report the error (larger
+jobs were not submitted on that kernel); with it, no job of 1 to 192
+IBs did. The same jobs without secure IBs stayed clean on both kernels.
+No WARNs at boot, the gfx ring is 16 KiB (debugfs amdgpu_ring_gfx is
+16396 bytes), and the IB tests in debugfs amdgpu_test_ib pass. gfx10,
+gfx11 and the gfx9 MCBP software rings are not tested.
 
-Fixes: 022a4bf6b59d ("kconfig: tests: add framework for Kconfig unit testing")
-Fixes: c9aa7d862144 ("kconfig: tests: support KCONFIG_SEED for the randconfig runner")
-Signed-off-by: Pavee Zheng <pavee.zheng@gmail.com>
+Fixes: 0bb5d5b03f78 ("drm/amdgpu: Move to a per-IB secure flag (TMZ)")
+Fixes: f77c9aff85ca ("drm/amdgpu: Fix per-IB secure flag GFX hang")
+Signed-off-by: Eren Özen <erenozen@protonmail.com>
 ---
- scripts/kconfig/tests/conftest.py | 16 ++++++++++------
- 1 file changed, 10 insertions(+), 6 deletions(-)
+An alternative is to limit the secure-flag switches per job in
+amdgpu_cs and count only that limit. Rejecting mixed flags outright
+would break RADV, which does not set the flag on its postamble IBs, so
+a secure RADV submission can already switch once. I chose the static
+count because the ring has to be sized for the worst case anyway, but I
+can rework it if you prefer a limit.
 
-diff --git a/scripts/kconfig/tests/conftest.py b/scripts/kconfig/tests/conftest.py
-index d22c080a4e40..38e6ab2c264a 100644
---- a/scripts/kconfig/tests/conftest.py
-+++ b/scripts/kconfig/tests/conftest.py
-@@ -37,7 +37,7 @@ class Conf:
+With "drm/amdgpu/gfx11: no need to emit frame cntl on rs64", the gfx11
+count only matters on parts without RS64 firmware. I can drop the gfx11
+hunk if none of those use TMZ.
+
+The test kernel also carried three unrelated amdgpu compute ring
+patches, one of which is now f0e06b8eb4bb in the base.
+
+I found this with an AI coding assistant while reviewing the ring frame
+sizes. A small test program that triggers the message is available on
+request.
+---
+Changes in v2:
+- Drop the gfx13 hunks: "drm/amdgpu/gfx13: remove frame cntl" removes
+  gfx13 frame control, which supports TMZ only via secure queues
+  (Alex Deucher).
+- Rebase onto amd-staging-drm-next f0e06b8eb4bb. The gfx9, gfx10 and
+  gfx11 hunks are unchanged from v1, so the v1 test results still apply.
+- Link to v1: https://lore.kernel.org/r/20261202-gfx-frame-cntl-v1-1-a3a8891e01ed@protonmail.com
+---
+ drivers/gpu/drm/amd/amdgpu/gfx_v10_0.c |  8 +++++---
+ drivers/gpu/drm/amd/amdgpu/gfx_v11_0.c |  8 +++++---
+ drivers/gpu/drm/amd/amdgpu/gfx_v9_0.c  | 16 ++++++++++------
+ 3 files changed, 20 insertions(+), 12 deletions(-)
+
+diff --git a/drivers/gpu/drm/amd/amdgpu/gfx_v10_0.c b/drivers/gpu/drm/amd/amdgpu/gfx_v10_0.c
+index b28dd5eaf1bb..fb87fd059b3f 100644
+--- a/drivers/gpu/drm/amd/amdgpu/gfx_v10_0.c
++++ b/drivers/gpu/drm/amd/amdgpu/gfx_v10_0.c
+@@ -4680,7 +4680,7 @@ static int gfx_v10_0_gfx_ring_init(struct amdgpu_device *adev, int ring_id,
+ 	irq_type = AMDGPU_CP_IRQ_GFX_ME0_PIPE0_EOP + ring->pipe;
+ 	hw_prio = amdgpu_gfx_is_high_priority_graphics_queue(adev, ring) ?
+ 			AMDGPU_GFX_PIPE_PRIO_HIGH : AMDGPU_GFX_PIPE_PRIO_NORMAL;
+-	return amdgpu_ring_init(adev, ring, 1024, &adev->gfx.eop_irq, irq_type,
++	return amdgpu_ring_init(adev, ring, 2048, &adev->gfx.eop_irq, irq_type,
+ 				hw_prio, NULL);
+ }
  
-     # runners
-     def _run_conf(self, mode, dot_config=None, out_file='.config',
--                  interactive=False, in_keys=None, extra_env={},
-+                  interactive=False, in_keys=None, extra_env=None,
-                   silent=False):
-         """Run text-based Kconfig executable and save the result.
+@@ -9724,8 +9724,10 @@ static const struct amdgpu_ring_funcs gfx_v10_0_ring_funcs_gfx = {
+ 		8 + 8 + /* FENCE x2 */
+ 		2 + /* SWITCH_BUFFER */
+ 		8 + /* gfx_v10_0_emit_mem_sync */
+-		2, /* gfx_v10_0_ring_emit_cleaner_shader */
+-	.emit_ib_size =	4, /* gfx_v10_0_ring_emit_ib_gfx */
++		2 + /* gfx_v10_0_ring_emit_cleaner_shader */
++		4, /* FRAME_CONTROL start and end */
++	.emit_ib_size =	4 + /* gfx_v10_0_ring_emit_ib_gfx */
++		4, /* FRAME_CONTROL end and start when the secure flag changes */
+ 	.emit_ib = gfx_v10_0_ring_emit_ib_gfx,
+ 	.emit_fence = gfx_v10_0_ring_emit_fence,
+ 	.emit_pipeline_sync = gfx_v10_0_ring_emit_pipeline_sync,
+diff --git a/drivers/gpu/drm/amd/amdgpu/gfx_v11_0.c b/drivers/gpu/drm/amd/amdgpu/gfx_v11_0.c
+index 16b211174c8d..24495d07fd6a 100644
+--- a/drivers/gpu/drm/amd/amdgpu/gfx_v11_0.c
++++ b/drivers/gpu/drm/amd/amdgpu/gfx_v11_0.c
+@@ -1247,7 +1247,7 @@ static int gfx_v11_0_gfx_ring_init(struct amdgpu_device *adev, int ring_id,
+ 	irq_type = AMDGPU_CP_IRQ_GFX_ME0_PIPE0_EOP + ring->pipe;
+ 	hw_prio = amdgpu_gfx_is_high_priority_graphics_queue(adev, ring) ?
+ 		AMDGPU_GFX_PIPE_PRIO_HIGH : AMDGPU_GFX_PIPE_PRIO_NORMAL;
+-	return amdgpu_ring_init(adev, ring, 1024, &adev->gfx.eop_irq, irq_type,
++	return amdgpu_ring_init(adev, ring, 2048, &adev->gfx.eop_irq, irq_type,
+ 				hw_prio, NULL);
+ }
  
-@@ -54,9 +54,6 @@ class Conf:
-             command.append('-s')
-         command += [mode, 'Kconfig']
- 
--        # Override 'srctree' environment to make the test as the top directory
--        extra_env['srctree'] = self._test_dir
--
-         # Clear all KCONFIG_* environment variables
-         env = {
-             varname: os.environ[varname]
-@@ -64,6 +61,12 @@ class Conf:
-             if not varname.startswith("KCONFIG_")
-         }
- 
-+        if extra_env:
-+            env.update(extra_env)
-+
-+        # Override 'srctree' environment to make the test as the top directory
-+        env['srctree'] = self._test_dir
-+
-         # Run Kconfig in a temporary directory.
-         # This directory is automatically removed when done.
-         with tempfile.TemporaryDirectory() as temp_dir:
-@@ -78,7 +81,7 @@ class Conf:
-                                   stdout=subprocess.PIPE,
-                                   stderr=subprocess.PIPE,
-                                   cwd=temp_dir,
--                                  env=dict(env, **extra_env))
-+                                  env=env)
- 
-             # If input key sequence is given, feed it to stdin.
-             if in_keys:
-@@ -176,7 +179,8 @@ class Conf:
-         defconfig_path = os.path.join(self._test_dir, defconfig)
-         return self._run_conf('--defconfig={}'.format(defconfig_path))
- 
--    def _allconfig(self, mode, all_config, extra_env={}):
-+    def _allconfig(self, mode, all_config, extra_env=None):
-+        extra_env = dict(extra_env) if extra_env else {}
-         if all_config:
-             all_config_path = os.path.join(self._test_dir, all_config)
-             extra_env['KCONFIG_ALLCONFIG'] = all_config_path
+@@ -7047,8 +7047,10 @@ static const struct amdgpu_ring_funcs gfx_v11_0_ring_funcs_gfx = {
+ 		22 + /* SET_Q_PREEMPTION_MODE */
+ 		8 + 8 + /* FENCE x2 */
+ 		8 + /* gfx_v11_0_emit_mem_sync */
+-		2, /* gfx_v11_0_ring_emit_cleaner_shader */
+-	.emit_ib_size =	4, /* gfx_v11_0_ring_emit_ib_gfx */
++		2 + /* gfx_v11_0_ring_emit_cleaner_shader */
++		4, /* FRAME_CONTROL start and end */
++	.emit_ib_size =	4 + /* gfx_v11_0_ring_emit_ib_gfx */
++		4, /* FRAME_CONTROL end and start when the secure flag changes */
+ 	.emit_ib = gfx_v11_0_ring_emit_ib_gfx,
+ 	.emit_fence = gfx_v11_0_ring_emit_fence,
+ 	.emit_pipeline_sync = gfx_v11_0_ring_emit_pipeline_sync,
+diff --git a/drivers/gpu/drm/amd/amdgpu/gfx_v9_0.c b/drivers/gpu/drm/amd/amdgpu/gfx_v9_0.c
+index 68282c8a2035..a55df4a155d3 100644
+--- a/drivers/gpu/drm/amd/amdgpu/gfx_v9_0.c
++++ b/drivers/gpu/drm/amd/amdgpu/gfx_v9_0.c
+@@ -2355,7 +2355,7 @@ static int gfx_v9_0_sw_init(struct amdgpu_ip_block *ip_block)
+ 		/* disable scheduler on the real ring */
+ 		ring->no_scheduler = adev->gfx.mcbp;
+ 		ring->vm_hub = AMDGPU_GFXHUB(0);
+-		r = amdgpu_ring_init(adev, ring, 1024, &adev->gfx.eop_irq,
++		r = amdgpu_ring_init(adev, ring, 2048, &adev->gfx.eop_irq,
+ 				     AMDGPU_CP_IRQ_GFX_ME0_PIPE0_EOP,
+ 				     AMDGPU_RING_PRIO_DEFAULT, NULL);
+ 		if (r)
+@@ -2373,7 +2373,7 @@ static int gfx_v9_0_sw_init(struct amdgpu_ip_block *ip_block)
+ 			ring->is_sw_ring = true;
+ 			hw_prio = amdgpu_sw_ring_priority(i);
+ 			ring->vm_hub = AMDGPU_GFXHUB(0);
+-			r = amdgpu_ring_init(adev, ring, 1024, &adev->gfx.eop_irq,
++			r = amdgpu_ring_init(adev, ring, 2048, &adev->gfx.eop_irq,
+ 					     AMDGPU_CP_IRQ_GFX_ME0_PIPE0_EOP, hw_prio,
+ 					     NULL);
+ 			if (r)
+@@ -7631,8 +7631,10 @@ static const struct amdgpu_ring_funcs gfx_v9_0_ring_funcs_gfx = {
+ 		8 + 8 + /* FENCE x2 */
+ 		2 + /* SWITCH_BUFFER */
+ 		7 + /* gfx_v9_0_emit_mem_sync */
+-		2, /* gfx_v9_0_ring_emit_cleaner_shader */
+-	.emit_ib_size =	4, /* gfx_v9_0_ring_emit_ib_gfx */
++		2 + /* gfx_v9_0_ring_emit_cleaner_shader */
++		4, /* FRAME_CONTROL start and end */
++	.emit_ib_size =	4 + /* gfx_v9_0_ring_emit_ib_gfx */
++		4, /* FRAME_CONTROL end and start when the secure flag changes */
+ 	.emit_ib = gfx_v9_0_ring_emit_ib_gfx,
+ 	.emit_fence = gfx_v9_0_ring_emit_fence,
+ 	.emit_pipeline_sync = gfx_v9_0_ring_emit_pipeline_sync,
+@@ -7689,8 +7691,10 @@ static const struct amdgpu_ring_funcs gfx_v9_0_sw_ring_funcs_gfx = {
+ 		8 + 8 + /* FENCE x2 */
+ 		2 + /* SWITCH_BUFFER */
+ 		7 + /* gfx_v9_0_emit_mem_sync */
+-		2, /* gfx_v9_0_ring_emit_cleaner_shader */
+-	.emit_ib_size =	4, /* gfx_v9_0_ring_emit_ib_gfx */
++		2 + /* gfx_v9_0_ring_emit_cleaner_shader */
++		4, /* FRAME_CONTROL start and end */
++	.emit_ib_size =	4 + /* gfx_v9_0_ring_emit_ib_gfx */
++		4, /* FRAME_CONTROL end and start when the secure flag changes */
+ 	.emit_ib = gfx_v9_0_ring_emit_ib_gfx,
+ 	.emit_fence = gfx_v9_0_ring_emit_fence,
+ 	.emit_pipeline_sync = gfx_v9_0_ring_emit_pipeline_sync,
 
 ---
-base-commit: 799dd936553182df5770dde7f38d94c8337df75a
-change-id: 20261203-patch-kconfig-tests-extra-env-02d8f573c5b0
+base-commit: f0e06b8eb4bb207e5742f9e1566621f0962878e0
+change-id: 20261202-gfx-frame-cntl-d0b829405080
 
 Best regards,
---  
-Pavee Zheng <pavee.zheng@gmail.com>
+-- 
+Eren Özen <erenozen@protonmail.com>
 
