@@ -1,15 +1,13 @@
 From: David Heidelberg <david@ixit.cz>
-Subject: [PATCH v4 0/3] Add modemsmem for Google phones
-Date: Thu, 03 Dec 2026 20:53:15 +0100
-Message-Id: <20261203-modemsmem-v4-0-49279fa61909@ixit.cz>
+Date: Thu, 03 Dec 2026 20:53:16 +0100
+Subject: [PATCH v4 1/3] dt-bindings: remoteproc: qcom,msm8996-mss-pil:
+ Document google,require-socinfo
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-X-B4-Tracking: v=1; b=H4sIAAAAAAAC/3WOzQ6CMBAGX4X0bE3/KOLJ9zAeaLtITQDTYoMS3
- t0WE5VEj18yM7sT8uAseLTPJuQgWG/7Lg6xyZBuqu4M2Jq4ESNMkpJI3PYGWt9Ci8uKGk1JQep
- CochfHdR2XFrH02v7m7qAHlIgEY31Q+/uy7FAE/erGygmuOKSC5XnfCfowY522OoHStXA/nose
- t9PrT3+9iilK49HjwlQugAjQZUfb57nJyziKXsiAQAA
-X-Change-ID: 20260906-modemsmem-9a1dc1070f7b
+Message-Id: <20261203-modemsmem-v4-1-49279fa61909@ixit.cz>
+References: <20261203-modemsmem-v4-0-49279fa61909@ixit.cz>
+In-Reply-To: <20261203-modemsmem-v4-0-49279fa61909@ixit.cz>
 To: Bjorn Andersson <andersson@kernel.org>, 
  Mathieu Poirier <mathieu.poirier@linaro.org>, Rob Herring <robh@kernel.org>, 
  Krzysztof Kozlowski <krzk+dt@kernel.org>, 
@@ -23,72 +21,72 @@ Cc: Konrad Dybcio <konrad.dybcio@oss.qualcomm.com>,
  linux-kernel@vger.kernel.org, phone-devel@vger.kernel.org, 
  David Heidelberg <david@ixit.cz>
 X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=openpgp-sha256; l=2097; i=david@ixit.cz;
- h=from:subject:message-id; bh=sWI8N4JqbimC93C7rZLoN+RPey6XzDsRjtxpbTZpEkc=;
- b=owEBbQKS/ZANAwAIAWACP8TTSSByAcsmYgBrEcitl8IvdPfTal75M/LGgtOq0EHAqC4w5S82n
- 92qdOWhm/OJAjMEAAEIAB0WIQTXegnP7twrvVOnBHRgAj/E00kgcgUCaxHIrQAKCRBgAj/E00kg
- clcyD/9WjnJgjqECGyl5nE7En7rqSB6+ADQ2Fz8W0oFbagr+ZKx98GF+2PYL7un5Q4PdqhIxrgP
- 59VPqOBsfoZIEZZPgEyjwApZX9siLn6NargFLk+PCku/RiaY0dD8jCFpKqM7f2OgLJR83sOV1qS
- WO8qpxjxCpt+dQnuD0ehqYqePdEk+cO9GIt0/pgQWVdan0vX/FGl+etR8urtTSO2p8A7cUW9xAH
- Z1IDXwnezyqTYUy5dYo54pIBhn3TUoaLW+HR73KNZo9eXV3aomPg+iRF3qCQijNwqN4kOFF9hVV
- hUGQof1meVuJ8qMhMprygxKRakMMFbX/L+87YiDyENe6uRDq1AC3RKX1d+04ha6EsRj0zhe5NNX
- GVwL/RTgyBKWASj8bwuvs/qeLA6pLCbZo17XDlFsx0o65VmmFSEHeM8Pg9Qe6iVouzReN9nw0dZ
- jHoWMJZxzRbrBTvgA+07pz5Ngeps4hHt0SacYbDLShyXoXC8qBpCf5Y0/s1XuaytXKNJMx7D7gs
- 7FZlPjsbHz7jqF9Gef5Ts7TkxwQ4+F1S6lifAnm+8+OzRD9dPwIZr1uTbrtl6t/nPKR/QWHDc2c
- tP7PNjXZA+RuT0rUzrSGwyAgX67Z6Vh6XDdE6PdJpVFVZxGQ+OArJU5lSmTbkHUH4QpRuC2yRso
- 7O/g8hUTtAKl3yg==
+X-Developer-Signature: v=1; a=openpgp-sha256; l=2196; i=david@ixit.cz;
+ h=from:subject:message-id; bh=Gd+wxZvE1Gh6I3FQ3Pt+X8/t0pHNjk57uj+ERPriJRs=;
+ b=owEBbQKS/ZANAwAIAWACP8TTSSByAcsmYgBrEcitjI6c/wziR/W/1Qrc51VP1p5QJ/xsG+zOI
+ lD7xJgcM56JAjMEAAEIAB0WIQTXegnP7twrvVOnBHRgAj/E00kgcgUCaxHIrQAKCRBgAj/E00kg
+ cmbhD/9wMZ7ttyrZTLvRd2Anhsk7QxJsE/NKQIZnijbtRIEFqyzXff2G/95Hcvuqbl3dnOVNZSC
+ BGzzKQzOywdt4lFrBB0uAFJ/jaigRypJsyKF91ZkSJ+g0YpIPON3vMCnnMbtwjs8ClBn9QMO1td
+ MEvnMztFpNm6rHGsrtPAhfHPU+Q0jDApOMqI2y12JlwNOOG+pDWU/DGcU99tA5E51YLupJq3ot3
+ 5wCLrPsAe+iyXX9KDu3/7yfCrCUlSTcrEdEr0vcRmNpm11q+URNxbgsA7GsJ8lqkruxrfgKOLAn
+ 64FwpRe05bEBJqqhaZauEhbVqih7dydn5Tu6YFsILEZgFXrO2rPHm+IggfBXs2i77WRQXz3jrqg
+ cL9UBZ+V2hy+GQtNmCRH0nnj+kSK7jmbEiSEKI1shb+dSCC0O5aGJ4YMs4pyDpGpw+29fgypD09
+ NpD5HPk2EevgSa5dZr/mP+zQDjAB1FYcGw2f2SkyndmGQgJiiw1Q41PojEyF3YfNAiXTi+NXPTf
+ m8xa8cYSGvS8CUNC8102pQVoEwcGuv4EBc8cXPCormEwl07CBZe/jwpsdhYJjHgWDndqYRwPRm/
+ LuErjMKTISkCUSFNeYjKrk6uPbC5RQJ+/dlBjm6XAEWR29EwEBMejeAdXUVudNRL+5dHWv2Ecqu
+ issVmk+7LS5a0xQ==
 X-Developer-Key: i=david@ixit.cz; a=openpgp;
  fpr=D77A09CFEEDC2BBD53A7047460023FC4D3492072
 X-Endpoint-Received: by B4 Relay for david@ixit.cz/default with auth_id=355
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-The modem on the Pixel 3 family will not come up without the SoC
-information Google's downstream kernel publishes in SMEM item 134.
-This is the upstream version, modelled per review feedback as a
-property of the modem remoteproc node rather than a standalone node
-and driver.
+The modem firmware on Google Pixel boards (Pixel 3 through Pixel 5a)
+expects the application processor to publish the SoC platform type,
+subtype and revision in the first vendor-reserved SMEM item before the
+modem is started. Represent that requirement as a boolean property on
+the MSS remoteproc node so the MSS driver can publish the data before
+booting the modem, instead of carrying a separate node and driver for
+it.
 
-This replaces the standalone drivers/soc/qcom/modemsmem driver from
-the previous revision: per review feedback the requirement is better
-modelled as a property of the modem remoteproc node, with the
-conditional snippet in the remoteproc driver.
+This patch was written with assistance from a large language model.
 
-Changes in v4:
-- Replace dev_err_probe() with dev_err() in q6v5_socinfo_publish(), as
-  it runs from q6v5_start() rather than probe. (Konrad)
-- Validate SMEM item sizes returned by qcom_smem_get() for both socinfo
-  and SMEM_ID_VENDOR0. (Konrad)
-- Drop alignment padding around '=' in struct modem_smem_info
-  initializer. (Konrad)
-- Pick up Reviewed-by tags.
-- Link to v3: https://patch.msgid.link/20261116-modemsmem-v3-0-24ebc7ed6eb9@ixit.cz
-
-Changes in v3:
-- Represent the requirement as a "google,require-socinfo" property on
-  the MSS remoteproc node instead of a standalone node and driver.
-  (Bjorn)
-- Move the SMEM publish code into the qcom_q6v5_mss remoteproc driver,
-  gated by the property. (Bjorn)
-- Hard-code SMEM item id 134, no qcom,smem-id property. (Bjorn, Konrad)
-- Drop the RFC prefix.
-- Link to v1: https://patch.msgid.link/20260906-modemsmem-v1-0-a3634b553841@ixit.cz
-    
-
+Reviewed-by: Rob Herring (Arm) <robh@kernel.org>
+Signed-off-by: David Heidelberg <david@ixit.cz>
 ---
-David Heidelberg (3):
-      dt-bindings: remoteproc: qcom,msm8996-mss-pil: Document google,require-socinfo
-      remoteproc: qcom_q6v5_mss: Publish socinfo for Pixel modems
-      arm64: dts: qcom: sdm845-google: Require modem socinfo
+ .../devicetree/bindings/remoteproc/qcom,msm8996-mss-pil.yaml     | 9 +++++++++
+ 1 file changed, 9 insertions(+)
 
- .../bindings/remoteproc/qcom,msm8996-mss-pil.yaml  |  9 +++
- arch/arm64/boot/dts/qcom/sdm845-google-common.dtsi |  2 +
- drivers/remoteproc/qcom_q6v5_mss.c                 | 93 ++++++++++++++++++++++
- 3 files changed, 104 insertions(+)
----
-base-commit: 909ef7a9a30fa139e69e555e3606680f5cca7726
-change-id: 20260906-modemsmem-9a1dc1070f7b
+diff --git a/Documentation/devicetree/bindings/remoteproc/qcom,msm8996-mss-pil.yaml b/Documentation/devicetree/bindings/remoteproc/qcom,msm8996-mss-pil.yaml
+index 4a1b439f985e3..ecc6782a92245 100644
+--- a/Documentation/devicetree/bindings/remoteproc/qcom,msm8996-mss-pil.yaml
++++ b/Documentation/devicetree/bindings/remoteproc/qcom,msm8996-mss-pil.yaml
+@@ -91,16 +91,25 @@ properties:
+       - const: mss_restart
+       - const: pdc_reset # only valid for qcom,sdm845-mss-pil
+     minItems: 1
+ 
+   qcom,qmp:
+     $ref: /schemas/types.yaml#/definitions/phandle
+     description: Reference to the AOSS side-channel message RAM.
+ 
++  google,require-socinfo:
++    type: boolean
++    description:
++      The modem firmware on Google Pixel boards (Pixel 3 through Pixel 5a)
++      expects the application processor to publish the SoC platform type,
++      subtype and revision in the first vendor-reserved SMEM item (item 134)
++      before the modem is started. When present, the MSS driver fills that
++      item from the socinfo SMEM data before booting the modem.
++
+   qcom,smem-states:
+     $ref: /schemas/types.yaml#/definitions/phandle-array
+     description: States used by the AP to signal the Hexagon core
+     items:
+       - description: Stop modem
+         items:
+           - description: Phandle to the Shared Memory Point 2 Point or Shared
+               Memory Manager device handling the communication with a remote
 
-Best regards,
---  
-David Heidelberg <david@ixit.cz>
+-- 
+2.55.0
 
