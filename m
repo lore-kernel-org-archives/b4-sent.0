@@ -1,11 +1,11 @@
 From: Ivan Pfarher <ipfarher@gmail.com>
-Date: Thu, 03 Dec 2026 10:04:17 +0100
-Subject: [PATCH v2 3/4] ARM: dts: allwinner: orangepi-zero-plus2: Share
- common board parts
+Date: Thu, 03 Dec 2026 10:04:18 +0100
+Subject: [PATCH v2 4/4] ARM: dts: allwinner: orangepi-zero-plus2: Add
+ AP6212 Bluetooth
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261203-orangepi-zero-plus2-fixes-v2-3-286df6b782f4@gmail.com>
+Message-Id: <20261203-orangepi-zero-plus2-fixes-v2-4-286df6b782f4@gmail.com>
 References: <20261203-orangepi-zero-plus2-fixes-v2-0-286df6b782f4@gmail.com>
 In-Reply-To: <20261203-orangepi-zero-plus2-fixes-v2-0-286df6b782f4@gmail.com>
 To: Rob Herring <robh@kernel.org>, Krzysztof Kozlowski <krzk+dt@kernel.org>, 
@@ -16,453 +16,96 @@ Cc: devicetree@vger.kernel.org, linux-arm-kernel@lists.infradead.org,
  linux-sunxi@lists.linux.dev, linux-kernel@vger.kernel.org, 
  Ivan Pfarher <ipfarher@gmail.com>
 X-Mailer: b4 0.13.0
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1796288655; l=10179;
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1796288655; l=3306;
  i=ipfarher@gmail.com; s=20261120; h=from:subject:message-id;
- bh=vKIngS4deCF4DtnekUXrLJc/hTkhmv/q+ri3BzPs8qI=;
- b=bs7NyHYEV759xhzFXNb+bUHfk4kvfEcQOJtKOoQui5b5/oZVKv6U/XAGiFP9MkXZe5QKaPS9v
- S7mmNLU4rgDBeF8Osaw4+yZfMbHnv3sA3q0UuhnidluUt2I3JozQ+oA
+ bh=2Y6sD/OD+xEH27pxgQeNTucmmxSxKR6w/Q0GX5oauYY=;
+ b=xKJ4kxdSXqeLkYDfnn8AAJABCce+n9hDcS73BNPIqMPmZ7gT6d1aEhX/sfpsnFuKLOTGC8vNd
+ eMwHOtJDyo3BsYbtqYp3zlaYo6z/xpsMJWS51+VYMgjYJKYukuvoZnD
 X-Developer-Key: i=ipfarher@gmail.com; a=ed25519;
  pk=3DMYyz/xl+KRAx2TNGJpheG+5QUm7lqHhKXFqVu2TmY=
 X-Endpoint-Received: by B4 Relay for ipfarher@gmail.com/20261120 with auth_id=1582
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-The H3 and H5 versions of the Orange Pi Zero Plus2 are the same board;
-H3 and H5 are pin compatible, so only the SoC differs. Move the common
-parts to sunxi-orangepi-zero-plus2.dtsi and include it from both board
-files, as done for the Bananapi M2 Plus and the Libre Computer
-ALL-H3-CC.
+UART1 is connected to the Bluetooth part of the AP6212 module, but the
+controller itself is not described, so nothing powers it up and the
+kernel never registers it.
 
-The H3 board file keeps the audio routing, the H5 board file keeps
-disable-wp for the microSD slot and UART1, which only it enables.
+Add it as a serdev child of UART1 in the shared board dtsi, so both
+the H3 and the H5 version get it; UART1 was so far only enabled for
+the H5 version. Per the board schematic, BT_RST_N
+(BT_REG_ON) is connected to PA10, BT_WAKE (net AP-WAKE-BT) to PA20 and
+BT_HOST_WAKE (net BT-WAKE-AP) to PL2, which is used as the host-wakeup
+interrupt. The controller uses the same RTC LPO clock as the WiFi part.
 
-No functional change: the H3 DTB is byte-identical, and the H5 DTB has
-the same nodes and properties (decompiled with dtc -s, the output is
-identical).
+Tested on the H5 version of the board running Linux 6.6.160 with this
+change applied: hci_bcm powers the controller, loads
+brcm/BCM43430A1.hcd, switches the UART to 1.5 Mbaud and the adapter
+works with BlueZ:
 
-The patch was drafted with an AI coding assistant (Claude by Anthropic)
-after review feedback that the two boards should share a .dtsi; the
-submitter reviewed it.
+  Bluetooth: hci0: BCM43430A1 'brcm/BCM43430A1.hcd' Patch
+  Bluetooth: hci0: BCM43438A1 26MHz AP6212A1_CL1 BT4.0 OTP-BD-0034
+
+With the wake-up lines the controller runtime-suspends when idle (PA20
+deasserted) and resumes for scans, and the host_wake interrupt on PL2
+fires on controller activity. Classic inquiry and LE scans find nearby
+devices both from the suspended state and with runtime PM disabled.
+Not tested on the H3 version. Build-tested only against current
+mainline.
+
+This problem was investigated, and the patch drafted, in an interactive
+session with an AI coding assistant (Claude by Anthropic). The submitter
+reviewed the change and ran the tests described above.
 
 Signed-off-by: Ivan Pfarher <ipfarher@gmail.com>
 ---
- .../dts/allwinner/sun8i-h3-orangepi-zero-plus2.dts | 122 +-------------------
- .../dts/allwinner/sunxi-orangepi-zero-plus2.dtsi   | 126 +++++++++++++++++++++
- .../allwinner/sun50i-h5-orangepi-zero-plus2.dts    | 119 +------------------
- 3 files changed, 128 insertions(+), 239 deletions(-)
+ .../dts/allwinner/sunxi-orangepi-zero-plus2.dtsi    | 21 +++++++++++++++++++++
+ .../dts/allwinner/sun50i-h5-orangepi-zero-plus2.dts |  6 ------
+ 2 files changed, 21 insertions(+), 6 deletions(-)
 
-diff --git a/arch/arm/boot/dts/allwinner/sun8i-h3-orangepi-zero-plus2.dts b/arch/arm/boot/dts/allwinner/sun8i-h3-orangepi-zero-plus2.dts
-index 0ca7d8a9d..91ec10998 100644
---- a/arch/arm/boot/dts/allwinner/sun8i-h3-orangepi-zero-plus2.dts
-+++ b/arch/arm/boot/dts/allwinner/sun8i-h3-orangepi-zero-plus2.dts
-@@ -44,62 +44,11 @@
- /dts-v1/;
- 
- #include "sun8i-h3.dtsi"
--
--#include <dt-bindings/clock/sun6i-rtc.h>
--#include <dt-bindings/gpio/gpio.h>
-+#include "sunxi-orangepi-zero-plus2.dtsi"
- 
- / {
- 	model = "OrangePi Zero Plus2 H3";
- 	compatible = "xunlong,orangepi-zero-plus2-h3", "allwinner,sun8i-h3";
--
--	aliases {
--		serial0 = &uart0;
--	};
--
--	chosen {
--		stdout-path = "serial0:115200n8";
--	};
--
--	connector {
--		compatible = "hdmi-connector";
--		type = "a";
--
--		port {
--			hdmi_con_in: endpoint {
--				remote-endpoint = <&hdmi_out_con>;
--			};
--		};
--	};
--
--	leds {
--		compatible = "gpio-leds";
--
--		led-0 {
--			label = "orangepi:green:pwr";
--			gpios = <&r_pio 0 10 GPIO_ACTIVE_HIGH>;
--			default-state = "on";
--		};
--
--		led-1 {
--			label = "orangepi:red:status";
--			gpios = <&pio 0 17 GPIO_ACTIVE_HIGH>;
--		};
--	};
--
--	reg_vcc3v3: vcc3v3 {
--		compatible = "regulator-fixed";
--		regulator-name = "vcc3v3";
--		regulator-min-microvolt = <3300000>;
--		regulator-max-microvolt = <3300000>;
--	};
--
--	wifi_pwrseq: pwrseq {
--		compatible = "mmc-pwrseq-simple";
--		clocks = <&rtc CLK_OSC32K_FANOUT>;
--		clock-names = "ext_clock";
--		reset-gpios = <&pio 0 9 GPIO_ACTIVE_LOW>; /* PA9 */
--		post-power-on-delay-ms = <200>;
--	};
- };
- 
- /*
-@@ -115,72 +64,3 @@
- 		"Mic",  "MBIAS";
- 	status = "disabled";
- };
--
--&de {
--	status = "okay";
--};
--
--&hdmi {
--	status = "okay";
--};
--
--&hdmi_out {
--	hdmi_out_con: endpoint {
--		remote-endpoint = <&hdmi_con_in>;
--	};
--};
--
--&mmc0 {
--	vmmc-supply = <&reg_vcc3v3>;
--	bus-width = <4>;
--	cd-gpios = <&pio 5 6 GPIO_ACTIVE_LOW>;
--	status = "okay";
--};
--
--&mmc1 {
--	vmmc-supply = <&reg_vcc3v3>;
--	vqmmc-supply = <&reg_vcc3v3>;
--	mmc-pwrseq = <&wifi_pwrseq>;
--	bus-width = <4>;
--	non-removable;
--	status = "okay";
--
--	brcmf: wifi@1 {
--		reg = <1>;
--		compatible = "brcm,bcm4329-fmac";
--		interrupt-parent = <&r_pio>;
--		interrupts = <0 7 IRQ_TYPE_LEVEL_LOW>;	/* PL7 */
--		interrupt-names = "host-wake";
--	};
--};
--
--&mmc2 {
--	pinctrl-names = "default";
--	pinctrl-0 = <&mmc2_8bit_pins>;
--	vmmc-supply = <&reg_vcc3v3>;
--	bus-width = <8>;
--	non-removable;
--	cap-mmc-hw-reset;
--	status = "okay";
--};
--
--&uart0 {
--	pinctrl-names = "default";
--	pinctrl-0 = <&uart0_pa_pins>;
--	status = "okay";
--};
--
--&usb_otg {
--	/*
--	 * According to schematics CN1 MicroUSB port can be used to take
--	 * external 5V to power up the board VBUS. On the contrary CN1 MicroUSB
--	 * port cannot provide power externally even if the board is powered
--	 * via GPIO pins. It thus makes sense to force peripheral mode.
--	 */
--	dr_mode = "peripheral";
--	status = "okay";
--};
--
--&usbphy {
--	status = "okay";
--};
 diff --git a/arch/arm/boot/dts/allwinner/sunxi-orangepi-zero-plus2.dtsi b/arch/arm/boot/dts/allwinner/sunxi-orangepi-zero-plus2.dtsi
-new file mode 100644
-index 000000000..763aaffaf
---- /dev/null
+index 763aaffaf..d468e188b 100644
+--- a/arch/arm/boot/dts/allwinner/sunxi-orangepi-zero-plus2.dtsi
 +++ b/arch/arm/boot/dts/allwinner/sunxi-orangepi-zero-plus2.dtsi
-@@ -0,0 +1,126 @@
-+// SPDX-License-Identifier: (GPL-2.0+ OR MIT)
-+// Copyright (C) 2017 Jagan Teki <jteki@openedev.com>
-+// Copyright (C) 2018 Diego Rondini <diego.rondini@kynetics.com>
-+
-+#include <dt-bindings/clock/sun6i-rtc.h>
-+#include <dt-bindings/gpio/gpio.h>
-+
-+/ {
-+	aliases {
-+		serial0 = &uart0;
-+	};
-+
-+	chosen {
-+		stdout-path = "serial0:115200n8";
-+	};
-+
-+	connector {
-+		compatible = "hdmi-connector";
-+		type = "a";
-+
-+		port {
-+			hdmi_con_in: endpoint {
-+				remote-endpoint = <&hdmi_out_con>;
-+			};
-+		};
-+	};
-+
-+	leds {
-+		compatible = "gpio-leds";
-+
-+		led-0 {
-+			label = "orangepi:green:pwr";
-+			gpios = <&r_pio 0 10 GPIO_ACTIVE_HIGH>;
-+			default-state = "on";
-+		};
-+
-+		led-1 {
-+			label = "orangepi:red:status";
-+			gpios = <&pio 0 17 GPIO_ACTIVE_HIGH>;
-+		};
-+	};
-+
-+	reg_vcc3v3: vcc3v3 {
-+		compatible = "regulator-fixed";
-+		regulator-name = "vcc3v3";
-+		regulator-min-microvolt = <3300000>;
-+		regulator-max-microvolt = <3300000>;
-+	};
-+
-+	wifi_pwrseq: pwrseq {
-+		compatible = "mmc-pwrseq-simple";
-+		clocks = <&rtc CLK_OSC32K_FANOUT>;
-+		clock-names = "ext_clock";
-+		reset-gpios = <&pio 0 9 GPIO_ACTIVE_LOW>; /* PA9 */
-+		post-power-on-delay-ms = <200>;
-+	};
-+};
-+
-+&de {
-+	status = "okay";
-+};
-+
-+&hdmi {
-+	status = "okay";
-+};
-+
-+&hdmi_out {
-+	hdmi_out_con: endpoint {
-+		remote-endpoint = <&hdmi_con_in>;
-+	};
-+};
-+
-+&mmc0 {
-+	vmmc-supply = <&reg_vcc3v3>;
-+	bus-width = <4>;
-+	cd-gpios = <&pio 5 6 GPIO_ACTIVE_LOW>;
-+	status = "okay";
-+};
-+
-+&mmc1 {
-+	vmmc-supply = <&reg_vcc3v3>;
-+	vqmmc-supply = <&reg_vcc3v3>;
-+	mmc-pwrseq = <&wifi_pwrseq>;
-+	bus-width = <4>;
-+	non-removable;
-+	status = "okay";
-+
-+	brcmf: wifi@1 {
-+		reg = <1>;
-+		compatible = "brcm,bcm4329-fmac";
-+		interrupt-parent = <&r_pio>;
-+		interrupts = <0 7 IRQ_TYPE_LEVEL_LOW>;	/* PL7 */
-+		interrupt-names = "host-wake";
-+	};
-+};
-+
-+&mmc2 {
-+	pinctrl-names = "default";
-+	pinctrl-0 = <&mmc2_8bit_pins>;
-+	vmmc-supply = <&reg_vcc3v3>;
-+	bus-width = <8>;
-+	non-removable;
-+	cap-mmc-hw-reset;
-+	status = "okay";
-+};
-+
-+&uart0 {
-+	pinctrl-names = "default";
-+	pinctrl-0 = <&uart0_pa_pins>;
-+	status = "okay";
-+};
-+
-+&usb_otg {
-+	/*
-+	 * According to schematics CN1 MicroUSB port can be used to take
-+	 * external 5V to power up the board VBUS. On the contrary CN1 MicroUSB
-+	 * port cannot provide power externally even if the board is powered
-+	 * via GPIO pins. It thus makes sense to force peripheral mode.
-+	 */
-+	dr_mode = "peripheral";
-+	status = "okay";
-+};
-+
-+&usbphy {
-+	status = "okay";
-+};
-diff --git a/arch/arm64/boot/dts/allwinner/sun50i-h5-orangepi-zero-plus2.dts b/arch/arm64/boot/dts/allwinner/sun50i-h5-orangepi-zero-plus2.dts
-index acef0e242..10463ee6c 100644
---- a/arch/arm64/boot/dts/allwinner/sun50i-h5-orangepi-zero-plus2.dts
-+++ b/arch/arm64/boot/dts/allwinner/sun50i-h5-orangepi-zero-plus2.dts
-@@ -4,117 +4,15 @@
- /dts-v1/;
- 
- #include "sun50i-h5.dtsi"
--
--#include <dt-bindings/clock/sun6i-rtc.h>
--#include <dt-bindings/gpio/gpio.h>
-+#include <arm/allwinner/sunxi-orangepi-zero-plus2.dtsi>
- 
- / {
- 	model = "OrangePi Zero Plus2";
- 	compatible = "xunlong,orangepi-zero-plus2", "allwinner,sun50i-h5";
--
--	aliases {
--		serial0 = &uart0;
--	};
--
--	chosen {
--		stdout-path = "serial0:115200n8";
--	};
--
--	connector {
--		compatible = "hdmi-connector";
--		type = "a";
--
--		port {
--			hdmi_con_in: endpoint {
--				remote-endpoint = <&hdmi_out_con>;
--			};
--		};
--	};
--
--	leds {
--		compatible = "gpio-leds";
--
--		led-0 {
--			label = "orangepi:green:pwr";
--			gpios = <&r_pio 0 10 GPIO_ACTIVE_HIGH>;
--			default-state = "on";
--		};
--
--		led-1 {
--			label = "orangepi:red:status";
--			gpios = <&pio 0 17 GPIO_ACTIVE_HIGH>;
--		};
--	};
--
--	reg_vcc3v3: vcc3v3 {
--		compatible = "regulator-fixed";
--		regulator-name = "vcc3v3";
--		regulator-min-microvolt = <3300000>;
--		regulator-max-microvolt = <3300000>;
--	};
--
--	wifi_pwrseq: pwrseq {
--		compatible = "mmc-pwrseq-simple";
--		clocks = <&rtc CLK_OSC32K_FANOUT>;
--		clock-names = "ext_clock";
--		reset-gpios = <&pio 0 9 GPIO_ACTIVE_LOW>; /* PA9 */
--		post-power-on-delay-ms = <200>;
--	};
--};
--
--&de {
--	status = "okay";
--};
--
--&hdmi {
--	status = "okay";
--};
--
--&hdmi_out {
--	hdmi_out_con: endpoint {
--		remote-endpoint = <&hdmi_con_in>;
--	};
- };
- 
- &mmc0 {
--	vmmc-supply = <&reg_vcc3v3>;
- 	disable-wp;
--	bus-width = <4>;
--	cd-gpios = <&pio 5 6 GPIO_ACTIVE_LOW>;
--	status = "okay";
--};
--
--&mmc1 {
--	vmmc-supply = <&reg_vcc3v3>;
--	vqmmc-supply = <&reg_vcc3v3>;
--	mmc-pwrseq = <&wifi_pwrseq>;
--	bus-width = <4>;
--	non-removable;
--	status = "okay";
--
--	brcmf: wifi@1 {
--		reg = <1>;
--		compatible = "brcm,bcm4329-fmac";
--		interrupt-parent = <&r_pio>;
--		interrupts = <0 7 IRQ_TYPE_LEVEL_LOW>;	/* PL7 */
--		interrupt-names = "host-wake";
--	};
--};
--
--&mmc2 {
--	pinctrl-names = "default";
--	pinctrl-0 = <&mmc2_8bit_pins>;
--	vmmc-supply = <&reg_vcc3v3>;
--	bus-width = <8>;
--	non-removable;
--	cap-mmc-hw-reset;
--	status = "okay";
--};
--
--&uart0 {
--	pinctrl-names = "default";
--	pinctrl-0 = <&uart0_pa_pins>;
--	status = "okay";
- };
- 
- &uart1 {
-@@ -122,18 +20,3 @@
- 	pinctrl-0 = <&uart1_pins>, <&uart1_rts_cts_pins>;
+@@ -110,6 +110,27 @@
  	status = "okay";
  };
+ 
++&uart1 {
++	pinctrl-names = "default";
++	pinctrl-0 = <&uart1_pins>, <&uart1_rts_cts_pins>;
++	uart-has-rtscts;
++	status = "okay";
++
++	bluetooth {
++		compatible = "brcm,bcm43438-bt";
++		max-speed = <1500000>;
++		clocks = <&rtc CLK_OSC32K_FANOUT>;
++		clock-names = "lpo";
++		vbat-supply = <&reg_vcc3v3>;
++		vddio-supply = <&reg_vcc3v3>;
++		shutdown-gpios = <&pio 0 10 GPIO_ACTIVE_HIGH>; /* PA10 */
++		device-wakeup-gpios = <&pio 0 20 GPIO_ACTIVE_HIGH>; /* PA20 */
++		interrupt-parent = <&r_pio>;
++		interrupts = <0 2 IRQ_TYPE_EDGE_RISING>; /* PL2 */
++		interrupt-names = "host-wakeup";
++	};
++};
++
+ &usb_otg {
+ 	/*
+ 	 * According to schematics CN1 MicroUSB port can be used to take
+diff --git a/arch/arm64/boot/dts/allwinner/sun50i-h5-orangepi-zero-plus2.dts b/arch/arm64/boot/dts/allwinner/sun50i-h5-orangepi-zero-plus2.dts
+index 10463ee6c..8c3425616 100644
+--- a/arch/arm64/boot/dts/allwinner/sun50i-h5-orangepi-zero-plus2.dts
++++ b/arch/arm64/boot/dts/allwinner/sun50i-h5-orangepi-zero-plus2.dts
+@@ -14,9 +14,3 @@
+ &mmc0 {
+ 	disable-wp;
+ };
 -
--&usb_otg {
--	/*
--	 * According to schematics CN1 MicroUSB port can be used to take
--	 * external 5V to power up the board VBUS. On the contrary CN1 MicroUSB
--	 * port cannot provide power externally even if the board is powered
--	 * via GPIO pins. It thus makes sense to force peripheral mode.
--	 */
--	dr_mode = "peripheral";
--	status = "okay";
--};
--
--&usbphy {
+-&uart1 {
+-	pinctrl-names = "default";
+-	pinctrl-0 = <&uart1_pins>, <&uart1_rts_cts_pins>;
 -	status = "okay";
 -};
 
