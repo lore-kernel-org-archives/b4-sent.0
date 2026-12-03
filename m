@@ -1,69 +1,99 @@
-From: Alexandre Rapaille <arapaille@atlr-engineering.com>
-Date: Thu, 03 Dec 2026 11:57:01 +0100
-Subject: [PATCH v2 2/2] soc: qcom: smsm: Don't log an error for hosts
- without a mailbox
+From: Arina Kharlamova <arina.kharlamova@mbzuai.ac.ae>
+Date: Thu, 03 Dec 2026 15:09:20 +0400
+Subject: [PATCH v2] serial: uartlite: Disable the clock after the port is
+ removed
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261203-smsm-null-mbox-v2-2-b4b6e224b127@atlr-engineering.com>
-References: <20261203-smsm-null-mbox-v2-0-b4b6e224b127@atlr-engineering.com>
-In-Reply-To: <20261203-smsm-null-mbox-v2-0-b4b6e224b127@atlr-engineering.com>
-To: Jassi Brar <jassisinghbrar@gmail.com>, 
- Bjorn Andersson <andersson@kernel.org>, 
- Konrad Dybcio <konradybcio@kernel.org>, Abel Vesa <abelvesa@kernel.org>, 
- Luca Weiss <luca@lucaweiss.eu>
-Cc: linux-arm-msm@vger.kernel.org, linux-kernel@vger.kernel.org, 
- Alexandre Rapaille <arapaille@atlr-engineering.com>
+Message-Id: <20261203-uartlite-remove-clk-v2-1-920d6ba90074@mbzuai.ac.ae>
+X-B4-Tracking: v=1; b=H4sIAAAAAAAC/32Nyw6CMBBFf4XM2iG00Rpc+R+GRSlTGeWVtjQq4
+ d8tuHd5knvPWcCTY/JwyRZwFNnzOCSQhwxMq4c7ITeJQRZSCVkInLULHQdCR/0YCU33xLKxRoq
+ zssqUkJ6TI8uv3Xqrfuzn+kEmbKpt0bIPo3vv2Si23f9CFCiwbqw1x/KkUuja159Zc65Nrgmqd
+ V2/RsJY9csAAAA=
+X-Change-ID: 20261201-uartlite-remove-clk-9dfc2176f6c9
+To: Peter Korsgaard <jacmet@sunsite.dk>, 
+ Greg Kroah-Hartman <gregkh@linuxfoundation.org>, 
+ Jiri Slaby <jirislaby@kernel.org>, 
+ Shubhrajyoti Datta <shubhrajyoti.datta@amd.com>
+Cc: linux-serial@vger.kernel.org, linux-kernel@vger.kernel.org, 
+ Arina Kharlamova <arina.kharlamova@mbzuai.ac.ae>
 X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1796295420; l=1476;
- i=arapaille@atlr-engineering.com; s=20261118; h=from:subject:message-id;
- bh=dMQvAYGPe3c+sp28INvEQm88cBGejZbJz3Oo8QhUS98=;
- b=FaFHrVObPUaYz6foiAmHV7QsYETk282LUbY40pjlhDwex2n3hvrnAiLliJjz9yDFaiwiW/z40
- bKyLzsT48YtD22D246gWLrJ6KzEOWXlTvpG12l1NZCqsBPFbU3wmtmN
-X-Developer-Key: i=arapaille@atlr-engineering.com; a=ed25519;
- pk=xskH/sIiNU/aZCeGeBB1TK/AuiG3MXlX0m2wMlbMl08=
-X-Endpoint-Received: by B4 Relay for arapaille@atlr-engineering.com/20261118 with auth_id=1560
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1796296167; l=2923;
+ i=arina.kharlamova@mbzuai.ac.ae; s=20261123; h=from:subject:message-id;
+ bh=SNEVlkxenegLIPt1Qh8VIg86t5ZywSWe6yp5wA5gyFQ=;
+ b=R7NUxDxOqINYKQSLRs6GMMAI5Rjf4DlN7YbqQz9uXcaFHXpolriE/72QZdFwjIYceqWJ4QkO2
+ jY05K0DC87PBWE2Dhcp/JBduDMMnCg+qp1SEz1HWkXMxKdiZ0EeNxAb
+X-Developer-Key: i=arina.kharlamova@mbzuai.ac.ae; a=ed25519;
+ pk=DzQWwMpUtJvSDuzprqvRdbrC72n4Sq8dW6cq3NRt2Mk=
+X-Endpoint-Received: by B4 Relay for arina.kharlamova@mbzuai.ac.ae/20261123 with auth_id=1625
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-smsm_parse_mbox() calls mbox_request_channel() for every host, so the
-mailbox core logs an error for each host that has no mailbox before smsm
-falls back to qcom,ipc. On msm8974 SMEM reports 5 hosts while mboxes has
-4 entries, the first a null placeholder for the local host, so every
-boot prints twice:
+ulite_remove() calls clk_disable_unprepare() before ulite_release().
+When the port is open, ulite_startup() holds a second clk_enable(), so
+the clock is unprepared while still enabled, and then
+uart_remove_one_port() runs ulite_shutdown(), which writes
+ULITE_CONTROL and calls clk_disable() on the unprepared clock. For a
+console port the clock is gated before the console is unregistered.
 
-  qcom-smsm smsm: mbox_request_channel: can't parse "mboxes" property
+The device can also runtime suspend during the remove. The
+pm_runtime_put_sync() that the driver core calls before ->remove()
+arms the autosuspend timer, or suspends at once when
+autosuspend_delay_ms is 0. ulite_runtime_suspend() then disables the
+clock a second time, and after ulite_release() it dereferences the
+cleared drvdata.
 
-Use mbox_request_channel_optional() and fall back quietly when the entry
-is null or missing.
+Hold a runtime PM reference across ulite_release(), so the device is
+resumed and cannot suspend while the port is torn down. Disable the
+clock after runtime PM is disabled, and only if the device is not
+runtime suspended, then unprepare it.
 
-Tested on a Fairphone 2 with next-20261127: both lines are gone, hosts
-1-3 still get their mailbox channel, and the modem comes back after
-forced restarts.
-
-Signed-off-by: Alexandre Rapaille <arapaille@atlr-engineering.com>
+Fixes: 14288befeb57 ("tty: serial: uartlite: Add clock adaptation")
+Fixes: 5bbe10a6942d ("tty: serial: uartlite: Add runtime pm support")
+Signed-off-by: Arina Kharlamova <arina.kharlamova@mbzuai.ac.ae>
 ---
- drivers/soc/qcom/smsm.c | 4 +++-
- 1 file changed, 3 insertions(+), 1 deletion(-)
+I noticed this while reviewing a related fix in the same driver. With
+the help of an AI coding assistant (Claude); I reviewed the analysis and
+the fix. Compile-tested only, not tested on hardware.
+---
+Changes in v2:
+- Disable and unprepare the clock after ulite_release(), so
+  ulite_shutdown() and the console unregister run with the clock on
+  (Sashiko review).
+- Skip clk_disable() if the device stayed suspended because
+  pm_runtime_get_sync() failed.
+- Fixes: add 14288befeb57, which added the clock calls in this order,
+  instead of 6a7ce07d6cb7.
+- New subject.
+- Link to v1: https://patch.msgid.link/20261201-uartlite-remove-clk-v1-1-bdffc49566f6@mbzuai.ac.ae
+---
+ drivers/tty/serial/uartlite.c | 6 +++++-
+ 1 file changed, 5 insertions(+), 1 deletion(-)
 
-diff --git a/drivers/soc/qcom/smsm.c b/drivers/soc/qcom/smsm.c
-index f6b7266a5af0..9623146da8c7 100644
---- a/drivers/soc/qcom/smsm.c
-+++ b/drivers/soc/qcom/smsm.c
-@@ -370,10 +370,12 @@ static int smsm_parse_mbox(struct qcom_smsm *smsm, unsigned int host_id)
- 	struct smsm_host *host = &smsm->hosts[host_id];
- 	int ret = 0;
+diff --git a/drivers/tty/serial/uartlite.c b/drivers/tty/serial/uartlite.c
+index b9a14dc2f2fd..b6d5cd462886 100644
+--- a/drivers/tty/serial/uartlite.c
++++ b/drivers/tty/serial/uartlite.c
+@@ -893,9 +893,13 @@ static void ulite_remove(struct platform_device *pdev)
+ 	struct uart_port *port = dev_get_drvdata(&pdev->dev);
+ 	struct uartlite_data *pdata = port->private_data;
  
--	host->mbox_chan = mbox_request_channel(&smsm->mbox_client, host_id);
-+	host->mbox_chan = mbox_request_channel_optional(&smsm->mbox_client, host_id);
- 	if (IS_ERR(host->mbox_chan)) {
- 		ret = PTR_ERR(host->mbox_chan);
- 		host->mbox_chan = NULL;
-+	} else if (!host->mbox_chan) {
-+		ret = -ENOENT;
- 	}
- 
- 	return ret;
+-	clk_disable_unprepare(pdata->clk);
++	pm_runtime_get_sync(&pdev->dev);
+ 	ulite_release(&pdev->dev);
+ 	pm_runtime_disable(&pdev->dev);
++	if (!pm_runtime_status_suspended(&pdev->dev))
++		clk_disable(pdata->clk);
++	clk_unprepare(pdata->clk);
++	pm_runtime_put_noidle(&pdev->dev);
+ 	pm_runtime_set_suspended(&pdev->dev);
+ 	pm_runtime_dont_use_autosuspend(&pdev->dev);
+ }
 
--- 
-2.43.0
+---
+base-commit: fe6ff8d5d675c01793b9f051d16055dd4aa75244
+change-id: 20261201-uartlite-remove-clk-9dfc2176f6c9
+
+Best regards,
+--  
+Arina Kharlamova <arina.kharlamova@mbzuai.ac.ae>
 
