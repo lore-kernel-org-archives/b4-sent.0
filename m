@@ -1,201 +1,98 @@
-From: Yashvardhan Saraf <bobmcd@tuta.io>
-Date: Thu, 03 Dec 2026 19:42:46 +0530
-Subject: [PATCH v2] ksmbd: bound the FileId reads of an unvalidated
- compound request
+From: Pavee Zheng <pavee.zheng@gmail.com>
+Date: Thu, 03 Dec 2026 22:29:55 +0800
+Subject: [PATCH v2] docs/zh_CN: sync process/cve.rst with upstream
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
-Content-Transfer-Encoding: 7bit
-Message-Id: <20261203-fix-k2-ksmbd-get-file-ids-bound-v2-1-72f188fdf1cd@tuta.io>
-X-B4-Tracking: v=1; b=H4sIAAAAAAAA/42OQQ6CMBBFr0Jm7RhaYgVX3sOwoO0AFW1NW4iGc
- HdbvIDLN3n//1khkDcU4FKs4GkxwTibgB8KUGNnB0KjEwMvuWC8rLA3b5w4TuEpNQ4U0+GRpYD
- SzVZj05+UqBjJWghILS9PKbIv3Nofh1neScVcm43RhOj8Z39hYdn7f21hyFDWvClJ67NU6hrn2
- B2Ng3bbti//9jem3gAAAA==
-X-Change-ID: 20261203-fix-k2-ksmbd-get-file-ids-bound-9f5c631eb866
-To: Namjae Jeon <linkinjeon@kernel.org>, 
- Sergey Senozhatsky <senozhatsky@chromium.org>, Tom Talpey <tom@talpey.com>, 
- ChenXiaoSong <chenxiaosong@chenxiaosong.com>, 
- Steve French <stfrench@microsoft.com>
-Cc: Ian Bridges <icb@fastmail.org>, linux-cifs@vger.kernel.org, 
- stable@vger.kernel.org, Yashvardhan Saraf <bobmcd@tuta.io>
+Content-Transfer-Encoding: 8bit
+Message-Id: <20261203-patch-zh-cn-cve-sync-v2-1-365f94316775@gmail.com>
+X-B4-Tracking: v=1; b=H4sIAAAAAAAC/4WNQQ6CMBBFr0K6dkw7RBJdeQ/Doh0GOkaKabERC
+ XcX8AAuX/L++7NKHIWTuhSzipwlyRBWwEOhyNvQMUizskKNlUFdwtOO5OHjgQJQZkhTINDIutW
+ snXaVWqfPyK289+yt/nF6uTvTuLU2w0sahzjtv9ls3p+LbMBAWdoKEc9tc3LXrrfyONLQq3pZl
+ i8JFdsmygAAAA==
+X-Change-ID: 20261203-patch-zh-cn-cve-sync-02e0f0e0b0b6
+To: Alex Shi <alexs@kernel.org>, Yanteng Si <si.yanteng@linux.dev>, 
+ Dongliang Mu <dzm91@hust.edu.cn>, Jonathan Corbet <corbet@lwn.net>, 
+ Shuah Khan <skhan@linuxfoundation.org>, 
+ Randy Dunlap <rdunlap@infradead.org>
+Cc: Weijie Yuan <wy@wyuan.org>, linux-doc@vger.kernel.org, 
+ Pavee Zheng <pavee.zheng@gmail.com>
 X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1796307168; l=7243;
- i=bobmcd@tuta.io; s=bobkernel; h=from:subject:message-id;
- bh=GDQo7zJWKg+yfqpHaIvM7Nqs5zuQ2Bv4SjSkElhj/2E=;
- b=fdFttq9bxiyrSfKqriowI0u3r1zzpf9mh3t87l4hfLRHALxMu2QtAyMqQMkHPI66QfaeAUPdf
- XkwvC/FWeA9AFSt2PD41wbjFb9m+6oC+MpR3/Wz2QR1O6he+51GpiWB
-X-Developer-Key: i=bobmcd@tuta.io; a=ed25519;
- pk=1I3MOmmgXLU7ne0uZsAkBoECke8R/Utq8jOgu673kT8=
-X-Endpoint-Received: by B4 Relay for bobmcd@tuta.io/bobkernel with auth_id=1726
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1796308201; l=3937;
+ i=pavee.zheng@gmail.com; s=20261203; h=from:subject:message-id;
+ bh=90kJorWaUqlFwakNpMugR/80Pso5Noz91e8XOqrWmNU=;
+ b=3DU2OuAGhLQk79osZlgoy+UwCtswBKpI4ZgotBSIxUUcZxUWV6aqE0gAfPcgV4OV2QcXQKsl1
+ +HHm/RVt2T/AYwNkMDv7cE6GuNseeDrYdTZoOpGzguVGjmH5TIBSNwC
+X-Developer-Key: i=pavee.zheng@gmail.com; a=ed25519;
+ pk=tKWX/JHvHgKJscWsVefc3+t39eSysVDI8/ZkQl1Rlyo=
+X-Endpoint-Received: by B4 Relay for pavee.zheng@gmail.com/20261203 with auth_id=1729
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-init_chained_smb2_rsp() calls smb2_get_file_ids() on the request that was
-just processed to find the FileId to inherit into the next request of a
-related compound. The function reads the CtlCode of an IOCTL, the
-StructureSize of an oplock break and the 16-byte FileId at a per-command
-offset up to 104 bytes from the start of the SMB2 header, without checking
-that this many bytes are part of the message.
+Translate the newly added "Getting security fixes" section of
+Documentation/process/cve.rst into Simplified Chinese, preserving the
+upstream :ref: cross-reference targets to process/security-bugs.rst.
 
-For a request that went through ksmbd_verify_smb_message() that is
-implied by the size validation. But __process_request() returns
-SERVER_HANDLER_CONTINUE when check_conn_state() fires, before the
-validation, and the compound is then still chained by
-is_chained_smb2_message(), which only checks that the next 64-byte
-header fits. An element that is, say, a QUERY_INFO with a small
-NextCommand is then only guaranteed to contain its 64-byte header, and
-the FileId is read up to 38 bytes past the end of the request buffer
-(a heap or vmalloc object of the PDU size plus one byte). The value is
-only stored in work->compound_fid and never returned to the client, so
-this is an out-of-bounds read, not an information leak, and it needs the
-connection state to change while the compound is being processed.
+Update the translation through commit a0062a099c40
+("docs: cve: Describe how security fixes reach users")
 
-Pass the length of the current compound element to smb2_get_file_ids()
-and return false when the fields it needs are not inside it. Both
-callers use smb2_current_req_len(), moved above smb2_get_file_ids() for
-this, which takes the length from NextCommand, or from the end of the
-message for the last element. Both callers have already checked that
-NextCommand against the PDU length. Requests that passed validation are
-unaffected, since their fixed size covers the FileId.
-
-This issue was found by manual code review with the help of an AI coding
-assistant (Claude Opus 5.5), which also drafted this patch. It has been
-compile-tested with W=1 on x86_64 allmodconfig on top of
-ksmbd-for-next. I have not runtime-tested it myself and no reproducer was
-built: the connection state has to flip inside a window of a few
-microseconds.
-
-Fixes: 318cd7461a7f ("ksmbd: inherit FileIds in related compound requests")
-Fixes: 3f67e624e591 ("ksmbd: propagate failed command status in related compounds")
-Cc: stable@vger.kernel.org
-Signed-off-by: Yashvardhan Saraf <bobmcd@tuta.io>
+Signed-off-by: Pavee Zheng <pavee.zheng@gmail.com>
+---
+The initial Chinese translation draft of the added section was generated
+with an AI coding assistant (Antigravity) and checked against the
+English source. Verified with tools/docs/checktransupdate.py (0 commits
+behind), scripts/checkpatch.pl --strict, and in a Linux container
+(Sphinx 9.0.4) with "make htmldocs" using both
+SPHINXDIRS="process translations/zh_CN" (0 RST syntax warnings) and a
+root Documentation/ build scoped via include_patterns (0 warnings on
+cve.rst; verified both :ref: links resolve to process/security-bugs.html
+in rendered HTML). An unfiltered full-tree "make htmldocs" build was not
+run.
 ---
 Changes in v2:
-- Reuse smb2_current_req_len(), moved above smb2_get_file_ids(), at both
-  call sites instead of adding a new helper (Namjae).
-- Rebased on ksmbd-for-next.
-- Use my full name in the Signed-off-by line.
-- Ian, I did not carry your Reviewed-by/Tested-by since the length now
-  comes from NextCommand; please re-add them if v2 still looks right.
-- Link to v1: https://patch.msgid.link/20261203-fix-k2-ksmbd-get-file-ids-bound-v1-1-b8290edd7bcc@tuta.io
+- Move the AI assistance and verification disclosure below the '---' cut
+  line as requested by Weijie Yuan and Dongliang Mu.
+- Link to v1: https://patch.msgid.link/20261203-patch-zh-cn-cve-sync-v1-1-33a62229fd5b@gmail.com
 ---
- fs/smb/server/smb2pdu.c | 57 ++++++++++++++++++++++++++++++++-----------------
- 1 file changed, 37 insertions(+), 20 deletions(-)
+ Documentation/translations/zh_CN/process/cve.rst | 24 ++++++++++++++++++++++++
+ 1 file changed, 24 insertions(+)
 
-diff --git a/fs/smb/server/smb2pdu.c b/fs/smb/server/smb2pdu.c
-index 0e0946bd5684..a7bf61a6fd6a 100644
---- a/fs/smb/server/smb2pdu.c
-+++ b/fs/smb/server/smb2pdu.c
-@@ -457,8 +457,30 @@ int smb2_set_rsp_credits(struct ksmbd_work *work)
- 	return 0;
- }
- 
--static bool smb2_get_file_ids(struct smb2_hdr *hdr, u64 *volatile_id,
--			      u64 *persistent_id)
-+/**
-+ * smb2_current_req_len() - return the current compound request element size
-+ * @work: request work item
-+ * @hdr: current SMB2 header
-+ *
-+ * Return: current request element length measured from the SMB2 header
-+ */
-+static unsigned int smb2_current_req_len(struct ksmbd_work *work,
-+					 struct smb2_hdr *hdr)
-+{
-+	if (hdr->NextCommand)
-+		return le32_to_cpu(hdr->NextCommand);
-+	return get_rfc1002_len(work->request_buf) -
-+		work->next_smb2_rcv_hdr_off;
-+}
+diff --git a/Documentation/translations/zh_CN/process/cve.rst b/Documentation/translations/zh_CN/process/cve.rst
+index e39b796efcec..82486a2812d8 100644
+--- a/Documentation/translations/zh_CN/process/cve.rst
++++ b/Documentation/translations/zh_CN/process/cve.rst
+@@ -87,3 +87,27 @@ Linux用户都应该意识到，大量分配的CVEs与他们的系统无关。
+ 说，整体问题的解决方案并不是在单个更改中找到的，而是在彼此之上的许多修复的总
+ 和。理想情况下，CVE将被分配给所有问题的所有修复，但有时我们将无法注意到一些
+ 修复，因此某些修复可能在没有CVE的情况下被采取。
 +
-+/*
-+ * @len is the number of valid bytes starting at @hdr. A compounded request
-+ * that was not validated (check_conn_state() skips the validation) is only
-+ * known to contain a full SMB2 header, so do not read the FileId, or the
-+ * fields that decide where it is, beyond @len.
-+ */
-+static bool smb2_get_file_ids(struct smb2_hdr *hdr, unsigned int len,
-+			      u64 *volatile_id, u64 *persistent_id)
- {
- 	unsigned int offset;
- 
-@@ -481,6 +503,10 @@ static bool smb2_get_file_ids(struct smb2_hdr *hdr, u64 *volatile_id,
- 	case SMB2_IOCTL: {
- 		struct smb2_ioctl_req *req = (struct smb2_ioctl_req *)hdr;
- 
-+		if (len < offsetof(struct smb2_ioctl_req, CtlCode) +
-+			  sizeof(req->CtlCode))
-+			return false;
++获取安全修复
++============
 +
- 		switch (le32_to_cpu(req->CtlCode)) {
- 		case FSCTL_DFS_GET_REFERRALS:
- 		case FSCTL_DFS_GET_REFERRALS_EX:
-@@ -505,6 +531,8 @@ static bool smb2_get_file_ids(struct smb2_hdr *hdr, u64 *volatile_id,
- 		offset = offsetof(struct smb2_set_info_req, PersistentFileId);
- 		break;
- 	case SMB2_OPLOCK_BREAK:
-+		if (len < offsetof(struct smb2_oplock_break, OplockLevel))
-+			return false;
- 		if (((struct smb2_oplock_break *)hdr)->StructureSize !=
- 		    cpu_to_le16(OP_BREAK_STRUCT_SIZE_20))
- 			return false;
-@@ -514,6 +542,9 @@ static bool smb2_get_file_ids(struct smb2_hdr *hdr, u64 *volatile_id,
- 		return false;
- 	}
- 
-+	if (len < offset + sizeof(*persistent_id) + sizeof(*volatile_id))
-+		return false;
++安全问题的修复与所有其他修复一样，都是通过 https://kernel.org/releases.html
++列出的稳定版和长期维护版内核版本送达用户的。这些版本发布频繁，且每个版本都由
++众多社区成员作为一个整体进行测试。CVE 分配团队会在 linux-cve-announce 邮件
++列表上公布这些修复，并且仅在修复进入稳定内核树之后才会公布，因此在对应的 CVE
++公布时修复已经可用，没有任何供应商会比其他人更早得知某个 CVE（极少数
++:ref:`受限披露的缺陷
++<process/security-bugs:Disclosure and embargoed information>` 的情况除外，
++其中不包括 :ref:`AI 发现的缺陷
++<process/security-bugs:What qualifies as a security bug>`）。所有这些都面向
++所有人免费提供。
 +
- 	/* FileId contains consecutive persistent and volatile opaque values. */
- 	memcpy(persistent_id, (char *)hdr + offset, sizeof(*persistent_id));
- 	memcpy(volatile_id, (char *)hdr + offset + sizeof(*persistent_id),
-@@ -534,7 +565,8 @@ bool smb2_check_compound_fid(struct ksmbd_work *work)
- 
- 	if (!work->compound_fid_missing &&
- 	    !work->compound_fid_present &&
--	    smb2_get_file_ids(req, &volatile_id, &persistent_id))
-+	    smb2_get_file_ids(req, smb2_current_req_len(work, req),
-+			      &volatile_id, &persistent_id))
- 		work->compound_fid_missing = true;
- 
- 	if (!work->compound_fid_missing)
-@@ -561,7 +593,8 @@ static void init_chained_smb2_rsp(struct ksmbd_work *work)
- 	u64 volatile_id = KSMBD_NO_FID, persistent_id = KSMBD_NO_FID;
- 	bool req_has_fid;
- 
--	req_has_fid = smb2_get_file_ids(req, &volatile_id, &persistent_id);
-+	req_has_fid = smb2_get_file_ids(req, smb2_current_req_len(work, req),
-+					&volatile_id, &persistent_id);
- 	/* A failed CREATE is handled through compound_status instead. */
- 	work->compound_fid_present = req_has_fid || req->Command == SMB2_CREATE;
- 	if (!work->compound_fid_present) {
-@@ -9914,22 +9947,6 @@ struct smb2_rdma_write_transform {
- 	__le32 channel;
- };
- 
--/**
-- * smb2_current_req_len() - return the current compound request element size
-- * @work: request work item
-- * @hdr: current SMB2 header
-- *
-- * Return: current request element length measured from the SMB2 header
-- */
--static unsigned int smb2_current_req_len(struct ksmbd_work *work,
--					 struct smb2_hdr *hdr)
--{
--	if (hdr->NextCommand)
--		return le32_to_cpu(hdr->NextCommand);
--	return get_rfc1002_len(work->request_buf) -
--		work->next_smb2_rcv_hdr_off;
--}
--
- /**
-  * check_rdma_desc() - validate an RDMA descriptor array
-  * @desc: descriptor array
++应对 CVE 的最佳方式，也是获取修复的最快途径，就是运行这些内核版本之一并持续
++保持更新。不再受上述列表支持的内核版本，只有在有人向后移植修复后才能获得修
++复，而这项工作是在内核社区之外完成的。
++
++如果您的内核来自某个 Linux 发行版或其他供应商，将修复合入该内核是该供应商的
++责任。内核开发者和稳定版维护者负责发布修复，但不会将其集成到各个供应商的内核
++中。如果修复送达您的时间晚于您的需求，请向您的供应商提出，尤其是如果您为其支
++持服务支付了费用，因为保持内核最新且安全正是该支持服务应提供的一部分。如果您
++的供应商跟不上更新节奏，有些发行版会紧跟稳定版发布并及时提供修复，且同样免费。
 
 ---
-base-commit: 33f78e2b45551d669ca525bed3a644339d5d5db0
-change-id: 20261203-fix-k2-ksmbd-get-file-ids-bound-9f5c631eb866
+base-commit: 799dd936553182df5770dde7f38d94c8337df75a
+change-id: 20261203-patch-zh-cn-cve-sync-02e0f0e0b0b6
 
 Best regards,
 --  
-Yashvardhan Saraf <bobmcd@tuta.io>
+Pavee Zheng <pavee.zheng@gmail.com>
 
