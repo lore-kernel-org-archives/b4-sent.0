@@ -1,89 +1,121 @@
 From: Pavee Zheng <pavee.zheng@gmail.com>
-Date: Thu, 03 Dec 2026 09:38:50 +0800
-Subject: [PATCH] docs/zh_CN: sync process/cve.rst with upstream
+Date: Thu, 03 Dec 2026 09:39:36 +0800
+Subject: [PATCH] kconfig: tests: avoid mutating extra_env dicts in Conf
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
-Content-Transfer-Encoding: 8bit
-Message-Id: <20261203-patch-zh-cn-cve-sync-v1-1-33a62229fd5b@gmail.com>
-X-B4-Tracking: v=1; b=H4sIAAAAAAAC/yXMMQ6CQBBG4auQqZ1kWBMKr2Is2OHHHYuV7CARC
- Hd31fIr3tvJUQxOl2angsXcnrmiPTWkqc93sA3VFCR0bZAzT/2sibfEmlkXsK9ZWQJkFEiU2FF
- Np4LR3r/t9fa3v+IDOn9fdBwf31Edb3gAAAA=
-X-Change-ID: 20261203-patch-zh-cn-cve-sync-02e0f0e0b0b6
-To: Alex Shi <alexs@kernel.org>, Yanteng Si <si.yanteng@linux.dev>, 
- Dongliang Mu <dzm91@hust.edu.cn>, Jonathan Corbet <corbet@lwn.net>, 
- Shuah Khan <skhan@linuxfoundation.org>, 
- Randy Dunlap <rdunlap@infradead.org>
-Cc: linux-doc@vger.kernel.org, Pavee Zheng <pavee.zheng@gmail.com>
+Content-Transfer-Encoding: 7bit
+Message-Id: <20261203-patch-kconfig-tests-extra-env-v1-1-e48cf80d6d59@gmail.com>
+X-B4-Tracking: v=1; b=H4sIAAAAAAAC/yXMwQqDMAwA0F+RnBeoFbexXxk71JhqNqjSZCKI/
+ 75Oj+/yNlDOwgqPaoPMi6hMqaC+VEBjSAOj9MXgnb/W3jU4B6MRPzSlKAMaqynyajkgpwWd7++
+ xvTXUdg7KMWeOsh7/83Vav92byf4p7PsPH2bwZYEAAAA=
+X-Change-ID: 20261203-patch-kconfig-tests-extra-env-02d8f573c5b0
+To: Nathan Chancellor <nathan@kernel.org>, Nicolas Schier <nsc@kernel.org>, 
+ Julian Braha <julianbraha@gmail.com>, 
+ Masahiro Yamada <yamada.masahiro@socionext.com>, 
+ Ulf Magnusson <ulfalizer@gmail.com>
+Cc: linux-kbuild@vger.kernel.org, Pavee Zheng <pavee.zheng@gmail.com>
 X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1796261944; l=3687;
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1796261978; l=4175;
  i=pavee.zheng@gmail.com; s=20261203; h=from:subject:message-id;
- bh=Qqi4CTiTpXTyAkzQTi0v+bcS3gDHNlyxNXhurnjZOvc=;
- b=SpJ6s0vBaP8WwjqSkxsCrH+l/zZ1lRj3ST0F/JJyH9YXzJZ0seZKKoKeA3l4XqV2/v31CmdF5
- aq8/D6UuAKGBvLNdux7BED7f3rek4bsK2sfhhQZi9pFyO167Durc22M
+ bh=y1XITE1q1zR/O5GZh78iXD0JaXSbB45hmVbyMpMb7jA=;
+ b=EtKAAs9PLWDKCPnuuRd4u9iLX8TnUUtSmkG+LcH1xHdP2xpgtpO+ZRQ1zyG9S97Ob8CRKfDV5
+ e8N7iDlpuQlDubfTDk357EyzA6xeBD7neA02P8GN/K/yyUOaduumnFt
 X-Developer-Key: i=pavee.zheng@gmail.com; a=ed25519;
  pk=tKWX/JHvHgKJscWsVefc3+t39eSysVDI8/ZkQl1Rlyo=
 X-Endpoint-Received: by B4 Relay for pavee.zheng@gmail.com/20261203 with auth_id=1729
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-Translate the newly added "Getting security fixes" section of
-Documentation/process/cve.rst into Simplified Chinese, preserving the
-upstream :ref: cross-reference targets to process/security-bugs.rst.
+Conf._run_conf() and Conf._allconfig() both use a mutable default
+argument (extra_env={}) and mutate extra_env in place:
 
-Update the translation through commit a0062a099c40
-("docs: cve: Describe how security fixes reach users")
+- Conf._allconfig() writes extra_env['KCONFIG_ALLCONFIG'] when
+  all_config is set. After any call to allyesconfig(), allmodconfig(),
+  allnoconfig(), or alldefconfig() with all_config, subsequent calls
+  with all_config=None in the same pytest session inherit the stale
+  KCONFIG_ALLCONFIG entry from the shared default dictionary.
+- Conf._run_conf() writes extra_env['srctree'], mutating both its
+  default dictionary and caller-owned dictionaries passed via
+  extra_env (such as warn_changed_input in
+  scripts/kconfig/tests/warn_changed_input/__init__.py).
 
-The initial Chinese translation draft of the added section was generated
-with an AI coding assistant (Antigravity) and checked against the
-English source. Verified with tools/docs/checktransupdate.py (0 commits
-behind), scripts/checkpatch.pl --strict, and in a Linux container
-(Sphinx 9.0.4) with "make htmldocs" using both
-SPHINXDIRS="process translations/zh_CN" (0 RST syntax warnings) and a
-root Documentation/ build scoped via include_patterns (0 warnings on
-cve.rst; verified both :ref: links resolve to process/security-bugs.html
-in rendered HTML). An unfiltered full-tree "make htmldocs" build was not
-run.
+Default extra_env to None in both methods. In _run_conf(), merge
+extra_env into the local env dictionary and set env['srctree'] there
+instead of mutating extra_env. In _allconfig(), build a fresh local
+dictionary copy before inserting KCONFIG_ALLCONFIG.
 
+Found with ruff (B006) and prepared with AI coding assistant help.
+Verified with ruff (B006,F,E,W), scripts/checkpatch.pl --strict, and in
+a Linux container with "make testconfig" (35 passed) plus an end-to-end
+regression check against the compiled scripts/kconfig/conf binary
+confirming no KCONFIG_ALLCONFIG leak across calls and no mutation of
+caller-owned extra_env dictionaries.
+
+Fixes: 022a4bf6b59d ("kconfig: tests: add framework for Kconfig unit testing")
+Fixes: c9aa7d862144 ("kconfig: tests: support KCONFIG_SEED for the randconfig runner")
 Signed-off-by: Pavee Zheng <pavee.zheng@gmail.com>
 ---
- Documentation/translations/zh_CN/process/cve.rst | 24 ++++++++++++++++++++++++
- 1 file changed, 24 insertions(+)
+ scripts/kconfig/tests/conftest.py | 16 ++++++++++------
+ 1 file changed, 10 insertions(+), 6 deletions(-)
 
-diff --git a/Documentation/translations/zh_CN/process/cve.rst b/Documentation/translations/zh_CN/process/cve.rst
-index e39b796efcec..82486a2812d8 100644
---- a/Documentation/translations/zh_CN/process/cve.rst
-+++ b/Documentation/translations/zh_CN/process/cve.rst
-@@ -87,3 +87,27 @@ Linux用户都应该意识到，大量分配的CVEs与他们的系统无关。
- 说，整体问题的解决方案并不是在单个更改中找到的，而是在彼此之上的许多修复的总
- 和。理想情况下，CVE将被分配给所有问题的所有修复，但有时我们将无法注意到一些
- 修复，因此某些修复可能在没有CVE的情况下被采取。
+diff --git a/scripts/kconfig/tests/conftest.py b/scripts/kconfig/tests/conftest.py
+index d22c080a4e40..38e6ab2c264a 100644
+--- a/scripts/kconfig/tests/conftest.py
++++ b/scripts/kconfig/tests/conftest.py
+@@ -37,7 +37,7 @@ class Conf:
+ 
+     # runners
+     def _run_conf(self, mode, dot_config=None, out_file='.config',
+-                  interactive=False, in_keys=None, extra_env={},
++                  interactive=False, in_keys=None, extra_env=None,
+                   silent=False):
+         """Run text-based Kconfig executable and save the result.
+ 
+@@ -54,9 +54,6 @@ class Conf:
+             command.append('-s')
+         command += [mode, 'Kconfig']
+ 
+-        # Override 'srctree' environment to make the test as the top directory
+-        extra_env['srctree'] = self._test_dir
+-
+         # Clear all KCONFIG_* environment variables
+         env = {
+             varname: os.environ[varname]
+@@ -64,6 +61,12 @@ class Conf:
+             if not varname.startswith("KCONFIG_")
+         }
+ 
++        if extra_env:
++            env.update(extra_env)
 +
-+获取安全修复
-+============
++        # Override 'srctree' environment to make the test as the top directory
++        env['srctree'] = self._test_dir
 +
-+安全问题的修复与所有其他修复一样，都是通过 https://kernel.org/releases.html
-+列出的稳定版和长期维护版内核版本送达用户的。这些版本发布频繁，且每个版本都由
-+众多社区成员作为一个整体进行测试。CVE 分配团队会在 linux-cve-announce 邮件
-+列表上公布这些修复，并且仅在修复进入稳定内核树之后才会公布，因此在对应的 CVE
-+公布时修复已经可用，没有任何供应商会比其他人更早得知某个 CVE（极少数
-+:ref:`受限披露的缺陷
-+<process/security-bugs:Disclosure and embargoed information>` 的情况除外，
-+其中不包括 :ref:`AI 发现的缺陷
-+<process/security-bugs:What qualifies as a security bug>`）。所有这些都面向
-+所有人免费提供。
-+
-+应对 CVE 的最佳方式，也是获取修复的最快途径，就是运行这些内核版本之一并持续
-+保持更新。不再受上述列表支持的内核版本，只有在有人向后移植修复后才能获得修
-+复，而这项工作是在内核社区之外完成的。
-+
-+如果您的内核来自某个 Linux 发行版或其他供应商，将修复合入该内核是该供应商的
-+责任。内核开发者和稳定版维护者负责发布修复，但不会将其集成到各个供应商的内核
-+中。如果修复送达您的时间晚于您的需求，请向您的供应商提出，尤其是如果您为其支
-+持服务支付了费用，因为保持内核最新且安全正是该支持服务应提供的一部分。如果您
-+的供应商跟不上更新节奏，有些发行版会紧跟稳定版发布并及时提供修复，且同样免费。
+         # Run Kconfig in a temporary directory.
+         # This directory is automatically removed when done.
+         with tempfile.TemporaryDirectory() as temp_dir:
+@@ -78,7 +81,7 @@ class Conf:
+                                   stdout=subprocess.PIPE,
+                                   stderr=subprocess.PIPE,
+                                   cwd=temp_dir,
+-                                  env=dict(env, **extra_env))
++                                  env=env)
+ 
+             # If input key sequence is given, feed it to stdin.
+             if in_keys:
+@@ -176,7 +179,8 @@ class Conf:
+         defconfig_path = os.path.join(self._test_dir, defconfig)
+         return self._run_conf('--defconfig={}'.format(defconfig_path))
+ 
+-    def _allconfig(self, mode, all_config, extra_env={}):
++    def _allconfig(self, mode, all_config, extra_env=None):
++        extra_env = dict(extra_env) if extra_env else {}
+         if all_config:
+             all_config_path = os.path.join(self._test_dir, all_config)
+             extra_env['KCONFIG_ALLCONFIG'] = all_config_path
 
 ---
 base-commit: 799dd936553182df5770dde7f38d94c8337df75a
-change-id: 20261203-patch-zh-cn-cve-sync-02e0f0e0b0b6
+change-id: 20261203-patch-kconfig-tests-extra-env-02d8f573c5b0
 
 Best regards,
 --  
