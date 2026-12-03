@@ -1,69 +1,103 @@
-From: Cunhao Lu <1579567540@qq.com>
-Date: Thu, 03 Dec 2026 13:20:42 +0800
-Subject: [PATCH v2] dt-bindings: serial: snps-dw-apb-uart: Add RK3572
+From: Arun Iyengar <aiyengar1990@gmail.com>
+Subject: [PATCH v2 0/4] media: verisilicon: Check the CAPTURE buffer size
+ when a decode job starts
+Date: Thu, 03 Dec 2026 05:34:58 +0000
+Message-Id: <20261203-hantro-dec-size-check-v2-0-94b63c6251a4@gmail.com>
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261203-add-board-ok3572-c-serial-v2-1-4e5205e92e43@qq.com>
-X-B4-Tracking: v=1; b=H4sIACn8EGsC/22Nyw6CMBBFf8V07ZiZNiBx5X8YFn0MUh9UWiQaw
- r9LYevyJPeeM4nE0XMSp90kIo8++dAtIPc7YVvdXRm8W1hIlCVJVKCdAxN0dBDuqjhKsJAV+gG
- VUdSgIyZViuX/itz4z+q+1Bunt7mxHbIwL1qfhhC/a3ykvNs6KOW/zkiAgAYbVxVaEfO57w82P
- EU9z/MP6l9w48oAAAA=
-X-Change-ID: 20261203-add-board-ok3572-c-serial-8b31f0d1e136
-To: Greg Kroah-Hartman <gregkh@linuxfoundation.org>, 
- Jiri Slaby <jirislaby@kernel.org>, Rob Herring <robh@kernel.org>, 
- Krzysztof Kozlowski <krzk+dt@kernel.org>, 
- Conor Dooley <conor+dt@kernel.org>, Heiko Stuebner <heiko@sntech.de>
-Cc: linux-kernel@vger.kernel.org, linux-serial@vger.kernel.org, 
- devicetree@vger.kernel.org, linux-arm-kernel@lists.infradead.org, 
- linux-rockchip@lists.infradead.org, Cunhao Lu <1579567540@qq.com>
+X-B4-Tracking: v=1; b=H4sIAAAAAAAC/4WPQQ6CMBBFr0K6dgzTSCWuvIdhAWUKo0K1LUQl3
+ N0C7l2+yf//ZSbhyTF5cUom4Whkz7aPIHeJ0G3ZNwRcRxYylQoRJcRjcBZq0uD5Q6Bb0jcweXm
+ oZH6UKlMidh+ODL/W3UuxsR+qK+mwjC2Jln2w7r2KR1xy/xwjAgJlBjFPKyUzc266ku97bTtRz
+ JvE0XOIP4SfeZ6/+71bWeEAAAA=
+X-Change-ID: 20261112-hantro-dec-size-check-f8a4b2872656
+To: Nicolas Dufresne <nicolas.dufresne@collabora.com>, 
+ Benjamin Gaignard <benjamin.gaignard@collabora.com>, 
+ Philipp Zabel <p.zabel@pengutronix.de>, 
+ Mauro Carvalho Chehab <mchehab@kernel.org>, 
+ Hans Verkuil <hverkuil@kernel.org>, 
+ Andrzej Pietrasiewicz <andrzej.p@collabora.com>
+Cc: Sascha Hauer <s.hauer@pengutronix.de>, 
+ Tharit Tangkijwanichakul <tharitt97@gmail.com>, linux-media@vger.kernel.org, 
+ linux-rockchip@lists.infradead.org, linux-kernel@vger.kernel.org, 
+ Arun Iyengar <aiyengar1990@gmail.com>, stable@vger.kernel.org
 X-Mailer: b4 0.15.2
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1796275341; l=1440;
- i=1579567540@qq.com; s=20261015; h=from:subject:message-id;
- bh=qAARlx264eMG+GLqpq+OxuW42qg7i8K1mcTKXIAKYY0=;
- b=Z1uSgmSAjeq6eMg0OuA747mpZekf/rSY+ARHSUUTaxNVLzgF6gg0n4l6WOdZXes3codTmPNBV
- hw+LlL7w6nPB6fzJqMUaO+ne2KMvYl7jkyv6LflFKjPYdWd4QpB9wy4
-X-Developer-Key: i=1579567540@qq.com; a=ed25519;
- pk=sUTWrzlIwT4C7ctjNfVZAzzg0G7QUn2XxRGpYsw4RtM=
-X-Endpoint-Received: by B4 Relay for 1579567540@qq.com/20261015 with auth_id=1177
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1796276100; l=3386;
+ i=aiyengar1990@gmail.com; s=20261110; h=from:subject:message-id;
+ bh=veC4qO1VOswTNm3OAs2QhX7EItMLs1n/Cgxw8LxVfCU=;
+ b=YZZ9+CaLfZJdoPIlC3PlxQLLL61e+KsFL+5UTYXtXyCiNr/xNusuU+UTF44ZIkXegS5YArqtv
+ JUy2h5QwdH/AIEaM3KG4VKlWipJlFKsWLSWamY2eXjT7UcWDGUXZPsv
+X-Developer-Key: i=aiyengar1990@gmail.com; a=ed25519;
+ pk=zXpRgUTrhaFe6jLyPqbBy3ccfkj04w0g2690Wv3mg+0=
+X-Endpoint-Received: by B4 Relay for aiyengar1990@gmail.com/20261110 with auth_id=1480
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-Add the RK3572 UART compatible using the Synopsys fallback.
+The CAPTURE format of a Hantro decoder can grow while CAPTURE buffers
+are queued. Patch 1 refuses a job whose CAPTURE buffer is now too small,
+patch 2 a reference that is. Patch 3 makes the G1 VP8 missing-reference
+fallback use the decoder buffer, and patch 4 fails a job whose decoder
+buffer could not be allocated instead of programming address 0.
 
-Signed-off-by: Cunhao Lu <1579567540@qq.com>
-Acked-by: Rob Herring (Arm) <robh@kernel.org>
----
-This is one of the subsystem submissions for RK3572 support.
+AV1 reads the primary reference's segmentation map at the current
+format's offset; "media: verisilicon: av1: Fix two reference reads"
+fixes that [1]. HEVC (G2) references are not checked: I have no G2
+hardware.
 
-This patch documents the RK3572 UART compatible. The controller uses
-the existing snps,dw-apb-uart fallback in Devicetree.
+device_run() does not hold the queue lock, so S_FMT can still change the
+format after the check.
+
+Tested on an Orange Pi 5 (RK3588S) with the series ported to a 7.3-based
+tree, where patches 1 and 4 check in device_run() as that tree lacks
+Sascha's ->run() rework. A picture decoded into a 640x368 buffer, the
+format grown to 1920x1088, then a request naming it as reference: H.264,
+VP8 and MPEG-2 refuse the reference and complete the request, H.264 and
+VP8 with no IOMMU fault. The zero-filled MPEG-2 test stream also hangs
+VPU121 (buffer empty) in its first request, which has no reference and
+does not reach the code patch 2 changes. A forced decoder buffer
+allocation failure fails the job. fluster H.264, VP8 and AV1 results are
+unchanged. Patch 3 is untested: no RK3588 path uses the G1 post-
+processor.
+
+[1] https://lore.kernel.org/r/20261119-b4-vpu981-av1-refs-v2-0-7c270158b20e@gmail.com
+
+Developed with Claude (Anthropic), which wrote the code and the commit
+messages. I reviewed every change.
+
+Signed-off-by: Arun Iyengar <aiyengar1990@gmail.com>
 ---
 Changes in v2:
-- Split the original RK3572 support series by subsystem.
-- Link to v1:
-  https://patch.msgid.link/20261022-add-board-ok3572-c-v1-0-0b0fd85a31ee@qq.com
----
- Documentation/devicetree/bindings/serial/snps-dw-apb-uart.yaml | 1 +
- 1 file changed, 1 insertion(+)
-
-diff --git a/Documentation/devicetree/bindings/serial/snps-dw-apb-uart.yaml b/Documentation/devicetree/bindings/serial/snps-dw-apb-uart.yaml
-index e2ca126d58ba..777abf72bcd0 100644
---- a/Documentation/devicetree/bindings/serial/snps-dw-apb-uart.yaml
-+++ b/Documentation/devicetree/bindings/serial/snps-dw-apb-uart.yaml
-@@ -79,6 +79,7 @@ properties:
-               - rockchip,rk3528-uart
-               - rockchip,rk3562-uart
-               - rockchip,rk3568-uart
-+              - rockchip,rk3572-uart
-               - rockchip,rk3576-uart
-               - rockchip,rk3588-uart
-               - rockchip,rv1103b-uart
+- New patch 2: refuse references smaller than the CAPTURE format
+  (Sashiko).
+- Check in hantro_start_prepare_run() and use the ->run() error paths
+  of Sascha Hauer's series, now in media next.
+- New patch 3: G1 VP8 missing references use the decoder buffer.
+- New patch 4: fail the job when the decoder buffer can't be allocated.
+- Shorter commit message and notes.
+- Link to v1: https://patch.msgid.link/20261112-hantro-dec-size-check-v1-1-e5f1180b625f@gmail.com
 
 ---
-base-commit: fe6ff8d5d675c01793b9f051d16055dd4aa75244
-change-id: 20261203-add-board-ok3572-c-serial-8b31f0d1e136
+Arun Iyengar (4):
+      media: verisilicon: Check the CAPTURE buffer size when a decode job starts
+      media: verisilicon: Don't use a reference smaller than the CAPTURE format
+      media: verisilicon: g1: vp8: Use the decoder buffer for missing references
+      media: verisilicon: Fail the job if the decoder buffer can't be allocated
+
+ drivers/media/platform/verisilicon/hantro_drv.c    | 35 ++++++++++++++++++++--
+ .../platform/verisilicon/hantro_g1_mpeg2_dec.c     |  7 ++++-
+ .../media/platform/verisilicon/hantro_g1_vp8_dec.c | 13 +++++---
+ .../media/platform/verisilicon/hantro_g2_vp9_dec.c |  5 +++-
+ drivers/media/platform/verisilicon/hantro_h264.c   |  5 +++-
+ drivers/media/platform/verisilicon/hantro_hevc.c   |  4 ++-
+ drivers/media/platform/verisilicon/hantro_hw.h     |  2 +-
+ .../verisilicon/rockchip_vpu2_hw_mpeg2_dec.c       |  7 ++++-
+ .../verisilicon/rockchip_vpu2_hw_vp8_dec.c         |  7 ++++-
+ .../verisilicon/rockchip_vpu981_hw_av1_dec.c       |  4 ++-
+ 10 files changed, 75 insertions(+), 14 deletions(-)
+---
+base-commit: d99d0a5a82f54a169b45b81a5da8a0985008a205
+change-id: 20261112-hantro-dec-size-check-f8a4b2872656
 
 Best regards,
 --  
-Cunhao Lu <1579567540@qq.com>
+Arun Iyengar <aiyengar1990@gmail.com>
 
