@@ -1,311 +1,159 @@
-From: Vincent Choiniere <choiniere.vincent@hydroquebec.com>
-Date: Thu, 03 Dec 2026 16:54:11 -0500
-Subject: [PATCH net v5] ice: fix Tx hang dump using stale tx_buf[0].skb
+From: Zijie Zhao <zzjas98@gmail.com>
+Date: Thu, 03 Dec 2026 16:41:27 -0600
+Subject: [PATCH v2] libnvdimm/security: Reject malformed security commands
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261203-ice-tx-hang-dump-v5-v5-1-4a8c5e9257fa@hydroquebec.com>
-X-B4-Tracking: v=1; b=H4sIAAAAAAAC/yWMwQ6DIBBEf8XsuZsoCof+StMDLGvdJqUG0JAY/
- 71gj/Nm5h2QOAonuHcHRN4lyTfUoG8d0GLDi1F8zaB6ZQbVjyjEmAu2Dv32WXHXaIiU02biYfZ
- Qn2vkWcplfUDgDM8/TJt7M+XmazNnE6OLNtDSUC6XtPrcBOf5A8crUBmbAAAA
-X-Change-ID: 20261203-ice-tx-hang-dump-v5-6cc2b564e1fd
-To: Tony Nguyen <anthony.l.nguyen@intel.com>, 
- Przemek Kitszel <przemyslaw.kitszel@intel.com>, 
- Andrew Lunn <andrew+netdev@lunn.ch>, 
- "David S. Miller" <davem@davemloft.net>, Eric Dumazet <edumazet@kernel.org>, 
- Jakub Kicinski <kuba@kernel.org>, Paolo Abeni <pabeni@redhat.com>
-Cc: intel-wired-lan@lists.osuosl.org, netdev@vger.kernel.org, 
- Simon Horman <horms@kernel.org>, Matt Fleming <mfleming@cloudflare.com>, 
- Aleksandr Loktionov <aleksandr.loktionov@intel.com>, stable@vger.kernel.org, 
- Vincent Choiniere <choiniere.vincent@hydroquebec.com>
+Message-Id: <20261203-b4-l936-v2-v2-1-75186c6af4aa@gmail.com>
+X-B4-Tracking: v=1; b=H4sIABbwEWsC/6tWKk4tykwtVrJSqFYqSi3LLM7MzwNyjHQUlJIzE
+ vPSU3UzU4B8JSMDIzNDIwNj3SQT3RxLYzPdMiNdA4skozQjgzSzZAsTJaCGgqLUtMwKsGHRsRB
+ +cWlSVmpyCcgEpdpaAGebTYRuAAAA
+X-Change-ID: 20261203-b4-l936-v2-08b2f20f6c84
+To: Dan Williams <djbw@kernel.org>, Vishal Verma <vishal.l.verma@intel.com>, 
+ Dave Jiang <dave.jiang@intel.com>, 
+ Alison Schofield <alison.schofield@intel.com>
+Cc: Ira Weiny <iweiny@kernel.org>, nvdimm@lists.linux.dev, 
+ linux-kernel@vger.kernel.org, Zijie Zhao <zzjas98@gmail.com>
 X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1796334851; l=11209;
- i=choiniere.vincent@hydroquebec.com; s=20261016; h=from:subject:message-id;
- bh=3qHV2vvySZYdiWMGGCNRWFV5Ie8OOgTpGyC1MW2wVc0=;
- b=KQSVsilxAaE0tx1vdYWIEyAQ6+nNXCbt5tCaqBi+mRzYDHEOkq6wwQk07kTtZAPJ/mBPIPjQq
- Dn9vULQzMfoBAaFK4OZYgppcM71e6dp40d03fzsJJr3Dfo+OFFw25PF
-X-Developer-Key: i=choiniere.vincent@hydroquebec.com; a=ed25519;
- pk=MctQE067DucsZOaNqb+sjY7aQ+urhztuURanagEW3+8=
-X-Endpoint-Received: by B4 Relay for choiniere.vincent@hydroquebec.com/20261016 with auth_id=1210
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1796337686; l=4890;
+ i=zzjas98@gmail.com; s=20261126; h=from:subject:message-id;
+ bh=CoMVC1UWG49AmAUDHD/+Rrn3ZuiQcD0i8dKtL/0M9NU=;
+ b=v1Y/zEmkss0lN0fXWevvakZovz6pHg/ejKkiySO9TqfclMFvMGaMX9FrTYvH8/fbbbobRfLYZ
+ taf0TXxjSRwACiVFDIZ5Ip1RmAHgftIYS3efgBZNhNFs0vTGL69VYtX
+X-Developer-Key: i=zzjas98@gmail.com; a=ed25519;
+ pk=JH1SXIjc6vLfCjl6NzH9q8FTNJnOj4FyHWYhz1uELOE=
+X-Endpoint-Received: by B4 Relay for zzjas98@gmail.com/20261126 with auth_id=1645
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-ice_tx_hang_reporter_dump() always reads tx_ring->tx_buf[0].skb,
-regardless of next_to_clean. The Tx cleanup path frees the skb and
-marks the buffer empty without clearing the skb pointer, so slot 0 can
-hold a stale pointer. A NULL check alone does not cover this, and
-devlink_fmsg_dump_skb() can fault on the freed skb.
+nvdimm_security_store() parses writes to nmemX/security with sscanf()
+and only checks that a command word was found, so it accepts malformed
+commands:
 
-Using tx_buf[next_to_clean] alone does not fix the lifetime issues.
-The dump runs from the service task without synchronization with Tx
-cleanup or ring replacement:
+ - A missing key id ("disable", "update <id>") leaves its buffer
+   unwritten, and kstrtouint() parses uninitialized stack.
+ - A key id longer than 10 characters is split in two, so
+   "update 12345678901" is read as an update from key 1234567890 to
+   key 1.
+ - Extra fields are ignored, so "disable <id> 0" disables security.
 
-- ice_clean_tx_irq() can free the skb at next_to_clean while the
-  report is being prepared. It calls napi_consume_skb() before
-  marking the buffer empty.
-- The ring saved by ice_tx_timeout() can be replaced or freed before
-  the service task runs. ethtool -G replaces the ring contents and
-  frees tx_buf and desc, while ethtool -L can free whole rings.
+ndctl always writes complete commands; only a root process writing the
+attribute directly can send these.
 
-Record the queue index, next_to_clean and next_to_use at timeout time.
-Before reporting, take RTNL and check that the timeout was on the PF
-VSI, that the VSI is up and that the timed-out queue still maps to the
-saved ring. A freed ring can be reused for another queue, so a pointer
-match alone is not enough. Copy the descriptors and IRQ name while the
-ring storage is protected against replacement. If the check fails or
-the copy cannot be made, report only the values recorded at timeout
-time.
+With CONFIG_INIT_STACK_ALL_ZERO, the default where the compiler
+supports it, the missing key id buffer is zeroed and the write fails
+with -EINVAL. Without it, stale stack bytes that happen to form a
+number would be used as the key id (inferred from the code, not
+observed).
 
-As before this patch, a successful snapshot shows the ring when the
-report is generated. A reset of the same queue after the timeout, for
-example by ethtool -G or an MTU change, is not detected.
+Observed with nfit_test under QEMU: "disable <id> 0" and "freeze 0"
+succeed and change the DIMM's security state, "update 12345678901"
+fails with -ENOKEY rather than -EINVAL, and on a KMSAN build each
+missing key id write reports "BUG: KMSAN: uninit-value in kstrtoull".
 
-Tx cleanup can still run while the ring state is copied, so do not
-dereference the skb. Retain only its pointer value in the dump and
-remove the skb contents.
+Split the input with argv_split(), require exactly the number of fields
+the command takes, and parse each key id from its whole field.
 
-Release RTNL before calling devlink_health_report(), which takes the
-devlink instance lock. Build the dump from the copied data and free
-the descriptor copy after reporting.
+The missing key id case was found by an AI-powered code analysis tool
+that is still in development.
 
-This leaves devlink_fmsg_dump_skb() without users; its removal is left
-to a net-next follow-up.
-
-Observed on an E810 PF passed through to a KVM guest with Ubuntu
-kernel 7.0.0-14 (PREEMPT_RT and a local scheduler patch): a delayed
-queue IRQ led to a Tx timeout and a page fault in
-devlink_fmsg_dump_skb():
-
- BUG: unable to handle page fault for address: 0000000004cd0c11
- Workqueue: ice ice_service_task [ice]
- RIP: devlink_fmsg_dump_skb+0x2d8/0x5d0
- Call Trace:
-  ice_tx_hang_reporter_dump+0x1ce/0x210 [ice]
-  devlink_health_do_dump+0xcc/0x190
-  devlink_health_report+0x1d7/0x260
-  ice_report_tx_hang+0x7d/0xa0 [ice]
-
-Fixes: 2a82874a3b7b ("ice: add Tx hang devlink health reporter")
-Link: https://lore.kernel.org/all/20260327072332.130320-1-aleksandr.loktionov@intel.com/
-Cc: stable@vger.kernel.org
-Reviewed-by: Przemek Kitszel <przemyslaw.kitszel@intel.com>
-Reviewed-by: Simon Horman <horms@kernel.org>
-Acked-by: Tony Nguyen <anthony.l.nguyen@intel.com>
-Tested-by: Matt Fleming <mfleming@cloudflare.com>
-Signed-off-by: Vincent Choiniere <choiniere.vincent@hydroquebec.com>
+Fixes: 03b65b22ada8 ("acpi/nfit, libnvdimm: Add disable passphrase support to Intel nvdimm.")
+Signed-off-by: Zijie Zhao <zzjas98@gmail.com>
 ---
-Tony, as requested in the v4 thread, this is sent directly to netdev.
-Simon's suggestion is taken: return early when next_to_clean is out of
-range, before the descriptor copy is allocated.
+Changes in v2:
+- Parse with argv_split() and require an exact field count. This also
+  rejects an overlong key id that sscanf() split in two, and trailing
+  extra fields (Alison).
+- Rewrite the changelog: configuration context, what was observed at
+  runtime and what is inferred, which tool found it (Alison).
+- Add an ndctl regression test, sent separately as "[ndctl PATCH]
+  test/security.sh: Test that malformed security commands are
+  rejected".
+- v1: https://lore.kernel.org/all/20261201-kbug-l936-v1-1-a2e78263625c@gmail.com/
 
-Testing: checkpatch --strict clean; ice builds W=1 C=2 without warnings.
-Also tested on an E810 PF passed through to a KVM guest, on a net kernel
-(7.4.0-rc4, KASAN and lockdep enabled, threaded IRQs) with delays
-injected before the snapshot and before the dump. A Tx timeout was
-forced and ethtool -G was run during each delay: the dump was produced
-with no KASAN, lockdep or BUG report. Not covered: PREEMPT_RT and the
-ethtool -L case.
+Testing (x86_64, QEMU/KVM, nfit_test and cxl_test built from this tree,
+ndctl v85 plus the new test):
+- nfit-security.sh and cxl-security.sh with the new malformed-command
+  case: both fail without this patch (at "update 12345678901": ENOKEY
+  instead of EINVAL) and pass with it.
+- Whole ndctl "ndctl" suite (54 tests): 40 pass, 4 fail, 10 skip with
+  this patch; without it the same, except nfit-security.sh and
+  cxl-security.sh fail. The 4 failures (cxl-translate, daxctl-famfs, dm,
+  firmware-update) and the skips (mostly DAX tests, with CONFIG_DAX=y
+  here) are the same with and without the patch.
+- KMSAN build (clang): the four uninit-value reports above are gone
+  with this patch.
 
-Changes in v5:
-- Return early when ntc >= tx_ring->count, before kvmalloc(); drop the
-  else/kvfree (suggested by Simon Horman).
-- Rebase on net (90ae4042bd9).
-- Collect Acked-by from Tony and Tested-by from Matt Fleming.
-- Link to v4: https://lore.kernel.org/netdev/20261112-ice-tx-hang-dump-v4-1-9125f687669b@hydroquebec.com/
+The fix, this changelog and the ndctl test were written with the help
+of an AI coding assistant (Claude Opus 5.5). I have reviewed all of it.
 ---
- drivers/net/ethernet/intel/ice/devlink/health.c | 114 +++++++++++++++++++++---
- drivers/net/ethernet/intel/ice/devlink/health.h |   6 ++
- 2 files changed, 106 insertions(+), 14 deletions(-)
+ drivers/nvdimm/security.c | 39 +++++++++++++++++++--------------------
+ 1 file changed, 19 insertions(+), 20 deletions(-)
 
-diff --git a/drivers/net/ethernet/intel/ice/devlink/health.c b/drivers/net/ethernet/intel/ice/devlink/health.c
-index 8e9a8a8178d..74c83ecf1ce 100644
---- a/drivers/net/ethernet/intel/ice/devlink/health.c
-+++ b/drivers/net/ethernet/intel/ice/devlink/health.c
-@@ -382,7 +382,13 @@ struct ice_tx_hang_event {
- 	u16 queue;
- 	u16 next_to_clean;
- 	u16 next_to_use;
--	struct ice_tx_ring *tx_ring;
-+	/* the fields below are only valid if @desc is set */
-+	char irq_name[ICE_INT_NAME_STR_LEN];
-+	void *desc_ptr;
-+	dma_addr_t dma;
-+	void *desc;
-+	u32 desc_size;
-+	void *skb_ptr;	/* pointer value only, never dereferenced */
- };
+diff --git a/drivers/nvdimm/security.c b/drivers/nvdimm/security.c
+index e41f6951ca0f..07f9026a8371 100644
+--- a/drivers/nvdimm/security.c
++++ b/drivers/nvdimm/security.c
+@@ -511,35 +511,34 @@ static struct {
+ } ops[] = { OPS };
+ #undef C
  
- static int ice_tx_hang_reporter_dump(struct devlink_health_reporter *reporter,
-@@ -390,12 +396,10 @@ static int ice_tx_hang_reporter_dump(struct devlink_health_reporter *reporter,
- 				     struct netlink_ext_ack *extack)
+-#define SEC_CMD_SIZE 32
+-#define KEY_ID_SIZE 10
+-
+ ssize_t nvdimm_security_store(struct device *dev, const char *buf, size_t len)
  {
- 	struct ice_tx_hang_event *event = priv_ctx;
--	struct sk_buff *skb;
+ 	struct nvdimm *nvdimm = to_nvdimm(dev);
+-	ssize_t rc;
+-	char cmd[SEC_CMD_SIZE+1], keystr[KEY_ID_SIZE+1],
+-		nkeystr[KEY_ID_SIZE+1];
+ 	unsigned int key, newkey;
+-	int i;
++	ssize_t rc;
++	int argc, i;
  
- 	if (!event)
- 		return 0;
- 
--	skb = event->tx_ring->tx_buf->skb;
- 	devlink_fmsg_obj_nest_start(fmsg);
- 	ICE_DEVLINK_FMSG_PUT_FIELD(fmsg, event, head);
- 	ICE_DEVLINK_FMSG_PUT_FIELD(fmsg, event, intr);
-@@ -403,13 +407,14 @@ static int ice_tx_hang_reporter_dump(struct devlink_health_reporter *reporter,
- 	ICE_DEVLINK_FMSG_PUT_FIELD(fmsg, event, queue);
- 	ICE_DEVLINK_FMSG_PUT_FIELD(fmsg, event, next_to_clean);
- 	ICE_DEVLINK_FMSG_PUT_FIELD(fmsg, event, next_to_use);
--	devlink_fmsg_put(fmsg, "irq-mapping", event->tx_ring->q_vector->name);
--	ice_fmsg_put_ptr(fmsg, "desc-ptr", event->tx_ring->desc);
--	ice_fmsg_put_ptr(fmsg, "dma-ptr", (void *)(long)event->tx_ring->dma);
--	ice_fmsg_put_ptr(fmsg, "skb-ptr", skb);
--	devlink_fmsg_binary_pair_put(fmsg, "desc", event->tx_ring->desc,
--				     event->tx_ring->count * sizeof(struct ice_tx_desc));
--	devlink_fmsg_dump_skb(fmsg, skb);
-+	if (event->desc) {
-+		devlink_fmsg_put(fmsg, "irq-mapping", event->irq_name);
-+		ice_fmsg_put_ptr(fmsg, "desc-ptr", event->desc_ptr);
-+		ice_fmsg_put_ptr(fmsg, "dma-ptr", (void *)(long)event->dma);
-+		ice_fmsg_put_ptr(fmsg, "skb-ptr", event->skb_ptr);
-+		devlink_fmsg_binary_pair_put(fmsg, "desc", event->desc,
-+					     event->desc_size);
+-	rc = sscanf(buf, "%"__stringify(SEC_CMD_SIZE)"s"
+-			" %"__stringify(KEY_ID_SIZE)"s"
+-			" %"__stringify(KEY_ID_SIZE)"s",
+-			cmd, keystr, nkeystr);
+-	if (rc < 1)
++	char **argv __free(argv_free) = argv_split(GFP_KERNEL, buf, &argc);
++	if (!argv)
++		return -ENOMEM;
++	if (argc < 1)
+ 		return -EINVAL;
+ 	for (i = 0; i < ARRAY_SIZE(ops); i++)
+-		if (sysfs_streq(cmd, ops[i].name))
++		if (strcmp(argv[0], ops[i].name) == 0)
+ 			break;
+-	if (i >= ARRAY_SIZE(ops))
++	/* The command word must be followed by exactly the key ids it takes. */
++	if (i >= ARRAY_SIZE(ops) || argc != ops[i].args)
+ 		return -EINVAL;
+-	if (ops[i].args > 1)
+-		rc = kstrtouint(keystr, 0, &key);
+-	if (rc >= 0 && ops[i].args > 2)
+-		rc = kstrtouint(nkeystr, 0, &newkey);
+-	if (rc < 0)
+-		return rc;
++	if (ops[i].args > 1) {
++		rc = kstrtouint(argv[1], 0, &key);
++		if (rc)
++			return rc;
 +	}
- 	devlink_fmsg_obj_nest_end(fmsg);
++	if (ops[i].args > 2) {
++		rc = kstrtouint(argv[2], 0, &newkey);
++		if (rc)
++			return rc;
++	}
  
- 	return 0;
-@@ -424,6 +429,76 @@ void ice_prep_tx_hang_report(struct ice_pf *pf, struct ice_tx_ring *tx_ring,
- 	buf->vsi_num = vsi_num;
- 	buf->head = head;
- 	buf->intr = intr;
-+	buf->queue = tx_ring->q_index;
-+	buf->next_to_clean = tx_ring->next_to_clean;
-+	buf->next_to_use = tx_ring->next_to_use;
-+}
-+
-+/**
-+ * ice_tx_hang_snapshot - copy the timed-out queue's ring at report time
-+ * @pf: PF on which the Tx hang was detected
-+ * @tx_ring: ring saved by ice_tx_timeout(), possibly stale
-+ * @ev: event to fill in
-+ *
-+ * The saved ring may have been freed or replaced since the timeout (e.g. by
-+ * ethtool -G or -L), and a freed ring may be reused for another queue. Use it
-+ * only if the timeout was on the PF VSI, that VSI is up and the timed-out
-+ * queue still maps to it. Those paths, and the reset paths, replace or free
-+ * the rings under RTNL or from the service task itself, so with RTNL held the
-+ * accesses below are to live memory for them. The ring may still have been
-+ * reset in place since the timeout (e.g. by ethtool -G or an MTU change); as
-+ * before, its state is read when the report is generated. Driver removal and
-+ * devlink reload tear the VSIs down before the service task is stopped and are
-+ * not covered here. ice_clean_tx_irq() may still run and free the skb at
-+ * next_to_clean at any time, so only the pointer value is recorded and the skb
-+ * itself is never dereferenced.
-+ */
-+static void ice_tx_hang_snapshot(struct ice_pf *pf, struct ice_tx_ring *tx_ring,
-+				 struct ice_tx_hang_event *ev)
-+{
-+	struct ice_vsi *vsi = ice_get_main_vsi(pf);
-+	struct ice_q_vector *q_vector;
-+	struct ice_tx_buf *tx_buf;
-+	u16 ntc, ntu;
-+	void *desc;
-+	u32 size;
-+
-+	ASSERT_RTNL();
-+
-+	if (!tx_ring || !vsi || !vsi->tx_rings ||
-+	    test_bit(ICE_VSI_DOWN, vsi->state))
-+		return;
-+
-+	if (ev->vsi_num != vsi->vsi_num || ev->queue >= vsi->num_txq ||
-+	    vsi->tx_rings[ev->queue] != tx_ring)
-+		return;
-+
-+	q_vector = tx_ring->q_vector;
-+	if (!q_vector || !tx_ring->desc || !tx_ring->tx_buf || !tx_ring->count)
-+		return;
-+
-+	ntc = READ_ONCE(tx_ring->next_to_clean);
-+	ntu = READ_ONCE(tx_ring->next_to_use);
-+	if (ntc >= tx_ring->count)
-+		return;
-+
-+	size = tx_ring->count * sizeof(struct ice_tx_desc);
-+	desc = kvmalloc(size, GFP_KERNEL);
-+	if (!desc)
-+		return;
-+
-+	tx_buf = &tx_ring->tx_buf[ntc];
-+	if (tx_buf->type == ICE_TX_BUF_SKB)
-+		ev->skb_ptr = READ_ONCE(tx_buf->skb);
-+
-+	memcpy(desc, tx_ring->desc, size);
-+	ev->next_to_clean = ntc;
-+	ev->next_to_use = ntu;
-+	strscpy(ev->irq_name, q_vector->name);
-+	ev->desc_ptr = tx_ring->desc;
-+	ev->dma = tx_ring->dma;
-+	ev->desc_size = size;
-+	ev->desc = desc;
- }
- 
- void ice_report_tx_hang(struct ice_pf *pf)
-@@ -435,13 +510,24 @@ void ice_report_tx_hang(struct ice_pf *pf)
- 		.head = buf->head,
- 		.intr = buf->intr,
- 		.vsi_num = buf->vsi_num,
--		.queue = tx_ring->q_index,
--		.next_to_clean = tx_ring->next_to_clean,
--		.next_to_use = tx_ring->next_to_use,
--		.tx_ring = tx_ring,
-+		.queue = buf->queue,
-+		.next_to_clean = buf->next_to_clean,
-+		.next_to_use = buf->next_to_use,
- 	};
- 
-+	if (!pf->health_reporters.tx_hang)
-+		return;
-+
-+	rtnl_lock();
-+	ice_tx_hang_snapshot(pf, tx_ring, &ev);
-+	rtnl_unlock();
-+
-+	/* devlink_health_report() takes the devlink instance lock, which nests
-+	 * outside RTNL, so only report once RTNL has been released.
-+	 */
- 	ice_devlink_health_report(pf->health_reporters.tx_hang, "Tx hang", &ev);
-+
-+	kvfree(ev.desc);
- }
- 
- static struct devlink_health_reporter *
-diff --git a/drivers/net/ethernet/intel/ice/devlink/health.h b/drivers/net/ethernet/intel/ice/devlink/health.h
-index 5edfc4d2adc..508e4115db4 100644
---- a/drivers/net/ethernet/intel/ice/devlink/health.h
-+++ b/drivers/net/ethernet/intel/ice/devlink/health.h
-@@ -37,6 +37,9 @@ enum ice_mdd_src {
-  * @head: descriptor head
-  * @intr: interrupt register value
-  * @vsi_num: VSI owning the queue that the hang occurred on
-+ * @queue: index of the queue that the hang occurred on
-+ * @next_to_clean: next_to_clean of the ring when the hang was detected
-+ * @next_to_use: next_to_use of the ring when the hang was detected
-  * @fw_status: buffer for last received FW Status event
-  * @port_status: buffer for last received Port Status event
-  */
-@@ -50,6 +53,9 @@ struct ice_health {
- 		u32 head;
- 		u32 intr;
- 		u16 vsi_num;
-+		u16 queue;
-+		u16 next_to_clean;
-+		u16 next_to_use;
- 	);
- 	struct ice_aqc_health_status_elem fw_status;
- 	struct ice_aqc_health_status_elem port_status;
+ 	if (i == OP_FREEZE) {
+ 		dev_dbg(dev, "freeze\n");
 
 ---
-base-commit: 90ae4042bd9f35a9098d14b1a12a43df9b326e2b
-change-id: 20261203-ice-tx-hang-dump-v5-6cc2b564e1fd
+base-commit: 5a277aa7eb4d4f1f05534d6c3dcb1a9fa4f6b8f2
+change-id: 20261203-b4-l936-v2-08b2f20f6c84
 
 Best regards,
 --  
-Vincent Choiniere <choiniere.vincent@hydroquebec.com>
+Zijie Zhao <zzjas98@gmail.com>
 
