@@ -1,139 +1,98 @@
 From: James Sawyer <james@jamessawyer.co.uk>
-Date: Thu, 03 Dec 2026 11:59:13 +0000
-Subject: [PATCH net] ip_tunnel: fragment IPv6 payload when the tunnel MTU
- is below IPV6_MIN_MTU
+Date: Thu, 03 Dec 2026 11:59:24 +0000
+Subject: [PATCH] scsi: target: iscsi: do not re-add a listed command on
+ Text continuation
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261203-ip-tunnel-ipv6-min-mtu-df-v1-1-ef4b415911a5@jamessawyer.co.uk>
-X-B4-Tracking: v=1; b=H4sIAAAAAAAC/yWMywqDMBBFf0Vm3QETMZr+SnFhdaJT6lTykIL47
- 6Z1d8+Fc3YI5JkC3IsdPG0c+CMZ1K2AYe5lIuQxM+hSG6XLCnnFmETonddmcGHBJSYcHTZ1a03
- vrLJNBdlfPTn+/tsPEIrQXWdIzxcN8VeF4zgB/8SR/4IAAAA=
-X-Change-ID: 20261203-ip-tunnel-ipv6-min-mtu-df-75896af91973
-To: David Ahern <dsahern@kernel.org>, Ido Schimmel <idosch@nvidia.com>, 
- "David S. Miller" <davem@davemloft.net>, Eric Dumazet <edumazet@kernel.org>, 
- Jakub Kicinski <kuba@kernel.org>, Paolo Abeni <pabeni@redhat.com>, 
- Simon Horman <horms@kernel.org>
-Cc: netdev@vger.kernel.org, linux-kernel@vger.kernel.org, 
+Message-Id: <20261203-iscsi-text-double-listadd-v1-1-dff966a10cf0@jamessawyer.co.uk>
+X-B4-Tracking: v=1; b=H4sIAAAAAAAC/yXMywqEMAyF4VeRrA3UCl7mVcSFNlEziEpTRRDff
+ eq4/Dic/wJlL6zwSS7wfIjKukRkaQJu6paRUSgarLFFZk2Ook4FA58Bad37mXEWDR0RxtVQbaq
+ yrgqI/83zIOe/3bSvde+/7MIThPv+AQUttRx9AAAA
+X-Change-ID: 20261203-iscsi-text-double-listadd-2030d9087986
+To: "Martin K. Petersen" <mkp@kernel.org>
+Cc: linux-scsi@vger.kernel.org, target-devel@vger.kernel.org, 
+ linux-kernel@vger.kernel.org, security@kernel.org, 
  James Sawyer <james@jamessawyer.co.uk>
 X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1796299156; l=4820;
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1796299172; l=3320;
  i=james@jamessawyer.co.uk; s=20261203; h=from:subject:message-id;
- bh=zdMPKPFA24HxJG4e+ggA4TVzJIkn0/n5S8FWsr+mEbg=;
- b=JPOzDVwtTmZI1w/EbT9G7ajxtz+o0lsG4Uljlkk8YAKR7JwM2zsk0JW1q5nZAcsLUV0mNW0X5
- blNnmBJoqbHDmaPU23yUX6wdnKeb1k0FgffBHtlRTl+9JpftlyNBVGe
+ bh=2wN0amuf+/CaIhqKuSBECMgTwMVxwXpZQ2gbFga8oA8=;
+ b=cNWXx3pbvdD9VwH7Dksvax5n6Mjbhy03DfK8fP9jfAErfqtvVv9rH1H3cTqBwDzTjgRDC7kub
+ NtEIhTvYUOQADW6bjMneZr4MBGolD9Zx1rfdNNxUVnqx4zTDUBkEL+s
 X-Developer-Key: i=james@jamessawyer.co.uk; a=ed25519;
  pk=97d0xHacZOmlJXs5Pj8Vv8mVWW2CBNhqBLMVT3VQjis=
 X-Endpoint-Received: by B4 Relay for james@jamessawyer.co.uk/20261203 with auth_id=1733
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-When the path MTU to the tunnel peer leaves less than IPV6_MIN_MTU for
-an IPv6 payload, tnl_update_pmtu() cannot send a Packet Too Big (IPv6
-has no smaller MTU to report) and returns 0 with the outer DF still
-set. The encapsulated packet is then dropped by ip_fragment() and the
-sender gets no signal at all: IPv6 over GRE silently blackholes every
-packet larger than the remaining MTU.
+A Text Request with TTT != 0xFFFFFFFF reuses the command found by ITT
+through iscsit_find_cmd_from_itt(), which walks conn->conn_cmd_list, so
+that command is already linked there. If the PDU carries a
+"SendTargets=" payload, iscsit_process_text_cmd() calls
+list_add_tail(&cmd->i_conn_node, &conn->conn_cmd_list) on it again.
 
-The path MTU can be lowered this way by one forged ICMP
-fragmentation-needed message to the tunnel endpoint quoting the
-tunnel's outer packet. With plain GRE (24 bytes of overhead) any
-unlocked value from 552 to 1303 triggers it. Values below 552 are
-stored locked, so iptunnel_xmit() already clears DF in that case.
+A Text command stays on conn_cmd_list until the initiator's ExpStatSN
+acknowledges it, so the initiator controls whether it is still listed.
+Discovery sessions accept Text Requests and do not require
+authentication by default (iscsit_load_discovery_tpg()).
 
-sit already handles this case by clearing DF ("if (mtu < IPV6_MIN_MTU)
-{ mtu = IPV6_MIN_MTU; df = 0; }"). Do the same for ip_tunnel users, so
-the outer packet is fragmented instead of dropped. tnl_update_pmtu()
-now takes df by reference. For collect_md tunnels this also overrides
-IP_TUNNEL_DONT_FRAGMENT_BIT in this one case, as sit does.
+With another command after it (H -> X -> Y), re-adding X passes the
+CONFIG_LIST_HARDENED checks and leaves H->next == X, X->next == H,
+X->prev == Y. When X is later acknowledged and freed, list_del_init(X)
+also passes the checks and H->next still points to the freed command,
+so the next walk of conn_cmd_list uses freed memory. If X is the tail,
+hardened kernels warn and skip the add; others create a self-loop.
 
-Reproduced on 7.0.0-43-generic with network namespaces: after one
-forged ICMP with MTU 1000 to the GRE endpoint, 1232-byte UDP payloads
-over IPv6 were sent without error and 0 of 3 arrived; a capture on the
-sender showed no ICMPv6 Packet Too Big (4 runs).
+Only link the command if it is not already on the list. i_conn_node is
+initialised in iscsit_allocate_cmd() and every removal uses
+list_del_init(), so list_empty() is a valid test. This covers
+iscsi_target, isert and cxgbit, which all reach this function.
 
-Tested on v7.4-rc1 in QEMU: unpatched, IPv6 1232-byte payloads over
-GRE after a forged MTU of 1000 were 0 of 3 delivered and ping6 lost
-3 of 3; with this patch 3 of 3 were delivered and ping6 passed. IPv4
-over the same tunnel is unchanged (frag-needed with mtu = 976 is still
-returned). Built with W=1 (net/ipv4/ip_tunnel.o) without warnings.
+Found by source review only; no reproducer was built. The fix was
+compile-tested only: built with W=1 (drivers/target/iscsi/iscsi_target.o)
+on v7.4-rc1 without warnings; no iSCSI traffic was run.
 
 This issue was found and the fix written with AI assistance.
 
-Fixes: c54419321455 ("GRE: Refactor GRE tunneling code.")
+Fixes: e4f4e8016e68 ("iscsi/iser-target: Support multi-sequence sendtargets text response")
 Signed-off-by: James Sawyer <james@jamessawyer.co.uk>
 ---
 Notes for reviewers (not for the commit):
-- Found and fixed with AI assistance. Measured by me in a lab on
-  7.0.0-43-generic in network namespaces; reproducer available privately
-  on request.
-- Behaviour change to check: for collect_md tunnels with
-  IP_TUNNEL_DONT_FRAGMENT_BIT set, this clears DF in the sub-1280 case,
-  matching what sit does. If that flag should win, the check can be
-  limited to !md.
-- Related, sent separately: "ipv4: do not trust ICMP-locked PMTU while
-  forwarding".
+- Found by source review with AI assistance and not reproduced: I did not
+  build a trigger. The fix is compile-tested only. Please treat the list
+  analysis in the commit message as reasoning, not observation.
+- Related point I have not analysed: in a logged-in session the same
+  ITT lookup can return a non-Text command (e.g. SCSI), which
+  iscsit_setup_text_cmd() then re-initialises. Rejecting the PDU unless
+  cmd->iscsi_opcode == ISCSI_OP_TEXT in the TTT != 0xFFFFFFFF branch
+  (iscsi_target, isert, cxgbit) would close that too.
 ---
- net/ipv4/ip_tunnel.c | 15 +++++++++++----
- 1 file changed, 11 insertions(+), 4 deletions(-)
+ drivers/target/iscsi/iscsi_target.c | 7 ++++++-
+ 1 file changed, 6 insertions(+), 1 deletion(-)
 
-diff --git a/net/ipv4/ip_tunnel.c b/net/ipv4/ip_tunnel.c
-index 0875474a578a..6ea2bf14047b 100644
---- a/net/ipv4/ip_tunnel.c
-+++ b/net/ipv4/ip_tunnel.c
-@@ -514,7 +514,7 @@ int ip_tunnel_encap_setup(struct ip_tunnel *t,
- EXPORT_SYMBOL_GPL(ip_tunnel_encap_setup);
- 
- static int tnl_update_pmtu(struct net_device *dev, struct sk_buff *skb,
--			    struct rtable *rt, __be16 df,
-+			    struct rtable *rt, __be16 *df,
- 			    const struct iphdr *inner_iph,
- 			    int tunnel_hlen, __be32 dst, bool md)
- {
-@@ -526,7 +526,7 @@ static int tnl_update_pmtu(struct net_device *dev, struct sk_buff *skb,
- 	pkt_size = skb->len - tunnel_hlen;
- 	pkt_size -= dev->type == ARPHRD_ETHER ? dev->hard_header_len : 0;
- 
--	if (df) {
-+	if (*df) {
- 		mtu = dst_mtu(&rt->dst) - (sizeof(struct iphdr) + tunnel_hlen);
- 		mtu -= dev->type == ARPHRD_ETHER ? dev->hard_header_len : 0;
- 	} else {
-@@ -553,6 +553,13 @@ static int tnl_update_pmtu(struct net_device *dev, struct sk_buff *skb,
- 					   NULL;
- 		daddr = md ? dst : tunnel->parms.iph.daddr;
- 
-+		/* IPv6 cannot signal a path MTU below IPV6_MIN_MTU, so no
-+		 * Packet Too Big can be sent below. Fragment the outer packet
-+		 * instead of dropping it, as sit does.
-+		 */
-+		if (mtu < IPV6_MIN_MTU)
-+			*df = 0;
-+
- 		if (rt6 && mtu < dst_mtu(skb_dst(skb)) &&
- 			   mtu >= IPV6_MIN_MTU) {
- 			if ((daddr && !ipv4_is_multicast(daddr)) ||
-@@ -632,7 +639,7 @@ void ip_md_tunnel_xmit(struct sk_buff *skb, struct net_device *dev,
- 
- 	if (test_bit(IP_TUNNEL_DONT_FRAGMENT_BIT, key->tun_flags))
- 		df = htons(IP_DF);
--	if (tnl_update_pmtu(dev, skb, rt, df, inner_iph, tunnel_hlen,
-+	if (tnl_update_pmtu(dev, skb, rt, &df, inner_iph, tunnel_hlen,
- 			    key->u.ipv4.dst, true)) {
- 		ip_rt_put(rt);
- 		goto tx_error;
-@@ -807,7 +814,7 @@ void ip_tunnel_xmit(struct sk_buff *skb, struct net_device *dev,
- 	if (payload_protocol == htons(ETH_P_IP) && !tunnel->ignore_df)
- 		df |= (inner_iph->frag_off & htons(IP_DF));
- 
--	if (tnl_update_pmtu(dev, skb, rt, df, inner_iph, 0, 0, false)) {
-+	if (tnl_update_pmtu(dev, skb, rt, &df, inner_iph, 0, 0, false)) {
- 		ip_rt_put(rt);
- 		goto tx_error;
+diff --git a/drivers/target/iscsi/iscsi_target.c b/drivers/target/iscsi/iscsi_target.c
+index 124ff269b8e7..1cbec5f1447f 100644
+--- a/drivers/target/iscsi/iscsi_target.c
++++ b/drivers/target/iscsi/iscsi_target.c
+@@ -2226,8 +2226,13 @@ iscsit_process_text_cmd(struct iscsit_conn *conn, struct iscsit_cmd *cmd,
+ 		goto reject;
  	}
+ 
++	/*
++	 * A Text Request with TTT != 0xFFFFFFFF reuses the command found by
++	 * ITT, which is already on conn_cmd_list. Only link new commands.
++	 */
+ 	spin_lock_bh(&conn->cmd_lock);
+-	list_add_tail(&cmd->i_conn_node, &conn->conn_cmd_list);
++	if (list_empty(&cmd->i_conn_node))
++		list_add_tail(&cmd->i_conn_node, &conn->conn_cmd_list);
+ 	spin_unlock_bh(&conn->cmd_lock);
+ 
+ empty_sendtargets:
 
 ---
 base-commit: 6628e7d4c6b25c8d18f1345e3a20d21829aae7e4
-change-id: 20261203-ip-tunnel-ipv6-min-mtu-df-75896af91973
+change-id: 20261203-iscsi-text-double-listadd-2030d9087986
 
 Best regards,
 --  
