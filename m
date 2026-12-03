@@ -1,108 +1,75 @@
-From: Cunhao Lu <1579567540@qq.com>
-Date: Thu, 03 Dec 2026 10:32:48 +0800
-Subject: [PATCH v2] dt-bindings: gpio: rockchip: Add RK3572 GPIO banks
+From: Arun Iyengar <aiyengar1990@gmail.com>
+Subject: [PATCH v2 0/3] iommu/rockchip: page fault and reset handling fixes
+Date: Thu, 03 Dec 2026 02:38:00 +0000
+Message-Id: <20261203-iommu-rockchip-faults-v2-0-40e11e3132ef@gmail.com>
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261203-add-board-ok3572-c-gpio-v2-1-8198accf4fe8@qq.com>
-X-B4-Tracking: v=1; b=H4sIAM/UEGsC/22Nyw6CMBBFf4XM2jF9yENX/odhUdoBRiOFFomG8
- O+CbF2e5N5zZogUmCJckhkCTRzZdyuoQwK2NV1DyG5lUEJlUgmNxjmsvAkO/UOnuUKLTc8edVG
- bc2Gy3KYnWN99oJrfP/Ot3Dm+qjvZcdNti5bj6MPnl57kttsrQql/lUmiQFGJ2hWp0ZLoOgxH6
- 59QLsvyBR6imfDIAAAA
-X-Change-ID: 20261203-add-board-ok3572-c-gpio-38fa98a67c54
-To: Linus Walleij <linusw@kernel.org>, 
- Bartosz Golaszewski <brgl@kernel.org>, Rob Herring <robh@kernel.org>, 
- Krzysztof Kozlowski <krzk+dt@kernel.org>, 
- Conor Dooley <conor+dt@kernel.org>, Heiko Stuebner <heiko@sntech.de>
-Cc: linux-gpio@vger.kernel.org, devicetree@vger.kernel.org, 
+X-B4-Tracking: v=1; b=H4sIAAAAAAAC/4WNTQ6CMBBGr0K6dkwHUIwr7mFY9GeAUUpJC0RDu
+ LuAB3D5kve9bxGRAlMU92QRgWaO7PsN0lMiTKv6hoDtxiKV6RURJbB3boLgzcu0PECtpm6MIA1
+ SjibLyBZi2w6Ban4f3Uf14zjpJ5lxj+1Gy3H04XMcz7h7/z5mBAkarVWXIrda38rGKe7OxjtRr
+ ev6BX9jIxrMAAAA
+X-Change-ID: 20261110-iommu-rockchip-faults-0c1e41c33ed7
+To: "Joerg Roedel (AMD)" <joro@8bytes.org>, Will Deacon <will@kernel.org>, 
+ Robin Murphy <robin.murphy@arm.com>, Heiko Stuebner <heiko@sntech.de>, 
+ Jeffy Chen <jeffy.chen@rock-chips.com>, Tomasz Figa <tfiga@chromium.org>
+Cc: Simon Xue <xxm@rock-chips.com>, iommu@lists.linux.dev, 
  linux-arm-kernel@lists.infradead.org, linux-rockchip@lists.infradead.org, 
- Cunhao Lu <1579567540@qq.com>
+ linux-kernel@vger.kernel.org, Arun Iyengar <aiyengar1990@gmail.com>
 X-Mailer: b4 0.15.2
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1796265169; l=2280;
- i=1579567540@qq.com; s=20261015; h=from:subject:message-id;
- bh=6midFJjSlceXCFehbqvssi4apJ/3PX8VD3BXe+emOhY=;
- b=I9ulbzh5sZUGPSyN+rSE9mBI6Alv+10i69OcMCtHK8/FI9QlQwrNLIK5MHhfgvvI5FKU2I8Fd
- 6Pph6m67UgyAoRRm5wmOfFbuRTWpok1AoTth9uidmQtDOc9dbffzyWI
-X-Developer-Key: i=1579567540@qq.com; a=ed25519;
- pk=sUTWrzlIwT4C7ctjNfVZAzzg0G7QUn2XxRGpYsw4RtM=
-X-Endpoint-Received: by B4 Relay for 1579567540@qq.com/20261015 with auth_id=1177
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1796265480; l=1861;
+ i=aiyengar1990@gmail.com; s=20261110; h=from:subject:message-id;
+ bh=VlM6nvv6bE2mo4PRTBD4H58lsnLLEF2vi5gjYqMeDvo=;
+ b=otyUFKSZRoaeqoXz3wuHgKza0iY8Y2JEj7Xyby/YCgF0SmOZK1+jXET+/M4mbUXjrSJBpakGI
+ f9Syo+gmUetBDxbczUVjLzp1AZ3aV7O/wyPqr50vLdbSG82i2TBy/ek
+X-Developer-Key: i=aiyengar1990@gmail.com; a=ed25519;
+ pk=zXpRgUTrhaFe6jLyPqbBy3ccfkj04w0g2690Wv3mg+0=
+X-Endpoint-Received: by B4 Relay for aiyengar1990@gmail.com/20261110 with auth_id=1480
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-RK3572 GPIO banks have four parent interrupts and a separate debounce
-clock.
+Fixes for the Rockchip IOMMU, found on an Orange Pi 5 (RK3588S) with
+codec jobs that fault (Hantro VEPU121 JPEG encoder, rkvdec VDPU381):
+the fault reports are rate-limited, FORCE_RESET had its poll period and
+timeout swapped, and the stall/paging helpers skipped a bank whose
+state differed from the other bank's.
 
-Signed-off-by: Cunhao Lu <1579567540@qq.com>
-Reviewed-by: Rob Herring (Arm) <robh@kernel.org>
-Reviewed-by: Linus Walleij <linusw@kernel.org>
----
-This is one of the subsystem submissions for RK3572 support.
+The faulting encoder job itself is recovered by the Hantro series
+"media: verisilicon: Recover the Rockchip VPUs from faults and
+timeouts":
+https://lore.kernel.org/r/20261113-hantro-robust-v3-0-82383c722ad2@gmail.com
 
-The Rockchip pinctrl driver in linux-next already matches
-rockchip,rk3572-gpio-bank, which is absent from the GPIO binding. This
-patch documents the compatible and describes the four parent interrupts
-and separate debounce clock.
+Tested on the same board with bad JPEG encode jobs.
+
+Developed with Claude (Anthropic), which wrote the code and the commit
+messages. I reviewed every change.
+
+Signed-off-by: Arun Iyengar <aiyengar1990@gmail.com>
 ---
 Changes in v2:
-- Split the original RK3572 support series.
-- Link to v1:
-  https://patch.msgid.link/20261022-add-board-ok3572-c-v1-0-0b0fd85a31ee@qq.com
----
- .../bindings/gpio/rockchip,gpio-bank.yaml          | 24 +++++++++++++++++++++-
- 1 file changed, 23 insertions(+), 1 deletion(-)
-
-diff --git a/Documentation/devicetree/bindings/gpio/rockchip,gpio-bank.yaml b/Documentation/devicetree/bindings/gpio/rockchip,gpio-bank.yaml
-index 774e9c7de606..8655854ac0a3 100644
---- a/Documentation/devicetree/bindings/gpio/rockchip,gpio-bank.yaml
-+++ b/Documentation/devicetree/bindings/gpio/rockchip,gpio-bank.yaml
-@@ -14,12 +14,14 @@ properties:
-     enum:
-       - rockchip,gpio-bank
-       - rockchip,rk3188-gpio-bank0
-+      - rockchip,rk3572-gpio-bank
- 
-   reg:
-     maxItems: 1
- 
-   interrupts:
--    maxItems: 1
-+    minItems: 1
-+    maxItems: 4
- 
-   clocks:
-     minItems: 1
-@@ -51,6 +53,26 @@ properties:
-       of this bank, on SoCs such as the RV1106 where each GPIO bank has
-       its own IOC block.
- 
-+allOf:
-+  - if:
-+      properties:
-+        compatible:
-+          const: rockchip,rk3572-gpio-bank
-+    then:
-+      properties:
-+        interrupts:
-+          items:
-+            - description: GPIO group 0
-+            - description: GPIO group 1
-+            - description: GPIO group 2
-+            - description: GPIO group 3
-+        clocks:
-+          minItems: 2
-+    else:
-+      properties:
-+        interrupts:
-+          maxItems: 1
-+
- patternProperties:
-   "^.+-hog(-[0-9]+)?$":
-     type: object
+- Drop v1 patch 1 (log_iova() on a reset IOMMU): superseded by
+  b62f4603b0d5 ("iommu/rockchip: do not walk the page tables of a
+  disabled MMU").
+- Drop v1 patch 5 (hold the master in a fault storm): it masked the
+  fault interrupt, and Sashiko found races in it; the cause is fixed in
+  the Hantro series above.
+- Rebase on iommu next.
+- Add a Fixes tag to the bank patch (Sashiko).
+- Shorter commit messages and comments.
+- Link to v1: https://patch.msgid.link/20261110-iommu-rockchip-faults-v1-0-b1dda574dbb8@gmail.com
 
 ---
-base-commit: 0e320f0c98b38bcea61b4ccda1bb1d929342b8f7
-change-id: 20261203-add-board-ok3572-c-gpio-38fa98a67c54
+Arun Iyengar (3):
+      iommu/rockchip: Rate-limit the page fault reports
+      iommu/rockchip: Fix the poll period and timeout of FORCE_RESET
+      iommu/rockchip: Don't skip a bank whose state differs from the others
+
+ drivers/iommu/rockchip-iommu.c | 82 ++++++++++++++++++++++++++++++------------
+ 1 file changed, 59 insertions(+), 23 deletions(-)
+---
+base-commit: 052bac98639386c83fc5d6d74a645fd993855fbc
+change-id: 20261110-iommu-rockchip-faults-0c1e41c33ed7
 
 Best regards,
 --  
-Cunhao Lu <1579567540@qq.com>
+Arun Iyengar <aiyengar1990@gmail.com>
 
