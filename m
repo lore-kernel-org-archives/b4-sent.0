@@ -1,159 +1,308 @@
-From: Zijie Zhao <zzjas98@gmail.com>
-Date: Thu, 03 Dec 2026 16:41:27 -0600
-Subject: [PATCH v2] libnvdimm/security: Reject malformed security commands
+From: Matt Thompson <matt@boondocker.io>
+Date: Thu, 03 Dec 2026 15:53:13 -0700
+Subject: [PATCH net v2] i40e: stop XSK queue pairs in VSI shutdown order
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261203-b4-l936-v2-v2-1-75186c6af4aa@gmail.com>
-X-B4-Tracking: v=1; b=H4sIABbwEWsC/6tWKk4tykwtVrJSqFYqSi3LLM7MzwNyjHQUlJIzE
- vPSU3UzU4B8JSMDIzNDIwNj3SQT3RxLYzPdMiNdA4skozQjgzSzZAsTJaCGgqLUtMwKsGHRsRB
- +cWlSVmpyCcgEpdpaAGebTYRuAAAA
-X-Change-ID: 20261203-b4-l936-v2-08b2f20f6c84
-To: Dan Williams <djbw@kernel.org>, Vishal Verma <vishal.l.verma@intel.com>, 
- Dave Jiang <dave.jiang@intel.com>, 
- Alison Schofield <alison.schofield@intel.com>
-Cc: Ira Weiny <iweiny@kernel.org>, nvdimm@lists.linux.dev, 
- linux-kernel@vger.kernel.org, Zijie Zhao <zzjas98@gmail.com>
+Message-Id: <20261203-b4-i40e-xsk-queue-order-v2-1-e14b712d5fc2@boondocker.io>
+X-B4-Tracking: v=1; b=H4sIANjyEWsC/4WNwQ6CMBBEf4Xs2TVtQUg8+R+GAy2LrCRdbYFgC
+ P9uwQ/wMslM3sysECkwRbhmKwSaObL4ZMwpA9c3/kHIbfJglCl1ErQFcqEIlzjge6KJUEJLAZV
+ WuTK5UVVjILVfgTpejuU7eBqh/oVxsk9y4765Yz3HUcLn+J/1Af+9mjVqrPLKdfbSKF2UNyviW
+ 3EDhTML1Nu2fQH1GWr92QAAAA==
+X-Change-ID: 20261202-b4-i40e-xsk-queue-order-0103023207a2
+To: Tony Nguyen <anthony.l.nguyen@intel.com>, 
+ Przemek Kitszel <przemyslaw.kitszel@intel.com>, 
+ Andrew Lunn <andrew+netdev@lunn.ch>, 
+ "David S. Miller" <davem@davemloft.net>, Eric Dumazet <edumazet@kernel.org>, 
+ Jakub Kicinski <kuba@kernel.org>, Paolo Abeni <pabeni@redhat.com>, 
+ Alexei Starovoitov <ast@kernel.org>, Daniel Borkmann <daniel@iogearbox.net>, 
+ Jesper Dangaard Brouer <hawk@kernel.org>, 
+ John Fastabend <john.fastabend@gmail.com>, 
+ Stanislav Fomichev <sdf@fomichev.me>
+Cc: intel-wired-lan@lists.osuosl.org, netdev@vger.kernel.org, 
+ bpf@vger.kernel.org, stable@vger.kernel.org, 
+ Matt Thompson <matt@boondocker.io>
 X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1796337686; l=4890;
- i=zzjas98@gmail.com; s=20261126; h=from:subject:message-id;
- bh=CoMVC1UWG49AmAUDHD/+Rrn3ZuiQcD0i8dKtL/0M9NU=;
- b=v1Y/zEmkss0lN0fXWevvakZovz6pHg/ejKkiySO9TqfclMFvMGaMX9FrTYvH8/fbbbobRfLYZ
- taf0TXxjSRwACiVFDIZ5Ip1RmAHgftIYS3efgBZNhNFs0vTGL69VYtX
-X-Developer-Key: i=zzjas98@gmail.com; a=ed25519;
- pk=JH1SXIjc6vLfCjl6NzH9q8FTNJnOj4FyHWYhz1uELOE=
-X-Endpoint-Received: by B4 Relay for zzjas98@gmail.com/20261126 with auth_id=1645
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1796338404; l=9148;
+ i=matt@boondocker.io; s=i40e-20261202; h=from:subject:message-id;
+ bh=Kw+/QoClE4bHU6sxwMHlGgxkmotvUFCpP7uSDzXIpN8=;
+ b=JMY3icTkYRjuI/ul2A6px6E2oxpaQEQvLeWvQo2lqBHsXnJd2h6DzOvwROBwtLqNYZxQXaZpX
+ 79Sd/EotFELDOWrcbSMFLUSTTpL5/enI+dF8zjAKY/RkeMXq689sniX
+X-Developer-Key: i=matt@boondocker.io; a=ed25519;
+ pk=l4B2XzLnJy69e+DD6+nU7pT3mKYQM4G28KIhAt5IOyA=
+X-Endpoint-Received: by B4 Relay for matt@boondocker.io/i40e-20261202 with auth_id=1723
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-nvdimm_security_store() parses writes to nmemX/security with sscanf()
-and only checks that a command word was found, so it accepts malformed
-commands:
+An AF_XDP zero-copy pool transition on an active X710 can time out
+disabling the regular Tx ring. With 12 combined queues and simultaneous
+2048-frame bursts on queues 0 and 11, the original driver reported
+"VSI seid 390 Tx ring 11 disable timeout" and networking stopped
+responding.
 
- - A missing key id ("disable", "update <id>") leaves its buffer
-   unwritten, and kstrtouint() parses uninitialized stack.
- - A key id longer than 10 characters is split in two, so
-   "update 12345678901" is read as an update from key 1234567890 to
-   key 1.
- - Extra fields are ignored, so "disable <id> 0" disables security.
+The queue-pair path disables Tx before Rx. The whole-VSI shutdown path
+first announces the Tx disable to firmware, disables Rx, waits for the
+Rx disable erratum, and then disables both regular and XDP Tx queues.
+Use that sequence for a single queue pair as well. Bring Rx up before
+Tx on enable, matching the whole-VSI start path.
 
-ndctl always writes complete commands; only a root process writing the
-attribute directly can send these.
+The Tx queue disable request is asynchronous. The X710 leaves QENA_STAT
+set until a disable marker has traversed the Tx pipe, including when
+the descriptor ring is empty. The original ten 10-20 us sleeps can
+report failure while QENA_REQ is clear and QENA_STAT is still set; in
+the test the status then cleared within milliseconds. Poll the status
+with an elapsed-time deadline before cleaning the rings and releasing
+the AF_XDP pool. The deadline covers the observed multi-millisecond
+transitions without using a fixed retry count.
 
-With CONFIG_INIT_STACK_ALL_ZERO, the default where the compiler
-supports it, the missing key id buffer is zeroed and the write fails
-with -EINVAL. Without it, stale stack bytes that happen to form a
-number would be used as the key id (inferred from the code, not
-observed).
+With this change, 1,000 AF_XDP setup/teardown cycles at 12 queues
+completed 2,048 Tx descriptors per cycle on each of queues 0 and 11.
+Another 310 cycles closed the sockets with 2,048 Tx descriptors per
+queue still uncompleted. Neither test produced a disable timeout or
+AF_XDP teardown warning.
 
-Observed with nfit_test under QEMU: "disable <id> 0" and "freeze 0"
-succeed and change the DIMM's security state, "update 12345678901"
-fails with -ENOKEY rather than -EINVAL, and on a KMSAN build each
-missing key id write reports "BUG: KMSAN: uninit-value in kstrtoull".
-
-Split the input with argv_split(), require exactly the number of fields
-the command takes, and parse each key id from its whole field.
-
-The missing key id case was found by an AI-powered code analysis tool
-that is still in development.
-
-Fixes: 03b65b22ada8 ("acpi/nfit, libnvdimm: Add disable passphrase support to Intel nvdimm.")
-Signed-off-by: Zijie Zhao <zzjas98@gmail.com>
+Fixes: 123cecd427b6 ("i40e: added queue pair disable/enable functions")
+Cc: stable@vger.kernel.org
+Signed-off-by: Matt Thompson <matt@boondocker.io>
 ---
 Changes in v2:
-- Parse with argv_split() and require an exact field count. This also
-  rejects an overlong key id that sscanf() split in two, and trailing
-  extra fields (Alison).
-- Rewrite the changelog: configuration context, what was observed at
-  runtime and what is inferred, which tool found it (Alison).
-- Add an ndctl regression test, sent separately as "[ndctl PATCH]
-  test/security.sh: Test that malformed security commands are
-  rejected".
-- v1: https://lore.kernel.org/all/20261201-kbug-l936-v1-1-a2e78263625c@gmail.com/
+- Share the per-queue disable wait with the full-VSI path, as requested by Maciej Fijalkowski.
+- Order the new local declarations in reverse Christmas tree style.
+- Wait for Tx QENA_STAT with a time-based deadline so the hardware disable marker can drain before AF_XDP buffers are released.
+- Retain the v1 queue shutdown and startup ordering changes.
+- Link to v1: https://patch.msgid.link/20261202-b4-i40e-xsk-queue-order-v1-1-737cfb5a0146@boondocker.io
 
-Testing (x86_64, QEMU/KVM, nfit_test and cxl_test built from this tree,
-ndctl v85 plus the new test):
-- nfit-security.sh and cxl-security.sh with the new malformed-command
-  case: both fail without this patch (at "update 12345678901": ENOKEY
-  instead of EINVAL) and pass with it.
-- Whole ndctl "ndctl" suite (54 tests): 40 pass, 4 fail, 10 skip with
-  this patch; without it the same, except nfit-security.sh and
-  cxl-security.sh fail. The 4 failures (cxl-translate, daxctl-famfs, dm,
-  firmware-update) and the skips (mostly DAX tests, with CONFIG_DAX=y
-  here) are the same with and without the patch.
-- KMSAN build (clang): the four uninit-value reports above are gone
-  with this patch.
-
-The fix, this changelog and the ndctl test were written with the help
-of an AI coding assistant (Claude Opus 5.5). I have reviewed all of it.
+To: Tony Nguyen <anthony.l.nguyen@intel.com>
+To: Przemek Kitszel <przemyslaw.kitszel@intel.com>
+To: Andrew Lunn <andrew+netdev@lunn.ch>
+To: "David S. Miller" <davem@davemloft.net>
+To: Eric Dumazet <edumazet@kernel.org>
+To: Jakub Kicinski <kuba@kernel.org>
+To: Paolo Abeni <pabeni@redhat.com>
+To: Alexei Starovoitov <ast@kernel.org>
+To: Daniel Borkmann <daniel@iogearbox.net>
+To: Jesper Dangaard Brouer <hawk@kernel.org>
+To: John Fastabend <john.fastabend@gmail.com>
+To: Stanislav Fomichev <sdf@fomichev.me>
+Cc: intel-wired-lan@lists.osuosl.org
+Cc: netdev@vger.kernel.org
+Cc: bpf@vger.kernel.org
 ---
- drivers/nvdimm/security.c | 39 +++++++++++++++++++--------------------
- 1 file changed, 19 insertions(+), 20 deletions(-)
+ drivers/net/ethernet/intel/i40e/i40e_main.c | 148 ++++++++++++++--------------
+ 1 file changed, 72 insertions(+), 76 deletions(-)
 
-diff --git a/drivers/nvdimm/security.c b/drivers/nvdimm/security.c
-index e41f6951ca0f..07f9026a8371 100644
---- a/drivers/nvdimm/security.c
-+++ b/drivers/nvdimm/security.c
-@@ -511,35 +511,34 @@ static struct {
- } ops[] = { OPS };
- #undef C
+diff --git a/drivers/net/ethernet/intel/i40e/i40e_main.c b/drivers/net/ethernet/intel/i40e/i40e_main.c
+index abbc71e81..555eac07e 100644
+--- a/drivers/net/ethernet/intel/i40e/i40e_main.c
++++ b/drivers/net/ethernet/intel/i40e/i40e_main.c
+@@ -7,6 +7,7 @@
+ #include <linux/net/intel/libie/rx.h>
+ #include <linux/if_bridge.h>
+ #include <linux/if_macvlan.h>
++#include <linux/iopoll.h>
+ #include <linux/module.h>
+ #include <net/pkt_cls.h>
+ #include <net/xdp_sock_drv.h>
+@@ -4660,6 +4661,8 @@ static void i40e_netpoll(struct net_device *netdev)
+ #endif
  
--#define SEC_CMD_SIZE 32
--#define KEY_ID_SIZE 10
--
- ssize_t nvdimm_security_store(struct device *dev, const char *buf, size_t len)
+ #define I40E_QTX_ENA_WAIT_COUNT 50
++#define I40E_TXQ_ENABLE_TIMEOUT_US 1000
++#define I40E_TXQ_DISABLE_TIMEOUT_US 20000
+ 
+ /**
+  * i40e_pf_txq_wait - Wait for a PF's Tx queue to be enabled or disabled
+@@ -4674,20 +4677,16 @@ static void i40e_netpoll(struct net_device *netdev)
+  **/
+ static int i40e_pf_txq_wait(struct i40e_pf *pf, int pf_q, bool enable)
  {
- 	struct nvdimm *nvdimm = to_nvdimm(dev);
--	ssize_t rc;
--	char cmd[SEC_CMD_SIZE+1], keystr[KEY_ID_SIZE+1],
--		nkeystr[KEY_ID_SIZE+1];
- 	unsigned int key, newkey;
 -	int i;
-+	ssize_t rc;
-+	int argc, i;
+ 	u32 tx_reg;
  
--	rc = sscanf(buf, "%"__stringify(SEC_CMD_SIZE)"s"
--			" %"__stringify(KEY_ID_SIZE)"s"
--			" %"__stringify(KEY_ID_SIZE)"s",
--			cmd, keystr, nkeystr);
--	if (rc < 1)
-+	char **argv __free(argv_free) = argv_split(GFP_KERNEL, buf, &argc);
-+	if (!argv)
-+		return -ENOMEM;
-+	if (argc < 1)
- 		return -EINVAL;
- 	for (i = 0; i < ARRAY_SIZE(ops); i++)
--		if (sysfs_streq(cmd, ops[i].name))
-+		if (strcmp(argv[0], ops[i].name) == 0)
- 			break;
--	if (i >= ARRAY_SIZE(ops))
-+	/* The command word must be followed by exactly the key ids it takes. */
-+	if (i >= ARRAY_SIZE(ops) || argc != ops[i].args)
- 		return -EINVAL;
--	if (ops[i].args > 1)
--		rc = kstrtouint(keystr, 0, &key);
--	if (rc >= 0 && ops[i].args > 2)
--		rc = kstrtouint(nkeystr, 0, &newkey);
--	if (rc < 0)
--		return rc;
-+	if (ops[i].args > 1) {
-+		rc = kstrtouint(argv[1], 0, &key);
-+		if (rc)
-+			return rc;
-+	}
-+	if (ops[i].args > 2) {
-+		rc = kstrtouint(argv[2], 0, &newkey);
-+		if (rc)
-+			return rc;
-+	}
+-	for (i = 0; i < I40E_QUEUE_WAIT_RETRY_LIMIT; i++) {
+-		tx_reg = rd32(&pf->hw, I40E_QTX_ENA(pf_q));
+-		if (enable == !!(tx_reg & I40E_QTX_ENA_QENA_STAT_MASK))
+-			break;
+-
+-		usleep_range(10, 20);
+-	}
+-	if (i >= I40E_QUEUE_WAIT_RETRY_LIMIT)
+-		return -ETIMEDOUT;
+-
+-	return 0;
++	/* QENA_STAT stays set until the disable marker leaves the Tx pipe.
++	 * The pipe can take milliseconds to drain even when the ring is empty.
++	 */
++	return read_poll_timeout(rd32, tx_reg,
++				 enable == !!(tx_reg & I40E_QTX_ENA_QENA_STAT_MASK),
++				 200, enable ? I40E_TXQ_ENABLE_TIMEOUT_US :
++				 I40E_TXQ_DISABLE_TIMEOUT_US, false, &pf->hw,
++				 I40E_QTX_ENA(pf_q));
+ }
  
- 	if (i == OP_FREEZE) {
- 		dev_dbg(dev, "freeze\n");
+ /**
+@@ -5293,6 +5292,39 @@ static void i40e_pf_unquiesce_all_vsi(struct i40e_pf *pf)
+ 		i40e_unquiesce_vsi(vsi);
+ }
+ 
++static int i40e_queue_pair_wait_queues_disabled(struct i40e_vsi *vsi, int pf_q)
++{
++	struct i40e_pf *pf = vsi->back;
++	int ret;
++
++	ret = i40e_pf_txq_wait(pf, pf_q, false);
++	if (ret) {
++		dev_info(&pf->pdev->dev,
++			 "VSI seid %d Tx ring %d disable timeout\n",
++			 vsi->seid, pf_q);
++		return ret;
++	}
++
++	if (i40e_enabled_xdp_vsi(vsi)) {
++		int xdp_q = pf_q + vsi->alloc_queue_pairs;
++
++		ret = i40e_pf_txq_wait(pf, xdp_q, false);
++		if (ret) {
++			dev_info(&pf->pdev->dev,
++				 "VSI seid %d XDP Tx ring %d disable timeout\n",
++				 vsi->seid, xdp_q);
++			return ret;
++		}
++	}
++
++	ret = i40e_pf_rxq_wait(pf, pf_q, false);
++	if (ret)
++		dev_info(&pf->pdev->dev,
++			 "VSI seid %d Rx ring %d disable timeout\n",
++			 vsi->seid, pf_q);
++	return ret;
++}
++
+ /**
+  * i40e_vsi_wait_queues_disabled - Wait for VSI's queues to be disabled
+  * @vsi: the VSI being configured
+@@ -5301,41 +5333,13 @@ static void i40e_pf_unquiesce_all_vsi(struct i40e_pf *pf)
+  **/
+ int i40e_vsi_wait_queues_disabled(struct i40e_vsi *vsi)
+ {
+-	struct i40e_pf *pf = vsi->back;
+ 	int i, pf_q, ret;
+ 
+ 	pf_q = vsi->base_queue;
+ 	for (i = 0; i < vsi->num_queue_pairs; i++, pf_q++) {
+-		/* Check and wait for the Tx queue */
+-		ret = i40e_pf_txq_wait(pf, pf_q, false);
+-		if (ret) {
+-			dev_info(&pf->pdev->dev,
+-				 "VSI seid %d Tx ring %d disable timeout\n",
+-				 vsi->seid, pf_q);
+-			return ret;
+-		}
+-
+-		if (!i40e_enabled_xdp_vsi(vsi))
+-			goto wait_rx;
+-
+-		/* Check and wait for the XDP Tx queue */
+-		ret = i40e_pf_txq_wait(pf, pf_q + vsi->alloc_queue_pairs,
+-				       false);
+-		if (ret) {
+-			dev_info(&pf->pdev->dev,
+-				 "VSI seid %d XDP Tx ring %d disable timeout\n",
+-				 vsi->seid, pf_q);
+-			return ret;
+-		}
+-wait_rx:
+-		/* Check and wait for the Rx queue */
+-		ret = i40e_pf_rxq_wait(pf, pf_q, false);
+-		if (ret) {
+-			dev_info(&pf->pdev->dev,
+-				 "VSI seid %d Rx ring %d disable timeout\n",
+-				 vsi->seid, pf_q);
++		ret = i40e_queue_pair_wait_queues_disabled(vsi, pf_q);
++		if (ret)
+ 			return ret;
+-		}
+ 	}
+ 
+ 	return 0;
+@@ -13408,46 +13412,38 @@ static int i40e_queue_pair_toggle_rings(struct i40e_vsi *vsi, int queue_pair,
+ 					bool enable)
+ {
+ 	struct i40e_pf *pf = vsi->back;
+-	int pf_q, ret = 0;
++	int xdp_q, pf_q, ret;
++	bool has_xdp;
+ 
++	has_xdp = i40e_enabled_xdp_vsi(vsi);
+ 	pf_q = vsi->base_queue + queue_pair;
+-	ret = i40e_control_wait_tx_q(vsi->seid, pf, pf_q,
+-				     false /*is xdp*/, enable);
+-	if (ret) {
+-		dev_info(&pf->pdev->dev,
+-			 "VSI seid %d Tx ring %d %sable timeout\n",
+-			 vsi->seid, pf_q, (enable ? "en" : "dis"));
+-		return ret;
+-	}
++	xdp_q = pf_q + vsi->alloc_queue_pairs;
+ 
+-	i40e_control_rx_q(pf, pf_q, enable);
+-	ret = i40e_pf_rxq_wait(pf, pf_q, enable);
+-	if (ret) {
+-		dev_info(&pf->pdev->dev,
+-			 "VSI seid %d Rx ring %d %sable timeout\n",
+-			 vsi->seid, pf_q, (enable ? "en" : "dis"));
+-		return ret;
+-	}
+-
+-	/* Due to HW errata, on Rx disable only, the register can
+-	 * indicate done before it really is. Needs 50ms to be sure
+-	 */
+-	if (!enable)
+-		mdelay(50);
+-
+-	if (!i40e_enabled_xdp_vsi(vsi))
+-		return ret;
++	if (!enable) {
++		/* Use the same firmware transition as i40e_vsi_stop_rings().
++		 * Both TX queues must be announced before RX is stopped.
++		 */
++		i40e_pre_tx_queue_cfg(&pf->hw, pf_q, false);
++		if (has_xdp)
++			i40e_pre_tx_queue_cfg(&pf->hw, xdp_q, false);
++		i40e_control_rx_q(pf, pf_q, false);
++		msleep(I40E_DISABLE_TX_GAP_MSEC);
++		wr32(&pf->hw, I40E_QTX_ENA(pf_q), 0);
++		if (has_xdp)
++			wr32(&pf->hw, I40E_QTX_ENA(xdp_q), 0);
+ 
+-	ret = i40e_control_wait_tx_q(vsi->seid, pf,
+-				     pf_q + vsi->alloc_queue_pairs,
+-				     true /*is xdp*/, enable);
+-	if (ret) {
+-		dev_info(&pf->pdev->dev,
+-			 "VSI seid %d XDP Tx ring %d %sable timeout\n",
+-			 vsi->seid, pf_q, (enable ? "en" : "dis"));
++		return i40e_queue_pair_wait_queues_disabled(vsi, pf_q);
+ 	}
+ 
+-	return ret;
++	/* The whole-VSI enable path brings RX up before TX. */
++	i40e_control_rx_q(pf, pf_q, true);
++	ret = i40e_pf_rxq_wait(pf, pf_q, true);
++	if (ret)
++		return ret;
++	ret = i40e_control_wait_tx_q(vsi->seid, pf, pf_q, false, true);
++	if (ret || !has_xdp)
++		return ret;
++	return i40e_control_wait_tx_q(vsi->seid, pf, xdp_q, true, true);
+ }
+ 
+ /**
 
 ---
-base-commit: 5a277aa7eb4d4f1f05534d6c3dcb1a9fa4f6b8f2
-change-id: 20261203-b4-l936-v2-08b2f20f6c84
+base-commit: c1c39137dcc3134010566ff29a81c93124efa539
+change-id: 20261202-b4-i40e-xsk-queue-order-0103023207a2
 
 Best regards,
 --  
-Zijie Zhao <zzjas98@gmail.com>
+Matt Thompson <matt@boondocker.io>
 
