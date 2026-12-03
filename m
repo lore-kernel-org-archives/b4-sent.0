@@ -1,69 +1,80 @@
-From: Ilia Snezhkov <iasnezhkov@gmail.com>
-To: daniel.lezcano@kernel.org, rafael@kernel.org, rui.zhang@intel.com, 
- lukasz.luba@arm.com
-Cc: matthias.bgg@gmail.com, angelogioacchino.delregno@collabora.com, 
- bchihi@baylibre.com, nfraprado@collabora.com, linux-pm@vger.kernel.org, 
- linux-mediatek@lists.infradead.org, linux-arm-kernel@lists.infradead.org, 
- phone-devel@vger.kernel.org, linux-kernel@vger.kernel.org
-Subject: [PATCH v2 5/5] thermal/drivers/mediatek/lvts: skip sensors without
- tz in IRQ
-Date: Thu, 03 Dec 2026 02:20:01 +0000
-Message-Id: <20261203021956.43607-6-iasnezhkov@gmail.com>
-In-Reply-To: <20261203021956.43607-1-iasnezhkov@gmail.com>
-References: <20261203021956.43607-1-iasnezhkov@gmail.com>
+From: Weidong Wang <weidongw@illinois.edu>
+Date: Wed, 02 Dec 2026 20:23:59 -0600
+Subject: [PATCH] perf annotate: Return an error for --gtk with
+ --show-nr-samples
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
-Content-Transfer-Encoding: 8bit
+Content-Transfer-Encoding: 7bit
+Message-Id: <20261202-kbug-l1942-v1-1-67b010d660ea@illinois.edu>
+X-B4-Tracking: v=1; b=H4sIAL7SEGsC/6tWKk4tykwtVrJSqFYqSi3LLM7MzwNyDHUUlJIzE
+ vPSU3UzU4B8JSMDIzNDIKGbnVSarptjaGlipGtmYmyebGySYmlkYaQE1FBQlJqWWQE2LDoWwi8
+ uTcpKTS4BmaBUWwsAQCmtaW4AAAA=
+X-Change-ID: 20261202-kbug-l1942-6437c34d9282
+To: Arnaldo Carvalho de Melo <acme@kernel.org>, 
+ Namhyung Kim <namhyung@kernel.org>
+Cc: Peter Zijlstra <peterz@infradead.org>, Ingo Molnar <mingo@redhat.com>, 
+ Mark Rutland <mark.rutland@arm.com>, 
+ Alexander Shishkin <alexander.shishkin@linux.intel.com>, 
+ Jiri Olsa <jolsa@kernel.org>, Ian Rogers <irogers@google.com>, 
+ Adrian Hunter <adrian.hunter@intel.com>, 
+ James Clark <james.clark@linaro.org>, linux-perf-users@vger.kernel.org, 
+ linux-kernel@vger.kernel.org, Weidong Wang <weidongw@illinois.edu>
 X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1796264396; l=1558;
- i=iasnezhkov@gmail.com; s=mindone2026; h=from:subject:message-id;
- bh=7TChn4l99NNGihwGGvCYvs3sRGCZRS4rLPvfIWBRZDM=;
- b=mbOE2WQwaz4tX6moy/xgS/2ys8UzcRA3D7N/2k7TYWchhuG32OKwRtuDYtaSzH16RKFRklKwa
- Je4z5Zfzd8nApRACEdA+kEUe8OWZbfUGT7MYPeGcoobbA8enGyLH2Oj
-X-Developer-Key: i=iasnezhkov@gmail.com; a=ed25519;
- pk=hQgXfiWi4ukk2jh4BHu1vRVhg9BUivo//AFp50AKMag=
-X-Endpoint-Received: by B4 Relay for iasnezhkov@gmail.com/mindone2026 with auth_id=1643
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1796264638; l=1700;
+ i=weidongw@illinois.edu; s=20261108; h=from:subject:message-id;
+ bh=uuDV7+AADJN0fxVvmtZuEJXn72o/GjPXOIOVDTEoA2M=;
+ b=pGYgBuc+kh7xLUdszIU9TkVDvE+AzI60gHSTVqnBbAafOm43FH7lMYtHyQM6tCO5zf9KEf4nw
+ gy3g5FdJAvXCtHcNg2wLcibxxF6t3APnkhCkKgdppZkS8TVgjARmKCe
+X-Developer-Key: i=weidongw@illinois.edu; a=ed25519;
+ pk=DR2S1xPEa5sELrWPfOpvUphJQ2VHC+MDc/wJavE/ifg=
+X-Endpoint-Received: by B4 Relay for weidongw@illinois.edu/20261108 with auth_id=1449
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-lvts_ctrl_start() skips sensors absent from valid_sensor_mask as well
-as sensors whose thermal zone is not present in the device tree
-(-ENODEV), leaving lvts_ctrl->sensors[i].tz as NULL.
+cmd_annotate() rejects --show-nr-samples in --gtk mode by printing an
+error and returning ret. At that point ret holds the successful result
+of hists__init() and is not updated again, so it is 0 and perf annotate
+exits with status 0 without doing anything.
 
-lvts_ctrl_irq_handler(), however, loops over all four sensor slots and
-passes lvts_ctrl->sensors[i].tz unconditionally to
-thermal_zone_device_update(), which dereferences tz immediately if a
-status bit for an unpopulated sensor slot is set in LVTS_MONINTSTS.
+Return -EINVAL instead, as the other option checks in the function do,
+so the failure is visible to callers.
 
-Check lvts_ctrl->sensors[i].tz before calling
-thermal_zone_device_update() while still acknowledging the status bit
-with W1C.
+Found by a static analysis tool.
 
-Fixes: f5f633b18234 ("thermal/drivers/mediatek: Add the Low Voltage Thermal Sensor driver")
-Signed-off-by: Ilia Snezhkov <iasnezhkov@gmail.com>
+The fix and this changelog were drafted with AI assistance (Claude Code,
+with a second review by OpenAI Codex), then reviewed by the submitter.
+
+Fixes: 1ac39372e06f ("perf annotate stdio: Support --show-nr-samples option")
+Signed-off-by: Weidong Wang <weidongw@illinois.edu>
 ---
-No code changes since v1.
-Found and drafted with an AI coding assistant.
+Tested on x86_64 with perf built with GTK4=1, before and after this
+patch: "perf annotate --gtk --show-nr-samples" prints the error and
+exits with status 0 before, and with status 234 (-EINVAL) after.
 
- drivers/thermal/mediatek/lvts_thermal.c | 5 +++--
- 1 file changed, 3 insertions(+), 2 deletions(-)
+Testing:
+- checkpatch.pl --strict: no errors or warnings.
+---
+ tools/perf/builtin-annotate.c | 2 +-
+ 1 file changed, 1 insertion(+), 1 deletion(-)
 
-diff --git a/drivers/thermal/mediatek/lvts_thermal.c b/drivers/thermal/mediatek/lvts_thermal.c
-index 7b4ede8..82707be 100644
---- a/drivers/thermal/mediatek/lvts_thermal.c
-+++ b/drivers/thermal/mediatek/lvts_thermal.c
-@@ -642,8 +642,9 @@ static irqreturn_t lvts_ctrl_irq_handler(struct lvts_ctrl *lvts_ctrl)
- 		if (!(value & masks[i]))
- 			continue;
- 
--		thermal_zone_device_update(lvts_ctrl->sensors[i].tz,
--					   THERMAL_TRIP_VIOLATED);
-+		if (lvts_ctrl->sensors[i].tz)
-+			thermal_zone_device_update(lvts_ctrl->sensors[i].tz,
-+						   THERMAL_TRIP_VIOLATED);
- 		iret = IRQ_HANDLED;
+diff --git a/tools/perf/builtin-annotate.c b/tools/perf/builtin-annotate.c
+index 65846110c309..f3041479a528 100644
+--- a/tools/perf/builtin-annotate.c
++++ b/tools/perf/builtin-annotate.c
+@@ -839,7 +839,7 @@ int cmd_annotate(int argc, const char **argv)
+ #ifdef HAVE_GTK4_SUPPORT
+ 	if (symbol_conf.show_nr_samples && annotate.use_gtk) {
+ 		pr_err("--show-nr-samples is not available in --gtk mode at this time\n");
+-		return ret;
++		return -EINVAL;
  	}
+ #endif
  
--- 
-2.54.0 (Apple Git-157)
 
+---
+base-commit: 316fdb2d4ed172316923794f91dc9cd2b44bebfd
+change-id: 20261202-kbug-l1942-6437c34d9282
+
+Best regards,
+--  
+Weidong Wang <weidongw@illinois.edu>
 
