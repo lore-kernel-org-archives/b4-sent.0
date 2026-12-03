@@ -1,308 +1,107 @@
-From: Matt Thompson <matt@boondocker.io>
-Date: Thu, 03 Dec 2026 15:53:13 -0700
-Subject: [PATCH net v2] i40e: stop XSK queue pairs in VSI shutdown order
+From: Igor Velkov <iav@iav.lv>
+Subject: [PATCH v3 0/2] rockchip: Double the dw_mmc card clock in the mmc
+ driver
+Date: Thu, 03 Dec 2026 22:59:20 +0000
+Message-Id: <20261203-rk3568-sdmmc-clk-v3-0-8dc993f6078f@iav.lv>
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261203-b4-i40e-xsk-queue-order-v2-1-e14b712d5fc2@boondocker.io>
-X-B4-Tracking: v=1; b=H4sIANjyEWsC/4WNwQ6CMBBEf4Xs2TVtQUg8+R+GAy2LrCRdbYFgC
- P9uwQ/wMslM3sysECkwRbhmKwSaObL4ZMwpA9c3/kHIbfJglCl1ErQFcqEIlzjge6KJUEJLAZV
- WuTK5UVVjILVfgTpejuU7eBqh/oVxsk9y4765Yz3HUcLn+J/1Af+9mjVqrPLKdfbSKF2UNyviW
- 3EDhTML1Nu2fQH1GWr92QAAAA==
-X-Change-ID: 20261202-b4-i40e-xsk-queue-order-0103023207a2
-To: Tony Nguyen <anthony.l.nguyen@intel.com>, 
- Przemek Kitszel <przemyslaw.kitszel@intel.com>, 
- Andrew Lunn <andrew+netdev@lunn.ch>, 
- "David S. Miller" <davem@davemloft.net>, Eric Dumazet <edumazet@kernel.org>, 
- Jakub Kicinski <kuba@kernel.org>, Paolo Abeni <pabeni@redhat.com>, 
- Alexei Starovoitov <ast@kernel.org>, Daniel Borkmann <daniel@iogearbox.net>, 
- Jesper Dangaard Brouer <hawk@kernel.org>, 
- John Fastabend <john.fastabend@gmail.com>, 
- Stanislav Fomichev <sdf@fomichev.me>
-Cc: intel-wired-lan@lists.osuosl.org, netdev@vger.kernel.org, 
- bpf@vger.kernel.org, stable@vger.kernel.org, 
- Matt Thompson <matt@boondocker.io>
-X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1796338404; l=9148;
- i=matt@boondocker.io; s=i40e-20261202; h=from:subject:message-id;
- bh=Kw+/QoClE4bHU6sxwMHlGgxkmotvUFCpP7uSDzXIpN8=;
- b=JMY3icTkYRjuI/ul2A6px6E2oxpaQEQvLeWvQo2lqBHsXnJd2h6DzOvwROBwtLqNYZxQXaZpX
- 79Sd/EotFELDOWrcbSMFLUSTTpL5/enI+dF8zjAKY/RkeMXq689sniX
-X-Developer-Key: i=matt@boondocker.io; a=ed25519;
- pk=l4B2XzLnJy69e+DD6+nU7pT3mKYQM4G28KIhAt5IOyA=
-X-Endpoint-Received: by B4 Relay for matt@boondocker.io/i40e-20261202 with auth_id=1723
+X-B4-Tracking: v=1; b=H4sIAEj0EWsC/32Nyw6CMBBFf4V07RhmChRc+R/GRSmDNLxMaxoN4
+ d8tLIwL4/Lc5Jy7CM/OshenZBGOg/V2niLIQyJMp6cbg20iC0qpQMQUXC/zogTfjKMBM/RQ5bU
+ xmhWRUiJqd8etfe7JyzVyZ/1jdq/9IeC2/okFBISsJOY6ozZXeLY6HIcgtlKgL1v+sglS0KXCK
+ mNZt6n52Ou6vgF1Nuqw6wAAAA==
+To: Quentin Schulz <u-boot@0leil.net>, Jonas Karlman <jonas@kwiboo.se>
+Cc: Peng Fan <peng.fan@nxp.com>, Jaehoon Chung <jh80.chung@samsung.com>, 
+ Tanmay Kathpalia <tanmay.kathpalia@altera.com>, 
+ Lukasz Majewski <lukma@nabladev.com>, Tom Rini <trini@konsulko.com>, 
+ Kever Yang <kever.yang@rock-chips.com>, 
+ Elaine Zhang <zhangqing@rock-chips.com>, 
+ Massimo Pegorer <massimo.pegorer+oss@gmail.com>, 
+ u-boot@lists.u-boot-project.org, Igor Velkov <iav@iav.lv>
+X-Mailer: b4 0.13.0
+X-Developer-Signature: v=1; a=openpgp-sha256; l=3365; i=iav@iav.lv;
+ h=from:subject:message-id; bh=z7CoPlxr8wSfmxQ9OEQQqIwusIU+x5G+RZsXyy5Ojv8=;
+ b=owGbwMvMwCVmNH1q96v4SmbG02pJDNmCXzztuRauaumqlqph+a+dw2c641Sy/h4njrSqv1f/t
+ vQfMJzTUcrCIMbFICumyDLhkMatjCVX//p7mD+AmcPKBDKEgYtTACay6AjDX7kV+VIxTudObf+y
+ /J19Yl3Zl6Pd4uE9Ht0TNuj8T/j3K4Hhf2jw3tlxYTZrfvOwvCvoevfix+2y+Q8Dyzk6HGRtVy7
+ zYAAA
+X-Developer-Key: i=iav@iav.lv; a=openpgp;
+ fpr=90C228DA68A4D5FD4F4837E03297958BEA5F7903
+X-Endpoint-Received: by B4 Relay for iav@iav.lv/default with auth_id=1060
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-An AF_XDP zero-copy pool transition on an active X710 can time out
-disabling the regular Tx ring. With 12 combined queues and simultaneous
-2048-frame bursts on queues 0 and 11, the original driver reported
-"VSI seid 390 Tx ring 11 disable timeout" and networking stopped
-responding.
+The CLKGEN unit of the Rockchip dw_mmc controllers divides the input
+clock cclkin by 2 to make the CIU clock. Thirteen clock drivers hide
+it by setting twice the requested rate, the newer ones do not, and
+there the card runs at half the requested clock.
 
-The queue-pair path disables Tx before Rx. The whole-VSI shutdown path
-first announces the Tx disable to firmware, disables Rx, waits for the
-Rx disable erratum, and then disables both regular and XDP Tx queues.
-Use that sequence for a single queue pair as well. Bring Rx up before
-Tx on enable, matching the whole-VSI start path.
+v1 doubled the rate in the RK3568 clock driver. As Jonas and Quentin
+asked, this version requests twice the card clock in rockchip_dw_mmc
+and drops the doubling from the clock drivers, in one commit. Patch 1
+only prepares the RK3568 clock driver for the rates this asks for.
 
-The Tx queue disable request is asynchronous. The X710 leaves QENA_STAT
-set until a disable marker has traversed the Tx pipe, including when
-the descriptor ring is empty. The original ten 10-20 us sleeps can
-report failure while QENA_REQ is clear and QENA_STAT is still set; in
-the test the status then cleared within milliseconds. Poll the status
-with an elapsed-time deadline before cleaning the rings and releasing
-the AF_XDP pool. The deadline covers the observed multi-millisecond
-transitions without using a fixed retry count.
+U-Boot proper with this series was chainloaded from the installed
+U-Boot and read 512 MiB from an SD card in high speed mode; the CRC32
+is the same as without the series:
 
-With this change, 1,000 AF_XDP setup/teardown cycles at 12 queues
-completed 2,048 Tx descriptors per cycle on each of queues 0 and 11.
-Another 310 cycles closed the sockets with 2,048 Tx descriptors per
-queue still uncompleted. Neither test produced a disable timeout or
-AF_XDP teardown warning.
+- RK3568, ODROID-M1: 44.5 s without, 22.3 s with; the clk_sdmmc0
+  parent goes from 50 MHz to 100 MHz
+- RK3328, ROCK64: 23.2 s both; CLKSEL_CON30 stays 0x105
+- RK3399, Helios64, with the board patch from the list on top: 22.7 s
+  both; CLKSEL_CON16 stays 0x105
 
-Fixes: 123cecd427b6 ("i40e: added queue pair disable/enable functions")
-Cc: stable@vger.kernel.org
-Signed-off-by: Matt Thompson <matt@boondocker.io>
+On ODROID-M1, with SPL and U-Boot of this series written to the SD
+card and the SPI SPL erased, the board boots from the card after a
+reboot and after a power cycle. eMMC and SDIO were not tested.
+
+Built for one board of each SoC that enables the driver: evb-rk3036,
+mk808, evb-rk3128, rock, evb-rk3229, firefly-rk3288, rock-pi-s-rk3308,
+rock64-rk3328, evb-px5, rock-pi-4-rk3399, evb-px30, elgin-rv1108,
+sonoff-ihost-rv1126, generic-rk3528, odroid-m1-rk3568, generic-rk3576,
+generic-rk3588.
+
+By the code, RK3506, RK3528, RK3576 and RK3588 now run the card at
+the requested clock instead of half of it. I have none of them.
+
+Signed-off-by: Igor Velkov <iav@iav.lv>
 ---
+Changes in v3:
+- Reword the RK3288_CLKGEN_DIV comment and the commit message of
+  patch 2: CLKGEN divides cclkin by 2 to make the CIU clock (Massimo)
+- Link to v2: https://lore.kernel.org/r/20261130-rk3568-sdmmc-clk-v2-0-a87194e3bf0c@iav.lv
+
 Changes in v2:
-- Share the per-queue disable wait with the full-VSI path, as requested by Maciej Fijalkowski.
-- Order the new local declarations in reverse Christmas tree style.
-- Wait for Tx QENA_STAT with a time-based deadline so the hardware disable marker can drain before AF_XDP buffers are released.
-- Retain the v1 queue shutdown and startup ordering changes.
-- Link to v1: https://patch.msgid.link/20261202-b4-i40e-xsk-queue-order-v1-1-737cfb5a0146@boondocker.io
-
-To: Tony Nguyen <anthony.l.nguyen@intel.com>
-To: Przemek Kitszel <przemyslaw.kitszel@intel.com>
-To: Andrew Lunn <andrew+netdev@lunn.ch>
-To: "David S. Miller" <davem@davemloft.net>
-To: Eric Dumazet <edumazet@kernel.org>
-To: Jakub Kicinski <kuba@kernel.org>
-To: Paolo Abeni <pabeni@redhat.com>
-To: Alexei Starovoitov <ast@kernel.org>
-To: Daniel Borkmann <daniel@iogearbox.net>
-To: Jesper Dangaard Brouer <hawk@kernel.org>
-To: John Fastabend <john.fastabend@gmail.com>
-To: Stanislav Fomichev <sdf@fomichev.me>
-Cc: intel-wired-lan@lists.osuosl.org
-Cc: netdev@vger.kernel.org
-Cc: bpf@vger.kernel.org
----
- drivers/net/ethernet/intel/i40e/i40e_main.c | 148 ++++++++++++++--------------
- 1 file changed, 72 insertions(+), 76 deletions(-)
-
-diff --git a/drivers/net/ethernet/intel/i40e/i40e_main.c b/drivers/net/ethernet/intel/i40e/i40e_main.c
-index abbc71e81..555eac07e 100644
---- a/drivers/net/ethernet/intel/i40e/i40e_main.c
-+++ b/drivers/net/ethernet/intel/i40e/i40e_main.c
-@@ -7,6 +7,7 @@
- #include <linux/net/intel/libie/rx.h>
- #include <linux/if_bridge.h>
- #include <linux/if_macvlan.h>
-+#include <linux/iopoll.h>
- #include <linux/module.h>
- #include <net/pkt_cls.h>
- #include <net/xdp_sock_drv.h>
-@@ -4660,6 +4661,8 @@ static void i40e_netpoll(struct net_device *netdev)
- #endif
- 
- #define I40E_QTX_ENA_WAIT_COUNT 50
-+#define I40E_TXQ_ENABLE_TIMEOUT_US 1000
-+#define I40E_TXQ_DISABLE_TIMEOUT_US 20000
- 
- /**
-  * i40e_pf_txq_wait - Wait for a PF's Tx queue to be enabled or disabled
-@@ -4674,20 +4677,16 @@ static void i40e_netpoll(struct net_device *netdev)
-  **/
- static int i40e_pf_txq_wait(struct i40e_pf *pf, int pf_q, bool enable)
- {
--	int i;
- 	u32 tx_reg;
- 
--	for (i = 0; i < I40E_QUEUE_WAIT_RETRY_LIMIT; i++) {
--		tx_reg = rd32(&pf->hw, I40E_QTX_ENA(pf_q));
--		if (enable == !!(tx_reg & I40E_QTX_ENA_QENA_STAT_MASK))
--			break;
--
--		usleep_range(10, 20);
--	}
--	if (i >= I40E_QUEUE_WAIT_RETRY_LIMIT)
--		return -ETIMEDOUT;
--
--	return 0;
-+	/* QENA_STAT stays set until the disable marker leaves the Tx pipe.
-+	 * The pipe can take milliseconds to drain even when the ring is empty.
-+	 */
-+	return read_poll_timeout(rd32, tx_reg,
-+				 enable == !!(tx_reg & I40E_QTX_ENA_QENA_STAT_MASK),
-+				 200, enable ? I40E_TXQ_ENABLE_TIMEOUT_US :
-+				 I40E_TXQ_DISABLE_TIMEOUT_US, false, &pf->hw,
-+				 I40E_QTX_ENA(pf_q));
- }
- 
- /**
-@@ -5293,6 +5292,39 @@ static void i40e_pf_unquiesce_all_vsi(struct i40e_pf *pf)
- 		i40e_unquiesce_vsi(vsi);
- }
- 
-+static int i40e_queue_pair_wait_queues_disabled(struct i40e_vsi *vsi, int pf_q)
-+{
-+	struct i40e_pf *pf = vsi->back;
-+	int ret;
-+
-+	ret = i40e_pf_txq_wait(pf, pf_q, false);
-+	if (ret) {
-+		dev_info(&pf->pdev->dev,
-+			 "VSI seid %d Tx ring %d disable timeout\n",
-+			 vsi->seid, pf_q);
-+		return ret;
-+	}
-+
-+	if (i40e_enabled_xdp_vsi(vsi)) {
-+		int xdp_q = pf_q + vsi->alloc_queue_pairs;
-+
-+		ret = i40e_pf_txq_wait(pf, xdp_q, false);
-+		if (ret) {
-+			dev_info(&pf->pdev->dev,
-+				 "VSI seid %d XDP Tx ring %d disable timeout\n",
-+				 vsi->seid, xdp_q);
-+			return ret;
-+		}
-+	}
-+
-+	ret = i40e_pf_rxq_wait(pf, pf_q, false);
-+	if (ret)
-+		dev_info(&pf->pdev->dev,
-+			 "VSI seid %d Rx ring %d disable timeout\n",
-+			 vsi->seid, pf_q);
-+	return ret;
-+}
-+
- /**
-  * i40e_vsi_wait_queues_disabled - Wait for VSI's queues to be disabled
-  * @vsi: the VSI being configured
-@@ -5301,41 +5333,13 @@ static void i40e_pf_unquiesce_all_vsi(struct i40e_pf *pf)
-  **/
- int i40e_vsi_wait_queues_disabled(struct i40e_vsi *vsi)
- {
--	struct i40e_pf *pf = vsi->back;
- 	int i, pf_q, ret;
- 
- 	pf_q = vsi->base_queue;
- 	for (i = 0; i < vsi->num_queue_pairs; i++, pf_q++) {
--		/* Check and wait for the Tx queue */
--		ret = i40e_pf_txq_wait(pf, pf_q, false);
--		if (ret) {
--			dev_info(&pf->pdev->dev,
--				 "VSI seid %d Tx ring %d disable timeout\n",
--				 vsi->seid, pf_q);
--			return ret;
--		}
--
--		if (!i40e_enabled_xdp_vsi(vsi))
--			goto wait_rx;
--
--		/* Check and wait for the XDP Tx queue */
--		ret = i40e_pf_txq_wait(pf, pf_q + vsi->alloc_queue_pairs,
--				       false);
--		if (ret) {
--			dev_info(&pf->pdev->dev,
--				 "VSI seid %d XDP Tx ring %d disable timeout\n",
--				 vsi->seid, pf_q);
--			return ret;
--		}
--wait_rx:
--		/* Check and wait for the Rx queue */
--		ret = i40e_pf_rxq_wait(pf, pf_q, false);
--		if (ret) {
--			dev_info(&pf->pdev->dev,
--				 "VSI seid %d Rx ring %d disable timeout\n",
--				 vsi->seid, pf_q);
-+		ret = i40e_queue_pair_wait_queues_disabled(vsi, pf_q);
-+		if (ret)
- 			return ret;
--		}
- 	}
- 
- 	return 0;
-@@ -13408,46 +13412,38 @@ static int i40e_queue_pair_toggle_rings(struct i40e_vsi *vsi, int queue_pair,
- 					bool enable)
- {
- 	struct i40e_pf *pf = vsi->back;
--	int pf_q, ret = 0;
-+	int xdp_q, pf_q, ret;
-+	bool has_xdp;
- 
-+	has_xdp = i40e_enabled_xdp_vsi(vsi);
- 	pf_q = vsi->base_queue + queue_pair;
--	ret = i40e_control_wait_tx_q(vsi->seid, pf, pf_q,
--				     false /*is xdp*/, enable);
--	if (ret) {
--		dev_info(&pf->pdev->dev,
--			 "VSI seid %d Tx ring %d %sable timeout\n",
--			 vsi->seid, pf_q, (enable ? "en" : "dis"));
--		return ret;
--	}
-+	xdp_q = pf_q + vsi->alloc_queue_pairs;
- 
--	i40e_control_rx_q(pf, pf_q, enable);
--	ret = i40e_pf_rxq_wait(pf, pf_q, enable);
--	if (ret) {
--		dev_info(&pf->pdev->dev,
--			 "VSI seid %d Rx ring %d %sable timeout\n",
--			 vsi->seid, pf_q, (enable ? "en" : "dis"));
--		return ret;
--	}
--
--	/* Due to HW errata, on Rx disable only, the register can
--	 * indicate done before it really is. Needs 50ms to be sure
--	 */
--	if (!enable)
--		mdelay(50);
--
--	if (!i40e_enabled_xdp_vsi(vsi))
--		return ret;
-+	if (!enable) {
-+		/* Use the same firmware transition as i40e_vsi_stop_rings().
-+		 * Both TX queues must be announced before RX is stopped.
-+		 */
-+		i40e_pre_tx_queue_cfg(&pf->hw, pf_q, false);
-+		if (has_xdp)
-+			i40e_pre_tx_queue_cfg(&pf->hw, xdp_q, false);
-+		i40e_control_rx_q(pf, pf_q, false);
-+		msleep(I40E_DISABLE_TX_GAP_MSEC);
-+		wr32(&pf->hw, I40E_QTX_ENA(pf_q), 0);
-+		if (has_xdp)
-+			wr32(&pf->hw, I40E_QTX_ENA(xdp_q), 0);
- 
--	ret = i40e_control_wait_tx_q(vsi->seid, pf,
--				     pf_q + vsi->alloc_queue_pairs,
--				     true /*is xdp*/, enable);
--	if (ret) {
--		dev_info(&pf->pdev->dev,
--			 "VSI seid %d XDP Tx ring %d %sable timeout\n",
--			 vsi->seid, pf_q, (enable ? "en" : "dis"));
-+		return i40e_queue_pair_wait_queues_disabled(vsi, pf_q);
- 	}
- 
--	return ret;
-+	/* The whole-VSI enable path brings RX up before TX. */
-+	i40e_control_rx_q(pf, pf_q, true);
-+	ret = i40e_pf_rxq_wait(pf, pf_q, true);
-+	if (ret)
-+		return ret;
-+	ret = i40e_control_wait_tx_q(vsi->seid, pf, pf_q, false, true);
-+	if (ret || !has_xdp)
-+		return ret;
-+	return i40e_control_wait_tx_q(vsi->seid, pf, xdp_q, true, true);
- }
- 
- /**
+- Request twice the card clock in rockchip_dw_mmc and drop the doubling
+  from the thirteen clock drivers that had it (Jonas, Quentin)
+- RK3568: keep only the parent selection, as a separate patch
+- Link to v1: https://lore.kernel.org/r/20261110-rk3568-sdmmc-clk-v1-1-482eeb42f571@iav.lv
 
 ---
-base-commit: c1c39137dcc3134010566ff29a81c93124efa539
-change-id: 20261202-b4-i40e-xsk-queue-order-0103023207a2
+Igor Velkov (2):
+      clk: rockchip: rk3568: Select an SD/SDIO parent for any rate
+      rockchip: Move the dw_mmc clock doubling into the mmc driver
+
+ drivers/clk/rockchip/clk_px30.c   |  9 ++++-----
+ drivers/clk/rockchip/clk_rk3036.c |  7 +++----
+ drivers/clk/rockchip/clk_rk3066.c |  7 +++----
+ drivers/clk/rockchip/clk_rk3128.c |  5 ++---
+ drivers/clk/rockchip/clk_rk3188.c |  7 +++----
+ drivers/clk/rockchip/clk_rk322x.c |  7 +++----
+ drivers/clk/rockchip/clk_rk3288.c |  5 ++---
+ drivers/clk/rockchip/clk_rk3308.c |  9 ++++-----
+ drivers/clk/rockchip/clk_rk3328.c |  9 ++++-----
+ drivers/clk/rockchip/clk_rk3368.c |  6 +++---
+ drivers/clk/rockchip/clk_rk3399.c | 12 +++---------
+ drivers/clk/rockchip/clk_rk3568.c | 29 ++++++++---------------------
+ drivers/clk/rockchip/clk_rv1108.c |  8 ++++----
+ drivers/clk/rockchip/clk_rv1126.c | 11 +++++------
+ drivers/mmc/rockchip_dw_mmc.c     |  5 ++++-
+ 15 files changed, 55 insertions(+), 81 deletions(-)
+---
+base-commit: 55e5c6c34c519947641c3a02e449f09a6c5e8fad
+change-id: 20261110-rk3568-sdmmc-clk-95bccae72277
 
 Best regards,
---  
-Matt Thompson <matt@boondocker.io>
+-- 
+Igor Velkov <iav@iav.lv>
 
