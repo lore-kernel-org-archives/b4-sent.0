@@ -1,123 +1,104 @@
-From: James Sawyer <james@jamessawyer.co.uk>
-Date: Thu, 03 Dec 2026 14:02:44 +0000
-Subject: [PATCH v3] scsi: target: iscsi: reject Text data on a continuation
- request
+From: Yashvardhan Saraf <bobmcd@tuta.io>
+Date: Thu, 03 Dec 2026 19:42:39 +0530
+Subject: [PATCH v2] devres: fix kernel-doc of the variadic
+ devm_kmalloc_obj*() macros
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261203-iscsi-text-double-listadd-v3-1-75dd3ef9ce30@jamessawyer.co.uk>
-X-B4-Tracking: v=1; b=H4sIAAAAAAAC/42NQQ6CMBREr2K6tqQtWsCV9zAuSvsrRQTTDxVCu
- LsFty5YvszMm5kgeAdILoeZeAgOXddGSI8HoivVPoA6E5kIJiQXLKUONTraw9hT0w1lA7Rx2Ct
- jaEyZKVieFbkkcf/2YN24uW/3H+NQ1qD7Vbg2qrjs/LSdB7729vwETjk11hZSKs60ZddavQBRf
- Sbwie6S4UnWvyB2G0U0phJKgOwkz5n5Z1yW5QuHEFaOLgEAAA==
-X-Change-ID: 20261203-iscsi-text-double-listadd-2030d9087986
-To: "Martin K. Petersen" <mkp@kernel.org>
-Cc: linux-scsi@vger.kernel.org, target-devel@vger.kernel.org, 
- linux-kernel@vger.kernel.org, security@kernel.org, 
- James Sawyer <james@jamessawyer.co.uk>
+Message-Id: <20261203-fix-h3-devres-kmalloc-obj-doc-v2-1-af447f976374@tuta.io>
+X-B4-Tracking: v=1; b=H4sIAAAAAAAA/42OQQ6CMBBFr0K6dgxTRNCV9zAsWjqVIlDTlkZDu
+ LsFL+Dq5yV/3vyFeXKGPLtmC3MUjTd2SsAPGWs7MT0IjErMeM7PyPMCtHlDV4Ci6MjDcxTDYFu
+ wsgeVUvJK67KWssYTS46Xo3Sw++/Nj/0se2rDJt0anfHBus8+IOLW+/dXRECoxIWKEmtEpW9hD
+ uJoLGvWdf0CmhLuSNoAAAA=
+X-Change-ID: 20261203-fix-h3-devres-kmalloc-obj-doc-b27ff58bb814
+To: Greg Kroah-Hartman <gregkh@linuxfoundation.org>, 
+ "Rafael J. Wysocki" <rafael@kernel.org>, Danilo Krummrich <dakr@kernel.org>, 
+ Johan Hovold <johan@kernel.org>
+Cc: Randy Dunlap <rdunlap@infradead.org>, driver-core@lists.linux.dev, 
+ Yashvardhan Saraf <bobmcd@tuta.io>
 X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1796306573; l=4810;
- i=james@jamessawyer.co.uk; s=20261203; h=from:subject:message-id;
- bh=UYXaFUJDXjx1NKqBco1RCg9oNtsNzpdWxeOvrKDtdFo=;
- b=j8wIaTjL/SyNXoS9Aw6K8w+S0VSyTzb16hNV3WS5W5qafPZWAfXKWKXwv/kZg1MLMDdc6WQkt
- UE+cqsfJe1wDRsoYRn8JfR4Jfq7oAF66Qlx64xDS+vFxVowkKgcoU5+
-X-Developer-Key: i=james@jamessawyer.co.uk; a=ed25519;
- pk=97d0xHacZOmlJXs5Pj8Vv8mVWW2CBNhqBLMVT3VQjis=
-X-Endpoint-Received: by B4 Relay for james@jamessawyer.co.uk/20261203 with auth_id=1733
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1796307159; l=3641;
+ i=bobmcd@tuta.io; s=bobkernel; h=from:subject:message-id;
+ bh=HE24l4vmvGxRXk0wBZolHDVA6R3/Os4UVurYwzVmpvs=;
+ b=8yLlQaW/hMeBqhhA2XkejOvvd09KDAkkUzLYPDiTO21iHKll7WNozDhfrdEFAOc9hlfDxiNc2
+ o3FCmE+BUuADAwrblVI8v7nr9CYKEnuvpTfz2QjLT8zi3q4zYb12ThT
+X-Developer-Key: i=bobmcd@tuta.io; a=ed25519;
+ pk=1I3MOmmgXLU7ne0uZsAkBoECke8R/Utq8jOgu673kT8=
+X-Endpoint-Received: by B4 Relay for bobmcd@tuta.io/bobkernel with auth_id=1726
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-A Text Request with TTT != 0xFFFFFFFF continues an earlier multi-PDU
-SendTargets response. iscsit_find_cmd_from_itt() looks the command up by
-ITT on conn->conn_cmd_list, so it returns a command that is already
-linked there. Such a continuation is only valid when it is empty. If it
-carries a "SendTargets=" payload, iscsit_process_text_cmd() runs a new
-request on the reused command and calls list_add_tail(&cmd->i_conn_node,
-&conn->conn_cmd_list) on it a second time.
+devm_kmalloc_obj(), devm_kmalloc_objs() and devm_kmalloc_flex() take
+their optional GFP flags through a variadic "..." parameter, but their
+kernel-doc comments document it as "@GFP". scripts/kernel-doc therefore
+warns:
 
-A Text command stays on conn_cmd_list until the initiator's ExpStatSN
-acknowledges it, so the initiator controls whether it is still listed,
-and discovery sessions accept Text Requests without authentication by
-default (iscsit_load_discovery_tpg()).
+  Excess function parameter 'GFP' description in 'devm_kmalloc_obj'
+  Excess function parameter 'GFP' description in 'devm_kmalloc_objs'
+  Excess function parameter 'GFP' description in 'devm_kmalloc_flex'
 
-With another command after it (H -> X -> Y), re-adding X passes the
-CONFIG_LIST_HARDENED checks and leaves H->next == X, X->next == H,
-X->prev == Y. When X is later acknowledged and freed, list_del_init(X)
-also passes the checks and H->next still points to the freed command,
-so the next walk of conn_cmd_list uses freed memory. If X is the tail,
-hardened kernels warn and skip the add; others create a self-loop.
+and the optional argument is missing from the generated documentation.
+Use "@...:" as include/linux/slab.h already does for kmalloc_obj() and
+friends.
 
-Reject a data-carrying continuation in iscsit_setup_text_cmd(), before
-the looked-up command is mutated, next to the existing Text rejects and
-using the same mechanism. This covers iscsi_target, isert and cxgbit,
-which all call iscsit_setup_text_cmd() before iscsit_process_text_cmd().
+Documentation only, no functional change.
 
-Found by source review only; no reproducer was built. Compile-tested
-only (W=1, drivers/target/iscsi/iscsi_target.o, v7.4-rc1, no warnings);
-no iSCSI traffic was run.
+This issue was found with scripts/kernel-doc by an AI coding assistant
+(Claude Opus 5.5), which also drafted this patch. It has been checked
+with scripts/kernel-doc -none -Wall (the three warnings are gone), and
+drivers/base/devres.o, which includes the header, was compile-tested
+with W=1 and smatch on x86_64 allmodconfig without new warnings. Not
+runtime-tested (documentation-only change).
 
-This issue was found and the fix written with AI assistance.
-
-Fixes: e4f4e8016e68 ("iscsi/iser-target: Support multi-sequence sendtargets text response")
-Signed-off-by: James Sawyer <james@jamessawyer.co.uk>
+Fixes: 29a86e8818a8 ("devres: Provide kmalloc_obj*-style API for devm_kmalloc")
+Acked-by: Randy Dunlap <rdunlap@infradead.org>
+Tested-by: Randy Dunlap <rdunlap@infradead.org>
+Signed-off-by: Yashvardhan Saraf <bobmcd@tuta.io>
 ---
-Notes for reviewers (not for the commit):
-- Found by source review with AI assistance; not reproduced, compile-tested only.
-- The looked-up command for a TTT != 0xFFFFFFFF continuation may still be
-  in flight on the TX thread and may even be a non-Text command (the ITT
-  lookup has no type check). This patch rejects before iscsit_setup_text_cmd()
-  mutates it, via the existing iscsit_reject_cmd() path already used for the
-  other Text rejects. The broader question of whether that reject path is
-  itself safe on an in-flight or non-Text command is pre-existing and not
-  addressed here; happy to follow up if you want it handled.
-
-Changes in v3:
-- v2 rejected the continuation in iscsit_process_text_cmd(), AFTER
-  iscsit_setup_text_cmd() had already mutated the looked-up command and
-  freed its text_in_ptr, then repurposed that command through
-  iscsit_reject_cmd(). As the Sashiko review of v2 noted, that is unsafe:
-  the command may be in flight, iscsit_add_reject_from_cmd() overwrites
-  cmd->buf_ptr without freeing the prior buffer, and it drops a
-  target_put_sess_cmd() reference if the ITT matched a SCSI/TMR command.
-- v3 rejects in iscsit_setup_text_cmd() before any mutation, so the
-  looked-up command is left untouched. The list_add_tail() guard from v1
-  is no longer needed and is dropped.
-- v1: https://lore.kernel.org/r/20261203-iscsi-text-double-listadd-v1-1-dff966a10cf0@jamessawyer.co.uk
-- v2: https://lore.kernel.org/r/20261203-iscsi-text-double-listadd-v2-1-36ebee74657d@jamessawyer.co.uk
+Changes in v2:
+- Use my full name in the Signed-off-by line (Randy).
+- Add Randy's Acked-by and Tested-by. No code change.
+- Link to v1: https://patch.msgid.link/20261203-fix-h3-devres-kmalloc-obj-doc-v1-1-7a9e351811df@tuta.io
 ---
- drivers/target/iscsi/iscsi_target.c | 14 ++++++++++++++
- 1 file changed, 14 insertions(+)
+ include/linux/device/devres.h | 6 +++---
+ 1 file changed, 3 insertions(+), 3 deletions(-)
 
-diff --git a/drivers/target/iscsi/iscsi_target.c b/drivers/target/iscsi/iscsi_target.c
-index 124ff269b8e7..d33b563ee83e 100644
---- a/drivers/target/iscsi/iscsi_target.c
-+++ b/drivers/target/iscsi/iscsi_target.c
-@@ -2172,6 +2172,20 @@ iscsit_setup_text_cmd(struct iscsit_conn *conn, struct iscsit_cmd *cmd,
- 					(unsigned char *)hdr);
- 	}
- 
-+	/*
-+	 * A Text Request with TTT != 0xFFFFFFFF continues an earlier
-+	 * SendTargets response and reuses the command found by ITT, which is
-+	 * still linked on conn_cmd_list. Such a continuation must be empty.
-+	 * Reject one that carries data here, before the looked-up command is
-+	 * mutated, rather than process a new request on it.
-+	 */
-+	if (hdr->ttt != cpu_to_be32(0xFFFFFFFF) && payload_length) {
-+		pr_err("Text data on a continuation request is not supported, TTT: 0x%08x\n",
-+		       be32_to_cpu(hdr->ttt));
-+		return iscsit_reject_cmd(cmd, ISCSI_REASON_PROTOCOL_ERROR,
-+					 (unsigned char *)hdr);
-+	}
-+
- 	pr_debug("Got Text Request: ITT: 0x%08x, CmdSN: 0x%08x,"
- 		" ExpStatSN: 0x%08x, Length: %u\n", hdr->itt, hdr->cmdsn,
- 		hdr->exp_statsn, payload_length);
+diff --git a/include/linux/device/devres.h b/include/linux/device/devres.h
+index 7656c9ecd4da..a17077e07590 100644
+--- a/include/linux/device/devres.h
++++ b/include/linux/device/devres.h
+@@ -87,7 +87,7 @@ static inline void *devm_kcalloc(struct device *dev, size_t n, size_t size, gfp_
+  * devm_kmalloc_obj - Device-managed allocation of a single typed object
+  * @DEV: Device to scope the allocation lifetime to.
+  * @VAR_OR_TYPE: Variable or type to allocate.
+- * @GFP: Optional GFP flags (defaults to %GFP_KERNEL).
++ * @...: Optional GFP flags (defaults to %GFP_KERNEL).
+  *
+  * Device-managed counterpart of kmalloc_obj(): the allocation is sized from
+  * @VAR_OR_TYPE and returned as a pointer to that type, not void *.
+@@ -104,7 +104,7 @@ static inline void *devm_kcalloc(struct device *dev, size_t n, size_t size, gfp_
+  * @DEV: Device to scope the allocation lifetime to.
+  * @VAR_OR_TYPE: Variable or type to allocate an array of.
+  * @COUNT: How many elements in the array.
+- * @GFP: Optional GFP flags (defaults to %GFP_KERNEL).
++ * @...: Optional GFP flags (defaults to %GFP_KERNEL).
+  *
+  * Returns: newly allocated pointer to an array of @VAR_OR_TYPE on success, or
+  * NULL on failure (including when the total size overflows).
+@@ -144,7 +144,7 @@ static inline void *devm_kcalloc(struct device *dev, size_t n, size_t size, gfp_
+  * @VAR_OR_TYPE: Variable or type to allocate (with its flexible array).
+  * @FAM: The name of the flexible array member of the structure.
+  * @COUNT: How many flexible array member elements to allocate.
+- * @GFP: Optional GFP flags (defaults to %GFP_KERNEL).
++ * @...: Optional GFP flags (defaults to %GFP_KERNEL).
+  *
+  * Returns: newly allocated pointer to @VAR_OR_TYPE on success, or NULL on
+  * failure. If @FAM has been annotated with __counted_by(), its counter is set
 
 ---
-base-commit: 6628e7d4c6b25c8d18f1345e3a20d21829aae7e4
-change-id: 20261203-iscsi-text-double-listadd-2030d9087986
+base-commit: fe6ff8d5d675c01793b9f051d16055dd4aa75244
+change-id: 20261203-fix-h3-devres-kmalloc-obj-doc-b27ff58bb814
 
 Best regards,
 --  
-James Sawyer <james@jamessawyer.co.uk>
+Yashvardhan Saraf <bobmcd@tuta.io>
 
