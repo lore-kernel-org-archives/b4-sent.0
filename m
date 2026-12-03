@@ -1,187 +1,99 @@
-From: Cunhao Lu <1579567540@qq.com>
-Date: Thu, 03 Dec 2026 18:09:11 +0800
-Subject: [PATCH] pmdomain: core: Propagate power-on errors during system
- resume
+From: Florian Leferenz <florian.leferenz@wabtec.com>
+Date: Thu, 03 Dec 2026 11:18:05 +0100
+Subject: [PATCH] oe/path: don't follow symlinks in copyhardlinktree()'s
+ hardlink test
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261203-fix-genpd-resume-power-on-v1-1-0ef791a73783@qq.com>
-X-B4-Tracking: v=1; b=H4sIAMY/EWsC/yXMUQrCMBCE4auUfXYhjUHFq4gPNpnWFUzCrlWh9
- O5Gffxg5l/IoAKjY7eQ4ikmJTf0m47i9ZInsKRm8s7veu+2PMqbJ+SaWGHzHVzLC8olc9wfEIb
- gQkgjtX9VtPGvfTr/bfNwQ3x8g7SuH/kESct9AAAA
-X-Change-ID: 20261203-fix-genpd-resume-power-on-c78e4b4044df
-To: Ulf Hansson <ulfh@kernel.org>, "Rafael J. Wysocki" <rjw@rjwysocki.net>
-Cc: linux-pm@vger.kernel.org, linux-kernel@vger.kernel.org, 
- stable@vger.kernel.org, Cunhao Lu <1579567540@qq.com>
-X-Mailer: b4 0.15.2
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1796292551; l=5440;
- i=1579567540@qq.com; s=20261015; h=from:subject:message-id;
- bh=72M6e1Y8MaqCoWhwgloaBzJ2+7ZBNNRYAFmEqxs89PM=;
- b=0/0GItbiVb3eZ9ICbQWGJRQZSeyCJXU4ttWfuaEaP8GNLBB0hZ9r4API8+ufbskWNXpb4rbxs
- 9CimowyK2LAA1zQITdipaH4cEXD2U35P0+9qTJFlGyRZT+so64xddcX
-X-Developer-Key: i=1579567540@qq.com; a=ed25519;
- pk=sUTWrzlIwT4C7ctjNfVZAzzg0G7QUn2XxRGpYsw4RtM=
-X-Endpoint-Received: by B4 Relay for 1579567540@qq.com/20261015 with auth_id=1177
+Message-Id: <20261203-fix-copyhardlinktree-dangling-symlink-v1-1-46c4802937ae@wabtec.com>
+X-B4-Tracking: v=1; b=H4sIAAAAAAAC/yWNSw6CQBBEr0J6bSfMkBj1KsbFfApoPwOZASMh3
+ N1Gl69S9WqlgiwodKlWynhLkSEpmENFoXepA0tUJlvbo7F1w618OAzj0rscn5IeUwY4alOh47K
+ 89pAb720LZ4DTmdQ1Zujw93O9/bnM/o4w7XLati8tANwpiQAAAA==
+X-Change-ID: 20261203-fix-copyhardlinktree-dangling-symlink-3bb2fea1ee89
+To: openembedded-core@lists.openembedded.org
+Cc: Florian Leferenz <florian.leferenz@wabtec.com>
+X-Mailer: b4 0.14.3
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1796293089; l=3242;
+ i=florian.leferenz@wabtec.com; s=20261203; h=from:subject:message-id;
+ bh=XKTrylUAmrHPxckmNj23+Hnh34uoDQkbSJYfstydypM=;
+ b=ej4JPhAXGCO6pYTC3mYRb+0KGurDhJLAaWc/SyKsVwVQ4HyeTCt6pA4HU6GxpYy1zvAFctJpW
+ kAiLNTYWV1kAqAg3Hi+WlsHXJrxokfqJFfQTvfj/0JITX7vHku5gXjP
+X-Developer-Key: i=florian.leferenz@wabtec.com; a=ed25519;
+ pk=nb8d0MJNXLzEKULxD89J2Vd0ntxV70/bRdfLv3XNg1U=
+X-Endpoint-Received: by B4 Relay for florian.leferenz@wabtec.com/20261203 with auth_id=1731
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-genpd_sync_power_on() ignores power-on errors and marks the domain on.
-Genpd can then attempt to power on a child after its parent fails and
-run device start and noirq resume callbacks with the domain off.
+copyhardlinktree() hardlinks the first file os.walk() returns to decide
+between hardlinking and a full tar copy. os.link() follows symlinks by
+default, so if that entry is a dangling symlink (e.g. var/lock ->
+/run/lock in a rootfs) the test fails with ENOENT and the whole tree is
+copied with tar. Which entry comes first depends on the directory order
+of the host filesystem, so the result differs between build hosts. Link
+the entry itself instead and add an oe-selftest case for it.
 
-Mark each domain on only after power-on succeeds and return the first
-error before either callback runs. On failure, drop the parent
-subdomain references acquired by the attempt and try to power off the
-parents already processed, in reverse order.
+The standalone wic carries a copy of this code and gets the same fix.
 
-Balance suspended_count even on failure so the next suspend waits for
-all devices to stop before powering off a shared domain. The void
-dev_pm_genpd_resume() path logs the domain name and errno.
-
-Fixes: 802d8b49a770 ("PM / Domains: Introduce simplified power on routine for system resume")
-Cc: stable@vger.kernel.org
-Signed-off-by: Cunhao Lu <1579567540@qq.com>
+AI-Generated: Uses GitHub Copilot
+Signed-off-by: Florian Leferenz <florian.leferenz@wabtec.com>
 ---
-I found this issue while testing RK3572 power domain support.
-
-genpd_sync_power_on() discards power-on errors and marks domains as
-on. Device start and noirq resume can then run with the domain off.
-
-This patch returns the power-on error to the PM core before either
-callback runs for the affected device, unwinds parent references and
-balances the suspend count. dev_pm_genpd_resume() logs the error.
-
-Validation:
-
-- Tested in QEMU with injected power-on errors. Before the fix, device
-  start and noirq resume ran after the errors. With the fix, the PM
-  core received the original errors and genpd skipped both callbacks
-  for the affected device. In a two-device test with a power-on failure,
-  the shared domain's suspend count returned to zero after resume. On
-  the next suspend, the domain powered off only after both devices
-  stopped.
-
-- Tested on OK3572-C by injecting NPU parent and child power-on
-  failures and a shift-ready timeout. Genpd returned the original
-  errors and skipped the NPU consumer's noirq resume callback.
+oe/path: fix copyhardlinktree() hardlink test with dangling symlinks
 ---
- drivers/pmdomain/core.c | 56 ++++++++++++++++++++++++++++++++++++++++---------
- 1 file changed, 46 insertions(+), 10 deletions(-)
+ meta/lib/oe/path.py                   |  2 +-
+ meta/lib/oeqa/selftest/cases/liboe.py | 22 ++++++++++++++++++++++
+ 2 files changed, 23 insertions(+), 1 deletion(-)
 
-diff --git a/drivers/pmdomain/core.c b/drivers/pmdomain/core.c
-index 4e0a76f1f08f..00211ed76d4a 100644
---- a/drivers/pmdomain/core.c
-+++ b/drivers/pmdomain/core.c
-@@ -1586,17 +1586,19 @@ static void genpd_sync_power_off(struct generic_pm_domain *genpd, bool use_lock,
-  * @use_lock: use the lock.
-  * @depth: nesting count for lockdep.
-  *
-- * This function is only called in "noirq" and "syscore" stages of system power
-- * transitions. The "noirq" callbacks may be executed asynchronously, thus in
-- * these cases the lock must be held.
-+ * Noirq callers must hold the domain lock as callbacks may run asynchronously.
-+ * Also used in syscore, cpuidle and CPU hotplug paths.
-+ *
-+ * Return: 0 on success or the power-on error.
-  */
--static void genpd_sync_power_on(struct generic_pm_domain *genpd, bool use_lock,
--				unsigned int depth)
-+static int genpd_sync_power_on(struct generic_pm_domain *genpd,
-+			       bool use_lock, unsigned int depth)
- {
- 	struct gpd_link *link;
-+	int ret;
+diff --git a/meta/lib/oe/path.py b/meta/lib/oe/path.py
+index 5122fcb08e..69199c87da 100644
+--- a/meta/lib/oe/path.py
++++ b/meta/lib/oe/path.py
+@@ -156,7 +156,7 @@ def copyhardlinktree(src, dst):
  
- 	if (genpd_status_on_unlocked(genpd))
--		return;
-+		return 0;
+     if testfile is not None:
+         try:
+-            os.link(testfile, os.path.join(dst, 'testfile'))
++            os.link(testfile, os.path.join(dst, 'testfile'), follow_symlinks=False)
+             os.unlink(os.path.join(dst, 'testfile'))
+             canhard = True
+         except Exception as e:
+diff --git a/meta/lib/oeqa/selftest/cases/liboe.py b/meta/lib/oeqa/selftest/cases/liboe.py
+index 96969da161..3930a31c6d 100644
+--- a/meta/lib/oeqa/selftest/cases/liboe.py
++++ b/meta/lib/oeqa/selftest/cases/liboe.py
+@@ -106,6 +106,28 @@ class CopyTreeTests(OESelftestTestCase):
  
- 	list_for_each_entry(link, &genpd->child_links, child_node) {
- 		genpd_sd_counter_inc(link->parent);
-@@ -1604,14 +1606,40 @@ static void genpd_sync_power_on(struct generic_pm_domain *genpd, bool use_lock,
- 		if (use_lock)
- 			genpd_lock_nested(link->parent, depth + 1);
+         oe.path.remove(testloc)
  
--		genpd_sync_power_on(link->parent, use_lock, depth + 1);
-+		ret = genpd_sync_power_on(link->parent, use_lock, depth + 1);
- 
- 		if (use_lock)
- 			genpd_unlock(link->parent);
++    def test_copy_hardlink_tree_dangling_symlink(self):
++        """
++        Summary:    oe.path.copyhardlinktree() should still hardlink when the
++                    first entry os.walk() returns is a dangling symlink
++        Expected:   the regular file in dst is a hardlink of the one in src
++        Product:    OE-Core
++        """
++        with tempfile.TemporaryDirectory(prefix="oeqa-copyhardlinktree-") as testloc:
++            src = oe.path.join(testloc, 'src')
++            dst = oe.path.join(testloc, 'dst')
++            bb.utils.mkdirhier(oe.path.join(src, 'sub'))
++            # Like var/lock -> /run/lock in a target rootfs
++            os.symlink('/nonexistent/target', oe.path.join(src, 'dangling'))
++            open(oe.path.join(src, 'sub', 'file'), 'w+b').close()
 +
-+		if (ret) {
-+			genpd_sd_counter_dec(link->parent);
-+			goto err;
-+		}
- 	}
++            oe.path.copyhardlinktree(src, dst)
++
++            self.assertTrue(os.path.samefile(oe.path.join(src, 'sub', 'file'),
++                                             oe.path.join(dst, 'sub', 'file')),
++                            "File in dst was copied instead of hardlinked")
++            self.assertEqual(os.readlink(oe.path.join(dst, 'dangling')), '/nonexistent/target')
++
+ class SubprocessTests(OESelftestTestCase):
  
--	_genpd_power_on(genpd, false);
-+	ret = _genpd_power_on(genpd, false);
-+	if (ret)
-+		goto err;
-+
- 	genpd->status = GENPD_STATE_ON;
-+
-+	return 0;
-+
-+ err:
-+	list_for_each_entry_continue_reverse(link,
-+					     &genpd->child_links,
-+					     child_node) {
-+		genpd_sd_counter_dec(link->parent);
-+
-+		if (use_lock)
-+			genpd_lock_nested(link->parent, depth + 1);
-+
-+		genpd_sync_power_off(link->parent, use_lock, depth + 1);
-+		if (use_lock)
-+			genpd_unlock(link->parent);
-+	}
-+
-+	return ret;
- }
- 
- /**
-@@ -1737,10 +1765,13 @@ static int genpd_finish_resume(struct device *dev,
- 		return resume_noirq(dev);
- 
- 	genpd_lock(genpd);
--	genpd_sync_power_on(genpd, true, 0);
-+	ret = genpd_sync_power_on(genpd, true, 0);
- 	genpd->suspended_count--;
- 	genpd_unlock(genpd);
- 
-+	if (ret)
-+		return ret;
-+
- 	if (genpd->dev_ops.stop && genpd->dev_ops.start &&
- 	    !pm_runtime_status_suspended(dev)) {
- 		ret = genpd_start_dev(genpd, dev);
-@@ -1861,6 +1892,7 @@ static void genpd_switch_state(struct device *dev, bool suspend)
- {
- 	struct generic_pm_domain *genpd;
- 	bool use_lock;
-+	int ret;
- 
- 	genpd = dev_to_genpd_safe(dev);
- 	if (!genpd)
-@@ -1875,7 +1907,11 @@ static void genpd_switch_state(struct device *dev, bool suspend)
- 		genpd->suspended_count++;
- 		genpd_sync_power_off(genpd, use_lock, 0);
- 	} else {
--		genpd_sync_power_on(genpd, use_lock, 0);
-+		ret = genpd_sync_power_on(genpd, use_lock, 0);
-+		if (ret)
-+			pr_err("Failed to resume PM domain %s: %d\n",
-+			       genpd->name, ret);
-+
- 		genpd->suspended_count--;
- 	}
- 
+     def test_subprocess_tweak(self):
 
 ---
-base-commit: f38b782ce0702cd07438e982ee42e1f9427d8946
-change-id: 20261203-fix-genpd-resume-power-on-c78e4b4044df
+base-commit: 73216413e23c280ce9accd5e740134b4084c2851
+change-id: 20261203-fix-copyhardlinktree-dangling-symlink-3bb2fea1ee89
 
 Best regards,
---  
-Cunhao Lu <1579567540@qq.com>
+-- 
+Florian Leferenz <florian.leferenz@wabtec.com>
 
