@@ -1,118 +1,66 @@
-From: Anh Nguyen Hoang <anhnh.4work@gmail.com>
-Date: Thu, 03 Dec 2026 04:32:10 -0600
-Subject: [PATCH] btrfs: don't inflate the search ioctl buffer size before a
- retry
+From: Alexandre Rapaille <arapaille@atlr-engineering.com>
+Subject: [PATCH v2 0/2] soc: qcom: smsm: Don't log an error for hosts
+ without a mailbox
+Date: Thu, 03 Dec 2026 11:56:59 +0100
+Message-Id: <20261203-smsm-null-mbox-v2-0-b4b6e224b127@atlr-engineering.com>
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261203-kbug-l1232-v1-1-42bd36fd45e1@gmail.com>
-X-B4-Tracking: v=1; b=H4sIAClFEWsC/yXMTQ5AMBBA4avIrDXR8RtXEQtlyiBIqyIRd1csv
- 8V7F1gyTBbK4AJDB1teFw8ZBtAOzdKT4M4bMMJMYhSLSblezBJjFI1OujwtlNJZDj7YDGk+v1l
- V/7ZOjdTu7wHu+wExFP4kbgAAAA==
-X-Change-ID: 20261203-kbug-l1232-af4d758bbf67
-To: David Sterba <dsterba@suse.com>
-Cc: Chris Mason <mason@kernel.org>, Josef Bacik <josef@toxicpanda.com>, 
- Filipe Manana <fdmanana@suse.com>, linux-btrfs@vger.kernel.org, 
- Anh Nguyen Hoang <anhnh.4work@gmail.com>
+X-B4-Tracking: v=1; b=H4sIAPtKEWsC/3WPwQ7CIAyGX8VwtkbAEfXke5gdgHUbZoCh2zKz7
+ N2Fefb4/W2/tisjTA6J3Q8rSzg7cjFkEMcDs70OHYJrMjNxFopzoYA8eQjTMIA3cQFZSd1Ic73
+ cKmR56J2wdcsufNY/psm80I7FUjqMJgSTdLB9iXZfyUqtdzTG9NmvmXlx/F08c+DQKqsaa4WWp
+ n3ocUiAoXMB80+hO9noWb1t2xeSheUY5QAAAA==
+X-Change-ID: 20261126-smsm-null-mbox-353ad3b8495e
+To: Jassi Brar <jassisinghbrar@gmail.com>, 
+ Bjorn Andersson <andersson@kernel.org>, 
+ Konrad Dybcio <konradybcio@kernel.org>, Abel Vesa <abelvesa@kernel.org>, 
+ Luca Weiss <luca@lucaweiss.eu>
+Cc: linux-arm-msm@vger.kernel.org, linux-kernel@vger.kernel.org, 
+ Konrad Dybcio <konrad.dybcio@oss.qualcomm.com>, 
+ Alexandre Rapaille <arapaille@atlr-engineering.com>
 X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1796293930; l=3451;
- i=anhnh.4work@gmail.com; s=20261127; h=from:subject:message-id;
- bh=Qhs1ThmHy4Gxh7ufyWT0JedPa0SOGpyu6SkBV89z9uI=;
- b=5pblQqiMTlOchPJl6rm73Tje1q3gn4YO4r5hku11n8g5eYs30izOzAa46mLVp+J4E9hSTbUmw
- yTSdfl6ukTLCUPh7M4gc/wEmkUnedrWnANWuW+4H2ef6g2VYo8AkCXM
-X-Developer-Key: i=anhnh.4work@gmail.com; a=ed25519;
- pk=9NJ/0SKqaFZmt1/I5XY11TZSNY2ys6RWB3gvqzrLHmI=
-X-Endpoint-Received: by B4 Relay for anhnh.4work@gmail.com/20261127 with auth_id=1662
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1796295420; l=1383;
+ i=arapaille@atlr-engineering.com; s=20261118; h=from:subject:message-id;
+ bh=othWW8pbq3Way9+Nb3Iws+YZIXf3WB1er2k5oosbrbc=;
+ b=M7D5zs4n7DkZOT2UVko3sjeCYMsqbMBzldArOEAWHyBePIIheO8DJNhRTpiG5TiWhxR0GbpC0
+ ZjWoHh1sAqcD6IiU6v6Z/JrPV/cSbJjL81RxmoIids1F2NWPzpF2cFO
+X-Developer-Key: i=arapaille@atlr-engineering.com; a=ed25519;
+ pk=xskH/sIiNU/aZCeGeBB1TK/AuiG3MXlX0m2wMlbMl08=
+X-Endpoint-Received: by B4 Relay for arapaille@atlr-engineering.com/20261118 with auth_id=1560
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-When the first matching item does not fit in the user buffer,
-copy_to_sk() stores the needed size in *buf_size, clears item_len, and
-sets ret to -EOVERFLOW. It then copies a header with a zero length to
-user space. *buf_size also holds the size of the user buffer.
-copy_to_sk() uses it for its size checks, and search_ioctl() uses it
-for the fault-in.
+On msm8974, smsm logs a mailbox error twice at every boot, once for each
+host that has no mailbox. Patch 1 adds mbox_request_channel_optional()
+to the mailbox core, patch 2 uses it in smsm. Patch 2 depends on
+patch 1.
 
-If copying that header with copy_to_user_nofault() fails, copy_to_sk()
-returns 0 so search_ioctl() faults the buffer in and searches again.
-But *buf_size keeps the needed size. search_ioctl() then faults in that
-larger range. In the next copy_to_sk() call, the item passes the size
-check and is copied in full. The ioctl writes past the buffer the
-caller passed in (buf_size for BTRFS_IOC_TREE_SEARCH_V2, and the fixed
-size args structure for BTRFS_IOC_TREE_SEARCH). It returns success
-instead of -EOVERFLOW or the empty header. If the memory after the
-buffer is not writable, it returns -EFAULT instead.
-
-The header copy can fault after the fault-in when the page is
-reclaimed, zapped, or write-protected in between. For example, another
-thread can do this with madvise(MADV_DONTNEED) or fork(). Both ioctls
-need CAP_SYS_ADMIN, and only the caller's own memory is written.
-
-Store the needed size in *buf_size only when returning -EOVERFLOW,
-after the header is copied. That way, a retry uses the buffer size the
-caller passed in.
-
-Found by a static analysis tool.
-
-Fixes: a48b73eca4ce ("btrfs: fix potential deadlock in the search ioctl")
-Signed-off-by: Anh Nguyen Hoang <anhnh.4work@gmail.com>
----
-Runtime-tested on x86_64 in QEMU (defconfig plus btrfs, no KASAN) on
-7bf28227ce75: a root program searches for one 8038-byte xattr item with
-buf_size 4096 while a second thread calls madvise(MADV_DONTNEED) on the
-buffer page, or fork(), in a loop.
-
-Before: with either madvise or fork in the second thread, some calls
-returned 0 and wrote 3974 bytes past buf_size; same for the v1 ioctl.
-With the memory after the buffer unmapped, some calls failed with
-EFAULT instead.
-After: neither happened.
-
-A single-threaded caller on a swapping guest did not hit it. fstests
-was not run. No Cc: stable: the caller needs CAP_SYS_ADMIN and only its
-own memory is written.
-
-This patch was drafted with AI assistance (Claude, claude-fable-5-2).
-
-Testing:
-- Compile-tested on x86_64 (allmodconfig, W=1): fs/btrfs/ioctl.o; no new
-  warnings.
-- checkpatch.pl --strict: no errors or warnings.
----
- fs/btrfs/ioctl.c | 7 ++++---
- 1 file changed, 4 insertions(+), 3 deletions(-)
-
-diff --git a/fs/btrfs/ioctl.c b/fs/btrfs/ioctl.c
-index 6ebb59d06b0c..67e8c5f457a3 100644
---- a/fs/btrfs/ioctl.c
-+++ b/fs/btrfs/ioctl.c
-@@ -1504,7 +1504,6 @@ static noinline int copy_to_sk(struct btrfs_path *path,
- 			 * handle -EOVERFLOW
- 			 */
- 
--			*buf_size = sizeof(sh) + item_len;
- 			item_len = 0;
- 			ret = -EOVERFLOW;
- 		}
-@@ -1545,9 +1544,11 @@ static noinline int copy_to_sk(struct btrfs_path *path,
- 		}
- 		(*num_found)++;
- 
--		/* -EOVERFLOW from above. */
--		if (ret)
-+		/* -EOVERFLOW from above, report the needed buffer size. */
-+		if (ret) {
-+			*buf_size = sizeof(sh) + btrfs_item_size(leaf, i);
- 			return ret;
-+		}
- 
- 		if (*num_found >= sk->nr_items)
- 			return 1;
+Tested on a Fairphone 2 with next-20261127: without the series the line
+is printed twice at boot, with it not at all. The modem recovered from
+3 forced crashes on both kernels. A boot-time kprobe on
+mbox_request_channel_optional() shows hosts 1-3 get a channel and hosts 0
+and 4 get NULL.
 
 ---
-base-commit: 7bf28227ce75263222261ca29d51e7289f313321
-change-id: 20261203-kbug-l1232-af4d758bbf67
+Changes in v2:
+- Add mbox_request_channel_optional() to the mailbox core and use it,
+  instead of parsing "mboxes" in smsm (Konrad)
+- Drop Fixes: from the smsm patch, it now depends on patch 1
+- Link to v1: https://patch.msgid.link/20261126-smsm-null-mbox-v1-1-f6c6dcc2a3bf@atlr-engineering.com
+
+---
+Alexandre Rapaille (2):
+      mailbox: Add mbox_request_channel_optional()
+      soc: qcom: smsm: Don't log an error for hosts without a mailbox
+
+ drivers/mailbox/mailbox.c      | 62 ++++++++++++++++++++++++++++++------------
+ drivers/soc/qcom/smsm.c        |  4 ++-
+ include/linux/mailbox_client.h |  1 +
+ 3 files changed, 48 insertions(+), 19 deletions(-)
+---
+base-commit: 20eef29b7c8465ac98d7dd6d6f2ac07a8d8056ca
+change-id: 20261126-smsm-null-mbox-353ad3b8495e
 
 Best regards,
 --  
-Anh Nguyen Hoang <anhnh.4work@gmail.com>
+Alexandre Rapaille <arapaille@atlr-engineering.com>
 
