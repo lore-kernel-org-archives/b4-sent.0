@@ -1,10 +1,10 @@
 From: Cunhao Lu <1579567540@qq.com>
-Date: Thu, 03 Dec 2026 15:10:26 +0800
-Subject: [PATCH v2 1/2] dt-bindings: thermal: rockchip: Add RK3572
+Date: Thu, 03 Dec 2026 15:10:27 +0800
+Subject: [PATCH v2 2/2] thermal: rockchip: Add RK3572 support
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261203-add-board-ok3572-c-thermal-v2-1-2f1032e09890@qq.com>
+Message-Id: <20261203-add-board-ok3572-c-thermal-v2-2-2f1032e09890@qq.com>
 References: <20261203-add-board-ok3572-c-thermal-v2-0-2f1032e09890@qq.com>
 In-Reply-To: <20261203-add-board-ok3572-c-thermal-v2-0-2f1032e09890@qq.com>
 To: "Rafael J. Wysocki" <rafael@kernel.org>, 
@@ -16,45 +16,70 @@ Cc: linux-pm@vger.kernel.org, devicetree@vger.kernel.org,
  linux-arm-kernel@lists.infradead.org, linux-rockchip@lists.infradead.org, 
  Cunhao Lu <1579567540@qq.com>
 X-Mailer: b4 0.15.2
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1796281917; l=1172;
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1796281917; l=1934;
  i=1579567540@qq.com; s=20261015; h=from:subject:message-id;
- bh=j58KGIDo+OJpnDS3I132a0e7KCTsbUZtqTR5KU5jJ1o=;
- b=xQVngqYdKUliSME1UZuIXw73j0w41rJcRKukGibISAap8rOHV2Pes0HH1ky5sHwlrvVtUszL9
- s2Mvr4NQWB7C18C21HF2e5r8HeU8e7RCISQot6Fhdu/h2lwdznQGDVT
+ bh=iGIzGI7b+wEvgWwJrE06Zkvy7VrAVyyARyGw+7dLmdo=;
+ b=MTrBFv1cl7C8elGuuEGNC7Me8k5DOqRBEMKqnGPHD79l6IUbeXvO7tfnYoXHzUhHY4F+y3ASO
+ xr9uReh0+3XAJrAk+HzX5uzTBW4t+cErA0/4JEhuQ8Z5+Wu8wacTF6N
 X-Developer-Key: i=1579567540@qq.com; a=ed25519;
  pk=sUTWrzlIwT4C7ctjNfVZAzzg0G7QUn2XxRGpYsw4RtM=
 X-Endpoint-Received: by B4 Relay for 1579567540@qq.com/20261015 with auth_id=1177
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-Document the rockchip,rk3572-tsadc compatible and include RK3572 among
-the TSADC variants that allow per-sensor child nodes.
+Add support for the five TSADC channels on the RK3572: center, GPU/NPU,
+DDR, little CPU cores and big CPU cores.
 
 Signed-off-by: Cunhao Lu <1579567540@qq.com>
-Acked-by: Rob Herring (Arm) <robh@kernel.org>
 ---
- Documentation/devicetree/bindings/thermal/rockchip-thermal.yaml | 2 ++
- 1 file changed, 2 insertions(+)
+ drivers/thermal/rockchip_thermal.c | 28 ++++++++++++++++++++++++++++
+ 1 file changed, 28 insertions(+)
 
-diff --git a/Documentation/devicetree/bindings/thermal/rockchip-thermal.yaml b/Documentation/devicetree/bindings/thermal/rockchip-thermal.yaml
-index 9fa5c4c49d76..7102a581ef72 100644
---- a/Documentation/devicetree/bindings/thermal/rockchip-thermal.yaml
-+++ b/Documentation/devicetree/bindings/thermal/rockchip-thermal.yaml
-@@ -21,6 +21,7 @@ properties:
-       - rockchip,rk3368-tsadc
-       - rockchip,rk3399-tsadc
-       - rockchip,rk3568-tsadc
-+      - rockchip,rk3572-tsadc
-       - rockchip,rk3576-tsadc
-       - rockchip,rk3588-tsadc
-       - rockchip,rv1108-tsadc
-@@ -151,6 +152,7 @@ allOf:
-             contains:
-               enum:
-                 - rockchip,rk3568-tsadc
-+                - rockchip,rk3572-tsadc
-                 - rockchip,rk3576-tsadc
-     then:
-       patternProperties:
+diff --git a/drivers/thermal/rockchip_thermal.c b/drivers/thermal/rockchip_thermal.c
+index 5e32703960ba..e762daab5b01 100644
+--- a/drivers/thermal/rockchip_thermal.c
++++ b/drivers/thermal/rockchip_thermal.c
+@@ -1303,6 +1303,31 @@ static const struct rockchip_tsadc_chip rk3568_tsadc_data = {
+ 	},
+ };
+ 
++static const struct rockchip_tsadc_chip rk3572_tsadc_data = {
++	/* center, gpu_npu, ddr, little_core, big_core */
++	.chn_offset = 0,
++	.chn_num = 5, /* five channels for tsadc */
++	.grf_required = false,
++	.tshut_mode = TSHUT_MODE_GPIO, /* default TSHUT via GPIO give PMIC */
++	.tshut_polarity = TSHUT_LOW_ACTIVE, /* default TSHUT LOW ACTIVE */
++	.tshut_temp = 95000,
++	.initialize = rk_tsadcv8_initialize,
++	.irq_ack = rk_tsadcv4_irq_ack,
++	.control = rk_tsadcv4_control,
++	.get_temp = rk_tsadcv4_get_temp,
++	.set_alarm_temp = rk_tsadcv3_alarm_temp,
++	.set_tshut_temp = rk_tsadcv3_tshut_temp,
++	.set_tshut_mode = rk_tsadcv4_tshut_mode,
++	.get_trim_code = rk_tsadcv2_get_trim_code,
++	.trim_slope = 923,
++	.table = {
++		.id = rk3588_code_table,
++		.length = ARRAY_SIZE(rk3588_code_table),
++		.data_mask = TSADCV4_DATA_MASK,
++		.mode = ADC_INCREMENT,
++	},
++};
++
+ static const struct rockchip_tsadc_chip rk3576_tsadc_data = {
+ 	/* top, big_core, little_core, ddr, npu, gpu */
+ 	.chn_offset = 0,
+@@ -1388,6 +1413,9 @@ static const struct of_device_id of_rockchip_thermal_match[] = {
+ 		.data = (void *)&rk3568_tsadc_data,
+ 	},
+ 	{
++		.compatible = "rockchip,rk3572-tsadc",
++		.data = &rk3572_tsadc_data,
++	}, {
+ 		.compatible = "rockchip,rk3576-tsadc",
+ 		.data = (void *)&rk3576_tsadc_data,
+ 	},
 
 -- 
 2.34.1
