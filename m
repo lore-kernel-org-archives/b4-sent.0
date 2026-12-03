@@ -1,118 +1,144 @@
-From: James Sawyer <james@jamessawyer.co.uk>
-Date: Thu, 03 Dec 2026 12:34:30 +0000
-Subject: [PATCH v2] scsi: target: iscsi: reject Text continuations that
- carry data
+From: Paul Barker <paul@pbarker.dev>
+Date: Thu, 03 Dec 2026 12:39:43 +0000
+Subject: [PATCH] recipes: Use https URLs for github.com
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261203-iscsi-text-double-listadd-v2-1-36ebee74657d@jamessawyer.co.uk>
-X-B4-Tracking: v=1; b=H4sIAAAAAAAC/42NQQ6CMBREr0K6tqStSQVX3sOwKO2vfERq+gEhh
- Ltb8AIuX2bezMoIIgKxa7ayCBMShj6BOmXMNqZ/AEeXmCmhtFTizJEsIR9gHrgLY90B75AG4xx
- PqXClKC5loVny3xE8zsf2vfoxjXULdtgH90aTzBCX43ySe++fn0lyyZ33pdZGCuvFrTUvIDKfB
- WJuQz4+WbVt2xe74+5N3AAAAA==
-X-Change-ID: 20261203-iscsi-text-double-listadd-2030d9087986
-To: "Martin K. Petersen" <mkp@kernel.org>
-Cc: linux-scsi@vger.kernel.org, target-devel@vger.kernel.org, 
- linux-kernel@vger.kernel.org, security@kernel.org, 
- James Sawyer <james@jamessawyer.co.uk>
+Message-Id: <20261203-https-github-v1-1-a06fd5fcc45e@pbarker.dev>
+X-B4-Tracking: v=1; b=H4sIAA5jEWsC/yXMTQ5AMBBA4avIrDXpT1TiKmKhNXQskE6JRNxds
+ fwW713AGAkZmuKCiAcxrUuGKgvwoV8mFDRkg5baKi2NCCltLCZKYXdCWuttZUajaoScbBFHOr9
+ d2/3m3c3o0/uA+34AdsHeaHAAAAA=
+X-Change-ID: 20261203-https-github-066c653f317e
+To: openembedded-core@lists.openembedded.org
+Cc: Paul Barker <paul@pbarker.dev>
 X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1796301271; l=4248;
- i=james@jamessawyer.co.uk; s=20261203; h=from:subject:message-id;
- bh=5QB2YP9j8guvDLJSTPxo34nxgNE906r1SzmwrUDOpA8=;
- b=q/9dQqKCq8BQAn7CyNLXFLm0jE/1+N1p5Tskdmh/ZaHah41n35wBT42zCxDMWWI+0CJdsUbiT
- +HYSR3kCrV1Bx9etzL3Lh4EFSVGJPbxw1ai5SyM13Y/Gknr6UoN9iPY
-X-Developer-Key: i=james@jamessawyer.co.uk; a=ed25519;
- pk=97d0xHacZOmlJXs5Pj8Vv8mVWW2CBNhqBLMVT3VQjis=
-X-Endpoint-Received: by B4 Relay for james@jamessawyer.co.uk/20261203 with auth_id=1733
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1796301589; l=6491;
+ i=paul@pbarker.dev; s=20261127; h=from:subject:message-id;
+ bh=SJYJDI067TMakcXpx5IVE0lgY5XxRvfNxtiKWJfZIPQ=;
+ b=O/F4lBRLYgfJeK5Djduaq7oR6L8Xf2iYnRoWczGwpzWZ5E9NKJRURTkEw9b/DSv9gc8tzW4WE
+ yh2861Y+zphCHZMm5gl13orMmDnLvRi/XlVSTbRK5/EQVNxps0qmwSk
+X-Developer-Key: i=paul@pbarker.dev; a=ed25519;
+ pk=WqW1DI8ojKsslrA2FOhJuBZUdddRnjQP2xjPNaop5PU=
+X-Endpoint-Received: by B4 Relay for paul@pbarker.dev/20261127 with auth_id=1665
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-A Text Request with TTT != 0xFFFFFFFF continues an earlier multi-PDU
-response and reuses the command found by ITT through
-iscsit_find_cmd_from_itt(), which walks conn->conn_cmd_list, so that
-command is already linked there. Only empty continuations are handled
-(the empty_sendtargets path). If the PDU carries a "SendTargets="
-payload, iscsit_process_text_cmd() processes it as a new request on the
-reused command and calls list_add_tail(&cmd->i_conn_node,
-&conn->conn_cmd_list) on it a second time.
-
-A Text command stays on conn_cmd_list until the initiator's ExpStatSN
-acknowledges it, so the initiator controls whether it is still listed.
-Discovery sessions accept Text Requests and do not require
-authentication by default (iscsit_load_discovery_tpg()).
-
-With another command after it (H -> X -> Y), re-adding X passes the
-CONFIG_LIST_HARDENED checks and leaves H->next == X, X->next == H,
-X->prev == Y. When X is later acknowledged and freed, list_del_init(X)
-also passes the checks and H->next still points to the freed command,
-so the next walk of conn_cmd_list uses freed memory. If X is the tail,
-hardened kernels warn and skip the add; others create a self-loop.
-
-Processing the payload also leaves the reused command inconsistent:
-iscsit_setup_text_cmd() has reset targ_xfer_tag, and the
-ICF_SENDTARGETS_* flags are OR-ed into cmd_flags without clearing the
-previous ones.
-
-Reject a Text continuation that carries data before it is processed.
-iscsit_reject_cmd() does not link the command again. This covers
-iscsi_target, isert and cxgbit, which all reach this function.
-
-Found by source review only; no reproducer was built. The fix was
-compile-tested only: built with W=1 (drivers/target/iscsi/iscsi_target.o)
-on v7.4-rc1 without warnings; no iSCSI traffic was run.
-
-This issue was found and the fix written with AI assistance.
-
-Fixes: e4f4e8016e68 ("iscsi/iser-target: Support multi-sequence sendtargets text response")
-Signed-off-by: James Sawyer <james@jamessawyer.co.uk>
+Signed-off-by: Paul Barker <paul@pbarker.dev>
 ---
-Notes for reviewers (not for the commit):
-- Found by source review with AI assistance and not reproduced: I did not
-  build a trigger. The fix is compile-tested only. Please treat the list
-  analysis in the commit message as reasoning, not observation.
-- Related point I have not analysed: in a logged-in session the same
-  ITT lookup can return a non-Text command (e.g. SCSI), and an empty
-  continuation still runs the empty_sendtargets path on it. Rejecting the
-  PDU unless cmd->iscsi_opcode == ISCSI_OP_TEXT in the TTT != 0xFFFFFFFF
-  lookup (iscsi_target, isert, cxgbit) would close that too.
+ meta/recipes-core/update-rc.d/update-rc.d_0.8.bb         | 2 +-
+ meta/recipes-devtools/python/python3-git_3.2.1.bb        | 2 +-
+ meta/recipes-devtools/python/python3-gitdb_4.0.12.bb     | 2 +-
+ meta/recipes-devtools/python/python3-magic_0.4.27.bb     | 2 +-
+ meta/recipes-devtools/python/python3-markupsafe_3.0.4.bb | 2 +-
+ meta/recipes-devtools/python/python3-smmap_6.0.0.bb      | 2 +-
+ meta/recipes-extended/shadow/shadow-sysroot_4.6.bb       | 4 ++--
+ meta/recipes-extended/shadow/shadow_4.20.4.bb            | 4 ++--
+ 8 files changed, 10 insertions(+), 10 deletions(-)
 
-Changes in v2:
-- Reject a Text continuation that carries data instead of only skipping
-  the second list_add_tail(). The reused command was otherwise processed
-  with stale targ_xfer_tag and accumulated ICF_SENDTARGETS_* flags
-  (pointed out by the Sashiko review of v1).
-- Link to v1: https://lore.kernel.org/r/20261203-iscsi-text-double-listadd-v1-1-dff966a10cf0@jamessawyer.co.uk
+diff --git a/meta/recipes-core/update-rc.d/update-rc.d_0.8.bb b/meta/recipes-core/update-rc.d/update-rc.d_0.8.bb
+index 124b7d32a2a3..29a223195f1b 100644
+--- a/meta/recipes-core/update-rc.d/update-rc.d_0.8.bb
++++ b/meta/recipes-core/update-rc.d/update-rc.d_0.8.bb
+@@ -1,5 +1,5 @@
+ SUMMARY = "manage symlinks in /etc/rcN.d"
+-HOMEPAGE = "http://github.com/philb/update-rc.d/"
++HOMEPAGE = "https://github.com/philb/update-rc.d/"
+ DESCRIPTION = "update-rc.d is a utility that allows the management of symlinks to the initscripts in the /etc/rcN.d directory structure."
+ SECTION = "base"
+ 
+diff --git a/meta/recipes-devtools/python/python3-git_3.2.1.bb b/meta/recipes-devtools/python/python3-git_3.2.1.bb
+index cfa5f2b57a9c..621f758d0dd6 100644
+--- a/meta/recipes-devtools/python/python3-git_3.2.1.bb
++++ b/meta/recipes-devtools/python/python3-git_3.2.1.bb
+@@ -3,7 +3,7 @@ DESCRIPTION = "GitPython provides object model read and write access to \
+ a git repository. Access repository information conveniently, alter the \
+ index directly, handle remotes, or go down to low-level object database \
+ access with big-files support."
+-HOMEPAGE = "http://github.com/gitpython-developers/GitPython"
++HOMEPAGE = "https://github.com/gitpython-developers/GitPython"
+ SECTION = "devel/python"
+ LICENSE = "BSD-3-Clause"
+ LIC_FILES_CHKSUM = "file://LICENSE;md5=5279a7ab369ba336989dcf2a107e5c8e"
+diff --git a/meta/recipes-devtools/python/python3-gitdb_4.0.12.bb b/meta/recipes-devtools/python/python3-gitdb_4.0.12.bb
+index 9ee10d949c15..027bd13534fe 100644
+--- a/meta/recipes-devtools/python/python3-gitdb_4.0.12.bb
++++ b/meta/recipes-devtools/python/python3-gitdb_4.0.12.bb
+@@ -1,5 +1,5 @@
+ SUMMARY = "A pure-Python git object database"
+-HOMEPAGE = "http://github.com/gitpython-developers/gitdb"
++HOMEPAGE = "https://github.com/gitpython-developers/gitdb"
+ SECTION = "devel/python"
+ LICENSE = "BSD-3-Clause"
+ LIC_FILES_CHKSUM = "file://LICENSE;md5=59e5ecb13339a936eedf83282eaf4528"
+diff --git a/meta/recipes-devtools/python/python3-magic_0.4.27.bb b/meta/recipes-devtools/python/python3-magic_0.4.27.bb
+index f871b1c2cb89..b3edb2936cd1 100644
+--- a/meta/recipes-devtools/python/python3-magic_0.4.27.bb
++++ b/meta/recipes-devtools/python/python3-magic_0.4.27.bb
+@@ -2,7 +2,7 @@ SUMMARY = "File type identification using libmagic"
+ DESCRIPTION = "This module uses ctypes to access the libmagic file type \
+     identification library. It makes use of the local magic database and supports \
+     both textual and MIME-type output."
+-HOMEPAGE = "http://github.com/ahupp/python-magic"
++HOMEPAGE = "https://github.com/ahupp/python-magic"
+ 
+ LICENSE = "MIT"
+ LIC_FILES_CHKSUM = "file://LICENSE;md5=61495c152d794e6be5799a9edca149e3"
+diff --git a/meta/recipes-devtools/python/python3-markupsafe_3.0.4.bb b/meta/recipes-devtools/python/python3-markupsafe_3.0.4.bb
+index 63b9fb480119..fc94239d330e 100644
+--- a/meta/recipes-devtools/python/python3-markupsafe_3.0.4.bb
++++ b/meta/recipes-devtools/python/python3-markupsafe_3.0.4.bb
+@@ -1,5 +1,5 @@
+ SUMMARY = "Implements a XML/HTML/XHTML Markup safe string for Python"
+-HOMEPAGE = "http://github.com/mitsuhiko/markupsafe"
++HOMEPAGE = "https://github.com/mitsuhiko/markupsafe"
+ LICENSE = "BSD-3-Clause"
+ LIC_FILES_CHKSUM = "file://LICENSE.txt;md5=ffeffa59c90c9c4a033c7574f8f3fb75"
+ 
+diff --git a/meta/recipes-devtools/python/python3-smmap_6.0.0.bb b/meta/recipes-devtools/python/python3-smmap_6.0.0.bb
+index bfd3d52865f7..37982fe6e07e 100644
+--- a/meta/recipes-devtools/python/python3-smmap_6.0.0.bb
++++ b/meta/recipes-devtools/python/python3-smmap_6.0.0.bb
+@@ -2,7 +2,7 @@ SUMMARY = "Python implementation of a sliding window memory map manager"
+ DESCRIPTION = "A pure Python implementation of a sliding memory map to \
+ help unifying memory mapped access on 32 and 64 bit systems and to help \
+ managing resources more efficiently."
+-HOMEPAGE = "http://github.com/gitpython-developers/GitPython"
++HOMEPAGE = "https://github.com/gitpython-developers/GitPython"
+ SECTION = "devel/python"
+ LICENSE = "BSD-3-Clause"
+ LIC_FILES_CHKSUM = "file://PKG-INFO;beginline=8;endline=8;md5=e910b35b0ef4e1f665b9a75d6afb7709"
+diff --git a/meta/recipes-extended/shadow/shadow-sysroot_4.6.bb b/meta/recipes-extended/shadow/shadow-sysroot_4.6.bb
+index 54ef18479e34..89f9d0bd7c0d 100644
+--- a/meta/recipes-extended/shadow/shadow-sysroot_4.6.bb
++++ b/meta/recipes-extended/shadow/shadow-sysroot_4.6.bb
+@@ -1,6 +1,6 @@
+ SUMMARY = "Shadow utils requirements for useradd.bbclass"
+-HOMEPAGE = "http://github.com/shadow-maint/shadow"
+-BUGTRACKER = "http://github.com/shadow-maint/shadow/issues"
++HOMEPAGE = "https://github.com/shadow-maint/shadow"
++BUGTRACKER = "https://github.com/shadow-maint/shadow/issues"
+ SECTION = "base utils"
+ LICENSE = "Artistic-1.0 OR BSD-3-Clause"
+ LIC_FILES_CHKSUM = "file://login.defs_shadow-sysroot;endline=1;md5=ceddfb61608e4db87012499555184aed"
+diff --git a/meta/recipes-extended/shadow/shadow_4.20.4.bb b/meta/recipes-extended/shadow/shadow_4.20.4.bb
+index 9607bfcdc21b..6d3c8915cd04 100644
+--- a/meta/recipes-extended/shadow/shadow_4.20.4.bb
++++ b/meta/recipes-extended/shadow/shadow_4.20.4.bb
+@@ -1,7 +1,7 @@
+ SUMMARY = "Tools to change and administer password and group data"
+-HOMEPAGE = "http://github.com/shadow-maint/shadow"
++HOMEPAGE = "https://github.com/shadow-maint/shadow"
+ DESCRIPTION = "${SUMMARY}"
+-BUGTRACKER = "http://github.com/shadow-maint/shadow/issues"
++BUGTRACKER = "https://github.com/shadow-maint/shadow/issues"
+ SECTION = "base/utils"
+ LICENSE = "BSD-3-Clause"
+ LIC_FILES_CHKSUM = "file://COPYING;md5=c9a450b7be84eac23e6353efecb60b5b \
+
 ---
- drivers/target/iscsi/iscsi_target.c | 11 +++++++++++
- 1 file changed, 11 insertions(+)
-
-diff --git a/drivers/target/iscsi/iscsi_target.c b/drivers/target/iscsi/iscsi_target.c
-index 124ff269b8e7..f542098e5d87 100644
---- a/drivers/target/iscsi/iscsi_target.c
-+++ b/drivers/target/iscsi/iscsi_target.c
-@@ -2207,6 +2207,17 @@ iscsit_process_text_cmd(struct iscsit_conn *conn, struct iscsit_cmd *cmd,
- 		}
- 		goto empty_sendtargets;
- 	}
-+	/*
-+	 * A Text Request with TTT != 0xFFFFFFFF continues an earlier
-+	 * response and reuses the command found by ITT, which is still on
-+	 * conn_cmd_list. Only an empty continuation is supported; a new
-+	 * request must not be processed on that command.
-+	 */
-+	if (hdr->ttt != cpu_to_be32(0xFFFFFFFF)) {
-+		pr_err("Text continuation with data is not supported, TTT: 0x%08x\n",
-+		       be32_to_cpu(hdr->ttt));
-+		goto reject;
-+	}
- 	if (strncmp("SendTargets=", text_in, 12) != 0) {
- 		pr_err("Received Text Data that is not"
- 			" SendTargets, cannot continue.\n");
-
----
-base-commit: 6628e7d4c6b25c8d18f1345e3a20d21829aae7e4
-change-id: 20261203-iscsi-text-double-listadd-2030d9087986
+base-commit: 09ba457b9f2bcbf4e44bb9d262c0e1b7f4b8a707
+change-id: 20261203-https-github-066c653f317e
 
 Best regards,
 --  
-James Sawyer <james@jamessawyer.co.uk>
+Paul Barker <paul@pbarker.dev>
 
