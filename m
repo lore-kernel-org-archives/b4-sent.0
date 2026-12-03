@@ -1,157 +1,94 @@
-From: Elvis Pranskevichus <el@prans.net>
-Date: Thu, 03 Dec 2026 11:32:57 -0800
-Subject: [PATCH] diff: honor --no-optional-locks when refreshing the index
+From: David Heidelberg <david@ixit.cz>
+Subject: [PATCH v4 0/3] Add modemsmem for Google phones
+Date: Thu, 03 Dec 2026 20:53:15 +0100
+Message-Id: <20261203-modemsmem-v4-0-49279fa61909@ixit.cz>
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261203-diff-optional-locks-v1-1-ca3fa3f08175@prans.net>
-X-B4-Tracking: v=1; b=H4sIAAAAAAAC/yXMQQqDMBCF4avIrB3QtFXjVcSFTSbtqBjJWBHEu
- xvr8oP3/h2EApNAnewQaGVhP0XkaQLm200fQrbRoDJV5Cp7oGXn0M9L3HUjjt4MgtpZren5qsi
- WEJ9zIMfbv9q0t+X37sksVwqO4wRFqzqCdwAAAA==
-X-Change-ID: 20261203-diff-optional-locks-9fd99e458ed7
-To: git@vger.kernel.org
-Cc: Junio C Hamano <gitster@pobox.com>, Jeff King <peff@peff.net>, 
- Elijah Newren <newren@gmail.com>, Elvis Pranskevichus <el@prans.net>
-X-Mailer: b4 0.15.2
-X-Developer-Signature: v=1; a=openpgp-sha256; l=4378; i=el@prans.net;
- h=from:subject:message-id; bh=W5Fv5eQLA9oLxm9Mnf97ySPFwVIU0yfz849mCgEO4dQ=;
- b=owEBiQJ2/ZANAwAIAVA2MjqpipzsAcsmYgBrEcQavWUOL247mhqBCbawmWboua27VVm51jZT3
- a7mNWO8eeCJAk8EAAEIADkWIQTBxwvgDTX/s9V480tQNjI6qYqc7AUCaxHEGhsUgAAAAAAEAA5t
- YW51MiwyLjUrMS4xMiwzLDIACgkQUDYyOqmKnOyGPRAAunTaPHxxEwnQp7KVmgOkWs95LgbVtov
- V89P6we7Yl3syaalSmF27f6vvW5yBnXbQfhPCsMFPK0cMEGHHAsxAycyXaui1QkmeiX1zIhcg9F
- VfeP5KKjKy7M449+Y1w5QCCBcNK/uWlmGSNI/UJMQzaYXq3H/fK54TGKeYT8HT8R1eZGAZFReO0
- pwwNp9BiUL8sGm60ZDHcGF1ntT3p9fVzVoXaF5742sjYMNrT08IZMg5mgV8e0yiDtKhrsK/ZuXh
- PiGcY9kv5eCenxRlc+NbxA5WGBzlEgDPFXJueVSZyjMRrijFIcnxYLPly9nk8//BdE8oKe7kzCA
- 4xN8gIiOsAUZOvY9m1cymW+g9EhkMkwEkNqkcAEfnPp+G+G6RWWzijtpV4ypYIBwgOVMA9Ep52l
- xhChROWATxORFUEmNaJVGZFJXixDRuqz3xFAqVRPoLqT9PLAgWo9YZorvZVvyN9iK+cyMHfAzFz
- 98upqieH7zqOHgxPHQXURU/18SKIjskRpTdQkab8q66e4Rt4gcpQUtA+2ZdnvXbLIL33I1w+Jwj
- Jmcr4D4LilCg5D8pYgn1j7BswOFzRvoSqzriGsj8G5dJxGoMxPU282ck+B6OcQqxp96uR4e4N80
- PpOpqFualiS2q3tAbwCGyH8/8sqIrxX+hfKPMhcyAItPIIEnFPKk=
-X-Developer-Key: i=el@prans.net; a=openpgp;
- fpr=DC5DF68AFF7AB9EFA5AD2E09C105B3AAFCEA6BB1
-X-Endpoint-Received: by B4 Relay for el@prans.net/default with auth_id=1735
+X-B4-Tracking: v=1; b=H4sIAAAAAAAC/3WOzQ6CMBAGX4X0bE3/KOLJ9zAeaLtITQDTYoMS3
+ t0WE5VEj18yM7sT8uAseLTPJuQgWG/7Lg6xyZBuqu4M2Jq4ESNMkpJI3PYGWt9Ci8uKGk1JQep
+ CochfHdR2XFrH02v7m7qAHlIgEY31Q+/uy7FAE/erGygmuOKSC5XnfCfowY522OoHStXA/nose
+ t9PrT3+9iilK49HjwlQugAjQZUfb57nJyziKXsiAQAA
+X-Change-ID: 20260906-modemsmem-9a1dc1070f7b
+To: Bjorn Andersson <andersson@kernel.org>, 
+ Mathieu Poirier <mathieu.poirier@linaro.org>, Rob Herring <robh@kernel.org>, 
+ Krzysztof Kozlowski <krzk+dt@kernel.org>, 
+ Conor Dooley <conor+dt@kernel.org>, 
+ Sibi Sankar <sibi.sankar@oss.qualcomm.com>, 
+ Konrad Dybcio <konradybcio@kernel.org>, Abel Vesa <abelvesa@kernel.org>, 
+ Miro Mraz <mraz.miro@seznam.cz>
+Cc: Konrad Dybcio <konrad.dybcio@oss.qualcomm.com>, 
+ Richard Acayan <mailingradian@gmail.com>, linux-arm-msm@vger.kernel.org, 
+ linux-remoteproc@vger.kernel.org, devicetree@vger.kernel.org, 
+ linux-kernel@vger.kernel.org, phone-devel@vger.kernel.org, 
+ David Heidelberg <david@ixit.cz>
+X-Mailer: b4 0.16.0
+X-Developer-Signature: v=1; a=openpgp-sha256; l=2097; i=david@ixit.cz;
+ h=from:subject:message-id; bh=sWI8N4JqbimC93C7rZLoN+RPey6XzDsRjtxpbTZpEkc=;
+ b=owEBbQKS/ZANAwAIAWACP8TTSSByAcsmYgBrEcitl8IvdPfTal75M/LGgtOq0EHAqC4w5S82n
+ 92qdOWhm/OJAjMEAAEIAB0WIQTXegnP7twrvVOnBHRgAj/E00kgcgUCaxHIrQAKCRBgAj/E00kg
+ clcyD/9WjnJgjqECGyl5nE7En7rqSB6+ADQ2Fz8W0oFbagr+ZKx98GF+2PYL7un5Q4PdqhIxrgP
+ 59VPqOBsfoZIEZZPgEyjwApZX9siLn6NargFLk+PCku/RiaY0dD8jCFpKqM7f2OgLJR83sOV1qS
+ WO8qpxjxCpt+dQnuD0ehqYqePdEk+cO9GIt0/pgQWVdan0vX/FGl+etR8urtTSO2p8A7cUW9xAH
+ Z1IDXwnezyqTYUy5dYo54pIBhn3TUoaLW+HR73KNZo9eXV3aomPg+iRF3qCQijNwqN4kOFF9hVV
+ hUGQof1meVuJ8qMhMprygxKRakMMFbX/L+87YiDyENe6uRDq1AC3RKX1d+04ha6EsRj0zhe5NNX
+ GVwL/RTgyBKWASj8bwuvs/qeLA6pLCbZo17XDlFsx0o65VmmFSEHeM8Pg9Qe6iVouzReN9nw0dZ
+ jHoWMJZxzRbrBTvgA+07pz5Ngeps4hHt0SacYbDLShyXoXC8qBpCf5Y0/s1XuaytXKNJMx7D7gs
+ 7FZlPjsbHz7jqF9Gef5Ts7TkxwQ4+F1S6lifAnm+8+OzRD9dPwIZr1uTbrtl6t/nPKR/QWHDc2c
+ tP7PNjXZA+RuT0rUzrSGwyAgX67Z6Vh6XDdE6PdJpVFVZxGQ+OArJU5lSmTbkHUH4QpRuC2yRso
+ 7O/g8hUTtAKl3yg==
+X-Developer-Key: i=david@ixit.cz; a=openpgp;
+ fpr=D77A09CFEEDC2BBD53A7047460023FC4D3492072
+X-Endpoint-Received: by B4 Relay for david@ixit.cz/default with auth_id=355
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-When "git diff" compares the work tree with the index and finds paths
-whose stat information changed but whose contents did not, it takes the
-index lock and writes the refreshed stat information back.  27344d6a6c
-(git: add --no-optional-locks option, 2017-09-27) taught "git status" to
-skip this opportunistic write, so that tools running in the background
-do not hold index.lock while the user runs a command, but "git diff"
-still takes the lock and ignores --no-optional-locks.  Fix this.
+The modem on the Pixel 3 family will not come up without the SoC
+information Google's downstream kernel publishes in SMEM item 134.
+This is the upstream version, modelled per review feedback as a
+property of the modem remoteproc node rather than a standalone node
+and driver.
 
-Signed-off-by: Elvis Pranskevichus <el@prans.net>
----
- Documentation/config/diff.adoc |  3 ++-
- Documentation/git.adoc         |  4 ++--
- builtin/diff.c                 |  4 ++++
- t/meson.build                  |  1 +
- t/t4075-diff-optional-locks.sh | 32 ++++++++++++++++++++++++++++++++
- 5 files changed, 41 insertions(+), 3 deletions(-)
+This replaces the standalone drivers/soc/qcom/modemsmem driver from
+the previous revision: per review feedback the requirement is better
+modelled as a property of the modem remoteproc node, with the
+conditional snippet in the remoteproc driver.
 
-diff --git a/Documentation/config/diff.adoc b/Documentation/config/diff.adoc
-index 1135a62a0a..9a8fae2f3b 100644
---- a/Documentation/config/diff.adoc
-+++ b/Documentation/config/diff.adoc
-@@ -6,7 +6,8 @@
- 	contents in the work tree match the contents in the
- 	index.  This option defaults to `true`.  Note that this
- 	affects only `git diff` Porcelain, and not lower level
--	`diff` commands such as `git diff-files`.
-+	`diff` commands such as `git diff-files`.  The refresh is an
-+	optional operation, so `--no-optional-locks` skips it.
- 
- `diff.dirstat`::
- ifdef::git-diff[]
-diff --git a/Documentation/git.adoc b/Documentation/git.adoc
-index 1aa0608bae..82ceb8771a 100644
---- a/Documentation/git.adoc
-+++ b/Documentation/git.adoc
-@@ -1042,8 +1042,8 @@ be in the future).
- `GIT_OPTIONAL_LOCKS`::
- 	If this Boolean environment variable is set to false, Git will complete any requested operation without
- 	performing any optional sub-operations that require taking a lock.
--	For example, this will prevent `git status` from refreshing the
--	index as a side effect. This is useful for processes running in
-+	For example, this will prevent `git status` and `git diff` from
-+	refreshing the index as a side effect. This is useful for processes running in
- 	the background which do not want to cause lock contention with
- 	other operations on the repository.  Defaults to `1`.
- 
-diff --git a/builtin/diff.c b/builtin/diff.c
-index 18b1083e98..c70f93ba29 100644
---- a/builtin/diff.c
-+++ b/builtin/diff.c
-@@ -18,6 +18,7 @@
- #include "diff.h"
- #include "diff-merges.h"
- #include "diffcore.h"
-+#include "environment.h"
- #include "preload-index.h"
- #include "read-cache-ll.h"
- #include "revision.h"
-@@ -239,6 +240,9 @@ static void refresh_index_quietly(void)
- 	struct lock_file lock_file = LOCK_INIT;
- 	int fd;
- 
-+	if (!use_optional_locks())
-+		return;
-+
- 	fd = repo_hold_locked_index(the_repository, &lock_file, 0);
- 	if (fd < 0)
- 		return;
-diff --git a/t/meson.build b/t/meson.build
-index 1cf1d95f70..88ba38b027 100644
---- a/t/meson.build
-+++ b/t/meson.build
-@@ -527,6 +527,7 @@ integration_tests = [
-   't4072-diff-max-depth.sh',
-   't4073-diff-stat-name-width.sh',
-   't4074-diff-shifted-matched-group.sh',
-+  't4075-diff-optional-locks.sh',
-   't4100-apply-stat.sh',
-   't4101-apply-nonl.sh',
-   't4102-apply-rename.sh',
-diff --git a/t/t4075-diff-optional-locks.sh b/t/t4075-diff-optional-locks.sh
-new file mode 100755
-index 0000000000..0c111bf6fe
---- /dev/null
-+++ b/t/t4075-diff-optional-locks.sh
-@@ -0,0 +1,32 @@
-+#!/bin/sh
-+
-+test_description='git diff refreshes the index only when optional locks are allowed'
-+
-+. ./test-lib.sh
-+
-+test_expect_success 'setup' '
-+	echo content >file &&
-+	git add file &&
-+	git commit -m initial
-+'
-+
-+test_expect_success '--no-optional-locks prevents index refresh' '
-+	test-tool chmtime -10 file &&
-+	test_set_magic_mtime .git/index &&
-+	git --no-optional-locks diff >out &&
-+	test_must_be_empty out &&
-+	test_is_magic_mtime .git/index &&
-+	git diff >out &&
-+	test_must_be_empty out &&
-+	! test_is_magic_mtime .git/index
-+'
-+
-+test_expect_success 'GIT_OPTIONAL_LOCKS=0 prevents index refresh' '
-+	test-tool chmtime -10 file &&
-+	test_set_magic_mtime .git/index &&
-+	GIT_OPTIONAL_LOCKS=0 git diff >out &&
-+	test_must_be_empty out &&
-+	test_is_magic_mtime .git/index
-+'
-+
-+test_done
+Changes in v4:
+- Replace dev_err_probe() with dev_err() in q6v5_socinfo_publish(), as
+  it runs from q6v5_start() rather than probe. (Konrad)
+- Validate SMEM item sizes returned by qcom_smem_get() for both socinfo
+  and SMEM_ID_VENDOR0. (Konrad)
+- Drop alignment padding around '=' in struct modem_smem_info
+  initializer. (Konrad)
+- Pick up Reviewed-by tags.
+- Link to v3: https://patch.msgid.link/20261116-modemsmem-v3-0-24ebc7ed6eb9@ixit.cz
+
+Changes in v3:
+- Represent the requirement as a "google,require-socinfo" property on
+  the MSS remoteproc node instead of a standalone node and driver.
+  (Bjorn)
+- Move the SMEM publish code into the qcom_q6v5_mss remoteproc driver,
+  gated by the property. (Bjorn)
+- Hard-code SMEM item id 134, no qcom,smem-id property. (Bjorn, Konrad)
+- Drop the RFC prefix.
+- Link to v1: https://patch.msgid.link/20260906-modemsmem-v1-0-a3634b553841@ixit.cz
+    
 
 ---
-base-commit: 566b6997dd4710b625c0882cf10a7443bf52d183
-change-id: 20261203-diff-optional-locks-9fd99e458ed7
+David Heidelberg (3):
+      dt-bindings: remoteproc: qcom,msm8996-mss-pil: Document google,require-socinfo
+      remoteproc: qcom_q6v5_mss: Publish socinfo for Pixel modems
+      arm64: dts: qcom: sdm845-google: Require modem socinfo
+
+ .../bindings/remoteproc/qcom,msm8996-mss-pil.yaml  |  9 +++
+ arch/arm64/boot/dts/qcom/sdm845-google-common.dtsi |  2 +
+ drivers/remoteproc/qcom_q6v5_mss.c                 | 93 ++++++++++++++++++++++
+ 3 files changed, 104 insertions(+)
+---
+base-commit: 909ef7a9a30fa139e69e555e3606680f5cca7726
+change-id: 20260906-modemsmem-9a1dc1070f7b
+
+Best regards,
+--  
+David Heidelberg <david@ixit.cz>
 
