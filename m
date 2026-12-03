@@ -1,127 +1,97 @@
-From: James Sawyer <james@jamessawyer.co.uk>
-Date: Thu, 03 Dec 2026 21:10:54 +0000
-Subject: [PATCH] libceph: reject secure mode without a session key
+From: Daniel Scheller <d.scheller@gmx.net>
+Date: Thu, 03 Dec 2026 22:49:10 +0100
+Subject: [PATCH] nvme-pci: add NVME_QUIRK_NO_FUA for Kingston KC3000
+ w/Phison E18 controller
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261203-ceph-msgr2-authnone-secure-v1-1-c1cd2150b13b@jamessawyer.co.uk>
-X-B4-Tracking: v=1; b=H4sIAAAAAAAC/yXMwQ6CMAwA0F8hPdtkTEXirxgOoxRWEwdpmSEh/
- LtTj+/ydjBWYYN7tYPyW0zmVFCfKqAY0sQoQzF455vauzMSLxFfNqnHkNeY5sRoTFkZAw3X9ta
- 4MF5aKMGiPMr2yx/d35b7J9P6HeE4PodrpnJ+AAAA
-X-Change-ID: 20261203-ceph-msgr2-authnone-secure-acd58760af48
-To: Ilya Dryomov <idryomov@gmail.com>, Alex Markuze <amarkuze@redhat.com>, 
- Xiubo Li <xiubo.li@clyso.com>, Viacheslav Dubeyko <slava@dubeyko.com>
-Cc: ceph-devel@vger.kernel.org, linux-kernel@vger.kernel.org, 
- stable@vger.kernel.org, James Sawyer <james@jamessawyer.co.uk>
-X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1796332260; l=4175;
- i=james@jamessawyer.co.uk; s=20261203; h=from:subject:message-id;
- bh=bsyD3KKT3igZ6q7/FdM+5xWdFKz+Gzxt5g9BWznMcJk=;
- b=2g47Kt/S27nHmDkCzG21BuBppgeY3ik5/jj9v5g8E7ghlgImcYRGeWDGdFYPF5jlxQG/y+I/9
- Quywr4tWH+1AejG1bgJe7VLu6jTzuYyAoCLc8PgJ3lhF8fMVltGx1MX
-X-Developer-Key: i=james@jamessawyer.co.uk; a=ed25519;
- pk=97d0xHacZOmlJXs5Pj8Vv8mVWW2CBNhqBLMVT3VQjis=
-X-Endpoint-Received: by B4 Relay for james@jamessawyer.co.uk/20261203 with auth_id=1733
+Message-Id: <20261203-nvme-kc3000-nofua-v1-1-6639a5aadcf1@gmx.net>
+X-B4-Tracking: v=1; b=H4sIAAAAAAAC/yXMQQqDMBBA0avIrB2YJKDFq5QuYjKx02IsiYog3
+ t1Ul2/x/w6Zk3CGrtoh8SpZplig6grc28aBUXwxaNKN0mQwriPj1xkiwjiFxWLvmlZ5G7x5BCj
+ dL3GQ7Xo+X7fz0n/Yzf8RHMcJjIw6P3UAAAA=
+X-Change-ID: 20261203-nvme-kc3000-nofua-bc671dafd38f
+To: Keith Busch <kbusch@kernel.org>, Jens Axboe <axboe@kernel.dk>, 
+ Christoph Hellwig <hch@lst.de>, Sagi Grimberg <sagi@grimberg.me>
+Cc: linux-nvme@lists.infradead.org, Daniel Scheller <d.scheller@gmx.net>
+X-Mailer: b4 0.15.2
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1796334567; l=3083;
+ i=d.scheller@gmx.net; s=20261129; h=from:subject:message-id;
+ bh=+SGs8eF7ejyTBA2Oa9ziEt3Ud2X3bsUcoH8XLuhqrcQ=;
+ b=EpJsEHNfawm173hxk1xT8ljm5GKk3192zv+BFs4YnZz6a450HLjRzgbud7zSvet5jGuWVPja8
+ jjCJifmVkusC7IPLw/AzOSqtHDEZET40v75SAXtepRdR1CUE3g0r3fz
+X-Developer-Key: i=d.scheller@gmx.net; a=ed25519;
+ pk=2LcH+xQ4VWOYJQT3ZdSU/QHVsQ0fbgmqrzjNQvHryDw=
+X-Endpoint-Received: by B4 Relay for d.scheller@gmx.net/20261129 with auth_id=1685
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-process_auth_done() takes con_mode from the peer's AUTH_DONE frame and
-passes it to setup_crypto(). With auth_none there is no session key and
-no connection secret, and setup_crypto() only warns if the peer chose
-secure mode anyway:
+Reports indicate that newer Kingston KC3000 variants using the Phison E18
+controller and firmware EIFK51.2 fail to enter low-power states after FUA
+writes, resulting in increased idle power consumption and temperatures.
 
-	if (!session_key_len) {
-		WARN_ON(con->v2.con_mode != CEPH_CON_MODE_CRC);
-		WARN_ON(con_secret_len);
-		return 0;  /* auth_none */
-	}
+Disabling FUA has been reported to work around this issue.
 
-The connection then carries on in secure mode with no AEAD transform.
-The first frame it encrypts, the AUTH_SIGNATURE that process_auth_done()
-prepares straight away, dereferences the NULL gcm_req:
+Apply the existing NVME_QUIRK_NO_FUA quirk for these devices.
 
-	WARNING: net/ceph/messenger_v2.c:720 at setup_crypto+0x264/0x290 [libceph]
-	BUG: kernel NULL pointer dereference, address: 0000000000000030
-	Oops: 0002 [#1] SMP PTI
-	RIP: 0010:gcm_crypt+0x1b/0xd0 [libceph]
-	 prepare_head_secure_small+0x8b/0xd0 [libceph]
-	 __prepare_control+0xdb/0x1a0 [libceph]
-	 process_auth_done+0x2d5/0x3d0 [libceph]
+Also, add a note to the NVME_QUIRK_NO_FUA definition that FUA may also
+cause other issues besides high latency.
 
-This was reproduced on 7.0 with a monitor that answers a keyless client
-(name=admin, no secret) with AUTH_DONE and con_mode = SECURE. The client
-crashes whether it asked for ms_mode=secure or ms_mode=crc, because
-nothing checks the mode the peer picked against the ones the client
-offered. A client with a cephx key is not affected: it offers only cephx
-and refuses to be steered to another protocol.
-
-Make the condition the WARN_ONs describe an error, so that the
-connection fails instead.
-
-This is a different path from the one closed by the fix for
-CVE-2026-22992 (mon_handle_auth_done() now returns the auth handler's
-error). With auth_none the handler succeeds, so that fix does not apply,
-and the crash above was reproduced on a kernel that already has it.
-
-The problem was found, reproduced and fixed with the help of an AI
-coding assistant (Claude). The reproducer, a fake msgr2 monitor in
-Python, and the before/after tests ran on the author's lab machines:
-stock 7.0.0-43 oopses, and with this patch the connection is refused with
-"con_mode 2 without a session key". Built with W=1 on 7.4-rc1 with no
-warnings; checkpatch clean.
-
-Fixes: cd1a677cad99 ("libceph, ceph: implement msgr2.1 protocol (crc and secure modes)")
-Cc: stable@vger.kernel.org
-Signed-off-by: James Sawyer <james@jamessawyer.co.uk>
+Link: https://bugs.launchpad.net/ubuntu/+source/nvme-cli/+bug/2064042
+Link: https://unix.stackexchange.com/questions/793790/how-do-i-debug-nvme-ssd-heating-while-idle-when-booting-from-it
+Signed-off-by: Daniel Scheller <d.scheller@gmx.net>
 ---
-A monitor can answer a keyless (auth_none) msgr2 client's AUTH_DONE
-with con_mode = SECURE, and setup_crypto() only warns and carries on
-with no AEAD set up, so the client oopses in gcm_crypt(). Reproduced
-on 7.0 with a fake monitor, for both ms_mode=crc and ms_mode=secure
-clients. Clients with a cephx key are not affected.
+I personally have three such NVMe drives in use (two 2TB variants running
+in a homelab server, one 1TB variant on a Raspberry Pi 5). All three have
+firmware EIFK51.2 installed, and all exhibited the same overheating
+behavior without NO_FUA:
 
-Notes for reviewers:
-- This is not the path fixed for CVE-2026-22992; that fix is present
-  in the kernel that crashed.
-- With the patch, the client re-handshakes about 400 times a second
-  while hunting after the rejection. Stock libceph does the same for its
-  existing "bad con_mode" -EINVAL (measured 14,137 against 15,030
-  handshakes over the same window), so the lack of backoff predates this
-  change.
-- The client could also reject a con_mode it did not offer. That is
-  left out here.
+* After the initial drive initialization and completion of those initial
+  write workloads, temperatures remained at 70 degrees Celsius or higher
+  even while the drives were idle.
+* After applying the NVME_QUIRK_NO_FUA quirk to the KC3000 PCI ID, idle
+  temperatures settled at around 30-33 degrees Celsius.
+* Temperatures increase normally on disk load but return to normal idle
+  levels afterwards.
 ---
- net/ceph/messenger_v2.c | 12 ++++++++++--
- 1 file changed, 10 insertions(+), 2 deletions(-)
+ drivers/nvme/host/nvme.h | 5 +++--
+ drivers/nvme/host/pci.c  | 3 ++-
+ 2 files changed, 5 insertions(+), 3 deletions(-)
 
-diff --git a/net/ceph/messenger_v2.c b/net/ceph/messenger_v2.c
-index b323b61e7023..85132360a2c4 100644
---- a/net/ceph/messenger_v2.c
-+++ b/net/ceph/messenger_v2.c
-@@ -716,8 +716,16 @@ static int setup_crypto(struct ceph_connection *con,
- 	}
+diff --git a/drivers/nvme/host/nvme.h b/drivers/nvme/host/nvme.h
+index 2543e52d6358..6843d033e3bd 100644
+--- a/drivers/nvme/host/nvme.h
++++ b/drivers/nvme/host/nvme.h
+@@ -194,8 +194,9 @@ enum nvme_quirks {
+ 	NVME_QUIRK_ADMIN_PAGE_ALIGN		= (1 << 23),
  
- 	if (!session_key_len) {
--		WARN_ON(con->v2.con_mode != CEPH_CON_MODE_CRC);
--		WARN_ON(con_secret_len);
-+		/*
-+		 * auth_none yields no session key and no connection secret,
-+		 * so there is nothing to set up secure mode with.  The peer
-+		 * picks con_mode, so reject anything but crc mode here.
-+		 */
-+		if (con->v2.con_mode != CEPH_CON_MODE_CRC || con_secret_len) {
-+			pr_err("con_mode %d without a session key\n",
-+			       con->v2.con_mode);
-+			return -EINVAL;
-+		}
- 		return 0;  /* auth_none */
- 	}
- 
+ 	/*
+-	 * The device is extremely slow on FUA writes but fast on Flush;
+-	 * do not advertise FUA so the block layer emulates it.
++	 * The device is extremely slow on FUA writes but fast on Flush, or
++	 * causes other unwanted behavior; do not advertise FUA so the block
++	 * layer emulates it.
+ 	 */
+ 	NVME_QUIRK_NO_FUA			= (1 << 24),
+ };
+diff --git a/drivers/nvme/host/pci.c b/drivers/nvme/host/pci.c
+index 076603df01ab..951f65afd3fe 100644
+--- a/drivers/nvme/host/pci.c
++++ b/drivers/nvme/host/pci.c
+@@ -4449,7 +4449,8 @@ static const struct pci_device_id nvme_id_table[] = {
+ 	{ PCI_DEVICE(0x2646, 0x2263),   /* KINGSTON A2000 NVMe SSD  */
+ 		.driver_data = NVME_QUIRK_NO_DEEPEST_PS, },
+ 	{ PCI_DEVICE(0x2646, 0x5013),   /* Kingston KC3000, Kingston FURY Renegade */
+-		.driver_data = NVME_QUIRK_NO_SECONDARY_TEMP_THRESH, },
++		.driver_data = NVME_QUIRK_NO_SECONDARY_TEMP_THRESH |
++				NVME_QUIRK_NO_FUA, },
+ 	{ PCI_DEVICE(0x2646, 0x5018),   /* KINGSTON OM8SFP4xxxxP OS21012 NVMe SSD */
+ 		.driver_data = NVME_QUIRK_DISABLE_WRITE_ZEROES, },
+ 	{ PCI_DEVICE(0x2646, 0x5016),   /* KINGSTON OM3PGP4xxxxP OS21011 NVMe SSD */
 
 ---
-base-commit: 6628e7d4c6b25c8d18f1345e3a20d21829aae7e4
-change-id: 20261203-ceph-msgr2-authnone-secure-acd58760af48
+base-commit: fe6ff8d5d675c01793b9f051d16055dd4aa75244
+change-id: 20261203-nvme-kc3000-nofua-bc671dafd38f
 
 Best regards,
 --  
-James Sawyer <james@jamessawyer.co.uk>
+Daniel Scheller <d.scheller@gmx.net>
 
