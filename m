@@ -1,97 +1,157 @@
 From: Arina Kharlamova <arina.kharlamova@mbzuai.ac.ae>
-Date: Thu, 03 Dec 2026 15:09:20 +0400
-Subject: [PATCH v2] serial: uartlite: Disable the clock after the port is
- removed
+Date: Thu, 03 Dec 2026 15:11:44 +0400
+Subject: [PATCH v2] serial: mvebu-uart: do not leave a stale port behind
+ when probe fails
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261203-uartlite-remove-clk-v2-1-920d6ba90074@mbzuai.ac.ae>
-X-B4-Tracking: v=1; b=H4sIAAAAAAAC/32Nyw6CMBBFf4XM2iG00Rpc+R+GRSlTGeWVtjQq4
- d8tuHd5knvPWcCTY/JwyRZwFNnzOCSQhwxMq4c7ITeJQRZSCVkInLULHQdCR/0YCU33xLKxRoq
- zssqUkJ6TI8uv3Xqrfuzn+kEmbKpt0bIPo3vv2Si23f9CFCiwbqw1x/KkUuja159Zc65Nrgmqd
- V2/RsJY9csAAAA=
-X-Change-ID: 20261201-uartlite-remove-clk-9dfc2176f6c9
-To: Peter Korsgaard <jacmet@sunsite.dk>, 
+Message-Id: <20261203-v08b-v2-1-79564cfdbb46@mbzuai.ac.ae>
+X-B4-Tracking: v=1; b=H4sIAAAAAAAC/12Nyw7CIBBFf6WZtTRA0FhX/kfTBY/BjomtgZaoD
+ f8u1J3Lk5x77gYRA2GES7NBwESR5qmAPDRgRz3dkJErDJLLk5BcsMTPhnHvvNJHhZ2SUNRnQE+
+ vPdMPP46ruaNd6rYaI8VlDu/9J4nq/SWTYIJp5xRH03mPeH2Yz6qp1bbVCEPO+QtSS9vJrQAAA
+ A==
+X-Change-ID: 20261201-v08b-0fdf4a54e942
+To: =?utf-8?q?Pali_Roh=C3=A1r?= <pali@kernel.org>, 
  Greg Kroah-Hartman <gregkh@linuxfoundation.org>, 
  Jiri Slaby <jirislaby@kernel.org>, 
- Shubhrajyoti Datta <shubhrajyoti.datta@amd.com>
-Cc: linux-serial@vger.kernel.org, linux-kernel@vger.kernel.org, 
+ Gregory CLEMENT <gregory.clement@bootlin.com>, 
+ Wilson Ding <dingwei@marvell.com>
+Cc: Miquel Raynal <miquel.raynal@bootlin.com>, linux-kernel@vger.kernel.org, 
+ linux-serial@vger.kernel.org, 
  Arina Kharlamova <arina.kharlamova@mbzuai.ac.ae>
 X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1796296167; l=2923;
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1796296311; l=4889;
  i=arina.kharlamova@mbzuai.ac.ae; s=20261123; h=from:subject:message-id;
- bh=SNEVlkxenegLIPt1Qh8VIg86t5ZywSWe6yp5wA5gyFQ=;
- b=R7NUxDxOqINYKQSLRs6GMMAI5Rjf4DlN7YbqQz9uXcaFHXpolriE/72QZdFwjIYceqWJ4QkO2
- jY05K0DC87PBWE2Dhcp/JBduDMMnCg+qp1SEz1HWkXMxKdiZ0EeNxAb
+ bh=TpJ+tS+hGc5Kqgp5wuWwQyoKaC3T8eaznsysqaoo1Ms=;
+ b=tZsIX7boziIBRDeG5C+ZD/puuDDuTKREP2xWN78NEKIddeOgMi8lokptWQ4RdvRx1MiRZt0g1
+ 7JK6EqHc2ZFBRQaKKGiHx+frLVJps/VNo+0QAlNCxKKVf2jJC0hXsRV
 X-Developer-Key: i=arina.kharlamova@mbzuai.ac.ae; a=ed25519;
  pk=DzQWwMpUtJvSDuzprqvRdbrC72n4Sq8dW6cq3NRt2Mk=
 X-Endpoint-Received: by B4 Relay for arina.kharlamova@mbzuai.ac.ae/20261123 with auth_id=1625
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-ulite_remove() calls clk_disable_unprepare() before ulite_release().
-When the port is open, ulite_startup() holds a second clk_enable(), so
-the clock is unprepared while still enabled, and then
-uart_remove_one_port() runs ulite_shutdown(), which writes
-ULITE_CONTROL and calls clk_disable() on the unprepared clock. For a
-console port the clock is gated before the console is unregistered.
+mvebu_uart_probe() fills the static mvebu_uart_ports[] entry with the
+devm mapping and the devm private data before it gets the clock and
+the interrupts, and keeps them if uart_add_one_port() fails. On any of
+these failures devres unmaps the registers and frees the private data,
+but the static port keeps membase, mapbase and private_data.
 
-The device can also runtime suspend during the remove. The
-pm_runtime_put_sync() that the driver core calls before ->remove()
-arms the autosuspend timer, or suspends at once when
-autosuspend_delay_ms is 0. ulite_runtime_suspend() then disables the
-clock a second time, and after ulite_release() it dereferences the
-cleared drvdata.
+mvebu_uart_console_setup() only checks membase and mapbase. When
+another port registers the console first, for example with
+console=ttyMV1 and ttyMV1 still waiting for its clock, the setup
+callback uses the stale port, accesses the unmapped registers and
+dereferences the freed private data.
 
-Hold a runtime PM reference across ulite_release(), so the device is
-resumed and cannot suspend while the port is torn down. Disable the
-clock after runtime PM is disabled, and only if the device is not
-runtime suspended, then unprepare it.
+Keep the mapping in a local variable, test is_ext through mvuart
+instead of the port, and store membase, mapbase and private_data in
+the port only after the last step that can fail before
+uart_add_one_port(). Clear them again if uart_add_one_port() fails.
 
-Fixes: 14288befeb57 ("tty: serial: uartlite: Add clock adaptation")
-Fixes: 5bbe10a6942d ("tty: serial: uartlite: Add runtime pm support")
+Fixes: 30530791a7a0 ("serial: mvebu-uart: initial support for Armada-3700 serial port")
 Signed-off-by: Arina Kharlamova <arina.kharlamova@mbzuai.ac.ae>
 ---
-I noticed this while reviewing a related fix in the same driver. With
-the help of an AI coding assistant (Claude); I reviewed the analysis and
-the fix. Compile-tested only, not tested on hardware.
+The static port array keeps pointers into devm memory after a failed
+or deferred probe. This patch moves the assignment of membase, mapbase
+and private_data after the clock and the interrupts and clears them
+when uart_add_one_port() fails. It is independent of my earlier clock
+patch for this driver; both add the same ret variable, so the one
+applied second needs git am -3.
+
+I noticed this while working on "serial: mvebu-uart: disable the clock
+when probe fails":
+https://lore.kernel.org/r/20261129-s2p-v08-v1-1-342b7170e692@mbzuai.ac.ae
+The Sashiko review pointed at it. With the help of an AI coding
+assistant (Claude); I reviewed the analysis and the fix.
+Compile-tested only, not tested on hardware.
 ---
 Changes in v2:
-- Disable and unprepare the clock after ulite_release(), so
-  ulite_shutdown() and the console unregister run with the clock on
+- Set private_data after the clock and the interrupts too, and clear
+  membase, mapbase and private_data when uart_add_one_port() fails
   (Sashiko review).
-- Skip clk_disable() if the device stayed suspended because
-  pm_runtime_get_sync() failed.
-- Fixes: add 14288befeb57, which added the clock calls in this order,
-  instead of 6a7ce07d6cb7.
-- New subject.
-- Link to v1: https://patch.msgid.link/20261201-uartlite-remove-clk-v1-1-bdffc49566f6@mbzuai.ac.ae
+- Fixes: point at the commit that added the uart_add_one_port() path.
+- Drop the Reviewed-by from Miquel Raynal, the patch changed.
+- Link to v1: https://patch.msgid.link/20261201-v08b-v1-1-add40eb9ffee@mbzuai.ac.ae
 ---
- drivers/tty/serial/uartlite.c | 6 +++++-
- 1 file changed, 5 insertions(+), 1 deletion(-)
+ drivers/tty/serial/mvebu-uart.c | 26 ++++++++++++++++++--------
+ 1 file changed, 18 insertions(+), 8 deletions(-)
 
-diff --git a/drivers/tty/serial/uartlite.c b/drivers/tty/serial/uartlite.c
-index b9a14dc2f2fd..b6d5cd462886 100644
---- a/drivers/tty/serial/uartlite.c
-+++ b/drivers/tty/serial/uartlite.c
-@@ -893,9 +893,13 @@ static void ulite_remove(struct platform_device *pdev)
- 	struct uart_port *port = dev_get_drvdata(&pdev->dev);
- 	struct uartlite_data *pdata = port->private_data;
+diff --git a/drivers/tty/serial/mvebu-uart.c b/drivers/tty/serial/mvebu-uart.c
+index 8a61517d81f2..5ea513555998 100644
+--- a/drivers/tty/serial/mvebu-uart.c
++++ b/drivers/tty/serial/mvebu-uart.c
+@@ -868,10 +868,11 @@ static int mvebu_uart_probe(struct platform_device *pdev)
+ {
+ 	const struct of_device_id *match = of_match_device(mvebu_uart_of_match,
+ 							   &pdev->dev);
++	void __iomem *base;
+ 	struct uart_port *port;
+ 	struct mvebu_uart *mvuart;
+ 	struct resource *reg;
+-	int id, irq;
++	int id, irq, ret;
  
--	clk_disable_unprepare(pdata->clk);
-+	pm_runtime_get_sync(&pdev->dev);
- 	ulite_release(&pdev->dev);
- 	pm_runtime_disable(&pdev->dev);
-+	if (!pm_runtime_status_suspended(&pdev->dev))
-+		clk_disable(pdata->clk);
-+	clk_unprepare(pdata->clk);
-+	pm_runtime_put_noidle(&pdev->dev);
- 	pm_runtime_set_suspended(&pdev->dev);
- 	pm_runtime_dont_use_autosuspend(&pdev->dev);
+ 	/* Assume that all UART ports have a DT alias or none has */
+ 	id = of_alias_get_id(pdev->dev.of_node, "serial");
+@@ -908,10 +909,9 @@ static int mvebu_uart_probe(struct platform_device *pdev)
+ 	port->irq        = 0;
+ 	port->irqflags   = 0;
+ 
+-	port->membase = devm_platform_get_and_ioremap_resource(pdev, 0, &reg);
+-	if (IS_ERR(port->membase))
+-		return PTR_ERR(port->membase);
+-	port->mapbase    = reg->start;
++	base = devm_platform_get_and_ioremap_resource(pdev, 0, &reg);
++	if (IS_ERR(base))
++		return PTR_ERR(base);
+ 
+ 	mvuart = devm_kzalloc_obj(&pdev->dev, struct mvebu_uart);
+ 	if (!mvuart)
+@@ -921,7 +921,6 @@ static int mvebu_uart_probe(struct platform_device *pdev)
+ 	mvuart->data = (struct mvebu_uart_driver_data *)match->data;
+ 	mvuart->port = port;
+ 
+-	port->private_data = mvuart;
+ 	platform_set_drvdata(pdev, mvuart);
+ 
+ 	/* Get fixed clock frequency */
+@@ -930,7 +929,7 @@ static int mvebu_uart_probe(struct platform_device *pdev)
+ 		if (PTR_ERR(mvuart->clk) == -EPROBE_DEFER)
+ 			return PTR_ERR(mvuart->clk);
+ 
+-		if (IS_EXTENDED(port)) {
++		if (mvuart->data->is_ext) {
+ 			dev_err(&pdev->dev, "unable to get UART clock\n");
+ 			return PTR_ERR(mvuart->clk);
+ 		}
+@@ -966,12 +965,23 @@ static int mvebu_uart_probe(struct platform_device *pdev)
+ 		mvuart->irq[UART_TX_IRQ] = irq;
+ 	}
+ 
++	port->private_data = mvuart;
++	port->membase = base;
++	port->mapbase = reg->start;
++
+ 	/* UART Soft Reset*/
+ 	writel(CTRL_SOFT_RST, port->membase + UART_CTRL(port));
+ 	udelay(1);
+ 	writel(0, port->membase + UART_CTRL(port));
+ 
+-	return uart_add_one_port(&mvebu_uart_driver, port);
++	ret = uart_add_one_port(&mvebu_uart_driver, port);
++	if (ret) {
++		port->mapbase = 0;
++		port->membase = NULL;
++		port->private_data = NULL;
++	}
++
++	return ret;
  }
+ 
+ static struct mvebu_uart_driver_data uart_std_driver_data = {
 
 ---
 base-commit: fe6ff8d5d675c01793b9f051d16055dd4aa75244
-change-id: 20261201-uartlite-remove-clk-9dfc2176f6c9
+change-id: 20261201-v08b-0fdf4a54e942
 
 Best regards,
 --  
