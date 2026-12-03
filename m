@@ -1,87 +1,95 @@
-From: Dang Huynh <dang.huynh@mainlining.org>
-Date: Thu, 03 Dec 2026 08:54:04 +0000
-Subject: [PATCH v2] arm64: dts: rockchip: Add CD GPIO to Orange Pi
- 5/5B/5Pro
+From: Ivan Pfarher <ipfarher@gmail.com>
+Subject: [PATCH v2 0/4] ARM: dts: allwinner: orangepi-zero-plus2: Fix
+ Bluetooth and USB gadget
+Date: Thu, 03 Dec 2026 10:04:14 +0100
+Message-Id: <20261203-orangepi-zero-plus2-fixes-v2-0-286df6b782f4@gmail.com>
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261203-orange-pi-5-sdcard-v2-1-f72b4310cbc5@mainlining.org>
-X-B4-Tracking: v=1; b=H4sIAAAAAAAC/32NwQ6CQAxEf8X0bA1dENST/2E4LEuBGt0lXSQaw
- r8LePf4JjPzJoiswhEuuwmUR4kS/AJmvwPXWd8ySr0wmMTkRIYw6Jb2gkeMtbNa4/nkqsamjgw
- XsAx75Ube2+mt/HF8VXd2w/q0NjqJQ9DPZh1p7f0VjISEnKXEhcvyyibXpxX/EC++PQRtoZzn+
- QuiGbXuywAAAA==
-X-Change-ID: 20261121-orange-pi-5-sdcard-98cbfa3c12e7
+X-B4-Tracking: v=1; b=H4sIAI4wEWsC/42NQQ6CMBBFr0Jm7Zh2EsS68h6EBZYpTAKUtNqoh
+ LtbOIHL93/e/ytEDsIRbsUKgZNE8XMGOhVgh3buGaXLDKToojUp9GFPF8EvB4/L+IqETt4c0VD
+ Hylj9KF0J2V8CH0XW6ybzIPHpw+e4SnpP/1lNGhWy7SpD+mocVfd+amU8Wz9Bs23bD4UL5ijCA
+ AAA
 To: Rob Herring <robh@kernel.org>, Krzysztof Kozlowski <krzk+dt@kernel.org>, 
- Conor Dooley <conor+dt@kernel.org>, Heiko Stuebner <heiko@sntech.de>
+ Conor Dooley <conor+dt@kernel.org>, Chen-Yu Tsai <wens@kernel.org>, 
+ Jernej Skrabec <jernej.skrabec@gmail.com>, 
+ Samuel Holland <samuel@sholland.org>
 Cc: devicetree@vger.kernel.org, linux-arm-kernel@lists.infradead.org, 
- linux-rockchip@lists.infradead.org, Dang Huynh <dang.huynh@mainlining.org>
-X-Mailer: b4 0.15.2
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1796288044; l=1890;
- i=dang.huynh@mainlining.org; s=20250917; h=from:subject:message-id;
- bh=+/no/WyG5ReNw2vXr7t7fL1dgShbFIKsDspSXk05jfE=;
- b=la0KNp4ZHMN1MBIcofsQ9V0tcrGuvLXCoyzSShuxpORT7FWuZo0nORve9cSIkDoLX0SXJn6BE
- 8TiGb3gOIxdDm/w7ON+6sgq9cLx9454Z9evmvGwKtZORI5NMp1zRBh6
-X-Developer-Key: i=dang.huynh@mainlining.org; a=ed25519;
- pk=RyzH4CL4YU/ItXYUurA51EVBidfx4lIy8/E4EKRJCUk=
-X-Endpoint-Received: by B4 Relay for dang.huynh@mainlining.org/20250917 with auth_id=526
+ linux-sunxi@lists.linux.dev, linux-kernel@vger.kernel.org, 
+ Ivan Pfarher <ipfarher@gmail.com>
+X-Mailer: b4 0.13.0
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1796288655; l=3336;
+ i=ipfarher@gmail.com; s=20261120; h=from:subject:message-id;
+ bh=wumvV2luISlz5eoEWMGoiXYv4NYPyJuNDFKlhQFX8wc=;
+ b=SRUcZayJ2GWgR2Zdw5ueSHC6PqPT6dZ/EYY4oj1FM2p7syrl35zSD4nOBVPz5xH+6JXDwEtUu
+ fwGGaHj6ix0AzFlVqHAEQUV+cmbBjT50nk6yPn9m91J2PtSQ119Fmgy
+X-Developer-Key: i=ipfarher@gmail.com; a=ed25519;
+ pk=3DMYyz/xl+KRAx2TNGJpheG+5QUm7lqHhKXFqVu2TmY=
+X-Endpoint-Received: by B4 Relay for ipfarher@gmail.com/20261120 with auth_id=1582
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-CD GPIO is currently not defined in Orange Pi 5, this breaks
-SD card hotplugging.
+On the Orange Pi Zero Plus2, neither the Bluetooth part of the AP6212
+module nor the micro USB port in peripheral mode work with the current
+device trees. The board exists with an H3 and with an H5; it is the same
+board, only the SoC differs. The H5 fixes from v1 have been applied
+(bfa27cff7430, 4fb04f870eb6 in sunxi/dt-for-7.5). This series does the
+same for the H3 version, moves the common parts to a shared dtsi and
+then adds Bluetooth there:
 
-The SDMMC_DET_L pin is connected to GPIO0_A4 on both OPi 5[0],
-OPi 5B[1] and OPi 5 Pro[2].
+1.   H3: the AP6212 needs the RTC 32.768 kHz clock (osc32k-out) as LPO.
+     It is not referenced, so it gets disabled as unused, and the BT ROM
+     then answers nothing but HCI_Reset.
+2.   H3: EHCI0/OHCI0 share USB PHY 0 with the MUSB controller; when they
+     register, the USB core switches the PHY to host mode, so the
+     peripheral-only micro USB port never enumerates as a gadget.
+3.   Move the common parts to sunxi-orangepi-zero-plus2.dtsi. No
+     functional change.
+4.   Describe the Bluetooth controller on UART1 (BT_RST_N on PA10,
+     BT_WAKE on PA20, BT_HOST_WAKE on PL2), so hci_bcm can power it,
+     load its firmware and use it at 1.5 Mbaud.
 
-[0]: https://drive.google.com/file/d/1Wsp-Q7IyG0Ky_W-z1n5oXcFG4oqIbtOb/view?usp=sharing
-[1]: https://drive.google.com/file/d/19iPdpAXhA1vFkVOgG5Sz7L6cV8BB6004/view?usp=sharing
-[2]: https://drive.google.com/file/d/1qs1DratHuh7C6J6MEtQIwUsiSrg8qgTi/view?usp=sharing
+Testing: the H5 version was tested running Linux 6.6.160 with the same
+DT content: Bluetooth comes up with firmware loaded, runtime-suspends
+when idle and wakes up for scans, and the g_cdc gadget enumerates on a
+PC. The H3 version was not tested on hardware. Against sunxi/dt-for-7.5
+the series is build-tested only: dtc gives no warnings and dt-validate
+reports nothing for both DTBs.
 
-Signed-off-by: Dang Huynh <dang.huynh@mainlining.org>
----
+The issues were found and the patches drafted with the help of an AI
+coding assistant (Claude by Anthropic), which also ran the diagnostics
+on the board (raw HCI commands over the UART, GPIO and clock
+experiments, USB PHY state). I reviewed and tested the changes.
+
 Changes in v2:
-- Configure pinmux for CD GPIO
-- Link to v1: https://patch.msgid.link/20261121-orange-pi-5-sdcard-v1-1-e431e7c46ba0@mainlining.org
----
- arch/arm64/boot/dts/rockchip/rk3588s-orangepi-5.dtsi | 9 +++++++++
- 1 file changed, 9 insertions(+)
-
-diff --git a/arch/arm64/boot/dts/rockchip/rk3588s-orangepi-5.dtsi b/arch/arm64/boot/dts/rockchip/rk3588s-orangepi-5.dtsi
-index 2db6ee95e504..73e41ec63c54 100644
---- a/arch/arm64/boot/dts/rockchip/rk3588s-orangepi-5.dtsi
-+++ b/arch/arm64/boot/dts/rockchip/rk3588s-orangepi-5.dtsi
-@@ -226,6 +226,12 @@ hym8563_int: hym8563-int {
- 		};
- 	};
- 
-+	sdmmc {
-+		sdmmc_det_gpio: sdmmc-det-gpio {
-+			rockchip,pins = <0 RK_PA4 RK_FUNC_GPIO &pcfg_pull_up>;
-+		};
-+	};
-+
- 	sound {
- 		hp_detect: hp-detect {
- 			rockchip,pins = <1 RK_PD5 RK_FUNC_GPIO &pcfg_pull_none>;
-@@ -282,10 +288,13 @@ &sdhci {
- &sdmmc {
- 	bus-width = <4>;
- 	cap-sd-highspeed;
-+	cd-gpios = <&gpio0 RK_PA4 GPIO_ACTIVE_LOW>;
- 	disable-wp;
- 	max-frequency = <150000000>;
- 	no-mmc;
- 	no-sdio;
-+	pinctrl-names = "default";
-+	pinctrl-0 = <&sdmmc_bus4 &sdmmc_clk &sdmmc_cmd &sdmmc_det_gpio>;
- 	sd-uhs-sdr104;
- 	vqmmc-supply = <&vccio_sd_s0>;
- 	status = "okay";
+- Rebased on sunxi/dt-for-7.5; dropped the H5 LPO and USB fixes, which
+  were applied from v1.
+- Describe the BT_WAKE (PA20) and BT_HOST_WAKE (PL2) lines from the
+  schematic, as suggested in review; tested runtime suspend and
+  wake-up on the board.
+- The H3 and H5 versions are the same board, as pointed out in review:
+  add the LPO and USB fixes for the H3 version too (patches 1-2), move
+  the common parts to a shared dtsi (patch 3), and add Bluetooth there
+  (patch 4) instead of to the H5 file.
+- Drop the MMC aliases patch: sunxi does not use MMC aliases; root
+  devices should be given by UUID or PARTUUID.
+- Link to v1: https://lore.kernel.org/r/20261120-orangepi-zero-plus2-fixes-v1-0-ecd792189f27@gmail.com
 
 ---
-base-commit: 909ef7a9a30fa139e69e555e3606680f5cca7726
-change-id: 20261121-orange-pi-5-sdcard-98cbfa3c12e7
+Ivan Pfarher (4):
+      ARM: dts: allwinner: orangepi-zero-plus2: Add LPO clock for AP6212
+      ARM: dts: allwinner: orangepi-zero-plus2: Fix USB peripheral mode
+      ARM: dts: allwinner: orangepi-zero-plus2: Share common board parts
+      ARM: dts: allwinner: orangepi-zero-plus2: Add AP6212 Bluetooth
+
+ .../dts/allwinner/sun8i-h3-orangepi-zero-plus2.dts | 127 +-----------------
+ .../dts/allwinner/sunxi-orangepi-zero-plus2.dtsi   | 147 +++++++++++++++++++++
+ .../allwinner/sun50i-h5-orangepi-zero-plus2.dts    | 125 +-----------------
+ 3 files changed, 149 insertions(+), 250 deletions(-)
+---
+base-commit: 7b78b5603bb6fa10848aa607d4298c7558765b1f
+change-id: 20261120-orangepi-zero-plus2-fixes-92de09c1b5f5
 
 Best regards,
---  
-Dang Huynh <dang.huynh@mainlining.org>
+-- 
+Ivan Pfarher <ipfarher@gmail.com>
 
