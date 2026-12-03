@@ -1,153 +1,69 @@
-From: Arun Iyengar <aiyengar1990@gmail.com>
-Date: Thu, 03 Dec 2026 02:38:03 +0000
-Subject: [PATCH v2 3/3] iommu/rockchip: Don't skip a bank whose state
- differs from the others
+From: Cunhao Lu <1579567540@qq.com>
+Date: Thu, 03 Dec 2026 11:07:26 +0800
+Subject: [PATCH v2] dt-bindings: i2c: rk3x: Add RK3572
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261203-iommu-rockchip-faults-v2-3-40e11e3132ef@gmail.com>
-References: <20261203-iommu-rockchip-faults-v2-0-40e11e3132ef@gmail.com>
-In-Reply-To: <20261203-iommu-rockchip-faults-v2-0-40e11e3132ef@gmail.com>
-To: "Joerg Roedel (AMD)" <joro@8bytes.org>, Will Deacon <will@kernel.org>, 
- Robin Murphy <robin.murphy@arm.com>, Heiko Stuebner <heiko@sntech.de>, 
- Jeffy Chen <jeffy.chen@rock-chips.com>, Tomasz Figa <tfiga@chromium.org>
-Cc: Simon Xue <xxm@rock-chips.com>, iommu@lists.linux.dev, 
- linux-arm-kernel@lists.infradead.org, linux-rockchip@lists.infradead.org, 
- linux-kernel@vger.kernel.org, Arun Iyengar <aiyengar1990@gmail.com>
+Message-Id: <20261203-add-board-ok3572-c-i2c-v2-1-507083440946@qq.com>
+X-B4-Tracking: v=1; b=H4sIAO3cEGsC/22NQQ6CMBBFr0Jm7ZjONKC48h6GRWkHqUYqLRIN4
+ e4Cbl2+5P/3JkgSvSQ4ZRNEGX3yoVuAdxnY1nRXQe8WBlZcECuNxjmsg4kOw13nB0aLni3qkqj
+ IbWlKMrCcn1Ea/97El+rH6VXfxA6rbV20Pg0hfrbySOvuF1HM/yIjoUJVq8Ydc6NJ5Nz3exseU
+ M3z/AWoYszoxwAAAA==
+X-Change-ID: 20261203-add-board-ok3572-c-i2c-391165c9a91a
+To: Heiko Stuebner <heiko@sntech.de>, Andi Shyti <andi.shyti@kernel.org>, 
+ Rob Herring <robh@kernel.org>, Krzysztof Kozlowski <krzk+dt@kernel.org>, 
+ Conor Dooley <conor+dt@kernel.org>
+Cc: linux-arm-kernel@lists.infradead.org, 
+ linux-rockchip@lists.infradead.org, linux-i2c@vger.kernel.org, 
+ devicetree@vger.kernel.org, Cunhao Lu <1579567540@qq.com>
 X-Mailer: b4 0.15.2
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1796265480; l=3948;
- i=aiyengar1990@gmail.com; s=20261110; h=from:subject:message-id;
- bh=sVERqGwgpyyFlaFw6yeJg7OGRaQxzNpLKRD+RcGqsJE=;
- b=xttwZxAIgyCWHPLQ9o+xz9Un8M86FqXaOg+AJCZ6D9u90wMApm5WXknUdwU2/9IiGymMAJX27
- ksBHgU4Yr+8DlrWfmG+TM+qCv1hH9+lXWVev/U6JjvXCJLSCbesnFq2
-X-Developer-Key: i=aiyengar1990@gmail.com; a=ed25519;
- pk=zXpRgUTrhaFe6jLyPqbBy3ccfkj04w0g2690Wv3mg+0=
-X-Endpoint-Received: by B4 Relay for aiyengar1990@gmail.com/20261110 with auth_id=1480
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1796267248; l=1408;
+ i=1579567540@qq.com; s=20261015; h=from:subject:message-id;
+ bh=66i7jWqUxDJQ+rCKQVUr0J9nhCAAFfZJFLyWVxDXe3g=;
+ b=uB67eWLP1RcWlS9kgE1+wA1OvtdNraHmwOXiEqb+UJI+ycmk7AeZM2p4g5a0p4JbzqgOT1Ndi
+ y+F4mYqPhPPBPWocBoZbVR3BSfYTtRZt3jNDandwYNB1Zp4ua0rtO8d
+X-Developer-Key: i=1579567540@qq.com; a=ed25519;
+ pk=sUTWrzlIwT4C7ctjNfVZAzzg0G7QUn2XxRGpYsw4RtM=
+X-Endpoint-Received: by B4 Relay for 1579567540@qq.com/20261015 with auth_id=1177
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-The state helpers AND the status of all banks, and the callers skip a
-command when the banks disagree: no DISABLE_PAGING unless every bank
-pages, no ENABLE_STALL when one bank is in bypass, no DISABLE_STALL
-unless every bank is stalled.
+Add the RK3572 I2C compatible using the RK3399 fallback.
 
-The two banks of an RK3588 decoder IOMMU were read back as paging
-(STATUS 0x11) and bypass (STATUS 0x18) after a FORCE_RESET that timed
-out; rk_iommu_disable() then sent neither DISABLE_PAGING nor
-ENABLE_STALL.
-
-Decide per bank. Nothing changes when the banks agree.
-
-Fixes: cd6438c5f844 ("iommu/rockchip: Reconstruct to support multi slaves")
-Signed-off-by: Arun Iyengar <aiyengar1990@gmail.com>
+Signed-off-by: Cunhao Lu <1579567540@qq.com>
+Acked-by: Andi Shyti <andi.shyti@kernel.org>
+Acked-by: Rob Herring (Arm) <robh@kernel.org>
 ---
- drivers/iommu/rockchip-iommu.c | 55 +++++++++++++++++++++++++++++++-----------
- 1 file changed, 41 insertions(+), 14 deletions(-)
+This is one of the subsystem submissions for RK3572 support.
 
-diff --git a/drivers/iommu/rockchip-iommu.c b/drivers/iommu/rockchip-iommu.c
-index 103e1f957260..99dd84d1f763 100644
---- a/drivers/iommu/rockchip-iommu.c
-+++ b/drivers/iommu/rockchip-iommu.c
-@@ -374,16 +374,46 @@ static void rk_iommu_zap_lines(struct rk_iommu *iommu, dma_addr_t iova_start,
- 	}
- }
- 
-+/* Every bank that translates is stalled (a bank in bypass cannot stall). */
- static bool rk_iommu_is_stall_active(struct rk_iommu *iommu)
- {
--	bool active = true;
-+	u32 status;
-+	int i;
-+
-+	for (i = 0; i < iommu->num_mmu; i++) {
-+		status = rk_iommu_read(iommu->bases[i], RK_MMU_STATUS);
-+		if ((status & RK_MMU_STATUS_PAGING_ENABLED) &&
-+		    !(status & RK_MMU_STATUS_STALL_ACTIVE))
-+			return false;
-+	}
-+
-+	return true;
-+}
-+
-+/* No bank is stalled. */
-+static bool rk_iommu_is_stall_inactive(struct rk_iommu *iommu)
-+{
-+	int i;
-+
-+	for (i = 0; i < iommu->num_mmu; i++)
-+		if (rk_iommu_read(iommu->bases[i], RK_MMU_STATUS) &
-+		    RK_MMU_STATUS_STALL_ACTIVE)
-+			return false;
-+
-+	return true;
-+}
-+
-+/* No bank translates. */
-+static bool rk_iommu_is_paging_disabled(struct rk_iommu *iommu)
-+{
- 	int i;
- 
- 	for (i = 0; i < iommu->num_mmu; i++)
--		active &= !!(rk_iommu_read(iommu->bases[i], RK_MMU_STATUS) &
--					   RK_MMU_STATUS_STALL_ACTIVE);
-+		if (rk_iommu_read(iommu->bases[i], RK_MMU_STATUS) &
-+		    RK_MMU_STATUS_PAGING_ENABLED)
-+			return false;
- 
--	return active;
-+	return true;
- }
- 
- static bool rk_iommu_is_paging_enabled(struct rk_iommu *iommu)
-@@ -414,13 +444,10 @@ static int rk_iommu_enable_stall(struct rk_iommu *iommu)
- 	int ret, i;
- 	bool val;
- 
-+	/* Stall can only be enabled on the banks that translate */
- 	if (rk_iommu_is_stall_active(iommu))
- 		return 0;
- 
--	/* Stall can only be enabled if paging is enabled */
--	if (!rk_iommu_is_paging_enabled(iommu))
--		return 0;
--
- 	/*
- 	 * Boot firmware can leave a bank in PAGE_FAULT_ACTIVE with no handler
- 	 * (PAGE_FAULT_ACTIVE & !STALL_ACTIVE & IDLE).  Such a bank ignores
-@@ -452,13 +479,13 @@ static int rk_iommu_disable_stall(struct rk_iommu *iommu)
- 	int ret, i;
- 	bool val;
- 
--	if (!rk_iommu_is_stall_active(iommu))
-+	if (rk_iommu_is_stall_inactive(iommu))
- 		return 0;
- 
- 	rk_iommu_command(iommu, RK_MMU_CMD_DISABLE_STALL);
- 
--	ret = readx_poll_timeout(rk_iommu_is_stall_active, iommu, val,
--				 !val, RK_MMU_POLL_PERIOD_US,
-+	ret = readx_poll_timeout(rk_iommu_is_stall_inactive, iommu, val,
-+				 val, RK_MMU_POLL_PERIOD_US,
- 				 RK_MMU_POLL_TIMEOUT_US);
- 	if (ret)
- 		for (i = 0; i < iommu->num_mmu; i++)
-@@ -494,13 +521,13 @@ static int rk_iommu_disable_paging(struct rk_iommu *iommu)
- 	int ret, i;
- 	bool val;
- 
--	if (!rk_iommu_is_paging_enabled(iommu))
-+	if (rk_iommu_is_paging_disabled(iommu))
- 		return 0;
- 
- 	rk_iommu_command(iommu, RK_MMU_CMD_DISABLE_PAGING);
- 
--	ret = readx_poll_timeout(rk_iommu_is_paging_enabled, iommu, val,
--				 !val, RK_MMU_POLL_PERIOD_US,
-+	ret = readx_poll_timeout(rk_iommu_is_paging_disabled, iommu, val,
-+				 val, RK_MMU_POLL_PERIOD_US,
- 				 RK_MMU_POLL_TIMEOUT_US);
- 	if (ret)
- 		for (i = 0; i < iommu->num_mmu; i++)
+This patch documents the RK3572 I2C controller compatible with
+rockchip,rk3399-i2c as its fallback in Devicetree.
+---
+Changes in v2:
+- Split the original RK3572 support series by subsystem.
+- Link to v1:
+  https://patch.msgid.link/20261022-add-board-ok3572-c-v1-0-0b0fd85a31ee@qq.com
+---
+ Documentation/devicetree/bindings/i2c/i2c-rk3x.yaml | 1 +
+ 1 file changed, 1 insertion(+)
 
--- 
-2.55.0
+diff --git a/Documentation/devicetree/bindings/i2c/i2c-rk3x.yaml b/Documentation/devicetree/bindings/i2c/i2c-rk3x.yaml
+index 91805fe8f393..bec2b9cfdd11 100644
+--- a/Documentation/devicetree/bindings/i2c/i2c-rk3x.yaml
++++ b/Documentation/devicetree/bindings/i2c/i2c-rk3x.yaml
+@@ -41,6 +41,7 @@ properties:
+               - rockchip,rk3528-i2c
+               - rockchip,rk3562-i2c
+               - rockchip,rk3568-i2c
++              - rockchip,rk3572-i2c
+               - rockchip,rk3576-i2c
+               - rockchip,rk3588-i2c
+               - rockchip,rv1126-i2c
+
+---
+base-commit: 289279370eae1cc84a77c2fd508482b09f17b480
+change-id: 20261203-add-board-ok3572-c-i2c-391165c9a91a
+
+Best regards,
+--  
+Cunhao Lu <1579567540@qq.com>
 
