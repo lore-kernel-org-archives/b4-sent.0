@@ -1,15 +1,13 @@
 From: =?utf-8?q?Eren_=C3=96zen?= <erenozen@protonmail.com>
-Subject: [PATCH 0/2] drm/amdgpu: count both wave limit writes in gfx8/gfx9
- compute frames
-Date: Thu, 03 Dec 2026 05:06:24 +0300
-Message-Id: <20261203-gfx9-wave-limit-v1-0-8575fdbae19b@protonmail.com>
+Date: Thu, 03 Dec 2026 05:06:25 +0300
+Subject: [PATCH 1/2] drm/amdgpu/gfx8: count both wave limit writes in the
+ compute frame size
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 8bit
-X-B4-Tracking: v=1; b=H4sIAAAAAAAA/x3MWwqEMAwF0K2E+23AVhTsVmQ+fCQacBxpBy2Ie
- xc8CzgXkkSThEAXohyW7LchkCsI49Jvs7BNCARf+sb5suJZc8tnfwiv9rU/a62Vn2o3OG1REPY
- oavkdu899PzSyRkNhAAAA
-X-Change-ID: 20261203-gfx9-wave-limit-f5f32d51b1f9
+Message-Id: <20261203-gfx9-wave-limit-v1-1-8575fdbae19b@protonmail.com>
+References: <20261203-gfx9-wave-limit-v1-0-8575fdbae19b@protonmail.com>
+In-Reply-To: <20261203-gfx9-wave-limit-v1-0-8575fdbae19b@protonmail.com>
 To: Alex Deucher <alexander.deucher@amd.com>, 
  =?utf-8?q?Christian_K=C3=B6nig?= <christian.koenig@amd.com>
 Cc: David Airlie <airlied@gmail.com>, Simona Vetter <simona@ffwll.ch>, 
@@ -18,63 +16,71 @@ Cc: David Airlie <airlied@gmail.com>, Simona Vetter <simona@ffwll.ch>,
  stable@vger.kernel.org, 
  =?utf-8?q?Eren_=C3=96zen?= <erenozen@protonmail.com>
 X-Mailer: b4 0.14.3
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1796263587; l=2326;
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1796263587; l=3183;
  i=erenozen@protonmail.com; s=20261110; h=from:subject:message-id;
- bh=c2xxKNwho6jCp8gpMKoi3MMF6bBjLyw069QOc2l61lc=;
- b=zN7R2VxX3e2+dbF3Af4130s0Pk5774FQk0WFTiYz61GPLb2LWKSETxlqntlvAbQkHmDPAyP3y
- ip1d1VeFGaGBW45Hlr6I0zEHjlcTGPq3PKsSFI00QkeXw5h1EpWJ0XB
+ bh=vw43gDGwU9z6dnceV2F1Yq3p/T62u+xijrlGJCxRpQ8=;
+ b=htZhgCLfyu/LB747ii27uD12JT4BQptgHh5uh8D3l9UTBCshM7MYO+iFfcpUnjatshvoyi7Qb
+ C/F21DZS1FVBVS0U8q3x0XmiLoMtws5Otb+Icp5b+lvsKwFQRLzA0zW
 X-Developer-Key: i=erenozen@protonmail.com; a=ed25519;
  pk=tPAwfVmIbYF3QziJ3LcoTIZDU12BsjVK+EkAB9nN1gA=
 X-Endpoint-Received: by B4 Relay for erenozen@protonmail.com/20261110 with auth_id=1479
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-amdgpu_ib_schedule() emits the wave limit twice on high-priority compute
-rings (set and restore, 20 dwords each), but the gfx8 and gfx9 compute
-emit_frame_size count it once. This is the follow-up I offered under
-the SPM VMID patch.
+On a high-priority compute ring, amdgpu_ib_schedule() calls
+emit_wave_limit() twice per submission: before the IBs to limit the
+waves of gfx and of the other compute pipes, and after them to restore
+the defaults. On gfx8 each call writes SPI_WCL_PIPE_PERCENT_GFX and
+three SPI_WCL_PIPE_PERCENT_CS registers, 4 * 5 = 20 dwords, but the
+compute emit_frame_size counts only one call. emit_wave_limit() and its
+single 5-dword count already existed when the commit in the Fixes: tag
+started calling it twice per submission, and
+commit f8bf64501873 ("drm/amdgpu: enable wave limit on non high prio cs
+pipes") then added the three CS writes, also counted once.
 
-Patch 1 fixes gfx8, where the frame size has no spare room for the
-missing 20 dwords. Patch 2 does the same for gfx9, where a generous TLB
-flush reserve hides the shortfall today. Patch 2 has no Fixes: tag
-because it needs the compute max_dw of 2048 from commit f0e06b8eb4bb
-("drm/amdgpu/gfx9: make room for the SPM VMID write in the compute
-rings") in amd-staging-drm-next (the patch text names it by title,
-since the hash will change); on older trees it would trigger the max_dw
-WARN. Patch 1 has Cc: stable # 6.5+ because older kernels lack the
-192-IB limit from c30ddcece3a0, and the larger frame would lower the
-largest compute job they accept.
+The other terms of the gfx8 compute frame size match what is emitted at
+most, so a high-priority submission that emits every optional packet
+writes 20 dwords more than amdgpu_ring_alloc() reserved for it. From
+reading the code, this only runs past the 256-dword aligned reservation
+when a submission emits nearly every optional packet (VM flush with the
+PASID mapping write, GDS switch, MEM_SYNC, user fence), most of its IBs
+carry AMDGPU_IB_FLAG_RESET_GDS_MAX_WAVE_ID, which makes each of them 7
+dwords instead of 4, and its IB count is just below a 256-dword boundary:
+17 to 19, 54 to 56 or 90 to 92 IBs on a dGPU, and 19, 55, 56 or 92 on an
+APU, which skips the HDP flush and invalidate. The submission still fits
+in max_dw, so the effect is that amdgpu_ring_commit() reports "writing
+more dwords to the ring than expected!".
 
-gfx9.4.3 has the same single count, but I left it alone: counting both
-calls there raises its compute worst case to 165 + 125 * 7 = 1040
-dwords, 1280 after alignment, which is more than its max_dw of 1024, so
-it would need a larger max_dw and, after rounding up to a power of two,
-twice the ring memory. Its TLB flush reserve already covers the missing
-20 dwords. I can send that change as well if you want the count to be
-exact there too.
+Count both calls. The worst case becomes 139 + 125 * 7 = 1014 dwords,
+1024 after alignment, which is exactly the max_dw of 1024 that
+gfx_v8_0_compute_ring_init() passes, so the ring size does not change.
 
-This also corrects my note under the SPM VMID patch: I wrote there that
-on gfx9.4.3 two high-priority submissions in flight could overwrite each
-other. That was wrong, because the TLB flush reserve covers the extra
-wave limit dwords, so a submission never needs more than its
-reservation. For the same reason the "writing more dwords" message I
-mentioned there can only appear on gfx8.
+Not tested on gfx8 hardware. On a gfx9 APU, where the same two calls go
+to gfx_v9_0_emit_wave_limit(), the dwords written by high-priority
+submissions matched the code only with both calls included.
 
-I used an AI coding assistant to help analyse, test and draft these
-patches.
-
+Fixes: 22e4f3152953 ("drm/amdgpu: enable gfx wave limiting for high priority compute jobs")
+Cc: stable@vger.kernel.org # 6.5+
+Signed-off-by: Eren Özen <erenozen@protonmail.com>
 ---
-Eren Özen (2):
-      drm/amdgpu/gfx8: count both wave limit writes in the compute frame size
-      drm/amdgpu/gfx9: count both wave limit writes in the compute frame size
-
  drivers/gpu/drm/amd/amdgpu/gfx_v8_0.c | 4 ++--
- drivers/gpu/drm/amd/amdgpu/gfx_v9_0.c | 4 ++--
- 2 files changed, 4 insertions(+), 4 deletions(-)
----
-base-commit: f0e06b8eb4bb207e5742f9e1566621f0962878e0
-change-id: 20261203-gfx9-wave-limit-f5f32d51b1f9
+ 1 file changed, 2 insertions(+), 2 deletions(-)
 
-Best regards,
+diff --git a/drivers/gpu/drm/amd/amdgpu/gfx_v8_0.c b/drivers/gpu/drm/amd/amdgpu/gfx_v8_0.c
+index 82b5a2d77b0d..d0eaa9456231 100644
+--- a/drivers/gpu/drm/amd/amdgpu/gfx_v8_0.c
++++ b/drivers/gpu/drm/amd/amdgpu/gfx_v8_0.c
+@@ -6832,8 +6832,8 @@ static const struct amdgpu_ring_funcs gfx_v8_0_ring_funcs_compute = {
+ 		VI_FLUSH_GPU_TLB_NUM_WREG * 5 + 7 + /* gfx_v8_0_ring_emit_vm_flush */
+ 		7 + 7 + 7 + /* gfx_v8_0_ring_emit_fence_compute x3 for user fence, vm fence */
+ 		7 + /* gfx_v8_0_emit_mem_sync_compute */
+-		5 + /* gfx_v8_0_emit_wave_limit for updating mmSPI_WCL_PIPE_PERCENT_GFX register */
+-		15, /* for updating 3 mmSPI_WCL_PIPE_PERCENT_CS registers */
++		2 * 5 + /* gfx_v8_0_emit_wave_limit x2: mmSPI_WCL_PIPE_PERCENT_GFX */
++		2 * 15, /* x2: 3 mmSPI_WCL_PIPE_PERCENT_CS registers */
+ 	.emit_ib_size =	7, /* gfx_v8_0_ring_emit_ib_compute */
+ 	.emit_ib = gfx_v8_0_ring_emit_ib_compute,
+ 	.emit_fence = gfx_v8_0_ring_emit_fence_compute,
+
 -- 
-Eren Özen <erenozen@protonmail.com>
+2.56.1
 
