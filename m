@@ -1,89 +1,117 @@
-From: Junho Cha <junho.cha@xcena.com>
-Date: Thu, 03 Dec 2026 17:31:09 +0900
-Subject: [PATCH v2] cxl/region: Reject freeing the HPA of a region with
- attached targets
+From: Florian Leferenz <florian.leferenz@wabtec.com>
+Date: Thu, 03 Dec 2026 09:32:39 +0100
+Subject: [PATCH wic] oe/path: don't follow symlinks in copyhardlinktree()'s
+ hardlink test
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261203-junhomax-fix-cxl-region-free-hpa-targets-v2-1-a2d3f70ceed8@xcena.com>
-X-B4-Tracking: v=1; b=H4sIAMwoEWsC/52OQRLCIAxFr9JhbbTQasWV93BcpJgWHAUHsIPT6
- d2FegOXL8l/+TML5A0Fdqpm5mkywTibQWwqpjTakcDcMjNRiwPnooX722r3xASDSaDSAzyNOQO
- DJwL9QojoR4oB6mNzxA5bks2NZd3LU46sry7XH4d3fycVi79c9BgIeo9W6TLK8p2lFMtKmxCd/
- 6w1J14UfzSaOHCQQkiktu72cn9OiixulXuy67IsX0Eh8+kNAQAA
-X-Change-ID: 20261124-junhomax-fix-cxl-region-free-hpa-targets-0838a7a4e93d
-To: Dave Jiang <dave.jiang@intel.com>, linux-cxl@vger.kernel.org
-Cc: Ira Weiny <iweiny@kernel.org>, Vishal Verma <vishal.l.verma@intel.com>, 
- Jonathan Cameron <jic23@kernel.org>, Davidlohr Bueso <dave@stgolabs.net>, 
- linux-kernel@vger.kernel.org, Ben Cheatham <benjamin.cheatham@amd.com>, 
- Alison Schofield <alison.schofield@intel.com>, 
- Li Ming <ming.li@zohomail.com>, Richard Cheng <icheng@nvidia.com>
-X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1796286669; l=2357;
- i=junho.cha@xcena.com; s=20261113; h=from:subject:message-id;
- bh=HRUBGGftw62IazKssDJPleZHWprIGmgafQUjyUSc7iU=;
- b=Ej1OCYjcOzIHSj47XLU5r3kuO++XM6eS0b8JfbzaVijaCMsViT1wEkpGm7s/stj4eMdbLmP62
- hYAo4pt8T0JDrXZ9BvkhPKRxuXcWzm4bY8hTRGuccKwhUF4hhR7ka24
-X-Developer-Key: i=junho.cha@xcena.com; a=ed25519;
- pk=OkFm4PnuJSze1AVqDdvnpHO7nnDQIheH2qYwg2a6Dyc=
-X-Endpoint-Received: by B4 Relay for junho.cha@xcena.com/20261113 with auth_id=1507
+Message-Id: <20261203-fix-copyhardlinktree-dangling-symlink-v1-1-17e089e290a3@wabtec.com>
+X-B4-Tracking: v=1; b=H4sIAAAAAAAC/yWNyw6CQAxFf4V0bRNmRDT+imEB0wr1MZAOKoTw7
+ xZdnpP7WCCxCic4ZwsovyVJHw3cLoPQ1bFlFDIGn/vS+XyPV5kw9MPc1UoPifdRmZEsadBimp+
+ bxJM7HEsico0vwLYGZSv+fi7wkQDVX6ZXc+Mwbg+wrl9C7QPOjgAAAA==
+X-Change-ID: 20261203-fix-copyhardlinktree-dangling-symlink-81576ddd1b24
+To: yocto-patches@lists.yoctoproject.org
+Cc: twoerner@gmail.com, Florian Leferenz <florian.leferenz@wabtec.com>
+X-Mailer: b4 0.14.3
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1796286762; l=3670;
+ i=florian.leferenz@wabtec.com; s=20261203; h=from:subject:message-id;
+ bh=TUTqd2afitAwV3XPgP9MsFd7y9Ko0nNWmPAoW0iPpKw=;
+ b=RwH2iYjrXB4FpPDJDK6bNv3qYaRg6vKTs9qj3dwHwm+mOzB6KXby5fTRQxy5YJ4H7yl96Fyj8
+ 3DUvHPQXXLKD1BPWVxjqxzF0Jar4pOtblR+OOrPqk0ezpslbliOyxtR
+X-Developer-Key: i=florian.leferenz@wabtec.com; a=ed25519;
+ pk=nb8d0MJNXLzEKULxD89J2Vd0ntxV70/bRdfLv3XNg1U=
+X-Endpoint-Received: by B4 Relay for florian.leferenz@wabtec.com/20261203 with auth_id=1731
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-free_hpa() only refuses once the region is CXL_CONFIG_ACTIVE. With
-some targets attached, root can write 0 to size, which returns the
-region to CXL_CONFIG_IDLE and lets interleave_ways,
-interleave_granularity and size change while the attached endpoint
-decoders keep their old settings.
+copyhardlinktree() decides between hardlinking and a full tar copy by
+hardlinking the first file os.walk() returns. os.link() follows symlinks
+by default, so when that entry is a symlink whose target does not exist
+on the build host (e.g. var/lock -> /run/lock in a target rootfs) the
+test fails with ENOENT and the whole tree is copied with tar instead.
+Which entry comes first depends on the directory order of the host
+filesystem, so the same rootfs is hardlinked on one build host and fully
+copied on another.
 
-The region can then be committed with endpoint decoders that do not
-match it. If interleave_ways shrinks so that an attached target's
-position is out of range, attaching targets until nr_targets reaches
-the new interleave_ways can lead to a NULL dereference in
-cxl_region_setup_targets(). Deleting the region and later unbinding
-that target's memdev can lead to a use-after-free in
-__cxl_decoder_detach(). All three were reproduced with cxl_test.
+Link the entry itself instead of its target and add a regression test.
 
-Refuse to free the HPA while any target is attached, and drop the
-CXL_CONFIG_ACTIVE check, since a region reaches that state only once
-all of its targets are attached. libcxl never writes 0 to size, so
-cxl-cli is not affected.
-
-Fixes: 384e624bb211 ("cxl/region: Attach endpoint decoders")
-Cc: stable@vger.kernel.org
-Signed-off-by: Junho Cha <junho.cha@xcena.com>
+Signed-off-by: Florian Leferenz <florian.leferenz@wabtec.com>
 ---
-Tested with cxl_test on cxl/next. Writing 0 to size after detaching all
-targets still works. Before commit b3a88225519c ("cxl/region: Consolidate
-cxl_decoder_kill_region() and cxl_region_detach()"), the use-after-free
-case only triggers a warning.
+wic: fix copyhardlinktree() hardlink test with dangling symlinks
 ---
-Changes in v2:
-- Drop the CXL_CONFIG_ACTIVE check, which the new check makes dead code
-  (Alison).
-- Link to v1: https://patch.msgid.link/20261124-junhomax-fix-cxl-region-free-hpa-targets-v1-1-9229ae407595@xcena.com
----
- drivers/cxl/core/region.c | 3 ++-
- 1 file changed, 2 insertions(+), 1 deletion(-)
+ src/wic/oe/path.py         |  2 +-
+ tests/unit/test_oe_path.py | 29 +++++++++++++++++++++++++++--
+ 2 files changed, 28 insertions(+), 3 deletions(-)
 
-diff --git a/drivers/cxl/core/region.c b/drivers/cxl/core/region.c
-index 237172b33f55..8b5a69490c7a 100644
---- a/drivers/cxl/core/region.c
-+++ b/drivers/cxl/core/region.c
-@@ -772,7 +772,8 @@ static int free_hpa(struct cxl_region *cxlr)
- 	if (!p->res)
- 		return 0;
+diff --git a/src/wic/oe/path.py b/src/wic/oe/path.py
+index 95bb964..6d61a6c 100644
+--- a/src/wic/oe/path.py
++++ b/src/wic/oe/path.py
+@@ -112,7 +112,7 @@ def copyhardlinktree(src, dst):
  
--	if (p->state >= CXL_CONFIG_ACTIVE)
-+	/* Attached targets hold the current geometry, detach them first */
-+	if (p->nr_targets)
- 		return -EBUSY;
+     if testfile is not None:
+         try:
+-            os.link(testfile, os.path.join(dst, 'testfile'))
++            os.link(testfile, os.path.join(dst, 'testfile'), follow_symlinks=False)
+             os.unlink(os.path.join(dst, 'testfile'))
+             canhard = True
+         except Exception as e:
+diff --git a/tests/unit/test_oe_path.py b/tests/unit/test_oe_path.py
+index 3abe1f0..181128b 100644
+--- a/tests/unit/test_oe_path.py
++++ b/tests/unit/test_oe_path.py
+@@ -1,8 +1,9 @@
+ """
+ Unit tests for wic/oe/path.py, covering wic's own path logic: join,
+ is_path_parent, symlink, make_relative_symlink, canonicalize, which_wild,
+-and realpath. Thin standard-library wrappers (relative -> os.path.relpath,
+-find -> os.walk) are left to the standard library.
++realpath and copyhardlinktree. Thin standard-library wrappers
++(relative -> os.path.relpath, find -> os.walk) are left to the standard
++library.
+ """
+ import errno
+ import os
+@@ -23,6 +24,7 @@ from wic.oe.path import (
+     canonicalize,
+     which_wild,
+     realpath,
++    copyhardlinktree,
+ )
  
- 	cxlr->hpa_range = DEFINE_RANGE(0, -1);
+ 
+@@ -376,3 +378,26 @@ class TestRealpath:
+ 
+         monkeypatch.setattr(os.path, "isdir", boom)
+         assert realpath(str(sub), str(tmp_path), use_physdir=False) == str(sub)
++
++
++class TestCopyhardlinktree:
++    def test_hardlinks_files(self, tmp_path):
++        src = tmp_path / "src"
++        (src / "sub").mkdir(parents=True)
++        (src / "sub" / "file").write_text("data")
++        dst = tmp_path / "dst"
++        copyhardlinktree(str(src), str(dst))
++        assert os.path.samefile(src / "sub" / "file", dst / "sub" / "file")
++
++    def test_dangling_symlink_as_first_entry_still_hardlinks(self, tmp_path):
++        # The hardlink test uses the first file os.walk() returns. A rootfs
++        # symlink such as var/lock -> /run/lock dangles on the build host and
++        # must not make the test fail and force a full tar copy.
++        src = tmp_path / "src"
++        (src / "sub").mkdir(parents=True)
++        os.symlink("/nonexistent/target", str(src / "dangling"))
++        (src / "sub" / "file").write_text("data")
++        dst = tmp_path / "dst"
++        copyhardlinktree(str(src), str(dst))
++        assert os.path.samefile(src / "sub" / "file", dst / "sub" / "file")
++        assert os.readlink(dst / "dangling") == "/nonexistent/target"
 
 ---
-base-commit: 32af7819352bae9c690ebe277a44eceb501d5c68
-change-id: 20261124-junhomax-fix-cxl-region-free-hpa-targets-0838a7a4e93d
+base-commit: 610a61a25e5fad0b62abd19d60f0b0e210b1df34
+change-id: 20261203-fix-copyhardlinktree-dangling-symlink-81576ddd1b24
 
 Best regards,
---  
-Junho Cha <junho.cha@xcena.com>
+-- 
+Florian Leferenz <florian.leferenz@wabtec.com>
 
