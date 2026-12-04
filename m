@@ -1,11 +1,10 @@
 From: Arun Iyengar <aiyengar1990@gmail.com>
-Date: Fri, 04 Dec 2026 06:35:06 +0000
-Subject: [PATCH v2 3/4] accel/rocket: Stop the scheduler before releasing
- the IOMMU group
+Date: Fri, 04 Dec 2026 06:35:07 +0000
+Subject: [PATCH v2 4/4] accel/rocket: Reset the core at unbind
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261204-rocket-fixes-v2-3-e9f9bb6f1304@gmail.com>
+Message-Id: <20261204-rocket-fixes-v2-4-e9f9bb6f1304@gmail.com>
 References: <20261204-rocket-fixes-v2-0-e9f9bb6f1304@gmail.com>
 In-Reply-To: <20261204-rocket-fixes-v2-0-e9f9bb6f1304@gmail.com>
 To: Tomeu Vizoso <tomeu@tomeuvizoso.net>, Oded Gabbay <ogabbay@kernel.org>
@@ -19,47 +18,83 @@ Cc: Heiko Stuebner <heiko@sntech.de>,
  linux-media@vger.kernel.org, linaro-mm-sig@lists.linaro.org, 
  stable@vger.kernel.org, Arun Iyengar <aiyengar1990@gmail.com>
 X-Mailer: b4 0.15.2
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1796366104; l=1124;
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1796366104; l=2340;
  i=aiyengar1990@gmail.com; s=20261110; h=from:subject:message-id;
- bh=i7Xfg0zWal1dPfJL3gRqdysN3DcbX4kdYv4hnZpnvME=;
- b=hye5rmuL3tWN4/fE9r9Idat6EsGDH1/XI7C1iqW4kT5BXXIrJt1vsqTPpYFQSu5IgP6u3trKP
- gTlaQ0mjFhSBs2xQpxxxW8VHCLO5PBY5zEvMGMrDKxu+dFhmF+WKUl+
+ bh=Llwnpz7lemGq3AKXsu1LSt8XvlhCvCFXNmpRcx0n730=;
+ b=o6T14GfuL8zDdfZEm/UbHL74hTRfxyGwxhDSCvjTpOqbVznb4JL2VcLVTSDSWnDt6Lhu2B8Uz
+ RyLZA5V2+jlD/2uxOyHMwmsd7Cm9AXyzYsSBZbq6BUbSCGIQRgFRZxZ
 X-Developer-Key: i=aiyengar1990@gmail.com; a=ed25519;
  pk=zXpRgUTrhaFe6jLyPqbBy3ccfkj04w0g2690Wv3mg+0=
 X-Endpoint-Received: by B4 Relay for aiyengar1990@gmail.com/20261110 with auth_id=1480
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-rocket_core_fini() disables runtime PM and drops the IOMMU group before
-it stops the scheduler. A job that times out in between runs
-rocket_reset(), which detaches a NULL group and drops a runtime PM
-reference of a disabled device.
+drm_sched_fini() leaves the job on the NPU running. If it completes
+before devres frees the interrupt, rocket_job_handle_irq() detaches
+a NULL IOMMU group. If it hangs, its fence never signals and a file
+close waiting for it blocks forever.
 
-Stop the scheduler first.
+Reset the core before stopping the scheduler, as on a timeout, and
+do not start jobs after that.
 
 Fixes: 0810d5ad88a1 ("accel/rocket: Add job submission IOCTL")
 Cc: stable@vger.kernel.org
 Signed-off-by: Arun Iyengar <aiyengar1990@gmail.com>
 ---
- drivers/accel/rocket/rocket_core.c | 2 +-
- 1 file changed, 1 insertion(+), 1 deletion(-)
+ drivers/accel/rocket/rocket_core.h |  2 ++
+ drivers/accel/rocket/rocket_job.c  | 13 +++++++++++++
+ 2 files changed, 15 insertions(+)
 
-diff --git a/drivers/accel/rocket/rocket_core.c b/drivers/accel/rocket/rocket_core.c
-index d4c06ad4ba95..e51b64845a8b 100644
---- a/drivers/accel/rocket/rocket_core.c
-+++ b/drivers/accel/rocket/rocket_core.c
-@@ -100,11 +100,11 @@ int rocket_core_init(struct rocket_core *core)
+diff --git a/drivers/accel/rocket/rocket_core.h b/drivers/accel/rocket/rocket_core.h
+index 0b7e82ae7ef2..6bbdba221e9e 100644
+--- a/drivers/accel/rocket/rocket_core.h
++++ b/drivers/accel/rocket/rocket_core.h
+@@ -64,6 +64,8 @@ struct rocket_core {
+ 		atomic_t pending;
+ 	} reset;
  
- void rocket_core_fini(struct rocket_core *core)
++	bool removing;
++
+ 	struct drm_gpu_scheduler sched;
+ 	u64 fence_context;
+ 	u64 emit_seqno;
+diff --git a/drivers/accel/rocket/rocket_job.c b/drivers/accel/rocket/rocket_job.c
+index 8bc0b80d9190..2d636f983ced 100644
+--- a/drivers/accel/rocket/rocket_job.c
++++ b/drivers/accel/rocket/rocket_job.c
+@@ -334,6 +334,9 @@ static struct dma_fence *rocket_job_run(struct drm_sched_job *sched_job)
+ 	if (unlikely(job->base.s_fence->finished.error))
+ 		return NULL;
+ 
++	if (READ_ONCE(core->removing))
++		return ERR_PTR(-ENODEV);
++
+ 	/*
+ 	 * Nothing to execute: can happen if the job has finished while
+ 	 * we were resetting the NPU.
+@@ -515,6 +518,7 @@ int rocket_job_init(struct rocket_core *core)
+ 	int ret;
+ 
+ 	INIT_WORK(&core->reset.work, rocket_reset_work);
++	core->removing = false;
+ 	spin_lock_init(&core->fence_lock);
+ 	mutex_init(&core->job_lock);
+ 
+@@ -554,6 +558,15 @@ int rocket_job_init(struct rocket_core *core)
+ 
+ void rocket_job_fini(struct rocket_core *core)
  {
-+	rocket_job_fini(core);
- 	pm_runtime_dont_use_autosuspend(core->dev);
- 	pm_runtime_disable(core->dev);
- 	iommu_group_put(core->iommu_group);
- 	core->iommu_group = NULL;
--	rocket_job_fini(core);
- }
++	/*
++	 * drm_sched_fini() leaves the job on the NPU. Reset the core on the
++	 * timeout queue, serialised with timeouts; that cancels pending jobs.
++	 */
++	WRITE_ONCE(core->removing, true);
++	atomic_set(&core->reset.pending, 1);
++	queue_work(core->reset.wq, &core->reset.work);
++	flush_work(&core->reset.work);
++
+ 	drm_sched_fini(&core->sched);
  
- void rocket_core_reset(struct rocket_core *core)
+ 	cancel_work_sync(&core->reset.work);
 
 -- 
 2.55.0
