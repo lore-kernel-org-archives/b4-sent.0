@@ -1,94 +1,112 @@
-From: Song Yan <imeoer@gmail.com>
-Date: Fri, 04 Dec 2026 11:19:19 +0800
-Subject: [PATCH] ovl: do not revalidate disconnected real dentries
+From: Pavee Zheng <pavee.zheng@gmail.com>
+Date: Fri, 04 Dec 2026 11:33:50 +0800
+Subject: [PATCH v3] docs/zh_CN: sync process/cve.rst with upstream
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
-Content-Transfer-Encoding: 7bit
-Message-Id: <20261204-b4-ovl-disconnected-revalidate-v1-1-f9bf277d1a43@gmail.com>
-X-B4-Tracking: v=1; b=H4sIADYxEmsC/yWNzQrCMBAGX6Xs2YUmjUV8FfGQn09dKYlk2yKUv
- rtRj3OYmY0UVaB07jaqWEWl5Abm0FF8+HwHS2pMtrejsb3j4LisEyfRWHJGnJG4iX6S5Gfw8TS
- 4ASGMJoJa5FVxk/dvcLn+WZfwbN63Svv+AdcocKOCAAAA
-X-Change-ID: 20261204-b4-ovl-disconnected-revalidate-58343ebb61ce
-To: Miklos Szeredi <miklos@szeredi.hu>, Amir Goldstein <amir73il@gmail.com>
-Cc: linux-unionfs@vger.kernel.org, fuse-devel@lists.linux.dev, 
- linux-fsdevel@vger.kernel.org, linux-kernel@vger.kernel.org, 
- stable@vger.kernel.org, Song Yan <imeoer@gmail.com>
+Content-Transfer-Encoding: 8bit
+Message-Id: <20261204-patch-zh-cn-cve-sync-v3-1-8491e53df59b@gmail.com>
+X-B4-Tracking: v=1; b=H4sIAAAAAAAC/42NwQ6CMBAFf4X07Jp2KyV48j+Mh1K2UKNAWmxEw
+ r9L8eJNj5O8NzOzQN5RYMdsZp6iC67vVpC7jJlWdw2Bq1dmyFEJ5BIGPZoWXi2YDkwkCFNngCN
+ xy4lXvFJsvQ6erHtu2vPlw+FRXcmMyZUWrQtj76etG0Xa/UhEAQKk1AoRS1vn1am5a3fbm/7OU
+ iLiPxJMEpXb8iCFKor8W7IsyxuUI0+qDwEAAA==
+X-Change-ID: 20261203-patch-zh-cn-cve-sync-02e0f0e0b0b6
+To: Alex Shi <alexs@kernel.org>, Yanteng Si <si.yanteng@linux.dev>, 
+ Dongliang Mu <dzm91@hust.edu.cn>, Jonathan Corbet <corbet@lwn.net>, 
+ Shuah Khan <skhan@linuxfoundation.org>, 
+ Randy Dunlap <rdunlap@infradead.org>
+Cc: Weijie Yuan <wy@wyuan.org>, linux-doc@vger.kernel.org, 
+ Pavee Zheng <pavee.zheng@gmail.com>
 X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1796354358; l=2687;
- i=imeoer@gmail.com; s=20261204; h=from:subject:message-id;
- bh=xDICKJOiZq9t5vo9OxkPVFFHTyrwXGyf2paYlLCkvhs=;
- b=6Q0jT4yTKX+U2lK0lgiB1HThNCf4NK5w/tvWpz3ehjmMdVvkxwrWpVjSiOZjC8wkhSx9SoUl2
- H+vkgwKNTvADTnNP0rDRJEo3pB6mXhSHrjC4mw7HRTIUT+Bk9g+QOyV
-X-Developer-Key: i=imeoer@gmail.com; a=ed25519;
- pk=5RgsvI1vnl2kzcLzb8lP5SsJnzoa+D6+3MfSpqRukEY=
-X-Endpoint-Received: by B4 Relay for imeoer@gmail.com/20261204 with auth_id=1736
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1796355234; l=4628;
+ i=pavee.zheng@gmail.com; s=20261203; h=from:subject:message-id;
+ bh=h84Lr19zmvDwW0azgZQu1BWFmmRqXeM6oVX98917T5c=;
+ b=QWK5V8+BacqZJVCP4S0xOdIqQ+Byk3DKnnAKai/f83Q2eDMou6k9pASI8jPmCneaPjkr5CSZw
+ GuLa7khgILBCgKPgAqoFxMWAfOBlURfCC0cV53rBk21J81WksTw/Ivp
+X-Developer-Key: i=pavee.zheng@gmail.com; a=ed25519;
+ pk=tKWX/JHvHgKJscWsVefc3+t39eSysVDI8/ZkQl1Rlyo=
+X-Endpoint-Received: by B4 Relay for pavee.zheng@gmail.com/20261203 with auth_id=1729
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-When looking up a copied-up non-directory file with a lower origin
-after dcache eviction (e.g. drop_caches=2), ovl_lookup() decodes
-trusted.overlay.origin via exportfs_decode_fh() -> d_obtain_alias() and
-stores the resulting disconnected dentry (d_parent == d, d_name == "/")
-in oe->lowerstack[0].dentry.
+Translate the newly added "Getting security fixes" section of
+Documentation/process/cve.rst into Simplified Chinese, preserving the
+upstream :ref: cross-reference targets to process/security-bugs.rst.
 
-On the next cached lookup, ovl_revalidate_real() invokes
-d->d_op->d_revalidate(dir, &n.name, d, flags) on that disconnected
-dentry, passing d's own non-directory inode as dir and "/" as name.
-VFS never calls ->d_revalidate() on IS_ROOT() dentries, and on a FUSE
-lowerdir this fails persistently with -ESTALE: since 6.16 (commits
-2396356a945b and 5a6baf204610) the d_obtain_alias() dentry has epoch 0
-while fc->epoch starts at 1, so fuse_dentry_revalidate() returns 0
-immediately; on older kernels fuse_get_dentry() invalidates the entry
-timeout and fuse_dentry_revalidate() sends FUSE_LOOKUP(file_ino, "/"),
-which fails with -ENOTDIR.  Because ovl_revalidate_real() turns 0 into
--ESTALE without dropping the overlay dentry, subsequent accesses keep
-failing until the overlay dentry is evicted.
+Update the translation through commit a0062a099c40
+("docs: cve: Describe how security fixes reach users")
 
-Reproducer with a FUSE lowerdir:
-
-  mount -t overlay ovl \
-    -o lowerdir=lower,upperdir=upper,workdir=work,index=on merged
-  echo copied >> merged/f
-  sync && echo 2 > /proc/sys/vm/drop_caches
-  stat merged/f   # ok
-  cat merged/f    # ESTALE
-
-Skip ->d_revalidate() in ovl_revalidate_real() when parent == d.  The
-upper dentry is still revalidated as usual, and a disconnected lower
-origin (or mount root) has no parent-child name binding to revalidate.
-
-Fixes: 5be1fa8abd7b ("Pass parent directory inode and expected name to ->d_revalidate()")
-Cc: stable@vger.kernel.org
-Signed-off-by: Song Yan <imeoer@gmail.com>
+Reviewed-by: Dongliang Mu <dzm91@hust.edu.cn>
+Signed-off-by: Pavee Zheng <pavee.zheng@gmail.com>
 ---
- fs/overlayfs/super.c | 9 +++++++++
- 1 file changed, 9 insertions(+)
+The initial Chinese translation draft of the added section was generated
+with an AI coding assistant (Antigravity) and checked against the
+English source. Verified with tools/docs/checktransupdate.py (0 commits
+behind), scripts/checkpatch.pl --strict, and in a Linux container
+(Sphinx 9.0.4) with "make htmldocs" using both
+SPHINXDIRS="process translations/zh_CN" (0 RST syntax warnings) and a
+root Documentation/ build scoped via include_patterns (0 warnings on
+cve.rst; verified both :ref: links resolve to process/security-bugs.html
+in rendered HTML). An unfiltered full-tree "make htmldocs" build was not
+run.
 
-diff --git a/fs/overlayfs/super.c b/fs/overlayfs/super.c
-index e61aab199..51150b4e8 100644
---- a/fs/overlayfs/super.c
-+++ b/fs/overlayfs/super.c
-@@ -104,6 +104,15 @@ static int ovl_revalidate_real(struct dentry *d, unsigned int flags, bool weak)
- 			parent = dget_parent(d);
- 			dir = d_inode(parent);
- 		}
-+		/*
-+		 * A disconnected lower origin dentry or mount root has no
-+		 * parent directory or real component name to revalidate.
-+		 */
-+		if (parent == d) {
-+			if (!(flags & LOOKUP_RCU))
-+				dput(parent);
-+			return 1;
-+		}
- 		/* In RCU walk the dentry name may go away at any time */
- 		if (!take_dentry_name_snapshot(&n, d))
- 			return -ECHILD;
+Sorry for the workflow hiccups in v1/v2 -- this is my first time
+submitting patches to the Linux kernel (using an AI assistant to help
+draft the translation), and I am still getting familiar with the
+conventions. Thank you for your patience and guidance; I will follow
+the docs/zh_CN workflow carefully going forward.
+---
+Changes in v3:
+- Rebase onto alexs/linux.git (docs-next) as requested by Dongliang Mu
+  (the base-commit trailer in v2 was automatically generated by b4 from
+  linux-next).
+- Collect Reviewed-by from Dongliang Mu.
+- Link to v2: https://patch.msgid.link/20261203-patch-zh-cn-cve-sync-v2-1-365f94316775@gmail.com
+
+Changes in v2:
+- Move the AI assistance and verification disclosure below the '---' cut
+  line as requested by Weijie Yuan and Dongliang Mu.
+- Link to v1: https://patch.msgid.link/20261203-patch-zh-cn-cve-sync-v1-1-33a62229fd5b@gmail.com
+---
+ Documentation/translations/zh_CN/process/cve.rst | 24 ++++++++++++++++++++++++
+ 1 file changed, 24 insertions(+)
+
+diff --git a/Documentation/translations/zh_CN/process/cve.rst b/Documentation/translations/zh_CN/process/cve.rst
+index e39b796efcec..82486a2812d8 100644
+--- a/Documentation/translations/zh_CN/process/cve.rst
++++ b/Documentation/translations/zh_CN/process/cve.rst
+@@ -87,3 +87,27 @@ Linux用户都应该意识到，大量分配的CVEs与他们的系统无关。
+ 说，整体问题的解决方案并不是在单个更改中找到的，而是在彼此之上的许多修复的总
+ 和。理想情况下，CVE将被分配给所有问题的所有修复，但有时我们将无法注意到一些
+ 修复，因此某些修复可能在没有CVE的情况下被采取。
++
++获取安全修复
++============
++
++安全问题的修复与所有其他修复一样，都是通过 https://kernel.org/releases.html
++列出的稳定版和长期维护版内核版本送达用户的。这些版本发布频繁，且每个版本都由
++众多社区成员作为一个整体进行测试。CVE 分配团队会在 linux-cve-announce 邮件
++列表上公布这些修复，并且仅在修复进入稳定内核树之后才会公布，因此在对应的 CVE
++公布时修复已经可用，没有任何供应商会比其他人更早得知某个 CVE（极少数
++:ref:`受限披露的缺陷
++<process/security-bugs:Disclosure and embargoed information>` 的情况除外，
++其中不包括 :ref:`AI 发现的缺陷
++<process/security-bugs:What qualifies as a security bug>`）。所有这些都面向
++所有人免费提供。
++
++应对 CVE 的最佳方式，也是获取修复的最快途径，就是运行这些内核版本之一并持续
++保持更新。不再受上述列表支持的内核版本，只有在有人向后移植修复后才能获得修
++复，而这项工作是在内核社区之外完成的。
++
++如果您的内核来自某个 Linux 发行版或其他供应商，将修复合入该内核是该供应商的
++责任。内核开发者和稳定版维护者负责发布修复，但不会将其集成到各个供应商的内核
++中。如果修复送达您的时间晚于您的需求，请向您的供应商提出，尤其是如果您为其支
++持服务支付了费用，因为保持内核最新且安全正是该支持服务应提供的一部分。如果您
++的供应商跟不上更新节奏，有些发行版会紧跟稳定版发布并及时提供修复，且同样免费。
 
 ---
-base-commit: 007722b8211f7b34fdf21b1e6a9c32497633ea29
-change-id: 20261204-b4-ovl-disconnected-revalidate-58343ebb61ce
+base-commit: b8372eaeae0b43aefa81ef2bceadee2d4256a593
+change-id: 20261203-patch-zh-cn-cve-sync-02e0f0e0b0b6
 
 Best regards,
 --  
-Song Yan <imeoer@gmail.com>
+Pavee Zheng <pavee.zheng@gmail.com>
 
