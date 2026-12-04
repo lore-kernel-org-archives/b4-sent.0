@@ -1,10 +1,11 @@
 From: Ghennadi Procopciuc <ghennadi.procopciuc@oss.nxp.com>
-Date: Fri, 04 Dec 2026 14:56:50 +0200
-Subject: [PATCH 5/6] arm64: dts: s32n79-rdb: enable the MRU MSI controller
+Date: Fri, 04 Dec 2026 14:56:51 +0200
+Subject: [PATCH 6/6] arm64: dts: s32n79: route the NETC IEP18 MSIs to the
+ MRU
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261204-b4-s32n79-mru-msi-v1-5-e66f9b0dfa79@oss.nxp.com>
+Message-Id: <20261204-b4-s32n79-mru-msi-v1-6-e66f9b0dfa79@oss.nxp.com>
 References: <20261204-b4-s32n79-mru-msi-v1-0-e66f9b0dfa79@oss.nxp.com>
 In-Reply-To: <20261204-b4-s32n79-mru-msi-v1-0-e66f9b0dfa79@oss.nxp.com>
 To: Thomas Gleixner <tglx@kernel.org>, 
@@ -18,39 +19,45 @@ Cc: Pengutronix Kernel Team <kernel@pengutronix.de>, imx@lists.linux.dev,
  echanude@redhat.com, clizzi@redhat.com, aruizrui@redhat.com, 
  ghennadi.procopciuc@oss.nxp.com, eballetb@redhat.com
 X-Mailer: b4 0.15.1
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1796389049; l=693;
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1796389049; l=1268;
  i=ghennadi.procopciuc@oss.nxp.com; s=20261113; h=from:subject:message-id;
- bh=H+ffoh//nuXLKJ3Mm330mrsgMf4jP2XIA4mthXV2hPM=;
- b=oevSP7Ozj/1MWoQlkW4QTehj2HhEYt/domgLq15Mz9TBtJktfM8P926RpF/fDUIccSJ9U2taC
- f68n2/8VLQQDOy+E52+DpgRvsBbr1YiUTboRs6ObMmK3n0EIEdLUpoW
+ bh=HMqhsDKiS60iUPP0jbpl0xeDd6OG9/exQkfY5acN//g=;
+ b=Ov3OwTOF/Z9PjvTl7IrkRMdNTtC9YTNLXXFD/J1lSurTkp0WhWqCLuLdpO/LaTN/t4kKLVVxM
+ lSAf8daPOIKDVqNlsjuLVNW38wYY7RCbZ3NGWWoHkG9CKg8h+stQ+eC
 X-Developer-Key: i=ghennadi.procopciuc@oss.nxp.com; a=ed25519;
  pk=hNLk4ZpONFOVJg3NdDWRU2LtaL+HBg4W2I1KU0+XBmo=
 X-Endpoint-Received: by B4 Relay for ghennadi.procopciuc@oss.nxp.com/20261113 with auth_id=1509
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-Enable the MRU MSI controller on the S32N79-RDB. The board uses it for
-the MSIs of its NETC endpoints.
+On S32N79, a hardware erratum prevents the MSI writes of the NETC
+endpoints from being translated by the GIC ITS, so their interrupts never
+fire.
+
+Replace the msi-map of the NETC IEP18 bus, which points to the ITS, with
+an msi-parent that points to the MRU MSI controller. The MRU does not use
+the requester ID, so no RID translation is needed. msi-parent also lets
+fw_devlink order the probe of the host bridge after the MRU, which it
+does not do for msi-map. The iommu-map is kept, because the MRU driver
+maps the mailbox pages through the SMMU.
 
 Signed-off-by: Ghennadi Procopciuc <ghennadi.procopciuc@oss.nxp.com>
 ---
- arch/arm64/boot/dts/freescale/s32n79-rdb.dts | 4 ++++
- 1 file changed, 4 insertions(+)
+ arch/arm64/boot/dts/freescale/s32n79.dtsi | 2 +-
+ 1 file changed, 1 insertion(+), 1 deletion(-)
 
-diff --git a/arch/arm64/boot/dts/freescale/s32n79-rdb.dts b/arch/arm64/boot/dts/freescale/s32n79-rdb.dts
-index 897ba24ac03a..005edad633a8 100644
---- a/arch/arm64/boot/dts/freescale/s32n79-rdb.dts
-+++ b/arch/arm64/boot/dts/freescale/s32n79-rdb.dts
-@@ -47,6 +47,10 @@ &irqsteer_coss {
- 	status = "okay";
- };
+diff --git a/arch/arm64/boot/dts/freescale/s32n79.dtsi b/arch/arm64/boot/dts/freescale/s32n79.dtsi
+index 7a26688d3538..15c0591919fa 100644
+--- a/arch/arm64/boot/dts/freescale/s32n79.dtsi
++++ b/arch/arm64/boot/dts/freescale/s32n79.dtsi
+@@ -167,7 +167,7 @@ netc_iep18: pcie@241200000 {
+ 			device_type = "pci";
+ 			bus-range = <0x0 0x0>;
+ 			iommu-map = <0x0 &smmu 0xc0000 0x100>;
+-			msi-map = <0x0 &its 0xc0000 0x100>;
++			msi-parent = <&mru_msi_controller>;
+ 			dma-coherent;
+ 			status = "disabled";
  
-+&mru_msi_controller {
-+	status = "okay";
-+};
-+
- &uart0 {
- 	status = "okay";
- };
 
 -- 
 2.43.0
