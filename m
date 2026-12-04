@@ -1,10 +1,11 @@
 From: Manivannan Sadhasivam <mani@kernel.org>
-Date: Fri, 04 Dec 2026 18:32:19 +0530
-Subject: [PATCH v2 4/5] hw/arm/virt: Add PCIe Endpoint Controller support
+Date: Fri, 04 Dec 2026 18:32:20 +0530
+Subject: [PATCH v2 5/5] tests/functional: Add a test for the PCIe Endpoint
+ devices
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261204-pcie-ep-emulation-v2-4-ce3b3a393e7f@kernel.org>
+Message-Id: <20261204-pcie-ep-emulation-v2-5-ce3b3a393e7f@kernel.org>
 References: <20261204-pcie-ep-emulation-v2-0-ce3b3a393e7f@kernel.org>
 In-Reply-To: <20261204-pcie-ep-emulation-v2-0-ce3b3a393e7f@kernel.org>
 To: qemu-devel@nongnu.org
@@ -14,15 +15,15 @@ Cc: Pierrick Bouvier <pierrick.bouvier@oss.qualcomm.com>,
  Peter Maydell <peter.maydell@linaro.org>, qemu-arm@nongnu.org, 
  Manivannan Sadhasivam <manivannan.sadhasivam@oss.qualcomm.com>
 X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=openpgp-sha256; l=6114; i=mani@kernel.org;
- h=from:subject:message-id; bh=uywQkSQ1cQN15eUMkoSKg8Eo2nKWA6eRWdurjSuo9j4=;
- b=owEBbQGS/pANAwAKAVWfEeb+kc71AcsmYgBrErnh9RzN3if2n5V+nSDVYbWZX6Ofkpp7Cr6uj
- Z9YTxhyjROJATMEAAEKAB0WIQRnpUMqgUjL2KRYJ5dVnxHm/pHO9QUCaxK54QAKCRBVnxHm/pHO
- 9QyLCACUdEUd6qV+HZuiEKUK/kjgKO4SAMrWP5tF447JRAsUw64H9Xq9Aap7dLwu46G0aKsz+cB
- cEXuOGa5C5yWXVMGu3vZktagmAJzEKzTlyi/MuQZA/l+/R8acoGPndrwG7n/vN2O0ArayWUTcWr
- Mw5nLaoFp2M2yCZK8bKMQ3xP67snBq5ul3Qy+JcpgMLEe2mg3nWP65woAMRaztEdQMj5uZqZfoy
- NjzLEwpvJiHI8xMRd2Ke24djnw9NQPVrL4NsDVMlvk5llbodeyN0NX2RXrWAifCRktYTkdocu1d
- CK4kSL+MPpAoirodS+asFEf9Y/GU/4KPFBs/c6vw6XxyL9v1
+X-Developer-Signature: v=1; a=openpgp-sha256; l=7516; i=mani@kernel.org;
+ h=from:subject:message-id; bh=0xzAo0FYFndXNu6QP+YVnm7AWng/ix4nG5X6WcSbIl0=;
+ b=owEBbQGS/pANAwAKAVWfEeb+kc71AcsmYgBrErniIec9v4Z7ClgCbJjP4bJrHYWWHicElISLK
+ bEZfpvTFhyJATMEAAEKAB0WIQRnpUMqgUjL2KRYJ5dVnxHm/pHO9QUCaxK54gAKCRBVnxHm/pHO
+ 9eT5B/95vu59T8gWgZf49s8b13ldkj8I4kU/9V1ABOAsgUOXO1q6lZaOCi0woK/XdhltXUozMxr
+ nBC4n3VYQxGsU93T4TwC/1K7+tZG/oQiWRrq7Je/B9KqUrV/G8WuAh0/mvcv3oubAxvbzQKwB4Z
+ PCX80PQFV3e+K5SkSbTLliG98R3pNJJ6jfjfOC9SGuTyxiviFqmKefxDuXvPRov5p8gcM9w6iXZ
+ E/AX6V24ud7BLUYpXv8hqMJl9l012xpbk/MTA5EShR87HMdL/VI/xPNN4e8kFH5CQel+dHHYiYv
+ gI/EBJH6UqC+D9fIhsSEf8IXXTGu/00ajgj1ps7zg040ZJF7
 X-Developer-Key: i=mani@kernel.org; a=openpgp;
  fpr=C668AEC3C3188E4C611465E7488550E901166008
 X-Endpoint-Received: by B4 Relay for mani@kernel.org/default with auth_id=787
@@ -30,159 +31,182 @@ List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
 From: Manivannan Sadhasivam <manivannan.sadhasivam@oss.qualcomm.com>
 
-Wire the pcie-ep-ctrl controller into the ARM virt machine as a dynamic
-sysbus device on the platform bus.
+Boot a single aarch64 guest that drives both ends of an emulated PCIe
+link. The Endpoint Controller driver binds to pcie-ep-ctrl, a
+pci_epf_test Function is built through configfs, and starting the link
+makes the controller hotplug that Function onto a Root Port of the same
+machine. The same kernel then enumerates the Function as an ordinary PCI
+device, binds the pci_endpoint_test host driver to it, and the kernel
+selftest exercises the BARs and the memcpy data path across the link.
 
-  -device pcie-ep-ctrl,target-bus=ID
+The guest kernel and root filesystem are a hosted artifact, because the
+Endpoint Controller driver that programs this device is not upstream
+yet. The script that builds both from pinned sources lives at
+https://github.com/Mani-Sadhasivam/qemu-ep-stack.
 
-The platform bus assigns the MMIO windows, so the machine emits the
-device tree node (compatible "pci-ep-generic") with the resolved
-addresses. The node is also marked dma-coherent. This allows the
-Endpoint Controller driver to allocate coherent DMA memory from system
-RAM for the Endpoint Function BARs.
-
-Allow the device on the platform bus with
-machine_class_allow_dynamic_sysbus_dev(). Also register a no_fdt_node
-binding in hw/core/sysbus-fdt.c so the generic platform bus code leaves
-the node to the machine.
-
-The target-bus property is used to identify the PCIe Root Port onto which
-the Endpoint Function is hotplugged when the Link comes up.
-
-A single guest kernel then drives the controller through the
-pci-ep-generic EPC driver. In the same kernel, it enumerates the
-resulting Function as a PCI host. This allows running Linux EPF drivers
-such as pci-epf-test against the matching host driver without a second
-QEMU instance.
+Subtests that cannot pass are excluded so that the run is deterministic,
+leaving the six BAR tests, the consecutive BAR test and the three memcpy
+transfers.
 
 Signed-off-by: Manivannan Sadhasivam <manivannan.sadhasivam@oss.qualcomm.com>
 ---
- hw/arm/Kconfig       |  1 +
- hw/arm/virt.c        | 57 ++++++++++++++++++++++++++++++++++++++++++++++++++++
- hw/core/sysbus-fdt.c |  2 ++
- 3 files changed, 60 insertions(+)
+ MAINTAINERS                              |   1 +
+ tests/functional/aarch64/meson.build     |   2 +
+ tests/functional/aarch64/test_pcie_ep.py | 114 +++++++++++++++++++++++++++++++
+ 3 files changed, 117 insertions(+)
 
-diff --git a/hw/arm/Kconfig b/hw/arm/Kconfig
-index e9f796f718..263936117f 100644
---- a/hw/arm/Kconfig
-+++ b/hw/arm/Kconfig
-@@ -37,6 +37,7 @@ config ARM_VIRT
-     select ACPI_CXL
-     select ACPI_HMAT
-     select WDT_SBSA
-+    select PCIE_EP_CTRL
+diff --git a/MAINTAINERS b/MAINTAINERS
+index 55a7e11e7e..adf9733e29 100644
+--- a/MAINTAINERS
++++ b/MAINTAINERS
+@@ -2323,6 +2323,7 @@ F: hw/pci/pcie-ep-generic.c
+ F: include/hw/pci/pcie-ep-generic.h
+ F: hw/misc/pcie-ep-ctrl.c
+ F: include/hw/misc/pcie-ep-ctrl.h
++F: tests/functional/aarch64/test_pcie_ep.py
  
- config CUBIEBOARD
-     bool
-diff --git a/hw/arm/virt.c b/hw/arm/virt.c
-index 0b11f7e328..da283f50d4 100644
---- a/hw/arm/virt.c
-+++ b/hw/arm/virt.c
-@@ -92,6 +92,7 @@
- #include "hw/core/cpu.h"
- #include "hw/cxl/cxl.h"
- #include "hw/cxl/cxl_host.h"
-+#include "hw/misc/pcie-ep-ctrl.h"
- #include "qemu/guest-random.h"
- #include "hw/watchdog/sbsa_gwdt.h"
- 
-@@ -1585,6 +1586,57 @@ static void create_rtc(const VirtMachineState *vms)
-     g_free(nodename);
- }
- 
-+/*
-+ * Create the device tree node for a pcie-ep-ctrl device instantiated on the
-+ * platform bus and hand the device the absolute addresses the bus assigned to
-+ * its regions. Called from the plug handler once platform_bus_link_device() has
-+ * placed the MMIO regions, mirroring how the SMMUv3 device builds its own
-+ * node in create_smmuv3_dev_dtb().
-+ */
-+static void create_pcie_ep_ctrl_dtb(VirtMachineState *vms, DeviceState *dev)
-+{
-+    PlatformBusDevice *pbus = PLATFORM_BUS_DEVICE(vms->platform_bus_dev);
-+    SysBusDevice *sbdev = SYS_BUS_DEVICE(dev);
-+    PCIeEPCtrlState *ec = PCIE_EP_CTRL(dev);
-+    MachineState *ms = MACHINE(vms);
-+    hwaddr pbus_base = vms->memmap[VIRT_PLATFORM_BUS].base;
-+    hwaddr ctrl_base, ob_base;
-+    hwaddr ctrl_size, ob_size;
-+    char *nodename;
-+    static const char compat[] = "pci-ep-generic";
-+    static const char reg_names[] = "ctrl\0outbound";
+ ARM PCI Hotplug
+ M: Gustavo Romero <gromero@redhat.com>
+diff --git a/tests/functional/aarch64/meson.build b/tests/functional/aarch64/meson.build
+index f0881bed16..3b622b6d5a 100644
+--- a/tests/functional/aarch64/meson.build
++++ b/tests/functional/aarch64/meson.build
+@@ -7,6 +7,7 @@ test_aarch64_timeouts = {
+   'device_passthrough' : 720,
+   'imx8mm_evk' : 240,
+   'imx8mp_evk' : 240,
++  'pcie_ep' : 720,
+   'raspi4' : 480,
+   'reverse_debug' : 180,
+   'rme_virt' : 1200,
+@@ -39,6 +40,7 @@ tests_aarch64_system_thorough = [
+   'imx8mp_evk',
+   'kvm',
+   'multiprocess',
++  'pcie_ep',
+   'raspi3',
+   'raspi4',
+   'replay',
+diff --git a/tests/functional/aarch64/test_pcie_ep.py b/tests/functional/aarch64/test_pcie_ep.py
+new file mode 100755
+index 0000000000..f52aad4f25
+--- /dev/null
++++ b/tests/functional/aarch64/test_pcie_ep.py
+@@ -0,0 +1,114 @@
++#!/usr/bin/env python3
++#
++# Functional test for the emulated PCIe Endpoint Controller and Function
++# based on tests/functional/aarch64/test_device_passthrough.py
++#
++# Copyright (c) 2026 Qualcomm Innovation Center, Inc. All rights reserved.
++#
++# Author: Manivannan Sadhasivam <manivannan.sadhasivam@oss.qualcomm.com>
++#
++# SPDX-License-Identifier: GPL-2.0-or-later
 +
-+    /* Absolute base of each region as the platform bus mapped it. */
-+    ctrl_base = pbus_base + platform_bus_get_mmio_addr(pbus, sbdev, 0);
-+    ob_base = pbus_base + platform_bus_get_mmio_addr(pbus, sbdev, 1);
++from os.path import join
 +
-+    ctrl_size = memory_region_size(sysbus_mmio_get_region(sbdev, 0));
-+    ob_size = memory_region_size(sysbus_mmio_get_region(sbdev, 1));
++from qemu_test import LinuxKernelTest, Asset
++from qemu_test import exec_command_and_wait_for_pattern
 +
-+    /*
-+     * The EP guest programs outbound window addresses using these absolute CPU
-+     * addresses, so the device must know where the platform bus placed the
-+     * region to translate them back into window offsets.
-+     */
-+    ec->ob_base = ob_base;
 +
-+    nodename = g_strdup_printf("/pcie-ep@%" PRIx64, ctrl_base);
-+    qemu_fdt_add_subnode(ms->fdt, nodename);
-+    qemu_fdt_setprop(ms->fdt, nodename, "compatible",
-+                     compat, sizeof(compat));
-+    qemu_fdt_setprop_sized_cells(ms->fdt, nodename, "reg",
-+                                 2, ctrl_base, 2, ctrl_size,
-+                                 2, ob_base, 2, ob_size);
-+    qemu_fdt_setprop(ms->fdt, nodename, "reg-names",
-+                     reg_names, sizeof(reg_names));
-+    /*
-+     * Mark the controller DMA-coherent so the EPC driver's dma_alloc_coherent
-+     * returns cacheable coherent RAM for the Endpoint BAR backing buffers.
-+     */
-+    qemu_fdt_setprop(ms->fdt, nodename, "dma-coherent", NULL, 0);
-+    g_free(nodename);
-+}
++class Aarch64PcieEndpoint(LinuxKernelTest):
 +
- static DeviceState *gpio_key_dev;
- static void virt_powerdown_req(Notifier *n, void *opaque)
- {
-@@ -3930,6 +3982,10 @@ static void virt_machine_device_plug_cb(const HotplugHandler *hotplug_dev,
-         if (device_is_dynamic_sysbus(mc, dev)) {
-             platform_bus_link_device(PLATFORM_BUS_DEVICE(vms->platform_bus_dev),
-                                      SYS_BUS_DEVICE(dev));
++    # The Endpoint Controller driver this device is programmed by is not
++    # upstream yet, so the guest kernel is a custom build. Both the kernel and
++    # the root filesystem are produced by:
++    #
++    #   https://github.com/Mani-Sadhasivam/qemu-ep-artifacts
++    #   $ ./build.sh
++    ASSET_PCIE_EP_STACK = Asset(
++        ('https://github.com/Mani-Sadhasivam/qemu-ep-artifacts/'
++         'releases/download/build/pcie-ep-stack.tar.xz'),
++        'f0848c460538116dfe6058854be801077c6940ccaf849629c7d4b9f5d9e70598')
 +
-+            if (object_dynamic_cast(OBJECT(dev), TYPE_PCIE_EP_CTRL)) {
-+                create_pcie_ep_ctrl_dtb(vms, dev);
-+            }
-         }
-     }
- 
-@@ -4183,6 +4239,7 @@ static void virt_machine_class_init(ObjectClass *oc, const void *data)
- #ifdef CONFIG_TPM
-     machine_class_allow_dynamic_sysbus_dev(mc, TYPE_TPM_TIS_SYSBUS);
- #endif
-+    machine_class_allow_dynamic_sysbus_dev(mc, TYPE_PCIE_EP_CTRL);
-     mc->block_default_type = IF_VIRTIO;
-     mc->no_cdrom = 1;
-     mc->pci_allow_0_address = true;
-diff --git a/hw/core/sysbus-fdt.c b/hw/core/sysbus-fdt.c
-index 12238570b5..d59defa45e 100644
---- a/hw/core/sysbus-fdt.c
-+++ b/hw/core/sysbus-fdt.c
-@@ -37,6 +37,7 @@
- #include "hw/uefi/var-service-api.h"
- #include "hw/arm/fdt.h"
- #include "hw/watchdog/sbsa_gwdt.h"
-+#include "hw/misc/pcie-ep-ctrl.h"
- 
- /*
-  * internal struct that contains the information to create dynamic
-@@ -142,6 +143,7 @@ static const BindingEntry bindings[] = {
-     TYPE_BINDING(TYPE_RAMFB_DEVICE, no_fdt_node),
-     TYPE_BINDING(TYPE_UEFI_VARS_SYSBUS, add_uefi_vars_node),
-     TYPE_BINDING(TYPE_WDT_SBSA, no_fdt_node),
-+    TYPE_BINDING(TYPE_PCIE_EP_CTRL, no_fdt_node),
-     TYPE_BINDING("", NULL), /* last element */
- };
- 
++    # Subtests that cannot pass in this environment are excluded so that the
++    # run is deterministic:
++    #
++    #   BAR_SUBRANGE_TEST  needs BAR write sizes the test function does not
++    #                      accept for every BAR
++    #   LEGACY_IRQ_TEST    INTx is not routed on the virt machine
++    #   MSIX_TEST          the controller does not implement MSI-X
++    #   DOORBELL_TEST      the controller does not implement a doorbell
++    #   DMA variant        DMA engine is not emulated
++    #
++    # MSI_TEST is left in and reports as skipped, because only one MSI
++    # interrupt is configured below.
++    SELFTEST_FILTER = ('-T BAR_SUBRANGE_TEST -T LEGACY_IRQ_TEST'
++                       ' -T MSIX_TEST -T DOORBELL_TEST -V dma')
++
++    # Six BAR tests, the consecutive BAR test and the three memcpy transfers
++    # pass. MSI_TEST is skipped because it wants a second MSI vector.
++    SELFTEST_RESULT = 'Totals: pass:10 fail:0 xfail:0 xpass:0 skip:1 error:0'
++
++    def test_pcie_ep(self):
++        self.set_machine('virt')
++        self.require_accelerator('tcg')
++        self.require_device('pcie-ep-ctrl')
++
++        self.archive_extract(self.ASSET_PCIE_EP_STACK, format='tar')
++        stack = self.scratch_file('pcie-ep-stack')
++
++        self.vm.add_args('-cpu', 'cortex-a57')
++        self.vm.add_args('-m', '1G')
++        self.vm.add_args('-no-reboot')
++        # The Root Port the controller hotplugs the Function onto.
++        self.vm.add_args('-device', 'pcie-root-port,id=rp0,bus=pcie.0,'
++                                    'chassis=1,slot=1,hotplug=on')
++        self.vm.add_args('-device', 'pcie-ep-ctrl,target-bus=rp0')
++        self.vm.add_args('-append', 'console=ttyAMA0')
++
++        self.launch_kernel(join(stack, 'Image'),
++                           initrd=join(stack, 'rootfs.cpio.gz'),
++                           wait_for='EP_GUEST_READY')
++
++        prompt = 'ep-sh# '
++
++        # The controller is registered with the Endpoint framework, which
++        # names it after its device tree node.
++        exec_command_and_wait_for_pattern(
++            self, 'ls /sys/kernel/config/pci_ep/controllers', 'pcie-ep')
++
++        # Build a test Function and bind it to the controller.
++        for cmd in ('cd /sys/kernel/config/pci_ep',
++                    'CTRL=$(ls controllers/ | head -n 1)',
++                    'mkdir functions/pci_epf_test/ep0',
++                    'echo 0x104c > functions/pci_epf_test/ep0/vendorid',
++                    'echo 0xb00d > functions/pci_epf_test/ep0/deviceid',
++                    'echo 1 > functions/pci_epf_test/ep0/msi_interrupts',
++                    'ln -s functions/pci_epf_test/ep0 controllers/$CTRL/'):
++            exec_command_and_wait_for_pattern(self, cmd, prompt)
++
++        # Starting the link hotplugs the Function onto the Root Port.
++        exec_command_and_wait_for_pattern(
++            self, 'echo 1 > controllers/$CTRL/start', prompt)
++
++        # Wait for the host side of the same kernel to bind its driver.
++        exec_command_and_wait_for_pattern(
++            self,
++            'for i in $(seq 30); do [ -e /dev/pci-endpoint-test.0 ]'
++            ' && break; sleep 1; done',
++            prompt)
++
++        # Report whether the device node turned up. printf assembles the token
++        # so that the shell echoing this command back cannot match it, and a
++        # link that never came up fails here instead of timing out the test.
++        exec_command_and_wait_for_pattern(
++            self,
++            "printf 'EP_DEV_%s\\n' $([ -e /dev/pci-endpoint-test.0 ]"
++            " && echo READY || echo MISSING)",
++            'EP_DEV_READY', 'EP_DEV_MISSING')
++
++        exec_command_and_wait_for_pattern(
++            self, 'pci_endpoint_test ' + self.SELFTEST_FILTER,
++            self.SELFTEST_RESULT)
++
++
++if __name__ == '__main__':
++    LinuxKernelTest.main()
 
 -- 
 2.53.0
