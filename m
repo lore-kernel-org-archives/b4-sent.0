@@ -1,365 +1,202 @@
-From: Peder Bergan <peder.bergan@gmail.com>
-Date: Fri, 04 Dec 2026 20:36:40 +0100
-Subject: [PATCH RFC] block: rnull: use range locks for uncached storage
+From: Ernest Borowski <ernest.borowski.git@proton.me>
+Date: Fri, 04 Dec 2026 20:40:27 +0100
+Subject: [PATCH] btrfs: do not split COW direct writes at old extent
+ boundaries
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261204-rfc-rnull-range-lock-posted-v2-v1-1-05d1181eea5c@gmail.com>
-X-B4-Tracking: v=1; b=H4sIAEcWE2sC/4WPwU7DMBBEfyXymQXbieMmQgipEh/AFfXgbNata
- Ry3dlKBqv47Tto7x53dfTNzZYmio8Ta4soiXVxyYcyDeCoYHsy4J3B9npnkshaSVxAtQhznYYC
- 4roeARziFNFEPFwm0waaslZLUC5Yhp0jW/awGX+zzY8t2dzHN3TfhtKCXs84kgi4T8bBI+eXlb
- uLJh/gLncFjNsAQY/4aKaUHPNJ5zqGnh8PKweC9m9qiQW6R0FSWqFdWcFVbpUxHDWrUXJei4lL
- rekH5jDRr27Z4XcuKkkPOAf/kWEpzkIprpQhpI8r3vTdueM4p3tjudvsDnGwOFWMBAAA=
-X-Change-ID: 20261204-rfc-rnull-range-lock-posted-v2-e8c936552ed1
-To: Andreas Hindborg <a.hindborg@kernel.org>, linux-block@vger.kernel.org
-Cc: Jens Axboe <axboe@kernel.dk>, Boqun Feng <boqun@kernel.org>, 
- Benno Lossin <lossin@kernel.org>, Gary Guo <gary@garyguo.net>, 
- rust-for-linux@vger.kernel.org, linux-kernel@vger.kernel.org
-X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1796413003; l=13204;
- i=peder.bergan@gmail.com; s=kernel-contributions; h=from:subject:message-id;
- bh=slENsM/efFBQ3xcRNRodqTwHYouIlxgZ3uOBUAs3wm0=;
- b=kFMJICoJsjXynW0j+3TMGAOptmDEh44GUVxtXhJCXCx2HZc3tCpqovuKE3+hECeBqHQmv7rLn
- tAG8Zp5dQV3BYAOOSZdeXrVlX2L0uETbsCLIWat2uWlqOLPRUwld+Iz
-X-Developer-Key: i=peder.bergan@gmail.com; a=ed25519;
- pk=39790pn1YZCulHBoUG1uiQI1Hm01EvhBEa2zVrS/yN0=
-X-Endpoint-Received: by B4 Relay for peder.bergan@gmail.com/kernel-contributions with auth_id=1395
+Message-Id: <20261204-btrfs-cow-dio-extent-split-v1-1-7d0b7e2b2bc6@proton.me>
+X-B4-Tracking: v=1; b=H4sIAAAAAAAC/yXMywrCMBCF4Vcps3YwDdKFryIucpk0I5KUTKyF0
+ nc3scv/cPh2ECpMAvdhh0IrC+fUYrwM4KJJMyH71qCVnkatbmhrCYIuf9FzRtoqpYqyvLmimYL
+ yxo7Keg8NWAoF3v7443m2fOyLXO1if1gjhLaY5GKfTnuO15ALpmbDcfwA4fLEAKIAAAA=
+X-Change-ID: 20261204-btrfs-cow-dio-extent-split-a6f0dab10bdd
+To: linux-btrfs@vger.kernel.org
+Cc: David Sterba <dsterba@suse.com>, Chris Mason <mason@kernel.org>, 
+ Qu Wenruo <wqu@suse.com>, Filipe Manana <fdmanana@suse.com>
+X-Mailer: b4 0.15.2
+X-Developer-Signature: v=1; a=openpgp-sha256; l=8046;
+ i=ernest.borowski.git@proton.me; s=default; h=from:subject:message-id;
+ bh=JWc33yDxhjCXdQZW5CNZ8EXPJXBVKZJtDX4+22zV+jk=;
+ b=owGbwMvMwCVWzJ65uCpJ5D/jabUkhmxhcW13pvkxAb+1Pz757fryWEHA7YbfWbvn3IyVnPVIy
+ UXiqeCrjlIWBjEuBlkxRZaO/zdCfEK+fVoWp9UHM4eVCWQIAxenAEzkxnaG/+XzPgp8PVC/4Vmd
+ 4YdVvSnHDfW26S41dfHnmZP3+7zexgiGv9ImD7S+R+0uEtyV9HxOiri54fGKOY05tzdsO9ISMvN
+ tERMA
+X-Developer-Key: i=ernest.borowski.git@proton.me; a=openpgp;
+ fpr=88FFD8544C54F6F2A65E2A8E730769A37A6214FF
+X-Endpoint-Received: by B4 Relay for ernest.borowski.git@proton.me/default with auth_id=1589
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-Concurrent requests to different parts of a memory-backed rnull disk
-compete for one storage lock. Even with one blk-mq submission queue,
-requests from different CPUs can contend on that lock.
+btrfs_dio_iomap_begin() ends every mapping at the end of the extent map
+that contains its start offset. A read and a NOCOW write must stay within
+that extent, but a COW write does not use it: it allocates a new extent for
+the whole mapped length. Ending the mapping there makes the new extents
+copy the boundaries of the old ones, so a sequential direct IO rewrite of a
+file that small random direct IO writes have fragmented allocates one new
+small extent per old one. The file never gets large extents again, and
+every write pays for one extent reservation, ordered extent and bio per
+old extent.
 
-Split uncached backing across four XArrays in 1 MiB stripes. Hold one
-tree lock at a time and switch locks before accessing the next stripe.
-Route uncached discard through the same mapping. Prepare the mapping
-before publishing the first queue that can touch backing storage,
-including zoned queues, and retain it across power cycles. Cached
-storage uses one tree.
+From 6.15 to 7.2 this only affected nodatasum files, because direct
+writes to files with data checksums fell back to buffered IO after
+commit 968f19c5b1b7 ("btrfs: always fallback to buffered write if the
+inode requires checksum"), and writeback built large extents again.
+Since commit e9b7b9d9e78e ("btrfs: use IOMAP_DIO_BOUNCE flag instead of
+falling back to buffered IO") in 7.3 those writes go direct again and
+keep the fragmentation.
 
-Enable range locking by default. Set shard_storage=0 at module load or
-rnull_mod.shard_storage=0 at boot to use one tree.
+Let a COW write extend its mapping over the following extent maps, up to
+the first preallocated extent, which the write must fill instead of
+allocating new space, or compressed or inline extent, for which direct
+IO falls back to buffered IO as before. Reads, NOCOW writes and writes
+that could not reserve data space up front (NOWAIT writes, or no space
+left), which can only be done as NOCOW, keep the old limit. The walk is
+capped at 256 extent maps per mapping, so that a mapping cut short by a
+fragmented free space does not make the next one walk the same extent
+maps again without end.
 
-In a four-vCPU x86-64 KVM guest with one submission queue, two writers
-allocated sparse 4 KiB pages distributed across the four trees while
-two readers accessed resident pages. Across eight paired blocks,
-write IOPS increased by 71%, writer CPU time per I/O fell by 42%, and
-read p99 fell by 23% at the median. All eight blocks improved on each
-of those measures. Median write p99 fell by 36%. When all I/O was
-placed on one tree, median write IOPS stayed within 1% of the control.
+Measured in a 6 vCPU QEMU guest on a 16 GiB virtio disk (a file on the
+host's NVMe drive), on a fresh btrfs mounted with noatime and
+compress=zstd:1 (direct writes always create uncompressed extents): a
+4 GiB file gets 20 s of 8 KiB random direct reads and writes (70/30,
+queue depth 16), then 20 s of 1 MiB sequential direct writes (queue
+depth 4). Three runs per kernel, alternated:
 
-Signed-off-by: Peder Bergan <peder.bergan@gmail.com>
+                          before          after
+  rewrite MiB/s           73, 84, 82      856, 1002, 1134
+  MiB dirtied (vmstat)    4060 to 5117    188 to 284
+
+No buffered writes run in this test, so the dirtied pages are btrfs
+metadata: before the fix, the rewrite dirties more metadata than it
+writes data. Writes to the fresh file run at 786 to 1262 MiB/s before
+and 1094 to 1451 MiB/s after, a difference within the spread between
+runs.
+
+Fixes: e9b7b9d9e78e ("btrfs: use IOMAP_DIO_BOUNCE flag instead of falling back to buffered IO")
+Cc: stable@vger.kernel.org # 7.3+
+Signed-off-by: Ernest Borowski <ernest.borowski.git@proton.me>
 ---
-I'd welcome feedback on enabling range locking by default for
-uncached storage, with shard_storage=0 as the opt-out.
+The fstests test for this is posted to fstests@ at the same time:
+"btrfs: test that a direct IO rewrite does not keep old extent
+boundaries" (btrfs/366).
 
-The two patches in the posted rnull correctness RFC v2 are provisional
-prerequisites. I used that series as the base for the patch and the
-benchmark controls. I'm happy to adjust the range-lock patch and rebase
-once the direction for the hole-read and discard fixes is clear.
+Tested on btrfs for-next d7a35bfad4 (github.com/btrfs/linux) in a QEMU
+guest, kernel built with KASAN, lockdep and CONFIG_BTRFS_ASSERT:
 
-https://lore.kernel.org/rust-for-linux/20261130-fix-rnull-memory-backed-correctness-v2-0-250755ece813@gmail.com/
+- btrfs/366 fails without this patch in 3 of 3 runs: the file keeps all
+  2058 file extent items after the sequential rewrite. With the patch it
+  passes 3 of 3 runs, with 8 items left. A simpler version that only
+  skips NODATACOW inodes fails the second half of the test (on misc-next
+  4927a8fb73): it replaces the preallocated extent with a new one.
+- fstests -g quick with and without the patch, on misc-next 4927a8fb73
+  (the patch was rebased since; nothing in it changed, and under it
+  direct-io.c changed only on an allocation error path): 951 tests
+  started on each kernel, the same ones skipped. Both kernels fail
+  btrfs/030, 031, 113, 116 and 318, and generic/131, 571, 786 and 787;
+  btrfs/366 fails only without the patch. btrfs/142 and 143 were left
+  out: they hang on both kernels here, because the test finds no stripe
+  offset for the file and then retries its mirror read forever.
+  btrfs/232 failed once with the patch, on the qgroup.c:1909 warning
+  ("to be deleted qgroup 0/385 has non-zero numbers, rfer 126976"). It
+  fails the same way without the patch: in 91 runs per kernel it failed
+  4 times without and 3 times with the patch.
 
-In the four-queue mixed warm 4 KiB test, write throughput rose 99% and
-read p99 fell 27%.
-
-With 512-byte logical blocks, three concurrent 127 KiB overwriters
-and a 4 KiB reader, median write bandwidth rose from 4,887 to 14,170
-MiB/s at saturation. Read p99 went from 0.80 to 0.78 us. At 4,464 MiB/s,
-read p99 went from 0.61 to 0.50 us across the four paired blocks that
-held the rate in all arms. The same candidate with range locking off
-was 6% slower than posted v2 in the saturated 127 KiB test.
-
-If allocation of the extra trees fails, queue creation returns the
-allocation error. Feedback on whether to keep that behavior or freeze
-a single-tree mapping for the lifetime of the backing store is welcome.
-
-OpenAI Codex assisted with coding and testing.
+A COW write still stops at a compressed extent, and the next mapping
+falls back to buffered IO there, as it does today. A full block COW write
+does not need to read the old compressed extent, so it could go past it
+too. I left that out to keep this fix small; is it worth a follow-up?
 ---
- drivers/block/rnull/disk_storage.rs | 94 ++++++++++++++++++++++++++++++++++---
- drivers/block/rnull/rnull.rs        | 35 +++++++++-----
- 2 files changed, 109 insertions(+), 20 deletions(-)
+ fs/btrfs/direct-io.c | 65 +++++++++++++++++++++++++++++++++++++++++++++++++++-
+ 1 file changed, 64 insertions(+), 1 deletion(-)
 
-diff --git a/drivers/block/rnull/disk_storage.rs b/drivers/block/rnull/disk_storage.rs
-index 5cdef47ee1c787..246a0b387f547c 100644
---- a/drivers/block/rnull/disk_storage.rs
-+++ b/drivers/block/rnull/disk_storage.rs
-@@ -13,6 +13,7 @@
-             ordering,
-             Atomic, //
-         },
-+        SetOnce,
-         SpinLock,
-         SpinLockGuard, //
-     },
-@@ -27,11 +28,24 @@
- 
- mod page;
- 
-+const STRIPE_SECTORS: u64 = 1 << (20 - block::SECTOR_SHIFT);
-+const EXTRA_TREES: usize = 3;
-+type TreeLock = SpinLock<Pin<KBox<TreeContainer>>>;
-+type TreeGuard<'a> = SpinLockGuard<'a, Pin<KBox<TreeContainer>>>;
-+
-+#[pin_data]
-+#[repr(align(64))]
-+struct Shard {
-+    #[pin]
-+    tree: TreeLock,
-+}
-+
- #[pin_data]
- pub(crate) struct DiskStorage {
-     // TODO: Get rid of this pointer indirection.
-     #[pin]
--    trees: SpinLock<Pin<KBox<TreeContainer>>>,
-+    trees: TreeLock,
-+    shards: SetOnce<Pin<KBox<[Shard; EXTRA_TREES]>>>,
-     cache_size: u64,
-     cache_size_used: Atomic<u64>,
-     next_flush_sector: Atomic<u64>,
-@@ -44,6 +58,7 @@ pub(crate) fn new(cache_size: u64, block_size: u32) -> impl PinInit<Self, Error>
-             // TODO: Get rid of the box
-             // https://git.kernel.org/pub/scm/linux/kernel/git/boqun/linux.git/commit/?h=locking&id=a5d84cafb3e253a11d2e078902c5b090be2f4227
-             trees <- new_spinlock!(KBox::pin_init(TreeContainer::new(), GFP_KERNEL)?),
-+            shards: SetOnce::new(),
-             cache_size,
-             cache_size_used: Atomic::new(0),
-             next_flush_sector: Atomic::new(0),
-@@ -51,6 +66,24 @@ pub(crate) fn new(cache_size: u64, block_size: u32) -> impl PinInit<Self, Error>
-         })
-     }
- 
-+    /// Prepare the mapping before exposing a queue that may access backing storage.
-+    pub(crate) fn prepare_shards(&self) -> Result {
-+        if self.cache_enabled() || self.shards.as_ref().is_some() {
-+            return Ok(());
-+        }
-+
-+        let shards = KBox::pin_init(
-+            pin_init::pin_init_array_from_fn(|_| {
-+                try_pin_init!(Shard {
-+                    tree <- new_spinlock!(KBox::pin_init(TreeContainer::new(), GFP_KERNEL)?),
-+                })
-+            }),
-+            GFP_KERNEL,
-+        )?;
-+        self.shards.populate(shards);
-+        Ok(())
-+    }
-+
-     pub(crate) fn access<'a, 'b, 'c>(
-         &'a self,
-         tree_guard: &'a mut SpinLockGuard<'b, Pin<KBox<TreeContainer>>>,
-@@ -59,14 +92,35 @@ pub(crate) fn access<'a, 'b, 'c>(
-         DiskStorageAccess::new(self, tree_guard, sheaf)
-     }
- 
--    pub(crate) fn lock(&self) -> SpinLockGuard<'_, Pin<KBox<TreeContainer>>> {
-+    fn lock(&self, sector: u64) -> TreeGuard<'_> {
-+        if let Some(shards) = self.shards.as_ref() {
-+            let stripe = ((sector / STRIPE_SECTORS) % (EXTRA_TREES + 1) as u64) as usize;
-+            if stripe != 0 {
-+                return shards[stripe - 1].tree.lock();
-+            }
-+        }
-         self.trees.lock()
-     }
- 
--    pub(crate) fn discard(&self, mut sector: u64, sectors: u32) {
--        let tree_guard = self.lock();
-+    fn stripe_last_sector(&self, sector: u64) -> u64 {
-+        if self.shards.as_ref().is_some() {
-+            sector | (STRIPE_SECTORS - 1)
-+        } else {
-+            u64::MAX
-+        }
-+    }
- 
-+    pub(crate) fn lock_transfer(&self, sector: u64) -> TransferGuard<'_> {
-+        TransferGuard {
-+            storage: self,
-+            guard: Some(self.lock(sector)),
-+            last_sector: self.stripe_last_sector(sector),
-+        }
-+    }
-+
-+    pub(crate) fn discard(&self, mut sector: u64, sectors: u32) {
-         if self.cache_enabled() {
-+            let tree_guard = self.lock(sector);
-             let mut cache_guard = tree_guard.cache_tree.lock();
-             let mut disk_guard = tree_guard.disk_tree.lock();
- 
-@@ -79,9 +133,14 @@ pub(crate) fn discard(&self, mut sector: u64, sectors: u32) {
-                 remaining_bytes -= processed;
-             }
-         } else {
--            let mut disk_guard = tree_guard.disk_tree.lock();
-             let end = sector + u64::from(sectors);
--            Self::discard_uncached(&mut disk_guard, sector, end);
-+            while sector < end {
-+                let tree_guard = self.lock(sector);
-+                let mut disk_guard = tree_guard.disk_tree.lock();
-+                let stripe_end = self.stripe_last_sector(sector).saturating_add(1).min(end);
-+                Self::discard_uncached(&mut disk_guard, sector, stripe_end);
-+                sector = stripe_end;
-+            }
-         }
-     }
- 
-@@ -125,7 +184,7 @@ pub(crate) fn free_sector<'a>(
-     }
- 
-     pub(crate) fn flush(&self) {
--        let mut tree_guard = self.lock();
-+        let mut tree_guard = self.lock(0);
-         let mut access = self.access(&mut tree_guard, None);
-         access.flush()
-     }
-@@ -135,6 +194,27 @@ pub(crate) fn cache_enabled(&self) -> bool {
-     }
+diff --git a/fs/btrfs/direct-io.c b/fs/btrfs/direct-io.c
+index ca0311e352..44c57d65c6 100644
+--- a/fs/btrfs/direct-io.c
++++ b/fs/btrfs/direct-io.c
+@@ -371,6 +371,57 @@ static int btrfs_get_blocks_direct_write(struct extent_map **map,
+ 	return ret;
  }
  
-+pub(crate) struct TransferGuard<'a> {
-+    storage: &'a DiskStorage,
-+    guard: Option<TreeGuard<'a>>,
-+    last_sector: u64,
++/*
++ * Upper limit on the number of extent maps btrfs_dio_cow_write_len() walks.
++ * It bounds the work done for one mapping when the file is fragmented: a
++ * mapping that is cut short by the extent allocation would otherwise make
++ * the next mapping walk the same extent maps again.
++ */
++#define BTRFS_DIO_COW_MAX_EXTENT_MAPS	256
++
++/*
++ * Return how much of the range [@start, @start + @len) a COW direct write can
++ * map in one go, given the extent map @em that contains @start.
++ *
++ * A COW write allocates a new extent for the whole mapping, so it does not
++ * have to end where the extent map at @start ends. Ending there makes the new
++ * extents copy the boundaries of the old ones: a sequential rewrite of a file
++ * that was fragmented by small random writes allocates one small extent per
++ * old extent and stays as fragmented as it was.
++ *
++ * The mapping still ends before a preallocated extent, which the write must
++ * fill instead of allocating new space, and before a compressed or inline
++ * extent, for which btrfs_dio_iomap_begin() falls back to buffered IO.
++ */
++static u64 btrfs_dio_cow_write_len(struct btrfs_inode *inode,
++				   const struct extent_map *em, u64 start,
++				   u64 len)
++{
++	const u64 end = start + len;
++	u64 cur = btrfs_extent_map_end(em);
++	int nr = 0;
++
++	while (cur < end && nr++ < BTRFS_DIO_COW_MAX_EXTENT_MAPS) {
++		struct extent_map *next;
++		bool stop;
++
++		next = btrfs_get_extent(inode, NULL, cur, end - cur);
++		/* The next mapping will look up the extent map again. */
++		if (IS_ERR(next))
++			break;
++		stop = (next->flags & EXTENT_FLAG_PREALLOC) ||
++		       btrfs_extent_map_is_compressed(next) ||
++		       next->disk_bytenr == EXTENT_MAP_INLINE;
++		if (!stop)
++			cur = btrfs_extent_map_end(next);
++		btrfs_free_extent_map(next);
++		if (stop)
++			break;
++	}
++
++	return min(cur, end) - start;
 +}
 +
-+impl<'a> TransferGuard<'a> {
-+    pub(crate) fn at(&mut self, sector: u64) -> &mut TreeGuard<'a> {
-+        if sector > self.last_sector {
-+            drop(self.guard.take());
-+            self.guard = Some(self.storage.lock(sector));
-+            self.last_sector = self.storage.stripe_last_sector(sector);
-+        }
-+        self.current()
-+    }
-+
-+    pub(crate) fn current(&mut self) -> &mut TreeGuard<'a> {
-+        self.guard.as_mut().expect("transfer holds a tree lock")
-+    }
-+}
-+
- pub(crate) struct DiskStorageAccess<'a, 'c> {
-     cache_guard: xarray::MutGuard<'a, TreeNode>,
-     disk_guard: xarray::MutGuard<'a, TreeNode>,
-diff --git a/drivers/block/rnull/rnull.rs b/drivers/block/rnull/rnull.rs
-index 39484b9286a465..76a76c4cbcf908 100644
---- a/drivers/block/rnull/rnull.rs
-+++ b/drivers/block/rnull/rnull.rs
-@@ -17,6 +17,7 @@
- use disk_storage::{
-     DiskStorage,
-     NullBlockPage,
-+    TransferGuard,
-     TreeContainer, //
- };
- use kernel::alloc::scoped::{
-@@ -91,6 +92,10 @@
-     description: "Rust implementation of the C null block driver",
-     license: "GPL v2",
-     params: {
-+        shard_storage: bool {
-+            default: true,
-+            description: "Use range locks for uncached backing storage (0 for one lock).",
-+        },
-         gb: u64 {
-             default: 4,
-             description: "Device capacity in GiB",
-@@ -596,6 +601,11 @@ fn new(options: NullBlkOptions<'_>) -> Result<Arc<GenDisk<Self>>> {
-                 .max_hw_discard_sectors(ffi::c_uint::MAX >> block::SECTOR_SHIFT);
-         }
+ static int btrfs_dio_iomap_begin(struct inode *inode, loff_t start,
+ 		loff_t length, unsigned int flags, struct iomap *iomap,
+ 		struct iomap *srcmap)
+@@ -512,7 +563,19 @@ static int btrfs_dio_iomap_begin(struct inode *inode, loff_t start,
+ 		goto unlock_err;
+ 	}
  
-+        // Zoned commands can access storage even when memory_backed is false.
-+        if (memory_backed || zoned) && module_parameters::shard_storage.value() {
-+            storage.prepare_shards()?;
-+        }
-+
-         let disk = builder.build(fmt!("{}", name.to_str()?), tagset, queue_data)?;
-         let queue_data: ArcBorrow<'_, Self> = disk.queue_data();
-         queue_data.disk.populate(disk.get_ref());
-@@ -645,9 +655,9 @@ fn preload<'b, 'c>(
-     }
+-	len = min(len, em->len - (start - em->start));
++	/*
++	 * Reads and NOCOW writes (into a preallocated extent or an extent of a
++	 * NODATACOW inode) use the existing extent and must stay within it. A
++	 * COW write gets a new extent and can go past it. It needs the data
++	 * space reserved above: without it (a NOWAIT write, or no space left)
++	 * only a NOCOW write can succeed, see btrfs_get_blocks_direct_write().
++	 */
++	if (dio_data->data_space_reserved &&
++	    !(em->flags & EXTENT_FLAG_PREALLOC) &&
++	    !(BTRFS_I(inode)->flags & BTRFS_INODE_NODATACOW))
++		len = btrfs_dio_cow_write_len(BTRFS_I(inode), em, start, len);
++	else
++		len = min(len, em->len - (start - em->start));
  
-     #[inline(always)]
--    fn write<'a, 'b, 'c>(
--        &'a self,
--        tree_guard: &'b mut SpinLockGuard<'c, Pin<KBox<TreeContainer>>>,
-+    fn write(
-+        &self,
-+        transfer: &mut TransferGuard<'_>,
-         mut sector: u64,
-         mut segment: Segment<'_>,
-         bypass_cache: bool,
-@@ -657,6 +667,7 @@ fn write<'a, 'b, 'c>(
- 
-         while !segment.at_end() {
-             // TODO: Maybe try the write without a sheaf. If it fails, allocate and fill a sheaf and retry.
-+            let tree_guard = transfer.at(sector);
-             Self::preload(tree_guard, self.block_size_bytes, &mut sheaf)?;
- 
-             let mut access = self.storage.access(tree_guard, sheaf);
-@@ -693,7 +704,7 @@ fn write<'a, 'b, 'c>(
-         }
- 
-         if let Some(sheaf) = sheaf {
--            tree_guard.do_unlocked(|| {
-+            transfer.current().do_unlocked(|| {
-                 sheaf.return_refill(GFP_KERNEL);
-             });
-         }
-@@ -702,15 +713,14 @@ fn write<'a, 'b, 'c>(
-     }
- 
-     #[inline(always)]
--    fn read<'a, 'b, 'c>(
--        &'a self,
--        tree_guard: &'b mut SpinLockGuard<'c, Pin<KBox<TreeContainer>>>,
-+    fn read(
-+        &self,
-+        transfer: &mut TransferGuard<'_>,
-         mut sector: u64,
-         mut segment: Segment<'_>,
-     ) -> Result {
--        let access = self.storage.access(tree_guard, None);
--
-         while !segment.at_end() {
-+            let access = self.storage.access(transfer.at(sector), None);
-             // CAST: Page offset always fits in 32 bits.
-             let page_offset =
-                 ((sector & u64::from(block::PAGE_SECTOR_MASK)) << SECTOR_SHIFT) as usize;
-@@ -740,8 +750,7 @@ fn transfer(
-         let mut sector = rq.sector();
-         let max_end_sector = sector + <u32 as Into<u64>>::into(max_sectors);
- 
--        // TODO: Use `PerCpu` to get rid of this lock
--        let mut tree_guard = self.storage.lock();
-+        let mut transfer = self.storage.lock_transfer(sector);
- 
-         let skip_cache = rq.flags().contains(mq::RequestFlag::ForcedUnitAccess);
- 
-@@ -755,9 +764,9 @@ fn transfer(
-                 segment.truncate(length_sectors_allowed << SECTOR_SHIFT);
-                 match command {
-                     mq::Command::Write => {
--                        self.write(&mut tree_guard, sector, segment, skip_cache)?
-+                        self.write(&mut transfer, sector, segment, skip_cache)?
-                     }
--                    mq::Command::Read => self.read(&mut tree_guard, sector, segment)?,
-+                    mq::Command::Read => self.read(&mut transfer, sector, segment)?,
-                     _ => (),
-                 }
-                 sector += u64::from(length_sectors_allowed);
+ 	/*
+ 	 * If we have a NOWAIT request and the range contains multiple extents
 
 ---
-base-commit: 9c0fceca4feed5f1056f55abe9c7c70731402776
-change-id: 20261204-rfc-rnull-range-lock-posted-v2-e8c936552ed1
-prerequisite-message-id: <20261130-fix-rnull-memory-backed-correctness-v2-0-250755ece813@gmail.com>
-prerequisite-patch-id: 9dc77ed5dcc6e5b0de440c2906e1c55763d7753f
-prerequisite-patch-id: 89493b24d8f770d3ba47f60bcc3d1aff3b78fef4
+base-commit: d7a35bfad47f033380f6f6d42d186adc1d9fe406
+change-id: 20261204-btrfs-cow-dio-extent-split-a6f0dab10bdd
 
 Best regards,
 --  
-Peder Bergan <peder.bergan@gmail.com>
+Ernest Borowski <ernest.borowski.git@proton.me>
 
