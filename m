@@ -1,10 +1,10 @@
 From: He Xin <hexin@hexin.host>
-Date: Fri, 04 Dec 2026 19:13:04 +0800
-Subject: [PATCH v3 13/18] iio: accel: dmard10: support mount matrix
+Date: Fri, 04 Dec 2026 19:13:05 +0800
+Subject: [PATCH v3 14/18] iio: accel: mma7455_core: support mount matrix
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261204-work-v3-13-c7b74b9bc63f@hexin.host>
+Message-Id: <20261204-work-v3-14-c7b74b9bc63f@hexin.host>
 References: <20261204-work-v3-0-c7b74b9bc63f@hexin.host>
 In-Reply-To: <20261204-work-v3-0-c7b74b9bc63f@hexin.host>
 To: linux-iio@vger.kernel.org, 
@@ -20,11 +20,11 @@ Cc: Jonathan Cameron <jic23@kernel.org>,
  Andy Shevchenko <andy@kernel.org>, linux@analog.com, 
  He Xin <hexin@hexin.host>
 X-Mailer: b4 0.14.3
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1796382823; l=2163;
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1796382823; l=2061;
  i=hexin@hexin.host; s=20261130; h=from:subject:message-id;
- bh=WrzAYHef2HvYnmm4hwnJF3DcL4hzvR1wpX3F7LTfv4U=;
- b=cwRwtrzZ1dnaZv+Sm+tpF7KQAGPTodfCApmeQdOlk4aE2c9YRvYBAE4OcPoc08U1tGvuPkHt2
- c943rNWMQRoBmATrftNdukRpUSZ8ux7gEIFjNaMZC25JMbAEwhsgOA4
+ bh=gaYVllos/rOW/Fyn7TDI2UGBxB0UExuTIY0C8wfyH6g=;
+ b=+LOvv+Nf60EEMpHNJmmFQutve/PUFJP4GviCY77CjhhgDKGlfscegVIn+V5ebX+hAGq+x67V/
+ PdaLQ6Rruo1AUnmkAkZQkkjr/csuaUHTJH1mgfBeCjaDc+gB+SPXuaT
 X-Developer-Key: i=hexin@hexin.host; a=ed25519;
  pk=XShmjlZrsbSLtSY1GT4Ptl+4KQ/QVjE9VGdvbN87rFk=
 X-Endpoint-Received: by B4 Relay for hexin@hexin.host/20261130 with auth_id=1691
@@ -40,65 +40,59 @@ IIO_MOUNT_MATRIX(), as several other accelerometer drivers already do.
 
 Signed-off-by: He Xin <hexin@hexin.host>
 ---
- drivers/iio/accel/dmard10.c | 27 +++++++++++++++++++++++++++
- 1 file changed, 27 insertions(+)
+ drivers/iio/accel/mma7455_core.c | 23 +++++++++++++++++++++++
+ 1 file changed, 23 insertions(+)
 
-diff --git a/drivers/iio/accel/dmard10.c b/drivers/iio/accel/dmard10.c
-index 8ba00fd579..d57fc129ba 100644
---- a/drivers/iio/accel/dmard10.c
-+++ b/drivers/iio/accel/dmard10.c
-@@ -51,8 +51,18 @@
- 
- static const int dmard10_nscale = 76640625;
- 
-+static const struct iio_mount_matrix *
-+dmard10_get_mount_matrix(const struct iio_dev *indio_dev,
-+			 const struct iio_chan_spec *chan);
-+
-+static const struct iio_chan_spec_ext_info dmard10_ext_info[] = {
-+	IIO_MOUNT_MATRIX(IIO_SHARED_BY_TYPE, dmard10_get_mount_matrix),
-+	{ }
-+};
-+
- #define DMARD10_CHANNEL(reg, axis) {	\
- 	.type = IIO_ACCEL,	\
-+	.ext_info = dmard10_ext_info,\
- 	.address = reg,	\
- 	.modified = 1,	\
- 	.channel2 = IIO_MOD_##axis,	\
-@@ -68,8 +78,18 @@ static const struct iio_chan_spec dmard10_channels[] = {
- 
- struct dmard10_data {
- 	struct i2c_client *client;
+diff --git a/drivers/iio/accel/mma7455_core.c b/drivers/iio/accel/mma7455_core.c
+index a2b5bdf14d..57c1b500bf 100644
+--- a/drivers/iio/accel/mma7455_core.c
++++ b/drivers/iio/accel/mma7455_core.c
+@@ -61,6 +61,7 @@ struct mma7455_data {
+ 		__le16 channels[3];
+ 		aligned_s64 ts;
+ 	} scan;
 +	struct iio_mount_matrix orientation;
  };
  
+ static int mma7455_drdy(struct mma7455_data *mma7455)
+@@ -209,8 +210,23 @@ static const struct iio_info mma7455_info = {
+ 	.write_raw = mma7455_write_raw,
+ };
+ 
 +static const struct iio_mount_matrix *
-+dmard10_get_mount_matrix(const struct iio_dev *indio_dev,
-+			 const struct iio_chan_spec *chan)
++mma7455_core_get_mount_matrix(const struct iio_dev *indio_dev,
++			      const struct iio_chan_spec *chan)
 +{
-+	struct dmard10_data *data = iio_priv(indio_dev);
++	struct mma7455_data *mma7455 = iio_priv(indio_dev);
 +
-+	return &data->orientation;
++	return &mma7455->orientation;
 +}
 +
- /* Init sequence taken from the android driver */
- static int dmard10_reset(struct i2c_client *client)
- {
-@@ -195,6 +215,13 @@ static int dmard10_probe(struct i2c_client *client)
- 		return -ENOMEM;
- 
- 	data = iio_priv(indio_dev);
++static const struct iio_chan_spec_ext_info mma7455_core_ext_info[] = {
++	IIO_MOUNT_MATRIX(IIO_SHARED_BY_TYPE, mma7455_core_get_mount_matrix),
++	{ }
++};
 +
-+	if (!iio_read_acpi_mount_matrix(&client->dev, &data->orientation, "ROTM")) {
-+		ret = iio_read_mount_matrix(&client->dev, &data->orientation);
+ #define MMA7455_CHANNEL(axis, idx) { \
+ 	.type = IIO_ACCEL, \
++	.ext_info = mma7455_core_ext_info,\
+ 	.modified = 1, \
+ 	.address = MMA7455_REG_##axis##OUTL,\
+ 	.channel2 = IIO_MOD_##axis, \
+@@ -267,6 +283,13 @@ int mma7455_core_probe(struct device *dev, struct regmap *regmap,
+ 
+ 	dev_set_drvdata(dev, indio_dev);
+ 	mma7455 = iio_priv(indio_dev);
++
++	if (!iio_read_acpi_mount_matrix(dev, &mma7455->orientation, "ROTM")) {
++		ret = iio_read_mount_matrix(dev, &mma7455->orientation);
 +		if (ret)
 +			return ret;
 +	}
 +
- 	data->client = client;
+ 	mma7455->regmap = regmap;
  
- 	indio_dev->info = &dmard10_info;
+ 	indio_dev->info = &mma7455_info;
 
 -- 
 2.53.0
