@@ -1,86 +1,129 @@
-From: Marco Mattiolo <marco.mattiolo@runbox.com>
-Date: Fri, 04 Dec 2026 23:13:16 +0100
-Subject: [PATCH 5/5] arm64: dts: qcom: sdm845-google-crosshatch: Add
- touchscreen support
+From: Fil Dunsky <filipp.dunsky@gmail.com>
+Subject: [PATCH v4 0/6] PCI: cortina: Add CS7542 PCIe host and PHY support
+Date: Sat, 05 Dec 2026 01:22:44 +0300
+Message-Id: <20261205-b4-cs7542-pcie-v4-0-6d0101b281b4@gmail.com>
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261204-crosshatch_touchscreen-v1-5-9f76ff10eab1@runbox.com>
-References: <20261204-crosshatch_touchscreen-v1-0-9f76ff10eab1@runbox.com>
-In-Reply-To: <20261204-crosshatch_touchscreen-v1-0-9f76ff10eab1@runbox.com>
-To: Dmitry Torokhov <dmitry.torokhov@gmail.com>, 
+X-B4-Tracking: v=1; b=H4sIAAAAAAAC/32Py07DMBBFfyXyGiO/7WTFfyAW9njcGtGkjdOIq
+ sq/46YVikCwvNI9d85cScExYyFdcyUjzrnkoa9BPTUE9r7fIc2xZiKYMJwLSYOiUKxWgh4hIxV
+ CodQtONM6UqHjiCl/roOvb/dczuEdYbqtPBojns710nSvkeALUhgOhzx1TTC+TV4qQMWdhWDaK
+ EE751UIKYHkgDoGl8jWsGu+/R5y5VJg6KmwMmqlwfokutmQm9I+l2kYL+vLM18N/vpu5pRRBRG
+ 1YDwqpl52B58/nqvsOjWL/3FR8aRd61uILGD6icstbn/hsuKBGeusBm2i3+LLsnwBK6Akn70BA
+ AA=
+X-Change-ID: 20261123-b4-cs7542-pcie-224e359c8698
+To: Manivannan Sadhasivam <mani@kernel.org>, Vinod Koul <vkoul@kernel.org>, 
  Rob Herring <robh@kernel.org>, Krzysztof Kozlowski <krzk+dt@kernel.org>, 
- Conor Dooley <conor+dt@kernel.org>, Andi Shyti <andi.shyti@kernel.org>, 
- Bjorn Andersson <andersson@kernel.org>, 
- Konrad Dybcio <konradybcio@kernel.org>, Abel Vesa <abelvesa@kernel.org>
-Cc: linux-input@vger.kernel.org, devicetree@vger.kernel.org, 
- linux-arm-msm@vger.kernel.org, David Heidelberg <david@ixit.cz>, 
- Marco Mattiolo <marco.mattiolo@runbox.com>
-X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=openpgp-sha256; l=1280;
- i=marco.mattiolo@runbox.com; h=from:subject:message-id;
- bh=A/mIpOH6q3GZRayGPmGnL6X94IaX0oV37B7faMDObrI=;
- b=owEBbQKS/ZANAwAKAXOPlyqe18XHAcsmYgBrEzsAfAWGorP1zG28xCcOKEsjJ0hfLSNbWHsMp
- isHLhr86WWJAjMEAAEKAB0WIQQa0L7o5CIZYebcNTFzj5cqntfFxwUCaxM7AAAKCRBzj5cqntfF
- x77PD/9bhbbjv5WbLWxcpW9QKiikuVP0SMaohOZy/5JFsf5et5O+ef/kial0y9Y5JPBCZv/YV1K
- zGWGTR64kdYF0lmWoaDk8nQ21B+RvXpWeEIJ5HY1E16Cz/7kxk8GiPFaQnldjk3oiInwfbBsVZI
- btVjpndW1tZWK1dUp64MGmrkRHAdlzbh0XXENwgPl5KHJILU/mDAfvJ2dRdptZa3d6qmuZvoTYu
- 2FfsUo8nBYhRoH6xZel8WepVt3Hx6l7QmXPOQAwv69mYSh5cqmyooMBAnu+NBEUt0hHGqQwAOQv
- W3BTrD+IP1whEBdtaz5f1wke5OEcDK9zh9h7VriFoS8sYQPQiIZWCsGXZ9v1NK1U+N5Unwq7BVn
- YJMQMyENVvGDkzhx2l8N47SwYxcyrMlvmwGLtxuHnvKKWECp5H8Yyxwpdz3JrYGUDHBJ3Ca2BoR
- 5j/Hzw4V5Btnk8IiyRl04L59htfKCmar2kmUKZPuA0rZcKLhPWq88pGYSZ6bnGqcutYJFiQHRic
- GDKcO7ETHpCWHVbkTB+u7yp4bxB822Qh9woP+al7yCR7Dymf+E0aY3UIZs535xnxp0Qx9e/ffQc
- 3n7z2+UdowDu4QC2luu+EjDaQ+5qzDPMJEWpSNh4Mmbh6tMEnyKhAIqkzPg9y94pRQ5P+fhNN/q
- 3NUhLdWQqF2ZgOQ==
-X-Developer-Key: i=marco.mattiolo@runbox.com; a=openpgp;
- fpr=1AD0BEE8E4221961E6DC3531738F972A9ED7C5C7
-X-Endpoint-Received: by B4 Relay for marco.mattiolo@runbox.com/default with auth_id=1746
+ Conor Dooley <conor+dt@kernel.org>, Fil Dunsky <filipp.dunsky@gmail.com>
+Cc: Jingoo Han <jingoohan1@gmail.com>, 
+ Lorenzo Pieralisi <lpieralisi@kernel.org>, 
+ Krzysztof Wilczynski <kwilczynski@kernel.org>, 
+ Bjorn Helgaas <bhelgaas@google.com>, 
+ Neil Armstrong <neil.armstrong@linaro.org>, Stephen Boyd <sboyd@kernel.org>, 
+ Philipp Zabel <p.zabel@pengutronix.de>, linux-pci@vger.kernel.org, 
+ linux-phy@lists.infradead.org, devicetree@vger.kernel.org, 
+ linux-arm-kernel@lists.infradead.org, linux-kernel@vger.kernel.org
+X-Mailer: b4 0.14.3
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1796422965; l=5166;
+ i=filipp.dunsky@gmail.com; s=20260930; h=from:subject:message-id;
+ bh=nz9gWtChR62Gt3qLGSOiDeb8JqEt3fOThM/PYHcO33g=;
+ b=jm2vAbKBt3XWT1gMZE4L2lDylGXVQjh0YPCkHJaEQvABsMUAJ+LbcmYqf/CuBSw4PPZ6KGEr3
+ oGIVdHwaqyPAn2SX9KNLFI9Db+nME9yaRBOA+eAtCPjKxQflaXwIZPU
+X-Developer-Key: i=filipp.dunsky@gmail.com; a=ed25519;
+ pk=JAYP8e2rJ54DHOmhNtXud8rl1igAaAXoOHxtJmVXI1g=
+X-Endpoint-Received: by B4 Relay for filipp.dunsky@gmail.com/20260930 with auth_id=1085
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-Add support for the Samsung S6SY761X touchscreen controller connected
-on I2C bus.
+Add a Snow Bush PCIe SerDes PHY and DesignWare host glue for CS7542.
+The clock/reset/pinctrl series provides the PCIe clocks and resets:
+https://lore.kernel.org/all/20261129-cs7542-syscon-v6-0-553dc4c01460@gmail.com/
+Board DTS enablement is separate.
 
-Suggested-by: David Heidelberg <david@ixit.cz>
-Signed-off-by: Marco Mattiolo <marco.mattiolo@runbox.com>
+CS7542 root configuration space must not be accessed beyond 512 bytes.
+The host driver handles the combined INTx/MSI interrupt and obtains link
+status from the application wrapper. A secondary bus reset can make the
+DesignWare DBI aperture inaccessible even after the wrapper reports an
+active link. Recover it by resetting the affected controller and restoring
+Root Port and MSI programming while PCI configuration access is blocked.
+Save the current bridge configuration for PCI core restore after reset.
+
+Earlier Almond+ tests enumerated all three PCIe ports and exercised MSI-X
+and legacy INTx on xHCI. The v4 reset callback was also exercised on the
+ASM1042A USB port using a Linux 6.18 RAM backport. Two different values
+written to the software Interrupt Line field survived consecutive bus
+resets. Concurrent Root Port and endpoint configuration reads were
+blocked during reset and completed normally afterwards. MSI interrupts
+were delivered after xHCI rebind and a direct USB read returned the same
+16 KiB as before reset. The board returned automatically to its original
+USB Debian. The native driver built for ARM with W=1 and -Werror.
+
+The two Wi-Fi ports share a PERST# GPIO. The v4 reset test used the USB
+port.
+
+Changes in v4:
+- Reinitialize the affected controller after secondary bus reset and
+  serialize PCI configuration, DBI and interrupt access across reset.
+- Save the active bridge configuration before reset and restore MSI
+  receiver and INTx mask state before re-enabling interrupts.
+- Use the published clock/reset/pinctrl v6 dependency.
+- Link to v3: https://patch.msgid.link/20261127-b4-cs7542-pcie-v3-0-b067875c56da@gmail.com
+
+Changes in v3:
+- Hold the host reset through PHY preparation. Wait 10 ms before
+  deasserting it and 10 ms afterwards before accessing the host.
+- Drop the PCIe consumer's Kconfig select of RESET_CONTROLLER.
+- Balance the PHY reference clock if power-on and its cleanup both fail.
+- Put PERST# on the Root Port child; retain three independent hosts and
+  acquire the board's shared Wi-Fi reset GPIO only once.
+- Assert the core before clock/PHY setup and release endpoint PERST#
+  after Root Port setup, using the standard reset configuration wait.
+- Describe MSI addresses as internal PCI bus match tokens, preserve their
+  tested values and reject overlap with translated PCI memory windows.
+- Keep v2 config/DBI/IRQ serialization; describe the no-retrain latch as
+  conservative software policy, with no physical link-loss race claim.
+- Preserve pci=nomsi in post-enumeration setup; an uninitialized receiver
+  must not be enabled. Skip the optional PERST# lookup when the Root Port
+  has no reset-gpios, including builds with GPIOLIB disabled.
+- Address Kconfig/include ordering, bounded polling constants, error
+  response helper, block comments, formatting and cleanup labels.
+- Move the global binding, clock gates and reset provider into the
+  independent shared-controls prerequisite; drop former patches 2 and 3.
+- Keep only DWC export, PHY, host and their ownership in this series.
+- Preserve existing PCIe reset IDs 0..2 and clock IDs 3..5.
+- Link to v2: https://patch.msgid.link/20261123-b4-cs7542-pcie-v2-0-f589a9cd0bef@gmail.com
+
 ---
- .../boot/dts/qcom/sdm845-google-crosshatch.dts     | 23 +++++++++++++++++++---
- 1 file changed, 20 insertions(+), 3 deletions(-)
+Fil Dunsky (6):
+      PCI: dwc: Export the multiplexed MSI interrupt handler
+      dt-bindings: phy: Describe CS7542 PCIe SerDes
+      phy: Add CS7542 PCIe SerDes support
+      dt-bindings: PCI: Describe the CS7542 host controller
+      PCI: cs7542: Add CS7542 PCIe host support
+      MAINTAINERS: Add CS7542 PCIe support
 
-diff --git a/arch/arm64/boot/dts/qcom/sdm845-google-crosshatch.dts b/arch/arm64/boot/dts/qcom/sdm845-google-crosshatch.dts
-index 2a81ca1d00b1..7550a0b1041d 100644
---- a/arch/arm64/boot/dts/qcom/sdm845-google-crosshatch.dts
-+++ b/arch/arm64/boot/dts/qcom/sdm845-google-crosshatch.dts
-@@ -26,9 +26,26 @@ &framebuffer0 {
- 	stride = <(1440 * 4)>;
- };
- 
--&mdss {
--	/* Disable for now so simple-framebuffer continues working */
--	status = "disabled";
-+&i2c2 {
-+	clock-frequency = <400000>;
-+
-+	status = "okay";
-+
-+	touchscreen@48 {
-+		compatible = "samsung,s6sy761";
-+		reg = <0x48>;
-+
-+		interrupts-extended = <&tlmm 125 IRQ_TYPE_LEVEL_LOW>;
-+
-+		pinctrl-0 = <&touchscreen_default>;
-+		pinctrl-names = "default";
-+
-+		reset-gpios = <&tlmm 99 GPIO_ACTIVE_LOW>;
-+		mode-switch-gpios = <&tlmm 136 GPIO_ACTIVE_HIGH>;
-+
-+		avdd-supply = <&vreg_l19a_3p3>;
-+		vdd-supply = <&vreg_l14a_1p8>;
-+	};
- };
- 
- &wifi {
+ .../bindings/pci/cortina,cs7542-pcie.yaml          | 157 ++++
+ .../bindings/phy/cortina,cs7542-pcie-phy.yaml      |  67 ++
+ MAINTAINERS                                        |   6 +-
+ drivers/pci/controller/dwc/Kconfig                 |  12 +
+ drivers/pci/controller/dwc/Makefile                |   1 +
+ drivers/pci/controller/dwc/pcie-cs7542.c           | 803 +++++++++++++++++++++
+ drivers/pci/controller/dwc/pcie-designware-host.c  |   1 +
+ drivers/phy/Kconfig                                |  11 +
+ drivers/phy/Makefile                               |   2 +
+ drivers/phy/phy-cs7542-pcie.c                      | 236 ++++++
+ 10 files changed, 1295 insertions(+), 1 deletion(-)
+---
+base-commit: b6a9fa34ce4187cb69d3c588a4bbffc31ce5db8f
+change-id: 20261123-b4-cs7542-pcie-224e359c8698
+prerequisite-change-id: 20261123-cs7542-syscon-273d545c7af2:v6
+prerequisite-patch-id: 27fe25055bcadb3c3fbc8b6788f31c2fb791df38
+prerequisite-patch-id: ae69b5cca6f4604972300a89411bdca0ea19ab57
+prerequisite-patch-id: 55dc4f1e91fc85340c4422438225f50fdf636799
+prerequisite-patch-id: 66fccae72a8f951ac0ee182490e98543af29bd89
+prerequisite-patch-id: 7fbe9405265ef3d1ec62811415a46c0061afd7c8
+prerequisite-patch-id: 01ece2c91e080d5cae6af81944159373776484ca
 
+Best regards,
 -- 
-2.53.0
+Fil Dunsky <filipp.dunsky@gmail.com>
 
