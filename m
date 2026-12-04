@@ -1,11 +1,10 @@
 From: He Xin <hexin@hexin.host>
-Date: Fri, 04 Dec 2026 19:12:59 +0800
-Subject: [PATCH v3 08/18] iio: accel: bmi088-accel-core: support mount
- matrix
+Date: Fri, 04 Dec 2026 19:13:00 +0800
+Subject: [PATCH v3 09/18] iio: accel: da280: support mount matrix
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261204-work-v3-8-c7b74b9bc63f@hexin.host>
+Message-Id: <20261204-work-v3-9-c7b74b9bc63f@hexin.host>
 References: <20261204-work-v3-0-c7b74b9bc63f@hexin.host>
 In-Reply-To: <20261204-work-v3-0-c7b74b9bc63f@hexin.host>
 To: linux-iio@vger.kernel.org, 
@@ -21,11 +20,11 @@ Cc: Jonathan Cameron <jic23@kernel.org>,
  Andy Shevchenko <andy@kernel.org>, linux@analog.com, 
  He Xin <hexin@hexin.host>
 X-Mailer: b4 0.14.3
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1796382823; l=2157;
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1796382823; l=2131;
  i=hexin@hexin.host; s=20261130; h=from:subject:message-id;
- bh=0k+oX4VnXaN00XJz0icEQyLoXgt57D2f9EPL6Gfs8TE=;
- b=/8dtp/9L0QFL6NOB0dKvUV7BSgflk0jB+1V7Lrel5+naCBzzVR5SKa+O8NDeUQcKdml/LlS+3
- cKJyjTJ5RjqDpSV6BngBapyK1cS8avWRq0AzwkiBTXTpbGfjQU6Sn9i
+ bh=HgvoJ2Gui0ixJzbsPNEyF6ucZHUlaQCNY9U/fTAw/XI=;
+ b=PuyRNcaRfTHHcljmL7W1rERiI0S1Ga0fyrnA6XkQARuLAiQ32qKqHMTlq2ECazDT89lp3VTxc
+ eDlyEZDDCVNArk/qqhQG0O3hlhDB5516MwD2WyqcCd6bs2ThFh1X87c
 X-Developer-Key: i=hexin@hexin.host; a=ed25519;
  pk=XShmjlZrsbSLtSY1GT4Ptl+4KQ/QVjE9VGdvbN87rFk=
 X-Endpoint-Received: by B4 Relay for hexin@hexin.host/20261130 with auth_id=1691
@@ -41,59 +40,65 @@ IIO_MOUNT_MATRIX(), as several other accelerometer drivers already do.
 
 Signed-off-by: He Xin <hexin@hexin.host>
 ---
- drivers/iio/accel/bmi088-accel-core.c | 23 +++++++++++++++++++++++
- 1 file changed, 23 insertions(+)
+ drivers/iio/accel/da280.c | 27 +++++++++++++++++++++++++++
+ 1 file changed, 27 insertions(+)
 
-diff --git a/drivers/iio/accel/bmi088-accel-core.c b/drivers/iio/accel/bmi088-accel-core.c
-index c7da90af0d..33ec4f72b3 100644
---- a/drivers/iio/accel/bmi088-accel-core.c
-+++ b/drivers/iio/accel/bmi088-accel-core.c
-@@ -125,6 +125,7 @@ struct bmi088_accel_chip_info {
- struct bmi088_accel_data {
- 	struct regmap *regmap;
- 	const struct bmi088_accel_chip_info *chip_info;
-+	struct iio_mount_matrix orientation;
- 	u8 buffer[2] __aligned(IIO_DMA_MINALIGN); /* shared DMA safe buffer */
- };
+diff --git a/drivers/iio/accel/da280.c b/drivers/iio/accel/da280.c
+index 15acbe1c2c..20c34938ed 100644
+--- a/drivers/iio/accel/da280.c
++++ b/drivers/iio/accel/da280.c
+@@ -30,8 +30,18 @@
  
-@@ -433,8 +434,23 @@ static int bmi088_accel_write_raw(struct iio_dev *indio_dev,
- 	}
- }
+ static const int da280_nscale = 2395019;
  
 +static const struct iio_mount_matrix *
-+bmi088_accel_core_get_mount_matrix(const struct iio_dev *indio_dev,
-+				   const struct iio_chan_spec *chan)
++da280_get_mount_matrix(const struct iio_dev *indio_dev,
++		       const struct iio_chan_spec *chan);
++
++static const struct iio_chan_spec_ext_info da280_ext_info[] = {
++	IIO_MOUNT_MATRIX(IIO_SHARED_BY_TYPE, da280_get_mount_matrix),
++	{ }
++};
++
+ #define DA280_CHANNEL(reg, axis) {	\
+ 	.type = IIO_ACCEL,	\
++	.ext_info = da280_ext_info,\
+ 	.address = reg,	\
+ 	.modified = 1,	\
+ 	.channel2 = IIO_MOD_##axis,	\
+@@ -52,8 +62,18 @@ struct da280_match_data {
+ 
+ struct da280_data {
+ 	struct i2c_client *client;
++	struct iio_mount_matrix orientation;
+ };
+ 
++static const struct iio_mount_matrix *
++da280_get_mount_matrix(const struct iio_dev *indio_dev,
++		       const struct iio_chan_spec *chan)
 +{
-+	struct bmi088_accel_data *data = iio_priv(indio_dev);
++	struct da280_data *data = iio_priv(indio_dev);
 +
 +	return &data->orientation;
 +}
 +
-+static const struct iio_chan_spec_ext_info bmi088_accel_core_ext_info[] = {
-+	IIO_MOUNT_MATRIX(IIO_SHARED_BY_TYPE, bmi088_accel_core_get_mount_matrix),
-+	{ }
-+};
-+
- #define BMI088_ACCEL_CHANNEL(_axis) { \
- 	.type = IIO_ACCEL, \
-+	.ext_info = bmi088_accel_core_ext_info,\
- 	.modified = 1, \
- 	.channel2 = IIO_MOD_##_axis, \
- 	.info_mask_separate = BIT(IIO_CHAN_INFO_RAW), \
-@@ -555,6 +571,13 @@ int bmi088_accel_core_probe(struct device *dev, struct regmap *regmap,
+ static int da280_enable(struct i2c_client *client, bool enable)
+ {
+ 	u8 data = enable ? DA280_MODE_ENABLE : DA280_MODE_DISABLE;
+@@ -119,6 +139,13 @@ static int da280_probe(struct i2c_client *client)
  		return -ENOMEM;
  
  	data = iio_priv(indio_dev);
 +
-+	if (!iio_read_acpi_mount_matrix(dev, &data->orientation, "ROTM")) {
-+		ret = iio_read_mount_matrix(dev, &data->orientation);
++	if (!iio_read_acpi_mount_matrix(&client->dev, &data->orientation, "ROTM")) {
++		ret = iio_read_mount_matrix(&client->dev, &data->orientation);
 +		if (ret)
 +			return ret;
 +	}
 +
- 	dev_set_drvdata(dev, indio_dev);
+ 	data->client = client;
  
- 	data->regmap = regmap;
+ 	indio_dev->info = &da280_info;
 
 -- 
 2.53.0
