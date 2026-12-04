@@ -1,16 +1,13 @@
 From: Peter LaDow <pladow@gmail.com>
-Subject: [PATCH v5 0/4] leds: rgb: lp5860: Add I2C support
-Date: Fri, 04 Dec 2026 06:40:35 -0800
-Message-Id: <20261204-add-i2c-support-for-lp5860-v5-0-4cba58fe3c5b@gmail.com>
+Date: Fri, 04 Dec 2026 06:40:36 -0800
+Subject: [PATCH v5 1/4] leds: rgb: lp5860: Fix off-by-one bounds checks for
+ LED channels
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-X-B4-Tracking: v=1; b=H4sIAOPQEmsC/43NQW7CMBCF4asgrxlkzyRO0lXvUXUR22MwAhzZI
- QKh3B2HLlqxqLL8pafvPUTmFDiLj81DJJ5CDvFSot5uhD30lz1DcKUFStRKoYTeOQhoIV+HIaY
- RfExwGupWS+gaT61BNqysKMCQ2IfbC//6/ul8NUe24yIui0PIY0z31/uklt2qo0mBApLGdo2zx
- jft5/7ch9POxrNYjiZcT2GhjDVoWcq+8fU7Rb8USvqXokKxqbR2nqho71S1nqpAgnNt1Wkk0kb
- 9peZ5fgK8Utz/twEAAA==
-X-Change-ID: 20261120-add-i2c-support-for-lp5860-97f38b2ebe1c
+Message-Id: <20261204-add-i2c-support-for-lp5860-v5-1-4cba58fe3c5b@gmail.com>
+References: <20261204-add-i2c-support-for-lp5860-v5-0-4cba58fe3c5b@gmail.com>
+In-Reply-To: <20261204-add-i2c-support-for-lp5860-v5-0-4cba58fe3c5b@gmail.com>
 To: Lee Jones <lee@kernel.org>, Pavel Machek <pavel@kernel.org>, 
  Griffin Kroah-Hartman <griffin@kroah.com>, Rob Herring <robh@kernel.org>, 
  Krzysztof Kozlowski <krzk+dt@kernel.org>, 
@@ -20,84 +17,71 @@ To: Lee Jones <lee@kernel.org>, Pavel Machek <pavel@kernel.org>,
 Cc: Peter LaDow <pladow@gmail.com>, linux-leds@vger.kernel.org, 
  devicetree@vger.kernel.org, linux-kernel@vger.kernel.org
 X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1796395240; l=3267;
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1796395240; l=2197;
  i=pladow@gmail.com; s=20261120; h=from:subject:message-id;
- bh=yTSrwl/CHA2hC3k7busNj2GFRFDKetz/iesuf++Yp/c=;
- b=Htmp4UCMYDmdMkCa5J5kw/zOi5k2fUqBVrNJdxpmqfXNPYbH/lUyA5+HSsXEM9rNGOxE4vkdf
- xPyFqjVo70sDPUiftH9/XCJjS00MrSNuk5mcVX+xjO5aoPghtya7oGX
+ bh=YmdSXz+NgXNDv5SPN3E7IDm40UYKnNjYw6+yGOZKWUQ=;
+ b=4hjE7uqBcyvS/J5lETSc1TDjkM2JaZFbzxp4X4Z8uN50Hyg5PpSprgFA/3w6y3Eq4vaSTKxYE
+ cjE1Eid/RH1CWHlLsKjo/HmWszR2QYNnoRaW9piUt05oLTLrIva4oiF
 X-Developer-Key: i=pladow@gmail.com; a=ed25519;
  pk=GEdL9uXOAV0PnykeFpXX87oqKs0/Ac0qAUc4Oow7WN4=
 X-Endpoint-Received: by B4 Relay for pladow@gmail.com/20261120 with auth_id=1585
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-This series adds I2C bus support for the Texas Instruments LP5860 RGB
-LED matrix driver, documents the I2C Device Tree binding, and
-consolidates common bus initialization logic into the core driver.
+Valid LP5860 dot indices and LED channel numbers are 0-indexed up to
+LP5860_MAX_LED - 1 (197). Using '>' instead of '>=' allows an
+out-of-bounds value equal to LP5860_MAX_LED to pass validation.
 
+Additionally, in lp5860_iterate_subleds(), when fwnode_property_read_u32()
+succeeds with an out-of-range channel, 'ret' is 0, causing the error
+path to log and return 0 (success) while leaving the subled entry
+uninitialized.
+
+Change both bounds checks to '>=' and separate the out-of-range channel
+check so it logs and returns -EINVAL.
+
+Fixes: f0a66563aa2d ("leds: Add support for TI LP5860 LED driver chip")
 Signed-off-by: Peter LaDow <pladow@gmail.com>
 ---
-Changes in v5:
-- Split out off-by-one LED channel and dot bounds-check fixes into a
-  standalone patch (1/4), and return -EINVAL instead of 0 when 'reg'
-  exceeds LP5860_MAX_LED in lp5860_iterate_subleds().
-- Remove redundant spi_setup() call in lp5860_probe() in the SPI probe
-  consolidation patch (3/4).
-- Link to v4: https://patch.msgid.link/20261203-add-i2c-support-for-lp5860-v4-0-dd84962336b1@gmail.com
+ drivers/leds/rgb/leds-lp5860-core.c | 17 ++++++++++++-----
+ 1 file changed, 12 insertions(+), 5 deletions(-)
 
-Changes in v4:
-- Add a dt-bindings patch documenting the LP5860 I2C 7-bit page-zero
-  base address convention (0x40, 0x44, 0x48, or 0x4c) and adding an
-  I2C example node to leds-lp5860.yaml.
-- Consolidate common child-node validation, struct lp5860 allocation,
-  mutex setup, and driver data assignment into lp5860_device_init().
-- Simplify leds-lp5860-i2c to delegate common device initialization to
-  lp5860_device_init(dev, regmap).
+diff --git a/drivers/leds/rgb/leds-lp5860-core.c b/drivers/leds/rgb/leds-lp5860-core.c
+index e21d5f2302be..0ad99d11dfdf 100644
+--- a/drivers/leds/rgb/leds-lp5860-core.c
++++ b/drivers/leds/rgb/leds-lp5860-core.c
+@@ -24,7 +24,7 @@ static int lp5860_set_dot_onoff(struct lp5860_led *led, unsigned int dot, bool e
+ 	unsigned int offset = dot / LP5860_MAX_DOT_ONOFF_GROUP_NUM;
+ 	unsigned int mask = BIT(dot % LP5860_MAX_DOT_ONOFF_GROUP_NUM);
+ 
+-	if (dot > LP5860_MAX_LED)
++	if (dot >= LP5860_MAX_LED)
+ 		return -EINVAL;
+ 
+ 	return regmap_update_bits(led->chip->regmap,
+@@ -114,11 +114,18 @@ static int lp5860_iterate_subleds(struct lp5860_led *led, struct led_init_data *
+ 		}
+ 
+ 		ret = fwnode_property_read_u32(led_node, "reg", &channel);
+-		if (ret < 0 || channel > LP5860_MAX_LED) {
+-			dev_err_probe(led->chip->dev, ret,
+-				      "%pfwP: 'reg' property is missing. Skipping.\n", led_node);
++		if (ret < 0) {
+ 			fwnode_handle_put(led_node);
+-			return ret;
++			return dev_err_probe(led->chip->dev, ret,
++					     "%pfwP: 'reg' property is missing. Skipping.\n",
++					     led_node);
++		}
++
++		if (channel >= LP5860_MAX_LED) {
++			fwnode_handle_put(led_node);
++			return dev_err_probe(led->chip->dev, -EINVAL,
++					     "%pfwP: invalid 'reg' channel %u\n",
++					     led_node, channel);
+ 		}
+ 
+ 		led->mc_cdev.subled_info[subled].color_index = color_index;
 
-Changes in v3:
-- Replace magic numbers with named defines for page shift, masks, and counts
-- Drop struct lp5860_i2c wrapper and allocate struct i2c_client array directly
-- Guard page index bounds explicitly in reg_read and reg_write callbacks
-- Remove raw hex slave addresses from the probe error message
-- Declare loop variable inline and document dummy client page addressing
-- Link to v2: https://lore.kernel.org/r/20261120-add-i2c-support-for-lp5860-v2-1-bcb2ce00a7f5@gmail.com
-
-Changes in v2:
-- Use designated initializer (.name = "lp5860") in i2c_device_id table
-- Link to v1: https://patch.msgid.link/20261120-add-i2c-support-for-lp5860-v1-1-30bc97dcbf78@gmail.com
-
-To: Lee Jones <lee@kernel.org>
-To: Pavel Machek <pavel@kernel.org>
-To: Griffin Kroah-Hartman <griffin@kroah.com>
-To: Rob Herring <robh@kernel.org>
-To: Krzysztof Kozlowski <krzk+dt@kernel.org>
-To: Conor Dooley <conor+dt@kernel.org>
-To: Steffen Trumtrar <kernel@pengutronix.de>
-To: Nam Tran <trannamatk@gmail.com>
-To: Steffen Trumtrar <s.trumtrar@pengutronix.de>
-Cc: linux-leds@vger.kernel.org
-Cc: devicetree@vger.kernel.org
-Cc: linux-kernel@vger.kernel.org
-
----
-Peter LaDow (4):
-      leds: rgb: lp5860: Fix off-by-one bounds checks for LED channels
-      dt-bindings: leds: ti,lp5860: Document I2C interface
-      leds: rgb: lp5860: Consolidate common probe setup in lp5860_device_init()
-      leds: rgb: lp5860: Add I2C interface support
-
- .../devicetree/bindings/leds/leds-lp5860.yaml      |  45 ++++++++
- drivers/leds/rgb/Kconfig                           |  12 ++
- drivers/leds/rgb/Makefile                          |   1 +
- drivers/leds/rgb/leds-lp5860-core.c                |  43 ++++++--
- drivers/leds/rgb/leds-lp5860-i2c.c                 | 121 +++++++++++++++++++++
- drivers/leds/rgb/leds-lp5860-spi.c                 |  40 +------
- drivers/leds/rgb/leds-lp5860.h                     |   2 +-
- 7 files changed, 222 insertions(+), 42 deletions(-)
----
-base-commit: 6881bcee6db3a7a3f9ff2b5ff01a1b43ee97bc83
-change-id: 20261120-add-i2c-support-for-lp5860-97f38b2ebe1c
-
-Best regards,
---  
-Peter LaDow <pladow@gmail.com>
+-- 
+2.43.0
 
