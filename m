@@ -1,114 +1,229 @@
-From: Arun Iyengar <aiyengar1990@gmail.com>
-Date: Fri, 04 Dec 2026 07:20:47 +0000
-Subject: [PATCH v3] phy: rockchip: samsung-hdptx: Power down the lanes on
- phy_power_off()
-MIME-Version: 1.0
+From: "Bin Luo (University of Electronic Science and Technology of China)" <luob87709@gmail.com>
+To: Marcel Holtmann <marcel@holtmann.org>, 
+ Luiz Augusto von Dentz <luiz.dentz@gmail.com>
+Cc: Archie Pusaka <apusaka@chromium.org>, linux-bluetooth@vger.kernel.org, 
+ linux-kernel@vger.kernel.org, stable@vger.kernel.org
+Subject: [PATCH] Bluetooth: hci_conn: fix use-after-free in
+ le_conn_timeout()
+Date: Fri, 04 Dec 2026 15:24:08 +0800
+Message-ID: <20261204072408.486-1-luob87709@gmail.com>
 Content-Type: text/plain; charset="utf-8"
-Content-Transfer-Encoding: 7bit
-Message-Id: <20261204-hdptx-lanes-pwroff-v3-1-541ddf143bb3@gmail.com>
-X-B4-Tracking: v=1; b=H4sIAAAAAAAC/32NTQ6CMBgFr0K6toa2UIwr72Fc9Ocr1CAlLVYM4
- e62uGFhXE7y3syCAngLAZ2LBXmINlg3JGCHAqlODC1gqxMjWlJOCClxp8dpxr0YIODx5Z0xuNZ
- acWBGSElROo4ejJ036fX25fCUd1BTNuVFZ8Pk/HurRpJ3fwORYIIVNadaNlByUV3ah7D9UbkHy
- oFIdwr2W0GTwgCwpmFlBYbvFeu6fgAIqCKdCQEAAA==
-X-Change-ID: 20261110-hdptx-lanes-pwroff-5ddc6e3fabb2
-To: Vinod Koul <vkoul@kernel.org>, 
- Neil Armstrong <neil.armstrong@linaro.org>, 
- Manivannan Sadhasivam <mani@kernel.org>, Heiko Stuebner <heiko@sntech.de>, 
- Philipp Zabel <p.zabel@pengutronix.de>, 
- Cristian Ciocaltea <cristian.ciocaltea@collabora.com>
-Cc: Damon Ding <damon.ding@rock-chips.com>, 
- Sebastian Reichel <sebastian.reichel@collabora.com>, 
- linux-phy@lists.infradead.org, linux-arm-kernel@lists.infradead.org, 
- linux-rockchip@lists.infradead.org, linux-kernel@vger.kernel.org, 
- Manivannan Sadhasivam <manivannan.sadhasivam@oss.qualcomm.com>, 
- Arun Iyengar <aiyengar1990@gmail.com>
-X-Mailer: b4 0.15.2
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1796368847; l=3065;
- i=aiyengar1990@gmail.com; s=20261110; h=from:subject:message-id;
- bh=aITniBwEgcW5PcGEfehFK8+qmJwp9S8x2P1tWe+Tkcc=;
- b=YL6a00WgfrOoybqpYKuAQfmnZhTdli/B6dUdjcY6+8knT6dZYnnswZ4lWWneR9TLi4BEM20kX
- 5YiZFAxtH3BBru92SO7bYIsA5GPKa3TJOgQLwVeK0LGXm6Zb5jUYBlq
-X-Developer-Key: i=aiyengar1990@gmail.com; a=ed25519;
- pk=zXpRgUTrhaFe6jLyPqbBy3ccfkj04w0g2690Wv3mg+0=
-X-Endpoint-Received: by B4 Relay for aiyengar1990@gmail.com/20261110 with auth_id=1480
+Content-Transfer-Encoding: 8bit
+MIME-Version: 1.0
+X-Mailer: b4 0.16.0
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1796369048; l=7159;
+ i=luob87709@gmail.com; h=from:subject:message-id;
+ bh=8KIozGG6c49Cf74QY3fTxgh2vyJfL5L7VkxqFSwg1Hg=;
+ b=uQIDfH6SOQRtFsP0gfU+SFdIvS14RexKya/j4I1EfFBQnbfE+vren2srBkntzBpQqkHq4RMHL
+ T5cQ8gTpAa5CfwB0MqmCL6WEWN/gAdmGVqdD9kHU2s9eb91mrFSKfRh
+X-Developer-Key: i=luob87709@gmail.com; a=ed25519;
+ pk=qac/JyfPpjPD91IsbcZY5AvHG2LdM5meIPeVzh4kuN0=
+X-Endpoint-Received: by B4 Relay for luob87709@gmail.com/default with auth_id=1739
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-Since the PHY became a clock provider, rk_hdptx_phy_power_off() only
-drops the usage count, which the consumers of the PHY PLL clock hold
-too. On RK3588 the VOP holds it while runtime active, so with another
-output in use the HDMI lanes keep driving the link after HDMI is
-switched off.
+When initiating an LE connection via directed advertising,
+hci_cc_le_set_adv_enable() and hci_cc_le_set_ext_adv_enable() queue
+conn->le_conn_timeout onto hdev->workqueue without holding a reference
+on conn.  Meanwhile, hci_conn_del() only cancels conn->le_conn_timeout
+asynchronously via cancel_delayed_work() before freeing conn through
+hci_conn_cleanup() -> hci_conn_del_sysfs() -> put_device(&conn->dev).
 
-Disable the lanes directly in rk_hdptx_phy_power_off() and keep the PLL
-running for the clock consumers.
+If hci_conn_del() runs from another context (such as hci_abort_conn_sync()
+on hdev->req_workqueue) while le_conn_timeout() is already executing on
+hdev->workqueue, cancel_delayed_work() does not wait for the running
+worker, conn is freed by bt_link_release(), and le_conn_timeout() then
+dereferences the freed conn in hci_conn_failed() or hci_abort_conn():
 
-Fixes: c4b09c562086 ("phy: phy-rockchip-samsung-hdptx: Add clock provider support")
-Reviewed-by: Damon Ding <damon.ding@rock-chips.com>
-Reviewed-by: Heiko Stuebner <heiko@sntech.de>
-Reviewed-by: Manivannan Sadhasivam <manivannan.sadhasivam@oss.qualcomm.com>
-Signed-off-by: Arun Iyengar <aiyengar1990@gmail.com>
+  BUG: KASAN: slab-use-after-free in hci_conn_failed+0x26e/0x290
+  Read of size 8 at addr ffff8880077291b0 by task kworker/u17:1/70
+  Workqueue: hci0 le_conn_timeout
+  Call Trace:
+   hci_conn_failed+0x26e/0x290
+   le_conn_timeout+0x17c/0x1d0
+   process_one_work+0x8cf/0x19c0
+
+  Freed by task 69:
+   kfree+0x308/0x530
+   bt_link_release+0x3c/0x50
+   device_release+0xcd/0x240
+   kobject_put+0x14d/0x280
+   hci_cmd_sync_work+0x191/0x2e0
+
+Switching hci_conn_del() to cancel/disable_delayed_work_sync() is not
+safe because hci_conn_del() is called with hdev->lock held (including
+from le_conn_timeout() itself on the HCI_ROLE_SLAVE path), which would
+cause an AB-BA lock inversion with hdev->lock or a self-deadlock.
+
+Fix this by keeping conn alive with hci_conn_get()/hci_conn_put() across
+the lifetime of conn->le_conn_timeout, disabling the work via
+disable_delayed_work() in hci_conn_del() and hci_dev_close_sync() (putting
+the reference if a pending work item was cancelled), and re-validating
+conn with hci_conn_valid() and conn->state == BT_CONNECT under hdev->lock
+inside le_conn_timeout() before calling le_disable_advertising(),
+hci_conn_failed(), or hci_abort_conn().
+
+Also move flush_delayed_work(&conn->le_conn_timeout) in
+create_le_conn_complete() before acquiring hdev->lock (where conn is
+already pinned by the hci_cmd_sync reference) to avoid a lock ordering
+inversion with le_conn_timeout() acquiring hdev->lock.
+
+This issue was found during a static audit of asynchronous work teardown
+paths and reproduced on v7.4-rc4 using a virtual HCI (/dev/vhci)
+reproducer in QEMU KVM with KASAN, Lockdep, and DEBUG_OBJECTS enabled.
+With the patch applied, 3 x 150 concurrent timeout/close iterations plus
+additional LE connection-complete cancel, create-error flush, and device
+power-cycle tests completed cleanly with no KASAN, ODEBUG, or Lockdep
+warnings.
+
+Fixes: 9489eca4ab2f ("Bluetooth: Add timeout for LE connection attempts")
+Fixes: 3c857757ef6e ("Bluetooth: Add directed advertising support through connect()")
+Fixes: 5cd39700de9b ("Bluetooth: Make sure LE create conn cancel is sent when timeout")
+Cc: stable@vger.kernel.org
+Signed-off-by: Bin Luo (University of Electronic Science and Technology of China) <luob87709@gmail.com>
 ---
-Tested on an Orange Pi 5 (RK3588S), HDMI only, with KASAN: 20 HDMI
-off/on transitions and 6 mode sets from 1600x900 to 3840x2160@120,
-picture back every time; two s2idle and two deep suspend cycles resumed
-with a mode set after each.
+ 0 files changed
 
-DP mode (eDP on RK3588) is not tested: the Orange Pi 5 has no eDP
-output and I have no eDP panel. For DP mode the change is reasoned from
-the code: the next link training re-enables the lanes (set_lanes) and
-deasserts the lane reset (set_voltages) through phy_configure().
-
-Developed with Claude (Anthropic) as a coding assistant; I reviewed and
-tested it.
----
-Changes in v3:
-- Always disable the lanes in power_off, drop the DP check (Sebastian)
-- Kept the Reviewed-by tags, this is the only code change
-- Link to v2: https://patch.msgid.link/20261130-hdptx-lanes-pwroff-v2-1-fee377304ef6@gmail.com
-
-Changes in v2:
-- Shorter commit message (Damon); no code change
-- Collected Reviewed-by tags
-- Link to v1: https://patch.msgid.link/20261110-hdptx-lanes-pwroff-v1-1-c2f85b7e06a4@gmail.com
----
- drivers/phy/rockchip/phy-rockchip-samsung-hdptx.c | 14 ++++++++++++++
- 1 file changed, 14 insertions(+)
-
-diff --git a/drivers/phy/rockchip/phy-rockchip-samsung-hdptx.c b/drivers/phy/rockchip/phy-rockchip-samsung-hdptx.c
-index 6879eecc5a9f..14bef86635d8 100644
---- a/drivers/phy/rockchip/phy-rockchip-samsung-hdptx.c
-+++ b/drivers/phy/rockchip/phy-rockchip-samsung-hdptx.c
-@@ -1768,10 +1768,24 @@ static int rk_hdptx_phy_power_on(struct phy *phy)
- 	return ret;
+diff --git a/include/net/bluetooth/hci_core.h b/include/net/bluetooth/hci_core.h
+--- a/include/net/bluetooth/hci_core.h
++++ b/include/net/bluetooth/hci_core.h
+@@ -1739,6 +1739,26 @@
+ 	put_device(&conn->dev);
  }
  
-+static void rk_hdptx_lane_disable(struct rk_hdptx_phy *hdptx)
++static inline void hci_conn_queue_le_timeout(struct hci_conn *conn)
 +{
-+	regmap_update_bits(hdptx->regmap, LNTOP_REG(0207), LANE_EN_MASK,
-+			   FIELD_PREP(LANE_EN_MASK, 0));
-+	reset_control_assert(hdptx->rsts[RST_LANE].rstc);
++	hci_conn_get(conn);
++	if (!queue_delayed_work(conn->hdev->workqueue, &conn->le_conn_timeout,
++				conn->conn_timeout))
++		hci_conn_put(conn);
 +}
 +
- static int rk_hdptx_phy_power_off(struct phy *phy)
- {
- 	struct rk_hdptx_phy *hdptx = phy_get_drvdata(phy);
- 
-+	/*
-+	 * The lanes are owned by the PHY consumer alone, hence shut them
-+	 * down right away.  The PLL is shared with the clock consumers, so
-+	 * leave its fate to the usage count.
-+	 */
-+	rk_hdptx_lane_disable(hdptx);
++static inline void hci_conn_cancel_le_timeout(struct hci_conn *conn)
++{
++	if (cancel_delayed_work(&conn->le_conn_timeout))
++		hci_conn_put(conn);
++}
 +
- 	return rk_hdptx_phy_consumer_put(hdptx, false);
++static inline void hci_conn_disable_le_timeout(struct hci_conn *conn)
++{
++	if (disable_delayed_work(&conn->le_conn_timeout))
++		hci_conn_put(conn);
++}
++
+ static inline struct hci_conn *hci_conn_hold(struct hci_conn *conn)
+ {
+ 	BT_DBG("hcon %p orig refcnt %d", conn, atomic_read(&conn->refcnt));
+diff --git a/net/bluetooth/hci_conn.c b/net/bluetooth/hci_conn.c
+--- a/net/bluetooth/hci_conn.c
++++ b/net/bluetooth/hci_conn.c
+@@ -736,6 +736,12 @@
+ 
+ 	BT_DBG("");
+ 
++	hci_dev_lock(hdev);
++	if (!hci_conn_valid(hdev, conn) || conn->state != BT_CONNECT) {
++		hci_dev_unlock(hdev);
++		goto done;
++	}
++
+ 	/* We could end up here due to having done directed advertising,
+ 	 * so clean up the state if necessary. This should however only
+ 	 * happen with broken hardware or if low duty cycle was used
+@@ -744,13 +750,16 @@
+ 	if (conn->role == HCI_ROLE_SLAVE) {
+ 		/* Disable LE Advertising */
+ 		le_disable_advertising(hdev);
+-		hci_dev_lock(hdev);
+ 		hci_conn_failed(conn, HCI_ERROR_ADVERTISING_TIMEOUT);
+ 		hci_dev_unlock(hdev);
+-		return;
++		goto done;
+ 	}
++	hci_dev_unlock(hdev);
+ 
+ 	hci_abort_conn(conn, HCI_ERROR_REMOTE_USER_TERM);
++
++done:
++	hci_conn_put(conn);
  }
  
-
----
-base-commit: 6628e7d4c6b25c8d18f1345e3a20d21829aae7e4
-change-id: 20261110-hdptx-lanes-pwroff-5ddc6e3fabb2
-
-Best regards,
---  
-Arun Iyengar <aiyengar1990@gmail.com>
+ struct iso_list_data {
+@@ -1345,7 +1354,7 @@
+ 			hdev->acl_cnt += conn->sent;
+ 		break;
+ 	case LE_LINK:
+-		cancel_delayed_work(&conn->le_conn_timeout);
++		hci_conn_disable_le_timeout(conn);
+ 
+ 		if (hdev->le_pkts) {
+ 			if (!hci_conn_num(hdev, LE_LINK) ||
+diff --git a/net/bluetooth/hci_event.c b/net/bluetooth/hci_event.c
+--- a/net/bluetooth/hci_event.c
++++ b/net/bluetooth/hci_event.c
+@@ -1619,9 +1619,7 @@
+ 
+ 		conn = hci_lookup_le_connect(hdev);
+ 		if (conn)
+-			queue_delayed_work(hdev->workqueue,
+-					   &conn->le_conn_timeout,
+-					   conn->conn_timeout);
++			hci_conn_queue_le_timeout(conn);
+ 	} else {
+ 		hci_dev_clear_flag(hdev, HCI_LE_ADV);
+ 	}
+@@ -1695,9 +1693,7 @@
+ 
+ 		conn = hci_lookup_le_connect(hdev);
+ 		if (conn)
+-			queue_delayed_work(hdev->workqueue,
+-					   &conn->le_conn_timeout,
+-					   conn->conn_timeout);
++			hci_conn_queue_le_timeout(conn);
+ 	} else {
+ 		if (cp->num_of_sets) {
+ 			hci_le_ext_adv_set_enabled(hdev, set->handle, false);
+@@ -5969,7 +5965,7 @@
+ 			}
+ 		}
+ 	} else {
+-		cancel_delayed_work(&conn->le_conn_timeout);
++		hci_conn_cancel_le_timeout(conn);
+ 	}
+ 
+ 	/* The HCI_LE_Connection_Complete event is only sent once per connection.
+diff --git a/net/bluetooth/hci_sync.c b/net/bluetooth/hci_sync.c
+--- a/net/bluetooth/hci_sync.c
++++ b/net/bluetooth/hci_sync.c
+@@ -5852,7 +5852,7 @@
+ 		disable_delayed_work(&conn->disc_work);
+ 		disable_delayed_work(&conn->auto_accept_work);
+ 		disable_delayed_work(&conn->idle_work);
+-		disable_delayed_work(&conn->le_conn_timeout);
++		hci_conn_disable_le_timeout(conn);
+ 	}
+ 	hci_dev_unlock(hdev);
+ 
+@@ -7573,6 +7573,13 @@
+ 	if (err == -ECANCELED)
+ 		goto done;
+ 
++	/* Flush to make sure we send create conn cancel command if needed.
++	 * Flush before taking hdev->lock since le_conn_timeout() acquires
++	 * hdev->lock.
++	 */
++	if (err)
++		flush_delayed_work(&conn->le_conn_timeout);
++
+ 	hci_dev_lock(hdev);
+ 
+ 	if (!hci_conn_valid(hdev, conn))
+@@ -7592,8 +7599,6 @@
+ 	if (conn->state != BT_CONNECT)
+ 		goto unlock;
+ 
+-	/* Flush to make sure we send create conn cancel command if needed */
+-	flush_delayed_work(&conn->le_conn_timeout);
+ 	hci_conn_failed(conn, bt_status(err));
+ 
+ unlock:
 
