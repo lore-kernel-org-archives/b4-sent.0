@@ -1,112 +1,133 @@
-From: Pavee Zheng <pavee.zheng@gmail.com>
-Date: Fri, 04 Dec 2026 11:33:50 +0800
-Subject: [PATCH v3] docs/zh_CN: sync process/cve.rst with upstream
+From: Anh Nguyen Hoang <anhnh.4work@gmail.com>
+Date: Thu, 03 Dec 2026 21:37:16 -0600
+Subject: [PATCH v2] scsi: target: configfs: Bound the output of
+ target_dev_lba_map_show()
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
-Content-Transfer-Encoding: 8bit
-Message-Id: <20261204-patch-zh-cn-cve-sync-v3-1-8491e53df59b@gmail.com>
-X-B4-Tracking: v=1; b=H4sIAAAAAAAC/42NwQ6CMBAFf4X07Jp2KyV48j+Mh1K2UKNAWmxEw
- r9L8eJNj5O8NzOzQN5RYMdsZp6iC67vVpC7jJlWdw2Bq1dmyFEJ5BIGPZoWXi2YDkwkCFNngCN
- xy4lXvFJsvQ6erHtu2vPlw+FRXcmMyZUWrQtj76etG0Xa/UhEAQKk1AoRS1vn1am5a3fbm/7OU
- iLiPxJMEpXb8iCFKor8W7IsyxuUI0+qDwEAAA==
-X-Change-ID: 20261203-patch-zh-cn-cve-sync-02e0f0e0b0b6
-To: Alex Shi <alexs@kernel.org>, Yanteng Si <si.yanteng@linux.dev>, 
- Dongliang Mu <dzm91@hust.edu.cn>, Jonathan Corbet <corbet@lwn.net>, 
- Shuah Khan <skhan@linuxfoundation.org>, 
- Randy Dunlap <rdunlap@infradead.org>
-Cc: Weijie Yuan <wy@wyuan.org>, linux-doc@vger.kernel.org, 
- Pavee Zheng <pavee.zheng@gmail.com>
+Content-Transfer-Encoding: 7bit
+Message-Id: <20261203-kbug-l986-v2-1-a30c20afbc2f@gmail.com>
+X-B4-Tracking: v=1; b=H4sIAGs1EmsC/22NQQ6CMBAAv0L2bE1bCwIn/2E4tGWBVaCmBaIh/
+ F2KV4+TTGZWCOgJA5TJCh4XCuTGHeQpAdvpsUVG9c4gucyE5Bf2NHPL+iLPGKrimtZcYyM07P7
+ LY0Pvo3Wvfhxm80A7xUA0OgqT859jtojo/esuggnGeZorw41VUt/aQVN/tm6Aatu2L6mTLHG0A
+ AAA
+X-Change-ID: 20261203-kbug-l986-e4975d0aef1a
+To: "Martin K. Petersen" <mkp@kernel.org>
+Cc: Hannes Reinecke <hare@suse.de>, linux-scsi@vger.kernel.org, 
+ target-devel@vger.kernel.org, linux-kernel@vger.kernel.org, 
+ Anh Nguyen Hoang <anhnh.4work@gmail.com>
 X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1796355234; l=4628;
- i=pavee.zheng@gmail.com; s=20261203; h=from:subject:message-id;
- bh=h84Lr19zmvDwW0azgZQu1BWFmmRqXeM6oVX98917T5c=;
- b=QWK5V8+BacqZJVCP4S0xOdIqQ+Byk3DKnnAKai/f83Q2eDMou6k9pASI8jPmCneaPjkr5CSZw
- GuLa7khgILBCgKPgAqoFxMWAfOBlURfCC0cV53rBk21J81WksTw/Ivp
-X-Developer-Key: i=pavee.zheng@gmail.com; a=ed25519;
- pk=tKWX/JHvHgKJscWsVefc3+t39eSysVDI8/ZkQl1Rlyo=
-X-Endpoint-Received: by B4 Relay for pavee.zheng@gmail.com/20261203 with auth_id=1729
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1796355435; l=4342;
+ i=anhnh.4work@gmail.com; s=20261127; h=from:subject:message-id;
+ bh=a6iZyUAVpd0xSDm9/JiqDV4XHoNu6ZEU+jW/VLScOyU=;
+ b=FBYgIvKxsXq7mx6QXLG3vBOnGBrrUg/6d/BEZwiCmkls3lYwmc3h4yCIPvnxvX8eZEfGXFN5u
+ 4bj6yYocxGIB/wa5VIhhUJrOJnDhDcgZ641cBKTLQGAJ1tbe4peSGPu
+X-Developer-Key: i=anhnh.4work@gmail.com; a=ed25519;
+ pk=9NJ/0SKqaFZmt1/I5XY11TZSNY2ys6RWB3gvqzrLHmI=
+X-Endpoint-Received: by B4 Relay for anhnh.4work@gmail.com/20261127 with auth_id=1662
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-Translate the newly added "Getting security fixes" section of
-Documentation/process/cve.rst into Simplified Chinese, preserving the
-upstream :ref: cross-reference targets to process/security-bugs.rst.
+target_dev_lba_map_show() appends every map and member with sprintf()
+and never checks the room left in the configfs page. The stored map can
+print longer than the 4095 bytes it was written with. A pg_id above
+INT_MAX is stored as a negative number, which prints one character
+longer. Every map line also gets a newline even if the input had none.
+Reading lba_map back then writes past the end of the page:
 
-Update the translation through commit a0062a099c40
-("docs: cve: Describe how security fixes reach users")
+  BUG: KASAN: slab-out-of-bounds in number+0x85d/0x8b0
+  Write of size 1 at addr ff11000002f69000 by task init/1
+   ...
+   sprintf+0xb1/0xe0
+   target_dev_lba_map_show+0x20a/0x330
+   configfs_read_iter+0x2ec/0x5d0
 
-Reviewed-by: Dongliang Mu <dzm91@hust.edu.cn>
-Signed-off-by: Pavee Zheng <pavee.zheng@gmail.com>
+Use scnprintf() with the remaining space instead. Limit the output to
+4096 bytes instead of PAGE_SIZE: configfs fails a read with a WARN and
+-EIO when show() returns more than that, whatever the page size is.
+
+Found by a static analysis tool.
+
+Fixes: 229d4f112fd6 ("target_core_alua: Referrals configfs integration")
+Signed-off-by: Anh Nguyen Hoang <anhnh.4work@gmail.com>
 ---
-The initial Chinese translation draft of the added section was generated
-with an AI coding assistant (Antigravity) and checked against the
-English source. Verified with tools/docs/checktransupdate.py (0 commits
-behind), scripts/checkpatch.pl --strict, and in a Linux container
-(Sphinx 9.0.4) with "make htmldocs" using both
-SPHINXDIRS="process translations/zh_CN" (0 RST syntax warnings) and a
-root Documentation/ build scoped via include_patterns (0 warnings on
-cve.rst; verified both :ref: links resolve to process/security-bugs.html
-in rendered HTML). An unfiltered full-tree "make htmldocs" build was not
-run.
-
-Sorry for the workflow hiccups in v1/v2 -- this is my first time
-submitting patches to the Linux kernel (using an AI assistant to help
-draft the translation), and I am still getting familiar with the
-conventions. Thank you for your patience and guidance; I will follow
-the docs/zh_CN workflow carefully going forward.
----
-Changes in v3:
-- Rebase onto alexs/linux.git (docs-next) as requested by Dongliang Mu
-  (the base-commit trailer in v2 was automatically generated by b4 from
-  linux-next).
-- Collect Reviewed-by from Dongliang Mu.
-- Link to v2: https://patch.msgid.link/20261203-patch-zh-cn-cve-sync-v2-1-365f94316775@gmail.com
-
 Changes in v2:
-- Move the AI assistance and verification disclosure below the '---' cut
-  line as requested by Weijie Yuan and Dongliang Mu.
-- Link to v1: https://patch.msgid.link/20261203-patch-zh-cn-cve-sync-v1-1-33a62229fd5b@gmail.com
----
- Documentation/translations/zh_CN/process/cve.rst | 24 ++++++++++++++++++++++++
- 1 file changed, 24 insertions(+)
+- Limit the output to 4096 bytes, the configfs maximum, not PAGE_SIZE (Sashiko)
+- v1: https://lore.kernel.org/all/20261203-kbug-l986-v1-1-00584b0bc42a@gmail.com/
 
-diff --git a/Documentation/translations/zh_CN/process/cve.rst b/Documentation/translations/zh_CN/process/cve.rst
-index e39b796efcec..82486a2812d8 100644
---- a/Documentation/translations/zh_CN/process/cve.rst
-+++ b/Documentation/translations/zh_CN/process/cve.rst
-@@ -87,3 +87,27 @@ Linux用户都应该意识到，大量分配的CVEs与他们的系统无关。
- 说，整体问题的解决方案并不是在单个更改中找到的，而是在彼此之上的许多修复的总
- 和。理想情况下，CVE将被分配给所有问题的所有修复，但有时我们将无法注意到一些
- 修复，因此某些修复可能在没有CVE的情况下被采取。
-+
-+获取安全修复
-+============
-+
-+安全问题的修复与所有其他修复一样，都是通过 https://kernel.org/releases.html
-+列出的稳定版和长期维护版内核版本送达用户的。这些版本发布频繁，且每个版本都由
-+众多社区成员作为一个整体进行测试。CVE 分配团队会在 linux-cve-announce 邮件
-+列表上公布这些修复，并且仅在修复进入稳定内核树之后才会公布，因此在对应的 CVE
-+公布时修复已经可用，没有任何供应商会比其他人更早得知某个 CVE（极少数
-+:ref:`受限披露的缺陷
-+<process/security-bugs:Disclosure and embargoed information>` 的情况除外，
-+其中不包括 :ref:`AI 发现的缺陷
-+<process/security-bugs:What qualifies as a security bug>`）。所有这些都面向
-+所有人免费提供。
-+
-+应对 CVE 的最佳方式，也是获取修复的最快途径，就是运行这些内核版本之一并持续
-+保持更新。不再受上述列表支持的内核版本，只有在有人向后移植修复后才能获得修
-+复，而这项工作是在内核社区之外完成的。
-+
-+如果您的内核来自某个 Linux 发行版或其他供应商，将修复合入该内核是该供应商的
-+责任。内核开发者和稳定版维护者负责发布修复，但不会将其集成到各个供应商的内核
-+中。如果修复送达您的时间晚于您的需求，请向您的供应商提出，尤其是如果您为其支
-+持服务支付了费用，因为保持内核最新且安全正是该支持服务应提供的一部分。如果您
-+的供应商跟不上更新节奏，有些发行版会紧跟稳定版发布并及时提供修复，且同样免费。
+Tested in QEMU on v7.4-rc4+ (9437ee8b6cf6), where this function is the
+same as on scsi for-next. As root, a map with 314 members whose pg_id
+is 2147483648 and up (4089 bytes in, 4404 out) was written to the
+lba_map attribute of an rd_mcp device and read back.
+
+x86_64, 4K pages: before, KASAN reports the write above; without KASAN
+the read hits the WARN_ON_ONCE() in fill_read_buffer() and returns -EIO.
+arm64, 64K pages: before and with v1, no out-of-bounds write, but the
+read hits the same WARN_ON_ONCE() and returns -EIO.
+With v2, on both: no report, and the read returns the first 4095 bytes
+of the map. Only maps with such pg_ids lose data this way: with pg_ids
+that fit in an int, at most the final newline is cut. A small map reads
+back unchanged.
+
+No Cc: stable: only root can write this attribute.
+
+This patch was drafted with AI assistance (Claude, claude-fable-5-2).
+
+Testing:
+- Compile-tested on x86_64 (allmodconfig, W=1):
+  drivers/target/target_core_configfs.o; no new warnings.
+- checkpatch.pl --strict: no errors or warnings.
+---
+ drivers/target/target_core_configfs.c | 18 ++++++++++--------
+ 1 file changed, 10 insertions(+), 8 deletions(-)
+
+diff --git a/drivers/target/target_core_configfs.c b/drivers/target/target_core_configfs.c
+index 2b19a956007b..e4bee3238086 100644
+--- a/drivers/target/target_core_configfs.c
++++ b/drivers/target/target_core_configfs.c
+@@ -2596,17 +2596,19 @@ static ssize_t target_dev_lba_map_show(struct config_item *item, char *page)
+ 	struct t10_alua_lba_map *map;
+ 	struct t10_alua_lba_map_member *mem;
+ 	char *b = page;
++	/* Derived from SIMPLE_ATTR_SIZE of fs/configfs/file.c */
++	const int size = 4096;
+ 	int bl = 0;
+ 	char state;
+ 
+ 	spin_lock(&dev->t10_alua.lba_map_lock);
+ 	if (!list_empty(&dev->t10_alua.lba_map_list))
+-	    bl += sprintf(b + bl, "%u %u\n",
+-			  dev->t10_alua.lba_map_segment_size,
+-			  dev->t10_alua.lba_map_segment_multiplier);
++		bl += scnprintf(b + bl, size - bl, "%u %u\n",
++				dev->t10_alua.lba_map_segment_size,
++				dev->t10_alua.lba_map_segment_multiplier);
+ 	list_for_each_entry(map, &dev->t10_alua.lba_map_list, lba_map_list) {
+-		bl += sprintf(b + bl, "%llu %llu",
+-			      map->lba_map_first_lba, map->lba_map_last_lba);
++		bl += scnprintf(b + bl, size - bl, "%llu %llu",
++				map->lba_map_first_lba, map->lba_map_last_lba);
+ 		list_for_each_entry(mem, &map->lba_map_mem_list,
+ 				    lba_map_mem_list) {
+ 			switch (mem->lba_map_mem_alua_state) {
+@@ -2626,10 +2628,10 @@ static ssize_t target_dev_lba_map_show(struct config_item *item, char *page)
+ 				state = '.';
+ 				break;
+ 			}
+-			bl += sprintf(b + bl, " %d:%c",
+-				      mem->lba_map_mem_alua_pg_id, state);
++			bl += scnprintf(b + bl, size - bl, " %d:%c",
++					mem->lba_map_mem_alua_pg_id, state);
+ 		}
+-		bl += sprintf(b + bl, "\n");
++		bl += scnprintf(b + bl, size - bl, "\n");
+ 	}
+ 	spin_unlock(&dev->t10_alua.lba_map_lock);
+ 	return bl;
 
 ---
-base-commit: b8372eaeae0b43aefa81ef2bceadee2d4256a593
-change-id: 20261203-patch-zh-cn-cve-sync-02e0f0e0b0b6
+base-commit: 4ff20abe28d65a0c52f0b280008fcfb93c3ee2b2
+change-id: 20261203-kbug-l986-e4975d0aef1a
 
 Best regards,
 --  
-Pavee Zheng <pavee.zheng@gmail.com>
+Anh Nguyen Hoang <anhnh.4work@gmail.com>
 
