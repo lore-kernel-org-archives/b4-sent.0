@@ -1,96 +1,95 @@
-From: GitMcSwig <GitMcSwig@gmail.com>
-Date: Fri, 04 Dec 2026 20:31:06 +0000
-Subject: [PATCH] ALSA: hda/realtek: Fix woofers on Dell Inspiron 16 7640
- 2-in-1
+From: Yassine Ouamer <yassine.ouamer@proton.me>
+Subject: [PATCH v2 0/4] HID: bpf: two fixes for the device event buffer
+Date: Fri, 04 Dec 2026 21:36:54 +0100
+Message-Id: <20261204-hid-bpf-event-buffer-v2-0-188e8e960231@proton.me>
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261204-dell-7640-woofers-v1-1-4366d1074041@gmail.com>
-X-B4-Tracking: v=1; b=H4sIAAAAAAAC/x3MTQqAIBBA4avErBtQk4SuEi38mWogNBQqkO6et
- PwW71UolJkKTF2FTBcXTrFB9h343caNkEMzKKFGqYTGQMeBZtQC75RWygXlYJ2WyhvvDLTuzLT
- y8z/n5X0/K5XWUWMAAAA=
-X-Change-ID: 20261204-dell-7640-woofers-13ab412c7cb7
-To: Jaroslav Kysela <perex@perex.cz>, Takashi Iwai <tiwai@suse.com>
-Cc: linux-sound@vger.kernel.org, linux-kernel@vger.kernel.org, 
- stable@vger.kernel.org, GitMcSwig <GitMcSwig@gmail.com>
-X-Mailer: b4 0.14.3
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1796416282; l=3125;
- i=GitMcSwig@gmail.com; s=20261204; h=from:subject:message-id;
- bh=eyhsehoyjpdGtDfJKHqR0/d+XRiAmFuLFrxHd5AmjD0=;
- b=Klosd4ALsp9+GQQz0G9TQS2eJ/D0W9cx378JMa1UDM3UiJ54s4kOUM5DWuVuG1BTd6ftL1xM/
- xjXkWjt6uAND3AhoJmXNaMxfdjxjeobkMvxF3fDNxp3fk48LH8M+shC
-X-Developer-Key: i=GitMcSwig@gmail.com; a=ed25519;
- pk=jlzhjRcoT66PkdXooHn7jApHBhMrIYPnioybYJ7wup4=
-X-Endpoint-Received: by B4 Relay for GitMcSwig@gmail.com/20261204 with auth_id=1745
+X-B4-Tracking: v=1; b=H4sIAAAAAAAC/4WNQQ7CIBREr9L8td/Qgli78h6mC6Efi4nQACWap
+ neX1gO4meQlM/MWiBQsReiqBQJlG613BZpDBXq8uwehHQpDwxpZl8DRDqgmg5TJJVSzMRRQsIt
+ oxVmyVmgo0ymQse/99tb/OM7qSTptX1tjtDH58Nm9ud56fxS5RoYnTlxJTS3n8joFn7w7vgj6d
+ V2/co54KsoAAAA=
+X-Change-ID: 20261202-hid-bpf-event-buffer-40948476084c
+To: Jiri Kosina <jikos@kernel.org>, Benjamin Tissoires <bentiss@kernel.org>, 
+ Greg Kroah-Hartman <gregkh@linuxfoundation.org>, 
+ Shuah Khan <shuah@kernel.org>
+Cc: linux-input@vger.kernel.org, bpf@vger.kernel.org, 
+ linux-kselftest@vger.kernel.org, Yassine Ouamer <yassine.ouamer@proton.me>, 
+ stable@vger.kernel.org
+X-Mailer: b4 0.16.0
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1796416619; l=2999;
+ i=yassine.ouamer@proton.me; s=20261202; h=from:subject:message-id;
+ bh=FKXHZ7BZNnUCHSlQFbYpZbX4511uI+Cd8Q6EcENdg6M=;
+ b=ouRImI7KoZXGbOwvyfXuc77zkvPw4oOLoi+Pu1HMXRjc3yMqqvj9akvVKOokrAF5A6vuhdhIE
+ z7QxsmQESWIDRAepBmwqeLOTdOb66tj3Jjpsw2eiIV7nw7DUbJCOGfS
+X-Developer-Key: i=yassine.ouamer@proton.me; a=ed25519;
+ pk=gkJ91ZESe2vybH06g6rhwkRKLj/Uh2p1mvCXczI4azU=
+X-Endpoint-Received: by B4 Relay for yassine.ouamer@proton.me/20261202 with auth_id=1727
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-The Dell Inspiron 16 7640 2-in-1 (SSID 1028:0c96) drives its woofers
-from pin 0x17 through two TAS2781 amps. ALC295_FIXUP_DELL_TAS2781_I2C
-chains to ALC289_FIXUP_DUAL_SPK, which ties pin 0x17 to DAC 0x02, and
-the woofers stay silent.
+Two bugs in how dispatch_hid_bpf_device_event() uses device_data, both
+from 658ee5a64fcf ("HID: bpf: allocate data memory for device_event BPF
+programs"), each fixed with a selftest that fails without it:
 
-Keep the TAS2781 binding but chain to
-ALC295_FIXUP_DELL_INSPIRON_TOP_SPEAKERS, which puts pin 0x17 on DAC 0x03
-as on the earlier Inspiron 16 Plus 7620/7630. All four speakers then
-play. Also replace the "Dell Polaris 2in1" codename with the model name.
+- a device whose own report descriptor is refused gets a 0-byte buffer
+  (ZERO_SIZE_PTR) when a struct_ops with both a report descriptor fixup
+  and a hid_device_event hook is attached, kept after the fixup's
+  reprobe, so its first input report oopses (patches 1-2). Found with
+  the Apple Siri Remote (4th generation) over Bluetooth LE.
 
-Fixes: ec8f26092e52 ("ALSA: hda/realtek: Add ALC295 Dell TAS2781 I2C fixup")
-Cc: stable@vger.kernel.org
-Signed-off-by: GitMcSwig <GitMcSwig@gmail.com>
+- a report longer than the device's report descriptor declares is
+  copied whole into a buffer sized from the descriptor: a slab
+  out-of-bounds write with the device's data (patches 3-4).
+
+Tested in a virtme-ng VM (QEMU, x86_64) on hid/for-next 47d0d5ce3cfc,
+with the HID selftests' config and KASAN: tools/testing/selftests/hid/
+hid_bpf passes 52/52 (2 skips, as before) with /sys/fs/bpf mounted;
+without the fixes, the new tests oops and trigger the KASAN report
+quoted in patch 3. Not tested: the hid-tools test suite, and the
+patched kernel with the real device (its HID-BPF program avoids the
+first bug by attaching the report descriptor fixup before its other
+hooks).
+
+The analysis, the patches and their commit messages were written with
+an AI coding assistant (Claude, by Anthropic).
+
+Signed-off-by: Yassine Ouamer <yassine.ouamer@proton.me>
 ---
-Tested on the 7640 2-in-1 with 7.3.4 and 7.3.6: all four speakers,
-volume, mute and headphone auto-mute work. 1028:0c94 ("Dell Polaris 3
-metal") uses the same fixup and may need this too, but I have no way to
-test it.
+Changes in v2:
+- Patch 3: also cut the size given back to the HID core, not only the
+  one given to the programs: a program setting ctx->size to 0 kept the
+  device's size, and the HID core read past device_data in
+  hid_dump_report() and the driver's raw_event(). Reported by Sashiko
+  in its review of v1.
+- Patch 4: test a program setting ctx->size to 0 too, and fix the
+  commit message: without patch 3, hidraw gets nothing, not the whole
+  report.
+- Link to v1: https://patch.msgid.link/20261202-hid-bpf-event-buffer-v1-0-53e3b6ce8336@proton.me
 
-With this routing the generic parser exposes the woofers as "Front"
-(volume) / "Speaker" (switch) and the main speakers as "Bass Speaker".
-Master drives both, so it works as is, but I can rework it with a
-dedicated fixup if you'd prefer clearer names.
----
- sound/hda/codecs/realtek/alc269.c | 9 ++++++++-
- 1 file changed, 8 insertions(+), 1 deletion(-)
-
-diff --git a/sound/hda/codecs/realtek/alc269.c b/sound/hda/codecs/realtek/alc269.c
-index a4b433387..f2d6fdd64 100644
---- a/sound/hda/codecs/realtek/alc269.c
-+++ b/sound/hda/codecs/realtek/alc269.c
-@@ -4594,6 +4594,7 @@ enum {
- 	ALC287_FIXUP_ASUS_ALLY_X_SPEAKER,
- 	ALC287_FIXUP_ASUS_ALLY_X_I2C,
- 	ALC295_FIXUP_DELL_TAS2781_I2C,
-+	ALC295_FIXUP_DELL_TAS2781_I2C_TOP_SPK,
- 	ALC245_FIXUP_TAS2781_SPI_2,
- 	ALC287_FIXUP_TXNW2781_I2C,
- 	ALC287_FIXUP_TXNW2781_I2C_ASUS,
-@@ -6312,6 +6313,12 @@ static const struct hda_fixup alc269_fixups[] = {
- 		.chained = true,
- 		.chain_id = ALC289_FIXUP_DUAL_SPK
- 	},
-+	[ALC295_FIXUP_DELL_TAS2781_I2C_TOP_SPK] = {
-+		.type = HDA_FIXUP_FUNC,
-+		.v.func = tas2781_fixup_tias_i2c,
-+		.chained = true,
-+		.chain_id = ALC295_FIXUP_DELL_INSPIRON_TOP_SPEAKERS
-+	},
- 	[ALC294_FIXUP_ASUS_GU502_PINS] = {
- 		.type = HDA_FIXUP_PINS,
- 		.v.pins = (const struct hda_pintbl[]) {
-@@ -7769,7 +7776,7 @@ static const struct hda_quirk alc269_fixup_tbl[] = {
- 	SND_PCI_QUIRK(0x1028, 0x0c4d, "Dell", ALC287_FIXUP_CS35L41_I2C_4),
- 	SND_PCI_QUIRK(0x1028, 0x0c90, "Alienware x16 R2", ALC289_FIXUP_DUAL_SPK),
- 	SND_PCI_QUIRK(0x1028, 0x0c94, "Dell Polaris 3 metal", ALC295_FIXUP_DELL_TAS2781_I2C),
--	SND_PCI_QUIRK(0x1028, 0x0c96, "Dell Polaris 2in1", ALC295_FIXUP_DELL_TAS2781_I2C),
-+	SND_PCI_QUIRK(0x1028, 0x0c96, "Dell Inspiron 16 7640 2-in-1", ALC295_FIXUP_DELL_TAS2781_I2C_TOP_SPK),
- 	SND_PCI_QUIRK(0x1028, 0x0cbd, "Dell Oasis 13 CS MTL-U", ALC289_FIXUP_DELL_CS35L41_SPI_2),
- 	SND_PCI_QUIRK(0x1028, 0x0cbe, "Dell Oasis 13 2-IN-1 MTL-U", ALC289_FIXUP_DELL_CS35L41_SPI_2),
- 	SND_PCI_QUIRK(0x1028, 0x0cbf, "Dell Oasis 13 Low Weight MTU-L", ALC289_FIXUP_DELL_CS35L41_SPI_2),
+To: Jiri Kosina <jikos@kernel.org>
+To: Benjamin Tissoires <bentiss@kernel.org>
+To: Greg Kroah-Hartman <gregkh@linuxfoundation.org>
+To: Shuah Khan <shuah@kernel.org>
+Cc: linux-input@vger.kernel.org
+Cc: bpf@vger.kernel.org
+Cc: linux-kselftest@vger.kernel.org
 
 ---
-base-commit: 9cef9067672e1bdd71b397264d03515ffed099f7
-change-id: 20261204-dell-7640-woofers-13ab412c7cb7
+Yassine Ouamer (4):
+      HID: bpf: don't allocate an empty device event buffer
+      selftests/hid: test a device event on a refused report descriptor
+      HID: bpf: don't copy a report longer than the device event buffer
+      selftests/hid: test a report longer than its descriptor declares
+
+ drivers/hid/bpf/hid_bpf_dispatch.c      |  20 ++++-
+ tools/testing/selftests/hid/hid_bpf.c   | 143 ++++++++++++++++++++++++++++++++
+ tools/testing/selftests/hid/progs/hid.c |  75 +++++++++++++++++
+ 3 files changed, 237 insertions(+), 1 deletion(-)
+---
+base-commit: 47d0d5ce3cfca63a04eabcbeef7086d06240ff97
+change-id: 20261202-hid-bpf-event-buffer-40948476084c
 
 Best regards,
--- 
-GitMcSwig <GitMcSwig@gmail.com>
+--  
+Yassine Ouamer <yassine.ouamer@proton.me>
 
