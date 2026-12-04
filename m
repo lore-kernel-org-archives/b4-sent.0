@@ -1,10 +1,10 @@
 From: He Xin <hexin@hexin.host>
-Date: Fri, 04 Dec 2026 19:13:08 +0800
-Subject: [PATCH v3 17/18] iio: accel: sca3300: support mount matrix
+Date: Fri, 04 Dec 2026 19:13:09 +0800
+Subject: [PATCH v3 18/18] iio: accel: stk8312: support mount matrix
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261204-work-v3-17-c7b74b9bc63f@hexin.host>
+Message-Id: <20261204-work-v3-18-c7b74b9bc63f@hexin.host>
 References: <20261204-work-v3-0-c7b74b9bc63f@hexin.host>
 In-Reply-To: <20261204-work-v3-0-c7b74b9bc63f@hexin.host>
 To: linux-iio@vger.kernel.org, 
@@ -20,11 +20,11 @@ Cc: Jonathan Cameron <jic23@kernel.org>,
  Andy Shevchenko <andy@kernel.org>, linux@analog.com, 
  He Xin <hexin@hexin.host>
 X-Mailer: b4 0.14.3
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1796382823; l=2468;
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1796382823; l=2263;
  i=hexin@hexin.host; s=20261130; h=from:subject:message-id;
- bh=QXL/baRy899oym5X7RLZ7E3120ry8lQ8UwdACRWIkgc=;
- b=h56Bz202FVDesPQdor2DsdTYoUOBu6kz1KceM66VKZtkAAsfzfVtSJ87MucZSFw06IVYY79m9
- j4gplADM3+rCL8TakySwXJJYXeEUjDRxLK9EXKSeR5aLWlO6VA2nVO1
+ bh=lh+DjJF4X5ke7PvGQJFsFBxV81nx8ei1NbqdFe9gJ3g=;
+ b=Id3HH74GWOLy69m7Jy4hdWVz7YXwB6+HE6Tq/9SKUhTtym3XiOuF/IBb9PprF/Pe5F5dKsq5X
+ 9rwYww2Eg7KAv6/1i07C8RhT2dY3svkUykGLqiKvZHkOri1ha3ZzjHF
 X-Developer-Key: i=hexin@hexin.host; a=ed25519;
  pk=XShmjlZrsbSLtSY1GT4Ptl+4KQ/QVjE9VGdvbN87rFk=
 X-Endpoint-Received: by B4 Relay for hexin@hexin.host/20261130 with auth_id=1691
@@ -40,73 +40,65 @@ IIO_MOUNT_MATRIX(), as several other accelerometer drivers already do.
 
 Signed-off-by: He Xin <hexin@hexin.host>
 ---
- drivers/iio/accel/sca3300.c | 28 ++++++++++++++++++++++++++++
- 1 file changed, 28 insertions(+)
+ drivers/iio/accel/stk8312.c | 27 +++++++++++++++++++++++++++
+ 1 file changed, 27 insertions(+)
 
-diff --git a/drivers/iio/accel/sca3300.c b/drivers/iio/accel/sca3300.c
-index 67582cc341..a5eeded322 100644
---- a/drivers/iio/accel/sca3300.c
-+++ b/drivers/iio/accel/sca3300.c
-@@ -56,8 +56,18 @@ enum sca3300_scan_indexes {
- 	SCA3300_SCAN_MAX
+diff --git a/drivers/iio/accel/stk8312.c b/drivers/iio/accel/stk8312.c
+index 50840c3440..f44198b53b 100644
+--- a/drivers/iio/accel/stk8312.c
++++ b/drivers/iio/accel/stk8312.c
+@@ -78,8 +78,18 @@ static const struct {
+ 	{12, 500000}, {6, 250000}, {3, 125000}
  };
  
 +static const struct iio_mount_matrix *
-+sca3300_get_mount_matrix(const struct iio_dev *indio_dev,
++stk8312_get_mount_matrix(const struct iio_dev *indio_dev,
 +			 const struct iio_chan_spec *chan);
 +
-+static const struct iio_chan_spec_ext_info sca3300_ext_info[] = {
-+	IIO_MOUNT_MATRIX(IIO_SHARED_BY_TYPE, sca3300_get_mount_matrix),
++static const struct iio_chan_spec_ext_info stk8312_ext_info[] = {
++	IIO_MOUNT_MATRIX(IIO_SHARED_BY_TYPE, stk8312_get_mount_matrix),
 +	{ }
 +};
 +
- #define SCA3300_ACCEL_CHANNEL(index, reg, axis) {			\
+ #define STK8312_ACCEL_CHANNEL(index, reg, axis) {			\
  	.type = IIO_ACCEL,						\
-+	.ext_info = sca3300_ext_info,					\
++	.ext_info = stk8312_ext_info,					\
  	.address = reg,							\
  	.modified = 1,							\
  	.channel2 = IIO_MOD_##axis,					\
-@@ -184,15 +194,26 @@ struct sca3300_chip_info {
-  * @chip: Sensor chip specific information
-  * @txbuf: Transmit buffer
-  * @rxbuf: Receive buffer
-+ * @orientation: mount matrix describing the sensor mounting orientation
-  */
- struct sca3300_data {
- 	struct spi_device *spi;
- 	struct mutex lock;
- 	const struct sca3300_chip_info *chip;
+@@ -115,8 +125,18 @@ struct stk8312_data {
+ 		s8 chans[3];
+ 		aligned_s64 timestamp;
+ 	} scan;
 +	struct iio_mount_matrix orientation;
- 	u8 txbuf[4] __aligned(IIO_DMA_MINALIGN);
- 	u8 rxbuf[4];
  };
  
 +static const struct iio_mount_matrix *
-+sca3300_get_mount_matrix(const struct iio_dev *indio_dev,
++stk8312_get_mount_matrix(const struct iio_dev *indio_dev,
 +			 const struct iio_chan_spec *chan)
 +{
-+	struct sca3300_data *sca_data = iio_priv(indio_dev);
++	struct stk8312_data *data = iio_priv(indio_dev);
 +
-+	return &sca_data->orientation;
++	return &data->orientation;
 +}
 +
- static const struct sca3300_chip_info sca3300_chip_tbl[] = {
- 	{
- 		.name = "sca3300",
-@@ -619,6 +640,13 @@ static int sca3300_probe(struct spi_device *spi)
+ static IIO_CONST_ATTR(in_accel_scale_available, STK8312_SCALE_AVAIL);
+ 
+ static IIO_CONST_ATTR_SAMP_FREQ_AVAIL("3.125 6.25 12.5 25 50 100 200 400");
+@@ -516,6 +536,13 @@ static int stk8312_probe(struct i2c_client *client)
  		return -ENOMEM;
  
- 	sca_data = iio_priv(indio_dev);
+ 	data = iio_priv(indio_dev);
 +
-+	if (!iio_read_acpi_mount_matrix(&spi->dev, &sca_data->orientation, "ROTM")) {
-+		ret = iio_read_mount_matrix(&spi->dev, &sca_data->orientation);
++	if (!iio_read_acpi_mount_matrix(&client->dev, &data->orientation, "ROTM")) {
++		ret = iio_read_mount_matrix(&client->dev, &data->orientation);
 +		if (ret)
 +			return ret;
 +	}
 +
- 	mutex_init(&sca_data->lock);
- 	sca_data->spi = spi;
- 
+ 	data->client = client;
+ 	i2c_set_clientdata(client, indio_dev);
+ 	mutex_init(&data->lock);
 
 -- 
 2.53.0
