@@ -1,10 +1,10 @@
 From: Ayubjon Qosimov <ayubjon@amazon.de>
-Date: Fri, 04 Dec 2026 15:29:32 +0000
-Subject: [PATCH 4/5] riscv: use reserve_memblock_reserved_resources()
+Date: Fri, 04 Dec 2026 15:29:33 +0000
+Subject: [PATCH 5/5] LoongArch: Use reserve_memblock_reserved_resources()
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261204-b4-iomem-ev5-v1-4-ccf26a176cf6@amazon.de>
+Message-Id: <20261204-b4-iomem-ev5-v1-5-ccf26a176cf6@amazon.de>
 References: <20261204-b4-iomem-ev5-v1-0-ccf26a176cf6@amazon.de>
 In-Reply-To: <20261204-b4-iomem-ev5-v1-0-ccf26a176cf6@amazon.de>
 To: Andrew Morton <akpm@linux-foundation.org>
@@ -16,11 +16,11 @@ Cc: Mike Rapoport <rppt@kernel.org>, linux-mm@kvack.org,
  nh-open-source@amazon.com, linux-kernel@vger.kernel.org, 
  Ayubjon Qosimov <ayubjon@amazon.de>
 X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1796398168; l=1709;
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1796398168; l=1578;
  i=ayubjon@amazon.de; s=20261204; h=from:subject:message-id;
- bh=55aukWoODBQBeCpZx4vQTHN+qmB/SUlt7ISL7aP+6wU=;
- b=/K6gMTVW5mHm/KFQswJKK28eQnRKgw/e39lNZpHGRpuN/6+Zn7LrPt0sm1BeMy6BCOBjQm6Gx
- QJuDmwuRIDlAfVQ7FKU8ebBeiHAIGOMSA7vQQN8R17jKkbjqAznTkw6
+ bh=YcQFsL/rC/aWy4VcyYmEK3672r/kppKcX2XYFpogiHU=;
+ b=PLGgoQZPnxpIZhf53VsVBCDcxXYHfU34QYXG2FrziDTzesYfhJZFm8U/YtJV4mxGhvB6YRC20
+ PRxE1nHKxuICVoQYqpWHjweAx5Q1IHiBVvd35+SLtxNY+RFmVf2U8xi
 X-Developer-Key: i=ayubjon@amazon.de; a=ed25519;
  pk=KnzbUPrer2U+2wk5baVXtcZeIH2YKoyiwWDGMJt0X8Q=
 X-Endpoint-Received: by B4 Relay for ayubjon@amazon.de/20261204 with auth_id=1744
@@ -28,30 +28,26 @@ List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
 reserve_memblock_reserved_regions() is a copy of what
 reserve_memblock_reserved_resources() now does, with "Reserved" as the
-name of the children. Use the helper instead. riscv does not support
+name of the children. Use the helper instead. LoongArch does not support
 Kexec HandOver, so this only removes a duplicate loop: /proc/iomem is
 unchanged.
 
-riscv selects ARCH_KEEP_MEMBLOCK only with ACPI or KEXEC. Without it,
-this initcall already ran after memblock_discard(); that does not change
-here.
-
 Signed-off-by: Ayubjon Qosimov <ayubjon@amazon.de>
 ---
- arch/riscv/kernel/setup.c | 24 ++----------------------
+ arch/loongarch/kernel/setup.c | 24 ++----------------------
  1 file changed, 2 insertions(+), 22 deletions(-)
 
-diff --git a/arch/riscv/kernel/setup.c b/arch/riscv/kernel/setup.c
-index d79f99b86033..10e585759864 100644
---- a/arch/riscv/kernel/setup.c
-+++ b/arch/riscv/kernel/setup.c
-@@ -226,28 +226,8 @@ static void __init init_resources(void)
+diff --git a/arch/loongarch/kernel/setup.c b/arch/loongarch/kernel/setup.c
+index 6fa4a22a58fd..6e80384dfb0b 100644
+--- a/arch/loongarch/kernel/setup.c
++++ b/arch/loongarch/kernel/setup.c
+@@ -542,28 +542,8 @@ arch_initcall(arch_reserve_pio_range);
  
  static int __init reserve_memblock_reserved_regions(void)
  {
 -	u64 i, j;
 -
--	for (i = 0; i < num_standard_resources; i++) {
+-	for (i = 0; i < num_standard_resources; ++i) {
 -		struct resource *mem = &standard_resources[i];
 -		phys_addr_t r_start, r_end, mem_size = resource_size(mem);
 -
