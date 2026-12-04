@@ -1,73 +1,76 @@
-From: Manuel Janocha <manuel.janocha@amperfied.com>
-Date: Fri, 04 Dec 2026 13:21:43 +0000
-Subject: [PATCH net] net: ethernet: ti: am65-cpsw: check the ALE context
- allocation
+From: Manivannan Sadhasivam <manivannan.sadhasivam@oss.qualcomm.com>
+Subject: [PATCH 0/2] PCI: endpoint: Add a generic PCI Endpoint Controller
+ driver
+Date: Fri, 04 Dec 2026 19:30:46 +0530
+Message-Id: <20261204-pci-ep-generic-v1-0-30c0e44e170f@oss.qualcomm.com>
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
-Content-Transfer-Encoding: 7bit
-Message-Id: <20261204-am65-ale-context-nomem-v1-1-da25799409c5@amperfied.com>
-X-B4-Tracking: v=1; b=H4sIAGa+EmsC/yWMQQrCMBQFr1L+2g9tNFG8inSRpK8aMT+SRCmU3
- t2oyxmYWakgBxQ6dytlvEMJSRoMu478zcoVHKbGpHplBtUf2Eaj2T7APknFUllSROQZ+uSOTk/
- G7qnFz4w5LL/xhQSVxr8sL3eHr98lbdsHnMZbGn8AAAA=
-X-Change-ID: 20261204-am65-ale-context-nomem-fe58b7b5d6a3
-To: Siddharth Vadapalli <s-vadapalli@ti.com>, 
- Roger Quadros <rogerq@kernel.org>, Andrew Lunn <andrew+netdev@lunn.ch>, 
- "David S. Miller" <davem@davemloft.net>, Eric Dumazet <edumazet@kernel.org>, 
- Jakub Kicinski <kuba@kernel.org>, Paolo Abeni <pabeni@redhat.com>, 
- Vignesh Raghavendra <vigneshr@ti.com>
-Cc: linux-omap@vger.kernel.org, netdev@vger.kernel.org, 
- Manuel Janocha <manuel.janocha@amperfied.com>
-X-Mailer: b4 0.15.2
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1796390505; l=1544;
- i=manuel.janocha@amperfied.com; s=20261127; h=from:subject:message-id;
- bh=FnWAFH3D8QfYyFHfkLT5FiBmHObmaUCcsBSm4TrN40U=;
- b=K/B82jpqRARP1FLmMIDxb3ljiOUrdODkzQauKQjgcn9whPyNNalfElnp/vKIoQ3LuajvzWcbO
- kHJXkpbkydJAiZ/RSGMZP6rza7hAIoWVMPWy3l2Qt77DDpFIBHyl5Y4
-X-Developer-Key: i=manuel.janocha@amperfied.com; a=ed25519;
- pk=DEqXiAa78UfHuuvMWJsylc0F41gl8N+i7WtqrDb4xCQ=
-X-Endpoint-Received: by B4 Relay for manuel.janocha@amperfied.com/20261127 with auth_id=1666
+Content-Transfer-Encoding: 8bit
+X-B4-Tracking: v=1; b=H4sIAAAAAAAC/yXMTQ5AMBBA4avIrE1Cib+riAVjylhU0yIScXfF8
+ lu8d4FnJ+yhiS5wfIiX1QSkcQQ092ZilDEYVKKKVCUZWhJkixObEBJmlOu8Lmtd9RWEyDrWcn7
+ Dtvvt92Fh2t4L3PcD45vsYXIAAAA=
+X-Change-ID: 20261203-pci-ep-generic-3c4f4979f8a8
+To: Lorenzo Pieralisi <lpieralisi@kernel.org>, 
+ =?utf-8?q?Krzysztof_Wilczy=C5=84ski?= <kwilczynski@kernel.org>, 
+ Manivannan Sadhasivam <mani@kernel.org>, Rob Herring <robh@kernel.org>, 
+ Bjorn Helgaas <bhelgaas@google.com>, 
+ Krzysztof Kozlowski <krzk+dt@kernel.org>, 
+ Conor Dooley <conor+dt@kernel.org>
+Cc: linux-pci@vger.kernel.org, devicetree@vger.kernel.org, 
+ linux-kernel@vger.kernel.org, 
+ Manivannan Sadhasivam <manivannan.sadhasivam@oss.qualcomm.com>
+X-Mailer: b4 0.16.0
+X-Developer-Signature: v=1; a=openpgp-sha256; l=1512;
+ i=manivannan.sadhasivam@oss.qualcomm.com; h=from:subject:message-id;
+ bh=zTfK1JH7yifuCLGrPEFRoqMCJfv7X/Zh3hiV0ZjNgxc=;
+ b=owEBbQGS/pANAwAKAVWfEeb+kc71AcsmYgBrEsesjAM/dLnyd9RXYuqdK2tKOYlcR3ibTF7xf
+ ubrdOGJRVSJATMEAAEKAB0WIQRnpUMqgUjL2KRYJ5dVnxHm/pHO9QUCaxLHrAAKCRBVnxHm/pHO
+ 9f/2CACLpZw+3tHhdQT45S76OFChMyXsDmnQDlSbtE0xvgizB03YQGekA+Ft7u0y+DXsp+tzLIx
+ vAQd4mP3yaFP9Ziu6icLUTp8AhHbaU/A9AJzKan1wbqRw8w7IO4B0aa51/VbziN1kugWAkXn570
+ NMSr4HNcBfH3MRM7acnrdeObSQB/2E4sDZaU7W+S7bJOOEjk8M5WHD9nu9JGh6RgqUmWghatcLo
+ aN39TRxZuWPNaR2ZCQKpF/UjbVsikkhVwQCExIVCX4ySPfilWeLLckeyq/zPt6DcI8UYeGe268/
+ PyezNipod0QcJqiRYWSRoMxsTp8vqaHCkV7lMbak5KAR5SL9
+X-Developer-Key: i=manivannan.sadhasivam@oss.qualcomm.com; a=openpgp;
+ fpr=C668AEC3C3188E4C611465E7488550E901166008
+X-Endpoint-Received: by B4 Relay for manivannan.sadhasivam@oss.qualcomm.com/default with auth_id=461
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-am65_cpsw_nuss_probe() allocates the buffer for the ALE table that
-suspend saves and resume restores, but does not check the result. If
-the allocation fails, probe succeeds and the next system suspend
-writes the ALE table through a NULL pointer in cpsw_ale_dump(), and
-resume reads it back through the same pointer in cpsw_ale_restore().
+Hi,
 
-Fail the probe with -ENOMEM instead.
+This series adds a generic PCI Endpoint Controller driver for the
+firmware-initialised and emulated PCI Endpoint controllers. For a firmware
+initialised controller, all the resources such as Clocks, Regulators, PHY are
+configured by the firmware. So the controller driver just need to program the
+MMIO interface to configure the controller.
 
-Testing: compile-tested only (arm64, W=1).
+So this driver fetches 'ctrl' and 'outbound' MMIO regions from DT and configures
+them based on the Function driver.
 
-Tooling: this patch was prepared with an AI coding assistant (Claude).
+Testing
+=======
 
-Fixes: 020b232f79e9 ("net: ethernet: ti: am65-cpsw: Fix hardware switch mode on suspend/resume")
-Signed-off-by: Manuel Janocha <manuel.janocha@amperfied.com>
+This generic EP controller driver was tested with the below QEMU patchset:
+https://lore.kernel.org/qemu-devel/20261204-pcie-ep-emulation-v2-0-ce3b3a393e7f@kernel.org/
+
+Instructions to test this driver with QEMU is provided in the cover letter of
+the above mentioned QEMU patchset.
+
+Signed-off-by: Manivannan Sadhasivam <manivannan.sadhasivam@oss.qualcomm.com>
 ---
- drivers/net/ethernet/ti/am65-cpsw-nuss.c | 5 +++++
- 1 file changed, 5 insertions(+)
+Manivannan Sadhasivam (2):
+      dt-bindings: PCI: Add generic PCI Endpoint Controller
+      PCI: endpoint: Add generic PCI Endpoint Controller driver
 
-diff --git a/drivers/net/ethernet/ti/am65-cpsw-nuss.c b/drivers/net/ethernet/ti/am65-cpsw-nuss.c
-index 0ad614582244..08fa397b10ab 100644
---- a/drivers/net/ethernet/ti/am65-cpsw-nuss.c
-+++ b/drivers/net/ethernet/ti/am65-cpsw-nuss.c
-@@ -3639,6 +3639,11 @@ static int am65_cpsw_nuss_probe(struct platform_device *pdev)
- 	common->ale_context = devm_kzalloc(dev,
- 					   ale_entries * ALE_ENTRY_WORDS * sizeof(u32),
- 					   GFP_KERNEL);
-+	if (!common->ale_context) {
-+		ret = -ENOMEM;
-+		goto err_of_clear;
-+	}
-+
- 	ret = am65_cpsw_init_cpts(common);
- 	if (ret)
- 		goto err_of_clear;
-
+ .../devicetree/bindings/pci/pci-ep-generic.yaml    |  48 +++
+ drivers/pci/controller/Kconfig                     |  12 +
+ drivers/pci/controller/Makefile                    |   1 +
+ drivers/pci/controller/pci-ep-generic.c            | 387 +++++++++++++++++++++
+ 4 files changed, 448 insertions(+)
 ---
-base-commit: 3c8881ee98069d3c8a1a0ad1fd6efd726e466297
-change-id: 20261204-am65-ale-context-nomem-fe58b7b5d6a3
+base-commit: 6628e7d4c6b25c8d18f1345e3a20d21829aae7e4
+change-id: 20261203-pci-ep-generic-3c4f4979f8a8
 
 Best regards,
 --  
-Manuel Janocha <manuel.janocha@amperfied.com>
+மணிவண்ணன் சதாசிவம்
 
