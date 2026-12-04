@@ -1,11 +1,11 @@
 From: Peter LaDow <pladow@gmail.com>
-Date: Thu, 03 Dec 2026 16:34:47 -0800
-Subject: [PATCH v4 1/3] dt-bindings: leds: ti,lp5860: Document I2C
- interface
+Date: Thu, 03 Dec 2026 16:34:48 -0800
+Subject: [PATCH v4 2/3] leds: rgb: lp5860: Consolidate common probe setup
+ in lp5860_device_init()
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261203-add-i2c-support-for-lp5860-v4-1-dd84962336b1@gmail.com>
+Message-Id: <20261203-add-i2c-support-for-lp5860-v4-2-dd84962336b1@gmail.com>
 References: <20261203-add-i2c-support-for-lp5860-v4-0-dd84962336b1@gmail.com>
 In-Reply-To: <20261203-add-i2c-support-for-lp5860-v4-0-dd84962336b1@gmail.com>
 To: Lee Jones <lee@kernel.org>, Pavel Machek <pavel@kernel.org>, 
@@ -16,87 +16,156 @@ To: Lee Jones <lee@kernel.org>, Pavel Machek <pavel@kernel.org>,
 Cc: Peter LaDow <pladow@gmail.com>, linux-leds@vger.kernel.org, 
  devicetree@vger.kernel.org, linux-kernel@vger.kernel.org
 X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1796344498; l=2354;
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1796344498; l=4422;
  i=pladow@gmail.com; s=20261120; h=from:subject:message-id;
- bh=fVLEUdVNFEC2aZv9Ut7BOIFpb15zDg3FI5ozaL788eQ=;
- b=sIcv/dgsnv74SBVvHb/ao+Celx+u4RlIZAMbhgvG5GON9SeUiLYK969XeaZ9EpaOgbOhygnDa
- PsoFDSJ7N4QBvG9O5mew1ll4SR6p0XfGiqGMI0EAzy0sqX8KkKZcvyM
+ bh=+HukWpVFLyoFLM9KxPZr2+rJ7CcNNUt3WsncrTBlAxQ=;
+ b=YeriOESOvv/FoXpP2Ws3tPtyTaLp1k5Q/1jCOseMz6B6GRrQYhUVo5R5DYVGBI3/h+SQkwJzL
+ 7JXkTTEN4zyBMgTx4v8meTq9PYs4CLwz4zZIoGSxq0uqwH1m2IkQXC1
 X-Developer-Key: i=pladow@gmail.com; a=ed25519;
  pk=GEdL9uXOAV0PnykeFpXX87oqKs0/Ac0qAUc4Oow7WN4=
 X-Endpoint-Received: by B4 Relay for pladow@gmail.com/20261120 with auth_id=1585
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-Document the I2C 7-bit page-zero base address convention (0x40, 0x44,
-0x48, or 0x4c) and add an I2C example node to the TI LP5860 binding.
+Pass the initialized struct regmap pointer into lp5860_device_init() and
+move child-node validation, struct lp5860 allocation, mutex setup, and
+driver data assignment into the core initialization helper.
+
+This avoids duplicating common probe boilerplate across bus front-ends in
+preparation for adding I2C interface support.
+
+Tested on ZynqMP (ZU3) via the I2C bus front-end; SPI changes were
+compile-tested only.
 
 Signed-off-by: Peter LaDow <pladow@gmail.com>
 ---
- .../devicetree/bindings/leds/leds-lp5860.yaml      | 45 ++++++++++++++++++++++
- 1 file changed, 45 insertions(+)
+ drivers/leds/rgb/leds-lp5860-core.c | 26 +++++++++++++++++++++++--
+ drivers/leds/rgb/leds-lp5860-spi.c  | 39 ++++++++-----------------------------
+ drivers/leds/rgb/leds-lp5860.h      |  2 +-
+ 3 files changed, 33 insertions(+), 34 deletions(-)
 
-diff --git a/Documentation/devicetree/bindings/leds/leds-lp5860.yaml b/Documentation/devicetree/bindings/leds/leds-lp5860.yaml
-index 710fec3738ed..8a204c4717af 100644
---- a/Documentation/devicetree/bindings/leds/leds-lp5860.yaml
-+++ b/Documentation/devicetree/bindings/leds/leds-lp5860.yaml
-@@ -26,6 +26,11 @@ properties:
+diff --git a/drivers/leds/rgb/leds-lp5860-core.c b/drivers/leds/rgb/leds-lp5860-core.c
+index e21d5f2302be..84eb4635dafb 100644
+--- a/drivers/leds/rgb/leds-lp5860-core.c
++++ b/drivers/leds/rgb/leds-lp5860-core.c
+@@ -9,6 +9,7 @@
+ #include <linux/module.h>
+ #include <linux/mutex.h>
+ #include <linux/of_platform.h>
++#include <linux/overflow.h>
+ #include <linux/property.h>
+ #include <linux/regmap.h>
  
-   reg:
-     maxItems: 1
-+    description: |
-+      For SPI, the chip select number.
-+      For I2C, the 7-bit page-zero base address (0x40, 0x44, 0x48, or 0x4c)
-+      selected by ADDR1 and ADDR0. The device consumes four consecutive 7-bit
-+      addresses (base through base + 3) to access its 10-bit register space.
+@@ -188,11 +189,32 @@ static int lp5860_init_dt(struct lp5860 *lp)
+ 	return 0;
+ }
  
-   '#address-cells':
-     const: 1
-@@ -89,6 +94,46 @@ examples:
-         led-controller@0 {
-             compatible = "ti,lp5860";
-             reg = <0x0>;
-+            spi-max-frequency = <12000000>;
-+            enable-gpios = <&gpio1 1 GPIO_ACTIVE_HIGH>;
-+            #address-cells = <1>;
-+            #size-cells = <0>;
+-int lp5860_device_init(struct device *dev)
++int lp5860_device_init(struct device *dev, struct regmap *regmap)
+ {
+-	struct lp5860 *lp = dev_get_drvdata(dev);
++	struct lp5860 *lp;
++	unsigned int multi_leds;
+ 	int ret;
+ 
++	multi_leds = device_get_child_node_count(dev);
++	if (!multi_leds)
++		return dev_err_probe(dev, -ENODEV, "LEDs are not defined in Device Tree!\n");
 +
-+            multi-led@0 {
-+                #address-cells = <1>;
-+                #size-cells = <0>;
-+                reg = <0x0>;
-+                color = <LED_COLOR_ID_RGB>;
++	if (multi_leds > LP5860_MAX_LED)
++		return dev_err_probe(dev, -EINVAL, "Too many LEDs specified.\n");
 +
-+                led@0 {
-+                    reg = <0x0>;
-+                    color = <LED_COLOR_ID_RED>;
-+                };
++	lp = devm_kzalloc(dev, struct_size(lp, leds, multi_leds), GFP_KERNEL);
++	if (!lp)
++		return -ENOMEM;
 +
-+                led@1 {
-+                    reg = <0x1>;
-+                    color = <LED_COLOR_ID_GREEN>;
-+                };
++	lp->dev = dev;
++	lp->regmap = regmap;
 +
-+                led@2 {
-+                    reg = <0x2>;
-+                    color = <LED_COLOR_ID_BLUE>;
-+                };
-+            };
-+        };
-+    };
++	ret = devm_mutex_init(dev, &lp->lock);
++	if (ret)
++		return ret;
 +
-+  - |
-+    #include <dt-bindings/gpio/gpio.h>
-+    #include <dt-bindings/leds/common.h>
++	dev_set_drvdata(dev, lp);
 +
-+    i2c {
-+        #address-cells = <1>;
-+        #size-cells = <0>;
-+
-+        led-controller@40 {
-+            compatible = "ti,lp5860";
-+            reg = <0x40>;
-             enable-gpios = <&gpio1 1 GPIO_ACTIVE_HIGH>;
-             #address-cells = <1>;
-             #size-cells = <0>;
+ 	ret = lp5860_chip_enable(lp, LP5860_CHIP_ENABLE);
+ 	if (ret)
+ 		return ret;
+diff --git a/drivers/leds/rgb/leds-lp5860-spi.c b/drivers/leds/rgb/leds-lp5860-spi.c
+index 6bf6a625c28a..94b645556c32 100644
+--- a/drivers/leds/rgb/leds-lp5860-spi.c
++++ b/drivers/leds/rgb/leds-lp5860-spi.c
+@@ -7,9 +7,7 @@
+ 
+ #include <linux/init.h>
+ #include <linux/module.h>
+-#include <linux/mutex.h>
+ #include <linux/of.h>
+-#include <linux/platform_device.h>
+ #include <linux/regmap.h>
+ #include <linux/spi/spi.h>
+ 
+@@ -36,40 +34,19 @@ static const struct regmap_config lp5860_regmap_config = {
+ static int lp5860_probe(struct spi_device *spi)
+ {
+ 	struct device *dev = &spi->dev;
+-	struct lp5860 *lp5860;
+-	unsigned int multi_leds;
++	struct regmap *regmap;
+ 	int ret;
+ 
+-	multi_leds = device_get_child_node_count(dev);
+-	if (!multi_leds) {
+-		dev_err(dev, "LEDs are not defined in Device Tree!");
+-		return -ENODEV;
+-	}
+-
+-	if (multi_leds > LP5860_MAX_LED) {
+-		dev_err(dev, "Too many LEDs specified.\n");
+-		return -EINVAL;
+-	}
+-
+-	lp5860 = devm_kzalloc(dev, struct_size(lp5860, leds, multi_leds),
+-			      GFP_KERNEL);
+-	if (!lp5860)
+-		return -ENOMEM;
+-
+-	lp5860->regmap = devm_regmap_init_spi(spi, &lp5860_regmap_config);
+-	if (IS_ERR(lp5860->regmap))
+-		return dev_err_probe(&spi->dev, PTR_ERR(lp5860->regmap),
+-				     "Failed to initialise Regmap.\n");
+-
+-	lp5860->dev = dev;
+-
+-	ret = devm_mutex_init(dev, &lp5860->lock);
++	ret = spi_setup(spi);
+ 	if (ret)
+-		return ret;
++		return dev_err_probe(dev, ret, "Failed to setup SPI.\n");
+ 
+-	spi_set_drvdata(spi, lp5860);
++	regmap = devm_regmap_init_spi(spi, &lp5860_regmap_config);
++	if (IS_ERR(regmap))
++		return dev_err_probe(dev, PTR_ERR(regmap),
++				     "Failed to initialize regmap.\n");
+ 
+-	return lp5860_device_init(dev);
++	return lp5860_device_init(dev, regmap);
+ }
+ 
+ static void lp5860_remove(struct spi_device *spi)
+diff --git a/drivers/leds/rgb/leds-lp5860.h b/drivers/leds/rgb/leds-lp5860.h
+index 940be0c6e8da..85f6a4d0f167 100644
+--- a/drivers/leds/rgb/leds-lp5860.h
++++ b/drivers/leds/rgb/leds-lp5860.h
+@@ -262,7 +262,7 @@ struct lp5860 {
+ 	DECLARE_FLEX_ARRAY(struct lp5860_led, leds);
+ };
+ 
+-int lp5860_device_init(struct device *dev);
++int lp5860_device_init(struct device *dev, struct regmap *regmap);
+ void lp5860_device_remove(struct device *dev);
+ 
+ #endif /* _DRIVERS_LEDS_RGB_LP5860_H */
 
 -- 
 2.43.0
