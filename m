@@ -1,188 +1,221 @@
-From: Jim Cromie <jim.cromie@gmail.com>
-Date: Fri, 04 Dec 2026 11:27:56 -0700
-Subject: [PATCH v3 5/5] dyndbg: Batch classmap param bit-changes into
- multi-query
+From: Ernest Borowski <ernest.borowski.git@proton.me>
+Subject: [PATCH v5 00/13] ntfs: delayed allocation accounting and stale
+ data fixes, part 1
+Date: Fri, 04 Dec 2026 19:40:31 +0100
+Message-Id: <20261204-b4-ntfs-delalloc-fixes-v5-0-1cd0267df2cd@proton.me>
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261204-jump-batch-261128-v3-5-2adda55a5d71@gmail.com>
-References: <20261204-jump-batch-261128-v3-0-2adda55a5d71@gmail.com>
-In-Reply-To: <20261204-jump-batch-261128-v3-0-2adda55a5d71@gmail.com>
-To: Thomas Gleixner <tglx@kernel.org>, Ingo Molnar <mingo@redhat.com>, 
- Borislav Petkov <bp@alien8.de>, Dave Hansen <dave.hansen@linux.intel.com>, 
- x86@kernel.org, "H. Peter Anvin" <hpa@zytor.com>, 
- Peter Zijlstra <peterz@infradead.org>, Josh Poimboeuf <jpoimboe@kernel.org>, 
- Jason Baron <jbaron@akamai.com>, Alice Ryhl <aliceryhl@google.com>, 
- Steven Rostedt <rostedt@goodmis.org>, Ard Biesheuvel <ardb@kernel.org>, 
- Andrew Morton <akpm@linux-foundation.org>
-Cc: linux-kernel@vger.kernel.org, Jim Cromie <jim.cromie@gmail.com>
-X-Mailer: b4 0.14.3
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1796408901; l=6117;
- i=jim.cromie@gmail.com; s=20260203; h=from:subject:message-id;
- bh=PkEce7I4oJX8ETJsiWLcLLeVVnUK6lzItFcDmze/6ac=;
- b=tbMJm+gsnvf7f2thmADysF+dxrdax602aAJaMmSXFwpqsQJl2tt91Yh6T9hAlmGpt4AwbMwI4
- dYDkKUPuxkfBegUswEk2h1gvZSHpUmrrEIT2/d6lRFhci+9B2v5fg7/
-X-Developer-Key: i=jim.cromie@gmail.com; a=ed25519;
- pk=C6E5ODlPQo7ZBynATXH9wg7K6HxP0pIXyf4s38Qw0XE=
-X-Endpoint-Received: by B4 Relay for jim.cromie@gmail.com/20260203 with auth_id=958
+X-B4-Tracking: v=1; b=H4sIAAAAAAAC/4XOy07EIBQG4FeZsBblVpi68j2MCy4Hi6kwAWzGT
+ PruQl3YaBqX/7l8+W+oQA5Q0OPphjIsoYQUWxjuTshOOr4CDq5lxAiTlDKGjcCx+oIdzHqek8U
+ +XKHgwejRCRgVHzhqz5cM26L9Pr985/Jh3sDWrvULowtgk3W0Ux919GGTI1xrP5hCqSl/btUW2
+ qF/WywUE0wUk544C4Lwp0tONcX7d0C9xcL2jDhkWGM8H4U9EwL2L8N3DCeHDG/MWQnHhZaeevj
+ NiB+GEXrIiMbA4Jz0ShEq9Z5Z1/ULtoeg3MQBAAA=
+X-Change-ID: 20261122-b4-ntfs-delalloc-fixes-5ba9d4e97353
+To: Namjae Jeon <linkinjeon@kernel.org>, Hyunchul Lee <hyc.lee@gmail.com>, 
+ Baolin Liu <liubaolin12138@163.com>
+Cc: Christian Brauner <brauner@kernel.org>, Christoph Hellwig <hch@lst.de>, 
+ "Darrick J. Wong" <djwong@kernel.org>, ntfs@lists.linux.dev, 
+ linux-fsdevel@vger.kernel.org, linux-xfs@vger.kernel.org, 
+ linux-kernel@vger.kernel.org, Zhan Xusheng <zhanxusheng1024@gmail.com>, 
+ stable@vger.kernel.org, Ernest Borowski <ernest.borowski.git@proton.me>, 
+ Baolin Liu <liubaolin@kylinos.cn>
+X-Mailer: b4 0.15.2
+X-Developer-Signature: v=1; a=openpgp-sha256; l=9481;
+ i=ernest.borowski.git@proton.me; s=default; h=from:subject:message-id;
+ bh=qun4vzhArUZWwYH8TmSak/7bLlZk04fTamIChKrl320=;
+ b=kA0DAAoWcwdpo3piFP8ByyZiAGsTCR+hKU68sr21wRdIT0UVywN9yGZM0M+T/AX9QBw6L1rVD
+ Yh1BAAWCgAdFiEEiP/YVExU9vKmXiqOcwdpo3piFP8FAmsTCR8ACgkQcwdpo3piFP96dgEAk818
+ 5MgAMonLTIwYUANtbzHllrSUV7fnXl6E3iUqAzMBAKrF2INaFAzJe0XdX4BiJn1Dg/dbpkKtJFj
+ wtu4xuAYE
+X-Developer-Key: i=ernest.borowski.git@proton.me; a=openpgp;
+ fpr=88FFD8544C54F6F2A65E2A8E730769A37A6214FF
+X-Endpoint-Received: by B4 Relay for ernest.borowski.git@proton.me/default with auth_id=1589
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-ddebug_apply_class_bitmap() currently invokes ddebug_exec_queries()
-once per changed bit in a classmap parameter, re-acquiring ddebug_lock,
-flushing a separate static_key_batch, and re-scanning ddebug_tables for
-every toggled class on a single sysfs write.
+ntfs did not give back its delayed allocation reservations
+(vol->dirty_clusters) on several paths.  Under a write, truncate and
+punch-hole stress test on a 128 MiB volume, the free space statfs()
+reports fell from 79 MB to zero in 80 seconds, and writes then failed
+with ENOSPC, while $Bitmap stayed correct.  The same paths let buffered
+writes into holes show old disk contents.
 
-Now that ddebug_exec_queries() holds ddebug_lock and static_key_batch
-across semicolon-separated sub-queries, formatting all toggled class
-bits into one multi-query buffer lets a classmap bitmap write coalesce
-all class updates into a single batched submission:
+What each patch does:
 
-1. Return early when the new and old bitmaps match or ddebug_tables is
-   empty. Built-in module parameters invoke param_set_dyndbg_classes()
-   from parse_args() before SLUB is initialized and before
-   dynamic_debug_init() populates ddebug_tables; returning 0 preserves
-   the existing empty-table no-op while avoiding pre-SLUB kmalloc().
+   1  iomap: pass each run of clean blocks to ->punch() in one call, so
+      ntfs can release a cluster smaller than a folio
+   2  iomap: add iomap_dirty_folio_range(), used by patch 10
+   3  release the reservations that truncate cuts off
+   4  do not consume reservations when fallocate(), direct I/O or
+      page_mkwrite() fill a hole
+   5  keep the reservations when a cluster allocation fails
+   6  release the reservations of an evicted inode or removed stream
+   7  do not turn a delalloc run into real clusters when it is split
+   8  punch out the clusters a failed buffered write did not use
+   9  keep zeroing a new cluster's edges when writeback allocates it
+  10  zero the rest of a new cluster after a short copy
+  11  read, do not zero, blocks whose cluster a write fault or
+      writeback allocated during the copy
+  12  zero a write fault's new cluster before the runlist shows it
+  13  at writeback, allocate only the clusters of dirty folios
 
-2. Allocate a PAGE_SIZE query buffer and format each toggled class bit
-   as a semicolon-separated class query, trimming the trailing
-   semicolon before passing the buffer to ddebug_exec_queries().
+For XFS and ext4, patch 1 only means fewer ->punch() calls, and patch 2
+changes nothing.  All patches are Cc stable.
 
-3. Bail out on negative returns from ddebug_apply_class_bitmap() in
-   param_set_dyndbg_classnames() and param_set_dyndbg_classes() without
-   updating *dcp->bits or *dcp->lvl, so allocation or query failures do
-   not desynchronize cached state and turn retries into no-ops.
+Dependencies (an arrow points to the patch that needs it):
 
-NB: The PAGE_SIZE query buffer cannot reasonably overflow: even with
-32 classes toggling at once, it fits class names over ~111 characters
-each -- well past anything readable or usable -- and still returns
--ENOSPC on WARN_ON_ONCE() defensively. A forthcoming classmaps-fixes
-series will add compile time limits to ensure this.
+  3 --> 6 --> 8 --> 9 --> 10 <-- 2
+              ^     |
+              1     +--> 11
+  4 --> 5
+  12 --> 13
+  7
 
-Signed-off-by: Jim Cromie <jim.cromie@gmail.com>
+The series applies to ntfs-next of
+git://git.kernel.org/pub/scm/linux/kernel/git/linkinjeon/ntfs.git at
+94ebffe9b5d7, not to master or linux-next.  To get it:
+
+  git fetch https://github.com/xerrni/linux.git ntfs-delalloc-fixes-v5
+  git log --oneline 94ebffe9b5d7..FETCH_HEAD
+
+or, on that ntfs-next commit, "b4 shazam" with this message's
+Message-ID.
+
+Patch 10 uses ntfs_zero_range_unkillable() from Zhan Xusheng's short
+write fix [1], which is in ntfs-next.  Part 2 follows with three
+patches: st_blocks of delalloc data and of named streams, and stale data
+from direct I/O into holes.
+
+Each bug has a reproducer that fails before its fix and passes after
+it: QEMU, a kernel with KASAN, lockdep and UBSAN, clusters from 512 B to
+64 KiB, ntfsck -n after every case, Ubuntu 26.04 and Arch Linux.  With
+this series all of them pass except the st_blocks check of
+delalloc_alloc_failure and the direct I/O case of hole_fill_stale, which
+part 2 fixes.  Every test that passed before still passes.
+
+  tests:                    https://github.com/xerrni/linux-ntfs
+  ntfs-next:                https://github.com/xerrni/linux-ntfs/actions/runs/47382059705
+  ntfs-next + this series:  https://github.com/xerrni/linux-ntfs/actions/runs/47382064876
+
+[1] https://lore.kernel.org/all/20261127031053.3695758-1-zhanxusheng1024@gmail.com/
+[2] https://lore.kernel.org/all/20261203040352.1161120-2-liubaolin12138@163.com/
+[3] https://github.com/xerrni/linux-ntfs/actions/runs/47389279532 (patch 13)
+    https://github.com/xerrni/linux-ntfs/actions/runs/47389286024 ([2])
+
 ---
- lib/dynamic_debug.c | 63 +++++++++++++++++++++++++++++++++++++++--------------
- 1 file changed, 47 insertions(+), 16 deletions(-)
+Changes in v5:
+- Patch 1: also leave the clean blocks at the end of the scanned part of
+  a folio to the next punch.  v4 split a clean 1 KiB cluster at EOF into
+  two ->punch() calls, so a failed or short write next to EOF kept one
+  cluster reserved.  New reproducer: delalloc_leak_edges.
+- Patch 8: when a failed write's rollback keeps the allocation for a
+  FALLOC_FL_KEEP_SIZE preallocation, also punch out the write's delalloc
+  clusters past the new size.  New reproducer: delalloc_leak_edges.
+- Patch 10: while the rest of the cluster is still delalloc, zero it
+  instead of dirtying the cached folios as they are (Hyunchul).
+- New patches 12 and 13, moved here from part 2.  They close the stale
+  data window that patch 10 leaves when writeback or a write fault
+  allocates a cluster during a short copy.  New reproducer:
+  killed_short_write_wb.
+- Patch 13 rather than Baolin Liu's "ntfs: limit writeback allocation to
+  the dirty range" [2], which fixes the same bug: with 64 KiB clusters
+  fsync() of 384 MiB takes 110-120 ms with patch 13 and 242-260 ms with
+  [2], 3 runs each [3].
+- Dropped Baolin Liu's Reviewed-by from patches 1, 8 and 10, whose code
+  changed.
+- fstests on XFS and ext4 still give the same results with and without
+  patches 1 and 2:
+    https://github.com/xerrni/linux-ntfs/actions/runs/47041482649
+    https://github.com/xerrni/linux-ntfs/actions/runs/47041496050
+- Rebased onto ntfs-next 94ebffe9b5d7.  ntfs-next was rebased after v4,
+  so v4's base is gone from it (Christoph).
+- Link to v4: https://patch.msgid.link/20261201-b4-ntfs-delalloc-fixes-v4-0-e5dd6f77016a@proton.me
 
-diff --git a/lib/dynamic_debug.c b/lib/dynamic_debug.c
-index 1659c0604b18..f4516803f6e8 100644
---- a/lib/dynamic_debug.c
-+++ b/lib/dynamic_debug.c
-@@ -610,11 +610,20 @@ static int ddebug_exec_queries(char *query, const char *modname)
- static int ddebug_apply_class_bitmap(const struct ddebug_class_param *dcp,
- 				     unsigned long *new_bits, unsigned long *old_bits)
- {
--#define QUERY_SIZE 128
--	char query[QUERY_SIZE];
- 	const struct ddebug_class_map *map = dcp->map;
--	int matches = 0;
--	int bi, ct;
-+	int bi, pos = 0, matches = 0;
-+	char *buf;
-+
-+	/*
-+	 * Short-circuit no-op writes and early-boot param parsing before
-+	 * dynamic_debug_init() populates ddebug_tables and SLUB is up.
-+	 */
-+	if (*new_bits == *old_bits || list_empty(&ddebug_tables))
-+		return 0;
-+
-+	buf = kmalloc(PAGE_SIZE, GFP_KERNEL);
-+	if (!buf)
-+		return -ENOMEM;
- 
- 	v2pr_info("apply: 0x%lx to: 0x%lx\n", *new_bits, *old_bits);
- 
-@@ -622,15 +631,21 @@ static int ddebug_apply_class_bitmap(const struct ddebug_class_param *dcp,
- 		if (test_bit(bi, new_bits) == test_bit(bi, old_bits))
- 			continue;
- 
--		snprintf(query, QUERY_SIZE, "class %s %c%s", map->class_names[bi],
--			 test_bit(bi, new_bits) ? '+' : '-', dcp->flags);
--
--		ct = ddebug_exec_queries(query, NULL);
--		matches += ct;
-+		pos += scnprintf(buf + pos, PAGE_SIZE - pos, "class %s %c%s;",
-+				 map->class_names[bi],
-+				 test_bit(bi, new_bits) ? '+' : '-', dcp->flags);
-+	}
- 
--		v2pr_info("bit_%d: %d matches on class: %s -> 0x%lx\n", bi,
--			  ct, map->class_names[bi], *new_bits);
-+	if (WARN_ON_ONCE(pos >= PAGE_SIZE - 1)) {
-+		kfree(buf);
-+		return -ENOSPC;
- 	}
-+	if (pos) {
-+		buf[pos - 1] = '\0'; /* trim trailing ';' */
-+		matches = ddebug_exec_queries(buf, NULL);
-+	}
-+
-+	kfree(buf);
- 	return matches;
- }
- 
-@@ -646,7 +661,7 @@ static int param_set_dyndbg_classnames(const char *instr, const struct kernel_pa
- 	const struct ddebug_class_map *map = dcp->map;
- 	unsigned long curr_bits, old_bits;
- 	char *cl_str, *p, *tmp;
--	int cls_id, totct = 0;
-+	int cls_id, rc, totct = 0;
- 	bool wanted;
- 
- 	cl_str = tmp = kstrdup_and_replace(instr, '\n', '\0', GFP_KERNEL);
-@@ -685,7 +700,12 @@ static int param_set_dyndbg_classnames(const char *instr, const struct kernel_pa
- 				continue;
- 			}
- 			curr_bits ^= BIT(cls_id);
--			totct += ddebug_apply_class_bitmap(dcp, &curr_bits, dcp->bits);
-+			rc = ddebug_apply_class_bitmap(dcp, &curr_bits, dcp->bits);
-+			if (rc < 0) {
-+				kfree(tmp);
-+				return rc;
-+			}
-+			totct += rc;
- 			*dcp->bits = curr_bits;
- 			v2pr_info("%s: changed bit %d:%s\n", KP_NAME(kp), cls_id,
- 				  map->class_names[cls_id]);
-@@ -695,7 +715,12 @@ static int param_set_dyndbg_classnames(const char *instr, const struct kernel_pa
- 			old_bits = CLASSMAP_BITMASK(*dcp->lvl);
- 			curr_bits = CLASSMAP_BITMASK(cls_id + (wanted ? 1 : 0 ));
- 
--			totct += ddebug_apply_class_bitmap(dcp, &curr_bits, &old_bits);
-+			rc = ddebug_apply_class_bitmap(dcp, &curr_bits, &old_bits);
-+			if (rc < 0) {
-+				kfree(tmp);
-+				return rc;
-+			}
-+			totct += rc;
- 			*dcp->lvl = (cls_id + (wanted ? 1 : 0));
- 			v2pr_info("%s: changed bit-%d: \"%s\" %lx->%lx\n", KP_NAME(kp), cls_id,
- 				  map->class_names[cls_id], old_bits, curr_bits);
-@@ -758,7 +783,10 @@ int param_set_dyndbg_classes(const char *instr, const struct kernel_param *kp)
- 			inrep &= CLASSMAP_BITMASK(map->length);
- 		}
- 		v2pr_info("bits:%lx > %s\n", inrep, KP_NAME(kp));
--		totct += ddebug_apply_class_bitmap(dcp, &inrep, dcp->bits);
-+		rc = ddebug_apply_class_bitmap(dcp, &inrep, dcp->bits);
-+		if (rc < 0)
-+			return rc;
-+		totct += rc;
- 		*dcp->bits = inrep;
- 		break;
- 	case DD_CLASS_TYPE_LEVEL_NUM:
-@@ -771,7 +799,10 @@ int param_set_dyndbg_classes(const char *instr, const struct kernel_param *kp)
- 		old_bits = CLASSMAP_BITMASK(*dcp->lvl);
- 		new_bits = CLASSMAP_BITMASK(inrep);
- 		v2pr_info("lvl:%ld bits:0x%lx > %s\n", inrep, new_bits, KP_NAME(kp));
--		totct += ddebug_apply_class_bitmap(dcp, &new_bits, &old_bits);
-+		rc = ddebug_apply_class_bitmap(dcp, &new_bits, &old_bits);
-+		if (rc < 0)
-+			return rc;
-+		totct += rc;
- 		*dcp->lvl = inrep;
- 		break;
- 	default:
+Changes in v4:
+- Patch 10: when zeroing the rest of the cluster fails, also record
+  the error with mapping_set_error(), so that fsync() reports it
+  (Baolin Liu).  New reproducer: delalloc_tail_zero_failure.
+- Patch 10: use ntfs_zero_range_unkillable() from [1] instead of a
+  second copy of it, with the lockdep check of the invalidate lock
+  that the copy had.
+- Rebased onto ntfs-next 329758f9d73b, which adds [1], with no
+  conflicts.
+- Link to v3: https://patch.msgid.link/20261130-b4-ntfs-delalloc-fixes-v3-0-874d34a6f1fe@proton.me
 
--- 
-2.56.1
+Changes in v3:
+- Patch 1: split an overlong line by storing the punch start in a local
+  variable (Christoph).
+- Patch 2: iomap_dirty_folio() now calls the same helper as
+  iomap_dirty_folio_range() instead of duplicating its code;
+  iomap_dirty_folio() still passes the mapping argument it receives,
+  since ->dirty_folio can run without the folio lock (Christoph).
+- Rebased onto ntfs-next 0d9dc4ba9089, which is based on v7.4-rc4, with
+  no conflicts.  The new base includes 6fe08320c3 ("iomap: don't punch
+  delalloc under a dirty EOF block"), which touches the same function
+  as patch 1; that commit does not affect ntfs, since ntfs's ->punch()
+  keeps every partly punched cluster.
+- The tests ran on ntfs-next 1975aab5bdb0, which differs from the new
+  base only by f11d0178f3 ("ntfs: avoid lock inversion when stream base
+  is the containing directory").
+- fstests on XFS and ext4 (buffered_iomap) with 1k and 4k blocks give
+  the same results with and without patches 1 and 2: XFS passes 156
+  (1k) and 158 (4k) tests, ext4 passes 97 (1k) and 99 (4k).  The only
+  failure is generic/223 on ext4 with both block sizes, which also
+  fails without the patches.
+- [1] now points to v12 of Zhan Xusheng's short write fix.
+- Link to v2: https://patch.msgid.link/20261124-b4-ntfs-delalloc-fixes-v2-0-f394c800ec03@proton.me
+
+Changes in v2:
+- New patch 1 (iomap): one ->punch() call per run of clean blocks, so
+  that 1 KiB and 2 KiB clusters of a dirty folio are released after a
+  failed or short write (Hyunchul).
+- New patch 2 (iomap) and patch 10 (was 7): after a short copy, dirty
+  only the rest of the cluster, so the clusters the write did not reach
+  in the same folio are still released.
+- New patch 5, moved here from part 2: keep the reservations when a
+  cluster allocation fails, instead of resetting every file's
+  reservation or leaving a delalloc run with none (Hyunchul's question
+  on v1 patch 1).
+- New patch 11: revalidate the delalloc mapping when a write fault or
+  writeback allocated its clusters during the copy, instead of zeroing
+  data written through a shared mapping (Hyunchul).
+- Patches 3-4 and 6-9 are v1 patches 1-6, unchanged.
+- Cc the iomap maintainers and lists for patches 1 and 2.
+- Link to v1: https://patch.msgid.link/20261122-b4-ntfs-delalloc-fixes-v1-0-0726f0dce403@proton.me
+
+---
+Ernest Borowski (13):
+      iomap: punch out a run of clean blocks in one call
+      iomap: add a helper to mark a range of a folio dirty
+      ntfs: release delalloc reservations cut off by truncate
+      ntfs: do not consume delalloc reservations when filling holes
+      ntfs: keep delalloc reservations when a cluster allocation fails
+      ntfs: release the delalloc reservations of an evicted inode
+      ntfs: do not shift the cluster number of a delalloc run on split
+      ntfs: punch out the delalloc reservation of a failed buffered write
+      ntfs: zero new delalloc clusters even when writeback allocates them
+      ntfs: zero the rest of a new cluster after a short buffered write
+      ntfs: revalidate a buffered write's mapping after its clusters were allocated
+      ntfs: zero a write fault's new cluster before the runlist shows it
+      ntfs: allocate delalloc clusters at writeback only for dirty folios
+
+ fs/iomap/buffered-io.c | 114 ++++++-----
+ fs/ntfs/attrib.c       | 158 +++++++++++++++-
+ fs/ntfs/attrib.h       |   5 +-
+ fs/ntfs/file.c         |  34 +++-
+ fs/ntfs/inode.c        |  15 +-
+ fs/ntfs/inode.h        |   9 +
+ fs/ntfs/iomap.c        | 502 +++++++++++++++++++++++++++++++++++++++++--------
+ fs/ntfs/iomap.h        |   1 +
+ fs/ntfs/lcnalloc.c     |   1 -
+ fs/ntfs/runlist.c      |  13 +-
+ include/linux/iomap.h  |   1 +
+ 11 files changed, 715 insertions(+), 138 deletions(-)
+---
+base-commit: 94ebffe9b5d71d008bff5ff3c202d4980a6f2a55
+change-id: 20261122-b4-ntfs-delalloc-fixes-5ba9d4e97353
+
+Best regards,
+--  
+Ernest Borowski <ernest.borowski.git@proton.me>
 
