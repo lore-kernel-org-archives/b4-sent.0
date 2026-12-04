@@ -1,77 +1,78 @@
-From: Weidong Wang <weidongw@illinois.edu>
-Date: Thu, 03 Dec 2026 18:59:15 -0600
-Subject: [PATCH] clk: vt8500: Return the error from
- vtwm_pll_determine_rate()
+From: Fabricio Akio <fabricioakio@gmail.com>
+Date: Thu, 03 Dec 2026 22:28:19 -0300
+Subject: [PATCH] slimbus: qcom-ngd-ctrl: Restore the interrupt and RX queue
+ setup on resume
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261203-kbug-l1923-v1-1-590e67d6beaa@illinois.edu>
-X-B4-Tracking: v=1; b=H4sIAGIQEmsC/yXMTQ5AMBBA4avIrDXRaervKmJBDQZBWkQi7q5Yf
- ov3LnBkmRzkwQWWDna8zB4yDMD01dyR4MYbMMJYYqTEWO+dmGSGSmSNToxWaYpKgg9WSy2f36w
- of7u9Hshs7wHu+wF9CoOObgAAAA==
-X-Change-ID: 20261203-kbug-l1923-9d57c5388231
-To: Stephen Boyd <sboyd@kernel.org>, Brian Masney <bmasney+clk@redhat.com>
-Cc: Jerome Brunet <jbrunet+clk@baylibre.com>, linux-clk@vger.kernel.org, 
- linux-kernel@vger.kernel.org, Weidong Wang <weidongw@illinois.edu>
-X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1796345954; l=1511;
- i=weidongw@illinois.edu; s=20261108; h=from:subject:message-id;
- bh=rHQQKKj/rFiG0TjBe1MTi35CeFNpZIGyFjj4am6p5Bc=;
- b=bqB/mEXT/Z8jXsELuZcFOIfCxUmGbw5jOkjos6uLNJQ2aszCegHYEJtumD9Ug/D2sk858E2LM
- /UhEQ376sn7C2FFM7biPO5QGej8Wah3fSOFZvPRXlagIZAia2zU61NI
-X-Developer-Key: i=weidongw@illinois.edu; a=ed25519;
- pk=DR2S1xPEa5sELrWPfOpvUphJQ2VHC+MDc/wJavE/ifg=
-X-Endpoint-Received: by B4 Relay for weidongw@illinois.edu/20261108 with auth_id=1449
+Message-Id: <20261203-slim-ngd-resume-irq-v1-1-05a85b6da1fd@gmail.com>
+X-B4-Tracking: v=1; b=H4sIAAAAAAAC/yXMSwqEQAxF0a1Ixh2wShFxK40DPymNaLWdqAji3
+ i11eHi8e4CSMCkU0QFCGyv/fID5RND0le8IuQ0GG9vM2DhBHXlC37UopOsUZvljYh25LK2rNDc
+ QnrOQ4/2pfsvXutYDNcudgvO8AN8UM6p3AAAA
+X-Change-ID: 20261203-slim-ngd-resume-irq-32fef64ba481
+To: Srinivas Kandagatla <srini@kernel.org>
+Cc: linux-arm-msm@vger.kernel.org, linux-sound@vger.kernel.org, 
+ Fabricio Akio <fabricioakio@gmail.com>
+X-Mailer: b4 0.15.2
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1796347699; l=2114;
+ i=fabricioakio@gmail.com; s=20260928; h=from:subject:message-id;
+ bh=7QX0Rblzm01AUo3o2MFaYAwX9qiOzV9i671LxWWpiDI=;
+ b=rvT5f3jHwtnvwpKalZXZalk/HX5HDALhCiF4duxwXP35chzwc/TFIBLgfbYsaqSgYMxTYNVbG
+ m+bJKsbh+gOCbkWmaoqM7F2pE6P3JKA1CnuKwdhpJu8YfFjpmbvtV0v
+X-Developer-Key: i=fabricioakio@gmail.com; a=ed25519;
+ pk=TlMUT8bPI/ZQzp2q24BIQTb2qSx/jdUTBlGEXIRCm54=
+X-Endpoint-Received: by B4 Relay for fabricioakio@gmail.com/20260928 with auth_id=1076
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-When a *_find_pll_bits() helper rejects the requested rate,
-vtwm_pll_determine_rate() stores the negative errno in the unsigned
-req->rate and returns 0. The clock core then treats the request as
-successful and clk_round_rate() reports a bogus rate near ULONG_MAX
-instead of an error.
+When the NGD resumes with its logical address retained, the driver only
+sets the DMA and the message queues up again. On SDM630 the NGD's
+interrupt enable and RX message queue configuration registers read zero
+at that point, so no reply is received: after the first runtime suspend,
+a message waiting for one times out.
 
-Return the error as the old round_rate() op did, and only set req->rate
-on success.
+Program both registers again when the interrupt enable register reads
+zero, as is done when the logical address is lost.
 
-Found by a static analysis tool.
-
-Fixes: ff03cca71ebd ("clk: vt8500: convert from round_rate() to determine_rate()")
-Signed-off-by: Weidong Wang <weidongw@illinois.edu>
+Signed-off-by: Fabricio Akio <fabricioakio@gmail.com>
 ---
-The fix and the changelog were drafted with AI assistance (Claude Code,
-with a second review by OpenAI Codex), then reviewed by the submitter.
+Tested on a Motorola Moto X4 (SDM630), whose board file is not in
+mainline yet, on sdm660-mainline's kernel: with the patch switched off a
+logical address query after the controller's first runtime suspend times
+out waiting for its reply, five times of five, with it each is answered.
 
-Testing:
-- Compile-tested on x86_64 (allmodconfig, W=1):
-  drivers/clk/clk-vt8500.o; no new warnings.
-- checkpatch.pl --strict: no errors or warnings.
+The vendor's driver does the same when the NGD kept its logical address
+and its interrupt enable register reads zero:
+https://github.com/LineageOS/android_kernel_motorola_msm8998/blob/ce9ea8f125c7302ae9b2fec84f23a69271e957c3/drivers/slimbus/slim-msm-ngd.c#L1351-L1385
 ---
- drivers/clk/clk-vt8500.c | 6 +++---
- 1 file changed, 3 insertions(+), 3 deletions(-)
+ drivers/slimbus/qcom-ngd-ctrl.c | 9 +++++++++
+ 1 file changed, 9 insertions(+)
 
-diff --git a/drivers/clk/clk-vt8500.c b/drivers/clk/clk-vt8500.c
-index 581ac00c31bc..4624b902f82c 100644
---- a/drivers/clk/clk-vt8500.c
-+++ b/drivers/clk/clk-vt8500.c
-@@ -637,9 +637,9 @@ static int vtwm_pll_determine_rate(struct clk_hw *hw,
- 	}
- 
- 	if (ret)
--		req->rate = ret;
--	else
--		req->rate = round_rate;
-+		return ret;
+diff --git a/drivers/slimbus/qcom-ngd-ctrl.c b/drivers/slimbus/qcom-ngd-ctrl.c
+index a29e57303046..284a9e3cc2fb 100644
+--- a/drivers/slimbus/qcom-ngd-ctrl.c
++++ b/drivers/slimbus/qcom-ngd-ctrl.c
+@@ -1292,6 +1292,15 @@ static int qcom_slim_ngd_power_up(struct qcom_slim_ngd_ctrl *ctrl)
+ 			dev_info(ctrl->dev, "Subsys restart: ADSP active framer\n");
+ 			return 0;
+ 		}
 +
-+	req->rate = round_rate;
- 
- 	return 0;
- }
++		/* The NGD can keep its logical address and lose these */
++		if (!readl_relaxed(ngd->base + NGD_INT_EN)) {
++			writel_relaxed(DEF_NGD_INT_MASK, ngd->base + NGD_INT_EN);
++			rx_msgq = readl_relaxed(ngd->base + NGD_RX_MSGQ_CFG);
++			writel_relaxed(rx_msgq | SLIM_RX_MSGQ_TIMEOUT_VAL,
++				       ngd->base + NGD_RX_MSGQ_CFG);
++		}
++
+ 		qcom_slim_ngd_setup(ctrl);
+ 		return 0;
+ 	}
 
 ---
-base-commit: 65cf6d500df204cd5bb487773b26c9221d73a247
-change-id: 20261203-kbug-l1923-9d57c5388231
+base-commit: 799dd936553182df5770dde7f38d94c8337df75a
+change-id: 20261203-slim-ngd-resume-irq-32fef64ba481
 
 Best regards,
 --  
-Weidong Wang <weidongw@illinois.edu>
+Fabricio Akio <fabricioakio@gmail.com>
 
