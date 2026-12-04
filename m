@@ -1,155 +1,73 @@
-From: Junho Cha <junho.cha@xcena.com>
-Date: Fri, 04 Dec 2026 10:53:26 +0900
-Subject: [PATCH v3] cxl/region: Fix self-deadlock when
- cxl_memdev_attach_region() fails
+From: Fabricio Akio <fabricioakio@gmail.com>
+Subject: [PATCH 0/2] SDM630: Add the SLIMbus controller
+Date: Thu, 03 Dec 2026 23:01:10 -0300
+Message-Id: <20261203-sdm630-slimbus-v1-0-deea19192b3e@gmail.com>
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261204-junhomax-fix-cxl-attach-region-deadlock-v3-1-8008f8f72d4a@xcena.com>
-X-B4-Tracking: v=1; b=H4sIABUdEmsC/42Oy24DIQxFfyViXTcBwozaVf+jysIDJpAHVEBGR
- NH8eyFRpHaX5bV9j8+NZUqeMvtc3Vii2WcfQwvybcW0w7An8KZlJjZi4JxLOFyCi2esYH0FXU+
- ApaB2kGjfqmAIzSnqI1i9wa1QdhSDYo32k6g17p++d4+cL9OBdOn4fjFhJpgSBu36qLHXgWrpK
- +dziel6t5x5RzyFxpeFZg4crBwlcqnIGPFVNQV81/HMutAs/nI/XueKxpXCGLLDVpH6x12W5Rf
- I0fb3YwEAAA==
-X-Change-ID: 20261113-junhomax-fix-cxl-attach-region-deadlock-fc0a425f7265
-To: Dave Jiang <dave.jiang@intel.com>, linux-cxl@vger.kernel.org
-Cc: Davidlohr Bueso <dave@stgolabs.net>, 
- Jonathan Cameron <jic23@kernel.org>, 
- Alison Schofield <alison.schofield@intel.com>, 
- Vishal Verma <vishal.l.verma@intel.com>, Ira Weiny <iweiny@kernel.org>, 
- Li Ming <ming.li@zohomail.com>, Ben Cheatham <benjamin.cheatham@amd.com>, 
- Alejandro Lucero <alucerop@amd.com>, Richard Cheng <icheng@nvidia.com>, 
- linux-kernel@vger.kernel.org, Sashiko <sashiko-bot@kernel.org>, 
- Junho Cha <junho.cha@xcena.com>
-X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1796349205; l=4786;
- i=junho.cha@xcena.com; s=20261113; h=from:subject:message-id;
- bh=Lxv1piipw9RLvt5glyX662zW07hcDCpEJsMqdmM/uKw=;
- b=v0O4ZmNDtb2UH08aROdqTbF7S32lVj0Sm+OrIBD/xPmCeH/6xU6dmh04Wj1sMM7Gr08QgK7AK
- i7qbsnruRg/DvgzkSYONiL6oJd0DKUPeaGBaaZJGNKp0qpAdA4tY3Z7
-X-Developer-Key: i=junho.cha@xcena.com; a=ed25519;
- pk=OkFm4PnuJSze1AVqDdvnpHO7nnDQIheH2qYwg2a6Dyc=
-X-Endpoint-Received: by B4 Relay for junho.cha@xcena.com/20261113 with auth_id=1507
+X-B4-Tracking: v=1; b=H4sIAAAAAAAC/yXMTQqDMBBA4avIrA1MIgTrVcSFSabtFH9KxogQv
+ LupXX6L9zIIRSaBrsoQaWfhdSnQdQX+PS4vUhyKwaCx2mCjJMy2QSUTzy6Jcq1/2BY1Ijko0Tf
+ Sk4972A9/S3If8tvvAud5AZd0EFZyAAAA
+X-Change-ID: 20261203-sdm630-slimbus-b8c9680100eb
+To: Srinivas Kandagatla <srini@kernel.org>, Rob Herring <robh@kernel.org>, 
+ Krzysztof Kozlowski <krzk+dt@kernel.org>, 
+ Conor Dooley <conor+dt@kernel.org>, Bjorn Andersson <andersson@kernel.org>, 
+ Konrad Dybcio <konradybcio@kernel.org>, Abel Vesa <abelvesa@kernel.org>
+Cc: Dmitry Baryshkov <lumag@kernel.org>, 
+ Martin Botka <martin.botka@somainline.org>, 
+ Alexey Minnekhanov <alexeymin@minlexx.ru>, 
+ Krzysztof Kozlowski <krzk@kernel.org>, linux-arm-msm@vger.kernel.org, 
+ linux-sound@vger.kernel.org, devicetree@vger.kernel.org, 
+ Fabricio Akio <fabricioakio@gmail.com>
+X-Mailer: b4 0.15.2
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1796349672; l=2150;
+ i=fabricioakio@gmail.com; s=20260928; h=from:subject:message-id;
+ bh=bsm9nUc6gVMFLbk/VTeaDZydFYLnj1XtIAdwkULhltQ=;
+ b=Y+2zPx4Gxo+Vxn+XVVLxiz+cVk1ATo0nk6saoLcTrhqjHGItnyeTWZUJrKNRry4N1TEs3Bc9r
+ 4LDY+OujAJEC5/7v5oT2nQ0UNxO2Ebs1fH6YwOUEX4urG23M5a2TCPs
+X-Developer-Key: i=fabricioakio@gmail.com; a=ed25519;
+ pk=TlMUT8bPI/ZQzp2q24BIQTb2qSx/jdUTBlGEXIRCm54=
+X-Endpoint-Received: by B4 Relay for fabricioakio@gmail.com/20260928 with auth_id=1076
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-A devres allocation failure during cxl_mem probe can deadlock the
-probing task. devm_add_action_or_reset() then runs
-endpoint_unregister_region(), which waits for cxl_rwsem.region for
-write while the task holds it for read. The wait is killable, but a
-fatal signal can interrupt the detach and leave the decoder attached
-to an unregistered region. Lockdep also reports an inversion: the
-cleanup takes cxlrd->regions_lock under cxl_rwsem.dpa, while
-cxl_add_to_region() takes it before both rwsems.
+The SDM630's SLIMbus NGD reports version 2.0.0. The driver handles it as
+it does the versions it knows, so the binding gains the version as a
+compatible with v2.1.0, the nearest of them, as its fallback, and
+sdm630.dtsi gains the controller and its BAM, both disabled.
 
-Register the action with devm_add_action() while holding both rwsems,
-so the region cannot be detached between validation and registration.
-If registration fails, release both rwsems before unregistering the
-region to avoid the self-deadlock and the lock order inversion. Keep
-the endpoint device lock held throughout.
+Tested on a Motorola Moto X4 (SDM630), whose board file is not in
+mainline yet, on sdm660-mainline's kernel: the controller registers, the
+board's codec gets its logical address and a stream plays. It needs
+"slimbus: qcom-ngd-ctrl: Restore the interrupt and RX queue setup on
+resume" to work past the controller's first runtime suspend:
+https://lore.kernel.org/r/20261203-slim-ngd-resume-irq-v1-1-05a85b6da1fd@gmail.com
 
-Tested with cxl_test (type2_test=1), failing the devres allocation
-through failslab with the stack filter limited to
-cxl_memdev_attach_region(). Probe returned -ENOMEM, the region was
-unregistered, and lockdep reported no inversion.
+From the vendor's kernel, the addresses and interrupts, and the
+execution environment:
+https://github.com/LineageOS/android_kernel_motorola_msm8998/blob/ce9ea8f125c7302ae9b2fec84f23a69271e957c3/arch/arm/boot/dts/qcom/sdm630.dtsi#L921-L932
+https://github.com/LineageOS/android_kernel_motorola_msm8998/blob/ce9ea8f125c7302ae9b2fec84f23a69271e957c3/drivers/slimbus/slim-msm-ngd.c#L1794
+The two pipes are the ones its driver derives from the NGD's status
+register, read on the phone:
+https://github.com/LineageOS/android_kernel_motorola_msm8998/blob/ce9ea8f125c7302ae9b2fec84f23a69271e957c3/drivers/slimbus/slim-msm.c#L886-L887
+and
+https://github.com/LineageOS/android_kernel_motorola_msm8998/blob/ce9ea8f125c7302ae9b2fec84f23a69271e957c3/drivers/slimbus/slim-msm.c#L946-L948
+The BAM's channel and execution-environment counts were read on the
+phone.
 
-Fixes: d8dcb0b74b04 ("cxl/region: Introduce devm_cxl_probe_mem()")
-Reported-by: Sashiko <sashiko-bot@kernel.org>
-Link: https://lore.kernel.org/all/20260805080537.7489E1F000E9@smtp.kernel.org/
-Signed-off-by: Junho Cha <junho.cha@xcena.com>
+Signed-off-by: Fabricio Akio <fabricioakio@gmail.com>
 ---
-Dave pointed at this reset path while reviewing the Type2 multipf
-series [1]. This is a standalone fix for the existing code that keeps
-the region teardown when registering the action fails.
+Fabricio Akio (2):
+      dt-bindings: slimbus: qcom,slim-ngd: Add the SDM630's controller
+      arm64: dts: qcom: sdm630: Add the SLIMbus controller
 
-[1] https://lore.kernel.org/linux-cxl/6bc33514-8bfb-44d6-8fde-28f45dff5eb9@intel.com/
+ .../devicetree/bindings/slimbus/qcom,slim-ngd.yaml | 10 ++++++---
+ arch/arm64/boot/dts/qcom/sdm630.dtsi               | 26 ++++++++++++++++++++++
+ 2 files changed, 33 insertions(+), 3 deletions(-)
 ---
-Changes in v3:
-- Rewrite the commit log as a short summary (Alison).
-- Rename the out-parameter to region_out and the caller's variable to
-  cxlr, and drop the comment before the call (Alison).
-- Link to v2: https://patch.msgid.link/20261119-junhomax-fix-cxl-attach-region-deadlock-v2-1-32ddef645e52@xcena.com
-
-Changes in v2:
-- Register the action under both rwsems as before and only run the
-  unwind after dropping them. v1 left a window where the region could
-  be detached before the action was registered (Ben).
-- Add Reported-by/Link for Sashiko.
-- Drop Alejandro's Reviewed-by, since the fix changed.
-- Link to v1: https://patch.msgid.link/20261117-junhomax-fix-cxl-attach-region-deadlock-v1-1-f373a135edd2@xcena.com
----
- drivers/cxl/core/region.c | 31 +++++++++++++++++++++++--------
- 1 file changed, 23 insertions(+), 8 deletions(-)
-
-diff --git a/drivers/cxl/core/region.c b/drivers/cxl/core/region.c
-index 237172b33f55..e22a0e3a4590 100644
---- a/drivers/cxl/core/region.c
-+++ b/drivers/cxl/core/region.c
-@@ -4437,7 +4437,8 @@ static int first_mapped_decoder(struct device *dev, const void *data)
-  * Runs in cxl_mem_probe context after successful endpoint probe, assumes the
-  * simple case of single mapped decoder per memdev.
-  */
--int cxl_memdev_attach_region(struct cxl_memdev *cxlmd)
-+static int __cxl_memdev_attach_region(struct cxl_memdev *cxlmd,
-+				      struct cxl_region **region_out)
- {
- 	struct cxl_attach_region *attach =
- 		container_of(cxlmd->attach, typeof(*attach), attach);
-@@ -4446,10 +4447,6 @@ int cxl_memdev_attach_region(struct cxl_memdev *cxlmd)
- 	struct cxl_region *cxlr;
- 	int rc;
- 
--	/* hold endpoint lock to setup autoremove of the region */
--	guard(device)(&endpoint->dev);
--	if (!endpoint->dev.driver)
--		return -ENXIO;
- 	guard(rwsem_read)(&cxl_rwsem.region);
- 	guard(rwsem_read)(&cxl_rwsem.dpa);
- 
-@@ -4484,10 +4481,11 @@ int cxl_memdev_attach_region(struct cxl_memdev *cxlmd)
- 
- 	/* Only teardown regions that pass validation, ignore the rest */
- 	get_device(&cxlr->dev);
--	rc = devm_add_action_or_reset(&endpoint->dev,
--				      endpoint_unregister_region, cxlr);
--	if (rc)
-+	rc = devm_add_action(&endpoint->dev, endpoint_unregister_region, cxlr);
-+	if (rc) {
-+		*region_out = cxlr;
- 		return rc;
-+	}
- 
- 	attach->hpa_range = (struct range) {
- 		.start = cxlr->params.res->start,
-@@ -4495,6 +4493,23 @@ int cxl_memdev_attach_region(struct cxl_memdev *cxlmd)
- 	};
- 	return 0;
- }
-+
-+int cxl_memdev_attach_region(struct cxl_memdev *cxlmd)
-+{
-+	struct cxl_port *endpoint = cxlmd->endpoint;
-+	struct cxl_region *cxlr = NULL;
-+	int rc;
-+
-+	/* hold endpoint lock to setup autoremove of the region */
-+	guard(device)(&endpoint->dev);
-+	if (!endpoint->dev.driver)
-+		return -ENXIO;
-+
-+	rc = __cxl_memdev_attach_region(cxlmd, &cxlr);
-+	if (cxlr)
-+		endpoint_unregister_region(cxlr);
-+	return rc;
-+}
- EXPORT_SYMBOL_FOR_MODULES(cxl_memdev_attach_region, "cxl_mem");
- 
- /*
-
----
-base-commit: 32af7819352bae9c690ebe277a44eceb501d5c68
-change-id: 20261113-junhomax-fix-cxl-attach-region-deadlock-fc0a425f7265
+base-commit: 799dd936553182df5770dde7f38d94c8337df75a
+change-id: 20261203-sdm630-slimbus-b8c9680100eb
 
 Best regards,
 --  
-Junho Cha <junho.cha@xcena.com>
+Fabricio Akio <fabricioakio@gmail.com>
 
