@@ -6,61 +6,61 @@ To: David Heidelberg <david@ixit.cz>,
 Cc: Krzysztof Kozlowski <krzk@kernel.org>, oe-linux-nfc@lists.linux.dev, 
  netdev@vger.kernel.org, linux-kernel@vger.kernel.org, 
  stable@vger.kernel.org
-Subject: [PATCH net v2 1/3] nfc: llcp: fix work and timer teardown order in
- local_cleanup()
-Date: Fri, 04 Dec 2026 14:06:57 +0800
-Message-ID: <20261204060656.503-2-luob87709@gmail.com>
+Subject: [PATCH net v2 2/3] nfc: nfcsim: stop link and works before
+ unregistering digital device
+Date: Fri, 04 Dec 2026 14:06:58 +0800
+Message-ID: <20261204060656.503-3-luob87709@gmail.com>
 In-Reply-To: <20261204060656.503-1-luob87709@gmail.com>
 References: <20261204060656.503-1-luob87709@gmail.com>
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 8bit
 MIME-Version: 1.0
 X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1796364416; l=3278;
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1796364416; l=2790;
  i=luob87709@gmail.com; h=from:subject:message-id;
- bh=ZLZsHjgUOmRAroXpyM8Oszbb/I4R1G8ceQRsyOuF3Cc=;
- b=+PJptIMl3TRooEd6KDFH7WyQhjyQyCtKwUMqzBugoomJebOtihCD9ZR7d85Kte8lt+BgWc3b6
- Iirz1UDLMeSBar8G+x4nnfm5rzPI/gze33vaHcpoLT02KRco3CfdV2f
+ bh=Nvh095yTS5jtH39nCutKNVXPtpUvKE5zwSj5pGTE3dA=;
+ b=z1C6DBUxsKVqyFtBRKE/x6iei3OBLZ7/KS35sh7Q0zPovwlP9EZ1kCuLSM45Pil/Gint1OmZD
+ oNhxtFldaeWARSVaPGwI/bnBY0CVKmSKMSarwYD4XtPAdGAHpVOw0W3
 X-Developer-Key: i=luob87709@gmail.com; a=ed25519;
  pk=qac/JyfPpjPD91IsbcZY5AvHG2LdM5meIPeVzh4kuN0=
 X-Endpoint-Received: by B4 Relay for luob87709@gmail.com/default with auth_id=1739
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-In net/nfc/llcp_core.c, the LLCP worker and timer dependency chains are:
+Commit 5e7b30d24a5b ("nfc: nfcsim: fix use after free during module
+unload") partially addressed a use-after-free in
+digital_send_cmd_complete() by returning early in nfcsim_recv_wq() when
+!dev->up, but it did not close the race completely: nfcsim_device_free()
+still calls nfc_digital_unregister_device() before setting
+dev->up = false, shutting down link_in, and stopping recv_work.
 
-  1. rx_work -> schedules tx_work -> arms link_timer ->
-     schedules timeout_work
-  2. sdreq_timer <-> sdreq_timeout_work (mutually re-arming when
-     pending_sdreqs is non-empty)
+While nfc_digital_unregister_device() drains and frees every pending
+struct digital_cmd from ddev->cmd_queue, dev->up is still true and
+nfcsim_recv_wq() can wake up on an incoming frame from the peer device
+(or timeout) and invoke dev->cb() -> digital_send_cmd_complete() on the
+freed struct digital_cmd:
 
-However, local_cleanup() currently deletes link_timer before cancelling
-tx_work, purges tx_queue before cancelling tx_work (which can put an
-skb back via skb_queue_head() when !llcp_sock->remote_ready), and
-cancels tx_work before cancelling rx_work.  Likewise, it calls
-timer_delete_sync(&local->sdreq_timer) before cancelling
-sdreq_timeout_work, which can re-arm sdreq_timer via mod_timer().
+  BUG: KASAN: slab-use-after-free in digital_send_cmd_complete+0x76/0xa0
+  Write of size 8 at addr ffff888007d9bb20 by task kworker/3:4/66
+  Workqueue: events nfcsim_recv_wq [nfcsim]
+  Call Trace:
+   digital_send_cmd_complete+0x76/0xa0
+   nfcsim_recv_wq+0x30a/0x6c0 [nfcsim]
+  Freed by task 64:
+   kfree+0x308/0x530
+   nfc_digital_unregister_device+0x1e9/0x2e0
+   nfcsim_device_free+0x2d/0x1c0 [nfcsim]
 
-As a result, an in-flight rx_work can re-queue tx_work after
-cancel_work_sync(&local->tx_work), tx_work can re-arm link_timer after
-timer_delete_sync(&local->link_timer) or leave a re-queued skb in
-tx_queue, and sdreq_timeout_work can re-arm sdreq_timer after
-timer_delete_sync(&local->sdreq_timer), leaving active works, timers,
-or leaked skbs on struct nfc_llcp_local when local_release_work() frees
-it.
+Mark dev->up = false, shut down dev->link_in, and permanently stop
+send_work and recv_work with disable_delayed_work_sync() and
+disable_work_sync() before calling nfc_digital_unregister_device().
 
-Tear down the work items and timers in producer-to-consumer order using
-disable_work_sync() and timer_shutdown_sync(), which permanently
-prevent re-queuing and re-arming once local_cleanup() begins, and purge
-tx_queue after tx_work is disabled.
+Triggered in QEMU KVM testing without kernel delay injection while
+unloading nfcsim during active LLCP traffic, and verified fixed across
+200 nfcsim load/unload cycles with KASAN, LOCKDEP, and DEBUG_OBJECTS
+enabled.
 
-Discovered by static analysis and AI-assisted code review; not triggered
-standalone without delay injection, and regression-tested in QEMU KVM
-(KASAN, LOCKDEP, DEBUG_OBJECTS_TIMERS, DEBUG_OBJECTS_WORK) across 200
-nfcsim module load/unload cycles with active LLCP links and against
-tools/testing/selftests/nci/nci_dev (8/8 passed).
-
-Fixes: c7aa12252f51 ("NFC: Take a reference on the LLCP local pointer when creating a socket")
-Fixes: 40213fa8513c ("NFC: llcp: Add cleanup support for unreplied SNL requests")
+Fixes: 5e7b30d24a5b ("nfc: nfcsim: fix use after free during module unload")
+Fixes: 204bddcb508f ("NFC: nfcsim: Make use of the Digital layer")
 Cc: stable@vger.kernel.org
 Signed-off-by: Bin Luo (University of Electronic Science and Technology of China) <luob87709@gmail.com>
 ---
@@ -68,34 +68,31 @@ Changes in v2:
 - Resend cleanly via b4 web relay (v1 patch was line-wrapped by Gmail)
   and include all three NFC teardown fixes as a threaded series.
 
- net/nfc/llcp_core.c | 12 ++++++------
- 1 file changed, 6 insertions(+), 6 deletions(-)
+ drivers/nfc/nfcsim.c | 8 ++++----
+ 1 file changed, 4 insertions(+), 4 deletions(-)
 
-diff --git a/net/nfc/llcp_core.c b/net/nfc/llcp_core.c
-index 74bf817..32530a2 100644
---- a/net/nfc/llcp_core.c
-+++ b/net/nfc/llcp_core.c
-@@ -173,15 +173,15 @@ static struct nfc_llcp_local *nfc_llcp_local_get(struct nfc_llcp_local *local)
- static void local_cleanup(struct nfc_llcp_local *local)
+diff --git a/drivers/nfc/nfcsim.c b/drivers/nfc/nfcsim.c
+index f8e5c4d..f3ddae6 100644
+--- a/drivers/nfc/nfcsim.c
++++ b/drivers/nfc/nfcsim.c
+@@ -411,14 +411,14 @@ static struct nfcsim *nfcsim_device_new(struct nfcsim_link *link_in,
+ 
+ static void nfcsim_device_free(struct nfcsim *dev)
  {
- 	nfc_llcp_socket_release(local, false, ENXIO);
--	timer_delete_sync(&local->link_timer);
-+	disable_work_sync(&local->rx_work);
-+	disable_work_sync(&local->tx_work);
- 	skb_queue_purge(&local->tx_queue);
--	cancel_work_sync(&local->tx_work);
--	cancel_work_sync(&local->rx_work);
--	cancel_work_sync(&local->timeout_work);
-+	timer_shutdown_sync(&local->link_timer);
-+	disable_work_sync(&local->timeout_work);
- 	kfree_skb(local->rx_pending);
- 	local->rx_pending = NULL;
--	timer_delete_sync(&local->sdreq_timer);
--	cancel_work_sync(&local->sdreq_timeout_work);
-+	timer_shutdown_sync(&local->sdreq_timer);
-+	disable_work_sync(&local->sdreq_timeout_work);
- 	nfc_llcp_free_sdp_tlv_list(&local->pending_sdreqs);
- }
+-	nfc_digital_unregister_device(dev->nfc_digital_dev);
+-
+ 	dev->up = false;
+ 
+ 	nfcsim_link_shutdown(dev->link_in);
+ 
+-	cancel_delayed_work_sync(&dev->send_work);
+-	cancel_work_sync(&dev->recv_work);
++	disable_delayed_work_sync(&dev->send_work);
++	disable_work_sync(&dev->recv_work);
++
++	nfc_digital_unregister_device(dev->nfc_digital_dev);
+ 
+ 	nfc_digital_free_device(dev->nfc_digital_dev);
  
 -- 
 2.43.0
