@@ -1,158 +1,142 @@
-From: James Sawyer <james@jamessawyer.co.uk>
-Date: Fri, 04 Dec 2026 11:08:43 +0000
-Subject: [PATCH nf-next] ipvs: use the forwarding path MTU for forwarded
- packets
+From: He Xin <hexin@hexin.host>
+Subject: [PATCH v3 00/18] iio: accel: add mount matrix support to 18
+ accelerometer drivers
+Date: Fri, 04 Dec 2026 19:12:51 +0800
+Message-Id: <20261204-work-v3-0-c7b74b9bc63f@hexin.host>
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261204-ipvs-forwarding-mtu-v1-1-14146b72e2e5@jamessawyer.co.uk>
-X-B4-Tracking: v=1; b=H4sIAAAAAAAC/yWM0QqDMAwAf0XyvEBbZIz9ytiDtqlmsChJdYL47
- +vm43Hc7WCkTAb3ZgellY0nqeAvDcSxk4GQU2UILlx9cC3yvBrmST+dJpYB32XB1oebdzHFHHq
- o5ayUeftfHyAZhbYCz1PY0r8olt8TjuMLw7XZDoAAAAA=
-X-Change-ID: 20261204-ipvs-forwarding-mtu-412810cdcf2b
-To: Simon Horman <horms@verge.net.au>, Julian Anastasov <ja@ssi.bg>, 
- Pablo Neira Ayuso <pablo@netfilter.org>, Florian Westphal <fw@strlen.de>, 
- Phil Sutter <phil@nwl.cc>, "David S. Miller" <davem@davemloft.net>, 
- Eric Dumazet <edumazet@kernel.org>, Jakub Kicinski <kuba@kernel.org>, 
- Paolo Abeni <pabeni@redhat.com>, Willem de Bruijn <willemb@google.com>
-Cc: Simon Horman <horms@kernel.org>, netdev@vger.kernel.org, 
- lvs-devel@vger.kernel.org, netfilter-devel@vger.kernel.org, 
- coreteam@netfilter.org, James Sawyer <james@jamessawyer.co.uk>
-X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1796382529; l=5707;
- i=james@jamessawyer.co.uk; s=20261203; h=from:subject:message-id;
- bh=nMNzm9DqgNp+q8KGTS5U7fCHIzjydYCGY9Umee2JZyU=;
- b=ft+BX/IwGuo3/8R/tb0f470Wuimjjffr4VhAyVWxzyyCFpboqj3OWW1o43DANJ2yxNd+9yMmq
- 1HMVBShr1njBCt9aA2TNlT4IYsShc+DgqcSTNcnE004CSZ4pO4vTmfS
-X-Developer-Key: i=james@jamessawyer.co.uk; a=ed25519;
- pk=97d0xHacZOmlJXs5Pj8Vv8mVWW2CBNhqBLMVT3VQjis=
-X-Endpoint-Received: by B4 Relay for james@jamessawyer.co.uk/20261203 with auth_id=1733
+X-B4-Tracking: v=1; b=H4sIAAAAAAAC/12MQQrCMBBFr1Jm7UiSSkpdeQ/poqajGYREJiVWS
+ u7etEvhb97n8VZIJEwJrs0KQpkTx1ChPTXg/BhehDxVBqOM1bpV+I3yxvGhpt6Ss/pCUNWP0JO
+ XI3MfKntOc5TfUc1mf/8C2aDCnpyr63SnzM3TwuHsY5phKKVslS7PEZkAAAA=
+X-Change-ID: 20261130-work-ab0d96ec614e
+To: linux-iio@vger.kernel.org, 
+ Michael Hennerich <Michael.Hennerich@analog.com>, 
+ Puranjay Mohan <puranjay@kernel.org>, 
+ Marcelo Schmitt <marcelo.schmitt@analog.com>, 
+ Antoniu Miclaus <antoniu.miclaus@analog.com>, 
+ Ramona Gradinariu <ramona.gradinariu@analog.com>, 
+ Petre Rodan <petre.rodan@subdimension.ro>
+Cc: Jonathan Cameron <jic23@kernel.org>, 
+ David Lechner <dlechner@baylibre.com>, 
+ =?utf-8?q?Nuno_S=C3=A1?= <nuno.sa@analog.com>, 
+ Andy Shevchenko <andy@kernel.org>, linux@analog.com, 
+ He Xin <hexin@hexin.host>
+X-Mailer: b4 0.14.3
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1796382823; l=5693;
+ i=hexin@hexin.host; s=20261130; h=from:subject:message-id;
+ bh=wH7vVBTE5mc2majr8tudZS/EgV9kSj4BAMUCni4gVxA=;
+ b=AlXi1w2ZwPYlrysDmfljnCXsOLWwxnXqYxPiqyXG96A/2KXdUcd+YxCZ5UBa+M5aK0ReZZ9Uh
+ A9fgWYWy6JDA2dJEYYFZNOSUaR7o54EZyf2rq0KIKJXVipZLT2vpAMZ
+X-Developer-Key: i=hexin@hexin.host; a=ed25519;
+ pk=XShmjlZrsbSLtSY1GT4Ptl+4KQ/QVjE9VGdvbN87rFk=
+X-Endpoint-Received: by B4 Relay for hexin@hexin.host/20261130 with auth_id=1691
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-IPVS checks the MTU toward the real server with dst_mtu(), which returns
-a path MTU learned from ICMP. Any host that can send ICMP to the
-director can create such an exception: udp_err() and udpv6_err() create
-it before socket matching (4c3499f79f8c, ac76cab50e89), and for IPv4 an
-ICMP quoting an Echo Reply did the same before that. One forged
-"fragmentation needed" or "packet too big" quoting a made-up UDP
-datagram to a real server's address makes ensure_mtu_is_adequate()
-reject clients' DF packets above the forged value. The real server may
-be on a directly connected network, because the ICMP does not have to
-come from the path to it.
+These drivers ignore the mount matrix described by the firmware, so userspace
+gets raw sensor axes on any board whose sensor is not mounted axis-aligned
+with the display.  A udev/hwdb override does not cover it either: it keys off
+the sensor modalias and DMI, which do not tell such boards apart.
 
-Use ip_dst_mtu_maybe_forward(dst, true) and
-ip6_dst_mtu_maybe_forward(dst, true) instead, as the MTU checks in
-ip_forward() and ip6_forward() do, for all forwarding methods. A learned
-PMTU is then ignored by the check unless net.ipv4.ip_forward_use_pmtu is
-set or the route MTU is locked, and a real PMTU problem is reported by
-the next router on the path. For IPv6 the check also ignores an
-unlocked route MTU, as the ip6_forward() check does; "mtu lock" keeps
-one.
+Each patch follows the pattern of the drivers that already support this: try
+the ACPI ROTM method first, fall back to the "mount-matrix" property
+(devicetree, or _DSD on ACPI platforms), and keep the result in the driver's
+private data so it can be exposed through IIO_MOUNT_MATRIX().  The patches
+remain independent of each other.
 
-The learned PMTU and an unlocked IPv6 route MTU still apply on output.
-IPVS sets ignore_df, so a packet that passes the check but is larger
-than that MTU is now fragmented by the director instead of rejected.
-This includes IPv4 packets with DF set.
+The ACPI tables on the platform this was tested on are part of the board
+firmware rather than a local SSDT overlay, and that firmware provides
+"mount-matrix" through _DSD today.  Adding the ROTM method to it later does
+not require touching these drivers again.
 
-Tested on 7.0 with the director in NAT and in IPIP mode, client on the
-director's LAN, real server behind a router, DF UDP to the VIP:
+Andy suggested on the mxc6255 patch that the matrix belongs in the IIO core
+rather than in every driver.  I kept the per-driver shape because that is what
+kxcjk-1013, bmc150-accel, mxc4005, bmi323 and st_lsm6dsx already do; moving
+parsing and storage into the core, together with those five, is a separate
+change and I can send it as a follow-up.
 
-  NAT, forged MTU 1000 (IPv4) / 1300 (IPv6): 0/3 before, 3/3 after
-    (fragmented by the director)
-  IPIP, forged MTU 1000: 0/6 before, 6/6 after (outer packet fragmented)
-  IPv4 route "mtu 1100", IPv6 route "mtu lock 1300": still enforced
-  IPv6 route "mtu 1300" (unlocked): no longer enforced, packets above it
-    are fragmented
+One behaviour change: a board whose firmware describes the property with the
+wrong number of entries now fails to probe with -EINVAL instead of being
+ignored, which is what the drivers that already support the property do.  A
+board that provides neither ROTM nor the property keeps the identity matrix.
 
-A forged IPv4 value below min_pmtu is stored as a locked exception and
-is still honoured after this change. The separate netdev patch "ipv4: do
-not trust ICMP-locked PMTU while forwarding" closes that case for both
-ip_forward() and IPVS.
+Not converted here, because the change would not have the same shape:
+adis16201, adis16209 and sca3000 list their channels as array literals,
+adxl313_core and fxls8962af-core keep the probe in the bus wrappers, and
+mma9551/mma9553 differ in both.  hid-sensor-accel-3d, ssp_accel_sensor and
+cros_ec_accel_legacy take the orientation from the HID/SSP/EC side rather
+than from a firmware property.
 
-This was found and tested with the help of an AI coding assistant
-(Claude). The measurements ran on the author's lab machines.
+Changes in v3:
+ - read the matrix through iio_read_acpi_mount_matrix("ROTM") first and fall
+   back to the "mount-matrix" property, as kxcjk-1013, bmc150-accel,
+   mxc4005, bmi323 and st_lsm6dsx already do
+ - drop the Reviewed-by carried in v2: the probe path changed, so the series
+   needs another look
 
-Suggested-by: Julian Anastasov <ja@ssi.bg>
-Link: https://lore.kernel.org/all/085110d4-7f27-7105-ce7a-86c807123bd6@ssi.bg/
-Signed-off-by: James Sawyer <james@jamessawyer.co.uk>
+Changes in v2:
+ - move stk8ba50 to patch 1
+ - place the mount matrix before the __aligned(IIO_DMA_MINALIGN) members in
+   adxl345, adxl355, adxl367, adxl380, bma220, bmi088 and sca3300, so the
+   DMA buffers keep their own cacheline
+ - add the missing blank line after the mount matrix read in probe
+ - add the @orientation kernel-doc entry for msa311 and sca3300
+ - shorten the stk8ba50 test note to the behaviour observed on the device
+ - v1 lost its threading because the sending MTA rewrote Message-IDs while
+   leaving References untouched; v2 is posted as a new series
+
+Build tested with allmodconfig: drivers/iio/accel, 71 objects, no warnings;
+checkpatch.pl is silent in default and in --strict mode.  Only stk8ba50 was
+tested on hardware; the other 17 are compile tested.
+
+Link: https://lore.kernel.org/linux-iio/5F08289E852625FC+20261127030810.3150676-1-hexin@hexin.host/
+Link: https://lore.kernel.org/r/20261130-work-v2-0-9eccecc71702@hexin.host
+Signed-off-by: He Xin <hexin@hexin.host>
 ---
-The change you suggested in the thread linked above.
+He Xin (18):
+      iio: accel: stk8ba50: support mount matrix
+      iio: accel: adxl345_core: support mount matrix
+      iio: accel: adxl355_core: support mount matrix
+      iio: accel: adxl367: support mount matrix
+      iio: accel: adxl372: support mount matrix
+      iio: accel: adxl380: support mount matrix
+      iio: accel: bma220_core: support mount matrix
+      iio: accel: bmi088-accel-core: support mount matrix
+      iio: accel: da280: support mount matrix
+      iio: accel: da311: support mount matrix
+      iio: accel: dmard06: support mount matrix
+      iio: accel: dmard09: support mount matrix
+      iio: accel: dmard10: support mount matrix
+      iio: accel: mma7455_core: support mount matrix
+      iio: accel: msa311: support mount matrix
+      iio: accel: mxc6255: support mount matrix
+      iio: accel: sca3300: support mount matrix
+      iio: accel: stk8312: support mount matrix
 
-On rp_filter: with rp_filter=1 on the director, the forged ICMP still
-sets the exception. The check applies to the ICMP's own source, and
-here that is the sender's real, routable address.
-
-Packets that now pass the check are fragmented by the director when the
-learned PMTU is lower, because of ignore_df. Plain ip_forward() on the
-same director sent them whole, because IPSKB_FORWARDED makes
-ip_skb_dst_mtu() use the forwarding MTU on output too. If you prefer
-that for IPVS, I can look at it.
-
-With IPIP and a real 1400-byte link behind the director, clients were
-told 1380 before, by the MTU check once the director had learned the
-PMTU. After the change they kept sending 1450-byte DF datagrams, and
-the director fragmented the outer packets. A route MTU on the director
-gives the old result. The ip_vs_core.c hunk made no difference to what
-the client was sent in this test, so it is build-tested only (W=1, no
-new warnings). DR and the GUE and GRE tunnels are not tested.
-
-I used nf-next because this changes behaviour for tunnels and for
-unlocked IPv6 route MTUs. I can resend for nf if you prefer.
+ drivers/iio/accel/adxl345_core.c      | 23 +++++++++++++++++++++++
+ drivers/iio/accel/adxl355_core.c      | 23 +++++++++++++++++++++++
+ drivers/iio/accel/adxl367.c           | 23 +++++++++++++++++++++++
+ drivers/iio/accel/adxl372.c           | 27 +++++++++++++++++++++++++++
+ drivers/iio/accel/adxl380.c           | 22 ++++++++++++++++++++++
+ drivers/iio/accel/bma220_core.c       | 27 +++++++++++++++++++++++++++
+ drivers/iio/accel/bmi088-accel-core.c | 23 +++++++++++++++++++++++
+ drivers/iio/accel/da280.c             | 27 +++++++++++++++++++++++++++
+ drivers/iio/accel/da311.c             | 27 +++++++++++++++++++++++++++
+ drivers/iio/accel/dmard06.c           | 27 +++++++++++++++++++++++++++
+ drivers/iio/accel/dmard09.c           | 23 +++++++++++++++++++++++
+ drivers/iio/accel/dmard10.c           | 27 +++++++++++++++++++++++++++
+ drivers/iio/accel/mma7455_core.c      | 23 +++++++++++++++++++++++
+ drivers/iio/accel/msa311.c            | 24 ++++++++++++++++++++++++
+ drivers/iio/accel/mxc6255.c           | 23 +++++++++++++++++++++++
+ drivers/iio/accel/sca3300.c           | 28 ++++++++++++++++++++++++++++
+ drivers/iio/accel/stk8312.c           | 27 +++++++++++++++++++++++++++
+ drivers/iio/accel/stk8ba50.c          | 23 +++++++++++++++++++++++
+ 18 files changed, 447 insertions(+)
 ---
- net/netfilter/ipvs/ip_vs_core.c |  3 ++-
- net/netfilter/ipvs/ip_vs_xmit.c | 10 ++++++----
- 2 files changed, 8 insertions(+), 5 deletions(-)
-
-diff --git a/net/netfilter/ipvs/ip_vs_core.c b/net/netfilter/ipvs/ip_vs_core.c
-index f3eb72e95024..d8985a7ab4c3 100644
---- a/net/netfilter/ipvs/ip_vs_core.c
-+++ b/net/netfilter/ipvs/ip_vs_core.c
-@@ -1945,7 +1945,8 @@ ip_vs_in_icmp(struct netns_ipvs *ipvs, struct sk_buff *skb, int *related,
- 
- 				dest_dst = rcu_dereference(dest->dest_dst);
- 				if (dest_dst)
--					mtu = dst_mtu(dest_dst->dst_cache);
-+					mtu = ip_dst_mtu_maybe_forward(dest_dst->dst_cache,
-+								       true);
- 			}
- 			if (mtu > 68 + hlen_ipip + ulen)
- 				mtu -= hlen_ipip + ulen;
-diff --git a/net/netfilter/ipvs/ip_vs_xmit.c b/net/netfilter/ipvs/ip_vs_xmit.c
-index ebc6b697ae51..c6c75c9799a2 100644
---- a/net/netfilter/ipvs/ip_vs_xmit.c
-+++ b/net/netfilter/ipvs/ip_vs_xmit.c
-@@ -395,9 +395,10 @@ __ip_vs_get_out_rt(struct netns_ipvs *ipvs, int skb_af, struct sk_buff *skb,
- 		goto err_put;
- 
- 	if (likely(!(rt_mode & IP_VS_RT_MODE_TUNNEL))) {
--		mtu = dst_mtu(&rt->dst);
-+		mtu = ip_dst_mtu_maybe_forward(&rt->dst, true);
- 	} else {
--		mtu = dst_mtu(&rt->dst) - sizeof(struct iphdr);
-+		mtu = ip_dst_mtu_maybe_forward(&rt->dst, true) -
-+		      sizeof(struct iphdr);
- 		if (!dest)
- 			goto err_put;
- 		if (dest->tun_type == IP_VS_CONN_F_TUNNEL_TYPE_GUE) {
-@@ -573,9 +574,10 @@ __ip_vs_get_out_rt_v6(struct netns_ipvs *ipvs, int skb_af, struct sk_buff *skb,
- 
- 	/* MTU checking */
- 	if (likely(!(rt_mode & IP_VS_RT_MODE_TUNNEL)))
--		mtu = dst_mtu(&rt->dst);
-+		mtu = ip6_dst_mtu_maybe_forward(&rt->dst, true);
- 	else {
--		mtu = dst_mtu(&rt->dst) - sizeof(struct ipv6hdr);
-+		mtu = ip6_dst_mtu_maybe_forward(&rt->dst, true) -
-+		      sizeof(struct ipv6hdr);
- 		if (!dest)
- 			goto err_put;
- 		if (dest->tun_type == IP_VS_CONN_F_TUNNEL_TYPE_GUE) {
-
----
-base-commit: 693c2e04e3f1d4c59af236e1211b7b8cb165a790
-change-id: 20261204-ipvs-forwarding-mtu-412810cdcf2b
+base-commit: fe6ff8d5d675c01793b9f051d16055dd4aa75244
+change-id: 20261130-work-ab0d96ec614e
 
 Best regards,
---  
-James Sawyer <james@jamessawyer.co.uk>
+-- 
+He Xin <hexin@hexin.host>
 
