@@ -1,103 +1,136 @@
-From: Song Yan <imeoer@gmail.com>
-Date: Sat, 05 Dec 2026 07:14:28 +0800
-Subject: [PATCH v2] ovl: do not revalidate disconnected real dentries
+From: Karthick Kumaran <karthickkumaran.asv@gmail.com>
+Date: Fri, 04 Dec 2026 15:15:18 -0800
+Subject: [PATCH] btrfs: release path before ending transaction in verity
+ item helpers
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261205-b4-ovl-disconnected-revalidate-v2-1-29c6dbd484c6@gmail.com>
-X-B4-Tracking: v=1; b=H4sIAFNJE2sC/42OTQ6CMBSEr0K69hlaKqgr72FY9OcBz0BrWmw0h
- Ltb8AIuv2Tmm1lYxEAY2bVYWMBEkbzLIA4FM4NyPQLZzEyUouailKAl+DSCpWi8c2hmtJCLaiS
- rZoTTuZIVal1zgyxLngE7eu8D9/bH8aUfubdZt8RAcfbhsz9IfMv9PZY4cOguuhNNY7mS1a2fF
- I1H4yfWruv6BeJQ8dDeAAAA
-X-Change-ID: 20261204-b4-ovl-disconnected-revalidate-58343ebb61ce
-To: Miklos Szeredi <miklos@szeredi.hu>, Amir Goldstein <amir73il@gmail.com>
-Cc: linux-unionfs@vger.kernel.org, fuse-devel@lists.linux.dev, 
- linux-fsdevel@vger.kernel.org, linux-kernel@vger.kernel.org, 
- stable@vger.kernel.org, Song Yan <imeoer@gmail.com>
-X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1796426067; l=3204;
- i=imeoer@gmail.com; s=20261204; h=from:subject:message-id;
- bh=OS4g8VE5HDtb7I5DyI/KG6LXlcQ3drFbZ2361SJ5ZhA=;
- b=Fa4OMiMZ68S8d3gIood+a1p5lxvbHiBv1Yz1mQEqaRsRuAK3hcwrX9x/nyVB+7ZdNwWsbmJm1
- 6h0fR3b8zwkAMxzHow4ngml1VLT9/5XTCqJmAtIqd/3tQD9frG42hXr
-X-Developer-Key: i=imeoer@gmail.com; a=ed25519;
- pk=5RgsvI1vnl2kzcLzb8lP5SsJnzoa+D6+3MfSpqRukEY=
-X-Endpoint-Received: by B4 Relay for imeoer@gmail.com/20261204 with auth_id=1736
+Message-Id: <20261204-btrfs-verity-release-path-v1-1-4ff9dd47f8e5@gmail.com>
+X-B4-Tracking: v=1; b=H4sIAAAAAAAC/x3MMQqAMAxA0atIZgO1qBSvIg61phoQlaSIIt7d4
+ viH9x9QEiaFrnhA6GTlfctRlQWExW8zIU+5wRrbVtbUOCaJimdW6UahlbwSHj4t2Ljog5ucCTZ
+ C9odQ5Ot/98P7fsY2A7hrAAAA
+X-Change-ID: 20261204-btrfs-verity-release-path-58fac8d80c2f
+To: David Sterba <dsterba@suse.com>, Chris Mason <mason@kernel.org>, 
+ Boris Burkov <boris@bur.io>, Eric Biggers <ebiggers@google.com>
+Cc: linux-btrfs@vger.kernel.org, 
+ Karthick Kumaran <karthickkumaran.asv@gmail.com>
+X-Mailer: b4 0.14.3
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1796426126; l=4148;
+ i=karthickkumaran.asv@gmail.com; s=20261201; h=from:subject:message-id;
+ bh=Dl+CQa1Glwy2XhnCbIA+6Y+n8qFgdBMNKk9Idxw1xQU=;
+ b=fKlFZ8nNyROwdxAlNJSJ+bIFtfMmpwN/T+ARMaHGe725LX8KjPvDLrlCVnC8NYLSybYUVE/Q6
+ ztUgK9PnMP0B9Jfn5K6GbuIZVXArq3E3Y2a3aEb8dmvEPSSD8YYwF9t
+X-Developer-Key: i=karthickkumaran.asv@gmail.com; a=ed25519;
+ pk=HwK16Nrj8POCgNqn86RsHS7oXoo+y5CTJNTtHf95UBQ=
+X-Endpoint-Received: by B4 Relay for karthickkumaran.asv@gmail.com/20261201 with auth_id=1715
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-When looking up a copied-up non-directory file with a lower origin
-after dcache eviction (e.g. drop_caches=2), ovl_lookup() decodes
-trusted.overlay.origin via exportfs_decode_fh() -> d_obtain_alias() and
-stores the resulting disconnected dentry (d_parent == d, d_name == "/")
-in oe->lowerstack[0].dentry.
+drop_verity_items() and write_key_bytes() use a BTRFS_PATH_AUTO_FREE
+path that is only freed when the function returns. Both release the
+path before btrfs_end_transaction() on their normal per-item path, but
+not on every exit:
 
-On the next cached lookup, ovl_revalidate_real() invokes
-d->d_op->d_revalidate(dir, &n.name, d, flags) on that disconnected
-dentry, passing d's own non-directory inode as dir and "/" as name.
-VFS never calls ->d_revalidate() on IS_ROOT() dentries, and on a FUSE
-lowerdir this fails persistently with -ESTALE: since v7.1 (commits
-2396356a945b and 5a6baf204610) the d_obtain_alias() dentry has epoch 0
-while fc->epoch starts at 1, so fuse_dentry_revalidate() returns 0
-immediately; on older kernels fuse_get_dentry() invalidates the entry
-timeout and fuse_dentry_revalidate() sends FUSE_LOOKUP(file_ino, "/"),
-which fails with -ENOTDIR.  Because ovl_revalidate_real() turns 0 into
--ESTALE without dropping the overlay dentry, subsequent accesses keep
-failing until the overlay dentry is evicted.
+ - drop_verity_items() breaks out of its loop when there are no more
+   items of the given type (path->slots[0] == 0, or the previous key is
+   for another inode or key type) and calls btrfs_end_transaction()
+   with the leaf, and possibly upper nodes, still write locked from
+   btrfs_search_slot(..., cow=1). This is the normal way the loop ends,
+   so it happens on every fs-verity enable and on every cleanup of a
+   failed or interrupted enable.
 
-Reproducer with a FUSE lowerdir (index=on ensures origin decoding is
-enabled for FUSE's null s_uuid even when redirect_dir/xino are off):
+ - drop_verity_items() does the same when btrfs_del_items() fails.
 
-  mount -t overlay ovl \
-    -o lowerdir=lower,upperdir=upper,workdir=work,index=on merged
-  echo copied >> merged/f
-  sync && echo 2 > /proc/sys/vm/drop_caches
-  stat merged/f   # ok
-  cat merged/f    # ESTALE
+ - write_key_bytes() does the same when btrfs_insert_empty_item()
+   fails with -EEXIST, where btrfs_search_slot() found the key and left
+   the path locked.
 
-Check IS_ROOT(d) before fetching the parent in ovl_revalidate_real()
-and return 1, matching VFS behavior.  The upper dentry is still
-revalidated as usual, and a root or disconnected lower origin dentry
-has no parent-child name binding to revalidate.
+Tree locks must not be held across btrfs_end_transaction(). It may
+insert pending block group items, which searches and locks other trees,
+and it drops the handle's writer count, which lets a waiting commit go
+ahead. The commit write locks every dirty extent buffer to write it out
+(lock_extent_buffer_for_io()), and the leaf we still hold is dirty in
+that transaction, so the committing task blocks on our lock. Today the
+functions return right after, so the commit only stalls until the path
+is freed, but it is the same lock inversion that turns into a deadlock
+as soon as anything that waits for the transaction runs before the path
+is released. Lockdep does not report it.
 
-Fixes: a9d019573e88 ("ovl: lookup non-dir copy-up-origin by file handle")
-Cc: stable@vger.kernel.org
-Signed-off-by: Song Yan <imeoer@gmail.com>
+Tracing drop_verity_items() with the function tracer during 100
+fs-verity enables shows btrfs_end_transaction() called with the leaf
+still write locked, which is only unlocked later from btrfs_free_path(),
+on all 200 drop_verity_items() calls; with this patch on none of them.
+
+Found by the Sashiko automated review of linux-btrfs patches.
+
+Release the path before ending the transaction on all of these exits.
+In drop_verity_items() funnel the error exits through the common exit
+so the release is done in one place.
+
+Link: https://sashiko.dev/#/bug/linux-b28e7923-735f-4781-b6d9-ce76311edb53
+Fixes: 146054090b08 ("btrfs: initial fsverity support")
+Signed-off-by: Karthick Kumaran <karthickkumaran.asv@gmail.com>
 ---
-Changes in v2:
-- Check IS_ROOT(d) before fetching the parent in ovl_revalidate_real()
-  as suggested by Amir Goldstein.
-- Update Fixes tag to a9d019573e88 ("ovl: lookup non-dir copy-up-origin
-  by file handle").
-- Update the FUSE epoch regression version from 6.16 to v7.1.
-- Keep index=on in the reproducer (FUSE leaves sb->s_uuid null, so
-  ovl_lower_uuid_ok() disables origin decoding when
-  ovl_allow_offline_changes() is true).
-- Link to v1: https://patch.msgid.link/20261204-b4-ovl-disconnected-revalidate-v1-1-f9bf277d1a43@gmail.com
----
- fs/overlayfs/super.c | 4 ++++
- 1 file changed, 4 insertions(+)
+ fs/btrfs/verity.c | 22 ++++++++++++++++------
+ 1 file changed, 16 insertions(+), 6 deletions(-)
 
-diff --git a/fs/overlayfs/super.c b/fs/overlayfs/super.c
-index e61aab199..94e1d00ce 100644
---- a/fs/overlayfs/super.c
-+++ b/fs/overlayfs/super.c
-@@ -95,6 +95,10 @@ static int ovl_revalidate_real(struct dentry *d, unsigned int flags, bool weak)
- 		struct inode *dir;
- 		struct name_snapshot n;
+diff --git a/fs/btrfs/verity.c b/fs/btrfs/verity.c
+index 79ace98714ad..4ef2390355ce 100644
+--- a/fs/btrfs/verity.c
++++ b/fs/btrfs/verity.c
+@@ -154,8 +154,7 @@ static int drop_verity_items(struct btrfs_inode *inode, u8 key_type)
+ 				break;
+ 			path->slots[0]--;
+ 		} else if (ret < 0) {
+-			btrfs_end_transaction(trans);
+-			return ret;
++			break;
+ 		}
  
-+		/* Like the VFS, do not revalidate a root or disconnected dentry */
-+		if (IS_ROOT(d))
-+			return 1;
-+
- 		if (flags & LOOKUP_RCU) {
- 			parent = READ_ONCE(d->d_parent);
- 			dir = d_inode_rcu(parent);
+ 		btrfs_item_key_to_cpu(path->nodes[0], &key, path->slots[0]);
+@@ -171,15 +170,20 @@ static int drop_verity_items(struct btrfs_inode *inode, u8 key_type)
+ 		 * items
+ 		 */
+ 		ret = btrfs_del_items(trans, root, path, path->slots[0], 1);
+-		if (ret) {
+-			btrfs_end_transaction(trans);
+-			return ret;
+-		}
++		if (ret)
++			break;
+ 		count++;
+ 		btrfs_release_path(path);
+ 		btrfs_end_transaction(trans);
+ 	}
++	/*
++	 * The search above can leave the path holding write locks on the leaf
++	 * (and possibly upper nodes). Release them before ending the transaction.
++	 */
++	btrfs_release_path(path);
+ 	btrfs_end_transaction(trans);
++	if (ret < 0)
++		return ret;
+ 	return count;
+ }
+ 
+@@ -257,6 +261,12 @@ static int write_key_bytes(struct btrfs_inode *inode, u8 key_type, u64 offset,
+ 
+ 		ret = btrfs_insert_empty_item(trans, root, path, &key, copy_bytes);
+ 		if (ret) {
++			/*
++			 * On -EEXIST the search succeeded and the path still
++			 * holds write locks, release them before ending the
++			 * transaction.
++			 */
++			btrfs_release_path(path);
+ 			btrfs_end_transaction(trans);
+ 			break;
+ 		}
 
 ---
-base-commit: 007722b8211f7b34fdf21b1e6a9c32497633ea29
-change-id: 20261204-b4-ovl-disconnected-revalidate-58343ebb61ce
+base-commit: 14bf1d1d36414abf5f7f5b8e69a1810617c5f22f
+change-id: 20261204-btrfs-verity-release-path-58fac8d80c2f
 
 Best regards,
---  
-Song Yan <imeoer@gmail.com>
+-- 
+Karthick Kumaran <karthickkumaran.asv@gmail.com>
 
