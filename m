@@ -1,215 +1,108 @@
-From: Peter LaDow <pladow@gmail.com>
-Date: Fri, 04 Dec 2026 07:15:13 -0800
-Subject: [PATCH v6 4/4] leds: rgb: lp5860: Add I2C interface support
+From: Ayubjon Qosimov <ayubjon@amazon.de>
+Subject: [PATCH 0/5] Mirror reserved memblock regions in linear time
+Date: Fri, 04 Dec 2026 15:29:28 +0000
+Message-Id: <20261204-b4-iomem-ev5-v1-0-ccf26a176cf6@amazon.de>
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261204-add-i2c-support-for-lp5860-v6-4-08ab1f8f4039@gmail.com>
-References: <20261204-add-i2c-support-for-lp5860-v6-0-08ab1f8f4039@gmail.com>
-In-Reply-To: <20261204-add-i2c-support-for-lp5860-v6-0-08ab1f8f4039@gmail.com>
-To: Lee Jones <lee@kernel.org>, Pavel Machek <pavel@kernel.org>, 
- Griffin Kroah-Hartman <griffin@kroah.com>, Rob Herring <robh@kernel.org>, 
- Krzysztof Kozlowski <krzk+dt@kernel.org>, 
- Conor Dooley <conor+dt@kernel.org>, 
- Steffen Trumtrar <kernel@pengutronix.de>, Nam Tran <trannamatk@gmail.com>, 
- Steffen Trumtrar <s.trumtrar@pengutronix.de>
-Cc: Peter LaDow <pladow@gmail.com>, linux-leds@vger.kernel.org, 
- devicetree@vger.kernel.org, linux-kernel@vger.kernel.org
+X-B4-Tracking: v=1; b=H4sIAFjcEmsC/6tWKk4tykwtVrJSqFYqSi3LLM7MzwNyDHUUlJIzE
+ vPSU3UzU4B8JSMDIzNDIwMT3SQT3cz83NRc3dQyU12jVBMTC+NEkxQjSwMloJaCotS0zAqwcdG
+ xEH5xaVJWanIJyAyl2loArggzW3AAAAA=
+X-Change-ID: 20261204-b4-iomem-ev5-2e4483a4d290
+To: Andrew Morton <akpm@linux-foundation.org>
+Cc: Mike Rapoport <rppt@kernel.org>, linux-mm@kvack.org, 
+ Catalin Marinas <catalin.marinas@arm.com>, Will Deacon <will@kernel.org>, 
+ Mark Rutland <mark.rutland@arm.com>, linux-arm-kernel@lists.infradead.org, 
+ Paul Walmsley <pjw@kernel.org>, linux-riscv@lists.infradead.org, 
+ Huacai Chen <chenhuacai@kernel.org>, loongarch@lists.linux.dev, 
+ nh-open-source@amazon.com, linux-kernel@vger.kernel.org, 
+ Ayubjon Qosimov <ayubjon@amazon.de>
 X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1796397313; l=6141;
- i=pladow@gmail.com; s=20261120; h=from:subject:message-id;
- bh=ap8mjjxcFO7zPO7/PYG9eMQaRNT44fMxfN9SC6bORGA=;
- b=uPiVtz2JunAA5iHL2VIOsV2vUyitI7nUk27o7GNLjihQcfBz/6gBovFGU7n+uwDyx/R/OEwZ1
- +ef2lLKK5ESAYbv4TSEY8Y6xgY3aw0niQv0ipRIB4xW7i9OxheSyuAn
-X-Developer-Key: i=pladow@gmail.com; a=ed25519;
- pk=GEdL9uXOAV0PnykeFpXX87oqKs0/Ac0qAUc4Oow7WN4=
-X-Endpoint-Received: by B4 Relay for pladow@gmail.com/20261120 with auth_id=1585
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1796398168; l=3875;
+ i=ayubjon@amazon.de; s=20261204; h=from:subject:message-id;
+ bh=svH8/wD22SrHCW0AVXzMogzpwaxGKIdvvIKPGnmX2pM=;
+ b=5XNt4lqnoQ9sKf2u8cx5S/GcTj1utWmr6GrzWoTZxnqXebXjOtNNdUNjx2HmdTtkemxehUNZI
+ /Ktskth/dbtDrnu3HTxTjZpCdpZKDPewOiOiQry4PUFo9X1TKv7836+
+X-Developer-Key: i=ayubjon@amazon.de; a=ed25519;
+ pk=KnzbUPrer2U+2wk5baVXtcZeIH2YKoyiwWDGMJt0X8Q=
+X-Endpoint-Received: by B4 Relay for ayubjon@amazon.de/20261204 with auth_id=1744
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-The Texas Instruments LP5860 RGB LED matrix driver supports both SPI and
-I2C communication buses depending on the IFS pin state, but the
-existing driver only implements the SPI bus interface.
+arm64, riscv and LoongArch each mirror memblock.reserved into
+/proc/iomem at arch_initcall time with reserve_region_with_split(), once
+per reserved range. Every insertion walks the parent's child list from
+its head, so n ranges cost O(n^2). x86 is not affected: it reports the
+e820 map in /proc/iomem, not memblock.reserved.
 
-Add an I2C bus front-end driver (leds-lp5860-i2c) that reserves the
-four consecutive 7-bit I2C addresses used by the LP5860 to map its
-10-bit register space across dummy I2C clients, initializes a custom
-regmap, and delegates device setup to lp5860_device_init(). Update
-Kconfig and Makefile so I2C and SPI support can be built independently
-or together.
+This matters once there are many reserved ranges, as in the kernel
+booted by a kexec with Kexec HandOver (KHO). KHO reserves every
+preserved folio separately, and memory preserved through the Live Update
+Orchestrator, such as memfd/shmem folios or vmalloc pages, is scattered,
+so the ranges do not merge. A host that preserves guest memory through
+LUO ends up with about 3200 reserved ranges after each kexec, and this
+initcall then takes 12 ms, which adds directly to the time the guests
+are paused during a live update.
 
-Tested on ZynqMP (ZU3) with an LP5860 connected over an AXI IIC at
-base address 0x40 (A1=0, A0=0) at 400 kHz.
+Patch 1 adds reserve_memblock_reserved_resources(), one helper for the
+three architectures. It holds resource_lock once for the whole array of
+memory resources and walks memblock.reserved for each of them with a
+hint, so each insertion resumes at the child inserted or hit last: n
+ranges cost O(n) insertions instead of O(n^2). The children it skips all
+end below the new range, so the tree is identical. Patch 2 adds KUnit
+cases that build the same tree with and without the hint, and compare
+the helper with the old loop on a memblock table of their own. Patches
+3-5 switch the architectures over. /proc/iomem is unchanged; dropping or
+merging the KHO ranges there would be a visible change and can be
+discussed separately.
 
-Signed-off-by: Peter LaDow <pladow@gmail.com>
+The series is based on mm-new as of 2026-12-01. Patches 3-5 depend on
+patch 1, so I'd suggest it goes through Andrew's tree (mm-nonmm), with
+acks from the arch maintainers.
+
+Measured in a 96-vCPU KVM guest on a Graviton4 host, standing in for a
+large host, in the kernel booted by a KHO kexec. To get disjoint
+reserved ranges, lib/test_kho.c was changed locally to preserve order-0
+pages at fixed addresses with a free page between each (the stock test
+preserves large folios that merge into a few ranges); that change is not
+part of the series. The time is the gap between the initcall_debug
+"calling" and "returned" lines for reserve_memblock_reserved_regions(),
+min-max over the boots:
+
+    ranges   before           after           boots
+    3223     11.9-12.3 ms     0.17-0.18 ms    5
+
+/proc/iomem with and without the series is unchanged except for ranges
+that also move between two boots of the same kernel.
+
+Testing: the KUnit cases pass under UML and under arm64 QEMU with 4K,
+16K and 64K pages. arm64 and x86_64 defconfig kernels build with no W=1
+warnings in the touched files. riscv and LoongArch defconfig kernels
+boot in QEMU with an unchanged /proc/iomem apart from the kernel image
+size; those boots have few reserved ranges, so they only show that
+nothing regressed.
+
+Signed-off-by: Ayubjon Qosimov <ayubjon@amazon.de>
 ---
- drivers/leds/rgb/Kconfig           |  12 ++++
- drivers/leds/rgb/Makefile          |   1 +
- drivers/leds/rgb/leds-lp5860-i2c.c | 121 +++++++++++++++++++++++++++++++++++++
- 3 files changed, 134 insertions(+)
+Ayubjon Qosimov (5):
+      resource: add reserve_memblock_reserved_resources()
+      resource, kunit: add test cases for reserve_memblock_reserved_resources()
+      arm64: Use reserve_memblock_reserved_resources()
+      riscv: use reserve_memblock_reserved_resources()
+      LoongArch: Use reserve_memblock_reserved_resources()
 
-diff --git a/drivers/leds/rgb/Kconfig b/drivers/leds/rgb/Kconfig
-index c27d7ed516ac..ea86c27e3cd9 100644
---- a/drivers/leds/rgb/Kconfig
-+++ b/drivers/leds/rgb/Kconfig
-@@ -79,6 +79,18 @@ config LEDS_LP5860_SPI
- 	  To compile this driver as a module, choose M here: the
- 	  module will be called leds-lp5860-spi.
- 
-+config LEDS_LP5860_I2C
-+	tristate "LED Support for TI LP5860 I2C LED driver chip"
-+	depends on I2C
-+	depends on OF
-+	select LEDS_LP5860_CORE
-+	help
-+	  If you say yes here you get support for the Texas Instruments
-+	  LP5860 LED driver for I2C bus connections.
-+
-+	  To compile this driver as a module, choose M here: the
-+	  module will be called leds-lp5860-i2c.
-+
- config LEDS_NCP5623
- 	tristate "LED support for NCP5623"
- 	depends on I2C
-diff --git a/drivers/leds/rgb/Makefile b/drivers/leds/rgb/Makefile
-index a59c13396a22..0e35bf16d615 100644
---- a/drivers/leds/rgb/Makefile
-+++ b/drivers/leds/rgb/Makefile
-@@ -6,6 +6,7 @@ obj-$(CONFIG_LEDS_KTD202X)		+= leds-ktd202x.o
- obj-$(CONFIG_LEDS_LP5812)		+= leds-lp5812.o
- obj-$(CONFIG_LEDS_LP5860_CORE)		+= leds-lp5860-core.o
- obj-$(CONFIG_LEDS_LP5860_SPI)		+= leds-lp5860-spi.o
-+obj-$(CONFIG_LEDS_LP5860_I2C)		+= leds-lp5860-i2c.o
- obj-$(CONFIG_LEDS_NCP5623)		+= leds-ncp5623.o
- obj-$(CONFIG_LEDS_PWM_MULTICOLOR)	+= leds-pwm-multicolor.o
- obj-$(CONFIG_LEDS_QCOM_LPG)		+= leds-qcom-lpg.o
-diff --git a/drivers/leds/rgb/leds-lp5860-i2c.c b/drivers/leds/rgb/leds-lp5860-i2c.c
-new file mode 100644
-index 000000000000..adb61201cfb0
---- /dev/null
-+++ b/drivers/leds/rgb/leds-lp5860-i2c.c
-@@ -0,0 +1,121 @@
-+// SPDX-License-Identifier: GPL-2.0-only
-+
-+#include <linux/i2c.h>
-+#include <linux/module.h>
-+#include <linux/of.h>
-+#include <linux/regmap.h>
-+
-+#include "leds-lp5860.h"
-+
-+#define LP5860_I2C_NUM_PAGES	4
-+#define LP5860_I2C_PAGE_SHIFT	8
-+#define LP5860_I2C_PAGE_MASK	0x03
-+#define LP5860_I2C_REG_MASK	0xff
-+
-+static int lp5860_i2c_reg_read(void *context, unsigned int reg, unsigned int *val)
-+{
-+	struct i2c_client **clients = context;
-+	unsigned int page = reg >> LP5860_I2C_PAGE_SHIFT;
-+	int ret;
-+
-+	if (page >= LP5860_I2C_NUM_PAGES)
-+		return -EINVAL;
-+
-+	ret = i2c_smbus_read_byte_data(clients[page], reg & LP5860_I2C_REG_MASK);
-+	if (ret < 0)
-+		return ret;
-+
-+	*val = ret;
-+	return 0;
-+}
-+
-+static int lp5860_i2c_reg_write(void *context, unsigned int reg, unsigned int val)
-+{
-+	struct i2c_client **clients = context;
-+	unsigned int page = reg >> LP5860_I2C_PAGE_SHIFT;
-+
-+	if (page >= LP5860_I2C_NUM_PAGES)
-+		return -EINVAL;
-+
-+	return i2c_smbus_write_byte_data(clients[page], reg & LP5860_I2C_REG_MASK, val);
-+}
-+
-+static const struct regmap_config lp5860_i2c_regmap_config = {
-+	.name = "lp5860",
-+	.reg_bits = 10,
-+	.val_bits = 8,
-+	.max_register = LP5860_MAX_REG,
-+	.reg_read = lp5860_i2c_reg_read,
-+	.reg_write = lp5860_i2c_reg_write,
-+};
-+
-+static int lp5860_i2c_probe(struct i2c_client *client)
-+{
-+	struct device *dev = &client->dev;
-+	struct i2c_client **clients;
-+	struct regmap *regmap;
-+
-+	if ((client->flags & I2C_CLIENT_TEN) || (client->addr & LP5860_I2C_PAGE_MASK))
-+		return dev_err_probe(dev, -EINVAL,
-+				     "Invalid I2C address: must be a 7-bit page-zero base address.\n");
-+
-+	if (!i2c_check_functionality(client->adapter, I2C_FUNC_SMBUS_BYTE_DATA))
-+		return dev_err_probe(dev, -EOPNOTSUPP,
-+				     "SMBus byte-data transactions are not supported.\n");
-+
-+	clients = devm_kcalloc(dev, LP5860_I2C_NUM_PAGES, sizeof(*clients), GFP_KERNEL);
-+	if (!clients)
-+		return -ENOMEM;
-+
-+	/*
-+	 * The LP5860 encodes the upper two bits of its 10-bit register address
-+	 * in the two least-significant bits of the 7-bit I2C slave address.
-+	 * Reserve the three consecutive dummy addresses for register pages 1..3.
-+	 */
-+	clients[0] = client;
-+	for (unsigned int page = 1; page < LP5860_I2C_NUM_PAGES; page++) {
-+		clients[page] = devm_i2c_new_dummy_device(dev, client->adapter,
-+							  client->addr | page);
-+		if (IS_ERR(clients[page]))
-+			return dev_err_probe(dev, PTR_ERR(clients[page]),
-+					     "Failed to reserve I2C register page %u.\n", page);
-+	}
-+
-+	regmap = devm_regmap_init(dev, NULL, clients, &lp5860_i2c_regmap_config);
-+	if (IS_ERR(regmap))
-+		return dev_err_probe(dev, PTR_ERR(regmap),
-+				     "Failed to initialise Regmap.\n");
-+
-+	return lp5860_device_init(dev, regmap);
-+}
-+
-+static void lp5860_i2c_remove(struct i2c_client *client)
-+{
-+	lp5860_device_remove(&client->dev);
-+}
-+
-+static const struct of_device_id lp5860_i2c_of_match[] = {
-+	{ .compatible = "ti,lp5860" },
-+	{}
-+};
-+MODULE_DEVICE_TABLE(of, lp5860_i2c_of_match);
-+
-+static const struct i2c_device_id lp5860_i2c_ids[] = {
-+	{ .name = "lp5860" },
-+	{}
-+};
-+MODULE_DEVICE_TABLE(i2c, lp5860_i2c_ids);
-+
-+static struct i2c_driver lp5860_i2c_driver = {
-+	.driver = {
-+		.name = "lp5860-i2c",
-+		.of_match_table = lp5860_i2c_of_match,
-+	},
-+	.probe = lp5860_i2c_probe,
-+	.remove = lp5860_i2c_remove,
-+	.id_table = lp5860_i2c_ids,
-+};
-+module_i2c_driver(lp5860_i2c_driver);
-+
-+MODULE_DESCRIPTION("TI LP5860 RGB LED I2C driver");
-+MODULE_LICENSE("GPL");
+ arch/arm64/kernel/setup.c     |  24 +---
+ arch/loongarch/kernel/setup.c |  24 +---
+ arch/riscv/kernel/setup.c     |  24 +---
+ include/linux/ioport.h        |   2 +
+ kernel/resource.c             |  96 +++++++++++++++-
+ kernel/resource_internal.h    |  18 +++
+ kernel/resource_kunit.c       | 254 ++++++++++++++++++++++++++++++++++++++++++
+ 7 files changed, 370 insertions(+), 72 deletions(-)
+---
+base-commit: 1a7610248a3802e38124ce66b07eef12277be9a0
+change-id: 20261204-b4-iomem-ev5-2e4483a4d290
 
--- 
-2.43.0
+Best regards,
+--  
+Ayubjon Qosimov <ayubjon@amazon.de>
 
