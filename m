@@ -1,81 +1,75 @@
-From: Ernest Borowski <ernest.borowski.git@proton.me>
-Date: Fri, 04 Dec 2026 22:31:27 +0100
-Subject: [PATCH 2/2] fs/ntfs3: do not require compression unit 0 in later
- attribute segments
+From: Marco Mattiolo <marco.mattiolo@runbox.com>
+Subject: [PATCH 0/5] Introduce Samsung S6SY761 (Google Pixel 3 XL)
+ touchscreen.
+Date: Fri, 04 Dec 2026 23:13:11 +0100
+Message-Id: <20261204-crosshatch_touchscreen-v1-0-9f76ff10eab1@runbox.com>
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261204-b4-ntfs3-extent-checks-v1-2-646a5fb09b0f@proton.me>
-References: <20261204-b4-ntfs3-extent-checks-v1-0-646a5fb09b0f@proton.me>
-In-Reply-To: <20261204-b4-ntfs3-extent-checks-v1-0-646a5fb09b0f@proton.me>
-To: Konstantin Komarov <almaz.alexandrovich@paragon-software.com>
-Cc: Zhan Xusheng <zhanxusheng1024@gmail.com>, 
- Joas Antonio dos Santos <joasantonio108@gmail.com>, ntfs3@lists.linux.dev, 
- linux-kernel@vger.kernel.org, stable@vger.kernel.org, 
- Ernest Borowski <ernest.borowski.git@proton.me>
-X-Mailer: b4 0.15.2
-X-Developer-Signature: v=1; a=openpgp-sha256; l=2016;
- i=ernest.borowski.git@proton.me; s=default; h=from:subject:message-id;
- bh=Voe86nfA9H/V5CPd3BrllEekeKf4+QSkOYulfN/DfQ0=;
- b=owGbwMvMwCVWzJ65uCpJ5D/jabUkhmxhQ92g+IyP87qvCLoJvFjR3lZa/y3UfZp4YIrRtc6i1
- LSDXh0dpSwMYlwMsmKKLB3/b4T4hHz7tCxOqw9mDisTyBAGLk4BmMiLRQz/Q/7GX7FzKeMXtvyb
- EOKz6k3dAtnu3MvTX7wxv2s5V06Wi5Fh1emSt5sviUbmcn/uXps9Pz/+yN8I9uLm4Mr/VwJ3fiz
- lAgA=
-X-Developer-Key: i=ernest.borowski.git@proton.me; a=openpgp;
- fpr=88FFD8544C54F6F2A65E2A8E730769A37A6214FF
-X-Endpoint-Received: by B4 Relay for ernest.borowski.git@proton.me/default with auth_id=1589
+X-B4-Tracking: v=1; b=H4sIAAAAAAAC/yXMQQ6CMBBA0auQWduElsrCqxhj6jilw6I1M4WYE
+ O5O0eVb/L+BkjAp3LoNhFZWLrnBXjrAFPJEht/N4Ho3Wtd7g1JUU6iYnrUsmBSFKJvRhyH4axx
+ ctNDij1Dk7298f/yty2smrOcN9v0AhqRngnoAAAA=
+X-Change-ID: 20261204-crosshatch_touchscreen-64a3a45f32f1
+To: Dmitry Torokhov <dmitry.torokhov@gmail.com>, 
+ Rob Herring <robh@kernel.org>, Krzysztof Kozlowski <krzk+dt@kernel.org>, 
+ Conor Dooley <conor+dt@kernel.org>, Andi Shyti <andi.shyti@kernel.org>, 
+ Bjorn Andersson <andersson@kernel.org>, 
+ Konrad Dybcio <konradybcio@kernel.org>, Abel Vesa <abelvesa@kernel.org>
+Cc: linux-input@vger.kernel.org, devicetree@vger.kernel.org, 
+ linux-arm-msm@vger.kernel.org, David Heidelberg <david@ixit.cz>, 
+ Marco Mattiolo <marco.mattiolo@runbox.com>
+X-Mailer: b4 0.16.0
+X-Developer-Signature: v=1; a=openpgp-sha256; l=1512;
+ i=marco.mattiolo@runbox.com; h=from:subject:message-id;
+ bh=BOLtCBr/h1PfctcbGFZp2JB2YzsgxOwwsZ1GsMEIxrU=;
+ b=owEBbQKS/ZANAwAKAXOPlyqe18XHAcsmYgBrEzr+fHnWdKCO9Ptt/uU8lFDtKdRzu6/QzbvNo
+ UoQ/gVPA32JAjMEAAEKAB0WIQQa0L7o5CIZYebcNTFzj5cqntfFxwUCaxM6/gAKCRBzj5cqntfF
+ x2XJD/40EKdISkYMU53LZPT95Vmzo2KrZGtQ0iJPYVj+NhvM/cFz/OkosSIc3f5PL+ysLWjZwLe
+ 3BEcpnL0bzqf+XgY1WX4izhAKzD+KlkqpVpAoRfpo8NAuY+DXLVdA83Q+ccYwvRlZ1M9DJNRRAs
+ xqRtwI+XunRtviB1kVOd19R3eDQtnJRSQw1LIrP/6ZsTYlZRF7CIkflk5AYMs32ZK1plhY4z920
+ 2EBQoNrMm+4WTP1JzBKch9cyFl/WhJjy+5yfLHpYc0WWwgJsOfB0VxHs+1pJcxKKSTJjFFqDoVK
+ d/DO1L9qYu+2TeM+4rUW0ikSrXnDP27QQvlbMbW+syAQ0RWFtSbkMWMGYMZ9kQyfeSXBBno4pal
+ Fsv1e94mbqFSoYqx4K7iQaTl1xTSPmBRMCniN6C1p7BPImryLDyGLUAmf4xW2NLUDEadGeMI0jG
+ JahKDtADXMLugCp1YtXSzSLZ/WQH3KGNNem1MtfV6tVdFZv+YqS8DUIlBfXoLlRQBB3eRZ+g7av
+ qZbJ4Qgju0ypxgFeDSvAJX3U0peRwASCoEURBYZdqwkrsjmqw83c8KlTVRrEhH8X6gBByoPCkVu
+ Loh+bsLdrf1HsJL9VDJk0mJ9QakuTNmC60xFfSvfCBqsO8bvIfq0CAQawmBvNlyerWQpi9sCpWU
+ xhwrY6uPNosUnvg==
+X-Developer-Key: i=marco.mattiolo@runbox.com; a=openpgp;
+ fpr=1AD0BEE8E4221961E6DC3531738F972A9ED7C5C7
+X-Endpoint-Received: by B4 Relay for marco.mattiolo@runbox.com/default with auth_id=1746
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-mi_enum_attr() requires the compression unit of every non-resident
-attribute segment except the first one of a sparse or compressed
-attribute to be 0. ntfs-3g (libntfs ntfs_non_resident_attr_record_add())
-writes the standard compression unit (4) into every segment of a
-compressed attribute, so a compressed file whose runs no longer fit in
-one MFT record cannot be read by ntfs3:
+Includes refactoring of the existing S6SY761 driver to support
+reset and mode-switch pins. S6SY761 driver is already used by
+the Galaxy S9 (Korea version, sdm845-samsung-starqltechn) and
+a few others.
 
-  ntfs3(loop0): ino=7011, mi_enum_attr
+Patch 4 includes touchscreen support for blueline (Google Pixel 3).
 
-and every read returns -EINVAL, while ntfs-3g, the ntfs driver and
-ntfsck read and check the file fine. Before commit 2afd4d267e6d
-("fs/ntfs3: Mark inode as bad as soon as error detected in
-mi_enum_attr()") the segment was silently skipped instead.
+Applied and built on top of sdm845-next-20261120, successfully tested
+on the relevant Google Pixel 3 XL (google-crosshatch) device.
 
-ntfs3 never uses the compression unit of a later segment.
-attr_is_frame_compressed() and the other users take it from the first
-segment. Check it only in the first segment of an attribute that is
-neither sparse nor compressed.
-
-Reproduced on a 64 MiB volume with 512-byte clusters and fragmented free
-space: ntfs-3g writes a 3 MB compressible file into a compressed
-directory; its $DATA takes three MFT records, all with compression unit
-4.
-
-Fixes: 4342306f0f0d ("fs/ntfs3: Add file operations and implementation")
-Cc: stable@vger.kernel.org
-Signed-off-by: Ernest Borowski <ernest.borowski.git@proton.me>
+Suggested-by: David Heidelberg <david@ixit.cz>
+Signed-off-by: Marco Mattiolo <marco.mattiolo@runbox.com>
 ---
- fs/ntfs3/record.c | 7 ++++++-
- 1 file changed, 6 insertions(+), 1 deletion(-)
+Marco Mattiolo (5):
+      dt-bindings: input: touchscreen: samsung,s6sy761: Introduce reset and mode-switch GPIOs
+      Input: s6sy761 - Add optional reset GPIO support
+      Input: s6sy761 - Add mode-switch support
+      arm64: dts: qcom: sdm845-google: Group touchscreen pins, add mode-switch pin
+      arm64: dts: qcom: sdm845-google-crosshatch: Add touchscreen support
 
-diff --git a/fs/ntfs3/record.c b/fs/ntfs3/record.c
-index 7669db5314..16c22e2bb0 100644
---- a/fs/ntfs3/record.c
-+++ b/fs/ntfs3/record.c
-@@ -381,7 +381,12 @@ struct ATTRIB *mi_enum_attr(struct ntfs_inode *ni, struct mft_inode *mi,
- 		if (tot_size > alloc_size)
- 			goto out;
- 	} else {
--		if (attr->nres.c_unit)
-+		/*
-+		 * Only the compression unit of the first segment is used.
-+		 * ntfs-3g also stores it in the later segments of a compressed
-+		 * attribute, so do not insist on 0 there.
-+		 */
-+		if (!svcn && attr->nres.c_unit)
- 			goto out;
- 
- 		if (alloc_size > mi->sbi->volume.size)
+ .../input/touchscreen/samsung,s6sy761.yaml         | 10 +++++++
+ .../arm64/boot/dts/qcom/sdm845-google-blueline.dts | 19 ++++++++++++-
+ arch/arm64/boot/dts/qcom/sdm845-google-common.dtsi | 31 ++++++++++++++--------
+ .../boot/dts/qcom/sdm845-google-crosshatch.dts     | 23 +++++++++++++---
+ drivers/input/touchscreen/s6sy761.c                | 22 +++++++++++++++
+ 5 files changed, 90 insertions(+), 15 deletions(-)
+---
+base-commit: e5aad2bdbbee783611d32599f89cea3f12f9593d
+change-id: 20261204-crosshatch_touchscreen-64a3a45f32f1
 
--- 
-2.56.1
+Best regards,
+--  
+Marco Mattiolo <marco.mattiolo@runbox.com>
 
