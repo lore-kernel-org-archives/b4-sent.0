@@ -1,78 +1,58 @@
-From: Ayubjon Qosimov <ayubjon@amazon.de>
-Date: Fri, 04 Dec 2026 15:29:33 +0000
-Subject: [PATCH 5/5] LoongArch: Use reserve_memblock_reserved_resources()
+From: Daniel Turull <daniel.turull@ericsson.com>
+Date: Fri, 04 Dec 2026 15:55:17 +0000
+Subject: [auh][PATCH] b4-config: Add basic b4 config file
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261204-b4-iomem-ev5-v1-5-ccf26a176cf6@amazon.de>
-References: <20261204-b4-iomem-ev5-v1-0-ccf26a176cf6@amazon.de>
-In-Reply-To: <20261204-b4-iomem-ev5-v1-0-ccf26a176cf6@amazon.de>
-To: Andrew Morton <akpm@linux-foundation.org>
-Cc: Mike Rapoport <rppt@kernel.org>, linux-mm@kvack.org, 
- Catalin Marinas <catalin.marinas@arm.com>, Will Deacon <will@kernel.org>, 
- Mark Rutland <mark.rutland@arm.com>, linux-arm-kernel@lists.infradead.org, 
- Paul Walmsley <pjw@kernel.org>, linux-riscv@lists.infradead.org, 
- Huacai Chen <chenhuacai@kernel.org>, loongarch@lists.linux.dev, 
- nh-open-source@amazon.com, linux-kernel@vger.kernel.org, 
- Ayubjon Qosimov <ayubjon@amazon.de>
+Message-Id: <20261204-b4config-v1-1-82d0bd19e36d@ericsson.com>
+X-B4-Tracking: v=1; b=H4sIAGTiEmsC/yXMQQ5AMBCF4avIrDVpqxVxFbGoMRiLkhaRiLsrl
+ l/yv3dBpMAUoc4uCHRw5MUnqDwDnJwfSXCfDFrqUmlpRGdw8QOPQktbUYHWqR4h5Wuggc/vqml
+ /x72bCbd337h9auG+H+PLGX5xAAAA
+X-Change-ID: 20261204-b4config-2058e3c5a1dc
+To: yocto-patches@lists.yoctoproject.org
+Cc: alex.kanavin@gmail.com, Daniel Turull <daniel.turull@ericsson.com>
 X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1796398168; l=1578;
- i=ayubjon@amazon.de; s=20261204; h=from:subject:message-id;
- bh=YcQFsL/rC/aWy4VcyYmEK3672r/kppKcX2XYFpogiHU=;
- b=PLGgoQZPnxpIZhf53VsVBCDcxXYHfU34QYXG2FrziDTzesYfhJZFm8U/YtJV4mxGhvB6YRC20
- PRxE1nHKxuICVoQYqpWHjweAx5Q1IHiBVvd35+SLtxNY+RFmVf2U8xi
-X-Developer-Key: i=ayubjon@amazon.de; a=ed25519;
- pk=KnzbUPrer2U+2wk5baVXtcZeIH2YKoyiwWDGMJt0X8Q=
-X-Endpoint-Received: by B4 Relay for ayubjon@amazon.de/20261204 with auth_id=1744
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1796399726; l=994;
+ i=daniel.turull@ericsson.com; s=20261019; h=from:subject:message-id;
+ bh=9b0juF27+EgwVvicHOAL/nn+Rl7iFPjPjDS6URTfwSs=;
+ b=RhrDolPdH0K0dEsF5GPUVMhz8fXdNdv984H/KEtZTq4bDG8ezt+gsswRENBJ/XbP+K8EQxFJs
+ f2hQcYC/ypHC+qpPiStZghGSAXTpaJIdlhvgI7zbHxNs6x+6kMKkDnH
+X-Developer-Key: i=daniel.turull@ericsson.com; a=ed25519;
+ pk=1QF/qsfvjFl7t7iTI/kFZLai0GKLGnc1IqJ5WJopBbY=
+X-Endpoint-Received: by B4 Relay for daniel.turull@ericsson.com/20261019 with auth_id=1240
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-reserve_memblock_reserved_regions() is a copy of what
-reserve_memblock_reserved_resources() now does, with "Reserved" as the
-name of the children. Use the helper instead. LoongArch does not support
-Kexec HandOver, so this only removes a duplicate loop: /proc/iomem is
-unchanged.
+b4[1] is a very nice tool for mail-based contribution. A config[2] file
+exists to set up a few defaults. We can use it to set the Cc recipients
+to always add, in our case the mailing list.
 
-Signed-off-by: Ayubjon Qosimov <ayubjon@amazon.de>
+Default configuration taken from oe-core and adapted to AUH.
+
+[1] https://pypi.org/project/b4/
+[2] https://b4.docs.kernel.org/en/latest/config.html
+
+Signed-off-by: Daniel Turull <daniel.turull@ericsson.com>
 ---
- arch/loongarch/kernel/setup.c | 24 ++----------------------
- 1 file changed, 2 insertions(+), 22 deletions(-)
+ .b4-config | 5 +++++
+ 1 file changed, 5 insertions(+)
 
-diff --git a/arch/loongarch/kernel/setup.c b/arch/loongarch/kernel/setup.c
-index 6fa4a22a58fd..6e80384dfb0b 100644
---- a/arch/loongarch/kernel/setup.c
-+++ b/arch/loongarch/kernel/setup.c
-@@ -542,28 +542,8 @@ arch_initcall(arch_reserve_pio_range);
- 
- static int __init reserve_memblock_reserved_regions(void)
- {
--	u64 i, j;
--
--	for (i = 0; i < num_standard_resources; ++i) {
--		struct resource *mem = &standard_resources[i];
--		phys_addr_t r_start, r_end, mem_size = resource_size(mem);
--
--		if (!memblock_is_region_reserved(mem->start, mem_size))
--			continue;
--
--		for_each_reserved_mem_range(j, &r_start, &r_end) {
--			resource_size_t start, end;
--
--			start = max(PFN_PHYS(PFN_DOWN(r_start)), mem->start);
--			end = min(PFN_PHYS(PFN_UP(r_end)) - 1, mem->end);
--
--			if (start > mem->end || end < mem->start)
--				continue;
--
--			reserve_region_with_split(mem, start, end, "Reserved");
--		}
--	}
--
-+	reserve_memblock_reserved_resources(standard_resources,
-+					    num_standard_resources, "Reserved");
- 	return 0;
- }
- arch_initcall(reserve_memblock_reserved_regions);
+diff --git a/.b4-config b/.b4-config
+new file mode 100644
+index 0000000..fc26dcf
+--- /dev/null
++++ b/.b4-config
+@@ -0,0 +1,5 @@
++[b4]
++  send-series-to = yocto-patches@lists.yoctoproject.org
++  send-series-cc = alex.kanavin@gmail.com
++  prep-pre-flight-checks = disable-needs-auto-to-cc, disable-needs-checking
++  send-presubject = "[auh]"
 
--- 
-2.47.3
+---
+base-commit: 190d56344e6f633714c83802ef7b0b22c660c161
+change-id: 20261204-b4config-2058e3c5a1dc
+
+Best regards,
+--  
+Daniel Turull <daniel.turull@ericsson.com>
 
