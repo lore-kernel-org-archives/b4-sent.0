@@ -1,10 +1,11 @@
 From: Jim Cromie <jim.cromie@gmail.com>
-Date: Fri, 04 Dec 2026 11:27:55 -0700
-Subject: [PATCH v3 4/5] dyndbg: Batch static branch updates across queries
+Date: Fri, 04 Dec 2026 11:27:56 -0700
+Subject: [PATCH v3 5/5] dyndbg: Batch classmap param bit-changes into
+ multi-query
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261204-jump-batch-261128-v3-4-2adda55a5d71@gmail.com>
+Message-Id: <20261204-jump-batch-261128-v3-5-2adda55a5d71@gmail.com>
 References: <20261204-jump-batch-261128-v3-0-2adda55a5d71@gmail.com>
 In-Reply-To: <20261204-jump-batch-261128-v3-0-2adda55a5d71@gmail.com>
 To: Thomas Gleixner <tglx@kernel.org>, Ingo Molnar <mingo@redhat.com>, 
@@ -16,121 +17,171 @@ To: Thomas Gleixner <tglx@kernel.org>, Ingo Molnar <mingo@redhat.com>,
  Andrew Morton <akpm@linux-foundation.org>
 Cc: linux-kernel@vger.kernel.org, Jim Cromie <jim.cromie@gmail.com>
 X-Mailer: b4 0.14.3
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1796408901; l=3737;
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1796408901; l=6117;
  i=jim.cromie@gmail.com; s=20260203; h=from:subject:message-id;
- bh=3nDQ8dGv6DiuAB8FPHMmWpoE3ZayR0ivy0+eNK9CmQ4=;
- b=6CIWy1n/IU7wcLMgULV6JGy+XHkB7IWdS9qD8kHaHNp3D13yhooj5wRG6+jWIBSSSkATalyLT
- du6atgGv7aOD8NT7vacuBEKFZMeHA4WJ0TcsFyyWPxf16dz6Me6Fo6H
+ bh=PkEce7I4oJX8ETJsiWLcLLeVVnUK6lzItFcDmze/6ac=;
+ b=tbMJm+gsnvf7f2thmADysF+dxrdax602aAJaMmSXFwpqsQJl2tt91Yh6T9hAlmGpt4AwbMwI4
+ dYDkKUPuxkfBegUswEk2h1gvZSHpUmrrEIT2/d6lRFhci+9B2v5fg7/
 X-Developer-Key: i=jim.cromie@gmail.com; a=ed25519;
  pk=C6E5ODlPQo7ZBynATXH9wg7K6HxP0pIXyf4s38Qw0XE=
 X-Endpoint-Received: by B4 Relay for jim.cromie@gmail.com/20260203 with auth_id=958
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-Enabling or disabling pr_debug() callsites in ddebug_change() currently
-patches each callsite's static branch synchronously, triggering one
-cross-CPU text-poke IPI sequence per matched site. Because
-ddebug_change() also acquires and releases ddebug_lock on every query,
-semicolon-separated multi-queries cannot coalesce updates across
-sub-queries either.
+ddebug_apply_class_bitmap() currently invokes ddebug_exec_queries()
+once per changed bit in a classmap parameter, re-acquiring ddebug_lock,
+flushing a separate static_key_batch, and re-scanning ddebug_tables for
+every toggled class on a single sysfs write.
 
-Hoist ddebug_lock and wrap the sub-query loop in static_key_batch
-inside ddebug_exec_queries(). Disjoint sub-queries (e.g.
-"class A +p; class B +p") coalesce into one shared text-poke batch,
-while overlapping toggles (e.g. "module foo +p; func bar -p" or
-"+p;-p") automatically flush the pending batch when revisiting a key so
-the first state settles before queuing the reverse transition.
+Now that ddebug_exec_queries() holds ddebug_lock and static_key_batch
+across semicolon-separated sub-queries, formatting all toggled class
+bits into one multi-query buffer lets a classmap bitmap write coalesce
+all class updates into a single batched submission:
 
-1. Replace mutex_lock(&ddebug_lock) and mutex_unlock(&ddebug_lock) in
-   ddebug_change() with lockdep_assert_held(&ddebug_lock).
+1. Return early when the new and old bitmaps match or ddebug_tables is
+   empty. Built-in module parameters invoke param_set_dyndbg_classes()
+   from parse_args() before SLUB is initialized and before
+   dynamic_debug_init() populates ddebug_tables; returning 0 preserves
+   the existing empty-table no-op while avoiding pre-SLUB kmalloc().
 
-2. Acquire ddebug_lock once in ddebug_exec_queries() and wrap the
-   sub-query loop in scoped_guard(static_key_batch), flushing all
-   queued static branch updates before releasing ddebug_lock.
+2. Allocate a PAGE_SIZE query buffer and format each toggled class bit
+   as a semicolon-separated class query, trimming the trailing
+   semicolon before passing the buffer to ddebug_exec_queries().
+
+3. Bail out on negative returns from ddebug_apply_class_bitmap() in
+   param_set_dyndbg_classnames() and param_set_dyndbg_classes() without
+   updating *dcp->bits or *dcp->lvl, so allocation or query failures do
+   not desynchronize cached state and turn retries into no-ops.
+
+NB: The PAGE_SIZE query buffer cannot reasonably overflow: even with
+32 classes toggling at once, it fits class names over ~111 characters
+each -- well past anything readable or usable -- and still returns
+-ENOSPC on WARN_ON_ONCE() defensively. A forthcoming classmaps-fixes
+series will add compile time limits to ensure this.
 
 Signed-off-by: Jim Cromie <jim.cromie@gmail.com>
 ---
- lib/dynamic_debug.c | 42 +++++++++++++++++++++++-------------------
- 1 file changed, 23 insertions(+), 19 deletions(-)
+ lib/dynamic_debug.c | 63 +++++++++++++++++++++++++++++++++++++++--------------
+ 1 file changed, 47 insertions(+), 16 deletions(-)
 
 diff --git a/lib/dynamic_debug.c b/lib/dynamic_debug.c
-index 18a71a9108d3..1659c0604b18 100644
+index 1659c0604b18..f4516803f6e8 100644
 --- a/lib/dynamic_debug.c
 +++ b/lib/dynamic_debug.c
-@@ -170,7 +170,7 @@ static struct ddebug_class_map *ddebug_find_valid_class(struct ddebug_table cons
-  * Search the tables for _ddebug's which match the given `query' and
-  * apply the `flags' and `mask' to them.  Returns number of matching
-  * callsites, normally the same as number of changes.  If verbose,
-- * logs the changes.  Takes ddebug_lock.
-+ * logs the changes.  Caller must hold ddebug_lock.
-  */
- static int ddebug_change(const struct ddebug_query *query,
- 			 struct flag_settings *modifiers)
-@@ -183,8 +183,9 @@ static int ddebug_change(const struct ddebug_query *query,
- 	struct ddebug_class_map *map = NULL;
- 	int __outvar valid_class;
- 
-+	lockdep_assert_held(&ddebug_lock);
+@@ -610,11 +610,20 @@ static int ddebug_exec_queries(char *query, const char *modname)
+ static int ddebug_apply_class_bitmap(const struct ddebug_class_param *dcp,
+ 				     unsigned long *new_bits, unsigned long *old_bits)
+ {
+-#define QUERY_SIZE 128
+-	char query[QUERY_SIZE];
+ 	const struct ddebug_class_map *map = dcp->map;
+-	int matches = 0;
+-	int bi, ct;
++	int bi, pos = 0, matches = 0;
++	char *buf;
 +
- 	/* search for matching ddebugs */
--	mutex_lock(&ddebug_lock);
- 	list_for_each_entry(dt, &ddebug_tables, link) {
++	/*
++	 * Short-circuit no-op writes and early-boot param parsing before
++	 * dynamic_debug_init() populates ddebug_tables and SLUB is up.
++	 */
++	if (*new_bits == *old_bits || list_empty(&ddebug_tables))
++		return 0;
++
++	buf = kmalloc(PAGE_SIZE, GFP_KERNEL);
++	if (!buf)
++		return -ENOMEM;
  
- 		/* match against the module name */
-@@ -263,7 +264,6 @@ static int ddebug_change(const struct ddebug_query *query,
- 			dp->flags = newflags;
- 		}
- 	}
--	mutex_unlock(&ddebug_lock);
+ 	v2pr_info("apply: 0x%lx to: 0x%lx\n", *new_bits, *old_bits);
  
- 	if (!nfound && verbose)
- 		pr_info("no matches for query\n");
-@@ -573,26 +573,30 @@ static int ddebug_exec_queries(char *query, const char *modname)
- 	char *split;
- 	int i, errs = 0, exitcode = 0, rc, nfound = 0;
+@@ -622,15 +631,21 @@ static int ddebug_apply_class_bitmap(const struct ddebug_class_param *dcp,
+ 		if (test_bit(bi, new_bits) == test_bit(bi, old_bits))
+ 			continue;
  
--	for (i = 0; query; query = split) {
--		split = strpbrk(query, ";\n");
--		if (split)
--			*split++ = '\0';
+-		snprintf(query, QUERY_SIZE, "class %s %c%s", map->class_names[bi],
+-			 test_bit(bi, new_bits) ? '+' : '-', dcp->flags);
 -
--		query = skip_spaces(query);
--		if (!query || !*query || *query == '#')
--			continue;
-+	mutex_lock(&ddebug_lock);
-+	scoped_guard(static_key_batch) {
-+		for (i = 0; query; query = split) {
-+			split = strpbrk(query, ";\n");
-+			if (split)
-+				*split++ = '\0';
-+
-+			query = skip_spaces(query);
-+			if (!query || !*query || *query == '#')
-+				continue;
+-		ct = ddebug_exec_queries(query, NULL);
+-		matches += ct;
++		pos += scnprintf(buf + pos, PAGE_SIZE - pos, "class %s %c%s;",
++				 map->class_names[bi],
++				 test_bit(bi, new_bits) ? '+' : '-', dcp->flags);
++	}
  
--		vpr_info("query %d: \"%s\" mod:%s\n", i, query, modname ?: "*");
-+			vpr_info("query %d: \"%s\" mod:%s\n", i, query, modname ?: "*");
- 
--		rc = ddebug_exec_query(query, modname);
--		if (rc < 0) {
--			errs++;
--			exitcode = rc;
--		} else {
--			nfound += rc;
-+			rc = ddebug_exec_query(query, modname);
-+			if (rc < 0) {
-+				errs++;
-+				exitcode = rc;
-+			} else {
-+				nfound += rc;
-+			}
-+			i++;
- 		}
--		i++;
+-		v2pr_info("bit_%d: %d matches on class: %s -> 0x%lx\n", bi,
+-			  ct, map->class_names[bi], *new_bits);
++	if (WARN_ON_ONCE(pos >= PAGE_SIZE - 1)) {
++		kfree(buf);
++		return -ENOSPC;
  	}
-+	mutex_unlock(&ddebug_lock);
- 	if (i)
- 		v2pr_info("processed %d queries, with %d matches, %d errs\n",
- 			 i, nfound, errs);
++	if (pos) {
++		buf[pos - 1] = '\0'; /* trim trailing ';' */
++		matches = ddebug_exec_queries(buf, NULL);
++	}
++
++	kfree(buf);
+ 	return matches;
+ }
+ 
+@@ -646,7 +661,7 @@ static int param_set_dyndbg_classnames(const char *instr, const struct kernel_pa
+ 	const struct ddebug_class_map *map = dcp->map;
+ 	unsigned long curr_bits, old_bits;
+ 	char *cl_str, *p, *tmp;
+-	int cls_id, totct = 0;
++	int cls_id, rc, totct = 0;
+ 	bool wanted;
+ 
+ 	cl_str = tmp = kstrdup_and_replace(instr, '\n', '\0', GFP_KERNEL);
+@@ -685,7 +700,12 @@ static int param_set_dyndbg_classnames(const char *instr, const struct kernel_pa
+ 				continue;
+ 			}
+ 			curr_bits ^= BIT(cls_id);
+-			totct += ddebug_apply_class_bitmap(dcp, &curr_bits, dcp->bits);
++			rc = ddebug_apply_class_bitmap(dcp, &curr_bits, dcp->bits);
++			if (rc < 0) {
++				kfree(tmp);
++				return rc;
++			}
++			totct += rc;
+ 			*dcp->bits = curr_bits;
+ 			v2pr_info("%s: changed bit %d:%s\n", KP_NAME(kp), cls_id,
+ 				  map->class_names[cls_id]);
+@@ -695,7 +715,12 @@ static int param_set_dyndbg_classnames(const char *instr, const struct kernel_pa
+ 			old_bits = CLASSMAP_BITMASK(*dcp->lvl);
+ 			curr_bits = CLASSMAP_BITMASK(cls_id + (wanted ? 1 : 0 ));
+ 
+-			totct += ddebug_apply_class_bitmap(dcp, &curr_bits, &old_bits);
++			rc = ddebug_apply_class_bitmap(dcp, &curr_bits, &old_bits);
++			if (rc < 0) {
++				kfree(tmp);
++				return rc;
++			}
++			totct += rc;
+ 			*dcp->lvl = (cls_id + (wanted ? 1 : 0));
+ 			v2pr_info("%s: changed bit-%d: \"%s\" %lx->%lx\n", KP_NAME(kp), cls_id,
+ 				  map->class_names[cls_id], old_bits, curr_bits);
+@@ -758,7 +783,10 @@ int param_set_dyndbg_classes(const char *instr, const struct kernel_param *kp)
+ 			inrep &= CLASSMAP_BITMASK(map->length);
+ 		}
+ 		v2pr_info("bits:%lx > %s\n", inrep, KP_NAME(kp));
+-		totct += ddebug_apply_class_bitmap(dcp, &inrep, dcp->bits);
++		rc = ddebug_apply_class_bitmap(dcp, &inrep, dcp->bits);
++		if (rc < 0)
++			return rc;
++		totct += rc;
+ 		*dcp->bits = inrep;
+ 		break;
+ 	case DD_CLASS_TYPE_LEVEL_NUM:
+@@ -771,7 +799,10 @@ int param_set_dyndbg_classes(const char *instr, const struct kernel_param *kp)
+ 		old_bits = CLASSMAP_BITMASK(*dcp->lvl);
+ 		new_bits = CLASSMAP_BITMASK(inrep);
+ 		v2pr_info("lvl:%ld bits:0x%lx > %s\n", inrep, new_bits, KP_NAME(kp));
+-		totct += ddebug_apply_class_bitmap(dcp, &new_bits, &old_bits);
++		rc = ddebug_apply_class_bitmap(dcp, &new_bits, &old_bits);
++		if (rc < 0)
++			return rc;
++		totct += rc;
+ 		*dcp->lvl = inrep;
+ 		break;
+ 	default:
 
 -- 
 2.56.1
