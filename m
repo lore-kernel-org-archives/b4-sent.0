@@ -1,103 +1,97 @@
-From: "Bin Luo (University of Electronic Science and Technology of China)" <luob87709@gmail.com>
-To: David Heidelberg <david@ixit.cz>, 
- "David S. Miller" <davem@davemloft.net>, Eric Dumazet <edumazet@kernel.org>, 
- Jakub Kicinski <kuba@kernel.org>, Paolo Abeni <pabeni@redhat.com>, 
- Simon Horman <horms@kernel.org>
-Cc: Krzysztof Kozlowski <krzk@kernel.org>, oe-linux-nfc@lists.linux.dev, 
- netdev@vger.kernel.org, linux-kernel@vger.kernel.org, 
- stable@vger.kernel.org
-Subject: [PATCH net v2 3/3] nfc: digital: stop works and drain commands
- before nfc_remove_device()
-Date: Fri, 04 Dec 2026 14:06:59 +0800
-Message-ID: <20261204060656.503-4-luob87709@gmail.com>
-In-Reply-To: <20261204060656.503-1-luob87709@gmail.com>
-References: <20261204060656.503-1-luob87709@gmail.com>
-Content-Type: text/plain; charset="utf-8"
-Content-Transfer-Encoding: 8bit
+From: Arun Iyengar <aiyengar1990@gmail.com>
+Subject: [PATCH v5 0/2] media: verisilicon: Fix VDPU2 decoder error
+ handling
+Date: Fri, 04 Dec 2026 06:34:40 +0000
+Message-Id: <20261204-vdpu2-errreset-v5-0-ec5b097a5b0b@gmail.com>
 MIME-Version: 1.0
-X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1796364416; l=3011;
- i=luob87709@gmail.com; h=from:subject:message-id;
- bh=v5KfW0UNSQFRZ8yi8UuJ0xJZO/7+hqO1jJC3C4bTMuU=;
- b=b4VUI8BX+BDF4fMai5kYpq44rkZF5jYGxOVS5G6iGpQ14yuDWbOD+Z3ft6j/lEWTV1xW1qaLe
- PtJO+AI0harD6yXl3fZc4uJquZZ8AvEWpzkgvwShm+w3csgO0dQYmt8
-X-Developer-Key: i=luob87709@gmail.com; a=ed25519;
- pk=qac/JyfPpjPD91IsbcZY5AvHG2LdM5meIPeVzh4kuN0=
-X-Endpoint-Received: by B4 Relay for luob87709@gmail.com/default with auth_id=1739
+Content-Type: text/plain; charset="utf-8"
+Content-Transfer-Encoding: 7bit
+X-B4-Tracking: v=1; b=H4sIAAAAAAAC/2XP3wrCIBiH4VsJjzP8n+uo+4gOdH5uRm2hS4rYv
+ eeKYGyHP/ieV3yjBDFAQofNG0XIIYW+K0NuN6huTdcADq5sxAhTlFKJs7s/GIYYIyQYsFZa7wn
+ hFTccFXSP4MPzGzydfzs97AXqYapMF21IQx9f3xczne7+8WoZzxQT7LU3gnCrDDfH5mbCdVf3N
+ zTFM5txRlacFa69AC8lKAew5HzO6YrzwsmeWwnSOqfEkos5VysuCjeVlJbW2pbfzfk4jh+KcKZ
+ rewEAAA==
+X-Change-ID: 20261115-vdpu2-errreset-8688700393a3
+To: Nicolas Dufresne <nicolas.dufresne@collabora.com>, 
+ Benjamin Gaignard <benjamin.gaignard@collabora.com>, 
+ Philipp Zabel <p.zabel@pengutronix.de>, 
+ Mauro Carvalho Chehab <mchehab@kernel.org>, 
+ Heiko Stuebner <heiko@sntech.de>, Jonas Karlman <jonas@kwiboo.se>, 
+ Boris Brezillon <boris.brezillon@collabora.com>, 
+ Hans Verkuil <hverkuil@kernel.org>
+Cc: linux-media@vger.kernel.org, linux-rockchip@lists.infradead.org, 
+ linux-arm-kernel@lists.infradead.org, linux-kernel@vger.kernel.org, 
+ Arun Iyengar <aiyengar1990@gmail.com>, stable@vger.kernel.org
+X-Mailer: b4 0.15.2
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1796366081; l=2722;
+ i=aiyengar1990@gmail.com; s=20261110; h=from:subject:message-id;
+ bh=ySxUAI06D9i3oxjen5abxXYH3B7pTR3PG3T8PbxMAGk=;
+ b=kj/18xQ4Ue0N/aqq54Cn8s4hBUCO52buaqQwmU2wsQna1F51ONbBY+6aQxN/jBbbizAxZ+b11
+ dQGr7UvVjLBCbBnUCxoXZSgSo7JGVgm8N8TiE4qX4uYvqziGLrPYqKt
+X-Developer-Key: i=aiyengar1990@gmail.com; a=ed25519;
+ pk=zXpRgUTrhaFe6jLyPqbBy3ccfkj04w0g2690Wv3mg+0=
+X-Endpoint-Received: by B4 Relay for aiyengar1990@gmail.com/20261110 with auth_id=1480
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-nfc_digital_unregister_device() currently calls nfc_unregister_device()
-before cancelling poll_work, cmd_work, and cmd_complete_work and before
-draining ddev->cmd_queue.
+The VDPU2 decoder reports failed decodes as done, and after an error
+its interrupt handler can finish a job while the decoder may still be
+active.
 
-nfc_unregister_device() calls nfc_llcp_unregister_device(), which
-tears down and releases struct nfc_llcp_local (dropping its reference
-and scheduling local_release_work() to kfree(local)).  Afterwards,
-still-running cmd_complete_work or the cmd_queue drain loop invokes
-cmd->cmd_cb(ddev, cmd->cb_context, ...) -> nfc_llcp_recv(local, ...),
-passing a struct nfc_llcp_local pointer that has already been
-unregistered and may already be freed.  In addition,
-digital_wq_cmd_complete() can re-schedule cmd_work after
-cancel_work_sync(&ddev->cmd_work) returns.
+Tested on Orange Pi 5 (RK3588S), v7.3-based KASAN kernel:
+an MPEG-2 request with an all-zero payload raised the buffer empty
+interrupt (status 0x41); the decoder was reset and the request failed
+in 2-5 ms, with no IOMMU fault, interrupt storm or timeout. Decoder
+timeouts over that run: 0, against 10 unpatched. 88 MPEG streams
+decode identically to the unpatched kernel; MPEG-1 decoded three
+times without a hang.
+5 bus errors, 5 timeouts and 3 buffer empty interrupts, injected by a
+test-only patch, each reset the decoder once and ended the job; the
+next decode was bit-exact. 1097 resets in error-stream stress, no
+watchdog; VP8 61/61 and H.264 conformance unchanged.
+Build-tested on media next. Buffer empty was only triggered with
+MPEG-2. RK3399 and RK3568 untested.
 
-Mirror nci_unregister_device(): call nfc_unregister_rfkill() first to
-set dev->shutting_down and prevent new core operations, permanently
-stop poll_work, cmd_work, and cmd_complete_work with
-disable_delayed_work_sync()/disable_work_sync(), drain cmd_queue while
-LLCP is still registered, and finally call nfc_remove_device().
+Developed with Claude (Anthropic), which wrote the code and the commit
+messages. I reviewed every change.
 
-Discovered by AI-assisted code review after observing nfc_llcp_recv()
-callbacks running after nfc_llcp_unregister_device() during nfcsim
-module unload; regression-tested in QEMU KVM (KASAN, LOCKDEP,
-DEBUG_OBJECTS) across 200 nfcsim load/unload cycles and against
-tools/testing/selftests/nci/nci_dev (8/8 passed).
-
-Fixes: 4b10884eb428 ("NFC: Digital Protocol stack implementation")
-Fixes: 82e57952869f ("NFC: digital: Call pending command callbacks at device unregister")
-Cc: stable@vger.kernel.org
-Signed-off-by: Bin Luo (University of Electronic Science and Technology of China) <luob87709@gmail.com>
+Signed-off-by: Arun Iyengar <aiyengar1990@gmail.com>
 ---
+Changes in v5:
+- Patch 2: also reset and fail the job on buffer empty, dropping the
+  keep-job branch (v2) and the DEC_E read (v3): on buffer empty the core
+  does not reset itself and stays enabled waiting for stream a stateless
+  job cannot supply, so keeping the job leaves a running decoder that can
+  only end in a timeout (on RK3588 it read IOVA 0 into an IOMMU fault)
+- Rebased on media next
+- Link to v4: https://patch.msgid.link/20261126-vdpu2-errreset-v4-0-a955b1c8b119@gmail.com
+
+Changes in v4:
+- Patch 2: soft-reset the decoder after a bus, stream or ASO error
+  or a timeout, before finishing the job (Nicolas)
+- Rebased on media next
+- Link to v3: https://patch.msgid.link/20261121-vdpu2-errreset-v3-0-073b5e5bdd64@gmail.com
+
+Changes in v3:
+- Patch 2: read DEC_E before clearing the status, as G2 does (Sashiko)
+- Link to v2: https://patch.msgid.link/20261120-vdpu2-errreset-v2-0-8f4ef55e6dee@gmail.com
+
 Changes in v2:
-- Resend cleanly via b4 web relay (v1 patch was line-wrapped by Gmail)
-  and include all three NFC teardown fixes as a threaded series.
+- Patch 2: no reset after an error; handle the interrupt like the G2
+  handler instead (Nicolas)
+- Link to v1: https://patch.msgid.link/20261119-vdpu2-errreset-v1-0-f8fa403b6a3a@gmail.com
 
- net/nfc/digital_core.c | 10 ++++++----
- 1 file changed, 6 insertions(+), 4 deletions(-)
+---
+Arun Iyengar (2):
+      media: verisilicon: Don't report VDPU2 decoder errors as success
+      media: verisilicon: Reset the VDPU2 decoder after an error
 
-diff --git a/net/nfc/digital_core.c b/net/nfc/digital_core.c
-index 1823622..7b8d72f 100644
---- a/net/nfc/digital_core.c
-+++ b/net/nfc/digital_core.c
-@@ -836,15 +836,15 @@ void nfc_digital_unregister_device(struct nfc_digital_dev *ddev)
- {
- 	struct digital_cmd *cmd, *n;
- 
--	nfc_unregister_device(ddev->nfc_dev);
-+	nfc_unregister_rfkill(ddev->nfc_dev);
- 
- 	mutex_lock(&ddev->poll_lock);
- 	ddev->poll_tech_count = 0;
- 	mutex_unlock(&ddev->poll_lock);
- 
--	cancel_delayed_work_sync(&ddev->poll_work);
--	cancel_work_sync(&ddev->cmd_work);
--	cancel_work_sync(&ddev->cmd_complete_work);
-+	disable_delayed_work_sync(&ddev->poll_work);
-+	disable_work_sync(&ddev->cmd_work);
-+	disable_work_sync(&ddev->cmd_complete_work);
- 
- 	list_for_each_entry_safe(cmd, n, &ddev->cmd_queue, queue) {
- 		list_del(&cmd->queue);
-@@ -859,6 +859,8 @@ void nfc_digital_unregister_device(struct nfc_digital_dev *ddev)
- 		kfree(cmd->mdaa_params);
- 		kfree(cmd);
- 	}
-+
-+	nfc_remove_device(ddev->nfc_dev);
- }
- EXPORT_SYMBOL(nfc_digital_unregister_device);
- 
--- 
-2.43.0
+ .../media/platform/verisilicon/rockchip_vpu_hw.c   | 37 ++++++++++++++++++++--
+ 1 file changed, 34 insertions(+), 3 deletions(-)
+---
+base-commit: d99d0a5a82f54a169b45b81a5da8a0985008a205
+change-id: 20261115-vdpu2-errreset-8688700393a3
 
+Best regards,
+--  
+Arun Iyengar <aiyengar1990@gmail.com>
 
