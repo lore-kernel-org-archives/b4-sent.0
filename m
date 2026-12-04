@@ -1,15 +1,13 @@
 From: Arun Iyengar <aiyengar1990@gmail.com>
-Subject: [PATCH v2 0/4] accel/rocket: Fix teardown with a job on the NPU
-Date: Fri, 04 Dec 2026 06:35:03 +0000
-Message-Id: <20261204-rocket-fixes-v2-0-e9f9bb6f1304@gmail.com>
+Date: Fri, 04 Dec 2026 06:35:04 +0000
+Subject: [PATCH v2 1/4] accel/rocket: Wait for in-flight jobs before
+ releasing the file's BOs
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-X-B4-Tracking: v=1; b=H4sIAAAAAAAC/1WNzQ6CMBCEX4Xs2Zr+SdCT72E4wLrCqlDTVqIhv
- LstnDx+mZlvZgjkmQKcihk8TRzYjQn0rgDsm7EjwdfEoKUulTJSeIcPiuLGHwqClDUVNtq0RJA
- mL09rkBaXeuPwbu+EMTtyo+cQnf+uf5PKvU2tpfpXT0pIcaxKNHRAaq09d0PDzz26AeplWX5aS
- iDFugAAAA==
-X-Change-ID: 20261130-rocket-fixes-e1438ca23bee
+Message-Id: <20261204-rocket-fixes-v2-1-e9f9bb6f1304@gmail.com>
+References: <20261204-rocket-fixes-v2-0-e9f9bb6f1304@gmail.com>
+In-Reply-To: <20261204-rocket-fixes-v2-0-e9f9bb6f1304@gmail.com>
 To: Tomeu Vizoso <tomeu@tomeuvizoso.net>, Oded Gabbay <ogabbay@kernel.org>
 Cc: Heiko Stuebner <heiko@sntech.de>, 
  Jeff Hugo <jeff.hugo@oss.qualcomm.com>, 
@@ -21,71 +19,142 @@ Cc: Heiko Stuebner <heiko@sntech.de>,
  linux-media@vger.kernel.org, linaro-mm-sig@lists.linaro.org, 
  stable@vger.kernel.org, Arun Iyengar <aiyengar1990@gmail.com>
 X-Mailer: b4 0.15.2
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1796366104; l=2564;
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1796366104; l=4244;
  i=aiyengar1990@gmail.com; s=20261110; h=from:subject:message-id;
- bh=mkA6pecDk6VclhQ2YAXyK4UorcCeYT1uusqsNCPmszY=;
- b=cEpF3ZNU5efjugV2xCP9vuuLgzkjgxm/ZdC2FBd/+MKx15pGdc0FUMUDrRhAAdZLoxqRi22OY
- t3loX4APmQWDM+5jkoDTuv/0Tn1ws+ShrAEog0qXxCbbFzWo4cYY9dz
+ bh=lKKlWIKLclIq4gYcMwiG/6R6DHfnb2Z9/TmHv3N2/PM=;
+ b=oSgNpKUal+eKrXHvdAn9/Uwgu75cRq0RpgGvpUBvz6LVezgBDDiYmlF5puhF+r7m9mgZiNkP3
+ VwloLLqio2fCjwNibCNSKW3NvIRH5BcccFEyO+VuNWyQsp433kGHBmt
 X-Developer-Key: i=aiyengar1990@gmail.com; a=ed25519;
  pk=zXpRgUTrhaFe6jLyPqbBy3ccfkj04w0g2690Wv3mg+0=
 X-Endpoint-Received: by B4 Relay for aiyengar1990@gmail.com/20261110 with auth_id=1480
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-Four fixes for teardown with a job on the NPU: at file close, in the
-timeout reset and at core unbind.
+drm_release() drops the GEM handles before calling postclose, where the
+scheduler entity is torn down. Jobs already on the NPU can use any BO of
+the file by address, not only the ones they list, so a killed process
+gets its BOs unmapped under a running job. The job then times out.
 
-1: wait for the file's jobs before its BOs are released.
-2: reset the core before detaching its IOMMU (same change as Midgy
-   Balon's RK3568 RFC, linked in the patch).
-3: stop the scheduler before releasing the IOMMU group.
-4: reset the core at unbind, which also cancels the job on the NPU.
+Tear the entity down from the release fop instead, and wait for the
+file's last job to finish there.
 
-Tested on an Orange Pi 5 (RK3588), 7.3, KASAN. Patches 1-2: 70 SIGKILLs
-during inference, no job timeout (before: 12 in 10 kills); 10 faulting
-jobs, no IOMMU stall timeout or warning (before: 75 and 10), also with
-the next-20261127 rockchip-iommu.c. Patch 3: core unbound while its
-timeout handler ran (forced by a test delay): no oops, core rebound,
-inference unchanged (before: NULL dereference in iommu_detach_group()).
-Patch 4: core unbound with a job running (5 runs), with a hung job (5)
-and idle (3): no oops, file close returns, core rebound, inference
-unchanged (before: file close hangs on a hung job; the NULL detach from
-the interrupt handler follows from the code, I could not trigger it).
-
-Not fixed: a file that stays open across a core unbind keeps a
-scheduler entity on the torn-down scheduler (freed run queue, queued
-jobs never run). That needs the entity lifetime reworked.
-
-Developed with Claude (Anthropic), which wrote the code and the commit
-messages.
-
+Fixes: 0810d5ad88a1 ("accel/rocket: Add job submission IOCTL")
+Cc: stable@vger.kernel.org
 Signed-off-by: Arun Iyengar <aiyengar1990@gmail.com>
 ---
-Changes in v2:
-- New patch 3: stop the scheduler before releasing the IOMMU group
-  (Sashiko).
-- New patch 4: reset the core at unbind.
-- Patch 1: drop a comment that repeated the commit message.
-- Patch 2 unchanged.
-- Link to v1: https://patch.msgid.link/20261201-rocket-fixes-v1-0-986c3e5ceb44@gmail.com
+ drivers/accel/rocket/rocket_drv.c | 24 ++++++++++++++++++++++--
+ drivers/accel/rocket/rocket_drv.h |  2 ++
+ drivers/accel/rocket/rocket_job.c | 14 ++++++++++++--
+ 3 files changed, 36 insertions(+), 4 deletions(-)
 
----
-Arun Iyengar (4):
-      accel/rocket: Wait for in-flight jobs before releasing the file's BOs
-      accel/rocket: Reset the core before detaching its IOMMU
-      accel/rocket: Stop the scheduler before releasing the IOMMU group
-      accel/rocket: Reset the core at unbind
+diff --git a/drivers/accel/rocket/rocket_drv.c b/drivers/accel/rocket/rocket_drv.c
+index e62a20edeca7..e45b3c22b31e 100644
+--- a/drivers/accel/rocket/rocket_drv.c
++++ b/drivers/accel/rocket/rocket_drv.c
+@@ -3,6 +3,7 @@
+ 
+ #include <drm/drm_accel.h>
+ #include <drm/drm_drv.h>
++#include <drm/drm_file.h>
+ #include <drm/drm_gem.h>
+ #include <drm/drm_ioctl.h>
+ #include <drm/rocket_accel.h>
+@@ -122,7 +123,6 @@ rocket_postclose(struct drm_device *dev, struct drm_file *file)
+ {
+ 	struct rocket_file_priv *rocket_priv = file->driver_priv;
+ 
+-	rocket_job_close(rocket_priv);
+ 	rocket_vm_put(rocket_priv->vm);
+ 	kfree(rocket_priv);
+ 	module_put(THIS_MODULE);
+@@ -138,7 +138,27 @@ static const struct drm_ioctl_desc rocket_drm_driver_ioctls[] = {
+ 	ROCKET_IOCTL(FINI_BO, fini_bo),
+ };
+ 
+-DEFINE_DRM_ACCEL_FOPS(rocket_accel_driver_fops);
++static int rocket_release(struct inode *inode, struct file *filp)
++{
++	struct drm_file *file = filp->private_data;
++
++	rocket_job_close(file->driver_priv);
++
++	return drm_release(inode, filp);
++}
++
++static const struct file_operations rocket_accel_driver_fops = {
++	.owner		= THIS_MODULE,
++	.open		= accel_open,
++	.release	= rocket_release,
++	.unlocked_ioctl	= drm_ioctl,
++	.compat_ioctl	= drm_compat_ioctl,
++	.poll		= drm_poll,
++	.read		= drm_read,
++	.llseek		= noop_llseek,
++	.mmap		= drm_gem_mmap,
++	.fop_flags	= FOP_UNSIGNED_OFFSET,
++};
+ 
+ /*
+  * Rocket driver version:
+diff --git a/drivers/accel/rocket/rocket_drv.h b/drivers/accel/rocket/rocket_drv.h
+index 7069ececffc4..f7a77ea98467 100644
+--- a/drivers/accel/rocket/rocket_drv.h
++++ b/drivers/accel/rocket/rocket_drv.h
+@@ -26,6 +26,8 @@ struct rocket_file_priv {
+ 
+ 	struct drm_gpu_scheduler **scheds;
+ 	struct drm_sched_entity sched_entity;
++
++	struct dma_fence *last_job_fence;
+ };
+ 
+ struct rocket_vm *rocket_vm_get(struct rocket_file_priv *rocket_priv);
+diff --git a/drivers/accel/rocket/rocket_job.c b/drivers/accel/rocket/rocket_job.c
+index 454d465a39e3..32926afb0144 100644
+--- a/drivers/accel/rocket/rocket_job.c
++++ b/drivers/accel/rocket/rocket_job.c
+@@ -210,7 +210,8 @@ static void rocket_attach_object_fences(struct drm_gem_object **bos,
+ 		dma_resv_add_fence(bos[i]->resv, fence, usage);
+ }
+ 
+-static int rocket_job_push(struct rocket_job *job)
++static int rocket_job_push(struct rocket_file_priv *file_priv,
++			   struct rocket_job *job)
+ {
+ 	struct rocket_device *rdev = job->rdev;
+ 	struct drm_gem_object **bos;
+@@ -246,6 +247,9 @@ static int rocket_job_push(struct rocket_job *job)
+ 
+ 		kref_get(&job->refcount); /* put by scheduler job completion */
+ 
++		dma_fence_put(file_priv->last_job_fence);
++		file_priv->last_job_fence = dma_fence_get(job->inference_done_fence);
++
+ 		drm_sched_entity_push_job(&job->base);
+ 	}
+ 
+@@ -585,6 +589,12 @@ void rocket_job_close(struct rocket_file_priv *rocket_priv)
+ 	struct drm_sched_entity *entity = &rocket_priv->sched_entity;
+ 
+ 	drm_sched_entity_destroy(entity);
++
++	if (rocket_priv->last_job_fence) {
++		dma_fence_wait(rocket_priv->last_job_fence, false);
++		dma_fence_put(rocket_priv->last_job_fence);
++	}
++
+ 	kfree(rocket_priv->scheds);
+ }
+ 
+@@ -641,7 +651,7 @@ static int rocket_ioctl_submit_job(struct drm_device *dev, struct drm_file *file
+ 
+ 	rjob->out_bo_count = job->out_bo_handle_count;
+ 
+-	ret = rocket_job_push(rjob);
++	ret = rocket_job_push(file_priv, rjob);
+ 	if (ret)
+ 		goto out_cleanup_job;
+ 
 
- drivers/accel/rocket/rocket_core.c |  2 +-
- drivers/accel/rocket/rocket_core.h |  2 ++
- drivers/accel/rocket/rocket_drv.c  | 24 ++++++++++++++++++++++--
- drivers/accel/rocket/rocket_drv.h  |  2 ++
- drivers/accel/rocket/rocket_job.c  | 37 +++++++++++++++++++++++++++++++------
- 5 files changed, 58 insertions(+), 9 deletions(-)
----
-base-commit: 502ea48d0d8fa5dd0c31dc449efb3d82deef8efe
-change-id: 20261130-rocket-fixes-e1438ca23bee
-
-Best regards,
---  
-Arun Iyengar <aiyengar1990@gmail.com>
+-- 
+2.55.0
 
