@@ -1,11 +1,11 @@
 From: Jim Cromie <jim.cromie@gmail.com>
-Date: Fri, 04 Dec 2026 11:27:52 -0700
-Subject: [PATCH v3 1/5] x86/alternatives: Keep text-poke batch sorted on
- insert
+Date: Fri, 04 Dec 2026 11:27:53 -0700
+Subject: [PATCH v3 2/5] x86/jump_label: Sync
+ arch_jump_label_transform_queue() with batch limit
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261204-jump-batch-261128-v3-1-2adda55a5d71@gmail.com>
+Message-Id: <20261204-jump-batch-261128-v3-2-2adda55a5d71@gmail.com>
 References: <20261204-jump-batch-261128-v3-0-2adda55a5d71@gmail.com>
 In-Reply-To: <20261204-jump-batch-261128-v3-0-2adda55a5d71@gmail.com>
 To: Thomas Gleixner <tglx@kernel.org>, Ingo Molnar <mingo@redhat.com>, 
@@ -17,154 +17,142 @@ To: Thomas Gleixner <tglx@kernel.org>, Ingo Molnar <mingo@redhat.com>,
  Andrew Morton <akpm@linux-foundation.org>
 Cc: linux-kernel@vger.kernel.org, Jim Cromie <jim.cromie@gmail.com>
 X-Mailer: b4 0.14.3
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1796408901; l=5381;
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1796408901; l=5175;
  i=jim.cromie@gmail.com; s=20260203; h=from:subject:message-id;
- bh=TZ8HKn3UVuaE6kj3AkuTTHHiQ+sb4n1neYei6BdCFzQ=;
- b=az0uPz7ngZOzVLFQAZcodOxeY312NfF2KDbpYF+01HCWmgZ14fa2/ctzhMzDXpMnnkN3/vAkC
- nG7uFyuo5Q6CIb9gZl2oLvMs5pj4BquGN8XubOD/ouZ5Vk5UfwUvOeq
+ bh=n/Dd3OJkqLoj4U8rpcE5pJYOFyymBypHiVA2d1bDm/Y=;
+ b=ZS7OSNMTTfE6YjINU9emICYI7FYarvGQYHSmqnt7QfN+Jy9rrZjRMDhbGpcUHyrjcpiARSqbt
+ isicCjoIa8FBIlCoyzHemce7qrT3H52PWXoWWfsHA7Nxkzd9G4EEC+A
 X-Developer-Key: i=jim.cromie@gmail.com; a=ed25519;
  pk=C6E5ODlPQo7ZBynATXH9wg7K6HxP0pIXyf4s38Qw0XE=
 X-Endpoint-Received: by B4 Relay for jim.cromie@gmail.com/20260203 with auth_id=958
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-smp_text_poke_int3_handler() runs __inline_bsearch() over
-text_poke_array.vec[] to resolve and emulate in-flight poke sites in
-INT3 trap context, requiring vec[] to stay strictly sorted by poke
-address. Currently smp_text_poke_batch_add() enforces ordering by
-flushing the batch whenever a new address is lower than the tail entry.
+__jump_label_update() expects arch_jump_label_transform_queue() to
+return false when the current architecture batch cannot accept another
+poke, so the caller can apply the pending batch and queue that entry at
+the start of a fresh batch. On x86, however,
+arch_jump_label_transform_queue() calls smp_text_poke_batch_add(),
+which silently flushes text_poke_array when it fills
+(TEXT_POKE_ARRAY_MAX = 256) or hits an already-queued address, and
+unconditionally returns true.
 
-ftrace submits its poke addresses in ascending order, so the queue fills
-to capacity before flushing. But batching across multiple static keys
-(such as dyndbg walking descriptors) submits poke addresses out of code
-order, triggering a flush and IPIs after ~2 entries on average.
+Hiding those flush boundaries is harmless when updating one static key
+at a time, where key->enabled stays fixed across internal flushes.
+Multi-key static_key_batch updates, however, defer publishing
+key->enabled = 1 until the batch flushes: because multi-site (e.g.
+inlined) keys fill the 256-entry text_poke_array ahead of the 256-key
+queue, jump_label.c needs the false return so it can flush the pending
+batch, publish completed key states, and start the next batch in
+lockstep without extra runt flushes.
 
-Because text_poke_array.vec[] is private under text_mutex until
-smp_text_poke_batch_finish() publishes text_poke_array_refs,
-out-of-order entries can be inserted into sorted position instead of
-flushing early.
+1. Extract smp_text_poke_batch_try_add() in alternative.c, returning
+   false without flushing when text_poke_array is full or addr is
+   already queued, and keep smp_text_poke_batch_add() as an
+   auto-flushing wrapper for callers such as ftrace_replace_code().
 
-Inserting in sorted order also allows detecting duplicate addresses in
-a submitted stream (which binary search also forbids), so when an
-address is already queued we can flush the current batch to apply that
-pending state first and start the next batch with the new update (e.g.
-a "+p;-p" toggle by dyndbg, or a re-target by ftrace) without warning.
-
-1. Test new pokes for a tail append first in text_poke_find_slot(),
-   which replaces text_poke_addr_ordered(): when vec[] is empty or addr
-   exceeds the tail entry, return nr_entries in one comparison (the
-   ftrace fast path). Requiring addr to exceed the tail also catches
-   adjacent duplicate addresses that the old check let through.
-
-2. Otherwise, use binary search on vec[] to find the sorted insertion
-   slot for addr; if addr is already queued, return false so
-   smp_text_poke_batch_add() flushes the pending batch and starts the
-   next batch with the new poke.
-
-3. Pass the slot to __smp_text_poke_batch_add(), using memmove() to
-   shift trailing entries up when inserting ahead of the tail (skipped
-   on tail appends; ~1 KB moved on average within the 4 KB vec[] page).
+2. Call smp_text_poke_batch_try_add() in x86's
+   arch_jump_label_transform_queue() and return its result so
+   __jump_label_update() flushes and starts a fresh batch on boundary
+   hits.
 
 Signed-off-by: Jim Cromie <jim.cromie@gmail.com>
 ---
- arch/x86/kernel/alternative.c | 57 +++++++++++++++++++++++++++++++------------
- 1 file changed, 41 insertions(+), 16 deletions(-)
+ arch/x86/include/asm/text-patching.h |  1 +
+ arch/x86/kernel/alternative.c        | 34 ++++++++++++++++++++++++++++------
+ arch/x86/kernel/jump_label.c         |  6 ++++--
+ 3 files changed, 33 insertions(+), 8 deletions(-)
 
+diff --git a/arch/x86/include/asm/text-patching.h b/arch/x86/include/asm/text-patching.h
+index ea09381070e8..de43b5266867 100644
+--- a/arch/x86/include/asm/text-patching.h
++++ b/arch/x86/include/asm/text-patching.h
+@@ -41,6 +41,7 @@ extern void *text_poke_set(void *addr, int c, size_t len);
+ extern int smp_text_poke_int3_handler(struct pt_regs *regs);
+ extern void smp_text_poke_single(void *addr, const void *opcode, size_t len, const void *emulate);
+ 
++bool smp_text_poke_batch_try_add(void *addr, const void *opcode, size_t len, const void *emulate);
+ extern void smp_text_poke_batch_add(void *addr, const void *opcode, size_t len, const void *emulate);
+ extern void smp_text_poke_batch_finish(void);
+ 
 diff --git a/arch/x86/kernel/alternative.c b/arch/x86/kernel/alternative.c
-index efbc11f8c336..c837678f379f 100644
+index c837678f379f..034a9f1d8568 100644
 --- a/arch/x86/kernel/alternative.c
 +++ b/arch/x86/kernel/alternative.c
-@@ -2955,13 +2955,17 @@ void smp_text_poke_batch_finish(void)
- 	text_poke_array.nr_entries = 0;
- }
- 
--static void __smp_text_poke_batch_add(void *addr, const void *opcode, size_t len, const void *emulate)
-+static void __smp_text_poke_batch_add(void *addr, const void *opcode, size_t len, const void *emulate, int pos)
- {
- 	struct smp_text_poke_loc *tpl;
- 	struct insn insn;
- 	int ret, i = 0;
- 
--	tpl = &text_poke_array.vec[text_poke_array.nr_entries++];
-+	tpl = &text_poke_array.vec[pos];
-+	if (pos < text_poke_array.nr_entries)
-+		memmove(tpl + 1, tpl,
-+			(text_poke_array.nr_entries - pos) * sizeof(*tpl));
-+	text_poke_array.nr_entries++;
- 
- 	if (len == 6)
- 		i = 1;
-@@ -3032,26 +3036,42 @@ static void __smp_text_poke_batch_add(void *addr, const void *opcode, size_t len
- 	}
- }
- 
--/*
-- * We hard rely on the text_poke_array.vec being ordered; ensure this is so by flushing
-- * early if needed.
-+/**
-+ * text_poke_find_slot() -- find sorted insertion index for @addr in vec[]
-+ * @addr:	address to patch
-+ * @pos:	output insertion index in text_poke_array.vec[]
-+ *
-+ * smp_text_poke_int3_handler() binary-searches text_poke_array.vec[], so
-+ * entries must stay strictly sorted with no duplicates. Append at nr_entries
-+ * when @addr exceeds the tail entry; otherwise binary-search vec[].
-+ *
-+ * Return: true with *@pos set if @addr is not yet queued, or false if @addr
-+ * is already in vec[] (caller must finish() the current batch first).
-  */
--static bool text_poke_addr_ordered(void *addr)
-+static bool text_poke_find_slot(void *addr, int *pos)
- {
-+	int nr = text_poke_array.nr_entries;
-+	int lo = 0, hi = nr;
-+
- 	WARN_ON_ONCE(!addr);
- 
--	if (!text_poke_array.nr_entries)
-+	*pos = nr;
-+	if (!nr || addr > text_poke_addr(&text_poke_array.vec[nr - 1]))
- 		return true;
- 
--	/*
--	 * If the last current entry's address is higher than the
--	 * new entry's address we'd like to add, then ordering
--	 * is violated and we must first flush all pending patching
--	 * requests:
--	 */
--	if (text_poke_addr(text_poke_array.vec + text_poke_array.nr_entries-1) > addr)
-+	while (lo < hi) {
-+		int mid = (lo + hi) >> 1;
-+
-+		if (addr > text_poke_addr(&text_poke_array.vec[mid]))
-+			lo = mid + 1;
-+		else
-+			hi = mid;
-+	}
-+
-+	if (addr == text_poke_addr(&text_poke_array.vec[lo]))
- 		return false;
- 
-+	*pos = lo;
+@@ -3075,6 +3075,32 @@ static bool text_poke_find_slot(void *addr, int *pos)
  	return true;
  }
  
-@@ -3070,9 +3090,14 @@ static bool text_poke_addr_ordered(void *addr)
++/**
++ * smp_text_poke_batch_try_add() -- queue a batched live-kernel text poke
++ * @addr:	address to patch
++ * @opcode:	opcode of new instruction
++ * @len:	length to copy
++ * @emulate:	instruction to be emulated
++ *
++ * Queue a patching request in sorted position for execution on the next
++ * smp_text_poke_batch_finish() call without finish()ing an existing batch.
++ *
++ * Return: true if queued, or false if the batch is full or @addr is already
++ * queued.
++ */
++bool __ref smp_text_poke_batch_try_add(void *addr, const void *opcode,
++				       size_t len, const void *emulate)
++{
++	int pos;
++
++	if (text_poke_array.nr_entries == TEXT_POKE_ARRAY_MAX ||
++	    !text_poke_find_slot(addr, &pos))
++		return false;
++
++	__smp_text_poke_batch_add(addr, opcode, len, emulate, pos);
++	return true;
++}
++
+ /**
+  * smp_text_poke_batch_add() -- update instruction on live kernel on SMP, batched
+  * @addr:	address to patch
+@@ -3090,14 +3116,10 @@ static bool text_poke_find_slot(void *addr, int *pos)
   */
  void __ref smp_text_poke_batch_add(void *addr, const void *opcode, size_t len, const void *emulate)
  {
--	if (text_poke_array.nr_entries == TEXT_POKE_ARRAY_MAX || !text_poke_addr_ordered(addr))
-+	int pos = 0;
-+
-+	if (text_poke_array.nr_entries == TEXT_POKE_ARRAY_MAX ||
-+	    !text_poke_find_slot(addr, &pos)) {
+-	int pos = 0;
+-
+-	if (text_poke_array.nr_entries == TEXT_POKE_ARRAY_MAX ||
+-	    !text_poke_find_slot(addr, &pos)) {
++	if (!smp_text_poke_batch_try_add(addr, opcode, len, emulate)) {
  		smp_text_poke_batch_finish();
--	__smp_text_poke_batch_add(addr, opcode, len, emulate);
-+		pos = 0;
-+	}
-+	__smp_text_poke_batch_add(addr, opcode, len, emulate, pos);
+-		pos = 0;
++		__smp_text_poke_batch_add(addr, opcode, len, emulate, 0);
+ 	}
+-	__smp_text_poke_batch_add(addr, opcode, len, emulate, pos);
  }
  
  /**
+diff --git a/arch/x86/kernel/jump_label.c b/arch/x86/kernel/jump_label.c
+index a7949a54a0ff..4a7daea5ce6e 100644
+--- a/arch/x86/kernel/jump_label.c
++++ b/arch/x86/kernel/jump_label.c
+@@ -124,6 +124,7 @@ bool arch_jump_label_transform_queue(struct jump_entry *entry,
+ 				     enum jump_label_type type)
+ {
+ 	struct jump_label_patch jlp;
++	bool queued;
+ 
+ 	if (system_state == SYSTEM_BOOTING) {
+ 		/*
+@@ -135,9 +136,10 @@ bool arch_jump_label_transform_queue(struct jump_entry *entry,
+ 
+ 	mutex_lock(&text_mutex);
+ 	jlp = __jump_label_patch(entry, type);
+-	smp_text_poke_batch_add((void *)jump_entry_code(entry), jlp.code, jlp.size, NULL);
++	queued = smp_text_poke_batch_try_add((void *)jump_entry_code(entry),
++					     jlp.code, jlp.size, NULL);
+ 	mutex_unlock(&text_mutex);
+-	return true;
++	return queued;
+ }
+ 
+ void arch_jump_label_transform_apply(void)
 
 -- 
 2.56.1
