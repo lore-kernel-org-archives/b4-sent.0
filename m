@@ -1,67 +1,103 @@
-From: Fil Dunsky <filipp.dunsky@gmail.com>
-Date: Sat, 05 Dec 2026 01:22:50 +0300
-Subject: [PATCH v4 6/6] MAINTAINERS: Add CS7542 PCIe support
+From: Song Yan <imeoer@gmail.com>
+Date: Sat, 05 Dec 2026 07:14:28 +0800
+Subject: [PATCH v2] ovl: do not revalidate disconnected real dentries
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261205-b4-cs7542-pcie-v4-6-6d0101b281b4@gmail.com>
-References: <20261205-b4-cs7542-pcie-v4-0-6d0101b281b4@gmail.com>
-In-Reply-To: <20261205-b4-cs7542-pcie-v4-0-6d0101b281b4@gmail.com>
-To: Manivannan Sadhasivam <mani@kernel.org>, Vinod Koul <vkoul@kernel.org>, 
- Rob Herring <robh@kernel.org>, Krzysztof Kozlowski <krzk+dt@kernel.org>, 
- Conor Dooley <conor+dt@kernel.org>, Fil Dunsky <filipp.dunsky@gmail.com>
-Cc: Jingoo Han <jingoohan1@gmail.com>, 
- Lorenzo Pieralisi <lpieralisi@kernel.org>, 
- Krzysztof Wilczynski <kwilczynski@kernel.org>, 
- Bjorn Helgaas <bhelgaas@google.com>, 
- Neil Armstrong <neil.armstrong@linaro.org>, Stephen Boyd <sboyd@kernel.org>, 
- Philipp Zabel <p.zabel@pengutronix.de>, linux-pci@vger.kernel.org, 
- linux-phy@lists.infradead.org, devicetree@vger.kernel.org, 
- linux-arm-kernel@lists.infradead.org, linux-kernel@vger.kernel.org
-X-Mailer: b4 0.14.3
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1796422965; l=1340;
- i=filipp.dunsky@gmail.com; s=20260930; h=from:subject:message-id;
- bh=UkNEp3aTxpqmCVLytwCu3R3LsqauciH/R0akRPMKUaA=;
- b=kiA41e2sX70Mbe6XfGV+S+6ZS09YXKbuN/5cSe0yNQXaLFBjCb++aoOTa+tI0HrwqQ2itsGO2
- ExRyTWyjvtsAVdB91iUHF3mffpH3u3fKXjQG9PELj1b+F9srPuQasHV
-X-Developer-Key: i=filipp.dunsky@gmail.com; a=ed25519;
- pk=JAYP8e2rJ54DHOmhNtXud8rl1igAaAXoOHxtJmVXI1g=
-X-Endpoint-Received: by B4 Relay for filipp.dunsky@gmail.com/20260930 with auth_id=1085
+Message-Id: <20261205-b4-ovl-disconnected-revalidate-v2-1-29c6dbd484c6@gmail.com>
+X-B4-Tracking: v=1; b=H4sIAFNJE2sC/42OTQ6CMBSEr0K69hlaKqgr72FY9OcBz0BrWmw0h
+ Ltb8AIuv2Tmm1lYxEAY2bVYWMBEkbzLIA4FM4NyPQLZzEyUouailKAl+DSCpWi8c2hmtJCLaiS
+ rZoTTuZIVal1zgyxLngE7eu8D9/bH8aUfubdZt8RAcfbhsz9IfMv9PZY4cOguuhNNY7mS1a2fF
+ I1H4yfWruv6BeJQ8dDeAAAA
+X-Change-ID: 20261204-b4-ovl-disconnected-revalidate-58343ebb61ce
+To: Miklos Szeredi <miklos@szeredi.hu>, Amir Goldstein <amir73il@gmail.com>
+Cc: linux-unionfs@vger.kernel.org, fuse-devel@lists.linux.dev, 
+ linux-fsdevel@vger.kernel.org, linux-kernel@vger.kernel.org, 
+ stable@vger.kernel.org, Song Yan <imeoer@gmail.com>
+X-Mailer: b4 0.16.0
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1796426067; l=3204;
+ i=imeoer@gmail.com; s=20261204; h=from:subject:message-id;
+ bh=OS4g8VE5HDtb7I5DyI/KG6LXlcQ3drFbZ2361SJ5ZhA=;
+ b=Fa4OMiMZ68S8d3gIood+a1p5lxvbHiBv1Yz1mQEqaRsRuAK3hcwrX9x/nyVB+7ZdNwWsbmJm1
+ 6h0fR3b8zwkAMxzHow4ngml1VLT9/5XTCqJmAtIqd/3tQD9frG42hXr
+X-Developer-Key: i=imeoer@gmail.com; a=ed25519;
+ pk=5RgsvI1vnl2kzcLzb8lP5SsJnzoa+D6+3MfSpqRukEY=
+X-Endpoint-Received: by B4 Relay for imeoer@gmail.com/20261204 with auth_id=1736
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-Cover the PCIe host, SerDes PHY and their bindings under the existing
-CS7542 global control entry. The shared clock/reset provider and reset
-specifier header are already covered by the prerequisite series.
+When looking up a copied-up non-directory file with a lower origin
+after dcache eviction (e.g. drop_caches=2), ovl_lookup() decodes
+trusted.overlay.origin via exportfs_decode_fh() -> d_obtain_alias() and
+stores the resulting disconnected dentry (d_parent == d, d_name == "/")
+in oe->lowerstack[0].dentry.
 
-Signed-off-by: Fil Dunsky <filipp.dunsky@gmail.com>
+On the next cached lookup, ovl_revalidate_real() invokes
+d->d_op->d_revalidate(dir, &n.name, d, flags) on that disconnected
+dentry, passing d's own non-directory inode as dir and "/" as name.
+VFS never calls ->d_revalidate() on IS_ROOT() dentries, and on a FUSE
+lowerdir this fails persistently with -ESTALE: since v7.1 (commits
+2396356a945b and 5a6baf204610) the d_obtain_alias() dentry has epoch 0
+while fc->epoch starts at 1, so fuse_dentry_revalidate() returns 0
+immediately; on older kernels fuse_get_dentry() invalidates the entry
+timeout and fuse_dentry_revalidate() sends FUSE_LOOKUP(file_ino, "/"),
+which fails with -ENOTDIR.  Because ovl_revalidate_real() turns 0 into
+-ESTALE without dropping the overlay dentry, subsequent accesses keep
+failing until the overlay dentry is evicted.
+
+Reproducer with a FUSE lowerdir (index=on ensures origin decoding is
+enabled for FUSE's null s_uuid even when redirect_dir/xino are off):
+
+  mount -t overlay ovl \
+    -o lowerdir=lower,upperdir=upper,workdir=work,index=on merged
+  echo copied >> merged/f
+  sync && echo 2 > /proc/sys/vm/drop_caches
+  stat merged/f   # ok
+  cat merged/f    # ESTALE
+
+Check IS_ROOT(d) before fetching the parent in ovl_revalidate_real()
+and return 1, matching VFS behavior.  The upper dentry is still
+revalidated as usual, and a root or disconnected lower origin dentry
+has no parent-child name binding to revalidate.
+
+Fixes: a9d019573e88 ("ovl: lookup non-dir copy-up-origin by file handle")
+Cc: stable@vger.kernel.org
+Signed-off-by: Song Yan <imeoer@gmail.com>
 ---
- MAINTAINERS | 6 +++++-
- 1 file changed, 5 insertions(+), 1 deletion(-)
+Changes in v2:
+- Check IS_ROOT(d) before fetching the parent in ovl_revalidate_real()
+  as suggested by Amir Goldstein.
+- Update Fixes tag to a9d019573e88 ("ovl: lookup non-dir copy-up-origin
+  by file handle").
+- Update the FUSE epoch regression version from 6.16 to v7.1.
+- Keep index=on in the reproducer (FUSE leaves sb->s_uuid null, so
+  ovl_lower_uuid_ok() disables origin decoding when
+  ovl_allow_offline_changes() is true).
+- Link to v1: https://patch.msgid.link/20261204-b4-ovl-disconnected-revalidate-v1-1-f9bf277d1a43@gmail.com
+---
+ fs/overlayfs/super.c | 4 ++++
+ 1 file changed, 4 insertions(+)
 
-diff --git a/MAINTAINERS b/MAINTAINERS
-index 703e95e83..8921c91a7 100644
---- a/MAINTAINERS
-+++ b/MAINTAINERS
-@@ -2949,13 +2949,17 @@ F:	tools/perf/tests/shell/coresight/*
- F:	tools/perf/util/cs-etm-decoder/*
- F:	tools/perf/util/cs-etm.*
+diff --git a/fs/overlayfs/super.c b/fs/overlayfs/super.c
+index e61aab199..94e1d00ce 100644
+--- a/fs/overlayfs/super.c
++++ b/fs/overlayfs/super.c
+@@ -95,6 +95,10 @@ static int ovl_revalidate_real(struct dentry *d, unsigned int flags, bool weak)
+ 		struct inode *dir;
+ 		struct name_snapshot n;
  
--ARM/CORTINA SYSTEMS CS7542 GLOBAL CONTROL
-+ARM/CORTINA SYSTEMS CS7542 GLOBAL CONTROL AND PCIE
- M:	Fil Dunsky <filipp.dunsky@gmail.com>
- L:	linux-arm-kernel@lists.infradead.org (moderated for non-subscribers)
- S:	Maintained
-+F:	Documentation/devicetree/bindings/pci/cortina,cs7542-pcie.yaml
-+F:	Documentation/devicetree/bindings/phy/cortina,cs7542-pcie-phy.yaml
- F:	Documentation/devicetree/bindings/pinctrl/cortina,cs7542-pinctrl.yaml
- F:	Documentation/devicetree/bindings/soc/cortina/
- F:	drivers/clk/clk-cs7542.c
-+F:	drivers/pci/controller/dwc/pcie-cs7542.c
-+F:	drivers/phy/phy-cs7542-pcie.c
- F:	drivers/pinctrl/pinctrl-cs7542.c
- F:	drivers/reset/reset-cs7542.c
- F:	include/dt-bindings/clock/cortina,cs7542-clock.h
++		/* Like the VFS, do not revalidate a root or disconnected dentry */
++		if (IS_ROOT(d))
++			return 1;
++
+ 		if (flags & LOOKUP_RCU) {
+ 			parent = READ_ONCE(d->d_parent);
+ 			dir = d_inode_rcu(parent);
 
--- 
-2.53.0
+---
+base-commit: 007722b8211f7b34fdf21b1e6a9c32497633ea29
+change-id: 20261204-b4-ovl-disconnected-revalidate-58343ebb61ce
+
+Best regards,
+--  
+Song Yan <imeoer@gmail.com>
 
