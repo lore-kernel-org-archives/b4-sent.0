@@ -1,11 +1,11 @@
 From: Peter LaDow <pladow@gmail.com>
-Date: Fri, 04 Dec 2026 07:15:11 -0800
-Subject: [PATCH v6 2/4] dt-bindings: leds: ti,lp5860: Document I2C
- interface
+Date: Fri, 04 Dec 2026 07:15:12 -0800
+Subject: [PATCH v6 3/4] leds: rgb: lp5860: Consolidate common probe setup
+ in lp5860_device_init()
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261204-add-i2c-support-for-lp5860-v6-2-08ab1f8f4039@gmail.com>
+Message-Id: <20261204-add-i2c-support-for-lp5860-v6-3-08ab1f8f4039@gmail.com>
 References: <20261204-add-i2c-support-for-lp5860-v6-0-08ab1f8f4039@gmail.com>
 In-Reply-To: <20261204-add-i2c-support-for-lp5860-v6-0-08ab1f8f4039@gmail.com>
 To: Lee Jones <lee@kernel.org>, Pavel Machek <pavel@kernel.org>, 
@@ -17,83 +17,154 @@ To: Lee Jones <lee@kernel.org>, Pavel Machek <pavel@kernel.org>,
 Cc: Peter LaDow <pladow@gmail.com>, linux-leds@vger.kernel.org, 
  devicetree@vger.kernel.org, linux-kernel@vger.kernel.org
 X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1796397313; l=2126;
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1796397313; l=4334;
  i=pladow@gmail.com; s=20261120; h=from:subject:message-id;
- bh=nhl0yiIpk80GPlaTFEtGHDcuWUZeZYqEaeOWGU9ccIU=;
- b=PE5N7Y8E9tLpNCM8Uzo0Xz7TTam6YzaYCIQUYpKE1VBTFKgUZNxH9LR+v34aCiort9xtzPeGI
- ocgQ3caW8KrAf+uX5QDw1bAYYBqNYtUtiJkcVGSO4BkSIF9BqIQChf7
+ bh=Mexz0IzAdAPGQp6NAO7Eqzl9yDnJz8D6hLylbTKoutk=;
+ b=xBLPwWPS0PvTPfWFuvmMKNrySZMJgR9aYBntvBbFJg7Q6lnHgRJzv2nOIOUXnJ3afI3adyjkc
+ rPEI83TBt/wCnAhH/9+9RlPWSBFkSjNw6UL3bzoV3jIYQqWszmq3NGP
 X-Developer-Key: i=pladow@gmail.com; a=ed25519;
  pk=GEdL9uXOAV0PnykeFpXX87oqKs0/Ac0qAUc4Oow7WN4=
 X-Endpoint-Received: by B4 Relay for pladow@gmail.com/20261120 with auth_id=1585
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-Document the I2C 7-bit page-zero base address convention (0x40, 0x44,
-0x48, or 0x4c) and add an I2C example node to the TI LP5860 binding.
+Pass the initialized struct regmap pointer into lp5860_device_init() and
+move child-node validation, struct lp5860 allocation, mutex setup, and
+driver data assignment into the core initialization helper.
+
+This avoids duplicating common probe boilerplate across bus front-ends in
+preparation for adding I2C interface support.
+
+Tested on ZynqMP (ZU3) via the I2C bus front-end; SPI changes were
+compile-tested only.
 
 Signed-off-by: Peter LaDow <pladow@gmail.com>
 ---
- .../devicetree/bindings/leds/leds-lp5860.yaml      | 44 ++++++++++++++++++++++
- 1 file changed, 44 insertions(+)
+ drivers/leds/rgb/leds-lp5860-core.c | 26 ++++++++++++++++++++++--
+ drivers/leds/rgb/leds-lp5860-spi.c  | 40 ++++++-------------------------------
+ drivers/leds/rgb/leds-lp5860.h      |  2 +-
+ 3 files changed, 31 insertions(+), 37 deletions(-)
 
-diff --git a/Documentation/devicetree/bindings/leds/leds-lp5860.yaml b/Documentation/devicetree/bindings/leds/leds-lp5860.yaml
-index 710fec3738ed..a7bc59304a44 100644
---- a/Documentation/devicetree/bindings/leds/leds-lp5860.yaml
-+++ b/Documentation/devicetree/bindings/leds/leds-lp5860.yaml
-@@ -26,6 +26,11 @@ properties:
+diff --git a/drivers/leds/rgb/leds-lp5860-core.c b/drivers/leds/rgb/leds-lp5860-core.c
+index e64bef73b843..f46a4dcde945 100644
+--- a/drivers/leds/rgb/leds-lp5860-core.c
++++ b/drivers/leds/rgb/leds-lp5860-core.c
+@@ -9,6 +9,7 @@
+ #include <linux/module.h>
+ #include <linux/mutex.h>
+ #include <linux/of_platform.h>
++#include <linux/overflow.h>
+ #include <linux/property.h>
+ #include <linux/regmap.h>
  
-   reg:
-     maxItems: 1
-+    description: |
-+      For SPI, the chip select number.
-+      For I2C, the 7-bit page-zero base address (0x40, 0x44, 0x48, or 0x4c)
-+      selected by ADDR1 and ADDR0. The device consumes four consecutive 7-bit
-+      addresses (base through base + 3) to access its 10-bit register space.
+@@ -197,11 +198,32 @@ static int lp5860_init_dt(struct lp5860 *lp)
+ 	return 0;
+ }
  
-   '#address-cells':
-     const: 1
-@@ -116,3 +121,42 @@ examples:
-             };
-         };
-     };
+-int lp5860_device_init(struct device *dev)
++int lp5860_device_init(struct device *dev, struct regmap *regmap)
+ {
+-	struct lp5860 *lp = dev_get_drvdata(dev);
++	struct lp5860 *lp;
++	unsigned int multi_leds;
+ 	int ret;
+ 
++	multi_leds = device_get_child_node_count(dev);
++	if (!multi_leds)
++		return dev_err_probe(dev, -ENODEV, "LEDs are not defined in Device Tree!\n");
 +
-+  - |
-+    #include <dt-bindings/gpio/gpio.h>
-+    #include <dt-bindings/leds/common.h>
++	if (multi_leds > LP5860_MAX_LED)
++		return dev_err_probe(dev, -EINVAL, "Too many LEDs specified.\n");
 +
-+    i2c {
-+        #address-cells = <1>;
-+        #size-cells = <0>;
++	lp = devm_kzalloc(dev, struct_size(lp, leds, multi_leds), GFP_KERNEL);
++	if (!lp)
++		return -ENOMEM;
 +
-+        led-controller@40 {
-+            compatible = "ti,lp5860";
-+            reg = <0x40>;
-+            enable-gpios = <&gpio1 1 GPIO_ACTIVE_HIGH>;
-+            #address-cells = <1>;
-+            #size-cells = <0>;
++	lp->dev = dev;
++	lp->regmap = regmap;
 +
-+            multi-led@0 {
-+                #address-cells = <1>;
-+                #size-cells = <0>;
-+                reg = <0x0>;
-+                color = <LED_COLOR_ID_RGB>;
++	ret = devm_mutex_init(dev, &lp->lock);
++	if (ret)
++		return ret;
 +
-+                led@0 {
-+                    reg = <0x0>;
-+                    color = <LED_COLOR_ID_RED>;
-+                };
++	dev_set_drvdata(dev, lp);
 +
-+                led@1 {
-+                    reg = <0x1>;
-+                    color = <LED_COLOR_ID_GREEN>;
-+                };
-+
-+                led@2 {
-+                    reg = <0x2>;
-+                    color = <LED_COLOR_ID_BLUE>;
-+                };
-+            };
-+        };
-+    };
+ 	ret = lp5860_chip_enable(lp, LP5860_CHIP_ENABLE);
+ 	if (ret)
+ 		return ret;
+diff --git a/drivers/leds/rgb/leds-lp5860-spi.c b/drivers/leds/rgb/leds-lp5860-spi.c
+index 6bf6a625c28a..1d9657da7958 100644
+--- a/drivers/leds/rgb/leds-lp5860-spi.c
++++ b/drivers/leds/rgb/leds-lp5860-spi.c
+@@ -7,9 +7,7 @@
+ 
+ #include <linux/init.h>
+ #include <linux/module.h>
+-#include <linux/mutex.h>
+ #include <linux/of.h>
+-#include <linux/platform_device.h>
+ #include <linux/regmap.h>
+ #include <linux/spi/spi.h>
+ 
+@@ -36,40 +34,14 @@ static const struct regmap_config lp5860_regmap_config = {
+ static int lp5860_probe(struct spi_device *spi)
+ {
+ 	struct device *dev = &spi->dev;
+-	struct lp5860 *lp5860;
+-	unsigned int multi_leds;
+-	int ret;
++	struct regmap *regmap;
+ 
+-	multi_leds = device_get_child_node_count(dev);
+-	if (!multi_leds) {
+-		dev_err(dev, "LEDs are not defined in Device Tree!");
+-		return -ENODEV;
+-	}
++	regmap = devm_regmap_init_spi(spi, &lp5860_regmap_config);
++	if (IS_ERR(regmap))
++		return dev_err_probe(dev, PTR_ERR(regmap),
++				     "Failed to initialize regmap.\n");
+ 
+-	if (multi_leds > LP5860_MAX_LED) {
+-		dev_err(dev, "Too many LEDs specified.\n");
+-		return -EINVAL;
+-	}
+-
+-	lp5860 = devm_kzalloc(dev, struct_size(lp5860, leds, multi_leds),
+-			      GFP_KERNEL);
+-	if (!lp5860)
+-		return -ENOMEM;
+-
+-	lp5860->regmap = devm_regmap_init_spi(spi, &lp5860_regmap_config);
+-	if (IS_ERR(lp5860->regmap))
+-		return dev_err_probe(&spi->dev, PTR_ERR(lp5860->regmap),
+-				     "Failed to initialise Regmap.\n");
+-
+-	lp5860->dev = dev;
+-
+-	ret = devm_mutex_init(dev, &lp5860->lock);
+-	if (ret)
+-		return ret;
+-
+-	spi_set_drvdata(spi, lp5860);
+-
+-	return lp5860_device_init(dev);
++	return lp5860_device_init(dev, regmap);
+ }
+ 
+ static void lp5860_remove(struct spi_device *spi)
+diff --git a/drivers/leds/rgb/leds-lp5860.h b/drivers/leds/rgb/leds-lp5860.h
+index 940be0c6e8da..85f6a4d0f167 100644
+--- a/drivers/leds/rgb/leds-lp5860.h
++++ b/drivers/leds/rgb/leds-lp5860.h
+@@ -262,7 +262,7 @@ struct lp5860 {
+ 	DECLARE_FLEX_ARRAY(struct lp5860_led, leds);
+ };
+ 
+-int lp5860_device_init(struct device *dev);
++int lp5860_device_init(struct device *dev, struct regmap *regmap);
+ void lp5860_device_remove(struct device *dev);
+ 
+ #endif /* _DRIVERS_LEDS_RGB_LP5860_H */
 
 -- 
 2.43.0
