@@ -1,11 +1,11 @@
 From: Manivannan Sadhasivam <mani@kernel.org>
-Date: Fri, 04 Dec 2026 18:32:17 +0530
-Subject: [PATCH v2 2/5] hw/pci: Add PCIe Endpoint Function device
- (pcie-ep-generic)
+Date: Fri, 04 Dec 2026 18:32:18 +0530
+Subject: [PATCH v2 3/5] hw/misc: Add PCIe Endpoint Controller emulation
+ (pcie-ep-ctrl)
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261204-pcie-ep-emulation-v2-2-ce3b3a393e7f@kernel.org>
+Message-Id: <20261204-pcie-ep-emulation-v2-3-ce3b3a393e7f@kernel.org>
 References: <20261204-pcie-ep-emulation-v2-0-ce3b3a393e7f@kernel.org>
 In-Reply-To: <20261204-pcie-ep-emulation-v2-0-ce3b3a393e7f@kernel.org>
 To: qemu-devel@nongnu.org
@@ -15,15 +15,15 @@ Cc: Pierrick Bouvier <pierrick.bouvier@oss.qualcomm.com>,
  Peter Maydell <peter.maydell@linaro.org>, qemu-arm@nongnu.org, 
  Manivannan Sadhasivam <manivannan.sadhasivam@oss.qualcomm.com>
 X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=openpgp-sha256; l=13084; i=mani@kernel.org;
- h=from:subject:message-id; bh=xoStmOb6BZtTzAiAE3cGicJ8cGY/DYzNlKylKypvIBk=;
- b=owEBbQGS/pANAwAKAVWfEeb+kc71AcsmYgBrErngccQdNjAgqqbJwuqq5vPRWa0bWEnhDHO12
- tyn7G2oLZOJATMEAAEKAB0WIQRnpUMqgUjL2KRYJ5dVnxHm/pHO9QUCaxK54AAKCRBVnxHm/pHO
- 9WCFB/9GvafyXgPUNILfTbEQdpj7Q9XhIGVtqOHjg3RrivZsK7eaqmSxUa4E6LTeZNysqkD6bAY
- iwbxGIruQmSWYk8D+I+gTWobusva4qHxj1MQ51puKkT9TcwIy6GaDaRDx+8lr3cP5HpTQ4dxPLL
- vGDNU1zGOM0c+nW7PEI54MLm8B+4LfHlw3kLzQG3/uXj8IFhEpZf2yW1Ljxgeqcxfqg+kf7k1Cg
- BpRIO88N9u9cyk92v++1okAjwRaYc2NtftbS9I2Ay5516vv1EjTY9HvYSM32oP2Jx70vCR2K0Z3
- aY6CP7fMCG25eGszQcbmujupKoeVwdJdfqFLNf23B7+Z66t1
+X-Developer-Signature: v=1; a=openpgp-sha256; l=27044; i=mani@kernel.org;
+ h=from:subject:message-id; bh=Hc5QLXzvhw0C2C+le0bfP0P7HUkMHKBwixcgWHh2Ilg=;
+ b=kA0DAAoBVZ8R5v6RzvUByyZiAGsSueCie2gLwYdi68owzhHsK6N9EQ+QnqDD5wbAvfVBxC5B1
+ okBMwQAAQoAHRYhBGelQyqBSMvYpFgnl1WfEeb+kc71BQJrErngAAoJEFWfEeb+kc71f90H/0y0
+ SZabtX1tOeQ3fdkNgGHG4gBJGHBNCgAk0U6wyFIcbGUkRa3cF5KdaH2m2iwvzRi8260ZCFVOHD7
+ Vb6fv9CTrKMqd3jbmfAFpUqwiXoE1jtRInZYrI8pyqYpSGLXVKCjJSSVi21tjLcSov3emWcTK1B
+ 9A0bhqRKGLzIq2BJZKIGAhG6bIhxMpAsngdGbEZcUhcU2+vwTypCqJ51M6KRDQOVFNe/xttOycx
+ M05Cz4UE5OEYS1J3ew+7piSpJwZCDg/Q8SRHAA6UhghY+3AioHP8+QYaPRBzAEOEH4S8nUNd7Lw
+ Gr95EjLjm+XHtZEbbxhd9XtlDbn1nNrZY2UBAOs=
 X-Developer-Key: i=mani@kernel.org; a=openpgp;
  fpr=C668AEC3C3188E4C611465E7488550E901166008
 X-Endpoint-Received: by B4 Relay for mani@kernel.org/default with auth_id=787
@@ -31,385 +31,821 @@ List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
 From: Manivannan Sadhasivam <manivannan.sadhasivam@oss.qualcomm.com>
 
-Add the PCIe Endpoint Function device driven by the pcie-ep-ctrl
-Endpoint Controller.
+Add a SysBus platform device that emulates a PCIe Endpoint Controller
+(EPC) for use with the Linux PCI Endpoint framework.
 
-The device is created programmatically by the controller and hotplugged
-onto a PCIe Root Port when the Link comes up. It is not instantiable
-with -device.
+It exposes an MMIO register interface compatible with the
+pci-ep-generic Linux EPC driver. The register file is a plain
+scratchpad. A command register at offset 0xf0 accepts opcodes
+(WRITE_HEADER, SET_BAR, CLEAR_BAR, MAP, UNMAP, SET_MSI, SET_MSIX,
+RAISE_IRQ, START, STOP) and the controller only acts when the driver
+writes an opcode to it. The driver stages every field it needs and
+issues one command write to commit. A small set of read-only registers
+(CAPS, MAX_FUNC, LINKUP, MSI/MSI-X readback and MSI address/data)
+reports firmware-configured or live-negotiated state.
 
-Its PCI identity, BAR layout and interrupt capabilities all come from
-the controller, which programs them from the register writes issued by
-the pci-ep-generic Linux EPC driver.
+The controller also acts as the orchestrator for the Endpoint Function.
+On CMD_START it builds a pcie-ep-generic Function from the staged
+registers and hotplugs it onto the Root Port named by the target-bus
+property. CMD_STOP unplugs it again. Because qdev_realize must not run
+inline from an MMIO write handler, the hotplug work is deferred to a
+bottom half.
 
-Each enabled BAR is a memory region alias onto guest RAM at the address
-the controller was given. This way, the Endpoint Function and the host
-share the same backing memory without any copying.
-
-Interrupts raised by the controller are delivered to the host through
-msi_notify(), msix_notify() or a legacy INTx toggle.
+Everything runs inside a single QEMU instance. The controller drives
+the Endpoint with direct in-process calls instead of any inter-process
+protocol. Outbound address maps are memory region aliases onto guest
+RAM. Interrupts are raised straight on the Endpoint Function. This
+allows one guest kernel to act as both the Endpoint Controller and the
+PCI host that enumerates the resulting Function.
 
 Signed-off-by: Manivannan Sadhasivam <manivannan.sadhasivam@oss.qualcomm.com>
 ---
- MAINTAINERS                      |   2 +
- hw/pci/Kconfig                   |   4 +
- hw/pci/meson.build               |   1 +
- hw/pci/pcie-ep-generic.c         | 236 +++++++++++++++++++++++++++++++++++++++
- include/hw/pci/pcie-ep-generic.h |  64 +++++++++++
- 5 files changed, 307 insertions(+)
+ MAINTAINERS                    |   2 +
+ hw/misc/Kconfig                |   4 +
+ hw/misc/meson.build            |   1 +
+ hw/misc/pcie-ep-ctrl.c         | 659 +++++++++++++++++++++++++++++++++++++++++
+ include/hw/misc/pcie-ep-ctrl.h |  68 +++++
+ 5 files changed, 734 insertions(+)
 
 diff --git a/MAINTAINERS b/MAINTAINERS
-index 87921e7dba..106319f72d 100644
+index 106319f72d..55a7e11e7e 100644
 --- a/MAINTAINERS
 +++ b/MAINTAINERS
-@@ -2319,6 +2319,8 @@ PCIe Endpoint Emulation
- M: Manivannan Sadhasivam <manivannan.sadhasivam@oss.qualcomm.com>
- S: Maintained
+@@ -2321,6 +2321,8 @@ S: Maintained
  F: docs/system/devices/pcie-ep.rst
-+F: hw/pci/pcie-ep-generic.c
-+F: include/hw/pci/pcie-ep-generic.h
+ F: hw/pci/pcie-ep-generic.c
+ F: include/hw/pci/pcie-ep-generic.h
++F: hw/misc/pcie-ep-ctrl.c
++F: include/hw/misc/pcie-ep-ctrl.h
  
  ARM PCI Hotplug
  M: Gustavo Romero <gromero@redhat.com>
-diff --git a/hw/pci/Kconfig b/hw/pci/Kconfig
-index fe70902cd8..c5719ec937 100644
---- a/hw/pci/Kconfig
-+++ b/hw/pci/Kconfig
-@@ -11,6 +11,10 @@ config PCI_DEVICES
- config PCIE_DEVICES
+diff --git a/hw/misc/Kconfig b/hw/misc/Kconfig
+index 685b7ff1e7..9f141de2f9 100644
+--- a/hw/misc/Kconfig
++++ b/hw/misc/Kconfig
+@@ -257,6 +257,10 @@ config SIFIVE_U_PRCI
+ config VIRT_CTRL
      bool
  
-+config PCIE_EP_GENERIC
++config PCIE_EP_CTRL
 +    bool
-+    select PCI_EXPRESS
++    select PCIE_EP_GENERIC
 +
- config MSI_NONBROKEN
-     # selected by interrupt controllers that do not support MSI,
-     # or support it and have a good implementation. See commit
-diff --git a/hw/pci/meson.build b/hw/pci/meson.build
-index 984c7327e5..c6b9f2e2a2 100644
---- a/hw/pci/meson.build
-+++ b/hw/pci/meson.build
-@@ -19,6 +19,7 @@ endif
- pci_ss.add(files('pcie.c', 'pcie_aer.c'))
- pci_ss.add(files('pcie_doe.c'))
- system_ss.add(when: 'CONFIG_PCI_EXPRESS', if_true: files('pcie_port.c', 'pcie_host.c'))
-+system_ss.add(when: 'CONFIG_PCIE_EP_GENERIC', if_true: files('pcie-ep-generic.c'))
- system_ss.add_all(when: 'CONFIG_PCI', if_true: pci_ss)
+ config LASI
+     bool
+     select LASI_82596
+diff --git a/hw/misc/meson.build b/hw/misc/meson.build
+index 7a071af82b..7693d0d362 100644
+--- a/hw/misc/meson.build
++++ b/hw/misc/meson.build
+@@ -27,6 +27,7 @@ system_ss.add(when: 'CONFIG_IOSB', if_true: files('iosb.c'))
  
- stub_ss.add(files('pci-stub.c'))
-diff --git a/hw/pci/pcie-ep-generic.c b/hw/pci/pcie-ep-generic.c
+ # virt devices
+ system_ss.add(when: 'CONFIG_VIRT_CTRL', if_true: files('virt_ctrl.c'))
++system_ss.add(when: 'CONFIG_PCIE_EP_CTRL', if_true: files('pcie-ep-ctrl.c'))
+ 
+ # RISC-V devices
+ system_ss.add(when: 'CONFIG_K230', if_true: files('k230_ddr.c'))
+diff --git a/hw/misc/pcie-ep-ctrl.c b/hw/misc/pcie-ep-ctrl.c
 new file mode 100644
-index 0000000000..cc7afb0a88
+index 0000000000..e00218f257
 --- /dev/null
-+++ b/hw/pci/pcie-ep-generic.c
-@@ -0,0 +1,236 @@
++++ b/hw/misc/pcie-ep-ctrl.c
+@@ -0,0 +1,659 @@
 +/*
 + * SPDX-License-Identifier: GPL-2.0-or-later
 + *
-+ * PCIe Endpoint Function device (pcie-ep-generic).
++ * QEMU PCIe Endpoint Controller device.
 + *
-+ * Created programmatically by pcie-ep-ctrl and hotplugged onto a PCIe Root
-+ * Port when the EP driver brings the Link up. Its PCI identity, BAR layout
-+ * and interrupt capabilities come from a PCIeEPConfig handed over
-+ * before realize. Because it is realised after machine initialisation,
-+ * dev->hotplugged is true and pcie_cap_slot_plug_cb() fires the PDC interrupt
-+ * so pciehp on the RC guest enumerates it.
++ * Platform device that gives the guest an MMIO register interface for an
++ * Endpoint Controller. The Linux pci-ep-generic.c EPC driver binds to it and
++ * drives the usual Endpoint framework flow. It writes the PCI Header, sizes
++ * the BARs, programs MSI and finally brings the Link up.
 + *
-+ * Each BAR aliases normal guest RAM at the address the Endpoint Controller
-+ * programmed (the Function's dma_alloc_coherent buffer), so the RC host and
-+ * the Endpoint Function share one address space with no copying. The BAR is
-+ * a small container holding a low-priority RAM alias, so a capability that
-+ * owns part of a BAR can overlay its own subregions on top.
++ * Everything happens inside a single QEMU instance. When the driver brings
++ * the Link up, this controller creates a pcie-ep-generic PCI Function and
++ * hotplugs it onto a Root Port named by the "target-bus" property, so the same
++ * guest that runs the controller also enumerates the Endpoint as a host. The
++ * Endpoint BARs and the outbound DMA window are plain aliases into guest RAM,
++ * so both sides share one address space with no copying and no IPC.
++ *
++ * Register layout matches the PCI_EPC_GEN_* offsets in the Linux kernel driver:
++ * drivers/pci/controller/pci-ep-generic.c.
 + */
 +
 +#include "qemu/osdep.h"
-+#include "qapi/error.h"
++#include "qemu/error-report.h"
 +#include "qemu/log.h"
++#include "qemu/units.h"
++#include "qemu/main-loop.h"
++#include "hw/core/qdev-properties.h"
++#include "hw/misc/pcie-ep-ctrl.h"
 +#include "hw/pci/pci.h"
-+#include "hw/pci/pci_device.h"
-+#include "hw/pci/pcie.h"
-+#include "hw/pci/msi.h"
++#include "hw/pci/pci_bus.h"
++#include "hw/pci/pci_bridge.h"
 +#include "hw/pci/pcie-ep-generic.h"
++#include "hw/core/hotplug.h"
 +#include "system/address-spaces.h"
 +#include "migration/vmstate.h"
++#include "qapi/error.h"
 +
-+/* PCIe / MSI capability offsets in the Endpoint's Configuration Space. */
-+#define EP_PCIE_CAP_OFFSET  0x80
-+#define EP_MSI_CAP_OFFSET   0x60
++/*
++ * Register offsets (must match PCI_EPC_GEN_* in pci-ep-generic.c)
++ *
++ * The register file is a plain scratchpad. Nothing happens until the driver
++ * writes an opcode to EPCTRL_CMD, at which point the controller acts on the
++ * staged values.
++ */
 +
-+OBJECT_DECLARE_SIMPLE_TYPE(PCIeEPState, PCIE_EP_ENDPOINT)
++/* Firmware-initialised, read-only from the driver's perspective */
++#define EPCTRL_CAPS         0x00
++#define   EPCTRL_CAP_INTX               (1u << 0)
++#define   EPCTRL_CAP_MSI                (1u << 1)
++#define   EPCTRL_CAP_MSIX               (1u << 2)
++#define   EPCTRL_CAP_LINKUP_NOTIFY      (1u << 3)
++#define   EPCTRL_CAP_DYN_INBOUND_MAP    (1u << 4)
++#define   EPCTRL_CAP_SUBRANGE           (1u << 5)
++#define EPCTRL_MAX_FUNC                 0x04
++#define EPCTRL_LINKUP                   0x08
 +
-+struct PCIeEPState {
-+    PCIDevice parent_obj;
++/* Scratchpad registers staged by the driver */
++#define EPCTRL_BAR_NO                   0x10
++#define EPCTRL_IRQ_TYPE                 0x14
++#define EPCTRL_IRQ_NUM                  0x18
++#define EPCTRL_HDR_VID                  0x30
++#define EPCTRL_HDR_DID                  0x34
++#define EPCTRL_HDR_SVID                 0x38
++#define EPCTRL_HDR_SSID                 0x3c
++#define EPCTRL_HDR_CLASS                0x40
++#define EPCTRL_HDR_REV                  0x44
++#define EPCTRL_HDR_INTPIN               0x48
++#define EPCTRL_BAR_PHYS_LO              0x50
++#define EPCTRL_BAR_PHYS_HI              0x54
++#define EPCTRL_BAR_SIZE_LO              0x58
++#define EPCTRL_BAR_SIZE_HI              0x5c
++#define EPCTRL_BAR_FLAGS                0x60
++#define EPCTRL_MAP_PHYS_LO              0x70
++#define EPCTRL_MAP_PHYS_HI              0x74
++#define EPCTRL_MAP_PCI_LO               0x78
++#define EPCTRL_MAP_PCI_HI               0x7c
++#define EPCTRL_MAP_SIZE_LO              0x80
++#define EPCTRL_MAP_SIZE_HI              0x84
++#define EPCTRL_MSI_COUNT                0x90
++#define EPCTRL_MSIX_BAR                 0x94
++#define EPCTRL_MSIX_OFFSET              0x98
++#define EPCTRL_MSI                      0xa0
++#define EPCTRL_MSIX                     0xa4
++#define EPCTRL_MSI_ADDR_LO              0xb0
++#define EPCTRL_MSI_ADDR_HI              0xb4
++#define EPCTRL_MSI_DATA                 0xb8
 +
-+    PCIeEPConfig cfg;
++#define EPCTRL_CMD                      0xf0
++#define   EPCTRL_CMD_WRITE_HEADER       0x01
++#define   EPCTRL_CMD_SET_BAR            0x02
++#define   EPCTRL_CMD_CLEAR_BAR          0x03
++#define   EPCTRL_CMD_MAP                0x04
++#define   EPCTRL_CMD_UNMAP              0x05
++#define   EPCTRL_CMD_SET_MSI            0x06
++#define   EPCTRL_CMD_SET_MSIX           0x07
++#define   EPCTRL_CMD_RAISE_IRQ          0x08
++#define   EPCTRL_CMD_START              0x09
++#define   EPCTRL_CMD_STOP               0x0a
 +
-+    MemoryRegion bar_mr[PCI_STD_NUM_BARS];
-+    MemoryRegion bar_alias[PCI_STD_NUM_BARS];
-+};
++#define EPCTRL_CTRL_SIZE                0x1000
++#define EPCTRL_MSI_VECTORS_MAX          32
 +
-+void pcie_ep_endpoint_set_config(DeviceState *dev,
-+                                 const PCIeEPConfig *cfg)
++/*
++ * Capabilities advertised to the driver.
++ *
++ * TODO: Support EPCTRL_CAP_MSIX
++ */
++#define EPCTRL_CAPS_ALL  (EPCTRL_CAP_MSI | \
++                          EPCTRL_CAP_DYN_INBOUND_MAP | EPCTRL_CAP_SUBRANGE)
++
++static inline uint32_t epctrl_reg_read(PCIeEPCtrlState *s, unsigned off)
 +{
-+    PCIeEPState *ep = PCIE_EP_ENDPOINT(dev);
-+
-+    ep->cfg = *cfg;
++    return s->regs[off / 4];
 +}
 +
-+void pcie_ep_endpoint_raise_irq(DeviceState *dev, uint32_t irq_type,
-+                                uint32_t irq_num)
++static inline void epctrl_reg_write(PCIeEPCtrlState *s, unsigned off,
++                                     uint32_t val)
 +{
-+    PCIDevice *pdev = PCI_DEVICE(dev);
-+    unsigned nr_vectors;
-+    unsigned vector;
++    s->regs[off / 4] = val;
++}
 +
-+    /* The Endpoint framework numbers interrupts from 1 */
-+    if (!irq_num) {
-+        qemu_log_mask(LOG_GUEST_ERROR,
-+                      "pcie-ep-generic: IRQ number 0 is not valid\n");
++/* Multiple Message Capable can only express a power of two up to 32 */
++static uint32_t epctrl_msi_count(PCIeEPCtrlState *s)
++{
++    uint32_t n = epctrl_reg_read(s, EPCTRL_MSI_COUNT);
++
++    if (n > EPCTRL_MSI_VECTORS_MAX) {
++        n = EPCTRL_MSI_VECTORS_MAX;
++    }
++
++    return n ? pow2ceil(n) : 0;
++}
++
++static void epctrl_ob_unmap_slot(PCIeEPCtrlState *s, int slot)
++{
++    MemoryRegion *alias = s->ob_map[slot].alias;
++
++    if (!alias) {
 +        return;
 +    }
-+    vector = irq_num - 1;
 +
-+    switch (irq_type) {
-+    case PCIE_EP_IRQ_INTX:
-+        pci_set_irq(pdev, 1);
-+        pci_set_irq(pdev, 0);
-+        break;
-+    case PCIE_EP_IRQ_MSI:
-+        if (!msi_enabled(pdev)) {
-+            break;
-+        }
-+        nr_vectors = msi_nr_vectors_allocated(pdev);
-+        if (vector >= nr_vectors) {
-+            qemu_log_mask(LOG_GUEST_ERROR,
-+                          "pcie-ep-generic: MSI %u is beyond the %u vectors "
-+                          "the RC enabled\n", irq_num, nr_vectors);
-+            break;
-+        }
-+        msi_notify(pdev, vector);
-+        break;
-+    case PCIE_EP_IRQ_MSIX:
-+        qemu_log_mask(LOG_UNIMP, "pcie-ep-generic: MSI-X is not implemented\n");
-+        break;
-+    default:
-+        qemu_log_mask(LOG_GUEST_ERROR,
-+                      "pcie-ep-generic: unknown IRQ type %u\n", irq_type);
-+        break;
-+    }
++    memory_region_del_subregion(&s->ob_mr, alias);
++    object_unparent(OBJECT(alias));
++    g_free(alias);
++    s->ob_map[slot].alias = NULL;
++    s->ob_map[slot].win_off = 0;
 +}
 +
-+void pcie_ep_endpoint_get_msi_state(DeviceState *dev, PCIeEPMsiState *out)
++static void epctrl_ob_map(PCIeEPCtrlState *s, uint64_t win_off,
++                          uint64_t pci_addr, uint64_t size)
 +{
-+    PCIDevice *pdev = PCI_DEVICE(dev);
-+
-+    memset(out, 0, sizeof(*out));
-+
-+    if (msi_enabled(pdev) && pdev->msi_cap) {
-+        uint16_t ctl = pci_get_word(pdev->config + pdev->msi_cap +
-+                                    PCI_MSI_FLAGS);
-+        uint8_t mme = (ctl & PCI_MSI_FLAGS_QSIZE) >> 4;
-+        MSIMessage m = msi_get_message(pdev, 0);
-+
-+        out->msi_vectors = 1u << mme;
-+        out->msi_addr_lo = (uint32_t)m.address;
-+        out->msi_addr_hi = (uint32_t)(m.address >> 32);
-+        out->msi_data = m.data;
-+    }
-+}
-+
-+static void pcie_ep_endpoint_realize(PCIDevice *pdev, Error **errp)
-+{
-+    PCIeEPState *ep = PCIE_EP_ENDPOINT(pdev);
-+    PCIeEPConfig *cfg = &ep->cfg;
++    MemoryRegion *alias;
++    char *name;
++    int slot = -1;
 +    int i;
 +
-+    /* Apply PCI identity from the staged Header. */
-+    pci_config_set_vendor_id(pdev->config, cfg->vendor_id);
-+    pci_config_set_device_id(pdev->config, cfg->device_id);
-+    pci_config_set_revision(pdev->config, cfg->rev_id);
-+    pci_config_set_class(pdev->config, (uint16_t)(cfg->base_class << 8) |
-+                                                   cfg->sub_class);
-+    pci_config_set_prog_interface(pdev->config, cfg->progif);
-+    pci_set_word(pdev->config + PCI_SUBSYSTEM_VENDOR_ID, cfg->subsys_vendor_id);
-+    pci_set_word(pdev->config + PCI_SUBSYSTEM_ID, cfg->subsys_id);
-+    pci_config_set_interrupt_pin(pdev->config,
-+                                 cfg->interrupt_pin ? cfg->interrupt_pin : 1);
-+
-+    if (pcie_endpoint_cap_init(pdev, EP_PCIE_CAP_OFFSET) < 0) {
-+        error_setg(errp, "pcie-ep-generic: failed to init PCIe capability");
++    /* Reuse a slot already mapping this window offset, replacing its alias. */
++    for (i = 0; i < EPCTRL_OB_MAP_MAX; i++) {
++        if (s->ob_map[i].alias && s->ob_map[i].win_off == win_off) {
++            epctrl_ob_unmap_slot(s, i);
++            slot = i;
++            break;
++        }
++    }
++    /* Otherwise take the first free slot. */
++    if (slot < 0) {
++        for (i = 0; i < EPCTRL_OB_MAP_MAX; i++) {
++            if (!s->ob_map[i].alias) {
++                slot = i;
++                break;
++            }
++        }
++    }
++    if (slot < 0) {
++        qemu_log_mask(LOG_GUEST_ERROR,
++                      "pcie-ep-ctrl: outbound map table full\n");
 +        return;
 +    }
 +
-+    if (cfg->num_msi > 0) {
-+        if (msi_init(pdev, EP_MSI_CAP_OFFSET, cfg->num_msi,
-+                     true, false, errp) < 0) {
-+            goto err_pcie_cap;
-+        }
-+    }
++    alias = g_new0(MemoryRegion, 1);
++    name = g_strdup_printf("pcie-ep-ob-map%d", slot);
++    memory_region_init_alias(alias, OBJECT(s), name, get_system_memory(),
++                             pci_addr, size);
++    g_free(name);
++    memory_region_add_subregion(&s->ob_mr, win_off, alias);
 +
-+    /*
-+     * BARs alias guest RAM at the controller-programmed address. The alias
-+     * goes into a container at low priority, leaving room for a capability
-+     * that owns part of a BAR to overlay its own subregions.
-+     */
-+    for (i = 0; i < PCI_STD_NUM_BARS; i++) {
-+        char name[32];
-+
-+        if (!cfg->bar[i].enabled || cfg->bar[i].size == 0) {
-+            continue;
-+        }
-+
-+        snprintf(name, sizeof(name), "pcie-ep-bar%d", i);
-+        memory_region_init(&ep->bar_mr[i], OBJECT(ep), name, cfg->bar[i].size);
-+
-+        snprintf(name, sizeof(name), "pcie-ep-bar%d-ram", i);
-+        memory_region_init_alias(&ep->bar_alias[i], OBJECT(ep), name,
-+                                 get_system_memory(), cfg->bar[i].phys,
-+                                 cfg->bar[i].size);
-+        memory_region_add_subregion_overlap(&ep->bar_mr[i], 0,
-+                                            &ep->bar_alias[i], -1);
-+
-+        pci_register_bar(pdev, i,
-+                         cfg->bar[i].flags & (PCI_BASE_ADDRESS_MEM_TYPE_64  |
-+                                              PCI_BASE_ADDRESS_MEM_PREFETCH |
-+                                              PCI_BASE_ADDRESS_SPACE),
-+                         &ep->bar_mr[i]);
-+    }
-+
-+    return;
-+
-+    /*
-+     * QEMU does not call ->exit on realize failure, so undo the capabilities
-+     * here. BAR regions are owned by this object and freed on finalise.
-+     */
-+err_pcie_cap:
-+    pcie_cap_exit(pdev);
++    s->ob_map[slot].alias = alias;
++    s->ob_map[slot].win_off = win_off;
 +}
 +
-+static void pcie_ep_endpoint_exit(PCIDevice *pdev)
++static void epctrl_ob_unmap(PCIeEPCtrlState *s, uint64_t win_off)
 +{
-+    msi_uninit(pdev);
-+    pcie_cap_exit(pdev);
++    int i;
++
++    for (i = 0; i < EPCTRL_OB_MAP_MAX; i++) {
++        if (s->ob_map[i].alias && s->ob_map[i].win_off == win_off) {
++            epctrl_ob_unmap_slot(s, i);
++            return;
++        }
++    }
++}
++
++static void epctrl_ob_unmap_all(PCIeEPCtrlState *s)
++{
++    int i;
++
++    for (i = 0; i < EPCTRL_OB_MAP_MAX; i++) {
++        epctrl_ob_unmap_slot(s, i);
++    }
++}
++
++static PCIBus *epctrl_find_bus(const char *id, Error **errp)
++{
++    PCIDevice *pdev;
++
++    if (pci_qdev_find_device(id, &pdev) < 0) {
++        error_setg(errp, "pcie-ep-ctrl: target-bus '%s' not found", id);
++        return NULL;
++    }
++    if (!object_dynamic_cast(OBJECT(pdev), TYPE_PCI_BRIDGE)) {
++        error_setg(errp, "pcie-ep-ctrl: target-bus '%s' is not a PCI bridge",
++                   id);
++        return NULL;
++    }
++    return pci_bridge_get_sec_bus(PCI_BRIDGE(pdev));
++}
++
++static void epctrl_build_config(PCIeEPCtrlState *s, PCIeEPConfig *cfg)
++{
++    uint32_t cls = epctrl_reg_read(s, EPCTRL_HDR_CLASS);
++    int i;
++
++    memset(cfg, 0, sizeof(*cfg));
++
++    cfg->vendor_id = epctrl_reg_read(s, EPCTRL_HDR_VID);
++    cfg->device_id = epctrl_reg_read(s, EPCTRL_HDR_DID);
++    cfg->subsys_vendor_id = epctrl_reg_read(s, EPCTRL_HDR_SVID);
++    cfg->subsys_id = epctrl_reg_read(s, EPCTRL_HDR_SSID);
++    cfg->rev_id = epctrl_reg_read(s, EPCTRL_HDR_REV);
++    cfg->interrupt_pin = epctrl_reg_read(s, EPCTRL_HDR_INTPIN);
++
++    cfg->base_class = (cls >> 16) & 0xff;
++    cfg->sub_class = (cls >> 8) & 0xff;
++    cfg->progif = cls & 0xff;
++
++    for (i = 0; i < EPCTRL_MAX_BARS && i < PCI_STD_NUM_BARS; i++) {
++        if (s->bar_size[i] == 0) {
++            continue;
++        }
++        cfg->bar[i].enabled = true;
++        cfg->bar[i].phys = s->bar_phys[i];
++        cfg->bar[i].size = s->bar_size[i];
++        cfg->bar[i].flags = s->bar_flags[i];
++    }
++
++    cfg->num_msi = epctrl_msi_count(s);
++}
++
++static void epctrl_do_hotplug(PCIeEPCtrlState *s)
++{
++    PCIeEPConfig cfg;
++    Error *local_err = NULL;
++    DeviceState *dev;
++    PCIBus *bus;
++
++    if (s->endpoint) {
++        return;
++    }
++
++    bus = epctrl_find_bus(s->target_bus, &local_err);
++    if (!bus) {
++        error_report_err(local_err);
++        return;
++    }
++
++    epctrl_build_config(s, &cfg);
++
++    dev = qdev_new(TYPE_PCIE_EP_ENDPOINT);
++    dev->hotplugged = true;
++    pcie_ep_endpoint_set_config(dev, &cfg);
++
++    if (!qdev_realize_and_unref(dev, &bus->qbus, &local_err)) {
++        error_reportf_err(local_err,
++                          "pcie-ep-ctrl: endpoint realize failed: ");
++        return;
++    }
++
++    s->endpoint = dev;
++}
++
++static void epctrl_do_unplug(PCIeEPCtrlState *s)
++{
++    const HotplugHandler *hp;
++    Error *local_err = NULL;
++
++    if (!s->endpoint) {
++        return;
++    }
++
++    hp = qdev_get_hotplug_handler(s->endpoint);
++    if (hp) {
++        hotplug_handler_unplug_request(hp, s->endpoint, &local_err);
++        if (local_err) {
++            error_reportf_err(local_err,
++                              "pcie-ep-ctrl: endpoint unplug failed: ");
++        }
++    }
++
++    s->endpoint = NULL;
++    epctrl_ob_unmap_all(s);
 +}
 +
 +/*
-+ * The Endpoint is created programmatically at runtime and mirrors live EP
-+ * state, so it is not migratable.
++ * Link up/down runs qdev_realize, which must not happen inline from the MMIO
++ * write handler, so CMD_START / CMD_STOP schedule this bottom half instead.
 + */
-+static const VMStateDescription vmstate_pcie_ep_endpoint = {
-+    .name = "pcie-ep-generic",
-+    .unmigratable = 1,
-+};
-+
-+static void pcie_ep_endpoint_class_init(ObjectClass *oc, const void *data)
++static void epctrl_link_bh(void *opaque)
 +{
-+    DeviceClass *dc = DEVICE_CLASS(oc);
-+    PCIDeviceClass *k = PCI_DEVICE_CLASS(oc);
++    PCIeEPCtrlState *s = opaque;
 +
-+    k->realize = pcie_ep_endpoint_realize;
-+    k->exit = pcie_ep_endpoint_exit;
-+    /* Placeholder identity, overwritten in realize() from staged config */
-+    k->vendor_id = PCI_VENDOR_ID_REDHAT;
-+    k->device_id = 0x0001;
-+    k->class_id = PCI_CLASS_OTHERS;
++    if (s->started && !s->endpoint) {
++        epctrl_do_hotplug(s);
++    } else if (!s->started && s->endpoint) {
++        epctrl_do_unplug(s);
++    }
 +
-+    dc->desc = "PCIe Endpoint Function (dynamically configured)";
-+    dc->vmsd = &vmstate_pcie_ep_endpoint;
-+    /*
-+     * Created programmatically by pcie-ep-ctrl at link-up, not via -device:
-+     * its PCI identity and BAR layout are only known at runtime.
-+     */
-+    dc->user_creatable = false;
++    /* Reflect live link state in the read-only LINKUP register */
++    epctrl_reg_write(s, EPCTRL_LINKUP, s->endpoint ? 1 : 0);
 +}
 +
-+static const TypeInfo pcie_ep_endpoint_info = {
-+    .name = TYPE_PCIE_EP_ENDPOINT,
-+    .parent = TYPE_PCI_DEVICE,
-+    .instance_size = sizeof(PCIeEPState),
-+    .class_init = pcie_ep_endpoint_class_init,
-+    .interfaces = (const InterfaceInfo[]) {
-+        { INTERFACE_PCIE_DEVICE },
-+        { }
++static void epctrl_dispatch_cmd(PCIeEPCtrlState *s, uint32_t cmd)
++{
++    switch (cmd) {
++    case EPCTRL_CMD_WRITE_HEADER:
++        /*
++         * Header fields are consumed from the register file when the
++         * Endpoint is materialised at CMD_START. Nothing to do here.
++         */
++        break;
++
++    case EPCTRL_CMD_SET_BAR: {
++        uint32_t bar_no = epctrl_reg_read(s, EPCTRL_BAR_NO);
++
++        if (bar_no >= EPCTRL_MAX_BARS) {
++            qemu_log_mask(LOG_GUEST_ERROR,
++                          "pcie-ep-ctrl: CMD_SET_BAR bad bar_no %u\n", bar_no);
++            break;
++        }
++        s->bar_phys[bar_no] =
++            (uint64_t)epctrl_reg_read(s, EPCTRL_BAR_PHYS_HI) << 32 |
++                       epctrl_reg_read(s, EPCTRL_BAR_PHYS_LO);
++        s->bar_size[bar_no] =
++            (uint64_t)epctrl_reg_read(s, EPCTRL_BAR_SIZE_HI) << 32 |
++                       epctrl_reg_read(s, EPCTRL_BAR_SIZE_LO);
++        s->bar_flags[bar_no] = epctrl_reg_read(s, EPCTRL_BAR_FLAGS);
++        break;
++    }
++
++    case EPCTRL_CMD_CLEAR_BAR: {
++        uint32_t bar_no = epctrl_reg_read(s, EPCTRL_BAR_NO);
++
++        if (bar_no >= EPCTRL_MAX_BARS) {
++            qemu_log_mask(LOG_GUEST_ERROR,
++                          "pcie-ep-ctrl: CMD_CLEAR_BAR bad bar_no %u\n",
++                          bar_no);
++            break;
++        }
++        s->bar_phys[bar_no]  = 0;
++        s->bar_size[bar_no]  = 0;
++        s->bar_flags[bar_no] = 0;
++        break;
++    }
++
++    case EPCTRL_CMD_MAP: {
++        uint64_t local_phys =
++            (uint64_t)epctrl_reg_read(s, EPCTRL_MAP_PHYS_HI) << 32 |
++                       epctrl_reg_read(s, EPCTRL_MAP_PHYS_LO);
++        uint64_t pci_addr =
++            (uint64_t)epctrl_reg_read(s, EPCTRL_MAP_PCI_HI) << 32 |
++                       epctrl_reg_read(s, EPCTRL_MAP_PCI_LO);
++        uint64_t map_size =
++            (uint64_t)epctrl_reg_read(s, EPCTRL_MAP_SIZE_HI) << 32 |
++                       epctrl_reg_read(s, EPCTRL_MAP_SIZE_LO);
++        uint64_t win_off;
++
++        if (map_size == 0) {
++            qemu_log_mask(LOG_GUEST_ERROR,
++                          "pcie-ep-ctrl: CMD_MAP with zero size\n");
++            break;
++        }
++        if (local_phys < s->ob_base ||
++            local_phys >= s->ob_base + s->ob_size) {
++            qemu_log_mask(LOG_GUEST_ERROR,
++                          "pcie-ep-ctrl: outbound map addr 0x%" PRIx64
++                          " outside window [0x%" PRIx64 "+0x%" PRIx64 "]\n",
++                          local_phys, s->ob_base, s->ob_size);
++            break;
++        }
++        win_off = local_phys - s->ob_base;
++        if (map_size > s->ob_size - win_off) {
++            qemu_log_mask(LOG_GUEST_ERROR,
++                          "pcie-ep-ctrl: outbound map [0x%" PRIx64 "+0x%"
++                          PRIx64 "] exceeds window [0x%" PRIx64 "+0x%"
++                          PRIx64 "]\n",
++                          local_phys, map_size, s->ob_base, s->ob_size);
++            break;
++        }
++        epctrl_ob_map(s, win_off, pci_addr, map_size);
++        break;
++    }
++
++    case EPCTRL_CMD_UNMAP: {
++        uint64_t local_phys =
++            (uint64_t)epctrl_reg_read(s, EPCTRL_MAP_PHYS_HI) << 32 |
++                       epctrl_reg_read(s, EPCTRL_MAP_PHYS_LO);
++        uint64_t win_off;
++
++        if (local_phys < s->ob_base ||
++            local_phys >= s->ob_base + s->ob_size) {
++            qemu_log_mask(LOG_GUEST_ERROR,
++                          "pcie-ep-ctrl: outbound unmap addr 0x%" PRIx64
++                          " outside window [0x%" PRIx64 "+0x%" PRIx64 "]\n",
++                          local_phys, s->ob_base, s->ob_size);
++            break;
++        }
++        win_off = local_phys - s->ob_base;
++        epctrl_ob_unmap(s, win_off);
++        break;
++    }
++
++    case EPCTRL_CMD_SET_MSI:
++        /*
++         * The count is consumed at CMD_START. Seed the negotiated register so
++         * a get_msi() before the RC enables MSI returns a plausible count.
++         */
++        epctrl_reg_write(s, EPCTRL_MSI, epctrl_msi_count(s));
++        break;
++
++    case EPCTRL_CMD_SET_MSIX:
++        qemu_log_mask(LOG_UNIMP,
++                      "pcie-ep-ctrl: MSI-X is not implemented\n");
++        break;
++
++    case EPCTRL_CMD_RAISE_IRQ:
++        if (s->endpoint) {
++            pcie_ep_endpoint_raise_irq(s->endpoint,
++                                       epctrl_reg_read(s, EPCTRL_IRQ_TYPE),
++                                       epctrl_reg_read(s, EPCTRL_IRQ_NUM));
++        }
++        break;
++
++    case EPCTRL_CMD_START:
++        s->started = true;
++        qemu_bh_schedule(s->link_bh);
++        break;
++
++    case EPCTRL_CMD_STOP:
++        s->started = false;
++        qemu_bh_schedule(s->link_bh);
++        break;
++
++    default:
++        qemu_log_mask(LOG_GUEST_ERROR,
++                      "pcie-ep-ctrl: unknown command 0x%"PRIx32"\n", cmd);
++        break;
++    }
++}
++
++static uint64_t pcie_ep_ctrl_read(void *opaque, hwaddr addr, unsigned size)
++{
++    PCIeEPCtrlState *s = opaque;
++    PCIeEPMsiState st;
++
++    if ((addr & 3) || addr / 4 >= EPCTRL_REG_COUNT) {
++        qemu_log_mask(LOG_GUEST_ERROR,
++                      "%s: bad read offset 0x%"HWADDR_PRIx"\n",
++                      __func__, addr);
++        return 0;
++    }
++
++    /*
++     * MSI negotiation state is owned by the Endpoint's Configuration Space, so
++     * compute it live from the Endpoint when it exists. Before the Endpoint is
++     * created (or if the RC has not enabled MSI yet), fall through to the value
++     * the MSI_COUNT write seeded.
++     */
++    if (s->endpoint) {
++        pcie_ep_endpoint_get_msi_state(s->endpoint, &st);
++
++        switch (addr) {
++        case EPCTRL_MSI:
++            if (st.msi_vectors) {
++                return st.msi_vectors;
++            }
++            break;
++        case EPCTRL_MSI_ADDR_LO:
++            if (st.msi_vectors) {
++                return st.msi_addr_lo;
++            }
++            break;
++        case EPCTRL_MSI_ADDR_HI:
++            if (st.msi_vectors) {
++                return st.msi_addr_hi;
++            }
++            break;
++        case EPCTRL_MSI_DATA:
++            if (st.msi_vectors) {
++                return st.msi_data;
++            }
++            break;
++        default:
++            break;
++        }
++    }
++
++    return epctrl_reg_read(s, addr);
++}
++
++static void pcie_ep_ctrl_write(void *opaque, hwaddr addr, uint64_t value,
++                                unsigned size)
++{
++    PCIeEPCtrlState *s = opaque;
++
++    if ((addr & 3) || addr / 4 >= EPCTRL_REG_COUNT) {
++        qemu_log_mask(LOG_GUEST_ERROR,
++                      "%s: bad write offset 0x%"HWADDR_PRIx"\n",
++                      __func__, addr);
++        return;
++    }
++
++    /* Read-only registers */
++    switch (addr) {
++    case EPCTRL_CAPS:
++    case EPCTRL_MAX_FUNC:
++    case EPCTRL_LINKUP:
++    case EPCTRL_MSI:
++    case EPCTRL_MSIX:
++    case EPCTRL_MSI_ADDR_LO:
++    case EPCTRL_MSI_ADDR_HI:
++    case EPCTRL_MSI_DATA:
++        qemu_log_mask(LOG_GUEST_ERROR,
++                      "%s: write to read-only register 0x%"HWADDR_PRIx"\n",
++                      __func__, addr);
++        return;
++    }
++
++    if (addr == EPCTRL_CMD) {
++        epctrl_dispatch_cmd(s, (uint32_t)value);
++        return;
++    }
++
++    /* Everything else is plain scratchpad, consumed at CMD_* dispatch time */
++    epctrl_reg_write(s, addr, (uint32_t)value);
++}
++
++static const MemoryRegionOps pcie_ep_ctrl_ops = {
++    .read  = pcie_ep_ctrl_read,
++    .write = pcie_ep_ctrl_write,
++    .endianness = DEVICE_LITTLE_ENDIAN,
++    .valid = {
++        .min_access_size = 4,
++        .max_access_size = 4,
++    },
++    .impl = {
++        .min_access_size = 4,
++        .max_access_size = 4,
 +    },
 +};
 +
-+static void pcie_ep_generic_register_types(void)
++static void pcie_ep_ctrl_reset(DeviceState *dev)
 +{
-+    type_register_static(&pcie_ep_endpoint_info);
++    PCIeEPCtrlState *s = PCIE_EP_CTRL(dev);
++
++    memset(s->regs, 0, sizeof(s->regs));
++    epctrl_reg_write(s, EPCTRL_CAPS, EPCTRL_CAPS_ALL);
++    epctrl_reg_write(s, EPCTRL_MAX_FUNC, 1);
 +}
-+type_init(pcie_ep_generic_register_types)
-diff --git a/include/hw/pci/pcie-ep-generic.h b/include/hw/pci/pcie-ep-generic.h
++
++static void pcie_ep_ctrl_realize(DeviceState *dev, Error **errp)
++{
++    PCIeEPCtrlState *s = PCIE_EP_CTRL(dev);
++
++    if (!s->target_bus) {
++        error_setg(errp, "pcie-ep-ctrl: 'target-bus' property is required");
++        return;
++    }
++
++    memory_region_init_io(&s->ctrl_mr, OBJECT(s), &pcie_ep_ctrl_ops, s,
++                          "pcie-ep-ctrl", EPCTRL_CTRL_SIZE);
++
++    memory_region_init(&s->ob_mr, OBJECT(s), "pcie-ep-ob", s->ob_size);
++
++    epctrl_reg_write(s, EPCTRL_CAPS, EPCTRL_CAPS_ALL);
++    epctrl_reg_write(s, EPCTRL_MAX_FUNC, 1);
++
++    s->link_bh = qemu_bh_new_guarded(epctrl_link_bh, s,
++                                     &dev->mem_reentrancy_guard);
++}
++
++static void pcie_ep_ctrl_unrealize(DeviceState *dev)
++{
++    PCIeEPCtrlState *s = PCIE_EP_CTRL(dev);
++
++    epctrl_ob_unmap_all(s);
++    if (s->link_bh) {
++        qemu_bh_delete(s->link_bh);
++        s->link_bh = NULL;
++    }
++}
++
++static void pcie_ep_ctrl_instance_init(Object *obj)
++{
++    SysBusDevice *sbd = SYS_BUS_DEVICE(obj);
++    PCIeEPCtrlState *s = PCIE_EP_CTRL(obj);
++
++    sysbus_init_mmio(sbd, &s->ctrl_mr);
++    sysbus_init_mmio(sbd, &s->ob_mr);
++}
++
++/*
++ * The controller mirrors live Endpoint state that is built at runtime, so it
++ * is not migratable.
++ */
++static const VMStateDescription vmstate_pcie_ep_ctrl = {
++    .name = "pcie-ep-ctrl",
++    .unmigratable = 1,
++};
++
++static const Property pcie_ep_ctrl_props[] = {
++    DEFINE_PROP_UINT64("outbound-size", PCIeEPCtrlState, ob_size, 16 * MiB),
++    DEFINE_PROP_STRING("target-bus", PCIeEPCtrlState, target_bus),
++};
++
++static void pcie_ep_ctrl_class_init(ObjectClass *oc, const void *data)
++{
++    DeviceClass *dc = DEVICE_CLASS(oc);
++
++    set_bit(DEVICE_CATEGORY_MISC, dc->categories);
++    dc->realize = pcie_ep_ctrl_realize;
++    dc->unrealize = pcie_ep_ctrl_unrealize;
++    dc->vmsd = &vmstate_pcie_ep_ctrl;
++    dc->user_creatable = true;
++    device_class_set_legacy_reset(dc, pcie_ep_ctrl_reset);
++    device_class_set_props(dc, pcie_ep_ctrl_props);
++}
++
++static const TypeInfo pcie_ep_ctrl_info = {
++    .name = TYPE_PCIE_EP_CTRL,
++    .parent = TYPE_SYS_BUS_DEVICE,
++    .instance_size = sizeof(PCIeEPCtrlState),
++    .instance_init = pcie_ep_ctrl_instance_init,
++    .class_init = pcie_ep_ctrl_class_init,
++};
++
++static void pcie_ep_ctrl_register_types(void)
++{
++    type_register_static(&pcie_ep_ctrl_info);
++}
++type_init(pcie_ep_ctrl_register_types)
+diff --git a/include/hw/misc/pcie-ep-ctrl.h b/include/hw/misc/pcie-ep-ctrl.h
 new file mode 100644
-index 0000000000..8c81d70b5a
+index 0000000000..de7f370ffc
 --- /dev/null
-+++ b/include/hw/pci/pcie-ep-generic.h
-@@ -0,0 +1,64 @@
++++ b/include/hw/misc/pcie-ep-ctrl.h
+@@ -0,0 +1,68 @@
 +/*
 + * SPDX-License-Identifier: GPL-2.0-or-later
 + *
-+ * PCIe Endpoint Function device definitions.
++ * QEMU PCIe Endpoint Controller device
 + */
 +
-+#ifndef HW_PCI_PCIE_EP_GENERIC_H
-+#define HW_PCI_PCIE_EP_GENERIC_H
++#ifndef HW_MISC_PCIE_EP_CTRL_H
++#define HW_MISC_PCIE_EP_CTRL_H
 +
-+#include "hw/pci/pci.h"
-+#include "hw/core/qdev.h"
++#include "hw/core/sysbus.h"
++#include "qom/object.h"
 +
-+#define TYPE_PCIE_EP_ENDPOINT "pcie-ep-generic"
++/* Maximum number of standard BARs on a PCI Function */
++#define EPCTRL_MAX_BARS 6
 +
-+/*
-+ * IRQ type codes written by the EP driver to the controller's IRQ_TYPE
-+ * register. They match PCI_IRQ_INTX / _MSI / _MSIX in include/linux/pci.h.
-+ */
-+#define PCIE_EP_IRQ_INTX    1
-+#define PCIE_EP_IRQ_MSI     2
-+#define PCIE_EP_IRQ_MSIX    4
++/* Number of 32-bit registers in the ctrl MMIO region */
++#define EPCTRL_REG_COUNT (0x100 / 4)
 +
-+typedef struct PCIeEPBarConfig {
-+    bool enabled;
-+    uint64_t phys; /* guest-RAM address the BAR aliases */
-+    uint64_t size;
-+    uint32_t flags; /* PCI_BASE_ADDRESS_* flags */
-+} PCIeEPBarConfig;
++/* Maximum number of concurrent outbound mappings */
++#define EPCTRL_OB_MAP_MAX 16
 +
-+typedef struct PCIeEPConfig {
-+    uint16_t vendor_id;
-+    uint16_t device_id;
-+    uint16_t subsys_vendor_id;
-+    uint16_t subsys_id;
-+    uint8_t base_class;
-+    uint8_t sub_class;
-+    uint8_t progif;
-+    uint8_t rev_id;
-+    uint8_t interrupt_pin;
++#define TYPE_PCIE_EP_CTRL   "pcie-ep-ctrl"
++OBJECT_DECLARE_SIMPLE_TYPE(PCIeEPCtrlState, PCIE_EP_CTRL)
 +
-+    PCIeEPBarConfig bar[PCI_STD_NUM_BARS];
++/* One active outbound mapping: an alias into system RAM added to ob_mr. */
++typedef struct EPCtrlObMap {
++    MemoryRegion *alias; /* NULL when the slot is free */
++    uint64_t win_off; /* byte offset within the outbound window */
++} EPCtrlObMap;
 +
-+    uint8_t num_msi;
-+} PCIeEPConfig;
++struct PCIeEPCtrlState {
++    SysBusDevice parent_obj;
 +
-+typedef struct PCIeEPMsiState {
-+    uint32_t msi_vectors;    /* 0 if MSI not enabled by the RC */
-+    uint32_t msi_addr_lo;
-+    uint32_t msi_addr_hi;
-+    uint32_t msi_data;
-+} PCIeEPMsiState;
++    /* ctrl MMIO register file */
++    MemoryRegion ctrl_mr;
++    /* outbound DMA window (container of per-mapping aliases) */
++    MemoryRegion ob_mr;
 +
-+/* Set the Endpoint config configured by the EP guest */
-+void pcie_ep_endpoint_set_config(DeviceState *dev,
-+                                 const PCIeEPConfig *cfg);
++    /* Properties */
++    uint64_t ob_size;
++    char    *target_bus;   /* id of the RC Root Port to hotplug the EP onto */
 +
-+/* Deliver an interrupt (type = PCIE_EP_IRQ_*) from the Function to the RC */
-+void pcie_ep_endpoint_raise_irq(DeviceState *dev, uint32_t irq_type,
-+                                uint32_t irq_num);
++    /*
++     * Absolute CPU address where the machine mapped the outbound window.
++     * Set after placement (the arm virt platform bus assigns it), used to
++     * translate guest-programmed addresses into window offsets.
++     */
++    uint64_t ob_base;
 +
-+/* Read the live MSI negotiation state for the readback registers */
-+void pcie_ep_endpoint_get_msi_state(DeviceState *dev, PCIeEPMsiState *out);
++    /* Active outbound mappings */
++    EPCtrlObMap ob_map[EPCTRL_OB_MAP_MAX];
 +
-+#endif /* HW_PCI_PCIE_EP_GENERIC_H */
++    /* The hotplugged PCI Endpoint, NULL until CMD_START */
++    DeviceState *endpoint;
++    QEMUBH      *link_bh;
++
++    /* BAR configuration tracked as the EP driver programs it */
++    uint64_t bar_phys[EPCTRL_MAX_BARS];
++    uint64_t bar_size[EPCTRL_MAX_BARS];
++    uint32_t bar_flags[EPCTRL_MAX_BARS];
++
++    bool started; /* set when CMD_START has been issued (not migrated) */
++
++    /* Register state */
++    uint32_t regs[EPCTRL_REG_COUNT];
++};
++
++#endif /* HW_MISC_PCIE_EP_CTRL_H */
 
 -- 
 2.53.0
