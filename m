@@ -1,101 +1,114 @@
 From: Arun Iyengar <aiyengar1990@gmail.com>
-Date: Fri, 04 Dec 2026 06:35:07 +0000
-Subject: [PATCH v2 4/4] accel/rocket: Reset the core at unbind
+Subject: [PATCH v3 0/4] media: verisilicon: Check the CAPTURE buffer size
+ when a decode job starts
+Date: Fri, 04 Dec 2026 06:37:40 +0000
+Message-Id: <20261204-hantro-dec-size-check-v3-0-06a758c784e7@gmail.com>
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261204-rocket-fixes-v2-4-e9f9bb6f1304@gmail.com>
-References: <20261204-rocket-fixes-v2-0-e9f9bb6f1304@gmail.com>
-In-Reply-To: <20261204-rocket-fixes-v2-0-e9f9bb6f1304@gmail.com>
-To: Tomeu Vizoso <tomeu@tomeuvizoso.net>, Oded Gabbay <ogabbay@kernel.org>
-Cc: Heiko Stuebner <heiko@sntech.de>, 
- Jeff Hugo <jeff.hugo@oss.qualcomm.com>, 
- Sumit Semwal <sumit.semwal@linaro.org>, 
- =?utf-8?q?Christian_K=C3=B6nig?= <christian.koenig@amd.com>, 
- Philipp Stanner <phasta@kernel.org>, Midgy BALON <midgy971@gmail.com>, 
- Jiaxing Hu <gahing@gahingwoo.com>, dri-devel@lists.freedesktop.org, 
+X-B4-Tracking: v=1; b=H4sIAAAAAAAC/4WQwQ6CMBBEf4X07Bp2gYqe/A/jAcoCVQFtgaiEf
+ 7eAiV6Mx9nMvpnMICwbzVbsvEEY7rXVTe1EsPKEKpO6YNCZ04J8kohI4I6taSBjBVY/GVTJ6gx
+ 5nIQpxRuSkRTu92o41/eZezgu2nbpiVU7wSZHqW3bmMcc3OPk+5fRIyBwlCPGfiopyvdFlejLW
+ jWVmDJ6+lDID35RCHzYhqkMlGNgEn5TxqWq4Vvnlmjf/cfxBYQ8nP0nAQAA
+X-Change-ID: 20261112-hantro-dec-size-check-f8a4b2872656
+To: Nicolas Dufresne <nicolas.dufresne@collabora.com>, 
+ Benjamin Gaignard <benjamin.gaignard@collabora.com>, 
+ Philipp Zabel <p.zabel@pengutronix.de>, 
+ Mauro Carvalho Chehab <mchehab@kernel.org>, 
+ Hans Verkuil <hverkuil@kernel.org>, 
+ Andrzej Pietrasiewicz <andrzej.p@collabora.com>
+Cc: Sascha Hauer <s.hauer@pengutronix.de>, 
+ Tharit Tangkijwanichakul <tharitt97@gmail.com>, linux-media@vger.kernel.org, 
  linux-rockchip@lists.infradead.org, linux-kernel@vger.kernel.org, 
- linux-media@vger.kernel.org, linaro-mm-sig@lists.linaro.org, 
- stable@vger.kernel.org, Arun Iyengar <aiyengar1990@gmail.com>
+ Arun Iyengar <aiyengar1990@gmail.com>, stable@vger.kernel.org
 X-Mailer: b4 0.15.2
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1796366104; l=2340;
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1796366261; l=3936;
  i=aiyengar1990@gmail.com; s=20261110; h=from:subject:message-id;
- bh=Llwnpz7lemGq3AKXsu1LSt8XvlhCvCFXNmpRcx0n730=;
- b=o6T14GfuL8zDdfZEm/UbHL74hTRfxyGwxhDSCvjTpOqbVznb4JL2VcLVTSDSWnDt6Lhu2B8Uz
- RyLZA5V2+jlD/2uxOyHMwmsd7Cm9AXyzYsSBZbq6BUbSCGIQRgFRZxZ
+ bh=AnmcDpSh4a0ICFWpv7bCIJNR2fZkmfcDN6qrm/d/3aA=;
+ b=xIsvKBCuMMnLt1RGCi1TnT6KmypjRcHXpUMcpazM2PVrSKYL2s1H9AfyeQs1+Kiw0MiaJAWFb
+ J7rI1sOdMuaD9RYr7F8jkA+zmnV8WRLHVjx7v2s3cyyaQ9Y8m+Pf5+J
 X-Developer-Key: i=aiyengar1990@gmail.com; a=ed25519;
  pk=zXpRgUTrhaFe6jLyPqbBy3ccfkj04w0g2690Wv3mg+0=
 X-Endpoint-Received: by B4 Relay for aiyengar1990@gmail.com/20261110 with auth_id=1480
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-drm_sched_fini() leaves the job on the NPU running. If it completes
-before devres frees the interrupt, rocket_job_handle_irq() detaches
-a NULL IOMMU group. If it hangs, its fence never signals and a file
-close waiting for it blocks forever.
+The CAPTURE format of a Hantro decoder can grow while CAPTURE buffers
+are queued. Patch 1 refuses a job whose CAPTURE buffer is now too small,
+patch 2 a reference that is. Patch 3 makes the G1 VP8 missing-reference
+fallback use the decoder buffer, and patch 4 fails a job whose decoder
+buffer could not be allocated instead of programming address 0.
 
-Reset the core before stopping the scheduler, as on a timeout, and
-do not start jobs after that.
+AV1 reads the primary reference's segmentation map at the current
+format's offset; "media: verisilicon: av1: Fix two reference reads"
+fixes that [1]. HEVC (G2) references are not checked: I have no G2
+hardware.
 
-Fixes: 0810d5ad88a1 ("accel/rocket: Add job submission IOCTL")
-Cc: stable@vger.kernel.org
+device_run() does not hold the queue lock, so S_FMT can still change the
+format after the check.
+
+Tested on an Orange Pi 5 (RK3588S) with the series ported to a 7.3-based
+tree, where patches 1 and 4 check in device_run() as that tree lacks
+Sascha's ->run() rework. A picture decoded into a 640x368 buffer, the
+format grown to 1920x1088, then a request naming it as reference: H.264,
+VP8 and MPEG-2 refuse the reference and complete the request with no
+IOMMU fault. MPEG-2 needs "media: verisilicon: Fix VDPU2 decoder error
+handling" v5 in the tree: without it the zero-filled test stream hangs
+VPU121 (buffer empty) in its first request, before patch 2's code. A
+forced decoder buffer allocation failure fails the job. fluster H.264,
+VP8 and AV1 results are unchanged. Patch 3 is untested: no RK3588 path
+uses the G1 post-processor. v3 was tested on the same tree plus that
+VDPU2 fix.
+
+[1] https://lore.kernel.org/r/20261119-b4-vpu981-av1-refs-v2-0-7c270158b20e@gmail.com
+[2] https://lore.kernel.org/r/20261130-hantro-fixes-v3-2-5324f239c22e@gmail.com
+
+Developed with Claude (Anthropic), which wrote the code and the commit
+messages. I reviewed every change.
+
 Signed-off-by: Arun Iyengar <aiyengar1990@gmail.com>
 ---
- drivers/accel/rocket/rocket_core.h |  2 ++
- drivers/accel/rocket/rocket_job.c  | 13 +++++++++++++
- 2 files changed, 15 insertions(+)
+Changes in v3:
+- Patch 1: the VP8 decoders read the picture size after the check
+  (Sashiko).
+- AV1 film grain off under-sizing the CAPTURE format (Sashiko) is fixed
+  by "media: verisilicon: Set need_postproc before resetting the CAPTURE
+  format" [2].
+- Rebased on media next.
+- Link to v2: https://patch.msgid.link/20261203-hantro-dec-size-check-v2-0-94b63c6251a4@gmail.com
 
-diff --git a/drivers/accel/rocket/rocket_core.h b/drivers/accel/rocket/rocket_core.h
-index 0b7e82ae7ef2..6bbdba221e9e 100644
---- a/drivers/accel/rocket/rocket_core.h
-+++ b/drivers/accel/rocket/rocket_core.h
-@@ -64,6 +64,8 @@ struct rocket_core {
- 		atomic_t pending;
- 	} reset;
- 
-+	bool removing;
-+
- 	struct drm_gpu_scheduler sched;
- 	u64 fence_context;
- 	u64 emit_seqno;
-diff --git a/drivers/accel/rocket/rocket_job.c b/drivers/accel/rocket/rocket_job.c
-index 8bc0b80d9190..2d636f983ced 100644
---- a/drivers/accel/rocket/rocket_job.c
-+++ b/drivers/accel/rocket/rocket_job.c
-@@ -334,6 +334,9 @@ static struct dma_fence *rocket_job_run(struct drm_sched_job *sched_job)
- 	if (unlikely(job->base.s_fence->finished.error))
- 		return NULL;
- 
-+	if (READ_ONCE(core->removing))
-+		return ERR_PTR(-ENODEV);
-+
- 	/*
- 	 * Nothing to execute: can happen if the job has finished while
- 	 * we were resetting the NPU.
-@@ -515,6 +518,7 @@ int rocket_job_init(struct rocket_core *core)
- 	int ret;
- 
- 	INIT_WORK(&core->reset.work, rocket_reset_work);
-+	core->removing = false;
- 	spin_lock_init(&core->fence_lock);
- 	mutex_init(&core->job_lock);
- 
-@@ -554,6 +558,15 @@ int rocket_job_init(struct rocket_core *core)
- 
- void rocket_job_fini(struct rocket_core *core)
- {
-+	/*
-+	 * drm_sched_fini() leaves the job on the NPU. Reset the core on the
-+	 * timeout queue, serialised with timeouts; that cancels pending jobs.
-+	 */
-+	WRITE_ONCE(core->removing, true);
-+	atomic_set(&core->reset.pending, 1);
-+	queue_work(core->reset.wq, &core->reset.work);
-+	flush_work(&core->reset.work);
-+
- 	drm_sched_fini(&core->sched);
- 
- 	cancel_work_sync(&core->reset.work);
+Changes in v2:
+- New patch 2: refuse references smaller than the CAPTURE format
+  (Sashiko).
+- Check in hantro_start_prepare_run() and use the ->run() error paths
+  of Sascha Hauer's series, now in media next.
+- New patch 3: G1 VP8 missing references use the decoder buffer.
+- New patch 4: fail the job when the decoder buffer can't be allocated.
+- Shorter commit message and notes.
+- Link to v1: https://patch.msgid.link/20261112-hantro-dec-size-check-v1-1-e5f1180b625f@gmail.com
 
--- 
-2.55.0
+---
+Arun Iyengar (4):
+      media: verisilicon: Check the CAPTURE buffer size when a decode job starts
+      media: verisilicon: Don't use a reference smaller than the CAPTURE format
+      media: verisilicon: g1: vp8: Use the decoder buffer for missing references
+      media: verisilicon: Fail the job if the decoder buffer can't be allocated
+
+ drivers/media/platform/verisilicon/hantro_drv.c    | 35 ++++++++++++++++++++--
+ .../platform/verisilicon/hantro_g1_mpeg2_dec.c     |  7 ++++-
+ .../media/platform/verisilicon/hantro_g1_vp8_dec.c | 19 ++++++++----
+ .../media/platform/verisilicon/hantro_g2_vp9_dec.c |  5 +++-
+ drivers/media/platform/verisilicon/hantro_h264.c   |  5 +++-
+ drivers/media/platform/verisilicon/hantro_hevc.c   |  4 ++-
+ drivers/media/platform/verisilicon/hantro_hw.h     |  2 +-
+ .../verisilicon/rockchip_vpu2_hw_mpeg2_dec.c       |  7 ++++-
+ .../verisilicon/rockchip_vpu2_hw_vp8_dec.c         | 13 ++++++--
+ .../verisilicon/rockchip_vpu981_hw_av1_dec.c       |  4 ++-
+ 10 files changed, 83 insertions(+), 18 deletions(-)
+---
+base-commit: 04b69b3a8acc04460cebf03820e2ee1ec77b549b
+change-id: 20261112-hantro-dec-size-check-f8a4b2872656
+
+Best regards,
+--  
+Arun Iyengar <aiyengar1990@gmail.com>
 
