@@ -1,301 +1,239 @@
-From: Zane Hunt <git@turtledev.nz>
-Date: Fri, 04 Dec 2026 18:42:26 +1300
-Subject: [PATCH v6] platform/x86: asus-wmi: Add support for
- ASUS_WMI_DEVID_CAMERA_LED_NEG
+From: Haipeng Lin <jimmie.lin@gmail.com>
+Date: Fri, 04 Dec 2026 01:02:25 -0500
+Subject: [PATCH v5] bus: mhi: host: pci_generic: Add MBIM-mode config for
+ generic SDX65
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
-Content-Transfer-Encoding: 8bit
-Message-Id: <20261204-asus-wmi-camera-led-v6-1-ba06c19c81bc@turtledev.nz>
-X-B4-Tracking: v=1; b=H4sIAAAAAAAA/33OTU7DMBCG4atYs+4gj3+TrLgHYuE4U2rUpshOD
- G2Vu6O0iyJUWI706XnnAoVz4gKduEDmmko6jtAJtxEQd2F8Y0wDdAKUVI4keQxlLvh5SBjDgXP
- APQ8oXXAs7VYSK9gI+Mi8TV9X9eX1dpe5f+c4rdS62KUyHfPpmq163f1fqBoJG2NDo7TXbeufp
- zlPex64Po1nWCPV/GTax4xBQu+NiaRsH2P7gLF3hv76xiKhoWi8s9rbpv/FLMvyDZ1OLX9ZAQA
- A
-X-Change-ID: 20261017-asus-wmi-camera-led-06a6e05f01e2
-To: Corentin Chary <corentin.chary@gmail.com>, 
- "Luke D. Jones" <luke@ljones.dev>, Denis Benato <denis.benato@linux.dev>, 
- Hans de Goede <hansg@kernel.org>, 
- =?utf-8?q?Ilpo_J=C3=A4rvinen?= <ilpo.jarvinen@linux.intel.com>, 
- platform-driver-x86@vger.kernel.org
-Cc: =?utf-8?q?Jos=C3=A9_Guilherme_de_Castro_Rodrigues?= <jose.guilherme.cr.bh@gmail.com>, 
- Rong Zhang <i@rong.moe>, Devin Bayer <dev@doubly.so>, 
- Mia Herkt <mia@0x0.st>, linux-kernel@vger.kernel.org, 
- Zane Hunt <git@turtledev.nz>
-X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1796362974; l=11140;
- i=git@turtledev.nz; s=20261016; h=from:subject:message-id;
- bh=YoHmkGBSdKHjMghYHp3JFYBfOAo8diFs3Po+l8NTF/E=;
- b=IFELWlgLDrHS8i+qNpUim9NdMtCiG0xGwTgCg05N/cJGhDUdfCzhqY+D29Z49nQhDUuUoN/Ki
- j3F9oEhFReEAKr5MVHUQ6+2uuVRPZBOjbi77ly051+OllfvXNLvZ8sA
-X-Developer-Key: i=git@turtledev.nz; a=ed25519;
- pk=7P3HBZD1ukp3nMYpf+9Dcl3ryKIU5pYgOUKe/HOox6c=
-X-Endpoint-Received: by B4 Relay for git@turtledev.nz/20261016 with auth_id=1217
+Content-Transfer-Encoding: 7bit
+Message-Id: <20261204-mhi-sdx65-mbim-rfc-v5-1-d98d85fa2d7d@gmail.com>
+X-B4-Tracking: v=1; b=H4sIAAAAAAAC/33PTW7CMBAF4Ksgr3E14x9iuuIeqIuxxyGWMKlsF
+ IFQ7l6HDaiNunwjzff0HqLGkmIVn5uHKHFKNY2XFux2I8JAl1OUiVsWCtQOAVHmIcnKt52V2ac
+ sSx+ko+A8AXedI9Eev0vs0+2JHr9aHlK9juX+7Jhwuf7LTShROnB7b1hrtv5wypTOH2HMYuEm9
+ SIQYZVQjeiROyRLYU9/CP1GqHVCN0JBZ5CVYYLwmzAvQsH6ELMMYd8bitaA0+/EPM8/w4ztaX0
+ BAAA=
+X-Change-ID: 20261011-mhi-sdx65-mbim-rfc-8ac8ba0d778a
+To: Manivannan Sadhasivam <mani@kernel.org>, 
+ Jeff Hugo <jeff.hugo@oss.qualcomm.com>
+Cc: mhi@lists.linux.dev, linux-arm-msm@vger.kernel.org, daleyo@gmail.com, 
+ Johan Hovold <johan@kernel.org>, linux-kernel@vger.kernel.org, 
+ Haipeng Lin <jimmie.lin@gmail.com>
+X-Mailer: b4 0.14.3
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1796364152; l=7949;
+ i=jimmie.lin@gmail.com; s=20261011; h=from:subject:message-id;
+ bh=sE5AFCY5GqoUNcLwCbT474+p41LBCcOeBtQNSDM67+A=;
+ b=0rlzyI4N+irSH5UFQ7uWQZHtyhsUKE5PYPCd6vxRGDb732HwJizG+gdLVg3F37Lk4C4/q7XSo
+ AO9vc9qonKOCs8t7dp0cziAFgwJqYKSLOhPbj5nkAmd2QmZ+sTqdmjO
+X-Developer-Key: i=jimmie.lin@gmail.com; a=ed25519;
+ pk=3KDRF1RQ/9A7ZUVTdRVEZnVrGltdmq1bRocsOYeXezI=
+X-Endpoint-Received: by B4 Relay for jimmie.lin@gmail.com/20261011 with auth_id=1164
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-On some newer Zenbooks (Zenbook S 14 UX5406SA, Zenbook S 16 UM5606WA) the
-camera key turns the camera off in firmware, but the LED on the key never
-lights up under Linux. These machines don't have
-ASUS_WMI_DEVID_CAMERA_LED, so asus-wmi never registers asus::camera. The
-firmware exposes the state through ASUS_WMI_DEVID_CAMERA_LED_NEG instead.
+The Surface Pro 11 5G carries an SDX65 that enumerates with Qualcomm's
+generic IDs (17cb:0308, subsystem 17cb:0308) but runs the MBIM-mode
+firmware it ships with for Windows.
 
-Reading CAMERA_LED_NEG is what drives the LED: the DSTS handler reads the
-camera state from the EC and writes it to the LED GPIO before returning
-it. The set side can't be used, the firmware only accepts DEVS on this
-device once per boot.
+Control is MBIM only (the QMI channel never answers), and data on
+channels 100/101 is framed as MBIM NTBs: the modem reports a WDA data
+format of raw IP with MBIM aggregation, up to 32 KiB downlink.
 
-When CAMERA_LED is missing but CAMERA_LED_NEG is there, register
-asus::camera as a read-only LED backed by CAMERA_LED_NEG, and read it
-after every camera key event, sending a brightness_hw_changed event.
-Do the same on resume: on some models the camera key still works in
-s2idle but sends no event, which left the LED showing the old state.
-Registering the LED reads it as well, which fixes the LED being dark after
-a cold boot with the camera disabled. There is no brightness_set
-callback, so writes to the brightness attribute are ignored, as with
-other get-only LEDs.
+The generic qcom-sdx65m entry names channels 100/101 "IP_HW0", which
+binds mhi_net. mhi_net expects raw IP, so no data session can work.
+The MBIM-mode modules in this driver name them "IP_HW0_MBIM" instead
+which binds mhi_wwan_mbim.
 
-While at it, include <linux/container_of.h>, which this file already
-relied on.
+Boards with a Qualcomm-ID modem in MBIM mode have so far been told
+apart by subsystem ID, like the SC8280XP CRD's SDX55 (17cb:010c).
+This modem carries the generic subsystem ID, so add a DMI match table
+that overrides the configuration the PCI IDs selected, and list the
+Snapdragon-based Surface Pro 11 5G machines there. DMI identity comes
+from SMBIOS, which UEFI provides on this machine even when booted with
+devicetree, so the same table serves DT and ACPI hosts.
 
-Link: https://lore.kernel.org/r/adg6GzkykThAB_4u@djouze-zen
-Closes: https://bugzilla.kernel.org/show_bug.cgi?id=221752
-Assisted-by: Claude:claude-opus-5-5 iasl
-Co-developed-by: José Guilherme de Castro Rodrigues <jose.guilherme.cr.bh@gmail.com>
-Signed-off-by: José Guilherme de Castro Rodrigues <jose.guilherme.cr.bh@gmail.com>
-Signed-off-by: Zane Hunt <git@turtledev.nz>
+There is no known way to query the modem for MBIM mode before the
+channels are set up. As a limitation, a separate SDX65 using generic
+IDs on a matching machine (e.g., via USB4 PCIe tunneling) would also
+get the MBIM config.
+
+Like the SC8280XP CRD entry, reuse the Foxconn SDX55 channel config
+which works with this firmware. The MRU is 32 KiB to match the
+modem's downlink aggregation size.
+
+Tested on a Surface Pro 11 5G (Surface_Pro_with_5G_11th_Edition_2077,
+modem firmware 260519-DE-2268f6b-00197) on a v7.3.4-based kernel:
+ModemManager registers the modem on wwan0mbim0, uses wwan0 for data and
+wwan0at0 for AT commands, and connects over LTE and 5G NR.
+
+Suggested-by: Manivannan Sadhasivam <mani@kernel.org>
+Signed-off-by: Haipeng Lin <jimmie.lin@gmail.com>
 ---
-Changes in v6:
-- Also resync the LED on resume and restore. Mia found that on the
-  Zenbook S 16 the camera key still toggles the camera in s2idle without
-  sending an event, so after disable -> s2idle -> enable -> resume the
-  LED stayed on with the camera enabled
-  (https://lore.kernel.org/r/nHv94wFvQJyCt2jjVWdO5A@0x0.st)
-- Move the read + brightness_hw_changed into camera_neg_led_update(),
-  used by the key event and both PM callbacks
-- Dropped the Reviewed-by tags from v5 since the resume path is new
-- Rebased on pdx86 for-next, fixed the conflict with the user-status LED
-- Link to v5: https://patch.msgid.link/20261117-asus-wmi-camera-led-v5-1-41c47653758b@turtledev.nz
+Hi Mani and Jeff,
 
-platform/x86: asus-wmi: Add support for ASUS_WMI_DEVID_CAMERA_LED_NEG
+v5 addresses Mani's review comments on v4 by renaming the override                           
+struct to mhi_pci_dev_override and matching PCI IDs directly via                             
+pci_match_id().
 
+LLM was used to draft the MBIM configuration patch and assisted with
+testing on device.
+
+Thanks,
+---
 Changes in v5:
-- Rebased on pdx86 for-next, asus-wmi.c has moved to
-  drivers/platform/asus/
-- Change the subject, this adds support for CAMERA_LED_NEG rather than
-  fixing a bug in the driver (Rong)
-- Drop camera_neg_led_set(), so asus::camera has no brightness_set now.
-  The key event already resyncs the LED, and skyedryv's s2idle test
-  showed nothing gets missed while suspended (José, Rong)
-- "Returns" -> "Returns:" in the camera_neg_led_sync() comment (Ilpo)
-- Kept Ilpo's Reviewed-by since the only code change is dropping the
-  set callback
-- Rong's idea of also sending brightness_hw_changed on machines that
-  have both CAMERA_LED and CAMERA_LED_NEG is left for a follow-up, I
-  only have the UX5406SA to test with
-- Link to v4: https://patch.msgid.link/20261019-asus-wmi-camera-led-v4-1-7744c125bcc9@turtledev.nz
+- Rename struct mhi_pci_dmi_override to mhi_pci_dev_override and update                      
+  corresponding comment so it is not tied to DMI.
+- Match PCI IDs (including subsystem 17cb:0308) with pci_match_id()
+  instead of comparing the generic info pointer, per Mani.
+- Retest on device.
+- Link to v4: https://lore.kernel.org/r/20261201-mhi-sdx65-mbim-rfc-v4-1-8dbf4ae54083@gmail.com
 
 Changes in v4:
-- Keep José's Signed-off-by from v2 and add his Co-developed-by
-- Use my full name in the tags
-- Include <linux/container_of.h>
-- Reuse the existing asus::camera registration block, only the
-  handlers and flags differ
-- camera_neg_led_available is now only set when CAMERA_LED is missing,
-  so asus::camera is always the CAMERA_LED_NEG one when it's set. That
-  makes the LED_BRIGHT_HW_CHANGED check in the event handler unneeded,
-  so it's gone
-- Drop the explicit read at probe, led_classdev_register() already
-  reads the state through brightness_get
-- Link to v3: https://patch.msgid.link/20261017-asus-wmi-camera-led-v3-1-845a82373997@turtledev.nz
+- Match the machine by DMI instead of the devicetree root compatible,
+  per Mani's suggestion, so ACPI hosts can use the same table.
+  https://lore.kernel.org/mhi/179614425365.121678.10359650275079684909.b4-reply@b4/
+- Match all four Snapdragon-based Surface Pro 11 5G SKUs by DMI SKU.
+- Rebase onto mhi-next (v7.4-rc1 base).
+- Retest on device with current modem firmware 260519-DE-2268f6b-00197.
+- Link to v3: https://lore.kernel.org/r/20261120-mhi-sdx65-mbim-rfc-v3-1-20741d24da0c@gmail.com
 
-Changes in v3 (picking up José's v2, which had stalled):
-- Rebased on pdx86 for-next
-- Also read CAMERA_LED_NEG at probe, so the LED is right after a cold boot
-- Register a read-only asus::camera LED when only CAMERA_LED_NEG exists,
-  with brightness_hw_changed on key presses (Ilpo's suggestion on v2)
-- Comment on why the read is what updates the LED (also from v2 review)
-- v2: https://lore.kernel.org/r/adg6GzkykThAB_4u@djouze-zen
+Changes in v3:
+- Drop RFC prefix
+- No code changes
+- Commit message updated to note limitation for SDX65 dongles on
+  matching machines as raised by Jeff Hugo.
+- OEM PK hash method ruled out in discussion: https://lore.kernel.org/all/088d0be9-5d45-4454-b160-efff83e7a647@oss.qualcomm.com
+- Dropped Assisted-by trailer and clarified in cover letter per 7.4 guidance.
+- Link to v2: https://lore.kernel.org/r/20261110-mhi-sdx65-mbim-rfc-v2-1-f1d71a5ac9ab@gmail.com
 
-Tested v6 on the Zenbook S 14 UX5406SA (BIOS 309), on Fedora's 7.3.4
-kernel with the same change applied. On this model the firmware updates
-the LED by itself when the camera key is pressed in s2idle, so it
-doesn't show the problem Mia hit. After disable -> s2idle -> enable ->
-resume the LED, asus::camera, brightness_hw_changed and the camera output
-all agree, and resuming with the extra read caused no errors. Mia, could
-you check v6 on the S 16?
-
-I used Claude while working on this. It helped
-me read through the DSDT, drafted the changes on top of v2 and wrote the
-test scripts. I went through the patch myself and ran the tests on my
-laptop.
+Changes in v2:
+- Reuse modem_foxconn_sdx55_config instead of adding a channel table.
+  This adds the DUN channel (tested: answers AT commands) and drops
+  IPCR which is unused by the Surface Pro 11.
+- Link to v1: https://lore.kernel.org/r/20261011-mhi-sdx65-mbim-rfc-v1-1-8089b4d33d5b@gmail.com
 ---
- drivers/platform/asus/asus-wmi.c           | 76 ++++++++++++++++++++++++++++--
- include/linux/platform_data/x86/asus-wmi.h |  2 +-
- 2 files changed, 74 insertions(+), 4 deletions(-)
+ drivers/bus/mhi/host/pci_generic.c | 79 ++++++++++++++++++++++++++++++++++++++
+ 1 file changed, 79 insertions(+)
 
-diff --git a/drivers/platform/asus/asus-wmi.c b/drivers/platform/asus/asus-wmi.c
-index d42efc6521a..317fc2b5004 100644
---- a/drivers/platform/asus/asus-wmi.c
-+++ b/drivers/platform/asus/asus-wmi.c
-@@ -17,6 +17,7 @@
- #include <linux/backlight.h>
- #include <linux/bits.h>
- #include <linux/cleanup.h>
-+#include <linux/container_of.h>
- #include <linux/debugfs.h>
+diff --git a/drivers/bus/mhi/host/pci_generic.c b/drivers/bus/mhi/host/pci_generic.c
+index a7c0af7c82b2..ba88d0e643ee 100644
+--- a/drivers/bus/mhi/host/pci_generic.c
++++ b/drivers/bus/mhi/host/pci_generic.c
+@@ -10,6 +10,7 @@
+ 
  #include <linux/delay.h>
- #include <linux/dmi.h>
-@@ -72,6 +73,8 @@ module_param(fnlock_default, bool, 0444);
- #define NOTIFY_KBD_TTP			0xae
- #define NOTIFY_LID_FLIP			0xfa
- #define NOTIFY_LID_FLIP_ROG		0xbd
-+#define NOTIFY_CAMERA_TOGGLE_1		0x82
-+#define NOTIFY_CAMERA_TOGGLE_2		0x85
- #define NOTIFY_KEYSTONE			0xb4
+ #include <linux/device.h>
++#include <linux/dmi.h>
+ #include <linux/mhi.h>
+ #include <linux/module.h>
+ #include <linux/pci.h>
+@@ -692,6 +693,19 @@ static const struct mhi_pci_dev_info mhi_foxconn_t99w760_info = {
+ 	.sideband_wake = false,
+ };
  
- #define ASUS_WMI_FNLOCK_BIOS_DISABLED	BIT(0)
-@@ -313,6 +316,7 @@ struct asus_wmi {
- 	u32 kbd_rgb_dev;
- 	bool kbd_rgb_state_available;
- 	bool oobe_state_available;
-+	bool camera_neg_led_available;
- 
- 	u8 throttle_thermal_policy_mode;
- 	u32 throttle_thermal_policy_dev;
-@@ -2124,6 +2128,56 @@ static int user_status_led_set(struct led_classdev *led_cdev,
- 	return err < 0 ? err : 0;
- }
- 
-+static bool is_camera_toggle(int code)
-+{
-+	return code == NOTIFY_CAMERA_TOGGLE_1 || code == NOTIFY_CAMERA_TOGGLE_2;
-+}
++/* Generic SDX65 (17cb:0308) running MBIM mode firmware */
++static const struct mhi_pci_dev_info mhi_qcom_sdx65_mbim_info = {
++	.name = "qcom-sdx65m-mbim",
++	.fw = "qcom/sdx65m/xbl.elf",
++	.edl = "qcom/sdx65m/edl.mbn",
++	.edl_trigger = true,
++	.config = &modem_foxconn_sdx55_config,
++	.bar_num = MHI_PCI_DEFAULT_BAR_NUM,
++	.dma_data_width = 32,
++	.mru_default = 32768,
++	.sideband_wake = false,
++};
 +
+ static const struct mhi_channel_config mhi_mv3x_channels[] = {
+ 	MHI_CHANNEL_CONFIG_UL(0, "LOOPBACK", 64, 0),
+ 	MHI_CHANNEL_CONFIG_DL(1, "LOOPBACK", 64, 0),
+@@ -1103,6 +1117,62 @@ static const struct pci_device_id mhi_pci_id_table[] = {
+ };
+ MODULE_DEVICE_TABLE(pci, mhi_pci_id_table);
+ 
 +/*
-+ * Some models (e.g. Zenbook S 14 UX5406SA, Zenbook S 16 UM5606WA) have no
-+ * ASUS_WMI_DEVID_CAMERA_LED. The firmware handles the camera key itself and
-+ * only exposes the state through ASUS_WMI_DEVID_CAMERA_LED_NEG, and reading
-+ * that has a side effect: the firmware copies the state to the LED GPIO.
-+ * Nothing else updates the LED, so read it after every camera key event,
-+ * and on resume, since the key can be pressed while suspended without sending
-+ * an event. Registering asus::camera reads it too (via brightness_get), which
-+ * sets the LED at probe. Setting it is no use, the firmware accepts DEVS on this
-+ * device only once per boot.
-+ *
-+ * Returns: 1 if the camera is disabled (LED lit), 0 if enabled, or -errno.
++ * Platform-specific config overrides for modems advertising
++ * generic PCI IDs that require a different configuration
++ * than the generic fallback.
 + */
-+static int camera_neg_led_sync(struct asus_wmi *asus)
-+{
-+	u32 result;
-+	int err;
++struct mhi_pci_dev_override {
++	const struct pci_device_id *ids;
++	const struct mhi_pci_dev_info *info;
++};
 +
-+	err = asus_wmi_get_devstate(asus, ASUS_WMI_DEVID_CAMERA_LED_NEG, &result);
-+	if (err)
-+		return err;
++static const struct pci_device_id mhi_qcom_sdx65_mbim_override_ids[] = {
++	{ PCI_DEVICE_SUB(PCI_VENDOR_ID_QCOM, 0x0308, PCI_VENDOR_ID_QCOM, 0x0308) },
++	{}
++};
 +
-+	return !(result & ASUS_WMI_DSTS_STATUS_BIT);
-+}
++static const struct mhi_pci_dev_override mhi_qcom_sdx65_mbim_override = {
++	.ids = mhi_qcom_sdx65_mbim_override_ids,
++	.info = &mhi_qcom_sdx65_mbim_info,
++};
 +
-+static enum led_brightness camera_neg_led_get(struct led_classdev *led_cdev)
-+{
-+	struct asus_wmi *asus = container_of(led_cdev, struct asus_wmi, camera_led);
-+	int state = camera_neg_led_sync(asus);
++static const struct dmi_system_id mhi_pci_dmi_overrides[] = {
++	{
++		.matches = {
++			DMI_MATCH(DMI_SYS_VENDOR, "Microsoft Corporation"),
++			DMI_EXACT_MATCH(DMI_PRODUCT_SKU,
++					"Surface_Pro_with_5G_11th_Edition_2077"),
++		},
++		.driver_data = (void *)&mhi_qcom_sdx65_mbim_override,
++	},
++	{
++		.matches = {
++			DMI_MATCH(DMI_SYS_VENDOR, "Microsoft Corporation"),
++			DMI_EXACT_MATCH(DMI_PRODUCT_SKU,
++					"Surface_Pro_with_5G_11th_Edition_2078"),
++		},
++		.driver_data = (void *)&mhi_qcom_sdx65_mbim_override,
++	},
++	{
++		.matches = {
++			DMI_MATCH(DMI_SYS_VENDOR, "Microsoft Corporation"),
++			DMI_EXACT_MATCH(DMI_PRODUCT_SKU,
++					"Surface_Pro_with_5G_11th_Edition_For_Business_2077"),
++		},
++		.driver_data = (void *)&mhi_qcom_sdx65_mbim_override,
++	},
++	{
++		.matches = {
++			DMI_MATCH(DMI_SYS_VENDOR, "Microsoft Corporation"),
++			DMI_EXACT_MATCH(DMI_PRODUCT_SKU,
++					"Surface_Pro_with_5G_11th_Edition_For_Business_2078"),
++		},
++		.driver_data = (void *)&mhi_qcom_sdx65_mbim_override,
++	},
++	{}
++};
 +
-+	return state < 0 ? LED_OFF : state;
-+}
-+
-+static void camera_neg_led_update(struct asus_wmi *asus)
-+{
-+	int state;
-+
-+	if (!asus->camera_neg_led_available)
-+		return;
-+
-+	state = camera_neg_led_sync(asus);
-+	if (state >= 0)
-+		led_classdev_notify_brightness_hw_changed(&asus->camera_led, state);
-+}
-+
- static void asus_wmi_led_exit(struct asus_wmi *asus)
+ enum mhi_pci_device_status {
+ 	MHI_PCI_DEV_STARTED,
+ 	MHI_PCI_DEV_SUSPENDED,
+@@ -1384,11 +1454,20 @@ static int mhi_pci_probe(struct pci_dev *pdev, const struct pci_device_id *id)
  {
- 	scoped_guard(spinlock_irqsave, &asus_ref.lock)
-@@ -2257,11 +2311,17 @@ static int asus_wmi_led_init(struct asus_wmi *asus)
- 			goto error;
- 	}
+ 	const struct mhi_pci_dev_info *info = (struct mhi_pci_dev_info *) id->driver_data;
+ 	const struct mhi_controller_config *mhi_cntrl_config;
++	const struct dmi_system_id *dmi_id;
+ 	struct mhi_pci_device *mhi_pdev;
+ 	struct mhi_controller *mhi_cntrl;
+ 	unsigned int dma_data_width;
+ 	int err;
  
--	if (asus_wmi_dev_is_present(asus, ASUS_WMI_DEVID_CAMERA_LED)) {
-+	if (asus->camera_neg_led_available ||
-+	    asus_wmi_dev_is_present(asus, ASUS_WMI_DEVID_CAMERA_LED)) {
- 		asus->camera_led.name = "asus::camera";
- 		asus->camera_led.max_brightness = 1;
--		asus->camera_led.brightness_get = camera_led_get;
--		asus->camera_led.brightness_set_blocking = camera_led_set;
-+		if (asus->camera_neg_led_available) {
-+			asus->camera_led.flags = LED_BRIGHT_HW_CHANGED;
-+			asus->camera_led.brightness_get = camera_neg_led_get;
-+		} else {
-+			asus->camera_led.brightness_get = camera_led_get;
-+			asus->camera_led.brightness_set_blocking = camera_led_set;
-+		}
- 
- 		rv = led_classdev_register(&asus->platform_device->dev,
- 						&asus->camera_led);
-@@ -4780,6 +4840,9 @@ static void asus_wmi_handle_event_code(int code, struct asus_wmi *asus)
- 	if (is_display_toggle(code) && asus->driver->quirks->no_display_toggle)
- 		return;
- 
-+	if (is_camera_toggle(code))
-+		camera_neg_led_update(asus);
++	dmi_id = dmi_first_match(mhi_pci_dmi_overrides);
++	if (dmi_id) {
++		const struct mhi_pci_dev_override *override = dmi_id->driver_data;
 +
- 	if (!sparse_keymap_report_event(asus->inputdev, code,
- 					key_value, autorelease))
- 		pr_info("Unknown key code 0x%x\n", code);
-@@ -5257,6 +5320,9 @@ static int asus_wmi_add(struct platform_device *pdev)
- #endif /* IS_ENABLED(CONFIG_ASUS_WMI_DEPRECATED_ATTRS) */
- 
- 	asus->oobe_state_available = asus_wmi_dev_is_present(asus, ASUS_WMI_DEVID_OOBE);
-+	asus->camera_neg_led_available =
-+		!asus_wmi_dev_is_present(asus, ASUS_WMI_DEVID_CAMERA_LED) &&
-+		asus_wmi_dev_is_present(asus, ASUS_WMI_DEVID_CAMERA_LED_NEG);
- 
- 	if (asus_wmi_dev_is_present(asus, ASUS_WMI_DEVID_THROTTLE_THERMAL_POLICY))
- 		asus->throttle_thermal_policy_dev = ASUS_WMI_DEVID_THROTTLE_THERMAL_POLICY;
-@@ -5432,6 +5498,8 @@ static int asus_hotk_resume(struct device *device)
- 	if (asus_wmi_has_fnlock_key(asus))
- 		asus_wmi_fnlock_update(asus);
- 
-+	camera_neg_led_update(asus);
++		if (pci_match_id(override->ids, pdev))
++			info = override->info;
++	}
 +
- 	asus_wmi_tablet_mode_get_state(asus);
+ 	dev_info(&pdev->dev, "MHI PCI device found: %s\n", info->name);
  
- 	return 0;
-@@ -5480,6 +5548,8 @@ static int asus_hotk_restore(struct device *device)
- 	if (asus_wmi_has_fnlock_key(asus))
- 		asus_wmi_fnlock_update(asus);
- 
-+	camera_neg_led_update(asus);
-+
- 	asus_wmi_tablet_mode_get_state(asus);
- 	return 0;
- }
-diff --git a/include/linux/platform_data/x86/asus-wmi.h b/include/linux/platform_data/x86/asus-wmi.h
-index c4eec69db78..71f9583a7c3 100644
---- a/include/linux/platform_data/x86/asus-wmi.h
-+++ b/include/linux/platform_data/x86/asus-wmi.h
-@@ -58,7 +58,7 @@
- #define ASUS_WMI_DEVID_MUTE_LED	0x0004001C
- 
- /* Disable Camera LED */
--#define ASUS_WMI_DEVID_CAMERA_LED_NEG	0x00060078 /* 0 = on (unused) */
-+#define ASUS_WMI_DEVID_CAMERA_LED_NEG	0x00060078 /* 0 = on */
- #define ASUS_WMI_DEVID_CAMERA_LED	0x00060079 /* 1 = on */
- 
- /* Backlight and Brightness */
+ 	/* mhi_pdev.mhi_cntrl must be zero-initialized */
 
 ---
-base-commit: 6fc627bda235ac5b6f43b5f784b81d6c2450ae5a
-change-id: 20261017-asus-wmi-camera-led-06a6e05f01e2
+base-commit: f0c000d7f9d4cf4e8e3b7aaf878605ec25023dae
+change-id: 20261011-mhi-sdx65-mbim-rfc-8ac8ba0d778a
 
 Best regards,
---  
-Zane Hunt <git@turtledev.nz>
+-- 
+Haipeng Lin <jimmie.lin@gmail.com>
 
