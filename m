@@ -1,11 +1,10 @@
 From: Peter LaDow <pladow@gmail.com>
-Date: Fri, 04 Dec 2026 06:40:38 -0800
-Subject: [PATCH v5 3/4] leds: rgb: lp5860: Consolidate common probe setup
- in lp5860_device_init()
+Date: Fri, 04 Dec 2026 06:40:39 -0800
+Subject: [PATCH v5 4/4] leds: rgb: lp5860: Add I2C interface support
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261204-add-i2c-support-for-lp5860-v5-3-4cba58fe3c5b@gmail.com>
+Message-Id: <20261204-add-i2c-support-for-lp5860-v5-4-4cba58fe3c5b@gmail.com>
 References: <20261204-add-i2c-support-for-lp5860-v5-0-4cba58fe3c5b@gmail.com>
 In-Reply-To: <20261204-add-i2c-support-for-lp5860-v5-0-4cba58fe3c5b@gmail.com>
 To: Lee Jones <lee@kernel.org>, Pavel Machek <pavel@kernel.org>, 
@@ -17,154 +16,199 @@ To: Lee Jones <lee@kernel.org>, Pavel Machek <pavel@kernel.org>,
 Cc: Peter LaDow <pladow@gmail.com>, linux-leds@vger.kernel.org, 
  devicetree@vger.kernel.org, linux-kernel@vger.kernel.org
 X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1796395240; l=4334;
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1796395240; l=6141;
  i=pladow@gmail.com; s=20261120; h=from:subject:message-id;
- bh=XWop4F9rVvFID4o6nNLgK0hIEG8qJqchlfV0lhQAfYo=;
- b=SKBTPEp9QgytobpeBU67UQhv+Gdi3I1qITKQXdnXS/VyIj+6h9p9/EJ1MT25DkNyA1/5jcoKE
- A61ORawbz3gDsfceLRIFh/FO1gmc/qgOGgxegKZweaj7G+CIyyoga4h
+ bh=ap8mjjxcFO7zPO7/PYG9eMQaRNT44fMxfN9SC6bORGA=;
+ b=1ychNsQ/1VeTEHvUH5GP+yMP00xq3h3QV7kGbJTsi+twNL47e/K9Dx+10vhhiaEd5wX+dZRZA
+ LfFIuRVyDk8DcV7vMlhHLJgemmaQRyQ8P5nRoxPY2Vkf9TaJJg47n74
 X-Developer-Key: i=pladow@gmail.com; a=ed25519;
  pk=GEdL9uXOAV0PnykeFpXX87oqKs0/Ac0qAUc4Oow7WN4=
 X-Endpoint-Received: by B4 Relay for pladow@gmail.com/20261120 with auth_id=1585
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-Pass the initialized struct regmap pointer into lp5860_device_init() and
-move child-node validation, struct lp5860 allocation, mutex setup, and
-driver data assignment into the core initialization helper.
+The Texas Instruments LP5860 RGB LED matrix driver supports both SPI and
+I2C communication buses depending on the IFS pin state, but the
+existing driver only implements the SPI bus interface.
 
-This avoids duplicating common probe boilerplate across bus front-ends in
-preparation for adding I2C interface support.
+Add an I2C bus front-end driver (leds-lp5860-i2c) that reserves the
+four consecutive 7-bit I2C addresses used by the LP5860 to map its
+10-bit register space across dummy I2C clients, initializes a custom
+regmap, and delegates device setup to lp5860_device_init(). Update
+Kconfig and Makefile so I2C and SPI support can be built independently
+or together.
 
-Tested on ZynqMP (ZU3) via the I2C bus front-end; SPI changes were
-compile-tested only.
+Tested on ZynqMP (ZU3) with an LP5860 connected over an AXI IIC at
+base address 0x40 (A1=0, A0=0) at 400 kHz.
 
 Signed-off-by: Peter LaDow <pladow@gmail.com>
 ---
- drivers/leds/rgb/leds-lp5860-core.c | 26 ++++++++++++++++++++++--
- drivers/leds/rgb/leds-lp5860-spi.c  | 40 ++++++-------------------------------
- drivers/leds/rgb/leds-lp5860.h      |  2 +-
- 3 files changed, 31 insertions(+), 37 deletions(-)
+ drivers/leds/rgb/Kconfig           |  12 ++++
+ drivers/leds/rgb/Makefile          |   1 +
+ drivers/leds/rgb/leds-lp5860-i2c.c | 121 +++++++++++++++++++++++++++++++++++++
+ 3 files changed, 134 insertions(+)
 
-diff --git a/drivers/leds/rgb/leds-lp5860-core.c b/drivers/leds/rgb/leds-lp5860-core.c
-index 0ad99d11dfdf..32b6601f9f5c 100644
---- a/drivers/leds/rgb/leds-lp5860-core.c
-+++ b/drivers/leds/rgb/leds-lp5860-core.c
-@@ -9,6 +9,7 @@
- #include <linux/module.h>
- #include <linux/mutex.h>
- #include <linux/of_platform.h>
-+#include <linux/overflow.h>
- #include <linux/property.h>
- #include <linux/regmap.h>
+diff --git a/drivers/leds/rgb/Kconfig b/drivers/leds/rgb/Kconfig
+index c27d7ed516ac..ea86c27e3cd9 100644
+--- a/drivers/leds/rgb/Kconfig
++++ b/drivers/leds/rgb/Kconfig
+@@ -79,6 +79,18 @@ config LEDS_LP5860_SPI
+ 	  To compile this driver as a module, choose M here: the
+ 	  module will be called leds-lp5860-spi.
  
-@@ -195,11 +196,32 @@ static int lp5860_init_dt(struct lp5860 *lp)
- 	return 0;
- }
- 
--int lp5860_device_init(struct device *dev)
-+int lp5860_device_init(struct device *dev, struct regmap *regmap)
- {
--	struct lp5860 *lp = dev_get_drvdata(dev);
-+	struct lp5860 *lp;
-+	unsigned int multi_leds;
- 	int ret;
- 
-+	multi_leds = device_get_child_node_count(dev);
-+	if (!multi_leds)
-+		return dev_err_probe(dev, -ENODEV, "LEDs are not defined in Device Tree!\n");
++config LEDS_LP5860_I2C
++	tristate "LED Support for TI LP5860 I2C LED driver chip"
++	depends on I2C
++	depends on OF
++	select LEDS_LP5860_CORE
++	help
++	  If you say yes here you get support for the Texas Instruments
++	  LP5860 LED driver for I2C bus connections.
 +
-+	if (multi_leds > LP5860_MAX_LED)
-+		return dev_err_probe(dev, -EINVAL, "Too many LEDs specified.\n");
++	  To compile this driver as a module, choose M here: the
++	  module will be called leds-lp5860-i2c.
 +
-+	lp = devm_kzalloc(dev, struct_size(lp, leds, multi_leds), GFP_KERNEL);
-+	if (!lp)
-+		return -ENOMEM;
+ config LEDS_NCP5623
+ 	tristate "LED support for NCP5623"
+ 	depends on I2C
+diff --git a/drivers/leds/rgb/Makefile b/drivers/leds/rgb/Makefile
+index a59c13396a22..0e35bf16d615 100644
+--- a/drivers/leds/rgb/Makefile
++++ b/drivers/leds/rgb/Makefile
+@@ -6,6 +6,7 @@ obj-$(CONFIG_LEDS_KTD202X)		+= leds-ktd202x.o
+ obj-$(CONFIG_LEDS_LP5812)		+= leds-lp5812.o
+ obj-$(CONFIG_LEDS_LP5860_CORE)		+= leds-lp5860-core.o
+ obj-$(CONFIG_LEDS_LP5860_SPI)		+= leds-lp5860-spi.o
++obj-$(CONFIG_LEDS_LP5860_I2C)		+= leds-lp5860-i2c.o
+ obj-$(CONFIG_LEDS_NCP5623)		+= leds-ncp5623.o
+ obj-$(CONFIG_LEDS_PWM_MULTICOLOR)	+= leds-pwm-multicolor.o
+ obj-$(CONFIG_LEDS_QCOM_LPG)		+= leds-qcom-lpg.o
+diff --git a/drivers/leds/rgb/leds-lp5860-i2c.c b/drivers/leds/rgb/leds-lp5860-i2c.c
+new file mode 100644
+index 000000000000..adb61201cfb0
+--- /dev/null
++++ b/drivers/leds/rgb/leds-lp5860-i2c.c
+@@ -0,0 +1,121 @@
++// SPDX-License-Identifier: GPL-2.0-only
 +
-+	lp->dev = dev;
-+	lp->regmap = regmap;
++#include <linux/i2c.h>
++#include <linux/module.h>
++#include <linux/of.h>
++#include <linux/regmap.h>
 +
-+	ret = devm_mutex_init(dev, &lp->lock);
-+	if (ret)
++#include "leds-lp5860.h"
++
++#define LP5860_I2C_NUM_PAGES	4
++#define LP5860_I2C_PAGE_SHIFT	8
++#define LP5860_I2C_PAGE_MASK	0x03
++#define LP5860_I2C_REG_MASK	0xff
++
++static int lp5860_i2c_reg_read(void *context, unsigned int reg, unsigned int *val)
++{
++	struct i2c_client **clients = context;
++	unsigned int page = reg >> LP5860_I2C_PAGE_SHIFT;
++	int ret;
++
++	if (page >= LP5860_I2C_NUM_PAGES)
++		return -EINVAL;
++
++	ret = i2c_smbus_read_byte_data(clients[page], reg & LP5860_I2C_REG_MASK);
++	if (ret < 0)
 +		return ret;
 +
-+	dev_set_drvdata(dev, lp);
++	*val = ret;
++	return 0;
++}
 +
- 	ret = lp5860_chip_enable(lp, LP5860_CHIP_ENABLE);
- 	if (ret)
- 		return ret;
-diff --git a/drivers/leds/rgb/leds-lp5860-spi.c b/drivers/leds/rgb/leds-lp5860-spi.c
-index 6bf6a625c28a..1d9657da7958 100644
---- a/drivers/leds/rgb/leds-lp5860-spi.c
-+++ b/drivers/leds/rgb/leds-lp5860-spi.c
-@@ -7,9 +7,7 @@
- 
- #include <linux/init.h>
- #include <linux/module.h>
--#include <linux/mutex.h>
- #include <linux/of.h>
--#include <linux/platform_device.h>
- #include <linux/regmap.h>
- #include <linux/spi/spi.h>
- 
-@@ -36,40 +34,14 @@ static const struct regmap_config lp5860_regmap_config = {
- static int lp5860_probe(struct spi_device *spi)
- {
- 	struct device *dev = &spi->dev;
--	struct lp5860 *lp5860;
--	unsigned int multi_leds;
--	int ret;
++static int lp5860_i2c_reg_write(void *context, unsigned int reg, unsigned int val)
++{
++	struct i2c_client **clients = context;
++	unsigned int page = reg >> LP5860_I2C_PAGE_SHIFT;
++
++	if (page >= LP5860_I2C_NUM_PAGES)
++		return -EINVAL;
++
++	return i2c_smbus_write_byte_data(clients[page], reg & LP5860_I2C_REG_MASK, val);
++}
++
++static const struct regmap_config lp5860_i2c_regmap_config = {
++	.name = "lp5860",
++	.reg_bits = 10,
++	.val_bits = 8,
++	.max_register = LP5860_MAX_REG,
++	.reg_read = lp5860_i2c_reg_read,
++	.reg_write = lp5860_i2c_reg_write,
++};
++
++static int lp5860_i2c_probe(struct i2c_client *client)
++{
++	struct device *dev = &client->dev;
++	struct i2c_client **clients;
 +	struct regmap *regmap;
- 
--	multi_leds = device_get_child_node_count(dev);
--	if (!multi_leds) {
--		dev_err(dev, "LEDs are not defined in Device Tree!");
--		return -ENODEV;
--	}
-+	regmap = devm_regmap_init_spi(spi, &lp5860_regmap_config);
++
++	if ((client->flags & I2C_CLIENT_TEN) || (client->addr & LP5860_I2C_PAGE_MASK))
++		return dev_err_probe(dev, -EINVAL,
++				     "Invalid I2C address: must be a 7-bit page-zero base address.\n");
++
++	if (!i2c_check_functionality(client->adapter, I2C_FUNC_SMBUS_BYTE_DATA))
++		return dev_err_probe(dev, -EOPNOTSUPP,
++				     "SMBus byte-data transactions are not supported.\n");
++
++	clients = devm_kcalloc(dev, LP5860_I2C_NUM_PAGES, sizeof(*clients), GFP_KERNEL);
++	if (!clients)
++		return -ENOMEM;
++
++	/*
++	 * The LP5860 encodes the upper two bits of its 10-bit register address
++	 * in the two least-significant bits of the 7-bit I2C slave address.
++	 * Reserve the three consecutive dummy addresses for register pages 1..3.
++	 */
++	clients[0] = client;
++	for (unsigned int page = 1; page < LP5860_I2C_NUM_PAGES; page++) {
++		clients[page] = devm_i2c_new_dummy_device(dev, client->adapter,
++							  client->addr | page);
++		if (IS_ERR(clients[page]))
++			return dev_err_probe(dev, PTR_ERR(clients[page]),
++					     "Failed to reserve I2C register page %u.\n", page);
++	}
++
++	regmap = devm_regmap_init(dev, NULL, clients, &lp5860_i2c_regmap_config);
 +	if (IS_ERR(regmap))
 +		return dev_err_probe(dev, PTR_ERR(regmap),
-+				     "Failed to initialize regmap.\n");
- 
--	if (multi_leds > LP5860_MAX_LED) {
--		dev_err(dev, "Too many LEDs specified.\n");
--		return -EINVAL;
--	}
--
--	lp5860 = devm_kzalloc(dev, struct_size(lp5860, leds, multi_leds),
--			      GFP_KERNEL);
--	if (!lp5860)
--		return -ENOMEM;
--
--	lp5860->regmap = devm_regmap_init_spi(spi, &lp5860_regmap_config);
--	if (IS_ERR(lp5860->regmap))
--		return dev_err_probe(&spi->dev, PTR_ERR(lp5860->regmap),
--				     "Failed to initialise Regmap.\n");
--
--	lp5860->dev = dev;
--
--	ret = devm_mutex_init(dev, &lp5860->lock);
--	if (ret)
--		return ret;
--
--	spi_set_drvdata(spi, lp5860);
--
--	return lp5860_device_init(dev);
++				     "Failed to initialise Regmap.\n");
++
 +	return lp5860_device_init(dev, regmap);
- }
- 
- static void lp5860_remove(struct spi_device *spi)
-diff --git a/drivers/leds/rgb/leds-lp5860.h b/drivers/leds/rgb/leds-lp5860.h
-index 940be0c6e8da..85f6a4d0f167 100644
---- a/drivers/leds/rgb/leds-lp5860.h
-+++ b/drivers/leds/rgb/leds-lp5860.h
-@@ -262,7 +262,7 @@ struct lp5860 {
- 	DECLARE_FLEX_ARRAY(struct lp5860_led, leds);
- };
- 
--int lp5860_device_init(struct device *dev);
-+int lp5860_device_init(struct device *dev, struct regmap *regmap);
- void lp5860_device_remove(struct device *dev);
- 
- #endif /* _DRIVERS_LEDS_RGB_LP5860_H */
++}
++
++static void lp5860_i2c_remove(struct i2c_client *client)
++{
++	lp5860_device_remove(&client->dev);
++}
++
++static const struct of_device_id lp5860_i2c_of_match[] = {
++	{ .compatible = "ti,lp5860" },
++	{}
++};
++MODULE_DEVICE_TABLE(of, lp5860_i2c_of_match);
++
++static const struct i2c_device_id lp5860_i2c_ids[] = {
++	{ .name = "lp5860" },
++	{}
++};
++MODULE_DEVICE_TABLE(i2c, lp5860_i2c_ids);
++
++static struct i2c_driver lp5860_i2c_driver = {
++	.driver = {
++		.name = "lp5860-i2c",
++		.of_match_table = lp5860_i2c_of_match,
++	},
++	.probe = lp5860_i2c_probe,
++	.remove = lp5860_i2c_remove,
++	.id_table = lp5860_i2c_ids,
++};
++module_i2c_driver(lp5860_i2c_driver);
++
++MODULE_DESCRIPTION("TI LP5860 RGB LED I2C driver");
++MODULE_LICENSE("GPL");
 
 -- 
 2.43.0
