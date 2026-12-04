@@ -1,170 +1,79 @@
-From: Florent Carli <fcarli@gmail.com>
-Date: Fri, 04 Dec 2026 08:51:52 +0100
-Subject: [PATCH net] veth: disable preemption between the NAPI mark and its
- wake-up
+From: Weidong Wang <weidongw@illinois.edu>
+Date: Fri, 04 Dec 2026 02:35:43 -0600
+Subject: [PATCH] scsi: scsi_debug: Check mode page header length in
+ resp_mode_select()
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261204-veth-napi-rt-v1-1-02b900f75067@gmail.com>
-X-B4-Tracking: v=1; b=H4sIABdxEmsC/x3MTQqAIBBA4avIrBtQC/u5SrSQHHM2JioRRHdPW
- n6L9x4olJkKLOKBTBcXPmOD6gTswcaDkF0zaKmN0rLHi2rAaBNjrqj8bMbJO1J2gJakTJ7vf7d
- CpArb+37UVWB+YwAAAA==
-X-Change-ID: 20261203-veth-napi-rt-1f9678fde1a4
-To: Andrew Lunn <andrew+netdev@lunn.ch>, 
- "David S. Miller" <davem@davemloft.net>, Eric Dumazet <edumazet@kernel.org>, 
- Jakub Kicinski <kuba@kernel.org>, Paolo Abeni <pabeni@redhat.com>, 
- Sebastian Andrzej Siewior <bigeasy@linutronix.de>, 
- Clark Williams <clrkwllms@kernel.org>, Steven Rostedt <rostedt@goodmis.org>, 
- Alexei Starovoitov <ast@kernel.org>, Daniel Borkmann <daniel@iogearbox.net>, 
- Jesper Dangaard Brouer <hawk@kernel.org>, 
- John Fastabend <john.fastabend@gmail.com>, 
- Stanislav Fomichev <sdf@fomichev.me>
-Cc: netdev@vger.kernel.org, linux-rt-devel@lists.linux.dev, 
- bpf@vger.kernel.org, Toshiaki Makita <toshiaki.makita1@gmail.com>, 
- stable@vger.kernel.org, Florent Carli <fcarli@gmail.com>
-X-Mailer: b4 0.14.2
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1796370747; l=5935;
- i=fcarli@gmail.com; s=20261204; h=from:subject:message-id;
- bh=62HU5rw5vt2qm+A9AZ7Z6beck0FqlsYlSKLpL+jZdZs=;
- b=yRALK0HfblqIlFMRqiPBRjG5mY24KpHa55OAbFfxUFL6tjXN7H8WQBcruj/wHQA5yfxn5sxCl
- D9C5fTR9zMBBs24pYBvRSgJZv45nz6HLkcuRhi1Ui3PbheNAYtvDftO
-X-Developer-Key: i=fcarli@gmail.com; a=ed25519;
- pk=LtXAbmnVRRI6IWayDMMvVruZ5HRJ3iDEu1u1zxGXq1Q=
-X-Endpoint-Received: by B4 Relay for fcarli@gmail.com/20261204 with auth_id=1740
+Message-Id: <20261204-kbug-n025-v1-1-87d584ce6da5@illinois.edu>
+X-B4-Tracking: v=1; b=H4sIAF97EmsC/yXMQQqAIBBA0avIrBN0wIiuEi3SxpoCC60Iortnt
+ Xzw+RckikwJanFBpIMTLyFDFwLc2IWBJPfZgApLrbGSs90HGRQa6bV16CyhQQW5XyN5Pr9X0/5
+ Ou53Ibe8A7vsBA7M3lG0AAAA=
+X-Change-ID: 20261128-kbug-n025-f1bc2cbe2520
+To: "Martin K. Petersen" <mkp@kernel.org>, 
+ "James E.J. Bottomley" <James.Bottomley@HansenPartnership.com>
+Cc: linux-scsi@vger.kernel.org, linux-kernel@vger.kernel.org, 
+ Weidong Wang <weidongw@illinois.edu>
+X-Mailer: b4 0.16.0
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1796373343; l=1904;
+ i=weidongw@illinois.edu; s=20261108; h=from:subject:message-id;
+ bh=4M1tbkondlAhLPfqNdomJ/73vufzbVe17XOzcfVyx7Q=;
+ b=Xk1A+6hgLzJKHRcpd1loRk47CTVkCAwebdAlYsEItCgGDIwnLqvQ8Nt918WkMdV8aUJwcATcZ
+ EtR5q9TgF9ADPKhN0nJp2ad0MfbOCYqPVn6wPGqb0iFA83kKsbp37Qb
+X-Developer-Key: i=weidongw@illinois.edu; a=ed25519;
+ pk=DR2S1xPEa5sELrWPfOpvUphJQ2VHC+MDc/wJavE/ifg=
+X-Endpoint-Received: by B4 Relay for weidongw@illinois.edu/20261108 with auth_id=1449
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-On PREEMPT_RT the callers of __veth_xdp_flush() are preemptible: the
-BH-disabled sections of the transmit path do not disable preemption
-there. A producer can be preempted after napi_schedule_prep() has
-marked the peer's NAPI as scheduled, before __napi_schedule() wakes it
-up. Every later producer then sees rx_notify_masked or
-NAPI_STATE_SCHED set, queues its packet in the ptr_ring and returns,
-and the NAPI sleeps until the preempted producer runs again. No lock is
-held across that window, so priority inheritance cannot shorten it.
+resp_mode_select() only checks "off >= res", which covers arr[off].
+The page length is then read from arr[off + 1], or from arr[off + 2]
+and arr[off + 3] with SPF set. For MODE SELECT(10) the block descriptor
+length can place off at 509 to 511, so the read goes 1 to 3 bytes past
+the 512-byte stack array. The command result is not affected: the
+following length check fails in any case.
 
-A low priority sender can thus hold the packets of every higher
-priority sender of the same veth for as long as it stays preempted. We
-hit this with IEC 61850 sampled values delivered through a veth whose
-peer runs threaded NAPI, to a real-time reader on an isolated CPU: a
-nice 19 sender was preempted for 4.33 ms between the two calls, the
-peer's NAPI thread was not woken during that time, then was woken 4 us
-after the sender ran again and polled 23 packets at once.
+Check that the 2-byte page header, or 4-byte sub-page header, fits in
+the parameter list before reading the page length.
 
-Mark and wake with preemption disabled, in a helper used by both
-places that schedule the NAPI: __veth_xdp_flush() and the re-schedule
-at the end of veth_poll(), which without threaded NAPI runs in whatever
-task processes the softirq and has the same window on PREEMPT_RT.
-__napi_schedule() takes raw locks only and masks interrupts itself, so
-this is fine on PREEMPT_RT. Without PREEMPT_RT the callers already run
-with BH, hence preemption, disabled and nothing changes.
+Found by a static analysis tool.
 
-Reproducer, in a PREEMPT_RT guest of this tree (4 vCPUs, each on its
-own host CPU): a veth pair, the peer with GRO on and threaded NAPI,
-its thread SCHED_FIFO 50 on CPU 2; a SCHED_FIFO 50 task sends a
-timestamped packet every 250 us from CPU 1; a nice 19 task sends
-100k packets/s on the same veth from CPU 3, where a SCHED_FIFO 10 task
-runs 1 ms out of every 1.2 ms; a SCHED_FIFO 60 packet socket reader on
-the peer measures the delay of each periodic packet, 480000 per run.
-To make the race frequent, the test kernels also delay 50 us between
-napi_schedule_prep() and __napi_schedule() (not part of this patch):
-
-                                     > 1 ms   0.5-1 ms   max
-  window widened, before             20744     182358   4.5 ms
-  window widened, after                  0          0   0.34 ms
-  window widened, no preemption, before  0          0   0.14 ms
-  actual window, before                  2          7   1.2 ms
-  actual window, after                   0          3   0.97 ms
-
-The guest alone, without the other senders, showed 0 to 8 packets
-over 1 ms in the same time.
-
-Tested on this tree with PREEMPT_RT: the reproducer above, and
-tools/testing/selftests/net/veth.sh in a 4-vCPU guest (all 60 checks
-pass).
-
-Fixes: 948d4f214fde ("veth: Add driver XDP")
-Cc: stable@vger.kernel.org
-Signed-off-by: Florent Carli <fcarli@gmail.com>
+Fixes: 231839102b54 ("[SCSI] scsi_debug version 1.80")
+Signed-off-by: Weidong Wang <weidongw@illinois.edu>
 ---
-Notes (not part of the commit message):
+The fix and the changelog were drafted with AI assistance (Claude Code,
+with a second review by OpenAI Codex), then reviewed by the submitter.
 
-- napi_schedule() chains the same two steps and has the same window
-  when called from a preemptible context on PREEMPT_RT. Fixing it there
-  would cover other drivers too; this patch keeps to veth, whose
-  producers run in task context. I can look at the generic helper
-  instead if that is preferred.
-- Also tested on the system where we hit it: the Debian 7.3.4
-  PREEMPT_RT kernel with only veth.ko rebuilt with this patch, and a
-  nice 19 task sending 2000 packets/s through the same veth as the
-  sampled values. Without the patch: 6 late (3 over 3 ms) and 2 lost
-  sampled values in 30 min, the first after 14 min. With it: none in
-  60 min.
-- The reproducer (a small C program and the scripts that build and boot
-  the guest) can be posted if useful.
-- The analysis, the reproducer and this patch were prepared with an AI
-  coding assistant (Claude); I reviewed and tested them and stand by
-  them.
+Testing:
+- Compile-tested on x86_64 (allmodconfig, W=1):
+  drivers/scsi/scsi_debug.o; no new warnings.
+- checkpatch.pl --strict: no errors or warnings.
 ---
- drivers/net/veth.c | 29 ++++++++++++++++++-----------
- 1 file changed, 18 insertions(+), 11 deletions(-)
+ drivers/scsi/scsi_debug.c | 6 ++++++
+ 1 file changed, 6 insertions(+)
 
-diff --git a/drivers/net/veth.c b/drivers/net/veth.c
-index faa837acea7b7ec14445ce54708bb4dd2b9d7fd7..a67a608e9ed1afe999be6d2cc7107a8bad40593b 100644
---- a/drivers/net/veth.c
-+++ b/drivers/net/veth.c
-@@ -299,15 +299,26 @@ static void veth_ptr_free(void *ptr)
- 		kfree_skb(ptr);
- }
- 
--static void __veth_xdp_flush(struct veth_rq *rq)
-+/* Mark the NAPI scheduled and wake it up. Once it is marked, the other
-+ * producers leave the wake-up to this caller. On PREEMPT_RT the callers
-+ * are preemptible: do not let a preemption hold the wake-up back.
-+ */
-+static void veth_napi_schedule(struct veth_rq *rq)
- {
--	/* Write ptr_ring before reading rx_notify_masked */
--	smp_mb();
--	if (!READ_ONCE(rq->rx_notify_masked) &&
--	    napi_schedule_prep(&rq->xdp_napi)) {
-+	preempt_disable();
-+	if (napi_schedule_prep(&rq->xdp_napi)) {
- 		WRITE_ONCE(rq->rx_notify_masked, true);
- 		__napi_schedule(&rq->xdp_napi);
+diff --git a/drivers/scsi/scsi_debug.c b/drivers/scsi/scsi_debug.c
+index c5c4312e23aa..a3af80524ae5 100644
+--- a/drivers/scsi/scsi_debug.c
++++ b/drivers/scsi/scsi_debug.c
+@@ -3257,6 +3257,12 @@ static int resp_mode_select(struct scsi_cmnd *scp,
+ 		return check_condition_result;
  	}
-+	preempt_enable();
-+}
-+
-+static void __veth_xdp_flush(struct veth_rq *rq)
-+{
-+	/* Write ptr_ring before reading rx_notify_masked */
-+	smp_mb();
-+	if (!READ_ONCE(rq->rx_notify_masked))
-+		veth_napi_schedule(rq);
- }
- 
- static int veth_xdp_rx(struct veth_rq *rq, struct sk_buff *skb)
-@@ -999,12 +1010,8 @@ static int veth_poll(struct napi_struct *napi, int budget)
- 	if (done < budget && napi_complete_done(napi, done)) {
- 		/* Write rx_notify_masked before reading ptr_ring */
- 		smp_store_mb(rq->rx_notify_masked, false);
--		if (unlikely(!__ptr_ring_empty(&rq->xdp_ring))) {
--			if (napi_schedule_prep(&rq->xdp_napi)) {
--				WRITE_ONCE(rq->rx_notify_masked, true);
--				__napi_schedule(&rq->xdp_napi);
--			}
--		}
-+		if (unlikely(!__ptr_ring_empty(&rq->xdp_ring)))
-+			veth_napi_schedule(rq);
- 	}
- 
- 	/* Release backpressure per NAPI poll */
+ 	spf = !!(arr[off] & 0x40);
++	/* The page header must fit before the page length is read from it */
++	if ((off + (spf ? 4 : 2)) > param_len) {
++		mk_sense_buffer(scp, ILLEGAL_REQUEST,
++				PARAMETER_LIST_LENGTH_ERROR);
++		return check_condition_result;
++	}
+ 	pg_len = spf ? (get_unaligned_be16(arr + off + 2) + 4) :
+ 		       (arr[off + 1] + 2);
+ 	if ((pg_len + off) > param_len) {
 
 ---
-base-commit: 90ae4042bd9f35a9098d14b1a12a43df9b326e2b
-change-id: 20261203-veth-napi-rt-1f9678fde1a4
+base-commit: efd68f17acca65f581b9f2fa9ba50c8643ab544d
+change-id: 20261128-kbug-n025-f1bc2cbe2520
 
 Best regards,
--- 
-Florent Carli <fcarli@gmail.com>
+--  
+Weidong Wang <weidongw@illinois.edu>
 
