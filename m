@@ -1,229 +1,170 @@
-From: "Bin Luo (University of Electronic Science and Technology of China)" <luob87709@gmail.com>
-To: Marcel Holtmann <marcel@holtmann.org>, 
- Luiz Augusto von Dentz <luiz.dentz@gmail.com>
-Cc: Archie Pusaka <apusaka@chromium.org>, linux-bluetooth@vger.kernel.org, 
- linux-kernel@vger.kernel.org, stable@vger.kernel.org
-Subject: [PATCH] Bluetooth: hci_conn: fix use-after-free in
- le_conn_timeout()
-Date: Fri, 04 Dec 2026 15:24:08 +0800
-Message-ID: <20261204072408.486-1-luob87709@gmail.com>
-Content-Type: text/plain; charset="utf-8"
-Content-Transfer-Encoding: 8bit
+From: Florent Carli <fcarli@gmail.com>
+Date: Fri, 04 Dec 2026 08:51:52 +0100
+Subject: [PATCH net] veth: disable preemption between the NAPI mark and its
+ wake-up
 MIME-Version: 1.0
-X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1796369048; l=7159;
- i=luob87709@gmail.com; h=from:subject:message-id;
- bh=8KIozGG6c49Cf74QY3fTxgh2vyJfL5L7VkxqFSwg1Hg=;
- b=uQIDfH6SOQRtFsP0gfU+SFdIvS14RexKya/j4I1EfFBQnbfE+vren2srBkntzBpQqkHq4RMHL
- T5cQ8gTpAa5CfwB0MqmCL6WEWN/gAdmGVqdD9kHU2s9eb91mrFSKfRh
-X-Developer-Key: i=luob87709@gmail.com; a=ed25519;
- pk=qac/JyfPpjPD91IsbcZY5AvHG2LdM5meIPeVzh4kuN0=
-X-Endpoint-Received: by B4 Relay for luob87709@gmail.com/default with auth_id=1739
+Content-Type: text/plain; charset="utf-8"
+Content-Transfer-Encoding: 7bit
+Message-Id: <20261204-veth-napi-rt-v1-1-02b900f75067@gmail.com>
+X-B4-Tracking: v=1; b=H4sIABdxEmsC/x3MTQqAIBBA4avIrBtQC/u5SrSQHHM2JioRRHdPW
+ n6L9x4olJkKLOKBTBcXPmOD6gTswcaDkF0zaKmN0rLHi2rAaBNjrqj8bMbJO1J2gJakTJ7vf7d
+ CpArb+37UVWB+YwAAAA==
+X-Change-ID: 20261203-veth-napi-rt-1f9678fde1a4
+To: Andrew Lunn <andrew+netdev@lunn.ch>, 
+ "David S. Miller" <davem@davemloft.net>, Eric Dumazet <edumazet@kernel.org>, 
+ Jakub Kicinski <kuba@kernel.org>, Paolo Abeni <pabeni@redhat.com>, 
+ Sebastian Andrzej Siewior <bigeasy@linutronix.de>, 
+ Clark Williams <clrkwllms@kernel.org>, Steven Rostedt <rostedt@goodmis.org>, 
+ Alexei Starovoitov <ast@kernel.org>, Daniel Borkmann <daniel@iogearbox.net>, 
+ Jesper Dangaard Brouer <hawk@kernel.org>, 
+ John Fastabend <john.fastabend@gmail.com>, 
+ Stanislav Fomichev <sdf@fomichev.me>
+Cc: netdev@vger.kernel.org, linux-rt-devel@lists.linux.dev, 
+ bpf@vger.kernel.org, Toshiaki Makita <toshiaki.makita1@gmail.com>, 
+ stable@vger.kernel.org, Florent Carli <fcarli@gmail.com>
+X-Mailer: b4 0.14.2
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1796370747; l=5935;
+ i=fcarli@gmail.com; s=20261204; h=from:subject:message-id;
+ bh=62HU5rw5vt2qm+A9AZ7Z6beck0FqlsYlSKLpL+jZdZs=;
+ b=yRALK0HfblqIlFMRqiPBRjG5mY24KpHa55OAbFfxUFL6tjXN7H8WQBcruj/wHQA5yfxn5sxCl
+ D9C5fTR9zMBBs24pYBvRSgJZv45nz6HLkcuRhi1Ui3PbheNAYtvDftO
+X-Developer-Key: i=fcarli@gmail.com; a=ed25519;
+ pk=LtXAbmnVRRI6IWayDMMvVruZ5HRJ3iDEu1u1zxGXq1Q=
+X-Endpoint-Received: by B4 Relay for fcarli@gmail.com/20261204 with auth_id=1740
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-When initiating an LE connection via directed advertising,
-hci_cc_le_set_adv_enable() and hci_cc_le_set_ext_adv_enable() queue
-conn->le_conn_timeout onto hdev->workqueue without holding a reference
-on conn.  Meanwhile, hci_conn_del() only cancels conn->le_conn_timeout
-asynchronously via cancel_delayed_work() before freeing conn through
-hci_conn_cleanup() -> hci_conn_del_sysfs() -> put_device(&conn->dev).
+On PREEMPT_RT the callers of __veth_xdp_flush() are preemptible: the
+BH-disabled sections of the transmit path do not disable preemption
+there. A producer can be preempted after napi_schedule_prep() has
+marked the peer's NAPI as scheduled, before __napi_schedule() wakes it
+up. Every later producer then sees rx_notify_masked or
+NAPI_STATE_SCHED set, queues its packet in the ptr_ring and returns,
+and the NAPI sleeps until the preempted producer runs again. No lock is
+held across that window, so priority inheritance cannot shorten it.
 
-If hci_conn_del() runs from another context (such as hci_abort_conn_sync()
-on hdev->req_workqueue) while le_conn_timeout() is already executing on
-hdev->workqueue, cancel_delayed_work() does not wait for the running
-worker, conn is freed by bt_link_release(), and le_conn_timeout() then
-dereferences the freed conn in hci_conn_failed() or hci_abort_conn():
+A low priority sender can thus hold the packets of every higher
+priority sender of the same veth for as long as it stays preempted. We
+hit this with IEC 61850 sampled values delivered through a veth whose
+peer runs threaded NAPI, to a real-time reader on an isolated CPU: a
+nice 19 sender was preempted for 4.33 ms between the two calls, the
+peer's NAPI thread was not woken during that time, then was woken 4 us
+after the sender ran again and polled 23 packets at once.
 
-  BUG: KASAN: slab-use-after-free in hci_conn_failed+0x26e/0x290
-  Read of size 8 at addr ffff8880077291b0 by task kworker/u17:1/70
-  Workqueue: hci0 le_conn_timeout
-  Call Trace:
-   hci_conn_failed+0x26e/0x290
-   le_conn_timeout+0x17c/0x1d0
-   process_one_work+0x8cf/0x19c0
+Mark and wake with preemption disabled, in a helper used by both
+places that schedule the NAPI: __veth_xdp_flush() and the re-schedule
+at the end of veth_poll(), which without threaded NAPI runs in whatever
+task processes the softirq and has the same window on PREEMPT_RT.
+__napi_schedule() takes raw locks only and masks interrupts itself, so
+this is fine on PREEMPT_RT. Without PREEMPT_RT the callers already run
+with BH, hence preemption, disabled and nothing changes.
 
-  Freed by task 69:
-   kfree+0x308/0x530
-   bt_link_release+0x3c/0x50
-   device_release+0xcd/0x240
-   kobject_put+0x14d/0x280
-   hci_cmd_sync_work+0x191/0x2e0
+Reproducer, in a PREEMPT_RT guest of this tree (4 vCPUs, each on its
+own host CPU): a veth pair, the peer with GRO on and threaded NAPI,
+its thread SCHED_FIFO 50 on CPU 2; a SCHED_FIFO 50 task sends a
+timestamped packet every 250 us from CPU 1; a nice 19 task sends
+100k packets/s on the same veth from CPU 3, where a SCHED_FIFO 10 task
+runs 1 ms out of every 1.2 ms; a SCHED_FIFO 60 packet socket reader on
+the peer measures the delay of each periodic packet, 480000 per run.
+To make the race frequent, the test kernels also delay 50 us between
+napi_schedule_prep() and __napi_schedule() (not part of this patch):
 
-Switching hci_conn_del() to cancel/disable_delayed_work_sync() is not
-safe because hci_conn_del() is called with hdev->lock held (including
-from le_conn_timeout() itself on the HCI_ROLE_SLAVE path), which would
-cause an AB-BA lock inversion with hdev->lock or a self-deadlock.
+                                     > 1 ms   0.5-1 ms   max
+  window widened, before             20744     182358   4.5 ms
+  window widened, after                  0          0   0.34 ms
+  window widened, no preemption, before  0          0   0.14 ms
+  actual window, before                  2          7   1.2 ms
+  actual window, after                   0          3   0.97 ms
 
-Fix this by keeping conn alive with hci_conn_get()/hci_conn_put() across
-the lifetime of conn->le_conn_timeout, disabling the work via
-disable_delayed_work() in hci_conn_del() and hci_dev_close_sync() (putting
-the reference if a pending work item was cancelled), and re-validating
-conn with hci_conn_valid() and conn->state == BT_CONNECT under hdev->lock
-inside le_conn_timeout() before calling le_disable_advertising(),
-hci_conn_failed(), or hci_abort_conn().
+The guest alone, without the other senders, showed 0 to 8 packets
+over 1 ms in the same time.
 
-Also move flush_delayed_work(&conn->le_conn_timeout) in
-create_le_conn_complete() before acquiring hdev->lock (where conn is
-already pinned by the hci_cmd_sync reference) to avoid a lock ordering
-inversion with le_conn_timeout() acquiring hdev->lock.
+Tested on this tree with PREEMPT_RT: the reproducer above, and
+tools/testing/selftests/net/veth.sh in a 4-vCPU guest (all 60 checks
+pass).
 
-This issue was found during a static audit of asynchronous work teardown
-paths and reproduced on v7.4-rc4 using a virtual HCI (/dev/vhci)
-reproducer in QEMU KVM with KASAN, Lockdep, and DEBUG_OBJECTS enabled.
-With the patch applied, 3 x 150 concurrent timeout/close iterations plus
-additional LE connection-complete cancel, create-error flush, and device
-power-cycle tests completed cleanly with no KASAN, ODEBUG, or Lockdep
-warnings.
-
-Fixes: 9489eca4ab2f ("Bluetooth: Add timeout for LE connection attempts")
-Fixes: 3c857757ef6e ("Bluetooth: Add directed advertising support through connect()")
-Fixes: 5cd39700de9b ("Bluetooth: Make sure LE create conn cancel is sent when timeout")
+Fixes: 948d4f214fde ("veth: Add driver XDP")
 Cc: stable@vger.kernel.org
-Signed-off-by: Bin Luo (University of Electronic Science and Technology of China) <luob87709@gmail.com>
+Signed-off-by: Florent Carli <fcarli@gmail.com>
 ---
- 0 files changed
+Notes (not part of the commit message):
 
-diff --git a/include/net/bluetooth/hci_core.h b/include/net/bluetooth/hci_core.h
---- a/include/net/bluetooth/hci_core.h
-+++ b/include/net/bluetooth/hci_core.h
-@@ -1739,6 +1739,26 @@
- 	put_device(&conn->dev);
+- napi_schedule() chains the same two steps and has the same window
+  when called from a preemptible context on PREEMPT_RT. Fixing it there
+  would cover other drivers too; this patch keeps to veth, whose
+  producers run in task context. I can look at the generic helper
+  instead if that is preferred.
+- Also tested on the system where we hit it: the Debian 7.3.4
+  PREEMPT_RT kernel with only veth.ko rebuilt with this patch, and a
+  nice 19 task sending 2000 packets/s through the same veth as the
+  sampled values. Without the patch: 6 late (3 over 3 ms) and 2 lost
+  sampled values in 30 min, the first after 14 min. With it: none in
+  60 min.
+- The reproducer (a small C program and the scripts that build and boot
+  the guest) can be posted if useful.
+- The analysis, the reproducer and this patch were prepared with an AI
+  coding assistant (Claude); I reviewed and tested them and stand by
+  them.
+---
+ drivers/net/veth.c | 29 ++++++++++++++++++-----------
+ 1 file changed, 18 insertions(+), 11 deletions(-)
+
+diff --git a/drivers/net/veth.c b/drivers/net/veth.c
+index faa837acea7b7ec14445ce54708bb4dd2b9d7fd7..a67a608e9ed1afe999be6d2cc7107a8bad40593b 100644
+--- a/drivers/net/veth.c
++++ b/drivers/net/veth.c
+@@ -299,15 +299,26 @@ static void veth_ptr_free(void *ptr)
+ 		kfree_skb(ptr);
  }
  
-+static inline void hci_conn_queue_le_timeout(struct hci_conn *conn)
-+{
-+	hci_conn_get(conn);
-+	if (!queue_delayed_work(conn->hdev->workqueue, &conn->le_conn_timeout,
-+				conn->conn_timeout))
-+		hci_conn_put(conn);
-+}
-+
-+static inline void hci_conn_cancel_le_timeout(struct hci_conn *conn)
-+{
-+	if (cancel_delayed_work(&conn->le_conn_timeout))
-+		hci_conn_put(conn);
-+}
-+
-+static inline void hci_conn_disable_le_timeout(struct hci_conn *conn)
-+{
-+	if (disable_delayed_work(&conn->le_conn_timeout))
-+		hci_conn_put(conn);
-+}
-+
- static inline struct hci_conn *hci_conn_hold(struct hci_conn *conn)
+-static void __veth_xdp_flush(struct veth_rq *rq)
++/* Mark the NAPI scheduled and wake it up. Once it is marked, the other
++ * producers leave the wake-up to this caller. On PREEMPT_RT the callers
++ * are preemptible: do not let a preemption hold the wake-up back.
++ */
++static void veth_napi_schedule(struct veth_rq *rq)
  {
- 	BT_DBG("hcon %p orig refcnt %d", conn, atomic_read(&conn->refcnt));
-diff --git a/net/bluetooth/hci_conn.c b/net/bluetooth/hci_conn.c
---- a/net/bluetooth/hci_conn.c
-+++ b/net/bluetooth/hci_conn.c
-@@ -736,6 +736,12 @@
- 
- 	BT_DBG("");
- 
-+	hci_dev_lock(hdev);
-+	if (!hci_conn_valid(hdev, conn) || conn->state != BT_CONNECT) {
-+		hci_dev_unlock(hdev);
-+		goto done;
-+	}
-+
- 	/* We could end up here due to having done directed advertising,
- 	 * so clean up the state if necessary. This should however only
- 	 * happen with broken hardware or if low duty cycle was used
-@@ -744,13 +750,16 @@
- 	if (conn->role == HCI_ROLE_SLAVE) {
- 		/* Disable LE Advertising */
- 		le_disable_advertising(hdev);
--		hci_dev_lock(hdev);
- 		hci_conn_failed(conn, HCI_ERROR_ADVERTISING_TIMEOUT);
- 		hci_dev_unlock(hdev);
--		return;
-+		goto done;
+-	/* Write ptr_ring before reading rx_notify_masked */
+-	smp_mb();
+-	if (!READ_ONCE(rq->rx_notify_masked) &&
+-	    napi_schedule_prep(&rq->xdp_napi)) {
++	preempt_disable();
++	if (napi_schedule_prep(&rq->xdp_napi)) {
+ 		WRITE_ONCE(rq->rx_notify_masked, true);
+ 		__napi_schedule(&rq->xdp_napi);
  	}
-+	hci_dev_unlock(hdev);
- 
- 	hci_abort_conn(conn, HCI_ERROR_REMOTE_USER_TERM);
++	preempt_enable();
++}
 +
-+done:
-+	hci_conn_put(conn);
++static void __veth_xdp_flush(struct veth_rq *rq)
++{
++	/* Write ptr_ring before reading rx_notify_masked */
++	smp_mb();
++	if (!READ_ONCE(rq->rx_notify_masked))
++		veth_napi_schedule(rq);
  }
  
- struct iso_list_data {
-@@ -1345,7 +1354,7 @@
- 			hdev->acl_cnt += conn->sent;
- 		break;
- 	case LE_LINK:
--		cancel_delayed_work(&conn->le_conn_timeout);
-+		hci_conn_disable_le_timeout(conn);
- 
- 		if (hdev->le_pkts) {
- 			if (!hci_conn_num(hdev, LE_LINK) ||
-diff --git a/net/bluetooth/hci_event.c b/net/bluetooth/hci_event.c
---- a/net/bluetooth/hci_event.c
-+++ b/net/bluetooth/hci_event.c
-@@ -1619,9 +1619,7 @@
- 
- 		conn = hci_lookup_le_connect(hdev);
- 		if (conn)
--			queue_delayed_work(hdev->workqueue,
--					   &conn->le_conn_timeout,
--					   conn->conn_timeout);
-+			hci_conn_queue_le_timeout(conn);
- 	} else {
- 		hci_dev_clear_flag(hdev, HCI_LE_ADV);
- 	}
-@@ -1695,9 +1693,7 @@
- 
- 		conn = hci_lookup_le_connect(hdev);
- 		if (conn)
--			queue_delayed_work(hdev->workqueue,
--					   &conn->le_conn_timeout,
--					   conn->conn_timeout);
-+			hci_conn_queue_le_timeout(conn);
- 	} else {
- 		if (cp->num_of_sets) {
- 			hci_le_ext_adv_set_enabled(hdev, set->handle, false);
-@@ -5969,7 +5965,7 @@
- 			}
- 		}
- 	} else {
--		cancel_delayed_work(&conn->le_conn_timeout);
-+		hci_conn_cancel_le_timeout(conn);
+ static int veth_xdp_rx(struct veth_rq *rq, struct sk_buff *skb)
+@@ -999,12 +1010,8 @@ static int veth_poll(struct napi_struct *napi, int budget)
+ 	if (done < budget && napi_complete_done(napi, done)) {
+ 		/* Write rx_notify_masked before reading ptr_ring */
+ 		smp_store_mb(rq->rx_notify_masked, false);
+-		if (unlikely(!__ptr_ring_empty(&rq->xdp_ring))) {
+-			if (napi_schedule_prep(&rq->xdp_napi)) {
+-				WRITE_ONCE(rq->rx_notify_masked, true);
+-				__napi_schedule(&rq->xdp_napi);
+-			}
+-		}
++		if (unlikely(!__ptr_ring_empty(&rq->xdp_ring)))
++			veth_napi_schedule(rq);
  	}
  
- 	/* The HCI_LE_Connection_Complete event is only sent once per connection.
-diff --git a/net/bluetooth/hci_sync.c b/net/bluetooth/hci_sync.c
---- a/net/bluetooth/hci_sync.c
-+++ b/net/bluetooth/hci_sync.c
-@@ -5852,7 +5852,7 @@
- 		disable_delayed_work(&conn->disc_work);
- 		disable_delayed_work(&conn->auto_accept_work);
- 		disable_delayed_work(&conn->idle_work);
--		disable_delayed_work(&conn->le_conn_timeout);
-+		hci_conn_disable_le_timeout(conn);
- 	}
- 	hci_dev_unlock(hdev);
- 
-@@ -7573,6 +7573,13 @@
- 	if (err == -ECANCELED)
- 		goto done;
- 
-+	/* Flush to make sure we send create conn cancel command if needed.
-+	 * Flush before taking hdev->lock since le_conn_timeout() acquires
-+	 * hdev->lock.
-+	 */
-+	if (err)
-+		flush_delayed_work(&conn->le_conn_timeout);
-+
- 	hci_dev_lock(hdev);
- 
- 	if (!hci_conn_valid(hdev, conn))
-@@ -7592,8 +7599,6 @@
- 	if (conn->state != BT_CONNECT)
- 		goto unlock;
- 
--	/* Flush to make sure we send create conn cancel command if needed */
--	flush_delayed_work(&conn->le_conn_timeout);
- 	hci_conn_failed(conn, bt_status(err));
- 
- unlock:
+ 	/* Release backpressure per NAPI poll */
+
+---
+base-commit: 90ae4042bd9f35a9098d14b1a12a43df9b326e2b
+change-id: 20261203-veth-napi-rt-1f9678fde1a4
+
+Best regards,
+-- 
+Florent Carli <fcarli@gmail.com>
 
