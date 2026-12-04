@@ -1,15 +1,13 @@
 From: Manivannan Sadhasivam <mani@kernel.org>
-Subject: [PATCH v2 0/5] Add PCIe Endpoint emulation for the Linux PCI
- Endpoint framework
-Date: Fri, 04 Dec 2026 18:32:15 +0530
-Message-Id: <20261204-pcie-ep-emulation-v2-0-ce3b3a393e7f@kernel.org>
+Date: Fri, 04 Dec 2026 18:32:16 +0530
+Subject: [PATCH v2 1/5] docs/system/devices: Add PCIe Endpoint emulation
+ documentation
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
-Content-Transfer-Encoding: 8bit
-X-B4-Tracking: v=1; b=H4sIAAAAAAAC/6tWKk4tykwtVrJSqFYqSi3LLM7MzwNyjHQUlJIzE
- vPSU3UzU4B8JSMDIzNDIwMT3YLkzFTd1ALd1NzSnMQSoGrdxDQzizTLJENTIFYC6isoSk3LrAC
- bGR0L4ReXJmWlJpeADFKqrQUAn8W4QXUAAAA=
-X-Change-ID: 20261204-pcie-ep-emulation-af68f9b159b1
+Content-Transfer-Encoding: 7bit
+Message-Id: <20261204-pcie-ep-emulation-v2-1-ce3b3a393e7f@kernel.org>
+References: <20261204-pcie-ep-emulation-v2-0-ce3b3a393e7f@kernel.org>
+In-Reply-To: <20261204-pcie-ep-emulation-v2-0-ce3b3a393e7f@kernel.org>
 To: qemu-devel@nongnu.org
 Cc: Pierrick Bouvier <pierrick.bouvier@oss.qualcomm.com>, 
  Manivannan Sadhasivam <mani@kernel.org>, 
@@ -17,158 +15,215 @@ Cc: Pierrick Bouvier <pierrick.bouvier@oss.qualcomm.com>,
  Peter Maydell <peter.maydell@linaro.org>, qemu-arm@nongnu.org, 
  Manivannan Sadhasivam <manivannan.sadhasivam@oss.qualcomm.com>
 X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=openpgp-sha256; l=6265; i=mani@kernel.org;
- h=from:subject:message-id; bh=8RWLtXvFMYVA7ejoj2B3M+kghzlZJGXfNskax4vcbKE=;
- b=owEBbQGS/pANAwAKAVWfEeb+kc71AcsmYgBrErnfpIvJwuqB6jNIbjGW8YTXGwmkCOjxsytM1
- iaE9WXNbdKJATMEAAEKAB0WIQRnpUMqgUjL2KRYJ5dVnxHm/pHO9QUCaxK53wAKCRBVnxHm/pHO
- 9dpLB/4hAh3c8mA73v3K/QobRj0vp8ZYmc6JqzpweLDDTX1ggdOzQw2mIureGxgktpp3J1ZZTHE
- 24PCN5O1/YpYYLRf5nbljNBivjlFE+BqXFgYJ11MJ8ILiH8AK50bjbZIJfx9sDG4r1jrUuTC2Rw
- w/QJNpTl0CJZBMK4CnrdkU2MbULPejiRYpmyigR739N+9yoSos9JEqLX7LLiOW7txH0tZLcyrIe
- Hgk28TfF3gsdNBiTK+8rbvvCox5O2KFT1jhzVdHgZdzOTJcYImJHNiBUIdXw6AwgbF4BqY6An/W
- lFXcshmTPJibqeoiK+LmUpRbN7Ptpc57koj2FKktY3Rd8i/X
+X-Developer-Signature: v=1; a=openpgp-sha256; l=8590; i=mani@kernel.org;
+ h=from:subject:message-id; bh=hjaAPDdJMm5kJ2tCzOiBb6vbtCNYZimI8LzQr2R2tPw=;
+ b=kA0DAAoBVZ8R5v6RzvUByyZiAGsSud+gNH41aR6CxIsq2/EBXYFRzk3WDNzNvDnHPdZJDHfEU
+ IkBMwQAAQoAHRYhBGelQyqBSMvYpFgnl1WfEeb+kc71BQJrErnfAAoJEFWfEeb+kc71cfAH/3Te
+ A2+eeK6sQDPrvSGMeMlvdnIOnEmIsuyAxphMVJiuOulUelkS26fzdgwjaBw0dmsJmLJxvbQLkAj
+ 26mMfNxklUzncPiXIh1Dz/6IP6Etnwf1s/U+gL/wLYWPtWyWOzQQj9l7ZYPdX3i7CYFvFyXdx01
+ KGxqY4IvmjxFqfs+hQp5jJMisuF6rhD31FswxZj1wzm1YVRPvn3/+b9dz7rZNWn6W01GrwNSRZC
+ XKYeuo4eCg3hnql3hI9nU/xnhHcMNa0U069IwWDGOY+3Op7iyNUFcGVy8fZ1ydRQfZePthTSmQW
+ kf/fPqhNye3DRChlJHubyP65OCmR+GJ75MbKLGo=
 X-Developer-Key: i=mani@kernel.org; a=openpgp;
  fpr=C668AEC3C3188E4C611465E7488550E901166008
 X-Endpoint-Received: by B4 Relay for mani@kernel.org/default with auth_id=787
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-The Linux PCI Endpoint framework lets a Linux system act as the
-peripheral side of a PCI link instead of the host. It runs on SoCs whose
-PCIe controller supports Endpoint mode, with Linux running on the
-Endpoint device itself. The kernel there uses the framework to set up the
-PCI config space (vendor and device IDs, class), expose BARs backed by
-local memory, negotiate MSI and MSI-X, map host memory, and raise
-interrupts to the host. The personality the Endpoint presents is provided
-by an Endpoint Function driver, for example pci-epf-test or pci-epf-nvme,
-bound to an Endpoint Controller (EPC) driver through configfs. This is how
-a Linux SoC can be turned into a device such as an NVMe drive or a test
-function that a separate host enumerates as an ordinary PCI device.
+From: Manivannan Sadhasivam <manivannan.sadhasivam@oss.qualcomm.com>
 
-Working on this code today requires real Endpoint-capable hardware and a
-second host machine connected over a physical PCIe link. Such setups are
-not widely available and are impractical for continuous integration, so
-the framework, EPC drivers, and Endpoint Function drivers cannot be
-exercised in a plain QEMU or CI environment.
+Document the PCIe Endpoint Controller (pcie-ep-ctrl) and the Endpoint
+Function (pcie-ep-generic), including how they share a single guest
+address space.
 
-This series closes that gap by emulating a PCIe Endpoint Controller and a
-PCIe Endpoint Function in QEMU. It lets developers run the Linux Endpoint
-stack, both EPC drivers and Endpoint Function drivers such as
-pci-epf-test, entirely inside QEMU without real Endpoint hardware.
-
-Two devices are added:
-
-  - pcie-ep-ctrl (hw/misc): a SysBus platform device that emulates the
-    Endpoint Controller. It exposes an MMIO register interface
-    compatible with the pci-ep-generic Linux EPC driver and orchestrates
-    the Endpoint Function.
-
-  - pcie-ep-generic (hw/pci): the PCIe Endpoint Function. The controller
-    builds it from the staged registers and hotplugs it onto a Root Port
-    when the Endpoint driver starts the link.
-
-Everything runs in a single QEMU instance. One guest kernel acts as both
-the Endpoint Controller and the PCI host that enumerates the resulting
-Function, sharing one guest address space. Outbound maps are memory
-region aliases onto guest RAM and interrupts are raised directly on the
-Function, so no second QEMU instance or inter-process protocol is
-needed.
-
-The controller is wired into the ARM virt machine, which emits the
-device tree node the pci-ep-generic EPC driver binds to.
-
-Testing
--------
-
-The pci-ep-generic EPC driver that binds to this controller is not
-upstream yet. The kernel used for testing includes this out-of-tree
-commit:
-
-  https://github.com/Mani-Sadhasivam/linux/commit/3c7b580b6df85dbaf6db63aeae49fa138b1752cb
-
-Built for aarch64 and run under TCG on the virt machine with a single
-guest kernel that provides both Endpoint and host support
-(CONFIG_PCI_EP_GENERIC, CONFIG_PCI_EPF_TEST, CONFIG_PCI_ENDPOINT_TEST):
-
-  qemu-system-aarch64 -machine virt -cpu cortex-a57 -m 1G \
-    -kernel Image -initrd rootfs.cpio.gz -display none -no-reboot \
-    -device pcie-root-port,id=rp0,bus=pcie.0,chassis=1,slot=1,hotplug=on \
-    -device pcie-ep-ctrl,target-bus=rp0 \
-    -append "console=ttyAMA0"
-
-Bring up the Function through configfs, binding pci_epf_test to the
-controller, then start the link:
-
-  cd /sys/kernel/config/pci_ep
-  CTRL=$(ls controllers/ | head -n 1)
-  mkdir functions/pci_epf_test/ep0
-  echo 0x104c > functions/pci_epf_test/ep0/vendorid
-  echo 0xb00d > functions/pci_epf_test/ep0/deviceid
-  echo 1 > functions/pci_epf_test/ep0/msi_interrupts
-  echo 1 > functions/pci_epf_test/ep0/msix_interrupts
-  ln -s functions/pci_epf_test/ep0 controllers/$CTRL/
-  echo 1 > controllers/$CTRL/start
-
-Once /dev/pci-endpoint-test.0 appears, run the kernel selftest at
-tools/testing/selftests/pci_endpoint/pci_endpoint_test. Result on this
-setup:
-
-  Totals: pass:10 fail:10 skip:3
-
-The passing cases include all six BAR tests and the memcpy READ, WRITE
-and COPY transfers, which exercise the memory-aliasing data path. The
-failures are environmental: the DMA subtests need a DMA engine that TCG
-does not emulate, INTx is not routed on the virt machine, and the
-doorbell test is not implemented.
-
-For convenience, I also included a functional test with this series that
-downloads the build artifacts like kernel, rootfs and executes the test:
-
-  $ export QEMU_TEST_QEMU_BINARY=./build/qemu-system-aarch64
-  $ ./build/run tests/functional/aarch64/test_pcie_ep.py
-
-Expected output:
-
-  TAP version 13
-  ok 1 test_pcie_ep.Aarch64PcieEndpoint.test_pcie_ep
-  1..1
+The documentation walks through the QEMU invocation and the configfs
+bring-up of an Endpoint Function. It also covers the kernel
+configuration needed for a single guest to act as both the Endpoint
+Controller and the PCI host that enumerates the Function. The current
+limitations are listed at the end.
 
 Signed-off-by: Manivannan Sadhasivam <manivannan.sadhasivam@oss.qualcomm.com>
 ---
-Changes in v2:
-- Added the functional test for testing the whole setup
-- Moved the offsets due to change in the way Linux kernel driver handles
-  multiple physical functions
-- Minor cleanups
+ MAINTAINERS                      |   5 ++
+ docs/system/device-emulation.rst |   1 +
+ docs/system/devices/pcie-ep.rst  | 141 +++++++++++++++++++++++++++++++++++++++
+ 3 files changed, 147 insertions(+)
 
----
-Manivannan Sadhasivam (5):
-      docs/system/devices: Add PCIe Endpoint emulation documentation
-      hw/pci: Add PCIe Endpoint Function device (pcie-ep-generic)
-      hw/misc: Add PCIe Endpoint Controller emulation (pcie-ep-ctrl)
-      hw/arm/virt: Add PCIe Endpoint Controller support
-      tests/functional: Add a test for the PCIe Endpoint devices
+diff --git a/MAINTAINERS b/MAINTAINERS
+index ad9dfc4389..87921e7dba 100644
+--- a/MAINTAINERS
++++ b/MAINTAINERS
+@@ -2315,6 +2315,11 @@ F: docs/pci*
+ F: docs/specs/*pci*
+ F: docs/system/sriov.rst
+ 
++PCIe Endpoint Emulation
++M: Manivannan Sadhasivam <manivannan.sadhasivam@oss.qualcomm.com>
++S: Maintained
++F: docs/system/devices/pcie-ep.rst
++
+ ARM PCI Hotplug
+ M: Gustavo Romero <gromero@redhat.com>
+ L: qemu-arm@nongnu.org
+diff --git a/docs/system/device-emulation.rst b/docs/system/device-emulation.rst
+index a7d247a270..08053bd2cf 100644
+--- a/docs/system/device-emulation.rst
++++ b/docs/system/device-emulation.rst
+@@ -95,6 +95,7 @@ Emulated Devices
+    devices/keyboard.rst
+    devices/net.rst
+    devices/nvme.rst
++   devices/pcie-ep.rst
+    devices/scsi/index.rst
+    devices/ufs.rst
+    devices/usb-u2f.rst
+diff --git a/docs/system/devices/pcie-ep.rst b/docs/system/devices/pcie-ep.rst
+new file mode 100644
+index 0000000000..1f1c87e47b
+--- /dev/null
++++ b/docs/system/devices/pcie-ep.rst
+@@ -0,0 +1,141 @@
++.. SPDX-License-Identifier: GPL-2.0-or-later
++
++PCIe Endpoint Emulation
++-----------------------
++
++QEMU can emulate a PCIe Endpoint Controller (EPC) that works with the
++Linux PCI Endpoint framework (``drivers/pci/endpoint/``). This allows
++running a Linux Endpoint Function driver, such as ``pci-epf-test``, and
++exercising it against the matching host-side PCI driver.
++
++Everything runs inside a single QEMU instance. One guest kernel acts as
++both sides. It drives the Endpoint Controller through the
++``pci-ep-generic`` platform driver and, when the Link comes up, it
++enumerates the resulting Function as a PCI host. Because there is only
++one guest, both sides share a single physical address space, so the
++Endpoint BARs and the outbound DMA window are plain aliases of guest RAM
++with no copying and no inter-process communication.
++
++Two devices cooperate:
++
++``pcie-ep-ctrl``
++   A SysBus device on the ``virt`` machine's platform bus that exposes an
++   MMIO based Endpoint Controller (EPC) controlled by the ``pci-ep-generic``
++   Linux EPC driver. The guest configures Endpoint Functions via configfs
++   and triggers operations (set_bar, raise_irq, map_addr, and so on)
++   through register writes. When the Link is brought up, the controller
++   creates a ``pcie-ep-generic`` Function and hotplugs it onto a Root Port.
++
++``pcie-ep-generic``
++   The PCI Endpoint Function. It is created programmatically by
++   ``pcie-ep-ctrl`` and cannot be instantiated with ``-device``. Its PCI
++   identity, BAR layout and interrupt capabilities come from the register
++   file the EPC driver programmed. Each BAR aliases guest RAM at the
++   address the controller was told to use, so the host and the Function
++   share the same memory.
++
++Architecture
++^^^^^^^^^^^^
++
++::
++
++   +------------------------- one QEMU / one kernel -------------------------+
++   |                                                                         |
++   |   EPF driver (pci-epf-test)              Host driver (pci-endpoint-test)|
++   |          |                                        ^                     |
++   |          | configfs                               | /dev/              |
++   |          v                                        |                     |
++   |   EPC driver (pci-ep-generic)              PCIe subsystem (pciehp)      |
++   |          |                                        ^                     |
++   |          | MMIO                                   | enumerate/hotplug   |
++   |          v                                        |                     |
++   |   +----------------+   create + hotplug   +---------------------+       |
++   |   |  pcie-ep-ctrl  |--------------------->|   pcie-ep-generic   |       |
++   |   +----------------+                      |   (on Root Port)    |       |
++   |          |                                +---------------------+       |
++   |          | alias                                   | alias              |
++   |          v                                         v                    |
++   |   +-------------------------------------------------------------+       |
++   |   |               guest RAM (single address space)              |       |
++   |   |   outbound DMA window aliases  +  Endpoint BAR backing       |      |
++   |   +-------------------------------------------------------------+       |
++   +-------------------------------------------------------------------------+
++
++Outbound maps add an alias of the target RAM into the controller's
++outbound window at the offset the driver chose, and unmaps remove it.
++Endpoint BAR accesses reach the same RAM the Function was given for its
++BAR backing buffers. No data is copied and no synchronization points are
++needed, because both sides address the same memory.
++
++Usage
++^^^^^
++
++A single invocation instantiates a Root Port and the Endpoint
++Controller, pointing the controller at the Root Port with ``target-bus``:
++
++.. parsed-literal::
++
++   |qemu_system_aarch64| -machine virt -cpu cortex-a57 -m 1G \\
++       -kernel Image -initrd rootfs.cpio.gz \\
++       -device pcie-root-port,id=rp0,bus=pcie.0,chassis=1,slot=1,hotplug=on \\
++       -device pcie-ep-ctrl,target-bus=rp0 \\
++       -append "console=ttyAMA0"
++
++pcie-ep-ctrl properties
++^^^^^^^^^^^^^^^^^^^^^^^^
++
++``target-bus=ID``
++   Device ID of the PCIe Root Port the Endpoint Function is hotplugged
++   onto when the Link comes up. Required.
++
++``outbound-size=SIZE``
++   Size of the outbound DMA window (default 16 MiB).
++
++Guest configuration
++^^^^^^^^^^^^^^^^^^^^
++
++Configure the Endpoint Function via configfs (using ``pci-epf-test`` as an
++example):
++
++.. code-block:: sh
++
++   mount -t configfs configfs /sys/kernel/config
++   # The controller directory is named after the address the platform bus
++   # assigned to the device; discover it rather than hardcoding:
++   ctrl=$(ls /sys/kernel/config/pci_ep/controllers/ | head -n 1)
++   mkdir /sys/kernel/config/pci_ep/functions/pci_epf_test/func0
++   echo 0x104c > /sys/kernel/config/pci_ep/functions/pci_epf_test/func0/vendorid
++   echo 0xb00d > /sys/kernel/config/pci_ep/functions/pci_epf_test/func0/deviceid
++   echo 1 > /sys/kernel/config/pci_ep/functions/pci_epf_test/func0/msi_interrupts
++   ln -s /sys/kernel/config/pci_ep/functions/pci_epf_test/func0 \
++       /sys/kernel/config/pci_ep/controllers/$ctrl/
++   echo 1 > /sys/kernel/config/pci_ep/controllers/$ctrl/start
++
++The ``start`` write brings the Link up and triggers the hotplug. The same
++kernel then enumerates the Endpoint on the Root Port as a standard PCI
++device, which the host driver binds to.
++
++Kernel requirements
++^^^^^^^^^^^^^^^^^^^^
++
++The single guest kernel needs both the Endpoint and the host support:
++
++- ``CONFIG_PCI_ENDPOINT=y``
++- ``CONFIG_PCI_EP_GENERIC=y`` (the ``pci-ep-generic`` platform driver)
++- EPF driver for your use case (e.g. ``CONFIG_PCI_EPF_TEST=y``)
++- Host driver matching the EPF's vendor/device ID (e.g.
++  ``CONFIG_PCI_ENDPOINT_TEST=y`` for ``pci-epf-test``)
++- PCIe hotplug (``pciehp``) so the enumerated Endpoint appears at runtime
++
++Limitations
++^^^^^^^^^^^
++
++- No DMA engine emulation. Transfers use the CPU, so the Endpoint
++  framework's DMA-backed tests do not complete.
++- Legacy INTx delivery is not routed on ARM ``virt``. Use MSI.
++- MSI-X is not implemented, so the controller does not advertise it and
++  the Endpoint framework will not offer it to a Function.
++- The doorbell path is not implemented.
++- Migration is not supported, as the controller mirrors Endpoint state
++  built at runtime.
++- Currently wired only for the ARM ``virt`` machine.
 
- MAINTAINERS                              |  10 +
- docs/system/device-emulation.rst         |   1 +
- docs/system/devices/pcie-ep.rst          | 141 +++++++
- hw/arm/Kconfig                           |   1 +
- hw/arm/virt.c                            |  57 +++
- hw/core/sysbus-fdt.c                     |   2 +
- hw/misc/Kconfig                          |   4 +
- hw/misc/meson.build                      |   1 +
- hw/misc/pcie-ep-ctrl.c                   | 659 +++++++++++++++++++++++++++++++
- hw/pci/Kconfig                           |   4 +
- hw/pci/meson.build                       |   1 +
- hw/pci/pcie-ep-generic.c                 | 236 +++++++++++
- include/hw/misc/pcie-ep-ctrl.h           |  68 ++++
- include/hw/pci/pcie-ep-generic.h         |  64 +++
- tests/functional/aarch64/meson.build     |   2 +
- tests/functional/aarch64/test_pcie_ep.py | 114 ++++++
- 16 files changed, 1365 insertions(+)
----
-base-commit: fae886567b48c672977acde6b775dd7e2d2121c1
-change-id: 20261204-pcie-ep-emulation-af68f9b159b1
-
-Best regards,
---  
-மணிவண்ணன் சதாசிவம்
+-- 
+2.53.0
 
