@@ -1,195 +1,137 @@
-From: Ernest Borowski <ernest.borowski.git@proton.me>
-Date: Fri, 04 Dec 2026 20:40:44 +0100
-Subject: [PATCH] btrfs: test that a direct IO rewrite does not keep old
- extent boundaries
+From: Fil Dunsky <filipp.dunsky@gmail.com>
+Subject: [PATCH v7 0/3] irqchip: Add Cortina Systems CS75xx peripheral
+ interrupt controller
+Date: Fri, 04 Dec 2026 22:59:29 +0300
+Message-Id: <20261204-cs75xx-intc-v7-0-c5e6e23a1a8c@gmail.com>
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261204-btrfs-dio-cow-rewrite-v1-1-b3cd036def18@proton.me>
-X-B4-Tracking: v=1; b=H4sIAAAAAAAC/yWMQQ7CIBBFr9LM2olAjaJXMS6ADu24ADOgbdL07
- lJdvp//3gqFhKnArVtB6MOFc2qgDx2EyaWRkIfGYJQ5a6NO6KvEggNnDHlGoVm4EkbbW3Ulqy8
- 9QXNfQpGXX/f++HN5+yeFusf2h3eF0ItLYdqnLDxyOsYsmGipsG1fjd6FDJsAAAA=
-X-Change-ID: 20261204-btrfs-dio-cow-rewrite-f83809e8173e
-To: fstests@vger.kernel.org
-Cc: linux-btrfs@vger.kernel.org, Zorro Lang <zlang@kernel.org>, 
- Anand Jain <asj@kernel.org>, Filipe Manana <fdmanana@suse.com>, 
- Ernest Borowski <ernest.borowski.git@proton.me>
-X-Mailer: b4 0.15.2
-X-Developer-Signature: v=1; a=openpgp-sha256; l=6447;
- i=ernest.borowski.git@proton.me; s=default; h=from:subject:message-id;
- bh=daRGe8+XQcyHVtWERpimCy/2EjeFCr6Vm1u2kwgEgVU=;
- b=owGbwMvMwCVWzJ65uCpJ5D/jabUkhmxhcetApj/iEUGTM8V3lrPxv2tlNzp9ahJz6h4O39n8K
- l9duYM7SlkYxLgYZMUUWTr+3wjxCfn2aVmcVh/MHFYmkCEMXJwCMJH1DxgZ+lwrzn++9+jpVJuN
- u4OfPvtpFBdjcuQe54+vb/z02G37njP8la7VEdM5Mf3qq+DWQzeOf2I4uXapyJPX5w+e2/S2n3t
- 5Li8A
-X-Developer-Key: i=ernest.borowski.git@proton.me; a=openpgp;
- fpr=88FFD8544C54F6F2A65E2A8E730769A37A6214FF
-X-Endpoint-Received: by B4 Relay for ernest.borowski.git@proton.me/default with auth_id=1589
+X-B4-Tracking: v=1; b=H4sIAAAAAAAC/13NQQ6CMBCF4auYrq2ZVqZFV97DuCjDVGsUDEWCM
+ dzdAgvF5Uvm++ctIjeBo9iv3qLhLsRQV2nY9UrQxVVnlqFMW2jQRoFCSdFi38tQtSSLTOscFFm
+ HpUji0bAP/VQ7nuYdn8WVqR0T48UlxLZuXtO7Lhvv5rJSdlHuMgkSnLG53yKj3x7OdxduG6rvY
+ ix3+GM1LC0m63XBFgl5Z+nfmq/VoJbWJFtQCS4H50ujf+0wDB+ESmdBMAEAAA==
+X-Change-ID: 20261015-cs75xx-intc-b422801c7a5d
+To: Thomas Gleixner <tglx@kernel.org>, Radu Rendec <radu@rendec.net>, 
+ Rob Herring <robh@kernel.org>, Krzysztof Kozlowski <krzk+dt@kernel.org>, 
+ Conor Dooley <conor+dt@kernel.org>
+Cc: linux-kernel@vger.kernel.org, devicetree@vger.kernel.org, 
+ linux-arm-kernel@lists.infradead.org, Fil Dunsky <filipp.dunsky@gmail.com>
+X-Mailer: b4 0.14.3
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1796414369; l=5139;
+ i=filipp.dunsky@gmail.com; s=20260930; h=from:subject:message-id;
+ bh=cKdOZnInNMFiCzeL5imV7zfjeLp65PA4+2cAG7Jm4wQ=;
+ b=ehPeOs6s+ONMlfbWNKQ/AR0Ha7sRvkVF6qsnUmVwJsIwnj5KvDTdWQ1rt6sEEIAk92K4s94Zk
+ 6kT6Fwby9ElB7kffiQkiENu12o+F0gHiJ8ZyJLWgwaWxQtTvreYygi5
+X-Developer-Key: i=filipp.dunsky@gmail.com; a=ed25519;
+ pk=JAYP8e2rJ54DHOmhNtXud8rl1igAaAXoOHxtJmVXI1g=
+X-Endpoint-Received: by B4 Relay for filipp.dunsky@gmail.com/20260930 with auth_id=1085
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-Test that a sequential direct IO rewrite of a file that small random
-direct IO writes have fragmented gets one extent per write again, instead
-of one new extent per old one. Since 7.3 direct writes to files with data
-checksums no longer fall back to buffered IO, so on such a kernel the
-rewrite keeps all 2048 file extent items of the fragmented file, and every
-write pays for one extent allocation per old extent.
+The timers, GPIO banks, I2C, MDIO, SPI and a few other low speed
+peripherals of the Cortina Systems CS75xx ("Goldengate G2") SoCs share
+one GIC interrupt. This series adds the binding and a chained driver for
+the small controller in the peripheral register block that reports the
+level of these 15 sources and masks them; each source is acknowledged in
+its peripheral.
 
-Also test that a direct write that starts in a regular extent still fills
-the preallocated extent that follows it in place, which a fix must keep.
+There is a second status/enable pair right behind it whose purpose I do
+not know; it is not described.
 
-The extent items are counted with dump-tree, not fiemap: fiemap merges
-extents that are next to each other on disk, and the small extents of a
-split rewrite usually are.
+The driver used to be part of a series with the GPIO, I2C and watchdog
+drivers and the device tree changes. That series is now split per
+subsystem. The driver depends on OF and HAS_IOMEM, with no dependency on
+the platform series [1], which is under review separately. The device
+tree nodes will follow with the other CS75xx dts changes once the
+platform is merged.
 
-This exercises a regression fixed by the following kernel patch:
+There is no public documentation; the register layout comes from the GPL
+vendor kernels and was checked on a Securifi Almond+ (CS7542), where the
+GPIO and I2C interrupts of the board are delivered through this
+controller. The v5 IRQ flags and normal initialization path were checked
+in RAM with PROVE_LOCKING; MMIO cleanup on initialization failure was
+reviewed but not fault-injected on the board.
 
-  btrfs: do not split COW direct writes at old extent boundaries
-
-Signed-off-by: Ernest Borowski <ernest.borowski.git@proton.me>
----
-The kernel fix is posted to linux-btrfs@ at the same time:
-"btrfs: do not split COW direct writes at old extent boundaries"
-https://lore.kernel.org/r/20261204-btrfs-cow-dio-extent-split-v1-1-7d0b7e2b2bc6@proton.me
-The hash in _fixed_by_kernel_commit gets filled in once it is merged.
-
-Results on btrfs for-next d7a35bfad4, 3 runs per kernel: the test fails
-without the fix (all 2058 file extent items stay after the rewrite) and
-passes with it (8 items). On misc-next 4927a8fb73 it also failed on a
-variant of the fix that writes over the preallocated extent with a new
-one. btrfs/365 is taken by two patches on the list (Filipe Manana's
-rename exchange test and Karthick Kumaran's fileattr test), so this is
-366; renumber as needed.
----
- tests/btrfs/366     | 101 ++++++++++++++++++++++++++++++++++++++++++++++++++++
- tests/btrfs/366.out |   7 ++++
- 2 files changed, 108 insertions(+)
-
-diff --git a/tests/btrfs/366 b/tests/btrfs/366
-new file mode 100755
-index 00000000..05815b90
---- /dev/null
-+++ b/tests/btrfs/366
-@@ -0,0 +1,101 @@
-+#! /bin/bash
-+# SPDX-License-Identifier: GPL-2.0
-+# Copyright (c) 2026 Ernest Borowski.  All Rights Reserved.
-+#
-+# FS QA Test 366
-+#
-+# Test that a sequential direct IO rewrite of a file that small random direct
-+# IO writes have fragmented gets large extents again. Direct IO COW writes
-+# used to end each mapping at the end of the existing extent, so the rewrite
-+# allocated one new extent per old one and the file stayed fragmented. Also
-+# test that a direct IO write that starts in a regular extent still fills the
-+# preallocated extent that follows it in place.
-+#
-+. ./common/preamble
-+_begin_fstest auto quick rw prealloc
-+
-+_require_scratch
-+_require_btrfs_command inspect-internal dump-tree
-+_require_xfs_io_command "falloc"
-+# Compression would make extents of at most 128K, and with nodatacow the
-+# random writes would not fragment the file at all.
-+_require_btrfs_no_compress
-+_require_btrfs_no_nodatacow
-+
-+_fixed_by_kernel_commit xxxxxxxxxxxx \
-+	"btrfs: do not split COW direct writes at old extent boundaries"
-+
-+# Count the file extent items of a file. Fiemap is no use here: it merges
-+# extents that are next to each other on disk, and the allocator places the
-+# small extents of a split rewrite next to each other.
-+count_file_extent_items()
-+{
-+	local ino
-+
-+	ino=$(stat -c "%i" "$1")
-+
-+	# dump-tree reads the committed tree from the device.
-+	$BTRFS_UTIL_PROG filesystem sync "$SCRATCH_MNT"
-+	$BTRFS_UTIL_PROG inspect-internal dump-tree -t 5 "$SCRATCH_DEV" | \
-+		grep -c "key ($ino EXTENT_DATA "
-+}
-+
-+_scratch_mkfs >> "$seqres.full" 2>&1 || _fail "mkfs failed"
-+_scratch_mount
-+
-+blksz=$(_get_block_size "$SCRATCH_MNT")
-+nr_blocks=2048
-+size=$((nr_blocks * blksz))
-+
-+# A file of 2048 blocks written with 1M direct writes.
-+$XFS_IO_PROG -f -d -c "pwrite -S 0xab -b 1M 0 $size" "$SCRATCH_MNT/foo" \
-+	>> "$seqres.full"
-+
-+# Overwrite every other block with direct IO. Each write gets a new extent,
-+# so the file has 2048 file extent items after this.
-+cmds=()
-+for ((i = 0; i < nr_blocks; i += 2)); do
-+	cmds+=(-c "pwrite -S 0xcd $((i * blksz)) $blksz")
-+done
-+{
-+	$XFS_IO_PROG -d "${cmds[@]}" "$SCRATCH_MNT/foo"
-+	echo "Extent items after the random writes:" \
-+		"$(count_file_extent_items "$SCRATCH_MNT/foo")"
-+} >> "$seqres.full"
-+
-+# Rewrite the whole file sequentially with 1M direct writes. Each write must
-+# get one extent, not one per extent it replaces.
-+$XFS_IO_PROG -d -c "pwrite -S 0xef -b 1M 0 $size" "$SCRATCH_MNT/foo" \
-+	>> "$seqres.full"
-+nr_extents=$(count_file_extent_items "$SCRATCH_MNT/foo")
-+echo "Extent items after the rewrite: $nr_extents" >> "$seqres.full"
-+max_extents=$((size / (1024 * 1024)))
-+if [ "$nr_extents" -gt "$max_extents" ]; then
-+	echo "file has $nr_extents extent items after the rewrite, expected at most $max_extents"
-+fi
-+
-+# A file with a 1M regular extent followed by a 1M preallocated extent.
-+$XFS_IO_PROG -f -d -c "pwrite -S 0xab -b 1M 0 1M" -c "falloc 1M 1M" \
-+	"$SCRATCH_MNT/bar" >> "$seqres.full"
-+prealloc_bytenr=$(_btrfs_get_file_extent_item_bytenr "$SCRATCH_MNT/bar" 1048576)
-+echo "Preallocated extent at disk bytenr $prealloc_bytenr" >> "$seqres.full"
-+
-+# One direct write over both extents. It must COW the regular extent and
-+# write into the preallocated one, not allocate new space for it.
-+$XFS_IO_PROG -d -c "pwrite -S 0xcd -b 2M 0 2M" "$SCRATCH_MNT/bar" \
-+	>> "$seqres.full"
-+bytenr=$(_btrfs_get_file_extent_item_bytenr "$SCRATCH_MNT/bar" 1048576)
-+if [ "$bytenr" != "$prealloc_bytenr" ]; then
-+	echo "extent at 1M has disk bytenr ${bytenr:-none}, expected the preallocated $prealloc_bytenr"
-+fi
-+
-+# Check the data after reading it back from disk.
-+_scratch_unmount
-+_scratch_mount
-+echo "File foo:"
-+od -A n -t x1 "$SCRATCH_MNT/foo"
-+echo "File bar:"
-+od -A n -t x1 "$SCRATCH_MNT/bar"
-+
-+# success, all done
-+_exit 0
-diff --git a/tests/btrfs/366.out b/tests/btrfs/366.out
-new file mode 100644
-index 00000000..a78c3307
---- /dev/null
-+++ b/tests/btrfs/366.out
-@@ -0,0 +1,7 @@
-+QA output created by 366
-+File foo:
-+ ef ef ef ef ef ef ef ef ef ef ef ef ef ef ef ef
-+*
-+File bar:
-+ cd cd cd cd cd cd cd cd cd cd cd cd cd cd cd cd
-+*
+[1] https://lore.kernel.org/all/20261122-b4-cs75xx-v9-0-1fc1b90bd097@gmail.com/
 
 ---
-base-commit: 71641219a506ac62bfa231592394265ca812670e
-change-id: 20261204-btrfs-dio-cow-rewrite-f83809e8173e
+Changes in v7:
+- Provide temporary irqdomain init_data cleared by the core before
+  publication, as suggested by Thomas Gleixner.
+- Initialize the generic chip in its own callback. Keep parent
+  handler registration in the domain callback.
+- Cross-compile the changed IRQ core and Cortina driver for ARM.
+  Verify callback ordering and cleanup on a host fixture.
+- On Securifi Almond+, 16 open/close cycles on the SX8650 input
+  device serviced 160 I2C interrupts through hwirq 11. The count
+  stayed constant in idle and the IRQ error count did not change.
+- Link to v6: https://lore.kernel.org/r/20261201-cs75xx-intc-v6-0-bcd0a80afd62@gmail.com
+
+Changes in v6:
+- Instantiate the IRQ domain with its generic chip and parent handler
+  initialized before the domain becomes visible (Thomas Gleixner).
+- Use guard_chained_irq() and combine the two int declarations.
+- Base the series on tip irq/drivers, which provides the chained IRQ guard.
+- Cross-compile the corrected driver for ARM. Check the publication order,
+  cleanup and dispatch with a host test using the driver source.
+- Link to v5: https://patch.msgid.link/20261120-cs75xx-intc-v5-0-f2be75c5e97c@gmail.com
+
+Changes in v5:
+- replace the ARCH_CORTINA_ACCESS || COMPILE_TEST dependency and
+  architecture default with OF, retaining HAS_IOMEM, so the driver can
+  be merged without the platform series
+- build built-in on ARM and x86-64 with COMPILE_TEST=n and without the
+  platform series; check that OF and MMIO dependencies gate the option
+- require HAS_IOMEM for COMPILE_TEST builds
+- mark child interrupts as level-triggered and keep them non-probeable
+- release the reserved MMIO region on initialization failure
+- Link to v4: https://patch.msgid.link/20261117-cs75xx-intc-v4-0-0a678f35e5f3@gmail.com
+
+Changes in v4:
+- rebase on v7.4-rc1; update the platform reference to v7
+- split out of "Cortina Systems CS75xx: interrupt controller, GPIO, I2C
+  and TWD watchdog" so that each driver can go through its own tree; no
+  longer based on the platform series
+- declare the variables of the chained handler from the longest to the
+  shortest line
+- do not wrap lines that fit in 100 columns (Thomas)
+- collect Reviewed-by tags
+- Link to v3: https://patch.msgid.link/20261013-b4-cs75xx-s2-v3-0-181bb0d23f4c@gmail.com
+
+Changes in v3:
+- rebase on v6 of the platform series
+- Link to v2: https://patch.msgid.link/20261013-b4-cs75xx-s2-v2-0-94f8c0a90cda@gmail.com
+
+Changes in v2:
+- rebase on v5 of the platform series
+- Link to v1: https://patch.msgid.link/20261012-b4-cs75xx-s2-v1-0-8a7641b7b79c@gmail.com
+
+To: Thomas Gleixner <tglx@kernel.org>
+To: Radu Rendec <radu@rendec.net>
+To: Rob Herring <robh@kernel.org>
+To: Krzysztof Kozlowski <krzk+dt@kernel.org>
+To: Conor Dooley <conor+dt@kernel.org>
+Cc: linux-arm-kernel@lists.infradead.org
+Cc: linux-kernel@vger.kernel.org
+Cc: devicetree@vger.kernel.org
+
+---
+Fil Dunsky (3):
+      irqdomain: Pass temporary data to initialization callbacks
+      dt-bindings: interrupt-controller: Add Cortina Systems CS7542 peripheral interrupt controller
+      irqchip: Add Cortina Systems CS75xx peripheral interrupt controller
+
+ .../interrupt-controller/cortina,cs7542-intc.yaml  |  57 +++++++++
+ drivers/irqchip/Kconfig                            |  12 ++
+ drivers/irqchip/Makefile                           |   1 +
+ drivers/irqchip/irq-cs75xx.c                       | 133 +++++++++++++++++++++
+ include/linux/irqdomain.h                          |   7 ++
+ kernel/irq/irqdomain.c                             |   3 +
+ 6 files changed, 213 insertions(+)
+---
+base-commit: d4673c92ff7f50ef7de22c887f0909b837c2a34a
+change-id: 20261015-cs75xx-intc-b422801c7a5d
 
 Best regards,
---  
-Ernest Borowski <ernest.borowski.git@proton.me>
+-- 
+Fil Dunsky <filipp.dunsky@gmail.com>
 
