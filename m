@@ -1,15 +1,12 @@
 From: Manivannan Sadhasivam <manivannan.sadhasivam@oss.qualcomm.com>
-Subject: [PATCH 0/2] PCI: endpoint: Add a generic PCI Endpoint Controller
- driver
-Date: Fri, 04 Dec 2026 19:30:46 +0530
-Message-Id: <20261204-pci-ep-generic-v1-0-30c0e44e170f@oss.qualcomm.com>
+Date: Fri, 04 Dec 2026 19:30:47 +0530
+Subject: [PATCH 1/2] dt-bindings: PCI: Add generic PCI Endpoint Controller
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
-Content-Transfer-Encoding: 8bit
-X-B4-Tracking: v=1; b=H4sIAAAAAAAC/yXMTQ5AMBBA4avIrE1Cib+riAVjylhU0yIScXfF8
- lu8d4FnJ+yhiS5wfIiX1QSkcQQ092ZilDEYVKKKVCUZWhJkixObEBJmlOu8Lmtd9RWEyDrWcn7
- Dtvvt92Fh2t4L3PcD45vsYXIAAAA=
-X-Change-ID: 20261203-pci-ep-generic-3c4f4979f8a8
+Content-Transfer-Encoding: 7bit
+Message-Id: <20261204-pci-ep-generic-v1-1-30c0e44e170f@oss.qualcomm.com>
+References: <20261204-pci-ep-generic-v1-0-30c0e44e170f@oss.qualcomm.com>
+In-Reply-To: <20261204-pci-ep-generic-v1-0-30c0e44e170f@oss.qualcomm.com>
 To: Lorenzo Pieralisi <lpieralisi@kernel.org>, 
  =?utf-8?q?Krzysztof_Wilczy=C5=84ski?= <kwilczynski@kernel.org>, 
  Manivannan Sadhasivam <mani@kernel.org>, Rob Herring <robh@kernel.org>, 
@@ -20,57 +17,88 @@ Cc: linux-pci@vger.kernel.org, devicetree@vger.kernel.org,
  linux-kernel@vger.kernel.org, 
  Manivannan Sadhasivam <manivannan.sadhasivam@oss.qualcomm.com>
 X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=openpgp-sha256; l=1512;
+X-Developer-Signature: v=1; a=openpgp-sha256; l=2011;
  i=manivannan.sadhasivam@oss.qualcomm.com; h=from:subject:message-id;
- bh=zTfK1JH7yifuCLGrPEFRoqMCJfv7X/Zh3hiV0ZjNgxc=;
- b=owEBbQGS/pANAwAKAVWfEeb+kc71AcsmYgBrEsesjAM/dLnyd9RXYuqdK2tKOYlcR3ibTF7xf
- ubrdOGJRVSJATMEAAEKAB0WIQRnpUMqgUjL2KRYJ5dVnxHm/pHO9QUCaxLHrAAKCRBVnxHm/pHO
- 9f/2CACLpZw+3tHhdQT45S76OFChMyXsDmnQDlSbtE0xvgizB03YQGekA+Ft7u0y+DXsp+tzLIx
- vAQd4mP3yaFP9Ziu6icLUTp8AhHbaU/A9AJzKan1wbqRw8w7IO4B0aa51/VbziN1kugWAkXn570
- NMSr4HNcBfH3MRM7acnrdeObSQB/2E4sDZaU7W+S7bJOOEjk8M5WHD9nu9JGh6RgqUmWghatcLo
- aN39TRxZuWPNaR2ZCQKpF/UjbVsikkhVwQCExIVCX4ySPfilWeLLckeyq/zPt6DcI8UYeGe268/
- PyezNipod0QcJqiRYWSRoMxsTp8vqaHCkV7lMbak5KAR5SL9
+ bh=hAIVfYz70dq8WnjHVDWNlVtaYnif12zlL5UIY/617aQ=;
+ b=owEBbQGS/pANAwAKAVWfEeb+kc71AcsmYgBrEsesdwLeKNLftsY+JBaQpKyp4EWWliVU+bqVR
+ cH0/6TyVjyJATMEAAEKAB0WIQRnpUMqgUjL2KRYJ5dVnxHm/pHO9QUCaxLHrAAKCRBVnxHm/pHO
+ 9WLeB/0UoKePI4lyzthurfoguWVo8OZWZShjP05EM2dEhqsn1Nnp4jHOVkPMyb10KXEvdwdFj8+
+ BLI9w29fHtVwrjY7DoHa7gKVbGM30JIuUoUsDfKPCMsscn9KPeXKvNmoyPX12P2KYb3du9oL/qX
+ etTpq54kOKG5kEvr6tE3mji69rQoHp0tNaucLmuAVdaW7hHWFMF/n5T4IwlIa9AC8Uvfkbj2Vb6
+ jJ4cB9Azyv1il7EMQ9sE6iyMf+3bvehUVH+NKYgIW6+BMMv2z1p9unGRQ5BDMRAFvddmR5sMr1e
+ r6Lux9IWd2IHFLTYNv4RMbNKzGrm2ZQ/E0cnMjDzse5Jk00R
 X-Developer-Key: i=manivannan.sadhasivam@oss.qualcomm.com; a=openpgp;
  fpr=C668AEC3C3188E4C611465E7488550E901166008
 X-Endpoint-Received: by B4 Relay for manivannan.sadhasivam@oss.qualcomm.com/default with auth_id=461
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-Hi,
-
-This series adds a generic PCI Endpoint Controller driver for the
-firmware-initialised and emulated PCI Endpoint controllers. For a firmware
-initialised controller, all the resources such as Clocks, Regulators, PHY are
-configured by the firmware. So the controller driver just need to program the
-MMIO interface to configure the controller.
-
-So this driver fetches 'ctrl' and 'outbound' MMIO regions from DT and configures
-them based on the Function driver.
-
-Testing
-=======
-
-This generic EP controller driver was tested with the below QEMU patchset:
-https://lore.kernel.org/qemu-devel/20261204-pcie-ep-emulation-v2-0-ce3b3a393e7f@kernel.org/
-
-Instructions to test this driver with QEMU is provided in the cover letter of
-the above mentioned QEMU patchset.
+Add a devicetree binding for PCI Endpoint Controllers that are initialised
+by firmware or provided by an emulation such as QEMU. These controllers
+need no clock, regulator or PHY as all resources are supposed to be
+initialised by the firmware. So the binding only describes the
+memory-mapped 'ctrl' region used to configure the Functions and the
+'outbound' region used to communicate with the Root Complex.
 
 Signed-off-by: Manivannan Sadhasivam <manivannan.sadhasivam@oss.qualcomm.com>
 ---
-Manivannan Sadhasivam (2):
-      dt-bindings: PCI: Add generic PCI Endpoint Controller
-      PCI: endpoint: Add generic PCI Endpoint Controller driver
+ .../devicetree/bindings/pci/pci-ep-generic.yaml    | 48 ++++++++++++++++++++++
+ 1 file changed, 48 insertions(+)
 
- .../devicetree/bindings/pci/pci-ep-generic.yaml    |  48 +++
- drivers/pci/controller/Kconfig                     |  12 +
- drivers/pci/controller/Makefile                    |   1 +
- drivers/pci/controller/pci-ep-generic.c            | 387 +++++++++++++++++++++
- 4 files changed, 448 insertions(+)
----
-base-commit: 6628e7d4c6b25c8d18f1345e3a20d21829aae7e4
-change-id: 20261203-pci-ep-generic-3c4f4979f8a8
+diff --git a/Documentation/devicetree/bindings/pci/pci-ep-generic.yaml b/Documentation/devicetree/bindings/pci/pci-ep-generic.yaml
+new file mode 100644
+index 000000000000..aa0ba619fe25
+--- /dev/null
++++ b/Documentation/devicetree/bindings/pci/pci-ep-generic.yaml
+@@ -0,0 +1,48 @@
++# SPDX-License-Identifier: (GPL-2.0-only OR BSD-2-Clause)
++%YAML 1.2
++---
++$id: http://devicetree.org/schemas/pci/pci-ep-generic.yaml#
++$schema: http://devicetree.org/meta-schemas/core.yaml#
++
++title: Generic PCI Endpoint Controller
++
++maintainers:
++  - Manivannan Sadhasivam <manivannan.sadhasivam@oss.qualcomm.com>
++
++description:
++  A PCI Endpoint Controller that is initialised by firmware or provided by an
++  emulation, and is configured through a memory-mapped control region.
++
++properties:
++  compatible:
++    const: pci-ep-generic
++
++  reg:
++    items:
++      - description: control region
++      - description: outbound window
++
++  reg-names:
++    items:
++      - const: ctrl
++      - const: outbound
++
++required:
++  - compatible
++  - reg
++  - reg-names
++
++allOf:
++  - $ref: pci-ep.yaml#
++
++unevaluatedProperties: false
++
++examples:
++  - |
++    pcie-ep@10000000 {
++        compatible = "pci-ep-generic";
++        reg = <0x10000000 0x1000>,
++              <0x20000000 0x8000000>;
++        reg-names = "ctrl", "outbound";
++    };
++...
 
-Best regards,
---  
-மணிவண்ணன் சதாசிவம்
+-- 
+2.53.0
 
