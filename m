@@ -1,10 +1,10 @@
 From: He Xin <hexin@hexin.host>
-Date: Fri, 04 Dec 2026 19:13:02 +0800
-Subject: [PATCH v3 11/18] iio: accel: dmard06: support mount matrix
+Date: Fri, 04 Dec 2026 19:13:03 +0800
+Subject: [PATCH v3 12/18] iio: accel: dmard09: support mount matrix
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261204-work-v3-11-c7b74b9bc63f@hexin.host>
+Message-Id: <20261204-work-v3-12-c7b74b9bc63f@hexin.host>
 References: <20261204-work-v3-0-c7b74b9bc63f@hexin.host>
 In-Reply-To: <20261204-work-v3-0-c7b74b9bc63f@hexin.host>
 To: linux-iio@vger.kernel.org, 
@@ -20,11 +20,11 @@ Cc: Jonathan Cameron <jic23@kernel.org>,
  Andy Shevchenko <andy@kernel.org>, linux@analog.com, 
  He Xin <hexin@hexin.host>
 X-Mailer: b4 0.14.3
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1796382823; l=2325;
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1796382823; l=1885;
  i=hexin@hexin.host; s=20261130; h=from:subject:message-id;
- bh=DAjyh2SeK0xOaVn7gNDN2fcGGpD4JaNhhIwdZzaPiOI=;
- b=NvAXggjTMhiBrXhLtjSCRTGR5/+PBdBVi2rGmzuc4Kv0aAJJa7EJHkETEI9aIlm0/Ct/uWXrO
- tEYiVxkUj+OCDl0zK1SrchuZjKpHqwvLhD+ZZQv8XTGYRFSBR286xpn
+ bh=hyTgnrgN0GaS1t5xkMjXL3Xg/oMziHUNA/rJ5bYpZT0=;
+ b=ejxP7q2+neuKtxl4tv9SXE3+B66wG9wuT61yBtfdwkB6av46QT/TaUQYvBRM1kiT33SrQvydw
+ aR4pNMdbaInAV83er2YT9JBHJTc3SrQ+kPDrA7RdWNcyo+jTpJ6XAWx
 X-Developer-Key: i=hexin@hexin.host; a=ed25519;
  pk=XShmjlZrsbSLtSY1GT4Ptl+4KQ/QVjE9VGdvbN87rFk=
 X-Endpoint-Received: by B4 Relay for hexin@hexin.host/20261130 with auth_id=1691
@@ -40,66 +40,54 @@ IIO_MOUNT_MATRIX(), as several other accelerometer drivers already do.
 
 Signed-off-by: He Xin <hexin@hexin.host>
 ---
- drivers/iio/accel/dmard06.c | 27 +++++++++++++++++++++++++++
- 1 file changed, 27 insertions(+)
+ drivers/iio/accel/dmard09.c | 23 +++++++++++++++++++++++
+ 1 file changed, 23 insertions(+)
 
-diff --git a/drivers/iio/accel/dmard06.c b/drivers/iio/accel/dmard06.c
-index 82816fa443..b7b152cdc7 100644
---- a/drivers/iio/accel/dmard06.c
-+++ b/drivers/iio/accel/dmard06.c
-@@ -34,9 +34,19 @@
- #define DMARD06_MODE_NORMAL		0x27
- #define DMARD06_MODE_POWERDOWN		0x00
+diff --git a/drivers/iio/accel/dmard09.c b/drivers/iio/accel/dmard09.c
+index 6f0497ab61..8c308836f0 100644
+--- a/drivers/iio/accel/dmard09.c
++++ b/drivers/iio/accel/dmard09.c
+@@ -30,10 +30,26 @@
  
-+static const struct iio_mount_matrix *
-+dmard06_get_mount_matrix(const struct iio_dev *indio_dev,
-+			 const struct iio_chan_spec *chan);
-+
-+static const struct iio_chan_spec_ext_info dmard06_ext_info[] = {
-+	IIO_MOUNT_MATRIX(IIO_SHARED_BY_TYPE, dmard06_get_mount_matrix),
-+	{ }
+ struct dmard09_data {
+ 	struct i2c_client *client;
++	struct iio_mount_matrix orientation;
 +};
 +
- /* Device channels */
- #define DMARD06_ACCEL_CHANNEL(_axis, _reg) {			\
- 	.type = IIO_ACCEL,					\
-+	.ext_info = dmard06_ext_info,				\
- 	.address = _reg,					\
- 	.channel2 = IIO_MOD_##_axis,				\
- 	.info_mask_separate = BIT(IIO_CHAN_INFO_RAW),		\
-@@ -54,8 +64,18 @@
- struct dmard06_data {
- 	struct i2c_client *client;
- 	u8 chip_id;
-+	struct iio_mount_matrix orientation;
- };
- 
 +static const struct iio_mount_matrix *
-+dmard06_get_mount_matrix(const struct iio_dev *indio_dev,
++dmard09_get_mount_matrix(const struct iio_dev *indio_dev,
 +			 const struct iio_chan_spec *chan)
 +{
-+	struct dmard06_data *dmard06 = iio_priv(indio_dev);
++	struct dmard09_data *data = iio_priv(indio_dev);
 +
-+	return &dmard06->orientation;
++	return &data->orientation;
 +}
 +
- static const struct iio_chan_spec dmard06_channels[] = {
- 	DMARD06_ACCEL_CHANNEL(X, DMARD06_XOUT_REG),
- 	DMARD06_ACCEL_CHANNEL(Y, DMARD06_YOUT_REG),
-@@ -140,6 +160,13 @@ static int dmard06_probe(struct i2c_client *client)
++static const struct iio_chan_spec_ext_info dmard09_ext_info[] = {
++	IIO_MOUNT_MATRIX(IIO_SHARED_BY_TYPE, dmard09_get_mount_matrix),
++	{ }
+ };
+ 
+ #define DMARD09_CHANNEL(_axis, offset) {			\
+ 	.type = IIO_ACCEL,					\
++	.ext_info = dmard09_ext_info,				\
+ 	.info_mask_separate = BIT(IIO_CHAN_INFO_RAW),		\
+ 	.info_mask_shared_by_type = BIT(IIO_CHAN_INFO_SCALE),	\
+ 	.modified = 1,						\
+@@ -106,6 +122,13 @@ static int dmard09_probe(struct i2c_client *client)
  		return -ENOMEM;
  
- 	dmard06 = iio_priv(indio_dev);
+ 	data = iio_priv(indio_dev);
 +
-+	if (!iio_read_acpi_mount_matrix(&client->dev, &dmard06->orientation, "ROTM")) {
-+		ret = iio_read_mount_matrix(&client->dev, &dmard06->orientation);
++	if (!iio_read_acpi_mount_matrix(&client->dev, &data->orientation, "ROTM")) {
++		ret = iio_read_mount_matrix(&client->dev, &data->orientation);
 +		if (ret)
 +			return ret;
 +	}
 +
- 	dmard06->client = client;
+ 	data->client = client;
  
- 	ret = i2c_smbus_read_byte_data(dmard06->client, DMARD06_CHIP_ID_REG);
+ 	ret = i2c_smbus_read_byte_data(data->client, DMARD09_REG_CHIPID);
 
 -- 
 2.53.0
