@@ -1,105 +1,90 @@
-From: He Xin <hexin@hexin.host>
-Date: Fri, 04 Dec 2026 19:13:09 +0800
-Subject: [PATCH v3 18/18] iio: accel: stk8312: support mount matrix
+From: Ricardo Pardini <ricardo@pardini.net>
+Subject: [PATCH v2 0/2] arm64: dts: rockchip: Add Seeed Studio reComputer
+ RK3576 Dev Kit
+Date: Fri, 04 Dec 2026 12:49:08 +0100
+Message-Id: <20261204-rk3576-recomputer-devkit-v2-0-d44d449c100e@pardini.net>
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261204-work-v3-18-c7b74b9bc63f@hexin.host>
-References: <20261204-work-v3-0-c7b74b9bc63f@hexin.host>
-In-Reply-To: <20261204-work-v3-0-c7b74b9bc63f@hexin.host>
-To: linux-iio@vger.kernel.org, 
- Michael Hennerich <Michael.Hennerich@analog.com>, 
- Puranjay Mohan <puranjay@kernel.org>, 
- Marcelo Schmitt <marcelo.schmitt@analog.com>, 
- Antoniu Miclaus <antoniu.miclaus@analog.com>, 
- Ramona Gradinariu <ramona.gradinariu@analog.com>, 
- Petre Rodan <petre.rodan@subdimension.ro>
-Cc: Jonathan Cameron <jic23@kernel.org>, 
- David Lechner <dlechner@baylibre.com>, 
- =?utf-8?q?Nuno_S=C3=A1?= <nuno.sa@analog.com>, 
- Andy Shevchenko <andy@kernel.org>, linux@analog.com, 
- He Xin <hexin@hexin.host>
-X-Mailer: b4 0.14.3
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1796382823; l=2263;
- i=hexin@hexin.host; s=20261130; h=from:subject:message-id;
- bh=lh+DjJF4X5ke7PvGQJFsFBxV81nx8ei1NbqdFe9gJ3g=;
- b=Id3HH74GWOLy69m7Jy4hdWVz7YXwB6+HE6Tq/9SKUhTtym3XiOuF/IBb9PprF/Pe5F5dKsq5X
- 9rwYww2Eg7KAv6/1i07C8RhT2dY3svkUykGLqiKvZHkOri1ha3ZzjHF
-X-Developer-Key: i=hexin@hexin.host; a=ed25519;
- pk=XShmjlZrsbSLtSY1GT4Ptl+4KQ/QVjE9VGdvbN87rFk=
-X-Endpoint-Received: by B4 Relay for hexin@hexin.host/20261130 with auth_id=1691
+X-B4-Tracking: v=1; b=H4sIALSoEmsC/3WNyw6CMBBFf4V0bU1bpCgr/8OwgHYqI7GQaWk0h
+ H+Xx9rlSe49Z2YBCCGwKpsZQcKAg19BnTJmusY/gaNdmSmhtJQq59TnRak5gRne4xSBuIXUY+S
+ 60M4400pRSLbeRwKHn139qA8OU/sCEzfftugwxIG+ezvJbXdklJD/M0lywRtnr6692dJe7H1sy
+ KLHs4fI6mVZfsUXLWbUAAAA
+X-Change-ID: 20261123-rk3576-recomputer-devkit-656fcfcb1051
+To: Rob Herring <robh@kernel.org>, Krzysztof Kozlowski <krzk+dt@kernel.org>, 
+ Conor Dooley <conor+dt@kernel.org>, Heiko Stuebner <heiko@sntech.de>
+Cc: devicetree@vger.kernel.org, linux-arm-kernel@lists.infradead.org, 
+ linux-rockchip@lists.infradead.org, linux-kernel@vger.kernel.org, 
+ Zhangqun Ming <north_sea@qq.com>, Ricardo Pardini <ricardo@pardini.net>
+X-Mailer: b4 0.16.0
+X-Developer-Signature: v=1; a=openpgp-sha256; l=2611; i=ricardo@pardini.net;
+ h=from:subject:message-id; bh=kq/ICAlmXSgOOyMAR8D2CWEExDtm1sSezAUmxv/Jup8=;
+ b=owEBbQGS/pANAwAKATteP+Oex+3pAcsmYgBrEqi1ND7fhMCu06iLC1rdOsW9A1Nxt2FdArn/4
+ vQ4YU2wkPGJATMEAAEKAB0WIQSsGCMM9q/qytxIiJM7Xj/jnsft6QUCaxKotQAKCRA7Xj/jnsft
+ 6eS3B/9Bgh5W3SL/b07YojUuow8UrluXE7tLT6XGbYBzIxyCdInC4WLwgfu/4LiPhOFURcjU2ZV
+ QMEfh5jyOChN4lKf3Fpo5jCyg1Bxjcn5ichdlOYz0AnnxiJD+tLb7wb708+fkRzv8toDSTK+XhM
+ +RBi1Iop1FHCdrZ7q8e1VVTeQKUZa4InUj25X42foFrwT6WtV6ornIwHf6DE058PMlNMJXZHQc2
+ 6zUqR0itL7DyCznl0+uIg9+rVFDcuL3Z9pxyqToKsnxPNqUjzYQPpv11F8Xy6znYdSuSgEVTuri
+ 8r+TZmJU1njJLPU8ixUP6HN/W0LtNgh4W7MKWMR7a7wA4ag/
+X-Developer-Key: i=ricardo@pardini.net; a=openpgp;
+ fpr=AC18230CF6AFEACADC4888933B5E3FE39EC7EDE9
+X-Endpoint-Received: by B4 Relay for ricardo@pardini.net/default with auth_id=588
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-The driver ignores the mount matrix described by the firmware (ACPI
-_DSD "mount-matrix" or the devicetree property), so the orientation
-reported to userspace is wrong whenever the sensor is not mounted
-axis-aligned with the display.
+The Seeed Studio reComputer RK3576 Dev Kit is a single board computer
+built around the Rockchip RK3576.
 
-Read the mount matrix at probe time and expose it through
-IIO_MOUNT_MATRIX(), as several other accelerometer drivers already do.
+The DT follows Seeed's public schematic [1].
 
-Signed-off-by: He Xin <hexin@hexin.host>
+The USB-C CC controller is an Awinic AW35615, a FUSB302-compatible part,
+described as fcs,fusb302 (as in the vendor DT). The port is source only.
+The USB-C port uses the same graph as the RK3576 EVB1: usbdp_phy with
+mode-switch/orientation-switch, DP0 on VP1. DP alt mode was tested with
+an Apple USB-C to HDMI adapter in both orientations, including hot
+flips, with USB 3.0 on the adapter at the same time, and together with
+HDMI. That needs Sebastian's pending dwc3 glue [2], usbdp part3 [3] and
+dw-dp [4] series.
+
+scripts/dtc/dt-check-style --mode=strict reports only the usual Rockchip
+exceptions.
+
+Tested on the board: boot from NVMe through U-Boot in SPI NOR, both
+Gigabit Ethernet ports, HDMI with audio, USB 3.0 and USB 2.0 Type-A,
+USB 3.0 on the Type-C port in both orientations, DP alt mode as above,
+microSD, headphone audio with jack detection, RTC, EEPROM, keys, LEDs,
+GPU (Panfrost) and the 40-pin header I2C.
+
+The series is based on linux-next (next-20261130) for pd_gpu.
+
+Cleanups, ordering and naming were done with Claude's help, based on
+review feedback on recent series.
+
+[1] https://files.seeedstudio.com/wiki/reComputer_RK/Documents/recomputer_rk3576/RECOMPUTER%20RK3576_V1.0_SCH_2026.pdf
+[2] https://lore.kernel.org/all/20261114-b4-rockchip-dwc3-rockchip-glue-v19-0-b79fb5f4b42a@collabora.com/
+[3] https://lore.kernel.org/all/20261119-b4-rockchip-usbdp-cleanup-part3-v18-0-fb325e336494@collabora.com/
+[4] https://lore.kernel.org/all/20261114-synopsys-dw-dp-improvements-v12-0-d42d3dc5bdd4@collabora.com/
+
+Signed-off-by: Ricardo Pardini <ricardo@pardini.net>
 ---
- drivers/iio/accel/stk8312.c | 27 +++++++++++++++++++++++++++
- 1 file changed, 27 insertions(+)
+Changes in v2:
+- sdmmc: add cd-gpios for card detect, so hot-plug works while the
+  controller is runtime suspended (Shawn Lin)
+- Link to v1: https://patch.msgid.link/20261201-rk3576-recomputer-devkit-v1-0-afd8fb9d7d4d@pardini.net
 
-diff --git a/drivers/iio/accel/stk8312.c b/drivers/iio/accel/stk8312.c
-index 50840c3440..f44198b53b 100644
---- a/drivers/iio/accel/stk8312.c
-+++ b/drivers/iio/accel/stk8312.c
-@@ -78,8 +78,18 @@ static const struct {
- 	{12, 500000}, {6, 250000}, {3, 125000}
- };
- 
-+static const struct iio_mount_matrix *
-+stk8312_get_mount_matrix(const struct iio_dev *indio_dev,
-+			 const struct iio_chan_spec *chan);
-+
-+static const struct iio_chan_spec_ext_info stk8312_ext_info[] = {
-+	IIO_MOUNT_MATRIX(IIO_SHARED_BY_TYPE, stk8312_get_mount_matrix),
-+	{ }
-+};
-+
- #define STK8312_ACCEL_CHANNEL(index, reg, axis) {			\
- 	.type = IIO_ACCEL,						\
-+	.ext_info = stk8312_ext_info,					\
- 	.address = reg,							\
- 	.modified = 1,							\
- 	.channel2 = IIO_MOD_##axis,					\
-@@ -115,8 +125,18 @@ struct stk8312_data {
- 		s8 chans[3];
- 		aligned_s64 timestamp;
- 	} scan;
-+	struct iio_mount_matrix orientation;
- };
- 
-+static const struct iio_mount_matrix *
-+stk8312_get_mount_matrix(const struct iio_dev *indio_dev,
-+			 const struct iio_chan_spec *chan)
-+{
-+	struct stk8312_data *data = iio_priv(indio_dev);
-+
-+	return &data->orientation;
-+}
-+
- static IIO_CONST_ATTR(in_accel_scale_available, STK8312_SCALE_AVAIL);
- 
- static IIO_CONST_ATTR_SAMP_FREQ_AVAIL("3.125 6.25 12.5 25 50 100 200 400");
-@@ -516,6 +536,13 @@ static int stk8312_probe(struct i2c_client *client)
- 		return -ENOMEM;
- 
- 	data = iio_priv(indio_dev);
-+
-+	if (!iio_read_acpi_mount_matrix(&client->dev, &data->orientation, "ROTM")) {
-+		ret = iio_read_mount_matrix(&client->dev, &data->orientation);
-+		if (ret)
-+			return ret;
-+	}
-+
- 	data->client = client;
- 	i2c_set_clientdata(client, indio_dev);
- 	mutex_init(&data->lock);
+---
+Ricardo Pardini (2):
+      dt-bindings: arm: rockchip: Add Seeed Studio reComputer RK3576 Dev Kit
+      arm64: dts: rockchip: Add Seeed Studio reComputer RK3576 Dev Kit
 
--- 
-2.53.0
+ .../devicetree/bindings/arm/rockchip.yaml          |    5 +
+ arch/arm64/boot/dts/rockchip/Makefile              |    1 +
+ .../boot/dts/rockchip/rk3576-recomputer-devkit.dts | 1181 ++++++++++++++++++++
+ 3 files changed, 1187 insertions(+)
+---
+base-commit: 253f86660c1f882fbf554db5eaa34bc5d66dc7e8
+change-id: 20261123-rk3576-recomputer-devkit-656fcfcb1051
+
+Best regards,
+--  
+Ricardo Pardini <ricardo@pardini.net>
 
