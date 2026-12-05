@@ -1,103 +1,105 @@
 From: Ernest Borowski <ernest.borowski.git@proton.me>
-Subject: [PATCH v2 0/3] fs/ntfs3: accept later attribute segments written
- by ntfs-3g and ntfs
-Date: Sat, 05 Dec 2026 19:27:12 +0100
-Message-Id: <20261205-b4-ntfs3-extent-checks-v2-0-dc320696db6a@proton.me>
+Date: Sat, 05 Dec 2026 19:27:13 +0100
+Subject: [PATCH v2 1/3] fs/ntfs3: do not bound the vcns of later attribute
+ segments by the volume
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-X-B4-Tracking: v=1; b=H4sIAAAAAAAC/3WOSw6CMBBAr0K6drQtH8WV9zAs2jpINbSkUwmGc
- HcprF2++by8mREGi8Su2cwCjpasdyvIQ8ZMp9wTwT5WZpLLSggpQBfgYks54BTRRTAdmjeBkRd
- Z6nOdq0qz9XkI2NppE9+bnemjX2hisqULrQhBB+VMl0ab9NQrihjSurMUffhuYaNImr1B8uJfw
- yiAQ1VUqmw1rzVvb0Pw0btjj6xZluUHU08+2+0AAAA=
-X-Change-ID: 20261121-b4-ntfs3-extent-checks-c2825b793a6b
+Message-Id: <20261205-b4-ntfs3-extent-checks-v2-1-dc320696db6a@proton.me>
+References: <20261205-b4-ntfs3-extent-checks-v2-0-dc320696db6a@proton.me>
+In-Reply-To: <20261205-b4-ntfs3-extent-checks-v2-0-dc320696db6a@proton.me>
 To: Konstantin Komarov <almaz.alexandrovich@paragon-software.com>
 Cc: Zhan Xusheng <zhanxusheng1024@gmail.com>, 
  Joas Antonio dos Santos <joasantonio108@gmail.com>, ntfs3@lists.linux.dev, 
  linux-kernel@vger.kernel.org, stable@vger.kernel.org, 
  Ernest Borowski <ernest.borowski.git@proton.me>
 X-Mailer: b4 0.15.2
-X-Developer-Signature: v=1; a=openpgp-sha256; l=3512;
+X-Developer-Signature: v=1; a=openpgp-sha256; l=3576;
  i=ernest.borowski.git@proton.me; s=default; h=from:subject:message-id;
- bh=iBBr4AGvpltNeuGG/Gko0hJCVWVYdIVEn07XyujO+ro=;
- b=owGbwMvMwCVWzJ65uCpJ5D/jabUkhmyR8MbZ/zPZzhwJLMw8olFXu5P3kACnibwRw/KJd/+I/
- imeea6po5SFQYyLQVZMkaXj/40Qn5Bvn5bFafXBzGFlAhnCwMUpABMxfsjIcFV+5vTe39mX7ypM
- kVK4d22mQ/qz8/+OCD3rDlq8v71DR4fhn+Eh3o+tsRxrTOzf1inteLSn5fh2R9emfU1fvLKW79/
- ygR8A
+ bh=eCiBRV9Yq7U6cMp0XdhEfn2vI5lB2WGMxN+t769CKug=;
+ b=owGbwMvMwCVWzJ65uCpJ5D/jabUkhmyR8MZtX63+WggcW3svb2vhiSvPXrsl/XDlzNuk/zFas
+ /Cz7ppTHaUsDGJcDLJiiiwd/2+E+IR8+7QsTqsPZg4rE8gQBi5OAZiIvjHDX5kb+yKVv4Ws3BrQ
+ rij99F/f0osmi2UrVhZcSisW835lfJ3hf236v8TEjb65oecU//r7nO1Z+uBl6owTXxTXuQkKRAS
+ bsAAA
 X-Developer-Key: i=ernest.borowski.git@proton.me; a=openpgp;
  fpr=88FFD8544C54F6F2A65E2A8E730769A37A6214FF
 X-Endpoint-Received: by B4 Relay for ernest.borowski.git@proton.me/default with auth_id=1589
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-mi_enum_attr() checks every attribute segment on its own, but two of its
-checks assume that a later segment (svcn != 0) carries the same flags and
-compression unit as the first one, or none at all. Files written by
-ntfs-3g and by the ntfs driver do not always match that, and ntfs3 marks
-them bad although ntfs-3g, ntfs and ntfsck read and check them fine:
+Since commit 20fd9f64c005 ("fs/ntfs3: reject out-of-range evcn in
+mi_enum_attr()"), mi_enum_attr() refuses a non-resident attribute
+segment whose end vcn lies past the end of the volume unless the segment
+itself is flagged sparse or compressed. Only the first segment reliably
+carries those flags, though. ntfs-3g copies the attribute's current
+flags into a new segment and, when the attribute later becomes sparse,
+updates only the first one; the ntfs driver creates every later segment
+with flags 0. A file that was written densely until it needed an
+attribute list and was then extended past a hole therefore has a sparse
+first segment and normal later segments whose vcns exceed the number of
+clusters of the volume, and ntfs3 now marks such a file bad:
 
- - a sparse file whose later segments were created before it became
-   sparse keeps those segments flagged as normal, and their vcns may lie
-   past the end of the volume (patch 1, a regression in v7.3);
- - ntfs-3g stores the compression unit in every segment of a compressed
-   file (patch 3).
+  ntfs3(loop0): ino=7016, mi_enum_attr
 
-Patch 2 closes a hole that patch 3 would otherwise open: ntfs3 never
-checks that the segment it takes for the first one starts at vcn 0. In
-a record without an attribute list, a crafted $DATA segment that starts
-at a later vcn is used as the start of the attribute. A nonzero
-compression unit kept such a segment off the compressed paths so far.
+and every read returns -EINVAL, although ntfs-3g, the ntfs driver and
+ntfsck handle the file fine.
 
-The two cases above are reproduced on a fragmented 64 MiB volume with
-512-byte clusters in QEMU. With the series applied, ntfs3 reads all test
-files with the expected contents, the sanitizers stay quiet and the
-remaining checks still bound every segment. For patch 2, ntfs-3g writes
-a plain and a compressed file, and their $DATA segment is then moved to
-start at vcn 16. Without the series ntfs3 loads the plain file, with v1
-it loads both, and with v2 it refuses both.
+Keep the volume bound for the first segment of a normal attribute. A
+later segment that is not flagged sparse or compressed may still belong
+to a sparse attribute, so bound its end vcn by the largest file
+(sb->s_maxbytes) instead. That still rejects a malformed evcn close to
+U64_MAX, also with CONFIG_NTFS3_64BIT_CLUSTER, so the "evcn + 1"
+wraparound stays defused.
 
-Zhan Xusheng's "fs/ntfs3: accept $Bad covering the last partial
-cluster" [1] relaxes the same evcn check for the first segment of
-$BadClus:$Bad. The two accept different cases, but they edit the same
-comment and lines, so whichever is applied second needs a small manual
-merge.
+Reproduced on a 64 MiB volume with 512-byte clusters and fragmented free
+space: ntfs-3g writes 2 MiB densely into a new file (three MFT records)
+and then one byte at 200 MiB.
 
-Joas Antonio dos Santos's "ntfs3: reject on-disk c_unit values that
-cause shift overflow" [2] adds a bound on c_unit two lines above the
-check that patch 2 changes. The two do not conflict in meaning, but the
-one applied second needs its context adjusted.
-
-The series is based on the master branch of the ntfs3 tree,
-https://github.com/Paragon-Software-Group/linux-ntfs3.git (6ad211033e3e).
-
-[1] https://lore.kernel.org/all/20261119070319.3803611-1-zhanxusheng1024@gmail.com/
-[2] https://lore.kernel.org/all/20261108-ntfs3-cunit-fix-v1-1-fb8d02b3f8a2@gmail.com/
-
+Fixes: 20fd9f64c005 ("fs/ntfs3: reject out-of-range evcn in mi_enum_attr()")
+Cc: stable@vger.kernel.org
+Signed-off-by: Ernest Borowski <ernest.borowski.git@proton.me>
 ---
-Changes in v2:
-- Patch 1 bounds the end vcn of a later segment by sb->s_maxbytes
-  instead of sbi->maxbytes_sparse, which is 16 clusters short of the
-  largest file with 32-bit cluster numbers.
-- New patch 2: reject a first segment that does not start at vcn 0. v1
-  let a crafted compressed segment through in a record without an
-  attribute list.
-- Patch 3 (patch 2 in v1): commit message says why patch 2 makes the
-  relaxed check safe.
-- Link to v1: https://patch.msgid.link/20261204-b4-ntfs3-extent-checks-v1-0-646a5fb09b0f@proton.me
+ fs/ntfs3/record.c | 20 +++++++++++++++++---
+ 1 file changed, 17 insertions(+), 3 deletions(-)
 
----
-Ernest Borowski (3):
-      fs/ntfs3: do not bound the vcns of later attribute segments by the volume
-      fs/ntfs3: reject a first attribute segment that does not start at vcn 0
-      fs/ntfs3: do not require compression unit 0 in later attribute segments
+diff --git a/fs/ntfs3/record.c b/fs/ntfs3/record.c
+index d7785f9e8e0..050af1b0019 100644
+--- a/fs/ntfs3/record.c
++++ b/fs/ntfs3/record.c
+@@ -316,9 +316,12 @@ struct ATTRIB *mi_enum_attr(struct ntfs_inode *ni, struct mft_inode *mi,
+ 	 * clusters) and must be accepted: "svcn > evcn + 1" tolerates it,
+ 	 * since "(u64)-1 + 1" is 0 and "0 > 0" is false.
+ 	 *
+-	 * For a non-empty attribute evcn is a cluster index and must lie
+-	 * within the volume (sbi->used.bitmap.nbits, set up in
+-	 * ntfs_init_from_boot() before any caller of mi_enum_attr() runs).
++	 * For a non-empty attribute evcn is a cluster index.  The first
++	 * segment of a normal attribute must lie within the volume
++	 * (sbi->used.bitmap.nbits, set up in ntfs_init_from_boot() before
++	 * any caller of mi_enum_attr() runs); later segments only by the
++	 * largest file, sparse or compressed attributes only by the
++	 * width of a cluster number.
+ 	 * Bounding evcn also prevents a malformed value close to U64_MAX
+ 	 * from slipping through the near-wrap "evcn + 1" upper bound.
+ 	 */
+@@ -336,6 +339,17 @@ struct ATTRIB *mi_enum_attr(struct ntfs_inode *ni, struct mft_inode *mi,
+ 		if (evcn != U64_MAX && evcn >= (1ull << 32))
+ 			goto out;
+ #endif
++	} else if (svcn) {
++		/*
++		 * Later segment.  Only the first segment reliably says whether
++		 * the attribute is sparse.  ntfs-3g and the ntfs driver leave
++		 * the flags of segments created before the attribute became
++		 * sparse as they were, so the vcns may lie past the end of the
++		 * volume, but not past the largest file.
++		 */
++		if (evcn > ((mi->sbi->sb->s_maxbytes - 1) >>
++			    mi->sbi->cluster_bits))
++			goto out;
+ 	} else {
+ 		/* Check out of volume for normal attribute. */
+ 		if (evcn != U64_MAX && evcn >= mi->sbi->used.bitmap.nbits)
 
- fs/ntfs3/inode.c  | 10 ++++++++++
- fs/ntfs3/record.c | 27 +++++++++++++++++++++++----
- 2 files changed, 33 insertions(+), 4 deletions(-)
----
-base-commit: 6ad211033e3e31dbbc8c6c1b8a0949adc7ddf2e9
-change-id: 20261121-b4-ntfs3-extent-checks-c2825b793a6b
-
-Best regards,
---  
-Ernest Borowski <ernest.borowski.git@proton.me>
+-- 
+2.56.1
 
