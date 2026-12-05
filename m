@@ -1,81 +1,58 @@
-From: Pavee Zheng <pavee.zheng@gmail.com>
-Date: Sat, 05 Dec 2026 09:17:15 +0800
-Subject: [PATCH 2/2] kunit: tool: Create missing build directory before
- build
+From: Ilia Snezhkov <iasnezhkov@gmail.com>
+To: matthias.bgg@gmail.com, angelogioacchino.delregno@collabora.com, 
+ robh@kernel.org, krzk+dt@kernel.org, conor+dt@kernel.org
+Cc: rva333@protonmail.com, amergnat@baylibre.com, me@adomerle.pw, 
+ devicetree@vger.kernel.org, linux-mediatek@lists.infradead.org, 
+ linux-arm-kernel@lists.infradead.org, phone-devel@vger.kernel.org, 
+ linux-kernel@vger.kernel.org
+Subject: [PATCH v6 0/3] soc: mediatek: pwrap: Add MT6789 support
+Date: Sat, 05 Dec 2026 01:49:26 +0000
+Message-Id: <20261205014926.58916-1-iasnezhkov@gmail.com>
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
-Content-Transfer-Encoding: 7bit
-Message-Id: <20261205-patch-kunit-build-dir-v1-2-52d42f301f40@gmail.com>
-References: <20261205-patch-kunit-build-dir-v1-0-52d42f301f40@gmail.com>
-In-Reply-To: <20261205-patch-kunit-build-dir-v1-0-52d42f301f40@gmail.com>
-To: Brendan Higgins <brendan.higgins@linux.dev>, 
- David Gow <david@davidgow.net>
-Cc: Rae Moar <raemoar63@gmail.com>, Shuah Khan <skhan@linuxfoundation.org>, 
- Ryota Sakamoto <sakamo.ryota@gmail.com>, linux-kselftest@vger.kernel.org, 
- kunit-dev@googlegroups.com, linux-kernel@vger.kernel.org, 
- Pavee Zheng <pavee.zheng@gmail.com>
+Content-Transfer-Encoding: 8bit
 X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1796433438; l=2338;
- i=pavee.zheng@gmail.com; s=20261203; h=from:subject:message-id;
- bh=IFDQc1NrqCKp21vrLIEIvRBlaaN6jaxFvAmjvQ19VHc=;
- b=xRemJuovD8y1a3ax65AaKLsLPIjGwofpXRck/CHmGyddBoCJ5GfXBnXKv42OQ0BcuplfELRa8
- X7WUAB9YnXECk8GB+l3N1ZFPvvy73O77jXof0IQoOLHu28ZVe8+TdKH
-X-Developer-Key: i=pavee.zheng@gmail.com; a=ed25519;
- pk=tKWX/JHvHgKJscWsVefc3+t39eSysVDI8/ZkQl1Rlyo=
-X-Endpoint-Received: by B4 Relay for pavee.zheng@gmail.com/20261203 with auth_id=1729
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1796435366; l=1303;
+ i=iasnezhkov@gmail.com; s=mindone2026; h=from:subject:message-id;
+ bh=1iBlxwHJj0kJZtnFxcidVsH2bVbaRrFakv9Zgpfm4Vs=;
+ b=36/BD1RCx+jFsG4db+xbgK4PXiibo/jtoFNRs/Zcj3yx8rN8BaIejXXzexCEaiMQ57Z4k3mXX
+ ciyQmpSutXoCihNWgguxjzsZw6NmbrVGa+92j2l9sNuJ/mShfHvWpRp
+X-Developer-Key: i=iasnezhkov@gmail.com; a=ed25519;
+ pk=hQgXfiWi4ukk2jh4BHu1vRVhg9BUivo//AFp50AKMag=
+X-Endpoint-Received: by B4 Relay for iasnezhkov@gmail.com/mindone2026 with auth_id=1643
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-Commit 1ee2ba89bea8 ("kunit: tool: make `build` subcommand also
-reconfigure if needed") made kunit.py build run configuration before
-building, so it can be used standalone without first running
-kunit.py config. However, unlike run_handler() and config_handler(),
-build_handler() does not create build_dir before calling
-tree_from_args(). Because LinuxSourceTree.__init__() copies the default
-.kunitconfig into build_dir when no --kunitconfig is given, running
-kunit.py build on a clean checkout or with a non-existent build
-directory fails with FileNotFoundError before configuring or building
-the kernel.
+This series continues the MediaTek MT6789 (Helio G99/G99+/G100/G200,
+MT8781) PMIC wrapper support originally posted by Arseniy Velikanov
+(on CC). Original authorship and Signed-off-by are preserved on patches
+1 and 3.
 
-Create cli_args.build_dir with os.makedirs(..., exist_ok=True) when
-non-empty in build_handler() before calling tree_from_args(), matching
-config_handler(). Extend test_commands_create_nested_builddir to cover
-the build subcommand.
+Changes since v5:
+- Patch 3/3: reworded the commit message to drop the non-upstream MT6833
+  reference and describe the MT8195 register layout as similar rather
+  than identical (per Roman Vivchar).
 
-Fixes: 1ee2ba89bea8 ("kunit: tool: make `build` subcommand also reconfigure if needed")
-Signed-off-by: Pavee Zheng <pavee.zheng@gmail.com>
----
- tools/testing/kunit/kunit.py           | 3 +++
- tools/testing/kunit/kunit_tool_test.py | 2 +-
- 2 files changed, 4 insertions(+), 1 deletion(-)
+Previous versions:
+- v1: https://lore.kernel.org/linux-mediatek/20250715225746.1321-1-me@adomerle.pw/
+- v3: https://lore.kernel.org/r/20261126031001.27288-1-iasnezhkov@gmail.com
+- v4: https://lore.kernel.org/r/20261127030009.10572-1-iasnezhkov@gmail.com
+- v5: https://lore.kernel.org/r/20261128043629.67417-1-iasnezhkov@gmail.com
 
-diff --git a/tools/testing/kunit/kunit.py b/tools/testing/kunit/kunit.py
-index 5070a831e4e8..312e184f1a52 100755
---- a/tools/testing/kunit/kunit.py
-+++ b/tools/testing/kunit/kunit.py
-@@ -564,6 +564,9 @@ def config_handler(cli_args: argparse.Namespace) -> None:
- 
- 
- def build_handler(cli_args: argparse.Namespace) -> None:
-+	if cli_args.build_dir:
-+		os.makedirs(cli_args.build_dir, exist_ok=True)
-+
- 	linux = tree_from_args(cli_args)
- 	request = KunitBuildRequest(build_dir=cli_args.build_dir,
- 					make_options=cli_args.make_options,
-diff --git a/tools/testing/kunit/kunit_tool_test.py b/tools/testing/kunit/kunit_tool_test.py
-index 95809cdec7d2..921907c5771a 100755
---- a/tools/testing/kunit/kunit_tool_test.py
-+++ b/tools/testing/kunit/kunit_tool_test.py
-@@ -901,7 +901,7 @@ class KUnitMainTest(unittest.TestCase):
- 
- 		self.mock_linux_init.side_effect = init_linux
- 		with tempfile.TemporaryDirectory() as tmpdir:
--			for command in ('config', 'run'):
-+			for command in ('config', 'build', 'run'):
- 				with self.subTest(command=command):
- 					self.mock_linux_init.reset_mock()
- 					build_dir = os.path.join(tmpdir, command, 'arm64')
+The v3-v6 rebases and arbiter fix were prepared with an AI coding
+assistant.
+
+Arseniy Velikanov (2):
+  dt-bindings: soc: mediatek: pwrap: Add compatible for MT6789
+  soc: mediatek: mtk-pmic-pwrap: Add MT6789 support
+
+Ilia Snezhkov (1):
+  soc: mediatek: mtk-pmic-pwrap: Skip WDT source and init on arbiter
+    SoCs
+
+ .../bindings/soc/mediatek/mediatek,pwrap.yaml |  1 +
+ drivers/soc/mediatek/mtk-pmic-wrap.c          | 50 +++++++++++++++----
+ 2 files changed, 42 insertions(+), 9 deletions(-)
 
 -- 
-Git-157)
+2.54.0 (Apple Git-157)
 
