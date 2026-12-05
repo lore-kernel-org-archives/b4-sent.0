@@ -1,24 +1,25 @@
 From: Rani Hod <rani.hod@gmail.com>
-Date: Sat, 05 Dec 2026 16:54:44 +0200
-Subject: [PATCH] crypto: tcrypt - restore request length in multi-update
+Date: Sat, 05 Dec 2026 17:32:54 +0200
+Subject: [PATCH v2] crypto: tcrypt - restore request length in multi-update
  ahash speed tests
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261205-tcrypt-ahash-nbytes-v1-1-6ab5355c2ba0@gmail.com>
-X-B4-Tracking: v=1; b=H4sIALMlFGsC/x3MQQ5AMBBA0avIrE3CBMFVxKJ06GxKOo1oxN01l
- m/x/wPKQVhhLB4IfInK4TPqsoDVGb8zis0GqqirqWoxriGdEY0z6tAvKbKi7ZeBmp6IbAe5PAN
- vcv/XaX7fD7jMyyBlAAAA
+Message-Id: <20261205-tcrypt-ahash-nbytes-v2-1-b988b85e2085@gmail.com>
+X-B4-Tracking: v=1; b=H4sIAKUuFGsC/32NywrCMBBFf6XM2pFmNKG68j+ki7xsBuyDJARL6
+ b8b+wEuz4F77gbJR/YJ7s0G0RdOPE8V6NSADXoaPLKrDNSSEtRKzDauS0YddAo4mTX7hK4zN7p
+ 2ROQU1OUS/Ys/R/XZVw6c8hzX46SIn/3fKwIFKm3kRUpLRrePYdT8Ptt5hH7f9y9AJGestgAAA
+ A==
 X-Change-ID: 20261205-tcrypt-ahash-nbytes-d8b9248222d6
 To: "David S. Miller" <davem@davemloft.net>, 
  Herbert Xu <herbert@gondor.apana.org.au>
 Cc: linux-crypto@vger.kernel.org
 X-Mailer: b4 0.14.2
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1796482497; l=4407;
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1796484781; l=4554;
  i=rani.hod@gmail.com; s=20261205; h=from:subject:message-id;
- bh=QIAcB4ayQGkXTrwkhA9FRxNDthlSaRJ1mEd1dzIOe6U=;
- b=F3e99bFRPcXDc5TMnvrf6kFZ5MgvI99ILfhr6wEktiqJxVb1UyRIWgfqYjRItnelHTX/XbMhc
- g5HTR5VXLo2CNhzO6r0S2NFCQ7J7fffVk03A264WFtWAvCQSj1yZ+xq
+ bh=JCVTVD1sL7xMVuw2QW5dbi4wC20TasDwfwBz3tNe2os=;
+ b=Zhm3gaY1L+fuhHO91IxxSeKj9HnqX6EnwPR538ndbjzsJBn7vBr2mnRM3x7jQNiPJYOffhFVL
+ hJEK3SEVSt2CSCxNFLgXODh5RQPrFTeshfBNBKnNYOTSx5fUSzEyt2s
 X-Developer-Key: i=rani.hod@gmail.com; a=ed25519;
  pk=msKXubzoM08p8l4HL893riqpqYVT0Ju8EW8Df0H3xJQ=
 X-Endpoint-Received: by B4 Relay for rani.hod@gmail.com/20261205 with auth_id=1754
@@ -63,7 +64,6 @@ analysis, the fix and this changelog were prepared with the help of an
 AI coding assistant (Claude Opus 5.5) and reviewed by the submitter.
 
 Fixes: 9d7a0ab1c753 ("crypto: ahash - Handle partial blocks in API")
-Co-authored-by: Claude Opus 5.5 <noreply@anthropic.com>
 Signed-off-by: Rani Hod <rani.hod@gmail.com>
 ---
 Testing: x86_64 defconfig with CONFIG_CRYPTO_BENCHMARK=y, booted under
@@ -84,6 +84,11 @@ Not tested with any in-tree hardware ahash driver.
 
 The bug only affects benchmark output, so I have not added a Cc to
 stable; v6.16 and later are affected if you want it backported.
+---
+Changes in v2:
+- Drop the Co-authored-by: tag; the AI assistance is disclosed in the
+  changelog.
+- Link to v1: https://lore.kernel.org/r/20261205-tcrypt-ahash-nbytes-v1-1-6ab5355c2ba0@gmail.com
 ---
  crypto/tcrypt.c | 5 +++++
  1 file changed, 5 insertions(+)
