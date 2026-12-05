@@ -1,73 +1,131 @@
 From: Maoyi Xie <maoyixie.tju@gmail.com>
-Subject: [PATCH v4 0/3] ALSA: bebob/oxfw: bound AV/C response walks to the
+Date: Sun, 06 Dec 2026 01:14:03 +0800
+Subject: [PATCH v4 1/3] ALSA: bebob: bound the channel position walk to the
  response length
-Date: Sun, 06 Dec 2026 01:14:02 +0800
-Message-Id: <20261206-firewire-avc-bounds-v4-0-d90e91e0088e@gmail.com>
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-X-B4-Tracking: v=1; b=H4sIAFpGFGsC/yWMwQqDMBBEf0X23AWNwUJ/pfSwSTY1PSRlV60g/
- nuT9jCHN8y8A5QlscKtO0B4S5pKrmAvHfiZ8pMxhcpgejMNpp8wJuFPDdLm0ZU1B8Ux2KsZieJ
- gCerzLRzT/rPeH3/W1b3YL03VFo6U0QllP7dKmwdjEcy8L3CeX4psMziYAAAA
-X-Change-ID: 20261206-firewire-avc-bounds-3d4723aaf14a
+Message-Id: <20261206-firewire-avc-bounds-v4-1-d90e91e0088e@gmail.com>
+References: <20261206-firewire-avc-bounds-v4-0-d90e91e0088e@gmail.com>
+In-Reply-To: <20261206-firewire-avc-bounds-v4-0-d90e91e0088e@gmail.com>
 To: Takashi Sakamoto <o-takashi@sakamocchi.jp>, 
  Clemens Ladisch <clemens@ladisch.de>
 Cc: Jaroslav Kysela <perex@perex.cz>, Takashi Iwai <tiwai@suse.com>, 
  Maoyi Xie <maoyixie.tju@gmail.com>, linux-sound@vger.kernel.org
 X-Mailer: b4 0.15.2
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1796490842; l=2031;
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1796490842; l=3918;
  i=maoyixie.tju@gmail.com; s=20261205; h=from:subject:message-id;
- bh=DeOWxSSU1eQwU82VyOAUbNK/dSi9vRIm4ggdPm5C8CE=;
- b=b1hRum49zOwTp91TG78rp84P4SalB6Y44eJ2on8dRWjxnTZC3YAUenMMnSvxk/n5bDVmmO0QZ
- rZWhiB2Z19kBXE3PE6zHRA5cXFmgYyp/fqeX0xqsjXRW44C5kUEBpMA
+ bh=IQFB+/Nlj9LYZMD8r2fxgWtMvb2Yvw93/4w6JVdyARs=;
+ b=mZrqM7kKMa5Sz/1OWNG9nAC2r/jHSZF0j6dM0BWb3mP1CPCXL59dYM1bGni5YBGvtP5Sg+YsN
+ w+M9gxWLzlnD0UlqyCuO82GGQaoeOBeY9EgRosGgFlizvSXoW9JuGIg
 X-Developer-Key: i=maoyixie.tju@gmail.com; a=ed25519;
  pk=ydzJ0f1uQvj5L6EhJ06HNQgqdJc9AbK3VpVFt+TW8R8=
 X-Endpoint-Received: by B4 Relay for maoyixie.tju@gmail.com/20261205 with auth_id=1755
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-The BeBoB and OXFW drivers walk three AV/C responses by counts that the
-device puts into the response. None of the walks is checked against the
-length of the response. A count that is too large reads past the
-response buffer, or later past a stored copy of the format.
+map_data_channels() walks the channel position response by the section
+and channel counts in that response. Nothing checks the counts against
+the length of the response. A section of 128 channels can read past the
+256-byte buffer.
 
-Each patch rejects such a response with -EIO. A complete response is
-handled as before. The formats in the Griffin FireWave dump at [1] pass
-the new check. I found no such dump of a BeBoB device.
+Take the length of the data from avc_bridgeco_get_plug_ch_pos(). Return
+-EIO for a section that does not fit.
 
-Found with a CodeQL-based static analysis tool that we are developing.
-Each case was reproduced in a userspace harness under AddressSanitizer.
-Not tested on hardware. Compile-tested with W=1 on next-20261116.
+Found with a CodeQL-based static analysis tool. Reproduced in a
+userspace harness under AddressSanitizer. Not tested on hardware.
 
-I used an LLM to help write the harnesses and these patches.
-
-Changes in v4:
-- Patch 3 replaces patches 3 and 4 of v3. It splits the oxfw format
-  parser in two, as Takashi Sakamoto suggested. One parser checks the
-  responses from the unit. The other parses the cached formats.
-- Patches 1 and 2 are unchanged.
-
-v3: https://lore.kernel.org/all/20261202070452.732525-1-maoyixie.tju@gmail.com/
-v2: https://lore.kernel.org/all/20261130104949.2216908-1-maoyixie.tju@gmail.com/
-v1: https://lore.kernel.org/all/20261125121238.1602172-1-maoyixie.tju@gmail.com/
-
-[1] https://lore.kernel.org/all/543FD6AA.5080004@sakamocchi.jp/
-
+Fixes: eb7b3a056cd8 ("ALSA: bebob: Add commands and connections/streams management")
+Cc: stable@vger.kernel.org
+Signed-off-by: Maoyi Xie <maoyixie.tju@gmail.com>
 ---
-Maoyi Xie (3):
-      ALSA: bebob: bound the channel position walk to the response length
-      ALSA: bebob: bound the stream format entries to the response length
-      ALSA: oxfw: bound the stream format entries to the response length
+I used an LLM to help write the harness and this patch.
 
+v4: No change.
+---
  sound/firewire/bebob/bebob.h         |  2 +-
- sound/firewire/bebob/bebob_command.c |  5 ++--
- sound/firewire/bebob/bebob_stream.c  | 15 ++++++++++--
- sound/firewire/oxfw/oxfw-stream.c    | 47 ++++++++++++++++++++++++++++++++----
- 4 files changed, 59 insertions(+), 10 deletions(-)
----
-base-commit: 9cef9067672e1bdd71b397264d03515ffed099f7
-change-id: 20261206-firewire-avc-bounds-3d4723aaf14a
+ sound/firewire/bebob/bebob_command.c |  5 +++--
+ sound/firewire/bebob/bebob_stream.c  | 11 +++++++++--
+ 3 files changed, 13 insertions(+), 5 deletions(-)
 
-Best regards,
+diff --git a/sound/firewire/bebob/bebob.h b/sound/firewire/bebob/bebob.h
+index 41e019b9e24e..7891a5802f1a 100644
+--- a/sound/firewire/bebob/bebob.h
++++ b/sound/firewire/bebob/bebob.h
+@@ -194,7 +194,7 @@ avc_bridgeco_fill_msu_addr(u8 buf[AVC_BRIDGECO_ADDR_BYTES],
+ }
+ int avc_bridgeco_get_plug_ch_pos(struct fw_unit *unit,
+ 				 u8 addr[AVC_BRIDGECO_ADDR_BYTES],
+-				 u8 *buf, unsigned int len);
++				 u8 *buf, unsigned int *len);
+ int avc_bridgeco_get_plug_type(struct fw_unit *unit,
+ 			       u8 addr[AVC_BRIDGECO_ADDR_BYTES],
+ 			       enum avc_bridgeco_plug_type *type);
+diff --git a/sound/firewire/bebob/bebob_command.c b/sound/firewire/bebob/bebob_command.c
+index 022df09c68ff..2e5a43e24615 100644
+--- a/sound/firewire/bebob/bebob_command.c
++++ b/sound/firewire/bebob/bebob_command.c
+@@ -181,14 +181,14 @@ end:
+ 
+ int avc_bridgeco_get_plug_ch_pos(struct fw_unit *unit,
+ 				 u8 addr[AVC_BRIDGECO_ADDR_BYTES],
+-				 u8 *buf, unsigned int len)
++				 u8 *buf, unsigned int *len)
+ {
+ 	int err;
+ 
+ 	/* Info type is 'channel position'. */
+ 	avc_bridgeco_fill_plug_info_extension_command(buf, addr, 0x03);
+ 
+-	err = fcp_avc_transaction(unit, buf, 12, buf, 256,
++	err = fcp_avc_transaction(unit, buf, 12, buf, *len,
+ 				  BIT(1) | BIT(2) | BIT(3) | BIT(4) |
+ 				  BIT(5) | BIT(6) | BIT(7) | BIT(9));
+ 	if (err < 0)
+@@ -206,6 +206,7 @@ int avc_bridgeco_get_plug_ch_pos(struct fw_unit *unit,
+ 
+ 	/* Pick up specific data. */
+ 	memmove(buf, buf + 10, err - 10);
++	*len = err - 10;
+ 	err = 0;
+ end:
+ 	return err;
+diff --git a/sound/firewire/bebob/bebob_stream.c b/sound/firewire/bebob/bebob_stream.c
+index 449cb17717f0..5850357cb3da 100644
+--- a/sound/firewire/bebob/bebob_stream.c
++++ b/sound/firewire/bebob/bebob_stream.c
+@@ -255,7 +255,7 @@ static int map_data_channels(struct snd_bebob *bebob, struct amdtp_stream *s)
+ {
+ 	unsigned int sec, sections, ch, channels;
+ 	unsigned int pcm, midi, location;
+-	unsigned int stm_pos, sec_loc, pos;
++	unsigned int stm_pos, sec_loc, pos, len;
+ 	u8 *buf, addr[AVC_BRIDGECO_ADDR_BYTES], type;
+ 	enum avc_bridgeco_plug_dir dir;
+ 	int err;
+@@ -274,7 +274,8 @@ static int map_data_channels(struct snd_bebob *bebob, struct amdtp_stream *s)
+ 		dir = AVC_BRIDGECO_PLUG_DIR_IN;
+ 
+ 	avc_bridgeco_fill_unit_addr(addr, dir, AVC_BRIDGECO_PLUG_UNIT_ISOC, 0);
+-	err = avc_bridgeco_get_plug_ch_pos(bebob->unit, addr, buf, 256);
++	len = 256;
++	err = avc_bridgeco_get_plug_ch_pos(bebob->unit, addr, buf, &len);
+ 	if (err < 0) {
+ 		dev_err(&bebob->unit->device,
+ 			"fail to get channel position for isoc %s plug 0: %d\n",
+@@ -311,6 +312,12 @@ static int map_data_channels(struct snd_bebob *bebob, struct amdtp_stream *s)
+ 			goto end;
+ 		}
+ 
++		/* this section should be within the response */
++		if (pos >= len || pos + 1 + buf[pos] * 2 > len) {
++			err = -EIO;
++			goto end;
++		}
++
+ 		/* the number of channels in this section */
+ 		channels = buf[pos++];
+ 
+
 -- 
-Maoyi Xie <maoyixie.tju@gmail.com>
+2.34.1
 
