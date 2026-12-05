@@ -1,61 +1,125 @@
 From: Fil Dunsky <filipp.dunsky@gmail.com>
-Date: Sat, 05 Dec 2026 17:04:45 +0300
-Subject: [PATCH net-next v9 3/3] MAINTAINERS: Add CS7542 network engine
+Subject: [PATCH net-next v6 0/3] Add Cortina Systems CS7542 MDIO controller
  support
+Date: Sat, 05 Dec 2026 17:36:59 +0300
+Message-Id: <20261205-b4-cs7542-mdio-v6-0-228e312ff14b@gmail.com>
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261205-b4-cs7542-ethernet-v9-3-8fbf7e3314a5@gmail.com>
-References: <20261205-b4-cs7542-ethernet-v9-0-8fbf7e3314a5@gmail.com>
-In-Reply-To: <20261205-b4-cs7542-ethernet-v9-0-8fbf7e3314a5@gmail.com>
-To: Andrew Lunn <andrew+netdev@lunn.ch>, 
- "David S. Miller" <davem@davemloft.net>, Eric Dumazet <edumazet@kernel.org>, 
- Jakub Kicinski <kuba@kernel.org>, Paolo Abeni <pabeni@redhat.com>, 
- Rob Herring <robh@kernel.org>, Krzysztof Kozlowski <krzk+dt@kernel.org>, 
- Conor Dooley <conor+dt@kernel.org>, Linus Walleij <linusw@kernel.org>
-Cc: Philipp Zabel <p.zabel@pengutronix.de>, 
- Hans Ulli Kroll <ulli.kroll@googlemail.com>, 
- Russell King <linux@armlinux.org.uk>, devicetree@vger.kernel.org, 
- linux-arm-kernel@lists.infradead.org, Willem de Bruijn <willemb@google.com>, 
- netdev@vger.kernel.org, linux-kernel@vger.kernel.org
+X-B4-Tracking: v=1; b=H4sIAAAAAAAC/33PwU7DMAwG4FeZciYoceyk3Yn3QByaxN2CaIuaU
+ g1NfXfScmCsgqNlf7/tq8g8Js7ieLiKkeeU09CXwj4cRDg3/YlliqUWoMBqDUZ6lCE7QpBdTIP
+ kgMiOHFeAoqD3kdt02QKfRc+T7PkyiZfvTv7wrxymNW+dPac8DePntnvWm/hrzaylkhZsVI1i4
+ zE+nbomvT2GodvCZ/ifQ+FGoSWujK7I3HNzy+2Om5WTM3WjWgNA9xxvudtxLLyc7dqgArq44/T
+ DQeGOU+Gh9rUn7Vuqfv2+LMsX9cLOX8QBAAA=
+X-Change-ID: 20261123-b4-cs7542-mdio-ec44e757e824
+To: "David S. Miller" <davem@davemloft.net>, 
+ Eric Dumazet <edumazet@kernel.org>, Jakub Kicinski <kuba@kernel.org>, 
+ Paolo Abeni <pabeni@redhat.com>, Rob Herring <robh@kernel.org>, 
+ Krzysztof Kozlowski <krzk+dt@kernel.org>, 
+ Conor Dooley <conor+dt@kernel.org>, Andrew Lunn <andrew@lunn.ch>, 
+ Heiner Kallweit <hkallweit1@gmail.com>, 
+ Russell King <linux@armlinux.org.uk>, Andrew Lunn <andrew+netdev@lunn.ch>
+Cc: Willem de Bruijn <willemb@google.com>, netdev@vger.kernel.org, 
+ devicetree@vger.kernel.org, linux-kernel@vger.kernel.org, 
+ Sashiko <sashiko-bot@kernel.org>
 X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1796479482; l=837;
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1796481420; l=4509;
  i=filipp.dunsky@gmail.com; s=20260930; h=from:subject:message-id;
- bh=1KzdVs1Yll9MRoVg6D16qVSbPengZL8v7TXQaaXdssw=;
- b=5lz58/4cak/HyarYi2ST1+iQrwYZpEzrlE/++0dxE/E9gyvFhvIMcgoe12rhzPb/Pee+7tXHR
- IMtukokERrsC7aFQfWkMT/8jnXPED+eUZCq0zzOmDWyNemLdRkIP0ta
+ bh=E6kCLnU9lVZNZqKS8cfE0qprFfGcXDq0l15oi2+hlrc=;
+ b=FgnkJ8WLATMS5S8Pi/5cLFuE3GTHHpwnysvULaq9bruujVsgGAPKOiDmIPLWq/0jcqBc4ykWc
+ Va7L4ykbAjMCr5u8knLoj3NZp8Rt4AmWTvpkEAJo4fy06K/blhgOwjw
 X-Developer-Key: i=filipp.dunsky@gmail.com; a=ed25519;
  pk=JAYP8e2rJ54DHOmhNtXud8rl1igAaAXoOHxtJmVXI1g=
 X-Endpoint-Received: by B4 Relay for filipp.dunsky@gmail.com/20260930 with auth_id=1085
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-Cover the Ethernet binding and network engine datapath. The shared
-global reset provider is maintained separately under global control.
+Add the CS7542 Clause 22 MDIO controller with bounded, sleepable polling.
+The driver is independent of the pending platform series and COMPILE_TEST.
+It retains the firmware MDC prescaler while enabling software-initiated
+transactions.
 
-Signed-off-by: Fil Dunsky <filipp.dunsky@gmail.com>
+Since v4, the driver acquires and enables the APB input required by the binding
+before the first register access. The managed clock remains enabled until
+the managed MDIO bus is unregistered. Clock lookup or enable failures,
+including probe deferral, return before touching registers. No clock-rate
+or MDC-divisor programming is added.
+
+The APB source was established previously on Almond+ by changing APB from
+150 to 100 MHz while AXI stayed at 150 MHz and comparing MDIO transaction
+timing. The binding describes that source. This version excludes the generic
+clock-frequency property because the driver retains the firmware divisor.
+The exact prescaler encoding remains unestablished.
+
+Validation for v4:
+- The actual probe passes 10 allocation, map, clock, registration and
+  cleanup-order cases with GCC/Clang ASan/UBSan. The pre-fix probe reproduces
+  an MMIO access without an enabled clock under the same helpers.
+- Native ARM driver=y object and exact Linux 6.18 driver=m module compile
+  with W=1 and KCFLAGS=-Werror; existing configurations are unchanged.
+- A read-only consumer probe on the running Almond+ obtained and enabled
+  cs7542-apb at 150 MHz. MDIO CFG stayed 00200001; all references were dropped,
+  the same OpenWrt boot continued and its watchdog/settings were preserved.
+  This exercises the consumer/provider path, not a full live bus reprobe.
+
+Earlier v2/v3 full independent builds, binding checks and RAM PHY read/write
+results remain recorded. The transaction logic and firmware prescaler are
+unchanged here; the old hardware matrix was not repeated.
+
+Changes in v6:
+- Give the scheduler a 6 to 20 us delay window between MDIO polls.
+  Keep the initial register read and the 10 ms timeout.
+- Verify immediate completion, normal completion and timeout using the
+  Linux polling macros. Build the ARM driver built-in and for OpenWrt
+  as a module.
+- Link to the report: https://lore.kernel.org/all/sashiko-outbox-251027@kernel.org/
+- Reject clock-frequency in the binding while keeping firmware-set MDC.
+  Validate the Almond+ DTB and reject one with clock-frequency added.
+- Link to the binding review: https://lore.kernel.org/all/179644615714.3146.7992850630581806957@kernel.org/
+- Link to v5: https://patch.msgid.link/20261204-b4-cs7542-mdio-v5-0-c9b9b51bf58d@gmail.com
+
+Changes in v5:
+- Rebase onto current net-next after the HiSilicon FEMAC MDIO driver
+  was removed (Willem de Bruijn).
+- Pick up Rob Herring's Reviewed-by on the unchanged binding.
+- Link to v4: https://patch.msgid.link/20261127-b4-cs7542-mdio-v4-0-0e37fc0c47d5@gmail.com
+
+Changes in v4:
+- Enable the required APB input before accessing MDIO registers and keep it
+  enabled through bus teardown.
+- Clarify MANUAL transaction selection and preservation of the firmware
+  MDC prescaler.
+- Link to v3: https://lore.kernel.org/all/20261126-b4-cs7542-mdio-v3-0-35739a0f3225@gmail.com/
+
+Changes in v3:
+- Use sleepable polling in the MDIO bus callbacks.
+- Describe the experimentally established APB input and allow the inherited
+  optional clock-frequency property.
+- Remove the unused private mii_bus pointer.
+- Link to v2: https://lore.kernel.org/all/20261123-b4-cs7542-mdio-v2-0-30465e831853@gmail.com/
+
+Changes in v2:
+- Drop pending-frame state after Andrew Lunn's review.
+- Sort Kconfig/Makefile entries and retain Andrew's Reviewed-by on the
+  MAINTAINERS patch only.
+- Link to v1: https://lore.kernel.org/all/20261123-b4-cs7542-mdio-v1-0-626d0a0e3b4d@gmail.com/
+
 ---
- MAINTAINERS | 7 +++++++
- 1 file changed, 7 insertions(+)
+Fil Dunsky (3):
+      dt-bindings: net: Add Cortina CS7542 MDIO controller
+      net: mdio: Add Cortina CS7542 bus controller
+      MAINTAINERS: Add Cortina CS7542 MDIO controller entry
 
-diff --git a/MAINTAINERS b/MAINTAINERS
-index 27bfe399c..7268b0796 100644
---- a/MAINTAINERS
-+++ b/MAINTAINERS
-@@ -7213,6 +7213,13 @@ M:	Jaya Kumar <jayakumar.alsa@gmail.com>
- S:	Maintained
- F:	sound/pci/cs5535audio/
- 
-+CS7542 CORTINA NETWORK ENGINE
-+M:	Fil Dunsky <filipp.dunsky@gmail.com>
-+L:	netdev@vger.kernel.org
-+S:	Maintained
-+F:	Documentation/devicetree/bindings/net/cortina,cs7542-ethernet.yaml
-+F:	drivers/net/ethernet/cortina/cs752x_*
-+
- CTU CAN FD DRIVER
- M:	Pavel Pisa <pisa@cmp.felk.cvut.cz>
- M:	Ondrej Ille <ondrej.ille@gmail.com>
+ .../bindings/net/cortina,cs7542-mdio.yaml          |  55 +++++++++
+ MAINTAINERS                                        |   7 ++
+ drivers/net/mdio/Kconfig                           |  12 ++
+ drivers/net/mdio/Makefile                          |   1 +
+ drivers/net/mdio/mdio-cs75xx.c                     | 128 +++++++++++++++++++++
+ 5 files changed, 203 insertions(+)
+---
+base-commit: aea6deaf6b3c8a204242a4ca1fdb26e8e74de5fc
+change-id: 20261123-b4-cs7542-mdio-ec44e757e824
 
--- 
-2.53.0
+Best regards,
+--  
+Fil Dunsky <filipp.dunsky@gmail.com>
 
