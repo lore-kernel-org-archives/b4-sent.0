@@ -1,457 +1,126 @@
-From: Kalash Nainwal <kalash@nexthop.ai>
-Date: Fri, 04 Dec 2026 22:06:15 -0700
-Subject: [PATCH net-next v4 2/2] selftests: net: add tcp_bound_dev_listener
- test
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261204-tcp-l3mdev-exempt-ports-v4-2-b2d4465a937c@nexthop.ai>
-References: <20261204-tcp-l3mdev-exempt-ports-v4-0-b2d4465a937c@nexthop.ai>
-In-Reply-To: <20261204-tcp-l3mdev-exempt-ports-v4-0-b2d4465a937c@nexthop.ai>
-To: "David S. Miller" <davem@davemloft.net>, 
- Eric Dumazet <edumazet@kernel.org>, Jakub Kicinski <kuba@kernel.org>, 
- Paolo Abeni <pabeni@redhat.com>, Willem de Bruijn <willemb@google.com>, 
- Simon Horman <horms@kernel.org>, Jonathan Corbet <corbet@lwn.net>, 
- Shuah Khan <skhan@linuxfoundation.org>, 
- Randy Dunlap <rdunlap@infradead.org>, David Ahern <dsahern@kernel.org>, 
- Ido Schimmel <idosch@nvidia.com>, Neal Cardwell <ncardwell@google.com>, 
- Kuniyuki Iwashima <kuniyu@google.com>
-Cc: Shuah Khan <shuah@kernel.org>, netdev@vger.kernel.org, 
- linux-doc@vger.kernel.org, linux-kernel@vger.kernel.org, 
- linux-kselftest@vger.kernel.org, Kalash Nainwal <kalash@nexthop.ai>
+Message-Id: <20261205-ipv6-srh-vrf2-v1-1-422e7756101c@certik.com>
+X-B4-Tracking: v=1; b=H4sIAC+tE2sC/yWMQQ7CIBBFr9LM2kkoKkavYroAOpUxBhoGiUnTu
+ wu6fC//vw2EMpPAbdggU2XhFBuMhwF8sPFByHNj0EqbUasz8loNSg5Y86LRKHOxXvnj1ZygfdZ
+ MC39+vTtEKjD9pbzdk3zppT5zVghdttGHroTiXFJ6Yfew71+Imz/8lgAAAA==
+X-Change-ID: 20261205-ipv6-srh-vrf2-6067ac0c3964
+From: Dickson Wu <dickson.wu@certik.com>
+Date: Sat, 05 Dec 2026 02:39:41 +0000
+Subject: [PATCH net] ipv6: avoid recursive routing header processing for
+ VRF-local routes
+To: netdev@vger.kernel.org
+Cc: dsahern@kernel.org, idosch@nvidia.com, davem@davemloft.net, 
+ edumazet@kernel.org, kuba@kernel.org, pabeni@redhat.com, willemb@google.com, 
+ horms@kernel.org, david.lebrun@uclouvain.be, alex.aring@gmail.com, 
+ andrea.mayer@uniroma2.it
 X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=openpgp-sha256; l=12333; i=kalash@nexthop.ai;
- h=from:subject:message-id; bh=MubHrGFUHy/Tz7NhTzFIR12KY0zETC0HMS813V289v0=;
- b=owEB7QES/pANAwAKAdTKslu1X9B2AcsmYgBrE5vGET6RooLtsVcApAuXfL/bXl1MEqZ5TazjJ
- xyVJX31sTiJAbMEAAEKAB0WIQSWKdfHnHcAucb08LDUyrJbtV/QdgUCaxObxgAKCRDUyrJbtV/Q
- dttADACiQazxcak4i8pMiP+bOujnW0eadSDb38mJvf8i/85hi9bTBnX19uhDGC0oeK0DDF1Q86p
- u0HLn0QECtkOGyA7/HBcgeNc42wuKFGFBVDqOY2R0u30keOIw4xnXJ8oS/KRgj0fjGKes4ET0Sz
- id6pBHL2QwabvTXQAYxieIcJwj+FELolyAPfGdLIsZF1GRi6ue4oU1IJ/8xrayRt4gaFvjSEIvG
- t9WbAFmG1hUkvFrNtuBZUTjBoaGDxspPR9rMbH5Qhtze8bVEkDg3oKKNLBmmf1akMQo/xKxAOIM
- yyjqKQa1hX5viq2t0c+ZcJyUx7m9NZyzmwkYBxapd39HLLnnf6JhiTAV4n4JPbK7DcroKqjKKDD
- qgQCGltM7MK6sybdswqAVJ+nJVnGWiThvkbA/YVWVuntEJfphlZtqTFDuauhe9qQiYckymVj02K
- +EwItpBCJiXwGz7AA4fWsSRGNWdXwzhC3w/dnr1mQ8t/uOPGe4JfXmmfYgfAvtEj0VKe4=
-X-Developer-Key: i=kalash@nexthop.ai; a=openpgp;
- fpr=9629D7C79C7700B9C6F4F0B0D4CAB25BB55FD076
-X-Endpoint-Received: by B4 Relay for kalash@nexthop.ai/default with auth_id=1588
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1796451631; l=4337;
+ i=dickson.wu@certik.com; s=dickson-b4; h=from:subject:message-id;
+ bh=hXo5W+sLPAm2Rx74bJgxe+PB55FM03BZFvhj4vhPDyY=;
+ b=ws0UQY9/57/CSxfX2rjNNjMWKtLfinwDo7fbiwsmtIAiHg585CW5dnfFilKMLhwhrSt8SfF7H
+ p8h1f+ag8ErDkcLy0V2trAas7u29ukJlmArRg3N4DjtFLGQJIHCQpXe
+X-Developer-Key: i=dickson.wu@certik.com; a=ed25519;
+ pk=fxH7FS4FdojeJSGLJzgKdfO51Rvr4EW30yinj2mc1vg=
+X-Endpoint-Received: by B4 Relay for dickson.wu@certik.com/dickson-b4 with auth_id=1647
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-Check that a TCP listener bound to a device takes the connections that
-arrive on it when an unbound listener shares the port with
-SO_REUSEPORT, in both listener creation orders, for IPv4 and IPv6:
+When an SRH segment names a local address on a VRF slave,
+ip6_rt_get_dev_rcu() uses the VRF master as the route device while
+ip6_rt_init_dst() sets its input handler to ip6_input().
+ipv6_srh_rcv() recognizes local delivery only from IFF_LOOPBACK, so it
+calls dst_input(), which re-enters the routing header receiver for each
+remaining segment. ipv6_rpl_srh_rcv() has the same path.
 
-- in a VRF (tcp_l3mdev_accept=1), a listener bound to the VRF or to the
-  VRF slave device wins, and an unbound listener alone still accepts;
-- in the default VRF, a listener bound to the ingress device wins, and
-  one bound to the VRF never does;
-- in a VRF, a listener bound to the VRF with SO_BINDTODEVICE only after
-  listen() also wins.
+On systems allowing unprivileged user namespaces, an unprivileged user
+can create this setup and send a 127-segment SRH, overflowing the
+kernel stack and panicking the host. An SRv6-enabled VRF slave can
+receive the packet from a peer as well.
 
-Add a --bind-after-listen option to nettest for the last case.
+Take the existing iterative path when the route's input handler is
+ip6_input(), while retaining the loopback test. Local addresses outside
+a VRF already take this path, because ip6_rt_get_dev_rcu() gives their
+routes the loopback device; VRF-local routes get the VRF master instead
+and miss it. This applies the existing hop-limit check to VRF-local
+segments in both receivers. Before decrementing Hop Limit, invalidate a
+CHECKSUM_COMPLETE receive checksum so the transport layer recomputes it
+from the changed packet.
 
-Signed-off-by: Kalash Nainwal <kalash@nexthop.ai>
+A reproducer is available on request.
+
+Fixes: 1ababeba4a21 ("ipv6: implement dataplane support for rthdr type 4 (Segment Routing Header)")
+Fixes: 8610c7c6e3bd ("net: ipv6: add support for rpl sr exthdr")
+Signed-off-by: Dickson Wu <dickson.wu@certik.com>
 ---
- tools/testing/selftests/net/Makefile               |   1 +
- tools/testing/selftests/net/nettest.c              |  17 +-
- .../selftests/net/tcp_bound_dev_listener.sh        | 308 +++++++++++++++++++++
- 3 files changed, 324 insertions(+), 2 deletions(-)
+Tested on net e9d78fc6741a in KVM, as an unprivileged user in a user
+namespace:
+- 127-segment SRH to a local address on a VRF slave, sent locally and
+  over veth, and a 127-segment RPL type 3 packet: the base kernel hits
+  the IRQ stack guard page and panics, the patched kernel survives.
+- one-segment SRH and RPL type 3 packets with CHECKSUM_COMPLETE (tc ct
+  action): UDP receives them with no checksum errors.
+- tools/testing/selftests/net/srv6_*.sh: same results before and after
+  (11 pass, srv6_encap_lookup_l3vpn_test.sh skips; the rpfilter match
+  was not available in the guest).
+- W=1 build, checkpatch --strict clean.
+A two-segment RPL packet shows UDP checksum errors with and without
+this patch; I haven't looked into that one.
 
-diff --git a/tools/testing/selftests/net/Makefile b/tools/testing/selftests/net/Makefile
-index 4409ecaf0b5f..8116fb9024f3 100644
---- a/tools/testing/selftests/net/Makefile
-+++ b/tools/testing/selftests/net/Makefile
-@@ -109,6 +109,7 @@ TEST_PROGS := \
- 	srv6_hl2encap_red_l2vpn_test.sh \
- 	srv6_iptunnel_cache.sh \
- 	stress_reuseport_listen.sh \
-+	tcp_bound_dev_listener.sh \
- 	tcp_ecmp_failover.sh \
- 	tcp_fastopen_backup_key.sh \
- 	test_bridge_backup_port.sh \
-diff --git a/tools/testing/selftests/net/nettest.c b/tools/testing/selftests/net/nettest.c
-index 1f5227f3d64d..a3145d067999 100644
---- a/tools/testing/selftests/net/nettest.c
-+++ b/tools/testing/selftests/net/nettest.c
-@@ -78,7 +78,8 @@ struct sock_args {
- 		     has_expected_raddr:1,
- 		     bind_test_only:1,
- 		     client_dontroute:1,
--		     server_dontroute:1;
-+		     server_dontroute:1,
-+		     bind_after_listen:1;
- 
- 	unsigned short port;
- 
-@@ -1507,7 +1508,8 @@ static int lsock_init(struct sock_args *args)
- 	if (args->server_dontroute && set_dontroute(sd) != 0)
- 		goto err;
- 
--	if (args->dev && bind_to_device(sd, args->dev) != 0)
-+	if (args->dev && !args->bind_after_listen &&
-+	    bind_to_device(sd, args->dev) != 0)
- 		goto err;
- 	else if (args->use_setsockopt &&
- 		 set_unicast_if(sd, args->ifindex, args->version))
-@@ -1527,6 +1529,10 @@ static int lsock_init(struct sock_args *args)
- 		goto err;
+This conflicts with net-next 47f89dfc930b ("seg6: update skb checksum
+when ipv6_srh_rcv() decrements the Hop Limit"). The resolution is to
+keep its update_csum_diff4() in ipv6_srh_rcv() and drop the
+CHECKSUM_NONE lines there; the RPL hunk is unaffected.
+
+This was found and the fix prepared with AI coding tools (OpenAI Codex
+agents, with review by Claude). I went over the analysis and the patch
+before signing off.
+
+ net/ipv6/exthdrs.c | 10 ++++++++--
+ 1 file changed, 8 insertions(+), 2 deletions(-)
+
+diff --git a/net/ipv6/exthdrs.c b/net/ipv6/exthdrs.c
+index ccc549de3c8a..2e0d247366d2 100644
+--- a/net/ipv6/exthdrs.c
++++ b/net/ipv6/exthdrs.c
+@@ -459,7 +459,8 @@ static int ipv6_srh_rcv(struct sk_buff *skb, struct inet6_dev *idev)
+ 		return -1;
  	}
  
-+	if (args->dev && args->bind_after_listen &&
-+	    bind_to_device(sd, args->dev) != 0)
-+		goto err;
-+
- 	flags = fcntl(sd, F_GETFL);
- 	if ((flags < 0) || (fcntl(sd, F_SETFL, flags|O_NONBLOCK) < 0)) {
- 		log_err_errno("Failed to set non-blocking option");
-@@ -1936,12 +1942,14 @@ static int ipc_parent(int cpid, int fd, struct sock_args *args)
- #define OPT_NO_BIND_KEY_IFINDEX 1002
- #define OPT_CLIENT_DONTROUTE 1003
- #define OPT_SERVER_DONTROUTE 1004
-+#define OPT_BIND_AFTER_LISTEN 1005
+-	if (skb_dst_dev(skb)->flags & IFF_LOOPBACK) {
++	if ((skb_dst_dev(skb)->flags & IFF_LOOPBACK) ||
++	    skb_dst(skb)->input == ip6_input) {
+ 		if (ipv6_hdr(skb)->hop_limit <= 1) {
+ 			__IP6_INC_STATS(net, idev, IPSTATS_MIB_INHDRERRORS);
+ 			icmpv6_send(skb, ICMPV6_TIME_EXCEED,
+@@ -467,6 +468,8 @@ static int ipv6_srh_rcv(struct sk_buff *skb, struct inet6_dev *idev)
+ 			kfree_skb_reason(skb, SKB_DROP_REASON_IP_TTL_EXCEEDED);
+ 			return -1;
+ 		}
++		if (skb->ip_summed == CHECKSUM_COMPLETE)
++			skb->ip_summed = CHECKSUM_NONE;
+ 		ipv6_hdr(skb)->hop_limit--;
  
- static struct option long_opts[] = {
- 	{"force-bind-key-ifindex", 0, 0, OPT_FORCE_BIND_KEY_IFINDEX},
- 	{"no-bind-key-ifindex", 0, 0, OPT_NO_BIND_KEY_IFINDEX},
- 	{"client-dontroute", 0, 0, OPT_CLIENT_DONTROUTE},
- 	{"server-dontroute", 0, 0, OPT_SERVER_DONTROUTE},
-+	{"bind-after-listen", 0, 0, OPT_BIND_AFTER_LISTEN},
- 	{0, 0, 0, 0}
- };
+ 		skb_pull(skb, skb_transport_offset(skb));
+@@ -618,7 +621,8 @@ static int ipv6_rpl_srh_rcv(struct sk_buff *skb, struct inet6_dev *idev)
+ 		return -1;
+ 	}
  
-@@ -1993,6 +2001,8 @@ static void print_usage(char *prog)
- 	"    --server-dontroute: don't use gateways for server socket: send\n"
- 	"                        packets only if destination is on link (see\n"
- 	"                        SO_DONTROUTE in socket(7))\n"
-+	"    --bind-after-listen: bind the server socket to the -I device\n"
-+	"                         after listen() instead of before bind()\n"
- 	"\n"
- 	"    -g grp        multicast group (e.g., 239.1.1.1)\n"
- 	"    -i            interactive mode (default is echo and terminate)\n"
-@@ -2121,6 +2131,9 @@ int main(int argc, char *argv[])
- 		case OPT_SERVER_DONTROUTE:
- 			args.server_dontroute = 1;
- 			break;
-+		case OPT_BIND_AFTER_LISTEN:
-+			args.bind_after_listen = 1;
-+			break;
- 		case 'X':
- 			args.client_pw = optarg;
- 			break;
-diff --git a/tools/testing/selftests/net/tcp_bound_dev_listener.sh b/tools/testing/selftests/net/tcp_bound_dev_listener.sh
-new file mode 100755
-index 000000000000..3d155109e3a9
---- /dev/null
-+++ b/tools/testing/selftests/net/tcp_bound_dev_listener.sh
-@@ -0,0 +1,308 @@
-+#!/bin/bash
-+# SPDX-License-Identifier: GPL-2.0
-+#
-+# Test that a TCP listener bound to a device takes the connections that
-+# arrive on that device, also when an unbound listener uses SO_REUSEPORT
-+# on the same port, whichever of the two was created first, and also when
-+# the listener is bound to the device only after listen().
-+#
-+# Connections that arrive in a VRF (with tcp_l3mdev_accept=1) must go to
-+# a listener bound to the VRF or to the VRF slave device. Connections in
-+# the default VRF must go to a listener bound to the ingress device, and
-+# never to one bound to the VRF.
-+#
-+#  ns_c (client in VRF)       ns_s (server)       ns_d (client, default VRF)
-+#      veth0 ------------- veth_vrf [vrf red]
-+#                             veth_def ----------------- veth0
-+
-+# ns_s, ns_c and ns_d are assigned by setup_ns, and the test functions
-+# are called through ALL_TESTS.
-+# shellcheck disable=SC2154,SC2329
-+
-+source lib.sh
-+
-+PORT=12345
-+VRF=red
-+VRF_TABLE=1000
-+
-+VRF_SRV4=172.16.1.1
-+VRF_CLI4=172.16.1.2
-+DEF_SRV4=172.16.2.1
-+DEF_CLI4=172.16.2.2
-+VRF_SRV6=2001:db8:1::1
-+VRF_CLI6=2001:db8:1::2
-+DEF_SRV6=2001:db8:2::1
-+DEF_CLI6=2001:db8:2::2
-+
-+# Servers that must not get a connection are stopped by the test, so this
-+# only needs to be longer than any wait before the client connects.
-+SRV_TIMEOUT=20
-+
-+ALL_TESTS="
-+	vrf_unbound_only
-+	vrf_bound_listener
-+	vrf_slave_bound_listener
-+	default_dev_bound_listener
-+	default_vrf_bound_listener
-+	vrf_bound_after_listen
-+"
-+
-+cleanup()
-+{
-+	cleanup_all_ns
-+}
-+
-+setup_fail()
-+{
-+	echo "FAIL: setup"
-+	exit "$ksft_fail"
-+}
-+
-+setup()
-+{
-+	setup_ns ns_s ns_c ns_d || exit "$ksft_skip"
-+
-+	if ! ip -n "$ns_s" link add "$VRF" type vrf table "$VRF_TABLE"; then
-+		echo "SKIP: VRF not supported"
-+		exit "$ksft_skip"
-+	fi
-+
-+	ip -n "$ns_s" -batch - <<-EOF || setup_fail
-+		link set $VRF up
-+		link add veth_vrf type veth peer name veth0 netns $ns_c
-+		link set veth_vrf master $VRF
-+		link set veth_vrf up
-+		addr add $VRF_SRV4/24 dev veth_vrf
-+		addr add $VRF_SRV6/64 dev veth_vrf nodad
-+		link add veth_def type veth peer name veth0 netns $ns_d
-+		link set veth_def up
-+		addr add $DEF_SRV4/24 dev veth_def
-+		addr add $DEF_SRV6/64 dev veth_def nodad
-+	EOF
-+
-+	ip -n "$ns_c" -batch - <<-EOF || setup_fail
-+		link set veth0 up
-+		addr add $VRF_CLI4/24 dev veth0
-+		addr add $VRF_CLI6/64 dev veth0 nodad
-+	EOF
-+
-+	ip -n "$ns_d" -batch - <<-EOF || setup_fail
-+		link set veth0 up
-+		addr add $DEF_CLI4/24 dev veth0
-+		addr add $DEF_CLI6/64 dev veth0 nodad
-+	EOF
-+
-+	ip netns exec "$ns_s" sysctl -wq net.ipv4.tcp_l3mdev_accept=1 ||
-+		setup_fail
-+}
-+
-+# Start a server in the background. nettest sets SO_REUSEPORT on its
-+# listeners, so an unbound and a device-bound listener can share the port.
-+# $1: IP version, $2: device to bind to, or "unbound", $3...: more
-+# nettest options
-+start_server()
-+{
-+	local args=()
-+
-+	[ "$1" = 6 ] && args+=(-6)
-+	[ "$2" != unbound ] && args+=(-I "$2")
-+	args+=("${@:3}")
-+	ip netns exec "$ns_s" nettest "${args[@]}" -s -p "$PORT" \
-+		-t "$SRV_TIMEOUT" -q &
-+}
-+
-+# Stop a server, ignoring its exit code.
-+stop_server()
-+{
-+	kill "$1" 2>/dev/null
-+	wait "$1" 2>/dev/null
-+}
-+
-+# Stop a server that must not have received a connection. It must still
-+# be running: had it accepted the connection or timed out, it would have
-+# exited.
-+# $1: pid, $2: name for the error message
-+stop_idle_server()
-+{
-+	kill -0 "$1" 2>/dev/null
-+	check_err $? "$2 exited, expected it to still be waiting"
-+	stop_server "$1"
-+}
-+
-+# $1: client netns, $2: IP version, $3: server address
-+connect()
-+{
-+	local args=()
-+
-+	[ "$2" = 6 ] && args+=(-6)
-+	ip netns exec "$1" nettest "${args[@]}" -r "$3" -p "$PORT" -t 2 -q
-+}
-+
-+listeners_are()
-+{
-+	local n
-+
-+	n=$(ip netns exec "$ns_s" ss -Hltn "sport = :$PORT" | wc -l)
-+	[ "$n" -eq "$1" ]
-+}
-+
-+# $1: number of listeners to wait for on $PORT
-+wait_listeners()
-+{
-+	slowwait 2 listeners_are "$1"
-+}
-+
-+listener_bound_to()
-+{
-+	ip netns exec "$ns_s" ss -Hltn "sport = :$PORT" | grep -q "%$1:"
-+}
-+
-+# $1: "vrf" or "def", $2: IP version
-+server_addr()
-+{
-+	case "$1$2" in
-+	vrf4) echo "$VRF_SRV4" ;;
-+	vrf6) echo "$VRF_SRV6" ;;
-+	def4) echo "$DEF_SRV4" ;;
-+	def6) echo "$DEF_SRV6" ;;
-+	esac
-+}
-+
-+vrf_unbound_only()
-+{
-+	local ver pid
-+
-+	for ver in 4 6; do
-+		RET=0
-+		start_server "$ver" unbound
-+		pid=$!
-+		if wait_listeners 1; then
-+			connect "$ns_c" "$ver" "$(server_addr vrf "$ver")"
-+			check_err $? "VRF connection failed"
-+			wait "$pid"
-+			check_err $? "unbound listener did not get the conn"
-+		else
-+			check_err 1 "listener did not start"
-+			stop_server "$pid"
-+		fi
-+		log_test "IPv$ver: VRF conn, unbound only, unbound wins"
-+	done
-+}
-+
-+# An unbound listener and a listener bound to a device on the port, in
-+# both creation orders. One connection is made, and exactly the expected
-+# listener must get it.
-+# $1: client netns, $2: "vrf" or "def" (server address to connect to),
-+# $3: device to bind the second listener to, $4: expected winner, $3 or
-+# "unbound"
-+two_listeners()
-+{
-+	local cli=$1 net=$2 dev=$3 winner=$4
-+	local ver order first second pid_first pid_second
-+	local pid_win pid_lose loser label="VRF conn"
-+
-+	[ "$net" = def ] && label="default conn"
-+	for ver in 4 6; do
-+		for order in "unbound $dev" "$dev unbound"; do
-+			read -r first second <<< "$order"
-+			RET=0
-+
-+			pid_second=
-+			start_server "$ver" "$first"
-+			pid_first=$!
-+			if wait_listeners 1; then
-+				start_server "$ver" "$second"
-+				pid_second=$!
-+			fi
-+			if [ -z "$pid_second" ] || ! wait_listeners 2; then
-+				check_err 1 "listeners did not start"
-+				stop_server "$pid_first"
-+				[ -n "$pid_second" ] &&
-+					stop_server "$pid_second"
-+				log_test "IPv$ver: $label, $first first"
-+				continue
-+			fi
-+
-+			if [ "$first" = "$winner" ]; then
-+				pid_win=$pid_first
-+				pid_lose=$pid_second
-+				loser=$second
-+			else
-+				pid_win=$pid_second
-+				pid_lose=$pid_first
-+				loser=$first
-+			fi
-+
-+			connect "$cli" "$ver" "$(server_addr "$net" "$ver")"
-+			check_err $? "connection failed"
-+			wait "$pid_win"
-+			check_err $? "$winner listener did not get the conn"
-+			stop_idle_server "$pid_lose" "$loser listener"
-+
-+			log_test "IPv$ver: $label, $first first, $winner wins"
-+		done
-+	done
-+}
-+
-+vrf_bound_listener()
-+{
-+	two_listeners "$ns_c" vrf "$VRF" "$VRF"
-+}
-+
-+vrf_slave_bound_listener()
-+{
-+	two_listeners "$ns_c" vrf veth_vrf veth_vrf
-+}
-+
-+default_dev_bound_listener()
-+{
-+	two_listeners "$ns_d" def veth_def veth_def
-+}
-+
-+default_vrf_bound_listener()
-+{
-+	two_listeners "$ns_d" def "$VRF" unbound
-+}
-+
-+# A listener that is bound to the VRF only after listen() must be preferred
-+# too. It is started first, and bound before the unbound listener starts,
-+# so that the two are not in the same reuseport group.
-+vrf_bound_after_listen()
-+{
-+	local ver pid_bound pid_unbound
-+
-+	for ver in 4 6; do
-+		RET=0
-+
-+		pid_unbound=
-+		start_server "$ver" "$VRF" --bind-after-listen
-+		pid_bound=$!
-+		if slowwait 2 listener_bound_to "$VRF"; then
-+			start_server "$ver" unbound
-+			pid_unbound=$!
-+		fi
-+		if [ -z "$pid_unbound" ] || ! wait_listeners 2; then
-+			check_err 1 "listeners did not start"
-+			stop_server "$pid_bound"
-+			[ -n "$pid_unbound" ] && stop_server "$pid_unbound"
-+			log_test "IPv$ver: VRF conn, $VRF bound after listen"
-+			continue
-+		fi
-+
-+		connect "$ns_c" "$ver" "$(server_addr vrf "$ver")"
-+		check_err $? "connection failed"
-+		wait "$pid_bound"
-+		check_err $? "$VRF listener did not get the conn"
-+		stop_idle_server "$pid_unbound" "unbound listener"
-+
-+		log_test "IPv$ver: VRF conn, $VRF bound after listen, $VRF wins"
-+	done
-+}
-+
-+trap cleanup EXIT
-+
-+check_gen_prog nettest
-+setup
-+tests_run
-+
-+exit "$EXIT_STATUS"
-
+-	if (skb_dst_dev(skb)->flags & IFF_LOOPBACK) {
++	if ((skb_dst_dev(skb)->flags & IFF_LOOPBACK) ||
++	    skb_dst(skb)->input == ip6_input) {
+ 		if (ipv6_hdr(skb)->hop_limit <= 1) {
+ 			__IP6_INC_STATS(net, idev, IPSTATS_MIB_INHDRERRORS);
+ 			icmpv6_send(skb, ICMPV6_TIME_EXCEED,
+@@ -626,6 +630,8 @@ static int ipv6_rpl_srh_rcv(struct sk_buff *skb, struct inet6_dev *idev)
+ 			kfree_skb_reason(skb, SKB_DROP_REASON_IP_TTL_EXCEEDED);
+ 			return -1;
+ 		}
++		if (skb->ip_summed == CHECKSUM_COMPLETE)
++			skb->ip_summed = CHECKSUM_NONE;
+ 		ipv6_hdr(skb)->hop_limit--;
+ 
+ 		skb_pull(skb, sizeof(struct ipv6hdr));
 -- 
 2.43.0
 
