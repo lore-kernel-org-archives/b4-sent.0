@@ -1,15 +1,13 @@
 From: Alexandre Marquet <tb@a-marquet.fr>
-Subject: [PATCH v2 0/4] DRM Google Nexus 10 display support
-Date: Sun, 06 Dec 2026 00:44:24 +0100
-Message-Id: <20261206-drm-misc-next-manta-auxbus-v2-0-390b739ce0db@a-marquet.fr>
+Date: Sun, 06 Dec 2026 00:44:25 +0100
+Subject: [PATCH v2 1/4] drm/bridge: analogix_dp: deassert DP_PHY_PD on
+ power-on for exynos
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-X-B4-Tracking: v=1; b=H4sIANihFGsC/32NSw6CMBQAr0K69pl+RNSV9zAs+nmVmlC0H4Ih3
- N2CcetyksnMTCIGh5FcqpkEHF10gy/AdxXRnfR3BGcKE075kVEuwIQeehc1eJwS9NInCTJPKkd
- oVK2oNWdJxYmUwDOgddMWv7Vfjlk9UKe1uBqdi2kI7+0+stX7jZp/o5EBBSEPtRba1oKZqyxCe
- GVMextIuyzLBz4XDIXZAAAA
-X-Change-ID: 20261023-drm-misc-next-manta-auxbus-7b5b0fd9a038
+Message-Id: <20261206-drm-misc-next-manta-auxbus-v2-1-390b739ce0db@a-marquet.fr>
+References: <20261206-drm-misc-next-manta-auxbus-v2-0-390b739ce0db@a-marquet.fr>
+In-Reply-To: <20261206-drm-misc-next-manta-auxbus-v2-0-390b739ce0db@a-marquet.fr>
 To: Andrzej Hajda <andrzej.hajda@intel.com>, 
  Neil Armstrong <neil.armstrong@linaro.org>, Robert Foss <rfoss@kernel.org>, 
  Laurent Pinchart <Laurent.pinchart@ideasonboard.com>, 
@@ -31,93 +29,151 @@ Cc: dri-devel@lists.freedesktop.org, linux-kernel@vger.kernel.org,
  Lukas Timmermann <linux@timmermann.space>, 
  Henrik Grimler <henrik@grimler.se>, Hendrik Noack <hendrik-noack@gmx.de>, 
  Nikita Zhandarovich <n.zhandarovich@fintech.ru>, 
- Alexandre Marquet <tb@a-marquet.fr>, 
- Marek Szyprowski <m.szyprowski@samsung.com>
+ Alexandre Marquet <tb@a-marquet.fr>
 X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1796514285; l=3280;
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1796514285; l=4232;
  i=tb@a-marquet.fr; s=20261023; h=from:subject:message-id;
- bh=+ke+DSmnAtJkPa5efhciC6JxLVWkxsZilovEyOAN6LQ=;
- b=+/I1efluoiQ+ix7AnMlui1bKPDUDhB7jMAMltXdNl2qT/e4KarzV1l8oHdGItnQV3eO9db2Gl
- WTgY17pPgR9AO5APJlIySJmIR9ooNn8SIUtJHPxjDWnaHa2DsrHgIzg
+ bh=bD7m+8/88W0ylJMwSYgBfk9AUDi1B73KFNs1iIkHE/M=;
+ b=poE+k34f9vAPaUhJtP/DacYymZo2j/lS3of223Wfr8t5cLERzLP+ftp/xmixYcYpxAFVNsOsv
+ 5g7uPQAkBBrAulKBPPTFwCzoMOeT1VrrrKhklTF0uylLjtry5dWb9a8
 X-Developer-Key: i=tb@a-marquet.fr; a=ed25519;
  pk=zVRSO6FDK46rqmeA2GuzAhM24eFlUq1QpmXi9/KCFyk=
 X-Endpoint-Received: by B4 Relay for tb@a-marquet.fr/20261023 with auth_id=1334
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-This series proposes to add an entry in panel_edp for the panel used in
-the Google Nexus 10, as well as two modifications in analogix_dp and
-exynos_dp, which allow to effectively enable the use of DP AUX channel
-on the platform.
+On exynos platforms at least, calling
+analogix_dp_set_analog_power_down() to power on (with enable=false)
+AUX_BLOCK or CH[0-3] currently produces no effect, unless the function
+is first called to power on everything (by setting block to POWER_ALL or
+ANALOG_TOTAL). The reason for this is that DP_PHY_PD being asserted
+(which is its default state) renders every other register bit
+ineffective.
+
+This is particularly an issue for DP AUX channel initialization, that
+tends to happen before anything else (e.g., to request EDID), and thus,
+before anything has any chance to request a power on of the whole analog
+section of the chip.
+
+This commit allows analogix_dp_set_analog_power_down() to power on any
+block, by deasserting DP_PHY_PD if needed. Care is also taken to release
+the bandgap power-down bit DP_INC_BG, as appropriate, on power-on.
 
 Signed-off-by: Alexandre Marquet <tb@a-marquet.fr>
 ---
-This is v2 of the series submitted on 2026-10-27 [2], containing only
-the DRM patches (analogix_dp, exynos_dp, panel_edp) that were separated
-from the original display support series [1].
+ drivers/gpu/drm/bridge/analogix/analogix_dp_reg.c | 84 +++++++++++++----------
+ 1 file changed, 46 insertions(+), 38 deletions(-)
 
-Changes in v2:
-- PATCH 1/4: Release DP_INC_BG if needed, and make sure not to change
-  the current behaviour of analogix_dp_set_analog_power_down() when
-  called with ANALOG_TOTAL.
-- PATCH 2/4: Fix typos in commit message, better description of the
-  changes.
-- PATCH 3/4 (new): put the various panel_delay in panel_edp in lexical
-  order
-- PATCH 4/4 (was 3/3 in v1): - Fix typo in the commit message.
-			     - Add and use a new panel_delay
-			       delay_200_500_e97.
-			     - Document the source and reasoning for the
-			       display timings in the commit message
+diff --git a/drivers/gpu/drm/bridge/analogix/analogix_dp_reg.c b/drivers/gpu/drm/bridge/analogix/analogix_dp_reg.c
+index c1344a3f013ab..894be581a3902 100644
+--- a/drivers/gpu/drm/bridge/analogix/analogix_dp_reg.c
++++ b/drivers/gpu/drm/bridge/analogix/analogix_dp_reg.c
+@@ -245,6 +245,47 @@ void analogix_dp_set_pll_power_down(struct analogix_dp_device *dp, bool enable)
+ 	writel(reg, dp->reg_base + pd_addr);
+ }
+ 
++static void analogix_dp_set_aux_ch_power_down(struct analogix_dp_device *dp,
++					      u32 mask,
++					      bool enable)
++{
++	u32 reg;
++	u32 phy_pd_addr = ANALOGIX_DP_PHY_PD;
++
++	if (dp->plat_data && analogix_dp_is_rockchip(dp->plat_data->dev_type))
++		phy_pd_addr = ANALOGIX_DP_PD;
++
++	reg = readl(dp->reg_base + phy_pd_addr);
++	if (enable) {
++		reg |= mask;
++	} else {
++		if (dp->plat_data && (dp->plat_data->dev_type == EXYNOS_DP)) {
++			/* Make sure to release the bandgap power-down bit */
++			if (reg & DP_INC_BG) {
++				reg |= AUX_PD | CH0_PD | CH1_PD | CH2_PD | CH3_PD;
++				writel(reg, dp->reg_base + phy_pd_addr);
++				usleep_range(10, 15);
++				reg &= ~DP_INC_BG;
++				writel(reg, dp->reg_base + phy_pd_addr);
++				usleep_range(10, 15);
++			}
++
++			/* On exynos, register AUX_PD and CH[0-3]_PD have no
++			 * effect if DP_PHY_PD is asserted. So, when powering
++			 * any of them up, we need to deassert DP_PHY_PD first.
++			 */
++			if (reg & DP_PHY_PD) {
++				reg |= AUX_PD | CH0_PD | CH1_PD | CH2_PD | CH3_PD;
++				reg &= ~DP_PHY_PD;
++			}
++		}
++
++		reg &= ~mask;
++	}
++
++	writel(reg, dp->reg_base + phy_pd_addr);
++}
++
+ void analogix_dp_set_analog_power_down(struct analogix_dp_device *dp,
+ 				       enum analog_power_block block,
+ 				       bool enable)
+@@ -263,52 +304,19 @@ void analogix_dp_set_analog_power_down(struct analogix_dp_device *dp,
+ 		else
+ 			mask = AUX_PD;
+ 
+-		reg = readl(dp->reg_base + phy_pd_addr);
+-		if (enable)
+-			reg |= mask;
+-		else
+-			reg &= ~mask;
+-		writel(reg, dp->reg_base + phy_pd_addr);
++		analogix_dp_set_aux_ch_power_down(dp, mask, enable);
+ 		break;
+ 	case CH0_BLOCK:
+-		mask = CH0_PD;
+-		reg = readl(dp->reg_base + phy_pd_addr);
+-
+-		if (enable)
+-			reg |= mask;
+-		else
+-			reg &= ~mask;
+-		writel(reg, dp->reg_base + phy_pd_addr);
++		analogix_dp_set_aux_ch_power_down(dp, CH0_PD, enable);
+ 		break;
+ 	case CH1_BLOCK:
+-		mask = CH1_PD;
+-		reg = readl(dp->reg_base + phy_pd_addr);
+-
+-		if (enable)
+-			reg |= mask;
+-		else
+-			reg &= ~mask;
+-		writel(reg, dp->reg_base + phy_pd_addr);
++		analogix_dp_set_aux_ch_power_down(dp, CH1_PD, enable);
+ 		break;
+ 	case CH2_BLOCK:
+-		mask = CH2_PD;
+-		reg = readl(dp->reg_base + phy_pd_addr);
+-
+-		if (enable)
+-			reg |= mask;
+-		else
+-			reg &= ~mask;
+-		writel(reg, dp->reg_base + phy_pd_addr);
++		analogix_dp_set_aux_ch_power_down(dp, CH2_PD, enable);
+ 		break;
+ 	case CH3_BLOCK:
+-		mask = CH3_PD;
+-		reg = readl(dp->reg_base + phy_pd_addr);
+-
+-		if (enable)
+-			reg |= mask;
+-		else
+-			reg &= ~mask;
+-		writel(reg, dp->reg_base + phy_pd_addr);
++		analogix_dp_set_aux_ch_power_down(dp, CH3_PD, enable);
+ 		break;
+ 	case ANALOG_TOTAL:
+ 		/*
 
-Please note that a functionally equivalent (and better described)
-version of PATCH 2/4 can be found in [3].
-
-[1] https://lore.kernel.org/all/20260423-manta-display-v1-0-196f80c5673a@timmermann.space/
-[2] https://patch.msgid.link/20261027-drm-misc-next-manta-auxbus-v1-0-3a45c3cf531d@a-marquet.fr
-[3] https://lore.kernel.org/all/20261119223843.3694307-1-m.szyprowski@samsung.com/
-
-To: Andrzej Hajda <andrzej.hajda@intel.com>
-To: Neil Armstrong <neil.armstrong@linaro.org>
-To: Robert Foss <rfoss@kernel.org>
-To: Laurent Pinchart <Laurent.pinchart@ideasonboard.com>
-To: Jonas Karlman <jonas@kwiboo.se>
-To: Jernej Skrabec <jernej.skrabec@gmail.com>
-To: Luca Ceresoli <luca.ceresoli@bootlin.com>
-To: Maarten Lankhorst <maarten.lankhorst@linux.intel.com>
-To: Maxime Ripard <mripard@kernel.org>
-To: Thomas Zimmermann <tzimmermann@suse.de>
-To: David Airlie <airlied@gmail.com>
-To: Simona Vetter <simona@ffwll.ch>
-To: Jingoo Han <jingoohan1@gmail.com>
-To: Inki Dae <inki.dae@samsung.com>
-To: Seung-Woo Kim <sw0312.kim@samsung.com>
-To: Kyungmin Park <kyungmin.park@samsung.com>
-To: Krzysztof Kozlowski <krzk@kernel.org>
-To: Peter Griffin <peter.griffin@linaro.org>
-To: Alim Akhtar <alim.akhtar@samsung.com>
-To: Douglas Anderson <dianders@chromium.org>
-To: Jessica Zhang <jesszhan0024@gmail.com>
-Cc: dri-devel@lists.freedesktop.org
-Cc: linux-kernel@vger.kernel.org
-Cc: linux-arm-kernel@lists.infradead.org
-Cc: linux-samsung-soc@vger.kernel.org
-
----
-Alexandre Marquet (4):
-      drm/bridge: analogix_dp: deassert DP_PHY_PD on power-on for exynos
-      drm/exynos: exynos_dp: change poweron/off to encoder enable/disable
-      drm/panel-edp: put panel delays in lexical order
-      drm/panel-edp: Add SEC LTL101DL02-002 panel
-
- drivers/gpu/drm/bridge/analogix/analogix_dp_reg.c |  84 +++++++------
- drivers/gpu/drm/exynos/exynos_dp.c                |  40 ++-----
- drivers/gpu/drm/panel/panel-edp.c                 | 138 ++++++++++++----------
- 3 files changed, 132 insertions(+), 130 deletions(-)
----
-base-commit: b5a1ab58fb6535064d79c26f3d53936e88769339
-change-id: 20261023-drm-misc-next-manta-auxbus-7b5b0fd9a038
-
-Best regards,
---  
-Alexandre Marquet <tb@a-marquet.fr>
+-- 
+2.43.0
 
