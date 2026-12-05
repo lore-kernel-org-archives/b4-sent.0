@@ -1,103 +1,96 @@
-From: Zhendong Liu <yzddmr6@gmail.com>
-Date: Sat, 05 Dec 2026 18:56:43 +0800
-Subject: [PATCH] clk: qcom: dispcc-sm8750: Stop disp_cc_mdss_mdp_clk_src
- from getting parked
+From: Xiubo Li <xiubo.li@clyso.com>
+Subject: [PATCH v2 0/2] ceph: don't let a mapped write overwrite other
+ clients' writes
+Date: Sat, 05 Dec 2026 11:57:01 +0100
+Message-Id: <20261205-ceph-mmap-no-overwrite-v2-0-c57e78bb1ad1@clyso.com>
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261205-upstream3-dispcc-sm8750-mdp-no-park-v1-1-0747375c5896@gmail.com>
-X-B4-Tracking: v=1; b=H4sIAOrtE2sC/z2NwQ6CMBBEf4Xs2Y1QRRt/hXhot6tUbKldMCaEf
- xcw8fhmJm8mEM6eBS7FBJnfXnwfF6h2BVBr4p3Ru4VBlepUqbLGMcmQ2YQDOi+JCCXoc11icAl
- jj8nkDq3VR65crbUiWEwp881/tpfm+mMZ7YNpWNXrwhphtNlEatfof7Lfihf1AenZwTx/AZxh8
- NqxAAAA
-X-Change-ID: 20261205-upstream3-dispcc-sm8750-mdp-no-park-bb84e1d5882c
-To: Bjorn Andersson <andersson@kernel.org>, Abel Vesa <abelvesa@kernel.org>, 
- Stephen Boyd <sboyd@kernel.org>, Brian Masney <bmasney+clk@redhat.com>, 
- Jerome Brunet <jbrunet+clk@baylibre.com>
-Cc: Junhao Xie <bigfoot@radxa.com>, Konrad Dybcio <konradybcio@kernel.org>, 
- Taniya Das <taniya.das@oss.qualcomm.com>, 
- Dmitry Baryshkov <dmitry.baryshkov@oss.qualcomm.com>, 
- Krzysztof Kozlowski <krzk@kernel.org>, linux-arm-msm@vger.kernel.org, 
- linux-clk@vger.kernel.org, linux-kernel@vger.kernel.org, 
- Zhendong Liu <yzddmr6@gmail.com>
-X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1796468203; l=3074;
- i=yzddmr6@gmail.com; s=20261028; h=from:subject:message-id;
- bh=+OsZiTc5oUDFfRmqgqXeYSwU8JD7RhQ++0OXdPWovx0=;
- b=ujbj0RBkL2knq7Z5yC2jPhzzhCNgWxutXpLH3r8m+njXXJi1gdHZYEo0zl62xmShsxJxZSvOY
- jgdUIL+6Q3dCLD2o068uji9D+TeOM2g0eCvl/f97FGRF8sxQ2ulQSad
-X-Developer-Key: i=yzddmr6@gmail.com; a=ed25519;
- pk=QLT2mwairk4R38oU379hkHynqjoLrlqd0Cl1ERUqIqY=
-X-Endpoint-Received: by B4 Relay for yzddmr6@gmail.com/20261028 with auth_id=1489
+X-B4-Tracking: v=1; b=H4sIAAAAAAAC/4WNQQ6CQAxFr2K6toYphIgr72FYMKVIjTBkBkcJ4
+ e4CHsDlS95/f4YgXiXA5TCDl6hBXb8CHQ/AbdXfBbVeGSih3FCSIcvQYtdVA/YOXRT/9joK2sz
+ apjZCNTOs48FLo589fCt/HF72ITxutc1oNYzOT/tzNJv39yQaTDClND8XNi0qKq78nII7seugX
+ JblC0FooN/OAAAA
+X-Change-ID: 20261204-ceph-mmap-no-overwrite-b4bbfd1e2dcc
+To: Ilya Dryomov <idryomov@gmail.com>, Alex Markuze <amarkuze@redhat.com>, 
+ Viacheslav Dubeyko <slava@dubeyko.com>
+Cc: ceph-devel@vger.kernel.org, linux-kernel@vger.kernel.org, 
+ Xiubo Li <xiubo.li@clyso.com>
+X-Mailer: b4 0.15.2
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1796468223; l=3188;
+ i=xiubo.li@clyso.com; s=20260625; h=from:subject:message-id;
+ bh=erUi732yHwMq1S+FWr6Y18G/53LIGa4tCULBR2WPT90=;
+ b=YUxZEhsXk+iya5PX+bBKg0oEZdaqWJGpXyAUSi3k3kCLpD/hyI8wep1p0/bxn3KnkHEUsJwYc
+ Eud0WmXrVGzBHxrnMWcc53D+5wCXjLVPJX06MQ+2KIuxRR/2Vhaof/Y
+X-Developer-Key: i=xiubo.li@clyso.com; a=ed25519;
+ pk=V3NGr0AgAopiUhaLY51ipBkLN5LlcLhjOEfLEq1RoZ8=
+X-Endpoint-Received: by B4 Relay for xiubo.li@clyso.com/20260625 with auth_id=840
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-From: Junhao Xie <bigfoot@radxa.com>
+Alex pointed out in his review of "ceph: only check the caps of a clean
+file early after its last close" that a MAP_SHARED store on a client
+holding Fw but neither Fb nor Fc (the file in MIX) dirties the whole
+folio, so its writeback can overwrite a write another client has
+completed.  This happens without that patch as well; this series fixes
+it.
 
-The bootloader on SM8750 devices can hand over with the display still
-scanning out its splash screen, which simple-framebuffer or simpledrm
-then keeps showing until the msm driver takes over. clk_rcg2_shared_ops
-parks disp_cc_mdss_mdp_clk_src on XO when the clock is registered,
-which drops the MDP core clock from 575 MHz (DISP_CC_PLL0) to 19.2 MHz
-under the running scanout until a consumer enables the clock again.
+Patch 1 adds the CMPEXT OSD op to libceph.  Patch 2 keeps a copy of a
+folio dirtied that way, and writes back only the bytes this client
+changed: as WRITE ops of just the changed ranges when they are few, or
+else as whole runs of folios behind a CMPEXT of the copy, which falls
+back to the changed ranges when another client wrote there meanwhile.
 
-On a Xiaomi Pad 8 Pro (dual-DSI DSC panel at 120 Hz), with a
-simple-framebuffer node that holds the display clocks and power domains
-and without clk_ignore_unused, the INTF1 and INTF2 underrun bits in the
-MDP top-level interrupt status were already set at the first readout,
-about 6 s after boot, in all six boots checked without this change. In
-a boot with the RCG left alone at registration they stayed clear, the
-timing engines kept counting at 120 Hz and the RCG kept its 575 MHz
-configuration.
+Testing, on a vstart cluster with three kernel mounts of one fs (A, B
+and C), KASAN and lockdep enabled, 3 rounds, no splats:
+- B stores through a shared mapping while C pwrite()s disjoint bytes of
+  the same pages: before, C's bytes were lost; now none are.
+- B and C store through shared mappings and A pwrite()s, each into its
+  own 64-byte stripes, for 30s: every byte is its owner's last write.
+- After B's own writeback, B's mapping shows what C wrote afterwards,
+  and B's next store does not undo it.
+- fsx with a second client holding the file open for writing.
 
-The other shared RCGs of this controller (mdss_ahb, mdss_esc0 and
-mdss_esc1) already run from XO at handover on this device, so parking
-them changes nothing, and they are left as they are.
+Performance, release config, B storing 8 bytes into K random pages of
+a 1 MiB file and calling msync(), 30s per run, median of 3-5
+alternating runs, ops/s:
 
-Switch disp_cc_mdss_mdp_clk_src to clk_rcg2_shared_no_init_park_ops, as
-already done for sc8280xp, x1e80100, sm8450, eliza, glymur and sm8250.
+  case                         before    after
+  MIX, K=1                       9403     9422   +0.2%
+  MIX, K=16                      2072     2089   +0.8%
+  MIX + C pwrite()ing, K=1       6677     6765   +1.3%
+  MIX + C pwrite()ing, K=16      1513     1502   -0.7%
+  B alone (Fb), K=1             11577    12254   (noise, +-10%)
+  B alone (Fb), K=16             5289     5275   -0.3%
 
-Fixes: f1080d8dab0f ("clk: qcom: dispcc-sm8750: Add SM8750 Display clock controller")
-Signed-off-by: Junhao Xie <bigfoot@radxa.com>
-[Zhendong: dropped the mdss_gdsc change, rewrote the commit message]
-Signed-off-by: Zhendong Liu <yzddmr6@gmail.com>
+p50-p95 msync() latency in MIX is up to 40us higher, p99-p99.99 lower.
+
+Link to the patch Alex reviewed: https://patch.msgid.link/20261201-ceph-cap-idle-release-clean-only-v1-1-f4bb68a744db@clyso.com
+
+Signed-off-by: Xiubo Li <xiubo.li@clyso.com>
 ---
-This is the combined diff of commits 8dfa30816512 and 11463aa75c2e by
-Junhao Xie in https://github.com/BigfootACA/linux (branch full-v7.1.3).
-It has not been posted before, so I am sending it with his authorship
-and his Signed-off-by from those commits; Junhao is on Cc.
-
-The boots were on our downstream SM8750 tablet kernel with dispcc
-built in. The register values are read from the MDP top-level
-interrupt status (0x3C000300 without the change, 0x28000300 with it)
-and the RCG CFG register (0x00100105, DISP_CC_PLL0 divided by 3, as
-the bootloader set it). Built with W=1 (arm64 defconfig) on the base
-commit below, no new warnings.
-
-I used an AI coding assistant for this work. It ran the tests on the
-tablet and drafted the commit message. I have reviewed both.
----
- drivers/clk/qcom/dispcc-sm8750.c | 2 +-
- 1 file changed, 1 insertion(+), 1 deletion(-)
-
-diff --git a/drivers/clk/qcom/dispcc-sm8750.c b/drivers/clk/qcom/dispcc-sm8750.c
-index 3205ce5c1ad9..5e6151de8104 100644
---- a/drivers/clk/qcom/dispcc-sm8750.c
-+++ b/drivers/clk/qcom/dispcc-sm8750.c
-@@ -697,7 +697,7 @@ static struct clk_rcg2 disp_cc_mdss_mdp_clk_src = {
- 		 * It is not clear whether such approach should be taken instead
- 		 * of manual control.
- 		 */
--		.ops = &clk_rcg2_shared_ops,
-+		.ops = &clk_rcg2_shared_no_init_park_ops,
- 	},
- };
- 
+Changes in v2:
+- Patch 2: move the diff run arrays of ceph_write_kept() off the stack,
+  into a scratch buffer embedded in the heap-allocated merge batch (or
+  allocated for a lone folio), fixing a -Wframe-larger-than warning on
+  32-bit arm (1456 -> 568 bytes with KASAN), reported by the kernel test
+  robot: https://lore.kernel.org/oe-kbuild-all/20261204215859.a5U1Zloy-lkp@intel.com/
+- Link to v1: https://patch.msgid.link/20261204-ceph-mmap-no-overwrite-v1-0-323689b39a29@clyso.com
 
 ---
-base-commit: 4c2e4f42d53e425b90f07dc4c78e7b89aa2e0081
-change-id: 20261205-upstream3-dispcc-sm8750-mdp-no-park-bb84e1d5882c
+Xiubo Li (2):
+      libceph: add the CMPEXT OSD op
+      ceph: don't let a mapped write overwrite other clients' writes
+
+ fs/ceph/addr.c             | 773 ++++++++++++++++++++++++++++++++++++++++++---
+ fs/ceph/inode.c            |   1 +
+ fs/ceph/super.h            |   1 +
+ include/linux/ceph/rados.h |   1 +
+ net/ceph/osd_client.c      |  10 +-
+ 5 files changed, 738 insertions(+), 48 deletions(-)
+---
+base-commit: 3f90412e989cb381d4bf96260468f5c7b2d08655
+change-id: 20261204-ceph-mmap-no-overwrite-b4bbfd1e2dcc
 
 Best regards,
 --  
-Zhendong Liu <yzddmr6@gmail.com>
+Xiubo Li <xiubo.li@clyso.com>
 
