@@ -1,61 +1,129 @@
-From: Fil Dunsky <filipp.dunsky@gmail.com>
-Date: Sat, 05 Dec 2026 17:37:02 +0300
-Subject: [PATCH net-next v6 3/3] MAINTAINERS: Add Cortina CS7542 MDIO
- controller entry
+From: Rani Hod <rani.hod@gmail.com>
+Date: Sat, 05 Dec 2026 16:54:44 +0200
+Subject: [PATCH] crypto: tcrypt - restore request length in multi-update
+ ahash speed tests
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261205-b4-cs7542-mdio-v6-3-228e312ff14b@gmail.com>
-References: <20261205-b4-cs7542-mdio-v6-0-228e312ff14b@gmail.com>
-In-Reply-To: <20261205-b4-cs7542-mdio-v6-0-228e312ff14b@gmail.com>
+Message-Id: <20261205-tcrypt-ahash-nbytes-v1-1-6ab5355c2ba0@gmail.com>
+X-B4-Tracking: v=1; b=H4sIALMlFGsC/x3MQQ5AMBBA0avIrE3CBMFVxKJ06GxKOo1oxN01l
+ m/x/wPKQVhhLB4IfInK4TPqsoDVGb8zis0GqqirqWoxriGdEY0z6tAvKbKi7ZeBmp6IbAe5PAN
+ vcv/XaX7fD7jMyyBlAAAA
+X-Change-ID: 20261205-tcrypt-ahash-nbytes-d8b9248222d6
 To: "David S. Miller" <davem@davemloft.net>, 
- Eric Dumazet <edumazet@kernel.org>, Jakub Kicinski <kuba@kernel.org>, 
- Paolo Abeni <pabeni@redhat.com>, Rob Herring <robh@kernel.org>, 
- Krzysztof Kozlowski <krzk+dt@kernel.org>, 
- Conor Dooley <conor+dt@kernel.org>, Andrew Lunn <andrew@lunn.ch>, 
- Heiner Kallweit <hkallweit1@gmail.com>, 
- Russell King <linux@armlinux.org.uk>, Andrew Lunn <andrew+netdev@lunn.ch>
-Cc: Willem de Bruijn <willemb@google.com>, netdev@vger.kernel.org, 
- devicetree@vger.kernel.org, linux-kernel@vger.kernel.org
-X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1796481420; l=881;
- i=filipp.dunsky@gmail.com; s=20260930; h=from:subject:message-id;
- bh=cT1PU2a9ea3QAV0MvAPaIO56aHuFVWC73uNrGpyFj18=;
- b=ZB4tHmXiSMiq6YkB2beDVy5CxvzsMsuFkiq+eHsas741era8D4/9MyZ0kkh7+h8IXPDjqgD0F
- e5oHjVde/dqCQSXNoPBmYh7FaFKn9pWEy0xL2PiGL2Q4a28HTXzXSyw
-X-Developer-Key: i=filipp.dunsky@gmail.com; a=ed25519;
- pk=JAYP8e2rJ54DHOmhNtXud8rl1igAaAXoOHxtJmVXI1g=
-X-Endpoint-Received: by B4 Relay for filipp.dunsky@gmail.com/20260930 with auth_id=1085
+ Herbert Xu <herbert@gondor.apana.org.au>
+Cc: linux-crypto@vger.kernel.org
+X-Mailer: b4 0.14.2
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1796482497; l=4407;
+ i=rani.hod@gmail.com; s=20261205; h=from:subject:message-id;
+ bh=QIAcB4ayQGkXTrwkhA9FRxNDthlSaRJ1mEd1dzIOe6U=;
+ b=F3e99bFRPcXDc5TMnvrf6kFZ5MgvI99ILfhr6wEktiqJxVb1UyRIWgfqYjRItnelHTX/XbMhc
+ g5HTR5VXLo2CNhzO6r0S2NFCQ7J7fffVk03A264WFtWAvCQSj1yZ+xq
+X-Developer-Key: i=rani.hod@gmail.com; a=ed25519;
+ pk=msKXubzoM08p8l4HL893riqpqYVT0Ju8EW8Df0H3xJQ=
+X-Endpoint-Received: by B4 Relay for rani.hod@gmail.com/20261205 with auth_id=1754
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-List the binding and driver under the author maintaining the Almond+
-platform support, together with the appropriate subsystem mailing list.
+Since commit 9d7a0ab1c753 ("crypto: ahash - Handle partial blocks in
+API"), crypto_ahash_final() is an inline wrapper that sets req->nbytes
+to zero and calls crypto_ahash_finup().
 
-Signed-off-by: Fil Dunsky <filipp.dunsky@gmail.com>
-Reviewed-by: Andrew Lunn <andrew@lunn.ch>
+test_ahash_speed_common() sets the request length once with
+ahash_request_set_crypt(), and test_ahash_jiffies() and
+test_ahash_cycles() then run several init/update/final rounds on that
+request. The final() at the end of the first round clears req->nbytes,
+so every update() in later rounds hashes zero bytes. The results are
+still reported as if blen bytes had been hashed in each round, which
+inflates the multi-update figures (plen < blen) by up to two orders of
+magnitude. The single-update cases (plen == blen) go through
+crypto_ahash_digest() and are not affected.
+
+For example, sha256-lib under QEMU (x86_64, TCG), "tcrypt.mode=404
+tcrypt.sec=1", in bytes/sec:
+
+  test  block  per update      before       after
+    15   4096        1024  1652248576    46739456
+    16   4096        4096    49266688    52375552
+    20   8192        4096  3241795584    52166656
+    21   8192        8192    45522944    54394880
+
+Tests 16 and 21 are single-update cases and serve as a baseline.
+
+The cycles mode (tcrypt.sec=0) shows the same: test 15 went from
+1 cycle/byte to 92 cycles/byte, against 106 cycles/byte for test 16.
+
+Restore the request length at the start of every round. In
+test_ahash_cycles() this is done before get_cycles(), so it is not
+counted in the measurement.
+
+The problem was found while testing an out-of-tree hash driver. A
+counter in the driver showed that a whole tcrypt run issued only as
+many update requests to the hardware as the first round needs. The
+analysis, the fix and this changelog were prepared with the help of an
+AI coding assistant (Claude Opus 5.5) and reviewed by the submitter.
+
+Fixes: 9d7a0ab1c753 ("crypto: ahash - Handle partial blocks in API")
+Co-authored-by: Claude Opus 5.5 <noreply@anthropic.com>
+Signed-off-by: Rani Hod <rani.hod@gmail.com>
 ---
- MAINTAINERS | 7 +++++++
- 1 file changed, 7 insertions(+)
+Testing: x86_64 defconfig with CONFIG_CRYPTO_BENCHMARK=y, booted under
+QEMU (TCG), "tcrypt.mode=404" with sec=1 and sec=0, with and without
+this patch (the numbers above). crypto/tcrypt.o builds without warnings
+with W=1.
 
-diff --git a/MAINTAINERS b/MAINTAINERS
-index 9336fa93c..ec5053dc5 100644
---- a/MAINTAINERS
-+++ b/MAINTAINERS
-@@ -6933,6 +6933,13 @@ S:	Maintained
- F:	Documentation/hwmon/corsair-psu.rst
- F:	drivers/hwmon/corsair-psu.c
+A backport to v6.18.64 was also run on a Banana Pi BPI-RV2 (Siflower
+SF21H8898, riscv64) with an out-of-tree driver for the SoC's hash
+engine, "mode=400 alg=siflower-ce-sha1 sec=1". For each block size, the
+multi-update tests now report lower throughput than the single-update
+test, as expected, since they hash the same data in more calls; before
+this patch they reported higher throughput. The driver's count of update
+requests sent to the hardware (418263) matches exactly the number
+expected from the reported opers/sec of each test.
+
+Not tested with any in-tree hardware ahash driver.
+
+The bug only affects benchmark output, so I have not added a Cc to
+stable; v6.16 and later are affected if you want it backported.
+---
+ crypto/tcrypt.c | 5 +++++
+ 1 file changed, 5 insertions(+)
+
+diff --git a/crypto/tcrypt.c b/crypto/tcrypt.c
+index e6834bdde9b99232134c82e04e0270ccf8e1df10..2a137d63476f3bededd62eee048f63cd7bd746f1 100644
+--- a/crypto/tcrypt.c
++++ b/crypto/tcrypt.c
+@@ -763,6 +763,8 @@ static int test_ahash_jiffies(struct tcrypt_ahash_request *treq, int blen,
  
-+CORTINA SYSTEMS CS7542 MDIO CONTROLLER
-+M:	Fil Dunsky <filipp.dunsky@gmail.com>
-+L:	netdev@vger.kernel.org
-+S:	Maintained
-+F:	Documentation/devicetree/bindings/net/cortina,cs7542-mdio.yaml
-+F:	drivers/net/mdio/mdio-cs75xx.c
+ 	for (start = jiffies, end = start + secs * HZ, bcount = 0;
+ 	     time_before(jiffies, end); bcount++) {
++		/* crypto_ahash_final() clears req->nbytes, so restore it */
++		ahash_request_set_crypt(req, req->src, out, plen);
+ 		ret = do_one_ahash_op(treq, crypto_ahash_init(req));
+ 		if (ret)
+ 			return ret;
+@@ -834,6 +836,7 @@ static int test_ahash_cycles(struct tcrypt_ahash_request *treq, int blen,
+ 
+ 	/* Warm-up run. */
+ 	for (i = 0; i < 4; i++) {
++		ahash_request_set_crypt(req, req->src, out, plen);
+ 		ret = do_one_ahash_op(treq, crypto_ahash_init(req));
+ 		if (ret)
+ 			goto out;
+@@ -851,6 +854,8 @@ static int test_ahash_cycles(struct tcrypt_ahash_request *treq, int blen,
+ 	for (i = 0; i < 8; i++) {
+ 		cycles_t start, end;
+ 
++		ahash_request_set_crypt(req, req->src, out, plen);
 +
- COUNTER SUBSYSTEM
- M:	William Breathitt Gray <wbg@kernel.org>
- L:	linux-iio@vger.kernel.org
+ 		start = get_cycles();
+ 
+ 		ret = do_one_ahash_op(treq, crypto_ahash_init(req));
 
+---
+base-commit: fe6ff8d5d675c01793b9f051d16055dd4aa75244
+change-id: 20261205-tcrypt-ahash-nbytes-d8b9248222d6
+
+Best regards,
 -- 
-2.53.0
+Rani Hod <rani.hod@gmail.com>
 
