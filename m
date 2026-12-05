@@ -1,15 +1,13 @@
 From: Sylvain LE FLOCH <vantom@protonmail.ch>
-Subject: [PATCH 0/2] arm64: dts: rockchip: NanoPi Zero2: enable PCIe, fix
- the microSD sample phase
-Date: Sat, 05 Dec 2026 22:45:33 +0100
-Message-Id: <20261205-zero2-dts-v1-0-eb08c4eb5ab3@protonmail.ch>
+Date: Sat, 05 Dec 2026 22:45:34 +0100
+Subject: [PATCH 1/2] arm64: dts: rockchip: Enable PCIe for the M.2 slot on
+ NanoPi Zero2
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-X-B4-Tracking: v=1; b=H4sIAAAAAAAC/6tWKk4tykwtVrJSqFYqSi3LLM7MzwNyDHUUlJIzE
- vPSU3UzU4B8JSMDIzNDIwNT3arUonwj3ZSSYl3DpBTLtFTLpCTjpFQloPqCotS0zAqwWdGxEH5
- xaVJWanIJyACl2loAxoYgRm0AAAA=
-X-Change-ID: 20261205-zero2-dts-1bd9fe9bb3be
+Message-Id: <20261205-zero2-dts-v1-1-eb08c4eb5ab3@protonmail.ch>
+References: <20261205-zero2-dts-v1-0-eb08c4eb5ab3@protonmail.ch>
+In-Reply-To: <20261205-zero2-dts-v1-0-eb08c4eb5ab3@protonmail.ch>
 To: Rob Herring <robh@kernel.org>, Krzysztof Kozlowski <krzk+dt@kernel.org>, 
  Conor Dooley <conor+dt@kernel.org>, Heiko Stuebner <heiko@sntech.de>, 
  Jonas Karlman <jonas@kwiboo.se>
@@ -17,53 +15,65 @@ Cc: devicetree@vger.kernel.org, linux-arm-kernel@lists.infradead.org,
  linux-rockchip@lists.infradead.org, linux-kernel@vger.kernel.org, 
  Sylvain LE FLOCH <vantom@protonmail.ch>
 X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1796507315; l=1759;
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1796507315; l=1592;
  i=vantom@protonmail.ch; s=20261205; h=from:subject:message-id;
- bh=41DmCkEg3NkK/K+W+hCXRae/Ig0ypZ1SI4vSDOxuUV8=;
- b=7DWeXn/XtZPZQ7SFHs1z4GF4y+Qltlymz+eT6PMgmpoC5OqwPMEZXMDRaF3hdpCXORW0hB77O
- /P5Yc92lmvvA4NOrPlA5mVBghKXh8BZBTimHBOl3HK0khy9YeR1Pt7L
+ bh=K6J8fs9x+pIe7kRyTz5GwPQlQsbxH1SMGSKMVrKy2Cw=;
+ b=4ondFVEHYvFBKQrmy3F41ZVEZbJcpbQ250RH5A+6k2dGTaTAGkwklSskv4KXAKe3cDqPzJuF7
+ 1qoHmSV8Dg3B27sJuK9h2P//Lfcr3qk0VPdow+GYacDBUjAKrrPlREK
 X-Developer-Key: i=vantom@protonmail.ch; a=ed25519;
  pk=ORBr5XNfveJmgl+kBwhJe88MWmutg2SXHQM+1fWxdMk=
 X-Endpoint-Received: by B4 Relay for vantom@protonmail.ch/20261205 with auth_id=1756
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-Two independent changes to the NanoPi Zero2's device tree. Both go in
-rk3528-nanopi-zero2.dts rather than the shared rk3528-nanopi.dtsi: the
-M.2 slot is the Zero2's own, and the sample phase depends on how the
-board routes the microSD lines.
+The NanoPi Zero2 has an M.2 Key-E 2230 slot for Wi-Fi/Bluetooth cards,
+wired to the RK3528's PCIe 2.1 x1 controller through the combo PHY, on
+the PCIe pins of mux 1: CLKREQ# GPIO1_A0, WAKE# GPIO1_A1 and PERST#
+GPIO1_A2.
 
-Patch 1 enables the PCIe controller for the M.2 Key-E slot.
+Enable the combo PHY and the PCIe controller with the pciem1_pins group,
+PERST# driven as a GPIO, and the slot powered from vcc_3v3, as on the
+Radxa E20C, which uses the same pins.
 
-Patch 2 sets the microSD's default sample phase to 270 degrees. When
-tuning finds that every phase works, dw_mmc-rockchip falls back to the
-default, 90 degrees from rk3528.dtsi, and at that phase reads fail on
-this board.
+Tested on two boards: with an empty slot, the controller probes and
+reports that no device is found; with a Realtek RTL8822CE card, the link
+comes up at 2.5 GT/s x1, the card's limit, and rtw88_8822ce brings up
+its Wi-Fi.
 
-Testing: two boards (RK3528A, 2 GB), one booting from microSD with an
-empty M.2 slot, the other with an eMMC module and an RTL8822CE Wi-Fi
-card in the slot, and two microSD cards (SanDisk Extreme and Samsung
-EVO Plus, 32 GB). The tests ran on Linux 7.3.7 with the same nodes,
-before the common NanoPi parts were split out. On for-next, the series
-builds and passes CHECK_DTBS without a warning.
-
-These patches were prepared with an AI coding assistant (Claude Code).
-It read FriendlyElec's vendor device tree and the upstream device trees
-of other RK3528 boards to find the PCIe pins, wrote the changes and
-their descriptions, and wrote the diagnostic image that ran the read
-tests. I ran the tests on my boards and reviewed the patches.
-
+Signed-off-by: Sylvain LE FLOCH <vantom@protonmail.ch>
 ---
-Sylvain LE FLOCH (2):
-      arm64: dts: rockchip: Enable PCIe for the M.2 slot on NanoPi Zero2
-      arm64: dts: rockchip: Fix the microSD's default sample phase on NanoPi Zero2
+ arch/arm64/boot/dts/rockchip/rk3528-nanopi-zero2.dts | 12 ++++++++++++
+ 1 file changed, 12 insertions(+)
 
- arch/arm64/boot/dts/rockchip/rk3528-nanopi-zero2.dts | 16 ++++++++++++++++
- 1 file changed, 16 insertions(+)
----
-base-commit: ef6427a0fcc86af4f434bc92b9d01fdc5c094e5c
-change-id: 20261205-zero2-dts-1bd9fe9bb3be
+diff --git a/arch/arm64/boot/dts/rockchip/rk3528-nanopi-zero2.dts b/arch/arm64/boot/dts/rockchip/rk3528-nanopi-zero2.dts
+index 05ae03622e85..2e43f1f4c2f3 100644
+--- a/arch/arm64/boot/dts/rockchip/rk3528-nanopi-zero2.dts
++++ b/arch/arm64/boot/dts/rockchip/rk3528-nanopi-zero2.dts
+@@ -45,12 +45,24 @@ usb2_host_5v: regulator-5v0-usb2-host {
+ 	};
+ };
+ 
++&combphy {
++	status = "okay";
++};
++
+ &led1 {
+ 	default-state = "on";
+ 	function = LED_FUNCTION_STATUS;
+ 	linux,default-trigger = "default-on";
+ };
+ 
++&pcie {
++	pinctrl-names = "default";
++	pinctrl-0 = <&pciem1_pins>;
++	reset-gpios = <&gpio1 RK_PA2 GPIO_ACTIVE_HIGH>;
++	vpcie3v3-supply = <&vcc_3v3>;
++	status = "okay";
++};
++
+ &pinctrl {
+ 	usb {
+ 		usb20_host1_pwren: usb20-host1-pwren {
 
-Best regards,
---  
-Sylvain LE FLOCH <vantom@protonmail.ch>
+-- 
+2.53.0
 
