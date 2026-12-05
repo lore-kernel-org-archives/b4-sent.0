@@ -1,126 +1,116 @@
+From: Arun Iyengar <aiyengar1990@gmail.com>
+Subject: [PATCH v3 0/7] accel/rocket: Fix teardown with a job on the NPU
+Date: Sat, 05 Dec 2026 06:51:04 +0000
+Message-Id: <20261205-rocket-fixes-v3-0-e5032fa408a3@gmail.com>
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261205-ipv6-srh-vrf2-v1-1-422e7756101c@certik.com>
-X-B4-Tracking: v=1; b=H4sIAC+tE2sC/yWMQQ7CIBBFr9LM2kkoKkavYroAOpUxBhoGiUnTu
- wu6fC//vw2EMpPAbdggU2XhFBuMhwF8sPFByHNj0EqbUasz8loNSg5Y86LRKHOxXvnj1ZygfdZ
- MC39+vTtEKjD9pbzdk3zppT5zVghdttGHroTiXFJ6Yfew71+Imz/8lgAAAA==
-X-Change-ID: 20261205-ipv6-srh-vrf2-6067ac0c3964
-From: Dickson Wu <dickson.wu@certik.com>
-Date: Sat, 05 Dec 2026 02:39:41 +0000
-Subject: [PATCH net] ipv6: avoid recursive routing header processing for
- VRF-local routes
-To: netdev@vger.kernel.org
-Cc: dsahern@kernel.org, idosch@nvidia.com, davem@davemloft.net, 
- edumazet@kernel.org, kuba@kernel.org, pabeni@redhat.com, willemb@google.com, 
- horms@kernel.org, david.lebrun@uclouvain.be, alex.aring@gmail.com, 
- andrea.mayer@uniroma2.it
-X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1796451631; l=4337;
- i=dickson.wu@certik.com; s=dickson-b4; h=from:subject:message-id;
- bh=hXo5W+sLPAm2Rx74bJgxe+PB55FM03BZFvhj4vhPDyY=;
- b=ws0UQY9/57/CSxfX2rjNNjMWKtLfinwDo7fbiwsmtIAiHg585CW5dnfFilKMLhwhrSt8SfF7H
- p8h1f+ag8ErDkcLy0V2trAas7u29ukJlmArRg3N4DjtFLGQJIHCQpXe
-X-Developer-Key: i=dickson.wu@certik.com; a=ed25519;
- pk=fxH7FS4FdojeJSGLJzgKdfO51Rvr4EW30yinj2mc1vg=
-X-Endpoint-Received: by B4 Relay for dickson.wu@certik.com/dickson-b4 with auth_id=1647
+X-B4-Tracking: v=1; b=H4sIAAAAAAAC/12Oyw6CMBBFf4V0bU1fEnDlfxgXdBygKtS0tdEQ/
+ t0WNuLy5t5zZibi0Rn05FhMxGE03tgxBbkrCPTN2CE115SJYKLkXDLqLNwx0Na80VPkSlbQCKk
+ RSUKeDpciEefLmv1L3xBCduRFb3yw7rPcizzvVrVgfKuOnDJaVyVIPABqpU7d0JjHHuxAsjqKX
+ 1j9wSLBWLe11mWbvt7A8zx/AY4YDGz3AAAA
+X-Change-ID: 20261130-rocket-fixes-e1438ca23bee
+To: Tomeu Vizoso <tomeu@tomeuvizoso.net>, Oded Gabbay <ogabbay@kernel.org>
+Cc: Heiko Stuebner <heiko@sntech.de>, 
+ Jeff Hugo <jeff.hugo@oss.qualcomm.com>, 
+ Sumit Semwal <sumit.semwal@linaro.org>, 
+ =?utf-8?q?Christian_K=C3=B6nig?= <christian.koenig@amd.com>, 
+ Philipp Stanner <phasta@kernel.org>, Danilo Krummrich <dakr@kernel.org>, 
+ Matthew Brost <matthew.brost@intel.com>, 
+ Igor Paunovic <royalnet026@gmail.com>, Midgy BALON <midgy971@gmail.com>, 
+ Jiaxing Hu <gahing@gahingwoo.com>, dri-devel@lists.freedesktop.org, 
+ linux-rockchip@lists.infradead.org, linux-kernel@vger.kernel.org, 
+ linux-media@vger.kernel.org, linaro-mm-sig@lists.linaro.org, 
+ stable@vger.kernel.org, Arun Iyengar <aiyengar1990@gmail.com>
+X-Mailer: b4 0.15.2
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1796453465; l=3805;
+ i=aiyengar1990@gmail.com; s=20261110; h=from:subject:message-id;
+ bh=B/+Czs1tQESj01JJ3GK30r72kVusM0Ekhx9qzOs7YGk=;
+ b=5tENH6audnuGTwLdsQky41e4/L5g3pwdmr1fdXNAaA24sVklr2yXdK3uck2GE7RAt1u54N4S8
+ KIhv9q+71kMCzUUijBqgAG7lzyZbjzWvJ6o/Tun5gmFy6/KrcDuERLK
+X-Developer-Key: i=aiyengar1990@gmail.com; a=ed25519;
+ pk=zXpRgUTrhaFe6jLyPqbBy3ccfkj04w0g2690Wv3mg+0=
+X-Endpoint-Received: by B4 Relay for aiyengar1990@gmail.com/20261110 with auth_id=1480
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-When an SRH segment names a local address on a VRF slave,
-ip6_rt_get_dev_rcu() uses the VRF master as the route device while
-ip6_rt_init_dst() sets its input handler to ip6_input().
-ipv6_srh_rcv() recognizes local delivery only from IFF_LOOPBACK, so it
-calls dst_input(), which re-enters the routing header receiver for each
-remaining segment. ipv6_rpl_srh_rcv() has the same path.
+Fixes for teardown with a job on the NPU: at file close, in the
+timeout reset and at core unbind.
 
-On systems allowing unprivileged user namespaces, an unprivileged user
-can create this setup and send a 127-segment SRH, overflowing the
-kernel stack and panicking the host. An SRv6-enabled VRF slave can
-receive the packet from a peer as well.
+1: wait for the file's jobs before its BOs are released.
+2: reset the core before detaching its IOMMU (same change as Midgy
+   Balon's RK3568 RFC, linked in the patch).
+3: stop the scheduler before releasing the IOMMU group.
+4: serialise core probe and removal (the slot part overlaps Igor
+   Paunovic's pending patch, linked in the patch).
+5: reset the core at unbind, which also cancels the job on the NPU.
+6: free the jobs left at scheduler teardown.
+7: move open files off a core at unbind, and back onto it at bind.
 
-Take the existing iterative path when the route's input handler is
-ip6_input(), while retaining the loopback test. Local addresses outside
-a VRF already take this path, because ip6_rt_get_dev_rcu() gives their
-routes the loopback device; VRF-local routes get the VRF master instead
-and miss it. This applies the existing hop-limit check to VRF-local
-segments in both receivers. Before decrementing Hop Limit, invalidate a
-CHECKSUM_COMPLETE receive checksum so the transport layer recomputes it
-from the changed packet.
+Tested on an Orange Pi 5 (RK3588), 7.3, KASAN, unbinding the second of
+the three cores. Before: SIGKILL during inference timed out 12 times in
+10 kills, faulting jobs gave IOMMU stall timeouts, an unbind during a
+timeout oopsed in iommu_detach_group(), close hung on a hung job, and
+an unbind with queued jobs hit a use-after-free in
+drm_sched_entity_select_rq(). After: none of these in 70 kills, 10
+faulting jobs and 3-5 runs of each unbind case (job running, hung,
+pending, idle, during a forced timeout or a slowed reset, two and three
+cores at once). Inference is unchanged after the rebinds in the tests
+of patches 3-5, and a file open across an unbind and rebind gets the
+core back. The NULL detach from the interrupt handler in patch 5
+follows from the code; I could not trigger it.
 
-A reproducer is available on request.
+Developed with Claude (Anthropic), which wrote the code and the commit
+messages. I reviewed every change.
 
-Fixes: 1ababeba4a21 ("ipv6: implement dataplane support for rthdr type 4 (Segment Routing Header)")
-Fixes: 8610c7c6e3bd ("net: ipv6: add support for rpl sr exthdr")
-Signed-off-by: Dickson Wu <dickson.wu@certik.com>
+Signed-off-by: Arun Iyengar <aiyengar1990@gmail.com>
 ---
-Tested on net e9d78fc6741a in KVM, as an unprivileged user in a user
-namespace:
-- 127-segment SRH to a local address on a VRF slave, sent locally and
-  over veth, and a 127-segment RPL type 3 packet: the base kernel hits
-  the IRQ stack guard page and panics, the patched kernel survives.
-- one-segment SRH and RPL type 3 packets with CHECKSUM_COMPLETE (tc ct
-  action): UDP receives them with no checksum errors.
-- tools/testing/selftests/net/srv6_*.sh: same results before and after
-  (11 pass, srv6_encap_lookup_l3vpn_test.sh skips; the rpfilter match
-  was not available in the guest).
-- W=1 build, checkpatch --strict clean.
-A two-segment RPL packet shows UDP checksum errors with and without
-this patch; I haven't looked into that one.
+Changes in v3:
+- Patch 1: wait for the last job that reached the NPU, set in
+  rocket_job_run(), not the last one pushed: close no longer waits for
+  killed jobs or their fences (Sashiko).
+- New patch 4: serialise core probe and removal, take a free slot.
+- Patch 5: timeouts during unbind leave the core to the unbind reset and
+  do not restart the scheduler (Sashiko).
+- Patch 5: the reset work sets reset.pending itself, so a concurrent
+  timeout cannot skip the unbind reset (Sashiko).
+- New patch 6: .cancel_job, so drm_sched_fini() frees the jobs left
+  pending (Sashiko).
+- New patch 7: move open files off a core at unbind (was "Not fixed"),
+  and back at bind.
+- Link to v2: https://patch.msgid.link/20261204-rocket-fixes-v2-0-e9f9bb6f1304@gmail.com
 
-This conflicts with net-next 47f89dfc930b ("seg6: update skb checksum
-when ipv6_srh_rcv() decrements the Hop Limit"). The resolution is to
-keep its update_csum_diff4() in ipv6_srh_rcv() and drop the
-CHECKSUM_NONE lines there; the RPL hunk is unaffected.
+Changes in v2:
+- New patch 3: stop the scheduler before releasing the IOMMU group
+  (Sashiko).
+- New patch 4: reset the core at unbind.
+- Patch 1: drop a comment that repeated the commit message.
+- Patch 2 unchanged.
+- Link to v1: https://patch.msgid.link/20261201-rocket-fixes-v1-0-986c3e5ceb44@gmail.com
 
-This was found and the fix prepared with AI coding tools (OpenAI Codex
-agents, with review by Claude). I went over the analysis and the patch
-before signing off.
+---
+Arun Iyengar (7):
+      accel/rocket: Wait for in-flight jobs before releasing the file's BOs
+      accel/rocket: Reset the core before detaching its IOMMU
+      accel/rocket: Stop the scheduler before releasing the IOMMU group
+      accel/rocket: Serialise core probe and removal
+      accel/rocket: Reset the core at unbind
+      accel/rocket: Free the jobs left at scheduler teardown
+      accel/rocket: Move open files off a core at unbind
 
- net/ipv6/exthdrs.c | 10 ++++++++--
- 1 file changed, 8 insertions(+), 2 deletions(-)
+ drivers/accel/rocket/rocket_core.c   |   4 +-
+ drivers/accel/rocket/rocket_core.h   |   2 +
+ drivers/accel/rocket/rocket_device.c |   7 +-
+ drivers/accel/rocket/rocket_device.h |   2 +
+ drivers/accel/rocket/rocket_drv.c    |  57 +++++++++++--
+ drivers/accel/rocket/rocket_drv.h    |   8 ++
+ drivers/accel/rocket/rocket_job.c    | 156 ++++++++++++++++++++++++++++++-----
+ drivers/accel/rocket/rocket_job.h    |   4 +
+ 8 files changed, 210 insertions(+), 30 deletions(-)
+---
+base-commit: 502ea48d0d8fa5dd0c31dc449efb3d82deef8efe
+change-id: 20261130-rocket-fixes-e1438ca23bee
 
-diff --git a/net/ipv6/exthdrs.c b/net/ipv6/exthdrs.c
-index ccc549de3c8a..2e0d247366d2 100644
---- a/net/ipv6/exthdrs.c
-+++ b/net/ipv6/exthdrs.c
-@@ -459,7 +459,8 @@ static int ipv6_srh_rcv(struct sk_buff *skb, struct inet6_dev *idev)
- 		return -1;
- 	}
- 
--	if (skb_dst_dev(skb)->flags & IFF_LOOPBACK) {
-+	if ((skb_dst_dev(skb)->flags & IFF_LOOPBACK) ||
-+	    skb_dst(skb)->input == ip6_input) {
- 		if (ipv6_hdr(skb)->hop_limit <= 1) {
- 			__IP6_INC_STATS(net, idev, IPSTATS_MIB_INHDRERRORS);
- 			icmpv6_send(skb, ICMPV6_TIME_EXCEED,
-@@ -467,6 +468,8 @@ static int ipv6_srh_rcv(struct sk_buff *skb, struct inet6_dev *idev)
- 			kfree_skb_reason(skb, SKB_DROP_REASON_IP_TTL_EXCEEDED);
- 			return -1;
- 		}
-+		if (skb->ip_summed == CHECKSUM_COMPLETE)
-+			skb->ip_summed = CHECKSUM_NONE;
- 		ipv6_hdr(skb)->hop_limit--;
- 
- 		skb_pull(skb, skb_transport_offset(skb));
-@@ -618,7 +621,8 @@ static int ipv6_rpl_srh_rcv(struct sk_buff *skb, struct inet6_dev *idev)
- 		return -1;
- 	}
- 
--	if (skb_dst_dev(skb)->flags & IFF_LOOPBACK) {
-+	if ((skb_dst_dev(skb)->flags & IFF_LOOPBACK) ||
-+	    skb_dst(skb)->input == ip6_input) {
- 		if (ipv6_hdr(skb)->hop_limit <= 1) {
- 			__IP6_INC_STATS(net, idev, IPSTATS_MIB_INHDRERRORS);
- 			icmpv6_send(skb, ICMPV6_TIME_EXCEED,
-@@ -626,6 +630,8 @@ static int ipv6_rpl_srh_rcv(struct sk_buff *skb, struct inet6_dev *idev)
- 			kfree_skb_reason(skb, SKB_DROP_REASON_IP_TTL_EXCEEDED);
- 			return -1;
- 		}
-+		if (skb->ip_summed == CHECKSUM_COMPLETE)
-+			skb->ip_summed = CHECKSUM_NONE;
- 		ipv6_hdr(skb)->hop_limit--;
- 
- 		skb_pull(skb, sizeof(struct ipv6hdr));
--- 
-2.43.0
+Best regards,
+--  
+Arun Iyengar <aiyengar1990@gmail.com>
 
