@@ -1,123 +1,233 @@
-From: Ilia Snezhkov <iasnezhkov@gmail.com>
-To: matthias.bgg@gmail.com, angelogioacchino.delregno@collabora.com, 
- robh@kernel.org, krzk+dt@kernel.org, conor+dt@kernel.org
-Cc: rva333@protonmail.com, amergnat@baylibre.com, me@adomerle.pw, 
- devicetree@vger.kernel.org, linux-mediatek@lists.infradead.org, 
- linux-arm-kernel@lists.infradead.org, phone-devel@vger.kernel.org, 
- linux-kernel@vger.kernel.org
-Subject: [PATCH v6 3/3] soc: mediatek: mtk-pmic-pwrap: Add MT6789 support
-Date: Sat, 05 Dec 2026 01:49:29 +0000
-Message-Id: <20261205014926.58916-4-iasnezhkov@gmail.com>
-In-Reply-To: <20261205014926.58916-1-iasnezhkov@gmail.com>
-References: <20261205014926.58916-1-iasnezhkov@gmail.com>
+From: Mostafa Amin <mostafa.amin@windriver.com>
+Date: Fri, 04 Dec 2026 20:55:53 -0500
+Subject: [PATCH] configfs: avoid root inode lock in
+ configfs_depend_item_unlocked()
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
-Content-Transfer-Encoding: 8bit
-X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1796435366; l=3381;
- i=iasnezhkov@gmail.com; s=mindone2026; h=from:subject:message-id;
- bh=7rJnWF/CDIwSZLgPYxGuGvyNxin5LJlY/z+2nUj3Z2o=;
- b=xprLpLT9cz8FQstj7PAbS1pQwRlxgKYbFbz2oDA4W12LFfW30uGGFVK8Y8cUPUzzL+MzGFd7o
- FdbeYLz0RTgA8jadc44Vn4aZncQKEj/yrtadEIXEhTTt3bJdkKF5YQr
-X-Developer-Key: i=iasnezhkov@gmail.com; a=ed25519;
- pk=hQgXfiWi4ukk2jh4BHu1vRVhg9BUivo//AFp50AKMag=
-X-Endpoint-Received: by B4 Relay for iasnezhkov@gmail.com/mindone2026 with auth_id=1643
+Content-Transfer-Encoding: 7bit
+Message-Id: <20261204-fix-krn-2026-0008-v1-1-6dabad0e1a40@windriver.com>
+X-B4-Tracking: v=1; b=H4sIAChvE2sC/x2MSwqAMAwFryJZG0iL1M9VxEWxUYNQJQURpHe3u
+ pzHvHkgsQonGKoHlC9JcsQCpq5g3nxcGSUUBkvWGUsNLnLjrhG/AYmoQ8/euDbMoe8tlN+pXKS
+ /OU45v7Qp9vdjAAAA
+To: Breno Leitao <leitao@debian.org>, 
+ Andreas Hindborg <a.hindborg@kernel.org>, 
+ Krzysztof Opasiak <k.opasiak@samsung.com>, 
+ Nicholas Bellinger <nab@linux-iscsi.org>
+Cc: linux-kernel@vger.kernel.org, target-devel@vger.kernel.org, 
+ linux-usb@vger.kernel.org, 
+ syzbot+8277294f653f005e64d8@syzkaller.appspotmail.com, 
+ stable@vger.kernel.org, Mostafa Amin <mostafa.amin@windriver.com>
+X-Mailer: b4 0.13.0
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1796435753; l=8550;
+ i=mostafa.amin@windriver.com; s=20261126; h=from:subject:message-id;
+ bh=IvE9y2JzfuCBGtC2+0LsBTLDYMT9syKmm7IVi/rWzL8=;
+ b=R2LNau0LMGNhTD2qaP58HO//INQ+4xE7BTFNOzabIRmmhg3EqCbrTIvtpos1Dn5eYUFh7in9I
+ 9TVzq7fkA9ZDhRhbkoLDLq2OpZvWIBQt+/HNRgbBO8CZXJhUokB2UXw
+X-Developer-Key: i=mostafa.amin@windriver.com; a=ed25519;
+ pk=miyC6GYBn9SqytJ6Cgwe1MLT98rhnwuFEIO8ErmAetY=
+X-Endpoint-Received: by B4 Relay for mostafa.amin@windriver.com/20261126 with auth_id=1656
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-From: Arseniy Velikanov <me@adomerle.pw>
+syzbot reported a circular locking dependency when unlinking a UVC
+gadget configfs symlink after creating a USB gadget TCM target portal
+group (tpgt_1):
 
-Add PMIC-Wrapper support for the MediaTek MT6789 (Helio G99/G99+/G100/
-G200 and tablet/IoT variant MT8781) SoC.
+  CPU0 (vfs_unlink / vfs_rmdir)      CPU1 (configfs_mkdir tpgt_1)
+  -----------------------------      ----------------------------
+  inode_lock(target) [i_mutex_key]
+                                     mutex_lock(&target_subsys->su_mutex)
+                                     usbg_make_tpg()
+                                       mutex_lock(&tpg_instances_lock)
+                                       configfs_depend_item_unlocked()
+                                         inode_lock(configfs_root)
+                                           [i_mutex_key]
+  uvcg_streaming_class_drop_link()
+    mutex_lock(&gadget_subsys.su_mutex)
+      [-> func_lock -> tpg_instances_lock]
 
-MT6789 uses the PMIF-SPI arbiter interface with a register layout
-similar to MT8195 (TIMER_EN at 0x3E4 and WACS2 software interface at
-0x880..0x8A8), using PMIF bank 3 for its primary interrupt registers
-(INT_EN at 0x450, INT_FLG at 0x458, INT_CLR at 0x45C, mask 0x180000,
-matching PWRAP_INT1_* on MT8195 and PMIF_IRQ_*_3 in
-drivers/spmi/spmi-mtk-pmif.c). Register offsets and wrapper parameters
-were verified on MT6789 hardware (iKKO MindOne, MT6366 PMIC).
+configfs_depend_item_unlocked() was added specifically for configfs
+callbacks where VFS inode locks and caller_subsys->su_mutex are already
+held. However, when target belongs to a different configfs subsystem
+than caller_subsys (as in f_tcm's usbg_make_tpg() depending on a
+usb_gadget function item), it still acquires the configfs root directory
+inode_lock(). That inverts the VFS/configfs lock order (inode_lock ->
+su_mutex -> driver locks), triggering lockdep cycles both across
+subsystems (via tpg_instances_lock into gadget_subsys.su_mutex) and
+within caller_subsys itself on a subsequent configfs_rmdir(). In
+addition, walking target->ci_group without target's su_mutex races with
+concurrent mkdir()/rmdir() of target in the other subsystem, where
+ci_group can be NULL and cause a NULL-pointer dereference.
 
-Signed-off-by: Arseniy Velikanov <me@adomerle.pw>
-Signed-off-by: Ilia Snezhkov <iasnezhkov@gmail.com>
+Since caller_subsys is pinned by the active VFS callback, configfs is
+guaranteed mounted and caller_subsys's dentry gives direct access to
+both caller_sd and root_sd. Perform the subsystem lookup,
+CONFIGFS_USET_CREATING / CONFIGFS_USET_DROPPING validation,
+configfs_depend_prep() traversal, and s_dependent_count increment
+atomically under configfs_dirent_lock without taking the root inode_lock
+or dereferencing target->ci_group.
+
+Fixes: d79d75b5c518 ("fs: configfs: Add unlocked version of configfs_depend_item()")
+Reported-by: syzbot+8277294f653f005e64d8@syzkaller.appspotmail.com
+Closes: https://syzkaller.appspot.com/bug?extid=8277294f653f005e64d8
+Cc: stable@vger.kernel.org
+Signed-off-by: Mostafa Amin <mostafa.amin@windriver.com>
 ---
-Changes since v5:
-- Reworded the commit message to remove the non-upstream MT6833
-  reference and describe the MT8195 layout as similar rather than
-  identical (per Roman Vivchar).
+Tested on v7.4-rc4 (x86_64 QEMU/KVM, 4 vCPUs, CONFIG_PROVE_LOCKING=y,
+CONFIG_KASAN=y, CONFIG_UBSAN=y, CONFIG_DEBUG_ATOMIC_SLEEP=y,
+CONFIG_DEBUG_KMEMLEAK=y, panic_on_warn=1):
+  - Unmodified syzbot C reproducer (f_tcm tpgt_1 + f_uvc symlink unlink):
+    3/3 crashes before fix, 0/3 crashes (~1,609 iterations) after fix.
+  - Bounded C reproducer with full configfs teardown: 3/3 crashes before
+    fix, 0/10 crashes (10 boots x 50 cycles) after fix, 3/3 crashes with
+    fix reverted.
+  - Cross-subsystem regression & 4-thread SMP race suite (verifying
+    tcm.usb0 -EBUSY while depended upon by tpgt_1, UVC-free rmdir(tpgt_1)
+    + rmdir(tcm.usb0), and concurrent mkdir/rmdir/symlink/unlink across
+    usb_gadget and target): crashes before fix (lockdep + ci_group
+    null-ptr-deref), 0/5 crashes (x3 iterations) after fix.
+  - W=1 build of fs/configfs/ on x86_64 debug (CONFIG_CONFIGFS_FS=y),
+    x86_64 allmodconfig (CONFIG_CONFIGFS_FS=m), and arm64 Clang: 0
+    warnings.
 
-Updated with an AI coding assistant.
+Not tested: sparse/smatch/coccinelle (not installed on test host),
+non-x86_64 runtime.
+---
+ fs/configfs/dir.c | 101 ++++++++++++++++++++++++++----------------------------
+ 1 file changed, 49 insertions(+), 52 deletions(-)
 
- drivers/soc/mediatek/mtk-pmic-wrap.c | 29 ++++++++++++++++++++++++++++
- 1 file changed, 29 insertions(+)
-
-diff --git a/drivers/soc/mediatek/mtk-pmic-wrap.c b/drivers/soc/mediatek/mtk-pmic-wrap.c
-index bdc0f90..a395b96 100644
---- a/drivers/soc/mediatek/mtk-pmic-wrap.c
-+++ b/drivers/soc/mediatek/mtk-pmic-wrap.c
-@@ -640,6 +640,19 @@ static const int mt6779_regs[] = {
- 	[PWRAP_WACS2_VLDCLR] =		0xC28,
- };
+diff --git a/fs/configfs/dir.c b/fs/configfs/dir.c
+index 0c80feec5926..582c43929c00 100644
+--- a/fs/configfs/dir.c
++++ b/fs/configfs/dir.c
+@@ -1223,73 +1223,70 @@ void configfs_undepend_item(struct config_item *target)
+ EXPORT_SYMBOL(configfs_undepend_item);
  
-+static const int mt6789_regs[] = {
-+	[PWRAP_INIT_DONE2] =		0x0,
-+	[PWRAP_TIMER_EN] =		0x3E4,
-+	[PWRAP_INT_EN] =		0x450,
-+	[PWRAP_INT_FLG] =		0x458,
-+	[PWRAP_INT_CLR] =		0x45C,
-+	[PWRAP_WACS2_CMD] =		0x880,
-+	[PWRAP_SWINF_2_WDATA_31_0] =	0x884,
-+	[PWRAP_SWINF_2_RDATA_31_0] =	0x894,
-+	[PWRAP_WACS2_VLDCLR] =		0x8A4,
-+	[PWRAP_WACS2_RDATA] =		0x8A8,
-+};
-+
- static const int mt6795_regs[] = {
- 	[PWRAP_MUX_SEL] =		0x0,
- 	[PWRAP_WRAP_EN] =		0x4,
-@@ -1317,6 +1330,7 @@ enum pwrap_type {
- 	PWRAP_MT6572,
- 	PWRAP_MT6765,
- 	PWRAP_MT6779,
-+	PWRAP_MT6789,
- 	PWRAP_MT6795,
- 	PWRAP_MT6797,
- 	PWRAP_MT6873,
-@@ -1859,6 +1873,7 @@ static int pwrap_init_cipher(struct pmic_wrapper *wrp)
- 	case PWRAP_MT7622:
- 		pwrap_writel(wrp, 0, PWRAP_CIPHER_EN);
- 		break;
-+	case PWRAP_MT6789:
- 	case PWRAP_MT6873:
- 	case PWRAP_MT8183:
- 	case PWRAP_MT8195:
-@@ -2327,6 +2342,19 @@ static const struct pmic_wrapper_type pwrap_mt6779 = {
- 	.init_soc_specific = NULL,
- };
+ /*
+- * caller_subsys is a caller's subsystem not target's. This is used to
+- * determine if we should lock root and check subsys or not. When we are
+- * in the same subsystem as our target there is no need to do locking as
+- * we know that subsys is valid and is not unregistered during this function
+- * as we are called from callback of one of his children and VFS holds a lock
+- * on some inode. Otherwise we have to lock our root to  ensure that target's
+- * subsystem it is not unregistered during this function.
++ * caller_subsys is a caller's subsystem, not target's. Since this helper is
++ * meant for configfs callbacks of caller_subsys, the VFS already holds an
++ * inode lock (and possibly caller_subsys->su_mutex), keeping configfs pinned
++ * and preventing caller_subsys from being unregistered.
++ *
++ * Do not acquire the configfs root inode lock here: taking it under
++ * caller_subsys->su_mutex or a child directory's inode lock inverts the
++ * VFS/configfs lock hierarchy (inode_lock -> su_mutex). Also avoid chasing
++ * target->ci_group, which is only serialized by target's su_mutex and may be
++ * NULL while target is being attached or detached in another subsystem.
++ *
++ * Instead, hold configfs_dirent_lock across the subsystem lookup, tree scan
++ * and s_dependent_count update; configfs_dirent_lock serializes against
++ * subsystem registration/unregistration (CONFIGFS_USET_CREATING /
++ * CONFIGFS_USET_DROPPING) as well as mkdir() and rmdir().
+  */
+ int configfs_depend_item_unlocked(struct configfs_subsystem *caller_subsys,
+ 				  struct config_item *target)
+ {
+-	struct configfs_subsystem *target_subsys;
+-	struct config_group *root, *parent;
+-	struct configfs_dirent *subsys_sd;
++	struct configfs_dirent *root_sd, *caller_sd, *subsys_sd, *p;
++	struct dentry *subsys_dentry;
+ 	int ret = -ENOENT;
  
-+static const struct pmic_wrapper_type pwrap_mt6789 = {
-+	.regs = mt6789_regs,
-+	.type = PWRAP_MT6789,
-+	.arb_en_all = 0x777f,
-+	.int_en_all = 0x180000,
-+	.int1_en_all = 0,
-+	.spi_w = PWRAP_MAN_CMD_SPI_WRITE,
-+	.wdt_src = PWRAP_WDT_SRC_MASK_ALL,
-+	.caps = PWRAP_CAP_ARB,
-+	.init_reg_clock = pwrap_common_init_reg_clock,
-+	.init_soc_specific = NULL,
-+};
+ 	/* Disallow this function for configfs root */
+ 	if (configfs_is_root(target))
+ 		return -EINVAL;
+ 
+-	parent = target->ci_group;
+-	/*
+-	 * This may happen when someone is trying to depend root
+-	 * directory of some subsystem
+-	 */
+-	if (configfs_is_root(&parent->cg_item)) {
+-		target_subsys = to_configfs_subsystem(to_config_group(target));
+-		root = parent;
+-	} else {
+-		target_subsys = parent->cg_subsys;
+-		/* Find a cofnigfs root as we may need it for locking */
+-		for (root = parent; !configfs_is_root(&root->cg_item);
+-		     root = root->cg_item.ci_group)
+-			;
+-	}
++	if (WARN_ON_ONCE(!caller_subsys))
++		return -EINVAL;
+ 
+-	if (target_subsys != caller_subsys) {
+-		/*
+-		 * We are in other configfs subsystem, so we have to do
+-		 * additional locking to prevent other subsystem from being
+-		 * unregistered
+-		 */
+-		inode_lock(d_inode(root->cg_item.ci_dentry));
++	subsys_dentry = caller_subsys->su_group.cg_item.ci_dentry;
++	if (WARN_ON_ONCE(!subsys_dentry))
++		return -EINVAL;
+ 
+-		/*
+-		 * As we are trying to depend item from other subsystem
+-		 * we have to check if this subsystem is still registered
+-		 */
+-		subsys_sd = configfs_find_subsys_dentry(
+-				root->cg_item.ci_dentry->d_fsdata,
+-				&target_subsys->su_group.cg_item);
+-		if (!subsys_sd)
+-			goto out_root_unlock;
+-	} else {
+-		subsys_sd = target_subsys->su_group.cg_item.ci_dentry->d_fsdata;
++	caller_sd = subsys_dentry->d_fsdata;
++	root_sd = subsys_dentry->d_parent->d_fsdata;
 +
- static const struct pmic_wrapper_type pwrap_mt6795 = {
- 	.regs = mt6795_regs,
- 	.type = PWRAP_MT6795,
-@@ -2474,6 +2502,7 @@ static const struct of_device_id of_pwrap_match_tbl[] = {
- 	{ .compatible = "mediatek,mt6572-pwrap", .data = &pwrap_mt6572 },
- 	{ .compatible = "mediatek,mt6765-pwrap", .data = &pwrap_mt6765 },
- 	{ .compatible = "mediatek,mt6779-pwrap", .data = &pwrap_mt6779 },
-+	{ .compatible = "mediatek,mt6789-pwrap", .data = &pwrap_mt6789 },
- 	{ .compatible = "mediatek,mt6795-pwrap", .data = &pwrap_mt6795 },
- 	{ .compatible = "mediatek,mt6797-pwrap", .data = &pwrap_mt6797 },
- 	{ .compatible = "mediatek,mt6873-pwrap", .data = &pwrap_mt6873 },
++	spin_lock(&configfs_dirent_lock);
++
++	if (!(caller_sd->s_type & (CONFIGFS_USET_DROPPING |
++				   CONFIGFS_USET_CREATING)))
++		ret = configfs_depend_prep(caller_sd, target);
++
++	if (ret) {
++		list_for_each_entry(subsys_sd, &root_sd->s_children,
++				    s_sibling) {
++			if (subsys_sd == caller_sd)
++				continue;
++			if ((subsys_sd->s_type & CONFIGFS_DIR) &&
++			    !(subsys_sd->s_type & (CONFIGFS_USET_DROPPING |
++						   CONFIGFS_USET_CREATING))) {
++				ret = configfs_depend_prep(subsys_sd, target);
++				if (!ret)
++					break;
++			}
++		}
+ 	}
+ 
+-	/* Now we can execute core of depend item */
+-	ret = configfs_do_depend_item(subsys_sd, target);
++	if (!ret) {
++		p = target->ci_dentry->d_fsdata;
++		p->s_dependent_count += 1;
++	}
+ 
+-	if (target_subsys != caller_subsys)
+-out_root_unlock:
+-		/*
+-		 * We were called from subsystem other than our target so we
+-		 * took some locks so now it's time to release them
+-		 */
+-		inode_unlock(d_inode(root->cg_item.ci_dentry));
++	spin_unlock(&configfs_dirent_lock);
+ 
+ 	return ret;
+ }
+
+---
+base-commit: b6a9fa34ce4187cb69d3c588a4bbffc31ce5db8f
+change-id: 20261204-fix-krn-2026-0008-aea167dcd992
+
+Best regards,
 -- 
-2.54.0 (Apple Git-157)
+Mostafa Amin <mostafa.amin@windriver.com>
 
