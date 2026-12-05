@@ -1,88 +1,123 @@
-From: Arun Iyengar <aiyengar1990@gmail.com>
-Date: Sat, 05 Dec 2026 22:52:27 +0000
-Subject: [PATCH] media: verisilicon: av1: Refuse frames 57 to 64 pixels
- high
+From: Alexandre Marquet <tb@a-marquet.fr>
+Subject: [PATCH v2 0/4] DRM Google Nexus 10 display support
+Date: Sun, 06 Dec 2026 00:44:24 +0100
+Message-Id: <20261206-drm-misc-next-manta-auxbus-v2-0-390b739ce0db@a-marquet.fr>
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261205-b4-av1-min-height-v1-1-52f646349e56@gmail.com>
-X-B4-Tracking: v=1; b=H4sIAAAAAAAC/yXMQQqDMBBA0avIrB3IDDbVXkVcaDo1UzCWREUQ7
- 97YLt/i/wOSRJUEj+KAKJsmnUMGlQU434dRUJ/ZwIYtsbnhUGG/EU4a0IuOfkGurWUyzd3VBLn
- 7RHnp/nu23d9pHd7ilmsE5/kFxczz+XUAAAA=
-X-Change-ID: 20261205-b4-av1-min-height-286621097c81
-To: Nicolas Dufresne <nicolas.dufresne@collabora.com>, 
- Benjamin Gaignard <benjamin.gaignard@collabora.com>, 
- Philipp Zabel <p.zabel@pengutronix.de>, 
- Mauro Carvalho Chehab <mchehab@kernel.org>, 
- Heiko Stuebner <heiko@sntech.de>, Hans Verkuil <hverkuil@kernel.org>
-Cc: linux-media@vger.kernel.org, linux-rockchip@lists.infradead.org, 
- linux-arm-kernel@lists.infradead.org, linux-kernel@vger.kernel.org, 
- Arun Iyengar <aiyengar1990@gmail.com>
-X-Mailer: b4 0.15.2
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1796511146; l=2288;
- i=aiyengar1990@gmail.com; s=20261110; h=from:subject:message-id;
- bh=psg2tgNymHgTbAgu9TslpA9gqOuSgsqBApHGYBcaLRI=;
- b=hJTiL6XJcwCGLrN6nFHEQwSK52fBnENnSxE0LyZKrum6OeHgqyZkIQCZsM1haf+sn48cy1QQI
- VbKWwHRsmIfCE/eb2s6zzOiEOArVa3vF2tsrAFT96jFXKx2IzjxEA8T
-X-Developer-Key: i=aiyengar1990@gmail.com; a=ed25519;
- pk=zXpRgUTrhaFe6jLyPqbBy3ccfkj04w0g2690Wv3mg+0=
-X-Endpoint-Received: by B4 Relay for aiyengar1990@gmail.com/20261110 with auth_id=1480
+X-B4-Tracking: v=1; b=H4sIANihFGsC/32NSw6CMBQAr0K69pl+RNSV9zAs+nmVmlC0H4Ih3
+ N2CcetyksnMTCIGh5FcqpkEHF10gy/AdxXRnfR3BGcKE075kVEuwIQeehc1eJwS9NInCTJPKkd
+ oVK2oNWdJxYmUwDOgddMWv7Vfjlk9UKe1uBqdi2kI7+0+stX7jZp/o5EBBSEPtRba1oKZqyxCe
+ GVMextIuyzLBz4XDIXZAAAA
+X-Change-ID: 20261023-drm-misc-next-manta-auxbus-7b5b0fd9a038
+To: Andrzej Hajda <andrzej.hajda@intel.com>, 
+ Neil Armstrong <neil.armstrong@linaro.org>, Robert Foss <rfoss@kernel.org>, 
+ Laurent Pinchart <Laurent.pinchart@ideasonboard.com>, 
+ Jonas Karlman <jonas@kwiboo.se>, Jernej Skrabec <jernej.skrabec@gmail.com>, 
+ Luca Ceresoli <luca.ceresoli@bootlin.com>, 
+ Maarten Lankhorst <maarten.lankhorst@linux.intel.com>, 
+ Maxime Ripard <mripard@kernel.org>, Thomas Zimmermann <tzimmermann@suse.de>, 
+ David Airlie <airlied@gmail.com>, Simona Vetter <simona@ffwll.ch>, 
+ Jingoo Han <jingoohan1@gmail.com>, Inki Dae <inki.dae@samsung.com>, 
+ Inki Dae <daeinki@gmail.com>, Seung-Woo Kim <sw0312.kim@samsung.com>, 
+ Kyungmin Park <kyungmin.park@samsung.com>, 
+ Krzysztof Kozlowski <krzk@kernel.org>, 
+ Peter Griffin <peter.griffin@linaro.org>, 
+ Alim Akhtar <alim.akhtar@samsung.com>, 
+ Douglas Anderson <dianders@chromium.org>, 
+ Jessica Zhang <jesszhan0024@gmail.com>
+Cc: dri-devel@lists.freedesktop.org, linux-kernel@vger.kernel.org, 
+ linux-arm-kernel@lists.infradead.org, linux-samsung-soc@vger.kernel.org, 
+ Lukas Timmermann <linux@timmermann.space>, 
+ Henrik Grimler <henrik@grimler.se>, Hendrik Noack <hendrik-noack@gmx.de>, 
+ Nikita Zhandarovich <n.zhandarovich@fintech.ru>, 
+ Alexandre Marquet <tb@a-marquet.fr>, 
+ Marek Szyprowski <m.szyprowski@samsung.com>
+X-Mailer: b4 0.16.0
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1796514285; l=3280;
+ i=tb@a-marquet.fr; s=20261023; h=from:subject:message-id;
+ bh=+ke+DSmnAtJkPa5efhciC6JxLVWkxsZilovEyOAN6LQ=;
+ b=+/I1efluoiQ+ix7AnMlui1bKPDUDhB7jMAMltXdNl2qT/e4KarzV1l8oHdGItnQV3eO9db2Gl
+ WTgY17pPgR9AO5APJlIySJmIR9ooNn8SIUtJHPxjDWnaHa2DsrHgIzg
+X-Developer-Key: i=tb@a-marquet.fr; a=ed25519;
+ pk=zVRSO6FDK46rqmeA2GuzAhM24eFlUq1QpmXi9/KCFyk=
+X-Endpoint-Received: by B4 Relay for tb@a-marquet.fr/20261023 with auth_id=1334
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-The RK3588 AV1 decoder does not finish a frame that is 8 blocks (57 to 64
-pixels) high: 64 at widths 16 to 256, and 58, 60 and 62 at width 128,
-with 64 and 128 pixel superblocks. Each frame ends in the decoder timeout
-(status 0x00040100) after about 0.7 seconds and its buffer is returned
-with the error flag. Rockchip's MPP computes the height-dependent
-registers the same way and has no special case for these heights.
+This series proposes to add an entry in panel_edp for the panel used in
+the Google Nexus 10, as well as two modifications in analogix_dp and
+exynos_dp, which allow to effectively enable the use of DP AUX channel
+on the platform.
 
-Fail these frames before starting the decoder.
-
-Fixes: 727a400686a2 ("media: verisilicon: Add Rockchip AV1 decoder")
-Signed-off-by: Arun Iyengar <aiyengar1990@gmail.com>
+Signed-off-by: Alexandre Marquet <tb@a-marquet.fr>
 ---
-Tested on an Orange Pi 5 (RK3588S): AV1 frames 128 wide and 57 to 64 high
-are refused without starting the decoder (before: 0.7 s timeout per frame
-at heights 58, 60, 62 and 64); heights 49 to 56 and 65 to 80 decode
-bit-exact with FFmpeg and GStreamer.
+This is v2 of the series submitted on 2026-10-27 [2], containing only
+the DRM patches (analogix_dp, exynos_dp, panel_edp) that were separated
+from the original display support series [1].
 
-Developed with Claude (Anthropic), which wrote the code and the commit
-messages. I reviewed every change.
+Changes in v2:
+- PATCH 1/4: Release DP_INC_BG if needed, and make sure not to change
+  the current behaviour of analogix_dp_set_analog_power_down() when
+  called with ANALOG_TOTAL.
+- PATCH 2/4: Fix typos in commit message, better description of the
+  changes.
+- PATCH 3/4 (new): put the various panel_delay in panel_edp in lexical
+  order
+- PATCH 4/4 (was 3/3 in v1): - Fix typo in the commit message.
+			     - Add and use a new panel_delay
+			       delay_200_500_e97.
+			     - Document the source and reasoning for the
+			       display timings in the commit message
+
+Please note that a functionally equivalent (and better described)
+version of PATCH 2/4 can be found in [3].
+
+[1] https://lore.kernel.org/all/20260423-manta-display-v1-0-196f80c5673a@timmermann.space/
+[2] https://patch.msgid.link/20261027-drm-misc-next-manta-auxbus-v1-0-3a45c3cf531d@a-marquet.fr
+[3] https://lore.kernel.org/all/20261119223843.3694307-1-m.szyprowski@samsung.com/
+
+To: Andrzej Hajda <andrzej.hajda@intel.com>
+To: Neil Armstrong <neil.armstrong@linaro.org>
+To: Robert Foss <rfoss@kernel.org>
+To: Laurent Pinchart <Laurent.pinchart@ideasonboard.com>
+To: Jonas Karlman <jonas@kwiboo.se>
+To: Jernej Skrabec <jernej.skrabec@gmail.com>
+To: Luca Ceresoli <luca.ceresoli@bootlin.com>
+To: Maarten Lankhorst <maarten.lankhorst@linux.intel.com>
+To: Maxime Ripard <mripard@kernel.org>
+To: Thomas Zimmermann <tzimmermann@suse.de>
+To: David Airlie <airlied@gmail.com>
+To: Simona Vetter <simona@ffwll.ch>
+To: Jingoo Han <jingoohan1@gmail.com>
+To: Inki Dae <inki.dae@samsung.com>
+To: Seung-Woo Kim <sw0312.kim@samsung.com>
+To: Kyungmin Park <kyungmin.park@samsung.com>
+To: Krzysztof Kozlowski <krzk@kernel.org>
+To: Peter Griffin <peter.griffin@linaro.org>
+To: Alim Akhtar <alim.akhtar@samsung.com>
+To: Douglas Anderson <dianders@chromium.org>
+To: Jessica Zhang <jesszhan0024@gmail.com>
+Cc: dri-devel@lists.freedesktop.org
+Cc: linux-kernel@vger.kernel.org
+Cc: linux-arm-kernel@lists.infradead.org
+Cc: linux-samsung-soc@vger.kernel.org
+
 ---
- drivers/media/platform/verisilicon/rockchip_vpu981_hw_av1_dec.c | 7 +++++++
- 1 file changed, 7 insertions(+)
+Alexandre Marquet (4):
+      drm/bridge: analogix_dp: deassert DP_PHY_PD on power-on for exynos
+      drm/exynos: exynos_dp: change poweron/off to encoder enable/disable
+      drm/panel-edp: put panel delays in lexical order
+      drm/panel-edp: Add SEC LTL101DL02-002 panel
 
-diff --git a/drivers/media/platform/verisilicon/rockchip_vpu981_hw_av1_dec.c b/drivers/media/platform/verisilicon/rockchip_vpu981_hw_av1_dec.c
-index f143df99cdb5..171b4088b49e 100644
---- a/drivers/media/platform/verisilicon/rockchip_vpu981_hw_av1_dec.c
-+++ b/drivers/media/platform/verisilicon/rockchip_vpu981_hw_av1_dec.c
-@@ -1375,6 +1375,7 @@ rockchip_vpu981_av1_dec_set_output_buffer(struct hantro_ctx *ctx)
- 
- int rockchip_vpu981_av1_dec_run(struct hantro_ctx *ctx)
- {
-+	struct hantro_av1_dec_ctrls *ctrls = &ctx->av1_dec.ctrls;
- 	struct hantro_dev *vpu = ctx->dev;
- 	struct vb2_v4l2_buffer *vb2_src;
- 	int ret;
-@@ -1385,6 +1386,12 @@ int rockchip_vpu981_av1_dec_run(struct hantro_ctx *ctx)
- 	if (ret)
- 		goto prepare_error;
- 
-+	/* The decoder times out on frames 8 blocks (57 to 64 pixels) high */
-+	if (DIV_ROUND_UP(ctrls->frame->frame_height_minus_1 + 1, 8) == 8) {
-+		ret = -EINVAL;
-+		goto prepare_error;
-+	}
-+
- 	vb2_src = hantro_get_src_buf(ctx);
- 	if (!vb2_src) {
- 		ret = -EINVAL;
-
+ drivers/gpu/drm/bridge/analogix/analogix_dp_reg.c |  84 +++++++------
+ drivers/gpu/drm/exynos/exynos_dp.c                |  40 ++-----
+ drivers/gpu/drm/panel/panel-edp.c                 | 138 ++++++++++++----------
+ 3 files changed, 132 insertions(+), 130 deletions(-)
 ---
-base-commit: fd568e1139cc43b39fad1108463d1f7681d82ce2
-change-id: 20261205-b4-av1-min-height-286621097c81
+base-commit: b5a1ab58fb6535064d79c26f3d53936e88769339
+change-id: 20261023-drm-misc-next-manta-auxbus-7b5b0fd9a038
 
 Best regards,
 --  
-Arun Iyengar <aiyengar1990@gmail.com>
+Alexandre Marquet <tb@a-marquet.fr>
 
