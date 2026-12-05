@@ -1,93 +1,55 @@
 From: Maoyi Xie <maoyixie.tju@gmail.com>
-Date: Sun, 06 Dec 2026 01:03:39 +0800
-Subject: [PATCH] iio: accel: adxl345: prevent FIFO buffer overflow in
- adxl345_fifo_transfer()
+Subject: [PATCH 0/4] media: cx18, ivtv: fix four out-of-bounds accesses
+Date: Sun, 06 Dec 2026 01:05:09 +0800
+Message-Id: <20261206-cx18-ivtv-bounds-v1-0-8d451af5ec19@gmail.com>
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261206-adxl345-fifo-entries-v1-1-eb78a5a685d2@gmail.com>
-X-B4-Tracking: v=1; b=H4sIAOpDFGsC/22MQQrCMBBFr1Jm7UAzsQG9irhIphM7IqkkVQqld
- zfRrcv3+e9tUCSrFDh3G2R5a9E5VTCHDnjy6SaoY2Wgnpyh3qEf14c9Dhg1zihpaTayOB6siZZ
- OBFV9Zom6frOX64/LK9yFl9Zqj+CLYMg+8dSmv9X2gX3/AAhLJyykAAAA
-X-Change-ID: 20261206-adxl345-fifo-entries-ce6c531f3292
-To: Jonathan Cameron <jic23@kernel.org>
-Cc: Lothar Rubusch <l.rubusch@gmail.com>, linux-iio@vger.kernel.org, 
- David Lechner <dlechner@baylibre.com>, linux@analog.com, 
- Andy Shevchenko <andy@kernel.org>, 
- Michael Hennerich <Michael.Hennerich@analog.com>, 
- =?utf-8?q?Nuno_S=C3=A1?= <nuno.sa@analog.com>, 
- Maoyi Xie <maoyixie.tju@gmail.com>
+X-B4-Tracking: v=1; b=H4sIAEVEFGsC/2WMTQ6CMBBGr0Jm7SS0hKbxKsZFO4wyLorpQENCu
+ LutLl2+7+cdoJyFFa7dAZmLqCypgrl0QHNIT0aZKoPtrTO2d0i78ShlLRiXLU2K5GgIwfrR+RH
+ q7Z35IftXebv/WLf4Ylqbpy1iUMaYQ6K5RX/G1sN5fgBC1eSynAAAAA==
+X-Change-ID: 20261206-cx18-ivtv-bounds-c6c3aa285685
+To: Andy Walls <awalls@md.metrocast.net>, 
+ Mauro Carvalho Chehab <mchehab@kernel.org>
+Cc: linux-media@vger.kernel.org, Maoyi Xie <maoyixie.tju@gmail.com>, 
+ Hans Verkuil <hverkuil@kernel.org>
 X-Mailer: b4 0.15.2
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1796490218; l=2354;
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1796490309; l=1204;
  i=maoyixie.tju@gmail.com; s=20261205; h=from:subject:message-id;
- bh=5PGDXG8KfIwuebTr4Yw4hFqmMxYvF4DfyqlpoKDWaH0=;
- b=uahu4jE4DLgajDXFCmAE8gxxKTtDevkakL7BbhVjVAJig1zQ0xPPFPNNruuIcfpUbT30o9MOu
- N8h2/5JD8cxC5yrPWnKFzSjIEx2385kbTfkiDxLkxn0g5bslCVcaXX1
+ bh=d/lTFE+CtRKyaA36Nh70FWu4HLZaMkKOi+NV9vzFR3k=;
+ b=/M0ZrWLRYS2n79viPuXFdspAZpfSuUZ/s8YFObjFOc+N8fdIj5QdND9m/GE7N6vXoHy5shROo
+ J6FPShd8tl6C3EBASpmL3VhK5pzPEtuKNI894bfmxYe+flcdRsg3hpr
 X-Developer-Key: i=maoyixie.tju@gmail.com; a=ed25519;
  pk=ydzJ0f1uQvj5L6EhJ06HNQgqdJc9AbK3VpVFt+TW8R8=
 X-Endpoint-Received: by B4 Relay for maoyixie.tju@gmail.com/20261205 with auth_id=1755
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-adxl345_get_samples() returns the 6-bit entries field of FIFO_STATUS.
-adxl345_fifo_transfer() then reads that many samples of three axes into
-fifo_buf. The data sheet says that up to 33 entries are available, 32 in
-the FIFO and one at the output filter. Because of missing parentheses,
-fifo_buf has 97 elements instead of 99. Reading 33 samples writes four
-bytes past it. A count above 33 needs a chip or bus that returns a value
-it should not.
+cx18 and ivtv have the same two out-of-bounds accesses. Neither needs
+a faulty card. An application can make the ALSA PCM copy write past its
+buffer (patches 1 and 2). The pack header check reads up to 8 bytes
+past the data (patches 3 and 4).
 
-Size fifo_buf for 33 samples and return -EIO for a larger count, as was
-done for adxl313 [1].
-
-[1] https://lore.kernel.org/all/20261123075122.373060-3-lee@kernel.org/
-
-Fixes: cf04212d1fe7 ("iio: accel: adxl345: add FIFO with watermark events")
-Co-developed-by: Kaixuan Li <kaixuan.li@ntu.edu.sg>
-Signed-off-by: Kaixuan Li <kaixuan.li@ntu.edu.sg>
-Signed-off-by: Maoyi Xie <maoyixie.tju@gmail.com>
----
 Found with a CodeQL-based static analysis tool that we are developing.
-Reproduced in a userspace harness under ASan. Not tested on hardware.
+Each case was reproduced in a userspace harness. Not tested on hardware.
+Compile-tested with W=1 on next-20261116.
 
-The entries field may only count the 32 entries stored in the FIFO. If
-so, this is hardening only.
-
-I used an LLM to help write the harness and this patch.
----
- drivers/iio/accel/adxl345_core.c | 9 +++++++--
- 1 file changed, 7 insertions(+), 2 deletions(-)
-
-diff --git a/drivers/iio/accel/adxl345_core.c b/drivers/iio/accel/adxl345_core.c
-index bbefe3aa5ed4..dccb1b3745cd 100644
---- a/drivers/iio/accel/adxl345_core.c
-+++ b/drivers/iio/accel/adxl345_core.c
-@@ -203,7 +203,7 @@ struct adxl345_state {
- 	u32 tap_latent_us;
- 	u32 tap_window_us;
- 
--	__le16 fifo_buf[ADXL345_DIRS * ADXL345_FIFO_SIZE + 1] __aligned(IIO_DMA_MINALIGN);
-+	__le16 fifo_buf[ADXL345_DIRS * (ADXL345_FIFO_SIZE + 1)] __aligned(IIO_DMA_MINALIGN);
- };
- 
- static const struct iio_event_spec adxl345_events[] = {
-@@ -1599,7 +1599,12 @@ static int adxl345_get_samples(struct adxl345_state *st)
- 	if (ret)
- 		return ret;
- 
--	return FIELD_GET(ADXL345_REG_FIFO_STATUS_MSK, regval);
-+	/* 32 FIFO entries plus 1 entry at the output filter */
-+	ret = FIELD_GET(ADXL345_REG_FIFO_STATUS_MSK, regval);
-+	if (ret > ADXL345_FIFO_SIZE + 1)
-+		return -EIO;
-+
-+	return ret;
- }
- 
- /**
+I used an LLM to help write the harness and these patches.
 
 ---
-base-commit: fba506008a5b548ad2708bc2765a039cb00a47ab
-change-id: 20261206-adxl345-fifo-entries-ce6c531f3292
+Maoyi Xie (4):
+      media: cx18: keep the ALSA PCM copy inside the buffer
+      media: ivtv: keep the ALSA PCM copy inside the buffer
+      media: cx18: keep the pack header check inside the buffer
+      media: ivtv: keep the pack header check inside the buffer
+
+ drivers/media/pci/cx18/cx18-alsa-pcm.c | 13 +++++++++++++
+ drivers/media/pci/cx18/cx18-fileops.c  |  4 ++++
+ drivers/media/pci/ivtv/ivtv-alsa-pcm.c | 13 +++++++++++++
+ drivers/media/pci/ivtv/ivtv-fileops.c  |  4 ++++
+ 4 files changed, 34 insertions(+)
+---
+base-commit: fd568e1139cc43b39fad1108463d1f7681d82ce2
+change-id: 20261206-cx18-ivtv-bounds-c6c3aa285685
 
 Best regards,
 -- 
