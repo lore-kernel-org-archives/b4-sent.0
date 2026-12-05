@@ -1,83 +1,111 @@
-From: Ernest Borowski <ernest.borowski.git@proton.me>
-Date: Sat, 05 Dec 2026 19:27:15 +0100
-Subject: [PATCH v2 3/3] fs/ntfs3: do not require compression unit 0 in
- later attribute segments
+From: Ricardo Pardini <ricardo@pardini.net>
+Subject: [PATCH v3 0/3] arm64: dts: rockchip: Add Mekotronics R58X-Pro
+Date: Sat, 05 Dec 2026 19:47:43 +0100
+Message-Id: <20261205-rk3588-mekotronics-r58x-pro-v3-0-1cef1cdf1e13@pardini.net>
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261205-b4-ntfs3-extent-checks-v2-3-dc320696db6a@proton.me>
-References: <20261205-b4-ntfs3-extent-checks-v2-0-dc320696db6a@proton.me>
-In-Reply-To: <20261205-b4-ntfs3-extent-checks-v2-0-dc320696db6a@proton.me>
-To: Konstantin Komarov <almaz.alexandrovich@paragon-software.com>
-Cc: Zhan Xusheng <zhanxusheng1024@gmail.com>, 
- Joas Antonio dos Santos <joasantonio108@gmail.com>, ntfs3@lists.linux.dev, 
- linux-kernel@vger.kernel.org, stable@vger.kernel.org, 
- Ernest Borowski <ernest.borowski.git@proton.me>
-X-Mailer: b4 0.15.2
-X-Developer-Signature: v=1; a=openpgp-sha256; l=2143;
- i=ernest.borowski.git@proton.me; s=default; h=from:subject:message-id;
- bh=xNRKFHy9pfUErH3/4kbcMCf7k3oAwwGKN2MkgLLl1dE=;
- b=owGbwMvMwCVWzJ65uCpJ5D/jabUkhmyR8Eah3+fjLLwcjRMOn0gSamcX1I1I1Ck5Z3V71W7zg
- Kl9vqs6SlkYxLgYZMUUWTr+3wjxCfn2aVmcVh/MHFYmkCEMXJwCMBHTqYwMvxP3hW8RiDE/9UMv
- ZPadyuScpv4Ha37MybloKzPfYH/veYb/lTt+TEtpMfN0NG/eIDh/s9f0l49cny3Ic+36pholvmM
- fKwA=
-X-Developer-Key: i=ernest.borowski.git@proton.me; a=openpgp;
- fpr=88FFD8544C54F6F2A65E2A8E730769A37A6214FF
-X-Endpoint-Received: by B4 Relay for ernest.borowski.git@proton.me/default with auth_id=1589
+X-B4-Tracking: v=1; b=H4sIAE9cFGsC/33NSw6CMBSF4a2Yjq3pC2kcuQ/joJSLXIktuUWCI
+ exdQAc6YXiSk+8fWQJCSOy0GxlBjwljmIfe75ivXbgBx3LeTAl1lFJaTo3OrOUPaGJHMaBPnDI
+ 78JYiz4yvSmeK0jrDZqElqHBY9cv1s9OzuIPvFnJ51Ji6SK8138vl9y0psVnqJRfcQC68yHOfF
+ +bcOiox4CFAx5ZWr341va2pWVNOGy18lVXW/mvTNL0BS/dIWCgBAAA=
+X-Change-ID: 20261118-rk3588-mekotronics-r58x-pro-54cfda4bd8a4
+To: Rob Herring <robh@kernel.org>, Krzysztof Kozlowski <krzk+dt@kernel.org>, 
+ Conor Dooley <conor+dt@kernel.org>, Heiko Stuebner <heiko@sntech.de>
+Cc: devicetree@vger.kernel.org, linux-kernel@vger.kernel.org, 
+ linux-arm-kernel@lists.infradead.org, linux-rockchip@lists.infradead.org, 
+ Sebastian Reichel <sebastian.reichel@collabora.com>, 
+ Ricardo Pardini <ricardo@pardini.net>
+X-Mailer: b4 0.16.0
+X-Developer-Signature: v=1; a=openpgp-sha256; l=3815; i=ricardo@pardini.net;
+ h=from:subject:message-id; bh=uSCOhHBZ0fK9JQ1wcpH4oNUkQZwL3AA/yHJWRFyq5mA=;
+ b=owEBbQGS/pANAwAKATteP+Oex+3pAcsmYgBrFFxW+AqDAJt5h4lQdqcR/KbtoVdigAsIpCQq8
+ IUSAbMSlxCJATMEAAEKAB0WIQSsGCMM9q/qytxIiJM7Xj/jnsft6QUCaxRcVgAKCRA7Xj/jnsft
+ 6a5lB/9JsN0/LGLzBKlFzexXHsJB4PQy9S0rZzuz8kiWVv5EIZQZMvpi8HDCpjUdRGCz4me8LlV
+ 7lGPFFXXoKrwS8YHYTWciFQB+/feR1pVRi1M74XY4iRBFYGTL0ZGQgwyk2leGqkAo+ekjU8zBfY
+ QjgWB88f+/9eABF33dvGsGEbUBFPHhwsEkCdINubQp2D6CMD7EShUjVZ/rUP9RY4HrFJC527xqV
+ uDBdAu2CDbroy4KQEKavavs3WHiGCijAvbxkSfxwZR6RQ7ZifJrhVniD0bKxxGAIt+nTInpYnIo
+ bkoKHlqVK7Do5ZxE1RzMr7hOjBf2a24akrEWeuPuItt7EUX6
+X-Developer-Key: i=ricardo@pardini.net; a=openpgp;
+ fpr=AC18230CF6AFEACADC4888933B5E3FE39EC7EDE9
+X-Endpoint-Received: by B4 Relay for ricardo@pardini.net/default with auth_id=588
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-mi_enum_attr() requires the compression unit of every non-resident
-attribute segment except the first one of a sparse or compressed
-attribute to be 0. ntfs-3g (libntfs ntfs_non_resident_attr_record_add())
-writes the standard compression unit (4) into every segment of a
-compressed attribute, so a compressed file whose runs no longer fit in
-one MFT record cannot be read by ntfs3:
+This series adds support for the Mekotronics R58X-Pro, an industrial
+mini PC based on the Rockchip RK3588.
 
-  ntfs3(loop0): ino=7011, mi_enum_attr
+There is no public schematic; the DT is based on Armbian's and on the
+vendor BSP DT.
 
-and every read returns -EINVAL, while ntfs-3g, the ntfs driver and
-ntfsck read and check the file fine. The segment was silently skipped
-instead before
-commit 2afd4d267e6d ("fs/ntfs3: Mark inode as bad as soon as error detected in mi_enum_attr()").
+dt-check-style --mode=strict is clean except where the existing
+rockchip DTs differ (pinctrl-names first, no blank line before status)
+and for names fixed by bindings.
 
-ntfs3 never uses the compression unit of a later segment.
-attr_is_frame_compressed() and the other users take it from the first
-segment, and since the previous patch a later segment is never taken
-for the first one, also in a record without an attribute list. Check it
-only in the first segment of an attribute that is neither sparse nor
-compressed.
+GMAC0 gets RX CRC errors with rgmii-id under iperf3 load, so it uses
+rgmii-rxid with tx_delay = <0x44>; GMAC1 uses rgmii-id.
 
-Reproduced on a 64 MiB volume with 512-byte clusters and fragmented free
-space: ntfs-3g writes a 3 MB compressible file into a compressed
-directory; its $DATA takes three MFT records, all with compression unit
-4.
+The Type-C port is source only (the board is powered from a 12V barrel
+jack). usbdp_phy0 has both orientation-switch and mode-switch, as
+asked for in the cover letter of [2]. On its own, v7.4-rc4 brings up
+USB 3.0 in either orientation at boot, but when the cable is re-plugged
+the other way round, the SuperSpeed link does not come up until the
+USBDP PHY is re-initialized. With Sebastian Reichel's pending DWC3 glue
+[1] and USBDP [2] series applied, it works in both orientations on
+hotplug. DP alt mode goes to dp0 (VP1) through usbdp_phy0. With [1],
+[2] and the dw-dp series [3], an Apple USB-C to HDMI adapter gives
+1080p60 in both orientations, with USB 3.0 on the adapter working too.
 
-Fixes: 4342306f0f0d ("fs/ntfs3: Add file operations and implementation")
-Cc: stable@vger.kernel.org
-Signed-off-by: Ernest Borowski <ernest.borowski.git@proton.me>
+Tested on the board with v7.4-rc4: it boots from eMMC and NVMe, and
+both GbE ports, USB 3.0 over Type-C, the HDMI and DP outputs, DP alt
+mode, headphone audio, the RTC, WiFi/BT, the LEDs, the keys, the GPU
+(Panfrost) and the NPU (Mesa Teflon) work.
+
+I used Claude for cleanups, ordering and naming, according to recent
+series lore.
+
+[1] https://lore.kernel.org/all/20261114-b4-rockchip-dwc3-rockchip-glue-v19-0-b79fb5f4b42a@collabora.com/
+[2] https://lore.kernel.org/all/20261119-b4-rockchip-usbdp-cleanup-part3-v18-0-fb325e336494@collabora.com/
+[3] https://lore.kernel.org/all/20261114-synopsys-dw-dp-improvements-v12-0-d42d3dc5bdd4@collabora.com/
+[4] https://lore.kernel.org/all/20261126-rockchip-usb-c-dp-altmode-v1-0-7991eb5bb426@collabora.com/
+
 ---
- fs/ntfs3/record.c | 7 ++++++-
- 1 file changed, 6 insertions(+), 1 deletion(-)
+Changes in v3:
+- Set the DP alt mode VDO to 0x1c46 instead of the vendor 0xffffffff,
+  as done for the other Rockchip boards in [4]
+- Rename the usbdp_phy0 DP output endpoint to usbdp_phy0_dp_out, to
+  match the naming in [4]
+- Set PDO_FIXED_DATA_SWAP in the USB-C source PDO: the port is
+  source-only with a dual data role, so device mode needs a DR_Swap,
+  which partners only accept with the Dual-Role Data bit set
+- Route the headphone jack from LOUT2/ROUT2 instead of LOUT1/ROUT1:
+  the board's only audio jack is wired to the codec's second output
+- Re-tested DP alt mode and USB 3.0 on the adapter with the new VDO
+- Link to v2: https://patch.msgid.link/20261123-rk3588-mekotronics-r58x-pro-v2-0-2a3430cf5f88@pardini.net
 
-diff --git a/fs/ntfs3/record.c b/fs/ntfs3/record.c
-index 050af1b0019..b24a7cccc78 100644
---- a/fs/ntfs3/record.c
-+++ b/fs/ntfs3/record.c
-@@ -381,7 +381,12 @@ struct ATTRIB *mi_enum_attr(struct ntfs_inode *ni, struct mft_inode *mi,
- 		if (tot_size > alloc_size)
- 			goto out;
- 	} else {
--		if (attr->nres.c_unit)
-+		/*
-+		 * Only the compression unit of the first segment is used.
-+		 * ntfs-3g also stores it in the later segments of a compressed
-+		 * attribute, so do not insist on 0 there.
-+		 */
-+		if (!svcn && attr->nres.c_unit)
- 			goto out;
- 
- 		if (alloc_size > mi->sbi->volume.size)
+Changes in v2:
+- Describe DP alt mode on the Type-C port (dp0 via usbdp_phy0)
+- Keep the default USB3 PHY on usb_host1_xhci, so the USBDP PHY disables
+  the unused U3 port (Sashiko)
+- Pull down the BT host-wake pin, it is active high (Sashiko)
+- Add pinctrl for the HDMI0 FRL enable GPIO (Sashiko)
+- Link to v1: https://patch.msgid.link/20261120-rk3588-mekotronics-r58x-pro-v1-0-4e70c077c7b4@pardini.net
 
--- 
-2.56.1
+---
+Ricardo Pardini (3):
+      dt-bindings: vendor-prefixes: Add Mekotronics
+      dt-bindings: arm: rockchip: Add Mekotronics R58X-Pro
+      arm64: dts: rockchip: Add Mekotronics R58X-Pro
+
+ .../devicetree/bindings/arm/rockchip.yaml          |    5 +
+ .../devicetree/bindings/vendor-prefixes.yaml       |    2 +
+ arch/arm64/boot/dts/rockchip/Makefile              |    1 +
+ .../dts/rockchip/rk3588-mekotronics-r58x-pro.dts   | 1286 ++++++++++++++++++++
+ 4 files changed, 1294 insertions(+)
+---
+base-commit: 23c62304dde29abe92013d85910d03a77dada35d
+change-id: 20261118-rk3588-mekotronics-r58x-pro-54cfda4bd8a4
+
+Best regards,
+--  
+Ricardo Pardini <ricardo@pardini.net>
 
