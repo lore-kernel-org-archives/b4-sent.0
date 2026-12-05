@@ -1,11 +1,10 @@
 From: Alexandre Marquet <tb@a-marquet.fr>
-Date: Sun, 06 Dec 2026 00:44:26 +0100
-Subject: [PATCH v2 2/4] drm/exynos: exynos_dp: change poweron/off to
- encoder enable/disable
+Date: Sun, 06 Dec 2026 00:44:27 +0100
+Subject: [PATCH v2 3/4] drm/panel-edp: put panel delays in lexical order
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261206-drm-misc-next-manta-auxbus-v2-2-390b739ce0db@a-marquet.fr>
+Message-Id: <20261206-drm-misc-next-manta-auxbus-v2-3-390b739ce0db@a-marquet.fr>
 References: <20261206-drm-misc-next-manta-auxbus-v2-0-390b739ce0db@a-marquet.fr>
 In-Reply-To: <20261206-drm-misc-next-manta-auxbus-v2-0-390b739ce0db@a-marquet.fr>
 To: Andrzej Hajda <andrzej.hajda@intel.com>, 
@@ -29,110 +28,253 @@ Cc: dri-devel@lists.freedesktop.org, linux-kernel@vger.kernel.org,
  Lukas Timmermann <linux@timmermann.space>, 
  Henrik Grimler <henrik@grimler.se>, Hendrik Noack <hendrik-noack@gmx.de>, 
  Nikita Zhandarovich <n.zhandarovich@fintech.ru>, 
- Alexandre Marquet <tb@a-marquet.fr>, 
- Marek Szyprowski <m.szyprowski@samsung.com>
+ Alexandre Marquet <tb@a-marquet.fr>
 X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1796514285; l=3404;
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1796514285; l=6380;
  i=tb@a-marquet.fr; s=20261023; h=from:subject:message-id;
- bh=0Z+R+nkOPc/CAhriP1wyNpnQD4IUHKLcZnhLfampdNk=;
- b=GfCxS2xwXlDOzs/Uc0SUl9f6rGlGn1yF2gMoTOT5G6dUU65og2STBhwFf/frj9J9xILuxwNYW
- T1cQBFBhqi/C9MQG900LEG0eQb6hKetNkrew/4248mmSdaoNWUIG9sn
+ bh=cdSt4ibq2fHqbO0GFqTM41oWcNalUlMnHfAR352dBe4=;
+ b=YYZC9ocXSgtn4155OM6KxYm1rQ5ebP938q90fvMSV6BN/BWZFT+J3E/yad86ah9iOXtkrB05F
+ 0ogUL9CJFGYAwY9erE6tbFxeETT2s14uKulEpkj1JAe2/erB3N/WxkS
 X-Developer-Key: i=tb@a-marquet.fr; a=ed25519;
  pk=zVRSO6FDK46rqmeA2GuzAhM24eFlUq1QpmXi9/KCFyk=
 X-Endpoint-Received: by B4 Relay for tb@a-marquet.fr/20261023 with auth_id=1334
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-Current functions exynos_dp_poweron()/exynos_dp_poweroff(), that
-supposedly powers on/off the device, actually only enable the encoder
-clock. This causes issues where poweron() calls fail silently in
-analogix_dp_probe(), leading in some cases to a state where the encoder
-is never enabled but the rest of the driver assumes that it is.
-
-This commit fixes the issue by moving the code enabling/disabling
-encoder clocks from the analogix DP bridge platform data, to the DRM
-encoder funcs struct (exynos_dp_encoder_helper_funcs).
+No functional change. Ordering is actually pseudo-lexical, as numbers
+are compared as a whole (to get 1-2-10-20 rather than 1-10-2-20).
 
 Signed-off-by: Alexandre Marquet <tb@a-marquet.fr>
-Tested-by: Marek Szyprowski <m.szyprowski@samsung.com>
 ---
- drivers/gpu/drm/exynos/exynos_dp.c | 40 +++++++++++++-------------------------
- 1 file changed, 13 insertions(+), 27 deletions(-)
+ drivers/gpu/drm/panel/panel-edp.c | 136 +++++++++++++++++++-------------------
+ 1 file changed, 68 insertions(+), 68 deletions(-)
 
-diff --git a/drivers/gpu/drm/exynos/exynos_dp.c b/drivers/gpu/drm/exynos/exynos_dp.c
-index 4db7400c8a232..e6c43bd0018ea 100644
---- a/drivers/gpu/drm/exynos/exynos_dp.c
-+++ b/drivers/gpu/drm/exynos/exynos_dp.c
-@@ -43,39 +43,27 @@ struct exynos_dp_device {
- 	struct analogix_dp_plat_data plat_data;
+diff --git a/drivers/gpu/drm/panel/panel-edp.c b/drivers/gpu/drm/panel/panel-edp.c
+index fe2c1ce998475..9aab41dbc304e 100644
+--- a/drivers/gpu/drm/panel/panel-edp.c
++++ b/drivers/gpu/drm/panel/panel-edp.c
+@@ -1741,31 +1741,52 @@ static const struct of_device_id platform_of_match[] = {
+ };
+ MODULE_DEVICE_TABLE(of, platform_of_match);
+ 
+-static const struct panel_delay delay_200_500_p2e80 = {
+-	.hpd_absent = 200,
++static const struct panel_delay delay_50_500_e200_d200_po2e335 = {
++	.hpd_absent = 50,
+ 	.unprepare = 500,
+-	.prepare_to_enable = 80,
++	.enable = 200,
++	.disable = 200,
++	.powered_on_to_enable = 335,
  };
  
--static int exynos_dp_crtc_clock_enable(struct analogix_dp_plat_data *plat_data,
--				bool enable)
--{
--	struct exynos_dp_device *dp = to_dp(plat_data);
--	struct drm_encoder *encoder = &dp->encoder;
--
--	if (!encoder->crtc)
--		return -EPERM;
--
--	exynos_drm_pipe_clk_enable(to_exynos_crtc(encoder->crtc), enable);
--
--	return 0;
--}
--
--static int exynos_dp_poweron(struct analogix_dp_plat_data *plat_data)
-+static void exynos_dp_mode_set(struct drm_encoder *encoder,
-+			       struct drm_display_mode *mode,
-+			       struct drm_display_mode *adjusted_mode)
- {
--	return exynos_dp_crtc_clock_enable(plat_data, true);
- }
- 
--static int exynos_dp_poweroff(struct analogix_dp_plat_data *plat_data)
-+static void exynos_dp_crtc_clock_enable(struct drm_encoder *encoder,
-+					bool enable)
- {
--	return exynos_dp_crtc_clock_enable(plat_data, false);
-+	if (encoder->crtc)
-+		exynos_drm_pipe_clk_enable(to_exynos_crtc(encoder->crtc), enable);
- }
- 
--static void exynos_dp_mode_set(struct drm_encoder *encoder,
--			       struct drm_display_mode *mode,
--			       struct drm_display_mode *adjusted_mode)
-+static void exynos_dp_enable(struct drm_encoder *encoder)
- {
-+	exynos_dp_crtc_clock_enable(encoder, true);
- }
- 
--static void exynos_dp_nop(struct drm_encoder *encoder)
-+static void exynos_dp_disable(struct drm_encoder *encoder)
- {
--	/* do nothing */
-+	exynos_dp_crtc_clock_enable(encoder, false);
- }
- 
- static const struct drm_encoder_funcs exynos_dp_encoder_funcs = {
-@@ -84,8 +72,8 @@ static const struct drm_encoder_funcs exynos_dp_encoder_funcs = {
- 
- static const struct drm_encoder_helper_funcs exynos_dp_encoder_helper_funcs = {
- 	.mode_set = exynos_dp_mode_set,
--	.enable = exynos_dp_nop,
--	.disable = exynos_dp_nop,
-+	.enable = exynos_dp_enable,
-+	.disable = exynos_dp_disable,
+-static const struct panel_delay delay_200_500_e50_p2e80 = {
+-	.hpd_absent = 200,
++static const struct panel_delay delay_80_500_e50 = {
++	.hpd_absent = 80,
+ 	.unprepare = 500,
+ 	.enable = 50,
+-	.prepare_to_enable = 80,
  };
  
- static int exynos_dp_bind(struct device *dev, struct device *master, void *data)
-@@ -170,8 +158,6 @@ static int exynos_dp_probe(struct platform_device *pdev)
+-static const struct panel_delay delay_200_500_p2e100 = {
+-	.hpd_absent = 200,
++static const struct panel_delay delay_80_500_e50_d50 = {
++	.hpd_absent = 80,
+ 	.unprepare = 500,
+-	.prepare_to_enable = 100,
++	.enable = 50,
++	.disable = 50,
+ };
  
- 	/* The remote port can be either a panel or a bridge */
- 	dp->plat_data.dev_type = EXYNOS_DP;
--	dp->plat_data.power_on = exynos_dp_poweron;
--	dp->plat_data.power_off = exynos_dp_poweroff;
- 	dp->plat_data.ops = &exynos_dp_ops;
+-static const struct panel_delay delay_200_500_p2e200 = {
+-	.hpd_absent = 200,
++static const struct panel_delay delay_80_500_e80_p2e200 = {
++	.hpd_absent = 80,
+ 	.unprepare = 500,
++	.enable = 80,
+ 	.prepare_to_enable = 200,
+ };
  
- 	dp->adp = analogix_dp_probe(dev, &dp->plat_data);
++static const struct panel_delay delay_100_500_e200 = {
++	.hpd_absent = 100,
++	.unprepare = 500,
++	.enable = 200,
++};
++
++static const struct panel_delay delay_200_150_e50 = {
++	.hpd_absent = 200,
++	.unprepare = 150,
++	.enable = 50,
++};
++
++static const struct panel_delay delay_200_150_e200 = {
++	.hpd_absent = 200,
++	.unprepare = 150,
++	.enable = 200,
++};
++
+ static const struct panel_delay delay_200_500_e50 = {
+ 	.hpd_absent = 200,
+ 	.unprepare = 500,
+@@ -1780,63 +1801,59 @@ static const struct panel_delay delay_200_500_e50_d50_p2e200 = {
+ 	.prepare_to_enable = 200,
+ };
+ 
+-static const struct panel_delay delay_200_500_e80 = {
++static const struct panel_delay delay_200_500_e50_d100 = {
+ 	.hpd_absent = 200,
+ 	.unprepare = 500,
+-	.enable = 80,
++	.enable = 50,
++	.disable = 100,
+ };
+ 
+-static const struct panel_delay delay_200_500_e80_d50 = {
++static const struct panel_delay delay_200_500_e50_p2e80 = {
+ 	.hpd_absent = 200,
+ 	.unprepare = 500,
+-	.enable = 80,
+-	.disable = 50,
++	.enable = 50,
++	.prepare_to_enable = 80,
+ };
+ 
+-static const struct panel_delay delay_80_500_e50 = {
+-	.hpd_absent = 80,
++static const struct panel_delay delay_200_500_e50_po2e200 = {
++	.hpd_absent = 200,
+ 	.unprepare = 500,
+ 	.enable = 50,
++	.powered_on_to_enable = 200,
+ };
+ 
+-static const struct panel_delay delay_80_500_e80_p2e200 = {
+-	.hpd_absent = 80,
++static const struct panel_delay delay_200_500_e50_po2e200_d100 = {
++	.hpd_absent = 200,
+ 	.unprepare = 500,
+-	.enable = 80,
+-	.prepare_to_enable = 200,
++	.enable = 50,
++	.powered_on_to_enable = 200,
++	.disable = 100,
+ };
+ 
+-static const struct panel_delay delay_200_500_e80_pu100 = {
++static const struct panel_delay delay_200_500_e80 = {
+ 	.hpd_absent = 200,
+ 	.unprepare = 500,
+ 	.enable = 80,
+-	.pre_unprepare = 100,
+-};
+-
+-static const struct panel_delay delay_100_500_e200 = {
+-	.hpd_absent = 100,
+-	.unprepare = 500,
+-	.enable = 200,
+ };
+ 
+-static const struct panel_delay delay_200_500_e200 = {
++static const struct panel_delay delay_200_500_e80_d50 = {
+ 	.hpd_absent = 200,
+ 	.unprepare = 500,
+-	.enable = 200,
++	.enable = 80,
++	.disable = 50,
+ };
+ 
+-static const struct panel_delay delay_200_500_e200_d100 = {
++static const struct panel_delay delay_200_500_e80_pu100 = {
+ 	.hpd_absent = 200,
+ 	.unprepare = 500,
+-	.enable = 200,
+-	.disable = 100,
++	.enable = 80,
++	.pre_unprepare = 100,
+ };
+ 
+-static const struct panel_delay delay_200_500_e200_d200 = {
++static const struct panel_delay delay_200_500_e200 = {
+ 	.hpd_absent = 200,
+ 	.unprepare = 500,
+ 	.enable = 200,
+-	.disable = 200,
+ };
+ 
+ static const struct panel_delay delay_200_500_e200_d10 = {
+@@ -1853,31 +1870,18 @@ static const struct panel_delay delay_200_500_e200_d50 = {
+ 	.disable = 50,
+ };
+ 
+-static const struct panel_delay delay_200_150_e200 = {
+-	.hpd_absent = 200,
+-	.unprepare = 150,
+-	.enable = 200,
+-};
+-
+-static const struct panel_delay delay_200_500_e50_po2e200 = {
+-	.hpd_absent = 200,
+-	.unprepare = 500,
+-	.enable = 50,
+-	.powered_on_to_enable = 200,
+-};
+-
+-static const struct panel_delay delay_200_500_e50_po2e200_d100 = {
++static const struct panel_delay delay_200_500_e200_d100 = {
+ 	.hpd_absent = 200,
+ 	.unprepare = 500,
+-	.enable = 50,
+-	.powered_on_to_enable = 200,
++	.enable = 200,
+ 	.disable = 100,
+ };
+ 
+-static const struct panel_delay delay_200_150_e50 = {
++static const struct panel_delay delay_200_500_e200_d200 = {
+ 	.hpd_absent = 200,
+-	.unprepare = 150,
+-	.enable = 50,
++	.unprepare = 500,
++	.enable = 200,
++	.disable = 200,
+ };
+ 
+ static const struct panel_delay delay_200_500_e250 = {
+@@ -1886,26 +1890,22 @@ static const struct panel_delay delay_200_500_e250 = {
+ 	.enable = 250,
+ };
+ 
+-static const struct panel_delay delay_50_500_e200_d200_po2e335 = {
+-	.hpd_absent = 50,
++static const struct panel_delay delay_200_500_p2e80 = {
++	.hpd_absent = 200,
+ 	.unprepare = 500,
+-	.enable = 200,
+-	.disable = 200,
+-	.powered_on_to_enable = 335,
++	.prepare_to_enable = 80,
+ };
+ 
+-static const struct panel_delay delay_200_500_e50_d100 = {
++static const struct panel_delay delay_200_500_p2e100 = {
+ 	.hpd_absent = 200,
+ 	.unprepare = 500,
+-	.enable = 50,
+-	.disable = 100,
++	.prepare_to_enable = 100,
+ };
+ 
+-static const struct panel_delay delay_80_500_e50_d50 = {
+-	.hpd_absent = 80,
++static const struct panel_delay delay_200_500_p2e200 = {
++	.hpd_absent = 200,
+ 	.unprepare = 500,
+-	.enable = 50,
+-	.disable = 50,
++	.prepare_to_enable = 200,
+ };
+ 
+ #define EDP_PANEL_ENTRY(vend_chr_0, vend_chr_1, vend_chr_2, product_id, _delay, _name) \
 
 -- 
 2.43.0
