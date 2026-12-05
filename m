@@ -1,11 +1,11 @@
 From: Kalash Nainwal <kalash@nexthop.ai>
-Date: Fri, 04 Dec 2026 22:06:14 -0700
-Subject: [PATCH net-next v4 1/2] tcp: prefer a device-bound listener over
- an unbound SO_REUSEPORT one
+Date: Fri, 04 Dec 2026 22:06:15 -0700
+Subject: [PATCH net-next v4 2/2] selftests: net: add tcp_bound_dev_listener
+ test
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261204-tcp-l3mdev-exempt-ports-v4-1-b2d4465a937c@nexthop.ai>
+Message-Id: <20261204-tcp-l3mdev-exempt-ports-v4-2-b2d4465a937c@nexthop.ai>
 References: <20261204-tcp-l3mdev-exempt-ports-v4-0-b2d4465a937c@nexthop.ai>
 In-Reply-To: <20261204-tcp-l3mdev-exempt-ports-v4-0-b2d4465a937c@nexthop.ai>
 To: "David S. Miller" <davem@davemloft.net>, 
@@ -20,265 +20,437 @@ Cc: Shuah Khan <shuah@kernel.org>, netdev@vger.kernel.org,
  linux-doc@vger.kernel.org, linux-kernel@vger.kernel.org, 
  linux-kselftest@vger.kernel.org, Kalash Nainwal <kalash@nexthop.ai>
 X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=openpgp-sha256; l=10197; i=kalash@nexthop.ai;
- h=from:subject:message-id; bh=e0AfVAqLt8Jgil0ZQtzuUnDU1MHGzlhtDYr/ASCrboU=;
- b=owEB7QES/pANAwAKAdTKslu1X9B2AcsmYgBrE5vGH+nHBv0OR1I+InJBCFe3HeBaSVYy3wtIL
- g1Kw6l3EpSJAbMEAAEKAB0WIQSWKdfHnHcAucb08LDUyrJbtV/QdgUCaxObxgAKCRDUyrJbtV/Q
- dgSeC/wNtY7qWiarcjw+OO/7VTKPQPCezw09nv4jD2+ZrtvpnI685Hzncx7uRX2ZbLePCz9S/+M
- VT7+P83Zrv6RzS6LAcmkMnucOmyk1UfwDPRgJO3KPwKKvLCubOXPxO8p6kl66OUt5we0Y9Bsp0p
- c98wG8/whRuaijfPDnPxCiFvH04P31bhBFiaZuAexrTbOG5cSv9GAAq2jXjnQcuaCkSwFXGKEck
- C8fUWsnD0g4brN5oYasncYAtP0viWzi5QnGYz6ZtreIfshzkE3Jt0RALEvnJk5gs3ED52qnmamX
- 3+f66mfPjxMukFRXygSsKc2DPhtmSSyIdAL+fOjA7VrsCeDRgdf6K+BBwq356ULWF3um+g+9iob
- l96rapNuf04/9kfALHgAfwOS2D9q73mOmnTJglWxRQSzQKn1CKTpbYUUeX+9jq4RqSVCg1XxF5y
- lvJm6eRtlLLS/L0cpwXSklR+HoHuRZzqo0pCDPguc914/AM+hw41q3vBpxaK/md0vualY=
+X-Developer-Signature: v=1; a=openpgp-sha256; l=12333; i=kalash@nexthop.ai;
+ h=from:subject:message-id; bh=MubHrGFUHy/Tz7NhTzFIR12KY0zETC0HMS813V289v0=;
+ b=owEB7QES/pANAwAKAdTKslu1X9B2AcsmYgBrE5vGET6RooLtsVcApAuXfL/bXl1MEqZ5TazjJ
+ xyVJX31sTiJAbMEAAEKAB0WIQSWKdfHnHcAucb08LDUyrJbtV/QdgUCaxObxgAKCRDUyrJbtV/Q
+ dttADACiQazxcak4i8pMiP+bOujnW0eadSDb38mJvf8i/85hi9bTBnX19uhDGC0oeK0DDF1Q86p
+ u0HLn0QECtkOGyA7/HBcgeNc42wuKFGFBVDqOY2R0u30keOIw4xnXJ8oS/KRgj0fjGKes4ET0Sz
+ id6pBHL2QwabvTXQAYxieIcJwj+FELolyAPfGdLIsZF1GRi6ue4oU1IJ/8xrayRt4gaFvjSEIvG
+ t9WbAFmG1hUkvFrNtuBZUTjBoaGDxspPR9rMbH5Qhtze8bVEkDg3oKKNLBmmf1akMQo/xKxAOIM
+ yyjqKQa1hX5viq2t0c+ZcJyUx7m9NZyzmwkYBxapd39HLLnnf6JhiTAV4n4JPbK7DcroKqjKKDD
+ qgQCGltM7MK6sybdswqAVJ+nJVnGWiThvkbA/YVWVuntEJfphlZtqTFDuauhe9qQiYckymVj02K
+ +EwItpBCJiXwGz7AA4fWsSRGNWdXwzhC3w/dnr1mQ8t/uOPGe4JfXmmfYgfAvtEj0VKe4=
 X-Developer-Key: i=kalash@nexthop.ai; a=openpgp;
  fpr=9629D7C79C7700B9C6F4F0B0D4CAB25BB55FD076
 X-Endpoint-Received: by B4 Relay for kalash@nexthop.ai/default with auth_id=1588
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-compute_score() scores a listener bound to a device higher than an
-unbound one, but inet_lhash2_lookup() and inet6_lhash2_lookup() return
-the SO_REUSEPORT pick of the first socket that beats the current best
-score. An unbound and a device-bound listener are never in the same
-reuseport group, so when the unbound one is first in the bucket it
-takes the connections the device-bound one should get. AF_INET
-reuseport listeners are added at the head of the bucket and AF_INET6
-ones at the tail, so the result also differs between IPv4 and IPv6.
+Check that a TCP listener bound to a device takes the connections that
+arrive on it when an unbound listener shares the port with
+SO_REUSEPORT, in both listener creation orders, for IPv4 and IPv6:
 
-This affects connections that arrive in a VRF with tcp_l3mdev_accept=1,
-for example when only the VRF-bound listener has TCP-MD5 keys, and
-connections that arrive on a device that a listener is bound to with
-SO_BINDTODEVICE.
+- in a VRF (tcp_l3mdev_accept=1), a listener bound to the VRF or to the
+  VRF slave device wins, and an unbound listener alone still accepts;
+- in the default VRF, a listener bound to the ingress device wins, and
+  one bound to the VRF never does;
+- in a VRF, a listener bound to the VRF with SO_BINDTODEVICE only after
+  listen() also wins.
 
-Prefer a matching device-bound socket over an unbound one whatever
-their scores, and use the score only between sockets of the same kind.
-After a pick from an unbound reuseport group, keep scanning the bucket
-for a device-bound socket instead of returning the pick.
-
-To keep the fast reuseport return for everyone else, count the
-device-bound listeners in each listening bucket, and only keep
-scanning when the count is not zero. The count is updated under the
-bucket lock when a listener is hashed or unhashed, and when
-SO_BINDTODEVICE changes the device of a hashed listener. This follows
-commit acdcecc61285 ("udp: correct reuseport selection with connected
-sockets"), which falls back to scoring only for reuseport groups that
-have connected sockets.
-
-Update Documentation/networking/vrf.rst, which described the listener
-choice for VRF traffic as unspecified.
+Add a --bind-after-listen option to nettest for the last case.
 
 Signed-off-by: Kalash Nainwal <kalash@nexthop.ai>
 ---
- Documentation/networking/vrf.rst | 24 +++++++++++------------
- include/net/inet_hashtables.h    |  3 +++
- net/core/sock.c                  |  5 +++++
- net/ipv4/inet_hashtables.c       | 42 +++++++++++++++++++++++++++++++++++++---
- net/ipv6/inet6_hashtables.c      | 21 +++++++++++++++++---
- 5 files changed, 77 insertions(+), 18 deletions(-)
+ tools/testing/selftests/net/Makefile               |   1 +
+ tools/testing/selftests/net/nettest.c              |  17 +-
+ .../selftests/net/tcp_bound_dev_listener.sh        | 308 +++++++++++++++++++++
+ 3 files changed, 324 insertions(+), 2 deletions(-)
 
-diff --git a/Documentation/networking/vrf.rst b/Documentation/networking/vrf.rst
-index 0a9a6f968cb9..e49ce85c235e 100644
---- a/Documentation/networking/vrf.rst
-+++ b/Documentation/networking/vrf.rst
-@@ -144,18 +144,18 @@ default VRF are only handled by a socket not bound to any VRF::
- netfilter rules on the VRF device can be used to limit access to services
- running in the default VRF context as well.
+diff --git a/tools/testing/selftests/net/Makefile b/tools/testing/selftests/net/Makefile
+index 4409ecaf0b5f..8116fb9024f3 100644
+--- a/tools/testing/selftests/net/Makefile
++++ b/tools/testing/selftests/net/Makefile
+@@ -109,6 +109,7 @@ TEST_PROGS := \
+ 	srv6_hl2encap_red_l2vpn_test.sh \
+ 	srv6_iptunnel_cache.sh \
+ 	stress_reuseport_listen.sh \
++	tcp_bound_dev_listener.sh \
+ 	tcp_ecmp_failover.sh \
+ 	tcp_fastopen_backup_key.sh \
+ 	test_bridge_backup_port.sh \
+diff --git a/tools/testing/selftests/net/nettest.c b/tools/testing/selftests/net/nettest.c
+index 1f5227f3d64d..a3145d067999 100644
+--- a/tools/testing/selftests/net/nettest.c
++++ b/tools/testing/selftests/net/nettest.c
+@@ -78,7 +78,8 @@ struct sock_args {
+ 		     has_expected_raddr:1,
+ 		     bind_test_only:1,
+ 		     client_dontroute:1,
+-		     server_dontroute:1;
++		     server_dontroute:1,
++		     bind_after_listen:1;
  
--Using VRF-aware applications (applications which simultaneously create sockets
--outside and inside VRFs) in conjunction with ``net.ipv4.tcp_l3mdev_accept=1``
--is possible but may lead to problems in some situations. With that sysctl
--value, it is unspecified which listening socket will be selected to handle
--connections for VRF traffic; ie. either a socket bound to the VRF or an unbound
--socket may be used to accept new connections from a VRF. This somewhat
--unexpected behavior can lead to problems if sockets are configured with extra
--options (ex. TCP MD5 keys) with the expectation that VRF traffic will
--exclusively be handled by sockets bound to VRFs, as would be the case with
--``net.ipv4.tcp_l3mdev_accept=0``. Finally and as a reminder, regardless of
--which listening socket is selected, established sockets will be created in the
--VRF based on the ingress interface, as documented earlier.
-+VRF-aware applications (applications which simultaneously create sockets
-+outside and inside VRFs) can be used in conjunction with
-+``net.ipv4.tcp_l3mdev_accept=1``. With that sysctl value, both a listening
-+socket bound to the VRF and an unbound one match connections from the VRF.
-+Among listening sockets bound to the same local address, the one bound to the
-+VRF (or to the ingress device) is selected, also when the sockets use
-+SO_REUSEPORT; the unbound socket only accepts connections from VRFs that have
-+no listening socket of their own. A listening socket bound to a specific local
-+address is still selected before one bound to the wildcard address, whether or
-+not it is bound to a device. Finally and as a reminder, regardless of which
-+listening socket is selected, established sockets will be created in the VRF
-+based on the ingress interface, as documented earlier.
+ 	unsigned short port;
  
- --------------------------------------------------------------------------------
+@@ -1507,7 +1508,8 @@ static int lsock_init(struct sock_args *args)
+ 	if (args->server_dontroute && set_dontroute(sd) != 0)
+ 		goto err;
  
-diff --git a/include/net/inet_hashtables.h b/include/net/inet_hashtables.h
-index 44b7e39a1245..4638bf292942 100644
---- a/include/net/inet_hashtables.h
-+++ b/include/net/inet_hashtables.h
-@@ -140,6 +140,8 @@ struct inet_bind_hashbucket {
- #define LISTENING_NULLS_BASE (1U << 29)
- struct inet_listen_hashbucket {
- 	spinlock_t		lock;
-+	/* Number of listeners in nulls_head bound to a device */
-+	unsigned int		bound;
- 	struct hlist_nulls_head	nulls_head;
+-	if (args->dev && bind_to_device(sd, args->dev) != 0)
++	if (args->dev && !args->bind_after_listen &&
++	    bind_to_device(sd, args->dev) != 0)
+ 		goto err;
+ 	else if (args->use_setsockopt &&
+ 		 set_unicast_if(sd, args->ifindex, args->version))
+@@ -1527,6 +1529,10 @@ static int lsock_init(struct sock_args *args)
+ 		goto err;
+ 	}
+ 
++	if (args->dev && args->bind_after_listen &&
++	    bind_to_device(sd, args->dev) != 0)
++		goto err;
++
+ 	flags = fcntl(sd, F_GETFL);
+ 	if ((flags < 0) || (fcntl(sd, F_SETFL, flags|O_NONBLOCK) < 0)) {
+ 		log_err_errno("Failed to set non-blocking option");
+@@ -1936,12 +1942,14 @@ static int ipc_parent(int cpid, int fd, struct sock_args *args)
+ #define OPT_NO_BIND_KEY_IFINDEX 1002
+ #define OPT_CLIENT_DONTROUTE 1003
+ #define OPT_SERVER_DONTROUTE 1004
++#define OPT_BIND_AFTER_LISTEN 1005
+ 
+ static struct option long_opts[] = {
+ 	{"force-bind-key-ifindex", 0, 0, OPT_FORCE_BIND_KEY_IFINDEX},
+ 	{"no-bind-key-ifindex", 0, 0, OPT_NO_BIND_KEY_IFINDEX},
+ 	{"client-dontroute", 0, 0, OPT_CLIENT_DONTROUTE},
+ 	{"server-dontroute", 0, 0, OPT_SERVER_DONTROUTE},
++	{"bind-after-listen", 0, 0, OPT_BIND_AFTER_LISTEN},
+ 	{0, 0, 0, 0}
  };
  
-@@ -308,6 +310,7 @@ bool inet_ehash_nolisten(struct sock *sk, struct sock *osk,
- 			 bool *found_dup_sk);
- int inet_hash(struct sock *sk);
- void inet_unhash(struct sock *sk);
-+void inet_listen_bound_change(struct sock *sk, int delta);
- 
- struct sock *__inet_lookup_listener(const struct net *net,
- 				    struct sk_buff *skb, int doff,
-diff --git a/net/core/sock.c b/net/core/sock.c
-index aa2fc17b78ef..9ec8a9727be6 100644
---- a/net/core/sock.c
-+++ b/net/core/sock.c
-@@ -644,6 +644,11 @@ static int sock_bindtoindex_locked(struct sock *sk, int ifindex)
- 	if (ifindex < 0)
- 		return -EINVAL;
- 
-+	/* Keep the count of device-bound TCP listeners up to date */
-+	if (IS_ENABLED(CONFIG_INET) && sk_is_tcp(sk) &&
-+	    !sk->sk_bound_dev_if != !ifindex)
-+		inet_listen_bound_change(sk, ifindex ? 1 : -1);
+@@ -1993,6 +2001,8 @@ static void print_usage(char *prog)
+ 	"    --server-dontroute: don't use gateways for server socket: send\n"
+ 	"                        packets only if destination is on link (see\n"
+ 	"                        SO_DONTROUTE in socket(7))\n"
++	"    --bind-after-listen: bind the server socket to the -I device\n"
++	"                         after listen() instead of before bind()\n"
+ 	"\n"
+ 	"    -g grp        multicast group (e.g., 239.1.1.1)\n"
+ 	"    -i            interactive mode (default is echo and terminate)\n"
+@@ -2121,6 +2131,9 @@ int main(int argc, char *argv[])
+ 		case OPT_SERVER_DONTROUTE:
+ 			args.server_dontroute = 1;
+ 			break;
++		case OPT_BIND_AFTER_LISTEN:
++			args.bind_after_listen = 1;
++			break;
+ 		case 'X':
+ 			args.client_pw = optarg;
+ 			break;
+diff --git a/tools/testing/selftests/net/tcp_bound_dev_listener.sh b/tools/testing/selftests/net/tcp_bound_dev_listener.sh
+new file mode 100755
+index 000000000000..3d155109e3a9
+--- /dev/null
++++ b/tools/testing/selftests/net/tcp_bound_dev_listener.sh
+@@ -0,0 +1,308 @@
++#!/bin/bash
++# SPDX-License-Identifier: GPL-2.0
++#
++# Test that a TCP listener bound to a device takes the connections that
++# arrive on that device, also when an unbound listener uses SO_REUSEPORT
++# on the same port, whichever of the two was created first, and also when
++# the listener is bound to the device only after listen().
++#
++# Connections that arrive in a VRF (with tcp_l3mdev_accept=1) must go to
++# a listener bound to the VRF or to the VRF slave device. Connections in
++# the default VRF must go to a listener bound to the ingress device, and
++# never to one bound to the VRF.
++#
++#  ns_c (client in VRF)       ns_s (server)       ns_d (client, default VRF)
++#      veth0 ------------- veth_vrf [vrf red]
++#                             veth_def ----------------- veth0
 +
- 	/* Paired with all READ_ONCE() done locklessly. */
- 	WRITE_ONCE(sk->sk_bound_dev_if, ifindex);
- 
-diff --git a/net/ipv4/inet_hashtables.c b/net/ipv4/inet_hashtables.c
-index 860145d810ed..86c58dcc16ea 100644
---- a/net/ipv4/inet_hashtables.c
-+++ b/net/ipv4/inet_hashtables.c
-@@ -421,18 +421,33 @@ static struct sock *inet_lhash2_lookup(const struct net *net,
- 				const int dif, const int sdif)
- {
- 	struct sock *sk, *result = NULL;
-+	bool result_bound = false, unbound_reuse = false;
- 	struct hlist_nulls_node *node;
- 	int score, hiscore = 0;
- 
- 	sk_nulls_for_each_rcu(sk, node, &ilb2->nulls_head) {
-+		bool bound = sk->sk_bound_dev_if;
++# ns_s, ns_c and ns_d are assigned by setup_ns, and the test functions
++# are called through ALL_TESTS.
++# shellcheck disable=SC2154,SC2329
 +
-+		/* A matching device-bound socket is always preferred over an
-+		 * unbound one.
-+		 */
-+		if (!bound && (result_bound || unbound_reuse))
-+			continue;
++source lib.sh
 +
- 		score = compute_score(sk, net, hnum, daddr, dif, sdif);
--		if (score > hiscore) {
-+		if (score > hiscore || (score > 0 && bound && !result_bound)) {
- 			result = inet_lookup_reuseport(net, sk, skb, doff,
- 						       saddr, sport, daddr, hnum, inet_ehashfn);
--			if (result)
-+			/* Without device-bound listeners in the bucket, the
-+			 * pick of the first matching reuseport group is final.
-+			 */
-+			if (result && (bound || !READ_ONCE(ilb2->bound)))
- 				return result;
- 
--			result = sk;
-+			unbound_reuse = !!result;
-+			if (!result)
-+				result = sk;
-+			result_bound = bound;
- 			hiscore = score;
- 		}
- 	}
-@@ -818,6 +833,8 @@ int inet_hash(struct sock *sk)
- 			goto unlock;
- 	}
- 	sock_set_flag(sk, SOCK_RCU_FREE);
-+	if (sk->sk_bound_dev_if)
-+		WRITE_ONCE(ilb2->bound, ilb2->bound + 1);
- 	if (IS_ENABLED(CONFIG_IPV6) && sk->sk_reuseport &&
- 		sk->sk_family == AF_INET6)
- 		__sk_nulls_add_node_tail_rcu(sk, &ilb2->nulls_head);
-@@ -853,6 +870,8 @@ void inet_unhash(struct sock *sk)
- 			reuseport_stop_listen_sock(sk);
- 
- 		__sk_nulls_del_node_init_rcu(sk);
-+		if (sk->sk_bound_dev_if)
-+			WRITE_ONCE(ilb2->bound, ilb2->bound - 1);
- 		sock_prot_inuse_add(sock_net(sk), sk->sk_prot, -1);
- 		spin_unlock(&ilb2->lock);
- 	} else {
-@@ -865,6 +884,22 @@ void inet_unhash(struct sock *sk)
- 	}
- }
- 
-+/* A listener changed between unbound and device-bound: update the count
-+ * of device-bound listeners in its bucket.
-+ */
-+void inet_listen_bound_change(struct sock *sk, int delta)
++PORT=12345
++VRF=red
++VRF_TABLE=1000
++
++VRF_SRV4=172.16.1.1
++VRF_CLI4=172.16.1.2
++DEF_SRV4=172.16.2.1
++DEF_CLI4=172.16.2.2
++VRF_SRV6=2001:db8:1::1
++VRF_CLI6=2001:db8:1::2
++DEF_SRV6=2001:db8:2::1
++DEF_CLI6=2001:db8:2::2
++
++# Servers that must not get a connection are stopped by the test, so this
++# only needs to be longer than any wait before the client connects.
++SRV_TIMEOUT=20
++
++ALL_TESTS="
++	vrf_unbound_only
++	vrf_bound_listener
++	vrf_slave_bound_listener
++	default_dev_bound_listener
++	default_vrf_bound_listener
++	vrf_bound_after_listen
++"
++
++cleanup()
 +{
-+	struct inet_listen_hashbucket *ilb2;
-+
-+	if (sk->sk_state != TCP_LISTEN || sk_unhashed(sk))
-+		return;
-+
-+	ilb2 = inet_lhash2_bucket_sk(tcp_get_hashinfo(sk), sk);
-+	spin_lock(&ilb2->lock);
-+	WRITE_ONCE(ilb2->bound, ilb2->bound + delta);
-+	spin_unlock(&ilb2->lock);
++	cleanup_all_ns
 +}
 +
- static bool inet_bind2_bucket_match(const struct inet_bind2_bucket *tb,
- 				    const struct net *net, unsigned short port,
- 				    int l3mdev, const struct sock *sk)
-@@ -1305,6 +1340,7 @@ void __init inet_hashinfo2_init(struct inet_hashinfo *h, const char *name,
- 
- 	for (i = 0; i <= h->lhash2_mask; i++) {
- 		spin_lock_init(&h->lhash2[i].lock);
-+		h->lhash2[i].bound = 0;
- 		INIT_HLIST_NULLS_HEAD(&h->lhash2[i].nulls_head,
- 				      i + LISTENING_NULLS_BASE);
- 	}
-diff --git a/net/ipv6/inet6_hashtables.c b/net/ipv6/inet6_hashtables.c
-index 1eea584d80df..ecebac66ba0c 100644
---- a/net/ipv6/inet6_hashtables.c
-+++ b/net/ipv6/inet6_hashtables.c
-@@ -192,18 +192,33 @@ static struct sock *inet6_lhash2_lookup(const struct net *net,
- 		const unsigned short hnum, const int dif, const int sdif)
- {
- 	struct sock *sk, *result = NULL;
-+	bool result_bound = false, unbound_reuse = false;
- 	struct hlist_nulls_node *node;
- 	int score, hiscore = 0;
- 
- 	sk_nulls_for_each_rcu(sk, node, &ilb2->nulls_head) {
-+		bool bound = sk->sk_bound_dev_if;
++setup_fail()
++{
++	echo "FAIL: setup"
++	exit "$ksft_fail"
++}
 +
-+		/* A matching device-bound socket is always preferred over an
-+		 * unbound one.
-+		 */
-+		if (!bound && (result_bound || unbound_reuse))
-+			continue;
++setup()
++{
++	setup_ns ns_s ns_c ns_d || exit "$ksft_skip"
 +
- 		score = compute_score(sk, net, hnum, daddr, dif, sdif);
--		if (score > hiscore) {
-+		if (score > hiscore || (score > 0 && bound && !result_bound)) {
- 			result = inet6_lookup_reuseport(net, sk, skb, doff,
- 							saddr, sport, daddr, hnum, inet6_ehashfn);
--			if (result)
-+			/* Without device-bound listeners in the bucket, the
-+			 * pick of the first matching reuseport group is final.
-+			 */
-+			if (result && (bound || !READ_ONCE(ilb2->bound)))
- 				return result;
- 
--			result = sk;
-+			unbound_reuse = !!result;
-+			if (!result)
-+				result = sk;
-+			result_bound = bound;
- 			hiscore = score;
- 		}
- 	}
++	if ! ip -n "$ns_s" link add "$VRF" type vrf table "$VRF_TABLE"; then
++		echo "SKIP: VRF not supported"
++		exit "$ksft_skip"
++	fi
++
++	ip -n "$ns_s" -batch - <<-EOF || setup_fail
++		link set $VRF up
++		link add veth_vrf type veth peer name veth0 netns $ns_c
++		link set veth_vrf master $VRF
++		link set veth_vrf up
++		addr add $VRF_SRV4/24 dev veth_vrf
++		addr add $VRF_SRV6/64 dev veth_vrf nodad
++		link add veth_def type veth peer name veth0 netns $ns_d
++		link set veth_def up
++		addr add $DEF_SRV4/24 dev veth_def
++		addr add $DEF_SRV6/64 dev veth_def nodad
++	EOF
++
++	ip -n "$ns_c" -batch - <<-EOF || setup_fail
++		link set veth0 up
++		addr add $VRF_CLI4/24 dev veth0
++		addr add $VRF_CLI6/64 dev veth0 nodad
++	EOF
++
++	ip -n "$ns_d" -batch - <<-EOF || setup_fail
++		link set veth0 up
++		addr add $DEF_CLI4/24 dev veth0
++		addr add $DEF_CLI6/64 dev veth0 nodad
++	EOF
++
++	ip netns exec "$ns_s" sysctl -wq net.ipv4.tcp_l3mdev_accept=1 ||
++		setup_fail
++}
++
++# Start a server in the background. nettest sets SO_REUSEPORT on its
++# listeners, so an unbound and a device-bound listener can share the port.
++# $1: IP version, $2: device to bind to, or "unbound", $3...: more
++# nettest options
++start_server()
++{
++	local args=()
++
++	[ "$1" = 6 ] && args+=(-6)
++	[ "$2" != unbound ] && args+=(-I "$2")
++	args+=("${@:3}")
++	ip netns exec "$ns_s" nettest "${args[@]}" -s -p "$PORT" \
++		-t "$SRV_TIMEOUT" -q &
++}
++
++# Stop a server, ignoring its exit code.
++stop_server()
++{
++	kill "$1" 2>/dev/null
++	wait "$1" 2>/dev/null
++}
++
++# Stop a server that must not have received a connection. It must still
++# be running: had it accepted the connection or timed out, it would have
++# exited.
++# $1: pid, $2: name for the error message
++stop_idle_server()
++{
++	kill -0 "$1" 2>/dev/null
++	check_err $? "$2 exited, expected it to still be waiting"
++	stop_server "$1"
++}
++
++# $1: client netns, $2: IP version, $3: server address
++connect()
++{
++	local args=()
++
++	[ "$2" = 6 ] && args+=(-6)
++	ip netns exec "$1" nettest "${args[@]}" -r "$3" -p "$PORT" -t 2 -q
++}
++
++listeners_are()
++{
++	local n
++
++	n=$(ip netns exec "$ns_s" ss -Hltn "sport = :$PORT" | wc -l)
++	[ "$n" -eq "$1" ]
++}
++
++# $1: number of listeners to wait for on $PORT
++wait_listeners()
++{
++	slowwait 2 listeners_are "$1"
++}
++
++listener_bound_to()
++{
++	ip netns exec "$ns_s" ss -Hltn "sport = :$PORT" | grep -q "%$1:"
++}
++
++# $1: "vrf" or "def", $2: IP version
++server_addr()
++{
++	case "$1$2" in
++	vrf4) echo "$VRF_SRV4" ;;
++	vrf6) echo "$VRF_SRV6" ;;
++	def4) echo "$DEF_SRV4" ;;
++	def6) echo "$DEF_SRV6" ;;
++	esac
++}
++
++vrf_unbound_only()
++{
++	local ver pid
++
++	for ver in 4 6; do
++		RET=0
++		start_server "$ver" unbound
++		pid=$!
++		if wait_listeners 1; then
++			connect "$ns_c" "$ver" "$(server_addr vrf "$ver")"
++			check_err $? "VRF connection failed"
++			wait "$pid"
++			check_err $? "unbound listener did not get the conn"
++		else
++			check_err 1 "listener did not start"
++			stop_server "$pid"
++		fi
++		log_test "IPv$ver: VRF conn, unbound only, unbound wins"
++	done
++}
++
++# An unbound listener and a listener bound to a device on the port, in
++# both creation orders. One connection is made, and exactly the expected
++# listener must get it.
++# $1: client netns, $2: "vrf" or "def" (server address to connect to),
++# $3: device to bind the second listener to, $4: expected winner, $3 or
++# "unbound"
++two_listeners()
++{
++	local cli=$1 net=$2 dev=$3 winner=$4
++	local ver order first second pid_first pid_second
++	local pid_win pid_lose loser label="VRF conn"
++
++	[ "$net" = def ] && label="default conn"
++	for ver in 4 6; do
++		for order in "unbound $dev" "$dev unbound"; do
++			read -r first second <<< "$order"
++			RET=0
++
++			pid_second=
++			start_server "$ver" "$first"
++			pid_first=$!
++			if wait_listeners 1; then
++				start_server "$ver" "$second"
++				pid_second=$!
++			fi
++			if [ -z "$pid_second" ] || ! wait_listeners 2; then
++				check_err 1 "listeners did not start"
++				stop_server "$pid_first"
++				[ -n "$pid_second" ] &&
++					stop_server "$pid_second"
++				log_test "IPv$ver: $label, $first first"
++				continue
++			fi
++
++			if [ "$first" = "$winner" ]; then
++				pid_win=$pid_first
++				pid_lose=$pid_second
++				loser=$second
++			else
++				pid_win=$pid_second
++				pid_lose=$pid_first
++				loser=$first
++			fi
++
++			connect "$cli" "$ver" "$(server_addr "$net" "$ver")"
++			check_err $? "connection failed"
++			wait "$pid_win"
++			check_err $? "$winner listener did not get the conn"
++			stop_idle_server "$pid_lose" "$loser listener"
++
++			log_test "IPv$ver: $label, $first first, $winner wins"
++		done
++	done
++}
++
++vrf_bound_listener()
++{
++	two_listeners "$ns_c" vrf "$VRF" "$VRF"
++}
++
++vrf_slave_bound_listener()
++{
++	two_listeners "$ns_c" vrf veth_vrf veth_vrf
++}
++
++default_dev_bound_listener()
++{
++	two_listeners "$ns_d" def veth_def veth_def
++}
++
++default_vrf_bound_listener()
++{
++	two_listeners "$ns_d" def "$VRF" unbound
++}
++
++# A listener that is bound to the VRF only after listen() must be preferred
++# too. It is started first, and bound before the unbound listener starts,
++# so that the two are not in the same reuseport group.
++vrf_bound_after_listen()
++{
++	local ver pid_bound pid_unbound
++
++	for ver in 4 6; do
++		RET=0
++
++		pid_unbound=
++		start_server "$ver" "$VRF" --bind-after-listen
++		pid_bound=$!
++		if slowwait 2 listener_bound_to "$VRF"; then
++			start_server "$ver" unbound
++			pid_unbound=$!
++		fi
++		if [ -z "$pid_unbound" ] || ! wait_listeners 2; then
++			check_err 1 "listeners did not start"
++			stop_server "$pid_bound"
++			[ -n "$pid_unbound" ] && stop_server "$pid_unbound"
++			log_test "IPv$ver: VRF conn, $VRF bound after listen"
++			continue
++		fi
++
++		connect "$ns_c" "$ver" "$(server_addr vrf "$ver")"
++		check_err $? "connection failed"
++		wait "$pid_bound"
++		check_err $? "$VRF listener did not get the conn"
++		stop_idle_server "$pid_unbound" "unbound listener"
++
++		log_test "IPv$ver: VRF conn, $VRF bound after listen, $VRF wins"
++	done
++}
++
++trap cleanup EXIT
++
++check_gen_prog nettest
++setup
++tests_run
++
++exit "$EXIT_STATUS"
 
 -- 
 2.43.0
