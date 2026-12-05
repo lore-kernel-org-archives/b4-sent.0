@@ -1,96 +1,86 @@
 From: Arun Iyengar <aiyengar1990@gmail.com>
-Date: Sat, 05 Dec 2026 22:48:34 +0000
-Subject: [PATCH] media: verisilicon: Refuse MPEG-2 sequences below the
- minimum size
+Date: Sat, 05 Dec 2026 22:52:27 +0000
+Subject: [PATCH] media: verisilicon: av1: Refuse frames 57 to 64 pixels
+ high
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261205-hantro-mpeg2-min-size-v1-1-dfeb36b9f397@gmail.com>
-X-B4-Tracking: v=1; b=H4sIAAAAAAAC/yXM0Q5EMBCF4VeRuTZJddMGryIuisFIlHTsRla8u
- +LyO8n5DxAKTAJlckCgHwsvPiJLE2hH5wdC7qJBK20zrQzGcQsLzisNGmf2KPwndM4WxuYmLz4
- K4ncN1PP+dKv6tXybidrtjsF5XiFF9g95AAAA
-X-Change-ID: 20261205-hantro-mpeg2-min-size-aa6956858930
+Message-Id: <20261205-b4-av1-min-height-v1-1-52f646349e56@gmail.com>
+X-B4-Tracking: v=1; b=H4sIAAAAAAAC/yXMQQqDMBBA0avIrB3IDDbVXkVcaDo1UzCWREUQ7
+ 97YLt/i/wOSRJUEj+KAKJsmnUMGlQU434dRUJ/ZwIYtsbnhUGG/EU4a0IuOfkGurWUyzd3VBLn
+ 7RHnp/nu23d9pHd7ilmsE5/kFxczz+XUAAAA=
+X-Change-ID: 20261205-b4-av1-min-height-286621097c81
 To: Nicolas Dufresne <nicolas.dufresne@collabora.com>, 
  Benjamin Gaignard <benjamin.gaignard@collabora.com>, 
  Philipp Zabel <p.zabel@pengutronix.de>, 
  Mauro Carvalho Chehab <mchehab@kernel.org>, 
- Hans Verkuil <hverkuil@kernel.org>, 
- Boris Brezillon <boris.brezillon@collabora.com>, 
- Ezequiel Garcia <ezequiel@vanguardiasur.com.ar>, 
- Jonas Karlman <jonas@kwiboo.se>
+ Heiko Stuebner <heiko@sntech.de>, Hans Verkuil <hverkuil@kernel.org>
 Cc: linux-media@vger.kernel.org, linux-rockchip@lists.infradead.org, 
- linux-kernel@vger.kernel.org, Arun Iyengar <aiyengar1990@gmail.com>
+ linux-arm-kernel@lists.infradead.org, linux-kernel@vger.kernel.org, 
+ Arun Iyengar <aiyengar1990@gmail.com>
 X-Mailer: b4 0.15.2
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1796510913; l=2595;
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1796511146; l=2288;
  i=aiyengar1990@gmail.com; s=20261110; h=from:subject:message-id;
- bh=UgwLUWAKo0jOg2bjsgb/UunUPnDHquGZL5ysSF9iwRE=;
- b=PEhx4KJVx7ZGaILV80C8ZPuzRLIH/lra+ngtu1OkuM/1jfJdqiUx8IgolbRHU2XcSr377gVgt
- /7u9lJQE6BKCoGbOZD9SyTcAjajklkzKlj5rqSLh0NZkWW/EZbZEpLt
+ bh=psg2tgNymHgTbAgu9TslpA9gqOuSgsqBApHGYBcaLRI=;
+ b=hJTiL6XJcwCGLrN6nFHEQwSK52fBnENnSxE0LyZKrum6OeHgqyZkIQCZsM1haf+sn48cy1QQI
+ VbKWwHRsmIfCE/eb2s6zzOiEOArVa3vF2tsrAFT96jFXKx2IzjxEA8T
 X-Developer-Key: i=aiyengar1990@gmail.com; a=ed25519;
  pk=zXpRgUTrhaFe6jLyPqbBy3ccfkj04w0g2690Wv3mg+0=
 X-Endpoint-Received: by B4 Relay for aiyengar1990@gmail.com/20261110 with auth_id=1480
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-The MPEG-2 decoder programs its size in macroblocks from the CAPTURE
-format, which is clamped to the 48x48 hardware minimum. A 16x16 or
-32x32 sequence thus decodes as 3x3 macroblocks into a garbage picture.
-Without the clamp, the VDPU2 times out on such frames.
+The RK3588 AV1 decoder does not finish a frame that is 8 blocks (57 to 64
+pixels) high: 64 at widths 16 to 256, and 58, 60 and 62 at width 128,
+with 64 and 128 pixel superblocks. Each frame ends in the decoder timeout
+(status 0x00040100) after about 0.7 seconds and its buffer is returned
+with the error flag. Rockchip's MPP computes the height-dependent
+registers the same way and has no special case for these heights.
 
-Refuse sequences that are smaller than the coded format minimum.
+Fail these frames before starting the decoder.
 
-Fixes: 879dee56a40c ("media: rockchip/vpu: Add MPEG2 decoding support to RK3399")
+Fixes: 727a400686a2 ("media: verisilicon: Add Rockchip AV1 decoder")
 Signed-off-by: Arun Iyengar <aiyengar1990@gmail.com>
 ---
-Tested on an Orange Pi 5 (RK3588S, VDPU121): 16x16 and 32x32 MPEG-2
-streams are refused, other MPEG-1/2 conformance streams decode as before.
+Tested on an Orange Pi 5 (RK3588S): AV1 frames 128 wide and 57 to 64 high
+are refused without starting the decoder (before: 0.7 s timeout per frame
+at heights 58, 60, 62 and 64); heights 49 to 56 and 65 to 80 decode
+bit-exact with FFmpeg and GStreamer.
 
-Developed with Claude (Anthropic), which wrote the code and the commit messages. I reviewed every change.
+Developed with Claude (Anthropic), which wrote the code and the commit
+messages. I reviewed every change.
 ---
- drivers/media/platform/verisilicon/hantro_drv.c | 13 +++++++++++++
- 1 file changed, 13 insertions(+)
+ drivers/media/platform/verisilicon/rockchip_vpu981_hw_av1_dec.c | 7 +++++++
+ 1 file changed, 7 insertions(+)
 
-diff --git a/drivers/media/platform/verisilicon/hantro_drv.c b/drivers/media/platform/verisilicon/hantro_drv.c
-index 5c962847fdf5..890af2ca27ce 100644
---- a/drivers/media/platform/verisilicon/hantro_drv.c
-+++ b/drivers/media/platform/verisilicon/hantro_drv.c
-@@ -276,6 +276,9 @@ queue_init(void *priv, struct vb2_queue *src_vq, struct vb2_queue *dst_vq)
+diff --git a/drivers/media/platform/verisilicon/rockchip_vpu981_hw_av1_dec.c b/drivers/media/platform/verisilicon/rockchip_vpu981_hw_av1_dec.c
+index f143df99cdb5..171b4088b49e 100644
+--- a/drivers/media/platform/verisilicon/rockchip_vpu981_hw_av1_dec.c
++++ b/drivers/media/platform/verisilicon/rockchip_vpu981_hw_av1_dec.c
+@@ -1375,6 +1375,7 @@ rockchip_vpu981_av1_dec_set_output_buffer(struct hantro_ctx *ctx)
  
- static int hantro_try_ctrl(struct v4l2_ctrl *ctrl)
+ int rockchip_vpu981_av1_dec_run(struct hantro_ctx *ctx)
  {
-+	struct hantro_ctx *ctx = container_of(ctrl->handler,
-+					      struct hantro_ctx, ctrl_handler);
++	struct hantro_av1_dec_ctrls *ctrls = &ctx->av1_dec.ctrls;
+ 	struct hantro_dev *vpu = ctx->dev;
+ 	struct vb2_v4l2_buffer *vb2_src;
+ 	int ret;
+@@ -1385,6 +1386,12 @@ int rockchip_vpu981_av1_dec_run(struct hantro_ctx *ctx)
+ 	if (ret)
+ 		goto prepare_error;
+ 
++	/* The decoder times out on frames 8 blocks (57 to 64 pixels) high */
++	if (DIV_ROUND_UP(ctrls->frame->frame_height_minus_1 + 1, 8) == 8) {
++		ret = -EINVAL;
++		goto prepare_error;
++	}
 +
- 	if (ctrl->id == V4L2_CID_STATELESS_H264_SPS) {
- 		const struct v4l2_ctrl_h264_sps *sps = ctrl->p_new.p_h264_sps;
- 
-@@ -305,6 +308,15 @@ static int hantro_try_ctrl(struct v4l2_ctrl *ctrl)
- 
- 		if (sequence->bit_depth != 8 && sequence->bit_depth != 10)
- 			return -EINVAL;
-+	} else if (ctrl->id == V4L2_CID_STATELESS_MPEG2_SEQUENCE) {
-+		const struct v4l2_ctrl_mpeg2_sequence *seq = ctrl->p_new.p_mpeg2_sequence;
-+		const struct v4l2_frmsize_stepwise *frmsize = &ctx->vpu_src_fmt->frmsize;
-+
-+		/* Refuse sizes below the minimum; 0x0 is the control default */
-+		if ((seq->horizontal_size || seq->vertical_size) &&
-+		    (ALIGN(seq->horizontal_size, MB_DIM) < frmsize->min_width ||
-+		     ALIGN(seq->vertical_size, MB_DIM) < frmsize->min_height))
-+			return -EINVAL;
- 	}
- 
- 	return 0;
-@@ -465,6 +477,7 @@ static const struct hantro_ctrl controls[] = {
- 		.codec = HANTRO_MPEG2_DECODER,
- 		.cfg = {
- 			.id = V4L2_CID_STATELESS_MPEG2_SEQUENCE,
-+			.ops = &hantro_ctrl_ops,
- 		},
- 	}, {
- 		.codec = HANTRO_MPEG2_DECODER,
+ 	vb2_src = hantro_get_src_buf(ctx);
+ 	if (!vb2_src) {
+ 		ret = -EINVAL;
 
 ---
-base-commit: 52fec895d81d2b587f1b2c43e661509c1276096d
-change-id: 20261205-hantro-mpeg2-min-size-aa6956858930
+base-commit: fd568e1139cc43b39fad1108463d1f7681d82ce2
+change-id: 20261205-b4-av1-min-height-286621097c81
 
 Best regards,
 --  
