@@ -1,11 +1,11 @@
 From: Farhan <khan.10.0412@gmail.com>
-Date: Sat, 05 Dec 2026 13:10:50 +0500
-Subject: [PATCH 2/3] platform/x86: uniwill-laptop: Add support for the
- Eluktronics RP-15
+Date: Sat, 05 Dec 2026 13:10:51 +0500
+Subject: [PATCH 3/3] platform/x86: uniwill-laptop: Notify userspace about
+ Fn and super key lock changes
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261205-rp15-v1-2-ae8475100ed4@gmail.com>
+Message-Id: <20261205-rp15-v1-3-ae8475100ed4@gmail.com>
 References: <20261205-rp15-v1-0-ae8475100ed4@gmail.com>
 In-Reply-To: <20261205-rp15-v1-0-ae8475100ed4@gmail.com>
 To: Armin Wolf <W_Armin@gmx.de>, Hans de Goede <hansg@kernel.org>, 
@@ -13,79 +13,89 @@ To: Armin Wolf <W_Armin@gmx.de>, Hans de Goede <hansg@kernel.org>,
 Cc: platform-driver-x86@vger.kernel.org, linux-kernel@vger.kernel.org, 
  Farhan <khan.10.0412@gmail.com>
 X-Mailer: b4 0.14.3
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1796458248; l=2542;
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1796458248; l=2862;
  i=khan.10.0412@gmail.com; s=20261015; h=from:subject:message-id;
- bh=zimnm+Z54vWTw4N8h75H0ASjvInkShBJpfCjr35+YDE=;
- b=BmpG+Ac4b4TZPenRgzg7AcZPpSnaQSiTDqYW5X8hFhGhwDkXWwyUomcvbS60cPnqt9h7ku2GS
- PSKhAFnypOFDAQhjhAPaie81c21m764zvRHKlIMIX5LmW7SSHikNylx
+ bh=JxE2JexpMMI4eNBE4izpj3LT9efFceHeLvkZ0lnDFzk=;
+ b=xwU2mzRuwAMipuYhHMMZojJDPgbBuBU3zcv8U47WrHPji8TFM2uFthaB99sUdwKwsbrRDVJl1
+ uzHcINC0MvICBVmqYNxlq+wI6bE86fuP9QwNNUncs3Gj5LeM3ecJiKc
 X-Developer-Key: i=khan.10.0412@gmail.com; a=ed25519;
  pk=RYXGxEnc8JS0U9o2+L5ep74H0QzCy/meWJdVhjgwcQE=
 X-Endpoint-Received: by B4 Relay for khan.10.0412@gmail.com/20261015 with auth_id=1749
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-The Eluktronics RP-15 (Red Pill Gen 1, SKU RP-15 G1) is a Tongfang
-barebone with an AMD Ryzen 7 4800H and an NVIDIA RTX 2060, similar to the
-TUXEDO Polaris 15 Gen1 AMD. Its DMI board name is empty, so match on the
-system vendor and product name instead.
+Userspace (for example an on-screen display) can poll fn_lock and
+super_key_enable to follow the lock states, but only Fn lock changes made
+with the Fn lock key are currently signalled.
 
-The following features were tested on the device: Fn lock and the Super
-key lock (including the WMI events), CPU and GPU temperatures and both
-fan speeds (checked under load), and the RGB keyboard backlight with four
-brightness levels.
+Writing fn_lock does not cause the EC to send an event, so notify from
+the store function as well. The EC does send events when the super key
+lock changes, both from the keyboard and through super_key_enable, so
+notify super_key_enable when one of them arrives instead of passing it to
+the (ignoring) keymap.
 
-The EC does not apply the brightness keys itself while the driver
-controls it (see the previous patch), so set kbd_led_apply_level.
-
-Battery charge modes and USB-C power priority are left out because they
-could not be tested on this unit. NVIDIA cTGP control must not be
-enabled: on this EC, the registers at 0x0743-0x0746 hold the manual fan
-PWM levels used by the vendor software, not cTGP settings.
+Document that both files can be polled.
 
 Assisted-by: LLM
 Signed-off-by: Farhan <khan.10.0412@gmail.com>
 ---
- drivers/platform/x86/uniwill/uniwill-acpi.c | 21 +++++++++++++++++++++
- 1 file changed, 21 insertions(+)
+ Documentation/ABI/testing/sysfs-driver-uniwill-laptop |  6 ++++++
+ drivers/platform/x86/uniwill/uniwill-acpi.c           | 12 ++++++++++++
+ 2 files changed, 18 insertions(+)
 
+diff --git a/Documentation/ABI/testing/sysfs-driver-uniwill-laptop b/Documentation/ABI/testing/sysfs-driver-uniwill-laptop
+index 5f7eccb2d..e9bc275ea 100644
+--- a/Documentation/ABI/testing/sysfs-driver-uniwill-laptop
++++ b/Documentation/ABI/testing/sysfs-driver-uniwill-laptop
+@@ -8,6 +8,9 @@ Description:
+ 
+ 		Reading this file returns the current enable status of the FN lock functionality.
+ 
++		The file can be polled for changes, including those made with the
++		Fn lock key.
++
+ What:		/sys/bus/platform/devices/INOU0000:XX/super_key_enable
+ Date:		November 2025
+ KernelVersion:	6.19
+@@ -18,6 +21,9 @@ Description:
+ 
+ 		Reading this file returns the current enable status of the super key.
+ 
++		The file can be polled for changes, including those made with the
++		super key lock key.
++
+ What:		/sys/bus/platform/devices/INOU0000:XX/touchpad_toggle_enable
+ Date:		November 2025
+ KernelVersion:	6.19
 diff --git a/drivers/platform/x86/uniwill/uniwill-acpi.c b/drivers/platform/x86/uniwill/uniwill-acpi.c
-index 1f1d62c39..18190a8a8 100644
+index 18190a8a8..a0f4f5b5a 100644
 --- a/drivers/platform/x86/uniwill/uniwill-acpi.c
 +++ b/drivers/platform/x86/uniwill/uniwill-acpi.c
-@@ -2903,6 +2903,19 @@ static struct uniwill_device_descriptor gkxmrxx_gkxnpxx_gkxnrxx_descriptor __ini
- 	.kbd_led_max_brightness = 4,
- };
+@@ -762,6 +762,9 @@ static ssize_t fn_lock_store(struct device *dev, const struct device_attribute *
+ 	if (ret < 0)
+ 		return ret;
  
-+static struct uniwill_device_descriptor eluktronics_rp15_descriptor __initdata = {
-+	.features = UNIWILL_FEATURE_FN_LOCK |
-+		    UNIWILL_FEATURE_SUPER_KEY |
-+		    UNIWILL_FEATURE_CPU_TEMP |
-+		    UNIWILL_FEATURE_GPU_TEMP |
-+		    UNIWILL_FEATURE_PRIMARY_FAN |
-+		    UNIWILL_FEATURE_SECONDARY_FAN |
-+		    UNIWILL_FEATURE_KEYBOARD_BACKLIGHT,
-+	.kbd_led_single_color = false,
-+	.kbd_led_max_brightness = 4,
-+	.kbd_led_apply_level = true,
-+};
++	/* Unlike Fn+Esc, this does not cause the EC to send an event */
++	sysfs_notify(&dev->kobj, NULL, "fn_lock");
 +
- static struct uniwill_device_descriptor gmxmpxx_descriptor __initdata = {
- 	.features = UNIWILL_FEATURE_FN_LOCK |
- 		    UNIWILL_FEATURE_SUPER_KEY |
-@@ -3243,6 +3256,14 @@ static const struct dmi_system_id uniwill_dmi_table[] __initconst = {
- 		},
- 		.driver_data = &lapqc71a_lapqc71b_descriptor,
- 	},
-+	{
-+		.ident = "Eluktronics RP-15",
-+		.matches = {
-+			DMI_EXACT_MATCH(DMI_SYS_VENDOR, "Eluktronics Inc."),
-+			DMI_EXACT_MATCH(DMI_PRODUCT_NAME, "RP-15"),
-+		},
-+		.driver_data = &eluktronics_rp15_descriptor,
-+	},
- 	{
- 		.ident = "Intel NUC x15",
- 		.matches = {
+ 	return count;
+ }
+ 
+@@ -2330,6 +2333,15 @@ static int uniwill_notifier_call(struct notifier_block *nb, unsigned long action
+ 
+ 		sysfs_notify(&data->dev->kobj, NULL, "fn_lock");
+ 
++		return NOTIFY_OK;
++	case UNIWILL_OSD_SUPER_KEY_DISABLE:
++	case UNIWILL_OSD_SUPER_KEY_ENABLE:
++	case UNIWILL_OSD_SUPER_KEY_STATE_CHANGED:
++		if (!uniwill_device_supports(data, UNIWILL_FEATURE_SUPER_KEY))
++			return NOTIFY_DONE;
++
++		sysfs_notify(&data->dev->kobj, NULL, "super_key_enable");
++
+ 		return NOTIFY_OK;
+ 	case UNIWILL_OSD_KB_LED_LEVEL0:
+ 		if (!uniwill_device_supports(data, UNIWILL_FEATURE_KEYBOARD_BACKLIGHT))
 
 -- 
 2.53.0
