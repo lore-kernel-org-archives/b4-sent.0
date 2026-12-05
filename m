@@ -1,102 +1,88 @@
-From: Farhan <khan.10.0412@gmail.com>
-Date: Sat, 05 Dec 2026 13:10:51 +0500
-Subject: [PATCH 3/3] platform/x86: uniwill-laptop: Notify userspace about
- Fn and super key lock changes
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261205-rp15-v1-3-ae8475100ed4@gmail.com>
-References: <20261205-rp15-v1-0-ae8475100ed4@gmail.com>
-In-Reply-To: <20261205-rp15-v1-0-ae8475100ed4@gmail.com>
-To: Armin Wolf <W_Armin@gmx.de>, Hans de Goede <hansg@kernel.org>, 
- =?utf-8?q?Ilpo_J=C3=A4rvinen?= <ilpo.jarvinen@linux.intel.com>
-Cc: platform-driver-x86@vger.kernel.org, linux-kernel@vger.kernel.org, 
- Farhan <khan.10.0412@gmail.com>
-X-Mailer: b4 0.14.3
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1796458248; l=2862;
- i=khan.10.0412@gmail.com; s=20261015; h=from:subject:message-id;
- bh=JxE2JexpMMI4eNBE4izpj3LT9efFceHeLvkZ0lnDFzk=;
- b=xwU2mzRuwAMipuYhHMMZojJDPgbBuBU3zcv8U47WrHPji8TFM2uFthaB99sUdwKwsbrRDVJl1
- uzHcINC0MvICBVmqYNxlq+wI6bE86fuP9QwNNUncs3Gj5LeM3ecJiKc
-X-Developer-Key: i=khan.10.0412@gmail.com; a=ed25519;
- pk=RYXGxEnc8JS0U9o2+L5ep74H0QzCy/meWJdVhjgwcQE=
-X-Endpoint-Received: by B4 Relay for khan.10.0412@gmail.com/20261015 with auth_id=1749
+Message-Id: <20261205-sched-gotochain-v1-1-8dfa711bdb93@certik.com>
+X-B4-Tracking: v=1; b=H4sIAH7DE2sC/yWMwQrCMBBEf6Xs2YUkYin+inhokm2zIhvJpiKU/
+ ruJHufNzNtBqTApXIcdCr1ZOUsL9jRASLOshBxbBmfcaJ25oIZEEddcc+tZ8EzTEqOZ7OgJ2ut
+ VaOHPz3gDoQr3P9TNPyjU7uozPyuhL7OE1JGSxJrzEzuH4/gCLm5LhJgAAAA=
+X-Change-ID: 20261205-sched-gotochain-3e8fdd0816be
+From: Dickson Wu <dickson.wu@certik.com>
+Date: Sat, 05 Dec 2026 05:52:41 +0000
+Subject: [PATCH net] net/sched: reject goto-chain actions bound across
+ blocks
+To: netdev@vger.kernel.org
+Cc: jhs@mojatatu.com, jiri@resnulli.us, davem@davemloft.net, 
+ edumazet@kernel.org, kuba@kernel.org, pabeni@redhat.com, willemb@google.com, 
+ horms@kernel.org
+X-Mailer: b4 0.16.0
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1796457342; l=2354;
+ i=dickson.wu@certik.com; s=dickson-b4; h=from:subject:message-id;
+ bh=Z27XTZICRwMboDLJI9FBcQtnFzIvgYuxiDmF4/ydZXI=;
+ b=RK013noKp4qspmB1DFfibhBrbofoWiwVkZpMh7jLBprYhj+uRVvSvdDbV3quoDz3lTtPDmH+k
+ G5G511By+S3C0Wt4fsA3p86nb8geCE7ZFD39EIF2HNdeFLMyS5qwmCj
+X-Developer-Key: i=dickson.wu@certik.com; a=ed25519;
+ pk=fxH7FS4FdojeJSGLJzgKdfO51Rvr4EW30yinj2mc1vg=
+X-Endpoint-Received: by B4 Relay for dickson.wu@certik.com/dickson-b4 with auth_id=1647
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-Userspace (for example an on-screen display) can poll fn_lock and
-super_key_enable to follow the lock states, but only Fn lock changes made
-with the Fn lock key are currently signalled.
+A goto-chain action resolves its target in the block of the filter
+that creates it. A filter in a different block can bind the same
+action by index. The action init path returns ACT_P_BOUND before
+checking the control action, so the second filter executes the
+foreign block's classifiers. Classful qdiscs then interpret a
+foreign class pointer as one of their own.
 
-Writing fn_lock does not cause the EC to send an event, so notify from
-the store function as well. The EC does send events when the super key
-lock changes, both from the keyboard and through super_key_enable, so
-notify super_key_enable when one of them arrives instead of passing it to
-the (ignoring) keymap.
+An unprivileged user in a user and network namespace can trigger
+a kernel crash or a use-after-free write when the qdiscs are removed.
+Reject a bound action whose goto chain belongs to another block and
+release the attempted bind. The check covers every action kind that
+can carry a goto chain.
 
-Document that both files can be polled.
+A reproducer is available on request.
 
-Assisted-by: LLM
-Signed-off-by: Farhan <khan.10.0412@gmail.com>
+Fixes: db50514f9a9c ("net: sched: add termination action to allow goto chain")
+Signed-off-by: Dickson Wu <dickson.wu@certik.com>
 ---
- Documentation/ABI/testing/sysfs-driver-uniwill-laptop |  6 ++++++
- drivers/platform/x86/uniwill/uniwill-acpi.c           | 12 ++++++++++++
- 2 files changed, 18 insertions(+)
+Tested on net e9d78fc6741a in KVM (x86_64), as an unprivileged user in
+a user namespace:
+- base: the cross-block DRR-to-HTB bind panics in htb_enqueue(), and
+  DRR-to-DRR reports list_del corruption with DEBUG_LIST and
+  slub_debug. Patched: tc rejects both binds with the extack message.
+- a same-block goto-chain bind works on both kernels.
+- tdc gact, HTB and DRR tests: 43 passes on both kernels.
+- W=1 build of act_api.o (x86_64 and allmodconfig), no warnings.
 
-diff --git a/Documentation/ABI/testing/sysfs-driver-uniwill-laptop b/Documentation/ABI/testing/sysfs-driver-uniwill-laptop
-index 5f7eccb2d..e9bc275ea 100644
---- a/Documentation/ABI/testing/sysfs-driver-uniwill-laptop
-+++ b/Documentation/ABI/testing/sysfs-driver-uniwill-laptop
-@@ -8,6 +8,9 @@ Description:
- 
- 		Reading this file returns the current enable status of the FN lock functionality.
- 
-+		The file can be polled for changes, including those made with the
-+		Fn lock key.
-+
- What:		/sys/bus/platform/devices/INOU0000:XX/super_key_enable
- Date:		November 2025
- KernelVersion:	6.19
-@@ -18,6 +21,9 @@ Description:
- 
- 		Reading this file returns the current enable status of the super key.
- 
-+		The file can be polled for changes, including those made with the
-+		super key lock key.
-+
- What:		/sys/bus/platform/devices/INOU0000:XX/touchpad_toggle_enable
- Date:		November 2025
- KernelVersion:	6.19
-diff --git a/drivers/platform/x86/uniwill/uniwill-acpi.c b/drivers/platform/x86/uniwill/uniwill-acpi.c
-index 18190a8a8..a0f4f5b5a 100644
---- a/drivers/platform/x86/uniwill/uniwill-acpi.c
-+++ b/drivers/platform/x86/uniwill/uniwill-acpi.c
-@@ -762,6 +762,9 @@ static ssize_t fn_lock_store(struct device *dev, const struct device_attribute *
- 	if (ret < 0)
- 		return ret;
- 
-+	/* Unlike Fn+Esc, this does not cause the EC to send an event */
-+	sysfs_notify(&dev->kobj, NULL, "fn_lock");
-+
- 	return count;
- }
- 
-@@ -2330,6 +2333,15 @@ static int uniwill_notifier_call(struct notifier_block *nb, unsigned long action
- 
- 		sysfs_notify(&data->dev->kobj, NULL, "fn_lock");
- 
-+		return NOTIFY_OK;
-+	case UNIWILL_OSD_SUPER_KEY_DISABLE:
-+	case UNIWILL_OSD_SUPER_KEY_ENABLE:
-+	case UNIWILL_OSD_SUPER_KEY_STATE_CHANGED:
-+		if (!uniwill_device_supports(data, UNIWILL_FEATURE_SUPER_KEY))
-+			return NOTIFY_DONE;
-+
-+		sysfs_notify(&data->dev->kobj, NULL, "super_key_enable");
-+
- 		return NOTIFY_OK;
- 	case UNIWILL_OSD_KB_LED_LEVEL0:
- 		if (!uniwill_device_supports(data, UNIWILL_FEATURE_KEYBOARD_BACKLIGHT))
+This was found and the fix prepared with AI coding tools (OpenAI Codex
+agents, with review by Claude). I went over the analysis and the patch
+before signing off.
 
--- 
-2.53.0
+ net/sched/act_api.c | 16 ++++++++++++++++
+ 1 file changed, 16 insertions(+)
 
+diff --git a/net/sched/act_api.c b/net/sched/act_api.c
+index e142d33dc5ef..2183c6b03d87 100644
+--- a/net/sched/act_api.c
++++ b/net/sched/act_api.c
+@@ -1465,6 +1465,22 @@ struct tc_action *tcf_action_init_1(struct net *net, struct tcf_proto *tp,
+ 	}
+ 	if (err < 0)
+ 		goto err_out;
++	if (err == ACT_P_BOUND && tp) {
++		struct tcf_chain *goto_ch;
++		bool foreign;
++
++		rcu_read_lock();
++		goto_ch = rcu_dereference(a->goto_chain);
++		foreign = goto_ch && goto_ch->block != tp->chain->block;
++		rcu_read_unlock();
++		if (foreign) {
++			NL_SET_ERR_MSG(extack,
++				       "Action's goto chain belongs to another block");
++			tcf_idr_release(a, true);
++			err = -EINVAL;
++			goto err_out;
++		}
++	}
+ 	*init_res = err;
+ 
+ 	if (!police && tb[TCA_ACT_COOKIE])
