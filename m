@@ -1,81 +1,91 @@
-From: Maoyi Xie <maoyixie.tju@gmail.com>
-Date: Sun, 06 Dec 2026 01:47:25 +0800
-Subject: [PATCH mt76] wifi: mt76: mt7915: drop a first fragment without a
- station
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261206-mt7915-frag0-sta-v1-1-06f16f98e5b1@gmail.com>
-X-B4-Tracking: v=1; b=H4sIACxOFGsC/2WMwQ7CIBBEf6XZs5sAiaD+ivGw4NJiIhqWGpOm/
- y7YY48z8+YtIFwSC1yGBQp/kqRXbkEfBggT5ZEx3VsGo4zVRll8VnfWR4yFRoVSCdmRdSYEMqc
- I7fYuHNP3r7xCoy3ctlZm/+BQu61znoTRF8ph6tXO23dY1x+9/taOogAAAA==
-X-Change-ID: 20261206-mt7915-frag0-sta-e7a672cca28f
-To: Lorenzo Bianconi <lorenzo@kernel.org>, 
- Ryder Lee <ryder.lee@mediatek.com>, Felix Fietkau <nbd@nbd.name>
-Cc: Maoyi Xie <maoyixie.tju@gmail.com>, 
- linux-arm-kernel@lists.infradead.org, 
- AngeloGioacchino Del Regno <angelogioacchino.delregno@collabora.com>, 
- Matthias Brugger <matthias.bgg@gmail.com>, linux-wireless@vger.kernel.org, 
- linux-mediatek@lists.infradead.org, Shayne Chen <shayne.chen@mediatek.com>, 
- Sean Wang <sean.wang@mediatek.com>
-X-Mailer: b4 0.15.2
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1796492845; l=1933;
- i=maoyixie.tju@gmail.com; s=20261205; h=from:subject:message-id;
- bh=/XpUvsxOpMPJbCIFDqMU3ByKZW5Su++M4iUUDWHwk+k=;
- b=mranRmoDKHgXeRePZE9ehahW+BWVj+Cf1axc1f+mn+yuba4er8Nc9UTzF0cjijEHVSOKOPwPH
- MQlMc3CQcbyAMH6hS+67hmayFMFT4KiRSswZZlfO91HW9IofCo2K83d
-X-Developer-Key: i=maoyixie.tju@gmail.com; a=ed25519;
- pk=ydzJ0f1uQvj5L6EhJ06HNQgqdJc9AbK3VpVFt+TW8R8=
-X-Endpoint-Received: by B4 Relay for maoyixie.tju@gmail.com/20261205 with auth_id=1755
+Message-Id: <20261205-sched-tfilter3-v1-1-ec7237e72988@certik.com>
+X-B4-Tracking: v=1; b=H4sIADhSFGsC/yWMywrCMBBFf6XM2oE0Yo3+inSRx8SMlFQyUYTSf
+ zfR5TncezYQKkwC12GDQm8WXnOD8TCATzbfCTk0Bq30NGp1QvGJAtbIS6VyRBPjZM5BKxMu0E7
+ PQpE/v+ANMlWY/1Je7kG+9lSfOSuErtjsU1dCOdR1XbB72PcvjXay45cAAAA=
+X-Change-ID: 20261205-sched-tfilter3-8ff687d208d9
+From: Dickson Wu <dickson.wu@certik.com>
+Date: Sat, 05 Dec 2026 14:08:59 +0000
+Subject: [PATCH net] net/sched: bound filter replay after action index
+ collision
+To: netdev@vger.kernel.org
+Cc: jhs@mojatatu.com, jiri@resnulli.us, davem@davemloft.net, 
+ edumazet@kernel.org, kuba@kernel.org, pabeni@redhat.com, willemb@google.com, 
+ horms@kernel.org, marcelo.leitner@gmail.com, vladbu@mellanox.com
+X-Mailer: b4 0.16.0
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1796493880; l=2639;
+ i=dickson.wu@certik.com; s=dickson-b4; h=from:subject:message-id;
+ bh=2TJ4OKMP3KMT5HP/ff0sfU1mQTxI5zXd9xEmjcE6TdU=;
+ b=r0sDG1s1XwD82SMLy4bJggU+MUPfpQAStqQY52PMUS+x2a/JPacRjG7+9UgINJq96u4Fa6Pfk
+ wV577zazl4sD6UbC5YQjrWg1xa8zBT6EXPfUlkzjPsOKSL69KuO1Dc/
+X-Developer-Key: i=dickson.wu@certik.com; a=ed25519;
+ pk=fxH7FS4FdojeJSGLJzgKdfO51Rvr4EW30yinj2mc1vg=
+X-Endpoint-Received: by B4 Relay for dickson.wu@certik.com/dickson-b4 with auth_id=1647
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-For a unicast frame, mt7915_rx_get_wcid() returns the wcid of WLAN_IDX
-unchecked. WLAN_IDX 0 is the global wcid, which mt7915_mac_fill_rx()
-takes as a struct mt7915_sta. In the first fragment path, msta->vif
-reads dev->mt76.wcid[0], which is not NULL.
-mt76_connac2_reverse_frag0_hdr_trans() then fills addr1 and addr2 of the
-802.11 header from other fields of struct mt76_dev. Without DS bits it
-also copies the BSSID through a pointer read from that struct.
+A filter request can create one action with an automatically allocated
+index and name that index again for a later action. The first action
+holds an IDR reservation until the request commits, so
+tcf_idr_check_alloc() returns -EAGAIN for the second action.
+tc_new_tfilter() then rebuilds the same request without a limit.
 
-Require a station behind the wcid, as mt7921_mac_fill_rx() does.
+An unprivileged user can trigger this from a user and network namespace.
+In KVM, the tc process keeps consuming CPU after SIGKILL. Bound filter
+replay so a request that cannot make progress returns -EAGAIN.
 
-Noticed during an LLM-assisted review of the first fragment path.
-Reproduced in a userspace harness with WLAN_IDX 0. Not tested on
-hardware.
+Allow 2 * TCA_ACT_MAX_PRIO attempts. Each action slot can need a replay
+to load its module; another slot-sized allowance covers classifier,
+ematch and textsearch module loads and transient races.
 
-Fixes: dc5399a50b45 ("mt76: reverse the first fragmented frame to 802.11")
-Cc: stable@vger.kernel.org
-Co-developed-by: Kaixuan Li <kaixuan.li@ntu.edu.sg>
-Signed-off-by: Kaixuan Li <kaixuan.li@ntu.edu.sg>
-Signed-off-by: Maoyi Xie <maoyixie.tju@gmail.com>
+Fixes: 0190c1d452a9 ("net: sched: atomically check-allocate action")
+Signed-off-by: Dickson Wu <dickson.wu@certik.com>
 ---
-I do not know whether the hardware ever reports WLAN_IDX 0 for a unicast
-frame.
+Tested on net e9d78fc6741a in x86_64 KVM, mapped uid 1000 in
+unshare -Urn:
+- The self-collision ran through SIGKILL on base until the 80-second
+  guest timeout; patched, tc returned rc 2 within three seconds and
+  the guest exited normally.
+- The index-2 control returned tc rc 0 on both.
+- A fresh-boot, one-request chain of 12 distinct action kinds loaded
+  12 modules and returned tc rc 0 on base and patched. A variant
+  capped at ten attempts failed it with rc 2 after ten modules, which
+  is why the budget is sized per action slot.
+- The same 116 existing gact, matchall, flower, and basic tdc cases
+  passed on both (116 pass, 0 fail, 0 skip). Eight bulk flower cases
+  involving 100,000 to 1,000,000 filters were excluded from this
+  selection.
+- W=1 cls_api.o built with no warnings on base and patched.
 
-I used an LLM to help write the harness and this patch.
----
- drivers/net/wireless/mediatek/mt76/mt7915/mac.c | 2 +-
- 1 file changed, 1 insertion(+), 1 deletion(-)
+This was found and the fix prepared with AI coding tools (OpenAI Codex
+agents, with review by Claude). I went over the analysis and the patch
+before signing off.
 
-diff --git a/drivers/net/wireless/mediatek/mt76/mt7915/mac.c b/drivers/net/wireless/mediatek/mt76/mt7915/mac.c
-index 2265f9adb336..20b2c6f98e9e 100644
---- a/drivers/net/wireless/mediatek/mt76/mt7915/mac.c
-+++ b/drivers/net/wireless/mediatek/mt76/mt7915/mac.c
-@@ -478,7 +478,7 @@ mt7915_mac_fill_rx(struct mt7915_dev *dev, struct sk_buff *skb,
- 		struct ieee80211_vif *vif;
- 		int err;
+ net/sched/cls_api.c | 3 ++-
+ 1 file changed, 2 insertions(+), 1 deletion(-)
+
+diff --git a/net/sched/cls_api.c b/net/sched/cls_api.c
+index bd0d635fe3fe..0187442bf0f5 100644
+--- a/net/sched/cls_api.c
++++ b/net/sched/cls_api.c
+@@ -2291,6 +2291,7 @@ static int tc_new_tfilter(struct sk_buff *skb, struct nlmsghdr *n,
+ 	int err;
+ 	enum tcf_tp_insert_state tp_state;
+ 	bool rtnl_held = false;
++	int retries = 2 * TCA_ACT_MAX_PRIO;
+ 	u32 flags;
  
--		if (!msta || !msta->vif)
-+		if (!msta || !msta->vif || !status->wcid->sta)
- 			return -EINVAL;
+ replay:
+@@ -2505,7 +2506,7 @@ static int tc_new_tfilter(struct sk_buff *skb, struct nlmsghdr *n,
+ 	if (rtnl_held)
+ 		rtnl_unlock();
  
- 		vif = container_of((void *)msta->vif, struct ieee80211_vif,
-
----
-base-commit: 58b6c16c5470af35b5342485b52d9dfd23e801a3
-change-id: 20261206-mt7915-frag0-sta-e7a672cca28f
-
-Best regards,
+-	if (err == -EAGAIN) {
++	if (err == -EAGAIN && --retries > 0) {
+ 		/* Take rtnl lock in case EAGAIN is caused by concurrent flush
+ 		 * of target chain.
+ 		 */
 -- 
-Maoyi Xie <maoyixie.tju@gmail.com>
+2.43.0
 
