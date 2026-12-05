@@ -1,11 +1,10 @@
 From: Arun Iyengar <aiyengar1990@gmail.com>
-Date: Sat, 05 Dec 2026 06:51:07 +0000
-Subject: [PATCH v3 3/7] accel/rocket: Stop the scheduler before releasing
- the IOMMU group
+Date: Sat, 05 Dec 2026 06:51:08 +0000
+Subject: [PATCH v3 4/7] accel/rocket: Serialise core probe and removal
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261205-rocket-fixes-v3-3-e5032fa408a3@gmail.com>
+Message-Id: <20261205-rocket-fixes-v3-4-e5032fa408a3@gmail.com>
 References: <20261205-rocket-fixes-v3-0-e5032fa408a3@gmail.com>
 In-Reply-To: <20261205-rocket-fixes-v3-0-e5032fa408a3@gmail.com>
 To: Tomeu Vizoso <tomeu@tomeuvizoso.net>, Oded Gabbay <ogabbay@kernel.org>
@@ -21,47 +20,140 @@ Cc: Heiko Stuebner <heiko@sntech.de>,
  linux-media@vger.kernel.org, linaro-mm-sig@lists.linaro.org, 
  stable@vger.kernel.org, Arun Iyengar <aiyengar1990@gmail.com>
 X-Mailer: b4 0.15.2
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1796453465; l=1124;
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1796453465; l=4067;
  i=aiyengar1990@gmail.com; s=20261110; h=from:subject:message-id;
- bh=i7Xfg0zWal1dPfJL3gRqdysN3DcbX4kdYv4hnZpnvME=;
- b=mDtJ70t/R0AAkGpaMiopToYEzs589jChcm9fCNz95NUrrBG0K5fbwloTbYb1tIlF+YmiaEfa+
- rbmnQcSFQfKDdI2n17mAGn+oPX/RWBfeCBUCXFDOk2DjWRfYwHhf6hg
+ bh=Dz0yfsou6PyN5/7iDpu87UlwZy/uUZ/e89dP7/PCwZE=;
+ b=i+BgF1dLPUr+dXPqWrJhR7B6BppggfXYVxFCy+R45MdyG+uJq3xwjhBxIcq30hVSz5kg5qRkt
+ A34CGXMK3QXDgVNartdld7pSYis8+42jAr3LiA38cfGdcHHYvpHrIqQ
 X-Developer-Key: i=aiyengar1990@gmail.com; a=ed25519;
  pk=zXpRgUTrhaFe6jLyPqbBy3ccfkj04w0g2690Wv3mg+0=
 X-Endpoint-Received: by B4 Relay for aiyengar1990@gmail.com/20261110 with auth_id=1480
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-rocket_core_fini() disables runtime PM and drops the IOMMU group before
-it stops the scheduler. A job that times out in between runs
-rocket_reset(), which detaches a NULL group and drops a runtime PM
-reference of a disabled device.
+Igor Paunovic posted the slot part in "accel/rocket: keep core slots
+stable across unbind and rebind" [1].
 
-Stop the scheduler first.
+rocket_probe() takes slot num_cores, and rocket_remove() leaves the
+slot's .dev set. Rebinding any core but the last probed one overwrites
+a bound core's slot, and find_core_for_dev() then matches the stale
+slot. rocket_open() uses cores[0].dev, which may be unbound. Two
+unbinds through sysfs can run at once and race on num_cores.
 
-Fixes: 0810d5ad88a1 ("accel/rocket: Add job submission IOCTL")
+Take the first free slot, clear it at removal, open on a bound core,
+and serialise the three under a mutex.
+
+Link: https://lore.kernel.org/all/20260922080114.44662-5-royalnet026@gmail.com/ [1]
+Fixes: ed98261b4168 ("accel/rocket: Add a new driver for Rockchip's NPU")
 Cc: stable@vger.kernel.org
+Cc: Igor Paunovic <royalnet026@gmail.com>
 Signed-off-by: Arun Iyengar <aiyengar1990@gmail.com>
 ---
- drivers/accel/rocket/rocket_core.c | 2 +-
- 1 file changed, 1 insertion(+), 1 deletion(-)
+ drivers/accel/rocket/rocket_drv.c | 33 ++++++++++++++++++++++++++++++---
+ 1 file changed, 30 insertions(+), 3 deletions(-)
 
-diff --git a/drivers/accel/rocket/rocket_core.c b/drivers/accel/rocket/rocket_core.c
-index d4c06ad4ba95..e51b64845a8b 100644
---- a/drivers/accel/rocket/rocket_core.c
-+++ b/drivers/accel/rocket/rocket_core.c
-@@ -100,11 +100,11 @@ int rocket_core_init(struct rocket_core *core)
+diff --git a/drivers/accel/rocket/rocket_drv.c b/drivers/accel/rocket/rocket_drv.c
+index e45b3c22b31e..bf8d118b932e 100644
+--- a/drivers/accel/rocket/rocket_drv.c
++++ b/drivers/accel/rocket/rocket_drv.c
+@@ -10,6 +10,7 @@
+ #include <linux/clk.h>
+ #include <linux/err.h>
+ #include <linux/iommu.h>
++#include <linux/mutex.h>
+ #include <linux/of.h>
+ #include <linux/platform_device.h>
+ #include <linux/pm_runtime.h>
+@@ -26,6 +27,8 @@
+ static struct platform_device *drm_dev;
+ static struct rocket_device *rdev;
+ static void *rdev_group;
++/* Serialises core probe, removal and the use of a core's .dev in open */
++static DEFINE_MUTEX(rocket_cores_lock);
  
- void rocket_core_fini(struct rocket_core *core)
+ static void
+ rocket_vm_destroy(struct kref *kref)
+@@ -83,6 +86,7 @@ rocket_open(struct drm_device *dev, struct drm_file *file)
  {
-+	rocket_job_fini(core);
- 	pm_runtime_dont_use_autosuspend(core->dev);
- 	pm_runtime_disable(core->dev);
- 	iommu_group_put(core->iommu_group);
- 	core->iommu_group = NULL;
--	rocket_job_fini(core);
- }
+ 	struct rocket_device *rdev = to_rocket_device(dev);
+ 	struct rocket_file_priv *rocket_priv;
++	unsigned int core;
+ 	int ret;
  
- void rocket_core_reset(struct rocket_core *core)
+ 	if (!try_module_get(THIS_MODULE))
+@@ -95,7 +99,17 @@ rocket_open(struct drm_device *dev, struct drm_file *file)
+ 	}
+ 
+ 	rocket_priv->rdev = rdev;
+-	rocket_priv->vm = rocket_vm_create(rdev->cores[0].dev);
++	rocket_priv->vm = ERR_PTR(-ENODEV);
++
++	scoped_guard(mutex, &rocket_cores_lock) {
++		for (core = 0; core < rdev->max_cores; core++) {
++			if (rdev->cores[core].dev) {
++				rocket_priv->vm = rocket_vm_create(rdev->cores[core].dev);
++				break;
++			}
++		}
++	}
++
+ 	if (IS_ERR(rocket_priv->vm)) {
+ 		ret = PTR_ERR(rocket_priv->vm);
+ 		goto err_free;
+@@ -195,11 +209,14 @@ static int rocket_core_hw_index(struct device *dev)
+ static int rocket_probe(struct platform_device *pdev)
+ {
+ 	int index = rocket_core_hw_index(&pdev->dev);
++	unsigned int core;
+ 	int ret;
+ 
+ 	if (index < 0)
+ 		return index;
+ 
++	guard(mutex)(&rocket_cores_lock);
++
+ 	if (rdev == NULL) {
+ 		/* First core probing, initialize DRM device. */
+ 		rdev_group = devres_open_group(&drm_dev->dev, NULL, GFP_KERNEL);
+@@ -217,7 +234,12 @@ static int rocket_probe(struct platform_device *pdev)
+ 		devres_close_group(&drm_dev->dev, rdev_group);
+ 	}
+ 
+-	unsigned int core = rdev->num_cores;
++	/* Cores can unbind and rebind in any order */
++	for (core = 0; core < rdev->max_cores; core++)
++		if (!rdev->cores[core].dev)
++			break;
++	if (WARN_ON(core == rdev->max_cores))
++		return -EBUSY;
+ 
+ 	dev_set_drvdata(&pdev->dev, rdev);
+ 
+@@ -229,6 +251,7 @@ static int rocket_probe(struct platform_device *pdev)
+ 
+ 	ret = rocket_core_init(&rdev->cores[core]);
+ 	if (ret) {
++		rdev->cores[core].dev = NULL;
+ 		rdev->num_cores--;
+ 
+ 		if (rdev->num_cores == 0) {
+@@ -246,12 +269,16 @@ static int find_core_for_dev(struct device *dev);
+ static void rocket_remove(struct platform_device *pdev)
+ {
+ 	struct device *dev = &pdev->dev;
+-	int core = find_core_for_dev(dev);
++	int core;
++
++	guard(mutex)(&rocket_cores_lock);
+ 
++	core = find_core_for_dev(dev);
+ 	if (core < 0)
+ 		return;
+ 
+ 	rocket_core_fini(&rdev->cores[core]);
++	rdev->cores[core].dev = NULL;
+ 	rdev->num_cores--;
+ 
+ 	if (rdev->num_cores == 0) {
 
 -- 
 2.55.0
