@@ -1,90 +1,62 @@
-From: Sarah Martin <sarah.martin@hammerspace.com>
-Date: Fri, 04 Dec 2026 16:05:28 -0800
-Subject: [PATCH] FFLOOS: expect NFS4_OK for a LAYOUTRETURN within
- VALID_SEQID_RANGE
+From: Felix Huang <akafelixab@gmail.com>
+Date: Fri, 04 Dec 2026 19:07:22 -0500
+Subject: [PATCH] platform/raspberrypi: Pass NULL as the unused vc-sm-cma
+ result pointer
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261204-ffloos-valid-seqid-range-v1-1-9fac972b3f8b@hammerspace.com>
-X-B4-Tracking: v=1; b=H4sIAEdVE2sC/yWM2wrCMBBEf6Xss8G2EBF/RXzIZdOu1ER32yKU/
- rub+jJwhjOzgSATCtyaDRhXEipZoTs1EEaXBzQUlaFv+0unYVKaShGzuomiEfxo8uG10drQ2ZS
- u0YHO34yJvsf1/fFnWfwTw1z/quGdoPG6DmOtCtNA+fxyMiPDvv8ArPQ7Q5wAAAA=
-X-Change-ID: 20261202-ffloos-valid-seqid-range-0d55c15ff8da
-To: jlayton@kernel.org, calum.mackay@cdmnet.org, cel@kernel.org
-Cc: linux-nfs@vger.kernel.org, Sarah Martin <sarah.martin@hammerspace.com>
+Message-Id: <20261204-raspberrypi-vc-sm-null-result-v1-1-a25cc4451bcd@gmail.com>
+X-B4-Tracking: v=1; b=H4sIAAAAAAAC/yXMSw6CMBAA0KuQWTsJbaB+rmJcQBl0TK3NDCUaw
+ t0tuHybt4CSMClcqgWEZlZ+xwJzqMA/ungn5KEYbG2dsXWD0mnqSeSbGGeP+sKYQ0AhzWHCtm1
+ ObjieR+M8lCMJjfzZ/+vtb839k/y0pbCuP+RgveWBAAAA
+X-Change-ID: 20261204-raspberrypi-vc-sm-null-result-55486d79f16c
+To: Raspberry Pi Kernel Maintenance <kernel-list@raspberrypi.com>, 
+ Florian Fainelli <florian.fainelli@broadcom.com>, 
+ Broadcom internal kernel review list <bcm-kernel-feedback-list@broadcom.com>
+Cc: linux-kernel@vger.kernel.org, linux-rpi-kernel@lists.infradead.org, 
+ linux-arm-kernel@lists.infradead.org, kernel test robot <lkp@intel.com>, 
+ Felix Huang <akafelixab@gmail.com>
 X-Mailer: b4 0.15.2
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1796429128; l=2907;
- i=sarah.martin@hammerspace.com; s=20261202; h=from:subject:message-id;
- bh=7M9+8hHQHAPurn7GIyE2VcqrAfFv+iTWRkyLZwmeo8I=;
- b=9L+gc1e1m9m8i9u7cVc8XkZFwZ3QySN2QqIkvYNjupng8oJoPgF7aK5RL2aJ4zde1ernNZkOj
- keOrtRia9pfBHELM3ymSDQZMVdgC8PA2cbQT8N+kzq9VSEmydEXZqRW
-X-Developer-Key: i=sarah.martin@hammerspace.com; a=ed25519;
- pk=V3QbI7NvfMD8qgjho19qscB/3wpW+8BlAQk3hyLsXVU=
-X-Endpoint-Received: by B4 Relay for sarah.martin@hammerspace.com/20261202 with auth_id=1724
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1796429242; l=1282;
+ i=akafelixab@gmail.com; s=20261128; h=from:subject:message-id;
+ bh=U05C8R5otJRhioO+sTHmUtF3Q+3PQTR5L4nh85a7zKY=;
+ b=Fl1L6kcIuCavPa8nhbBykOa34wM/cwa5CJPLTMze0IHY8R+btSGCF+9x+37x6mZBCfOc8ndJ4
+ iTtFMWwoUvMBa9b93Nbco44Bj0kBYqfkrtz5V4qnzH8LMz7h1/Jbwo9
+X-Developer-Key: i=akafelixab@gmail.com; a=ed25519;
+ pk=Axl3BM1UWa+m0/AWcEhRIdIk/WY9FnY4wZkyQn64uVY=
+X-Endpoint-Received: by B4 Relay for akafelixab@gmail.com/20261128 with auth_id=1670
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-testFlexLayoutOldSeqid sends a LAYOUTRETURN with seqid 1 when the
-server's current seqid is 3, and requires NFS4ERR_OLD_STATEID.
+The VC_MEM_REQUEST_REPLY call does not provide a result buffer.
+Pass NULL rather than an integer zero for the result pointer to
+silence the sparse "Using plain integer as NULL pointer" warning.
 
-RFC 8881 section 12.5.5.2.1.1 says:
+Reported-by: kernel test robot <lkp@intel.com>
+Closes: https://lore.kernel.org/r/20261202053807.uwQze16e-lkp@intel.com/
 
-  "It is permissible for the client to send multiple parallel LAYOUTGET
-  operations for the same file or multiple parallel LAYOUTRETURN
-  operations for the same file or a mix of both."
-
-Section 12.5.5.2.1.4 says what that means for the seqid:
-
-  "If the client is sending multiple layout operations to the server in
-  parallel, by definition, the "seqid" value in the supplied stateid
-  will not be the current "seqid" as held by the server.  The range of
-  parallelism spans from the highest or current "seqid" to a "seqid"
-  value in the past."
-
-It defines VALID_SEQID_RANGE = SERVER_CURRENT_SEQID - PAST_SEQID, where
-PAST_SEQID is the lowest acceptable seqid, and requires a minimum range
-of the sum of (ca_maxoperations - 1) over the client's sessions. The
-test's create_file COMPOUND has at least 4 operations, so the range is
-at least 3 and seqid 1 is inside it. The range check does not
-distinguish LAYOUTGET from LAYOUTRETURN, and the test already expects
-NFS4_OK for a LAYOUTGET with seqid 1.
-
-Section 18.44.3 describes one case for an error inside the range:
-
-  "NFS4ERR_OLD_STATEID can be returned if the client is using an old
-  seqid, and the server knows the client should not be using the old
-  seqid."
-
-Its example is a slot being reused with an old seqid, which is how this
-test sends its requests. But the error is optional ("can"), and applies
-only if "the server knows". The seqid alone does not tell the server
-whether the client is stale or sending in parallel. It would have to
-track the layout seqid returned on each slot, which the RFC does not
-require. The default is the range check, which gives NFS4_OK.
-
-Signed-off-by: Sarah Martin <sarah.martin@hammerspace.com>
+Signed-off-by: Felix Huang <akafelixab@gmail.com>
 ---
- nfs4.1/server41tests/st_flex.py | 2 +-
+ drivers/platform/raspberrypi/vc-sm-cma/vc_sm_cma_vchi.c | 2 +-
  1 file changed, 1 insertion(+), 1 deletion(-)
 
-diff --git a/nfs4.1/server41tests/st_flex.py b/nfs4.1/server41tests/st_flex.py
-index 766b213..4f13066 100644
---- a/nfs4.1/server41tests/st_flex.py
-+++ b/nfs4.1/server41tests/st_flex.py
-@@ -158,7 +158,7 @@ def testFlexLayoutOldSeqid(t, env):
-                                          layoutreturn_file4(0, NFS4_MAXFILELEN,
-                                                             lo_stateid, empty_p.get_buffer())))]
-     res = sess.compound(ops)
--    check(res, NFS4ERR_OLD_STATEID, "LAYOUTRETURN with an old stateid")
-+    check(res, NFS4_OK, "LAYOUTRETURN with an old seqid within VALID_SEQID_RANGE")
- 
-     ops = [op.putfh(fh),
-            op.layoutreturn(False, LAYOUT4_FLEX_FILES, LAYOUTIOMODE4_ANY,
+diff --git a/drivers/platform/raspberrypi/vc-sm-cma/vc_sm_cma_vchi.c b/drivers/platform/raspberrypi/vc-sm-cma/vc_sm_cma_vchi.c
+index 54d3187355..77a9b81de8 100644
+--- a/drivers/platform/raspberrypi/vc-sm-cma/vc_sm_cma_vchi.c
++++ b/drivers/platform/raspberrypi/vc-sm-cma/vc_sm_cma_vchi.c
+@@ -508,6 +508,6 @@ int vc_sm_vchi_client_vc_mem_req_reply(struct sm_instance *handle,
+ {
+ 	return vc_sm_cma_vchi_send_msg(handle,
+ 				       VC_SM_MSG_TYPE_VC_MEM_REQUEST_REPLY,
+-				       msg, sizeof(*msg), 0, 0, cur_trans_id,
++				       msg, sizeof(*msg), NULL, 0, cur_trans_id,
+ 				       0);
+ }
 
 ---
-base-commit: e315fb80532a0d304d5abc8b5cd2801c00a4fe4e
-change-id: 20261202-ffloos-valid-seqid-range-0d55c15ff8da
+base-commit: 29beb21c21ada7207692b2d69fc58dcd15dab6e9
+change-id: 20261204-raspberrypi-vc-sm-null-result-55486d79f16c
 
 Best regards,
 --  
-Sarah Martin <sarah.martin@hammerspace.com>
+Felix Huang <akafelixab@gmail.com>
 
