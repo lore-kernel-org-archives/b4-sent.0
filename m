@@ -1,15 +1,12 @@
 From: Pavee Zheng <pavee.zheng@gmail.com>
-Subject: [PATCH 0/2] drm/format-helper: Fix partial gray2 bytes
-Date: Sat, 05 Dec 2026 17:16:07 +0800
-Message-Id: <20261205-patch-drm-format-helper-gray2-v1-0-af4f170ed511@gmail.com>
+Date: Sat, 05 Dec 2026 17:16:08 +0800
+Subject: [PATCH 1/2] drm/format-helper: Fix gray2 packing for partial bytes
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-X-B4-Tracking: v=1; b=H4sIAAAAAAAC/yXO2wqDMAyA4VeRXi9Myyq4Vxm7aGO0GWuVtO6A+
- O6z8/IP4UtWlUiYkrpWqxJ6ceIp7tGcKoXexpGA+72VrnXb6NrAbDN66CXAMEmwGTw9ZxIYxX4
- 1tNgidRdnetOp3ZiFBv78/dv96LS4B2EuaNlwNhE4sRF9GZUf6F38c7kROCEcwrb9AE7sGYOtA
- AAA
-X-Change-ID: 20261205-patch-drm-format-helper-gray2-6c6ce94b5d59
+Message-Id: <20261205-patch-drm-format-helper-gray2-v1-1-af4f170ed511@gmail.com>
+References: <20261205-patch-drm-format-helper-gray2-v1-0-af4f170ed511@gmail.com>
+In-Reply-To: <20261205-patch-drm-format-helper-gray2-v1-0-af4f170ed511@gmail.com>
 To: Maarten Lankhorst <maarten.lankhorst@linux.intel.com>, 
  Maxime Ripard <mripard@kernel.org>, Thomas Zimmermann <tzimmermann@suse.de>
 Cc: David Airlie <airlied@gmail.com>, Simona Vetter <simona@ffwll.ch>, 
@@ -19,49 +16,51 @@ Cc: David Airlie <airlied@gmail.com>, Simona Vetter <simona@ffwll.ch>,
  =?utf-8?q?Jos=C3=A9_Exp=C3=B3sito?= <jose.exposito89@gmail.com>, 
  Pavee Zheng <pavee.zheng@gmail.com>
 X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1796462173; l=1463;
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1796462173; l=1413;
  i=pavee.zheng@gmail.com; s=20261203; h=from:subject:message-id;
- bh=wuUCSXQo01tdeVkLy2ZjzGYgPUSKF0pbhDk065NqdbQ=;
- b=xaEnFhlz9UkYzqzmH998u1UJh+ToYKXl2vFQb408h0wZjMir8IlkMtAz4AH6gnlwrrbhK2NH7
- RPtGIN1WN6OBCH9lbks+ObyfCd+7nFf/YA6BxzQjEycVIsxMb0q/lBP
+ bh=tlLw2c1jFMWnqzjrOLhZHlYiVmAGqFGe8kdEbXXO0/Q=;
+ b=Tb8Cx4CqTi3fbU0dp+hZsXYXxh3NeHctENveMfGHSOBfUoPCsuqyX5BTUrvoJX+1RvbbfNlxW
+ v+kvsRVHRGkAhFJyrgyfyIGdxhsXTOmlTMCJjkgV9NOfF6p6dJS6IIR
 X-Developer-Key: i=pavee.zheng@gmail.com; a=ed25519;
  pk=tKWX/JHvHgKJscWsVefc3+t39eSysVDI8/ZkQl1Rlyo=
 X-Endpoint-Received: by B4 Relay for pavee.zheng@gmail.com/20261203 with auth_id=1729
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-When a scanline ends in a partial byte, the XRGB8888-to-gray2 helper
-puts the remaining pixels in the high bits. The ST7571 driver reads
-those pixels from the low bits, which can display incorrect gray
-levels during a damage update.
+drm_fb_gray8_to_gray2_line() shifts the output byte right by two bits
+before inserting each new pixel in bits 7:6. A partial final byte gets
+fewer than four shifts, leaving its pixels in the high bits.
 
-This series is based on drm-misc-fixes. Patch 1 fixes the packing bug
-and applies cleanly to v6.18. Patch 2 adds KUnit regression tests
-depending on patch 1 and can go through drm-misc-next once patch 1 is
-available there.
+For example, in a 125x8 XRGB8888 damage clip starting at (0, 0) on
+a 128-column ST7571 panel, a white pixel at column 124 goes into
+bits 7:6 (0xc0). The driver reads bits 1:0 and gets gray level zero.
 
-An AI coding assistant identified the issue during a source audit and
-helped prepare the fix, regression test, and changelogs.
+Place each pixel directly at its two-bit offset from the least
+significant bits. This preserves the layout of full bytes and leaves
+the unused high bits of partial bytes clear.
 
-Verified with kunit.py on arm64 QEMU (GCC 12.2) using
---kunitconfig=drivers/gpu/drm/tests (drm_format_helper_test, including
-with CONFIG_KASAN=y): all 83 tests pass with the series, all four new
-gray2 cases fail without patch 1, and the modified files (plus
-st7571.o) build without W=1 warnings. Not tested on physical ST7571
-hardware.
-
+Fixes: 8bde81ec6842 ("drm/format-helper: introduce drm_fb_xrgb8888_to_gray2()")
+Cc: stable@vger.kernel.org
+Signed-off-by: Pavee Zheng <pavee.zheng@gmail.com>
 ---
-Pavee Zheng (2):
-      drm/format-helper: Fix gray2 packing for partial bytes
-      drm/tests: Add a gray2 partial-byte regression test
+ drivers/gpu/drm/drm_format_helper.c | 3 +--
+ 1 file changed, 1 insertion(+), 2 deletions(-)
 
- drivers/gpu/drm/drm_format_helper.c            |  3 +-
- drivers/gpu/drm/tests/drm_format_helper_test.c | 78 ++++++++++++++++++++++++++
- 2 files changed, 79 insertions(+), 2 deletions(-)
----
-base-commit: d6c1a1ed42c251662be6091edf7960210facbfba
-change-id: 20261205-patch-drm-format-helper-gray2-6c6ce94b5d59
+diff --git a/drivers/gpu/drm/drm_format_helper.c b/drivers/gpu/drm/drm_format_helper.c
+index 6cddf05c493b..a83bbfcf5cc6 100644
+--- a/drivers/gpu/drm/drm_format_helper.c
++++ b/drivers/gpu/drm/drm_format_helper.c
+@@ -1176,9 +1176,8 @@ static void drm_fb_gray8_to_gray2_line(void *dbuf, const void *sbuf, unsigned in
+ 		u8 byte = 0;
+ 
+ 		for (i = 0; i < bits; i++, pixels--) {
+-			byte >>= 2;
+ 			px = (*sbuf8++ * 3 + 127) / 255;
+-			byte |= (px &= 0x03) << 6;
++			byte |= (px & 0x03) << (i * 2);
+ 		}
+ 		*dbuf8++ = byte;
+ 	}
 
-Best regards,
---  
-Pavee Zheng <pavee.zheng@gmail.com>
+-- 
+Git-157)
 
