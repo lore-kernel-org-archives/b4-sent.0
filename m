@@ -1,10 +1,10 @@
 From: Fil Dunsky <filipp.dunsky@gmail.com>
-Date: Sat, 05 Dec 2026 10:34:47 +0300
-Subject: [PATCH v8 1/3] dt-bindings: rtc: Add Cortina Systems CS7542 RTC
+Date: Sat, 05 Dec 2026 10:34:48 +0300
+Subject: [PATCH v8 2/3] rtc: Add Cortina Systems CS7542 RTC driver
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261205-b4-cs7542-rtc-v8-1-b3ee34c6cac8@gmail.com>
+Message-Id: <20261205-b4-cs7542-rtc-v8-2-b3ee34c6cac8@gmail.com>
 References: <20261205-b4-cs7542-rtc-v8-0-b3ee34c6cac8@gmail.com>
 In-Reply-To: <20261205-b4-cs7542-rtc-v8-0-b3ee34c6cac8@gmail.com>
 To: Alexandre Belloni <alexandre.belloni@bootlin.com>, 
@@ -12,82 +12,265 @@ To: Alexandre Belloni <alexandre.belloni@bootlin.com>,
  Conor Dooley <conor+dt@kernel.org>
 Cc: linux-rtc@vger.kernel.org, devicetree@vger.kernel.org, 
  linux-arm-kernel@lists.infradead.org, linux-kernel@vger.kernel.org, 
- Krzysztof Kozlowski <krzysztof.kozlowski@oss.qualcomm.com>
+ Sashiko <sashiko-bot@kernel.org>
 X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1796456087; l=1801;
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1796456087; l=8277;
  i=filipp.dunsky@gmail.com; s=20260930; h=from:subject:message-id;
- bh=CBYnw+ri14QKq+zM9m7ntb+EdpkEpptrPaCWKN6GUOs=;
- b=PbtCzFZjOjXyvmwedhlDosTfE+HsNy9SFW94VbFewC9kJMELqBisPrHtbjkznheHju5A8hka1
- 9gKATOxcgdVCjfyFCdx+1OXoQZuMdQisR/TBGDzUWVaVVPHCtLdJDIL
+ bh=iCy7w7E+h2eFBuWCV/6vzfEbQWIPPmPnbVRjh41pGjA=;
+ b=BmPyIY5DoOjKr/HKvS2uS4FqmFwVT4SEq4p09Dvvj2ihndKl8SN3mBESeN8gLkbAuEsALwBnI
+ brKbSnsXYmLAQ8mFBLDWzViwOzmeNdFrx4ck9NbfxDZF62yO8DW6uGj
 X-Developer-Key: i=filipp.dunsky@gmail.com; a=ed25519;
  pk=JAYP8e2rJ54DHOmhNtXud8rl1igAaAXoOHxtJmVXI1g=
 X-Endpoint-Received: by B4 Relay for filipp.dunsky@gmail.com/20260930 with auth_id=1085
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-Describe the RTC register block and its optional alarm and periodic
-interrupt lines. The initial driver supports the calendar without
-requiring those interrupts.
+Adapt the vendor-derived OpenWrt calendar implementation to an OF driver
+without a platform Kconfig dependency. Decode the four-digit BCD year,
+retry reads across second changes and preserve RTCEN after programming.
 
-Reviewed-by: Krzysztof Kozlowski <krzysztof.kozlowski@oss.qualcomm.com>
+Leave the RTC control state unchanged during probe and reads. On a warm
+boot of Almond+, RTCCON was zero even though the calendar was valid.
+With RTCEN cleared and CLKRST deasserted, the raw seconds advanced on
+each of three consecutive samples. Allow reads with RTCEN clear and
+continue to reject time with CLKRST asserted or malformed BCD. Let the
+RTC core validate the decoded calendar after applying any offset.
+Enable the clock and clear reset when setting a known time.
+
+Describe the physical 0000-9999 calendar with RTC_TIMESTAMP_BEGIN_0000
+and RTC_TIMESTAMP_END_9999. The vendor BCDYEAR register has 16 year-data
+bits; direct-callback RAM tests on Almond+ verified year 0000 and early
+century carry/leap transitions, plus 1969 to 1970, in addition to the
+upper-century and 9999 endpoint tests. The core still validates normal
+reads and writes, including the default rejection of pre-1970 dates.
+Only the separate hardware fixture bypassed core validation. These are
+targeted hardware checks, not a sweep of every year.
+
+The RTC core initially advertises update interrupts. Clear that feature
+before registration because the driver has neither update IRQ support
+nor alarm callbacks for emulation. Calendar reads and writes are
+unchanged.
+
+Alarm interrupts and suspend wake are not supported.
+
+Reported-by: Sashiko <sashiko-bot@kernel.org>
+Link: https://lore.kernel.org/all/sashiko-outbox-250000@kernel.org/
 Signed-off-by: Fil Dunsky <filipp.dunsky@gmail.com>
 ---
- .../bindings/rtc/cortina,cs7542-rtc.yaml           | 48 ++++++++++++++++++++++
- 1 file changed, 48 insertions(+)
+ drivers/rtc/Kconfig      |   9 +++
+ drivers/rtc/Makefile     |   1 +
+ drivers/rtc/rtc-cs75xx.c | 172 +++++++++++++++++++++++++++++++++++++++++++++++
+ 3 files changed, 182 insertions(+)
 
-diff --git a/Documentation/devicetree/bindings/rtc/cortina,cs7542-rtc.yaml b/Documentation/devicetree/bindings/rtc/cortina,cs7542-rtc.yaml
+diff --git a/drivers/rtc/Kconfig b/drivers/rtc/Kconfig
+index 73ec9230ed..e8d6aaf37f 100644
+--- a/drivers/rtc/Kconfig
++++ b/drivers/rtc/Kconfig
+@@ -1463,6 +1463,15 @@ config RTC_DRV_ASM9260
+ 	  This driver can also be built as a module. If so, the module
+ 	  will be called rtc-asm9260.
+ 
++config RTC_DRV_CS75XX
++	tristate "Cortina Systems CS7542 RTC"
++	depends on OF && HAS_IOMEM
++	help
++	  Support the calendar clock of the Cortina Systems CS7542 SoC.
++	  The hardware's four-digit calendar covers years 0000-9999.
++	  Alarm interrupts are not supported.
++	  The module will be named rtc-cs75xx.
++
+ config RTC_DRV_CV1800
+ 	tristate "Sophgo CV1800 RTC"
+ 	depends on SOPHGO_CV1800_RTCSYS || COMPILE_TEST
+diff --git a/drivers/rtc/Makefile b/drivers/rtc/Makefile
+index 46f1a0fc24..516cc6c9c1 100644
+--- a/drivers/rtc/Makefile
++++ b/drivers/rtc/Makefile
+@@ -45,6 +45,7 @@ obj-$(CONFIG_RTC_DRV_CADENCE)	+= rtc-cadence.o
+ obj-$(CONFIG_RTC_DRV_CMOS)	+= rtc-cmos.o
+ obj-$(CONFIG_RTC_DRV_CPCAP)	+= rtc-cpcap.o
+ obj-$(CONFIG_RTC_DRV_CROS_EC)	+= rtc-cros-ec.o
++obj-$(CONFIG_RTC_DRV_CS75XX)	+= rtc-cs75xx.o
+ obj-$(CONFIG_RTC_DRV_CV1800)	+= rtc-cv1800.o
+ obj-$(CONFIG_RTC_DRV_DA9052)	+= rtc-da9052.o
+ obj-$(CONFIG_RTC_DRV_DA9055)	+= rtc-da9055.o
+diff --git a/drivers/rtc/rtc-cs75xx.c b/drivers/rtc/rtc-cs75xx.c
 new file mode 100644
-index 0000000000..5caabb2080
+index 0000000000..5c8abd7be5
 --- /dev/null
-+++ b/Documentation/devicetree/bindings/rtc/cortina,cs7542-rtc.yaml
-@@ -0,0 +1,48 @@
-+# SPDX-License-Identifier: (GPL-2.0-only OR BSD-2-Clause)
-+%YAML 1.2
-+---
-+$id: http://devicetree.org/schemas/rtc/cortina,cs7542-rtc.yaml#
-+$schema: http://devicetree.org/meta-schemas/core.yaml#
++++ b/drivers/rtc/rtc-cs75xx.c
+@@ -0,0 +1,172 @@
++// SPDX-License-Identifier: GPL-2.0
++#include <linux/module.h>
++#include <linux/bitops.h>
++#include <linux/bits.h>
++#include <linux/err.h>
++#include <linux/slab.h>
++#include <linux/platform_device.h>
++#include <linux/rtc.h>
++#include <linux/bcd.h>
++#include <linux/io.h>
++#include <linux/of.h>
 +
-+title: Cortina Systems CS7542 real-time clock
++#define DRV_NAME	"cs75xx-rtc"
 +
-+maintainers:
-+  - Fil Dunsky <filipp.dunsky@gmail.com>
++#define G2_RTC_RTCCON		0x00
++#define G2_RTC_RTCCON_STARTB	BIT(0)
++#define G2_RTC_RTCCON_RTCEN	BIT(1)
++#define G2_RTC_RTCCON_CLKRST	BIT(2)
++#define G2_RTC_RTCCON_OSCEN	BIT(3)
 +
-+allOf:
-+  - $ref: rtc.yaml#
++#define G2_RTC_RTCSEC		0x24
++#define G2_RTC_RTCMIN		0x28
++#define G2_RTC_RTCHOUR		0x2c
++#define G2_RTC_RTCDATE		0x30
++#define G2_RTC_RTCDAY		0x34
++#define G2_RTC_RTCMON		0x38
++#define G2_RTC_RTCYEAR		0x3c
++struct g2_rtc {
++	void __iomem		*base;
++	struct rtc_device	*rtc;
++};
 +
-+properties:
-+  compatible:
-+    const: cortina,cs7542-rtc
++static u32 g2_rtc_readl(struct g2_rtc *p, unsigned int addr)
++{
++	return readl(p->base + addr);
++}
 +
-+  reg:
-+    maxItems: 1
++static u8 g2_rtc_readb(struct g2_rtc *p, unsigned int addr)
++{
++	return readl(p->base + addr) & 0xff;
++}
 +
-+  interrupts:
-+    items:
-+      - description: Alarm interrupt
-+      - description: Periodic interrupt
++static void g2_rtc_writel(struct g2_rtc *p, unsigned int addr, u32 val, u32 mask)
++{
++	u32 reg = (readl(p->base + addr) & ~mask) | (val & mask);
 +
-+  interrupt-names:
-+    items:
-+      - const: alarm
-+      - const: periodic
++	writel(reg, p->base + addr);
++}
 +
-+required:
-+  - compatible
-+  - reg
++static void g2_rtc_write_enable(struct g2_rtc *p)
++{
++	u32 tmp = g2_rtc_readb(p, G2_RTC_RTCCON);
 +
-+unevaluatedProperties: false
++	g2_rtc_writel(p, G2_RTC_RTCCON,
++		      (tmp & ~G2_RTC_RTCCON_CLKRST) | G2_RTC_RTCCON_RTCEN |
++		      G2_RTC_RTCCON_STARTB, 0xff);
++}
 +
-+examples:
-+  - |
-+    #include <dt-bindings/interrupt-controller/arm-gic.h>
++static void g2_rtc_write_disable(struct g2_rtc *p)
++{
++	u32 tmp = g2_rtc_readb(p, G2_RTC_RTCCON);
 +
-+    rtc@f4920000 {
-+        compatible = "cortina,cs7542-rtc";
-+        reg = <0xf4920000 0x50>;
-+        interrupts = <GIC_SPI 10 IRQ_TYPE_LEVEL_HIGH>,
-+                     <GIC_SPI 11 IRQ_TYPE_LEVEL_HIGH>;
-+        interrupt-names = "alarm", "periodic";
-+    };
++	g2_rtc_writel(p, G2_RTC_RTCCON,
++		      tmp & ~G2_RTC_RTCCON_STARTB, 0xff);
++}
++
++static int g2_rtc_gettime(struct device *dev, struct rtc_time *tm)
++{
++	struct g2_rtc *p = dev_get_drvdata(dev);
++	u32 year;
++	u8 sec, min, hour, day, mon;
++	int retry;
++
++	/* Clearing RTCEN does not stop the calendar counter. */
++	if (g2_rtc_readb(p, G2_RTC_RTCCON) & G2_RTC_RTCCON_CLKRST)
++		return -EINVAL;
++
++	for (retry = 0; retry < 3; retry++) {
++		sec = g2_rtc_readb(p, G2_RTC_RTCSEC);
++		min = g2_rtc_readb(p, G2_RTC_RTCMIN);
++		hour = g2_rtc_readb(p, G2_RTC_RTCHOUR);
++		day = g2_rtc_readb(p, G2_RTC_RTCDATE);
++		mon = g2_rtc_readb(p, G2_RTC_RTCMON);
++		year = g2_rtc_readl(p, G2_RTC_RTCYEAR) & 0xffff;
++		if (sec == g2_rtc_readb(p, G2_RTC_RTCSEC)) {
++			if (!bcd_is_valid(sec) || !bcd_is_valid(min) ||
++			    !bcd_is_valid(hour) || !bcd_is_valid(day) ||
++			    !bcd_is_valid(mon) || !bcd_is_valid(year & 0xff) ||
++			    !bcd_is_valid(year >> 8))
++				return -EINVAL;
++
++			tm->tm_sec = bcd2bin(sec);
++			tm->tm_min = bcd2bin(min);
++			tm->tm_hour = bcd2bin(hour);
++			tm->tm_mday = bcd2bin(day);
++			tm->tm_mon = bcd2bin(mon) - 1;
++			tm->tm_year = bcd2bin(year & 0xff) +
++				      bcd2bin(year >> 8) * 100 - 1900;
++			return 0;
++		}
++	}
++
++	return -EAGAIN;
++}
++
++static int g2_rtc_settime(struct device *dev, struct rtc_time *tm)
++{
++	struct g2_rtc *p = dev_get_drvdata(dev);
++	int year = tm->tm_year + 1900;
++
++	g2_rtc_write_enable(p);
++	g2_rtc_writel(p, G2_RTC_RTCSEC,  bin2bcd(tm->tm_sec), 0xffffffff);
++	g2_rtc_writel(p, G2_RTC_RTCMIN,  bin2bcd(tm->tm_min), 0xffffffff);
++	g2_rtc_writel(p, G2_RTC_RTCHOUR, bin2bcd(tm->tm_hour), 0xffffffff);
++	g2_rtc_writel(p, G2_RTC_RTCDATE, bin2bcd(tm->tm_mday), 0xffffffff);
++	g2_rtc_writel(p, G2_RTC_RTCMON,  bin2bcd(tm->tm_mon + 1), 0xffffffff);
++	g2_rtc_writel(p, G2_RTC_RTCYEAR,
++		      (bin2bcd(year / 100) << 8) | bin2bcd(year % 100), 0xffff);
++	g2_rtc_write_disable(p);
++
++	return 0;
++}
++
++static const struct rtc_class_ops g2_rtcops = {
++	.read_time		= g2_rtc_gettime,
++	.set_time		= g2_rtc_settime,
++};
++
++static int g2_rtc_probe(struct platform_device *pdev)
++{
++	struct device *dev = &pdev->dev;
++	struct g2_rtc *p;
++
++	p = devm_kzalloc(dev, sizeof(*p), GFP_KERNEL);
++	if (!p)
++		return -ENOMEM;
++
++	p->base = devm_platform_ioremap_resource(pdev, 0);
++	if (IS_ERR(p->base))
++		return PTR_ERR(p->base);
++
++	platform_set_drvdata(pdev, p);
++
++	p->rtc = devm_rtc_allocate_device(dev);
++	if (IS_ERR(p->rtc))
++		return PTR_ERR(p->rtc);
++	p->rtc->ops = &g2_rtcops;
++	clear_bit(RTC_FEATURE_UPDATE_INTERRUPT, p->rtc->features);
++	p->rtc->range_min = RTC_TIMESTAMP_BEGIN_0000;
++	p->rtc->range_max = RTC_TIMESTAMP_END_9999;
++
++	return devm_rtc_register_device(p->rtc);
++}
++
++static const struct of_device_id cs75xx_rtc_of_match_table[] = {
++	{ .compatible = "cortina,cs7542-rtc" },
++	{}
++};
++MODULE_DEVICE_TABLE(of, cs75xx_rtc_of_match_table);
++
++static struct platform_driver g2_rtc_driver = {
++	.probe		= g2_rtc_probe,
++	.driver		= {
++		.name	= DRV_NAME,
++		.of_match_table = cs75xx_rtc_of_match_table,
++	},
++};
++module_platform_driver(g2_rtc_driver);
++
++MODULE_DESCRIPTION("Cortina CS75xx RTC driver");
++MODULE_LICENSE("GPL");
++MODULE_ALIAS("platform:cs75xx-rtc");
 
 -- 
 2.53.0
