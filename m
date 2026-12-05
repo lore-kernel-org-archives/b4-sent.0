@@ -1,226 +1,93 @@
-From: Alireza Asgari <alireza@asgari.net>
-Date: Sat, 05 Dec 2026 07:43:00 +0000
-Subject: [PATCH] mm: memcg: add KUnit coverage for memory.high delay
- calculation
+From: Farhan <khan.10.0412@gmail.com>
+Subject: [PATCH 0/3] platform/x86: uniwill-laptop: Support the Eluktronics
+ RP-15
+Date: Sat, 05 Dec 2026 13:10:48 +0500
+Message-Id: <20261205-rp15-v1-0-ae8475100ed4@gmail.com>
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261205-memcg-high-delay-kunit-v1-1-b0601c52e713@asgari.net>
-X-B4-Tracking: v=1; b=H4sIAIPAE2sC/1WPSW7DMAxFr2JoXQEiPUjOVYosKJKK1dZO6yFoE
- eTuletsuvwk3wP/3Sw6Z13MqbqbWW95ydepBHipDA80XdRmKdmgww7QtXbUkS92yJfBin7Qj33
- fprxaUPEdASq2rSnw56wpf/+JX89HXrb4przutv0i0qI2zjTxsI+GLT/dN7T77mmZ9WsrX62H6
- qD4Oo55PVXSBI+1B4ikfQws3HYeem6aEKnBpAkDRz1UtPJQypwq7kOIGAjrPkp0EcRBnRJ6V9h
- SMWDHNTT9f0rqBsgzhdQmV3vxTljVs4/QehSgjgQgiDk/Hr8Wta9SVgEAAA==
-X-Change-ID: 20261205-memcg-high-delay-kunit-1ed76a12e255
-To: Hui Zhu <hui.zhu@linux.dev>, linux-mm@kvack.org, 
- David Hildenbrand <david@kernel.org>, Lorenzo Stoakes <ljs@kernel.org>, 
- "Liam R. Howlett" <liam@infradead.org>, Vlastimil Babka <vbabka@kernel.org>, 
- Mike Rapoport <rppt@kernel.org>, Suren Baghdasaryan <surenb@google.com>, 
- Michal Hocko <mhocko@suse.com>, Andrew Morton <akpm@linux-foundation.org>, 
- Johannes Weiner <hannes@cmpxchg.org>, 
- Roman Gushchin <roman.gushchin@linux.dev>, 
- Shakeel Butt <shakeel.butt@linux.dev>, Muchun Song <muchun.song@linux.dev>
-Cc: Zhang Jiao <zhangjiao2@cmss.chinamobile.com>, 
- Song Hu <husong@kylinos.cn>, Chris Down <chris@chrisdown.name>, 
- linux-kernel@vger.kernel.org, cgroups@vger.kernel.org, 
- Alireza Asgari <alireza@asgari.net>
-X-Mailer: b4 0.15.2
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1796456585; l=6631;
- i=alireza@asgari.net; s=alireza-kernel; h=from:subject:message-id;
- bh=vB5FIIUh3c5UpiRkikqTLv5dKZIehmlq8gw6u4YnUvo=;
- b=KZn60R3hOHKnyDH6MSJIc0dowqXqnPV8Y4ArFyBsJj3/fhsuoHDiaDNf+aSqvYLk/Pv0NQf+L
- DuhKJZ3NPupCL1H1Kay1lMt/Heu3Ij9wVoUcT3m9/mMd7HNc+VhDzdC
-X-Developer-Key: i=alireza@asgari.net; a=ed25519;
- pk=wuQ0/M69FqoVnrCMUJ13EQCwrCwVjCrtz75k15vW8tw=
-X-Endpoint-Received: by B4 Relay for alireza@asgari.net/alireza-kernel with auth_id=1055
+X-B4-Tracking: v=1; b=H4sIAAAAAAAC/x3MwQqDQAwE0F+RnLvULFqwv1J6WN1Rc8lKthRB/
+ PemXgYezMxBFSao9GwOMnylSlEH3xqa1qQLgmQ3xTY+uOU+2OYBTnngvhtiBnl1M8yyXzevt3t
+ MFWG0pNP6HxeTRfQ+FwuK/UPn+QME6K+peAAAAA==
+X-Change-ID: 20261015-rp15-e1ad915492de
+To: Armin Wolf <W_Armin@gmx.de>, Hans de Goede <hansg@kernel.org>, 
+ =?utf-8?q?Ilpo_J=C3=A4rvinen?= <ilpo.jarvinen@linux.intel.com>
+Cc: platform-driver-x86@vger.kernel.org, linux-kernel@vger.kernel.org, 
+ Farhan <khan.10.0412@gmail.com>
+X-Mailer: b4 0.14.3
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1796458248; l=3183;
+ i=khan.10.0412@gmail.com; s=20261015; h=from:subject:message-id;
+ bh=W/sGKVsFA8FYVPbC/x5nbl2i06hte08uNHZZ1pzMxkY=;
+ b=vjL5ffq0qhec2Ua5CQWoGvBBlbhE0Eq5PeerHkAjOD88uV6jGUKUzhhRa1YO8qGqmiVybTEjs
+ u6pecKDVbO2DlLjkf+xV8fYo3KxcPGsWa5lz/CkMbI6yRStXKscu7hO
+X-Developer-Key: i=khan.10.0412@gmail.com; a=ed25519;
+ pk=RYXGxEnc8JS0U9o2+L5ep74H0QzCy/meWJdVhjgwcQE=
+X-Endpoint-Received: by B4 Relay for khan.10.0412@gmail.com/20261015 with auth_id=1749
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-Add KUnit tests for memory.high delay arithmetic on top of the 32-bit
-and u64 overflow fixes without allocating large amounts of memory or
-sleeping.
+This series adds support for the Eluktronics RP-15 (Red Pill Gen 1), a
+Tongfang/Uniwill laptop with an AMD Ryzen 7 4800H and an NVIDIA RTX 2060,
+similar to the TUXEDO Polaris 15 Gen1 AMD.
 
-Factor the caller's memory plus swap sum and final clamp out of
-__mem_cgroup_handle_over_high() into calculate_total_high_delay() so
-the test exercises the production clamp rather than duplicating min()
-locally.
+Patch 1 fixes the keyboard backlight keys on ECs that report the new level
+but leave applying it to the driver (as the RP-15 does once manual control
+is enabled). It is a descriptor flag, so other devices are unaffected.
+Patch 2 adds the RP-15 with the features verified on the device. Patch 3
+makes Fn lock and super key lock changes pollable, for on-screen displays.
 
-Cover two arithmetic cases:
-- memcg_high_test_delay_clamp: 3x high (usage=300, high=100, nr_pages=1)
-  yields 4 * HZ from calculate_high_delay() and clamps to
-  MEMCG_MAX_HIGH_DELAY_JIFFIES via calculate_total_high_delay() with no
-  swap overage.
-- memcg_high_test_delay_overflow: usage=2049, high=1, nr_pages=1 yields
-  max_overage = 2^31 via calculate_overage() and saturates at
-  MEMCG_MAX_HIGH_DELAY_JIFFIES inside calculate_high_delay().
+Note for the RP-15 class: the EC registers at 0x0743-0x0746, which this
+driver uses for NVIDIA cTGP control, hold the manual fan PWM levels here
+(confirmed from the vendor software's register constants), so the cTGP
+feature must stay disabled on this device.
 
-Signed-off-by: Alireza Asgari <alireza@asgari.net>
----
-This follow-up applies on top of Hui Zhu's v2:
-https://lore.kernel.org/r/cover.1796367145.git.zhuhui@kylinos.cn
+Testing
+-------
+- Device: Eluktronics RP-15, BIOS N.1.21ELU09, EC project ID 0x10.
+- Build: the series on for-next (fea9dfe6c) compiles in-tree with W=1
+  without warnings.
+- Runtime: the running kernel is Ubuntu 7.0.0-38, so the driver from this
+  series was built out-of-tree against it, with two lines removed that need
+  newer core APIs (mc_subled.max_intensity, wmi_driver.min_event_size).
+  Checked:
+  - CPU/GPU temperatures and both fans, including under load;
+  - RGB keyboard backlight: colour, and the brightness keys now change the
+    level, with brightness and brightness_hw_changed in agreement (without
+    patch 1: brightness 3, brightness_hw_changed 4, no visible change);
+  - poll() on fn_lock and super_key_enable wakes for sysfs writes and for
+    the Fn+Esc / super key lock keys.
+- Not tested, and therefore not enabled for the RP-15: battery charge
+  modes and USB-C power priority. Both attributes read sane values with
+  the Polaris descriptor.
 
-Both KUnit cases passed on 32-bit x86 with HZ=250 and on 64-bit x86
-with HZ=1000.
----
- MAINTAINERS                 |  1 +
- mm/Kconfig                  | 13 +++++++++++++
- mm/memcontrol.c             | 40 +++++++++++++++++++++++++++-------------
- mm/tests/memcg_high_kunit.c | 35 +++++++++++++++++++++++++++++++++++
- 4 files changed, 76 insertions(+), 13 deletions(-)
+Tool use
+--------
+These patches, including the changelogs, were written with an AI coding
+assistant (Claude Code, Anthropic's Claude Opus 5.5) in an interactive
+session. It reverse-engineered the EC interface on the device (ACPI
+tables, EC RAM dumps, the vendor application's metadata), wrote an
+out-of-tree driver, and ported the relevant changes to for-next. I
+directed the work, ran the hardware tests, and reviewed the patches.
+Each patch carries an Assisted-by tag.
 
-diff --git a/MAINTAINERS b/MAINTAINERS
-index b2eaee98852f..12ff6b02aba9 100644
---- a/MAINTAINERS
-+++ b/MAINTAINERS
-@@ -6876,6 +6876,7 @@ F:	mm/memcontrol-v1.c
- F:	mm/memcontrol-v1.h
- F:	mm/memcontrol.c
- F:	mm/page_counter.c
-+F:	mm/tests/memcg_high_kunit.c
- F:	samples/cgroup/*
- F:	tools/testing/selftests/cgroup/memcg_protection.m
- F:	tools/testing/selftests/cgroup/test_hugetlb_memcg.c
-diff --git a/mm/Kconfig b/mm/Kconfig
-index afff1b25b543..d674604f664f 100644
---- a/mm/Kconfig
-+++ b/mm/Kconfig
-@@ -1530,6 +1530,19 @@ config ARCH_HAS_PTDUMP
- config PTDUMP
- 	bool
- 
-+config MEMCG_HIGH_KUNIT_TEST
-+	bool "KUnit tests for memory.high delay calculation" if !KUNIT_ALL_TESTS
-+	depends on MEMCG && KUNIT=y
-+	default KUNIT_ALL_TESTS
-+	help
-+	  This builds KUnit tests for memory.high delay calculation in
-+	  memcontrol.c, covering clamping of ordinary overage delays and
-+	  u64 overflow saturation.
-+
-+	  For more information on KUnit and unit tests in general, please
-+	  refer to the KUnit documentation in Documentation/dev-tools/kunit/.
-+
-+	  If unsure, say N.
- 
- source "mm/damon/Kconfig"
- 
-diff --git a/mm/memcontrol.c b/mm/memcontrol.c
-index 85b6654e254f..9dea5566bc43 100644
---- a/mm/memcontrol.c
-+++ b/mm/memcontrol.c
-@@ -2608,6 +2608,23 @@ static u64 calculate_high_delay(unsigned int nr_pages,
- 	return penalty_jiffies * nr_pages / MEMCG_CHARGE_BATCH;
- }
- 
-+static unsigned long calculate_total_high_delay(unsigned int nr_pages,
-+						u64 mem_overage,
-+						u64 swap_overage)
-+{
-+	u64 penalty_jiffies;
-+
-+	penalty_jiffies = calculate_high_delay(nr_pages, mem_overage);
-+	penalty_jiffies += calculate_high_delay(nr_pages, swap_overage);
-+
-+	/*
-+	 * Clamp the max delay per usermode return so as to still keep the
-+	 * application moving forwards and also permit diagnostics, albeit
-+	 * extremely slowly.
-+	 */
-+	return min(penalty_jiffies, MEMCG_MAX_HIGH_DELAY_JIFFIES);
-+}
-+
- /*
-  * Reclaims memory over the high limit. Called directly from
-  * try_charge() (context permitting), as well as from the userland
-@@ -2615,7 +2632,8 @@ static u64 calculate_high_delay(unsigned int nr_pages,
-  */
- void __mem_cgroup_handle_over_high(gfp_t gfp_mask)
- {
--	u64 penalty_jiffies;
-+	u64 mem_overage, swap_overage;
-+	unsigned long penalty_jiffies;
- 	unsigned long pflags;
- 	unsigned long nr_reclaimed;
- 	unsigned int nr_pages = current->memcg_nr_pages_over_high;
-@@ -2655,18 +2673,10 @@ void __mem_cgroup_handle_over_high(gfp_t gfp_mask)
- 	 * memory.high is breached and reclaim is unable to keep up. Throttle
- 	 * allocators proactively to slow down excessive growth.
- 	 */
--	penalty_jiffies = calculate_high_delay(nr_pages,
--					       mem_find_max_overage(memcg));
--
--	penalty_jiffies += calculate_high_delay(nr_pages,
--						swap_find_max_overage(memcg));
--
--	/*
--	 * Clamp the max delay per usermode return so as to still keep the
--	 * application moving forwards and also permit diagnostics, albeit
--	 * extremely slowly.
--	 */
--	penalty_jiffies = min(penalty_jiffies, MEMCG_MAX_HIGH_DELAY_JIFFIES);
-+	mem_overage = mem_find_max_overage(memcg);
-+	swap_overage = swap_find_max_overage(memcg);
-+	penalty_jiffies = calculate_total_high_delay(nr_pages, mem_overage,
-+						     swap_overage);
- 
- 	/*
- 	 * Don't sleep if the amount of jiffies this memcg owes us is so low
-@@ -6515,3 +6525,7 @@ void mem_cgroup_show_protected_memory(struct mem_cgroup *memcg)
- 		K(atomic_long_read(&memcg->memory.children_min_usage)),
- 		K(atomic_long_read(&memcg->memory.children_low_usage)));
- }
-+
-+#if IS_ENABLED(CONFIG_MEMCG_HIGH_KUNIT_TEST)
-+#include "tests/memcg_high_kunit.c"
-+#endif
-diff --git a/mm/tests/memcg_high_kunit.c b/mm/tests/memcg_high_kunit.c
-new file mode 100644
-index 000000000000..404504471bb2
---- /dev/null
-+++ b/mm/tests/memcg_high_kunit.c
-@@ -0,0 +1,35 @@
-+// SPDX-License-Identifier: GPL-2.0-or-later
-+
-+#include <kunit/test.h>
-+
-+static void memcg_high_test_delay_clamp(struct kunit *test)
-+{
-+	u64 overage = calculate_overage(300, 100);
-+
-+	/* 3x high with 1 page of debt gives 4 * HZ before the final clamp. */
-+	KUNIT_EXPECT_EQ(test, calculate_high_delay(1, overage), 4ULL * HZ);
-+	KUNIT_EXPECT_EQ(test, calculate_total_high_delay(1, overage, 0),
-+			MEMCG_MAX_HIGH_DELAY_JIFFIES);
-+}
-+
-+static void memcg_high_test_delay_overflow(struct kunit *test)
-+{
-+	/* max_overage = 2^31 overflows u64 when squared and scaled by HZ. */
-+	u64 overage = calculate_overage(2049, 1);
-+
-+	KUNIT_EXPECT_EQ(test, calculate_high_delay(1, overage),
-+			MEMCG_MAX_HIGH_DELAY_JIFFIES);
-+}
-+
-+static struct kunit_case memcg_high_test_cases[] = {
-+	KUNIT_CASE(memcg_high_test_delay_clamp),
-+	KUNIT_CASE(memcg_high_test_delay_overflow),
-+	{}
-+};
-+
-+static struct kunit_suite memcg_high_test_suite = {
-+	.name = "memcg_high",
-+	.test_cases = memcg_high_test_cases,
-+};
-+
-+kunit_test_suite(memcg_high_test_suite);
+Future work: the vendor's performance modes (Office/Gaming/Beast, mode
+button and its LEDs), power limits and fan boost work on this device with
+the same EC. I would like to propose them as platform_profile and hwmon
+pwm1_enable support in a follow-up RFC.
 
 ---
-base-commit: d48723711bae9b8cdc56719c448ba42fef28cbee
-change-id: 20261205-memcg-high-delay-kunit-1ed76a12e255
-prerequisite-patch-id: c988b28a239bdb0b1d013ff270719205826c3149
-prerequisite-patch-id: d341a7ca8f5f037d70dcee7c7b1572d1a6ad118d
+Farhan (3):
+      platform/x86: uniwill-laptop: Optionally apply keyboard backlight levels
+      platform/x86: uniwill-laptop: Add support for the Eluktronics RP-15
+      platform/x86: uniwill-laptop: Notify userspace about Fn and super key lock changes
+
+ .../ABI/testing/sysfs-driver-uniwill-laptop        |  6 ++
+ drivers/platform/x86/uniwill/uniwill-acpi.c        | 69 ++++++++++++++++++----
+ 2 files changed, 64 insertions(+), 11 deletions(-)
+---
+base-commit: fea9dfe6c4d93dc3f4b4b3534dc25bf283eaef08
+change-id: 20261015-rp15-e1ad915492de
 
 Best regards,
---  
-Alireza Asgari <alireza@asgari.net>
+-- 
+Farhan <khan.10.0412@gmail.com>
 
