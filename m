@@ -1,158 +1,70 @@
-From: Dickson Wu <dickson.wu@certik.com>
-Date: Sat, 05 Dec 2026 11:58:22 +0000
-Subject: [PATCH 6.18.y 2/2] ipv6: flowlabel: enforce per-netns limit for
- unprivileged callers
+From: Arun Iyengar <aiyengar1990@gmail.com>
+Date: Sat, 05 Dec 2026 12:18:38 +0000
+Subject: [PATCH] media: verisilicon: av1: Set the monochrome flag
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261205-flowlabel-618b-v1-2-d81e833c0c60@certik.com>
-In-Reply-To: <2026051901-actress-ambition-70c4@gregkh>
-References: <2026051901-actress-ambition-70c4@gregkh>
-To: stable@vger.kernel.org
-Cc: maoyi.xie@ntu.edu.sg, kuba@kernel.org, willemb@google.com, 
- netdev@vger.kernel.org
-X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1796471900; l=4915;
- i=dickson.wu@certik.com; s=dickson-b4; h=from:subject:message-id;
- bh=BhpuPFK/NfymdwH7yHbJbrr2J4EDwpmYRJJantArRUM=;
- b=trLsVNcyairLOJL9zRXKoFeWhUbYDEVkg4KsDLs0f0MKOF90mZ2jw18aFPIc6MDjBWgvJcya6
- uHTByAEfFIPBa7pQYfW/6oQmMP3LoGRg8+aWaENGrLyAUY/P2BxjsWw
-X-Developer-Key: i=dickson.wu@certik.com; a=ed25519;
- pk=fxH7FS4FdojeJSGLJzgKdfO51Rvr4EW30yinj2mc1vg=
-X-Endpoint-Received: by B4 Relay for dickson.wu@certik.com/dickson-b4 with auth_id=1647
+Message-Id: <20261205-av1-mono-flag-v1-1-ed0773444996@gmail.com>
+X-B4-Tracking: v=1; b=H4sIAAAAAAAC/yXMQQqDMBBA0avIrB1wUhHqVYqLiU50ik1KoiKId
+ 2+qy7f4/4AkUSVBWxwQZdOkwWdQWUA/sR8FdcgGU5mG6FEhb4Sf4AO6mUccGlez4achK5CbbxS
+ n+/V7dbfTat/SL/8JnOcPIrsDJnEAAAA=
+X-Change-ID: 20261130-av1-mono-flag-d6f4a2a921be
+To: Nicolas Dufresne <nicolas.dufresne@collabora.com>, 
+ Benjamin Gaignard <benjamin.gaignard@collabora.com>, 
+ Philipp Zabel <p.zabel@pengutronix.de>, 
+ Mauro Carvalho Chehab <mchehab@kernel.org>, 
+ Heiko Stuebner <heiko@sntech.de>, Hans Verkuil <hverkuil@kernel.org>
+Cc: linux-media@vger.kernel.org, linux-rockchip@lists.infradead.org, 
+ linux-arm-kernel@lists.infradead.org, linux-kernel@vger.kernel.org, 
+ stable@vger.kernel.org, Arun Iyengar <aiyengar1990@gmail.com>
+X-Mailer: b4 0.15.2
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1796473117; l=1823;
+ i=aiyengar1990@gmail.com; s=20261110; h=from:subject:message-id;
+ bh=wj/7MSvRbzYkJrdWXXBqtN55zELqMyGMhpXbxaybvD0=;
+ b=L5pZRfq7gjkPdTr1vTwF/N2jIlTTzQQh/DOEDgh6goxEMFQhVavnOK5UNdEtO2oF/Q1/5wyDZ
+ gbYNVOY3fE+AmE3OTBn0e/Cr4pKgFCB5berRb/cffAQ3NwebuRVCRm0
+X-Developer-Key: i=aiyengar1990@gmail.com; a=ed25519;
+ pk=zXpRgUTrhaFe6jLyPqbBy3ccfkj04w0g2690Wv3mg+0=
+X-Endpoint-Received: by B4 Relay for aiyengar1990@gmail.com/20261110 with auth_id=1480
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-From: Maoyi Xie <maoyi.xie@ntu.edu.sg>
+The decoder's monochrome flag is always cleared, so a 4:0:0 stream is
+parsed as 4:2:0 and decodes to garbage. Set it from the sequence header.
 
-commit e68eadffb724b36ffd3d5619e0efcaf29ec2a175 upstream.
-
-fl_size, fl_ht and ip6_fl_lock in net/ipv6/ip6_flowlabel.c are
-file scope and shared across netns. mem_check() reads fl_size to
-decide whether to deny non-CAP_NET_ADMIN callers. capable() runs
-against init_user_ns, so an unprivileged user in any non-init
-userns can push fl_size past FL_MAX_SIZE - FL_MAX_SIZE / 4 and
-starve every other unprivileged userns on the host.
-
-Add struct netns_ipv6::flowlabel_count, bumped and decremented
-next to fl_size in fl_intern, ip6_fl_gc and ip6_fl_purge. The new
-field fills the existing 4-byte hole after ipmr_seq, so struct
-netns_ipv6 stays the same size on 64-bit builds.
-
-Bump FL_MAX_SIZE from 4096 to 8192. It has been 4096 since the
-file was added. Machines and connection counts have grown.
-
-mem_check() folds an extra per-netns ceiling into the existing
-non-CAP_NET_ADMIN conditional. The ceiling is half of the total
-budget that unprivileged callers have ever been able to use, i.e.
-(FL_MAX_SIZE - FL_MAX_SIZE / 4) / 2 = 3072 entries. With
-FL_MAX_SIZE doubled, this preserves the original per-user reach
-of 3K (what an unprivileged caller could already obtain before
-this change), while forcing an attacker to spread allocations
-across at least two netns to exhaust the global non-CAP_NET_ADMIN
-budget.
-
-CAP_NET_ADMIN against init_user_ns still bypasses both caps.
-
-The previous patch took ip6_fl_lock across mem_check and
-fl_intern, so the new flowlabel_count read in mem_check and the
-new flowlabel_count++ in fl_intern run under the same critical
-section. flowlabel_count is therefore plain int, like fl_size.
-
-Fixes: 1da177e4c3f4 ("Linux-2.6.12-rc2")
-Suggested-by: Willem de Bruijn <willemb@google.com>
-Reviewed-by: Willem de Bruijn <willemb@google.com>
-Cc: stable@vger.kernel.org # v5.15+
-Signed-off-by: Maoyi Xie <maoyi.xie@ntu.edu.sg>
-Link: https://patch.msgid.link/20260506082416.2259567-3-maoyixie.tju@gmail.com
-Signed-off-by: Jakub Kicinski <kuba@kernel.org>
-[ adapted to 6.18.y: retain the target ipmr_seq declaration ]
-Signed-off-by: Dickson Wu <dickson.wu@certik.com>
+Fixes: 727a400686a2 ("media: verisilicon: Add Rockchip AV1 decoder")
+Cc: stable@vger.kernel.org
+Signed-off-by: Arun Iyengar <aiyengar1990@gmail.com>
 ---
-Only the netns_ipv6 context differs: 6.18.y declares ipmr_seq as an
-unsigned int. Tested on v6.18.66, see the cover letter.
+Tested on an Orange Pi 5 (RK3588S) with fluster av1-1-b8-24-monochrome
+and av1-1-b10-24-monochrome: luma is bit-exact (was wrong). The chroma
+planes of NV12/P010 are not written; a GREY format follows separately.
 
-The backport and the test runs were prepared with AI coding tools
-(OpenAI Codex agents, with review by Claude). I went over the result
-before signing off.
+Developed with Claude (Anthropic), which wrote the code and the commit
+messages. I reviewed every change.
+---
+ drivers/media/platform/verisilicon/rockchip_vpu981_hw_av1_dec.c | 3 ++-
+ 1 file changed, 2 insertions(+), 1 deletion(-)
 
- include/net/netns/ipv6.h |  1 +
- net/ipv6/ip6_flowlabel.c | 14 +++++++++++---
- 2 files changed, 12 insertions(+), 3 deletions(-)
+diff --git a/drivers/media/platform/verisilicon/rockchip_vpu981_hw_av1_dec.c b/drivers/media/platform/verisilicon/rockchip_vpu981_hw_av1_dec.c
+index f143df99cdb5..6c8c3f7de2dc 100644
+--- a/drivers/media/platform/verisilicon/rockchip_vpu981_hw_av1_dec.c
++++ b/drivers/media/platform/verisilicon/rockchip_vpu981_hw_av1_dec.c
+@@ -1259,7 +1259,8 @@ static void rockchip_vpu981_av1_dec_set_parameters(struct hantro_ctx *ctx)
+ 		hantro_reg_write(vpu, &av1_force_interger_mv,
+ 				 !!(ctrls->frame->flags & V4L2_AV1_FRAME_FLAG_FORCE_INTEGER_MV));
+ 
+-	hantro_reg_write(vpu, &av1_blackwhite_e, 0);
++	hantro_reg_write(vpu, &av1_blackwhite_e,
++			 !!(ctrls->sequence->flags & V4L2_AV1_SEQUENCE_FLAG_MONO_CHROME));
+ 	hantro_reg_write(vpu, &av1_delta_q_res_log, ctrls->frame->quantization.delta_q_res);
+ 	hantro_reg_write(vpu, &av1_delta_q_present,
+ 			 !!(ctrls->frame->quantization.flags
 
-diff --git a/include/net/netns/ipv6.h b/include/net/netns/ipv6.h
-index 47dc70d8100a..c928445c4d07 100644
---- a/include/net/netns/ipv6.h
-+++ b/include/net/netns/ipv6.h
-@@ -114,6 +114,7 @@ struct netns_ipv6 {
- 	struct fib_notifier_ops	*notifier_ops;
- 	struct fib_notifier_ops	*ip6mr_notifier_ops;
- 	unsigned int ipmr_seq; /* protected by rtnl_mutex */
-+	int			flowlabel_count;
- 	struct {
- 		struct hlist_head head;
- 		spinlock_t	lock;
-diff --git a/net/ipv6/ip6_flowlabel.c b/net/ipv6/ip6_flowlabel.c
-index d3c9c06e4c08..0fabc8b6fd74 100644
---- a/net/ipv6/ip6_flowlabel.c
-+++ b/net/ipv6/ip6_flowlabel.c
-@@ -36,7 +36,7 @@
- /* FL hash table */
- 
- #define FL_MAX_PER_SOCK	32
--#define FL_MAX_SIZE	4096
-+#define FL_MAX_SIZE	8192
- #define FL_HASH_MASK	255
- #define FL_HASH(l)	(ntohl(l)&FL_HASH_MASK)
- 
-@@ -162,8 +162,9 @@ static void ip6_fl_gc(struct timer_list *unused)
- 				ttd = fl->expires;
- 				if (time_after_eq(now, ttd)) {
- 					*flp = fl->next;
--					fl_free(fl);
- 					fl_size--;
-+					fl->fl_net->ipv6.flowlabel_count--;
-+					fl_free(fl);
- 					continue;
- 				}
- 				if (!sched || time_before(ttd, sched))
-@@ -197,6 +198,7 @@ static void __net_exit ip6_fl_purge(struct net *net)
- 				*flp = fl->next;
- 				fl_free(fl);
- 				fl_size--;
-+				net->ipv6.flowlabel_count--;
- 				continue;
- 			}
- 			flp = &fl->next;
-@@ -243,6 +245,7 @@ static struct ip6_flowlabel *fl_intern(struct net *net,
- 	fl->next = fl_ht[FL_HASH(fl->label)];
- 	rcu_assign_pointer(fl_ht[FL_HASH(fl->label)], fl);
- 	fl_size++;
-+	net->ipv6.flowlabel_count++;
- 	return NULL;
- }
- 
-@@ -475,6 +478,9 @@ static bool fl_sock_at_lease_limit(const struct sock *sk)
- 
- static int mem_check(struct sock *sk)
- {
-+	const int unpriv_total_limit = FL_MAX_SIZE - (FL_MAX_SIZE / 4);
-+	const int unpriv_user_limit = unpriv_total_limit / 2;
-+	struct net *net = sock_net(sk);
- 	int room;
- 	struct ipv6_fl_socklist *sfl;
- 	int count = 0;
-@@ -493,7 +499,9 @@ static int mem_check(struct sock *sk)
- 
- 	if (room <= 0 ||
- 	    ((count >= FL_MAX_PER_SOCK ||
--	      (count > 0 && room < FL_MAX_SIZE/2) || room < FL_MAX_SIZE/4) &&
-+	      (count > 0 && room < FL_MAX_SIZE / 2) ||
-+	      room < FL_MAX_SIZE / 4 ||
-+	      net->ipv6.flowlabel_count >= unpriv_user_limit) &&
- 	     !capable(CAP_NET_ADMIN)))
- 		return -ENOBUFS;
- 
+---
+base-commit: fd568e1139cc43b39fad1108463d1f7681d82ce2
+change-id: 20261130-av1-mono-flag-d6f4a2a921be
 
--- 
-2.43.0
+Best regards,
+--  
+Arun Iyengar <aiyengar1990@gmail.com>
 
