@@ -1,73 +1,88 @@
-From: Weidong Wang <weidongw@illinois.edu>
-Date: Sat, 05 Dec 2026 18:20:30 -0600
-Subject: [PATCH] scsi: qla2xxx: Fix inverted nx_pcibase check in probe
- error path
+From: Kevin Nguyen <kevinnguyen4221@gmail.com>
+Date: Sat, 05 Dec 2026 18:35:10 -0600
+Subject: [PATCH v2] libvhost-user: fail SET_LOG_BASE if mmap() of the log
+ fails
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261205-kbug-l1307-v1-1-55b80ff0d1c6@illinois.edu>
-X-B4-Tracking: v=1; b=H4sIAE2qFGsC/6tWKk4tykwtVrJSqFYqSi3LLM7MzwNyDHUUlJIzE
- vPSU3UzU4B8JSMDIzNDIwNT3eyk0nTdHENjA3NdC4tkS/NEkzQjIwMLJaCGgqLUtMwKsGHRsRB
- +cWlSVmpyCcgEpdpaAOJN9p9uAAAA
-X-Change-ID: 20261205-kbug-l1307-88c97a4f2208
-To: Nilesh Javali <njavali@marvell.com>, 
- "Martin K. Petersen" <mkp@kernel.org>
-Cc: GR-QLogic-Storage-Upstream@marvell.com, 
- "James E.J. Bottomley" <James.Bottomley@HansenPartnership.com>, 
- linux-scsi@vger.kernel.org, Weidong Wang <weidongw@illinois.edu>
+Message-Id: <20261205-libvhost-user-log-mmap-v2-1-fbac761bf1f4@gmail.com>
+X-B4-Tracking: v=1; b=H4sIAL2tFGsC/3WNQQ6CMBBFr0K6dgwzIiSuvIdhUUoLYyglLTQaw
+ t0tGJcuX/L/e6sI2rMO4patwuvIgd2YgE6ZUL0cOw3cJhaUU4lICAM3sXdhhiU9YXAdWCsnKA0
+ V5moUStmIdJ68Nvw6xI/6y2FpnlrNu21f9Bxm599HOeK++0XoXyQiIBRKmbyqLgWV7b2zkoezc
+ lbU27Z9AIXlVezOAAAA
+X-Change-ID: 20261121-libvhost-user-log-mmap-6f24f5fc1aab
+To: qemu-devel@nongnu.org
+Cc: "Michael S. Tsirkin" <mst@redhat.com>, 
+ Stefano Garzarella <sgarzare@redhat.com>, vhost-user@lists.linux.dev, 
+ qemu-stable@nongnu.org, Kevin Nguyen <kevinnguyen4221@gmail.com>
 X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1796516429; l=1535;
- i=weidongw@illinois.edu; s=20261108; h=from:subject:message-id;
- bh=PCBGbFVuN0pYdsTgpdyxOTlOuTc3jLlxGTcil8XyYWc=;
- b=fItyedQvBcTDYfMwyJ4zOibdwwXU1jtltmeNHyBCOxmfL5qux8oxVsl98Huo3vcI/GRDjQLWR
- Sj2pP4VtClfCXieJ60EpBW81auz5+/+ZNPOzf5L3TixfSFZtcpkxgG/
-X-Developer-Key: i=weidongw@illinois.edu; a=ed25519;
- pk=DR2S1xPEa5sELrWPfOpvUphJQ2VHC+MDc/wJavE/ifg=
-X-Endpoint-Received: by B4 Relay for weidongw@illinois.edu/20261108 with auth_id=1449
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1796517316; l=2235;
+ i=kevinnguyen4221@gmail.com; s=20261122; h=from:subject:message-id;
+ bh=zJMwjsVXwsptav4RlLlKIZnMW66oGWYu5L+hREpchmM=;
+ b=r2GaxXoKRUHVfee5fNqr2cxwnvD4sr3yEKZe/0aqnBW0oO2X2AjhP7r7J8KNJ7yQBbWtT0Ew+
+ lawi1vPlV29DPGOGI0tpd3jSIKFYvSWdqkv56O1CWGrNlPRbiIK3Mb1
+X-Developer-Key: i=kevinnguyen4221@gmail.com; a=ed25519;
+ pk=cBY2wqCM3aigaylJj7NwKyb/YiW+LT6+Ane7Mxc7p0s=
+X-Endpoint-Received: by B4 Relay for kevinnguyen4221@gmail.com/20261122 with auth_id=1599
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-The probe error path for P3P adapters calls iounmap() on ha->nx_pcibase
-only when the pointer is NULL, so the BAR0 mapping is leaked when probe
-fails after qla82xx_iospace_config() mapped it, for example when the
-doorbell ioremap() fails.
+If mmap() of the dirty log fd fails, vu_set_log_base_exec() only
+prints an error, then unmaps the previous log, stores MAP_FAILED in
+dev->log_table and replies as if the request succeeded. The next
+request completed with VHOST_F_LOG_ALL set writes through
+(uint8_t *)-1 and the backend crashes with SIGSEGV.
 
-Unmap nx_pcibase when it is set.
+Leave the existing log untouched and call vu_panic() instead, without
+sending a reply. Setting log_table to NULL would avoid the crash but
+silently stop dirty logging, so a migration could complete with
+missing pages. The SET_LOG_BASE reply has no status field, so dropping
+the connection is the only way to tell the frontend that logging
+failed.
 
-Found by a static analysis tool.
-
-Fixes: 0a63ad12e3ef ("[SCSI] qla2xxx: Dont clear drv active on iospace config failure.")
-Signed-off-by: Weidong Wang <weidongw@illinois.edu>
+Fixes: 7b2e5c65f42f ("contrib: add libvhost-user")
+Reported-by: Yuho Choi <oss.patchbox@gmail.com>A
+Cc: qemu-stable@nongnu.org
+Resolves: https://gitlab.com/qemu-project/qemu/-/issues/4793
+Signed-off-by: Kevin Nguyen <kevinnguyen4221@gmail.com>
 ---
-The fix and the changelog were drafted with AI assistance (Claude Code,
-with a second review by OpenAI Codex), then reviewed by the submitter.
+Changes in v2:
+- Add Fixes to tag and Cc qemu-stable (Stefano)
+- Drop err variable, close fd after the MAP_FAILED check instead
+  (Stefano)
 
-Testing:
-- Compile-tested on x86_64 (allmodconfig, W=1):
-  drivers/scsi/qla2xxx/qla_os.o; no new warnings.
-- checkpatch.pl --strict: no errors or warnings.
+To: qemu-devel@nongnu.org
+Cc: "Michael S. Tsirkin" <mst@redhat.com>
+Cc: Stefano Garzarella <sgarzare@redhat.com>
+Cc: vhost-user@lists.linux.dev
 ---
- drivers/scsi/qla2xxx/qla_os.c | 2 +-
- 1 file changed, 1 insertion(+), 1 deletion(-)
+ subprojects/libvhost-user/libvhost-user.c | 6 ++++--
+ 1 file changed, 4 insertions(+), 2 deletions(-)
 
-diff --git a/drivers/scsi/qla2xxx/qla_os.c b/drivers/scsi/qla2xxx/qla_os.c
-index 3c412c7fb6fe..0d1641bc1050 100644
---- a/drivers/scsi/qla2xxx/qla_os.c
-+++ b/drivers/scsi/qla2xxx/qla_os.c
-@@ -3774,7 +3774,7 @@ qla2x00_probe_one(struct pci_dev *pdev, const struct pci_device_id *id)
+diff --git a/subprojects/libvhost-user/libvhost-user.c b/subprojects/libvhost-user/libvhost-user.c
+index df21581033..8a5ac2ff44 100644
+--- a/subprojects/libvhost-user/libvhost-user.c
++++ b/subprojects/libvhost-user/libvhost-user.c
+@@ -1174,10 +1174,12 @@ vu_set_log_base_exec(VuDev *dev, VhostUserMsg *vmsg)
  
- iospace_config_failed:
- 	if (IS_P3P_TYPE(ha)) {
--		if (!ha->nx_pcibase)
-+		if (ha->nx_pcibase)
- 			iounmap((device_reg_t *)ha->nx_pcibase);
- 		if (!ql2xdbwr)
- 			iounmap((device_reg_t *)ha->nxdb_wr_ptr);
+     rc = mmap(0, log_mmap_size, PROT_READ | PROT_WRITE, MAP_SHARED, fd,
+               log_mmap_offset);
+-    close(fd);
+     if (rc == MAP_FAILED) {
+-        perror("log mmap error");
++        vu_panic(dev, "log mmap error: %s", strerror(errno));
++        close(fd);
++        return false;
+     }
++    close(fd);
+ 
+     if (dev->log_table) {
+         munmap(dev->log_table, dev->log_size);
 
 ---
-base-commit: 0fbf78feb38a18c9eb49f67ad3d3095d11c46295
-change-id: 20261205-kbug-l1307-88c97a4f2208
+base-commit: 8f66cb79044c370e3813c56ceb7a75a5ca2d0a0e
+change-id: 20261121-libvhost-user-log-mmap-6f24f5fc1aab
 
 Best regards,
 --  
-Weidong Wang <weidongw@illinois.edu>
+Kevin Nguyen <kevinnguyen4221@gmail.com>
 
