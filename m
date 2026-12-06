@@ -1,11 +1,11 @@
 From: Fabricio Akio <fabricioakio@gmail.com>
-Date: Sun, 06 Dec 2026 17:29:28 -0300
-Subject: [PATCH 5/7] ASoC: qcom: sm8250: Pass the codec's SLIMbus channel
- map to the CPU DAI
+Date: Sun, 06 Dec 2026 17:29:29 -0300
+Subject: [PATCH 6/7] ASoC: qcom: sm8250: Set the SLIMbus channel map of a
+ CS47L35
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261206-madera-slimbus-v1-5-0ac48aaacaff@gmail.com>
+Message-Id: <20261206-madera-slimbus-v1-6-0ac48aaacaff@gmail.com>
 References: <20261206-madera-slimbus-v1-0-0ac48aaacaff@gmail.com>
 In-Reply-To: <20261206-madera-slimbus-v1-0-0ac48aaacaff@gmail.com>
 To: Liam Girdwood <lgirdwood@gmail.com>, Mark Brown <broonie@kernel.org>, 
@@ -20,96 +20,92 @@ Cc: linux-sound@vger.kernel.org, devicetree@vger.kernel.org,
  linux-kernel@vger.kernel.org, linux-arm-msm@vger.kernel.org, 
  Fabricio Akio <fabricioakio@gmail.com>
 X-Mailer: b4 0.15.2
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1796588965; l=2641;
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1796588965; l=2600;
  i=fabricioakio@gmail.com; s=20260928; h=from:subject:message-id;
- bh=maqea6USssY0LpBy6xRl96iM9N+Gh8feV8F/j5eMX2M=;
- b=x25eQZrABqCMSWwQv2kDpzxGChC5KRoQxoUUiuOtLrO/9fqomkK3F+6J8l8ceVXfL/6PUnK21
- rMS04CUKQlDCaLcHdoU6Nboz5G0XLUatBZ9vizhE/1MtlmHomDhUUor
+ bh=thfJj04XnaZ4RRFY1WIT9aiDnrFrDQOVTqMQRjX/Rc0=;
+ b=I6J/JN9yR3aGejl6+Y+FKtoqCUCr+lzB0LVPxxsoz+p7PUSydtrvYk/DfoATUjnRK51+527mY
+ ZwCwjbXd9ivC2B8CYBl9VQm/qIQVqrQLfDAqGGslofK8qnrjktLHQSB
 X-Developer-Key: i=fabricioakio@gmail.com; a=ed25519;
  pk=TlMUT8bPI/ZQzp2q24BIQTb2qSx/jdUTBlGEXIRCm54=
 X-Endpoint-Received: by B4 Relay for fabricioakio@gmail.com/20260928 with auth_id=1076
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-A SLIMbus AFE port is started with the channel numbers its codec uses.
-Read them from the codec DAI in hw_params and set them on the CPU DAI,
-as the SDM845 machine driver does. The port takes one map, so a link
-on which a second codec DAI has one is refused.
+The CS47L35's two SLIMbus DAIs carry no channel numbers of their own.
+Give them the numbers the DSP's SLIMbus ports are then given: 144 and
+128 up for the first DAI, 146 and 132 up for the second.
 
 Signed-off-by: Fabricio Akio <fabricioakio@gmail.com>
 ---
- sound/soc/qcom/sm8250.c | 50 +++++++++++++++++++++++++++++++++++++++++++++++++
- 1 file changed, 50 insertions(+)
+ sound/soc/qcom/sm8250.c | 45 +++++++++++++++++++++++++++++++++++++++++++++
+ 1 file changed, 45 insertions(+)
 
 diff --git a/sound/soc/qcom/sm8250.c b/sound/soc/qcom/sm8250.c
-index ba0aaf4282ad..4941166914f0 100644
+index 4941166914f0..d01834766ab0 100644
 --- a/sound/soc/qcom/sm8250.c
 +++ b/sound/soc/qcom/sm8250.c
-@@ -17,6 +17,8 @@
- #include "sdw.h"
+@@ -4,6 +4,7 @@
+ #include <dt-bindings/sound/qcom,q6afe.h>
+ #include <linux/module.h>
+ #include <linux/platform_device.h>
++#include <linux/string.h>
+ #include <sound/soc.h>
+ #include <sound/soc-dapm.h>
+ #include <sound/pcm.h>
+@@ -30,10 +31,54 @@ struct sm8250_snd_data {
+ 	bool jack_setup;
+ };
  
- #define MI2S_BCLK_RATE		1536000
-+#define SLIM_MAX_TX_PORTS	16
-+#define SLIM_MAX_RX_PORTS	16
- 
- struct sm8250_snd_data {
- 	bool stream_prepared[AFE_PORT_MAX];
-@@ -171,8 +173,56 @@ static int sm8250_snd_hw_free(struct snd_pcm_substream *substream)
- 	return qcom_snd_sdw_hw_free(substream, &data->stream_prepared[cpu_dai->id]);
- }
- 
-+static int sm8250_snd_hw_params(struct snd_pcm_substream *substream,
-+				struct snd_pcm_hw_params *params)
++/* The SLIMbus channels of the CS47L35's two SLIMbus DAIs */
++static const unsigned int sm8250_madera_slim1_rx[] = { 144, 145 };
++static const unsigned int sm8250_madera_slim1_tx[] = { 128, 129, 130, 131 };
++static const unsigned int sm8250_madera_slim2_rx[] = { 146, 147 };
++static const unsigned int sm8250_madera_slim2_tx[] = { 132, 133 };
++
++static int sm8250_madera_set_channel_map(struct snd_soc_dai *codec_dai)
 +{
-+	struct snd_soc_pcm_runtime *rtd = snd_soc_substream_to_rtd(substream);
-+	struct snd_soc_dai *cpu_dai = snd_soc_rtd_to_cpu(rtd, 0);
-+	u32 rx_ch[SLIM_MAX_RX_PORTS], tx_ch[SLIM_MAX_TX_PORTS];
-+	u32 rx_ch_cnt = 0, tx_ch_cnt = 0;
-+	struct snd_soc_dai *codec_dai;
-+	bool mapped = false;
-+	int ret, i;
++	if (!strcmp(codec_dai->name, "cs47l35-slim2"))
++		return snd_soc_dai_set_channel_map(codec_dai,
++					ARRAY_SIZE(sm8250_madera_slim2_tx),
++					sm8250_madera_slim2_tx,
++					ARRAY_SIZE(sm8250_madera_slim2_rx),
++					sm8250_madera_slim2_rx);
 +
-+	if (cpu_dai->id < SLIMBUS_0_RX || cpu_dai->id > SLIMBUS_6_TX)
-+		return 0;
-+
-+	for_each_rtd_codec_dais(rtd, i, codec_dai) {
-+		ret = snd_soc_dai_get_channel_map(codec_dai, &tx_ch_cnt, tx_ch,
-+						  &rx_ch_cnt, rx_ch);
-+		if (ret == -ENOTSUPP)
-+			continue;
-+		if (ret)
-+			return ret;
-+
-+		/* The AFE port takes one map */
-+		if (mapped) {
-+			dev_err(rtd->dev,
-+				"More than one codec with a SLIMbus channel map\n");
-+			return -EINVAL;
-+		}
-+		mapped = true;
-+
-+		/* The AFE port takes its channel count from the map */
-+		rx_ch_cnt = min(rx_ch_cnt, params_channels(params));
-+		tx_ch_cnt = min(tx_ch_cnt, params_channels(params));
-+
-+		if (substream->stream == SNDRV_PCM_STREAM_PLAYBACK)
-+			ret = snd_soc_dai_set_channel_map(cpu_dai, 0, NULL,
-+							  rx_ch_cnt, rx_ch);
-+		else
-+			ret = snd_soc_dai_set_channel_map(cpu_dai, tx_ch_cnt,
-+							  tx_ch, 0, NULL);
-+		if (ret && ret != -ENOTSUPP)
-+			return ret;
-+	}
-+
-+	return 0;
++	return snd_soc_dai_set_channel_map(codec_dai,
++					   ARRAY_SIZE(sm8250_madera_slim1_tx),
++					   sm8250_madera_slim1_tx,
++					   ARRAY_SIZE(sm8250_madera_slim1_rx),
++					   sm8250_madera_slim1_rx);
 +}
 +
- static const struct snd_soc_ops sm8250_be_ops = {
- 	.startup = sm8250_snd_startup,
-+	.hw_params = sm8250_snd_hw_params,
- 	.shutdown = qcom_snd_sdw_shutdown,
- 	.hw_free = sm8250_snd_hw_free,
- 	.prepare = sm8250_snd_prepare,
++static struct snd_soc_dai *sm8250_madera_dai(struct snd_soc_pcm_runtime *rtd)
++{
++	struct snd_soc_dai *codec_dai;
++	int i;
++
++	for_each_rtd_codec_dais(rtd, i, codec_dai)
++		if (str_has_prefix(codec_dai->name, "cs47l35-slim"))
++			return codec_dai;
++
++	return NULL;
++}
++
++static int sm8250_madera_init(struct snd_soc_pcm_runtime *rtd,
++			      struct snd_soc_dai *codec_dai)
++{
++	return sm8250_madera_set_channel_map(codec_dai);
++}
++
+ static int sm8250_snd_init(struct snd_soc_pcm_runtime *rtd)
+ {
+ 	struct sm8250_snd_data *data = snd_soc_card_get_drvdata(rtd->card);
+ 	struct snd_soc_dai *cpu_dai = snd_soc_rtd_to_cpu(rtd, 0);
++	struct snd_soc_dai *madera_dai = sm8250_madera_dai(rtd);
++
++	if (madera_dai)
++		return sm8250_madera_init(rtd, madera_dai);
+ 
+ 	switch (cpu_dai->id) {
+ 	case DISPLAY_PORT_RX:
 
 -- 
 2.56.1
