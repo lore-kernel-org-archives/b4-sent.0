@@ -1,11 +1,11 @@
 From: Arun Iyengar <aiyengar1990@gmail.com>
-Date: Sun, 06 Dec 2026 05:57:36 +0000
-Subject: [PATCH v4 01/18] dt-bindings: media: rockchip,rk3568-vepu: Add the
- reset lines
+Date: Sun, 06 Dec 2026 05:57:37 +0000
+Subject: [PATCH v4 02/18] media: verisilicon: Check the match data in
+ hantro_probe()
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261206-hantro-robust-v4-1-b99d33a5ec6d@gmail.com>
+Message-Id: <20261206-hantro-robust-v4-2-b99d33a5ec6d@gmail.com>
 References: <20261206-hantro-robust-v4-0-b99d33a5ec6d@gmail.com>
 In-Reply-To: <20261206-hantro-robust-v4-0-b99d33a5ec6d@gmail.com>
 To: Nicolas Dufresne <nicolas.dufresne@collabora.com>, 
@@ -28,53 +28,61 @@ Cc: linux-media@vger.kernel.org, iommu@lists.linux.dev,
  linux-kernel@vger.kernel.org, Sergei Khomenkov <shomenkow@gmail.com>, 
  Tharit Tangkijwanichakul <tharitt97@gmail.com>, 
  Sascha Hauer <s.hauer@pengutronix.de>, 
- Arun Iyengar <aiyengar1990@gmail.com>, 
- Krzysztof Kozlowski <krzysztof.kozlowski@oss.qualcomm.com>
+ Arun Iyengar <aiyengar1990@gmail.com>
 X-Mailer: b4 0.15.2
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1796536656; l=1209;
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1796536657; l=1634;
  i=aiyengar1990@gmail.com; s=20261110; h=from:subject:message-id;
- bh=MRydKxLJI0KA7GKlYnR04VTSaxTd+BLkO918wvLJV3w=;
- b=j4phGawxT015eYdXa8Sd6oqpmrTFiy958VBCeMQNIT/uHHCJx0kwI9dNygG0XGh+tjinNxGHz
- 7GulbD0HGwYCLai8LySwBiyc1JSqNmDnQGIpcthGacGO2cgr/gdnQtx
+ bh=hGC/9KSPnSqrJ1lj/sXBeZHE3f+vWfnjZ+J4buExsAA=;
+ b=/2CB/GruUwAG0SL9+RErs9ngNLjn8eO2FfDGKAeWDp3yOwS8yqz5HH9OQYTQx2IZggTyd5z/c
+ UNmxGiHe5syCDpzzv+8zWBsEoOZqoPjQGnaPznsttg9JNwHCiD16OLx
 X-Developer-Key: i=aiyengar1990@gmail.com; a=ed25519;
  pk=zXpRgUTrhaFe6jLyPqbBy3ccfkj04w0g2690Wv3mg+0=
 X-Endpoint-Received: by B4 Relay for aiyengar1990@gmail.com/20261110 with auth_id=1480
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-The VEPU121 encoder cores of the RK3588 each have their own AXI and AHB
-reset lines in the CRU (SRST_A_JPEG_ENCODERx and SRST_H_JPEG_ENCODERx).
-They are needed to recover a core that is stuck on the bus, which its
-registers can't stop.
+A device bound through driver_override may have no OF match, and
+hantro_probe() then dereferences a NULL match. Use
+device_get_match_data() and fail with -ENODEV without match data.
 
-Describe them as optional, so that existing device trees stay valid.
-
-Acked-by: Krzysztof Kozlowski <krzysztof.kozlowski@oss.qualcomm.com>
+Fixes: 775fec69008d ("media: add Rockchip VPU JPEG encoder driver")
+Reviewed-by: Nicolas Dufresne <nicolas.dufresne@collabora.com>
 Signed-off-by: Arun Iyengar <aiyengar1990@gmail.com>
 ---
- .../devicetree/bindings/media/rockchip,rk3568-vepu.yaml        | 10 ++++++++++
- 1 file changed, 10 insertions(+)
+ drivers/media/platform/verisilicon/hantro_drv.c | 7 ++++---
+ 1 file changed, 4 insertions(+), 3 deletions(-)
 
-diff --git a/Documentation/devicetree/bindings/media/rockchip,rk3568-vepu.yaml b/Documentation/devicetree/bindings/media/rockchip,rk3568-vepu.yaml
-index d246f5d38427..e9fda4373f0f 100644
---- a/Documentation/devicetree/bindings/media/rockchip,rk3568-vepu.yaml
-+++ b/Documentation/devicetree/bindings/media/rockchip,rk3568-vepu.yaml
-@@ -32,6 +32,16 @@ properties:
-       - const: aclk
-       - const: hclk
+diff --git a/drivers/media/platform/verisilicon/hantro_drv.c b/drivers/media/platform/verisilicon/hantro_drv.c
+index 5c962847fdf5..da9813c60cf7 100644
+--- a/drivers/media/platform/verisilicon/hantro_drv.c
++++ b/drivers/media/platform/verisilicon/hantro_drv.c
+@@ -17,6 +17,7 @@
+ #include <linux/platform_device.h>
+ #include <linux/pm.h>
+ #include <linux/pm_runtime.h>
++#include <linux/property.h>
+ #include <linux/slab.h>
+ #include <linux/videodev2.h>
+ #include <linux/workqueue.h>
+@@ -1099,7 +1100,6 @@ static struct v4l2_m2m_dev *hantro_get_v4l2_m2m_dev(struct hantro_dev *vpu)
  
-+  resets:
-+    items:
-+      - description: AXI reset line
-+      - description: AHB reset line
-+
-+  reset-names:
-+    items:
-+      - const: axi
-+      - const: ahb
-+
-   power-domains:
-     maxItems: 1
+ static int hantro_probe(struct platform_device *pdev)
+ {
+-	const struct of_device_id *match;
+ 	struct hantro_dev *vpu;
+ 	int i, ret;
  
+@@ -1112,8 +1112,9 @@ static int hantro_probe(struct platform_device *pdev)
+ 	mutex_init(&vpu->vpu_mutex);
+ 	spin_lock_init(&vpu->irqlock);
+ 
+-	match = of_match_node(of_hantro_match, pdev->dev.of_node);
+-	vpu->variant = match->data;
++	vpu->variant = device_get_match_data(&pdev->dev);
++	if (!vpu->variant)
++		return -ENODEV;
+ 
+ 	ret = hantro_disable_multicore(vpu);
+ 	if (ret)
 
 -- 
 2.55.0
