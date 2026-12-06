@@ -1,142 +1,119 @@
 From: Robert Ijtsma <robertijtsma@gmail.com>
-Date: Sun, 06 Dec 2026 20:30:43 +0100
-Subject: [PATCH v4 3/3] arm64: dts: qcom: sc8180x: add IPA node
+Subject: [PATCH v5 0/2] iio: light: add support for ams OSRAM TCS3430
+Date: Sun, 06 Dec 2026 20:31:01 +0100
+Message-Id: <20261206-iio-tcs3430-v5-0-2b7a3318913a@gmail.com>
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261206-sc8180x-dts-ipa-v4-3-ec706490b5bc@gmail.com>
-References: <20261206-sc8180x-dts-ipa-v4-0-ec706490b5bc@gmail.com>
-In-Reply-To: <20261206-sc8180x-dts-ipa-v4-0-ec706490b5bc@gmail.com>
-To: Rob Herring <robh@kernel.org>, Krzysztof Kozlowski <krzk+dt@kernel.org>, 
- Conor Dooley <conor+dt@kernel.org>, Bjorn Andersson <andersson@kernel.org>, 
- Konrad Dybcio <konradybcio@kernel.org>, 
- Konrad Dybcio <konrad.dybcio@oss.qualcomm.com>, 
- Abel Vesa <abelvesa@kernel.org>
-Cc: Alex Elder <elder@kernel.org>, devicetree@vger.kernel.org, 
- linux-arm-msm@vger.kernel.org, linux-kernel@vger.kernel.org, 
- Robert Ijtsma <robertijtsma@gmail.com>
+X-B4-Tracking: v=1; b=H4sIAAAAAAAC/23NTY7CMAyG4augrAmKHfcnrOYeo1mE1AUjaFHTq
+ UCodyeFTQssP8nP67uK3AlHtV3dVceDRGmbNLL1SoWDb/aspUpbocEcAEmLtLoP0ZI1GuvMloX
+ LsOBKJXHpuJbrs/b799rxf3fk0E+J6eIgsW+72/PdANPd9/IA2mhTo7elzz0F+NmfvZw2oT2rq
+ Tzg3OZLi8nmIbPoKjQO3Lu1c1ssrU2WwYEn48nzh6W5LZeWkgWqjGUCqEue23EcH0nzvVBsAQA
+ A
+X-Change-ID: 20261124-iio-tcs3430-2f53879527ed
+To: Jonathan Cameron <jic23@kernel.org>, 
+ David Lechner <dlechner@baylibre.com>, 
+ =?utf-8?q?Nuno_S=C3=A1?= <nuno.sa@analog.com>, 
+ Andy Shevchenko <andy@kernel.org>, 
+ Andy Shevchenko <andriy.shevchenko@intel.com>, 
+ Rob Herring <robh@kernel.org>, Krzysztof Kozlowski <krzk+dt@kernel.org>, 
+ Conor Dooley <conor+dt@kernel.org>
+Cc: Matti Vaittinen <mazziesaccount@gmail.com>, linux-iio@vger.kernel.org, 
+ devicetree@vger.kernel.org, linux-kernel@vger.kernel.org, 
+ Robert Ijtsma <robertijtsma@gmail.com>, 
+ Krzysztof Kozlowski <krzysztof.kozlowski@oss.qualcomm.com>
 X-Mailer: b4 0.15.2
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1796585442; l=3471;
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1796585463; l=4293;
  i=robertijtsma@gmail.com; s=20261122; h=from:subject:message-id;
- bh=QPn939r8xKvXHlzfZjTxewEj/Q3o+dbLJ08Qgr0T0tY=;
- b=oa9f8BVPl3+OU2v89tDiYkbA4R/5mWcZ+hVMiV+pJwxP/FWJGWqVkUJvFMk2q685rzmyuSvZE
- 61dc2kx2dV0DfWp1Iq/yxjPPzKqneCry9uAo2qn/KNruE8bqIqXiSyr
+ bh=LE3ziYOsi/U1xE7MXKICO5wER7NAgJQirc7nXcW/oHs=;
+ b=W+cTrZLsL510mmN73AIS38ce1ku+dzsY/qqJkQx/aXIelcIre7rJhU1ZnxOhFG2U3yt71IlQx
+ pjnCgS4Z3j6CPxeVvEFKskqvmZIGsBB46ZOh9mi67/5DYr0aDzs5ZXn
 X-Developer-Key: i=robertijtsma@gmail.com; a=ed25519;
  pk=qiDyKVqFicxFIR5sB5m+p9SWPKL2/+mMoiQnUx0C9P0=
 X-Endpoint-Received: by B4 Relay for robertijtsma@gmail.com/20261122 with auth_id=1604
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-Add the disabled IPA v4.1 (ipa@1e40000) node and default ipa_fw_mem
-reserved-memory region (0x98700000, 64 KiB) to sc8180x.dtsi with its
-register regions, GIC and SMP2P interrupts, RPMh core clock,
-interconnects, SMMU streams, AOSS QMP handle, SMP2P SMEM states,
-qcom,gsi-loader, and IMEM sram reference.
+Add Devicetree binding documentation and an IIO driver for the ams OSRAM
+TCS3430 ambient light and CIE 1931 XYZ tristimulus color sensor.
 
-Delete ipa_fw_mem and the IPA memory-region property on sc8180x-primus,
-which does not enable IPA and maps adsp_mem across 0x96e00000..0x98a00000
-(matching the existing gpu_mem deletion).
+Tested on Microsoft Surface Pro X SQ2 (SC8180X), where the sensor is
+connected on I2C at 0x39 and used for ambient light sensing.
 
 Signed-off-by: Robert Ijtsma <robertijtsma@gmail.com>
 ---
- arch/arm64/boot/dts/qcom/sc8180x-primus.dts |  5 +++
- arch/arm64/boot/dts/qcom/sc8180x.dtsi       | 53 +++++++++++++++++++++++++++++
- 2 files changed, 58 insertions(+)
+Changes in v5:
+- Split per-channel IIO_CHAN_INFO_SCALE handling using per-channel
+  struct iio_gts instances (Matti Vaittinen) so in_illuminance_scale
+  reports lux/count while in_intensity_{x,y,z}_scale and
+  in_intensity_ir_scale report (nW/m^2)/count per
+  Documentation/ABI/testing/sysfs-bus-iio and datasheet Figure 8 (2700 K
+  warm-white and 730 nm far-red optical characteristics), including the
+  distinct X, Y, and Z filter sensitivities (Jonathan Cameron).
+- Switch illuminance max_scale to the bare-sensor datasheet Figure 8
+  value rather than board cover-glass attenuated CPL.
+- Drop Andy Shevchenko's Reviewed-by from patch 2/2 due to the
+  per-channel GTS changes.
+- Link to v4: https://patch.msgid.link/20261128-iio-tcs3430-v4-0-14d03e411f8e@gmail.com
 
-diff --git a/arch/arm64/boot/dts/qcom/sc8180x-primus.dts b/arch/arm64/boot/dts/qcom/sc8180x-primus.dts
-index 2311c5fb44e4..7b59ddac38ac 100644
---- a/arch/arm64/boot/dts/qcom/sc8180x-primus.dts
-+++ b/arch/arm64/boot/dts/qcom/sc8180x-primus.dts
-@@ -15,6 +15,7 @@
- #include "sc8180x-pmics.dtsi"
- 
- /delete-node/ &gpu_mem;
-+/delete-node/ &ipa_fw_mem;
- 
- / {
- 	model = "Qualcomm SC8180x Primus";
-@@ -542,6 +543,10 @@ keyboard@3a {
- 	};
- };
- 
-+&ipa {
-+	/delete-property/ memory-region;
-+};
-+
- &mdss {
- 	status = "okay";
- };
-diff --git a/arch/arm64/boot/dts/qcom/sc8180x.dtsi b/arch/arm64/boot/dts/qcom/sc8180x.dtsi
-index e67941cbe36d..0c293a2c3084 100644
---- a/arch/arm64/boot/dts/qcom/sc8180x.dtsi
-+++ b/arch/arm64/boot/dts/qcom/sc8180x.dtsi
-@@ -646,6 +646,11 @@ reserved@89b00000 {
- 			no-map;
- 		};
- 
-+		ipa_fw_mem: ipa-fw@98700000 {
-+			reg = <0x0 0x98700000 0x0 0x10000>;
-+			no-map;
-+		};
-+
- 		gpu_mem: memory@98715000 {
- 			reg = <0x0 0x98715000 0x0 0x2000>;
- 			no-map;
-@@ -2253,6 +2258,54 @@ ufs_mem_phy: phy-wrapper@1d87000 {
- 			status = "disabled";
- 		};
- 
-+		ipa: ipa@1e40000 {
-+			compatible = "qcom,sc8180x-ipa";
-+			reg = <0x0 0x01e40000 0x0 0x7000>,
-+			      <0x0 0x01e47000 0x0 0x19000>,
-+			      <0x0 0x01e04000 0x0 0x28000>;
-+			reg-names = "ipa-reg",
-+				    "ipa-shared",
-+				    "gsi";
-+
-+			interrupts-extended = <&intc GIC_SPI 311 IRQ_TYPE_EDGE_RISING>,
-+					      <&intc GIC_SPI 432 IRQ_TYPE_LEVEL_HIGH>,
-+					      <&modem_smp2p_ipa_in 0 IRQ_TYPE_EDGE_RISING>,
-+					      <&modem_smp2p_ipa_in 1 IRQ_TYPE_EDGE_RISING>;
-+			interrupt-names = "ipa",
-+					  "gsi",
-+					  "ipa-clock-query",
-+					  "ipa-setup-ready";
-+
-+			clocks = <&rpmhcc RPMH_IPA_CLK>;
-+			clock-names = "core";
-+
-+			interconnects = <&aggre2_noc MASTER_IPA QCOM_ICC_TAG_ALWAYS
-+					 &mc_virt SLAVE_EBI_CH0 QCOM_ICC_TAG_ALWAYS>,
-+					<&aggre2_noc MASTER_IPA QCOM_ICC_TAG_ALWAYS
-+					 &system_noc SLAVE_OCIMEM QCOM_ICC_TAG_ALWAYS>,
-+					<&gem_noc MASTER_AMPSS_M0 QCOM_ICC_TAG_ALWAYS
-+					 &config_noc SLAVE_IPA_CFG QCOM_ICC_TAG_ALWAYS>;
-+			interconnect-names = "memory",
-+					     "imem",
-+					     "config";
-+
-+			iommus = <&apps_smmu 0x520 0x0>,
-+				 <&apps_smmu 0x522 0x0>;
-+
-+			qcom,qmp = <&aoss_qmp>;
-+			qcom,smem-states = <&modem_smp2p_ipa_out 0>,
-+					   <&modem_smp2p_ipa_out 1>;
-+			qcom,smem-state-names = "ipa-clock-enabled-valid",
-+						"ipa-clock-enabled";
-+
-+			qcom,gsi-loader = "self";
-+			memory-region = <&ipa_fw_mem>;
-+
-+			sram = <&ipa_modem_tables>;
-+
-+			status = "disabled";
-+		};
-+
- 		tcsr_mutex: hwlock@1f40000 {
- 			compatible = "qcom,tcsr-mutex";
- 			reg = <0x0 0x01f40000 0x0 0x40000>;
+Changes in v4:
+- Expose IIO_CHAN_INFO_SCALE via info_mask_shared_by_all across both the
+  illuminance and intensity (X, Y, Z, IR1) channels since hardware gain
+  and integration time scale all channels together (Jonathan Cameron).
+- Replace <linux/device.h> with <linux/dev_printk.h> and
+  <linux/device/devres.h>, and add blank lines before final return
+  statements (Jonathan Cameron).
+- Move devm_regulator_get_enable(dev, "vdd") after devm_iio_device_alloc()
+  in tcs3430_probe() so hardware power is not touched on allocation failure
+  (Andy Shevchenko).
+- Pick up Andy Shevchenko's Reviewed-by on patch 2/2.
+- Link to v3: https://patch.msgid.link/20261127-iio-tcs3430-v3-0-e191a40a4ae9@gmail.com
 
--- 
-2.56.1
+Changes in v3:
+- Import the IIO_GTS_HELPER module namespace via MODULE_IMPORT_NS("IIO_GTS_HELPER")
+  so modular builds (CONFIG_TCS3430=m) pass modpost.
+- Enable REGCACHE_MAPLE with a volatile register table (0x92..0x9b) and
+  regcache_cache_only()/regcache_mark_dirty()/regcache_sync() across
+  suspend/resume (Andy Shevchenko).
+- Align Kconfig tristate prompt, top driver comment, and MODULE_DESCRIPTION(),
+  and keep driver-separation rationale in the commit message rather than
+  Kconfig help (Andy Shevchenko).
+- Simplify tcs3430_set_scale() to drop the keep_time boolean, rename
+  in_range to gain_in_range in tcs3430_set_itime(), use local regmap
+  variables for readability, add blank lines after guard(mutex)(), and
+  keep dev_dbg()/DEFINE_SIMPLE_DEV_PM_OPS() on single lines (Andy Shevchenko).
+- Link to v2: https://lore.kernel.org/r/20261126-iio-tcs3430-v2-0-6c5329d20919@gmail.com
+
+Changes in v2:
+- Replace hardwaregain control with standard IIO _scale and configurable
+  integration time using the IIO GTS helper (Jonathan Cameron).
+- Hold data->lock across the entire IIO_CHAN_INFO_SCALE path in
+  tcs3430_read_raw() (Jonathan Cameron).
+- Convert register I/O to regmap_i2c (Joshua Crofts).
+- Wrap guard(mutex) declarations in tcs3430_read_raw() switch cases in
+  enclosing blocks to fix Clang -Wjump-misses-init / cleanup scoping
+  (kernel test robot, Joshua Crofts).
+- Use switch(mask) in tcs3430_read_avail() and tcs3430_write_raw(), and
+  drop unused linux/mod_devicetable.h include (Joshua Crofts).
+- Drop redundant L: mailing-list line from MAINTAINERS (Joshua Crofts).
+- Pick up Krzysztof Kozlowski's Reviewed-by on dt-bindings.
+- Link to v1: https://patch.msgid.link/20261124-iio-tcs3430-v1-0-0f2a38a6a4c1@gmail.com
+
+---
+Robert Ijtsma (2):
+      dt-bindings: iio: light: add ams OSRAM TCS3430
+      iio: light: add ams OSRAM TCS3430 XYZ and ambient light sensor driver
+
+ .../devicetree/bindings/iio/light/ams,tcs3430.yaml |  52 ++
+ MAINTAINERS                                        |   6 +
+ drivers/iio/light/Kconfig                          |  12 +
+ drivers/iio/light/Makefile                         |   1 +
+ drivers/iio/light/tcs3430.c                        | 601 +++++++++++++++++++++
+ 5 files changed, 672 insertions(+)
+---
+base-commit: 4843f6873f7c4835e62f2c73ba0fd538e57a2f22
+change-id: 20261124-iio-tcs3430-2f53879527ed
+
+Best regards,
+--  
+Robert Ijtsma <robertijtsma@gmail.com>
 
