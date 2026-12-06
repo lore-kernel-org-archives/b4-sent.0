@@ -1,118 +1,93 @@
-From: =?utf-8?q?Dawid_Wr=C3=B3bel?= <me@dawidwrobel.com>
-Date: Sun, 06 Dec 2026 21:24:15 +0100
-Subject: [PATCH v4 3/3] arm64: dts: qcom: sm8250: add device tree for the
- Xiaomi Mi Pad 5 Pro 5G
+From: John Iliopoulos <jxftw2424@gmail.com>
+Subject: [PATCH 0/3] HID: amd_sfh: Fix MP2 v2 cold-boot and companion
+ response handling
+Date: Sun, 06 Dec 2026 22:24:40 +0200
+Message-Id: <20261206-hp-envy-15-eu0xxx-v1-0-1a989fda86e5@gmail.com>
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
-Content-Transfer-Encoding: 8bit
-Message-Id: <20261206-sm8250-xiaomi-enuma-v4-3-1128494edd0e@dawidwrobel.com>
-References: <20261206-sm8250-xiaomi-enuma-v4-0-1128494edd0e@dawidwrobel.com>
-In-Reply-To: <20261206-sm8250-xiaomi-enuma-v4-0-1128494edd0e@dawidwrobel.com>
-To: Bjorn Andersson <andersson@kernel.org>
-Cc: Konrad Dybcio <konradybcio@kernel.org>, Abel Vesa <abelvesa@kernel.org>, 
- Rob Herring <robh@kernel.org>, Krzysztof Kozlowski <krzk+dt@kernel.org>, 
- Conor Dooley <conor+dt@kernel.org>, Jianhua Lu <lujianhua000@gmail.com>, 
- Neil Armstrong <neil.armstrong@linaro.org>, 
- Jessica Zhang <jesszhan0024@gmail.com>, David Airlie <airlied@gmail.com>, 
- Simona Vetter <simona@ffwll.ch>, 
- Maarten Lankhorst <maarten.lankhorst@linux.intel.com>, 
- Maxime Ripard <mripard@kernel.org>, Thomas Zimmermann <tzimmermann@suse.de>, 
- linux-arm-msm@vger.kernel.org, devicetree@vger.kernel.org, 
- linux-kernel@vger.kernel.org, dri-devel@lists.freedesktop.org, 
- =?utf-8?q?Dawid_Wr=C3=B3bel?= <me@dawidwrobel.com>, 
- Konrad Dybcio <konrad.dybcio@oss.qualcomm.com>, 
- Dmitry Baryshkov <dmitry.baryshkov@oss.qualcomm.com>
+Content-Transfer-Encoding: 7bit
+X-B4-Tracking: v=1; b=H4sIAAAAAAAA/x3MQQrDIBAF0KsMf50BR6igVyldpHGazMYEpcEiu
+ Xsh7wBvoGk1bUg0UPW0ZntBIpkIyzaXVdkyEsE7H8S7wNvBWs4fy4P163rvHOeYYxZ556CYCEf
+ Vj/X7fL6u6w+l+Ro1YwAAAA==
+X-Change-ID: 20261206-hp-envy-15-eu0xxx-9a9d9d11bd6e
+To: Basavaraj Natikar <basavaraj.natikar@amd.com>, 
+ Jiri Kosina <jikos@kernel.org>, Benjamin Tissoires <bentiss@kernel.org>, 
+ Shyam Sundar S K <Shyam-sundar.S-k@amd.com>, 
+ Nehal Shah <nehal-bakulchandra.shah@amd.com>
+Cc: Basavaraj Natikar <Basavaraj.Natikar@amd.com>, 
+ linux-input@vger.kernel.org, linux-kernel@vger.kernel.org, 
+ John Iliopoulos <jxftw2424@gmail.com>, stable@vger.kernel.org
 X-Mailer: b4 0.14.3
-X-Developer-Signature: v=1; a=openpgp-sha256; l=2931; i=me@dawidwrobel.com;
- h=from:subject:message-id; bh=4GtBcQF6Xqdh10lsWnb9QD8Acr7bt/LploCyhDCyBkg=;
- b=owGbwMvMwCV2qrTGfeXVd28ZT6slMWSLHmlxuBEtISvV+U7q2QWBu+fDjP7ubpljZJSv+UU8P
- ytg5p7FHaUsDGJcDLJiiix6aUF7rIJffn/34nc4zBxWJpAhDFycAjARnyyG/4mHqsx9Tcx2HfL4
- kJjKsnvyztNJT3/U3Snh6V5sfNfhzASGf2bb7O90zuh779BqxWTcUcaptUtw1mR+cRbJBS75P0X
- z2AE=
-X-Developer-Key: i=me@dawidwrobel.com; a=openpgp;
- fpr=B64A778E0E64049A70C831C8B7B81FA12B282A92
-X-Endpoint-Received: by B4 Relay for me@dawidwrobel.com/default with auth_id=901
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1796588684; l=2999;
+ i=jxftw2424@gmail.com; s=20261206; h=from:subject:message-id;
+ bh=cfObVUS+9cfK9Okoa9FV/W84DAaquTLVC+0RFG6QUhA=;
+ b=sr4Ta7+JsYpQrkJZHWhzuR4AW4aSucelVGpdWYn4hRd+R+DKHsBZy8olIENTPzTKguzFRG5Vt
+ d2dy2m338OiBkgZrOmpNhgOBQ/zOldXI/353ZYrBiORcrlowZ4GpktC
+X-Developer-Key: i=jxftw2424@gmail.com; a=ed25519;
+ pk=kokTwlnFtTcpG8liv3lGUg+Y2tGGGteb56/A5axd8ps=
+X-Endpoint-Received: by B4 Relay for jxftw2424@gmail.com/20261206 with auth_id=1770
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-The Mi Pad 5 Pro 5G (enuma, 2021) is the modem-equipped variant of the
-Mi Pad 5 Pro. The board is otherwise the elish design, so describe it as
-the common device tree plus its own board ID, panel compatible and WiFi
-board data variant.
+On an HP ENVY x360 Convertible 15-eu0xxx (Ryzen 7 5700U / Lucienne,
+BIOS F.18, MP2 1022:15e4), automatic screen rotation fails on cold boot
+(accel_3d missing until amd_sfh is reloaded), gyroscope and tablet-mode
+detection (amd_sfh_tabletmode) intermittently fail to initialize, and
+driver unload/suspend can stall for 10 seconds.
 
-Unlike elish, this model shipped with a single display variant, so there
-is one device tree rather than a per-panel pair.
+Tracing AMD_P2C_MSG(0)/(1) during sensor enable/disable shows three
+underlying bugs in the MP2 v2 command path of amd_sfh_pcie.c:
 
-The WiFi node in the common device tree gains a label, so this board can
-override its calibration variant.
+1. amd_stop_all_sensor_v2() writes uninitialized stack bits in
+   cmd_base.ul to AMD_C2P_MSG0.
+2. MP2 v2 firmware auto-enables/disables internal companion sensors
+   (sid 0x15 with gyroscope sid 0x1; sid 0xd with operating-mode
+   sid 0xf) and overwrites the single AMD_P2C_MSG(0) register, causing
+   10-second timeouts that drop gyro_3d / amd_sfh_tabletmode or stall
+   unload/suspend.
+3. On cold boot, MP2 v2 latches the first ENABLE_SENSOR command
+   (flipping discovery status from 0 to 3 in AMD_P2C_MSG(1)) but leaves
+   AMD_P2C_MSG(0) at 0 until a second C2P doorbell arrives, causing a
+   10-second timeout and missing accel_3d.
 
-Reviewed-by: Konrad Dybcio <konrad.dybcio@oss.qualcomm.com>
-Reviewed-by: Dmitry Baryshkov <dmitry.baryshkov@oss.qualcomm.com>
-Signed-off-by: Dawid Wróbel <me@dawidwrobel.com>
+Rather than adding model-specific DMI quirks, this series fixes the
+MP2 v2 command/response handling directly.
+
+Testing & QA (HP ENVY x360 15-eu0xxx, BIOS F.18, on hid/for-7.5/amd-sfh):
+- True power-off cold boot: all four sensors (accel_3d, gyro_3d,
+  magn_3d, amd_sfh_tabletmode) initialize cleanly in ~3.5 s (2 s
+  cold-boot retry + ~1.5 s MP2 completion).
+- Warm reboot: all four sensors active; screen rotation (monitor-sensor)
+  and SW_TABLET_MODE verified via libinput and Hyprland.
+- Suspend/resume (s2idle): 0.166 s device suspend (no 10 s hang) and
+  clean sensor resume.
+- 20/20 consecutive modprobe -r / modprobe reload cycles passed,
+  including verified recovery from a live 0x000d0348 companion-sensor
+  overwrite.
+- Build & static checks: clean with checkpatch.pl --strict --codespell,
+  sparse (W=1 C=1), KCFLAGS=-W, checkstack.pl, and
+  CONFIG_AMD_SFH_HID={y,m,n}.
+
+Tooling disclosure (per Documentation/process/generated-content.rst):
+An AI coding assistant was used during register diagnosis, patch
+drafting, and commit message/cover letter editing. All register traces
+and hardware tests were run on the real device, and all code has been
+reviewed by the submitter.
+
+Signed-off-by: John Iliopoulos <jxftw2424@gmail.com>
 ---
- arch/arm64/boot/dts/qcom/Makefile                  |  1 +
- .../boot/dts/qcom/sm8250-xiaomi-elish-common.dtsi  |  2 +-
- arch/arm64/boot/dts/qcom/sm8250-xiaomi-enuma.dts   | 27 ++++++++++++++++++++++
- 3 files changed, 29 insertions(+), 1 deletion(-)
+John Iliopoulos (3):
+      HID: amd_sfh: Zero-initialize cmd_base in amd_stop_all_sensor_v2()
+      HID: amd_sfh: Handle MP2 v2 companion sensor response overwrites
+      HID: amd_sfh: Re-trigger stalled first MP2 v2 enable command on cold boot
 
-diff --git a/arch/arm64/boot/dts/qcom/Makefile b/arch/arm64/boot/dts/qcom/Makefile
-index 9072da5c3848..ba0cb2ee58e4 100644
---- a/arch/arm64/boot/dts/qcom/Makefile
-+++ b/arch/arm64/boot/dts/qcom/Makefile
-@@ -477,6 +477,7 @@ dtb-$(CONFIG_ARCH_QCOM)	+= sm8250-sony-xperia-edo-pdx203.dtb
- dtb-$(CONFIG_ARCH_QCOM)	+= sm8250-sony-xperia-edo-pdx206.dtb
- dtb-$(CONFIG_ARCH_QCOM)	+= sm8250-xiaomi-elish-boe.dtb
- dtb-$(CONFIG_ARCH_QCOM)	+= sm8250-xiaomi-elish-csot.dtb
-+dtb-$(CONFIG_ARCH_QCOM)	+= sm8250-xiaomi-enuma.dtb
- dtb-$(CONFIG_ARCH_QCOM)	+= sm8250-xiaomi-pipa.dtb
- 
- sm8350-hdk-display-card-dtbs	:= sm8350-hdk.dtb sm8350-hdk-display-card.dtbo
-diff --git a/arch/arm64/boot/dts/qcom/sm8250-xiaomi-elish-common.dtsi b/arch/arm64/boot/dts/qcom/sm8250-xiaomi-elish-common.dtsi
-index 945127dacc82..77821fca8873 100644
---- a/arch/arm64/boot/dts/qcom/sm8250-xiaomi-elish-common.dtsi
-+++ b/arch/arm64/boot/dts/qcom/sm8250-xiaomi-elish-common.dtsi
-@@ -817,7 +817,7 @@ &pcie0_phy {
- };
- 
- &pcieport0 {
--	wifi@0 {
-+	wifi_0: wifi@0 {
- 		compatible = "pci17cb,1101";
- 		reg = <0x10000 0x0 0x0 0x0 0x0>;
- 
-diff --git a/arch/arm64/boot/dts/qcom/sm8250-xiaomi-enuma.dts b/arch/arm64/boot/dts/qcom/sm8250-xiaomi-enuma.dts
-new file mode 100644
-index 000000000000..45bcc0438138
---- /dev/null
-+++ b/arch/arm64/boot/dts/qcom/sm8250-xiaomi-enuma.dts
-@@ -0,0 +1,27 @@
-+// SPDX-License-Identifier: BSD-3-Clause
-+/*
-+ * Copyright (c) 2025-2026 Dawid Wróbel <me@dawidwrobel.com>
-+ */
-+
-+/dts-v1/;
-+
-+#include "sm8250-xiaomi-elish-common.dtsi"
-+
-+/ {
-+	model = "Xiaomi Mi Pad 5 Pro 5G";
-+	compatible = "xiaomi,enuma", "xiaomi,elish", "qcom,sm8250";
-+
-+	/* Platform type differs from elish; msm-id is inherited unchanged. */
-+	qcom,board-id = <0x2e 0>;
-+};
-+
-+&display_panel {
-+	compatible = "xiaomi,enuma-csot-nt36523", "xiaomi,elish-csot-nt36523",
-+		     "novatek,nt36523";
-+
-+	status = "okay";
-+};
-+
-+&wifi_0 {
-+	qcom,calibration-variant = "Xiaomi_Pad_5Pro_5G";
-+};
+ drivers/hid/amd-sfh-hid/amd_sfh_common.h |  2 +
+ drivers/hid/amd-sfh-hid/amd_sfh_pcie.c   | 88 +++++++++++++++++++++++++++++---
+ 2 files changed, 84 insertions(+), 6 deletions(-)
+---
+base-commit: a7d5d1e3925598724aa63b64d25c1bbff718b081
+change-id: 20261206-hp-envy-15-eu0xxx-9a9d9d11bd6e
 
+Best regards,
 -- 
-2.56.1
+John Iliopoulos <jxftw2424@gmail.com>
 
