@@ -1,11 +1,11 @@
 From: Arun Iyengar <aiyengar1990@gmail.com>
-Date: Sun, 06 Dec 2026 05:57:44 +0000
-Subject: [PATCH v4 09/18] media: verisilicon: Reinitialize the IOMMU after
- resetting an encoder core
+Date: Sun, 06 Dec 2026 05:57:45 +0000
+Subject: [PATCH v4 10/18] media: verisilicon: Acquire the reset lines only
+ while using them
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261206-hantro-robust-v4-9-b99d33a5ec6d@gmail.com>
+Message-Id: <20261206-hantro-robust-v4-10-b99d33a5ec6d@gmail.com>
 References: <20261206-hantro-robust-v4-0-b99d33a5ec6d@gmail.com>
 In-Reply-To: <20261206-hantro-robust-v4-0-b99d33a5ec6d@gmail.com>
 To: Nicolas Dufresne <nicolas.dufresne@collabora.com>, 
@@ -30,200 +30,126 @@ Cc: linux-media@vger.kernel.org, iommu@lists.linux.dev,
  Sascha Hauer <s.hauer@pengutronix.de>, 
  Arun Iyengar <aiyengar1990@gmail.com>
 X-Mailer: b4 0.15.2
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1796536657; l=6366;
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1796536657; l=4115;
  i=aiyengar1990@gmail.com; s=20261110; h=from:subject:message-id;
- bh=PkYm74IRWax5uGIXgR0A1+lyrB4dAM0aCpEi/VhCV9c=;
- b=OPN58d4xzk+i6Ygmx593S9GlRmRZfPnWMxVPGimGMbtDZVQxkX+fmhudvf2CbsF1J8F2U9nAf
- s91gWsmc5e2DbHbIt/uTQlzPaYqGcUOYemfisCW6ibGvXRdzH9MFxvd
+ bh=AkCo3ckq2+dbqN4M6A18cZ1nLD5OCg2UTlkQBcOI1/Y=;
+ b=yJOB/ESQdPa9YVGA4nDSHi9VDhooyQ/steF4PGd281qCZvvFG+C5GNdK60dl2q5kYlfn5V5VO
+ eeaA4lZxqf0ASoMquLysvLASdksiwTI0QgF2H6lp6YwiWAI9Mxau7QT
 X-Developer-Key: i=aiyengar1990@gmail.com; a=ed25519;
  pk=zXpRgUTrhaFe6jLyPqbBy3ccfkj04w0g2690Wv3mg+0=
 X-Endpoint-Received: by B4 Relay for aiyengar1990@gmail.com/20261110 with auth_id=1480
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-A Rockchip encoder core that faulted on an unmapped IOVA leaves its
-IOMMU with the fault pending, and the reset pulse of the previous patch
-can reset the IOMMU behind its driver. The IOMMU is only reprogrammed
-on runtime resume, which doesn't happen between back-to-back jobs.
+The RK3588 AV1 IOMMU has no reset lines of its own: it shares the four
+AV1 resets with the decoder. Get them as released exclusive controls and
+acquire them only around their use, so that the IOMMU driver can
+deassert them too.
 
-Do like rkvdec: allocate an empty paging domain at probe and, after the
-reset pulse, attach and detach it. The IOMMU driver reprograms the
-IOMMU on each domain change, and the default domain keeps its mappings.
-
-Only do this for a device with reset lines whose domain is a DMA
-domain. If the attach fails, the IOMMU may be left without translation
-(rockchip-iommu falls back to its identity domain), so refuse all
-further jobs. Also attach and detach it at probe, so that a rebind
-repairs the IOMMU after such a failure.
-
+Suggested-by: Philipp Zabel <p.zabel@pengutronix.de>
 Signed-off-by: Arun Iyengar <aiyengar1990@gmail.com>
 ---
- drivers/media/platform/verisilicon/hantro.h        |  5 ++
- drivers/media/platform/verisilicon/hantro_drv.c    | 69 ++++++++++++++++++++++
- drivers/media/platform/verisilicon/hantro_hw.h     |  1 +
- .../media/platform/verisilicon/rockchip_vpu_hw.c   |  6 +-
- 4 files changed, 80 insertions(+), 1 deletion(-)
+ drivers/media/platform/verisilicon/hantro_drv.c       | 10 ++++++++--
+ drivers/media/platform/verisilicon/rockchip_vpu_hw.c  | 12 ++++++++++--
+ drivers/media/platform/verisilicon/stm32mp25_vpu_hw.c |  4 ++++
+ drivers/media/platform/verisilicon/sunxi_vpu_hw.c     |  4 ++++
+ 4 files changed, 26 insertions(+), 4 deletions(-)
 
-diff --git a/drivers/media/platform/verisilicon/hantro.h b/drivers/media/platform/verisilicon/hantro.h
-index 1efa032506e1..5a9acc8c82a8 100644
---- a/drivers/media/platform/verisilicon/hantro.h
-+++ b/drivers/media/platform/verisilicon/hantro.h
-@@ -188,6 +188,9 @@ hantro_vdev_to_func(struct video_device *vdev)
-  *			shared with interrupt handlers.
-  * @variant:		Hardware variant-specific parameters.
-  * @watchdog_work:	Delayed work for hardware timeout handling.
-+ * @empty_domain:	Empty IOMMU domain, used to reinitialize the IOMMU after
-+ *			a reset of the core. NULL if not needed.
-+ * @iommu_lost:		The IOMMU couldn't be reinitialized, no job can run.
-  */
- struct hantro_dev {
- 	struct v4l2_device v4l2_dev;
-@@ -207,6 +210,8 @@ struct hantro_dev {
- 	spinlock_t irqlock;
- 	const struct hantro_variant *variant;
- 	struct delayed_work watchdog_work;
-+	struct iommu_domain *empty_domain;
-+	bool iommu_lost;
- };
- 
- /**
 diff --git a/drivers/media/platform/verisilicon/hantro_drv.c b/drivers/media/platform/verisilicon/hantro_drv.c
-index 957ed7a59197..e268858269ff 100644
+index e268858269ff..26b273cd339d 100644
 --- a/drivers/media/platform/verisilicon/hantro_drv.c
 +++ b/drivers/media/platform/verisilicon/hantro_drv.c
-@@ -11,6 +11,7 @@
-  */
- 
- #include <linux/clk.h>
-+#include <linux/iommu.h>
- #include <linux/module.h>
- #include <linux/of.h>
- #include <linux/of_platform.h>
-@@ -113,6 +114,31 @@ void hantro_irq_done(struct hantro_dev *vpu,
+@@ -1233,7 +1233,9 @@ static int hantro_probe(struct platform_device *pdev)
+ 			return PTR_ERR(vpu->clocks[0].clk);
  	}
- }
  
-+/*
-+ * Pulsing the reset lines of a core can reset its IOMMU behind the IOMMU
-+ * driver. Attaching and detaching the empty domain makes the driver reprogram
-+ * it; the default domain keeps its mappings. A failed attach may leave the
-+ * IOMMU without translation, so no further job may run.
-+ */
-+int hantro_iommu_restore(struct hantro_dev *vpu)
-+{
-+	int ret;
-+
-+	if (!vpu->empty_domain)
-+		return 0;
-+
-+	ret = iommu_attach_device(vpu->empty_domain, vpu->dev);
-+	if (ret) {
-+		dev_err(vpu->dev, "Failed to reinitialize the IOMMU (%d), refusing further jobs\n",
-+			ret);
-+		vpu->iommu_lost = true;
-+		return ret;
-+	}
-+
-+	iommu_detach_device(vpu->empty_domain, vpu->dev);
-+	return 0;
-+}
-+
- void hantro_watchdog(struct work_struct *work)
- {
- 	struct hantro_dev *vpu;
-@@ -204,6 +230,9 @@ static void device_run(void *priv)
- 
- 	v4l2_m2m_buf_copy_metadata(src, dst);
- 
-+	if (unlikely(vpu->iommu_lost))
-+		goto err_cancel_job;
-+
- 	ret = pm_runtime_resume_and_get(vpu->dev);
- 	if (ret < 0)
- 		goto err_cancel_job;
-@@ -1121,6 +1150,42 @@ static void hantro_disable_runtime_pm(struct hantro_dev *vpu)
- 	}
- }
- 
-+static void hantro_free_empty_domain(void *data)
-+{
-+	iommu_domain_free(data);
-+}
-+
-+static int hantro_alloc_empty_domain(struct hantro_dev *vpu)
-+{
-+	struct iommu_domain *domain;
-+	int ret;
-+
-+	/*
-+	 * Only needed if the core can be reset, and only possible with a DMA
-+	 * domain to return to.
-+	 */
-+	if (!vpu->resets)
-+		return 0;
-+
-+	domain = iommu_get_domain_for_dev(vpu->dev);
-+	if (!domain || !iommu_is_dma_domain(domain))
-+		return 0;
-+
-+	domain = iommu_paging_domain_alloc(vpu->dev);
-+	if (IS_ERR(domain))
-+		return PTR_ERR(domain);
-+
-+	vpu->empty_domain = domain;
-+
-+	ret = devm_add_action_or_reset(vpu->dev, hantro_free_empty_domain,
-+				       domain);
-+	if (ret)
-+		return ret;
-+
-+	/* A failed restore before a rebind can have left the IOMMU in bypass. */
-+	return hantro_iommu_restore(vpu);
-+}
-+
- static int hantro_probe(struct platform_device *pdev)
- {
- 	struct hantro_dev *vpu;
-@@ -1172,6 +1237,10 @@ static int hantro_probe(struct platform_device *pdev)
+-	vpu->resets = devm_reset_control_array_get_optional_exclusive(&pdev->dev);
++	/* Released: the IOMMU of a core can share its reset lines. */
++	vpu->resets = devm_reset_control_array_get(&pdev->dev,
++						   RESET_CONTROL_OPTIONAL_EXCLUSIVE_RELEASED);
  	if (IS_ERR(vpu->resets))
  		return PTR_ERR(vpu->resets);
  
-+	ret = hantro_alloc_empty_domain(vpu);
-+	if (ret)
-+		return ret;
-+
- 	vpu->reg_base = devm_platform_ioremap_resource(pdev, 0);
- 	if (IS_ERR(vpu->reg_base))
- 		return PTR_ERR(vpu->reg_base);
-diff --git a/drivers/media/platform/verisilicon/hantro_hw.h b/drivers/media/platform/verisilicon/hantro_hw.h
-index 2d12e605cb55..d3c36948208d 100644
---- a/drivers/media/platform/verisilicon/hantro_hw.h
-+++ b/drivers/media/platform/verisilicon/hantro_hw.h
-@@ -431,6 +431,7 @@ extern const struct hantro_postproc_ops rockchip_vpu981_postproc_ops;
- extern const u32 hantro_vp8_dec_mc_filter[8][6];
+@@ -1309,7 +1311,11 @@ static int hantro_probe(struct platform_device *pdev)
+ 	pm_runtime_use_autosuspend(vpu->dev);
+ 	pm_runtime_enable(vpu->dev);
  
- void hantro_watchdog(struct work_struct *work);
-+int hantro_iommu_restore(struct hantro_dev *vpu);
- void hantro_irq_done(struct hantro_dev *vpu,
- 		     enum vb2_buffer_state result);
- void hantro_start_prepare_run(struct hantro_ctx *ctx);
+-	ret = reset_control_deassert(vpu->resets);
++	ret = reset_control_acquire(vpu->resets);
++	if (!ret) {
++		ret = reset_control_deassert(vpu->resets);
++		reset_control_release(vpu->resets);
++	}
+ 	if (ret) {
+ 		dev_err(&pdev->dev, "Failed to deassert resets\n");
+ 		goto err_pm_disable;
 diff --git a/drivers/media/platform/verisilicon/rockchip_vpu_hw.c b/drivers/media/platform/verisilicon/rockchip_vpu_hw.c
-index 2ec25d6dac86..02fcd74e5ee0 100644
+index 02fcd74e5ee0..f04d3cc0c1a8 100644
 --- a/drivers/media/platform/verisilicon/rockchip_vpu_hw.c
 +++ b/drivers/media/platform/verisilicon/rockchip_vpu_hw.c
-@@ -491,8 +491,12 @@ static void rockchip_vpu_enc_hw_reset(struct hantro_dev *vpu)
- 	udelay(5);
+@@ -482,10 +482,16 @@ static void rockchip_vpu_enc_hw_reset(struct hantro_dev *vpu)
+ 	if (!vpu->resets)
+ 		return;
  
- 	ret = reset_control_deassert(vpu->resets);
--	if (ret)
++	ret = reset_control_acquire(vpu->resets);
 +	if (ret) {
- 		dev_err(vpu->dev, "Failed to deassert resets: %d\n", ret);
++		dev_warn(vpu->dev, "Failed to acquire resets: %d\n", ret);
 +		return;
 +	}
 +
-+	hantro_iommu_restore(vpu);
+ 	ret = reset_control_assert(vpu->resets);
+ 	if (ret) {
+ 		dev_warn(vpu->dev, "Failed to assert resets: %d\n", ret);
+-		return;
++		goto release;
+ 	}
+ 
+ 	udelay(5);
+@@ -493,10 +499,12 @@ static void rockchip_vpu_enc_hw_reset(struct hantro_dev *vpu)
+ 	ret = reset_control_deassert(vpu->resets);
+ 	if (ret) {
+ 		dev_err(vpu->dev, "Failed to deassert resets: %d\n", ret);
+-		return;
++		goto release;
+ 	}
+ 
+ 	hantro_iommu_restore(vpu);
++release:
++	reset_control_release(vpu->resets);
  }
  
  static void rockchip_vpu1_enc_reset(struct hantro_ctx *ctx)
+diff --git a/drivers/media/platform/verisilicon/stm32mp25_vpu_hw.c b/drivers/media/platform/verisilicon/stm32mp25_vpu_hw.c
+index 833821120b20..a16c43bdeb24 100644
+--- a/drivers/media/platform/verisilicon/stm32mp25_vpu_hw.c
++++ b/drivers/media/platform/verisilicon/stm32mp25_vpu_hw.c
+@@ -115,7 +115,11 @@ static void stm32mp25_venc_reset(struct hantro_ctx *ctx)
+ {
+ 	struct hantro_dev *vpu = ctx->dev;
+ 
++	if (reset_control_acquire(vpu->resets))
++		return;
++
+ 	reset_control_reset(vpu->resets);
++	reset_control_release(vpu->resets);
+ }
+ 
+ /*
+diff --git a/drivers/media/platform/verisilicon/sunxi_vpu_hw.c b/drivers/media/platform/verisilicon/sunxi_vpu_hw.c
+index 02ce8b064a8f..f15ead62dc96 100644
+--- a/drivers/media/platform/verisilicon/sunxi_vpu_hw.c
++++ b/drivers/media/platform/verisilicon/sunxi_vpu_hw.c
+@@ -91,7 +91,11 @@ static void sunxi_vpu_reset(struct hantro_ctx *ctx)
+ {
+ 	struct hantro_dev *vpu = ctx->dev;
+ 
++	if (reset_control_acquire(vpu->resets))
++		return;
++
+ 	reset_control_reset(vpu->resets);
++	reset_control_release(vpu->resets);
+ }
+ 
+ static const struct hantro_codec_ops sunxi_vpu_codec_ops[] = {
 
 -- 
 2.55.0
