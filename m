@@ -1,76 +1,79 @@
 From: Lorenzo Golluscio <gollusciolorenzo@gmail.com>
-Date: Sun, 06 Dec 2026 19:49:14 +0100
-Subject: [PATCH] drm/msm/a6xx: Fix unused upper rail bits in GMU
- dep_arc_votes
+Date: Sun, 06 Dec 2026 19:52:50 +0100
+Subject: [PATCH] ASoC: qcom: audioreach: Fix payload_size in
+ audioreach_shmem_set_media_format()
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261206-a6xx-gmu-dep-arc-votes-v1-1-6613b5f90478@gmail.com>
-X-B4-Tracking: v=1; b=H4sIACmuFWsC/yXMQQ6CMBBG4auQWTtJqaYLr2JcDO0PjolAOkCaE
- O5uxeW3eG8nQ1YY3ZudMjY1ncaK9tJQfMk4gDVVk3c+tN4FllAKD5+VE2aWHHmbFhjLzV0TQhK
- 4jmo8Z/RazvHj+bet3Rtx+d3oOL4FP6KtegAAAA==
-X-Change-ID: 20261206-a6xx-gmu-dep-arc-votes-a403de6dae0b
-To: Rob Clark <robin.clark@oss.qualcomm.com>, Sean Paul <sean@poorly.run>, 
- Konrad Dybcio <konradybcio@kernel.org>, 
- Akhil P Oommen <akhilpo@oss.qualcomm.com>, 
- Dmitry Baryshkov <lumag@kernel.org>, 
- Abhinav Kumar <abhinav.kumar@linux.dev>, 
- Jessica Zhang <jesszhan0024@gmail.com>, 
- Marijn Suijten <marijn.suijten@somainline.org>, 
- David Airlie <airlied@gmail.com>, Simona Vetter <simona@ffwll.ch>
-Cc: linux-arm-msm@vger.kernel.org, dri-devel@lists.freedesktop.org, 
- freedreno@lists.freedesktop.org, 
+Message-Id: <20261206-audioreach-shmem-payload-size-v1-1-9a61f46e9bb2@gmail.com>
+X-B4-Tracking: v=1; b=H4sIAAGvFWsC/yXMwQ6CMAwA0F8hPduELWaiv2I81K2wEmFkFaMS/
+ t0Jx3d5CyhnYYVLtUDml6ikscAcKvCRxo5RQjHY2jpja4c0B0mZyUfUOPCAE30eiQKqfBk5mOb
+ YGHc6UwvlmDK38t7+6223zvee/fOfwrr+AKWRcwGBAAAA
+X-Change-ID: 20261206-audioreach-shmem-payload-size-ed18481679af
+To: Srinivas Kandagatla <srini@kernel.org>, 
+ Liam Girdwood <lgirdwood@gmail.com>, Mark Brown <broonie@kernel.org>, 
+ Jaroslav Kysela <perex@perex.cz>, Takashi Iwai <tiwai@suse.com>
+Cc: linux-sound@vger.kernel.org, linux-arm-msm@vger.kernel.org, 
  Lorenzo Golluscio <gollusciolorenzo@gmail.com>
 X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1796582973; l=1717;
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1796583171; l=2095;
  i=gollusciolorenzo@gmail.com; s=default; h=from:subject:message-id;
- bh=9ijhvkaaMJRYWPZFMMdZehB9Ts6GxFobezzbB9W0Yto=;
- b=ZgCE4LBc8xizg+3c02XMUWn6vkicJXB3h16gmKPNDrLIX/hIYai2gq0Cn8YgFtbCACojnrDiI
- ZSmYc1aYM6/C7KgV8EK/IlOFDSHjusxYmGB39BgxnbC8ylexJGEn9Hr
+ bh=/8Wg//pqlEOHh47au4BhEwHoxxSnMWZCmcbdRdyvqPg=;
+ b=pUXbLNxOB7cP9aX+cTIf3+Je0E5RX7/m1gXOWad88h4v4EuKxxukLpR04GZ+wt8/yYN0JUTbw
+ xTljFBVhai4Cwggt0FVWDxdgMTJmaA82pUXX/Bsoo6/BkNlrTrxi2wj
 X-Developer-Key: i=gollusciolorenzo@gmail.com; a=ed25519;
  pk=vjvEHm9EM/iCs/65F4jmg3XrFaZZvYGvZQRkjy5izFE=
 X-Endpoint-Received: by B4 Relay for gollusciolorenzo@gmail.com/default with auth_id=1767
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-In a6xx_gmu_rpmh_dep_votes_init(), unused upper rail fields above the MX
-index are populated with (0x3fff << 14), which sets bits [27:14] and leaves
-bits [31:28] zero (0x0fffc000 instead of 0xffffc000). The top 6-bit rail
-slot in bits [31:26] therefore encodes 0x03 instead of the unused sentinel
-0x3f.
+In audioreach_shmem_set_media_format(), payload_size includes
+APM_MODULE_PARAM_DATA_SIZE and 8-byte alignment padding from
+APM_SHMEM_FMT_CFG_PSIZE(num_channels). While param_data->param_size
+subtracts APM_MODULE_PARAM_DATA_SIZE, header->payload_size sets
+payload_size - sizeof(*header), leaving APM_MODULE_PARAM_DATA_SIZE and
+alignment padding in the inner media format length so it exceeds
+param_data->param_size.
 
-Use GENMASK(31, 14) so all unused dependency rail slots above the MX index
-encode 0x3f. Targets with a BX rail continue to overwrite bits [25:20] via
-FIELD_MODIFY(GMU_BX_MASK, ...).
+Compute header->payload_size with struct_size(cfg, channel_mapping,
+num_channels) so it matches the exact PCM media format payload size.
 
-Fixes: 06cfbca0e1c6 ("drm/msm/a6xx: Share dependency vote table with GMU")
+Fixes: 25ab80db6b13 ("ASoC: qdsp6: audioreach: add module configuration command helpers")
 Signed-off-by: Lorenzo Golluscio <gollusciolorenzo@gmail.com>
 ---
-Verified on Qualcomm SM8750 (OnePlus Pad 3, Adreno 830v1 / GMU v5.1.25)
-against stock SM8750 KGSL vote encoding; HFI perf-table ACK err=0.
+Verified on Qualcomm SM8750 (OnePlus Pad 3) against C.28 ADSP AudioReach
+PCM playback.
 
 Tooling note: patch formatting, upstream linux-next verification, and
 changelog drafting were assisted by Antigravity (Gemini 4 Neon).
 ---
- drivers/gpu/drm/msm/adreno/a6xx_gmu.c | 2 +-
- 1 file changed, 1 insertion(+), 1 deletion(-)
+ sound/soc/qcom/qdsp6/audioreach.c | 8 ++++----
+ 1 file changed, 4 insertions(+), 4 deletions(-)
 
-diff --git a/drivers/gpu/drm/msm/adreno/a6xx_gmu.c b/drivers/gpu/drm/msm/adreno/a6xx_gmu.c
-index b595da86f..d49cf9fd7 100644
---- a/drivers/gpu/drm/msm/adreno/a6xx_gmu.c
-+++ b/drivers/gpu/drm/msm/adreno/a6xx_gmu.c
-@@ -1868,7 +1868,7 @@ static int a6xx_gmu_rpmh_dep_votes_init(struct device *dev, u32 *votes,
- 			return index;
+diff --git a/sound/soc/qcom/qdsp6/audioreach.c b/sound/soc/qcom/qdsp6/audioreach.c
+index 5b5289bf6..d439e2ba3 100644
+--- a/sound/soc/qcom/qdsp6/audioreach.c
++++ b/sound/soc/qcom/qdsp6/audioreach.c
+@@ -1278,12 +1278,12 @@ static int audioreach_shmem_set_media_format(struct q6apm_graph *graph,
  
- 		/* Construct the vote */
--		votes[i] = (0x3fff << 14) | (index << 8) | (0xff);
-+		votes[i] = GENMASK(31, 14) | (index << 8) | 0xff;
- 
- 		if (!gbx)
- 			continue;
+ 	header = p;
+ 	if (mcfg->fmt == SND_AUDIOCODEC_PCM) {
+-		header->data_format = DATA_FORMAT_FIXED_POINT;
+-		header->fmt_id =  MEDIA_FMT_ID_PCM;
+-		header->payload_size = payload_size - sizeof(*header);
+-
+ 		p = p + sizeof(*header);
+ 		cfg = p;
++
++		header->data_format = DATA_FORMAT_FIXED_POINT;
++		header->fmt_id = MEDIA_FMT_ID_PCM;
++		header->payload_size = struct_size(cfg, channel_mapping, num_channels);
+ 		cfg->sample_rate = mcfg->sample_rate;
+ 		cfg->bit_width = mcfg->bit_width;
+ 		cfg->alignment = PCM_LSB_ALIGNED;
 
 ---
 base-commit: 29beb21c21ada7207692b2d69fc58dcd15dab6e9
-change-id: 20261206-a6xx-gmu-dep-arc-votes-a403de6dae0b
+change-id: 20261206-audioreach-shmem-payload-size-ed18481679af
 
 Best regards,
 --  
