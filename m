@@ -1,16 +1,13 @@
 From: Jakub Ludera <jakub_ludera@tuta.io>
-Subject: [PATCH v2 0/3] drm/nouveau: expose accurate read-only PWM
- telemetry on Pascal
-Date: Sun, 06 Dec 2026 04:30:01 +0100
-Message-Id: <20261206-fix-gp100-hwmon-pwm-v2-0-701cd99b3585@tuta.io>
+Date: Sun, 06 Dec 2026 04:30:02 +0100
+Subject: [PATCH v2 1/3] drm/nouveau/therm: guard fanboost against PMU
+ control and split gv100_therm
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-X-B4-Tracking: v=1; b=H4sIAAAAAAAC/32NQQ6CMBBFr0Jm7Zh2DEVdeQ/DopQCYwIlbQEN4
- e4W3Lt8yfvvrxCsZxvgnq3g7cyB3ZCAThmYTg+tRa4TAwlSkoTCht/YjlII7JbeDTguPZK21dU
- YTVIrSMvR26Qd1Wf54zBVL2vintqNjkN0/nPcznL3/j/MEgUqakRR53lxodsjTlGf2UG5bdsXn
- iWCQcYAAAA=
-X-Change-ID: 20261206-fix-gp100-hwmon-pwm-2aeb8cca21a6
+Message-Id: <20261206-fix-gp100-hwmon-pwm-v2-1-701cd99b3585@tuta.io>
+References: <20261206-fix-gp100-hwmon-pwm-v2-0-701cd99b3585@tuta.io>
+In-Reply-To: <20261206-fix-gp100-hwmon-pwm-v2-0-701cd99b3585@tuta.io>
 To: Lyude Paul <lyude@redhat.com>, Danilo Krummrich <dakr@kernel.org>, 
  Maarten Lankhorst <maarten.lankhorst@linux.intel.com>, 
  Maxime Ripard <mripard@kernel.org>, Thomas Zimmermann <tzimmermann@suse.de>, 
@@ -18,83 +15,153 @@ To: Lyude Paul <lyude@redhat.com>, Danilo Krummrich <dakr@kernel.org>,
 Cc: dri-devel@lists.freedesktop.org, nouveau@lists.freedesktop.org, 
  linux-kernel@vger.kernel.org, Jakub Ludera <jakub_ludera@tuta.io>
 X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1796527802; l=3412;
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1796527802; l=6249;
  i=jakub_ludera@tuta.io; s=20261205; h=from:subject:message-id;
- bh=Kf4QtaE5Fp3zr2Wnp73FBUz3Zz2ToHSP9la6W8T6S94=;
- b=IyhFeNIU1TMtLE6i32ej7M0h7rIGlvo9k6o4H4wjpkvJQr5kE/z7hn/1uw4VauhkLNmg2rkZt
- Wr8e1H2WiBHAJI+48kC2o5QaLNRMAwffLM4mdQRMaeZf0Qb53ugkPn1
+ bh=OFh03Gt4kav4ekkvXBtzDTgaZ78XHu/en3qiim+QzI0=;
+ b=eb8+H+h38MVC5JBoUWKZXHVJrxwTiTYVMAUUQNRWvdLdv7DSkYqy/bH7H0g0EyVTyPaSVu4Ze
+ bpThg3X3BZuANKNJT+Rp+h50gouxJHGOSJx1waTRGRJpjsJRMcPG4oj
 X-Developer-Key: i=jakub_ludera@tuta.io; a=ed25519;
  pk=PUqucmFLe292OYjR65M4jI5TnRJKljObf0+4MHb+N7c=
 X-Endpoint-Received: by B4 Relay for jakub_ludera@tuta.io/20261205 with auth_id=1760
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-On Pascal GPUs (such as GP106), gp100_therm currently lacks PWM callbacks,
-causing nouveau's hwmon interface to fall back to a dummy fan
-implementation that reports a hardcoded 100% duty cycle (pwm1 = 255)
-while still exposing writable pwm1 and pwm1_enable attributes that fail
-with -EINVAL when written because fan management is owned by the PMU.
+When fan management is controlled by VBIOS/PREOS PMU firmware,
+NVKM_THERM_THRS_FANBOOST should not invoke nvkm_therm_fan_set(), which
+would issue unsynchronized PWM MMIO writes and potentially zero the
+fan duty cycle when VBIOS fan tables are unparsed. Skip fanboost
+fan updates when nvkm_pmu_fan_controlled() is true.
 
-This series guards thermal fanboost and separates Volta/Turing therm
-ops from Pascal, wires up the GM107-compatible PWM callbacks in
-gp100_therm so hwmon reports actual hardware fan PWM telemetry on
-Pascal, and updates nouveau_hwmon to hide pwm1_enable and expose pwm1
-as read-only (0444) when the PMU controls the fan.
-
-Tested on an NVIDIA GeForce GTX 1060 6GB (GP106):
-- /sys/class/hwmon/hwmonX/pwm1 now reflects live fan PWM duty cycle
-  and has permissions 0444 (-r--r--r--).
-- /sys/class/hwmon/hwmonX/pwm1_enable is hidden on PMU-controlled GPUs.
+Also split out gv100_therm_new() for Volta (GV100) and Turing
+(TU102-TU117) so subsequent Pascal PWM register wiring in gp100_therm
+does not apply 0x10eb10-0x10eb24 offsets to Volta+ chipsets where the
+PGC6_SCI block moved to 0x118f00.
 
 Signed-off-by: Jakub Ludera <jakub_ludera@tuta.io>
 ---
-Changes in v2:
-- Add a prerequisite patch guarding NVKM_THERM_THRS_FANBOOST when
-  nvkm_pmu_fan_controlled() is true, and defining gv100_therm_new()
-  inside gp100.c (as GV100 has no separate implementation file) for
-  Volta (GV100) and Turing (TU102-TU117) so Pascal PWM register offsets
-  (0x10eb10-0x10eb24) are not applied to Volta+ hardware.
-- Drop gt215_therm_fan_sense from gp100_therm since GP10x uses the PMGR
-  tachometer interface rather than NV_PDISP_SOR_PWM/0x10eb20, and fix
-  the commit message description of nvkm_fantog_create().
-- Fall back to NVKM_THERM_CTRL_NONE (0) in nvkm_therm_oneinit() when
-  NVKM_THERM_CTRL_AUTO fails, and check nvkm_pmu_fan_controlled() in
-  nouveau_pwm_is_visible() instead of mode < 0 so manual fan control
-  remains available on legacy GPUs without an internal thermal sensor.
-- Thanks to Sashiko AI review for catching these issues in v1.
-
-- Link to v1: https://patch.msgid.link/20261206-fix-gp100-hwmon-pwm-v1-0-62f07d557329@tuta.io
-
-To: Lyude Paul <lyude@redhat.com>
-To: Danilo Krummrich <dakr@kernel.org>
-To: Maarten Lankhorst <maarten.lankhorst@linux.intel.com>
-To: Maxime Ripard <mripard@kernel.org>
-To: Thomas Zimmermann <tzimmermann@suse.de>
-To: David Airlie <airlied@gmail.com>
-To: Simona Vetter <simona@ffwll.ch>
-Cc: dri-devel@lists.freedesktop.org
-Cc: nouveau@lists.freedesktop.org
-Cc: linux-kernel@vger.kernel.org
-
----
-Jakub Ludera (3):
-      drm/nouveau/therm: guard fanboost against PMU control and split gv100_therm
-      drm/nouveau/therm/gp100: wire up fan PWM callbacks on Pascal
-      drm/nouveau/hwmon: hide pwm1_enable and make pwm1 read-only when PMU controls fan
-
  drivers/gpu/drm/nouveau/include/nvkm/subdev/therm.h |  1 +
- drivers/gpu/drm/nouveau/nouveau_hwmon.c             |  7 ++++++-
  drivers/gpu/drm/nouveau/nvkm/engine/device/base.c   | 12 ++++++------
- drivers/gpu/drm/nouveau/nvkm/subdev/therm/base.c    |  3 ++-
- drivers/gpu/drm/nouveau/nvkm/subdev/therm/gm107.c   |  8 ++++----
- drivers/gpu/drm/nouveau/nvkm/subdev/therm/gp100.c   | 20 ++++++++++++++++++++
- drivers/gpu/drm/nouveau/nvkm/subdev/therm/priv.h    |  5 +++++
+ drivers/gpu/drm/nouveau/nvkm/subdev/therm/gp100.c   | 16 ++++++++++++++++
  drivers/gpu/drm/nouveau/nvkm/subdev/therm/temp.c    |  4 +++-
- 8 files changed, 47 insertions(+), 13 deletions(-)
----
-base-commit: b5a1ab58fb6535064d79c26f3d53936e88769339
-change-id: 20261206-fix-gp100-hwmon-pwm-2aeb8cca21a6
+ 4 files changed, 26 insertions(+), 7 deletions(-)
 
-Best regards,
---  
-Jakub Ludera <jakub_ludera@tuta.io>
+diff --git a/drivers/gpu/drm/nouveau/include/nvkm/subdev/therm.h b/drivers/gpu/drm/nouveau/include/nvkm/subdev/therm.h
+index bd04f49272a6..eb416f36f60a 100644
+--- a/drivers/gpu/drm/nouveau/include/nvkm/subdev/therm.h
++++ b/drivers/gpu/drm/nouveau/include/nvkm/subdev/therm.h
+@@ -116,4 +116,5 @@ int gk104_therm_new(struct nvkm_device *, enum nvkm_subdev_type, int inst, struc
+ int gm107_therm_new(struct nvkm_device *, enum nvkm_subdev_type, int inst, struct nvkm_therm **);
+ int gm200_therm_new(struct nvkm_device *, enum nvkm_subdev_type, int inst, struct nvkm_therm **);
+ int gp100_therm_new(struct nvkm_device *, enum nvkm_subdev_type, int inst, struct nvkm_therm **);
++int gv100_therm_new(struct nvkm_device *, enum nvkm_subdev_type, int inst, struct nvkm_therm **);
+ #endif
+diff --git a/drivers/gpu/drm/nouveau/nvkm/engine/device/base.c b/drivers/gpu/drm/nouveau/nvkm/engine/device/base.c
+index a2ed8c4fe52a..bf8efb15f324 100644
+--- a/drivers/gpu/drm/nouveau/nvkm/engine/device/base.c
++++ b/drivers/gpu/drm/nouveau/nvkm/engine/device/base.c
+@@ -2320,7 +2320,7 @@ nv140_chipset = {
+ 	.pci      = { 0x00000001, gp100_pci_new },
+ 	.pmu      = { 0x00000001, gp102_pmu_new },
+ 	.privring = { 0x00000001, gm200_privring_new },
+-	.therm    = { 0x00000001, gp100_therm_new },
++	.therm    = { 0x00000001, gv100_therm_new },
+ 	.timer    = { 0x00000001, gk20a_timer_new },
+ 	.top      = { 0x00000001, gk104_top_new },
+ 	.vfn      = { 0x00000001, gv100_vfn_new },
+@@ -2355,7 +2355,7 @@ nv162_chipset = {
+ 	.pci      = { 0x00000001, gp100_pci_new },
+ 	.pmu      = { 0x00000001, gp102_pmu_new },
+ 	.privring = { 0x00000001, gm200_privring_new },
+-	.therm    = { 0x00000001, gp100_therm_new },
++	.therm    = { 0x00000001, gv100_therm_new },
+ 	.timer    = { 0x00000001, gk20a_timer_new },
+ 	.top      = { 0x00000001, gk104_top_new },
+ 	.vfn      = { 0x00000001, tu102_vfn_new },
+@@ -2390,7 +2390,7 @@ nv164_chipset = {
+ 	.pci      = { 0x00000001, gp100_pci_new },
+ 	.pmu      = { 0x00000001, gp102_pmu_new },
+ 	.privring = { 0x00000001, gm200_privring_new },
+-	.therm    = { 0x00000001, gp100_therm_new },
++	.therm    = { 0x00000001, gv100_therm_new },
+ 	.timer    = { 0x00000001, gk20a_timer_new },
+ 	.top      = { 0x00000001, gk104_top_new },
+ 	.vfn      = { 0x00000001, tu102_vfn_new },
+@@ -2425,7 +2425,7 @@ nv166_chipset = {
+ 	.pci      = { 0x00000001, gp100_pci_new },
+ 	.pmu      = { 0x00000001, gp102_pmu_new },
+ 	.privring = { 0x00000001, gm200_privring_new },
+-	.therm    = { 0x00000001, gp100_therm_new },
++	.therm    = { 0x00000001, gv100_therm_new },
+ 	.timer    = { 0x00000001, gk20a_timer_new },
+ 	.top      = { 0x00000001, gk104_top_new },
+ 	.vfn      = { 0x00000001, tu102_vfn_new },
+@@ -2460,7 +2460,7 @@ nv167_chipset = {
+ 	.pci      = { 0x00000001, gp100_pci_new },
+ 	.pmu      = { 0x00000001, gp102_pmu_new },
+ 	.privring = { 0x00000001, gm200_privring_new },
+-	.therm    = { 0x00000001, gp100_therm_new },
++	.therm    = { 0x00000001, gv100_therm_new },
+ 	.timer    = { 0x00000001, gk20a_timer_new },
+ 	.top      = { 0x00000001, gk104_top_new },
+ 	.vfn      = { 0x00000001, tu102_vfn_new },
+@@ -2495,7 +2495,7 @@ nv168_chipset = {
+ 	.pci      = { 0x00000001, gp100_pci_new },
+ 	.pmu      = { 0x00000001, gp102_pmu_new },
+ 	.privring = { 0x00000001, gm200_privring_new },
+-	.therm    = { 0x00000001, gp100_therm_new },
++	.therm    = { 0x00000001, gv100_therm_new },
+ 	.timer    = { 0x00000001, gk20a_timer_new },
+ 	.top      = { 0x00000001, gk104_top_new },
+ 	.vfn      = { 0x00000001, tu102_vfn_new },
+diff --git a/drivers/gpu/drm/nouveau/nvkm/subdev/therm/gp100.c b/drivers/gpu/drm/nouveau/nvkm/subdev/therm/gp100.c
+index 5392833d3614..25de5889119e 100644
+--- a/drivers/gpu/drm/nouveau/nvkm/subdev/therm/gp100.c
++++ b/drivers/gpu/drm/nouveau/nvkm/subdev/therm/gp100.c
+@@ -50,6 +50,22 @@ gp100_therm = {
+ 	.program_alarms = nvkm_therm_program_alarms_polling,
+ };
+ 
++static const struct nvkm_therm_func
++gv100_therm = {
++	.temp_get = gp100_temp_get,
++	.program_alarms = nvkm_therm_program_alarms_polling,
++};
++
++int
++gv100_therm_new(struct nvkm_device *device, enum nvkm_subdev_type type, int inst,
++		struct nvkm_therm **ptherm)
++{
++	if (nvkm_gsp_rm(device->gsp))
++		return -ENODEV;
++
++	return nvkm_therm_new_(&gv100_therm, device, type, inst, ptherm);
++}
++
+ int
+ gp100_therm_new(struct nvkm_device *device, enum nvkm_subdev_type type, int inst,
+ 		struct nvkm_therm **ptherm)
+diff --git a/drivers/gpu/drm/nouveau/nvkm/subdev/therm/temp.c b/drivers/gpu/drm/nouveau/nvkm/subdev/therm/temp.c
+index b828dec2e3e7..f1017f8b966e 100644
+--- a/drivers/gpu/drm/nouveau/nvkm/subdev/therm/temp.c
++++ b/drivers/gpu/drm/nouveau/nvkm/subdev/therm/temp.c
+@@ -23,6 +23,8 @@
+  */
+ #include "priv.h"
+ 
++#include <subdev/pmu.h>
++
+ static void
+ nvkm_therm_temp_set_defaults(struct nvkm_therm *therm)
+ {
+@@ -102,7 +104,7 @@ nvkm_therm_sensor_event(struct nvkm_therm *therm, enum nvkm_therm_thrs thrs,
+ 	active = (dir == NVKM_THERM_THRS_RISING);
+ 	switch (thrs) {
+ 	case NVKM_THERM_THRS_FANBOOST:
+-		if (active) {
++		if (active && !nvkm_pmu_fan_controlled(subdev->device)) {
+ 			nvkm_therm_fan_set(therm, true, 100);
+ 			nvkm_therm_fan_mode(therm, NVKM_THERM_CTRL_AUTO);
+ 		}
+
+-- 
+2.56.1
 
