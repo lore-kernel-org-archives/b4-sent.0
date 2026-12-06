@@ -6,21 +6,21 @@ To: David Heidelberg <david@ixit.cz>,
 Cc: Krzysztof Kozlowski <krzk@kernel.org>, oe-linux-nfc@lists.linux.dev, 
  netdev@vger.kernel.org, linux-kernel@vger.kernel.org, 
  stable@vger.kernel.org
-Subject: [PATCH net v3 2/3] nfc: nfcsim: stop link and works before
- unregistering digital device
+Subject: [PATCH net v3 3/3] nfc: digital: stop works and drain commands
+ before nfc_remove_device()
 Date: Sun, 06 Dec 2026 10:52:15 -0000
-Message-ID: <20261206105215.479-3-luob87709@gmail.com>
+Message-ID: <20261206105215.479-4-luob87709@gmail.com>
 In-Reply-To: <20261206105215.479-1-luob87709@gmail.com>
 References: <20261206105215.479-1-luob87709@gmail.com>
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: quoted-printable
 MIME-Version: 1.0
 X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1796554335; l=4721;
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1796554335; l=3833;
  i=luob87709@gmail.com; h=from:subject:message-id;
- bh=rJ5J83wlp5Z79rNygt+oKO2gTygktHYY97CGg/afyDo=;
- b=PsxodhUq+tqxUMKiCqgvRAKVn9MG86eR9iukbeCxZPw6jb1A7FG7QtPaEc2c7I4gChLzDyG1f
- VzKOBsR69XvAH9I8TwrpW0ceHH3PYfeIjI3jw5hpI5etYfTn3t2Tzwp
+ bh=PcSlztWI+vXhgX6qgwqf4NO1OichIhBMZWvH7E51f5o=;
+ b=wO9ZRKZ8R4m2aUwdnvC+UfvMzyQ9YA0Hni3cFJNafla6ZO5TZe1R78Mo1Fu6z/CnWaUbWLd2L
+ sbtzKFCvf5iAES4k9l1AsaeqGjsZYUvu8iSos3/DPTEjQAjPityNJ60
 X-Developer-Key: i=luob87709@gmail.com; a=ed25519;
  pk=qac/JyfPpjPD91IsbcZY5AvHG2LdM5meIPeVzh4kuN0=
 X-Endpoint-Received: by B4 Relay for luob87709@gmail.com/default with auth_id=1739
@@ -28,130 +28,99 @@ List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
 From: Bin Luo <luob87709@gmail.com>
 
-Commit 5e7b30d24a5b ("nfc: nfcsim: fix use after free during module
-unload") partially addressed a use-after-free in
-digital_send_cmd_complete() by returning early in nfcsim_recv_wq() when
-!dev->up, but it did not close the race completely: nfcsim_device_free()
-still calls nfc_digital_unregister_device() before shutting down link_in
-and stopping recv_work.
+nfc_digital_unregister_device() currently calls nfc_unregister_device()
+before cancelling poll_work, cmd_work, and cmd_complete_work and before
+draining ddev->cmd_queue.
 
-While nfc_digital_unregister_device() drains and frees every pending
-struct digital_cmd from ddev->cmd_queue, nfcsim_recv_wq() can still
-wake up on an incoming frame from the peer device (or timeout) and
-invoke dev->cb() -> digital_send_cmd_complete() on the freed struct
-digital_cmd:
+nfc_unregister_device() calls nfc_llcp_unregister_device(), which
+tears down and releases struct nfc_llcp_local (dropping its reference
+and scheduling local_release_work() to kfree(local)).  Afterwards, a
+still-running cmd_complete_work delivering a valid response invokes
+cmd->cmd_cb(ddev, cmd->cb_context, cmd->resp) -> nfc_llcp_recv(local,
+skb, 0) -> __nfc_llcp_recv(local, skb), dereferencing a struct
+nfc_llcp_local pointer that has already been unregistered and may
+already be freed.  In addition, digital_wq_cmd_complete() can
+re-schedule cmd_work after cancel_work_sync(&ddev->cmd_work) returns.
 
-  BUG: KASAN: slab-use-after-free in digital_send_cmd_complete+0x76/0xa0
-  Write of size 8 at addr ffff888007d9bb20 by task kworker/3:4/66
-  Workqueue: events nfcsim_recv_wq [nfcsim]
-  Call Trace:
-   digital_send_cmd_complete+0x76/0xa0
-   nfcsim_recv_wq+0x30a/0x6c0 [nfcsim]
-  Freed by task 64:
-   kfree+0x308/0x530
-   nfc_digital_unregister_device+0x1e9/0x2e0
-   nfcsim_device_free+0x2d/0x1c0 [nfcsim]
+Mirror nci_unregister_device(): call nfc_unregister_rfkill() first to
+set dev->shutting_down and prevent new core operations, permanently
+stop poll_work, cmd_work, and cmd_complete_work with
+disable_delayed_work_sync()/disable_work_sync(), defensively drain
+cmd_queue while LLCP is still registered, and finally call
+nfc_remove_device().
 
-Shut down dev->link_in and permanently stop send_work and recv_work
-with disable_delayed_work_sync() and disable_work_sync() before calling
-nfc_digital_unregister_device().  Keep dev->up = false after
-nfc_digital_unregister_device() so any digital_wq_cmd() invocation that
-races before unregister stops cmd_work still receives rc == 0 and stays
-on ddev->cmd_queue to be properly completed with -ENODEV by the drain
-loop (avoiding digital_data_exch and upper-layer callback leaks).
+While draining cmd_queue, also free cmd->req when !cmd->pending (the
+command was never handed to the driver, e.g. chained from a final
+cmd_complete_work after cmd_work was disabled) and free cmd->resp when
+!IS_ERR_OR_NULL(cmd->resp) (a valid response was queued but
+cmd_complete_work was cancelled and replaced with ERR_PTR(-ENODEV)),
+avoiding sk_buff leaks on teardown.
 
-Also update nfcsim_link_recv_skb() to wake on READ_ONCE(link->shutdown)
-and check link->shutdown before validating skb, so a late recv_work
-instance cannot sleep for the full receive timeout (up to 5049 ms)
-during module unload.
+Regression-tested in QEMU KVM (KASAN, LOCKDEP, DEBUG_OBJECTS) across
+200 nfcsim load/unload cycles and against
+tools/testing/selftests/nci/nci_dev (8/8 passed).
 
-Triggered in QEMU KVM without kernel delay injection while unloading
-nfcsim during active LLCP traffic, and verified fixed across 200 nfcsim
-load/unload cycles with KASAN, LOCKDEP, and DEBUG_OBJECTS enabled
-(zero warnings, zero stalls).
-
-Fixes: 5e7b30d24a5b ("nfc: nfcsim: fix use after free during module unload")
-Fixes: 204bddcb508f ("NFC: nfcsim: Make use of the Digital layer")
+Fixes: 59ee2361c924 ("NFC Digital: Implement driver commands mechanism")
+Fixes: 82e57952869f ("NFC: digital: Call pending command callbacks at device unregister")
 Cc: stable@vger.kernel.org
 Signed-off-by: Bin Luo <luob87709@gmail.com>
 ---
 Changes in v3:
-- Keep dev->up = false after nfc_digital_unregister_device() so
-  in-flight digital_wq_cmd() requests are not silently dropped without
-  invoking cmd_cb().
-- Make nfcsim_link_recv_skb() wake on READ_ONCE(link->shutdown) (set
-  via WRITE_ONCE() in nfcsim_link_shutdown()) and return -ENODEV
-  immediately so disable_work_sync(&dev->recv_work) cannot stall for a
-  full receive timeout.
+- In the cmd_queue drain loop, free cmd->req when !cmd->pending and
+  free cmd->resp when !IS_ERR_OR_NULL(cmd->resp) to avoid skb leaks.
+- Clarify the commit message to distinguish the live cmd_complete_work
+  UAF path from defensive drain reordering.
+- Fix first Fixes tag to 59ee2361c924 ("NFC Digital: Implement driver
+  commands mechanism").
 - Normalize From:/Signed-off-by: author metadata.
 
 Changes in v2:
 - Resend cleanly via b4 web relay and include all three NFC teardown
   fixes as a threaded series.
 
- drivers/nfc/nfcsim.c | 23 ++++++++++++-----------
- 1 file changed, 12 insertions(+), 11 deletions(-)
+ net/nfc/digital_core.c | 15 +++++++++++----
+ 1 file changed, 11 insertions(+), 4 deletions(-)
 
-diff --git a/drivers/nfc/nfcsim.c b/drivers/nfc/nfcsim.c
-index f8e5c4d..a4e653a 100644
---- a/drivers/nfc/nfcsim.c
-+++ b/drivers/nfc/nfcsim.c
-@@ -116,7 +116,7 @@ static void nfcsim_link_shutdown(struct nfcsim_link *link)
+diff --git a/net/nfc/digital_core.c b/net/nfc/digital_core.c
+index 1823622..77e2fec 100644
+--- a/net/nfc/digital_core.c
++++ b/net/nfc/digital_core.c
+@@ -836,15 +836,15 @@ void nfc_digital_unregister_device(struct nfc_digital_dev *ddev)
  {
- 	mutex_lock(&link->lock);
+ 	struct digital_cmd *cmd, *n;
  
--	link->shutdown = 1;
-+	WRITE_ONCE(link->shutdown, 1);
- 	link->mode = NFCSIM_MODE_NONE;
+-	nfc_unregister_device(ddev->nfc_dev);
++	nfc_unregister_rfkill(ddev->nfc_dev);
  
- 	mutex_unlock(&link->lock);
-@@ -131,7 +131,8 @@ static struct sk_buff *nfcsim_link_recv_skb(struct nfcsim_link *link,
- 	struct sk_buff *skb;
+ 	mutex_lock(&ddev->poll_lock);
+ 	ddev->poll_tech_count = 0;
+ 	mutex_unlock(&ddev->poll_lock);
  
- 	rc = wait_event_interruptible_timeout(link->recv_wait,
--					      link->cond,
-+					      link->cond ||
-+					      READ_ONCE(link->shutdown),
- 					      msecs_to_jiffies(timeout));
+-	cancel_delayed_work_sync(&ddev->poll_work);
+-	cancel_work_sync(&ddev->cmd_work);
+-	cancel_work_sync(&ddev->cmd_complete_work);
++	disable_delayed_work_sync(&ddev->poll_work);
++	disable_work_sync(&ddev->cmd_work);
++	disable_work_sync(&ddev->cmd_complete_work);
  
- 	mutex_lock(&link->lock);
-@@ -144,13 +145,13 @@ static struct sk_buff *nfcsim_link_recv_skb(struct nfcsim_link *link,
- 		goto done;
+ 	list_for_each_entry_safe(cmd, n, &ddev->cmd_queue, queue) {
+ 		list_del(&cmd->queue);
+@@ -856,9 +856,16 @@ void nfc_digital_unregister_device(struct nfc_digital_dev *ddev)
+ 		if (cmd->cmd_cb)
+ 			cmd->cmd_cb(ddev, cmd->cb_context, ERR_PTR(-ENODEV));
+ 
++		if (!cmd->pending)
++			kfree_skb(cmd->req);
++		if (!IS_ERR_OR_NULL(cmd->resp))
++			kfree_skb(cmd->resp);
++
+ 		kfree(cmd->mdaa_params);
+ 		kfree(cmd);
  	}
- 
--	if (!skb || link->rf_tech != rf_tech || link->mode == mode) {
--		rc = -EINVAL;
-+	if (link->shutdown) {
-+		rc = -ENODEV;
- 		goto done;
- 	}
- 
--	if (link->shutdown) {
--		rc = -ENODEV;
-+	if (!skb || link->rf_tech != rf_tech || link->mode == mode) {
-+		rc = -EINVAL;
- 		goto done;
- 	}
- 
-@@ -411,14 +412,14 @@ static struct nfcsim *nfcsim_device_new(struct nfcsim_link *link_in,
- 
- static void nfcsim_device_free(struct nfcsim *dev)
- {
--	nfc_digital_unregister_device(dev->nfc_digital_dev);
-+	nfcsim_link_shutdown(dev->link_in);
- 
--	dev->up = false;
-+	disable_delayed_work_sync(&dev->send_work);
-+	disable_work_sync(&dev->recv_work);
- 
--	nfcsim_link_shutdown(dev->link_in);
-+	nfc_digital_unregister_device(dev->nfc_digital_dev);
- 
--	cancel_delayed_work_sync(&dev->send_work);
--	cancel_work_sync(&dev->recv_work);
-+	dev->up = false;
- 
- 	nfc_digital_free_device(dev->nfc_digital_dev);
++
++	nfc_remove_device(ddev->nfc_dev);
+ }
+ EXPORT_SYMBOL(nfc_digital_unregister_device);
  
 -- 
 2.43.0
