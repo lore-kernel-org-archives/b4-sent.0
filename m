@@ -1,95 +1,120 @@
-From: Bin Luo <luob87709@gmail.com>
-To: David Heidelberg <david@ixit.cz>, 
- "David S. Miller" <davem@davemloft.net>, Eric Dumazet <edumazet@kernel.org>, 
- Jakub Kicinski <kuba@kernel.org>, Paolo Abeni <pabeni@redhat.com>, 
- Simon Horman <horms@kernel.org>
-Cc: oe-linux-nfc@lists.linux.dev, netdev@vger.kernel.org, 
- linux-kernel@vger.kernel.org, stable@vger.kernel.org
-Subject: [PATCH net] nfc: rawsock: serialize sock->state and dev read in
- rawsock_sendmsg()
-Date: Sun, 06 Dec 2026 11:08:59 -0000
-Message-ID: <20261206110859.377-1-luob87709@gmail.com>
-Content-Type: text/plain; charset="utf-8"
-Content-Transfer-Encoding: quoted-printable
+From: Dawid Czaja <czaja52@gmail.com>
+Date: Sun, 06 Dec 2026 12:16:11 +0100
+Subject: [PATCH net] net: phy: air_en8811h: keep CKO enabled on first PHY
+ attach
 MIME-Version: 1.0
+Content-Type: text/plain; charset="utf-8"
+Content-Transfer-Encoding: 7bit
+Message-Id: <20261206-en8811h-cko-v1-1-1b3c7d84c09b@gmail.com>
+X-B4-Tracking: v=1; b=H4sIAAAAAAAA/yWMwQqDMBAFf0Xe2YAb0Yq/UjzouqnbQiyJiiD+u
+ 7E9zsDMgShBJaLNDgTZNOrsE1Cegafev8TomBi2sDXZojbim4ZoMvyZDfPDVXakwZUlUvEN4nT
+ /3Z7wsqD7y7gOb+Hl/uA8L3ppi9J0AAAA
+X-Change-ID: 20261206-en8811h-cko-cc7f52d1bf33
+To: Andrew Lunn <andrew@lunn.ch>, Heiner Kallweit <hkallweit1@gmail.com>, 
+ Russell King <linux@armlinux.org.uk>, 
+ "David S. Miller" <davem@davemloft.net>, Eric Dumazet <edumazet@kernel.org>, 
+ Jakub Kicinski <kuba@kernel.org>, Paolo Abeni <pabeni@redhat.com>
+Cc: netdev@vger.kernel.org, Lucien Jheng <lucienzx159@gmail.com>, 
+ =?utf-8?q?Bj=C3=B8rn_Mork?= <bjorn@mork.no>, 
+ Dawid Czaja <czaja52@gmail.com>
 X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1796555339; l=2449;
- i=luob87709@gmail.com; h=from:subject:message-id;
- bh=Lbqqm8X+IeH/qSHkLFyirG4DGwqjETjjZwtF4GKrEmE=;
- b=IjSyhc83n6D4jdvheqJhS7yO98uHx2SdQRV6c3Mv0UF4QRHW456t/XMHmMDEcTHM+KO1M14si
- Nwxyz5NYn/nABIz+wbmkgjmjYYuNysMk7ogLZS9lNTgbZWOsfXokgLw
-X-Developer-Key: i=luob87709@gmail.com; a=ed25519;
- pk=qac/JyfPpjPD91IsbcZY5AvHG2LdM5meIPeVzh4kuN0=
-X-Endpoint-Received: by B4 Relay for luob87709@gmail.com/default with auth_id=1739
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1796555772; l=3484;
+ i=czaja52@gmail.com; s=20261206; h=from:subject:message-id;
+ bh=tc1CCnUYvVTq2C4vXoLR+UeuolLPMA4jlKfhSxS0kSA=;
+ b=2oGUearqal5uAfVbFjnR+n87xIkz+HtK+kLwl4jRFn//Z7+9pYPf49qs+TdWaVSjEPcrLJVu/
+ 2tdjZQRGZ5GDGBle8OUX9HHNQsZ17RbRbui9b7bFSJ/menJ6ZPnpPvf
+X-Developer-Key: i=czaja52@gmail.com; a=ed25519;
+ pk=qSPf+kCeNzGA4u2826SQnm52MisXwixIIYOVeW2J54w=
+X-Endpoint-Received: by B4 Relay for czaja52@gmail.com/20261206 with auth_id=1763
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-From: Bin Luo <luob87709@gmail.com>
+en8811h_resume() calls the global clk_restore_context() and
+en8811h_suspend() calls clk_save_context(). phy_attach_direct() resumes
+the PHY unconditionally, so on the first attach clk_restore_context()
+runs before any clk_save_context(). priv->cko_is_enabled is still 0 at
+that point and the restore_context op gates CKO. Since the restore
+walks every registered clock, attaching one PHY gates CKO on all
+EN8811H and AN8811HB in the system.
 
-rawsock_sendmsg() currently loads dev = nfc_rawsock(sk)->dev before
-checking sock->state != SS_CONNECTED, without holding lock_sock(sk) or
-using acquire/release ordering.
+On boards where CKO of one PHY clocks another chip, that clock
+disappears as soon as the first port is brought up. One example is
+the Zyxel EE3301-00, where the vendor firmware keeps CKO of the PHY at
+address 0xd enabled.
 
-Meanwhile, rawsock_connect() sets nfc_rawsock(sk)->dev and transitions
-sock->state to SS_CONNECTED under lock_sock(sk).  If an unprivileged
-SOCK_SEQPACKET socket invokes connect() and sendmsg() concurrently on
-two threads, rawsock_sendmsg() can read dev == NULL, then observe
-sock->state == SS_CONNECTED and pass NULL into nfc_alloc_send_skb(),
-dereferencing dev->tx_headroom and crashing the kernel.
+Initialise the saved state from the hardware before the clock is
+registered, so a restore without a prior save keeps CKO as it is.
 
-Discovered during Sashiko AI review of a related rawsock patch series
-and reproduced live in QEMU KVM on an unmodified kernel using
-/dev/virtual_nci without delay injection:
+The root cause analysis, the change and this changelog were prepared
+with the help of an AI assistant (Claude, Anthropic).
 
-  KASAN: null-ptr-deref in range [0x0000000000000590-0x0000000000000597]
-  RIP: 0010:nfc_alloc_send_skb+0x35/0x1b0
-  Call Trace:
-   rawsock_sendmsg+0x15b/0x4d0
-   __sys_sendto+0x36f/0x3c0
-
-Acquire lock_sock(sk) around the sock->state check and dev load in
-rawsock_sendmsg() (matching llcp_sock_sendmsg()), releasing the socket
-lock before calling nfc_alloc_send_skb().
-
-Verified fixed in QEMU KVM (KASAN, LOCKDEP, DEBUG_OBJECTS) across 400
-concurrent connect()/sendmsg() race iterations (0 Oops, 0 warnings) and
-tools/testing/selftests/nci/nci_dev (8/8 passed).
-
-Fixes: 23b7869c0fd0 ("NFC: add the NFC socket raw protocol")
-Cc: stable@vger.kernel.org
-Signed-off-by: Bin Luo <luob87709@gmail.com>
+Fixes: 6b9c9def95cb ("net: phy: air_en8811h: Introduce resume/suspend and clk_restore_context to ensure correct CKO settings after network interface reinitialization.")
+Fixes: 0a55766b7711 ("net: phy: air_en8811h: Add clk provider for an8811hb")
+Signed-off-by: Dawid Czaja <czaja52@gmail.com>
 ---
- net/nfc/rawsock.c | 9 +++++++--
- 1 file changed, 7 insertions(+), 2 deletions(-)
+I reviewed the AI-assisted analysis and change and ran the tests
+below on my unit.
 
-diff --git a/net/nfc/rawsock.c b/net/nfc/rawsock.c
-index f7d7a59..61c08c6 100644
---- a/net/nfc/rawsock.c
-+++ b/net/nfc/rawsock.c
-@@ -216,7 +216,7 @@ static void rawsock_tx_work(struct work_struct *work)
- static int rawsock_sendmsg(struct socket *sock, struct msghdr *msg, size_t len)
+Tested with this change backported to an OpenWrt 6.18 kernel on a Zyxel
+EE3301-00 (Airoha AN7581, two EN8811H): CKO of both PHYs stays enabled
+after the ports are attached and after two ifdown/ifup cycles of each
+port. On this tree the change is compile-tested (arm64, W=1). AN8811HB
+is compile-tested only.
+---
+ drivers/net/phy/air_en8811h.c | 14 ++++++++++++++
+ 1 file changed, 14 insertions(+)
+
+diff --git a/drivers/net/phy/air_en8811h.c b/drivers/net/phy/air_en8811h.c
+index 81aa9df08..02578f94d 100644
+--- a/drivers/net/phy/air_en8811h.c
++++ b/drivers/net/phy/air_en8811h.c
+@@ -951,6 +951,7 @@ static const struct clk_ops an8811hb_clk_ops = {
+ 
+ static int an8811hb_clk_provider_setup(struct device *dev, struct clk_hw *hw)
  {
- 	struct sock *sk = sock->sk;
--	struct nfc_dev *dev = nfc_rawsock(sk)->dev;
-+	struct nfc_dev *dev;
- 	struct sk_buff *skb;
- 	int rc;
++	struct en8811h_priv *priv = clk_hw_to_en8811h_priv(hw);
+ 	struct clk_init_data init = {};
+ 	int ret;
  
-@@ -225,8 +225,13 @@ static int rawsock_sendmsg(struct socket *sock, struct msghdr *msg, size_t len)
- 	if (msg->msg_namelen)
- 		return -EOPNOTSUPP;
+@@ -967,6 +968,12 @@ static int an8811hb_clk_provider_setup(struct device *dev, struct clk_hw *hw)
+ 	init.num_parents = 0;
+ 	hw->init = &init;
  
--	if (sock->state != SS_CONNECTED)
-+	lock_sock(sk);
-+	if (sock->state != SS_CONNECTED) {
-+		release_sock(sk);
- 		return -ENOTCONN;
-+	}
-+	dev = nfc_rawsock(sk)->dev;
-+	release_sock(sk);
++	/* Start from the hardware state: clk_restore_context() can run
++	 * on PHY attach before any clk_save_context(), and must not gate
++	 * CKO then.
++	 */
++	priv->cko_is_enabled = an8811hb_clk_is_enabled(hw);
++
+ 	ret = devm_clk_hw_register(dev, hw);
+ 	if (ret)
+ 		return ret;
+@@ -1050,6 +1057,7 @@ static const struct clk_ops en8811h_clk_ops = {
  
- 	skb = nfc_alloc_send_skb(dev, sk, msg->msg_flags, len, &rc);
- 	if (skb == NULL)
--- 
-2.43.0
+ static int en8811h_clk_provider_setup(struct device *dev, struct clk_hw *hw)
+ {
++	struct en8811h_priv *priv = clk_hw_to_en8811h_priv(hw);
+ 	struct clk_init_data init = {};
+ 	int ret;
+ 
+@@ -1066,6 +1074,12 @@ static int en8811h_clk_provider_setup(struct device *dev, struct clk_hw *hw)
+ 	init.num_parents = 0;
+ 	hw->init = &init;
+ 
++	/* Start from the hardware state: clk_restore_context() can run
++	 * on PHY attach before any clk_save_context(), and must not gate
++	 * CKO then.
++	 */
++	priv->cko_is_enabled = en8811h_clk_is_enabled(hw);
++
+ 	ret = devm_clk_hw_register(dev, hw);
+ 	if (ret)
+ 		return ret;
 
+---
+base-commit: 6902a2bb708c4075d3de6ec18ab6a5864c4c1aa2
+change-id: 20261206-en8811h-cko-cc7f52d1bf33
+
+Best regards,
+--  
+Dawid Czaja <czaja52@gmail.com>
 
