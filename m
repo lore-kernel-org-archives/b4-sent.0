@@ -1,98 +1,73 @@
-From: Alexandre Marquet <tb@a-marquet.fr>
-Date: Sun, 06 Dec 2026 00:44:28 +0100
-Subject: [PATCH v2 4/4] drm/panel-edp: Add SEC LTL101DL02-002 panel
+From: Weidong Wang <weidongw@illinois.edu>
+Date: Sat, 05 Dec 2026 18:20:30 -0600
+Subject: [PATCH] scsi: qla2xxx: Fix inverted nx_pcibase check in probe
+ error path
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261206-drm-misc-next-manta-auxbus-v2-4-390b739ce0db@a-marquet.fr>
-References: <20261206-drm-misc-next-manta-auxbus-v2-0-390b739ce0db@a-marquet.fr>
-In-Reply-To: <20261206-drm-misc-next-manta-auxbus-v2-0-390b739ce0db@a-marquet.fr>
-To: Andrzej Hajda <andrzej.hajda@intel.com>, 
- Neil Armstrong <neil.armstrong@linaro.org>, Robert Foss <rfoss@kernel.org>, 
- Laurent Pinchart <Laurent.pinchart@ideasonboard.com>, 
- Jonas Karlman <jonas@kwiboo.se>, Jernej Skrabec <jernej.skrabec@gmail.com>, 
- Luca Ceresoli <luca.ceresoli@bootlin.com>, 
- Maarten Lankhorst <maarten.lankhorst@linux.intel.com>, 
- Maxime Ripard <mripard@kernel.org>, Thomas Zimmermann <tzimmermann@suse.de>, 
- David Airlie <airlied@gmail.com>, Simona Vetter <simona@ffwll.ch>, 
- Jingoo Han <jingoohan1@gmail.com>, Inki Dae <inki.dae@samsung.com>, 
- Inki Dae <daeinki@gmail.com>, Seung-Woo Kim <sw0312.kim@samsung.com>, 
- Kyungmin Park <kyungmin.park@samsung.com>, 
- Krzysztof Kozlowski <krzk@kernel.org>, 
- Peter Griffin <peter.griffin@linaro.org>, 
- Alim Akhtar <alim.akhtar@samsung.com>, 
- Douglas Anderson <dianders@chromium.org>, 
- Jessica Zhang <jesszhan0024@gmail.com>
-Cc: dri-devel@lists.freedesktop.org, linux-kernel@vger.kernel.org, 
- linux-arm-kernel@lists.infradead.org, linux-samsung-soc@vger.kernel.org, 
- Lukas Timmermann <linux@timmermann.space>, 
- Henrik Grimler <henrik@grimler.se>, Hendrik Noack <hendrik-noack@gmx.de>, 
- Nikita Zhandarovich <n.zhandarovich@fintech.ru>, 
- Alexandre Marquet <tb@a-marquet.fr>
+Message-Id: <20261205-kbug-l1307-v1-1-55b80ff0d1c6@illinois.edu>
+X-B4-Tracking: v=1; b=H4sIAE2qFGsC/6tWKk4tykwtVrJSqFYqSi3LLM7MzwNyDHUUlJIzE
+ vPSU3UzU4B8JSMDIzNDIwNT3eyk0nTdHENjA3NdC4tkS/NEkzQjIwMLJaCGgqLUtMwKsGHRsRB
+ +cWlSVmpyCcgEpdpaAOJN9p9uAAAA
+X-Change-ID: 20261205-kbug-l1307-88c97a4f2208
+To: Nilesh Javali <njavali@marvell.com>, 
+ "Martin K. Petersen" <mkp@kernel.org>
+Cc: GR-QLogic-Storage-Upstream@marvell.com, 
+ "James E.J. Bottomley" <James.Bottomley@HansenPartnership.com>, 
+ linux-scsi@vger.kernel.org, Weidong Wang <weidongw@illinois.edu>
 X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1796514285; l=2092;
- i=tb@a-marquet.fr; s=20261023; h=from:subject:message-id;
- bh=nbzd+h+D38+/Ukqu1E04TLGxH4FDZlpz3jf35F2/KIY=;
- b=YviGzJNa3TZOrBm3zUaS+XdmUyE7XDVeZdI7W81ESU1lbdp+swoKnNrOKdUXjtC/5mU6B1umd
- /WKapv0lYOFAe9Q5PBhm0gUi6oDSLwaAwUjeVGv+hUTsnlr4OQlkec5
-X-Developer-Key: i=tb@a-marquet.fr; a=ed25519;
- pk=zVRSO6FDK46rqmeA2GuzAhM24eFlUq1QpmXi9/KCFyk=
-X-Endpoint-Received: by B4 Relay for tb@a-marquet.fr/20261023 with auth_id=1334
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1796516429; l=1535;
+ i=weidongw@illinois.edu; s=20261108; h=from:subject:message-id;
+ bh=PCBGbFVuN0pYdsTgpdyxOTlOuTc3jLlxGTcil8XyYWc=;
+ b=fItyedQvBcTDYfMwyJ4zOibdwwXU1jtltmeNHyBCOxmfL5qux8oxVsl98Huo3vcI/GRDjQLWR
+ Sj2pP4VtClfCXieJ60EpBW81auz5+/+ZNPOzf5L3TixfSFZtcpkxgG/
+X-Developer-Key: i=weidongw@illinois.edu; a=ed25519;
+ pk=DR2S1xPEa5sELrWPfOpvUphJQ2VHC+MDc/wJavE/ifg=
+X-Endpoint-Received: by B4 Relay for weidongw@illinois.edu/20261108 with auth_id=1449
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-Add an entry for the eDP SEC LTL101DL02-002 panel used in
-google-manta.
+The probe error path for P3P adapters calls iounmap() on ha->nx_pcibase
+only when the pointer is NULL, so the BAR0 mapping is leaked when probe
+fails after qla82xx_iospace_config() mapped it, for example when the
+doorbell ioremap() fails.
 
-Delays were matched from the code of the downstream kernel that shipped
-with the device, which waits:
- - at least 500ms before toggling the power-on GPIO: matched to
-   .unprepare.
- - 200ms after toggling the power-on GPIO: matched to .hpd_absent.
- - 97ms before toggling the backlight power-on GPIO: matched to .enable.
+Unmap nx_pcibase when it is set.
 
-Raw EDID dump:
+Found by a static analysis tool.
 
-00 ff ff ff ff ff ff 00 4c a3 0f 9c 00 00 00 00
-05 0e 01 03 80 21 19 78 0a 87 fe 98 57 51 8c 27
-21 50 54 00 00 00 01 01 01 01 01 01 01 01 01 01
-01 01 01 01 01 01 14 69 00 a0 a0 40 2e 60 30 20
-36 00 1e d6 10 00 00 19 00 00 00 00 00 00 00 00
-00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00
-00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00
-00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 9e
-
-Signed-off-by: Alexandre Marquet <tb@a-marquet.fr>
+Fixes: 0a63ad12e3ef ("[SCSI] qla2xxx: Dont clear drv active on iospace config failure.")
+Signed-off-by: Weidong Wang <weidongw@illinois.edu>
 ---
- drivers/gpu/drm/panel/panel-edp.c | 8 ++++++++
- 1 file changed, 8 insertions(+)
+The fix and the changelog were drafted with AI assistance (Claude Code,
+with a second review by OpenAI Codex), then reviewed by the submitter.
 
-diff --git a/drivers/gpu/drm/panel/panel-edp.c b/drivers/gpu/drm/panel/panel-edp.c
-index 9aab41dbc304e..66bef06f2c5e3 100644
---- a/drivers/gpu/drm/panel/panel-edp.c
-+++ b/drivers/gpu/drm/panel/panel-edp.c
-@@ -1850,6 +1850,12 @@ static const struct panel_delay delay_200_500_e80_pu100 = {
- 	.pre_unprepare = 100,
- };
- 
-+static const struct panel_delay delay_200_500_e97 = {
-+	.hpd_absent = 200,
-+	.unprepare = 500,
-+	.enable = 97,
-+};
-+
- static const struct panel_delay delay_200_500_e200 = {
- 	.hpd_absent = 200,
- 	.unprepare = 500,
-@@ -2185,6 +2191,8 @@ static const struct edp_panel_entry edp_panels[] = {
- 	EDP_PANEL_ENTRY('L', 'G', 'D', 0x0779, &delay_200_500_e200_d200, "LP129WT332166"),
- 	EDP_PANEL_ENTRY('L', 'G', 'D', 0x07fe, &delay_200_500_e200_d200, "LP116WHA-SPB1"),
- 
-+	EDP_PANEL_ENTRY('S', 'E', 'C', 0x9c0f, &delay_200_500_e97, "LTL101DL02-002"),
-+
- 	EDP_PANEL_ENTRY('S', 'H', 'P', 0x1511, &delay_200_500_e50, "LQ140M1JW48"),
- 	EDP_PANEL_ENTRY('S', 'H', 'P', 0x1523, &delay_80_500_e50, "LQ140M1JW46"),
- 	EDP_PANEL_ENTRY('S', 'H', 'P', 0x153a, &delay_200_500_e50, "LQ140T1JH01"),
+Testing:
+- Compile-tested on x86_64 (allmodconfig, W=1):
+  drivers/scsi/qla2xxx/qla_os.o; no new warnings.
+- checkpatch.pl --strict: no errors or warnings.
+---
+ drivers/scsi/qla2xxx/qla_os.c | 2 +-
+ 1 file changed, 1 insertion(+), 1 deletion(-)
 
--- 
-2.43.0
+diff --git a/drivers/scsi/qla2xxx/qla_os.c b/drivers/scsi/qla2xxx/qla_os.c
+index 3c412c7fb6fe..0d1641bc1050 100644
+--- a/drivers/scsi/qla2xxx/qla_os.c
++++ b/drivers/scsi/qla2xxx/qla_os.c
+@@ -3774,7 +3774,7 @@ qla2x00_probe_one(struct pci_dev *pdev, const struct pci_device_id *id)
+ 
+ iospace_config_failed:
+ 	if (IS_P3P_TYPE(ha)) {
+-		if (!ha->nx_pcibase)
++		if (ha->nx_pcibase)
+ 			iounmap((device_reg_t *)ha->nx_pcibase);
+ 		if (!ql2xdbwr)
+ 			iounmap((device_reg_t *)ha->nxdb_wr_ptr);
+
+---
+base-commit: 0fbf78feb38a18c9eb49f67ad3d3095d11c46295
+change-id: 20261205-kbug-l1307-88c97a4f2208
+
+Best regards,
+--  
+Weidong Wang <weidongw@illinois.edu>
 
