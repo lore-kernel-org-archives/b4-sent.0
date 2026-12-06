@@ -1,109 +1,60 @@
-From: Maoyi Xie <maoyixie.tju@gmail.com>
-Date: Sun, 06 Dec 2026 18:30:57 +0800
-Subject: [PATCH v5 3/3] ALSA: oxfw: bound the stream format entries to the
- response length
-MIME-Version: 1.0
+From: Bin Luo <luob87709@gmail.com>
+To: David Heidelberg <david@ixit.cz>, 
+ "David S. Miller" <davem@davemloft.net>, Eric Dumazet <edumazet@kernel.org>, 
+ Jakub Kicinski <kuba@kernel.org>, Paolo Abeni <pabeni@redhat.com>, 
+ Simon Horman <horms@kernel.org>
+Cc: oe-linux-nfc@lists.linux.dev, netdev@vger.kernel.org, 
+ linux-kernel@vger.kernel.org, stable@vger.kernel.org
+Subject: [PATCH net v3 0/2] nfc: rawsock: fix teardown races and
+ destruct-time deactivation deadlock
+Date: Sun, 06 Dec 2026 10:52:11 -0000
+Message-ID: <20261206105211.379-1-luob87709@gmail.com>
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261206-firewire-avc-bounds-v5-3-90b1f7e5ac3d@gmail.com>
-References: <20261206-firewire-avc-bounds-v5-0-90b1f7e5ac3d@gmail.com>
-In-Reply-To: <20261206-firewire-avc-bounds-v5-0-90b1f7e5ac3d@gmail.com>
-To: Takashi Sakamoto <o-takashi@sakamocchi.jp>, 
- Clemens Ladisch <clemens@ladisch.de>
-Cc: Maoyi Xie <maoyixie.tju@gmail.com>, Takashi Iwai <tiwai@suse.com>, 
- Jaroslav Kysela <perex@perex.cz>, linux-sound@vger.kernel.org
-X-Mailer: b4 0.15.2
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1796553054; l=3138;
- i=maoyixie.tju@gmail.com; s=20261205; h=from:subject:message-id;
- bh=G43bratzKxD8Fle7wcgu3G71WQXx0L2cFomrK9mit4w=;
- b=mYqLU4MqIQArxSi6tYVdfnavUW9aLHdWZm4R/ncCD7JdKmXUajkQ9l/Y4nsZ9MWJ94k4qPhdC
- E7kFb+miGtFBbYl3rVeue7XzRp4ku/8JGynNJCd1wY0rSCVpWe4z7li
-X-Developer-Key: i=maoyixie.tju@gmail.com; a=ed25519;
- pk=ydzJ0f1uQvj5L6EhJ06HNQgqdJc9AbK3VpVFt+TW8R8=
-X-Endpoint-Received: by B4 Relay for maoyixie.tju@gmail.com/20261205 with auth_id=1755
+MIME-Version: 1.0
+X-Mailer: b4 0.16.0
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1796554331; l=1479;
+ i=luob87709@gmail.com; h=from:subject:message-id;
+ bh=hjWlfkU+U6LerXq1sm/iWlv/x7SMvY4LsqvldqwxZRk=;
+ b=e5k1gdA+xsc+qEd7HmW7ej6Q0HE+EcKAar6i8xtJ64TbcKjukX/cCR6aNJZTVwkBeD3cIOBOW
+ z7TjQ8yytdzDE30NTAz7VrupN0Um3stAeShuubu7yda2RF2DSC/qKF2
+X-Developer-Key: i=luob87709@gmail.com; a=ed25519;
+ pk=qac/JyfPpjPD91IsbcZY5AvHG2LdM5meIPeVzh4kuN0=
+X-Endpoint-Received: by B4 Relay for luob87709@gmail.com/default with auth_id=1739
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-snd_oxfw_stream_parse_format() takes the number of two-byte entries of
-a stream format from format[4] and never sees the length of the
-response. A count of 254 or 255 can read past the 512-byte response
-buffer. An accepted format is copied into a buffer of the response
-length and parsed again later. A count that needs more than that length
-reads past the copy.
+This 2-patch series fixes socket teardown races and a 30-second
+ndev->rx_wq self-deadlock in net/nfc/rawsock.c:
 
-Add check_and_parse_format(). For an AM824 compound format it returns
--EIO when the entries do not fit into the response. Otherwise it calls
-snd_oxfw_stream_parse_format(). Use it for each response from the unit,
-at discovery and in snd_oxfw_stream_get_current_formation(). The cached
-formats passed this check.
+1. Patch 1 serializes SEND_SHUTDOWN updates/checks, write-queue purging,
+   and tx_work scheduling under sk->sk_write_queue.lock, and ensures
+   sk->sk_err is written before purging so woken writers observe the NFC
+   error rather than -EPIPE.
+2. Patch 2 removes synchronous nfc_deactivate_target() from
+   rawsock_destruct() (which deadlocks when called from ndev->rx_wq) and
+   tracks tx_in_flight under sk_write_queue.lock so close() deactivates
+   synchronously when idle or defers deactivation to a dedicated unbound
+   rawsock_wq work item once the in-flight data exchange completes,
+   preventing any race with driver completion handlers (e.g. pn533
+   resp_q).
 
-Found with a CodeQL-based static analysis tool. Reproduced in a
-userspace harness under AddressSanitizer. Not tested on hardware.
+Changes in v3:
+- Address all Sashiko AI review comments: defer deactivation until after
+  in-flight driver completion finishes (Critical), set sk->sk_err via
+  WRITE_ONCE() prior to write-queue purge (Medium), fix race 2 commit
+  description and Fixes tag to 23b7869c0fd0 (Low), and normalize
+  From:/Signed-off-by: author metadata (Low).
 
-Fixes: 5cd1d3f47a63 ("ALSA: oxfw: Change the way to make PCM rules/constraints")
-Fixes: 3c96101f1900 ("ALSA: oxfw: Add proc interface for debugging purpose")
-Suggested-by: Takashi Sakamoto <o-takashi@sakamocchi.jp>
-Cc: stable@vger.kernel.org
-Signed-off-by: Maoyi Xie <maoyixie.tju@gmail.com>
----
-I used an LLM to help write the harness and this patch.
+Bin Luo (2):
+  nfc: rawsock: serialize SEND_SHUTDOWN and write queue teardown
+  nfc: rawsock: avoid synchronous target deactivation in
+    rawsock_destruct()
 
-v5: Keep one parser and check the length in a wrapper, as Sashiko
-suggested.
----
- sound/firewire/oxfw/oxfw-stream.c | 18 +++++++++++++++---
- 1 file changed, 15 insertions(+), 3 deletions(-)
-
-diff --git a/sound/firewire/oxfw/oxfw-stream.c b/sound/firewire/oxfw/oxfw-stream.c
-index 5e36d7153a7b..ab17e4f81610 100644
---- a/sound/firewire/oxfw/oxfw-stream.c
-+++ b/sound/firewire/oxfw/oxfw-stream.c
-@@ -484,6 +484,18 @@ void snd_oxfw_stream_update_duplex(struct snd_oxfw *oxfw)
- 	}
- }
- 
-+/* Check the format in a response from the unit before it is parsed. */
-+static int check_and_parse_format(const u8 *format, unsigned int len,
-+				  struct snd_oxfw_stream_formation *formation)
-+{
-+	/* The entries of AM824 compound should be within the response. */
-+	if (format[0] == 0x90 && format[1] == 0x40 &&
-+	    (len < 5 || len < 5 + format[4] * 2))
-+		return -EIO;
-+
-+	return snd_oxfw_stream_parse_format(format, formation);
-+}
-+
- int snd_oxfw_stream_get_current_formation(struct snd_oxfw *oxfw,
- 				enum avc_general_plug_dir dir,
- 				struct snd_oxfw_stream_formation *formation)
-@@ -504,7 +516,7 @@ int snd_oxfw_stream_get_current_formation(struct snd_oxfw *oxfw,
- 			if (len < 3)
- 				err = -EIO;
- 			else
--				err = snd_oxfw_stream_parse_format(format, formation);
-+				err = check_and_parse_format(format, len, formation);
- 		}
- 
- 		kfree(format);
-@@ -664,7 +676,7 @@ assume_stream_formats(struct snd_oxfw *oxfw, enum avc_general_plug_dir dir,
- 
- 	/* parse and set stream format */
- 	eid = 0;
--	err = snd_oxfw_stream_parse_format(buf, &formation);
-+	err = check_and_parse_format(buf, *len, &formation);
- 	if (err < 0)
- 		goto end;
- 
-@@ -746,7 +758,7 @@ static int fill_stream_formats(struct snd_oxfw *oxfw,
- 		}
- 
- 		/* parse and set stream format */
--		err = snd_oxfw_stream_parse_format(buf, &dummy);
-+		err = check_and_parse_format(buf, len, &dummy);
- 		if (err < 0)
- 			break;
- 
+ net/nfc/nfc.h     |   3 ++
+ net/nfc/rawsock.c | 115 ++++++++++++++++++++++++++++++++++++----------
+ 2 files changed, 95 insertions(+), 23 deletions(-)
 
 -- 
-2.34.1
+2.43.0
+
 
