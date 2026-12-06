@@ -1,122 +1,107 @@
-From: John Iliopoulos <jxftw2424@gmail.com>
-Date: Sun, 06 Dec 2026 22:24:43 +0200
-Subject: [PATCH 3/3] HID: amd_sfh: Re-trigger stalled first MP2 v2 enable
- command on cold boot
+From: Fabricio Akio <fabricioakio@gmail.com>
+Subject: [PATCH 0/7] ASoC: madera, sm8250: SLIMbus streams for the CS47L35
+Date: Sun, 06 Dec 2026 17:29:23 -0300
+Message-Id: <20261206-madera-slimbus-v1-0-0ac48aaacaff@gmail.com>
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261206-hp-envy-15-eu0xxx-v1-3-1a989fda86e5@gmail.com>
-References: <20261206-hp-envy-15-eu0xxx-v1-0-1a989fda86e5@gmail.com>
-In-Reply-To: <20261206-hp-envy-15-eu0xxx-v1-0-1a989fda86e5@gmail.com>
-To: Basavaraj Natikar <basavaraj.natikar@amd.com>, 
- Jiri Kosina <jikos@kernel.org>, Benjamin Tissoires <bentiss@kernel.org>, 
- Shyam Sundar S K <Shyam-sundar.S-k@amd.com>, 
- Nehal Shah <nehal-bakulchandra.shah@amd.com>
-Cc: Basavaraj Natikar <Basavaraj.Natikar@amd.com>, 
- linux-input@vger.kernel.org, linux-kernel@vger.kernel.org, 
- John Iliopoulos <jxftw2424@gmail.com>, stable@vger.kernel.org
-X-Mailer: b4 0.14.3
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1796588684; l=3813;
- i=jxftw2424@gmail.com; s=20261206; h=from:subject:message-id;
- bh=CJbsNNgBLjPGYXTuztiDqrThbYtY6UnXMNtRo6vHYdY=;
- b=NuJjiaJIfrZlES/hdte8i2nya2QgOhubZH/B322xfJQQiiW0bjEhpsaZtlxC8CKbon/2KL1ie
- 6p1DqjQ7OKGB0MKqSsUETCAr71roil1z18byUc3ho9sp6jty1GFFm9g
-X-Developer-Key: i=jxftw2424@gmail.com; a=ed25519;
- pk=kokTwlnFtTcpG8liv3lGUg+Y2tGGGteb56/A5axd8ps=
-X-Endpoint-Received: by B4 Relay for jxftw2424@gmail.com/20261206 with auth_id=1770
+X-B4-Tracking: v=1; b=H4sIAAAAAAAC/yXMTQ5AMBBA4avIrDWpCV24ili0NRjxlw4iEXdXL
+ L/FexcIBSaBMrkg0MHCyxyRpQn43s4dKW6iATWaDLVRk20oWCUjT24XZQpqndaYo3UQozVQy+c
+ 3rOrfsruB/PZe4L4fTCTSQHIAAAA=
+X-Change-ID: 20261206-madera-slimbus-65efb00242ab
+To: Liam Girdwood <lgirdwood@gmail.com>, Mark Brown <broonie@kernel.org>, 
+ Jaroslav Kysela <perex@perex.cz>, Takashi Iwai <tiwai@suse.com>, 
+ Charles Keepax <ckeepax@opensource.cirrus.com>, 
+ Richard Fitzgerald <rf@opensource.cirrus.com>, 
+ Rob Herring <robh@kernel.org>, Krzysztof Kozlowski <krzk+dt@kernel.org>, 
+ Conor Dooley <conor+dt@kernel.org>, patches@opensource.cirrus.com, 
+ David Rhodes <david.rhodes@cirrus.com>, 
+ Srinivas Kandagatla <srini@kernel.org>
+Cc: linux-sound@vger.kernel.org, devicetree@vger.kernel.org, 
+ linux-kernel@vger.kernel.org, linux-arm-msm@vger.kernel.org, 
+ Fabricio Akio <fabricioakio@gmail.com>
+X-Mailer: b4 0.15.2
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1796588965; l=4278;
+ i=fabricioakio@gmail.com; s=20260928; h=from:subject:message-id;
+ bh=VC6+CKuB1LI847POpwnE7OtBe8M2DV/K5QsOvi65XAc=;
+ b=PIhwPZmBXdmoGWs/yBA7DFyGCjGYAbvPFYgp2IGUv3sKxhnUVS6bir7N9HK4K2bjYCZLtVeuD
+ HVdMszUYVs9B1etPv59ZiDl6Q3jyPse0WmKSODwos2gc8SUUnGbTxi8
+X-Developer-Key: i=fabricioakio@gmail.com; a=ed25519;
+ pk=TlMUT8bPI/ZQzp2q24BIQTb2qSx/jdUTBlGEXIRCm54=
+X-Endpoint-Received: by B4 Relay for fabricioakio@gmail.com/20260928 with auth_id=1076
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-On cold boot on some AMD Renoir/Lucienne platforms (observed on HP ENVY
-x360 Convertible 15-eu0xxx with BIOS F.18, MP2 PCI ID 1022:15e4),
-AMD_P2C_MSG(0) is 0x00000000 and AMD_P2C_MSG(1) has discovery status 0
-(0x10055803) when amd_sfh probes. Sending the first ENABLE_SENSOR
-command transitions AMD_P2C_MSG(1) to discovery status 3 (0x1005581b)
-within ~2 ms, but MP2 leaves AMD_P2C_MSG(0) at 0x00000000 for the full
-10-second timeout until a second C2P doorbell arrives. When the next
-sensor's ENABLE_SENSOR command is sent after the timeout, MP2 completes
-both the first sensor (~733 ms later) and the second sensor (~734 ms
-later).
+The CS47L35 has two DAIs on its SLIMbus interface, and its driver only
+sets their sample rate. This series lets the codec connect its SLIMbus
+ports for a stream, and lets sm8250.c pass the channel map to the DSP,
+give the codec its channel numbers and clock it, so a board with a
+Qualcomm ADSP and this codec on SLIMbus can play.
 
-This affects whichever sensor is enabled first (normally accelerometer,
-sid 0x0), causing amd_sfh to mark it SENSOR_DISABLED after 10 seconds
-and skip registering accel_3d, breaking automatic screen rotation until
-the module is reloaded.
+Patch 1 gives the codec driver a Kconfig prompt, since no machine driver
+selects it. Patch 2 documents the codec's SLIMbus device and patch 3
+adds a property pointing at it from the codec's node on its control bus.
+Patch 4 adds the stream handling, as a module of its own. Patches 5 to 7
+are sm8250.c's side.
 
-When waiting for SENSOR_ENABLED while AMD_P2C_MSG(0) was zero prior to
-the command, split the 10-second timeout into an initial 2-second poll
-followed by a single re-write of AMD_C2P_MSG0 and an 8-second poll if
-AMD_P2C_MSG(0) is still zero. Systems that respond normally within 2
-seconds see no behavioral change, and the overall 10-second maximum
-timeout is preserved.
+Tested on a Motorola Moto X4 (SDM630), whose board file is not in
+mainline yet, on sdm660-mainline's kernel, at 48 kHz, the rate the card
+fixes the codec's link at. A tone plays on the headphones, with the
+codec's receive ports connected and its FLL locked to the SLIMbus clock.
+A pause, its release and a stop while paused were run too. Capture was
+run on a test-only link, recording the codec's tone generator. The
+second DAI was not tested. A system suspend during playback is not
+handled by sm8250.c; that is not part of this series.
 
-Fixes: 173709f50e98 ("HID: amd_sfh: Add command response to check command status")
-Cc: stable@vger.kernel.org
-Signed-off-by: John Iliopoulos <jxftw2424@gmail.com>
+What follows the vendor's kernel:
+- the port and channel numbers of the two DAIs:
+  https://github.com/LineageOS/android_kernel_motorola_msm8998/blob/ce9ea8f125c7302ae9b2fec84f23a69271e957c3/sound/soc/codecs/madera-slimbus.c#L53-L58
+  https://github.com/LineageOS/android_kernel_motorola_msm8998/blob/ce9ea8f125c7302ae9b2fec84f23a69271e957c3/sound/soc/codecs/madera-slimbus.c#L335-L368
+- FLL1 from MCLK2 when idle and from the SLIMbus clock while a port is
+  up, at 1.536 MHz:
+  https://github.com/LineageOS/android_kernel_motorola_msm8998/blob/ce9ea8f125c7302ae9b2fec84f23a69271e957c3/sound/soc/msm/sdm660-external.c#L1582-L1617
+  https://github.com/LineageOS/android_kernel_motorola_msm8998/blob/ce9ea8f125c7302ae9b2fec84f23a69271e957c3/sound/soc/msm/sdm660-external.c#L2003-L2025
+- the framer's reference gear, written from the machine driver there as
+  here:
+  https://github.com/LineageOS/android_kernel_motorola_msm8998/blob/ce9ea8f125c7302ae9b2fec84f23a69271e957c3/sound/soc/msm/sdm660-external.c#L2102-L2103
+
+The vendor's kernel reaches the codec's SLIMbus device through a
+variable its own SLIMbus driver sets at probe; patch 3's property stands
+in its place:
+https://github.com/LineageOS/android_kernel_motorola_msm8998/blob/ce9ea8f125c7302ae9b2fec84f23a69271e957c3/sound/soc/codecs/madera-slimbus.c#L11-L16
+
+The framer gear is a codec register written from sm8250.c, as the
+vendor's machine driver writes it; I can move it into the codec's
+driver. FLL1 is kept running from MCLK2 while idle, as the vendor does,
+so the codec does not runtime suspend while the card exists; I can
+change that too if you prefer.
+
+Signed-off-by: Fabricio Akio <fabricioakio@gmail.com>
 ---
- drivers/hid/amd-sfh-hid/amd_sfh_pcie.c | 27 ++++++++++++++++++++++++++-
- 1 file changed, 26 insertions(+), 1 deletion(-)
+Fabricio Akio (7):
+      ASoC: codecs: cs47l35: Add a Kconfig prompt
+      ASoC: dt-bindings: Add the SLIMbus device of the Cirrus Logic CS47L35
+      ASoC: dt-bindings: cirrus,madera: Add the codec's SLIMbus device
+      ASoC: codecs: madera: Add SLIMbus streams for the CS47L35
+      ASoC: qcom: sm8250: Pass the codec's SLIMbus channel map to the CPU DAI
+      ASoC: qcom: sm8250: Set the SLIMbus channel map of a CS47L35
+      ASoC: qcom: sm8250: Clock a CS47L35 on SLIMbus
 
-diff --git a/drivers/hid/amd-sfh-hid/amd_sfh_pcie.c b/drivers/hid/amd-sfh-hid/amd_sfh_pcie.c
-index a2ddd1b5b1e5..8eb001963d46 100644
---- a/drivers/hid/amd-sfh-hid/amd_sfh_pcie.c
-+++ b/drivers/hid/amd-sfh-hid/amd_sfh_pcie.c
-@@ -46,6 +46,7 @@ MODULE_PARM_DESC(intr_disable, "override the interrupt disable sensor bit");
- 
- #define AMD_SFH_POLL_INTERVAL_US	50
- #define AMD_SFH_COMPANION_WAIT_US	50000
-+#define AMD_SFH_COLD_RETRY_US		2000000
- #define AMD_SFH_RESP_TIMEOUT_US		10000000
- 
- static bool amd_sfh_resp_v2_matches(union cmd_response resp, u8 sid, u32 sensor_sts)
-@@ -68,15 +69,20 @@ static int amd_sfh_wait_response_v2(struct amd_mp2_dev *mp2, u8 sid, u32 sensor_
- {
- 	union cmd_response cmd_resp;
- 	u32 prev_p2c0 = mp2->prev_p2c0;
-+	u32 timeout_us = AMD_SFH_RESP_TIMEOUT_US;
-+	bool cold_boot = sensor_sts == SENSOR_ENABLED && !prev_p2c0;
- 	bool retried = false;
- 
- 	for (;;) {
-+		u32 poll_us = (!retried && cold_boot) ?
-+			      AMD_SFH_COLD_RETRY_US : timeout_us;
-+
- 		if (!readl_poll_timeout(mp2->mmio + AMD_P2C_MSG(0), cmd_resp.resp,
- 					amd_sfh_resp_v2_matches(cmd_resp, sid, sensor_sts) ||
- 					(!retried &&
- 					 amd_sfh_resp_v2_is_companion(cmd_resp, prev_p2c0,
- 								      sid, sensor_sts)),
--					AMD_SFH_POLL_INTERVAL_US, AMD_SFH_RESP_TIMEOUT_US)) {
-+					AMD_SFH_POLL_INTERVAL_US, poll_us)) {
- 			if (amd_sfh_resp_v2_matches(cmd_resp, sid, sensor_sts))
- 				return cmd_resp.response_v2.response;
- 
-@@ -100,6 +106,25 @@ static int amd_sfh_wait_response_v2(struct amd_mp2_dev *mp2, u8 sid, u32 sensor_
- 			continue;
- 		}
- 
-+		/*
-+		 * On cold boot, some MP2 v2 firmwares latch the first ENABLE_SENSOR
-+		 * command without writing P2C_MSG0 until a second C2P doorbell arrives.
-+		 * Re-trigger once if P2C_MSG0 is still zero after the initial wait,
-+		 * then poll for the remainder of the overall timeout.
-+		 */
-+		if (!retried && cold_boot) {
-+			if (cmd_resp.resp == 0) {
-+				dev_dbg(&mp2->pdev->dev,
-+					"sid 0x%x cold-boot command stalled, retrying\n",
-+					sid);
-+				writel(readl(mp2->mmio + AMD_C2P_MSG0),
-+				       mp2->mmio + AMD_C2P_MSG0);
-+			}
-+			retried = true;
-+			timeout_us -= poll_us;
-+			continue;
-+		}
-+
- 		break;
- 	}
- 
+ .../bindings/sound/cirrus,madera-slimbus.yaml      |  41 ++++
+ .../devicetree/bindings/sound/cirrus,madera.yaml   |   6 +
+ MAINTAINERS                                        |   1 +
+ sound/soc/codecs/Kconfig                           |   8 +-
+ sound/soc/codecs/Makefile                          |   2 +
+ sound/soc/codecs/cs47l35.c                         |   7 +-
+ sound/soc/codecs/madera-slimbus.c                  | 247 +++++++++++++++++++++
+ sound/soc/codecs/madera.c                          |  24 +-
+ sound/soc/codecs/madera.h                          |  47 ++++
+ sound/soc/qcom/sm8250.c                            | 225 +++++++++++++++++++
+ 10 files changed, 591 insertions(+), 17 deletions(-)
+---
+base-commit: 29beb21c21ada7207692b2d69fc58dcd15dab6e9
+change-id: 20261206-madera-slimbus-65efb00242ab
 
--- 
-2.56.1
+Best regards,
+--  
+Fabricio Akio <fabricioakio@gmail.com>
 
