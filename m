@@ -1,78 +1,66 @@
 From: Ruidong Han <rdhan@smu.edu.sg>
-Date: Sun, 06 Dec 2026 23:18:13 +0800
-Subject: [PATCH 6.1.y] wifi: brcmfmac: shut down the coexistence timer on
- detach
+Date: Sun, 06 Dec 2026 23:24:37 +0800
+Subject: [PATCH wireless] wifi: mac80211: fix 32-bit CSA deadline
+ calculation
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261206-brcmfmac-6-1-v1-1-f56ad0e483f0@smu.edu.sg>
-X-B4-Tracking: v=1; b=H4sIALR8FWsC/yWMQQ6CMBQFr0Le2t/QVhr0KsYFLR/9JqBplUBI7
- 07V5UwysyFxFE44Vxsiz5LkORXQhwrh3k03JukLw9TGaVM78jGMw9gFcqSpsb49Nf3RtNaiJK/
- Igyy/3QVOabXi+tfp4x8c3t8Vct4BGqGruHcAAAA=
-X-Change-ID: 20261206-brcmfmac-6-1-53b895d42833
-To: stable@vger.kernel.org
-Cc: linux-wireless@vger.kernel.org, brcm80211-dev-list.pdl@broadcom.com, 
- SHA-cyfmac-dev-list@infineon.com, aspriel@gmail.com, 
- franky.lin@broadcom.com, hante.meuleman@broadcom.com, duoming@zju.edu.cn, 
- rob_garcia@163.com, Ruidong Han <rdhan@smu.edu.sg>
+Message-Id: <20261206-mac80211-csa-deadline-v1-1-c355824d8c3a@smu.edu.sg>
+X-B4-Tracking: v=1; b=H4sIADR+FWsC/yWMyw7CIBBFf6WZtUQgkbT+inExwNCOaalhfCVN/
+ 13Q5bmPs4FQYRI4dxsUerHwmiuYQwdhwjyS4lgZrLbOWO3UgqHX1hgVBFUkjDNnUm6gAftTSto
+ lqN97ocSfn/cCby40kwhc/408/Y3Co2nb1qOQ8gVzmFq0Fh45HxfkDPv+BZSfLu6hAAAA
+X-Change-ID: 20261206-mac80211-csa-deadline-69e9a85ff06f
+To: Johannes Berg <johannes@sipsolutions.net>
+Cc: linux-wireless@vger.kernel.org, Benjamin Berg <benjamin.berg@intel.com>, 
+ Miri Korenblit <miriam.rachel.korenblit@intel.com>, stable@vger.kernel.org, 
+ Ruidong Han <rdhan@smu.edu.sg>
 X-Mailer: b4 0.15.2
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1796570292; l=2124;
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1796570676; l=1640;
  i=rdhan@smu.edu.sg; s=20261206; h=from:subject:message-id;
- bh=5vL9vkI2z8k5VkndCm0Orb+dv7fGcxVyWHXdSMwVp4I=;
- b=G14MY+YZhVsaWIDwXnBng2kmjXixTtNi2Cl7kh5wQmCmFbgQseY4nrJ+P/26ai1xoPwv/h5oq
- glYUFRV0H++C/oCoQ1+i1K2l1+VfFQnV+xkwtP6l4VeEbwSXuMvQYjT
+ bh=RsDg4+4Uxoq47ac0XD8HGTRPs5Tb/CYDzP/seccBHpU=;
+ b=d8z8nVuUknF0Vb29Fsf1gxQpjbW1rcz7min7K58hKbfus7mSa+jU9VcIe9UIYMfkZnZZ5P2p4
+ 4nzF0fL1cvcCWRhne2L1fm4h/kUnKfAWnbJReAp6Pvb4uA/7+9DzPOF
 X-Developer-Key: i=rdhan@smu.edu.sg; a=ed25519;
  pk=fIIMTvwLojwKL077x9p9rc5yWTqMT45WhfJMPkjDiSk=
 X-Endpoint-Received: by B4 Relay for rdhan@smu.edu.sg/20261206 with auth_id=1766
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-[ Upstream commit 9cb83d4be0b9b697eae93d321e0da999f9cdfcfc ]
+On 32-bit kernels, ieee80211_tu_to_usec() can wrap in unsigned
+long before us_to_ktime() converts the delay to nanoseconds. The
+resulting deadline can cause mac80211 to switch channels too
+early when it handles the switch in software.
 
-This patch targets linux-6.1.y. The detach path in v6.6.164 and
-v6.12.121 already uses timer_shutdown_sync().
+Cast the delay to u64 before multiplying by 1024 to avoid the
+32-bit overflow, and calculate the deadline with ktime_add_us().
 
-The 6.1.y backport made timer deletion unconditional in
-brcmf_btcoex_detach(), but kept del_timer_sync(). This waits for the
-timer callback to finish but does not prevent a concurrently running
-brcmf_btcoex_handler() worker from rearming the timer with mod_timer()
-before cancel_work_sync() returns, leaving the timer pending after
-kfree(cfg->btcoex) and causing a use-after-free. Clearing timer_on
-does not prevent the worker from calling mod_timer().
+A standalone arithmetic test checked the new conversion on i386
+and x86-64 for every delay from 0 through 16,645,890 TU. Built
+mlme.o with GCC and W=1 on i386, x86-64 and ARMv7.
 
-Use timer_shutdown_sync() before cancel_work_sync(), matching the
-upstream teardown. The timer shutdown API has been available in 6.1.y
-since commit 59b82a2e0c168 ("timers: Provide timer_shutdown[_sync]()").
-
-The difference was identified by comparing the upstream and 6.1.y
-implementations.
-
-Build-tested before and after the change on v6.1.194 with W=1:
-x86-64 (GCC 13, built-in brcmfmac), arm64 (Clang 18, brcmfmac.o), and
-i386 (GCC 13, btcoex.o and timer.o).
-
-Fixes: ae58f70bde04 ("wifi: brcmfmac: fix use-after-free when rescheduling brcmf_btcoex_info work")
+Fixes: fbc1cc697309 ("wifi: mac80211: use wiphy_hrtimer_work for csa.switch_work")
+Cc: stable@vger.kernel.org
 Signed-off-by: Ruidong Han <rdhan@smu.edu.sg>
 ---
- drivers/net/wireless/broadcom/brcm80211/brcmfmac/btcoex.c | 2 +-
+ net/mac80211/mlme.c | 2 +-
  1 file changed, 1 insertion(+), 1 deletion(-)
 
-diff --git a/drivers/net/wireless/broadcom/brcm80211/brcmfmac/btcoex.c b/drivers/net/wireless/broadcom/brcm80211/brcmfmac/btcoex.c
-index f46e40900..8a3141693 100644
---- a/drivers/net/wireless/broadcom/brcm80211/brcmfmac/btcoex.c
-+++ b/drivers/net/wireless/broadcom/brcm80211/brcmfmac/btcoex.c
-@@ -392,7 +392,7 @@ void brcmf_btcoex_detach(struct brcmf_cfg80211_info *cfg)
- 	if (!cfg->btcoex)
- 		return;
+diff --git a/net/mac80211/mlme.c b/net/mac80211/mlme.c
+index b5efc6ccc..d6389001e 100644
+--- a/net/mac80211/mlme.c
++++ b/net/mac80211/mlme.c
+@@ -3478,7 +3478,7 @@ ieee80211_sta_process_chanswitch(struct ieee80211_link_data *link,
+ 	/* we may have to handle timeout for deactivated link in software */
+ 	now = ktime_get_boottime();
+ 	csa_time_tu = (max_t(int, csa_ie.count, 1) - 1) * link->conf->beacon_int;
+-	link->u.mgd.csa.time = now + us_to_ktime(ieee80211_tu_to_usec(csa_time_tu));
++	link->u.mgd.csa.time = ktime_add_us(now, (u64)csa_time_tu * 1024);
  
--	del_timer_sync(&cfg->btcoex->timer);
-+	timer_shutdown_sync(&cfg->btcoex->timer);
- 	cfg->btcoex->timer_on = false;
- 
- 	cancel_work_sync(&cfg->btcoex->work);
+ 	if (ieee80211_vif_link_active(&sdata->vif, link->link_id) &&
+ 	    local->ops->channel_switch) {
 
 ---
-base-commit: 4560fa720c48d7341a248bbd0d722db71ba6b421
-change-id: 20261206-brcmfmac-6-1-53b895d42833
+base-commit: 2dcd468aff400f859d8e520e41814e7fd35e35aa
+change-id: 20261206-mac80211-csa-deadline-69e9a85ff06f
 
 Best regards,
 --  
