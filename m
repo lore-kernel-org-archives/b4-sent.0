@@ -1,11 +1,10 @@
 From: =?utf-8?q?Moln=C3=A1r_M=C3=A1t=C3=A9?= <matemolnar88@gmail.com>
-Date: Sun, 06 Dec 2026 04:08:34 +0100
-Subject: [PATCH 3/5] drm/rockchip: vop: Use the RK3126 LVDS output bits for
- LVDS
+Date: Sun, 06 Dec 2026 04:08:35 +0100
+Subject: [PATCH 4/5] drm/rockchip: lvds: Add RK3128 support
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 8bit
-Message-Id: <20261206-rk3128-lvds-v1-3-09543f8e1e9f@gmail.com>
+Message-Id: <20261206-rk3128-lvds-v1-4-09543f8e1e9f@gmail.com>
 References: <20261206-rk3128-lvds-v1-0-09543f8e1e9f@gmail.com>
 In-Reply-To: <20261206-rk3128-lvds-v1-0-09543f8e1e9f@gmail.com>
 To: Sandy Huang <hjc@rock-chips.com>, 
@@ -23,80 +22,158 @@ Cc: dri-devel@lists.freedesktop.org, linux-rockchip@lists.infradead.org,
  Neil Armstrong <neil.armstrong@linaro.org>, linux-kernel@vger.kernel.org, 
  =?utf-8?q?Moln=C3=A1r_M=C3=A1t=C3=A9?= <matemolnar88@gmail.com>
 X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1796526513; l=2915;
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1796526513; l=4959;
  i=matemolnar88@gmail.com; s=20261206; h=from:subject:message-id;
- bh=nbgt69RcRS4WwzX+EgQc4aVAK57Ns4vpBHcL6equiYY=;
- b=gUjXQ6qQVq8QBlOuok7VpyVsuxp1lU8HFdmGvz6a+ZCCDlf1cubA5S7bmTH6bYYcl02UVkPs9
- WjQSyIKOSWnDuBpvxXRjFI/GYk8FdSme6cbWwNXaisd/5ZzOvo0CHhv
+ bh=efs9adSRzv2qEJO7g5556RvJ1oxQohLn94NUZnvvGUY=;
+ b=KOsihv/1J3XlMnEYkCTBD6pVLTTt7vm41+tiF9sWeWOCl2A8yyD3RKDz+8obyxLfzoNkmTCft
+ +bSb/PN7p9JCG1v+wh9cXGKOqtgXFwNnzKnA2tqmbWbUzO3kfWy2Gpk
 X-Developer-Key: i=matemolnar88@gmail.com; a=ed25519;
  pk=o0eaP3d+Tu4uOuWOIB+3z9PU2PVp44IJx39jgd4q4F4=
 X-Endpoint-Received: by B4 Relay for matemolnar88@gmail.com/20261206 with auth_id=1759
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-On RK3126/RK3128 the VOP has a separate output enable and dclk polarity
-bit for LVDS in AXI_BUS_CTRL (bits 26 and 27), next to the RGB ones
-(bits 24 and 25). The driver currently drives an LVDS connector through
-the RGB bits, so the LVDS dclk is never inverted.
+The RK3126/RK3128 LVDS transmitter works like the PX30 one: the
+serializer is part of the shared MIPI/LVDS Inno D-PHY, and the LVDS
+mode, P2S, MSB select and data format bits live in GRF_LVDS_CON0. There
+is only one VOP, so there is no source select. The register layout comes
+from the Rockchip 4.4 BSP rk3126_lvds_enable().
 
-The panel then latches data on the wrong clock edge. On a Denver
-TAQ-10162 tablet this shows up as stray dark pixels wherever a channel
-crosses 0x7f/0x80, which looks like banding or a 16-bit picture. Setting
-the LVDS bits, as the vendor U-Boot does (AXI_BUS_CTRL = 0x0c000000),
-gives a clean image.
+Move the D-PHY setup out of px30_lvds_probe() into a helper and use it
+as the RK3128 probe function.
 
-Describe the two bits for RK3126 and use them for LVDS outputs when the
-VOP has them. Other VOPs keep using the RGB bits.
+Tested on a Denver TAQ-10162 tablet (RK3126, 1024x600 LVDS panel).
 
 Signed-off-by: Molnár Máté <matemolnar88@gmail.com>
 ---
- drivers/gpu/drm/rockchip/rockchip_drm_vop.c | 6 ++++++
- drivers/gpu/drm/rockchip/rockchip_drm_vop.h | 2 ++
- drivers/gpu/drm/rockchip/rockchip_vop_reg.c | 2 ++
- 3 files changed, 10 insertions(+)
+ drivers/gpu/drm/rockchip/rockchip_lvds.c | 73 +++++++++++++++++++++++++++-----
+ drivers/gpu/drm/rockchip/rockchip_lvds.h |  6 +++
+ 2 files changed, 69 insertions(+), 10 deletions(-)
 
-diff --git a/drivers/gpu/drm/rockchip/rockchip_drm_vop.c b/drivers/gpu/drm/rockchip/rockchip_drm_vop.c
-index 69e72727d..95dd7eb13 100644
---- a/drivers/gpu/drm/rockchip/rockchip_drm_vop.c
-+++ b/drivers/gpu/drm/rockchip/rockchip_drm_vop.c
-@@ -1407,6 +1407,12 @@ static void vop_crtc_atomic_enable(struct drm_crtc *crtc,
- 
- 	switch (s->output_type) {
- 	case DRM_MODE_CONNECTOR_LVDS:
-+		/* RK3126/RK3128 have separate LVDS output enable and dclk polarity bits */
-+		if (VOP_HAS_REG(vop, output, lvds_en)) {
-+			VOP_REG_SET(vop, output, lvds_dclk_pol, 1);
-+			VOP_REG_SET(vop, output, lvds_en, 1);
-+			break;
-+		}
- 		VOP_REG_SET(vop, output, rgb_dclk_pol, 1);
- 		VOP_REG_SET(vop, output, rgb_pin_pol, pin_pol);
- 		VOP_REG_SET(vop, output, rgb_en, 1);
-diff --git a/drivers/gpu/drm/rockchip/rockchip_drm_vop.h b/drivers/gpu/drm/rockchip/rockchip_drm_vop.h
-index f04c9731a..4c9172e73 100644
---- a/drivers/gpu/drm/rockchip/rockchip_drm_vop.h
-+++ b/drivers/gpu/drm/rockchip/rockchip_drm_vop.h
-@@ -106,6 +106,8 @@ struct vop_output {
- 	struct vop_reg mipi_en;
- 	struct vop_reg mipi_dual_channel_en;
- 	struct vop_reg rgb_en;
-+	struct vop_reg lvds_en;
-+	struct vop_reg lvds_dclk_pol;
+diff --git a/drivers/gpu/drm/rockchip/rockchip_lvds.c b/drivers/gpu/drm/rockchip/rockchip_lvds.c
+index 231258974..a187e1caf 100644
+--- a/drivers/gpu/drm/rockchip/rockchip_lvds.c
++++ b/drivers/gpu/drm/rockchip/rockchip_lvds.c
+@@ -422,6 +422,43 @@ struct drm_encoder_helper_funcs px30_lvds_encoder_helper_funcs = {
+ 	.atomic_check = rockchip_lvds_encoder_atomic_check,
  };
  
- struct vop_common {
-diff --git a/drivers/gpu/drm/rockchip/rockchip_vop_reg.c b/drivers/gpu/drm/rockchip/rockchip_vop_reg.c
-index 72301e0a3..07f46ecec 100644
---- a/drivers/gpu/drm/rockchip/rockchip_vop_reg.c
-+++ b/drivers/gpu/drm/rockchip/rockchip_vop_reg.c
-@@ -233,6 +233,8 @@ static const struct vop_output rk3126_output = {
- 	.hdmi_dclk_pol = VOP_REG(RK3036_AXI_BUS_CTRL, 0x1, 23),
- 	.rgb_en = VOP_REG(RK3036_AXI_BUS_CTRL, 0x1, 24),
- 	.rgb_dclk_pol = VOP_REG(RK3036_AXI_BUS_CTRL, 0x1, 25),
-+	.lvds_en = VOP_REG(RK3036_AXI_BUS_CTRL, 0x1, 26),
-+	.lvds_dclk_pol = VOP_REG(RK3036_AXI_BUS_CTRL, 0x1, 27),
- 	.mipi_en = VOP_REG(RK3036_AXI_BUS_CTRL, 0x1, 28),
- 	.mipi_dclk_pol = VOP_REG(RK3036_AXI_BUS_CTRL, 0x1, 29),
++/*
++ * RK3126/RK3128: the LVDS serializer sits in the shared MIPI/LVDS Inno D-PHY
++ * and its mode bits are in GRF_LVDS_CON0. There is a single VOP, so there is
++ * no source select.
++ */
++static void rk3128_lvds_encoder_enable(struct drm_encoder *encoder)
++{
++	struct rockchip_lvds *lvds = encoder_to_lvds(encoder);
++	int ret;
++
++	ret = pm_runtime_resume_and_get(lvds->dev);
++	if (ret < 0) {
++		DRM_DEV_ERROR(lvds->dev, "failed to get pm runtime: %d\n", ret);
++		return;
++	}
++
++	regmap_write(lvds->grf, RK3128_GRF_LVDS_CON0,
++		     RK3128_LVDS_P2S_EN(1) | RK3128_LVDS_MODE_EN(1) |
++		     RK3128_LVDS_MSBSEL(1) | RK3128_LVDS_FORMAT(lvds->format));
++}
++
++static void rk3128_lvds_encoder_disable(struct drm_encoder *encoder)
++{
++	struct rockchip_lvds *lvds = encoder_to_lvds(encoder);
++
++	regmap_write(lvds->grf, RK3128_GRF_LVDS_CON0,
++		     RK3128_LVDS_P2S_EN(0) | RK3128_LVDS_MODE_EN(0));
++	pm_runtime_put(lvds->dev);
++}
++
++static const
++struct drm_encoder_helper_funcs rk3128_lvds_encoder_helper_funcs = {
++	.enable = rk3128_lvds_encoder_enable,
++	.disable = rk3128_lvds_encoder_disable,
++	.atomic_check = rockchip_lvds_encoder_atomic_check,
++};
++
+ static int rk3288_lvds_probe(struct platform_device *pdev,
+ 			     struct rockchip_lvds *lvds)
+ {
+@@ -456,19 +493,11 @@ static int rk3288_lvds_probe(struct platform_device *pdev,
+ 	return 0;
+ }
+ 
+-static int px30_lvds_probe(struct platform_device *pdev,
+-			   struct rockchip_lvds *lvds)
++static int rockchip_lvds_dphy_init(struct platform_device *pdev,
++				   struct rockchip_lvds *lvds)
+ {
+ 	int ret;
+ 
+-	/* MSB */
+-	ret =  regmap_update_bits(lvds->grf, PX30_LVDS_GRF_PD_VO_CON1,
+-				  PX30_LVDS_MSBSEL(1),
+-				  PX30_LVDS_MSBSEL(1));
+-	if (ret)
+-		return ret;
+-
+-	/* PHY */
+ 	lvds->dphy = devm_phy_get(&pdev->dev, "dphy");
+ 	if (IS_ERR(lvds->dphy))
+ 		return PTR_ERR(lvds->dphy);
+@@ -484,6 +513,26 @@ static int px30_lvds_probe(struct platform_device *pdev,
+ 	return phy_power_on(lvds->dphy);
+ }
+ 
++static int px30_lvds_probe(struct platform_device *pdev,
++			   struct rockchip_lvds *lvds)
++{
++	int ret;
++
++	/* MSB */
++	ret =  regmap_update_bits(lvds->grf, PX30_LVDS_GRF_PD_VO_CON1,
++				  PX30_LVDS_MSBSEL(1),
++				  PX30_LVDS_MSBSEL(1));
++	if (ret)
++		return ret;
++
++	return rockchip_lvds_dphy_init(pdev, lvds);
++}
++
++static const struct rockchip_lvds_soc_data rk3128_lvds_data = {
++	.probe = rockchip_lvds_dphy_init,
++	.helper_funcs = &rk3128_lvds_encoder_helper_funcs,
++};
++
+ static const struct rockchip_lvds_soc_data rk3288_lvds_data = {
+ 	.probe = rk3288_lvds_probe,
+ 	.helper_funcs = &rk3288_lvds_encoder_helper_funcs,
+@@ -495,6 +544,10 @@ static const struct rockchip_lvds_soc_data px30_lvds_data = {
  };
+ 
+ static const struct of_device_id rockchip_lvds_dt_ids[] = {
++	{
++		.compatible = "rockchip,rk3128-lvds",
++		.data = &rk3128_lvds_data
++	},
+ 	{
+ 		.compatible = "rockchip,rk3288-lvds",
+ 		.data = &rk3288_lvds_data
+diff --git a/drivers/gpu/drm/rockchip/rockchip_lvds.h b/drivers/gpu/drm/rockchip/rockchip_lvds.h
+index 2d92447d8..1a2d639cb 100644
+--- a/drivers/gpu/drm/rockchip/rockchip_lvds.h
++++ b/drivers/gpu/drm/rockchip/rockchip_lvds.h
+@@ -109,6 +109,12 @@
+ #define LVDS_VESA_18				2
+ #define LVDS_JEIDA_18				3
+ 
++#define RK3128_GRF_LVDS_CON0			0x150
++#define   RK3128_LVDS_P2S_EN(val)		FIELD_PREP_WM16(BIT(9), (val))
++#define   RK3128_LVDS_MODE_EN(val)		FIELD_PREP_WM16(BIT(6), (val))
++#define   RK3128_LVDS_MSBSEL(val)		FIELD_PREP_WM16(BIT(3), (val))
++#define   RK3128_LVDS_FORMAT(val)		FIELD_PREP_WM16(GENMASK(2, 1), (val))
++
+ #define PX30_LVDS_GRF_PD_VO_CON0		0x434
+ #define   PX30_LVDS_TIE_CLKS(val)		FIELD_PREP_WM16(BIT(8), (val))
+ #define   PX30_LVDS_INVERT_CLKS(val)		FIELD_PREP_WM16(BIT(9), (val))
 
 -- 
 2.43.0
