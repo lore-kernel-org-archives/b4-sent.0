@@ -1,16 +1,13 @@
 From: David Heidelberg <david@ixit.cz>
-Subject: [PATCH v9 00/10] input: Add support for the Qualcomm PMI8998 and
- PM660 haptics
-Date: Mon, 07 Dec 2026 00:12:51 +0100
-Message-Id: <20261207-qcom-pmi8998-haptics-v9-0-96f5d7ab4ee9@ixit.cz>
+Date: Mon, 07 Dec 2026 00:12:52 +0100
+Subject: [PATCH v9 01/10] dt-bindings: input: Add Qualcomm PMI8998 / PM660
+ haptics
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-X-B4-Tracking: v=1; b=H4sIAAAAAAAC/22NSw6CQBAFr0J6bZvmE5xx5T0MC2haaRM+zowEJ
- dxdwK3LSt6rmsGLU/FwjmZwMqrXvlvBHiLgpuzuglqvDAklOVmy+OS+xaFVY63BphyCskfOcja
- xEN2EYL0OTm467dpr8WP/qh7CYXNti0Z96N17745m2+2JOE7pf2I0SFjmmXB9Suq0qi46aTjyB
- 4plWb57qlnZyAAAAA==
-X-Change-ID: 20260909-qcom-pmi8998-haptics-c46c81e00fe0
+Message-Id: <20261207-qcom-pmi8998-haptics-v9-1-96f5d7ab4ee9@ixit.cz>
+References: <20261207-qcom-pmi8998-haptics-v9-0-96f5d7ab4ee9@ixit.cz>
+In-Reply-To: <20261207-qcom-pmi8998-haptics-v9-0-96f5d7ab4ee9@ixit.cz>
 To: Dmitry Torokhov <dmitry.torokhov@gmail.com>, 
  Rob Herring <robh@kernel.org>, Krzysztof Kozlowski <krzk+dt@kernel.org>, 
  Conor Dooley <conor+dt@kernel.org>, Lee Jones <lee@kernel.org>, 
@@ -26,155 +23,354 @@ Cc: Subbaraman Narayanamurthy <subbaraman.narayanamurthy@oss.qualcomm.com>,
  phone-devel@vger.kernel.org, Andrey Derkach <gabin278@gmail.com>, 
  Alexey Minnekhanov <alexeymin@minlexx.ru>
 X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=openpgp-sha256; l=6859; i=david@ixit.cz;
- h=from:subject:message-id; bh=IeVsr2IU2qlpSYnRp63/lpnp9961aTIqRBN49HsamaM=;
- b=owEBbQKS/ZANAwAIAWACP8TTSSByAcsmYgBrFev1rOpo0dEVL885sAJfLWDwWMTqBvYS9XVGz
- cbd4NHa//+JAjMEAAEIAB0WIQTXegnP7twrvVOnBHRgAj/E00kgcgUCaxXr9QAKCRBgAj/E00kg
- ciOdD/4oqaa8O/6nbdh6504SfwnNQtGBvirLd6VFQL+2uPtarKuftUuPHIzY7t0pzhX6dpgGFND
- 0CCSDuIDfP9zMQ8E4he7A/oKrXSinPnwTJy9/9uVgIoDZOlzE8dPm7oDrajGrQfEcHF1wYEBEpN
- 5AWB2aNT92HHocP+pXKAbHqy4BDHsmKu4qSMxxyqv+6d2pQASJFAiknG70JU+UVCaoa1jRr3Wx7
- vGJpLX29EF+PvuxqAStP9E/MSrMbpX/Vfqr3TBaqFxz1H9VO8gZ7JwjfKUWi49VsNw3fiEPxKHo
- +Sn/3huaqQXlkQBIzgp+KjH59Ifzl9zuq2vgL+YxeJdSY7SzV1ZBSu25evK+c1sg8ubOKrYEmPY
- trp0LJojqYOaoDuDxzKiz/Rxjw1MmBzrnJbTdOVvjQOculDrIgydWEk73JQaVoULgVCM2sXlTtl
- jj98QeyJChoLqhqh7aXHlzcWCiiBQrIkKlpjNt80fUf7P9L4+D/an+1r/VnfDjXabTLGWACeVZd
- 7LMpl8y7oQkp5EJF1tabpbT8rwkZEVcV2aiI9AorSaQPI22/0jpnF17fQkYiDD2eESJ3W7aciHI
- waYO5nXrFK8xyKaj4VC6qhanXXcHKZz/S+rjWau+eOb5ZqQX2oNwejjjVRuDajr4lll9pWn6e8/
- lmbWXifNXMMhohg==
+X-Developer-Signature: v=1; a=openpgp-sha256; l=10771; i=david@ixit.cz;
+ h=from:subject:message-id; bh=7jnkwISD5MEb8dWklFjQh0fFBu4vQnQw7A0rSXMIVUw=;
+ b=owEBbQKS/ZANAwAIAWACP8TTSSByAcsmYgBrFev2Uhjp+hTvTe5b2ur9r6IULxuhEO7CmfUpc
+ poqV+ODD2GJAjMEAAEIAB0WIQTXegnP7twrvVOnBHRgAj/E00kgcgUCaxXr9gAKCRBgAj/E00kg
+ cvMvD/9ZWeqr11fU3R/NheDRDP3VoSzp2m7L9PxsivWXZIVqXJYdo8/t0WuiXON96cYq6ch60l3
+ Pre6QbWUkEIXnAN4pGPXo9aF8ZRH7cnnNjpFOnmmy1iAD626KfkPuH1B2YG31gLx/NhCOiGE22/
+ L+fr6P/3dXXdUM8QrCZqBoe1TsVak0pmdklJhZ9ptVjY5QKR7SxG39n/NDksqdDNWBbpI42gbS8
+ KX90VBljYs/QBkq1y8vu7h888jAS71/79tN42ipeat0lIRGnifDJbJjODtOfS/h75vE8dO0yKr+
+ XQ0mX6sXpO7faVsSosgar2cH/o2VTCBQaUgmFX4w0OLSHfla1WRr9KcA4l2CdX7WU/TqxmysCyn
+ ZOktOJauCQWY6IZJsXkXyjEFOpHoz4hVdt5prFdgFPfVXVczd9zbr9Jmz2CBG/C8VMKXmuEYMPQ
+ quzONGmc8QVhkQDgLmyRydQEdEa0jdjQiinGMTF/P6EgagmqKqZYFRgniYYa0StkID9RRkj1Hos
+ gc71uvJ+BmzKByxtZNXwaHTTdr+Eu4BlBkP55jCazIQFl8jZ0bl6k9Oi66z03q1/9amvrCANK0k
+ HJ6YXRAQ79TITDEq6qi8OzjzHOJJlYC4oT4JvG9pX/zIPop1Pf4pfCdn3aF9hb5QRdhO8j0btjX
+ sO2atpQhzHCjVfw==
 X-Developer-Key: i=david@ixit.cz; a=openpgp;
  fpr=D77A09CFEEDC2BBD53A7047460023FC4D3492072
 X-Endpoint-Received: by B4 Relay for david@ixit.cz/default with auth_id=355
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-The series adds a driver for the haptics module found in the Qualcomm
-PMI8998 and PM660 PMICs, used together with SDM845 and SDM660 in phones
-such as the OnePlus 6 and 6T, Xiaomi Poco F1, SHIFT6mq and Xiaomi Redmi
-Note 7, and enables it on those boards.
+Document the haptics module found in the Qualcomm PMI8998 and PM660 PMICs.
+It drives an LRA or ERM actuator from an 8-sample waveform buffer, a fixed
+voltage, an audio stream or a PWM input, and reports short circuits and
+buffer completion through two interrupts.
 
-The driver supports both linear resonant actuators (LRA) and eccentric
-rotating mass (ERM) motors via the memoryless input force-feedback
-framework (input_ff_create_memless), driving the module in direct mode
-with the drive voltage scaled between 116 mV and the board's configured
-qcom,vmax-microvolt.
+The module predates the HAP530 design covered by qcom,spmi-haptics.yaml
+and has a different register layout, so it gets its own schema and no
+qcom,spmi-haptics fallback compatible. The resonance period and maximum
+drive voltage properties reuse the qcom,lra-period-us and
+qcom,vmax-microvolt names from that binding.
 
-For LRA actuators, the haptics module measures the resonance while it is
-driven. On PMI8998, the measured drive period is read back from the
-hardware and used to track resonance drift caused by temperature and
-actuator aging; PM660 handles auto-resonance period tracking and error
-recovery in hardware.
+Add the shared constants header include/dt-bindings/input/qcom,haptics.h
+for the actuator type, auto-resonance detection mode, waveform shape and
+high-impedance options, along with properties for ERM drive period, brake
+pattern and accepted auto-resonance drive period variation. LRA-only
+properties are required for LRA actuators (the default) and disallowed for
+ERM actuators.
 
-The actuator type, waveform shape, brake pattern, sample/brake play rate
-and auto-resonance detection options are configured from the device tree.
+Based on work of Casey Connolly.
 
-This is not the hardware handled by the qcom-spmi-haptics driver for
-PMIH0108 [1]. That one drives the HAP530_HV module of PMIH0108, which has
-separate CFG and PTN register blocks, an 8 KB PCM FIFO and a 50 mV VMAX
-step. PMI8998 and PM660 have a single register block at 0xc000, an
-8-sample waveform buffer, a 116 mV VMAX step and a different
-auto-resonance and fault interface; several register offsets even collide
-with different meanings. Fenglin Wu confirmed that the new driver is not
-meant to cover it [2], so the compatible strings qcom,pmi8998-haptics and
-qcom,pm660-haptics are used on their own, without a qcom,spmi-haptics
-fallback, and the qcom,spmi-pmic schema is taught to accept either
-haptics binding.
-
-This continues Casey Connolly's v7 series from 2022.
-
-[1] https://lore.kernel.org/linux-input/20260828-qcom-spmi-haptics-v7-0-0367b3ac2e1e@oss.qualcomm.com/
-[2] https://lore.kernel.org/linux-input/7dc6b68a-db8d-490a-89aa-596d70d2638c@oss.qualcomm.com/
-
+Signed-off-by: David Heidelberg <david@ixit.cz>
 ---
-Changes in v9:
-- Switch the driver to input_ff_create_memless() and drop FF_CUSTOM and the
-  custom effect scheduler. (Dmitry)
-- Drop qcom,play-mode, qcom,wave-rep-cnt, and qcom,wave-samp-rep-cnt from
-  the DT bindings, header, driver, and board DTS files; always drive the
-  hardware in direct mode. (Dmitry)
-- Drop custom regmap wrappers and call regmap helpers directly, adding a
-  dedicated read-check-unlock-write helper for secure HAP_TEST2_REG so no
-  read occurs between SEC_ACCESS unlock and write. (Dmitry)
-- Set HAP_ILIM_CFG_REG to 800 mA with BIT(0) mask instead of 1000 mA (BIT(1)).
-  (Andrey)
-- Change the "short" interrupt trigger to IRQ_TYPE_EDGE_RISING in bindings
-  and PMIC DTSI files; fix short-circuit fault counting, don't reset sc_count
-  when SC_FLAG_BIT is clear, don't skip shutdown on SC_CLR write error, and
-  don't spam dev_err() once perm_disable is latched. (Dmitry)
-- Guard pmi8998_haptics_auto_res_work() against running before auto_res_ready
-  or polling in software on PM660, and restore nominal RATE_CFG when
-  auto-resonance is disabled on error or out-of-range period. (Sashiko, Dmitry)
-- Defer enabling LRA auto-resonance by 20 ms for all LRA modes (both QWD and
-  ZXD_EOP) to avoid auto-resonance errors and HAP_BUSY timeouts on short or
-  low-voltage pulses, and use DIV_ROUND_CLOSEST() when computing the VMAX
-  register step.
-- Serialize suspend/resume/shutdown with input_dev->mutex, use
-  disable_work_sync() / disable_delayed_work_sync() in shutdown() with a
-  comment explaining why it is needed, and register the devm teardown
-  action before IRQ and input registration so works are still cancelled on
-  unbind when the input device is inhibited (where input_close_device()
-  skips ->close()). (Dmitry, Uwe)
-- Factor DT parsing out of probe(), use devm_kzalloc_obj(), drop unused
-  macros/headers/alignment, use GENMASK/FIELD_GET, and use consistent
-  "if (err)" checks with explicit "return 0" in multi-failure helpers.
-  (Dmitry, Uwe, Sashiko)
-- Mention PM660 in the driver commit message. (Dmitry)
-- Link to v8: https://patch.msgid.link/20261130-qcom-pmi8998-haptics-v8-0-a64ecd72d3bb@ixit.cz
+ .../bindings/input/qcom,pmi8998-haptics.yaml       | 224 +++++++++++++++++++++
+ MAINTAINERS                                        |   8 +
+ include/dt-bindings/input/qcom,haptics.h           |  36 ++++
+ 3 files changed, 268 insertions(+)
 
-Changes in v8:
-- Complete rework, no longer memory-less, supports multiple modes, ERM support, etc.
-- Link to v7: https://lore.kernel.org/all/20221015172915.1436236-1-caleb@connolly.tech/
+diff --git a/Documentation/devicetree/bindings/input/qcom,pmi8998-haptics.yaml b/Documentation/devicetree/bindings/input/qcom,pmi8998-haptics.yaml
+new file mode 100644
+index 0000000000000..57266e01d5c25
+--- /dev/null
++++ b/Documentation/devicetree/bindings/input/qcom,pmi8998-haptics.yaml
+@@ -0,0 +1,224 @@
++# SPDX-License-Identifier: (GPL-2.0-only OR BSD-2-Clause)
++%YAML 1.2
++---
++$id: http://devicetree.org/schemas/input/qcom,pmi8998-haptics.yaml#
++$schema: http://devicetree.org/meta-schemas/core.yaml#
++
++title: Qualcomm PMI8998 / PM660 PMIC haptics
++
++maintainers:
++  - David Heidelberg <david@ixit.cz>
++
++description:
++  The haptics module inside the Qualcomm PMI8998 and PM660 PMICs drives a
++  linear resonant actuator (LRA) or an eccentric rotating mass (ERM) motor
++  from an internal 8-sample waveform buffer, a fixed voltage, an audio stream
++  or a PWM input.
++
++properties:
++  compatible:
++    enum:
++      - qcom,pm660-haptics
++      - qcom,pmi8998-haptics
++
++  reg:
++    maxItems: 1
++
++  interrupts:
++    items:
++      - description: Short circuit detected on the actuator output
++      - description: Waveform buffer played, next set of samples can be loaded
++
++  interrupt-names:
++    items:
++      - const: short
++      - const: play
++
++  qcom,actuator-type:
++    description:
++      Type of actuator connected to the haptics output.
++      See include/dt-bindings/input/qcom,haptics.h for the available types.
++    $ref: /schemas/types.yaml#/definitions/uint32
++    enum:
++      - 0  # QCOM_HAPTICS_ACTUATOR_LRA
++      - 1  # QCOM_HAPTICS_ACTUATOR_ERM
++    default: 0
++
++  qcom,lra-period-us:
++    description:
++      Resonance period of the LRA in microseconds (1000000 / resonant
++      frequency in Hz). Each waveform sample is played for this long.
++    minimum: 5
++    maximum: 20475
++    multipleOf: 5
++
++  qcom,drive-period-us:
++    description:
++      Drive period of each cycle (such as active brake cycles or waveform
++      buffer samples) for an ERM actuator.
++    default: 5715
++    minimum: 5
++    maximum: 20475
++    multipleOf: 5
++
++  qcom,vmax-microvolt:
++    description:
++      Maximum drive voltage of the actuator.
++    minimum: 116000
++    maximum: 3596000
++    multipleOf: 116000
++
++  qcom,lra-auto-res-mode:
++    description:
++      Detection mode of the auto resonance of the LRA.
++      See include/dt-bindings/input/qcom,haptics.h for the available modes.
++    $ref: /schemas/types.yaml#/definitions/uint32
++    enum:
++      - 0  # QCOM_LRA_AUTO_RES_MODE_QWD
++      - 1  # QCOM_LRA_AUTO_RES_MODE_ZXD_EOP
++
++  qcom,lra-res-cal-period:
++    description:
++      Number of LRA cycles used to calibrate the resonance frequency during
++      the auto resonance detection.
++    $ref: /schemas/types.yaml#/definitions/uint32
++    enum: [4, 8, 16, 32, 64, 128, 256]
++
++  qcom,wave-shape:
++    description:
++      Shape of the waveform driven into the LRA actuator.
++      See include/dt-bindings/input/qcom,haptics.h for the available shapes.
++    $ref: /schemas/types.yaml#/definitions/uint32
++    enum:
++      - 0  # QCOM_HAPTICS_WAVE_SHAPE_SINE
++      - 1  # QCOM_HAPTICS_WAVE_SHAPE_SQUARE
++
++  qcom,lra-high-z:
++    description:
++      High impedance option applied to the LRA while the auto resonance
++      detection runs. See include/dt-bindings/input/qcom,haptics.h for the
++      available options.
++    $ref: /schemas/types.yaml#/definitions/uint32
++    enum: [0, 1, 2, 3]
++
++  qcom,brake-pattern:
++    $ref: /schemas/types.yaml#/definitions/uint32-array
++    description:
++      Brake pattern applied at the end of the playback. It consists of four
++      values, one for each cycle of the brake. 0 disables the brake for the
++      cycle, 1 drives a quarter of the maximum voltage, 2 a half and 3 the
++      maximum voltage. The brake is disabled if the property is absent.
++    minItems: 4
++    maxItems: 4
++    items:
++      minimum: 0
++      maximum: 3
++
++  qcom,drive-period-min-variation-percent:
++    description:
++      Minimum variation of the drive period measured by the auto resonance
++      detection. The auto resonance is disabled when the measured drive
++      period is outside of the accepted range.
++    default: 25
++    minimum: 1
++    maximum: 99
++
++  qcom,drive-period-max-variation-percent:
++    description:
++      Maximum variation of the drive period measured by the auto resonance
++      detection. The auto resonance is disabled when the measured drive
++      period is outside of the accepted range.
++    default: 25
++    minimum: 1
++    maximum: 99
++
++required:
++  - compatible
++  - reg
++  - interrupts
++  - interrupt-names
++  - qcom,vmax-microvolt
++
++allOf:
++  - if:
++      properties:
++        qcom,actuator-type:
++          const: 1
++      required:
++        - qcom,actuator-type
++    then:
++      properties:
++        qcom,lra-period-us: false
++        qcom,lra-auto-res-mode: false
++        qcom,lra-res-cal-period: false
++        qcom,wave-shape: false
++        qcom,lra-high-z: false
++        qcom,drive-period-min-variation-percent: false
++        qcom,drive-period-max-variation-percent: false
++    else:
++      properties:
++        qcom,drive-period-us: false
++      required:
++        - qcom,lra-period-us
++        - qcom,lra-auto-res-mode
++        - qcom,lra-res-cal-period
++        - qcom,wave-shape
++        - qcom,lra-high-z
++
++  - if:
++      properties:
++        compatible:
++          contains:
++            const: qcom,pmi8998-haptics
++    then:
++      properties:
++        qcom,lra-res-cal-period:
++          maximum: 32
++
++additionalProperties: false
++
++examples:
++  - |
++    #include <dt-bindings/input/qcom,haptics.h>
++    #include <dt-bindings/interrupt-controller/irq.h>
++
++    pmic {
++      #address-cells = <1>;
++      #size-cells = <0>;
++
++      haptics@c000 {
++        compatible = "qcom,pmi8998-haptics";
++        reg = <0xc000>;
++        interrupts = <0x3 0xc0 0x0 IRQ_TYPE_EDGE_RISING>,
++                     <0x3 0xc0 0x1 IRQ_TYPE_EDGE_BOTH>;
++        interrupt-names = "short", "play";
++
++        qcom,lra-auto-res-mode = <QCOM_LRA_AUTO_RES_MODE_ZXD_EOP>;
++        qcom,lra-high-z = <QCOM_HAPTICS_LRA_HIGH_Z_OPT1>;
++        qcom,lra-period-us = <4255>;
++        qcom,lra-res-cal-period = <32>;
++        qcom,vmax-microvolt = <2088000>;
++        qcom,wave-shape = <QCOM_HAPTICS_WAVE_SHAPE_SINE>;
++      };
++    };
++
++  - |
++    #include <dt-bindings/input/qcom,haptics.h>
++    #include <dt-bindings/interrupt-controller/irq.h>
++
++    pmic {
++      #address-cells = <1>;
++      #size-cells = <0>;
++
++      haptics@c000 {
++        compatible = "qcom,pm660-haptics";
++        reg = <0xc000>;
++        interrupts = <0x1 0xc0 0x0 IRQ_TYPE_EDGE_RISING>,
++                     <0x1 0xc0 0x1 IRQ_TYPE_EDGE_BOTH>;
++        interrupt-names = "short", "play";
++
++        qcom,actuator-type = <QCOM_HAPTICS_ACTUATOR_ERM>;
++        qcom,drive-period-us = <6665>;
++        qcom,vmax-microvolt = <3132000>;
++      };
++    };
+diff --git a/MAINTAINERS b/MAINTAINERS
+index c00d3612c9acf..301689be7665d 100644
+--- a/MAINTAINERS
++++ b/MAINTAINERS
+@@ -23383,16 +23383,24 @@ F:	include/linux/firmware/qcom/qcom_pas.h
+ 
+ QUALCOMM SMB CHARGER DRIVER
+ M:	Casey Connolly <casey.connolly@linaro.org>
+ L:	linux-arm-msm@vger.kernel.org
+ S:	Maintained
+ F:	Documentation/devicetree/bindings/power/supply/qcom,pmi8998-charger.yaml
+ F:	drivers/power/supply/qcom_smbx.c
+ 
++QUALCOMM PMI8998 HAPTICS DRIVER
++M:	David Heidelberg <david@ixit.cz>
++L:	linux-arm-msm@vger.kernel.org
++L:	linux-input@vger.kernel.org
++S:	Maintained
++F:	Documentation/devicetree/bindings/input/qcom,pmi8998-haptics.yaml
++F:	include/dt-bindings/input/qcom,haptics.h
++
+ QUALCOMM PPE DRIVER
+ M:	Luo Jie <jie.luo@oss.qualcomm.com>
+ L:	netdev@vger.kernel.org
+ S:	Maintained
+ F:	Documentation/devicetree/bindings/net/qcom,ipq9574-ppe.yaml
+ F:	Documentation/networking/device_drivers/ethernet/qualcomm/ppe/ppe.rst
+ F:	drivers/net/ethernet/qualcomm/ppe/
+ 
+diff --git a/include/dt-bindings/input/qcom,haptics.h b/include/dt-bindings/input/qcom,haptics.h
+new file mode 100644
+index 0000000000000..f3de3543eebed
+--- /dev/null
++++ b/include/dt-bindings/input/qcom,haptics.h
+@@ -0,0 +1,36 @@
++/* SPDX-License-Identifier: (GPL-2.0-only OR BSD-2-Clause) */
++
++#ifndef _DT_BINDINGS_INPUT_QCOM_HAPTICS_H
++#define _DT_BINDINGS_INPUT_QCOM_HAPTICS_H
++
++/*
++ * Actuator types driven by the haptics module
++ */
++#define QCOM_HAPTICS_ACTUATOR_LRA		0
++#define QCOM_HAPTICS_ACTUATOR_ERM		1
++
++/*
++ * Auto resonance detection modes of the LRA
++ *
++ * QCOM_LRA_AUTO_RES_MODE_QWD detects the quarter wave of the actuator,
++ * QCOM_LRA_AUTO_RES_MODE_ZXD_EOP detects the zero crossing at the end of
++ * a period. The mode depends on the actuator.
++ */
++#define QCOM_LRA_AUTO_RES_MODE_QWD		0
++#define QCOM_LRA_AUTO_RES_MODE_ZXD_EOP		1
++
++/*
++ * Shape of the waveform driven into the actuator
++ */
++#define QCOM_HAPTICS_WAVE_SHAPE_SINE	0
++#define QCOM_HAPTICS_WAVE_SHAPE_SQUARE	1
++
++/*
++ * High impedance options of the auto resonance detection
++ */
++#define QCOM_HAPTICS_LRA_HIGH_Z_NONE	0
++#define QCOM_HAPTICS_LRA_HIGH_Z_OPT1	1
++#define QCOM_HAPTICS_LRA_HIGH_Z_OPT2	2
++#define QCOM_HAPTICS_LRA_HIGH_Z_OPT3	3
++
++#endif
 
-To: David Heidelberg <david@ixit.cz>
-To: Dmitry Torokhov <dmitry.torokhov@gmail.com>
-To: Rob Herring <robh@kernel.org>
-To: Krzysztof Kozlowski <krzk+dt@kernel.org>
-To: Conor Dooley <conor+dt@kernel.org>
-To: Lee Jones <lee@kernel.org>
-To: Stephen Boyd <sboyd@kernel.org>
-To: Bjorn Andersson <andersson@kernel.org>
-To: Konrad Dybcio <konradybcio@kernel.org>
-To: Abel Vesa <abelvesa@kernel.org>
-Cc: Andrey Derkach <gabin278@gmail.com>
-Cc: Alexey Minnekhanov <alexeymin@minlexx.ru>
-Cc: linux-arm-msm@vger.kernel.org
-Cc: linux-input@vger.kernel.org
-Cc: devicetree@vger.kernel.org
-Cc: linux-kernel@vger.kernel.org
-Cc: mfd@lists.linux.dev
-
----
-Alexey Minnekhanov (1):
-      arm64: dts: qcom: sdm630-sony-xperia-nile: Add haptics node
-
-David Heidelberg (9):
-      dt-bindings: input: Add Qualcomm PMI8998 / PM660 haptics
-      dt-bindings: mfd: qcom,spmi-pmic: Allow the PMI8998 haptics child node
-      Input: qcom-pmi8998-haptics - Add Qualcomm PMI8998 / PM660 haptics driver
-      arm64: dts: qcom: pmi8998: Add haptics node
-      arm64: dts: qcom: sdm845-oneplus: Enable haptics
-      arm64: dts: qcom: sdm845-xiaomi-beryllium: Enable haptics
-      arm64: dts: qcom: sdm845-shift-axolotl: Enable haptics
-      arm64: dts: qcom: pm660: Add haptics node
-      arm64: dts: qcom: sdm660-xiaomi-lavender: Enable haptics
-
- .../bindings/input/qcom,pmi8998-haptics.yaml       |  224 ++++
- .../devicetree/bindings/mfd/qcom,spmi-pmic.yaml    |    4 +-
- MAINTAINERS                                        |    9 +
- arch/arm64/boot/dts/qcom/pm660.dtsi                |   11 +
- arch/arm64/boot/dts/qcom/pmi8998.dtsi              |   11 +
- .../boot/dts/qcom/sdm630-sony-xperia-nile.dtsi     |   10 +
- .../arm64/boot/dts/qcom/sdm660-xiaomi-lavender.dts |   10 +
- .../arm64/boot/dts/qcom/sdm845-oneplus-common.dtsi |   15 +
- arch/arm64/boot/dts/qcom/sdm845-shift-axolotl.dts  |   12 +
- .../dts/qcom/sdm845-xiaomi-beryllium-common.dtsi   |   12 +
- drivers/input/misc/Kconfig                         |   14 +
- drivers/input/misc/Makefile                        |    1 +
- drivers/input/misc/qcom-pmi8998-haptics.c          | 1237 ++++++++++++++++++++
- include/dt-bindings/input/qcom,haptics.h           |   36 +
- 14 files changed, 1605 insertions(+), 1 deletion(-)
----
-base-commit: 909ef7a9a30fa139e69e555e3606680f5cca7726
-change-id: 20260909-qcom-pmi8998-haptics-c46c81e00fe0
-
-Best regards,
---  
-David Heidelberg <david@ixit.cz>
+-- 
+2.55.0
 
