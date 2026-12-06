@@ -1,657 +1,180 @@
-From: Lorenzo Golluscio <gollusciolorenzo@gmail.com>
-Date: Mon, 07 Dec 2026 00:07:48 +0100
-Subject: [PATCH v2 2/2] arm64: dts: qcom: Add OnePlus Pad 3
+From: David Heidelberg <david@ixit.cz>
+Subject: [PATCH v9 00/10] input: Add support for the Qualcomm PMI8998 and
+ PM660 haptics
+Date: Mon, 07 Dec 2026 00:12:51 +0100
+Message-Id: <20261207-qcom-pmi8998-haptics-v9-0-96f5d7ab4ee9@ixit.cz>
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261207-arm64-dts-sm8750-oneplus-erhai-v2-2-e905e28a1857@gmail.com>
-References: <20261207-arm64-dts-sm8750-oneplus-erhai-v2-0-e905e28a1857@gmail.com>
-In-Reply-To: <20261207-arm64-dts-sm8750-oneplus-erhai-v2-0-e905e28a1857@gmail.com>
-To: Bjorn Andersson <andersson@kernel.org>, 
- Konrad Dybcio <konradybcio@kernel.org>, Abel Vesa <abelvesa@kernel.org>, 
+X-B4-Tracking: v=1; b=H4sIAAAAAAAC/22NSw6CQBAFr0J6bZvmE5xx5T0MC2haaRM+zowEJ
+ dxdwK3LSt6rmsGLU/FwjmZwMqrXvlvBHiLgpuzuglqvDAklOVmy+OS+xaFVY63BphyCskfOcja
+ xEN2EYL0OTm467dpr8WP/qh7CYXNti0Z96N17745m2+2JOE7pf2I0SFjmmXB9Suq0qi46aTjyB
+ 4plWb57qlnZyAAAAA==
+X-Change-ID: 20260909-qcom-pmi8998-haptics-c46c81e00fe0
+To: Dmitry Torokhov <dmitry.torokhov@gmail.com>, 
  Rob Herring <robh@kernel.org>, Krzysztof Kozlowski <krzk+dt@kernel.org>, 
- Conor Dooley <conor+dt@kernel.org>
-Cc: linux-arm-msm@vger.kernel.org, devicetree@vger.kernel.org, 
- linux-kernel@vger.kernel.org, 
- Lorenzo Golluscio <gollusciolorenzo@gmail.com>
+ Conor Dooley <conor+dt@kernel.org>, Lee Jones <lee@kernel.org>, 
+ Stephen Boyd <sboyd@kernel.org>, Bjorn Andersson <andersson@kernel.org>, 
+ Konrad Dybcio <konradybcio@kernel.org>, Abel Vesa <abelvesa@kernel.org>, 
+ David Heidelberg <david@ixit.cz>
+Cc: Subbaraman Narayanamurthy <subbaraman.narayanamurthy@oss.qualcomm.com>, 
+ Kamal Wadhwa <kamal.wadhwa@oss.qualcomm.com>, 
+ Fenglin Wu <fenglin.wu@oss.qualcomm.com>, 
+ Casey Connolly <casey@connolly.tech>, linux-arm-msm@vger.kernel.org, 
+ linux-input@vger.kernel.org, devicetree@vger.kernel.org, 
+ linux-kernel@vger.kernel.org, mfd@lists.linux.dev, 
+ phone-devel@vger.kernel.org, Andrey Derkach <gabin278@gmail.com>, 
+ Alexey Minnekhanov <alexeymin@minlexx.ru>
 X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1796598468; l=16390;
- i=gollusciolorenzo@gmail.com; s=default; h=from:subject:message-id;
- bh=L2QrCWQvod8/FpLZsKBer7WlLLUiYJjtVEIKFhszpoM=;
- b=VeDWWuVNLdTroy0lgEBQI4ytCoLUfRPQQY+Gdq4CcGuVHd7+9VOF8D7movVFopRfrC+l1Twhd
- MgeDq7CJ68ZCpAgRYB18VEc2jywr1mygMfC1RuYsi2R4j0AaLhqqpP3
-X-Developer-Key: i=gollusciolorenzo@gmail.com; a=ed25519;
- pk=vjvEHm9EM/iCs/65F4jmg3XrFaZZvYGvZQRkjy5izFE=
-X-Endpoint-Received: by B4 Relay for gollusciolorenzo@gmail.com/default with auth_id=1767
+X-Developer-Signature: v=1; a=openpgp-sha256; l=6859; i=david@ixit.cz;
+ h=from:subject:message-id; bh=IeVsr2IU2qlpSYnRp63/lpnp9961aTIqRBN49HsamaM=;
+ b=owEBbQKS/ZANAwAIAWACP8TTSSByAcsmYgBrFev1rOpo0dEVL885sAJfLWDwWMTqBvYS9XVGz
+ cbd4NHa//+JAjMEAAEIAB0WIQTXegnP7twrvVOnBHRgAj/E00kgcgUCaxXr9QAKCRBgAj/E00kg
+ ciOdD/4oqaa8O/6nbdh6504SfwnNQtGBvirLd6VFQL+2uPtarKuftUuPHIzY7t0pzhX6dpgGFND
+ 0CCSDuIDfP9zMQ8E4he7A/oKrXSinPnwTJy9/9uVgIoDZOlzE8dPm7oDrajGrQfEcHF1wYEBEpN
+ 5AWB2aNT92HHocP+pXKAbHqy4BDHsmKu4qSMxxyqv+6d2pQASJFAiknG70JU+UVCaoa1jRr3Wx7
+ vGJpLX29EF+PvuxqAStP9E/MSrMbpX/Vfqr3TBaqFxz1H9VO8gZ7JwjfKUWi49VsNw3fiEPxKHo
+ +Sn/3huaqQXlkQBIzgp+KjH59Ifzl9zuq2vgL+YxeJdSY7SzV1ZBSu25evK+c1sg8ubOKrYEmPY
+ trp0LJojqYOaoDuDxzKiz/Rxjw1MmBzrnJbTdOVvjQOculDrIgydWEk73JQaVoULgVCM2sXlTtl
+ jj98QeyJChoLqhqh7aXHlzcWCiiBQrIkKlpjNt80fUf7P9L4+D/an+1r/VnfDjXabTLGWACeVZd
+ 7LMpl8y7oQkp5EJF1tabpbT8rwkZEVcV2aiI9AorSaQPI22/0jpnF17fQkYiDD2eESJ3W7aciHI
+ waYO5nXrFK8xyKaj4VC6qhanXXcHKZz/S+rjWau+eOb5ZqQX2oNwejjjVRuDajr4lll9pWn6e8/
+ lmbWXifNXMMhohg==
+X-Developer-Key: i=david@ixit.cz; a=openpgp;
+ fpr=D77A09CFEEDC2BBD53A7047460023FC4D3492072
+X-Endpoint-Received: by B4 Relay for david@ixit.cz/default with auth_id=355
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-Add initial Devicetree support for the OnePlus Pad 3 (codename erhai),
-a tablet based on the Qualcomm Snapdragon 8 Elite (SM8750) SoC.
+The series adds a driver for the haptics module found in the Qualcomm
+PMI8998 and PM660 PMICs, used together with SDM845 and SDM660 in phones
+such as the OnePlus 6 and 6T, Xiaomi Poco F1, SHIFT6mq and Xiaomi Redmi
+Note 7, and enables it on those boards.
 
-This initial description enables:
-- PM8550, PM8550VE, PM8550VS, PMK8550, and PMIH0108 PMICs and RPMh
-  regulators
-- Power, Volume Up (PMIC resin), and Volume Down (PM8550 GPIO) buttons
-- UFS storage
-- USB-C / DWC3 controller with M31 eUSB2 PHY, PMIH0108 repeater,
-  QMP USB3/DP combo PHY, WCD9395 USBSS SBU mux, and PMIC GLINK
-- ADSP remoteproc and PMK8550 VADC thermal channels
-- GPI DMA engine 1, QUPv3 wrapper 1, and UART7 console
+The driver supports both linear resonant actuators (LRA) and eccentric
+rotating mass (ERM) motors via the memoryless input force-feedback
+framework (input_ff_create_memless), driving the module in direct mode
+with the drive voltage scaled between 116 mV and the board's configured
+qcom,vmax-microvolt.
 
-Signed-off-by: Lorenzo Golluscio <gollusciolorenzo@gmail.com>
+For LRA actuators, the haptics module measures the resonance while it is
+driven. On PMI8998, the measured drive period is read back from the
+hardware and used to track resonance drift caused by temperature and
+actuator aging; PM660 handles auto-resonance period tracking and error
+recovery in hardware.
+
+The actuator type, waveform shape, brake pattern, sample/brake play rate
+and auto-resonance detection options are configured from the device tree.
+
+This is not the hardware handled by the qcom-spmi-haptics driver for
+PMIH0108 [1]. That one drives the HAP530_HV module of PMIH0108, which has
+separate CFG and PTN register blocks, an 8 KB PCM FIFO and a 50 mV VMAX
+step. PMI8998 and PM660 have a single register block at 0xc000, an
+8-sample waveform buffer, a 116 mV VMAX step and a different
+auto-resonance and fault interface; several register offsets even collide
+with different meanings. Fenglin Wu confirmed that the new driver is not
+meant to cover it [2], so the compatible strings qcom,pmi8998-haptics and
+qcom,pm660-haptics are used on their own, without a qcom,spmi-haptics
+fallback, and the qcom,spmi-pmic schema is taught to accept either
+haptics binding.
+
+This continues Casey Connolly's v7 series from 2022.
+
+[1] https://lore.kernel.org/linux-input/20260828-qcom-spmi-haptics-v7-0-0367b3ac2e1e@oss.qualcomm.com/
+[2] https://lore.kernel.org/linux-input/7dc6b68a-db8d-490a-89aa-596d70d2638c@oss.qualcomm.com/
+
 ---
- arch/arm64/boot/dts/qcom/Makefile                 |   1 +
- arch/arm64/boot/dts/qcom/sm8750-oneplus-erhai.dts | 589 ++++++++++++++++++++++
- 2 files changed, 590 insertions(+)
+Changes in v9:
+- Switch the driver to input_ff_create_memless() and drop FF_CUSTOM and the
+  custom effect scheduler. (Dmitry)
+- Drop qcom,play-mode, qcom,wave-rep-cnt, and qcom,wave-samp-rep-cnt from
+  the DT bindings, header, driver, and board DTS files; always drive the
+  hardware in direct mode. (Dmitry)
+- Drop custom regmap wrappers and call regmap helpers directly, adding a
+  dedicated read-check-unlock-write helper for secure HAP_TEST2_REG so no
+  read occurs between SEC_ACCESS unlock and write. (Dmitry)
+- Set HAP_ILIM_CFG_REG to 800 mA with BIT(0) mask instead of 1000 mA (BIT(1)).
+  (Andrey)
+- Change the "short" interrupt trigger to IRQ_TYPE_EDGE_RISING in bindings
+  and PMIC DTSI files; fix short-circuit fault counting, don't reset sc_count
+  when SC_FLAG_BIT is clear, don't skip shutdown on SC_CLR write error, and
+  don't spam dev_err() once perm_disable is latched. (Dmitry)
+- Guard pmi8998_haptics_auto_res_work() against running before auto_res_ready
+  or polling in software on PM660, and restore nominal RATE_CFG when
+  auto-resonance is disabled on error or out-of-range period. (Sashiko, Dmitry)
+- Defer enabling LRA auto-resonance by 20 ms for all LRA modes (both QWD and
+  ZXD_EOP) to avoid auto-resonance errors and HAP_BUSY timeouts on short or
+  low-voltage pulses, and use DIV_ROUND_CLOSEST() when computing the VMAX
+  register step.
+- Serialize suspend/resume/shutdown with input_dev->mutex, use
+  disable_work_sync() / disable_delayed_work_sync() in shutdown() with a
+  comment explaining why it is needed, and register the devm teardown
+  action before IRQ and input registration so works are still cancelled on
+  unbind when the input device is inhibited (where input_close_device()
+  skips ->close()). (Dmitry, Uwe)
+- Factor DT parsing out of probe(), use devm_kzalloc_obj(), drop unused
+  macros/headers/alignment, use GENMASK/FIELD_GET, and use consistent
+  "if (err)" checks with explicit "return 0" in multi-failure helpers.
+  (Dmitry, Uwe, Sashiko)
+- Mention PM660 in the driver commit message. (Dmitry)
+- Link to v8: https://patch.msgid.link/20261130-qcom-pmi8998-haptics-v8-0-a64ecd72d3bb@ixit.cz
 
-diff --git a/arch/arm64/boot/dts/qcom/Makefile b/arch/arm64/boot/dts/qcom/Makefile
-index 38baa0d88..426ecd738 100644
---- a/arch/arm64/boot/dts/qcom/Makefile
-+++ b/arch/arm64/boot/dts/qcom/Makefile
-@@ -511,6 +511,7 @@ dtb-$(CONFIG_ARCH_QCOM)	+= sm8650-mtp.dtb
- dtb-$(CONFIG_ARCH_QCOM)	+= sm8650-qrd.dtb
- dtb-$(CONFIG_ARCH_QCOM)	+= sm8650-valve-deckard.dtb
- dtb-$(CONFIG_ARCH_QCOM)	+= sm8750-mtp.dtb
-+dtb-$(CONFIG_ARCH_QCOM)	+= sm8750-oneplus-erhai.dtb
- dtb-$(CONFIG_ARCH_QCOM)	+= sm8750-qrd.dtb
- dtb-$(CONFIG_ARCH_QCOM)	+= talos-evk.dtb
- 
-diff --git a/arch/arm64/boot/dts/qcom/sm8750-oneplus-erhai.dts b/arch/arm64/boot/dts/qcom/sm8750-oneplus-erhai.dts
-new file mode 100644
-index 000000000..b0d40ae10
---- /dev/null
-+++ b/arch/arm64/boot/dts/qcom/sm8750-oneplus-erhai.dts
-@@ -0,0 +1,589 @@
-+// SPDX-License-Identifier: BSD-3-Clause
-+/*
-+ * Copyright (c) 2026 Lorenzo Golluscio <gollusciolorenzo@gmail.com>
-+ */
-+
-+/dts-v1/;
-+
-+#include <dt-bindings/gpio/gpio.h>
-+#include <dt-bindings/input/linux-event-codes.h>
-+#include <dt-bindings/regulator/qcom,rpmh-regulator.h>
-+#include "sm8750.dtsi"
-+#include "pm8550.dtsi"
-+#define PMK8550VE_SID 8
-+#include "pm8550ve.dtsi"
-+#include "pmih0108.dtsi"
-+#include "pmk8550.dtsi"
-+#include "sm8750-pmics.dtsi"
-+
-+/ {
-+	model = "OnePlus Pad 3";
-+	compatible = "oneplus,erhai", "qcom,sm8750";
-+	chassis-type = "tablet";
-+
-+	aliases {
-+		serial0 = &uart7;
-+	};
-+
-+	chosen {
-+		stdout-path = "serial0:115200n8";
-+	};
-+
-+	clocks {
-+		xo_board: xo-board {
-+			compatible = "fixed-clock";
-+			clock-frequency = <76800000>;
-+			#clock-cells = <0>;
-+		};
-+
-+		sleep_clk: sleep-clk {
-+			compatible = "fixed-clock";
-+			clock-frequency = <32000>;
-+			#clock-cells = <0>;
-+		};
-+
-+		bi_tcxo_div2: bi-tcxo-div2-clk {
-+			compatible = "fixed-factor-clock";
-+			#clock-cells = <0>;
-+
-+			clocks = <&rpmhcc RPMH_CXO_CLK>;
-+			clock-mult = <1>;
-+			clock-div = <2>;
-+		};
-+
-+		bi_tcxo_ao_div2: bi-tcxo-ao-div2-clk {
-+			compatible = "fixed-factor-clock";
-+			#clock-cells = <0>;
-+
-+			clocks = <&rpmhcc RPMH_CXO_CLK_A>;
-+			clock-mult = <1>;
-+			clock-div = <2>;
-+		};
-+	};
-+
-+	gpio-keys {
-+		compatible = "gpio-keys";
-+
-+		pinctrl-0 = <&volume_down_n>;
-+		pinctrl-names = "default";
-+
-+		key-volume-down {
-+			label = "Volume Down";
-+			linux,code = <KEY_VOLUMEDOWN>;
-+			gpios = <&pm8550_gpios 6 GPIO_ACTIVE_LOW>;
-+			debounce-interval = <15>;
-+			linux,can-disable;
-+			wakeup-source;
-+		};
-+	};
-+
-+	pmic-glink {
-+		compatible = "qcom,sm8750-pmic-glink",
-+			     "qcom,sm8550-pmic-glink",
-+			     "qcom,pmic-glink";
-+		#address-cells = <1>;
-+		#size-cells = <0>;
-+		orientation-gpios = <&tlmm 61 GPIO_ACTIVE_HIGH>;
-+
-+		connector@0 {
-+			compatible = "usb-c-connector";
-+			reg = <0>;
-+
-+			power-role = "dual";
-+			data-role = "dual";
-+
-+			ports {
-+				#address-cells = <1>;
-+				#size-cells = <0>;
-+
-+				port@0 {
-+					reg = <0>;
-+
-+					pmic_glink_hs_in: endpoint {
-+						remote-endpoint = <&usb_dwc3_hs>;
-+					};
-+				};
-+
-+				port@1 {
-+					reg = <1>;
-+
-+					pmic_glink_ss_in: endpoint {
-+						remote-endpoint = <&usb_dp_qmpphy_out>;
-+					};
-+				};
-+
-+				port@2 {
-+					reg = <2>;
-+
-+					pmic_glink_sbu: endpoint {
-+						remote-endpoint = <&wcd_usbss_sbu_mux>;
-+					};
-+				};
-+			};
-+		};
-+	};
-+
-+	vph_pwr: regulator-vph-pwr {
-+		compatible = "regulator-fixed";
-+
-+		regulator-name = "vph_pwr";
-+		regulator-min-microvolt = <3700000>;
-+		regulator-max-microvolt = <3700000>;
-+
-+		regulator-always-on;
-+		regulator-boot-on;
-+	};
-+};
-+
-+&adspslpi_mem {
-+	reg = <0x0 0x9ee00000 0x0 0x5080000>;
-+};
-+
-+&apps_rsc {
-+	regulators-0 {
-+		compatible = "qcom,pm8550-rpmh-regulators";
-+		qcom,pmic-id = "b";
-+
-+		vdd-bob1-supply = <&vph_pwr>;
-+		vdd-bob2-supply = <&vph_pwr>;
-+		vdd-l1-l4-l10-supply = <&vreg_s3g_1p8>;
-+		vdd-l2-l13-l14-supply = <&vreg_bob1>;
-+		vdd-l5-l16-supply = <&vreg_bob1>;
-+		vdd-l11-supply = <&vreg_s7i_1p2>;
-+		vdd-l12-supply = <&vreg_s3g_1p8>;
-+		vdd-l15-supply = <&vreg_s3g_1p8>;
-+		vdd-l17-supply = <&vreg_bob2>;
-+
-+		vreg_bob1: bob1 {
-+			regulator-name = "vreg_bob1";
-+			regulator-min-microvolt = <3008000>;
-+			regulator-max-microvolt = <4000000>;
-+			regulator-initial-mode = <RPMH_REGULATOR_MODE_HPM>;
-+		};
-+
-+		vreg_bob2: bob2 {
-+			regulator-name = "vreg_bob2";
-+			regulator-min-microvolt = <2704000>;
-+			regulator-max-microvolt = <3008000>;
-+			regulator-initial-mode = <RPMH_REGULATOR_MODE_HPM>;
-+		};
-+
-+		vreg_l1b_1p8: ldo1 {
-+			regulator-name = "vreg_l1b_1p8";
-+			regulator-min-microvolt = <1800000>;
-+			regulator-max-microvolt = <1800000>;
-+			regulator-initial-mode = <RPMH_REGULATOR_MODE_HPM>;
-+			regulator-allow-set-load;
-+			regulator-allowed-modes = <RPMH_REGULATOR_MODE_LPM
-+						   RPMH_REGULATOR_MODE_HPM>;
-+		};
-+
-+		vreg_l4b_1p8: ldo4 {
-+			regulator-name = "vreg_l4b_1p8";
-+			regulator-min-microvolt = <1800000>;
-+			regulator-max-microvolt = <1800000>;
-+		};
-+
-+		vreg_l5b_3p1: ldo5 {
-+			regulator-name = "vreg_l5b_3p1";
-+			regulator-min-microvolt = <3100000>;
-+			regulator-max-microvolt = <3148000>;
-+			regulator-initial-mode = <RPMH_REGULATOR_MODE_HPM>;
-+			regulator-allow-set-load;
-+			regulator-allowed-modes = <RPMH_REGULATOR_MODE_LPM
-+						   RPMH_REGULATOR_MODE_HPM>;
-+		};
-+
-+		vreg_l11b_1p2: ldo11 {
-+			regulator-name = "vreg_l11b_1p2";
-+			regulator-min-microvolt = <1200000>;
-+			regulator-max-microvolt = <1200000>;
-+			regulator-initial-mode = <RPMH_REGULATOR_MODE_HPM>;
-+			regulator-allow-set-load;
-+			regulator-allowed-modes = <RPMH_REGULATOR_MODE_LPM
-+						   RPMH_REGULATOR_MODE_HPM>;
-+		};
-+
-+		vreg_l12b_1p8: ldo12 {
-+			regulator-name = "vreg_l12b_1p8";
-+			regulator-min-microvolt = <1800000>;
-+			regulator-max-microvolt = <1800000>;
-+			regulator-initial-mode = <RPMH_REGULATOR_MODE_HPM>;
-+			regulator-allow-set-load;
-+			regulator-allowed-modes = <RPMH_REGULATOR_MODE_LPM
-+						   RPMH_REGULATOR_MODE_HPM>;
-+		};
-+
-+		vreg_l13b_3p0: ldo13 {
-+			regulator-name = "vreg_l13b_3p0";
-+			regulator-min-microvolt = <3000000>;
-+			regulator-max-microvolt = <3000000>;
-+			regulator-initial-mode = <RPMH_REGULATOR_MODE_HPM>;
-+			regulator-allow-set-load;
-+			regulator-allowed-modes = <RPMH_REGULATOR_MODE_LPM
-+						   RPMH_REGULATOR_MODE_HPM>;
-+		};
-+
-+		vreg_l15b_1p8: ldo15 {
-+			regulator-name = "vreg_l15b_1p8";
-+			regulator-min-microvolt = <1800000>;
-+			regulator-max-microvolt = <1800000>;
-+			regulator-initial-mode = <RPMH_REGULATOR_MODE_HPM>;
-+			regulator-allow-set-load;
-+			regulator-allowed-modes = <RPMH_REGULATOR_MODE_LPM
-+						   RPMH_REGULATOR_MODE_HPM>;
-+		};
-+
-+		vreg_l16b_2p8: ldo16 {
-+			regulator-name = "vreg_l16b_2p8";
-+			regulator-min-microvolt = <2800000>;
-+			regulator-max-microvolt = <2800000>;
-+		};
-+
-+		vreg_l17b_2p5: ldo17 {
-+			regulator-name = "vreg_l17b_2p5";
-+			regulator-min-microvolt = <2504000>;
-+			regulator-max-microvolt = <2504000>;
-+			regulator-initial-mode = <RPMH_REGULATOR_MODE_HPM>;
-+			regulator-allow-set-load;
-+			regulator-allowed-modes = <RPMH_REGULATOR_MODE_LPM
-+						   RPMH_REGULATOR_MODE_HPM>;
-+		};
-+	};
-+
-+	regulators-1 {
-+		compatible = "qcom,pm8550ve-rpmh-regulators";
-+		qcom,pmic-id = "d";
-+
-+		vdd-l1-supply = <&vreg_s7i_1p2>;
-+		vdd-l2-supply = <&vreg_s1d_0p97>;
-+		vdd-s1-supply = <&vph_pwr>;
-+		vdd-s4-supply = <&vph_pwr>;
-+
-+		vreg_s1d_0p97: smps1 {
-+			regulator-name = "vreg_s1d_0p97";
-+			regulator-min-microvolt = <880000>;
-+			regulator-max-microvolt = <1100000>;
-+			regulator-initial-mode = <RPMH_REGULATOR_MODE_HPM>;
-+		};
-+
-+		vreg_s4d_0p85: smps4 {
-+			regulator-name = "vreg_s4d_0p85";
-+			regulator-min-microvolt = <852000>;
-+			regulator-max-microvolt = <1036000>;
-+			regulator-initial-mode = <RPMH_REGULATOR_MODE_HPM>;
-+		};
-+
-+		vreg_l1d_1p2: ldo1 {
-+			regulator-name = "vreg_l1d_1p2";
-+			regulator-min-microvolt = <1200000>;
-+			regulator-max-microvolt = <1200000>;
-+			regulator-initial-mode = <RPMH_REGULATOR_MODE_HPM>;
-+			regulator-allow-set-load;
-+			regulator-allowed-modes = <RPMH_REGULATOR_MODE_LPM
-+						   RPMH_REGULATOR_MODE_HPM>;
-+		};
-+
-+		vreg_l2d_0p88: ldo2 {
-+			regulator-name = "vreg_l2d_0p88";
-+			regulator-min-microvolt = <880000>;
-+			regulator-max-microvolt = <912000>;
-+			regulator-initial-mode = <RPMH_REGULATOR_MODE_HPM>;
-+			regulator-allow-set-load;
-+			regulator-allowed-modes = <RPMH_REGULATOR_MODE_LPM
-+						   RPMH_REGULATOR_MODE_HPM>;
-+		};
-+	};
-+
-+	regulators-2 {
-+		compatible = "qcom,pm8550ve-rpmh-regulators";
-+		qcom,pmic-id = "f";
-+
-+		vdd-l1-supply = <&vreg_s1d_0p97>;
-+		vdd-l2-supply = <&vreg_s7i_1p2>;
-+		vdd-l3-supply = <&vreg_s3g_1p8>;
-+		vdd-s5-supply = <&vph_pwr>;
-+
-+		vreg_s5f_0p85: smps5 {
-+			regulator-name = "vreg_s5f_0p85";
-+			regulator-min-microvolt = <852000>;
-+			regulator-max-microvolt = <1000000>;
-+			regulator-initial-mode = <RPMH_REGULATOR_MODE_HPM>;
-+		};
-+
-+		vreg_l1f_0p88: ldo1 {
-+			regulator-name = "vreg_l1f_0p88";
-+			regulator-min-microvolt = <880000>;
-+			regulator-max-microvolt = <920000>;
-+			regulator-initial-mode = <RPMH_REGULATOR_MODE_HPM>;
-+			regulator-allow-set-load;
-+			regulator-allowed-modes = <RPMH_REGULATOR_MODE_LPM
-+						   RPMH_REGULATOR_MODE_HPM>;
-+		};
-+
-+		vreg_l2f_1p2: ldo2 {
-+			regulator-name = "vreg_l2f_1p2";
-+			regulator-min-microvolt = <1200000>;
-+			regulator-max-microvolt = <1200000>;
-+			regulator-initial-mode = <RPMH_REGULATOR_MODE_HPM>;
-+			regulator-allow-set-load;
-+			regulator-allowed-modes = <RPMH_REGULATOR_MODE_LPM
-+						   RPMH_REGULATOR_MODE_HPM>;
-+		};
-+
-+		vreg_l3f_1p8: ldo3 {
-+			regulator-name = "vreg_l3f_1p8";
-+			regulator-min-microvolt = <1800000>;
-+			regulator-max-microvolt = <1800000>;
-+			regulator-initial-mode = <RPMH_REGULATOR_MODE_HPM>;
-+			regulator-allow-set-load;
-+			regulator-allowed-modes = <RPMH_REGULATOR_MODE_LPM
-+						   RPMH_REGULATOR_MODE_HPM>;
-+		};
-+	};
-+
-+	regulators-3 {
-+		compatible = "qcom,pm8550ve-rpmh-regulators";
-+		qcom,pmic-id = "g";
-+
-+		vdd-l3-supply = <&vreg_s7i_1p2>;
-+		vdd-s3-supply = <&vph_pwr>;
-+
-+		vreg_s3g_1p8: smps3 {
-+			regulator-name = "vreg_s3g_1p8";
-+			regulator-min-microvolt = <1856000>;
-+			regulator-max-microvolt = <2000000>;
-+			regulator-initial-mode = <RPMH_REGULATOR_MODE_LPM>;
-+			regulator-allow-set-load;
-+			regulator-allowed-modes = <RPMH_REGULATOR_MODE_LPM
-+						   RPMH_REGULATOR_MODE_HPM>;
-+		};
-+
-+		vreg_l3g_1p2: ldo3 {
-+			regulator-name = "vreg_l3g_1p2";
-+			regulator-min-microvolt = <1200000>;
-+			regulator-max-microvolt = <1256000>;
-+			regulator-initial-mode = <RPMH_REGULATOR_MODE_HPM>;
-+			regulator-allow-set-load;
-+			regulator-allowed-modes = <RPMH_REGULATOR_MODE_LPM
-+						   RPMH_REGULATOR_MODE_HPM>;
-+		};
-+	};
-+
-+	regulators-4 {
-+		compatible = "qcom,pm8550ve-rpmh-regulators";
-+		qcom,pmic-id = "i";
-+
-+		vdd-l1-supply = <&vreg_s7i_1p2>;
-+		vdd-l2-supply = <&vreg_s7i_1p2>;
-+		vdd-l3-supply = <&vreg_s1d_0p97>;
-+		vdd-s7-supply = <&vph_pwr>;
-+
-+		vreg_s7i_1p2: smps7 {
-+			regulator-name = "vreg_s7i_1p2";
-+			regulator-min-microvolt = <1224000>;
-+			regulator-max-microvolt = <1340000>;
-+			regulator-initial-mode = <RPMH_REGULATOR_MODE_HPM>;
-+		};
-+
-+		vreg_l1i_1p2: ldo1 {
-+			regulator-name = "vreg_l1i_1p2";
-+			regulator-min-microvolt = <1200000>;
-+			regulator-max-microvolt = <1200000>;
-+		};
-+
-+		vreg_l2i_1p2: ldo2 {
-+			regulator-name = "vreg_l2i_1p2";
-+			regulator-min-microvolt = <1200000>;
-+			regulator-max-microvolt = <1200000>;
-+			regulator-initial-mode = <RPMH_REGULATOR_MODE_HPM>;
-+			regulator-allow-set-load;
-+			regulator-allowed-modes = <RPMH_REGULATOR_MODE_LPM
-+						   RPMH_REGULATOR_MODE_HPM>;
-+		};
-+
-+		vreg_l3i_0p88: ldo3 {
-+			regulator-name = "vreg_l3i_0p88";
-+			regulator-min-microvolt = <880000>;
-+			regulator-max-microvolt = <912000>;
-+			regulator-initial-mode = <RPMH_REGULATOR_MODE_HPM>;
-+			regulator-allow-set-load;
-+			regulator-allowed-modes = <RPMH_REGULATOR_MODE_LPM
-+						   RPMH_REGULATOR_MODE_HPM>;
-+		};
-+	};
-+
-+	regulators-5 {
-+		compatible = "qcom,pm8550vs-rpmh-regulators";
-+		qcom,pmic-id = "j";
-+
-+		vdd-l1-supply = <&vreg_s1d_0p97>;
-+
-+		vreg_l1j_0p9: ldo1 {
-+			regulator-name = "vreg_l1j_0p9";
-+			regulator-min-microvolt = <880000>;
-+			regulator-max-microvolt = <920000>;
-+			regulator-initial-mode = <RPMH_REGULATOR_MODE_HPM>;
-+			regulator-allow-set-load;
-+			regulator-allowed-modes = <RPMH_REGULATOR_MODE_LPM
-+						   RPMH_REGULATOR_MODE_HPM>;
-+		};
-+	};
-+};
-+
-+&gpi_dma1 {
-+	status = "okay";
-+};
-+
-+&i2c3 {
-+	status = "okay";
-+
-+	wcd_usbss: typec-mux@e {
-+		compatible = "qcom,wcd9395-usbss", "qcom,wcd9390-usbss";
-+		reg = <0xe>;
-+
-+		vdd-supply = <&vreg_l15b_1p8>;
-+
-+		mode-switch;
-+		orientation-switch;
-+
-+		ports {
-+			#address-cells = <1>;
-+			#size-cells = <0>;
-+
-+			port@0 {
-+				reg = <0>;
-+
-+				wcd_usbss_sbu_mux: endpoint {
-+					remote-endpoint = <&pmic_glink_sbu>;
-+				};
-+			};
-+		};
-+	};
-+};
-+
-+&pm8550_gpios {
-+	volume_down_n: volume-down-n-state {
-+		pins = "gpio6";
-+		function = "normal";
-+		bias-pull-up;
-+		input-enable;
-+		power-source = <1>; /* 1.8 V */
-+	};
-+};
-+
-+&pmih0108_eusb2_repeater {
-+	vdd18-supply = <&vreg_l15b_1p8>;
-+	vdd3-supply = <&vreg_l5b_3p1>;
-+
-+	status = "okay";
-+};
-+
-+&pmk8550_vadc {
-+	channel@144 {
-+		reg = <ADC5_GEN3_AMUX1_THM_100K_PU(1)>;
-+		label = "pm8550_skin_therm";
-+		qcom,ratiometric;
-+		qcom,hw-settle-time = <200>;
-+		qcom,pre-scaling = <1 1>;
-+	};
-+
-+	channel@146 {
-+		reg = <ADC5_GEN3_AMUX3_THM_100K_PU(1)>;
-+		label = "pm8550_wlan_therm";
-+		qcom,ratiometric;
-+		qcom,hw-settle-time = <200>;
-+		qcom,pre-scaling = <1 1>;
-+	};
-+
-+	channel@147 {
-+		reg = <ADC5_GEN3_AMUX4_THM_100K_PU(1)>;
-+		label = "pm8550_pa_therm_1";
-+		qcom,ratiometric;
-+		qcom,hw-settle-time = <200>;
-+		qcom,pre-scaling = <1 1>;
-+	};
-+
-+	channel@148 {
-+		reg = <ADC5_GEN3_AMUX5_THM_100K_PU(1)>;
-+		label = "pm8550_rear_tof_therm";
-+		qcom,ratiometric;
-+		qcom,hw-settle-time = <200>;
-+		qcom,pre-scaling = <1 1>;
-+	};
-+};
-+
-+&pon_pwrkey {
-+	status = "okay";
-+};
-+
-+&pon_resin {
-+	linux,code = <KEY_VOLUMEUP>;
-+
-+	status = "okay";
-+};
-+
-+&qupv3_1 {
-+	status = "okay";
-+};
-+
-+&remoteproc_adsp {
-+	firmware-name = "qcom/sm8750/OnePlus/erhai/adsp.mbn",
-+			"qcom/sm8750/OnePlus/erhai/adsp_dtb.mbn";
-+
-+	status = "okay";
-+};
-+
-+&tlmm {
-+	gpio-reserved-ranges = <36 4>, <74 1>;
-+};
-+
-+&uart7 {
-+	status = "okay";
-+};
-+
-+&ufs_mem_hc {
-+	reset-gpios = <&tlmm 215 GPIO_ACTIVE_LOW>;
-+
-+	vcc-supply = <&vreg_l17b_2p5>;
-+	vcc-max-microamp = <1300000>;
-+	vccq-supply = <&vreg_l1d_1p2>;
-+	vccq-max-microamp = <1200000>;
-+
-+	status = "okay";
-+};
-+
-+&ufs_mem_phy {
-+	vdda-phy-supply = <&vreg_l1j_0p9>;
-+	vdda-pll-supply = <&vreg_l3g_1p2>;
-+
-+	status = "okay";
-+};
-+
-+&usb {
-+	status = "okay";
-+};
-+
-+&usb_dp_qmpphy {
-+	vdda-phy-supply = <&vreg_l2d_0p88>;
-+	vdda-pll-supply = <&vreg_l3g_1p2>;
-+
-+	status = "okay";
-+};
-+
-+&usb_dp_qmpphy_out {
-+	remote-endpoint = <&pmic_glink_ss_in>;
-+};
-+
-+&usb_dwc3_hs {
-+	remote-endpoint = <&pmic_glink_hs_in>;
-+};
-+
-+&usb_hsphy {
-+	vdd-supply = <&vreg_l2d_0p88>;
-+	vdda12-supply = <&vreg_l3g_1p2>;
-+
-+	phys = <&pmih0108_eusb2_repeater>;
-+
-+	status = "okay";
-+};
+Changes in v8:
+- Complete rework, no longer memory-less, supports multiple modes, ERM support, etc.
+- Link to v7: https://lore.kernel.org/all/20221015172915.1436236-1-caleb@connolly.tech/
 
--- 
-2.56.1
+To: David Heidelberg <david@ixit.cz>
+To: Dmitry Torokhov <dmitry.torokhov@gmail.com>
+To: Rob Herring <robh@kernel.org>
+To: Krzysztof Kozlowski <krzk+dt@kernel.org>
+To: Conor Dooley <conor+dt@kernel.org>
+To: Lee Jones <lee@kernel.org>
+To: Stephen Boyd <sboyd@kernel.org>
+To: Bjorn Andersson <andersson@kernel.org>
+To: Konrad Dybcio <konradybcio@kernel.org>
+To: Abel Vesa <abelvesa@kernel.org>
+Cc: Andrey Derkach <gabin278@gmail.com>
+Cc: Alexey Minnekhanov <alexeymin@minlexx.ru>
+Cc: linux-arm-msm@vger.kernel.org
+Cc: linux-input@vger.kernel.org
+Cc: devicetree@vger.kernel.org
+Cc: linux-kernel@vger.kernel.org
+Cc: mfd@lists.linux.dev
+
+---
+Alexey Minnekhanov (1):
+      arm64: dts: qcom: sdm630-sony-xperia-nile: Add haptics node
+
+David Heidelberg (9):
+      dt-bindings: input: Add Qualcomm PMI8998 / PM660 haptics
+      dt-bindings: mfd: qcom,spmi-pmic: Allow the PMI8998 haptics child node
+      Input: qcom-pmi8998-haptics - Add Qualcomm PMI8998 / PM660 haptics driver
+      arm64: dts: qcom: pmi8998: Add haptics node
+      arm64: dts: qcom: sdm845-oneplus: Enable haptics
+      arm64: dts: qcom: sdm845-xiaomi-beryllium: Enable haptics
+      arm64: dts: qcom: sdm845-shift-axolotl: Enable haptics
+      arm64: dts: qcom: pm660: Add haptics node
+      arm64: dts: qcom: sdm660-xiaomi-lavender: Enable haptics
+
+ .../bindings/input/qcom,pmi8998-haptics.yaml       |  224 ++++
+ .../devicetree/bindings/mfd/qcom,spmi-pmic.yaml    |    4 +-
+ MAINTAINERS                                        |    9 +
+ arch/arm64/boot/dts/qcom/pm660.dtsi                |   11 +
+ arch/arm64/boot/dts/qcom/pmi8998.dtsi              |   11 +
+ .../boot/dts/qcom/sdm630-sony-xperia-nile.dtsi     |   10 +
+ .../arm64/boot/dts/qcom/sdm660-xiaomi-lavender.dts |   10 +
+ .../arm64/boot/dts/qcom/sdm845-oneplus-common.dtsi |   15 +
+ arch/arm64/boot/dts/qcom/sdm845-shift-axolotl.dts  |   12 +
+ .../dts/qcom/sdm845-xiaomi-beryllium-common.dtsi   |   12 +
+ drivers/input/misc/Kconfig                         |   14 +
+ drivers/input/misc/Makefile                        |    1 +
+ drivers/input/misc/qcom-pmi8998-haptics.c          | 1237 ++++++++++++++++++++
+ include/dt-bindings/input/qcom,haptics.h           |   36 +
+ 14 files changed, 1605 insertions(+), 1 deletion(-)
+---
+base-commit: 909ef7a9a30fa139e69e555e3606680f5cca7726
+change-id: 20260909-qcom-pmi8998-haptics-c46c81e00fe0
+
+Best regards,
+--  
+David Heidelberg <david@ixit.cz>
 
