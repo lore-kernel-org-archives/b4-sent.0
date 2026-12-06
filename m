@@ -1,11 +1,11 @@
 From: Ernest Borowski <ernest.borowski.git@proton.me>
-Date: Sun, 06 Dec 2026 19:15:29 +0100
-Subject: [PATCH v2 2/3] btrfs: test that a reflink starting with a hole
- keeps nbytes right
+Date: Sun, 06 Dec 2026 19:15:30 +0100
+Subject: [PATCH v2 3/3] btrfs: test a shrinking truncate close to the
+ qgroup limit
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261206-btrfs-dio-cow-rewrite-v2-2-0cf467e5a845@proton.me>
+Message-Id: <20261206-btrfs-dio-cow-rewrite-v2-3-0cf467e5a845@proton.me>
 References: <20261206-btrfs-dio-cow-rewrite-v2-0-0cf467e5a845@proton.me>
 In-Reply-To: <20261206-btrfs-dio-cow-rewrite-v2-0-0cf467e5a845@proton.me>
 To: fstests@vger.kernel.org
@@ -13,105 +13,110 @@ Cc: linux-btrfs@vger.kernel.org, Zorro Lang <zlang@kernel.org>,
  Anand Jain <asj@kernel.org>, Filipe Manana <fdmanana@suse.com>, 
  Ernest Borowski <ernest.borowski.git@proton.me>
 X-Mailer: b4 0.15.2
-X-Developer-Signature: v=1; a=openpgp-sha256; l=3257;
+X-Developer-Signature: v=1; a=openpgp-sha256; l=3551;
  i=ernest.borowski.git@proton.me; s=default; h=from:subject:message-id;
- bh=TnAuYjvhq6tUKjXtocZ8rQuw/z9G+2XHGVB8XPLdmyQ=;
- b=owGbwMvMwCVWzJ65uCpJ5D/jabUkhmzRZfbXeJK/XnALnBqSrcy/J5CtueBa2IvdOxZuFah+/
- ET95qrijlIWBjEuBlkxRZaO/zdCfEK+fVoWp9UHM4eVCWQIAxenAEwk4zPDP+P8d3fuiMXyr/ij
- emrGze9pHgVX9+3a97N1EfsD/2+OesZAFbHKOrs3+9ilvF7x4vK+rt3zjgqYGLjdtMw2v1K+SzC
- eBwA=
+ bh=6WQ5G9zBqcA1698a8fT3Y3sNumZnV0jeS28Af2oCuZ0=;
+ b=owGbwMvMwCVWzJ65uCpJ5D/jabUkhmzRZfYsPA+WXHwro/fvsf+XS4v/SH38/YO3IaO0/Kmfz
+ cqLIsG5HaUsDGJcDLJiiiwd/2+E+IR8+7QsTqsPZg4rE8gQBi5OAZjIyuMM/6OZ95dPvqLVqfN8
+ uebC3duvRlYGLhB83P3yYOD6LxMDrZcz/I/YmqNl9EvcVq7iIG+ew7M3k6fsC3V08HNP3+j+Rfb
+ wKwYA
 X-Developer-Key: i=ernest.borowski.git@proton.me; a=openpgp;
  fpr=88FFD8544C54F6F2A65E2A8E730769A37A6214FF
 X-Endpoint-Received: by B4 Relay for ernest.borowski.git@proton.me/default with auth_id=1589
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-A reflink whose source range starts with a hole drops the destination's
-extents under that hole in several transactions when there are many.
-The bytes dropped in a transaction that inserts no extent stayed in the
-destination's byte count, so stat() reported too many blocks and btrfs
-check reported "nbytes wrong". The test reflinks such a source over a
-file with 8000 small extents and checks the block count before and
-after a mount cycle; the fsck at the end checks it too.
+If a shrinking truncate fails with EDQUOT after the ordered extent of
+the dirty block at the new EOF has lowered disk_i_size, file extent
+items past the new EOF stay in place. A later write past EOF then makes
+btrfs check report "nbytes wrong". The test truncates one file per
+qgroup headroom from 0 to 192 KiB, writes past the new EOF, and lets
+the fsck at the end check the byte counts.
 
 Signed-off-by: Ernest Borowski <ernest.borowski.git@proton.me>
 ---
- tests/btrfs/367     | 58 +++++++++++++++++++++++++++++++++++++++++++++++++++++
- tests/btrfs/367.out |  3 +++
- 2 files changed, 61 insertions(+)
+ tests/btrfs/368     | 65 +++++++++++++++++++++++++++++++++++++++++++++++++++++
+ tests/btrfs/368.out |  2 ++
+ 2 files changed, 67 insertions(+)
 
-diff --git a/tests/btrfs/367 b/tests/btrfs/367
+diff --git a/tests/btrfs/368 b/tests/btrfs/368
 new file mode 100755
-index 00000000..39d96091
+index 00000000..2356d4f4
 --- /dev/null
-+++ b/tests/btrfs/367
-@@ -0,0 +1,58 @@
++++ b/tests/btrfs/368
+@@ -0,0 +1,65 @@
 +#! /bin/bash
 +# SPDX-License-Identifier: GPL-2.0
 +# Copyright (c) 2026 Ernest Borowski.  All Rights Reserved.
 +#
-+# FS QA Test 367
++# FS QA Test 368
 +#
-+# Test that a reflink whose source range starts with a hole keeps the number
-+# of bytes used by the destination file right when it drops many extents of
-+# the destination. The extents under the hole are dropped in several
-+# transactions when the block reserve of one runs out, and the bytes dropped
-+# in a transaction that inserted no extent used to stay counted, so stat()
-+# reported too many blocks and "btrfs check" reported "nbytes wrong".
++# Test that a shrinking truncate close to the qgroup limit keeps the number
++# of bytes used by the file right. The truncate used to fail with EDQUOT
++# after the ordered extent of the dirty block at the new EOF had lowered
++# disk_i_size to the new size, which left the file extent items past the
++# new EOF in place. A later write past EOF then added its length to the
++# inode's byte count without subtracting the extents it replaced, and
++# "btrfs check" reported "nbytes wrong".
 +#
 +. ./common/preamble
-+_begin_fstest auto quick clone
++_begin_fstest auto quick qgroup limit
 +
 +. ./common/filter
-+. ./common/reflink
 +
-+_require_scratch_reflink
++_require_scratch
++_require_qgroup_rescan
 +
 +_fixed_by_kernel_commit xxxxxxxxxxxx \
-+	"btrfs: update nbytes for every round of btrfs_replace_file_extents()"
-+
-+# Enough file extent items to fill several dozen leaves, so that dropping
-+# them takes more than one transaction.
-+nr_extents=8000
++	"btrfs: do not enforce qgroup limits on truncate transactions"
 +
 +_scratch_mkfs >> "$seqres.full" 2>&1 || _fail "mkfs failed"
 +_scratch_mount
 +blksz=$(_get_block_size "$SCRATCH_MNT")
-+_require_fs_space "$SCRATCH_MNT" $((nr_extents * 2 * blksz / 1024 + 1024))
-+len=$((nr_extents * 2 * blksz))
++$BTRFS_UTIL_PROG quota enable "$SCRATCH_MNT" >> "$seqres.full"
++_qgroup_rescan "$SCRATCH_MNT" >> "$seqres.full"
 +
-+# The destination has nr_extents separate extents: every other block is
-+# written.
-+cmds=()
-+for ((i = 0; i < nr_extents * 2; i += 2)); do
-+	cmds+=(-c "pwrite -S 0xcd -b $blksz $((i * blksz)) $blksz")
++old_size=$((64 * blksz))
++# Inside a block, so that the truncate writes that block back first.
++new_size=$((24 * blksz + 2160))
++
++# The truncate fails only when the qgroup headroom fits the write of the
++# block at the new EOF but not the truncate's transaction, a window that
++# depends on the node size: try every headroom up to 192 KiB, each on its
++# own file.
++for ((headroom = 0; headroom <= 196608; headroom += 4096)); do
++	f=$SCRATCH_MNT/file.$headroom
++	$XFS_IO_PROG -f -c "pwrite -S 0xcd 0 $old_size" -c fsync "$f" \
++		>> "$seqres.full"
++	sync
++	rfer=$($BTRFS_UTIL_PROG qgroup show --raw "$SCRATCH_MNT" |
++		awk '$1 == "0/5" { print $2 }')
++	$BTRFS_UTIL_PROG qgroup limit $((rfer + headroom)) 0/5 "$SCRATCH_MNT"
++	# Errors are expected here: either step can hit the limit.
++	{
++		$XFS_IO_PROG -c "pwrite -S 0xef $((new_size / blksz * blksz)) $blksz" "$f"
++		$XFS_IO_PROG -c "truncate $new_size" "$f"
++	} >> "$seqres.full" 2>&1
++	echo "headroom $headroom: size $(stat -c %s "$f")" >> "$seqres.full"
++	$BTRFS_UTIL_PROG qgroup limit none 0/5 "$SCRATCH_MNT"
++	# A write past the new EOF, over the old extents if they are still
++	# there.
++	size=$(stat -c %s "$f")
++	$XFS_IO_PROG -c "pwrite -S 0x11 $(((size + blksz - 1) / blksz * blksz)) 1M" \
++		-c fsync "$f" >> "$seqres.full"
 +done
-+{
-+	$XFS_IO_PROG -f "${cmds[@]}" -c fsync "$SCRATCH_MNT/dst"
-+	# The source is a hole over the destination's extents, then one block.
-+	$XFS_IO_PROG -f -c "pwrite -S 0xab -b $blksz $len $blksz" -c fsync \
-+		"$SCRATCH_MNT/src"
-+	$XFS_IO_PROG -c "reflink $SCRATCH_MNT/src 0 0 $((len + blksz))" \
-+		"$SCRATCH_MNT/dst"
-+} >> "$seqres.full"
 +
-+# The destination now has only the cloned block.
-+echo "blocks after reflink: $(($(stat -c %b "$SCRATCH_MNT/dst") * 512 / blksz))"
-+_scratch_unmount
-+_scratch_mount
-+echo "blocks after mount cycle: $(($(stat -c %b "$SCRATCH_MNT/dst") * 512 / blksz))"
-+
-+# The fsck at the end of the test checks the inode's byte count too.
++# The fsck at the end of the test checks the files' byte counts.
++echo "Silence is golden"
 +status=0
 +exit
-diff --git a/tests/btrfs/367.out b/tests/btrfs/367.out
+diff --git a/tests/btrfs/368.out b/tests/btrfs/368.out
 new file mode 100644
-index 00000000..90847750
+index 00000000..57f74658
 --- /dev/null
-+++ b/tests/btrfs/367.out
-@@ -0,0 +1,3 @@
-+QA output created by 367
-+blocks after reflink: 1
-+blocks after mount cycle: 1
++++ b/tests/btrfs/368.out
+@@ -0,0 +1,2 @@
++QA output created by 368
++Silence is golden
 
 -- 
 2.56.1
