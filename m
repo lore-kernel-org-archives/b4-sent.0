@@ -1,11 +1,10 @@
 From: Arun Iyengar <aiyengar1990@gmail.com>
-Date: Sun, 06 Dec 2026 05:57:46 +0000
-Subject: [PATCH v4 11/18] dt-bindings: iommu: verisilicon: Add the reset
- lines
+Date: Sun, 06 Dec 2026 05:57:47 +0000
+Subject: [PATCH v4 12/18] iommu/vsi: Deassert the reset lines on probe
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261206-hantro-robust-v4-11-b99d33a5ec6d@gmail.com>
+Message-Id: <20261206-hantro-robust-v4-12-b99d33a5ec6d@gmail.com>
 References: <20261206-hantro-robust-v4-0-b99d33a5ec6d@gmail.com>
 In-Reply-To: <20261206-hantro-robust-v4-0-b99d33a5ec6d@gmail.com>
 To: Nicolas Dufresne <nicolas.dufresne@collabora.com>, 
@@ -30,61 +29,70 @@ Cc: linux-media@vger.kernel.org, iommu@lists.linux.dev,
  Sascha Hauer <s.hauer@pengutronix.de>, 
  Arun Iyengar <aiyengar1990@gmail.com>
 X-Mailer: b4 0.15.2
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1796536657; l=1692;
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1796536657; l=1757;
  i=aiyengar1990@gmail.com; s=20261110; h=from:subject:message-id;
- bh=DG8SZ7oaVVm+5XayMBy/fIndEBcLFrEjqT2nUQ3Y1UA=;
- b=KEo10tgg9wVKZ+UZpxJ1stlWQxrwUh+dQmm1LzckUzoEWnrResLqHz4hIEW2GoPI3tq7gRgb0
- jsO/RWLlWnpAa7xp3ognbobywj8c2loFI4dT7JY1w8ML0B7+UUUjZKH
+ bh=7/YPVx4qDegy0I+GiqV2r/FsoZZRHAX+0GSiqjWtgfw=;
+ b=hk64fxfd+9KuGwzr+BOYYha/0GwX56u/WgK6m0mC0sfZID3WtyQ/saERtXPfxRuA8mq3gnkIH
+ OwrGXE8OXMLBs/OBAuEI1ojUM0dY5rTQIgMAheYkXO08/RcR27NT6Rq
 X-Developer-Key: i=aiyengar1990@gmail.com; a=ed25519;
  pk=zXpRgUTrhaFe6jLyPqbBy3ccfkj04w0g2690Wv3mg+0=
 X-Endpoint-Received: by B4 Relay for aiyengar1990@gmail.com/20261110 with auth_id=1480
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-The RK3588 AV1 IOMMU is part of the AV1 block and has no reset lines
-of its own: the four AV1 resets also cover it. Its registers can't be
-accessed while they are asserted. Describe them.
+The RK3588 AV1 IOMMU shares its reset lines with the decoder, and its
+registers can't be accessed while they are asserted. It writes them on
+attach, before the decoder's probe deasserts the resets.
+
+Deassert the resets on probe. They are released exclusive controls,
+acquired only for that, so the decoder can still use them.
 
 Suggested-by: Philipp Zabel <p.zabel@pengutronix.de>
-Reviewed-by: Rob Herring (Arm) <robh@kernel.org>
 Signed-off-by: Arun Iyengar <aiyengar1990@gmail.com>
 ---
- Documentation/devicetree/bindings/iommu/verisilicon,iommu.yaml | 10 ++++++++++
- 1 file changed, 10 insertions(+)
+ drivers/iommu/vsi-iommu.c | 16 ++++++++++++++++
+ 1 file changed, 16 insertions(+)
 
-diff --git a/Documentation/devicetree/bindings/iommu/verisilicon,iommu.yaml b/Documentation/devicetree/bindings/iommu/verisilicon,iommu.yaml
-index d3ce9e603b61..70df03102015 100644
---- a/Documentation/devicetree/bindings/iommu/verisilicon,iommu.yaml
-+++ b/Documentation/devicetree/bindings/iommu/verisilicon,iommu.yaml
-@@ -41,6 +41,13 @@ properties:
-   power-domains:
-     maxItems: 1
+diff --git a/drivers/iommu/vsi-iommu.c b/drivers/iommu/vsi-iommu.c
+index 5dac20b143a5..a3ec2fe5ecd5 100644
+--- a/drivers/iommu/vsi-iommu.c
++++ b/drivers/iommu/vsi-iommu.c
+@@ -33,6 +33,7 @@
+ #include <linux/of_platform.h>
+ #include <linux/platform_device.h>
+ #include <linux/pm_runtime.h>
++#include <linux/reset.h>
+ #include <linux/slab.h>
+ #include <linux/spinlock.h>
  
-+  resets:
-+    items:
-+      - description: AXI reset line
-+      - description: AXI bus interface unit reset line
-+      - description: APB reset line
-+      - description: APB bus interface unit reset line
+@@ -669,6 +670,7 @@ MODULE_DEVICE_TABLE(of, vsi_iommu_dt_ids);
+ static int vsi_iommu_probe(struct platform_device *pdev)
+ {
+ 	struct device *dev = &pdev->dev;
++	struct reset_control *resets;
+ 	struct vsi_iommu *iommu;
+ 	int err;
+ 
+@@ -688,6 +690,20 @@ static int vsi_iommu_probe(struct platform_device *pdev)
+ 	if  (iommu->num_clocks < 0)
+ 		return iommu->num_clocks;
+ 
++	/* Shared with the decoder. */
++	resets = devm_reset_control_array_get(dev, RESET_CONTROL_OPTIONAL_EXCLUSIVE_RELEASED);
++	if (IS_ERR(resets))
++		return PTR_ERR(resets);
 +
- required:
-   - compatible
-   - reg
-@@ -55,6 +62,7 @@ examples:
-   - |
-     #include <dt-bindings/clock/rockchip,rk3588-cru.h>
-     #include <dt-bindings/interrupt-controller/arm-gic.h>
-+    #include <dt-bindings/reset/rockchip,rk3588-cru.h>
- 
-     bus {
-       #address-cells = <2>;
-@@ -67,5 +75,7 @@ examples:
-         clocks = <&cru ACLK_AV1>, <&cru PCLK_AV1>;
-         clock-names = "core", "iface";
-         #iommu-cells = <0>;
-+        resets = <&cru SRST_A_AV1>, <&cru SRST_A_AV1_BIU>,
-+                 <&cru SRST_P_AV1>, <&cru SRST_P_AV1_BIU>;
-       };
-     };
++	err = reset_control_acquire(resets);
++	if (err)
++		return err;
++
++	err = reset_control_deassert(resets);
++	reset_control_release(resets);
++	if (err)
++		return err;
++
+ 	err = clk_bulk_prepare(iommu->num_clocks, iommu->clocks);
+ 	if (err)
+ 		return err;
 
 -- 
 2.55.0
