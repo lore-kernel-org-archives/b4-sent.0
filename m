@@ -1,148 +1,98 @@
-From: Ricardo Pardini <ricardo@pardini.net>
-Date: Sun, 06 Dec 2026 18:38:06 +0100
-Subject: [PATCH 4/4] arm64: dts: rockchip: Add Mixtile Blade 3 U.2 PCIe
- endpoint overlay
+From: Ernest Borowski <ernest.borowski.git@proton.me>
+Subject: [PATCH v3 0/3] btrfs: fix two nbytes over-counts, do not split COW
+ direct writes
+Date: Sun, 06 Dec 2026 19:14:06 +0100
+Message-Id: <20261206-btrfs-cow-dio-extent-split-v3-0-cb9e447989c9@proton.me>
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261206-rk3588-mixtile-blade3-v1-4-49e5e73f3968@pardini.net>
-References: <20261206-rk3588-mixtile-blade3-v1-0-49e5e73f3968@pardini.net>
-In-Reply-To: <20261206-rk3588-mixtile-blade3-v1-0-49e5e73f3968@pardini.net>
-To: Rob Herring <robh@kernel.org>, Krzysztof Kozlowski <krzk+dt@kernel.org>, 
- Conor Dooley <conor+dt@kernel.org>, Heiko Stuebner <heiko@sntech.de>
-Cc: devicetree@vger.kernel.org, linux-kernel@vger.kernel.org, 
- linux-arm-kernel@lists.infradead.org, linux-rockchip@lists.infradead.org, 
- Ricardo Pardini <ricardo@pardini.net>
-X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=openpgp-sha256; l=4434; i=ricardo@pardini.net;
- h=from:subject:message-id; bh=ZseBKSRDS/ij38M0wZmHouACJ96WCl/NAPrTFuQV9Fo=;
- b=owEBbQGS/pANAwAKATteP+Oex+3pAcsmYgBrFZ2MQ0zFxNKeTlcja4YihgpZJJLuBYWGNE1iZ
- bhPMTjoQ36JATMEAAEKAB0WIQSsGCMM9q/qytxIiJM7Xj/jnsft6QUCaxWdjAAKCRA7Xj/jnsft
- 6TJhCACkEjwxvEmcMyzCeMvAsQrJ1t4UA3CIVKMavB6uKg+UE5MslkHi8ZtNmj3nfk+2HZtGKQ+
- +RKRUvzw2oy1Fv2KauX9f39tUYTNlYHeJLNLImapc6RP+gS9h+vqYmf8pZQqGaXTuUCg3a6NVIb
- PY7wOXi8BuwUZbupXSnF3ySpB+FGScRRoOMqbbeycG6++Qowwgu3GC+QHo61GI2tfqeiMLbje2p
- SQioG50gdKIwI/oXyn0F5KNUlL+AOFwrrteM8CAXOk9yAiKVc20yCL5fnRuys4aFwpzoBqr4F2k
- 3vShc1OewY7uOX/exJMsTIb1RiH4DaT09E98hUs9VUvLdTXL
-X-Developer-Key: i=ricardo@pardini.net; a=openpgp;
- fpr=AC18230CF6AFEACADC4888933B5E3FE39EC7EDE9
-X-Endpoint-Received: by B4 Relay for ricardo@pardini.net/default with auth_id=588
+X-B4-Tracking: v=1; b=H4sIAAAAAAAC/43OQQ7CIBQE0KsY1n4FqjW68h7GBR8+FqPQANYa0
+ 7sLunFlXM5k8jJPlig6Smw3e7JIg0su+BKa+YzpTvkTgTMlM8llKyRfAeZoE+hwB+MC0JjJZ0j
+ 9xWVQreVGoeBoDCtAH8m68Y0fjp+cbngmnatYF6gSAUbldVerj33qljZE8MWum86lHOLj/XAQ1
+ frrzCBAwMZw3JBEibrd9zHk4BdXYvXMIL+p9U9KFoo3eiWw2Sq7xm9qmqYXLh0oi0UBAAA=
+X-Change-ID: 20261204-btrfs-cow-dio-extent-split-a6f0dab10bdd
+To: linux-btrfs@vger.kernel.org
+Cc: David Sterba <dsterba@suse.com>, Chris Mason <mason@kernel.org>, 
+ Qu Wenruo <wqu@suse.com>, Filipe Manana <fdmanana@suse.com>, 
+ stable@vger.kernel.org, Ernest Borowski <ernest.borowski.git@proton.me>
+X-Mailer: b4 0.15.2
+X-Developer-Signature: v=1; a=openpgp-sha256; l=3014;
+ i=ernest.borowski.git@proton.me; s=default; h=from:subject:message-id;
+ bh=0Z0vPzDnVwW8GyyOs6GHMHAb/mVv2sCUUoGtgEXQTGA=;
+ b=owGbwMvMwCVWzJ65uCpJ5D/jabUkhmzRpe8/BvLly3w77eU13fvOjoKO49vXJ3YseWbU+KH5+
+ sYJpw91d5SyMIhxMciKKbJ0/L8R4hPy7dOyOK0+mDmsTCBDGLg4BWAiLeqMDL3+195/sMqdn3FT
+ dEcZ2z1DLg9G9VdNFdy9TJWLC/LO3mb4n7Tjvm3272odmTcpgey3VuUJsRUn2v1Qrnv2u9S9KuI
+ 3NwA=
+X-Developer-Key: i=ernest.borowski.git@proton.me; a=openpgp;
+ fpr=88FFD8544C54F6F2A65E2A8E730769A37A6214FF
+X-Endpoint-Received: by B4 Relay for ernest.borowski.git@proton.me/default with auth_id=1589
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-The Blade 3 U.2 connector carries the RK3588 PCIe 3.0 x4 lanes. The
-Mixtile U.2 breakout board splits them into two x2 ports on SFF-8643
-connectors: J2 (PHY lanes 0/1) and J3 (lanes 2/3). With a cable from
-one board's J2 to another board's J3, two Blade 3 can be linked.
+v3 adds two nbytes over-count fixes before the direct IO patch of v1
+and v2. Both make "btrfs check" report "nbytes wrong" and date back to
+commit 2766ff61762c ("btrfs: update the number of bytes used by an
+inode atomically").
 
-Add an overlay for that setup, loaded on both boards: the PCIe3_4L
-Dual Mode controller, the only one with endpoint mode, runs as a x2
-endpoint on J2, and the PCIe3_2L controller as a x2 root complex on
-J3. The board whose J2 holds the cable is the endpoint. PERST# for J3
-is on GPIO4_B4, CLKREQ# on the U.2 connector, which the breakout board
-uses as PORT1_RESET.
+Patch 1: a reflink whose source starts with a hole drops destination
+extents across several transactions; the bytes dropped in a
+transaction that inserts no extent were never subtracted.
 
-As in the ROCK 5B endpoint overlay, each board uses its own reference
-clock (SRNS) and the PCIe SMMU is disabled.
+Patch 2: a shrinking truncate failing with -EDQUOT can leave extent
+items past EOF, and a later write past EOF then over-counts nbytes.
+btrfs/232 failed 11 of 360 runs without it and 0 of 384 with the
+series.
 
-Mixtile's U.2 documentation labels the two ports the other way round;
-the board (pages 12 and 18) and breakout schematics agree with this
-overlay.
+Patch 3: the direct IO change from v2, updated as listed below.
 
-Tested Gen3 x2 with pci-epf-test between two Blade 3.
+Tests on fstests@: btrfs/366 (patch 3), btrfs/367 (patch 1) and
+btrfs/368 (patch 2). Each fails without its patch and passes with it.
 
-Link: https://damwold5pt25n.cloudfront.net/blade3/file/Schematic_Blade_3_v1.2.0.pdf
-Link: https://downloads.mixtile.com/blade3/file/BLADE3_U2_Breakout_Board_Schematic_V110.pdf
-Signed-off-by: Ricardo Pardini <ricardo@pardini.net>
+Tested on btrfs for-next 14c2fa7e3d in QEMU with KASAN, lockdep and
+CONFIG_BTRFS_ASSERT: 953 tests (the quick group without btrfs/142 and
+143, which hang here, plus btrfs/366 to 368) across 16 VMs. Only
+btrfs/366 to 368 differed between the kernels; no KASAN, lockdep or
+assertion reports.
+
+A COW write still stops at a compressed extent and falls back to
+buffered IO. A full-block write does not read the old data, so it
+could extend past compressed extents. Is that worth a follow-up?
+
 ---
- arch/arm64/boot/dts/rockchip/Makefile              |  5 ++
- .../rockchip/rk3588-mixtile-blade3-u2-pcie-ep.dtso | 56 ++++++++++++++++++++++
- 2 files changed, 61 insertions(+)
+Changes in v3:
+- New patch 1: update nbytes in every round of
+  btrfs_replace_file_extents().
+- New patch 2: do not enforce qgroup limits on truncate transactions.
+- Patch 3: cap a COW mapping at fs_info->max_extent_size.
+- Patch 3: after a short allocation, cap the later mappings of the same
+  write at that length (a 128 MiB rewrite into 4 KiB free space holes:
+  35318 extent map lookups, against 294169 in v2 and 32768 unpatched).
+- Patch 3: cond_resched() in the extent map walk.
+- Patch 3: extent counts instead of throughput in the commit message.
+- Link to v2: https://patch.msgid.link/20261205-btrfs-cow-dio-extent-split-v2-1-03c41b39af5b@proton.me
 
-diff --git a/arch/arm64/boot/dts/rockchip/Makefile b/arch/arm64/boot/dts/rockchip/Makefile
-index a9ba38d8ff42..82e1e689d2a8 100644
---- a/arch/arm64/boot/dts/rockchip/Makefile
-+++ b/arch/arm64/boot/dts/rockchip/Makefile
-@@ -207,6 +207,7 @@ dtb-$(CONFIG_ARCH_ROCKCHIP) += rk3588-jaguar-ethernet-switch.dtbo
- dtb-$(CONFIG_ARCH_ROCKCHIP) += rk3588-jaguar-pre-ict-tester.dtbo
- dtb-$(CONFIG_ARCH_ROCKCHIP) += rk3588-lubancat-5io.dtb
- dtb-$(CONFIG_ARCH_ROCKCHIP) += rk3588-mixtile-blade3.dtb
-+dtb-$(CONFIG_ARCH_ROCKCHIP) += rk3588-mixtile-blade3-u2-pcie-ep.dtbo
- dtb-$(CONFIG_ARCH_ROCKCHIP) += rk3588-mnt-reform2.dtb
- dtb-$(CONFIG_ARCH_ROCKCHIP) += rk3588-nanopc-t6.dtb
- dtb-$(CONFIG_ARCH_ROCKCHIP) += rk3588-nanopc-t6-lts.dtb
-@@ -345,6 +346,10 @@ dtb-$(CONFIG_ARCH_ROCKCHIP) += rk3588-jaguar-pre-ict-tester.dtb
- rk3588-jaguar-pre-ict-tester-dtbs := rk3588-jaguar.dtb \
- 	rk3588-jaguar-pre-ict-tester.dtbo
- 
-+dtb-$(CONFIG_ARCH_ROCKCHIP) += rk3588-mixtile-blade3-u2-pcie-ep.dtb
-+rk3588-mixtile-blade3-u2-pcie-ep-dtbs := rk3588-mixtile-blade3.dtb \
-+	rk3588-mixtile-blade3-u2-pcie-ep.dtbo
-+
- dtb-$(CONFIG_ARCH_ROCKCHIP) += rk3588-rock-5b-pcie-ep.dtb
- rk3588-rock-5b-pcie-ep-dtbs := rk3588-rock-5b.dtb \
- 	rk3588-rock-5b-pcie-ep.dtbo
-diff --git a/arch/arm64/boot/dts/rockchip/rk3588-mixtile-blade3-u2-pcie-ep.dtso b/arch/arm64/boot/dts/rockchip/rk3588-mixtile-blade3-u2-pcie-ep.dtso
-new file mode 100644
-index 000000000000..54c6e0fb40fe
---- /dev/null
-+++ b/arch/arm64/boot/dts/rockchip/rk3588-mixtile-blade3-u2-pcie-ep.dtso
-@@ -0,0 +1,56 @@
-+// SPDX-License-Identifier: (GPL-2.0+ OR MIT)
-+/*
-+ * Mixtile Blade 3: split the U.2 PCIe 3.0 x4 into two x2 links for a
-+ * board-to-board link through two U.2 breakout boards and an SFF-8643
-+ * cable (one board's Port A to the other board's Port B).
-+ *
-+ * - breakout J2 (PHY lanes 0/1, PCIe3_4L Dual Mode controller): endpoint
-+ * - breakout J3 (PHY lanes 2/3, PCIe3_2L controller): root complex,
-+ *   PERST# on GPIO4_B4 (CLKREQ# on the U.2 connector, the breakout's
-+ *   PORT1_RESET)
-+ *
-+ * Load it on both boards: the board whose J2 holds the cable is the
-+ * endpoint. Each board uses its own reference clock (SRNS).
-+ * This takes the U.2 connector away from NVMe and the Cluster Box.
-+ */
-+
-+/dts-v1/;
-+/plugin/;
-+
-+#include <dt-bindings/gpio/gpio.h>
-+#include <dt-bindings/pinctrl/rockchip.h>
-+
-+&mmu600_pcie {
-+	status = "disabled";
-+};
-+
-+&pcie30phy {
-+	data-lanes = <1 1 2 2>;
-+	rockchip,rx-common-refclk-mode = <0 0 0 0>;
-+};
-+
-+&pcie3x2 {
-+	pinctrl-names = "default";
-+	pinctrl-0 = <&pcie30x2_rst>;
-+	reset-gpios = <&gpio4 RK_PB4 GPIO_ACTIVE_HIGH>;
-+	vpcie3v3-supply = <&vcc3v3_pcie_refclk>;
-+	status = "okay";
-+};
-+
-+&pcie3x4 {
-+	status = "disabled";
-+};
-+
-+&pcie3x4_ep {
-+	num-lanes = <2>;
-+	vpcie3v3-supply = <&vcc3v3_pcie_refclk>;
-+	status = "okay";
-+};
-+
-+&pinctrl {
-+	pcie {
-+		pcie30x2_rst: pcie30x2-rst {
-+			rockchip,pins = <4 RK_PB4 RK_FUNC_GPIO &pcfg_pull_none>;
-+		};
-+	};
-+};
+Changes in v2:
+- Fixes: points to f85781fb505e instead of e9b7b9d9e78e (Qu).
+- Shorter commit message; no code change.
+- Cc: stable stays at 7.3+ (the patch uses extent map helpers renamed
+  in 6.16).
+- Rebased onto for-next 14c2fa7e3d.
+- Link to v1: https://patch.msgid.link/20261204-btrfs-cow-dio-extent-split-v1-1-7d0b7e2b2bc6@proton.me
 
--- 
-2.47.3
+---
+Ernest Borowski (3):
+      btrfs: update nbytes for every round of btrfs_replace_file_extents()
+      btrfs: do not enforce qgroup limits on truncate transactions
+      btrfs: do not split COW direct writes at old extent boundaries
+
+ fs/btrfs/direct-io.c | 83 ++++++++++++++++++++++++++++++++++++++++++++++++++--
+ fs/btrfs/file.c      | 14 +++++++++
+ fs/btrfs/inode.c     | 12 ++++++--
+ 3 files changed, 104 insertions(+), 5 deletions(-)
+---
+base-commit: 14c2fa7e3ddfa035a7c1521050bd8d94c3d37f05
+change-id: 20261204-btrfs-cow-dio-extent-split-a6f0dab10bdd
+
+Best regards,
+--  
+Ernest Borowski <ernest.borowski.git@proton.me>
 
