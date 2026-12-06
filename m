@@ -1,11 +1,11 @@
 From: Bryam Vargas <hexlabsecurity@proton.me>
-Date: Sun, 06 Dec 2026 02:21:45 -0500
-Subject: [PATCH net v4 7/8] net/smc: skip the urgent byte when it is the
- next unread byte
+Date: Sun, 06 Dec 2026 02:21:46 -0500
+Subject: [PATCH net v4 8/8] net/smc: switch the cursors of a connection in
+ SMC_APPCLOSEWAIT1
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261206-b4-disp-7aa83bc6-v4-7-90de285008a0@proton.me>
+Message-Id: <20261206-b4-disp-7aa83bc6-v4-8-90de285008a0@proton.me>
 References: <20261206-b4-disp-7aa83bc6-v4-0-90de285008a0@proton.me>
 In-Reply-To: <20261206-b4-disp-7aa83bc6-v4-0-90de285008a0@proton.me>
 To: "D. Wythe" <alibuda@linux.alibaba.com>, Paolo Abeni <pabeni@redhat.com>, 
@@ -23,83 +23,68 @@ Cc: Simon Horman <horms@kernel.org>, Ursula Braun <ubraun@linux.ibm.com>,
  Wenjia Zhang <wenjia@linux.ibm.com>, Hidayath Khan <hidayath@linux.ibm.com>, 
  linux-s390@vger.kernel.org, linux-kernel@vger.kernel.org
 X-Mailer: b4 0.15.2
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1796541699; l=2690;
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1796541699; l=2667;
  i=hexlabsecurity@proton.me; s=default; h=from:subject:message-id;
- bh=Goyd3Hg07345Un8EdHJNFvuhbYQZNh1N6oNHPiTfKIY=;
- b=tvLvtQhXDYt2DtN+AcLxZAIs8PlAdL9lqi2RviqFD9lrtqt7alY8CygAX6ytO5ralJdkGkUAR
- lRcYkWFuc/dA9hMksvKi4SKXQoMw96zxH9O7ZrSmoNux2Jrbk3sEhYT
+ bh=x9ro8MF97SaDUvqhKDYjB+q81zrFqUlHdUKuhG42+ww=;
+ b=LzHgbh1+tW3MQ4MRb+67ZElBQX6zX+44nF5Yn20LV62bkyighEgHa0YHB+gdsTfnSrdTe60oL
+ Vbqb35ajNyZDvOl8XEyZ+EN3AxnLNgtaNRsZJzEKzfYeeHLxKD+Dt26
 X-Developer-Key: i=hexlabsecurity@proton.me; a=ed25519;
  pk=xw1AhCtQdvuoQc+bOQIYy9o8G++cp4/VniI2G/tc3G8=
 X-Endpoint-Received: by B4 Relay for hexlabsecurity@proton.me/default with auth_id=893
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-recv(MSG_OOB) returns the urgent byte and relies on
-smc_rx_update_consumer() to skip the byte's place in the RMB.
-recv(MSG_OOB) asks for that skip by setting urg_rx_skip_pend, but only
-when there is unread data in front of the byte. When the urgent byte is
-the next unread byte, e.g. after a one-byte send(MSG_OOB) to a reader
-that has read everything else, no skip is pending and urg_state is
-SMC_URG_READ: the byte is never skipped, and the sender, which waits
-for its urgent data to be consumed, stalls on its next send(). A
-zero-length recv(MSG_OOB) consumes the byte as well, but neither sets
-urg_rx_skip_pend nor calls smc_rx_update_consumer().
+smc_switch_conns() moves a connection to the new link without
+smc_switch_cursor() if its state is on a list of closing states.
+SMC_APPCLOSEWAIT1 is on that list, but data can still be sent in that
+state: smc_sendmsg() takes it while the peer has only shut down its
+write side, and data already queued goes out after the peer's close as
+well. Writes that were in flight on the old link are not sent again, and
+no failover validation message is sent; RFC 7609 section 4.6 requires
+both when a connection changes links.
 
-Set urg_rx_skip_pend whenever the reader has not passed the urgent
-byte, and call smc_rx_update_consumer() for any length.
+The connection's switch generation is not bumped either. So a
+completion that the old link delivers late is only ordered against
+tx_curs_fin, and that order comes from the u16 wrap. Once tx_curs_fin
+is more than 32768 wraps ahead of that completion's cursor, the
+completion reads as ahead of tx_curs_fin and is credited. sndbuf_space
+can then go past the send buffer size.
 
-Fixes: de8474eb9d50 ("net/smc: urgent data support")
+Take SMC_APPCLOSEWAIT1 out of the list, so that the connection is
+switched like one in SMC_ACTIVE. As with SMC_ACTIVE, the switch can
+wait for a free slot after it drops conns_lock. While the link group
+is listed, a close() that meanwhile frees the connection waits in
+smcr_buf_unuse(). It waits there for the LLC flow that the switch runs
+in, if any, and for llc_conf_mutex. Every caller of smc_switch_conns()
+holds llc_conf_mutex.
+
+Fixes: c6f02ebeea3a ("net/smc: switch connections to alternate link")
+Closes: https://lore.kernel.org/all/sashiko-outbox-249474@kernel.org/
 Suggested-by: Sidraya Jayagond <sidraya@linux.ibm.com>
-Cc: stable@vger.kernel.org
+Cc: stable@vger.kernel.org # depends on "net/smc: do not credit stale CDC completions after a link switch"
 Signed-off-by: Bryam Vargas <hexlabsecurity@proton.me>
 ---
- net/smc/smc_rx.c | 24 +++++++++++++-----------
- 1 file changed, 13 insertions(+), 11 deletions(-)
+ net/smc/smc_core.c | 4 +++-
+ 1 file changed, 3 insertions(+), 1 deletion(-)
 
-diff --git a/net/smc/smc_rx.c b/net/smc/smc_rx.c
-index fd58d4cb6594..0b68f1031ac2 100644
---- a/net/smc/smc_rx.c
-+++ b/net/smc/smc_rx.c
-@@ -345,12 +345,14 @@ static int smc_rx_recv_urg(struct smc_sock *smc, struct msghdr *msg, int len,
- 	valid = conn->urg_state == SMC_URG_VALID;
- 	if (valid) {
- 		byte = conn->urg_rx_byte;
--		if (len > 0) {
--			smc_curs_copy(&cons, &conn->local_tx_ctrl.cons, conn);
--			if (smc_curs_sdiff(conn->rmb_desc->len, &cons,
--					   &conn->urg_curs) > 1)
--				conn->urg_rx_skip_pend = true;
--		}
-+		/* The reader has not passed the urgent byte: have
-+		 * smc_rx_update_consumer() skip it once it is the next
-+		 * unread byte.
+diff --git a/net/smc/smc_core.c b/net/smc/smc_core.c
+index a32f676b19f8..a4783d73bd37 100644
+--- a/net/smc/smc_core.c
++++ b/net/smc/smc_core.c
+@@ -1165,11 +1165,13 @@ struct smc_link *smc_switch_conns(struct smc_link_group *lgr,
+ 		/* conn->lnk not yet set in SMC_INIT state */
+ 		if (smc->sk.sk_state == SMC_INIT)
+ 			continue;
++		/* not SMC_APPCLOSEWAIT1: data can still be sent there,
++		 * see smc_tx_sendmsg() and smc_tx_sndbuf_nonempty()
 +		 */
-+		smc_curs_copy(&cons, &conn->local_tx_ctrl.cons, conn);
-+		if (smc_curs_sdiff(conn->rmb_desc->len, &cons,
-+				   &conn->urg_curs) > 0)
-+			conn->urg_rx_skip_pend = true;
- 		if (!(flags & MSG_PEEK))
- 			WRITE_ONCE(conn->urg_state, SMC_URG_READ);
- 	}
-@@ -365,14 +367,14 @@ static int smc_rx_recv_urg(struct smc_sock *smc, struct msghdr *msg, int len,
- 		if (!(flags & MSG_TRUNC))
- 			rc = memcpy_to_msg(msg, &byte, 1);
- 		len = 1;
--		/* Urgent Byte was already accounted for, but trigger
--		 * skipping the urgent byte in non-inline case
--		 */
--		if (!(flags & MSG_PEEK))
--			smc_rx_update_consumer(smc, cons, 0);
- 	} else {
- 		msg->msg_flags |= MSG_TRUNC;
- 	}
-+	/* Urgent Byte was already accounted for, but trigger
-+	 * skipping the urgent byte in non-inline case
-+	 */
-+	if (!(flags & MSG_PEEK))
-+		smc_rx_update_consumer(smc, cons, 0);
- 
- 	return rc ? -EFAULT : len;
- }
+ 		if (smc->sk.sk_state == SMC_CLOSED ||
+ 		    smc->sk.sk_state == SMC_PEERCLOSEWAIT1 ||
+ 		    smc->sk.sk_state == SMC_PEERCLOSEWAIT2 ||
+ 		    smc->sk.sk_state == SMC_APPFINCLOSEWAIT ||
+-		    smc->sk.sk_state == SMC_APPCLOSEWAIT1 ||
+ 		    smc->sk.sk_state == SMC_APPCLOSEWAIT2 ||
+ 		    smc->sk.sk_state == SMC_PEERFINCLOSEWAIT ||
+ 		    smc->sk.sk_state == SMC_PEERABORTWAIT ||
 
 -- 
 2.56.1
