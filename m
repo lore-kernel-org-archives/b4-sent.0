@@ -1,14 +1,13 @@
 From: =?utf-8?q?Moln=C3=A1r_M=C3=A1t=C3=A9?= <matemolnar88@gmail.com>
-Subject: [PATCH 0/5] drm/rockchip: Add RK3126/RK3128 LVDS support
-Date: Sun, 06 Dec 2026 04:08:31 +0100
-Message-Id: <20261206-rk3128-lvds-v1-0-09543f8e1e9f@gmail.com>
+Date: Sun, 06 Dec 2026 04:08:32 +0100
+Subject: [PATCH 1/5] drm/rockchip: lvds: Do not override the panel bridge
+ funcs
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 8bit
-X-B4-Tracking: v=1; b=H4sIAK/RFGsC/yXMTQ5AMBBA4avIrDVpK6pcRSz8DAZBOohE3F2x/
- BbvXcDoCBmy4AKHBzEts4cKA6j7cu5QUOMNWmqjtDTCjZHSVkxHwyKySZyatrSxkuCL1WFL53f
- Li9+8VwPW27uA+34AEG3z6m8AAAA=
-X-Change-ID: 20261206-rk3128-lvds-387596fa8510
+Message-Id: <20261206-rk3128-lvds-v1-1-09543f8e1e9f@gmail.com>
+References: <20261206-rk3128-lvds-v1-0-09543f8e1e9f@gmail.com>
+In-Reply-To: <20261206-rk3128-lvds-v1-0-09543f8e1e9f@gmail.com>
 To: Sandy Huang <hjc@rock-chips.com>, 
  =?utf-8?q?Heiko_St=C3=BCbner?= <heiko@sntech.de>, 
  Andy Yan <andyshrk@163.com>, Chaoyi Chen <chaoyi.chen@rock-chips.com>, 
@@ -25,64 +24,94 @@ Cc: dri-devel@lists.freedesktop.org, linux-rockchip@lists.infradead.org,
  stable@vger.kernel.org, 
  =?utf-8?q?Moln=C3=A1r_M=C3=A1t=C3=A9?= <matemolnar88@gmail.com>
 X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1796526513; l=2383;
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1796526513; l=3139;
  i=matemolnar88@gmail.com; s=20261206; h=from:subject:message-id;
- bh=LYY8S8Sv0XsFJ+zsBIMuRX4mfXtNPb2c3ugxLN6wsUU=;
- b=tkgxyRoNP8lCXuUHWG2hR2AZvWhDBolKHbzA0ogpeVeYiPwz1SXfQDD3F7aUIvK/a+GplyblI
- U8leuTPedH7CdpIMTsfJckB+Xi/uMjsFkrCal6g0rRzce4kZKtBMfaY
+ bh=W+c+AijGARjG3a7OkdRjhZFcajKjxytreUxicQFqjkA=;
+ b=PhIMrYf9DXZ4cLKKRrgTnMJNQLNywGXI5yuGI9JH2frZKBRdDhfELjO9tsgIjtrMGZvMaWYRd
+ ulvYoIXXFMSBmA0dBtnBHY7Og/wp56lcFAG/HvGpAnna8uuaEoBIhI1
 X-Developer-Key: i=matemolnar88@gmail.com; a=ed25519;
  pk=o0eaP3d+Tu4uOuWOIB+3z9PU2PVp44IJx39jgd4q4F4=
 X-Endpoint-Received: by B4 Relay for matemolnar88@gmail.com/20261206 with auth_id=1759
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-This adds LVDS output for the RK3126/RK3128. The LVDS serializer on
-these SoCs is part of the shared MIPI/LVDS Inno D-PHY, which is already
-supported for DSI, and the remaining setup is a few GRF bits, so the
-encoder side is close to the PX30 one.
+rockchip_lvds_bind() wraps the panel in a panel bridge and then replaces
+that bridge's funcs, ops and driver_private with its own, which only
+implement get_modes() through lvds->panel. Since commit b71a623598d3
+("drm/panel: of_drm_find_panel() return a counted reference"), lvds->panel
+is cleared right after the panel bridge is created, so:
 
-Patch 1 is a fix for the existing driver and is independent of the
-rest: since the panel reference handling changed, rockchip_lvds keeps
-overriding the panel bridge funcs while lvds->panel is NULL, so no one
-powers the panel up any more. This affects the RK3288 and PX30 panels
-too, hence the stable tag.
+ - the panel bridge's own pre_enable/enable/disable/post_disable are
+   gone, and nothing calls the panel's prepare/enable any more;
+ - the drm_panel_prepare()/drm_panel_enable() calls left in the RK3288
+   and PX30 encoder hooks now get a NULL panel and do nothing.
 
-Patch 3 matters on its own as well: the RK3126 VOP has separate LVDS
-output enable and dclk polarity bits, and driving LVDS through the RGB
-bits leaves the LVDS dclk non-inverted. The panel then samples on the
-wrong edge, which shows up as stray dark pixels at 0x7f/0x80
-transitions.
+The panel supply is never enabled and the panel stays dark. On an RK3126
+board with a panel-lvds panel, vcc_lcd is switched off by the regulator
+core's unused-regulator cleanup while the CRTC is active.
 
-Tested on next-20261201 on a Denver TAQ-10162 tablet (RK3126, 1024x600
-LVDS panel, panel-lvds) with Phosh on top: without patch 1 the panel
-supply is switched off as unused and the screen stays dark, with it the
-picture is clean. The board DTS will follow in a separate series once
-the remaining pieces (AXP192 bits, touchscreen) are ready.
+The panel bridge already provides modes, atomic state handling and the
+panel power sequence, so drop the override and the now unused
+rockchip_lvds_bridge_funcs.
 
-I used an AI coding assistant (Claude) to find the panel bridge bug,
-draft the patches and commit messages, and run the hardware tests; I
-have reviewed and tested every patch myself.
-
+Fixes: b71a623598d3 ("drm/panel: of_drm_find_panel() return a counted reference")
+Cc: stable@vger.kernel.org
+Signed-off-by: Molnár Máté <matemolnar88@gmail.com>
 ---
-Molnár Máté (5):
-      drm/rockchip: lvds: Do not override the panel bridge funcs
-      dt-bindings: display: rockchip,lvds: Add RK3128 LVDS
-      drm/rockchip: vop: Use the RK3126 LVDS output bits for LVDS
-      drm/rockchip: lvds: Add RK3128 support
-      ARM: dts: rockchip: rk3128: Add LVDS node
+ drivers/gpu/drm/rockchip/rockchip_lvds.c | 26 --------------------------
+ 1 file changed, 26 deletions(-)
 
- .../bindings/display/rockchip/rockchip,lvds.yaml   |  5 +-
- arch/arm/boot/dts/rockchip/rk3128.dtsi             | 31 +++++++
- drivers/gpu/drm/rockchip/rockchip_drm_vop.c        |  6 ++
- drivers/gpu/drm/rockchip/rockchip_drm_vop.h        |  2 +
- drivers/gpu/drm/rockchip/rockchip_lvds.c           | 99 ++++++++++++++--------
- drivers/gpu/drm/rockchip/rockchip_lvds.h           |  6 ++
- drivers/gpu/drm/rockchip/rockchip_vop_reg.c        |  2 +
- 7 files changed, 114 insertions(+), 37 deletions(-)
----
-base-commit: d138596e9f822033490b2e577ec2ea64f2aa246c
-change-id: 20261206-rk3128-lvds-387596fa8510
+diff --git a/drivers/gpu/drm/rockchip/rockchip_lvds.c b/drivers/gpu/drm/rockchip/rockchip_lvds.c
+index 6b51fab44..231258974 100644
+--- a/drivers/gpu/drm/rockchip/rockchip_lvds.c
++++ b/drivers/gpu/drm/rockchip/rockchip_lvds.c
+@@ -60,11 +60,6 @@ struct rockchip_lvds {
+ 	struct dev_pin_info *pins;
+ };
+ 
+-static inline struct rockchip_lvds *brige_to_lvds(struct drm_bridge *bridge)
+-{
+-	return (struct rockchip_lvds *)bridge->driver_private;
+-}
+-
+ static inline struct rockchip_lvds *encoder_to_lvds(struct drm_encoder *encoder)
+ {
+ 	struct rockchip_encoder *rkencoder = to_rockchip_encoder(encoder);
+@@ -105,23 +100,6 @@ static inline int rockchip_lvds_name_to_output(const char *s)
+ 	return -EINVAL;
+ }
+ 
+-static int
+-rockchip_lvds_bridge_get_modes(struct drm_bridge *bridge, struct drm_connector *connector)
+-{
+-	struct rockchip_lvds *lvds = brige_to_lvds(bridge);
+-	struct drm_panel *panel = lvds->panel;
+-
+-	return drm_panel_get_modes(panel, connector);
+-}
+-
+-static const
+-struct drm_bridge_funcs rockchip_lvds_bridge_funcs = {
+-	.atomic_duplicate_state = drm_atomic_helper_bridge_duplicate_state,
+-	.atomic_destroy_state = drm_atomic_helper_bridge_destroy_state,
+-	.atomic_create_state = drm_atomic_helper_bridge_create_state,
+-	.get_modes = rockchip_lvds_bridge_get_modes,
+-};
+-
+ static int
+ rockchip_lvds_encoder_atomic_check(struct drm_encoder *encoder,
+ 				   struct drm_crtc_state *crtc_state,
+@@ -618,10 +596,6 @@ static int rockchip_lvds_bind(struct device *dev, struct device *master,
+ 	}
+ 
+ 	if (lvds->bridge) {
+-		lvds->bridge->driver_private = lvds;
+-		lvds->bridge->ops = DRM_BRIDGE_OP_MODES;
+-		lvds->bridge->funcs = &rockchip_lvds_bridge_funcs;
+-
+ 		ret = drm_bridge_attach(encoder, lvds->bridge, NULL, DRM_BRIDGE_ATTACH_NO_CONNECTOR);
+ 		if (ret)
+ 			goto err_free_bridge;
 
-Best regards,
---  
-Molnár Máté <matemolnar88@gmail.com>
+-- 
+2.43.0
 
