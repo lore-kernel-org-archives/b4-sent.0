@@ -1,10 +1,10 @@
 From: Lorenzo Golluscio <gollusciolorenzo@gmail.com>
-Date: Sun, 06 Dec 2026 20:18:09 +0100
-Subject: [PATCH 3/6] phy: qcom: add SM8750 M31 eUSB2 HS-PHY driver
+Date: Sun, 06 Dec 2026 20:18:10 +0100
+Subject: [PATCH 4/6] phy: qcom: qmp-ufs: add SM8750 QMP UFS PHY support
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261206-qcom-sm8750-support-v1-3-097c8842f1c5@gmail.com>
+Message-Id: <20261206-qcom-sm8750-support-v1-4-097c8842f1c5@gmail.com>
 References: <20261206-qcom-sm8750-support-v1-0-097c8842f1c5@gmail.com>
 In-Reply-To: <20261206-qcom-sm8750-support-v1-0-097c8842f1c5@gmail.com>
 To: Sumit Garg <sumit.garg@kernel.org>, u-boot@lists.u-boot-project.org, 
@@ -15,291 +15,308 @@ Cc: Tom Rini <trini@konsulko.com>, Lukasz Majewski <lukma@nabladev.com>,
  Marek Vasut <marek.vasut+usb@mailbox.org>, 
  Lorenzo Golluscio <gollusciolorenzo@gmail.com>
 X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1796585337; l=8089;
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1796585337; l=14847;
  i=gollusciolorenzo@gmail.com; s=default; h=from:subject:message-id;
- bh=JoB0yH08hRypJzDNMGAuN0MqmF9nEGDXML7T0obJNtI=;
- b=LuB8stR7Xkve3Lnsltd6siPBj98NOsQxjYWvn/Kcjter8fv7d0dyy6msgg+EvjhLHIk+/nt+Q
- FU5aFiavSRnD9vc4ii5GlbjLcT3CQmZdEIdSDVZcvHdxFOyUOdTlVib
+ bh=6kC2I1se7vAL2xXCrNlu+UXAq8XAALw8v/lfq7Ou2QM=;
+ b=SHD/7IoEX+zhE1RBOeZ4umjAaPEQu7zdiVMQvBU4HHaJiFVltHTjssNTaKNKUKLwwAlwFi7Sj
+ qLuuuwS6TsaD+JFqSvG0VQ1BfIUQnHXMf6gCCGEvvMHUxlyksEBuwLb
 X-Developer-Key: i=gollusciolorenzo@gmail.com; a=ed25519;
  pk=vjvEHm9EM/iCs/65F4jmg3XrFaZZvYGvZQRkjy5izFE=
 X-Endpoint-Received: by B4 Relay for gollusciolorenzo@gmail.com/default with auth_id=1767
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-Port the Qualcomm M31 eUSB2 High-Speed PHY driver from mainline Linux
-drivers/phy/qualcomm/phy-qcom-m31-eusb2.c for DWC3 USB operation on
-Snapdragon SM8750.
+Add the QSERDES V6 COM adaptive analog register definitions, V7 UFS
+TX/RX register header, and sm8750_ufsphy_cfg tables ported from mainline
+Linux drivers/phy/qualcomm/phy-qcom-qmp-ufs.c.
+
+Also run qmp_ufs_pcs_init() on cfg->tbls_hs_b during register
+initialization so SM8750's HS-B PCS configuration is applied (a no-op
+for existing configs whose tbls_hs_b.pcs_num is zero).
 
 Signed-off-by: Lorenzo Golluscio <gollusciolorenzo@gmail.com>
 ---
- drivers/phy/qcom/Kconfig              |   7 ++
- drivers/phy/qcom/Makefile             |   1 +
- drivers/phy/qcom/phy-qcom-m31-eusb2.c | 229 ++++++++++++++++++++++++++++++++++
- 3 files changed, 237 insertions(+)
+ drivers/phy/qcom/phy-qcom-qmp-qserdes-com-v6.h     |   7 +
+ .../phy/qcom/phy-qcom-qmp-qserdes-txrx-ufs-v7.h    |  67 +++++++++
+ drivers/phy/qcom/phy-qcom-qmp-ufs.c                | 149 +++++++++++++++++++++
+ 3 files changed, 223 insertions(+)
 
-diff --git a/drivers/phy/qcom/Kconfig b/drivers/phy/qcom/Kconfig
-index 1fdadacc..93cdc358 100644
---- a/drivers/phy/qcom/Kconfig
-+++ b/drivers/phy/qcom/Kconfig
-@@ -55,6 +55,13 @@ config PHY_QCOM_SNPS_EUSB2
- 	  High-Speed PHY driver. This driver supports the Hi-Speed PHY which
- 	  is usually paired with Synopsys DWC3 USB IPs on MSM SOCs.
+diff --git a/drivers/phy/qcom/phy-qcom-qmp-qserdes-com-v6.h b/drivers/phy/qcom/phy-qcom-qmp-qserdes-com-v6.h
+index 328c6c0b..258f3d30 100644
+--- a/drivers/phy/qcom/phy-qcom-qmp-qserdes-com-v6.h
++++ b/drivers/phy/qcom/phy-qcom-qmp-qserdes-com-v6.h
+@@ -86,4 +86,11 @@
+ #define QSERDES_V6_COM_CMN_STATUS				0x1d0
+ #define QSERDES_V6_COM_C_READY_STATUS				0x1f8
  
-+config PHY_QCOM_M31_EUSB2
-+	bool "Qualcomm M31 eUSB2 High-Speed PHY"
-+	depends on PHY && ARCH_SNAPDRAGON
-+	help
-+	  Enable this to support the Qualcomm M31 eUSB2 High-Speed PHY driver
-+	  found on Snapdragon SM8750 and newer SoCs.
-+
- config PHY_QCOM_USB_HS_28NM
- 	bool "Qualcomm 28nm High-Speed PHY"
- 	depends on PHY && ARCH_SNAPDRAGON
-diff --git a/drivers/phy/qcom/Makefile b/drivers/phy/qcom/Makefile
-index 714013dc..3c659133 100644
---- a/drivers/phy/qcom/Makefile
-+++ b/drivers/phy/qcom/Makefile
-@@ -6,5 +6,6 @@ obj-$(CONFIG_PHY_QCOM_QMP_UFS) += phy-qcom-qmp-ufs.o
- obj-$(CONFIG_PHY_QCOM_QUSB2) += phy-qcom-qusb2.o
- obj-$(CONFIG_PHY_QCOM_USB_SNPS_FEMTO_V2) += phy-qcom-snps-femto-v2.o
- obj-$(CONFIG_PHY_QCOM_SNPS_EUSB2) += phy-qcom-snps-eusb2.o
-+obj-$(CONFIG_PHY_QCOM_M31_EUSB2) += phy-qcom-m31-eusb2.o
- obj-$(CONFIG_PHY_QCOM_USB_HS_28NM) += phy-qcom-usb-hs-28nm.o
- obj-$(CONFIG_PHY_QCOM_USB_SS) += phy-qcom-usb-ss.o
-diff --git a/drivers/phy/qcom/phy-qcom-m31-eusb2.c b/drivers/phy/qcom/phy-qcom-m31-eusb2.c
++#define QSERDES_V6_COM_ADAPTIVE_ANALOG_CONFIG			0x268
++#define QSERDES_V6_COM_CP_CTRL_ADAPTIVE_MODE0			0x26c
++#define QSERDES_V6_COM_PLL_RCCTRL_ADAPTIVE_MODE0		0x270
++#define QSERDES_V6_COM_PLL_CCTRL_ADAPTIVE_MODE0			0x274
++#define QSERDES_V6_COM_CP_CTRL_ADAPTIVE_MODE1			0x278
++#define QSERDES_V6_COM_PLL_RCCTRL_ADAPTIVE_MODE1		0x27c
++#define QSERDES_V6_COM_PLL_CCTRL_ADAPTIVE_MODE1			0x280
+ #endif
+diff --git a/drivers/phy/qcom/phy-qcom-qmp-qserdes-txrx-ufs-v7.h b/drivers/phy/qcom/phy-qcom-qmp-qserdes-txrx-ufs-v7.h
 new file mode 100644
-index 00000000..30e1a3fe
+index 00000000..3f052249
 --- /dev/null
-+++ b/drivers/phy/qcom/phy-qcom-m31-eusb2.c
-@@ -0,0 +1,229 @@
-+// SPDX-License-Identifier: GPL-2.0-only
++++ b/drivers/phy/qcom/phy-qcom-qmp-qserdes-txrx-ufs-v7.h
+@@ -0,0 +1,67 @@
++/* SPDX-License-Identifier: GPL-2.0 */
 +/*
-+ * Qualcomm M31 eUSB2 High-Speed PHY driver for U-Boot
-+ *
-+ * Based on Linux drivers/phy/qualcomm/phy-qcom-m31-eusb2.c
-+ * Copyright (c) 2024-2025 Qualcomm Innovation Center, Inc.
++ * Copyright (c) 2024, Linaro Limited
 + */
 +
-+#include <clk.h>
-+#include <dm.h>
-+#include <dm/device_compat.h>
-+#include <generic-phy.h>
-+#include <reset.h>
-+#include <asm/io.h>
-+#include <linux/bitfield.h>
-+#include <linux/bitops.h>
-+#include <linux/delay.h>
++#ifndef QCOM_PHY_QMP_QSERDES_TXRX_UFS_V7_H_
++#define QCOM_PHY_QMP_QSERDES_TXRX_UFS_V7_H_
 +
-+#define USB_PHY_UTMI_CTRL0		0x3c
-+#define SLEEPM				BIT(0)
++#define QSERDES_UFS_V7_TX_RES_CODE_LANE_TX				0x28
++#define QSERDES_UFS_V7_TX_RES_CODE_LANE_RX				0x2c
++#define QSERDES_UFS_V7_TX_RES_CODE_LANE_OFFSET_TX			0x30
++#define QSERDES_UFS_V7_TX_RES_CODE_LANE_OFFSET_RX			0x34
++#define QSERDES_UFS_V7_TX_LANE_MODE_1					0x7c
++#define QSERDES_UFS_V7_TX_FR_DCC_CTRL					0x108
 +
-+#define USB_PHY_UTMI_CTRL5		0x50
-+#define POR				BIT(1)
-+
-+#define USB_PHY_HS_PHY_CTRL_COMMON0	0x54
-+#define PHY_ENABLE			BIT(0)
-+#define SIDDQ_SEL			BIT(1)
-+#define SIDDQ				BIT(2)
-+#define FSEL				GENMASK(6, 4)
-+#define FSEL_38_4_MHZ_VAL		0x6
-+
-+#define USB_PHY_HS_PHY_CTRL2		0x64
-+#define USB2_SUSPEND_N			BIT(2)
-+#define USB2_SUSPEND_N_SEL		BIT(3)
-+
-+#define USB_PHY_CFG0			0x94
-+#define UTMI_PHY_CMN_CTRL_OVERRIDE_EN	BIT(1)
-+
-+#define USB_PHY_FSEL_SEL		0xb8
-+#define FSEL_SEL			BIT(0)
-+
-+#define USB_PHY_CFG1			0x154
-+#define PLL_EN				BIT(0)
-+
-+#define USB_PHY_XCFGI_7_0		0x15c
-+#define PLL_LOCK_TIME			GENMASK(1, 0)
-+
-+#define USB_PHY_XCFGI_31_24		0x168
-+#define HSTX_SLEW			GENMASK(2, 0)
-+
-+#define USB_PHY_XCFGI_39_32		0x16c
-+#define HSTX_PE				GENMASK(3, 2)
-+
-+#define USB_PHY_XCFGI_71_64		0x17c
-+#define HSTX_SWING			GENMASK(3, 0)
-+
-+struct m31_phy_tbl_entry {
-+	u32 off;
-+	u32 mask;
-+	u32 val;
++#define QSERDES_UFS_V7_RX_UCDR_FASTLOCK_FO_GAIN_RATE4                   0x10
++#define QSERDES_UFS_V7_RX_UCDR_FASTLOCK_SO_GAIN_RATE4                   0x24
++#define QSERDES_UFS_V7_RX_UCDR_SO_SATURATION				0x28
++#define QSERDES_UFS_V7_RX_UCDR_FASTLOCK_COUNT_HIGH_RATE4                0x54
++#define QSERDES_UFS_V7_RX_UCDR_PI_CTRL1					0x58
++#define QSERDES_UFS_V7_RX_TERM_BW_CTRL0					0xc4
++#define QSERDES_UFS_V7_RX_UCDR_FO_GAIN_RATE2                            0xd4
++#define QSERDES_UFS_V7_RX_UCDR_FO_GAIN_RATE4                            0xdc
++#define QSERDES_UFS_V7_RX_UCDR_SO_GAIN_RATE4                            0xf0
++#define QSERDES_UFS_V7_RX_UCDR_PI_CONTROLS                              0xf4
++#define QSERDES_UFS_V7_RX_VGA_CAL_MAN_VAL                               0x178
++#define QSERDES_UFS_V7_RX_EQU_ADAPTOR_CNTRL4                            0x1b4
++#define QSERDES_UFS_V7_RX_EQ_OFFSET_ADAPTOR_CNTRL1                      0x1cc
++#define QSERDES_UFS_V7_RX_OFFSET_ADAPTOR_CNTRL3                         0x1d4
++#define QSERDES_UFS_V7_RX_INTERFACE_MODE                                0x1f0
++#define QSERDES_UFS_V7_RX_MODE_RATE_0_1_B0				0x218
++#define QSERDES_UFS_V7_RX_MODE_RATE_0_1_B1				0x21C
++#define QSERDES_UFS_V7_RX_MODE_RATE_0_1_B2				0x220
++#define QSERDES_UFS_V7_RX_MODE_RATE_0_1_B3				0x224
++#define QSERDES_UFS_V7_RX_MODE_RATE_0_1_B4				0x228
++#define QSERDES_UFS_V7_RX_MODE_RATE_0_1_B6				0x230
++#define QSERDES_UFS_V7_RX_MODE_RATE_0_1_B7				0x234
++#define QSERDES_UFS_V7_RX_MODE_RATE2_B3					0x248
++#define QSERDES_UFS_V7_RX_MODE_RATE2_B6					0x254
++#define QSERDES_UFS_V7_RX_MODE_RATE2_B7					0x258
++#define QSERDES_UFS_V7_RX_MODE_RATE3_B0					0x260
++#define QSERDES_UFS_V7_RX_MODE_RATE3_B1					0x264
++#define QSERDES_UFS_V7_RX_MODE_RATE3_B2					0x268
++#define QSERDES_UFS_V7_RX_MODE_RATE3_B3					0x26c
++#define QSERDES_UFS_V7_RX_MODE_RATE3_B4					0x270
++#define QSERDES_UFS_V7_RX_MODE_RATE3_B5					0x274
++#define QSERDES_UFS_V7_RX_MODE_RATE3_B7					0x27c
++#define QSERDES_UFS_V7_RX_MODE_RATE3_B8					0x280
++#define QSERDES_UFS_V7_RX_MODE_RATE4_SA_B0				0x284
++#define QSERDES_UFS_V7_RX_MODE_RATE4_SA_B1				0x288
++#define QSERDES_UFS_V7_RX_MODE_RATE4_SA_B2				0x28c
++#define QSERDES_UFS_V7_RX_MODE_RATE4_SA_B3				0x290
++#define QSERDES_UFS_V7_RX_MODE_RATE4_SA_B4				0x294
++#define QSERDES_UFS_V7_RX_MODE_RATE4_SA_B5				0x298
++#define QSERDES_UFS_V7_RX_MODE_RATE4_SA_B6				0x29c
++#define QSERDES_UFS_V7_RX_MODE_RATE4_SA_B7				0x2a0
++#define QSERDES_UFS_V7_RX_MODE_RATE4_SB_B0				0x2a8
++#define QSERDES_UFS_V7_RX_MODE_RATE4_SB_B1				0x2ac
++#define QSERDES_UFS_V7_RX_MODE_RATE4_SB_B2				0x2b0
++#define QSERDES_UFS_V7_RX_MODE_RATE4_SB_B3				0x2b4
++#define QSERDES_UFS_V7_RX_MODE_RATE4_SB_B4				0x2b8
++#define QSERDES_UFS_V7_RX_MODE_RATE4_SB_B5				0x2bc
++#define QSERDES_UFS_V7_RX_MODE_RATE4_SB_B6				0x2c0
++#define QSERDES_UFS_V7_RX_MODE_RATE4_SB_B7				0x2c4
++#define QSERDES_UFS_V7_RX_DLL0_FTUNE_CTRL				0x348
++#define QSERDES_UFS_V7_RX_SIGDET_CAL_TRIM				0x380
++#endif
+diff --git a/drivers/phy/qcom/phy-qcom-qmp-ufs.c b/drivers/phy/qcom/phy-qcom-qmp-ufs.c
+index 35fa38a5..3087ee53 100644
+--- a/drivers/phy/qcom/phy-qcom-qmp-ufs.c
++++ b/drivers/phy/qcom/phy-qcom-qmp-ufs.c
+@@ -38,6 +38,7 @@
+ #include "phy-qcom-qmp-qserdes-txrx-v4.h"
+ #include "phy-qcom-qmp-qserdes-txrx-v5.h"
+ #include "phy-qcom-qmp-qserdes-txrx-ufs-v6.h"
++#include "phy-qcom-qmp-qserdes-txrx-ufs-v7.h"
+ 
+ /* QPHY_SW_RESET bit */
+ #define SW_RESET				BIT(0)
+@@ -707,6 +708,124 @@ static const struct qmp_ufs_init_tbl sm8650_ufsphy_pcs[] = {
+ 	QMP_PHY_INIT_CFG(QPHY_V6_PCS_UFS_RX_HSG5_SYNC_WAIT_TIME, 0x9e),
+ };
+ 
++static const struct qmp_ufs_init_tbl sm8750_ufsphy_serdes[] = {
++	QMP_PHY_INIT_CFG(QSERDES_V6_COM_SYSCLK_EN_SEL, 0xd9),
++	QMP_PHY_INIT_CFG(QSERDES_V6_COM_CMN_CONFIG_1, 0x16),
++	QMP_PHY_INIT_CFG(QSERDES_V6_COM_HSCLK_SEL_1, 0x11),
++	QMP_PHY_INIT_CFG(QSERDES_V6_COM_HSCLK_HS_SWITCH_SEL_1, 0x00),
++	QMP_PHY_INIT_CFG(QSERDES_V6_COM_LOCK_CMP_EN, 0x01),
++	QMP_PHY_INIT_CFG(QSERDES_V6_COM_LOCK_CMP_CFG, 0x60),
++	QMP_PHY_INIT_CFG(QSERDES_V6_COM_PLL_IVCO, 0x1f),
++	QMP_PHY_INIT_CFG(QSERDES_V6_COM_PLL_IVCO_MODE1, 0x1f),
++	QMP_PHY_INIT_CFG(QSERDES_V6_COM_CMN_IETRIM, 0x07),
++	QMP_PHY_INIT_CFG(QSERDES_V6_COM_CMN_IPTRIM, 0x20),
++	QMP_PHY_INIT_CFG(QSERDES_V6_COM_VCO_TUNE_MAP, 0x04),
++	QMP_PHY_INIT_CFG(QSERDES_V6_COM_VCO_TUNE_CTRL, 0x40),
++	QMP_PHY_INIT_CFG(QSERDES_V6_COM_ADAPTIVE_ANALOG_CONFIG, 0x06),
++	QMP_PHY_INIT_CFG(QSERDES_V6_COM_DEC_START_MODE0, 0x41),
++	QMP_PHY_INIT_CFG(QSERDES_V6_COM_CP_CTRL_MODE0, 0x06),
++	QMP_PHY_INIT_CFG(QSERDES_V6_COM_PLL_RCTRL_MODE0, 0x18),
++	QMP_PHY_INIT_CFG(QSERDES_V6_COM_PLL_CCTRL_MODE0, 0x14),
++	QMP_PHY_INIT_CFG(QSERDES_V6_COM_CP_CTRL_ADAPTIVE_MODE0, 0x06),
++	QMP_PHY_INIT_CFG(QSERDES_V6_COM_PLL_RCCTRL_ADAPTIVE_MODE0, 0x18),
++	QMP_PHY_INIT_CFG(QSERDES_V6_COM_PLL_CCTRL_ADAPTIVE_MODE0, 0x14),
++	QMP_PHY_INIT_CFG(QSERDES_V6_COM_LOCK_CMP1_MODE0, 0x7f),
++	QMP_PHY_INIT_CFG(QSERDES_V6_COM_LOCK_CMP2_MODE0, 0x06),
++	QMP_PHY_INIT_CFG(QSERDES_V6_COM_BIN_VCOCAL_CMP_CODE1_MODE0, 0x92),
++	QMP_PHY_INIT_CFG(QSERDES_V6_COM_BIN_VCOCAL_CMP_CODE2_MODE0, 0x1e),
++	QMP_PHY_INIT_CFG(QSERDES_V6_COM_DEC_START_MODE1, 0x4c),
++	QMP_PHY_INIT_CFG(QSERDES_V6_COM_CP_CTRL_MODE1, 0x06),
++	QMP_PHY_INIT_CFG(QSERDES_V6_COM_PLL_RCTRL_MODE1, 0x18),
++	QMP_PHY_INIT_CFG(QSERDES_V6_COM_PLL_CCTRL_MODE1, 0x14),
++	QMP_PHY_INIT_CFG(QSERDES_V6_COM_CP_CTRL_ADAPTIVE_MODE1, 0x06),
++	QMP_PHY_INIT_CFG(QSERDES_V6_COM_PLL_RCCTRL_ADAPTIVE_MODE1, 0x18),
++	QMP_PHY_INIT_CFG(QSERDES_V6_COM_PLL_CCTRL_ADAPTIVE_MODE1, 0x14),
++	QMP_PHY_INIT_CFG(QSERDES_V6_COM_LOCK_CMP1_MODE1, 0x99),
++	QMP_PHY_INIT_CFG(QSERDES_V6_COM_LOCK_CMP2_MODE1, 0x07),
++	QMP_PHY_INIT_CFG(QSERDES_V6_COM_BIN_VCOCAL_CMP_CODE1_MODE1, 0xbe),
++	QMP_PHY_INIT_CFG(QSERDES_V6_COM_BIN_VCOCAL_CMP_CODE2_MODE1, 0x23),
 +};
 +
-+#define M31_EUSB_PHY_INIT_CFG(o, b, v)	{ .off = (o), .mask = (b), .val = (v) }
-+
-+static const struct m31_phy_tbl_entry m31_eusb2_setup_tbl[] = {
-+	M31_EUSB_PHY_INIT_CFG(USB_PHY_CFG0, UTMI_PHY_CMN_CTRL_OVERRIDE_EN, 1),
-+	M31_EUSB_PHY_INIT_CFG(USB_PHY_UTMI_CTRL5, POR, 1),
-+	M31_EUSB_PHY_INIT_CFG(USB_PHY_HS_PHY_CTRL_COMMON0, PHY_ENABLE, 1),
-+	M31_EUSB_PHY_INIT_CFG(USB_PHY_CFG1, PLL_EN, 0),
-+	M31_EUSB_PHY_INIT_CFG(USB_PHY_FSEL_SEL, FSEL_SEL, 1),
++static const struct qmp_ufs_init_tbl sm8750_ufsphy_tx[] = {
++	QMP_PHY_INIT_CFG(QSERDES_UFS_V7_TX_LANE_MODE_1, 0x00),
++	QMP_PHY_INIT_CFG(QSERDES_UFS_V7_TX_RES_CODE_LANE_OFFSET_TX, 0x07),
++	QMP_PHY_INIT_CFG(QSERDES_UFS_V7_TX_RES_CODE_LANE_OFFSET_RX, 0x17),
 +};
 +
-+static const struct m31_phy_tbl_entry m31_eusb2_override_tbl[] = {
-+	M31_EUSB_PHY_INIT_CFG(USB_PHY_XCFGI_39_32, HSTX_PE, 0),
-+	M31_EUSB_PHY_INIT_CFG(USB_PHY_XCFGI_71_64, HSTX_SWING, 7),
-+	M31_EUSB_PHY_INIT_CFG(USB_PHY_XCFGI_31_24, HSTX_SLEW, 0),
-+	M31_EUSB_PHY_INIT_CFG(USB_PHY_XCFGI_7_0, PLL_LOCK_TIME, 0),
++static const struct qmp_ufs_init_tbl sm8750_ufsphy_rx[] = {
++	QMP_PHY_INIT_CFG(QSERDES_UFS_V7_RX_UCDR_FO_GAIN_RATE2, 0x0c),
++	QMP_PHY_INIT_CFG(QSERDES_UFS_V7_RX_UCDR_FO_GAIN_RATE4, 0x0c),
++	QMP_PHY_INIT_CFG(QSERDES_UFS_V7_RX_UCDR_SO_GAIN_RATE4, 0x04),
++	QMP_PHY_INIT_CFG(QSERDES_UFS_V7_RX_EQ_OFFSET_ADAPTOR_CNTRL1, 0x14),
++	QMP_PHY_INIT_CFG(QSERDES_UFS_V7_RX_UCDR_PI_CONTROLS, 0x07),
++	QMP_PHY_INIT_CFG(QSERDES_UFS_V7_RX_OFFSET_ADAPTOR_CNTRL3, 0x0e),
++	QMP_PHY_INIT_CFG(QSERDES_UFS_V7_RX_UCDR_FASTLOCK_COUNT_HIGH_RATE4, 0x02),
++	QMP_PHY_INIT_CFG(QSERDES_UFS_V7_RX_UCDR_FASTLOCK_FO_GAIN_RATE4, 0x1c),
++	QMP_PHY_INIT_CFG(QSERDES_UFS_V7_RX_UCDR_FASTLOCK_SO_GAIN_RATE4, 0x06),
++	QMP_PHY_INIT_CFG(QSERDES_UFS_V7_RX_VGA_CAL_MAN_VAL, 0x8e),
++	QMP_PHY_INIT_CFG(QSERDES_UFS_V7_RX_EQU_ADAPTOR_CNTRL4, 0x0f),
++	QMP_PHY_INIT_CFG(QSERDES_UFS_V7_RX_MODE_RATE_0_1_B0, 0xce),
++	QMP_PHY_INIT_CFG(QSERDES_UFS_V7_RX_MODE_RATE_0_1_B1, 0xce),
++	QMP_PHY_INIT_CFG(QSERDES_UFS_V7_RX_MODE_RATE_0_1_B2, 0x18),
++	QMP_PHY_INIT_CFG(QSERDES_UFS_V7_RX_MODE_RATE_0_1_B3, 0x1a),
++	QMP_PHY_INIT_CFG(QSERDES_UFS_V7_RX_MODE_RATE_0_1_B4, 0x0f),
++	QMP_PHY_INIT_CFG(QSERDES_UFS_V7_RX_MODE_RATE_0_1_B6, 0x60),
++	QMP_PHY_INIT_CFG(QSERDES_UFS_V7_RX_MODE_RATE_0_1_B7, 0x62),
++	QMP_PHY_INIT_CFG(QSERDES_UFS_V7_RX_MODE_RATE2_B3, 0x9a),
++	QMP_PHY_INIT_CFG(QSERDES_UFS_V7_RX_MODE_RATE2_B6, 0xe2),
++	QMP_PHY_INIT_CFG(QSERDES_UFS_V7_RX_MODE_RATE2_B7, 0x06),
++	QMP_PHY_INIT_CFG(QSERDES_UFS_V7_RX_MODE_RATE3_B0, 0x1b),
++	QMP_PHY_INIT_CFG(QSERDES_UFS_V7_RX_MODE_RATE3_B1, 0x1b),
++	QMP_PHY_INIT_CFG(QSERDES_UFS_V7_RX_MODE_RATE3_B2, 0x98),
++	QMP_PHY_INIT_CFG(QSERDES_UFS_V7_RX_MODE_RATE3_B3, 0x9b),
++	QMP_PHY_INIT_CFG(QSERDES_UFS_V7_RX_MODE_RATE3_B4, 0x2a),
++	QMP_PHY_INIT_CFG(QSERDES_UFS_V7_RX_MODE_RATE3_B5, 0x12),
++	QMP_PHY_INIT_CFG(QSERDES_UFS_V7_RX_MODE_RATE3_B7, 0x06),
++	QMP_PHY_INIT_CFG(QSERDES_UFS_V7_RX_MODE_RATE3_B8, 0x01),
++	QMP_PHY_INIT_CFG(QSERDES_UFS_V7_RX_MODE_RATE4_SA_B0, 0x93),
++	QMP_PHY_INIT_CFG(QSERDES_UFS_V7_RX_MODE_RATE4_SA_B1, 0x93),
++	QMP_PHY_INIT_CFG(QSERDES_UFS_V7_RX_MODE_RATE4_SA_B2, 0x60),
++	QMP_PHY_INIT_CFG(QSERDES_UFS_V7_RX_MODE_RATE4_SA_B3, 0x99),
++	QMP_PHY_INIT_CFG(QSERDES_UFS_V7_RX_MODE_RATE4_SA_B4, 0x5f),
++	QMP_PHY_INIT_CFG(QSERDES_UFS_V7_RX_MODE_RATE4_SA_B5, 0x92),
++	QMP_PHY_INIT_CFG(QSERDES_UFS_V7_RX_MODE_RATE4_SA_B6, 0xe3),
++	QMP_PHY_INIT_CFG(QSERDES_UFS_V7_RX_MODE_RATE4_SA_B7, 0x06),
++	QMP_PHY_INIT_CFG(QSERDES_UFS_V7_RX_MODE_RATE4_SB_B0, 0x9b),
++	QMP_PHY_INIT_CFG(QSERDES_UFS_V7_RX_MODE_RATE4_SB_B1, 0x9b),
++	QMP_PHY_INIT_CFG(QSERDES_UFS_V7_RX_MODE_RATE4_SB_B2, 0x60),
++	QMP_PHY_INIT_CFG(QSERDES_UFS_V7_RX_MODE_RATE4_SB_B3, 0x99),
++	QMP_PHY_INIT_CFG(QSERDES_UFS_V7_RX_MODE_RATE4_SB_B4, 0x5f),
++	QMP_PHY_INIT_CFG(QSERDES_UFS_V7_RX_MODE_RATE4_SB_B5, 0x92),
++	QMP_PHY_INIT_CFG(QSERDES_UFS_V7_RX_MODE_RATE4_SB_B6, 0xfb),
++	QMP_PHY_INIT_CFG(QSERDES_UFS_V7_RX_MODE_RATE4_SB_B7, 0x06),
++	QMP_PHY_INIT_CFG(QSERDES_UFS_V7_RX_UCDR_SO_SATURATION, 0x1f),
++	QMP_PHY_INIT_CFG(QSERDES_UFS_V7_RX_UCDR_PI_CTRL1, 0x94),
++	QMP_PHY_INIT_CFG(QSERDES_UFS_V7_RX_TERM_BW_CTRL0, 0xfa),
++	QMP_PHY_INIT_CFG(QSERDES_UFS_V7_RX_DLL0_FTUNE_CTRL, 0x30),
++	QMP_PHY_INIT_CFG(QSERDES_UFS_V7_RX_SIGDET_CAL_TRIM, 0x77),
 +};
 +
-+static const struct m31_phy_tbl_entry m31_eusb2_reset_tbl[] = {
-+	M31_EUSB_PHY_INIT_CFG(USB_PHY_HS_PHY_CTRL2, USB2_SUSPEND_N_SEL, 1),
-+	M31_EUSB_PHY_INIT_CFG(USB_PHY_HS_PHY_CTRL2, USB2_SUSPEND_N, 1),
-+	M31_EUSB_PHY_INIT_CFG(USB_PHY_UTMI_CTRL0, SLEEPM, 1),
-+	M31_EUSB_PHY_INIT_CFG(USB_PHY_HS_PHY_CTRL_COMMON0, SIDDQ_SEL, 1),
-+	M31_EUSB_PHY_INIT_CFG(USB_PHY_HS_PHY_CTRL_COMMON0, SIDDQ, 0),
-+	M31_EUSB_PHY_INIT_CFG(USB_PHY_UTMI_CTRL5, POR, 0),
-+	M31_EUSB_PHY_INIT_CFG(USB_PHY_HS_PHY_CTRL2, USB2_SUSPEND_N_SEL, 0),
-+	M31_EUSB_PHY_INIT_CFG(USB_PHY_CFG0, UTMI_PHY_CMN_CTRL_OVERRIDE_EN, 0),
++static const struct qmp_ufs_init_tbl sm8750_ufsphy_pcs[] = {
++	QMP_PHY_INIT_CFG(QPHY_V6_PCS_UFS_MULTI_LANE_CTRL1, 0x02),
++	QMP_PHY_INIT_CFG(QPHY_V6_PCS_UFS_TX_MID_TERM_CTRL1, 0x43),
++	QMP_PHY_INIT_CFG(QPHY_V6_PCS_UFS_PCS_CTRL1, 0x40),
++	QMP_PHY_INIT_CFG(QPHY_V6_PCS_UFS_PLL_CNTL, 0x33),
++	QMP_PHY_INIT_CFG(QPHY_V6_PCS_UFS_TX_LARGE_AMP_DRV_LVL, 0x0f),
++	QMP_PHY_INIT_CFG(QPHY_V6_PCS_UFS_RX_SIGDET_CTRL2, 0x68),
++	QMP_PHY_INIT_CFG(QPHY_V6_PCS_UFS_TX_POST_EMP_LVL_S4, 0x0e),
++	QMP_PHY_INIT_CFG(QPHY_V6_PCS_UFS_TX_POST_EMP_LVL_S5, 0x12),
++	QMP_PHY_INIT_CFG(QPHY_V6_PCS_UFS_TX_POST_EMP_LVL_S6, 0x15),
++	QMP_PHY_INIT_CFG(QPHY_V6_PCS_UFS_TX_POST_EMP_LVL_S7, 0x19),
++	QMP_PHY_INIT_CFG(QPHY_V6_PCS_UFS_TX_HSGEAR_CAPABILITY, 0x05),
++	QMP_PHY_INIT_CFG(QPHY_V6_PCS_UFS_RX_HSGEAR_CAPABILITY, 0x05),
++	QMP_PHY_INIT_CFG(QPHY_V6_PCS_UFS_RX_HS_G5_SYNC_LENGTH_CAPABILITY, 0x4d),
++	QMP_PHY_INIT_CFG(QPHY_V6_PCS_UFS_RX_HSG5_SYNC_WAIT_TIME, 0x9e),
 +};
 +
-+struct qcom_m31_eusb2_priv {
-+	void __iomem *base;
-+	struct clk *ref_clk;
-+	struct reset_ctl_bulk resets;
++static const struct qmp_ufs_init_tbl sm8750_ufsphy_hs_b_pcs[] = {
++	QMP_PHY_INIT_CFG(QPHY_V6_PCS_UFS_PCS_CTRL1, 0x41),
 +};
 +
-+static int m31_eusb2_write_readback(void __iomem *base, u32 offset,
-+				    u32 mask, u32 val)
-+{
-+	u32 tmp;
+ 
+ static const struct qmp_ufs_init_tbl sc7280_ufsphy_tx[] = {
+ 	QMP_PHY_INIT_CFG(QSERDES_V4_TX_PWM_GEAR_1_DIVIDER_BAND0_1, 0x06),
+@@ -1255,6 +1374,34 @@ static const struct qmp_ufs_cfg sm8650_ufsphy_cfg = {
+ 	.no_pcs_sw_reset	= false,
+ };
+ 
++static const struct qmp_ufs_cfg sm8750_ufsphy_cfg = {
++	.lanes			= 2,
 +
-+	tmp = readl(base + offset);
-+	tmp &= ~mask;
-+	writel(tmp | val, base + offset);
++	.offsets		= &qmp_ufs_offsets_v6,
 +
-+	tmp = readl(base + offset) & mask;
-+	if (tmp != val) {
-+		pr_err("m31-eusb2: write %#x to %#x failed (read %#x)\n",
-+		       val, offset, tmp);
-+		return -EINVAL;
-+	}
++	.tbls = {
++		.serdes		= sm8750_ufsphy_serdes,
++		.serdes_num	= ARRAY_SIZE(sm8750_ufsphy_serdes),
++		.tx		= sm8750_ufsphy_tx,
++		.tx_num		= ARRAY_SIZE(sm8750_ufsphy_tx),
++		.rx		= sm8750_ufsphy_rx,
++		.rx_num		= ARRAY_SIZE(sm8750_ufsphy_rx),
++		.pcs		= sm8750_ufsphy_pcs,
++		.pcs_num	= ARRAY_SIZE(sm8750_ufsphy_pcs),
++	},
++	.tbls_hs_b = {
++		.pcs		= sm8750_ufsphy_hs_b_pcs,
++		.pcs_num	= ARRAY_SIZE(sm8750_ufsphy_hs_b_pcs),
++	},
++	.clk_list		= sm8450_ufs_phy_clk_l,
++	.num_clks		= ARRAY_SIZE(sm8450_ufs_phy_clk_l),
++	.vreg_list		= qmp_ufs_vreg_l,
++	.num_vregs		= ARRAY_SIZE(qmp_ufs_vreg_l),
++	.regs			= ufsphy_v6_regs_layout,
 +
-+	return 0;
-+}
-+
-+static int m31_eusb2_write_seq(void __iomem *base,
-+			       const struct m31_phy_tbl_entry *tbl,
-+			       size_t num)
-+{
-+	size_t i;
-+	int ret;
-+
-+	for (i = 0; i < num; i++, tbl++) {
-+		ret = m31_eusb2_write_readback(base, tbl->off, tbl->mask,
-+					       tbl->val << __ffs(tbl->mask));
-+		if (ret)
-+			return ret;
-+	}
-+
-+	return 0;
-+}
-+
-+static int qcom_m31_eusb2_power_on(struct phy *phy)
-+{
-+	struct qcom_m31_eusb2_priv *priv = dev_get_priv(phy->dev);
-+	int ret;
-+
-+	ret = clk_prepare_enable(priv->ref_clk);
-+	if (ret)
-+		return ret;
-+
-+	ret = reset_assert_bulk(&priv->resets);
-+	if (ret)
-+		goto err_clk;
-+	udelay(5);
-+	ret = reset_deassert_bulk(&priv->resets);
-+	if (ret)
-+		goto err_clk;
-+
-+	ret = m31_eusb2_write_seq(priv->base, m31_eusb2_setup_tbl,
-+				  ARRAY_SIZE(m31_eusb2_setup_tbl));
-+	if (ret)
-+		goto err_clk;
-+
-+	ret = m31_eusb2_write_readback(priv->base, USB_PHY_HS_PHY_CTRL_COMMON0,
-+				       FSEL, FIELD_PREP(FSEL, FSEL_38_4_MHZ_VAL));
-+	if (ret)
-+		goto err_clk;
-+
-+	ret = m31_eusb2_write_seq(priv->base, m31_eusb2_override_tbl,
-+				  ARRAY_SIZE(m31_eusb2_override_tbl));
-+	if (ret)
-+		goto err_clk;
-+
-+	ret = m31_eusb2_write_seq(priv->base, m31_eusb2_reset_tbl,
-+				  ARRAY_SIZE(m31_eusb2_reset_tbl));
-+	if (ret)
-+		goto err_clk;
-+
-+	return 0;
-+
-+err_clk:
-+	clk_disable_unprepare(priv->ref_clk);
-+	return ret;
-+}
-+
-+static int qcom_m31_eusb2_power_off(struct phy *phy)
-+{
-+	struct qcom_m31_eusb2_priv *priv = dev_get_priv(phy->dev);
-+
-+	reset_assert_bulk(&priv->resets);
-+	clk_disable_unprepare(priv->ref_clk);
-+
-+	return 0;
-+}
-+
-+static int qcom_m31_eusb2_probe(struct udevice *dev)
-+{
-+	struct qcom_m31_eusb2_priv *priv = dev_get_priv(dev);
-+	int ret;
-+
-+	priv->base = dev_read_addr_ptr(dev);
-+	if (!priv->base)
-+		return -EINVAL;
-+
-+	priv->ref_clk = devm_clk_get(dev, "ref");
-+	if (IS_ERR(priv->ref_clk)) {
-+		ret = PTR_ERR(priv->ref_clk);
-+		dev_err(dev, "failed to get ref clk (%d)\n", ret);
-+		return ret;
-+	}
-+
-+	ret = reset_get_bulk(dev, &priv->resets);
-+	if (ret < 0) {
-+		dev_err(dev, "failed to get resets (%d)\n", ret);
-+		return ret;
-+	}
-+
-+	return 0;
-+}
-+
-+static const struct phy_ops qcom_m31_eusb2_ops = {
-+	.power_on = qcom_m31_eusb2_power_on,
-+	.power_off = qcom_m31_eusb2_power_off,
++	.no_pcs_sw_reset	= false,
 +};
 +
-+static const struct udevice_id qcom_m31_eusb2_ids[] = {
-+	{ .compatible = "qcom,sm8750-m31-eusb2-phy" },
-+	{ }
-+};
-+
-+U_BOOT_DRIVER(qcom_m31_eusb2_phy) = {
-+	.name = "qcom-m31-eusb2-hsphy",
-+	.id = UCLASS_PHY,
-+	.of_match = qcom_m31_eusb2_ids,
-+	.ops = &qcom_m31_eusb2_ops,
-+	.probe = qcom_m31_eusb2_probe,
-+	.priv_auto = sizeof(struct qcom_m31_eusb2_priv),
-+};
+ 
+ static const struct qmp_ufs_cfg sc7280_ufsphy_cfg = {
+ 	.lanes			= 2,
+@@ -1415,6 +1562,7 @@ static void qmp_ufs_init_registers(struct qmp_ufs_priv *qmp, const struct qmp_uf
+ 	qmp_ufs_serdes_init(qmp, &cfg->tbls_hs_g4);
+ 	qmp_ufs_lanes_init(qmp, &cfg->tbls);
+ 	qmp_ufs_pcs_init(qmp, &cfg->tbls);
++	qmp_ufs_pcs_init(qmp, &cfg->tbls_hs_b);
+ }
+ 
+ static int qmp_ufs_do_reset(struct qmp_ufs_priv *qmp)
+@@ -1750,6 +1898,7 @@ static const struct udevice_id qmp_ufs_ids[] = {
+ 	{ .compatible = "qcom,qcs8300-qmp-ufs-phy", .data = (ulong)&sa8775p_ufsphy_cfg },
+ 	{ .compatible = "qcom,sm8550-qmp-ufs-phy", .data = (ulong)&sm8550_ufsphy_cfg },
+ 	{ .compatible = "qcom,sm8650-qmp-ufs-phy", .data = (ulong)&sm8650_ufsphy_cfg },
++	{ .compatible = "qcom,sm8750-qmp-ufs-phy", .data = (ulong)&sm8750_ufsphy_cfg },
+ 	{ .compatible = "qcom,sc7180-qmp-ufs-phy", .data = (ulong)&sm7150_ufsphy_cfg, },
+ 	{ .compatible = "qcom,sc7280-qmp-ufs-phy", .data = (ulong)&sc7280_ufsphy_cfg, },
+ 	{ .compatible = "qcom,qcs615-qmp-ufs-phy", .data = (ulong)&sm6115_ufsphy_cfg, },
 
 -- 
 2.56.1
