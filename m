@@ -1,11 +1,10 @@
 From: Patrick Fischer <admin@tsv-stahl-riesa.de>
-Date: Mon, 07 Dec 2026 00:19:42 +0100
-Subject: [PATCH 1/2] Input: mt - give a position to the nearest of several
- matching slots
+Date: Mon, 07 Dec 2026 00:19:43 +0100
+Subject: [PATCH 2/2] Input: tests - add input_mt_assign_slots() tests
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261207-upstream-input-mt-assign-slots-v1-1-00bda65d2e0b@tsv-stahl-riesa.de>
+Message-Id: <20261207-upstream-input-mt-assign-slots-v1-2-00bda65d2e0b@tsv-stahl-riesa.de>
 References: <20261207-upstream-input-mt-assign-slots-v1-0-00bda65d2e0b@tsv-stahl-riesa.de>
 In-Reply-To: <20261207-upstream-input-mt-assign-slots-v1-0-00bda65d2e0b@tsv-stahl-riesa.de>
 To: Henrik Rydberg <rydberg@bitmath.org>, 
@@ -14,105 +13,153 @@ To: Henrik Rydberg <rydberg@bitmath.org>,
 Cc: linux-input@vger.kernel.org, linux-kernel@vger.kernel.org, 
  Patrick Fischer <admin@tsv-stahl-riesa.de>
 X-Mailer: b4 0.15.2
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1796599185; l=3358;
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1796599185; l=4548;
  i=admin@tsv-stahl-riesa.de; s=20261020; h=from:subject:message-id;
- bh=RDDuQFDfc1v8T414XDbp/vB3HF/ur2PP4mcvsjpRjnQ=;
- b=rPaizlQgqQ5X6bd/QPC6orRsorf3E5fLp6ked23MtfpOXqJsVMleSSlO3ugtNz53g8iKMjYFl
- JL2WWFV+1tEAaP0wAlZ/9DJVjAyUIQDHQJ3zSXOXJf3BzkKzVnSxDC6
+ bh=Qkaccy46hRqtYiknnFwqYmqQcUtTFXrHysOS9EiqT8o=;
+ b=EEhJl7KysEHKfnMw1iM3m4vjgWcMN/6T/IQx3JbhTNg1o5QXrIvzRAVFGKJLsLo5MN4QtXZo9
+ IT+NdR33nOFBDelyDk395BHlFBHja5iaTygutTeHL0/d8OUcImdwH3q
 X-Developer-Key: i=admin@tsv-stahl-riesa.de; a=ed25519;
  pk=D+v6EloYcEY9PIUHFyTM5sqcGIU/fIXzLUdkR8vjAtk=
 X-Endpoint-Received: by B4 Relay for admin@tsv-stahl-riesa.de/20261020 with auth_id=1251
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-input_mt_assign_slots() reduces the distance matrix and then lets
-input_mt_set_slots() hand each position to the active slots whose
-reduced entry is negative. Since commit 73e8a8e777d8 ("Input: MT - make
-slot assignment work for overcovered solutions") a slot takes at most
-one position, but nothing stops several slots from taking the same
-position: each of them overwrites slots[j], so the position ends up in
-the last matching slot, not in the nearest one.
+Add a KUnit suite "input_mt" for the in-kernel slot assignment:
 
-This happens with a finite dmax as soon as one position lies within
-dmax of two active slots. With a single position the second pass of
-find_reduced_matrix() works on one-element columns and pulls every
-entry below mu to -1, so both slots match. Example with dmax = 160: a
-position 2 px from slot 0 and 111 px from slot 1 is assigned to slot 1,
-the contact in slot 0 is released and the finger appears to jump.
+- one position within dmax of two active slots goes to the nearer slot,
+  with the nearer slot first and second in the slot array;
+- two positions near two active slots keep their slots.
 
-When a position already has a slot, keep the nearer of the two. If the
-slot being checked loses, it goes on to its next matching position; a
-slot that is displaced by a nearer one gets no other position and is
-released.
+Without the previous commit the first case assigns the position to
+slot 1 although slot 0 is nearer.
 
-The wrong assignment was found by Claude Code while comparing the
-contacts of a touchscreen driver in development against its raw frames.
-
-Fixes: 73e8a8e777d8 ("Input: MT - make slot assignment work for overcovered solutions")
 Signed-off-by: Patrick Fischer <admin@tsv-stahl-riesa.de>
 ---
-Tool use: the change and this message were drafted with Claude Code
+Tool use: the tests and this message were drafted with Claude Code
 (Anthropic) and reviewed by me.
 ---
- drivers/input/input-mt.c | 31 +++++++++++++++++++++++++------
- 1 file changed, 25 insertions(+), 6 deletions(-)
+ drivers/input/tests/input_test.c | 102 ++++++++++++++++++++++++++++++++++++++-
+ 1 file changed, 101 insertions(+), 1 deletion(-)
 
-diff --git a/drivers/input/input-mt.c b/drivers/input/input-mt.c
-index 4fe386fa86af..0a42ba921dd5 100644
---- a/drivers/input/input-mt.c
-+++ b/drivers/input/input-mt.c
-@@ -421,8 +421,18 @@ static int input_mt_set_matrix(struct input_mt *mt,
- 	return w - mt->red;
- }
+diff --git a/drivers/input/tests/input_test.c b/drivers/input/tests/input_test.c
+index b8c8f04c041b..98e951248eba 100644
+--- a/drivers/input/tests/input_test.c
++++ b/drivers/input/tests/input_test.c
+@@ -7,6 +7,7 @@
  
-+static int input_mt_dist2(const struct input_mt_slot *s,
-+			  const struct input_mt_pos *p)
+ #include <linux/delay.h>
+ #include <linux/input.h>
++#include <linux/input/mt.h>
+ 
+ #include <kunit/device.h>
+ #include <kunit/test.h>
+@@ -210,7 +211,106 @@ static struct kunit_suite input_test_suite = {
+ 	.test_cases = input_tests,
+ };
+ 
+-kunit_test_suite(input_test_suite);
++static void input_test_mt_release(void *input_dev)
 +{
-+	int dx = input_mt_get_value(s, ABS_MT_POSITION_X) - p->x;
-+	int dy = input_mt_get_value(s, ABS_MT_POSITION_Y) - p->y;
-+
-+	return dx * dx + dy * dy;
++	input_unregister_device(input_dev);
 +}
 +
- static void input_mt_set_slots(struct input_mt *mt,
--			       int *slots, int num_pos)
-+			       int *slots, const struct input_mt_pos *pos,
-+			       int num_pos)
- {
- 	struct input_mt_slot *s;
- 	int *w = mt->red, j;
-@@ -435,10 +445,19 @@ static void input_mt_set_slots(struct input_mt *mt,
- 			continue;
++/* A registered device with two tracked slots on a 1024 x 1024 surface */
++static struct input_dev *input_test_mt_device(struct kunit *test)
++{
++	struct input_dev *input_dev;
++	int ret;
++
++	input_dev = input_allocate_device();
++	KUNIT_ASSERT_NOT_ERR_OR_NULL(test, input_dev);
++
++	input_dev->name = "Test MT device";
++	input_dev->id.bustype = BUS_VIRTUAL;
++	input_set_abs_params(input_dev, ABS_MT_POSITION_X, 0, 1023, 0, 0);
++	input_set_abs_params(input_dev, ABS_MT_POSITION_Y, 0, 1023, 0, 0);
++
++	ret = input_mt_init_slots(input_dev, 2, INPUT_MT_DIRECT | INPUT_MT_TRACK);
++	if (ret) {
++		input_free_device(input_dev);
++		KUNIT_FAIL_AND_ABORT(test, "MT init failed: %d", ret);
++	}
++
++	ret = input_register_device(input_dev);
++	if (ret) {
++		input_free_device(input_dev);
++		KUNIT_FAIL_AND_ABORT(test, "Register device failed: %d", ret);
++	}
++
++	ret = kunit_add_action_or_reset(test, input_test_mt_release, input_dev);
++	KUNIT_ASSERT_EQ(test, ret, 0);
++
++	return input_dev;
++}
++
++static void input_test_mt_contact(struct input_dev *input_dev, int slot,
++				  int x, int y)
++{
++	input_mt_slot(input_dev, slot);
++	input_mt_report_slot_state(input_dev, MT_TOOL_FINGER, true);
++	input_report_abs(input_dev, ABS_MT_POSITION_X, x);
++	input_report_abs(input_dev, ABS_MT_POSITION_Y, y);
++}
++
++/*
++ * One position, two active slots within dmax of it: the position goes to
++ * the nearer slot, whichever comes first in the slot array.
++ */
++static void input_test_mt_assign_nearest(struct kunit *test)
++{
++	static const int near[] = { 0, 1 };
++	struct input_mt_pos pos = { .x = 102, .y = 101 };
++
++	for (int i = 0; i < ARRAY_SIZE(near); i++) {
++		struct input_dev *input_dev = input_test_mt_device(test);
++		int slot = -1;
++
++		input_test_mt_contact(input_dev, near[i], 100, 100);
++		input_test_mt_contact(input_dev, 1 - near[i], 180, 180);
++		input_sync(input_dev);
++
++		KUNIT_EXPECT_EQ(test, input_mt_assign_slots(input_dev, &slot,
++							    &pos, 1, 160), 0);
++		KUNIT_EXPECT_EQ_MSG(test, slot, near[i],
++				    "nearer slot %d, assigned %d", near[i], slot);
++	}
++}
++
++/* Two positions, each near one of two active slots: each keeps its slot */
++static void input_test_mt_assign_pairs(struct kunit *test)
++{
++	struct input_dev *input_dev = input_test_mt_device(test);
++	struct input_mt_pos pos[] = { { .x = 503, .y = 498 },
++				      { .x = 102, .y = 101 } };
++	int slots[2] = { -1, -1 };
++
++	input_test_mt_contact(input_dev, 0, 100, 100);
++	input_test_mt_contact(input_dev, 1, 500, 500);
++	input_sync(input_dev);
++
++	KUNIT_EXPECT_EQ(test, input_mt_assign_slots(input_dev, slots, pos,
++						    ARRAY_SIZE(pos), 160), 0);
++	KUNIT_EXPECT_EQ(test, slots[0], 1);
++	KUNIT_EXPECT_EQ(test, slots[1], 0);
++}
++
++static struct kunit_case input_mt_tests[] = {
++	KUNIT_CASE(input_test_mt_assign_nearest),
++	KUNIT_CASE(input_test_mt_assign_pairs),
++	{ /* sentinel */ }
++};
++
++static struct kunit_suite input_mt_test_suite = {
++	.name = "input_mt",
++	.test_cases = input_mt_tests,
++};
++
++kunit_test_suites(&input_test_suite, &input_mt_test_suite);
  
- 		for (j = 0; j != num_pos; j++) {
--			if (w[j] < 0) {
--				slots[j] = s - mt->slots;
--				break;
--			}
-+			if (w[j] >= 0)
-+				continue;
-+			/*
-+			 * The reduction can leave more than one active slot
-+			 * matching the same position. Give the position to the
-+			 * nearest of them; the others are released.
-+			 */
-+			if (slots[j] >= 0 &&
-+			    input_mt_dist2(&mt->slots[slots[j]], &pos[j]) <=
-+			    input_mt_dist2(s, &pos[j]))
-+				continue;
-+			slots[j] = s - mt->slots;
-+			break;
- 		}
- 
- 		w += num_pos;
-@@ -492,7 +511,7 @@ int input_mt_assign_slots(struct input_dev *dev, int *slots,
- 
- 	nrc = input_mt_set_matrix(mt, pos, num_pos, mu);
- 	find_reduced_matrix(mt->red, num_pos, nrc / num_pos, nrc, mu);
--	input_mt_set_slots(mt, slots, num_pos);
-+	input_mt_set_slots(mt, slots, pos, num_pos);
- 
- 	return 0;
- }
+ MODULE_AUTHOR("Javier Martinez Canillas <javierm@redhat.com>");
+ MODULE_DESCRIPTION("KUnit test for the input core");
 
 -- 
 2.56.1
