@@ -1,73 +1,95 @@
-From: Tobias Merkens <tobias@merkens.bayern>
-Date: Sun, 06 Dec 2026 11:01:30 +0000
-Subject: [PATCH v2] arm64: dts: rockchip: Add SD card power-off delay to
- RK3328
-MIME-Version: 1.0
+From: Bin Luo <luob87709@gmail.com>
+To: David Heidelberg <david@ixit.cz>, 
+ "David S. Miller" <davem@davemloft.net>, Eric Dumazet <edumazet@kernel.org>, 
+ Jakub Kicinski <kuba@kernel.org>, Paolo Abeni <pabeni@redhat.com>, 
+ Simon Horman <horms@kernel.org>
+Cc: oe-linux-nfc@lists.linux.dev, netdev@vger.kernel.org, 
+ linux-kernel@vger.kernel.org, stable@vger.kernel.org
+Subject: [PATCH net] nfc: rawsock: serialize sock->state and dev read in
+ rawsock_sendmsg()
+Date: Sun, 06 Dec 2026 11:08:59 -0000
+Message-ID: <20261206110859.377-1-luob87709@gmail.com>
 Content-Type: text/plain; charset="utf-8"
-Content-Transfer-Encoding: 7bit
-Message-Id: <20261206-rk3328-sd-delay-v2-1-fb1262882ea1@merkens.bayern>
-X-B4-Tracking: v=1; b=H4sIAIlAFWsC/yWNS27DMAxErxJoXQYkLctyV71HkQVtMY3axi5E5
- 9fAd6/tzu4BM2+ezrRkNfe6e7qi12x5HBbgl53rTzJ8KOS0sGPkQIwByldVcQRLkPRbHkAUPVG
- SrorBLaufosd834zvh3+2S/ep/bRq1sYp2zSWx3Z5pbXnkJCRhDm12DY+AJNq1/ojNIICHmMHs
- a9rYF83nBoJXgVwy5te4KY2Ae3lLL/jYGr7fjy7wzzPf4UNByrgAAAA
-X-Change-ID: 20261206-rk3328-sd-delay-118411dab386
-To: Rob Herring <robh@kernel.org>, Krzysztof Kozlowski <krzk+dt@kernel.org>, 
- Conor Dooley <conor+dt@kernel.org>, Heiko Stuebner <heiko@sntech.de>
-Cc: devicetree@vger.kernel.org, linux-arm-kernel@lists.infradead.org, 
- linux-rockchip@lists.infradead.org, Tobias Merkens <tobias@merkens.bayern>
+Content-Transfer-Encoding: quoted-printable
+MIME-Version: 1.0
 X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1796554913; l=1603;
- i=tobias@merkens.bayern; s=20261206; h=from:subject:message-id;
- bh=rmIvEf2q6/f/zT7V3EkuiXfJ73FBJgRt46JedqfaFo0=;
- b=hF8RYwwvDaf4bborEw7gv85ooDExkQA7zLk25ST1G9r3Y0Rpg/EDAFAtBh+nz+rlZySYQYPVk
- biDA4CqMz1iBE+mBKNpQW3pKiJ1wtJCm5eo1a2GrRou5/Nx0rTmBrou
-X-Developer-Key: i=tobias@merkens.bayern; a=ed25519;
- pk=NAfW9h4kOowd5pLzSpOvPBsYHMMgTrtHAni4dVWfe5Y=
-X-Endpoint-Received: by B4 Relay for tobias@merkens.bayern/20261206 with auth_id=1761
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1796555339; l=2449;
+ i=luob87709@gmail.com; h=from:subject:message-id;
+ bh=Lbqqm8X+IeH/qSHkLFyirG4DGwqjETjjZwtF4GKrEmE=;
+ b=IjSyhc83n6D4jdvheqJhS7yO98uHx2SdQRV6c3Mv0UF4QRHW456t/XMHmMDEcTHM+KO1M14si
+ Nwxyz5NYn/nABIz+wbmkgjmjYYuNysMk7ogLZS9lNTgbZWOsfXokgLw
+X-Developer-Key: i=luob87709@gmail.com; a=ed25519;
+ pk=qac/JyfPpjPD91IsbcZY5AvHG2LdM5meIPeVzh4kuN0=
+X-Endpoint-Received: by B4 Relay for luob87709@gmail.com/default with auth_id=1739
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-On a NanoPi R2S with a UHS SD card, every reboot hangs until the
-power is cycled. The board boots fine when the MMC core waits 1.5 ms
-or longer after it switched off the card supply.
+From: Bin Luo <luob87709@gmail.com>
 
-Set power-off-delay-us to 10 ms in the sdmmc node, so every RK3328
-board gets it.
+rawsock_sendmsg() currently loads dev = nfc_rawsock(sk)->dev before
+checking sock->state != SS_CONNECTED, without holding lock_sock(sk) or
+using acquire/release ordering.
 
-Signed-off-by: Tobias Merkens <tobias@merkens.bayern>
+Meanwhile, rawsock_connect() sets nfc_rawsock(sk)->dev and transitions
+sock->state to SS_CONNECTED under lock_sock(sk).  If an unprivileged
+SOCK_SEQPACKET socket invokes connect() and sendmsg() concurrently on
+two threads, rawsock_sendmsg() can read dev == NULL, then observe
+sock->state == SS_CONNECTED and pass NULL into nfc_alloc_send_skb(),
+dereferencing dev->tx_headroom and crashing the kernel.
+
+Discovered during Sashiko AI review of a related rawsock patch series
+and reproduced live in QEMU KVM on an unmodified kernel using
+/dev/virtual_nci without delay injection:
+
+  KASAN: null-ptr-deref in range [0x0000000000000590-0x0000000000000597]
+  RIP: 0010:nfc_alloc_send_skb+0x35/0x1b0
+  Call Trace:
+   rawsock_sendmsg+0x15b/0x4d0
+   __sys_sendto+0x36f/0x3c0
+
+Acquire lock_sock(sk) around the sock->state check and dev load in
+rawsock_sendmsg() (matching llcp_sock_sendmsg()), releasing the socket
+lock before calling nfc_alloc_send_skb().
+
+Verified fixed in QEMU KVM (KASAN, LOCKDEP, DEBUG_OBJECTS) across 400
+concurrent connect()/sendmsg() race iterations (0 Oops, 0 warnings) and
+tools/testing/selftests/nci/nci_dev (8/8 passed).
+
+Fixes: 23b7869c0fd0 ("NFC: add the NFC socket raw protocol")
+Cc: stable@vger.kernel.org
+Signed-off-by: Bin Luo <luob87709@gmail.com>
 ---
-Tested on a NanoPi R2S with a 32 GB UHS-I card, on OpenWrt kernel 6.12
-with the delay backport. Not tested on a mainline kernel or other
-boards.
+ net/nfc/rawsock.c | 9 +++++++--
+ 1 file changed, 7 insertions(+), 2 deletions(-)
 
-The change and the commit message were prepared with Claude
-(claude-sonnet-5-5). I reviewed both.
----
-Changes in v2:
-- Move power-off-delay-us from rk3328-nanopi-r2s.dtsi to rk3328.dtsi
-- Shorten the commit message
-- Link to v1: https://patch.msgid.link/010201a22d909746-21eeb94f-7a0a-408b-8c55-24572d7a64ea-000000@eu-west-1.amazonses.com
----
- arch/arm64/boot/dts/rockchip/rk3328.dtsi | 1 +
- 1 file changed, 1 insertion(+)
+diff --git a/net/nfc/rawsock.c b/net/nfc/rawsock.c
+index f7d7a59..61c08c6 100644
+--- a/net/nfc/rawsock.c
++++ b/net/nfc/rawsock.c
+@@ -216,7 +216,7 @@ static void rawsock_tx_work(struct work_struct *work)
+ static int rawsock_sendmsg(struct socket *sock, struct msghdr *msg, size_t len)
+ {
+ 	struct sock *sk = sock->sk;
+-	struct nfc_dev *dev = nfc_rawsock(sk)->dev;
++	struct nfc_dev *dev;
+ 	struct sk_buff *skb;
+ 	int rc;
+ 
+@@ -225,8 +225,13 @@ static int rawsock_sendmsg(struct socket *sock, struct msghdr *msg, size_t len)
+ 	if (msg->msg_namelen)
+ 		return -EOPNOTSUPP;
+ 
+-	if (sock->state != SS_CONNECTED)
++	lock_sock(sk);
++	if (sock->state != SS_CONNECTED) {
++		release_sock(sk);
+ 		return -ENOTCONN;
++	}
++	dev = nfc_rawsock(sk)->dev;
++	release_sock(sk);
+ 
+ 	skb = nfc_alloc_send_skb(dev, sk, msg->msg_flags, len, &rc);
+ 	if (skb == NULL)
+-- 
+2.43.0
 
-diff --git a/arch/arm64/boot/dts/rockchip/rk3328.dtsi b/arch/arm64/boot/dts/rockchip/rk3328.dtsi
-index 26c9f4558e..d552131632 100644
---- a/arch/arm64/boot/dts/rockchip/rk3328.dtsi
-+++ b/arch/arm64/boot/dts/rockchip/rk3328.dtsi
-@@ -945,6 +945,7 @@ sdmmc: mmc@ff500000 {
- 		clock-names = "biu", "ciu", "ciu-drive", "ciu-sample";
- 		fifo-depth = <0x100>;
- 		max-frequency = <150000000>;
-+		power-off-delay-us = <10000>;
- 		resets = <&cru SRST_MMC0>;
- 		reset-names = "reset";
- 		status = "disabled";
-
----
-base-commit: b6a9fa34ce4187cb69d3c588a4bbffc31ce5db8f
-change-id: 20261206-rk3328-sd-delay-118411dab386
-
-Best regards,
---  
-Tobias Merkens <tobias@merkens.bayern>
 
