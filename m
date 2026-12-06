@@ -1,11 +1,11 @@
 From: Jakub Ludera <jakub_ludera@tuta.io>
-Date: Sun, 06 Dec 2026 01:16:44 +0100
-Subject: [PATCH 1/2] drm/nouveau/therm/gp100: wire up fan PWM and
- tachometer callbacks
+Date: Sun, 06 Dec 2026 01:16:45 +0100
+Subject: [PATCH 2/2] drm/nouveau/hwmon: hide pwm1_enable and make pwm1
+ read-only when fan mode is unavailable
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261206-fix-gp100-hwmon-pwm-v1-1-62f07d557329@tuta.io>
+Message-Id: <20261206-fix-gp100-hwmon-pwm-v1-2-62f07d557329@tuta.io>
 References: <20261206-fix-gp100-hwmon-pwm-v1-0-62f07d557329@tuta.io>
 In-Reply-To: <20261206-fix-gp100-hwmon-pwm-v1-0-62f07d557329@tuta.io>
 To: Lyude Paul <lyude@redhat.com>, Danilo Krummrich <dakr@kernel.org>, 
@@ -15,106 +15,56 @@ To: Lyude Paul <lyude@redhat.com>, Danilo Krummrich <dakr@kernel.org>,
 Cc: dri-devel@lists.freedesktop.org, nouveau@lists.freedesktop.org, 
  linux-kernel@vger.kernel.org, Jakub Ludera <jakub_ludera@tuta.io>
 X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1796516212; l=3513;
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1796516212; l=1498;
  i=jakub_ludera@tuta.io; s=20261205; h=from:subject:message-id;
- bh=0PRPeWwdD2tmmE46Kde0sgdxdAptcMkTmlD8dLzlIYc=;
- b=cR3Rh+Lcrb9hE9Q17PDtwiYl/Zva4sw1190ZCZhn6twx5duxTXWtlCf+8knbjg2Sacr7SvTEh
- rq0QDkVhLIzDpdnPXv0hLVTJkP8m+hp5eIaRY9DjFIKBL2x0oc8mmyI
+ bh=W1LWfppzmr0wNHpwJTZNNxjbrVbi6rlez9IHxsz68TE=;
+ b=k3vocuSMZOfYHVvwl+6P2iQSPFLG9VEh60N1AXnQlSNvOgb/juwlbadYbGsQXvLW+rKAq/k+K
+ SL0Ui1q/iPmAp60omJwENFscRAJRU3i+LWIZkQ8qjcAjLrf5RXQeQf2
 X-Developer-Key: i=jakub_ludera@tuta.io; a=ed25519;
  pk=PUqucmFLe292OYjR65M4jI5TnRJKljObf0+4MHb+N7c=
 X-Endpoint-Received: by B4 Relay for jakub_ludera@tuta.io/20261205 with auth_id=1760
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-gp100_therm currently omits the PWM and fan tachometer callbacks,
-causing nvkm_therm_fan_ctor() to fail creating a PWM fan instance and
-fall back to the dummy fannil implementation (reporting a hardcoded
-100% duty cycle).
+When fan management is controlled by the GPU's VBIOS/PREOS PMU
+firmware, nvkm_therm_fan_mode() rejects software mode changes and
+leaves NVKM_THERM_ATTR_FAN_MODE at -1 (NVKM_THERM_CTRL_NONE).
 
-Pascal uses the same 0x10eb10/0x10eb14/0x10eb20/0x10eb24 PWM register
-interface and GPIO tachometer sensing as GM107. Export the gm107 PWM
-callbacks in priv.h and wire them up alongside gt215_therm_fan_sense
-in gp100_therm so hwmon can read the actual hardware fan PWM duty
-cycle and RPM.
+Exposing -1 through pwm1_enable violates the hwmon sysfs ABI, and
+exposing pwm1 as writable when mode is -1 causes all writes to fail
+with -EINVAL. Check NVKM_THERM_ATTR_FAN_MODE in
+nouveau_pwm_is_visible() to hide pwm1_enable and expose pwm1 as
+read-only (0444) when software fan mode control is unavailable.
 
 Signed-off-by: Jakub Ludera <jakub_ludera@tuta.io>
 ---
- drivers/gpu/drm/nouveau/nvkm/subdev/therm/gm107.c | 8 ++++----
- drivers/gpu/drm/nouveau/nvkm/subdev/therm/gp100.c | 5 +++++
- drivers/gpu/drm/nouveau/nvkm/subdev/therm/priv.h  | 5 +++++
- 3 files changed, 14 insertions(+), 4 deletions(-)
+ drivers/gpu/drm/nouveau/nouveau_hwmon.c | 6 +++++-
+ 1 file changed, 5 insertions(+), 1 deletion(-)
 
-diff --git a/drivers/gpu/drm/nouveau/nvkm/subdev/therm/gm107.c b/drivers/gpu/drm/nouveau/nvkm/subdev/therm/gm107.c
-index c845fd392f58..080f88fe569d 100644
---- a/drivers/gpu/drm/nouveau/nvkm/subdev/therm/gm107.c
-+++ b/drivers/gpu/drm/nouveau/nvkm/subdev/therm/gm107.c
-@@ -23,14 +23,14 @@
-  */
- #include "priv.h"
- 
--static int
-+int
- gm107_fan_pwm_ctrl(struct nvkm_therm *therm, int line, bool enable)
+diff --git a/drivers/gpu/drm/nouveau/nouveau_hwmon.c b/drivers/gpu/drm/nouveau/nouveau_hwmon.c
+index 726397ab035d..264b1f028d47 100644
+--- a/drivers/gpu/drm/nouveau/nouveau_hwmon.c
++++ b/drivers/gpu/drm/nouveau/nouveau_hwmon.c
+@@ -297,15 +297,19 @@ nouveau_pwm_is_visible(const void *data, u32 attr, int channel)
  {
- 	/* nothing to do, it seems hardwired */
- 	return 0;
- }
+ 	struct nouveau_drm *drm = nouveau_drm((struct drm_device *)data);
+ 	struct nvkm_therm *therm = nvxx_therm(drm);
++	int mode;
  
--static int
-+int
- gm107_fan_pwm_get(struct nvkm_therm *therm, int line, u32 *divs, u32 *duty)
- {
- 	struct nvkm_device *device = therm->subdev.device;
-@@ -39,7 +39,7 @@ gm107_fan_pwm_get(struct nvkm_therm *therm, int line, u32 *divs, u32 *duty)
- 	return 0;
- }
+ 	if (!therm || !therm->attr_get || !therm->fan_get ||
+ 	    therm->fan_get(therm) < 0)
+ 		return 0;
  
--static int
-+int
- gm107_fan_pwm_set(struct nvkm_therm *therm, int line, u32 divs, u32 duty)
- {
- 	struct nvkm_device *device = therm->subdev.device;
-@@ -48,7 +48,7 @@ gm107_fan_pwm_set(struct nvkm_therm *therm, int line, u32 divs, u32 duty)
- 	return 0;
- }
- 
--static int
-+int
- gm107_fan_pwm_clock(struct nvkm_therm *therm, int line)
- {
- 	return therm->subdev.device->crystal * 1000;
-diff --git a/drivers/gpu/drm/nouveau/nvkm/subdev/therm/gp100.c b/drivers/gpu/drm/nouveau/nvkm/subdev/therm/gp100.c
-index 5392833d3614..f0d37fd4ff1c 100644
---- a/drivers/gpu/drm/nouveau/nvkm/subdev/therm/gp100.c
-+++ b/drivers/gpu/drm/nouveau/nvkm/subdev/therm/gp100.c
-@@ -46,7 +46,12 @@ gp100_temp_get(struct nvkm_therm *therm)
- 
- static const struct nvkm_therm_func
- gp100_therm = {
-+	.pwm_ctrl = gm107_fan_pwm_ctrl,
-+	.pwm_get = gm107_fan_pwm_get,
-+	.pwm_set = gm107_fan_pwm_set,
-+	.pwm_clock = gm107_fan_pwm_clock,
- 	.temp_get = gp100_temp_get,
-+	.fan_sense = gt215_therm_fan_sense,
- 	.program_alarms = nvkm_therm_program_alarms_polling,
- };
- 
-diff --git a/drivers/gpu/drm/nouveau/nvkm/subdev/therm/priv.h b/drivers/gpu/drm/nouveau/nvkm/subdev/therm/priv.h
-index 54e960589411..d573aa74f71b 100644
---- a/drivers/gpu/drm/nouveau/nvkm/subdev/therm/priv.h
-+++ b/drivers/gpu/drm/nouveau/nvkm/subdev/therm/priv.h
-@@ -131,6 +131,11 @@ void gk104_therm_init(struct nvkm_therm *);
- void gk104_clkgate_enable(struct nvkm_therm *);
- void gk104_clkgate_fini(struct nvkm_therm *, bool);
- 
-+int gm107_fan_pwm_ctrl(struct nvkm_therm *, int, bool);
-+int gm107_fan_pwm_get(struct nvkm_therm *, int, u32 *, u32 *);
-+int gm107_fan_pwm_set(struct nvkm_therm *, int, u32, u32);
-+int gm107_fan_pwm_clock(struct nvkm_therm *, int);
++	mode = therm->attr_get(therm, NVKM_THERM_ATTR_FAN_MODE);
 +
- int nvkm_fanpwm_create(struct nvkm_therm *, struct dcb_gpio_func *);
- int nvkm_fantog_create(struct nvkm_therm *, struct dcb_gpio_func *);
- int nvkm_fannil_create(struct nvkm_therm *);
+ 	switch (attr) {
+ 	case hwmon_pwm_enable:
++		return mode < 0 ? 0 : 0644;
+ 	case hwmon_pwm_input:
+-		return 0644;
++		return mode < 0 ? 0444 : 0644;
+ 	default:
+ 		return 0;
+ 	}
 
 -- 
 2.56.1
