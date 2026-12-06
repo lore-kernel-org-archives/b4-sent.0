@@ -1,105 +1,71 @@
-From: Zack Eckersley Pallett <zackary12389@yahoo.co.uk>
-Date: Sun, 06 Dec 2026 19:39:46 +0000
-Subject: [PATCH RESEND 2/2] media: mn88472: implement DVB-T BER statistics
+From: John-Michael Mulesa <jmulesa@gmail.com>
+Subject: [PATCH net-next v2 0/2] net: phy: realtek: add the mass production
+ RTL8251B
+Date: Sun, 06 Dec 2026 15:14:51 -0500
+Message-Id: <20261206-rtl8251b-v2-0-754bb4264ad0@gmail.com>
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261206-mn88472-stats-v1-2-e780bef4eaec@yahoo.co.uk>
-References: <20261206-mn88472-stats-v1-0-e780bef4eaec@yahoo.co.uk>
-In-Reply-To: <20261206-mn88472-stats-v1-0-e780bef4eaec@yahoo.co.uk>
-To: Mauro Carvalho Chehab <mchehab@kernel.org>
-Cc: linux-media@vger.kernel.org, 
- Zack Eckersley Pallett <zackary12389@yahoo.co.uk>
-X-Mailer: b4 0.13.0
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1796586004; l=3197;
- i=zackary12389@yahoo.co.uk; s=20261206; h=from:subject:message-id;
- bh=pPi/sBYyERfPfsYU7mOgPf7hT4OwC+4uRLhHH6tElik=;
- b=R34xOiz5NUs3+M0TUuam6hTOcg2h4evho7wX+WDfl4kWK7FrMk8whwo2YfmAbvVQEsLKgbj/I
- ueSPsUg7uhtBJFGxp2VVT/FW6UaYdCDkBuxjbtlJSbguo2hmK1pAtyV
-X-Developer-Key: i=zackary12389@yahoo.co.uk; a=ed25519;
- pk=yRSeMhBHcIKS4OJ9N5oEFPFHnV/c552TaZ1tgN95lzw=
-X-Endpoint-Received: by B4 Relay for zackary12389@yahoo.co.uk/20261206 with auth_id=1768
+X-B4-Tracking: v=1; b=H4sIAAAAAAAA/x3MQQrDIBAF0KsMf62gA5HUq4QuopmmA8UGlSKE3
+ D3Qd4B3oklVaYh0ospPm34LIrEh5PdadrG6IRLYcfDsgq39M/Pkk12ddynnR8hpgyEcVV46/tW
+ CIt0WGR3P67oBQpySF2QAAAA=
+X-Change-ID: 20261206-rtl8251b-a010bcc96cbd
+To: Andrew Lunn <andrew@lunn.ch>, Heiner Kallweit <hkallweit1@gmail.com>, 
+ Russell King <linux@armlinux.org.uk>, 
+ "David S. Miller" <davem@davemloft.net>, Eric Dumazet <edumazet@kernel.org>, 
+ Jakub Kicinski <kuba@kernel.org>, Paolo Abeni <pabeni@redhat.com>
+Cc: Daniel Golle <daniel@makrotopia.org>, 
+ Markus Stockhausen <markus.stockhausen@gmx.de>, netdev@vger.kernel.org, 
+ linux-kernel@vger.kernel.org, John-Michael Mulesa <jmulesa@gmail.com>
+X-Mailer: b4 0.14.3
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1796588135; l=1760;
+ i=jmulesa@gmail.com; s=20261206; h=from:subject:message-id;
+ bh=zvd+8qxGufwrKC2+dU9v9zdpWdL4zrsR4lllv/K80Uk=;
+ b=gwytUxH/8C71EKj0ea/MZgSrhesR9HmqfjyaKhotl8kT+Dp78xgjKyAZ/Nfve/13toIv0E1Qf
+ 01b9qANwibOAKUsInIr4PkuNm+z5UNKxe8xKxJ9D3D5cQdzk8LQfcTi
+X-Developer-Key: i=jmulesa@gmail.com; a=ed25519;
+ pk=hDIT5BRaH6tSc8yLh0uxKDfmJnrTP69RaxfO3tW+YME=
+X-Endpoint-Received: by B4 Relay for jmulesa@gmail.com/20261206 with auth_id=1769
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-The MN88472 has a DVB-T bit error counter after the Viterbi decoder at
-bank 0 registers 0x9f-0xa3: a 24-bit error count followed by a 16-bit
-measurement period in packets. It has the same layout as the MN88473
-block at 0x92-0x96, which mn88473_read_status() already reports as
-DVBv5 post_bit_error/post_bit_count. Report it the same way here,
-scaling the period by 8 * 204 bits per packet as the MN88473 driver
-does.
+The driver matches the PHY ID 0x001cc862 as the RTL8251B. Realtek's SDK
+driver names that ID RTL8251BE, an engineering sample, and gives the
+mass production RTL8251B the ID 0x001cc86a. Patch 1 renames the
+existing driver to RTL8251BE, patch 2 adds the production RTL8251B as a
+Clause 45 PHY.
 
-Benjamin Larsson identified these registers in 2014 in a patch for the
-then-staging driver. It used the legacy DVBv3 read_ber() callback, and
-the review asked for DVBv5 statistics instead. This is that version.
+Tested on a Sirivision SR-S5G3008 (RTL9303 switch with eight RTL8251B)
+running OpenWrt's 6.18 kernel with both patches backported. All eight
+PHYs report 0x001cc86a in MMD 1 and bind to the new driver. On the
+connected port the link came up at 5 Gbit/s, and at 2.5 and 1 Gbit/s
+with the advertisement limited through ethtool, and passed ping traffic
+at each speed. I have no hardware reporting 0x001cc862, so the rename
+itself is only build-tested (W=1).
 
-Measured on an Xbox One Digital TV Tuner (MN88472 + TDA18250) on three
-UK DVB-T muxes (8K, 64-QAM, 2/3). The period reads 0x37b4 (14260
-packets) whenever DVB-T is locked:
+Both patches were written with the help of an AI coding assistant
+(Claude, claude-opus-5-5), which also compared the IDs against
+Realtek's SDK driver, ran the tests and drafted the changelogs. I
+reviewed the result.
 
-  mux       CNR       BER        errored packets (PER window)
-  482 MHz   28.7 dB   0          0/512
-  634 MHz   19.9 dB   ~7.5e-4    0/512
-  658 MHz   17.2 dB   ~3.8e-2    ~490/512
+Changes in v2:
+- Patch 2: clear devices-in-package bit 0 in probe, so that phylib
+  doesn't restart autonegotiation through Clause 22 (Sashiko)
+- Patch 2: mention the host SerDes and the testing in the changelog
+  (Sashiko)
+- Link to v1: https://lore.kernel.org/r/20261201203114.1274260-1-jmulesa@gmail.com
 
-Without DVB-T lock the block reads ff ff ff 00 00, so the counters are
-only updated under lock and with a non-zero period. DVB-T2 and DVB-C are
-left unreported: on DVB-T2 the block reads the same no-lock pattern, and
-DVB-C could not be tested.
-
-The register readings were captured from the I2C bus, and this patch
-was drafted with an AI coding assistant (Claude Code).
-
-Link: https://lore.kernel.org/linux-media/1418429925-16342-4-git-send-email-benjamin@southpole.se/
-Signed-off-by: Zack Eckersley Pallett <zackary12389@yahoo.co.uk>
 ---
- drivers/media/dvb-frontends/mn88472.c | 25 +++++++++++++++++++++++++
- 1 file changed, 25 insertions(+)
+John-Michael Mulesa (2):
+      net: phy: realtek: rename the 0x001cc862 PHY to RTL8251BE
+      net: phy: realtek: add support for the RTL8251B 5Gbps PHY
 
-diff --git a/drivers/media/dvb-frontends/mn88472.c b/drivers/media/dvb-frontends/mn88472.c
-index 5f6d9a72c..9a180dceb 100644
---- a/drivers/media/dvb-frontends/mn88472.c
-+++ b/drivers/media/dvb-frontends/mn88472.c
-@@ -170,6 +170,29 @@ static int mn88472_read_status(struct dvb_frontend *fe, enum fe_status *status)
- 		c->cnr.stat[0].scale = FE_SCALE_NOT_AVAILABLE;
- 	}
- 
-+	/* BER, DVB-T only */
-+	if (*status & FE_HAS_LOCK && c->delivery_system == SYS_DVBT) {
-+		ret = regmap_bulk_read(dev->regmap[0], 0x9f, buf, 5);
-+		if (ret)
-+			goto err;
-+
-+		utmp1 = buf[0] << 16 | buf[1] << 8 | buf[2] << 0;
-+		utmp2 = buf[3] << 8 | buf[4] << 0;
-+		utmp2 = utmp2 * 8 * 204;
-+		dev_dbg(&client->dev, "post_bit_error=%u post_bit_count=%u\n",
-+			utmp1, utmp2);
-+
-+		if (utmp2) {
-+			c->post_bit_error.stat[0].scale = FE_SCALE_COUNTER;
-+			c->post_bit_error.stat[0].uvalue += utmp1;
-+			c->post_bit_count.stat[0].scale = FE_SCALE_COUNTER;
-+			c->post_bit_count.stat[0].uvalue += utmp2;
-+		}
-+	} else {
-+		c->post_bit_error.stat[0].scale = FE_SCALE_NOT_AVAILABLE;
-+		c->post_bit_count.stat[0].scale = FE_SCALE_NOT_AVAILABLE;
-+	}
-+
- 	/* PER */
- 	if (*status & FE_HAS_SYNC) {
- 		ret = regmap_bulk_read(dev->regmap[0], 0xe1, buf, 4);
-@@ -670,6 +693,8 @@ static int mn88472_probe(struct i2c_client *client)
- 	c = &dev->fe.dtv_property_cache;
- 	c->strength.len = 1;
- 	c->cnr.len = 1;
-+	c->post_bit_error.len = 1;
-+	c->post_bit_count.len = 1;
- 	c->block_error.len = 1;
- 	c->block_count.len = 1;
- 
+ drivers/net/phy/realtek/realtek_main.c | 35 ++++++++++++++++++++++++++++++----
+ 1 file changed, 31 insertions(+), 4 deletions(-)
+---
+base-commit: 76c4fde2458287eb92924f35fe7888e5fc427ed5
+change-id: 20261206-rtl8251b-a010bcc96cbd
 
+Best regards,
 -- 
-2.43.0
+John-Michael Mulesa <jmulesa@gmail.com>
 
