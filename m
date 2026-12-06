@@ -1,11 +1,11 @@
 From: Arun Iyengar <aiyengar1990@gmail.com>
-Date: Sun, 06 Dec 2026 05:57:37 +0000
-Subject: [PATCH v4 02/18] media: verisilicon: Check the match data in
- hantro_probe()
+Date: Sun, 06 Dec 2026 05:57:38 +0000
+Subject: [PATCH v4 03/18] media: verisilicon: Complete the request when the
+ VPU can't resume
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261206-hantro-robust-v4-2-b99d33a5ec6d@gmail.com>
+Message-Id: <20261206-hantro-robust-v4-3-b99d33a5ec6d@gmail.com>
 References: <20261206-hantro-robust-v4-0-b99d33a5ec6d@gmail.com>
 In-Reply-To: <20261206-hantro-robust-v4-0-b99d33a5ec6d@gmail.com>
 To: Nicolas Dufresne <nicolas.dufresne@collabora.com>, 
@@ -30,59 +30,55 @@ Cc: linux-media@vger.kernel.org, iommu@lists.linux.dev,
  Sascha Hauer <s.hauer@pengutronix.de>, 
  Arun Iyengar <aiyengar1990@gmail.com>
 X-Mailer: b4 0.15.2
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1796536657; l=1634;
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1796536657; l=1356;
  i=aiyengar1990@gmail.com; s=20261110; h=from:subject:message-id;
- bh=hGC/9KSPnSqrJ1lj/sXBeZHE3f+vWfnjZ+J4buExsAA=;
- b=/2CB/GruUwAG0SL9+RErs9ngNLjn8eO2FfDGKAeWDp3yOwS8yqz5HH9OQYTQx2IZggTyd5z/c
- UNmxGiHe5syCDpzzv+8zWBsEoOZqoPjQGnaPznsttg9JNwHCiD16OLx
+ bh=RXpUGYCb74tFccwbm+tGoG+u+Xxx/phv2/1MGWCVEiM=;
+ b=gbk97s5alQdqg9cF/UZari4t9rZLRhWFZoJfqAooY88+ozV9HUO9rz4gYWdufLkVVmPk8VBwW
+ MWFU+GOf4E+BqQtWo5iDuk4KhuOZ2m5GqAsiZ/MJkHGb0mn/fZ1Rj55
 X-Developer-Key: i=aiyengar1990@gmail.com; a=ed25519;
  pk=zXpRgUTrhaFe6jLyPqbBy3ccfkj04w0g2690Wv3mg+0=
 X-Endpoint-Received: by B4 Relay for aiyengar1990@gmail.com/20261110 with auth_id=1480
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-A device bound through driver_override may have no OF match, and
-hantro_probe() then dereferences a NULL match. Use
-device_get_match_data() and fail with -ENODEV without match data.
+If pm_runtime_resume_and_get() fails, device_run() returns the buffers
+without completing the controls of the request, and the request stays
+queued forever. Complete them on that path.
 
-Fixes: 775fec69008d ("media: add Rockchip VPU JPEG encoder driver")
-Reviewed-by: Nicolas Dufresne <nicolas.dufresne@collabora.com>
+Fixes: 7d47b45dc590 ("media: rockchip/vpu: Support the Request API")
 Signed-off-by: Arun Iyengar <aiyengar1990@gmail.com>
 ---
- drivers/media/platform/verisilicon/hantro_drv.c | 7 ++++---
- 1 file changed, 4 insertions(+), 3 deletions(-)
+ drivers/media/platform/verisilicon/hantro_drv.c | 12 ++++++++----
+ 1 file changed, 8 insertions(+), 4 deletions(-)
 
 diff --git a/drivers/media/platform/verisilicon/hantro_drv.c b/drivers/media/platform/verisilicon/hantro_drv.c
-index 5c962847fdf5..da9813c60cf7 100644
+index da9813c60cf7..fa867168b947 100644
 --- a/drivers/media/platform/verisilicon/hantro_drv.c
 +++ b/drivers/media/platform/verisilicon/hantro_drv.c
-@@ -17,6 +17,7 @@
- #include <linux/platform_device.h>
- #include <linux/pm.h>
- #include <linux/pm_runtime.h>
-+#include <linux/property.h>
- #include <linux/slab.h>
- #include <linux/videodev2.h>
- #include <linux/workqueue.h>
-@@ -1099,7 +1100,6 @@ static struct v4l2_m2m_dev *hantro_get_v4l2_m2m_dev(struct hantro_dev *vpu)
+@@ -203,16 +203,20 @@ static void device_run(void *priv)
+ 	dst = hantro_get_dst_buf(ctx);
  
- static int hantro_probe(struct platform_device *pdev)
- {
--	const struct of_device_id *match;
- 	struct hantro_dev *vpu;
- 	int i, ret;
+ 	ret = pm_runtime_resume_and_get(vpu->dev);
+-	if (ret < 0) {
+-		hantro_job_finish_no_pm(ctx, VB2_BUF_STATE_ERROR);
+-		return;
+-	}
++	if (ret < 0)
++		goto err_cancel_job;
  
-@@ -1112,8 +1112,9 @@ static int hantro_probe(struct platform_device *pdev)
- 	mutex_init(&vpu->vpu_mutex);
- 	spin_lock_init(&vpu->irqlock);
+ 	v4l2_m2m_buf_copy_metadata(src, dst);
  
--	match = of_match_node(of_hantro_match, pdev->dev.of_node);
--	vpu->variant = match->data;
-+	vpu->variant = device_get_match_data(&pdev->dev);
-+	if (!vpu->variant)
-+		return -ENODEV;
- 
- 	ret = hantro_disable_multicore(vpu);
+ 	ret = ctx->codec_ops->run(ctx);
  	if (ret)
+ 		hantro_job_finish(ctx, VB2_BUF_STATE_ERROR);
++
++	return;
++
++err_cancel_job:
++	v4l2_ctrl_request_complete(src->vb2_buf.req_obj.req, &ctx->ctrl_handler);
++	hantro_job_finish_no_pm(ctx, VB2_BUF_STATE_ERROR);
+ }
+ 
+ static const struct v4l2_m2m_ops vpu_m2m_ops = {
 
 -- 
 2.55.0
