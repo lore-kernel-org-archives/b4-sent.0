@@ -1,11 +1,11 @@
 From: =?utf-8?q?Moln=C3=A1r_M=C3=A1t=C3=A9?= <matemolnar88@gmail.com>
-Date: Sun, 06 Dec 2026 04:08:56 +0100
-Subject: [PATCH v7 4/9] power: axp20x_battery: Add constant charge current
- table
+Date: Sun, 06 Dec 2026 04:08:57 +0100
+Subject: [PATCH v7 5/9] power: axp20x_battery: Support battery status
+ without fuel gauge
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 8bit
-Message-Id: <20261206-axp192-v7-4-0200fc77da53@gmail.com>
+Message-Id: <20261206-axp192-v7-5-0200fc77da53@gmail.com>
 References: <20261206-axp192-v7-0-0200fc77da53@gmail.com>
 In-Reply-To: <20261206-axp192-v7-0-0200fc77da53@gmail.com>
 To: Jonathan Cameron <jic23@kernel.org>, 
@@ -24,11 +24,11 @@ Cc: linux-iio@vger.kernel.org, devicetree@vger.kernel.org,
  Alex Bee <knaerzche@gmail.com>, 
  =?utf-8?q?Moln=C3=A1r_M=C3=A1t=C3=A9?= <matemolnar88@gmail.com>
 X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1796526534; l=4376;
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1796526534; l=3431;
  i=matemolnar88@gmail.com; s=20261206; h=from:subject:message-id;
- bh=D5ti3GIYhSUEohzAorgIlBk6Ij2FsVmivq5onb5mcM0=;
- b=LHxLWjD+K245EQo4bd4MZHXgzxBgfCz79hFaAjDgtyCpUw2GACuI/JHhS0jyciqI84ZVosy+5
- ZIzHX4esMPjBkRvfh9bvYRuc84B8vJdz6gaopymRRP6IL8KkETEm3DH
+ bh=VrjYBKS/vVtYCZnCha3sxBNctnfLASAsDmOz6G2K9kg=;
+ b=rQQIep2KKNUHHjBGWi4fMz36WFch+b0w0PHPbEQQsygnlavV/QPAHlUOSxHjs5NzpCCzVTJw1
+ 7naQUJaR1QzB+mhOwinDwTBz5LjRElwxRS9H/y/lmQd1xl8Z1pzPM5a
 X-Developer-Key: i=matemolnar88@gmail.com; a=ed25519;
  pk=o0eaP3d+Tu4uOuWOIB+3z9PU2PVp44IJx39jgd4q4F4=
 X-Endpoint-Received: by B4 Relay for matemolnar88@gmail.com/20261206 with auth_id=1759
@@ -36,129 +36,98 @@ List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
 From: Aidan MacDonald <aidanmacdonald.0x0@gmail.com>
 
-Add a table-based lookup method for constant charge current,
-which is necessary when the setting cannot be represented as
-a linear range.
-
-This also replaces the hard-coded 300 mA default ccc setting
-if the DT-specified value is unsupported; the minimum value
-for the device is now set exactly instead of relying on the
-value being rounded down to a supported value.
+Add a "has_fg" flag to indicate that the chip has a fuel gauge.
+Report battery full status on chips with no fuel gauge using the
+battery voltage.
 
 Signed-off-by: Aidan MacDonald <aidanmacdonald.0x0@gmail.com>
 [Molnár Máté: rebased onto the current driver, which now has per-variant
  descriptors and callbacks; dropped the review tags because of the rework]
 Signed-off-by: Molnár Máté <matemolnar88@gmail.com>
 ---
- drivers/power/supply/axp20x_battery.c | 59 ++++++++++++++++++++++++++++-------
- 1 file changed, 47 insertions(+), 12 deletions(-)
+ drivers/power/supply/axp20x_battery.c | 34 +++++++++++++++++++++++++++++++++-
+ 1 file changed, 33 insertions(+), 1 deletion(-)
 
 diff --git a/drivers/power/supply/axp20x_battery.c b/drivers/power/supply/axp20x_battery.c
-index 4af1a209c..f31b735ed 100644
+index f31b735ed..f7485ac6a 100644
 --- a/drivers/power/supply/axp20x_battery.c
 +++ b/drivers/power/supply/axp20x_battery.c
-@@ -98,6 +98,14 @@ struct axp_data {
- 	int		ccc_offset;
- 	unsigned int	ccc_reg;
- 	unsigned int	ccc_mask;
-+	/*
-+	 * Lookup table for constant charge current, if provided this is used
-+	 * instead of ccc_scale/ccc_offset.
-+	 *
-+	 * The table is indexed by the field AXP20X_CHRG_CTRL1_TGT_CURR so it
-+	 * must have AXP20X_CHRG_CTRL1_TGT_CURR+1 elements.
-+	 */
-+	const int	*ccc_table;
+@@ -106,6 +106,7 @@ struct axp_data {
+ 	 * must have AXP20X_CHRG_CTRL1_TGT_CURR+1 elements.
+ 	 */
+ 	const int	*ccc_table;
++	bool		has_fg;
  	bool		has_fg_valid;
  	const struct	power_supply_desc *bat_ps_desc;
  	int	(*get_max_voltage)(struct axp20x_batt_ps *batt, int *val);
-@@ -253,7 +261,10 @@ static int axp20x_get_constant_charge_current(struct axp20x_batt_ps *axp,
+@@ -289,7 +290,7 @@ static int axp20x_battery_get_prop(struct power_supply *psy,
+ 				   union power_supply_propval *val)
+ {
+ 	struct axp20x_batt_ps *axp20x_batt = power_supply_get_drvdata(psy);
+-	int ret = 0, reg, val1;
++	int ret = 0, reg, val1, val2;
  
- 	*val &= AXP20X_CHRG_CTRL1_TGT_CURR;
+ 	switch (psp) {
+ 	case POWER_SUPPLY_PROP_PRESENT:
+@@ -323,6 +324,34 @@ static int axp20x_battery_get_prop(struct power_supply *psy,
+ 			return 0;
+ 		}
  
--	*val = *val * axp->data->ccc_scale + axp->data->ccc_offset;
-+	if (axp->data->ccc_table)
-+		*val = axp->data->ccc_table[*val];
-+	else
-+		*val = *val * axp->data->ccc_scale + axp->data->ccc_offset;
- 
- 	return 0;
- }
-@@ -675,16 +686,35 @@ static int axp717_battery_set_max_voltage(struct axp20x_batt_ps *axp20x_batt,
- 				  AXP717_CHRG_CV_VOLT_MASK, val);
- }
- 
-+static int axp20x_get_constant_charge_current_sel(struct axp20x_batt_ps *axp_batt,
-+						  int charge_current)
-+{
-+	int i;
++		/*
++		 * If the chip does not have a fuel gauge, we check battery full status
++		 * using voltage instead.
++		 */
++		if (!axp20x_batt->data->has_fg) {
++			ret = axp20x_batt->data->get_max_voltage(axp20x_batt, &val1);
++			if (ret)
++				return ret;
 +
-+	if (axp_batt->data->ccc_table) {
-+		for (i = AXP20X_CHRG_CTRL1_TGT_CURR; i >= 0; i--) {
-+			if (axp_batt->data->ccc_table[i] <= charge_current)
-+				return i;
++			ret = iio_read_channel_processed(axp20x_batt->batt_v, &val2);
++			if (ret)
++				return ret;
++
++			/* IIO subsystem reports voltage in mV but we need uV */
++			val2 *= 1000;
++
++			/*
++			 * According to the AXP192 datasheet, charging will restart if
++			 * the battery voltage drops below V_rch = V_tgt - 0.1 V, so we
++			 * report the battery is full if its voltage is at least V_rch.
++			 */
++			if (val2 >= val1 - 100000)
++				val->intval = POWER_SUPPLY_STATUS_FULL;
++			else
++				val->intval = POWER_SUPPLY_STATUS_NOT_CHARGING;
++			break;
 +		}
 +
-+		return -EINVAL;
-+	}
-+
-+	i = (charge_current - axp_batt->data->ccc_offset) / axp_batt->data->ccc_scale;
-+	if (i > AXP20X_CHRG_CTRL1_TGT_CURR || i < 0)
-+		return -EINVAL;
-+
-+	return i;
-+}
-+
- static int axp20x_set_constant_charge_current(struct axp20x_batt_ps *axp_batt,
- 					      int charge_current)
- {
- 	if (charge_current > axp_batt->max_ccc)
- 		return -EINVAL;
- 
--	charge_current = (charge_current - axp_batt->data->ccc_offset) /
--		axp_batt->data->ccc_scale;
--
--	if (charge_current > AXP20X_CHRG_CTRL1_TGT_CURR || charge_current < 0)
-+	charge_current = axp20x_get_constant_charge_current_sel(axp_batt, charge_current);
-+	if (charge_current < 0)
- 		return -EINVAL;
- 
- 	return regmap_update_bits(axp_batt->regmap, AXP20X_CHRG_CTRL1,
-@@ -714,14 +744,14 @@ static int axp20x_set_max_constant_charge_current(struct axp20x_batt_ps *axp,
- {
- 	bool lower_max = false;
- 
--	charge_current = (charge_current - axp->data->ccc_offset) /
--		axp->data->ccc_scale;
--
--	if (charge_current > AXP20X_CHRG_CTRL1_TGT_CURR || charge_current < 0)
-+	charge_current = axp20x_get_constant_charge_current_sel(axp, charge_current);
-+	if (charge_current < 0)
- 		return -EINVAL;
- 
--	charge_current = charge_current * axp->data->ccc_scale +
--		axp->data->ccc_offset;
-+	if (axp->data->ccc_table)
-+		charge_current = axp->data->ccc_table[charge_current];
-+	else
-+		charge_current = charge_current * axp->data->ccc_scale + axp->data->ccc_offset;
- 
- 	if (charge_current > axp->max_ccc)
- 		dev_warn(axp->dev,
-@@ -972,7 +1002,12 @@ static void axp209_set_battery_info(struct platform_device *pdev,
- 	if (ccc <= 0 || axp20x_set_constant_charge_current(axp_batt, ccc)) {
- 		dev_err(&pdev->dev,
- 			"couldn't set ccc from DT: fallback to min value\n");
--		ccc = 300000;
-+
-+		if (axp_batt->data->ccc_table)
-+			ccc = axp_batt->data->ccc_table[0];
-+		else
-+			ccc = axp_batt->data->ccc_offset;
-+
- 		axp_batt->max_ccc = ccc;
- 		axp20x_set_constant_charge_current(axp_batt, ccc);
- 	}
+ 		ret = regmap_read(axp20x_batt->regmap, AXP20X_FG_RES, &val1);
+ 		if (ret)
+ 			return ret;
+@@ -1062,6 +1091,7 @@ static const struct axp_data axp209_data = {
+ 	.ccc_offset = 300000,
+ 	.ccc_reg = AXP20X_CHRG_CTRL1,
+ 	.ccc_mask = AXP20X_CHRG_CTRL1_TGT_CURR,
++	.has_fg = true,
+ 	.bat_ps_desc = &axp209_batt_ps_desc,
+ 	.get_max_voltage = axp20x_battery_get_max_voltage,
+ 	.set_max_voltage = axp20x_battery_set_max_voltage,
+@@ -1075,6 +1105,7 @@ static const struct axp_data axp221_data = {
+ 	.ccc_reg = AXP20X_CHRG_CTRL1,
+ 	.ccc_mask = AXP20X_CHRG_CTRL1_TGT_CURR,
+ 	.has_fg_valid = true,
++	.has_fg = true,
+ 	.bat_ps_desc = &axp209_batt_ps_desc,
+ 	.get_max_voltage = axp22x_battery_get_max_voltage,
+ 	.set_max_voltage = axp22x_battery_set_max_voltage,
+@@ -1100,6 +1131,7 @@ static const struct axp_data axp813_data = {
+ 	.ccc_reg = AXP20X_CHRG_CTRL1,
+ 	.ccc_mask = AXP20X_CHRG_CTRL1_TGT_CURR,
+ 	.has_fg_valid = true,
++	.has_fg = true,
+ 	.bat_ps_desc = &axp209_batt_ps_desc,
+ 	.get_max_voltage = axp813_battery_get_max_voltage,
+ 	.set_max_voltage = axp20x_battery_set_max_voltage,
 
 -- 
 2.43.0
