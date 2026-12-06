@@ -1,88 +1,115 @@
-From: Kevin Nguyen <kevinnguyen4221@gmail.com>
-Date: Sat, 05 Dec 2026 18:35:10 -0600
-Subject: [PATCH v2] libvhost-user: fail SET_LOG_BASE if mmap() of the log
- fails
+From: Muhammad Abdullah <abdullahamjaduae@gmail.com>
+Date: Sat, 05 Dec 2026 20:16:29 -0500
+Subject: [PATCH] smb: common: compress: fix LZ77 match length on big-endian
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261205-libvhost-user-log-mmap-v2-1-fbac761bf1f4@gmail.com>
-X-B4-Tracking: v=1; b=H4sIAL2tFGsC/3WNQQ6CMBBFr0K6dgwzIiSuvIdhUUoLYyglLTQaw
- t0tGJcuX/L/e6sI2rMO4patwuvIgd2YgE6ZUL0cOw3cJhaUU4lICAM3sXdhhiU9YXAdWCsnKA0
- V5moUStmIdJ68Nvw6xI/6y2FpnlrNu21f9Bxm599HOeK++0XoXyQiIBRKmbyqLgWV7b2zkoezc
- lbU27Z9AIXlVezOAAAA
-X-Change-ID: 20261121-libvhost-user-log-mmap-6f24f5fc1aab
-To: qemu-devel@nongnu.org
-Cc: "Michael S. Tsirkin" <mst@redhat.com>, 
- Stefano Garzarella <sgarzare@redhat.com>, vhost-user@lists.linux.dev, 
- qemu-stable@nongnu.org, Kevin Nguyen <kevinnguyen4221@gmail.com>
-X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1796517316; l=2235;
- i=kevinnguyen4221@gmail.com; s=20261122; h=from:subject:message-id;
- bh=zJMwjsVXwsptav4RlLlKIZnMW66oGWYu5L+hREpchmM=;
- b=r2GaxXoKRUHVfee5fNqr2cxwnvD4sr3yEKZe/0aqnBW0oO2X2AjhP7r7J8KNJ7yQBbWtT0Ew+
- lawi1vPlV29DPGOGI0tpd3jSIKFYvSWdqkv56O1CWGrNlPRbiIK3Mb1
-X-Developer-Key: i=kevinnguyen4221@gmail.com; a=ed25519;
- pk=cBY2wqCM3aigaylJj7NwKyb/YiW+LT6+Ane7Mxc7p0s=
-X-Endpoint-Received: by B4 Relay for kevinnguyen4221@gmail.com/20261122 with auth_id=1599
+Message-Id: <20261205-smb-lz77-be-match-len-v1-1-7482ced37d0a@gmail.com>
+X-B4-Tracking: v=1; b=H4sIAAAAAAAC/x2MQQqAIBAAvxJ7biEXSugr0cF0ywWz0Igo+nvSZ
+ WAOMw9kTsIZ+uqBxKdk2WIRVVdgvYkLo7jiQA11ipoW8zphuLXGiXE1h/UYOCIZS2YuUNpBaff
+ Es1z/dxjf9wOFC59NZwAAAA==
+X-Change-ID: 20261205-smb-lz77-be-match-len-2ac2afac217d
+To: Namjae Jeon <linkinjeon@kernel.org>, 
+ Sergey Senozhatsky <senozhatsky@chromium.org>, Tom Talpey <tom@talpey.com>, 
+ ChenXiaoSong <chenxiaosong@chenxiaosong.com>, 
+ Paulo Alcantara <pc@manguebit.org>, 
+ Ronnie Sahlberg <ronniesahlberg@gmail.com>, 
+ Shyam Prasad N <sprasad@microsoft.com>, 
+ Bharath SM <bharathsm@microsoft.com>, David Howells <dhowells@redhat.com>, 
+ Steve French <stfrench@microsoft.com>
+Cc: linux-cifs@vger.kernel.org, samba-technical@lists.samba.org, 
+ Enzo Matsumiya <ematsumiya@suse.de>, stable@vger.kernel.org, 
+ Muhammad Abdullah <abdullahamjaduae@gmail.com>
+X-Mailer: b4 0.14.3
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1796519792; l=3645;
+ i=abdullahamjaduae@gmail.com; s=20261205; h=from:subject:message-id;
+ bh=EU1O/DLWiw94V8f6+hIJ4x70r0SRhD55eQNrtt4K4u0=;
+ b=FLCF5H8Zl9iMIyU8Ec89AQ43yfvuAYp1OyaBtV8s2u/kYDs2UidWut6cfqrX4uPKSz+Ae2AsI
+ xJHYyzoEL+xC/ez+Xn8KkWAfjZ5mbZcx8HUfWi+EcEGAPiNqr/gw7Ma
+X-Developer-Key: i=abdullahamjaduae@gmail.com; a=ed25519;
+ pk=ciHWxWm/8OnINg1pprAtCvXKv2Qn3wsuv3UxsnfA078=
+X-Endpoint-Received: by B4 Relay for abdullahamjaduae@gmail.com/20261205 with auth_id=1758
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-If mmap() of the dirty log fd fails, vu_set_log_base_exec() only
-prints an error, then unmaps the previous log, stores MAP_FAILED in
-dev->log_table and replies as if the request succeeded. The next
-request completed with VHOST_F_LOG_ALL set writes through
-(uint8_t *)-1 and the backend crashes with SIGSEGV.
+lz77_match_len() XORs two native-endian 64-bit reads and uses
+count_trailing_zeros() on the result to find how many leading bytes of
+the two windows are equal. This is only correct on little-endian. On
+big-endian the trailing zero bits belong to the last bytes in memory, so
+the function returns the number of equal bytes at the end of the 8-byte
+window instead. That number can be smaller than the 4 bytes the caller
+has already verified to match.
 
-Leave the existing log untouched and call vu_panic() instead, without
-sending a reply. Setting log_table to NULL would avoid the crash but
-silently stop dirty logging, so a migration could complete with
-missing pages. The SET_LOG_BASE reply has no status field, so dropping
-the connection is the only way to tell the frontend that logging
-failed.
+A length below 3 underflows in lz77_encode_match() ("len -= 3") and is
+encoded as a maximum-size match token of 9 or 10 bytes, while srcp only
+advances by 0 to 2 bytes. smb_lz77_compress() does not bounds check @dst
+because the output is assumed to never exceed
+smb_lz77_compressed_alloc_size(). That assumption no longer holds, so on
+big-endian the compressor writes past the end of the destination buffer,
+and the stream it produces is corrupt.
 
-Fixes: 7b2e5c65f42f ("contrib: add libvhost-user")
-Reported-by: Yuho Choi <oss.patchbox@gmail.com>A
-Cc: qemu-stable@nongnu.org
-Resolves: https://gitlab.com/qemu-project/qemu/-/issues/4793
-Signed-off-by: Kevin Nguyen <kevinnguyen4221@gmail.com>
+ksmbd calls smb_lz77_compress() to compress SMB2 READ responses for any
+SMB 3.1.1 client that negotiated LZ77 and sets
+SMB2_READFLAG_REQUEST_COMPRESSED, on every architecture. A client that
+can read a file whose contents it controls can therefore trigger the
+out-of-bounds write on a big-endian server.
+
+cifs.ko reaches the same code for SMB2 WRITE requests when
+CONFIG_CIFS_COMPRESSION is enabled and compression was negotiated for
+the mount.
+
+Read the windows as little-endian, so that the least significant byte is
+always the first byte in memory. Generated code is unchanged on
+little-endian.
+
+The problem was found by building lz77.c unmodified for s390x and
+running it in user space under qemu-s390x, with the destination buffer
+sized by smb_lz77_compressed_alloc_size(). A structured input of about
+50 KB caused more than 200 KB to be written past the end of the
+destination, and most pseudo-random inputs failed to round-trip through
+smb_lz77_decompress(). With this patch the same tests show no
+out-of-bounds writes and every compressed buffer round-trips, on s390x
+and on arm64. The fix has not been tested in a running big-endian
+kernel. A reproducer is available to maintainers on request.
+
+The LZ77 flag accumulator is also shifted by its full width on 32-bit
+builds. That is a separate problem, reported in the Link below, and is
+not addressed here.
+
+The analysis, the test harness and this patch were produced with the
+help of an AI coding assistant (Claude Code).
+
+Fixes: 94ae8c3fee94 ("smb: client: compress: LZ77 code improvements cleanup")
+Link: https://lore.kernel.org/linux-cifs/20260709173019.36808-1-acharyalaxman8848@gmail.com/
+Cc: stable@vger.kernel.org
+Signed-off-by: Muhammad Abdullah <abdullahamjaduae@gmail.com>
 ---
-Changes in v2:
-- Add Fixes to tag and Cc qemu-stable (Stefano)
-- Drop err variable, close fd after the MAP_FAILED check instead
-  (Stefano)
+ fs/smb/common/compress/lz77.c | 7 ++++++-
+ 1 file changed, 6 insertions(+), 1 deletion(-)
 
-To: qemu-devel@nongnu.org
-Cc: "Michael S. Tsirkin" <mst@redhat.com>
-Cc: Stefano Garzarella <sgarzare@redhat.com>
-Cc: vhost-user@lists.linux.dev
----
- subprojects/libvhost-user/libvhost-user.c | 6 ++++--
- 1 file changed, 4 insertions(+), 2 deletions(-)
-
-diff --git a/subprojects/libvhost-user/libvhost-user.c b/subprojects/libvhost-user/libvhost-user.c
-index df21581033..8a5ac2ff44 100644
---- a/subprojects/libvhost-user/libvhost-user.c
-+++ b/subprojects/libvhost-user/libvhost-user.c
-@@ -1174,10 +1174,12 @@ vu_set_log_base_exec(VuDev *dev, VhostUserMsg *vmsg)
+diff --git a/fs/smb/common/compress/lz77.c b/fs/smb/common/compress/lz77.c
+index c915b114a..03836a140 100644
+--- a/fs/smb/common/compress/lz77.c
++++ b/fs/smb/common/compress/lz77.c
+@@ -56,7 +56,12 @@ static __always_inline u32 lz77_read32(const u32 *ptr)
  
-     rc = mmap(0, log_mmap_size, PROT_READ | PROT_WRITE, MAP_SHARED, fd,
-               log_mmap_offset);
--    close(fd);
-     if (rc == MAP_FAILED) {
--        perror("log mmap error");
-+        vu_panic(dev, "log mmap error: %s", strerror(errno));
-+        close(fd);
-+        return false;
-     }
-+    close(fd);
+ static __always_inline u64 lz77_read64(const u64 *ptr)
+ {
+-	return get_unaligned(ptr);
++	/*
++	 * lz77_match_len() counts trailing zero bits of the XOR of two reads to
++	 * find the number of equal leading bytes, which requires the first byte
++	 * in memory to be the least significant one.
++	 */
++	return get_unaligned_le64(ptr);
+ }
  
-     if (dev->log_table) {
-         munmap(dev->log_table, dev->log_size);
+ static __always_inline void lz77_write8(u8 *ptr, u8 v)
 
 ---
-base-commit: 8f66cb79044c370e3813c56ceb7a75a5ca2d0a0e
-change-id: 20261121-libvhost-user-log-mmap-6f24f5fc1aab
+base-commit: 28a23309c8e40d651faf4cc3cc9b71458a11b987
+change-id: 20261205-smb-lz77-be-match-len-2ac2afac217d
 
 Best regards,
---  
-Kevin Nguyen <kevinnguyen4221@gmail.com>
+-- 
+Muhammad Abdullah <abdullahamjaduae@gmail.com>
 
