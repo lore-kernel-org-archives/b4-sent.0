@@ -1,95 +1,77 @@
-From: Maoyi Xie <maoyixie.tju@gmail.com>
-Date: Sun, 06 Dec 2026 18:15:43 +0800
-Subject: [PATCH rtw-next] wifi: rtlwifi: pci: reject oversized RX packets
+From: Ramses de Norre <ramses@well-founded.dev>
+Subject: [PATCH net-next v3 0/2] bonding: reseed the ARP monitor when it
+ starts
+Date: Sun, 06 Dec 2026 12:24:36 +0200
+Message-Id: <20261206-bonding-arp-reseed-v3-0-fb916bc02d26@well-founded.dev>
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261206-rtlwifi-pci-rx-len-v1-1-b42986e5ba4f@gmail.com>
-X-B4-Tracking: v=1; b=H4sIAM41FWsC/22MwQrCMBBEf6Xs2YUm0qL+inhI1q1dKbFsUhso/
- XcTvXqcmTdvg8gqHOHSbKD8liivUII5NECjCw9GuZcMtrW9sW2PmqZVBsGZBDXjxAHPRyL2xnU
- n7qAcZ+VB8ld6BU0rBs4Jbr8lLv7JlKqzst5FRq8u0FirP/ZKwL5/AFOofIGqAAAA
-X-Change-ID: 20261206-rtlwifi-pci-rx-len-93cceb1a58e5
-To: Ping-Ke Shih <pkshih@realtek.com>
-Cc: linux-wireless@vger.kernel.org, 
- Praveen Kakkolangara <praveen.kakkolangara@aumovio.com>, 
- Maoyi Xie <maoyixie.tju@gmail.com>
+X-B4-Tracking: v=1; b=H4sIAAAAAAAC/33NTQ6DIBAF4KsY1p1GwP7QVe/RdCEwKk0DBpTaG
+ O9epJsuTJcvM+97MwnoDQZyKWbiMZpgnE2B7wqiutq2CEanTFjJjpSVFKSz2tgWat+Dx4CoQbF
+ KneShEaLhJBV7j42ZMnojFgewOA3k/r2EUT5QDau5/nYmDM6/836kufFvKlIoQZwrXdVcCKrk9
+ YXPJzRutBr1XmPMO5H9SnxTYknSWAnFai4lxQ1pWZYPzZZwwSEBAAA=
+X-Change-ID: 20261201-bonding-arp-reseed-c24c7b5f99f3
+To: Jay Vosburgh <jv@jvosburgh.net>, Andrew Lunn <andrew+netdev@lunn.ch>, 
+ "David S. Miller" <davem@davemloft.net>, Jakub Kicinski <kuba@kernel.org>, 
+ Paolo Abeni <pabeni@redhat.com>, Jiri Bohac <jbohac@suse.cz>, 
+ Eric Dumazet <edumazet@kernel.org>, Willem de Bruijn <willemb@google.com>, 
+ Simon Horman <horms@kernel.org>
+Cc: netdev@vger.kernel.org, linux-kernel@vger.kernel.org, 
+ linux-kselftest@vger.kernel.org, Nikolay Aleksandrov <razor@blackwall.org>, 
+ Hangbin Liu <hangbin.liu@linux.dev>, Shuah Khan <shuah@kernel.org>, 
+ Ramses de Norre <ramses@well-founded.dev>, 
+ Hangbin Liu <hangbin.liu@linux.dev>
 X-Mailer: b4 0.15.2
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1796552142; l=2464;
- i=maoyixie.tju@gmail.com; s=20261205; h=from:subject:message-id;
- bh=6+P3a+tQVTot2qBq29AG63O7+IQ10lZdMGk9W0b7Yjs=;
- b=ZlkPospIbEeIwbjJk1XiEINXylalur5340DW1ynndwYku4+ZJguSZ+eaGkuTYA4d0v1AUFvXC
- OEyfo/sWTf4ANeHmJl26giMZAlF0Ex0bDnWnRyEX7cGFIs3g1TLDjFG
-X-Developer-Key: i=maoyixie.tju@gmail.com; a=ed25519;
- pk=ydzJ0f1uQvj5L6EhJ06HNQgqdJc9AbK3VpVFt+TW8R8=
-X-Endpoint-Received: by B4 Relay for maoyixie.tju@gmail.com/20261205 with auth_id=1755
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1796552678; l=1805;
+ i=ramses@well-founded.dev; s=20260817; h=from:subject:message-id;
+ bh=nDjv/k08RF3M+3ou7tBmbHwgZcYKEGw6aCizjEvRHmM=;
+ b=m+MkArTkmHddj15fciEK6RTlsumYnAYl+HV18v3C6cMvJuUMlLE50sS84LhTESRmoKzrIMDMS
+ +0j0G9KxbGQAIK7k/rb9VgiQZwijbqIWw961DlbWcRmdHp4vIUQ082I
+X-Developer-Key: i=ramses@well-founded.dev; a=ed25519;
+ pk=1vBXHBVeJBMaC+2Zuonl0QQhEgGIQHERyF5RZNnrCmw=
+X-Endpoint-Received: by B4 Relay for ramses@well-founded.dev/20260817 with auth_id=957
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-The RX path checks the packet length against the skb tailroom, not
-against the smaller DMA buffer. A corrupted descriptor then hands
-mac80211 up to about 7 KB that the device did not write.
+The ARP monitor timestamps are seeded at enslave time. When the monitor
+starts later, those seeds can be stale and the first monitor run takes
+the UP slaves down. This is the follow-up announced in the v5 cover
+letter of the last_rx series. It targets net-next because it builds on
+that series.
 
-Drop the packet when it does not fit in the DMA buffer.
+Patch 1 reseeds the slaves when the monitor starts. Patch 2 adds a
+selftest that fails without it.
 
-Found with a CodeQL-based static analysis tool that we are developing.
-Reproduced in a userspace harness under AddressSanitizer. Not tested on
-hardware.
+Link: https://lore.kernel.org/netdev/20261030-bonding-last-rx-v5-0-0b9b653f2f94@well-founded.dev/
 
-Fixes: 0c8173385e54 ("rtl8192ce: Add new driver")
-Cc: stable@vger.kernel.org
-Co-developed-by: Praveen Kakkolangara <praveen.kakkolangara@aumovio.com>
-Signed-off-by: Praveen Kakkolangara <praveen.kakkolangara@aumovio.com>
-Signed-off-by: Maoyi Xie <maoyixie.tju@gmail.com>
+Signed-off-by: Ramses de Norre <ramses@well-founded.dev>
 ---
-I used an LLM to help write the harness and this patch.
----
- drivers/net/wireless/realtek/rtlwifi/pci.c | 18 +++++++++---------
- 1 file changed, 9 insertions(+), 9 deletions(-)
+Changes in v3:
+- Patch 1: require netif_running() for a fresh seed (Sashiko).
+- Shorten comments and commit messages.
+- Link to v2: https://patch.msgid.link/20261203-bonding-arp-reseed-v2-0-de49c2a3bb1e@well-founded.dev
 
-diff --git a/drivers/net/wireless/realtek/rtlwifi/pci.c b/drivers/net/wireless/realtek/rtlwifi/pci.c
-index d3b79d0d3eb6..4c29d9596c15 100644
---- a/drivers/net/wireless/realtek/rtlwifi/pci.c
-+++ b/drivers/net/wireless/realtek/rtlwifi/pci.c
-@@ -681,6 +681,7 @@ static void _rtl_pci_rx_interrupt(struct ieee80211_hw *hw)
- 	/*RX NORMAL PKT */
- 	while (count--) {
- 		struct ieee80211_hdr *hdr;
-+		u32 reserve;
- 		__le16 fc;
- 		u16 len;
- 		/*rx buffer descriptor */
-@@ -736,18 +737,17 @@ static void _rtl_pci_rx_interrupt(struct ieee80211_hw *hw)
- 		len = rtlpriv->cfg->ops->get_desc(hw, (u8 *)pdesc, false,
- 						  HW_DESC_RXPKT_LEN);
- 
--		if (skb->end - skb->tail > len) {
-+		reserve = stats.rx_drvinfo_size + stats.rx_bufshift;
-+		if (rtlpriv->use_new_trx_flow)
-+			reserve += 24;
-+
-+		if (likely(reserve + len <= rtlpci->rxbuffersize)) {
- 			skb_put(skb, len);
--			if (rtlpriv->use_new_trx_flow)
--				skb_reserve(skb, stats.rx_drvinfo_size +
--					    stats.rx_bufshift + 24);
--			else
--				skb_reserve(skb, stats.rx_drvinfo_size +
--					    stats.rx_bufshift);
-+			skb_reserve(skb, reserve);
- 		} else {
- 			rtl_dbg(rtlpriv, COMP_ERR, DBG_WARNING,
--				"skb->end - skb->tail = %d, len is %d\n",
--				skb->end - skb->tail, len);
-+				"oversized RX packet: %u, buffer size %u\n",
-+				reserve + len, rtlpci->rxbuffersize);
- 			dev_kfree_skb_any(skb);
- 			goto new_trx_end;
- 		}
+Changes in v2:
+- Patch 1: only give a fresh seed to a slave that is UP and has
+  carrier, only move the others back (Sashiko).
+- Patch 2: use net/lib.sh (Hangbin).
+- Link to v1: https://patch.msgid.link/20261201-bonding-arp-reseed-v1-0-984d4a3991cb@well-founded.dev
 
 ---
-base-commit: 38484734f73b27cf991170262ca447c6feed27fd
-change-id: 20261206-rtlwifi-pci-rx-len-93cceb1a58e5
+Ramses de Norre (2):
+      bonding: reseed the ARP monitor when it starts
+      selftests: bonding: test that the ARP monitor keeps UP slaves when it starts
+
+ drivers/net/bonding/bond_main.c                    |  83 +++++++++---
+ drivers/net/bonding/bond_options.c                 |   6 +-
+ include/net/bonding.h                              |   1 +
+ .../testing/selftests/drivers/net/bonding/Makefile |   1 +
+ .../drivers/net/bonding/bond_arp_monitor_start.sh  | 145 +++++++++++++++++++++
+ 5 files changed, 214 insertions(+), 22 deletions(-)
+---
+base-commit: 02e8a63b4685a4321c60d562edabecc097f4a0d9
+change-id: 20261201-bonding-arp-reseed-c24c7b5f99f3
 
 Best regards,
--- 
-Maoyi Xie <maoyixie.tju@gmail.com>
+--  
+Ramses de Norre <ramses@well-founded.dev>
 
