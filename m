@@ -1,166 +1,125 @@
 From: Patrick Fischer <admin@tsv-stahl-riesa.de>
-Date: Mon, 07 Dec 2026 00:19:43 +0100
-Subject: [PATCH 2/2] Input: tests - add input_mt_assign_slots() tests
+Subject: [PATCH RFC wireless-next v2 0/2] wifi: wl18xx: Stop querying the
+ firmware statistics
+Date: Mon, 07 Dec 2026 00:21:36 +0100
+Message-Id: <20261207-upstream-wl18xx-fw-stats-v2-0-17e0362fc7af@tsv-stahl-riesa.de>
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261207-upstream-input-mt-assign-slots-v1-2-00bda65d2e0b@tsv-stahl-riesa.de>
-References: <20261207-upstream-input-mt-assign-slots-v1-0-00bda65d2e0b@tsv-stahl-riesa.de>
-In-Reply-To: <20261207-upstream-input-mt-assign-slots-v1-0-00bda65d2e0b@tsv-stahl-riesa.de>
-To: Henrik Rydberg <rydberg@bitmath.org>, 
- Dmitry Torokhov <dmitry.torokhov@gmail.com>, 
- Hans de Goede <hansg@kernel.org>, Benjamin Tissoires <bentiss@kernel.org>
-Cc: linux-input@vger.kernel.org, linux-kernel@vger.kernel.org, 
+X-B4-Tracking: v=1; b=H4sIAAAAAAAC/3WPTQ6CQAyFr2K6toaBAOLKxMQDuDUshpkiYxDId
+ PgxhLvLoFu7e+17/doZmKwhhtNuBkuDYdM2qwj3O1CVbB6ERq8awiBMxFrYd+wsyReOtThOE5Y
+ jspOOUaWBzhKpdakyWOOdpdJM2+o73K4X3xuNpZqYsaHJQf51cV88STlP8Z7KsGvte7toEFv6B
+ 4/+wweBAapCl3GQRpk4xmfHg59VNfr/5EET5MuyfACOVVDj8QAAAA==
+X-Change-ID: 20261111-upstream-wl18xx-fw-stats-c70d96addfc9
+To: Johannes Berg <johannes@sipsolutions.net>, 
+ linux-wireless@vger.kernel.org
+Cc: Svyatoslav Ryhel <clamor95@gmail.com>, linux-kernel@vger.kernel.org, 
  Patrick Fischer <admin@tsv-stahl-riesa.de>
 X-Mailer: b4 0.15.2
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1796599185; l=4548;
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1796599300; l=4837;
  i=admin@tsv-stahl-riesa.de; s=20261020; h=from:subject:message-id;
- bh=Qkaccy46hRqtYiknnFwqYmqQcUtTFXrHysOS9EiqT8o=;
- b=EEhJl7KysEHKfnMw1iM3m4vjgWcMN/6T/IQx3JbhTNg1o5QXrIvzRAVFGKJLsLo5MN4QtXZo9
- IT+NdR33nOFBDelyDk395BHlFBHja5iaTygutTeHL0/d8OUcImdwH3q
+ bh=zIFg2P53BcO4ZE7FWeXyG5QEbIEtf2IESsrTMkuSVwE=;
+ b=naSsydrX/qslfPsCdHoxyuxAJYMuvVRyxwOkjoSFBpo2TROP38ZiHF07SUeXut0BEhdRgpJXl
+ 3rt56dMYoA7CdQ2pZ5lNK15MauPLSqZg3up9B3RaWdYFR8Q98dWq4G7
 X-Developer-Key: i=admin@tsv-stahl-riesa.de; a=ed25519;
  pk=D+v6EloYcEY9PIUHFyTM5sqcGIU/fIXzLUdkR8vjAtk=
 X-Endpoint-Received: by B4 Relay for admin@tsv-stahl-riesa.de/20261020 with auth_id=1251
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-Add a KUnit suite "input_mt" for the in-kernel slot assignment:
+On a WL1801 (Tegra Note 7, firmware 8.9.0.0.83) the answer to
+ACX_STATISTICS overwrites both event mailboxes. struct
+wl18xx_acx_statistics is 1100 bytes, the command mailbox 740 bytes,
+and the two 180-byte event mailboxes sit right behind it
+(0xb007f8, +740, +920 on this chip). An event that is waiting in a
+mailbox while the statistics are read is then handled with statistics
+counters as its vector and data. I ran into it as a NULL pointer
+dereference in wlcore_event_rssi_trigger() with a P2P device; the fix
+for that crash went out separately on 13 November [1].
 
-- one position within dmax of two active slots goes to the nearer slot,
-  with the nearer slot first and second in the slot array;
-- two positions near two active slots keep their slots.
+What I measured, with a test kernel that logs the mailbox addresses and
+can change the requested length at run time:
 
-Without the previous commit the first case assigns the position to
-slot 1 although slot 0 is nearer.
+- idle, chip memory read through debugfs "mem" before and after one
+  query: the pipeline counters (bytes 952-1000 of the statistics) show
+  up in event mailbox B after every query, also when only 740 bytes are
+  requested. The firmware ignores the requested length.
+- 600 s iperf3 upload with the statistics read once a second: 50 bogus
+  RSSI trigger events with 1100 bytes, 24 with 740 bytes, all from
+  mailbox B and all with statistics content. Without the statistics
+  reads: none.
 
-Signed-off-by: Patrick Fischer <admin@tsv-stahl-riesa.de>
+So the only fix I see on the host side is not to send ACX_STATISTICS
+on wl18xx at all, which is what this series does. Patch 1 lets wlcore
+run without firmware statistics, patch 2 drops them from wl18xx.
+
+Why RFC, and what I would like to know:
+
+- It removes the wl18xx fw_stats debugfs files. If someone knows a
+  firmware setting or version where the command mailbox is big enough,
+  or another way to get the statistics, I would rather do that.
+- I kept the statistics structures in wl18xx/acx.h as documentation of
+  the firmware interface. I can drop them as well.
+- Should patch 2 go to stable? It fixes corrupted events, but only for
+  people who read the debugfs statistics.
+- Is this approach acceptable at all, given that the TI drivers have no
+  maintainer? If it is, I would send it as a normal series next.
+
+v1 was tested on the same Tegra Note 7 with v7.3 plus these two patches
+(the touched files are the same in v7.3 and wireless-next):
+wl18xx/fw_stats, clear_fw_stats and fw_stats_raw are gone, the other
+debugfs files are still there; unloading and reloading wl18xx works and
+the station reassociates. The same 600 s iperf3 upload, with the
+monitoring script still trying to read the statistics once a second, ran
+at 46.7 Mbit/s with no RSSI trigger event, no oops, no recovery and 0
+failed frames. Build-tested with W=1 for arm (gcc, clang) and arm64
+(clang).
+
+v2 was tested again on the same tablet with v7.3 plus these two
+patches: fw_stats_raw is absent, after a 60 s iperf3 upload retry_count
+read 10, after taking wlan0 and the P2P device down (wlcore logged
+"mac80211 stop") both retry counters read 0, and after bringing wlan0
+up again the station reassociated. No oops.
+
+[1] https://lore.kernel.org/r/20261113-upstream-wlcore-p2p-rssi-v1-1-754bd625daca@tsv-stahl-riesa.de
+
+Tool use (see Documentation/process/generated-content.rst): these
+patches, the changelogs and this letter were prepared with an LLM
+coding assistant (Claude Code). It worked out the mailbox layout from
+the driver source and my logs, wrote the test tooling, the changes and
+the texts from my measurements and instructions. I reviewed the
+changes; the tests ran on my device.
+
 ---
-Tool use: the tests and this message were drafted with Claude Code
-(Anthropic) and reviewed by me.
+Changes in v2:
+- Patch 1: keep clearing the retry_count and excessive_retries
+  counters in wl1271_debugfs_reset() when there are no firmware
+  statistics; only the memset() of the buffer depends on it now, as in
+  wl1251_debugfs_reset(). Without this the counters were no longer
+  cleared on stop for wl18xx. Found by the Sashiko review of v1.
+- Patch 1: say in the commit message which part of the NULL buffer
+  handling had to change.
+- Both patches: say what the coding assistant did, in addition to the
+  "Tool use" paragraph above.
+- Johannes moved to To.
+- Rebased onto wireless-next, no conflicts.
+- Link to v1: https://patch.msgid.link/20261113-upstream-wl18xx-fw-stats-v1-0-cbdf50739185@tsv-stahl-riesa.de
+
 ---
- drivers/input/tests/input_test.c | 102 ++++++++++++++++++++++++++++++++++++++-
- 1 file changed, 101 insertions(+), 1 deletion(-)
+Patrick Fischer (2):
+      wifi: wlcore: Allow lower drivers without firmware statistics
+      wifi: wl18xx: Stop querying the firmware statistics
 
-diff --git a/drivers/input/tests/input_test.c b/drivers/input/tests/input_test.c
-index b8c8f04c041b..98e951248eba 100644
---- a/drivers/input/tests/input_test.c
-+++ b/drivers/input/tests/input_test.c
-@@ -7,6 +7,7 @@
- 
- #include <linux/delay.h>
- #include <linux/input.h>
-+#include <linux/input/mt.h>
- 
- #include <kunit/device.h>
- #include <kunit/test.h>
-@@ -210,7 +211,106 @@ static struct kunit_suite input_test_suite = {
- 	.test_cases = input_tests,
- };
- 
--kunit_test_suite(input_test_suite);
-+static void input_test_mt_release(void *input_dev)
-+{
-+	input_unregister_device(input_dev);
-+}
-+
-+/* A registered device with two tracked slots on a 1024 x 1024 surface */
-+static struct input_dev *input_test_mt_device(struct kunit *test)
-+{
-+	struct input_dev *input_dev;
-+	int ret;
-+
-+	input_dev = input_allocate_device();
-+	KUNIT_ASSERT_NOT_ERR_OR_NULL(test, input_dev);
-+
-+	input_dev->name = "Test MT device";
-+	input_dev->id.bustype = BUS_VIRTUAL;
-+	input_set_abs_params(input_dev, ABS_MT_POSITION_X, 0, 1023, 0, 0);
-+	input_set_abs_params(input_dev, ABS_MT_POSITION_Y, 0, 1023, 0, 0);
-+
-+	ret = input_mt_init_slots(input_dev, 2, INPUT_MT_DIRECT | INPUT_MT_TRACK);
-+	if (ret) {
-+		input_free_device(input_dev);
-+		KUNIT_FAIL_AND_ABORT(test, "MT init failed: %d", ret);
-+	}
-+
-+	ret = input_register_device(input_dev);
-+	if (ret) {
-+		input_free_device(input_dev);
-+		KUNIT_FAIL_AND_ABORT(test, "Register device failed: %d", ret);
-+	}
-+
-+	ret = kunit_add_action_or_reset(test, input_test_mt_release, input_dev);
-+	KUNIT_ASSERT_EQ(test, ret, 0);
-+
-+	return input_dev;
-+}
-+
-+static void input_test_mt_contact(struct input_dev *input_dev, int slot,
-+				  int x, int y)
-+{
-+	input_mt_slot(input_dev, slot);
-+	input_mt_report_slot_state(input_dev, MT_TOOL_FINGER, true);
-+	input_report_abs(input_dev, ABS_MT_POSITION_X, x);
-+	input_report_abs(input_dev, ABS_MT_POSITION_Y, y);
-+}
-+
-+/*
-+ * One position, two active slots within dmax of it: the position goes to
-+ * the nearer slot, whichever comes first in the slot array.
-+ */
-+static void input_test_mt_assign_nearest(struct kunit *test)
-+{
-+	static const int near[] = { 0, 1 };
-+	struct input_mt_pos pos = { .x = 102, .y = 101 };
-+
-+	for (int i = 0; i < ARRAY_SIZE(near); i++) {
-+		struct input_dev *input_dev = input_test_mt_device(test);
-+		int slot = -1;
-+
-+		input_test_mt_contact(input_dev, near[i], 100, 100);
-+		input_test_mt_contact(input_dev, 1 - near[i], 180, 180);
-+		input_sync(input_dev);
-+
-+		KUNIT_EXPECT_EQ(test, input_mt_assign_slots(input_dev, &slot,
-+							    &pos, 1, 160), 0);
-+		KUNIT_EXPECT_EQ_MSG(test, slot, near[i],
-+				    "nearer slot %d, assigned %d", near[i], slot);
-+	}
-+}
-+
-+/* Two positions, each near one of two active slots: each keeps its slot */
-+static void input_test_mt_assign_pairs(struct kunit *test)
-+{
-+	struct input_dev *input_dev = input_test_mt_device(test);
-+	struct input_mt_pos pos[] = { { .x = 503, .y = 498 },
-+				      { .x = 102, .y = 101 } };
-+	int slots[2] = { -1, -1 };
-+
-+	input_test_mt_contact(input_dev, 0, 100, 100);
-+	input_test_mt_contact(input_dev, 1, 500, 500);
-+	input_sync(input_dev);
-+
-+	KUNIT_EXPECT_EQ(test, input_mt_assign_slots(input_dev, slots, pos,
-+						    ARRAY_SIZE(pos), 160), 0);
-+	KUNIT_EXPECT_EQ(test, slots[0], 1);
-+	KUNIT_EXPECT_EQ(test, slots[1], 0);
-+}
-+
-+static struct kunit_case input_mt_tests[] = {
-+	KUNIT_CASE(input_test_mt_assign_nearest),
-+	KUNIT_CASE(input_test_mt_assign_pairs),
-+	{ /* sentinel */ }
-+};
-+
-+static struct kunit_suite input_mt_test_suite = {
-+	.name = "input_mt",
-+	.test_cases = input_mt_tests,
-+};
-+
-+kunit_test_suites(&input_test_suite, &input_mt_test_suite);
- 
- MODULE_AUTHOR("Javier Martinez Canillas <javierm@redhat.com>");
- MODULE_DESCRIPTION("KUnit test for the input core");
+ drivers/net/wireless/ti/wl18xx/acx.c     |  24 ---
+ drivers/net/wireless/ti/wl18xx/acx.h     |   5 -
+ drivers/net/wireless/ti/wl18xx/debugfs.c | 333 +------------------------------
+ drivers/net/wireless/ti/wl18xx/main.c    |   1 -
+ drivers/net/wireless/ti/wlcore/debugfs.c |  24 ++-
+ 5 files changed, 16 insertions(+), 371 deletions(-)
+---
+base-commit: 18d0bedbb5f0538396cb7f763ed9cd1dd69c5b23
+change-id: 20261111-upstream-wl18xx-fw-stats-c70d96addfc9
 
--- 
-2.56.1
+Best regards,
+--  
+Patrick Fischer <admin@tsv-stahl-riesa.de>
 
