@@ -1,10 +1,11 @@
 From: Chiyuki Akatsuki <thesnowfield@sakurapi.org>
-Date: Sun, 06 Dec 2026 19:17:11 +0800
-Subject: [PATCH 2/3] drm/rockchip: vop: Add support for RK3308
+Date: Sun, 06 Dec 2026 19:17:12 +0800
+Subject: [PATCH 3/3] arm64: dts: rockchip: Add VOP and LCDC pinctrl to
+ RK3308
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261206-b4-rk3308-vop-v1-2-f686c327e0e7@sakurapi.org>
+Message-Id: <20261206-b4-rk3308-vop-v1-3-f686c327e0e7@sakurapi.org>
 References: <20261206-b4-rk3308-vop-v1-0-f686c327e0e7@sakurapi.org>
 In-Reply-To: <20261206-b4-rk3308-vop-v1-0-f686c327e0e7@sakurapi.org>
 To: Sandy Huang <hjc@rock-chips.com>, Heiko Stuebner <heiko@sntech.de>, 
@@ -18,96 +19,163 @@ Cc: Yuanpai Zhang <ssp97@sakurapi.org>, dri-devel@lists.freedesktop.org,
  linux-arm-kernel@lists.infradead.org, linux-kernel@vger.kernel.org, 
  Chiyuki Akatsuki <thesnowfield@sakurapi.org>
 X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=openpgp-sha256; l=2715;
+X-Developer-Signature: v=1; a=openpgp-sha256; l=3750;
  i=thesnowfield@sakurapi.org; h=from:subject:message-id;
- bh=7WocWWs+QDsgufxjT/TN6+zRLkZlhHCpKH0+zN8NLL8=;
- b=owEBbQKS/ZANAwAKAf0QWRfOSKdCAcsmYgBrFUQ45bEirSuW7UbtU22pdYt9RZCTFYLJUxJ37
- bfpC6eXkAeJAjMEAAEKAB0WIQTMQFercuRbcSOsU3v9EFkXzkinQgUCaxVEOAAKCRD9EFkXzkin
- QlYCEAC3Gc8oe1sZki/IjYUfJHEAIUDOImC4O4M4imHxdziUkGgchUkTyqYPucb3BHNKI7epMVc
- LTJaQWJaqeLMT7B2oiB40mHS+vPAOcI8TucplguiKxPz+oLd2XN30/DuFZAj3wPdvXqWysgKohv
- XdWzlkQGewsmNQMBLAZc8zj2IOxER+jY87JC5+j9tbi1yow6LjFb638HHwglWVvxeHH38mUKIZY
- 7wj5r+TVQgXRHfVXuZIE0JBsAhMXMqZx/2rQreJRCPHJFVojvog3hx9dLIXRYocmSOPcbMDQyc2
- 2O82D51+U37WI1CED1x/4yCHtGBbGZAd4SXLp89YuJeZoFx4WyttaBD1J1+25GBhi/qJSXk7VA3
- hztCd3tJTzI6d+UHpiH174SF9erSiVe98p3fvBYeHJlSIt3iZmOVL9X8bwimNUo5Z7dzbzpYV0F
- F/IOj3eOiVewAlFGHAnQmkWBQD1XIiymKd55PesnZ9IT/7L6EdQre1jGFZ0NCuZz3TH5+tm/DwP
- IOVOkbsbwjrzAN9q4obXCKNM3wYcuYIZnvrv3qKGjVUeCq9u9x9RjbY4jj1BcKJ+uGTGMT2L631
- dlP6IHg6NKlgmNLm/797GJH/vNStcC3Hi1n1AR1Jgo2CkaDQki+PcJr+pXxo7oVr/oWHTe9wjmW
- cgff8Gp/YmfN/Gw==
+ bh=Z5dX/e8HQHEJItTeFEhDHVjpAd4S+pfQN1pXfdVG4qw=;
+ b=owEBbQKS/ZANAwAKAf0QWRfOSKdCAcsmYgBrFUQ5TGvBmHxuQa75voZjBEznzMn09F3o/sAtB
+ ULZnqV6Q4aJAjMEAAEKAB0WIQTMQFercuRbcSOsU3v9EFkXzkinQgUCaxVEOQAKCRD9EFkXzkin
+ QjSlD/0ed3tSK2p0hHyLtZg8SQI00GwTtP82q6kKG1v189JuhZbtrJS3QBq800WV+h+7TWkBMBY
+ QKdG6wLOqHaaXhGnut+rrb+vhlStQ3ImxAIvJ+vVtQFp+FVB3L1JqRhswdIjdndcqwaBCCo3Mqi
+ Am3r5Kntk2Ch3ZFWm7XKXEV2ro3U/8IqDGrJVRmcX8EpvV0HUEkVyAJkVY+CasCgI0HMW+aya0Y
+ aSZUx/I+4rxe6CvT5szwG5Q4RXHD857/W3Wue7YqOKetYzxUJj2RywWSMEMlNDEkKITY35T7fT4
+ Nx4nAdn3nF5K5+VNB5glWhRYgPPBDKP7MU/MY9007WGWfCZfb5OZDggcbKrh4LP3///pEH6B740
+ OA3M2zkn/YKcDKYmoC6/wc7OCvra23a2SEmR3F5ZJeC576D0v5aA0LE9SdPrBWOmHXKwMatGztW
+ u5tB4+ovFkji2vaP50AGY4N/PeYD018eDR8/DOh4goMtVy3IFJMhHo6ZQ4hae2k9nIx603NnE/a
+ OSCPXvdI8lBsiv30J575jdibOAD4iEU0j0m+uw7aXQuVUt7ny6tkUPY0wzswPg7f4EsQXQsPJpM
+ JUdE1cSYxeZ9qwku2mvMuJY6s3pAWgkuAr6L8uVjt+B6QT8y8bYYaDG8RiT6Bj2qRTR+Z2PJzwc
+ gTPiiUgAhMRhFbg==
 X-Developer-Key: i=thesnowfield@sakurapi.org; a=openpgp;
  fpr=CC4057AB72E45B7123AC537BFD105917CE48A742
 X-Endpoint-Received: by B4 Relay for thesnowfield@sakurapi.org/default with auth_id=1762
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-Add VOP support for the Rockchip RK3308 SoC:
-- Internal RGB LCDC output interface.
-- WIN0 (primary, with scaling) and WIN1 (cursor) planes.
-- Max output resolution of 1280x800.
+Add the display-subsystem, VOP controller, and LCDC RGB pinmux
+configurations to the RK3308 SoC device tree.
 
 Co-developed-by: Yuanpai Zhang <ssp97@sakurapi.org>
 Signed-off-by: Yuanpai Zhang <ssp97@sakurapi.org>
 Signed-off-by: Chiyuki Akatsuki <thesnowfield@sakurapi.org>
 ---
- drivers/gpu/drm/rockchip/rockchip_vop_reg.c | 40 +++++++++++++++++++++++++++++
- 1 file changed, 40 insertions(+)
+ arch/arm64/boot/dts/rockchip/rk3308.dtsi | 102 +++++++++++++++++++++++++++++++
+ 1 file changed, 102 insertions(+)
 
-diff --git a/drivers/gpu/drm/rockchip/rockchip_vop_reg.c b/drivers/gpu/drm/rockchip/rockchip_vop_reg.c
-index 72301e0a3..ebafdae4d 100644
---- a/drivers/gpu/drm/rockchip/rockchip_vop_reg.c
-+++ b/drivers/gpu/drm/rockchip/rockchip_vop_reg.c
-@@ -1234,6 +1234,44 @@ static const struct vop_data rk3506_vop = {
- 	.max_output = { 1280, 1280 },
- };
+diff --git a/arch/arm64/boot/dts/rockchip/rk3308.dtsi b/arch/arm64/boot/dts/rockchip/rk3308.dtsi
+index 31c25de2d..f4607f86b 100644
+--- a/arch/arm64/boot/dts/rockchip/rk3308.dtsi
++++ b/arch/arm64/boot/dts/rockchip/rk3308.dtsi
+@@ -142,6 +142,12 @@
+ 		interrupt-affinity = <&cpu0>, <&cpu1>, <&cpu2>, <&cpu3>;
+ 	};
  
-+static const struct vop_output rk3308_output = {
-+	.rgb_en = VOP_REG(PX30_DSP_CTRL0, 0x1, 0),
-+	.rgb_dclk_pol = VOP_REG(PX30_DSP_CTRL0, 0x1, 1),
-+	.rgb_pin_pol = VOP_REG(PX30_DSP_CTRL0, 0x7, 2),
-+};
++	display_subsystem: display-subsystem {
++		compatible = "rockchip,display-subsystem";
++		ports = <&vop_out>;
++		status = "disabled";
++	};
 +
-+static const struct vop_common rk3308_common = {
-+	.standby = VOP_REG_SYNC(PX30_SYS_CTRL2, 0x1, 1),
-+	.cfg_done = VOP_REG_SYNC(PX30_REG_CFG_DONE, 0x1, 0),
-+	.dsp_blank = VOP_REG(PX30_DSP_CTRL2, 0x1, 14),
-+	.dither_down_en = VOP_REG(PX30_DSP_CTRL2, 0x1, 8),
-+	.dither_down_sel = VOP_REG(PX30_DSP_CTRL2, 0x1, 7),
-+	.dither_down_mode = VOP_REG(PX30_DSP_CTRL2, 0x1, 6),
-+	.dither_up = VOP_REG(PX30_DSP_CTRL2, 0x1, 2),
-+	.dsp_lut_en = VOP_REG(PX30_DSP_CTRL2, 0x1, 5),
-+	.gate_en = VOP_REG(PX30_SYS_CTRL2, 0x1, 0),
-+	.out_mode = VOP_REG(PX30_DSP_CTRL2, 0xf, 16),
-+};
+ 	mac_clkin: external-mac-clock {
+ 		compatible = "fixed-clock";
+ 		clock-frequency = <50000000>;
+@@ -607,6 +613,20 @@
+ 		#dma-cells = <1>;
+ 	};
+ 
++	vop: vop@ff2e0000 {
++		compatible = "rockchip,rk3308-vop";
++		reg = <0x0 0xff2e0000 0x0 0x200>;
++		interrupts = <GIC_SPI 46 IRQ_TYPE_LEVEL_HIGH>;
++		clocks = <&cru ACLK_VOP>, <&cru DCLK_VOP>, <&cru HCLK_VOP>;
++		clock-names = "aclk_vop", "dclk_vop", "hclk_vop";
++		resets = <&cru SRST_VOP_A>, <&cru SRST_VOP_H>, <&cru SRST_VOP_D>;
++		reset-names = "axi", "ahb", "dclk";
++		status = "disabled";
 +
-+static const struct vop_win_data rk3308_vop_win_data[] = {
-+	{ .base = 0x00, .phy = &px30_win0_data,
-+	  .type = DRM_PLANE_TYPE_PRIMARY },
-+	{ .base = 0x00, .phy = &px30_win1_data,
-+	  .type = DRM_PLANE_TYPE_CURSOR },
-+};
++		vop_out: port {
++		};
++	};
 +
-+static const struct vop_data rk3308_vop = {
-+	.version = VOP_VERSION(2, 7),
-+	.feature = VOP_FEATURE_INTERNAL_RGB,
-+	.intr = &px30_intr,
-+	.common = &rk3308_common,
-+	.modeset = &px30_modeset,
-+	.output = &rk3308_output,
-+	.win = rk3308_vop_win_data,
-+	.win_size = ARRAY_SIZE(rk3308_vop_win_data),
-+	.max_output = { 1280, 800 },
-+};
+ 	/*
+ 	 * - can be clock producer or consumer
+ 	 * - up to 8 capture channels and 2 playback channels
+@@ -1448,6 +1468,88 @@
+ 			};
+ 		};
+ 
++		lcdc {
++			lcdc_ctl: lcdc-ctl {
++				rockchip,pins =
++					/* dclk */
++					<1 RK_PA0 1 &pcfg_pull_none_12ma>,
++					/* hsync */
++					<1 RK_PA1 1 &pcfg_pull_none>,
++					/* vsync */
++					<1 RK_PA2 1 &pcfg_pull_none>,
++					/* den */
++					<1 RK_PA3 1 &pcfg_pull_none>,
++					/* d0 */
++					<1 RK_PA4 1 &pcfg_pull_none>,
++					/* d1 */
++					<1 RK_PA5 1 &pcfg_pull_none>,
++					/* d2 */
++					<1 RK_PA6 1 &pcfg_pull_none>,
++					/* d3 */
++					<1 RK_PA7 1 &pcfg_pull_none>,
++					/* d4 */
++					<1 RK_PB0 1 &pcfg_pull_none>,
++					/* d5 */
++					<1 RK_PB1 1 &pcfg_pull_none>,
++					/* d6 */
++					<1 RK_PB2 1 &pcfg_pull_none>,
++					/* d7 */
++					<1 RK_PB3 1 &pcfg_pull_none>,
++					/* d8 */
++					<1 RK_PB4 1 &pcfg_pull_none>,
++					/* d9 */
++					<1 RK_PB5 1 &pcfg_pull_none>,
++					/* d10 */
++					<1 RK_PB6 1 &pcfg_pull_none>,
++					/* d11 */
++					<1 RK_PB7 1 &pcfg_pull_none>,
++					/* d12 */
++					<1 RK_PC0 1 &pcfg_pull_none>,
++					/* d13 */
++					<1 RK_PC1 1 &pcfg_pull_none>,
++					/* d14 */
++					<1 RK_PC2 1 &pcfg_pull_none>,
++					/* d15 */
++					<1 RK_PC3 1 &pcfg_pull_none>,
++					/* d16 */
++					<1 RK_PC4 1 &pcfg_pull_none>,
++					/* d17 */
++					<1 RK_PC5 1 &pcfg_pull_none>;
++			};
 +
- static const struct vop_common rv1126_common = {
- 	.standby = VOP_REG_SYNC(PX30_SYS_CTRL2, 0x1, 1),
- 	.out_mode = VOP_REG(PX30_DSP_CTRL2, 0xf, 16),
-@@ -1302,6 +1340,8 @@ static const struct of_device_id vop_driver_dt_match[] = {
- 	  .data = &rk3188_vop },
- 	{ .compatible = "rockchip,rk3288-vop",
- 	  .data = &rk3288_vop },
-+	{ .compatible = "rockchip,rk3308-vop",
-+	  .data = &rk3308_vop },
- 	{ .compatible = "rockchip,rk3368-vop",
- 	  .data = &rk3368_vop },
- 	{ .compatible = "rockchip,rk3366-vop",
++			lcdc_rgb888_m0: lcdc-rgb888-m0 {
++				rockchip,pins =
++					/* d18 */
++					<1 RK_PC6 6 &pcfg_pull_none>,
++					/* d19 */
++					<1 RK_PC7 6 &pcfg_pull_none>,
++					/* d20 */
++					<2 RK_PB1 3 &pcfg_pull_none>,
++					/* d21 */
++					<2 RK_PB2 3 &pcfg_pull_none>,
++					/* d22 */
++					<2 RK_PB7 3 &pcfg_pull_none>,
++					/* d23 */
++					<2 RK_PC0 3 &pcfg_pull_none>;
++			};
++
++			lcdc_rgb888_m1: lcdc-rgb888-m1 {
++				rockchip,pins =
++					/* d18 */
++					<3 RK_PA6 3 &pcfg_pull_none>,
++					/* d19 */
++					<3 RK_PA7 3 &pcfg_pull_none>,
++					/* d20 */
++					<3 RK_PB0 3 &pcfg_pull_none>,
++					/* d21 */
++					<3 RK_PB1 3 &pcfg_pull_none>,
++					/* d22 */
++					<3 RK_PB2 4 &pcfg_pull_none>,
++					/* d23 */
++					<3 RK_PB3 4 &pcfg_pull_none>;
++			};
++		};
++
+ 		pdm_m0 {
+ 			pdm_m0_clk: pdm-m0-clk {
+ 				rockchip,pins =
 
 -- 
 2.47.3
