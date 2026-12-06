@@ -1,384 +1,243 @@
-From: Arun Iyengar <aiyengar1990@gmail.com>
-Date: Sun, 06 Dec 2026 07:17:18 +0000
-Subject: [PATCH v4 7/7] accel/rocket: Move open files off a core at unbind
+From: Bryam Vargas <hexlabsecurity@proton.me>
+Subject: [PATCH net v4 0/8] net/smc: fix the failover cursor switch and
+ wrap rollover
+Date: Sun, 06 Dec 2026 02:21:38 -0500
+Message-Id: <20261206-b4-disp-7aa83bc6-v4-0-90de285008a0@proton.me>
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261206-rocket-fixes-v4-7-75a6279bce98@gmail.com>
-References: <20261206-rocket-fixes-v4-0-75a6279bce98@gmail.com>
-In-Reply-To: <20261206-rocket-fixes-v4-0-75a6279bce98@gmail.com>
-To: Tomeu Vizoso <tomeu@tomeuvizoso.net>, Oded Gabbay <ogabbay@kernel.org>
-Cc: Heiko Stuebner <heiko@sntech.de>, 
- Jeff Hugo <jeff.hugo@oss.qualcomm.com>, 
- Sumit Semwal <sumit.semwal@linaro.org>, 
- =?utf-8?q?Christian_K=C3=B6nig?= <christian.koenig@amd.com>, 
- Philipp Stanner <phasta@kernel.org>, Danilo Krummrich <dakr@kernel.org>, 
- Matthew Brost <matthew.brost@intel.com>, 
- Igor Paunovic <royalnet026@gmail.com>, Midgy BALON <midgy971@gmail.com>, 
- Jiaxing Hu <gahing@gahingwoo.com>, dri-devel@lists.freedesktop.org, 
- linux-rockchip@lists.infradead.org, linux-kernel@vger.kernel.org, 
- linux-media@vger.kernel.org, linaro-mm-sig@lists.linaro.org, 
- stable@vger.kernel.org, Arun Iyengar <aiyengar1990@gmail.com>
+X-B4-Tracking: v=1; b=H4sIAAAAAAAC/yWMyw6CMBAAf4Xs2U3KForxVwyHPhZcD5V0gZgQ/
+ t2qx5lk5gDlIqxwaw4ovIvKK1foLg3Eh88zo6TKQIZcS8Zh6DCJLjh4f7UhOiRvTRsmSoPtoWZ
+ L4Unev+UdMq8w/qVu4clx/c7gPD/cC0jTeQAAAA==
+X-Change-ID: 20261206-b4-disp-7aa83bc6-2a301bf2d735
+To: "D. Wythe" <alibuda@linux.alibaba.com>, Paolo Abeni <pabeni@redhat.com>, 
+ "David S. Miller" <davem@davemloft.net>, 
+ Dust Li <dust.li@linux.alibaba.com>, Jakub Kicinski <kuba@kernel.org>, 
+ Sidraya Jayagond <sidraya@linux.ibm.com>, 
+ Willem de Bruijn <willemb@google.com>, 
+ Mahanta Jambigi <mjambigi@linux.ibm.com>, 
+ Eric Dumazet <edumazet@kernel.org>
+Cc: Simon Horman <horms@kernel.org>, Ursula Braun <ubraun@linux.ibm.com>, 
+ netdev@vger.kernel.org, Stefan Raspl <raspl@linux.ibm.com>, 
+ Wen Gu <guwen@linux.alibaba.com>, 
+ Guangguan Wang <guangguan.wang@linux.alibaba.com>, 
+ Tony Lu <tonylu@linux.alibaba.com>, linux-rdma@vger.kernel.org, 
+ Wenjia Zhang <wenjia@linux.ibm.com>, Hidayath Khan <hidayath@linux.ibm.com>, 
+ linux-s390@vger.kernel.org, linux-kernel@vger.kernel.org
 X-Mailer: b4 0.15.2
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1796541432; l=11596;
- i=aiyengar1990@gmail.com; s=20261110; h=from:subject:message-id;
- bh=rrG+BpKPTCfdeNP39xfgrHoRYCzupq/btY+MF1J5aiM=;
- b=7HQRTxh3pQLO9D2m2o3NetfKsjXIFw9qDoowlMfnWwT2gT5Mov8GTU3AbJzEp85V6oskd8WMG
- QMv2QyK9dGfDM7LjNWFdF9XzLvm0iUuDPey6HNfzymU/XyWmqPWPw+E
-X-Developer-Key: i=aiyengar1990@gmail.com; a=ed25519;
- pk=zXpRgUTrhaFe6jLyPqbBy3ccfkj04w0g2690Wv3mg+0=
-X-Endpoint-Received: by B4 Relay for aiyengar1990@gmail.com/20261110 with auth_id=1480
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1796541699; l=11754;
+ i=hexlabsecurity@proton.me; s=default; h=from:subject:message-id;
+ bh=pAFaB7F8XQDXynzJgQIGYogBdk4Siog+oc2pIsRRAq4=;
+ b=oPe3/Fs1/pk9h3xRAgcOkff17l7cdqrSD88BUWa6xgcy+wZVBdJN3zA8sFY0HBKwu1dz6zyJZ
+ DPfE9m98SotD+lIyjuAXimhsN7Y9SrxP5Be3ica/7bIAApbHBMiPt58
+X-Developer-Key: i=hexlabsecurity@proton.me; a=ed25519;
+ pk=xw1AhCtQdvuoQc+bOQIYy9o8G++cp4/VniI2G/tc3G8=
+X-Endpoint-Received: by B4 Relay for hexlabsecurity@proton.me/default with auth_id=893
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-A file's scheduler entity can stay on the run queue of a core that is
-unbound. drm_sched_fini() frees that run queue, and the next submit or
-the file's close then uses it. Jobs queued on that core never run.
+smc_switch_cursor() runs at SMC-R link failover under send_lock only,
+while smc_cdc_tx_handler() and the CDC receive handler update the same
+cursors under the socket spinlock. The switch's catch-up orders the
+peer's consumer cursor against local_tx_ctrl_fin with smc_curs_comp(),
+which misorders two cursors across the u16 wrap rollover. A successful
+old-link completion still credits bytes that are being resent if it is
+handled after the switch. The urgent mark has the same rollover problem,
+in recv() and in SIOCATMARK. recv() also tests and sets the urgent state
+under the socket lock only, while the CDC receive handler sets it under
+the socket spinlock. recv(MSG_OOB) does not skip an urgent byte that is
+the next unread byte, and the sender then stalls. A connection in
+SMC_APPCLOSEWAIT1, where data can still be sent, is moved to the new
+link without a resend and without a failover validation message.
 
-At unbind, destroy each entity on the unbound core, which waits until
-its queued jobs have started (they fail with -ENODEV), and build it
-again on the cores that are up. Wait for the file's last job before the
-rebuild, or the new entity could run another job next to it. The other
-entities, and all of them at bind, only get the new core list.
-Jobs submitted on a file left with no core are dropped (-ENODEV inside;
-rocket_ioctl_submit() returns it only with commit 3185975d75f8
-("accel/rocket: Propagate job submission errors")).
+1/8 takes the socket spinlock around the switch. 2/8 tags each CDC pend
+with a switch generation. It credits a completion only if the completion
+is from the current generation and its cursor is not behind tx_curs_fin;
+both checks rely on 1/8's lock. 3/8 makes the switch work on copies of
+the cursors and store each one once. 4/8 computes the catch-up from the
+signed cursor distance, bounds it by tx_curs_prep and advances the RMB
+cursors across wraps. 5/8 uses the signed distance for the urgent mark,
+in SIOCATMARK too, and makes SIOCATMARK test the urgent state. 6/8 takes
+the socket spinlock around the reader's two test-and-set sequences on
+the urgent state and around SIOCATMARK. 7/8 lets recv(MSG_OOB) skip the
+urgent byte when it is the next unread byte. 8/8 switches a connection
+in SMC_APPCLOSEWAIT1 like one in SMC_ACTIVE. From 2/8 to 7/8, each patch
+needs the ones before it; 8/8 needs 2/8.
 
-Keep sched_lock and the core array until the DRM device is released,
-as files closed after the last core is unbound still use them. Close
-waits until the file's jobs are freed: killed jobs are freed later, from
-a work item that uses their core.
+For SMC_APPCLOSEWAIT1, 8/8 answers Sidraya's question on v2 [2]. The
+AI review of v3 [3] showed what goes wrong in that state with 2/8 alone:
+a late old-link completion is credited once tx_curs_fin is more than
+32768 wraps ahead of its cursor. As with SMC_ACTIVE, the switch can now
+wait for a free slot after it drops conns_lock, and fails if none is
+free in time. While the link group is listed, a close() that meanwhile
+frees the connection waits in smcr_buf_unuse(). It waits there for the
+LLC flow that the switch runs in, if any, and for llc_conf_mutex. Every
+caller of smc_switch_conns() holds llc_conf_mutex.
 
-Fixes: 0810d5ad88a1 ("accel/rocket: Add job submission IOCTL")
-Cc: stable@vger.kernel.org
-Signed-off-by: Arun Iyengar <aiyengar1990@gmail.com>
+Tested like v3 [4], on the same v7.4-rc5 KASAN kernel: x86 KVM guest,
+net/smc from the base below built as a module, soft-RoCE on veth
+between two network namespaces. No KASAN report or WARN in any run
+below with v4.
+
+New in v4:
+
+- 8/8, data in flight: the server in SMC_APPCLOSEWAIT1 (the client
+  has called shutdown(SHUT_WR) and keeps reading), 8192 bytes of its
+  writes flushed with an error on the failing link, then the rest of
+  its stream. On net, with v3 and with v4 without 8/8, the stream the
+  client reads breaks at the first flushed byte. With v4 it arrives
+  intact and a validation message is sent. With both sides in
+  SMC_ACTIVE, it arrives intact on v3 and v4.
+- 8/8, the case in [3]: the same state with a 16 KiB send buffer and
+  RMB, one old-link completion held at the failover, then 32770 send
+  buffers' worth of data sent and read on the new link, then the held
+  completion handed back with success, then one send() of as many bytes
+  as sndbuf_space says. On net, with v3 and with v4 without 8/8, the
+  completion is credited, sndbuf_space reads 32768, and that send()
+  copies past the end of the send buffer: with vmalloc'ed buffers, the
+  copy stops at the guard page and the send() continues. With v4
+  nothing is credited and the stream arrives intact. With 32768 in place
+  of 32770, v3 and v4 credit nothing, while net does.
+- 8/8, the whole send buffer in flight on the failing link, its
+  completions held and handed back with success: the stream completes
+  on v3, on v4 and on v4 without 8/8.
+- 8/8, close() during the switch: the server in SMC_APPCLOSEWAIT1 after
+  the client's close(), the switch held for 2 s right after it drops
+  conns_lock, and the server's close() called during the hold. The
+  close() returns only after the hold ends, the switch moves the
+  connection before it is freed, and each link's conn_cnt matches its
+  connections. With a test build whose smc_conn_free() skips
+  smc_buf_unuse(), the connection is freed first and the switch then
+  counts it on the new link.
+- 3/8: two failovers, the first one's resend held, the peer reading in
+  between, a pause right after the credit to sndbuf_space in
+  smc_switch_cursor() and a send() during it. With v3's order,
+  tx_curs_prep gets 69536 bytes ahead of tx_curs_sent with a 64 KiB send
+  buffer; with v4's, 65536 at most.
+- 4/8: local_tx_ctrl_fin.count set to 2^32 - 4096 just before the
+  switch, with a 128 KiB peer RMB and the peer's consumer cursor 8192
+  bytes past it. With v3, the wrap after the switch is wrong; with v4,
+  it matches the 64-bit result.
+- 6/8, SIOCATMARK: the reader on the last byte of wrap 65535 with no
+  urgent data so far, a pause between SIOCATMARK's copy of urg_curs and
+  its test of urg_state, and the peer's urgent byte, 100 bytes further
+  on, received during the pause. v3, and v4 without the new lock,
+  return 1; v4 returns 0 because the receive handler waits for the
+  lock. With no urgent byte sent, all three return 0.
+- 6/8, two stress tests with 20000 urgent bytes, each after 32 bytes of
+  data: in one, a thread calls SIOCATMARK in a loop while another reads;
+  in the other, the reader runs alone, one byte per recv(). No
+  SIOCATMARK call fails. With the reader alone, the data arrives in
+  order, without the urgent bytes. With the SIOCATMARK thread, the data
+  arrives the same way when the reader waits in poll(). That reader ran
+  only on the KCSAN build below. With the SIOCATMARK thread and a reader
+  that waits in recv(), both runs stalled on the lone urgent byte
+  described under "Not fixed here".
+
+Run again with v4: 40 tests from v2 and v3, with the same results as
+v3 had (as v2 had, for the tests without a v3 result).
+
+On a PROVE_LOCKING build of the same kernel, there is no lockdep report
+with v4 in these tests: the failover test, the SMC_APPCLOSEWAIT1 tests
+with data in flight and with a held completion, the SIOCATMARK pause
+test, the SIOCATMARK test with a skip pending, 6/8's test with a second
+urgent byte arriving during recv(MSG_OOB), and 8/8's close() test.
+Without the BH disable in SIOCATMARK, lockdep reports an inconsistent
+lock state.
+
+On a KCSAN build of the same kernel, with a reader that waits in poll()
+instead of in recv(), 6/8's two stress tests give no KCSAN report on
+urg_state with v4. Without 6/8's READ_ONCE() and WRITE_ONCE(), both do.
+
+The series is on net and does not depend on the CDC cursor bounds
+series [1], which is marked "changes requested". 1/8, 2/8 and
+5/8 to 8/8 apply on top of [1] as they are. 3/8 and 4/8 rewrite the
+block of smc_switch_cursor() that [1] 6/6 changes. They replace that
+change and keep its bound, tx_curs_prep.
+
+Not fixed here:
+
+- A peer whose consumer cursor is past tx_curs_prep, IOW past every
+  byte queued for it. The catch-up stops at tx_curs_prep and leaves the
+  producer cursor behind the consumer cursor, so peer_rmbe_space is
+  wrong. The peer's reader then gets wrong data, as on net. See v3 [4].
+- A conforming peer that keeps reading between the switch and the
+  resend. Its consumer cursor passes the rewound producer cursor, as on
+  net. If it crosses the end of the RMB, the resend's write ends past
+  the RMB and is refused, and the link group is terminated ([1] 5/6
+  keeps that write inside the RMB).
+- The other closing states: SMC_PEERCLOSEWAIT1/2, SMC_APPCLOSEWAIT2,
+  SMC_APPFINCLOSEWAIT and SMC_PEERFINCLOSEWAIT. smc_sendmsg() takes no
+  data there, but the close waits only until the last writes are posted,
+  so they and the close CDC can still be in flight when the link fails.
+  They are not sent again. Tested with the server's last 8192 bytes and
+  its shutdown(SHUT_WR) flushed on the failing link, in
+  SMC_PEERCLOSEWAIT1, SMC_PEERCLOSEWAIT2 and SMC_APPCLOSEWAIT2: on net,
+  with v3 and with v4, the client gets the bytes before them and then
+  times out without EOF. The same test without a failover ends with all
+  bytes and EOF.
+- SIOCATMARK once the reader has read up to the urgent byte: 0 on net
+  and with the series, 1 on TCP. See v3 [4].
+- SO_OOBINLINE switched on between recv(MSG_OOB) and the read that
+  reaches the urgent byte: the byte is never skipped and the sender's
+  next send() times out, on net and with the series.
+- A reader can sleep through a lone urgent byte: smc_rx_recvmsg()
+  skips an urgent byte with no data after it only before the wait, and
+  the wait does not count a valid mark. A byte wakes nobody if it
+  arrives between the skip and the wait; the byte is not skipped and
+  both sides wait until their timeouts. Seen in some runs of the stress
+  tests above, on net and with the series; other runs complete.
+
+Test patch and logs on request.
+
+v4:
+ - 8/8: new [2], [3].
+ - 2/8: the comments above smc_curs_sdiff() and in smc_cdc_tx_handler()
+   reworded.
+ - 3/8: the credit to sndbuf_space comes after the stores of
+   tx_curs_sent and local_tx_ctrl.prod [3].
+ - 4/8: smc_curs_advance() adds in 64 bits [3].
+ - 5/8: the stable note names the two patches it needs; one sentence
+   about SIOCATMARK made exact.
+ - 6/8: SIOCATMARK reads the mark and its state under the socket
+   spinlock [3]. READ_ONCE() for the reads of urg_state outside the
+   spinlock, WRITE_ONCE() for the writes they can race with [3].
+ - Commit messages of 2/8, 4/8, 5/8 and 6/8 reworded.
+ - Reviewed-by dropped from 3/8, 4/8 and 6/8, whose code changed; kept
+   on 1/8. Reported-by lines for the AI review dropped; its Closes:
+   links stay.
+ - On net c1c39137dcc3, like v3.
+v3: https://lore.kernel.org/all/20261203-b4-disp-ba1ad55e-v3-0-6834ff90c5d0@proton.me/
+v2: https://lore.kernel.org/all/20261128-b4-disp-360e65c5-v2-0-d9c05004d430@proton.me/
+v1: https://lore.kernel.org/all/20261113-b4-disp-1a9ab9b0-v1-0-4a7c8d85d849@proton.me/
+
+[1] https://lore.kernel.org/all/20261112-b4-disp-0287c16e-v9-0-e5e8fa688177@proton.me/
+[2] https://lore.kernel.org/all/9814c137-6b38-40c0-839b-107877f4ef66@linux.ibm.com/
+[3] https://lore.kernel.org/all/sashiko-outbox-249480@kernel.org/
+[4] https://lore.kernel.org/all/20261203-b4-disp-ba1ad55e-v3-0-6834ff90c5d0@proton.me/
+
 ---
- drivers/accel/rocket/rocket_core.c   |   2 +
- drivers/accel/rocket/rocket_device.c |   7 +-
- drivers/accel/rocket/rocket_device.h |   2 +
- drivers/accel/rocket/rocket_drv.h    |   8 ++
- drivers/accel/rocket/rocket_job.c    | 139 ++++++++++++++++++++++++++++++-----
- drivers/accel/rocket/rocket_job.h    |   2 +-
- 6 files changed, 140 insertions(+), 20 deletions(-)
+Bryam Vargas (8):
+      net/smc: take the socket spinlock across the failover cursor switch
+      net/smc: do not credit stale CDC completions after a link switch
+      net/smc: store each cursor once in smc_switch_cursor()
+      net/smc: fix the failover catch-up across the cursor wrap rollover
+      net/smc: order the urgent mark across the cursor wrap rollover
+      net/smc: update the urgent state under the socket spinlock
+      net/smc: skip the urgent byte when it is the next unread byte
+      net/smc: switch the cursors of a connection in SMC_APPCLOSEWAIT1
 
-diff --git a/drivers/accel/rocket/rocket_core.c b/drivers/accel/rocket/rocket_core.c
-index e51b64845a8b..f49efc18a66e 100644
---- a/drivers/accel/rocket/rocket_core.c
-+++ b/drivers/accel/rocket/rocket_core.c
-@@ -95,6 +95,8 @@ int rocket_core_init(struct rocket_core *core)
- 
- 	dev_info(dev, "Rockchip NPU core %d version: %d\n", core->index, version);
- 
-+	rocket_job_reinit_entities(core->rdev);
-+
- 	return 0;
- }
- 
-diff --git a/drivers/accel/rocket/rocket_device.c b/drivers/accel/rocket/rocket_device.c
-index efd004194c1a..26a65e1b8a24 100644
---- a/drivers/accel/rocket/rocket_device.c
-+++ b/drivers/accel/rocket/rocket_device.c
-@@ -2,6 +2,7 @@
- /* Copyright 2024-2025 Tomeu Vizoso <tomeu@tomeuvizoso.net> */
- 
- #include <drm/drm_drv.h>
-+#include <drm/drm_managed.h>
- #include <linux/array_size.h>
- #include <linux/clk.h>
- #include <linux/dma-mapping.h>
-@@ -33,7 +34,7 @@ struct rocket_device *rocket_device_init(struct platform_device *pdev,
- 
- 	rdev->max_cores = num_cores;
- 
--	rdev->cores = devm_kcalloc(dev, num_cores, sizeof(*rdev->cores), GFP_KERNEL);
-+	rdev->cores = drmm_kcalloc(ddev, num_cores, sizeof(*rdev->cores), GFP_KERNEL);
- 	if (!rdev->cores)
- 		return ERR_PTR(-ENOMEM);
- 
-@@ -43,10 +44,12 @@ struct rocket_device *rocket_device_init(struct platform_device *pdev,
- 	if (err)
- 		return ERR_PTR(err);
- 
--	err = devm_mutex_init(dev, &rdev->sched_lock);
-+	err = drmm_mutex_init(ddev, &rdev->sched_lock);
- 	if (err)
- 		return ERR_PTR(-ENOMEM);
- 
-+	INIT_LIST_HEAD(&rdev->files);
-+
- 	err = drm_dev_register(ddev, 0);
- 	if (err)
- 		return ERR_PTR(err);
-diff --git a/drivers/accel/rocket/rocket_device.h b/drivers/accel/rocket/rocket_device.h
-index c62d56701069..4ee8935def26 100644
---- a/drivers/accel/rocket/rocket_device.h
-+++ b/drivers/accel/rocket/rocket_device.h
-@@ -16,6 +16,8 @@ struct rocket_device {
- 	struct drm_device ddev;
- 
- 	struct mutex sched_lock;
-+	/* Open files, under @sched_lock */
-+	struct list_head files;
- 
- 	struct rocket_core *cores;
- 	unsigned int num_cores;
-diff --git a/drivers/accel/rocket/rocket_drv.h b/drivers/accel/rocket/rocket_drv.h
-index f7a77ea98467..c8e9cad31625 100644
---- a/drivers/accel/rocket/rocket_drv.h
-+++ b/drivers/accel/rocket/rocket_drv.h
-@@ -24,8 +24,16 @@ struct rocket_file_priv {
- 
- 	struct rocket_vm *vm;
- 
-+	struct list_head node;
-+
- 	struct drm_gpu_scheduler **scheds;
-+	unsigned int num_scheds;
- 	struct drm_sched_entity sched_entity;
-+	/* Serialises @sched_entity changes at close, core unbind and bind */
-+	struct mutex entity_lock;
-+	bool closed;
-+	/* Jobs not freed yet */
-+	atomic_t jobs;
- 
- 	struct dma_fence *last_job_fence;
- };
-diff --git a/drivers/accel/rocket/rocket_job.c b/drivers/accel/rocket/rocket_job.c
-index 53f0751d7a1e..c57bbbfe55d2 100644
---- a/drivers/accel/rocket/rocket_job.c
-+++ b/drivers/accel/rocket/rocket_job.c
-@@ -13,6 +13,7 @@
- #include <linux/iommu.h>
- #include <linux/platform_device.h>
- #include <linux/pm_runtime.h>
-+#include <linux/wait_bit.h>
- 
- #include "rocket_core.h"
- #include "rocket_device.h"
-@@ -232,6 +233,11 @@ static int rocket_job_push(struct rocket_job *job)
- 		goto err;
- 
- 	scoped_guard(mutex, &rdev->sched_lock) {
-+		if (!job->file_priv->num_scheds) {
-+			ret = -ENODEV;
-+			goto err_unlock;
-+		}
-+
- 		drm_sched_job_arm(&job->base);
- 
- 		job->inference_done_fence = dma_fence_get(&job->base.s_fence->finished);
-@@ -266,6 +272,7 @@ static void rocket_job_cleanup(struct kref *ref)
- {
- 	struct rocket_job *job = container_of(ref, struct rocket_job,
- 						refcount);
-+	struct rocket_file_priv *file_priv = job->file_priv;
- 	unsigned int i;
- 
- 	rocket_vm_put(job->vm);
-@@ -290,6 +297,9 @@ static void rocket_job_cleanup(struct kref *ref)
- 	kvfree(job->tasks);
- 
- 	kfree(job);
-+
-+	if (atomic_dec_and_test(&file_priv->jobs))
-+		wake_up_var(&file_priv->jobs);
- }
- 
- static void rocket_job_put(struct rocket_job *job)
-@@ -520,6 +530,86 @@ static irqreturn_t rocket_job_irq_handler(int irq, void *data)
- 	return IRQ_WAKE_THREAD;
- }
- 
-+/* List the cores that are up. Called with sched_lock held. */
-+static unsigned int rocket_job_up_scheds(struct rocket_file_priv *rocket_priv)
-+{
-+	struct rocket_device *rdev = rocket_priv->rdev;
-+	unsigned int core, n = 0;
-+
-+	for (core = 0; core < rdev->max_cores; core++) {
-+		struct rocket_core *c = &rdev->cores[core];
-+
-+		if (!READ_ONCE(c->removing) && drm_sched_wqueue_ready(&c->sched))
-+			rocket_priv->scheds[n++] = &c->sched;
-+	}
-+
-+	return n;
-+}
-+
-+/* Build the entity on the cores that are up. Called with sched_lock held. */
-+static int rocket_job_entity_init(struct rocket_file_priv *rocket_priv)
-+{
-+	unsigned int n = rocket_job_up_scheds(rocket_priv);
-+	int ret;
-+
-+	if (!n)
-+		return -ENODEV;
-+
-+	ret = drm_sched_entity_init(&rocket_priv->sched_entity,
-+				    DRM_SCHED_PRIORITY_NORMAL,
-+				    rocket_priv->scheds, n, NULL);
-+	if (!ret)
-+		rocket_priv->num_scheds = n;
-+
-+	return ret;
-+}
-+
-+/* Called with sched_lock held: jobs are armed under it, so entity->rq is stable */
-+static bool rocket_job_on_removing_core(struct drm_sched_entity *entity)
-+{
-+	return READ_ONCE(container_of(entity->rq->sched, struct rocket_core,
-+				      sched)->removing);
-+}
-+
-+/*
-+ * Move every open file's entity onto the cores that are up. An entity on a
-+ * removing core is rebuilt, as drm_sched_fini() frees its run queue: the
-+ * flush in drm_sched_entity_destroy() runs its queued jobs, which fail.
-+ */
-+void rocket_job_reinit_entities(struct rocket_device *rdev)
-+{
-+	struct rocket_file_priv *rocket_priv;
-+
-+	guard(mutex)(&rdev->sched_lock);
-+
-+	list_for_each_entry(rocket_priv, &rdev->files, node) {
-+		struct drm_sched_entity *entity = &rocket_priv->sched_entity;
-+
-+		guard(mutex)(&rocket_priv->entity_lock);
-+
-+		if (rocket_priv->closed)
-+			continue;
-+
-+		if (rocket_priv->num_scheds && !rocket_job_on_removing_core(entity)) {
-+			rocket_priv->num_scheds = rocket_job_up_scheds(rocket_priv);
-+			drm_sched_entity_modify_sched(entity, rocket_priv->scheds,
-+						      rocket_priv->num_scheds);
-+			continue;
-+		}
-+
-+		if (rocket_priv->num_scheds) {
-+			drm_sched_entity_destroy(entity);
-+			rocket_priv->num_scheds = 0;
-+
-+			/* No second job of the file on the NPU */
-+			if (rocket_priv->last_job_fence)
-+				dma_fence_wait(rocket_priv->last_job_fence, false);
-+		}
-+
-+		rocket_job_entity_init(rocket_priv);
-+	}
-+}
-+
- int rocket_job_init(struct rocket_core *core)
- {
- 	struct drm_sched_init_args args = {
-@@ -581,6 +671,9 @@ void rocket_job_fini(struct rocket_core *core)
- 	queue_work(core->reset.wq, &core->reset.work);
- 	flush_work(&core->reset.work);
- 
-+	/* drm_sched_fini() frees the run queues the entities are on */
-+	rocket_job_reinit_entities(core->rdev);
-+
- 	drm_sched_fini(&core->sched);
- 
- 	cancel_work_sync(&core->reset.work);
-@@ -590,40 +683,51 @@ void rocket_job_fini(struct rocket_core *core)
- int rocket_job_open(struct rocket_file_priv *rocket_priv)
- {
- 	struct rocket_device *rdev = rocket_priv->rdev;
--	struct drm_gpu_scheduler **scheds = kmalloc_objs(*scheds,
--							 rdev->num_cores);
--	unsigned int core;
- 	int ret;
- 
--	if (!scheds)
-+	rocket_priv->scheds = kmalloc_objs(*rocket_priv->scheds, rdev->max_cores);
-+	if (!rocket_priv->scheds)
- 		return -ENOMEM;
- 
--	for (core = 0; core < rdev->num_cores; core++)
--		scheds[core] = &rdev->cores[core].sched;
-+	mutex_init(&rocket_priv->entity_lock);
- 
--	ret = drm_sched_entity_init(&rocket_priv->sched_entity,
--				    DRM_SCHED_PRIORITY_NORMAL,
--				    scheds,
--				    rdev->num_cores, NULL);
--	if (ret)
--		kfree(scheds);
--	else
--		rocket_priv->scheds = scheds;
-+	guard(mutex)(&rdev->sched_lock);
- 
--	return ret;
-+	ret = rocket_job_entity_init(rocket_priv);
-+	if (ret) {
-+		mutex_destroy(&rocket_priv->entity_lock);
-+		kfree(rocket_priv->scheds);
-+		return ret;
-+	}
-+
-+	list_add(&rocket_priv->node, &rdev->files);
-+
-+	return 0;
- }
- 
- void rocket_job_close(struct rocket_file_priv *rocket_priv)
- {
--	struct drm_sched_entity *entity = &rocket_priv->sched_entity;
-+	struct rocket_device *rdev = rocket_priv->rdev;
- 
--	drm_sched_entity_destroy(entity);
-+	scoped_guard(mutex, &rocket_priv->entity_lock) {
-+		if (rocket_priv->num_scheds)
-+			drm_sched_entity_destroy(&rocket_priv->sched_entity);
-+		rocket_priv->num_scheds = 0;
-+		rocket_priv->closed = true;
-+	}
-+
-+	scoped_guard(mutex, &rdev->sched_lock)
-+		list_del(&rocket_priv->node);
- 
- 	if (rocket_priv->last_job_fence) {
- 		dma_fence_wait(rocket_priv->last_job_fence, false);
- 		dma_fence_put(rocket_priv->last_job_fence);
- 	}
- 
-+	/* Killed jobs are freed later, from a work item that uses the core */
-+	wait_var_event(&rocket_priv->jobs, !atomic_read(&rocket_priv->jobs));
-+
-+	mutex_destroy(&rocket_priv->entity_lock);
- 	kfree(rocket_priv->scheds);
- }
- 
-@@ -655,6 +759,7 @@ static int rocket_ioctl_submit_job(struct drm_device *dev, struct drm_file *file
- 
- 	rjob->rdev = rdev;
- 	rjob->file_priv = file_priv;
-+	atomic_inc(&file_priv->jobs);
- 	rjob->vm = rocket_vm_get(file_priv);
- 
- 	ret = drm_sched_job_init(&rjob->base,
-diff --git a/drivers/accel/rocket/rocket_job.h b/drivers/accel/rocket/rocket_job.h
-index 27db6f861250..f018920c8f3f 100644
---- a/drivers/accel/rocket/rocket_job.h
-+++ b/drivers/accel/rocket/rocket_job.h
-@@ -20,7 +20,6 @@ struct rocket_job {
- 
- 	struct rocket_device *rdev;
- 
--	/* Not valid after rocket_job_close() */
- 	struct rocket_file_priv *file_priv;
- 
- 	struct drm_gem_object **in_bos;
-@@ -48,6 +47,7 @@ int rocket_ioctl_submit(struct drm_device *dev, void *data, struct drm_file *fil
- 
- int rocket_job_init(struct rocket_core *core);
- void rocket_job_fini(struct rocket_core *core);
-+void rocket_job_reinit_entities(struct rocket_device *rdev);
- int rocket_job_open(struct rocket_file_priv *rocket_priv);
- void rocket_job_close(struct rocket_file_priv *rocket_priv);
- int rocket_job_is_idle(struct rocket_core *core);
+ net/smc/af_smc.c   |  16 +++++--
+ net/smc/smc.h      |   3 ++
+ net/smc/smc_cdc.c  |  15 +++++--
+ net/smc/smc_cdc.h  |  30 +++++++++----
+ net/smc/smc_core.c |  70 +++++++++++++++++++----------
+ net/smc/smc_rx.c   | 126 ++++++++++++++++++++++++++++++++---------------------
+ 6 files changed, 172 insertions(+), 88 deletions(-)
+---
+base-commit: c1c39137dcc3134010566ff29a81c93124efa539
+change-id: 20261206-b4-disp-7aa83bc6-2a301bf2d735
 
--- 
-2.55.0
+Best regards,
+--  
+Bryam Vargas <hexlabsecurity@proton.me>
 
