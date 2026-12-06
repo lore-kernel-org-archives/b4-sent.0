@@ -1,10 +1,11 @@
 From: David Heidelberg <david@ixit.cz>
-Date: Mon, 07 Dec 2026 00:12:59 +0100
-Subject: [PATCH v9 08/10] arm64: dts: qcom: pm660: Add haptics node
+Date: Mon, 07 Dec 2026 00:13:00 +0100
+Subject: [PATCH v9 09/10] arm64: dts: qcom: sdm660-xiaomi-lavender: Enable
+ haptics
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261207-qcom-pmi8998-haptics-v9-8-96f5d7ab4ee9@ixit.cz>
+Message-Id: <20261207-qcom-pmi8998-haptics-v9-9-96f5d7ab4ee9@ixit.cz>
 References: <20261207-qcom-pmi8998-haptics-v9-0-96f5d7ab4ee9@ixit.cz>
 In-Reply-To: <20261207-qcom-pmi8998-haptics-v9-0-96f5d7ab4ee9@ixit.cz>
 To: Dmitry Torokhov <dmitry.torokhov@gmail.com>, 
@@ -22,60 +23,87 @@ Cc: Subbaraman Narayanamurthy <subbaraman.narayanamurthy@oss.qualcomm.com>,
  phone-devel@vger.kernel.org, Andrey Derkach <gabin278@gmail.com>, 
  Alexey Minnekhanov <alexeymin@minlexx.ru>
 X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=openpgp-sha256; l=1120; i=david@ixit.cz;
- h=from:subject:message-id; bh=p7SdrScr4t+bXSTFBThYLfzvu62MnoHJnx+IfCvmfGw=;
- b=owEBbQKS/ZANAwAIAWACP8TTSSByAcsmYgBrFev2KBCnWlkM88HT5vJ1seeKKCTSBYvt3pUJR
- 0b+FmJZpbWJAjMEAAEIAB0WIQTXegnP7twrvVOnBHRgAj/E00kgcgUCaxXr9gAKCRBgAj/E00kg
- clUJEACXOHYhubZWd6KHDhKAWA/AMsElYbSq3qYHb2ja4Z36A06fEwkHbnzgIwB5Lxmev9qda7y
- LCtoxCtLLWfmvT+ZSjJCNHXja2Y377PMLzXgaiGMpHXzQL9RBdV24Ue/0QpKsIOcp/nb/oe/+Tg
- yvusWFIGhJDFIuGBzwbEo8GAlnmmBfeHNdpWuXwLDUZ7j8JGamqWXdlcuIHUlRpZxyc9eVkltop
- QVWo7CF216P+rT3K5JzKcQgjc0ocv9RSoXdioPwT4jHVl+5tb5/AkTdqQskZh8sk5m/G4/CAfrH
- z8V4Uarnx9NdPsPM7tqGc9+EZ5Ccvzp9+LcvxLdUvuNAZWfawDVmg2YsF/FX3Y7t8+lZvL3bIXw
- e022fgPYUutP3UFjuBi2vg32+GOR8MLsNykGTLScn87O69hW/r4ZNpHzyA+mnlOW0M4Xk2rE/hj
- o6vzB96Ci88SgxNDgC6dpuGLLAvnUpROF6zLvFsOgG5avBdwf758aQyL7z051lpmZDJxszBpIWB
- /Oy+0wT2XVyJ7cyOxrrcmaTmcdEQbzUlcHb7prRVHQSrFKxbyzP5uFE9iRtOfF16IbqK3K9g2Op
- IaVLfH3ODmrp6iz6SmcHSSiLnUNjdwWKc/ECFFHYu/506gsJ85y6B73ZMHLX6nFeimu47aLRvRO
- GGNhHnomRf2U2zg==
+X-Developer-Signature: v=1; a=openpgp-sha256; l=1810; i=david@ixit.cz;
+ h=from:subject:message-id; bh=2PDwloorJXLSpRr4S5CsiixynVUiHFMGH7Kspn+1idQ=;
+ b=owEBbQKS/ZANAwAIAWACP8TTSSByAcsmYgBrFev2NXAHN53nEACTrjHUwLulbU219hbkppHYq
+ cm0d3zrZw2JAjMEAAEIAB0WIQTXegnP7twrvVOnBHRgAj/E00kgcgUCaxXr9gAKCRBgAj/E00kg
+ cuvYEADBEHo4Obwx3csKBxXIJ0mC4+DuXFbEN/27gtXygvWytO6pO83BiNT1WAi60mB2voy+HLr
+ ZsvpimUJvibAr2wxFynNrs7O+JcEKHj0PyEiXW2hOFiJ7nwBrNI/AiDdIo6XIn34XTm2sdPnhZ+
+ 249c8/jBknHWp88SguISQ+QhJgm1QHa6t+GKbboVHpGLfBw1mSKjhH7AE3Kdtg9dSQ7ENQKUJyc
+ 6o+jpHnX2wlSRJLE2UZz5qDkwqNHVOZ1v37Jy6ca1SmJ+JVrqFqOs3eUa0gNX/EyPjdv6zh6+yn
+ wwEiHAOitsPHO6MZ8Fru0FT9zGsueOAlzVRYU0whYVnn6EZnlIgfrw/C1PJ9IXosQ8+MUm0tZDJ
+ aYLnCAquSM3Qu4xKN1/VLQLvfMqJNhtaNIa8tvMFoWf+qL6Xi6z0JQIqdGryU99gYQFHmc9AMsY
+ RTn0bOG0ayhcu97lHSfJOrlnUzWI4obFewsSM+aYORh0dqzUKPbuRkSfvRlpb0/8XVY3vJn4GBq
+ 6dcJiw8tD7764wa3u55w3cCsKzPfVUQmVk+jYZmYl3GJP4Hm4ve+8MWY1KNg9WrPMbYVqfAULWT
+ XuDNWBpEqzGkKw/pOeJHBRpyH/FSATLwac7VkLhXstWjPC00pHpuvkZ1R5sSA8RP8MEWEYHJQo0
+ n6KN7ihZxdEd/xg==
 X-Developer-Key: i=david@ixit.cz; a=openpgp;
  fpr=D77A09CFEEDC2BBD53A7047460023FC4D3492072
 X-Endpoint-Received: by B4 Relay for david@ixit.cz/default with auth_id=355
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-Add the haptics module of the PM660 PMIC at 0xc000 on USID 1. It stays
-disabled until a board configures its actuator.
+The Xiaomi Redmi Note 7 (lavender) uses an ERM vibrator driven by the
+PM660 haptics module with up to 3132 mV (the vendor's 3200 mV rounded
+down to the 116 mV step of VMAX) and a 6665 us drive period (the vendor's
+6667 us rounded down to the 5 us step of RATE_CFG).
 
-Tested-by: Andrey Derkach <gabin278@gmail.com> # on PM660 (Lenovo S5 Pro, ERM)
+The downstream lavender-base.dtsi also sets qcom,lra-resonance-sig-shape,
+which the vendor qti-haptics driver ignores for ERM actuators.
+
+Tested-by: Alexey Minnekhanov <alexeymin@minlexx.ru>
 Signed-off-by: David Heidelberg <david@ixit.cz>
 ---
- arch/arm64/boot/dts/qcom/pm660.dtsi | 11 +++++++++++
- 1 file changed, 11 insertions(+)
+ arch/arm64/boot/dts/qcom/sdm660-xiaomi-lavender.dts | 10 ++++++++++
+ 1 file changed, 10 insertions(+)
 
-diff --git a/arch/arm64/boot/dts/qcom/pm660.dtsi b/arch/arm64/boot/dts/qcom/pm660.dtsi
-index 156b2ddff0dcb..38cad38ef0bb3 100644
---- a/arch/arm64/boot/dts/qcom/pm660.dtsi
-+++ b/arch/arm64/boot/dts/qcom/pm660.dtsi
-@@ -220,10 +220,21 @@ pmic@1 {
- 		compatible = "qcom,pm660", "qcom,spmi-pmic";
- 		reg = <0x1 SPMI_USID>;
- 		#address-cells = <1>;
- 		#size-cells = <0>;
+diff --git a/arch/arm64/boot/dts/qcom/sdm660-xiaomi-lavender.dts b/arch/arm64/boot/dts/qcom/sdm660-xiaomi-lavender.dts
+index a9926ad6c6f9f..505c024a32c91 100644
+--- a/arch/arm64/boot/dts/qcom/sdm660-xiaomi-lavender.dts
++++ b/arch/arm64/boot/dts/qcom/sdm660-xiaomi-lavender.dts
+@@ -6,16 +6,17 @@
  
- 		pm660_spmi_regulators: regulators {
- 			compatible = "qcom,pm660-regulators";
- 		};
-+
-+		pm660_haptics: haptics@c000 {
-+			compatible = "qcom,pm660-haptics";
-+			reg = <0xc000>;
-+
-+			interrupts = <0x1 0xc0 0x0 IRQ_TYPE_EDGE_RISING>,
-+				     <0x1 0xc0 0x1 IRQ_TYPE_EDGE_BOTH>;
-+			interrupt-names = "short", "play";
-+
-+			status = "disabled";
-+		};
+ /dts-v1/;
+ 
+ #include "sdm660.dtsi"
+ #include "pm660.dtsi"
+ #include "pm660l.dtsi"
+ #include <dt-bindings/input/input.h>
+ #include <dt-bindings/input/gpio-keys.h>
++#include <dt-bindings/input/qcom,haptics.h>
+ 
+ / {
+ 	model = "Xiaomi Redmi Note 7";
+ 	compatible = "xiaomi,lavender", "qcom,sdm660";
+ 	chassis-type = "handset";
+ 
+ 	aliases {
+ 		serial0 = &blsp1_uart2;
+@@ -88,16 +89,25 @@ extcon_usb: extcon-usb {
+ 		id-gpios = <&tlmm 58 GPIO_ACTIVE_HIGH>;
  	};
  };
+ 
+ &blsp1_uart2 {
+ 	status = "okay";
+ };
+ 
++&pm660_haptics {
++	qcom,actuator-type = <QCOM_HAPTICS_ACTUATOR_ERM>;
++	qcom,vmax-microvolt = <3132000>;
++	qcom,drive-period-us = <6665>;
++	qcom,brake-pattern = <0x3 0x3 0x0 0x0>;
++
++	status = "okay";
++};
++
+ &pon_pwrkey {
+ 	status = "okay";
+ };
+ 
+ &pon_resin {
+ 	status = "okay";
+ 
+ 	linux,code = <KEY_VOLUMEDOWN>;
 
 -- 
 2.55.0
