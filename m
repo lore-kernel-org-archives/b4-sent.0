@@ -1,76 +1,101 @@
-From: =?utf-8?q?Moln=C3=A1r_M=C3=A1t=C3=A9?= <matemolnar88@gmail.com>
-Date: Sun, 06 Dec 2026 04:09:01 +0100
-Subject: [PATCH v7 9/9] mfd: axp20x: Add the AXP192 power key cell
+From: Weidong Wang <weidongw@illinois.edu>
+Date: Sat, 05 Dec 2026 22:43:00 -0600
+Subject: [PATCH] ipmi: ipmb: Limit received direct messages to the rsp
+ buffer
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
-Content-Transfer-Encoding: 8bit
-Message-Id: <20261206-axp192-v7-9-0200fc77da53@gmail.com>
-References: <20261206-axp192-v7-0-0200fc77da53@gmail.com>
-In-Reply-To: <20261206-axp192-v7-0-0200fc77da53@gmail.com>
-To: Jonathan Cameron <jic23@kernel.org>, 
- David Lechner <dlechner@baylibre.com>, 
- =?utf-8?q?Nuno_S=C3=A1?= <nuno.sa@analog.com>, 
- Andy Shevchenko <andy@kernel.org>, Rob Herring <robh@kernel.org>, 
- Krzysztof Kozlowski <krzk+dt@kernel.org>, 
- Conor Dooley <conor+dt@kernel.org>, Chen-Yu Tsai <wens@kernel.org>, 
- Sebastian Reichel <sre@kernel.org>, Liam Girdwood <lgirdwood@gmail.com>, 
- Mark Brown <broonie@kernel.org>, 
- Dmitry Torokhov <dmitry.torokhov@gmail.com>, Lee Jones <lee@kernel.org>
-Cc: linux-iio@vger.kernel.org, devicetree@vger.kernel.org, 
- linux-kernel@vger.kernel.org, linux-pm@vger.kernel.org, 
- linux-input@vger.kernel.org, mfd@lists.linux.dev, 
- Aidan MacDonald <aidanmacdonald.0x0@gmail.com>, 
- Alex Bee <knaerzche@gmail.com>, 
- =?utf-8?q?Moln=C3=A1r_M=C3=A1t=C3=A9?= <matemolnar88@gmail.com>
+Content-Transfer-Encoding: 7bit
+Message-Id: <20261205-kbug-l2241-v1-1-34998f379a33@illinois.edu>
+X-B4-Tracking: v=1; b=H4sIANPnFGsC/yXMTQ5AMBBA4avIrDXRib+4ili0jBoEaRGJ9O6K5
+ bd47wZHlslBFd1g6WTH6xIg4wjaQS2GBHfBgAnmEpNMTPowYkZMpUhJl0r3lKsigxBslnq+vln
+ d/HaHHqnd3wN4/wC9MSitbgAAAA==
+X-Change-ID: 20261205-kbug-l2241-4eb8abfe6a75
+To: Corey Minyard <corey@minyard.net>
+Cc: Andrew Manley <andrew.manley@sealingtech.com>, 
+ openipmi-developer@lists.sourceforge.net, linux-kernel@vger.kernel.org, 
+ Weidong Wang <weidongw@illinois.edu>
 X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1796526534; l=1492;
- i=matemolnar88@gmail.com; s=20261206; h=from:subject:message-id;
- bh=j8ltQdOJS1NoucmdfGScCuJtLtRWcLlc4RzTAEF5H/Y=;
- b=p87ZAxeMiOeg6C1IllvmQnat9zAYbp+XciJiZBSviF5Yuzfx5L/dBtZJ/p2FA+WM8XivBpiw9
- 1ZkpnKUNRDkARmYbJmHqzQ1p5efbY42rTmdQviyKpt33ZW25ZJB7DvH
-X-Developer-Key: i=matemolnar88@gmail.com; a=ed25519;
- pk=o0eaP3d+Tu4uOuWOIB+3z9PU2PVp44IJx39jgd4q4F4=
-X-Endpoint-Received: by B4 Relay for matemolnar88@gmail.com/20261206 with auth_id=1759
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1796532179; l=2719;
+ i=weidongw@illinois.edu; s=20261108; h=from:subject:message-id;
+ bh=taWcXSAsrsfJPPamSdiXxoMGRpxXB6r1XE0y+orhcP0=;
+ b=mBZzc9mOTQy0Oa3yOToN4tno50M/XnmVmizNuKS4ZQHM28tMRiig1ZfppjmN1ONpMfuSrMgOU
+ phkDMsBlzxUAR7DUdy8vhpJcUVGnxv15EpGWudKgJ9ukFWnxJ9Sa5nv
+X-Developer-Key: i=weidongw@illinois.edu; a=ed25519;
+ pk=DR2S1xPEa5sELrWPfOpvUphJQ2VHC+MDc/wJavE/ifg=
+X-Endpoint-Received: by B4 Relay for weidongw@illinois.edu/20261108 with auth_id=1449
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-Register the power key for the AXP192. It only has short and long press
-interrupts, which are passed to the axp192-pek variant of the
-axp20x-pek driver under the usual PEK_DBF/PEK_DBR names.
+ipmi_ipmb_check_msg_done() copies a received IPMB_DIRECT message, a
+command or a response to a direct request, into imsg->rsp + 1 with
+length rcvlen - 4, and rcvlen can be up to IPMI_MAX_MSG_LENGTH + 5. A
+checksum-valid frame of 276 or more bytes writes past the end of the
+272-byte rsp[], into the done callback pointer that follows it, and
+sets rsp_size beyond the array. Ignore such frames.
 
-Signed-off-by: Molnár Máté <matemolnar88@gmail.com>
+Found by a static analysis tool.
+
+Fixes: 63c4eb347164 ("ipmi:ipmb: Add initial support for IPMI over IPMB")
+Signed-off-by: Weidong Wang <weidongw@illinois.edu>
 ---
- drivers/mfd/axp20x.c | 10 ++++++++++
- 1 file changed, 10 insertions(+)
+The fix and the changelog were drafted with AI assistance (Claude Code,
+with a second review by OpenAI Codex), then reviewed by the submitter.
 
-diff --git a/drivers/mfd/axp20x.c b/drivers/mfd/axp20x.c
-index 4d770e718..f9bf06ddb 100644
---- a/drivers/mfd/axp20x.c
-+++ b/drivers/mfd/axp20x.c
-@@ -363,6 +363,12 @@ static const struct resource axp288_fuel_gauge_resources[] = {
- 	DEFINE_RES_IRQ(AXP288_IRQ_WL1),
- };
+Testing:
+- Compile-tested on x86_64 (allmodconfig, W=1):
+  drivers/char/ipmi/ipmi_ipmb.o; no new warnings.
+- checkpatch.pl --strict: no errors or warnings.
+---
+ drivers/char/ipmi/ipmi_ipmb.c | 16 ++++++++++++++--
+ 1 file changed, 14 insertions(+), 2 deletions(-)
+
+diff --git a/drivers/char/ipmi/ipmi_ipmb.c b/drivers/char/ipmi/ipmi_ipmb.c
+index 1f1e5718f082..421b9f9f2981 100644
+--- a/drivers/char/ipmi/ipmi_ipmb.c
++++ b/drivers/char/ipmi/ipmi_ipmb.c
+@@ -97,6 +97,12 @@ static bool valid_ipmb(struct ipmi_ipmb_dev *iidev)
+ 	return true;
+ }
  
-+/* The AXP192 has no PEK edge interrupts, only short and long press events */
-+static const struct resource axp192_pek_resources[] = {
-+	DEFINE_RES_IRQ_NAMED(AXP192_IRQ_PEK_LONG, "PEK_DBR"),
-+	DEFINE_RES_IRQ_NAMED(AXP192_IRQ_PEK_SHORT, "PEK_DBF"),
-+};
++/* A direct message stores rcvlen - 3 bytes in rsp. */
++static bool direct_msg_fits(struct ipmi_ipmb_dev *iidev)
++{
++	return iidev->rcvlen - 3 <= IPMI_MAX_MSG_LENGTH;
++}
 +
- static const struct resource axp313a_pek_resources[] = {
- 	DEFINE_RES_IRQ_NAMED(AXP313A_IRQ_PEK_RIS_EDGE, "PEK_DBR"),
- 	DEFINE_RES_IRQ_NAMED(AXP313A_IRQ_PEK_FAL_EDGE, "PEK_DBF"),
-@@ -956,6 +962,10 @@ static const struct mfd_cell axp192_cells[] = {
- 		.of_compatible	= "x-powers,axp192-usb-power-supply",
- 		.num_resources	= ARRAY_SIZE(axp192_usb_power_supply_resources),
- 		.resources	= axp192_usb_power_supply_resources,
-+	}, {
-+		.name		= "axp192-pek",
-+		.num_resources	= ARRAY_SIZE(axp192_pek_resources),
-+		.resources	= axp192_pek_resources,
- 	},
- 	{	.name		= "axp20x-regulator" },
- };
+ static void ipmi_ipmb_check_msg_done(struct ipmi_ipmb_dev *iidev)
+ {
+ 	struct ipmi_smi_msg *imsg = NULL;
+@@ -115,6 +121,8 @@ static void ipmi_ipmb_check_msg_done(struct ipmi_ipmb_dev *iidev)
+ 		/* Ignore commands until we are up. */
+ 		if (!iidev->ready)
+ 			goto done;
++		if (!direct_msg_fits(iidev))
++			goto done;
+ 
+ 		/* It's a command, allocate a message for it. */
+ 		imsg = ipmi_alloc_smi_msg();
+@@ -132,9 +140,13 @@ static void ipmi_ipmb_check_msg_done(struct ipmi_ipmb_dev *iidev)
+ 			 * Responses should carry the sequence we sent
+ 			 * them with.  If it's a transmitted response,
+ 			 * ignore it.  And if the message hasn't been
+-			 * transmitted, ignore it.
++			 * transmitted, ignore it.  Ignore a direct
++			 * response that does not fit in rsp.
+ 			 */
+-			if (!xmit_rsp && seq == iidev->curr_seq) {
++			if (!xmit_rsp && seq == iidev->curr_seq &&
++			    (iidev->working_msg->type !=
++			     IPMI_SMI_MSG_TYPE_IPMB_DIRECT ||
++			     direct_msg_fits(iidev))) {
+ 				iidev->curr_seq = (iidev->curr_seq + 1) & 0x3f;
+ 
+ 				imsg = iidev->working_msg;
 
--- 
-2.43.0
+---
+base-commit: 551bbbed906516e04956e4de0896fb8c1317ea86
+change-id: 20261205-kbug-l2241-4eb8abfe6a75
+
+Best regards,
+--  
+Weidong Wang <weidongw@illinois.edu>
 
