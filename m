@@ -1,101 +1,86 @@
-From: Weidong Wang <weidongw@illinois.edu>
-Date: Sat, 05 Dec 2026 22:43:00 -0600
-Subject: [PATCH] ipmi: ipmb: Limit received direct messages to the rsp
- buffer
+From: Joshua Horne <hornejd@etsu.edu>
+Date: Sat, 05 Dec 2026 23:43:34 -0500
+Subject: [PATCH] drm/amd/pm: keep smu8 sclk level lookups within the table
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261205-kbug-l2241-v1-1-34998f379a33@illinois.edu>
-X-B4-Tracking: v=1; b=H4sIANPnFGsC/yXMTQ5AMBBA4avIrDXRib+4ili0jBoEaRGJ9O6K5
- bd47wZHlslBFd1g6WTH6xIg4wjaQS2GBHfBgAnmEpNMTPowYkZMpUhJl0r3lKsigxBslnq+vln
- d/HaHHqnd3wN4/wC9MSitbgAAAA==
-X-Change-ID: 20261205-kbug-l2241-4eb8abfe6a75
-To: Corey Minyard <corey@minyard.net>
-Cc: Andrew Manley <andrew.manley@sealingtech.com>, 
- openipmi-developer@lists.sourceforge.net, linux-kernel@vger.kernel.org, 
- Weidong Wang <weidongw@illinois.edu>
+Message-Id: <20261205-smu8-sclk-lookup-fix-v1-1-e16f35ce434c@etsu.edu>
+X-B4-Tracking: v=1; b=H4sIAAAAAAAC/yXMQQqDMBCF4avIrB2IqVr1KqWLGid2qjWSaYog3
+ t2oy+/B+1cQ8kwCTbKCpz8LuykiSxMw79fUE3IXDVrpMtOqQPmGCsWMA47ODWFGywvaW2GVrvO
+ 6uhPE6+wpzmf28bwsof2Q+R0t2LYdj90VIngAAAA=
+X-Change-ID: 20261205-smu8-sclk-lookup-fix-f35f0294987e
+To: Alex Deucher <alexander.deucher@amd.com>, 
+ Kenneth Feng <kenneth.feng@amd.com>
+Cc: =?utf-8?q?Christian_K=C3=B6nig?= <christian.koenig@amd.com>, 
+ David Airlie <airlied@gmail.com>, Simona Vetter <simona@ffwll.ch>, 
+ =?utf-8?q?Timur_Krist=C3=B3f?= <timur.kristof@gmail.com>, 
+ Lijo Lazar <lijo.lazar@amd.com>, amd-gfx@lists.freedesktop.org, 
+ dri-devel@lists.freedesktop.org, linux-kernel@vger.kernel.org, 
+ Joshua Horne <hornejd@etsu.edu>
 X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1796532179; l=2719;
- i=weidongw@illinois.edu; s=20261108; h=from:subject:message-id;
- bh=taWcXSAsrsfJPPamSdiXxoMGRpxXB6r1XE0y+orhcP0=;
- b=mBZzc9mOTQy0Oa3yOToN4tno50M/XnmVmizNuKS4ZQHM28tMRiig1ZfppjmN1ONpMfuSrMgOU
- phkDMsBlzxUAR7DUdy8vhpJcUVGnxv15EpGWudKgJ9ukFWnxJ9Sa5nv
-X-Developer-Key: i=weidongw@illinois.edu; a=ed25519;
- pk=DR2S1xPEa5sELrWPfOpvUphJQ2VHC+MDc/wJavE/ifg=
-X-Endpoint-Received: by B4 Relay for weidongw@illinois.edu/20261108 with auth_id=1449
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1796532217; l=2319;
+ i=hornejd@etsu.edu; s=20261109; h=from:subject:message-id;
+ bh=fpcp3WleczJVBc0UAu6XIa2ZYqEbG0W1wIlkFxrQe+w=;
+ b=JpVAd93fO99e8iDzeyJZshHFomm6KGvzcxFzUI6U7sAceh3YLdo+FiyosnQOVtm/OfFl5whrb
+ m+6xFvQzoGgCg1IWv/jfvDYLuyDZ+nuDdTYUGBGHZSWd3O63KWbTYww
+X-Developer-Key: i=hornejd@etsu.edu; a=ed25519;
+ pk=HNOtiwerBbrJhfhzLHLxj3GDsUH9udRXflqnaI8sQmQ=
+X-Endpoint-Received: by B4 Relay for hornejd@etsu.edu/20261109 with auth_id=1469
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-ipmi_ipmb_check_msg_done() copies a received IPMB_DIRECT message, a
-command or a response to a direct request, into imsg->rsp + 1 with
-length rcvlen - 4, and rcvlen can be up to IPMI_MAX_MSG_LENGTH + 5. A
-checksum-valid frame of 276 or more bytes writes past the end of the
-272-byte rsp[], into the done callback pointer that follows it, and
-sets rsp_size beyond the array. Ignore such frames.
+smu8_get_sclk_level() returns the table size for a minimum clock above
+the highest level and -1 for a maximum clock below the lowest level,
+and the callers send that to the SMU as the level index.
 
-Found by a static analysis tool.
+This happens each time DPM is started, so at every driver load:
+smu8_program_bootup_state() looks up the boot engine clock from the
+IntegratedSystemInfo table, which is below the lowest graphics level on
+at least some Carrizo VBIOS images (200 MHz vs. 300 MHz on an
+A10-8700P), so PPSMC_MSG_SetSclkSoftMax is sent with 0xffffffff. A valid
+limit is sent shortly after when the performance level is applied, so it
+went unnoticed. The display's minimum engine clock is not taken from the
+table either.
 
-Fixes: 63c4eb347164 ("ipmi:ipmb: Add initial support for IPMI over IPMB")
-Signed-off-by: Weidong Wang <weidongw@illinois.edu>
+Select the nearest level instead.
+
+Fixes: bdecc20a986b ("drm/amd/powerplay: add Carrizo dpm support")
+Signed-off-by: Joshua Horne <hornejd@etsu.edu>
 ---
-The fix and the changelog were drafted with AI assistance (Claude Code,
-with a second review by OpenAI Codex), then reviewed by the submitter.
+This was patch 1/5 of the smu8 overdrive series [1]. It fixes existing
+code and does not depend on the rest, so I am sending it on its own,
+unchanged.
 
-Testing:
-- Compile-tested on x86_64 (allmodconfig, W=1):
-  drivers/char/ipmi/ipmi_ipmb.o; no new warnings.
-- checkpatch.pl --strict: no errors or warnings.
+It was tested as part of that series on an A10-8700P (ASUS X555DA),
+not on its own.
+
+I used an AI coding assistant (Claude Code) while working on this. It
+found the bug, wrote the change and a draft of the changelog, and wrote
+and ran the build checks and test scripts. I reviewed the change and the
+changelog, ran the tests on my hardware, and I am responsible for the
+patch.
+
+[1] https://lore.kernel.org/amd-gfx/20261113-smu8-overdrive-v1-0-763f07bdfca9@etsu.edu/
 ---
- drivers/char/ipmi/ipmi_ipmb.c | 16 ++++++++++++++--
- 1 file changed, 14 insertions(+), 2 deletions(-)
+ drivers/gpu/drm/amd/pm/powerplay/hwmgr/smu8_hwmgr.c | 4 +++-
+ 1 file changed, 3 insertions(+), 1 deletion(-)
 
-diff --git a/drivers/char/ipmi/ipmi_ipmb.c b/drivers/char/ipmi/ipmi_ipmb.c
-index 1f1e5718f082..421b9f9f2981 100644
---- a/drivers/char/ipmi/ipmi_ipmb.c
-+++ b/drivers/char/ipmi/ipmi_ipmb.c
-@@ -97,6 +97,12 @@ static bool valid_ipmb(struct ipmi_ipmb_dev *iidev)
- 	return true;
+diff --git a/drivers/gpu/drm/amd/pm/powerplay/hwmgr/smu8_hwmgr.c b/drivers/gpu/drm/amd/pm/powerplay/hwmgr/smu8_hwmgr.c
+index 5a3f697a37a2..8e64f2af019e 100644
+--- a/drivers/gpu/drm/amd/pm/powerplay/hwmgr/smu8_hwmgr.c
++++ b/drivers/gpu/drm/amd/pm/powerplay/hwmgr/smu8_hwmgr.c
+@@ -123,7 +123,9 @@ static uint32_t smu8_get_sclk_level(struct pp_hwmgr *hwmgr,
+ 	default:
+ 		break;
+ 	}
+-	return i;
++
++	/* a clock outside of the table selects the nearest level */
++	return clamp(i, 0, (int)table->count - 1);
  }
  
-+/* A direct message stores rcvlen - 3 bytes in rsp. */
-+static bool direct_msg_fits(struct ipmi_ipmb_dev *iidev)
-+{
-+	return iidev->rcvlen - 3 <= IPMI_MAX_MSG_LENGTH;
-+}
-+
- static void ipmi_ipmb_check_msg_done(struct ipmi_ipmb_dev *iidev)
- {
- 	struct ipmi_smi_msg *imsg = NULL;
-@@ -115,6 +121,8 @@ static void ipmi_ipmb_check_msg_done(struct ipmi_ipmb_dev *iidev)
- 		/* Ignore commands until we are up. */
- 		if (!iidev->ready)
- 			goto done;
-+		if (!direct_msg_fits(iidev))
-+			goto done;
- 
- 		/* It's a command, allocate a message for it. */
- 		imsg = ipmi_alloc_smi_msg();
-@@ -132,9 +140,13 @@ static void ipmi_ipmb_check_msg_done(struct ipmi_ipmb_dev *iidev)
- 			 * Responses should carry the sequence we sent
- 			 * them with.  If it's a transmitted response,
- 			 * ignore it.  And if the message hasn't been
--			 * transmitted, ignore it.
-+			 * transmitted, ignore it.  Ignore a direct
-+			 * response that does not fit in rsp.
- 			 */
--			if (!xmit_rsp && seq == iidev->curr_seq) {
-+			if (!xmit_rsp && seq == iidev->curr_seq &&
-+			    (iidev->working_msg->type !=
-+			     IPMI_SMI_MSG_TYPE_IPMB_DIRECT ||
-+			     direct_msg_fits(iidev))) {
- 				iidev->curr_seq = (iidev->curr_seq + 1) & 0x3f;
- 
- 				imsg = iidev->working_msg;
+ static uint32_t smu8_get_uvd_level(struct pp_hwmgr *hwmgr,
 
 ---
-base-commit: 551bbbed906516e04956e4de0896fb8c1317ea86
-change-id: 20261205-kbug-l2241-4eb8abfe6a75
-
-Best regards,
---  
-Weidong Wang <weidongw@illinois.edu>
+base-commit: 910fd45c4364d29810d0d10e848f8f7ef4e7b3ef
+change-id: 20261205-smu8-sclk-lookup-fix-f35f0294987e
 
