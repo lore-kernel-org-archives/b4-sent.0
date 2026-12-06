@@ -1,128 +1,73 @@
-From: Bin Luo <luob87709@gmail.com>
-To: David Heidelberg <david@ixit.cz>, 
- "David S. Miller" <davem@davemloft.net>, Eric Dumazet <edumazet@kernel.org>, 
- Jakub Kicinski <kuba@kernel.org>, Paolo Abeni <pabeni@redhat.com>, 
- Simon Horman <horms@kernel.org>
-Cc: Krzysztof Kozlowski <krzk@kernel.org>, oe-linux-nfc@lists.linux.dev, 
- netdev@vger.kernel.org, linux-kernel@vger.kernel.org, 
- stable@vger.kernel.org
-Subject: [PATCH net v3 3/3] nfc: digital: stop works and drain commands
- before nfc_remove_device()
-Date: Sun, 06 Dec 2026 10:52:15 -0000
-Message-ID: <20261206105215.479-4-luob87709@gmail.com>
-In-Reply-To: <20261206105215.479-1-luob87709@gmail.com>
-References: <20261206105215.479-1-luob87709@gmail.com>
-Content-Type: text/plain; charset="utf-8"
-Content-Transfer-Encoding: quoted-printable
+From: Tobias Merkens <tobias@merkens.bayern>
+Date: Sun, 06 Dec 2026 11:01:30 +0000
+Subject: [PATCH v2] arm64: dts: rockchip: Add SD card power-off delay to
+ RK3328
 MIME-Version: 1.0
+Content-Type: text/plain; charset="utf-8"
+Content-Transfer-Encoding: 7bit
+Message-Id: <20261206-rk3328-sd-delay-v2-1-fb1262882ea1@merkens.bayern>
+X-B4-Tracking: v=1; b=H4sIAIlAFWsC/yWNS27DMAxErxJoXQYkLctyV71HkQVtMY3axi5E5
+ 9fAd6/tzu4BM2+ezrRkNfe6e7qi12x5HBbgl53rTzJ8KOS0sGPkQIwByldVcQRLkPRbHkAUPVG
+ SrorBLaufosd834zvh3+2S/ep/bRq1sYp2zSWx3Z5pbXnkJCRhDm12DY+AJNq1/ojNIICHmMHs
+ a9rYF83nBoJXgVwy5te4KY2Ae3lLL/jYGr7fjy7wzzPf4UNByrgAAAA
+X-Change-ID: 20261206-rk3328-sd-delay-118411dab386
+To: Rob Herring <robh@kernel.org>, Krzysztof Kozlowski <krzk+dt@kernel.org>, 
+ Conor Dooley <conor+dt@kernel.org>, Heiko Stuebner <heiko@sntech.de>
+Cc: devicetree@vger.kernel.org, linux-arm-kernel@lists.infradead.org, 
+ linux-rockchip@lists.infradead.org, Tobias Merkens <tobias@merkens.bayern>
 X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1796554335; l=3833;
- i=luob87709@gmail.com; h=from:subject:message-id;
- bh=PcSlztWI+vXhgX6qgwqf4NO1OichIhBMZWvH7E51f5o=;
- b=wO9ZRKZ8R4m2aUwdnvC+UfvMzyQ9YA0Hni3cFJNafla6ZO5TZe1R78Mo1Fu6z/CnWaUbWLd2L
- sbtzKFCvf5iAES4k9l1AsaeqGjsZYUvu8iSos3/DPTEjQAjPityNJ60
-X-Developer-Key: i=luob87709@gmail.com; a=ed25519;
- pk=qac/JyfPpjPD91IsbcZY5AvHG2LdM5meIPeVzh4kuN0=
-X-Endpoint-Received: by B4 Relay for luob87709@gmail.com/default with auth_id=1739
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1796554913; l=1603;
+ i=tobias@merkens.bayern; s=20261206; h=from:subject:message-id;
+ bh=rmIvEf2q6/f/zT7V3EkuiXfJ73FBJgRt46JedqfaFo0=;
+ b=hF8RYwwvDaf4bborEw7gv85ooDExkQA7zLk25ST1G9r3Y0Rpg/EDAFAtBh+nz+rlZySYQYPVk
+ biDA4CqMz1iBE+mBKNpQW3pKiJ1wtJCm5eo1a2GrRou5/Nx0rTmBrou
+X-Developer-Key: i=tobias@merkens.bayern; a=ed25519;
+ pk=NAfW9h4kOowd5pLzSpOvPBsYHMMgTrtHAni4dVWfe5Y=
+X-Endpoint-Received: by B4 Relay for tobias@merkens.bayern/20261206 with auth_id=1761
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-From: Bin Luo <luob87709@gmail.com>
+On a NanoPi R2S with a UHS SD card, every reboot hangs until the
+power is cycled. The board boots fine when the MMC core waits 1.5 ms
+or longer after it switched off the card supply.
 
-nfc_digital_unregister_device() currently calls nfc_unregister_device()
-before cancelling poll_work, cmd_work, and cmd_complete_work and before
-draining ddev->cmd_queue.
+Set power-off-delay-us to 10 ms in the sdmmc node, so every RK3328
+board gets it.
 
-nfc_unregister_device() calls nfc_llcp_unregister_device(), which
-tears down and releases struct nfc_llcp_local (dropping its reference
-and scheduling local_release_work() to kfree(local)).  Afterwards, a
-still-running cmd_complete_work delivering a valid response invokes
-cmd->cmd_cb(ddev, cmd->cb_context, cmd->resp) -> nfc_llcp_recv(local,
-skb, 0) -> __nfc_llcp_recv(local, skb), dereferencing a struct
-nfc_llcp_local pointer that has already been unregistered and may
-already be freed.  In addition, digital_wq_cmd_complete() can
-re-schedule cmd_work after cancel_work_sync(&ddev->cmd_work) returns.
-
-Mirror nci_unregister_device(): call nfc_unregister_rfkill() first to
-set dev->shutting_down and prevent new core operations, permanently
-stop poll_work, cmd_work, and cmd_complete_work with
-disable_delayed_work_sync()/disable_work_sync(), defensively drain
-cmd_queue while LLCP is still registered, and finally call
-nfc_remove_device().
-
-While draining cmd_queue, also free cmd->req when !cmd->pending (the
-command was never handed to the driver, e.g. chained from a final
-cmd_complete_work after cmd_work was disabled) and free cmd->resp when
-!IS_ERR_OR_NULL(cmd->resp) (a valid response was queued but
-cmd_complete_work was cancelled and replaced with ERR_PTR(-ENODEV)),
-avoiding sk_buff leaks on teardown.
-
-Regression-tested in QEMU KVM (KASAN, LOCKDEP, DEBUG_OBJECTS) across
-200 nfcsim load/unload cycles and against
-tools/testing/selftests/nci/nci_dev (8/8 passed).
-
-Fixes: 59ee2361c924 ("NFC Digital: Implement driver commands mechanism")
-Fixes: 82e57952869f ("NFC: digital: Call pending command callbacks at device unregister")
-Cc: stable@vger.kernel.org
-Signed-off-by: Bin Luo <luob87709@gmail.com>
+Signed-off-by: Tobias Merkens <tobias@merkens.bayern>
 ---
-Changes in v3:
-- In the cmd_queue drain loop, free cmd->req when !cmd->pending and
-  free cmd->resp when !IS_ERR_OR_NULL(cmd->resp) to avoid skb leaks.
-- Clarify the commit message to distinguish the live cmd_complete_work
-  UAF path from defensive drain reordering.
-- Fix first Fixes tag to 59ee2361c924 ("NFC Digital: Implement driver
-  commands mechanism").
-- Normalize From:/Signed-off-by: author metadata.
+Tested on a NanoPi R2S with a 32 GB UHS-I card, on OpenWrt kernel 6.12
+with the delay backport. Not tested on a mainline kernel or other
+boards.
 
+The change and the commit message were prepared with Claude
+(claude-sonnet-5-5). I reviewed both.
+---
 Changes in v2:
-- Resend cleanly via b4 web relay and include all three NFC teardown
-  fixes as a threaded series.
+- Move power-off-delay-us from rk3328-nanopi-r2s.dtsi to rk3328.dtsi
+- Shorten the commit message
+- Link to v1: https://patch.msgid.link/010201a22d909746-21eeb94f-7a0a-408b-8c55-24572d7a64ea-000000@eu-west-1.amazonses.com
+---
+ arch/arm64/boot/dts/rockchip/rk3328.dtsi | 1 +
+ 1 file changed, 1 insertion(+)
 
- net/nfc/digital_core.c | 15 +++++++++++----
- 1 file changed, 11 insertions(+), 4 deletions(-)
+diff --git a/arch/arm64/boot/dts/rockchip/rk3328.dtsi b/arch/arm64/boot/dts/rockchip/rk3328.dtsi
+index 26c9f4558e..d552131632 100644
+--- a/arch/arm64/boot/dts/rockchip/rk3328.dtsi
++++ b/arch/arm64/boot/dts/rockchip/rk3328.dtsi
+@@ -945,6 +945,7 @@ sdmmc: mmc@ff500000 {
+ 		clock-names = "biu", "ciu", "ciu-drive", "ciu-sample";
+ 		fifo-depth = <0x100>;
+ 		max-frequency = <150000000>;
++		power-off-delay-us = <10000>;
+ 		resets = <&cru SRST_MMC0>;
+ 		reset-names = "reset";
+ 		status = "disabled";
 
-diff --git a/net/nfc/digital_core.c b/net/nfc/digital_core.c
-index 1823622..77e2fec 100644
---- a/net/nfc/digital_core.c
-+++ b/net/nfc/digital_core.c
-@@ -836,15 +836,15 @@ void nfc_digital_unregister_device(struct nfc_digital_dev *ddev)
- {
- 	struct digital_cmd *cmd, *n;
- 
--	nfc_unregister_device(ddev->nfc_dev);
-+	nfc_unregister_rfkill(ddev->nfc_dev);
- 
- 	mutex_lock(&ddev->poll_lock);
- 	ddev->poll_tech_count = 0;
- 	mutex_unlock(&ddev->poll_lock);
- 
--	cancel_delayed_work_sync(&ddev->poll_work);
--	cancel_work_sync(&ddev->cmd_work);
--	cancel_work_sync(&ddev->cmd_complete_work);
-+	disable_delayed_work_sync(&ddev->poll_work);
-+	disable_work_sync(&ddev->cmd_work);
-+	disable_work_sync(&ddev->cmd_complete_work);
- 
- 	list_for_each_entry_safe(cmd, n, &ddev->cmd_queue, queue) {
- 		list_del(&cmd->queue);
-@@ -856,9 +856,16 @@ void nfc_digital_unregister_device(struct nfc_digital_dev *ddev)
- 		if (cmd->cmd_cb)
- 			cmd->cmd_cb(ddev, cmd->cb_context, ERR_PTR(-ENODEV));
- 
-+		if (!cmd->pending)
-+			kfree_skb(cmd->req);
-+		if (!IS_ERR_OR_NULL(cmd->resp))
-+			kfree_skb(cmd->resp);
-+
- 		kfree(cmd->mdaa_params);
- 		kfree(cmd);
- 	}
-+
-+	nfc_remove_device(ddev->nfc_dev);
- }
- EXPORT_SYMBOL(nfc_digital_unregister_device);
- 
--- 
-2.43.0
+---
+base-commit: b6a9fa34ce4187cb69d3c588a4bbffc31ce5db8f
+change-id: 20261206-rk3328-sd-delay-118411dab386
 
+Best regards,
+--  
+Tobias Merkens <tobias@merkens.bayern>
 
