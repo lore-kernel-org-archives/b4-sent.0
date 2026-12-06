@@ -1,91 +1,95 @@
-From: Bryam Vargas <hexlabsecurity@proton.me>
-Date: Sun, 06 Dec 2026 02:21:46 -0500
-Subject: [PATCH net v4 8/8] net/smc: switch the cursors of a connection in
- SMC_APPCLOSEWAIT1
+From: Maoyi Xie <maoyixie.tju@gmail.com>
+Date: Sun, 06 Dec 2026 18:15:43 +0800
+Subject: [PATCH rtw-next] wifi: rtlwifi: pci: reject oversized RX packets
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261206-b4-disp-7aa83bc6-v4-8-90de285008a0@proton.me>
-References: <20261206-b4-disp-7aa83bc6-v4-0-90de285008a0@proton.me>
-In-Reply-To: <20261206-b4-disp-7aa83bc6-v4-0-90de285008a0@proton.me>
-To: "D. Wythe" <alibuda@linux.alibaba.com>, Paolo Abeni <pabeni@redhat.com>, 
- "David S. Miller" <davem@davemloft.net>, 
- Dust Li <dust.li@linux.alibaba.com>, Jakub Kicinski <kuba@kernel.org>, 
- Sidraya Jayagond <sidraya@linux.ibm.com>, 
- Willem de Bruijn <willemb@google.com>, 
- Mahanta Jambigi <mjambigi@linux.ibm.com>, 
- Eric Dumazet <edumazet@kernel.org>
-Cc: Simon Horman <horms@kernel.org>, Ursula Braun <ubraun@linux.ibm.com>, 
- netdev@vger.kernel.org, Stefan Raspl <raspl@linux.ibm.com>, 
- Wen Gu <guwen@linux.alibaba.com>, 
- Guangguan Wang <guangguan.wang@linux.alibaba.com>, 
- Tony Lu <tonylu@linux.alibaba.com>, linux-rdma@vger.kernel.org, 
- Wenjia Zhang <wenjia@linux.ibm.com>, Hidayath Khan <hidayath@linux.ibm.com>, 
- linux-s390@vger.kernel.org, linux-kernel@vger.kernel.org
+Message-Id: <20261206-rtlwifi-pci-rx-len-v1-1-b42986e5ba4f@gmail.com>
+X-B4-Tracking: v=1; b=H4sIAM41FWsC/22MwQrCMBBEf6Xs2YUm0qL+inhI1q1dKbFsUhso/
+ XcTvXqcmTdvg8gqHOHSbKD8liivUII5NECjCw9GuZcMtrW9sW2PmqZVBsGZBDXjxAHPRyL2xnU
+ n7qAcZ+VB8ld6BU0rBs4Jbr8lLv7JlKqzst5FRq8u0FirP/ZKwL5/AFOofIGqAAAA
+X-Change-ID: 20261206-rtlwifi-pci-rx-len-93cceb1a58e5
+To: Ping-Ke Shih <pkshih@realtek.com>
+Cc: linux-wireless@vger.kernel.org, 
+ Praveen Kakkolangara <praveen.kakkolangara@aumovio.com>, 
+ Maoyi Xie <maoyixie.tju@gmail.com>
 X-Mailer: b4 0.15.2
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1796541699; l=2667;
- i=hexlabsecurity@proton.me; s=default; h=from:subject:message-id;
- bh=x9ro8MF97SaDUvqhKDYjB+q81zrFqUlHdUKuhG42+ww=;
- b=LzHgbh1+tW3MQ4MRb+67ZElBQX6zX+44nF5Yn20LV62bkyighEgHa0YHB+gdsTfnSrdTe60oL
- Vbqb35ajNyZDvOl8XEyZ+EN3AxnLNgtaNRsZJzEKzfYeeHLxKD+Dt26
-X-Developer-Key: i=hexlabsecurity@proton.me; a=ed25519;
- pk=xw1AhCtQdvuoQc+bOQIYy9o8G++cp4/VniI2G/tc3G8=
-X-Endpoint-Received: by B4 Relay for hexlabsecurity@proton.me/default with auth_id=893
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1796552142; l=2464;
+ i=maoyixie.tju@gmail.com; s=20261205; h=from:subject:message-id;
+ bh=6+P3a+tQVTot2qBq29AG63O7+IQ10lZdMGk9W0b7Yjs=;
+ b=ZlkPospIbEeIwbjJk1XiEINXylalur5340DW1ynndwYku4+ZJguSZ+eaGkuTYA4d0v1AUFvXC
+ OEyfo/sWTf4ANeHmJl26giMZAlF0Ex0bDnWnRyEX7cGFIs3g1TLDjFG
+X-Developer-Key: i=maoyixie.tju@gmail.com; a=ed25519;
+ pk=ydzJ0f1uQvj5L6EhJ06HNQgqdJc9AbK3VpVFt+TW8R8=
+X-Endpoint-Received: by B4 Relay for maoyixie.tju@gmail.com/20261205 with auth_id=1755
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-smc_switch_conns() moves a connection to the new link without
-smc_switch_cursor() if its state is on a list of closing states.
-SMC_APPCLOSEWAIT1 is on that list, but data can still be sent in that
-state: smc_sendmsg() takes it while the peer has only shut down its
-write side, and data already queued goes out after the peer's close as
-well. Writes that were in flight on the old link are not sent again, and
-no failover validation message is sent; RFC 7609 section 4.6 requires
-both when a connection changes links.
+The RX path checks the packet length against the skb tailroom, not
+against the smaller DMA buffer. A corrupted descriptor then hands
+mac80211 up to about 7 KB that the device did not write.
 
-The connection's switch generation is not bumped either. So a
-completion that the old link delivers late is only ordered against
-tx_curs_fin, and that order comes from the u16 wrap. Once tx_curs_fin
-is more than 32768 wraps ahead of that completion's cursor, the
-completion reads as ahead of tx_curs_fin and is credited. sndbuf_space
-can then go past the send buffer size.
+Drop the packet when it does not fit in the DMA buffer.
 
-Take SMC_APPCLOSEWAIT1 out of the list, so that the connection is
-switched like one in SMC_ACTIVE. As with SMC_ACTIVE, the switch can
-wait for a free slot after it drops conns_lock. While the link group
-is listed, a close() that meanwhile frees the connection waits in
-smcr_buf_unuse(). It waits there for the LLC flow that the switch runs
-in, if any, and for llc_conf_mutex. Every caller of smc_switch_conns()
-holds llc_conf_mutex.
+Found with a CodeQL-based static analysis tool that we are developing.
+Reproduced in a userspace harness under AddressSanitizer. Not tested on
+hardware.
 
-Fixes: c6f02ebeea3a ("net/smc: switch connections to alternate link")
-Closes: https://lore.kernel.org/all/sashiko-outbox-249474@kernel.org/
-Suggested-by: Sidraya Jayagond <sidraya@linux.ibm.com>
-Cc: stable@vger.kernel.org # depends on "net/smc: do not credit stale CDC completions after a link switch"
-Signed-off-by: Bryam Vargas <hexlabsecurity@proton.me>
+Fixes: 0c8173385e54 ("rtl8192ce: Add new driver")
+Cc: stable@vger.kernel.org
+Co-developed-by: Praveen Kakkolangara <praveen.kakkolangara@aumovio.com>
+Signed-off-by: Praveen Kakkolangara <praveen.kakkolangara@aumovio.com>
+Signed-off-by: Maoyi Xie <maoyixie.tju@gmail.com>
 ---
- net/smc/smc_core.c | 4 +++-
- 1 file changed, 3 insertions(+), 1 deletion(-)
+I used an LLM to help write the harness and this patch.
+---
+ drivers/net/wireless/realtek/rtlwifi/pci.c | 18 +++++++++---------
+ 1 file changed, 9 insertions(+), 9 deletions(-)
 
-diff --git a/net/smc/smc_core.c b/net/smc/smc_core.c
-index a32f676b19f8..a4783d73bd37 100644
---- a/net/smc/smc_core.c
-+++ b/net/smc/smc_core.c
-@@ -1165,11 +1165,13 @@ struct smc_link *smc_switch_conns(struct smc_link_group *lgr,
- 		/* conn->lnk not yet set in SMC_INIT state */
- 		if (smc->sk.sk_state == SMC_INIT)
- 			continue;
-+		/* not SMC_APPCLOSEWAIT1: data can still be sent there,
-+		 * see smc_tx_sendmsg() and smc_tx_sndbuf_nonempty()
-+		 */
- 		if (smc->sk.sk_state == SMC_CLOSED ||
- 		    smc->sk.sk_state == SMC_PEERCLOSEWAIT1 ||
- 		    smc->sk.sk_state == SMC_PEERCLOSEWAIT2 ||
- 		    smc->sk.sk_state == SMC_APPFINCLOSEWAIT ||
--		    smc->sk.sk_state == SMC_APPCLOSEWAIT1 ||
- 		    smc->sk.sk_state == SMC_APPCLOSEWAIT2 ||
- 		    smc->sk.sk_state == SMC_PEERFINCLOSEWAIT ||
- 		    smc->sk.sk_state == SMC_PEERABORTWAIT ||
+diff --git a/drivers/net/wireless/realtek/rtlwifi/pci.c b/drivers/net/wireless/realtek/rtlwifi/pci.c
+index d3b79d0d3eb6..4c29d9596c15 100644
+--- a/drivers/net/wireless/realtek/rtlwifi/pci.c
++++ b/drivers/net/wireless/realtek/rtlwifi/pci.c
+@@ -681,6 +681,7 @@ static void _rtl_pci_rx_interrupt(struct ieee80211_hw *hw)
+ 	/*RX NORMAL PKT */
+ 	while (count--) {
+ 		struct ieee80211_hdr *hdr;
++		u32 reserve;
+ 		__le16 fc;
+ 		u16 len;
+ 		/*rx buffer descriptor */
+@@ -736,18 +737,17 @@ static void _rtl_pci_rx_interrupt(struct ieee80211_hw *hw)
+ 		len = rtlpriv->cfg->ops->get_desc(hw, (u8 *)pdesc, false,
+ 						  HW_DESC_RXPKT_LEN);
+ 
+-		if (skb->end - skb->tail > len) {
++		reserve = stats.rx_drvinfo_size + stats.rx_bufshift;
++		if (rtlpriv->use_new_trx_flow)
++			reserve += 24;
++
++		if (likely(reserve + len <= rtlpci->rxbuffersize)) {
+ 			skb_put(skb, len);
+-			if (rtlpriv->use_new_trx_flow)
+-				skb_reserve(skb, stats.rx_drvinfo_size +
+-					    stats.rx_bufshift + 24);
+-			else
+-				skb_reserve(skb, stats.rx_drvinfo_size +
+-					    stats.rx_bufshift);
++			skb_reserve(skb, reserve);
+ 		} else {
+ 			rtl_dbg(rtlpriv, COMP_ERR, DBG_WARNING,
+-				"skb->end - skb->tail = %d, len is %d\n",
+-				skb->end - skb->tail, len);
++				"oversized RX packet: %u, buffer size %u\n",
++				reserve + len, rtlpci->rxbuffersize);
+ 			dev_kfree_skb_any(skb);
+ 			goto new_trx_end;
+ 		}
 
+---
+base-commit: 38484734f73b27cf991170262ca447c6feed27fd
+change-id: 20261206-rtlwifi-pci-rx-len-93cceb1a58e5
+
+Best regards,
 -- 
-2.56.1
+Maoyi Xie <maoyixie.tju@gmail.com>
 
