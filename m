@@ -1,11 +1,11 @@
 From: Robert Ijtsma <robertijtsma@gmail.com>
-Date: Sun, 06 Dec 2026 20:31:23 +0100
-Subject: [PATCH v4 2/4] media: i2c: ov7251: use
- pm_runtime_put_autosuspend()
+Date: Sun, 06 Dec 2026 20:31:24 +0100
+Subject: [PATCH v4 3/4] media: dt-bindings: ovti,ov7251: allow
+ clock-noncontinuous
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261206-ov7251-strobe-ncont-v4-2-f4562c3cf5b5@gmail.com>
+Message-Id: <20261206-ov7251-strobe-ncont-v4-3-f4562c3cf5b5@gmail.com>
 References: <20261206-ov7251-strobe-ncont-v4-0-f4562c3cf5b5@gmail.com>
 In-Reply-To: <20261206-ov7251-strobe-ncont-v4-0-f4562c3cf5b5@gmail.com>
 To: Sakari Ailus <sakari.ailus@linux.intel.com>, 
@@ -19,62 +19,41 @@ Cc: Antoine Pichot <antoine.pichot@gmail.com>,
  linux-media@vger.kernel.org, devicetree@vger.kernel.org, 
  linux-kernel@vger.kernel.org, Robert Ijtsma <robertijtsma@gmail.com>
 X-Mailer: b4 0.15.2
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1796585483; l=1610;
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1796585483; l=924;
  i=robertijtsma@gmail.com; s=20261122; h=from:subject:message-id;
- bh=avwoi5PNftvuCCK6hbFfirhWxzIg8G0e59sOUjthrO4=;
- b=0oBpysIY//47XQeKkyLGt470Q72WMb7CiEcvNb6Wab6gZiMO1N+fe+nHYGh/NFZsmhS7TfbLb
- Pbvih2Qy1U3Aaap1vXlSWTM6oQceDuc4A4Rc7tGbmS20pE9XRzdOaHV
+ bh=Egbt+hkqU6EiRo8FrwE9qi1KZMLk/CvwYGi+6uiXT94=;
+ b=d/kx4symAj5Oj7IG6FYzooSfTitQPyR5doIV+tIDk0+0L8w5cBZx5zI0zmaWxg+ngIziebspi
+ x1CWFRtZytcBmCWa4qwrJOtcU1kW3z3SnUMfIAeb+I/gn0KXpOnxndQ
 X-Developer-Key: i=robertijtsma@gmail.com; a=ed25519;
  pk=qiDyKVqFicxFIR5sB5m+p9SWPKL2/+mMoiQnUx0C9P0=
 X-Endpoint-Received: by B4 Relay for robertijtsma@gmail.com/20261122 with auth_id=1604
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-ov7251_probe() configures runtime PM autosuspend with a 1000 ms delay,
-but ov7251_s_ctrl() and ov7251_s_stream() call pm_runtime_put(),
-immediately powering down the sensor on stream stop or control writes
-instead of keeping it in software standby across the autosuspend window.
+The OV7251 supports gating its MIPI CSI-2 clock lane in LP-11 during
+blanking intervals, which is required by CSI-2 receivers such as
+Qualcomm CAMSS on SC8180X.
 
-Use pm_runtime_put_autosuspend() in ov7251_s_ctrl() and
-ov7251_s_stream().
+Allow the standard clock-noncontinuous property on the sensor's CSI-2
+endpoint.
 
-Fixes: 207f4162f1c9 ("media: i2c: Add pm_runtime support to ov7251")
-Tested-by: Antoine Pichot <antoine.pichot@gmail.com> # Surface Book 2 (IPU3)
-Reviewed-by: Andy Shevchenko <andriy.shevchenko@linux.intel.com>
 Signed-off-by: Robert Ijtsma <robertijtsma@gmail.com>
 ---
- drivers/media/i2c/ov7251.c | 6 +++---
- 1 file changed, 3 insertions(+), 3 deletions(-)
+ Documentation/devicetree/bindings/media/i2c/ovti,ov7251.yaml | 2 ++
+ 1 file changed, 2 insertions(+)
 
-diff --git a/drivers/media/i2c/ov7251.c b/drivers/media/i2c/ov7251.c
-index b3de3f727df3..fbb056274ad2 100644
---- a/drivers/media/i2c/ov7251.c
-+++ b/drivers/media/i2c/ov7251.c
-@@ -906,7 +906,7 @@ static int ov7251_s_ctrl(struct v4l2_ctrl *ctrl)
- 		break;
- 	}
+diff --git a/Documentation/devicetree/bindings/media/i2c/ovti,ov7251.yaml b/Documentation/devicetree/bindings/media/i2c/ovti,ov7251.yaml
+index 922996da59b2..8aee4c9799ae 100644
+--- a/Documentation/devicetree/bindings/media/i2c/ovti,ov7251.yaml
++++ b/Documentation/devicetree/bindings/media/i2c/ovti,ov7251.yaml
+@@ -60,6 +60,8 @@ properties:
+           clock-lanes:
+             maximum: 1
  
--	pm_runtime_put(ov7251->dev);
-+	pm_runtime_put_autosuspend(ov7251->dev);
++          clock-noncontinuous: true
++
+           data-lanes:
+             maxItems: 1
  
- 	return ret;
- }
-@@ -1154,14 +1154,14 @@ static int ov7251_s_stream(struct v4l2_subdev *subdev, int enable)
- 	} else {
- 		ret = ov7251_write_reg(ov7251, OV7251_SC_MODE_SELECT,
- 				       OV7251_SC_MODE_SELECT_SW_STANDBY);
--		pm_runtime_put(ov7251->dev);
-+		pm_runtime_put_autosuspend(ov7251->dev);
- 	}
- 
- 	v4l2_subdev_unlock_state(state);
- 	return ret;
- 
- err_power_down:
--	pm_runtime_put(ov7251->dev);
-+	pm_runtime_put_autosuspend(ov7251->dev);
- 	v4l2_subdev_unlock_state(state);
- 	return ret;
- }
 
 -- 
 2.56.1
