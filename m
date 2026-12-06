@@ -1,103 +1,68 @@
-From: Dickson Wu <dickson.wu@certik.com>
-Date: Sun, 06 Dec 2026 16:16:46 +0000
-Subject: [PATCH 6.12.y] power: supply: Use
- power_supply_external_power_changed() in __power_supply_changed_work()
+From: Han Gao <gaohan@iscas.ac.cn>
+Date: Mon, 07 Dec 2026 00:34:47 +0800
+Subject: [PATCH fixes] riscv: dts: thead: meles: run the eMMC at HS400
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261206-psy-guard-612b-v1-1-81b8efd7bc14@certik.com>
-X-B4-Tracking: v=1; b=H4sIAG2KFWsC/1WNTQ6CMBBGr0Jm7SCtSUWvQly00xFqTCEdMBLC3
- W115fK9fD8bCKfAAtdqg8SvIGGMGdShAhps7BmDzwy60UbpxuAkK/aLTR4zO9SOqG1PZ2suBLk
- 0Jb6H93ewA1MrXa9w+3lZ3INpLmsl6awwumQjDUUJRz+P4xOLP/6/wL5/AJsH7k+pAAAA
-X-Change-ID: 20261206-psy-guard-612b-2bcc8837a69c
-To: stable@vger.kernel.org
-Cc: hdegoede@redhat.com, sebastian.reichel@collabora.com, sre@kernel.org, 
- linux-pm@vger.kernel.org, linux-kernel@vger.kernel.org
+Message-Id: <20261207-meles-emmc-fix-v1-1-1d532de0fc82@iscas.ac.cn>
+X-B4-Tracking: v=1; b=H4sIAAAAAAAC/yWM0QrCMBAEf6Xccw+SUKz4K6UPMW70xETJqRRK/
+ t3Uvu0M7KykKAKlU7dSwVdUnrmB7TsKN5+vYLk0JmfcwTozcsIDykgpcJSF/XG03tgBJkZqp1d
+ B0//gRPuad62f8x3hvcWo1h8Bn03YeQAAAA==
+X-Change-ID: 20261207-meles-emmc-fix-a871a014e0ff
+To: Drew Fustini <fustini@kernel.org>, Guo Ren <guoren@kernel.org>, 
+ Fu Wei <wefu@redhat.com>, Rob Herring <robh@kernel.org>, 
+ Krzysztof Kozlowski <krzk+dt@kernel.org>, 
+ Conor Dooley <conor+dt@kernel.org>, Paul Walmsley <pjw@kernel.org>, 
+ Palmer Dabbelt <palmer@dabbelt.com>, Albert Ou <aou@eecs.berkeley.edu>, 
+ Alexandre Ghiti <alex@ghiti.fr>, Han Gao <gaohan@iscas.ac.cn>
+Cc: Han Gao <rabenda.cn@gmail.com>, linux-riscv@lists.infradead.org, 
+ devicetree@vger.kernel.org
 X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1796573805; l=3224;
- i=dickson.wu@certik.com; s=dickson-b4; h=from:subject:message-id;
- bh=BWoJdpFBm3Jn217IONsIx8mUkSmWIBKbWslmOli6CZk=;
- b=TtVHOnQA3u1j6Ao2mTVuRvkrrq24L9UCZg9QwRP3GA2Mv0dnY+kgEfCqO1HHF3uZZxo8itfRm
- kvTIqyAluRNAxIMWNERN60E1GMLWGug+xAxt7y/MbNeGpqzmsQna1P3
-X-Developer-Key: i=dickson.wu@certik.com; a=ed25519;
- pk=fxH7FS4FdojeJSGLJzgKdfO51Rvr4EW30yinj2mc1vg=
-X-Endpoint-Received: by B4 Relay for dickson.wu@certik.com/dickson-b4 with auth_id=1647
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1796574888; l=1147;
+ i=gaohan@iscas.ac.cn; s=20261021; h=from:subject:message-id;
+ bh=zHTPVE/DIvSTDUGVjJ+q+oTzgxgJakf2b/t/nS2EuDU=;
+ b=BmQspJ3ILzkFOD6IdkFSDrkwVlZ5bqMNam1Kjq1mfQmRk7wjWaivs/Me32E8+WPzEs2nvBh+p
+ rss9W9hYqZ4AyxAc3UXlWBxZ4Aor5m1UBTlGSMns7Bs3X7VobA14hLs
+X-Developer-Key: i=gaohan@iscas.ac.cn; a=ed25519;
+ pk=J8WHEK3filS86QaCaIHDGafqhxKyQ4K7+vFgRirTIiY=
+X-Endpoint-Received: by B4 Relay for gaohan@iscas.ac.cn/20261021 with auth_id=1262
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-From: Hans de Goede <hdegoede@redhat.com>
+The eMMC node limits the clock to 52 MHz. The module runs HS200 at
+49.5 MHz. Reads reach 43.3 MB/s.
 
-commit 04d9741493e7a1d17d2109f4c9ea21f3314666b4 upstream.
+Run the module at HS400 with a 198 MHz clock. On a 16 GiB Meles with an
+A3A562 module, reads reach 163.7 MB/s. Two 256 MiB reads return the same
+data as before.
 
-The power-supply core is designed so that power-supply driver callbacks
-such as get_property() and external_power_changed() will not be called
-until the power-supply's parent driver's probe() function has completed.
-
-There is a race where power_supply_changed() can be called for a supplier
-of a power-supply which is being probed after the device_add() in
-__power_supply_register() but before the parent driver's probe() function
-has completed. Hitting this race breaks the power-supply core's design
-to not call power-supply driver callbacks before probe() completion.
-
-This problem is caused by __power_supply_changed_work() calling
-the external_power_changed() directly rather then going through
-the power_supply_external_power_changed() helper which correcly checks
-psy->use_cnt .
-
-Switch to using power_supply_external_power_changed() to fix this race.
-
-Signed-off-by: Hans de Goede <hdegoede@redhat.com>
-Link: https://lore.kernel.org/r/20241215172133.178460-2-hdegoede@redhat.com
-Signed-off-by: Sebastian Reichel <sebastian.reichel@collabora.com>
-Signed-off-by: Dickson Wu <dickson.wu@certik.com>
+Fixes: 8360e1bcc246 ("riscv: dts: thead: add Milk-V Meles")
+Signed-off-by: Han Gao <gaohan@iscas.ac.cn>
 ---
-This is a prerequisite for the CVE-2026-99444 fix 5c1c602463d5
-("power: supply: sbs-battery: disable polling before supply teardown"),
-whose 6.6.y backport needs it. 6.12.y already has the SBS poll-work
-fix (3146e3774517), but its core still calls external_power_changed()
-directly from __power_supply_changed_work(), so a supplier event can
-reach a supply that is still probing (use_cnt still 0) and queue SBS
-polling. 6.18.y and 7.3.y have this commit; 6.12.y does not. Clean
-cherry-pick.
+ arch/riscv/boot/dts/thead/th1520-milkv-meles.dts | 5 ++---
+ 1 file changed, 2 insertions(+), 3 deletions(-)
 
-Tested on v6.12.120 (no power_supply changes in v6.12.121):
-- x86_64 W=1 build of drivers/power/supply/power_supply_core.o, base
-  vs patched, no new warnings
-- booted base and patched kernels under QEMU/KVM: an sbs-battery on an
-  i2c-stub bound, reported status and unbound cleanly, and the
-  power_supply kselftest on test_power gave 17 passes, 16 optional
-  property skips and no failures on both. The probe-time race itself
-  was not reproduced.
-
-The backport and the test runs were prepared with AI coding tools
-(OpenAI Codex agents, with review by Claude). I went over the result
-before signing off.
----
- drivers/power/supply/power_supply_core.c | 6 ++----
- 1 file changed, 2 insertions(+), 4 deletions(-)
-
-diff --git a/drivers/power/supply/power_supply_core.c b/drivers/power/supply/power_supply_core.c
-index 9610ea1c341d..0e113f40ff96 100644
---- a/drivers/power/supply/power_supply_core.c
-+++ b/drivers/power/supply/power_supply_core.c
-@@ -70,10 +70,8 @@ static int __power_supply_changed_work(struct power_supply *pst, void *data)
- {
- 	struct power_supply *psy = data;
+diff --git a/arch/riscv/boot/dts/thead/th1520-milkv-meles.dts b/arch/riscv/boot/dts/thead/th1520-milkv-meles.dts
+index 1c9de6b37a3e..f23a22c5d08c 100644
+--- a/arch/riscv/boot/dts/thead/th1520-milkv-meles.dts
++++ b/arch/riscv/boot/dts/thead/th1520-milkv-meles.dts
+@@ -100,9 +100,8 @@ &dpu {
  
--	if (__power_supply_is_supplied_by(psy, pst)) {
--		if (pst->desc->external_power_changed)
--			pst->desc->external_power_changed(pst);
--	}
-+	if (__power_supply_is_supplied_by(psy, pst))
-+		power_supply_external_power_changed(pst);
- 
- 	return 0;
- }
+ &emmc {
+ 	bus-width = <8>;
+-	max-frequency = <52000000>;
+-	cap-mmc-highspeed;
+-	mmc-ddr-1_8v;
++	max-frequency = <198000000>;
++	mmc-hs400-1_8v;
+ 	non-removable;
+ 	no-sdio;
+ 	no-sd;
 
 ---
-base-commit: 9d1a0a88d90ae4f45ec1a123b0a20ffd35ae54e4
-change-id: 20261206-psy-guard-612b-2bcc8837a69c
+base-commit: fe6ff8d5d675c01793b9f051d16055dd4aa75244
+change-id: 20261207-meles-emmc-fix-a871a014e0ff
 
 Best regards,
 --  
-Dickson Wu <dickson.wu@certik.com>
+Han Gao <gaohan@iscas.ac.cn>
 
