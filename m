@@ -1,16 +1,12 @@
 From: Austin Schlegel <schlegelas@outlook.com>
-Subject: [PATCH v4 0/3] serial: tegra: fix DMA descriptor use-after-free
- and stale completions
-Date: Mon, 07 Dec 2026 12:25:40 -0500
-Message-Id: <20261207-serial-tegra-dma-uaf-v4-0-4fdb99d96117@outlook.com>
+Date: Mon, 07 Dec 2026 12:25:41 -0500
+Subject: [PATCH v4 1/3] serial: tegra: fix RX DMA descriptor use-after-free
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-X-B4-Tracking: v=1; b=H4sIAAAAAAAC/4XNwQ7CIAyA4VdZOFsDZYHMk+9hPMAAR9yGgY1ol
- r27bCdjYjz+Tft1IclGbxM5VQuJNvvkw1iiPlSk7dR4s+BNaYIUBaOshm1f9TDZW1RgBgWzcsA
- bawRKypQWpJw+onX+ubOXa+nOpynE1/4l4zb9A2YECprVqDnTQlp+DvPUh3A/tmEgG5n5B4P4g
- +GFYdg4YYR0Qn4x67q+ASeEkGwBAQAA
-X-Change-ID: 20261014-serial-tegra-dma-uaf-39ed62701ab6
+Message-Id: <20261207-serial-tegra-dma-uaf-v4-1-4fdb99d96117@outlook.com>
+References: <20261207-serial-tegra-dma-uaf-v4-0-4fdb99d96117@outlook.com>
+In-Reply-To: <20261207-serial-tegra-dma-uaf-v4-0-4fdb99d96117@outlook.com>
 To: Laxman Dewangan <ldewangan@nvidia.com>, 
  Greg Kroah-Hartman <gregkh@linuxfoundation.org>, 
  Jiri Slaby <jirislaby@kernel.org>, 
@@ -22,95 +18,115 @@ Cc: linux-kernel@vger.kernel.org, linux-serial@vger.kernel.org,
  Austin Schlegel <schlegelas@outlook.com>, stable@vger.kernel.org, 
  Karl Mehltretter <kmehltretter@gmail.com>
 X-Mailer: b4 0.14.3
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1796664409; l=3739;
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1796664409; l=4083;
  i=schlegelas@outlook.com; s=20261001; h=from:subject:message-id;
- bh=/eOE7JBgr1NAjEzJVsKxXG9HAXEVhRH38iDLpbXCyXE=;
- b=MLUyin49SCY7UNEbTlTs0ncYYiicNCXJInayId7oJ/QlVujhyf51RFuPOnYryC44RtjVR5smo
- SY7J3tI2k4ABxSQEbMm+cY1ZuFpjYApQQqTclgIZeqOUHXMmBLrYVKR
+ bh=uhqZxiyHhoasV0kmpW00rQikaNCgy2jfxKN4LB/7/xI=;
+ b=/1bNOKwPmaomXJnG2wheUm6Q8eb2S2/Qr5sXu5o0pD/7yPi59NBuhm28mKOM7w7cjL8ou7FU3
+ f7X4OOHrWLkAzLhjW0oJ9GKVAj/IKDyRg5HSbSzcptjTs1nGdc3hhP+
 X-Developer-Key: i=schlegelas@outlook.com; a=ed25519;
  pk=ddgmH7VQaSWderjJFy4hDyq+P7hdHupPxQvwnGRBzCs=
 X-Endpoint-Received: by B4 Relay for schlegelas@outlook.com/20261001 with auth_id=1098
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-Patches 1 and 2 fix the same bug pattern in
-drivers/tty/serial/serial-tegra.c: async_tx_ack() is called on a DMA
-descriptor after dmaengine_terminate_all() has terminated it. With the
-GPC DMA driver (tegra186-gpc-dma.c, used on Tegra186 and later),
-terminating a channel frees the active descriptor synchronously via
-vchan_dma_desc_free_list(), so the ack touches freed memory. dmaengine
-clients are not allowed to touch a descriptor once it has been
-terminated.
+tegra_uart_terminate_rx_dma() calls dmaengine_terminate_all() and then
+tegra_uart_rx_buffer_push(), which calls async_tx_ack(tup->rx_dma_desc)
+on the just-terminated descriptor. With the GPC DMA driver,
+dmaengine_terminate_all() frees the active descriptor immediately, so
+the subsequent async_tx_ack() touches freed memory. dmaengine clients
+are not allowed to touch a descriptor once it has been terminated.
 
-Patch 1 (RX) was found via a KFENCE use-after-free report on a Jetson
-AGX Orin (Tegra234) under UART loopback traffic. It keeps the
-descriptor-leak fix from commit b31245b94207 ("serial: tegra: ack the
-rx dma desc after transfer terminated") intact: the ack still happens
-for every terminated RX transfer, just before the descriptor is freed
-instead of after.
+Move the ack into the two call sites that still own a live descriptor:
+tegra_uart_rx_dma_complete() (before the completion callback hands the
+descriptor back) and tegra_uart_terminate_rx_dma() (before terminating),
+and drop it from tegra_uart_rx_buffer_push() itself, since that function
+no longer has a descriptor it's safe to ack.
 
-Patch 2 (TX) fixes the same ordering bug in tegra_uart_stop_tx().
-It also fixes tegra_uart_flush_buffer(), which terminated the TX
-channel without clearing tx_in_progress, so a later
-tegra_uart_stop_tx() acked the freed descriptor.
+The ack was originally added in commit b31245b94207 ("serial: tegra:
+ack the rx dma desc after transfer terminated") to avoid a descriptor
+leak with the Tegra20 APB DMA driver. Keep that fix intact: the ack
+still happens for every terminated RX transfer, just before the
+descriptor is freed instead of after.
 
-Patch 3 is new in v3. It makes the TX and RX DMA completion callbacks
-return early when the transfer they were raised for has already been
-stopped, flushed or terminated, instead of accounting for it a second
-time.
+KFENCE reports the use-after-free on a Jetson AGX Orin (Tegra234) under
+UART loopback traffic:
 
-The bugs fixed by patches 2 and 3 were found in review (Sashiko, on v2).
-In a 10-minute loopback test with KFENCE sampling every 1 ms, which
-also stops and flushes TX during DMA, the unfixed kernel produced 1635
-use-after-free KFENCE errors, all from RX. With this patch series
-applied there were none.
+BUG: KFENCE: use-after-free read in tegra_uart_rx_buffer_push+0x38/0x168
+ tegra_uart_rx_buffer_push+0x38/0x168
+ tegra_uart_terminate_rx_dma+0x88/0xf8
+ tegra_uart_isr+0x380/0x470
 
-Testing was done on Tegra234 (Jetson AGX Orin) with GPC DMA. Karl
-Mehltretter tested v3 on Tegra210 (Jetson Nano) with APB DMA [1]. His
-unpatched run reproduced the stale tx_in_progress after TCOFLUSH that
-patch 2 fixes: later writes never started TX. With the series applied,
-TX resumed after the flush.
+allocated by task 0 on cpu 0 (~9 ms earlier):
+ tegra_dma_prep_slave_sg+0x134/0x3c0
+ tegra_uart_start_rx_dma.isra.0+0xc4/0x138
+ tegra_uart_isr+0x340/0x470
 
-[1] https://lore.kernel.org/all/20261027065239.95915-1-kmehltretter@gmail.com/
+freed by task 0 on cpu 0:
+ tegra_dma_desc_free+0x1c/0x30
+ vchan_dma_desc_free_list+0x10c/0x160
+ tegra_dma_terminate_all+0x21c/0x290
+ tegra_uart_terminate_rx_dma+0x7c/0xf8
 
+Soak tested on Tegra234 (Jetson AGX Orin) for 24+ hours with
+kfence.sample_interval=1 and continuous UART loopback traffic: zero
+KFENCE reports, tx/rx byte counts in /proc/tty/driver/tegra_hsuart
+remained equal throughout with no framing or break errors.
+
+Fixes: b31245b94207 ("serial: tegra: ack the rx dma desc after transfer terminated")
+Cc: stable@vger.kernel.org
+Assisted-by: LLM
+Tested-by: Karl Mehltretter <kmehltretter@gmail.com>
 Signed-off-by: Austin Schlegel <schlegelas@outlook.com>
 ---
-Changes in v4:
-- Added Tested-by from Karl Mehltretter (Tegra210, APB DMA).
-- Cover letter: noted the Tegra210 testing and hardware reproduction.
-- No code changes.
-- Link to v3: https://lore.kernel.org/r/20261022-serial-tegra-dma-uaf-v3-0-129f6d67f673@outlook.com
+v4:
+ - No code changes.
+ - Added Tested-by from Karl Mehltretter (Tegra210, APB DMA).
 
-Changes in v3:
-- Patch 2: also fix tegra_uart_flush_buffer(), which left
-  tx_in_progress set after terminating TX DMA (Sashiko review).
-- New patch 3: ignore TX/RX DMA completion callbacks for transfers that
-  were already stopped or terminated (Sashiko review).
-- Patch 1: no code changes.
-- Link to v2: https://lore.kernel.org/r/20261014-serial-tegra-dma-uaf-v2-0-b142b31b67e3@outlook.com
+v3:
+ - No code changes.
+ - Re-tested the series: in the same 10-minute UART loopback test with
+   KFENCE sampling every 1 ms, the unfixed kernel gave 1635 KFENCE
+   use-after-free error reports, and none with the series applied.
 
-Changes in v2:
-- Commit message updates only; no code changes.
-- Patch 1: removed an inaccurate statement that the freed descriptor
-  is accessed in tegra_uart_rx_dma_complete(); updated the soak test
-  duration to 24+ hours.
-- Patch 2: removed an inaccurate flush example; added Fixes: tag.
-- Switched to my personal email address (v1 was sent from
-  austin.schlegel@arthrex.com).
-- Link to v1: https://lore.kernel.org/r/20261001-tty-linus-v1-0-ecb8576c802d@arthrex.com
+v2:
+ - Reworded commit: Removed inaccurate statement claiming the freed-descriptor
+   is accessed in tegra_uart_rx_dma_complete().
+ - Reworded commit: Soak test ran for 24+ hours, so updated from 13 to 24.
+ - Switched to personal email (v1 sent from austin.schlegel@arthrex.com)
 
+v1: https://lore.kernel.org/all/20261001-tty-linus-v1-1-ecb8576c802d@arthrex.com/
 ---
-Austin Schlegel (3):
-      serial: tegra: fix RX DMA descriptor use-after-free
-      serial: tegra: fix TX DMA descriptor use-after-free
-      serial: tegra: ignore stale DMA completion callbacks
+ drivers/tty/serial/serial-tegra.c | 3 ++-
+ 1 file changed, 2 insertions(+), 1 deletion(-)
 
- drivers/tty/serial/serial-tegra.c | 56 +++++++++++++++++++++++++++++++++++----
- 1 file changed, 51 insertions(+), 5 deletions(-)
----
-base-commit: 457bbff1bba6fced8c9cf8dc0de780c74ea6ea99
-change-id: 20261014-serial-tegra-dma-uaf-39ed62701ab6
+diff --git a/drivers/tty/serial/serial-tegra.c b/drivers/tty/serial/serial-tegra.c
+index b0fc4ae3686f..a23a92cebe0d 100644
+--- a/drivers/tty/serial/serial-tegra.c
++++ b/drivers/tty/serial/serial-tegra.c
+@@ -730,7 +730,6 @@ static void tegra_uart_rx_buffer_push(struct tegra_uart_port *tup,
+ 	struct tty_port *port = &tup->uport.state->port;
+ 	unsigned int count;
+ 
+-	async_tx_ack(tup->rx_dma_desc);
+ 	count = tup->rx_bytes_requested - residue;
+ 
+ 	/* If we are here, DMA is stopped */
+@@ -761,6 +760,7 @@ static void tegra_uart_rx_dma_complete(void *args)
+ 		set_rts(tup, false);
+ 
+ 	tup->rx_dma_active = false;
++	async_tx_ack(tup->rx_dma_desc);
+ 	tegra_uart_rx_buffer_push(tup, 0);
+ 	tegra_uart_start_rx_dma(tup);
+ 
+@@ -783,6 +783,7 @@ static void tegra_uart_terminate_rx_dma(struct tegra_uart_port *tup)
+ 
+ 	dmaengine_pause(tup->rx_dma_chan);
+ 	dmaengine_tx_status(tup->rx_dma_chan, tup->rx_cookie, &state);
++	async_tx_ack(tup->rx_dma_desc);
+ 	dmaengine_terminate_all(tup->rx_dma_chan);
+ 
+ 	tegra_uart_rx_buffer_push(tup, state.residue);
 
-Best regards,
 -- 
-Austin Schlegel <schlegelas@outlook.com>
+2.53.0
 
