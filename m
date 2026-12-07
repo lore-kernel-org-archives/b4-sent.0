@@ -1,132 +1,62 @@
-From: Maoyi Xie <maoyixie.tju@gmail.com>
-Date: Mon, 07 Dec 2026 17:27:18 +0800
-Subject: [PATCH v6 3/3] ALSA: oxfw: bound the stream format entries to the
- response length
+From: Xianwei Zhao <xianwei.zhao@amlogic.com>
+Subject: [PATCH RESEND v4 0/2] ir: support IR for Amlogic A9 SoC
+Date: Mon, 07 Dec 2026 09:50:21 +0000
+Message-Id: <20261207-a9-ir-v4-0-59697b0e7109@amlogic.com>
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261207-firewire-avc-bounds-v6-3-7a37a140790e@gmail.com>
-References: <20261207-firewire-avc-bounds-v6-0-7a37a140790e@gmail.com>
-In-Reply-To: <20261207-firewire-avc-bounds-v6-0-7a37a140790e@gmail.com>
-To: Takashi Sakamoto <o-takashi@sakamocchi.jp>, 
- Clemens Ladisch <clemens@ladisch.de>
-Cc: Takashi Iwai <tiwai@suse.com>, linux-sound@vger.kernel.org, 
- Maoyi Xie <maoyixie.tju@gmail.com>, Jaroslav Kysela <perex@perex.cz>
-X-Mailer: b4 0.15.2
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1796635636; l=3955;
- i=maoyixie.tju@gmail.com; s=20261205; h=from:subject:message-id;
- bh=GI1CmraAWvG6HOqyOQu4rbTWX2FfysVud+oLFid/mcU=;
- b=rwtRT4mqXjOMMWXtcW2jyGawQIPB+de63jah5pjj0mERhAsBsQxFuEtxvz8S3NdrHWuoBGg2m
- QXpkKmJAkJWCcK5z9F2hjsqfXwDLwG74BXV2hQq0bIxyhs7VfdJ7gIp
-X-Developer-Key: i=maoyixie.tju@gmail.com; a=ed25519;
- pk=ydzJ0f1uQvj5L6EhJ06HNQgqdJc9AbK3VpVFt+TW8R8=
-X-Endpoint-Received: by B4 Relay for maoyixie.tju@gmail.com/20261205 with auth_id=1755
+To: Mauro Carvalho Chehab <mchehab@kernel.org>, 
+ Rob Herring <robh@kernel.org>, Krzysztof Kozlowski <krzk+dt@kernel.org>, 
+ Conor Dooley <conor+dt@kernel.org>, 
+ Neil Armstrong <neil.armstrong@linaro.org>, 
+ Kevin Hilman <khilman@baylibre.com>, Jerome Brunet <jbrunet@baylibre.com>, 
+ Martin Blumenstingl <martin.blumenstingl@googlemail.com>
+Cc: linux-media@vger.kernel.org, devicetree@vger.kernel.org, 
+ linux-arm-kernel@lists.infradead.org, linux-amlogic@lists.infradead.org, 
+ linux-kernel@vger.kernel.org, Xianwei Zhao <xianwei.zhao@amlogic.com>, 
+ Krzysztof Kozlowski <krzysztof.kozlowski@oss.qualcomm.com>
+X-Mailer: b4 0.14.3
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1796637027; l=1248;
+ i=xianwei.zhao@amlogic.com; s=20251216; h=from:subject:message-id;
+ bh=lP8dWaYvlkNxblzfl6GBLSnU86I9FtR51w4nRbCwyHs=;
+ b=JO1wcHwj0NlQbzalaEoyjQZd13fHjJNEiXDZcb9pATWbhBl9Rx5pqrUCmohqKyBaCfCnNJLSt
+ ogi7FXiKPiWB6pjt37XfAHwirujCOvIFyiIQgmynqwqJ7DWB1psEayn
+X-Developer-Key: i=xianwei.zhao@amlogic.com; a=ed25519;
+ pk=dWwxtWCxC6FHRurOmxEtr34SuBYU+WJowV/ZmRJ7H+k=
+X-Endpoint-Received: by B4 Relay for xianwei.zhao@amlogic.com/20251216 with auth_id=578
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-snd_oxfw_stream_parse_format() takes the number of two-byte entries of
-a stream format from format[4] and never sees the length of the
-response. A count of 254 or 255 can read past the 512-byte response
-buffer. An accepted format is copied into a buffer of the response
-length and parsed again later. A count that needs more than that length
-reads past the copy.
+Document the Amlogic A9 IR controller compatible string and
+add the IR controller node for the Amlogic A9 SoC.
 
-Add check_and_parse_format() for each response from the unit, at
-discovery and in snd_oxfw_stream_get_current_formation(). It takes the
-check for AM824 compound from snd_oxfw_stream_parse_format() and still
-returns -ENXIO for any other format. It returns -EIO when the entries
-do not fit into the response. Otherwise it calls
-snd_oxfw_stream_parse_format(). The cached formats passed both checks.
-
-Found with a CodeQL-based static analysis tool. Reproduced in a
-userspace harness under AddressSanitizer. Not tested on hardware.
-
-Fixes: 5cd1d3f47a63 ("ALSA: oxfw: Change the way to make PCM rules/constraints")
-Fixes: 3c96101f1900 ("ALSA: oxfw: Add proc interface for debugging purpose")
-Suggested-by: Takashi Sakamoto <o-takashi@sakamocchi.jp>
-Cc: stable@vger.kernel.org
-Signed-off-by: Maoyi Xie <maoyixie.tju@gmail.com>
+Signed-off-by: Xianwei Zhao <xianwei.zhao@amlogic.com>
 ---
-I used an LLM to help write the harness and this patch.
+Changes in v4:
+- Add Neil Armstrong's Reviewed-by tag.
+- Link to v3: https://lore.kernel.org/r/20260903-a9-ir-v3-0-cd471c667c15@amlogic.com
 
-v6: Check for AM824 compound in check_and_parse_format() only. The
-length check stays there, because the cached formats have no length.
+Changes in v3:
+- Align the node of group-remote-input-ao-pins.
+- Link to v2: https://lore.kernel.org/r/20260709-a9-ir-v2-0-42c21d7a6ffc@amlogic.com
+
+Changes in v2:
+- Rename the IR input pinctrl group and its phandle from remote_pins to remote_input_ao_pins.
+- Link to v1: https://lore.kernel.org/r/20260706-a9-ir-v1-0-4f082ca8aaf1@amlogic.com
+
 ---
- sound/firewire/oxfw/oxfw-stream.c | 33 ++++++++++++++++++++++-----------
- 1 file changed, 22 insertions(+), 11 deletions(-)
+Xianwei Zhao (2):
+      dt-bindings: media: meson6-ir: Add Amlogic A9 IR compatible
+      arm64: dts: amlogic: a9: Add IR controller support
 
-diff --git a/sound/firewire/oxfw/oxfw-stream.c b/sound/firewire/oxfw/oxfw-stream.c
-index 5e36d7153a7b..29ce18d6cf5d 100644
---- a/sound/firewire/oxfw/oxfw-stream.c
-+++ b/sound/firewire/oxfw/oxfw-stream.c
-@@ -484,6 +484,25 @@ void snd_oxfw_stream_update_duplex(struct snd_oxfw *oxfw)
- 	}
- }
- 
-+/* Check the format in a response from the unit before it is parsed. */
-+static int check_and_parse_format(const u8 *format, unsigned int len,
-+				  struct snd_oxfw_stream_formation *formation)
-+{
-+	/*
-+	 * this module can support a hierarchy combination that:
-+	 *  Root:	Audio and Music (0x90)
-+	 *  Level 1:	AM824 Compound  (0x40)
-+	 */
-+	if (format[0] != 0x90 || format[1] != 0x40)
-+		return -ENXIO;
-+
-+	/* The entries should be within the response. */
-+	if (len < 5 || len < 5 + format[4] * 2)
-+		return -EIO;
-+
-+	return snd_oxfw_stream_parse_format(format, formation);
-+}
-+
- int snd_oxfw_stream_get_current_formation(struct snd_oxfw *oxfw,
- 				enum avc_general_plug_dir dir,
- 				struct snd_oxfw_stream_formation *formation)
-@@ -504,7 +523,7 @@ int snd_oxfw_stream_get_current_formation(struct snd_oxfw *oxfw,
- 			if (len < 3)
- 				err = -EIO;
- 			else
--				err = snd_oxfw_stream_parse_format(format, formation);
-+				err = check_and_parse_format(format, len, formation);
- 		}
- 
- 		kfree(format);
-@@ -555,14 +574,6 @@ int snd_oxfw_stream_parse_format(const u8 *format,
- 
- 	memset(formation, 0, sizeof(struct snd_oxfw_stream_formation));
- 
--	/*
--	 * this module can support a hierarchy combination that:
--	 *  Root:	Audio and Music (0x90)
--	 *  Level 1:	AM824 Compound  (0x40)
--	 */
--	if ((format[0] != 0x90) || (format[1] != 0x40))
--		return -ENXIO;
--
- 	/* check the sampling rate */
- 	for (i = 0; i < ARRAY_SIZE(avc_stream_rate_table); i++) {
- 		if (format[2] == avc_stream_rate_table[i])
-@@ -664,7 +675,7 @@ assume_stream_formats(struct snd_oxfw *oxfw, enum avc_general_plug_dir dir,
- 
- 	/* parse and set stream format */
- 	eid = 0;
--	err = snd_oxfw_stream_parse_format(buf, &formation);
-+	err = check_and_parse_format(buf, *len, &formation);
- 	if (err < 0)
- 		goto end;
- 
-@@ -746,7 +757,7 @@ static int fill_stream_formats(struct snd_oxfw *oxfw,
- 		}
- 
- 		/* parse and set stream format */
--		err = snd_oxfw_stream_parse_format(buf, &dummy);
-+		err = check_and_parse_format(buf, len, &dummy);
- 		if (err < 0)
- 			break;
- 
+ .../devicetree/bindings/media/amlogic,meson6-ir.yaml       |  4 ++++
+ arch/arm64/boot/dts/amlogic/amlogic-a9-a311y3-by401.dts    |  6 ++++++
+ arch/arm64/boot/dts/amlogic/amlogic-a9.dtsi                | 14 ++++++++++++++
+ 3 files changed, 24 insertions(+)
+---
+base-commit: 807a34cf91c1d91f2beb3cacef9eaa98bd56d172
+change-id: 20260706-a9-ir-354fb297e716
 
+Best regards,
 -- 
-2.34.1
+Xianwei Zhao <xianwei.zhao@amlogic.com>
 
