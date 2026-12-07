@@ -1,15 +1,13 @@
 From: Robert Ijtsma <robertijtsma@gmail.com>
-Subject: [PATCH 0/3] media: qcom: iris: add Iris 1 (VPU 1.0) and
- SM8150/SC8180X support
-Date: Mon, 07 Dec 2026 19:58:46 +0100
-Message-Id: <20261207-qcom-iris-sc8180x-v1-0-cea59ec42c95@gmail.com>
+Date: Mon, 07 Dec 2026 19:58:47 +0100
+Subject: [PATCH 1/3] dt-bindings: media: qcom,sm8150-iris: document SM8150
+ and SC8180X Iris VPU
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-X-B4-Tracking: v=1; b=H4sIAAAAAAAC/yXMwQ5DQBCA4VeROZtkdokuryIOrFEjQbvTikS8u
- 20dv8P/H6AchBWq5IDAm6isS4RJE/BjuzwZpY8GS7Ywlh749uuMEkRRvTOOdsypLPqMS3J5C7F
- 7BR5k/z/r5rZ+u4n95zeC87wAF2nY3HUAAAA=
-X-Change-ID: 20261207-qcom-iris-sc8180x-4096d3e9084a
+Message-Id: <20261207-qcom-iris-sc8180x-v1-1-cea59ec42c95@gmail.com>
+References: <20261207-qcom-iris-sc8180x-v1-0-cea59ec42c95@gmail.com>
+In-Reply-To: <20261207-qcom-iris-sc8180x-v1-0-cea59ec42c95@gmail.com>
 To: Bryan O'Donoghue <bod@kernel.org>, 
  Vikash Garodia <vikash.garodia@oss.qualcomm.com>, 
  Dikshita Agarwal <dikshita.agarwal@oss.qualcomm.com>, 
@@ -23,68 +21,216 @@ Cc: Dmitry Baryshkov <lumag@kernel.org>, linux-media@vger.kernel.org,
  linux-arm-msm@vger.kernel.org, devicetree@vger.kernel.org, 
  linux-kernel@vger.kernel.org, Robert Ijtsma <robertijtsma@gmail.com>
 X-Mailer: b4 0.15.2
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1796669928; l=2846;
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1796669928; l=6131;
  i=robertijtsma@gmail.com; s=20261122; h=from:subject:message-id;
- bh=0rrVCZ8TZgf1LzzGyyOxt0ZerU08nWUXYsJPT0/8lXI=;
- b=1UdbM1uXBwmmwhAZ0O1YmIc0oVA4c+UBAZw2L1RsK/HUIoG7lHKgHlDT9sIN8HVgljWhYtZbq
- wfazAqFSJctBmr9Qnni09gY5KJn0oSMLvYH7TsqlGejR8Gpblr+Uw9q
+ bh=TEh1JAY8DeQl4V1UvaLYu/8MS2rPg47b4yiv9PIvRVs=;
+ b=O8apsYx4t8zt0ua/6B6nOw/4/oK+zqdJGcw5YJ3o7QeRjJXYBWjfBLxsZaa178NVkjgS+vaOc
+ qnQG/b10n/zAavLxSQVK+mi20sqhFEkNssmvfmNhPtgQdvehWOeFyS8
 X-Developer-Key: i=robertijtsma@gmail.com; a=ed25519;
  pk=qiDyKVqFicxFIR5sB5m+p9SWPKL2/+mMoiQnUx0C9P0=
 X-Endpoint-Received: by B4 Relay for robertijtsma@gmail.com/20261122 with auth_id=1604
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-This series adds mainline qcom-iris support for Qualcomm Iris 1 (VPU 1.0,
-HW_VERSION 0x5010002f) found on SM8150 and SC8180X SoCs, along with its
-Devicetree binding schema and the SC8180X SoC video-codec node:
+Document the Qualcomm Iris 1 (VPU 1.0) video encode and decode
+accelerator found on the SM8150 and SC8180X SoCs.
 
-1. dt-bindings: media: qcom,sm8150-iris: document SM8150 and SC8180X Iris VPU
-   Documents "qcom,sm8150-iris" and "qcom,sc8180x-iris" (with fallback to
-   "qcom,sm8150-iris"), covering the ARM9 controller AXI/AHB clocks
-   (GCC_VIDEO_AXIC_CLK, VIDEO_CC_IRIS_AHB_CLK, VIDEO_CC_MVSC_CORE_CLK),
-   MVS0 video codec slice (GCC_VIDEO_AXI0_CLK, VIDEO_CC_MVS0_CORE_CLK),
-   three BCR resets, VENUS/VCODEC0 GDSCs, and MX/MMCX OPP domains.
-
-2. media: qcom: iris: add Iris 1 (VPU 1.0) hardware and SM8150/SC8180X support
-   Extends struct vpu_ops with optional boot_firmware, raise_interrupt,
-   clear_interrupt, and prepare_pc callbacks so pre-VPU2 register layouts
-   do not affect VPU2/VPU3/VPU4 code paths, and adds iris_vpu1_ops +
-   sm8150_data (2 VPP pipes, H.264/HEVC/VP9 up to 8192x8192 / 138240 MBPF /
-   3888000 MBPS, HFI Gen1 with firmware-queried internal buffer sizes).
-
-3. arm64: dts: qcom: sc8180x: add Iris video codec node
-   Adds the disabled iris: video-codec@aa00000 node and 200..533 MHz OPP
-   table to sc8180x.dtsi so board device trees can supply their
-   board-specific PIL memory-region and signed firmware-name.
-
-Note for maintainers: Patch 3 touches arch/arm64/boot/dts/qcom/sc8180x.dtsi
-and can be picked up separately via the Qualcomm arm64 DT tree once the
-binding in Patch 1 is accepted.
+Compared to VPU 2.0 (SM8250), Iris 1 uses an ARM9 controller subsystem
+with dedicated controller AXI (GCC_VIDEO_AXIC_CLK) and Iris AHB
+(VIDEO_CC_IRIS_AHB_CLK) clocks alongside the MVS0 video codec slice
+(GCC_VIDEO_AXI0_CLK and VIDEO_CC_MVS0_CORE_CLK), and is not hardware
+cache-coherent.
 
 Signed-off-by: Robert Ijtsma <robertijtsma@gmail.com>
 ---
-Robert Ijtsma (3):
-      dt-bindings: media: qcom,sm8150-iris: document SM8150 and SC8180X Iris VPU
-      media: qcom: iris: add Iris 1 (VPU 1.0) hardware and SM8150/SC8180X support
-      arm64: dts: qcom: sc8180x: add Iris video codec node
+ .../bindings/media/qcom,sm8150-iris.yaml           | 179 +++++++++++++++++++++
+ 1 file changed, 179 insertions(+)
 
- .../bindings/media/qcom,sm8150-iris.yaml           | 179 +++++++++++
- arch/arm64/boot/dts/qcom/sc8180x.dtsi              |  86 ++++++
- drivers/media/platform/qcom/iris/Makefile          |   2 +
- drivers/media/platform/qcom/iris/iris_hfi_gen1.c   |  27 ++
- .../platform/qcom/iris/iris_platform_common.h      |   2 +
- .../media/platform/qcom/iris/iris_platform_vpu1.c  | 117 ++++++++
- drivers/media/platform/qcom/iris/iris_probe.c      |   4 +
- drivers/media/platform/qcom/iris/iris_vpu1.c       | 328 +++++++++++++++++++++
- drivers/media/platform/qcom/iris/iris_vpu_buffer.c |   5 +
- drivers/media/platform/qcom/iris/iris_vpu_buffer.h |   1 +
- drivers/media/platform/qcom/iris/iris_vpu_common.c |  21 ++
- drivers/media/platform/qcom/iris/iris_vpu_common.h |   5 +
- 12 files changed, 777 insertions(+)
----
-base-commit: 8fd1cd28e9f96e85d2381a046ba2519dbd46c606
-change-id: 20261207-qcom-iris-sc8180x-4096d3e9084a
+diff --git a/Documentation/devicetree/bindings/media/qcom,sm8150-iris.yaml b/Documentation/devicetree/bindings/media/qcom,sm8150-iris.yaml
+new file mode 100644
+index 000000000000..74461407971a
+--- /dev/null
++++ b/Documentation/devicetree/bindings/media/qcom,sm8150-iris.yaml
+@@ -0,0 +1,179 @@
++# SPDX-License-Identifier: (GPL-2.0-only OR BSD-2-Clause)
++%YAML 1.2
++---
++$id: http://devicetree.org/schemas/media/qcom,sm8150-iris.yaml#
++$schema: http://devicetree.org/meta-schemas/core.yaml#
++
++title: Qualcomm SM8150 and SC8180X Iris video encoder and decoder
++
++maintainers:
++  - Vikash Garodia <vikash.garodia@oss.qualcomm.com>
++  - Dikshita Agarwal <dikshita.agarwal@oss.qualcomm.com>
++
++description:
++  The Iris 1 (VPU 1.0) video processing unit on Qualcomm SM8150 and SC8180X
++  SoCs is a video encode and decode accelerator.
++
++properties:
++  compatible:
++    oneOf:
++      - items:
++          - enum:
++              - qcom,sc8180x-iris
++          - const: qcom,sm8150-iris
++      - const: qcom,sm8150-iris
++
++  clocks:
++    maxItems: 5
++
++  clock-names:
++    items:
++      - const: iface
++      - const: iface1
++      - const: bus
++      - const: core
++      - const: vcodec0_core
++
++  interconnects:
++    maxItems: 2
++
++  interconnect-names:
++    items:
++      - const: cpu-cfg
++      - const: video-mem
++
++  iommus:
++    maxItems: 2
++
++  operating-points-v2: true
++  opp-table:
++    type: object
++
++  power-domains:
++    maxItems: 4
++
++  power-domain-names:
++    items:
++      - const: venus
++      - const: vcodec0
++      - const: mx
++      - const: mmcx
++
++  resets:
++    maxItems: 3
++
++  reset-names:
++    items:
++      - const: bus0
++      - const: bus1
++      - const: core
++
++required:
++  - compatible
++  - interconnects
++  - interconnect-names
++  - iommus
++  - power-domain-names
++  - resets
++  - reset-names
++
++allOf:
++  - $ref: qcom,venus-common.yaml#
++
++unevaluatedProperties: false
++
++examples:
++  - |
++    #include <dt-bindings/clock/qcom,gcc-sc8180x.h>
++    #include <dt-bindings/clock/qcom,videocc-sm8150.h>
++    #include <dt-bindings/interconnect/qcom,icc.h>
++    #include <dt-bindings/interconnect/qcom,sc8180x.h>
++    #include <dt-bindings/interrupt-controller/arm-gic.h>
++    #include <dt-bindings/power/qcom,rpmhpd.h>
++
++    video-codec@aa00000 {
++        compatible = "qcom,sc8180x-iris", "qcom,sm8150-iris";
++        reg = <0x0aa00000 0x100000>;
++        interrupts = <GIC_SPI 174 IRQ_TYPE_LEVEL_HIGH>;
++
++        clocks = <&gcc GCC_VIDEO_AXI0_CLK>,
++                 <&gcc GCC_VIDEO_AXIC_CLK>,
++                 <&videocc VIDEO_CC_IRIS_AHB_CLK>,
++                 <&videocc VIDEO_CC_MVSC_CORE_CLK>,
++                 <&videocc VIDEO_CC_MVS0_CORE_CLK>;
++        clock-names = "iface",
++                      "iface1",
++                      "bus",
++                      "core",
++                      "vcodec0_core";
++
++        iommus = <&apps_smmu 0x2300 0x0>,
++                 <&apps_smmu 0x2340 0x0>;
++
++        interconnects = <&gem_noc MASTER_AMPSS_M0 QCOM_ICC_TAG_ACTIVE_ONLY
++                         &config_noc SLAVE_VENUS_CFG QCOM_ICC_TAG_ACTIVE_ONLY>,
++                        <&mmss_noc MASTER_VIDEO_P0 QCOM_ICC_TAG_ALWAYS
++                         &mc_virt SLAVE_EBI_CH0 QCOM_ICC_TAG_ALWAYS>;
++        interconnect-names = "cpu-cfg",
++                             "video-mem";
++
++        memory-region = <&video_mem>;
++
++        operating-points-v2 = <&iris_opp_table>;
++
++        power-domains = <&videocc VENUS_GDSC>,
++                        <&videocc VCODEC0_GDSC>,
++                        <&rpmhpd SC8180X_MX>,
++                        <&rpmhpd SC8180X_MMCX>;
++        power-domain-names = "venus",
++                             "vcodec0",
++                             "mx",
++                             "mmcx";
++
++        resets = <&gcc GCC_VIDEO_AXI0_CLK_BCR>,
++                 <&gcc GCC_VIDEO_AXIC_CLK_BCR>,
++                 <&videocc VIDEO_CC_MVSC_CORE_CLK_BCR>;
++        reset-names = "bus0",
++                      "bus1",
++                      "core";
++
++        iris_opp_table: opp-table {
++            compatible = "operating-points-v2";
++
++            opp-200000000 {
++                opp-hz = /bits/ 64 <200000000>;
++                required-opps = <&rpmhpd_opp_svs>,
++                                <&rpmhpd_opp_low_svs>;
++            };
++
++            opp-240000000 {
++                opp-hz = /bits/ 64 <240000000>;
++                required-opps = <&rpmhpd_opp_svs>,
++                                <&rpmhpd_opp_low_svs>;
++            };
++
++            opp-338000000 {
++                opp-hz = /bits/ 64 <338000000>;
++                required-opps = <&rpmhpd_opp_svs>,
++                                <&rpmhpd_opp_svs>;
++            };
++
++            opp-365000000 {
++                opp-hz = /bits/ 64 <365000000>;
++                required-opps = <&rpmhpd_opp_svs_l1>,
++                                <&rpmhpd_opp_svs_l1>;
++            };
++
++            opp-444000000 {
++                opp-hz = /bits/ 64 <444000000>;
++                required-opps = <&rpmhpd_opp_svs_l1>,
++                                <&rpmhpd_opp_nom>;
++            };
++
++            opp-533000000 {
++                opp-hz = /bits/ 64 <533000000>;
++                required-opps = <&rpmhpd_opp_nom>,
++                                <&rpmhpd_opp_turbo>;
++            };
++        };
++    };
 
-Best regards,
---  
-Robert Ijtsma <robertijtsma@gmail.com>
+-- 
+2.56.1
 
