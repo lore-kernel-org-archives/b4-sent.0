@@ -1,175 +1,116 @@
-From: Zhouyan Deng <dengzhouyan@mail.nwpu.edu.cn>
-Date: Tue, 08 Dec 2026 01:19:08 +0800
-Subject: [PATCH nf-next] netfilter: conntrack: bound ack and clamp
- td_maxwin in tcp_in_window()
+From: Austin Schlegel <schlegelas@outlook.com>
+Subject: [PATCH v4 0/3] serial: tegra: fix DMA descriptor use-after-free
+ and stale completions
+Date: Mon, 07 Dec 2026 12:25:40 -0500
+Message-Id: <20261207-serial-tegra-dma-uaf-v4-0-4fdb99d96117@outlook.com>
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261208-p7m1-conntrack-maxwin-v1-1-53487446f836@mail.nwpu.edu.cn>
-X-B4-Tracking: v=1; b=H4sIAAAAAAAA/yWMQQ6CMBBFr0Jm7SS0iUK9inFRhwFGw0Daqk0Id
- 7fC3738vLdC5CAc4VqtEPgjUWYtYE4V0Oh1YJSuMNjaXoytW1yaySDNqil4euHk81cU26aMHXX
- u7KC4S+Be8t69gfaonBPcjyO+H0+m9K/Ctv0AoXTbA4IAAAA=
-X-Change-ID: 20261208-p7m1-conntrack-maxwin-87777e9cd959
-To: Pablo Neira Ayuso <pablo@netfilter.org>, 
- Florian Westphal <fw@strlen.de>, Phil Sutter <phil@nwl.cc>
-Cc: netfilter-devel@vger.kernel.org, coreteam@netfilter.org, 
- Zhouyan Deng <dengzhouyan@mail.nwpu.edu.cn>
-X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1796663948; l=6250;
- i=dengzhouyan@mail.nwpu.edu.cn; s=20261207; h=from:subject:message-id;
- bh=iYSNeT/PQCQqzFUL4ieyVlzhxWCaUdESI7CYRRaPBxk=;
- b=v0nRvsG26nE/duI4w5HCugfQm2cv6jopIhoroMjAQJ9tQnEdgCJgJO0AsCL6wFY2elONI+pGN
- AtpCeFjghrGCaYjE2y7QYAPCKD7tgP0hyeobpkFcEteJXRyhZNbN8mu
-X-Developer-Key: i=dengzhouyan@mail.nwpu.edu.cn; a=ed25519;
- pk=Jb1ZgLoYJdfbzs1XYVLCanOEmIgFZ4TemM2G+4gudyg=
-X-Endpoint-Received: by B4 Relay for dengzhouyan@mail.nwpu.edu.cn/20261207 with auth_id=1780
+X-B4-Tracking: v=1; b=H4sIAAAAAAAC/4XNwQ7CIAyA4VdZOFsDZYHMk+9hPMAAR9yGgY1ol
+ r27bCdjYjz+Tft1IclGbxM5VQuJNvvkw1iiPlSk7dR4s+BNaYIUBaOshm1f9TDZW1RgBgWzcsA
+ bawRKypQWpJw+onX+ubOXa+nOpynE1/4l4zb9A2YECprVqDnTQlp+DvPUh3A/tmEgG5n5B4P4g
+ +GFYdg4YYR0Qn4x67q+ASeEkGwBAQAA
+X-Change-ID: 20261014-serial-tegra-dma-uaf-39ed62701ab6
+To: Laxman Dewangan <ldewangan@nvidia.com>, 
+ Greg Kroah-Hartman <gregkh@linuxfoundation.org>, 
+ Jiri Slaby <jirislaby@kernel.org>, 
+ Thierry Reding <thierry.reding@kernel.org>, 
+ Jonathan Hunter <jonathanh@nvidia.com>, Alan Cox <alan@linux.intel.com>, 
+ Stephen Warren <swarren@nvidia.com>
+Cc: linux-kernel@vger.kernel.org, linux-serial@vger.kernel.org, 
+ linux-tegra@vger.kernel.org, Austin Schlegel <austin.schlegel@arthrex.com>, 
+ Austin Schlegel <schlegelas@outlook.com>, stable@vger.kernel.org, 
+ Karl Mehltretter <kmehltretter@gmail.com>
+X-Mailer: b4 0.14.3
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1796664409; l=3739;
+ i=schlegelas@outlook.com; s=20261001; h=from:subject:message-id;
+ bh=/eOE7JBgr1NAjEzJVsKxXG9HAXEVhRH38iDLpbXCyXE=;
+ b=MLUyin49SCY7UNEbTlTs0ncYYiicNCXJInayId7oJ/QlVujhyf51RFuPOnYryC44RtjVR5smo
+ SY7J3tI2k4ABxSQEbMm+cY1ZuFpjYApQQqTclgIZeqOUHXMmBLrYVKR
+X-Developer-Key: i=schlegelas@outlook.com; a=ed25519;
+ pk=ddgmH7VQaSWderjJFy4hDyq+P7hdHupPxQvwnGRBzCs=
+X-Endpoint-Received: by B4 Relay for schlegelas@outlook.com/20261001 with auth_id=1098
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-In net/netfilter/nf_conntrack_proto_tcp.c, tcp_in_window() updates
-sender->td_maxwin from a packet's SACK option without bounding ack or
-capping the resulting window size. A single ACK with a valid SACK block
-and a very old ack_seq can push td_maxwin to >= 0x80000000 (2 GiB),
-wrapping the signed 32-bit after() window checks. Because td_maxwin
-never decreases, conntrack permanently freezes window tracking and marks
-subsequent valid packets as INVALID, breaking stateful firewalling and
-NAT.
+Patches 1 and 2 fix the same bug pattern in
+drivers/tty/serial/serial-tegra.c: async_tx_ack() is called on a DMA
+descriptor after dmaengine_terminate_all() has terminated it. With the
+GPC DMA driver (tegra186-gpc-dma.c, used on Tegra186 and later),
+terminating a channel frees the active descriptor synchronously via
+vchan_dma_desc_free_list(), so the ack touches freed memory. dmaengine
+clients are not allowed to touch a descriptor once it has been
+terminated.
 
-Specifically, tcp_in_window() validates only the highest SACK right edge
-(sack) against receiver->td_end and MAXACKWINDOW(sender), and then runs:
+Patch 1 (RX) was found via a KFENCE use-after-free report on a Jetson
+AGX Orin (Tegra234) under UART loopback traffic. It keeps the
+descriptor-leak fix from commit b31245b94207 ("serial: tegra: ack the
+rx dma desc after transfer terminated") intact: the ack still happens
+for every terminated RX transfer, just before the descriptor is freed
+instead of after.
 
-    swin = win + (sack - ack);
-    if (sender->td_maxwin < swin)
-        sender->td_maxwin = swin;
+Patch 2 (TX) fixes the same ordering bug in tegra_uart_stop_tx().
+It also fixes tegra_uart_flush_buffer(), which terminated the TX
+channel without clearing tx_in_progress, so a later
+tegra_uart_stop_tx() acked the freed descriptor.
 
-Because ack itself is not checked against the window bounds, an ACK on a
-SACK-permitted flow with a valid sack (e.g., receiver->td_end), win >= 1,
-and ack = sack - 0x7fffffff passes the checks and stores
-swin >= 0x80000000 into sender->td_maxwin (win == 0 with
-swin == 0x7fffffff also wraps the opposite direction).
+Patch 3 is new in v3. It makes the TX and RX DMA completion callbacks
+return early when the transfer they were raised for has already been
+stopped, flushed or terminated, instead of accounting for it a second
+time.
 
-Once td_maxwin >= 0x80000000, the signed 32-bit after() lower-bound
-checks wrap and fail in both directions:
-after(sack, receiver->td_end - MAXACKWINDOW(sender) - 1) in the same
-direction, and after(end, sender->td_end - receiver->td_maxwin - 1) in
-the opposite direction. Valid packets then hit NFCT_TCP_IGNORE without
-advancing td_end; once new data is acknowledged, normal ACKs exceed the
-frozen receiver->td_end and return NFCT_TCP_INVALID.
+The bugs fixed by patches 2 and 3 were found in review (Sashiko, on v2).
+In a 10-minute loopback test with KFENCE sampling every 1 ms, which
+also stops and flushes TX during DMA, the unfixed kernel produced 1635
+use-after-free KFENCE errors, all from RX. With this patch series
+applied there were none.
 
-Either endpoint (or an on-path sender) can trigger this with one packet
-that the peer drops as TCP_TOO_OLD_ACK (replying with a challenge ACK),
-leaving both endpoints ESTABLISHED while conntrack is stuck. On a NAT
-gateway (even with FORWARD DROP INVALID), inbound INVALID packets skip
-reverse DNAT into LOCAL_IN and trigger a local RST to the server, while
-unblocked outbound packets skip SNAT.
+Testing was done on Tegra234 (Jetson AGX Orin) with GPC DMA. Karl
+Mehltretter tested v3 on Tegra210 (Jetson Nano) with APB DMA [1]. His
+unpatched run reproduced the stale tx_in_progress after TCOFLUSH that
+patch 2 fixes: later writes never started TX. With the series applied,
+TX resumed after the flush.
 
-Validate ack against both receiver->td_end + 1 and
-receiver->td_end - MAXACKWINDOW(sender) - 1 (in addition to sack), guard
-(sack - ack) with after(sack, ack) against multi-block SACK wraparound,
-and cap swin and receiver->td_maxwin below 2^30 (RFC 7323 max scaled
-window, U16_MAX << TCP_MAX_WSCALE) via tcp_maxwin_add() so the signed
-32-bit after() checks cannot wrap.
+[1] https://lore.kernel.org/all/20261027065239.95915-1-kmehltretter@gmail.com/
 
-Verified before and after on nf-next (ip netns NAT setup and netfilter
-kselftests including nf_conntrack_packetdrill.sh), in addition to the
-original Linux v7.3.6 NAT gateway reproduction.
-
-This issue was found and the fix written with AI assistance.
-
-Link: https://lore.kernel.org/netfilter-devel/axadoZenyWc5mOvK@chamomile/
-Signed-off-by: Zhouyan Deng <dengzhouyan@mail.nwpu.edu.cn>
+Signed-off-by: Austin Schlegel <schlegelas@outlook.com>
 ---
-Notes for reviewers:
-- Following up on Pablo's suggestion in the linked thread to provide a
-  patch targeting nf-next for review.
-- Built net/netfilter/nf_conntrack_proto_tcp.o with W=1 (0 warnings) and
-  checked with checkpatch.pl --strict (0 errors, 0 warnings).
-- Happy to add a packetdrill test under
-  tools/testing/selftests/net/netfilter/packetdrill/ if desired.
-- A minimal reproducer is available on request.
----
- net/netfilter/nf_conntrack_proto_tcp.c | 24 ++++++++++++++++++++----
- 1 file changed, 20 insertions(+), 4 deletions(-)
+Changes in v4:
+- Added Tested-by from Karl Mehltretter (Tegra210, APB DMA).
+- Cover letter: noted the Tegra210 testing and hardware reproduction.
+- No code changes.
+- Link to v3: https://lore.kernel.org/r/20261022-serial-tegra-dma-uaf-v3-0-129f6d67f673@outlook.com
 
-diff --git a/net/netfilter/nf_conntrack_proto_tcp.c b/net/netfilter/nf_conntrack_proto_tcp.c
-index ad6f1986d..d72937c51 100644
---- a/net/netfilter/nf_conntrack_proto_tcp.c
-+++ b/net/netfilter/nf_conntrack_proto_tcp.c
-@@ -15,6 +15,7 @@
- #include <linux/ipv6.h>
- #include <net/ip6_checksum.h>
- #include <linux/unaligned.h>
-+#include <linux/overflow.h>
- 
- #include <net/tcp.h>
- 
-@@ -323,10 +324,22 @@ static inline __u32 segment_seq_plus_len(__u32 seq,
- 
- /* Fixme: what about big packets? */
- #define MAXACKWINCONST			66000
-+#define MAX_TCP_SCALED_WINDOW		((u32)U16_MAX << TCP_MAX_WSCALE)
- #define MAXACKWINDOW(sender)						\
- 	((sender)->td_maxwin > MAXACKWINCONST ? (sender)->td_maxwin	\
- 					      : MAXACKWINCONST)
- 
-+static u32 tcp_maxwin_add(u32 base, u32 delta)
-+{
-+	u32 sum;
-+
-+	if (check_add_overflow(base, delta, &sum) ||
-+	    sum > MAX_TCP_SCALED_WINDOW)
-+		return MAX_TCP_SCALED_WINDOW;
-+
-+	return sum;
-+}
-+
- /*
-  * Simplified tcp_parse_options routine from tcp_input.c
-  */
-@@ -692,7 +705,8 @@ tcp_in_window(struct nf_conn *ct, enum ip_conntrack_dir dir,
- 				   NF_TCP_LOG_SEQ_OVER, sender->td_maxend + 1);
- 	}
- 
--	if (!before(sack, receiver->td_end + 1))
-+	if (!before(sack, receiver->td_end + 1) ||
-+	    !before(ack, receiver->td_end + 1))
- 		return nf_tcp_store_invalid(ct, sender, log, NFCT_TCP_INVALID,
- 					   NF_TCP_LOG_ACK_OVER, receiver->td_end + 1);
- 
-@@ -703,7 +717,8 @@ tcp_in_window(struct nf_conn *ct, enum ip_conntrack_dir dir,
- 		return nf_tcp_store_invalid(ct, sender, log, NFCT_TCP_IGNORE,
- 					   NF_TCP_LOG_SEQ_UNDER,
- 					   sender->td_end - receiver->td_maxwin - 1);
--	if (!after(sack, receiver->td_end - MAXACKWINDOW(sender) - 1))
-+	if (!after(sack, receiver->td_end - MAXACKWINDOW(sender) - 1) ||
-+	    !after(ack, receiver->td_end - MAXACKWINDOW(sender) - 1))
- 		return nf_tcp_store_invalid(ct, sender, log, NFCT_TCP_IGNORE,
- 					   NF_TCP_LOG_ACK_UNDER,
- 					   receiver->td_end - MAXACKWINDOW(sender) - 1);
-@@ -713,7 +728,7 @@ tcp_in_window(struct nf_conn *ct, enum ip_conntrack_dir dir,
- 		win <<= sender->td_scale;
- 
- 	/* Update sender data. */
--	swin = win + (sack - ack);
-+	swin = after(sack, ack) ? tcp_maxwin_add(win, sack - ack) : win;
- 	if (sender->td_maxwin < swin)
- 		sender->td_maxwin = swin;
- 	if (after(end, sender->td_end)) {
-@@ -731,7 +746,8 @@ tcp_in_window(struct nf_conn *ct, enum ip_conntrack_dir dir,
- 
- 	/* Update receiver data. */
- 	if (receiver->td_maxwin != 0 && after(end, sender->td_maxend))
--		receiver->td_maxwin += end - sender->td_maxend;
-+		receiver->td_maxwin = tcp_maxwin_add(receiver->td_maxwin,
-+						     end - sender->td_maxend);
- 	if (after(sack + win, receiver->td_maxend - 1)) {
- 		receiver->td_maxend = sack + win;
- 		if (win == 0)
+Changes in v3:
+- Patch 2: also fix tegra_uart_flush_buffer(), which left
+  tx_in_progress set after terminating TX DMA (Sashiko review).
+- New patch 3: ignore TX/RX DMA completion callbacks for transfers that
+  were already stopped or terminated (Sashiko review).
+- Patch 1: no code changes.
+- Link to v2: https://lore.kernel.org/r/20261014-serial-tegra-dma-uaf-v2-0-b142b31b67e3@outlook.com
+
+Changes in v2:
+- Commit message updates only; no code changes.
+- Patch 1: removed an inaccurate statement that the freed descriptor
+  is accessed in tegra_uart_rx_dma_complete(); updated the soak test
+  duration to 24+ hours.
+- Patch 2: removed an inaccurate flush example; added Fixes: tag.
+- Switched to my personal email address (v1 was sent from
+  austin.schlegel@arthrex.com).
+- Link to v1: https://lore.kernel.org/r/20261001-tty-linus-v1-0-ecb8576c802d@arthrex.com
 
 ---
-base-commit: 994089a3fa3882f27f4bed9fc5815ee7df502e88
-change-id: 20261208-p7m1-conntrack-maxwin-87777e9cd959
+Austin Schlegel (3):
+      serial: tegra: fix RX DMA descriptor use-after-free
+      serial: tegra: fix TX DMA descriptor use-after-free
+      serial: tegra: ignore stale DMA completion callbacks
+
+ drivers/tty/serial/serial-tegra.c | 56 +++++++++++++++++++++++++++++++++++----
+ 1 file changed, 51 insertions(+), 5 deletions(-)
+---
+base-commit: 457bbff1bba6fced8c9cf8dc0de780c74ea6ea99
+change-id: 20261014-serial-tegra-dma-uaf-39ed62701ab6
 
 Best regards,
---  
-Zhouyan Deng <dengzhouyan@mail.nwpu.edu.cn>
+-- 
+Austin Schlegel <schlegelas@outlook.com>
 
