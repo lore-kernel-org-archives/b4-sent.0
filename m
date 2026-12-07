@@ -1,189 +1,142 @@
-From: =?utf-8?q?Geyslan_Greg=C3=B3rio?= <gg@condado.dev>
-Date: Mon, 07 Dec 2026 09:01:18 -0300
-Subject: [PATCH bpf-next v2 3/3] selftests/bpf: Test weak typed ksyms
- without vmlinux BTF
+From: Jakub Ludera <jakub_ludera@tuta.io>
+Date: Mon, 07 Dec 2026 02:05:59 +0100
+Subject: [PATCH] drm/nouveau/hwmon: propagate error codes from sensor
+ readbacks
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
-Content-Transfer-Encoding: 8bit
-Message-Id: <20261207-libbpf-weak-typed-ksyms-no-vmlinux-btf-v2-3-92ae7ea3ed1a@condado.dev>
-References: <20261207-libbpf-weak-typed-ksyms-no-vmlinux-btf-v2-0-92ae7ea3ed1a@condado.dev>
-In-Reply-To: <20261207-libbpf-weak-typed-ksyms-no-vmlinux-btf-v2-0-92ae7ea3ed1a@condado.dev>
-To: bpf@vger.kernel.org
-Cc: Andrii Nakryiko <andrii@kernel.org>, 
- Eduard Zingerman <eddyz87@gmail.com>, 
- Ihor Solodrai <ihor.solodrai@linux.dev>, 
- Alexei Starovoitov <ast@kernel.org>, Daniel Borkmann <daniel@iogearbox.net>, 
- Kumar Kartikeya Dwivedi <memxor@gmail.com>, 
- Martin KaFai Lau <martin.lau@linux.dev>, Song Liu <song@kernel.org>, 
- Yonghong Song <yonghong.song@linux.dev>, Jiri Olsa <jolsa@kernel.org>, 
- Emil Tsalapatis <emil@etsalapatis.com>, Samuel Wu <wusamuel@google.com>, 
- Shuah Khan <shuah@kernel.org>, linux-kselftest@vger.kernel.org, 
- linux-kernel@vger.kernel.org, tweek@google.com, 
- =?utf-8?q?Geyslan_Greg=C3=B3rio?= <gg@condado.dev>
-X-Mailer: b4 0.14.3
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1796644882; l=4697;
- i=gg@condado.dev; s=20261205; h=from:subject:message-id;
- bh=wKh0NEKkELCSBO5lVSBk4keIyHOVbdFw8jpvHtp+x5Q=;
- b=HgQWh13KlX/pryhnIvw8IHO9EtfELUG2jeD9s/RkiA1lUk10VIztEuKXAtt6tPaXYh9gnSJ3s
- v/jnYDcaGe+D5XngAROVUCQnzgWEvfaMlAQDTVT7oqqcUG7Ij5kioNO
-X-Developer-Key: i=gg@condado.dev; a=ed25519;
- pk=iqdtnNU73f31AFToNb/1HhaWgNZlFWKaIzcm7iTVwI4=
-X-Endpoint-Received: by B4 Relay for gg@condado.dev/20261205 with auth_id=1757
+Content-Transfer-Encoding: 7bit
+Message-Id: <20261207-hwmon-propagate-errors-v1-1-8b66429176fb@tuta.io>
+X-B4-Tracking: v=1; b=H4sIAAAAAAAC/yXMTQ6CQAxA4auQrm0yVMGEqxAX41ChJs5MWn5MC
+ Hd31OW3eG8HYxU26KodlFcxSbGgPlUQJh9HRhmKgRy1NbkrTtsrRcyash/9zMiqSQ2HpqHzxTs
+ K3EKJs/JD3r9xf/vblvuTw/y9wXF8ADxcEHl6AAAA
+X-Change-ID: 20261207-hwmon-propagate-errors-d55234a02ce6
+To: Lyude Paul <lyude@redhat.com>, Danilo Krummrich <dakr@kernel.org>, 
+ Maarten Lankhorst <maarten.lankhorst@linux.intel.com>, 
+ Maxime Ripard <mripard@kernel.org>, Thomas Zimmermann <tzimmermann@suse.de>, 
+ David Airlie <airlied@gmail.com>, Simona Vetter <simona@ffwll.ch>
+Cc: dri-devel@lists.freedesktop.org, nouveau@lists.freedesktop.org, 
+ linux-kernel@vger.kernel.org, Jakub Ludera <jakub_ludera@tuta.io>
+X-Mailer: b4 0.16.0
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1796605559; l=4170;
+ i=jakub_ludera@tuta.io; s=20261205; h=from:subject:message-id;
+ bh=2tazkLFLp/3849iMqLOTqi8Hb5VPOyWzwFmBt1c3P5A=;
+ b=Leu19WMZ0Mefsqzb3gM2kAfMX2GW5Nf6cAq6xX9I+1Z1zA1y+evXHHY/X+pjUnq//Vv3BCTDA
+ 6eFojzAteORAPa5KgWke0f/d4nILyES/TMHoU69DEIOmTBaaC/1U+pQ
+X-Developer-Key: i=jakub_ludera@tuta.io; a=ed25519;
+ pk=PUqucmFLe292OYjR65M4jI5TnRJKljObf0+4MHb+N7c=
+X-Endpoint-Received: by B4 Relay for jakub_ludera@tuta.io/20261205 with auth_id=1760
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-Add a subtest that loads an object whose typed ksyms are all weak, a
-variable and a kfunc pair, when libbpf finds no kernel BTF. It has to
-load, and its program has to see them as absent. The object also has a
-typeless ksym, so libbpf reads /proc/kallsyms, which lists the typed
-variable too.
+The nvkm sensor readback helpers (nvkm_therm_temp_get(),
+nvkm_therm_fan_sense(), nvkm_volt_get(), therm->fan_get(), and
+nvkm_iccsense_read_all()) all return negative errno values on failure.
 
-The test kernel has BTF, so the subtest runs in a child that hides
-/sys/kernel/btf in a mount namespace of its own. It is skipped where
-libbpf still finds kernel BTF in a vmlinux image.
+Currently, nouveau_temp_read() and nouveau_in_read() store the negative
+error code directly into *val while still returning 0, and the fan,
+PWM, and power read callbacks assign the negative return value to *val
+without checking for errors. As a result, userspace receives bogus
+negative sensor readings instead of a proper sysfs read error.
 
-Signed-off-by: Geyslan Gregório <gg@condado.dev>
+Check for negative return values across all sensor input readbacks and
+propagate the error code directly to the hwmon core.
+
+Signed-off-by: Jakub Ludera <jakub_ludera@tuta.io>
 ---
- tools/testing/selftests/bpf/prog_tests/ksyms_btf.c | 65 ++++++++++++++++++++++
- .../selftests/bpf/progs/test_ksyms_weak_no_btf.c   | 33 +++++++++++
- 2 files changed, 98 insertions(+)
+ drivers/gpu/drm/nouveau/nouveau_hwmon.c | 26 +++++++++++++++++++++-----
+ 1 file changed, 21 insertions(+), 5 deletions(-)
 
-diff --git a/tools/testing/selftests/bpf/prog_tests/ksyms_btf.c b/tools/testing/selftests/bpf/prog_tests/ksyms_btf.c
-index 1bc3089f10fc..f96869686ea1 100644
---- a/tools/testing/selftests/bpf/prog_tests/ksyms_btf.c
-+++ b/tools/testing/selftests/bpf/prog_tests/ksyms_btf.c
-@@ -1,6 +1,10 @@
- // SPDX-License-Identifier: GPL-2.0
- /* Copyright (c) 2020 Google */
+diff --git a/drivers/gpu/drm/nouveau/nouveau_hwmon.c b/drivers/gpu/drm/nouveau/nouveau_hwmon.c
+index 726397ab035d..a3787939c3f0 100644
+--- a/drivers/gpu/drm/nouveau/nouveau_hwmon.c
++++ b/drivers/gpu/drm/nouveau/nouveau_hwmon.c
+@@ -378,7 +378,9 @@ nouveau_temp_read(struct device *dev, u32 attr, int channel, long *val)
+ 		if (drm_dev->switch_power_state != DRM_SWITCH_POWER_ON)
+ 			return -EINVAL;
+ 		ret = nvkm_therm_temp_get(therm);
+-		*val = ret < 0 ? ret : (ret * 1000);
++		if (ret < 0)
++			return ret;
++		*val = ret * 1000;
+ 		break;
+ 	case hwmon_temp_max:
+ 		*val = therm->attr_get(therm, NVKM_THERM_ATTR_THRS_DOWN_CLK)
+@@ -417,6 +419,7 @@ nouveau_fan_read(struct device *dev, u32 attr, int channel, long *val)
+ 	struct drm_device *drm_dev = dev_get_drvdata(dev);
+ 	struct nouveau_drm *drm = nouveau_drm(drm_dev);
+ 	struct nvkm_therm *therm = nvxx_therm(drm);
++	int ret;
  
-+#define _GNU_SOURCE
-+#include <sched.h>
-+#include <sys/mount.h>
-+#include <sys/wait.h>
- #include <test_progs.h>
- #include <bpf/libbpf.h>
- #include <bpf/btf.h>
-@@ -8,6 +12,7 @@
- #include "test_ksyms_btf_null_check.skel.h"
- #include "test_ksyms_weak.skel.h"
- #include "test_ksyms_weak.lskel.h"
-+#include "test_ksyms_weak_no_btf.skel.h"
- #include "test_ksyms_btf_write_check.skel.h"
- #include "test_ksyms_strong_typeless.lskel.h"
+ 	if (!therm)
+ 		return -EOPNOTSUPP;
+@@ -425,7 +428,10 @@ nouveau_fan_read(struct device *dev, u32 attr, int channel, long *val)
+ 	case hwmon_fan_input:
+ 		if (drm_dev->switch_power_state != DRM_SWITCH_POWER_ON)
+ 			return -EINVAL;
+-		*val = nvkm_therm_fan_sense(therm);
++		ret = nvkm_therm_fan_sense(therm);
++		if (ret < 0)
++			return ret;
++		*val = ret;
+ 		break;
+ 	default:
+ 		return -EOPNOTSUPP;
+@@ -450,7 +456,9 @@ nouveau_in_read(struct device *dev, u32 attr, int channel, long *val)
+ 		if (drm_dev->switch_power_state != DRM_SWITCH_POWER_ON)
+ 			return -EINVAL;
+ 		ret = nvkm_volt_get(volt);
+-		*val = ret < 0 ? ret : (ret / 1000);
++		if (ret < 0)
++			return ret;
++		*val = ret / 1000;
+ 		break;
+ 	case hwmon_in_min:
+ 		*val = volt->min_uv > 0 ? (volt->min_uv / 1000) : -ENODEV;
+@@ -471,6 +479,7 @@ nouveau_pwm_read(struct device *dev, u32 attr, int channel, long *val)
+ 	struct drm_device *drm_dev = dev_get_drvdata(dev);
+ 	struct nouveau_drm *drm = nouveau_drm(drm_dev);
+ 	struct nvkm_therm *therm = nvxx_therm(drm);
++	int ret;
  
-@@ -139,6 +144,63 @@ static void test_weak_syms_lskel(void)
- 	test_ksyms_weak_lskel__destroy(skel);
- }
+ 	if (!therm || !therm->attr_get || !therm->fan_get)
+ 		return -EOPNOTSUPP;
+@@ -482,7 +491,10 @@ nouveau_pwm_read(struct device *dev, u32 attr, int channel, long *val)
+ 	case hwmon_pwm_input:
+ 		if (drm_dev->switch_power_state != DRM_SWITCH_POWER_ON)
+ 			return -EINVAL;
+-		*val = therm->fan_get(therm);
++		ret = therm->fan_get(therm);
++		if (ret < 0)
++			return ret;
++		*val = ret;
+ 		break;
+ 	default:
+ 		return -EOPNOTSUPP;
+@@ -497,6 +509,7 @@ nouveau_power_read(struct device *dev, u32 attr, int channel, long *val)
+ 	struct drm_device *drm_dev = dev_get_drvdata(dev);
+ 	struct nouveau_drm *drm = nouveau_drm(drm_dev);
+ 	struct nvkm_iccsense *iccsense = nvxx_iccsense(drm);
++	int ret;
  
-+/*
-+ * Runs in a child, which hides /sys/kernel/btf in a mount namespace of its
-+ * own: libbpf then finds no kernel BTF, as on a kernel built without it.
-+ */
-+static int weak_syms_no_vmlinux_btf(void)
-+{
-+	LIBBPF_OPTS(bpf_test_run_opts, topts);
-+	struct test_ksyms_weak_no_btf *skel;
-+	struct btf *btf;
-+	int prog_fd, ret = 1;
-+
-+	if (unshare(CLONE_NEWNS) ||
-+	    mount("", "/", "", MS_REC | MS_PRIVATE, NULL))
-+		return 1;
-+	if (mount("none", "/sys/kernel/btf", "tmpfs", 0, NULL) &&
-+	    errno != ENOENT)
-+		return 1;
-+
-+	/* libbpf also reads kernel BTF from a vmlinux image, if it finds one */
-+	btf = btf__load_vmlinux_btf();
-+	if (!libbpf_get_error(btf)) {
-+		btf__free(btf);
-+		return 2;
-+	}
-+
-+	skel = test_ksyms_weak_no_btf__open_and_load();
-+	if (!skel)
-+		return 1;
-+
-+	prog_fd = bpf_program__fd(skel->progs.handler);
-+	if (!bpf_prog_test_run_opts(prog_fd, &topts))
-+		ret = skel->data->out__typed_var || skel->data->out__kfunc;
-+	test_ksyms_weak_no_btf__destroy(skel);
-+	return ret;
-+}
-+
-+static void test_weak_syms_no_vmlinux_btf(void)
-+{
-+	int status;
-+	pid_t pid;
-+
-+	pid = fork();
-+	if (!ASSERT_GE(pid, 0, "fork"))
-+		return;
-+	if (pid == 0)
-+		_exit(weak_syms_no_vmlinux_btf());
-+
-+	if (!ASSERT_EQ(waitpid(pid, &status, 0), pid, "waitpid") ||
-+	    !ASSERT_TRUE(WIFEXITED(status), "exited"))
-+		return;
-+	if (WEXITSTATUS(status) == 2) {
-+		test__skip();
-+		return;
-+	}
-+	ASSERT_EQ(WEXITSTATUS(status), 0, "weak ksyms without vmlinux BTF");
-+}
-+
- static void test_strong_typeless_lskel(void)
- {
- 	struct test_ksyms_strong_typeless_lskel *skel;
-@@ -199,6 +261,9 @@ void test_ksyms_btf(void)
- 	if (test__start_subtest("weak_ksyms_lskel"))
- 		test_weak_syms_lskel();
- 
-+	if (test__start_subtest("weak_ksyms_no_vmlinux_btf"))
-+		test_weak_syms_no_vmlinux_btf();
-+
- 	if (test__start_subtest("strong_typeless_lskel"))
- 		test_strong_typeless_lskel();
- 
-diff --git a/tools/testing/selftests/bpf/progs/test_ksyms_weak_no_btf.c b/tools/testing/selftests/bpf/progs/test_ksyms_weak_no_btf.c
-new file mode 100644
-index 000000000000..67c9e2ddcd27
---- /dev/null
-+++ b/tools/testing/selftests/bpf/progs/test_ksyms_weak_no_btf.c
-@@ -0,0 +1,33 @@
-+// SPDX-License-Identifier: GPL-2.0
-+
-+#include "vmlinux.h"
-+
-+#include <bpf/bpf_helpers.h>
-+
-+int out__typed_var = -1;
-+int out__kfunc = -1;
-+__u64 out__typeless;
-+
-+extern const struct rq runqueues __ksym __weak;
-+/* a typeless ksym makes libbpf read /proc/kallsyms, which has runqueues */
-+extern const void bpf_prog_active __ksym;
-+void bpf_rcu_read_lock(void) __ksym __weak;
-+void bpf_rcu_read_unlock(void) __ksym __weak;
-+
-+SEC("raw_tp")
-+int handler(const void *ctx)
-+{
-+	out__typed_var = bpf_ksym_exists(&runqueues);
-+	out__typeless = (__u64)&bpf_prog_active;
-+
-+	out__kfunc = 0;
-+	if (bpf_ksym_exists(bpf_rcu_read_lock)) {
-+		bpf_rcu_read_lock();
-+		bpf_rcu_read_unlock();
-+		out__kfunc = 1;
-+	}
-+
-+	return 0;
-+}
-+
-+char _license[] SEC("license") = "GPL";
+ 	if (!iccsense)
+ 		return -EOPNOTSUPP;
+@@ -505,7 +518,10 @@ nouveau_power_read(struct device *dev, u32 attr, int channel, long *val)
+ 	case hwmon_power_input:
+ 		if (drm_dev->switch_power_state != DRM_SWITCH_POWER_ON)
+ 			return -EINVAL;
+-		*val = nvkm_iccsense_read_all(iccsense);
++		ret = nvkm_iccsense_read_all(iccsense);
++		if (ret < 0)
++			return ret;
++		*val = ret;
+ 		break;
+ 	case hwmon_power_max:
+ 		*val = iccsense->power_w_max;
 
--- 
-2.56.1
+---
+base-commit: b5a1ab58fb6535064d79c26f3d53936e88769339
+change-id: 20261207-hwmon-propagate-errors-d55234a02ce6
+
+Best regards,
+--  
+Jakub Ludera <jakub_ludera@tuta.io>
 
