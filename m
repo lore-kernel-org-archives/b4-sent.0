@@ -1,100 +1,169 @@
 From: Anh Nguyen Hoang <anhnh.4work@gmail.com>
-Date: Sun, 06 Dec 2026 21:31:32 -0600
-Subject: [PATCH] ceph: do not copy unset bytes into snapshot file handles
+Date: Sun, 06 Dec 2026 21:39:34 -0600
+Subject: [PATCH] ocfs2: respect the destination layout when remapping
+ inline data
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261206-kbug-l033-v1-1-017eb6b6fdd5@gmail.com>
-X-B4-Tracking: v=1; b=H4sIAJMoFmsC/6tWKk4tykwtVrJSqFYqSi3LLM7MzwNyDHUUlJIzE
- vPSU3UzU4B8JSMDIzNDIwMz3eyk0nTdHANjY10DkyRzC6Mk0zRjoyQloPqCotS0zAqwWdGxEH5
- xaVJWanIJyACl2loABKffZW0AAAA=
-X-Change-ID: 20261206-kbug-l033-04b782b5f32b
-To: Ilya Dryomov <idryomov@gmail.com>, Alex Markuze <amarkuze@redhat.com>, 
- Xiubo Li <xiubo.li@clyso.com>
-Cc: Viacheslav Dubeyko <slava@dubeyko.com>, "Yan, Zheng" <zyan@redhat.com>, 
- ceph-devel@vger.kernel.org, linux-kernel@vger.kernel.org, 
+Message-Id: <20261206-kbug-l1981-v1-1-88598e038644@gmail.com>
+X-B4-Tracking: v=1; b=H4sIAHUqFmsC/yXMTQ5AMBBA4avIrDXp1E/KVcSCGgyCtIhE3F2x/
+ BbvXeDIMjnIgwssHex4mT0wDMD01dyR4MYblFQpKpmKsd47MWGmUVTGJFrJSMctgg9WSy2f36w
+ of7u9Hshs7wHu+wEQgkRNbgAAAA==
+X-Change-ID: 20261206-kbug-l1981-acc5820384f1
+To: Mark Fasheh <mark@fasheh.com>, Joel Becker <jlbec@evilplan.org>, 
+ Joseph Qi <joseph.qi@linux.alibaba.com>
+Cc: Heming Zhao <heming.zhao@suse.com>, 
+ "Darrick J. Wong" <djwong@kernel.org>, ocfs2-devel@lists.linux.dev, 
  stable@vger.kernel.org, Anh Nguyen Hoang <anhnh.4work@gmail.com>
 X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1796614291; l=2976;
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1796614773; l=5235;
  i=anhnh.4work@gmail.com; s=20261127; h=from:subject:message-id;
- bh=43OxBnyMVfvUVRS9lcB8GXXvBHKcqrLw6fpnEBFFURw=;
- b=kaPtImyrx+Cz2S+WXWKzAK/hrUfSO3QQEf4FVY/Ve3fZASGKPI37Jh/zDHutg1CBwyRXX4xOB
- JofH1rURRVWCzFyK63jICCQLSdo7oxZ9RDBNC+LbpfSFtdvxZp6OkMY
+ bh=q9qXnQIHsHsF1hV3c+sf4AJ69qYs5kZk9kuhxuiFeeo=;
+ b=NJ8+XhFeEP1aj31ETSXuhlAcsa1dobw1f8+a6j/2Vfyn/vjNsJJKWBnzScfGjbJ/+AmmtUMfi
+ EbInnQQlIjbA6zsZ5tq7dXXaSgw8YW54JYQZp3iskUC+kiKnGJhRIWc
 X-Developer-Key: i=anhnh.4work@gmail.com; a=ed25519;
  pk=9NJ/0SKqaFZmt1/I5XY11TZSNY2ys6RWB3gvqzrLHmI=
 X-Endpoint-Received: by B4 Relay for anhnh.4work@gmail.com/20261127 with auth_id=1662
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-ceph_encode_snapfh() has no parent to store for the .snap directory
-and for a snapshot's top directory. In that case it does
+A whole-file remap from an inline-data file calls
+ocfs2_duplicate_inline_data() on the existing destination. That helper
+is meant for a new reflink target. It sets id_count to the source's
+value and copies id_count bytes. If the destination has inline xattrs
+and the source has none, the destination loses them and is left with an
+id_count above its limit. If the destination has allocated clusters,
+its extent list is overwritten.
 
-	sfh->parent_ino = sfh->ino;
+On a default mkfs.ocfs2 volume, a plain cp of a 12-byte file into a
+directory with a default ACL succeeds. After a remount, the copy fails
+validation and the volume goes read-only:
 
-but sfh->ino is only set a few lines later. So parent_ino gets
-whatever was in the caller's buffer.
+  Invalid dinode #17944: inline data id_count 3896 exceeds max 3640
 
-fanotify allocates its buffer for this 28-byte handle with kmalloc()
-and does not clear it. A FAN_REPORT_FID event for such a directory
-then carries 8 bytes of old kernel memory in parent_ino and copies
-them to user space. An unprivileged user can read them with an inode
-mark on a directory they can open. The handle in the event also does
-not match the one name_to_handle_at() returns for the same directory.
+Copy only i_size bytes and keep the destination's id_count. If the
+destination is not inline-data and has no clusters, make it inline
+first. If the data does not fit or the destination has clusters, return
+-EOPNOTSUPP and do not log it as an error.
 
-Store 0 in parent_ino. name_to_handle_at() and overlayfs pass a
-zeroed buffer, so they have always got 0 here. overlayfs keeps such
-handles on disk and compares them byte for byte, so storing 0 keeps
-all those handles unchanged.
+Found by a static analysis tool.
 
-The decoder is not changed. For the .snap directory it does not use
-parent_ino. For a snapshot's top directory it sends parent_ino and
-hash to the MDS with the lookup, and handles from name_to_handle_at()
-have always carried 0 there. exportfs finds a directory's parent with
-get_parent(), not from the handle.
-
-Found by an automated code-checking tool.
-
-Fixes: 570df4e9c23f ("ceph: snapshot nfs re-export")
+Fixes: 29ac8e856cb3 ("ocfs2: implement the VFS clone_range, copy_range, and dedupe_range features")
 Cc: stable@vger.kernel.org
 Signed-off-by: Anh Nguyen Hoang <anhnh.4work@gmail.com>
 ---
-Tested on v7.4-rc4-571-g9437ee8b6cf6 (x86_64, QEMU), CephFS from a
-one-node Ceph 19 cluster. Before: FAN_REPORT_FID events for d/.snap
-and d/.snap/s1 carry leftover heap bytes in parent_ino, also for
-uid 1000 with an inode mark on d/.snap. After: parent_ino is 0 and
-the handle equals the one from name_to_handle_at().
-The other option is to store the directory's own inode number, as the
-old line seems to have meant. That would change the handles that
-name_to_handle_at() and overlayfs have produced so far.
-NFSv4 LOOKUP builds the handle over the old one, so parent_ino usually
-held the directory's own inode number there. It is 0 after this patch.
+Tested in QEMU on 292ac9b693fa (x86_64 defconfig + CONFIG_OCFS2_FS=y),
+"mkfs.ocfs2 -M local" with default features and mount options, as uid
+1000, cp from coreutils 9.4.
+
+Before: the case above. Also: a clone over a file with a user xattr
+drops the xattr; a 3800-byte source puts file data in the xattr header;
+a clone over a 3-byte file that has a cluster leaks the cluster. Each
+ends with the volume read-only.
+
+After: xattrs and ACLs are kept and fsck.ocfs2 -fn is clean. If the data
+does not fit or the destination has clusters, the clone gets -EOPNOTSUPP
+and plain cp falls back to a normal copy. Clones with no xattrs, onto a
+truncated file and onto a hole-only file still work.
 
 This patch was drafted with AI assistance (Claude, claude-fable-5-2).
 
 Testing:
-- Compile-tested on x86_64 (allmodconfig, W=1): fs/ceph/export.o; no new
-  warnings.
+- Compile-tested on x86_64 (allmodconfig, W=1): fs/ocfs2/file.o
+  fs/ocfs2/refcounttree.o; no new warnings.
 - checkpatch.pl --strict: no errors or warnings.
 ---
- fs/ceph/export.c | 2 +-
- 1 file changed, 1 insertion(+), 1 deletion(-)
+ fs/ocfs2/file.c         |  3 ++-
+ fs/ocfs2/refcounttree.c | 52 +++++++++++++++++++++++++++++++++++++++++++++++--
+ 2 files changed, 52 insertions(+), 3 deletions(-)
 
-diff --git a/fs/ceph/export.c b/fs/ceph/export.c
-index 1466c46f0691..8edad0c42475 100644
---- a/fs/ceph/export.c
-+++ b/fs/ceph/export.c
-@@ -78,7 +78,7 @@ static int ceph_encode_snapfh(struct inode *inode, u32 *rawfh, int *max_len,
- 	if (no_parent) {
- 		if (!S_ISDIR(inode->i_mode))
- 			goto out;
--		sfh->parent_ino = sfh->ino;
-+		sfh->parent_ino = 0;
- 		sfh->hash = 0;
+diff --git a/fs/ocfs2/file.c b/fs/ocfs2/file.c
+index 82c88fa8e98f..698aace25987 100644
+--- a/fs/ocfs2/file.c
++++ b/fs/ocfs2/file.c
+@@ -2792,7 +2792,8 @@ static loff_t ocfs2_remap_file_range(struct file *file_in, loff_t pos_in,
+ 		up_write(&OCFS2_I(inode_out)->ip_alloc_sem);
+ 	if (remapped < 0) {
+ 		ret = remapped;
+-		mlog_errno(ret);
++		if (ret != -EOPNOTSUPP)
++			mlog_errno(ret);
+ 		goto out_unlock;
  	}
- 	sfh->ino = ceph_ino(inode);
+ 
+diff --git a/fs/ocfs2/refcounttree.c b/fs/ocfs2/refcounttree.c
+index 4f13b5a6faa7..385b3522f62e 100644
+--- a/fs/ocfs2/refcounttree.c
++++ b/fs/ocfs2/refcounttree.c
+@@ -4654,6 +4654,54 @@ static loff_t ocfs2_reflink_remap_extent(struct inode *s_inode,
+ 	return remapped_bytes > 0 ? remapped_bytes : ret;
+ }
+ 
++/* Copy inline data to t_inode, which keeps its own layout. */
++static int ocfs2_remap_inline_data(struct buffer_head *s_bh,
++				   struct inode *t_inode,
++				   struct buffer_head *t_bh,
++				   loff_t len)
++{
++	int ret;
++	handle_t *handle;
++	struct ocfs2_super *osb = OCFS2_SB(t_inode->i_sb);
++	struct ocfs2_inode_info *t_oi = OCFS2_I(t_inode);
++	struct ocfs2_dinode *s_di = (struct ocfs2_dinode *)s_bh->b_data;
++	struct ocfs2_dinode *t_di = (struct ocfs2_dinode *)t_bh->b_data;
++	bool t_inline = t_oi->ip_dyn_features & OCFS2_INLINE_DATA_FL;
++
++	if (t_inline) {
++		if (len > le16_to_cpu(t_di->id2.i_data.id_count))
++			return -EOPNOTSUPP;
++	} else if (t_oi->ip_clusters != 0 ||
++		   len > ocfs2_max_inline_data_with_xattr(t_inode->i_sb, t_di)) {
++		return -EOPNOTSUPP;
++	}
++
++	handle = ocfs2_start_trans(osb, OCFS2_INODE_UPDATE_CREDITS);
++	if (IS_ERR(handle)) {
++		ret = PTR_ERR(handle);
++		mlog_errno(ret);
++		goto out;
++	}
++
++	ret = ocfs2_journal_access_di(handle, INODE_CACHE(t_inode), t_bh,
++				      OCFS2_JOURNAL_ACCESS_WRITE);
++	if (ret) {
++		mlog_errno(ret);
++		goto out_commit;
++	}
++
++	if (!t_inline)
++		ocfs2_set_inode_data_inline(t_inode, t_di);
++	memcpy(t_di->id2.i_data.id_data, s_di->id2.i_data.id_data, len);
++
++	ocfs2_journal_dirty(handle, t_bh);
++
++out_commit:
++	ocfs2_commit_trans(osb, handle);
++out:
++	return ret;
++}
++
+ /* Set up refcount tree and remap s_inode to t_inode. */
+ loff_t ocfs2_reflink_remap_blocks(struct inode *s_inode,
+ 				  struct buffer_head *s_bh,
+@@ -4681,8 +4729,8 @@ loff_t ocfs2_reflink_remap_blocks(struct inode *s_inode,
+ 	if (pos_in == pos_out && pos_in == 0 && len == i_size_read(s_inode) &&
+ 	    i_size_read(t_inode) <= len &&
+ 	    (OCFS2_I(s_inode)->ip_dyn_features & OCFS2_INLINE_DATA_FL)) {
+-		ret = ocfs2_duplicate_inline_data(s_inode, s_bh, t_inode, t_bh);
+-		if (ret)
++		ret = ocfs2_remap_inline_data(s_bh, t_inode, t_bh, len);
++		if (ret && ret != -EOPNOTSUPP)
+ 			mlog_errno(ret);
+ 		goto out;
+ 	}
 
 ---
-base-commit: a407f99619029b76548774af1006319f810bb345
-change-id: 20261206-kbug-l033-04b782b5f32b
+base-commit: 292ac9b693fa0ccb541abb54c60a8507507ce364
+change-id: 20261206-kbug-l1981-acc5820384f1
 
 Best regards,
 --  
