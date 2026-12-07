@@ -1,82 +1,129 @@
-From: Zijie Zhao <zzjas98@gmail.com>
-Date: Mon, 07 Dec 2026 14:29:25 -0600
-Subject: [PATCH] MIPS: alchemy: Fix double free on devboard device
- registration failure
+From: Henrik Ma Johansson <dahankzter@gmail.com>
+Subject: [PATCH RFC v2] io_uring: add IORING_OP_COPY_FILE_RANGE
+Date: Mon, 07 Dec 2026 21:56:46 +0100
+Message-Id: <20261207-cfr-rfc-v2-0-03a205e9c34e@gmail.com>
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261207-kbug-l922-v1-1-bf12914249b2@gmail.com>
-X-B4-Tracking: v=1; b=H4sIACQXF2sC/yXM0QpAQBBA0V/RPNsao4hfkQe7ZhmEdpGSf7d4P
- HW7F3h2wh7K6ALHh3hZ5oAkjsD0zdyxkjYYCClLCHM16r1TU0GkqEBEa9PcUAahXx1bOb9XVf/
- 2ux7YbO8A7vsB8yw17m0AAAA=
-X-Change-ID: 20261207-kbug-l922-29000ff37c26
-To: Thomas Bogendoerfer <tsbogend@alpha.franken.de>
-Cc: Manuel Lauss <manuel.lauss@googlemail.com>, linux-mips@vger.kernel.org, 
- linux-kernel@vger.kernel.org, Zijie Zhao <zzjas98@gmail.com>
+X-B4-Tracking: v=1; b=H4sIAAAAAAAC/2WNwQ6CMBAFf4Xs2ZpSsAZPJiZ+gFfDoS1bWAPUt
+ Eg0pP9uwaPHeZnMWyCgJwxwyhbwOFMgNyYQuwxMp8YWGTWJQXAheSWOzFjPvDWswLyQyigrS4R
+ kPz1aem+lO9yuF6h/Y3jpB5ppbaxaR2Fy/rP9zfkm/6XnnHF20FXTaORlxe25HRT1e+MGqGOMX
+ +bA3a21AAAA
+X-Change-ID: 20260927-cfr-rfc-3e136acaf64e
+To: Jens Axboe <axboe@kernel.dk>, io-uring@vger.kernel.org
+Cc: Christian Brauner <brauner@kernel.org>, linux-fsdevel@vger.kernel.org, 
+ linux-kernel@vger.kernel.org, Henrik Ma Johansson <dahankzter@gmail.com>
 X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1796675364; l=1773;
- i=zzjas98@gmail.com; s=20261126; h=from:subject:message-id;
- bh=jIzN4IzMqThlB0EcK9aKcOoBaWLGsVT4X+yqopomSC4=;
- b=r4vhNnfeuKAWpnD29yLuzF9avPGGd5iI6FJNf67LW7SWckulX20pV0rI23EXiXka/QTzMBk3F
- fyP9i32SQGdAKOE4R9YbuoTq79GYaneWrCUG7t6zUUuPUnu3LCPciPr
-X-Developer-Key: i=zzjas98@gmail.com; a=ed25519;
- pk=JH1SXIjc6vLfCjl6NzH9q8FTNJnOj4FyHWYhz1uELOE=
-X-Endpoint-Received: by B4 Relay for zzjas98@gmail.com/20261126 with auth_id=1645
+X-Developer-Signature: v=1; a=openpgp-sha256; l=4663; i=dahankzter@gmail.com;
+ h=from:subject:message-id; bh=sXY5s3DwyKnaGtdExsiLfIwYiYQYbfH5XQ0FHDFr/Lw=;
+ b=owGbwMvMwCXG83nVLZlv8sKMp9WSGLLFZSd4a/ReDvMR22TRbf94ajNTirueqcCZ0LbOJceKN
+ 3ofFNzZUcrCIMbFICumyHKpxnXhOYYbuY4pHxJg5rAygQxh4OIUgImwn2D4K560KWP3nu2bFu/4
+ +XGCWOivk/Pa7jZGzqg1it8aqmzBWsHw3/G3xs4ZuvtL/jS3vJbUb+x/wqDYJR/bs3dDj+jk0Nu
+ mnAA=
+X-Developer-Key: i=dahankzter@gmail.com; a=openpgp;
+ fpr=D27C45A1CE00D86D4164F0600CF3AADA1CF61F13
+X-Endpoint-Received: by B4 Relay for dahankzter@gmail.com/default with auth_id=1067
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-When platform_device_add() fails, db1x_register_pcmcia_socket() and
-db1x_register_norflash() call platform_device_put(), whose release
-callback frees the resource array and platform data attached to the
-device, and then fall through to kfree() the same buffers again.
+Hi,
 
-Skip the frees of what the device now owns. In
-db1x_register_norflash() still free the partition array.
+Rebased onto for-7.5/io_uring and resending as v2 to try to pick this
+back up -- v1 went out back in September and slipped past during 7.4.
 
-Found by a static analysis tool.
+This adds IORING_OP_COPY_FILE_RANGE, a thin io_uring front end for
+vfs_copy_file_range(). A liburing helper, man page and test are ready
+to follow once the kernel side is settled.
 
-Fixes: 27dd65ac9afa ("MIPS: Alchemy: devboards: wire up new PCMCIA driver.")
-Fixes: 206aa6cdadad ("MIPS: Alchemy: physmap-flash for all devboards")
-Signed-off-by: Zijie Zhao <zzjas98@gmail.com>
+Why not splice: copy_file_range lets the filesystem choose how to copy.
+XFS and Btrfs share extents (reflink); NFS, CIFS and Ceph copy server
+side. IORING_OP_SPLICE needs a pipe on one end, so today's io_uring
+alternative is two linked splices through a pipe, which always moves
+every byte. It has been asked for in liburing issues #831 and #1383.
+
+4 GiB copy + fsync, virtme-ng guest (relative numbers only):
+
+                  this op            two linked splices
+  xfs             0.010 s, 0 MiB     3.17 s, 4+ GiB written
+  btrfs           0.010 s, 0 MiB     2.29 s, 4.0 GiB written
+  ext4            3.27 s             3.22 s   (no reflink; both copy)
+
+On loopback NFSv4.2 the copies show up as nfsd COPY operations.
+
+Semantics are the syscall's: the SQE is packed like splice, -1 offsets
+use and advance f_pos, and all checks are vfs_copy_file_range()'s, so
+there are no fs/ changes. The length is clamped to MAX_RW_COUNT since
+cqe->res is 32 bits.
+
+There's no nonblocking path, so it's always punted to io-wq, like
+splice, fallocate and ftruncate. This is not a throughput win: for
+cheap reflinks it is 1.6x (xfs) and 1.2x (btrfs) slower than a
+synchronous call in my runs, because of the punt.
+
+The point is what the punt buys a userspace runtime. Thread-per-core
+runtimes (I'm working on glommio) keep a per-shard blocking thread for
+syscalls the ring can't express, and copy_file_range is one of the last
+runtime-internal users of it, so user work queues behind runtime copies.
+Modelling that with 30 queued 16 MiB copies and a probe task:
+
+                  probe wait, p50     p90
+  thread pool     51-83 ms            52-87 ms
+  this op         28-40 us            45 us - 0.6 ms
+
+Userspace could split its queues instead (Seastar did), but on the ring
+the copy also links with open/fsync/close, completes on the same CQ,
+works with fixed files and can be cancelled: queued copies get
+-ECANCELED, a running byte copy stops early with a short count. One
+caveat: io-wq workers inherit a pinned submitter's CPU mask, which shows
+up as ~3 ms tails, so pinned runtimes want IORING_REGISTER_IOWQ_AFF.
+
+Questions I'd like opinions on:
+
+ 1. Should a short copy break an IOSQE_IO_LINK chain (as read/write/
+    splice do, and as this patch does), or only errors? EOF on the
+    source gives a short count in normal use.
+ 2. audit_skip: set as for the other data transfer ops, since the
+    syscall is in no audit class. Right for an op that can allocate
+    blocks?
+ 3. How should this fit with the thread identity handoff RFC? The issue
+    path works inline or from io-wq unchanged; cheap reflinks look like
+    a good fit for blocking inline issue, long byte copies less so.
+
+Testing: the liburing test passes on xfs, btrfs, ext4, tmpfs and
+NFSv4.2, on release and KASAN+lockdep kernels, and checks error parity
+with copy_file_range(2). No new failures in the liburing suite. Base:
+for-7.5/io_uring at ed5396dbee6e.
+
+AI assistance (Documentation/process/generated-content.rst): v1 (patch,
+test, man page, benchmarks and letter) was drafted with Claude, and the
+v2 rebase and cleanups with Gemini. I reviewed all of it, and I'm
+responsible for it.
+
 ---
-The fix and the changelog were drafted with AI assistance (Claude Code,
-with a second review by OpenAI Codex), then reviewed by the submitter.
-
-Testing:
-- Not compiled: arch/mips/alchemy/devboards/platform.c (mips code,
-  cannot be built on x86).
-- checkpatch.pl --strict: no errors or warnings.
----
- arch/mips/alchemy/devboards/platform.c | 4 ++++
- 1 file changed, 4 insertions(+)
-
-diff --git a/arch/mips/alchemy/devboards/platform.c b/arch/mips/alchemy/devboards/platform.c
-index fbc93d729c50..a91195b0ed63 100644
---- a/arch/mips/alchemy/devboards/platform.c
-+++ b/arch/mips/alchemy/devboards/platform.c
-@@ -143,6 +143,8 @@ int __init db1x_register_pcmcia_socket(phys_addr_t pcmcia_attr_start,
- 		return 0;
- 
- 	platform_device_put(pd);
-+	return ret;
-+
- out:
- 	kfree(sr);
- 	return ret;
-@@ -239,6 +241,8 @@ int __init db1x_register_norflash(unsigned long size, int width,
- 		return ret;
- 
- 	platform_device_put(pd);
-+	goto out1;
-+
- out3:
- 	kfree(pfd);
- out2:
+Changes in v2:
+- Rebased onto for-7.5/io_uring (ed5396dbee6e).
+- Switched req->flags assignment to io_req_set_flags() per commit
+  33e97a6c6080 ("io_uring: use io_req_{set,clear,switch}_flags()").
+- Dropped local -ERESTARTSYS -> -EINTR mapping (and RFC question #4)
+  now that io_issue_sqe() calls io_fixup_restart_res() on IOU_COMPLETE.
+- Also reject non-zero sqe->__pad2[0] in prep.
+- Dropped Assisted-by tag from the patch commit message per commit
+  1e035297ffda; tool disclosure stays in the cover letter.
+- Link to v1: https://patch.msgid.link/20260927-cfr-rfc-v1-0-5b9ddbe0490f@gmail.com
 
 ---
-base-commit: aebb7274476403040d582c61478df8f4a7bf9cd3
-change-id: 20261207-kbug-l922-29000ff37c26
+Henrik Ma Johansson (1):
+      io_uring: add support for copy_file_range
+
+ include/uapi/linux/io_uring.h |  1 +
+ io_uring/opdef.c              | 11 +++++++++
+ io_uring/splice.c             | 57 +++++++++++++++++++++++++++++++++++++++++++
+ io_uring/splice.h             |  3 +++
+ 4 files changed, 72 insertions(+)
+---
+base-commit: ed5396dbee6eee2c1f913d6bf747ba93a252706c
+change-id: 20260927-cfr-rfc-3e136acaf64e
 
 Best regards,
 --  
-Zijie Zhao <zzjas98@gmail.com>
+Henrik Ma Johansson <dahankzter@gmail.com>
 
