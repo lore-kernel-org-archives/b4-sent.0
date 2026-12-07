@@ -1,11 +1,11 @@
 From: Robert Ijtsma <robertijtsma@gmail.com>
-Date: Mon, 07 Dec 2026 08:46:51 +0100
-Subject: [PATCH v5 2/3] media: i2c: ov7251: use
- pm_runtime_put_autosuspend()
+Date: Mon, 07 Dec 2026 08:46:52 +0100
+Subject: [PATCH v5 3/3] media: i2c: ov7251: support non-continuous MIPI
+ clock mode
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261207-ov7251-strobe-ncont-v5-2-74e17dbc55d9@gmail.com>
+Message-Id: <20261207-ov7251-strobe-ncont-v5-3-74e17dbc55d9@gmail.com>
 References: <20261207-ov7251-strobe-ncont-v5-0-74e17dbc55d9@gmail.com>
 In-Reply-To: <20261207-ov7251-strobe-ncont-v5-0-74e17dbc55d9@gmail.com>
 To: Sakari Ailus <sakari.ailus@linux.intel.com>, 
@@ -18,62 +18,78 @@ Cc: Antoine Pichot <antoine.pichot@gmail.com>,
  linux-media@vger.kernel.org, linux-kernel@vger.kernel.org, 
  Robert Ijtsma <robertijtsma@gmail.com>
 X-Mailer: b4 0.15.2
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1796629610; l=1610;
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1796629610; l=1906;
  i=robertijtsma@gmail.com; s=20261122; h=from:subject:message-id;
- bh=avwoi5PNftvuCCK6hbFfirhWxzIg8G0e59sOUjthrO4=;
- b=sfQb/L4q4/UVPe46vvvndzsasOpAVTxaR2WEe8qBz3w46YVPU+ABVms6E9tR/jCqEPLzMKnxp
- 7z50jXcRimkCAYpo0dg0AJfmz7Da4B05OmPcWMkLXqL+jCrrIyCvWEt
+ bh=V7dzKtUYg7jc1kWazkf9jvpDE2p1yVALgbO0MPV2ACY=;
+ b=NE8rK0dOECPuTCptdM+68v0L5wZTyVhq0MAqiXODdNirxZdco3exJuC1kFROIp25N+GN+wCtl
+ Ox0za+6IlLMABxU1CfCB1e4qQ8eBh1v2iLPF1a8InkBp4j06kG75Flr
 X-Developer-Key: i=robertijtsma@gmail.com; a=ed25519;
  pk=qiDyKVqFicxFIR5sB5m+p9SWPKL2/+mMoiQnUx0C9P0=
 X-Endpoint-Received: by B4 Relay for robertijtsma@gmail.com/20261122 with auth_id=1604
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-ov7251_probe() configures runtime PM autosuspend with a 1000 ms delay,
-but ov7251_s_ctrl() and ov7251_s_stream() call pm_runtime_put(),
-immediately powering down the sensor on stream stop or control writes
-instead of keeping it in software standby across the autosuspend window.
+Check V4L2_MBUS_CSI2_NONCONTINUOUS_CLOCK from the parsed CSI-2 endpoint
+in ov7251_check_hwcfg() and set BIT(5) (CLOCK_LANE_GATE) in
+OV7251_MIPI_CTRL00 (0x4800) during power-on when non-continuous clock
+mode is configured, allowing the sensor to gate the MIPI clock lane in
+LP-11 idle periods (required by Qualcomm SC8180X CSIPHY).
 
-Use pm_runtime_put_autosuspend() in ov7251_s_ctrl() and
-ov7251_s_stream().
-
-Fixes: 207f4162f1c9 ("media: i2c: Add pm_runtime support to ov7251")
-Tested-by: Antoine Pichot <antoine.pichot@gmail.com> # Surface Book 2 (IPU3)
 Reviewed-by: Andy Shevchenko <andriy.shevchenko@linux.intel.com>
 Signed-off-by: Robert Ijtsma <robertijtsma@gmail.com>
 ---
- drivers/media/i2c/ov7251.c | 6 +++---
- 1 file changed, 3 insertions(+), 3 deletions(-)
+ drivers/media/i2c/ov7251.c | 18 ++++++++++++++++++
+ 1 file changed, 18 insertions(+)
 
 diff --git a/drivers/media/i2c/ov7251.c b/drivers/media/i2c/ov7251.c
-index b3de3f727df3..fbb056274ad2 100644
+index fbb056274ad2..07f444403ced 100644
 --- a/drivers/media/i2c/ov7251.c
 +++ b/drivers/media/i2c/ov7251.c
-@@ -906,7 +906,7 @@ static int ov7251_s_ctrl(struct v4l2_ctrl *ctrl)
- 		break;
+@@ -82,6 +82,8 @@
+ #define OV7251_TIMING_VTS_REG		0x380e
+ #define OV7251_TIMING_MIN_VTS		1
+ #define OV7251_TIMING_MAX_VTS		0xffff
++#define OV7251_MIPI_CTRL00		0x4800
++#define OV7251_MIPI_CTRL00_CLOCK_LANE_GATE	BIT(5)
+ #define OV7251_INTEGRATION_MARGIN	20
+ 
+ struct reg_value {
+@@ -172,6 +174,7 @@ struct ov7251 {
+ 	u8 timing_format2;
+ 
+ 	bool power_on;
++	bool clock_ncont;
+ 
+ 	struct gpio_desc *enable_gpio;
+ };
+@@ -715,6 +718,19 @@ static int ov7251_set_power_on(struct device *dev)
+ 		goto err_power_off;
  	}
  
--	pm_runtime_put(ov7251->dev);
-+	pm_runtime_put_autosuspend(ov7251->dev);
++	if (ov7251->clock_ncont) {
++		u8 val;
++
++		ret = ov7251_read_reg(ov7251, OV7251_MIPI_CTRL00, &val);
++		if (ret < 0)
++			goto err_power_off;
++
++		ret = ov7251_write_reg(ov7251, OV7251_MIPI_CTRL00,
++				       val | OV7251_MIPI_CTRL00_CLOCK_LANE_GATE);
++		if (ret < 0)
++			goto err_power_off;
++	}
++
+ 	return 0;
  
- 	return ret;
- }
-@@ -1154,14 +1154,14 @@ static int ov7251_s_stream(struct v4l2_subdev *subdev, int enable)
- 	} else {
- 		ret = ov7251_write_reg(ov7251, OV7251_SC_MODE_SELECT,
- 				       OV7251_SC_MODE_SELECT_SW_STANDBY);
--		pm_runtime_put(ov7251->dev);
-+		pm_runtime_put_autosuspend(ov7251->dev);
+ err_power_off:
+@@ -1310,6 +1326,8 @@ static int ov7251_check_hwcfg(struct ov7251 *ov7251)
  	}
  
- 	v4l2_subdev_unlock_state(state);
- 	return ret;
+ 	ov7251->link_freq_idx = j;
++	ov7251->clock_ncont = bus_cfg.bus.mipi_csi2.flags &
++			      V4L2_MBUS_CSI2_NONCONTINUOUS_CLOCK;
  
- err_power_down:
--	pm_runtime_put(ov7251->dev);
-+	pm_runtime_put_autosuspend(ov7251->dev);
- 	v4l2_subdev_unlock_state(state);
- 	return ret;
- }
+ out_free_bus_cfg:
+ 	v4l2_fwnode_endpoint_free(&bus_cfg);
 
 -- 
 2.56.1
