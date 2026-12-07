@@ -1,93 +1,88 @@
-From: Xianwei Zhao <xianwei.zhao@amlogic.com>
-Date: Mon, 07 Dec 2026 09:50:23 +0000
-Subject: [PATCH RESEND v4 2/2] arm64: dts: amlogic: a9: Add IR controller
- support
+From: Athira Palliprath <palliprath@chromium.org>
+Subject: [PATCH v2 0/3] mmc: cqe: Improve CQHCI error logging and recovery
+ reset handling
+Date: Mon, 07 Dec 2026 09:55:28 +0000
+Message-Id: <20261207-cqe-recovery-fix-v2-0-e5fe843058aa@chromium.org>
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261207-a9-ir-v4-2-59697b0e7109@amlogic.com>
-References: <20261207-a9-ir-v4-0-59697b0e7109@amlogic.com>
-In-Reply-To: <20261207-a9-ir-v4-0-59697b0e7109@amlogic.com>
-To: Mauro Carvalho Chehab <mchehab@kernel.org>, 
- Rob Herring <robh@kernel.org>, Krzysztof Kozlowski <krzk+dt@kernel.org>, 
- Conor Dooley <conor+dt@kernel.org>, 
- Neil Armstrong <neil.armstrong@linaro.org>, 
- Kevin Hilman <khilman@baylibre.com>, Jerome Brunet <jbrunet@baylibre.com>, 
- Martin Blumenstingl <martin.blumenstingl@googlemail.com>
-Cc: linux-media@vger.kernel.org, devicetree@vger.kernel.org, 
- linux-arm-kernel@lists.infradead.org, linux-amlogic@lists.infradead.org, 
- linux-kernel@vger.kernel.org, Xianwei Zhao <xianwei.zhao@amlogic.com>
+X-B4-Tracking: v=1; b=H4sIAJCCFmsC/32NQQ6CMBBFr0Jm7Zi2aSpx5T0MC2kHOguoTrGRE
+ O5u5QAu30v++xtkEqYM12YDocKZ01zBnBrw8TGPhBwqg1HGaaM0+hehkE+FZMWBP9j3wTpl7aV
+ VGursKVT1kbx3lSPnJcl6PBT9s39iRaNCq2zfBuOG4P3NR0kTv6dzkhG6fd+/gk9aBLMAAAA=
+X-Change-ID: 20261201-cqe-recovery-fix-bbd460447801
+To: Adrian Hunter <adrian.hunter@intel.com>, 
+ Ritesh Harjani <ritesh.list@gmail.com>, Ulf Hansson <ulfh@kernel.org>
+Cc: linux-mmc@vger.kernel.org, linux-kernel@vger.kernel.org, 
+ Athira Palliprath <palliprath@chromium.org>
 X-Mailer: b4 0.14.3
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1796637027; l=2083;
- i=xianwei.zhao@amlogic.com; s=20251216; h=from:subject:message-id;
- bh=uVqKmngtre8D85X97L1agM7jjiKqs/7e0xWwzs/gfjw=;
- b=yaNpOYAXX+570f+PJBdA1of/2/LtmUO98geUJUVoe08kp/Objs+i5LIPL0c5XqtVnbexQe985
- z83KHJWn37pDwBo3UkpB6qXvse5WV9OGmnR4pnY6a2TS3i8HS43zkLy
-X-Developer-Key: i=xianwei.zhao@amlogic.com; a=ed25519;
- pk=dWwxtWCxC6FHRurOmxEtr34SuBYU+WJowV/ZmRJ7H+k=
-X-Endpoint-Received: by B4 Relay for xianwei.zhao@amlogic.com/20251216 with auth_id=578
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1796637331; l=2730;
+ i=palliprath@chromium.org; h=from:subject:message-id;
+ bh=azdRCXKJJZjhRJtLuY3zxN0fT/oMR5xSCx1Xj0b5KG0=;
+ b=cN4B8/qTNoSK+9vY7aPccUiVoPUf1KEMh0A+VqI7TXFEK4JNyklAndlh70B+ip5NlOl1kBHEu
+ ctocJk4jKkXCeXDsEqjtJXccOlR4IjY6tY1nz2WYmZeHCsikJGht/Ds
+X-Developer-Key: i=palliprath@chromium.org; a=ed25519;
+ pk=tumKET4w5oWCmHTf0TugEzwRThbeZ+jP/wMfBOM/w9U=
+X-Endpoint-Received: by B4 Relay for palliprath@chromium.org/default with auth_id=1651
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-Add the IR controller node for the Amlogic A9 SoC and describe the
-corresponding remote input pin configuration.
+This 3-patch series addresses diagnostics and recovery gaps in the eMMC
+CQE / CQHCI error handling path observed in field crash logs:
 
-Enable the IR controller on the Amlogic A9 A311Y3 BY401 board with the
-proper pinctrl setting.
+1. cqhci_error_irq() currently logs status/cmd_error/data_error/TERRI
+   only at pr_debug() level and never reads CQHCI_CRI or CQHCI_CRA,
+   making bus CRC errors, host timeouts, and card NAND ECC errors
+   indistinguishable in production crash logs.
+2. cqhci_recovery_finish() discards failures from its final cqhci_halt()
+   and cqhci_clear_all_tasks() calls, leaving CQHCI wedged when CMD48
+   succeeds.
+3. Unlike non-CQE recovery, CQE never performs mmc_blk_reset() before a
+   failing request's final retry as long as CMD48 (which ignores CRC)
+   succeeds.
 
-Reviewed-by: Neil Armstrong <neil.armstrong@linaro.org>
-Signed-off-by: Xianwei Zhao <xianwei.zhao@amlogic.com>
+Patch 1 logs the error IRQ details along with CQHCI_CRI and CQHCI_CRA
+via pr_err_ratelimited() once per recovery trigger.
+
+Patch 2 changes struct mmc_cqe_ops::cqe_recovery_finish() to return int
+so final halt/task-clear failures propagate -EIO to mmc_cqe_recovery().
+
+Patch 3 triggers mmc_blk_reset() before dispatching a failing request's
+final CQE retry.
+
+Signed-off-by: Athira Palliprath <palliprath@chromium.org>
 ---
- arch/arm64/boot/dts/amlogic/amlogic-a9-a311y3-by401.dts |  6 ++++++
- arch/arm64/boot/dts/amlogic/amlogic-a9.dtsi             | 14 ++++++++++++++
- 2 files changed, 20 insertions(+)
+Changes in v2:
+- Patch 1: Document why debugfs err_stats is not sufficient for panic /
+  pstore crash logs, drop the redundant pr_debug() and CQHCI_IS_RED
+  branch, and inline cqhci_readl() for CQHCI_CRI/CQHCI_CRA into a single
+  pr_err_ratelimited() call (Adrian Hunter).
+- Split v1 patch 2 into separate patches 2 and 3 (Adrian Hunter).
+- Patch 2: Rename local `ret` to `finish_err` and use
+  `return err ?: finish_err;` in mmc_cqe_recovery(); order local
+  declarations by descending line length in cqhci_recovery_finish()
+  (Adrian Hunter).
+- Patch 3: Rename `cqe_recovery_reset` to `cqe_reset_needed` and remove
+  the unnecessary pre-clear before mmc_cqe_recovery() (Adrian Hunter).
+- Drop bouncing address quic_asutoshd@quicinc.com from To:.
+- Link to v1: https://lore.kernel.org/r/20261201-cqe-recovery-fix-v1-0-404b8d26fdcc@chromium.org
 
-diff --git a/arch/arm64/boot/dts/amlogic/amlogic-a9-a311y3-by401.dts b/arch/arm64/boot/dts/amlogic/amlogic-a9-a311y3-by401.dts
-index a6b380ca47a5..389c9de3dc3c 100644
---- a/arch/arm64/boot/dts/amlogic/amlogic-a9-a311y3-by401.dts
-+++ b/arch/arm64/boot/dts/amlogic/amlogic-a9-a311y3-by401.dts
-@@ -38,3 +38,9 @@ secmon_reserved: secmon@5000000 {
- &uart_b {
- 	status = "okay";
- };
-+
-+&ir {
-+	status = "okay";
-+	pinctrl-0 = <&remote_input_ao_pins>;
-+	pinctrl-names = "default";
-+};
-diff --git a/arch/arm64/boot/dts/amlogic/amlogic-a9.dtsi b/arch/arm64/boot/dts/amlogic/amlogic-a9.dtsi
-index 91f4cf319b0d..b1766ea57c2a 100644
---- a/arch/arm64/boot/dts/amlogic/amlogic-a9.dtsi
-+++ b/arch/arm64/boot/dts/amlogic/amlogic-a9.dtsi
-@@ -246,6 +246,13 @@ test_n: gpio@c0 {
- 					#gpio-cells = <2>;
- 					gpio-ranges = <&aobus_pinctrl 0 (AMLOGIC_GPIO_TEST_N<<8) 1>;
- 				};
-+
-+				func-ir-in {
-+					remote_input_ao_pins: group-remote-input-ao-pins {
-+						pinmux = <AML_PINMUX(AMLOGIC_GPIO_D, 5, 1)>;
-+						bias-disable;
-+					};
-+				};
- 			};
- 
- 			gpio_ao_intc: interrupt-controller@4080 {
-@@ -259,6 +266,13 @@ gpio_ao_intc: interrupt-controller@4080 {
- 					394 395 396 397 398 399 400 401 402 403>;
- 			};
- 
-+			ir: ir@14080 {
-+				compatible = "amlogic,a9-ir", "amlogic,meson-s4-ir";
-+				reg = <0x0 0x14080 0x0 0x30>;
-+				interrupts = <GIC_SPI 413 IRQ_TYPE_EDGE_RISING>;
-+				status = "disabled";
-+			};
-+
- 			uart_b: serial@1e000 {
- 				compatible = "amlogic,a9-uart",
- 					     "amlogic,meson-s4-uart";
+---
+Athira Palliprath (3):
+      mmc: cqhci: Log error IRQ details and card R1 status on recovery
+      mmc: cqe: Propagate error from cqe_recovery_finish()
+      mmc: block: Reset card before final CQE recovery retry
 
+ drivers/mmc/core/block.c      |  6 +++++-
+ drivers/mmc/core/core.c       |  8 ++++----
+ drivers/mmc/core/queue.h      |  1 +
+ drivers/mmc/host/cqhci-core.c | 20 +++++++++++++-------
+ drivers/mmc/host/mmc_hsq.c    |  4 +++-
+ include/linux/mmc/host.h      |  2 +-
+ 6 files changed, 27 insertions(+), 14 deletions(-)
+---
+base-commit: d2616724e01132376c78872b8324f38659af9f28
+change-id: 20261201-cqe-recovery-fix-bbd460447801
+
+Best regards,
 -- 
-2.52.0
+Athira Palliprath <palliprath@chromium.org>
 
