@@ -1,58 +1,102 @@
-From: Dave Airlie <airlied@redhat.com>
-Date: Mon, 07 Dec 2026 13:28:38 +1000
-Subject: [PATCH 8/8] nouveau/fsp: set mctp version 1.
+From: Anh Nguyen Hoang <anhnh.4work@gmail.com>
+Date: Sun, 06 Dec 2026 21:31:32 -0600
+Subject: [PATCH] ceph: do not copy unset bytes into snapshot file handles
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261207-nouveau-cleanups-v1-8-8f214108993f@redhat.com>
-References: <20261207-nouveau-cleanups-v1-0-8f214108993f@redhat.com>
-In-Reply-To: <20261207-nouveau-cleanups-v1-0-8f214108993f@redhat.com>
-To: Lyude Paul <lyude.paul@maintainer.cc>, 
- Danilo Krummrich <dakr@kernel.org>, David Airlie <airlied@gmail.com>
-Cc: dri-devel@lists.freedesktop.org, nouveau@lists.freedesktop.org, 
- Dave Airlie <airlied@redhat.com>
-X-Mailer: b4 0.14.3
-X-Developer-Signature: v=1; a=openpgp-sha256; l=876; i=airlied@redhat.com;
- h=from:subject:message-id; bh=KfuE1jYUh34aokftqIW3tF3NehGEN4ypoc/JxTJLWLs=;
- b=owEBbQKS/ZANAwAKAQx081l5xIa+AcsmYgBrFifmbTpi0AUtq69u/QTt+9YFw+M8QMYPTOOJD
- 8ufKgvrnBmJAjMEAAEKAB0WIQQQptkdobBb0p9t66wMdPNZecSGvgUCaxYn5gAKCRAMdPNZecSG
- vnIrD/wIiBW3gLZhXLxqkW9dqRDmOjPWyLKkcGqusYMeJFQQXe6O90RFH9bZ66qwsZM/4b2mC/3
- NpBdoGlHp+alpN3z7+hjX+XvFeC6xpze9t7lD19seecM0jJItAvc+6th5PQVZPbyybEt4bouKEL
- MgQHQNICsRb6YpYLD0YaS26roLsLcSTyXxLQqjBUR+9U73zbt23QHyqOPL78G9QuYtMZiKkoH4i
- YAE8yeqrD2ppQ/OSD33EgL0qS5ysatA3qxomEPxI/Y5ytW/YIflid1u/RiIllPApF0CtnxH3yiS
- OAZWa6COeoRw5z4cZ9NAub5+/qDKUp6Z7NvGxj6g5mF/qwvE9NlLILUZ8ZnP/xaA1dD2byS3GQf
- MWWEASFjdAtfdrpt3fiEn72rXGlGeILEo5lmbvCyUY0lRm6Reo497kUt/uAbCfkd37xKHQG88b/
- hPuNPHGivQ/tqeleBmKipTkF3PgBqxMP8327ePttFEihJj+y4YUM+UGRJzCetS9zj3I77gHpvzM
- Wjp5jhvKX2ePUnkLtbsk+XY3yrsC7qHOazfXcmbCRWU9RY1bEPIqZtWAx7PrPyg3KxuLmJgwWQa
- SM89t3GZ3bXALBOJEICTlNXdS+wMwKu897o98fb2eGfDWuRqLp94gxJp5732gSfmDR2+ZrpfYns
- nLKfCwqojwDcuNQ==
-X-Developer-Key: i=airlied@redhat.com; a=openpgp;
- fpr=10A6D91DA1B05BD29F6DEBAC0C74F35979C486BE
-X-Endpoint-Received: by B4 Relay for airlied@redhat.com/default with auth_id=1321
+Message-Id: <20261206-kbug-l033-v1-1-017eb6b6fdd5@gmail.com>
+X-B4-Tracking: v=1; b=H4sIAJMoFmsC/6tWKk4tykwtVrJSqFYqSi3LLM7MzwNyDHUUlJIzE
+ vPSU3UzU4B8JSMDIzNDIwMz3eyk0nTdHANjY10DkyRzC6Mk0zRjoyQloPqCotS0zAqwWdGxEH5
+ xaVJWanIJyACl2loABKffZW0AAAA=
+X-Change-ID: 20261206-kbug-l033-04b782b5f32b
+To: Ilya Dryomov <idryomov@gmail.com>, Alex Markuze <amarkuze@redhat.com>, 
+ Xiubo Li <xiubo.li@clyso.com>
+Cc: Viacheslav Dubeyko <slava@dubeyko.com>, "Yan, Zheng" <zyan@redhat.com>, 
+ ceph-devel@vger.kernel.org, linux-kernel@vger.kernel.org, 
+ stable@vger.kernel.org, Anh Nguyen Hoang <anhnh.4work@gmail.com>
+X-Mailer: b4 0.16.0
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1796614291; l=2976;
+ i=anhnh.4work@gmail.com; s=20261127; h=from:subject:message-id;
+ bh=43OxBnyMVfvUVRS9lcB8GXXvBHKcqrLw6fpnEBFFURw=;
+ b=kaPtImyrx+Cz2S+WXWKzAK/hrUfSO3QQEf4FVY/Ve3fZASGKPI37Jh/zDHutg1CBwyRXX4xOB
+ JofH1rURRVWCzFyK63jICCQLSdo7oxZ9RDBNC+LbpfSFtdvxZp6OkMY
+X-Developer-Key: i=anhnh.4work@gmail.com; a=ed25519;
+ pk=9NJ/0SKqaFZmt1/I5XY11TZSNY2ys6RWB3gvqzrLHmI=
+X-Endpoint-Received: by B4 Relay for anhnh.4work@gmail.com/20261127 with auth_id=1662
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-this follows what open gpu does.
+ceph_encode_snapfh() has no parent to store for the .snap directory
+and for a snapshot's top directory. In that case it does
 
-Signed-off-by: Dave Airlie <airlied@redhat.com>
+	sfh->parent_ino = sfh->ino;
+
+but sfh->ino is only set a few lines later. So parent_ino gets
+whatever was in the caller's buffer.
+
+fanotify allocates its buffer for this 28-byte handle with kmalloc()
+and does not clear it. A FAN_REPORT_FID event for such a directory
+then carries 8 bytes of old kernel memory in parent_ino and copies
+them to user space. An unprivileged user can read them with an inode
+mark on a directory they can open. The handle in the event also does
+not match the one name_to_handle_at() returns for the same directory.
+
+Store 0 in parent_ino. name_to_handle_at() and overlayfs pass a
+zeroed buffer, so they have always got 0 here. overlayfs keeps such
+handles on disk and compares them byte for byte, so storing 0 keeps
+all those handles unchanged.
+
+The decoder is not changed. For the .snap directory it does not use
+parent_ino. For a snapshot's top directory it sends parent_ino and
+hash to the MDS with the lookup, and handles from name_to_handle_at()
+have always carried 0 there. exportfs finds a directory's parent with
+get_parent(), not from the handle.
+
+Found by an automated code-checking tool.
+
+Fixes: 570df4e9c23f ("ceph: snapshot nfs re-export")
+Cc: stable@vger.kernel.org
+Signed-off-by: Anh Nguyen Hoang <anhnh.4work@gmail.com>
 ---
- drivers/gpu/drm/nouveau/nvkm/subdev/fsp/gh100.c | 3 ++-
- 1 file changed, 2 insertions(+), 1 deletion(-)
+Tested on v7.4-rc4-571-g9437ee8b6cf6 (x86_64, QEMU), CephFS from a
+one-node Ceph 19 cluster. Before: FAN_REPORT_FID events for d/.snap
+and d/.snap/s1 carry leftover heap bytes in parent_ino, also for
+uid 1000 with an inode mark on d/.snap. After: parent_ino is 0 and
+the handle equals the one from name_to_handle_at().
+The other option is to store the directory's own inode number, as the
+old line seems to have meant. That would change the handles that
+name_to_handle_at() and overlayfs have produced so far.
+NFSv4 LOOKUP builds the handle over the old one, so parent_ino usually
+held the directory's own inode number there. It is 0 after this patch.
 
-diff --git a/drivers/gpu/drm/nouveau/nvkm/subdev/fsp/gh100.c b/drivers/gpu/drm/nouveau/nvkm/subdev/fsp/gh100.c
-index 11c50f31375f..f336f63cf2d4 100644
---- a/drivers/gpu/drm/nouveau/nvkm/subdev/fsp/gh100.c
-+++ b/drivers/gpu/drm/nouveau/nvkm/subdev/fsp/gh100.c
-@@ -158,7 +158,8 @@ gh100_fsp_boot_gsp_fmc(struct nvkm_fsp *fsp, u64 args_addr, u32 rsvd_size, bool
- 		NVDM_PAYLOAD_COT cot;
- 	} msg = {};
- 
--	msg.mctp_header = NVVAL(MCTP, HEADER, SOM, 1) |
-+	msg.mctp_header = NVVAL(MCTP, HEADER, VERSION, 1) |
-+			  NVVAL(MCTP, HEADER, SOM, 1) |
- 			  NVVAL(MCTP, HEADER, EOM, 1) |
- 			  NVVAL(MCTP, HEADER, SEID, 0) |
- 			  NVVAL(MCTP, HEADER, SEQ, 0);
+This patch was drafted with AI assistance (Claude, claude-fable-5-2).
 
--- 
-2.56.1
+Testing:
+- Compile-tested on x86_64 (allmodconfig, W=1): fs/ceph/export.o; no new
+  warnings.
+- checkpatch.pl --strict: no errors or warnings.
+---
+ fs/ceph/export.c | 2 +-
+ 1 file changed, 1 insertion(+), 1 deletion(-)
+
+diff --git a/fs/ceph/export.c b/fs/ceph/export.c
+index 1466c46f0691..8edad0c42475 100644
+--- a/fs/ceph/export.c
++++ b/fs/ceph/export.c
+@@ -78,7 +78,7 @@ static int ceph_encode_snapfh(struct inode *inode, u32 *rawfh, int *max_len,
+ 	if (no_parent) {
+ 		if (!S_ISDIR(inode->i_mode))
+ 			goto out;
+-		sfh->parent_ino = sfh->ino;
++		sfh->parent_ino = 0;
+ 		sfh->hash = 0;
+ 	}
+ 	sfh->ino = ceph_ino(inode);
+
+---
+base-commit: a407f99619029b76548774af1006319f810bb345
+change-id: 20261206-kbug-l033-04b782b5f32b
+
+Best regards,
+--  
+Anh Nguyen Hoang <anhnh.4work@gmail.com>
 
