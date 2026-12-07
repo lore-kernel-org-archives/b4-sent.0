@@ -1,11 +1,10 @@
 From: Dave Airlie <airlied@redhat.com>
-Date: Mon, 07 Dec 2026 13:28:35 +1000
-Subject: [PATCH 5/8] nouveau/gsp: fifo/gr: add memory targets to the fifo
- channel setup
+Date: Mon, 07 Dec 2026 13:28:36 +1000
+Subject: [PATCH 6/8] nouveau/gsp: disp: add non-vram memory target support
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261207-nouveau-cleanups-v1-5-8f214108993f@redhat.com>
+Message-Id: <20261207-nouveau-cleanups-v1-6-8f214108993f@redhat.com>
 References: <20261207-nouveau-cleanups-v1-0-8f214108993f@redhat.com>
 In-Reply-To: <20261207-nouveau-cleanups-v1-0-8f214108993f@redhat.com>
 To: Lyude Paul <lyude.paul@maintainer.cc>, 
@@ -13,171 +12,83 @@ To: Lyude Paul <lyude.paul@maintainer.cc>,
 Cc: dri-devel@lists.freedesktop.org, nouveau@lists.freedesktop.org, 
  Dave Airlie <airlied@redhat.com>
 X-Mailer: b4 0.14.3
-X-Developer-Signature: v=1; a=openpgp-sha256; l=6996; i=airlied@redhat.com;
- h=from:subject:message-id; bh=1/zJMM9jKjBEEmVIUXQQIydRI5Fk8B8r2LpvaUuLDIU=;
- b=owEBbQKS/ZANAwAKAQx081l5xIa+AcsmYgBrFifmUPhmGJbbx0xEmPbjEm+3bYej5VDrvcR+5
- dTQwydWfHuJAjMEAAEKAB0WIQQQptkdobBb0p9t66wMdPNZecSGvgUCaxYn5gAKCRAMdPNZecSG
- vpXUD/9lvzGn5inJ+1NPoMDwdinqXx1+cT+6v+Qd8wRlfFWXn3OY/kz+XPv0+GuA31EgDSN2xkw
- QYHGqOnD7eTHT6npNiiN8aKWkHwez97Vf7I3NS8BIZzxkdT4HW8/dsZQJU6gYARGhPnuJBFUda0
- MxtojbOMHjRaVGFtFnVx5J/LJHQeyE0AafbrHhYJFyesrnn8FaGYsrproWTQK16rFeZ2P/wpXBK
- NHitEdrJPHcAOLGkuHSkg0JZ2koXn8PC+s/dUAz3x+FNYiRkGOpZ6Dnl4dIJLYhuzBwzQOZlgrf
- aDhuEXwTyWvzOtDb9YxFyiK3b2kayBOq/n2XtSc8I6bo6UAwElxzX0mg25e49Q10XBy4b4r/e+c
- Y6YjkYG0Zgy+Vx6FY5ECWE2U29oa3m6ydyTBIWHADIFhyNkdQvfsuB+Puazxwo35so5SfBY6LTo
- n/aIsgrKrLzPkFgrFn0Qi2I7/elcL8OLBD1yYUNe4w4aXC+SCgFXfbIxoar0xEV5TVa4kFOJeJv
- yOGEGZUH1geIZf0RsSmgTdDuq+Toh8QFy+C4CmpKqER62n7eEt3OGcWmpQlbHClHGnvNVRKWFWe
- UOc7H6uMuaYPWriRgmxRVqNgLWsq7G59mvPHEa6cov3P5an8gdl3rv13Q/I9Ei+/a2mMXAtGUrr
- Npo7Q9HZncGR4/Q==
+X-Developer-Signature: v=1; a=openpgp-sha256; l=2549; i=airlied@redhat.com;
+ h=from:subject:message-id; bh=PWu6uwP37RTsg92gZKVHvTDoQGZTSRptQKwiPnxDMRA=;
+ b=owEBbQKS/ZANAwAKAQx081l5xIa+AcsmYgBrFifm+1um4qmm8SXo5uXs/sS/oTtC+uKpE+1nI
+ 5X9ZwHTumCJAjMEAAEKAB0WIQQQptkdobBb0p9t66wMdPNZecSGvgUCaxYn5gAKCRAMdPNZecSG
+ vjrlD/0VUji+hp6Wg35ePtBaxxYK+LSm8WLfEf3mQcH1s+dOrL3q7FFiqKiKLRs7P4jVD3OaEId
+ l/rjnb4F4YGyJuXr0gKUAQj1tlGEPH6moTazJ2Xm6SlpPctfGClUr80TcU1UeGD+nWEAIpkREEW
+ g/GRyy2We6Jr8o2CY+8u2r57+O7LBtv03rkpBh0QBRziUW4XcvLC6kXFcqTXdHVQwBm9RTNMMb+
+ wGji0vV1nUnH2uKISy9klxVVcA+r8DDBPNjLy/8WeYG5Pz67AO+hYIe4zCutPLuowuV4Y31U2Z5
+ 5mbR4Yvn5FX+b9XI/AJlwVOFdRJXzOTiT4ricui1ndTXg/r4wuIfWA0JPFBL6Ptx1t9DgdE3UOK
+ wl6Hoq/uUeUlwMUjK6E7gnn6juXhM2zKQQZhS78VeBAh4BPXZP+ajjSp9CyOE1W36+OStpFMJc8
+ L2hbB4A/hYAmyBoGKtZPtw0CSTQ5T7VB3veXi/5LL+bdKGthgg/t8/Qmxb3CtWcSDfThJDyxWmg
+ A5n7PK289F/811FKkhki68mhb7JmeGiw1UO/fjtfj/2LZTjiHS0pnCExbLEAX+fCSxLLjtTMZmG
+ FpJGam0Z8mPpRYvvjHGfhz5Wr8VyO3q5/Ia+9GhJKZ+Z0i98wTZM7wkt55J3FFX8BNpQeIC78Dw
+ +2ZnWfhvrDbxabQ==
 X-Developer-Key: i=airlied@redhat.com; a=openpgp;
  fpr=10A6D91DA1B05BD29F6DEBAC0C74F35979C486BE
 X-Endpoint-Received: by B4 Relay for airlied@redhat.com/default with auth_id=1321
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-This will allow channels to point at other memory types, this
-should have no effect on current systems.
+This just allows for other types of memory to be used,
+it should have no effect on current supported systems.
 
 Signed-off-by: Dave Airlie <airlied@redhat.com>
 ---
- drivers/gpu/drm/nouveau/nvkm/engine/fifo/chan.c        | 12 ++++++++----
- drivers/gpu/drm/nouveau/nvkm/subdev/gsp/rm/r535/fifo.c | 16 +++++++++-------
- drivers/gpu/drm/nouveau/nvkm/subdev/gsp/rm/r535/gr.c   |  4 +++-
- drivers/gpu/drm/nouveau/nvkm/subdev/gsp/rm/r570/fifo.c | 12 ++++++------
- drivers/gpu/drm/nouveau/nvkm/subdev/gsp/rm/r570/gr.c   |  2 ++
- drivers/gpu/drm/nouveau/nvkm/subdev/gsp/rm/rm.h        |  2 ++
- 6 files changed, 30 insertions(+), 18 deletions(-)
+ drivers/gpu/drm/nouveau/nvkm/subdev/gsp/rm/r535/disp.c | 18 +++++++++++++-----
+ .../drm/nouveau/nvkm/subdev/gsp/rm/r535/nvrm/disp.h    |  2 ++
+ 2 files changed, 15 insertions(+), 5 deletions(-)
 
-diff --git a/drivers/gpu/drm/nouveau/nvkm/engine/fifo/chan.c b/drivers/gpu/drm/nouveau/nvkm/engine/fifo/chan.c
-index 418a8918bcb8..6ef84b862314 100644
---- a/drivers/gpu/drm/nouveau/nvkm/engine/fifo/chan.c
-+++ b/drivers/gpu/drm/nouveau/nvkm/engine/fifo/chan.c
-@@ -446,10 +446,14 @@ nvkm_chan_new_(const struct nvkm_chan_func *func, struct nvkm_runl *runl, int ru
- 				return -EINVAL;
- 			}
+diff --git a/drivers/gpu/drm/nouveau/nvkm/subdev/gsp/rm/r535/disp.c b/drivers/gpu/drm/nouveau/nvkm/subdev/gsp/rm/r535/disp.c
+index f5f22173fc2c..1bffe0fb346b 100644
+--- a/drivers/gpu/drm/nouveau/nvkm/subdev/gsp/rm/r535/disp.c
++++ b/drivers/gpu/drm/nouveau/nvkm/subdev/gsp/rm/r535/disp.c
+@@ -1482,9 +1482,6 @@ r535_disp_oneinit(struct nvkm_disp *disp)
+ 	if (ret)
+ 		return ret;
  
--			ret = nvkm_memory_kmap(userd, &chan->userd.mem);
--			if (ret) {
--				RUNL_DEBUG(runl, "userd %d", ret);
--				return ret;
-+			if (nvkm_memory_target(userd) == NVKM_MEM_TARGET_VRAM) {
-+				ret = nvkm_memory_kmap(userd, &chan->userd.mem);
-+				if (ret) {
-+					RUNL_DEBUG(runl, "userd %d", ret);
-+					return ret;
-+				}
-+			} else {
-+				chan->userd.mem = nvkm_memory_ref(userd);
- 			}
+-	if (WARN_ON(nvkm_memory_target(disp->inst->memory) != NVKM_MEM_TARGET_VRAM))
+-		return -EINVAL;
+-
+ 	ctrl = nvkm_gsp_rm_ctrl_get(&gsp->internal.device.subdevice,
+ 				    NV2080_CTRL_CMD_INTERNAL_DISPLAY_WRITE_INST_MEM,
+ 				    sizeof(*ctrl));
+@@ -1493,8 +1490,19 @@ r535_disp_oneinit(struct nvkm_disp *disp)
  
- 			chan->userd.base = ouserd;
-diff --git a/drivers/gpu/drm/nouveau/nvkm/subdev/gsp/rm/r535/fifo.c b/drivers/gpu/drm/nouveau/nvkm/subdev/gsp/rm/r535/fifo.c
-index 6603b1951772..76adb39deb0d 100644
---- a/drivers/gpu/drm/nouveau/nvkm/subdev/gsp/rm/r535/fifo.c
-+++ b/drivers/gpu/drm/nouveau/nvkm/subdev/gsp/rm/r535/fifo.c
-@@ -121,18 +121,18 @@ r535_chan_alloc(struct nvkm_gsp_device *device, u32 handle,
+ 	ctrl->instMemPhysAddr = nvkm_memory_addr(disp->inst->memory);
+ 	ctrl->instMemSize = nvkm_memory_size(disp->inst->memory);
+-	ctrl->instMemAddrSpace = ADDR_FBMEM;
+-	ctrl->instMemCpuCacheAttr = NV_MEMORY_WRITECOMBINED;
++
++	enum nvkm_memory_target target = nvkm_memory_target(disp->inst->memory);
++
++	if (target == NVKM_MEM_TARGET_HOST) {
++		ctrl->instMemAddrSpace = ADDR_SYSMEM;
++		ctrl->instMemCpuCacheAttr = NV_MEMORY_CACHED;
++	} else if (target == NVKM_MEM_TARGET_NCOH) {
++		ctrl->instMemAddrSpace = ADDR_SYSMEM;
++		ctrl->instMemCpuCacheAttr = NV_MEMORY_UNCACHED;
++	} else {
++		ctrl->instMemAddrSpace = ADDR_FBMEM;
++		ctrl->instMemCpuCacheAttr = NV_MEMORY_WRITECOMBINED;
++	}
  
- 	args->instanceMem.base = chan_args->inst_addr;
- 	args->instanceMem.size = fifo->func->chan.func->inst->size;
--	args->instanceMem.addressSpace = 2;
--	args->instanceMem.cacheAttrib = 1;
-+	args->instanceMem.addressSpace = chan_args->inst_target == NVKM_MEM_TARGET_VRAM ? 2 : 1;
-+	args->instanceMem.cacheAttrib = chan_args->inst_target == NVKM_MEM_TARGET_HOST ? 0 : 1;
+ 	ret = nvkm_gsp_rm_ctrl_wr(&gsp->internal.device.subdevice, ctrl);
+ 	if (ret)
+diff --git a/drivers/gpu/drm/nouveau/nvkm/subdev/gsp/rm/r535/nvrm/disp.h b/drivers/gpu/drm/nouveau/nvkm/subdev/gsp/rm/r535/nvrm/disp.h
+index 7b7539639540..5fb4a5b628a6 100644
+--- a/drivers/gpu/drm/nouveau/nvkm/subdev/gsp/rm/r535/nvrm/disp.h
++++ b/drivers/gpu/drm/nouveau/nvkm/subdev/gsp/rm/r535/nvrm/disp.h
+@@ -16,6 +16,8 @@ typedef struct NV2080_CTRL_INTERNAL_DISPLAY_WRITE_INST_MEM_PARAMS {
+     NvU32 instMemCpuCacheAttr;
+ } NV2080_CTRL_INTERNAL_DISPLAY_WRITE_INST_MEM_PARAMS;
  
- 	args->userdMem.base = chan_args->userd_addr;
- 	args->userdMem.size = fifo->func->chan.func->userd->size;
--	args->userdMem.addressSpace = 2;
--	args->userdMem.cacheAttrib = 1;
-+	args->userdMem.addressSpace = chan_args->userd_target == NVKM_MEM_TARGET_VRAM ? 2 : 1;
-+	args->userdMem.cacheAttrib = chan_args->userd_target == NVKM_MEM_TARGET_HOST ? 0 : 1;
++#define NV_MEMORY_CACHED             0
++#define NV_MEMORY_UNCACHED           1
+ #define NV_MEMORY_WRITECOMBINED      2
  
- 	args->ramfcMem.base = chan_args->inst_addr;
- 	args->ramfcMem.size = 0x200;
--	args->ramfcMem.addressSpace = 2;
--	args->ramfcMem.cacheAttrib = 1;
-+	args->ramfcMem.addressSpace = chan_args->inst_target == NVKM_MEM_TARGET_VRAM ? 2 : 1;
-+	args->ramfcMem.cacheAttrib = chan_args->inst_target == NVKM_MEM_TARGET_HOST ? 0 : 1;
- 
- 	args->mthdbufMem.base = chan_args->mthdbuf_addr;
- 	args->mthdbufMem.size = fifo->rm.mthdbuf_size;
-@@ -189,7 +189,9 @@ r535_chan_ramfc_write(struct nvkm_chan *chan, u64 offset, u64 length, u32 devm,
- 		.mthdbuf_addr = chan->rm.mthdbuf.addr,
- 		.vmm = chan->vmm,
- 		.gpfifo_offset = offset,
--		.gpfifo_length = length
-+		.gpfifo_length = length,
-+		.inst_target = nvkm_memory_target(chan->inst->memory),
-+		.userd_target = nvkm_memory_target(chan->userd.mem),
- 	};
- 	ret = rmapi->fifo->chan.alloc(&chan->vmm->rm.device, NVKM_RM_CHAN(chan->id),
- 				      &chan_args, &chan->rm.object);
-diff --git a/drivers/gpu/drm/nouveau/nvkm/subdev/gsp/rm/r535/gr.c b/drivers/gpu/drm/nouveau/nvkm/subdev/gsp/rm/r535/gr.c
-index a36de4e5633b..d87ac73b42ab 100644
---- a/drivers/gpu/drm/nouveau/nvkm/subdev/gsp/rm/r535/gr.c
-+++ b/drivers/gpu/drm/nouveau/nvkm/subdev/gsp/rm/r535/gr.c
-@@ -315,7 +315,9 @@ r535_gr_oneinit(struct nvkm_gr *base)
- 		.mthdbuf_addr = nvkm_memory_addr(golden.inst) + 0x2000,
- 		.vmm = golden.vmm,
- 		.gpfifo_offset = 0,
--		.gpfifo_length = 0x1000
-+		.gpfifo_length = 0x1000,
-+		.inst_target = nvkm_memory_target(golden.inst),
-+		.userd_target = nvkm_memory_target(golden.inst),
- 	};
- 	ret = rm->api->fifo->chan.alloc(&golden.vmm->rm.device, NVKM_RM_CHAN(0),
- 					&chan_args, &golden.chan);
-diff --git a/drivers/gpu/drm/nouveau/nvkm/subdev/gsp/rm/r570/fifo.c b/drivers/gpu/drm/nouveau/nvkm/subdev/gsp/rm/r570/fifo.c
-index e28c7251ea10..f6169390d4f1 100644
---- a/drivers/gpu/drm/nouveau/nvkm/subdev/gsp/rm/r570/fifo.c
-+++ b/drivers/gpu/drm/nouveau/nvkm/subdev/gsp/rm/r570/fifo.c
-@@ -66,18 +66,18 @@ r570_chan_alloc(struct nvkm_gsp_device *device, u32 handle,
- 
- 	args->instanceMem.base = chan_args->inst_addr;
- 	args->instanceMem.size = fifo->func->chan.func->inst->size;
--	args->instanceMem.addressSpace = 2;
--	args->instanceMem.cacheAttrib = 1;
-+	args->instanceMem.addressSpace = chan_args->inst_target == NVKM_MEM_TARGET_VRAM ? 2 : 1;
-+	args->instanceMem.cacheAttrib = chan_args->inst_target == NVKM_MEM_TARGET_HOST ? 0 : 1;
- 
- 	args->userdMem.base = chan_args->userd_addr;
- 	args->userdMem.size = fifo->func->chan.func->userd->size;
--	args->userdMem.addressSpace = 2;
--	args->userdMem.cacheAttrib = 1;
-+	args->userdMem.addressSpace = chan_args->userd_target == NVKM_MEM_TARGET_VRAM ? 2 : 1;
-+	args->userdMem.cacheAttrib = chan_args->userd_target == NVKM_MEM_TARGET_HOST ? 0 : 1;
- 
- 	args->ramfcMem.base = chan_args->inst_addr;
- 	args->ramfcMem.size = 0x200;
--	args->ramfcMem.addressSpace = 2;
--	args->ramfcMem.cacheAttrib = 1;
-+	args->ramfcMem.addressSpace = chan_args->inst_target == NVKM_MEM_TARGET_VRAM ? 2 : 1;
-+	args->ramfcMem.cacheAttrib = chan_args->inst_target == NVKM_MEM_TARGET_HOST ? 0 : 1;
- 
- 	args->mthdbufMem.base = chan_args->mthdbuf_addr;
- 	args->mthdbufMem.size = fifo->rm.mthdbuf_size;
-diff --git a/drivers/gpu/drm/nouveau/nvkm/subdev/gsp/rm/r570/gr.c b/drivers/gpu/drm/nouveau/nvkm/subdev/gsp/rm/r570/gr.c
-index 354562ba9d35..1a9616198d54 100644
---- a/drivers/gpu/drm/nouveau/nvkm/subdev/gsp/rm/r570/gr.c
-+++ b/drivers/gpu/drm/nouveau/nvkm/subdev/gsp/rm/r570/gr.c
-@@ -141,6 +141,8 @@ r570_gr_scrubber_init(struct r535_gr *gr)
- 		.vmm = gr->scrubber.vmm,
- 		.gpfifo_offset = 0,
- 		.gpfifo_length = 0x1000,
-+		.inst_target = nvkm_memory_target(gr->scrubber.inst),
-+		.userd_target = nvkm_memory_target(gr->scrubber.inst),
- 	};
- 	ret = rm->api->fifo->chan.alloc(&gr->scrubber.vmm->rm.device, KGRAPHICS_SCRUBBER_HANDLE_CHANNEL,
- 					&chan_args, &gr->scrubber.chan);
-diff --git a/drivers/gpu/drm/nouveau/nvkm/subdev/gsp/rm/rm.h b/drivers/gpu/drm/nouveau/nvkm/subdev/gsp/rm/rm.h
-index d902a3e12986..e4330ea2b1a7 100644
---- a/drivers/gpu/drm/nouveau/nvkm/subdev/gsp/rm/rm.h
-+++ b/drivers/gpu/drm/nouveau/nvkm/subdev/gsp/rm/rm.h
-@@ -42,6 +42,8 @@ struct nvkm_rm_chan_alloc_args {
- 	struct nvkm_vmm *vmm;
- 	u64 gpfifo_offset;
- 	u32 gpfifo_length;
-+	enum nvkm_memory_target inst_target;
-+	enum nvkm_memory_target userd_target;
- };
- 
- struct nvkm_rm_api {
+ #define NV04_DISPLAY_COMMON                      (0x00000073)
 
 -- 
 2.56.1
