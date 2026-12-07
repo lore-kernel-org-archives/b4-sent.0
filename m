@@ -1,10 +1,11 @@
 From: Michael Reeves <michael.reeves077@gmail.com>
-Date: Mon, 07 Dec 2026 12:35:03 +0000
-Subject: [PATCH v6 7/8] arm64: dts: apple: Add MTP DockChannel HID nodes
+Date: Mon, 07 Dec 2026 12:35:04 +0000
+Subject: [PATCH v6 8/8] arm64: dts: apple: Enable DockChannel HID on M2 and
+ M3 laptops
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261207-b4-apple-mtp-keyboard-v6-7-5981a5a9700d@gmail.com>
+Message-Id: <20261207-b4-apple-mtp-keyboard-v6-8-5981a5a9700d@gmail.com>
 References: <20261207-b4-apple-mtp-keyboard-v6-0-5981a5a9700d@gmail.com>
 In-Reply-To: <20261207-b4-apple-mtp-keyboard-v6-0-5981a5a9700d@gmail.com>
 To: Sven Peter <sven@kernel.org>, Janne Grunau <j@jannau.net>, 
@@ -18,328 +19,323 @@ Cc: asahi@lists.linux.dev, linux-arm-kernel@lists.infradead.org,
  linux-kernel@vger.kernel.org, devicetree@vger.kernel.org, 
  linux-input@vger.kernel.org, Hector Martin <marcan@marcan.st>
 X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1796646898; l=11060;
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1796646898; l=6829;
  i=michael.reeves077@gmail.com; s=20261107; h=from:subject:message-id;
- bh=DM4cfYkLF6YbXnsvv/rKxM6D8j89SzRXiIf9CkKHsfk=;
- b=DOHxgfzcaTYkxwTPLnO1eHCbcb6S0iCA16J3eHmZQQHOr4Nh0CkCqNaGL/Mu2emGQLhfDWxwz
- cNKGPXIxLQ3BTZfD7XRvpzrr6rXGY4h+IRLJ6eD/Rc5RuYfFM5uYGRj
+ bh=OTWoajsanIqBLtzgfP/1kWVgwgwAJbHflfDBdOOnRWQ=;
+ b=gK9ZohhnRJu0Thvz5mwcbZGZcDrojCxnNjHPVq4VXhlJljuU2v189bSK703oVw+/hZyo/JymW
+ DZ6U8u1mfawBbkohsDQbNi0/fmGn0+I6xjyueBuV8zmGs4WxZND2ZLw
 X-Developer-Key: i=michael.reeves077@gmail.com; a=ed25519;
  pk=ykwkLcuByJYb/cdLc2UuoYP03pIzwrscEZg30+4tJL8=
 X-Endpoint-Received: by B4 Relay for michael.reeves077@gmail.com/20261107 with auth_id=1442
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-Add disabled MTP nodes for the Apple SoCs used by M2 and M3 systems.
+Enable the MTP mailbox, DART, DockChannel mailbox, and HID transport on
+the M2 and M3 laptop device trees using this internal input path.
 
-Each instance describes the RTKit ASC mailbox, MTP DART, DockChannel
-mailbox, and DockChannel HID client. Board files can enable them on
-machines that route internal input through MTP.
+Add a keyboard alias and enable DockChannel HID on each machine so the
+transport can expose the internal keyboard.
 
 Co-developed-by: Hector Martin <marcan@marcan.st>
 Signed-off-by: Hector Martin <marcan@marcan.st>
 Reviewed-by: Neal Gompa <neal@gompa.dev>
 Signed-off-by: Michael Reeves <michael.reeves077@gmail.com>
 ---
-The asc-mailbox and dart compatibles which are used here are introduced
-in apple-soc/dt-7.5 by different landed serieses.
----
- arch/arm64/boot/dts/apple/t602x-die0.dtsi | 47 ++++++++++++++++++++++++++++++
- arch/arm64/boot/dts/apple/t6030.dtsi      | 47 ++++++++++++++++++++++++++++++
- arch/arm64/boot/dts/apple/t6031-die0.dtsi | 47 ++++++++++++++++++++++++++++++
- arch/arm64/boot/dts/apple/t8112.dtsi      | 47 ++++++++++++++++++++++++++++++
- arch/arm64/boot/dts/apple/t8122.dtsi      | 48 +++++++++++++++++++++++++++++++
- 5 files changed, 236 insertions(+)
+ arch/arm64/boot/dts/apple/t602x-j414-j416.dtsi | 23 +++++++++++++++++++++++
+ arch/arm64/boot/dts/apple/t603x-j514-j516.dtsi | 18 ++++++++++++++++++
+ arch/arm64/boot/dts/apple/t8112-j413.dts       | 18 ++++++++++++++++++
+ arch/arm64/boot/dts/apple/t8112-j415.dts       | 18 ++++++++++++++++++
+ arch/arm64/boot/dts/apple/t8112-j493.dts       | 20 +++++++++++++++++++-
+ arch/arm64/boot/dts/apple/t8122-j504.dts       | 21 +++++++++++++++++++++
+ arch/arm64/boot/dts/apple/t8122-j613.dts       | 21 +++++++++++++++++++++
+ arch/arm64/boot/dts/apple/t8122-j615.dts       | 21 +++++++++++++++++++++
+ 8 files changed, 159 insertions(+), 1 deletion(-)
 
-diff --git a/arch/arm64/boot/dts/apple/t602x-die0.dtsi b/arch/arm64/boot/dts/apple/t602x-die0.dtsi
-index 05819755a18f..a377912d35d2 100644
---- a/arch/arm64/boot/dts/apple/t602x-die0.dtsi
-+++ b/arch/arm64/boot/dts/apple/t602x-die0.dtsi
-@@ -162,6 +162,53 @@ pinctrl_smc: pinctrl@2a2820000 {
- 				<AIC_IRQ 0 857 IRQ_TYPE_LEVEL_HIGH>;
+diff --git a/arch/arm64/boot/dts/apple/t602x-j414-j416.dtsi b/arch/arm64/boot/dts/apple/t602x-j414-j416.dtsi
+index 0e806d8ddf81..52862feb2c64 100644
+--- a/arch/arm64/boot/dts/apple/t602x-j414-j416.dtsi
++++ b/arch/arm64/boot/dts/apple/t602x-j414-j416.dtsi
+@@ -16,6 +16,12 @@
+ 
+ #include "t600x-j314-j316.dtsi"
+ 
++/ {
++	aliases {
++		keyboard = &mtp_hid;
++	};
++};
++
+ &framebuffer0 {
+ 	power-domains = <&ps_disp0_cpu0>, <&ps_dptx_phy_ps>;
+ };
+@@ -43,3 +49,20 @@ &wifi0 {
+ &bluetooth0 {
+ 	compatible = "pci14e4,5f72";
+ };
++
++&mtp_mbox {
++	status = "okay";
++};
++
++&mtp_dart {
++	status = "okay";
++};
++
++&mtp_dockchannel {
++	status = "okay";
++};
++
++&mtp_hid {
++	status = "okay";
++	apple,has-stm;
++};
+diff --git a/arch/arm64/boot/dts/apple/t603x-j514-j516.dtsi b/arch/arm64/boot/dts/apple/t603x-j514-j516.dtsi
+index bbee373044f9..e564dcecfeeb 100644
+--- a/arch/arm64/boot/dts/apple/t603x-j514-j516.dtsi
++++ b/arch/arm64/boot/dts/apple/t603x-j514-j516.dtsi
+@@ -21,6 +21,7 @@ / {
+ 	chassis-type = "laptop";
+ 
+ 	aliases {
++		keyboard = &mtp_hid;
+ 		serial0 = &serial0;
  	};
  
-+	mtp_hid: hid@2a9400000 {
-+		compatible = "apple,t6020-dockchannel-hid", "apple,t8112-dockchannel-hid";
-+		reg = <0x2 0xa9400000 0x0 0x4000>,
-+		      <0x2 0xa9c00000 0x0 0x100000>;
-+		reg-names = "asc", "sram";
-+		mboxes = <&mtp_mbox>, <&mtp_dockchannel>;
-+		mbox-names = "asc", "dockchannel";
-+		iommus = <&mtp_dart 1>;
-+		status = "disabled";
-+	};
+@@ -67,3 +68,20 @@ &serial0 {
+ &fpwm0 {
+ 	status = "okay";
+ };
 +
-+	mtp_mbox: mbox@2a9408000 {
-+		compatible = "apple,t6020-asc-mailbox", "apple,asc-mailbox-v4";
-+		reg = <0x2 0xa9408000 0x0 0x4000>;
-+		interrupt-parent = <&aic>;
-+		interrupts = <AIC_IRQ 0 693 IRQ_TYPE_LEVEL_HIGH>,
-+			     <AIC_IRQ 0 694 IRQ_TYPE_LEVEL_HIGH>,
-+			     <AIC_IRQ 0 695 IRQ_TYPE_LEVEL_HIGH>,
-+			     <AIC_IRQ 0 696 IRQ_TYPE_LEVEL_HIGH>;
-+		interrupt-names = "send-empty", "send-not-empty",
-+				  "recv-empty", "recv-not-empty";
-+		#mbox-cells = <0>;
-+		status = "disabled";
-+	};
++&mtp_mbox {
++	status = "okay";
++};
 +
-+	mtp_dart: iommu@2a9808000 {
-+		compatible = "apple,t6020-dart", "apple,t8110-dart";
-+		reg = <0x2 0xa9808000 0x0 0x4000>;
-+		interrupt-parent = <&aic>;
-+		interrupts = <AIC_IRQ 0 676 IRQ_TYPE_LEVEL_HIGH>;
-+		#iommu-cells = <1>;
-+		status = "disabled";
-+	};
++&mtp_dart {
++	status = "okay";
++};
 +
-+	mtp_dockchannel: mailbox@2a9b14000 {
-+		compatible = "apple,t6020-dockchannel", "apple,t8112-dockchannel";
-+		reg = <0x2 0xa9b14000 0x0 0x4000>,
-+		      <0x2 0xa9b30000 0x0 0x4000>,
-+		      <0x2 0xa9b34000 0x0 0x4000>;
-+		reg-names = "irq", "config", "data";
-+		interrupt-parent = <&aic>;
-+		interrupts = <AIC_IRQ 0 677 IRQ_TYPE_LEVEL_HIGH>;
-+		#mbox-cells = <0>;
-+		apple,irq-index = <1>;
-+		status = "disabled";
-+	};
++&mtp_dockchannel {
++	status = "okay";
++};
 +
- 	sio_dart: iommu@39b008000 {
- 		compatible = "apple,t6020-dart", "apple,t8110-dart";
- 		reg = <0x3 0x9b008000 0x0 0x8000>;
-diff --git a/arch/arm64/boot/dts/apple/t6030.dtsi b/arch/arm64/boot/dts/apple/t6030.dtsi
-index 524e532830e2..75ecc2016963 100644
---- a/arch/arm64/boot/dts/apple/t6030.dtsi
-+++ b/arch/arm64/boot/dts/apple/t6030.dtsi
-@@ -537,6 +537,53 @@ pinctrl_aop: pinctrl@374824000 {
++&mtp_hid {
++	status = "okay";
++	apple,has-stm;
++};
+diff --git a/arch/arm64/boot/dts/apple/t8112-j413.dts b/arch/arm64/boot/dts/apple/t8112-j413.dts
+index 7ccfceb08093..7dcd9c744f4c 100644
+--- a/arch/arm64/boot/dts/apple/t8112-j413.dts
++++ b/arch/arm64/boot/dts/apple/t8112-j413.dts
+@@ -20,6 +20,7 @@ / {
  
- 			apple,npins = <54>;
- 		};
-+
-+		mtp_hid: hid@37a400000 {
-+			compatible = "apple,t6030-dockchannel-hid", "apple,t8112-dockchannel-hid";
-+			reg = <0x3 0x7a400000 0x0 0x4000>,
-+			      <0x3 0x7ac00000 0x0 0x100000>;
-+			reg-names = "asc", "sram";
-+			mboxes = <&mtp_mbox>, <&mtp_dockchannel>;
-+			mbox-names = "asc", "dockchannel";
-+			iommus = <&mtp_dart 1>;
-+			status = "disabled";
-+		};
-+
-+		mtp_mbox: mbox@37a408000 {
-+			compatible = "apple,t6030-asc-mailbox", "apple,asc-mailbox-v4";
-+			reg = <0x3 0x7a408000 0x0 0x4000>;
-+			interrupt-parent = <&aic>;
-+			interrupts = <AIC_IRQ 953 IRQ_TYPE_LEVEL_HIGH>,
-+				     <AIC_IRQ 954 IRQ_TYPE_LEVEL_HIGH>,
-+				     <AIC_IRQ 955 IRQ_TYPE_LEVEL_HIGH>,
-+				     <AIC_IRQ 956 IRQ_TYPE_LEVEL_HIGH>;
-+			interrupt-names = "send-empty", "send-not-empty",
-+					  "recv-empty", "recv-not-empty";
-+			#mbox-cells = <0>;
-+			status = "disabled";
-+		};
-+
-+		mtp_dart: iommu@37a808000 {
-+			compatible = "apple,t6030-dart", "apple,t8110-dart";
-+			reg = <0x3 0x7a808000 0x0 0x4000>;
-+			interrupt-parent = <&aic>;
-+			interrupts = <AIC_IRQ 937 IRQ_TYPE_LEVEL_HIGH>;
-+			#iommu-cells = <1>;
-+			status = "disabled";
-+		};
-+
-+		mtp_dockchannel: mailbox@37ab14000 {
-+			compatible = "apple,t6030-dockchannel", "apple,t8112-dockchannel";
-+			reg = <0x3 0x7ab14000 0x0 0x4000>,
-+			      <0x3 0x7ab30000 0x0 0x4000>,
-+			      <0x3 0x7ab34000 0x0 0x4000>;
-+			reg-names = "irq", "config", "data";
-+			interrupt-parent = <&aic>;
-+			interrupts = <AIC_IRQ 939 IRQ_TYPE_LEVEL_HIGH>;
-+			#mbox-cells = <0>;
-+			apple,irq-index = <1>;
-+			status = "disabled";
-+		};
+ 	aliases {
+ 		bluetooth0 = &bluetooth0;
++		keyboard = &mtp_hid;
+ 		wifi0 = &wifi0;
  	};
  
- 	timer {
-diff --git a/arch/arm64/boot/dts/apple/t6031-die0.dtsi b/arch/arm64/boot/dts/apple/t6031-die0.dtsi
-index b14443436e26..a56c4a7c9074 100644
---- a/arch/arm64/boot/dts/apple/t6031-die0.dtsi
-+++ b/arch/arm64/boot/dts/apple/t6031-die0.dtsi
-@@ -48,6 +48,53 @@ pinctrl_smc: pinctrl@2a4820000 {
- 		apple,npins = <30>;
+@@ -93,3 +94,20 @@ &fpwm1 {
+ };
+ 
+ #include "hwmon-laptop.dtsi"
++
++&mtp_mbox {
++	status = "okay";
++};
++
++&mtp_dart {
++	status = "okay";
++};
++
++&mtp_dockchannel {
++	status = "okay";
++};
++
++&mtp_hid {
++	status = "okay";
++	apple,has-stm;
++};
+diff --git a/arch/arm64/boot/dts/apple/t8112-j415.dts b/arch/arm64/boot/dts/apple/t8112-j415.dts
+index fdc3409d2e07..236fd7e61622 100644
+--- a/arch/arm64/boot/dts/apple/t8112-j415.dts
++++ b/arch/arm64/boot/dts/apple/t8112-j415.dts
+@@ -20,6 +20,7 @@ / {
+ 
+ 	aliases {
+ 		bluetooth0 = &bluetooth0;
++		keyboard = &mtp_hid;
+ 		wifi0 = &wifi0;
  	};
  
-+	mtp_hid: hid@2ac400000 {
-+		compatible = "apple,t6031-dockchannel-hid", "apple,t8112-dockchannel-hid";
-+		reg = <0x2 0xac400000 0x0 0x4000>,
-+		      <0x2 0xacc00000 0x0 0x100000>;
-+		reg-names = "asc", "sram";
-+		mboxes = <&mtp_mbox>, <&mtp_dockchannel>;
-+		mbox-names = "asc", "dockchannel";
-+		iommus = <&mtp_dart 1>;
-+		status = "disabled";
-+	};
-+
-+	mtp_mbox: mbox@2ac408000 {
-+		compatible = "apple,t6031-asc-mailbox", "apple,asc-mailbox-v4";
-+		reg = <0x2 0xac408000 0x0 0x4000>;
-+		interrupt-parent = <&aic>;
-+		interrupts = <AIC_IRQ 0 692 IRQ_TYPE_LEVEL_HIGH>,
-+			     <AIC_IRQ 0 693 IRQ_TYPE_LEVEL_HIGH>,
-+			     <AIC_IRQ 0 694 IRQ_TYPE_LEVEL_HIGH>,
-+			     <AIC_IRQ 0 695 IRQ_TYPE_LEVEL_HIGH>;
-+		interrupt-names = "send-empty", "send-not-empty",
-+				  "recv-empty", "recv-not-empty";
-+		#mbox-cells = <0>;
-+		status = "disabled";
-+	};
-+
-+	mtp_dart: iommu@2ac808000 {
-+		compatible = "apple,t6031-dart", "apple,t8110-dart";
-+		reg = <0x2 0xac808000 0x0 0x4000>;
-+		interrupt-parent = <&aic>;
-+		interrupts = <AIC_IRQ 0 675 IRQ_TYPE_LEVEL_HIGH>;
-+		#iommu-cells = <1>;
-+		status = "disabled";
-+	};
-+
-+	mtp_dockchannel: mailbox@2acb14000 {
-+		compatible = "apple,t6031-dockchannel", "apple,t8112-dockchannel";
-+		reg = <0x2 0xacb14000 0x0 0x4000>,
-+		      <0x2 0xacb30000 0x0 0x4000>,
-+		      <0x2 0xacb34000 0x0 0x4000>;
-+		reg-names = "irq", "config", "data";
-+		interrupt-parent = <&aic>;
-+		interrupts = <AIC_IRQ 0 676 IRQ_TYPE_LEVEL_HIGH>;
-+		#mbox-cells = <0>;
-+		apple,irq-index = <1>;
-+		status = "disabled";
-+	};
-+
- 	i2c0: i2c@391010000 {
- 		compatible = "apple,t6031-i2c", "apple,t8103-i2c";
- 		reg = <0x3 0x91010000 0x0 0x4000>;
-diff --git a/arch/arm64/boot/dts/apple/t8112.dtsi b/arch/arm64/boot/dts/apple/t8112.dtsi
-index ec248ca052cb..29b339c63ce9 100644
---- a/arch/arm64/boot/dts/apple/t8112.dtsi
-+++ b/arch/arm64/boot/dts/apple/t8112.dtsi
-@@ -987,6 +987,53 @@ pinctrl_aop: pinctrl@24a820000 {
- 				     <AIC_IRQ 307 IRQ_TYPE_LEVEL_HIGH>;
- 		};
+@@ -93,3 +94,20 @@ &fpwm1 {
+ };
  
-+		mtp_hid: hid@24e400000 {
-+			compatible = "apple,t8112-dockchannel-hid";
-+			reg = <0x2 0x4e400000 0x0 0x4000>,
-+			      <0x2 0x4ec00000 0x0 0x100000>;
-+			reg-names = "asc", "sram";
-+			mboxes = <&mtp_mbox>, <&mtp_dockchannel>;
-+			mbox-names = "asc", "dockchannel";
-+			iommus = <&mtp_dart 1>;
-+			status = "disabled";
-+		};
+ #include "hwmon-laptop.dtsi"
 +
-+		mtp_mbox: mbox@24e408000 {
-+			compatible = "apple,t8112-asc-mailbox", "apple,asc-mailbox-v4";
-+			reg = <0x2 0x4e408000 0x0 0x4000>;
-+			interrupt-parent = <&aic>;
-+			interrupts = <AIC_IRQ 864 IRQ_TYPE_LEVEL_HIGH>,
-+				     <AIC_IRQ 865 IRQ_TYPE_LEVEL_HIGH>,
-+				     <AIC_IRQ 866 IRQ_TYPE_LEVEL_HIGH>,
-+				     <AIC_IRQ 867 IRQ_TYPE_LEVEL_HIGH>;
-+			interrupt-names = "send-empty", "send-not-empty",
-+					  "recv-empty", "recv-not-empty";
-+			#mbox-cells = <0>;
-+			status = "disabled";
-+		};
++&mtp_mbox {
++	status = "okay";
++};
 +
-+		mtp_dart: iommu@24e808000 {
-+			compatible = "apple,t8110-dart";
-+			reg = <0x2 0x4e808000 0x0 0x4000>;
-+			interrupt-parent = <&aic>;
-+			interrupts = <AIC_IRQ 848 IRQ_TYPE_LEVEL_HIGH>;
-+			#iommu-cells = <1>;
-+			status = "disabled";
-+		};
++&mtp_dart {
++	status = "okay";
++};
 +
-+		mtp_dockchannel: mailbox@24eb14000 {
-+			compatible = "apple,t8112-dockchannel";
-+			reg = <0x2 0x4eb14000 0x0 0x4000>,
-+			      <0x2 0x4eb30000 0x0 0x4000>,
-+			      <0x2 0x4eb34000 0x0 0x4000>;
-+			reg-names = "irq", "config", "data";
-+			interrupt-parent = <&aic>;
-+			interrupts = <AIC_IRQ 850 IRQ_TYPE_LEVEL_HIGH>;
-+			#mbox-cells = <0>;
-+			apple,irq-index = <1>;
-+			status = "disabled";
-+		};
++&mtp_dockchannel {
++	status = "okay";
++};
 +
- 		ans_mbox: mbox@277408000 {
- 			compatible = "apple,t8112-asc-mailbox", "apple,asc-mailbox-v4";
- 			reg = <0x2 0x77408000 0x0 0x4000>;
-diff --git a/arch/arm64/boot/dts/apple/t8122.dtsi b/arch/arm64/boot/dts/apple/t8122.dtsi
-index 52257fa22631..9c53a8e31175 100644
---- a/arch/arm64/boot/dts/apple/t8122.dtsi
-+++ b/arch/arm64/boot/dts/apple/t8122.dtsi
-@@ -454,6 +454,54 @@ pinctrl_aop: pinctrl@2f4824000 {
- 
- 			apple,npins = <54>;
- 		};
-+
-+		mtp_hid: hid@2fa400000 {
-+			compatible = "apple,t8122-dockchannel-hid",
-+				     "apple,t8112-dockchannel-hid";
-+			reg = <0x2 0xfa400000 0x0 0x4000>,
-+			      <0x2 0xfac00000 0x0 0x100000>;
-+			reg-names = "asc", "sram";
-+			mboxes = <&mtp_mbox>, <&mtp_dockchannel>;
-+			mbox-names = "asc", "dockchannel";
-+			iommus = <&mtp_dart 1>;
-+			status = "disabled";
-+		};
-+
-+		mtp_mbox: mbox@2fa408000 {
-+			compatible = "apple,t8122-asc-mailbox", "apple,asc-mailbox-v4";
-+			reg = <0x2 0xfa408000 0x0 0x4000>;
-+			interrupt-parent = <&aic>;
-+			interrupts = <AIC_IRQ 838 IRQ_TYPE_LEVEL_HIGH>,
-+				     <AIC_IRQ 839 IRQ_TYPE_LEVEL_HIGH>,
-+				     <AIC_IRQ 840 IRQ_TYPE_LEVEL_HIGH>,
-+				     <AIC_IRQ 841 IRQ_TYPE_LEVEL_HIGH>;
-+			interrupt-names = "send-empty", "send-not-empty",
-+					  "recv-empty", "recv-not-empty";
-+			#mbox-cells = <0>;
-+			status = "disabled";
-+		};
-+
-+		mtp_dart: iommu@2fa808000 {
-+			compatible = "apple,t8122-dart", "apple,t8110-dart";
-+			reg = <0x2 0xfa808000 0x0 0x4000>;
-+			interrupt-parent = <&aic>;
-+			interrupts = <AIC_IRQ 822 IRQ_TYPE_LEVEL_HIGH>;
-+			#iommu-cells = <1>;
-+			status = "disabled";
-+		};
-+
-+		mtp_dockchannel: mailbox@2fab14000 {
-+			compatible = "apple,t8122-dockchannel", "apple,t8112-dockchannel";
-+			reg = <0x2 0xfab14000 0x0 0x4000>,
-+			      <0x2 0xfab30000 0x0 0x4000>,
-+			      <0x2 0xfab34000 0x0 0x4000>;
-+			reg-names = "irq", "config", "data";
-+			interrupt-parent = <&aic>;
-+			interrupts = <AIC_IRQ 824 IRQ_TYPE_LEVEL_HIGH>;
-+			#mbox-cells = <0>;
-+			apple,irq-index = <1>;
-+			status = "disabled";
-+		};
++&mtp_hid {
++	status = "okay";
++	apple,has-stm;
++};
+diff --git a/arch/arm64/boot/dts/apple/t8112-j493.dts b/arch/arm64/boot/dts/apple/t8112-j493.dts
+index 7cea5c594810..445dcf0c1242 100644
+--- a/arch/arm64/boot/dts/apple/t8112-j493.dts
++++ b/arch/arm64/boot/dts/apple/t8112-j493.dts
+@@ -1,6 +1,6 @@
+ // SPDX-License-Identifier: GPL-2.0+ OR MIT
+ /*
+- * Apple MacBook Pro (13-inch, M1, 2022)
++ * Apple MacBook Pro (13-inch, M2, 2022)
+  *
+  * target-type: J493
+  *
+@@ -24,6 +24,7 @@ / {
+ 	 */
+ 	aliases {
+ 		bluetooth0 = &bluetooth0;
++		keyboard = &mtp_hid;
+ 		touchbar0 = &touchbar0;
+ 		wifi0 = &wifi0;
  	};
+@@ -149,3 +150,20 @@ touchbar0: touchbar@0 {
  
- 	timer {
+ #include "hwmon-laptop.dtsi"
+ #include "hwmon-fan.dtsi"
++
++&mtp_mbox {
++	status = "okay";
++};
++
++&mtp_dart {
++	status = "okay";
++};
++
++&mtp_dockchannel {
++	status = "okay";
++};
++
++&mtp_hid {
++	status = "okay";
++	apple,has-stm;
++};
+diff --git a/arch/arm64/boot/dts/apple/t8122-j504.dts b/arch/arm64/boot/dts/apple/t8122-j504.dts
+index e60ec3039196..d2a6970ec656 100644
+--- a/arch/arm64/boot/dts/apple/t8122-j504.dts
++++ b/arch/arm64/boot/dts/apple/t8122-j504.dts
+@@ -18,6 +18,10 @@ / {
+ 	compatible = "apple,j504", "apple,t8122", "apple,arm-platform";
+ 	model = "Apple MacBook Pro (14-inch, M3, 2023)";
+ 
++	aliases {
++		keyboard = &mtp_hid;
++	};
++
+ 	led-controller {
+ 		compatible = "pwm-leds";
+ 
+@@ -35,3 +39,20 @@ led-0 {
+ &fpwm1 {
+ 	status = "okay";
+ };
++
++&mtp_mbox {
++	status = "okay";
++};
++
++&mtp_dart {
++	status = "okay";
++};
++
++&mtp_dockchannel {
++	status = "okay";
++};
++
++&mtp_hid {
++	status = "okay";
++	apple,has-stm;
++};
+diff --git a/arch/arm64/boot/dts/apple/t8122-j613.dts b/arch/arm64/boot/dts/apple/t8122-j613.dts
+index 40274a983849..c3abc791ff16 100644
+--- a/arch/arm64/boot/dts/apple/t8122-j613.dts
++++ b/arch/arm64/boot/dts/apple/t8122-j613.dts
+@@ -17,6 +17,10 @@ / {
+ 	compatible = "apple,j613", "apple,t8122", "apple,arm-platform";
+ 	model = "Apple MacBook Air (13-inch, M3, 2024)";
+ 
++	aliases {
++		keyboard = &mtp_hid;
++	};
++
+ 	led-controller {
+ 		compatible = "pwm-leds";
+ 
+@@ -34,3 +38,20 @@ led-0 {
+ &fpwm1 {
+ 	status = "okay";
+ };
++
++&mtp_mbox {
++	status = "okay";
++};
++
++&mtp_dart {
++	status = "okay";
++};
++
++&mtp_dockchannel {
++	status = "okay";
++};
++
++&mtp_hid {
++	status = "okay";
++	apple,has-stm;
++};
+diff --git a/arch/arm64/boot/dts/apple/t8122-j615.dts b/arch/arm64/boot/dts/apple/t8122-j615.dts
+index 61833f6d019b..61f57c2767bb 100644
+--- a/arch/arm64/boot/dts/apple/t8122-j615.dts
++++ b/arch/arm64/boot/dts/apple/t8122-j615.dts
+@@ -17,6 +17,10 @@ / {
+ 	compatible = "apple,j615", "apple,t8122", "apple,arm-platform";
+ 	model = "Apple MacBook Air (15-inch, M3, 2024)";
+ 
++	aliases {
++		keyboard = &mtp_hid;
++	};
++
+ 	led-controller {
+ 		compatible = "pwm-leds";
+ 
+@@ -34,3 +38,20 @@ led-0 {
+ &fpwm1 {
+ 	status = "okay";
+ };
++
++&mtp_mbox {
++	status = "okay";
++};
++
++&mtp_dart {
++	status = "okay";
++};
++
++&mtp_dockchannel {
++	status = "okay";
++};
++
++&mtp_hid {
++	status = "okay";
++	apple,has-stm;
++};
 
 -- 
 2.56.0
