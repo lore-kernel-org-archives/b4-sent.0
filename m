@@ -1,19 +1,19 @@
 From: Bin Luo <luob87709@gmail.com>
-To: Jiri Kosina <jikos@kernel.org>, Benjamin Tissoires <bentiss@kernel.org>
-Cc: linux-input@vger.kernel.org, linux-kernel@vger.kernel.org, 
+To: Jaroslav Kysela <perex@perex.cz>, Takashi Iwai <tiwai@suse.com>
+Cc: linux-sound@vger.kernel.org, linux-kernel@vger.kernel.org, 
  stable@vger.kernel.org
-Subject: [PATCH v2] HID: microsoft: disable ff_worker on device removal
-Date: Mon, 07 Dec 2026 20:35:14 +0800
-Message-ID: <20261207123514.498-1-luob87709@gmail.com>
+Subject: [PATCH v2] ALSA: serial-u16550: shut down buffer_timer on teardown
+Date: Mon, 07 Dec 2026 20:35:16 +0800
+Message-ID: <20261207123516.506-1-luob87709@gmail.com>
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 8bit
 MIME-Version: 1.0
 X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1796646914; l=3611;
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1796646916; l=5236;
  i=luob87709@gmail.com; h=from:subject:message-id;
- bh=FQbJe5/omDLryiO4XNIUOJFzrBxOIJvwycjdJsVceeg=;
- b=hPlrC9Vytm8kiz+dGYuFUdicf9gk/OeuJ45kQmGuh6Q6Iqv+/xBrxqs9ttbOznm9aLYNyGBzH
- GZJ+M9SwD1ND/VhVc3wltiQdGA2jLqguaFbhBpD30ELXq3Kw39RPTbb
+ bh=F//1SBQALw9AE1Z+ecINULvK4hbRFzgSmz5ZH/IazAc=;
+ b=IdweuEUn/LJK3DIkew7oXhf1eyGTK6KFybW6L+92y4Y+SvaCMPSiImncAUNpnytqTiXtk5WzN
+ xDdoJjyZr0VCdK50pv2F0JzznmhadN0K6wygxOjkteFfrVREihbMsMv
 X-Developer-Key: i=luob87709@gmail.com; a=ed25519;
  pk=qac/JyfPpjPD91IsbcZY5AvHG2LdM5meIPeVzh4kuN0=
 X-Endpoint-Received: by B4 Relay for luob87709@gmail.com/default with auth_id=1739
@@ -21,101 +21,123 @@ List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
 From: Bin Luo <luob87709@gmail.com>
 
-For Xbox One S and other MS_QUIRK_FF controllers, ms_play_effect()
-schedules ms->ff_worker on system_wq to send XB1S force-feedback output
-reports via hid_hw_output_report(), referencing ms->hdev and
-ms->output_report_dmabuf (both managed by devres on hdev->dev).
+In polling mode (uart->irq < 0), snd_uart16550_write_buffer() and
+snd_uart16550_io_loop() arm uart->buffer_timer to periodically drain
+buffered MIDI bytes into the UART FIFO.  However, the driver never
+synchronously shuts down uart->buffer_timer on teardown, and
+snd_uart16550_buffer_timer() does not check whether any substream is
+still open:
 
-However, ms_remove() only calls hid_hw_stop(hdev) and never cancels or
-disables ms->ff_worker.  Worse, hid_hw_stop() unregisters the input
-device, causing ff-memless (input_ff_flush() -> erase_effect() ->
-ml_ff_playback() -> ml_play_effects() -> ms_play_effect()) to
-re-schedule ms->ff_worker during teardown.  Once ms_remove() returns,
-devres frees ms->output_report_dmabuf and struct ms_data while
-ms->ff_worker may still be pending or running, causing a use-after-free
-in ms_ff_worker().
+1. snd_uart16550_do_close() runs while holding uart->open_lock and only
+   calls non-synchronous timer_delete(&uart->buffer_timer).  If
+   snd_uart16550_buffer_timer() is already executing on another CPU and
+   waiting on uart->open_lock, it acquires the lock after do_close()
+   returns, calls snd_uart16550_io_loop(uart) without checking the open
+   bits in uart->filemode, and can re-arm uart->buffer_timer if
+   uart->buff_in_count > 0.
 
-Initialize ms->hdev and ms->ff_worker unconditionally in ms_probe(),
-split hid_hw_start(hdev, 0) and hid_connect() so the hid_connect()
-error path disables ms->ff_worker before hid_hw_stop() tears down the
-transport, and call disable_work_sync(&ms->ff_worker) before
-hid_hw_stop() in ms_remove().
+2. If snd_rawmidi_output_trigger() races with
+   snd_rawmidi_dev_disconnect(), SERIAL_MODE_OUTPUT_TRIGGERED (or
+   SERIAL_MODE_INPUT_TRIGGERED) can remain set when
+   snd_uart16550_output_close() (or snd_uart16550_input_close()) clears
+   only the OPEN bit, skipping snd_uart16550_do_close() and leaving
+   buffer_timer active while snd_card_free() frees uart->rmidi.
 
-Tested in QEMU KVM (v7.4-rc4, KASAN + LOCKDEP + DEBUG_OBJECTS_WORK)
-with a virtual Bluetooth Xbox One S controller (0005:045E:02FD) via
-/dev/uhid: 30 cycles covering UHID_OUTPUT FF report ID 3 delivery and
-device destruction with active FF_RUMBLE effects, all passing with 0
-KASAN, 0 ODEBUG, and 0 Lockdep warnings.
+3. When the platform device is unbound or the module is unloaded,
+   devres releases the sound card, UART I/O region, and struct
+   snd_uart16550 without ever calling
+   timer_shutdown_sync(&uart->buffer_timer), leaving a pending or
+   running timer able to dereference freed uart->rmidi or uart memory
+   and released I/O ports.
 
-Fixes: 1cfc77a64b71 ("HID: microsoft: move FF initialization to .input_configured()")
+Fix this by checking SERIAL_MODE_INPUT_OPEN | SERIAL_MODE_OUTPUT_OPEN
+under uart->open_lock in snd_uart16550_buffer_timer(), clearing the
+corresponding TRIGGERED bit on input/output close, and registering a
+devm action after snd_card_register() in snd_serial_probe() to call
+timer_shutdown_sync(&uart->buffer_timer).  Because devres executes
+actions in LIFO order, buffer_timer is permanently shut down before
+snd_card_register()'s trigger_card_free() frees uart->rmidi and before
+the IRQ, I/O port region, and uart object are released.
+
+Tested in QEMU KVM (v7.4-rc4, KASAN + LOCKDEP + DEBUG_OBJECTS_TIMERS)
+against an emulated 16550A UART (port=0x2f8 irq=-1): 25 cycles of
+module load, /dev/snd/midiC0D0 polling writes, close, and module
+unload, plus 10 cycles of polling writes and sysfs driver unbind/bind,
+all completing with 0 KASAN, 0 ODEBUG, and 0 Lockdep warnings.
+
+Fixes: 1da177e4c3f4 ("Linux-2.6.12-rc2")
 Cc: stable@vger.kernel.org
 Signed-off-by: Bin Luo <luob87709@gmail.com>
 ---
 Changes in v2:
-- Split hid_hw_start(hdev, 0) and hid_connect() in ms_probe() so
-  disable_work_sync(&ms->ff_worker) runs before hid_hw_stop() on error.
-- Update Fixes tag to 1cfc77a64b71 ("HID: microsoft: move FF
-  initialization to .input_configured()").
-- Fix ff-memless flush call chain in the commit message.
+- Register the devm timer_shutdown_sync() action after
+  snd_card_register() in snd_serial_probe() so LIFO devres teardown
+  shuts down buffer_timer before trigger_card_free() frees uart->rmidi.
+- Clear SERIAL_MODE_INPUT_TRIGGERED / SERIAL_MODE_OUTPUT_TRIGGERED in
+  snd_uart16550_input_close() / snd_uart16550_output_close().
+- Check (SERIAL_MODE_INPUT_OPEN | SERIAL_MODE_OUTPUT_OPEN) directly in
+  snd_uart16550_buffer_timer().
 
- drivers/hid/hid-microsoft.c | 21 ++++++++++++++++-----
- 1 file changed, 16 insertions(+), 5 deletions(-)
+ sound/drivers/serial-u16550.c | 18 ++++++++++++++++--
+ 1 file changed, 16 insertions(+), 2 deletions(-)
 
-diff --git a/drivers/hid/hid-microsoft.c b/drivers/hid/hid-microsoft.c
-index 226733718c48..69298911c94a 100644
---- a/drivers/hid/hid-microsoft.c
-+++ b/drivers/hid/hid-microsoft.c
-@@ -334,9 +334,6 @@ static int ms_input_configured(struct hid_device *hdev, struct hid_input *hidinp
- 	if (!list_is_first(&hidinput->list, &hdev->inputs))
- 		return 0;
+diff --git a/sound/drivers/serial-u16550.c b/sound/drivers/serial-u16550.c
+index 8f8bcbcdc879..ad60fa637d44 100644
+--- a/sound/drivers/serial-u16550.c
++++ b/sound/drivers/serial-u16550.c
+@@ -298,6 +298,8 @@ static void snd_uart16550_buffer_timer(struct timer_list *t)
+ 	uart = timer_container_of(uart, t, buffer_timer);
+ 	guard(spinlock_irqsave)(&uart->open_lock);
+ 	snd_uart16550_del_timer(uart);
++	if (!(uart->filemode & (SERIAL_MODE_INPUT_OPEN | SERIAL_MODE_OUTPUT_OPEN)))
++		return;
+ 	snd_uart16550_io_loop(uart);
+ }
  
--	ms->hdev = hdev;
--	INIT_WORK(&ms->ff_worker, ms_ff_worker);
--
- 	ms->output_report_dmabuf = devm_kzalloc_obj(&hdev->dev,
- 						    struct xb1s_ff_report);
- 	if (ms->output_report_dmabuf == NULL)
-@@ -357,6 +354,8 @@ static int ms_probe(struct hid_device *hdev, const struct hid_device_id *id)
- 		return -ENOMEM;
+@@ -509,7 +511,7 @@ static int snd_uart16550_input_close(struct snd_rawmidi_substream *substream)
+ 	struct snd_uart16550 *uart = substream->rmidi->private_data;
  
- 	ms->quirks = quirks;
-+	ms->hdev = hdev;
-+	INIT_WORK(&ms->ff_worker, ms_ff_worker);
+ 	guard(spinlock_irqsave)(&uart->open_lock);
+-	uart->filemode &= ~SERIAL_MODE_INPUT_OPEN;
++	uart->filemode &= ~(SERIAL_MODE_INPUT_OPEN | SERIAL_MODE_INPUT_TRIGGERED);
+ 	uart->midi_input[substream->number] = NULL;
+ 	if (uart->filemode == SERIAL_MODE_NOT_OPENED)
+ 		snd_uart16550_do_close(uart);
+@@ -545,7 +547,7 @@ static int snd_uart16550_output_close(struct snd_rawmidi_substream *substream)
+ 	struct snd_uart16550 *uart = substream->rmidi->private_data;
  
- 	hid_set_drvdata(hdev, ms);
- 
-@@ -372,17 +371,29 @@ static int ms_probe(struct hid_device *hdev, const struct hid_device_id *id)
- 		return ret;
- 	}
- 
--	ret = hid_hw_start(hdev, HID_CONNECT_DEFAULT | ((quirks & MS_HIDINPUT) ?
--				HID_CONNECT_HIDINPUT_FORCE : 0));
-+	ret = hid_hw_start(hdev, 0);
- 	if (ret) {
- 		hid_err(hdev, "hw start failed\n");
- 		return ret;
- 	}
- 
-+	ret = hid_connect(hdev, HID_CONNECT_DEFAULT | ((quirks & MS_HIDINPUT) ?
-+			  HID_CONNECT_HIDINPUT_FORCE : 0));
-+	if (ret) {
-+		disable_work_sync(&ms->ff_worker);
-+		hid_hw_stop(hdev);
-+		hid_err(hdev, "hw connect failed\n");
-+		return ret;
-+	}
-+
+ 	guard(spinlock_irqsave)(&uart->open_lock);
+-	uart->filemode &= ~SERIAL_MODE_OUTPUT_OPEN;
++	uart->filemode &= ~(SERIAL_MODE_OUTPUT_OPEN | SERIAL_MODE_OUTPUT_TRIGGERED);
+ 	uart->midi_output[substream->number] = NULL;
+ 	if (uart->filemode == SERIAL_MODE_NOT_OPENED)
+ 		snd_uart16550_do_close(uart);
+@@ -839,6 +841,13 @@ static int snd_uart16550_rmidi(struct snd_uart16550 *uart, int device,
  	return 0;
  }
-+
- static void ms_remove(struct hid_device *hdev)
- {
-+	struct ms_data *ms = hid_get_drvdata(hdev);
-+
-+	disable_work_sync(&ms->ff_worker);
- 	hid_hw_stop(hdev);
- }
  
++static void snd_uart16550_timer_shutdown(void *data)
++{
++	struct snd_uart16550 *uart = data;
++
++	timer_shutdown_sync(&uart->buffer_timer);
++}
++
+ static int snd_serial_probe(struct platform_device *devptr)
+ {
+ 	struct snd_card *card;
+@@ -916,6 +925,11 @@ static int snd_serial_probe(struct platform_device *devptr)
+ 	if (err < 0)
+ 		return err;
+ 
++	err = devm_add_action_or_reset(card->dev,
++				       snd_uart16550_timer_shutdown, uart);
++	if (err < 0)
++		return err;
++
+ 	platform_set_drvdata(devptr, card);
+ 	return 0;
+ }
 -- 
 2.43.0
 
