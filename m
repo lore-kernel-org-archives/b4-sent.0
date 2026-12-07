@@ -1,125 +1,180 @@
-From: Zack Eckersley Pallett <zackary12389@yahoo.co.uk>
-Date: Mon, 07 Dec 2026 19:43:12 +0000
-Subject: [PATCH] media: mn88472: stop the firmware download spilling into
- other registers
+From: Phil McSwiggan <GitMcSwig@gmail.com>
+Date: Mon, 07 Dec 2026 19:57:11 +0000
+Subject: [PATCH v4] ALSA: hda/realtek: Fix woofer bass on Dell Inspiron 16
+ 7640 2-in-1
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261207-mn88472-fwload-v1-1-3f95fc35d2b0@yahoo.co.uk>
-X-B4-Tracking: v=1; b=H4sIAE8MF2sC/6tWKk4tykwtVrJSqFYqSi3LLM7MzwNyDHUUlJIzE
- vPSU3UzU4B8JSMDIzNDIwNz3dw8CwsTcyPdtPKc/MQUXQPLZCNjy0TjVBOLJCWgpoKi1LTMCrC
- B0bG1tQAhSsD9YAAAAA==
-To: Mauro Carvalho Chehab <mchehab@kernel.org>
-Cc: linux-media@vger.kernel.org, Benjamin Larsson <banan@ludd.ltu.se>, 
- Zack Eckersley Pallett <zackary12389@yahoo.co.uk>
-X-Mailer: b4 0.13.0
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1796672606; l=4561;
- i=zackary12389@yahoo.co.uk; s=20261206; h=from:subject:message-id;
- bh=Lm1l6TQGEfeaIDjGesZzBylvfmePDPVSODSRUwcLI4U=;
- b=VZHdtP7NuN312EyAgfTc+lQszuoFKaF9oOFDrjCVDya+zN56nUc6eVpGAcBCZEgYM3IAnaBwy
- GnQwGjx/3zxDVILms/vAPlwZ7f62OqmqMU8cMOroV19u7sYBdfjIQ0h
-X-Developer-Key: i=zackary12389@yahoo.co.uk; a=ed25519;
- pk=yRSeMhBHcIKS4OJ9N5oEFPFHnV/c552TaZ1tgN95lzw=
-X-Endpoint-Received: by B4 Relay for zackary12389@yahoo.co.uk/20261206 with auth_id=1768
+Message-Id: <20261207-dell-7640-woofers-v4-1-f7146e97bf60@gmail.com>
+X-B4-Tracking: v=1; b=H4sIAAAAAAAC/33N0Q6CIBTG8VdxXEfjAB2sq96jdQGIyqbSoFnN+
+ e6hV665Lv/fdn5nIslF7xK5FBOJbvTJhyGHPBTEtnpoHPVVbsIZR+BM0sp1HVUoGX2FULuYKAh
+ tJHCrrFEk3z2iq/17NW/33K1PzxA/64sRlvWfNgIFKgViBUxJJuHa9Np3Rxt6smgj3wqnPYFng
+ Rl0pUEwCsyvILYC7gkiC5UVyM/nErXRW2Ge5y/4lgaFNgEAAA==
+X-Change-ID: 20261204-dell-7640-woofers-13ab412c7cb7
+To: Jaroslav Kysela <perex@perex.cz>, Takashi Iwai <tiwai@suse.com>
+Cc: linux-sound@vger.kernel.org, linux-kernel@vger.kernel.org, 
+ stable@vger.kernel.org, Phil McSwiggan <GitMcSwig@gmail.com>
+X-Mailer: b4 0.14.3
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1796673436; l=6811;
+ i=GitMcSwig@gmail.com; s=20261204; h=from:subject:message-id;
+ bh=hudkyZynXSeJhm4iuh7+Ecbdw3SDSt/Oy5faFwIpCsw=;
+ b=C3kFCW5NRj6eXngTsvC+VD2yDDVaK38R58rHFpcliDEAQlkjRjSyOzOnYIrftj7qqqySROwWR
+ rRMKzqXM6eND8Eh1T6RhBb7KLch0mtqtJzXoQGWlWXPUNHqVDH44AtD
+X-Developer-Key: i=GitMcSwig@gmail.com; a=ed25519;
+ pk=jlzhjRcoT66PkdXooHn7jApHBhMrIYPnioybYJ7wup4=
+X-Endpoint-Received: by B4 Relay for GitMcSwig@gmail.com/20261204 with auth_id=1745
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-The firmware is written to the program port at bank 0 register 0xf6 in
-chunks of up to i2c_wr_max - 1 bytes. Unless bit 5 of register 0xf0 is
-set first, the chip auto-increments the register address within each
-write, as it does for any other register. The rest of every chunk then
-lands in 0xf7-0xff and wraps to 0x00-0x0a.
+The Dell Inspiron 16 7640 2-in-1 (SSID 1028:0c96) drives its woofers
+from pin 0x17 through two TAS2781 amps, next to the main speakers on
+pin 0x14. ALC295_FIXUP_DELL_TAS2781_I2C chains to ALC289_FIXUP_DUAL_SPK,
+which ties pin 0x17 to DAC 0x02 together with pin 0x14. The woofers
+play, but with all four speakers active the bass between roughly 130
+and 200 Hz is clearly weaker than with pin 0x17 fed from DAC 0x03. With
+the main speakers muted both routings sound the same, so the two paths
+presumably partly cancel when they share DAC 0x02.
 
-Two things go wrong as a result, and neither is visible to the driver.
-The parity flag (0xf8 bit 4) is clear, and the "already running" check
-(0xf5 bit 0) passes.
+Add a fixup that keeps the TAS2781 binding, puts the main speakers and
+the headphone on DAC 0x02 and the woofers on DAC 0x03, and orders the
+speaker pins so the switches come out as "Speaker" and "Bass Speaker".
+As DAC 0x02 also feeds the headphone, rename the two DAC volume controls
+like alc285_fixup_thinkpad_x1_gen7() does, so that PulseAudio and
+non-UCM PipeWire leave them alone and use Master only.
+Also replace the "Dell Polaris 2in1" codename with the model name.
 
-1. The firmware never starts. Under the current driver, on two Xbox One
-   Digital TV Tuners (DiB0700, i2c_wr_max = 22):
-   - 0xf1, which the firmware's main loop sets to its revision (0x22 for
-     dvb-demod-mn88472-02.fw), reads 0x00;
-   - 0xf9/0xfa, which read back its program counter, stay at 0x0000.
+Tested on 7.3.6 with level-matched tone sweeps (woofers alone and all
+four speakers, in both orders) and a blind, randomized A/B of the two
+routings, where the new one was picked as fuller in 10 of 10 rounds.
+Speakers, volume, mute and headphones with speaker auto-mute work.
 
-2. The DVB-T acquisition settings at 0x02-0x0a are overwritten with
-   firmware bytes. They read 10 00 c0 07 d5 26 1f c0 07 instead of the
-   reset values 80 ba 91 40 e7 26 ff 1b 09, and nothing writes them
-   again.
+The issue was investigated and this patch drafted with the help of an
+AI coding assistant (Claude).
 
-Panasonic's own driver, as shipped in several set-top box SDKs, writes
-0xf0 = 0x20 before every download. With that write first and Linux's
-unchanged 21-byte chunks, nothing spills: 0xf7, 0xfd and 0x02-0x0a keep
-their values. The firmware also starts at once: 0xf1 reads 0x22 and the
-program counter runs. Without it, a download that does run needs one byte
-per write.
-
-This has been seen before. In 2014, single-byte writes were found to be
-needed and the parity check was found not to show it. In 2015, a smaller
-chunk size made the download work on an Astrometa stick. Both were
-treated as I2C limits. This patch keeps the chunked download and adds the
-missing setup write instead.
-
-Tested with this patch on v6.8, on a cold Xbox One Digital TV Tuner:
-- the driver's own download starts the firmware (0xf1 = 0x22, program
-  counter running);
-- 0xf7, 0xfd and 0x02-0x0a keep their reset values;
-- DVBv5 CNR reads 24.8 dB on a UK DVB-T2 mux (32K, 256-QAM).
-
-With the firmware running, its adaptive control works as the vendor
-intended: P1 search, interference canceller, LDPC iteration limits and
-DVB-T filter modes. On the author's UK DVB-T and DVB-T2 signals, a
-side-by-side comparison with a stick without the firmware showed no
-reception difference either way.
-
-The MN88473 driver uploads its firmware the same way and probably needs
-the same change. It is left alone here because no MN88473 hardware was
-available to test it.
-
-The register readings were captured from the I2C bus, and this patch
-was drafted with an AI coding assistant (Claude Code).
-
-Fixes: ca25cb54ace0 ("[media] mn88472: Panasonic MN88472 demod driver (DVB-C only)")
-Link: https://lore.kernel.org/linux-media/1417990203-758-2-git-send-email-benjamin@southpole.se/
-Link: https://lore.kernel.org/linux-media/1424337200-6446-1-git-send-email-a.seppala@gmail.com/
-Signed-off-by: Zack Eckersley Pallett <zackary12389@yahoo.co.uk>
+Fixes: ec8f26092e52 ("ALSA: hda/realtek: Add ALC295 Dell TAS2781 I2C fixup")
+Cc: stable@vger.kernel.org
+Signed-off-by: Phil McSwiggan <GitMcSwig@gmail.com>
 ---
-This is independent of my pending series "media: mn88472: fix PER
-counting, add DVB-T BER" (2026-12-06) and applies on its own.
-
-In short: the MN88472 firmware has never run under Linux. The download
-leaves the program port auto-incrementing, so most of every chunk lands
-in other registers. One setup write before the download fixes it. The
-commit message has the evidence, the history and the hardware test.
+Tested only with PipeWire and the UCM HDA profile; setups without UCM
+are untested. 1028:0c94 ("Dell Polaris 3 metal") uses the same original
+fixup and may be affected too, but I have no way to test it.
 ---
- drivers/media/dvb-frontends/mn88472.c | 11 +++++++++++
- 1 file changed, 11 insertions(+)
+Changes in v4:
+- Rename the DAC 0x02/0x03 volume controls to "DAC1"/"DAC2", so that
+  non-UCM setups don't zero the headphone's DAC when switching to
+  headphones (Sashiko review). Speakers and headphones retested.
+- Link to v3: https://lore.kernel.org/r/20261206-dell-7640-woofers-v3-1-dc3629986aba@gmail.com
 
-diff --git a/drivers/media/dvb-frontends/mn88472.c b/drivers/media/dvb-frontends/mn88472.c
-index 42b78b9ab..3ef78b832 100644
---- a/drivers/media/dvb-frontends/mn88472.c
-+++ b/drivers/media/dvb-frontends/mn88472.c
-@@ -428,6 +428,17 @@ static int mn88472_init(struct dvb_frontend *fe)
+Changes in v3:
+- Fix the comment above alc295_fixup_dell_tas2781_bass_spk(), which
+  still said the woofers only get audio from DAC 0x03 (Sashiko review).
+- Link to v2: https://lore.kernel.org/r/20261205-dell-7640-woofers-v2-1-0b6e8b61b71b@gmail.com
+
+Changes in v2:
+- v1 said the woofers stay silent with the current routing. That was
+  wrong: my early tests used tones below the woofers' range. They play,
+  but lose bass when they share DAC 0x02 with the main speakers; the
+  commit message now describes what was actually tested.
+- Use a dedicated fixup with pin 0x14 as the primary speaker instead of
+  reusing ALC295_FIXUP_DELL_INSPIRON_TOP_SPEAKERS, as suggested by the
+  Sashiko review. The headphone now shares the primary DAC and the
+  woofers show up as "Bass Speaker".
+- Drop the no_shutup setting that came with the reused fixup.
+- Use my real name.
+- Link to v1: https://lore.kernel.org/r/20261204-dell-7640-woofers-v1-1-4366d1074041@gmail.com
+---
+ sound/hda/codecs/realtek/alc269.c | 52 ++++++++++++++++++++++++++++++++++++++-
+ 1 file changed, 51 insertions(+), 1 deletion(-)
+
+diff --git a/sound/hda/codecs/realtek/alc269.c b/sound/hda/codecs/realtek/alc269.c
+index a4b4333878..aa41aa81f0 100644
+--- a/sound/hda/codecs/realtek/alc269.c
++++ b/sound/hda/codecs/realtek/alc269.c
+@@ -3952,6 +3952,42 @@ static void alc295_fixup_dell_inspiron_top_speakers(struct hda_codec *codec,
+ 	}
+ }
  
- 	dev_info(&client->dev, "downloading firmware from file '%s'\n", name);
- 
-+	/*
-+	 * Keep the program port at 0xf6 from auto-incrementing the register
-+	 * address within each write. Without this, all but the first byte
-+	 * of every chunk spill into 0xf7-0xff and wrap to 0x00-0x0a, the
-+	 * firmware never starts, and the DVB-T acquisition settings at
-+	 * 0x02-0x0a are overwritten.
-+	 */
-+	ret = regmap_write(dev->regmap[0], 0xf0, 0x20);
-+	if (ret)
-+		goto err_release_firmware;
++/*
++ * Main speakers on NID 0x14 share DAC 0x02 with the headphone. The woofers
++ * behind the TAS2781 amps on NID 0x17 go on DAC 0x03, as sharing DAC 0x02
++ * with NID 0x14 loses bass.
++ */
++static void alc295_fixup_dell_tas2781_bass_spk(struct hda_codec *codec,
++					       const struct hda_fixup *fix, int action)
++{
++	static const struct hda_pintbl pincfgs[] = {
++		{ 0x14, 0x90170150 }, /* speaker */
++		{ 0x17, 0x90170151 }, /* bass speaker */
++		{ }
++	};
++	static const hda_nid_t conn[] = { 0x02, 0x03 };
++	static const hda_nid_t preferred_pairs[] = {
++		0x14, 0x02,
++		0x17, 0x03,
++		0x21, 0x02,
++		0
++	};
++	struct alc_spec *spec = codec->spec;
 +
- 	ret = regmap_write(dev->regmap[0], 0xf5, 0x03);
- 	if (ret)
- 		goto err_release_firmware;
++	switch (action) {
++	case HDA_FIXUP_ACT_PRE_PROBE:
++		snd_hda_apply_pincfgs(codec, pincfgs);
++		snd_hda_override_conn_list(codec, 0x17, ARRAY_SIZE(conn), conn);
++		spec->gen.preferred_dacs = preferred_pairs;
++		break;
++	case HDA_FIXUP_ACT_BUILD:
++		/* DAC 0x02 also feeds the headphone; keep PA on Master only */
++		rename_ctl(codec, "Front Playback Volume", "DAC1 Playback Volume");
++		rename_ctl(codec, "Bass Speaker Playback Volume", "DAC2 Playback Volume");
++		break;
++	}
++}
++
+ /* Forcibly assign NID 0x03 to HP while NID 0x02 to SPK */
+ static void alc287_fixup_bind_dacs(struct hda_codec *codec,
+ 				    const struct hda_fixup *fix, int action)
+@@ -4594,6 +4630,8 @@ enum {
+ 	ALC287_FIXUP_ASUS_ALLY_X_SPEAKER,
+ 	ALC287_FIXUP_ASUS_ALLY_X_I2C,
+ 	ALC295_FIXUP_DELL_TAS2781_I2C,
++	ALC295_FIXUP_DELL_TAS2781_BASS_SPK,
++	ALC295_FIXUP_DELL_TAS2781_I2C_BASS_SPK,
+ 	ALC245_FIXUP_TAS2781_SPI_2,
+ 	ALC287_FIXUP_TXNW2781_I2C,
+ 	ALC287_FIXUP_TXNW2781_I2C_ASUS,
+@@ -6312,6 +6350,18 @@ static const struct hda_fixup alc269_fixups[] = {
+ 		.chained = true,
+ 		.chain_id = ALC289_FIXUP_DUAL_SPK
+ 	},
++	[ALC295_FIXUP_DELL_TAS2781_BASS_SPK] = {
++		.type = HDA_FIXUP_FUNC,
++		.v.func = alc295_fixup_dell_tas2781_bass_spk,
++		.chained = true,
++		.chain_id = ALC269_FIXUP_DELL4_MIC_NO_PRESENCE
++	},
++	[ALC295_FIXUP_DELL_TAS2781_I2C_BASS_SPK] = {
++		.type = HDA_FIXUP_FUNC,
++		.v.func = tas2781_fixup_tias_i2c,
++		.chained = true,
++		.chain_id = ALC295_FIXUP_DELL_TAS2781_BASS_SPK
++	},
+ 	[ALC294_FIXUP_ASUS_GU502_PINS] = {
+ 		.type = HDA_FIXUP_PINS,
+ 		.v.pins = (const struct hda_pintbl[]) {
+@@ -7769,7 +7819,7 @@ static const struct hda_quirk alc269_fixup_tbl[] = {
+ 	SND_PCI_QUIRK(0x1028, 0x0c4d, "Dell", ALC287_FIXUP_CS35L41_I2C_4),
+ 	SND_PCI_QUIRK(0x1028, 0x0c90, "Alienware x16 R2", ALC289_FIXUP_DUAL_SPK),
+ 	SND_PCI_QUIRK(0x1028, 0x0c94, "Dell Polaris 3 metal", ALC295_FIXUP_DELL_TAS2781_I2C),
+-	SND_PCI_QUIRK(0x1028, 0x0c96, "Dell Polaris 2in1", ALC295_FIXUP_DELL_TAS2781_I2C),
++	SND_PCI_QUIRK(0x1028, 0x0c96, "Dell Inspiron 16 7640 2-in-1", ALC295_FIXUP_DELL_TAS2781_I2C_BASS_SPK),
+ 	SND_PCI_QUIRK(0x1028, 0x0cbd, "Dell Oasis 13 CS MTL-U", ALC289_FIXUP_DELL_CS35L41_SPI_2),
+ 	SND_PCI_QUIRK(0x1028, 0x0cbe, "Dell Oasis 13 2-IN-1 MTL-U", ALC289_FIXUP_DELL_CS35L41_SPI_2),
+ 	SND_PCI_QUIRK(0x1028, 0x0cbf, "Dell Oasis 13 Low Weight MTU-L", ALC289_FIXUP_DELL_CS35L41_SPI_2),
 
 ---
-base-commit: 55b53566aca7ffffa2b0447ffc02e6b1dabca634
-change-id: 20261207-mn88472-fwload-09c239a3e48b
+base-commit: 9cef9067672e1bdd71b397264d03515ffed099f7
+change-id: 20261204-dell-7640-woofers-13ab412c7cb7
 
 Best regards,
 -- 
-Zack Eckersley Pallett <zackary12389@yahoo.co.uk>
+Phil McSwiggan <GitMcSwig@gmail.com>
 
