@@ -1,184 +1,76 @@
-From: Henrik Ma Johansson <dahankzter@gmail.com>
-Date: Mon, 07 Dec 2026 21:56:47 +0100
-Subject: [PATCH RFC v2] io_uring: add support for copy_file_range
+From: Malcolm Macdonald <malcmacd@gmail.com>
+Subject: [PATCH 0/2] usb: dwc2: gadget: two fixes for stuck OUT traffic and
+ resume
+Date: Tue, 08 Dec 2026 08:09:44 +1100
+Message-Id: <20261208-dwc2-gadget-fixes-v1-0-1568b806b095@gmail.com>
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261207-cfr-rfc-v2-1-03a205e9c34e@gmail.com>
-References: <20261207-cfr-rfc-v2-0-03a205e9c34e@gmail.com>
-In-Reply-To: <20261207-cfr-rfc-v2-0-03a205e9c34e@gmail.com>
-To: Jens Axboe <axboe@kernel.dk>, io-uring@vger.kernel.org
-Cc: Christian Brauner <brauner@kernel.org>, linux-fsdevel@vger.kernel.org, 
- linux-kernel@vger.kernel.org, Henrik Ma Johansson <dahankzter@gmail.com>
-X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=openpgp-sha256; l=5760; i=dahankzter@gmail.com;
- h=from:subject:message-id; bh=qJysPPNGzE3AkKWjayLmfjFUsN/MIVgxF+U4GCePOVc=;
- b=owGbwMvMwCXG83nVLZlv8sKMp9WSGLLFZSfEKKu4B/N8PXc/akE0y0XtvQYnHOIPK7VfmsJgH
- XVs4//9HaUsDGJcDLJiiiyXalwXnmO4keuY8iEBZg4rE8gQBi5OAZjI1hKG//V3pE6qnzqlcP1W
- 0z37N3d9rwZ+j7oUya4/Yzvj4fu7NwQyMtzTSXpbtXnH4VnF1dLNXFvPfQv+wu4dZWt3rqr1qtE
- XViYA
-X-Developer-Key: i=dahankzter@gmail.com; a=openpgp;
- fpr=D27C45A1CE00D86D4164F0600CF3AADA1CF61F13
-X-Endpoint-Received: by B4 Relay for dahankzter@gmail.com/default with auth_id=1067
+X-B4-Tracking: v=1; b=H4sIAAAAAAAC/yXMywqDMBCF4VeRWTsQgwTbVxEXcTJNpwsrGW8gv
+ rtRlx+H/+ygnIQV3sUOiRdR+Q8ZVVkAff0QGSVkgzXWVdY0GFayGH2IPOFHNlZ8Ue0bR7UzwUD
+ uxsT3kLO2e6xz/2OariM4jhNt03VcdQAAAA==
+X-Change-ID: 20261208-dwc2-gadget-fixes-9c4a86c460d0
+To: Thinh Nguyen <Thinh.Nguyen@synopsys.com>, 
+ Greg Kroah-Hartman <gregkh@linuxfoundation.org>
+Cc: linux-usb@vger.kernel.org, Marek Szyprowski <m.szyprowski@samsung.com>, 
+ Malcolm Macdonald <malcmacd@gmail.com>, stable@vger.kernel.org
+X-Mailer: b4 0.15.2
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1796677788; l=2214;
+ i=malcmacd@gmail.com; s=b4-relay; h=from:subject:message-id;
+ bh=+FobDlbe9hwV8CkqkTEzS449EG9BSNtwm6nknLqb7oo=;
+ b=jrPIuLSykCLan0XlzRtWxQUzzU5SYqnYfu0+Ftz+aa4IexN6zTsElfuNQY9GEppIc+6poW3N5
+ 1LFHHpxGMJoCyqejo8PT7wJZV4JcDmHy5HTmwgf8NyGLzhVLfEgSsbR
+X-Developer-Key: i=malcmacd@gmail.com; a=ed25519;
+ pk=lNfzs8hyfkJEtisQEVZrLloLvayK2UW73syodewlHPE=
+X-Endpoint-Received: by B4 Relay for malcmacd@gmail.com/b4-relay with auth_id=1785
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-copy_file_range(2) lets the filesystem decide how to copy: XFS, Btrfs and
-OCFS2 share extents instead of copying data (reflink), and NFS, CIFS and
-Ceph can have the server copy without data crossing the network. Neither
-is reachable through io_uring today. IORING_OP_SPLICE requires one end to
-be a pipe, so the only io_uring alternative is two linked splices through
-a pipe, which always copies bytes.
+Two dwc2 gadget fixes found while bringing up Linux on an Apple A5
+(iPad mini, DWC2 2.72a, out of tree) as a USB gadget, then checked on a
+Raspberry Pi Zero 2 W with the Raspberry Pi OS 6.18.60 kernel.
 
-Add IORING_OP_COPY_FILE_RANGE, eliminating the need for applications to
-keep a thread pool or offload mechanism just to issue copy_file_range
-without blocking. The SQE is packed like splice: fd_out in fd, off_out in
-off, off_in in splice_off_in and fd_in in splice_fd_in, where
-SPLICE_F_FD_IN_FIXED selects a registered file. An offset of -1 uses and
-advances the file position, like a NULL offset to the syscall. No
-copy_file_range flags exist, so splice_flags accepts only
-SPLICE_F_FD_IN_FIXED.
+1/2: an OUT endpoint with no request queued takes the host's packet into
+the shared RxFIFO, and in DMA mode that stops every OUT endpoint until
+the core is reset. One byte written to the host's ttyACM of an ECM+ACM
+gadget whose tty is closed is enough (ModemManager's probe does it).
+On the Pi (buffer DMA): 7 of 7 stalls without the patch, 0 of 5 with it.
 
-There is no nonblocking path for copy_file_range, so the request is
-always punted to io-wq, like splice, fallocate and ftruncate. Writes to
-the same output file are serialized through hash_reg_file, as for those
-ops. As with other data transfer opcodes, auditing is skipped; the
-copy_file_range syscall is in no audit class either.
+2/2: with power_down NONE and no_clock_gating (s3c6400, rk and
+socfpga-agilex params) the core stays in L2 after a bus resume, so the
+reply to the host's GET_STATUS fails and the host has to reset the
+device. On the Pi with no_clock_gating forced on: 3 of 3 failed resumes
+without the patch, 0 of 3 with it.
 
-The length is clamped to MAX_RW_COUNT, as the CQE result is 32 bits and
-->copy_file_range() and ->remap_file_range() may otherwise return more
-than INT_MAX. A short copy is allowed by copy_file_range semantics;
-callers loop, as they do for the syscall. As for other transfer
-opcodes, a result that doesn't match the (clamped) requested length
-fails the request for the purpose of links. A zero length is passed
-through, as vfs_copy_file_range() does its checks before returning 0,
-so errors match the syscall.
+Both were developed with an AI coding assistant (Anthropic's Claude, run
+through Hermes Agent), which traced the bugs, wrote the fixes and
+changelogs, and ran the tests; see each changelog.
 
-Signed-off-by: Henrik Ma Johansson <dahankzter@gmail.com>
+Not done:
+- Runtime tests were on 6.12 (A5) and 6.18.60 (Pi), not on usb-next.
+  On usb-next (d6ed2c3c5bb6) it was only compile-tested: x86_64,
+  W=1, no new warnings.
+- 2/2 is not tested on a board that really has the s3c6400, rk or
+  socfpga-agilex params; the Pi only emulates them via no_clock_gating.
+- 1/2: the descriptor DMA window described in its changelog (a packet
+  back to back with the last request, cores before 2.93a) is not closed
+  by this patch and was not tested on the Pi (buffer DMA only).
+
+These are functional bugs that need a USB host connected to the gadget,
+not security issues.
+
 ---
- include/uapi/linux/io_uring.h |  1 +
- io_uring/opdef.c              | 11 +++++++++
- io_uring/splice.c             | 57 +++++++++++++++++++++++++++++++++++++++++++
- io_uring/splice.h             |  3 +++
- 4 files changed, 72 insertions(+)
+Malcolm Macdonald (2):
+      usb: dwc2: gadget: NAK OUT endpoints that have no request queued
+      usb: dwc2: gadget: return to L0 on resume when no low-power state was entered
 
-diff --git a/include/uapi/linux/io_uring.h b/include/uapi/linux/io_uring.h
-index cf1afd11bb87..b24c71993c7b 100644
---- a/include/uapi/linux/io_uring.h
-+++ b/include/uapi/linux/io_uring.h
-@@ -319,6 +319,7 @@ enum io_uring_op {
- 	IORING_OP_PIPE,
- 	IORING_OP_NOP128,
- 	IORING_OP_URING_CMD128,
-+	IORING_OP_COPY_FILE_RANGE,
- 
- 	/* this goes last, obviously */
- 	IORING_OP_LAST,
-diff --git a/io_uring/opdef.c b/io_uring/opdef.c
-index cf3aa2242cd7..2f4c869993b1 100644
---- a/io_uring/opdef.c
-+++ b/io_uring/opdef.c
-@@ -591,6 +591,13 @@ const struct io_issue_def io_issue_defs[] = {
- 		.prep			= io_uring_cmd_prep,
- 		.issue			= io_uring_cmd,
- 	},
-+	[IORING_OP_COPY_FILE_RANGE] = {
-+		.needs_file		= 1,
-+		.hash_reg_file		= 1,
-+		.audit_skip		= 1,
-+		.prep			= io_copy_file_range_prep,
-+		.issue			= io_copy_file_range,
-+	},
- };
- 
- const struct io_cold_def io_cold_defs[] = {
-@@ -849,6 +856,10 @@ const struct io_cold_def io_cold_defs[] = {
- 		.sqe_copy		= io_uring_cmd_sqe_copy,
- 		.cleanup		= io_uring_cmd_cleanup,
- 	},
-+	[IORING_OP_COPY_FILE_RANGE] = {
-+		.name			= "COPY_FILE_RANGE",
-+		.cleanup		= io_splice_cleanup,
-+	},
- };
- 
- const char *io_uring_get_opcode(u8 opcode)
-diff --git a/io_uring/splice.c b/io_uring/splice.c
-index efa341c4fc55..2e54e3bde163 100644
---- a/io_uring/splice.c
-+++ b/io_uring/splice.c
-@@ -147,3 +147,60 @@ int io_splice(struct io_kiocb *req, unsigned int issue_flags)
- 	io_req_set_res(req, ret, 0);
- 	return IOU_COMPLETE;
- }
-+
-+int io_copy_file_range_prep(struct io_kiocb *req, const struct io_uring_sqe *sqe)
-+{
-+	struct io_splice *sp = io_kiocb_to_cmd(req, struct io_splice);
-+
-+	if (READ_ONCE(sqe->addr3) || READ_ONCE(sqe->__pad2[0]) ||
-+	    READ_ONCE(sqe->buf_index))
-+		return -EINVAL;
-+
-+	sp->off_in = READ_ONCE(sqe->splice_off_in);
-+	sp->off_out = READ_ONCE(sqe->off);
-+	sp->len = min_t(u32, READ_ONCE(sqe->len), MAX_RW_COUNT);
-+	sp->flags = READ_ONCE(sqe->splice_flags);
-+	if (unlikely(sp->flags & ~SPLICE_F_FD_IN_FIXED))
-+		return -EINVAL;
-+	sp->splice_fd_in = READ_ONCE(sqe->splice_fd_in);
-+	sp->rsrc_node = NULL;
-+	io_req_set_flags(req, REQ_F_FORCE_ASYNC);
-+	return 0;
-+}
-+
-+int io_copy_file_range(struct io_kiocb *req, unsigned int issue_flags)
-+{
-+	struct io_splice *sp = io_kiocb_to_cmd(req, struct io_splice);
-+	struct file *out = sp->file_out;
-+	loff_t pos_in, pos_out;
-+	struct file *in;
-+	ssize_t ret;
-+
-+	WARN_ON_ONCE(issue_flags & IO_URING_F_NONBLOCK);
-+
-+	in = io_splice_get_file(req, issue_flags);
-+	if (!in) {
-+		ret = -EBADF;
-+		goto done;
-+	}
-+
-+	pos_in = (sp->off_in == -1) ? in->f_pos : sp->off_in;
-+	pos_out = (sp->off_out == -1) ? out->f_pos : sp->off_out;
-+
-+	ret = vfs_copy_file_range(in, pos_in, out, pos_out, sp->len, 0);
-+
-+	if (ret > 0) {
-+		if (sp->off_in == -1)
-+			in->f_pos = pos_in + ret;
-+		if (sp->off_out == -1)
-+			out->f_pos = pos_out + ret;
-+	}
-+
-+	if (!(sp->flags & SPLICE_F_FD_IN_FIXED))
-+		fput(in);
-+done:
-+	if (ret != sp->len)
-+		req_set_fail(req);
-+	io_req_set_res(req, ret, 0);
-+	return IOU_COMPLETE;
-+}
-diff --git a/io_uring/splice.h b/io_uring/splice.h
-index b9b2848327fb..83138fab8fe8 100644
---- a/io_uring/splice.h
-+++ b/io_uring/splice.h
-@@ -6,3 +6,6 @@ int io_tee(struct io_kiocb *req, unsigned int issue_flags);
- void io_splice_cleanup(struct io_kiocb *req);
- int io_splice_prep(struct io_kiocb *req, const struct io_uring_sqe *sqe);
- int io_splice(struct io_kiocb *req, unsigned int issue_flags);
-+
-+int io_copy_file_range_prep(struct io_kiocb *req, const struct io_uring_sqe *sqe);
-+int io_copy_file_range(struct io_kiocb *req, unsigned int issue_flags);
+ drivers/usb/dwc2/core_intr.c | 10 ++++++++++
+ drivers/usb/dwc2/gadget.c    | 15 ++++++++++++++-
+ 2 files changed, 24 insertions(+), 1 deletion(-)
+---
+base-commit: d6ed2c3c5bb60dc173b2edf38044695b6aefedd2
+change-id: 20261208-dwc2-gadget-fixes-9c4a86c460d0
 
--- 
-2.56.1
+Best regards,
+--  
+Malcolm Macdonald <malcmacd@gmail.com>
 
