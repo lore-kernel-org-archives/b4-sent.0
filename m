@@ -1,362 +1,174 @@
-From: Andreas Claesson <andreas@aclaesson.com>
-Date: Mon, 07 Dec 2026 08:02:26 +0000
-Subject: [PATCH v4] ksmbd: build a response when the connection state stops
- a request
+From: Fil Dunsky <filipp.dunsky@gmail.com>
+Subject: [PATCH v10 0/4] Add Cortina Systems CS7542 NAND controller support
+Date: Mon, 07 Dec 2026 11:12:38 +0300
+Message-Id: <20261207-b4-cs7542-nand-v10-0-cf1eeb051708@gmail.com>
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261207-ksmbd-conn-state-rsp-v4-1-fc78223c05a6@aclaesson.com>
-X-B4-Tracking: v=1; b=H4sIABFoFmsC/4XNQQ7CIBQE0KsY1mLgU2x15T2MCwpfRS0Yfm00T
- e8urRsTNS4nmXnTM8Lkkdh61rOEnScfQw7FfMbs0YQDcu9yZiBgKUFIfqamdtzGEDi1pkWe6Mp
- VCXtX6WVpULA8vSbc+/vEbnevTLf6hLYdrbFx9NTG9Jh+Ozn2/lx0kku+MqpyujS1cHpj7MUgU
- QwLGxs23nTwDsEPCDIktEYHK1CFc98g9Q4VPyCVoVooVLaSZaE+oGEYni5tck1gAQAA
-X-Change-ID: 20261201-ksmbd-conn-state-rsp-372fd8567ae0
-To: Namjae Jeon <linkinjeon@kernel.org>
-Cc: Ian Bridges <icb@fastmail.org>, linux-cifs@vger.kernel.org, 
- Tom Talpey <tom@talpey.com>, linux-kernel@vger.kernel.org, 
- ChenXiaoSong <chenxiaosong@chenxiaosong.com>, 
- Sergey Senozhatsky <senozhatsky@chromium.org>
+X-B4-Tracking: v=1; b=H4sIAAAAAAAC/33QzU4DIRDA8Vdp9ixmBlgGevI9jIflY1uM3Zrdu
+ tE0fXdn60EC0eOQ+f0JXLslzTkt3X537ea05iWfJx4QHnZdOA7TIYkc+aCTIA2iVMJrERbqtRT
+ TMEVhyTlKCgDIdYze5zTmz3vx+eVnXj78awqXrbJtHPNyOc9f9ytX3Pb+jK8oQFBISC4AYpJPh
+ 9OQ3x7D+dRt8VX+zyVzF90I1oDtla65KnnfcMUcvImoMSDIVHNdctNwzVzZpK0dzWg91rwvOTW
+ 8Z657j4OTPqKKNTe/XAI23DBPxkMkjnOn5lRy2XBibjGqFBW/nqjmtuS64Za592Cs0XokHGvuS
+ t5+nds4OX63JutTKPntdvsG6ExvA7cCAAA=
+X-Change-ID: 20261123-b4-cs7542-nand-87997e300079
+To: Miquel Raynal <miquel.raynal@bootlin.com>, 
+ Richard Weinberger <richard@nod.at>, Vignesh Raghavendra <vigneshr@ti.com>, 
+ Rob Herring <robh@kernel.org>, Krzysztof Kozlowski <krzk+dt@kernel.org>, 
+ Conor Dooley <conor+dt@kernel.org>, Philipp Zabel <p.zabel@pengutronix.de>
+Cc: linux-mtd@lists.infradead.org, Markus Elfring <Markus.Elfring@web.de>, 
+ devicetree@vger.kernel.org, linux-kernel@vger.kernel.org
 X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1796630546; l=13661;
- i=andreas@aclaesson.com; s=20261109; h=from:subject:message-id;
- bh=W4Roy/j/ASxd3gmfY6r5yHcmMYhOUnkZQp64r+JyipY=;
- b=j+s5HSa6mfPRNkS9L9U/OO96liAWh+SAmoLQ9D67XxyyHMIDcIR2VtzJH/xlyd51tUQ7zWhJe
- GsnPx5HD9uyBul0SpjcX5UyxJ8R+b8V0mQDTe5a/QEcXYw2qHVy5cW3
-X-Developer-Key: i=andreas@aclaesson.com; a=ed25519;
- pk=oC+38UX0rqcrEjNMgnKAF1zmrTUMbQ2aH/P5Z4TZOIQ=
-X-Endpoint-Received: by B4 Relay for andreas@aclaesson.com/20261109 with auth_id=1465
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1796631158; l=7420;
+ i=filipp.dunsky@gmail.com; s=20260930; h=from:subject:message-id;
+ bh=+3ISLOy/mvmkwWhP3FFJAudpdH7c/nlfvglTKCfwOYA=;
+ b=SRdIew0lAT5z5WZACSey6EjAU6eSS7yLFIxDnihRM+DqvCqH0QBPGfvSufJ/gOO1gqbfVS6cp
+ W391ryCjZ9tCJmSJt4USpsqdAQ12IaqYRAauQUdhTYHdrTo9MIS79cU
+X-Developer-Key: i=filipp.dunsky@gmail.com; a=ed25519;
+ pk=JAYP8e2rJ54DHOmhNtXud8rl1igAaAXoOHxtJmVXI1g=
+X-Endpoint-Received: by B4 Relay for filipp.dunsky@gmail.com/20260930 with auth_id=1085
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-__process_request() does not run a request when the connection is
-exiting or needs to reconnect. check_conn_state() then writes
-STATUS_CONNECTION_DISCONNECTED at the start of the response buffer,
-through a struct smb_hdr, which is the SMB1 header, and
-__process_request() returns SERVER_HANDLER_CONTINUE, so
-__handle_ksmbd_work() goes on to set the credits and to decide whether
-to sign the response.
+Add a programmed-I/O driver for the Cortina CS7542 NAND controller.
+The controller accepts complete command, address and data phases. Use
+the NAND core operation parser to validate and issue those phases.
 
-Since commit e2b76ab8b5c9 ("ksmbd: add support for read compound") a
-response is only sent if it is pinned with ksmbd_iov_pin_rsp(), and
-check_conn_state() does not pin one.
+The binding describes both chip selects, both bus widths and the
+Hamming and BCH engines. The driver supports one 8-bit target,
+on-host Hamming with the existing Almond+ layout, software ECC and
+raw data. It initializes the reset and NAND timing at probe.
 
-For a single request nothing is sent. On a session that does not
-require signing nothing is signed either, because the command value
-that is passed to is_sign_req() has not been read yet and is still
-zero, which smb2_is_sign_req() takes for a NEGOTIATE.
+On Almond+, the reviewed driver identified the 512 MiB Spansion
+S34ML04G1 and read matching U-Boot and kernel samples from RAM. It
+returned to the installed OpenWrt with all partitions read-only.
 
-For a later command of a compound, that value is still the one of the
-previous command, so a signed compound is signed. The status is not in
-the response of that command either: with the SMB1 layout it overwrites
-part of StructureSize, CreditCharge and the low byte of Status in the
-header of the first response. The signing code then does not find the
-response it is asked to sign:
+I tested the v9 driver from a Linux 6.18 RAM kernel on Almond+ with
+one isolated spare eraseblock writable per run. Hardware Hamming,
+software Hamming in SmartMedia order, and ECC_NONE each passed page
+writes and reads, erase verification, auto OOB and raw data/OOB. Both
+Hamming modes corrected a single changed bit. ECC_NONE returned the
+changed byte without correction.
 
-  WARNING: fs/smb/server/smb2pdu.c:13151 at smb2_get_sign_rsp_iov+0x13d/0x260
-  Workqueue: ksmbd-io handle_ksmbd_work
-  Call Trace:
-   smb3_set_sign_rsp+0x2ba/0x510
-   handle_ksmbd_work+0x10a2/0x27a0
+Each test restored the original erase-counter header and verified that
+the remaining pages were erased. The hardware Hamming run returned
+to the installed OpenWrt. The software Hamming and ECC_NONE runs
+returned automatically to the original USB Debian, where the full
+raw eraseblock hashes, including OOB, matched the pre-test reads.
 
-A client with a session can trigger this. One connection sends a signed
-compound of a LOCK that blocks and a NEGOTIATE. A second connection
-then sends a SESSION_SETUP with the PreviousSessionId of that session.
-destroy_previous_session() marks the first connection as
-KSMBD_SESS_NEED_RECONNECT and wakes the blocked LOCK, and the NEGOTIATE
-that follows it is stopped by check_conn_state(). A second NEGOTIATE on
-the connection of the compound, which sets it exiting, has the same
-effect on the command after the blocked LOCK.
-
-Build the response with the set_rsp_status() operation, which writes
-the status into the response of the current command and pins an error
-response, and return SERVER_HANDLER_ABORT, as the other early error
-paths of __process_request() do. This skips the credit and signing
-steps of __handle_ksmbd_work(), which must not run for a request whose
-MessageId, CreditCharge and signature have not been checked.
-
-If the request is signed, validate it and check its signature against
-its session, which must be valid and the one named in the request.
-Validation uses the MessageId, so such a request is charged and granted
-credits like any other, and its response is signed.
-
-Otherwise the request is not charged and the response is not signed. It
-carries the credits that the earlier commands of a compound were
-granted. A single request that is signed, or whose session requires
-signing, gets no response. A later command of a compound is still
-answered: the previous response already points to it. An encrypted
-request is answered encrypted, as before.
-
-Move the handling of the last response of a compound out of
-is_chained_smb2_message() into smb2_end_compound_rsp(), so that it can
-be used here before signing.
-
-Fixes: e2b76ab8b5c9 ("ksmbd: add support for read compound")
-Assisted-by: Claude:claude-mythos-5-2
-Signed-off-by: Andreas Claesson <andreas@aclaesson.com>
----
-Found with syzkaller, using local descriptions for ksmbd.
-
-Tested on ksmbd-for-next (87ff512becd4) in QEMU with KASAN, with the
-reproducer from the commit message and variants of it.
-
-Without the patch: the warning above, and only the LOCK response is
-sent, with status 0xc00000c0 instead of 0xc000007e.
-
-With the patch: no warning. The LOCK response (0xc000007e) is followed
-by one STATUS_CONNECTION_DISCONNECTED response:
-
-- NEGOTIATE, also with a wrong signature or a CreditCharge of 65535:
-  not signed, 64 credits (those of the LOCK)
-- ECHO with a valid signature: signed, the signature verifies, 128
-  credits (those of the LOCK and its own)
-- ECHO with a wrong signature: not signed, 64 credits
-
-A single request only gets here if it is already queued when the state
-changes, so it was tested with a kernel that delays every ECHO by 1.5 s
-in __handle_ksmbd_work() (test only):
-
-- signed ECHO: signed, the signature verifies, 64 credits
-- ECHO with a wrong signature: no response
-- unsigned ECHO: not signed, 0 credits
-- unsigned ECHO on a session that requires signing: no response
-
-Correction to v3: the NEGOTIATE "on a session that requires signing"
-did not test that. The session had negotiated encryption, which clears
-sess->sign. Without encryption the reproducer does not reach this path,
-so the case is tested for a single request only.
-
-Not tested: a failure to pin the error response, and a signed request
-on a session that is still in progress.
-
-Namjae, one point differs from what you asked for: a later command of a
-compound that cannot be authenticated is still answered, unsigned. The
-previous response already has NextCommand set, and send_no_response
-would drop the earlier responses too. ksmbd_sign_expired_rsp() leaves a
-chained error response unsigned in the same way. If you prefer to drop
-the whole compound response, I will change it.
-
-Ian, I did not carry your tags, because the code changed.
----
-Changes in v4 (all from the Sashiko review of v3):
-- Charge a validated request and grant its credits as usual. Validation
-  uses its MessageId, so v3 left total_credits out of step with the
-  sequence window.
-- Sign only for a valid session that is the one named in the request.
-- Stop when the error response could not be pinned.
-- Link to v3: https://patch.msgid.link/20261204-ksmbd-conn-state-rsp-v3-1-b03e3c81743d@aclaesson.com
-
-Changes in v3:
-- Do not charge the stopped request, and return the credits that the
-  earlier commands of a compound were granted in its response (Namjae).
-- Sign the response if the request is signed, after the request has
-  been validated and its signature checked. Send no response to a
-  single request that cannot be authenticated (Namjae).
-- Move the handling of the last response of a compound from
-  is_chained_smb2_message() into smb2_end_compound_rsp(), and use it
-  for the response to the stopped request.
-- Link to v2: https://patch.msgid.link/20261202-ksmbd-conn-state-rsp-v2-1-055ed29234dd@aclaesson.com
-
-Changes in v2:
-- Stop processing the work after the error response is built, so that
-  the credit and signing steps do not run for a request that was not
-  verified. v1 signed the response to a stopped command without checking
-  its signature, and pinned the error response twice when the credit
-  step failed. Both were found by the Sashiko review and confirmed by
-  Ian Bridges.
-- Link to v1: https://patch.msgid.link/20261201-ksmbd-conn-state-rsp-v1-1-9a38d57ab0d5@aclaesson.com
----
- fs/smb/server/server.c  | 75 +++++++++++++++++++++++++++++++++++++++++--------
- fs/smb/server/smb2pdu.c | 45 ++++++++++++++++++-----------
- fs/smb/server/smb2pdu.h |  1 +
- 3 files changed, 93 insertions(+), 28 deletions(-)
-
-diff --git a/fs/smb/server/server.c b/fs/smb/server/server.c
-index 962f12e969ba..fda824ba3224 100644
---- a/fs/smb/server/server.c
-+++ b/fs/smb/server/server.c
-@@ -96,15 +96,8 @@ char *ksmbd_work_group(void)
-  */
- static inline int check_conn_state(struct ksmbd_work *work)
- {
--	struct smb_hdr *rsp_hdr;
--
--	if (ksmbd_conn_exiting(work->conn) ||
--	    ksmbd_conn_need_reconnect(work->conn)) {
--		rsp_hdr = smb_get_msg(work->response_buf);
--		rsp_hdr->Status.CifsError = STATUS_CONNECTION_DISCONNECTED;
--		return 1;
--	}
--	return 0;
-+	return ksmbd_conn_exiting(work->conn) ||
-+	       ksmbd_conn_need_reconnect(work->conn);
- }
- 
- /*
-@@ -167,6 +160,64 @@ static int ksmbd_set_failed_rsp_credits(struct ksmbd_work *work)
- 	return 0;
- }
- 
-+/*
-+ * The connection state stops this request before it is validated. Answer
-+ * it with STATUS_CONNECTION_DISCONNECTED.
-+ *
-+ * If the request is signed, it is validated and its signature is checked
-+ * against its session, which must be valid. Then the request has used its
-+ * MessageId, so it is charged and granted credits like any other request,
-+ * and the response is signed.
-+ *
-+ * Otherwise the request is not charged and the response is not signed. The
-+ * response ends the work, so it carries the credits that the earlier
-+ * commands of a compound were granted. A single request that is signed, or
-+ * whose session requires signing, gets no response. A later command of a
-+ * compound is still answered: the previous response already points to a
-+ * next one, and dropping the message would also drop the responses to the
-+ * commands before it.
-+ */
-+static void ksmbd_conn_state_rsp(struct ksmbd_work *work)
-+{
-+	struct ksmbd_conn *conn = work->conn;
-+	struct smb2_hdr *hdr;
-+	bool verified = false;
-+
-+	if (work->sess && !work->encrypted && conn->ops->is_sign_req) {
-+		bool signed_req;
-+		u64 sess_id;
-+
-+		hdr = ksmbd_req_buf_next(work);
-+		sess_id = le64_to_cpu(hdr->SessionId);
-+		signed_req = conn->ops->is_sign_req(work,
-+						    conn->ops->get_cmd_val(work));
-+		if (signed_req &&
-+		    work->sess->state == SMB2_SESSION_VALID &&
-+		    (sess_id == work->sess->id || sess_id == ULLONG_MAX) &&
-+		    !ksmbd_verify_smb_message(work) &&
-+		    conn->ops->check_sign_req(work)) {
-+			verified = true;
-+		} else if ((signed_req || work->sess->sign) &&
-+			   !work->next_smb2_rcv_hdr_off) {
-+			work->send_no_response = 1;
-+			return;
-+		}
-+	}
-+
-+	conn->ops->set_rsp_status(work, STATUS_CONNECTION_DISCONNECTED);
-+	if (work->send_no_response || !conn->ops->set_rsp_credits)
-+		return;
-+
-+	if (verified && ksmbd_set_failed_rsp_credits(work))
-+		verified = false;
-+
-+	smb2_end_compound_rsp(work);
-+	hdr = ksmbd_resp_buf_curr(work);
-+	hdr->CreditRequest = cpu_to_le16(work->credits_granted);
-+	if (verified)
-+		conn->ops->set_sign_rsp(work);
-+}
-+
- #define SERVER_HANDLER_CONTINUE		0
- #define SERVER_HANDLER_ABORT		1
- 
-@@ -178,8 +229,10 @@ static int __process_request(struct ksmbd_work *work, struct ksmbd_conn *conn,
- 	bool signed_req;
- 	int ret;
- 
--	if (check_conn_state(work))
--		return SERVER_HANDLER_CONTINUE;
-+	if (check_conn_state(work)) {
-+		ksmbd_conn_state_rsp(work);
-+		return SERVER_HANDLER_ABORT;
-+	}
- 
- 	if (ksmbd_verify_smb_message(work)) {
- 		conn->ops->set_rsp_status(work, STATUS_INVALID_PARAMETER);
-diff --git a/fs/smb/server/smb2pdu.c b/fs/smb/server/smb2pdu.c
-index 89aad1acb370..75045b3db8d5 100644
---- a/fs/smb/server/smb2pdu.c
-+++ b/fs/smb/server/smb2pdu.c
-@@ -676,6 +676,32 @@ static bool smb2_compound_has_failed(struct ksmbd_work *work,
- 	return true;
- }
- 
-+/**
-+ * smb2_end_compound_rsp() - finish the last response of a compound
-+ * @work:	smb work containing the response buffer
-+ *
-+ * The response that was built last is the last one of a compound, also when
-+ * the compound ends early. Align it to 8 bytes and make it the current
-+ * response, which is the one the caller signs. A single response is left as
-+ * it is.
-+ */
-+void smb2_end_compound_rsp(struct ksmbd_work *work)
-+{
-+	unsigned int len;
-+
-+	if (!work->next_smb2_rcv_hdr_off)
-+		return;
-+
-+	len = ALIGN(get_rfc1002_len(work->response_buf), 8);
-+	len = len - get_rfc1002_len(work->response_buf);
-+	if (len) {
-+		ksmbd_debug(SMB, "padding len %u\n", len);
-+		work->iov[work->iov_idx].iov_len += len;
-+		inc_rfc1001_len(work->response_buf, len);
-+	}
-+	work->curr_smb2_rsp_hdr_off = work->next_smb2_rsp_hdr_off;
-+}
-+
- /**
-  * is_chained_smb2_message() - check for chained command
-  * @work:	smb work containing smb request buffer
-@@ -685,7 +711,7 @@ static bool smb2_compound_has_failed(struct ksmbd_work *work,
- bool is_chained_smb2_message(struct ksmbd_work *work)
- {
- 	struct smb2_hdr *hdr = smb_get_msg(work->request_buf);
--	unsigned int len, next_cmd;
-+	unsigned int next_cmd;
- 
- 	if (hdr->ProtocolId != SMB2_PROTO_NUMBER)
- 		return false;
-@@ -727,22 +753,7 @@ bool is_chained_smb2_message(struct ksmbd_work *work)
- 	}
- 
- last_rsp:
--	if (work->next_smb2_rcv_hdr_off) {
--		/*
--		 * This is the last response of a compound, also when the
--		 * compound ends early because the next command does not fit.
--		 * Align it to 8 bytes and make it the current response, which
--		 * is the one the caller signs.
--		 */
--		len = ALIGN(get_rfc1002_len(work->response_buf), 8);
--		len = len - get_rfc1002_len(work->response_buf);
--		if (len) {
--			ksmbd_debug(SMB, "padding len %u\n", len);
--			work->iov[work->iov_idx].iov_len += len;
--			inc_rfc1001_len(work->response_buf, len);
--		}
--		work->curr_smb2_rsp_hdr_off = work->next_smb2_rsp_hdr_off;
--	}
-+	smb2_end_compound_rsp(work);
- 	return false;
- }
- 
-diff --git a/fs/smb/server/smb2pdu.h b/fs/smb/server/smb2pdu.h
-index 3edd7747b96f..d454f9813b97 100644
---- a/fs/smb/server/smb2pdu.h
-+++ b/fs/smb/server/smb2pdu.h
-@@ -386,6 +386,7 @@ int init_smb2_rsp_hdr(struct ksmbd_work *work);
- bool smb2_check_compound_fid(struct ksmbd_work *work);
- int smb2_allocate_rsp_buf(struct ksmbd_work *work);
- bool is_chained_smb2_message(struct ksmbd_work *work);
-+void smb2_end_compound_rsp(struct ksmbd_work *work);
- int init_smb2_neg_rsp(struct ksmbd_work *work);
- void smb2_set_err_rsp(struct ksmbd_work *work);
- int smb2_check_user_session(struct ksmbd_work *work);
+I repeated the software Hamming and ECC_NONE cases with the v10
+driver in a native Linux 7.4-rc5 RAM kernel on Almond+. Page reads and
+writes, erase and raw data/OOB passed. Both runs restored the original
+raw eraseblock bytes and returned automatically to the original USB
+Debian. ONFI/JEDEC fallback was checked with the actual NAND parser
+on the host.
 
 ---
-base-commit: 87ff512becd45a08c44fd47a9f03e607af9ef6bd
-change-id: 20261201-ksmbd-conn-state-rsp-372fd8567ae0
+Changes in v10:
+- Acquire the scoped device-node reference after checking the child
+  count, as suggested by Markus Elfring.
+- Stop advertising commandless data transfers. The full raw page and
+  OOB operations stay monolithic and the NAND core can use Change Read
+  Column for later ONFI or JEDEC parameter-page copies.
+- Require the register bank and data aperture in the NAND binding.
+  Describe the NAND configuration of the shared flash block.
+- Exercise the actual operation parser for the parameter-page fallback
+  and raw I/O. Verify the binding example and the Almond+ DTB, including
+  rejection of a DTB that omits the aperture.
+- Link to v9: https://patch.msgid.link/20261206-b4-cs7542-nand-v9-0-b79bd1478bec@gmail.com
+
+Changes in v9:
+- Keep the shared flash interface out of reset without pulsing it.
+  Validate the chip-select child first and reset the local NAND FSM.
+- Reset the local FSM on controller and Hamming timeouts. Avoid
+  advertising panic writes, relax sleepable poll intervals and keep
+  both bounded PIO deadlines.
+- Handle target-less checks without advertising unsupported cache reads.
+- Restrict NAND children to the two chip selects and omit the
+  deprecated ECC-mode property from the binding example.
+- Link to v8: https://patch.msgid.link/20261204-b4-cs7542-nand-v8-0-bb068644f71f@gmail.com
+
+Changes in v8:
+- Use the NAND operation parser and transfer data directly to and from
+  the caller's buffers.
+- Reject unsupported transfers before programming the controller.
+- Reset the controller and program its default asynchronous timing.
+- Keep controller-supplied raw page callbacks in the NAND core for
+  ECC_NONE. Disable on-host ECC for software ECC and NONE. Keep the geometry
+  checks and the full-page write constraint local to on-host Hamming.
+- Use the standard MTD name and remove informational probe messages.
+- Link to v7: https://patch.msgid.link/20261202-b4-cs7542-nand-v7-0-81d3ed341c77@gmail.com
+
+Changes in v7:
+- Keep the 100 ms PIO transfer budget independent of NAND WAITRDY.
+- Use time-based tight polling for generic PIO completion.
+- Reproduce the v6 regression and check full parameter and page reads,
+  readiness errors and a stuck request in mocked MMIO; compile the
+  affected ARM object for Linux and OpenWrt.
+- Share the 100 ms transfer budget across Hamming page data and OOB.
+  Keep separate ECC and ready/busy waits, and the per-word stall limit.
+- Treat a cleared request bit on the final word as completion. Cover
+  expiry at the boundary, a delayed observation of completion and a
+  final request still pending at the deadline in the MMIO model.
+- Before the final-word change, the driver in an OpenWrt RAM kernel
+  on Almond+   matched ECC data and raw/generic OOB for 128 pages across all four
+  banks, with all MTD partitions read-only. The watchdog returned to
+  OpenWrt. The Hamming write and timeout faults were tested in MMIO
+  mocks with GCC and Clang.
+- Link to v6: https://patch.msgid.link/20261201-b4-cs7542-nand-v6-0-e6b0d712745b@gmail.com
+
+Changes in v6:
+- Bound each PIO transfer with one deadline and preserve the cached
+  read position when rejecting a change-column request.
+- Link to v5: https://patch.msgid.link/20261127-b4-cs7542-nand-v5-0-45b1a92bd13d@gmail.com
+
+Changes in v5:
+- Select the available NAND child, including CS1 when CS0 is disabled.
+- Reject ECC_NONE; retain software ECC and monolithic raw transfers.
+- Check the changed attach and probe paths with actual-source tests.
+- Link to v4: https://patch.msgid.link/20261126-b4-cs7542-nand-v4-0-38e488f6f8b1@gmail.com
+
+Changes in v4:
+- Address Miquel Raynal's binding and driver review on v2.
+- Describe controller capabilities rather than only the initial driver.
+- Add the AXI clock, flash IRQ, optional reset and data aperture binding.
+- Separate supports_op() and remove the NAND opcode whitelist.
+- Use core page helpers for hardware ECC; allow software ECC/raw transfers.
+- Support either chip select and reject multiple connected targets explicitly.
+- Preserve bus timing through clock rate exclusivity; do not pulse flash reset.
+- Clarify the vendor EXTADDR convention; retain the existing Hamming layout.
+- Link to v3: https://patch.msgid.link/20261125-b4-cs7542-nand-v3-0-0b6d141c102e@gmail.com
+
+To: Miquel Raynal <miquel.raynal@bootlin.com>
+To: Richard Weinberger <richard@nod.at>
+To: Vignesh Raghavendra <vigneshr@ti.com>
+To: Rob Herring <robh@kernel.org>
+To: Krzysztof Kozlowski <krzk+dt@kernel.org>
+To: Conor Dooley <conor+dt@kernel.org>
+To: Fil Dunsky <filipp.dunsky@gmail.com>
+To: Philipp Zabel <p.zabel@pengutronix.de>
+Cc: linux-mtd@lists.infradead.org
+Cc: devicetree@vger.kernel.org
+Cc: linux-kernel@vger.kernel.org
+
+---
+Fil Dunsky (4):
+      mtd: rawnand: Honor controller raw page callbacks in ECC_NONE
+      dt-bindings: mtd: Add Cortina CS7542 NAND controller
+      mtd: rawnand: Add Cortina CS7542 controller support
+      MAINTAINERS: Add Cortina CS7542 NAND controller entry
+
+ .../bindings/mtd/cortina,cs7542-nand.yaml          |  90 +++
+ MAINTAINERS                                        |   7 +
+ drivers/mtd/nand/raw/Kconfig                       |  11 +
+ drivers/mtd/nand/raw/Makefile                      |   1 +
+ drivers/mtd/nand/raw/cs752x_nand.c                 | 763 +++++++++++++++++++++
+ drivers/mtd/nand/raw/nand_base.c                   |  10 +-
+ 6 files changed, 878 insertions(+), 4 deletions(-)
+---
+base-commit: b6a9fa34ce4187cb69d3c588a4bbffc31ce5db8f
+change-id: 20261123-b4-cs7542-nand-87997e300079
 
 Best regards,
 --  
-Andreas Claesson <andreas@aclaesson.com>
+Fil Dunsky <filipp.dunsky@gmail.com>
 
