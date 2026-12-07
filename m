@@ -3,24 +3,21 @@ To: David Heidelberg <david@ixit.cz>,
  "David S. Miller" <davem@davemloft.net>, Eric Dumazet <edumazet@kernel.org>, 
  Jakub Kicinski <kuba@kernel.org>, Paolo Abeni <pabeni@redhat.com>, 
  Simon Horman <horms@kernel.org>
-Cc: Krzysztof Kozlowski <krzk@kernel.org>, oe-linux-nfc@lists.linux.dev, 
- netdev@vger.kernel.org, linux-kernel@vger.kernel.org, 
- stable@vger.kernel.org
-Subject: [PATCH net v4 3/3] nfc: digital: stop works and drain commands
- before nfc_remove_device()
-Date: Mon, 07 Dec 2026 14:53:05 +0800
-Message-ID: <20261207065302.474-4-luob87709@gmail.com>
-In-Reply-To: <20261207065302.474-1-luob87709@gmail.com>
-References: <20261207065302.474-1-luob87709@gmail.com>
+Cc: oe-linux-nfc@lists.linux.dev, netdev@vger.kernel.org, 
+ linux-kernel@vger.kernel.org, stable@vger.kernel.org
+Subject: [PATCH net v2] nfc: rawsock: serialize sock->state and dev read in
+ rawsock_sendmsg()
+Date: Mon, 07 Dec 2026 14:53:08 +0800
+Message-ID: <20261207065308.498-1-luob87709@gmail.com>
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 8bit
 MIME-Version: 1.0
 X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1796626382; l=3985;
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1796626388; l=2632;
  i=luob87709@gmail.com; h=from:subject:message-id;
- bh=yhqonme7DIDQCfoteU4dUVJcFgSrd8UWQqAiSz/tqwc=;
- b=I563CmmlVP7jA5RHct1EusiqxV1M/2pEG+fYVuAFFYbhbO+mLvfm5ekX8xZZqQzgR5qjOQZa9
- 0hRAPTlgvM8C/cTBdJoho8aVd/iU4H3fQdcXsmbCG01F2BdWFvhOR/R
+ bh=oYsN1r82hq0QwgecMCvj/nd+YaQdLB9u2EC8R/gHOtA=;
+ b=DB/FRTFRpck6IRyrQKWLlNqCU0u6Fs1Flgk1+bjmjh57IFbh3Gn7nhLxiydXg3uPZTxpovR6l
+ D2rr4O5Y2n4Asi0Dd/cbYAf8YIg9chdYrntBtukxvLIUH+er45jzoO+
 X-Developer-Key: i=luob87709@gmail.com; a=ed25519;
  pk=qac/JyfPpjPD91IsbcZY5AvHG2LdM5meIPeVzh4kuN0=
 X-Endpoint-Received: by B4 Relay for luob87709@gmail.com/default with auth_id=1739
@@ -28,104 +25,75 @@ List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
 From: Bin Luo <luob87709@gmail.com>
 
-nfc_digital_unregister_device() currently calls nfc_unregister_device()
-before cancelling poll_work, cmd_work, and cmd_complete_work and before
-draining ddev->cmd_queue.
+rawsock_sendmsg() currently loads dev = nfc_rawsock(sk)->dev before
+checking sock->state != SS_CONNECTED, without holding lock_sock(sk) or
+using acquire/release ordering.
 
-nfc_unregister_device() calls nfc_llcp_unregister_device(), which
-tears down and releases struct nfc_llcp_local (dropping its reference
-and scheduling local_release_work() to kfree(local)).  Afterwards, a
-still-running cmd_complete_work delivering a valid response invokes
-cmd->cmd_cb(ddev, cmd->cb_context, cmd->resp) -> nfc_llcp_recv(local,
-skb, 0) -> __nfc_llcp_recv(local, skb), dereferencing a struct
-nfc_llcp_local pointer that has already been unregistered and may
-already be freed.  In addition, digital_wq_cmd_complete() can
-re-schedule cmd_work after cancel_work_sync(&ddev->cmd_work) returns.
+Meanwhile, rawsock_connect() sets nfc_rawsock(sk)->dev and transitions
+sock->state to SS_CONNECTED under lock_sock(sk).  If an unprivileged
+SOCK_SEQPACKET socket invokes connect() and sendmsg() concurrently on
+two threads, rawsock_sendmsg() can read dev == NULL, then observe
+sock->state == SS_CONNECTED and pass NULL into nfc_alloc_send_skb(),
+dereferencing dev->tx_headroom and crashing the kernel.
 
-Mirror nci_unregister_device(): call nfc_unregister_rfkill() first to
-set dev->shutting_down and prevent new core operations, permanently
-stop poll_work, cmd_work, and cmd_complete_work with
-disable_delayed_work_sync()/disable_work_sync(), defensively drain
-cmd_queue while LLCP is still registered, and finally call
-nfc_remove_device().
+Discovered during Sashiko AI review of a related rawsock patch series
+and reproduced live in QEMU KVM on an unmodified kernel using
+/dev/virtual_nci without delay injection:
 
-While draining cmd_queue, also free cmd->req when !cmd->pending (the
-command was never handed to the driver, e.g. chained from a final
-cmd_complete_work after cmd_work was disabled) and free cmd->resp when
-!IS_ERR_OR_NULL(cmd->resp) (a valid response was queued but
-cmd_complete_work was cancelled and replaced with ERR_PTR(-ENODEV)),
-avoiding sk_buff leaks on teardown.
+  KASAN: null-ptr-deref in range [0x0000000000000590-0x0000000000000597]
+  RIP: 0010:nfc_alloc_send_skb+0x35/0x1b0
+  Call Trace:
+   rawsock_sendmsg+0x15b/0x4d0
+   __sys_sendto+0x36f/0x3c0
 
-Regression-tested in QEMU KVM (KASAN, LOCKDEP, DEBUG_OBJECTS) across
-200 nfcsim load/unload cycles and against
+Acquire lock_sock(sk) around the sock->state check and dev load in
+rawsock_sendmsg() (matching llcp_sock_sendmsg()), releasing the socket
+lock before calling nfc_alloc_send_skb().
+
+Verified fixed in QEMU KVM (KASAN, LOCKDEP, DEBUG_OBJECTS) across 400
+concurrent connect()/sendmsg() race iterations (0 Oops, 0 warnings) and
 tools/testing/selftests/nci/nci_dev (8/8 passed).
 
-Fixes: 59ee2361c924 ("NFC Digital: Implement driver commands mechanism")
-Fixes: 82e57952869f ("NFC: digital: Call pending command callbacks at device unregister")
+Fixes: 23b7869c0fd0 ("NFC: add the NFC socket raw protocol")
 Cc: stable@vger.kernel.org
 Signed-off-by: Bin Luo <luob87709@gmail.com>
 ---
-Changes in v4:
-- Resend with 8bit transfer encoding; v3 failed to apply because
-  quoted-printable mangled '==' into '='. No code changes from v3.
-
-Changes in v3:
-- In the cmd_queue drain loop, free cmd->req when !cmd->pending and
-  free cmd->resp when !IS_ERR_OR_NULL(cmd->resp) to avoid skb leaks.
-- Clarify the commit message to distinguish the live cmd_complete_work
-  UAF path from defensive drain reordering.
-- Fix first Fixes tag to 59ee2361c924 ("NFC Digital: Implement driver
-  commands mechanism").
-- Normalize From:/Signed-off-by: author metadata.
-
 Changes in v2:
-- Resend cleanly via b4 web relay and include all three NFC teardown
-  fixes as a threaded series.
+- Resend with 8bit transfer encoding; v1 failed to apply because
+  quoted-printable mangled 'if (skb == NULL)' into 'if (skb = NULL)'.
+  No code changes from v1.
 
- net/nfc/digital_core.c | 15 +++++++++++----
- 1 file changed, 11 insertions(+), 4 deletions(-)
+ net/nfc/rawsock.c | 9 +++++++--
+ 1 file changed, 7 insertions(+), 2 deletions(-)
 
-diff --git a/net/nfc/digital_core.c b/net/nfc/digital_core.c
-index 1823622..77e2fec 100644
---- a/net/nfc/digital_core.c
-+++ b/net/nfc/digital_core.c
-@@ -836,15 +836,15 @@ void nfc_digital_unregister_device(struct nfc_digital_dev *ddev)
+diff --git a/net/nfc/rawsock.c b/net/nfc/rawsock.c
+index f7d7a59..61c08c6 100644
+--- a/net/nfc/rawsock.c
++++ b/net/nfc/rawsock.c
+@@ -216,7 +216,7 @@ static void rawsock_tx_work(struct work_struct *work)
+ static int rawsock_sendmsg(struct socket *sock, struct msghdr *msg, size_t len)
  {
- 	struct digital_cmd *cmd, *n;
+ 	struct sock *sk = sock->sk;
+-	struct nfc_dev *dev = nfc_rawsock(sk)->dev;
++	struct nfc_dev *dev;
+ 	struct sk_buff *skb;
+ 	int rc;
  
--	nfc_unregister_device(ddev->nfc_dev);
-+	nfc_unregister_rfkill(ddev->nfc_dev);
+@@ -225,8 +225,13 @@ static int rawsock_sendmsg(struct socket *sock, struct msghdr *msg, size_t len)
+ 	if (msg->msg_namelen)
+ 		return -EOPNOTSUPP;
  
- 	mutex_lock(&ddev->poll_lock);
- 	ddev->poll_tech_count = 0;
- 	mutex_unlock(&ddev->poll_lock);
+-	if (sock->state != SS_CONNECTED)
++	lock_sock(sk);
++	if (sock->state != SS_CONNECTED) {
++		release_sock(sk);
+ 		return -ENOTCONN;
++	}
++	dev = nfc_rawsock(sk)->dev;
++	release_sock(sk);
  
--	cancel_delayed_work_sync(&ddev->poll_work);
--	cancel_work_sync(&ddev->cmd_work);
--	cancel_work_sync(&ddev->cmd_complete_work);
-+	disable_delayed_work_sync(&ddev->poll_work);
-+	disable_work_sync(&ddev->cmd_work);
-+	disable_work_sync(&ddev->cmd_complete_work);
- 
- 	list_for_each_entry_safe(cmd, n, &ddev->cmd_queue, queue) {
- 		list_del(&cmd->queue);
-@@ -856,9 +856,16 @@ void nfc_digital_unregister_device(struct nfc_digital_dev *ddev)
- 		if (cmd->cmd_cb)
- 			cmd->cmd_cb(ddev, cmd->cb_context, ERR_PTR(-ENODEV));
- 
-+		if (!cmd->pending)
-+			kfree_skb(cmd->req);
-+		if (!IS_ERR_OR_NULL(cmd->resp))
-+			kfree_skb(cmd->resp);
-+
- 		kfree(cmd->mdaa_params);
- 		kfree(cmd);
- 	}
-+
-+	nfc_remove_device(ddev->nfc_dev);
- }
- EXPORT_SYMBOL(nfc_digital_unregister_device);
- 
+ 	skb = nfc_alloc_send_skb(dev, sk, msg->msg_flags, len, &rc);
+ 	if (skb == NULL)
 -- 
 2.43.0
 
