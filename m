@@ -1,97 +1,74 @@
 From: Weidong Wang <weidongw@illinois.edu>
-Date: Sun, 06 Dec 2026 19:03:28 -0600
-Subject: [PATCH] ASoC: SOF: debug: Fix out-of-bounds read in
- sof_dfsentry_read()
+Date: Sun, 06 Dec 2026 19:03:36 -0600
+Subject: [PATCH net] net: dsa: sja1105: Limit the bridge ageing time to the
+ MAXAGE range
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261206-kbug-sof-dfsentry-read-v1-1-fec0a49ff734@illinois.edu>
-X-B4-Tracking: v=1; b=H4sIAN8FFmsC/yXMTQqDMBBA4avIrDtgAkbpVUoX+ZnoKMQyo6VFv
- HvTdvkt3jtASZgUrs0BQk9WXkuFuTQQJ19GQk7VYFvrjLEDLmEfUdeMKSuVTd4o5BN2vfGxc60
- LsYcaP4Qyv37j2/1v3cNMcfve4Dw/UsDnynoAAAA=
-X-Change-ID: 20261128-kbug-sof-dfsentry-read-571ac5606bc7
-To: Mark Brown <broonie@kernel.org>, Liam Girdwood <lgirdwood@gmail.com>, 
- Peter Ujfalusi <peter.ujfalusi@linux.intel.com>, 
- Bard Liao <yung-chuan.liao@linux.intel.com>, 
- Daniel Baluta <daniel.baluta@nxp.com>
-Cc: Kai Vehmanen <kai.vehmanen@linux.intel.com>, 
- Pierre-Louis Bossart <pierre-louis.bossart@linux.dev>, 
- Vijendar Mukunda <Vijendar.Mukunda@amd.com>, 
- Jaroslav Kysela <perex@perex.cz>, Takashi Iwai <tiwai@suse.com>, 
- Ranjani Sridharan <ranjani.sridharan@linux.intel.com>, 
- sound-open-firmware@alsa-project.org, linux-sound@vger.kernel.org, 
+Message-Id: <20261206-kbug-l1930-v1-1-5b2ee501f02c@illinois.edu>
+X-B4-Tracking: v=1; b=H4sIAOcFFmsC/yWMQQqDMBQFryJvbSCJEtJeRVwk+mt/lVQSlYJ49
+ 0ZdzsDMjkSRKeFZ7Ii0ceJvyKDKAt3bhYEE95mhpTZKSyNGvw5iUo9KitpWyjpbe+MccjBHevH
+ vmjUItKC9ZVr9h7rl3OA4/um50tZzAAAA
+X-Change-ID: 20261206-kbug-l1930-48318a84b6aa
+To: Vladimir Oltean <olteanv@gmail.com>, Andrew Lunn <andrew@lunn.ch>, 
+ "David S. Miller" <davem@davemloft.net>, Jakub Kicinski <kuba@kernel.org>, 
+ Paolo Abeni <pabeni@redhat.com>
+Cc: Eric Dumazet <edumazet@kernel.org>, netdev@vger.kernel.org, 
  linux-kernel@vger.kernel.org, Weidong Wang <weidongw@illinois.edu>
 X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1796605407; l=2230;
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1796605415; l=1689;
  i=weidongw@illinois.edu; s=20261108; h=from:subject:message-id;
- bh=h6HIYHznWcGiuIlhIbwLNP7Zt1i5dhFAiDtgw8E8EPE=;
- b=IuRVBMDsIHmogOzx5b6ZA5+ACI7qnGAoiSOnEOICHhBY/9SqSA/SD4U6rB6Y2n2mJW3TKt9P6
- 6oSz0DexdvhDB1rFPQa73BmZ0Gg9I0pyhUzsbTRBh+xcrc9fY83tGae
+ bh=htEZXoZ05LzZSTCDRh89blPOXMzxN8Mtm0WmlDGIle4=;
+ b=/590acBWBdmlNFlzNnxlJMRMr074mXs/aR1gdmRGqo8l7u+yYrWKRVLJKUK3Be8lJl1AlbLeN
+ GK5JU5C806tA1HiXfyxhpvZZ+3lfHhzum+B1V6c49106coRoEEZ63KR
 X-Developer-Key: i=weidongw@illinois.edu; a=ed25519;
  pk=DR2S1xPEa5sELrWPfOpvUphJQ2VHC+MDc/wJavE/ifg=
 X-Endpoint-Received: by B4 Relay for weidongw@illinois.edu/20261108 with auth_id=1449
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-sof_dfsentry_read() aligns the start position down to four bytes and
-reads through a buffer of ALIGN(count, 4) bytes. For an unaligned start
-an extra u32 is added, but only if pos + size + 4 < dfse->size.
-Otherwise copy_to_user() of count bytes from buf + skip can read up to
-3 bytes past the kzalloc()ed buffer.
+sja1105_set_ageing_time() stores the ageing time in units of 10 ms in
+the 15-bit MAXAGE field, but the driver does not set an ageing time
+limit, so the DSA core accepts any value. An ageing time above 327.67
+s triggers a WARN in __pack() and is truncated to a much shorter one,
+or to zero, while the request succeeds.
 
-For example, reading 56 bytes at offset 1 of the 60 byte fw_version
-entry gives pos = 0 and size = 56. The check 0 + 56 + 4 < 60 fails and
-bytes 1..56 of a 56 byte buffer are copied.
-
-Size the buffer as ALIGN(skip + count, 4), capped to the bytes left in
-the entry.
+Set ageing_time_max so that the core rejects values that do not fit
+with -ERANGE.
 
 Found by a static analysis tool.
 
-Fixes: 86b02f71ccf3 ("ASoC: SOF: Add driver debug support.")
+Fixes: 8456721dd4ec ("net: dsa: sja1105: Add support for configuring address ageing time")
 Signed-off-by: Weidong Wang <weidongw@illinois.edu>
 ---
 The fix and the changelog were drafted with AI assistance (Claude Code,
 with a second review by OpenAI Codex), then reviewed by the submitter.
 
 Testing:
-- Compile-tested on x86_64 (allmodconfig, W=1): sound/soc/sof/debug.o;
-  no new warnings.
+- Compile-tested on x86_64 (allmodconfig, W=1):
+  drivers/net/dsa/sja1105/sja1105_main.o; no new warnings.
 - checkpatch.pl --strict: no errors or warnings.
 ---
- sound/soc/sof/debug.c | 16 +++++++---------
- 1 file changed, 7 insertions(+), 9 deletions(-)
+ drivers/net/dsa/sja1105/sja1105_main.c | 3 +++
+ 1 file changed, 3 insertions(+)
 
-diff --git a/sound/soc/sof/debug.c b/sound/soc/sof/debug.c
-index c648b9b22d4d..ee4c77577378 100644
---- a/sound/soc/sof/debug.c
-+++ b/sound/soc/sof/debug.c
-@@ -44,15 +44,13 @@ static ssize_t sof_dfsentry_read(struct file *file, char __user *buffer,
- 	/* align io read start to u32 multiple */
- 	pos = ALIGN_DOWN(pos, 4);
+diff --git a/drivers/net/dsa/sja1105/sja1105_main.c b/drivers/net/dsa/sja1105/sja1105_main.c
+index 06be555b0835..a99a43fc57fb 100644
+--- a/drivers/net/dsa/sja1105/sja1105_main.c
++++ b/drivers/net/dsa/sja1105/sja1105_main.c
+@@ -3100,6 +3100,9 @@ static int sja1105_setup(struct dsa_switch *ds)
+ 	ds->mtu_enforcement_ingress = true;
+ 	ds->assisted_learning_on_cpu_port = true;
  
--	/* intermediate buffer size must be u32 multiple */
--	size = ALIGN(count, 4);
--
--	/* if start position is unaligned, read extra u32 */
--	if (unlikely(pos != *ppos)) {
--		skip = *ppos - pos;
--		if (pos + size + 4 < dfse->size)
--			size += 4;
--	}
-+	/* bytes to skip in the intermediate buffer if start is unaligned */
-+	skip = *ppos - pos;
++	/* MAXAGE is a 15-bit field in units of 10 ms */
++	ds->ageing_time_max = 0x7fff * 10;
 +
-+	/* read u32 multiples, but never beyond the end of the entry */
-+	size = ALIGN(skip + count, 4);
-+	if (size > dfse->size - pos)
-+		size = dfse->size - pos;
+ 	return 0;
  
- 	buf = kzalloc(size, GFP_KERNEL);
- 	if (!buf)
+ out_devlink_teardown:
 
 ---
-base-commit: b0d43948d45bef795e4769b88179ba598382bc4f
-change-id: 20261128-kbug-sof-dfsentry-read-571ac5606bc7
+base-commit: 007722b8211f7b34fdf21b1e6a9c32497633ea29
+change-id: 20261206-kbug-l1930-48318a84b6aa
 
 Best regards,
 --  
