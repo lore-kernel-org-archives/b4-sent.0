@@ -1,11 +1,10 @@
 From: Lars Schellhas van Kisfeld <lars.schellhas-van-kisfeld@schellhasconsulting.de>
-Date: Mon, 07 Dec 2026 16:22:09 +0100
-Subject: [PATCH 3/8] platform/surface: aggregator_registry: Add base
- thermal sensors for Surface Book 3
+Date: Mon, 07 Dec 2026 16:22:10 +0100
+Subject: [PATCH 4/8] hwmon: surface_fan: Add support for the KIP fans
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261207-surface-sb3-dptf-v1-3-491025abc4f8@schellhasconsulting.de>
+Message-Id: <20261207-surface-sb3-dptf-v1-4-491025abc4f8@schellhasconsulting.de>
 References: <20261207-surface-sb3-dptf-v1-0-491025abc4f8@schellhasconsulting.de>
 In-Reply-To: <20261207-surface-sb3-dptf-v1-0-491025abc4f8@schellhasconsulting.de>
 To: Hans de Goede <hansg@kernel.org>, 
@@ -17,30 +16,29 @@ Cc: platform-driver-x86@vger.kernel.org, linux-hwmon@vger.kernel.org,
  linux-pm@vger.kernel.org, 
  Lars Schellhas van Kisfeld <lars.schellhas-van-kisfeld@schellhasconsulting.de>
 X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1796656965; l=2291;
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1796656965; l=1652;
  i=lars.schellhas-van-kisfeld@schellhasconsulting.de; s=20261207;
- h=from:subject:message-id; bh=88/uf4WkTEqqxRQSOq8Qp6Lh3ba2BoA5C7KMP4fuyqI=;
- b=IDmTQfH3glcdgfyL0Gim5SMyN2IAzBIgn4F7UGEKEvzLfQAnrd9A+hzyUQDoBl1smAbQB/5m4
- qNbmWyMVg9tAa3SoLHPB+jPOkSaCeG8xO7J/euWsMgR5arRb0uniRg0
+ h=from:subject:message-id; bh=oG1yeABeaFS5VdaHCRh5tHbX0bqHHJDCPAsKoZWn7Us=;
+ b=X9hWF8sncpBsEwHudPyomxbn/YiEWe5P1nbZp/p3LMZDiLtKPcE4KZxahdWDn838yydhgvnCS
+ x1P81SqQoNxAHvZVOgRaD/7AKha2vEsvZMCdL8D+mCf/iBxtqVYb0e8
 X-Developer-Key: i=lars.schellhas-van-kisfeld@schellhasconsulting.de;
  a=ed25519; pk=mSRCyYurZdwIu/eF39qDn4p3VlBLoMsUxko24cXSMck=
 X-Endpoint-Received: by B4 Relay for lars.schellhas-van-kisfeld@schellhasconsulting.de/20261207 with auth_id=1782
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-The Surface Book 3 base provides a second set of thermal sensors on the
-KIP target. Add the node below the base hub, like the other base
-devices, so that it is removed when the clipboard is detached and added
-again on attach, and so that surface_temp can bind to it.
+The Surface Book 3 base (keyboard and peripheral controller, KIP) has
+two fans of its own, with the same FAN interface as the fan on the main
+controller (SAM), on instances 1 and 2. Add match entries for them so
+that the driver can bind to such nodes.
 
-On Windows, the skin temperature of the base (I_VTS1 on KIP) is the
-input of the power management loop that limits the dGPU.
+Devices only get FAN nodes on the KIP target if the registry lists them,
+so this does not change anything for other devices.
 
-Tested on a Surface Book 3 (15", i7-1065G7) by registering the same node
-below the base hub from an out-of-tree module, together with the
-surface_temp match entry from the previous patch: a second
-surface_thermal hwmon device appears with the nine base sensors. Both
-hwmon devices report the same sensor names, as provided by the EC; they
-can be told apart by their device path.
+Tested on a Surface Book 3 (15", i7-1065G7) with the registry nodes from
+the next patch, registered from an out-of-tree module: the driver binds
+to both base fans. They report 0 rpm at idle; under dGPU load, the raw
+EC readings through the SSAM cdev showed both fans at about 2700 rpm
+after roughly two minutes.
 
 The analysis, the out-of-tree test module and this changelog were
 prepared with the help of an AI coding assistant (Claude, Anthropic).
@@ -49,34 +47,22 @@ I reviewed the change and tested it on the device as described above.
 Link: https://github.com/linux-surface/kernel/issues/117
 Signed-off-by: Lars Schellhas van Kisfeld <lars.schellhas-van-kisfeld@schellhasconsulting.de>
 ---
- drivers/platform/surface/surface_aggregator_registry.c | 7 +++++++
- 1 file changed, 7 insertions(+)
+ drivers/hwmon/surface_fan.c | 2 ++
+ 1 file changed, 2 insertions(+)
 
-diff --git a/drivers/platform/surface/surface_aggregator_registry.c b/drivers/platform/surface/surface_aggregator_registry.c
-index c292ca26d..24cee5a72 100644
---- a/drivers/platform/surface/surface_aggregator_registry.c
-+++ b/drivers/platform/surface/surface_aggregator_registry.c
-@@ -95,6 +95,12 @@ static const struct software_node ssam_node_tmp_sensors = {
- 	.parent = &ssam_node_root,
- };
+diff --git a/drivers/hwmon/surface_fan.c b/drivers/hwmon/surface_fan.c
+index aafb4ac92..5fb18ae6c 100644
+--- a/drivers/hwmon/surface_fan.c
++++ b/drivers/hwmon/surface_fan.c
+@@ -64,6 +64,8 @@ static int surface_fan_probe(struct ssam_device *sdev)
  
-+/* Thermal sensors of the Surface Book 3 base (KIP). */
-+static const struct software_node ssam_node_tmp_sensors_sb3base = {
-+	.name = "ssam:01:03:02:00:02",
-+	.parent = &ssam_node_hub_base,
-+};
-+
- /* Fan speed function. */
- static const struct software_node ssam_node_fan_speed = {
- 	.name = "ssam:01:05:01:01:01",
-@@ -242,6 +248,7 @@ static const struct software_node *ssam_node_group_sb3[] = {
- 	&ssam_node_bat_sb3base,
- 	&ssam_node_tmp_perf_profile,
- 	&ssam_node_tmp_sensors,
-+	&ssam_node_tmp_sensors_sb3base,
- 	&ssam_node_fan_speed,
- 	&ssam_node_bas_dtx,
- 	&ssam_node_hid_base_keyboard,
+ static const struct ssam_device_id ssam_fan_match[] = {
+ 	{ SSAM_SDEV(FAN, SAM, 0x01, 0x01) },
++	{ SSAM_SDEV(FAN, KIP, 0x01, 0x01) },
++	{ SSAM_SDEV(FAN, KIP, 0x02, 0x01) },
+ 	{},
+ };
+ MODULE_DEVICE_TABLE(ssam, ssam_fan_match);
 
 -- 
 2.43.0
