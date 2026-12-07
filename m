@@ -1,85 +1,98 @@
-From: Cryolitia PukNgae <cryolitia.pukngae@linux.dev>
-Date: Mon, 07 Dec 2026 15:50:56 +0800
-Subject: [PATCH v2] Input: atkbd - skip deactivate for HONOR XWC-P's
- internal keyboard
+From: Lawrence Lin <deduce@gmail.com>
+Subject: [PATCH RFC 0/2] kprobes, module/kallsyms: speed up large-module
+ symbol lookups
+Date: Mon, 07 Dec 2026 01:51:34 -0600
+Message-Id: <20261207-kprobes-mod-kallsyms-poc-v1-0-0964708222f3@gmail.com>
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
-Content-Transfer-Encoding: 8bit
-Message-Id: <20261207-honor-v2-1-cfb8cc88b8ea@linux.dev>
-X-B4-Tracking: v=1; b=H4sIAAAAAAAC/12NwQ7CIBAFf6XZs5gCAY0n/6PpwcIqawwYaElNw
- 78L9eZxknnzNkgYCRNcug0iZkoUfAVx6MC4m38gI1sZRC80F/2JueBDZHi2XErNe60kVPcd8U7
- r3hnGH6dleqKZ27gZjtIc4mc/yrx5/83MGWcTGqWkRIvKXl/kl/VoMcNYSvkC8oMDtawAAAA=
-X-Change-ID: 20261207-honor-e8d133610653
-To: Dmitry Torokhov <dmitry.torokhov@gmail.com>, 
- Hans de Goede <hansg@kernel.org>
-Cc: linux-input@vger.kernel.org, Rey Sky <2649730335git@gmail.com>, 
- stable@kernel.org, Cryolitia PukNgae <cryolitia.pukngae@linux.dev>, 
- zhanjun@uniontech.com, Mingcong Bai <jeffbai@aosc.io>, 
- Kexy Biscuit <kexybiscuit@aosc.io>, kernel@uniontech.com, 
- Donglin Lyu <donglin_lyu@outlook.com>
+Content-Transfer-Encoding: 7bit
+X-B4-Tracking: v=1; b=H4sIAAAAAAAC/yWMywrCMBAAf6Xs2YUmgqFeBT/Aa/GQbje69pGQV
+ VFK/92oxxmYWUA5CyvsqwUyP0UlzgXMpgK6+vnCKH1hsLXdGVs7HFKOHStOscfBj6O+J8UUCbf
+ OeTIhNJ4aKHnKHOT1W7dwOh7g/Jf66G5M9+8U1vUDyue+8IEAAAA=
+X-Change-ID: 20261207-kprobes-mod-kallsyms-poc-377ac1ff9ac9
+To: Naveen N Rao <naveen@kernel.org>, 
+ "David S. Miller" <davem@davemloft.net>, 
+ Masami Hiramatsu <mhiramat@kernel.org>, 
+ Luis Chamberlain <mcgrof@kernel.org>, Petr Pavlu <petr.pavlu@suse.com>, 
+ Daniel Gomez <da.gomez@kernel.org>, Sami Tolvanen <samitolvanen@google.com>, 
+ Aaron Tomlin <atomlin@atomlin.com>
+Cc: linux-kernel@vger.kernel.org, linux-trace-kernel@vger.kernel.org, 
+ linux-modules@vger.kernel.org, Lawrence Lin <deduce@gmail.com>
 X-Mailer: b4 0.15.2
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1796629861; l=2194;
- i=cryolitia.pukngae@linux.dev; s=20260401; h=from:subject:message-id;
- bh=135yBaRevJAGpPc8KRgGoBlUTm+q6CalKNFvLZox9pU=;
- b=G+ljGeOw8mcQc4JwaE3pscMaw5IEmAWG7wRcS367Qxdf0edaHFM0LqO+KgJoVVVQ7ZY6efkz4
- yU5dUfWpVciAu5lOiNq+4OzrXUuzP5WhE3j/Nwd33dq4w/kCMb0HhwY
-X-Developer-Key: i=cryolitia.pukngae@linux.dev; a=ed25519;
- pk=kF6wBkp7j9167keuk8Q9RvPgMRPuHlJztbLy0vbJ3K0=
-X-Endpoint-Received: by B4 Relay for cryolitia.pukngae@linux.dev/20260401 with auth_id=712
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1796629894; l=3338;
+ i=deduce@gmail.com; s=default; h=from:subject:message-id;
+ bh=k3cURplXSNgeoU9vCyCISELBq8RGXrAK44O8FEkuisU=;
+ b=SDAAiGNfXY2QYesilitsd0Be37dJFKpJmrzpepi0MIEpKM8aukhy8M3rg+N3uzv6g6Pb3FWpv
+ RbagLBqAxR1CrGFvKMMaDlbmxtcNmRDOWysWucf07jLkFWiIXK3xOwe
+X-Developer-Key: i=deduce@gmail.com; a=ed25519;
+ pk=Ws6hmG/zoco3lMoykbeaYjo9S7a6sDddQY8EALjp9cM=
+X-Endpoint-Received: by B4 Relay for deduce@gmail.com/default with auth_id=1106
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-After commit 9cf6e24c9fbf17e52de9fff07f12be7565ea6d61 ("Input: atkbd -
-do not skip atkbd_deactivate() when skipping ATKBD_CMD_GETID"), HONOR
-XWC-P, aka HONOR MagicBook Pro 16 2026's internal keyboard stops
-working. Adding the atkbd_deactivate_fixup quirk fixes it.
+Registering kprobes against large modules such as amdgpu (69,780
+symbols on a Ryzen 3 3200U system running Linux 7.3.6) spends most of
+its time linearly scanning mod->kallsyms->symtab. On that machine,
+writing 500 probes to kprobe_events took 3.92 s (7.85 ms/probe) with
+the module prefix and 200 probes took 2.64 s (13.22 ms/probe) without
+it. Each registration can hit module kallsyms through
+trace_kprobe_address(), __within_notrace_func(), _kprobe_addr(),
+within_kprobe_blacklist(), and is_cfi_preamble_symbol().
 
-DMI: HONOR XWC-P/XWC-P-PCB, BIOS 1.09 03/19/2026
+Patch 1 returns early from within_kprobe_blacklist() when the target
+address falls in a module that has no blacklist entries. Patch 2 adds a
+lazy RCU index (address and name arrays of u32 symtab indices) to
+core_kallsyms, populated on a workqueue on the first lookup of a live
+module with more than 64 symbols, so module load adds no sorting or
+allocation overhead when symbols are never queried.
 
-Fixes: 9cf6e24c9fbf17e52de9fff07f12be7565ea6d61 ("Input: atkbd - do not skip atkbd_deactivate() when skipping ATKBD_CMD_GETID")
-Tested-by: Rey Sky <2649730335git@gmail.com>
-Cc: stable@kernel.org
-Signed-off-by: Cryolitia PukNgae <cryolitia.pukngae@linux.dev>
+On v7.4-rc6 in virtme-ng (4 CPUs, non-LOCKDEP config) with a 32,768
+function module (65,550 kallsyms entries):
+
+  kallsyms microbenchmark (2,000 lookups, warm):
+    kallsyms_lookup_name("bigmod:<sym>"): 318,899 -> 14,292 ns/op (22.3x)
+    kallsyms_lookup_name("<sym>"):        317,457 ->  4,359 ns/op (72.8x)
+    lookup_symbol_name(addr):              64,093 ->    159 ns/op (403.1x)
+    (2,000/2,000 address/name round-trip checks matched)
+
+  kprobe_events registration:
+    cold mod  n=100 :  334.93 ms (3.35 ms/probe) ->  197.22 ms (1.97 ms/probe)
+    warm mod  n=500 : 1488.82 ms (2.98 ms/probe) ->  832.81 ms (1.67 ms/probe)
+    warm mod  n=2000: 6169.39 ms (3.08 ms/probe) -> 3395.00 ms (1.70 ms/probe)
+    warm bare n=500 : 1654.80 ms (3.31 ms/probe) ->  887.35 ms (1.77 ms/probe)
+    rmmod bigmod    : 17.05 to 24.24 ms -> 15.71 to 23.33 ms
+
+Tested with LOCKDEP and PROVE_RCU enabled: ftracetest test.d/kprobe/
+passed 27/27, and 8 insmod/kprobe/rmmod cycles (including immediate rmmod
+after triggering lazy indexing) finished with zero kernel warnings. W=1
+builds cleanly on modified files with MODULES=n and with KALLSYMS=n.
+
+Feedback I would appreciate on this RFC:
+1. Embedding kallsyms_idx_work and kallsyms_idx_state in struct module
+   adds ~40 bytes per loaded module. Would allocating a temporary work
+   wrapper on demand be preferred even though it adds a small GFP_ATOMIC
+   path or falls back when OOM?
+2. Keeping index construction on a work item lets any RCU reader trigger
+   it without sleeping, while a batch sees a brief window of linear
+   lookups until the worker finishes. Is that tradeoff reasonable, or
+   would a synchronous helper for process-context callers make sense?
+
+Signed-off-by: Lawrence Lin <deduce@gmail.com>
 ---
-We have encountered the same issue across a vast number of HONOR-manufactured laptops—in fact, it appears to affect their entire product lineup (we have yet to find a single model that does not require this quirk). As it stands, the keyboards on these devices do not work out-of-the-box with the kernel. Should we consider applying this quirk to the entire HONOR brand, rather than waiting for individual user reports and adding them one by one?
+Lawrence Lin (2):
+      kprobes: skip suffix blacklist lookup when module has no blacklist
+      module/kallsyms: lazily index core_kallsyms by address and name
 
-Cc: zhanjun@uniontech.com
-Cc: Mingcong Bai <jeffbai@aosc.io>
-Cc: Kexy Biscuit <kexybiscuit@aosc.io>
-Cc: kernel@uniontech.com
-Cc: Donglin Lyu <donglin_lyu@outlook.com>
----
-Changes in v2:
-- oversight
-- Link to v1: https://patch.msgid.link/20261207-honor-v1-1-bec5533ede5d@linux.dev
----
- drivers/input/keyboard/atkbd.c | 8 ++++++++
- 1 file changed, 8 insertions(+)
-
-diff --git a/drivers/input/keyboard/atkbd.c b/drivers/input/keyboard/atkbd.c
-index 019cfa8553f9..9e77abcf6031 100644
---- a/drivers/input/keyboard/atkbd.c
-+++ b/drivers/input/keyboard/atkbd.c
-@@ -1919,6 +1919,14 @@ static const struct dmi_system_id atkbd_dmi_quirk_table[] __initconst = {
- 		},
- 		.callback = atkbd_deactivate_fixup,
- 	},
-+	{
-+		/* HONOR MagicBook Pro 16 2026 */
-+		.matches = {
-+			DMI_MATCH(DMI_SYS_VENDOR, "HONOR"),
-+			DMI_MATCH(DMI_PRODUCT_NAME, "XWC-P"),
-+		},
-+		.callback = atkbd_deactivate_fixup,
-+	},
- 	{
- 		/* HONOR MagicBook Pro 14 2026 */
- 		.matches = {
-
+ include/linux/module.h   |   6 ++
+ kernel/kprobes.c         |  14 +++
+ kernel/module/internal.h |   2 +
+ kernel/module/kallsyms.c | 247 ++++++++++++++++++++++++++++++++++++++++++++++-
+ kernel/module/main.c     |   2 +
+ 5 files changed, 270 insertions(+), 1 deletion(-)
 ---
 base-commit: 292ac9b693fa0ccb541abb54c60a8507507ce364
-change-id: 20261207-honor-e8d133610653
+change-id: 20261207-kprobes-mod-kallsyms-poc-377ac1ff9ac9
 
 Best regards,
 --  
-Cryolitia PukNgae <cryolitia.pukngae@linux.dev>
+Lawrence Lin <deduce@gmail.com>
 
