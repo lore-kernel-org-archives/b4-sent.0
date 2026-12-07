@@ -1,443 +1,131 @@
-From: Lawrence Lin <deduce@gmail.com>
-Date: Mon, 07 Dec 2026 01:51:36 -0600
-Subject: [PATCH RFC 2/2] module/kallsyms: lazily index core_kallsyms by
- address and name
+From: Fil Dunsky <filipp.dunsky@gmail.com>
+Subject: [PATCH net-next v7 0/3] Add Cortina Systems CS7542 MDIO controller
+ support
+Date: Mon, 07 Dec 2026 10:54:40 +0300
+Message-Id: <20261207-b4-cs7542-mdio-v7-0-6c0301b27eaf@gmail.com>
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261207-kprobes-mod-kallsyms-poc-v1-2-0964708222f3@gmail.com>
-References: <20261207-kprobes-mod-kallsyms-poc-v1-0-0964708222f3@gmail.com>
-In-Reply-To: <20261207-kprobes-mod-kallsyms-poc-v1-0-0964708222f3@gmail.com>
-To: Naveen N Rao <naveen@kernel.org>, 
- "David S. Miller" <davem@davemloft.net>, 
- Masami Hiramatsu <mhiramat@kernel.org>, 
- Luis Chamberlain <mcgrof@kernel.org>, Petr Pavlu <petr.pavlu@suse.com>, 
- Daniel Gomez <da.gomez@kernel.org>, Sami Tolvanen <samitolvanen@google.com>, 
- Aaron Tomlin <atomlin@atomlin.com>
-Cc: linux-kernel@vger.kernel.org, linux-trace-kernel@vger.kernel.org, 
- linux-modules@vger.kernel.org, Lawrence Lin <deduce@gmail.com>
-X-Mailer: b4 0.15.2
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1796629894; l=12449;
- i=deduce@gmail.com; s=default; h=from:subject:message-id;
- bh=3qAdngmaZzFgvNRCjZ8e+h7Ey5n2t68Vk5LEsdBzpqI=;
- b=o7vbx8FhRt5NqGMUgUXLsDDvn3G8PojxdHTsaHHW2GtYnlHDHfvORmmJ9aYoUiy/jsa0MK3yD
- VZTxMs6FI+rB9nX9VmJFYXMCj6upZ45xkLz0Pf9q6OY/QAdol9iEB0F
-X-Developer-Key: i=deduce@gmail.com; a=ed25519;
- pk=Ws6hmG/zoco3lMoykbeaYjo9S7a6sDddQY8EALjp9cM=
-X-Endpoint-Received: by B4 Relay for deduce@gmail.com/default with auth_id=1106
+X-B4-Tracking: v=1; b=H4sIAAAAAAAC/33PwU7EIBAG4FfZcBYDwwCtJ9/DeCgw7GJsa0pt1
+ mz67tJ6sFmix8nM98/MjWWaEmX2dLqxiZaU0ziUwj6cmL90w5l4CqVmIMBICYo75D5bjcD7kEZ
+ OHpGsttQAsoI+Jorpuge+sIFmPtB1Zq8/nfzp3sjPW942e0l5Hqevffcid/HXmkVywQ2YIDpBy
+ mF4Pvdden/0Y7+HL/A/h8KVQKOpUbLR6p6rIzcVVxvXVrWdiApA33M8cltxLLycbaMXHm2ouP7
+ lILDiunDfutZp6aJuqt/NkeuKm8IBGlISYpTojnxd12+ZSOWCAwIAAA==
+X-Change-ID: 20261123-b4-cs7542-mdio-ec44e757e824
+To: "David S. Miller" <davem@davemloft.net>, 
+ Eric Dumazet <edumazet@kernel.org>, Jakub Kicinski <kuba@kernel.org>, 
+ Paolo Abeni <pabeni@redhat.com>, Rob Herring <robh@kernel.org>, 
+ Krzysztof Kozlowski <krzk+dt@kernel.org>, 
+ Conor Dooley <conor+dt@kernel.org>, Andrew Lunn <andrew@lunn.ch>, 
+ Heiner Kallweit <hkallweit1@gmail.com>, 
+ Russell King <linux@armlinux.org.uk>, Andrew Lunn <andrew+netdev@lunn.ch>
+Cc: Willem de Bruijn <willemb@google.com>, netdev@vger.kernel.org, 
+ devicetree@vger.kernel.org, linux-kernel@vger.kernel.org
+X-Mailer: b4 0.16.0
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1796630080; l=4883;
+ i=filipp.dunsky@gmail.com; s=20260930; h=from:subject:message-id;
+ bh=UARhLP80h8G4lxpJP1UJMu6xHXvS3lquOVmIzWuSTKY=;
+ b=ANNTQqzDtdJsCFcnUn8l2ZoeGkv+FYcJPXEvapwiJp6X2veMXevg8oK0O3LBjWFgB7TkaD+Df
+ eMzHziFbaqUAWj/Rhv7kyD6z2xA3i94/jnZZqIXwSF1fm/6KoYDxzAR
+X-Developer-Key: i=filipp.dunsky@gmail.com; a=ed25519;
+ pk=JAYP8e2rJ54DHOmhNtXud8rl1igAaAXoOHxtJmVXI1g=
+X-Endpoint-Received: by B4 Relay for filipp.dunsky@gmail.com/20260930 with auth_id=1085
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-find_kallsyms_symbol() and __find_kallsyms_symbol_value() scan
-mod->kallsyms->symtab linearly on each lookup. On large modules such as
-amdgpu (~70k symbols), registering hundreds of kprobes spends several
-seconds in repeated linear scans.
+Add the CS7542 Clause 22 MDIO controller with bounded, sleepable polling.
+The driver is independent of the pending platform series and COMPILE_TEST.
+It retains the firmware MDC prescaler while enabling software-initiated
+transactions.
 
-Add an RCU-published struct mod_kallsyms_idx on core_kallsyms holding
-u32 index arrays sorted by symbol value and by symbol name (breaking
-ties by symtab index to keep first-match behavior). Leave it NULL in
-add_kallsyms() so modules whose symbols are never queried pay no sort
-time or memory at load.
+Since v4, the driver acquires and enables the APB input required by the binding
+before the first register access. The managed clock remains enabled until
+the managed MDIO bus is unregistered. Clock lookup or enable failures,
+including probe deferral, return before touching registers. No clock-rate
+or MDC-divisor programming is added.
 
-On the first lookup of a live module's core_kallsyms with more than 64
-symbols in task context (with IRQs enabled and not in an oops), queue
-a work item to build and publish the index with rcu_assign_pointer().
-Subsequent lookups binary search the index under RCU.
+The APB source was established previously on Almond+ by changing APB from
+150 to 100 MHz while AXI stayed at 150 MHz and comparing MDIO transaction
+timing. The binding describes that source. This version excludes the generic
+clock-frequency property because the driver retains the firmware divisor.
+The exact prescaler encoding remains unestablished.
 
-In free_module(), cancel any pending work and free the index after
-synchronize_rcu() has completed and before free_mod_mem() releases
-core_kallsyms.
+Validation for v4:
+- The actual probe passes 10 allocation, map, clock, registration and
+  cleanup-order cases with GCC/Clang ASan/UBSan. The pre-fix probe reproduces
+  an MMIO access without an enabled clock under the same helpers.
+- Native ARM driver=y object and exact Linux 6.18 driver=m module compile
+  with W=1 and KCFLAGS=-Werror; existing configurations are unchanged.
+- A read-only consumer probe on the running Almond+ obtained and enabled
+  cs7542-apb at 150 MHz. MDIO CFG stayed 00200001; all references were dropped,
+  the same OpenWrt boot continued and its watchdog/settings were preserved.
+  This exercises the consumer/provider path, not a full live bus reprobe.
 
-Signed-off-by: Lawrence Lin <deduce@gmail.com>
+Earlier v2/v3 full independent builds, binding checks and RAM PHY read/write
+results remain recorded. The transaction logic and firmware prescaler are
+unchanged here; the old hardware matrix was not repeated.
+
+Changes in v7:
+- Clarify how the binding treats firmware-set MDC and the absence of preamble suppression.
+- Simplify the driver commit message to describe the final behavior.
+- Drop report trailers from new code as requested by Andrew Lunn.
+- The driver source is unchanged.
+- Link to v6: https://patch.msgid.link/20261205-b4-cs7542-mdio-v6-0-228e312ff14b@gmail.com
+
+Changes in v6:
+- Give the scheduler a 6 to 20 us delay window between MDIO polls.
+  Keep the initial register read and the 10 ms timeout.
+- Verify immediate completion, normal completion and timeout using the
+  Linux polling macros. Build the ARM driver built-in and for OpenWrt
+  as a module.
+- Link to the report: https://lore.kernel.org/all/sashiko-outbox-251027@kernel.org/
+- Reject clock-frequency in the binding while keeping firmware-set MDC.
+  Validate the Almond+ DTB and reject one with clock-frequency added.
+- Link to the binding review: https://lore.kernel.org/all/179644615714.3146.7992850630581806957@kernel.org/
+- Link to v5: https://patch.msgid.link/20261204-b4-cs7542-mdio-v5-0-c9b9b51bf58d@gmail.com
+
+Changes in v5:
+- Rebase onto current net-next after the HiSilicon FEMAC MDIO driver
+  was removed (Willem de Bruijn).
+- Pick up Rob Herring's Reviewed-by on the unchanged binding.
+- Link to v4: https://patch.msgid.link/20261127-b4-cs7542-mdio-v4-0-0e37fc0c47d5@gmail.com
+
+Changes in v4:
+- Enable the required APB input before accessing MDIO registers and keep it
+  enabled through bus teardown.
+- Clarify MANUAL transaction selection and preservation of the firmware
+  MDC prescaler.
+- Link to v3: https://lore.kernel.org/all/20261126-b4-cs7542-mdio-v3-0-35739a0f3225@gmail.com/
+
+Changes in v3:
+- Use sleepable polling in the MDIO bus callbacks.
+- Describe the experimentally established APB input and allow the inherited
+  optional clock-frequency property.
+- Remove the unused private mii_bus pointer.
+- Link to v2: https://lore.kernel.org/all/20261123-b4-cs7542-mdio-v2-0-30465e831853@gmail.com/
+
+Changes in v2:
+- Drop pending-frame state after Andrew Lunn's review.
+- Sort Kconfig/Makefile entries and retain Andrew's Reviewed-by on the
+  MAINTAINERS patch only.
+- Link to v1: https://lore.kernel.org/all/20261123-b4-cs7542-mdio-v1-0-626d0a0e3b4d@gmail.com/
+
 ---
- include/linux/module.h   |   6 ++
- kernel/module/internal.h |   2 +
- kernel/module/kallsyms.c | 247 ++++++++++++++++++++++++++++++++++++++++++++++-
- kernel/module/main.c     |   2 +
- 4 files changed, 256 insertions(+), 1 deletion(-)
+Fil Dunsky (3):
+      dt-bindings: net: Add Cortina CS7542 MDIO controller
+      net: mdio: Add Cortina CS7542 bus controller
+      MAINTAINERS: Add Cortina CS7542 MDIO controller entry
 
-diff --git a/include/linux/module.h b/include/linux/module.h
-index 76f4f3596477..61c0f9e5dd39 100644
---- a/include/linux/module.h
-+++ b/include/linux/module.h
-@@ -26,6 +26,7 @@
- #include <linux/rbtree_latch.h>
- #include <linux/tracepoint-defs.h>
- #include <linux/srcu.h>
-+#include <linux/workqueue.h>
- #include <linux/static_call_types.h>
- #include <linux/dynamic_debug.h>
- #include <linux/panic.h>
-@@ -370,11 +371,14 @@ struct module_memory {
- #define __module_memory_align
- #endif
- 
-+struct mod_kallsyms_idx;
-+
- struct mod_kallsyms {
- 	Elf_Sym *symtab;
- 	unsigned int num_symtab;
- 	char *strtab;
- 	char *typetab;
-+	struct mod_kallsyms_idx __rcu *idx;
- };
- 
- #ifdef CONFIG_LIVEPATCH
-@@ -469,6 +473,8 @@ struct module {
- 	/* Protected by RCU and/or module_mutex: use rcu_dereference() */
- 	struct mod_kallsyms __rcu *kallsyms;
- 	struct mod_kallsyms core_kallsyms;
-+	atomic_t kallsyms_idx_state;
-+	struct work_struct kallsyms_idx_work;
- 
- 	/* Section attributes */
- 	struct module_sect_attrs *sect_attrs;
-diff --git a/kernel/module/internal.h b/kernel/module/internal.h
-index 061161cc79d9..6f3a7bf928d3 100644
---- a/kernel/module/internal.h
-+++ b/kernel/module/internal.h
-@@ -356,6 +356,7 @@ static inline void kmemleak_load_module(const struct module *mod,
- void init_build_id(struct module *mod, const struct load_info *info);
- void layout_symtab(struct module *mod, struct load_info *info);
- void add_kallsyms(struct module *mod, const struct load_info *info);
-+void module_kallsyms_free_idx(struct module *mod);
- 
- static inline bool sect_empty(const Elf_Shdr *sect)
- {
-@@ -365,6 +366,7 @@ static inline bool sect_empty(const Elf_Shdr *sect)
- static inline void init_build_id(struct module *mod, const struct load_info *info) { }
- static inline void layout_symtab(struct module *mod, struct load_info *info) { }
- static inline void add_kallsyms(struct module *mod, const struct load_info *info) { }
-+static inline void module_kallsyms_free_idx(struct module *mod) { }
- #endif /* CONFIG_KALLSYMS */
- 
- #ifdef CONFIG_SYSFS
-diff --git a/kernel/module/kallsyms.c b/kernel/module/kallsyms.c
-index 1ff8ce857d92..b809b0c736d1 100644
---- a/kernel/module/kallsyms.c
-+++ b/kernel/module/kallsyms.c
-@@ -10,8 +10,23 @@
- #include <linux/kallsyms.h>
- #include <linux/buildid.h>
- #include <linux/bsearch.h>
-+#include <linux/irqflags.h>
-+#include <linux/preempt.h>
-+#include <linux/printk.h>
-+#include <linux/slab.h>
-+#include <linux/sort.h>
-+#include <linux/workqueue.h>
- #include "internal.h"
- 
-+#define MOD_KALLSYMS_IDX_THRESHOLD 64
-+
-+struct mod_kallsyms_idx {
-+	unsigned int num_addr;
-+	unsigned int num_name;
-+	u32 *addr_idx;
-+	u32 *name_idx;
-+};
-+
- /* Lookup exported symbol in given range of kernel_symbols */
- static const struct kernel_symbol *lookup_exported_symbol(const char *name,
- 							  const struct kernel_symbol *start,
-@@ -172,6 +187,8 @@ void layout_symtab(struct module *mod, struct load_info *info)
-  * be appended to the init section.  Later we switch to the cut-down
-  * core-only ones.
-  */
-+static void module_kallsyms_idx_workfn(struct work_struct *work);
-+
- void add_kallsyms(struct module *mod, const struct load_info *info)
- {
- 	unsigned int i, ndst;
-@@ -219,6 +236,11 @@ void add_kallsyms(struct module *mod, const struct load_info *info)
- 		strtab_size -= ret + 1;
- 	}
- 
-+	RCU_INIT_POINTER(kallsyms->idx, NULL);
-+	RCU_INIT_POINTER(mod->core_kallsyms.idx, NULL);
-+	atomic_set(&mod->kallsyms_idx_state, 0);
-+	INIT_WORK(&mod->kallsyms_idx_work, module_kallsyms_idx_workfn);
-+
- 	/* Set up to point into init section. */
- 	rcu_assign_pointer(mod->kallsyms, kallsyms);
- 	mod->core_kallsyms.num_symtab = ndst;
-@@ -244,11 +266,156 @@ void init_build_id(struct module *mod, const struct load_info *info)
- }
- #endif
- 
--static const char *kallsyms_symbol_name(struct mod_kallsyms *kallsyms, unsigned int symnum)
-+static const char *kallsyms_symbol_name(const struct mod_kallsyms *kallsyms,
-+					unsigned int symnum)
- {
- 	return kallsyms->strtab + kallsyms->symtab[symnum].st_name;
- }
- 
-+static int mod_ksym_addr_cmp(const void *a, const void *b, const void *priv)
-+{
-+	const struct mod_kallsyms *ks = priv;
-+	u32 ia = *(const u32 *)a;
-+	u32 ib = *(const u32 *)b;
-+	unsigned long va = kallsyms_symbol_value(&ks->symtab[ia]);
-+	unsigned long vb = kallsyms_symbol_value(&ks->symtab[ib]);
-+
-+	if (va < vb)
-+		return -1;
-+	if (va > vb)
-+		return 1;
-+	if (ia < ib)
-+		return -1;
-+	return ia > ib;
-+}
-+
-+static int mod_ksym_name_cmp(const void *a, const void *b, const void *priv)
-+{
-+	const struct mod_kallsyms *ks = priv;
-+	u32 ia = *(const u32 *)a;
-+	u32 ib = *(const u32 *)b;
-+	int ret = strcmp(kallsyms_symbol_name(ks, ia), kallsyms_symbol_name(ks, ib));
-+
-+	if (ret)
-+		return ret;
-+	if (ia < ib)
-+		return -1;
-+	return ia > ib;
-+}
-+
-+static void module_kallsyms_idx_workfn(struct work_struct *work)
-+{
-+	struct module *mod = container_of(work, struct module, kallsyms_idx_work);
-+	struct mod_kallsyms *ks = &mod->core_kallsyms;
-+	struct mod_kallsyms_idx *idx;
-+	unsigned int n_addr = 0, n_name = 0;
-+	unsigned int i, ai = 0, ni = 0;
-+
-+	idx = kzalloc_obj(*idx, GFP_KERNEL);
-+	if (!idx) {
-+		atomic_set(&mod->kallsyms_idx_state, 2);
-+		return;
-+	}
-+
-+	for (i = 0; i < ks->num_symtab; i++) {
-+		const Elf_Sym *sym = &ks->symtab[i];
-+		const char *name;
-+
-+		if (sym->st_shndx == SHN_UNDEF)
-+			continue;
-+
-+		n_name++;
-+		if (i == 0)
-+			continue;
-+
-+		name = kallsyms_symbol_name(ks, i);
-+		if (*name != '\0' && !is_ignored_kernel_symbol(name))
-+			n_addr++;
-+	}
-+
-+	if (n_addr) {
-+		idx->addr_idx = kvcalloc(n_addr, sizeof(*idx->addr_idx), GFP_KERNEL);
-+		if (!idx->addr_idx)
-+			goto err_free;
-+	}
-+
-+	if (n_name) {
-+		idx->name_idx = kvcalloc(n_name, sizeof(*idx->name_idx), GFP_KERNEL);
-+		if (!idx->name_idx)
-+			goto err_free;
-+	}
-+
-+	for (i = 0; i < ks->num_symtab; i++) {
-+		const Elf_Sym *sym = &ks->symtab[i];
-+		const char *name;
-+
-+		if (sym->st_shndx == SHN_UNDEF)
-+			continue;
-+
-+		idx->name_idx[ni++] = i;
-+		if (i == 0)
-+			continue;
-+
-+		name = kallsyms_symbol_name(ks, i);
-+		if (*name != '\0' && !is_ignored_kernel_symbol(name))
-+			idx->addr_idx[ai++] = i;
-+	}
-+
-+	idx->num_addr = ai;
-+	idx->num_name = ni;
-+
-+	if (ai > 1)
-+		sort_r(idx->addr_idx, ai, sizeof(*idx->addr_idx),
-+		       mod_ksym_addr_cmp, NULL, ks);
-+	if (ni > 1)
-+		sort_r(idx->name_idx, ni, sizeof(*idx->name_idx),
-+		       mod_ksym_name_cmp, NULL, ks);
-+
-+	rcu_assign_pointer(ks->idx, idx);
-+	atomic_set(&mod->kallsyms_idx_state, 2);
-+	return;
-+
-+err_free:
-+	kvfree(idx->addr_idx);
-+	kvfree(idx->name_idx);
-+	kfree(idx);
-+	atomic_set(&mod->kallsyms_idx_state, 2);
-+}
-+
-+static void module_kallsyms_maybe_index(struct module *mod,
-+					struct mod_kallsyms *ks)
-+{
-+	if (ks != &mod->core_kallsyms ||
-+	    ks->num_symtab <= MOD_KALLSYMS_IDX_THRESHOLD)
-+		return;
-+
-+	if (!in_task() || irqs_disabled() || oops_in_progress ||
-+	    READ_ONCE(mod->state) != MODULE_STATE_LIVE)
-+		return;
-+
-+	if (atomic_read(&mod->kallsyms_idx_state) != 0)
-+		return;
-+
-+	if (atomic_cmpxchg(&mod->kallsyms_idx_state, 0, 1) == 0)
-+		schedule_work(&mod->kallsyms_idx_work);
-+}
-+
-+void module_kallsyms_free_idx(struct module *mod)
-+{
-+	struct mod_kallsyms_idx *idx;
-+
-+	if (atomic_read(&mod->kallsyms_idx_state) != 0)
-+		cancel_work_sync(&mod->kallsyms_idx_work);
-+
-+	idx = rcu_dereference_raw(mod->core_kallsyms.idx);
-+	if (idx) {
-+		RCU_INIT_POINTER(mod->core_kallsyms.idx, NULL);
-+		kvfree(idx->addr_idx);
-+		kvfree(idx->name_idx);
-+		kfree(idx);
-+	}
-+}
-+
- /*
-  * Given a module and address, find the corresponding symbol and return its name
-  * while providing its size and offset if needed.
-@@ -261,6 +428,7 @@ static const char *find_kallsyms_symbol(struct module *mod,
- 	unsigned int i, best = 0;
- 	unsigned long nextval, bestval;
- 	struct mod_kallsyms *kallsyms = rcu_dereference(mod->kallsyms);
-+	struct mod_kallsyms_idx *idx;
- 	struct module_memory *mod_mem = NULL;
- 
- 	for_each_mod_mem_type(type) {
-@@ -281,6 +449,57 @@ static const char *find_kallsyms_symbol(struct module *mod,
- 	nextval = (unsigned long)mod_mem->base + mod_mem->size;
- 	bestval = (unsigned long)mod_mem->base - 1;
- 
-+	idx = rcu_dereference(kallsyms->idx);
-+	if (idx) {
-+		unsigned int lo = 0, hi = idx->num_addr;
-+		unsigned int pos, l, r;
-+
-+		while (lo < hi) {
-+			unsigned int mid = lo + (hi - lo) / 2;
-+			unsigned long thisval =
-+				kallsyms_symbol_value(&kallsyms->symtab[idx->addr_idx[mid]]);
-+
-+			if (thisval <= addr)
-+				lo = mid + 1;
-+			else
-+				hi = mid;
-+		}
-+
-+		if (!lo)
-+			return NULL;
-+
-+		pos = lo - 1;
-+		bestval = kallsyms_symbol_value(&kallsyms->symtab[idx->addr_idx[pos]]);
-+		if (bestval < (unsigned long)mod_mem->base)
-+			return NULL;
-+
-+		/* Keep the smallest symbol index on address ties, matching linear scan. */
-+		l = 0;
-+		r = pos;
-+		while (l < r) {
-+			unsigned int m = l + (r - l) / 2;
-+			unsigned long mval =
-+				kallsyms_symbol_value(&kallsyms->symtab[idx->addr_idx[m]]);
-+
-+			if (mval < bestval)
-+				l = m + 1;
-+			else
-+				r = m;
-+		}
-+		best = idx->addr_idx[l];
-+
-+		if (lo < idx->num_addr) {
-+			unsigned long cand =
-+				kallsyms_symbol_value(&kallsyms->symtab[idx->addr_idx[lo]]);
-+
-+			if (cand < nextval)
-+				nextval = cand;
-+		}
-+		goto found;
-+	}
-+
-+	module_kallsyms_maybe_index(mod, kallsyms);
-+
- 	/*
- 	 * Scan for closest preceding symbol, and next symbol. (ELF
- 	 * starts real symbols at 1).
-@@ -311,6 +530,8 @@ static const char *find_kallsyms_symbol(struct module *mod,
- 	if (!best)
- 		return NULL;
- 
-+found:
-+
- 	if (size)
- 		*size = nextval - bestval;
- 	if (offset)
-@@ -411,6 +632,30 @@ static unsigned long __find_kallsyms_symbol_value(struct module *mod, const char
- {
- 	unsigned int i;
- 	struct mod_kallsyms *kallsyms = rcu_dereference(mod->kallsyms);
-+	struct mod_kallsyms_idx *idx;
-+
-+	idx = rcu_dereference(kallsyms->idx);
-+	if (idx) {
-+		unsigned int lo = 0, hi = idx->num_name;
-+
-+		while (lo < hi) {
-+			unsigned int mid = lo + (hi - lo) / 2;
-+			const char *sname = kallsyms_symbol_name(kallsyms, idx->name_idx[mid]);
-+
-+			if (strcmp(sname, name) < 0)
-+				lo = mid + 1;
-+			else
-+				hi = mid;
-+		}
-+
-+		if (lo < idx->num_name &&
-+		    strcmp(kallsyms_symbol_name(kallsyms, idx->name_idx[lo]), name) == 0)
-+			return kallsyms_symbol_value(&kallsyms->symtab[idx->name_idx[lo]]);
-+
-+		return 0;
-+	}
-+
-+	module_kallsyms_maybe_index(mod, kallsyms);
- 
- 	for (i = 0; i < kallsyms->num_symtab; i++) {
- 		const Elf_Sym *sym = &kallsyms->symtab[i];
-diff --git a/kernel/module/main.c b/kernel/module/main.c
-index 34e0204ea37c..deb2e819bd79 100644
---- a/kernel/module/main.c
-+++ b/kernel/module/main.c
-@@ -1468,6 +1468,8 @@ static void free_module(struct module *mod)
- 		       mod->name);
- 	mutex_unlock(&module_mutex);
- 
-+	module_kallsyms_free_idx(mod);
-+
- 	/* This may be empty, but that's OK */
- 	module_arch_freeing_init(mod);
- 	percpu_modfree(mod);
+ .../bindings/net/cortina,cs7542-mdio.yaml          |  55 +++++++++
+ MAINTAINERS                                        |   7 ++
+ drivers/net/mdio/Kconfig                           |  12 ++
+ drivers/net/mdio/Makefile                          |   1 +
+ drivers/net/mdio/mdio-cs75xx.c                     | 128 +++++++++++++++++++++
+ 5 files changed, 203 insertions(+)
+---
+base-commit: aea6deaf6b3c8a204242a4ca1fdb26e8e74de5fc
+change-id: 20261123-b4-cs7542-mdio-ec44e757e824
 
--- 
-2.56.0
+Best regards,
+--  
+Fil Dunsky <filipp.dunsky@gmail.com>
 
