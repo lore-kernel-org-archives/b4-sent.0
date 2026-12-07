@@ -1,16 +1,12 @@
 From: Weidong Wang <weidongw@illinois.edu>
-Subject: [PATCH v2 0/2] iio: pressure: hp206c: Drop the unofficial ACPI ID
- and use a fixed name
-Date: Mon, 07 Dec 2026 15:15:48 -0600
-Message-Id: <20261207-kbug-l2432-v2-0-bc28f39879f9@illinois.edu>
+Date: Mon, 07 Dec 2026 15:15:49 -0600
+Subject: [PATCH v2 1/2] iio: pressure: hp206c: Drop the unofficial ACPI ID
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-X-B4-Tracking: v=1; b=H4sIAAQiF2sC/22NwQ6CMBAFf4Xs2Zq2YBFO/ofhQGGBVVJMSxsN4
- d9t8epxknnzNnBoCR3U2QYWAzlaTAR5yqCbWjMioz4ySC6VkFyxp/Yjm2WRS1ZWbT7oig/FpYU
- 4eFkc6H3E7s2PndcP7NZUSMZEbl3s53gLInl/w0EwwXhsFyXXWl3LG80zmYXcGXsPzb7vX5K+r
- n+5AAAA
-X-Change-ID: 20261206-kbug-l2432-79a3fb90f45a
+Message-Id: <20261207-kbug-l2432-v2-1-bc28f39879f9@illinois.edu>
+References: <20261207-kbug-l2432-v2-0-bc28f39879f9@illinois.edu>
+In-Reply-To: <20261207-kbug-l2432-v2-0-bc28f39879f9@illinois.edu>
 To: Jonathan Cameron <jic23@kernel.org>
 Cc: David Lechner <dlechner@baylibre.com>, 
  =?utf-8?q?Nuno_S=C3=A1?= <nuno.sa@analog.com>, 
@@ -19,48 +15,58 @@ Cc: David Lechner <dlechner@baylibre.com>,
  Andy Shevchenko <andriy.shevchenko@intel.com>, 
  Weidong Wang <weidongw@illinois.edu>
 X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1796678148; l=1293;
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1796678148; l=1331;
  i=weidongw@illinois.edu; s=20261108; h=from:subject:message-id;
- bh=XdWpZPBSQxFSGPDwPF82Cif7zGxc0LxY9sZfArtKazQ=;
- b=twKhVd1h66KM/PMg2+E1t1JxoHKnKhmkDRkAUTH9VRDba33wkfEUyrpSjFGUo/dOiN663c1fz
- EC/I0VrW6CTDTVIqgkiYogxiJCL45zoVC423uEtnk1+NzI6Gtsy52Y+
+ bh=bjAGgHX2MS7bFfn9uzxP5Qm82taoH00HXtIcXz7l/PI=;
+ b=DOnag/UsYV+sEyd+bYJT9sPG5rthbqgAu3Y8WC4C463f7jEBVZFli3dsbfzFvaqUFCCNyo0Yq
+ IkYtgnPDKBDBtGe8cb1y41+nnr4ngvwiwtZDhJjbaim8khCu+hIE3hG
 X-Developer-Key: i=weidongw@illinois.edu; a=ed25519;
  pk=DR2S1xPEa5sELrWPfOpvUphJQ2VHC+MDc/wJavE/ifg=
 X-Endpoint-Received: by B4 Relay for weidongw@illinois.edu/20261108 with auth_id=1449
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-Andy pointed out that the ACPI ID HOP206C is not official and that no
-device uses it. Patch 1 drops it, which also removes the ACPI path to
-the NULL dereference that v1 fixed. Patch 2 is the v1 change, now a
-cleanup with a rewritten commit message.
+The driver matches the ACPI ID HOP206C, added together with the driver.
+"HOP" is not a registered ACPI or PNP vendor ID, and no device with this
+ID is known.
 
-Changes in v2:
-- New patch 1 drops the ACPI ID, as suggested by Andy.
-- Patch 2: rewrote the commit message and dropped the Fixes tag (Andy).
-  Kept Joshua's Reviewed-by, as the code is unchanged.
-- Rebased from fixes-togreg onto togreg.
-- v1: https://lore.kernel.org/all/20261206-kbug-l2432-v1-1-03fb470bb687@illinois.edu/
+Binding through it would also oops: probe takes the IIO device name
+from the I2C id table entry, and an ACPI-enumerated client matches no
+entry, so i2c_client_get_device_id() returns NULL.
 
-The patches and the changelogs were drafted with AI assistance (Claude
-Code), then reviewed by the submitter.
+Drop the ACPI ID. The device can still be instantiated by its I2C name.
 
-Testing:
-- Compile-tested on x86_64 (allmodconfig, W=1):
-  drivers/iio/pressure/hp206c.o after each patch; no new warnings.
-- checkpatch.pl --strict: no errors or warnings.
+Found by a static analysis tool.
 
+Suggested-by: Andy Shevchenko <andriy.shevchenko@intel.com>
+Signed-off-by: Weidong Wang <weidongw@illinois.edu>
 ---
-Weidong Wang (2):
-      iio: pressure: hp206c: Drop the unofficial ACPI ID
-      iio: pressure: hp206c: Use a fixed name for the IIO device
+ drivers/iio/pressure/hp206c.c | 7 -------
+ 1 file changed, 7 deletions(-)
 
- drivers/iio/pressure/hp206c.c | 10 +---------
- 1 file changed, 1 insertion(+), 9 deletions(-)
----
-base-commit: fba506008a5b548ad2708bc2765a039cb00a47ab
-change-id: 20261206-kbug-l2432-79a3fb90f45a
+diff --git a/drivers/iio/pressure/hp206c.c b/drivers/iio/pressure/hp206c.c
+index 29797dd9af85..e8e4ccaef859 100644
+--- a/drivers/iio/pressure/hp206c.c
++++ b/drivers/iio/pressure/hp206c.c
+@@ -399,18 +399,11 @@ static const struct i2c_device_id hp206c_id[] = {
+ };
+ MODULE_DEVICE_TABLE(i2c, hp206c_id);
+ 
+-static const struct acpi_device_id hp206c_acpi_match[] = {
+-	{ .id = "HOP206C" },
+-	{ }
+-};
+-MODULE_DEVICE_TABLE(acpi, hp206c_acpi_match);
+-
+ static struct i2c_driver hp206c_driver = {
+ 	.probe = hp206c_probe,
+ 	.id_table = hp206c_id,
+ 	.driver = {
+ 		.name = "hp206c",
+-		.acpi_match_table = hp206c_acpi_match,
+ 	},
+ };
+ 
 
-Best regards,
---  
-Weidong Wang <weidongw@illinois.edu>
+-- 
+2.54.0
 
