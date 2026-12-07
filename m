@@ -1,86 +1,81 @@
-From: Igor Velkov <iav@iav.lv>
-Date: Mon, 07 Dec 2026 04:26:45 +0000
-Subject: [PATCH] arm64: dts: rockchip: Describe the Ethernet PHY on ROCK64
+From: Ilia Snezhkov <iasnezhkov@gmail.com>
+To: peter.wang@mediatek.com, martin.petersen@oracle.com, 
+ James.Bottomley@HansenPartnership.com
+Cc: chu.stanley@gmail.com, matthias.bgg@gmail.com, 
+ angelogioacchino.delregno@collabora.com, louisalexis.eyraud@collabora.com, 
+ linux-scsi@vger.kernel.org, linux-mediatek@lists.infradead.org, 
+ phone-devel@vger.kernel.org, linux-kernel@vger.kernel.org
+Subject: [PATCH v4 0/3] scsi: ufs: mediatek: pre-UniPro-1.8 adapt and clock
+ scaling fixes
+Date: Mon, 07 Dec 2026 06:05:37 +0000
+Message-Id: <20261207060537.91526-1-iasnezhkov@gmail.com>
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
-Content-Transfer-Encoding: 7bit
-Message-Id: <20261207-b4-rock64-gmac-phy-v1-1-cabf0c1852e1@iav.lv>
-X-B4-Tracking: v=1; b=H4sIAIQ1FmsC/x3MQQqAIBBA0avErBsoC62uEi3MxhwiDYUoorsnL
- d/i/wcSRaYEQ/FApJMTB59RlwUYp/1KyEs2iErIWlQK5xZjMJtscd21wcPdqPulsbYTUnYKcnh
- Esnz903F63w8WYFh1ZAAAAA==
-To: Rob Herring <robh@kernel.org>, Krzysztof Kozlowski <krzk+dt@kernel.org>, 
- Conor Dooley <conor+dt@kernel.org>, Heiko Stuebner <heiko@sntech.de>
-Cc: devicetree@vger.kernel.org, linux-arm-kernel@lists.infradead.org, 
- linux-rockchip@lists.infradead.org, linux-kernel@vger.kernel.org, 
- Igor Velkov <iav@iav.lv>
-X-Mailer: b4 0.13.0
-X-Developer-Signature: v=1; a=openpgp-sha256; l=1957; i=iav@iav.lv;
- h=from:subject:message-id; bh=ijE5GBzmPuh5zvKuhO7xF+yK8D2ze6awflx4jD1BG2c=;
- b=owGbwMvMwCVmNH1q96v4SmbG02pJDNlipq3bwo24NvQfjd7qP9P/5tlfLc1HFpzfbqTz6tgfC
- Yk5wlNvdZSyMIhxMciKKbJMOKRxK2PJ1b/+HuYPYOawMoEMYeDiFICJpK9i+O/ksO2ZlO7/6KNm
- h1LF46/K/AuOad/owvE+Q1o/Ni19636Gf0o5O1WlXZUyOtzZVn2tkzzqqtJRukr5StXHFxrdQYu
- UOQA=
-X-Developer-Key: i=iav@iav.lv; a=openpgp;
- fpr=90C228DA68A4D5FD4F4837E03297958BEA5F7903
-X-Endpoint-Received: by B4 Relay for iav@iav.lv/default with auth_id=1060
+Content-Transfer-Encoding: 8bit
+X-Mailer: b4 0.16.0
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1796623537; l=2542;
+ i=iasnezhkov@gmail.com; s=mindone2026; h=from:subject:message-id;
+ bh=zT5sU/fFh+qf9m/5xoDV8srwplEtrm8YalCZzcc0giY=;
+ b=mNx0F5Uvdk03BDcDRUUQaCNjfkXJacfpIo3N0HeDmG2SIQszMcMkcRimZV6tZswPsrb7s8SlA
+ 8bnim17PTHOCO6KPr3WsOceZYfufdvmk+eV+T7HlG67rNs0Mvpg5w7U
+X-Developer-Key: i=iasnezhkov@gmail.com; a=ed25519;
+ pk=hQgXfiWi4ukk2jh4BHu1vRVhg9BUivo//AFp50AKMag=
+X-Endpoint-Received: by B4 Relay for iasnezhkov@gmail.com/mindone2026 with auth_id=1643
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-The ROCK64 GMAC node has no mdio subnode and no phy-handle, so stmmac
-scans the whole MDIO bus. The RTL8211F answers at address 1 and at the
-Realtek broadcast address 0, so two phy_devices are created for one
-chip, and the netdev attaches to the one at address 0.
+This series fixes three bugs in the MediaTek UFS host driver:
 
-On system suspend mdio_bus_phy_suspend() leaves the attached PHY to the
-MAC (mac_managed_pm) but suspends the unattached one, which writes
-BMCR_PDOWN into the same chip. With s2idle and a MAC Wake-on-LAN magic
-packet, none of 6 cycles woke on the packet; after an RTC alarm woke
-the board, the link came up but passed no traffic.
+1. Skip ufshcd_dme_configure_adapt() when host->hw_ver.major < 3 so
+   pre-UniPro-1.8 hosts do not fail DME-SET on PA_TXHSADAPTTYPE (0x15d4)
+   on every power-mode change.
+2. Allow _ufs_mtk_clk_scale() to switch ufs_sel when the optional
+   ufs_fde clock is absent, matching ufs_mtk_is_clk_scale_ready() and
+   removing the need for dummy identical ufs_fde_min_src/ufs_fde_max_src
+   DT entries.
+3. Round clki->max_freq and clki->min_freq to a clk_round_rate() fixed
+   point during ufs_mtk_init_clocks() (when not using PM OPP tables) so
+   PLL-derived clocks whose rounded rate differs from the nominal DT
+   frequency can scale back up in ufshcd_devfreq_target().
 
-Describe the PHY at address 1 and point phy-handle at it, so only one
-phy_device is created. With that, 20 of 20 s2idle cycles woke on a
-magic packet sent 15 s into sleep.
+Changes since v3:
+- Patch 1: rebased onto linux-next (no code changes).
+- Patch 2: carried Reviewed-by from Peter Wang; rebased onto linux-next
+  (no code changes).
+- Patch 3: addressed Martin K. Petersen's review: skip rounding when
+  hba->use_pm_opp is set, iterate clk_round_rate() to a fixed point so
+  ufshcd_devfreq_target() re-rounding matches clki->max_freq, and
+  snapshot the original bounds before updating clki->curr_freq once so
+  max_rounded == orig_min cannot clobber it with min_rounded; dropped
+  Peter Wang's Reviewed-by due to code changes.
 
-Fixes: 955bebde057e ("arm64: dts: rockchip: add rk3328-rock64 board")
-Signed-off-by: Igor Velkov <iav@iav.lv>
----
- arch/arm64/boot/dts/rockchip/rk3328-rock64.dts | 11 +++++++++++
- 1 file changed, 11 insertions(+)
+Changes since v2:
+- Patch 1: carried Reviewed-by from Peter Wang.
+- Patch 2: rewrote the commit message per Peter Wang's review (dropped
+  the MT6789 DT example and explained that making ufs_fde optional lets
+  platforms omit dummy identical ufs_fde_min_src/ufs_fde_max_src DT
+  entries).
+- Patch 3: carried Reviewed-by from Peter Wang.
+- Rebased onto linux-next (no code changes).
 
-diff --git a/arch/arm64/boot/dts/rockchip/rk3328-rock64.dts b/arch/arm64/boot/dts/rockchip/rk3328-rock64.dts
-index 592fd8ca21df..7742d53dc1b5 100644
---- a/arch/arm64/boot/dts/rockchip/rk3328-rock64.dts
-+++ b/arch/arm64/boot/dts/rockchip/rk3328-rock64.dts
-@@ -142,6 +142,7 @@ &gmac2io {
- 	clock_in_out = "input";
- 	phy-supply = <&vcc_io>;
- 	phy-mode = "rgmii";
-+	phy-handle = <&rgmii_phy>;
- 	pinctrl-names = "default";
- 	pinctrl-0 = <&rgmiim1_pins>;
- 	snps,reset-gpio = <&gpio1 RK_PC2 GPIO_ACTIVE_LOW>;
-@@ -150,6 +151,16 @@ &gmac2io {
- 	tx_delay = <0x24>;
- 	rx_delay = <0x18>;
- 	status = "okay";
-+
-+	mdio {
-+		compatible = "snps,dwmac-mdio";
-+		#address-cells = <1>;
-+		#size-cells = <0>;
-+
-+		rgmii_phy: ethernet-phy@1 {
-+			reg = <1>;
-+		};
-+	};
- };
- 
- &gpu {
+Changes since v1:
+- Patch 1: corrected Fixes tag to 7212d624f863 and clarified mainline
+  behavior after d3eba21c7170 vs older stable kernels.
+- Patch 3: use IS_ERR_OR_NULL(clki->clk) and cast max_rounded to u64
+  before comparing with U32_MAX to avoid 32-bit -Wtype-limits warnings.
+- Moved AI assistant disclosure out of commit logs (below --- and in
+  this cover letter).
 
----
-base-commit: ef6427a0fcc86af4f434bc92b9d01fdc5c094e5c
-change-id: 20261207-b4-rock64-gmac-phy-a9d3ff826687
+Found on hardware and drafted with an AI coding assistant.
 
-Best regards,
+Ilia Snezhkov (3):
+  scsi: ufs: mediatek: skip PA_TXHSADAPTTYPE on pre-UniPro-1.8 hosts
+  scsi: ufs: mediatek: allow clock scaling when ufs_fde is absent
+  scsi: ufs: mediatek: round scalable clock bounds to clk_round_rate()
+
+ drivers/ufs/host/ufs-mediatek.c | 81 +++++++++++++++++++++++++++------
+ 1 file changed, 68 insertions(+), 13 deletions(-)
+
 -- 
-Igor Velkov <iav@iav.lv>
+2.54.0 (Apple Git-157)
+
 
