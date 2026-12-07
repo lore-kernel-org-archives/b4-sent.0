@@ -1,10 +1,10 @@
 From: Dave Airlie <airlied@redhat.com>
-Date: Mon, 07 Dec 2026 13:28:36 +1000
-Subject: [PATCH 6/8] nouveau/gsp: disp: add non-vram memory target support
+Date: Mon, 07 Dec 2026 13:28:37 +1000
+Subject: [PATCH 7/8] nouveau/nvkm: move mctp definitions to a shared file.
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261207-nouveau-cleanups-v1-6-8f214108993f@redhat.com>
+Message-Id: <20261207-nouveau-cleanups-v1-7-8f214108993f@redhat.com>
 References: <20261207-nouveau-cleanups-v1-0-8f214108993f@redhat.com>
 In-Reply-To: <20261207-nouveau-cleanups-v1-0-8f214108993f@redhat.com>
 To: Lyude Paul <lyude.paul@maintainer.cc>, 
@@ -12,83 +12,165 @@ To: Lyude Paul <lyude.paul@maintainer.cc>,
 Cc: dri-devel@lists.freedesktop.org, nouveau@lists.freedesktop.org, 
  Dave Airlie <airlied@redhat.com>
 X-Mailer: b4 0.14.3
-X-Developer-Signature: v=1; a=openpgp-sha256; l=2549; i=airlied@redhat.com;
- h=from:subject:message-id; bh=PWu6uwP37RTsg92gZKVHvTDoQGZTSRptQKwiPnxDMRA=;
- b=owEBbQKS/ZANAwAKAQx081l5xIa+AcsmYgBrFifm+1um4qmm8SXo5uXs/sS/oTtC+uKpE+1nI
- 5X9ZwHTumCJAjMEAAEKAB0WIQQQptkdobBb0p9t66wMdPNZecSGvgUCaxYn5gAKCRAMdPNZecSG
- vjrlD/0VUji+hp6Wg35ePtBaxxYK+LSm8WLfEf3mQcH1s+dOrL3q7FFiqKiKLRs7P4jVD3OaEId
- l/rjnb4F4YGyJuXr0gKUAQj1tlGEPH6moTazJ2Xm6SlpPctfGClUr80TcU1UeGD+nWEAIpkREEW
- g/GRyy2We6Jr8o2CY+8u2r57+O7LBtv03rkpBh0QBRziUW4XcvLC6kXFcqTXdHVQwBm9RTNMMb+
- wGji0vV1nUnH2uKISy9klxVVcA+r8DDBPNjLy/8WeYG5Pz67AO+hYIe4zCutPLuowuV4Y31U2Z5
- 5mbR4Yvn5FX+b9XI/AJlwVOFdRJXzOTiT4ricui1ndTXg/r4wuIfWA0JPFBL6Ptx1t9DgdE3UOK
- wl6Hoq/uUeUlwMUjK6E7gnn6juXhM2zKQQZhS78VeBAh4BPXZP+ajjSp9CyOE1W36+OStpFMJc8
- L2hbB4A/hYAmyBoGKtZPtw0CSTQ5T7VB3veXi/5LL+bdKGthgg/t8/Qmxb3CtWcSDfThJDyxWmg
- A5n7PK289F/811FKkhki68mhb7JmeGiw1UO/fjtfj/2LZTjiHS0pnCExbLEAX+fCSxLLjtTMZmG
- FpJGam0Z8mPpRYvvjHGfhz5Wr8VyO3q5/Ia+9GhJKZ+Z0i98wTZM7wkt55J3FFX8BNpQeIC78Dw
- +2ZnWfhvrDbxabQ==
+X-Developer-Signature: v=1; a=openpgp-sha256; l=3970; i=airlied@redhat.com;
+ h=from:subject:message-id; bh=24puvclgA0QFmF7hOfgv3SaCP1m8W0pNP2jsLC7fj7A=;
+ b=owEBbQKS/ZANAwAKAQx081l5xIa+AcsmYgBrFifmjTbVImpGPhZZLx+ziktNJsGpA9BntjacC
+ bYDuuenX0qJAjMEAAEKAB0WIQQQptkdobBb0p9t66wMdPNZecSGvgUCaxYn5gAKCRAMdPNZecSG
+ viH/D/9K9+/UYwWSMKThwKk5VJvEsHvRaKiIx7U3GNiKgY2UmpdAaR+ivwToHDKxhsgwptWopwb
+ 1j7Qm2MSBSYbJH9CGheQjU8OtH62zVI0mDqy7RMk3gLaGHnbKHzmEIy7LzXkYCKzTHF7MZPqRjQ
+ RPQ6JzISGWoqrCa1h+hECDem5OTpHfPEUwXNZfZZp7Wk3BfSYpIMG+ruxhrKuzluDPaq1Ebq/k8
+ sjVDGHrQjE5s9fRZ7QLGypakg/cit9s/q4+oPc8hAaF+wB226mylAT59IoieNcZXJEo0GNNeK7h
+ OccYBnmdZ3RCB7e3hokywKACdH7k6LZ5dNsFHFDzvXZqpZ+xD07k0118nhAMDSBj44/Rm4XwEqM
+ fWpsagtzN95AEZmiUFS3Hu8+hANycFEi98N/hI4st8zNtM8ULPZsaNvSU6Pd9WWFRUonD3GVbCg
+ Xspil+nUtGNzKl2EqwB3xIgZMHWiUuOK1Lm7ekO0NuURONISxugRMAmb2C5B/ce0ESGnMJBcCwS
+ v2e3giFkKamGlZHLk1Tvr8U63TsC4iWoKqpw4lNG3FMY1bMzEZp3KwDAaQM+diV0g7L6zT5cIYT
+ jTT9Bsr1e1+Rmzj1RX3hr2ioTdm6sY6p04UOwRtadoycxeiTJAZu/shSP/pDwLosFMQDLldMgHT
+ CdYidmkEGKkhRUw==
 X-Developer-Key: i=airlied@redhat.com; a=openpgp;
  fpr=10A6D91DA1B05BD29F6DEBAC0C74F35979C486BE
 X-Endpoint-Received: by B4 Relay for airlied@redhat.com/default with auth_id=1321
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-This just allows for other types of memory to be used,
-it should have no effect on current supported systems.
+This is just a cleanup for using these later.
 
 Signed-off-by: Dave Airlie <airlied@redhat.com>
 ---
- drivers/gpu/drm/nouveau/nvkm/subdev/gsp/rm/r535/disp.c | 18 +++++++++++++-----
- .../drm/nouveau/nvkm/subdev/gsp/rm/r535/nvrm/disp.h    |  2 ++
- 2 files changed, 15 insertions(+), 5 deletions(-)
+ drivers/gpu/drm/nouveau/include/nvkm/core/mctp.h | 60 ++++++++++++++++++++++++
+ drivers/gpu/drm/nouveau/nvkm/subdev/fsp/gh100.c  | 55 +---------------------
+ 2 files changed, 61 insertions(+), 54 deletions(-)
 
-diff --git a/drivers/gpu/drm/nouveau/nvkm/subdev/gsp/rm/r535/disp.c b/drivers/gpu/drm/nouveau/nvkm/subdev/gsp/rm/r535/disp.c
-index f5f22173fc2c..1bffe0fb346b 100644
---- a/drivers/gpu/drm/nouveau/nvkm/subdev/gsp/rm/r535/disp.c
-+++ b/drivers/gpu/drm/nouveau/nvkm/subdev/gsp/rm/r535/disp.c
-@@ -1482,9 +1482,6 @@ r535_disp_oneinit(struct nvkm_disp *disp)
- 	if (ret)
- 		return ret;
+diff --git a/drivers/gpu/drm/nouveau/include/nvkm/core/mctp.h b/drivers/gpu/drm/nouveau/include/nvkm/core/mctp.h
+new file mode 100644
+index 000000000000..90c3262d516a
+--- /dev/null
++++ b/drivers/gpu/drm/nouveau/include/nvkm/core/mctp.h
+@@ -0,0 +1,60 @@
++/* SPDX-License-Identifier: MIT */
++#ifndef NVKM_MCTP_H
++#define NVKM_MCTP_H
++
++#define MCTP_HEADER_VERSION          3:0
++#define MCTP_HEADER_RSVD             7:4
++
++#define MCTP_HEADER_DEID            15:8
++#define MCTP_HEADER_SEID            23:16
++
++#define MCTP_HEADER_TAG             26:24
++#define MCTP_HEADER_TO              27:27
++#define MCTP_HEADER_SEQ             29:28
++#define MCTP_HEADER_EOM             30:30
++#define MCTP_HEADER_SOM             31:31
++
++#define MCTP_MSG_HEADER_TYPE         6:0
++#define MCTP_MSG_HEADER_IC           7:7
++
++#define MCTP_MSG_HEADER_VENDOR_ID   23:8
++#define MCTP_MSG_HEADER_NVDM_TYPE   31:24
++
++#define MCTP_MSG_HEADER_TYPE_VENDOR_PCI 0x7e
++#define MCTP_MSG_HEADER_VENDOR_ID_NV    0x10de
++
++#define NVDM_TYPE_COT                   0x14
++#define NVDM_TYPE_FSP_RESPONSE          0x15
++
++#pragma pack(1)
++typedef struct nvdm_payload_cot
++{
++    NvU16 version;
++    NvU16 size;
++    NvU64 gspFmcSysmemOffset;
++    NvU64 frtsSysmemOffset;
++    NvU32 frtsSysmemSize;
++
++    // Note this is an offset from the end of FB
++    NvU64 frtsVidmemOffset;
++    NvU32 frtsVidmemSize;
++
++    // Authentication related fields
++    NvU32 hash384[12];
++    NvU32 publicKey[96];
++    NvU32 signature[96];
++
++    NvU64 gspBootArgsSysmemOffset;
++} NVDM_PAYLOAD_COT;
++#pragma pack()
++
++#pragma pack(1)
++typedef struct
++{
++    NvU32 taskId;
++    NvU32 commandNvdmType;
++    NvU32 errorCode;
++} NVDM_PAYLOAD_COMMAND_RESPONSE;
++#pragma pack()
++
++#endif
+diff --git a/drivers/gpu/drm/nouveau/nvkm/subdev/fsp/gh100.c b/drivers/gpu/drm/nouveau/nvkm/subdev/fsp/gh100.c
+index 2815be4bf5de..11c50f31375f 100644
+--- a/drivers/gpu/drm/nouveau/nvkm/subdev/fsp/gh100.c
++++ b/drivers/gpu/drm/nouveau/nvkm/subdev/fsp/gh100.c
+@@ -10,60 +10,7 @@
  
--	if (WARN_ON(nvkm_memory_target(disp->inst->memory) != NVKM_MEM_TARGET_VRAM))
--		return -EINVAL;
+ #include <nvrm/nvtypes.h>
+ 
+-#define MCTP_HEADER_VERSION          3:0
+-#define MCTP_HEADER_RSVD             7:4
 -
- 	ctrl = nvkm_gsp_rm_ctrl_get(&gsp->internal.device.subdevice,
- 				    NV2080_CTRL_CMD_INTERNAL_DISPLAY_WRITE_INST_MEM,
- 				    sizeof(*ctrl));
-@@ -1493,8 +1490,19 @@ r535_disp_oneinit(struct nvkm_disp *disp)
+-#define MCTP_HEADER_DEID            15:8
+-#define MCTP_HEADER_SEID            23:16
+-
+-#define MCTP_HEADER_TAG             26:24
+-#define MCTP_HEADER_TO              27:27
+-#define MCTP_HEADER_SEQ             29:28
+-#define MCTP_HEADER_EOM             30:30
+-#define MCTP_HEADER_SOM             31:31
+-
+-#define MCTP_MSG_HEADER_TYPE         6:0
+-#define MCTP_MSG_HEADER_IC           7:7
+-
+-#define MCTP_MSG_HEADER_VENDOR_ID   23:8
+-#define MCTP_MSG_HEADER_NVDM_TYPE   31:24
+-
+-#define MCTP_MSG_HEADER_TYPE_VENDOR_PCI 0x7e
+-#define MCTP_MSG_HEADER_VENDOR_ID_NV    0x10de
+-
+-#define NVDM_TYPE_COT                   0x14
+-#define NVDM_TYPE_FSP_RESPONSE          0x15
+-
+-#pragma pack(1)
+-typedef struct nvdm_payload_cot
+-{
+-    NvU16 version;
+-    NvU16 size;
+-    NvU64 gspFmcSysmemOffset;
+-    NvU64 frtsSysmemOffset;
+-    NvU32 frtsSysmemSize;
+-
+-    // Note this is an offset from the end of FB
+-    NvU64 frtsVidmemOffset;
+-    NvU32 frtsVidmemSize;
+-
+-    // Authentication related fields
+-    NvU32 hash384[12];
+-    NvU32 publicKey[96];
+-    NvU32 signature[96];
+-
+-    NvU64 gspBootArgsSysmemOffset;
+-} NVDM_PAYLOAD_COT;
+-#pragma pack()
+-
+-#pragma pack(1)
+-typedef struct
+-{
+-    NvU32 taskId;
+-    NvU32 commandNvdmType;
+-    NvU32 errorCode;
+-} NVDM_PAYLOAD_COMMAND_RESPONSE;
+-#pragma pack()
++#include <nvkm/core/mctp.h>
  
- 	ctrl->instMemPhysAddr = nvkm_memory_addr(disp->inst->memory);
- 	ctrl->instMemSize = nvkm_memory_size(disp->inst->memory);
--	ctrl->instMemAddrSpace = ADDR_FBMEM;
--	ctrl->instMemCpuCacheAttr = NV_MEMORY_WRITECOMBINED;
-+
-+	enum nvkm_memory_target target = nvkm_memory_target(disp->inst->memory);
-+
-+	if (target == NVKM_MEM_TARGET_HOST) {
-+		ctrl->instMemAddrSpace = ADDR_SYSMEM;
-+		ctrl->instMemCpuCacheAttr = NV_MEMORY_CACHED;
-+	} else if (target == NVKM_MEM_TARGET_NCOH) {
-+		ctrl->instMemAddrSpace = ADDR_SYSMEM;
-+		ctrl->instMemCpuCacheAttr = NV_MEMORY_UNCACHED;
-+	} else {
-+		ctrl->instMemAddrSpace = ADDR_FBMEM;
-+		ctrl->instMemCpuCacheAttr = NV_MEMORY_WRITECOMBINED;
-+	}
- 
- 	ret = nvkm_gsp_rm_ctrl_wr(&gsp->internal.device.subdevice, ctrl);
- 	if (ret)
-diff --git a/drivers/gpu/drm/nouveau/nvkm/subdev/gsp/rm/r535/nvrm/disp.h b/drivers/gpu/drm/nouveau/nvkm/subdev/gsp/rm/r535/nvrm/disp.h
-index 7b7539639540..5fb4a5b628a6 100644
---- a/drivers/gpu/drm/nouveau/nvkm/subdev/gsp/rm/r535/nvrm/disp.h
-+++ b/drivers/gpu/drm/nouveau/nvkm/subdev/gsp/rm/r535/nvrm/disp.h
-@@ -16,6 +16,8 @@ typedef struct NV2080_CTRL_INTERNAL_DISPLAY_WRITE_INST_MEM_PARAMS {
-     NvU32 instMemCpuCacheAttr;
- } NV2080_CTRL_INTERNAL_DISPLAY_WRITE_INST_MEM_PARAMS;
- 
-+#define NV_MEMORY_CACHED             0
-+#define NV_MEMORY_UNCACHED           1
- #define NV_MEMORY_WRITECOMBINED      2
- 
- #define NV04_DISPLAY_COMMON                      (0x00000073)
+ static u32
+ gh100_fsp_poll(struct nvkm_fsp *fsp)
 
 -- 
 2.56.1
