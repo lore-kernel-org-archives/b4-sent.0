@@ -1,83 +1,64 @@
-From: Lorenzo Golluscio <gollusciolorenzo@gmail.com>
-Date: Mon, 07 Dec 2026 17:22:09 +0100
-Subject: [PATCH v2] ASoC: qcom: audioreach: Use the exact PCM media-format
- payload size
+From: Suyuan Wang <shyckless@gmail.com>
+Date: Mon, 07 Dec 2026 16:25:12 +0000
+Subject: [PATCH] phy: xgene: Use devm_clk_get() for the optional clock
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261207-audioreach-shmem-payload-size-v2-1-41cf1f5f6fd8@gmail.com>
-X-B4-Tracking: v=1; b=H4sIADDdFmsC/42OvQ7CMAwGXwVlxohEKFAm3gN1cFKXGJGmituKH
- /XdaWBhZPNZp9P3UkKZSdRx9VKZJhZO3QJmvVI+YHch4GZhZbbGarO1gGPDKRP6ABIiRejxcUv
- YgPCTgBp92B203VfYqqXRZ2r5/umf6y/L6K7khxIthkMhcBk7H8rrJz/2MixXhKIUNbAMKT8+W
- yddkv/OmjRoqNDqdmepcs6cLhH5tvEpqnqe5zdwngmaBwEAAA==
-X-Change-ID: 20261206-audioreach-shmem-payload-size-ed18481679af
-To: Srinivas Kandagatla <srini@kernel.org>, 
- Liam Girdwood <lgirdwood@gmail.com>, Mark Brown <broonie@kernel.org>, 
- Jaroslav Kysela <perex@perex.cz>, Takashi Iwai <tiwai@suse.com>
-Cc: linux-sound@vger.kernel.org, linux-arm-msm@vger.kernel.org, 
- Lorenzo Golluscio <gollusciolorenzo@gmail.com>, 
- Srinivas Kandagatla <srinivas.kandagatla@oss.qualcomm.com>
-X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1796660544; l=2021;
- i=gollusciolorenzo@gmail.com; s=default; h=from:subject:message-id;
- bh=ndGIZGJ3dGrrfPnDdajR59e1Q2MYgQBd6/jG6SVKrlo=;
- b=P84R+gjH13HuNDngVTlHw7z7ONCB/cOE8+qN/YlRTUYdOo3uUf6UAV2F4HmI3GeDXuXqMZl8+
- uhmaz3Kyv64BGFxLsC3yFUj93a005HgtM5Cl/d16ElKaFZSpR+D0Ukt
-X-Developer-Key: i=gollusciolorenzo@gmail.com; a=ed25519;
- pk=vjvEHm9EM/iCs/65F4jmg3XrFaZZvYGvZQRkjy5izFE=
-X-Endpoint-Received: by B4 Relay for gollusciolorenzo@gmail.com/default with auth_id=1767
+Message-Id: <20261207-xgene-phy-v1-1-1ebfb7eedc49@gmail.com>
+X-B4-Tracking: v=1; b=H4sIAOfdFmsC/yXMQQqAIBBA0avErBPMwrCrRAvLqaaFhVYY4d2zW
+ j74/Bs8OkIPTXaDw5M8rTahyDMYZm0nZGSSQXAhC8FrFia0yLb5YlKWlTFKjspoSP3mcKTwvdr
+ utz/6BYf9HUCMD2qODEVtAAAA
+X-Change-ID: 20261207-xgene-phy-6634dd96f9da
+To: vkoul@kernel.org
+Cc: linux-kernel@vger.kernel.org, neil.armstrong@linaro.org, 
+ linux-phy@lists.infradead.org, mani@kernel.org
+X-Mailer: b4 0.15.2
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1796660712; l=1324;
+ i=shyckless@gmail.com; s=default; h=from:subject:message-id;
+ bh=Iv3cR97pRm57t6KE7kNjT1DX3tvKHH5LWpdv9Gygul4=;
+ b=Lwp3m36ijQ8UD4AAcw8q9NFj5H4N+mQZSmaKDRabzolMR7UwgC8eYGofQnQubjYxdB65ZFvnl
+ MXveChFtY6lCbfdluN/bdTzNI0uGBx/SufmHKMi1PR0+aV0VYqLj8oi
+X-Developer-Key: i=shyckless@gmail.com; a=ed25519;
+ pk=pMtccVGiWES3bV+7YBFuBclkvq2n2HBHQ5azaBrK2lY=
+X-Endpoint-Received: by B4 Relay for shyckless@gmail.com/default with auth_id=1498
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-The shared-memory PCM media-format header derives its payload size
-from the aligned outer parameter. This includes the parameter header
-and alignment padding in the reported PCM payload length.
+From: Suyuan Wang <stevewong@hust.edu.cn>
 
-Use struct_size() to count the PCM structure and channel map.
+xgene_phy_probe() gets the optional clock with clk_get(), but the clock
+is never released. It leaks when devm_phy_create() or
+devm_of_phy_provider_register() fails, and when the driver is unbound,
+since there is no remove callback.
 
-Reviewed-by: Srinivas Kandagatla <srinivas.kandagatla@oss.qualcomm.com>
-Signed-off-by: Lorenzo Golluscio <gollusciolorenzo@gmail.com>
+Use devm_clk_get() so the clock is put on all these paths. A missing
+clock still returns an error pointer that the driver ignores, as
+before.
+
+Found with a static analysis tool and checked by hand.
+
+Fixes: 88e670fe9d24 ("PHY: add APM X-Gene SoC 15Gbps Multi-purpose PHY driver")
+Co-developed-by: Kaixuan Li <kaixuan.li@ntu.edu.sg>
+Signed-off-by: Kaixuan Li <kaixuan.li@ntu.edu.sg>
+Signed-off-by: Suyuan Wang <stevewong@hust.edu.cn>
 ---
-Verified on Qualcomm SM8750 (OnePlus Pad 3) against C.28 ADSP AudioReach
-PCM playback.
-
-Tooling note: patch formatting, upstream linux-next verification, and
-changelog drafting were assisted by Antigravity (Gemini 4 Neon).
+Compile tested on arm64 (W=1). I don't have the hardware.
 ---
-Changes in v2:
-- Drop the Fixes tag and add the Reviewed-by tag.
-- Clarify how the PCM media-format payload length is calculated.
-- Link to v1: https://patch.msgid.link/20261206-audioreach-shmem-payload-size-v1-1-9a61f46e9bb2@gmail.com
----
- sound/soc/qcom/qdsp6/audioreach.c | 8 ++++----
- 1 file changed, 4 insertions(+), 4 deletions(-)
+ drivers/phy/phy-xgene.c | 2 +-
+ 1 file changed, 1 insertion(+), 1 deletion(-)
 
-diff --git a/sound/soc/qcom/qdsp6/audioreach.c b/sound/soc/qcom/qdsp6/audioreach.c
-index 5b5289bf6..d439e2ba3 100644
---- a/sound/soc/qcom/qdsp6/audioreach.c
-+++ b/sound/soc/qcom/qdsp6/audioreach.c
-@@ -1278,12 +1278,12 @@ static int audioreach_shmem_set_media_format(struct q6apm_graph *graph,
+diff --git a/drivers/phy/phy-xgene.c b/drivers/phy/phy-xgene.c
+index 615e9fca97a2..89e384514c70 100644
+--- a/drivers/phy/phy-xgene.c
++++ b/drivers/phy/phy-xgene.c
+@@ -1667,7 +1667,7 @@ static int xgene_phy_probe(struct platform_device *pdev)
+ 		return PTR_ERR(ctx->sds_base);
  
- 	header = p;
- 	if (mcfg->fmt == SND_AUDIOCODEC_PCM) {
--		header->data_format = DATA_FORMAT_FIXED_POINT;
--		header->fmt_id =  MEDIA_FMT_ID_PCM;
--		header->payload_size = payload_size - sizeof(*header);
--
- 		p = p + sizeof(*header);
- 		cfg = p;
-+
-+		header->data_format = DATA_FORMAT_FIXED_POINT;
-+		header->fmt_id = MEDIA_FMT_ID_PCM;
-+		header->payload_size = struct_size(cfg, channel_mapping, num_channels);
- 		cfg->sample_rate = mcfg->sample_rate;
- 		cfg->bit_width = mcfg->bit_width;
- 		cfg->alignment = PCM_LSB_ALIGNED;
+ 	/* Retrieve optional clock */
+-	ctx->clk = clk_get(&pdev->dev, NULL);
++	ctx->clk = devm_clk_get(&pdev->dev, NULL);
+ 
+ 	/* Load override parameters */
+ 	xgene_phy_get_param(pdev, "apm,tx-eye-tuning",
 
----
-base-commit: 29beb21c21ada7207692b2d69fc58dcd15dab6e9
-change-id: 20261206-audioreach-shmem-payload-size-ed18481679af
 
-Best regards,
---  
-Lorenzo Golluscio <gollusciolorenzo@gmail.com>
 
