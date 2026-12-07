@@ -1,17 +1,13 @@
 From: Robert Ijtsma <robertijtsma@gmail.com>
-Subject: [PATCH v5 0/3] media: i2c: ov7251: software reset settle,
- autosuspend, and non-continuous clock
-Date: Mon, 07 Dec 2026 08:46:49 +0100
-Message-Id: <20261207-ov7251-strobe-ncont-v5-0-74e17dbc55d9@gmail.com>
+Date: Mon, 07 Dec 2026 08:46:50 +0100
+Subject: [PATCH v5 1/3] media: i2c: ov7251: wait for software reset before
+ global init
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-X-B4-Tracking: v=1; b=H4sIAAAAAAAC/33OTU7DMBAF4KtUXmNkj3/pinsgFvFk0hrRGNnBA
- lW5O3ZZEFURyye9+d5cWaEcqbDj4coy1VhimlswDweG52E+EY9jywwEWCnB8VQdGMnLklMgPmO
- aFy69By2DMSoQa5cfmab4dVNfXn9z+QxvhEuneuMcy5Ly9222yt77f6FKLjjSNHi0KECE59Nli
- O+PmC6sL1TYGn7fgGY8afAhBKu0o3tDbQwl9g3V/0An7DgKctLeG/rPAGH3Dd2MSRsLqHAywWy
- NdV1/AGFLgzSUAQAA
-X-Change-ID: 20261127-ov7251-strobe-ncont-188241b553be
+Message-Id: <20261207-ov7251-strobe-ncont-v5-1-74e17dbc55d9@gmail.com>
+References: <20261207-ov7251-strobe-ncont-v5-0-74e17dbc55d9@gmail.com>
+In-Reply-To: <20261207-ov7251-strobe-ncont-v5-0-74e17dbc55d9@gmail.com>
 To: Sakari Ailus <sakari.ailus@linux.intel.com>, 
  Mauro Carvalho Chehab <mchehab@kernel.org>, 
  Jacopo Mondi <jacopo@jmondi.org>, Todor Tomov <todor.too@gmail.com>, 
@@ -22,85 +18,94 @@ Cc: Antoine Pichot <antoine.pichot@gmail.com>,
  linux-media@vger.kernel.org, linux-kernel@vger.kernel.org, 
  Robert Ijtsma <robertijtsma@gmail.com>
 X-Mailer: b4 0.15.2
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1796629610; l=3267;
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1796629610; l=2636;
  i=robertijtsma@gmail.com; s=20261122; h=from:subject:message-id;
- bh=HBy59svexxcr8EZM1O/KjG66LOypuNV68rxxCiH2nUQ=;
- b=QYVstTT4EuhugKZ8vEW5En9CKlGuleBg1usbsfdgfek/ZvhLfCcGkBV6w2Ko4smEZVGO458RU
- i5mv8ZvzKK2CigK4c+CmC8JYkYHpERRHgzXqHZFMIrTnLUAANDGdEUQ
+ bh=gja4gmUK/P6m/C+30QwKsLqtTC0I74LPaF3f8WsYKVM=;
+ b=moCdq8ktntAceCV4TpZ7v7hV84R0dYCgZ/IWn9bkzpZRmyiV6j2+j5Wa2IcnMEBzx1IFlQ678
+ gy1BFbrMCY3AKK/E1XNnEqqP5wSqatR8X3LzXA79FGe+r5YLM95Mbux
 X-Developer-Key: i=robertijtsma@gmail.com; a=ed25519;
  pk=qiDyKVqFicxFIR5sB5m+p9SWPKL2/+mMoiQnUx0C9P0=
 X-Endpoint-Received: by B4 Relay for robertijtsma@gmail.com/20261122 with auth_id=1604
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-This series adds three small fixes and Qualcomm SC8180X enablement
-changes for the OmniVision OV7251 sensor driver, rebased on top of
-Antoine Pichot's v3 OV7251 series [1]:
+ov7251_set_power_on() writes software reset (0x0103 = 0x01) as the first
+entry of ov7251_global_init_setting[] and immediately follows it with
+the remaining common initialization registers.
 
-1. Issue software reset (0x0103 = 0x01) explicitly in
-   ov7251_set_power_on() and sleep via fsleep(5 * USEC_PER_MSEC) before
-   writing ov7251_global_init_setting[] so the sensor settles before the
-   common register block is programmed.
-2. Use pm_runtime_put_autosuspend() in ov7251_s_ctrl() and
-   ov7251_s_stream() so the 1000 ms autosuspend window configured in
-   probe is actually honored across stream restarts (preserving the
-   common register state introduced in [1]).
-3. Support V4L2_MBUS_CSI2_NONCONTINUOUS_CLOCK by setting
-   CLOCK_LANE_GATE (BIT(5)) in OV7251_MIPI_CTRL00 (0x4800) during
-   power-on when requested by the CSI-2 endpoint.
+Issue OV7251_SC_SOFTWARE_RESET explicitly and wait via
+fsleep(5 * USEC_PER_MSEC) for the sensor to finish resetting before
+writing ov7251_global_init_setting[] so subsequent I2C writes are not
+NACKed or lost during reset.
 
-[1] https://lore.kernel.org/linux-media/20261113024059.1087031-1-antoine.pichot@gmail.com/
-
+Fixes: d30bb512da3d ("media: Add a driver for the ov7251 camera sensor")
+Reviewed-by: Andy Shevchenko <andriy.shevchenko@linux.intel.com>
 Signed-off-by: Robert Ijtsma <robertijtsma@gmail.com>
 ---
-Changes in v5:
-- Drop patch 3/4 ("media: dt-bindings: ovti,ov7251: allow
-  clock-noncontinuous"); the endpoint schema in ovti,ov7251.yaml already
-  references video-interfaces.yaml with unevaluatedProperties: false
-  (Krzysztof Kozlowski).
-- Link to v4: https://patch.msgid.link/20261206-ov7251-strobe-ncont-v4-0-f4562c3cf5b5@gmail.com
+ drivers/media/i2c/ov7251.c | 22 +++++++++++++++++-----
+ 1 file changed, 17 insertions(+), 5 deletions(-)
 
-Changes in v4:
-- Use fsleep(5 * USEC_PER_MSEC) with <linux/time.h> instead of
-  usleep_range(5000, 10000) in patch 1/4 (Andy Shevchenko).
-- Collect Andy Shevchenko's Reviewed-by tag on code patches 1/4, 2/4,
-  and 4/4.
-- Link to v3: https://patch.msgid.link/20261130-ov7251-strobe-ncont-v3-0-cc706dd0e716@gmail.com
+diff --git a/drivers/media/i2c/ov7251.c b/drivers/media/i2c/ov7251.c
+index 9e9bbee998ad..b3de3f727df3 100644
+--- a/drivers/media/i2c/ov7251.c
++++ b/drivers/media/i2c/ov7251.c
+@@ -17,6 +17,7 @@
+ #include <linux/pm_runtime.h>
+ #include <linux/regulator/consumer.h>
+ #include <linux/slab.h>
++#include <linux/time.h>
+ #include <linux/types.h>
+ #include <linux/unaligned.h>
+ #include <linux/units.h>
+@@ -30,6 +31,8 @@
+ #define OV7251_SC_MODE_SELECT		0x0100
+ #define OV7251_SC_MODE_SELECT_SW_STANDBY	0x0
+ #define OV7251_SC_MODE_SELECT_STREAMING		0x1
++#define OV7251_SC_SOFTWARE_RESET	0x0103
++#define OV7251_SC_SOFTWARE_RESET_ASSERT	0x01
+ 
+ #define OV7251_CHIP_ID_HIGH		0x300a
+ #define OV7251_CHIP_ID_HIGH_BYTE	0x77
+@@ -248,7 +251,6 @@ static const struct ov7251_pll_cfgs *ov7251_pll_cfgs[] = {
+ };
+ 
+ static const struct reg_value ov7251_global_init_setting[] = {
+-	{ 0x0103, 0x01 },
+ 	{ 0x303b, 0x02 },
+ 	{ 0x3005, 0x00 },
+ 	{ 0x3012, 0xc0 },
+@@ -698,17 +700,27 @@ static int ov7251_set_power_on(struct device *dev)
+ 			       DIV_ROUND_UP(ov7251->xclk_freq, 1000));
+ 	usleep_range(wait_us, wait_us + 1000);
+ 
++	ret = ov7251_write_reg(ov7251, OV7251_SC_SOFTWARE_RESET,
++			       OV7251_SC_SOFTWARE_RESET_ASSERT);
++	if (ret < 0)
++		goto err_power_off;
++
++	fsleep(5 * USEC_PER_MSEC);
++
+ 	ret = ov7251_set_register_array(ov7251,
+ 					ov7251_global_init_setting,
+ 					ARRAY_SIZE(ov7251_global_init_setting));
+ 	if (ret < 0) {
+ 		dev_err(ov7251->dev, "error during global init\n");
+-		gpiod_set_value_cansleep(ov7251->enable_gpio, 0);
+-		clk_disable_unprepare(ov7251->xclk);
+-		ov7251_regulators_disable(ov7251);
+-		return ret;
++		goto err_power_off;
+ 	}
+ 
++	return 0;
++
++err_power_off:
++	gpiod_set_value_cansleep(ov7251->enable_gpio, 0);
++	clk_disable_unprepare(ov7251->xclk);
++	ov7251_regulators_disable(ov7251);
+ 	return ret;
+ }
+ 
 
-Changes in v3:
-- Add patch 3/4 documenting clock-noncontinuous on the ovti,ov7251
-  CSI-2 endpoint binding (Sakari Ailus).
-- Collect Antoine Pichot's Tested-by tag on patch 2/4.
-- Link to v2: https://patch.msgid.link/20261128-ov7251-strobe-ncont-v2-0-9428bbb6347e@gmail.com
-
-Based-on: 20261113024059.1087031-1-antoine.pichot@gmail.com
-
-Changes in v2:
-- Rebase onto Antoine Pichot's v3 OV7251 series and drop patch 4/4
-  (V4L2_CID_FLASH_STROBE_OE) in favor of Antoine's strobe control patch
-  (Antoine Pichot).
-- Move the software reset (0x0103 = 0x01) out of
-  ov7251_global_init_setting[] and wait 5-10 ms before writing the
-  global init table rather than after it (Antoine Pichot).
-- Drop redundant pm_runtime_mark_last_busy() calls before
-  pm_runtime_put_autosuspend() and point Fixes tag at commit
-  207f4162f1c9 (Antoine Pichot).
-- Program OV7251_MIPI_CTRL00 non-continuous clock gating once per
-  power-on alongside the global init registers.
-- Link to v1: https://patch.msgid.link/20261127-ov7251-strobe-ncont-v1-0-cefa8c6c020b@gmail.com
-
----
-Robert Ijtsma (3):
-      media: i2c: ov7251: wait for software reset before global init
-      media: i2c: ov7251: use pm_runtime_put_autosuspend()
-      media: i2c: ov7251: support non-continuous MIPI clock mode
-
- drivers/media/i2c/ov7251.c | 46 ++++++++++++++++++++++++++++++++++++++--------
- 1 file changed, 38 insertions(+), 8 deletions(-)
----
-base-commit: 299860c8390892ac175e8d3e13aa5b086c735dd1
-change-id: 20261127-ov7251-strobe-ncont-188241b553be
-
-Best regards,
---  
-Robert Ijtsma <robertijtsma@gmail.com>
+-- 
+2.56.1
 
