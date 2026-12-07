@@ -8,58 +8,206 @@ Cc: Gurchetan Singh <gurchetansingh@chromium.org>,
  Simona Vetter <simona@ffwll.ch>, dri-devel@lists.freedesktop.org, 
  virtualization@lists.linux.dev, linux-kernel@vger.kernel.org, 
  stable@vger.kernel.org
-Subject: [PATCH 0/2] drm/virtio: fix teardown workqueue UAF and unplug BO
- leak
-Date: Mon, 07 Dec 2026 14:53:18 +0800
-Message-ID: <20261207065318.514-1-luob87709@gmail.com>
+Subject: [PATCH 1/2] drm/virtio: fix teardown ordering of workqueues and
+ device reset
+Date: Mon, 07 Dec 2026 14:53:19 +0800
+Message-ID: <20261207065318.514-2-luob87709@gmail.com>
+In-Reply-To: <20261207065318.514-1-luob87709@gmail.com>
+References: <20261207065318.514-1-luob87709@gmail.com>
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 8bit
 MIME-Version: 1.0
 X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1796626398; l=1883;
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1796626398; l=7315;
  i=luob87709@gmail.com; h=from:subject:message-id;
- bh=UWjtrn4UZaX+ZYCTk96Dvz7L/YPsFOREaxlZGSDJHWE=;
- b=TMvZDnTwPeyMs7Mz9g1CgEyzWdH4Kdno757rWmZEcroGV7KXSNh7VWan1kZxzCwt8l4wRKh7r
- A4KSQ1YXHjcAHG1sD/XVZf4k6c61rWDxcRq4Ds2pG++/SXJL43M+fOS
+ bh=32zu5KTQ8rXI/eY+5TAS17pVis/shDj6gIB0uET9nyo=;
+ b=Uthxqm0NihoisPHrHkSu3xymdJY0IKDW0VB6i5bO+MXNxT64nK36s7FvKZzGGfnEmLp+6Slzx
+ G+jHs9aT628CrkG6008xtEefQT2h80BHh/P3XXbr5cQu6rLoyuO09XV
 X-Developer-Key: i=luob87709@gmail.com; a=ed25519;
  pk=qac/JyfPpjPD91IsbcZY5AvHG2LdM5meIPeVzh4kuN0=
 X-Endpoint-Received: by B4 Relay for luob87709@gmail.com/default with auth_id=1739
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-This two-patch series fixes two device teardown and unplug bugs in the
-virtio-gpu driver discovered by static audit and reproduced in QEMU KVM
-with KASAN, Lockdep, and DEBUG_OBJECTS enabled:
+From: Bin Luo <luob87709@gmail.com>
 
-1. Patch 1 fixes the teardown ordering in virtio_gpu_deinit(),
-   virtio_gpu_init() error cleanup, and virtgpu_freeze():
-   - Reset the virtio device before stopping config_changed_work,
-     ctrlq.dequeue_work, and cursorq.dequeue_work so live interrupts
-     cannot re-queue dequeue workers after flush_work() and race with
-     del_vqs() (KASAN slab-use-after-free in virtqueue_disable_cb()).
-   - Flush obj_free_work after ctrlq.dequeue_work has been stopped (not
-     before), because virtio_gpu_dequeue_ctrl_func() schedules
-     obj_free_work via virtio_gpu_array_put_free_delayed().
-   - Manage vgdev->obj_restore_lock with drmm_mutex_init() instead of
-     destroying it in virtio_gpu_deinit(), and guard virtio_gpu_notify()
-     with drm_dev_enter()/drm_dev_exit(), so late GEM object release
-     after device removal cannot lock a destroyed mutex or kick freed
-     virtqueues.
+In virtio_gpu_deinit(), obj_free_work, ctrlq.dequeue_work,
+cursorq.dequeue_work, and config_changed_work are flushed before
+virtio_reset_device() disables device interrupts.  While the device is
+still active, completion or config-change interrupts can re-queue these
+work items after flush_work() returns, allowing
+virtio_gpu_dequeue_ctrl_func() to access vgdev->ctrlq.vq after
+del_vqs() has freed it:
 
-2. Patch 2 fixes a GEM object array reference leak on control-queue
-   submission failure paths in virtio_gpu_queue_ctrl_sgs() and
-   virtio_gpu_queue_fenced_ctrl_buffer() when the device is unplugged
-   or vmalloc_to_sgt() fails, eliminating the resulting
-   "Memory manager not clean during takedown" warning in
-   drm_mm_takedown().
+  BUG: KASAN: slab-use-after-free in virtqueue_disable_cb+0x218/0x260
+  Read of size 4 at addr ffff888006f4c648 by task kworker/3:1/54
+  Workqueue: events virtio_gpu_dequeue_ctrl_func
+  Call Trace:
+   virtqueue_disable_cb+0x218/0x260
+   virtio_gpu_dequeue_ctrl_func+0xc6/0xa80
+   process_one_work+0x8cf/0x19c0
 
-Bin Luo <luob87709@gmail.com> (2):
-  drm/virtio: fix teardown ordering of workqueues and device reset
-  drm/virtio: release vbuf->objs on control queue submission failure
+  Freed by task 66:
+   kfree+0x308/0x530
+   vp_del_vq.isra.0+0x4d/0x170
+   vp_del_vqs+0x1a8/0x980
+   virtio_gpu_deinit+0x108/0x150
+   virtio_gpu_remove+0x145/0x190
 
+In addition, virtio_gpu_deinit() flushes obj_free_work before
+ctrlq.dequeue_work, even though virtio_gpu_dequeue_ctrl_func()
+schedules obj_free_work via virtio_gpu_array_put_free_delayed().  As a
+result, obj_free_work can still run after virtio_gpu_deinit() calls
+mutex_destroy(&vgdev->obj_restore_lock) or after drm_dev_put() frees
+vgdev:
+
+  DEBUG_LOCKS_WARN_ON(lock->magic != lock)
+  WARNING: kernel/locking/mutex.c:625 at __mutex_lock+0xce4/0x24d0
+  Workqueue: events virtio_gpu_array_put_free_work
+  Call Trace:
+   virtio_gpu_free_object+0xbd/0x1d0
+   virtio_gpu_array_put_free.part.0+0xd6/0x130
+   virtio_gpu_array_put_free_work+0x106/0x1e0
+
+Similarly, calling mutex_destroy(&vgdev->obj_restore_lock) in
+virtio_gpu_deinit() destroys the mutex while open DRM file descriptors
+can still hold GEM objects; closing the file descriptor later invokes
+virtio_gpu_free_object(), which locks vgdev->obj_restore_lock and calls
+virtio_gpu_notify().
+
+Fix these teardown hazards by:
+- Calling virtio_reset_device() before permanently stopping
+  config_changed_work, ctrlq.dequeue_work, and cursorq.dequeue_work via
+  disable_work_sync(), and flushing obj_free_work only after
+  ctrlq.dequeue_work is stopped and before virtio_gpu_reclaim_vbufs()
+  and del_vqs().  Apply the same cleanup sequence in virtio_gpu_init()'s
+  err_reset_device error path.
+- Ordering the flushes in virtgpu_freeze() so obj_free_work is flushed
+  after ctrlq.dequeue_work, and cancelling/flushing the work items after
+  virtio_reset_device() before del_vqs().
+- Managing vgdev->obj_restore_lock with drmm_mutex_init() so it lives
+  until final DRM device release, and guarding virtio_gpu_notify() with
+  drm_dev_enter()/drm_dev_exit() while clearing pending_commands before
+  del_vqs().
+
+Found during a static audit of workqueue teardown paths and reproduced
+on v7.4-rc4 in QEMU KVM with virtio-gpu-pci under concurrent
+TRANSFER_TO_HOST_2D traffic and PCI driver unbind/bind with KASAN,
+Lockdep, and DEBUG_OBJECTS enabled, and verified clean across headless,
+KMS/fbdev, and late-fd-close-after-unbind regression runs.
+
+Fixes: edde9fc58e26 ("drm/virtio: Add missing virtqueue reset")
+Fixes: f0c6cef7e717 ("drm/virtio: add worker for object release")
+Cc: stable@vger.kernel.org
+Signed-off-by: Bin Luo <luob87709@gmail.com>
+---
  drivers/gpu/drm/virtio/virtgpu_drv.c |    6 +++++-
  drivers/gpu/drm/virtio/virtgpu_kms.c |   20 ++++++++++++++------
- drivers/gpu/drm/virtio/virtgpu_vq.c  |   28 ++++++++++++++++++++++------
- 3 files changed, 41 insertions(+), 13 deletions(-)
+ drivers/gpu/drm/virtio/virtgpu_vq.c  |    6 ++++++
+ 3 files changed, 25 insertions(+), 7 deletions(-)
+
+diff --git a/drivers/gpu/drm/virtio/virtgpu_drv.c b/drivers/gpu/drm/virtio/virtgpu_drv.c
+index 52c174f..2fc1e44 100644
+--- a/drivers/gpu/drm/virtio/virtgpu_drv.c
++++ b/drivers/gpu/drm/virtio/virtgpu_drv.c
+@@ -208,10 +208,10 @@ static int virtgpu_freeze(struct virtio_device *vdev)
+ 	if (vgdev->hibernated)
+ 		virtio_gpu_object_unref_all(vgdev);
+ 
+-	flush_work(&vgdev->obj_free_work);
+ 	flush_work(&vgdev->ctrlq.dequeue_work);
+ 	flush_work(&vgdev->cursorq.dequeue_work);
+ 	flush_work(&vgdev->config_changed_work);
++	flush_work(&vgdev->obj_free_work);
+ 
+ 	error = virtio_gpu_wait_queue(&vgdev->ctrlq, vgdev->ctrlq.vq->num_max);
+ 	if (error) {
+@@ -226,6 +226,10 @@ static int virtgpu_freeze(struct virtio_device *vdev)
+ 	}
+ 
+ 	virtio_reset_device(vdev);
++	cancel_work_sync(&vgdev->config_changed_work);
++	cancel_work_sync(&vgdev->ctrlq.dequeue_work);
++	cancel_work_sync(&vgdev->cursorq.dequeue_work);
++	flush_work(&vgdev->obj_free_work);
+ 	vdev->config->del_vqs(vdev);
+ 
+ 	return 0;
+diff --git a/drivers/gpu/drm/virtio/virtgpu_kms.c b/drivers/gpu/drm/virtio/virtgpu_kms.c
+index 1d4d3bf..9ea4ac5 100644
+--- a/drivers/gpu/drm/virtio/virtgpu_kms.c
++++ b/drivers/gpu/drm/virtio/virtgpu_kms.c
+@@ -201,7 +201,9 @@ int virtio_gpu_init(struct virtio_device *vdev, struct drm_device *dev)
+ 	INIT_LIST_HEAD(&vgdev->obj_free_list);
+ 	spin_lock_init(&vgdev->obj_free_lock);
+ 	INIT_LIST_HEAD(&vgdev->obj_restore_list);
+-	mutex_init(&vgdev->obj_restore_lock);
++	ret = drmm_mutex_init(dev, &vgdev->obj_restore_lock);
++	if (ret)
++		goto err_vqs;
+ 
+ #ifdef __LITTLE_ENDIAN
+ 	if (virtio_has_feature(vgdev->vdev, VIRTIO_GPU_F_VIRGL))
+@@ -322,6 +324,12 @@ int virtio_gpu_init(struct virtio_device *vdev, struct drm_device *dev)
+ 
+ err_reset_device:
+ 	virtio_reset_device(vgdev->vdev);
++	disable_work_sync(&vgdev->config_changed_work);
++	disable_work_sync(&vgdev->ctrlq.dequeue_work);
++	disable_work_sync(&vgdev->cursorq.dequeue_work);
++	flush_work(&vgdev->obj_free_work);
++	virtio_gpu_reclaim_vbufs(vgdev);
++	atomic_set(&vgdev->pending_commands, 0);
+ 	virtio_gpu_modeset_fini(vgdev);
+ err_scanouts:
+ 	virtio_gpu_free_vbufs(vgdev);
+@@ -347,14 +355,14 @@ void virtio_gpu_deinit(struct drm_device *dev)
+ 	struct virtio_gpu_device *vgdev = dev->dev_private;
+ 
+ 	unregister_pm_notifier(&vgdev->pm_nb);
+-	flush_work(&vgdev->obj_free_work);
+-	flush_work(&vgdev->ctrlq.dequeue_work);
+-	flush_work(&vgdev->cursorq.dequeue_work);
+-	flush_work(&vgdev->config_changed_work);
+ 	virtio_reset_device(vgdev->vdev);
++	disable_work_sync(&vgdev->config_changed_work);
++	disable_work_sync(&vgdev->ctrlq.dequeue_work);
++	disable_work_sync(&vgdev->cursorq.dequeue_work);
++	flush_work(&vgdev->obj_free_work);
+ 	virtio_gpu_reclaim_vbufs(vgdev);
++	atomic_set(&vgdev->pending_commands, 0);
+ 	vgdev->vdev->config->del_vqs(vgdev->vdev);
+-	mutex_destroy(&vgdev->obj_restore_lock);
+ }
+ 
+ void virtio_gpu_release(struct drm_device *dev)
+diff --git a/drivers/gpu/drm/virtio/virtgpu_vq.c b/drivers/gpu/drm/virtio/virtgpu_vq.c
+index d99fb9e..0a4b0d8 100644
+--- a/drivers/gpu/drm/virtio/virtgpu_vq.c
++++ b/drivers/gpu/drm/virtio/virtgpu_vq.c
+@@ -593,10 +593,14 @@ void virtio_gpu_panic_notify(struct virtio_gpu_device *vgdev)
+ void virtio_gpu_notify(struct virtio_gpu_device *vgdev)
+ {
+ 	bool notify;
++	int idx;
+ 
+ 	if (!atomic_read(&vgdev->pending_commands))
+ 		return;
+ 
++	if (!drm_dev_enter(vgdev->ddev, &idx))
++		return;
++
+ 	spin_lock(&vgdev->ctrlq.qlock);
+ 	atomic_set(&vgdev->pending_commands, 0);
+ 	notify = virtqueue_kick_prepare(vgdev->ctrlq.vq);
+@@ -604,6 +608,8 @@ void virtio_gpu_notify(struct virtio_gpu_device *vgdev)
+ 
+ 	if (notify)
+ 		virtqueue_notify(vgdev->ctrlq.vq);
++
++	drm_dev_exit(idx);
+ }
+ 
+ static int virtio_gpu_queue_ctrl_buffer(struct virtio_gpu_device *vgdev,
 -- 
 2.43.0
 
