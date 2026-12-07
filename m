@@ -1,97 +1,98 @@
-From: Leontii Maksimov <leontii.maksimov@tuta.com>
-Date: Mon, 07 Dec 2026 03:21:34 +0100
-Subject: [PATCH] media: em28xx: fix list corruption on disconnect of
- dual-TS devices
+From: Joonho Lee <mynameisjune111@gmail.com>
+Subject: [PATCH v34 00/16] ALSA: virtio: preserve PCM progress
+Date: Mon, 07 Dec 2026 11:34:00 +0900
+Message-Id: <20261207-fix-virtio-snd-recovery-final-v34-0-819b5b30b259@gmail.com>
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261207-em28xx-fix-v1-1-aa6c332ed31d@tuta.com>
-X-B4-Tracking: v=1; b=H4sIAAAAAAAC/yXMywqAIBCF4VeJWSfo0EV6lWiRNtUEXdAKIXr3r
- JbfgfNf4MkxeaiSCxyd7HldIlSagB3bZSDBXTSgxEKhLAXNqEMQPQeBskWjbWbyzkI8bI7i/MX
- q5rc/zER2fwtw3w9jA7eabgAAAA==
-X-Change-ID: 20261207-em28xx-fix-20a2b8c4b5dc
-To: Mauro Carvalho Chehab <mchehab@kernel.org>
-Cc: linux-media@vger.kernel.org, stable@vger.kernel.org, 
- Leontii Maksimov <leontii.maksimov@tuta.com>
-X-Mailer: b4 0.15.2
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1796610095; l=2951;
- i=leontii.maksimov@tuta.com; s=20261207; h=from:subject:message-id;
- bh=/lqv4I9e5iUaLu/fDMkUNy44Rbj8G51klIO+w4+qpPM=;
- b=Pcrhj4DwIV0VUFwZnu4ogF0x+2X6nNojTMCP8YlnT09De5yWgCPcXRu7BusFFPTWhnysMjdab
- BkdByvqiep+BEZFyI1Wrv7w34QhAFV6hpv8/qXcXDYWIUVUKEpFHp1N
-X-Developer-Key: i=leontii.maksimov@tuta.com; a=ed25519;
- pk=B9JhJDRI0oSH4r3Epo13ucPf/+sUBcW6F+RAR5X+njs=
-X-Endpoint-Received: by B4 Relay for leontii.maksimov@tuta.com/20261207 with auth_id=1773
+X-B4-Tracking: v=1; b=H4sIAAAAAAAA/5WOMQ7CMAxFr4IyY9TUKVAm7oEY0tRQI0iQUyIQ6
+ t1JYGGE8T99P/+niiRMUW1mTyWUOHLwOaCZz5QbrD8ScJ+Bqqt6qbVGOPAdEsvIAaLvQciFRPL
+ I3NszmEpbs+6aBldrlR1XoXzwfrDbf3K8dSdyY5GWRmcjQSfWu6GgGG7ZeggCnu5jKQwcxyCP9
+ 8SEdTH9uibXoQJDbdOuWkJdu+3xYvm8cOGiypyE+J8Ps0+jbdHYviFH375pml4MedTXUAEAAA=
+ =
+X-Change-ID: 20261113-fix-virtio-snd-recovery-final-401a48b55378
+To: linux-sound@vger.kernel.org, 
+ Anton Yakovlev <anton.yakovlev@opensynergy.com>, 
+ Matias Ezequiel Vara Larsen <mvaralar@redhat.com>
+Cc: tiwai@suse.com, perex@perex.cz, mst@redhat.com, 
+ virtualization@lists.linux.dev, linux-kernel@vger.kernel.org, 
+ corbet@lwn.net, skhan@linuxfoundation.org, rdunlap@infradead.org, 
+ linux-doc@vger.kernel.org, Takashi Iwai <tiwai@suse.de>, 
+ Joonho Lee <mynameisjune111@gmail.com>
+X-Mailer: b4 0.16.0
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1796610869; l=3405;
+ i=mynameisjune111@gmail.com; s=default; h=from:subject:message-id;
+ bh=H4+Fwi1cunQZqk1O6uHF/oviDcU71hGHdfGUzbB+dGg=;
+ b=9DFe5ZxyIHV2s1AIRpnwonPr/lPmn5Hy+t1f+0NSLtBqfF/ZZfdwITZ9q9W95IdVkjTUf4Po+
+ Ud41Y3DvVmTA1kmVcZgbsDtKNDTH4wV4788jnMJusaYQwYF1LTM5Wob
+X-Developer-Key: i=mynameisjune111@gmail.com; a=ed25519;
+ pk=wqkZdvfcC8g8fDi6f0Y58LlaXIo+ubf6Y/9Lr9yhshc=
+X-Endpoint-Received: by B4 Relay for mynameisjune111@gmail.com/default with auth_id=1508
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-em28xx_close_extension() unconditionally removes dev->dev_next->devlist
-from em28xx_devlist, but the secondary device of a dual-TS board is not
-on that list. em28xx_init_extension() links only the primary device,
-and since commit 95f76f51937f ("media: em28xx: defer audio-only
-extension registration") no other path links the secondary either.
+This series keeps capture and playback accounting consistent across
+short transfers, PCM control failures and recovery.
 
-The secondary is created by em28xx_duplicate_dev() with kmemdup() of
-the primary, at a time when the primary is not linked yet, so its
-devlist node is all zeroes. Disconnecting any dual-TS device therefore
-calls list_del() on a node whose next and prev pointers are NULL.
+v34 drops the prepare_complete callback and the linked-buffer locking
+patch. The latter is covered by bedefcbb8a08 on sound.git for-next.
+Virtio-snd handles prepare failures in the driver.
 
-With CONFIG_DEBUG_LIST=y this is caught and the kernel hits a BUG:
+I tested linked duplex with JACK2 on ARM64 QEMU. Start and stop worked.
+With a playback re-prepare error injected before START, capture started
+briefly and ALSA stopped it when playback rejected START. JACK received
+-EPIPE. Relaunching JACK on the same VM restored capture and playback.
 
-  em28xx 1-1:0.13: Identified as Hauppauge WinTV-dualHD DVB (card=99)
-  ...
-  em28xx 1-1:0.13: Disconnecting em28xx #1
-  em28xx 1-1:0.13: Disconnecting em28xx
-  list_del corruption, ff1100003fbf8250->next is NULL
-  kernel BUG at lib/list_debug.c:52!
-  RIP: 0010:__list_del_entry_valid_or_report+0xf2/0x200
-  Call Trace:
-   em28xx_close_extension+0x147/0x460
-   em28xx_usb_disconnect+0x1a0/0x5b0
+I also tested RW and MMAP with a physical microphone on macOS VZ.
+First open and reopen captured audio on all four boots. The first
+second of each initial capture was silent. No START timeout occurred.
 
-Without CONFIG_DEBUG_LIST the same disconnect ends in a general
-protection fault in em28xx_close_extension().
+v33: https://lore.kernel.org/linux-sound/20261113-fix-virtio-snd-recovery-final-v33-0-13a934ad5ece@gmail.com/
+Prepare rollback: https://lore.kernel.org/linux-sound/87pkvhtq07.wl-tiwai@suse.de/
 
-Initialize the secondary's devlist node in em28xx_duplicate_dev(), so
-that it is a valid empty list entry instead of a copy of the primary's
-node. Removing it in em28xx_close_extension() is then harmless when the
-secondary was never linked, and still unlinks it in trees where the
-audio-only path links the secondary, which is the case the offending
-commit addressed.
-
-Found with syzkaller USB fuzzing, using an AI-assisted loop to triage
-the fuzzer reports. The crash was then reproduced and analysed by hand.
-
-Fixes: 826915b6b65e ("media: em28xx: fix use-after-free of dev_next->devlist on disconnect")
-Cc: stable@vger.kernel.org
-Signed-off-by: Leontii Maksimov <leontii.maksimov@tuta.com>
----
- drivers/media/usb/em28xx/em28xx-cards.c | 7 +++++++
- 1 file changed, 7 insertions(+)
-
-diff --git a/drivers/media/usb/em28xx/em28xx-cards.c b/drivers/media/usb/em28xx/em28xx-cards.c
-index 1d4f30cba8..c40cf3efe8 100644
---- a/drivers/media/usb/em28xx/em28xx-cards.c
-+++ b/drivers/media/usb/em28xx/em28xx-cards.c
-@@ -4024,6 +4024,13 @@ static int em28xx_duplicate_dev(struct em28xx *dev)
- 	sec_dev->devno = nr;
- 	snprintf(sec_dev->name, 28, "em28xx #%d", nr);
- 	sec_dev->dev_next = NULL;
-+	/*
-+	 * kmemdup() copied the primary's list node, which is not linked yet.
-+	 * The secondary is reached through dev->dev_next and is not added to
-+	 * em28xx_devlist, so give it a valid empty node that
-+	 * em28xx_close_extension() can safely unlink.
-+	 */
-+	INIT_LIST_HEAD(&sec_dev->devlist);
- 	dev->dev_next = sec_dev;
- 	return 0;
- }
+Assisted-by: LLM
 
 ---
-base-commit: 292ac9b693fa0ccb541abb54c60a8507507ce364
-change-id: 20261207-em28xx-fix-20a2b8c4b5dc
+Joonho Lee (16):
+      ALSA: pcm: mark stop-threshold accesses for capture policy sampling
+      ALSA: pcm: report partial progress under the stream lock
+      ALSA: pcm: add an optional reset operation under the stream lock
+      ALSA: virtio: propagate playback send failures through ACK
+      ALSA: virtio: Recover PCM state after a failed start
+      ALSA: virtio: Retain queued messages through device reset
+      ALSA: virtio: bound PCM transfers and retain DMA buffers
+      ALSA: virtio: Keep control payloads alive through DMA completion
+      ALSA: virtio: wait through signals for PCM teardown
+      ALSA: virtio: use request-owned capture and serialize recovery
+      ALSA: virtio: prioritize capture period work
+      docs: describe virtio-sound capture options
+      ALSA: virtio: reject invalid playback completions
+      ALSA: pcm: add an explicit application pointer to indirect playback transfer
+      ALSA: virtio: preserve playback progress across pause and buffer access
+      ALSA: virtio: settle PCM control state from late replies
+
+ Documentation/admin-guide/kernel-parameters.txt |   14 +
+ Documentation/sound/alsa-configuration.rst      |   36 +
+ include/sound/pcm-indirect.h                    |   24 +-
+ include/sound/pcm.h                             |   22 +
+ sound/core/oss/pcm_oss.c                        |    2 +-
+ sound/core/pcm.c                                |    3 +-
+ sound/core/pcm_lib.c                            |   69 +-
+ sound/core/pcm_native.c                         |   50 +-
+ sound/virtio/virtio_card.c                      |  159 +-
+ sound/virtio/virtio_card.h                      |    6 +
+ sound/virtio/virtio_ctl_msg.c                   |  433 ++++-
+ sound/virtio/virtio_ctl_msg.h                   |   40 +-
+ sound/virtio/virtio_kctl.c                      |  109 +-
+ sound/virtio/virtio_pcm.c                       |  105 +-
+ sound/virtio/virtio_pcm.h                       |  194 +-
+ sound/virtio/virtio_pcm_msg.c                   |  821 ++++++++-
+ sound/virtio/virtio_pcm_ops.c                   | 2202 +++++++++++++++++++++--
+ 17 files changed, 3938 insertions(+), 351 deletions(-)
+---
+base-commit: 9cef9067672e1bdd71b397264d03515ffed099f7
+change-id: 20261113-fix-virtio-snd-recovery-final-401a48b55378
 
 Best regards,
 --  
-Leontii Maksimov <leontii.maksimov@tuta.com>
+Joonho Lee <mynameisjune111@gmail.com>
 
