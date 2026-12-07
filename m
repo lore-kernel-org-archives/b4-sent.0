@@ -1,11 +1,11 @@
 From: Han Gao <gaohan@iscas.ac.cn>
-Date: Tue, 08 Dec 2026 00:09:42 +0800
-Subject: [PATCH v2 03/17] dt-bindings: interrupt-controller: add the
- Allwinner V861 PLIC
+Date: Tue, 08 Dec 2026 00:09:43 +0800
+Subject: [PATCH v2 04/17] dt-bindings: interrupt-controller: add the
+ Allwinner V861 ACLINT MSWI
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261208-v861-v2-3-5f227d05c20a@iscas.ac.cn>
+Message-Id: <20261208-v861-v2-4-5f227d05c20a@iscas.ac.cn>
 References: <20261208-v861-v2-0-5f227d05c20a@iscas.ac.cn>
 In-Reply-To: <20261208-v861-v2-0-5f227d05c20a@iscas.ac.cn>
 To: Paul Walmsley <pjw@kernel.org>, Palmer Dabbelt <palmer@dabbelt.com>, 
@@ -29,42 +29,39 @@ Cc: linux-riscv@lists.infradead.org, linux-kernel@vger.kernel.org,
  devicetree@vger.kernel.org, linux-csky@vger.kernel.org, 
  linux-clk@vger.kernel.org, linux-arm-kernel@lists.infradead.org, 
  linux-sunxi@lists.linux.dev, linux-rtc@vger.kernel.org, 
- Icenowy Zheng <uwu@icenowy.me>, Han Gao <rabenda.cn@gmail.com>, 
- Conor Dooley <conor.dooley@microchip.com>
+ Icenowy Zheng <uwu@icenowy.me>, Han Gao <rabenda.cn@gmail.com>
 X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1796659831; l=1105;
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1796659831; l=1098;
  i=gaohan@iscas.ac.cn; s=20261021; h=from:subject:message-id;
- bh=knpYuBDRaXafVNrs09VECi+6SXG76j5pgfEJ9qWledY=;
- b=FQ3cGFx73cCvtXfGjqLNNYWopqSDLxVpRtpsmvuqC3vYCrfLoo8sa2+V5t9i7sL1jFDUjpR5x
- L/aBR1uGFEPBkOiIx2c4ZpLsZTvAfOzRS0WOq4JytlfVhrSYbVN1bj1
+ bh=4Sb1GhCE/u8H/+f0Pd253Gu/WloBXTGRW/4lWwphtVE=;
+ b=sfFXAVwPoCa3QyDm1rFJRJLnbYDw5T7zRxEnCI855MlY+BFCTtnFWCrU9DzVuwUKnJggtJ8kG
+ 2HZxBuD5XWuAV1dpkF8TMyuNxJ52058B4zwVp/4HET6q7KYdP/xoPRH
 X-Developer-Key: i=gaohan@iscas.ac.cn; a=ed25519;
  pk=J8WHEK3filS86QaCaIHDGafqhxKyQ4K7+vFgRirTIiY=
 X-Endpoint-Received: by B4 Relay for gaohan@iscas.ac.cn/20261021 with auth_id=1262
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-Add the allwinner,sun252i-v861-plic compatible. Like the D1, the V861
-uses the XuanTie C900 PLIC. Use thead,c900-plic as the fallback. OpenSBI
-and Linux match it.
+The V861 has the XuanTie C900 CLINT. Describe it as ACLINT devices, as
+on the SG2044. Add the allwinner,sun252i-v861-aclint-mswi compatible with
+thead,c900-aclint-mswi as the fallback. OpenSBI matches the fallback.
 
-Reviewed-by: GUO Ren (XuanTie) <guoren@kernel.org>
-Acked-by: Conor Dooley <conor.dooley@microchip.com>
 Signed-off-by: Han Gao <gaohan@iscas.ac.cn>
 ---
- .../devicetree/bindings/interrupt-controller/sifive,plic-1.0.0.yaml      | 1 +
+ .../devicetree/bindings/interrupt-controller/thead,c900-aclint-mswi.yaml | 1 +
  1 file changed, 1 insertion(+)
 
-diff --git a/Documentation/devicetree/bindings/interrupt-controller/sifive,plic-1.0.0.yaml b/Documentation/devicetree/bindings/interrupt-controller/sifive,plic-1.0.0.yaml
-index cde4bb691897..6178fea9bbdc 100644
---- a/Documentation/devicetree/bindings/interrupt-controller/sifive,plic-1.0.0.yaml
-+++ b/Documentation/devicetree/bindings/interrupt-controller/sifive,plic-1.0.0.yaml
-@@ -72,6 +72,7 @@ properties:
+diff --git a/Documentation/devicetree/bindings/interrupt-controller/thead,c900-aclint-mswi.yaml b/Documentation/devicetree/bindings/interrupt-controller/thead,c900-aclint-mswi.yaml
+index d17f5613612c..fc7fbeebd9c9 100644
+--- a/Documentation/devicetree/bindings/interrupt-controller/thead,c900-aclint-mswi.yaml
++++ b/Documentation/devicetree/bindings/interrupt-controller/thead,c900-aclint-mswi.yaml
+@@ -15,6 +15,7 @@ properties:
+       - const: spacemit,k3-aclint-mswi
        - items:
            - enum:
-               - allwinner,sun20i-d1-plic
-+              - allwinner,sun252i-v861-plic
-               - canaan,k230-plic
-               - sophgo,cv1800b-plic
-               - sophgo,cv1812h-plic
++              - allwinner,sun252i-v861-aclint-mswi
+               - sophgo,sg2042-aclint-mswi
+               - sophgo,sg2044-aclint-mswi
+           - const: thead,c900-aclint-mswi
 
 -- 
 2.55.0
