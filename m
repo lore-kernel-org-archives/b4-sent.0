@@ -1,405 +1,106 @@
-From: Golicza Alpar <galpar07@proton.me>
-Date: Mon, 07 Dec 2026 09:41:43 +0200
-Subject: [PATCH RESEND] ALSA: usb-audio: Add mixer quirks for Creative
- Sound Blaster Audigy Fx Pro
+From: Robert Ijtsma <robertijtsma@gmail.com>
+Subject: [PATCH v5 0/3] media: i2c: ov7251: software reset settle,
+ autosuspend, and non-continuous clock
+Date: Mon, 07 Dec 2026 08:46:49 +0100
+Message-Id: <20261207-ov7251-strobe-ncont-v5-0-74e17dbc55d9@gmail.com>
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261207-audigy-fx-pro-quirk-v1-1-ecfea023d3ac@proton.me>
-To: Jaroslav Kysela <perex@perex.cz>, Takashi Iwai <tiwai@suse.com>
-Cc: linux-sound@vger.kernel.org, linux-kernel@vger.kernel.org, 
- Golicza Alpar <galpar07@proton.me>
-X-Mailer: b4 0.14.3
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1796629313; l=11561;
- i=galpar07@proton.me; s=20261123; h=from:subject:message-id;
- bh=od9WrLZiKKnjqMRbxyZX3Rz8dAL7svN1KR3tR5C4Q/s=;
- b=3kCXSuLt5f9Bi0FOPOEyzi1J/08lWPItdFntiIdJvtn0Pi6u+M1enNm/5Vm3Em6eie3Iri1F5
- x6HJa26CzGDAoNf3Mvx7HXgb+xntCSEYjLNzydYERAKQ6TPV5V1+3+j
-X-Developer-Key: i=galpar07@proton.me; a=ed25519;
- pk=ZMfYwlv1UUzfuCRVN6zqNd9z9RJzAVIVOGK0b23NP9Y=
-X-Endpoint-Received: by B4 Relay for galpar07@proton.me/20261123 with auth_id=1615
+X-B4-Tracking: v=1; b=H4sIAAAAAAAC/33OTU7DMBAF4KtUXmNkj3/pinsgFvFk0hrRGNnBA
+ lW5O3ZZEFURyye9+d5cWaEcqbDj4coy1VhimlswDweG52E+EY9jywwEWCnB8VQdGMnLklMgPmO
+ aFy69By2DMSoQa5cfmab4dVNfXn9z+QxvhEuneuMcy5Ly9222yt77f6FKLjjSNHi0KECE59Nli
+ O+PmC6sL1TYGn7fgGY8afAhBKu0o3tDbQwl9g3V/0An7DgKctLeG/rPAGH3Dd2MSRsLqHAywWy
+ NdV1/AGFLgzSUAQAA
+X-Change-ID: 20261127-ov7251-strobe-ncont-188241b553be
+To: Sakari Ailus <sakari.ailus@linux.intel.com>, 
+ Mauro Carvalho Chehab <mchehab@kernel.org>, 
+ Jacopo Mondi <jacopo@jmondi.org>, Todor Tomov <todor.too@gmail.com>, 
+ Daniel Scally <djrscally@gmail.com>, 
+ Andy Shevchenko <andriy.shevchenko@linux.intel.com>
+Cc: Antoine Pichot <antoine.pichot@gmail.com>, 
+ Dave Stevenson <dave.stevenson@raspberrypi.com>, 
+ linux-media@vger.kernel.org, linux-kernel@vger.kernel.org, 
+ Robert Ijtsma <robertijtsma@gmail.com>
+X-Mailer: b4 0.15.2
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1796629610; l=3267;
+ i=robertijtsma@gmail.com; s=20261122; h=from:subject:message-id;
+ bh=HBy59svexxcr8EZM1O/KjG66LOypuNV68rxxCiH2nUQ=;
+ b=QYVstTT4EuhugKZ8vEW5En9CKlGuleBg1usbsfdgfek/ZvhLfCcGkBV6w2Ko4smEZVGO458RU
+ i5mv8ZvzKK2CigK4c+CmC8JYkYHpERRHgzXqHZFMIrTnLUAANDGdEUQ
+X-Developer-Key: i=robertijtsma@gmail.com; a=ed25519;
+ pk=qiDyKVqFicxFIR5sB5m+p9SWPKL2/+mMoiQnUx0C9P0=
+X-Endpoint-Received: by B4 Relay for robertijtsma@gmail.com/20261122 with auth_id=1604
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-The Creative Sound Blaster Audigy Fx Pro (041e:32b7) requires explicit
-retasking for its rear combo output (Speakers/Headphones) and input
-(Line-In/Mic) jacks, and supports a 4-step analog rear mic boost
-(0/+10/+20/+30 dB). Without an explicit retask after a cold boot or
-warm reboot, rear input is not functional.
+This series adds three small fixes and Qualcomm SC8180X enablement
+changes for the OmniVision OV7251 sensor driver, rebased on top of
+Antoine Pichot's v3 OV7251 series [1]:
 
-Add mixer controls for these settings:
-- "Rear Output Mode" (Speakers / Headphones)
-- "Rear Input Mode" (Line-In / Mic)
-- "Rear Mic Boost Volume" (0/+10/+20/+30 dB with TLV scale)
+1. Issue software reset (0x0103 = 0x01) explicitly in
+   ov7251_set_power_on() and sleep via fsleep(5 * USEC_PER_MSEC) before
+   writing ov7251_global_init_setting[] so the sensor settles before the
+   common register block is programmed.
+2. Use pm_runtime_put_autosuspend() in ov7251_s_ctrl() and
+   ov7251_s_stream() so the 1000 ms autosuspend window configured in
+   probe is actually honored across stream restarts (preserving the
+   common register state introduced in [1]).
+3. Support V4L2_MBUS_CSI2_NONCONTINUOUS_CLOCK by setting
+   CLOCK_LANE_GATE (BIT(5)) in OV7251_MIPI_CTRL00 (0x4800) during
+   power-on when requested by the CSI-2 endpoint.
 
-Retask the rear jacks during mixer initialization and restore all three
-controls on resume.
+[1] https://lore.kernel.org/linux-media/20261113024059.1087031-1-antoine.pichot@gmail.com/
 
-Signed-off-by: Golicza Alpar <galpar07@proton.me>
+Signed-off-by: Robert Ijtsma <robertijtsma@gmail.com>
 ---
- sound/usb/mixer_quirks.c | 337 +++++++++++++++++++++++++++++++++++++++++++++++
- 1 file changed, 337 insertions(+)
+Changes in v5:
+- Drop patch 3/4 ("media: dt-bindings: ovti,ov7251: allow
+  clock-noncontinuous"); the endpoint schema in ovti,ov7251.yaml already
+  references video-interfaces.yaml with unevaluatedProperties: false
+  (Krzysztof Kozlowski).
+- Link to v4: https://patch.msgid.link/20261206-ov7251-strobe-ncont-v4-0-f4562c3cf5b5@gmail.com
 
-diff --git a/sound/usb/mixer_quirks.c b/sound/usb/mixer_quirks.c
-index 4c7d68311f20..2a401a2cb3bd 100644
---- a/sound/usb/mixer_quirks.c
-+++ b/sound/usb/mixer_quirks.c
-@@ -2213,6 +2213,340 @@ static int snd_soundblaster_e1_switch_create(struct usb_mixer_interface *mixer)
- 					  NULL);
- }
- 
-+/*
-+ * Creative Sound Blaster Audigy Fx Pro (041e:32b7)
-+ * Rear combo jack retasking and analog rear mic boost (0/+10/+20/+30 dB).
-+ */
-+#define AUDIGY_FX_PRO_REQ_RETASK	0x6c
-+#define AUDIGY_FX_PRO_REQ_REG_WRITE	0x24
-+#define AUDIGY_FX_PRO_REQ_REG_READ	0x25
-+
-+#define AUDIGY_FX_PRO_IDX_INPUT		0x0001
-+#define AUDIGY_FX_PRO_IDX_OUTPUT	0x000c
-+#define AUDIGY_FX_PRO_REG_OUTPUT_STATE	0xc322
-+#define AUDIGY_FX_PRO_REG_INPUT_STATE	0xc324
-+
-+#define AUDIGY_FX_PRO_REG_MIC_BOOST_HI	0x1700
-+#define AUDIGY_FX_PRO_REG_MIC_BOOST_LO	0x0322
-+#define AUDIGY_FX_PRO_MIC_BOOST_MAX	3
-+#define AUDIGY_FX_PRO_MIC_BOOST_STEP	5
-+
-+#define AUDIGY_FX_PRO_VAL_SPEAKER	0x01
-+#define AUDIGY_FX_PRO_VAL_HEADPHONE	0x02
-+#define AUDIGY_FX_PRO_VAL_LINE_IN	0x12
-+#define AUDIGY_FX_PRO_VAL_MIC		0x13
-+
-+#define AUDIGY_FX_PRO_DESC_SHIFT	8
-+#define AUDIGY_FX_PRO_VAL_MASK		0xff
-+
-+struct audigy_fx_pro_ctl_desc {
-+	const char *name;
-+	const char *const items[2];
-+	u16 retask_index;
-+	u16 state_index;
-+	u8 vals[2];
-+	u8 default_idx;
-+};
-+
-+static const struct audigy_fx_pro_ctl_desc audigy_fx_pro_ctls[] = {
-+	{
-+		.name = "Rear Output Mode",
-+		.items = { "Speakers", "Headphones" },
-+		.retask_index = AUDIGY_FX_PRO_IDX_OUTPUT,
-+		.state_index = AUDIGY_FX_PRO_REG_OUTPUT_STATE,
-+		.vals = {
-+			AUDIGY_FX_PRO_VAL_SPEAKER,
-+			AUDIGY_FX_PRO_VAL_HEADPHONE,
-+		},
-+		.default_idx = 0,
-+	},
-+	{
-+		.name = "Rear Input Mode",
-+		.items = { "Line-In", "Mic" },
-+		.retask_index = AUDIGY_FX_PRO_IDX_INPUT,
-+		.state_index = AUDIGY_FX_PRO_REG_INPUT_STATE,
-+		.vals = {
-+			AUDIGY_FX_PRO_VAL_LINE_IN,
-+			AUDIGY_FX_PRO_VAL_MIC,
-+		},
-+		.default_idx = 1,
-+	},
-+};
-+
-+static int snd_audigy_fx_pro_reg_read_locked(struct snd_usb_audio *chip,
-+					     u16 reg, u8 *val)
-+{
-+	int err;
-+
-+	err = snd_usb_ctl_msg(chip->dev, usb_rcvctrlpipe(chip->dev, 0),
-+			      AUDIGY_FX_PRO_REQ_REG_READ,
-+			      USB_RECIP_DEVICE | USB_TYPE_VENDOR | USB_DIR_IN,
-+			      0, reg, val, sizeof(*val));
-+	if (err < 0)
-+		return err;
-+	return err < 1 ? -EIO : 0;
-+}
-+
-+static int snd_audigy_fx_pro_reg_write_locked(struct snd_usb_audio *chip,
-+					      u16 reg, u8 val)
-+{
-+	int err;
-+
-+	err = snd_usb_ctl_msg(chip->dev, usb_sndctrlpipe(chip->dev, 0),
-+			      AUDIGY_FX_PRO_REQ_REG_WRITE,
-+			      USB_RECIP_DEVICE | USB_TYPE_VENDOR | USB_DIR_OUT,
-+			      0, reg, &val, sizeof(val));
-+	return err < 0 ? err : 0;
-+}
-+
-+static int snd_audigy_fx_pro_reg_read(struct snd_usb_audio *chip,
-+				      u16 reg, u8 *val)
-+{
-+	CLASS(snd_usb_lock, pm)(chip);
-+	if (pm.err < 0)
-+		return pm.err;
-+
-+	return snd_audigy_fx_pro_reg_read_locked(chip, reg, val);
-+}
-+
-+static int snd_audigy_fx_pro_mic_boost_set(struct snd_usb_audio *chip,
-+					   unsigned int level)
-+{
-+	u8 nib = level * AUDIGY_FX_PRO_MIC_BOOST_STEP;
-+	u8 reg = 0;
-+	int err;
-+
-+	CLASS(snd_usb_lock, pm)(chip);
-+	if (pm.err < 0)
-+		return pm.err;
-+
-+	/* Preserve unrelated bits in both boost registers via read-modify-write */
-+	err = snd_audigy_fx_pro_reg_read_locked(chip,
-+						AUDIGY_FX_PRO_REG_MIC_BOOST_HI,
-+						&reg);
-+	if (err < 0)
-+		return err;
-+	reg = (reg & 0x0f) | (nib << 4);
-+	err = snd_audigy_fx_pro_reg_write_locked(chip,
-+						 AUDIGY_FX_PRO_REG_MIC_BOOST_HI,
-+						 reg);
-+	if (err < 0)
-+		return err;
-+
-+	err = snd_audigy_fx_pro_reg_read_locked(chip,
-+						AUDIGY_FX_PRO_REG_MIC_BOOST_LO,
-+						&reg);
-+	if (err < 0)
-+		return err;
-+	reg = (reg & 0xf0) | nib;
-+	return snd_audigy_fx_pro_reg_write_locked(chip,
-+						  AUDIGY_FX_PRO_REG_MIC_BOOST_LO,
-+						  reg);
-+}
-+
-+static const DECLARE_TLV_DB_SCALE(audigy_fx_pro_mic_boost_tlv, 0, 1000, 0);
-+
-+static int snd_audigy_fx_pro_mic_boost_info(struct snd_kcontrol *kcontrol,
-+					    struct snd_ctl_elem_info *uinfo)
-+{
-+	uinfo->type = SNDRV_CTL_ELEM_TYPE_INTEGER;
-+	uinfo->count = 1;
-+	uinfo->value.integer.min = 0;
-+	uinfo->value.integer.max = AUDIGY_FX_PRO_MIC_BOOST_MAX;
-+	return 0;
-+}
-+
-+static int snd_audigy_fx_pro_mic_boost_get(struct snd_kcontrol *kcontrol,
-+					   struct snd_ctl_elem_value *ucontrol)
-+{
-+	ucontrol->value.integer.value[0] = kcontrol->private_value;
-+	return 0;
-+}
-+
-+static int snd_audigy_fx_pro_mic_boost_put(struct snd_kcontrol *kcontrol,
-+					   struct snd_ctl_elem_value *ucontrol)
-+{
-+	struct usb_mixer_elem_list *list = snd_kcontrol_chip(kcontrol);
-+	long val = ucontrol->value.integer.value[0];
-+	int err;
-+
-+	if (val < 0 || val > AUDIGY_FX_PRO_MIC_BOOST_MAX)
-+		return -EINVAL;
-+	if ((unsigned long)val == kcontrol->private_value)
-+		return 0;
-+
-+	err = snd_audigy_fx_pro_mic_boost_set(list->mixer->chip, val);
-+	if (err < 0)
-+		return err;
-+
-+	kcontrol->private_value = val;
-+	return 1;
-+}
-+
-+static int snd_audigy_fx_pro_mic_boost_resume(struct usb_mixer_elem_list *list)
-+{
-+	return snd_audigy_fx_pro_mic_boost_set(list->mixer->chip,
-+					       list->kctl->private_value);
-+}
-+
-+static int snd_audigy_fx_pro_retask(struct snd_usb_audio *chip,
-+				    u16 idx, u8 val)
-+{
-+	int err;
-+
-+	CLASS(snd_usb_lock, pm)(chip);
-+	if (pm.err < 0)
-+		return pm.err;
-+
-+	err = snd_usb_ctl_msg(chip->dev, usb_sndctrlpipe(chip->dev, 0),
-+			      AUDIGY_FX_PRO_REQ_RETASK,
-+			      USB_RECIP_DEVICE | USB_TYPE_VENDOR | USB_DIR_OUT,
-+			      0, idx, &val, sizeof(val));
-+	if (err < 0)
-+		return err;
-+
-+	/* Allow the MCU to complete the jack retask before subsequent transfers */
-+	msleep(150);
-+	return 0;
-+}
-+
-+static int snd_audigy_fx_pro_ctl_info(struct snd_kcontrol *kcontrol,
-+				      struct snd_ctl_elem_info *uinfo)
-+{
-+	unsigned int desc_idx = kcontrol->private_value >> AUDIGY_FX_PRO_DESC_SHIFT;
-+	const struct audigy_fx_pro_ctl_desc *desc = &audigy_fx_pro_ctls[desc_idx];
-+
-+	return snd_ctl_enum_info(uinfo, 1, ARRAY_SIZE(desc->items), desc->items);
-+}
-+
-+static int snd_audigy_fx_pro_ctl_get(struct snd_kcontrol *kcontrol,
-+				     struct snd_ctl_elem_value *ucontrol)
-+{
-+	ucontrol->value.enumerated.item[0] =
-+		kcontrol->private_value & AUDIGY_FX_PRO_VAL_MASK;
-+	return 0;
-+}
-+
-+static int snd_audigy_fx_pro_ctl_put(struct snd_kcontrol *kcontrol,
-+				     struct snd_ctl_elem_value *ucontrol)
-+{
-+	struct usb_mixer_elem_list *list = snd_kcontrol_chip(kcontrol);
-+	unsigned int desc_idx = kcontrol->private_value >> AUDIGY_FX_PRO_DESC_SHIFT;
-+	unsigned int cur_val = kcontrol->private_value & AUDIGY_FX_PRO_VAL_MASK;
-+	unsigned int new_val = ucontrol->value.enumerated.item[0];
-+	const struct audigy_fx_pro_ctl_desc *desc = &audigy_fx_pro_ctls[desc_idx];
-+	int err;
-+
-+	if (new_val >= ARRAY_SIZE(desc->items))
-+		return -EINVAL;
-+	if (new_val == cur_val)
-+		return 0;
-+
-+	err = snd_audigy_fx_pro_retask(list->mixer->chip,
-+				       desc->retask_index,
-+				       desc->vals[new_val]);
-+	if (err < 0)
-+		return err;
-+
-+	kcontrol->private_value =
-+		(desc_idx << AUDIGY_FX_PRO_DESC_SHIFT) | new_val;
-+	return 1;
-+}
-+
-+static int snd_audigy_fx_pro_ctl_resume(struct usb_mixer_elem_list *list)
-+{
-+	unsigned long pval = list->kctl->private_value;
-+	unsigned int desc_idx = pval >> AUDIGY_FX_PRO_DESC_SHIFT;
-+	unsigned int val = pval & AUDIGY_FX_PRO_VAL_MASK;
-+	const struct audigy_fx_pro_ctl_desc *desc = &audigy_fx_pro_ctls[desc_idx];
-+
-+	return snd_audigy_fx_pro_retask(list->mixer->chip,
-+					desc->retask_index,
-+					desc->vals[val]);
-+}
-+
-+static int snd_audigy_fx_pro_controls_create(struct usb_mixer_interface *mixer)
-+{
-+	unsigned int i;
-+	int err;
-+
-+	for (i = 0; i < ARRAY_SIZE(audigy_fx_pro_ctls); i++) {
-+		const struct audigy_fx_pro_ctl_desc *desc = &audigy_fx_pro_ctls[i];
-+		struct snd_kcontrol_new knew = {
-+			.iface = SNDRV_CTL_ELEM_IFACE_MIXER,
-+			.name = desc->name,
-+			.info = snd_audigy_fx_pro_ctl_info,
-+			.get = snd_audigy_fx_pro_ctl_get,
-+			.put = snd_audigy_fx_pro_ctl_put,
-+		};
-+		unsigned int init_idx;
-+		u8 reg = 0;
-+
-+		err = snd_audigy_fx_pro_reg_read(mixer->chip,
-+						 desc->state_index, &reg);
-+		if (err < 0)
-+			return err;
-+
-+		if (reg == desc->vals[0])
-+			init_idx = 0;
-+		else if (reg == desc->vals[1])
-+			init_idx = 1;
-+		else
-+			init_idx = desc->default_idx;
-+
-+		/*
-+		 * Always apply the retask command on probe: after a cold boot
-+		 * the input state register is uninitialized (0x00), and after
-+		 * a warm reboot the state register may retain its value even
-+		 * though the codec input mux needs an explicit 0x6c retask.
-+		 */
-+		err = snd_audigy_fx_pro_retask(mixer->chip,
-+					       desc->retask_index,
-+					       desc->vals[init_idx]);
-+		if (err < 0)
-+			return err;
-+
-+		knew.private_value = (i << AUDIGY_FX_PRO_DESC_SHIFT) | init_idx;
-+		err = add_single_ctl_with_resume(mixer, 0,
-+						 snd_audigy_fx_pro_ctl_resume,
-+						 &knew, NULL);
-+		if (err < 0)
-+			return err;
-+	}
-+
-+	{
-+		struct snd_kcontrol_new boost_knew = {
-+			.iface = SNDRV_CTL_ELEM_IFACE_MIXER,
-+			.name = "Rear Mic Boost Volume",
-+			.access = SNDRV_CTL_ELEM_ACCESS_READWRITE |
-+				  SNDRV_CTL_ELEM_ACCESS_TLV_READ,
-+			.info = snd_audigy_fx_pro_mic_boost_info,
-+			.get = snd_audigy_fx_pro_mic_boost_get,
-+			.put = snd_audigy_fx_pro_mic_boost_put,
-+			.tlv = { .p = audigy_fx_pro_mic_boost_tlv },
-+		};
-+		u8 reg = 0;
-+
-+		err = snd_audigy_fx_pro_reg_read(mixer->chip,
-+						 AUDIGY_FX_PRO_REG_MIC_BOOST_HI,
-+						 &reg);
-+		if (err < 0)
-+			return err;
-+
-+		boost_knew.private_value =
-+			min_t(unsigned int,
-+			      (reg >> 4) / AUDIGY_FX_PRO_MIC_BOOST_STEP,
-+			      AUDIGY_FX_PRO_MIC_BOOST_MAX);
-+		err = add_single_ctl_with_resume(mixer, 0,
-+						 snd_audigy_fx_pro_mic_boost_resume,
-+						 &boost_knew, NULL);
-+		if (err < 0)
-+			return err;
-+	}
-+
-+	return 0;
-+}
-+
- /*
-  * Dell WD15 dock jack detection
-  *
-@@ -4787,6 +5121,9 @@ int snd_usb_mixer_apply_create_quirk(struct usb_mixer_interface *mixer)
- 	case USB_ID(0x041e, 0x323b): /* Creative Sound Blaster E1 */
- 		err = snd_soundblaster_e1_switch_create(mixer);
- 		break;
-+	case USB_ID(0x041e, 0x32b7): /* Creative Sound Blaster Audigy Fx Pro */
-+		err = snd_audigy_fx_pro_controls_create(mixer);
-+		break;
- 	case USB_ID(0x0bda, 0x4014): /* Dell WD15 dock */
- 		err = dell_dock_mixer_create(mixer);
- 		if (err < 0)
+Changes in v4:
+- Use fsleep(5 * USEC_PER_MSEC) with <linux/time.h> instead of
+  usleep_range(5000, 10000) in patch 1/4 (Andy Shevchenko).
+- Collect Andy Shevchenko's Reviewed-by tag on code patches 1/4, 2/4,
+  and 4/4.
+- Link to v3: https://patch.msgid.link/20261130-ov7251-strobe-ncont-v3-0-cc706dd0e716@gmail.com
+
+Changes in v3:
+- Add patch 3/4 documenting clock-noncontinuous on the ovti,ov7251
+  CSI-2 endpoint binding (Sakari Ailus).
+- Collect Antoine Pichot's Tested-by tag on patch 2/4.
+- Link to v2: https://patch.msgid.link/20261128-ov7251-strobe-ncont-v2-0-9428bbb6347e@gmail.com
+
+Based-on: 20261113024059.1087031-1-antoine.pichot@gmail.com
+
+Changes in v2:
+- Rebase onto Antoine Pichot's v3 OV7251 series and drop patch 4/4
+  (V4L2_CID_FLASH_STROBE_OE) in favor of Antoine's strobe control patch
+  (Antoine Pichot).
+- Move the software reset (0x0103 = 0x01) out of
+  ov7251_global_init_setting[] and wait 5-10 ms before writing the
+  global init table rather than after it (Antoine Pichot).
+- Drop redundant pm_runtime_mark_last_busy() calls before
+  pm_runtime_put_autosuspend() and point Fixes tag at commit
+  207f4162f1c9 (Antoine Pichot).
+- Program OV7251_MIPI_CTRL00 non-continuous clock gating once per
+  power-on alongside the global init registers.
+- Link to v1: https://patch.msgid.link/20261127-ov7251-strobe-ncont-v1-0-cefa8c6c020b@gmail.com
 
 ---
-base-commit: 0dfd513a15573ffa21710f77c2926c3cbb81a7ed
-change-id: 20261123-audigy-fx-pro-quirk-0dfc3108c4b9
+Robert Ijtsma (3):
+      media: i2c: ov7251: wait for software reset before global init
+      media: i2c: ov7251: use pm_runtime_put_autosuspend()
+      media: i2c: ov7251: support non-continuous MIPI clock mode
+
+ drivers/media/i2c/ov7251.c | 46 ++++++++++++++++++++++++++++++++++++++--------
+ 1 file changed, 38 insertions(+), 8 deletions(-)
+---
+base-commit: 299860c8390892ac175e8d3e13aa5b086c735dd1
+change-id: 20261127-ov7251-strobe-ncont-188241b553be
 
 Best regards,
--- 
-Golicza Alpar <galpar07@proton.me>
+--  
+Robert Ijtsma <robertijtsma@gmail.com>
 
