@@ -1,11 +1,10 @@
 From: =?utf-8?q?Moln=C3=A1r_M=C3=A1t=C3=A9?= <r4nd3l8888@gmail.com>
-Date: Mon, 07 Dec 2026 13:39:28 +0100
-Subject: [PATCH v8 08/10] power: axp20x_battery: Estimate AXP192 capacity
- from the OCV table
+Date: Mon, 07 Dec 2026 13:39:29 +0100
+Subject: [PATCH v8 09/10] Input: axp20x-pek: Add AXP192 support
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 8bit
-Message-Id: <20261207-axp192-v8-8-26fc6a4890b4@gmail.com>
+Message-Id: <20261207-axp192-v8-9-26fc6a4890b4@gmail.com>
 References: <20261207-axp192-v8-0-26fc6a4890b4@gmail.com>
 In-Reply-To: <20261207-axp192-v8-0-26fc6a4890b4@gmail.com>
 To: Jonathan Cameron <jic23@kernel.org>, Andy Shevchenko <andy@kernel.org>, 
@@ -20,132 +19,121 @@ Cc: devicetree@vger.kernel.org, linux-kernel@vger.kernel.org,
  Alex Bee <knaerzche@gmail.com>, 
  =?utf-8?q?Moln=C3=A1r_M=C3=A1t=C3=A9?= <r4nd3l8888@gmail.com>
 X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1796647162; l=4189;
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1796647162; l=3591;
  i=r4nd3l8888@gmail.com; s=20261206; h=from:subject:message-id;
- bh=6xIWUPEHQpMZ0KY44IS8ouNsoaxAX0QLUWCpkbWRR8Y=;
- b=4aVVnIbSyjuJklWXsgijSAYUQv+gpJv91q73NF0vS1LVO8WtX5ItKCxAPE0C9/gVuwZ9Xp+x0
- r2Gy6MNqujvBY6keYZJTKGF3JT9dr5RG6ltNIWF0wRJDwb4ntfCjjRP
+ bh=izcHx37Gw+1LAUKwsshqNIu1t+ixc9AHz+Xuk5CWeV0=;
+ b=FNGQ4GmJuR+bm6GzSWUINkyNJoK3aqj/b86e5ZNoK2k1P53McbZyE7JFuadgXbufItHVy1TVe
+ B0x8iZpjPd0B9tQQ7YK9kSKSzpnAkecQcbvDZb892FlnCGadh/dpamd
 X-Developer-Key: i=r4nd3l8888@gmail.com; a=ed25519;
  pk=o0eaP3d+Tu4uOuWOIB+3z9PU2PVp44IJx39jgd4q4F4=
 X-Endpoint-Received: by B4 Relay for r4nd3l8888@gmail.com/20261206 with auth_id=1775
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-The AXP192 has no fuel gauge, so the driver does not report a capacity
-at all. Userspace then has no idea how full the battery is: UPower, for
-example, reads 0% and powers the device off as soon as the battery
-reports discharging.
+The AXP192 has no rising/falling edge interrupts for the power key.
+It only raises short-press and long-press events, after the key has
+been released. Add an axp192-pek variant that reports each of those as
+a complete press, so userspace sees a normal KEY_POWER press/release.
 
-Use the OCV table of the monitored battery, when one is given, to
-estimate the capacity from the battery voltage. The voltage is corrected
-for the drop across the battery's internal resistance when the battery
-info has it. The battery info comes from the power supply core, which
-keeps it for the lifetime of the power supply.
+The AXP192 also encodes the power-on time differently: 128, 512, 1000
+and 2000 ms, so give it its own startup time table.
 
-With the capacity in place the AXP192 reports the same properties as
-the AXP20x, so drop its own property list.
+Set the variant info before the input device is registered, as the
+interrupt handler now uses it.
 
 Signed-off-by: Molnár Máté <r4nd3l8888@gmail.com>
 ---
- drivers/power/supply/axp20x_battery.c | 62 ++++++++++++++++++++++++++---------
- 1 file changed, 47 insertions(+), 15 deletions(-)
+ drivers/input/misc/axp20x-pek.c | 36 ++++++++++++++++++++++++++++++++++--
+ 1 file changed, 34 insertions(+), 2 deletions(-)
 
-diff --git a/drivers/power/supply/axp20x_battery.c b/drivers/power/supply/axp20x_battery.c
-index 223ad8072..1e150f32b 100644
---- a/drivers/power/supply/axp20x_battery.c
-+++ b/drivers/power/supply/axp20x_battery.c
-@@ -21,6 +21,7 @@
- #include <linux/err.h>
- #include <linux/interrupt.h>
- #include <linux/irq.h>
-+#include <linux/math64.h>
- #include <linux/module.h>
- #include <linux/of.h>
- #include <linux/platform_device.h>
-@@ -335,6 +336,47 @@ static int axp717_get_constant_charge_current(struct axp20x_batt_ps *axp,
- 	return 0;
- }
+diff --git a/drivers/input/misc/axp20x-pek.c b/drivers/input/misc/axp20x-pek.c
+index a02cdabcf..0a53d4ce8 100644
+--- a/drivers/input/misc/axp20x-pek.c
++++ b/drivers/input/misc/axp20x-pek.c
+@@ -35,6 +35,11 @@ struct axp20x_info {
+ 	unsigned int startup_mask;
+ 	const struct axp20x_time *shutdown_time;
+ 	unsigned int shutdown_mask;
++	/*
++	 * The PMIC only reports short and long presses after the button is
++	 * released, not the edges, so each event is a complete press.
++	 */
++	bool press_events_only;
+ };
  
-+static int axp20x_battery_get_prop(struct power_supply *psy,
-+				   enum power_supply_property psp,
-+				   union power_supply_propval *val);
+ struct axp20x_pek {
+@@ -57,6 +62,13 @@ static const struct axp20x_time startup_time[] = {
+ 	{ .time = 2000, .idx = 3 },
+ };
+ 
++static const struct axp20x_time axp192_startup_time[] = {
++	{ .time = 128,  .idx = 0 },
++	{ .time = 512,  .idx = 1 },
++	{ .time = 1000, .idx = 2 },
++	{ .time = 2000, .idx = 3 },
++};
 +
-+/*
-+ * Estimate the capacity from the open circuit voltage for PMICs without a
-+ * fuel gauge, using the OCV table of the monitored battery. The OCV is
-+ * approximated from the battery voltage and current with the battery's
-+ * internal resistance, when it is known.
-+ */
-+static int axp20x_battery_ocv_capacity(struct power_supply *psy, int *val)
-+{
-+	struct power_supply_battery_info *info = psy->battery_info;
-+	union power_supply_propval v, i;
-+	int ret;
+ static const struct axp20x_time axp221_startup_time[] = {
+ 	{ .time = 128,  .idx = 0 },
+ 	{ .time = 1000, .idx = 1 },
+@@ -78,6 +90,14 @@ static const struct axp20x_info axp20x_info = {
+ 	.shutdown_mask = AXP20X_PEK_SHUTDOWN_MASK,
+ };
+ 
++static const struct axp20x_info axp192_info = {
++	.startup_time = axp192_startup_time,
++	.startup_mask = AXP20X_PEK_STARTUP_MASK,
++	.shutdown_time = shutdown_time,
++	.shutdown_mask = AXP20X_PEK_SHUTDOWN_MASK,
++	.press_events_only = true,
++};
 +
-+	if (!info || !info->ocv_table[0])
-+		return -ENODATA;
+ static const struct axp20x_info axp221_info = {
+ 	.startup_time = axp221_startup_time,
+ 	.startup_mask = AXP20X_PEK_STARTUP_MASK,
+@@ -200,6 +220,15 @@ static irqreturn_t axp20x_pek_irq(int irq, void *pwr)
+ 	struct input_dev *idev = pwr;
+ 	struct axp20x_pek *axp20x_pek = input_get_drvdata(idev);
+ 
++	if (axp20x_pek->info->press_events_only) {
++		input_report_key(idev, KEY_POWER, true);
++		input_sync(idev);
++		input_report_key(idev, KEY_POWER, false);
++		input_sync(idev);
 +
-+	ret = axp20x_battery_get_prop(psy, POWER_SUPPLY_PROP_VOLTAGE_NOW, &v);
-+	if (ret)
-+		return ret;
-+
-+	if (info->factory_internal_resistance_uohm > 0) {
-+		ret = axp20x_battery_get_prop(psy, POWER_SUPPLY_PROP_CURRENT_NOW, &i);
-+		if (ret)
-+			return ret;
-+
-+		v.intval -= div_s64((s64)i.intval * info->factory_internal_resistance_uohm,
-+				    MICRO);
++		return IRQ_HANDLED;
 +	}
 +
-+	/* There is no battery temperature reading, assume 20 C */
-+	ret = power_supply_batinfo_ocv2cap(info, v.intval, 20);
-+	if (ret < 0)
-+		return ret;
-+
-+	*val = ret;
-+	return 0;
-+}
-+
- static int axp20x_battery_get_prop(struct power_supply *psy,
- 				   enum power_supply_property psp,
- 				   union power_supply_propval *val)
-@@ -448,6 +490,9 @@ static int axp20x_battery_get_prop(struct power_supply *psy,
- 			return 0;
- 		}
+ 	/*
+ 	 * The power-button is connected to ground so a falling edge (dbf)
+ 	 * means it is pressed.
+@@ -311,6 +340,7 @@ static int axp20x_pek_probe(struct platform_device *pdev)
+ 		return -ENOMEM;
  
-+		if (!axp20x_batt->data->has_fg)
-+			return axp20x_battery_ocv_capacity(psy, &val->intval);
-+
- 		ret = regmap_read(axp20x_batt->regmap, AXP20X_FG_RES, &reg);
- 		if (ret)
- 			return ret;
-@@ -972,24 +1017,11 @@ static int axp717_battery_prop_writeable(struct power_supply *psy,
- 	       psp == POWER_SUPPLY_PROP_CONSTANT_CHARGE_CURRENT_MAX;
- }
+ 	axp20x_pek->axp20x = dev_get_drvdata(pdev->dev.parent);
++	axp20x_pek->info = (struct axp20x_info *)match->driver_data;
  
--static enum power_supply_property axp192_battery_props[] = {
--	POWER_SUPPLY_PROP_PRESENT,
--	POWER_SUPPLY_PROP_ONLINE,
--	POWER_SUPPLY_PROP_STATUS,
--	POWER_SUPPLY_PROP_VOLTAGE_NOW,
--	POWER_SUPPLY_PROP_CURRENT_NOW,
--	POWER_SUPPLY_PROP_CONSTANT_CHARGE_CURRENT,
--	POWER_SUPPLY_PROP_CONSTANT_CHARGE_CURRENT_MAX,
--	POWER_SUPPLY_PROP_HEALTH,
--	POWER_SUPPLY_PROP_VOLTAGE_MAX,
--	POWER_SUPPLY_PROP_VOLTAGE_MIN,
--};
+ 	if (axp20x_pek_should_register_input(axp20x_pek)) {
+ 		error = axp20x_pek_probe_input_device(axp20x_pek, pdev);
+@@ -318,8 +348,6 @@ static int axp20x_pek_probe(struct platform_device *pdev)
+ 			return error;
+ 	}
+ 
+-	axp20x_pek->info = (struct axp20x_info *)match->driver_data;
 -
- static const struct power_supply_desc axp192_batt_ps_desc = {
- 	.name = "axp192-battery",
- 	.type = POWER_SUPPLY_TYPE_BATTERY,
--	.properties = axp192_battery_props,
--	.num_properties = ARRAY_SIZE(axp192_battery_props),
-+	.properties = axp20x_battery_props,
-+	.num_properties = ARRAY_SIZE(axp20x_battery_props),
- 	.property_is_writeable = axp20x_battery_prop_writeable,
- 	.get_property = axp20x_battery_get_prop,
- 	.set_property = axp20x_battery_set_prop,
+ 	platform_set_drvdata(pdev, axp20x_pek);
+ 
+ 	return 0;
+@@ -393,6 +421,10 @@ static const struct platform_device_id axp_pek_id_match[] = {
+ 		.name = "axp20x-pek",
+ 		.driver_data = (kernel_ulong_t)&axp20x_info,
+ 	},
++	{
++		.name = "axp192-pek",
++		.driver_data = (kernel_ulong_t)&axp192_info,
++	},
+ 	{
+ 		.name = "axp221-pek",
+ 		.driver_data = (kernel_ulong_t)&axp221_info,
 
 -- 
 2.43.0
