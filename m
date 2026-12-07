@@ -1,182 +1,129 @@
-From: Jvc0n <jvc0n@proton.me>
-Date: Mon, 07 Dec 2026 12:58:03 +0100
-Subject: [PATCH] audit: only reuse a child record that shares the parent's
- name
+From: =?utf-8?q?Geyslan_Greg=C3=B3rio?= <gg@condado.dev>
+Subject: [PATCH bpf-next v2 0/3] libbpf: Load objects with weak typed ksyms
+ on kernels without BTF
+Date: Mon, 07 Dec 2026 09:01:15 -0300
+Message-Id: <20261207-libbpf-weak-typed-ksyms-no-vmlinux-btf-v2-0-92ae7ea3ed1a@condado.dev>
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
-Content-Transfer-Encoding: 7bit
-Message-Id: <20261207-audit-child-pairing-v1-1-c7eb4c5c1cd7@proton.me>
-X-B4-Tracking: v=1; b=H4sIAAAAAAAC/yXMQQqDMBBG4avIrDtgoiS0VyldxGSqfympJFEE8
- e6m7fJbvLdTlgTJdGt2SrIi4xMr1KUhP7k4CiNUk261Ubq17JaAwn7CO/DskBBHvqrQKW+skd5
- SLeckT2y/6/3xd16Gl/jyXdFxnBQG6cN3AAAA
-X-Change-ID: 20261207-audit-child-pairing-91d31c676e47
-To: Paul Moore <paul@paul-moore.com>, Eric Paris <eparis@redhat.com>
-Cc: Al Viro <viro@zeniv.linux.org.uk>, 
- Ricardo Robaina <rrobaina@redhat.com>, audit@vger.kernel.org, 
- linux-kernel@vger.kernel.org, Jvc0n <jvc0n@proton.me>
-X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1796644682; l=6725;
- i=jvc0n@proton.me; s=20261207; h=from:subject:message-id;
- bh=JNm78T+PKSx6MF9UKw4G8M5UVH1V7czmNUb2BPyjAys=;
- b=b++YxoQYeW07e0kYj+kBIfZ4wImIg7vKeFafYs5ntUA15MruG9Zlrm0XOE509VqRR/mTafDda
- dhL/OBQG6BGCEjnZk/pymoH1X5x++8erYZFTFaB+8B3NPN2cBC5RYxP
-X-Developer-Key: i=jvc0n@proton.me; a=ed25519;
- pk=bjnIs3tkqVbQXzu6hIJzN3qWdO8tx3xnaD/i7xZJscs=
-X-Endpoint-Received: by B4 Relay for jvc0n@proton.me/20261207 with auth_id=1778
+Content-Transfer-Encoding: 8bit
+X-B4-Tracking: v=1; b=H4sIAAAAAAAA/5WOSw6CMBRFt9K8MU+hEUFG7sM46OdVGqUlba0Qw
+ t4NJC7A8c095ywQKViK0LEFAmUbrXfQMV4wUL1wD0KroWPAS36ueFnjy0o5GvyQeGKaR9L4jPM
+ Q0XnMw8u694QyGZTVxbSqFu2Ft1AwGAMZO+2iG2wAR1OCe8FAikgog3Cq30S/7TiImChs397G5
+ MO8N+ZqJ/ybkysssWmUOp+4afRJXpV3Wmh/0JThvq7rF+QXunQKAQAA
+X-Change-ID: 20261205-libbpf-weak-typed-ksyms-no-vmlinux-btf-b19f8c5a8928
+To: bpf@vger.kernel.org
+Cc: Andrii Nakryiko <andrii@kernel.org>, 
+ Eduard Zingerman <eddyz87@gmail.com>, 
+ Ihor Solodrai <ihor.solodrai@linux.dev>, 
+ Alexei Starovoitov <ast@kernel.org>, Daniel Borkmann <daniel@iogearbox.net>, 
+ Kumar Kartikeya Dwivedi <memxor@gmail.com>, 
+ Martin KaFai Lau <martin.lau@linux.dev>, Song Liu <song@kernel.org>, 
+ Yonghong Song <yonghong.song@linux.dev>, Jiri Olsa <jolsa@kernel.org>, 
+ Emil Tsalapatis <emil@etsalapatis.com>, Samuel Wu <wusamuel@google.com>, 
+ Shuah Khan <shuah@kernel.org>, linux-kselftest@vger.kernel.org, 
+ linux-kernel@vger.kernel.org, tweek@google.com, 
+ =?utf-8?q?Geyslan_Greg=C3=B3rio?= <gg@condado.dev>
+X-Mailer: b4 0.14.3
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1796644882; l=4519;
+ i=gg@condado.dev; s=20261205; h=from:subject:message-id;
+ bh=7WJLbvr3LMsroDCh7FRzJTU/JY1Z6nuwhQYma6yl/PM=;
+ b=MO8F4fFh9+/SrcZNqIKanIUpqj5lW3QlJio3pLUSsBoe6KS/o5L8N5Wbsn48j+mxQu/Nr2LsC
+ cd7TrbRKlWQCrTowW0/p/lz4STpCtS3Xn4KrTskP1tVFjHxv9gY88Ek
+X-Developer-Key: i=gg@condado.dev; a=ed25519;
+ pk=iqdtnNU73f31AFToNb/1HhaWgNZlFWKaIzcm7iTVwI4=
+X-Endpoint-Received: by B4 Relay for gg@condado.dev/20261205 with auth_id=1757
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-__audit_inode_child() looks for an existing PATH record of the child
-before it adds a new one. Since commit 57c59f5837bd ("audit: fix
-filename matching in __audit_inode() and __audit_inode_child()") the
-search no longer checks that a candidate belongs to the parent it has
-found: it skips found_parent->name_len bytes of the candidate's name and
-compares the rest with the dentry name, or compares the whole name when
-that is a bare file name. A record added for a file of the same name in
-another directory can then match.
+A program can declare a kfunc __weak, test it with bpf_ksym_exists() and
+call it only where it exists. On a kernel built without
+CONFIG_DEBUG_INFO_BTF this fails: any typed ksym makes libbpf load
+vmlinux BTF, and the object load fails with -ESRCH even when every
+typed ksym is weak. We hit this with bpf_preempt_disable() and
+bpf_preempt_enable(), declared weak in a tracing program that also runs
+on Ubuntu 20.04 kernels older than 5.4.0-92, which have no BTF.
 
-For rename("/tmp/a/f", "/tmp/b/f") over an existing /tmp/b/f, the source
-is recorded first as DELETE "/tmp/a/f". The call for the target finds
-the parent "/tmp/b/" and then the source's record, because both parents
-have the same length. The target's inode goes into the source's record
-and the target gets no record of its own: a "-F dir=" rule logs the
-target's inode under the source's name, and a watch on /tmp/a/f does not
-fire. The lengths do not matter for relative names: "mv f ../b/" run
-inside /tmp/a calls renameat2(AT_FDCWD, "f", <fd of /tmp/b>, "f"), and
-rename("f", "../b/f") matches through the bare name. RENAME_EXCHANGE and
-a rename in the other direction get the same wrong inodes.
+Patch 1 stops kallsyms_cb() from resolving typed ksyms. Without it, a
+weak typed variable that kernel BTF lacks is relocated with BTF id 0
+when the object also has a typeless ksym, and the verifier rejects the
+program. Patch 2 would run into that on every kernel without BTF.
 
-Since commit c8a3dfe73159 ("audit: merge loops in __audit_inode_child()")
-a candidate seen before the parent record is compared with its own
-parent length instead, so the target of a symlink can match:
-symlink("elsewhere/f", "/tmp/b/f") records the new symlink as CREATE
-"elsewhere/f".
+Patch 2 has bpf_object__resolve_ksyms_btf_id() load vmlinux BTF itself
+and leave the typed ksyms unresolved when there is none.
+bpf_object__resolve_externs() still rejects an unresolved strong one.
 
-Bring back the check that commit 4fa6b5ecbf09 ("audit: overhaul
-__audit_inode_child to accomodate retrying") had: once the parent record
-is found, only a record that shares its name, as the records added here
-do, can be the child. Comparing the strings is not enough: two names
-that read the same can be relative to different directories. A
-candidate seen before the parent record is dropped unless it shares the
-parent's name. Nothing changes when no parent record is found.
+Patch 3 adds a ksyms_btf subtest. The test kernel has BTF, so a child
+hides /sys/kernel/btf in its own mount namespace.
 
-Fixes: 57c59f5837bd ("audit: fix filename matching in __audit_inode() and __audit_inode_child()")
-Fixes: c8a3dfe73159 ("audit: merge loops in __audit_inode_child()")
-Signed-off-by: Jvc0n <jvc0n@proton.me>
----
-Reproducer:
+How this series was made: I wrote it with Claude Code, an LLM coding
+agent. From my instructions it traced the failure, wrote the patches
+and this letter, searched the bpf archive for earlier discussion, and
+built and ran the tests below. I reviewed the code, the tests and the
+results, and I answer for all of it.
 
-	mkdir -p /tmp/t/a /tmp/t/b
-	touch /tmp/t/a/f /tmp/t/b/f
-	auditctl -w /tmp/t/a/f -p wa -k t
-	mv /tmp/t/a/f /tmp/t/b/f
-	ausearch -i -k t | grep type=PATH
+Tested on x86_64 with the selftests config, in QEMU with the BPF CI
+root filesystem, with libbpf of bpf-next ("base") and with the series:
 
-Without the patch this prints nothing. With it the rename is logged with
-DELETE records for /tmp/t/a/f and /tmp/t/b/f, each with its own inode,
-and a CREATE record for /tmp/t/b/f.
+1. A kernel built without CONFIG_DEBUG_INFO_BTF and a small loader:
 
-Tested in a QEMU guest with auditd, on 7.4-rc5 (d14d00a5fea1) with and
-without this patch, and with the patch on audit/dev (b578f5f0ec).
+   object                               base     series
+   the object of patch 3                -ESRCH   loads, ksyms absent
+   weak typed ksyms and CO-RE,          -ESRCH   loads, ksyms absent,
+     btf_custom_path from pahole                 CO-RE read correct
+   the same, no btf_custom_path         -ESRCH   -ESRCH
+   weak and strong typed ksyms          -ESRCH   -ESRCH
+   strong typed ksyms (test_ksyms_btf)  -ESRCH   -ESRCH
+   weak kfunc called without a guard    -ESRCH   verifier rejects it
+   the example of patch 1               -ESRCH   loads
 
-Renames over an existing file of the same name in a sibling directory:
-absolute paths with parents of the same length, RENAME_EXCHANGE, the
-other direction, "mv f ../b/" and rename("f", "../b/f") run inside the
-source directory, renameat2() of "./f" relative to two directory file
-descriptors, and RENAME_EXCHANGE that way. Without the patch every one
-of them, when allowed, leaves a record with the wrong inode, and a watch
-on the source sees nothing for the four that move the source away
-("mv f ../b/" included). With it every child record carries the inode
-of the file its name refers to and the watch fires. symlink() with a
-target that ends in the new name ("elsewhere/f", and the new path with a
-trailing slash) is now recorded under the new name.
+   "Error loading vmlinux BTF: -ESRCH" is printed in every case. For
+   the unguarded call the log reads "kfunc 'bpf_rcu_read_lock' is
+   referenced but wasn't resolved".
 
-A matrix of 264 cases in one directory (unlink, rmdir, rename,
-RENAME_EXCHANGE, rename between two links of one inode, open(O_CREAT),
-mkdir, mknod, link, symlink; allowed, or refused by DAC, Landlock,
-AppArmor or a read-only mount; "-w", "-F path=", "-F dir=" and syscall
-rules) gives the same records with and without the patch, inode numbers
-included. audit-testsuite file_create, file_delete and file_rename give
-the same results. A new test, tests/file_rename_xdir, fails without the
-patch and passes with it; I will send it to audit-testsuite.
+2. The same kernel built with BTF. Every object loads with both and
+   its ksyms resolve, except the example of patch 1, which base
+   rejects ("pseudo btf_id 0 in ldimm64 isn't KIND_VAR or
+   KIND_FUNC"). With /sys/kernel/btf hidden, the object of patch 3
+   behaves as on the kernel without BTF. With a garbage or an empty
+   /sys/kernel/btf/vmlinux, it fails to load.
 
-Kernels before c8a3dfe73159 have the two-loop version of this function.
-There the fix should be the check 57c59f5837bd removed:
+3. "./test_progs -d @DENYLIST" on the kernel with BTF, linked
+   statically, with the series and with the same tests on base:
 
-	if (found_parent && (n->name != found_parent->name))
-		continue;
+     series:  Summary: 894/9278 PASSED, 169 SKIPPED, 4/8 FAILED
+     base:    Summary: 893/9276 PASSED, 170 SKIPPED, 5/9 FAILED
 
-I have not tested that on a stable tree.
-
-Records with a name of their own (AUDIT_TYPE_UNKNOWN) no longer match as
-the child once a parent record is found. In everything I ran the only
-such record was the target of symlink(), which is not a path of the
-operation. If there is a case where one should still match, please tell
-me.
-
-Once the parent is known, a pointer compare runs before the string
-compare; nothing changes when no parent record is found.
-
-Assisted-by: Claude Code
----
- kernel/auditsc.c | 26 ++++++++++++++++++--------
- 1 file changed, 18 insertions(+), 8 deletions(-)
-
-diff --git a/kernel/auditsc.c b/kernel/auditsc.c
-index 31c45f681b..2377922020 100644
---- a/kernel/auditsc.c
-+++ b/kernel/auditsc.c
-@@ -2422,27 +2422,37 @@ void __audit_inode_child(struct inode *parent,
- 		     !audit_compare_dname_path(dname, n->name->name, n->name_len))) {
- 			n->type = AUDIT_TYPE_PARENT;
- 			found_parent = n;
--			if (found_child)
-+			/* a child seen before the parent has to share its name */
-+			if (found_child && found_child->name == n->name)
- 				break;
-+			found_child = NULL;
- 			continue;
- 		}
- 
--		/* is there a matching child entry? */
-+		/*
-+		 * is there a matching child entry?  Once the parent is known,
-+		 * only a record that shares its name can be the child: another
-+		 * name may be relative to another directory, even if it reads
-+		 * the same.
-+		 */
- 		if (!found_child &&
- 		    (n->type == type || n->type == AUDIT_TYPE_UNKNOWN) &&
--		    (!strcmp(dname->name, n->name->name) ||
-+		    (found_parent ?
-+		     n->name == found_parent->name &&
- 		     !audit_compare_dname_path(dname, n->name->name,
--						found_parent ?
--						found_parent->name_len :
--						AUDIT_NAME_FULL))) {
--			if (n->type == AUDIT_TYPE_UNKNOWN)
--				n->type = type;
-+					       found_parent->name_len) :
-+		     (!strcmp(dname->name, n->name->name) ||
-+		      !audit_compare_dname_path(dname, n->name->name,
-+						AUDIT_NAME_FULL)))) {
- 			found_child = n;
- 			if (found_parent)
- 				break;
- 		}
- 	}
- 
-+	if (found_child && found_child->type == AUDIT_TYPE_UNKNOWN)
-+		found_child->type = type;
-+
- 	if (!found_parent) {
- 		/* create a new, "anonymous" parent record */
- 		n = audit_alloc_name(context, AUDIT_TYPE_PARENT);
+The new subtest fails with base and passes with the series.
+   build_id/raw-tp-nofault-paged-out was skipped in the base run and
+   passed in the other. attach_probe/uprobe-lib, file_reader,
+   uprobe_autoattach and three verifier_passes fixups subtests fail in
+   both runs.
 
 ---
-base-commit: b578f5f0ec78ad6cd189ecec4a8ad7fbe1a087ab
-change-id: 20261207-audit-child-pairing-91d31c676e47
+Changes in v2:
+- Patch 2: load vmlinux BTF in bpf_object__resolve_ksyms_btf_id() and
+  treat -ESRCH there as no BTF, instead of the enum in
+  obj_needs_vmlinux_btf(). The "Error loading vmlinux BTF" warning
+  stays. (Alexei)
+- Patch 3: one object without CO-RE and one subtest. (Alexei)
+  A missing /sys/kernel/btf no longer fails the subtest. (sashiko)
+- Kernel style for multi-line comments. (Alexei, sashiko)
+- Link to v1: https://lore.kernel.org/r/20261205-libbpf-weak-typed-ksyms-no-vmlinux-btf-v1-0-77cc642f7d4b@condado.dev
+
+---
+Geyslan Gregório (3):
+      libbpf: Do not resolve typed ksyms through kallsyms
+      libbpf: Load objects with weak typed ksyms on kernels without BTF
+      selftests/bpf: Test weak typed ksyms without vmlinux BTF
+
+ tools/lib/bpf/libbpf.c                             | 26 ++++-----
+ tools/testing/selftests/bpf/prog_tests/ksyms_btf.c | 65 ++++++++++++++++++++++
+ .../selftests/bpf/progs/test_ksyms_weak_no_btf.c   | 33 +++++++++++
+ 3 files changed, 111 insertions(+), 13 deletions(-)
+---
+base-commit: 653033585181fecef93476a030e8b6a4abad65cc
+change-id: 20261205-libbpf-weak-typed-ksyms-no-vmlinux-btf-b19f8c5a8928
 
 Best regards,
---  
-Jvc0n <jvc0n@proton.me>
+-- 
+Geyslan Gregório <gg@condado.dev>
 
