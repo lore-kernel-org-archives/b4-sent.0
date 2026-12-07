@@ -1,173 +1,362 @@
+From: Andreas Claesson <andreas@aclaesson.com>
+Date: Mon, 07 Dec 2026 08:02:26 +0000
+Subject: [PATCH v4] ksmbd: build a response when the connection state stops
+ a request
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261207-ktls-close-v3-v3-1-45861e42ea9f@certik.com>
-X-B4-Tracking: v=1; b=H4sIADZnFmsC/yWMywrCMBBFf6XM2oE81KK/Ii7yGG00JJKJRSj99
- yZ1eQ/3nAWYSiCG67BAoTlwyKkNfRjATSY9CYNvG5RQZ6nEiO8aGV3MTDhr9BcpRqvl6WgsNOd
- T6BF+e+8GiSrc/5C/9kWu9lK/WdN0W0xyU0dMydecI3YO67oBXZYs/JYAAAA=
-X-Change-ID: 20261207-ktls-close-v3-d9107b3154ab
-From: Dickson Wu <dickson.wu@certik.com>
-Date: Mon, 07 Dec 2026 07:55:00 +0000
-Subject: [PATCH net v3] tls: avoid blocking sends from workqueue context
-To: netdev@vger.kernel.org
-Cc: John Fastabend <john.fastabend@gmail.com>, 
- Jakub Kicinski <kuba@kernel.org>, Sabrina Dubroca <sd@queasysnail.net>, 
- "David S. Miller" <davem@davemloft.net>, Eric Dumazet <edumazet@kernel.org>, 
- Paolo Abeni <pabeni@redhat.com>, Willem de Bruijn <willemb@google.com>, 
- Simon Horman <horms@kernel.org>, Vakul Garg <vakul.garg@nxp.com>, 
- Jiayuan Chen <jiayuan.chen@linux.dev>, 
- syzbot+ca1345cca66556f3d79b@syzkaller.appspotmail.com, security@kernel.org
+Message-Id: <20261207-ksmbd-conn-state-rsp-v4-1-fc78223c05a6@aclaesson.com>
+X-B4-Tracking: v=1; b=H4sIABFoFmsC/4XNQQ7CIBQE0KsY1mLgU2x15T2MCwpfRS0Yfm00T
+ e8urRsTNS4nmXnTM8Lkkdh61rOEnScfQw7FfMbs0YQDcu9yZiBgKUFIfqamdtzGEDi1pkWe6Mp
+ VCXtX6WVpULA8vSbc+/vEbnevTLf6hLYdrbFx9NTG9Jh+Ozn2/lx0kku+MqpyujS1cHpj7MUgU
+ QwLGxs23nTwDsEPCDIktEYHK1CFc98g9Q4VPyCVoVooVLaSZaE+oGEYni5tck1gAQAA
+X-Change-ID: 20261201-ksmbd-conn-state-rsp-372fd8567ae0
+To: Namjae Jeon <linkinjeon@kernel.org>
+Cc: Ian Bridges <icb@fastmail.org>, linux-cifs@vger.kernel.org, 
+ Tom Talpey <tom@talpey.com>, linux-kernel@vger.kernel.org, 
+ ChenXiaoSong <chenxiaosong@chenxiaosong.com>, 
+ Sergey Senozhatsky <senozhatsky@chromium.org>
 X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1796630326; l=7115;
- i=dickson.wu@certik.com; s=dickson-b4; h=from:subject:message-id;
- bh=GRhYDDFpuNZH/DFdYbfQYhsJT7o6pKx8XnWFO27o3JM=;
- b=+AOGyLkd180j905LO+14o80plX6bNp9q0De4h3eK9BovRWVgTS0D9uOVw4I1qP8z8WG3IyRep
- Q6osj2EqVS4Ad/DuieGpEd+J3NANgNDqwn3Z6T8wQcZRrGI+CpoULdI
-X-Developer-Key: i=dickson.wu@certik.com; a=ed25519;
- pk=fxH7FS4FdojeJSGLJzgKdfO51Rvr4EW30yinj2mc1vg=
-X-Endpoint-Received: by B4 Relay for dickson.wu@certik.com/dickson-b4 with auth_id=1647
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1796630546; l=13661;
+ i=andreas@aclaesson.com; s=20261109; h=from:subject:message-id;
+ bh=W4Roy/j/ASxd3gmfY6r5yHcmMYhOUnkZQp64r+JyipY=;
+ b=j+s5HSa6mfPRNkS9L9U/OO96liAWh+SAmoLQ9D67XxyyHMIDcIR2VtzJH/xlyd51tUQ7zWhJe
+ GsnPx5HD9uyBul0SpjcX5UyxJ8R+b8V0mQDTe5a/QEcXYw2qHVy5cW3
+X-Developer-Key: i=andreas@aclaesson.com; a=ed25519;
+ pk=oC+38UX0rqcrEjNMgnKAF1zmrTUMbQ2aH/P5Z4TZOIQ=
+X-Endpoint-Received: by B4 Relay for andreas@aclaesson.com/20261109 with auth_id=1465
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-tx_work_handler() calls tls_tx_records(sk, -1), so each record is
-pushed with the flags of the sendmsg() call that created it. When a
-blocking send returns early and leaves a partially sent record, the
-work handler pushes the rest with blocking flags. If sk_sndtimeo is
-infinite (the default, or an SO_SNDTIMEO cleared after the partial
-send) and the peer keeps its window closed, the worker sleeps in
-sk_stream_wait_memory() with no bound. tls_sk_proto_close() then waits
-for it in disable_delayed_work_sync(), so the closing task sits in D
-state and ignores SIGKILL.
+__process_request() does not run a request when the connection is
+exiting or needs to reconnect. check_conn_state() then writes
+STATUS_CONNECTION_DISCONNECTED at the start of the response buffer,
+through a struct smb_hdr, which is the SMB1 header, and
+__process_request() returns SERVER_HANDLER_CONTINUE, so
+__handle_ksmbd_work() goes on to set the credits and to decide whether
+to sign the response.
 
-Each such socket holds a system_wq worker. With the tls module loaded,
-an unprivileged local user can occupy all events workers on a CPU this
-way (1024 on a one-CPU test guest), which stalls
-schedule_on_each_cpu() callers.
+Since commit e2b76ab8b5c9 ("ksmbd: add support for read compound") a
+response is only sent if it is pinned with ksmbd_iov_pin_rsp(), and
+check_conn_state() does not pin one.
 
-Pass MSG_DONTWAIT from the work handler. On -EAGAIN the record stays on
-tx_list and tls_sw_write_space() schedules the work again when TCP has
-room. One case has no such callback: when the TCP write and retransmit
-queues are empty, tcp_sendmsg_locked() calls sk_write_space before it
-returns, while splicing_pages is still set, so tls_write_space() skips
-tls_sw_write_space(). In that case the handler requeues itself one
-tick later.
+For a single request nothing is sent. On a session that does not
+require signing nothing is signed either, because the command value
+that is passed to is_sign_req() has not been read yet and is still
+zero, which smb2_is_sign_req() takes for a NEGOTIATE.
 
-The close flush can block the same way. tls_sw_release_resources_tx()
-usually runs in a live task calling close(), where a signal ends the
-wait. Two callers have no such signal. The last fput can run from
-delayed_fput, for example when AF_UNIX garbage collection frees an
-SCM_RIGHTS cycle, and then a kworker blocks in sk_stream_wait_memory()
-and holds up every later delayed fput. An exiting task closes its files
-in exit_files() after exit_signals() has set PF_EXITING, and no signal
-can wake it after that, so a task that calls exit_group() or takes a
-thread-directed SIGKILL with a partial record queued stays in do_exit()
-until the peer opens its window or resets. Use MSG_DONTWAIT for the
-close flush when the task is a kthread or is exiting, as inet_release()
-does for SO_LINGER. Records it cannot push are freed with the rest of
-tx_list, as they are when a signal interrupts the flush in a live task.
-A close() from a live user task keeps the blocking flush. In-kernel TLS
-users (sunrpc, nvme-tcp) call kernel_sock_shutdown() before the release
-on their normal teardown paths, so the flush has nothing it can send
-there either way.
+For a later command of a compound, that value is still the one of the
+previous command, so a signed compound is signed. The status is not in
+the response of that command either: with the SMB1 layout it overwrites
+part of StructureSize, CreditCharge and the low byte of Status in the
+header of the first response. The signing code then does not find the
+response it is asked to sign:
 
-The worker no longer applies the saved per-record flags, such as
-MSG_MORE or MSG_NOSIGNAL, which belong to a sendmsg() call that has
-already returned.
+  WARNING: fs/smb/server/smb2pdu.c:13151 at smb2_get_sign_rsp_iov+0x13d/0x260
+  Workqueue: ksmbd-io handle_ksmbd_work
+  Call Trace:
+   smb3_set_sign_rsp+0x2ba/0x510
+   handle_ksmbd_work+0x10a2/0x27a0
 
-Jiayuan Chen proposed MSG_DONTWAIT for the worker earlier with a new
-extra_flags argument to tls_tx_records() (Link below). This version
-needs no new argument.
+A client with a session can trigger this. One connection sends a signed
+compound of a LOCK that blocks and a NEGOTIATE. A second connection
+then sends a SESSION_SETUP with the PreviousSessionId of that session.
+destroy_previous_session() marks the first connection as
+KSMBD_SESS_NEED_RECONNECT and wakes the blocked LOCK, and the NEGOTIATE
+that follows it is stopped by check_conn_state(). A second NEGOTIATE on
+the connection of the compound, which sets it exiting, has the same
+effect on the command after the blocked LOCK.
 
-Reported-by: syzbot+ca1345cca66556f3d79b@syzkaller.appspotmail.com
-Closes: https://syzkaller.appspot.com/bug?extid=ca1345cca66556f3d79b
-Link: https://lore.kernel.org/netdev/20260227063231.168520-1-jiayuan.chen@linux.dev/
-Fixes: a42055e8d2c3 ("net/tls: Add support for async encryption of records for performance")
-Signed-off-by: Dickson Wu <dickson.wu@certik.com>
+Build the response with the set_rsp_status() operation, which writes
+the status into the response of the current command and pins an error
+response, and return SERVER_HANDLER_ABORT, as the other early error
+paths of __process_request() do. This skips the credit and signing
+steps of __handle_ksmbd_work(), which must not run for a request whose
+MessageId, CreditCharge and signature have not been checked.
+
+If the request is signed, validate it and check its signature against
+its session, which must be valid and the one named in the request.
+Validation uses the MessageId, so such a request is charged and granted
+credits like any other, and its response is signed.
+
+Otherwise the request is not charged and the response is not signed. It
+carries the credits that the earlier commands of a compound were
+granted. A single request that is signed, or whose session requires
+signing, gets no response. A later command of a compound is still
+answered: the previous response already points to it. An encrypted
+request is answered encrypted, as before.
+
+Move the handling of the last response of a compound out of
+is_chained_smb2_message() into smb2_end_compound_rsp(), so that it can
+be used here before signing.
+
+Fixes: e2b76ab8b5c9 ("ksmbd: add support for read compound")
+Assisted-by: Claude:claude-mythos-5-2
+Signed-off-by: Andreas Claesson <andreas@aclaesson.com>
 ---
+Found with syzkaller, using local descriptions for ksmbd.
+
+Tested on ksmbd-for-next (87ff512becd4) in QEMU with KASAN, with the
+reproducer from the commit message and variants of it.
+
+Without the patch: the warning above, and only the LOCK response is
+sent, with status 0xc00000c0 instead of 0xc000007e.
+
+With the patch: no warning. The LOCK response (0xc000007e) is followed
+by one STATUS_CONNECTION_DISCONNECTED response:
+
+- NEGOTIATE, also with a wrong signature or a CreditCharge of 65535:
+  not signed, 64 credits (those of the LOCK)
+- ECHO with a valid signature: signed, the signature verifies, 128
+  credits (those of the LOCK and its own)
+- ECHO with a wrong signature: not signed, 64 credits
+
+A single request only gets here if it is already queued when the state
+changes, so it was tested with a kernel that delays every ECHO by 1.5 s
+in __handle_ksmbd_work() (test only):
+
+- signed ECHO: signed, the signature verifies, 64 credits
+- ECHO with a wrong signature: no response
+- unsigned ECHO: not signed, 0 credits
+- unsigned ECHO on a session that requires signing: no response
+
+Correction to v3: the NEGOTIATE "on a session that requires signing"
+did not test that. The session had negotiated encryption, which clears
+sess->sign. Without encryption the reproducer does not reach this path,
+so the case is tested for a single request only.
+
+Not tested: a failure to pin the error response, and a signed request
+on a session that is still in progress.
+
+Namjae, one point differs from what you asked for: a later command of a
+compound that cannot be authenticated is still answered, unsigned. The
+previous response already has NextCommand set, and send_no_response
+would drop the earlier responses too. ksmbd_sign_expired_rsp() leaves a
+chained error response unsigned in the same way. If you prefer to drop
+the whole compound response, I will change it.
+
+Ian, I did not carry your tags, because the code changed.
+---
+Changes in v4 (all from the Sashiko review of v3):
+- Charge a validated request and grant its credits as usual. Validation
+  uses its MessageId, so v3 left total_credits out of step with the
+  sequence window.
+- Sign only for a valid session that is the one named in the request.
+- Stop when the error response could not be pinned.
+- Link to v3: https://patch.msgid.link/20261204-ksmbd-conn-state-rsp-v3-1-b03e3c81743d@aclaesson.com
+
 Changes in v3:
-- Also use MSG_DONTWAIT for the close flush when the task is exiting
-  (PF_EXITING). v2 kept it blocking there, and exit_group() or a
-  thread-directed SIGKILL left the task in do_exit() (Willem de Bruijn).
-- Rebased on net/main 229a3df3965f.
-- v2: https://lore.kernel.org/r/20261128-ktls-close-v2a-v2-1-68a955cbbbcb@certik.com
+- Do not charge the stopped request, and return the credits that the
+  earlier commands of a compound were granted in its response (Namjae).
+- Sign the response if the request is signed, after the request has
+  been validated and its signature checked. Send no response to a
+  single request that cannot be authenticated (Namjae).
+- Move the handling of the last response of a compound from
+  is_chained_smb2_message() into smb2_end_compound_rsp(), and use it
+  for the response to the stopped request.
+- Link to v2: https://patch.msgid.link/20261202-ksmbd-conn-state-rsp-v2-1-055ed29234dd@aclaesson.com
 
 Changes in v2:
-- Also use MSG_DONTWAIT for the close flush when it runs in a kthread.
-  v1 left it blocking, and a delayed_fput kworker could still hang
-  there (Sashiko review).
-- Requeue the work one tick later after -EAGAIN with empty TCP queues,
-  where tls_write_space() skips the TLS callback (Sashiko review).
-- Say that the worker wait is unbounded only with an infinite
-  sk_sndtimeo.
-- v1: https://lore.kernel.org/r/20261127-ktls-close-c-v1-1-1470bb718a8d@certik.com
+- Stop processing the work after the error response is built, so that
+  the credit and signing steps do not run for a request that was not
+  verified. v1 signed the response to a stopped command without checking
+  its signature, and pinned the error response twice when the credit
+  step failed. Both were found by the Sashiko review and confirmed by
+  Ian Bridges.
+- Link to v1: https://patch.msgid.link/20261201-ksmbd-conn-state-rsp-v1-1-9a38d57ab0d5@aclaesson.com
+---
+ fs/smb/server/server.c  | 75 +++++++++++++++++++++++++++++++++++++++++--------
+ fs/smb/server/smb2pdu.c | 45 ++++++++++++++++++-----------
+ fs/smb/server/smb2pdu.h |  1 +
+ 3 files changed, 93 insertions(+), 28 deletions(-)
 
-Tested on one-CPU x86_64 UML with KASAN at net/main 229a3df3965f, as
-uid 1000 with no capabilities or namespaces, over loopback:
-- Exit close: a 256 KiB send to a peer with a closed window is cut
-  short, then the task that owns the last fd calls exit_group(), or is
-  hit with tgkill(SIGKILL) while blocked in the send. Stock and v2 stay
-  in do_exit() under tls_sw_release_resources_tx() and
-  sk_stream_wait_memory(), and a second SIGKILL does not end them. v3:
-  the task is reaped in 1 ms (exit_group) and 11 ms (SIGKILL). A
-  process-directed kill(pid, SIGKILL) does not hang on stock: the shared
-  SIGKILL stays pending and interrupts the flush.
-- Deferred fput through an AF_UNIX SCM_RIGHTS cycle: no blocked close
-  worker.
-- The v1 close-hang test: a live closer stays in S state in the normal
-  close flush and SIGKILL ends it.
-- 1900 kTLS pairs, each with a partial send under a 20 ms SO_SNDTIMEO
-  that is then reset to infinite, 30 s hold: 0 busy events workers,
-  /proc/sys/vm/stat_refresh writes 11-12 ms throughout.
-- Controls: an ordinary close delivered all 32768 accepted bytes; with
-  the sender idle after the worker got -EAGAIN, a slow reader still got
-  all 32768 bytes; an uninterrupted send delivered all 262144 bytes.
-- No KASAN, BUG or WARNING in any run.
-
-Not covered: I found the empty-queue requeue gap by reading the code
-and did not hit it at runtime, since UML here has only synchronous
-crypto. If TCP memory stays exhausted while both queues are empty, the
-worker retries once per tick until memory frees up. Async crypto and
-device offload were not exercised.
-
-This was found and the fix prepared with AI coding tools (OpenAI Codex
-agents, with review by Claude). I went over the analysis, the review
-and the patch before signing off.
-
- net/tls/tls_sw.c | 12 ++++++++++--
- 1 file changed, 10 insertions(+), 2 deletions(-)
-
-diff --git a/net/tls/tls_sw.c b/net/tls/tls_sw.c
-index efff7a02aef2..93e317eb743c 100644
---- a/net/tls/tls_sw.c
-+++ b/net/tls/tls_sw.c
-@@ -2338,7 +2338,8 @@ void tls_sw_release_resources_tx(struct sock *sk)
- 	/* Wait for any pending async encryptions to complete */
- 	tls_encrypt_async_wait(ctx);
+diff --git a/fs/smb/server/server.c b/fs/smb/server/server.c
+index 962f12e969ba..fda824ba3224 100644
+--- a/fs/smb/server/server.c
++++ b/fs/smb/server/server.c
+@@ -96,15 +96,8 @@ char *ksmbd_work_group(void)
+  */
+ static inline int check_conn_state(struct ksmbd_work *work)
+ {
+-	struct smb_hdr *rsp_hdr;
+-
+-	if (ksmbd_conn_exiting(work->conn) ||
+-	    ksmbd_conn_need_reconnect(work->conn)) {
+-		rsp_hdr = smb_get_msg(work->response_buf);
+-		rsp_hdr->Status.CifsError = STATUS_CONNECTION_DISCONNECTED;
+-		return 1;
+-	}
+-	return 0;
++	return ksmbd_conn_exiting(work->conn) ||
++	       ksmbd_conn_need_reconnect(work->conn);
+ }
  
--	tls_tx_records(sk, -1);
-+	tls_tx_records(sk, current->flags & (PF_KTHREAD | PF_EXITING) ?
-+		       MSG_DONTWAIT : -1);
+ /*
+@@ -167,6 +160,64 @@ static int ksmbd_set_failed_rsp_credits(struct ksmbd_work *work)
+ 	return 0;
+ }
  
- 	/* Free up un-sent records in tx_list. First, free
- 	 * the partially sent record if any at head of tx_list.
-@@ -2438,10 +2439,17 @@ static void tx_work_handler(struct work_struct *work)
- 		return;
- 
- 	if (mutex_trylock(&tls_ctx->tx_lock)) {
-+		bool retry;
-+		int ret;
++/*
++ * The connection state stops this request before it is validated. Answer
++ * it with STATUS_CONNECTION_DISCONNECTED.
++ *
++ * If the request is signed, it is validated and its signature is checked
++ * against its session, which must be valid. Then the request has used its
++ * MessageId, so it is charged and granted credits like any other request,
++ * and the response is signed.
++ *
++ * Otherwise the request is not charged and the response is not signed. The
++ * response ends the work, so it carries the credits that the earlier
++ * commands of a compound were granted. A single request that is signed, or
++ * whose session requires signing, gets no response. A later command of a
++ * compound is still answered: the previous response already points to a
++ * next one, and dropping the message would also drop the responses to the
++ * commands before it.
++ */
++static void ksmbd_conn_state_rsp(struct ksmbd_work *work)
++{
++	struct ksmbd_conn *conn = work->conn;
++	struct smb2_hdr *hdr;
++	bool verified = false;
 +
- 		lock_sock(sk);
--		tls_tx_records(sk, -1);
-+		ret = tls_tx_records(sk, MSG_DONTWAIT);
-+		retry = ret == -EAGAIN && tcp_rtx_and_write_queues_empty(sk);
- 		release_sock(sk);
- 		mutex_unlock(&tls_ctx->tx_lock);
-+		if (retry &&
-+		    !test_and_set_bit(BIT_TX_SCHEDULED, &ctx->tx_bitmask))
-+			schedule_delayed_work(&ctx->tx_work.work, 1);
- 	} else if (!test_and_set_bit(BIT_TX_SCHEDULED, &ctx->tx_bitmask)) {
- 		/* Someone is holding the tx_lock, they will likely run Tx
- 		 * and cancel the work on their way out of the lock section.
--- 
-2.43.0
++	if (work->sess && !work->encrypted && conn->ops->is_sign_req) {
++		bool signed_req;
++		u64 sess_id;
++
++		hdr = ksmbd_req_buf_next(work);
++		sess_id = le64_to_cpu(hdr->SessionId);
++		signed_req = conn->ops->is_sign_req(work,
++						    conn->ops->get_cmd_val(work));
++		if (signed_req &&
++		    work->sess->state == SMB2_SESSION_VALID &&
++		    (sess_id == work->sess->id || sess_id == ULLONG_MAX) &&
++		    !ksmbd_verify_smb_message(work) &&
++		    conn->ops->check_sign_req(work)) {
++			verified = true;
++		} else if ((signed_req || work->sess->sign) &&
++			   !work->next_smb2_rcv_hdr_off) {
++			work->send_no_response = 1;
++			return;
++		}
++	}
++
++	conn->ops->set_rsp_status(work, STATUS_CONNECTION_DISCONNECTED);
++	if (work->send_no_response || !conn->ops->set_rsp_credits)
++		return;
++
++	if (verified && ksmbd_set_failed_rsp_credits(work))
++		verified = false;
++
++	smb2_end_compound_rsp(work);
++	hdr = ksmbd_resp_buf_curr(work);
++	hdr->CreditRequest = cpu_to_le16(work->credits_granted);
++	if (verified)
++		conn->ops->set_sign_rsp(work);
++}
++
+ #define SERVER_HANDLER_CONTINUE		0
+ #define SERVER_HANDLER_ABORT		1
+ 
+@@ -178,8 +229,10 @@ static int __process_request(struct ksmbd_work *work, struct ksmbd_conn *conn,
+ 	bool signed_req;
+ 	int ret;
+ 
+-	if (check_conn_state(work))
+-		return SERVER_HANDLER_CONTINUE;
++	if (check_conn_state(work)) {
++		ksmbd_conn_state_rsp(work);
++		return SERVER_HANDLER_ABORT;
++	}
+ 
+ 	if (ksmbd_verify_smb_message(work)) {
+ 		conn->ops->set_rsp_status(work, STATUS_INVALID_PARAMETER);
+diff --git a/fs/smb/server/smb2pdu.c b/fs/smb/server/smb2pdu.c
+index 89aad1acb370..75045b3db8d5 100644
+--- a/fs/smb/server/smb2pdu.c
++++ b/fs/smb/server/smb2pdu.c
+@@ -676,6 +676,32 @@ static bool smb2_compound_has_failed(struct ksmbd_work *work,
+ 	return true;
+ }
+ 
++/**
++ * smb2_end_compound_rsp() - finish the last response of a compound
++ * @work:	smb work containing the response buffer
++ *
++ * The response that was built last is the last one of a compound, also when
++ * the compound ends early. Align it to 8 bytes and make it the current
++ * response, which is the one the caller signs. A single response is left as
++ * it is.
++ */
++void smb2_end_compound_rsp(struct ksmbd_work *work)
++{
++	unsigned int len;
++
++	if (!work->next_smb2_rcv_hdr_off)
++		return;
++
++	len = ALIGN(get_rfc1002_len(work->response_buf), 8);
++	len = len - get_rfc1002_len(work->response_buf);
++	if (len) {
++		ksmbd_debug(SMB, "padding len %u\n", len);
++		work->iov[work->iov_idx].iov_len += len;
++		inc_rfc1001_len(work->response_buf, len);
++	}
++	work->curr_smb2_rsp_hdr_off = work->next_smb2_rsp_hdr_off;
++}
++
+ /**
+  * is_chained_smb2_message() - check for chained command
+  * @work:	smb work containing smb request buffer
+@@ -685,7 +711,7 @@ static bool smb2_compound_has_failed(struct ksmbd_work *work,
+ bool is_chained_smb2_message(struct ksmbd_work *work)
+ {
+ 	struct smb2_hdr *hdr = smb_get_msg(work->request_buf);
+-	unsigned int len, next_cmd;
++	unsigned int next_cmd;
+ 
+ 	if (hdr->ProtocolId != SMB2_PROTO_NUMBER)
+ 		return false;
+@@ -727,22 +753,7 @@ bool is_chained_smb2_message(struct ksmbd_work *work)
+ 	}
+ 
+ last_rsp:
+-	if (work->next_smb2_rcv_hdr_off) {
+-		/*
+-		 * This is the last response of a compound, also when the
+-		 * compound ends early because the next command does not fit.
+-		 * Align it to 8 bytes and make it the current response, which
+-		 * is the one the caller signs.
+-		 */
+-		len = ALIGN(get_rfc1002_len(work->response_buf), 8);
+-		len = len - get_rfc1002_len(work->response_buf);
+-		if (len) {
+-			ksmbd_debug(SMB, "padding len %u\n", len);
+-			work->iov[work->iov_idx].iov_len += len;
+-			inc_rfc1001_len(work->response_buf, len);
+-		}
+-		work->curr_smb2_rsp_hdr_off = work->next_smb2_rsp_hdr_off;
+-	}
++	smb2_end_compound_rsp(work);
+ 	return false;
+ }
+ 
+diff --git a/fs/smb/server/smb2pdu.h b/fs/smb/server/smb2pdu.h
+index 3edd7747b96f..d454f9813b97 100644
+--- a/fs/smb/server/smb2pdu.h
++++ b/fs/smb/server/smb2pdu.h
+@@ -386,6 +386,7 @@ int init_smb2_rsp_hdr(struct ksmbd_work *work);
+ bool smb2_check_compound_fid(struct ksmbd_work *work);
+ int smb2_allocate_rsp_buf(struct ksmbd_work *work);
+ bool is_chained_smb2_message(struct ksmbd_work *work);
++void smb2_end_compound_rsp(struct ksmbd_work *work);
+ int init_smb2_neg_rsp(struct ksmbd_work *work);
+ void smb2_set_err_rsp(struct ksmbd_work *work);
+ int smb2_check_user_session(struct ksmbd_work *work);
+
+---
+base-commit: 87ff512becd45a08c44fd47a9f03e607af9ef6bd
+change-id: 20261201-ksmbd-conn-state-rsp-372fd8567ae0
+
+Best regards,
+--  
+Andreas Claesson <andreas@aclaesson.com>
 
