@@ -1,70 +1,90 @@
-From: Igor Velkov <iav@iav.lv>
-Date: Mon, 07 Dec 2026 18:04:52 +0000
-Subject: [PATCH] arm64: dts: amlogic: meson-g12b-odroid-n2: use FAST_READ
- for the SPI NOR
+From: Robert Ijtsma <robertijtsma@gmail.com>
+Subject: [PATCH 0/3] media: qcom: iris: add Iris 1 (VPU 1.0) and
+ SM8150/SC8180X support
+Date: Mon, 07 Dec 2026 19:58:46 +0100
+Message-Id: <20261207-qcom-iris-sc8180x-v1-0-cea59ec42c95@gmail.com>
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261207-b4-n2-spi-nor-fast-read-v1-1-43ca235e658c@iav.lv>
-X-B4-Tracking: v=1; b=H4sIAEP1FmsC/x3MwQqDMAyA4VeRnA20mXS4VxkeoqYulyrJGELx3
- Vc8fof/r+BiKg6vroLJT1330hD7DpYPl01Q12agQClSeOI8YCH0Q7Hshpn9iya84jgknjNFHpc
- HtPowyXre5/d0XX88q58jaQAAAA==
-To: Neil Armstrong <neil.armstrong@linaro.org>, 
- Kevin Hilman <khilman@baylibre.com>
-Cc: Jerome Brunet <jbrunet@baylibre.com>, 
- Martin Blumenstingl <martin.blumenstingl@googlemail.com>, 
- Rob Herring <robh@kernel.org>, Krzysztof Kozlowski <krzk+dt@kernel.org>, 
- Conor Dooley <conor+dt@kernel.org>, devicetree@vger.kernel.org, 
- linux-arm-kernel@lists.infradead.org, linux-amlogic@lists.infradead.org, 
- linux-kernel@vger.kernel.org, Igor Velkov <iav@iav.lv>
-X-Mailer: b4 0.13.0
-X-Developer-Signature: v=1; a=openpgp-sha256; l=1433; i=iav@iav.lv;
- h=from:subject:message-id; bh=SgvZJYRBt5btlzQS+F8nTAp3uClZhYdts9Q2y7VxPaA=;
- b=owGbwMvMwCVmNH1q96v4SmbG02pJDNliX121CjIqAnd3sggkMG47/u/qsRfXE8+9YpixK67ZW
- TjFZT9/RykLgxgXg6yYIsuEQxq3MpZc/evvYf4AZg4rE8gQBi5OAZiI/StGhj7FbUWCx+W2rrzK
- tfj0jf93Kj6eubbg5RPeDbbSbNqT+qMYGZYv7LJbaD7rtavWTtWw8PJd12/NsJm3u13tm3kh43L
- PjSwA
-X-Developer-Key: i=iav@iav.lv; a=openpgp;
- fpr=90C228DA68A4D5FD4F4837E03297958BEA5F7903
-X-Endpoint-Received: by B4 Relay for iav@iav.lv/default with auth_id=1060
+X-B4-Tracking: v=1; b=H4sIAAAAAAAC/yXMwQ5DQBCA4VeROZtkdokuryIOrFEjQbvTikS8u
+ 20dv8P/H6AchBWq5IDAm6isS4RJE/BjuzwZpY8GS7Ywlh749uuMEkRRvTOOdsypLPqMS3J5C7F
+ 7BR5k/z/r5rZ+u4n95zeC87wAF2nY3HUAAAA=
+X-Change-ID: 20261207-qcom-iris-sc8180x-4096d3e9084a
+To: Bryan O'Donoghue <bod@kernel.org>, 
+ Vikash Garodia <vikash.garodia@oss.qualcomm.com>, 
+ Dikshita Agarwal <dikshita.agarwal@oss.qualcomm.com>, 
+ Abhinav Kumar <abhinav.kumar@linux.dev>, 
+ Mauro Carvalho Chehab <mchehab@kernel.org>, Rob Herring <robh@kernel.org>, 
+ Krzysztof Kozlowski <krzk+dt@kernel.org>, 
+ Conor Dooley <conor+dt@kernel.org>, Philipp Zabel <p.zabel@pengutronix.de>, 
+ Bjorn Andersson <andersson@kernel.org>, 
+ Konrad Dybcio <konradybcio@kernel.org>, Abel Vesa <abelvesa@kernel.org>
+Cc: Dmitry Baryshkov <lumag@kernel.org>, linux-media@vger.kernel.org, 
+ linux-arm-msm@vger.kernel.org, devicetree@vger.kernel.org, 
+ linux-kernel@vger.kernel.org, Robert Ijtsma <robertijtsma@gmail.com>
+X-Mailer: b4 0.15.2
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1796669928; l=2846;
+ i=robertijtsma@gmail.com; s=20261122; h=from:subject:message-id;
+ bh=0rrVCZ8TZgf1LzzGyyOxt0ZerU08nWUXYsJPT0/8lXI=;
+ b=1UdbM1uXBwmmwhAZ0O1YmIc0oVA4c+UBAZw2L1RsK/HUIoG7lHKgHlDT9sIN8HVgljWhYtZbq
+ wfazAqFSJctBmr9Qnni09gY5KJn0oSMLvYH7TsqlGejR8Gpblr+Uw9q
+X-Developer-Key: i=robertijtsma@gmail.com; a=ed25519;
+ pk=qiDyKVqFicxFIR5sB5m+p9SWPKL2/+mMoiQnUx0C9P0=
+X-Endpoint-Received: by B4 Relay for robertijtsma@gmail.com/20261122 with auth_id=1604
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-The MX25U6435F is rated for 104 MHz with FAST_READ (0Bh) but 50 MHz
-with READ (03h). The node asks for 104 MHz without m25p,fast-read, so
-the SPI NOR core reads with 03h above its rating: on ODROID-N2+ at
-111 MHz, 36 of 50 4 KiB blocks read back wrong.
+This series adds mainline qcom-iris support for Qualcomm Iris 1 (VPU 1.0,
+HW_VERSION 0x5010002f) found on SM8150 and SC8180X SoCs, along with its
+Devicetree binding schema and the SC8180X SoC video-codec node:
 
-Set m25p,fast-read. 0Bh read 200 of 200 blocks correctly at both
-111 MHz and 74 MHz, the rate spifc picks once its divider rounds up.
+1. dt-bindings: media: qcom,sm8150-iris: document SM8150 and SC8180X Iris VPU
+   Documents "qcom,sm8150-iris" and "qcom,sc8180x-iris" (with fallback to
+   "qcom,sm8150-iris"), covering the ARM9 controller AXI/AHB clocks
+   (GCC_VIDEO_AXIC_CLK, VIDEO_CC_IRIS_AHB_CLK, VIDEO_CC_MVSC_CORE_CLK),
+   MVS0 video codec slice (GCC_VIDEO_AXI0_CLK, VIDEO_CC_MVS0_CORE_CLK),
+   three BCR resets, VENUS/VCODEC0 GDSCs, and MX/MMCX OPP domains.
 
-Fixes: a084eaf3096c ("arm64: dts: meson-g12b-odroid-n2: add SPIFC controller node")
-Signed-off-by: Igor Velkov <iav@iav.lv>
+2. media: qcom: iris: add Iris 1 (VPU 1.0) hardware and SM8150/SC8180X support
+   Extends struct vpu_ops with optional boot_firmware, raise_interrupt,
+   clear_interrupt, and prepare_pc callbacks so pre-VPU2 register layouts
+   do not affect VPU2/VPU3/VPU4 code paths, and adds iris_vpu1_ops +
+   sm8150_data (2 VPP pipes, H.264/HEVC/VP9 up to 8192x8192 / 138240 MBPF /
+   3888000 MBPS, HFI Gen1 with firmware-queried internal buffer sizes).
+
+3. arm64: dts: qcom: sc8180x: add Iris video codec node
+   Adds the disabled iris: video-codec@aa00000 node and 200..533 MHz OPP
+   table to sc8180x.dtsi so board device trees can supply their
+   board-specific PIL memory-region and signed firmware-name.
+
+Note for maintainers: Patch 3 touches arch/arm64/boot/dts/qcom/sc8180x.dtsi
+and can be picked up separately via the Qualcomm arm64 DT tree once the
+binding in Patch 1 is accepted.
+
+Signed-off-by: Robert Ijtsma <robertijtsma@gmail.com>
 ---
-Tested with an overlay enabling spifc (eMMC at 4 bits, SW1 at SPI).
-Divider fix: e547ac8cabe6, spi for-7.5. 03h at 74 MHz also passed but
-exceeds its 50 MHz rating.
----
- arch/arm64/boot/dts/amlogic/meson-g12b-odroid-n2.dtsi | 1 +
- 1 file changed, 1 insertion(+)
+Robert Ijtsma (3):
+      dt-bindings: media: qcom,sm8150-iris: document SM8150 and SC8180X Iris VPU
+      media: qcom: iris: add Iris 1 (VPU 1.0) hardware and SM8150/SC8180X support
+      arm64: dts: qcom: sc8180x: add Iris video codec node
 
-diff --git a/arch/arm64/boot/dts/amlogic/meson-g12b-odroid-n2.dtsi b/arch/arm64/boot/dts/amlogic/meson-g12b-odroid-n2.dtsi
-index edb7ed6b0ec0..ada12e5ae0c3 100644
---- a/arch/arm64/boot/dts/amlogic/meson-g12b-odroid-n2.dtsi
-+++ b/arch/arm64/boot/dts/amlogic/meson-g12b-odroid-n2.dtsi
-@@ -300,6 +300,7 @@ mx25u64: flash@0 {
- 		compatible = "mxicy,mx25u6435f", "jedec,spi-nor";
- 		reg = <0>;
- 		spi-max-frequency = <104000000>;
-+		m25p,fast-read;
- 	};
- };
- 
-
+ .../bindings/media/qcom,sm8150-iris.yaml           | 179 +++++++++++
+ arch/arm64/boot/dts/qcom/sc8180x.dtsi              |  86 ++++++
+ drivers/media/platform/qcom/iris/Makefile          |   2 +
+ drivers/media/platform/qcom/iris/iris_hfi_gen1.c   |  27 ++
+ .../platform/qcom/iris/iris_platform_common.h      |   2 +
+ .../media/platform/qcom/iris/iris_platform_vpu1.c  | 117 ++++++++
+ drivers/media/platform/qcom/iris/iris_probe.c      |   4 +
+ drivers/media/platform/qcom/iris/iris_vpu1.c       | 328 +++++++++++++++++++++
+ drivers/media/platform/qcom/iris/iris_vpu_buffer.c |   5 +
+ drivers/media/platform/qcom/iris/iris_vpu_buffer.h |   1 +
+ drivers/media/platform/qcom/iris/iris_vpu_common.c |  21 ++
+ drivers/media/platform/qcom/iris/iris_vpu_common.h |   5 +
+ 12 files changed, 777 insertions(+)
 ---
-base-commit: 49db8ad2807a09ca535c26eaac1b4dfe13b8db9f
-change-id: 20261207-b4-n2-spi-nor-fast-read-946abf21a9c3
+base-commit: 8fd1cd28e9f96e85d2381a046ba2519dbd46c606
+change-id: 20261207-qcom-iris-sc8180x-4096d3e9084a
 
 Best regards,
--- 
-Igor Velkov <iav@iav.lv>
+--  
+Robert Ijtsma <robertijtsma@gmail.com>
 
