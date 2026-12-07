@@ -1,69 +1,83 @@
-From: Han Gao <gaohan@iscas.ac.cn>
-Date: Tue, 08 Dec 2026 00:09:56 +0800
-Subject: [PATCH v2 17/17] MAINTAINERS: match all Allwinner family numbers
- in the sunXi entry
+From: Lorenzo Golluscio <gollusciolorenzo@gmail.com>
+Date: Mon, 07 Dec 2026 17:22:09 +0100
+Subject: [PATCH v2] ASoC: qcom: audioreach: Use the exact PCM media-format
+ payload size
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261208-v861-v2-17-5f227d05c20a@iscas.ac.cn>
-References: <20261208-v861-v2-0-5f227d05c20a@iscas.ac.cn>
-In-Reply-To: <20261208-v861-v2-0-5f227d05c20a@iscas.ac.cn>
-To: Paul Walmsley <pjw@kernel.org>, Palmer Dabbelt <palmer@dabbelt.com>, 
- Albert Ou <aou@eecs.berkeley.edu>, Alexandre Ghiti <alex@ghiti.fr>, 
- Rob Herring <robh@kernel.org>, Krzysztof Kozlowski <krzk+dt@kernel.org>, 
- Conor Dooley <conor+dt@kernel.org>, Guo Ren <guoren@kernel.org>, 
- Thomas Gleixner <tglx@kernel.org>, Radu Rendec <radu@rendec.net>, 
- Samuel Holland <samuel.holland@sifive.com>, 
- Daniel Lezcano <daniel.lezcano@kernel.org>, 
- Inochi Amaoto <inochiama@outlook.com>, Stephen Boyd <sboyd@kernel.org>, 
- Brian Masney <bmasney+clk@redhat.com>, 
- Jerome Brunet <jbrunet+clk@baylibre.com>, Chen-Yu Tsai <wens@kernel.org>, 
- Jernej Skrabec <jernej.skrabec@gmail.com>, 
- Samuel Holland <samuel@sholland.org>, 
- Philipp Zabel <p.zabel@pengutronix.de>, Han Gao <gaohan@iscas.ac.cn>, 
- Alexandre Belloni <alexandre.belloni@bootlin.com>, 
- Maxime Ripard <mripard@kernel.org>
-Cc: linux-riscv@lists.infradead.org, linux-kernel@vger.kernel.org, 
- Paul Walmsley <paul.walmsley@sifive.com>, 
- Palmer Dabbelt <palmer@sifive.com>, Conor Dooley <conor@kernel.org>, 
- devicetree@vger.kernel.org, linux-csky@vger.kernel.org, 
- linux-clk@vger.kernel.org, linux-arm-kernel@lists.infradead.org, 
- linux-sunxi@lists.linux.dev, linux-rtc@vger.kernel.org, 
- Icenowy Zheng <uwu@icenowy.me>, Han Gao <rabenda.cn@gmail.com>
+Message-Id: <20261207-audioreach-shmem-payload-size-v2-1-41cf1f5f6fd8@gmail.com>
+X-B4-Tracking: v=1; b=H4sIADDdFmsC/42OvQ7CMAwGXwVlxohEKFAm3gN1cFKXGJGmituKH
+ /XdaWBhZPNZp9P3UkKZSdRx9VKZJhZO3QJmvVI+YHch4GZhZbbGarO1gGPDKRP6ABIiRejxcUv
+ YgPCTgBp92B203VfYqqXRZ2r5/umf6y/L6K7khxIthkMhcBk7H8rrJz/2MixXhKIUNbAMKT8+W
+ yddkv/OmjRoqNDqdmepcs6cLhH5tvEpqnqe5zdwngmaBwEAAA==
+X-Change-ID: 20261206-audioreach-shmem-payload-size-ed18481679af
+To: Srinivas Kandagatla <srini@kernel.org>, 
+ Liam Girdwood <lgirdwood@gmail.com>, Mark Brown <broonie@kernel.org>, 
+ Jaroslav Kysela <perex@perex.cz>, Takashi Iwai <tiwai@suse.com>
+Cc: linux-sound@vger.kernel.org, linux-arm-msm@vger.kernel.org, 
+ Lorenzo Golluscio <gollusciolorenzo@gmail.com>, 
+ Srinivas Kandagatla <srinivas.kandagatla@oss.qualcomm.com>
 X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1796659831; l=678;
- i=gaohan@iscas.ac.cn; s=20261021; h=from:subject:message-id;
- bh=aAG6LBm3lVJ02TlYwc9zFM2Az57K7r8gFqdRe23qR00=;
- b=J7McMu8/6eD/ESyl1/DXjyi/PTlvFBhj2Waihs+0ih6gTRzEmPKMZysfVvNN4+Jyv41I54u+i
- Qfb/Ax+u8qoBMpYZmAHzjsLiKScQqzQYi/LT/NjGUsp1iEWcgiIAz61
-X-Developer-Key: i=gaohan@iscas.ac.cn; a=ed25519;
- pk=J8WHEK3filS86QaCaIHDGafqhxKyQ4K7+vFgRirTIiY=
-X-Endpoint-Received: by B4 Relay for gaohan@iscas.ac.cn/20261021 with auth_id=1262
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1796660544; l=2021;
+ i=gollusciolorenzo@gmail.com; s=default; h=from:subject:message-id;
+ bh=ndGIZGJ3dGrrfPnDdajR59e1Q2MYgQBd6/jG6SVKrlo=;
+ b=P84R+gjH13HuNDngVTlHw7z7ONCB/cOE8+qN/YlRTUYdOo3uUf6UAV2F4HmI3GeDXuXqMZl8+
+ uhmaz3Kyv64BGFxLsC3yFUj93a005HgtM5Cl/d16ElKaFZSpR+D0Ukt
+X-Developer-Key: i=gollusciolorenzo@gmail.com; a=ed25519;
+ pk=vjvEHm9EM/iCs/65F4jmg3XrFaZZvYGvZQRkjy5izFE=
+X-Endpoint-Received: by B4 Relay for gollusciolorenzo@gmail.com/default with auth_id=1767
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-The sunXi entry only matches sunxi, sun4i to sun9i, sun20i and sun50i.
-It does not cover the A523 (sun55i), A733 (sun60i) and V861 (sun252i)
-files. Match any two or three digit family number instead.
+The shared-memory PCM media-format header derives its payload size
+from the aligned outer parameter. This includes the parameter header
+and alignment padding in the reported PCM payload length.
 
-Signed-off-by: Han Gao <gaohan@iscas.ac.cn>
+Use struct_size() to count the PCM structure and channel map.
+
+Reviewed-by: Srinivas Kandagatla <srinivas.kandagatla@oss.qualcomm.com>
+Signed-off-by: Lorenzo Golluscio <gollusciolorenzo@gmail.com>
 ---
- MAINTAINERS | 2 +-
- 1 file changed, 1 insertion(+), 1 deletion(-)
+Verified on Qualcomm SM8750 (OnePlus Pad 3) against C.28 ADSP AudioReach
+PCM playback.
 
-diff --git a/MAINTAINERS b/MAINTAINERS
-index 2f49dfb82fa2..bb2f34af0e65 100644
---- a/MAINTAINERS
-+++ b/MAINTAINERS
-@@ -2605,7 +2605,7 @@ F:	drivers/pinctrl/sunxi/
- F:	drivers/soc/sunxi/
- N:	allwinner
- N:	sun[x456789]i
--N:	sun[25]0i
-+N:	sun[0-9]{2,3}i
+Tooling note: patch formatting, upstream linux-next verification, and
+changelog drafting were assisted by Antigravity (Gemini 4 Neon).
+---
+Changes in v2:
+- Drop the Fixes tag and add the Reviewed-by tag.
+- Clarify how the PCM media-format payload length is calculated.
+- Link to v1: https://patch.msgid.link/20261206-audioreach-shmem-payload-size-v1-1-9a61f46e9bb2@gmail.com
+---
+ sound/soc/qcom/qdsp6/audioreach.c | 8 ++++----
+ 1 file changed, 4 insertions(+), 4 deletions(-)
+
+diff --git a/sound/soc/qcom/qdsp6/audioreach.c b/sound/soc/qcom/qdsp6/audioreach.c
+index 5b5289bf6..d439e2ba3 100644
+--- a/sound/soc/qcom/qdsp6/audioreach.c
++++ b/sound/soc/qcom/qdsp6/audioreach.c
+@@ -1278,12 +1278,12 @@ static int audioreach_shmem_set_media_format(struct q6apm_graph *graph,
  
- ARM/ALPHASCALE ARCHITECTURE
- M:	Krzysztof Kozlowski <krzk@kernel.org>
+ 	header = p;
+ 	if (mcfg->fmt == SND_AUDIOCODEC_PCM) {
+-		header->data_format = DATA_FORMAT_FIXED_POINT;
+-		header->fmt_id =  MEDIA_FMT_ID_PCM;
+-		header->payload_size = payload_size - sizeof(*header);
+-
+ 		p = p + sizeof(*header);
+ 		cfg = p;
++
++		header->data_format = DATA_FORMAT_FIXED_POINT;
++		header->fmt_id = MEDIA_FMT_ID_PCM;
++		header->payload_size = struct_size(cfg, channel_mapping, num_channels);
+ 		cfg->sample_rate = mcfg->sample_rate;
+ 		cfg->bit_width = mcfg->bit_width;
+ 		cfg->alignment = PCM_LSB_ALIGNED;
 
--- 
-2.55.0
+---
+base-commit: 29beb21c21ada7207692b2d69fc58dcd15dab6e9
+change-id: 20261206-audioreach-shmem-payload-size-ed18481679af
+
+Best regards,
+--  
+Lorenzo Golluscio <gollusciolorenzo@gmail.com>
 
