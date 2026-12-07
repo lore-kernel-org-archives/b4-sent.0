@@ -1,73 +1,81 @@
-From: Zijie Zhao <zzjas98@gmail.com>
-Date: Mon, 07 Dec 2026 15:38:05 -0600
-Subject: [PATCH] btrfs: scrub: reject a device without a bdev
+From: Joachim Eastwood <joachim.eastwood@gmail.com>
+Subject: [PATCH v3 0/2] arm64: dts: rockchip: fix hdmi on
+ rk3588-h96-max-v58
+Date: Mon, 07 Dec 2026 22:57:14 +0100
+Message-Id: <20261207-dw-hdmi-qp-bridge_attach-v3-0-088dda295def@gmail.com>
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261207-kbug-l1907-v1-1-4d7a6790a616@gmail.com>
-X-B4-Tracking: v=1; b=H4sIADwnF2sC/yXMQQ5AMBSE4avIW2uijZC6ilhQg4cgrYpE3F2xm
- 28x/0UOluGoiC6yONjxugTIOCIz1EsPwW0wqURlUiW5mBrfi1nqMKF1mgIm011L4bBZdHx+sbL
- 67Xwzwuxvge77Aeu56wpuAAAA
-X-Change-ID: 20261207-kbug-l1907-e9944eec69fd
-To: David Sterba <dsterba@suse.com>
-Cc: Chris Mason <mason@kernel.org>, Arne Jansen <sensille@gmx.net>, 
- linux-btrfs@vger.kernel.org, Zijie Zhao <zzjas98@gmail.com>
-X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1796679485; l=1713;
- i=zzjas98@gmail.com; s=20261126; h=from:subject:message-id;
- bh=K+JgaQp0dbSyx9abHRbShUsSVnCSFL0L8NUD28a0G7c=;
- b=Cp2sK/BvyyfHlhI9QwZgOPUQrXk+9/ilfV/ZMi8U1cAPLuuRkwcLxkY3L9BjTOPGwKa5vFWl4
- VpSNuzU+qd4BCHrJmIfLpVejTVoTmVglxbzdtuuyih+4rLMBn5KyTsF
-X-Developer-Key: i=zzjas98@gmail.com; a=ed25519;
- pk=JH1SXIjc6vLfCjl6NzH9q8FTNJnOj4FyHWYhz1uELOE=
-X-Endpoint-Received: by B4 Relay for zzjas98@gmail.com/20261126 with auth_id=1645
+X-B4-Tracking: v=1; b=H4sIAAAAAAAC/32Nyw6CMBBFf8V0bU3bQQFX/ocxprQDjJGHLaKG8
+ O9SjNGNLk9y7zkD8+gIPdsuBuawJ09NPQEsF8yUui6Qk52YKaE2Uso1tzde2or4peWZI1vgUXe
+ dNiXXYNIIdKQNAJvurcOc7rN6f3ixv2YnNF3whUVJvmvcY273MuzemeR3ppdccIRYpEpkJs5hV
+ 1SazivTVCxkevURKSH/iNQk0kIYQAUiSZNv0TiOT4BE3j8bAQAA
+X-Change-ID: 20261115-dw-hdmi-qp-bridge_attach-a3c943a4ac33
+To: Heiko Stuebner <heiko@sntech.de>, Rob Herring <robh@kernel.org>, 
+ Krzysztof Kozlowski <krzk+dt@kernel.org>, 
+ Conor Dooley <conor+dt@kernel.org>, Alexey Charkov <alchark@gmail.com>, 
+ Viktor Oreshkin <imselfish@stek29.rocks>
+Cc: devicetree@vger.kernel.org, linux-arm-kernel@lists.infradead.org, 
+ linux-rockchip@lists.infradead.org, 
+ Joachim Eastwood <joachim.eastwood@gmail.com>
+X-Mailer: b4 0.15.2
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1796680676; l=1955;
+ i=joachim.eastwood@gmail.com; s=20260701; h=from:subject:message-id;
+ bh=L/p1sDIsOuTI/+MR82kdteTa2udLkWE2Urfy5SBlmYM=;
+ b=M9zB8HIDupZfpmhEchOUXP2byzn8nRaI6dpZgJ7J4J3cdIb7jrTmZqazVe4mhY4Q7Et4MYAQl
+ 3ADmXBLI6g5AgDgeUsQgljhaE7mitZbeUs2KbeB15GEj8o4wdX77PIl
+X-Developer-Key: i=joachim.eastwood@gmail.com; a=ed25519;
+ pk=ZN/8xWtdYaSd5oEfloYSZ1a+/ri0n0VZqjlEeHlbXFU=
+X-Endpoint-Received: by B4 Relay for joachim.eastwood@gmail.com/20260701 with auth_id=846
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-When a device missing at a degraded mount is rescanned,
-device_list_add() clears BTRFS_DEV_STATE_MISSING but leaves
-device->bdev NULL. btrfs_scrub_dev() only rejects MISSING devices and
-skips the WRITEABLE check for read-only scrubs, so a read-only scrub
-of that device reaches scrub_supers() and oopses on the NULL bdev.
+This patch series is an attempt to fix the broken HDMI out on the H96
+MAX V58 board. On this board the on-chip DDC controller doesn't manage
+to read the EDID with the default pinctrl settings on scl/sda pins. The
+root cause of this is not known.
 
-Reject such a device with -ENODEV, as for a missing one.
+It was noted in the original submission of H96 MAX V58 [1] that HDMI was
+untested but was assumed to be working. This is not the case.
 
-Found by a static analysis tool.
+Patch 1: Enable pull-ups on scl/sda HDMI pins to make EDID read work.
+Patch 2: Enable HDMI sound on the board.
 
-Fixes: a2de733c78fa ("btrfs: scrub")
-Signed-off-by: Zijie Zhao <zzjas98@gmail.com>
+Tested on both an old Samsung TV and a more recent LG.
+
+Also note that there is no schematics for H96 MAX V58 so it's not
+possible to see where they screwed up the design. No other board in
+mainline require this type of workaround.
+
+Based on linux-rockchip v7.5-armsoc/dts64 branch.
+
+[1]: https://lore.kernel.org/all/20250108-rk3588-h96-max-v58-v2-0-522301b905d6@gmail.com/
+
+Signed-off-by: Joachim Eastwood <joachim.eastwood@gmail.com>
 ---
-The fix and the changelog were drafted with AI assistance (Claude Code,
-with a second review by OpenAI Codex), then reviewed by the submitter.
+Changes in v3:
+- Drop DRM patches since its possible to use dw-hdmi-qp internal i2c.
+  Thanks to Viktor Oreshkin for figuring out this.
+- Add patch to enable pull-ups on scl/sda.
+- Link to v2: https://patch.msgid.link/20261201-dw-hdmi-qp-bridge_attach-v2-0-a00c3e230898@gmail.com
 
-Testing:
-- Compile-tested on x86_64 (allmodconfig, W=1): fs/btrfs/scrub.o; no new
-  warnings.
-- checkpatch.pl --strict: no errors or warnings.
----
- fs/btrfs/scrub.c | 4 ++--
- 1 file changed, 2 insertions(+), 2 deletions(-)
-
-diff --git a/fs/btrfs/scrub.c b/fs/btrfs/scrub.c
-index 17e7dad4a624..bc1fede5e16a 100644
---- a/fs/btrfs/scrub.c
-+++ b/fs/btrfs/scrub.c
-@@ -3150,8 +3150,8 @@ int btrfs_scrub_dev(struct btrfs_fs_info *fs_info, u64 devid, u64 start,
- 
- 	mutex_lock(&fs_info->fs_devices->device_list_mutex);
- 	dev = btrfs_find_device(fs_info->fs_devices, &args);
--	if (!dev || (test_bit(BTRFS_DEV_STATE_MISSING, &dev->dev_state) &&
--		     !is_dev_replace)) {
-+	if (!dev || ((test_bit(BTRFS_DEV_STATE_MISSING, &dev->dev_state) ||
-+		      !dev->bdev) && !is_dev_replace)) {
- 		mutex_unlock(&fs_info->fs_devices->device_list_mutex);
- 		ret = -ENODEV;
- 		goto out;
+Changes in v2:
+- Select DRM_DISPLAY_CONNECTOR in Kconfig to prevent a possible eternal
+  probe defer (Sashiko).
+- Rebased on drm misc next
+- Link to v1: https://patch.msgid.link/20261118-dw-hdmi-qp-bridge_attach-v1-0-e370920bc7f3@gmail.com
 
 ---
-base-commit: 0c59b2952abe1ac9ca1a5112645445720df07e17
-change-id: 20261207-kbug-l1907-e9944eec69fd
+Joachim Eastwood (2):
+      arm64: dts: rockchip: fix hdmi ddc on rk3588-h96-max-v58
+      arm64: dts: rockchip: enable hdmi sound on rk3588-h96-max-v58
+
+ arch/arm64/boot/dts/rockchip/rk3588-h96-max-v58.dts | 16 ++++++++++++++++
+ 1 file changed, 16 insertions(+)
+---
+base-commit: e42edb4815efdd4bc402d99c409ae494d0f52c53
+change-id: 20261115-dw-hdmi-qp-bridge_attach-a3c943a4ac33
 
 Best regards,
 --  
-Zijie Zhao <zzjas98@gmail.com>
+Joachim Eastwood <joachim.eastwood@gmail.com>
 
