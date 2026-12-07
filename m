@@ -1,11 +1,11 @@
 From: Dave Airlie <airlied@redhat.com>
-Date: Mon, 07 Dec 2026 10:56:17 +1000
-Subject: [PATCH v5 1/3] drm/nouveau: only apply DSM side effects to bound
- devices
+Date: Mon, 07 Dec 2026 10:56:18 +1000
+Subject: [PATCH v5 2/3] drm/nouveau: leave GSP-capable GPUs to nova-core
+ when requested
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261207-nova-nouveau-gsp-v5-1-44e7c28a72a5@redhat.com>
+Message-Id: <20261207-nova-nouveau-gsp-v5-2-44e7c28a72a5@redhat.com>
 References: <20261207-nova-nouveau-gsp-v5-0-44e7c28a72a5@redhat.com>
 In-Reply-To: <20261207-nova-nouveau-gsp-v5-0-44e7c28a72a5@redhat.com>
 To: Lyude Paul <lyude@redhat.com>, Danilo Krummrich <dakr@kernel.org>, 
@@ -13,195 +13,314 @@ To: Lyude Paul <lyude@redhat.com>, Danilo Krummrich <dakr@kernel.org>,
 Cc: dri-devel@lists.freedesktop.org, nouveau@lists.freedesktop.org, 
  nova-gpu@lists.linux.dev, Dave Airlie <airlied@redhat.com>
 X-Mailer: b4 0.14.3
-X-Developer-Signature: v=1; a=openpgp-sha256; l=6397; i=airlied@redhat.com;
- h=from:subject:message-id; bh=CeOZPB/g4rsNCiHvL0bELKwEkscO7XwBiFPQ+NYpbuo=;
- b=owEBbQKS/ZANAwAKAQx081l5xIa+AcsmYgBrFgQ7z1vHlQ10D3cm6BtUjyQOA5wx4soTC6+wd
- JGyvUBkMy2JAjMEAAEKAB0WIQQQptkdobBb0p9t66wMdPNZecSGvgUCaxYEOwAKCRAMdPNZecSG
- vu0xD/9Z74fvKEdUot/n/IxC7b//4FWq54zsOK3w52Y2+SBk7odZIAGM+AOdm8tU2GtTzp0oDbz
- fJB4Cgw8HQ3vZmxGYqN95ucH08v0kQVi85c1BtL0wrJMYmbQJCbUAfSPEzJD4ymXY9tlaZEAteq
- ldxXUqSmmAsvQJoyQpaiV53Xc7kfd+hWCEdlw9QT0uZRWsNrXFjChqZM/yYGzB85Kr+InwNPniO
- +WB7mellgURVNwViIdXsHagpPsbeTbMKRTSxdRgmtzQubrI0x6drtIYfT+kcAXElZJe1/Uxlah4
- F0VpdzY6/VidF1RRoDOdFz9rRACcgQJNXZ4Lt/zjy8e42KlwZESVuDRZNj2gUDJesC7DrY+hN7A
- FeTcF9wDH8VGSST+0bhpPWSglMwnpNcQv9gBplQaUcM7qsDmiB4bkNnyNnQ8OloSR/cmvVnL+pp
- DhWUJB+flazDTFJ7Ec2mHD/hbHA+jZy1u6dRSoEP99NXSMgyH+BzpjiEMZ4Gnnl98rg0vGWYV8k
- IydxqxTkgknfi1nD0D+lpRl/W634KEiYqroFmNys4uwdDi9It7jgT0ECY59HgAQqrN33Cp62RVG
- IPU3Z39lCh+hHn7QeUQUGNlEUW7TYV+8XQVM8Ig1NLWoH5J2haKVzLKw00kIEvShQgcvXgGgPAu
- vwrZqNHmZETGsOA==
+X-Developer-Signature: v=1; a=openpgp-sha256; l=10953; i=airlied@redhat.com;
+ h=from:subject:message-id; bh=RqKFjtPh5UZP3mbaLCQaBPP1My1k/GA/uhfHdr1eb8o=;
+ b=kA0DAAoBDHTzWXnEhr4ByyZiAGsWBDuhr0iqnCzHGBmRkhgSnnmjxKChdgGeF73reEwM2pQXW
+ IkCMwQAAQoAHRYhBBCm2R2hsFvSn23rrAx081l5xIa+BQJrFgQ7AAoJEAx081l5xIa+ihcP/iFD
+ g/dTtKEREmDAHH74P88TGPsaVqp8LcVH4Pjioje/UaxjLEWKuYa21wXWv1SV4HaG4gYrzgiqki2
+ /kCenm1El5I70OD5zeooeC9CDnz1pisSHTffv+hvIJuYnSVk2DT/NiO3B623Q18a4h1fji84lgO
+ kwRrCySdSUnM3EZHDeByqxHn5Rf3lgj5kHXvLxeUNl81eadl9U7Qrihu6Y4YImr+ehpcFQ61ckx
+ rQ+WBNMaIB92R660L5+JS+NoH2Bu+xCqxbzgGt3QD0BXXWDWkAd2krxfnv29115WvraJAeifS/Q
+ G0x8CUeJ9EXW6f3zR3rdMRojaEi0sZH1oNULOWUOoQ0gGCgJ65Bx4Vj6fqRvH26AfuTs2pBtyqK
+ ONPUzSLGFhnvURLrUNT1QEoXCsohpNdAu+Ra37SJDAfVQWSR6H6zVBiidG2upQGecqtX26sYeq/
+ vS7OBObXNq801soK9lXZ/rlFa5bc4DeJAp542NFyEwGP9dowD4KbWshImejyX2MqdaQOO9d0Ddg
+ HZQ+UHwhZ5Q2DvwNTEBd69/s9xKD1nymBXuAXenbzSvbaUnn4NcCk2VGYA1B7VHl0BwwRsnZuoK
+ 9NlmEcebjdzwuayy60Nml0lCoRduuo8cF1gq/MNGpOCQbn8dksRj+mDz2JiCm9Gn5SA2haT+5pV
+ mIyTK
 X-Developer-Key: i=airlied@redhat.com; a=openpgp;
  fpr=10A6D91DA1B05BD29F6DEBAC0C74F35979C486BE
 X-Endpoint-Received: by B4 Relay for airlied@redhat.com/default with auth_id=1321
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-nouveau_register_dsm_handler() runs at module init, before any device
-is probed, and has two side effects that outlive it:
+nouveau currently binds to every NVIDIA GPU it encounters. The
+nova-core driver is being written for GSP-capable (Turing and later)
+GPUs, so the two drivers compete for the same devices, with whichever
+registers first winning.
 
-- nouveau_dsm_pci_probe() disables D3cold for every NVIDIA display
-  device whose upstream bridge does not participate in D3, including
-  devices that are not bound to nouveau, and nothing re-enables it:
-  pdev->no_d3cold cannot be cleared from sysfs.
+Add the DRM_NOUVEAU_BIND_GSP option (default Y, only available when
+nova-core is built as well) and the bind_gsp module parameter,
+defaulting to the option's value, to control whether nouveau claims
+GSP-capable GPUs. Configurations that do not build nova-core at all
+keep binding as before. The parameter still overrides the default in
+both directions.
 
-- vga_switcheroo_register_handler() claims the global handler slot
-  even if nouveau ends up bound to zero devices, e.g. because all of
-  its GPUs are bound to another driver such as vfio-pci, blocking
-  later registrations, which return -EINVAL.
+The GPU is rejected in nvkm_device_ctor(), right after the chipset
+has been identified and before any subdevs are constructed;
+constructing subdevs would already load GSP firmware for a GPU that
+is not going to be used.
 
-Move the D3cold workaround into probe(), so that it only applies to
-devices nouveau actually binds, and claim the vga_switcheroo handler
-from the first successfully bound device instead of at module init.
-DSM detection itself stays at module init, since its results are
-consumed during probe().
+Since a rejected GPU is handed off to another driver, the ctor failure
+path now cleans up after itself: a new nvkm_device_dtor() (also used
+by nvkm_device_del()) releases the subdevs, interrupt state, BAR
+mapping and nv_devices membership of a partially constructed device,
+so that the callers only have to release the resources they allocated
+themselves. nvkm_device_pci_new() disables the PCI device and frees
+the container on failure; the Tegra error handling already did the
+equivalent. This also fixes the pre-existing leaks on the other ctor
+failure paths (unknown chipset, vGPU detection), where the device
+stayed on nv_devices with the PCI device enabled and the allocation
+leaked.
 
-This also prepares for leaving GSP-capable GPUs to the nova-core
-driver, where nouveau would otherwise cap the handed-off GPU at
-D3hot and occupy the handler slot with no bound devices.
+Pre-Turing GPUs are always bound, as no other driver claims them, and
+Tegra platform devices are unaffected since nova-core only handles
+PCI devices.
 
 Signed-off-by: Dave Airlie <airlied@redhat.com>
 ---
- drivers/gpu/drm/nouveau/nouveau_acpi.c | 31 ++++++++++++++-----------------
- drivers/gpu/drm/nouveau/nouveau_acpi.h |  2 ++
- drivers/gpu/drm/nouveau/nouveau_drm.c  | 10 +++++++++-
- 3 files changed, 25 insertions(+), 18 deletions(-)
+ drivers/gpu/drm/nouveau/Kconfig                   | 20 +++++++
+ drivers/gpu/drm/nouveau/include/nvkm/core/pci.h   |  6 +-
+ drivers/gpu/drm/nouveau/nouveau_drm.c             | 11 +++-
+ drivers/gpu/drm/nouveau/nvkm/engine/device/base.c | 67 ++++++++++++++++++-----
+ drivers/gpu/drm/nouveau/nvkm/engine/device/pci.c  | 11 +++-
+ 5 files changed, 96 insertions(+), 19 deletions(-)
 
-diff --git a/drivers/gpu/drm/nouveau/nouveau_acpi.c b/drivers/gpu/drm/nouveau/nouveau_acpi.c
-index 9e6906490db5..a42d54a61fa8 100644
---- a/drivers/gpu/drm/nouveau/nouveau_acpi.c
-+++ b/drivers/gpu/drm/nouveau/nouveau_acpi.c
-@@ -225,12 +225,10 @@ static void nouveau_dsm_pci_probe(struct pci_dev *pdev, acpi_handle *dhandle_out
- 
- 	*has_pr3 = false;
- 	parent_pdev = pci_upstream_bridge(pdev);
--	if (parent_pdev) {
--		if (parent_pdev->bridge_d3)
--			*has_pr3 = pci_pr3_present(parent_pdev);
--		else
--			pci_d3cold_disable(pdev);
--	}
-+	if (parent_pdev && parent_pdev->bridge_d3)
-+		*has_pr3 = pci_pr3_present(parent_pdev);
+diff --git a/drivers/gpu/drm/nouveau/Kconfig b/drivers/gpu/drm/nouveau/Kconfig
+index 3b5757aed9c8..e47587b68871 100644
+--- a/drivers/gpu/drm/nouveau/Kconfig
++++ b/drivers/gpu/drm/nouveau/Kconfig
+@@ -120,3 +120,23 @@ config DRM_NOUVEAU_SIL164
+ 	help
+ 	  Support for sil164 and similar single-link (or dual-link
+ 	  when used in pairs) TMDS transmitters.
 +
-+	/* D3cold is kept disabled for bound devices in nouveau_drm_probe(). */
- 
- 	dhandle = ACPI_HANDLE(&pdev->dev);
- 	if (!dhandle)
-@@ -263,7 +261,7 @@ static void nouveau_dsm_pci_probe(struct pci_dev *pdev, acpi_handle *dhandle_out
- 	}
- }
- 
--static bool nouveau_dsm_detect(void)
-+void nouveau_dsm_detect(void)
- {
- 	char acpi_method_name[255] = { 0 };
- 	struct acpi_buffer buffer = {sizeof(acpi_method_name), acpi_method_name};
-@@ -275,7 +273,6 @@ static bool nouveau_dsm_detect(void)
- 	bool has_power_resources = false;
- 	int vga_count = 0;
- 	bool guid_valid;
--	bool ret = false;
- 
- 	/* lookup the MXM GUID */
- 	guid_valid = mxm_wmi_supported();
-@@ -307,7 +304,6 @@ static bool nouveau_dsm_detect(void)
- 		nouveau_dsm_priv.optimus_detected = true;
- 		nouveau_dsm_priv.optimus_flags_detected = has_optimus_flags;
- 		nouveau_dsm_priv.optimus_skip_dsm = has_power_resources;
--		ret = true;
- 	} else if (vga_count == 2 && has_mux && guid_valid) {
- 		nouveau_dsm_priv.dhandle = dhandle;
- 		acpi_get_name(nouveau_dsm_priv.dhandle, ACPI_FULL_PATHNAME,
-@@ -315,22 +311,22 @@ static bool nouveau_dsm_detect(void)
- 		pr_info("VGA switcheroo: detected DSM switching method %s handle\n",
- 			acpi_method_name);
- 		nouveau_dsm_priv.dsm_detected = true;
--		ret = true;
- 	}
--
--
--	return ret;
- }
- 
- void nouveau_register_dsm_handler(void)
- {
--	bool r;
-+	static atomic_t registered;
- 
--	r = nouveau_dsm_detect();
--	if (!r)
-+	/* Called from the first successfully bound device: nouveau must not
-+	 * claim the vga_switcheroo handler slot while it owns none, e.g.
-+	 * when all of its GPUs were left to another driver.
++config DRM_NOUVEAU_BIND_GSP
++	bool "Make nouveau the default driver for GSP-capable GPUs"
++	depends on DRM_NOUVEAU && NOVA_CORE
++	default y
++	help
++	  Make nouveau bind to all NVIDIA GPUs by default, as it always
++	  has.
++
++	  If another NVIDIA driver, such as nova-core, should claim the
++	  GSP-capable (Turing and later) GPUs instead, say N here; nouveau
++	  then leaves those GPUs alone and continues to bind to pre-Turing
++	  GPUs itself. For a single boot, nouveau.bind_gsp=1 makes nouveau
++	  claim them again.
++
++	  This option is only available when nova-core is built as well; in
++	  configurations without nova-core, nouveau always claims
++	  GSP-capable GPUs.
++
++	  If unsure, say Y.
+diff --git a/drivers/gpu/drm/nouveau/include/nvkm/core/pci.h b/drivers/gpu/drm/nouveau/include/nvkm/core/pci.h
+index 7444c4d59e09..4ba9313a736b 100644
+--- a/drivers/gpu/drm/nouveau/include/nvkm/core/pci.h
++++ b/drivers/gpu/drm/nouveau/include/nvkm/core/pci.h
+@@ -7,8 +7,12 @@ struct nvkm_device_pci {
+ 	struct nvkm_device device;
+ 	struct pci_dev *pdev;
+ 	bool suspend;
++	/* GSP-capable (Turing and later) GPUs may be bound; mirrors the
++	 * bind_gsp module parameter.
 +	 */
-+	if (atomic_xchg(&registered, 1))
- 		return;
++	bool bind_gsp;
+ };
  
--	vga_switcheroo_register_handler(&nouveau_dsm_handler, 0);
-+	if (nouveau_dsm_priv.optimus_detected || nouveau_dsm_priv.dsm_detected)
-+		vga_switcheroo_register_handler(&nouveau_dsm_handler, 0);
- }
- 
- /* Must be called for Optimus models before the card can be turned off */
-@@ -355,6 +351,7 @@ void nouveau_unregister_dsm_handler(void)
- 		vga_switcheroo_unregister_handler();
- }
- #else
-+void nouveau_dsm_detect(void) {}
- void nouveau_register_dsm_handler(void) {}
- void nouveau_unregister_dsm_handler(void) {}
- void nouveau_switcheroo_optimus_dsm(void) {}
-diff --git a/drivers/gpu/drm/nouveau/nouveau_acpi.h b/drivers/gpu/drm/nouveau/nouveau_acpi.h
-index bc3ccca7b338..32e70ed88927 100644
---- a/drivers/gpu/drm/nouveau/nouveau_acpi.h
-+++ b/drivers/gpu/drm/nouveau/nouveau_acpi.h
-@@ -9,6 +9,7 @@ struct drm_edid;
- #if defined(CONFIG_ACPI) && defined(CONFIG_X86)
- bool nouveau_is_optimus(void);
- bool nouveau_is_v1_dsm(void);
-+void nouveau_dsm_detect(void);
- void nouveau_register_dsm_handler(void);
- void nouveau_unregister_dsm_handler(void);
- void nouveau_switcheroo_optimus_dsm(void);
-@@ -18,6 +19,7 @@ void nouveau_acpi_video_register_backlight(void);
- #else
- static inline bool nouveau_is_optimus(void) { return false; };
- static inline bool nouveau_is_v1_dsm(void) { return false; };
-+static inline void nouveau_dsm_detect(void) {}
- static inline void nouveau_register_dsm_handler(void) {}
- static inline void nouveau_unregister_dsm_handler(void) {}
- static inline void nouveau_switcheroo_optimus_dsm(void) {}
+ int nvkm_device_pci_new(struct pci_dev *, const char *cfg, const char *dbg,
+-			struct nvkm_device **);
++			bool bind_gsp, struct nvkm_device **);
+ #endif
 diff --git a/drivers/gpu/drm/nouveau/nouveau_drm.c b/drivers/gpu/drm/nouveau/nouveau_drm.c
-index 5e1336615cf6..14fe9b00ecca 100644
+index 14fe9b00ecca..14e9c32234c1 100644
 --- a/drivers/gpu/drm/nouveau/nouveau_drm.c
 +++ b/drivers/gpu/drm/nouveau/nouveau_drm.c
-@@ -872,6 +872,7 @@ static int nouveau_drm_probe(struct pci_dev *pdev,
+@@ -112,6 +112,13 @@ MODULE_PARM_DESC(runpm, "disable (0), force enable (1), optimus only default (-1
+ static int nouveau_runtime_pm = -1;
+ module_param_named(runpm, nouveau_runtime_pm, int, 0400);
+ 
++MODULE_PARM_DESC(bind_gsp, "bind to GSP-capable (Turing and later) GPUs "
++		 "(default: Y unless CONFIG_DRM_NOUVEAU_BIND_GSP=N; "
++		 "0 = leave them to other drivers, e.g. nova)");
++static bool nouveau_bind_gsp = IS_ENABLED(CONFIG_DRM_NOUVEAU_BIND_GSP) ||
++				!IS_ENABLED(CONFIG_NOVA_CORE);
++module_param_named(bind_gsp, nouveau_bind_gsp, bool, 0400);
++
+ static const struct drm_driver driver_legacy_kms;
+ static const struct drm_driver driver_atomic_kms;
+ 
+@@ -882,7 +889,8 @@ static int nouveau_drm_probe(struct pci_dev *pdev,
+ 	/* We need to check that the chipset is supported before booting
+ 	 * fbdev off the hardware, as there's no way to put it back.
+ 	 */
+-	ret = nvkm_device_pci_new(pdev, nouveau_config, nouveau_debug, &device);
++	ret = nvkm_device_pci_new(pdev, nouveau_config, nouveau_debug,
++				  nouveau_bind_gsp, &device);
+ 	if (ret)
+ 		return ret;
+ 
+@@ -1468,6 +1476,7 @@ static void nouveau_display_options(void)
+ 	DRM_DEBUG_DRIVER("... runpm        : %d\n", nouveau_runtime_pm);
+ 	DRM_DEBUG_DRIVER("... vram_pushbuf : %d\n", nouveau_vram_pushbuf);
+ 	DRM_DEBUG_DRIVER("... hdmimhz      : %d\n", nouveau_hdmimhz);
++	DRM_DEBUG_DRIVER("... bind_gsp      : %d\n", nouveau_bind_gsp);
+ }
+ 
+ static const struct dev_pm_ops nouveau_pm_ops = {
+diff --git a/drivers/gpu/drm/nouveau/nvkm/engine/device/base.c b/drivers/gpu/drm/nouveau/nvkm/engine/device/base.c
+index a2ed8c4fe52a..9d8e82781a25 100644
+--- a/drivers/gpu/drm/nouveau/nvkm/engine/device/base.c
++++ b/drivers/gpu/drm/nouveau/nvkm/engine/device/base.c
+@@ -25,6 +25,7 @@
+ #include "acpi.h"
+ 
+ #include <core/option.h>
++#include <core/pci.h>
+ 
+ #include <subdev/bios.h>
+ #include <subdev/therm.h>
+@@ -3081,22 +3082,37 @@ nvkm_device_init(struct nvkm_device *device)
+ 	return ret;
+ }
+ 
++/* Release the state constructed by nvkm_device_ctor(), apart from the
++ * resources owned by the caller (bus-specific state and the container
++ * allocation).
++ *
++ * Must be called with nv_devices_mutex held.
++ */
++static void
++nvkm_device_dtor(struct nvkm_device *device)
++{
++	struct nvkm_subdev *subdev, *tmp;
++
++	nvkm_intr_dtor(device);
++
++	list_for_each_entry_safe_reverse(subdev, tmp, &device->subdev, head)
++		nvkm_subdev_del(&subdev);
++
++	if (device->pri)
++		iounmap(device->pri);
++
++	list_del(&device->head);
++}
++
+ void
+ nvkm_device_del(struct nvkm_device **pdevice)
  {
- 	struct nvkm_device *device;
- 	struct nouveau_drm *drm;
-+	struct pci_dev *parent;
- 	const struct drm_format_info *format;
- 	int ret;
- 
-@@ -914,6 +915,13 @@ static int nouveau_drm_probe(struct pci_dev *pdev,
- 	drm_client_setup(drm->dev, format);
- 
- 	quirk_broken_nv_runpm(pdev);
+ 	struct nvkm_device *device = *pdevice;
+-	struct nvkm_subdev *subdev, *subtmp;
 +
-+	/* Keep D3cold disabled if the upstream bridge never enters D3 itself. */
-+	parent = pci_upstream_bridge(pdev);
-+	if (parent && !parent->bridge_d3)
-+		pci_d3cold_disable(pdev);
+ 	if (device) {
+ 		mutex_lock(&nv_devices_mutex);
+ 
+-		nvkm_intr_dtor(device);
+-
+-		list_for_each_entry_safe_reverse(subdev, subtmp, &device->subdev, head)
+-			nvkm_subdev_del(&subdev);
+-
+-		if (device->pri)
+-			iounmap(device->pri);
+-		list_del(&device->head);
++		nvkm_device_dtor(device);
+ 
+ 		if (device->func->dtor)
+ 			*pdevice = device->func->dtor(device);
+@@ -3152,6 +3168,14 @@ nvkm_device_ctor(const struct nvkm_device_func *func,
+ 	unsigned chipset;
+ 
+ 	mutex_lock(&nv_devices_mutex);
 +
-+	nouveau_register_dsm_handler();
- 	return 0;
++	/* Initialize the state that the failure unwinding at done: relies
++	 * on, so that it is safe to run on every error path.
++	 */
++	INIT_LIST_HEAD(&device->head);
++	INIT_LIST_HEAD(&device->subdev);
++	nvkm_intr_ctor(device);
++
+ 	if (nvkm_device_find_locked(handle))
+ 		goto done;
  
- fail_pci:
-@@ -1537,7 +1545,7 @@ nouveau_drm_init(void)
- 	platform_driver_register(&nouveau_platform_driver);
- #endif
+@@ -3165,7 +3189,6 @@ nvkm_device_ctor(const struct nvkm_device_func *func,
+ 	device->name = name;
+ 	list_add_tail(&device->head, &nv_devices);
+ 	device->debug = nvkm_dbgopt(device->dbgopt, "device");
+-	INIT_LIST_HEAD(&device->subdev);
  
--	nouveau_register_dsm_handler();
-+	nouveau_dsm_detect();
- 	nouveau_backlight_ctor();
+ 	mmio_base = device->func->resource_addr(device, NVKM_BAR0_PRI);
+ 	mmio_size = device->func->resource_size(device, NVKM_BAR0_PRI);
+@@ -3381,6 +3404,21 @@ nvkm_device_ctor(const struct nvkm_device_func *func,
+ 		goto done;
+ 	}
  
- #ifdef CONFIG_PCI
++	/* Unless nouveau is the default NVIDIA driver, leave GSP-capable
++	 * (Turing and later) PCI GPUs to other drivers, such as nova-core.
++	 * Older GPUs are always bound.
++	 *
++	 * Reject before subdevs are constructed, as that would already load
++	 * GSP firmware for GPUs that are not going to be used.
++	 */
++	if (device->func->pci && device->card_type >= TU100 &&
++	    !device->func->pci(device)->bind_gsp) {
++		nvdev_info(device, "leaving GSP-capable GPU to other drivers "
++			   "(bind_gsp=0)\n");
++		ret = -ENODEV;
++		goto done;
++	}
++
+ 	/* read strapping information */
+ 	strap = nvkm_rd32(device, 0x101000);
+ 
+@@ -3402,7 +3440,6 @@ nvkm_device_ctor(const struct nvkm_device_func *func,
+ 		device->name = device->chip->name;
+ 
+ 	mutex_init(&device->mutex);
+-	nvkm_intr_ctor(device);
+ 
+ #define NVKM_LAYOUT_ONCE(type,data,ptr)                                                      \
+ 	if (device->chip->ptr.inst) {                                                        \
+@@ -3446,9 +3483,11 @@ nvkm_device_ctor(const struct nvkm_device_func *func,
+ 
+ 	ret = nvkm_intr_install(device);
+ done:
+-	if (ret && device->pri) {
+-		iounmap(device->pri);
+-		device->pri = NULL;
++	if (ret) {
++		/* Unwind the partially constructed device, so that the caller
++		 * only has to release the resources it allocated itself.
++		 */
++		nvkm_device_dtor(device);
+ 	}
+ 	mutex_unlock(&nv_devices_mutex);
+ 	return ret;
+diff --git a/drivers/gpu/drm/nouveau/nvkm/engine/device/pci.c b/drivers/gpu/drm/nouveau/nvkm/engine/device/pci.c
+index 248623b91e29..7e0127ff415f 100644
+--- a/drivers/gpu/drm/nouveau/nvkm/engine/device/pci.c
++++ b/drivers/gpu/drm/nouveau/nvkm/engine/device/pci.c
+@@ -1650,7 +1650,7 @@ nvkm_device_pci_func = {
+ 
+ int
+ nvkm_device_pci_new(struct pci_dev *pci_dev, const char *cfg, const char *dbg,
+-		    struct nvkm_device **pdevice)
++		    bool bind_gsp, struct nvkm_device **pdevice)
+ {
+ 	const struct nvkm_device_quirk *quirk = NULL;
+ 	const struct nvkm_device_pci_device *pcid;
+@@ -1692,8 +1692,8 @@ nvkm_device_pci_new(struct pci_dev *pci_dev, const char *cfg, const char *dbg,
+ 		pci_disable_device(pci_dev);
+ 		return -ENOMEM;
+ 	}
+-	*pdevice = &pdev->device;
+ 	pdev->pdev = pci_dev;
++	pdev->bind_gsp = bind_gsp;
+ 
+ 	ret = nvkm_device_ctor(&nvkm_device_pci_func, quirk, &pci_dev->dev,
+ 			       pci_is_pcie(pci_dev) ? NVKM_DEVICE_PCIE :
+@@ -1705,8 +1705,13 @@ nvkm_device_pci_new(struct pci_dev *pci_dev, const char *cfg, const char *dbg,
+ 				    PCI_FUNC(pci_dev->devfn), name,
+ 			       cfg, dbg, &pdev->device);
+ 
+-	if (ret)
++	if (ret) {
++		pci_disable_device(pci_dev);
++		kfree(pdev);
+ 		return ret;
++	}
++
++	*pdevice = &pdev->device;
+ 
+ 	/* Set DMA mask based on capabilities reported by the MMU subdev. */
+ 	if (pdev->device.mmu && !pdev->device.pci->agp.bridge)
 
 -- 
 2.56.1
