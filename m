@@ -1,162 +1,94 @@
-From: Jakub Ludera <jakub_ludera@tuta.io>
-Date: Mon, 07 Dec 2026 03:59:19 +0100
-Subject: [PATCH v2] drm/nouveau/hwmon: propagate error codes from sensor
- readbacks
+From: Suyuan Wang <shyckless@gmail.com>
+Date: Mon, 07 Dec 2026 14:08:24 +0000
+Subject: [PATCH] ALSA: usx2y: Kill submitted URBs when usb_stream_start()
+ fails
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261207-hwmon-propagate-errors-v2-1-9e2244403140@tuta.io>
-X-B4-Tracking: v=1; b=H4sIAAAAAAAC/4WNQQ6CMBBFr0JmbQ0doagr72FYFBhgTKTNtKCGc
- HcBD+DyJe+/P0MgYQpwTWYQmjiwG1bAQwJ1b4eOFDcrA6ZoNKaF6l9PNygvztvORlIk4iSoJs/
- xlNkUazKwjr1Qy+89fC9/HMbqQXXcapvRc4hOPvvzpDfv78mklVbnypgML7owbXWLY7RHdlAuy
- /IF1SRwpcwAAAA=
-X-Change-ID: 20261207-hwmon-propagate-errors-d55234a02ce6
-To: Lyude Paul <lyude@redhat.com>, Danilo Krummrich <dakr@kernel.org>, 
- Maarten Lankhorst <maarten.lankhorst@linux.intel.com>, 
- Maxime Ripard <mripard@kernel.org>, Thomas Zimmermann <tzimmermann@suse.de>, 
- David Airlie <airlied@gmail.com>, Simona Vetter <simona@ffwll.ch>, 
- Oscar Salvador <osalvador.vilardaga@gmail.com>, 
- Martin Peres <martin.peres@free.fr>, Ben Skeggs <bskeggs@redhat.com>
-Cc: dri-devel@lists.freedesktop.org, nouveau@lists.freedesktop.org, 
- linux-kernel@vger.kernel.org, Jakub Ludera <jakub_ludera@tuta.io>
-X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1796612359; l=4790;
- i=jakub_ludera@tuta.io; s=20261205; h=from:subject:message-id;
- bh=opQ2p0MlTA4fa6ydC27Y3j2PTOK2ccCy5NcPzmlmRO8=;
- b=nGrYViy9RzKq8zYC1SmH0C2IJQc988NhN/EypjnhB66oG2G9ilCnQZjFlrxIIv5gjsJ/kTLsg
- GVz5Y4c6PitAc6KPmprrynhtt5DyFxB5E+iQu6im4R4iXRvVTxaohSD
-X-Developer-Key: i=jakub_ludera@tuta.io; a=ed25519;
- pk=PUqucmFLe292OYjR65M4jI5TnRJKljObf0+4MHb+N7c=
-X-Endpoint-Received: by B4 Relay for jakub_ludera@tuta.io/20261205 with auth_id=1760
+Message-Id: <20261207-usx2y-stream-start-v1-1-b1e1d8344ea6@gmail.com>
+X-B4-Tracking: v=1; b=H4sIANe9FmsC/yXMywqDQAyF4VeRrB0YU2/4KuJi1LRG8EIyFkV89
+ 451dfgW5z9BSZgUqugEoS8rL3NAEkfQDW7+kOE+GNBinqAtzKY7Hka9kJvCOPEme6UFIdo+T0s
+ Ix1Xozfs/WjePdWtH6vxdguv6AYBGB812AAAA
+X-Change-ID: 20261207-usx2y-stream-start-5347e220d648
+To: tiwai@suse.com, perex@perex.cz
+Cc: linux-kernel@vger.kernel.org, linux-sound@vger.kernel.org
+X-Mailer: b4 0.15.2
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1796652504; l=2097;
+ i=shyckless@gmail.com; s=default; h=from:subject:message-id;
+ bh=JMfJ0YYj2VmoAnGdBNlcKDhpOqTaAUbiXEOxE1tbi7U=;
+ b=I+SAv2OfS0kR3CYQIJwFMvkYJugbM2wiBWzOGOCwcdHm3rhY5KkrN663m47Jqo7Dj0cSQPgV4
+ vCw10TOfSsMCm2MNJA6YgOsj+qVO/J1HXx6qKrGTY5aNOZgEGsY8Z+x
+X-Developer-Key: i=shyckless@gmail.com; a=ed25519;
+ pk=pMtccVGiWES3bV+7YBFuBclkvq2n2HBHQ5azaBrK2lY=
+X-Endpoint-Received: by B4 Relay for shyckless@gmail.com/default with auth_id=1498
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-The nvkm sensor readback helpers (nvkm_therm_temp_get(),
-nvkm_therm_fan_sense(), nvkm_volt_get(), therm->fan_get(), and
-nvkm_iccsense_read_all()) all return negative errno values on failure.
+From: Suyuan Wang <stevewong@hust.edu.cn>
 
-Currently, nouveau_temp_read() and nouveau_in_read() store the negative
-error code directly into *val while still returning 0, and the fan,
-PWM, and power read callbacks assign the negative return value to *val
-without checking for errors. As a result, userspace receives bogus
-negative sensor readings instead of a proper sysfs read error.
+usb_stream_start() can return an error after it has submitted URBs:
+when a later submission fails, or when the stream does not become
+ready before the timeout. On these paths the submitted URBs and their
+startup completion handlers stay active.
 
-Check for negative return values across all sensor input readbacks and
-propagate the error code directly to the hwmon core.
+us122l_start() cleans up a failed start with us122l_stop(), but
+snd_us122l_resume() returns the error without stopping the stream, so
+a failed resume can leave the submitted URBs queued.
 
-Fixes: bfb96e4c344e ("drm/nouveau/hwmon: Remove old code, add .write/.read operations")
-Signed-off-by: Jakub Ludera <jakub_ludera@tuta.io>
+Call usb_stream_stop() on both error paths to kill the submitted URBs
+and go back to the stopped state, as the retry path in the same
+function already does.
+
+Found with a static analysis tool and checked by hand.
+
+Fixes: 030a07e44129 ("ALSA: Add USB US122L driver")
+Cc: stable@vger.kernel.org
+Co-developed-by: Kaixuan Li <kaixuan.li@ntu.edu.sg>
+Signed-off-by: Kaixuan Li <kaixuan.li@ntu.edu.sg>
+Signed-off-by: Suyuan Wang <stevewong@hust.edu.cn>
 ---
-Changes in v2:
-- Guard against out-of-range negative overflow values (< -MAX_ERRNO) from
-  nvkm_iccsense_read_all() in nouveau_power_read().
-- Add Fixes: tag for commit bfb96e4c344e.
-- Link to v1: https://patch.msgid.link/20261207-hwmon-propagate-errors-v1-1-8b66429176fb@tuta.io
+Compile tested on x86_64 (W=1, no new warnings). I don't have US-122L
+hardware.
 ---
- drivers/gpu/drm/nouveau/nouveau_hwmon.c | 29 ++++++++++++++++++++++++-----
- 1 file changed, 24 insertions(+), 5 deletions(-)
+ sound/usb/usx2y/usb_stream.c | 13 ++++++++++---
+ 1 file changed, 10 insertions(+), 3 deletions(-)
 
-diff --git a/drivers/gpu/drm/nouveau/nouveau_hwmon.c b/drivers/gpu/drm/nouveau/nouveau_hwmon.c
-index 726397ab035d..cf20b0514516 100644
---- a/drivers/gpu/drm/nouveau/nouveau_hwmon.c
-+++ b/drivers/gpu/drm/nouveau/nouveau_hwmon.c
-@@ -25,6 +25,7 @@
- #ifdef CONFIG_ACPI
- #include <linux/acpi.h>
- #endif
-+#include <linux/err.h>
- #include <linux/power_supply.h>
- #include <linux/hwmon.h>
- #include <linux/hwmon-sysfs.h>
-@@ -378,7 +379,9 @@ nouveau_temp_read(struct device *dev, u32 attr, int channel, long *val)
- 		if (drm_dev->switch_power_state != DRM_SWITCH_POWER_ON)
- 			return -EINVAL;
- 		ret = nvkm_therm_temp_get(therm);
--		*val = ret < 0 ? ret : (ret * 1000);
-+		if (ret < 0)
-+			return ret;
-+		*val = ret * 1000;
- 		break;
- 	case hwmon_temp_max:
- 		*val = therm->attr_get(therm, NVKM_THERM_ATTR_THRS_DOWN_CLK)
-@@ -417,6 +420,7 @@ nouveau_fan_read(struct device *dev, u32 attr, int channel, long *val)
- 	struct drm_device *drm_dev = dev_get_drvdata(dev);
- 	struct nouveau_drm *drm = nouveau_drm(drm_dev);
- 	struct nvkm_therm *therm = nvxx_therm(drm);
-+	int ret;
+diff --git a/sound/usb/usx2y/usb_stream.c b/sound/usb/usx2y/usb_stream.c
+index 15e01c77567c..19708f9482bb 100644
+--- a/sound/usb/usx2y/usb_stream.c
++++ b/sound/usb/usx2y/usb_stream.c
+@@ -708,14 +708,14 @@ int usb_stream_start(struct usb_stream_kernel *sk)
+ 			dev_err(&sk->dev->dev,
+ 				"%s: usb_submit_urb(sk->inurb[%i]) returned %i\n",
+ 				__func__, u, err);
+-			return err;
++			goto stop;
+ 		}
+ 		err = usb_submit_urb(outurb, GFP_ATOMIC);
+ 		if (err < 0) {
+ 			dev_err(&sk->dev->dev,
+ 				"%s: usb_submit_urb(sk->outurb[%i]) returned %i\n",
+ 				__func__, u, err);
+-			return err;
++			goto stop;
+ 		}
  
- 	if (!therm)
- 		return -EOPNOTSUPP;
-@@ -425,7 +429,10 @@ nouveau_fan_read(struct device *dev, u32 attr, int channel, long *val)
- 	case hwmon_fan_input:
- 		if (drm_dev->switch_power_state != DRM_SWITCH_POWER_ON)
- 			return -EINVAL;
--		*val = nvkm_therm_fan_sense(therm);
-+		ret = nvkm_therm_fan_sense(therm);
-+		if (ret < 0)
-+			return ret;
-+		*val = ret;
- 		break;
- 	default:
- 		return -EOPNOTSUPP;
-@@ -450,7 +457,9 @@ nouveau_in_read(struct device *dev, u32 attr, int channel, long *val)
- 		if (drm_dev->switch_power_state != DRM_SWITCH_POWER_ON)
- 			return -EINVAL;
- 		ret = nvkm_volt_get(volt);
--		*val = ret < 0 ? ret : (ret / 1000);
-+		if (ret < 0)
-+			return ret;
-+		*val = ret / 1000;
- 		break;
- 	case hwmon_in_min:
- 		*val = volt->min_uv > 0 ? (volt->min_uv / 1000) : -ENODEV;
-@@ -471,6 +480,7 @@ nouveau_pwm_read(struct device *dev, u32 attr, int channel, long *val)
- 	struct drm_device *drm_dev = dev_get_drvdata(dev);
- 	struct nouveau_drm *drm = nouveau_drm(drm_dev);
- 	struct nvkm_therm *therm = nvxx_therm(drm);
-+	int ret;
+ 		if (inurb->start_frame != outurb->start_frame) {
+@@ -750,7 +750,14 @@ int usb_stream_start(struct usb_stream_kernel *sk)
+ 		}
+ 	}
  
- 	if (!therm || !therm->attr_get || !therm->fan_get)
- 		return -EOPNOTSUPP;
-@@ -482,7 +492,10 @@ nouveau_pwm_read(struct device *dev, u32 attr, int channel, long *val)
- 	case hwmon_pwm_input:
- 		if (drm_dev->switch_power_state != DRM_SWITCH_POWER_ON)
- 			return -EINVAL;
--		*val = therm->fan_get(therm);
-+		ret = therm->fan_get(therm);
-+		if (ret < 0)
-+			return ret;
-+		*val = ret;
- 		break;
- 	default:
- 		return -EOPNOTSUPP;
-@@ -497,6 +510,7 @@ nouveau_power_read(struct device *dev, u32 attr, int channel, long *val)
- 	struct drm_device *drm_dev = dev_get_drvdata(dev);
- 	struct nouveau_drm *drm = nouveau_drm(drm_dev);
- 	struct nvkm_iccsense *iccsense = nvxx_iccsense(drm);
-+	int ret;
+-	return s->state == usb_stream_ready ? 0 : -EFAULT;
++	if (s->state == usb_stream_ready)
++		return 0;
++
++	err = -EFAULT;
++stop:
++	/* kill the URBs that were already submitted */
++	usb_stream_stop(sk);
++	return err;
+ }
  
- 	if (!iccsense)
- 		return -EOPNOTSUPP;
-@@ -505,7 +519,12 @@ nouveau_power_read(struct device *dev, u32 attr, int channel, long *val)
- 	case hwmon_power_input:
- 		if (drm_dev->switch_power_state != DRM_SWITCH_POWER_ON)
- 			return -EINVAL;
--		*val = nvkm_iccsense_read_all(iccsense);
-+		ret = nvkm_iccsense_read_all(iccsense);
-+		if (ret < -MAX_ERRNO)
-+			return -EIO;
-+		if (ret < 0)
-+			return ret;
-+		*val = ret;
- 		break;
- 	case hwmon_power_max:
- 		*val = iccsense->power_w_max;
+ 
 
----
-base-commit: b5a1ab58fb6535064d79c26f3d53936e88769339
-change-id: 20261207-hwmon-propagate-errors-d55234a02ce6
 
-Best regards,
---  
-Jakub Ludera <jakub_ludera@tuta.io>
 
