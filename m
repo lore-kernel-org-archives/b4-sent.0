@@ -1,171 +1,132 @@
-From: Anh Nguyen Hoang <anhnh.4work@gmail.com>
-Date: Sun, 06 Dec 2026 21:39:34 -0600
-Subject: [PATCH] ocfs2: respect the destination layout when remapping
- inline data
+From: Lawrence Lin <deduce@gmail.com>
+Subject: [PATCH v3 0/2] ftrace: Drop weak function locations of modules
+ when loading them
+Date: Sun, 06 Dec 2026 22:19:13 -0600
+Message-Id: <20261206-ftrace-mod-bsearch-v3-0-2c94043621d6@gmail.com>
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261206-kbug-l1981-v1-1-88598e038644@gmail.com>
-X-B4-Tracking: v=1; b=H4sIAHUqFmsC/yXMTQ5AMBBA4avIrDXp1E/KVcSCGgyCtIhE3F2x/
- BbvXeDIMjnIgwssHex4mT0wDMD01dyR4MYblFQpKpmKsd47MWGmUVTGJFrJSMctgg9WSy2f36w
- of7u9Hshs7wHu+wEQgkRNbgAAAA==
-X-Change-ID: 20261206-kbug-l1981-acc5820384f1
-To: Mark Fasheh <mark@fasheh.com>, Joel Becker <jlbec@evilplan.org>, 
- Joseph Qi <joseph.qi@linux.alibaba.com>
-Cc: Heming Zhao <heming.zhao@suse.com>, 
- "Darrick J. Wong" <djwong@kernel.org>, ocfs2-devel@lists.linux.dev, 
- stable@vger.kernel.org, Anh Nguyen Hoang <anhnh.4work@gmail.com>
-X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1796614773; l=5235;
- i=anhnh.4work@gmail.com; s=20261127; h=from:subject:message-id;
- bh=q9qXnQIHsHsF1hV3c+sf4AJ69qYs5kZk9kuhxuiFeeo=;
- b=NJ8+XhFeEP1aj31ETSXuhlAcsa1dobw1f8+a6j/2Vfyn/vjNsJJKWBnzScfGjbJ/+AmmtUMfi
- EbInnQQlIjbA6zsZ5tq7dXXaSgw8YW54JYQZp3iskUC+kiKnGJhRIWc
-X-Developer-Key: i=anhnh.4work@gmail.com; a=ed25519;
- pk=9NJ/0SKqaFZmt1/I5XY11TZSNY2ys6RWB3gvqzrLHmI=
-X-Endpoint-Received: by B4 Relay for anhnh.4work@gmail.com/20261127 with auth_id=1662
+X-B4-Tracking: v=1; b=H4sIAAAAAAAC/32NzQ6CMBAGX8X07Jp2y5+efA/jobRbqBFqWiQaw
+ rtL8cLBeNlkkm9nJhYpOIrstJtYoNFF5/sF5H7HdKv6hsCZhRlyLATnEuwQlCbovIE6kgq6hVx
+ mqipyLIlytjw+Aln3WqWX65fjs76RHpIpLVoXBx/ea3UUafc3MAoQcERCa9BU3Npz0yl3P2jfs
+ RQYcavIfioQOGhhqJRU4nK3inmeP5ccuk8JAQAA
+X-Change-ID: 20261003-ftrace-mod-bsearch-534a86527ee5
+To: Steven Rostedt <rostedt@goodmis.org>, 
+ Masami Hiramatsu <mhiramat@kernel.org>, Mark Rutland <mark.rutland@arm.com>, 
+ Mathieu Desnoyers <mathieu.desnoyers@efficios.com>, 
+ Luis Chamberlain <mcgrof@kernel.org>, Petr Pavlu <petr.pavlu@suse.com>, 
+ Daniel Gomez <da.gomez@kernel.org>, Sami Tolvanen <samitolvanen@google.com>
+Cc: Aaron Tomlin <atomlin@atomlin.com>, Stanislaw Gruszka <stf_xl@wp.pl>, 
+ David Laight <david.laight.linux@gmail.com>, 
+ =?utf-8?q?Krzysztof_Wilczy=C5=84ski?= <kwilczynski@kernel.org>, 
+ Yaxiong Tian <tianyaxiong@kylinos.cn>, Tiezhu Yang <yangtiezhu@loongson.cn>, 
+ Mitch Hen Chez <mitch9654@gmail.com>, linux-modules@vger.kernel.org, 
+ linux-kernel@vger.kernel.org, linux-trace-kernel@vger.kernel.org, 
+ Lawrence Lin <deduce@gmail.com>
+X-Mailer: b4 0.15.2
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1796617201; l=4899;
+ i=deduce@gmail.com; s=default; h=from:subject:message-id;
+ bh=tP5Tqe068hZXSPvuCg95RD06oisaHDD4VUjYh2oB9+M=;
+ b=mQ+eix8zFTX+YdP5YcZ3GJ99iDY1pFF7shHFFtkDAv3uCZpG8yLa9UMR6pn4xe4h3juY7xZK5
+ ZweoZ9nbskmBRG7frJYByYGiWzf0+D4WkBP9y0DfKtnxBfvWkrs4gJP
+X-Developer-Key: i=deduce@gmail.com; a=ed25519;
+ pk=Ws6hmG/zoco3lMoykbeaYjo9S7a6sDddQY8EALjp9cM=
+X-Endpoint-Received: by B4 Relay for deduce@gmail.com/default with auth_id=1106
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-A whole-file remap from an inline-data file calls
-ocfs2_duplicate_inline_data() on the existing destination. That helper
-is meant for a new reflink target. It sets id_count to the source's
-value and copies id_count bytes. If the destination has inline xattrs
-and the source has none, the destination loses them and is left with an
-id_count above its limit. If the destination has allocated clusters,
-its extent list is overwritten.
+Loading a module calls test_for_valid_rec() for each of its ftrace
+records, and each call scans the whole module symbol table. For amdgpu
+that is 16821 records against about 67000 symbols, and it delays boot by
+seconds on a small machine.
 
-On a default mkfs.ocfs2 volume, a plain cp of a 12-byte file into a
-directory with a default ACL succeeds. After a remount, the copy fails
-validation and the volume goes read-only:
+v1 kept the per-record check and made it a binary search. Steve replied
+that the check could go if it no longer finds anything [1]. It still does
+for modules [2], so v2 took the approach proposed there: as commit
+ef378c3b8233 ("scripts/sorttable: Zero out weak functions in mcount_loc
+table") does for vmlinux at build time, the weak function locations of a
+module are zeroed before its records are created, and
+ftrace_module_enable() no longer checks each record. Patch 1 adds a
+module helper that walks the symbols find_kallsyms_symbol() resolves to,
+which also works while the module is still unformed. Patch 2 uses it in
+ftrace_process_locs().
 
-  Invalid dinode #17944: inline data id_count 3896 exceeds max 3640
+Since v2, ftrace/for-next queued commit 976c208caaf2 ("ftrace: Speed up
+module enable by binary searching module symbols"), which takes the v1
+approach of collecting and sorting a module's symbol addresses to
+accelerate ftrace_module_enable(). This v3 is rebased onto
+ftrace/for-next (976c208caaf2): Patch 1 is updated for commit
+db91da8f0518 ("module/kallsyms: Rename is_mapping_symbol() to
+is_ignored_kernel_symbol()"), and Patch 2 replaces 976c208caaf2's
+enable-time symbol array and check with zeroing weak function locations
+at ftrace_process_locs() time, removing ftrace_mod_syms and the invalid
+placeholders left in available_filter_functions (a net deletion in
+kernel/trace/ftrace.c).
 
-Copy only i_size bytes and keep the destination's id_count. If the
-destination is not inline-data and has no clusters, make it inline
-first. If the data does not fit or the destination has clusters, return
--EOPNOTSUPP and do not log it as an error.
+On a Ryzen 3 3200U (x86_64, v7.2.5, three boots each; measured on v1/v2):
 
-Found by a static analysis tool.
+                                  unpatched      v1      v2
+  amdgpu initialized at              6.19 s  2.03 s  2.00 s
+  kernel boot (systemd-analyze)      6.65 s  2.48 s  2.46 s
+  modprobe radeon, median of 5       137 ms   70 ms   64 ms
+  modprobe nouveau, median of 5      457 ms  125 ms  118 ms
+  __ftrace_invalid_address___            18      18       0
 
-Fixes: 29ac8e856cb3 ("ocfs2: implement the VFS clone_range, copy_range, and dedupe_range features")
-Cc: stable@vger.kernel.org
-Signed-off-by: Anh Nguyen Hoang <anhnh.4work@gmail.com>
----
-Tested in QEMU on 292ac9b693fa (x86_64 defconfig + CONFIG_OCFS2_FS=y),
-"mkfs.ocfs2 -M local" with default features and mount options, as uid
-1000, cp from coreutils 9.4.
+Of the 6484 modules of that x86_64 distribution build, only kvm.ko has
+weak function locations (18 of 249503 locations in total); the same holds
+for ppc64le_defconfig (kvm.ko, 4 with clang and 3 with gcc). Other than
+those entries, available_filter_functions is unchanged.
 
-Before: the case above. Also: a clone over a file with a user xattr
-drops the xattr; a 3800-byte source puts file data in the xattr header;
-a clone over a 3-byte file that has a cluster leaks the cluster. Each
-ends with the volume read-only.
+The rule differs slightly from test_for_valid_rec(): a location is kept
+when any symbol of the module lies at most FTRACE_MCOUNT_MAX_OFFSET before
+it, without checking that the symbol is in the same module memory region.
+The two can only differ when a symbol of another memory region lies that
+close before a location, that is, when two regions are at most
+FTRACE_MCOUNT_MAX_OFFSET bytes apart.
 
-After: xattrs and ACLs are kept and fsck.ocfs2 -fn is clean. If the data
-does not fit or the destination has clusters, the clone gets -EOPNOTSUPP
-and plain cp falls back to a normal copy. Clones with no xattrs, onto a
-truncated file and onto a hole-only file still work.
+Tested on x86_64 with IBT, ftrace/for-next (976c208caaf2, v7.4-rc4 base)
+with and without this series, under virtme-ng: the ftrace selftests (159
+passed, 0 failed, the same 3 unresolved, 15 unsupported and 2 xfailed
+cases on both), all eight livepatch selftests, and loading kvm_amd (1510
+kvm records and 18 __ftrace_invalid_address___ entries on
+ftrace/for-next; 1492 kvm records and 0 invalid entries with v3). Built at
+W=1 without new warnings for ppc64le (clang with patchable function
+entry and out-of-line stubs, gcc with MPROFILE_KERNEL), ppc32 (pmac32),
+arm64, which does not define FTRACE_MCOUNT_MAX_OFFSET, and x86_64 without
+modules. powerpc is build tested only.
 
-This patch was drafted with AI assistance (Claude, claude-fable-5-2).
-
-Testing:
-- Compile-tested on x86_64 (allmodconfig, W=1): fs/ocfs2/file.o
-  fs/ocfs2/refcounttree.o; no new warnings.
-- checkpatch.pl --strict: no errors or warnings.
----
- fs/ocfs2/file.c         |  3 ++-
- fs/ocfs2/refcounttree.c | 52 +++++++++++++++++++++++++++++++++++++++++++++++--
- 2 files changed, 52 insertions(+), 3 deletions(-)
-
-diff --git a/fs/ocfs2/file.c b/fs/ocfs2/file.c
-index 82c88fa8e98f..698aace25987 100644
---- a/fs/ocfs2/file.c
-+++ b/fs/ocfs2/file.c
-@@ -2792,7 +2792,8 @@ static loff_t ocfs2_remap_file_range(struct file *file_in, loff_t pos_in,
- 		up_write(&OCFS2_I(inode_out)->ip_alloc_sem);
- 	if (remapped < 0) {
- 		ret = remapped;
--		mlog_errno(ret);
-+		if (ret != -EOPNOTSUPP)
-+			mlog_errno(ret);
- 		goto out_unlock;
- 	}
- 
-diff --git a/fs/ocfs2/refcounttree.c b/fs/ocfs2/refcounttree.c
-index 4f13b5a6faa7..385b3522f62e 100644
---- a/fs/ocfs2/refcounttree.c
-+++ b/fs/ocfs2/refcounttree.c
-@@ -4654,6 +4654,54 @@ static loff_t ocfs2_reflink_remap_extent(struct inode *s_inode,
- 	return remapped_bytes > 0 ? remapped_bytes : ret;
- }
- 
-+/* Copy inline data to t_inode, which keeps its own layout. */
-+static int ocfs2_remap_inline_data(struct buffer_head *s_bh,
-+				   struct inode *t_inode,
-+				   struct buffer_head *t_bh,
-+				   loff_t len)
-+{
-+	int ret;
-+	handle_t *handle;
-+	struct ocfs2_super *osb = OCFS2_SB(t_inode->i_sb);
-+	struct ocfs2_inode_info *t_oi = OCFS2_I(t_inode);
-+	struct ocfs2_dinode *s_di = (struct ocfs2_dinode *)s_bh->b_data;
-+	struct ocfs2_dinode *t_di = (struct ocfs2_dinode *)t_bh->b_data;
-+	bool t_inline = t_oi->ip_dyn_features & OCFS2_INLINE_DATA_FL;
-+
-+	if (t_inline) {
-+		if (len > le16_to_cpu(t_di->id2.i_data.id_count))
-+			return -EOPNOTSUPP;
-+	} else if (t_oi->ip_clusters != 0 ||
-+		   len > ocfs2_max_inline_data_with_xattr(t_inode->i_sb, t_di)) {
-+		return -EOPNOTSUPP;
-+	}
-+
-+	handle = ocfs2_start_trans(osb, OCFS2_INODE_UPDATE_CREDITS);
-+	if (IS_ERR(handle)) {
-+		ret = PTR_ERR(handle);
-+		mlog_errno(ret);
-+		goto out;
-+	}
-+
-+	ret = ocfs2_journal_access_di(handle, INODE_CACHE(t_inode), t_bh,
-+				      OCFS2_JOURNAL_ACCESS_WRITE);
-+	if (ret) {
-+		mlog_errno(ret);
-+		goto out_commit;
-+	}
-+
-+	if (!t_inline)
-+		ocfs2_set_inode_data_inline(t_inode, t_di);
-+	memcpy(t_di->id2.i_data.id_data, s_di->id2.i_data.id_data, len);
-+
-+	ocfs2_journal_dirty(handle, t_bh);
-+
-+out_commit:
-+	ocfs2_commit_trans(osb, handle);
-+out:
-+	return ret;
-+}
-+
- /* Set up refcount tree and remap s_inode to t_inode. */
- loff_t ocfs2_reflink_remap_blocks(struct inode *s_inode,
- 				  struct buffer_head *s_bh,
-@@ -4681,8 +4729,8 @@ loff_t ocfs2_reflink_remap_blocks(struct inode *s_inode,
- 	if (pos_in == pos_out && pos_in == 0 && len == i_size_read(s_inode) &&
- 	    i_size_read(t_inode) <= len &&
- 	    (OCFS2_I(s_inode)->ip_dyn_features & OCFS2_INLINE_DATA_FL)) {
--		ret = ocfs2_duplicate_inline_data(s_inode, s_bh, t_inode, t_bh);
--		if (ret)
-+		ret = ocfs2_remap_inline_data(s_bh, t_inode, t_bh, len);
-+		if (ret && ret != -EOPNOTSUPP)
- 			mlog_errno(ret);
- 		goto out;
- 	}
+[1] https://lore.kernel.org/all/20261004050904.06a5ecab@fedora/
+[2] https://lore.kernel.org/all/20261004170600.1541723-1-deduce@gmail.com/
 
 ---
-base-commit: 292ac9b693fa0ccb541abb54c60a8507507ce364
-change-id: 20261206-kbug-l1981-acc5820384f1
+Changes in v3:
+- Rebase onto ftrace/for-next (976c208caaf2), adapting patch 1 to commit
+  db91da8f0518 ("module/kallsyms: Rename is_mapping_symbol() to
+  is_ignored_kernel_symbol()") (Steve) and dropping 976c208caaf2's
+  enable-time symbol table copy and binary search in patch 2.
+- Link to v2: https://patch.msgid.link/20261004-ftrace-mod-bsearch-v2-0-c1de73e72e73@gmail.com
+
+Changes in v2:
+- Zero weak function locations of modules before records are created,
+  instead of looking every record up at load time (Steve).
+- Add module_kallsyms_on_each_addr() to the module code (new patch 1)
+  rather than reading the module symbol table from ftrace.
+- Add the module maintainers.
+- Link to v1: https://patch.msgid.link/20261003-ftrace-mod-bsearch-v1-1-92e2fd2d80ff@gmail.com
+
+---
+Lawrence Lin (2):
+      module: Add module_kallsyms_on_each_addr()
+      ftrace: Drop weak function locations of modules when loading them
+
+ include/linux/module.h   |  10 +++
+ kernel/module/kallsyms.c |  44 +++++++---
+ kernel/trace/ftrace.c    | 204 ++++++++++++++++-------------------------------
+ 3 files changed, 115 insertions(+), 143 deletions(-)
+---
+base-commit: 976c208caaf22187bb19c0efbccc73da86961584
+change-id: 20261003-ftrace-mod-bsearch-534a86527ee5
 
 Best regards,
 --  
-Anh Nguyen Hoang <anhnh.4work@gmail.com>
+Lawrence Lin <deduce@gmail.com>
 
