@@ -1,142 +1,172 @@
-From: Jakub Ludera <jakub_ludera@tuta.io>
-Date: Mon, 07 Dec 2026 02:05:59 +0100
-Subject: [PATCH] drm/nouveau/hwmon: propagate error codes from sensor
- readbacks
+From: Christoph Engelbert <me@noctarius.com>
+Subject: [PATCH v2 0/4] pNFS: reclaim uncommitted layout writes after a
+ server restart
+Date: Mon, 07 Dec 2026 13:29:25 +0100
+Message-Id: <20261207-pnfs-layoutcommit-reclaim-nfs-testing-v2-0-431666b0df15@noctarius.com>
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261207-hwmon-propagate-errors-v1-1-8b66429176fb@tuta.io>
-X-B4-Tracking: v=1; b=H4sIAAAAAAAC/yXMTQ6CQAxA4auQrm0yVMGEqxAX41ChJs5MWn5MC
- Hd31OW3eG8HYxU26KodlFcxSbGgPlUQJh9HRhmKgRy1NbkrTtsrRcyash/9zMiqSQ2HpqHzxTs
- K3EKJs/JD3r9xf/vblvuTw/y9wXF8ADxcEHl6AAAA
-X-Change-ID: 20261207-hwmon-propagate-errors-d55234a02ce6
-To: Lyude Paul <lyude@redhat.com>, Danilo Krummrich <dakr@kernel.org>, 
- Maarten Lankhorst <maarten.lankhorst@linux.intel.com>, 
- Maxime Ripard <mripard@kernel.org>, Thomas Zimmermann <tzimmermann@suse.de>, 
- David Airlie <airlied@gmail.com>, Simona Vetter <simona@ffwll.ch>
-Cc: dri-devel@lists.freedesktop.org, nouveau@lists.freedesktop.org, 
- linux-kernel@vger.kernel.org, Jakub Ludera <jakub_ludera@tuta.io>
+X-B4-Tracking: v=1; b=H4sIAAAAAAAA/5WOSw6DIBCGr2JYlwaJqWlXvUfjgseg0ygYBk2N8
+ e4Fe4Iuv/zPnRFEBGKPamcRViQMPoO8VMwMyvfA0WZmUshbLUXNZ++Ij2oLSzJhmjDxCGZUOPE
+ iJKCEvucaGmVLxoFmuWuO4PBz7ry6H9Oi32BSKS+OASmFuJ1H1rr4/t1cay64lbq1zrXC3JunD
+ yapiAtdc4x1x3F8AeYcNdnwAAAA
+X-Change-ID: 20261201-pnfs-layoutcommit-reclaim-nfs-testing-be4ad2026feb
+To: Trond Myklebust <trondmy@kernel.org>, Anna Schumaker <anna@kernel.org>, 
+ Fred Isaman <iisaman@citi.umich.edu>, Andy Adamson <andros@netapp.com>, 
+ Alexandros Batsakis <batsakis@netapp.com>, 
+ Dean Hildebrand <dhildeb@us.ibm.com>
+Cc: linux-nfs@vger.kernel.org, 
+ Benjamin Coddington <bcodding@hammerspace.com>, 
+ Christoph Hellwig <hch@lst.de>, Chuck Lever <cel@kernel.org>, 
+ Christoph Engelbert <me@noctarius.com>, 
+ Trond Myklebust <Trond.Myklebust@netapp.com>, 
+ Benny Halevy <bhalevy@panasas.com>, Mingyang Guo <guomingyang@nrchpc.ac.cn>
 X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1796605559; l=4170;
- i=jakub_ludera@tuta.io; s=20261205; h=from:subject:message-id;
- bh=2tazkLFLp/3849iMqLOTqi8Hb5VPOyWzwFmBt1c3P5A=;
- b=Leu19WMZ0Mefsqzb3gM2kAfMX2GW5Nf6cAq6xX9I+1Z1zA1y+evXHHY/X+pjUnq//Vv3BCTDA
- 6eFojzAteORAPa5KgWke0f/d4nILyES/TMHoU69DEIOmTBaaC/1U+pQ
-X-Developer-Key: i=jakub_ludera@tuta.io; a=ed25519;
- pk=PUqucmFLe292OYjR65M4jI5TnRJKljObf0+4MHb+N7c=
-X-Endpoint-Received: by B4 Relay for jakub_ludera@tuta.io/20261205 with auth_id=1760
+X-Developer-Signature: v=1; a=openpgp-sha256; l=6559; i=me@noctarius.com;
+ h=from:subject:message-id; bh=uRXhvLd1DrgBKKBlLFdbBtMS4sTPJNH8vAu51AzJwG0=;
+ b=owEBiQJ2/ZANAwAIAVhbnBNI3YM5AcsmYgBrFqatUf6ZuIuRB3FejEbDpld/DlNml2LaJCxRo
+ d5qHY5G/FSJAk8EAAEIADkWIQS7rwhH2diBc7a5gYtYW5wTSN2DOQUCaxamrRsUgAAAAAAEAA5t
+ YW51MiwyLjUrMS4xMiwwLDMACgkQWFucE0jdgznMShAA2sQFTCuejPA6LyaEPVBjzhw+DoP3VXq
+ 5OeUJxmYU34VFBg0yu8n+Qd74n9IWVMGQGtaBn7tIDZbsn6gTCicRxl1ESD+px5aSK5VxJZIKVg
+ yB0iDn5SShMiy8MJF/CL4rL8whhBSH0xfS3kYruIWAsflUhtTxbA4Ml0PdlwyC3E4YoMsqA6QX8
+ zYVGLtImr1ambUyq640y8Cg3sp9g3YoYBzDvkpOiDNfQTYNpRWK7DPLWxi3s9nKbJzC5Ud+Eq2J
+ 5x4pGMTWNrfV0IR2P6HGlq087hwTMItfO/n4f1GAJyWUjYBq1N35lwx2C7SqVUi+zXQaF3E8Zcy
+ LNRLZ5Ryhmt2NPWalKaSzHk5DhpaHaI/U7dEWJmN2DsZcGH6nMkh7u2UySixiH7UkutVjnQDcRr
+ NwQeOWh/BAlVEVQLuInDBPPJNYGNxSfU0yhcPC4Umz0ZFhmweiAO8kz94bE94pfTx+pCbBdrsTR
+ OjYqTLTgtlEodZPrj4Im5t5WE8+LI2VRBZxrKBxlt+aaDWCswnAxo2VH7Scumq51qV0OhNbf7tk
+ 4v4IRzYgfv1oo1j7F8Fgd6x3AsShRsrAFiu3fvFdNbt8qy/J2n2f2I7bSyS6PJ9v6JHgKPkT+GG
+ kqA130sOIXkVr9eMWJ2DlA9w4I6vrc0h7Jd6UJnsQMBrshiWEk9M=
+X-Developer-Key: i=me@noctarius.com; a=openpgp;
+ fpr=BBAF0847D9D88173B6B9818B585B9C1348DD8339
+X-Endpoint-Received: by B4 Relay for me@noctarius.com/default with auth_id=1712
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-The nvkm sensor readback helpers (nvkm_therm_temp_get(),
-nvkm_therm_fan_sense(), nvkm_volt_get(), therm->fan_get(), and
-nvkm_iccsense_read_all()) all return negative errno values on failure.
+A block or SCSI layout client writes file data straight to the storage
+device, into extents the metadata server allocated as unwritten. The
+server learns that the extents now hold data only from LAYOUTCOMMIT.
+If the server restarts between the writes and the commit, the client
+never tells it: the data is on the device, but every other client
+reads those blocks as zeros. The writer reads its own page cache and
+sees nothing wrong. Its close() returned 0 until Benjamin Coddington's
+commit below. Now it fails with EIO, but the data is still lost.
 
-Currently, nouveau_temp_read() and nouveau_in_read() store the negative
-error code directly into *val while still returning 0, and the fan,
-PWM, and power read callbacks assign the negative return value to *val
-without checking for errors. As a result, userspace receives bogus
-negative sensor readings instead of a proper sysfs read error.
+RFC 8881, section 12.7.4 gives the recovery: a LAYOUTCOMMIT with
+loca_reclaim set, sent during the server's grace period. nfsd accepts
+one. The Linux client never sends it:
 
-Check for negative return values across all sensor input readbacks and
-propagate the error code directly to the hwmon core.
+ - encode_layoutcommit() hardcodes loca_reclaim to false.
+ - nfs4_layoutcommit_done() ignores NFS4ERR_GRACE, so a commit refused
+   during grace is never sent again.
+ - pnfs_layout_handle_reboot() returns and invalidates the layouts,
+   and the layout driver's record of the uncommitted extents goes with
+   them.
 
-Signed-off-by: Jakub Ludera <jakub_ludera@tuta.io>
+We hit this on a block-layout export served from XFS. Writes made under
+a layout in the minutes before a metadata server restart read back as
+zeros on a second client (about 25 MiB per file, 12,909 blocks). fio on
+the writer reported success.
+
+Patch 1 encodes the flag and sends a reclaiming commit on a privileged
+slot. Patch 2 retries a commit refused with NFS4ERR_GRACE. Patch 3
+teaches the block and SCSI layouts' prepare_layoutcommit to encode a
+reclaim when args->reclaim is set, including extents whose ordinary
+commit was still in flight at the restart. Patch 4 sends the reclaim
+from pnfs_layout_handle_reboot(), before each layout is returned or
+invalidated. A refused reclaim is recorded as a writeback error, so
+fsync() and close() report it.
+
+The series is based on Trond's testing branch, because it builds on
+Benjamin Coddington's "pnfs/blocklayout: report data lost to a failed
+LAYOUTCOMMIT" there. With that commit, a commit refused with
+NFS4ERR_GRACE fails fsync() with EIO instead of returning 0; patch 2
+turns it into a retry. Patch 3 keeps a failed reclaim from recording
+that error, since recovery sends the reclaim again.
+
+Tested on arm64 under QEMU, on the testing branch and on v7.3-rc7, with
+two VMs: nfsd exporting XFS with pnfs on an nvmet NVMe/TCP namespace
+(SCSI layouts), and a client that writes 64 MiB with O_DIRECT, keeps
+the file open without fsync(), and closes it after nfsd restarts:
+
+ - Client connected through the restart: without the series the file
+   is lost (size 0, all zeros). With it, the LAYOUTCOMMIT with
+   loca_reclaim set is accepted before RECLAIM_COMPLETE, and the file
+   is intact in every run, on both bases.
+ - Client cut off until grace is over: the data cannot be saved. On
+   the testing branch, fsync() or close() fails with EIO, with or
+   without the series. On v7.3-rc7 both return 0, with or without the
+   series. That report comes from Benjamin's commit, not from this
+   series, so a backport of the series should carry it too.
+
+The reproducer builds both kernels and a Debian root file system in
+Docker and runs the VMs with QEMU (KVM, HVF, or TCG):
+
+  https://gist.github.com/noctarius/bd6055d0c0bb2c9e7d630076ddc59806
+
+Not tested: the block layout (blkmapd), an ordinary LAYOUTCOMMIT in
+flight at the restart, and a server that refuses a reclaim sent during
+grace (patch 3's EIO path; a client that misses grace never sends one).
+
+The series was written with the help of an LLM-based coding assistant.
+It was used to trace the client's recovery and LAYOUTCOMMIT paths
+against RFC 8881, to draft the changes and changelogs, and to run
+checkpatch. I reviewed the changes and the analysis behind them.
+
+Signed-off-by: Christoph Engelbert <me@noctarius.com>
 ---
- drivers/gpu/drm/nouveau/nouveau_hwmon.c | 26 +++++++++++++++++++++-----
- 1 file changed, 21 insertions(+), 5 deletions(-)
+Changes in v2:
+- Pass the reclaim through args->reclaim and ->prepare_layoutcommit
+  instead of a new prepare_layoutcommit_reclaim method (Christoph
+  Hellwig); the block layout's wrappers go away with it.
+- Order the block layout patch before the pNFS patch, so that the
+  reclaim is sent only once the driver handles the flag.
+- Patch 3: tag the extents of a reclaim EXTENT_RECLAIMING, so that a
+  commit sent before the restart and completing later cannot put them
+  back, and a reclaim split over several commits marks only what it
+  sent; send a reclaim that carries only a new size; take bl_lwb in a
+  reclaim, so that a later commit does not report a size from before
+  the restart; check for an empty reclaim after the fallback encoding
+  too (Sashiko).
+- Patch 4: resend a reclaim refused with NFS4ERR_DELAY after a delay
+  instead of spinning the state manager; stop sending reclaims for the
+  remaining layouts once one has to wait for the next recovery pass;
+  no longer send an ordinary LAYOUTCOMMIT with the stateid from before
+  the restart; drop NFS4ERR_STALE_CLIENTID, which a v4.1 LAYOUTCOMMIT
+  cannot return (Sashiko).
+- Retested on the testing branch with the reproducer.
+- Link to v1: https://patch.msgid.link/20261201-pnfs-layoutcommit-reclaim-nfs-testing-v1-0-d2b7dff70c94@noctarius.com
 
-diff --git a/drivers/gpu/drm/nouveau/nouveau_hwmon.c b/drivers/gpu/drm/nouveau/nouveau_hwmon.c
-index 726397ab035d..a3787939c3f0 100644
---- a/drivers/gpu/drm/nouveau/nouveau_hwmon.c
-+++ b/drivers/gpu/drm/nouveau/nouveau_hwmon.c
-@@ -378,7 +378,9 @@ nouveau_temp_read(struct device *dev, u32 attr, int channel, long *val)
- 		if (drm_dev->switch_power_state != DRM_SWITCH_POWER_ON)
- 			return -EINVAL;
- 		ret = nvkm_therm_temp_get(therm);
--		*val = ret < 0 ? ret : (ret * 1000);
-+		if (ret < 0)
-+			return ret;
-+		*val = ret * 1000;
- 		break;
- 	case hwmon_temp_max:
- 		*val = therm->attr_get(therm, NVKM_THERM_ATTR_THRS_DOWN_CLK)
-@@ -417,6 +419,7 @@ nouveau_fan_read(struct device *dev, u32 attr, int channel, long *val)
- 	struct drm_device *drm_dev = dev_get_drvdata(dev);
- 	struct nouveau_drm *drm = nouveau_drm(drm_dev);
- 	struct nvkm_therm *therm = nvxx_therm(drm);
-+	int ret;
- 
- 	if (!therm)
- 		return -EOPNOTSUPP;
-@@ -425,7 +428,10 @@ nouveau_fan_read(struct device *dev, u32 attr, int channel, long *val)
- 	case hwmon_fan_input:
- 		if (drm_dev->switch_power_state != DRM_SWITCH_POWER_ON)
- 			return -EINVAL;
--		*val = nvkm_therm_fan_sense(therm);
-+		ret = nvkm_therm_fan_sense(therm);
-+		if (ret < 0)
-+			return ret;
-+		*val = ret;
- 		break;
- 	default:
- 		return -EOPNOTSUPP;
-@@ -450,7 +456,9 @@ nouveau_in_read(struct device *dev, u32 attr, int channel, long *val)
- 		if (drm_dev->switch_power_state != DRM_SWITCH_POWER_ON)
- 			return -EINVAL;
- 		ret = nvkm_volt_get(volt);
--		*val = ret < 0 ? ret : (ret / 1000);
-+		if (ret < 0)
-+			return ret;
-+		*val = ret / 1000;
- 		break;
- 	case hwmon_in_min:
- 		*val = volt->min_uv > 0 ? (volt->min_uv / 1000) : -ENODEV;
-@@ -471,6 +479,7 @@ nouveau_pwm_read(struct device *dev, u32 attr, int channel, long *val)
- 	struct drm_device *drm_dev = dev_get_drvdata(dev);
- 	struct nouveau_drm *drm = nouveau_drm(drm_dev);
- 	struct nvkm_therm *therm = nvxx_therm(drm);
-+	int ret;
- 
- 	if (!therm || !therm->attr_get || !therm->fan_get)
- 		return -EOPNOTSUPP;
-@@ -482,7 +491,10 @@ nouveau_pwm_read(struct device *dev, u32 attr, int channel, long *val)
- 	case hwmon_pwm_input:
- 		if (drm_dev->switch_power_state != DRM_SWITCH_POWER_ON)
- 			return -EINVAL;
--		*val = therm->fan_get(therm);
-+		ret = therm->fan_get(therm);
-+		if (ret < 0)
-+			return ret;
-+		*val = ret;
- 		break;
- 	default:
- 		return -EOPNOTSUPP;
-@@ -497,6 +509,7 @@ nouveau_power_read(struct device *dev, u32 attr, int channel, long *val)
- 	struct drm_device *drm_dev = dev_get_drvdata(dev);
- 	struct nouveau_drm *drm = nouveau_drm(drm_dev);
- 	struct nvkm_iccsense *iccsense = nvxx_iccsense(drm);
-+	int ret;
- 
- 	if (!iccsense)
- 		return -EOPNOTSUPP;
-@@ -505,7 +518,10 @@ nouveau_power_read(struct device *dev, u32 attr, int channel, long *val)
- 	case hwmon_power_input:
- 		if (drm_dev->switch_power_state != DRM_SWITCH_POWER_ON)
- 			return -EINVAL;
--		*val = nvkm_iccsense_read_all(iccsense);
-+		ret = nvkm_iccsense_read_all(iccsense);
-+		if (ret < 0)
-+			return ret;
-+		*val = ret;
- 		break;
- 	case hwmon_power_max:
- 		*val = iccsense->power_w_max;
+To: Trond Myklebust <trondmy@kernel.org>
+To: Anna Schumaker <anna@kernel.org>
+To: Benjamin Coddington <bcodding@hammerspace.com>
+To: Fred Isaman <iisaman@citi.umich.edu>
+To: Andy Adamson <andros@netapp.com>
+To: Alexandros Batsakis <batsakis@netapp.com>
+To: Dean Hildebrand <dhildeb@us.ibm.com>
+Cc: linux-nfs@vger.kernel.org
+Cc: Trond Myklebust <Trond.Myklebust@netapp.com>
+Cc: Benny Halevy <bhalevy@panasas.com>
+Cc: Mingyang Guo <guomingyang@nrchpc.ac.cn>
 
 ---
-base-commit: b5a1ab58fb6535064d79c26f3d53936e88769339
-change-id: 20261207-hwmon-propagate-errors-d55234a02ce6
+Christoph Engelbert (4):
+      NFSv4.1: encode loca_reclaim in LAYOUTCOMMIT
+      NFSv4.1: retry a LAYOUTCOMMIT refused with NFS4ERR_GRACE
+      pnfs/blocklayout: reclaim uncommitted extents after a server restart
+      pNFS: reclaim uncommitted layout writes after a server restart
+
+ fs/nfs/blocklayout/blocklayout.h |   2 +
+ fs/nfs/blocklayout/extent_tree.c |  94 +++++++++++++++++++++-----
+ fs/nfs/nfs4proc.c                |  16 ++++-
+ fs/nfs/nfs4xdr.c                 |   2 +-
+ fs/nfs/pnfs.c                    | 140 +++++++++++++++++++++++++++++++++++++--
+ fs/nfs/pnfs.h                    |   7 ++
+ include/linux/nfs_xdr.h          |   1 +
+ 7 files changed, 236 insertions(+), 26 deletions(-)
+---
+base-commit: 3e19991734326332c736e24c9b47b2cffb8f9e42
+change-id: 20261201-pnfs-layoutcommit-reclaim-nfs-testing-be4ad2026feb
 
 Best regards,
 --  
-Jakub Ludera <jakub_ludera@tuta.io>
+Christoph Engelbert <me@noctarius.com>
 
