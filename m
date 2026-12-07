@@ -1,130 +1,120 @@
-From: Bin Luo <luob87709@gmail.com>
-To: David Airlie <airlied@redhat.com>, Gerd Hoffmann <kraxel@redhat.com>, 
- Dmitry Osipenko <dmitry.osipenko@collabora.com>
-Cc: Gurchetan Singh <gurchetansingh@chromium.org>, 
- Chia-I Wu <olvaffe@gmail.com>, 
- Maarten Lankhorst <maarten.lankhorst@linux.intel.com>, 
- Maxime Ripard <mripard@kernel.org>, Thomas Zimmermann <tzimmermann@suse.de>, 
- Simona Vetter <simona@ffwll.ch>, dri-devel@lists.freedesktop.org, 
- virtualization@lists.linux.dev, linux-kernel@vger.kernel.org, 
- stable@vger.kernel.org
-Subject: [PATCH v2 2/2] drm/virtio: release vbuf->objs on control queue
- submission failure
-Date: Mon, 07 Dec 2026 20:35:21 +0800
-Message-ID: <20261207123519.523-3-luob87709@gmail.com>
-In-Reply-To: <20261207123519.523-1-luob87709@gmail.com>
-References: <20261207123519.523-1-luob87709@gmail.com>
+From: =?utf-8?q?Moln=C3=A1r_M=C3=A1t=C3=A9?= <r4nd3l8888@gmail.com>
+Subject: [PATCH v8 00/10] Add the remaining AXP192 PMIC support
+Date: Mon, 07 Dec 2026 13:39:20 +0100
+Message-Id: <20261207-axp192-v8-0-26fc6a4890b4@gmail.com>
+MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 8bit
-MIME-Version: 1.0
+X-B4-Tracking: v=1; b=H4sIAPioFmsC/2WNQQ6CMBBFr0JmbU0ZYguuvIdhUdsBxgglLTYYw
+ t0FXLp8yfvvLxApMEW4ZgsEShzZDxuUpwxsZ4aWBLuNASWqHKUSZh7zCoVTCquSXFNQBZs8Bmp
+ 4PkL3+sfx/XiSnfb1bnQcJx8+x1PSu/cXTVpIIVHKxmrtzKW4tb3h19n6Hup1Xb9SUtU0rgAAA
+ A==
+X-Change-ID: 20261206-axp192-d66298edf3e9
+To: Jonathan Cameron <jic23@kernel.org>, Andy Shevchenko <andy@kernel.org>, 
+ Rob Herring <robh@kernel.org>, Krzysztof Kozlowski <krzk+dt@kernel.org>, 
+ Conor Dooley <conor+dt@kernel.org>, Chen-Yu Tsai <wens@kernel.org>, 
+ Sebastian Reichel <sre@kernel.org>, Liam Girdwood <lgirdwood@gmail.com>, 
+ Mark Brown <broonie@kernel.org>, 
+ Dmitry Torokhov <dmitry.torokhov@gmail.com>, Lee Jones <lee@kernel.org>
+Cc: devicetree@vger.kernel.org, linux-kernel@vger.kernel.org, 
+ linux-pm@vger.kernel.org, linux-input@vger.kernel.org, mfd@lists.linux.dev, 
+ Aidan MacDonald <aidanmacdonald.0x0@gmail.com>, 
+ Alex Bee <knaerzche@gmail.com>, 
+ Andy Shevchenko <andriy.shevchenko@intel.com>, 
+ =?utf-8?q?Moln=C3=A1r_M=C3=A1t=C3=A9?= <r4nd3l8888@gmail.com>, 
+ Andy Shevchenko <andy.shevchenko@gmail.com>
 X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1796646919; l=3586;
- i=luob87709@gmail.com; h=from:subject:message-id;
- bh=0XT1t/sJARMBnjP1takPGT/Nki4ljsZ3+SQxx9gKcw0=;
- b=KTSI9NOBJBUlEIGdqGcT91teZM/dCNzK5ZydJp5fzZQgXUuSqqzkrQALi/JVMea5oGRk/4fdE
- 2Z14yhhgWD+DV+wxD3MTHTcSK/Ssem9GC0ubfK4tHlbnAOsvzawXcRR
-X-Developer-Key: i=luob87709@gmail.com; a=ed25519;
- pk=qac/JyfPpjPD91IsbcZY5AvHG2LdM5meIPeVzh4kuN0=
-X-Endpoint-Received: by B4 Relay for luob87709@gmail.com/default with auth_id=1739
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1796647162; l=4035;
+ i=r4nd3l8888@gmail.com; s=20261206; h=from:subject:message-id;
+ bh=WvSR3phQ0AMMz/9d8GPqE5wpXkKuY8gD6Kf3cibpLEc=;
+ b=XiFiIn4v+dOJgV0rJhChCATb0xhM7gDeKndEgmPx+BQFBecnKFgXnQDYqX2KXVGONzGi326BE
+ /LsnmC6zYZkBdSZXYZcl4bREym5YdAfI2igfFvDgF6fc5frn/7vupTh
+X-Developer-Key: i=r4nd3l8888@gmail.com; a=ed25519;
+ pk=o0eaP3d+Tu4uOuWOIB+3z9PU2PVp44IJx39jgd4q4F4=
+X-Endpoint-Received: by B4 Relay for r4nd3l8888@gmail.com/20261206 with auth_id=1775
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-From: Bin Luo <luob87709@gmail.com>
+This picks up Aidan MacDonald's AXP192 series [1]. The MFD core, ADC and
+USB power supply parts were merged back then, but the regulator, battery
+and binding patches were not, and Aidan has said he no longer works on
+it [2]. I'm resending them, rebased on next-20261201, and adding a
+capacity estimate and power key support on top.
 
-Callers of virtio_gpu_queue_ctrl_buffer() and
-virtio_gpu_queue_fenced_ctrl_buffer() that attach a GEM object array to
-vbuf->objs transfer ownership of that reference array to the submission
-path and do not free vbuf->objs on error.
+TODO-BEFORE-SEND: retest v8 on the tablet, then delete this line.
 
-When virtio_gpu_queue_ctrl_sgs() aborts because drm_dev_enter() fails
-or vgdev->vqs_released is set during device unplug, it unlocks the
-reservation objects (if fenced) and calls free_vbuf(), but never calls
-virtio_gpu_array_put_free(vbuf->objs).  Similarly, when
-vmalloc_to_sgt() fails in virtio_gpu_queue_fenced_ctrl_buffer(), both
-vbuf and vbuf->objs are leaked.
+Tested on next-20261201 on a Denver TAQ-10162 tablet (RK3126 + AXP192):
+all regulators come up at their DT voltages, the battery, USB power
+supply and power key work, and with a simple-battery OCV table in the
+board DT the capacity tracks the battery voltage, so UPower no longer
+shuts the tablet down at what it took for 0%.
 
-Under concurrent userspace submissions (such as
-DRM_IOCTL_VIRTGPU_TRANSFER_TO_HOST) during PCI unbind, leaking
-vbuf->objs pins the GEM objects past device removal and triggers:
+I used an AI coding assistant (Claude) to rebase the series, draft the
+new patches and commit messages, and run the hardware tests; I have
+reviewed and tested every patch myself.
 
-  Memory manager not clean during takedown.
-  WARNING: drivers/gpu/drm/drm_mm.c:965 at drm_mm_takedown+0x40/0x60
-  Call Trace:
-   drm_managed_release+0x155/0x450
-   drm_dev_put.part.0+0x94/0xe0
-   virtio_dev_remove+0xbf/0x1f0
+Changes since v6:
+- dt-bindings and regulator patches: rebased only, tags kept.
+- axp20x_battery patches: the driver has gained per-variant descriptors
+  and callbacks (AXP717 support) since v6, so these were reworked to
+  fit; review tags dropped for that reason.
+- New: capacity estimate from the monitored battery's OCV table, since
+  the AXP192 has no fuel gauge.
+- New: axp20x-pek and mfd patches for the AXP192 power key, which only
+  has short/long press interrupts and no edge interrupts.
 
-Fix this by saving vbuf->objs before freeing vbuf and releasing it with
-virtio_gpu_array_put_free() (after drm_dev_exit() where applicable) on
-all three error paths, and freeing vbuf in the !sgt error path.
+[1] https://lore.kernel.org/all/20221016234335.904212-1-aidanmacdonald.0x0@gmail.com/
+[2] https://lkml.iu.edu/hypermail/linux/kernel/2501.0/00419.html
 
-Reproduced on v7.4-rc4 in QEMU KVM under concurrent
-DRM_IOCTL_VIRTGPU_TRANSFER_TO_HOST traffic and PCI driver unbind/bind
-(46/46 cycles triggered drm_mm_takedown() before the fix; 0/55 cycles
-after).
-
-Fixes: b1df3a2b24a9 ("drm/virtio: add drm_driver.release callback.")
-Fixes: e1218b8c0cc1 ("drm/virtio: Use vmalloc for command buffer allocations.")
-Fixes: a46991b334f6 ("drm/virtio: abort virtqueue wait on device removal to avoid hung task")
-Cc: stable@vger.kernel.org
-Signed-off-by: Bin Luo <luob87709@gmail.com>
 ---
-Changes in v2:
-- Add Fixes tag for a46991b334f6.
+Changes in v8:
+- Drop the IIO ADC binding patch, Jonathan applied it.
+- New patch 1: MICROVOLT_PER_MILLIVOLT in units.h (Andy).
+- New patch 3: describe the AXP192 dcdc-freq range, ldoin-supply and
+  drive-vbus-en in the MFD binding, which AXP192 boards failed against.
+- regulator: LDO_IO0 starts at 1800 mV, 700 mV overflowed its 4-bit
+  field.
+- ccc table: reject currents above the last table entry.
+- status without fuel gauge: move it into a helper with its own
+  variables, report NOT_CHARGING when charging is disabled and UNKNOWN
+  without a battery, use MICROVOLT_PER_MILLIVOLT (Andy); set has_fg on
+  the AXP717.
+- OCV capacity: use the battery info the power supply core keeps instead
+  of a private copy, which also closes a race with probe; read the
+  current only when the internal resistance is known; use MICRO (Andy);
+  reuse the AXP20x property list.
+- axp20x-pek: AXP192 power-on times are 128/512/1000/2000 ms, add its
+  own table.
+- New address for me, v7 came from matemolnar88@gmail.com.
+- Link to v7: https://patch.msgid.link/20261206-axp192-v7-0-0200fc77da53@gmail.com
 
- drivers/gpu/drm/virtio/virtgpu_vq.c | 22 ++++++++++++++++------
- 1 file changed, 16 insertions(+), 6 deletions(-)
+---
+Aidan MacDonald (5):
+      dt-bindings: power: axp20x-battery: Add AXP192 compatible
+      regulator: axp20x: Add support for AXP192
+      power: axp20x_battery: Add constant charge current table
+      power: axp20x_battery: Support battery status without fuel gauge
+      power: axp20x_battery: Add support for AXP192
 
-diff --git a/drivers/gpu/drm/virtio/virtgpu_vq.c b/drivers/gpu/drm/virtio/virtgpu_vq.c
-index 0a4b0d86e91d..292312589d65 100644
---- a/drivers/gpu/drm/virtio/virtgpu_vq.c
-+++ b/drivers/gpu/drm/virtio/virtgpu_vq.c
-@@ -437,9 +437,12 @@ static int virtio_gpu_queue_ctrl_sgs(struct virtio_gpu_device *vgdev,
- 	int ret, idx;
- 
- 	if (!drm_dev_enter(vgdev->ddev, &idx)) {
--		if (fence && vbuf->objs)
--			virtio_gpu_array_unlock_resv(vbuf->objs);
-+		struct virtio_gpu_object_array *objs = vbuf->objs;
-+
-+		if (fence && objs)
-+			virtio_gpu_array_unlock_resv(objs);
- 		free_vbuf(vgdev, vbuf);
-+		virtio_gpu_array_put_free(objs);
- 		return -ENODEV;
- 	}
- 
-@@ -459,10 +462,13 @@ again:
- 		 * synchronize_srcu() wait in drm_dev_unplug().
- 		 */
- 		if (vgdev->vqs_released) {
--			if (fence && vbuf->objs)
--				virtio_gpu_array_unlock_resv(vbuf->objs);
-+			struct virtio_gpu_object_array *objs = vbuf->objs;
-+
-+			if (fence && objs)
-+				virtio_gpu_array_unlock_resv(objs);
- 			free_vbuf(vgdev, vbuf);
- 			drm_dev_exit(idx);
-+			virtio_gpu_array_put_free(objs);
- 			return -ENODEV;
- 		}
- 		goto again;
-@@ -542,8 +548,12 @@ static int virtio_gpu_queue_fenced_ctrl_buffer(struct virtio_gpu_device *vgdev,
- 			sgt = vmalloc_to_sgt(vbuf->data_buf, vbuf->data_size,
- 					     &sg_ents);
- 			if (!sgt) {
--				if (fence && vbuf->objs)
--					virtio_gpu_array_unlock_resv(vbuf->objs);
-+				struct virtio_gpu_object_array *objs = vbuf->objs;
-+
-+				if (fence && objs)
-+					virtio_gpu_array_unlock_resv(objs);
-+				free_vbuf(vgdev, vbuf);
-+				virtio_gpu_array_put_free(objs);
- 				return -ENOMEM;
- 			}
- 
--- 
-2.43.0
+Molnár Máté (5):
+      units: Add MICROVOLT_PER_MILLIVOLT
+      dt-bindings: mfd: x-powers,axp152: Describe AXP192 regulator properties
+      power: axp20x_battery: Estimate AXP192 capacity from the OCV table
+      Input: axp20x-pek: Add AXP192 support
+      mfd: axp20x: Add the AXP192 power key cell
 
+ .../devicetree/bindings/mfd/x-powers,axp152.yaml   |  35 +++-
+ .../x-powers,axp20x-battery-power-supply.yaml      |   1 +
+ drivers/input/misc/axp20x-pek.c                    |  36 +++-
+ drivers/mfd/axp20x.c                               |  10 ++
+ drivers/power/supply/axp20x_battery.c              | 196 +++++++++++++++++++--
+ drivers/regulator/axp20x-regulator.c               | 100 ++++++++++-
+ include/linux/units.h                              |   2 +
+ 7 files changed, 355 insertions(+), 25 deletions(-)
+---
+base-commit: d138596e9f822033490b2e577ec2ea64f2aa246c
+change-id: 20261206-axp192-d66298edf3e9
+
+Best regards,
+--  
+Molnár Máté <r4nd3l8888@gmail.com>
 
