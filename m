@@ -1,11 +1,10 @@
 From: =?utf-8?q?Moln=C3=A1r_M=C3=A1t=C3=A9?= <r4nd3l8888@gmail.com>
-Date: Mon, 07 Dec 2026 13:39:23 +0100
-Subject: [PATCH v8 03/10] dt-bindings: mfd: x-powers,axp152: Describe
- AXP192 regulator properties
+Date: Mon, 07 Dec 2026 13:39:24 +0100
+Subject: [PATCH v8 04/10] regulator: axp20x: Add support for AXP192
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 8bit
-Message-Id: <20261207-axp192-v8-3-26fc6a4890b4@gmail.com>
+Message-Id: <20261207-axp192-v8-4-26fc6a4890b4@gmail.com>
 References: <20261207-axp192-v8-0-26fc6a4890b4@gmail.com>
 In-Reply-To: <20261207-axp192-v8-0-26fc6a4890b4@gmail.com>
 To: Jonathan Cameron <jic23@kernel.org>, Andy Shevchenko <andy@kernel.org>, 
@@ -17,104 +16,196 @@ To: Jonathan Cameron <jic23@kernel.org>, Andy Shevchenko <andy@kernel.org>,
 Cc: devicetree@vger.kernel.org, linux-kernel@vger.kernel.org, 
  linux-pm@vger.kernel.org, linux-input@vger.kernel.org, mfd@lists.linux.dev, 
  Aidan MacDonald <aidanmacdonald.0x0@gmail.com>, 
- Alex Bee <knaerzche@gmail.com>, 
+ Alex Bee <knaerzche@gmail.com>, Andy Shevchenko <andy.shevchenko@gmail.com>, 
  =?utf-8?q?Moln=C3=A1r_M=C3=A1t=C3=A9?= <r4nd3l8888@gmail.com>
 X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1796647162; l=2646;
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1796647162; l=6306;
  i=r4nd3l8888@gmail.com; s=20261206; h=from:subject:message-id;
- bh=TpFTW0B0P2Y0X4H/8NEDJlfnW17qgG91FTVe1qi54e8=;
- b=XhvDbDNnrRdDvW4RD3dEdwuf6utQ4NDKNTaC0Kn1MNhOF7Rr8mru/+PEr6CYS1R75zY5hUfOg
- ufknfEYRU09CGo6IGLDqpFH598vESaYyvVuePEzV/RvmrnDV1h9xWW6
+ bh=6W0JQlhgr+fpfwSABZp12U0NENjFKQ2SuK2CAYeTb/4=;
+ b=fe2Nzeh0l6vMFMdkCqqYYTKvuhJUAFFzYLauad4Ax+jlQ9l5M6G7lMqCGef/fuDGsGhFc/Tka
+ 9my07Hw/rGDCM3XhweiiM3vcopkaa+PdmmawFNIKOhDU91dqrCP1SdT
 X-Developer-Key: i=r4nd3l8888@gmail.com; a=ed25519;
  pk=o0eaP3d+Tu4uOuWOIB+3z9PU2PVp44IJx39jgd4q4F4=
 X-Endpoint-Received: by B4 Relay for r4nd3l8888@gmail.com/20261206 with auth_id=1775
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-The AXP192 was added to the binding without its regulator specifics, so
-AXP192 boards fail dtbs_check:
+From: Aidan MacDonald <aidanmacdonald.0x0@gmail.com>
 
-- x-powers,dcdc-freq falls into the 1800-4050 kHz branch meant for the
-  AXP22x and newer, but the AXP192 DC-DC runs at 900-2025 kHz with a
-  1500 kHz default.
-- LDO2 and LDO3 share one input pin, LDOIN, which has no supply property.
-- N_VBUSEN is an input on the AXP192, as on the AXP20x, so
-  x-powers,drive-vbus-en does not apply.
+Add support for the AXP192 PMIC.
 
-Also note that the AXP192 DCDC2 takes the same ramp delay values as the
-AXP209.
-
+Acked-by: Mark Brown <broonie@kernel.org>
+Reviewed-by: Andy Shevchenko <andy.shevchenko@gmail.com>
+Signed-off-by: Aidan MacDonald <aidanmacdonald.0x0@gmail.com>
+[Molnár Máté: start the LDO_IO0 range at 1800 mV, it has a 4-bit field]
 Signed-off-by: Molnár Máté <r4nd3l8888@gmail.com>
 ---
- .../devicetree/bindings/mfd/x-powers,axp152.yaml   | 35 ++++++++++++++++++++--
- 1 file changed, 33 insertions(+), 2 deletions(-)
+ drivers/regulator/axp20x-regulator.c | 100 +++++++++++++++++++++++++++++++----
+ 1 file changed, 91 insertions(+), 9 deletions(-)
 
-diff --git a/Documentation/devicetree/bindings/mfd/x-powers,axp152.yaml b/Documentation/devicetree/bindings/mfd/x-powers,axp152.yaml
-index 45f015d63..fc82ae9f3 100644
---- a/Documentation/devicetree/bindings/mfd/x-powers,axp152.yaml
-+++ b/Documentation/devicetree/bindings/mfd/x-powers,axp152.yaml
-@@ -28,7 +28,33 @@ allOf:
-               maximum: 1875
-               default: 1500
+diff --git a/drivers/regulator/axp20x-regulator.c b/drivers/regulator/axp20x-regulator.c
+index 53b1e0499..dd63baf48 100644
+--- a/drivers/regulator/axp20x-regulator.c
++++ b/drivers/regulator/axp20x-regulator.c
+@@ -26,6 +26,29 @@
+ #include <linux/regulator/machine.h>
+ #include <linux/regulator/of_regulator.h>
  
--    else:
-+  - if:
-+      properties:
-+        compatible:
-+          contains:
-+            const: x-powers,axp192
++#define AXP192_GPIO0_FUNC_MASK		GENMASK(2, 0)
 +
-+    then:
-+      properties:
-+        regulators:
-+          properties:
-+            x-powers,dcdc-freq:
-+              minimum: 900
-+              maximum: 2025
-+              default: 1500
++#define AXP192_IO_ENABLED		0x02
++#define AXP192_IO_DISABLED		0x06
 +
-+  - if:
-+      not:
-+        properties:
-+          compatible:
-+            contains:
-+              enum:
-+                - x-powers,axp152
-+                - x-powers,axp192
-+                - x-powers,axp202
-+                - x-powers,axp209
++#define AXP192_WORKMODE_DCDC1_MASK	BIT_MASK(3)
++#define AXP192_WORKMODE_DCDC2_MASK	BIT_MASK(2)
++#define AXP192_WORKMODE_DCDC3_MASK	BIT_MASK(1)
 +
-+    then:
-       properties:
-         regulators:
-           properties:
-@@ -43,6 +69,7 @@ allOf:
-           contains:
-             enum:
-               - x-powers,axp152
-+              - x-powers,axp192
-               - x-powers,axp202
-               - x-powers,axp209
++#define AXP192_DCDC1_V_OUT_MASK		GENMASK(6, 0)
++#define AXP192_DCDC2_V_OUT_MASK		GENMASK(5, 0)
++#define AXP192_DCDC3_V_OUT_MASK		GENMASK(6, 0)
++#define AXP192_LDO2_V_OUT_MASK		GENMASK(7, 4)
++#define AXP192_LDO3_V_OUT_MASK		GENMASK(3, 0)
++#define AXP192_LDO_IO0_V_OUT_MASK	GENMASK(7, 4)
++
++#define AXP192_PWR_OUT_EXTEN_MASK	BIT_MASK(6)
++#define AXP192_PWR_OUT_DCDC2_MASK	BIT_MASK(4)
++#define AXP192_PWR_OUT_LDO3_MASK	BIT_MASK(3)
++#define AXP192_PWR_OUT_LDO2_MASK	BIT_MASK(2)
++#define AXP192_PWR_OUT_DCDC3_MASK	BIT_MASK(1)
++#define AXP192_PWR_OUT_DCDC1_MASK	BIT_MASK(0)
++
+ #define AXP20X_GPIO0_FUNC_MASK		GENMASK(3, 0)
+ #define AXP20X_GPIO1_FUNC_MASK		GENMASK(3, 0)
  
-@@ -212,6 +239,10 @@ properties:
-     description: >
-       LDO3 power supply node, if present.
+@@ -460,25 +483,32 @@ static int axp20x_set_ramp_delay(struct regulator_dev *rdev, int ramp)
  
-+  ldoin-supply:
-+    description: >
-+      LDO2 and LDO3 power supply node on the AXP192, if present.
+ 	switch (axp20x->variant) {
+ 	case AXP209_ID:
+-		if (id == AXP20X_DCDC2) {
++		if (id == AXP20X_LDO3) {
+ 			slew_rates = axp209_dcdc2_ldo3_slew_rates;
+ 			rate_count = ARRAY_SIZE(axp209_dcdc2_ldo3_slew_rates);
+ 			reg = AXP20X_DCDC2_LDO3_V_RAMP;
+-			mask = AXP20X_DCDC2_LDO3_V_RAMP_DCDC2_RATE_MASK |
+-			       AXP20X_DCDC2_LDO3_V_RAMP_DCDC2_EN_MASK;
++			mask = AXP20X_DCDC2_LDO3_V_RAMP_LDO3_RATE_MASK |
++			       AXP20X_DCDC2_LDO3_V_RAMP_LDO3_EN_MASK;
+ 			enable = (ramp > 0) ?
+-				 AXP20X_DCDC2_LDO3_V_RAMP_DCDC2_EN : 0;
++				 AXP20X_DCDC2_LDO3_V_RAMP_LDO3_EN : 0;
+ 			break;
+ 		}
+ 
+-		if (id == AXP20X_LDO3) {
++		fallthrough;
 +
-   ldo5in-supply:
-     description: >
-       LDO5 power supply node, if present.
-@@ -286,7 +317,7 @@ properties:
-           regulator-ramp-delay:
-             description: >
-               Only 800 and 1600 are valid for the DCDC2 and LDO3 regulators on
--              the AXP209.
-+              the AXP209, and for the DCDC2 regulator on the AXP192.
++	case AXP192_ID:
++		/*
++		 * AXP192 and AXP209 share the same DCDC2 ramp configuration
++		 */
++		if ((axp20x->variant == AXP209_ID && id == AXP20X_DCDC2) ||
++		    (axp20x->variant == AXP192_ID && id == AXP192_DCDC2)) {
+ 			slew_rates = axp209_dcdc2_ldo3_slew_rates;
+ 			rate_count = ARRAY_SIZE(axp209_dcdc2_ldo3_slew_rates);
+ 			reg = AXP20X_DCDC2_LDO3_V_RAMP;
+-			mask = AXP20X_DCDC2_LDO3_V_RAMP_LDO3_RATE_MASK |
+-			       AXP20X_DCDC2_LDO3_V_RAMP_LDO3_EN_MASK;
++			mask = AXP20X_DCDC2_LDO3_V_RAMP_DCDC2_RATE_MASK |
++			       AXP20X_DCDC2_LDO3_V_RAMP_DCDC2_EN_MASK;
+ 			enable = (ramp > 0) ?
+-				 AXP20X_DCDC2_LDO3_V_RAMP_LDO3_EN : 0;
++				 AXP20X_DCDC2_LDO3_V_RAMP_DCDC2_EN : 0;
+ 			break;
+ 		}
  
-           regulator-soft-start:
-             description: >
+@@ -500,7 +530,8 @@ static int axp20x_set_ramp_delay(struct regulator_dev *rdev, int ramp)
+ 			if (ramp > slew_rates[i])
+ 				break;
+ 
+-			if (id == AXP20X_DCDC2)
++			if ((axp20x->variant == AXP209_ID && id == AXP20X_DCDC2) ||
++			    (axp20x->variant == AXP192_ID && id == AXP192_DCDC2))
+ 				cfg = AXP20X_DCDC2_LDO3_V_RAMP_DCDC2_RATE(i);
+ 			else
+ 				cfg = AXP20X_DCDC2_LDO3_V_RAMP_LDO3_RATE(i);
+@@ -596,6 +627,29 @@ static const struct regulator_ops axp20x_ops_sw = {
+ 	.is_enabled		= regulator_is_enabled_regmap,
+ };
+ 
++static const struct regulator_desc axp192_regulators[] = {
++	AXP_DESC(AXP192, DCDC1, "dcdc1", "vin1", 700, 3500, 25,
++		 AXP192_DCDC1_V_OUT, AXP192_DCDC1_V_OUT_MASK,
++		 AXP192_PWR_OUT_CTRL, AXP192_PWR_OUT_DCDC1_MASK),
++	AXP_DESC(AXP192, DCDC2, "dcdc2", "vin2", 700, 2275, 25,
++		 AXP192_DCDC2_V_OUT, AXP192_DCDC2_V_OUT_MASK,
++		 AXP192_PWR_OUT_CTRL, AXP192_PWR_OUT_DCDC2_MASK),
++	AXP_DESC(AXP192, DCDC3, "dcdc3", "vin3", 700, 3500, 25,
++		 AXP192_DCDC3_V_OUT, AXP192_DCDC3_V_OUT_MASK,
++		 AXP192_PWR_OUT_CTRL, AXP192_PWR_OUT_DCDC3_MASK),
++	AXP_DESC_FIXED(AXP192, LDO1, "ldo1", "acin", 1250),
++	AXP_DESC(AXP192, LDO2, "ldo2", "ldoin", 1800, 3300, 100,
++		 AXP192_LDO2_3_V_OUT, AXP192_LDO2_V_OUT_MASK,
++		 AXP192_PWR_OUT_CTRL, AXP192_PWR_OUT_LDO2_MASK),
++	AXP_DESC(AXP192, LDO3, "ldo3", "ldoin", 1800, 3300, 100,
++		 AXP192_LDO2_3_V_OUT, AXP192_LDO3_V_OUT_MASK,
++		 AXP192_PWR_OUT_CTRL, AXP192_PWR_OUT_LDO3_MASK),
++	AXP_DESC_IO(AXP192, LDO_IO0, "ldo_io0", "ips", 1800, 3300, 100,
++		    AXP192_LDO_IO0_V_OUT, AXP192_LDO_IO0_V_OUT_MASK,
++		    AXP192_GPIO0_CTRL, AXP192_GPIO0_FUNC_MASK,
++		    AXP192_IO_ENABLED, AXP192_IO_DISABLED),
++};
++
+ static const struct linear_range axp20x_ldo4_ranges[] = {
+ 	REGULATOR_LINEAR_RANGE(1250000,
+ 			       AXP20X_LDO4_V_OUT_1250mV_START,
+@@ -1314,6 +1368,12 @@ static int axp20x_set_dcdc_freq(struct platform_device *pdev, u32 dcdcfreq)
+ 	u32 min, max, def, step;
+ 
+ 	switch (axp20x->variant) {
++	case AXP192_ID:
++		min = 900;
++		max = 2025;
++		def = 1500;
++		step = 75;
++		break;
+ 	case AXP202_ID:
+ 	case AXP209_ID:
+ 		min = 750;
+@@ -1418,6 +1478,24 @@ static int axp20x_set_dcdc_workmode(struct regulator_dev *rdev, int id, u32 work
+ 	unsigned int mask;
+ 
+ 	switch (axp20x->variant) {
++	case AXP192_ID:
++		switch (id) {
++		case AXP192_DCDC1:
++			mask = AXP192_WORKMODE_DCDC1_MASK;
++			break;
++		case AXP192_DCDC2:
++			mask = AXP192_WORKMODE_DCDC2_MASK;
++			break;
++		case AXP192_DCDC3:
++			mask = AXP192_WORKMODE_DCDC3_MASK;
++			break;
++		default:
++			return -EINVAL;
++		}
++
++		workmode <<= ffs(mask) - 1;
++		break;
++
+ 	case AXP202_ID:
+ 	case AXP209_ID:
+ 		if ((id != AXP20X_DCDC2) && (id != AXP20X_DCDC3))
+@@ -1568,6 +1646,10 @@ static int axp20x_regulator_probe(struct platform_device *pdev)
+ 	bool drivevbus = false;
+ 
+ 	switch (axp20x->variant) {
++	case AXP192_ID:
++		regulators = axp192_regulators;
++		nregulators = AXP192_REG_ID_MAX;
++		break;
+ 	case AXP202_ID:
+ 	case AXP209_ID:
+ 		regulators = axp20x_regulators;
 
 -- 
 2.43.0
