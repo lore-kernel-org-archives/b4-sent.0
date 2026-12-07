@@ -1,124 +1,70 @@
-From: Robert Ijtsma <robertijtsma@gmail.com>
-Date: Mon, 07 Dec 2026 09:27:21 +0100
-Subject: [PATCH 2/2] arm64: dts: qcom: sc8180x: add ADSP APR audio services
+From: Junyi Zhao <junyi.zhao@amlogic.com>
+Date: Mon, 07 Dec 2026 17:23:44 +0800
+Subject: [PATCH] i3c: master: svc: fix clock balance when runtime PM is
+ enabled
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261207-sc8180x-audio-dts-v1-2-cfdf058c6e54@gmail.com>
-References: <20261207-sc8180x-audio-dts-v1-0-cfdf058c6e54@gmail.com>
-In-Reply-To: <20261207-sc8180x-audio-dts-v1-0-cfdf058c6e54@gmail.com>
-To: Bjorn Andersson <andersson@kernel.org>, 
- Konrad Dybcio <konradybcio@kernel.org>, Abel Vesa <abelvesa@kernel.org>, 
- Rob Herring <robh@kernel.org>, Krzysztof Kozlowski <krzk+dt@kernel.org>, 
- Conor Dooley <conor+dt@kernel.org>
-Cc: linux-arm-msm@vger.kernel.org, devicetree@vger.kernel.org, 
- linux-sound@vger.kernel.org, Robert Ijtsma <robertijtsma@gmail.com>, 
- Srinivas Kandagatla <srini@kernel.org>
-X-Mailer: b4 0.15.2
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1796632042; l=2801;
- i=robertijtsma@gmail.com; s=20261122; h=from:subject:message-id;
- bh=t1vu3Of26HYIUfSj3wIjmmjf7bKagCbU11auiv3IB1c=;
- b=VGek2YA6rTUuyTavEEtwF9P7Y4kCHxYQDBvEpGCee/ENVUBDJqgvF7z3MCoKvOPcnVWYaFW7E
- c84xaie8nqvA5+fI8lModWTMyciIfZF3vpsaZCd+4COIKtOK7XArlhv
-X-Developer-Key: i=robertijtsma@gmail.com; a=ed25519;
- pk=qiDyKVqFicxFIR5sB5m+p9SWPKL2/+mMoiQnUx0C9P0=
-X-Endpoint-Received: by B4 Relay for robertijtsma@gmail.com/20261122 with auth_id=1604
+Message-Id: <20261207-i3c-bug-fix-v1-1-01a303d92417@amlogic.com>
+X-B4-Tracking: v=1; b=H4sIAB97FmsC/yXMyw5AMBCF4VeRWZuEatxeRSx0TBkLpEUk4t0Vy
+ +8k57/AsxP2UEcXOD7EyzIHpHEENHbzwCh9MKhE5alKCpSM0OwDWjmxIk2q16azJUF4rI7D/NW
+ a9rffzcS0vQm47wfugqy1bwAAAA==
+X-Change-ID: 20261207-i3c-bug-fix-9c4c2d4baf8c
+To: Miquel Raynal <miquel.raynal@bootlin.com>, Frank Li <Frank.Li@nxp.com>, 
+ Alexandre Belloni <alexandre.belloni@bootlin.com>, 
+ Clark Wang <xiaoning.wang@nxp.com>, Jun Li <jun.li@nxp.com>
+Cc: linux-i3c@lists.infradead.org, imx@lists.linux.dev, 
+ linux-kernel@vger.kernel.org, Junyi Zhao <junyi.zhao@amlogic.com>
+X-Mailer: b4 0.16.0
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1796635424; l=1605;
+ i=junyi.zhao@amlogic.com; s=20260924; h=from:subject:message-id;
+ bh=8KdUPN/kDHrCyQAEtqrs7AtoZ3cY9msJDRKqntTlam8=;
+ b=kWda/v8OnBMOLLLvV/UOH+TiBFvAm3dtBXCIugwn+mSGo/Er5BpYrp+HMYz8YlRSvzXKFw2ef
+ YirZYsmU9sUBCE1yAgqwkjuAS+Gy+NTdMXv0ovJhQZoytGPxxQ9c6lq
+X-Developer-Key: i=junyi.zhao@amlogic.com; a=ed25519;
+ pk=hiL5PjGIksGFiWvEx9J3MhQqU/ro6vNbj72NIw4bbvA=
+X-Endpoint-Received: by B4 Relay for junyi.zhao@amlogic.com/20260924 with auth_id=1054
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-Populate the APR v2 node and its static Q6DSP audio services (q6core,
-q6afe, q6asm, and q6adm) under the ADSP GLINK edge in sc8180x.dtsi.
+The clocks are enabled by clk_bulk_prepare_enable() in probe() and are
+only released by the runtime PM suspend callback. However, the runtime
+PM callbacks may never have run before the driver is removed, e.g. when
+CONFIG_PM is disabled or runtime PM is forbidden via sysfs, leaving the
+clocks prepared and enabled after the driver is gone.
 
-The protection-domain path ("avs/audio", "msm/adsp/audio_pd") and Q6ASM
-SMMU stream ID (0x1b21) match the SC8180X ADSP firmware (adspua.jsn) and
-have been verified with WCD934x/WSA881x audio playback and capture on a
-Microsoft Surface Pro X SQ2.
+Check the runtime PM status in the remove path: if the device is still
+active, disable and unprepare the clocks.
 
-Signed-off-by: Robert Ijtsma <robertijtsma@gmail.com>
+Fixes: 05be23ef78f7 ("i3c: master: svc: add runtime pm support")
+Signed-off-by: Junyi Zhao <junyi.zhao@amlogic.com>
 ---
- arch/arm64/boot/dts/qcom/sc8180x.dtsi | 62 +++++++++++++++++++++++++++++++++++
- 1 file changed, 62 insertions(+)
+ drivers/i3c/master/svc-i3c-master.c | 7 +++++++
+ 1 file changed, 7 insertions(+)
 
-diff --git a/arch/arm64/boot/dts/qcom/sc8180x.dtsi b/arch/arm64/boot/dts/qcom/sc8180x.dtsi
-index aa991b026f08..c67dd47d73f6 100644
---- a/arch/arm64/boot/dts/qcom/sc8180x.dtsi
-+++ b/arch/arm64/boot/dts/qcom/sc8180x.dtsi
-@@ -17,6 +17,7 @@
- #include <dt-bindings/interrupt-controller/arm-gic.h>
- #include <dt-bindings/phy/phy-qcom-qmp.h>
- #include <dt-bindings/power/qcom-rpmpd.h>
-+#include <dt-bindings/soc/qcom,apr.h>
- #include <dt-bindings/soc/qcom,rpmh-rsc.h>
- #include <dt-bindings/thermal/thermal.h>
+diff --git a/drivers/i3c/master/svc-i3c-master.c b/drivers/i3c/master/svc-i3c-master.c
+index 365969fbbd92..5994e5a43015 100644
+--- a/drivers/i3c/master/svc-i3c-master.c
++++ b/drivers/i3c/master/svc-i3c-master.c
+@@ -2167,6 +2167,13 @@ static void svc_i3c_master_remove(struct platform_device *pdev)
+ 	i3c_master_unregister(&master->base);
  
-@@ -3785,6 +3786,67 @@ glink-edge {
- 				label = "lpass";
- 				qcom,remote-pid = <2>;
- 				mboxes = <&apss_shared 8>;
-+
-+				apr {
-+					compatible = "qcom,apr-v2";
-+					qcom,glink-channels = "apr_audio_svc";
-+					qcom,domain = <APR_DOMAIN_ADSP>;
-+					#address-cells = <1>;
-+					#size-cells = <0>;
-+
-+					service@3 {
-+						compatible = "qcom,q6core";
-+						reg = <APR_SVC_ADSP_CORE>;
-+						qcom,protection-domain = "avs/audio",
-+									 "msm/adsp/audio_pd";
-+					};
-+
-+					q6afe: service@4 {
-+						compatible = "qcom,q6afe";
-+						reg = <APR_SVC_AFE>;
-+						qcom,protection-domain = "avs/audio",
-+									 "msm/adsp/audio_pd";
-+
-+						q6afecc: clock-controller {
-+							compatible = "qcom,q6afe-clocks";
-+							#clock-cells = <2>;
-+						};
-+
-+						q6afedai: dais {
-+							compatible = "qcom,q6afe-dais";
-+							#address-cells = <1>;
-+							#size-cells = <0>;
-+							#sound-dai-cells = <1>;
-+						};
-+					};
-+
-+					q6asm: service@7 {
-+						compatible = "qcom,q6asm";
-+						reg = <APR_SVC_ASM>;
-+						qcom,protection-domain = "avs/audio",
-+									 "msm/adsp/audio_pd";
-+
-+						q6asmdai: dais {
-+							compatible = "qcom,q6asm-dais";
-+							#address-cells = <1>;
-+							#size-cells = <0>;
-+							#sound-dai-cells = <1>;
-+							iommus = <&apps_smmu 0x1b21 0x0>;
-+						};
-+					};
-+
-+					q6adm: service@8 {
-+						compatible = "qcom,q6adm";
-+						reg = <APR_SVC_ADM>;
-+						qcom,protection-domain = "avs/audio",
-+									 "msm/adsp/audio_pd";
-+
-+						q6routing: routing {
-+							compatible = "qcom,q6adm-routing";
-+							#sound-dai-cells = <0>;
-+						};
-+					};
-+				};
- 			};
- 		};
+ 	pm_runtime_disable(&pdev->dev);
++	/*
++	 * Runtime suspend may never have run before remove (e.g. CONFIG_PM
++	 * disabled or runtime PM forbidden via sysfs), so balance the
++	 * clk_bulk_prepare_enable() from probe here.
++	 */
++	if (!pm_runtime_status_suspended(&pdev->dev))
++		clk_bulk_disable_unprepare(master->num_clks, master->clks);
+ }
  
+ static void svc_i3c_save_regs(struct svc_i3c_master *master)
 
--- 
-2.56.1
+---
+base-commit: 7e0cef0dcbe0c561f09e8bbb950617ac36fb7dcb
+change-id: 20261207-i3c-bug-fix-9c4c2d4baf8c
+
+Best regards,
+--  
+Junyi Zhao <junyi.zhao@amlogic.com>
 
