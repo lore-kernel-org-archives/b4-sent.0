@@ -1,11 +1,11 @@
 From: Han Gao <gaohan@iscas.ac.cn>
-Date: Tue, 08 Dec 2026 00:09:55 +0800
-Subject: [PATCH v2 16/17] riscv: dts: allwinner: add the YuzukiHD Avaota F2
- board
+Date: Tue, 08 Dec 2026 00:09:56 +0800
+Subject: [PATCH v2 17/17] MAINTAINERS: match all Allwinner family numbers
+ in the sunXi entry
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261208-v861-v2-16-5f227d05c20a@iscas.ac.cn>
+Message-Id: <20261208-v861-v2-17-5f227d05c20a@iscas.ac.cn>
 References: <20261208-v861-v2-0-5f227d05c20a@iscas.ac.cn>
 In-Reply-To: <20261208-v861-v2-0-5f227d05c20a@iscas.ac.cn>
 To: Paul Walmsley <pjw@kernel.org>, Palmer Dabbelt <palmer@dabbelt.com>, 
@@ -31,83 +31,38 @@ Cc: linux-riscv@lists.infradead.org, linux-kernel@vger.kernel.org,
  linux-sunxi@lists.linux.dev, linux-rtc@vger.kernel.org, 
  Icenowy Zheng <uwu@icenowy.me>, Han Gao <rabenda.cn@gmail.com>
 X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1796659831; l=2024;
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1796659831; l=678;
  i=gaohan@iscas.ac.cn; s=20261021; h=from:subject:message-id;
- bh=KqCPsLCb1dJ4aF8ZRP+gwHxIPe0+kCAp6k+KqhGB/tU=;
- b=LZA5t40y05jG8xQbxoFnheF2GHdGZ8+FY0kuGrQq+vcORMQumN4ZX8+Fh2R18xNkH0iir64Hw
- IAOklfA5LTlC7j77aZv2M2P7IJ/oEY6CGsdbnBCFVqdFrFmthj0VNLN
+ bh=aAG6LBm3lVJ02TlYwc9zFM2Az57K7r8gFqdRe23qR00=;
+ b=J7McMu8/6eD/ESyl1/DXjyi/PTlvFBhj2Waihs+0ih6gTRzEmPKMZysfVvNN4+Jyv41I54u+i
+ Qfb/Ax+u8qoBMpYZmAHzjsLiKScQqzQYi/LT/NjGUsp1iEWcgiIAz61
 X-Developer-Key: i=gaohan@iscas.ac.cn; a=ed25519;
  pk=J8WHEK3filS86QaCaIHDGafqhxKyQ4K7+vFgRirTIiY=
 X-Endpoint-Received: by B4 Relay for gaohan@iscas.ac.cn/20261021 with auth_id=1262
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-Add the YuzukiHD Avaota F2, a V861 board, with its memory and serial
-console.
+The sunXi entry only matches sunxi, sun4i to sun9i, sun20i and sun50i.
+It does not cover the A523 (sun55i), A733 (sun60i) and V861 (sun252i)
+files. Match any two or three digit family number instead.
 
 Signed-off-by: Han Gao <gaohan@iscas.ac.cn>
 ---
- arch/riscv/boot/dts/allwinner/Makefile             |  1 +
- .../boot/dts/allwinner/sun252i-v861-avaota-f2.dts  | 43 ++++++++++++++++++++++
- 2 files changed, 44 insertions(+)
+ MAINTAINERS | 2 +-
+ 1 file changed, 1 insertion(+), 1 deletion(-)
 
-diff --git a/arch/riscv/boot/dts/allwinner/Makefile b/arch/riscv/boot/dts/allwinner/Makefile
-index 1c91be38ea16..725919d9a4af 100644
---- a/arch/riscv/boot/dts/allwinner/Makefile
-+++ b/arch/riscv/boot/dts/allwinner/Makefile
-@@ -9,3 +9,4 @@ dtb-$(CONFIG_ARCH_SUNXI) += sun20i-d1-lichee-rv.dtb
- dtb-$(CONFIG_ARCH_SUNXI) += sun20i-d1-mangopi-mq-pro.dtb
- dtb-$(CONFIG_ARCH_SUNXI) += sun20i-d1-nezha.dtb
- dtb-$(CONFIG_ARCH_SUNXI) += sun20i-d1s-mangopi-mq.dtb
-+dtb-$(CONFIG_ARCH_SUNXI) += sun252i-v861-avaota-f2.dtb
-diff --git a/arch/riscv/boot/dts/allwinner/sun252i-v861-avaota-f2.dts b/arch/riscv/boot/dts/allwinner/sun252i-v861-avaota-f2.dts
-new file mode 100644
-index 000000000000..e3f5e6c8d350
---- /dev/null
-+++ b/arch/riscv/boot/dts/allwinner/sun252i-v861-avaota-f2.dts
-@@ -0,0 +1,43 @@
-+// SPDX-License-Identifier: (GPL-2.0-only OR MIT)
-+/* Copyright (c) 2026 Han Gao <gaohan@iscas.ac.cn> */
-+
-+/dts-v1/;
-+
-+#include "sun252i-v861.dtsi"
-+
-+/ {
-+	model = "Avaota F2";
-+	compatible = "yuzukihd,avaota-f2", "allwinner,sun252i-v861";
-+
-+	aliases {
-+		serial0 = &uart0;
-+	};
-+
-+	chosen {
-+		stdout-path = "serial0:115200n8";
-+	};
-+
-+	/* U-Boot updates this node with the detected DRAM capacity. */
-+	memory@40000000 {
-+		device_type = "memory";
-+		reg = <0 0x40000000 0 0x08000000>;
-+	};
-+
-+	reg_vcc3v3: regulator-vcc3v3 {
-+		compatible = "regulator-fixed";
-+		regulator-name = "vcc-3v3";
-+		regulator-min-microvolt = <3300000>;
-+		regulator-max-microvolt = <3300000>;
-+		regulator-always-on;
-+	};
-+};
-+
-+&pio {
-+	vcc-ph-supply = <&reg_vcc3v3>;
-+};
-+
-+&uart0 {
-+	pinctrl-names = "default";
-+	pinctrl-0 = <&uart0_ph_pins>;
-+	status = "okay";
-+};
+diff --git a/MAINTAINERS b/MAINTAINERS
+index 2f49dfb82fa2..bb2f34af0e65 100644
+--- a/MAINTAINERS
++++ b/MAINTAINERS
+@@ -2605,7 +2605,7 @@ F:	drivers/pinctrl/sunxi/
+ F:	drivers/soc/sunxi/
+ N:	allwinner
+ N:	sun[x456789]i
+-N:	sun[25]0i
++N:	sun[0-9]{2,3}i
+ 
+ ARM/ALPHASCALE ARCHITECTURE
+ M:	Krzysztof Kozlowski <krzk@kernel.org>
 
 -- 
 2.55.0
