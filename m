@@ -1,123 +1,73 @@
-From: Aurelie Fontaine <aurelie.fontaine@tdk.com>
-Date: Mon, 07 Dec 2026 15:17:14 +0100
-Subject: [PATCH 6/6] iio: magnetometer: ict1531x: add magnetic reset
+From: Manivannan Sadhasivam <manivannan.sadhasivam@oss.qualcomm.com>
+Subject: [PATCH 0/2] Describe the PCIe M.2 connectors on the Lenovo
+ ThinkPad T14s
+Date: Mon, 07 Dec 2026 20:08:20 +0530
+Message-Id: <20261207-pci-m2-glymur-dts-v1-0-adf125da736d@oss.qualcomm.com>
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
-Content-Transfer-Encoding: 7bit
-Message-Id: <20261207-iio-mag-ict1531x-v1-6-e64942d73e49@tdk.com>
-References: <20261207-iio-mag-ict1531x-v1-0-e64942d73e49@tdk.com>
-In-Reply-To: <20261207-iio-mag-ict1531x-v1-0-e64942d73e49@tdk.com>
-To: Jonathan Cameron <jic23@kernel.org>, 
- David Lechner <dlechner@baylibre.com>, 
- =?utf-8?q?Nuno_S=C3=A1?= <nuno.sa@analog.com>, 
- Andy Shevchenko <andy@kernel.org>, Rob Herring <robh@kernel.org>, 
- Krzysztof Kozlowski <krzk+dt@kernel.org>, 
+Content-Transfer-Encoding: 8bit
+X-B4-Tracking: v=1; b=H4sIAAAAAAAC/yXMTQ6CQAxA4auQrm0ylB8dr2JcwFCgRpBMgUAId
+ 2eE5bd4bwNlL6zwjDbwPIvKrw+IbxG4tugbRqmCgQzlMZk7Dk6wI2y+azd5rEbFjMlaTh82IQO
+ hGzzXspzP1/uyTuWH3fgfwb4f7bEf53UAAAA=
+X-Change-ID: 20261207-pci-m2-glymur-dts-5e299e489320
+To: Bjorn Andersson <andersson@kernel.org>, 
+ Konrad Dybcio <konradybcio@kernel.org>, Abel Vesa <abelvesa@kernel.org>, 
+ Rob Herring <robh@kernel.org>, Krzysztof Kozlowski <krzk+dt@kernel.org>, 
  Conor Dooley <conor+dt@kernel.org>
-Cc: linux-iio@vger.kernel.org, devicetree@vger.kernel.org, 
- linux-kernel@vger.kernel.org, Aurelie Fontaine <aurelie.fontaine@tdk.com>
-X-Mailer: b4 0.15.2
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1796653037; l=2801;
- i=aurelie.fontaine@tdk.com; s=20261207; h=from:subject:message-id;
- bh=YeH+QZrykXiiIh5WIQojVWzVfY0vVBi940hp26+Y3HM=;
- b=mQl7ts1Wdsc2ml5jOKF/KRKyZvOtJMes2PPe6YI6KKAynjV5qL6XrDzNLy1waZWjgx55PCpqZ
- iuEY16P0QF0B5iJOQqCvcoaKMAzxqhmAanQWnuGExs6ey5dTtMCqHII
-X-Developer-Key: i=aurelie.fontaine@tdk.com; a=ed25519;
- pk=pv0WyxZm5hYkO8AL1UtIgOYL7E6rg8MOBfqHD+5ItyM=
-X-Endpoint-Received: by B4 Relay for aurelie.fontaine@tdk.com/20261207 with auth_id=1776
+Cc: linux-arm-msm@vger.kernel.org, devicetree@vger.kernel.org, 
+ Hans de Goede <johannes.goede@oss.qualcomm.com>, 
+ Manivannan Sadhasivam <manivannan.sadhasivam@oss.qualcomm.com>
+X-Mailer: b4 0.16.0
+X-Developer-Signature: v=1; a=openpgp-sha256; l=1499;
+ i=manivannan.sadhasivam@oss.qualcomm.com; h=from:subject:message-id;
+ bh=xrrek5twwe35hZhwKKuSyW3xXbuHgRy0eiVhbOlLqaE=;
+ b=owEBbQGS/pANAwAKAVWfEeb+kc71AcsmYgBrFsTeM3LQjRcfsiQLjrZGxIYu1gNzdzvj7+Xvt
+ 9+v8fBoBUyJATMEAAEKAB0WIQRnpUMqgUjL2KRYJ5dVnxHm/pHO9QUCaxbE3gAKCRBVnxHm/pHO
+ 9eilB/9TLWZRU5b7wxRS9gFtukZYD5MXHeyGmkmFt7a0TsnUED2YMtMCEdkTR65IxRPv/f8qPJ+
+ YGlCkJjBNFDLVK3Ir6lu+Pm7kXRvZApYn2lcL0K2JB8Nkm6Cetmj7gorcICc0i/5a+WxLmiKWZc
+ hyqMJBQorAuImUezuU55zO1JB8Q9RSifY+Fl9okdFMo1KiRoPixeU/Ox7uO+csj+OvBnzUUDT46
+ xgbHB76yve7U7hqn8w8/BTYtiFgUc4NVfdqzxG27NOKpTlfIhjuzOgjGFP+noMMCRMgnN6sOcCs
+ a5copFWfDC7NplMDnkTEk0qUHgCrtMW0aY7zBBfr0j+Vu8EA
+X-Developer-Key: i=manivannan.sadhasivam@oss.qualcomm.com; a=openpgp;
+ fpr=C668AEC3C3188E4C611465E7488550E901166008
+X-Endpoint-Received: by B4 Relay for manivannan.sadhasivam@oss.qualcomm.com/default with auth_id=461
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-Enable new ICT-1531x attribute magnetic reset to set MRM mode
-and trigger a magnetic reset of the TMR sensor element with a
-pulsed current.
+Hi,
 
-Signed-off-by: Aurelie Fontaine <aurelie.fontaine@tdk.com>
+This series describes the two PCIe M.2 connectors present on the Lenovo
+ThinkPad T14s (X1E78100).
+
+The first patch adds the M.2 Mechanical Key M connector used to connect the
+NVMe SSD over PCIe 6a. The second patch adds the soldered down M.2 1620 LGA
+connector used for the WCN WiFi/BT module over PCIe 4. Even though the 1620
+LGA form factor is not defined in the M.2 spec, it closely resembles the Key E
+connector by supporting both WiFi and BT interfaces, so it falls back to the
+Key E compatible.
+
+Both connectors are modeled using the PCIe M.2 connector bindings and are
+wired to their respective Root Ports through the OF graph.
+
+Dependency
+==========
+
+This series depends on the PCIe M.2 connector bindings and the
+qcom,pcie-m2-1620-lga-connector compatible, both of which are already in
+linux-next. Hence, it is based on linux-next/master.
+
+Signed-off-by: Manivannan Sadhasivam <manivannan.sadhasivam@oss.qualcomm.com>
 ---
- drivers/iio/magnetometer/ict1531x.c | 50 ++++++++++++++++++++++++++++++++++++-
- 1 file changed, 49 insertions(+), 1 deletion(-)
+Manivannan Sadhasivam (2):
+      arm64: dts: qcom: x1e78100-lenovo-thinkpad-t14s: Describe the PCIe M.2 Key M connector
+      arm64: dts: qcom: x1e78100-lenovo-thinkpad-t14s: Describe PCIe M.2 1620 LGA connector
 
-diff --git a/drivers/iio/magnetometer/ict1531x.c b/drivers/iio/magnetometer/ict1531x.c
-index d51d99f3db6b..19618d59e011 100644
---- a/drivers/iio/magnetometer/ict1531x.c
-+++ b/drivers/iio/magnetometer/ict1531x.c
-@@ -98,6 +98,23 @@ struct ict1531x_state {
- 	struct ict1531x_data sample __aligned(IIO_DMA_MINALIGN);
- };
- 
-+static int ict1531x_do_mrm(struct ict1531x_state *st)
-+{
-+	unsigned int reg_val;
-+	int ret;
-+
-+	reg_val = ICT1531X_MODE_CTRL_MODE(ICT1531X_MODE_CTRL_MODE_MRM);
-+	ret = regmap_write(st->map, ICT1531X_REG_MODE_CTRL, reg_val);
-+	if (ret)
-+		return ret;
-+
-+	/* wait 10 us and go back to sleep */
-+	fsleep(10);
-+
-+	reg_val = ICT1531X_MODE_CTRL_MODE(ICT1531X_MODE_CTRL_MODE_SLEEP);
-+	return regmap_write(st->map, ICT1531X_REG_MODE_CTRL, reg_val);
-+}
-+
- static int ict1531x_do_single_meas(struct ict1531x_state *st)
- {
- 	unsigned int reg_val;
-@@ -313,13 +330,43 @@ static ssize_t ict1531x_samp_freq_store(struct device *dev,
- 	return count;
- }
- 
-+static ssize_t magnetic_reset_store(struct device *dev, struct device_attribute *attr,
-+				    const char *buf, size_t len)
-+{
-+	struct iio_dev *indio_dev = dev_to_iio_dev(dev);
-+	struct ict1531x_state *st = iio_priv(indio_dev);
-+	bool mag_reset;
-+	int ret;
-+
-+	if (kstrtobool(buf, &mag_reset) || !mag_reset)
-+		return -EINVAL;
-+
-+	guard(mutex)(&st->lock);
-+
-+	ret = ict1531x_do_mrm(st);
-+	if (ret)
-+		return ret;
-+
-+	if (iio_buffer_enabled(indio_dev) && st->odr >= 0) {
-+		ret = ict1531x_start_pulsed(st);
-+		if (ret)
-+			return ret;
-+		/* init frame count for ignoring 1st value */
-+		st->frame_cnt = -1;
-+	}
-+
-+	return ret ? ret : len;
-+}
-+
- /* do not advertise 320Hz because it is not possible with single measurement */
- static IIO_CONST_ATTR_SAMP_FREQ_AVAIL("0 5 10 20 50 100 200");
- static IIO_DEV_ATTR_SAMP_FREQ(0644, ict1531x_samp_freq_show, ict1531x_samp_freq_store);
-+static IIO_DEVICE_ATTR_WO(magnetic_reset, 0);
- 
- static struct attribute *ict1531x_attributes[] = {
- 	&iio_const_attr_sampling_frequency_available.dev_attr.attr,
- 	&iio_dev_attr_sampling_frequency.dev_attr.attr,
-+	&iio_dev_attr_magnetic_reset.dev_attr.attr,
- 	NULL,
- };
- 
-@@ -460,7 +507,8 @@ static int ict1531x_init_chip(struct ict1531x_state *st)
- 		return -ENODEV;
- 	}
- 
--	return ret;
-+	/* launch MRM to finalize init */
-+	return ict1531x_do_mrm(st);
- }
- 
- static const struct regmap_config ict1531x_regmap_config = {
+ .../dts/qcom/x1e78100-lenovo-thinkpad-t14s.dtsi    | 123 ++++++++++++++++++++-
+ 1 file changed, 121 insertions(+), 2 deletions(-)
+---
+base-commit: 29beb21c21ada7207692b2d69fc58dcd15dab6e9
+change-id: 20261207-pci-m2-glymur-dts-5e299e489320
 
--- 
-2.34.1
+Best regards,
+--  
+மணிவண்ணன் சதாசிவம்
 
