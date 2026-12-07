@@ -1,14 +1,12 @@
 From: =?utf-8?q?Dawid_Wr=C3=B3bel?= <me@dawidwrobel.com>
-Subject: [PATCH 0/3] ASoC: cs35l41: Program PLL from DAI set_sysclk op
-Date: Mon, 07 Dec 2026 01:16:33 +0100
-Message-Id: <20261207-work-cs35l41-pll-v2-v1-0-0ac348a53886@dawidwrobel.com>
+Date: Mon, 07 Dec 2026 01:16:34 +0100
+Subject: [PATCH 1/3] ASoC: cs35l41: Factor out PLL setup
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 8bit
-X-B4-Tracking: v=1; b=H4sIAAAAAAAA/x3MQQqDMBAF0KsMf+2AmWoKuUrpIuqkHRpUEtCCe
- HfBd4B3oGoxrQh0oOhm1ZYZgVxDGL9x/ijbhECQVryT9sn7Un481kefO8drzrwJ+xS7wcd+mCS
- hIaxFk/3v9fU+zwu+Ap3oZQAAAA==
-X-Change-ID: 20261207-work-cs35l41-pll-v2-6fa4b6a5bd2f
+Message-Id: <20261207-work-cs35l41-pll-v2-v1-1-0ac348a53886@dawidwrobel.com>
+References: <20261207-work-cs35l41-pll-v2-v1-0-0ac348a53886@dawidwrobel.com>
+In-Reply-To: <20261207-work-cs35l41-pll-v2-v1-0-0ac348a53886@dawidwrobel.com>
 To: David Rhodes <david.rhodes@cirrus.com>, 
  Richard Fitzgerald <rf@opensource.cirrus.com>, 
  Charles Keepax <ckeepax@opensource.cirrus.com>, 
@@ -17,57 +15,63 @@ To: David Rhodes <david.rhodes@cirrus.com>,
 Cc: linux-sound@vger.kernel.org, patches@opensource.cirrus.com, 
  =?utf-8?q?Dawid_Wr=C3=B3bel?= <me@dawidwrobel.com>
 X-Mailer: b4 0.14.3
-X-Developer-Signature: v=1; a=openpgp-sha256; l=1864; i=me@dawidwrobel.com;
- h=from:subject:message-id; bh=Y2Ymc8xR39jHRmSTZFLl3cSBMe/NMiDaT/YDK4bD3+A=;
- b=owGbwMvMwCV2qrTGfeXVd28ZT6slMWSL/nr2bL7hy/YNrEoJ/o9tzU/N+uA8eeW2q6u0JkT9N
- hP5YiHQ2VHKwiDGxSArpsiilxa0xyr45fd3L36Hw8xhZQIZwsDFKQATYZjByPAnR81yyfYKoeRF
- nUJzH1cpThFg/ln3wOxMVrv5O7/amAyGP1y/HrbYsXxcpl2bwHLoKf/1exEXdjdWPPvaeH2qs8E
- nO1YA
+X-Developer-Signature: v=1; a=openpgp-sha256; l=1569; i=me@dawidwrobel.com;
+ h=from:subject:message-id; bh=CEKqYq8v2zngrXCokpTEUXnL3FXdpfaeuc/fbpqUbqk=;
+ b=owGbwMvMwCV2qrTGfeXVd28ZT6slMWSL/nr2Iv2sArOquf675OgJug/9NZdMjmgK5Ntmtvtt4
+ pPNC1kZO0pZGMS4GGTFFFn00oL2WAW//P7uxe9wmDmsTCBDGLg4BWAiZusY/hkrzJNMtpksZecX
+ xTKZWS+TL83p2/8zX57v0pD56HvxRQXDb/a6be/lv4c+u73p34afy859kSp52HNl7arSqaott7T
+ 2ebADAA==
 X-Developer-Key: i=me@dawidwrobel.com; a=openpgp;
  fpr=B64A778E0E64049A70C831C8B7B81FA12B282A92
 X-Endpoint-Received: by B4 Relay for me@dawidwrobel.com/default with auth_id=901
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-The cs35l41 ASoC driver programs its PLL only from the component
-set_sysclk op, whereas the DAI set_sysclk op leaves the PLL untouched
-and configures only the FS monitor. As a result, a machine driver that
-calls only snd_soc_dai_set_sysclk() on the codec DAI leaves the PLL at
-its 32.768 kHz reset default, and the amplifier never finishes
-powering up.
+The PLL is programmed inline in cs35l41_component_set_sysclk(), so the
+DAI set_sysclk op cannot reuse it.
 
-- Patch 1 moves the PLL setup into a helper; no functional change.
-- Patch 2 programs the PLL from the DAI set_sysclk op as well.
-- Patch 3 skips the PLL setup when the PLL already runs from the
-  requested source and rate.
-
-Patch 3 is separate because it changes behaviour on existing boards.
-The Intel SOF and MT8189 machine drivers call both set_sysclk ops with
-the same clock, so after patch 2 they relock the PLL twice per
-hw_params, and patch 3 removes the second relock. It also stops the
-relock when the AMD Van Gogh machine driver sets the same component
-sysclk again. While I don't immediately see how this optimization
-could negatively affect those platforms, I have no means of testing it,
-so please drop if you think it's safer.
-
-Tested on a Xiaomi Pad 5 Pro (SM8250) with eight CS35L41 on two TDM
-links at a 12.288 MHz bit clock, whose (not yet upstream) machine
-driver calls only snd_soc_dai_set_sysclk(): every amplifier powers up
-and plays.
+Move the PLL setup into cs35l41_set_pll() and call it from the
+component set_sysclk op. No functional change.
 
 Signed-off-by: Dawid Wróbel <me@dawidwrobel.com>
 ---
-Dawid Wróbel (3):
-      ASoC: cs35l41: Factor out PLL setup
-      ASoC: cs35l41: Program PLL from DAI set_sysclk op
-      ASoC: cs35l41: Skip PLL setup when PLL already runs
+ sound/soc/codecs/cs35l41.c | 15 +++++++++++----
+ 1 file changed, 11 insertions(+), 4 deletions(-)
 
- sound/soc/codecs/cs35l41.c | 30 +++++++++++++++++++++++++-----
- 1 file changed, 25 insertions(+), 5 deletions(-)
----
-base-commit: 92c8b08bb15f44e23aa616700a380293a3eb0c35
-change-id: 20261207-work-cs35l41-pll-v2-6fa4b6a5bd2f
+diff --git a/sound/soc/codecs/cs35l41.c b/sound/soc/codecs/cs35l41.c
+index 0e40444a1003..ac3c9b581a0e 100644
+--- a/sound/soc/codecs/cs35l41.c
++++ b/sound/soc/codecs/cs35l41.c
+@@ -808,11 +808,9 @@ static int cs35l41_get_clk_config(int freq)
+ 	return -EINVAL;
+ }
+ 
+-static int cs35l41_component_set_sysclk(struct snd_soc_component *component,
+-					int clk_id, int source,
+-					unsigned int freq, int dir)
++static int cs35l41_set_pll(struct cs35l41_private *cs35l41, int clk_id,
++			   unsigned int freq)
+ {
+-	struct cs35l41_private *cs35l41 = snd_soc_component_get_drvdata(component);
+ 	int extclk_cfg, clksrc;
+ 
+ 	switch (clk_id) {
+@@ -859,6 +857,15 @@ static int cs35l41_component_set_sysclk(struct snd_soc_component *component,
+ 	return 0;
+ }
+ 
++static int cs35l41_component_set_sysclk(struct snd_soc_component *component,
++					int clk_id, int source,
++					unsigned int freq, int dir)
++{
++	struct cs35l41_private *cs35l41 = snd_soc_component_get_drvdata(component);
++
++	return cs35l41_set_pll(cs35l41, clk_id, freq);
++}
++
+ static int cs35l41_dai_set_sysclk(struct snd_soc_dai *dai,
+ 				  int clk_id, unsigned int freq, int dir)
+ {
 
-Best regards,
 -- 
-Dawid Wróbel <me@dawidwrobel.com>
+2.56.1
 
