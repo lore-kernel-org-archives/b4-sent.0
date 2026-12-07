@@ -1,10 +1,10 @@
 From: Robert Ijtsma <robertijtsma@gmail.com>
-Date: Mon, 07 Dec 2026 08:50:37 +0100
-Subject: [PATCH 1/2] dt-bindings: i2c: qcom-cci: document qcom,sc8180x-cci
+Date: Mon, 07 Dec 2026 08:50:38 +0100
+Subject: [PATCH 2/2] arm64: dts: qcom: sc8180x: add CCI nodes
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261207-sc8180x-cci-v1-1-ecab520a9597@gmail.com>
+Message-Id: <20261207-sc8180x-cci-v1-2-ecab520a9597@gmail.com>
 References: <20261207-sc8180x-cci-v1-0-ecab520a9597@gmail.com>
 In-Reply-To: <20261207-sc8180x-cci-v1-0-ecab520a9597@gmail.com>
 To: Loic Poulain <loic.poulain@oss.qualcomm.com>, 
@@ -19,48 +19,187 @@ Cc: Abel Vesa <abelvesa@kernel.org>,
  devicetree@vger.kernel.org, linux-kernel@vger.kernel.org, 
  Robert Ijtsma <robertijtsma@gmail.com>
 X-Mailer: b4 0.15.2
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1796629838; l=1321;
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1796629838; l=4513;
  i=robertijtsma@gmail.com; s=20261122; h=from:subject:message-id;
- bh=OY8gHTb3udj6Gc3ob8um/r+z8cIzbxiX2NkE9p26rrw=;
- b=DGLxozbCdq33BZP4ymoTGCLkENiy43O7ZlUUUhzBcrSV+IjHJjrznrVjAmvjVPP9eximoatWb
- kLeAQ2W2EYTA/zBNy4eT+wOQeo6Bs1Kdbc1ktBjS7KaU9YZ0xLU6vPf
+ bh=9dzv6Z0unPZiHFYCFXuUrfcYK0yZ4bkG/2hrpbZ8PTY=;
+ b=5eEfVnQKHEu5yff06GlTeoDsbc5Pf+AgSkAR/OZ2+/4HK9jhb38Fac8SAdSo2FDaypUfLGGtu
+ FRh7a7eCjchC9oDJRzMfFwv9pNFAr8hzQQLLtSB08yymXweq2VJnt7d
 X-Developer-Key: i=robertijtsma@gmail.com; a=ed25519;
  pk=qiDyKVqFicxFIR5sB5m+p9SWPKL2/+mMoiQnUx0C9P0=
 X-Endpoint-Received: by B4 Relay for robertijtsma@gmail.com/20261122 with auth_id=1604
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-Document the Qualcomm SC8180X Camera Control Interface (CCI) v2
-compatible with qcom,msm8996-cci as fallback.
+Add the two Camera Control Interface (CCI0 and CCI1) I2C controllers and
+their TLMM pin states to sc8180x.dtsi, left disabled by default for
+boards to enable.
 
-Like SM6150 and SM8550, camcc-sc8180x wires the internal RCG parents of
-the CPAS AHB and CCI branch clocks in the clock controller driver, so
-the node consumes the three leaf clocks (camnoc_axi, cpas_ahb, and cci).
+Verified on a Microsoft Surface Pro X SQ2 (SC8180X), where CCI0 bus 0
+and bus 1 connect the rear OV13858, front IR OV7251, and front RGB
+OV5693 camera sensors.
 
 Signed-off-by: Robert Ijtsma <robertijtsma@gmail.com>
 ---
- Documentation/devicetree/bindings/i2c/qcom,i2c-cci.yaml | 2 ++
- 1 file changed, 2 insertions(+)
+ arch/arm64/boot/dts/qcom/sc8180x.dtsi | 140 ++++++++++++++++++++++++++++++++++
+ 1 file changed, 140 insertions(+)
 
-diff --git a/Documentation/devicetree/bindings/i2c/qcom,i2c-cci.yaml b/Documentation/devicetree/bindings/i2c/qcom,i2c-cci.yaml
-index 1e8def25ec0e..f43623895dfa 100644
---- a/Documentation/devicetree/bindings/i2c/qcom,i2c-cci.yaml
-+++ b/Documentation/devicetree/bindings/i2c/qcom,i2c-cci.yaml
-@@ -33,6 +33,7 @@ properties:
-               - qcom,qcs8300-cci
-               - qcom,sa8775p-cci
-               - qcom,sc7280-cci
-+              - qcom,sc8180x-cci
-               - qcom,sc8280xp-cci
-               - qcom,sdm670-cci
-               - qcom,sdm845-cci
-@@ -257,6 +258,7 @@ allOf:
-           contains:
-             enum:
-               - qcom,sa8775p-cci
-+              - qcom,sc8180x-cci
-               - qcom,sm6150-cci
-               - qcom,sm8550-cci
-               - qcom,sm8650-cci
+diff --git a/arch/arm64/boot/dts/qcom/sc8180x.dtsi b/arch/arm64/boot/dts/qcom/sc8180x.dtsi
+index a85e3211958d..401b4db6a4d5 100644
+--- a/arch/arm64/boot/dts/qcom/sc8180x.dtsi
++++ b/arch/arm64/boot/dts/qcom/sc8180x.dtsi
+@@ -2417,6 +2417,70 @@ tlmm: pinctrl@3100000 {
+ 			#interrupt-cells = <2>;
+ 			gpio-ranges = <&tlmm 0 0 191>;
+ 			wakeup-parent = <&pdc>;
++
++			cci0_0_default: cci0-0-default-state {
++				/* SDA, SCL */
++				pins = "gpio17", "gpio18";
++				function = "cci_i2c";
++				drive-strength = <2>;
++				bias-pull-up;
++			};
++
++			cci0_0_sleep: cci0-0-sleep-state {
++				/* SDA, SCL */
++				pins = "gpio17", "gpio18";
++				function = "cci_i2c";
++				drive-strength = <2>;
++				bias-pull-down;
++			};
++
++			cci0_1_default: cci0-1-default-state {
++				/* SDA, SCL */
++				pins = "gpio19", "gpio20";
++				function = "cci_i2c";
++				drive-strength = <2>;
++				bias-pull-up;
++			};
++
++			cci0_1_sleep: cci0-1-sleep-state {
++				/* SDA, SCL */
++				pins = "gpio19", "gpio20";
++				function = "cci_i2c";
++				drive-strength = <2>;
++				bias-pull-down;
++			};
++
++			cci1_0_default: cci1-0-default-state {
++				/* SDA, SCL */
++				pins = "gpio31", "gpio32";
++				function = "cci_i2c";
++				drive-strength = <2>;
++				bias-pull-up;
++			};
++
++			cci1_0_sleep: cci1-0-sleep-state {
++				/* SDA, SCL */
++				pins = "gpio31", "gpio32";
++				function = "cci_i2c";
++				drive-strength = <2>;
++				bias-pull-down;
++			};
++
++			cci1_1_default: cci1-1-default-state {
++				/* SDA, SCL */
++				pins = "gpio33", "gpio34";
++				function = "cci_i2c";
++				drive-strength = <2>;
++				bias-pull-up;
++			};
++
++			cci1_1_sleep: cci1-1-sleep-state {
++				/* SDA, SCL */
++				pins = "gpio33", "gpio34";
++				function = "cci_i2c";
++				drive-strength = <2>;
++				bias-pull-down;
++			};
+ 		};
+ 
+ 		remoteproc_mpss: remoteproc@4080000 {
+@@ -2957,6 +3021,82 @@ videocc: clock-controller@ab00000 {
+ 			#power-domain-cells = <1>;
+ 		};
+ 
++		cci0: cci@ac4a000 {
++			compatible = "qcom,sc8180x-cci", "qcom,msm8996-cci";
++			reg = <0 0x0ac4a000 0 0x1000>;
++
++			interrupts = <GIC_SPI 460 IRQ_TYPE_EDGE_RISING>;
++			power-domains = <&camcc TITAN_TOP_GDSC>;
++
++			clocks = <&camcc CAM_CC_CAMNOC_AXI_CLK>,
++				 <&camcc CAM_CC_CPAS_AHB_CLK>,
++				 <&camcc CAM_CC_CCI_0_CLK>;
++			clock-names = "camnoc_axi",
++				      "cpas_ahb",
++				      "cci";
++
++			pinctrl-0 = <&cci0_0_default &cci0_1_default>;
++			pinctrl-1 = <&cci0_0_sleep &cci0_1_sleep>;
++			pinctrl-names = "default", "sleep";
++
++			#address-cells = <1>;
++			#size-cells = <0>;
++
++			status = "disabled";
++
++			cci0_i2c0: i2c-bus@0 {
++				reg = <0>;
++				clock-frequency = <1000000>;
++				#address-cells = <1>;
++				#size-cells = <0>;
++			};
++
++			cci0_i2c1: i2c-bus@1 {
++				reg = <1>;
++				clock-frequency = <1000000>;
++				#address-cells = <1>;
++				#size-cells = <0>;
++			};
++		};
++
++		cci1: cci@ac4b000 {
++			compatible = "qcom,sc8180x-cci", "qcom,msm8996-cci";
++			reg = <0 0x0ac4b000 0 0x1000>;
++
++			interrupts = <GIC_SPI 271 IRQ_TYPE_EDGE_RISING>;
++			power-domains = <&camcc TITAN_TOP_GDSC>;
++
++			clocks = <&camcc CAM_CC_CAMNOC_AXI_CLK>,
++				 <&camcc CAM_CC_CPAS_AHB_CLK>,
++				 <&camcc CAM_CC_CCI_1_CLK>;
++			clock-names = "camnoc_axi",
++				      "cpas_ahb",
++				      "cci";
++
++			pinctrl-0 = <&cci1_0_default &cci1_1_default>;
++			pinctrl-1 = <&cci1_0_sleep &cci1_1_sleep>;
++			pinctrl-names = "default", "sleep";
++
++			#address-cells = <1>;
++			#size-cells = <0>;
++
++			status = "disabled";
++
++			cci1_i2c0: i2c-bus@0 {
++				reg = <0>;
++				clock-frequency = <1000000>;
++				#address-cells = <1>;
++				#size-cells = <0>;
++			};
++
++			cci1_i2c1: i2c-bus@1 {
++				reg = <1>;
++				clock-frequency = <1000000>;
++				#address-cells = <1>;
++				#size-cells = <0>;
++			};
++		};
++
+ 		camcc: clock-controller@ad00000 {
+ 			compatible = "qcom,sc8180x-camcc";
+ 			reg = <0 0x0ad00000 0 0x20000>;
 
 -- 
 2.56.1
