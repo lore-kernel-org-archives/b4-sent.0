@@ -1,15 +1,13 @@
 From: Yu Gao <SuperSkidder@qq.com>
-Subject: [PATCH net v4 0/3] net: lapb: fix lock cycles between LAPB and
- lapbeth
-Date: Sun, 06 Dec 2026 17:48:50 -0800
-Message-Id: <20261206-lapb-unlock-v4-v4-0-f439202955d6@qq.com>
+Date: Sun, 06 Dec 2026 17:48:51 -0800
+Subject: [PATCH net v4 1/3] net: lapb: drop lapb_list_lock before waiting
+ for users
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-X-B4-Tracking: v=1; b=H4sIAAAAAAAA/yWMQQrCMBBFr1Jm7UAMoaJXEReZyWijNS2ZtAild
- zfR5Xv8/zZQyVEULt0GWdaocUoV3KEDHnx6CMZQGayx/dGaHkc/Ey5pnPiFq0PH5nQ2HIg5QD3
- NWe7x8wteIUmB21/qQk/h0lJtRl4FKfvEQ1Nvr0Uy7PsXFMN+SZAAAAA=
-X-Change-ID: 20261206-lapb-unlock-v4-4c0790cdbccd
+Message-Id: <20261206-lapb-unlock-v4-v4-1-f439202955d6@qq.com>
+References: <20261206-lapb-unlock-v4-v4-0-f439202955d6@qq.com>
+In-Reply-To: <20261206-lapb-unlock-v4-v4-0-f439202955d6@qq.com>
 To: netdev@vger.kernel.org, Martin Schiller <ms@dev.tdt.de>
 Cc: Eric Dumazet <edumazet@kernel.org>, Hillf Danton <hdanton@sina.com>, 
  Simon Horman <horms@kernel.org>, Xie He <xie.he.0141@gmail.com>, 
@@ -22,69 +20,69 @@ Cc: Eric Dumazet <edumazet@kernel.org>, Hillf Danton <hdanton@sina.com>,
  Andrew Lunn <andrew+netdev@lunn.ch>, Randy Dunlap <rdunlap@infradead.org>, 
  Willem de Bruijn <willemb@google.com>, Paolo Abeni <pabeni@redhat.com>
 X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1796608131; l=2488;
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1796608131; l=1708;
  i=SuperSkidder@qq.com; s=20261125; h=from:subject:message-id;
- bh=LHTP9GiEN0gK3t8wEk/xLGkm1H31HmV8EqohTUucOF0=;
- b=agbUPKsbRlq7saKQTr6aC/kePFUdaZMd0MxkgGAvdUYYxvq+f2MhXEhktvD9uC4Xipk6vKzMe
- DZOWH0u6KlJCtQzPv4aobbRtfrF2xF82u7SB/1mKDhPSmHScUTYMOdn
+ bh=99pwjyUTomguINlWJ2PzpiZyACtjMT1Oh/LGrIoSB+0=;
+ b=sx6FX3w3GKUb2tw0kuX2UUIby7V4t8T8p2L4ogMzJPBntytJ6FPmD54c2NiEkjqlw2b4U/plk
+ CBvgKY+x80dBoZaNsBdHqrQQ9cN6AkwaR5Hr1St394p/adtIvqBlyf3
 X-Developer-Key: i=SuperSkidder@qq.com; a=ed25519;
  pk=HtDU+fHDhp/b7yb+opRFNaSEtNxybJRlJ2dM9BnxMwU=
 X-Endpoint-Received: by B4 Relay for SuperSkidder@qq.com/20261125 with auth_id=1634
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-syzbot reports two lock cycles between LAPB and lapbeth. LAPB calls
-the driver's transmit callback with lapb->lock held, and a lapbeth
-device on a tunnel that routes back into a lapbeth device re-enters
-LAPB from there.
+lapb_unregister() sleeps in usleep_range() under
+write_lock_bh(&lapb_list_lock) while waiting for other users of the
+control block, and then takes lapb->lock under that lock, which adds
 
-Patch 1 stops lapb_unregister() from holding lapb_list_lock while it
-waits, patch 2 bounds lapbeth's receive queue, and patch 3 passes
-lapbeth's frames to the driver from a work item, without lapb->lock.
+  lapb_list_lock --> &lapb->lock
 
-Tested in an arm64 VM with lockdep and KASAN, and with PREEMPT_RT
-and KCSAN: the two syzbot reproducers, an X.25 call over two lapbeth
-devices, ifup/ifdown under traffic, a lapbeth device looped back
-through a gretap/MPLS route, and a SABM/DISC flood.
+to the cycle syzbot reports in lapb_connect_request().
 
-v4:
-- send from a BH work item in LAPB instead of lapbeth's NAPI poll
-  (Sashiko)
-- defer only for lapbeth; hdlc_x25 cannot re-enter LAPB and is called
-  as before (Sashiko)
-- bound rx_queue where the indications are queued: refuse data frames,
-  merge link state indications (Sashiko)
-- Link to v3: https://lore.kernel.org/all/20261202-lapb-unlock-v3-v3-0-65b6ce65141b@qq.com/
+Unlink the block and drop lapb_list_lock before waiting. Once the
+block is unlinked, nothing can look it up and take a new reference.
 
-v3:
-- cap the TX FIFO and limit each drain (Sashiko, Martin)
-- add patch 2: lapbeth's rx_queue has no limit; with only patch 3
-  applied, a SABM/DISC flood grew slab by about 200 MB in 150 s
-- fix the schedule_tx() wording and document the new API (Sashiko)
-- add __releases() to the lapb_tx_unlock() prototype (Sashiko)
-- Link to v2: https://lore.kernel.org/all/tencent_3E0B7A77095DABF2713232EE51F7A334BF07@qq.com/
-  (patches: https://lore.kernel.org/all/tencent_BFB53B9AEE4AF90B99337798FB43DACAC506@qq.com/)
+Found by code inspection. With this patch alone, the syzbot
+reproducers still report a cycle; the transmit change later in this
+series removes it.
 
-v2:
-- fix the lock order in LAPB instead of lapbeth (Willem)
-- Link to v1: https://lore.kernel.org/all/tencent_AD34C10B65771ADD86725F3221EE31778507@qq.com/
-
+Fixes: b491e6a7391e ("net: lapb: Add locking to the lapb module")
+Suggested-by: Willem de Bruijn <willemb@google.com>
+Acked-by: Martin Schiller <ms@dev.tdt.de>
+Signed-off-by: Yu Gao <SuperSkidder@qq.com>
 ---
-Yu Gao (3):
-      net: lapb: drop lapb_list_lock before waiting for users
-      net: lapbether: bound the receive queue
-      net: lapb: don't transmit lapbeth frames under lapb->lock
+ net/lapb/lapb_iface.c | 8 ++++----
+ 1 file changed, 4 insertions(+), 4 deletions(-)
 
- Documentation/networking/lapb-module.rst | 22 ++++++--
- drivers/net/wan/lapbether.c              | 64 +++++++++++++++++++----
- include/linux/lapb.h                     |  6 +++
- include/net/lapb.h                       |  9 ++++
- net/lapb/lapb_iface.c                    | 89 ++++++++++++++++++++++++++++----
- 5 files changed, 167 insertions(+), 23 deletions(-)
----
-base-commit: 8d7fe9885c62fc9a95bf55d9db244d9672a8aadc
-change-id: 20261206-lapb-unlock-v4-4c0790cdbccd
+diff --git a/net/lapb/lapb_iface.c b/net/lapb/lapb_iface.c
+index 670e0859a..1af36fd50 100644
+--- a/net/lapb/lapb_iface.c
++++ b/net/lapb/lapb_iface.c
+@@ -179,9 +179,11 @@ int lapb_unregister(struct net_device *dev)
+ 	if (!lapb)
+ 		goto out;
+ 	lapb_put(lapb);
++	__lapb_remove_cb(lapb);
++	write_unlock_bh(&lapb_list_lock);
+ 
+ 	/* Wait for other refs to "lapb" to drop */
+-	while (refcount_read(&lapb->refcnt) > 2)
++	while (refcount_read(&lapb->refcnt) > 1)
+ 		usleep_range(1, 10);
+ 
+ 	spin_lock_bh(&lapb->lock);
+@@ -197,10 +199,8 @@ int lapb_unregister(struct net_device *dev)
+ 	timer_delete_sync(&lapb->t1timer);
+ 	timer_delete_sync(&lapb->t2timer);
+ 
+-	__lapb_remove_cb(lapb);
+-
+ 	lapb_put(lapb);
+-	rc = LAPB_OK;
++	return LAPB_OK;
+ out:
+ 	write_unlock_bh(&lapb_list_lock);
+ 	return rc;
 
-Best regards,
---  
-Yu Gao <SuperSkidder@qq.com>
+-- 
+Git-157)
 
