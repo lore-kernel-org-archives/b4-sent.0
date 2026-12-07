@@ -1,118 +1,61 @@
-From: Daniel Turull <daniel.turull@ericsson.com>
-Date: Mon, 07 Dec 2026 11:39:56 +0100
-Subject: [PATCH v2] contributor-guide/submit-changes.rst: document sending
- patches via B4 Relay
-MIME-Version: 1.0
+From: Bin Luo <luob87709@gmail.com>
+To: bleung@chromium.org, tzungbi@kernel.org, abhishekpandit@chromium.org
+Cc: jthies@google.com, akuchynski@chromium.org, groeck@chromium.org, 
+ chrome-platform@lists.linux.dev, linux-kernel@vger.kernel.org
+Subject: [PATCH 0/3] platform/chrome: cros_ec_typec: fix altmode work UAFs
+ and ABBA deadlock
+Date: Mon, 07 Dec 2026 18:54:39 +0800
+Message-ID: <20261207105439.380-1-luob87709@gmail.com>
 Content-Type: text/plain; charset="utf-8"
-Content-Transfer-Encoding: 7bit
-Message-Id: <20261207-b4-send-v2-1-07d6324d6616@ericsson.com>
-X-B4-Tracking: v=1; b=H4sIAPuMFmsC/2WOTQ7CIBBGr9LMWgxMsK2uvIfposBoMREMU4mm4
- e7SunT5kvf9LMCUPDGcmgUSZc8+hgq4a8BOY7iR8K4yoMRWoeyE0YIpOGFbM2opNR56CdV+Jrr
- 699Z0GX7ML3MnO6/x1Zg8zzF9tqmsVu+/NSuhhDad6m3rUOHxXO9Z5hj2Nj5gKKV8AXe3eB2zA
- AAA
-X-Change-ID: 20261207-b4-send-c6ba40042580
-To: docs@lists.yoctoproject.org
-Cc: paul@pbarker.dev, Daniel Turull <daniel.turull@ericsson.com>
+Content-Transfer-Encoding: 8bit
+MIME-Version: 1.0
 X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1796640004; l=4128;
- i=daniel.turull@ericsson.com; s=20261207; h=from:subject:message-id;
- bh=q2bqFhQHlbG72RjmqIayogr5rDhUZ58zRBlwGXWFtwY=;
- b=zVQDKgD+bnUjjBeNV6xcWkJL5UxpFcrk5VARmpZ2Pz2HaP6DXb3rXgrFCrOcBkiAIBkx04Rrk
- VHlUIn6W7f6A9WeScH3BiYrsx85sIUmS/V9NLnig3n/RB0lJGMB1qhE
-X-Developer-Key: i=daniel.turull@ericsson.com; a=ed25519;
- pk=l8i3k/nkhhRRjA9MQqkvGuAzDX0l+jUmpNHcDq0yc1Q=
-X-Endpoint-Received: by B4 Relay for daniel.turull@ericsson.com/20261207 with auth_id=1774
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1796640879; l=1749;
+ i=luob87709@gmail.com; h=from:subject:message-id;
+ bh=WoDiyZzMgR1go+sTZjJtn8z34W2C/i8mTllsp4CMnqk=;
+ b=8XzsSRIxLPgFMG8S3vt+OpJ20yI/4T75Mytu9sMtQsa3IL4f63yQZ7SBZVm69UsGWHW4IjjRs
+ XUb1YIP+jc/Ad36jVgOsPhX6FWpb59ezwsqg1sqEADiZPWZKt/rFIkR
+X-Developer-Key: i=luob87709@gmail.com; a=ed25519;
+ pk=qac/JyfPpjPD91IsbcZY5AvHG2LdM5meIPeVzh4kuN0=
+X-Endpoint-Received: by B4 Relay for luob87709@gmail.com/default with auth_id=1739
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-Contributors who cannot use git send-email, for example because their
-corporate SMTP server is unavailable or alters messages, have no documented
-alternative. Add a section pointing to the b4 documentation and to Paul
-Barker's Yocto Project Summit presentation, and describing the Yocto Project
-specifics: the .b4-config files, and --set-presubject (or --set-prefixes for
-older b4 versions) for meta-openembedded.
+This series fixes three related concurrency and lifetime bugs in the
+ChromeOS EC Type-C altmode implementation (cros_typec_altmode.c and
+cros_ec_typec.c), all reproduced and verified in QEMU KVM with KASAN,
+PROVE_LOCKING, and DEBUG_OBJECTS_WORK on v7.4-rc4:
 
-AI-Generated: Uses Kiro CLI
-Signed-off-by: Daniel Turull <daniel.turull@ericsson.com>
----
-Changes in v2:
-- Link to v1: https://patch.msgid.link/20261207-b4-send-v1-1-4b718c6d2129@ericsson.com
----
-Changes in v2:
-- Replace the main workflow and the web relay setup with links to the b4
-  documentation, as suggested by Antonin.
-- Mention that the .b4-config files may already set the subject prefixes.
-- Document --set-prefixes as the alternative to --set-presubject for b4
-  older than 0.15.
-- Note that format.subjectprefix does not work with b4 and link to the b4
-  configuration documentation for send-presubject.
----
- documentation/contributor-guide/submit-changes.rst | 47 ++++++++++++++++++++++
- 1 file changed, 47 insertions(+)
+1. Drop &adata->lock before calling typec_altmode_vdm() in
+   cros_typec_altmode_work() to eliminate an ABBA circular locking
+   deadlock between &adata->lock and &dp->lock.
+2. Register a devm action calling disable_work_sync(&adata->work) so
+   adata->work is synchronized and disabled before altmode release
+   frees adata and alt (fixing a slab-use-after-free reproduced with
+   both DEBUG_OBJECTS_WORK and KASAN).
+3. Disable and re-enable the paired port altmode's adata->work around
+   partner altmode unregistration in cros_typec_unregister_altmodes()
+   (fixing a slab-use-after-free in dp_altmode_vdm() during partner
+   hot-unplug / removal).
 
-diff --git a/documentation/contributor-guide/submit-changes.rst b/documentation/contributor-guide/submit-changes.rst
-index 56e425043..e392dad22 100644
---- a/documentation/contributor-guide/submit-changes.rst
-+++ b/documentation/contributor-guide/submit-changes.rst
-@@ -538,6 +538,53 @@ with ``git send-email``, you can use Git configuration settings.
- 
-       $ git config --local format.subjectprefix "meta-something][PATCH"
- 
-+Sending the Patches via B4 Relay
-+================================
-+
-+If you cannot use ``git send-email`` because no SMTP server is available to
-+you, or because your mail server alters outgoing messages (re-wrapping lines
-+or adding disclaimer footers), you can use
-+`b4 <https://b4.docs.kernel.org/>`__ instead. Besides managing cover letters,
-+recipients, subject prefixes and series versions, ``b4`` can send patches over
-+HTTPS through the `B4 Relay` web endpoint run by kernel.org.
-+
-+See the b4 documentation to
-+`prepare your patch series
-+<https://b4.docs.kernel.org/en/latest/contributor/prep.html>`__ and to
-+`authenticate with the web submission endpoint
-+<https://b4.docs.kernel.org/en/latest/contributor/send.html#authenticating-with-the-web-submission-endpoint>`__.
-+Paul Barker's `Contributing with b4
-+<https://pretalx.com/media/yocto-project-summit-2026-12/question_uploads/q8157-ABF_BDRQ83L.pdf>`__
-+presentation at the Yocto Project Summit summarizes the workflow.
-+
-+Yocto Project Specifics
-+-----------------------
-+
-+Repositories such as ``bitbake``, ``openembedded-core``, ``meta-yocto`` and
-+``yocto-docs`` have a ``.b4-config`` file at their top level, which sets the
-+mailing list for your patches, and possibly the subject prefixes. You do not
-+need to pass the ``--to`` option or set the prefixes again for these
-+repositories.
-+
-+For :oe_git:`meta-openembedded </meta-openembedded/>`, set the layer name as
-+the subject prefix, to get subjects such as ``[meta-oe][PATCH]``::
-+
-+   $ b4 prep --set-presubject "[meta-oe]"
-+
-+The ``format.subjectprefix`` Git option mentioned above does not work with
-+``b4``. See the `b4 configuration documentation
-+<https://b4.docs.kernel.org/en/latest/config.html#term-b4.send-presubject>`__
-+for the ``send-presubject`` setting, which you can add to a ``.b4-config`` file.
-+
-+.. note::
-+
-+   The ``--set-presubject`` option requires ``b4`` 0.15 or later. With an
-+   older ``b4``, use ``b4 prep --set-prefixes meta-oe`` instead, which gives
-+   subjects such as ``[PATCH meta-oe]``.
-+
-+Before sending to the mailing list for the first time, run ``b4 send --reflect``
-+to check the result in your mailbox.
-+
- Using Scripts to Push a Change Upstream and Request a Pull
- ==========================================================
- 
+All three patches have been verified together with W=1 builds (0 warnings),
+checkpatch.pl --strict (0 errors, 0 warnings), and a KUnit lifecycle
+suite covering DisplayPort, Thunderbolt, and real typec_displayport
+partner-then-port hot-unplug cycles (90 cycles total; 0 KASAN, 0 ODEBUG,
+0 LOCKDEP, 0 WARN).
 
----
-base-commit: 4b719f8868b343ec7e65c6a35c1c3e2e49b6eccd
-change-id: 20261207-b4-send-c6ba40042580
+Bin Luo (3):
+  platform/chrome: cros_typec_altmode: drop lock before
+    typec_altmode_vdm()
+  platform/chrome: cros_typec_altmode: disable work on altmode release
+  platform/chrome: cros_ec_typec: disable altmode work during partner
+    removal
 
-Best regards,
---  
-Daniel Turull <daniel.turull@ericsson.com>
+ drivers/platform/chrome/cros_ec_typec.c      |  9 +++
+ drivers/platform/chrome/cros_typec_altmode.c | 77 ++++++++++++++++++--
+ drivers/platform/chrome/cros_typec_altmode.h | 15 ++++
+ 3 files changed, 95 insertions(+), 6 deletions(-)
+
+-- 
+2.43.0
+
 
