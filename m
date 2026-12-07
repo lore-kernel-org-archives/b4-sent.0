@@ -1,125 +1,99 @@
-From: Bin Luo <luob87709@gmail.com>
-To: David Airlie <airlied@redhat.com>, Gerd Hoffmann <kraxel@redhat.com>, 
- Dmitry Osipenko <dmitry.osipenko@collabora.com>
-Cc: Gurchetan Singh <gurchetansingh@chromium.org>, 
- Chia-I Wu <olvaffe@gmail.com>, 
- Maarten Lankhorst <maarten.lankhorst@linux.intel.com>, 
- Maxime Ripard <mripard@kernel.org>, Thomas Zimmermann <tzimmermann@suse.de>, 
- Simona Vetter <simona@ffwll.ch>, dri-devel@lists.freedesktop.org, 
- virtualization@lists.linux.dev, linux-kernel@vger.kernel.org, 
- stable@vger.kernel.org
-Subject: [PATCH 2/2] drm/virtio: release vbuf->objs on control queue
- submission failure
-Date: Mon, 07 Dec 2026 14:53:20 +0800
-Message-ID: <20261207065318.514-3-luob87709@gmail.com>
-In-Reply-To: <20261207065318.514-1-luob87709@gmail.com>
-References: <20261207065318.514-1-luob87709@gmail.com>
-Content-Type: text/plain; charset="utf-8"
-Content-Transfer-Encoding: 8bit
+From: Anh Nguyen Hoang <anhnh.4work@gmail.com>
+Date: Mon, 07 Dec 2026 01:02:12 -0600
+Subject: [PATCH] smb: client: use the primary server's netns for secondary
+ channels
 MIME-Version: 1.0
+Content-Type: text/plain; charset="utf-8"
+Content-Transfer-Encoding: 7bit
+Message-Id: <20261207-kbug-l1982-v1-1-146737074688@gmail.com>
+X-B4-Tracking: v=1; b=H4sIAPNZFmsC/yXMyw5AMBBA0V+RWWuiI63Hr4iFx5RBkBaRiH9XL
+ M/i3gscWSYHeXCBpYMdL7OHDANo+mruSHDrDRihlhhpMdZ7JyaZpShiLY0hVFplCfhgtWT4/GZ
+ F+dvt9UDN9h7gvh8EGw4cbgAAAA==
+X-Change-ID: 20261206-kbug-l1982-361ffe256597
+To: Paulo Alcantara <pc@manguebit.org>, Namjae Jeon <linkinjeon@kernel.org>
+Cc: Ronnie Sahlberg <ronniesahlberg@gmail.com>, 
+ Shyam Prasad N <sprasad@microsoft.com>, Tom Talpey <tom@talpey.com>, 
+ Bharath SM <bharathsm@microsoft.com>, Steve French <stfrench@microsoft.com>, 
+ Henrique Carvalho <henrique.carvalho@suse.com>, linux-cifs@vger.kernel.org, 
+ samba-technical@lists.samba.org, stable@vger.kernel.org, 
+ Anh Nguyen Hoang <anhnh.4work@gmail.com>
 X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1796626398; l=3441;
- i=luob87709@gmail.com; h=from:subject:message-id;
- bh=5WE4QIcKr0NEFeX0g9qEep+fF043qyAvCHZkqAjlLbI=;
- b=s0eCyIELcWCcgAxXUYRlr3U9T/7sAiIJYQLnVsV19B5ILRLRp7HTbg7r2eCMRZUGyp14qkT+b
- zGFGUd/X/ZsAMajY0jiOWN6L4c6on7JyX5kvWtoMH2dDShficiOdj3D
-X-Developer-Key: i=luob87709@gmail.com; a=ed25519;
- pk=qac/JyfPpjPD91IsbcZY5AvHG2LdM5meIPeVzh4kuN0=
-X-Endpoint-Received: by B4 Relay for luob87709@gmail.com/default with auth_id=1739
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1796626931; l=2648;
+ i=anhnh.4work@gmail.com; s=20261127; h=from:subject:message-id;
+ bh=oDc5reScJinHlXBiHTbye8bI3x0wd+GnD5r/eOE60ls=;
+ b=1Zv6TXt/q9UWTFyD1bFa3Qlr9c9bTPJC/w/sF2IV62xab3TBuDAZI7YBOE85b2TmjHxTCf75x
+ o4LMAty2mTxAavJE4GHsCMnJrhx2fFpi8+3rpIIYe+FpYHOpNGJdE3s
+X-Developer-Key: i=anhnh.4work@gmail.com; a=ed25519;
+ pk=9NJ/0SKqaFZmt1/I5XY11TZSNY2ys6RWB3gvqzrLHmI=
+X-Endpoint-Received: by B4 Relay for anhnh.4work@gmail.com/20261127 with auth_id=1662
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-From: Bin Luo <luob87709@gmail.com>
+cifs_get_tcp_session() takes the network namespace of a new connection
+from current, even when it adds a channel to an existing session.
+Channels are added from a cifsiod_wq worker at mount time, from
+smb2_reconnect() and from smb3_reconfigure(). So the extra channels of
+a multichannel mount made in a non-init netns fail to open:
 
-Callers of virtio_gpu_queue_ctrl_buffer() and
-virtio_gpu_queue_fenced_ctrl_buffer() that attach a GEM object array to
-vbuf->objs transfer ownership of that reference array to the submission
-path and do not free vbuf->objs on error.
+  CIFS: VFS: failed to open extra channel on iface:10.9.2.1 rc=-101
 
-When virtio_gpu_queue_ctrl_sgs() aborts because drm_dev_enter() fails or
-vgdev->vqs_released is set during device unplug, it unlocks the
-reservation objects (if fenced) and calls free_vbuf(), but never calls
-virtio_gpu_array_put_free(vbuf->objs).  Similarly, when vmalloc_to_sgt()
-fails in virtio_gpu_queue_fenced_ctrl_buffer(), both vbuf and vbuf->objs
-are leaked.
+or connect from the initial netns when it can reach the address.
 
-Under concurrent userspace submissions (such as
-DRM_IOCTL_VIRTGPU_TRANSFER_TO_HOST) during PCI unbind, leaking
-vbuf->objs pins the GEM objects past device removal and triggers:
+Use the namespace of the primary server when there is one.
 
-  Memory manager not clean during takedown.
-  WARNING: drivers/gpu/drm/drm_mm.c:965 at drm_mm_takedown+0x40/0x60
-  Call Trace:
-   drm_managed_release+0x155/0x450
-   drm_dev_put.part.0+0x94/0xe0
-   virtio_dev_remove+0xbf/0x1f0
+Found by a static analysis tool.
 
-Fix this by saving vbuf->objs before freeing vbuf and releasing it with
-virtio_gpu_array_put_free() (after drm_dev_exit() where applicable) on
-all three error paths, and freeing vbuf in the !sgt error path.
-
-Found and reproduced on v7.4-rc4 in QEMU KVM under concurrent
-DRM_IOCTL_VIRTGPU_TRANSFER_TO_HOST traffic and PCI driver unbind/bind
-(46/46 cycles triggered drm_mm_takedown() before the fix; 0/119 cycles
-after).
-
-Fixes: b1df3a2b24a9 ("drm/virtio: add drm_driver.release callback.")
-Fixes: e1218b8c0cc1 ("drm/virtio: Use vmalloc for command buffer allocations.")
+Fixes: 705fc522fe9d ("cifs: handle when server starts supporting multichannel")
+Fixes: 556bb341f9f2 ("smb: client: introduce multichannel async work during mount")
 Cc: stable@vger.kernel.org
-Signed-off-by: Bin Luo <luob87709@gmail.com>
+Signed-off-by: Anh Nguyen Hoang <anhnh.4work@gmail.com>
 ---
- drivers/gpu/drm/virtio/virtgpu_vq.c |   22 ++++++++++++++++------
- 1 file changed, 16 insertions(+), 6 deletions(-)
+Tested in QEMU on cifs-next 0fbf78feb38a (x86_64 defconfig + CIFS +
+VETH). Samba 4.19.5 runs in one netns with two interfaces. mount.cifs
+with vers=3.1.1,multichannel,max_channels=2 runs from a second netns
+linked by two veth pairs. The initial netns has no route to the server.
 
-diff --git a/drivers/gpu/drm/virtio/virtgpu_vq.c b/drivers/gpu/drm/virtio/virtgpu_vq.c
-index 0a4b0d8..2923125 100644
---- a/drivers/gpu/drm/virtio/virtgpu_vq.c
-+++ b/drivers/gpu/drm/virtio/virtgpu_vq.c
-@@ -437,9 +437,12 @@ static int virtio_gpu_queue_ctrl_sgs(struct virtio_gpu_device *vgdev,
- 	int ret, idx;
+Before: one channel and "failed to open extra channel ... rc=-101" at
+mount, after an smbd restart and after a remount from the initial
+netns. With a route in the initial netns, the extra channel connects
+from there.
+
+After: two channels in all three cases, with both sockets in the
+mount's netns. A mount from the initial netns still gets two channels.
+
+Same result with rdma (rxe, ksmbd as server), and on v6.18 for a
+channel added on reconnect.
+
+This patch was drafted with AI assistance (Claude, claude-fable-5-2).
+
+Testing:
+- Compile-tested on x86_64 (allmodconfig, W=1): fs/smb/client/connect.o;
+  no new warnings.
+- checkpatch.pl --strict: no errors or warnings.
+---
+ fs/smb/client/connect.c | 4 +++-
+ 1 file changed, 3 insertions(+), 1 deletion(-)
+
+diff --git a/fs/smb/client/connect.c b/fs/smb/client/connect.c
+index 064b70bf1fdf..b56b9022d120 100644
+--- a/fs/smb/client/connect.c
++++ b/fs/smb/client/connect.c
+@@ -1820,7 +1820,9 @@ cifs_get_tcp_session(struct smb3_fs_context *ctx,
  
- 	if (!drm_dev_enter(vgdev->ddev, &idx)) {
--		if (fence && vbuf->objs)
--			virtio_gpu_array_unlock_resv(vbuf->objs);
-+		struct virtio_gpu_object_array *objs = vbuf->objs;
-+
-+		if (fence && objs)
-+			virtio_gpu_array_unlock_resv(objs);
- 		free_vbuf(vgdev, vbuf);
-+		virtio_gpu_array_put_free(objs);
- 		return -ENODEV;
- 	}
+ 	tcp_ses->ops = ctx->ops;
+ 	tcp_ses->vals = ctx->vals;
+-	cifs_set_net_ns(tcp_ses, get_net(current->nsproxy->net_ns));
++	cifs_set_net_ns(tcp_ses, get_net(primary_server ?
++					 cifs_net_ns(primary_server) :
++					 current->nsproxy->net_ns));
  
-@@ -459,10 +462,13 @@ again:
- 		 * synchronize_srcu() wait in drm_dev_unplug().
- 		 */
- 		if (vgdev->vqs_released) {
--			if (fence && vbuf->objs)
--				virtio_gpu_array_unlock_resv(vbuf->objs);
-+			struct virtio_gpu_object_array *objs = vbuf->objs;
-+
-+			if (fence && objs)
-+				virtio_gpu_array_unlock_resv(objs);
- 			free_vbuf(vgdev, vbuf);
- 			drm_dev_exit(idx);
-+			virtio_gpu_array_put_free(objs);
- 			return -ENODEV;
- 		}
- 		goto again;
-@@ -542,8 +548,12 @@ static int virtio_gpu_queue_fenced_ctrl_buffer(struct virtio_gpu_device *vgdev,
- 			sgt = vmalloc_to_sgt(vbuf->data_buf, vbuf->data_size,
- 					     &sg_ents);
- 			if (!sgt) {
--				if (fence && vbuf->objs)
--					virtio_gpu_array_unlock_resv(vbuf->objs);
-+				struct virtio_gpu_object_array *objs = vbuf->objs;
-+
-+				if (fence && objs)
-+					virtio_gpu_array_unlock_resv(objs);
-+				free_vbuf(vgdev, vbuf);
-+				virtio_gpu_array_put_free(objs);
- 				return -ENOMEM;
- 			}
- 
--- 
-2.43.0
+ 	tcp_ses->sign = ctx->sign;
+ 	tcp_ses->conn_id = atomic_inc_return(&tcpSesNextId);
+
+---
+base-commit: 0fbf78feb38a18c9eb49f67ad3d3095d11c46295
+change-id: 20261206-kbug-l1982-361ffe256597
+
+Best regards,
+--  
+Anh Nguyen Hoang <anhnh.4work@gmail.com>
 
