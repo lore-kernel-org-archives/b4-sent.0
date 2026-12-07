@@ -1,161 +1,134 @@
-From: Mostafa Amin <mostafa.amin@windriver.com>
-Date: Sun, 06 Dec 2026 22:08:17 -0500
-Subject: [PATCH] nvme-fabrics: drop nvmf_dev_mutex in nvmf_dev_show() to
- avoid deadlock
+From: Angel Gabriel Crispin Valdivia <angelcrispinvaldivia@gmail.com>
+Subject: [PATCH v3 0/4] drm: Add Fresco Logic FL2000 USB display driver
+Date: Sun, 06 Dec 2026 22:28:36 -0500
+Message-Id: <20261206-fl2000-upstream-v3-0-b5988e9788c7@gmail.com>
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261206-fix-krn-2026-0010-v1-1-2b3188ac1d78@windriver.com>
-X-B4-Tracking: v=1; b=H4sIACAjFmsC/x2MUQqAIBAFryL73cIqYdhVoo/QtZbAQiEC6e5Zn
- /OYNxUKZ+ECo6qQ+ZIiR2qgOwV+W9LKKKExGDJWG7IY5cY9J/wGJNKEto+D80NwkRy035m5SX9
- zmp/nBRjpCIFjAAAA
-To: Keith Busch <kbusch@kernel.org>, Jens Axboe <axboe@kernel.dk>, 
- Christoph Hellwig <hch@lst.de>, Sagi Grimberg <sagi@grimberg.me>, 
- Armen Baloyan <armenx.baloyan@intel.com>, Ming Lin <ming.l@ssi.samsung.com>, 
- Jay Freyensee <james.p.freyensee@intel.com>
-Cc: linux-nvme@lists.infradead.org, linux-kernel@vger.kernel.org, 
- syzbot+2398b0f6924a70b7de12@syzkaller.appspotmail.com, 
- stable@vger.kernel.org, Mostafa Amin <mostafa.amin@windriver.com>
-X-Mailer: b4 0.13.0
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1796612898; l=6026;
- i=mostafa.amin@windriver.com; s=20261126; h=from:subject:message-id;
- bh=FNwAJT8TuZ6O3AS5uipw8Z7XRfolRYTnzqR/CyruzRw=;
- b=jrgxiTRDoKgaL6BxxYoYgqGmGacu9iflP9sjb7YTbS6dADvHJky4e3ORXClPV45rS0clWHFDU
- anyfqxEB92+Ann3WrG8+BxY6USAwVtcW4jfN4x/3+YBpj6l4CxXi1ci
-X-Developer-Key: i=mostafa.amin@windriver.com; a=ed25519;
- pk=miyC6GYBn9SqytJ6Cgwe1MLT98rhnwuFEIO8ErmAetY=
-X-Endpoint-Received: by B4 Relay for mostafa.amin@windriver.com/20261126 with auth_id=1656
+X-B4-Tracking: v=1; b=H4sIAAAAAAAC/3WNyw6CMBBFf4V0bc3MVAFd+R/GBS1TqOGVFoiG8
+ O8CbkiMy5Pcc+4kAnvHQVyjSXgeXXBts4A6RMKUWVOwdPnCgoBiRDhLWxEAyKELveeslsoaYrQ
+ AOZ3EYnWerXttxfvjy2HQTzb9mlkXpQt969/b5Yjr7n99RAlSa4wVG00KLreizlx1NG0t1vpIO
+ x/x16fFJ0CbJgmkRsPen+f5A+qMlM0AAQAA
+X-Change-ID: 20261105-fl2000-upstream-3fc2e1f00d24
+To: Maarten Lankhorst <maarten.lankhorst@linux.intel.com>, 
+ Maxime Ripard <mripard@kernel.org>, Thomas Zimmermann <tzimmermann@suse.de>, 
+ David Airlie <airlied@gmail.com>, Simona Vetter <simona@ffwll.ch>, 
+ Angel Gabriel Crispin Valdivia <angelcrispinvaldivia@gmail.com>
+Cc: linux-kernel@vger.kernel.org, dri-devel@lists.freedesktop.org
+X-Mailer: b4 0.15.2
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1796614117; l=5275;
+ i=angelcrispinvaldivia@gmail.com; s=20261106; h=from:subject:message-id;
+ bh=qyHpYSZC2ZTfEeQyiGn63B9LxP/VCgdXM8vI0Wmygh4=;
+ b=LIbgneXiaCV95DmvmzeGoQnU49Vvs0QBdcxORB1n5rZwhQp9ZPvtUyE/xY1+6178slRitHOyF
+ 3x+CJa9nfcuCiZWDzxub2fOZ5S/RDjXflhmKLoMsoY8FPy5pAxE9lkG
+X-Developer-Key: i=angelcrispinvaldivia@gmail.com; a=ed25519;
+ pk=80bQU/p2R0pLIfdfJaB5I/2obI+RxQHondq5DEM0tbg=
+X-Endpoint-Received: by B4 Relay for angelcrispinvaldivia@gmail.com/20261106 with auth_id=1425
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-syzbot reported a circular locking dependency involving nvmf_dev_mutex,
-sockfs inode_lock, generic netlink cb_lock, IMA iint->mutex, and
-seq_file->lock (&p->lock):
+Hi,
 
-  CPU0 (write /dev/nvme-fabrics)    CPU1 (read /dev/nvme-fabrics + IMA)
-  ------------------------------    -----------------------------------
-  nvmf_dev_write()                  seq_read_iter()
-    mutex_lock(&nvmf_dev_mutex)       mutex_lock(&p->lock)
-    nvmf_create_ctrl()                nvmf_dev_show()
-      nvme_tcp_create_ctrl()            mutex_lock(&nvmf_dev_mutex)
-        nvme_tcp_alloc_queue()
-          __fput_sync(sock->file)   /* coupled via IMA FILE_CHECK:
-            __sock_release()         *   sockfs inode_lock -> cb_lock
-              inode_lock(inode)      *   -> iint->mutex -> &p->lock
-                                     */
+This series adds a DRM driver for the cheap USB 3.0 to HDMI/VGA
+adapters built around the Fresco Logic FL2000DX (USB ID 1d5c:2000),
+which today only work with out-of-tree drivers. The HDMI variants pair
+it with an ITE IT66121 transmitter on the FL2000's I2C bus.
 
-Because seq_open() shares a single lockdep class (&p->lock) across
-seq_file instances, acquiring nvmf_dev_mutex inside nvmf_dev_show()
-orders nvmf_dev_mutex below seq_file->lock and every lock that reads a
-seq_file (such as IMA measuring a sysfs or tracefs file during firmware
-loading), while nvmf_dev_write() holds nvmf_dev_mutex across
-nvmf_create_ctrl() (which creates and tears down transport sockets,
-sysfs attributes, and queues). Holding nvmf_dev_mutex in nvmf_dev_show()
-also stalls readers of /dev/nvme-fabrics behind unrelated slow or
-timing-out connect attempts.
+It started as Artem Mygaiev's out-of-tree fl2000_drm driver (whose
+copyright lines are kept), ported to current kernels, fixed on real
+hardware and cleaned up for submission. I intend to maintain it: patch 1
+adds a MAINTAINERS entry, and I have the hardware to test on.
 
-nvmf_dev_mutex is still needed in nvmf_dev_write() to serialize global
-controller creation (preserving the !duplicate_connect check across
-transports) and to ensure seq_file->private transitions at most once
-from NULL to a live struct nvme_ctrl pointer per open file. However,
-nvmf_dev_show() does not need nvmf_dev_mutex: VFS keeps the open struct
-file pinned for the duration of read(), so nvmf_dev_release() cannot
-drop the controller reference until all nvmf_dev_show() calls finish,
-and ctrl->instance is immutable after nvme_init_ctrl().
+  1. USB driver, FL2000 register access (regmap) and I2C adapter
+  2. IT66121 HDMI transmitter bridge
+  3. frame streaming over bulk URBs
+  4. the KMS pipeline, with HDMI and the analog VGA output
 
-Publish seq_file->private in nvmf_dev_write() with smp_store_release()
-and read it in nvmf_dev_show() with smp_load_acquire(), using
-READ_ONCE() for ctrl->cntlid in case a concurrent controller reconnect
-updates it. Removing nvmf_dev_mutex from nvmf_dev_show() leaves
-nvmf_dev_mutex with no outer lock dependencies and breaks the cycle.
+Thomas, v2 and v3 apply everything from your review of v1 (no cursor
+plane, no vblank timer, no EDID cache, XRGB8888 and RGB565 only); I
+would be grateful for another look at patch 4.
 
-Fixes: 07bfcd09a288 ("nvme-fabrics: add a generic NVMe over Fabrics library")
-Reported-by: syzbot+2398b0f6924a70b7de12@syzkaller.appspotmail.com
-Closes: https://syzkaller.appspot.com/bug?extid=2398b0f6924a70b7de12
-Cc: stable@vger.kernel.org
-Signed-off-by: Mostafa Amin <mostafa.amin@windriver.com>
----
-Note: this also resolves the reverse-ordered sister syzbot report
-"possible deadlock in nvmf_dev_show"
-(https://syzkaller.appspot.com/bug?extid=0e8964254f19d55e5679).
+One open question: the series has its own small IT66121 bridge instead
+of reusing ite-it66121.c, which needs a device tree (CONFIG_OF,
+of_graph) and a reset GPIO that a USB adapter on a PC does not have. Is a private bridge
+acceptable here, or would you rather see ite-it66121 converted to
+fwnode?
 
-Tested on v7.4-rc5 (x86_64 QEMU/KVM, 4 vCPUs, CONFIG_PROVE_LOCKING=y,
-CONFIG_KASAN=y, CONFIG_UBSAN=y, CONFIG_DEBUG_ATOMIC_SLEEP=y,
-CONFIG_DEBUG_KMEMLEAK=y, CONFIG_NVME_FABRICS=y, CONFIG_NVME_TCP=y,
-CONFIG_NVME_TARGET_LOOP=y, CONFIG_CFG80211=y, CONFIG_IMA=y,
-CONFIG_IMA_WRITE_POLICY=y, panic_on_warn=1):
-  - Deterministic C reproducer (read /dev/nvme-fabrics + IMA FILE_CHECK
-    on sysfs/tracefs + NL80211_CMD_RELOAD_REGDB + netlink close +
-    /dev/nvme-fabrics failed TCP connect): 3/3 crashes before fix, 0/10
-    crashes after fix, and 3/3 crashes with fix reverted.
-  - /dev/nvme-fabrics functional & concurrency suite (pre-write token
-    listing, TCP connect failure cleanup, live nvme-loop connect +
-    post-write read + sequential/concurrent shared-fd duplicate write
-    returning -EINVAL, 4-thread read vs write publish stress, and
-    reverse-order IMA/nl80211/nvmf_dev_show lockdep check): 1/1 crash
-    before fix, 0/5 crashes (all subtests passing) after fix, plus 0/5
-    KCSAN data races on nvmf_* under CONFIG_KCSAN=y (kcsan.skip_watch=200).
-  - Unmodified syzbot C reproducer (200-fork /dev/nvme-fabrics exit race
-    with IMA FILE_CHECK + NL80211_CMD_RELOAD_REGDB): 0/3 crashes after
-    fix.
-  - W=1 builds of drivers/nvme/host/ on x86_64 debug (GCC), x86_64
-    allmodconfig CONFIG_NVME_FABRICS=m (GCC), x86_64 (Clang 18.1.3), and
-    arm64 cross-build (Clang 18.1.3), plus sparse (C=2) and
-    checkpatch.pl --strict: 0 new warnings, 0 sparse findings, 0
-    checkpatch warnings/checks.
+Tested on x86_64 (amdgpu, GNOME Wayland) with a UGREEN HDMI+VGA
+adapter: 1920x1080 on HDMI, 1366x768 on VGA, hot plug, system sleep and
+USB resets, on Linux 7.3.5. Unplug, unbind and module removal also ran
+under KASAN and lockdep against an emulated device. Each patch builds
+with W=1 on drm-misc-next; sparse and checkpatch --strict are clean.
 
-Not tested: physical NVMe-oF RDMA/FC fabric hardware, non-x86_64 runtime,
-Clang >= 23 CONFIG_WARN_CONTEXT_ANALYSIS (host has Clang 18.1.3),
-smatch/coccinelle (not installed on test host).
----
- drivers/nvme/host/fabrics.c | 17 +++++++++--------
- 1 file changed, 9 insertions(+), 8 deletions(-)
-
-diff --git a/drivers/nvme/host/fabrics.c b/drivers/nvme/host/fabrics.c
-index 5ed91557f070..4a59d8e34254 100644
---- a/drivers/nvme/host/fabrics.c
-+++ b/drivers/nvme/host/fabrics.c
-@@ -1423,7 +1423,8 @@ static ssize_t nvmf_dev_write(struct file *file, const char __user *ubuf,
- 		goto out_unlock;
- 	}
- 
--	seq_file->private = ctrl;
-+	/* Publish ctrl initialization before setting seq_file->private. */
-+	smp_store_release(&seq_file->private, ctrl);
- 
- out_unlock:
- 	mutex_unlock(&nvmf_dev_mutex);
-@@ -1455,18 +1456,18 @@ static int nvmf_dev_show(struct seq_file *seq_file, void *private)
- {
- 	struct nvme_ctrl *ctrl;
- 
--	mutex_lock(&nvmf_dev_mutex);
--	ctrl = seq_file->private;
-+	/*
-+	 * Pair with smp_store_release() in nvmf_dev_write().  Once published,
-+	 * ctrl stays valid until nvmf_dev_release() after all readers finish.
-+	 */
-+	ctrl = smp_load_acquire(&seq_file->private);
- 	if (!ctrl) {
- 		__nvmf_concat_opt_tokens(seq_file);
--		goto out_unlock;
-+		return 0;
- 	}
- 
- 	seq_printf(seq_file, "instance=%d,cntlid=%d\n",
--			ctrl->instance, ctrl->cntlid);
--
--out_unlock:
--	mutex_unlock(&nvmf_dev_mutex);
-+		   ctrl->instance, READ_ONCE(ctrl->cntlid));
- 	return 0;
- }
- 
+Tool use, as described in Documentation/process/generated-content.rst: I
+used an AI coding assistant (Claude Code with Anthropic Claude models)
+extensively while preparing this series, for porting, cleanup,
+debugging and drafting the commit messages and this letter. I reviewed
+the result and tested it on the hardware described above; the
+Signed-off-by lines are mine.
 
 ---
-base-commit: fe6ff8d5d675c01793b9f051d16055dd4aa75244
-change-id: 20261206-fix-krn-2026-0010-64f79c7d9f09
+Changes in v3:
+- A USB reset unbinds and binds the driver again, as for gud, udl and
+  gm12u320. .pre_reset and .post_reset used the suspend and resume
+  helpers, which expect userspace to be frozen: a running compositor
+  could race drm_mode_config_reset(), and an error in .post_reset left
+  the device without a driver.
+- The register helpers return their errors, and the probe, the chip
+  setup and resume check them; the mode set logs them.
+- Log a failed monitor status read before leaving the bridge guard, as
+  the I2C client goes with the USB device.
+- Send whole frames after a mode set that keeps the buffers but changes
+  the geometry, instead of replaying damage of the old one.
+- Report the monitor events that a status read during connector
+  detection took, and acknowledge the IT66121 for them.
+- Patch 2's commit message no longer says that the EDID is kept.
+
+These come from the Sashiko review of v2. v3 was tested again on the
+adapter, on Linux 7.3.5: VGA, HDMI, system sleep and USB resets.
+
+- Link to v2: https://patch.msgid.link/20261111-fl2000-upstream-v2-0-201f87708cb0@gmail.com
+
+Changes in v2:
+- Sent as a regular series: v1 was an RFC.
+- Everything from Thomas Zimmermann's review of v1: no cursor plane, no
+  vblank timer, no EDID cache, XRGB8888 and RGB565 only, mode_fixup, the
+  interrupt endpoint polled only once the device is registered.
+- Bind through interface 0 and claim the other two, with no component
+  framework; the DRM device hangs off the interface.
+- Fixes from the Sashiko review of v1 (IT66121 detection, mode limits,
+  damage per rectangle, unplug paths, and smaller ones).
+- Link to v1: https://patch.msgid.link/20261105-fl2000-upstream-v1-0-bb163ecb2309@gmail.com
+
+---
+Angel Gabriel Crispin Valdivia (4):
+      drm/fl2000: Add USB driver with register and I2C access
+      drm/fl2000: Add ITE IT66121 HDMI transmitter support
+      drm/fl2000: Add frame streaming
+      drm/fl2000: Add KMS display pipeline
+
+ MAINTAINERS                                  |   7 +
+ drivers/gpu/drm/Kconfig                      |   1 +
+ drivers/gpu/drm/Makefile                     |   1 +
+ drivers/gpu/drm/fl2000/Kconfig               |  19 +
+ drivers/gpu/drm/fl2000/Makefile              |  13 +
+ drivers/gpu/drm/fl2000/fl2000.h              | 159 +++++
+ drivers/gpu/drm/fl2000/fl2000_drm.c          | 940 +++++++++++++++++++++++++++
+ drivers/gpu/drm/fl2000/fl2000_drv.c          | 217 +++++++
+ drivers/gpu/drm/fl2000/fl2000_i2c.c          | 179 +++++
+ drivers/gpu/drm/fl2000/fl2000_interrupt.c    | 241 +++++++
+ drivers/gpu/drm/fl2000/fl2000_it66121.c      | 801 +++++++++++++++++++++++
+ drivers/gpu/drm/fl2000/fl2000_it66121.h      |  18 +
+ drivers/gpu/drm/fl2000/fl2000_it66121_regs.h | 284 ++++++++
+ drivers/gpu/drm/fl2000/fl2000_registers.c    | 334 ++++++++++
+ drivers/gpu/drm/fl2000/fl2000_registers.h    | 276 ++++++++
+ drivers/gpu/drm/fl2000/fl2000_streaming.c    | 814 +++++++++++++++++++++++
+ drivers/gpu/drm/fl2000/fl2000_vga.c          | 223 +++++++
+ 17 files changed, 4527 insertions(+)
+---
+base-commit: b5a1ab58fb6535064d79c26f3d53936e88769339
+change-id: 20261105-fl2000-upstream-3fc2e1f00d24
 
 Best regards,
--- 
-Mostafa Amin <mostafa.amin@windriver.com>
+--  
+Angel Gabriel Crispin Valdivia <angelcrispinvaldivia@gmail.com>
 
