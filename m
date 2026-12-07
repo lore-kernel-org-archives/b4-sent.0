@@ -1,79 +1,132 @@
-From: Bin Kong <0x200kb@gmail.com>
-Date: Mon, 07 Dec 2026 21:07:45 +0800
-Subject: [PATCH] clk: qcom: mmcc-msm8960: Fix vfe_src MD and NS register
- offsets
+From: Robert Ijtsma <robertijtsma@gmail.com>
+Subject: [PATCH v6 0/2] iio: light: add support for ams OSRAM TCS3430
+Date: Mon, 07 Dec 2026 14:18:07 +0100
+Message-Id: <20261207-iio-tcs3430-v6-0-85274d6e0baa@gmail.com>
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261207-lumia-01-mmcc-vfe-v1-1-ba3bb6118e03@gmail.com>
-X-B4-Tracking: v=1; b=H4sIAKCvFmsC/yXMQQ6CMBBG4auQWTtJ2wUiVzEuyvRHx1A0LRASw
- t2tsPwW722UkRSZ2mqjhEWzfsYCe6lIXn58gjUUkzOuts5ceZijejaWYxThpQc3AdbcAsSHhkr
- 3Teh1PZ73x+k8d2/I9B/Rvv8Al3vITnUAAAA=
-X-Change-ID: 20261207-lumia-01-mmcc-vfe-8de109decad8
-To: Jerome Brunet <jbrunet+clk@baylibre.com>, 
- Stephen Boyd <sboyd@kernel.org>, Brian Masney <bmasney+clk@redhat.com>, 
- Bjorn Andersson <andersson@kernel.org>
-Cc: linux-clk@vger.kernel.org, Abel Vesa <abelvesa@kernel.org>, 
- linux-arm-msm@vger.kernel.org, linux-kernel@vger.kernel.org
-X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1796648869; l=1779;
- i=0x200kb@gmail.com; s=lumia-b4; h=from:subject:message-id;
- bh=aI5GzLUzJz2gOWncUR9UpfzYFpJfiJPTuFlr1+Ol788=;
- b=doiEJm0tjHBRDftJ6SBoDGRr4tziyLMzWI1xs+zPaRx7Hc8SNhxcx0UYYmv3wHPBKSUpFYwxJ
- GfAkMjbppFpBLCgd5j3qqytdSJps+w9ql6p+8v0/eUMyHHkFetZAKCd
-X-Developer-Key: i=0x200kb@gmail.com; a=ed25519;
- pk=JxrXstI7t0Ch0PtgQy9T7B6frkqCxfLPD8H4RK9kxxU=
-X-Endpoint-Received: by B4 Relay for 0x200kb@gmail.com/lumia-b4 with auth_id=1779
+X-B4-Tracking: v=1; b=H4sIAAAAAAAC/23OQU7DMBAF0KtUXmPkmbGduCvuUbGYOpPWiDYoT
+ iNQlbvjlAVJYPml//7MXWXpk2S1391VL2PKqbuW4J92Kp75ehKdmpIVGvQAaHVKnR5iJktGY+u
+ oroLDShpVxEcvbfp8rB1ef3K+Hd8kDvPE3DinPHT91+PcCHPv/+URtNGmRaaaPdsIL6cLp/fn2
+ F3UvDzi0vq1xWJ9dIShQRMgbC0tbbW2VKxAALaGLcsfa5e2XltbLNjGkFiAtpatdb8WzeZnVyw
+ eKyaCOgDx0k7T9A0n4eZeqAEAAA==
+X-Change-ID: 20261124-iio-tcs3430-2f53879527ed
+To: Jonathan Cameron <jic23@kernel.org>, 
+ David Lechner <dlechner@baylibre.com>, 
+ =?utf-8?q?Nuno_S=C3=A1?= <nuno.sa@analog.com>, 
+ Andy Shevchenko <andy@kernel.org>, 
+ Andy Shevchenko <andriy.shevchenko@intel.com>, 
+ Rob Herring <robh@kernel.org>, Krzysztof Kozlowski <krzk+dt@kernel.org>, 
+ Conor Dooley <conor+dt@kernel.org>
+Cc: Matti Vaittinen <mazziesaccount@gmail.com>, linux-iio@vger.kernel.org, 
+ devicetree@vger.kernel.org, linux-kernel@vger.kernel.org, 
+ Robert Ijtsma <robertijtsma@gmail.com>, 
+ Krzysztof Kozlowski <krzysztof.kozlowski@oss.qualcomm.com>
+X-Mailer: b4 0.15.2
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1796649490; l=5021;
+ i=robertijtsma@gmail.com; s=20261122; h=from:subject:message-id;
+ bh=tSGDF28w9EvdelpTgDWP4ukw9znV0U4ij10NpVNguz8=;
+ b=piRT1QPMIdO6qN287YSJQbeHXqNAK0C0nXX4M3ZayKCIQztkyfic8zY5q6rLvvMGKVdl50Fxk
+ EvRbQwq9miHD8oXOE17AYxAWAYKa6KvlcCpYxaohPJ/ShOLTRBG3or0
+X-Developer-Key: i=robertijtsma@gmail.com; a=ed25519;
+ pk=qiDyKVqFicxFIR5sB5m+p9SWPKL2/+mMoiQnUx0C9P0=
+X-Endpoint-Received: by B4 Relay for robertijtsma@gmail.com/20261122 with auth_id=1604
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-vfe_src declares an M/N counter (.mn) but omits .md_reg and sets .ns_reg
-to 0x0108. On MSM8960 MMCC, VFE_MD is located at offset 0x0108 and VFE_NS
-at offset 0x010c, so rate updates overwrite VFE_MD with NS fields and
-leave VFE_NS unprogrammed.
+Add Devicetree binding documentation and an IIO driver for the ams OSRAM
+TCS3430 ambient light and CIE 1931 XYZ tristimulus color sensor.
 
-Set .ns_reg to 0x010c and .md_reg to 0x0108.
+Tested on Microsoft Surface Pro X SQ2 (SC8180X), where the sensor is
+connected on I2C at 0x39 and used for ambient light sensing.
 
-Tested on Nokia Lumia 1020 (MSM8960) while bringing up VFE33 camera
-capture; before this change vfe_src rate updates failed to program VFE_NS.
-
-Fixes: 6d00b56fe8c6 ("clk: qcom: Add support for MSM8960's multimedia clock controller (MMCC)")
-Cc: stable@vger.kernel.org
-Signed-off-by: Bin Kong <0x200kb@gmail.com>
+Signed-off-by: Robert Ijtsma <robertijtsma@gmail.com>
 ---
-Base: linux-next (next-20261204)
+Changes in v6:
+- Replace struct tcs3430_scale_spec with a direct 2D int array and
+  declare loop index 'i' locally in tcs3430_probe() (Andy Shevchenko).
+- Document and clarify the minimum-gain clamping fallback when
+  !gain_in_range in tcs3430_set_itime() (Andy Shevchenko).
+- Drop REGCACHE_MAPLE in favor of explicit rd_table/wr_table and
+  re-run tcs3430_init_hw() on resume so register cache cannot desync on
+  partial multi-write failures.
+- Set AGAIN = 64x before asserting HGAIN (and clear HGAIN before
+  lowering AGAIN) per datasheet CFG2 restrictions, with single-register
+  hardware rollback on second-write failure.
+- Link to v5: https://patch.msgid.link/20261206-iio-tcs3430-v5-0-2b7a3318913a@gmail.com
 
-Note on sibling check: audited all clk_rcg definitions with .mn in
-drivers/clk/qcom/mmcc-msm8960.c and drivers/clk/qcom/gcc-msm8960.c;
-vfe_src is the only entry missing .md_reg.
+Changes in v5:
+- Split per-channel IIO_CHAN_INFO_SCALE handling using per-channel
+  struct iio_gts instances (Matti Vaittinen) so in_illuminance_scale
+  reports lux/count while in_intensity_{x,y,z}_scale and
+  in_intensity_ir_scale report (nW/m^2)/count per
+  Documentation/ABI/testing/sysfs-bus-iio and datasheet Figure 8 (2700 K
+  warm-white and 730 nm far-red optical characteristics), including the
+  distinct X, Y, and Z filter sensitivities (Jonathan Cameron).
+- Switch illuminance max_scale to the bare-sensor datasheet Figure 8
+  value rather than board cover-glass attenuated CPL.
+- Drop Andy Shevchenko's Reviewed-by from patch 2/2 due to the
+  per-channel GTS changes.
+- Link to v4: https://patch.msgid.link/20261128-iio-tcs3430-v4-0-14d03e411f8e@gmail.com
 
-Tool disclosure: an AI coding assistant assisted with auditing the clock
-tables and drafting this patch; the fix was verified on real MSM8960
-hardware (Nokia Lumia 1020 RM-875) running Linux 6.12 and rebased onto
-linux-next (next-20261204).
+Changes in v4:
+- Expose IIO_CHAN_INFO_SCALE via info_mask_shared_by_all across both the
+  illuminance and intensity (X, Y, Z, IR1) channels since hardware gain
+  and integration time scale all channels together (Jonathan Cameron).
+- Replace <linux/device.h> with <linux/dev_printk.h> and
+  <linux/device/devres.h>, and add blank lines before final return
+  statements (Jonathan Cameron).
+- Move devm_regulator_get_enable(dev, "vdd") after devm_iio_device_alloc()
+  in tcs3430_probe() so hardware power is not touched on allocation failure
+  (Andy Shevchenko).
+- Pick up Andy Shevchenko's Reviewed-by on patch 2/2.
+- Link to v3: https://patch.msgid.link/20261127-iio-tcs3430-v3-0-e191a40a4ae9@gmail.com
+
+Changes in v3:
+- Import the IIO_GTS_HELPER module namespace via MODULE_IMPORT_NS("IIO_GTS_HELPER")
+  so modular builds (CONFIG_TCS3430=m) pass modpost.
+- Enable REGCACHE_MAPLE with a volatile register table (0x92..0x9b) and
+  regcache_cache_only()/regcache_mark_dirty()/regcache_sync() across
+  suspend/resume (Andy Shevchenko).
+- Align Kconfig tristate prompt, top driver comment, and MODULE_DESCRIPTION(),
+  and keep driver-separation rationale in the commit message rather than
+  Kconfig help (Andy Shevchenko).
+- Simplify tcs3430_set_scale() to drop the keep_time boolean, rename
+  in_range to gain_in_range in tcs3430_set_itime(), use local regmap
+  variables for readability, add blank lines after guard(mutex)(), and
+  keep dev_dbg()/DEFINE_SIMPLE_DEV_PM_OPS() on single lines (Andy Shevchenko).
+- Link to v2: https://lore.kernel.org/r/20261126-iio-tcs3430-v2-0-6c5329d20919@gmail.com
+
+Changes in v2:
+- Replace hardwaregain control with standard IIO _scale and configurable
+  integration time using the IIO GTS helper (Jonathan Cameron).
+- Hold data->lock across the entire IIO_CHAN_INFO_SCALE path in
+  tcs3430_read_raw() (Jonathan Cameron).
+- Convert register I/O to regmap_i2c (Joshua Crofts).
+- Wrap guard(mutex) declarations in tcs3430_read_raw() switch cases in
+  enclosing blocks to fix Clang -Wjump-misses-init / cleanup scoping
+  (kernel test robot, Joshua Crofts).
+- Use switch(mask) in tcs3430_read_avail() and tcs3430_write_raw(), and
+  drop unused linux/mod_devicetable.h include (Joshua Crofts).
+- Drop redundant L: mailing-list line from MAINTAINERS (Joshua Crofts).
+- Pick up Krzysztof Kozlowski's Reviewed-by on dt-bindings.
+- Link to v1: https://patch.msgid.link/20261124-iio-tcs3430-v1-0-0f2a38a6a4c1@gmail.com
+
 ---
- drivers/clk/qcom/mmcc-msm8960.c | 3 ++-
- 1 file changed, 2 insertions(+), 1 deletion(-)
+Robert Ijtsma (2):
+      dt-bindings: iio: light: add ams OSRAM TCS3430
+      iio: light: add ams OSRAM TCS3430 XYZ and ambient light sensor driver
 
-diff --git a/drivers/clk/qcom/mmcc-msm8960.c b/drivers/clk/qcom/mmcc-msm8960.c
-index a67df8335..33dedd291 100644
---- a/drivers/clk/qcom/mmcc-msm8960.c
-+++ b/drivers/clk/qcom/mmcc-msm8960.c
-@@ -1786,7 +1786,8 @@ static const struct freq_tbl clk_tbl_vfe[] = {
- };
- 
- static struct clk_rcg vfe_src = {
--	.ns_reg = 0x0108,
-+	.ns_reg = 0x010c,
-+	.md_reg = 0x0108,
- 	.mn = {
- 		.mnctr_en_bit = 5,
- 		.mnctr_reset_bit = 7,
-
+ .../devicetree/bindings/iio/light/ams,tcs3430.yaml |  52 ++
+ MAINTAINERS                                        |   6 +
+ drivers/iio/light/Kconfig                          |  12 +
+ drivers/iio/light/Makefile                         |   1 +
+ drivers/iio/light/tcs3430.c                        | 630 +++++++++++++++++++++
+ 5 files changed, 701 insertions(+)
 ---
-base-commit: 29beb21c21ada7207692b2d69fc58dcd15dab6e9
-change-id: 20261207-lumia-01-mmcc-vfe-8de109decad8
+base-commit: 4843f6873f7c4835e62f2c73ba0fd538e57a2f22
+change-id: 20261124-iio-tcs3430-2f53879527ed
 
 Best regards,
 --  
-Bin Kong <0x200kb@gmail.com>
+Robert Ijtsma <robertijtsma@gmail.com>
 
