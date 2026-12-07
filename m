@@ -1,72 +1,79 @@
-From: =?utf-8?q?Moln=C3=A1r_M=C3=A1t=C3=A9?= <r4nd3l8888@gmail.com>
-Date: Mon, 07 Dec 2026 13:39:30 +0100
-Subject: [PATCH v8 10/10] mfd: axp20x: Add the AXP192 power key cell
+From: Bin Kong <0x200kb@gmail.com>
+Date: Mon, 07 Dec 2026 21:07:45 +0800
+Subject: [PATCH] clk: qcom: mmcc-msm8960: Fix vfe_src MD and NS register
+ offsets
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
-Content-Transfer-Encoding: 8bit
-Message-Id: <20261207-axp192-v8-10-26fc6a4890b4@gmail.com>
-References: <20261207-axp192-v8-0-26fc6a4890b4@gmail.com>
-In-Reply-To: <20261207-axp192-v8-0-26fc6a4890b4@gmail.com>
-To: Jonathan Cameron <jic23@kernel.org>, Andy Shevchenko <andy@kernel.org>, 
- Rob Herring <robh@kernel.org>, Krzysztof Kozlowski <krzk+dt@kernel.org>, 
- Conor Dooley <conor+dt@kernel.org>, Chen-Yu Tsai <wens@kernel.org>, 
- Sebastian Reichel <sre@kernel.org>, Liam Girdwood <lgirdwood@gmail.com>, 
- Mark Brown <broonie@kernel.org>, 
- Dmitry Torokhov <dmitry.torokhov@gmail.com>, Lee Jones <lee@kernel.org>
-Cc: devicetree@vger.kernel.org, linux-kernel@vger.kernel.org, 
- linux-pm@vger.kernel.org, linux-input@vger.kernel.org, mfd@lists.linux.dev, 
- Aidan MacDonald <aidanmacdonald.0x0@gmail.com>, 
- Alex Bee <knaerzche@gmail.com>, 
- =?utf-8?q?Moln=C3=A1r_M=C3=A1t=C3=A9?= <r4nd3l8888@gmail.com>
+Content-Transfer-Encoding: 7bit
+Message-Id: <20261207-lumia-01-mmcc-vfe-v1-1-ba3bb6118e03@gmail.com>
+X-B4-Tracking: v=1; b=H4sIAKCvFmsC/yXMQQ6CMBBG4auQWTtJ2wUiVzEuyvRHx1A0LRASw
+ t2tsPwW722UkRSZ2mqjhEWzfsYCe6lIXn58gjUUkzOuts5ceZijejaWYxThpQc3AdbcAsSHhkr
+ 3Teh1PZ73x+k8d2/I9B/Rvv8Al3vITnUAAAA=
+X-Change-ID: 20261207-lumia-01-mmcc-vfe-8de109decad8
+To: Jerome Brunet <jbrunet+clk@baylibre.com>, 
+ Stephen Boyd <sboyd@kernel.org>, Brian Masney <bmasney+clk@redhat.com>, 
+ Bjorn Andersson <andersson@kernel.org>
+Cc: linux-clk@vger.kernel.org, Abel Vesa <abelvesa@kernel.org>, 
+ linux-arm-msm@vger.kernel.org, linux-kernel@vger.kernel.org
 X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1796647162; l=1490;
- i=r4nd3l8888@gmail.com; s=20261206; h=from:subject:message-id;
- bh=NZefMWe4d2AUW9bBG0f5XrUcyOJeMcgTQF/liKfZ/TA=;
- b=3/LUi6XmdSfT/nqocHZptOXm/XRQUSias6Dte96qvNnXA1kzJUFuxRmI/ImYoeOfqOOE9UaOV
- qsk2dX8NJk8DZ8bkwTJ9S1gL6KNoIfygUXAIUfyMhOp/5eDvT9ApmD9
-X-Developer-Key: i=r4nd3l8888@gmail.com; a=ed25519;
- pk=o0eaP3d+Tu4uOuWOIB+3z9PU2PVp44IJx39jgd4q4F4=
-X-Endpoint-Received: by B4 Relay for r4nd3l8888@gmail.com/20261206 with auth_id=1775
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1796648869; l=1779;
+ i=0x200kb@gmail.com; s=lumia-b4; h=from:subject:message-id;
+ bh=aI5GzLUzJz2gOWncUR9UpfzYFpJfiJPTuFlr1+Ol788=;
+ b=doiEJm0tjHBRDftJ6SBoDGRr4tziyLMzWI1xs+zPaRx7Hc8SNhxcx0UYYmv3wHPBKSUpFYwxJ
+ GfAkMjbppFpBLCgd5j3qqytdSJps+w9ql6p+8v0/eUMyHHkFetZAKCd
+X-Developer-Key: i=0x200kb@gmail.com; a=ed25519;
+ pk=JxrXstI7t0Ch0PtgQy9T7B6frkqCxfLPD8H4RK9kxxU=
+X-Endpoint-Received: by B4 Relay for 0x200kb@gmail.com/lumia-b4 with auth_id=1779
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-Register the power key for the AXP192. It only has short and long press
-interrupts, which are passed to the axp192-pek variant of the
-axp20x-pek driver under the usual PEK_DBF/PEK_DBR names.
+vfe_src declares an M/N counter (.mn) but omits .md_reg and sets .ns_reg
+to 0x0108. On MSM8960 MMCC, VFE_MD is located at offset 0x0108 and VFE_NS
+at offset 0x010c, so rate updates overwrite VFE_MD with NS fields and
+leave VFE_NS unprogrammed.
 
-Signed-off-by: Molnár Máté <r4nd3l8888@gmail.com>
+Set .ns_reg to 0x010c and .md_reg to 0x0108.
+
+Tested on Nokia Lumia 1020 (MSM8960) while bringing up VFE33 camera
+capture; before this change vfe_src rate updates failed to program VFE_NS.
+
+Fixes: 6d00b56fe8c6 ("clk: qcom: Add support for MSM8960's multimedia clock controller (MMCC)")
+Cc: stable@vger.kernel.org
+Signed-off-by: Bin Kong <0x200kb@gmail.com>
 ---
- drivers/mfd/axp20x.c | 10 ++++++++++
- 1 file changed, 10 insertions(+)
+Base: linux-next (next-20261204)
 
-diff --git a/drivers/mfd/axp20x.c b/drivers/mfd/axp20x.c
-index 4d770e718..f9bf06ddb 100644
---- a/drivers/mfd/axp20x.c
-+++ b/drivers/mfd/axp20x.c
-@@ -363,6 +363,12 @@ static const struct resource axp288_fuel_gauge_resources[] = {
- 	DEFINE_RES_IRQ(AXP288_IRQ_WL1),
+Note on sibling check: audited all clk_rcg definitions with .mn in
+drivers/clk/qcom/mmcc-msm8960.c and drivers/clk/qcom/gcc-msm8960.c;
+vfe_src is the only entry missing .md_reg.
+
+Tool disclosure: an AI coding assistant assisted with auditing the clock
+tables and drafting this patch; the fix was verified on real MSM8960
+hardware (Nokia Lumia 1020 RM-875) running Linux 6.12 and rebased onto
+linux-next (next-20261204).
+---
+ drivers/clk/qcom/mmcc-msm8960.c | 3 ++-
+ 1 file changed, 2 insertions(+), 1 deletion(-)
+
+diff --git a/drivers/clk/qcom/mmcc-msm8960.c b/drivers/clk/qcom/mmcc-msm8960.c
+index a67df8335..33dedd291 100644
+--- a/drivers/clk/qcom/mmcc-msm8960.c
++++ b/drivers/clk/qcom/mmcc-msm8960.c
+@@ -1786,7 +1786,8 @@ static const struct freq_tbl clk_tbl_vfe[] = {
  };
  
-+/* The AXP192 has no PEK edge interrupts, only short and long press events */
-+static const struct resource axp192_pek_resources[] = {
-+	DEFINE_RES_IRQ_NAMED(AXP192_IRQ_PEK_LONG, "PEK_DBR"),
-+	DEFINE_RES_IRQ_NAMED(AXP192_IRQ_PEK_SHORT, "PEK_DBF"),
-+};
-+
- static const struct resource axp313a_pek_resources[] = {
- 	DEFINE_RES_IRQ_NAMED(AXP313A_IRQ_PEK_RIS_EDGE, "PEK_DBR"),
- 	DEFINE_RES_IRQ_NAMED(AXP313A_IRQ_PEK_FAL_EDGE, "PEK_DBF"),
-@@ -956,6 +962,10 @@ static const struct mfd_cell axp192_cells[] = {
- 		.of_compatible	= "x-powers,axp192-usb-power-supply",
- 		.num_resources	= ARRAY_SIZE(axp192_usb_power_supply_resources),
- 		.resources	= axp192_usb_power_supply_resources,
-+	}, {
-+		.name		= "axp192-pek",
-+		.num_resources	= ARRAY_SIZE(axp192_pek_resources),
-+		.resources	= axp192_pek_resources,
- 	},
- 	{	.name		= "axp20x-regulator" },
- };
+ static struct clk_rcg vfe_src = {
+-	.ns_reg = 0x0108,
++	.ns_reg = 0x010c,
++	.md_reg = 0x0108,
+ 	.mn = {
+ 		.mnctr_en_bit = 5,
+ 		.mnctr_reset_bit = 7,
 
--- 
-2.43.0
+---
+base-commit: 29beb21c21ada7207692b2d69fc58dcd15dab6e9
+change-id: 20261207-lumia-01-mmcc-vfe-8de109decad8
+
+Best regards,
+--  
+Bin Kong <0x200kb@gmail.com>
 
