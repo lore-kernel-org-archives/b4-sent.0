@@ -1,112 +1,93 @@
 From: Malcolm Macdonald <malcmacd@gmail.com>
-Date: Tue, 08 Dec 2026 08:09:45 +1100
-Subject: [PATCH 1/2] usb: dwc2: gadget: NAK OUT endpoints that have no
- request queued
+Date: Tue, 08 Dec 2026 08:09:46 +1100
+Subject: [PATCH 2/2] usb: dwc2: gadget: return to L0 on resume when no
+ low-power state was entered
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261208-dwc2-gadget-fixes-v1-1-1568b806b095@gmail.com>
+Message-Id: <20261208-dwc2-gadget-fixes-v1-2-1568b806b095@gmail.com>
 References: <20261208-dwc2-gadget-fixes-v1-0-1568b806b095@gmail.com>
 In-Reply-To: <20261208-dwc2-gadget-fixes-v1-0-1568b806b095@gmail.com>
 To: Thinh Nguyen <Thinh.Nguyen@synopsys.com>, 
  Greg Kroah-Hartman <gregkh@linuxfoundation.org>
 Cc: linux-usb@vger.kernel.org, Marek Szyprowski <m.szyprowski@samsung.com>, 
- Malcolm Macdonald <malcmacd@gmail.com>
+ stable@vger.kernel.org, Malcolm Macdonald <malcmacd@gmail.com>
 X-Mailer: b4 0.15.2
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1796677788; l=3784;
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1796677788; l=3012;
  i=malcmacd@gmail.com; s=b4-relay; h=from:subject:message-id;
- bh=O+kWk710M2XrGf+10DAHyX3/20owJ9DA6JKVSr8N/KU=;
- b=ezm1ZWRnM6Jfl0uzxDJ06WK2LiCJZ8ImhUB0uH/4Po8vTAxYJY8PPP9E4uKLvh8YiCaeScH07
- wn7eOWdUI8gBclmnhMMyZTv53pOeBL+PZJ38sa2q1aF05mBrsZit6kx
+ bh=3MWdi8EP8qJAuhUv7aPoVdKPkvykgVkiGRcg+g2Hj+8=;
+ b=TUvTdbBtPEmMHt+k6Yjci8mCQMvEWEIswAfAlE5syg0pPhy7BWUiAdjLIcH8pEyyzeZXP1u3y
+ rr0glSm+uBWAsmpltD87JdX6IvnXXeGjvKJjsILCOsTSJdH6eAJ+O/X
 X-Developer-Key: i=malcmacd@gmail.com; a=ed25519;
  pk=lNfzs8hyfkJEtisQEVZrLloLvayK2UW73syodewlHPE=
 X-Endpoint-Received: by B4 Relay for malcmacd@gmail.com/b4-relay with auth_id=1785
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-dwc2_hsotg_ep_enable() sets SNAK only for isochronous OUT endpoints,
-and in descriptor DMA mode nothing sets it again when the last queued
-request of an OUT endpoint completes. Such an endpoint accepts the
-host's next packet although no buffer is programmed for it. The packet
-stays in the RxFIFO that all OUT endpoints share, and in DMA mode
-nothing pops it: RXFLVL stays set and every OUT endpoint, EP0 included,
-stops until the core is reset. A USB reset from the host does not
-clear it.
+Since commit c4a0f7a6ab54 ("usb: dwc2: Skip clock gating on Samsung
+SoCs"), a core with power_down = DWC2_POWER_DOWN_PARAM_NONE and
+no_clock_gating set (the s3c6400, rk and socfpga-agilex params) enters
+no low-power state on USB suspend: dwc2_handle_usb_suspend_intr() sets
+lx_state to DWC2_L2 and calls the gadget's suspend, nothing more. But
+the wakeup handler leaves L2 only by exiting partial power down or clock
+gating, so on these cores lx_state stays DWC2_L2 after the host resumes
+the bus, and the gadget's resume is never called.
 
-This happens whenever a function enables an OUT endpoint and queues
-nothing for a while. u_serial queues no OUT request until its tty is
-opened, and when the tty is closed it leaves the requests it had queued
-and queues no more. With the gadget's tty closed, one byte written to
-the host's ttyACM stopped the network of an ECM+ACM gadget (g_cdc), and
-so did the 17th packet after the tty had been opened and closed once.
-ModemManager writes such bytes by itself, as the port declares AT
-commands.
+In L2, dwc2_hsotg_ep_queue() refuses every request with -EAGAIN. The
+reply to the GET_STATUS the host sends after the resume fails:
 
-Set SNAK on every OUT endpoint when it is enabled, and again when its
-queue runs empty. dwc2_hsotg_start_req() already clears NAK when it
-starts a request.
+  dwc2_hsotg_send_reply: cannot queue req
+  dwc2_hsotg_process_req_status: failed to send reply
+  dwc2_hsotg_enqueue_setup: failed queue (-11)
 
-On a core without DCFG.EnDevOutNak (before 2.93a) in descriptor DMA
-mode this still leaves a window: a packet that follows the last request
-back to back can arrive before the driver's NAK. Buffer DMA sets NAK in
-hardware after each OUT transfer.
+and u_ether keeps its tx queue stopped: gether_suspend() set
+is_suspend, which only gether_resume() clears. A Linux host recovers by
+resetting the device after the failed GET_STATUS; a host that does not
+reset is left with a gadget that does not work until it is reconnected.
 
-Tested on an Apple A5 (iPad mini, DWC2 2.72a, out of tree) with g_cdc,
-in buffer and descriptor DMA mode: one byte into the never-opened port
-and 30 AT commands into a port opened and closed once are refused and
-the link stays up (both stopped it before); refused bytes arrive once
-the gadget opens the tty; ModemManager's probe, 200 MB of TCP each way
-and repeated reconnects pass.
+When neither exit path ran, set lx_state to DWC2_L0 and call the
+gadget's resume, in that order, so that the resume callback can queue
+requests.
 
-Also tested on a Raspberry Pi Zero 2 W (bcm2835 params, buffer DMA)
-with the Raspberry Pi OS 6.18.60 kernel and an ECM+ACM configfs gadget:
-one byte into the never-opened port stopped all host-to-device traffic
-7 out of 7 times without this patch (built-in driver and a rebuild of
-the same source) and 0 out of 5 times with it. ModemManager's probe
-alone stopped it once on the built-in driver.
+Reproduced on an Apple A5 (iPad mini, DWC2 2.72a, out of tree, with the
+same params) by runtime-suspending its USB device from a Linux host.
+Also reproduced on a Raspberry Pi Zero 2 W (bcm2835 params,
+power_down NONE) with no_clock_gating forced on, Raspberry Pi OS 6.18.60
+kernel: the errors above and a host reset after 3 out of 3 resumes
+without this patch, none in 3 with it. With the board's own params,
+which use clock gating, both pass.
 
 This change was developed with an AI coding assistant (Anthropic's
 Claude, run through Hermes Agent): it traced the bug, wrote the fix and
 this changelog, and ran the tests described above on the hardware.
 
+Fixes: c4a0f7a6ab54 ("usb: dwc2: Skip clock gating on Samsung SoCs")
+Cc: stable@vger.kernel.org
 Signed-off-by: Malcolm Macdonald <malcmacd@gmail.com>
 ---
- drivers/usb/dwc2/gadget.c | 15 ++++++++++++++-
- 1 file changed, 14 insertions(+), 1 deletion(-)
+ drivers/usb/dwc2/core_intr.c | 10 ++++++++++
+ 1 file changed, 10 insertions(+)
 
-diff --git a/drivers/usb/dwc2/gadget.c b/drivers/usb/dwc2/gadget.c
-index 7ef704568..0744dcf33 100644
---- a/drivers/usb/dwc2/gadget.c
-+++ b/drivers/usb/dwc2/gadget.c
-@@ -1754,8 +1754,12 @@ static void dwc2_gadget_start_next_request(struct dwc2_hsotg_ep *hs_ep)
- 		dwc2_hsotg_start_req(hsotg, hs_ep, hs_req, false);
- 		return;
- 	}
--	if (!hs_ep->isochronous)
-+	if (!hs_ep->isochronous) {
-+		/* Nothing queued: NAK until something is, see dwc2_hsotg_ep_enable() */
-+		if (!dir_in && hs_ep->index)
-+			dwc2_set_bit(hsotg, DOEPCTL(hs_ep->index), DXEPCTL_SNAK);
- 		return;
-+	}
- 
- 	if (dir_in) {
- 		dev_dbg(hsotg->dev, "%s: No more ISOC-IN requests\n",
-@@ -4295,6 +4299,15 @@ static int dwc2_hsotg_ep_enable(struct usb_ep *ep,
- 			epctrl |= DXEPCTL_CNAK;
- 	}
- 
-+	/*
-+	 * An OUT endpoint must NAK while it has no request, or the core takes
-+	 * the host's packet into the shared RxFIFO with nowhere to put it, and
-+	 * in DMA mode that stops every OUT endpoint. dwc2_hsotg_start_req()
-+	 * clears the NAK when it starts a request.
-+	 */
-+	if (!dir_in)
-+		epctrl |= DXEPCTL_SNAK;
+diff --git a/drivers/usb/dwc2/core_intr.c b/drivers/usb/dwc2/core_intr.c
+index e7bb9709c..6af790acc 100644
+--- a/drivers/usb/dwc2/core_intr.c
++++ b/drivers/usb/dwc2/core_intr.c
+@@ -447,6 +447,16 @@ static void dwc2_handle_wakeup_detected_intr(struct dwc2_hsotg *hsotg)
+ 			    DWC2_POWER_DOWN_PARAM_NONE && hsotg->bus_suspended &&
+ 			    !hsotg->params.no_clock_gating)
+ 				dwc2_gadget_exit_clock_gating(hsotg, 0);
 +
- 	dev_dbg(hsotg->dev, "%s: write DxEPCTL=0x%08x\n",
- 		__func__, epctrl);
- 
++			/*
++			 * No low-power state was entered on suspend (power_down
++			 * NONE with no_clock_gating): leave L2 here, before the
++			 * gadget's resume, which may queue requests.
++			 */
++			if (hsotg->lx_state == DWC2_L2 && !hsotg->in_ppd) {
++				hsotg->lx_state = DWC2_L0;
++				call_gadget(hsotg, resume);
++			}
+ 		} else {
+ 			/* Change to L0 state */
+ 			hsotg->lx_state = DWC2_L0;
 
 -- 
 2.56.1
