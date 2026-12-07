@@ -1,206 +1,85 @@
-From: Robert Ijtsma <robertijtsma@gmail.com>
-Date: Mon, 07 Dec 2026 08:50:38 +0100
-Subject: [PATCH 2/2] arm64: dts: qcom: sc8180x: add CCI nodes
+From: Cryolitia PukNgae <cryolitia.pukngae@linux.dev>
+Date: Mon, 07 Dec 2026 15:50:56 +0800
+Subject: [PATCH v2] Input: atkbd - skip deactivate for HONOR XWC-P's
+ internal keyboard
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
-Content-Transfer-Encoding: 7bit
-Message-Id: <20261207-sc8180x-cci-v1-2-ecab520a9597@gmail.com>
-References: <20261207-sc8180x-cci-v1-0-ecab520a9597@gmail.com>
-In-Reply-To: <20261207-sc8180x-cci-v1-0-ecab520a9597@gmail.com>
-To: Loic Poulain <loic.poulain@oss.qualcomm.com>, 
- Robert Foss <rfoss@kernel.org>, Andi Shyti <andi.shyti@kernel.org>, 
- Rob Herring <robh@kernel.org>, Krzysztof Kozlowski <krzk+dt@kernel.org>, 
- Conor Dooley <conor+dt@kernel.org>, Bjorn Andersson <andersson@kernel.org>, 
- Konrad Dybcio <konradybcio@kernel.org>
-Cc: Abel Vesa <abelvesa@kernel.org>, 
- Wolfram Sang <wsa+renesas@sang-engineering.com>, 
- Vladimir Zapolskiy <vladimir.zapolskiy@linaro.org>, 
- linux-i2c@vger.kernel.org, linux-arm-msm@vger.kernel.org, 
- devicetree@vger.kernel.org, linux-kernel@vger.kernel.org, 
- Robert Ijtsma <robertijtsma@gmail.com>
+Content-Transfer-Encoding: 8bit
+Message-Id: <20261207-honor-v2-1-cfb8cc88b8ea@linux.dev>
+X-B4-Tracking: v=1; b=H4sIAAAAAAAC/12NwQ7CIBAFf6XZs5gCAY0n/6PpwcIqawwYaElNw
+ 78L9eZxknnzNkgYCRNcug0iZkoUfAVx6MC4m38gI1sZRC80F/2JueBDZHi2XErNe60kVPcd8U7
+ r3hnGH6dleqKZ27gZjtIc4mc/yrx5/83MGWcTGqWkRIvKXl/kl/VoMcNYSvkC8oMDtawAAAA=
+X-Change-ID: 20261207-honor-e8d133610653
+To: Dmitry Torokhov <dmitry.torokhov@gmail.com>, 
+ Hans de Goede <hansg@kernel.org>
+Cc: linux-input@vger.kernel.org, Rey Sky <2649730335git@gmail.com>, 
+ stable@kernel.org, Cryolitia PukNgae <cryolitia.pukngae@linux.dev>, 
+ zhanjun@uniontech.com, Mingcong Bai <jeffbai@aosc.io>, 
+ Kexy Biscuit <kexybiscuit@aosc.io>, kernel@uniontech.com, 
+ Donglin Lyu <donglin_lyu@outlook.com>
 X-Mailer: b4 0.15.2
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1796629838; l=4513;
- i=robertijtsma@gmail.com; s=20261122; h=from:subject:message-id;
- bh=9dzv6Z0unPZiHFYCFXuUrfcYK0yZ4bkG/2hrpbZ8PTY=;
- b=5eEfVnQKHEu5yff06GlTeoDsbc5Pf+AgSkAR/OZ2+/4HK9jhb38Fac8SAdSo2FDaypUfLGGtu
- FRh7a7eCjchC9oDJRzMfFwv9pNFAr8hzQQLLtSB08yymXweq2VJnt7d
-X-Developer-Key: i=robertijtsma@gmail.com; a=ed25519;
- pk=qiDyKVqFicxFIR5sB5m+p9SWPKL2/+mMoiQnUx0C9P0=
-X-Endpoint-Received: by B4 Relay for robertijtsma@gmail.com/20261122 with auth_id=1604
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1796629861; l=2194;
+ i=cryolitia.pukngae@linux.dev; s=20260401; h=from:subject:message-id;
+ bh=135yBaRevJAGpPc8KRgGoBlUTm+q6CalKNFvLZox9pU=;
+ b=G+ljGeOw8mcQc4JwaE3pscMaw5IEmAWG7wRcS367Qxdf0edaHFM0LqO+KgJoVVVQ7ZY6efkz4
+ yU5dUfWpVciAu5lOiNq+4OzrXUuzP5WhE3j/Nwd33dq4w/kCMb0HhwY
+X-Developer-Key: i=cryolitia.pukngae@linux.dev; a=ed25519;
+ pk=kF6wBkp7j9167keuk8Q9RvPgMRPuHlJztbLy0vbJ3K0=
+X-Endpoint-Received: by B4 Relay for cryolitia.pukngae@linux.dev/20260401 with auth_id=712
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-Add the two Camera Control Interface (CCI0 and CCI1) I2C controllers and
-their TLMM pin states to sc8180x.dtsi, left disabled by default for
-boards to enable.
+After commit 9cf6e24c9fbf17e52de9fff07f12be7565ea6d61 ("Input: atkbd -
+do not skip atkbd_deactivate() when skipping ATKBD_CMD_GETID"), HONOR
+XWC-P, aka HONOR MagicBook Pro 16 2026's internal keyboard stops
+working. Adding the atkbd_deactivate_fixup quirk fixes it.
 
-Verified on a Microsoft Surface Pro X SQ2 (SC8180X), where CCI0 bus 0
-and bus 1 connect the rear OV13858, front IR OV7251, and front RGB
-OV5693 camera sensors.
+DMI: HONOR XWC-P/XWC-P-PCB, BIOS 1.09 03/19/2026
 
-Signed-off-by: Robert Ijtsma <robertijtsma@gmail.com>
+Fixes: 9cf6e24c9fbf17e52de9fff07f12be7565ea6d61 ("Input: atkbd - do not skip atkbd_deactivate() when skipping ATKBD_CMD_GETID")
+Tested-by: Rey Sky <2649730335git@gmail.com>
+Cc: stable@kernel.org
+Signed-off-by: Cryolitia PukNgae <cryolitia.pukngae@linux.dev>
 ---
- arch/arm64/boot/dts/qcom/sc8180x.dtsi | 140 ++++++++++++++++++++++++++++++++++
- 1 file changed, 140 insertions(+)
+We have encountered the same issue across a vast number of HONOR-manufactured laptops—in fact, it appears to affect their entire product lineup (we have yet to find a single model that does not require this quirk). As it stands, the keyboards on these devices do not work out-of-the-box with the kernel. Should we consider applying this quirk to the entire HONOR brand, rather than waiting for individual user reports and adding them one by one?
 
-diff --git a/arch/arm64/boot/dts/qcom/sc8180x.dtsi b/arch/arm64/boot/dts/qcom/sc8180x.dtsi
-index a85e3211958d..401b4db6a4d5 100644
---- a/arch/arm64/boot/dts/qcom/sc8180x.dtsi
-+++ b/arch/arm64/boot/dts/qcom/sc8180x.dtsi
-@@ -2417,6 +2417,70 @@ tlmm: pinctrl@3100000 {
- 			#interrupt-cells = <2>;
- 			gpio-ranges = <&tlmm 0 0 191>;
- 			wakeup-parent = <&pdc>;
-+
-+			cci0_0_default: cci0-0-default-state {
-+				/* SDA, SCL */
-+				pins = "gpio17", "gpio18";
-+				function = "cci_i2c";
-+				drive-strength = <2>;
-+				bias-pull-up;
-+			};
-+
-+			cci0_0_sleep: cci0-0-sleep-state {
-+				/* SDA, SCL */
-+				pins = "gpio17", "gpio18";
-+				function = "cci_i2c";
-+				drive-strength = <2>;
-+				bias-pull-down;
-+			};
-+
-+			cci0_1_default: cci0-1-default-state {
-+				/* SDA, SCL */
-+				pins = "gpio19", "gpio20";
-+				function = "cci_i2c";
-+				drive-strength = <2>;
-+				bias-pull-up;
-+			};
-+
-+			cci0_1_sleep: cci0-1-sleep-state {
-+				/* SDA, SCL */
-+				pins = "gpio19", "gpio20";
-+				function = "cci_i2c";
-+				drive-strength = <2>;
-+				bias-pull-down;
-+			};
-+
-+			cci1_0_default: cci1-0-default-state {
-+				/* SDA, SCL */
-+				pins = "gpio31", "gpio32";
-+				function = "cci_i2c";
-+				drive-strength = <2>;
-+				bias-pull-up;
-+			};
-+
-+			cci1_0_sleep: cci1-0-sleep-state {
-+				/* SDA, SCL */
-+				pins = "gpio31", "gpio32";
-+				function = "cci_i2c";
-+				drive-strength = <2>;
-+				bias-pull-down;
-+			};
-+
-+			cci1_1_default: cci1-1-default-state {
-+				/* SDA, SCL */
-+				pins = "gpio33", "gpio34";
-+				function = "cci_i2c";
-+				drive-strength = <2>;
-+				bias-pull-up;
-+			};
-+
-+			cci1_1_sleep: cci1-1-sleep-state {
-+				/* SDA, SCL */
-+				pins = "gpio33", "gpio34";
-+				function = "cci_i2c";
-+				drive-strength = <2>;
-+				bias-pull-down;
-+			};
- 		};
- 
- 		remoteproc_mpss: remoteproc@4080000 {
-@@ -2957,6 +3021,82 @@ videocc: clock-controller@ab00000 {
- 			#power-domain-cells = <1>;
- 		};
- 
-+		cci0: cci@ac4a000 {
-+			compatible = "qcom,sc8180x-cci", "qcom,msm8996-cci";
-+			reg = <0 0x0ac4a000 0 0x1000>;
-+
-+			interrupts = <GIC_SPI 460 IRQ_TYPE_EDGE_RISING>;
-+			power-domains = <&camcc TITAN_TOP_GDSC>;
-+
-+			clocks = <&camcc CAM_CC_CAMNOC_AXI_CLK>,
-+				 <&camcc CAM_CC_CPAS_AHB_CLK>,
-+				 <&camcc CAM_CC_CCI_0_CLK>;
-+			clock-names = "camnoc_axi",
-+				      "cpas_ahb",
-+				      "cci";
-+
-+			pinctrl-0 = <&cci0_0_default &cci0_1_default>;
-+			pinctrl-1 = <&cci0_0_sleep &cci0_1_sleep>;
-+			pinctrl-names = "default", "sleep";
-+
-+			#address-cells = <1>;
-+			#size-cells = <0>;
-+
-+			status = "disabled";
-+
-+			cci0_i2c0: i2c-bus@0 {
-+				reg = <0>;
-+				clock-frequency = <1000000>;
-+				#address-cells = <1>;
-+				#size-cells = <0>;
-+			};
-+
-+			cci0_i2c1: i2c-bus@1 {
-+				reg = <1>;
-+				clock-frequency = <1000000>;
-+				#address-cells = <1>;
-+				#size-cells = <0>;
-+			};
-+		};
-+
-+		cci1: cci@ac4b000 {
-+			compatible = "qcom,sc8180x-cci", "qcom,msm8996-cci";
-+			reg = <0 0x0ac4b000 0 0x1000>;
-+
-+			interrupts = <GIC_SPI 271 IRQ_TYPE_EDGE_RISING>;
-+			power-domains = <&camcc TITAN_TOP_GDSC>;
-+
-+			clocks = <&camcc CAM_CC_CAMNOC_AXI_CLK>,
-+				 <&camcc CAM_CC_CPAS_AHB_CLK>,
-+				 <&camcc CAM_CC_CCI_1_CLK>;
-+			clock-names = "camnoc_axi",
-+				      "cpas_ahb",
-+				      "cci";
-+
-+			pinctrl-0 = <&cci1_0_default &cci1_1_default>;
-+			pinctrl-1 = <&cci1_0_sleep &cci1_1_sleep>;
-+			pinctrl-names = "default", "sleep";
-+
-+			#address-cells = <1>;
-+			#size-cells = <0>;
-+
-+			status = "disabled";
-+
-+			cci1_i2c0: i2c-bus@0 {
-+				reg = <0>;
-+				clock-frequency = <1000000>;
-+				#address-cells = <1>;
-+				#size-cells = <0>;
-+			};
-+
-+			cci1_i2c1: i2c-bus@1 {
-+				reg = <1>;
-+				clock-frequency = <1000000>;
-+				#address-cells = <1>;
-+				#size-cells = <0>;
-+			};
-+		};
-+
- 		camcc: clock-controller@ad00000 {
- 			compatible = "qcom,sc8180x-camcc";
- 			reg = <0 0x0ad00000 0 0x20000>;
+Cc: zhanjun@uniontech.com
+Cc: Mingcong Bai <jeffbai@aosc.io>
+Cc: Kexy Biscuit <kexybiscuit@aosc.io>
+Cc: kernel@uniontech.com
+Cc: Donglin Lyu <donglin_lyu@outlook.com>
+---
+Changes in v2:
+- oversight
+- Link to v1: https://patch.msgid.link/20261207-honor-v1-1-bec5533ede5d@linux.dev
+---
+ drivers/input/keyboard/atkbd.c | 8 ++++++++
+ 1 file changed, 8 insertions(+)
 
--- 
-2.56.1
+diff --git a/drivers/input/keyboard/atkbd.c b/drivers/input/keyboard/atkbd.c
+index 019cfa8553f9..9e77abcf6031 100644
+--- a/drivers/input/keyboard/atkbd.c
++++ b/drivers/input/keyboard/atkbd.c
+@@ -1919,6 +1919,14 @@ static const struct dmi_system_id atkbd_dmi_quirk_table[] __initconst = {
+ 		},
+ 		.callback = atkbd_deactivate_fixup,
+ 	},
++	{
++		/* HONOR MagicBook Pro 16 2026 */
++		.matches = {
++			DMI_MATCH(DMI_SYS_VENDOR, "HONOR"),
++			DMI_MATCH(DMI_PRODUCT_NAME, "XWC-P"),
++		},
++		.callback = atkbd_deactivate_fixup,
++	},
+ 	{
+ 		/* HONOR MagicBook Pro 14 2026 */
+ 		.matches = {
+
+---
+base-commit: 292ac9b693fa0ccb541abb54c60a8507507ce364
+change-id: 20261207-honor-e8d133610653
+
+Best regards,
+--  
+Cryolitia PukNgae <cryolitia.pukngae@linux.dev>
 
