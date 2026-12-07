@@ -1,279 +1,948 @@
-From: Dave Airlie <airlied@redhat.com>
-Date: Mon, 07 Dec 2026 13:28:32 +1000
-Subject: [PATCH 2/8] nouveau/gsp: make libos init per-gsp version.
+From: Angel Gabriel Crispin Valdivia <angelcrispinvaldivia@gmail.com>
+Date: Sun, 06 Dec 2026 22:28:39 -0500
+Subject: [PATCH v3 3/4] drm/fl2000: Add frame streaming
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261207-nouveau-cleanups-v1-2-8f214108993f@redhat.com>
-References: <20261207-nouveau-cleanups-v1-0-8f214108993f@redhat.com>
-In-Reply-To: <20261207-nouveau-cleanups-v1-0-8f214108993f@redhat.com>
-To: Lyude Paul <lyude.paul@maintainer.cc>, 
- Danilo Krummrich <dakr@kernel.org>, David Airlie <airlied@gmail.com>
-Cc: dri-devel@lists.freedesktop.org, nouveau@lists.freedesktop.org, 
- Dave Airlie <airlied@redhat.com>
-X-Mailer: b4 0.14.3
-X-Developer-Signature: v=1; a=openpgp-sha256; l=8129; i=airlied@redhat.com;
- h=from:subject:message-id; bh=sLm9xQgLDHR1NKIpYj3+g5MyVzJL0kwsN/TV7wxGXe4=;
- b=owEBbQKS/ZANAwAKAQx081l5xIa+AcsmYgBrFiflmyYJYTMccbLBXmM+l9lolYlE3xBCI/sm/
- 1+spVx+jEiJAjMEAAEKAB0WIQQQptkdobBb0p9t66wMdPNZecSGvgUCaxYn5QAKCRAMdPNZecSG
- vkB3D/4k8/3kGcFq2dHJE5A8yXNImiSQhKxZ/px9zMwC1Ks6nXb81LRlI7NVKfyJ9laOuGgdSX4
- QWL853oWBPrlpTNwukPoQFMRAzuTYeNoUqLujW18VZbR8ndgYNVbW1fvMmOOsLAYPn5iSr6f7mf
- DqVLvUxEo0Lagisfde4YGwvO1+q3z/09uG3QRkLFTemQBWvIjpPnxpzfmiQmva8lDGydG+CSRXG
- fDh5fqFOzEnbBBlCrhGQkbuVgEIlKSVA2gSGFHx6q9H8qgz+jv5AjKAwoCVcTgD4CIrOls6e+in
- 29IBdVCuXXw35OzqLGBAeSwz2SOHaUSlg7GztvR4qWpGtmFRt2b5kmeS/i/VtkZ6FqWgLz/fteS
- sTV5RNXSsCiB8G4FspPiV8diucnYmOh76BdjLP0Zvpt5R/WlCYILvO0IHNK0dzB5KcitRdqMgBT
- QIXYpvN2c7PGyFJ29MD4CsaUcduUaINUh6fgF/Zae8cgMsSj2ETDtYPbWqC5DKl+J0Hjwb0FqVJ
- rzkbU+0oipAh/lPFCUdbnoFP5aSeATJFdVS0DFkaGy9JVfGfLa/eaNxLeyQ1CYvIlyjzLCq38Qr
- ABxyI3CVsE/iXa8pTm2d0wkLLnkLadncXqWmzZOq/aWaLUK6iy1hS3Nkq/ezpmt0hzcNOz984Ss
- wuBw5q71HZ59OUg==
-X-Developer-Key: i=airlied@redhat.com; a=openpgp;
- fpr=10A6D91DA1B05BD29F6DEBAC0C74F35979C486BE
-X-Endpoint-Received: by B4 Relay for airlied@redhat.com/default with auth_id=1321
+Message-Id: <20261206-fl2000-upstream-v3-3-b5988e9788c7@gmail.com>
+References: <20261206-fl2000-upstream-v3-0-b5988e9788c7@gmail.com>
+In-Reply-To: <20261206-fl2000-upstream-v3-0-b5988e9788c7@gmail.com>
+To: Maarten Lankhorst <maarten.lankhorst@linux.intel.com>, 
+ Maxime Ripard <mripard@kernel.org>, Thomas Zimmermann <tzimmermann@suse.de>, 
+ David Airlie <airlied@gmail.com>, Simona Vetter <simona@ffwll.ch>, 
+ Angel Gabriel Crispin Valdivia <angelcrispinvaldivia@gmail.com>
+Cc: linux-kernel@vger.kernel.org, dri-devel@lists.freedesktop.org
+X-Mailer: b4 0.15.2
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1796614118; l=31324;
+ i=angelcrispinvaldivia@gmail.com; s=20261106; h=from:subject:message-id;
+ bh=uX4J6xpY47Csd4oW2ts9OaNl5UXN89UBUQXh9TpZ0FA=;
+ b=8FvC9xGm037fTdoWRs3GJdT0Kt/QRwll2E95ugzc6kZT8oglXz4XjUgKZ7OeE4bsLyt74W+89
+ S3mc4eDZ6nJB3DBzgxeZpsXO+Kc2QddAY3D7evC8qJO86Zz6z4QPqJF
+X-Developer-Key: i=angelcrispinvaldivia@gmail.com; a=ed25519;
+ pk=80bQU/p2R0pLIfdfJaB5I/2obI+RxQHondq5DEM0tbg=
+X-Endpoint-Received: by B4 Relay for angelcrispinvaldivia@gmail.com/20261106 with auth_id=1425
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-This makes it a per-gsp thing, but just adds r570 as a copy of r535
-for now.
+Frames are sent as one bulk transfer per frame on endpoint 1 OUT, of
+altsetting 1 of the AV control interface. Three URBs are kept
+in flight from a pool of six scatter-gather buffers, and when no new
+frame is ready the current one is sent again, so the FL2000 always has
+data to scan out.
 
-r570 will be enhanced next.
+The current frame is kept in a shadow buffer in the device's pixel
+format. Only the damaged rectangle of the part of the framebuffer that
+the plane selects is converted, into the shadow, and each outgoing
+buffer is brought up to date from it just before it is submitted, by
+replaying the damage rectangles it missed or with a full copy when it is
+too far behind. The send path never waits for a conversion in progress:
+it resends the newest complete frame instead.
 
-Signed-off-by: Dave Airlie <airlied@redhat.com>
+The framebuffer is often a buffer imported from the primary GPU and
+lives in its VRAM, mapped write-combined. It is read a scanline at a
+time with drm_memcpy_from_wc(), which uses streaming loads: a 1080p
+frame then converts in about 8 ms instead of the ~88 ms of
+memcpy_fromio(). The FL2000 wants the two 32-bit halves of every 64-bit
+word swapped, which the converters do as they write. Copies run with the
+buffer taken off the lists, so list_lock, which is also taken from URB
+completion, is never held across multi-megabyte work.
+
+The stream is wired up to KMS in the next patch.
+
+Signed-off-by: Angel Gabriel Crispin Valdivia <angelcrispinvaldivia@gmail.com>
 ---
- .../gpu/drm/nouveau/nvkm/subdev/gsp/rm/r535/gsp.c  | 23 +++-----
- .../gpu/drm/nouveau/nvkm/subdev/gsp/rm/r570/gsp.c  | 67 ++++++++++++++++++++++
- .../drm/nouveau/nvkm/subdev/gsp/rm/r570/nvrm/gsp.h | 23 ++++++++
- drivers/gpu/drm/nouveau/nvkm/subdev/gsp/rm/rm.h    | 16 ++++++
- 4 files changed, 113 insertions(+), 16 deletions(-)
+ drivers/gpu/drm/fl2000/Makefile           |   3 +-
+ drivers/gpu/drm/fl2000/fl2000.h           |  37 ++
+ drivers/gpu/drm/fl2000/fl2000_streaming.c | 814 ++++++++++++++++++++++++++++++
+ 3 files changed, 853 insertions(+), 1 deletion(-)
 
-diff --git a/drivers/gpu/drm/nouveau/nvkm/subdev/gsp/rm/r535/gsp.c b/drivers/gpu/drm/nouveau/nvkm/subdev/gsp/rm/r535/gsp.c
-index 56f8e25dcaa5..2986011063e2 100644
---- a/drivers/gpu/drm/nouveau/nvkm/subdev/gsp/rm/r535/gsp.c
-+++ b/drivers/gpu/drm/nouveau/nvkm/subdev/gsp/rm/r535/gsp.c
-@@ -1207,7 +1207,7 @@ r535_gsp_set_rmargs(struct nvkm_gsp *gsp, bool resume)
- 	}
- }
+diff --git a/drivers/gpu/drm/fl2000/Makefile b/drivers/gpu/drm/fl2000/Makefile
+index f64057634092..0671c867e5be 100644
+--- a/drivers/gpu/drm/fl2000/Makefile
++++ b/drivers/gpu/drm/fl2000/Makefile
+@@ -4,6 +4,7 @@ fl2000-y := \
+ 	fl2000_drv.o \
+ 	fl2000_i2c.o \
+ 	fl2000_it66121.o \
+-	fl2000_registers.o
++	fl2000_registers.o \
++	fl2000_streaming.o
  
--static int
-+int
- r535_gsp_rmargs_init(struct nvkm_gsp *gsp, bool resume)
- {
- 	int ret;
-@@ -1364,7 +1364,7 @@ static struct dentry *create_debugfs(struct nvkm_gsp *gsp, const char *name,
-  * r535_gsp_booter_load() is called, so that if GSP-RM fails to initialize,
-  * there could still be a log to capture.
-  */
--static void
-+void
- r535_gsp_libos_debugfs_init(struct nvkm_gsp *gsp)
- {
- 	struct device *dev = gsp->subdev.device->dev;
-@@ -1435,17 +1435,6 @@ r535_gsp_libos_debugfs_init(struct nvkm_gsp *gsp)
+ obj-$(CONFIG_DRM_FL2000) += fl2000.o
+diff --git a/drivers/gpu/drm/fl2000/fl2000.h b/drivers/gpu/drm/fl2000/fl2000.h
+index 9b903e68caac..e6a7de0f7e86 100644
+--- a/drivers/gpu/drm/fl2000/fl2000.h
++++ b/drivers/gpu/drm/fl2000/fl2000.h
+@@ -41,6 +41,24 @@ enum fl2000_interface {
+ 	FL2000_USBIF_NUM,
+ };
  
- #endif
++/* Called from URB completion handlers, i.e. in atomic context */
++static inline int fl2000_urb_status(struct usb_device *usb_dev, int status)
++{
++	switch (status) {
++	case 0:
++	case -ECONNRESET:
++	case -ENOENT:
++	case -ESHUTDOWN:
++		/* Success, or the URB was unlinked / the device is going away */
++		break;
++	default:
++		dev_err_ratelimited(&usb_dev->dev, "Nonzero urb status, %d\n", status);
++		break;
++	}
++
++	return status;
++}
++
+ struct fl2000_timings {
+ 	u32 hactive;
+ 	u32 htotal;
+@@ -63,6 +81,25 @@ struct fl2000_pll {
+ #define I2C_RDWR_INTERVAL 200
+ #define I2C_RDWR_TIMEOUT  (256 * 1000)
  
--static inline u64
--r535_gsp_libos_id8(const char *name)
--{
--	u64 id = 0;
--
--	for (int i = 0; i < sizeof(id) && *name; i++, name++)
--		id = (id << 8) | *name;
--
--	return id;
--}
--
- /**
-  * create_pte_array() - creates a PTE array of a physically contiguous buffer
-  * @ptes: pointer to the array
-@@ -1463,7 +1452,8 @@ r535_gsp_libos_id8(const char *name)
-  *
-  * See memdescGetPhysAddrsForGpu()
-  */
--static void create_pte_array(u64 *ptes, dma_addr_t addr, size_t size)
-+void
-+r535_gsp_create_pte_array(u64 *ptes, dma_addr_t addr, size_t size)
- {
- 	unsigned int num_pages = DIV_ROUND_UP_ULL(size, GSP_PAGE_SIZE);
- 	unsigned int i;
-@@ -1490,7 +1480,7 @@ gsp_fill_libos_entry(struct nvkm_gsp *gsp,
- 	arg->size = mem->size;
- 	arg->kind = LIBOS_MEMORY_REGION_CONTIGUOUS;
- 	arg->loc  = LIBOS_MEMORY_REGION_LOC_SYSMEM;
--	create_pte_array(mem->data + sizeof(u64), mem->addr, mem->size);
-+	r535_gsp_create_pte_array(mem->data + sizeof(u64), mem->addr, mem->size);
- 	return 0;
- }
- 
-@@ -2210,7 +2200,7 @@ r535_gsp_oneinit(struct nvkm_gsp *gsp)
- 	/* Release FW images - we've copied them to DMA buffers now. */
- 	nvkm_gsp_dtor_fws(gsp);
- 
--	ret = r535_gsp_libos_init(gsp);
-+	ret = rmapi->gsp->libos_init(gsp);
- 	if (WARN_ON(ret))
- 		return ret;
- 
-@@ -2229,6 +2219,7 @@ r535_gsp_oneinit(struct nvkm_gsp *gsp)
- 
- const struct nvkm_rm_api_gsp
- r535_gsp = {
-+	.libos_init = r535_gsp_libos_init,
- 	.set_rmargs = r535_gsp_set_rmargs,
- 	.set_system_info = r535_gsp_set_system_info,
- 	.get_static_info = r535_gsp_get_static_info,
-diff --git a/drivers/gpu/drm/nouveau/nvkm/subdev/gsp/rm/r570/gsp.c b/drivers/gpu/drm/nouveau/nvkm/subdev/gsp/rm/r570/gsp.c
-index ea38a94211f4..9272898028af 100644
---- a/drivers/gpu/drm/nouveau/nvkm/subdev/gsp/rm/r570/gsp.c
-+++ b/drivers/gpu/drm/nouveau/nvkm/subdev/gsp/rm/r570/gsp.c
-@@ -249,9 +249,76 @@ r570_gsp_gcx_ready(struct nvkm_gsp *gsp)
- 	return ret;
- }
- 
-+static int
-+gsp_fill_libos_entry(struct nvkm_gsp *gsp,
-+		     LibosMemoryRegionInitArgument *arg,
-+		     size_t size,
-+		     struct nvkm_gsp_mem *mem,
-+		     const char *name)
++/* Streaming transfer task */
++struct fl2000_stream;
++struct fl2000_stream *fl2000_stream_create(struct usb_device *usb_dev);
++void fl2000_stream_destroy(struct fl2000_stream *stream);
++
++/* Streaming interface */
++int fl2000_stream_mode_set(struct fl2000_stream *stream, unsigned int width,
++			   unsigned int height, u32 bytes_pix);
++struct drm_rect;
++struct iosys_map;
++void fl2000_stream_compress(struct fl2000_stream *stream, const struct iosys_map *src_map,
++			    bool imported, unsigned int pitch,
++			    const struct drm_rect *src, const struct drm_rect *clip);
++void fl2000_stream_note_render(struct fl2000_stream *stream, unsigned int conv_us,
++			       unsigned int damage_px);
++
++int fl2000_stream_enable(struct fl2000_stream *stream);
++void fl2000_stream_disable(struct fl2000_stream *stream);
++
+ /* I2C adapter interface creation */
+ struct i2c_adapter *fl2000_i2c_init(struct usb_interface *interface, struct regmap *regmap);
+ int fl2000_ddc_read_block(struct i2c_adapter *adapter, u8 *buf, unsigned int block, size_t len);
+diff --git a/drivers/gpu/drm/fl2000/fl2000_streaming.c b/drivers/gpu/drm/fl2000/fl2000_streaming.c
+new file mode 100644
+index 000000000000..cb182b70bbb0
+--- /dev/null
++++ b/drivers/gpu/drm/fl2000/fl2000_streaming.c
+@@ -0,0 +1,814 @@
++// SPDX-License-Identifier: GPL-2.0
++/*
++ * Frame streaming. The pixel data is sent as one bulk transfer per frame on
++ * endpoint 1 OUT, followed by a zero-length packet that ends the frame, after
++ * switching the AV control interface (#0) to altsetting 1. The hardware
++ * exposes endpoint #1 on more than one interface, which the USB specification
++ * only allows across alternate settings.
++ *
++ * The current frame lives in a shadow buffer, already in the device's pixel
++ * format. Damage is converted into the shadow and nowhere else, and every
++ * outgoing URB buffer is brought up to date from it just before it is sent.
++ *
++ * (C) Copyright 2017, Fresco Logic, Incorporated.
++ * (C) Copyright 2018-2020, Artem Mygaiev
++ */
++
++#include <linux/highmem.h>
++#include <linux/iosys-map.h>
++#include <linux/scatterlist.h>
++#include <linux/vmalloc.h>
++
++#include <drm/drm_cache.h>
++#include <drm/drm_rect.h>
++
++#include "fl2000.h"
++
++/*
++ * FL2000_SB_MIN URBs are kept in flight; the rest are spares the send path
++ * draws from. Damage does not depend on this pool - it lands in the shadow
++ * frame - so an empty pool only delays a send, it can never lose an update.
++ */
++#define FL2000_SB_MIN 3
++#define FL2000_SB_NUM (FL2000_SB_MIN * 2)
++
++#define FL2000_SUBMIT_ATTEMPTS 10
++
++/*
++ * How many shadow generations of damage history are kept. A buffer further
++ * behind than this is refreshed with a full copy.
++ */
++#define FL2000_DAMAGE_LOG 16
++
++/* Must cover FL2000_MAX_WIDTH from fl2000_drm.c */
++#define FL2000_MAX_LINE_PIXELS 4096
++
++struct fl2000_stream;
++
++struct fl2000_stream_buf {
++	struct fl2000_stream *stream;
++	struct list_head list;
++	/* Generation of the content it was built from: if current, it is resent as it is */
++	u32 seq;
++	struct sg_table sgt;
++	struct page **pages;
++	unsigned int nr_pages;
++	void *vaddr;
++};
++
++struct fl2000_stream {
++	struct usb_device *usb_dev;
++	/* Each buffer journey: render (free) -> wait (in flight) -> render */
++	struct list_head render_list;
++	struct list_head wait_list;
++	spinlock_t list_lock; /* Protects the lists, taken from URB completion */
++	size_t buf_size;
++	u32 bytes_pix;
++	unsigned int width;
++	unsigned int height;
++	/*
++	 * The authoritative copy of the current frame, in the device's pixel
++	 * format. Damage lands here and nowhere else, and every outgoing URB
++	 * buffer is a copy of it.
++	 */
++	void *shadow;
++	struct mutex shadow_lock; /* Serialises the shadow against the send path */
++	u32 shadow_seq;
++	/*
++	 * What changed at each shadow generation. A buffer that is only a few
++	 * generations behind is caught up by replaying these rectangles
++	 * instead of copying the whole frame.
++	 */
++	struct drm_rect damage_log[FL2000_DAMAGE_LOG];
++	/*
++	 * The buffer that carries the most recent content. Only the send path
++	 * writes a buffer, and never one that is in flight, so it can be
++	 * copied from without a lock.
++	 */
++	struct fl2000_stream_buf *newest_sb;
++	struct work_struct work;
++	struct workqueue_struct *work_queue;
++	/* URBs the work may still submit: limits the frames in flight */
++	atomic_t credits;
++	wait_queue_head_t credits_wq;
++	bool enabled;
++	struct usb_anchor anchor;
++	/* Throughput accounting, see fl2000_stream_report() */
++	atomic_t frames;
++	atomic_t rendered;
++	atomic_t stalled;
++	atomic_t conv_us_total;
++	atomic_t conv_us_max;
++	atomic_t damage_px_total;
++	ktime_t last_report;
++	/* Cached staging buffer for one scanline of source pixels */
++	u32 *line_buf;
++};
++
++/*
++ * Periodic throughput line:
++ *
++ *  sent     - URBs completed, new frames and resends alike: the link rate.
++ *  rendered - frames the compositor actually handed over: what the eye sees.
++ *  stalled  - sends that could not use the shadow because no buffer was free
++ *             or a conversion held it. No update is lost, the frame that goes
++ *             out is one generation older.
++ *  conv     - time converting pixels, and the average damaged area it covered.
++ */
++#define FL2000_REPORT_INTERVAL_MS 5000
++
++static void fl2000_stream_report(struct fl2000_stream *stream)
++{
++	ktime_t now = ktime_get();
++	s64 elapsed_ms = ktime_ms_delta(now, stream->last_report);
++	unsigned int frames, rendered, stalled;
++	unsigned int conv_us, conv_max, damage_px;
++
++	if (elapsed_ms < FL2000_REPORT_INTERVAL_MS)
++		return;
++
++	stream->last_report = now;
++	frames = atomic_xchg(&stream->frames, 0);
++	rendered = atomic_xchg(&stream->rendered, 0);
++	stalled = atomic_xchg(&stream->stalled, 0);
++	conv_us = atomic_xchg(&stream->conv_us_total, 0);
++	conv_max = atomic_xchg(&stream->conv_us_max, 0);
++	damage_px = atomic_xchg(&stream->damage_px_total, 0);
++
++	/* div64_u64(): the MB/s divisor does not fit in 32 bits */
++	dev_dbg(&stream->usb_dev->dev,
++		"Stream: %llu sent/s, %llu rendered/s, %llu MB/s, %u stalled, conv %u us (max %u) over %u px\n",
++		div64_u64((u64)frames * 1000, elapsed_ms),
++		div64_u64((u64)rendered * 1000, elapsed_ms),
++		div64_u64((u64)frames * stream->buf_size * 1000, (u64)elapsed_ms * 1024 * 1024),
++		stalled, rendered ? conv_us / rendered : 0, conv_max,
++		rendered ? damage_px / rendered : 0);
++}
++
++/* Called by the primary plane update with the cost of one damage update */
++void fl2000_stream_note_render(struct fl2000_stream *stream, unsigned int conv_us,
++			       unsigned int damage_px)
++{
++	atomic_inc(&stream->rendered);
++	atomic_add(conv_us, &stream->conv_us_total);
++	atomic_add(damage_px, &stream->damage_px_total);
++	if (conv_us > (unsigned int)atomic_read(&stream->conv_us_max))
++		atomic_set(&stream->conv_us_max, conv_us);
++}
++
++static void fl2000_free_sb(struct fl2000_stream_buf *sb)
++{
++	vunmap(sb->vaddr);
++
++	sg_free_table(&sb->sgt);
++
++	for (int i = 0; i < sb->nr_pages && sb->pages[i]; i++)
++		__free_page(sb->pages[i]);
++
++	kfree(sb->pages);
++
++	kfree(sb);
++}
++
++static struct fl2000_stream_buf *fl2000_alloc_sb(struct fl2000_stream *stream, unsigned int size)
 +{
 +	int ret;
++	struct fl2000_stream_buf *sb;
++	unsigned int nr_pages = PAGE_ALIGN(size) >> PAGE_SHIFT;
 +
-+	ret = nvkm_gsp_mem_ctor(gsp, size, mem);
-+	if (ret)
-+		return ret;
++	sb = kzalloc_obj(*sb);
++	if (!sb)
++		return NULL;
 +
-+	arg->id8  = r535_gsp_libos_id8(name);
-+	arg->pa   = mem->addr;
-+	arg->size = mem->size;
-+	arg->kind = LIBOS_MEMORY_REGION_CONTIGUOUS;
-+	arg->loc  = LIBOS_MEMORY_REGION_LOC_SYSMEM;
-+	r535_gsp_create_pte_array(mem->data + sizeof(u64), mem->addr, mem->size);
++	sb->stream = stream;
++
++	sb->pages = kzalloc_objs(*sb->pages, nr_pages);
++	if (!sb->pages)
++		goto error;
++
++	sb->nr_pages = nr_pages;
++
++	for (int i = 0; i < nr_pages; i++) {
++		sb->pages[i] = alloc_page(GFP_KERNEL);
++		if (!sb->pages[i])
++			goto error;
++	}
++
++	ret = sg_alloc_table_from_pages(&sb->sgt, sb->pages, nr_pages, 0, size, GFP_KERNEL);
++	if (ret != 0)
++		goto error;
++
++	sb->vaddr = vmap(sb->pages, nr_pages, VM_MAP, PAGE_KERNEL);
++	if (!sb->vaddr)
++		goto error;
++
++	INIT_LIST_HEAD(&sb->list);
++	memset(sb->vaddr, 0, nr_pages << PAGE_SHIFT);
++
++	return sb;
++
++error:
++	fl2000_free_sb(sb);
++
++	return NULL;
++}
++
++static void fl2000_stream_put_buffers(struct fl2000_stream *stream)
++{
++	struct fl2000_stream_buf *cur_sb;
++	struct fl2000_stream_buf *temp_sb;
++
++	list_for_each_entry_safe(cur_sb, temp_sb, &stream->render_list, list) {
++		list_del(&cur_sb->list);
++		fl2000_free_sb(cur_sb);
++	}
++
++	/* These are gone; the send path must not copy from one of them */
++	stream->newest_sb = NULL;
++}
++
++static int fl2000_stream_get_buffers(struct fl2000_stream *stream, unsigned int size)
++{
++	int ret;
++	struct fl2000_stream_buf *cur_sb;
++
++	if (WARN_ON(!list_empty(&stream->render_list)))
++		return -EBUSY;
++
++	for (int i = 0; i < FL2000_SB_NUM; i++) {
++		cur_sb = fl2000_alloc_sb(stream, size);
++		if (!cur_sb) {
++			ret = -ENOMEM;
++			goto error;
++		}
++
++		list_add(&cur_sb->list, &stream->render_list);
++	}
++
 +	return 0;
++
++error:
++	fl2000_stream_put_buffers(stream);
++	return ret;
++}
++
++static void fl2000_stream_data_completion(struct urb *urb)
++{
++	struct fl2000_stream_buf *cur_sb = urb->context;
++	struct fl2000_stream *stream = cur_sb->stream;
++	unsigned long flags;
++
++	spin_lock_irqsave(&stream->list_lock, flags);
++	list_move_tail(&cur_sb->list, &stream->render_list);
++	spin_unlock_irqrestore(&stream->list_lock, flags);
++
++	atomic_inc(&stream->frames);
++
++	/* Return the credit and kick the transmit work */
++	atomic_inc(&stream->credits);
++	wake_up(&stream->credits_wq);
++
++	fl2000_urb_status(urb->dev, urb->status);
++
++	usb_free_urb(urb);
++}
++
++/* The end-of-frame packet carries no buffer: only its errors matter */
++static void fl2000_stream_eof_completion(struct urb *urb)
++{
++	fl2000_urb_status(urb->dev, urb->status);
++
++	usb_free_urb(urb);
++}
++
++/*
++ * Anchor and submit one URB. Its completion frees it; one that could not be
++ * submitted is freed here. Process context only: it sleeps between retries of
++ * what can go away by itself, no memory (-ENOMEM) or no DMA mapping (-EAGAIN).
++ */
++static int fl2000_stream_submit(struct fl2000_stream *stream, struct urb *urb)
++{
++	int attempts = FL2000_SUBMIT_ATTEMPTS;
++	int ret;
++
++	usb_anchor_urb(urb, &stream->anchor);
++	for (;;) {
++		ret = usb_submit_urb(urb, GFP_KERNEL);
++		if ((ret != -ENOMEM && ret != -EAGAIN) || !--attempts)
++			break;
++		usleep_range(1000, 2000);
++	}
++	if (ret) {
++		/*
++		 * A URB that was never submitted stays on the anchor. Freeing
++		 * it there leaves a dangling entry that
++		 * usb_kill_anchored_urbs() would spin on forever, which hangs
++		 * the machine when the adapter is unplugged while streaming.
++		 */
++		usb_unanchor_urb(urb);
++		usb_free_urb(urb);
++	}
++
++	return ret;
++}
++
++/*
++ * Frame layout. The FL2000 expects the two 32-bit halves of every 64-bit word
++ * of the frame swapped, and the frame is one flat stream: a line does not start
++ * on a word boundary unless its length is a multiple of 8 bytes (1366 pixels at
++ * 3 bytes per pixel is 4098). Every writer below therefore applies the swizzle
++ * ('^ 4' on bytes for 24bpp, '^ 2' on 16-bit words for 16bpp) to the offset
++ * from the start of the FRAME, which is why they take the frame base and the
++ * offset of the line in it, never a pointer to the line.
++ */
++
++/*
++ * Copy one rectangle of the shadow into an outgoing buffer. The pixels of a
++ * line sit in 64-bit words whose halves are swapped, so a pixel's bytes can lie
++ * up to 4 bytes outside the plain byte range of the pixel: copy whole words.
++ */
++static void fl2000_copy_rect(struct fl2000_stream *stream, void *dst, const struct drm_rect *r)
++{
++	u32 line_len = stream->width * stream->bytes_pix;
++	size_t off, span;
++	int x1, x2, y1, y2;
++
++	/*
++	 * A rectangle can outlive the geometry it was recorded under: a mode
++	 * change that keeps the buffer size keeps the buffers too.
++	 */
++	x1 = clamp(r->x1, 0, (int)stream->width);
++	x2 = clamp(r->x2, 0, (int)stream->width);
++	y1 = clamp(r->y1, 0, (int)stream->height);
++	y2 = clamp(r->y2, 0, (int)stream->height);
++	if (x1 >= x2 || y1 >= y2)
++		return;
++
++	off = (size_t)x1 * stream->bytes_pix;
++	span = (size_t)(x2 - x1) * stream->bytes_pix;
++
++	for (int y = y1; y < y2; y++) {
++		size_t start = round_down((size_t)y * line_len + off, 8);
++		size_t end = min_t(size_t, round_up((size_t)y * line_len + off + span, 8),
++				   stream->buf_size);
++
++		memcpy(dst + start, stream->shadow + start, end - start);
++	}
++}
++
++/*
++ * Fill one URB buffer with what should be on screen now, the shadow frame. A
++ * buffer that is only a few generations behind replays the damage rectangles
++ * since, rather than copying the whole frame.
++ */
++static void fl2000_stream_build(struct fl2000_stream *stream, struct fl2000_stream_buf *sb)
++{
++	/*
++	 * Never block here. fl2000_stream_compress() holds the mutex for as
++	 * long as one conversion takes, and waiting for it stops URB
++	 * submission for that whole time: the device runs out of data and the
++	 * monitor blinks. Resend instead, but never a frame older than the
++	 * newest one already sent, or the picture would step back in time.
++	 */
++	if (!mutex_trylock(&stream->shadow_lock)) {
++		struct fl2000_stream_buf *newest = stream->newest_sb;
++
++		atomic_inc(&stream->stalled);
++
++		if (newest && newest != sb && sb->seq != newest->seq) {
++			memcpy(sb->vaddr, newest->vaddr, stream->buf_size);
++			sb->seq = newest->seq;
++		}
++
++		return;
++	}
++
++	if (!stream->shadow) {
++		mutex_unlock(&stream->shadow_lock);
++		return;
++	}
++
++	if (sb->seq != stream->shadow_seq) {
++		u32 behind = stream->shadow_seq - sb->seq;
++
++		if (!sb->seq || behind >= FL2000_DAMAGE_LOG) {
++			memcpy(sb->vaddr, stream->shadow, stream->buf_size);
++		} else {
++			/*
++			 * Replay the rectangles one by one rather than their
++			 * bounding box: damage in two opposite corners would
++			 * otherwise cost a full-frame copy.
++			 */
++			for (u32 seq = sb->seq + 1; seq != stream->shadow_seq + 1; seq++)
++				fl2000_copy_rect(stream, sb->vaddr,
++						 &stream->damage_log[seq % FL2000_DAMAGE_LOG]);
++		}
++
++		sb->seq = stream->shadow_seq;
++	}
++
++	stream->newest_sb = sb;
++	mutex_unlock(&stream->shadow_lock);
++}
++
++static void fl2000_stream_work(struct work_struct *work)
++{
++	int ret;
++	struct fl2000_stream *stream = container_of(work, struct fl2000_stream, work);
++	struct usb_device *usb_dev = stream->usb_dev;
++	struct fl2000_stream_buf *cur_sb;
++	struct urb *data_urb, *eof_urb;
++
++	while (READ_ONCE(stream->enabled)) {
++		/* Interruptible sleep: an idle stream may wait here indefinitely */
++		ret = wait_event_interruptible(stream->credits_wq, !READ_ONCE(stream->enabled) ||
++					       atomic_add_unless(&stream->credits, -1, 0));
++		if (ret) {
++			dev_err(&usb_dev->dev, "Work interrupt error %d\n", ret);
++			WRITE_ONCE(stream->enabled, false);
++			return;
++		}
++		if (!READ_ONCE(stream->enabled))
++			break;
++
++		fl2000_stream_report(stream);
++
++		spin_lock_irq(&stream->list_lock);
++		if (list_empty(&stream->render_list)) {
++			/*
++			 * No buffer available - should not happen. Give the
++			 * credit back: only completions replenish them, so one
++			 * taken without submitting a URB is lost for good.
++			 */
++			spin_unlock_irq(&stream->list_lock);
++			atomic_inc(&stream->stalled);
++			atomic_inc(&stream->credits);
++			usleep_range(1000, 2000);
++			continue;
++		}
++		cur_sb = list_first_entry(&stream->render_list, struct fl2000_stream_buf, list);
++		list_del_init(&cur_sb->list);
++		spin_unlock_irq(&stream->list_lock);
++
++		/*
++		 * Building the frame copies up to several MB and must run with
++		 * interrupts enabled, so cur_sb is owned (off all lists) for
++		 * the duration. Holding list_lock (which disables IRQs) across
++		 * it starves the whole system.
++		 */
++		fl2000_stream_build(stream, cur_sb);
++
++		spin_lock_irq(&stream->list_lock);
++		list_add_tail(&cur_sb->list, &stream->wait_list);
++		spin_unlock_irq(&stream->list_lock);
++
++		data_urb = usb_alloc_urb(0, GFP_KERNEL);
++		eof_urb = usb_alloc_urb(0, GFP_KERNEL);
++		if (!data_urb || !eof_urb) {
++			usb_free_urb(data_urb);
++			usb_free_urb(eof_urb);
++			dev_err(&usb_dev->dev, "Data URB allocation error\n");
++			WRITE_ONCE(stream->enabled, false);
++			return;
++		}
++
++		/*
++		 * The frame was written through the vmap of the pages the URB sends: where
++		 * caches can alias, DMA mapping the pages does not see those writes.
++		 */
++		flush_kernel_vmap_range(cur_sb->vaddr, stream->buf_size);
++
++		/* Endpoint 1 bulk out, the data is in the scatterlist */
++		usb_fill_bulk_urb(data_urb, usb_dev, usb_sndbulkpipe(usb_dev, 1), NULL,
++				  (int)stream->buf_size, fl2000_stream_data_completion, cur_sb);
++		data_urb->interval = 0;
++		data_urb->sg = cur_sb->sgt.sgl;
++		data_urb->num_sgs = cur_sb->sgt.nents;
++
++		/*
++		 * The device ends a frame at a zero-length packet
++		 * (FL2000_VGA_CTRL_ACLK_USE_ZERO_PKT_LEN), so send one of its
++		 * own after every frame, as the vendor driver does.
++		 * URB_ZERO_PACKET is not enough: it only adds the packet when
++		 * the frame is a whole number of packets. Any other frame
++		 * (1366x768 at 3 bytes per pixel is 3073.5 packets of 1024
++		 * bytes) ends in a short packet, the device never sees the end
++		 * of the frame, and the screen stays black while the device
++		 * drains data at one pixel per clock, blanking included.
++		 */
++		usb_fill_bulk_urb(eof_urb, usb_dev, usb_sndbulkpipe(usb_dev, 1), NULL, 0,
++				  fl2000_stream_eof_completion, NULL);
++
++		ret = fl2000_stream_submit(stream, data_urb);
++		if (ret)
++			usb_free_urb(eof_urb);
++		else
++			ret = fl2000_stream_submit(stream, eof_urb);
++		if (ret) {
++			/* The USB core disables the endpoint before the disconnect callback */
++			if (ret != -ENODEV && ret != -ENOENT && ret != -ESHUTDOWN)
++				dev_err(&usb_dev->dev, "Data URB error %d\n", ret);
++			WRITE_ONCE(stream->enabled, false);
++		}
++	}
++}
++
++/*
++ * The converters write through the frame swizzle described above. 'frame' is
++ * the start of the destination frame, 'line' the offset of the destination line
++ * in it (in bytes for 24bpp, in 16-bit words for 16bpp) and the x range is
++ * absolute. 'sbuf' points at the first pixel of the span in the staging line.
++ */
++static void fl2000_xrgb8888_to_rgb888_line(u8 *frame, size_t line, const u32 *sbuf, u32 x_start,
++					   u32 x_end)
++{
++	size_t xx = line + (size_t)x_start * 3;
++
++	for (unsigned int x = x_start; x < x_end; x++) {
++		u32 pix = *sbuf++;
++
++		frame[xx++ ^ 4] = (pix & 0x000000FF) >> 0;
++		frame[xx++ ^ 4] = (pix & 0x0000FF00) >> 8;
++		frame[xx++ ^ 4] = (pix & 0x00FF0000) >> 16;
++	}
++}
++
++static void fl2000_rgb565_to_frame_line(u16 *frame, size_t line, const u16 *sbuf, u32 x_start,
++					u32 x_end)
++{
++	for (unsigned int x = x_start; x < x_end; x++)
++		frame[(line + x) ^ 2] = *sbuf++;
++}
++
++/*
++ * Pull one span of source pixels into the cached line buffer.
++ *
++ * A framebuffer imported from the primary GPU is mapped write-combining,
++ * whether it sits in VRAM (I/O memory) or in system memory pinned for us,
++ * and a plain memcpy reads it at ~100 MB/s: every access is a partial
++ * cache-line transaction. drm_memcpy_from_wc() uses streaming loads to fetch
++ * whole lines, about ten times faster. On our own cached shmem buffers a
++ * non-temporal load is slower than a plain memcpy, so choose per source.
++ *
++ * Streaming loads move whole 16 bytes and fall back to the slow plain read for
++ * any other length, and a line of 1366 pixels is 5464 bytes (78 ms instead of
++ * 8 ms per frame). From a 16-byte aligned address the length can be rounded
++ * up without leaving the buffer, whose size is whole pages; the pixels past
++ * the span land in the line buffer but are not converted.
++ */
++static void fl2000_read_span(struct fl2000_stream *stream, const struct iosys_map *src_map,
++			     bool wc, size_t offset, size_t len)
++{
++	struct iosys_map dst = IOSYS_MAP_INIT_VADDR(stream->line_buf);
++	struct iosys_map src = *src_map;
++	uintptr_t addr;
++
++	if (!wc) {
++		iosys_map_memcpy_from(stream->line_buf, src_map, offset, len);
++		return;
++	}
++
++	iosys_map_incr(&src, offset);
++	addr = src.is_iomem ? (uintptr_t)src.vaddr_iomem : (uintptr_t)src.vaddr;
++	if (IS_ALIGNED(addr, 16))
++		len = ALIGN(len, 16);
++	drm_memcpy_from_wc(&dst, &src, len);
++}
++
++/*
++ * Convert one damaged rectangle of the source framebuffer into the shadow
++ * frame, from RGB565 if the device is sent that and from XRGB8888 otherwise.
++ * The shadow is the only thing written here, so it is always the
++ * complete current frame: an update can never be lost because no URB buffer
++ * happened to be free.
++ *
++ * @src is the part of the framebuffer that the mode shows, as the framebuffer
++ * can be larger than the mode, and @clip the damage. Both are in whole pixels of
++ * the framebuffer.
++ */
++void fl2000_stream_compress(struct fl2000_stream *stream, const struct iosys_map *src_map,
++			    bool imported, unsigned int pitch,
++			    const struct drm_rect *src, const struct drm_rect *clip)
++{
++	unsigned int src_cpp = stream->bytes_pix == 2 ? 2 : sizeof(u32);
++	unsigned int line_px = 16 / src_cpp;
++	bool wc = imported || src_map->is_iomem;
++	struct drm_rect rect = *clip;
++	u32 dst_line_len;
++	u32 x_start, x_end, y_start, y_end;
++	size_t span;
++	int x1, x2;
++
++	if (!drm_rect_intersect(&rect, src))
++		return;
++
++	guard(mutex)(&stream->shadow_lock);
++
++	if (!stream->shadow || drm_rect_width(src) != stream->width ||
++	    drm_rect_height(src) != stream->height)
++		return;
++
++	/*
++	 * Streaming loads need 16-byte alignment, so the read may start and end
++	 * a few pixels out of the damage. Those pixels are not converted: only
++	 * the damage is known to be current.
++	 */
++	x1 = rect.x1 & ~(line_px - 1);
++	if (x1 < src->x1)
++		x1 = rect.x1;
++	x2 = min_t(int, ALIGN(rect.x2, line_px), src->x2);
++
++	/* From here on the coordinates are those of the frame */
++	x_start = rect.x1 - src->x1;
++	x_end = rect.x2 - src->x1;
++	y_start = rect.y1 - src->y1;
++	y_end = rect.y2 - src->y1;
++
++	dst_line_len = stream->width * stream->bytes_pix;
++	span = (x2 - x1) * src_cpp;
++
++	for (unsigned int y = y_start; y < y_end; y++) {
++		/*
++		 * Pull the span into a cached line buffer in one bulk transfer
++		 * and convert from there: converting straight from an uncached
++		 * source issues one read per pixel.
++		 */
++		fl2000_read_span(stream, src_map, wc,
++				 (size_t)(y + src->y1) * pitch + (size_t)x1 * src_cpp, span);
++
++		switch (stream->bytes_pix) {
++		case 2:
++			fl2000_rgb565_to_frame_line(stream->shadow, (size_t)y * stream->width,
++						    (const u16 *)stream->line_buf + rect.x1 - x1,
++						    x_start, x_end);
++			break;
++		case 3:
++			fl2000_xrgb8888_to_rgb888_line(stream->shadow, (size_t)y * dst_line_len,
++						       stream->line_buf + (rect.x1 - x1),
++						       x_start, x_end);
++			break;
++		default:
++			break;
++		}
++	}
++
++	stream->shadow_seq++;
++	stream->damage_log[stream->shadow_seq % FL2000_DAMAGE_LOG] =
++		(struct drm_rect){ x_start, y_start, x_end, y_end };
++}
++
++int fl2000_stream_mode_set(struct fl2000_stream *stream, unsigned int width,
++			   unsigned int height, u32 bytes_pix)
++{
++	int ret;
++	unsigned int size;
++
++	/* Round buffer size up to multiple of 8 to meet HW expectations */
++	size = ALIGN(width * height * bytes_pix, 8);
++
++	guard(mutex)(&stream->shadow_lock);
++
++	/* If there are buffers with same size - keep them */
++	if (stream->buf_size != size) {
++		/*
++		 * Without a shadow nothing writes a frame, and an allocation that fails below
++		 * must not leave the old, smaller one to be written with the new geometry.
++		 */
++		fl2000_stream_put_buffers(stream);
++		vfree(stream->shadow);
++		stream->shadow = NULL;
++		stream->buf_size = 0;
++
++		ret = fl2000_stream_get_buffers(stream, size);
++		if (ret)
++			return ret;
++
++		/* One full frame in the device format; only the CPU ever reads it */
++		stream->shadow = vzalloc(size);
++		if (!stream->shadow) {
++			fl2000_stream_put_buffers(stream);
++			return -ENOMEM;
++		}
++
++		/* A buffer carrying zero has never been built and takes the full-copy path */
++		stream->shadow_seq++;
++
++		stream->buf_size = size;
++	} else if (width != stream->width || height != stream->height ||
++		   bytes_pix != stream->bytes_pix) {
++		/*
++		 * The buffers stay, but the damage logged so far was recorded under the old
++		 * geometry: put every buffer out of its reach, onto the full-copy path.
++		 */
++		stream->shadow_seq += FL2000_DAMAGE_LOG;
++	}
++
++	stream->bytes_pix = bytes_pix;
++	stream->width = width;
++	stream->height = height;
++
++	return 0;
++}
++
++int fl2000_stream_enable(struct fl2000_stream *stream)
++{
++	/* The mode set could not allocate the buffers, and has said so */
++	if (list_empty(&stream->render_list))
++		return -ENOMEM;
++
++	stream->last_report = ktime_get();
++	atomic_set(&stream->frames, 0);
++	atomic_set(&stream->rendered, 0);
++	atomic_set(&stream->stalled, 0);
++	atomic_set(&stream->conv_us_total, 0);
++	atomic_set(&stream->conv_us_max, 0);
++	atomic_set(&stream->damage_px_total, 0);
++
++	/* Start the transmit work with the minimum number of buffers in flight */
++	atomic_set(&stream->credits, FL2000_SB_MIN);
++	WRITE_ONCE(stream->enabled, true);
++	queue_work(stream->work_queue, &stream->work);
++
++	return 0;
++}
++
++void fl2000_stream_disable(struct fl2000_stream *stream)
++{
++	struct fl2000_stream_buf *cur_sb;
++
++	/* Wake the work up even when no URB is in flight to complete */
++	WRITE_ONCE(stream->enabled, false);
++	wake_up(&stream->credits_wq);
++
++	drain_workqueue(stream->work_queue);
++
++	if (!usb_wait_anchor_empty_timeout(&stream->anchor, 1000))
++		usb_kill_anchored_urbs(&stream->anchor);
++
++	spin_lock_irq(&stream->list_lock);
++	while (!list_empty(&stream->wait_list)) {
++		cur_sb = list_first_entry(&stream->wait_list, struct fl2000_stream_buf, list);
++		list_move_tail(&cur_sb->list, &stream->render_list);
++	}
++	spin_unlock_irq(&stream->list_lock);
 +}
 +
 +/**
-+ * r570_gsp_libos_init() -- create the libos arguments structure
-+ * @gsp: gsp pointer
++ * fl2000_stream_create() - streaming processing context creation
++ * @usb_dev: FL2000 USB device
++ *
++ * Called when the DRM device is set up. It does not initiate any USB transfers:
++ * buffers and URBs are allocated later, once the mode (and thus the frame size) is
++ * known.
++ *
++ * Return: stream context, or an ERR_PTR() on failure
 + */
-+static int
-+r570_gsp_libos_init(struct nvkm_gsp *gsp)
++struct fl2000_stream *fl2000_stream_create(struct usb_device *usb_dev)
 +{
-+	LibosMemoryRegionInitArgument *args;
 +	int ret;
++	struct fl2000_stream *stream;
 +
-+	ret = nvkm_gsp_mem_ctor(gsp, 0x1000, &gsp->libos);
-+	if (ret)
-+		return ret;
++	/* The probe selected altsetting 1 on interface 0 */
++	ret = usb_pipe_type_check(usb_dev, usb_sndbulkpipe(usb_dev, 1));
++	if (ret) {
++		dev_err(&usb_dev->dev, "No bulk endpoint to send frames to\n");
++		return ERR_PTR(ret);
++	}
 +
-+	args = gsp->libos.data;
++	stream = kzalloc_obj(*stream);
++	if (!stream)
++		return ERR_PTR(-ENOMEM);
 +
-+	ret = gsp_fill_libos_entry(gsp, &args[0], 0x10000, &gsp->loginit, "LOGINIT");
-+	if (ret)
-+		return ret;
++	INIT_WORK(&stream->work, &fl2000_stream_work);
++	INIT_LIST_HEAD(&stream->render_list);
++	INIT_LIST_HEAD(&stream->wait_list);
++	spin_lock_init(&stream->list_lock);
++	mutex_init(&stream->shadow_lock);
++	init_usb_anchor(&stream->anchor);
++	atomic_set(&stream->credits, 0);
++	init_waitqueue_head(&stream->credits_wq);
++	stream->usb_dev = usb_dev;
 +
-+	ret = gsp_fill_libos_entry(gsp, &args[1], 0x10000, &gsp->logintr, "LOGINTR");
-+	if (ret)
-+		return ret;
++	/* One scanline of source pixels, for the widest mode we advertise */
++	stream->line_buf = kmalloc_objs(*stream->line_buf, FL2000_MAX_LINE_PIXELS);
++	stream->work_queue = alloc_ordered_workqueue("fl2000_stream", 0);
++	if (!stream->line_buf || !stream->work_queue) {
++		fl2000_stream_destroy(stream);
++		return ERR_PTR(-ENOMEM);
++	}
 +
-+	ret = gsp_fill_libos_entry(gsp, &args[2], 0x10000, &gsp->logrm, "LOGRM");
-+	if (ret)
-+		return ret;
-+
-+	ret = r535_gsp_rmargs_init(gsp, false);
-+	if (ret)
-+		return ret;
-+
-+	args[3].id8  = r535_gsp_libos_id8("RMARGS");
-+	args[3].pa   = gsp->rmargs.addr;
-+	args[3].size = gsp->rmargs.size;
-+	args[3].kind = LIBOS_MEMORY_REGION_CONTIGUOUS;
-+	args[3].loc  = LIBOS_MEMORY_REGION_LOC_SYSMEM;
-+
-+#ifdef CONFIG_DEBUG_FS
-+	r535_gsp_libos_debugfs_init(gsp);
-+#endif
-+
-+	return 0;
-+}
- 
- const struct nvkm_rm_api_gsp
- r570_gsp = {
-+	.libos_init = r570_gsp_libos_init,
- 	.set_rmargs = r570_gsp_set_rmargs,
- 	.set_system_info = r570_gsp_set_system_info,
- 	.get_static_info = r570_gsp_get_static_info,
-diff --git a/drivers/gpu/drm/nouveau/nvkm/subdev/gsp/rm/r570/nvrm/gsp.h b/drivers/gpu/drm/nouveau/nvkm/subdev/gsp/rm/r570/nvrm/gsp.h
-index 2814629fddd2..524f75919d16 100644
---- a/drivers/gpu/drm/nouveau/nvkm/subdev/gsp/rm/r570/nvrm/gsp.h
-+++ b/drivers/gpu/drm/nouveau/nvkm/subdev/gsp/rm/r570/nvrm/gsp.h
-@@ -530,6 +530,29 @@ typedef struct
- #define GPU_STATE_FLAGS_PM_HIBERNATE       BIT(4)
- #define GPU_STATE_FLAGS_GC6_TRANSITION     BIT(5)  // To be used with GPU_STATE_FLAGS_PRESERVING.
- #define GPU_STATE_FLAGS_FAST_UNLOAD        BIT(6)  // Used during windows restart, skips stateDestroy steps
-+						   //
-+typedef NvU64 LibosAddress;
-+
-+typedef struct
-+{
-+    LibosAddress          id8;  // Id tag.
-+    LibosAddress          pa;   // Physical address.
-+    LibosAddress          size; // Size of memory area.
-+    NvU8                  kind; // See LibosMemoryRegionKind above.
-+    NvU8                  loc;  // See LibosMemoryRegionLoc above.
-+} LibosMemoryRegionInitArgument;
-+
-+typedef enum {
-+    LIBOS_MEMORY_REGION_NONE,
-+    LIBOS_MEMORY_REGION_CONTIGUOUS,
-+    LIBOS_MEMORY_REGION_RADIX3
-+} LibosMemoryRegionKind;
-+
-+typedef enum {
-+    LIBOS_MEMORY_REGION_LOC_NONE,
-+    LIBOS_MEMORY_REGION_LOC_SYSMEM,
-+    LIBOS_MEMORY_REGION_LOC_FB
-+} LibosMemoryRegionLoc;
- 
- typedef struct
- {
-diff --git a/drivers/gpu/drm/nouveau/nvkm/subdev/gsp/rm/rm.h b/drivers/gpu/drm/nouveau/nvkm/subdev/gsp/rm/rm.h
-index 17480d4e527a..c46a37694b29 100644
---- a/drivers/gpu/drm/nouveau/nvkm/subdev/gsp/rm/rm.h
-+++ b/drivers/gpu/drm/nouveau/nvkm/subdev/gsp/rm/rm.h
-@@ -33,6 +33,7 @@ struct nvkm_rm_wpr {
- 
- struct nvkm_rm_api {
- 	const struct nvkm_rm_api_gsp {
-+		int (*libos_init)(struct nvkm_gsp *);
- 		void (*set_rmargs)(struct nvkm_gsp *, bool resume);
- 		int (*set_system_info)(struct nvkm_gsp *);
- 		int (*get_static_info)(struct nvkm_gsp *);
-@@ -150,6 +151,9 @@ void r535_gsp_acpi_caps(acpi_handle, CAPS_METHOD_DATA *);
- struct NV2080_CTRL_CMD_FB_GET_FB_REGION_INFO_PARAMS;
- void r535_gsp_get_static_info_fb(struct nvkm_gsp *,
- 				 const struct NV2080_CTRL_CMD_FB_GET_FB_REGION_INFO_PARAMS *);
-+void r535_gsp_create_pte_array(u64 *ptes, dma_addr_t addr, size_t size);
-+int r535_gsp_rmargs_init(struct nvkm_gsp *gsp, bool resume);
-+void r535_gsp_libos_debugfs_init(struct nvkm_gsp *gsp);
- extern const struct nvkm_rm_api_rpc r535_rpc;
- extern const struct nvkm_rm_api_ctrl r535_ctrl;
- extern const struct nvkm_rm_api_alloc r535_alloc;
-@@ -196,4 +200,16 @@ extern const struct nvkm_rm_api_gr r570_gr;
- int r570_gr_gpc_mask(struct nvkm_gsp *, u32 *mask);
- int r570_gr_tpc_mask(struct nvkm_gsp *, int gpc, u32 *mask);
- extern const struct nvkm_rm_api_engine r570_ofa;
-+
-+static inline u64
-+r535_gsp_libos_id8(const char *name)
-+{
-+	u64 id = 0;
-+
-+	for (int i = 0; i < sizeof(id) && *name; i++, name++)
-+		id = (id << 8) | *name;
-+
-+	return id;
++	return stream;
 +}
 +
- #endif
++void fl2000_stream_destroy(struct fl2000_stream *stream)
++{
++	if (stream->work_queue) {
++		fl2000_stream_disable(stream);
++		destroy_workqueue(stream->work_queue);
++	}
++	fl2000_stream_put_buffers(stream);
++	vfree(stream->shadow);
++	kfree(stream->line_buf);
++	mutex_destroy(&stream->shadow_lock);
++	kfree(stream);
++}
 
 -- 
 2.56.1
