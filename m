@@ -1,11 +1,11 @@
 From: Michael Reeves <michael.reeves077@gmail.com>
-Date: Mon, 07 Dec 2026 12:34:57 +0000
-Subject: [PATCH v6 1/8] dt-bindings: mailbox: apple: Add DockChannel
- mailbox
+Date: Mon, 07 Dec 2026 12:34:58 +0000
+Subject: [PATCH v6 2/8] dt-bindings: input: Add common HID properties
+ schema
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261207-b4-apple-mtp-keyboard-v6-1-5981a5a9700d@gmail.com>
+Message-Id: <20261207-b4-apple-mtp-keyboard-v6-2-5981a5a9700d@gmail.com>
 References: <20261207-b4-apple-mtp-keyboard-v6-0-5981a5a9700d@gmail.com>
 In-Reply-To: <20261207-b4-apple-mtp-keyboard-v6-0-5981a5a9700d@gmail.com>
 To: Sven Peter <sven@kernel.org>, Janne Grunau <j@jannau.net>, 
@@ -19,137 +19,52 @@ Cc: asahi@lists.linux.dev, linux-arm-kernel@lists.infradead.org,
  linux-kernel@vger.kernel.org, devicetree@vger.kernel.org, 
  linux-input@vger.kernel.org
 X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1796646898; l=4106;
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1796646898; l=1236;
  i=michael.reeves077@gmail.com; s=20261107; h=from:subject:message-id;
- bh=g9DTNmWFl5NeCmtAAKO5LkmwVAD9ApfGF280J12Dq7I=;
- b=Tt+37LJ9LXHKeTw2Jw/3wL8t6UZeuOKhJvtYV0j7ndgWoKxLmvceLXttjTWysHxCyVRyzCCX3
- xPNX482auNUBZIGOB6kKTL/R2cqQyshXVKx7ibNgOMWBXiOpsSRxIlF
+ bh=t7EN1ZkYNdmIydhLSTbmDbmk4Hyh/Oh8fykuEQ0DL4U=;
+ b=SnRyuTB3t6zBmJr/F/OkKdncQDfJTZAsnKPe6LXHOkD4RpjmTUSiHi3P6JKcmg1/zi3wPFUeB
+ 9rBeuCZ/ApuBA0PpnDm4CQQrxj+ffnj/hqa9+4w9OQkazIflDajNCLk
 X-Developer-Key: i=michael.reeves077@gmail.com; a=ed25519;
  pk=ykwkLcuByJYb/cdLc2UuoYP03pIzwrscEZg30+4tJL8=
 X-Endpoint-Received: by B4 Relay for michael.reeves077@gmail.com/20261107 with auth_id=1442
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-DockChannel is a FIFO and interrupt block used by Apple coprocessors
-to exchange byte-stream traffic with the AP.
+Add a shared schema for generic HID device properties, defining
+hid-country-code to represent the USB HID bCountryCode value for
+localized keyboard layouts.
 
-Describe it as a mailbox provider for HID and serial clients. The FIFO
-interrupt pair is configurable because MTP and DebugUSB use different
-pairs.
-
-Reviewed-by: Rob Herring (Arm) <robh@kernel.org>
-Reviewed-by: Neal Gompa <neal@gompa.dev>
 Signed-off-by: Michael Reeves <michael.reeves077@gmail.com>
 ---
- .../bindings/mailbox/apple,t8112-dockchannel.yaml  | 88 ++++++++++++++++++++++
- MAINTAINERS                                        |  1 +
- 2 files changed, 89 insertions(+)
+ Documentation/devicetree/bindings/input/hid.yaml | 21 +++++++++++++++++++++
+ 1 file changed, 21 insertions(+)
 
-diff --git a/Documentation/devicetree/bindings/mailbox/apple,t8112-dockchannel.yaml b/Documentation/devicetree/bindings/mailbox/apple,t8112-dockchannel.yaml
+diff --git a/Documentation/devicetree/bindings/input/hid.yaml b/Documentation/devicetree/bindings/input/hid.yaml
 new file mode 100644
-index 000000000000..9afd58613074
+index 000000000000..38a59e99e3cc
 --- /dev/null
-+++ b/Documentation/devicetree/bindings/mailbox/apple,t8112-dockchannel.yaml
-@@ -0,0 +1,88 @@
++++ b/Documentation/devicetree/bindings/input/hid.yaml
+@@ -0,0 +1,21 @@
 +# SPDX-License-Identifier: (GPL-2.0-only OR BSD-2-Clause)
 +%YAML 1.2
 +---
-+$id: http://devicetree.org/schemas/mailbox/apple,t8112-dockchannel.yaml#
++$id: http://devicetree.org/schemas/input/hid.yaml#
 +$schema: http://devicetree.org/meta-schemas/core.yaml#
 +
-+title: Apple DockChannel FIFO Mailbox
++title: HID Devices Common Properties
 +
 +maintainers:
 +  - Michael Reeves <michael.reeves077@gmail.com>
 +
-+description:
-+  DockChannel is a hardware FIFO and interrupt block used on Apple SoCs for
-+  low-latency byte stream communication with co-processors.
-+
 +properties:
-+  compatible:
-+    oneOf:
-+      - items:
-+          - const: apple,t8112-dockchannel
-+      - items:
-+          - enum:
-+              - apple,t6020-dockchannel
-+              - apple,t6030-dockchannel
-+              - apple,t6031-dockchannel
-+              - apple,t8122-dockchannel
-+          - const: apple,t8112-dockchannel
-+
-+  reg:
-+    items:
-+      - description: Interrupt control registers
-+      - description: FIFO configuration registers
-+      - description: FIFO data registers
-+
-+  reg-names:
-+    items:
-+      - const: irq
-+      - const: config
-+      - const: data
-+
-+  interrupts:
-+    maxItems: 1
-+
-+  "#mbox-cells":
-+    const: 0
-+
-+  apple,irq-index:
++  hid-country-code:
 +    $ref: /schemas/types.yaml#/definitions/uint32
-+    maximum: 15
-+    default: 1
-+    description: |
-+      Index of the FIFO interrupt pair in the interrupt control registers.
-+      TX uses bit (2 * index) and RX uses bit (2 * index + 1). The configuration
-+      and data register resources must describe the corresponding FIFO.
-+      If absent, pair 1 is used for compatibility with older keyboard nodes.
++    default: 0
++    maximum: 255
++    description:
++      USB HID country code (bCountryCode) for the keyboard layout variant.
++      The default value of 0 indicates a non-localized layout.
 +
-+  nonposted-mmio: true
-+
-+required:
-+  - compatible
-+  - reg
-+  - reg-names
-+  - interrupts
-+  - "#mbox-cells"
-+
-+additionalProperties: false
-+
-+examples:
-+  - |
-+    #include <dt-bindings/interrupt-controller/apple-aic.h>
-+    #include <dt-bindings/interrupt-controller/irq.h>
-+
-+    soc {
-+        #address-cells = <2>;
-+        #size-cells = <2>;
-+
-+        mailbox@24eb14000 {
-+            compatible = "apple,t8112-dockchannel";
-+            reg = <0x2 0x4eb14000 0x0 0x4000>,
-+                  <0x2 0x4eb30000 0x0 0x4000>,
-+                  <0x2 0x4eb34000 0x0 0x4000>;
-+            reg-names = "irq", "config", "data";
-+            interrupt-parent = <&aic>;
-+            interrupts = <AIC_IRQ 850 IRQ_TYPE_LEVEL_HIGH>;
-+            #mbox-cells = <0>;
-+            apple,irq-index = <1>;
-+        };
-+    };
-diff --git a/MAINTAINERS b/MAINTAINERS
-index 2f49dfb82fa2..0460fa60b458 100644
---- a/MAINTAINERS
-+++ b/MAINTAINERS
-@@ -2719,6 +2719,7 @@ F:	Documentation/devicetree/bindings/iommu/apple,dart.yaml
- F:	Documentation/devicetree/bindings/iommu/apple,sart.yaml
- F:	Documentation/devicetree/bindings/leds/backlight/apple,dwi-bl.yaml
- F:	Documentation/devicetree/bindings/mailbox/apple,mailbox.yaml
-+F:	Documentation/devicetree/bindings/mailbox/apple,t8112-dockchannel.yaml
- F:	Documentation/devicetree/bindings/mfd/apple,smc.yaml
- F:	Documentation/devicetree/bindings/net/bluetooth/brcm,bcm4377-bluetooth.yaml
- F:	Documentation/devicetree/bindings/nvme/apple,nvme-ans.yaml
++additionalProperties: true
 
 -- 
 2.56.0
