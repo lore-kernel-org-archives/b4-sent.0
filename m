@@ -1,83 +1,118 @@
-From: Athira Palliprath <palliprath@chromium.org>
-Date: Mon, 07 Dec 2026 09:55:31 +0000
-Subject: [PATCH v2 3/3] mmc: block: Reset card before final CQE recovery
- retry
+From: Daniel Turull <daniel.turull@ericsson.com>
+Date: Mon, 07 Dec 2026 11:39:56 +0100
+Subject: [PATCH v2] contributor-guide/submit-changes.rst: document sending
+ patches via B4 Relay
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261207-cqe-recovery-fix-v2-3-e5fe843058aa@chromium.org>
-References: <20261207-cqe-recovery-fix-v2-0-e5fe843058aa@chromium.org>
-In-Reply-To: <20261207-cqe-recovery-fix-v2-0-e5fe843058aa@chromium.org>
-To: Adrian Hunter <adrian.hunter@intel.com>, 
- Ritesh Harjani <ritesh.list@gmail.com>, Ulf Hansson <ulfh@kernel.org>
-Cc: linux-mmc@vger.kernel.org, linux-kernel@vger.kernel.org, 
- Athira Palliprath <palliprath@chromium.org>
-X-Mailer: b4 0.14.3
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1796637331; l=2108;
- i=palliprath@chromium.org; h=from:subject:message-id;
- bh=TssmgbBHFGGCOeX6x94hK+tlLVj/MbKuxJl50m/eUL0=;
- b=mHomIGvL4syEDFjZLsFI0ehHBo6lQJQC7jNxyikF5Ao6pSzBVq29VLMV2TjeCwSChJZK3F+Ea
- pCbh6/1OzVxC6T+qf4QonFmb4oOwSJ1U70tYTC4ZqXNBWBGjLzHEvVQ
-X-Developer-Key: i=palliprath@chromium.org; a=ed25519;
- pk=tumKET4w5oWCmHTf0TugEzwRThbeZ+jP/wMfBOM/w9U=
-X-Endpoint-Received: by B4 Relay for palliprath@chromium.org/default with auth_id=1651
+Message-Id: <20261207-b4-send-v2-1-07d6324d6616@ericsson.com>
+X-B4-Tracking: v=1; b=H4sIAPuMFmsC/2WOTQ7CIBBGr9LMWgxMsK2uvIfposBoMREMU4mm4
+ e7SunT5kvf9LMCUPDGcmgUSZc8+hgq4a8BOY7iR8K4yoMRWoeyE0YIpOGFbM2opNR56CdV+Jrr
+ 699Z0GX7ML3MnO6/x1Zg8zzF9tqmsVu+/NSuhhDad6m3rUOHxXO9Z5hj2Nj5gKKV8AXe3eB2zA
+ AAA
+X-Change-ID: 20261207-b4-send-c6ba40042580
+To: docs@lists.yoctoproject.org
+Cc: paul@pbarker.dev, Daniel Turull <daniel.turull@ericsson.com>
+X-Mailer: b4 0.16.0
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1796640004; l=4128;
+ i=daniel.turull@ericsson.com; s=20261207; h=from:subject:message-id;
+ bh=q2bqFhQHlbG72RjmqIayogr5rDhUZ58zRBlwGXWFtwY=;
+ b=zVQDKgD+bnUjjBeNV6xcWkJL5UxpFcrk5VARmpZ2Pz2HaP6DXb3rXgrFCrOcBkiAIBkx04Rrk
+ VHlUIn6W7f6A9WeScH3BiYrsx85sIUmS/V9NLnig3n/RB0lJGMB1qhE
+X-Developer-Key: i=daniel.turull@ericsson.com; a=ed25519;
+ pk=l8i3k/nkhhRRjA9MQqkvGuAzDX0l+jUmpNHcDq0yc1Q=
+X-Endpoint-Received: by B4 Relay for daniel.turull@ericsson.com/20261207 with auth_id=1774
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-Unlike non-CQE mmc_blk_mq_rw_recovery(), which explicitly performs
-mmc_blk_reset() before the final retry, CQE recovery retries
-MMC_CQE_RETRIES times and ends the request with BLK_STS_IOERR without
-ever calling mmc_hw_reset() as long as CMD48 (which ignores CRC)
-succeeds.
+Contributors who cannot use git send-email, for example because their
+corporate SMTP server is unavailable or alters messages, have no documented
+alternative. Add a section pointing to the b4 documentation and to Paul
+Barker's Yocto Project Summit presentation, and describing the Yocto Project
+specifics: the .b4-config files, and --set-presubject (or --set-prefixes for
+older b4 versions) for meta-openembedded.
 
-Mark mq->cqe_reset_needed in mmc_blk_cqe_complete_rq() when a failing
-request is requeued for its final retry during CQE recovery, so
-mmc_blk_cqe_recovery() executes mmc_blk_reset() before dispatching the
-last attempt.
-
-Signed-off-by: Athira Palliprath <palliprath@chromium.org>
+AI-Generated: Uses Kiro CLI
+Signed-off-by: Daniel Turull <daniel.turull@ericsson.com>
 ---
- drivers/mmc/core/block.c | 6 +++++-
- drivers/mmc/core/queue.h | 1 +
- 2 files changed, 6 insertions(+), 1 deletion(-)
+Changes in v2:
+- Link to v1: https://patch.msgid.link/20261207-b4-send-v1-1-4b718c6d2129@ericsson.com
+---
+Changes in v2:
+- Replace the main workflow and the web relay setup with links to the b4
+  documentation, as suggested by Antonin.
+- Mention that the .b4-config files may already set the subject prefixes.
+- Document --set-prefixes as the alternative to --set-presubject for b4
+  older than 0.15.
+- Note that format.subjectprefix does not work with b4 and link to the b4
+  configuration documentation for send-presubject.
+---
+ documentation/contributor-guide/submit-changes.rst | 47 ++++++++++++++++++++++
+ 1 file changed, 47 insertions(+)
 
-diff --git a/drivers/mmc/core/block.c b/drivers/mmc/core/block.c
-index a02bb2fee..f6efec29a 100644
---- a/drivers/mmc/core/block.c
-+++ b/drivers/mmc/core/block.c
-@@ -1545,6 +1545,8 @@ static void mmc_blk_cqe_complete_rq(struct mmc_queue *mq, struct request *req)
- 	if (err) {
- 		if (mqrq->retries++ < MMC_CQE_RETRIES) {
- 			mqrq->flags |= MQRQ_XFER_SINGLE_BLOCK;
-+			if (mq->in_recovery && mqrq->retries == MMC_CQE_RETRIES)
-+				mq->cqe_reset_needed = true;
- 			blk_mq_requeue_request(req, true);
- 		} else {
- 			blk_mq_end_request(req, BLK_STS_IOERR);
-@@ -1586,8 +1588,10 @@ void mmc_blk_cqe_recovery(struct mmc_queue *mq)
- 	pr_debug("%s: CQE recovery start\n", mmc_hostname(host));
+diff --git a/documentation/contributor-guide/submit-changes.rst b/documentation/contributor-guide/submit-changes.rst
+index 56e425043..e392dad22 100644
+--- a/documentation/contributor-guide/submit-changes.rst
++++ b/documentation/contributor-guide/submit-changes.rst
+@@ -538,6 +538,53 @@ with ``git send-email``, you can use Git configuration settings.
  
- 	err = mmc_cqe_recovery(host);
--	if (err)
-+	if (err || mq->cqe_reset_needed) {
-+		mq->cqe_reset_needed = false;
- 		mmc_blk_reset(mq->blkdata, host, MMC_BLK_CQE_RECOVERY);
-+	}
- 	mmc_blk_reset_success(mq->blkdata, MMC_BLK_CQE_RECOVERY);
+       $ git config --local format.subjectprefix "meta-something][PATCH"
  
- 	pr_debug("%s: CQE recovery done\n", mmc_hostname(host));
-diff --git a/drivers/mmc/core/queue.h b/drivers/mmc/core/queue.h
-index dd7211e3a..8745f5baf 100644
---- a/drivers/mmc/core/queue.h
-+++ b/drivers/mmc/core/queue.h
-@@ -87,6 +87,7 @@ struct mmc_queue {
- 	bool			busy;
- 	bool			recovery_needed;
- 	bool			in_recovery;
-+	bool			cqe_reset_needed;
- 	bool			rw_wait;
- 	bool			waiting;
- 	struct work_struct	recovery_work;
++Sending the Patches via B4 Relay
++================================
++
++If you cannot use ``git send-email`` because no SMTP server is available to
++you, or because your mail server alters outgoing messages (re-wrapping lines
++or adding disclaimer footers), you can use
++`b4 <https://b4.docs.kernel.org/>`__ instead. Besides managing cover letters,
++recipients, subject prefixes and series versions, ``b4`` can send patches over
++HTTPS through the `B4 Relay` web endpoint run by kernel.org.
++
++See the b4 documentation to
++`prepare your patch series
++<https://b4.docs.kernel.org/en/latest/contributor/prep.html>`__ and to
++`authenticate with the web submission endpoint
++<https://b4.docs.kernel.org/en/latest/contributor/send.html#authenticating-with-the-web-submission-endpoint>`__.
++Paul Barker's `Contributing with b4
++<https://pretalx.com/media/yocto-project-summit-2026-12/question_uploads/q8157-ABF_BDRQ83L.pdf>`__
++presentation at the Yocto Project Summit summarizes the workflow.
++
++Yocto Project Specifics
++-----------------------
++
++Repositories such as ``bitbake``, ``openembedded-core``, ``meta-yocto`` and
++``yocto-docs`` have a ``.b4-config`` file at their top level, which sets the
++mailing list for your patches, and possibly the subject prefixes. You do not
++need to pass the ``--to`` option or set the prefixes again for these
++repositories.
++
++For :oe_git:`meta-openembedded </meta-openembedded/>`, set the layer name as
++the subject prefix, to get subjects such as ``[meta-oe][PATCH]``::
++
++   $ b4 prep --set-presubject "[meta-oe]"
++
++The ``format.subjectprefix`` Git option mentioned above does not work with
++``b4``. See the `b4 configuration documentation
++<https://b4.docs.kernel.org/en/latest/config.html#term-b4.send-presubject>`__
++for the ``send-presubject`` setting, which you can add to a ``.b4-config`` file.
++
++.. note::
++
++   The ``--set-presubject`` option requires ``b4`` 0.15 or later. With an
++   older ``b4``, use ``b4 prep --set-prefixes meta-oe`` instead, which gives
++   subjects such as ``[PATCH meta-oe]``.
++
++Before sending to the mailing list for the first time, run ``b4 send --reflect``
++to check the result in your mailbox.
++
+ Using Scripts to Push a Change Upstream and Request a Pull
+ ==========================================================
+ 
 
--- 
-2.56.1.915.g69d5ec7298-goog
+---
+base-commit: 4b719f8868b343ec7e65c6a35c1c3e2e49b6eccd
+change-id: 20261207-b4-send-c6ba40042580
+
+Best regards,
+--  
+Daniel Turull <daniel.turull@ericsson.com>
 
