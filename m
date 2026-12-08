@@ -1,11 +1,11 @@
 From: Ernest Borowski <ernest.borowski.git@proton.me>
-Date: Tue, 08 Dec 2026 02:22:49 +0100
-Subject: [PATCH v6 15/16] ntfs: keep the allocation of a named stream on
- the stream inode
+Date: Tue, 08 Dec 2026 02:22:50 +0100
+Subject: [PATCH v6 16/16] ntfs: write through the page cache when direct
+ I/O hits a hole
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261208-b4-ntfs-delalloc-fixes-v6-15-90dd30989711@proton.me>
+Message-Id: <20261208-b4-ntfs-delalloc-fixes-v6-16-90dd30989711@proton.me>
 References: <20261208-b4-ntfs-delalloc-fixes-v6-0-90dd30989711@proton.me>
 In-Reply-To: <20261208-b4-ntfs-delalloc-fixes-v6-0-90dd30989711@proton.me>
 To: Namjae Jeon <linkinjeon@kernel.org>, Hyunchul Lee <hyc.lee@gmail.com>, 
@@ -16,115 +16,122 @@ Cc: Christian Brauner <brauner@kernel.org>, Christoph Hellwig <hch@lst.de>,
  linux-kernel@vger.kernel.org, Zhan Xusheng <zhanxusheng1024@gmail.com>, 
  stable@vger.kernel.org, Ernest Borowski <ernest.borowski.git@proton.me>
 X-Mailer: b4 0.15.2
-X-Developer-Signature: v=1; a=openpgp-sha256; l=4126;
+X-Developer-Signature: v=1; a=openpgp-sha256; l=4748;
  i=ernest.borowski.git@proton.me; s=default; h=from:subject:message-id;
- bh=FnD3uTwURWaEtZzUhjduSASMnbkVqvB6BljOhE7noh0=;
- b=owGbwMvMwCVWzJ65uCpJ5D/jabUkhmzx6LsP7ZYVnOZZYt+oL7WyTOGWotvPgBpmK3UXMbbvO
- ywX8W3rKGVhEONikBVTZOn4fyPEJ+Tbp2VxWn0wc1iZQIYwcHEKwESYFBgZdp9p2zu32uDL9Ddf
- p1z4/Tzr1TQfdYY/5xQyXIoqf08x+c3IMO+fUNp+ZaWsIv2O13+3zT8yVzX56HRd/lWzPzDmFUd
- tYwUA
+ bh=GiD7E8Ztp1HirzlYZrk5Maz04n1lk5N7umo7qFpZ2bU=;
+ b=owGbwMvMwCVWzJ65uCpJ5D/jabUkhmzx6Lv3Z5pz5Ee6ad24cCHslvPzK0+POTouXsChe/Tux
+ pVXi4ovd5SyMIhxMciKKbJ0/L8R4hPy7dOyOK0+mDmsTCBDGLg4BWAiZ3gZGQ7OeDw/Z5XSCf4w
+ r8gyzSnnmW5r7Iuf0MrVZrjgZlj2qlSG/4HvvuXOWF27q27m2YmL5dWXXUiu2Rd7YuYk4dPvkrW
+ XhfAAAA==
 X-Developer-Key: i=ernest.borowski.git@proton.me; a=openpgp;
  fpr=88FFD8544C54F6F2A65E2A8E730769A37A6214FF
 X-Endpoint-Received: by B4 Relay for ernest.borowski.git@proton.me/default with auth_id=1589
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-A named stream has an inode of its own, and ntfs_read_locked_attr_inode()
-sets its i_blocks from the stream's allocated (or compressed) size, while
-the base inode's i_blocks describes the unnamed data stream.  Once the
-stream's runlist changes, though, ntfs_attr_update_meta(),
-ntfs_non_resident_attr_shrink() and the rollback in
-ntfs_non_resident_attr_expand() store the stream's size in the i_blocks
-of the base inode.  st_blocks of the stream then stays at what it was
-when the inode was read, and st_blocks of the file shows the size of its
-stream, until the inodes are read again.
+A direct I/O write into a hole allocates the clusters in
+ntfs_write_da_iomap_begin_non_resident(): ntfs_attr_map_cluster() puts
+the new cluster numbers into the runlist, and the data reaches them
+only when the bios complete.  Buffered reads that do not take the inode
+lock (page faults, splice()), and any read once an asynchronous write
+has dropped it, map the new clusters in that window and read what they
+held before, data of deleted files.  The partial clusters at the start
+and the end of the write are zeroed on disk only after the runlist
+shows them, which opens the same window for the parts the write does
+not cover; a reader can leave the old data in the page cache there.
+initialized_size covers the write before it is issued, so appending
+writes are affected as well.
 
-Reproducer: write 1 MiB into the named stream of an empty file and
-fsync it.  stat of the stream reports 0 blocks and stat of the file
-2048, and the other way round after a remount.
+Reproducer: fill the free space of a volume with a marker pattern and
+delete it, create a sparse file, and fill its holes with O_DIRECT
+writes while other processes read the clusters being written through
+new mappings and splice() after dropping the page cache.  The marker
+shows up within the first two writes, with 4 KiB and with 64 KiB
+clusters.
 
-Set i_blocks on the stream inode for named streams.  The other
-attribute inodes keep reporting on the base inode, so a directory still
-shows the size of its index allocation.
+NTFS has no unwritten extents to hide the clusters until the data is
+there, so do what ext2 and gfs2 do: ->iomap_begin() returns -ENOTBLK
+for a hole instead of allocating, and ntfs_dio_write_iter() writes the
+rest of the request through the page cache with delayed allocation,
+then writes it back and invalidates the page cache as before.
+Overwrites of allocated clusters stay direct.  The only clusters direct
+I/O still allocates are those of a delalloc run whose folios are gone
+(writeback failed to allocate it); zero them on disk before the runlist
+shows them, like a write fault does, instead of zeroing only the partial
+clusters at the edges after they are mapped.
 
-Fixes: 495e90fa3348 ("ntfs: update attrib operations")
+Fixes: b041ca562526 ("ntfs: update iomap and address space operations")
 Cc: stable@vger.kernel.org
 Signed-off-by: Ernest Borowski <ernest.borowski.git@proton.me>
 ---
- fs/ntfs/attrib.c | 39 +++++++++++++++++++++++----------------
- 1 file changed, 23 insertions(+), 16 deletions(-)
+ fs/ntfs/iomap.c | 37 ++++++++++++++-----------------------
+ 1 file changed, 14 insertions(+), 23 deletions(-)
 
-diff --git a/fs/ntfs/attrib.c b/fs/ntfs/attrib.c
-index 07b70290b84..2585c367144 100644
---- a/fs/ntfs/attrib.c
-+++ b/fs/ntfs/attrib.c
-@@ -3757,6 +3757,22 @@ int ntfs_attr_record_move_away(struct ntfs_attr_search_ctx *ctx, int extra)
- 	return err;
- }
- 
-+/*
-+ * Set i_blocks from the allocation of the attribute @ni.  A named stream
-+ * reports its own allocation, like ntfs_read_locked_attr_inode() sets it;
-+ * other attribute inodes (the directory index) report on @base_ni.
-+ */
-+static void ntfs_attr_update_i_blocks(struct ntfs_inode *ni,
-+				      struct ntfs_inode *base_ni)
-+{
-+	struct inode *vi = VFS_I(ntfs_inode_is_named_stream(ni) ? ni : base_ni);
-+
-+	if (NInoSparse(ni) || NInoCompressed(ni))
-+		vi->i_blocks = ni->itype.compressed.size >> 9;
-+	else
-+		vi->i_blocks = ni->allocated_size >> 9;
-+}
-+
- /*
-  * If we are in the first extent, then set/clean sparse bit,
-  * update allocated and compressed size.
-@@ -3875,10 +3891,7 @@ static int ntfs_attr_update_meta(struct attr_record *a, struct ntfs_inode *ni,
- 		a->data.non_resident.compressed_size = cpu_to_le64(new_compr_size);
- 	}
- 
--	if (NInoSparse(ni) || NInoCompressed(ni))
--		VFS_I(base_ni)->i_blocks = ni->itype.compressed.size >> 9;
--	else
--		VFS_I(base_ni)->i_blocks = ni->allocated_size >> 9;
-+	ntfs_attr_update_i_blocks(ni, base_ni);
+diff --git a/fs/ntfs/iomap.c b/fs/ntfs/iomap.c
+index 949a1dc6849..4a648c0aa8c 100644
+--- a/fs/ntfs/iomap.c
++++ b/fs/ntfs/iomap.c
+@@ -718,6 +718,16 @@ static int ntfs_write_da_iomap_begin_non_resident(struct inode *inode,
+ 	zero_new = (ntfs_iomap_flags & NTFS_IOMAP_FLAGS_MKWRITE &&
+ 		    (offset | length) & vol->cluster_size_mask) ||
+ 		   ntfs_iomap_flags & NTFS_IOMAP_FLAGS_ZERO_NEW;
++	/*
++	 * Direct I/O does not fill holes: the new clusters would be in the
++	 * runlist, readable by buffered reads, page faults and splice(),
++	 * before the data reaches them.  ntfs_dio_write_iter() writes the
++	 * rest of the request through the page cache instead.  It can still
++	 * allocate a delalloc run whose folios are gone (writeback failed to
++	 * allocate it), so zero what it allocates before the runlist shows it.
++	 */
++	if (ntfs_iomap_flags & NTFS_IOMAP_FLAGS_DIO)
++		zero_new = true;
+ 	down_write(&ni->runlist.lock);
  	/*
- 	 * Set FILE_NAME dirty flag, to update sparse bit and
- 	 * allocated size in the index.
-@@ -4646,14 +4659,10 @@ static int ntfs_non_resident_attr_shrink(struct ntfs_inode *ni,
- 		/* Prepare to mapping pairs update. */
- 		ni->allocated_size = ntfs_cluster_to_bytes(vol, first_free_vcn);
- 
--		if (NInoSparse(ni) || NInoCompressed(ni)) {
--			if (nr_freed_clusters) {
--				ni->itype.compressed.size -=
--					ntfs_cluster_to_bytes(vol, nr_freed_clusters);
--				VFS_I(base_ni)->i_blocks = ni->itype.compressed.size >> 9;
--			}
--		} else
--			VFS_I(base_ni)->i_blocks = ni->allocated_size >> 9;
-+		if ((NInoSparse(ni) || NInoCompressed(ni)) && nr_freed_clusters)
-+			ni->itype.compressed.size -=
-+				ntfs_cluster_to_bytes(vol, nr_freed_clusters);
-+		ntfs_attr_update_i_blocks(ni, base_ni);
- 
- 		/* Write mapping pairs for new runlist. */
- 		err = ntfs_attr_update_mapping_pairs_locked(ni, 0, ni);
-@@ -5050,11 +5059,9 @@ static int ntfs_non_resident_attr_expand(struct ntfs_inode *ni, const s64 newsiz
- 		if (__ntfs_attr_update_mapping_pairs(ni, 0, ni, true))
- 			ntfs_error(sb, "Failed to restore old mapping pairs");
- 
--		if (NInoSparse(ni) || NInoCompressed(ni)) {
-+		if (NInoSparse(ni) || NInoCompressed(ni))
- 			ni->itype.compressed.size =  org_compressed_size;
--			VFS_I(base_ni)->i_blocks = ni->itype.compressed.size >> 9;
--		} else
--			VFS_I(base_ni)->i_blocks = ni->allocated_size >> 9;
-+		ntfs_attr_update_i_blocks(ni, base_ni);
+ 	 * ntfs_writeback_range() checked the uncopied range under an earlier
+@@ -733,11 +743,14 @@ static int ntfs_write_da_iomap_begin_non_resident(struct inode *inode,
  	}
- 	if (!runlist_locked)
- 		up_write(&ni->runlist.lock);
+ 	err = ntfs_attr_map_cluster(ni, vcn, &start_lcn, &lcn_count,
+ 			max_clu_count, &balloc, update_mp,
+-			ntfs_iomap_flags & NTFS_IOMAP_FLAGS_WRITEBACK, zero_new);
++			ntfs_iomap_flags & (NTFS_IOMAP_FLAGS_WRITEBACK |
++					    NTFS_IOMAP_FLAGS_DIO), zero_new);
+ 	up_write(&ni->runlist.lock);
+ 	mutex_unlock(&mrec_ni->mrec_lock);
+ 	if (err)
+ 		return err;
++	if (ntfs_iomap_flags & NTFS_IOMAP_FLAGS_DIO && start_lcn == LCN_HOLE)
++		return -ENOTBLK;
+ 
+ 	iomap->bdev = inode->i_sb->s_bdev;
+ 	iomap->offset = offset;
+@@ -757,28 +770,6 @@ static int ntfs_write_da_iomap_begin_non_resident(struct inode *inode,
+ 
+ 	iomap->addr = ntfs_cluster_to_bytes(vol, start_lcn) + vcn_ofs;
+ 
+-	if (balloc == true) {
+-		if (flags & IOMAP_DIRECT) {
+-			loff_t end = offset + length;
+-
+-			if (vcn_ofs || ((vol->cluster_size > iomap->length) &&
+-					end < ni->initialized_size))
+-				err = ntfs_dio_zero_range(inode,
+-							  start_lcn <<
+-							  vol->cluster_size_bits,
+-							  vol->cluster_size);
+-			if (!err && lcn_count > 1 &&
+-			    (iomap->length & vol->cluster_size_mask &&
+-			     end < ni->initialized_size))
+-				err = ntfs_dio_zero_range(inode,
+-							  (start_lcn + lcn_count - 1) <<
+-							  vol->cluster_size_bits,
+-							  vol->cluster_size);
+-		}
+-		if (err < 0)
+-			return err;
+-	}
+-
+ 	if (ntfs_iomap_flags & NTFS_IOMAP_FLAGS_MKWRITE &&
+ 	    iomap->offset + iomap->length > ni->initialized_size) {
+ 		err = ntfs_attr_set_initialized_size(ni,
 
 -- 
 2.56.1
