@@ -1,197 +1,78 @@
-From: Devon Openheim <devopenm@proton.me>
-Date: Tue, 08 Dec 2026 19:43:33 +0100
-Subject: [PATCH v2] drm/msm: drop unused GPU vdd/vddcx regulator lookups
+From: Zhongyuan Zhang <zhongyuan026@gmail.com>
+Date: Tue, 08 Dec 2026 19:46:22 +0100
+Subject: [PATCH] wifi: ath12k: skip hardware rfkill setup on the Xiaomi 13
+ Ultra
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261208-msm-gpu-defer-v2-1-1795f788ff68@proton.me>
-X-B4-Tracking: v=1; b=H4sIAAAAAAAC/3WNyw6CMBBFf4XM2jF0VCys/A/DgscANSlt2kI0p
- P9uwbXLk5x77gaenWIPVbaB41V5ZeYEdMqgm5p5ZFR9YqCcCkG5RO01jnbBngd2WFIh5W3oL9f
- 8DmljHQ/qffSe9Y/90r64C3tkNyblg3Gf43AVu/evvQoUWEhqJZdErWge1plg5rNmqGOMXzqpf
- O+8AAAA
-X-Change-ID: 20261208-msm-gpu-defer-926885fd3407
-To: Rob Clark <robin.clark@oss.qualcomm.com>, Sean Paul <sean@poorly.run>, 
- Konrad Dybcio <konradybcio@kernel.org>, 
- Akhil P Oommen <akhilpo@oss.qualcomm.com>, 
- Dmitry Baryshkov <lumag@kernel.org>, 
- Abhinav Kumar <abhinav.kumar@linux.dev>, 
- Jessica Zhang <jesszhan0024@gmail.com>, 
- Marijn Suijten <marijn.suijten@somainline.org>, 
- David Airlie <airlied@gmail.com>, Simona Vetter <simona@ffwll.ch>
-Cc: linux-arm-msm@vger.kernel.org, dri-devel@lists.freedesktop.org, 
- freedreno@lists.freedesktop.org, linux-kernel@vger.kernel.org, 
- Devon Openheim <devopenm@proton.me>
+Message-Id: <20261208-upstream-ishtar-ath12k-v1-1-c884a13a310b@gmail.com>
+X-B4-Tracking: v=1; b=H4sIAAAAAAAC/yWMQQ6CMBBFr0Jm7UTaSI1exbiYlsFWQyUzxZAQ7
+ i7V5fv5762gLIkVrs0Kwp+k6Z13MIcGQqT8YEz9zmBb64xtTzhPWoRpxKSxkCCVaOwLz6E3rgt
+ uoEsHuzwJD2n5hW/3P+vsnxxKrdWHJ2X0QjnEOmVeynEkLSywbV/IPRmamAAAAA==
+X-Change-ID: 20261204-upstream-ishtar-ath12k-7cd165c6fa95
+To: Jeff Johnson <jjohnson@kernel.org>
+Cc: linux-wireless@vger.kernel.org, ath12k@lists.infradead.org, 
+ phone-devel@vger.kernel.org, Zhongyuan Zhang <zhongyuan026@gmail.com>
 X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1796755413; l=5046;
- i=devopenm@proton.me; s=20261208; h=from:subject:message-id;
- bh=fl3oDEGFr55xlNbchK3V2qxhP5BorlbZdblJ9b6i7Y0=;
- b=Ra2BtKKuJpcoqd1Pk2TCp7UPqReo3O5ZJtjl5qFhRbUnD9gcjt/UnFJL1IDa+HDfZq6Kklgil
- IdwUhXvhns2AzJSHo9Nx8ZqHXvF/VNTGPVcVxbyhZDpsfTWbFrDbOwx
-X-Developer-Key: i=devopenm@proton.me; a=ed25519;
- pk=5QN9wX/PLHcvwrRZJtOUPxIcu+sgtgwwMGDIbYnlbeM=
-X-Endpoint-Received: by B4 Relay for devopenm@proton.me/20261208 with auth_id=1792
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1796755583; l=1975;
+ i=zhongyuan026@gmail.com; s=20261204; h=from:subject:message-id;
+ bh=RN87zal1u4esQSWUtyapd1aBpgeIdSRpcu73lUB8/gs=;
+ b=Dd3gjxrvInIoG8idKZ3AehKJt9BcU6gRxZjodvTD7LOCvz02AyMML1+xKSy1A3J2wY7eEHLlc
+ S98muKRiLDTDOFb0HGzVhOHCZcU5q8WvbPpOdfsH0fsu8Jx4nE9Hr7E
+X-Developer-Key: i=zhongyuan026@gmail.com; a=ed25519;
+ pk=LXUzJruFhHk72kGUipnMzWjZmowP81WocjfgTfEt5CU=
+X-Endpoint-Received: by B4 Relay for zhongyuan026@gmail.com/20261204 with auth_id=1741
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-gpu_reg ("vdd") and gpu_cx ("vddcx") are legacy regulator lookups from
-before power supplies were modelled with genpd. Neither supply is
-described by the GPU binding, and no qcom,adreno node under arch/arm/ or
-arch/arm64/ declares them.
+On the Xiaomi 13 Ultra (SM8550, WCN7850 on PCIe), the WCN7850
+hardware rfkill input reads as "radio off", as on the Microsoft
+Surface machines already in the table, so Wi-Fi stays hard-blocked
+and the interface cannot be brought up:
 
-On genpd-based platforms such as MSM8937 the lookups only produce
-"supply vdd not found, using dummy regulator" messages (and the same for
-vddcx) during probe. Drop the lookups along with the enable/disable
-helpers that were their only users, and the now unused regulator include.
+  phy0: wlan soft=0 hard=1
 
-Removing that include leaves msm_gem_shrinker.c without the <linux/swap.h>
-declarations it relied on indirectly, so include the header there
-directly.
+Add the board to the broken rfkill table.
 
-Suggested-by: Rob Clark <robin.clark@oss.qualcomm.com>
-Signed-off-by: Devon Openheim <devopenm@proton.me>
+Tested on the Xiaomi 13 Ultra with next-20261203 and the board device
+tree: without this change the interface is hard-blocked; with it the
+block is gone, and the interface scans and connects to an access
+point.
+
+Assisted-by: Claude:claude-opus-5-5
+Signed-off-by: Zhongyuan Zhang <zhongyuan026@gmail.com>
 ---
-The MSM GPU driver still looks up "vdd" and "vddcx" regulators for the GPU
-device. These predate genpd, when power supplies were modelled as
-regulators, and neither supply is described by the GPU binding. No
-qcom,adreno node under arch/arm/ or arch/arm64/ declares them either, so
-the lookups only trigger dummy-regulator probe warnings on genpd-based
-platforms such as MSM8937.
+The board device tree (compatible "xiaomi,ishtar") was applied to the
+qcom tree by Bjorn (commit d8c28a57051b, "arm64: dts: qcom: Add Xiaomi
+13 Ultra"):
+https://lore.kernel.org/r/20261204-upstream-ishtar-dts-v1-0-b11242304cd1@gmail.com
 
-v1 converted the lookups to devm_regulator_get_optional(). Following Rob's
-review, drop the regulator handling entirely instead.
+Tool use (Documentation/process/generated-content.rst): this one-line
+patch and its description were prepared with an AI coding assistant,
+Claude (claude-opus-5-5), credited in the Assisted-by: tag, which also
+ran the test on the phone. I reviewed the patch and take responsibility
+for it.
 ---
-Changes in v2:
-- Drop the unused vdd/vddcx regulator lookups and their enable/disable
-  helpers instead of converting them to devm_regulator_get_optional(),
-  after verifying that no upstream qcom,adreno node uses either supply.
-- Link to v1: https://patch.msgid.link/20261208-msm-gpu-defer-v1-1-682b8e922b1a@proton.me
----
- drivers/gpu/drm/msm/msm_gem_shrinker.c |  1 +
- drivers/gpu/drm/msm/msm_gpu.c          | 52 ----------------------------------
- drivers/gpu/drm/msm/msm_gpu.h          |  2 --
- 3 files changed, 1 insertion(+), 54 deletions(-)
+ drivers/net/wireless/ath/ath12k/core.c | 1 +
+ 1 file changed, 1 insertion(+)
 
-diff --git a/drivers/gpu/drm/msm/msm_gem_shrinker.c b/drivers/gpu/drm/msm/msm_gem_shrinker.c
-index 52a8f5fae..e4a91fb68 100644
---- a/drivers/gpu/drm/msm/msm_gem_shrinker.c
-+++ b/drivers/gpu/drm/msm/msm_gem_shrinker.c
-@@ -6,6 +6,7 @@
+diff --git a/drivers/net/wireless/ath/ath12k/core.c b/drivers/net/wireless/ath/ath12k/core.c
+index 6e0bb1fecc09..bfc0edfc3257 100644
+--- a/drivers/net/wireless/ath/ath12k/core.c
++++ b/drivers/net/wireless/ath/ath12k/core.c
+@@ -87,6 +87,7 @@ static const struct ath12k_core_broken_rfkill_table {
+ 	{ ATH12K_HW_WCN7850_HW20, "microsoft,denali" },
+ 	{ ATH12K_HW_WCN7850_HW20, "microsoft,romulus13" },
+ 	{ ATH12K_HW_WCN7850_HW20, "microsoft,romulus15" },
++	{ ATH12K_HW_WCN7850_HW20, "xiaomi,ishtar" },
+ 	{ /* Sentinel */ }
+ };
  
- #include <linux/vmalloc.h>
- #include <linux/sched/mm.h>
-+#include <linux/swap.h>
- 
- #include "msm_drv.h"
- #include "msm_gem.h"
-diff --git a/drivers/gpu/drm/msm/msm_gpu.c b/drivers/gpu/drm/msm/msm_gpu.c
-index 831911904..b1ed71662 100644
---- a/drivers/gpu/drm/msm/msm_gpu.c
-+++ b/drivers/gpu/drm/msm/msm_gpu.c
-@@ -23,39 +23,6 @@
-  * Power Management:
-  */
- 
--static int enable_pwrrail(struct msm_gpu *gpu)
--{
--	struct drm_device *dev = gpu->dev;
--	int ret = 0;
--
--	if (gpu->gpu_reg) {
--		ret = regulator_enable(gpu->gpu_reg);
--		if (ret) {
--			DRM_DEV_ERROR(dev->dev, "failed to enable 'gpu_reg': %d\n", ret);
--			return ret;
--		}
--	}
--
--	if (gpu->gpu_cx) {
--		ret = regulator_enable(gpu->gpu_cx);
--		if (ret) {
--			DRM_DEV_ERROR(dev->dev, "failed to enable 'gpu_cx': %d\n", ret);
--			return ret;
--		}
--	}
--
--	return 0;
--}
--
--static int disable_pwrrail(struct msm_gpu *gpu)
--{
--	if (gpu->gpu_cx)
--		regulator_disable(gpu->gpu_cx);
--	if (gpu->gpu_reg)
--		regulator_disable(gpu->gpu_reg);
--	return 0;
--}
--
- static int enable_clk(struct msm_gpu *gpu)
- {
- 	if (gpu->core_clk && gpu->fast_rate)
-@@ -104,10 +71,6 @@ int msm_gpu_pm_resume(struct msm_gpu *gpu)
- 	DBG("%s", gpu->name);
- 	trace_msm_gpu_resume(0);
- 
--	ret = enable_pwrrail(gpu);
--	if (ret)
--		return ret;
--
- 	ret = enable_clk(gpu);
- 	if (ret)
- 		return ret;
-@@ -140,10 +103,6 @@ int msm_gpu_pm_suspend(struct msm_gpu *gpu)
- 	if (ret)
- 		return ret;
- 
--	ret = disable_pwrrail(gpu);
--	if (ret)
--		return ret;
--
- 	gpu->suspend_count++;
- 
- 	return 0;
-@@ -955,17 +914,6 @@ int msm_gpu_init(struct drm_device *drm, struct platform_device *pdev,
- 	if (IS_ERR(gpu->ebi1_clk))
- 		gpu->ebi1_clk = NULL;
- 
--	/* Acquire regulators: */
--	gpu->gpu_reg = devm_regulator_get(&pdev->dev, "vdd");
--	DBG("gpu_reg: %p", gpu->gpu_reg);
--	if (IS_ERR(gpu->gpu_reg))
--		gpu->gpu_reg = NULL;
--
--	gpu->gpu_cx = devm_regulator_get(&pdev->dev, "vddcx");
--	DBG("gpu_cx: %p", gpu->gpu_cx);
--	if (IS_ERR(gpu->gpu_cx))
--		gpu->gpu_cx = NULL;
--
- 	platform_set_drvdata(pdev, &gpu->adreno_smmu);
- 
- 	msm_devfreq_init(gpu);
-diff --git a/drivers/gpu/drm/msm/msm_gpu.h b/drivers/gpu/drm/msm/msm_gpu.h
-index bc5b31eb1..eef122d3b 100644
---- a/drivers/gpu/drm/msm/msm_gpu.h
-+++ b/drivers/gpu/drm/msm/msm_gpu.h
-@@ -12,7 +12,6 @@
- #include <linux/devfreq.h>
- #include <linux/interconnect.h>
- #include <linux/pm_opp.h>
--#include <linux/regulator/consumer.h>
- 
- #include "msm_drv.h"
- #include "msm_fence.h"
-@@ -224,7 +223,6 @@ struct msm_gpu {
- 	struct drm_gpuvm *vm;
- 
- 	/* Power Control: */
--	struct regulator *gpu_reg, *gpu_cx;
- 	struct clk_bulk_data *grp_clks;
- 	int nr_clocks;
- 	struct clk *ebi1_clk, *core_clk, *rbbmtimer_clk;
 
 ---
-base-commit: 36727e33dc6a7655d52370afb22696a0b418d70c
-change-id: 20261208-msm-gpu-defer-926885fd3407
+base-commit: 0b5bb03d26a268f2606e3f574b277a1105136328
+change-id: 20261204-upstream-ishtar-ath12k-7cd165c6fa95
 
 Best regards,
 --  
-Devon Openheim <devopenm@proton.me>
+Zhongyuan Zhang <zhongyuan026@gmail.com>
 
