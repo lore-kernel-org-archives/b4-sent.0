@@ -1,174 +1,322 @@
-From: Nick Dowsett <nick42d@gmail.com>
-Date: Tue, 08 Dec 2026 18:13:43 +0800
-Subject: [PATCH v3 5/5] rust: wmi: add Buffer and Device::invoke_method()
-MIME-Version: 1.0
+From: Bin Luo <luob87709@gmail.com>
+To: Mauro Carvalho Chehab <mchehab@kernel.org>, linux-media@vger.kernel.org
+Cc: Hans Verkuil <hverkuil@kernel.org>, 
+ Nicolas Dufresne <nicolas.dufresne@collabora.com>, 
+ linux-kernel@vger.kernel.org, stable@vger.kernel.org
+Subject: [PATCH] media: v4l2-mem2mem: fix job_work and m2m_ctx teardown
+ use-after-free
+Date: Tue, 08 Dec 2026 18:29:12 +0800
+Message-ID: <20261208102912.368-1-luob87709@gmail.com>
 Content-Type: text/plain; charset="utf-8"
-Content-Transfer-Encoding: 7bit
-Message-Id: <20261208-rust-wmi-v3-5-d9a4439612ed@gmail.com>
-References: <20261208-rust-wmi-v3-0-d9a4439612ed@gmail.com>
-In-Reply-To: <20261208-rust-wmi-v3-0-d9a4439612ed@gmail.com>
-To: Armin Wolf <W_Armin@gmx.de>, Miguel Ojeda <ojeda@kernel.org>, 
- Boqun Feng <boqun@kernel.org>, Gary Guo <gary@garyguo.net>, 
- =?utf-8?q?Bj=C3=B6rn_Roy_Baron?= <bjorn3_gh@protonmail.com>, 
- Benno Lossin <lossin@kernel.org>, Andreas Hindborg <a.hindborg@kernel.org>, 
- Alice Ryhl <aliceryhl@google.com>, Trevor Gross <tmgross@umich.edu>, 
- Danilo Krummrich <dakr@kernel.org>, 
- Daniel Almeida <daniel.almeida@collabora.com>, 
- Tamir Duberstein <tamird@kernel.org>, 
- Alexandre Courbot <acourbot@nvidia.com>, 
- =?utf-8?q?Onur_=C3=96zkan?= <work@onurozkan.dev>
-Cc: platform-driver-x86@vger.kernel.org, rust-for-linux@vger.kernel.org, 
- linux-kernel@vger.kernel.org, Nick Dowsett <nick42d@gmail.com>
-X-Mailer: b4 0.15.2
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1796724886; l=5581;
- i=nick42d@gmail.com; s=20261127; h=from:subject:message-id;
- bh=rZOy2pTArJwhZYH36ZN0DVz505P3ou9FNIYnlMTOGgQ=;
- b=+LGu6T4lv+H+Jb25jjQCqPuvfBfBHRapFwEHDiJ8SeQQ6o4ToTI/7+xqf2taN4O16v6m+yW8l
- wo5K2FSFaqDC5BqCIvUr9NO1WkpOpgn3w2e2drZmlBosEiVDzuCRvrl
-X-Developer-Key: i=nick42d@gmail.com; a=ed25519;
- pk=rewGRrQm8GTjt8ii+wLiI2tUWP5gtTF4pntVEMNXrj8=
-X-Endpoint-Received: by B4 Relay for nick42d@gmail.com/20261127 with auth_id=1660
+Content-Transfer-Encoding: 8bit
+MIME-Version: 1.0
+X-Mailer: b4 0.16.0
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1796725752; l=10453;
+ i=luob87709@gmail.com; h=from:subject:message-id;
+ bh=iyHjE4duZsrUglK/QDHd9ApNzH7tParsigPI7++dZmU=;
+ b=texkx1Eo95UYP5WoKtW42kT3zecBBYwnqVEUzJ8Qvd4AkJy8M373SAd1xpYDgEA+byXo5zpvu
+ EEHyHscXuF7Bnn9kBM8N+bRJO0qsWvygp1VO3Kh/cQgYzdrXmJVjKWb
+X-Developer-Key: i=luob87709@gmail.com; a=ed25519;
+ pk=qac/JyfPpjPD91IsbcZY5AvHG2LdM5meIPeVzh4kuN0=
+X-Endpoint-Received: by B4 Relay for luob87709@gmail.com/default with auth_id=1739
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-Adds RAII abstraction wrapping `struct wmi_buffer`, and implements
-abstraction for `wmidev_invoke_method`. Additionally, implements `Sync`
-for `Device<device::Bound>`.
+From: Bin Luo <luob87709@gmail.com>
 
-Signed-off-by: Nick Dowsett <nick42d@gmail.com>
+v4l2_m2m_release() directly frees m2m_dev without cancelling or waiting
+for m2m_dev->job_work, which is scheduled asynchronously from
+v4l2_m2m_job_finish() and v4l2_m2m_buf_done_and_job_finish().
+
+When a device is unbound while a context is streaming and the last file
+descriptor is closed right after a job finishes, v4l2_m2m_ctx_release()
+returns immediately and video_device release calls v4l2_m2m_release()
+while job_work is still pending or running on system_wq. This triggers
+an active work_struct free warning under CONFIG_DEBUG_OBJECTS_WORK and a
+use-after-free in v4l2_m2m_device_run_work() -> v4l2_m2m_try_run():
+
+  [    3.071344] ODEBUG: free active (active state 0) object: 0000000017ad6ea0 object type: work_struct hint: v4l2_m2m_device_run_work+0x0/0x20
+  [    3.263030]  debug_check_no_obj_freed+0x4b7/0x600
+  [    3.298675]  kfree+0x2e0/0x530
+  [    3.309676]  vim2m_device_release+0x47/0x70
+  [    3.315001]  device_release+0xcd/0x240
+  [    3.318657]  kobject_put+0x14d/0x280
+  [    3.323925]  v4l2_release+0x2e6/0x3c0
+
+In addition, v4l2_m2m_job_finish() and v4l2_m2m_buf_done_and_job_finish()
+currently clear TRANS_RUNNING, wake up m2m_ctx->finished, and release
+m2m_dev->job_spinlock before calling v4l2_m2m_schedule_next_job(). A
+concurrent v4l2_m2m_cancel_job() -> v4l2_m2m_ctx_release() can wake up
+and free m2m_ctx (and subsequently m2m_dev) while
+v4l2_m2m_schedule_next_job() is still dereferencing m2m_ctx and
+scheduling m2m_dev->job_work. Likewise, wait_event() in
+v4l2_m2m_cancel_job() checks TRANS_RUNNING without holding job_spinlock
+and can return before wake_up(&m2m_ctx->finished) completes.
+
+Fix these teardown races by:
+- Calling __v4l2_m2m_try_queue_locked() and scheduling job_work (only
+  when job_queue is non-empty) inside _v4l2_m2m_job_finish() under
+  m2m_dev->job_spinlock before clearing TRANS_RUNNING and waking waiters.
+- Acquiring and releasing m2m_dev->job_spinlock after wait_event() in
+  v4l2_m2m_cancel_job() so _v4l2_m2m_job_finish() has finished touching
+  m2m_ctx before v4l2_m2m_cancel_job() returns.
+- Calling disable_work_sync(&m2m_dev->job_work) before kfree(m2m_dev) in
+  v4l2_m2m_release(), while preserving NULL-safety.
+
+Fixes: cbd9463da1b1 ("media: v4l2-mem2mem: Avoid calling .device_run in v4l2_m2m_job_finish")
+Cc: stable@vger.kernel.org
+Signed-off-by: Bin Luo <luob87709@gmail.com>
 ---
- rust/kernel/wmi.rs | 100 ++++++++++++++++++++++++++++++++++++++++++++++++++++-
- 1 file changed, 99 insertions(+), 1 deletion(-)
+ drivers/media/v4l2-core/v4l2-mem2mem.c | 113 ++++++++++++-------------
+ 1 file changed, 55 insertions(+), 58 deletions(-)
 
-diff --git a/rust/kernel/wmi.rs b/rust/kernel/wmi.rs
-index a1f049046ad7..e86d7d6a69ce 100644
---- a/rust/kernel/wmi.rs
-+++ b/rust/kernel/wmi.rs
-@@ -17,7 +17,9 @@
- };
- use core::{
-     marker::PhantomData,
--    ptr::NonNull, //
-+    ops::Deref,
-+    ptr::NonNull,
-+    slice, //
- };
- 
- /// Type alias for [`driver::Registration<Adapter<T>>`], the registration of
-@@ -242,6 +244,11 @@ unsafe impl Send for Device<device::Normal> {}
- // - All methods on `&device::Device<Normal>` are thread safe.
- unsafe impl Sync for Device<device::Normal> {}
- 
-+// SAFETY:
-+// - As per `&Device<Normal>`, but `&Device<Bound>` also has the method `invoke_method()`,
-+//   which wraps the internally synchronised `bindings::wmidev_invoke_method()`.
-+unsafe impl Sync for Device<device::Bound> {}
-+
- // SAFETY:
- // - By the type invariant, all instances of `Device` are reference-counted.
- // - Increments to the reference count keep the object alive in memory at least
-@@ -271,6 +278,71 @@ fn as_raw(&self) -> *mut bindings::wmi_device {
-     }
+diff --git a/drivers/media/v4l2-core/v4l2-mem2mem.c b/drivers/media/v4l2-core/v4l2-mem2mem.c
+index a65cbb124cfe..14a8050a67b3 100644
+--- a/drivers/media/v4l2-core/v4l2-mem2mem.c
++++ b/drivers/media/v4l2-core/v4l2-mem2mem.c
+@@ -282,20 +282,22 @@ static void v4l2_m2m_try_run(struct v4l2_m2m_dev *m2m_dev)
  }
  
-+impl Device<device::Bound> {
-+    /// Calls `wmidev_invoke_method`.
-+    ///
-+    /// # Examples
-+    ///
-+    /// ```
-+    /// # use kernel::{device::Bound, prelude::*, wmi};
-+    /// const METHOD_ID: u32 = 0xB105;
-+    /// const METHOD_ARGS: [u8; 1] = [0];
-+    /// fn method_returning_u32(wdev: &wmi::Device<Bound>) -> Result<u32> {
-+    ///     let output: wmi::Buffer = wdev
-+    ///         .invoke_method(0, METHOD_ID, &METHOD_ARGS, size_of::<u32>())?;
-+    ///     let output_as_bytes: [u8; 4] = output
-+    ///         .get(..size_of::<u32>())
-+    ///         .and_then(|buf| buf.try_into().ok())
-+    ///         .ok_or(ENODATA)?;
-+    ///     let output_u32 = u32::from_le_bytes(output_as_bytes);
-+    ///     dev_dbg!(wdev.as_ref(), "WMI output: {}\n", output_u32);
-+    ///     Ok(output_u32)
-+    /// }
-+    /// ```
-+    #[inline]
-+    pub fn invoke_method(
-+        &self,
-+        instance: u8,
-+        method_id: u32,
-+        input: &[u8],
-+        min_output_size: usize,
-+    ) -> Result<Buffer> {
-+        let mut out_buf = bindings::wmi_buffer::default();
-+        let in_buf = bindings::wmi_buffer {
-+            length: input.len(),
-+            // NOTE1: Even if the input slice is empty, this will create a dangling pointer
-+            // rather than a null pointer as Rust references are always non-null.
-+            // NOTE2: The input parameter to wmidev_invoke_method is expected to be read-only,
-+            // however, we cast to a mutable pointer here purely to meet the type definition of
-+            // `wmi_buffer`.
-+            data: input.as_ptr().cast_mut().cast::<c_void>(),
-+        };
-+        // SAFETY:
-+        // - By type invariants, `self.as_raw()` points to a valid, live `wmi_device`.
-+        // - `out_buf` and `in_buf` are pointers to valid, live `wmi_buffer`s.
-+        // - `in_buf` contains a pointer to an allocation behind a Rust reference (which therefore
-+        //   lives as long as this method call) with length less than or equal to the allocation
-+        //   size, or contains a dangling pointer with length 0.
-+        // - The allocation in `in_buf` will not be mutated - the C implementation declares the in
-+        //   parameter as const.
-+        let status = unsafe {
-+            bindings::wmidev_invoke_method(
-+                self.as_raw(),
-+                instance,
-+                method_id,
-+                &raw const in_buf,
-+                &raw mut out_buf,
-+                min_output_size,
-+            )
-+        };
-+        error::to_result(status)?;
+ /*
+- * __v4l2_m2m_try_queue() - queue a job
++ * __v4l2_m2m_try_queue_locked() - queue a job
+  * @m2m_dev: m2m device
+  * @m2m_ctx: m2m context
+  *
+  * Check if this context is ready to queue a job.
+  *
+- * This function can run in interrupt context.
++ * Assumes m2m_dev->job_spinlock is held. This function can run in interrupt
++ * context.
+  */
+-static void __v4l2_m2m_try_queue(struct v4l2_m2m_dev *m2m_dev,
+-				 struct v4l2_m2m_ctx *m2m_ctx)
++static void __v4l2_m2m_try_queue_locked(struct v4l2_m2m_dev *m2m_dev,
++					struct v4l2_m2m_ctx *m2m_ctx)
+ {
+-	unsigned long flags_job;
+ 	struct vb2_v4l2_buffer *dst, *src;
+ 
++	lockdep_assert_held(&m2m_dev->job_spinlock);
 +
-+        // INVARIANT: `wmidev_invoke_method` was confirmed to succeed. On success
-+        // it returns a `wmi_buffer` satisfying `Buffer`'s invariants, which we
-+        // hand to the caller as the new owner.
-+        Ok(Buffer(out_buf))
-+    }
-+}
- impl<Ctx: device::DeviceContext> AsRef<device::Device<Ctx>> for Device<Ctx> {
-     #[inline]
-     fn as_ref(&self) -> &device::Device<Ctx> {
-@@ -287,3 +359,29 @@ fn as_ref(&self) -> &device::Device<Ctx> {
-         unsafe { device::Device::from_raw(&raw mut (*self.as_raw()).dev) }
-     }
+ 	dprintk("Trying to schedule a job for m2m_ctx: %p\n", m2m_ctx);
+ 
+ 	if (!m2m_ctx->out_q_ctx.q.streaming ||
+@@ -307,28 +309,26 @@ static void __v4l2_m2m_try_queue(struct v4l2_m2m_dev *m2m_dev,
+ 		return;
+ 	}
+ 
+-	spin_lock_irqsave(&m2m_dev->job_spinlock, flags_job);
+-
+ 	/* If the context is aborted then don't schedule it */
+ 	if (m2m_ctx->job_flags & TRANS_ABORT) {
+ 		dprintk("Aborted context\n");
+-		goto job_unlock;
++		return;
+ 	}
+ 
+ 	if (m2m_ctx->job_flags & TRANS_QUEUED) {
+ 		dprintk("On job queue already\n");
+-		goto job_unlock;
++		return;
+ 	}
+ 
+ 	src = v4l2_m2m_next_src_buf(m2m_ctx);
+ 	dst = v4l2_m2m_next_dst_buf(m2m_ctx);
+ 	if (!src && !m2m_ctx->out_q_ctx.buffered) {
+ 		dprintk("No input buffers available\n");
+-		goto job_unlock;
++		return;
+ 	}
+ 	if (!dst && !m2m_ctx->cap_q_ctx.buffered) {
+ 		dprintk("No output buffers available\n");
+-		goto job_unlock;
++		return;
+ 	}
+ 
+ 	m2m_ctx->new_frame = true;
+@@ -344,7 +344,7 @@ static void __v4l2_m2m_try_queue(struct v4l2_m2m_dev *m2m_dev,
+ 
+ 		if (!dst && !m2m_ctx->cap_q_ctx.buffered) {
+ 			dprintk("No output buffers available after returning held buffer\n");
+-			goto job_unlock;
++			return;
+ 		}
+ 	}
+ 
+@@ -355,20 +355,17 @@ static void __v4l2_m2m_try_queue(struct v4l2_m2m_dev *m2m_dev,
+ 
+ 	if (m2m_ctx->has_stopped) {
+ 		dprintk("Device has stopped\n");
+-		goto job_unlock;
++		return;
+ 	}
+ 
+-	if (m2m_dev->m2m_ops->job_ready
+-		&& (!m2m_dev->m2m_ops->job_ready(m2m_ctx->priv))) {
++	if (m2m_dev->m2m_ops->job_ready &&
++	    !m2m_dev->m2m_ops->job_ready(m2m_ctx->priv)) {
+ 		dprintk("Driver not ready\n");
+-		goto job_unlock;
++		return;
+ 	}
+ 
+ 	list_add_tail(&m2m_ctx->queue, &m2m_dev->job_queue);
+ 	m2m_ctx->job_flags |= TRANS_QUEUED;
+-
+-job_unlock:
+-	spin_unlock_irqrestore(&m2m_dev->job_spinlock, flags_job);
  }
+ 
+ /**
+@@ -386,8 +383,12 @@ job_unlock:
+ void v4l2_m2m_try_schedule(struct v4l2_m2m_ctx *m2m_ctx)
+ {
+ 	struct v4l2_m2m_dev *m2m_dev = m2m_ctx->m2m_dev;
++	unsigned long flags;
 +
-+/// An owned, 8-byte aligned output buffer.
-+///
-+/// # Invariants
-+///
-+/// - `self.0.data` is a pointer to an 8-byte aligned owned buffer of length
-+///   at least `self.0.length` and freeable with `kfree()` OR `self.0.length == 0`
-+///   and `self.0.data` is a non-null, aligned pointer.
-+pub struct Buffer(bindings::wmi_buffer);
-+impl Deref for Buffer {
-+    type Target = [u8];
-+    #[inline]
-+    fn deref(&self) -> &[u8] {
-+        // SAFETY: By the type invariant, `self.0.data` points to an 8-byte aligned owned
-+        // buffer of length at least `self.0.length` OR is a non-null, aligned pointer.
-+        unsafe { slice::from_raw_parts(self.0.data.cast::<u8>(), self.0.length) }
-+    }
-+}
-+impl Drop for Buffer {
-+    #[inline]
-+    fn drop(&mut self) {
-+        // SAFETY: By the type invariant, `self.0.data` is exclusively owned and
-+        // freeable with `kfree()`.
-+        unsafe { bindings::kfree(self.0.data) };
-+    }
-+}
-
++	spin_lock_irqsave(&m2m_dev->job_spinlock, flags);
++	__v4l2_m2m_try_queue_locked(m2m_dev, m2m_ctx);
++	spin_unlock_irqrestore(&m2m_dev->job_spinlock, flags);
+ 
+-	__v4l2_m2m_try_queue(m2m_dev, m2m_ctx);
+ 	v4l2_m2m_try_run(m2m_dev);
+ }
+ EXPORT_SYMBOL_GPL(v4l2_m2m_try_schedule);
+@@ -428,7 +429,14 @@ static void v4l2_m2m_cancel_job(struct v4l2_m2m_ctx *m2m_ctx)
+ 			m2m_dev->m2m_ops->job_abort(m2m_ctx->priv);
+ 		dprintk("m2m_ctx %p running, will wait to complete\n", m2m_ctx);
+ 		wait_event(m2m_ctx->finished,
+-				!(m2m_ctx->job_flags & TRANS_RUNNING));
++			   !(m2m_ctx->job_flags & TRANS_RUNNING));
++		/*
++		 * Wait until _v4l2_m2m_job_finish() has completed wake_up()
++		 * on m2m_ctx->finished and released job_spinlock before
++		 * returning to callers that may free m2m_ctx.
++		 */
++		spin_lock_irqsave(&m2m_dev->job_spinlock, flags);
++		spin_unlock_irqrestore(&m2m_dev->job_spinlock, flags);
+ 	} else if (m2m_ctx->job_flags & TRANS_QUEUED) {
+ 		list_del(&m2m_ctx->queue);
+ 		m2m_ctx->job_flags &= ~(TRANS_QUEUED | TRANS_RUNNING);
+@@ -441,51 +449,43 @@ static void v4l2_m2m_cancel_job(struct v4l2_m2m_ctx *m2m_ctx)
+ 	}
+ }
+ 
+-/*
+- * Schedule the next job, called from v4l2_m2m_job_finish() or
+- * v4l2_m2m_buf_done_and_job_finish().
+- */
+-static void v4l2_m2m_schedule_next_job(struct v4l2_m2m_dev *m2m_dev,
+-				       struct v4l2_m2m_ctx *m2m_ctx)
+-{
+-	/*
+-	 * This instance might have more buffers ready, but since we do not
+-	 * allow more than one job on the job_queue per instance, each has
+-	 * to be scheduled separately after the previous one finishes.
+-	 */
+-	__v4l2_m2m_try_queue(m2m_dev, m2m_ctx);
+-
+-	/*
+-	 * We might be running in atomic context,
+-	 * but the job must be run in non-atomic context.
+-	 */
+-	schedule_work(&m2m_dev->job_work);
+-}
+-
+ /*
+  * Assumes job_spinlock is held, called from v4l2_m2m_job_finish() or
+  * v4l2_m2m_buf_done_and_job_finish().
+  */
+-static bool _v4l2_m2m_job_finish(struct v4l2_m2m_dev *m2m_dev,
++static void _v4l2_m2m_job_finish(struct v4l2_m2m_dev *m2m_dev,
+ 				 struct v4l2_m2m_ctx *m2m_ctx)
+ {
++	lockdep_assert_held(&m2m_dev->job_spinlock);
++
+ 	if (!m2m_dev->curr_ctx || m2m_dev->curr_ctx != m2m_ctx) {
+ 		dprintk("Called by an instance not currently running\n");
+-		return false;
++		return;
+ 	}
+ 
+-	list_del(&m2m_dev->curr_ctx->queue);
+-	m2m_dev->curr_ctx->job_flags &= ~(TRANS_QUEUED | TRANS_RUNNING);
+-	wake_up(&m2m_dev->curr_ctx->finished);
++	list_del(&m2m_ctx->queue);
++	m2m_ctx->job_flags &= ~TRANS_QUEUED;
+ 	m2m_dev->curr_ctx = NULL;
+-	return true;
++
++	/*
++	 * Try to queue the next job for this instance and schedule job_work
++	 * while still holding job_spinlock and before clearing TRANS_RUNNING
++	 * and waking waiters. Otherwise a concurrent v4l2_m2m_ctx_release()
++	 * could free m2m_ctx (and subsequently m2m_dev) before the next job
++	 * is scheduled.
++	 */
++	__v4l2_m2m_try_queue_locked(m2m_dev, m2m_ctx);
++	if (!list_empty(&m2m_dev->job_queue))
++		schedule_work(&m2m_dev->job_work);
++
++	m2m_ctx->job_flags &= ~TRANS_RUNNING;
++	wake_up(&m2m_ctx->finished);
+ }
+ 
+ void v4l2_m2m_job_finish(struct v4l2_m2m_dev *m2m_dev,
+ 			 struct v4l2_m2m_ctx *m2m_ctx)
+ {
+ 	unsigned long flags;
+-	bool schedule_next;
+ 
+ 	/*
+ 	 * This function should not be used for drivers that support
+@@ -495,11 +495,8 @@ void v4l2_m2m_job_finish(struct v4l2_m2m_dev *m2m_dev,
+ 	WARN_ON(m2m_ctx->out_q_ctx.q.subsystem_flags &
+ 		VB2_V4L2_FL_SUPPORTS_M2M_HOLD_CAPTURE_BUF);
+ 	spin_lock_irqsave(&m2m_dev->job_spinlock, flags);
+-	schedule_next = _v4l2_m2m_job_finish(m2m_dev, m2m_ctx);
++	_v4l2_m2m_job_finish(m2m_dev, m2m_ctx);
+ 	spin_unlock_irqrestore(&m2m_dev->job_spinlock, flags);
+-
+-	if (schedule_next)
+-		v4l2_m2m_schedule_next_job(m2m_dev, m2m_ctx);
+ }
+ EXPORT_SYMBOL(v4l2_m2m_job_finish);
+ 
+@@ -508,7 +505,6 @@ void v4l2_m2m_buf_done_and_job_finish(struct v4l2_m2m_dev *m2m_dev,
+ 				      enum vb2_buffer_state state)
+ {
+ 	struct vb2_v4l2_buffer *src_buf, *dst_buf;
+-	bool schedule_next = false;
+ 	unsigned long flags;
+ 
+ 	spin_lock_irqsave(&m2m_dev->job_spinlock, flags);
+@@ -532,12 +528,9 @@ void v4l2_m2m_buf_done_and_job_finish(struct v4l2_m2m_dev *m2m_dev,
+ 	 * before the CAPTURE buffer is done.
+ 	 */
+ 	v4l2_m2m_buf_done(src_buf, state);
+-	schedule_next = _v4l2_m2m_job_finish(m2m_dev, m2m_ctx);
++	_v4l2_m2m_job_finish(m2m_dev, m2m_ctx);
+ unlock:
+ 	spin_unlock_irqrestore(&m2m_dev->job_spinlock, flags);
+-
+-	if (schedule_next)
+-		v4l2_m2m_schedule_next_job(m2m_dev, m2m_ctx);
+ }
+ EXPORT_SYMBOL(v4l2_m2m_buf_done_and_job_finish);
+ 
+@@ -1207,6 +1200,10 @@ EXPORT_SYMBOL_GPL(v4l2_m2m_init);
+ 
+ void v4l2_m2m_release(struct v4l2_m2m_dev *m2m_dev)
+ {
++	if (!m2m_dev)
++		return;
++
++	disable_work_sync(&m2m_dev->job_work);
+ 	kfree(m2m_dev);
+ }
+ EXPORT_SYMBOL_GPL(v4l2_m2m_release);
 -- 
-2.56.1
+2.43.0
+
 
