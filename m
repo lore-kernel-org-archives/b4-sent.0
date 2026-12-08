@@ -1,103 +1,71 @@
-From: Cryolitia PukNgae <cryolitia.pukngae@linux.dev>
-Date: Tue, 08 Dec 2026 11:47:03 +0800
-Subject: [PATCH v3] Input: atkbd - skip deactivate for all HONOR laptops
+From: Chiyuki Akatsuki <thesnowfield@sakurapi.org>
+Subject: [PATCH v2 0/3] Add Rockchip RK3308 VOP and RGB LCDC display
+ support
+Date: Tue, 08 Dec 2026 11:55:31 +0800
+Message-Id: <20261208-b4-rk3308-vop-v2-0-7697e1ae05c0@sakurapi.org>
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261208-honor-v3-1-a98dd1ba78e9@linux.dev>
-X-B4-Tracking: v=1; b=H4sIAAAAAAAC/22NwQ7CIBAFf8XsWUyBUIkn/8N4KLC1awwYaElN0
- 38X6sUYj5O8mbdAwkiY4LRbIGKmRMEXkPsd2KHzN2TkCoNoRMtFc2RD8CEy1I5L2fKmVRLK9hm
- xp3nrXK4fTpO5ox2rXBcDpTHE13aUed39NjNnnBm0SkmJDpU7P8hP88FhhtrM4q8limV7o63V2
- mjsvq11Xd8DGk+q4gAAAA==
-X-Change-ID: 20261207-honor-e8d133610653
-To: Dmitry Torokhov <dmitry.torokhov@gmail.com>, 
- Hans de Goede <hansg@kernel.org>
-Cc: linux-input@vger.kernel.org, Rey Sky <2649730335git@gmail.com>, 
- stable@kernel.org, Cryolitia PukNgae <cryolitia.pukngae@linux.dev>, 
- zhanjun@uniontech.com, Mingcong Bai <jeffbai@aosc.io>, 
- Kexy Biscuit <kexybiscuit@aosc.io>, kernel@uniontech.com, 
- Donglin Lyu <donglin_lyu@outlook.com>
-X-Mailer: b4 0.15.2
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1796701634; l=2469;
- i=cryolitia.pukngae@linux.dev; s=20260401; h=from:subject:message-id;
- bh=flTFCV782KFkUBQeeJsaUsGqxD1uiEk0e0CRDLUjiSc=;
- b=2sfMJQRQnFaGVLdZjnV4xGDXN9vKgHV5eVZfAqmiT2/NfeyYOfTUo1Jh5QBkwtjDRGvfgPvg8
- TIKsqZFlI+FBq3KVaGllBn2Gb4z1+FFdwlldT+68s5rOi7Ieddse9k2
-X-Developer-Key: i=cryolitia.pukngae@linux.dev; a=ed25519;
- pk=kF6wBkp7j9167keuk8Q9RvPgMRPuHlJztbLy0vbJ3K0=
-X-Endpoint-Received: by B4 Relay for cryolitia.pukngae@linux.dev/20260401 with auth_id=712
+X-B4-Tracking: v=1; b=H4sIALN/F2sC/yWM0Q6CMAxFf4X02SajIBF/xfiwziLTOEiLxITw7
+ 276eG7uORuYaBSDc7WByhotTikDHSoIo093wXjLDOSoq8l1yC3qs2ncCddpxtCTO/JQC/UtZGd
+ WGeLn17tc/2xvfkhYSqQ82Jsgq09hLNPL2yIK+/4FLNCTDYoAAAA=
+X-Change-ID: 20261206-b4-rk3308-vop-c9205bf1e294
+To: Sandy Huang <hjc@rock-chips.com>, 
+ =?utf-8?q?Heiko_St=C3=BCbner?= <heiko@sntech.de>, 
+ Andy Yan <andyshrk@163.com>, Chaoyi Chen <chaoyi.chen@rock-chips.com>, 
+ Damon Ding <damon.ding@rock-chips.com>, 
+ Maarten Lankhorst <maarten.lankhorst@linux.intel.com>, 
+ Maxime Ripard <mripard@kernel.org>, Thomas Zimmermann <tzimmermann@suse.de>, 
+ David Airlie <airlied@gmail.com>, Simona Vetter <simona@ffwll.ch>, 
+ Rob Herring <robh@kernel.org>, Krzysztof Kozlowski <krzk+dt@kernel.org>, 
+ Conor Dooley <conor+dt@kernel.org>
+Cc: dri-devel@lists.freedesktop.org, linux-rockchip@lists.infradead.org, 
+ devicetree@vger.kernel.org, linux-arm-kernel@lists.infradead.org, 
+ Chiyuki Akatsuki <thesnowfield@sakurapi.org>, 
+ Yuanpai Zhang <ssp97@sakurapi.org>
+X-Mailer: b4 0.16.0
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1796702133; l=1367;
+ i=thesnowfield@sakurapi.org; s=20261208; h=from:subject:message-id;
+ bh=2A8LYGUYxlY6XlNPrvmX1bcfUAByPdj+DLMHp1xcTKI=;
+ b=QRkoijXoFyFwaVqCP5kH4d9Hxw8PYTG9/EEFW94UTeqWjWuXo/cex7pY7Zq4TFBO3KCkGrIki
+ FugiUVM6BSYDuWH5ox+PdEq7OFD/xXiLwI3p+za3+2LW1evf1G3EGyS
+X-Developer-Key: i=thesnowfield@sakurapi.org; a=ed25519;
+ pk=Dqfco+7n8ei1aHjpgdKFE7199peEjAWgpdn1VbeKKCI=
+X-Endpoint-Received: by B4 Relay for thesnowfield@sakurapi.org/20261208 with auth_id=1787
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-Several HONOR laptops require the atkbd_deactivate_fixup quirk for
-their internal keyboards to work. In addition to the already quirked
-BCC-N, FMB-P and ZQC-P models, the same issue has now been reported
-on the XWC-P (HONOR MagicBook Pro 16 2026).
+This series adds Video Output Processor (VOP) and internal RGB LCDC display
+support for the Rockchip RK3308 SoC:
 
-So far, no HONOR laptop has been found that does not require this
-quirk. Since deactivating the keyboard during probe is not strictly
-necessary, replace the model-specific HONOR entries with a single
-vendor-wide quirk instead of adding individual models as they are
-reported.
+- Patch 1 adds the "rockchip,rk3308-vop" compatible to the rockchip-vop
+  devicetree binding.
+- Patch 2 adds RK3308 VOP support to the drm/rockchip VOP driver, reusing
+  the shared VOP 2.x (PX30) register and plane definitions.
+- Patch 3 adds the display-subsystem, VOP controller, and LCDC RGB pinmux
+  nodes to rk3308.dtsi.
 
-Fixes: 9cf6e24c9fbf17e52de9fff07f12be7565ea6d61 ("Input: atkbd - do not skip atkbd_deactivate() when skipping ATKBD_CMD_GETID")
-Tested-by: Rey Sky <2649730335git@gmail.com> # XWC-P
-Cc: stable@kernel.org
-Signed-off-by: Cryolitia PukNgae <cryolitia.pukngae@linux.dev>
+Signed-off-by: Chiyuki Akatsuki <thesnowfield@sakurapi.org>
 ---
-Cc: zhanjun@uniontech.com
-Cc: Mingcong Bai <jeffbai@aosc.io>
-Cc: Kexy Biscuit <kexybiscuit@aosc.io>
-Cc: kernel@uniontech.com
-Cc: Donglin Lyu <donglin_lyu@outlook.com>
----
-Changes in v3:
-- Skip deactivate for all HONOR laptops instead of adding new one
-- Link to v2: https://patch.msgid.link/20261207-honor-v2-1-cfb8cc88b8ea@linux.dev
-
 Changes in v2:
-- oversight
-- Link to v1: https://patch.msgid.link/20261207-honor-v1-1-bec5533ede5d@linux.dev
-
-To: Dmitry Torokhov <dmitry.torokhov@gmail.com>
-To: Hans de Goede <hansg@kernel.org>
-Cc: linux-input@vger.kernel.org
----
- drivers/input/keyboard/atkbd.c | 16 ----------------
- 1 file changed, 16 deletions(-)
-
-diff --git a/drivers/input/keyboard/atkbd.c b/drivers/input/keyboard/atkbd.c
-index 019cfa8553f9..87ba5f79ff6e 100644
---- a/drivers/input/keyboard/atkbd.c
-+++ b/drivers/input/keyboard/atkbd.c
-@@ -1908,22 +1908,6 @@ static const struct dmi_system_id atkbd_dmi_quirk_table[] __initconst = {
- 	{
- 		.matches = {
- 			DMI_MATCH(DMI_SYS_VENDOR, "HONOR"),
--			DMI_MATCH(DMI_PRODUCT_NAME, "BCC-N"),
--		},
--		.callback = atkbd_deactivate_fixup,
--	},
--	{
--		.matches = {
--			DMI_MATCH(DMI_SYS_VENDOR, "HONOR"),
--			DMI_MATCH(DMI_PRODUCT_NAME, "FMB-P"),
--		},
--		.callback = atkbd_deactivate_fixup,
--	},
--	{
--		/* HONOR MagicBook Pro 14 2026 */
--		.matches = {
--			DMI_MATCH(DMI_SYS_VENDOR, "HONOR"),
--			DMI_MATCH(DMI_PRODUCT_NAME, "ZQC-P"),
- 		},
- 		.callback = atkbd_deactivate_fixup,
- 	},
+- Update RK3308 VOP max_output resolution from 1280x800 to 1920x1080
+  per Chaoyi Chen's review feedback.
+- Link to v1: https://lore.kernel.org/r/20261206-b4-rk3308-vop-v1-0-f686c327e0e7@sakurapi.org
 
 ---
-base-commit: 292ac9b693fa0ccb541abb54c60a8507507ce364
-change-id: 20261207-honor-e8d133610653
+Chiyuki Akatsuki (3):
+      dt-bindings: display: rockchip-vop: Add RK3308 support
+      drm/rockchip: vop: Add support for RK3308
+      arm64: dts: rockchip: Add VOP and LCDC pinctrl to RK3308
+
+ .../bindings/display/rockchip/rockchip-vop.yaml    |   1 +
+ arch/arm64/boot/dts/rockchip/rk3308.dtsi           | 102 +++++++++++++++++++++
+ drivers/gpu/drm/rockchip/rockchip_vop_reg.c        |  40 ++++++++
+ 3 files changed, 143 insertions(+)
+---
+base-commit: 29beb21c21ada7207692b2d69fc58dcd15dab6e9
+change-id: 20261206-b4-rk3308-vop-c9205bf1e294
 
 Best regards,
 --  
-Cryolitia PukNgae <cryolitia.pukngae@linux.dev>
+Chiyuki Akatsuki <thesnowfield@sakurapi.org>
 
