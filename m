@@ -1,11 +1,11 @@
 From: Xiubo Li <xiubo.li@clyso.com>
-Date: Tue, 08 Dec 2026 09:29:01 +0100
-Subject: [PATCH v2 1/4] ceph: don't let an older cap message lower 'wanted'
- after a newer one
+Date: Tue, 08 Dec 2026 09:29:02 +0100
+Subject: [PATCH v2 2/4] ceph: send a cap message again after failing to
+ allocate one
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261208-ceph-drop-stale-wanted-v2-1-b18e1efea946@clyso.com>
+Message-Id: <20261208-ceph-drop-stale-wanted-v2-2-b18e1efea946@clyso.com>
 References: <20261208-ceph-drop-stale-wanted-v2-0-b18e1efea946@clyso.com>
 In-Reply-To: <20261208-ceph-drop-stale-wanted-v2-0-b18e1efea946@clyso.com>
 To: Ilya Dryomov <idryomov@gmail.com>, Alex Markuze <amarkuze@redhat.com>, 
@@ -13,134 +13,86 @@ To: Ilya Dryomov <idryomov@gmail.com>, Alex Markuze <amarkuze@redhat.com>,
 Cc: ceph-devel@vger.kernel.org, linux-kernel@vger.kernel.org, 
  stable@vger.kernel.org, Xiubo Li <xiubo.li@clyso.com>
 X-Mailer: b4 0.15.2
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1796718549; l=5478;
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1796718549; l=3520;
  i=xiubo.li@clyso.com; s=20260625; h=from:subject:message-id;
- bh=TRUaLlWDw7uQXitD9igvRHGNN+NHb1MBjBq+QkVG/Y4=;
- b=6oUWi+1BGjDJqBFxefUN9gi1UlzS7IGWfS17bOA5uGc+jgFCE9UoVbI+XGm3CGwO/Tqu2NDdX
- YTv91yqFs20BiveekA2/rqVay2uZD4ay08v6OL/SYYcpEEKt8222GIB
+ bh=o3W5vh2dQh8CBClEBcD1HdcfZl5iAzxnHHSgYXzT4lQ=;
+ b=7Bafs09ZxnAuLWamy8lVkz0qAngFsJsQWQUkkW1QQa1j4ye/RUosl/fB/T/foZJP7WWwotAlK
+ e9yowC2LeyVA77fYHrZHKl8tqM8rzjm1K8QprXX6EFy6/GK2v8wggfh
 X-Developer-Key: i=xiubo.li@clyso.com; a=ed25519;
  pk=V3NGr0AgAopiUhaLY51ipBkLN5LlcLhjOEfLEq1RoZ8=
 X-Endpoint-Received: by B4 Relay for xiubo.li@clyso.com/20260625 with auth_id=840
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-__prep_cap() records the 'wanted' mask of a cap message in
-cap->mds_wanted under i_ceph_lock, but __send_cap() queues the message
-after the lock is dropped.  Since commit 6a92b08fdad2 ("ceph: don't take
-s_mutex or snap_rwsem in ceph_check_caps"), nothing keeps the messages
-of one cap in the order they were prepared.  The MDS takes the 'wanted'
-of the last message whose issue_seq matches, and neither cap grants nor
-revokes change the issue_seq, so an older message that lowers 'wanted'
-can override a newer one that raised it.
+When __send_cap() fails to allocate the message, it only requeues the
+inode for a later check.  But __prep_cap() has already recorded the new
+'wanted' in mds_wanted and dropped the released caps from issued and
+implemented, so that check sees nothing left to tell the MDS and sends
+nothing.  The MDS keeps the old 'wanted' and the released caps, and a
+revoke may never be acknowledged.  The requeued check also runs only
+caps_wanted_delay_max seconds later.
 
-This happens when the delayed check of a closed file prepares the
-message that drops Fw from 'wanted' and a reopen for write, or the
-response to a revoke, queues its message first.  The MDS then has no
-Fw in our 'wanted' and stops issuing it, while we think it knows we
-want it, so the write waits until a later revoke makes us resend
-'wanted'.  With a delay injected before the older message is queued,
-the MDS log shows
+Set CEPH_I_FLUSH_FORCE and requeue the inode at the front of the
+delayed list, so the next run of the delayed work sends a cap message
+with the current state, as it does after a deferred revoke response.
+It reports the caps still in use as implemented, so it does not
+acknowledge a revoke too early.
 
-  wanted pFscr -> pAsxXsxFxwb     (reopen for write)
-  wanted pAsxXsxFxwb -> -         (older close update)
-
-and "dump inode" shows no 'wanted' for a client that has the file open
-for write.
-
-Queue the cap messages of an inode one at a time, and send the
-'wanted' recorded by the latest __prep_cap() for that cap, so the last
-message queued always carries it.  A message that nothing races with
-sends the same mask as before.  Only 'wanted' needs this: the MDS
-checks the other fields against its own seq and revoke history.
-
-__send_cap() can now wait for another sender, so take a reference to
-the session in __prep_cap() and drop it in __send_cap(): the flush
-paths do not hold one of their own.
+A flush whose message could not be allocated is still not resent: the
+ack of a later flush covers it, or a reconnect resends it, as before.
 
 Reported-by: Alex Markuze <amarkuze@redhat.com>
 Closes: https://lore.kernel.org/ceph-devel/20261207134752.1539059-1-amarkuze@redhat.com/
-Fixes: 6a92b08fdad2 ("ceph: don't take s_mutex or snap_rwsem in ceph_check_caps")
+Fixes: a8599bd821d0 ("ceph: capability management")
 Cc: stable@vger.kernel.org
 Signed-off-by: Xiubo Li <xiubo.li@clyso.com>
 ---
- fs/ceph/caps.c  | 33 ++++++++++++++++++++++++++++++++-
- fs/ceph/super.h |  1 +
- 2 files changed, 33 insertions(+), 1 deletion(-)
+ fs/ceph/caps.c  | 13 ++++++++++++-
+ fs/ceph/super.h |  7 ++++---
+ 2 files changed, 16 insertions(+), 4 deletions(-)
 
 diff --git a/fs/ceph/caps.c b/fs/ceph/caps.c
-index cc8748f7e0bd..3211d2785b1e 100644
+index 3211d2785b1e..2879f8d12c9f 100644
 --- a/fs/ceph/caps.c
 +++ b/fs/ceph/caps.c
-@@ -1589,7 +1589,8 @@ static void __prep_cap(struct cap_msg_args *arg, struct ceph_inode_info *ci,
- 	if ((ci->i_ceph_flags & CEPH_I_FLUSH_FORCE) != 0 && !__ceph_is_any_revoking(ci))
- 		clear_bit(CEPH_I_FLUSH_FORCE_BIT, &ci->i_ceph_flags);
- 
--	arg->session = cap->session;
-+	/* __send_cap() may wait for another sender; put in __send_cap() */
-+	arg->session = ceph_get_mds_session(cap->session);
- 	arg->ino = ceph_vino(inode).ino;
- 	arg->cid = cap->cap_id;
- 	arg->follows = flushing ? ci->i_head_snapc->seq : 0;
-@@ -1688,6 +1689,7 @@ static inline int cap_msg_size(struct cap_msg_args *arg)
-  */
- static void __send_cap(struct cap_msg_args *arg, struct ceph_inode_info *ci)
- {
-+	struct ceph_cap *cap;
- 	struct ceph_msg *msg;
- 	struct inode *inode = &ci->netfs.inode;
- 	struct ceph_client *cl = ceph_inode_to_client(inode);
-@@ -1705,11 +1707,40 @@ static void __send_cap(struct cap_msg_args *arg, struct ceph_inode_info *ci)
+@@ -1702,8 +1702,19 @@ static void __send_cap(struct cap_msg_args *arg, struct ceph_inode_info *ci)
+ 			      " flushing %s tid %llu, requeuing cap.\n",
+ 			      ceph_vinop(inode), ceph_cap_string(arg->dirty),
+ 			      arg->flush_tid);
++		/*
++		 * __prep_cap() has already recorded the new 'wanted' and
++		 * dropped the caps it was releasing, so a plain recheck
++		 * would find nothing to send.  Force the next check to
++		 * send a cap message, and run it soon.  Like the response
++		 * to a deferred revoke, it reports the caps still in use
++		 * as implemented, so it does not acknowledge a revoke
++		 * too early.  A lost flush is not resent: a later flush
++		 * acknowledges it, or a reconnect resends it.
++		 */
+ 		spin_lock(&ci->i_ceph_lock);
+-		__cap_delay_requeue(arg->session->s_mdsc, ci);
++		set_bit(CEPH_I_FLUSH_FORCE_BIT, &ci->i_ceph_flags);
++		__cap_delay_requeue_front(arg->session->s_mdsc, ci);
  		spin_unlock(&ci->i_ceph_lock);
  		ceph_buffer_put(arg->old_xattr_buf);
  		ceph_buffer_put(arg->xattr_buf);
-+		ceph_put_mds_session(arg->session);
- 		return;
- 	}
- 
-+	/*
-+	 * __prep_cap() records the 'wanted' mask it sends in mds_wanted
-+	 * under i_ceph_lock, but the message is queued after the lock is
-+	 * dropped.  Another task can prepare and queue a newer message for
-+	 * this cap in between, e.g. a reopen asking for Fw or the response
-+	 * to a revoke, and the MDS takes the 'wanted' of the last message
-+	 * whose issue_seq matches.  An older message lowering 'wanted' would
-+	 * then override the newer one, the MDS stops issuing the caps we
-+	 * wait for, and we think it knows we want them.
-+	 *
-+	 * Queue the cap messages of an inode one at a time and send the
-+	 * 'wanted' of the latest __prep_cap(), so the last message queued
-+	 * always carries it.  If the cap is gone, send what was prepared,
-+	 * as before.  Only 'wanted' needs this: the MDS checks the other
-+	 * fields against its own seq and revoke history.  Nothing that can
-+	 * wait for a cap message may be called with the bit held.
-+	 */
-+	wait_on_bit_lock(&ci->i_ceph_flags, CEPH_I_SENDING_CAPS_BIT,
-+			 TASK_UNINTERRUPTIBLE);
-+	spin_lock(&ci->i_ceph_lock);
-+	cap = __get_cap_for_mds(ci, arg->session->s_mds);
-+	if (cap && cap->cap_id == arg->cid)
-+		arg->wanted = cap->mds_wanted;
-+	spin_unlock(&ci->i_ceph_lock);
-+
- 	encode_cap_msg(msg, arg);
- 	ceph_con_send(&arg->session->s_con, msg);
-+	clear_and_wake_up_bit(CEPH_I_SENDING_CAPS_BIT, &ci->i_ceph_flags);
-+
-+	ceph_put_mds_session(arg->session);
- 	ceph_buffer_put(arg->old_xattr_buf);
- 	ceph_buffer_put(arg->xattr_buf);
- 	if (arg->wake)
 diff --git a/fs/ceph/super.h b/fs/ceph/super.h
-index 978dd7be1778..746ade69bfb1 100644
+index 746ade69bfb1..3dc464f8f6c0 100644
 --- a/fs/ceph/super.h
 +++ b/fs/ceph/super.h
-@@ -771,6 +771,7 @@ static inline u64 ceph_get_truncate_pagecache_size(const struct ceph_inode_info
- 					      * the deferred work completes
+@@ -766,9 +766,10 @@ static inline u64 ceph_get_truncate_pagecache_size(const struct ceph_inode_info
+ #define CEPH_I_ASYNC_CREATE_BIT		(12) /* async create in flight for this */
+ #define CEPH_I_SHUTDOWN_BIT		(13) /* inode is no longer usable */
+ #define CEPH_I_ASYNC_CHECK_CAPS_BIT	(14) /* check caps after async creating finishes */
+-#define CEPH_I_FLUSH_FORCE_BIT		(15) /* a revoke's response was deferred;
+-					      * force a cap message to the MDS once
+-					      * the deferred work completes
++#define CEPH_I_FLUSH_FORCE_BIT		(15) /* a revoke's response was deferred,
++					      * or a cap message could not be
++					      * allocated; force a cap message to
++					      * the MDS at the next check
  					      */
  #define CEPH_I_EVICT_ON_FINAL_IPUT_BIT	(16) /* evict at the final iput() */
-+#define CEPH_I_SENDING_CAPS_BIT		(17) /* queueing a cap message */
- 
- #define CEPH_I_DIR_ORDERED		(1 << CEPH_I_DIR_ORDERED_BIT)
- #define CEPH_I_FLUSH			(1 << CEPH_I_FLUSH_BIT)
+ #define CEPH_I_SENDING_CAPS_BIT		(17) /* queueing a cap message */
 
 -- 
 2.53.0
