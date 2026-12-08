@@ -1,91 +1,77 @@
-From: Zhongyuan Zhang <zhongyuan026@gmail.com>
-Date: Tue, 08 Dec 2026 22:04:19 +0100
-Subject: [PATCH] drm/msm/dp: stop audio before the link goes idle
+From: =?utf-8?q?Orkun_Emin_Sar=C4=B1?= <sariorkunemin@gmail.com>
+Date: Wed, 09 Dec 2026 00:16:09 +0300
+Subject: [PATCH] ext4: don't enable verity on inodes using the buffered
+ iomap path
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
-Content-Transfer-Encoding: 7bit
-Message-Id: <20261208-upstream-dp-audio-order-v1-1-95a3565d0e47@gmail.com>
-X-B4-Tracking: v=1; b=H4sIAAAAAAAC/yWM3QqDMAxGX0VyvTAt6H5eZewitnFmYJWkHYL47
- rPb5fn4ztnAWIUN7tUGyh8xmeMBzakCP1J8MUo4GFztusbVV8yLJWWaMCxIOciMswZWdLfh0ra
- N73wgOOxFeZD1V348/2y5f7NPJVcePRljrxT9WKbIazpPZIkV9v0LEVmBh5kAAAA=
-X-Change-ID: 20261208-upstream-dp-audio-order-29f7551c6cda
-To: Rob Clark <robin.clark@oss.qualcomm.com>, 
- Dmitry Baryshkov <lumag@kernel.org>, 
- Abhinav Kumar <abhinav.kumar@linux.dev>, 
- Jessica Zhang <jesszhan0024@gmail.com>, Sean Paul <sean@poorly.run>, 
- Marijn Suijten <marijn.suijten@somainline.org>, 
- David Airlie <airlied@gmail.com>, Simona Vetter <simona@ffwll.ch>
-Cc: linux-arm-msm@vger.kernel.org, dri-devel@lists.freedesktop.org, 
- freedreno@lists.freedesktop.org, Zhongyuan Zhang <zhongyuan026@gmail.com>
+Content-Transfer-Encoding: 8bit
+Message-Id: <20261209-ext4-verity-iomap-v1-1-63635f0b4fbd@gmail.com>
+X-B4-Tracking: v=1; b=H4sIAAAAAAAC/yXMzQ5FMBBA4VeRWZukrUbEq4jFYDASP2l7xY14d
+ 8XyW5xzgmcn7KFMTnC8i5d1idBpAu1Iy8AoXTQYZXJtVIF8BIt7jMIfZZ1pQ22JepU1NusIYrc
+ 57uV4n1X92f+aidvwjOC6bgpuWSp1AAAA
+X-Change-ID: 20261208-ext4-verity-iomap-14aaf03b43da
+To: Theodore Ts'o <tytso@mit.edu>, 
+ Andreas Dilger <adilger.kernel@dilger.ca>, 
+ Baokun Li <libaokun@linux.alibaba.com>, Jan Kara <jack@suse.cz>, 
+ Ojaswin Mujoo <ojaswin@linux.ibm.com>, 
+ "Ritesh Harjani (IBM)" <ritesh.list@gmail.com>, 
+ Zhang Yi <yi.zhang@huawei.com>
+Cc: Eric Biggers <ebiggers@kernel.org>, fsverity@lists.linux.dev, 
+ linux-ext4@vger.kernel.org, linux-kernel@vger.kernel.org, 
+ =?utf-8?q?Orkun_Emin_Sar=C4=B1?= <sariorkunemin@gmail.com>
 X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1796763866; l=2790;
- i=zhongyuan026@gmail.com; s=20261204; h=from:subject:message-id;
- bh=KtbQtd6J17v6n06trQBXnb23DyRIrWX3skO9E9tLJpw=;
- b=e9FpyVnO1FmfeCB+AsSNS7DkAT07GTQCtiOWswXpYm5ll7p/BgfMGFMQCl2zcmE6GUqz0X6Db
- F8E4wmiROKDBbO0eCBFd/QXkrk49KvYjwfQCQJ1UH8a7yaWtgXpHKld
-X-Developer-Key: i=zhongyuan026@gmail.com; a=ed25519;
- pk=LXUzJruFhHk72kGUipnMzWjZmowP81WocjfgTfEt5CU=
-X-Endpoint-Received: by B4 Relay for zhongyuan026@gmail.com/20261204 with auth_id=1741
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1796764569; l=1600;
+ i=sariorkunemin@gmail.com; s=20261103; h=from:subject:message-id;
+ bh=Dp75kjidrR8YldQmpCJyZPeXMUNrGu5HefBks/cWLxs=;
+ b=83si7jf+ue434YP2t5jsJFWppp85MdPwLN8Wj6ebgM+D5oiUBvaHku2yYNMTC9nzFyuVhZQ3z
+ 9WGHSY7e0VpDwrGnITU0gsZI6tVhM3iT6ougbPheT/TBmh1Rg9i5I1S
+X-Developer-Key: i=sariorkunemin@gmail.com; a=ed25519;
+ pk=MJ3Y3somkGDQVAXOSR189QAqWOcfzYCRkL1cSQgJXnE=
+X-Endpoint-Received: by B4 Relay for sariorkunemin@gmail.com/20261103 with auth_id=1408
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-When the display is disabled, msm_dp_display_disable_helper() idles the
-main link (push_vcpf) and only then, from .atomic_post_disable(), tells
-the audio side that the sink is gone and waits for the stream to stop.
-On the Qualcomm DSPs that feed DisplayPort audio, the DSP's DisplayPort
-port stalls as soon as the link is idle: stopping it then fails
-("failed to stop APM port") and the DSP refuses the next start, so the
-monitor stays silent after the display comes back (DPMS off/on, a mode
-change) until the sound server restarts.
+ext4_enable_buffered_iomap() skips inodes on file systems with the
+verity feature, but the feature can be set later with
+EXT4_IOC_SET_TUNE_SB_PARAM. Inodes already set up keep ext4_iomap_aops.
+FS_IOC_ENABLE_VERITY on such an inode then writes the Merkle tree with
+pagecache_write(), which calls ->write_begin. ext4_iomap_aops has none,
+so the kernel calls a NULL pointer.
 
-Signal the unplug and wait for the stream to stop before idling the
-link, while the link still carries audio. The later call from
-.atomic_post_disable() finds audio already disabled and does nothing.
+Reject these inodes in ext4_begin_enable_verity().
 
-Tested on the Xiaomi 13 Ultra (SM8550, DisplayPort over USB-C) with
-next-20261207 and out-of-tree board support, together with "ASoC:
-hdmi-codec: restart a running stream when the sink is plugged again",
-with a tone playing on the monitor through PipeWire: DPMS off and on
-now resumes playback on the monitor with no DSP errors; without this
-change the DSP refuses to start the port again.
+Found with AI-assisted code review (Claude Code).
 
-Assisted-by: Claude:claude-opus-5-5
-Signed-off-by: Zhongyuan Zhang <zhongyuan026@gmail.com>
+Fixes: bdcbb0f19e92 ("ext4: partially enable iomap for the buffered I/O path of regular files")
+Signed-off-by: Orkun Emin Sarı <sariorkunemin@gmail.com>
 ---
-Companion to "ASoC: hdmi-codec: restart a running stream when the sink
-is plugged again", sent to the ASoC list. With that patch alone, DPMS
-off/on still left the DSP refusing to start the port; with both, DPMS
-off/on, mode changes and suspend during playback all resume on the
-monitor (next-20261207, SM8550). MST streams keep the old order: I have
-no MST setup to test.
-
-Based on next-20261207 (the MST series up to "add link_ready to manage
-link-level operations" as applied to msm-next); the code touched here is
-unchanged in the MST v10 posting.
+Regression in v7.4-rc1 only. Needs the buffered_iomap mount option and
+CAP_SYS_ADMIN to set the verity feature at runtime. No reproducer was
+run; build-tested with LLVM=1 W=1 and FS_VERITY=y.
 ---
- drivers/gpu/drm/msm/dp/dp_display.c | 4 ++++
+ fs/ext4/verity.c | 4 ++++
  1 file changed, 4 insertions(+)
 
-diff --git a/drivers/gpu/drm/msm/dp/dp_display.c b/drivers/gpu/drm/msm/dp/dp_display.c
-index 3493cffb989a..99bd6eef646f 100644
---- a/drivers/gpu/drm/msm/dp/dp_display.c
-+++ b/drivers/gpu/drm/msm/dp/dp_display.c
-@@ -1626,6 +1626,10 @@ void msm_dp_display_disable_helper(struct msm_dp *msm_dp_display,
- 	if (!(msm_dp_display->active_stream_mask & BIT(msm_dp_panel->stream_id)))
- 		return;
+diff --git a/fs/ext4/verity.c b/fs/ext4/verity.c
+index 56fe3e5b33..645ff5a6a8 100644
+--- a/fs/ext4/verity.c
++++ b/fs/ext4/verity.c
+@@ -83,6 +83,10 @@ static int ext4_begin_enable_verity(struct file *filp)
+ 	if (IS_DAX(inode) || ext4_test_inode_flag(inode, EXT4_INODE_DAX))
+ 		return -EINVAL;
  
-+	/* let an open audio stream stop while the link still carries audio */
-+	if (!msm_dp_display->mst_active)
-+		msm_dp_display_audio_notify_disable(dp);
++	/* pagecache_write() needs ->write_begin, which ext4_iomap_aops lacks */
++	if (ext4_inode_buffered_iomap(inode))
++		return -EOPNOTSUPP;
 +
- 	msm_dp_ctrl_push_vcpf(dp->ctrl, msm_dp_panel);
- 	msm_dp_ctrl_mst_timeslot_setup(dp->ctrl, slots);
- 	msm_dp_ctrl_mst_send_act(dp->ctrl, msm_dp_panel);
+ 	if (ext4_verity_in_progress(inode))
+ 		return -EBUSY;
+ 
 
 ---
-base-commit: 065bc586f60ad077f3887e9d1ebf3b8b9600aecf
-change-id: 20261208-upstream-dp-audio-order-29f7551c6cda
+base-commit: 6628e7d4c6b25c8d18f1345e3a20d21829aae7e4
+change-id: 20261208-ext4-verity-iomap-14aaf03b43da
 
 Best regards,
 --  
-Zhongyuan Zhang <zhongyuan026@gmail.com>
+Orkun Emin Sarı <sariorkunemin@gmail.com>
 
