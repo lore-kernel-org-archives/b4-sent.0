@@ -1,227 +1,84 @@
-From: Zhongyuan Zhang <zhongyuan026@gmail.com>
-Date: Tue, 08 Dec 2026 23:49:53 +0100
-Subject: [PATCH v2] ASoC: hdmi-codec: restart a running stream when the
- sink is plugged again
+From: Gleb Pesin <dormancygrace@gmail.com>
+Date: Tue, 08 Dec 2026 23:10:56 +0000
+Subject: [PATCH RFC nf] netfilter: nft_flow_offload: invalidate flows on
+ MAC address change
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261208-upstream-hdmi-codec-replug-v2-1-e483dddb7ac7@gmail.com>
-X-B4-Tracking: v=1; b=H4sIAAAAAAAC/42OQQ6CMBREr2K69istSsCV9zAsPuVDa2hL2kIwh
- LtL8QIu38zkZVYWyGsK7HFamadZB+3sDuJ8YlKh7Ql0uzMTmSi4yEqYxhA9oQHVGg3StSTB0zh
- MPVRcYIX8XpSdZLtg9NTp5ZC/6h+HqXmTjMmYFg0GgsajlSpFlpZ4NRgi+dQqHaLzn+PbzJPlr
- xszBw6Yt5XIeUE3yZ+9QT1cpDOs3rbtCw1e+rv0AAAA
-X-Change-ID: 20261208-upstream-hdmi-codec-replug-912a9a1568fc
-To: Liam Girdwood <lgirdwood@gmail.com>, Mark Brown <broonie@kernel.org>, 
- Jaroslav Kysela <perex@perex.cz>, Takashi Iwai <tiwai@suse.com>
-Cc: linux-sound@vger.kernel.org, Srinivas Kandagatla <srini@kernel.org>, 
- linux-arm-msm@vger.kernel.org, Zhongyuan Zhang <zhongyuan026@gmail.com>
+Message-Id: <20261208-mt7620-nf-flowtable-mac-submit-20261209-v1-1-6cc35ef76424@gmail.com>
+X-B4-Tracking: v=1; b=H4sIAAAAAAAC/y2NSw6CMBCGr2Jm7UQoBNCtiQdwa1xM61RqaCFtU
+ RPC3W3V5f/8FgjsDQc4bBbw/DTBjC6JcrsB1ZO7M5pb0iAK0ZSi6NDGthEFOo16GF+R5MBoSWG
+ YpTUR/7091qLuKsGialqC9DZ51ub9JV3gfDpmz2m4/qK0frCKmZQDSYFRenKqz5bjqM0Q2eM8h
+ eiZ7M6ScbCuHyu/IDzAAAAA
+X-Change-ID: 20261208-mt7620-nf-flowtable-mac-submit-20261209-424832e2367a
+To: netfilter-devel@vger.kernel.org, 
+ "David S. Miller" <davem@davemloft.net>
+Cc: Pablo Neira Ayuso <pablo@netfilter.org>, 
+ Florian Westphal <fw@strlen.de>, Phil Sutter <phil@nwl.cc>, 
+ coreteam@netfilter.org, Gleb Pesin <dormancygrace@gmail.com>
 X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1796770211; l=7467;
- i=zhongyuan026@gmail.com; s=20261204; h=from:subject:message-id;
- bh=sacqc/Akx6h5FUJdpzRCfpbooCpGpEP/F1z9hPGJI6c=;
- b=4vTWVUe7zx6aK65no7T2OYvW/c4UEdZW0xYhweavH75ELP7pG357gtMdHSpeqa3VHn6v3N6Xa
- rjECaoa+tDVCaT6E1Tzvq8F6bI0RHAlLfvAXB5r5phk+JQCKhpTwz+F
-X-Developer-Key: i=zhongyuan026@gmail.com; a=ed25519;
- pk=LXUzJruFhHk72kGUipnMzWjZmowP81WocjfgTfEt5CU=
-X-Endpoint-Received: by B4 Relay for zhongyuan026@gmail.com/20261204 with auth_id=1741
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1796771456; l=2396;
+ i=dormancygrace@gmail.com; s=netdev; h=from:subject:message-id;
+ bh=+VkoH5U+4+C0JRr6U7FFnCq5t7jHjfoNWqHxwddUyQo=;
+ b=X8eHsSvF0I7MLoeUA4EhJU/sIkDf56fwkO3A2BCAvM7afGP3oDBSY5YSZ7oLA5DM9PEsQVMF1
+ 1sDSN63Y3w9BekZJDRkFZC+uQgTjT2xU74ujT/YE4kt0GvrpYrtnm5O
+X-Developer-Key: i=dormancygrace@gmail.com; a=ed25519;
+ pk=A9dcnfxBrYDlj5dPQTucdRt6lwNSvfpq1s18faLUrSk=
+X-Endpoint-Received: by B4 Relay for dormancygrace@gmail.com/netdev with auth_id=1799
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-A playback stream can keep running while the sink behind the codec is
-gone: the display was disabled and enabled again for a mode change
-while a sound server kept the PCM running, or the system suspended in
-the middle of playback, so that userspace could not react to the jack
-event before the link went down. On Qualcomm SoCs, where the DSP feeds
-the DisplayPort controller, such a stream does not recover by itself
-once the link is back: the PCM stays in the running state but the
-hardware pointer no longer moves, and the player hangs until it closes
-and reopens the device.
+Flowtable hardware rules can carry the egress source MAC in their
+Ethernet rewrite actions. Direct transmit paths also store it in the
+flow tuple. Changing the port address while a TCP connection is
+offloaded leaves existing rules transmitting with the previous MAC.
 
-Remember the open playback substream and report an xrun on it when the
-sink comes back after an unplug, so that userspace prepares and starts
-it again for the sink that is now there. Repeated plugged notifications
-for a sink that stayed connected leave the stream alone. On a DPCM card
-the codec sits on a back end, whose substream userspace does not see, so
-report the xrun on its front ends. Take the DPCM lock before the codec's
-own lock, as the stream close path does, and make hdmi_remove() wait for
-a restart in progress so that the card is not freed under it.
+Run the existing device flow cleanup on NETDEV_CHANGEADDR as well as
+NETDEV_DOWN. Subsequent packets can set up fresh forwarding state.
 
-Tested on the Xiaomi 13 Ultra (SM8550, DisplayPort over USB-C through
-the q6apm DSP) with next-20261207 and out-of-tree board support, with
-a tone playing on the monitor through PipeWire: without this change the
-stream stays frozen after a 15 s suspend and after a monitor mode
-change; with it, playback continues after both.
+During MT7620 PPE development on a WE826-T2, changing the LAN MAC
+during a bidirectional IPv4 NAT TCP transfer updated the switch FDB but
+the bound reply entries kept the old Ethernet source. Updating the peer
+neighbour and repeating the test with flow cleanup rebuilt both reply
+entries with the new MAC. The TCP connections continued. This was
+tested with the MT7620 driver under development. The netfilter kernel
+selftests were not run.
 
-Assisted-by: Claude:claude-opus-5-5
-Signed-off-by: Zhongyuan Zhang <zhongyuan026@gmail.com>
+Fixes: eeff3000f240 ("netfilter: flowtable: add offload support for xmit path types")
+Signed-off-by: Gleb Pesin <dormancygrace@gmail.com>
 ---
-Found while fixing DisplayPort audio on an SM8550 phone: a playback
-stream that keeps running while the sink is gone (suspend, a sound
-server that keeps the PCM running across a mode change) never recovers
-on msm DP. Tested on next-20261207, tone on the monitor through
-PipeWire:
+The test exercised a standalone DSA port carrying IPv4 NAT traffic. The
+cleanup matches the changed device against the two ingress ifindices.
+On a stacked path the device supplying the source MAC can differ from
+those devices. Is that match sufficient for a first fix, or should the
+flowtable retain the device that supplied the rewrite address?
 
-                              none     v1 alone   v2 + msm DP change
-  15 s suspend                frozen   ok         ok
-  monitor mode change         frozen   ok         ok
-  mode change after suspend   -        -          ok
-  mode change, login screen   frozen   -          ok
-
-DPMS off/on on msm DP additionally needs a DP driver change ("drm/msm/dp:
-stop audio before the link goes idle"), which is being reworked after
-review. The DSP port errors still logged in some of these runs belong
-to that change, not to this patch.
-
-The xrun goes to the DPCM front ends; for a codec on a plain link it
-goes to the codec's own substream. I could only test the DPCM case.
+OpenAI Codex (GPT-6) assisted with diagnosing the stale source MAC,
+preparing the change and comparing the hardware flow entries before
+and after the address change.
 ---
-Changes in v2:
-- Only restart when the sink comes back after an unplug, so that
-  repeated plugged notifications for a connected sink (e.g. connector
-  polling) leave a healthy stream alone (Sashiko).
-- Make hdmi_remove() wait for a restart in progress, so that the card
-  cannot be freed under it (Sashiko).
-- Link to v1: https://patch.msgid.link/20261208-upstream-hdmi-codec-replug-v1-1-a3d92316e4c1@gmail.com
+ net/netfilter/nft_flow_offload.c | 3 ++-
+ 1 file changed, 2 insertions(+), 1 deletion(-)
 
-To: Liam Girdwood <lgirdwood@gmail.com>
-To: Mark Brown <broonie@kernel.org>
-To: Jaroslav Kysela <perex@perex.cz>
-To: Takashi Iwai <tiwai@suse.com>
-Cc: linux-sound@vger.kernel.org
----
- sound/soc/codecs/hdmi-codec.c | 62 ++++++++++++++++++++++++++++++++++++++-----
- 1 file changed, 56 insertions(+), 6 deletions(-)
-
-diff --git a/sound/soc/codecs/hdmi-codec.c b/sound/soc/codecs/hdmi-codec.c
-index d3bbca231729..d2a62c14610b 100644
---- a/sound/soc/codecs/hdmi-codec.c
-+++ b/sound/soc/codecs/hdmi-codec.c
-@@ -12,6 +12,7 @@
- #include <sound/pcm.h>
- #include <sound/pcm_params.h>
- #include <sound/soc.h>
-+#include <sound/soc-dpcm.h>
- #include <sound/tlv.h>
- #include <sound/pcm_drm_eld.h>
- #include <sound/hdmi-codec.h>
-@@ -287,6 +288,8 @@ struct hdmi_codec_priv {
- 	unsigned int chmap_idx;
- 	struct mutex lock;
- 	bool busy;
-+	struct snd_pcm_substream *playback;
-+	struct mutex restart_lock; /* hdmi_remove() vs. a running restart */
- 	struct snd_soc_jack *jack;
- 	unsigned int jack_status;
- 	u8 iec_status[AES_IEC958_STATUS_SIZE];
-@@ -492,6 +495,8 @@ static int hdmi_codec_startup(struct snd_pcm_substream *substream,
- 	}
- 
- 	hcp->busy = true;
-+	if (tx)
-+		hcp->playback = substream;
- 
- 	return ret;
- }
-@@ -511,6 +516,7 @@ static void hdmi_codec_shutdown(struct snd_pcm_substream *substream,
- 	hcp->hcd.ops->audio_shutdown(dai->dev->parent, hcp->hcd.data);
- 
- 	guard(mutex)(&hcp->lock);
-+	hcp->playback = NULL;
- 	hcp->busy = false;
- }
- 
-@@ -946,14 +952,52 @@ static int hdmi_dai_remove(struct snd_soc_dai *dai)
- 	return 0;
- }
- 
--static void hdmi_codec_jack_report(struct hdmi_codec_priv *hcp,
-+static bool hdmi_codec_jack_report(struct hdmi_codec_priv *hcp,
- 				   unsigned int jack_status)
+diff --git a/net/netfilter/nft_flow_offload.c b/net/netfilter/nft_flow_offload.c
+index d3c5651dd699..79299b3a5691 100644
+--- a/net/netfilter/nft_flow_offload.c
++++ b/net/netfilter/nft_flow_offload.c
+@@ -245,7 +245,8 @@ static int flow_offload_netdev_event(struct notifier_block *this,
  {
--	if (jack_status != hcp->jack_status) {
--		if (hcp->jack)
--			snd_soc_jack_report(hcp->jack, jack_status, SND_JACK_AVOUT);
--		hcp->jack_status = jack_status;
-+	if (jack_status == hcp->jack_status)
-+		return false;
-+
-+	if (hcp->jack)
-+		snd_soc_jack_report(hcp->jack, jack_status, SND_JACK_AVOUT);
-+	hcp->jack_status = jack_status;
-+
-+	return true;
-+}
-+
-+/* restart a stream that kept running while the sink was gone */
-+static void hdmi_codec_restart_playback(struct hdmi_codec_priv *hcp)
-+{
-+	struct snd_soc_pcm_runtime *rtd;
-+	struct snd_pcm_substream *fe;
-+	struct snd_soc_card *card;
-+	struct snd_soc_dpcm *dpcm;
-+
-+	/* hdmi_remove() waits for this, so the card stays valid */
-+	guard(mutex)(&hcp->restart_lock);
-+
-+	scoped_guard(mutex, &hcp->lock) {
-+		if (!hcp->playback)
-+			return;
-+		card = snd_soc_substream_to_rtd(hcp->playback)->card;
-+	}
-+
-+	/* same lock order as a stream closing: DPCM first, then ours */
-+	snd_soc_dpcm_mutex_lock(card);
-+	scoped_guard(mutex, &hcp->lock) {
-+		if (!hcp->playback)
-+			break;
-+		rtd = snd_soc_substream_to_rtd(hcp->playback);
-+		if (!rtd->dai_link->no_pcm) {
-+			snd_pcm_stop_xrun(hcp->playback);
-+			break;
-+		}
-+		for_each_dpcm_fe(rtd, SNDRV_PCM_STREAM_PLAYBACK, dpcm) {
-+			fe = snd_soc_dpcm_get_substream(dpcm->fe, SNDRV_PCM_STREAM_PLAYBACK);
-+			snd_pcm_stop_xrun(fe);
-+		}
- 	}
-+	snd_soc_dpcm_mutex_unlock(card);
- }
+ 	struct net_device *dev = netdev_notifier_info_to_dev(ptr);
  
- static void plugged_cb(struct device *dev, bool plugged)
-@@ -973,7 +1017,8 @@ static void plugged_cb(struct device *dev, bool plugged)
- 			else
- 				snd_show_eld(dev, &hcp->eld_parsed);
- 		}
--		hdmi_codec_jack_report(hcp, SND_JACK_AVOUT);
-+		if (hdmi_codec_jack_report(hcp, SND_JACK_AVOUT))
-+			hdmi_codec_restart_playback(hcp);
- 	} else {
- 		scoped_guard(mutex, &hcp->lock) {
- 			memset(hcp->eld, 0, sizeof(hcp->eld));
-@@ -1119,6 +1164,10 @@ static void hdmi_remove(struct snd_soc_component *component)
- 	if (hcp->hcd.ops->hook_plugged_cb)
- 		hcp->hcd.ops->hook_plugged_cb(component->dev->parent,
- 					      hcp->hcd.data, NULL, NULL);
-+
-+	/* wait for a restart still using the card */
-+	mutex_lock(&hcp->restart_lock);
-+	mutex_unlock(&hcp->restart_lock);
- }
+-	if (event != NETDEV_DOWN)
++	/* Direct transmit and hardware rules cache the source MAC. */
++	if (event != NETDEV_DOWN && event != NETDEV_CHANGEADDR)
+ 		return NOTIFY_DONE;
  
- static const struct snd_soc_component_driver hdmi_driver = {
-@@ -1161,6 +1210,7 @@ static int hdmi_codec_probe(struct platform_device *pdev)
- 
- 	hcp->hcd = *hcd;
- 	mutex_init(&hcp->lock);
-+	mutex_init(&hcp->restart_lock);
- 
- 	ret = snd_pcm_create_iec958_consumer_default(hcp->iec_status,
- 						     sizeof(hcp->iec_status));
+ 	nf_flow_table_cleanup(dev);
 
 ---
-base-commit: 065bc586f60ad077f3887e9d1ebf3b8b9600aecf
-change-id: 20261208-upstream-hdmi-codec-replug-912a9a1568fc
+base-commit: 6902a2bb708c4075d3de6ec18ab6a5864c4c1aa2
+change-id: 20261208-mt7620-nf-flowtable-mac-submit-20261209-424832e2367a
 
 Best regards,
 --  
-Zhongyuan Zhang <zhongyuan026@gmail.com>
+Gleb Pesin <dormancygrace@gmail.com>
 
