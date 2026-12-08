@@ -1,11 +1,11 @@
 From: Rodrigo Alencar <rodrigo.alencar@analog.com>
-Date: Mon, 07 Dec 2026 20:07:16 -0600
-Subject: [PATCH 04/11] iio: frequency: admv1355: support low baseband
- common-mode voltages
+Date: Mon, 07 Dec 2026 20:07:17 -0600
+Subject: [PATCH 05/11] iio: frequency: admv1355: add suspend and resume
+ support
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261207-admv1355-driver-v1-4-4d025b50725c@analog.com>
+Message-Id: <20261207-admv1355-driver-v1-5-4d025b50725c@analog.com>
 References: <20261207-admv1355-driver-v1-0-4d025b50725c@analog.com>
 In-Reply-To: <20261207-admv1355-driver-v1-0-4d025b50725c@analog.com>
 To: George Mois <george.mois@analog.com>, linux-iio@vger.kernel.org, 
@@ -20,201 +20,107 @@ Cc: =?utf-8?q?Nuno_S=C3=A1?= <nuno.sa@analog.com>,
  Shuah Khan <skhan@linuxfoundation.org>, 
  Randy Dunlap <rdunlap@infradead.org>
 X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1796695686; l=6173;
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1796695686; l=2865;
  i=rodrigo.alencar@analog.com; s=default; h=from:subject:message-id;
- bh=ANeYW7EjScBekQ63syGuP6cELwsnBVvS5SWIpFGSgYc=;
- b=5m/8045me946IfyxkaXmn6bTRQky1tFD5Pl7VN3TcVdrOIeKxiuBY4tvSNGg2KLQ+dEElKTWD
- Ih2l19mgF2ECJNC3Yhw7h66IUQVo3vJsAOc/3IHCrr6SckoVoy5+Jbi
+ bh=NNwuDclQeT0dReUK09QGjpl4fgc9xQJfZzm5xdYnmxg=;
+ b=Ge2mr/A/ModDt0auO11RapE+BK+bHKvUt8N1SirYqd2Kemz+2y7grX/KpzgYopwe5o5FOWWJ/
+ SzxGsuz1t7rAIeHe/YGgtn3mhv5I4czC4WOHNAglh0zywRGd5R3IoSs
 X-Developer-Key: i=rodrigo.alencar@analog.com; a=ed25519;
  pk=ULeHbgU/OYh/PG/4anHDfLgldFItQHAhOktYRVLMFRo=
 X-Endpoint-Received: by B4 Relay for rodrigo.alencar@analog.com/default with auth_id=561
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-When the baseband I/Q inputs are driven with a common-mode voltage of
-0.5 V or less, the mixer gate bias and the baseband switches must be
-configured manually, following the datasheet Table 19. Above 0.5 V the
-device adjusts the bias automatically.
+Disable the chip on system suspend, by setting CEN low and the CHIP_PD
+power-down bit, and enable it again on resume. The supplies stay on, so
+the register contents are retained and nothing needs to be restored.
 
-Read the baseband common-mode voltage from the adi,baseband-vicm-microvolt
-property and, when it is 0.5 V or less, apply the manual settings for the
-nearest 50 mV step. The mixer gate bias is shared by all inputs, so the
-property only applies when adi,input-mode selects the baseband input.
+The SPI power-down bit is used in addition to CEN, so the chip is also
+disabled on boards where CEN is not driven by a GPIO.
 
 Signed-off-by: Rodrigo Alencar <rodrigo.alencar@analog.com>
 ---
- drivers/iio/frequency/admv1355.c | 103 ++++++++++++++++++++++++++++++++++++++-
- 1 file changed, 101 insertions(+), 2 deletions(-)
+ drivers/iio/frequency/admv1355.c | 40 ++++++++++++++++++++++++++++++++++++++++
+ 1 file changed, 40 insertions(+)
 
 diff --git a/drivers/iio/frequency/admv1355.c b/drivers/iio/frequency/admv1355.c
-index 6ef86a72b427..4e579077a428 100644
+index 4e579077a428..5393bee27768 100644
 --- a/drivers/iio/frequency/admv1355.c
 +++ b/drivers/iio/frequency/admv1355.c
-@@ -59,6 +59,9 @@
- #define ADMV1355_REG_LON_TAP		0x306
- #define ADMV1355_REG_ADC_OUT		0x30D
- #define ADMV1355_REG_IF_ENABLE		0x602
-+#define ADMV1355_REG_MIXER_GATE		0x700
-+#define ADMV1355_REG_BB_SW_NMOS		0x702
-+#define ADMV1355_REG_BB_SW_PMOS		0x703
- #define ADMV1355_REG_LO_X4_FILTER	0x800
- #define ADMV1355_REG_LO_X3_FILTER	0x801
- #define ADMV1355_REG_LO_X1_FILTER	0x802
-@@ -124,6 +127,14 @@
- #define ADMV1355_IF_COMPLEX_EN_MSK	(ADMV1355_IF_HIGH_FREQ_EN_MSK | \
- 					 ADMV1355_IF_LOW_FREQ_EN_MSK)
+@@ -25,6 +25,7 @@
+ #include <linux/module.h>
+ #include <linux/mutex.h>
+ #include <linux/notifier.h>
++#include <linux/pm.h>
+ #include <linux/regmap.h>
+ #include <linux/regulator/consumer.h>
+ #include <linux/spi/spi.h>
+@@ -87,6 +88,7 @@
+ #define ADMV1355_TEMP_SENSOR_PD_MSK	BIT(7)
+ #define ADMV1355_ADC_REF_PD_MSK		BIT(3)
+ #define ADMV1355_RF_HS_PD_MSK		BIT(1)
++#define ADMV1355_CHIP_PD_MSK		BIT(0)
  
-+/* ADMV1355_REG_MIXER_GATE */
-+#define ADMV1355_MIXER_GATE_SELECT_MSK	BIT(5)
-+#define ADMV1355_MIXER_GATE_MSK		GENMASK(4, 0)
-+
-+/* ADMV1355_REG_BB_SW_NMOS / ADMV1355_REG_BB_SW_PMOS */
-+#define ADMV1355_BB_SW_SELECT_MSK	BIT(5)
-+#define ADMV1355_BB_SW_MSK		GENMASK(4, 0)
-+
- /* ADMV1355_REG_RF_BAND_PHASE_Q */
- #define ADMV1355_RF_BAND_SELECT_MSK	BIT(7)
- #define ADMV1355_LO_PHASE_Q_MSK		GENMASK(6, 2)
-@@ -159,6 +170,11 @@
- #define ADMV1355_TEMP_SCALE_NUM		5000
- #define ADMV1355_TEMP_SCALE_DEN		6
+ /* ADMV1355_REG_GAIN_LUT_BYPASS */
+ #define ADMV1355_GAIN_LUT_BYPASS_EN_MSK	BIT(0)
+@@ -1415,6 +1417,7 @@ static int admv1355_probe(struct spi_device *spi)
  
-+/* Baseband input common-mode voltage */
-+#define ADMV1355_BB_VICM_MAX_UV		1550000
-+#define ADMV1355_BB_VICM_MANUAL_MAX_UV	500000
-+#define ADMV1355_BB_VICM_STEP_UV	50000
-+
- #define ADMV1355_LO_FREQ_MIN_HZ		(8850ULL * HZ_PER_MHZ)
- #define ADMV1355_LO_FREQ_MAX_HZ		(27500ULL * HZ_PER_MHZ)
+ 	st = iio_priv(indio_dev);
+ 	st->spi = spi;
++	spi_set_drvdata(spi, indio_dev);
+ 	st->half_duplex = spi->mode & SPI_3WIRE ||
+ 			  spi->controller->flags & SPI_CONTROLLER_HALF_DUPLEX;
  
-@@ -254,6 +270,31 @@ static const struct admv1355_lo_filter_table admv1355_lo_filter_table_narrow = {
- 	.band_high_mhz = 18000,
- };
+@@ -1512,6 +1515,42 @@ static int admv1355_probe(struct spi_device *spi)
+ 	return devm_iio_device_register(dev, indio_dev);
+ }
  
-+struct admv1355_mixer_gate {
-+	u8 gate;
-+	u8 nmos;
-+	u8 pmos;
-+};
-+
 +/*
-+ * Manual mixer gate bias for the baseband input, needed for a common-mode
-+ * voltage of 0.5 V or less, indexed by VICM in 50 mV steps. See datasheet
-+ * Rev. A Table 19.
++ * Disable the chip while keeping the supplies on, so the register contents
++ * are retained across suspend.
 + */
-+static const struct admv1355_mixer_gate admv1355_bb_mixer_gates[] = {
-+	{ 0x02, 0x0A, 0x00 },	/* 0 V */
-+	{ 0x03, 0x0B, 0x00 },	/* 0.05 V */
-+	{ 0x04, 0x0B, 0x00 },	/* 0.1 V */
-+	{ 0x05, 0x0C, 0x00 },	/* 0.15 V */
-+	{ 0x06, 0x0C, 0x00 },	/* 0.2 V */
-+	{ 0x07, 0x0D, 0x00 },	/* 0.25 V */
-+	{ 0x08, 0x0D, 0x00 },	/* 0.3 V */
-+	{ 0x09, 0x0E, 0x00 },	/* 0.35 V */
-+	{ 0x0A, 0x0E, 0x00 },	/* 0.4 V */
-+	{ 0x0B, 0x0F, 0x00 },	/* 0.45 V */
-+	{ 0x0C, 0x0F, 0x00 },	/* 0.5 V */
-+};
-+
- struct admv1355_state {
- 	struct spi_device *spi;
- 	struct regmap *regmap;
-@@ -267,6 +308,8 @@ struct admv1355_state {
- 	u64 lo_rate;
- 	struct gpio_desc *reset_gpio;
- 	struct gpio_desc *enable_gpio;
-+	/* Manual mixer gate bias for the baseband input, NULL if automatic */
-+	const struct admv1355_mixer_gate *bb_mixer_gate;
- 	struct notifier_block nb;
- 	/* Serializes multi-register sequences and read-modify-write cycles */
- 	struct mutex lock;
-@@ -1205,6 +1248,20 @@ static const struct reg_sequence admv1355_init_seq[] = {
- 	{ ADMV1355_REG_IF_DSA, 0x00 },
- };
- 
-+static int admv1355_set_mixer_gate(struct admv1355_state *st,
-+				   const struct admv1355_mixer_gate *mg)
++static int admv1355_suspend(struct device *dev)
 +{
-+	const struct reg_sequence seq[] = {
-+		{ ADMV1355_REG_MIXER_GATE, ADMV1355_MIXER_GATE_SELECT_MSK |
-+		  FIELD_PREP(ADMV1355_MIXER_GATE_MSK, mg->gate) },
-+		{ ADMV1355_REG_BB_SW_NMOS, ADMV1355_BB_SW_SELECT_MSK |
-+		  FIELD_PREP(ADMV1355_BB_SW_MSK, mg->nmos) },
-+		{ ADMV1355_REG_BB_SW_PMOS, FIELD_PREP(ADMV1355_BB_SW_MSK, mg->pmos) },
-+	};
++	struct admv1355_state *st = iio_priv(dev_get_drvdata(dev));
 +
-+	return regmap_multi_reg_write(st->regmap, seq, ARRAY_SIZE(seq));
++	guard(mutex)(&st->lock);
++
++	gpiod_set_value_cansleep(st->enable_gpio, 0);
++
++	return regmap_set_bits(st->regmap, ADMV1355_REG_POWER_DOWN,
++			       ADMV1355_CHIP_PD_MSK);
 +}
 +
- static int admv1355_setup(struct admv1355_state *st)
- {
- 	unsigned int id_l, id_h;
-@@ -1252,8 +1309,15 @@ static int admv1355_setup(struct admv1355_state *st)
- 	if (ret)
- 		return ret;
- 
--	return regmap_write(st->regmap, ADMV1355_REG_IF_ENABLE,
--			    admv1355_input_en[st->input_mode]);
-+	ret = regmap_write(st->regmap, ADMV1355_REG_IF_ENABLE,
-+			   admv1355_input_en[st->input_mode]);
++static int admv1355_resume(struct device *dev)
++{
++	struct admv1355_state *st = iio_priv(dev_get_drvdata(dev));
++	int ret;
++
++	guard(mutex)(&st->lock);
++
++	ret = regmap_clear_bits(st->regmap, ADMV1355_REG_POWER_DOWN,
++				ADMV1355_CHIP_PD_MSK);
 +	if (ret)
 +		return ret;
 +
-+	if (!st->bb_mixer_gate)
-+		return 0;
-+
-+	return admv1355_set_mixer_gate(st, st->bb_mixer_gate);
- }
- 
- static int admv1355_get_chip_addr(struct admv1355_state *st)
-@@ -1295,6 +1359,37 @@ static int admv1355_get_input_mode(struct admv1355_state *st)
- 	return 0;
- }
- 
-+static int admv1355_get_bb_vicm(struct admv1355_state *st)
-+{
-+	struct device *dev = &st->spi->dev;
-+	u32 vicm;
-+	int ret;
-+
-+	if (st->input_mode != ADMV1355_INPUT_BASEBAND)
-+		return 0;
-+
-+	ret = device_property_read_u32(dev, "adi,baseband-vicm-microvolt", &vicm);
-+	if (ret == -EINVAL)
-+		return 0;
-+	if (ret)
-+		return dev_err_probe(dev, ret,
-+				     "failed to read adi,baseband-vicm-microvolt\n");
-+
-+	if (vicm > ADMV1355_BB_VICM_MAX_UV)
-+		return dev_err_probe(dev, -EINVAL,
-+				     "baseband VICM %u uV out of range\n", vicm);
-+
-+	/* The mixer gate bias is set automatically above 0.5 V */
-+	if (vicm > ADMV1355_BB_VICM_MANUAL_MAX_UV)
-+		return 0;
-+
-+	st->bb_mixer_gate =
-+		&admv1355_bb_mixer_gates[DIV_ROUND_CLOSEST(vicm,
-+							   ADMV1355_BB_VICM_STEP_UV)];
++	gpiod_set_value_cansleep(st->enable_gpio, 1);
 +
 +	return 0;
 +}
 +
- static void admv1355_power_off(void *data)
- {
- 	struct admv1355_state *st = data;
-@@ -1331,6 +1426,10 @@ static int admv1355_probe(struct spi_device *spi)
- 	if (ret)
- 		return ret;
- 
-+	ret = admv1355_get_bb_vicm(st);
-+	if (ret)
-+		return ret;
++static DEFINE_SIMPLE_DEV_PM_OPS(admv1355_pm_ops, admv1355_suspend,
++				admv1355_resume);
 +
- 	ret = devm_mutex_init(dev, &st->lock);
- 	if (ret)
- 		return ret;
+ static const struct spi_device_id admv1355_id[] = {
+ 	{ "admv1355" },
+ 	{ }
+@@ -1528,6 +1567,7 @@ static struct spi_driver admv1355_driver = {
+ 	.driver = {
+ 		.name = "admv1355",
+ 		.of_match_table = admv1355_of_match,
++		.pm = pm_sleep_ptr(&admv1355_pm_ops),
+ 	},
+ 	.probe = admv1355_probe,
+ 	.id_table = admv1355_id,
 
 -- 
 2.43.0
