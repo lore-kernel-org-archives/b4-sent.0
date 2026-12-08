@@ -1,99 +1,119 @@
-From: Vincent Jardin <vjardin@free.fr>
-Date: Tue, 08 Dec 2026 02:52:05 +0100
-Subject: [PATCH iproute2-next v2 2/2] testsuite: add test for lisp
+From: Rodrigo Alencar <rodrigo.alencar@analog.com>
+Subject: [PATCH 00/11] iio: frequency: add support for the ADMV1355
+ upconverter
+Date: Mon, 07 Dec 2026 20:07:12 -0600
+Message-Id: <20261207-admv1355-driver-v1-0-4d025b50725c@analog.com>
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261208-iproute2-lisp-v2-2-2351d992fa39@free.fr>
-References: <20261208-iproute2-lisp-v2-0-2351d992fa39@free.fr>
-In-Reply-To: <20261208-iproute2-lisp-v2-0-2351d992fa39@free.fr>
-To: David Ahern <dsahern@kernel.org>, 
- Stephen Hemminger <stephen@networkplumber.org>
-Cc: netdev@vger.kernel.org, Matthieu Baerts <matttbe@kernel.org>, 
- Vincent Jardin <vjardin@free.fr>
-X-Mailer: b4 0.13.0
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1796694730; l=2425;
- i=vjardin@free.fr; s=20260525; h=from:subject:message-id;
- bh=op13t08SGt5rgwVOSlZNSvn2dBgC84q/dW8yAOBGHuw=;
- b=4ilwQBvrNKBNd8zjqwT9Rs0dRwQ5lRaP0PnkTTNKZWsIcEMUdIdttUsH69sYZiKOJACbGpPeb
- i8BFkXtgSc/AzPHK3qNoQhS72wG1XHhV8/ZcOV5GUKaG89/Kn8dQ/9y
-X-Developer-Key: i=vjardin@free.fr; a=ed25519;
- pk=hppgLeFpGpKOi7LNwGEZ4jOYofJCoGd4Jf1ltAabiLw=
-X-Endpoint-Received: by B4 Relay for vjardin@free.fr/20260525 with auth_id=871
+X-B4-Tracking: v=1; b=H4sIAE9mF2sC/yXMQQrCMBBA0auUWRtwUqPBq4iLdDLVEYwyqaEQe
+ vfGdvkW/1fIrMIZrl0F5SJZPqkBDx3QM6QHG4nNYI/2jGhPJsR3wd45E1UKqwmBLoTkRu89tOq
+ rPMq8HW/33fk3vJim/waWZQWW2ANWcwAAAA==
+X-Change-ID: 20261124-admv1355-driver-aac7c1c5f888
+To: George Mois <george.mois@analog.com>, linux-iio@vger.kernel.org, 
+ linux@analog.com, devicetree@vger.kernel.org, linux-kernel@vger.kernel.org, 
+ linux-doc@vger.kernel.org
+Cc: =?utf-8?q?Nuno_S=C3=A1?= <nuno.sa@analog.com>, 
+ Michael Hennerich <Michael.Hennerich@analog.com>, 
+ Jonathan Cameron <jic23@kernel.org>, David Lechner <dlechner@baylibre.com>, 
+ Andy Shevchenko <andy@kernel.org>, Rob Herring <robh@kernel.org>, 
+ Krzysztof Kozlowski <krzk+dt@kernel.org>, 
+ Conor Dooley <conor+dt@kernel.org>, Jonathan Corbet <corbet@lwn.net>, 
+ Shuah Khan <skhan@linuxfoundation.org>, 
+ Randy Dunlap <rdunlap@infradead.org>
+X-Mailer: b4 0.16.0
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1796695686; l=4264;
+ i=rodrigo.alencar@analog.com; s=default; h=from:subject:message-id;
+ bh=MBNowkeBV+857Fy+PgYyQ0bSxdNmOGT3UbrCoECjK5k=;
+ b=EXmUs816yj5BZ+/8FOI3wLv3GAlGPaC+75wmTT6Nj8WDTQFv9A0ZxZORAXVNnyYfY+RkXDGyI
+ tashjDa+3W1AS3GhAKrCIu/rx5XZDt3tYWgWIyh+VMYXtNXEsDUAjsk
+X-Developer-Key: i=rodrigo.alencar@analog.com; a=ed25519;
+ pk=ULeHbgU/OYh/PG/4anHDfLgldFItQHAhOktYRVLMFRo=
+X-Endpoint-Received: by B4 Relay for rodrigo.alencar@analog.com/default with auth_id=561
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-LISP checks
+The ADMV1355 is a 17.7 GHz to 55 GHz wideband microwave upconverter,
+with baseband I/Q, complex IF and IF hybrid mixer inputs, an LO chain
+with tunable filters and I/Q phase/offset trims, low and high band RF
+chains with filters and attenuators, a temperature sensor, and two
+lookup tables (LUTs) for fast switching of its settings.
 
-Signed-off-by: Vincent Jardin <vjardin@free.fr>
+The channels follow the signal chain: the RF output (out_altvoltage0),
+the LO input (in_altvoltage0) with I/Q children for the phase trims and
+nulling offsets, the temperature sensor (in_temp0), and the complex IF
+input (in_altvoltage1) with I/Q children for the IF attenuators. The
+input is selected by the adi,input-mode property, and the IF channels
+are left out with the baseband input. Existing ABI is used where it
+fits: hardwaregain for the attenuators, calibphase and calibbias for
+the LO trims, and filter_type, extended with "narrowband", for the LO
+filters.
+
+What is left custom, documented in generic terms in
+sysfs-bus-iio-frequency-admv1355:
+
+- band (low/high), on the RF output and the complex IF input: the
+  chains overlap in frequency, so the selection cannot be derived from
+  a frequency attribute.
+- sideband (lower/upper), on the LO input: it depends on the IF
+  frequency plan, unknown to the driver.
+- calibbias_calibration, on the LO input: runs the automatic LO
+  nulling. The temperature sensor shares its ADC, so the nulling runs
+  again after a temperature read.
+- filter_low_pass_raw and filter_high_pass_raw, on the RF output: the
+  datasheet gives no cutoff frequencies for the RF filters.
+- filter_preset and hardwaregain_preset, for the LUT entries.
+
+The LUT contents and configuration are loaded through the firmware
+upload framework, as iio:deviceX:filter_lut and
+iio:deviceX:hardwaregain_lut. Each LUT entry is a preset: writing
+filter_preset (0 to 63) or hardwaregain_preset (0 to 66) applies it and
+enables the LUT, and writing -1 disables it. While a LUT is enabled,
+the settings it controls read back the applied values, and writing them
+returns -EBUSY, except for the RF filters, whose bypass overrides the
+LUT until the next filter preset.
+
+The LO input clock is optional, as the LO source is not always a clock
+provider. Without it, userspace writes the LO frequency, used to set the
+LO filters. On 32-bit platforms, the LO rate does not fit an unsigned
+long clock rate, so the LO frequency has to be written there.
+
+Documentation/iio/admv1355.rst describes all the attributes and the LUT
+blob format. Feedback on the ABI is welcome, as I am not entirely happy
+with it!
+
+This patch series was created with AI assistance, using Claude Code with
+the Claude Opus 5.5 model.
+
+Signed-off-by: Rodrigo Alencar <rodrigo.alencar@analog.com>
 ---
- testsuite/tests/ip/link/add_type_lisp.t | 58 +++++++++++++++++++++++++++++++++
- 1 file changed, 58 insertions(+)
+Rodrigo Alencar (11):
+      dt-bindings: iio: frequency: add adi,admv1355
+      iio: frequency: admv1355: add driver
+      iio: frequency: admv1355: add temperature sensor support
+      iio: frequency: admv1355: support low baseband common-mode voltages
+      iio: frequency: admv1355: add suspend and resume support
+      iio: frequency: admv1355: add automatic LO nulling
+      iio: frequency: admv1355: add filter and gain LUT support
+      iio: frequency: admv1355: add wideband LO filter settings
+      iio: frequency: admv1355: add RF filter control
+      iio: ABI: add docs for admv1355 sysfs entries
+      docs: iio: add documentation for the admv1355 driver
 
-diff --git a/testsuite/tests/ip/link/add_type_lisp.t b/testsuite/tests/ip/link/add_type_lisp.t
-new file mode 100755
-index 00000000..2cba3079
---- /dev/null
-+++ b/testsuite/tests/ip/link/add_type_lisp.t
-@@ -0,0 +1,58 @@
-+#!/bin/sh
-+# SPDX-License-Identifier: GPL-2.0-or-later
-+# Copyright (c) 2026 Vincent Jardin <vjardin@free.fr>, Free Mobile
-+
-+. lib/generic.sh
-+
-+# Skip test on a kernel without LISP
-+NEW_DEV="$(rand_dev)"
-+$IP link add dev "$NEW_DEV" type lisp id 1 2> /dev/null || ts_skip
-+$IP link del dev "$NEW_DEV"
-+
-+ts_log "[Testing Add LISP interface (instance ID)]"
-+NEW_DEV="$(rand_dev)"
-+
-+ts_ip "$0" "Add $NEW_DEV LISP interface (instance ID)" link add dev "$NEW_DEV" type lisp id 101
-+
-+ts_ip "$0" "Show $NEW_DEV LISP interface (instance ID)" -d link show dev "$NEW_DEV"
-+test_on "$NEW_DEV"
-+test_on "lisp id 101"
-+test_on_not "external"
-+test_on_not "local"
-+
-+ts_ip "$0" "Del $NEW_DEV LISP interface (instance ID)" link del dev "$NEW_DEV"
-+
-+
-+ts_log "[Testing Add LISP interface (local RLOCs)]"
-+NEW_DEV="$(rand_dev)"
-+
-+ts_ip "$0" "Add $NEW_DEV LISP interface (local RLOCs)" link add dev "$NEW_DEV" type lisp id 16777215 local 192.0.2.1 local 2001:db8::1
-+
-+ts_ip "$0" "Show $NEW_DEV LISP interface (local RLOCs)" -d link show dev "$NEW_DEV"
-+test_on "$NEW_DEV"
-+test_on "lisp id 16777215"
-+test_on "local 192.0.2.1"
-+test_on "local 2001:db8::1"
-+
-+ts_ip "$0" "Show $NEW_DEV LISP interface (local RLOCs, JSON)" -d -j link show dev "$NEW_DEV"
-+test_on '"id":16777215'
-+test_on '"local":"192.0.2.1"'
-+test_on '"local6":"2001:db8::1"'
-+
-+ts_ip "$0" "Del $NEW_DEV LISP interface (local RLOCs)" link del dev "$NEW_DEV"
-+
-+
-+ts_log "[Testing Add LISP interface (metadata)]"
-+NEW_DEV="$(rand_dev)"
-+
-+ts_ip "$0" "Add $NEW_DEV LISP interface (metadata)" link add dev "$NEW_DEV" type lisp external
-+
-+ts_ip "$0" "Show $NEW_DEV LISP interface (metadata)" -d link show dev "$NEW_DEV"
-+test_on "$NEW_DEV"
-+test_on "lisp external"
-+test_on_not "lisp id"
-+
-+ts_ip "$0" "Show $NEW_DEV LISP interface (metadata, JSON)" -d -j link show dev "$NEW_DEV"
-+test_on '"external":true'
-+
-+ts_ip "$0" "Del $NEW_DEV LISP interface (metadata)" link del dev "$NEW_DEV"
+ Documentation/ABI/testing/sysfs-bus-iio            |   32 +-
+ .../ABI/testing/sysfs-bus-iio-frequency-admv1355   |  102 +
+ .../bindings/iio/frequency/adi,admv1355.yaml       |  160 ++
+ Documentation/iio/admv1355.rst                     |  547 ++++
+ Documentation/iio/index.rst                        |    1 +
+ MAINTAINERS                                        |   10 +
+ drivers/iio/frequency/Kconfig                      |   18 +
+ drivers/iio/frequency/Makefile                     |    1 +
+ drivers/iio/frequency/admv1355.c                   | 2791 ++++++++++++++++++++
+ 9 files changed, 3659 insertions(+), 3 deletions(-)
+---
+base-commit: 27bae9cc834c13108eb5f362da8f3fa5904a4955
+change-id: 20261124-admv1355-driver-aac7c1c5f888
 
--- 
-2.43.0
+Best regards,
+--  
+Rodrigo Alencar <rodrigo.alencar@analog.com>
 
