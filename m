@@ -1,342 +1,221 @@
-From: Rajan Yadav <rajanyadav0307@gmail.com>
-Date: Mon, 07 Dec 2026 20:19:39 -0600
-Subject: [PATCH v3 4/4] arm64: dts: allwinner: a133: Add KickPi K5C
+From: Ernest Borowski <ernest.borowski.git@proton.me>
+Date: Tue, 08 Dec 2026 03:30:01 +0100
+Subject: [PATCH] ntfs: write new sizes before freeing clusters when
+ shrinking
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261207-k5c-dt-v1-v3-4-e133fc771748@gmail.com>
-References: <20261207-k5c-dt-v1-v3-0-e133fc771748@gmail.com>
-In-Reply-To: <20261207-k5c-dt-v1-v3-0-e133fc771748@gmail.com>
-To: Rob Herring <robh@kernel.org>, Krzysztof Kozlowski <krzk+dt@kernel.org>, 
- Conor Dooley <conor+dt@kernel.org>, Chen-Yu Tsai <wens@kernel.org>, 
- Jernej Skrabec <jernej.skrabec@gmail.com>, 
- Samuel Holland <samuel@sholland.org>, Maxime Ripard <mripard@kernel.org>
-Cc: devicetree@vger.kernel.org, linux-kernel@vger.kernel.org, 
- linux-arm-kernel@lists.infradead.org, linux-sunxi@lists.linux.dev, 
- Andre Przywara <andre.przywara@arm.com>, 
- Paul Kocialkowski <paulk@sys-base.io>, 
- Rajan Yadav <rajanyadav0307@gmail.com>
+Message-Id: <20261208-ntfs-shrink-size-order-v1-1-37df51d006a7@proton.me>
+X-B4-Tracking: v=1; b=H4sIAAAAAAAC/yWMwQrCMBBEf6Xs2cU0haL+inhI0o1ZhVR2oxRL/
+ 92kwlzeMPNWUBImhUu3gtCHledcoT90EJLLd0KeKoM1duytOWEuUVGTcH6i8pdwlokEz0OIw1h
+ jood6fglFXnbx9fZnffsHhdJsbeGdEnpxOaRWNe9xl2daCmzbDwNZYrmbAAAA
+X-Change-ID: 20261208-ntfs-shrink-size-order-93cf36f360fb
+To: Namjae Jeon <linkinjeon@kernel.org>, Hyunchul Lee <hyc.lee@gmail.com>, 
+ Baolin Liu <liubaolin12138@163.com>
+Cc: ntfs@lists.linux.dev, stable@vger.kernel.org, 
+ Ernest Borowski <ernest.borowski.git@proton.me>
 X-Mailer: b4 0.15.2
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1796696376; l=8327;
- i=rajanyadav0307@gmail.com; s=20261103; h=from:subject:message-id;
- bh=TlsKVRXiQXwHyuEHvHjEaZDCLpAoM3l/dbTarkbNJbM=;
- b=fcLAxgPpEjsjrh5rvRcAbIJgM5EcYNAztXspnbg25O36QhOnstr/eU/9/11LK0NKp5UtKIRAs
- GrHvLxPWeIfC8jTYXcJnXIRU4eeJ7ObUr8+QsBeaV6FWXfo/4kQ9iEd
-X-Developer-Key: i=rajanyadav0307@gmail.com; a=ed25519;
- pk=4ZPeiP5qrv2b44q/Obxi2koUS70Q6npbttJnpUoTlgg=
-X-Endpoint-Received: by B4 Relay for rajanyadav0307@gmail.com/20261103 with auth_id=1391
+X-Developer-Signature: v=1; a=openpgp-sha256; l=7097;
+ i=ernest.borowski.git@proton.me; s=default; h=from:subject:message-id;
+ bh=h+XEi+KV+p+97KaE4w6PAArU1+Gs0vxzUTBBfL18uvA=;
+ b=owGbwMvMwCVWzJ65uCpJ5D/jabUkhmzx7BV9gqalJVcLp1y3Fyt5fdI0RchY0Lv1i8Nczim7W
+ baYvb7eUcrCIMbFICumyNLx/0aIT8i3T8vitPpg5rAygQxh4OIUgInEZTIy/GriqZ35/K73Sn37
+ 5gcnvt3w/ZX7OWiyk+ufZoXGNberJzAybFRezjjjrLsPRzv/qTUsHLNV75otF/285WCP/RwFga/
+ y3AA=
+X-Developer-Key: i=ernest.borowski.git@proton.me; a=openpgp;
+ fpr=88FFD8544C54F6F2A65E2A8E730769A37A6214FF
+X-Endpoint-Received: by B4 Relay for ernest.borowski.git@proton.me/default with auth_id=1589
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-The KickPi K5C is a Single Board Computer (SBC).
-It uses an Allwinner A133.
-Add a device tree for PCB V1.3.
+ntfs_non_resident_attr_shrink() first frees the clusters past the new
+size and writes the smaller allocated size to the attribute record.
+After that, it allocates a new search context and looks up the attribute
+record to write the data and initialized sizes. If that allocation or
+lookup fails, the record is left with the old data size larger than the
+new allocated size. After a remount, the inode is rejected as corrupt
+with -EIO, and ntfsck reports the corruption. A truncate reaches this
+path through ntfs_setattr_size(), and a failed buffered write through
+ntfs_write_rollback().
 
-Features:
-- 2 GB DDR3, 8-bit eMMC (HS200), microSD (card detect on PF6)
-- the AXP707 PMIC, DCDC2 + DCDC3 in dual phase for CPU
-- HYM8563 RTC on I2C3 (PH12/PH13)
-- power input: 12V jack or USB-C (5V)
-- 2 USB-A ports are behind a USB hub, power switch on PL8
-- blue status LED on PL10
-- debug UART on PB9/PB10
+Write the new data and initialized sizes to the attribute record before
+freeing the clusters. If freeing the clusters fails afterwards, the
+attribute is left with more clusters than its data size needs, which is
+valid. Drop the page cache past the new size after the size update and
+before freeing the clusters. Because a failure can now happen after the
+data size changed, make ntfs_setattr_size() restore the inode size from
+the data size in the record instead of the old size, as
+ntfs_write_rollback() already does.
 
-The values come from board schematic V1.3.
-Checked them on the running board; register reads and the tests
-(eMMC, SD, USB, RTC, LED).
-
-Not described yet:
-- Ethernet: V1.3 schematic shows a Realtek RTL8211F PHY;
-  this board has a Maxio MAE0621A-Q2C (PHY ID 0x7b744411);
-  so left out for now.
-- Wi-Fi/BT module on MMC1
-- USB data on the USB-C port (not yet tested)
-- RTC alarm interrupt
-- display, camera, audio, IR, fan, battery
-
-Suggested-by: Andre Przywara <andre.przywara@arm.com>
-Link: https://lore.kernel.org/all/d4d89cf9-884d-424b-927d-5b6692f50327@arm.com/
-Reviewed-by: Andre Przywara <andre.przywara@arm.com>
-Signed-off-by: Rajan Yadav <rajanyadav0307@gmail.com>
+Fixes: 495e90fa3348 ("ntfs: update attrib operations")
+Cc: stable@vger.kernel.org
+Signed-off-by: Ernest Borowski <ernest.borowski.git@proton.me>
 ---
-Changes in v3:
-- empty lines before the status were removed in
-  &i2c3, &mmc0, &mmc2, &uart0 and &usbphy as asked
-  by Andre
-- long comment on ALDO3 dropped;
-  PL supply shown as comment in &r_pio (Andre)
-- Andre's Reviewed-by was added
+ fs/ntfs/attrib.c | 113 +++++++++++++++++++++++++++++++------------------------
+ fs/ntfs/file.c   |   7 +++-
+ 2 files changed, 69 insertions(+), 51 deletions(-)
 
-Anthropic's Claude Code (Opus 5.5) removed the empty lines,
-moved ALDO3 comment into &r_pio, added Andre's Reviewed-by,
-re-ran dtbs_check, a W=1 build and checkpatch.
-I reviewed the code line by line, ensuring
-correctness and purpose of change.
-I tested it on my K5C board.
-
-Changes in v2:
-- rebased on next-20261127; DTS unchanged
-- dropped the AXP707/AXP803 explanation (Andre)
-- corrected Ethernet note: v1 only discussed Maxio PHY,
-  now it also says schematic's RTL8211F (Andre).
-- moved AI note below "---" line
-
-Anthropic's Claude Code (Opus 5.5) drafted board file and Makefile in v1
-from board schematic (V1.3), KickPi's documentation,
-vendor's device tree (only for reference values), board measurements.
-For v2 it rebased the patch onto next-20261127;
-ran dtbs_check, a W=1 build and checkpatch.
-I reviewed the code line by line, ensuring correctness and purpose
-of change. I tested it on my K5C board.
----
- arch/arm64/boot/dts/allwinner/Makefile             |   1 +
- .../boot/dts/allwinner/sun50i-a133-kickpi-k5c.dts  | 226 +++++++++++++++++++++
- 2 files changed, 227 insertions(+)
-
-diff --git a/arch/arm64/boot/dts/allwinner/Makefile b/arch/arm64/boot/dts/allwinner/Makefile
-index d1f768dd6461..43c347ce1300 100644
---- a/arch/arm64/boot/dts/allwinner/Makefile
-+++ b/arch/arm64/boot/dts/allwinner/Makefile
-@@ -25,6 +25,7 @@ dtb-$(CONFIG_ARCH_SUNXI) += sun50i-a64-teres-i.dtb
- dtb-$(CONFIG_ARCH_SUNXI) += sun50i-h64-remix-mini-pc.dtb
- dtb-$(CONFIG_ARCH_SUNXI) += sun50i-a100-allwinner-perf1.dtb
- dtb-$(CONFIG_ARCH_SUNXI) += sun50i-a133-helperboard.dtb
-+dtb-$(CONFIG_ARCH_SUNXI) += sun50i-a133-kickpi-k5c.dtb
- dtb-$(CONFIG_ARCH_SUNXI) += sun50i-a133-liontron-h-a133l.dtb
- dtb-$(CONFIG_ARCH_SUNXI) += sun50i-a133-teclast-p80.dtb
- dtb-$(CONFIG_ARCH_SUNXI) += sun50i-h5-bananapi-m2-plus.dtb
-diff --git a/arch/arm64/boot/dts/allwinner/sun50i-a133-kickpi-k5c.dts b/arch/arm64/boot/dts/allwinner/sun50i-a133-kickpi-k5c.dts
-new file mode 100644
-index 000000000000..75ea2a107481
---- /dev/null
-+++ b/arch/arm64/boot/dts/allwinner/sun50i-a133-kickpi-k5c.dts
-@@ -0,0 +1,226 @@
-+// SPDX-License-Identifier: (GPL-2.0+ OR MIT)
-+/*
-+ * Copyright (c) 2026 Rajan Yadav <rajanyadav0307@gmail.com>
-+ */
+diff --git a/fs/ntfs/attrib.c b/fs/ntfs/attrib.c
+index 54335472048..89a4ca63353 100644
+--- a/fs/ntfs/attrib.c
++++ b/fs/ntfs/attrib.c
+@@ -4480,6 +4480,53 @@ static int ntfs_non_resident_attr_shrink(struct ntfs_inode *ni,
+ 
+ 	if (first_free_vcn < 0)
+ 		return -EINVAL;
 +
-+/dts-v1/;
-+
-+#include "sun50i-a100.dtsi"
-+#include "sun50i-a100-cpu-opp.dtsi"
-+
-+#include <dt-bindings/gpio/gpio.h>
-+#include <dt-bindings/interrupt-controller/irq.h>
-+#include <dt-bindings/leds/common.h>
-+
-+/{
-+	model = "KickPi K5C";
-+	compatible = "kickpi,k5c", "allwinner,sun50i-a133";
-+
-+	aliases {
-+		serial0 = &uart0;
-+	};
-+
-+	chosen {
-+		stdout-path = "serial0:115200n8";
-+	};
-+
-+	leds {
-+		compatible = "gpio-leds";
-+
-+		led {
-+			function = LED_FUNCTION_STATUS;
-+			color = <LED_COLOR_ID_BLUE>;
-+			gpios = <&r_pio 0 10 GPIO_ACTIVE_HIGH>; /* PL10 */
-+		};
-+	};
-+
-+	reg_usb1_vbus: regulator-usb1-vbus {
-+		/* USB-A port power switch, also powers the on-board USB hub */
-+		compatible = "regulator-fixed";
-+		enable-active-high;
-+		gpio = <&r_pio 0 8 GPIO_ACTIVE_HIGH>; /* PL8 */
-+		regulator-min-microvolt = <5000000>;
-+		regulator-max-microvolt = <5000000>;
-+		regulator-name = "usb1-vbus";
-+		vin-supply = <&reg_vcc5v>;
-+	};
-+
-+	reg_vcc5v: regulator-vcc5v {
-+		/* 5V rail, powered from the USB-C port or the 12V DC jack */
-+		compatible = "regulator-fixed";
-+		regulator-always-on;
-+		regulator-min-microvolt = <5000000>;
-+		regulator-max-microvolt = <5000000>;
-+		regulator-name = "vcc-5v";
-+	};
-+};
-+
-+&cpu0 {
-+	cpu-supply = <&reg_dcdc2>;
-+};
-+
-+&ehci1 {
-+	status = "okay";
-+};
-+
-+&i2c3 {
-+	pinctrl-0 = <&i2c3_ph_pins>;
-+	pinctrl-names = "default";
-+	status = "okay";
-+
-+	rtc@51 {
-+		compatible = "haoyu,hym8563";
-+		reg = <0x51>;
-+		#clock-cells = <0>;
-+	};
-+};
-+
-+&mmc0 {
-+	bus-width = <4>;
-+	cd-gpios = <&pio 5 6 GPIO_ACTIVE_LOW>; /* PF6 */
-+	disable-wp;
-+	vmmc-supply = <&reg_dcdc1>;
-+	status = "okay";
-+};
-+
-+&mmc2 {
-+	bus-width = <8>;
-+	cap-mmc-hw-reset;
-+	mmc-ddr-1_8v;
-+	mmc-hs200-1_8v;
-+	non-removable;
-+	vmmc-supply = <&reg_dcdc1>;
-+	vqmmc-supply = <&reg_eldo1>;
-+	status = "okay";
-+};
-+
-+&ohci1 {
-+	status = "okay";
-+};
-+
-+&pio {
-+	vcc-pb-supply = <&reg_dcdc1>;
-+	vcc-pc-supply = <&reg_eldo1>;
-+	vcc-pd-supply = <&reg_dcdc1>;
-+	vcc-pe-supply = <&reg_dldo2>;
-+	vcc-pf-supply = <&reg_dcdc1>;
-+	vcc-pg-supply = <&reg_dldo1>;
-+	vcc-ph-supply = <&reg_dcdc1>;
-+};
-+
-+&r_i2c0 {
-+	status = "okay";
-+
-+	axp803: pmic@34 {
-+		compatible = "x-powers,axp803";
-+		reg = <0x34>;
-+		interrupt-parent = <&r_intc>;
-+		interrupts = <0 IRQ_TYPE_LEVEL_LOW>;
-+	};
-+};
-+
-+&r_pio {
 +	/*
-+	 * PL0/PL1 are the I2C connection to the PMIC, so this would
-+	 * create a circular dependency:
-+	 * vcc-pl-supply = <&reg_aldo3>;
++	 * Write the new sizes before freeing the clusters past them.  A
++	 * failure after that leaves the attribute with more clusters than its
++	 * size needs, which is valid.  Freeing first left the old data size
++	 * above the new allocated size when the size update failed, and the
++	 * inode then failed to load as corrupt.
 +	 */
-+};
++	ctx = ntfs_attr_get_search_ctx(base_ni, NULL);
++	if (IS_ERR(ctx)) {
++		ntfs_error(vol->sb, "%s: Failed to get search context", __func__);
++		return PTR_ERR(ctx);
++	}
 +
-+#include "axp803.dtsi"
++	err = ntfs_attr_lookup(ni->type, ni->name, ni->name_len,
++			       CASE_SENSITIVE, 0, NULL, 0, ctx);
++	if (err) {
++		if (err == -ENOENT)
++			err = -EIO;
++		ntfs_debug("Eeek! Lookup of first attribute extent failed.\n");
++		goto put_err_out;
++	}
 +
-+&reg_aldo1 {
-+	/* AVCC, PLL and DRAM 1.8V */
-+	regulator-always-on;
-+	regulator-min-microvolt = <1800000>;
-+	regulator-max-microvolt = <1800000>;
-+	regulator-name = "vcc-pll-avcc";
-+};
++	/* Update data and initialized size. */
++	ni->data_size = newsize;
++	ctx->attr->data.non_resident.data_size = cpu_to_le64(newsize);
++	if (newsize < ni->initialized_size) {
++		ni->initialized_size = newsize;
++		ctx->attr->data.non_resident.initialized_size = cpu_to_le64(newsize);
++	}
++	mark_mft_record_dirty(ctx->ntfs_ino);
++	ntfs_attr_put_search_ctx(ctx);
 +
-+/* ALDO2 is for LPDDR and not used with the DDR3 on this board */
++	/* Update data size in the index. */
++	if (ni->type == AT_DATA && ni->name == AT_UNNAMED)
++		NInoSetFileNameDirty(ni);
 +
-+&reg_aldo3 {
-+	regulator-always-on;
-+	regulator-min-microvolt = <3300000>;
-+	regulator-max-microvolt = <3300000>;
-+	regulator-name = "vcc-pl";
-+};
++	/*
++	 * Drop any page-cache folios that now lie beyond the shrunk
++	 * attribute. The clusters backing them are freed below and the
++	 * runlist truncated, so leaving stale dirty folios around makes a
++	 * later writeback map a vcn past the new allocation, which fails with
++	 * -ENOENT and loses the write.
++	 */
++	if (!pagecache_truncated)
++		truncate_inode_pages(VFS_I(ni)->i_mapping, newsize);
 +
-+&reg_dcdc1 {
-+	/* SoC I/O, USB analog, eMMC and SD card */
-+	regulator-always-on;
-+	regulator-min-microvolt = <3300000>;
-+	regulator-max-microvolt = <3300000>;
-+	regulator-name = "vcc-3v3";
-+};
-+
-+&reg_dcdc2 {
-+	regulator-always-on;
-+	regulator-min-microvolt = <810000>;
-+	regulator-max-microvolt = <1200000>;
-+	regulator-name = "vdd-cpux";
-+};
-+
-+/* DCDC3 runs in dual phase with DCDC2 for VDD-CPUX and has no node */
-+
-+&reg_dcdc4 {
-+	/* VDD-SYS, also used as VDD-USB */
-+	regulator-always-on;
-+	regulator-min-microvolt = <950000>;
-+	regulator-max-microvolt = <950000>;
-+	regulator-name = "vdd-sys";
-+};
-+
-+&reg_dcdc5 {
-+	/* DDR3 */
-+	regulator-always-on;
-+	regulator-min-microvolt = <1500000>;
-+	regulator-max-microvolt = <1500000>;
-+	regulator-name = "vcc-dram";
-+};
-+
-+/* DCDC6 is not connected */
-+&reg_dcdc6 {
-+	status = "disabled";
-+};
-+
-+&reg_dldo1 {
-+	regulator-min-microvolt = <1800000>;
-+	regulator-max-microvolt = <1800000>;
-+	regulator-name = "vcc-pg";
-+};
-+
-+&reg_dldo2 {
-+	regulator-min-microvolt = <1800000>;
-+	regulator-max-microvolt = <1800000>;
-+	regulator-name = "vcc-pe";
-+};
-+
-+&reg_eldo1 {
-+	regulator-min-microvolt = <1800000>;
-+	regulator-max-microvolt = <1800000>;
-+	regulator-name = "vcc-pc";
-+};
-+
-+&reg_fldo1 {
-+	/* VDD-CPUS */
-+	regulator-always-on;
-+	regulator-min-microvolt = <900000>;
-+	regulator-max-microvolt = <900000>;
-+	regulator-name = "vdd-cpus";
-+};
-+
-+&uart0 {
-+	pinctrl-0 = <&uart0_pb_pins>;
-+	pinctrl-names = "default";
-+	status = "okay";
-+};
-+
-+&usb_power_supply {
-+	status = "okay";
-+};
-+
-+&usbphy {
-+	usb1_vbus-supply = <&reg_usb1_vbus>;
-+	status = "okay";
-+};
+ 	/*
+ 	 * Compare the new allocation with the old one and only deallocate
+ 	 * clusters if there is a change.
+@@ -4551,63 +4598,29 @@ static int ntfs_non_resident_attr_shrink(struct ntfs_inode *ni,
+ 			up_write(&ni->runlist.lock);
+ 	}
+ 
+-	/* Get the first attribute record. */
+-	ctx = ntfs_attr_get_search_ctx(base_ni, NULL);
+-	if (IS_ERR(ctx)) {
+-		ntfs_error(vol->sb, "%s: Failed to get search context", __func__);
+-		return PTR_ERR(ctx);
+-	}
+-
+-	err = ntfs_attr_lookup(ni->type, ni->name, ni->name_len,
+-				CASE_SENSITIVE, 0, NULL, 0, ctx);
+-	if (err) {
+-		if (err == -ENOENT)
+-			err = -EIO;
+-		ntfs_debug("Eeek! Lookup of first attribute extent failed. Leaving inconstant metadata.\n");
+-		goto put_err_out;
+-	}
+-
+-	/* Update data and initialized size. */
+-	ni->data_size = newsize;
+-	ctx->attr->data.non_resident.data_size = cpu_to_le64(newsize);
+-	if (newsize < ni->initialized_size) {
+-		ni->initialized_size = newsize;
+-		ctx->attr->data.non_resident.initialized_size = cpu_to_le64(newsize);
+-	}
+-
+ 	/*
+-	 * Drop any page-cache folios that now lie beyond the shrunk
+-	 * attribute. The clusters backing them have just been freed and the
+-	 * runlist truncated, so leaving stale dirty folios around makes a
+-	 * later writeback map a vcn past the new allocation, which fails with
+-	 * -ENOENT and loses the write.
++	 * If the attribute now has zero size, make it resident.  This is
++	 * optional, so a failure leaves it non-resident.
+ 	 */
+-	if (!pagecache_truncated)
+-		truncate_inode_pages(VFS_I(ni)->i_mapping, newsize);
+-
+-	/* Update data size in the index. */
+-	if (ni->type == AT_DATA && ni->name == AT_UNNAMED)
+-		NInoSetFileNameDirty(ni);
+-
+-	/* If the attribute now has zero size, make it resident. */
+ 	if (!newsize && !NInoEncrypted(ni) && !NInoCompressed(ni)) {
+-		if (!runlist_locked)
+-			down_write(&ni->runlist.lock);
+-		err = ntfs_attr_make_resident(ni, ctx);
+-		if (!runlist_locked)
+-			up_write(&ni->runlist.lock);
+-		if (err) {
+-			/* If couldn't make resident, just continue. */
+-			if (err != -EPERM)
++		ctx = ntfs_attr_get_search_ctx(base_ni, NULL);
++		if (IS_ERR(ctx))
++			return 0;
++		err = ntfs_attr_lookup(ni->type, ni->name, ni->name_len,
++				       CASE_SENSITIVE, 0, NULL, 0, ctx);
++		if (!err) {
++			if (!runlist_locked)
++				down_write(&ni->runlist.lock);
++			err = ntfs_attr_make_resident(ni, ctx);
++			if (!runlist_locked)
++				up_write(&ni->runlist.lock);
++			if (err && err != -EPERM)
+ 				ntfs_error(ni->vol->sb,
+ 					"Failed to make attribute resident. Leaving as is...\n");
++			mark_mft_record_dirty(ctx->ntfs_ino);
+ 		}
++		ntfs_attr_put_search_ctx(ctx);
+ 	}
+-
+-	/* Set the inode dirty so it is written out later. */
+-	mark_mft_record_dirty(ctx->ntfs_ino);
+-	/* Done! */
+-	ntfs_attr_put_search_ctx(ctx);
+ 	return 0;
+ put_err_out:
+ 	ntfs_attr_put_search_ctx(ctx);
+diff --git a/fs/ntfs/file.c b/fs/ntfs/file.c
+index 31ff35176e0..de82f9de3f9 100644
+--- a/fs/ntfs/file.c
++++ b/fs/ntfs/file.c
+@@ -515,7 +515,12 @@ int ntfs_setattr_size(struct inode *vi, struct iattr *attr)
+ 		err = ntfs_truncate_vfs(vi, attr->ia_size, old_size);
+ 	}
+ 	if (err) {
+-		i_size_write(vi, old_size);
++		/*
++		 * A shrink writes the new size before it frees the clusters
++		 * past it, so a failure can come after the size changed.
++		 * Stay on the durable size, as ntfs_write_rollback() does.
++		 */
++		i_size_write(vi, ni->data_size);
+ 		goto out_unlock_mapping;
+ 	}
+ 
 
--- 
-2.34.1
+---
+base-commit: dfefdcb22d581ba4606caf43720efbca72d6dd59
+change-id: 20261208-ntfs-shrink-size-order-93cf36f360fb
+
+Best regards,
+--  
+Ernest Borowski <ernest.borowski.git@proton.me>
 
