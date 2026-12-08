@@ -1,10 +1,10 @@
 From: Rodrigo Alencar <rodrigo.alencar@analog.com>
-Date: Mon, 07 Dec 2026 20:07:21 -0600
-Subject: [PATCH 09/11] iio: frequency: admv1355: add RF filter control
+Date: Mon, 07 Dec 2026 20:07:22 -0600
+Subject: [PATCH 10/11] iio: ABI: add docs for admv1355 sysfs entries
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261207-admv1355-driver-v1-9-4d025b50725c@analog.com>
+Message-Id: <20261207-admv1355-driver-v1-10-4d025b50725c@analog.com>
 References: <20261207-admv1355-driver-v1-0-4d025b50725c@analog.com>
 In-Reply-To: <20261207-admv1355-driver-v1-0-4d025b50725c@analog.com>
 To: George Mois <george.mois@analog.com>, linux-iio@vger.kernel.org, 
@@ -19,272 +19,257 @@ Cc: =?utf-8?q?Nuno_S=C3=A1?= <nuno.sa@analog.com>,
  Shuah Khan <skhan@linuxfoundation.org>, 
  Randy Dunlap <rdunlap@infradead.org>
 X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1796695686; l=8090;
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1796695686; l=11202;
  i=rodrigo.alencar@analog.com; s=default; h=from:subject:message-id;
- bh=LGMY5XVwlv5AIyxZd2+jYGsgJjFJyXV9JUu1RBT/Xk0=;
- b=FOlUGbw/RI8BI9NVASzlVSkyKR7SGcFWzGb+Vr/bFOLIfCxREwgy/uIcmej/VBKrn9PBA/7MZ
- fcMmH8YcGdnACDSYB6Ia2yp6Um9faWfhl3Zeumx6QQrXlvpvI+IXZkZ
+ bh=b7TMa/ZEwNyFCk42SioGkkvl3g1mdhQX2Q0zs9LnZjQ=;
+ b=rUmHoLiK8qw8haPLQDLXQfshfQibucjplCS3EOCyEWa/wot4uTtHOKYtA5eg1SMWyttUPBCXW
+ iwckwR+6VMBC5O/4VhNHbub+C5cvjfmnwkg/jggEunjL/TUfpc+ZB7i
 X-Developer-Key: i=rodrigo.alencar@analog.com; a=ed25519;
  pk=ULeHbgU/OYh/PG/4anHDfLgldFItQHAhOktYRVLMFRo=
 X-Endpoint-Received: by B4 Relay for rodrigo.alencar@analog.com/default with auth_id=561
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-The RF signal chains have tunable filters to help with sideband
-rejection: a low-pass filter in both bands, with 16 settings, and a
-high-pass filter in the high band, with 64 settings. The datasheet only
-specifies that the cutoff frequency is inversely proportional to the
-setting, with no characterization of the cutoff for each setting. The
-driver kept them at the widest setting, unless set by the filter LUT.
+Document the device-specific sysfs attributes of the ADMV1355 driver:
 
-Add the filter_low_pass_raw and filter_high_pass_raw attributes to the
-RF output channel, with their available ranges, to set the filters
-through the bypass registers, which have the full resolution. As the
-cutoff frequencies are not known, the standard 3dB frequency attributes
-cannot be used, so add unscaled variants.
+- band selection for channels served by per-band signal chains.
+- mixer sideband selection for the LO channel.
+- unscaled I/Q phase calibration.
+- calibbias_calibration, to run the automatic offset calibration of a
+  channel, such as the LO leakage nulling.
+- filter_preset and hardwaregain_preset, to select the predefined
+  settings, such as the LUT entries, applied by the device.
+- filter_low_pass_raw and filter_high_pass_raw, the unscaled settings
+  of filters whose cutoff frequency is not characterized for each
+  setting.
 
-Unlike the other settings controlled by the filter LUT, the RF filters
-keep their bypass while the LUT is enabled: writing a filter setting
-then overrides the LUT entry for that filter, until a filter preset is
-written again, which takes the filters back to the LUT. Otherwise,
-reading a filter setting while the LUT is enabled returns the setting
-applied by the LUT, which the LUT entries hold with a lower resolution,
-scaled back to the bypass register range.
+Extend the generic filter_type ABI to altvoltage channels, add the
+"narrowband" value, and describe "wideband" for tunable filters, as
+used by the LO harmonic-reject filters.
+
+Also document the standard attributes of altvoltage channels that the
+driver creates: add them to the generic hardwaregain, label and
+calibbias_available entries, and add an entry for the frequency of
+altvoltage inputs.
 
 Signed-off-by: Rodrigo Alencar <rodrigo.alencar@analog.com>
 ---
- drivers/iio/frequency/admv1355.c | 188 ++++++++++++++++++++++++++++++++++++++-
- 1 file changed, 187 insertions(+), 1 deletion(-)
+ Documentation/ABI/testing/sysfs-bus-iio            |  32 ++++++-
+ .../ABI/testing/sysfs-bus-iio-frequency-admv1355   | 102 +++++++++++++++++++++
+ MAINTAINERS                                        |   1 +
+ 3 files changed, 132 insertions(+), 3 deletions(-)
 
-diff --git a/drivers/iio/frequency/admv1355.c b/drivers/iio/frequency/admv1355.c
-index af95f8a8ed54..d92655f67c1f 100644
---- a/drivers/iio/frequency/admv1355.c
-+++ b/drivers/iio/frequency/admv1355.c
-@@ -96,6 +96,7 @@
- #define ADMV1355_REG_LON_OFFSET_I	0x808
- #define ADMV1355_REG_LON_OFFSET_Q	0x809
- #define ADMV1355_REG_IF_DSA		0x80A
-+#define ADMV1355_REG_RF_FILTER		0x80B
- #define ADMV1355_REG_LO_DOUBLER_BAND	0x80C
- #define ADMV1355_REG_FILTER_LUT		0x900
- #define ADMV1355_REG_GAIN_LUT		0xE00
-@@ -145,9 +146,19 @@
+diff --git a/Documentation/ABI/testing/sysfs-bus-iio b/Documentation/ABI/testing/sysfs-bus-iio
+index 83eb616862ea..3a6838991f64 100644
+--- a/Documentation/ABI/testing/sysfs-bus-iio
++++ b/Documentation/ABI/testing/sysfs-bus-iio
+@@ -576,6 +576,8 @@ Description:
+ 		for gyroscope)/
  
- /* ADMV1355_REG_RF_LPF_BYPASS / ADMV1355_REG_RF_HPF_BYPASS */
- #define ADMV1355_LPF_SELECT_MSK		BIT(4)
-+#define ADMV1355_LPF_BYPASS_VALUE_MSK	GENMASK(3, 0)
- #define ADMV1355_HPF_SELECT_MSK		BIT(7)
- #define ADMV1355_HPF_BYPASS_VALUE_MSK	GENMASK(5, 0)
+ What:		/sys/bus/iio/devices/iio:deviceX/in_accel_calibbias_available
++What:		/sys/bus/iio/devices/iio:deviceX/in_altvoltageY_i_calibbias_available
++What:		/sys/bus/iio/devices/iio:deviceX/in_altvoltageY_q_calibbias_available
+ What:		/sys/bus/iio/devices/iio:deviceX/in_anglvel_calibbias_available
+ What:		/sys/bus/iio/devices/iio:deviceX/in_temp_calibbias_available
+ What:		/sys/bus/iio/devices/iio:deviceX/in_proximity_calibbias_available
+@@ -718,6 +720,9 @@ Description:
+ 		yield value with any standardized unit.
  
-+/*
-+ * ADMV1355_REG_RF_FILTER, only used through the filter LUT: the HPF value is
-+ * applied multiplied by 4, and the low band LPF value, from 0 to 7, by 2.
-+ */
-+#define ADMV1355_RF_HPF_MSK		GENMASK(7, 4)
-+#define ADMV1355_RF_LPF_MSK		GENMASK(3, 0)
-+#define ADMV1355_RF_HPF_LUT_SCALE	4
-+#define ADMV1355_RF_LPF_LB_LUT_SCALE	2
-+
- /* ADMV1355_REG_ADC_MUX */
- #define ADMV1355_ADC_MUX_LON		0x00
- #define ADMV1355_ADC_MUX_TEMP		0x01
-@@ -1069,6 +1080,154 @@ static ssize_t admv1355_write_lon_calibration(struct iio_dev *indio_dev,
- 	return len;
- }
+ What:		/sys/bus/iio/devices/iio:deviceX/out_voltageY_hardwaregain
++What:		/sys/bus/iio/devices/iio:deviceX/out_altvoltageY_hardwaregain
++What:		/sys/bus/iio/devices/iio:deviceX/in_altvoltageY_i_hardwaregain
++What:		/sys/bus/iio/devices/iio:deviceX/in_altvoltageY_q_hardwaregain
+ What:		/sys/bus/iio/devices/iio:deviceX/in_intensity_hardwaregain
+ What:		/sys/bus/iio/devices/iio:deviceX/in_intensity_red_hardwaregain
+ What:		/sys/bus/iio/devices/iio:deviceX/in_intensity_green_hardwaregain
+@@ -731,11 +736,15 @@ Description:
+ 		<type>_hardwaregain is used.
  
-+enum admv1355_rf_filter {
-+	ADMV1355_RF_LPF,
-+	ADMV1355_RF_HPF,
-+};
-+
-+/* Read back the RF filter setting applied by the filter LUT */
-+static int admv1355_read_rf_filter_lut(struct admv1355_state *st,
-+				       enum admv1355_rf_filter filter,
-+				       unsigned int *val)
-+{
-+	unsigned int band, data;
-+	int ret;
-+
-+	ret = admv1355_filter_readback(st, ADMV1355_REG_RF_FILTER, &data);
-+	if (ret)
-+		return ret;
-+
-+	if (filter == ADMV1355_RF_HPF) {
-+		*val = FIELD_GET(ADMV1355_RF_HPF_MSK, data) *
-+		       ADMV1355_RF_HPF_LUT_SCALE;
-+		return 0;
-+	}
-+
-+	ret = admv1355_filter_readback(st, ADMV1355_REG_RF_BAND_PHASE_Q, &band);
-+	if (ret)
-+		return ret;
-+
-+	*val = FIELD_GET(ADMV1355_RF_LPF_MSK, data);
-+	if (!FIELD_GET(ADMV1355_RF_BAND_SELECT_MSK, band))
-+		*val *= ADMV1355_RF_LPF_LB_LUT_SCALE;
-+
-+	return 0;
-+}
-+
-+/*
-+ * The RF chain filters are set by an unscaled value: the higher the value,
-+ * the lower the cutoff frequency. The LPF is in both RF bands, the HPF only
-+ * in the high band.
-+ */
-+static ssize_t admv1355_read_rf_filter(struct iio_dev *indio_dev,
-+				       uintptr_t private,
-+				       const struct iio_chan_spec *chan,
-+				       char *buf)
-+{
-+	struct admv1355_state *st = iio_priv(indio_dev);
-+	unsigned int val;
-+	bool bypass;
-+	int ret;
-+
-+	guard(mutex)(&st->lock);
-+
-+	switch (private) {
-+	case ADMV1355_RF_LPF:
-+		ret = regmap_read(st->regmap, ADMV1355_REG_RF_LPF_BYPASS, &val);
-+		if (ret)
-+			return ret;
-+
-+		bypass = val & ADMV1355_LPF_SELECT_MSK;
-+		val = FIELD_GET(ADMV1355_LPF_BYPASS_VALUE_MSK, val);
-+		break;
-+	case ADMV1355_RF_HPF:
-+		ret = regmap_read(st->regmap, ADMV1355_REG_RF_HPF_BYPASS, &val);
-+		if (ret)
-+			return ret;
-+
-+		bypass = val & ADMV1355_HPF_SELECT_MSK;
-+		val = FIELD_GET(ADMV1355_HPF_BYPASS_VALUE_MSK, val);
-+		break;
-+	default:
-+		return -EINVAL;
-+	}
-+
-+	/* Without the bypass, the setting comes from the filter LUT */
-+	if (!bypass) {
-+		ret = admv1355_read_rf_filter_lut(st, private, &val);
-+		if (ret)
-+			return ret;
-+	}
-+
-+	return sysfs_emit(buf, "%u\n", val);
-+}
-+
-+/*
-+ * Set the bypass, which overrides the filter LUT setting until a filter preset
-+ * gets written again.
-+ */
-+static ssize_t admv1355_write_rf_filter(struct iio_dev *indio_dev,
-+					uintptr_t private,
-+					const struct iio_chan_spec *chan,
-+					const char *buf, size_t len)
-+{
-+	struct admv1355_state *st = iio_priv(indio_dev);
-+	unsigned int val, data;
-+	int ret;
-+
-+	ret = kstrtouint(buf, 10, &val);
-+	if (ret)
-+		return ret;
-+
-+	guard(mutex)(&st->lock);
-+
-+	switch (private) {
-+	case ADMV1355_RF_LPF:
-+		if (val > FIELD_MAX(ADMV1355_LPF_BYPASS_VALUE_MSK))
-+			return -EINVAL;
-+
-+		data = FIELD_PREP(ADMV1355_LPF_BYPASS_VALUE_MSK, val) |
-+		       ADMV1355_LPF_SELECT_MSK;
-+		ret = regmap_update_bits(st->regmap, ADMV1355_REG_RF_LPF_BYPASS,
-+					 ADMV1355_LPF_BYPASS_VALUE_MSK |
-+					 ADMV1355_LPF_SELECT_MSK, data);
-+		break;
-+	case ADMV1355_RF_HPF:
-+		if (val > FIELD_MAX(ADMV1355_HPF_BYPASS_VALUE_MSK))
-+			return -EINVAL;
-+
-+		data = FIELD_PREP(ADMV1355_HPF_BYPASS_VALUE_MSK, val) |
-+		       ADMV1355_HPF_SELECT_MSK;
-+		ret = regmap_update_bits(st->regmap, ADMV1355_REG_RF_HPF_BYPASS,
-+					 ADMV1355_HPF_BYPASS_VALUE_MSK |
-+					 ADMV1355_HPF_SELECT_MSK, data);
-+		break;
-+	default:
-+		return -EINVAL;
-+	}
-+	if (ret)
-+		return ret;
-+
-+	return len;
-+}
-+
-+static ssize_t admv1355_read_rf_filter_avail(struct iio_dev *indio_dev,
-+					     uintptr_t private,
-+					     const struct iio_chan_spec *chan,
-+					     char *buf)
-+{
-+	switch (private) {
-+	case ADMV1355_RF_LPF:
-+		return sysfs_emit(buf, "[0 1 %lu]\n",
-+				  FIELD_MAX(ADMV1355_LPF_BYPASS_VALUE_MSK));
-+	case ADMV1355_RF_HPF:
-+		return sysfs_emit(buf, "[0 1 %lu]\n",
-+				  FIELD_MAX(ADMV1355_HPF_BYPASS_VALUE_MSK));
-+	default:
-+		return -EINVAL;
-+	}
-+}
-+
- static const struct reg_sequence admv1355_gain_lut_off_seq[] = {
- 	{ ADMV1355_REG_GAIN_LUT_BYPASS, ADMV1355_GAIN_LUT_BYPASS_EN_MSK },
- 	{ ADMV1355_REG_GAIN_LOAD_EN, 0x00 },
-@@ -1216,8 +1375,9 @@ static int admv1355_set_filter_preset(struct admv1355_state *st,
- 	if (ret)
- 		return ret;
+ What:		/sys/bus/iio/devices/iio:deviceX/in_intensity_hardwaregain_available
++What:		/sys/bus/iio/devices/iio:deviceX/out_altvoltageY_hardwaregain_available
++What:		/sys/bus/iio/devices/iio:deviceX/in_altvoltageY_i_hardwaregain_available
++What:		/sys/bus/iio/devices/iio:deviceX/in_altvoltageY_q_hardwaregain_available
+ KernelVersion:	5.10
+ Contact:	linux-iio@vger.kernel.org
+ Description:
+-		Lists all available hardware applied gain factors. Shared across all
+-		channels.
++		Lists all available hardware applied gain factors, shared across
++		all channels of the type, or of channel Y if the attribute name
++		includes its index.
  
-+	/* Also take the RF filters back from their bypass */
- 	if (st->filter_lut_en)
--		return 0;
-+		return admv1355_rf_filters_direct(st, false);
+ What:		/sys/.../in_accel_filter_low_pass_3db_frequency
+ What:		/sys/.../in_magn_filter_low_pass_3db_frequency
+@@ -839,6 +848,13 @@ Description:
+ 		operation. Y may be suppressed if all outputs are controlled
+ 		together.
  
- 	return admv1355_filter_lut_on(st);
- }
-@@ -1340,6 +1500,32 @@ static const struct iio_chan_spec_ext_info admv1355_rf_ext_info[] = {
- 		.read = admv1355_read_preset_avail,
- 		.private = ADMV1355_FILTER_LUT_ENTRIES - 1,
- 	},
-+	{
-+		.name = "filter_low_pass_raw",
-+		.shared = IIO_SEPARATE,
-+		.read = admv1355_read_rf_filter,
-+		.write = admv1355_write_rf_filter,
-+		.private = ADMV1355_RF_LPF,
-+	},
-+	{
-+		.name = "filter_low_pass_raw_available",
-+		.shared = IIO_SEPARATE,
-+		.read = admv1355_read_rf_filter_avail,
-+		.private = ADMV1355_RF_LPF,
-+	},
-+	{
-+		.name = "filter_high_pass_raw",
-+		.shared = IIO_SEPARATE,
-+		.read = admv1355_read_rf_filter,
-+		.write = admv1355_write_rf_filter,
-+		.private = ADMV1355_RF_HPF,
-+	},
-+	{
-+		.name = "filter_high_pass_raw_available",
-+		.shared = IIO_SEPARATE,
-+		.read = admv1355_read_rf_filter_avail,
-+		.private = ADMV1355_RF_HPF,
-+	},
- 	{ }
- };
++What:		/sys/bus/iio/devices/iio:deviceX/in_altvoltageY_frequency
++KernelVersion:	7.5
++Contact:	linux-iio@vger.kernel.org
++Description:
++		Frequency of the signal at input channel Y, in Hz, such as the
++		local oscillator (LO) input of a mixer.
++
+ What:		/sys/bus/iio/devices/iio:deviceX/out_altvoltageY_frequency
+ What:		/sys/bus/iio/devices/iio:deviceX/out_altcurrentY_frequency
+ KernelVersion:	3.4.0
+@@ -2190,8 +2206,10 @@ Description:
+ 		Raw counter device counters direction for channel Y.
+ 
+ What:		/sys/bus/iio/devices/iio:deviceX/in_altcurrentY_label
++What:		/sys/bus/iio/devices/iio:deviceX/in_altvoltageY_label
+ What:		/sys/bus/iio/devices/iio:deviceX/in_voltageY_label
+ What:		/sys/bus/iio/devices/iio:deviceX/out_altcurrentY_label
++What:		/sys/bus/iio/devices/iio:deviceX/out_altvoltageY_label
+ What:		/sys/bus/iio/devices/iio:deviceX/out_voltageY_label
+ KernelVersion:	5.8
+ Contact:	linux-iio@vger.kernel.org
+@@ -2472,6 +2490,7 @@ Description:
+ 
+ What:		/sys/bus/iio/devices/iio:deviceX/filter_type_available
+ What:		/sys/bus/iio/devices/iio:deviceX/in_voltage-voltage_filter_type_available
++What:		/sys/bus/iio/devices/iio:deviceX/in_altvoltageY_filter_type_available
+ KernelVersion:	6.1
+ Contact:	linux-iio@vger.kernel.org
+ Description:
+@@ -2509,10 +2528,17 @@ Description:
+ 		* "sinc6" - The digital sinc6 filter. balance between noise
+ 		  rejection and settling time.
+ 		* "wideband" - filter with wideband low ripple passband
+-		  and sharp transition band.
++		  and sharp transition band. For tunable filters, a setting
++		  covering a wide frequency range, for signals whose frequency
++		  changes continuously, at the expense of rejection.
++		* "narrowband" - Tunable filter set for a narrow frequency
++		  range around the signal, for the best rejection of
++		  unwanted content. Needs retuning when the signal frequency
++		  changes.
+ 
+ What:		/sys/bus/iio/devices/iio:deviceX/filter_type
+ What:		/sys/bus/iio/devices/iio:deviceX/in_voltageY-voltageZ_filter_type
++What:		/sys/bus/iio/devices/iio:deviceX/in_altvoltageY_filter_type
+ KernelVersion:	6.1
+ Contact:	linux-iio@vger.kernel.org
+ Description:
+diff --git a/Documentation/ABI/testing/sysfs-bus-iio-frequency-admv1355 b/Documentation/ABI/testing/sysfs-bus-iio-frequency-admv1355
+new file mode 100644
+index 000000000000..0148d3b92f63
+--- /dev/null
++++ b/Documentation/ABI/testing/sysfs-bus-iio-frequency-admv1355
+@@ -0,0 +1,102 @@
++What:		/sys/bus/iio/devices/iio:deviceX/in_altvoltageY_band
++What:		/sys/bus/iio/devices/iio:deviceX/out_altvoltageY_band
++KernelVersion:	7.5
++Contact:	linux-iio@vger.kernel.org
++Description:
++		Select the frequency band of the channel, when the channel is
++		served by separate signal chains, each covering a frequency
++		band. Valid values are listed in the corresponding
++		_band_available attribute.
++
++What:		/sys/bus/iio/devices/iio:deviceX/in_altvoltageY_band_available
++What:		/sys/bus/iio/devices/iio:deviceX/out_altvoltageY_band_available
++KernelVersion:	7.5
++Contact:	linux-iio@vger.kernel.org
++Description:
++		List of frequency bands supported by the channel, for example
++		"low" and "high".
++
++What:		/sys/bus/iio/devices/iio:deviceX/in_altvoltageY_sideband
++KernelVersion:	7.5
++Contact:	linux-iio@vger.kernel.org
++Description:
++		Select which mixing product of the local oscillator (LO)
++		channel is kept at the mixer output: "lower" for the product
++		below the LO frequency, "upper" for the product above it. The
++		other product is rejected as the image.
++
++What:		/sys/bus/iio/devices/iio:deviceX/in_altvoltageY_sideband_available
++KernelVersion:	7.5
++Contact:	linux-iio@vger.kernel.org
++Description:
++		List of supported sidebands: "lower" and "upper".
++
++What:		/sys/bus/iio/devices/iio:deviceX/in_altvoltageY_i_calibphase
++What:		/sys/bus/iio/devices/iio:deviceX/in_altvoltageY_q_calibphase
++KernelVersion:	7.5
++Contact:	linux-iio@vger.kernel.org
++Description:
++		Unscaled phase calibration of the in-phase (I) or quadrature
++		(Q) component of the channel, used to correct quadrature phase
++		imbalance, for example to improve image rejection.
++
++What:		/sys/bus/iio/devices/iio:deviceX/in_altvoltageY_calibbias_calibration
++KernelVersion:	7.5
++Contact:	linux-iio@vger.kernel.org
++Description:
++		Write 1 to run the automatic offset calibration of the channel,
++		for example LO leakage nulling of a local oscillator (LO)
++		channel. The offsets found by the calibration are applied by
++		the device, and may not be reflected in the calibbias
++		attributes of the channel components. Writing one of those
++		attributes afterwards replaces all the calibrated offsets of
++		the channel with the values of those attributes. Returns
++		-EOPNOTSUPP if the calibration is not supported by the device
++		configuration.
++
++What:		/sys/bus/iio/devices/iio:deviceX/filter_preset
++What:		/sys/bus/iio/devices/iio:deviceX/out_altvoltageY_hardwaregain_preset
++KernelVersion:	7.5
++Contact:	linux-iio@vger.kernel.org
++Description:
++		Index of the predefined filter settings, or hardwaregain, preset
++		applied by the device, such as an entry of a device lookup table
++		(LUT). Writing a non-negative index applies that preset, and
++		writing a negative value stops applying presets, reading back
++		as -1. If the presets are selected by hardware, such as input
++		pins or a sequencer, writing a non-negative index only enables
++		them, and reading returns the preset currently applied. While a
++		preset is applied, reading the attributes of the settings it
++		controls returns the applied values, and writing them returns
++		-EBUSY, unless the device can override the preset for that
++		setting: the written value then applies until a preset is
++		written again.
++
++What:		/sys/bus/iio/devices/iio:deviceX/filter_preset_available
++What:		/sys/bus/iio/devices/iio:deviceX/out_altvoltageY_hardwaregain_preset_available
++KernelVersion:	7.5
++Contact:	linux-iio@vger.kernel.org
++Description:
++		Range of valid presets, given as [min step max], where -1
++		stands for no preset.
++
++What:		/sys/bus/iio/devices/iio:deviceX/out_altvoltageY_filter_low_pass_raw
++What:		/sys/bus/iio/devices/iio:deviceX/out_altvoltageY_filter_high_pass_raw
++KernelVersion:	7.5
++Contact:	linux-iio@vger.kernel.org
++Description:
++		Unscaled setting of a controllable low pass or high pass
++		filter applied to the channel, for filters whose cutoff
++		frequency is not characterized for each setting, so that
++		filter_low_pass_3db_frequency or filter_high_pass_3db_frequency
++		cannot be provided. How the setting relates to the cutoff
++		frequency is device specific. The valid settings are given by
++		the corresponding _available attribute.
++
++What:		/sys/bus/iio/devices/iio:deviceX/out_altvoltageY_filter_low_pass_raw_available
++What:		/sys/bus/iio/devices/iio:deviceX/out_altvoltageY_filter_high_pass_raw_available
++KernelVersion:	7.5
++Contact:	linux-iio@vger.kernel.org
++Description:
++		Range of valid unscaled filter settings, given as
++		[min step max].
+diff --git a/MAINTAINERS b/MAINTAINERS
+index cad3a5be5341..10ec4936a40d 100644
+--- a/MAINTAINERS
++++ b/MAINTAINERS
+@@ -1931,6 +1931,7 @@ M:	Rodrigo Alencar <rodrigo.alencar@analog.com>
+ L:	linux-iio@vger.kernel.org
+ S:	Supported
+ W:	https://ez.analog.com/linux-software-drivers
++F:	Documentation/ABI/testing/sysfs-bus-iio-frequency-admv1355
+ F:	Documentation/devicetree/bindings/iio/frequency/adi,admv1355.yaml
+ F:	drivers/iio/frequency/admv1355.c
  
 
 -- 
