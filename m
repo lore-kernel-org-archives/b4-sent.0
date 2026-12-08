@@ -1,15 +1,13 @@
 From: Gleb Pesin <dormancygrace@gmail.com>
-Subject: [PATCH net 0/2] net: ethernet: mtk_eth_soc: fix PDMA transmit DMA
- bookkeeping
-Date: Tue, 08 Dec 2026 15:30:33 +0000
-Message-Id: <20261208-mt7620-pdma-net-20261208-v1-0-870182e54926@gmail.com>
+Date: Tue, 08 Dec 2026 15:30:34 +0000
+Subject: [PATCH net 1/2] net: ethernet: mtk_eth_soc: fix PDMA TX buffer
+ ownership
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-X-B4-Tracking: v=1; b=H4sIAAAAAAAC/z2MwQ7CIBBEf6XZsxuBxmL9FeNhoavFpNgAmiZN/
- 12g0ePMvHkrRA6OI1yaFQJ/XHQvn4M8NGBH8g9GN+QMSqhOKnHGKelOCZyHidBzwv+gJUnqzan
- tjYZ8nwPf3VLVV8gk3PYyvs2TbSrSghmKjCaQt2Opdv2x6uv088O2fQHRnzGArQAAAA==
-X-Change-ID: 20261208-mt7620-pdma-net-20261208-71a1a9b539b7
+Message-Id: <20261208-mt7620-pdma-net-20261208-v1-1-870182e54926@gmail.com>
+References: <20261208-mt7620-pdma-net-20261208-v1-0-870182e54926@gmail.com>
+In-Reply-To: <20261208-mt7620-pdma-net-20261208-v1-0-870182e54926@gmail.com>
 To: netdev@vger.kernel.org
 Cc: Felix Fietkau <nbd@nbd.name>, Lorenzo Bianconi <lorenzo@kernel.org>, 
  Andrew Lunn <andrew+netdev@lunn.ch>, 
@@ -21,44 +19,136 @@ Cc: Felix Fietkau <nbd@nbd.name>, Lorenzo Bianconi <lorenzo@kernel.org>,
  linux-arm-kernel@lists.infradead.org, linux-mediatek@lists.infradead.org, 
  Gleb Pesin <dormancygrace@gmail.com>
 X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1796743860; l=1333;
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1796743860; l=4554;
  i=dormancygrace@gmail.com; s=netdev; h=from:subject:message-id;
- bh=UhbLsEaQUHVQmWrYMiilQG6j9zMkbW0M91md2AIbTwk=;
- b=dL1ZZBX0Gfc3jPMJT3QaJ8VZZoyedCSbYLjX+ZCHLkbGS0XE4FFxwInWG3dE3oSkfIJFXn28I
- Nur+dgOGpQXBL8BYTZUnBfhqqdSDig5XkASQLnGlEz0x2y0dsdQT5kP
+ bh=TsTOq6ya/sH1/Rekb/dIiJIklIkV/kZFMicAZELKx8o=;
+ b=mluZQywsIdo7HBei8+ETqGZljdithHjtqDA7YH05iIVKccr4TYbRxpsCBnOVDUqeWYeepKVXc
+ MRoIfm5u1bGC9we4Afk+PuXmG9TEHNgsBm1xLNvWpC7iu5cwywinFbt
 X-Developer-Key: i=dormancygrace@gmail.com; a=ed25519;
  pk=A9dcnfxBrYDlj5dPQTucdRt6lwNSvfpq1s18faLUrSk=
 X-Endpoint-Received: by B4 Relay for dormancygrace@gmail.com/netdev with auth_id=1799
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-PDMA packs two buffers in one TX descriptor. Keep the skb until its
-last descriptor completes, match each DMA mapping with its unmap call,
-and clear the saved lengths so ring teardown skips completed mappings.
-The first patch also corrects the shared mapping-error unwind, which is
-used by QDMA as well.
+PDMA packs two DMA buffers into each descriptor and completes
+descriptors one at a time. mtk_tx_map() stores the skb in the tx_buf of
+the first descriptor, so mtk_poll_tx_pdma() frees a multi-descriptor skb
+as soon as its first descriptor completes, while later descriptors still
+point at its fragments.
 
-These issues were identified by code inspection while developing the
-MT7620 port. With these two patches applied to net at 06fe740f7bec,
-mtk_eth_soc.o builds with W=1 and KCFLAGS=-Werror on little-endian MIPS
-and arm64. The standalone pair has not been run on hardware. Earlier
-WE826 tests covered a larger MT7620 integration tree, including active
-teardown with DMA API debugging. No MT7628 or QDMA hardware reproduction
-or DMA mapping failure injection is claimed here.
+Keep the skb on the last descriptor of the frame instead. QDMA keeps
+its current placement.
 
-Codex assisted with analysis, preparation and validation.
+The same function has three related problems on the PDMA path:
 
+- The descriptor slot is chosen from the fragment index, so a fragment
+  that is split because it exceeds the maximum buffer length reuses a
+  slot that is already populated. Alternate on the number of mapped
+  segments instead.
+
+- The error unwind stops at the descriptor that was about to be used.
+  When that descriptor is the ring tail it has not been mapped, and
+  when the failing segment shares the previous descriptor, that
+  descriptor is skipped. Track the last descriptor that was actually
+  mapped and unwind through it.
+
+- The linear head is mapped with dma_map_single() but unmapped with
+  dma_unmap_page(). Use the matching call; fragments keep the page API.
+
+These were found by code inspection while preparing MT7620 support,
+which uses the same PDMA path with scatter-gather. They have not been
+reproduced on MT7628/MT7688 hardware.
+
+Fixes: 296c9120752b ("net: ethernet: mediatek: Add MT7628/88 SoC support")
+Signed-off-by: Gleb Pesin <dormancygrace@gmail.com>
 ---
-Gleb Pesin (2):
-      net: ethernet: mtk_eth_soc: fix PDMA TX buffer ownership
-      net: ethernet: mtk_eth_soc: do not unmap completed PDMA TX buffers twice
+ drivers/net/ethernet/mediatek/mtk_eth_soc.c | 30 ++++++++++++++++++++++-------
+ 1 file changed, 23 insertions(+), 7 deletions(-)
 
- drivers/net/ethernet/mediatek/mtk_eth_soc.c | 32 ++++++++++++++++++++++-------
- 1 file changed, 25 insertions(+), 7 deletions(-)
----
-base-commit: 06fe740f7becfac128bb83c66326184e2c5ffa93
-change-id: 20261208-mt7620-pdma-net-20261208-71a1a9b539b7
+diff --git a/drivers/net/ethernet/mediatek/mtk_eth_soc.c b/drivers/net/ethernet/mediatek/mtk_eth_soc.c
+index 6c8b039fad41..afc92e39c5fa 100644
+--- a/drivers/net/ethernet/mediatek/mtk_eth_soc.c
++++ b/drivers/net/ethernet/mediatek/mtk_eth_soc.c
+@@ -1422,10 +1422,16 @@ static void mtk_tx_unmap(struct mtk_eth *eth, struct mtk_tx_buf *tx_buf,
+ 		}
+ 	} else {
+ 		if (dma_unmap_len(tx_buf, dma_len0)) {
+-			dma_unmap_page(eth->dma_dev,
+-				       dma_unmap_addr(tx_buf, dma_addr0),
+-				       dma_unmap_len(tx_buf, dma_len0),
+-				       DMA_TO_DEVICE);
++			if (tx_buf->flags & MTK_TX_FLAGS_SINGLE0)
++				dma_unmap_single(eth->dma_dev,
++						 dma_unmap_addr(tx_buf, dma_addr0),
++						 dma_unmap_len(tx_buf, dma_len0),
++						 DMA_TO_DEVICE);
++			else
++				dma_unmap_page(eth->dma_dev,
++					       dma_unmap_addr(tx_buf, dma_addr0),
++					       dma_unmap_len(tx_buf, dma_len0),
++					       DMA_TO_DEVICE);
+ 		}
+ 
+ 		if (dma_unmap_len(tx_buf, dma_len1)) {
+@@ -1597,7 +1603,7 @@ static int mtk_tx_map(struct sk_buff *skb, struct net_device *dev,
+ 	struct mtk_mac *mac = netdev_priv(dev);
+ 	struct mtk_eth *eth = mac->hw;
+ 	const struct mtk_soc_data *soc = eth->soc;
+-	struct mtk_tx_dma *itxd, *txd;
++	struct mtk_tx_dma *itxd, *txd, *last_mapped;
+ 	struct mtk_tx_dma *itxd_pdma, *txd_pdma;
+ 	struct mtk_tx_buf *itx_buf, *tx_buf;
+ 	int i, n_desc = 1;
+@@ -1626,6 +1632,7 @@ static int mtk_tx_map(struct sk_buff *skb, struct net_device *dev,
+ 		     k++);
+ 
+ 	/* TX SG offload */
++	last_mapped = itxd;
+ 	txd = itxd;
+ 	txd_pdma = qdma_to_pdma(ring, txd);
+ 
+@@ -1638,7 +1645,7 @@ static int mtk_tx_map(struct sk_buff *skb, struct net_device *dev,
+ 			bool new_desc = true;
+ 
+ 			if (MTK_HAS_CAPS(soc->caps, MTK_QDMA) ||
+-			    (i & 0x1)) {
++			    !(k & 0x1)) {
+ 				txd = mtk_qdma_phys_to_virt(ring, txd->txd2);
+ 				txd_pdma = qdma_to_pdma(ring, txd);
+ 				if (txd == ring->last_free)
+@@ -1673,12 +1680,19 @@ static int mtk_tx_map(struct sk_buff *skb, struct net_device *dev,
+ 
+ 			setup_tx_buf(eth, tx_buf, txd_pdma, txd_info.addr,
+ 				     txd_info.size, k++);
++			last_mapped = txd;
+ 
+ 			frag_size -= txd_info.size;
+ 			offset += txd_info.size;
+ 		}
+ 	}
+ 
++	/* PDMA completes descriptors individually. Keep the skb until all
++	 * of its mapped fragments have been consumed.
++	 */
++	if (!MTK_HAS_CAPS(soc->caps, MTK_QDMA))
++		itx_buf = mtk_desc_to_tx_buf(ring, txd, soc->tx.desc_size);
++
+ 	/* store skb to cleanup */
+ 	itx_buf->type = MTK_TYPE_SKB;
+ 	itx_buf->data = skb;
+@@ -1725,9 +1739,11 @@ static int mtk_tx_map(struct sk_buff *skb, struct net_device *dev,
+ 		if (!MTK_HAS_CAPS(soc->caps, MTK_QDMA))
+ 			itxd_pdma->txd2 = TX_DMA_DESP2_DEF;
+ 
++		if (itxd == last_mapped)
++			break;
+ 		itxd = mtk_qdma_phys_to_virt(ring, itxd->txd2);
+ 		itxd_pdma = qdma_to_pdma(ring, itxd);
+-	} while (itxd != txd);
++	} while (true);
+ 
+ 	return -ENOMEM;
+ }
 
-Best regards,
---  
-Gleb Pesin <dormancygrace@gmail.com>
+-- 
+2.53.0
 
