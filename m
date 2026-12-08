@@ -1,148 +1,78 @@
-From: Ricardo Pardini <ricardo@pardini.net>
-Date: Tue, 08 Dec 2026 16:47:53 +0100
-Subject: [PATCH v2 4/4] arm64: dts: rockchip: Add Mixtile Blade 3 U.2 PCIe
- endpoint overlay
+From: =?utf-8?q?Orkun_Emin_Sar=C4=B1?= <sariorkunemin@gmail.com>
+Date: Tue, 08 Dec 2026 19:25:50 +0300
+Subject: [PATCH wireless v2] wifi: mac80211: check for a NULL link in the
+ MLD data RX station loop
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
-Content-Transfer-Encoding: 7bit
-Message-Id: <20261208-rk3588-mixtile-blade3-v2-4-be24817106e1@pardini.net>
-References: <20261208-rk3588-mixtile-blade3-v2-0-be24817106e1@pardini.net>
-In-Reply-To: <20261208-rk3588-mixtile-blade3-v2-0-be24817106e1@pardini.net>
-To: Rob Herring <robh@kernel.org>, Krzysztof Kozlowski <krzk+dt@kernel.org>, 
- Conor Dooley <conor+dt@kernel.org>, Heiko Stuebner <heiko@sntech.de>
-Cc: devicetree@vger.kernel.org, linux-kernel@vger.kernel.org, 
- linux-arm-kernel@lists.infradead.org, linux-rockchip@lists.infradead.org, 
- Ricardo Pardini <ricardo@pardini.net>
+Content-Transfer-Encoding: 8bit
+Message-Id: <20261208-mac80211-mld-null-link-v2-1-8ccc2f1ab54c@gmail.com>
+X-B4-Tracking: v=1; b=H4sIAAAAAAAC/4WOQQ6CMBREr0L+2m/ahhh05T0Mi7b8wte2mBZQQ
+ 7i7gAdwOZl5MzNDpsSU4VLMkGjizH1chToUYDsdW0JuVg1KqJOUosSgbSWUlBh8g3H0Hj3HB1b
+ K2dJUxjVOwgo/Ezl+78U3eHEiTzlD/XPyaO5kh613y3achz599g+T3Il/c5NEiaW1Zy2EMUbra
+ xs0+6PtA9TLsnwBdWm+btgAAAA=
+X-Change-ID: 20261104-mac80211-mld-null-link-82fc4b8bfdf1
+To: Johannes Berg <johannes@sipsolutions.net>, 
+ Benjamin Berg <benjamin.berg@intel.com>
+Cc: linux-wireless@vger.kernel.org, linux-kernel@vger.kernel.org, 
+ =?utf-8?q?Orkun_Emin_Sar=C4=B1?= <sariorkunemin@gmail.com>
 X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=openpgp-sha256; l=4434; i=ricardo@pardini.net;
- h=from:subject:message-id; bh=WkUKRxmeIl6rOq2PO48mGWmf6PyJOR7hWWKBaCKyLZk=;
- b=kA0DAAoBO14/457H7ekByyZiAGsYJqmhouFSCn0SS48bbG39ZLI3tk2T8KevM0KMP+cat5tPA
- okBMwQAAQoAHRYhBKwYIwz2r+rK3EiIkzteP+Oex+3pBQJrGCapAAoJEDteP+Oex+3pzMIIAJUE
- GC6p4FzM2TeZ4Oslpz3nAhzKy1mZ5gk0/mJG+CjEwzDyp2PoxCwIxGXo+u9UdQubW8MCGwy6DXZ
- ZD9QVRr/hyiWIctbB0hZerEPwDKvlCZ25SBSGCIj2KjdEwysWJPEELAQwfGb6f9khKtm2x79I1V
- LYoPEk1/gsZaKxLvt+DATgVXJEHwnJjkOsY7N3XUb2jIkyHX1Hmoy0dfgrY52FbH+K7q49bstVo
- soo83pQhrG+6qJ1/RkEYiEY9xI4ASIzuO2LUGH739enJXeQYpcNcpFsp1pa+aPQ2I7hiGGNzEAv
- Mnhrw/juxdQgbwsoSjgKJEFLQQNhgFr34vGrpE0=
-X-Developer-Key: i=ricardo@pardini.net; a=openpgp;
- fpr=AC18230CF6AFEACADC4888933B5E3FE39EC7EDE9
-X-Endpoint-Received: by B4 Relay for ricardo@pardini.net/default with auth_id=588
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1796747150; l=1802;
+ i=sariorkunemin@gmail.com; s=20261103; h=from:subject:message-id;
+ bh=ICQHEi3dEhNU01cnCB5Soeo2Ggp/JiLbYrcgiUawNh8=;
+ b=FSnwHqeB8WvcEjO8E+vu5L5uC4kvyUsa+OrQe0SsHX01p/nV+Vs2eIdSiDKRiaXL5/mHB1a7G
+ r0FBV3vk6EuDwLHP0xDfe/RpexnJ4QdTX0nRSEI4X01Bp254jTLZNUW
+X-Developer-Key: i=sariorkunemin@gmail.com; a=ed25519;
+ pk=MJ3Y3somkGDQVAXOSR189QAqWOcfzYCRkL1cSQgJXnE=
+X-Endpoint-Received: by B4 Relay for sariorkunemin@gmail.com/20261103 with auth_id=1408
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-The Blade 3 U.2 connector carries the RK3588 PCIe 3.0 x4 lanes. The
-Mixtile U.2 breakout board splits them into two x2 ports on SFF-8643
-connectors: J2 (PHY lanes 0/1) and J3 (lanes 2/3). With a cable from
-one board's J2 to another board's J3, two Blade 3 can be linked.
+Since commit 6d531b9af16e ("wifi: mac80211: rework RX packet
+handling"), the MLD link station loop in __ieee80211_rx_handle_packet()
+passes rcu_dereference(sdata->link[link_sta->link_id]) to
+ieee80211_rx_valid_freq(), which dereferences link->sdata.
 
-Add an overlay for that setup, loaded on both boards: the PCIe3_4L
-Dual Mode controller, the only one with endpoint mode, runs as a x2
-endpoint on J2, and the PCIe3_2L controller as a x2 root complex on
-J3. The board whose J2 holds the cable is the endpoint. PERST# for J3
-is on GPIO4_B4, CLKREQ# on the U.2 connector, which the breakout board
-uses as PORT1_RESET.
+ieee80211_vif_update_links() clears sdata->link[] for a removed link
+before the link station is taken out of the hash table. A frame from
+that link's address in between finds a link station with a NULL link.
 
-As in the ROCK 5B endpoint overlay, each board uses its own reference
-clock (SRNS) and the PCIe SMMU is disabled.
+Skip such link stations, as the management frame path already does.
 
-Mixtile's U.2 documentation labels the two ports the other way round;
-the board (pages 12 and 18) and breakout schematics agree with this
-overlay.
+Found with AI-assisted code review (Claude Code).
 
-Tested Gen3 x2 with pci-epf-test between two Blade 3.
-
-Link: https://damwold5pt25n.cloudfront.net/blade3/file/Schematic_Blade_3_v1.2.0.pdf
-Link: https://downloads.mixtile.com/blade3/file/BLADE3_U2_Breakout_Board_Schematic_V110.pdf
-Signed-off-by: Ricardo Pardini <ricardo@pardini.net>
+Fixes: 6d531b9af16e ("wifi: mac80211: rework RX packet handling")
+Signed-off-by: Orkun Emin Sarı <sariorkunemin@gmail.com>
 ---
- arch/arm64/boot/dts/rockchip/Makefile              |  5 ++
- .../rockchip/rk3588-mixtile-blade3-u2-pcie-ep.dtso | 56 ++++++++++++++++++++++
- 2 files changed, 61 insertions(+)
+Regression in v7.4-rc1 only; released kernels are not affected. Still
+present in v7.4-rc6 and wireless/main. No reproducer was run; build-tested
+with W=1.
+---
+Changes in v2:
+- Shorter commit message.
+- Use my real name.
+- Link to v1: https://patch.msgid.link/20261104-mac80211-mld-null-link-v1-1-4cc9a00bbbaa@gmail.com
+---
+ net/mac80211/rx.c | 2 +-
+ 1 file changed, 1 insertion(+), 1 deletion(-)
 
-diff --git a/arch/arm64/boot/dts/rockchip/Makefile b/arch/arm64/boot/dts/rockchip/Makefile
-index 7e3d2a3de0ca..8736c0f50857 100644
---- a/arch/arm64/boot/dts/rockchip/Makefile
-+++ b/arch/arm64/boot/dts/rockchip/Makefile
-@@ -212,6 +212,7 @@ dtb-$(CONFIG_ARCH_ROCKCHIP) += rk3588-jaguar-ethernet-switch.dtbo
- dtb-$(CONFIG_ARCH_ROCKCHIP) += rk3588-jaguar-pre-ict-tester.dtbo
- dtb-$(CONFIG_ARCH_ROCKCHIP) += rk3588-lubancat-5io.dtb
- dtb-$(CONFIG_ARCH_ROCKCHIP) += rk3588-mixtile-blade3.dtb
-+dtb-$(CONFIG_ARCH_ROCKCHIP) += rk3588-mixtile-blade3-u2-pcie-ep.dtbo
- dtb-$(CONFIG_ARCH_ROCKCHIP) += rk3588-mnt-reform2.dtb
- dtb-$(CONFIG_ARCH_ROCKCHIP) += rk3588-nanopc-t6.dtb
- dtb-$(CONFIG_ARCH_ROCKCHIP) += rk3588-nanopc-t6-lts.dtb
-@@ -356,6 +357,10 @@ dtb-$(CONFIG_ARCH_ROCKCHIP) += rk3588-jaguar-pre-ict-tester.dtb
- rk3588-jaguar-pre-ict-tester-dtbs := rk3588-jaguar.dtb \
- 	rk3588-jaguar-pre-ict-tester.dtbo
+diff --git a/net/mac80211/rx.c b/net/mac80211/rx.c
+index ecee9348c7..038bca60a7 100644
+--- a/net/mac80211/rx.c
++++ b/net/mac80211/rx.c
+@@ -5469,7 +5469,7 @@ static void __ieee80211_rx_handle_packet(struct ieee80211_hw *hw,
+ 			sdata =	sta->sdata;
+ 			link = rcu_dereference(sdata->link[link_sta->link_id]);
  
-+dtb-$(CONFIG_ARCH_ROCKCHIP) += rk3588-mixtile-blade3-u2-pcie-ep.dtb
-+rk3588-mixtile-blade3-u2-pcie-ep-dtbs := rk3588-mixtile-blade3.dtb \
-+	rk3588-mixtile-blade3-u2-pcie-ep.dtbo
-+
- dtb-$(CONFIG_ARCH_ROCKCHIP) += rk3588-rock-5b-pcie-ep.dtb
- rk3588-rock-5b-pcie-ep-dtbs := rk3588-rock-5b.dtb \
- 	rk3588-rock-5b-pcie-ep.dtbo
-diff --git a/arch/arm64/boot/dts/rockchip/rk3588-mixtile-blade3-u2-pcie-ep.dtso b/arch/arm64/boot/dts/rockchip/rk3588-mixtile-blade3-u2-pcie-ep.dtso
-new file mode 100644
-index 000000000000..54c6e0fb40fe
---- /dev/null
-+++ b/arch/arm64/boot/dts/rockchip/rk3588-mixtile-blade3-u2-pcie-ep.dtso
-@@ -0,0 +1,56 @@
-+// SPDX-License-Identifier: (GPL-2.0+ OR MIT)
-+/*
-+ * Mixtile Blade 3: split the U.2 PCIe 3.0 x4 into two x2 links for a
-+ * board-to-board link through two U.2 breakout boards and an SFF-8643
-+ * cable (one board's Port A to the other board's Port B).
-+ *
-+ * - breakout J2 (PHY lanes 0/1, PCIe3_4L Dual Mode controller): endpoint
-+ * - breakout J3 (PHY lanes 2/3, PCIe3_2L controller): root complex,
-+ *   PERST# on GPIO4_B4 (CLKREQ# on the U.2 connector, the breakout's
-+ *   PORT1_RESET)
-+ *
-+ * Load it on both boards: the board whose J2 holds the cable is the
-+ * endpoint. Each board uses its own reference clock (SRNS).
-+ * This takes the U.2 connector away from NVMe and the Cluster Box.
-+ */
-+
-+/dts-v1/;
-+/plugin/;
-+
-+#include <dt-bindings/gpio/gpio.h>
-+#include <dt-bindings/pinctrl/rockchip.h>
-+
-+&mmu600_pcie {
-+	status = "disabled";
-+};
-+
-+&pcie30phy {
-+	data-lanes = <1 1 2 2>;
-+	rockchip,rx-common-refclk-mode = <0 0 0 0>;
-+};
-+
-+&pcie3x2 {
-+	pinctrl-names = "default";
-+	pinctrl-0 = <&pcie30x2_rst>;
-+	reset-gpios = <&gpio4 RK_PB4 GPIO_ACTIVE_HIGH>;
-+	vpcie3v3-supply = <&vcc3v3_pcie_refclk>;
-+	status = "okay";
-+};
-+
-+&pcie3x4 {
-+	status = "disabled";
-+};
-+
-+&pcie3x4_ep {
-+	num-lanes = <2>;
-+	vpcie3v3-supply = <&vcc3v3_pcie_refclk>;
-+	status = "okay";
-+};
-+
-+&pinctrl {
-+	pcie {
-+		pcie30x2_rst: pcie30x2-rst {
-+			rockchip,pins = <4 RK_PB4 RK_FUNC_GPIO &pcfg_pull_none>;
-+		};
-+	};
-+};
+-			if (!ieee80211_rx_valid_freq(status->freq, link))
++			if (!link || !ieee80211_rx_valid_freq(status->freq, link))
+ 				continue;
+ 
+ 			if (rx_data_pending) {
 
--- 
-2.47.3
+---
+base-commit: 6628e7d4c6b25c8d18f1345e3a20d21829aae7e4
+change-id: 20261104-mac80211-mld-null-link-82fc4b8bfdf1
+
+Best regards,
+--  
+Orkun Emin Sarı <sariorkunemin@gmail.com>
 
