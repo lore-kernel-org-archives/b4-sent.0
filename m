@@ -1,11 +1,11 @@
 From: Sebastian LUCAS <gomme600@gmail.com>
-Date: Tue, 08 Dec 2026 16:41:30 +0100
-Subject: [PATCH wireless-next 3/7] wifi: mwifiex: use the requested reason
- code when deauthenticating a station
+Date: Tue, 08 Dec 2026 16:41:31 +0100
+Subject: [PATCH wireless-next 4/7] wifi: mwifiex: fix races between device
+ removal and the iface work
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261208-mwifiex-host-mlme-fixes-v1-3-ed6d16639549@gmail.com>
+Message-Id: <20261208-mwifiex-host-mlme-fixes-v1-4-ed6d16639549@gmail.com>
 References: <20261208-mwifiex-host-mlme-fixes-v1-0-ed6d16639549@gmail.com>
 In-Reply-To: <20261208-mwifiex-host-mlme-fixes-v1-0-ed6d16639549@gmail.com>
 To: Brian Norris <briannorris@chromium.org>, 
@@ -13,11 +13,11 @@ To: Brian Norris <briannorris@chromium.org>,
 Cc: David Lin <yu-hao.lin@nxp.com>, linux-wireless@vger.kernel.org, 
  linux-kernel@vger.kernel.org, Sebastian LUCAS <sebastian.lucas@actia.fr>
 X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1796744525; l=3590;
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1796744525; l=3846;
  i=gomme600@gmail.com; s=b4web; h=from:subject:message-id;
- bh=vNq+6BsUzdBoGtMVMA+7EgIDSV/vRTNztcQKaJmsFdE=;
- b=7biV39tJQj5jvrDjGQ1AW2m7j/+6WpuPZjAke++uZ4t1JKpZAM2sV7b6Wbylvr2c1TZavi5+u
- AYpBbx8yQOhCe186F/1Hz4rXAFm9gij2UYjZGEPHJulPWUzKcgdi78o
+ bh=RCfubi1PL1uH1KYdYIddxnESuIYaCzncVjJBCAiYItQ=;
+ b=Vv8gGFcbt4L3MVeetHDmoDSicpf71bgjsQLXcjnOS0OtxtPAYQEG86GVP0peNIAapvPYL58pc
+ tCXS3e3/CgXCCZOS8HXW5XHu2oDGckNW7x22Sk6CTmFeXkk8OzYkUOa
 X-Developer-Key: i=gomme600@gmail.com; a=ed25519;
  pk=/HiazxZc9wDoTxBDZT9YkSdrk6MXUAFD28cKiEMk0Po=
 X-Endpoint-Received: by B4 Relay for gomme600@gmail.com/b4web with auth_id=1801
@@ -25,88 +25,101 @@ List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
 From: Sebastian LUCAS <sebastian.lucas@actia.fr>
 
-mwifiex_cfg80211_del_station() only passes the station MAC address to
-HostCmd_CMD_UAP_STA_DEAUTH, and mwifiex_cmd_uap_sta_deauth() always
-sends WLAN_REASON_DEAUTH_LEAVING. The reason code requested by user
-space (e.g. hostapd disconnecting a station after an EAP failure or
-an inactivity timeout) is lost.
+The SDIO and PCIe remove callbacks tear down the adapter without
+synchronizing with the iface work (card reset / firmware dump). A card
+reset requested before or during removal, e.g. by a command timeout
+while the shutdown commands are sent, can run mwifiex_shutdown_sw() and
+mwifiex_reinit_sw() concurrently with mwifiex_remove_card(), both
+tearing down the same adapter, or use the adapter after it has been
+freed.
 
-Pass a struct host_cmd_ds_sta_deauth to the command preparation so that
-params->reason_code is propagated to the firmware. Keep
-WLAN_REASON_DEAUTH_LEAVING when no reason code is given.
+Disable the iface work at the start of the remove callbacks, so that
+any running work is waited for and no new one can be queued.
+
+Also, when the firmware fails to come up, card->adapter is cleared by
+unregister_dev() but a firmware dump can still be requested through the
+devcoredump sysfs interface, and the iface work then dereferences a
+NULL adapter. Skip the requested operations when no adapter is
+attached.
 
 Signed-off-by: Sebastian LUCAS <sebastian.lucas@actia.fr>
 ---
- drivers/net/wireless/marvell/mwifiex/cfg80211.c | 12 +++++++-----
- drivers/net/wireless/marvell/mwifiex/uap_cmd.c  | 11 ++++++-----
- 2 files changed, 13 insertions(+), 10 deletions(-)
+ drivers/net/wireless/marvell/mwifiex/pcie.c | 15 +++++++++++----
+ drivers/net/wireless/marvell/mwifiex/sdio.c | 15 +++++++++++----
+ 2 files changed, 22 insertions(+), 8 deletions(-)
 
-diff --git a/drivers/net/wireless/marvell/mwifiex/cfg80211.c b/drivers/net/wireless/marvell/mwifiex/cfg80211.c
-index 19bc7ec45..0eaa92f6b 100644
---- a/drivers/net/wireless/marvell/mwifiex/cfg80211.c
-+++ b/drivers/net/wireless/marvell/mwifiex/cfg80211.c
-@@ -1910,7 +1910,7 @@ mwifiex_cfg80211_del_station(struct wiphy *wiphy, struct wireless_dev *wdev,
- 	struct mwifiex_private *priv =
- 		mwifiex_netdev_get_priv(wdev->netdev);
- 	struct mwifiex_sta_node *sta_node;
--	u8 deauth_mac[ETH_ALEN];
-+	struct host_cmd_ds_sta_deauth deauth;
+diff --git a/drivers/net/wireless/marvell/mwifiex/pcie.c b/drivers/net/wireless/marvell/mwifiex/pcie.c
+index ecbe864b0..ba3b71127 100644
+--- a/drivers/net/wireless/marvell/mwifiex/pcie.c
++++ b/drivers/net/wireless/marvell/mwifiex/pcie.c
+@@ -434,6 +434,11 @@ static void mwifiex_pcie_remove(struct pci_dev *pdev)
  
- 	if (!priv->bss_started && priv->wdev.links[0].cac_started) {
- 		mwifiex_dbg(priv->adapter, INFO, "%s: abort CAC!\n", __func__);
-@@ -1926,18 +1926,20 @@ mwifiex_cfg80211_del_station(struct wiphy *wiphy, struct wireless_dev *wdev,
- 	mwifiex_dbg(priv->adapter, INFO, "%s: mac address %pM\n",
- 		    __func__, params->mac);
+ 	card = pci_get_drvdata(pdev);
  
--	eth_zero_addr(deauth_mac);
-+	memset(&deauth, 0, sizeof(deauth));
++	/* Make sure no card reset / firmware dump runs concurrently with, or
++	 * after, the teardown below.
++	 */
++	disable_work_sync(&card->work);
++
+ 	wait_for_completion(&card->fw_done);
  
- 	spin_lock_bh(&priv->sta_list_spinlock);
- 	sta_node = mwifiex_get_sta_entry(priv, params->mac);
- 	if (sta_node)
--		ether_addr_copy(deauth_mac, params->mac);
-+		ether_addr_copy(deauth.mac, params->mac);
- 	spin_unlock_bh(&priv->sta_list_spinlock);
+ 	adapter = card->adapter;
+@@ -2829,13 +2834,15 @@ static void mwifiex_pcie_work(struct work_struct *work)
+ {
+ 	struct pcie_service_card *card =
+ 		container_of(work, struct pcie_service_card, work);
++	struct mwifiex_adapter *adapter = card->adapter;
  
--	if (is_valid_ether_addr(deauth_mac)) {
-+	if (is_valid_ether_addr(deauth.mac)) {
-+		deauth.reason = cpu_to_le16(params->reason_code ?:
-+					    WLAN_REASON_DEAUTH_LEAVING);
- 		if (mwifiex_send_cmd(priv, HostCmd_CMD_UAP_STA_DEAUTH,
- 				     HostCmd_ACT_GEN_SET, 0,
--				     deauth_mac, true))
-+				     &deauth, true))
- 			return -1;
- 	}
- 
-diff --git a/drivers/net/wireless/marvell/mwifiex/uap_cmd.c b/drivers/net/wireless/marvell/mwifiex/uap_cmd.c
-index 3ddcf0fa3..1bca4c8e5 100644
---- a/drivers/net/wireless/marvell/mwifiex/uap_cmd.c
-+++ b/drivers/net/wireless/marvell/mwifiex/uap_cmd.c
-@@ -769,17 +769,18 @@ static void mwifiex_cmd_uap_bss_start(struct mwifiex_private *priv,
- 	cmd->size = cpu_to_le16(size);
++	/* card->adapter is cleared when the firmware failed to come up */
+ 	if (test_and_clear_bit(MWIFIEX_IFACE_WORK_DEVICE_DUMP,
+-			       &card->work_flags))
+-		mwifiex_pcie_device_dump_work(card->adapter);
++			       &card->work_flags) && adapter)
++		mwifiex_pcie_device_dump_work(adapter);
+ 	if (test_and_clear_bit(MWIFIEX_IFACE_WORK_CARD_RESET,
+-			       &card->work_flags))
+-		mwifiex_pcie_card_reset_work(card->adapter);
++			       &card->work_flags) && adapter)
++		mwifiex_pcie_card_reset_work(adapter);
  }
  
--/* This function prepares AP specific deauth command with mac supplied in
-- * function parameter.
-+/* This function prepares AP specific deauth command with the mac address
-+ * and reason code supplied in function parameter.
-  */
- static int mwifiex_cmd_uap_sta_deauth(struct mwifiex_private *priv,
--				      struct host_cmd_ds_command *cmd, u8 *mac)
-+				      struct host_cmd_ds_command *cmd,
-+				      struct host_cmd_ds_sta_deauth *param)
+ /* This function dumps FW information */
+diff --git a/drivers/net/wireless/marvell/mwifiex/sdio.c b/drivers/net/wireless/marvell/mwifiex/sdio.c
+index 417dc2649..6b18b4b07 100644
+--- a/drivers/net/wireless/marvell/mwifiex/sdio.c
++++ b/drivers/net/wireless/marvell/mwifiex/sdio.c
+@@ -853,6 +853,11 @@ mwifiex_sdio_remove(struct sdio_func *func)
+ 	if (!card)
+ 		return;
+ 
++	/* Make sure no card reset / firmware dump runs concurrently with, or
++	 * after, the teardown below.
++	 */
++	disable_work_sync(&card->work);
++
+ 	wait_for_completion(&card->fw_done);
+ 
+ 	adapter = card->adapter;
+@@ -3020,13 +3025,15 @@ static void mwifiex_sdio_work(struct work_struct *work)
  {
- 	struct host_cmd_ds_sta_deauth *sta_deauth = &cmd->params.sta_deauth;
+ 	struct sdio_mmc_card *card =
+ 		container_of(work, struct sdio_mmc_card, work);
++	struct mwifiex_adapter *adapter = card->adapter;
  
- 	cmd->command = cpu_to_le16(HostCmd_CMD_UAP_STA_DEAUTH);
--	memcpy(sta_deauth->mac, mac, ETH_ALEN);
--	sta_deauth->reason = cpu_to_le16(WLAN_REASON_DEAUTH_LEAVING);
-+	memcpy(sta_deauth->mac, param->mac, ETH_ALEN);
-+	sta_deauth->reason = param->reason;
++	/* card->adapter is cleared when the firmware failed to come up */
+ 	if (test_and_clear_bit(MWIFIEX_IFACE_WORK_DEVICE_DUMP,
+-			       &card->work_flags))
+-		mwifiex_sdio_device_dump_work(card->adapter);
++			       &card->work_flags) && adapter)
++		mwifiex_sdio_device_dump_work(adapter);
+ 	if (test_and_clear_bit(MWIFIEX_IFACE_WORK_CARD_RESET,
+-			       &card->work_flags))
+-		mwifiex_sdio_card_reset_work(card->adapter);
++			       &card->work_flags) && adapter)
++		mwifiex_sdio_card_reset_work(adapter);
+ }
  
- 	cmd->size = cpu_to_le16(sizeof(struct host_cmd_ds_sta_deauth) +
- 				S_DS_GEN);
+ /* This function resets the card */
 
 -- 
 2.39.5
