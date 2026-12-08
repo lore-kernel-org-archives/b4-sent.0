@@ -1,337 +1,467 @@
-From: Christopher Lusk <clusk@northecho.dev>
-Date: Mon, 07 Dec 2026 22:12:30 -0500
-Subject: [PATCH RFC v2 2/2] ext4: don't report a truncate's -EINTR as a
- filesystem error
+From: Xiubo Li <xiubo.li@clyso.com>
+Date: Tue, 08 Dec 2026 04:26:08 +0100
+Subject: [PATCH] ceph: don't block the monitor dispatch on s_mutex in
+ check_new_map()
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261207-b4-ext4-eintr-v2-2-5131ab55a302@northecho.dev>
-References: <20261207-b4-ext4-eintr-v2-0-5131ab55a302@northecho.dev>
-In-Reply-To: <20261207-b4-ext4-eintr-v2-0-5131ab55a302@northecho.dev>
-To: Christian Brauner <brauner@kernel.org>, Theodore Ts'o <tytso@mit.edu>, 
- Jonathan Corbet <corbet@lwn.net>, Shuah Khan <skhan@linuxfoundation.org>, 
- Randy Dunlap <rdunlap@infradead.org>
-Cc: Andreas Dilger <adilger.kernel@dilger.ca>, 
- Baokun Li <libaokun@linux.alibaba.com>, Jan Kara <jack@suse.cz>, 
- Ojaswin Mujoo <ojaswin@linux.ibm.com>, 
- "Ritesh Harjani (IBM)" <ritesh.list@gmail.com>, 
- Zhang Yi <yi.zhang@huawei.com>, linux-ext4@vger.kernel.org, 
- linux-xfs@vger.kernel.org, linux-fsdevel@vger.kernel.org, 
- linux-doc@vger.kernel.org, Christopher Lusk <clusk@northecho.dev>
-X-Mailer: b4 0.14.3
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1796699551; l=12133;
- i=clusk@northecho.dev; s=20261128; h=from:subject:message-id;
- bh=v9uIDsZG/dwNMeGfUttkzaKtJC4njrZEwjm20qwkLts=;
- b=wujsEeorsT0Nu/20zoa2AqJNBhpR5cHDvS4wvEmECsFej/OO061GjGqlTg0tjswwyAi6HgnlU
- ++/XFUIjfPMDCAE6Wu3rQ1pXa+McVqIZyTKRzqhBlbv5cQ46NMiFA8K
-X-Developer-Key: i=clusk@northecho.dev; a=ed25519;
- pk=ZM3GLuxrIQN40dt+s1cLwHjpuFeiMfiEYnQ/qyYhVGo=
-X-Endpoint-Received: by B4 Relay for clusk@northecho.dev/20261128 with auth_id=1681
+Message-Id: <20261208-ceph-mdsmap-dispatch-stall-v1-1-a21fbcfb12ac@clyso.com>
+X-B4-Tracking: v=1; b=H4sIAAAAAAAC/yXMSw6CMBAA0KuQWTsJNIifqxgW7XSgYwCbTjEmh
+ LtbZfk2bwPlJKxwrzZI/BaV11LQnCqgYJeRUXwxmNp0jamvSBwDzl5nG9GLRpspoGY7TXjhdmB
+ y5+5mHJQgJh7k888f/WFd3ZMp/0bY9y/ISwnMfgAAAA==
+X-Change-ID: 20261208-ceph-mdsmap-dispatch-stall-7e4fecb5692b
+To: Ilya Dryomov <idryomov@gmail.com>, Alex Markuze <amarkuze@redhat.com>, 
+ Viacheslav Dubeyko <slava@dubeyko.com>
+Cc: ceph-devel@vger.kernel.org, linux-kernel@vger.kernel.org, 
+ Xiubo Li <xiubo.li@clyso.com>
+X-Mailer: b4 0.15.2
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1796700374; l=17455;
+ i=xiubo.li@clyso.com; s=20260625; h=from:subject:message-id;
+ bh=HwqPmvlZGMvHTL2lHrngoimiHCzh02WC45SMhPWDjXA=;
+ b=TUcaBjXcXOGoa4pp6ywqDHnk8yM4fIWrgxYtPQ8tyZcEOmnSCzSmgwP3c7FKzlITG6xjo3DyI
+ 1bUHJVU/ODWC9Cs+9PcIkGqv+LSgpqy7uTKBPhB6UiVJxDmGc5pEfZJ
+X-Developer-Key: i=xiubo.li@clyso.com; a=ed25519;
+ pk=V3NGr0AgAopiUhaLY51ipBkLN5LlcLhjOEfLEq1RoZ8=
+X-Endpoint-Received: by B4 Relay for xiubo.li@clyso.com/20260625 with auth_id=840
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-With buffered_iomap, ext4 zeroes the tail of the EOF block through
-iomap_zero_range(), which fails with -EINTR when a fatal signal is
-pending. A truncate whose zeroing finds a fatal signal pending gets that
--EINTR, and ext4_setattr() reports it through ext4_std_error(), which
-marks the filesystem in error and, with errors=remount-ro, remounts it
-read-only.
+check_new_map() runs in the monitor client's dispatch and takes
+s_mutex when a rank's address changes, when it sends a reconnect, when
+the rank goes active and when the rank is stopped.  If s_mutex is held
+for long, every message from the monitor queues behind it: later
+mdsmaps, osdmaps and the keepalive acks.  The monitor session times
+out, and the hunt cannot help, as it reuses the blocked connection.
 
-A truncate-down zeroes after it has recorded the new size (and, with a
-journal, added the inode to the orphan list), so it can't back out
-there: have ext4_truncate() zero with iomap_zero_range_nosigcheck().
-Its other callers get the same: cleanup after a failed extending write,
-orphan cleanup, eviction (which sets the size to 0 first, so it has
-nothing to zero) and fs-verity setup and cleanup (a filesystem with the
-verity feature doesn't enable buffered_iomap, so nothing changes for
-them).
+In fs/thrash/multifs the client got the mdsmap with rank 0's new
+address, but missed the up:reconnect mdsmap after it, lost the monitor
+session for 38 s, and was blocklisted:
 
-A truncate-up, and a truncate to the same size, zero before they record
-a size or the times, so they keep the check: when it finds a fatal
-signal pending, they fail with -EINTR, and ext4_setattr() returns that
-without reporting it. The truncate helpers tell ext4_setattr() when it
-was that zeroing which failed with -EINTR, and only then does it skip
-the report; any other error, including any from a truncate-down, is
-handled as before. ext4_truncate_up() now sets the times only after the
-zeroing succeeds, so a truncate-up whose zeroing fails, killed or for
-any other reason, doesn't set them. What came before the zeroing stays
-done: a truncate to the same size has dropped the page cache past EOF,
-and ext4_setattr() may already have removed privilege xattrs (which
-updates the ctime and the iversion) or, in the same call, changed the
-owner and its quota, and the inode's jbd2 inode stays attached.
+  libceph: mon2 (1)10.20.193.120:6790 session lost, hunting for new mon
+  libceph: mon1 (1)10.20.193.120:6789 session established
+  ceph: mds0 reconnect start
+  ceph: mds0 recovery completed
+  ceph: mds0 reconnect denied
 
-Other zeroing, for buffered writes that start past EOF, fallocate and
-punch hole, keeps its current behaviour: it can still fail with -EINTR
-when it reaches iomap_write_begin(), and those paths return the error
-without reporting it.
+Close the connection of a rank whose address changed without s_mutex;
+the connection has a mutex of its own.  Move everything else that
+needs s_mutex (the reconnect, the export target reconnect, kicking the
+flushing caps and cleaning up a stopped rank's session) to a
+per-session work.
 
-Found by LLM-driven ext4 concurrency testing.
+As the reconnect may now wait for s_mutex while newer mdsmaps come in,
+send_mds_reconnect() checks again, under s_mutex and mdsc->mutex, that
+it is still wanted, and copies the address there.  Otherwise a rank
+that failed again meanwhile gets the reconnect while still in
+up:replay and denies it, and the dispatch may free the map the address
+is read from.
 
-Fixes: 68738d77ce86 ("ext4: implement partial block zero range path using iomap")
-Signed-off-by: Christopher Lusk <clusk@northecho.dev>
+Tested on a vstart cluster (3 MDS, mds_reconnect_timeout 45) with one
+kernel client doing fsync'd 4 MiB writes, failing the active rank.  A
+test-only hook holds a session's s_mutex across the failover: N
+seconds ("holdN"), or until a reply from the monitor, at most 90 s
+("mon").  "mm" fails rank 1 of two; "umount" unmounts 3 s after the
+failover with hold20.  statfs is a 3 s probe every second; reconnect
+is when it started, in seconds after the fail:
+
+  +--------+--------+-------+--------+-----------+---------+----------+
+  | case   | kernel | hunts | statfs | reconnect | evicted | writes   |
+  |        |        |       | failed | at (s)    |         | ok/fail  |
+  +--------+--------+-------+--------+-----------+---------+----------+
+  | plain  | before |     0 |      0 |       1.6 |       0 | 1141/0   |
+  |        | after  |     0 |      0 |       1.5 |       0 | 1176/0   |
+  | hold20 | before |     0 |      4 |      19.6 |       0 | 1049/0   |
+  |        | after  |     0 |      0 |      19.5 |       0 | 1039/0   |
+  | hold40 | before |     1 |      9 |      39.5 |       0 | 861/0    |
+  |        | after  |     0 |      0 |      39.5 |       0 | 864/0    |
+  | hold60 | before |     1 |     14 |      59.4 |       1 | 188/831  |
+  |        | after  |     0 |      0 |      59.4 |       1 | 184/828  |
+  | mon    | before |     1 |     20 |      89.6 |       1 | 191/191  |
+  |        | after  |     0 |      0 |       1.5 |       0 | 1258/0   |
+  | mm     | before |     0 |      0 |       2.6 |       0 | 1228/0   |
+  |        | after  |     0 |      0 |       2.6 |       0 | 1239/0   |
+  | umount | before |     0 |      4 |      19.5 |       0 | -        |
+  |        | after  |     0 |      0 |      19.6 |       0 | -        |
+  +--------+--------+-------+--------+-----------+---------+----------+
+
+A slow holder still delays the reconnect, which needs s_mutex, but the
+monitor session and statfs keep working; a holder that needs the
+monitor no longer deadlocks with the dispatch.
+
+"replay" ends the hold while a second failover is in up:replay;
+"stop" holds the session of rank 1 while max_mds goes from 2 to 1:
+
+  +--------+--------------------+-------+--------+---------+---------+
+  | case   | kernel             | hunts | statfs | evicted | writes  |
+  |        |                    |       | failed |         | ok/fail |
+  +--------+--------------------+-------+--------+---------+---------+
+  | replay | before             |     0 |      1 |       0 | 117/0   |
+  |        | reconnect in work, |     0 |      0 |       1 | 30/104  |
+  |        | no recheck         |       |        |         |         |
+  |        | after              |     0 |      0 |       0 | 124/0   |
+  | stop   | before             |     1 |      2 |       0 | 382/0   |
+  |        | after              |     0 |      0 |       0 | 351/0   |
+  +--------+--------------------+-------+--------+---------+---------+
+
+No KASAN or lockdep reports in any run.
+
+Link: https://tracker.ceph.com/issues/84003
+Signed-off-by: Xiubo Li <xiubo.li@clyso.com>
 ---
- fs/ext4/inode.c | 100 +++++++++++++++++++++++++++++++++++++++++++-------------
- 1 file changed, 77 insertions(+), 23 deletions(-)
+ fs/ceph/mds_client.c | 212 ++++++++++++++++++++++++++++++++++++++-------------
+ fs/ceph/mds_client.h |  10 +++
+ 2 files changed, 168 insertions(+), 54 deletions(-)
 
-diff --git a/fs/ext4/inode.c b/fs/ext4/inode.c
-index 07a62d8569d3..5ff10a4212bc 100644
---- a/fs/ext4/inode.c
-+++ b/fs/ext4/inode.c
-@@ -4882,7 +4882,7 @@ static int ext4_block_journalled_zero_range(struct inode *inode, loff_t from,
+diff --git a/fs/ceph/mds_client.c b/fs/ceph/mds_client.c
+index 3d3bd5e06a92..8066d31a3e4b 100644
+--- a/fs/ceph/mds_client.c
++++ b/fs/ceph/mds_client.c
+@@ -67,6 +67,7 @@ struct ceph_reconnect_state {
+ static void __wake_requests(struct ceph_mds_client *mdsc,
+ 			    struct list_head *head);
+ static void ceph_cap_release_work(struct work_struct *work);
++static void ceph_session_recover_work(struct work_struct *work);
+ static void ceph_cap_reclaim_work(struct work_struct *work);
+ static void ceph_mdsc_reset_workfn(struct work_struct *work);
  
- static int ext4_block_iomap_zero_range(struct inode *inode, loff_t from,
- 				       loff_t length, bool *did_zero,
--				       bool *zero_written)
-+				       bool *zero_written, bool nosigcheck)
- {
- 	int ret;
+@@ -1145,6 +1146,7 @@ static struct ceph_mds_session *register_session(struct ceph_mds_client *mdsc,
+ 	atomic_set(&s->s_num_deleg_inos, 0);
+ 	INIT_LIST_HEAD(&s->s_cap_releases);
+ 	INIT_WORK(&s->s_cap_release_work, ceph_cap_release_work);
++	INIT_WORK(&s->s_recover_work, ceph_session_recover_work);
  
-@@ -4904,9 +4904,14 @@ static int ext4_block_iomap_zero_range(struct inode *inode, loff_t from,
- 		WARN_ON_ONCE(!inode_is_locked(inode) &&
- 			!rwsem_is_locked(&inode->i_mapping->invalidate_lock));
- 
--	ret = iomap_zero_range(inode, from, length, did_zero,
--			       ext4_iomap_zero_next, &ext4_iomap_write_ops,
--			       NULL);
-+	if (nosigcheck)
-+		ret = iomap_zero_range_nosigcheck(inode, from, length, did_zero,
-+						  ext4_iomap_zero_next,
-+						  &ext4_iomap_write_ops, NULL);
-+	else
-+		ret = iomap_zero_range(inode, from, length, did_zero,
-+				       ext4_iomap_zero_next,
-+				       &ext4_iomap_write_ops, NULL);
- 	if (ret)
- 		return ret;
- 
-@@ -4930,7 +4935,7 @@ static int ext4_block_iomap_zero_range(struct inode *inode, loff_t from,
-  */
- static int ext4_block_zero_range(struct inode *inode,
- 				 loff_t from, loff_t length, bool *did_zero,
--				 bool *zero_written)
-+				 bool *zero_written, bool nosigcheck)
- {
- 	unsigned blocksize = inode->i_sb->s_blocksize;
- 	unsigned int max = blocksize - (from & (blocksize - 1));
-@@ -4950,7 +4955,8 @@ static int ext4_block_zero_range(struct inode *inode,
- 							did_zero);
- 	} else if (ext4_inode_buffered_iomap(inode)) {
- 		return ext4_block_iomap_zero_range(inode, from, length,
--						   did_zero, zero_written);
-+						   did_zero, zero_written,
-+						   nosigcheck);
- 	}
- 	return ext4_block_do_zero_range(inode, from, length, did_zero,
- 					zero_written);
-@@ -5080,8 +5086,14 @@ int ext4_iomap_sync_zeroed_eof(struct inode *inode, loff_t offset, loff_t end)
-  * This required during truncate up and performing append writes. We need
-  * to physically zero the tail end of that block so it doesn't yield old
-  * data if the file is grown.
+ 	INIT_LIST_HEAD(&s->s_cap_dirty);
+ 	INIT_LIST_HEAD(&s->s_cap_flushing);
+@@ -5260,10 +5262,18 @@ static int encode_snap_realms(struct ceph_mds_client *mdsc,
+  * recovering MDS might have.
+  *
+  * This is a relatively heavyweight operation, but it's rare.
 + *
-+ * ext4_truncate() passes @nosigcheck after a truncate-down has recorded
-+ * the new size (and, with a journal, the orphan), and for its other
-+ * callers: iomap_write_begin() then skips its check for a pending fatal
-+ * signal, so that check can't fail the zeroing with -EINTR.
++ * @why: CEPH_MDS_SESSION_RECOVER_RECONNECT or _TARGET when the reconnect
++ * was decided on from an mdsmap, -1 otherwise.  For a map-driven one the
++ * decision is checked again here, under s_mutex and mdsc->mutex, against
++ * the current map and session state: the map may have changed while we
++ * waited for s_mutex.  Returns -EAGAIN when it no longer holds.
   */
--int ext4_block_zero_eof(struct inode *inode, loff_t from, loff_t end)
-+static int __ext4_block_zero_eof(struct inode *inode, loff_t from,
-+				 loff_t end, bool nosigcheck)
+ static int send_mds_reconnect(struct ceph_mds_client *mdsc,
+-			      struct ceph_mds_session *session)
++			      struct ceph_mds_session *session, int why)
  {
- 	unsigned int blocksize = i_blocksize(inode);
- 	unsigned int offset;
-@@ -5109,7 +5121,7 @@ int ext4_block_zero_eof(struct inode *inode, loff_t from, loff_t end)
- 		length = blocksize - offset;
++	struct ceph_entity_addr addr;
++	int mds_state;
+ 	struct ceph_client *cl = mdsc->fsc->client;
+ 	struct ceph_msg *reply;
+ 	int mds = session->s_mds;
+@@ -5310,11 +5320,28 @@ static int send_mds_reconnect(struct ceph_mds_client *mdsc,
+ 		err = -ENOENT;
+ 		goto fail_return;
+ 	}
++	mds_state = ceph_mdsmap_get_state(mdsc->mdsmap, mds);
++	if ((why == CEPH_MDS_SESSION_RECOVER_RECONNECT &&
++	     (session->s_state != CEPH_MDS_SESSION_RESTARTING ||
++	      mds_state < CEPH_MDS_STATE_RECONNECT)) ||
++	    (why == CEPH_MDS_SESSION_RECOVER_TARGET &&
++	     mds_state != CEPH_MDS_STATE_RECONNECT)) {
++		mutex_unlock(&mdsc->mutex);
++		doutc(cl, "mds%d reconnect no longer wanted (%s, mds %s)\n",
++		      mds, ceph_session_state_name(session->s_state),
++		      ceph_mds_state_name(mds_state));
++		mutex_unlock(&session->s_mutex);
++		ceph_msg_put(reply);
++		err = -EAGAIN;
++		goto fail_return;
++	}
++	/* the map may be replaced once mdsc->mutex is dropped */
++	addr = *ceph_mdsmap_get_addr(mdsc->mdsmap, mds);
++	old_state = session->s_state;
++	session->s_state = CEPH_MDS_SESSION_RECONNECTING;
+ 	mutex_unlock(&mdsc->mutex);
  
- 	err = ext4_block_zero_range(inode, from, length,
--				    &did_zero, &zero_written);
-+				    &did_zero, &zero_written, nosigcheck);
- 	if (err)
- 		return err;
- 	/*
-@@ -5138,6 +5150,11 @@ int ext4_block_zero_eof(struct inode *inode, loff_t from, loff_t end)
- 	trace_ext4_block_zero_eof(inode, from, length, did_zero, zero_written);
+ 	pr_info_client(cl, "mds%d reconnect start\n", mds);
+-	old_state = session->s_state;
+-	session->s_state = CEPH_MDS_SESSION_RECONNECTING;
+ 	session->s_seq = 0;
+ 
+ 	doutc(cl, "session %p state %s\n", session,
+@@ -5341,9 +5368,7 @@ static int send_mds_reconnect(struct ceph_mds_client *mdsc,
+ 		shrink_dcache_parent(mdsc->fsc->sb->s_root);
+ 
+ 	ceph_con_close(&session->s_con);
+-	ceph_con_open(&session->s_con,
+-		      CEPH_ENTITY_TYPE_MDS, mds,
+-		      ceph_mdsmap_get_addr(mdsc->mdsmap, mds));
++	ceph_con_open(&session->s_con, CEPH_ENTITY_TYPE_MDS, mds, &addr);
+ 
+ 	/* replay unsafe requests */
+ 	replay_unsafe_requests(mdsc, session);
+@@ -5952,12 +5977,117 @@ int ceph_mdsc_schedule_reset(struct ceph_mds_client *mdsc,
  	return 0;
  }
-+
-+int ext4_block_zero_eof(struct inode *inode, loff_t from, loff_t end)
-+{
-+	return __ext4_block_zero_eof(inode, from, end, false);
-+}
- EXPORT_SYMBOL_FOR_EXT4_TEST(ext4_block_zero_eof);
  
- /*
-@@ -5172,7 +5189,7 @@ int ext4_zero_partial_blocks(struct inode *inode, loff_t lstart, loff_t length,
- 	if (start == end &&
- 	    (partial_start || (partial_end != sb->s_blocksize - 1))) {
- 		err = ext4_block_zero_range(inode, lstart, length, &did_zero,
--					    NULL);
-+					    NULL, false);
- 		if (did_zero)
- 			*partial_zeroed |= (EXT4_PARTIAL_ZERO_START |
- 					    EXT4_PARTIAL_ZERO_END);
-@@ -5181,7 +5198,7 @@ int ext4_zero_partial_blocks(struct inode *inode, loff_t lstart, loff_t length,
- 	/* Handle partial zero out on the start of the range */
- 	if (partial_start) {
- 		err = ext4_block_zero_range(inode, lstart, sb->s_blocksize,
--					    &did_zero, NULL);
-+					    &did_zero, NULL, false);
- 		if (err)
- 			return err;
- 		if (did_zero)
-@@ -5191,7 +5208,8 @@ int ext4_zero_partial_blocks(struct inode *inode, loff_t lstart, loff_t length,
- 	if (partial_end != sb->s_blocksize - 1) {
- 		did_zero = false;
- 		err = ext4_block_zero_range(inode, byte_end - partial_end,
--					    partial_end + 1, &did_zero, NULL);
-+					    partial_end + 1, &did_zero, NULL,
-+					    false);
- 		if (err)
- 			return err;
- 		if (did_zero)
-@@ -5524,16 +5542,19 @@ EXPORT_SYMBOL_FOR_EXT4_TEST(ext4_inode_attach_jinode);
-  * to the right of the truncation point in a crashed ext4 filesystem.  But
-  * that's fine - as long as they are linked from the inode, the post-crash
-  * ext4_truncate() run will find them and release them.
++/*
++ * Run the recovery steps that check_new_map() decided on for a session.
 + *
-+ * With @interrupted NULL (a truncate-down that has recorded the new size,
-+ * and ext4_truncate()'s callers), iomap_write_begin() skips its fatal signal
-+ * check while zeroing the EOF block. Otherwise the check stays, and if the
-+ * zeroing fails with -EINTR, before any blocks are freed, *@interrupted is set.
-  */
--int ext4_truncate(struct inode *inode)
-+static int __ext4_truncate(struct inode *inode, bool *interrupted)
- {
- 	struct ext4_inode_info *ei = EXT4_I(inode);
- 	unsigned int credits;
- 	int err = 0, err2;
- 	handle_t *handle;
- 
--	KUNIT_STATIC_STUB_REDIRECT(ext4_truncate, inode);
--
- 	/*
- 	 * There is a possibility that we're either freeing the inode
- 	 * or it's a completely new inode. In those cases we might not
-@@ -5564,9 +5585,13 @@ int ext4_truncate(struct inode *inode)
- 			goto out_trace;
- 
- 		/* Zero to the end of the block containing i_size */
--		err = ext4_block_zero_eof(inode, inode->i_size, LLONG_MAX);
--		if (err)
-+		err = __ext4_block_zero_eof(inode, inode->i_size, LLONG_MAX,
-+					    !interrupted);
-+		if (err) {
-+			if (interrupted && err == -EINTR)
-+				*interrupted = true;
- 			goto out_trace;
-+		}
- 	}
- 
- 	if (ext4_test_inode_flag(inode, EXT4_INODE_EXTENTS))
-@@ -5632,6 +5657,13 @@ int ext4_truncate(struct inode *inode)
- 	trace_ext4_truncate_exit(inode);
- 	return err;
- }
-+
-+int ext4_truncate(struct inode *inode)
++ * check_new_map() runs in the monitor client's dispatch, and all the
++ * steps need s_mutex, which may be held for a long time: by a session
++ * message handler, a cap walk or anything else that serializes on the
++ * session.
++ * While the dispatch waits for it, nothing else gets in from the
++ * monitor: later mdsmaps, osdmaps and the keepalive acks queue behind
++ * it.  The monitor session then times out, and the hunt for a new
++ * monitor cannot start either, as it reuses the connection whose work
++ * is the blocked dispatch.  The client misses the rank's up:reconnect,
++ * and the MDS evicts and blocklists it.
++ *
++ * So the dispatch only queues the steps; they are done here instead.
++ */
++static void ceph_session_recover_work(struct work_struct *work)
 +{
-+	KUNIT_STATIC_STUB_REDIRECT(ext4_truncate, inode);
++	struct ceph_mds_session *s =
++		container_of(work, struct ceph_mds_session, s_recover_work);
++	struct ceph_mds_client *mdsc = s->s_mdsc;
++	struct ceph_client *cl = mdsc->fsc->client;
++	int mds = s->s_mds;
++	bool reconnect, target, active;
++	int rc;
 +
-+	return __ext4_truncate(inode, NULL);
-+}
- EXPORT_SYMBOL_FOR_EXT4_TEST(ext4_truncate);
- 
- static inline u64 ext4_inode_peek_iversion(const struct inode *inode)
-@@ -7018,7 +7050,8 @@ static inline void ext4_set_inode_size(struct inode *inode, loff_t newsize)
- 	up_write(&EXT4_I(inode)->i_data_sem);
- }
- 
--static int ext4_truncate_up(struct inode *inode, loff_t oldsize, loff_t newsize)
-+static int ext4_truncate_up(struct inode *inode, loff_t oldsize, loff_t newsize,
-+			    bool *interrupted)
- {
- 	ext4_lblk_t old_lblk, new_lblk;
- 	handle_t *handle;
-@@ -7030,13 +7063,20 @@ static int ext4_truncate_up(struct inode *inode, loff_t oldsize, loff_t newsize)
- 			return ret;
- 	}
- 
--	inode_set_mtime_to_ts(inode, inode_set_ctime_current(inode));
 +	/*
-+	 * The size and times haven't been set yet, so a fatal signal may still
-+	 * fail the zeroing with -EINTR; ext4_setattr() doesn't report that.
++	 * check_new_map() has unregistered the session of a stopped rank:
++	 * drop its requests and caps, then resend the requests elsewhere.
++	 * Done even when unmounting, as check_new_map() used to.
 +	 */
- 	if (!IS_ALIGNED(oldsize, i_blocksize(inode))) {
- 		ret = ext4_block_zero_eof(inode, oldsize, LLONG_MAX);
--		if (ret)
-+		if (ret) {
-+			if (ret == -EINTR)
-+				*interrupted = true;
- 			return ret;
-+		}
- 	}
- 
-+	inode_set_mtime_to_ts(inode, inode_set_ctime_current(inode));
- 	handle = ext4_journal_start(inode, EXT4_HT_INODE, 3);
- 	if (IS_ERR(handle))
- 		return PTR_ERR(handle);
-@@ -7061,7 +7101,7 @@ static int ext4_truncate_up(struct inode *inode, loff_t oldsize, loff_t newsize)
- }
- 
- static int ext4_truncate_down(struct inode *inode, loff_t oldsize,
--			      loff_t newsize, int *orphan)
-+			      loff_t newsize, int *orphan, bool *interrupted)
- {
- 	ext4_lblk_t start_lblk;
- 	handle_t *handle;
-@@ -7113,9 +7153,12 @@ static int ext4_truncate_down(struct inode *inode, loff_t oldsize,
- 	 * Truncate pagecache after we've waited for commit in data=journal
- 	 * mode to make pages freeable.  Call ext4_truncate() even if
- 	 * i_size didn't change to truncate possible preallocated blocks.
-+	 * A shrink has recorded the new size, so a fatal signal must not fail
-+	 * its EOF zeroing; a truncate to the same size hasn't recorded
-+	 * anything, so its zeroing may still fail with -EINTR.
- 	 */
- 	truncate_pagecache(inode, newsize);
--	return ext4_truncate(inode);
-+	return __ext4_truncate(inode, newsize < oldsize ? NULL : interrupted);
- }
++	if (test_and_clear_bit(CEPH_MDS_SESSION_RECOVER_STOPPED,
++			       &s->s_recover_flags)) {
++		mutex_lock(&s->s_mutex);
++		cleanup_session_requests(mdsc, s);
++		remove_session_caps(s);
++		mutex_unlock(&s->s_mutex);
++
++		mutex_lock(&mdsc->mutex);
++		kick_requests(mdsc, mds);
++		mutex_unlock(&mdsc->mutex);
++		goto out;
++	}
++
++	if (READ_ONCE(mdsc->stopping) >= CEPH_MDSC_STOPPING_FLUSHED)
++		goto out;
++
++	reconnect = test_and_clear_bit(CEPH_MDS_SESSION_RECOVER_RECONNECT,
++				       &s->s_recover_flags);
++	target = test_and_clear_bit(CEPH_MDS_SESSION_RECOVER_TARGET,
++				    &s->s_recover_flags);
++	active = test_and_clear_bit(CEPH_MDS_SESSION_RECOVER_ACTIVE,
++				    &s->s_recover_flags);
++
++	mutex_lock(&mdsc->mutex);
++	if (mds >= mdsc->max_sessions || mdsc->sessions[mds] != s) {
++		mutex_unlock(&mdsc->mutex);
++		doutc(cl, "mds%d session unregistered, skipping\n", mds);
++		goto out;
++	}
++	mutex_unlock(&mdsc->mutex);
++
++	/*
++	 * send_mds_reconnect() checks again, under s_mutex and mdsc->mutex,
++	 * that the reconnect is still wanted: a newer map, or a peer reset
++	 * that reconnected meanwhile, may have made it moot.  A newer map
++	 * that wants one again queues us again.
++	 */
++	rc = -EAGAIN;
++	if (reconnect)
++		rc = send_mds_reconnect(mdsc, s,
++					CEPH_MDS_SESSION_RECOVER_RECONNECT);
++	if (rc == -EAGAIN && target)
++		rc = send_mds_reconnect(mdsc, s,
++					CEPH_MDS_SESSION_RECOVER_TARGET);
++	if (rc && rc != -EAGAIN && rc != -ESTALE && rc != -ENOENT)
++		pr_warn_client(cl, "mds%d reconnect failed: %d\n", mds, rc);
++
++	if (active) {
++		mutex_lock(&s->s_mutex);
++		mutex_lock(&mdsc->mutex);
++		ceph_kick_flushing_caps(mdsc, s);
++		mutex_unlock(&mdsc->mutex);
++		mutex_unlock(&s->s_mutex);
++		wake_up_session_caps(s, RECONNECT);
++	}
++
++out:
++	ceph_put_mds_session(s);
++}
++
++/*
++ * Queue @what for ceph_session_recover_work().  Called under mdsc->mutex,
++ * with @s registered.
++ */
++static void queue_session_recover(struct ceph_mds_session *s, int what)
++{
++	struct ceph_mds_client *mdsc = s->s_mdsc;
++
++	set_bit(what, &s->s_recover_flags);
++	ceph_get_mds_session(s);
++	if (!queue_work(mdsc->fsc->inode_wq, &s->s_recover_work))
++		ceph_put_mds_session(s);
++}
  
  /*
-@@ -7148,6 +7191,7 @@ int ext4_setattr(const struct mnt_idmap *idmap, struct dentry *dentry,
- 	struct inode *inode = d_inode(dentry);
- 	int error, rc = 0;
- 	int orphan = 0;
-+	bool interrupted = false;
- 	const unsigned int ia_valid = attr->ia_valid;
- 	bool inc_ivers = true;
+  * compare old and new mdsmaps, kicking requests
+  * and closing out old connections as necessary
+  *
+- * called under mdsc->mutex.
++ * called under mdsc->mutex.  This runs in the monitor client's dispatch:
++ * don't take s_mutex here, see ceph_session_recover_work().
+  */
+ static void check_new_map(struct ceph_mds_client *mdsc,
+ 			  struct ceph_mdsmap *newmap,
+@@ -5993,35 +6123,27 @@ static void check_new_map(struct ceph_mds_client *mdsc,
+ 		      ceph_session_state_name(s->s_state));
  
-@@ -7266,14 +7310,24 @@ int ext4_setattr(const struct mnt_idmap *idmap, struct dentry *dentry,
+ 		if (i >= newmap->possible_max_rank) {
+-			/* force close session for stopped mds */
+-			ceph_get_mds_session(s);
++			/*
++			 * Force close the session of a stopped mds.  Its
++			 * requests and caps are cleaned up under s_mutex,
++			 * in ceph_session_recover_work().
++			 */
++			queue_session_recover(s,
++					CEPH_MDS_SESSION_RECOVER_STOPPED);
+ 			__unregister_session(mdsc, s);
+ 			__wake_requests(mdsc, &s->s_waiting);
+-			mutex_unlock(&mdsc->mutex);
+-
+-			mutex_lock(&s->s_mutex);
+-			cleanup_session_requests(mdsc, s);
+-			remove_session_caps(s);
+-			mutex_unlock(&s->s_mutex);
+-
+-			ceph_put_mds_session(s);
+-
+-			mutex_lock(&mdsc->mutex);
+-			kick_requests(mdsc, i);
+ 			continue;
  		}
  
- 		if (attr->ia_size > oldsize)
--			error = ext4_truncate_up(inode, oldsize, attr->ia_size);
-+			error = ext4_truncate_up(inode, oldsize, attr->ia_size,
-+						 &interrupted);
- 		else {
- 			/* Shrink or do not change i_size. */
- 			error = ext4_truncate_down(inode, oldsize,
--						   attr->ia_size, &orphan);
-+						   attr->ia_size, &orphan,
-+						   &interrupted);
+ 		if (memcmp(ceph_mdsmap_get_addr(oldmap, i),
+ 			   ceph_mdsmap_get_addr(newmap, i),
+ 			   sizeof(struct ceph_entity_addr))) {
+-			/* just close it */
+-			ceph_get_mds_session(s);
+-			mutex_unlock(&mdsc->mutex);
+-			mutex_lock(&s->s_mutex);
+-			mutex_lock(&mdsc->mutex);
+-			ceph_put_mds_session(s);
++			/*
++			 * Just close it.  The connection has its own mutex,
++			 * and whatever is sent on it once it is closed is
++			 * dropped, so this needs no s_mutex.
++			 */
+ 			ceph_con_close(&s->s_con);
+-			mutex_unlock(&s->s_mutex);
+ 			s->s_state = CEPH_MDS_SESSION_RESTARTING;
+ 		} else if (oldstate == newstate) {
+ 			continue;  /* nothing new with this mds */
+@@ -6032,18 +6154,9 @@ static void check_new_map(struct ceph_mds_client *mdsc,
+ 		 */
+ 		if (s->s_state == CEPH_MDS_SESSION_RESTARTING &&
+ 		    newstate >= CEPH_MDS_STATE_RECONNECT) {
+-			int rc;
+-
+-			ceph_get_mds_session(s);
+-			mutex_unlock(&mdsc->mutex);
+ 			clear_bit(i, targets);
+-			rc = send_mds_reconnect(mdsc, s);
+-			if (rc)
+-				pr_warn_client(cl,
+-					       "mds%d reconnect failed: %d\n",
+-					       i, rc);
+-			mutex_lock(&mdsc->mutex);
+-			ceph_put_mds_session(s);
++			queue_session_recover(s,
++					CEPH_MDS_SESSION_RECOVER_RECONNECT);
  		}
  
- 		filemap_invalidate_unlock(inode->i_mapping);
-+
-+		/*
-+		 * A truncate-up, or a truncate to the same size, killed while
-+		 * zeroing the EOF block fails with -EINTR before it has
-+		 * recorded a size or times: that's not a filesystem error.
-+		 */
-+		if (interrupted)
-+			return error;
+ 		/*
+@@ -6056,14 +6169,9 @@ static void check_new_map(struct ceph_mds_client *mdsc,
+ 				pr_info_client(cl, "mds%d recovery completed\n",
+ 					       s->s_mds);
+ 			kick_requests(mdsc, i);
+-			ceph_get_mds_session(s);
+-			mutex_unlock(&mdsc->mutex);
+-			mutex_lock(&s->s_mutex);
+-			mutex_lock(&mdsc->mutex);
+-			ceph_put_mds_session(s);
+-			ceph_kick_flushing_caps(mdsc, s);
+-			mutex_unlock(&s->s_mutex);
+-			wake_up_session_caps(s, RECONNECT);
++			/* kick the flushing caps after the reconnect */
++			queue_session_recover(s,
++					CEPH_MDS_SESSION_RECOVER_ACTIVE);
+ 		}
  	}
  
- 	if (!error) {
+@@ -6107,14 +6215,8 @@ static void check_new_map(struct ceph_mds_client *mdsc,
+ 			}
+ 		}
+ 		doutc(cl, "send reconnect to export target mds.%d\n", i);
+-		mutex_unlock(&mdsc->mutex);
+-		err = send_mds_reconnect(mdsc, s);
+-		if (err)
+-			pr_warn_client(cl,
+-				       "mds%d export target reconnect failed: %d\n",
+-				       i, err);
++		queue_session_recover(s, CEPH_MDS_SESSION_RECOVER_TARGET);
+ 		ceph_put_mds_session(s);
+-		mutex_lock(&mdsc->mutex);
+ 	}
+ 
+ 	for (i = 0; i < newmap->possible_max_rank && i < mdsc->max_sessions; i++) {
+@@ -7047,6 +7149,8 @@ void ceph_mdsc_destroy(struct ceph_fs_client *fsc)
+ 
+ 	/* flush out any connection work with references to us */
+ 	ceph_msgr_flush();
++	/* and the session recovery it queued, see check_new_map() */
++	flush_workqueue(fsc->inode_wq);
+ 	/* and the OSD request callbacks that update our metrics */
+ 	ceph_osdc_flush_completions(&fsc->client->osdc);
+ 
+@@ -7255,7 +7359,7 @@ static void mds_peer_reset(struct ceph_connection *con)
+ 	 * RECONNECT replies with CLOSE and handle_session() closes the
+ 	 * session so that new requests open a fresh one.
+ 	 */
+-	rc = send_mds_reconnect(mdsc, s);
++	rc = send_mds_reconnect(mdsc, s, -1);
+ 	if (rc && rc != -ESTALE && rc != -ENOENT)
+ 		pr_warn_client(mdsc->fsc->client,
+ 			       "mds%d reconnect failed: %d\n", s->s_mds, rc);
+diff --git a/fs/ceph/mds_client.h b/fs/ceph/mds_client.h
+index ff9ba09f3b59..1cdb2e5f9f0e 100644
+--- a/fs/ceph/mds_client.h
++++ b/fs/ceph/mds_client.h
+@@ -301,8 +301,18 @@ struct ceph_mds_session {
+ 	struct list_head  s_unsafe;   /* unsafe requests */
+ 	struct xarray	  s_delegated_inos;
+ 	atomic_t	  s_num_deleg_inos;
++
++	/* recovery steps check_new_map() leaves to s_recover_work */
++	unsigned long     s_recover_flags;
++	struct work_struct s_recover_work;
+ };
+ 
++/* s_recover_flags bits */
++#define CEPH_MDS_SESSION_RECOVER_RECONNECT	0 /* reconnect a restarted rank */
++#define CEPH_MDS_SESSION_RECOVER_TARGET		1 /* reconnect an export target */
++#define CEPH_MDS_SESSION_RECOVER_ACTIVE		2 /* the rank went active */
++#define CEPH_MDS_SESSION_RECOVER_STOPPED	3 /* the rank was stopped */
++
+ /*
+  * modes of choosing which MDS to send a request to
+  */
 
--- 
-2.56.1
+---
+base-commit: 3f90412e989cb381d4bf96260468f5c7b2d08655
+change-id: 20261208-ceph-mdsmap-dispatch-stall-7e4fecb5692b
+
+Best regards,
+--  
+Xiubo Li <xiubo.li@clyso.com>
 
