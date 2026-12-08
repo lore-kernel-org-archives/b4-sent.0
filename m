@@ -1,113 +1,129 @@
-From: He Xin <hexin@hexin.host>
-Date: Tue, 08 Dec 2026 10:42:19 +0800
-Subject: [PATCH] iio: accel: stk8ba50: support mount matrix
+From: Ivan Novikov <ivan@novikov.lv>
+Date: Tue, 08 Dec 2026 11:12:14 +0800
+Subject: [PATCH v2] ALSA: hda/realtek: Fix headset mic and buttons on Acer
+ Predator PT315-53
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261208-stk8ba50-mm-v1-1-ef47302f3c0c@hexin.host>
-X-B4-Tracking: v=1; b=H4sIAAAAAAAC/6tWKk4tykwtVrJSqFYqSi3LLM7MzwNyDHUUlJIzE
- vPSU3UzU4B8JSMDIzNDIwNz3eKSbIukRFMD3dxcXRNDU7NUM8uUxNTkRCWgjoKi1LTMCrBp0bG
- 1tQBoe2zcXQAAAA==
-X-Change-ID: 20261207-stk8ba50-mm-4156e69daeca
-To: linux-iio@vger.kernel.org
-Cc: Jonathan Cameron <jic23@kernel.org>, 
- David Lechner <dlechner@baylibre.com>, 
- =?utf-8?q?Nuno_S=C3=A1?= <nuno.sa@analog.com>, 
- Andy Shevchenko <andy@kernel.org>, He Xin <hexin@hexin.host>
-X-Mailer: b4 0.14.3
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1796697751; l=3040;
- i=hexin@hexin.host; s=20261130; h=from:subject:message-id;
- bh=OzcbaerPst5ksOCzxBfsvHigDh9DLQanWEJ/kLMstKU=;
- b=vBZPO3gc/M7DbyizoHVvlg4y0W8n9UNBjdAyGqonwvOyRxbdqeJmRDMCKeL70hXzBKidnf9lb
- QSKGkEi8p6+CygYs/fnrNcSiBD65qvRLG6lwBVdo0zwcOtZOvtOCS4F
-X-Developer-Key: i=hexin@hexin.host; a=ed25519;
- pk=XShmjlZrsbSLtSY1GT4Ptl+4KQ/QVjE9VGdvbN87rFk=
-X-Endpoint-Received: by B4 Relay for hexin@hexin.host/20261130 with auth_id=1691
+Message-Id: <20261208-acer-pt315-headset-v2-1-cddb357826b0@novikov.lv>
+X-B4-Tracking: v=1; b=H4sIAAAAAAAC/32Nyw6CMBBFf4XM2jFMefhY+R+GRaFTGTWUtLXRE
+ P5dwL3Lk5x77gSBvXCAczaB5yRB3LCA2mXQ9Xq4MYpZGFSualJ5ibpjj2MsqMKetQkcsThoo0p
+ q8yNbWIajZyvvLXptfhxe7Z27uJZWo5cQnf9sr4lW7+9BIiQ0XJ+IS22trS6DS/Jwaf9M0Mzz/
+ AUcUhXuxwAAAA==
+X-Change-ID: 20261204-acer-pt315-headset-37ad241b08ef
+To: Takashi Iwai <tiwai@suse.com>
+Cc: Jaroslav Kysela <perex@perex.cz>, linux-sound@vger.kernel.org, 
+ linux-kernel@vger.kernel.org, stable@vger.kernel.org, 
+ Ivan Novikov <ivan@novikov.lv>
+X-Mailer: b4 0.15.2
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1796699540; l=4255;
+ i=ivan@novikov.lv; s=20261204; h=from:subject:message-id;
+ bh=3Bs6i+wAHj8bWwPA1BYZ02iMFEWAys/UGcwwrEOlTpM=;
+ b=wDw5jX8U39Sl85r0nynUc79zR4bYdo8mhpeNP/zDSlA7i0AmstpC+Hw48bTwxZ+5VZuxrH/jI
+ 98uB4HvQ5d7Dh4+rxV4Jd8w2Uarl8/+utSyg3QeMmlzt+92FI2UXNyF
+X-Developer-Key: i=ivan@novikov.lv; a=ed25519;
+ pk=Y1y7agMchVPTrOAvICkeJDz34HtdGN9UwuXEtfef3Ig=
+X-Endpoint-Received: by B4 Relay for ivan@novikov.lv/20261204 with auth_id=1738
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-The driver ignores the mount matrix described by the firmware, so the
-orientation reported to userspace is wrong whenever the sensor is not
-mounted axis-aligned with the display.
+The BIOS of the Acer Predator PT315-53 (ALC295, SSID 1025:1540) leaves
+the combo jack mic pin 0x19 unconfigured, so a headset mic does not
+work.
 
-Read the matrix once the private data is allocated: try the ACPI ROTM
-method first, fall back to the "mount-matrix" property (devicetree, or
-_DSD on ACPI platforms), and expose the result through
-IIO_MOUNT_MATRIX().
+The pin's presence detect works only after the jack has been switched
+to headset mode, and the driver does that only while the headset mic
+is the selected input, so auto-mic never picks it.  Configure 0x19 as
+a headset mic without presence detect, disable auto-mic so the input
+is selected manually, and enable the headset button detection.
 
-This one is sent on its own because the firmware it is needed for is
-unusual: it describes the orientation in _DSD "mount-matrix" rather than
-implementing a ROTM method, and those tables are part of the board
-firmware, so they cannot be corrected on units that already shipped.
-The hardware is a Phytium D3000M tablet shipped in volume, with an
-STK8BA53 accelerometer behind the STK8BA50 ACPI ID; it is the only
-sensor on that platform that exposes the property.  Newer firmware will
-carry a ROTM method, which the driver then uses without another change.
+Tested with a 4-pole CTIA headset: the mic and the volume keys work,
+and the internal mic still works when selected.
 
-The other accelerometer drivers that ignore the property are not part of
-this change; they can follow once the generic handling in the IIO core
-is settled.
+The analysis, the fixup and this changelog were produced with the AI
+coding assistant Claude (Opus 5.5) in an interactive session; I
+reviewed the result and tested it on the affected machine.
 
-Tested on that tablet, sensor mounted rotated 180 degrees about X:
-without the patch in_accel_mount_matrix is absent, so iio-sensor-proxy
-falls back to a udev/hwdb override; with it the matrix from _DSD is
-reported and the orientation is correct.
-
-Signed-off-by: He Xin <hexin@hexin.host>
+Cc: stable@vger.kernel.org
+Signed-off-by: Ivan Novikov <ivan@novikov.lv>
 ---
- drivers/iio/accel/stk8ba50.c | 23 +++++++++++++++++++++++
- 1 file changed, 23 insertions(+)
+ALC2XX_FIXUP_HEADSET_MIC, used for several Acer Nitro models with the
+same codec, is not enough on this machine: it configures the pin but
+never switches the combo jack into headset mode, so the mic records
+only noise.  The new fixup follows alc287_fixup_legion_16iax10h_aw88399(),
+which combines alc_fixup_headset_mode_no_hp_mic(), alc_fixup_headset_jack()
+and suppress_auto_mic in the same way.
+---
+Changes in v2:
+- Shorten the code comment and the changelog
+- Drop the new model string
+- Disclose the use of an AI coding assistant in the changelog
+- Link to v1: https://patch.msgid.link/20261204-acer-pt315-headset-v1-1-de691e4afff5@novikov.lv
+---
+ sound/hda/codecs/realtek/alc269.c | 24 ++++++++++++++++++++++++
+ 1 file changed, 24 insertions(+)
 
-diff --git a/drivers/iio/accel/stk8ba50.c b/drivers/iio/accel/stk8ba50.c
-index 6c1e286c0a..f64ed8d3d6 100644
---- a/drivers/iio/accel/stk8ba50.c
-+++ b/drivers/iio/accel/stk8ba50.c
-@@ -102,10 +102,26 @@ struct stk8ba50_data {
- 		s16 chans[3];
- 		aligned_s64 timetamp;
- 	} scan;
-+	struct iio_mount_matrix orientation;
-+};
-+
-+static const struct iio_mount_matrix *
-+stk8ba50_get_mount_matrix(const struct iio_dev *indio_dev,
-+			  const struct iio_chan_spec *chan)
+diff --git a/sound/hda/codecs/realtek/alc269.c b/sound/hda/codecs/realtek/alc269.c
+index a4b433387..07b8b7091 100644
+--- a/sound/hda/codecs/realtek/alc269.c
++++ b/sound/hda/codecs/realtek/alc269.c
+@@ -3993,6 +3993,24 @@ static void alc2xx_fixup_headset_mic(struct hda_codec *codec,
+ 	}
+ }
+ 
++/* Headset mic presence is detectable only in headset mode; select it manually */
++static void alc295_fixup_acer_headset_jack(struct hda_codec *codec,
++					   const struct hda_fixup *fix, int action)
 +{
-+	struct stk8ba50_data *data = iio_priv(indio_dev);
++	struct alc_spec *spec = codec->spec;
++	static const struct hda_pintbl pincfgs[] = {
++		{ 0x19, 0x03a1113c }, /* headset mic, no presence detect */
++		{ }
++	};
 +
-+	return &data->orientation;
++	if (action == HDA_FIXUP_ACT_PRE_PROBE) {
++		snd_hda_apply_pincfgs(codec, pincfgs);
++		spec->gen.suppress_auto_mic = 1;
++	}
++	alc_fixup_headset_mode_no_hp_mic(codec, fix, action);
++	alc_fixup_headset_jack(codec, fix, action);
 +}
 +
-+static const struct iio_chan_spec_ext_info stk8ba50_ext_info[] = {
-+	IIO_MOUNT_MATRIX(IIO_SHARED_BY_TYPE, stk8ba50_get_mount_matrix),
-+	{ }
- };
- 
- #define STK8BA50_ACCEL_CHANNEL(index, reg, axis) {			\
- 	.type = IIO_ACCEL,						\
-+	.ext_info = stk8ba50_ext_info,					\
- 	.address = reg,							\
- 	.modified = 1,							\
- 	.channel2 = IIO_MOD_##axis,					\
-@@ -395,6 +411,13 @@ static int stk8ba50_probe(struct i2c_client *client)
- 		return -ENOMEM;
- 
- 	data = iio_priv(indio_dev);
-+
-+	if (!iio_read_acpi_mount_matrix(&client->dev, &data->orientation, "ROTM")) {
-+		ret = iio_read_mount_matrix(&client->dev, &data->orientation);
-+		if (ret)
-+			return ret;
-+	}
-+
- 	data->client = client;
- 	i2c_set_clientdata(client, indio_dev);
- 	mutex_init(&data->lock);
+ static void alc245_fixup_hp_spectre_x360_eu0xxx(struct hda_codec *codec,
+ 					  const struct hda_fixup *fix, int action)
+ {
+@@ -4608,6 +4626,7 @@ enum {
+ 	ALC287_FIXUP_CS35L41_I2C_4_THINKPAD_ACPI,
+ 	ALC287_FIXUP_MG_RTKC_CSAMP_CS35L41_I2C_4_THINKPAD,
+ 	ALC2XX_FIXUP_HEADSET_MIC,
++	ALC295_FIXUP_ACER_HEADSET_JACK,
+ 	ALC289_FIXUP_DELL_CS35L41_SPI_2,
+ 	ALC256_FIXUP_ACER_SFG16_MICMUTE_LED,
+ 	ALC256_FIXUP_ACER_HEADSET_MICMUTE_LED,
+@@ -7288,6 +7307,10 @@ static const struct hda_fixup alc269_fixups[] = {
+ 		.type = HDA_FIXUP_FUNC,
+ 		.v.func = alc2xx_fixup_headset_mic,
+ 	},
++	[ALC295_FIXUP_ACER_HEADSET_JACK] = {
++		.type = HDA_FIXUP_FUNC,
++		.v.func = alc295_fixup_acer_headset_jack,
++	},
+ 	[ALC289_FIXUP_DELL_CS35L41_SPI_2] = {
+ 		.type = HDA_FIXUP_FUNC,
+ 		.v.func = cs35l41_fixup_spi_two,
+@@ -7661,6 +7684,7 @@ static const struct hda_quirk alc269_fixup_tbl[] = {
+ 	SND_PCI_QUIRK(0x1025, 0x151e, "Acer Nitro AN515-45", ALC2XX_FIXUP_HEADSET_MIC),
+ 	SND_PCI_QUIRK(0x1025, 0x1534, "Acer Predator PH315-54", ALC255_FIXUP_ACER_MIC_NO_PRESENCE),
+ 	SND_PCI_QUIRK(0x1025, 0x1539, "Acer Nitro 5 AN515-57", ALC2XX_FIXUP_HEADSET_MIC),
++	SND_PCI_QUIRK(0x1025, 0x1540, "Acer Predator PT315-53", ALC295_FIXUP_ACER_HEADSET_JACK),
+ 	SND_PCI_QUIRK(0x1025, 0x159c, "Acer Nitro 5 AN515-58", ALC287_FIXUP_ACER_MICMUTE_LED),
+ 	SND_PCI_QUIRK(0x1025, 0x1597, "Acer Nitro 5 AN517-55", ALC2XX_FIXUP_HEADSET_MIC),
+ 	SND_PCI_QUIRK(0x1025, 0x159e, "Acer Nitro 5 AN515-46", ALC2XX_FIXUP_HEADSET_MIC),
 
 ---
-base-commit: fe6ff8d5d675c01793b9f051d16055dd4aa75244
-change-id: 20261207-stk8ba50-mm-4156e69daeca
+base-commit: 9cef9067672e1bdd71b397264d03515ffed099f7
+change-id: 20261204-acer-pt315-headset-37ad241b08ef
 
 Best regards,
--- 
-He Xin <hexin@hexin.host>
+--  
+Ivan Novikov <ivan@novikov.lv>
 
