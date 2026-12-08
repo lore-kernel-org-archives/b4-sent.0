@@ -1,175 +1,197 @@
-From: Chiyuki Akatsuki <thesnowfield@sakurapi.org>
-Date: Tue, 08 Dec 2026 11:55:34 +0800
-Subject: [PATCH v2 3/3] arm64: dts: rockchip: Add VOP and LCDC pinctrl to
- RK3308
-MIME-Version: 1.0
+From: Bin Luo <luob87709@gmail.com>
+To: Jaroslav Kysela <perex@perex.cz>, Takashi Iwai <tiwai@suse.com>
+Cc: linux-sound@vger.kernel.org, linux-kernel@vger.kernel.org, 
+ stable@vger.kernel.org
+Subject: [PATCH v3] ALSA: serial-u16550: shut down buffer_timer on teardown
+Date: Tue, 08 Dec 2026 12:46:28 +0800
+Message-ID: <20261208044628.524-1-luob87709@gmail.com>
 Content-Type: text/plain; charset="utf-8"
-Content-Transfer-Encoding: 7bit
-Message-Id: <20261208-b4-rk3308-vop-v2-3-7697e1ae05c0@sakurapi.org>
-References: <20261208-b4-rk3308-vop-v2-0-7697e1ae05c0@sakurapi.org>
-In-Reply-To: <20261208-b4-rk3308-vop-v2-0-7697e1ae05c0@sakurapi.org>
-To: Sandy Huang <hjc@rock-chips.com>, 
- =?utf-8?q?Heiko_St=C3=BCbner?= <heiko@sntech.de>, 
- Andy Yan <andyshrk@163.com>, Chaoyi Chen <chaoyi.chen@rock-chips.com>, 
- Damon Ding <damon.ding@rock-chips.com>, 
- Maarten Lankhorst <maarten.lankhorst@linux.intel.com>, 
- Maxime Ripard <mripard@kernel.org>, Thomas Zimmermann <tzimmermann@suse.de>, 
- David Airlie <airlied@gmail.com>, Simona Vetter <simona@ffwll.ch>, 
- Rob Herring <robh@kernel.org>, Krzysztof Kozlowski <krzk+dt@kernel.org>, 
- Conor Dooley <conor+dt@kernel.org>
-Cc: dri-devel@lists.freedesktop.org, linux-rockchip@lists.infradead.org, 
- devicetree@vger.kernel.org, linux-arm-kernel@lists.infradead.org, 
- Chiyuki Akatsuki <thesnowfield@sakurapi.org>, 
- Yuanpai Zhang <ssp97@sakurapi.org>
+Content-Transfer-Encoding: 8bit
+MIME-Version: 1.0
 X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1796702133; l=3750;
- i=thesnowfield@sakurapi.org; s=20261208; h=from:subject:message-id;
- bh=b5/UqrYFtgePr9wiGUXLWnOhmZHajkdk3uh5Z88jp2M=;
- b=7b0nUAXrWQk8oY8iPSIcjVskVPdDYnSyPwQSt0Dn7N+oFneqxWoDy7NTN9Nul+rTLyyezRYhJ
- YDXpEiS8t+bCsqS0Ry4DsGRcludlvXJcGXToc3QYrjWY+nNkzeaUH+T
-X-Developer-Key: i=thesnowfield@sakurapi.org; a=ed25519;
- pk=Dqfco+7n8ei1aHjpgdKFE7199peEjAWgpdn1VbeKKCI=
-X-Endpoint-Received: by B4 Relay for thesnowfield@sakurapi.org/20261208 with auth_id=1787
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1796705188; l=7333;
+ i=luob87709@gmail.com; h=from:subject:message-id;
+ bh=zTzTluAZNCEcVfIh9FMBtgRNGIW6mQTj/VlMtRtjqQM=;
+ b=j4hjRFfx/FnKZEJI6PNRvvnqi6n7npVq7PYjYW5o7VhQjNjkiSlq8bU8kJg/Uffxs8pg60O1t
+ A104G8/iPiCCFbPE+amDvO27yaHgaL06QGDItd5+0GJ7AqgB4dd8GVy
+X-Developer-Key: i=luob87709@gmail.com; a=ed25519;
+ pk=qac/JyfPpjPD91IsbcZY5AvHG2LdM5meIPeVzh4kuN0=
+X-Endpoint-Received: by B4 Relay for luob87709@gmail.com/default with auth_id=1739
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-Add the display-subsystem, VOP controller, and LCDC RGB pinmux
-configurations to the RK3308 SoC device tree.
+From: Bin Luo <luob87709@gmail.com>
 
-Co-developed-by: Yuanpai Zhang <ssp97@sakurapi.org>
-Signed-off-by: Yuanpai Zhang <ssp97@sakurapi.org>
-Signed-off-by: Chiyuki Akatsuki <thesnowfield@sakurapi.org>
+In polling mode (uart->irq < 0), snd_uart16550_write_buffer() and
+snd_uart16550_io_loop() arm uart->buffer_timer to periodically drain
+buffered MIDI bytes into the UART FIFO.  However, the driver never
+synchronously shuts down uart->buffer_timer on teardown, and
+snd_uart16550_buffer_timer() does not check whether any substream is
+still open:
+
+1. snd_uart16550_do_close() runs while holding uart->open_lock and only
+   calls non-synchronous timer_delete(&uart->buffer_timer).  If
+   snd_uart16550_buffer_timer() is already executing on another CPU and
+   waiting on uart->open_lock, it acquires the lock after do_close()
+   returns, calls snd_uart16550_io_loop(uart) without checking the open
+   bits in uart->filemode, and can re-arm uart->buffer_timer if
+   uart->buff_in_count > 0.
+
+2. If snd_rawmidi_output_trigger() races with
+   snd_rawmidi_dev_disconnect(), SERIAL_MODE_OUTPUT_TRIGGERED (or
+   SERIAL_MODE_INPUT_TRIGGERED) can remain set when
+   snd_uart16550_output_close() (or snd_uart16550_input_close()) clears
+   only the OPEN bit, skipping snd_uart16550_do_close() and leaving
+   buffer_timer active while snd_card_free() frees uart->rmidi.
+
+3. When the platform device is unbound or the module is unloaded (or if
+   snd_card_register() fails after publishing the rawmidi device),
+   devres releases the sound card, UART I/O region, and struct
+   snd_uart16550 without ever calling
+   timer_shutdown_sync(&uart->buffer_timer), leaving an active timer on
+   freed memory:
+
+     ODEBUG: free active (active state 0) object: ...
+       object type: timer_list
+       hint: snd_uart16550_buffer_timer+0x0/0xb0 [snd_serial_u16550]
+     Call Trace:
+      debug_check_no_obj_freed+0x4b7/0x600
+      __free_pages_ok+0x5c1/0xdc0
+      release_nodes+0xbe/0x120
+      devres_release_all+0x105/0x170
+      device_unbind_cleanup+0x76/0x260
+      unbind_store+0xd6/0xf0
+
+Fix this by:
+- Checking SERIAL_MODE_INPUT_OPEN | SERIAL_MODE_OUTPUT_OPEN under
+  uart->open_lock in snd_uart16550_buffer_timer() so a late timer
+  callback returns immediately once all substreams have closed without
+  touching uart->rmidi or re-arming the timer.
+- Clearing uart->midi_input[substream->number] /
+  uart->midi_output[substream->number] first in the close callbacks and
+  clearing the direction's OPEN and TRIGGERED bits once no other
+  substream in that direction remains open (avoiding both the
+  disconnect race and premature teardown on multi-port adaptors).
+- Registering a devm action right after timer_setup() in
+  snd_uart16550_create() to call
+  timer_shutdown_sync(&uart->buffer_timer).  In LIFO devres order,
+  snd_card_register()'s trigger_card_free() closes all substreams and
+  clears the OPEN bits first, then snd_uart16550_timer_shutdown()
+  permanently shuts down buffer_timer before the IRQ, I/O port region,
+  and uart object are freed (including on snd_card_register() failure).
+
+Tested in QEMU KVM (v7.4-rc4, KASAN + LOCKDEP + DEBUG_OBJECTS_TIMERS)
+against an emulated 16550A UART (port=0x2f8 irq=-1):
+- Reproduced ODEBUG: free active on unpatched v7.4-rc4 during
+  concurrent polling writes and sysfs unbind (with an mdelay(5) window
+  before del_timer() in do_close()); 0 ODEBUG/KASAN with this patch
+  under the same test.
+- Verified clean across 25 module load/write/unload cycles, 10 sysfs
+  unbind/bind cycles, and multi-substream concurrency (adaptor=4
+  outs=2 closing substream 0 while substream 1 remains active), with
+  0 KASAN, 0 ODEBUG, and 0 Lockdep warnings.
+
+Fixes: 1da177e4c3f4 ("Linux-2.6.12-rc2")
+Cc: stable@vger.kernel.org
+Signed-off-by: Bin Luo <luob87709@gmail.com>
 ---
- arch/arm64/boot/dts/rockchip/rk3308.dtsi | 102 +++++++++++++++++++++++++++++++
- 1 file changed, 102 insertions(+)
+Changes in v3:
+- Register devm_add_action_or_reset(snd_uart16550_timer_shutdown) right
+  after timer_setup() in snd_uart16550_create() so snd_card_register()
+  failure paths are also covered and trigger_card_free() runs first.
+- Clear uart->midi_input[] / uart->midi_output[] first on close and
+  only clear the direction's OPEN | TRIGGERED bits when no other
+  substream in that direction remains open, fixing multi-port adaptors
+  such as SNDRV_SERIAL_MS124W_MB and SNDRV_SERIAL_GENERIC.
 
-diff --git a/arch/arm64/boot/dts/rockchip/rk3308.dtsi b/arch/arm64/boot/dts/rockchip/rk3308.dtsi
-index 31c25de2d..f4607f86b 100644
---- a/arch/arm64/boot/dts/rockchip/rk3308.dtsi
-+++ b/arch/arm64/boot/dts/rockchip/rk3308.dtsi
-@@ -142,6 +142,12 @@
- 		interrupt-affinity = <&cpu0>, <&cpu1>, <&cpu2>, <&cpu3>;
- 	};
- 
-+	display_subsystem: display-subsystem {
-+		compatible = "rockchip,display-subsystem";
-+		ports = <&vop_out>;
-+		status = "disabled";
-+	};
-+
- 	mac_clkin: external-mac-clock {
- 		compatible = "fixed-clock";
- 		clock-frequency = <50000000>;
-@@ -607,6 +613,20 @@
- 		#dma-cells = <1>;
- 	};
- 
-+	vop: vop@ff2e0000 {
-+		compatible = "rockchip,rk3308-vop";
-+		reg = <0x0 0xff2e0000 0x0 0x200>;
-+		interrupts = <GIC_SPI 46 IRQ_TYPE_LEVEL_HIGH>;
-+		clocks = <&cru ACLK_VOP>, <&cru DCLK_VOP>, <&cru HCLK_VOP>;
-+		clock-names = "aclk_vop", "dclk_vop", "hclk_vop";
-+		resets = <&cru SRST_VOP_A>, <&cru SRST_VOP_H>, <&cru SRST_VOP_D>;
-+		reset-names = "axi", "ahb", "dclk";
-+		status = "disabled";
-+
-+		vop_out: port {
-+		};
-+	};
-+
- 	/*
- 	 * - can be clock producer or consumer
- 	 * - up to 8 capture channels and 2 playback channels
-@@ -1448,6 +1468,88 @@
- 			};
- 		};
- 
-+		lcdc {
-+			lcdc_ctl: lcdc-ctl {
-+				rockchip,pins =
-+					/* dclk */
-+					<1 RK_PA0 1 &pcfg_pull_none_12ma>,
-+					/* hsync */
-+					<1 RK_PA1 1 &pcfg_pull_none>,
-+					/* vsync */
-+					<1 RK_PA2 1 &pcfg_pull_none>,
-+					/* den */
-+					<1 RK_PA3 1 &pcfg_pull_none>,
-+					/* d0 */
-+					<1 RK_PA4 1 &pcfg_pull_none>,
-+					/* d1 */
-+					<1 RK_PA5 1 &pcfg_pull_none>,
-+					/* d2 */
-+					<1 RK_PA6 1 &pcfg_pull_none>,
-+					/* d3 */
-+					<1 RK_PA7 1 &pcfg_pull_none>,
-+					/* d4 */
-+					<1 RK_PB0 1 &pcfg_pull_none>,
-+					/* d5 */
-+					<1 RK_PB1 1 &pcfg_pull_none>,
-+					/* d6 */
-+					<1 RK_PB2 1 &pcfg_pull_none>,
-+					/* d7 */
-+					<1 RK_PB3 1 &pcfg_pull_none>,
-+					/* d8 */
-+					<1 RK_PB4 1 &pcfg_pull_none>,
-+					/* d9 */
-+					<1 RK_PB5 1 &pcfg_pull_none>,
-+					/* d10 */
-+					<1 RK_PB6 1 &pcfg_pull_none>,
-+					/* d11 */
-+					<1 RK_PB7 1 &pcfg_pull_none>,
-+					/* d12 */
-+					<1 RK_PC0 1 &pcfg_pull_none>,
-+					/* d13 */
-+					<1 RK_PC1 1 &pcfg_pull_none>,
-+					/* d14 */
-+					<1 RK_PC2 1 &pcfg_pull_none>,
-+					/* d15 */
-+					<1 RK_PC3 1 &pcfg_pull_none>,
-+					/* d16 */
-+					<1 RK_PC4 1 &pcfg_pull_none>,
-+					/* d17 */
-+					<1 RK_PC5 1 &pcfg_pull_none>;
-+			};
-+
-+			lcdc_rgb888_m0: lcdc-rgb888-m0 {
-+				rockchip,pins =
-+					/* d18 */
-+					<1 RK_PC6 6 &pcfg_pull_none>,
-+					/* d19 */
-+					<1 RK_PC7 6 &pcfg_pull_none>,
-+					/* d20 */
-+					<2 RK_PB1 3 &pcfg_pull_none>,
-+					/* d21 */
-+					<2 RK_PB2 3 &pcfg_pull_none>,
-+					/* d22 */
-+					<2 RK_PB7 3 &pcfg_pull_none>,
-+					/* d23 */
-+					<2 RK_PC0 3 &pcfg_pull_none>;
-+			};
-+
-+			lcdc_rgb888_m1: lcdc-rgb888-m1 {
-+				rockchip,pins =
-+					/* d18 */
-+					<3 RK_PA6 3 &pcfg_pull_none>,
-+					/* d19 */
-+					<3 RK_PA7 3 &pcfg_pull_none>,
-+					/* d20 */
-+					<3 RK_PB0 3 &pcfg_pull_none>,
-+					/* d21 */
-+					<3 RK_PB1 3 &pcfg_pull_none>,
-+					/* d22 */
-+					<3 RK_PB2 4 &pcfg_pull_none>,
-+					/* d23 */
-+					<3 RK_PB3 4 &pcfg_pull_none>;
-+			};
-+		};
-+
- 		pdm_m0 {
- 			pdm_m0_clk: pdm-m0-clk {
- 				rockchip,pins =
+Changes in v2:
+- Clear TRIGGERED bits on close and check the OPEN bits directly in
+  snd_uart16550_buffer_timer().
 
+ sound/drivers/serial-u16550.c | 35 +++++++++++++++++++++++++++++++++--
+ 1 file changed, 33 insertions(+), 2 deletions(-)
+
+diff --git a/sound/drivers/serial-u16550.c b/sound/drivers/serial-u16550.c
+index 8f8bcbcdc879..8174d3a8b861 100644
+--- a/sound/drivers/serial-u16550.c
++++ b/sound/drivers/serial-u16550.c
+@@ -298,6 +298,8 @@ static void snd_uart16550_buffer_timer(struct timer_list *t)
+ 	uart = timer_container_of(uart, t, buffer_timer);
+ 	guard(spinlock_irqsave)(&uart->open_lock);
+ 	snd_uart16550_del_timer(uart);
++	if (!(uart->filemode & (SERIAL_MODE_INPUT_OPEN | SERIAL_MODE_OUTPUT_OPEN)))
++		return;
+ 	snd_uart16550_io_loop(uart);
+ }
+ 
+@@ -504,13 +506,28 @@ static int snd_uart16550_input_open(struct snd_rawmidi_substream *substream)
+ 	return 0;
+ }
+ 
++static bool snd_uart16550_has_open_substream(struct snd_rawmidi_substream **subs,
++					     unsigned int count)
++{
++	unsigned int i;
++
++	for (i = 0; i < count; i++) {
++		if (subs[i])
++			return true;
++	}
++	return false;
++}
++
+ static int snd_uart16550_input_close(struct snd_rawmidi_substream *substream)
+ {
+ 	struct snd_uart16550 *uart = substream->rmidi->private_data;
+ 
+ 	guard(spinlock_irqsave)(&uart->open_lock);
+-	uart->filemode &= ~SERIAL_MODE_INPUT_OPEN;
+ 	uart->midi_input[substream->number] = NULL;
++	if (!snd_uart16550_has_open_substream(uart->midi_input,
++					      ARRAY_SIZE(uart->midi_input)))
++		uart->filemode &= ~(SERIAL_MODE_INPUT_OPEN |
++				    SERIAL_MODE_INPUT_TRIGGERED);
+ 	if (uart->filemode == SERIAL_MODE_NOT_OPENED)
+ 		snd_uart16550_do_close(uart);
+ 	return 0;
+@@ -545,8 +562,11 @@ static int snd_uart16550_output_close(struct snd_rawmidi_substream *substream)
+ 	struct snd_uart16550 *uart = substream->rmidi->private_data;
+ 
+ 	guard(spinlock_irqsave)(&uart->open_lock);
+-	uart->filemode &= ~SERIAL_MODE_OUTPUT_OPEN;
+ 	uart->midi_output[substream->number] = NULL;
++	if (!snd_uart16550_has_open_substream(uart->midi_output,
++					      ARRAY_SIZE(uart->midi_output)))
++		uart->filemode &= ~(SERIAL_MODE_OUTPUT_OPEN |
++				    SERIAL_MODE_OUTPUT_TRIGGERED);
+ 	if (uart->filemode == SERIAL_MODE_NOT_OPENED)
+ 		snd_uart16550_do_close(uart);
+ 	return 0;
+@@ -733,6 +753,13 @@ static const struct snd_rawmidi_ops snd_uart16550_input =
+ 	.trigger =	snd_uart16550_input_trigger,
+ };
+ 
++static void snd_uart16550_timer_shutdown(void *data)
++{
++	struct snd_uart16550 *uart = data;
++
++	timer_shutdown_sync(&uart->buffer_timer);
++}
++
+ static int snd_uart16550_create(struct snd_card *card,
+ 				unsigned long iobase,
+ 				int irq,
+@@ -780,6 +807,10 @@ static int snd_uart16550_create(struct snd_card *card,
+ 	memset(uart->prev_status, 0x80, sizeof(unsigned char) * SNDRV_SERIAL_MAX_OUTS);
+ 	timer_setup(&uart->buffer_timer, snd_uart16550_buffer_timer, 0);
+ 	uart->timer_running = 0;
++	err = devm_add_action_or_reset(card->dev,
++				       snd_uart16550_timer_shutdown, uart);
++	if (err < 0)
++		return err;
+ 
+ 	switch (uart->adaptor) {
+ 	case SNDRV_SERIAL_MS124W_SA:
 -- 
-2.20.1
+2.43.0
+
 
