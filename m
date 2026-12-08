@@ -1,138 +1,250 @@
 From: Ernest Borowski <ernest.borowski.git@proton.me>
-Date: Tue, 08 Dec 2026 02:22:50 +0100
-Subject: [PATCH v6 16/16] ntfs: write through the page cache when direct
- I/O hits a hole
+Date: Tue, 08 Dec 2026 02:27:44 +0100
+Subject: [PATCH v4] btrfs: do not split COW direct writes at old extent
+ boundaries
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261208-b4-ntfs-delalloc-fixes-v6-16-90dd30989711@proton.me>
-References: <20261208-b4-ntfs-delalloc-fixes-v6-0-90dd30989711@proton.me>
-In-Reply-To: <20261208-b4-ntfs-delalloc-fixes-v6-0-90dd30989711@proton.me>
-To: Namjae Jeon <linkinjeon@kernel.org>, Hyunchul Lee <hyc.lee@gmail.com>, 
- Baolin Liu <liubaolin12138@163.com>
-Cc: Christian Brauner <brauner@kernel.org>, Christoph Hellwig <hch@lst.de>, 
- "Darrick J. Wong" <djwong@kernel.org>, ntfs@lists.linux.dev, 
- linux-fsdevel@vger.kernel.org, linux-xfs@vger.kernel.org, 
- linux-kernel@vger.kernel.org, Zhan Xusheng <zhanxusheng1024@gmail.com>, 
+Message-Id: <20261208-btrfs-cow-dio-extent-split-v4-1-8da2b58f78dd@proton.me>
+X-B4-Tracking: v=1; b=H4sIAAAAAAAC/43OwU7EIBQF0F+ZsPYZoEwrs/I/jAsePCxGoQGsY
+ yb9d2Fm07iYuLw3Nyf3wgrlQIWdDheWaQ0lpNiCejgwO5v4RhBcy0xyOQrJFWDNvoBN3+BCAjp
+ XihXK8hEqmNFzZ1BwdI41YMnkw/mKv7zecvnCd7K1i32BphBgNtHOvbrZPmWIDe6DOZSa8s/13
+ io69K8nqwABk+M4kUSJdnxecqopPn4S609WuaeOdynZKD5YJXDQxh/xLzXsqfEuNQAHi5qUmvS
+ TtnpPbdv2C/i8SaONAQAA
+X-Change-ID: 20261204-btrfs-cow-dio-extent-split-a6f0dab10bdd
+To: linux-btrfs@vger.kernel.org
+Cc: David Sterba <dsterba@suse.com>, Chris Mason <mason@kernel.org>, 
+ Qu Wenruo <wqu@suse.com>, Filipe Manana <fdmanana@suse.com>, 
  stable@vger.kernel.org, Ernest Borowski <ernest.borowski.git@proton.me>
 X-Mailer: b4 0.15.2
-X-Developer-Signature: v=1; a=openpgp-sha256; l=4748;
+X-Developer-Signature: v=1; a=openpgp-sha256; l=8863;
  i=ernest.borowski.git@proton.me; s=default; h=from:subject:message-id;
- bh=GiD7E8Ztp1HirzlYZrk5Maz04n1lk5N7umo7qFpZ2bU=;
- b=owGbwMvMwCVWzJ65uCpJ5D/jabUkhmzx6Lv3Z5pz5Ee6ad24cCHslvPzK0+POTouXsChe/Tux
- pVXi4ovd5SyMIhxMciKKbJ0/L8R4hPy7dOyOK0+mDmsTCBDGLg4BWAiZ3gZGQ7OeDw/Z5XSCf4w
- r8gyzSnnmW5r7Iuf0MrVZrjgZlj2qlSG/4HvvuXOWF27q27m2YmL5dWXXUiu2Rd7YuYk4dPvkrW
- XhfAAAA==
+ bh=t3xe+R5wSmLRwaB9eNh4xQsirc6LL37tAMDIBfm9beo=;
+ b=owGbwMvMwCVWzJ65uCpJ5D/jabUkhmzxWP7gp55Pn0y/8My6RkBFdoflI7cpOStbTl7jP59w9
+ NkhoZvOHaUsDGJcDLJiiiwd/2+E+IR8+7QsTqsPZg4rE8gQBi5OAZjIv5UM/xRUinRs5y91ecab
+ b9TqK63w8Y3nZl+507cWHLBkce045M/I8OrRosmKgV9rzk0xbt9us8EiM+ThfDODeemrLLYddC/
+ 6yQYA
 X-Developer-Key: i=ernest.borowski.git@proton.me; a=openpgp;
  fpr=88FFD8544C54F6F2A65E2A8E730769A37A6214FF
 X-Endpoint-Received: by B4 Relay for ernest.borowski.git@proton.me/default with auth_id=1589
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-A direct I/O write into a hole allocates the clusters in
-ntfs_write_da_iomap_begin_non_resident(): ntfs_attr_map_cluster() puts
-the new cluster numbers into the runlist, and the data reaches them
-only when the bios complete.  Buffered reads that do not take the inode
-lock (page faults, splice()), and any read once an asynchronous write
-has dropped it, map the new clusters in that window and read what they
-held before, data of deleted files.  The partial clusters at the start
-and the end of the write are zeroed on disk only after the runlist
-shows them, which opens the same window for the parts the write does
-not cover; a reader can leave the old data in the page cache there.
-initialized_size covers the write before it is issued, so appending
-writes are affected as well.
+btrfs_dio_iomap_begin() caps every mapping at the end of the extent map
+that contains its start. Reads and NOCOW writes need this, but COW
+writes allocate a new extent for the whole mapped length. A sequential
+direct IO rewrite of a fragmented file therefore allocates one small
+extent per old extent, and pays for an extent reservation, an ordered
+extent and a bio each time.
 
-Reproducer: fill the free space of a volume with a marker pattern and
-delete it, create a sparse file, and fill its holes with O_DIRECT
-writes while other processes read the clusters being written through
-new mappings and splice() after dropping the page cache.  The marker
-shows up within the first two writes, with 4 KiB and with 64 KiB
-clusters.
+Commit f85781fb505e ("btrfs: switch to iomap for direct IO") introduced
+this limit. Checksummed files avoided it from 6.15 to 7.2 through
+commit 968f19c5b1b7 ("btrfs: always fallback to buffered write if the
+inode requires checksum"), and hit it again in 7.3 through
+commit e9b7b9d9e78e ("btrfs: use IOMAP_DIO_BOUNCE flag instead of
+falling back to buffered IO").
 
-NTFS has no unwritten extents to hide the clusters until the data is
-there, so do what ext2 and gfs2 do: ->iomap_begin() returns -ENOTBLK
-for a hole instead of allocating, and ntfs_dio_write_iter() writes the
-rest of the request through the page cache with delayed allocation,
-then writes it back and invalidates the page cache as before.
-Overwrites of allocated clusters stay direct.  The only clusters direct
-I/O still allocates are those of a delalloc run whose folios are gone
-(writeback failed to allocate it); zero them on disk before the runlist
-shows them, like a write fault does, instead of zeroing only the partial
-clusters at the edges after they are mapped.
+Allow COW writes to extend their mapping across the following extent
+maps, stopping at preallocated, compressed or inline extents and at
+fs_info->max_extent_size. After a short allocation, cap the later
+mappings of the same write at that length, so fragmented free space
+does not cause repeated extent map lookups and failed allocations. Keep
+the single-extent limit for reads, NOCOW writes, and writes without a
+data space reservation (NOWAIT or no space left).
 
-Fixes: b041ca562526 ("ntfs: update iomap and address space operations")
-Cc: stable@vger.kernel.org
+Rewriting a 256 MiB file fragmented into 65536 extents with 1 MiB
+direct writes allocates 256 data extents instead of 65536, and leaves
+256 file extent items instead of 65536.
+
+Fixes: f85781fb505e ("btrfs: switch to iomap for direct IO")
+Cc: stable@vger.kernel.org # 7.3+
 Signed-off-by: Ernest Borowski <ernest.borowski.git@proton.me>
 ---
- fs/ntfs/iomap.c | 37 ++++++++++++++-----------------------
- 1 file changed, 14 insertions(+), 23 deletions(-)
+v3 put two nbytes over-count fixes before this patch.  They fix
+unrelated bugs, so v4 sends them as separate submissions.
 
-diff --git a/fs/ntfs/iomap.c b/fs/ntfs/iomap.c
-index 949a1dc6849..4a648c0aa8c 100644
---- a/fs/ntfs/iomap.c
-+++ b/fs/ntfs/iomap.c
-@@ -718,6 +718,16 @@ static int ntfs_write_da_iomap_begin_non_resident(struct inode *inode,
- 	zero_new = (ntfs_iomap_flags & NTFS_IOMAP_FLAGS_MKWRITE &&
- 		    (offset | length) & vol->cluster_size_mask) ||
- 		   ntfs_iomap_flags & NTFS_IOMAP_FLAGS_ZERO_NEW;
+btrfs/366 in the fstests series sent after this patch tests it.  The
+test fails without the patch at 16 KiB and 64 KiB node sizes and
+passes with it.
+
+A COW direct write still stops at a compressed extent and falls back to
+buffered IO. A direct write overwrites whole blocks without reading the
+old data, so it could extend past compressed extents. Is that worth a
+follow-up?
+---
+Changes in v4:
+- Sent on its own, without the nbytes fixes of v3.
+- On a zoned filesystem, do not cap the later mappings of a write after
+  a short allocation: the allocation may only have filled the rest of
+  the active zone.
+- Commit message: re-measured file extent item counts.  The v3 counts
+  also included key pointers in internal nodes.
+- Rebased onto for-next c1cd84c09d57.
+- Link to v3: https://patch.msgid.link/20261206-btrfs-cow-dio-extent-split-v3-3-cb9e447989c9@proton.me
+
+Changes in v3:
+- Cap a COW mapping at fs_info->max_extent_size.
+- After a short allocation, cap the later mappings of the same write at
+  that length (a 128 MiB rewrite into 4 KiB free space holes: 35318
+  extent map lookups, against 294169 in v2 and 32768 unpatched).
+- cond_resched() in the extent map walk.
+- Extent counts instead of throughput in the commit message.
+- Link to v2: https://patch.msgid.link/20261205-btrfs-cow-dio-extent-split-v2-1-03c41b39af5b@proton.me
+
+Changes in v2:
+- Fixes: points to f85781fb505e instead of e9b7b9d9e78e (Qu).
+- Shorter commit message; no code change.
+- Cc: stable stays at 7.3+ (the patch uses extent map helpers renamed
+  in 6.16).
+- Rebased onto for-next 14c2fa7e3d.
+- Link to v1: https://patch.msgid.link/20261204-btrfs-cow-dio-extent-split-v1-1-7d0b7e2b2bc6@proton.me
+---
+ fs/btrfs/direct-io.c | 89 ++++++++++++++++++++++++++++++++++++++++++++++++++--
+ 1 file changed, 87 insertions(+), 2 deletions(-)
+
+diff --git a/fs/btrfs/direct-io.c b/fs/btrfs/direct-io.c
+index ca0311e352a..278ba0d1ac6 100644
+--- a/fs/btrfs/direct-io.c
++++ b/fs/btrfs/direct-io.c
+@@ -22,6 +22,12 @@ struct btrfs_dio_data {
+ 	bool data_space_reserved;
+ 	bool nocow_done;
+ 	bool updated_isize;
 +	/*
-+	 * Direct I/O does not fill holes: the new clusters would be in the
-+	 * runlist, readable by buffered reads, page faults and splice(),
-+	 * before the data reaches them.  ntfs_dio_write_iter() writes the
-+	 * rest of the request through the page cache instead.  It can still
-+	 * allocate a delalloc run whose folios are gone (writeback failed to
-+	 * allocate it), so zero what it allocates before the runlist shows it.
++	 * Length of the last COW allocation of this write that came back
++	 * shorter than its mapping, 0 if none did or the filesystem is zoned. It survives the reset of
++	 * the other fields for each mapping, see btrfs_dio_cow_write_len().
 +	 */
-+	if (ntfs_iomap_flags & NTFS_IOMAP_FLAGS_DIO)
-+		zero_new = true;
- 	down_write(&ni->runlist.lock);
- 	/*
- 	 * ntfs_writeback_range() checked the uncopied range under an earlier
-@@ -733,11 +743,14 @@ static int ntfs_write_da_iomap_begin_non_resident(struct inode *inode,
++	u64 cow_len_limit;
+ };
+ 
+ struct btrfs_dio_private {
+@@ -339,9 +345,17 @@ static int btrfs_get_blocks_direct_write(struct extent_map **map,
+ 		}
+ 		*map = em;
+ 		len = min(len, em->len - (start - em->start));
+-		if (len < prev_len)
++		if (len < prev_len) {
+ 			btrfs_delalloc_release_metadata(BTRFS_I(inode),
+ 							prev_len - len, true);
++			/*
++			 * On a zoned filesystem an allocation also comes back
++			 * short when it fills the rest of the active zone,
++			 * which says nothing about free space fragmentation.
++			 */
++			if (!btrfs_is_zoned(fs_info))
++				dio_data->cow_len_limit = len;
++		}
  	}
- 	err = ntfs_attr_map_cluster(ni, vcn, &start_lcn, &lcn_count,
- 			max_clu_count, &balloc, update_mp,
--			ntfs_iomap_flags & NTFS_IOMAP_FLAGS_WRITEBACK, zero_new);
-+			ntfs_iomap_flags & (NTFS_IOMAP_FLAGS_WRITEBACK |
-+					    NTFS_IOMAP_FLAGS_DIO), zero_new);
- 	up_write(&ni->runlist.lock);
- 	mutex_unlock(&mrec_ni->mrec_lock);
- 	if (err)
- 		return err;
-+	if (ntfs_iomap_flags & NTFS_IOMAP_FLAGS_DIO && start_lcn == LCN_HOLE)
-+		return -ENOTBLK;
  
- 	iomap->bdev = inode->i_sb->s_bdev;
- 	iomap->offset = offset;
-@@ -757,28 +770,6 @@ static int ntfs_write_da_iomap_begin_non_resident(struct inode *inode,
+ 	/*
+@@ -371,6 +385,61 @@ static int btrfs_get_blocks_direct_write(struct extent_map **map,
+ 	return ret;
+ }
  
- 	iomap->addr = ntfs_cluster_to_bytes(vol, start_lcn) + vcn_ofs;
++/*
++ * Return how much of the range [@start, @start + @len) a COW direct write can
++ * map in one go, given the extent map @em that contains @start.
++ *
++ * A COW write allocates a new extent for the whole mapping, so it does not
++ * have to end where the extent map at @start ends. Ending there makes the new
++ * extents copy the boundaries of the old ones: a sequential rewrite of a file
++ * that was fragmented by small random writes allocates one small extent per
++ * old extent and stays as fragmented as it was.
++ *
++ * The mapping still ends before a preallocated extent, which the write must
++ * fill instead of allocating new space, and before a compressed or inline
++ * extent, for which btrfs_dio_iomap_begin() falls back to buffered IO.
++ *
++ * It also ends after fs_info->max_extent_size, the largest extent a buffered
++ * write allocates, and after dio_data->cow_len_limit once an allocation of
++ * this write came back shorter than its mapping. Free space is fragmented
++ * then, and a longer mapping would only cost extent map lookups and failed
++ * allocation attempts. Neither limit ends the mapping before the end of @em.
++ */
++static u64 btrfs_dio_cow_write_len(struct btrfs_inode *inode,
++				   const struct btrfs_dio_data *dio_data,
++				   const struct extent_map *em, u64 start,
++				   u64 len)
++{
++	u64 limit = inode->root->fs_info->max_extent_size;
++	u64 cur = btrfs_extent_map_end(em);
++	u64 end;
++
++	if (dio_data->cow_len_limit)
++		limit = min(limit, dio_data->cow_len_limit);
++	end = min(start + len, max(cur, start + limit));
++
++	while (cur < end) {
++		struct extent_map *next;
++		bool stop;
++
++		next = btrfs_get_extent(inode, NULL, cur, end - cur);
++		/* The next mapping will look up the extent map again. */
++		if (IS_ERR(next))
++			break;
++		stop = (next->flags & EXTENT_FLAG_PREALLOC) ||
++		       btrfs_extent_map_is_compressed(next) ||
++		       next->disk_bytenr == EXTENT_MAP_INLINE;
++		if (!stop)
++			cur = btrfs_extent_map_end(next);
++		btrfs_free_extent_map(next);
++		if (stop)
++			break;
++		cond_resched();
++	}
++
++	return min(cur, end) - start;
++}
++
+ static int btrfs_dio_iomap_begin(struct inode *inode, loff_t start,
+ 		loff_t length, unsigned int flags, struct iomap *iomap,
+ 		struct iomap *srcmap)
+@@ -386,6 +455,7 @@ static int btrfs_dio_iomap_begin(struct inode *inode, loff_t start,
+ 	u64 len = length;
+ 	const u64 data_alloc_len = length;
+ 	u32 unlock_bits = EXTENT_LOCKED;
++	u64 cow_len_limit;
  
--	if (balloc == true) {
--		if (flags & IOMAP_DIRECT) {
--			loff_t end = offset + length;
--
--			if (vcn_ofs || ((vol->cluster_size > iomap->length) &&
--					end < ni->initialized_size))
--				err = ntfs_dio_zero_range(inode,
--							  start_lcn <<
--							  vol->cluster_size_bits,
--							  vol->cluster_size);
--			if (!err && lcn_count > 1 &&
--			    (iomap->length & vol->cluster_size_mask &&
--			     end < ni->initialized_size))
--				err = ntfs_dio_zero_range(inode,
--							  (start_lcn + lcn_count - 1) <<
--							  vol->cluster_size_bits,
--							  vol->cluster_size);
--		}
--		if (err < 0)
--			return err;
--	}
--
- 	if (ntfs_iomap_flags & NTFS_IOMAP_FLAGS_MKWRITE &&
- 	    iomap->offset + iomap->length > ni->initialized_size) {
- 		err = ntfs_attr_set_initialized_size(ni,
+ 	/*
+ 	 * We could potentially fault if we have a buffer > PAGE_SIZE, and if
+@@ -443,7 +513,9 @@ static int btrfs_dio_iomap_begin(struct inode *inode, loff_t start,
+ 		}
+ 	}
+ 
++	cow_len_limit = dio_data->cow_len_limit;
+ 	memset(dio_data, 0, sizeof(*dio_data));
++	dio_data->cow_len_limit = cow_len_limit;
+ 
+ 	/*
+ 	 * We always try to allocate data space and must do it before locking
+@@ -512,7 +584,20 @@ static int btrfs_dio_iomap_begin(struct inode *inode, loff_t start,
+ 		goto unlock_err;
+ 	}
+ 
+-	len = min(len, em->len - (start - em->start));
++	/*
++	 * Reads and NOCOW writes (into a preallocated extent or an extent of a
++	 * NODATACOW inode) use the existing extent and must stay within it. A
++	 * COW write gets a new extent and can go past it. It needs the data
++	 * space reserved above: without it (a NOWAIT write, or no space left)
++	 * only a NOCOW write can succeed, see btrfs_get_blocks_direct_write().
++	 */
++	if (dio_data->data_space_reserved &&
++	    !(em->flags & EXTENT_FLAG_PREALLOC) &&
++	    !(BTRFS_I(inode)->flags & BTRFS_INODE_NODATACOW))
++		len = btrfs_dio_cow_write_len(BTRFS_I(inode), dio_data, em,
++					      start, len);
++	else
++		len = min(len, em->len - (start - em->start));
+ 
+ 	/*
+ 	 * If we have a NOWAIT request and the range contains multiple extents
 
--- 
-2.56.1
+---
+base-commit: c1cd84c09d572ac1c202d1b196c48bc7b1b5ca9f
+change-id: 20261204-btrfs-cow-dio-extent-split-a6f0dab10bdd
+
+Best regards,
+--  
+Ernest Borowski <ernest.borowski.git@proton.me>
 
