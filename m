@@ -1,221 +1,73 @@
-From: Ernest Borowski <ernest.borowski.git@proton.me>
-Date: Tue, 08 Dec 2026 03:30:01 +0100
-Subject: [PATCH] ntfs: write new sizes before freeing clusters when
- shrinking
+From: Felix Huang <akafelixab@gmail.com>
+Date: Tue, 08 Dec 2026 02:42:05 +0000
+Subject: [PATCH] ocfs2: use kmemdup() for inode block snapshot
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261208-ntfs-shrink-size-order-v1-1-37df51d006a7@proton.me>
-X-B4-Tracking: v=1; b=H4sIAAAAAAAC/yWMwQrCMBBEf6Xs2cU0haL+inhI0o1ZhVR2oxRL/
- 92kwlzeMPNWUBImhUu3gtCHledcoT90EJLLd0KeKoM1duytOWEuUVGTcH6i8pdwlokEz0OIw1h
- jood6fglFXnbx9fZnffsHhdJsbeGdEnpxOaRWNe9xl2daCmzbDwNZYrmbAAAA
-X-Change-ID: 20261208-ntfs-shrink-size-order-93cf36f360fb
-To: Namjae Jeon <linkinjeon@kernel.org>, Hyunchul Lee <hyc.lee@gmail.com>, 
- Baolin Liu <liubaolin12138@163.com>
-Cc: ntfs@lists.linux.dev, stable@vger.kernel.org, 
- Ernest Borowski <ernest.borowski.git@proton.me>
-X-Mailer: b4 0.15.2
-X-Developer-Signature: v=1; a=openpgp-sha256; l=7097;
- i=ernest.borowski.git@proton.me; s=default; h=from:subject:message-id;
- bh=h+XEi+KV+p+97KaE4w6PAArU1+Gs0vxzUTBBfL18uvA=;
- b=owGbwMvMwCVWzJ65uCpJ5D/jabUkhmzx7BV9gqalJVcLp1y3Fyt5fdI0RchY0Lv1i8Nczim7W
- baYvb7eUcrCIMbFICumyNLx/0aIT8i3T8vitPpg5rAygQxh4OIUgInEZTIy/GriqZ35/K73Sn37
- 5gcnvt3w/ZX7OWiyk+ufZoXGNberJzAybFRezjjjrLsPRzv/qTUsHLNV75otF/285WCP/RwFga/
- y3AA=
-X-Developer-Key: i=ernest.borowski.git@proton.me; a=openpgp;
- fpr=88FFD8544C54F6F2A65E2A8E730769A37A6214FF
-X-Endpoint-Received: by B4 Relay for ernest.borowski.git@proton.me/default with auth_id=1589
+Message-Id: <20261208-ocfs2-kmemdup-v1-1-fc7319de03f7@gmail.com>
+X-B4-Tracking: v=1; b=H4sIAHxuF2sC/6tWKk4tykwtVrJSqFYqSi3LLM7MzwNyDHUUlJIzE
+ vPSU3UzU4B8JSMDIzNDIwML3fzktGIj3ezc1NyU0gJdA8NEi8QUc0sTo8REJaCegqLUtMwKsHn
+ RsbW1ACFxTuBfAAAA
+X-Change-ID: 20261208-ocfs2-kmemdup-01a8ad7942aa
+To: Mark Fasheh <mark@fasheh.com>, Joel Becker <jlbec@evilplan.org>, 
+ Joseph Qi <joseph.qi@linux.alibaba.com>, Heming Zhao <heming.zhao@suse.com>
+Cc: ocfs2-devel@lists.linux.dev, Andrew Morton <akpm@linux-foundation.org>, 
+ linux-mm@kvack.org, kernel test robot <lkp@intel.com>, 
+ Felix Huang <akafelixab@gmail.com>
+X-Mailer: b4 0.14.2
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1796697726; l=1710;
+ i=akafelixab@gmail.com; h=from:subject:message-id;
+ bh=fQffZDMJmXvdaytFZr+FeEZPh1u5abAjmL7A2hEibaM=;
+ b=TqdUJfarsofA+dOItWF9K1pqDteksSsmjO5zy1kEjrXjhojhfXH+QjP66PnhtwXEi8O1Dp8PR
+ XvMv80ipEUzCwCyPObCX6nuc+GnYnL3dwYgq+itmrMg+js7ksTtnOEH
+X-Developer-Key: i=akafelixab@gmail.com; a=ed25519;
+ pk=6MoLrBqDKJkot4/sEt5Pr+LeVaA+/rrfU9vhtrwkj1A=
+X-Endpoint-Received: by B4 Relay for akafelixab@gmail.com/default with auth_id=1725
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-ntfs_non_resident_attr_shrink() first frees the clusters past the new
-size and writes the smaller allocated size to the attribute record.
-After that, it allocates a new search context and looks up the attribute
-record to write the data and initialized sizes. If that allocation or
-lookup fails, the record is left with the old data size larger than the
-new allocated size. After a remount, the inode is rejected as corrupt
-with -EIO, and ntfsck reports the corruption. A truncate reaches this
-path through ntfs_setattr_size(), and a failed buffered write through
-ntfs_write_rollback().
+Replace kmalloc() followed by memcpy() with kmemdup() when snapshotting
+the inode block before filecheck repair.  This simplifies the code
+without changing the allocation flags, copy size, error handling, or
+snapshot lifetime.
 
-Write the new data and initialized sizes to the attribute record before
-freeing the clusters. If freeing the clusters fails afterwards, the
-attribute is left with more clusters than its data size needs, which is
-valid. Drop the page cache past the new size after the size update and
-before freeing the clusters. Because a failure can now happen after the
-data size changed, make ntfs_setattr_size() restore the inode size from
-the data size in the record instead of the old size, as
-ntfs_write_rollback() already does.
+No functional changes intended.
 
-Fixes: 495e90fa3348 ("ntfs: update attrib operations")
-Cc: stable@vger.kernel.org
-Signed-off-by: Ernest Borowski <ernest.borowski.git@proton.me>
+Reported-by: kernel test robot <lkp@intel.com>
+Closes: https://lore.kernel.org/oe-kbuild-all/20261207111358.DjlJKfBq-lkp@intel.com/
+Signed-off-by: Felix Huang <akafelixab@gmail.com>
 ---
- fs/ntfs/attrib.c | 113 +++++++++++++++++++++++++++++++------------------------
- fs/ntfs/file.c   |   7 +++-
- 2 files changed, 69 insertions(+), 51 deletions(-)
+Cleanup for a Coccinelle warning reported by the kernel test robot
+against akpm-mm mm-nonmm-unstable (the commit id in the report,
+6a1a4080bd91, no longer exists after a rebase).  This patch is based on
+the branch as of d69357a7d8dc.
 
-diff --git a/fs/ntfs/attrib.c b/fs/ntfs/attrib.c
-index 54335472048..89a4ca63353 100644
---- a/fs/ntfs/attrib.c
-+++ b/fs/ntfs/attrib.c
-@@ -4480,6 +4480,53 @@ static int ntfs_non_resident_attr_shrink(struct ntfs_inode *ni,
- 
- 	if (first_free_vcn < 0)
- 		return -EINVAL;
-+
-+	/*
-+	 * Write the new sizes before freeing the clusters past them.  A
-+	 * failure after that leaves the attribute with more clusters than its
-+	 * size needs, which is valid.  Freeing first left the old data size
-+	 * above the new allocated size when the size update failed, and the
-+	 * inode then failed to load as corrupt.
-+	 */
-+	ctx = ntfs_attr_get_search_ctx(base_ni, NULL);
-+	if (IS_ERR(ctx)) {
-+		ntfs_error(vol->sb, "%s: Failed to get search context", __func__);
-+		return PTR_ERR(ctx);
-+	}
-+
-+	err = ntfs_attr_lookup(ni->type, ni->name, ni->name_len,
-+			       CASE_SENSITIVE, 0, NULL, 0, ctx);
-+	if (err) {
-+		if (err == -ENOENT)
-+			err = -EIO;
-+		ntfs_debug("Eeek! Lookup of first attribute extent failed.\n");
-+		goto put_err_out;
-+	}
-+
-+	/* Update data and initialized size. */
-+	ni->data_size = newsize;
-+	ctx->attr->data.non_resident.data_size = cpu_to_le64(newsize);
-+	if (newsize < ni->initialized_size) {
-+		ni->initialized_size = newsize;
-+		ctx->attr->data.non_resident.initialized_size = cpu_to_le64(newsize);
-+	}
-+	mark_mft_record_dirty(ctx->ntfs_ino);
-+	ntfs_attr_put_search_ctx(ctx);
-+
-+	/* Update data size in the index. */
-+	if (ni->type == AT_DATA && ni->name == AT_UNNAMED)
-+		NInoSetFileNameDirty(ni);
-+
-+	/*
-+	 * Drop any page-cache folios that now lie beyond the shrunk
-+	 * attribute. The clusters backing them are freed below and the
-+	 * runlist truncated, so leaving stale dirty folios around makes a
-+	 * later writeback map a vcn past the new allocation, which fails with
-+	 * -ENOENT and loses the write.
-+	 */
-+	if (!pagecache_truncated)
-+		truncate_inode_pages(VFS_I(ni)->i_mapping, newsize);
-+
- 	/*
- 	 * Compare the new allocation with the old one and only deallocate
- 	 * clusters if there is a change.
-@@ -4551,63 +4598,29 @@ static int ntfs_non_resident_attr_shrink(struct ntfs_inode *ni,
- 			up_write(&ni->runlist.lock);
- 	}
- 
--	/* Get the first attribute record. */
--	ctx = ntfs_attr_get_search_ctx(base_ni, NULL);
--	if (IS_ERR(ctx)) {
--		ntfs_error(vol->sb, "%s: Failed to get search context", __func__);
--		return PTR_ERR(ctx);
--	}
--
--	err = ntfs_attr_lookup(ni->type, ni->name, ni->name_len,
--				CASE_SENSITIVE, 0, NULL, 0, ctx);
--	if (err) {
--		if (err == -ENOENT)
--			err = -EIO;
--		ntfs_debug("Eeek! Lookup of first attribute extent failed. Leaving inconstant metadata.\n");
--		goto put_err_out;
--	}
--
--	/* Update data and initialized size. */
--	ni->data_size = newsize;
--	ctx->attr->data.non_resident.data_size = cpu_to_le64(newsize);
--	if (newsize < ni->initialized_size) {
--		ni->initialized_size = newsize;
--		ctx->attr->data.non_resident.initialized_size = cpu_to_le64(newsize);
--	}
--
- 	/*
--	 * Drop any page-cache folios that now lie beyond the shrunk
--	 * attribute. The clusters backing them have just been freed and the
--	 * runlist truncated, so leaving stale dirty folios around makes a
--	 * later writeback map a vcn past the new allocation, which fails with
--	 * -ENOENT and loses the write.
-+	 * If the attribute now has zero size, make it resident.  This is
-+	 * optional, so a failure leaves it non-resident.
+Build tested with CONFIG_OCFS2_FS=m and =y.
+---
+ fs/ocfs2/inode.c | 3 +--
+ 1 file changed, 1 insertion(+), 2 deletions(-)
+
+diff --git a/fs/ocfs2/inode.c b/fs/ocfs2/inode.c
+index bf3b30da86d22638721f8cb9db15be57352e367b..e42e0a06e8840e26916388f6409c6ddc5d924175 100644
+--- a/fs/ocfs2/inode.c
++++ b/fs/ocfs2/inode.c
+@@ -2291,10 +2291,9 @@ static int ocfs2_filecheck_repair_inode_block(struct super_block *sb,
+ 	 * taken afterwards would record that stray flip rather than what was
+ 	 * read from disk.  A field by field undo would not restore it either.
  	 */
--	if (!pagecache_truncated)
--		truncate_inode_pages(VFS_I(ni)->i_mapping, newsize);
--
--	/* Update data size in the index. */
--	if (ni->type == AT_DATA && ni->name == AT_UNNAMED)
--		NInoSetFileNameDirty(ni);
--
--	/* If the attribute now has zero size, make it resident. */
- 	if (!newsize && !NInoEncrypted(ni) && !NInoCompressed(ni)) {
--		if (!runlist_locked)
--			down_write(&ni->runlist.lock);
--		err = ntfs_attr_make_resident(ni, ctx);
--		if (!runlist_locked)
--			up_write(&ni->runlist.lock);
--		if (err) {
--			/* If couldn't make resident, just continue. */
--			if (err != -EPERM)
-+		ctx = ntfs_attr_get_search_ctx(base_ni, NULL);
-+		if (IS_ERR(ctx))
-+			return 0;
-+		err = ntfs_attr_lookup(ni->type, ni->name, ni->name_len,
-+				       CASE_SENSITIVE, 0, NULL, 0, ctx);
-+		if (!err) {
-+			if (!runlist_locked)
-+				down_write(&ni->runlist.lock);
-+			err = ntfs_attr_make_resident(ni, ctx);
-+			if (!runlist_locked)
-+				up_write(&ni->runlist.lock);
-+			if (err && err != -EPERM)
- 				ntfs_error(ni->vol->sb,
- 					"Failed to make attribute resident. Leaving as is...\n");
-+			mark_mft_record_dirty(ctx->ntfs_ino);
- 		}
-+		ntfs_attr_put_search_ctx(ctx);
- 	}
--
--	/* Set the inode dirty so it is written out later. */
--	mark_mft_record_dirty(ctx->ntfs_ino);
--	/* Done! */
--	ntfs_attr_put_search_ctx(ctx);
- 	return 0;
- put_err_out:
- 	ntfs_attr_put_search_ctx(ctx);
-diff --git a/fs/ntfs/file.c b/fs/ntfs/file.c
-index 31ff35176e0..de82f9de3f9 100644
---- a/fs/ntfs/file.c
-+++ b/fs/ntfs/file.c
-@@ -515,7 +515,12 @@ int ntfs_setattr_size(struct inode *vi, struct iattr *attr)
- 		err = ntfs_truncate_vfs(vi, attr->ia_size, old_size);
- 	}
- 	if (err) {
--		i_size_write(vi, old_size);
-+		/*
-+		 * A shrink writes the new size before it frees the clusters
-+		 * past it, so a failure can come after the size changed.
-+		 * Stay on the durable size, as ntfs_write_rollback() does.
-+		 */
-+		i_size_write(vi, ni->data_size);
- 		goto out_unlock_mapping;
- 	}
+-	orig = kmalloc(sb->s_blocksize, GFP_NOFS);
++	orig = kmemdup(bh->b_data, sb->s_blocksize, GFP_NOFS);
+ 	if (!orig)
+ 		return -OCFS2_FILECHECK_ERR_FAILED;
+-	memcpy(orig, bh->b_data, sb->s_blocksize);
  
+ 	rc = ocfs2_filecheck_validate_inode_block(sb, bh);
+ 	if (!rc)
 
 ---
-base-commit: dfefdcb22d581ba4606caf43720efbca72d6dd59
-change-id: 20261208-ntfs-shrink-size-order-93cf36f360fb
+base-commit: d69357a7d8dcf4c815773d1f8c2f300b5dd19c82
+change-id: 20261208-ocfs2-kmemdup-01a8ad7942aa
 
 Best regards,
---  
-Ernest Borowski <ernest.borowski.git@proton.me>
+-- 
+Felix Huang <akafelixab@gmail.com>
 
