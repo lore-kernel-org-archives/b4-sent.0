@@ -1,11 +1,10 @@
 From: Nick Dowsett <nick42d@gmail.com>
-Date: Tue, 08 Dec 2026 18:13:39 +0800
-Subject: [PATCH v3 1/5] platform/wmi: document ZERO_SIZE_PTR for empty
- output buffers
+Date: Tue, 08 Dec 2026 18:13:40 +0800
+Subject: [PATCH v3 2/5] rust: wmi: add basic WMI device abstraction
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261208-rust-wmi-v3-1-d9a4439612ed@gmail.com>
+Message-Id: <20261208-rust-wmi-v3-2-d9a4439612ed@gmail.com>
 References: <20261208-rust-wmi-v3-0-d9a4439612ed@gmail.com>
 In-Reply-To: <20261208-rust-wmi-v3-0-d9a4439612ed@gmail.com>
 To: Armin Wolf <W_Armin@gmx.de>, Miguel Ojeda <ojeda@kernel.org>, 
@@ -21,53 +20,163 @@ To: Armin Wolf <W_Armin@gmx.de>, Miguel Ojeda <ojeda@kernel.org>,
 Cc: platform-driver-x86@vger.kernel.org, rust-for-linux@vger.kernel.org, 
  linux-kernel@vger.kernel.org, Nick Dowsett <nick42d@gmail.com>
 X-Mailer: b4 0.15.2
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1796724886; l=1825;
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1796724886; l=5585;
  i=nick42d@gmail.com; s=20261127; h=from:subject:message-id;
- bh=LmrFIP5giug2UO8Z0y+WhKIpk/wxvRzS2k859xGNEts=;
- b=T33BTIc1damIZMaujj5zf5u4ngmmha3YG8n3udffERxbiEboaftXi8T4RP9vbt2jfO3UfUnWh
- wxHXF4yqGf1Dmz9YbTiKwwRd8wOwfpJBVHIFe3MgT8Eeo2K/DiCbAH4
+ bh=4/+P5RB6WDkOhm0PipOengw6HVOtjQeweQKiRPkbzQI=;
+ b=dk+2nm2vXpGum6Ulz1dxZmdh4sw/DVzf8m0QBFzYGeKZZ+HAUuvlVv7hruMLXJXHKLDXgA/Vy
+ 43/rqZxbDwJARU1q424switnZYg7RdQBkYZ28mecTfr5fQTEn+//vkg
 X-Developer-Key: i=nick42d@gmail.com; a=ed25519;
  pk=rewGRrQm8GTjt8ii+wLiI2tUWP5gtTF4pntVEMNXrj8=
 X-Endpoint-Received: by B4 Relay for nick42d@gmail.com/20261127 with auth_id=1660
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-Documents the invariant on output wmi buffers that data pointer is set to
-ZERO_SIZE_PTR when length is zero. This assists with Rust safety proofs.
+Adds the `kernel::wmi` module and implements `wmi::Device<Ctx>` wrapper
+around `struct wmi_device`.
 
 Signed-off-by: Nick Dowsett <nick42d@gmail.com>
 ---
- drivers/platform/wmi/core.c | 11 +++++++----
- 1 file changed, 7 insertions(+), 4 deletions(-)
+ MAINTAINERS                     |  1 +
+ rust/bindings/bindings_helper.h |  1 +
+ rust/kernel/lib.rs              |  2 +
+ rust/kernel/wmi.rs              | 93 +++++++++++++++++++++++++++++++++++++++++
+ 4 files changed, 97 insertions(+)
 
-diff --git a/drivers/platform/wmi/core.c b/drivers/platform/wmi/core.c
-index ec1a51f08e02..f316274518e6 100644
---- a/drivers/platform/wmi/core.c
-+++ b/drivers/platform/wmi/core.c
-@@ -373,8 +373,9 @@ EXPORT_SYMBOL_GPL(wmidev_evaluate_method);
-  * @min_size: Minimum size of the method result data in bytes
-  *
-  * Invoke a WMI method that returns values, the caller must free the resulting
-- * data inside @out using kfree(). Said data is guaranteed to be aligned on a
-- * 8-byte boundary. Use wmidev_invoke_procedure() for WMI methods that
-+ * data inside @out using kfree(). The data pointer is guaranteed to be 8-byte
-+ * aligned and non-null, even when length is zero (in this case, %ZERO_SIZE_PTR
-+ * is returned). Use wmidev_invoke_procedure() for WMI methods that
-  * return no values.
-  *
-  * Return: 0 on success or negative error code on failure.
-@@ -570,8 +571,10 @@ EXPORT_SYMBOL_GPL(wmidev_block_query);
-  * @out: WMI buffer to fill
-  * @min_size: Minimum size of the result data in bytes
-  *
-- * Query a WMI data block, the caller must free the resulting data inside @out
-- * using kfree(). Said data is guaranteed to be aligned on a 8-byte boundary.
-+ * Query a WMI data block, the caller must free the resulting data inside
-+ * @out using kfree(). The data pointer is guaranteed to be 8-byte aligned
-+ * and non-null, even when length is zero (in this case, %ZERO_SIZE_PTR is
-+ * returned).
-  *
-  * Return: 0 on success or a negative error code on failure.
-  */
+diff --git a/MAINTAINERS b/MAINTAINERS
+index 2f49dfb82fa2..78f68885ae36 100644
+--- a/MAINTAINERS
++++ b/MAINTAINERS
+@@ -422,6 +422,7 @@ F:	Documentation/driver-api/wmi.rst
+ F:	Documentation/wmi/
+ F:	drivers/platform/wmi/
+ F:	include/uapi/linux/wmi.h
++F:	rust/kernel/wmi.rs
+ 
+ ACRN HYPERVISOR SERVICE MODULE
+ M:	Fei Li <fei1.li@intel.com>
+diff --git a/rust/bindings/bindings_helper.h b/rust/bindings/bindings_helper.h
+index 3791af0aadc7..81652d0dfed1 100644
+--- a/rust/bindings/bindings_helper.h
++++ b/rust/bindings/bindings_helper.h
+@@ -94,6 +94,7 @@
+ #include <linux/tracepoint.h>
+ #include <linux/usb.h>
+ #include <linux/wait.h>
++#include <linux/wmi.h>
+ #include <linux/workqueue.h>
+ #include <linux/xarray.h>
+ #include <net/genetlink.h>
+diff --git a/rust/kernel/lib.rs b/rust/kernel/lib.rs
+index 1ab41129d557..b9713bd16313 100644
+--- a/rust/kernel/lib.rs
++++ b/rust/kernel/lib.rs
+@@ -147,6 +147,8 @@
+ pub mod uaccess;
+ #[cfg(CONFIG_USB = "y")]
+ pub mod usb;
++#[cfg(CONFIG_ACPI_WMI = "y")]
++pub mod wmi;
+ pub mod workqueue;
+ pub mod xarray;
+ 
+diff --git a/rust/kernel/wmi.rs b/rust/kernel/wmi.rs
+new file mode 100644
+index 000000000000..f821bf35220e
+--- /dev/null
++++ b/rust/kernel/wmi.rs
+@@ -0,0 +1,93 @@
++// SPDX-License-Identifier: GPL-2.0
++
++//! Abstractions for WMI (Windows Management Instrumentation).
++//!
++//! C header: [`include/linux/wmi.h`](srctree/include/linux/wmi.h)
++
++use crate::{
++    bindings,
++    device,
++    sync::aref::AlwaysRefCounted,
++    types::Opaque, //
++};
++use core::{
++    marker::PhantomData,
++    ptr::NonNull, //
++};
++
++/// A WMI bus device ([`struct wmi_device`]).
++///
++/// # Invariants
++/// - `Device` wraps an in-place `Opaque<bindings::wmi_device>` allocated and always
++///   reference-counted in a thread-safe way by the C subsystem.
++/// - Instances are never constructed or moved by value in Rust, they are only accessed behind
++///   `&Device<Ctx>` or `ARef<Device<device::Normal>>`.
++///
++/// [`struct wmi_device`]: srctree/include/linux/wmi.h
++#[repr(transparent)]
++pub struct Device<Ctx: device::DeviceContext = device::Normal> {
++    ptr: Opaque<bindings::wmi_device>,
++    _marker: PhantomData<Ctx>,
++}
++
++// SAFETY: `Device<Ctx>` is a transparent wrapper of `Opaque<bindings::wmi_device>` whose
++// representation does not depend on `Ctx`.
++crate::impl_device_context_deref!(unsafe { Device });
++crate::impl_device_context_into_aref!(Device);
++
++// SAFETY: By the invariant, `Device<Normal>` is never moved by value in Rust.
++// If sent to another thread as `ARef<Device<Normal>>`, the reference-counting
++// is performed in a thread-safe way.
++unsafe impl Send for Device<device::Normal> {}
++
++// SAFETY:
++// - All that `&Device<Normal>` can do is increment its reference count (thread-safe)
++// and perform a reference conversion to `&device::Device<Normal>`.
++// - All methods on `&device::Device<Normal>` are thread safe.
++unsafe impl Sync for Device<device::Normal> {}
++
++// SAFETY:
++// - By the type invariant, all instances of `Device` are reference-counted.
++// - Increments to the reference count keep the object alive in memory at least
++//   until matching decrements (`dec_ref` via `put_device`) are performed.
++unsafe impl AlwaysRefCounted for Device<device::Normal> {
++    #[inline]
++    fn inc_ref(&self) {
++        self.as_ref().inc_ref();
++    }
++    #[inline]
++    unsafe fn dec_ref(obj: NonNull<Self>) {
++        // CAST: `Device` is a `#[repr(transparent)]` wrapper of `Opaque<bindings::wmi_device>`.
++        let wdev: *mut bindings::wmi_device = obj.cast().as_ptr();
++        // SAFETY:
++        // - The safety requirements of `dec_ref` guarantee that `obj` is a valid pointer with a
++        //   non-zero reference count.
++        // - `put_device` safely decrements the refcount and triggers release cleanup when it
++        //   reaches 0.
++        unsafe { bindings::put_device(&raw mut (*wdev).dev) };
++    }
++}
++impl<Ctx: device::DeviceContext> Device<Ctx> {
++    /// Returns the raw pointer to the underlying `bindings::wmi_device`.
++    #[inline]
++    fn as_raw(&self) -> *mut bindings::wmi_device {
++        self.ptr.get()
++    }
++}
++
++impl<Ctx: device::DeviceContext> AsRef<device::Device<Ctx>> for Device<Ctx> {
++    #[inline]
++    fn as_ref(&self) -> &device::Device<Ctx> {
++        // SAFETY:
++        // - By the type invariant on `Device<Ctx>`, `self.as_raw()` is a valid pointer to
++        //   a `wmi_device which embeds a `device`.
++        // - If you have a reference to a `Device<Ctx>`, then the reference count must be
++        //   non-zero.
++        // - If you have a reference to a `Device<Ctx>`, it is either:
++        //   - Borrowed from an `ARef<Device<Normal>>` that cannot be dropped and decrement
++        //     reference count to zero whilst the reference is held.
++        //   - Derived from a scope (such as a callback) that guarantees that reference count
++        //     will not be reduced to zero whilst that reference is held.
++        unsafe { device::Device::from_raw(&raw mut (*self.as_raw()).dev) }
++    }
++}
 
 -- 
 2.56.1
