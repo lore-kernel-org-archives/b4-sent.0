@@ -1,130 +1,193 @@
-From: Bernd Schubert <bernd@bsbernd.com>
-Date: Tue, 08 Dec 2026 01:26:40 +0100
-Subject: [PATCH 9/9] fuse-uring: reject a commit that arrives before the
- fetch cmd completed
+From: Daejun Park <daejun7.park@samsung.com>
+Date: Tue, 08 Dec 2026 10:11:09 +0900
+Subject: [PATCH] mm: set bit 0 of _nr_pages so that it never reads as an
+ objcg
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261208-fuse-fixes-for-7-5-v1-9-eb4f38af7c76@bsbernd.com>
-References: <20261208-fuse-fixes-for-7-5-v1-0-eb4f38af7c76@bsbernd.com>
-In-Reply-To: <20261208-fuse-fixes-for-7-5-v1-0-eb4f38af7c76@bsbernd.com>
-To: fuse-devel@lists.linux.dev, Miklos Szeredi <miklos@szeredi.hu>, 
- Bernd Schubert <bschubert@ddn.com>, Luis Henriques <luis@igalia.com>, 
- Shuah Khan <shuah@kernel.org>, Christian Brauner <brauner@kernel.org>
-Cc: Miklos Szeredi <mszeredi@redhat.com>, 
- Joanne Koong <joannelkoong@gmail.com>, 
- Pavel Begunkov <asml.silence@gmail.com>, linux-kselftest@vger.kernel.org, 
- Bernd Schubert <bernd@bsbernd.com>
-X-Mailer: b4 0.17-dev-f0275
-X-Developer-Signature: v=1; a=openpgp-sha256; l=3827; i=bernd@bsbernd.com;
- h=from:subject:message-id; bh=IHjOA1jYX1vBteeGfBkQBicbK1sz4t3RnLeQJa7OtF8=;
- b=owGbwMvMwCFm9Dnz3fRepz+Mp9WSGLLF/U7pqzUWy8ssKCycqBuza7+tptzPBYVVGfefqr2/s
- UpqkfWjjlIWBjEOBlkxRZYuiT22U/7xyap9XX8dZg4rE8gQBi5OAZjI/MsM/4w2HRLMTpSOnPZz
- X+qXXadbNpde8VdRMO/uuneu4eE1i7eMDKeV70y9/yBN6IiGvvAy92eh3x/9OaGopja5O3COqPa
- WRdwA
-X-Developer-Key: i=bernd@bsbernd.com; a=openpgp;
- fpr=8A18BC3D94FE0E1D26F5AFD732F369EE978D42FC
-X-Endpoint-Received: by B4 Relay for bernd@bsbernd.com/default with auth_id=772
+Message-Id: <20261208-kpagecgroup-alloc-v1-1-8e17e17687dc@samsung.com>
+X-B4-Tracking: v=1; b=H4sIACxZF2sC/x3MQQqAIBBA0avErBNMKKSrRAsbJxsSFaUIpLsnL
+ d/i/wqFMlOBuauQ6ebCMTQMfQd4mOBIsG0GJdU0KKnFmYwjdDleSRjvIwoa7TZtI6pdI7QuZdr
+ 5+Z/L+r4f64biAWMAAAA=
+To: Andrew Morton <akpm@linux-foundation.org>
+Cc: David Hildenbrand <david@kernel.org>, 
+ Matthew Wilcox <willy@infradead.org>, Zi Yan <ziy@nvidia.com>, 
+ Kiryl Shutsemau <kas@kernel.org>, Johannes Weiner <hannes@cmpxchg.org>, 
+ Michal Hocko <mhocko@kernel.org>, Roman Gushchin <roman.gushchin@linux.dev>, 
+ Shakeel Butt <shakeel.butt@linux.dev>, Muchun Song <muchun.song@linux.dev>, 
+ Harry Yoo <harry@kernel.org>, "Liam R. Howlett" <liam@infradead.org>, 
+ Vlastimil Babka <vbabka@kernel.org>, Mike Rapoport <rppt@kernel.org>, 
+ Baolin Wang <baolin.wang@linux.alibaba.com>, 
+ Nico Pache <nico.pache@linux.dev>, Ryan Roberts <ryan.roberts@arm.com>, 
+ Dev Jain <dev.jain@arm.com>, Barry Song <baohua@kernel.org>, 
+ Lance Yang <lance.yang@linux.dev>, Usama Arif <usama.arif@linux.dev>, 
+ Suren Baghdasaryan <surenb@google.com>, 
+ Brendan Jackman <brendan.jackman@linux.dev>, cgroups@vger.kernel.org, 
+ linux-mm@kvack.org, linux-kernel@vger.kernel.org, 
+ Sashiko <sashiko-bot@kernel.org>, stable@vger.kernel.org, 
+ Daejun Park <daejun7.park@samsung.com>
+X-Mailer: b4 0.13.0
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1796692268; l=6152;
+ i=daejun7.park@samsung.com; s=20261006; h=from:subject:message-id;
+ bh=XfPSO/9D/2FqqFJc2ZzYWOZud2Pv3eGadVkuniQymRU=;
+ b=HZS/hIMQd7cKeOeRU0EzwusauJHooOXFomKvCzfRAingXrDUhVEqiZjZonrAkN1LxiZt+jeEw
+ SPXiElxEJx5AruWMXj77Y4Xta97Co9swVk1/BUlXThE9QBb4FxUBnc5
+X-Developer-Key: i=daejun7.park@samsung.com; a=ed25519;
+ pk=4yUfDqGRZTIj0Ik43z1GoMZRWCNm/rgX6uJuM9dtNIg=
+X-Endpoint-Received: by B4 Relay for daejun7.park@samsung.com/20261006 with auth_id=1122
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-Without this patch fuse_uring_send() moves an entry to FRRS_USERSPACE
-and its request to the processing queue before io_uring_cmd_done()
-completes the fetch cmd. A fuse server that guesses the unique of the
-request can commit it in that window, while the fetch cmd is still on
-the io-uring cancelable list.
-This should not be a problem in general, but is still unusual an might
-provoke issues.
+page_cgroup_ino() can see a free page as a folio and then load its
+memcg_data after prep_compound_page() made it a first tail page. There
+memcg_data holds _nr_pages, which folio_memcg_check() decodes as an
+objcg pointer. Reading /proc/kpagecgroup as root then oopses.
+print_page_owner_memcg() can oops the same way.
 
-A correct fuse server cannot commit in that window. The server learns
-the unique only from the CQE of the fetch cmd, and io-uring posts that
-CQE only after fuse_uring_send() returned:
-- fuse_uring_send() runs when io-uring issues a commit SQE, or from
-  fuse-uring task work. fuse_uring_cmd() moves an SQE that io-wq
-  issued to task work first.
-- In both cases issue_flags has IO_URING_F_COMPLETE_DEFER. io_queue_sqe()
-  in io_uring/io_uring.c sets it at issue, and task work uses
-  IO_URING_CMD_TASK_WORK_ISSUE_FLAGS from include/linux/io_uring/cmd.h.
-- With that flag __io_uring_cmd_done() in io_uring/uring_cmd.c calls
-  io_req_complete_defer(), which only adds the request to a list.
-- io_submit_flush_completions() posts the CQEs of that list after the
-  issue or the task work handler returned: in io_submit_state_end() in
-  io_uring/io_uring.c, and in the task work loops in io_uring/tw.c.
+A PageTail() recheck after the load misses a folio that is freed
+again in between. Set bit 0 (MEMCG_DATA_OBJEXTS) in _nr_pages
+instead, so the reader gets no memcg. Make _nr_pages an unsigned long
+to keep the bit in bit 0 of memcg_data on 64-bit big endian.
+page_owner tests the same bit to print "Slab cache page", so also
+check PageSlab() there.
 
-A new state, FRRS_SENDING, keeps the entry off all lists until
-io_uring_cmd_done() has returned. fuse_uring_commit_fetch() rejects a
-commit on an entry in FRRS_SENDING with -EINVAL. The request stays on
-the processing queue, where a later valid commit finds it.
-
-Signed-off-by: Bernd Schubert <bernd@bsbernd.com>
+Fixes: 4996fc547f5b ("mm: let _folio_nr_pages overlay memcg_data in first tail page")
+Reported-by: Sashiko <sashiko-bot@kernel.org>
+Closes: https://lore.kernel.org/all/f53ea242-be39-4031-b860-f7c4f7b1c11c@kernel.org/
+Cc: stable@vger.kernel.org # 6.15+
+Signed-off-by: Daejun Park <daejun7.park@samsung.com>
 ---
- fs/fuse/dev_uring.c   | 22 +++++++++++++++++++---
- fs/fuse/dev_uring_i.h |  5 ++++-
- 2 files changed, 23 insertions(+), 4 deletions(-)
+Tested on x86_64 with KASAN (mm-new) in an 8-vCPU QEMU guest: six
+threads read /proc/kpagecgroup at head + 1 of PFNs where another
+thread keeps faulting THPs in and unmapping them. Base oopsed in 4 of
+4 runs of 300 s, this patch in none. With a test-only udelay(200)
+before the memcg_data load, base oopsed after 0.23 s and this patch
+ran 300 s without one. Not tested on big endian.
 
-diff --git a/fs/fuse/dev_uring.c b/fs/fuse/dev_uring.c
-index d6d99f9ba303..b94174ae5dee 100644
---- a/fs/fuse/dev_uring.c
-+++ b/fs/fuse/dev_uring.c
-@@ -1295,14 +1295,19 @@ static void fuse_uring_send(struct fuse_ring_ent *ent, struct io_uring_cmd *cmd,
- 	struct fuse_ring_queue *queue = ent->queue;
+The huge_memory.c hunk updates a comment from "mm/huge_memory: set
+memcg_data before a split page leaves the folio". With this patch,
+that patch and "mm/page_owner: also check PageTail before reading
+memcg_data" only make a split report the memcg (by code reading).
+---
+ include/linux/memcontrol.h |  6 +++++-
+ include/linux/mm.h         |  2 +-
+ include/linux/mm_types.h   | 14 +++++++++++++-
+ mm/huge_memory.c           |  2 +-
+ mm/internal.h              |  2 +-
+ mm/page_owner.c            |  6 ++++--
+ 6 files changed, 25 insertions(+), 7 deletions(-)
+
+diff --git a/include/linux/memcontrol.h b/include/linux/memcontrol.h
+index 72a2a385b3..2ac07098ab 100644
+--- a/include/linux/memcontrol.h
++++ b/include/linux/memcontrol.h
+@@ -365,7 +365,11 @@ struct mem_cgroup {
+ extern struct mem_cgroup *root_mem_cgroup;
  
- 	spin_lock(&queue->lock);
--	ent->state = FRRS_USERSPACE;
--	list_move_tail(&ent->list, &queue->ent_in_userspace);
-+	ent->state = FRRS_SENDING;
-+	list_del_init(&ent->list);
- 	ent->cmd = NULL;
- 	uring_cmd_clear_ring_ent(cmd, queue);
- 	fuse_uring_add_to_pq(ent);
- 	spin_unlock(&queue->lock);
+ enum page_memcg_data_flags {
+-	/* page->memcg_data is a pointer to an slabobj_ext vector */
++	/*
++	 * page->memcg_data is a pointer to an slabobj_ext vector. The first
++	 * tail page of a large folio also has this bit set, in _nr_pages,
++	 * and holds no pointer.
++	 */
+ 	MEMCG_DATA_OBJEXTS = (1UL << 0),
+ 	/* page has been accounted as a non-slab kernel page */
+ 	MEMCG_DATA_KMEM = (1UL << 1),
+diff --git a/include/linux/mm.h b/include/linux/mm.h
+index abd427c136..7f03468a11 100644
+--- a/include/linux/mm.h
++++ b/include/linux/mm.h
+@@ -1913,7 +1913,7 @@ static inline unsigned int folio_large_order(const struct folio *folio)
+ #ifdef NR_PAGES_IN_LARGE_FOLIO
+ static inline unsigned long folio_large_nr_pages(const struct folio *folio)
+ {
+-	return folio->_nr_pages;
++	return folio->_nr_pages & ~1UL;
+ }
+ #else
+ static inline unsigned long folio_large_nr_pages(const struct folio *folio)
+diff --git a/include/linux/mm_types.h b/include/linux/mm_types.h
+index 4c576e24ce..026f8de2b7 100644
+--- a/include/linux/mm_types.h
++++ b/include/linux/mm_types.h
+@@ -462,7 +462,14 @@ struct folio {
+ 			atomic_t _refcount_1;
+ 	/* public: */
+ #ifdef NR_PAGES_IN_LARGE_FOLIO
+-			unsigned int _nr_pages;
++			/*
++			 * Overlays memcg_data, which lockless PFN walkers
++			 * read when they see this page as a folio.
++			 * folio_set_order() sets bit 0, MEMCG_DATA_OBJEXTS,
++			 * so they find no objcg pointer. unsigned long keeps
++			 * it in bit 0 of memcg_data on big endian too.
++			 */
++			unsigned long _nr_pages;
+ #endif /* NR_PAGES_IN_LARGE_FOLIO */
+ 	/* private: the union with struct page is transitional */
+ 		};
+@@ -524,6 +531,11 @@ FOLIO_MATCH(flags, _flags_1);
+ FOLIO_MATCH(compound_info, _head_1);
+ FOLIO_MATCH(_mapcount, _mapcount_1);
+ FOLIO_MATCH(_refcount, _refcount_1);
++#ifdef CONFIG_MEMCG
++FOLIO_MATCH(memcg_data, _nr_pages);
++static_assert(sizeof_field(struct folio, _nr_pages) ==
++	      sizeof_field(struct page, memcg_data));
++#endif
+ #undef FOLIO_MATCH
+ #define FOLIO_MATCH(pg, fl)						\
+ 	static_assert(offsetof(struct folio, fl) ==			\
+diff --git a/mm/huge_memory.c b/mm/huge_memory.c
+index 15acb509d3..2b19b56080 100644
+--- a/mm/huge_memory.c
++++ b/mm/huge_memory.c
+@@ -3860,7 +3860,7 @@ static void __split_folio_to_order(struct folio *folio, int old_order,
+ 		 * clear_compound_head() makes new_folio visible as a folio to
+ 		 * lockless, reference-free PFN walkers. In the first tail page,
+ 		 * memcg_data overlays folio->_nr_pages. Set it before clearing
+-		 * compound_head so readers cannot mistake _nr_pages for an objcg.
++		 * compound_head so readers get the folio's memcg, not none.
+ 		 */
+ 		new_folio->memcg_data = folio->memcg_data;
+ #endif
+diff --git a/mm/internal.h b/mm/internal.h
+index 8942e57744..df0a04e920 100644
+--- a/mm/internal.h
++++ b/mm/internal.h
+@@ -785,7 +785,7 @@ static inline void folio_set_order(struct folio *folio, unsigned int order)
  
- 	io_uring_cmd_done(cmd, ret, issue_flags);
-+
-+	spin_lock(&queue->lock);
-+	ent->state = FRRS_USERSPACE;
-+	list_move_tail(&ent->list, &queue->ent_in_userspace);
-+	spin_unlock(&queue->lock);
+ 	folio->_flags_1 = (folio->_flags_1 & ~0xffUL) | order;
+ #ifdef NR_PAGES_IN_LARGE_FOLIO
+-	folio->_nr_pages = 1U << order;
++	folio->_nr_pages = (1UL << order) | 1;
+ #endif
  }
  
- /* FUSE_URING_CMD_COMMIT_AND_FETCH handler */
-@@ -1365,8 +1370,19 @@ static int fuse_uring_commit_fetch(struct io_uring_cmd *cmd, int issue_flags,
- 		spin_unlock(&queue->lock);
- 		return err;
+diff --git a/mm/page_owner.c b/mm/page_owner.c
+index 4c040a06f3..d249c2fc4c 100644
+--- a/mm/page_owner.c
++++ b/mm/page_owner.c
+@@ -575,9 +575,11 @@ static inline int print_page_owner_memcg(char *kbuf, size_t count, int ret,
+ 	if (!memcg_data || PageTail(page))
+ 		goto out_unlock;
+ 
++	/* MEMCG_DATA_OBJEXTS is also set in a first tail page's _nr_pages */
+ 	if (memcg_data & MEMCG_DATA_OBJEXTS) {
+-		ret += scnprintf(kbuf + ret, count - ret,
+-				"Slab cache page\n");
++		if (PageSlab(page))
++			ret += scnprintf(kbuf + ret, count - ret,
++					"Slab cache page\n");
+ 		goto out_unlock;
  	}
--	list_del_init(&req->list);
- 	ent = req->ring_entry;
-+
-+	/*
-+	 * The CQE that carries this unique is posted after fuse_uring_send()
-+	 * returns. Only a server that guessed the unique sees FRRS_SENDING.
-+	 */
-+	if (unlikely(ent->state == FRRS_SENDING)) {
-+		pr_warn_ratelimited("qid=%d commit_id %llu before its fetch cmd completed\n",
-+				    queue->qid, commit_id);
-+		spin_unlock(&queue->lock);
-+		return -EINVAL;
-+	}
-+	list_del_init(&req->list);
- 	req->ring_entry = NULL;
  
- 	err = fuse_ring_ent_set_commit(ent);
-diff --git a/fs/fuse/dev_uring_i.h b/fs/fuse/dev_uring_i.h
-index ae42315639e3..7152473c1ee7 100644
---- a/fs/fuse/dev_uring_i.h
-+++ b/fs/fuse/dev_uring_i.h
-@@ -34,7 +34,10 @@ enum fuse_ring_req_state {
- 	 */
- 	FRRS_FUSE_REQ_PENDING_SEND,
- 
--	/* The ring entry is in or on the way to user space */
-+	/* The ring entry's fetch cmd is being completed */
-+	FRRS_SENDING,
-+
-+	/* The ring entry is in user space */
- 	FRRS_USERSPACE,
- 
- 	/* The ring entry is in teardown */
 
+---
+base-commit: c3d678a97d8033920cf1ce048dc5aea22c9c81ea
+change-id: 20261208-kpagecgroup-alloc-e5db6b5c2f8c
+
+Best regards,
 -- 
-2.55.0
+Daejun Park <daejun7.park@samsung.com>
 
