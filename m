@@ -1,95 +1,84 @@
-From: Devon Openheim <devopenm@proton.me>
-Date: Tue, 08 Dec 2026 16:31:50 +0100
-Subject: [PATCH] drm/msm: propagate deferred probe from GPU regulator
- lookups
+From: Sebastian LUCAS <gomme600@gmail.com>
+Subject: [PATCH wireless-next 0/7] wifi: mwifiex: host MLME fixes, WPA3
+ support on SD8887
+Date: Tue, 08 Dec 2026 16:41:27 +0100
+Message-Id: <20261208-mwifiex-host-mlme-fixes-v1-0-ed6d16639549@gmail.com>
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261208-msm-gpu-defer-v1-1-682b8e922b1a@proton.me>
-X-B4-Tracking: v=1; b=H4sIAAAAAAAC/6tWKk4tykwtVrJSqFYqSi3LLM7MzwNyDHUUlJIzE
- vPSU3UzU4B8JSMDIzNDIwML3dziXN30glLdlNS01CJdSyMzCwvTtBRjEwNzJaCegqLUtMwKsHn
- RsRB+cWlSVmpyCcgQpdpaACnEun9xAAAA
-X-Change-ID: 20261208-msm-gpu-defer-926885fd3407
-To: Rob Clark <robin.clark@oss.qualcomm.com>, Sean Paul <sean@poorly.run>, 
- Konrad Dybcio <konradybcio@kernel.org>, 
- Akhil P Oommen <akhilpo@oss.qualcomm.com>, 
- Dmitry Baryshkov <lumag@kernel.org>, 
- Abhinav Kumar <abhinav.kumar@linux.dev>, 
- Jessica Zhang <jesszhan0024@gmail.com>, 
- Marijn Suijten <marijn.suijten@somainline.org>, 
- David Airlie <airlied@gmail.com>, Simona Vetter <simona@ffwll.ch>
-Cc: linux-arm-msm@vger.kernel.org, dri-devel@lists.freedesktop.org, 
- freedreno@lists.freedesktop.org, linux-kernel@vger.kernel.org, 
- Devon Openheim <devopenm@proton.me>
+X-B4-Tracking: v=1; b=H4sIACclGGsC/yWMwQrCMBAFf6Xs2YU0B0n9FfEQ46tdaVLJRhso/
+ XejHodhZiNFFiiduo0y3qKypAb9oaMw+XQHy60xWWOPvTWO4yqjoPK0aOE4R/AoFcowfrBh8M7
+ BUaufGT/R4jOtkjFDlRNqoctf6+v6QCjfO+37BxsVhL+KAAAA
+X-Change-ID: 20261208-mwifiex-host-mlme-fixes-e0a92c9a88e8
+To: Brian Norris <briannorris@chromium.org>, 
+ Francesco Dolcini <francesco@dolcini.it>
+Cc: David Lin <yu-hao.lin@nxp.com>, linux-wireless@vger.kernel.org, 
+ linux-kernel@vger.kernel.org, Sebastian LUCAS <sebastian.lucas@actia.fr>
 X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1796743909; l=2147;
- i=devopenm@proton.me; s=20261208; h=from:subject:message-id;
- bh=7jdX34RCb6r+V1dyjN+1NmQa0UmrG0XNL/mmCvyknac=;
- b=oNWnaEqs6Ek2ODN4Nycu+bASR0bVj/2N5aet3rieR8gBmNEiGqS46tlM9VR3gkzhp19g7IDuj
- k8K9Y2WCRi2CmeKxXLaYW73pcLUeTThSsIJzKsYCV8tQrnfjvN6XdBQ
-X-Developer-Key: i=devopenm@proton.me; a=ed25519;
- pk=5QN9wX/PLHcvwrRZJtOUPxIcu+sgtgwwMGDIbYnlbeM=
-X-Endpoint-Received: by B4 Relay for devopenm@proton.me/20261208 with auth_id=1792
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1796744525; l=2493;
+ i=gomme600@gmail.com; s=b4web; h=from:subject:message-id;
+ bh=UopA4fZ4IOZRoasQ4Uli/r5/bJgMzzrqMaNMRq7nJTI=;
+ b=Ap2eTa2qTlyeUcgQuvcbH99Fc5woE/AbnOAllvRHRvhMLEsiLsn+48OKTg4DM8hoM4ILEbU1/
+ jytsEdw6J3QCqOM98FvrKbYCdUtW3hNeUN4C00gMTWfnujhWYVvC5Po
+X-Developer-Key: i=gomme600@gmail.com; a=ed25519;
+ pk=/HiazxZc9wDoTxBDZT9YkSdrk6MXUAFD28cKiEMk0Po=
+X-Endpoint-Received: by B4 Relay for gomme600@gmail.com/b4web with auth_id=1801
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-msm_gpu_init() treats every regulator lookup failure as "supply not
-described" and clears the pointer. This also hides -EPROBE_DEFER, so a
-GPU whose regulator provider has not probed yet never retries and runs
-without its supplies.
+Hi,
 
-Look the regulators up with devm_regulator_get_optional(), which returns
--ENODEV when the supply is genuinely absent, and only clear the pointer
-for that case; propagate any other error. Both supplies are optional in
-the binding. This also avoids the dummy regulator that
-devm_regulator_get() installs for a missing supply.
+Here are the mwifiex fixes we needed to get WPA3 (Personal and
+Enterprise, STA and AP) and P2P working on an SD8887 board with host
+MLME:
 
-On motorola-montana (MSM8937, Adreno 505) neither vdd nor vddcx is
-described in the GPU node: the GPU now probes without dummy regulator
-warnings, and devfreq still scales between 192 MHz and 450 MHz.
+- Patch 1: support WPA-EAP-SHA256 (WPA3-Enterprise) in AP mode.
+- Patches 2-3: fix P2P GO mgmt frame registration and pass the
+  requested deauth reason code to firmware.
+- Patches 4-5: fix device removal / iface work races and queuing on
+  workqueues being destroyed during teardown.
+- Patch 6: defer host MLME STA rx frames to the host MLME workqueue
+  (avoiding 12s cmd timeouts) and report AP-initiated disconnects as
+  deauth frames.
+- Patch 7: enable host MLME and disable ext_scan on SD8887 (ext_scan
+  can hang the firmware alongside host MLME).
 
-Signed-off-by: Devon Openheim <devopenm@proton.me>
+Tested on a v6.6 kernel with host MLME backported (SD8887 firmware
+W15.68.19.p75), and rebased / build-tested on wireless-next.
+
+Patches 2 and 6 carry Fixes: tags; happy to send them separately to
+wireless if you prefer.
+
+Thanks,
+Sebastian
+
+Signed-off-by: Sebastian LUCAS <sebastian.lucas@actia.fr>
 ---
- drivers/gpu/drm/msm/msm_gpu.c | 16 ++++++++++++----
- 1 file changed, 12 insertions(+), 4 deletions(-)
+Sebastian LUCAS (7):
+      wifi: mwifiex: support WPA3-Enterprise (WPA-EAP-SHA256) in AP mode
+      wifi: mwifiex: fix P2P GO management frame registration with host MLME
+      wifi: mwifiex: use the requested reason code when deauthenticating a station
+      wifi: mwifiex: fix races between device removal and the iface work
+      wifi: mwifiex: don't queue work on workqueues being destroyed
+      wifi: mwifiex: fix host MLME STA disconnect handling
+      wifi: mwifiex: enable host MLME and disable ext_scan on SD8887
 
-diff --git a/drivers/gpu/drm/msm/msm_gpu.c b/drivers/gpu/drm/msm/msm_gpu.c
-index 831911904..a8b80c6e7 100644
---- a/drivers/gpu/drm/msm/msm_gpu.c
-+++ b/drivers/gpu/drm/msm/msm_gpu.c
-@@ -956,15 +956,23 @@ int msm_gpu_init(struct drm_device *drm, struct platform_device *pdev,
- 		gpu->ebi1_clk = NULL;
- 
- 	/* Acquire regulators: */
--	gpu->gpu_reg = devm_regulator_get(&pdev->dev, "vdd");
-+	gpu->gpu_reg = devm_regulator_get_optional(&pdev->dev, "vdd");
- 	DBG("gpu_reg: %p", gpu->gpu_reg);
--	if (IS_ERR(gpu->gpu_reg))
-+	if (IS_ERR(gpu->gpu_reg)) {
-+		ret = PTR_ERR(gpu->gpu_reg);
- 		gpu->gpu_reg = NULL;
-+		if (ret != -ENODEV)
-+			goto fail;
-+	}
- 
--	gpu->gpu_cx = devm_regulator_get(&pdev->dev, "vddcx");
-+	gpu->gpu_cx = devm_regulator_get_optional(&pdev->dev, "vddcx");
- 	DBG("gpu_cx: %p", gpu->gpu_cx);
--	if (IS_ERR(gpu->gpu_cx))
-+	if (IS_ERR(gpu->gpu_cx)) {
-+		ret = PTR_ERR(gpu->gpu_cx);
- 		gpu->gpu_cx = NULL;
-+		if (ret != -ENODEV)
-+			goto fail;
-+	}
- 
- 	platform_set_drvdata(pdev, &gpu->adreno_smmu);
- 
-
+ drivers/net/wireless/marvell/mwifiex/cfg80211.c  |  24 +++--
+ drivers/net/wireless/marvell/mwifiex/cmdevt.c    |   4 +-
+ drivers/net/wireless/marvell/mwifiex/init.c      |   3 +-
+ drivers/net/wireless/marvell/mwifiex/main.c      | 106 ++++++++++++++++-------
+ drivers/net/wireless/marvell/mwifiex/main.h      |   4 +-
+ drivers/net/wireless/marvell/mwifiex/pcie.c      |  15 +++-
+ drivers/net/wireless/marvell/mwifiex/scan.c      |   2 +-
+ drivers/net/wireless/marvell/mwifiex/sdio.c      |  19 ++--
+ drivers/net/wireless/marvell/mwifiex/sta_event.c |  15 +---
+ drivers/net/wireless/marvell/mwifiex/uap_cmd.c   |  12 +--
+ drivers/net/wireless/marvell/mwifiex/util.c      |  33 +++++--
+ 11 files changed, 159 insertions(+), 78 deletions(-)
 ---
-base-commit: 36727e33dc6a7655d52370afb22696a0b418d70c
-change-id: 20261208-msm-gpu-defer-926885fd3407
+base-commit: 59b2054f5e1d7f845a07df1504977a05a0c34e8a
+change-id: 20261208-mwifiex-host-mlme-fixes-e0a92c9a88e8
 
 Best regards,
 --  
-Devon Openheim <devopenm@proton.me>
+Sebastian LUCAS <gomme600@gmail.com>
 
