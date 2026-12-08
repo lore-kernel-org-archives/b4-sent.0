@@ -1,11 +1,11 @@
 From: James Buck <jbuck2005@gmail.com>
-Date: Tue, 08 Dec 2026 15:26:52 -0500
-Subject: [PATCH RESEND 1/2] firmware: arm_scmi: sensors: Report a missing
- SENSOR_CONFIG_SET
+Date: Tue, 08 Dec 2026 15:26:53 -0500
+Subject: [PATCH RESEND 2/2] hwmon: (scmi) Keep sensors the platform cannot
+ configure
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261208-scmi-cfg-v1-1-d5c3308f348d@gmail.com>
+Message-Id: <20261208-scmi-cfg-v1-2-d5c3308f348d@gmail.com>
 References: <20261208-scmi-cfg-v1-0-d5c3308f348d@gmail.com>
 In-Reply-To: <20261208-scmi-cfg-v1-0-d5c3308f348d@gmail.com>
 To: Sudeep Holla <sudeep.holla@kernel.org>, 
@@ -13,13 +13,14 @@ To: Sudeep Holla <sudeep.holla@kernel.org>,
  Guenter Roeck <linux@roeck-us.net>
 Cc: arm-scmi@vger.kernel.org, linux-arm-kernel@lists.infradead.org, 
  linux-hwmon@vger.kernel.org, linux-kernel@vger.kernel.org, 
- James Buck <jbuck2005+linux@gmail.com>, stable@vger.kernel.org
+ James Buck <jbuck2005+linux@gmail.com>, 
+ Marek Vasut <marek.vasut@mailbox.org>, stable@vger.kernel.org
 X-Mailer: b4 0.14.3
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1796761611; l=3023;
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1796761611; l=1954;
  i=jbuck2005@gmail.com; s=20261208; h=from:subject:message-id;
- bh=KIXRPVgcJovmS0Qnhl9cgwA3AyGVJYZDoqJ7Y8BHZJQ=;
- b=N8LMC1aqi1gZLXHA981JerFUxx5XjFdDmhl0TYfbZMHYtRt7MZ6bztjV8R3hmEyeOoiwMRC/R
- B/84O1A2sioCkF5OX1biDbomm4ybOePyTLyeDGZk9ht7aL4NnbP9rLk
+ bh=aZcFKkElt+sFzbigFyTRwo3ZkiF+i0FWE1U0hppUZRY=;
+ b=i09W7IKS57Lz+whuqNGTnUDY3Eeh5FVbxioRhZhbtNgQGND3hy+dunAfREo4IKch434PM8p0j
+ ANycRSAQHPQCyG2biR6bIawj0pKFSOFPJYXJxk7RfECUqMghGPqEsZL
 X-Developer-Key: i=jbuck2005@gmail.com; a=ed25519;
  pk=LmNzr/W1tT/QVymgnQF1QVNS3MKhPSgg38UOQ0gYYGw=
 X-Endpoint-Received: by B4 Relay for jbuck2005@gmail.com/20261208 with auth_id=1805
@@ -27,80 +28,50 @@ List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
 From: James Buck <jbuck2005+linux@gmail.com>
 
-SENSOR_CONFIG_SET was added in version 2.0 of the SCMI sensor
-protocol. Platforms that implement an older version of the protocol,
-or leave the command out, still get the request from
-scmi_sensor_config_set() and fail it with whatever error their
-firmware picks. Callers cannot tell that apart from a real failure to
-configure a sensor.
+Since commit 72804d1631b3 ("hwmon: (scmi) Enable sensors to assure they
+can be read") the driver enables every sensor with SENSOR_CONFIG_SET
+and leaves out the ones where that fails. Since commit 68af85b730f9
+("hwmon: (scmi) Configure sensors before exposing channels") that
+covers the hwmon channels too, not only the thermal zones.
 
-That matters since scmi-hwmon started to enable every sensor with
-SENSOR_CONFIG_SET at probe and to drop the ones where that fails: on
-such a platform it now drops all of them.
+Platforms that do not implement SENSOR_CONFIG_SET fail the request for
+every sensor, so they lose all of their hwmon channels and thermal
+zones, although the sensors read fine. The CIX Sky1 firmware on my
+Orange Pi 6 is one of them: every sensor logs "Error enabling sensor
+... err=-2" and no scmi_sensors channel or thermal zone is left.
 
-Ask the platform once, with PROTOCOL_MESSAGE_ATTRIBUTES, whether it
-implements SENSOR_CONFIG_SET, and return -EOPNOTSUPP from
-scmi_sensor_config_set() without sending anything when it does not.
+The SCMI sensor protocol now reports a missing SENSOR_CONFIG_SET as
+-EOPNOTSUPP. Keep the sensor in that case: the agent cannot change its
+state, so it stays as the platform set it up, as it did before the
+driver started to enable sensors.
 
 Fixes: 72804d1631b3 ("hwmon: (scmi) Enable sensors to assure they can be read")
+Cc: Marek Vasut <marek.vasut@mailbox.org>
 Cc: stable@vger.kernel.org
 Signed-off-by: James Buck <jbuck2005+linux@gmail.com>
 ---
- drivers/firmware/arm_scmi/sensors.c | 12 ++++++++++++
- include/linux/scmi_protocol.h       |  3 ++-
- 2 files changed, 14 insertions(+), 1 deletion(-)
+ drivers/hwmon/scmi-hwmon.c | 7 ++++++-
+ 1 file changed, 6 insertions(+), 1 deletion(-)
 
-diff --git a/drivers/firmware/arm_scmi/sensors.c b/drivers/firmware/arm_scmi/sensors.c
-index 8cc78393c..6ff377e35 100644
---- a/drivers/firmware/arm_scmi/sensors.c
-+++ b/drivers/firmware/arm_scmi/sensors.c
-@@ -216,6 +216,7 @@ struct scmi_sensor_update_notify_payld {
- struct sensors_info {
- 	bool notify_trip_point_cmd;
- 	bool notify_continuos_update_cmd;
-+	bool config_set_cmd;
- 	int num_sensors;
- 	int max_requests;
- 	u64 reg_addr;
-@@ -809,6 +810,9 @@ static int scmi_sensor_config_set(const struct scmi_protocol_handle *ph,
- 	if (sensor_id >= si->num_sensors)
- 		return -EINVAL;
- 
-+	if (!si->config_set_cmd)
-+		return -EOPNOTSUPP;
-+
- 	ret = ph->xops->xfer_get_init(ph, SENSOR_CONFIG_SET,
- 				      sizeof(*msg), 0, &t);
- 	if (ret)
-@@ -1164,6 +1168,14 @@ static int scmi_sensors_protocol_init(const struct scmi_protocol_handle *ph)
- 	ret = scmi_sensor_attributes_get(ph, sinfo);
- 	if (ret)
- 		return ret;
-+
-+	/*
-+	 * SENSOR_CONFIG_SET only exists from version 2.0 of the protocol,
-+	 * so ask the platform whether it implements it.
-+	 */
-+	sinfo->config_set_cmd =
-+		!ph->hops->protocol_msg_check(ph, SENSOR_CONFIG_SET, NULL);
-+
- 	sinfo->sensors = devm_kzalloc_objs(ph->dev, *sinfo->sensors,
- 					   sinfo->num_sensors);
- 	if (!sinfo->sensors)
-diff --git a/include/linux/scmi_protocol.h b/include/linux/scmi_protocol.h
-index 3f7cc35eb..c64803863 100644
---- a/include/linux/scmi_protocol.h
-+++ b/include/linux/scmi_protocol.h
-@@ -510,7 +510,8 @@ enum scmi_sensor_class {
-  *			     supports it and if the @reading array size of
-  *			     @count entry equals the sensor num_axis
-  * @config_get: Get sensor current configuration
-- * @config_set: Set sensor current configuration
-+ * @config_set: Set sensor current configuration; returns -EOPNOTSUPP if the
-+ *		platform does not implement SENSOR_CONFIG_SET
-  */
- struct scmi_sensor_proto_ops {
- 	int (*count_get)(const struct scmi_protocol_handle *ph);
+diff --git a/drivers/hwmon/scmi-hwmon.c b/drivers/hwmon/scmi-hwmon.c
+index 91a63e92c..9762b296e 100644
+--- a/drivers/hwmon/scmi-hwmon.c
++++ b/drivers/hwmon/scmi-hwmon.c
+@@ -325,8 +325,13 @@ static int scmi_hwmon_probe(struct scmi_device *sdev)
+ 		case ENERGY:
+ 			type = scmi_types[sensor->type];
+ 			idx = --nr_count[type];
++			/*
++			 * Without SENSOR_CONFIG_SET the agent cannot change
++			 * the state of a sensor: keep it as the platform set
++			 * it up.
++			 */
+ 			ret = sensor_ops->config_set(ph, sensor->id, sensor_config);
+-			if (ret) {
++			if (ret && ret != -EOPNOTSUPP) {
+ 				dev_err(dev, "Error enabling sensor %s. err=%d\n",
+ 					sensor->name, ret);
+ 				continue;
 
 -- 
 2.53.0
