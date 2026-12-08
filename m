@@ -1,95 +1,100 @@
-From: James Buck <jbuck2005@gmail.com>
-Date: Tue, 08 Dec 2026 12:59:19 -0500
-Subject: [PATCH] watchdog: sbsa_gwdt: restore WOR on resume
+From: Zhongyuan Zhang <zhongyuan026@gmail.com>
+Date: Tue, 08 Dec 2026 19:04:19 +0100
+Subject: [PATCH] drm/msm/dp: read the sink again when its EDID was dropped
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261208-sbsa-wor2-v1-1-d286d54fadd6@gmail.com>
-X-B4-Tracking: v=1; b=H4sIAAAAAAAC/6tWKk4tykwtVrJSqFYqSi3LLM7MzwNyDHUUlJIzE
- vPSU3UzU4B8JSMDIzNDIwML3eKk4kTd8vwiI91kC0sjQ0sjE2OjNEMloPqCotS0zAqwWdGxtbU
- AxmNeOFsAAAA=
-X-Change-ID: 20261208-sbsa-wor2-c892192432f1
-To: Wim Van Sebroeck <wim@linux-watchdog.org>, 
- Guenter Roeck <linux@roeck-us.net>
-Cc: linux-watchdog@vger.kernel.org, James Buck <jbuck2005+linux@gmail.com>, 
- stable@vger.kernel.org
-X-Mailer: b4 0.14.3
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1796752759; l=2725;
- i=jbuck2005@gmail.com; s=20261208; h=from:subject:message-id;
- bh=fPdylOCYy3Ro6DM2/oVeW87AESDZydjNMi4sLrwuvMk=;
- b=orVQzZ5DrRfo6UJMCXGDengyfuC1BAC4QeldqlG2b6Ag/7R1o6sbeve1sg1UIphmBiRuBaB4n
- DEjQDW9f2ijCHapz6tmqDmN2YCwMOkfqeIoA6RI9r5jmmYeoHofBOeh
-X-Developer-Key: i=jbuck2005@gmail.com; a=ed25519;
- pk=LmNzr/W1tT/QVymgnQF1QVNS3MKhPSgg38UOQ0gYYGw=
-X-Endpoint-Received: by B4 Relay for jbuck2005@gmail.com/20261208 with auth_id=1805
+Message-Id: <20261208-upstream-dp-edid-reread-v1-1-6d5ffb426191@gmail.com>
+X-B4-Tracking: v=1; b=H4sIAAAAAAAC/yXMzQrCMBAE4Fcpe3axjX/BVxEPm2S1ERrDbiqF0
+ nc30eM3zMwKyhJZ4dqtIPyJGt+pYth14EdKT8YYqsH05jyY3uKctQjThCEjhxhQuDKgvRz8icL
+ ROuegrrPwIy6/59v9b53di31pd63hSBmdUPJjixIvZT+RFhbYti97eRsfmQAAAA==
+X-Change-ID: 20261208-upstream-dp-edid-reread-873c5ad48bbb
+To: Rob Clark <robin.clark@oss.qualcomm.com>, 
+ Dmitry Baryshkov <lumag@kernel.org>, 
+ Abhinav Kumar <abhinav.kumar@linux.dev>, 
+ Jessica Zhang <jesszhan0024@gmail.com>, Sean Paul <sean@poorly.run>, 
+ Marijn Suijten <marijn.suijten@somainline.org>, 
+ David Airlie <airlied@gmail.com>, Simona Vetter <simona@ffwll.ch>
+Cc: Dmitry Baryshkov <dmitry.baryshkov@oss.qualcomm.com>, 
+ linux-arm-msm@vger.kernel.org, dri-devel@lists.freedesktop.org, 
+ freedreno@lists.freedesktop.org, Zhongyuan Zhang <zhongyuan026@gmail.com>
+X-Mailer: b4 0.16.0
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1796753060; l=2714;
+ i=zhongyuan026@gmail.com; s=20261204; h=from:subject:message-id;
+ bh=AXPef2qnZgSXcXiAPu5p0KTknZIgIDBRahbhnu6Is5o=;
+ b=fwHuOX0CyFz50902oUfGSor0q5sIP5bqVEGGyU5kdOybsn88p91FzyWPf21ro2yCK7hxx2iW5
+ PTVukxe1koMDKHt2lg/HL9mId9dVqnOXSZSw0Q+JbGJ9L5MWk3Cz3pQ
+X-Developer-Key: i=zhongyuan026@gmail.com; a=ed25519;
+ pk=LXUzJruFhHk72kGUipnMzWjZmowP81WocjfgTfEt5CU=
+X-Endpoint-Received: by B4 Relay for zhongyuan026@gmail.com/20261204 with auth_id=1741
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-From: James Buck <jbuck2005+linux@gmail.com>
+Since commit c354a5ff0cef ("drm/msm/dp: don't take extra references on
+multiple plug events"), msm_dp_hpd_plug_handle() ignores "connected"
+events while the sink is plugged. The probe helper, however, drops the
+EDID of a connector that it sees disconnected without an unplug event
+reaching the driver, for example when the connector is forced off
+through sysfs. When the connector is enabled again, the next probe
+reports it connected, the plug event is ignored, msm_dp_bridge_get_modes()
+finds no EDID and the probe helper falls back to the no-EDID modes with
+640x480 preferred.
 
-The driver programs the watchdog offset register (WOR) at probe and
-when the timeout changes, and only toggles WCS.EN across system sleep.
-It assumes that WOR keeps its value while the system is suspended.
+On an external DisplayPort monitor (USB-C DP altmode):
 
-The SBSA does not require firmware to preserve WOR across a system
-suspend, and the firmware on the Orange Pi 6 (CIX Sky1, ACPI) does not:
-after resuming from deep suspend (S3), both WCS and WOR read back as 0.
-The watchdog is disabled at that point, so nothing happens until it is
-next enabled. When systemd then opens /dev/watchdog to arm it for the
-reboot, sbsa_gwdt_start() sets WCS.EN with WOR = 0, the watchdog
-expires immediately and resets the system before the kernel has shut
-down its devices. On this board that happens about 0.2 s after
-reboot.target is reached, and the NVMe drive records an unsafe
-shutdown for every reboot that follows a suspend.
+  echo off > /sys/class/drm/card1-DP-1/status
+  echo detect > /sys/class/drm/card1-DP-1/status
 
-Program WOR from the current timeout at resume, before the watchdog
-can be enabled again. Writing WOR also refreshes the watchdog, so this
-is safe whether or not it is running.
+leaves the monitor with 5 modes instead of its 47, and the compositor
+drives it at 640x480.
 
-Tested on an Orange Pi 6 with firmware dated 2026-11-18: three cycles
-of two deep suspends followed by a warm reboot. Before this change the
-board was reset 0.2 s after reboot.target; with it, every reboot shuts
-the NVMe drive down and restarts normally, and the drive's unsafe
-shutdown count stays the same.
+Read the sink again from the plug handler when it is still plugged but
+the connector has no EDID, without taking another runtime PM reference:
+the one from the first plug event is still held.
 
-Fixes: 57d2caaabfc7 ("Watchdog: introduce ARM SBSA watchdog driver")
-Cc: stable@vger.kernel.org
-Signed-off-by: James Buck <jbuck2005+linux@gmail.com>
+Tested on the Xiaomi 13 Ultra (SM8550) with next-20261207 and out-of-tree
+board support, with a 3440x1440 monitor on USB-C: the sequence above
+now restores all 47 modes and the monitor comes back at 3440x1440.
+
+Fixes: c354a5ff0cef ("drm/msm/dp: don't take extra references on multiple plug events")
+Assisted-by: Claude:claude-opus-5-5
+Signed-off-by: Zhongyuan Zhang <zhongyuan026@gmail.com>
 ---
-Applies to watchdog-next; board-tested on a 7.3.8 kernel.
+Note for reviewers: an alternative would be for the DP bridge to provide the
+EDID through .edid_read, so that the probe helper reads it on every probe.
+This patch is the minimal fix on top of the plug event change.
 ---
- drivers/watchdog/sbsa_gwdt.c | 9 ++++++++-
- 1 file changed, 8 insertions(+), 1 deletion(-)
+ drivers/gpu/drm/msm/dp/dp_display.c | 12 ++++++++++--
+ 1 file changed, 10 insertions(+), 2 deletions(-)
 
-diff --git a/drivers/watchdog/sbsa_gwdt.c b/drivers/watchdog/sbsa_gwdt.c
-index 537c48b88..34c9aaad2 100644
---- a/drivers/watchdog/sbsa_gwdt.c
-+++ b/drivers/watchdog/sbsa_gwdt.c
-@@ -431,11 +431,18 @@ static int __maybe_unused sbsa_gwdt_suspend(struct device *dev)
- 	return 0;
- }
+diff --git a/drivers/gpu/drm/msm/dp/dp_display.c b/drivers/gpu/drm/msm/dp/dp_display.c
+index 3493cffb989a..62ed46042ed4 100644
+--- a/drivers/gpu/drm/msm/dp/dp_display.c
++++ b/drivers/gpu/drm/msm/dp/dp_display.c
+@@ -418,8 +418,16 @@ static int msm_dp_hpd_plug_handle(struct msm_dp_display_private *dp)
  
--/* Enable watchdog if necessary */
-+/* Restore the timeout and enable watchdog if necessary */
- static int __maybe_unused sbsa_gwdt_resume(struct device *dev)
- {
- 	struct sbsa_gwdt *gwdt = dev_get_drvdata(dev);
+ 	guard(mutex)(&dp->plugged_lock);
  
-+	/*
-+	 * Firmware is not required to preserve WOR across system sleep, and
-+	 * some clear it. Enabling the watchdog with WOR = 0 makes it expire
-+	 * at once, so program it again before it can be enabled.
-+	 */
-+	sbsa_gwdt_set_timeout(&gwdt->wdd, gwdt->wdd.timeout);
+-	if (dp->plugged)
+-		return 0;
++	if (dp->plugged) {
++		/* EDID dropped by the probe helper, e.g. forced off: read it again */
++		if (dp->msm_dp_display.connector->edid_blob_ptr)
++			return 0;
 +
- 	if (watchdog_hw_running(&gwdt->wdd))
- 		sbsa_gwdt_start(&gwdt->wdd);
++		msm_dp_aux_enable_xfers(dp->aux, true);
++		msm_dp_display_host_phy_init(dp);
++
++		return msm_dp_display_process_hpd_high(dp);
++	}
  
+ 	ret = pm_runtime_resume_and_get(&pdev->dev);
+ 	if (ret) {
 
 ---
-base-commit: 132681e73aefe274eb369854f6d142f125be5a32
-change-id: 20261208-sbsa-wor2-c892192432f1
+base-commit: 065bc586f60ad077f3887e9d1ebf3b8b9600aecf
+change-id: 20261208-upstream-dp-edid-reread-873c5ad48bbb
 
 Best regards,
--- 
-James Buck <jbuck2005@gmail.com>
+--  
+Zhongyuan Zhang <zhongyuan026@gmail.com>
 
