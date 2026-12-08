@@ -1,301 +1,151 @@
-From: Lorenzo Golluscio <gollusciolorenzo@gmail.com>
-Date: Tue, 08 Dec 2026 22:35:15 +0100
-Subject: [PATCH v2 2/2] clk: tests: Add orphan reparenting tests for
- CLK_OPS_PARENT_ENABLE
+From: Mingjie Shen <shen497@purdue.edu>
+Date: Tue, 08 Dec 2026 17:20:28 -0500
+Subject: [PATCH] powerpc: Pass *p rather than its type to sizeof() and
+ kzalloc_obj()
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261208-clk-orphan-reparent-unprepared-v2-2-d961c19c6cca@gmail.com>
-References: <20261208-clk-orphan-reparent-unprepared-v2-0-d961c19c6cca@gmail.com>
-In-Reply-To: <20261208-clk-orphan-reparent-unprepared-v2-0-d961c19c6cca@gmail.com>
-To: Stephen Boyd <sboyd@kernel.org>, Brian Masney <bmasney+clk@redhat.com>, 
- Jerome Brunet <jbrunet+clk@baylibre.com>
-Cc: Brian Masney <masneyb@kernel.org>, linux-clk@vger.kernel.org, 
- Lorenzo Golluscio <gollusciolorenzo@gmail.com>
+Message-Id: <20261208-powerpc-sizeof-ptr-v1-1-16c6044f2f44@purdue.edu>
+X-B4-Tracking: v=1; b=H4sIAKuCGGsC/yXMQQ6CQAxA0auQrm0CJYh6FeOCKQXrgpm0qATC3
+ R11+Rb/b+BiKg6XYgOTl7rGKaM6FMD3bhoFtc8GKulYUXnCFN9iidF1lThgmg1D4J5aqs/cNZD
+ DZDLo8pteb3/7MzyE5+8J9v0DLtbiq3YAAAA=
+X-Change-ID: 20261208-powerpc-sizeof-ptr-bbcd27239ca5
+To: Madhavan Srinivasan <maddy@linux.ibm.com>, 
+ Michael Ellerman <mpe@ellerman.id.au>, Nicholas Piggin <npiggin@gmail.com>, 
+ "Christophe Leroy (CS GROUP)" <chleroy@kernel.org>, 
+ "Ritesh Harjani (IBM)" <ritesh.list@gmail.com>, 
+ Shrikanth Hegde <sshegde@linux.ibm.com>
+Cc: linuxppc-dev@lists.ozlabs.org, Mingjie Shen <shen497@purdue.edu>
 X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1796765714; l=9436;
- i=gollusciolorenzo@gmail.com; s=default; h=from:subject:message-id;
- bh=5zfxImGESTGPjTU5m28vVJ8ET6gQUxXseOg2dLboNL4=;
- b=sv9rKUf+T5W0Ni7WvaQpCUr/k/aHci/zIF6HEo+94VYmo0937R4EBRmisv7y2DYErB3fayw+h
- hQ7tL+I5KP7D6Qmu7r64uimOa1DLuITvxjxkvlEf3teKb5opYysa610
-X-Developer-Key: i=gollusciolorenzo@gmail.com; a=ed25519;
- pk=vjvEHm9EM/iCs/65F4jmg3XrFaZZvYGvZQRkjy5izFE=
-X-Endpoint-Received: by B4 Relay for gollusciolorenzo@gmail.com/default with auth_id=1767
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1796768461; l=4411;
+ i=shen497@purdue.edu; s=20261208; h=from:subject:message-id;
+ bh=UllNejsd0nCuQHwJX+i+8N8XblruZbFumou5yeuPQWc=;
+ b=Sr3LUndp5L9oF7CloiOetC68E7KZOeCPe7oGB8YQozOludQPOjNJ9GLqrWWgU0PglK7YsxC2x
+ kuPMoNxwkt0DNRGR+oi2+ONbaC3B59cbWYSd1eWeU6wZ78vi1MvFIdy
+X-Developer-Key: i=shen497@purdue.edu; a=ed25519;
+ pk=rs2rPQlpawFh2T+3EKQj3jd+QRFMHIBWwdxiQd1iiCA=
+X-Endpoint-Received: by B4 Relay for shen497@purdue.edu/20261208 with auth_id=1790
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-Add a KUnit suite covering CLK_OPS_PARENT_ENABLE orphan clocks whose
-parent registers after the child:
+Commit a0828cf57acc ("powerpc: Use sizeof(*foo) rather than
+sizeof(struct foo)") converted one allocation in each of rack-meter.c,
+pci-ioda.c and low_i2c.c, but missed other places in these files that
+still name the type in sizeof() or kzalloc_obj():
 
-- Unprepared: updates parent and rate without preparing or enabling the
-  parent.
-- Prepared only: migrates prepare count, leaves the parent disabled, and
-  balances on clk_unprepare().
-- Prepared and enabled: migrates prepare and enable counts and balances
-  on clk_disable_unprepare().
+- the size of the DMA buffer in rack-meter.c
+- the memset() in pnv_ioda_free_pe() of pci-ioda.c
+- two kzalloc_obj() calls and three memset() calls in low_i2c.c
 
-Signed-off-by: Lorenzo Golluscio <gollusciolorenzo@gmail.com>
+Convert them too.
+
+No functional change.
+
+Signed-off-by: Mingjie Shen <shen497@purdue.edu>
 ---
- drivers/clk/clk_test.c | 239 +++++++++++++++++++++++++++++++++++++++++++++++++
- 1 file changed, 239 insertions(+)
+ arch/powerpc/platforms/powermac/low_i2c.c | 10 +++++-----
+ arch/powerpc/platforms/powernv/pci-ioda.c |  2 +-
+ drivers/macintosh/rack-meter.c            |  6 +++---
+ 3 files changed, 9 insertions(+), 9 deletions(-)
 
-diff --git a/drivers/clk/clk_test.c b/drivers/clk/clk_test.c
-index 0505ed357..a8faed01f 100644
---- a/drivers/clk/clk_test.c
-+++ b/drivers/clk/clk_test.c
-@@ -1443,6 +1443,244 @@ clk_orphan_two_level_root_last_test_suite = {
- 	.test_cases = clk_orphan_two_level_root_last_test_cases,
- };
+diff --git a/arch/powerpc/platforms/powermac/low_i2c.c b/arch/powerpc/platforms/powermac/low_i2c.c
+index a175a32a222b..c10bafb5369b 100644
+--- a/arch/powerpc/platforms/powermac/low_i2c.c
++++ b/arch/powerpc/platforms/powermac/low_i2c.c
+@@ -569,7 +569,7 @@ static void __init kw_i2c_add(struct pmac_i2c_host_kw *host,
+ {
+ 	struct pmac_i2c_bus *bus;
  
-+struct clk_orphan_parent_enable_parent_ctx {
-+	struct clk_hw hw;
-+	unsigned int prepare_count;
-+	unsigned int unprepare_count;
-+	unsigned int enable_count;
-+	unsigned int disable_count;
-+};
-+
-+struct clk_orphan_parent_enable_ctx {
-+	struct clk_orphan_parent_enable_parent_ctx parent_ctx;
-+	struct clk_hw orphan_hw;
-+	bool orphan_registered;
-+	bool parent_registered;
-+};
-+
-+/* Unregister the child before the parent. */
-+static void clk_orphan_parent_enable_unregister(void *data)
-+{
-+	struct clk_orphan_parent_enable_ctx *ctx = data;
-+
-+	if (ctx->orphan_registered)
-+		clk_hw_unregister(&ctx->orphan_hw);
-+	if (ctx->parent_registered)
-+		clk_hw_unregister(&ctx->parent_ctx.hw);
-+}
-+
-+static int clk_orphan_parent_enable_prepare(struct clk_hw *hw)
-+{
-+	struct clk_orphan_parent_enable_parent_ctx *ctx =
-+		container_of(hw, struct clk_orphan_parent_enable_parent_ctx, hw);
-+
-+	ctx->prepare_count++;
-+	return 0;
-+}
-+
-+static void clk_orphan_parent_enable_unprepare(struct clk_hw *hw)
-+{
-+	struct clk_orphan_parent_enable_parent_ctx *ctx =
-+		container_of(hw, struct clk_orphan_parent_enable_parent_ctx, hw);
-+
-+	ctx->unprepare_count++;
-+}
-+
-+static int clk_orphan_parent_enable_enable(struct clk_hw *hw)
-+{
-+	struct clk_orphan_parent_enable_parent_ctx *ctx =
-+		container_of(hw, struct clk_orphan_parent_enable_parent_ctx, hw);
-+
-+	ctx->enable_count++;
-+	return 0;
-+}
-+
-+static void clk_orphan_parent_enable_disable(struct clk_hw *hw)
-+{
-+	struct clk_orphan_parent_enable_parent_ctx *ctx =
-+		container_of(hw, struct clk_orphan_parent_enable_parent_ctx, hw);
-+
-+	ctx->disable_count++;
-+}
-+
-+static unsigned long clk_orphan_parent_enable_recalc_rate(struct clk_hw *hw,
-+							  unsigned long parent_rate)
-+{
-+	return DUMMY_CLOCK_INIT_RATE;
-+}
-+
-+static const struct clk_ops clk_orphan_parent_enable_parent_ops = {
-+	.prepare = clk_orphan_parent_enable_prepare,
-+	.unprepare = clk_orphan_parent_enable_unprepare,
-+	.enable = clk_orphan_parent_enable_enable,
-+	.disable = clk_orphan_parent_enable_disable,
-+	.recalc_rate = clk_orphan_parent_enable_recalc_rate,
-+};
-+
-+static struct clk_orphan_parent_enable_ctx *
-+clk_orphan_parent_enable_register_orphan(struct kunit *test)
-+{
-+	struct clk_orphan_parent_enable_ctx *ctx;
-+	int ret;
-+
-+	ctx = kunit_kzalloc(test, sizeof(*ctx), GFP_KERNEL);
-+	KUNIT_ASSERT_NOT_ERR_OR_NULL(test, ctx);
-+	KUNIT_ASSERT_EQ(test,
-+			kunit_add_action_or_reset(test,
-+						  clk_orphan_parent_enable_unregister,
-+						  ctx),
-+			0);
-+
-+	ctx->orphan_hw.init = CLK_HW_INIT("test-orphan-parent-enable-child",
-+					  "test-orphan-parent-enable-parent",
-+					  &clk_dummy_single_parent_ops,
-+					  CLK_OPS_PARENT_ENABLE);
-+	ret = clk_hw_register(NULL, &ctx->orphan_hw);
-+	KUNIT_ASSERT_EQ(test, ret, 0);
-+	ctx->orphan_registered = true;
-+	KUNIT_ASSERT_NULL(test, clk_hw_get_parent(&ctx->orphan_hw));
-+
-+	return ctx;
-+}
-+
-+static int
-+clk_orphan_parent_enable_register_parent(struct clk_orphan_parent_enable_ctx *ctx)
-+{
-+	int ret;
-+
-+	ctx->parent_ctx.hw.init =
-+		CLK_HW_INIT_NO_PARENT("test-orphan-parent-enable-parent",
-+				      &clk_orphan_parent_enable_parent_ops,
-+				      0);
-+
-+	ret = clk_hw_register(NULL, &ctx->parent_ctx.hw);
-+	if (!ret)
-+		ctx->parent_registered = true;
-+
-+	return ret;
-+}
-+
-+/*
-+ * Reparenting an unprepared CLK_OPS_PARENT_ENABLE orphan updates its
-+ * parent and rate without preparing or enabling the parent.
-+ */
-+static void clk_test_orphan_parent_enable_unprepared(struct kunit *test)
-+{
-+	struct clk_orphan_parent_enable_ctx *ctx;
-+	struct clk *orphan_clk;
-+	int ret;
-+
-+	ctx = clk_orphan_parent_enable_register_orphan(test);
-+	orphan_clk = clk_hw_get_clk_kunit(test, &ctx->orphan_hw, __func__);
-+	KUNIT_ASSERT_NOT_ERR_OR_NULL(test, orphan_clk);
-+	KUNIT_ASSERT_EQ(test, clk_get_rate(orphan_clk), 0);
-+
-+	ret = clk_orphan_parent_enable_register_parent(ctx);
-+	KUNIT_ASSERT_EQ(test, ret, 0);
-+
-+	KUNIT_EXPECT_PTR_EQ(test, clk_hw_get_parent(&ctx->orphan_hw),
-+			    &ctx->parent_ctx.hw);
-+	KUNIT_EXPECT_EQ(test, clk_get_rate(orphan_clk), DUMMY_CLOCK_INIT_RATE);
-+	KUNIT_EXPECT_FALSE(test, clk_hw_is_prepared(&ctx->parent_ctx.hw));
-+	KUNIT_EXPECT_FALSE(test, clk_hw_is_enabled(&ctx->parent_ctx.hw));
-+	KUNIT_EXPECT_EQ(test, ctx->parent_ctx.prepare_count, 0);
-+	KUNIT_EXPECT_EQ(test, ctx->parent_ctx.unprepare_count, 0);
-+	KUNIT_EXPECT_EQ(test, ctx->parent_ctx.enable_count, 0);
-+	KUNIT_EXPECT_EQ(test, ctx->parent_ctx.disable_count, 0);
-+}
-+
-+/*
-+ * Reparenting a prepared CLK_OPS_PARENT_ENABLE orphan migrates its
-+ * prepare count while leaving the parent disabled.
-+ */
-+static void clk_test_orphan_parent_enable_prepared(struct kunit *test)
-+{
-+	struct clk_orphan_parent_enable_ctx *ctx;
-+	struct clk *orphan_clk;
-+	int ret;
-+
-+	ctx = clk_orphan_parent_enable_register_orphan(test);
-+	orphan_clk = clk_hw_get_clk_kunit(test, &ctx->orphan_hw, __func__);
-+	KUNIT_ASSERT_NOT_ERR_OR_NULL(test, orphan_clk);
-+	KUNIT_ASSERT_EQ(test, clk_prepare(orphan_clk), 0);
-+
-+	ret = clk_orphan_parent_enable_register_parent(ctx);
-+	if (ret) {
-+		clk_unprepare(orphan_clk);
-+		KUNIT_ASSERT_EQ(test, ret, 0);
-+	}
-+
-+	KUNIT_EXPECT_PTR_EQ(test, clk_hw_get_parent(&ctx->orphan_hw),
-+			    &ctx->parent_ctx.hw);
-+	KUNIT_EXPECT_EQ(test, clk_get_rate(orphan_clk), DUMMY_CLOCK_INIT_RATE);
-+	KUNIT_EXPECT_TRUE(test, clk_hw_is_prepared(&ctx->parent_ctx.hw));
-+	KUNIT_EXPECT_FALSE(test, clk_hw_is_enabled(&ctx->parent_ctx.hw));
-+	KUNIT_EXPECT_EQ(test, ctx->parent_ctx.prepare_count, 1);
-+	KUNIT_EXPECT_EQ(test, ctx->parent_ctx.unprepare_count, 0);
-+	KUNIT_EXPECT_EQ(test, ctx->parent_ctx.enable_count,
-+			ctx->parent_ctx.disable_count);
-+
-+	clk_unprepare(orphan_clk);
-+
-+	KUNIT_EXPECT_FALSE(test, clk_hw_is_prepared(&ctx->parent_ctx.hw));
-+	KUNIT_EXPECT_EQ(test, ctx->parent_ctx.unprepare_count, 1);
-+}
-+
-+/*
-+ * Reparenting a prepared and enabled CLK_OPS_PARENT_ENABLE orphan
-+ * migrates both prepare and enable counts to the parent.
-+ */
-+static void clk_test_orphan_parent_enable_prepared_enabled(struct kunit *test)
-+{
-+	struct clk_orphan_parent_enable_ctx *ctx;
-+	struct clk *orphan_clk;
-+	int ret;
-+
-+	ctx = clk_orphan_parent_enable_register_orphan(test);
-+	orphan_clk = clk_hw_get_clk_kunit(test, &ctx->orphan_hw, __func__);
-+	KUNIT_ASSERT_NOT_ERR_OR_NULL(test, orphan_clk);
-+	KUNIT_ASSERT_EQ(test, clk_prepare_enable(orphan_clk), 0);
-+
-+	ret = clk_orphan_parent_enable_register_parent(ctx);
-+	if (ret) {
-+		clk_disable_unprepare(orphan_clk);
-+		KUNIT_ASSERT_EQ(test, ret, 0);
-+	}
-+
-+	KUNIT_EXPECT_PTR_EQ(test, clk_hw_get_parent(&ctx->orphan_hw),
-+			    &ctx->parent_ctx.hw);
-+	KUNIT_EXPECT_EQ(test, clk_get_rate(orphan_clk), DUMMY_CLOCK_INIT_RATE);
-+	KUNIT_EXPECT_TRUE(test, clk_hw_is_prepared(&ctx->parent_ctx.hw));
-+	KUNIT_EXPECT_TRUE(test, clk_hw_is_enabled(&ctx->parent_ctx.hw));
-+	KUNIT_EXPECT_EQ(test, ctx->parent_ctx.prepare_count, 1);
-+	KUNIT_EXPECT_EQ(test, ctx->parent_ctx.unprepare_count, 0);
-+	KUNIT_EXPECT_EQ(test, ctx->parent_ctx.enable_count, 1);
-+	KUNIT_EXPECT_EQ(test, ctx->parent_ctx.disable_count, 0);
-+
-+	clk_disable_unprepare(orphan_clk);
-+
-+	KUNIT_EXPECT_FALSE(test, clk_hw_is_enabled(&ctx->parent_ctx.hw));
-+	KUNIT_EXPECT_FALSE(test, clk_hw_is_prepared(&ctx->parent_ctx.hw));
-+	KUNIT_EXPECT_EQ(test, ctx->parent_ctx.disable_count, 1);
-+	KUNIT_EXPECT_EQ(test, ctx->parent_ctx.unprepare_count, 1);
-+}
-+
-+static struct kunit_case clk_orphan_parent_enable_test_cases[] = {
-+	KUNIT_CASE(clk_test_orphan_parent_enable_unprepared),
-+	KUNIT_CASE(clk_test_orphan_parent_enable_prepared),
-+	KUNIT_CASE(clk_test_orphan_parent_enable_prepared_enabled),
-+	{}
-+};
-+
-+/*
-+ * Test suite for CLK_OPS_PARENT_ENABLE orphan clocks whose parent registers
-+ * after the child.
-+ */
-+static struct kunit_suite clk_orphan_parent_enable_test_suite = {
-+	.name = "clk-orphan-parent-enable-test",
-+	.test_cases = clk_orphan_parent_enable_test_cases,
-+};
-+
- /*
-  * Test that clk_set_rate_range won't return an error for a valid range
-  * and that it will make sure the rate of the clock is within the
-@@ -3886,6 +4124,7 @@ kunit_test_suites(
- 	&clk_multiple_parents_mux_test_suite,
- 	&clk_mux_no_reparent_test_suite,
- 	&clk_mux_notifier_test_suite,
-+	&clk_orphan_parent_enable_test_suite,
- 	&clk_orphan_transparent_multiple_parent_mux_test_suite,
- 	&clk_orphan_transparent_single_parent_test_suite,
- 	&clk_orphan_two_level_root_last_test_suite,
+-	bus = kzalloc_obj(struct pmac_i2c_bus);
++	bus = kzalloc_obj(*bus);
+ 	if (bus == NULL)
+ 		return;
+ 
+@@ -688,7 +688,7 @@ static int pmu_i2c_xfer(struct pmac_i2c_bus *bus, u8 addrdir, int subsize,
+ 	init_completion(&comp);
+ 
+ 	for (retry = 0; retry < 16; retry++) {
+-		memset(req, 0, sizeof(struct adb_request));
++		memset(req, 0, sizeof(*req));
+ 		hdr->bus = bus->channel;
+ 		hdr->count = len;
+ 
+@@ -737,7 +737,7 @@ static int pmu_i2c_xfer(struct pmac_i2c_bus *bus, u8 addrdir, int subsize,
+ 		return -EIO;
+ 
+ 	for (retry = 0; retry < 16; retry++) {
+-		memset(req, 0, sizeof(struct adb_request));
++		memset(req, 0, sizeof(*req));
+ 
+ 		/* I know that looks like a lot, slow as hell, but darwin
+ 		 * does it so let's be on the safe side for now
+@@ -850,7 +850,7 @@ static int smu_i2c_xfer(struct pmac_i2c_bus *bus, u8 addrdir, int subsize,
+ 	    ((!read) && len > SMU_I2C_WRITE_MAX))
+ 		return -EINVAL;
+ 
+-	memset(cmd, 0, sizeof(struct smu_i2c_cmd));
++	memset(cmd, 0, sizeof(*cmd));
+ 	cmd->info.bus = bus->channel;
+ 	cmd->info.devaddr = addrdir;
+ 	cmd->info.datalen = len;
+@@ -1220,7 +1220,7 @@ static void* pmac_i2c_do_begin(struct pmf_function *func, struct pmf_args *args)
+ 	 * near OOM that need to be resolved, the allocator itself should
+ 	 * probably make GFP_NOIO implicit during suspend
+ 	 */
+-	inst = kzalloc_obj(struct pmac_i2c_pf_inst);
++	inst = kzalloc_obj(*inst);
+ 	if (inst == NULL) {
+ 		pmac_i2c_close(bus);
+ 		return NULL;
+diff --git a/arch/powerpc/platforms/powernv/pci-ioda.c b/arch/powerpc/platforms/powernv/pci-ioda.c
+index 728a5610d167..472f29c62b5d 100644
+--- a/arch/powerpc/platforms/powernv/pci-ioda.c
++++ b/arch/powerpc/platforms/powernv/pci-ioda.c
+@@ -188,7 +188,7 @@ void pnv_ioda_free_pe(struct pnv_ioda_pe *pe)
+ 	unsigned int pe_num = pe->pe_number;
+ 
+ 	WARN_ON(pe->pdev);
+-	memset(pe, 0, sizeof(struct pnv_ioda_pe));
++	memset(pe, 0, sizeof(*pe));
+ 
+ 	mutex_lock(&phb->ioda.pe_alloc_mutex);
+ 	clear_bit(pe_num, phb->ioda.pe_alloc);
+diff --git a/drivers/macintosh/rack-meter.c b/drivers/macintosh/rack-meter.c
+index 26cb93191ede..0afa53472482 100644
+--- a/drivers/macintosh/rack-meter.c
++++ b/drivers/macintosh/rack-meter.c
+@@ -450,7 +450,7 @@ static int rackmeter_probe(struct macio_dev* mdev,
+ 	}
+ 
+ 	rm->dma_buf_v = dma_alloc_coherent(&macio_get_pci_dev(mdev)->dev,
+-					   sizeof(struct rackmeter_dma),
++					   sizeof(*rm->dma_buf_v),
+ 					   &rm->dma_buf_p, GFP_KERNEL);
+ 	if (rm->dma_buf_v == NULL) {
+ 		printk(KERN_ERR
+@@ -506,7 +506,7 @@ static int rackmeter_probe(struct macio_dev* mdev,
+ 	iounmap(rm->i2s_regs);
+  bail_free_dma:
+ 	dma_free_coherent(&macio_get_pci_dev(mdev)->dev,
+-			  sizeof(struct rackmeter_dma),
++			  sizeof(*rm->dma_buf_v),
+ 			  rm->dma_buf_v, rm->dma_buf_p);
+  bail_free_samples:
+ 	free_page((unsigned long)rm->ubuf);
+@@ -545,7 +545,7 @@ static void rackmeter_remove(struct macio_dev *mdev)
+ 
+ 	/* Free DMA */
+ 	dma_free_coherent(&macio_get_pci_dev(mdev)->dev,
+-			  sizeof(struct rackmeter_dma),
++			  sizeof(*rm->dma_buf_v),
+ 			  rm->dma_buf_v, rm->dma_buf_p);
+ 
+ 	/* Free samples */
 
--- 
-2.56.1
+---
+base-commit: 4de38631437e16bc20879135fe09902fec1e9d59
+change-id: 20261208-powerpc-sizeof-ptr-bbcd27239ca5
+
+Best regards,
+--  
+Mingjie Shen <shen497@purdue.edu>
 
