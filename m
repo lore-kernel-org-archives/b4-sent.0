@@ -1,265 +1,119 @@
-From: Gleb Pesin <dormancygrace@gmail.com>
-Date: Tue, 08 Dec 2026 15:46:09 +0000
-Subject: [PATCH RFC net-next 3/3] net: ethernet: mtk_eth_soc: expose the
- MT7620 CPU GDM1 counters
+From: Ricardo Pardini <ricardo@pardini.net>
+Subject: [PATCH v4 0/3] arm64: dts: rockchip: Add Mekotronics R58X-Pro
+Date: Tue, 08 Dec 2026 16:46:15 +0100
+Message-Id: <20261208-rk3588-mekotronics-r58x-pro-v4-0-47ef3654f8be@pardini.net>
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261208-mt7620-ethernet-rfc-20261208-v1-3-44b4251d6e6d@gmail.com>
-References: <20261208-mt7620-ethernet-rfc-20261208-v1-0-44b4251d6e6d@gmail.com>
-In-Reply-To: <20261208-mt7620-ethernet-rfc-20261208-v1-0-44b4251d6e6d@gmail.com>
-To: netdev@vger.kernel.org, Andrew Lunn <andrew+netdev@lunn.ch>, 
- "David S. Miller" <davem@davemloft.net>, Eric Dumazet <edumazet@kernel.org>, 
- Jakub Kicinski <kuba@kernel.org>, Paolo Abeni <pabeni@redhat.com>, 
- Rob Herring <robh@kernel.org>, Krzysztof Kozlowski <krzk+dt@kernel.org>, 
- Conor Dooley <conor+dt@kernel.org>, 
- Matthias Brugger <matthias.bgg@gmail.com>, 
- AngeloGioacchino Del Regno <angelogioacchino.delregno@collabora.com>, 
- Lorenzo Bianconi <lorenzo@kernel.org>, Felix Fietkau <nbd@nbd.name>, 
- Philipp Zabel <p.zabel@pengutronix.de>, 
- Russell King <linux@armlinux.org.uk>
-Cc: devicetree@vger.kernel.org, Ho Jie Feng <hjf3108@gmail.com>, 
- linux-kernel@vger.kernel.org, linux-arm-kernel@lists.infradead.org, 
- linux-mediatek@lists.infradead.org, Gleb Pesin <dormancygrace@gmail.com>
+X-B4-Tracking: v=1; b=H4sIAEcmGGsC/33NzUrEMBSG4VsZsjaSXxtczX2Ii/TkxDkOJuWkl
+ pGh9246CipClx98PO9VNGTCJh4PV8G4UKNa+nB3BwGnWF5QUupbGGUetNZB8tn6EOQbnuvMtRA
+ 0yT5c5MRVegc5RTemEJ3owsSY6XLTn56/dnsfXxHmjdweJ2pz5Y9bftHb77tk1G5p0VJJh4MCN
+ QwwjO44RU5U6L7gLLbWYn5rdl8zXTPROqsg+xzCf83+aEb5fc12TQNmDSlr1Pavtq7rJ0PTmm1
+ 2AQAA
+X-Change-ID: 20261118-rk3588-mekotronics-r58x-pro-54cfda4bd8a4
+To: Rob Herring <robh@kernel.org>, Krzysztof Kozlowski <krzk+dt@kernel.org>, 
+ Conor Dooley <conor+dt@kernel.org>, Heiko Stuebner <heiko@sntech.de>
+Cc: devicetree@vger.kernel.org, linux-kernel@vger.kernel.org, 
+ linux-arm-kernel@lists.infradead.org, linux-rockchip@lists.infradead.org, 
+ Sebastian Reichel <sebastian.reichel@collabora.com>, 
+ Krzysztof Kozlowski <krzysztof.kozlowski@oss.qualcomm.com>, 
+ Ricardo Pardini <ricardo@pardini.net>
 X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1796744782; l=8506;
- i=dormancygrace@gmail.com; s=netdev; h=from:subject:message-id;
- bh=UVlFF4rMFRoL3bDKCdqy9mF6Yh/z3kA5ZuKIvNHpuwg=;
- b=LxmqLck7C/K6mI10MQ8mMpxIilUB0RucnB3DQ2YbJrvF2JIeA6BRrxqlra2aIHUm4YKanTh98
- eHOAbJ/025QAayhm8ay26KvFeIKX4POXxD+wbHnqmS7DIxcFulVQ+fk
-X-Developer-Key: i=dormancygrace@gmail.com; a=ed25519;
- pk=A9dcnfxBrYDlj5dPQTucdRt6lwNSvfpq1s18faLUrSk=
-X-Endpoint-Received: by B4 Relay for dormancygrace@gmail.com/netdev with auth_id=1799
+X-Developer-Signature: v=1; a=openpgp-sha256; l=4093; i=ricardo@pardini.net;
+ h=from:subject:message-id; bh=taJpr6sksaYU1wQBrvMY7bXbX1t1rlhb52ar5nwfUrU=;
+ b=owEBbQGS/pANAwAKATteP+Oex+3pAcsmYgBrGCZkJK9YtNKMSPQn2l/UWJ6cGyqyjXK8nWmFC
+ i9cQ6vscKyJATMEAAEKAB0WIQSsGCMM9q/qytxIiJM7Xj/jnsft6QUCaxgmZAAKCRA7Xj/jnsft
+ 6SW+CACJ4g8uJ89m6I7rdGYiiYZ4BwS8PL/hm6/DUlvtxX/toEoofhtzS4c/I0bEOqiHg8c0qpj
+ P6T8d4dfW25SFNv5K0uIYc7QKkVW68ALPoDUZ0QjqC960iAJ7pbdj/K2omOREY7jOFhJhdzhyzf
+ /IF/U8X/pRgPO0XDGM5vYCWwhUOD7D7uvJYdN7R5K+2E0ccJLvuBeCisGlsxCUebuq/VrUWk59k
+ MgBjRoKsZBKuk5mujIZ3mauPcjc/vt1qKsMQnROu1Ih8xqYr8aUpWOtmwcnELNc56NKZY94x48t
+ /IEX9Nsz0hMH8zFtQSZYLqV5XeHkxZTgqppBC2ltkOnYtkxh
+X-Developer-Key: i=ricardo@pardini.net; a=openpgp;
+ fpr=AC18230CF6AFEACADC4888933B5E3FE39EC7EDE9
+X-Endpoint-Received: by B4 Relay for ricardo@pardini.net/default with auth_id=588
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-The MT7620 conduit only reports software interface counters. Its CPU
-GDM1 MIB uses different offsets from NETSYS, so the generic hardware
-statistics path would read unrelated registers, and the switch port MIB
-does not account for frames the frame engine drops for checksum or
-length errors.
+This series adds support for the Mekotronics R58X-Pro, an industrial
+mini PC based on the Rockchip RK3588.
 
-Add the twelve CPU GDM1 counters to ethtool: bytes, packets, TX skips
-and collisions, RX overflow, FCS, length and checksum errors, and flow
-control frames. The rtnetlink counters stay in software.
+There is no public schematic; the DT is based on Armbian's and on the
+vendor BSP DT.
 
-The registers are 32 bits wide and clear on read. Accumulate them in
-the existing 64-bit statistics under the statistics lock, poll them
-once per second while the conduit is open, and serialise ethtool reads
-with that worker. Cancel the worker before DMA is shut down, drain the
-counters on close and before a forced frame engine reset, and return
-the cached totals while the interface is down or resetting.
+dt-check-style --mode=strict is clean except where the existing
+rockchip DTs differ (pinctrl-names first, no blank line before status)
+and for names fixed by bindings.
 
-Link: https://w.electrodragon.com/w/images/5/51/MT7620_ProgrammingGuide_20121101.pdf
-Signed-off-by: Gleb Pesin <dormancygrace@gmail.com>
+GMAC0 gets RX CRC errors with rgmii-id under iperf3 load, so it uses
+rgmii-rxid with tx_delay = <0x44>; GMAC1 uses rgmii-id.
+
+The Type-C port is source only (the board is powered from a 12V barrel
+jack). usbdp_phy0 has both orientation-switch and mode-switch, as
+asked for in the cover letter of [2]. On its own, v7.4-rc4 brings up
+USB 3.0 in either orientation at boot, but when the cable is re-plugged
+the other way round, the SuperSpeed link does not come up until the
+USBDP PHY is re-initialized. With Sebastian Reichel's pending DWC3 glue
+[1] and USBDP [2] series applied, it works in both orientations on
+hotplug. DP alt mode goes to dp0 (VP1) through usbdp_phy0. With [1],
+[2] and the dw-dp series [3], an Apple USB-C to HDMI adapter gives
+1080p60 in both orientations, with USB 3.0 on the adapter working too.
+
+Tested on the board with v7.4-rc4: it boots from eMMC and NVMe, and
+both GbE ports, USB 3.0 over Type-C, the HDMI and DP outputs, DP alt
+mode, headphone audio, the RTC, WiFi/BT, the LEDs, the keys, the GPU
+(Panfrost) and the NPU (Mesa Teflon) work.
+
+I used Claude for cleanups, ordering and naming, according to recent
+series lore.
+
+[1] https://lore.kernel.org/all/20261114-b4-rockchip-dwc3-rockchip-glue-v19-0-b79fb5f4b42a@collabora.com/
+[2] https://lore.kernel.org/all/20261119-b4-rockchip-usbdp-cleanup-part3-v18-0-fb325e336494@collabora.com/
+[3] https://lore.kernel.org/all/20261114-synopsys-dw-dp-improvements-v12-0-d42d3dc5bdd4@collabora.com/
+[4] https://lore.kernel.org/all/20261126-rockchip-usb-c-dp-altmode-v1-0-7991eb5bb426@collabora.com/
+
 ---
- drivers/net/ethernet/mediatek/mtk_eth_soc.c | 99 +++++++++++++++++++++++++----
- drivers/net/ethernet/mediatek/mtk_eth_soc.h |  1 +
- 2 files changed, 86 insertions(+), 14 deletions(-)
+Changes in v4:
+- Drop the pull-up on the volume dial GPIOs: the dial circuit drives
+  both lines (low at rest, active-high pulses), so no pull is needed
+  (Sashiko)
+- Link to v3: https://patch.msgid.link/20261205-rk3588-mekotronics-r58x-pro-v3-0-1cef1cdf1e13@pardini.net
 
-diff --git a/drivers/net/ethernet/mediatek/mtk_eth_soc.c b/drivers/net/ethernet/mediatek/mtk_eth_soc.c
-index ffbd75244710..8fee03b6ca53 100644
---- a/drivers/net/ethernet/mediatek/mtk_eth_soc.c
-+++ b/drivers/net/ethernet/mediatek/mtk_eth_soc.c
-@@ -267,6 +267,28 @@ static const struct mtk_ethtool_stats {
- 	MTK_ETHTOOL_XDP_STAT(tx_xdp_xmit_errors),
- };
- 
-+#define MT7620_MIB_STAT(x, reg) \
-+	{ #x, offsetof(struct mtk_hw_stats, x) / sizeof(u64), reg }
-+
-+static const struct {
-+	char str[ETH_GSTRING_LEN];
-+	u16 offset;
-+	u16 reg;
-+} mt7620_mib[] = {
-+	MT7620_MIB_STAT(tx_bytes, 0x00),
-+	MT7620_MIB_STAT(tx_packets, 0x04),
-+	MT7620_MIB_STAT(tx_skip, 0x08),
-+	MT7620_MIB_STAT(tx_collisions, 0x0c),
-+	MT7620_MIB_STAT(rx_bytes, 0x20),
-+	MT7620_MIB_STAT(rx_packets, 0x24),
-+	MT7620_MIB_STAT(rx_overflow, 0x28),
-+	MT7620_MIB_STAT(rx_fcs_errors, 0x2c),
-+	MT7620_MIB_STAT(rx_short_errors, 0x30),
-+	MT7620_MIB_STAT(rx_long_errors, 0x34),
-+	MT7620_MIB_STAT(rx_checksum_errors, 0x38),
-+	MT7620_MIB_STAT(rx_flow_control_packets, 0x3c),
-+};
-+
- static const char * const mtk_clks_source_name[] = {
- 	"ethif",
- 	"sgmiitop",
-@@ -1187,15 +1209,18 @@ void mtk_stats_update_mac(struct mtk_mac *mac)
- 	struct mtk_hw_stats *hw_stats = mac->hw_stats;
- 	struct mtk_eth *eth = mac->hw;
- 
--	/* MT7620 uses a different MIB layout. The conduit keeps software
--	 * netdev counters.
--	 */
--	if (MTK_HAS_CAPS(eth->soc->caps, MTK_SOC_MT7620))
--		return;
--
- 	u64_stats_update_begin(&hw_stats->syncp);
- 
--	if (MTK_HAS_CAPS(eth->soc->caps, MTK_SOC_MT7628)) {
-+	if (MTK_HAS_CAPS(eth->soc->caps, MTK_SOC_MT7620)) {
-+		u64 *data = (u64 *)hw_stats;
-+		int i;
-+
-+		/* CPU GDM1 counters clear on read, unlike the switch port MIB. */
-+		for (i = 0; i < ARRAY_SIZE(mt7620_mib); i++)
-+			data[mt7620_mib[i].offset] +=
-+				mtk_r32(eth, eth->soc->reg_map->gdm1_cnt +
-+					mt7620_mib[i].reg);
-+	} else if (MTK_HAS_CAPS(eth->soc->caps, MTK_SOC_MT7628)) {
- 		hw_stats->tx_packets += mtk_r32(mac->hw, MT7628_SDM_TPCNT);
- 		hw_stats->tx_bytes += mtk_r32(mac->hw, MT7628_SDM_TBCNT);
- 		hw_stats->rx_packets += mtk_r32(mac->hw, MT7628_SDM_RPCNT);
-@@ -1270,6 +1295,24 @@ static void mtk_stats_update(struct mtk_eth *eth)
- 	}
- }
- 
-+static void mt7620_stats_read(struct mtk_eth *eth)
-+{
-+	struct mtk_hw_stats *stats = eth->mac[0]->hw_stats;
-+
-+	spin_lock_bh(&stats->stats_lock);
-+	mtk_stats_update_mac(eth->mac[0]);
-+	spin_unlock_bh(&stats->stats_lock);
-+}
-+
-+static void mt7620_stats_poll(struct work_struct *work)
-+{
-+	struct mtk_eth *eth = container_of(work, struct mtk_eth,
-+					 mt7620_stats_work.work);
-+
-+	mt7620_stats_read(eth);
-+	schedule_delayed_work(&eth->mt7620_stats_work, HZ);
-+}
-+
- static void mtk_get_stats64(struct net_device *dev,
- 			    struct rtnl_link_stats64 *storage)
- {
-@@ -3812,8 +3855,12 @@ static int mtk_open(struct net_device *dev)
- 	phylink_start(mac->phylink);
- 	netif_tx_start_all_queues(dev);
- 
--	if (mtk_is_netsys_v2_or_greater(eth) ||
--	    MTK_HAS_CAPS(eth->soc->caps, MTK_SOC_MT7620))
-+	if (MTK_HAS_CAPS(eth->soc->caps, MTK_SOC_MT7620)) {
-+		schedule_delayed_work(&eth->mt7620_stats_work, HZ);
-+		return 0;
-+	}
-+
-+	if (mtk_is_netsys_v2_or_greater(eth))
- 		return 0;
- 
- 	if (mtk_uses_dsa(dev) && !eth->prog) {
-@@ -3868,6 +3915,7 @@ static void mtk_stop_dma(struct mtk_eth *eth, u32 glo_cfg)
- 		break;
- 	}
- 	if (i == 10 && MTK_HAS_CAPS(eth->soc->caps, MTK_SOC_MT7620)) {
-+		mt7620_stats_read(eth);
- 		reset_control_assert(eth->rst_fe);
- 		usleep_range(60, 120);
- 		reset_control_deassert(eth->rst_fe);
-@@ -3892,6 +3940,9 @@ static int mtk_stop(struct net_device *dev)
- 	if (!refcount_dec_and_test(&eth->dma_refcnt))
- 		return 0;
- 
-+	if (MTK_HAS_CAPS(eth->soc->caps, MTK_SOC_MT7620))
-+		cancel_delayed_work_sync(&eth->mt7620_stats_work);
-+
- 	for (i = 0; i < MTK_MAX_DEVS; i++)
- 		mtk_gdm_config(eth, i, MTK_GDMA_DROP_ALL);
- 
-@@ -3907,6 +3958,9 @@ static int mtk_stop(struct net_device *dev)
- 		mtk_stop_dma(eth, eth->soc->reg_map->qdma.glo_cfg);
- 	mtk_stop_dma(eth, eth->soc->reg_map->pdma.glo_cfg);
- 
-+	if (MTK_HAS_CAPS(eth->soc->caps, MTK_SOC_MT7620))
-+		mt7620_stats_read(eth);
-+
- 	mtk_dma_free(eth);
- 
- 	for (i = 0; i < ARRAY_SIZE(eth->ppe); i++)
-@@ -4754,7 +4808,7 @@ static void mtk_get_drvinfo(struct net_device *dev,
- 	strscpy(info->driver, mac->hw->dev->driver->name, sizeof(info->driver));
- 	strscpy(info->bus_info, dev_name(mac->hw->dev), sizeof(info->bus_info));
- 	info->n_stats = MTK_HAS_CAPS(mac->hw->soc->caps, MTK_SOC_MT7620) ?
--			0 : ARRAY_SIZE(mtk_ethtool_stats);
-+			ARRAY_SIZE(mt7620_mib) : ARRAY_SIZE(mtk_ethtool_stats);
- }
- 
- static u32 mtk_get_msglevel(struct net_device *dev)
-@@ -4789,8 +4843,12 @@ static void mtk_get_strings(struct net_device *dev, u32 stringset, u8 *data)
- 	struct mtk_mac *mac = netdev_priv(dev);
- 	int i;
- 
--	if (MTK_HAS_CAPS(mac->hw->soc->caps, MTK_SOC_MT7620))
-+	if (MTK_HAS_CAPS(mac->hw->soc->caps, MTK_SOC_MT7620)) {
-+		if (stringset == ETH_SS_STATS)
-+			for (i = 0; i < ARRAY_SIZE(mt7620_mib); i++)
-+				ethtool_puts(&data, mt7620_mib[i].str);
- 		return;
-+	}
- 
- 	switch (stringset) {
- 	case ETH_SS_STATS: {
-@@ -4810,7 +4868,8 @@ static int mtk_get_sset_count(struct net_device *dev, int sset)
- 	struct mtk_mac *mac = netdev_priv(dev);
- 
- 	if (MTK_HAS_CAPS(mac->hw->soc->caps, MTK_SOC_MT7620))
--		return sset == ETH_SS_STATS ? 0 : -EOPNOTSUPP;
-+		return sset == ETH_SS_STATS ? ARRAY_SIZE(mt7620_mib) :
-+					     -EOPNOTSUPP;
- 
- 	switch (sset) {
- 	case ETH_SS_STATS: {
-@@ -4850,9 +4909,20 @@ static void mtk_get_ethtool_stats(struct net_device *dev,
- 	unsigned int start;
- 	int i;
- 
--	/* MT7620 has no NETSYS MIB block; rtnetlink uses software counters. */
--	if (MTK_HAS_CAPS(mac->hw->soc->caps, MTK_SOC_MT7620))
-+	if (MTK_HAS_CAPS(mac->hw->soc->caps, MTK_SOC_MT7620)) {
-+		if (netif_running(dev) && netif_device_present(dev) &&
-+		    !test_bit(MTK_RESETTING, &mac->hw->state))
-+			mt7620_stats_read(mac->hw);
-+
-+		data_src = (u64 *)hwstats;
-+		do {
-+			start = u64_stats_fetch_begin(&hwstats->syncp);
-+			for (i = 0; i < ARRAY_SIZE(mt7620_mib); i++)
-+				data[i] = data_src[mt7620_mib[i].offset];
-+		} while (u64_stats_fetch_retry(&hwstats->syncp, start));
-+
- 		return;
-+	}
- 
- 	if (unlikely(test_bit(MTK_RESETTING, &mac->hw->state)))
- 		return;
-@@ -5371,6 +5441,7 @@ static int mtk_probe(struct platform_device *pdev)
- 	eth->rx_dim.mode = DIM_CQ_PERIOD_MODE_START_FROM_EQE;
- 	INIT_WORK(&eth->rx_dim.work, mtk_dim_rx);
- 	INIT_DELAYED_WORK(&eth->reset.monitor_work, mtk_hw_reset_monitor_work);
-+	INIT_DELAYED_WORK(&eth->mt7620_stats_work, mt7620_stats_poll);
- 
- 	eth->tx_dim.mode = DIM_CQ_PERIOD_MODE_START_FROM_EQE;
- 	INIT_WORK(&eth->tx_dim.work, mtk_dim_tx);
-diff --git a/drivers/net/ethernet/mediatek/mtk_eth_soc.h b/drivers/net/ethernet/mediatek/mtk_eth_soc.h
-index 45f4b4ed877e..d33fd82cb704 100644
---- a/drivers/net/ethernet/mediatek/mtk_eth_soc.h
-+++ b/drivers/net/ethernet/mediatek/mtk_eth_soc.h
-@@ -1355,6 +1355,7 @@ struct mtk_eth {
- 	struct rhashtable		flow_table;
- 
- 	struct bpf_prog			__rcu *prog;
-+	struct delayed_work		mt7620_stats_work;
- 
- 	struct {
- 		struct delayed_work monitor_work;
+Changes in v3:
+- Set the DP alt mode VDO to 0x1c46 instead of the vendor 0xffffffff,
+  as done for the other Rockchip boards in [4]
+- Rename the usbdp_phy0 DP output endpoint to usbdp_phy0_dp_out, to
+  match the naming in [4]
+- Set PDO_FIXED_DATA_SWAP in the USB-C source PDO: the port is
+  source-only with a dual data role, so device mode needs a DR_Swap,
+  which partners only accept with the Dual-Role Data bit set
+- Route the headphone jack from LOUT2/ROUT2 instead of LOUT1/ROUT1:
+  the board's only audio jack is wired to the codec's second output
+- Re-tested DP alt mode and USB 3.0 on the adapter with the new VDO
+- Link to v2: https://patch.msgid.link/20261123-rk3588-mekotronics-r58x-pro-v2-0-2a3430cf5f88@pardini.net
 
--- 
-2.53.0
+Changes in v2:
+- Describe DP alt mode on the Type-C port (dp0 via usbdp_phy0)
+- Keep the default USB3 PHY on usb_host1_xhci, so the USBDP PHY disables
+  the unused U3 port (Sashiko)
+- Pull down the BT host-wake pin, it is active high (Sashiko)
+- Add pinctrl for the HDMI0 FRL enable GPIO (Sashiko)
+- Link to v1: https://patch.msgid.link/20261120-rk3588-mekotronics-r58x-pro-v1-0-4e70c077c7b4@pardini.net
+
+---
+Ricardo Pardini (3):
+      dt-bindings: vendor-prefixes: Add Mekotronics
+      dt-bindings: arm: rockchip: Add Mekotronics R58X-Pro
+      arm64: dts: rockchip: Add Mekotronics R58X-Pro
+
+ .../devicetree/bindings/arm/rockchip.yaml          |    5 +
+ .../devicetree/bindings/vendor-prefixes.yaml       |    2 +
+ arch/arm64/boot/dts/rockchip/Makefile              |    1 +
+ .../dts/rockchip/rk3588-mekotronics-r58x-pro.dts   | 1286 ++++++++++++++++++++
+ 4 files changed, 1294 insertions(+)
+---
+base-commit: 23c62304dde29abe92013d85910d03a77dada35d
+change-id: 20261118-rk3588-mekotronics-r58x-pro-54cfda4bd8a4
+
+Best regards,
+--  
+Ricardo Pardini <ricardo@pardini.net>
 
