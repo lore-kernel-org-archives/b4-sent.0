@@ -1,11 +1,10 @@
 From: Rodrigo Alencar <rodrigo.alencar@analog.com>
-Date: Mon, 07 Dec 2026 20:07:17 -0600
-Subject: [PATCH 05/11] iio: frequency: admv1355: add suspend and resume
- support
+Date: Mon, 07 Dec 2026 20:07:18 -0600
+Subject: [PATCH 06/11] iio: frequency: admv1355: add automatic LO nulling
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261207-admv1355-driver-v1-5-4d025b50725c@analog.com>
+Message-Id: <20261207-admv1355-driver-v1-6-4d025b50725c@analog.com>
 References: <20261207-admv1355-driver-v1-0-4d025b50725c@analog.com>
 In-Reply-To: <20261207-admv1355-driver-v1-0-4d025b50725c@analog.com>
 To: George Mois <george.mois@analog.com>, linux-iio@vger.kernel.org, 
@@ -20,107 +19,275 @@ Cc: =?utf-8?q?Nuno_S=C3=A1?= <nuno.sa@analog.com>,
  Shuah Khan <skhan@linuxfoundation.org>, 
  Randy Dunlap <rdunlap@infradead.org>
 X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1796695686; l=2865;
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1796695686; l=8605;
  i=rodrigo.alencar@analog.com; s=default; h=from:subject:message-id;
- bh=NNwuDclQeT0dReUK09QGjpl4fgc9xQJfZzm5xdYnmxg=;
- b=Ge2mr/A/ModDt0auO11RapE+BK+bHKvUt8N1SirYqd2Kemz+2y7grX/KpzgYopwe5o5FOWWJ/
- SzxGsuz1t7rAIeHe/YGgtn3mhv5I4czC4WOHNAglh0zywRGd5R3IoSs
+ bh=r2GDp5X2a+sevFSlTbCGMzsiysNwuYRySEZTdBRhzEg=;
+ b=s0Dk5d0WCpYP5ViP2vdgiyBRNYMz5+OT0EQa0SkZzVmMNMn3sclBzqKzvEqxRtlKWhKASPDR3
+ ERxSjLCToiMD8zne4qKiqtwNR36cILUXojWhmkm4AIN5DWczAHJNHdq
 X-Developer-Key: i=rodrigo.alencar@analog.com; a=ed25519;
  pk=ULeHbgU/OYh/PG/4anHDfLgldFItQHAhOktYRVLMFRo=
 X-Endpoint-Received: by B4 Relay for rodrigo.alencar@analog.com/default with auth_id=561
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-Disable the chip on system suspend, by setting CEN low and the CHIP_PD
-power-down bit, and enable it again on resume. The supplies stay on, so
-the register contents are retained and nothing needs to be restored.
+The device has an automatic LO nulling loop that measures the LO leakage
+with the internal ADC and envelope detector, and minimizes it by
+adjusting the I/Q LO nulling offset currents. It is supported with the
+complex IF and IF hybrid inputs, and for LO input frequencies from
+12.5 GHz. With the baseband input, running it returns -EOPNOTSUPP.
 
-The SPI power-down bit is used in addition to CEN, so the chip is also
-disabled on boards where CEN is not driven by a GPIO.
+Add the in_altvoltage0_calibbias_calibration attribute, following the
+calibbias_calibration naming of the ad7746 driver, to run the loop as
+described in the datasheet Rev. A: set up the ADC and the LO nulling
+block, tap the envelope detector of the selected RF band, run the loop
+for 1 ms and then stop it. The power-down and ADC mux settings, which
+the sequence changes, are restored afterwards.
+
+The loop selects the automatic I/Q offsets, which the device keeps
+internally. Writing a calibbias attribute of the LO I/Q channels
+afterwards disables the loop and switches both paths back to the manual
+offsets, as the datasheet describes for manual LO nulling.
+
+A temperature read also runs the loop, with the ADC on the temperature
+sensor, which loses the automatic offsets. So after each temperature
+read, run the automatic LO nulling again if it is in use, unless it is
+no longer supported by the input and LO frequency.
 
 Signed-off-by: Rodrigo Alencar <rodrigo.alencar@analog.com>
 ---
- drivers/iio/frequency/admv1355.c | 40 ++++++++++++++++++++++++++++++++++++++++
- 1 file changed, 40 insertions(+)
+ drivers/iio/frequency/admv1355.c | 169 +++++++++++++++++++++++++++++++++++++++
+ 1 file changed, 169 insertions(+)
 
 diff --git a/drivers/iio/frequency/admv1355.c b/drivers/iio/frequency/admv1355.c
-index 4e579077a428..5393bee27768 100644
+index 5393bee27768..89e8e456e097 100644
 --- a/drivers/iio/frequency/admv1355.c
 +++ b/drivers/iio/frequency/admv1355.c
-@@ -25,6 +25,7 @@
- #include <linux/module.h>
- #include <linux/mutex.h>
- #include <linux/notifier.h>
-+#include <linux/pm.h>
- #include <linux/regmap.h>
- #include <linux/regulator/consumer.h>
- #include <linux/spi/spi.h>
-@@ -87,6 +88,7 @@
- #define ADMV1355_TEMP_SENSOR_PD_MSK	BIT(7)
- #define ADMV1355_ADC_REF_PD_MSK		BIT(3)
- #define ADMV1355_RF_HS_PD_MSK		BIT(1)
-+#define ADMV1355_CHIP_PD_MSK		BIT(0)
+@@ -56,6 +56,7 @@
+ #define ADMV1355_REG_ADC_MUX		0x2A7
+ #define ADMV1355_REG_ADC_CTRL		0x300
+ #define ADMV1355_REG_ADC_LON_CTRL	0x302
++#define ADMV1355_REG_LON_CURRENT	0x304
+ #define ADMV1355_REG_LON_SELECT		0x305
+ #define ADMV1355_REG_LON_TAP		0x306
+ #define ADMV1355_REG_ADC_OUT		0x30D
+@@ -103,6 +104,7 @@
+ #define ADMV1355_HPF_BYPASS_VALUE_MSK	GENMASK(5, 0)
  
- /* ADMV1355_REG_GAIN_LUT_BYPASS */
- #define ADMV1355_GAIN_LUT_BYPASS_EN_MSK	BIT(0)
-@@ -1415,6 +1417,7 @@ static int admv1355_probe(struct spi_device *spi)
+ /* ADMV1355_REG_ADC_MUX */
++#define ADMV1355_ADC_MUX_LON		0x00
+ #define ADMV1355_ADC_MUX_TEMP		0x01
  
- 	st = iio_priv(indio_dev);
- 	st->spi = spi;
-+	spi_set_drvdata(spi, indio_dev);
- 	st->half_duplex = spi->mode & SPI_3WIRE ||
- 			  spi->controller->flags & SPI_CONTROLLER_HALF_DUPLEX;
+ /* ADMV1355_REG_ADC_CTRL */
+@@ -110,15 +112,21 @@
+ #define ADMV1355_ADC_CLK_EN_MSK		BIT(0)
  
-@@ -1512,6 +1515,42 @@ static int admv1355_probe(struct spi_device *spi)
- 	return devm_iio_device_register(dev, indio_dev);
+ /* ADMV1355_REG_ADC_LON_CTRL */
++#define ADMV1355_LON_CURRENT_SEL_MSK	BIT(5)
+ #define ADMV1355_LON_AUTO_EN_MSK	BIT(2)
+ #define ADMV1355_ADC_RESET_MSK		BIT(1)
+ 
++/* ADMV1355_REG_LON_CURRENT */
++#define ADMV1355_LON_CURRENT_OPT	0x1F
++
+ /* ADMV1355_REG_LON_SELECT */
+ #define ADMV1355_LON_EN_MSK		BIT(5)
+ #define ADMV1355_LON_Q_SELECT_MSK	BIT(1)
+ #define ADMV1355_LON_I_SELECT_MSK	BIT(0)
+ 
+ /* ADMV1355_REG_LON_TAP */
++#define ADMV1355_RF_LB_ENV_TAP_MSK	BIT(5)
++#define ADMV1355_RF_HB_ENV_TAP_MSK	BIT(4)
+ #define ADMV1355_LON_RESET_MSK		BIT(1)
+ 
+ /* ADMV1355_REG_IF_ENABLE */
+@@ -179,6 +187,9 @@
+ 
+ #define ADMV1355_LO_FREQ_MIN_HZ		(8850ULL * HZ_PER_MHZ)
+ #define ADMV1355_LO_FREQ_MAX_HZ		(27500ULL * HZ_PER_MHZ)
++/* Automatic LO nulling is supported from this LO input frequency */
++#define ADMV1355_LON_FREQ_MIN_HZ	(12500ULL * HZ_PER_MHZ)
++#define ADMV1355_LON_SETTLE_US		1000
+ 
+ enum admv1355_band {
+ 	ADMV1355_BAND_LOW,
+@@ -639,6 +650,155 @@ static ssize_t admv1355_write_calibphase(struct iio_dev *indio_dev,
+ 	return len;
  }
  
-+/*
-+ * Disable the chip while keeping the supplies on, so the register contents
-+ * are retained across suspend.
-+ */
-+static int admv1355_suspend(struct device *dev)
++static const unsigned int admv1355_lon_saved_regs[] = {
++	ADMV1355_REG_POWER_DOWN,
++	ADMV1355_REG_ADC_MUX,
++};
++
++/* Automatic LO nulling, see datasheet Rev. A p. 72 */
++static const struct reg_sequence admv1355_lon_setup_seq[] = {
++	{ ADMV1355_REG_ADC_LON_CTRL, ADMV1355_ADC_RESET_MSK },
++	{ ADMV1355_REG_ADC_CTRL, ADMV1355_ADC_EN_MSK | ADMV1355_ADC_CLK_EN_MSK },
++	{ ADMV1355_REG_LON_TAP, ADMV1355_LON_RESET_MSK },
++	/* Also selects the automatic I/Q offsets */
++	{ ADMV1355_REG_LON_SELECT, ADMV1355_LON_EN_MSK },
++	{ ADMV1355_REG_POWER_DOWN, 0x00 },
++	{ ADMV1355_REG_ADC_MUX, ADMV1355_ADC_MUX_LON },
++};
++
++/* Run after tapping the envelope detector of the selected RF band */
++static const struct reg_sequence admv1355_lon_run_seq[] = {
++	{ ADMV1355_REG_ADC_LON_CTRL,
++	  ADMV1355_LON_CURRENT_SEL_MSK | ADMV1355_ADC_RESET_MSK },
++	{ ADMV1355_REG_LON_CURRENT, ADMV1355_LON_CURRENT_OPT },
++	{ ADMV1355_REG_ADC_LON_CTRL,
++	  ADMV1355_LON_CURRENT_SEL_MSK | ADMV1355_LON_AUTO_EN_MSK |
++	  ADMV1355_ADC_RESET_MSK, ADMV1355_LON_SETTLE_US },
++};
++
++static const struct reg_sequence admv1355_lon_stop_seq[] = {
++	{ ADMV1355_REG_ADC_LON_CTRL,
++	  ADMV1355_LON_CURRENT_SEL_MSK | ADMV1355_ADC_RESET_MSK },
++	{ ADMV1355_REG_LON_TAP, ADMV1355_LON_RESET_MSK },
++	{ ADMV1355_REG_ADC_CTRL, 0x00 },
++};
++
++static int admv1355_lon_start(struct admv1355_state *st, unsigned int tap)
 +{
-+	struct admv1355_state *st = iio_priv(dev_get_drvdata(dev));
-+
-+	guard(mutex)(&st->lock);
-+
-+	gpiod_set_value_cansleep(st->enable_gpio, 0);
-+
-+	return regmap_set_bits(st->regmap, ADMV1355_REG_POWER_DOWN,
-+			       ADMV1355_CHIP_PD_MSK);
-+}
-+
-+static int admv1355_resume(struct device *dev)
-+{
-+	struct admv1355_state *st = iio_priv(dev_get_drvdata(dev));
 +	int ret;
 +
-+	guard(mutex)(&st->lock);
-+
-+	ret = regmap_clear_bits(st->regmap, ADMV1355_REG_POWER_DOWN,
-+				ADMV1355_CHIP_PD_MSK);
++	ret = regmap_multi_reg_write(st->regmap, admv1355_lon_setup_seq,
++				     ARRAY_SIZE(admv1355_lon_setup_seq));
 +	if (ret)
 +		return ret;
 +
-+	gpiod_set_value_cansleep(st->enable_gpio, 1);
++	ret = regmap_write(st->regmap, ADMV1355_REG_LON_TAP,
++			   tap | ADMV1355_LON_RESET_MSK);
++	if (ret)
++		return ret;
++
++	return regmap_multi_reg_write(st->regmap, admv1355_lon_run_seq,
++				      ARRAY_SIZE(admv1355_lon_run_seq));
++}
++
++/* Automatic LO nulling needs an IF input, and an LO from 12.5 GHz */
++static int admv1355_lon_check(struct admv1355_state *st)
++{
++	if (st->input_mode == ADMV1355_INPUT_BASEBAND)
++		return -EOPNOTSUPP;
++
++	if (st->lo_rate < ADMV1355_LON_FREQ_MIN_HZ)
++		return -EINVAL;
 +
 +	return 0;
 +}
 +
-+static DEFINE_SIMPLE_DEV_PM_OPS(admv1355_pm_ops, admv1355_suspend,
-+				admv1355_resume);
++static int admv1355_run_lo_nulling(struct admv1355_state *st)
++{
++	unsigned int saved[ARRAY_SIZE(admv1355_lon_saved_regs)];
++	unsigned int val, tap, i;
++	int ret, ret2;
 +
- static const struct spi_device_id admv1355_id[] = {
- 	{ "admv1355" },
++	ret = admv1355_lon_check(st);
++	if (ret)
++		return ret;
++
++	ret = regmap_read(st->regmap, ADMV1355_REG_RF_BAND_PHASE_Q, &val);
++	if (ret)
++		return ret;
++
++	tap = val & ADMV1355_RF_BAND_SELECT_MSK ? ADMV1355_RF_HB_ENV_TAP_MSK :
++						  ADMV1355_RF_LB_ENV_TAP_MSK;
++
++	for (i = 0; i < ARRAY_SIZE(admv1355_lon_saved_regs); i++) {
++		ret = regmap_read(st->regmap, admv1355_lon_saved_regs[i],
++				  &saved[i]);
++		if (ret)
++			return ret;
++	}
++
++	ret = admv1355_lon_start(st, tap);
++
++	/* Stop the loop and restore the previous state, even on failure */
++	ret2 = regmap_multi_reg_write(st->regmap, admv1355_lon_stop_seq,
++				      ARRAY_SIZE(admv1355_lon_stop_seq));
++	for (i = 0; i < ARRAY_SIZE(admv1355_lon_saved_regs) && !ret2; i++)
++		ret2 = regmap_write(st->regmap, admv1355_lon_saved_regs[i],
++				    saved[i]);
++
++	return ret ?: ret2;
++}
++
++/*
++ * The ADC conversions also run the LO nulling loop, which loses the automatic
++ * LO nulling offsets when it is enabled. Run the automatic LO nulling again,
++ * if it is in use and still supported.
++ */
++static int admv1355_lon_restore(struct admv1355_state *st)
++{
++	unsigned int val;
++	int ret;
++
++	ret = regmap_read(st->regmap, ADMV1355_REG_LON_SELECT, &val);
++	if (ret)
++		return ret;
++
++	val &= ADMV1355_LON_EN_MSK | ADMV1355_LON_Q_SELECT_MSK |
++	       ADMV1355_LON_I_SELECT_MSK;
++	if (val != ADMV1355_LON_EN_MSK)
++		return 0;
++
++	if (admv1355_lon_check(st))
++		return 0;
++
++	return admv1355_run_lo_nulling(st);
++}
++
++static ssize_t admv1355_write_lon_calibration(struct iio_dev *indio_dev,
++					      uintptr_t private,
++					      const struct iio_chan_spec *chan,
++					      const char *buf, size_t len)
++{
++	struct admv1355_state *st = iio_priv(indio_dev);
++	bool run;
++	int ret;
++
++	ret = kstrtobool(buf, &run);
++	if (ret)
++		return ret;
++
++	if (!run)
++		return -EINVAL;
++
++	guard(mutex)(&st->lock);
++
++	ret = admv1355_run_lo_nulling(st);
++	if (ret)
++		return ret;
++
++	return len;
++}
++
+ static const struct iio_chan_spec_ext_info admv1355_rf_ext_info[] = {
+ 	IIO_ENUM("band", IIO_SEPARATE, &admv1355_rf_band_enum),
+ 	IIO_ENUM_AVAILABLE("band", IIO_SEPARATE, &admv1355_rf_band_enum),
+@@ -652,6 +812,11 @@ static const struct iio_chan_spec_ext_info admv1355_if_complex_ext_info[] = {
+ };
+ 
+ static const struct iio_chan_spec_ext_info admv1355_lo_ext_info[] = {
++	{
++		.name = "calibbias_calibration",
++		.shared = IIO_SEPARATE,
++		.write = admv1355_write_lon_calibration,
++	},
+ 	IIO_ENUM("sideband", IIO_SEPARATE, &admv1355_sideband_enum),
+ 	IIO_ENUM_AVAILABLE("sideband", IIO_SEPARATE, &admv1355_sideband_enum),
  	{ }
-@@ -1528,6 +1567,7 @@ static struct spi_driver admv1355_driver = {
- 	.driver = {
- 		.name = "admv1355",
- 		.of_match_table = admv1355_of_match,
-+		.pm = pm_sleep_ptr(&admv1355_pm_ops),
- 	},
- 	.probe = admv1355_probe,
- 	.id_table = admv1355_id,
+@@ -933,6 +1098,10 @@ static int admv1355_read_temp(struct admv1355_state *st, int *val)
+ 	       (int)DIV_ROUND_CLOSEST(code * ADMV1355_TEMP_SCALE_NUM,
+ 				      ADMV1355_TEMP_SCALE_DEN);
+ 
++	ret = admv1355_lon_restore(st);
++	if (ret)
++		return ret;
++
+ 	return IIO_VAL_INT;
+ }
+ 
 
 -- 
 2.43.0
