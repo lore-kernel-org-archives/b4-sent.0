@@ -1,16 +1,12 @@
 From: Christopher Lusk <clusk@northecho.dev>
-Subject: [PATCH RFC v2 0/2] iomap, ext4: don't report a truncate's -EINTR
- as a filesystem error
-Date: Mon, 07 Dec 2026 22:12:28 -0500
-Message-Id: <20261207-b4-ext4-eintr-v2-0-5131ab55a302@northecho.dev>
+Date: Mon, 07 Dec 2026 22:12:29 -0500
+Subject: [PATCH RFC v2 1/2] iomap: add iomap_zero_range_nosigcheck()
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-X-B4-Tracking: v=1; b=H4sIAAAAAAAA/3XNsQqDMBCA4VcJN3uliVZjpkKhD9C1OKg5m1sSS
- UKwiO9ecO/8w/fvkCgyJTBih0iFEwcPRqhKwOxG/yFkC0aAuqpWSqVxapC23CCxzxGt7lrbL41
- WtxYqAWukhbfTe8Pr+YChEuA45RC/56PIM/3hikSJdq71ONW9ldTdfYjZ0ezCxVKB4TiOH7ous
- F+zAAAA
-X-Change-ID: 20261128-b4-ext4-eintr-d876d9f48256
+Message-Id: <20261207-b4-ext4-eintr-v2-1-5131ab55a302@northecho.dev>
+References: <20261207-b4-ext4-eintr-v2-0-5131ab55a302@northecho.dev>
+In-Reply-To: <20261207-b4-ext4-eintr-v2-0-5131ab55a302@northecho.dev>
 To: Christian Brauner <brauner@kernel.org>, Theodore Ts'o <tytso@mit.edu>, 
  Jonathan Corbet <corbet@lwn.net>, Shuah Khan <skhan@linuxfoundation.org>, 
  Randy Dunlap <rdunlap@infradead.org>
@@ -22,215 +18,198 @@ Cc: Andreas Dilger <adilger.kernel@dilger.ca>,
  linux-xfs@vger.kernel.org, linux-fsdevel@vger.kernel.org, 
  linux-doc@vger.kernel.org, Christopher Lusk <clusk@northecho.dev>
 X-Mailer: b4 0.14.3
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1796699551; l=11875;
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1796699551; l=7602;
  i=clusk@northecho.dev; s=20261128; h=from:subject:message-id;
- bh=NyrVsBsCs/I3GdcyjYAeEX/lTTdscrdflHOlJYB9mK0=;
- b=S/hURgCXuOOF3yhME2ilAQ1+pWcprdV9+lVsP8jkylAqEoMg5t6YA/xj3x+uk3NRz2UFJdCxq
- 3M2SOzJcK+/DmiITUsI8H4Gfu/p5XX1yLUZS2CvCCGTNxNBEq26GuEb
+ bh=MVMatSswo9v2a079TsYVwcHU+pxNbus4XveYzxWwNcs=;
+ b=sxNKKNJ8AF4I0Ebwn0mSuDPISNldKP9Z6gYu7sZr2lcn67OTgef/9ZiGq8dUWSlm9lr0+IdGz
+ Gg0Bz5byBZiALBOOBfTF3+7gVhb6NptSlTPyKdrQkkvqoPvVnHY6AHm
 X-Developer-Key: i=clusk@northecho.dev; a=ed25519;
  pk=ZM3GLuxrIQN40dt+s1cLwHjpuFeiMfiEYnQ/qyYhVGo=
 X-Endpoint-Received: by B4 Relay for clusk@northecho.dev/20261128 with auth_id=1681
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-v1 was an ext4 patch that hid the -EINTR in __ext4_std_error(), which
-broke orphan cleanup and leaked orphan records, as Sashiko pointed out.
-This version adds an iomap entry point instead, so the subject and the
-recipients have changed; the ext4 people from v1 are still on Cc.
+iomap_write_begin() fails with -EINTR when a fatal signal is pending,
+and that includes the writes iomap_zero_range() makes. A filesystem that
+zeroes the tail of the EOF block after a truncate has recorded the new
+size can't undo the size change at that point, so a pending fatal signal
+shouldn't make the zeroing fail with -EINTR. The rest of the truncate
+can still fail for other reasons, as before.
 
-The -EINTR comes from the fatal-signal check in iomap_write_begin(),
-which iomap_zero_range() goes through. ext4 with buffered_iomap zeroes
-the tail of the EOF block that way, and ext4_setattr() reports any error
-from a truncate through ext4_std_error(), so a truncate-up, a
-truncate-down or an ftruncate() to the current size whose zeroing finds
-a fatal signal pending marks the filesystem in error. A truncate-down
-zeroes after it has recorded the new size (and, with a journal, the
-orphan), where it can't back out. The other two zero before they record
-a size, so they can still fail; by then an ftruncate() to the current
-size has dropped the page cache past EOF.
+Add iomap_zero_range_nosigcheck() for such a caller. It zeroes as
+iomap_zero_range() does, but accepts only a range within one block, and
+has iomap_write_begin() skip its check for a pending fatal signal. That
+is all it changes: ->iomap_begin(), folio allocation, writeback and
+reads can still fail the zeroing; a killed task can still wait for the
+folio lock, for writeback and for a read of the block, and dirty
+throttling still stops waiting for it. The choice is passed down inside
+iomap, so filesystems don't see it, and iomap_zero_range() and
+iomap_truncate_page() are unchanged.
 
-Patch 1 adds iomap_zero_range_nosigcheck(), which zeroes a range within
-one block as iomap_zero_range() does, but has iomap_write_begin() skip
-its check for a pending fatal signal. The choice is passed down inside
-iomap; filesystems don't see it. Patch 2 uses it in ext4_truncate(), for
-a truncate-down and for the other callers (cleanup after a failed
-extending write, eviction, orphan cleanup, and fs-verity setup and
-cleanup; a filesystem with the verity feature doesn't enable
-buffered_iomap). A truncate-up and an ftruncate() to the current size
-keep the check; when their zeroing fails with -EINTR, the truncate
-helpers tell ext4_setattr(), which returns it without reporting it.
-ext4_truncate_up() now sets the times only after the zeroing succeeds,
-so a truncate-up whose zeroing fails, for any reason, doesn't set them.
-What ext4_setattr() did before the zeroing stays done: removing
-privilege xattrs (which updates the ctime and the iversion) or, in the
-same call, changing the owner and its quota; the inode's jbd2 inode also
-stays attached. Every other caller of iomap_zero_range() and
-iomap_truncate_page(), in ext4 and in other filesystems, keeps its
-current behaviour.
-
-The new entry point removes only the -EINTR from iomap_write_begin()'s
-check. ->iomap_begin(), folio allocation (which can give up sooner for a
-killed task), writeback and reads can still fail the zeroing, and
-ext4_setattr() still reports those. A killed task still waits
-uninterruptibly for the lock on the folio holding the block (which can
-be larger than the block), for that folio's writeback and for a read of
-the block; dirty throttling, as before, stops waiting for it. On a
-truncate-down, if that folio was cached, truncate_pagecache() has
-already waited for its lock and writeback the same way; if not, the
-zeroing may allocate it and read the block. The one-block limit bounds
-the bytes zeroed, not the time taken.
-
-What I tried first:
-- Finishing the truncate without the zeroing leaves the old bytes past
-  the new EOF on disk, and an O_DIRECT write that grows the file from a
-  later block doesn't zero them (ext4_dio_write_checks() doesn't call
-  ext4_block_zero_eof()), so read() returned them.
-- Zeroing before the size is recorded, as I proposed in the v1 thread
-  (the order xfs_vn_setattr_size() uses before truncate_setsize()): in
-  my ext4 version, a writer that already had the EOF page (a writable
-  mapping, a pinned page, or a DMA into a mapping of it while the folio
-  is under writeback) could put the old bytes back before the new size
-  was recorded. I only tried this in ext4; it says nothing about xfs's
-  own sequence, which differs in what follows the zeroing
-  (truncate_setsize() and a flush of the range). Covering those writers
-  took redirtying the EOF folio after the commit and zeroing again if
-  truncate_pagecache() dropped it, about 140 lines in ext4_setattr() and
-  ext4_truncate_down(), and each round of review found another case it
-  missed.
-- Skipping the check in iomap_write_begin() whenever a zeroing has at
-  most a block left, with no caller opting in. That changes other
-  filesystems: xfs and gfs2 do their truncate zeroing before they change
-  the size, and today a killed task fails there with the size unchanged;
-  and a killed gfs2 punch hole would go on from its edge zeroing to
-  punch the whole range.
-- Using the new entry point for every truncate, including a truncate-up
-  and an ftruncate() to the current size. Their zeroing fails before
-  the truncate records a size, sets the times or the iversion, or
-  touches the extents or the orphan list, so there was no reason to make
-  a killed task finish them. What ext4_setattr() did before the zeroing
-  stays done, as above.
-
-Questions for the RFC:
-- Is a separate entry point what you'd want, or a flags argument to
-  iomap_zero_range() (which changes every caller), or a flag to
-  iomap_truncate_page() (which ext4 would then use), or moving the check
-  out of iomap_write_begin() into the buffered write and unshare paths,
-  or something else? And the name: the function skips one check, and
-  doesn't make the zeroing uninterruptible, so I named it for the check.
-  Is the one-block limit worth having, given that it bounds the bytes
-  zeroed but not the time taken?
-- The truncate helpers tell ext4_setattr(), through an out-parameter,
-  that their EOF zeroing failed with -EINTR before they recorded a size
-  or the times, and only that error goes unreported. Today the only
-  source of -EINTR on that path is iomap_write_begin()'s check, but
-  iomap doesn't say where an error came from, so the helpers go by the
-  errno. Is that how you'd want it, or would you rather the helpers
-  reported their own errors after the commit point?
-- Is it acceptable that a SIGKILLed truncate-down can wait without bound
-  for a folio lock, writeback or a read, as truncate_pagecache() already
-  can, and that it then goes on with the rest of the truncate? After the
-  zeroing, it still starts a transaction, discards preallocations and
-  removes every extent past the new size, which for a large file is a
-  lot of work, as it is today when the signal comes just after the
-  zeroing. I found no signal checks or killable waits there, but I
-  haven't audited every wait in jbd2. Its ordinary failures, such as
-  -ENOMEM when attaching the jbd2 inode just before the zeroing or when
-  starting the transaction, are still reported.
-
-Testing, in a 2-vCPU KVM lab on the ext4 dev tree (aceadbccd428) with
-CONFIG_TRANSPARENT_HUGEPAGE=y, ext4 4k with buffered_iomap and
-errors=remount-ro unless noted:
-- Deterministic: a BPF kprobe on the zeroing function sends SIGKILL to a
-  test process as its ftruncate() starts zeroing, for a grow (100 to
-  8192 bytes), an ftruncate() to the current size (100 bytes) and a
-  shrink (8192 to 100, with the old data fsynced); kretprobes record
-  what the zeroing and ext4_setattr() returned. The signal is pending
-  for the whole zeroing; this doesn't test one arriving during a wait
-  inside it, an allocation failure or an error from ->iomap_begin().
-  Base: all three give an ext4 error and a read-only remount. Patched,
-  with orphan_file, with ^orphan_file, without a journal, and with 1k
-  blocks: the process dies in every case, with no ext4 error and
-  e2fsck -fn clean on the unmounted image. The grow and the ftruncate()
-  to the current size fail with -EINTR and leave the size (and, for the
-  latter, the data below EOF) unchanged. The shrink completes:
-  ext4_setattr() returns 0, the size is the new one, and the old tail
-  reads as zeros on disk and, after an O_DIRECT write from a later block
-  (which doesn't zero it) grows the file again, in the page cache.
-  Growing it by truncate, write or fallocate also reads zeros, but those
-  zero the tail themselves.
-- A hole punch (4096 bytes at offset 100 in an 8192-byte file) killed
-  while zeroing its edge: on base and patched, iomap_zero_range()
-  returns -EINTR and the process dies, with no ext4 error, the data
-  outside the hole intact and e2fsck -fn clean.
-- The tests I wrote for the ext4 reordering, with a writer on the EOF
-  page during the truncate (a writable mapping, a pinned page, and an
-  O_DIRECT read into a mapping of it while dm-delay holds up its
-  writeback, for 8 KiB and 64 KiB files; for 64 KiB, the traces show
-  the EOF block in an order-4 folio during the truncate): no old bytes
-  past EOF on disk or after an O_DIRECT grow, in 3 runs each. These
-  patches don't change that ordering, so here they only check for
-  regressions.
-- A randomized stress: truncates that are SIGKILLed half the time,
-  against threads writing through mappings, O_DIRECT reads into
-  mappings and sync_file_range(), checking the on-disk tail of the EOF
-  block every 200 ms, with errors=continue: 8 runs of 30 seconds with
-  4k blocks and 4 with 1k blocks. Base: ext4 errors in every run (65
-  logged per run, which is ext4's rate limit of 10 per 5 seconds), and
-  e2fsck -fn on the unmounted image found the orphan file not clean
-  after every run.
-  Patched: no ext4 errors, and e2fsck -fn was clean after every run.
-  (The tail check also stayed clean on earlier versions of the
-  reordering that I know to be wrong, so it isn't sensitive to those
-  races.)
-- xfstests (d07dca72d245) on ext4: the 192 auto-group generic and ext4
-  tests that exercise truncate, fsx, punch or zero range, with and
-  without buffered_iomap: the same failures, not-run tests and kernel
-  messages as base. generic/363 (fsx -e 1) 100 times with
-  buffered_iomap: all passed.
-- xfstests on xfs (4k, CONFIG_XFS_WARN=y): the 185 generic tests above
-  and the 138 auto-group xfs tests that exercise truncate, fsx, punch or
-  zero range: the same failures, not-run tests and kernel messages as
-  base.
-- With KASAN and PROVE_LOCKING: the deterministic tests (orphan_file
-  and no journal), two of the writer tests and the buffered_iomap
-  xfstests list, with no KASAN or lockdep reports and the same xfstests
-  results as base; generic/363 passed the 47 runs that fit in the time
-  limit.
-- Not tested: a crash part way through a truncate (every e2fsck check
-  above follows a clean unmount; unless something fails, a killed
-  truncate-down now goes through the same steps on disk, in the same
-  order, as one that isn't killed), fault injection after the zeroing,
-  block sizes larger than PAGE_SIZE, and the new function's checks for
-  an invalid range.
-
-The patches, the reproducers and the tests were drafted with LLM
-assistance; I reviewed, tested and edited them.
-
+Signed-off-by: Christopher Lusk <clusk@northecho.dev>
 ---
-Changes in v2:
-- Add iomap_zero_range_nosigcheck() and use it for ext4's EOF zeroing
-  after a truncate-down has committed, instead of hiding the error in
-  __ext4_std_error() (Sashiko review); a truncate-up or same-size
-  truncate that gets the -EINTR now returns it without reporting it. Now
-  a two-patch series with new recipients.
-- v1 described the interrupted path as truncate-up; a truncate in any
-  direction whose EOF isn't block-aligned is affected.
-- Link to v1: https://lore.kernel.org/r/20261128-b4-ext4-eintr-v1-1-dc38ab39d1e7@northecho.dev
+ Documentation/filesystems/iomap/operations.rst |  7 +++
+ fs/iomap/buffered-io.c                         | 59 +++++++++++++++++++++-----
+ include/linux/iomap.h                          |  3 ++
+ 3 files changed, 59 insertions(+), 10 deletions(-)
 
----
-Christopher Lusk (2):
-      iomap: add iomap_zero_range_nosigcheck()
-      ext4: don't report a truncate's -EINTR as a filesystem error
+diff --git a/Documentation/filesystems/iomap/operations.rst b/Documentation/filesystems/iomap/operations.rst
+index a5784dee0850..ed298c2997ee 100644
+--- a/Documentation/filesystems/iomap/operations.rst
++++ b/Documentation/filesystems/iomap/operations.rst
+@@ -305,6 +305,13 @@ operation.
+ everything after the EOF block.
+ ``IOMAP_ZERO`` will be passed as the ``flags`` argument to
+ ``begin``.
++A filesystem that zeroes the EOF block after it has recorded the new
++size, and so cannot back out if the zeroing fails, can call
++``iomap_zero_range_nosigcheck`` instead, for a range within one
++fsblock: ``iomap_write_begin`` then skips its check for a pending fatal
++signal, and nothing else about the zeroing changes.
++A range that is not within one fsblock is a caller bug: the function
++warns and returns ``-EINVAL``.
+ Callers typically hold ``i_rwsem`` and ``invalidate_lock`` in exclusive
+ mode before calling this function.
+ 
+diff --git a/fs/iomap/buffered-io.c b/fs/iomap/buffered-io.c
+index 25915c0f5e1c..c43be7cef800 100644
+--- a/fs/iomap/buffered-io.c
++++ b/fs/iomap/buffered-io.c
+@@ -1033,7 +1033,7 @@ static int iomap_write_begin_inline(const struct iomap_iter *iter,
+  */
+ static int iomap_write_begin(struct iomap_iter *iter,
+ 		const struct iomap_write_ops *write_ops, struct folio **foliop,
+-		size_t *poffset, u64 *plen)
++		size_t *poffset, u64 *plen, bool check_signal)
+ {
+ 	const struct iomap *srcmap = iomap_iter_srcmap(iter);
+ 	loff_t pos;
+@@ -1045,7 +1045,7 @@ static int iomap_write_begin(struct iomap_iter *iter,
+ 	*foliop = NULL;
+ 	*plen = 0;
+ 
+-	if (fatal_signal_pending(current))
++	if (check_signal && fatal_signal_pending(current))
+ 		return -EINTR;
+ 
+ 	folio = __iomap_get_folio(iter, write_ops, len);
+@@ -1231,7 +1231,7 @@ static int iomap_write_iter(struct iomap_iter *iter, struct iov_iter *i,
+ 		}
+ 
+ 		status = iomap_write_begin(iter, write_ops, &folio, &offset,
+-				&bytes);
++				&bytes, true);
+ 		if (unlikely(status)) {
+ 			iomap_write_failed(iter->inode, iter->pos, bytes);
+ 			break;
+@@ -1616,7 +1616,7 @@ static int iomap_unshare_iter(struct iomap_iter *iter,
+ 
+ 		bytes = min_t(u64, SIZE_MAX, bytes);
+ 		status = iomap_write_begin(iter, write_ops, &folio, &offset,
+-				&bytes);
++				&bytes, true);
+ 		if (unlikely(status))
+ 			return status;
+ 		if (iomap->flags & IOMAP_F_STALE)
+@@ -1677,7 +1677,7 @@ static inline int iomap_zero_iter_flush_and_stale(struct iomap_iter *i)
+ }
+ 
+ static int iomap_zero_iter(struct iomap_iter *iter, bool *did_zero,
+-		const struct iomap_write_ops *write_ops)
++		const struct iomap_write_ops *write_ops, bool check_signal)
+ {
+ 	u64 bytes = iomap_length(iter);
+ 	bool zeroed = false;
+@@ -1692,7 +1692,7 @@ static int iomap_zero_iter(struct iomap_iter *iter, bool *did_zero,
+ 
+ 		bytes = min_t(u64, SIZE_MAX, bytes);
+ 		status = iomap_write_begin(iter, write_ops, &folio, &offset,
+-				&bytes);
++				&bytes, check_signal);
+ 		if (status)
+ 			return status;
+ 		if (iter->iomap.flags & IOMAP_F_STALE)
+@@ -1767,10 +1767,11 @@ iomap_fill_dirty_folios(
+ }
+ EXPORT_SYMBOL_GPL(iomap_fill_dirty_folios);
+ 
+-int
+-iomap_zero_range(struct inode *inode, loff_t pos, loff_t len, bool *did_zero,
++static int
++__iomap_zero_range(struct inode *inode, loff_t pos, loff_t len, bool *did_zero,
+ 		iomap_iter_next_fn next,
+-		const struct iomap_write_ops *write_ops, void *private)
++		const struct iomap_write_ops *write_ops, void *private,
++		bool check_signal)
+ {
+ 	struct folio_batch fbatch;
+ 	struct iomap_iter iter = {
+@@ -1812,12 +1813,50 @@ iomap_zero_range(struct inode *inode, loff_t pos, loff_t len, bool *did_zero,
+ 			continue;
+ 		}
+ 
+-		iter.status = iomap_zero_iter(&iter, did_zero, write_ops);
++		iter.status = iomap_zero_iter(&iter, did_zero, write_ops,
++				check_signal);
+ 	}
+ 	return ret;
+ }
++
++int
++iomap_zero_range(struct inode *inode, loff_t pos, loff_t len, bool *did_zero,
++		iomap_iter_next_fn next,
++		const struct iomap_write_ops *write_ops, void *private)
++{
++	return __iomap_zero_range(inode, pos, len, did_zero, next, write_ops,
++			private, true);
++}
+ EXPORT_SYMBOL_GPL(iomap_zero_range);
+ 
++/*
++ * Zero a range that lies within one fsblock, as iomap_zero_range() does, but
++ * without iomap_write_begin()'s check for a pending fatal signal: for a caller
++ * that can't back out of a partly done operation, such as a truncate zeroing
++ * the tail of the EOF block after it has recorded the new size. A range that
++ * isn't within one fsblock is a caller bug. Only that check is skipped:
++ * ->iomap_begin(), folio allocation, writeback and reads can still fail the
++ * zeroing, a killed task still waits uninterruptibly for the folio lock,
++ * writeback and reads, and dirty throttling still stops waiting for it.
++ */
++int
++iomap_zero_range_nosigcheck(struct inode *inode, loff_t pos, loff_t len,
++		bool *did_zero, iomap_iter_next_fn next,
++		const struct iomap_write_ops *write_ops, void *private)
++{
++	unsigned int blocksize = i_blocksize(inode);
++
++	if (WARN_ON_ONCE(pos < 0 || len < 0 ||
++			 len > blocksize - (pos & (blocksize - 1)) ||
++			 pos > LLONG_MAX - len))
++		return -EINVAL;
++	if (!len)
++		return 0;
++	return __iomap_zero_range(inode, pos, len, did_zero, next, write_ops,
++			private, false);
++}
++EXPORT_SYMBOL_GPL(iomap_zero_range_nosigcheck);
++
+ int
+ iomap_truncate_page(struct inode *inode, loff_t pos, bool *did_zero,
+ 		iomap_iter_next_fn next,
+diff --git a/include/linux/iomap.h b/include/linux/iomap.h
+index 78a1b7603a4f..a780990d95d1 100644
+--- a/include/linux/iomap.h
++++ b/include/linux/iomap.h
+@@ -454,6 +454,9 @@ unsigned int iomap_fill_dirty_folios(struct iomap_iter *iter, loff_t *start,
+ int iomap_zero_range(struct inode *inode, loff_t pos, loff_t len,
+ 		bool *did_zero, iomap_iter_next_fn next,
+ 		const struct iomap_write_ops *write_ops, void *private);
++int iomap_zero_range_nosigcheck(struct inode *inode, loff_t pos,
++		loff_t len, bool *did_zero, iomap_iter_next_fn next,
++		const struct iomap_write_ops *write_ops, void *private);
+ int iomap_truncate_page(struct inode *inode, loff_t pos, bool *did_zero,
+ 		iomap_iter_next_fn next,
+ 		const struct iomap_write_ops *write_ops, void *private);
 
- Documentation/filesystems/iomap/operations.rst |   7 ++
- fs/ext4/inode.c                                | 100 +++++++++++++++++++------
- fs/iomap/buffered-io.c                         |  59 ++++++++++++---
- include/linux/iomap.h                          |   3 +
- 4 files changed, 136 insertions(+), 33 deletions(-)
----
-base-commit: aceadbccd428fb8e6593b27a3091d961f80225d1
-change-id: 20261128-b4-ext4-eintr-d876d9f48256
-
-Best regards,
 -- 
-Christopher Lusk <clusk@northecho.dev>
+2.56.1
 
