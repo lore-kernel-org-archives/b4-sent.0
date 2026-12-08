@@ -1,77 +1,102 @@
-From: =?utf-8?q?Orkun_Emin_Sar=C4=B1?= <sariorkunemin@gmail.com>
-Date: Wed, 09 Dec 2026 00:16:09 +0300
-Subject: [PATCH] ext4: don't enable verity on inodes using the buffered
- iomap path
+From: Mohammadreza Hendiani <reza@hendiani.de>
+Date: Tue, 08 Dec 2026 22:16:31 +0100
+Subject: [PATCH] HID: Intel-thc-hid: Intel-thc: Copy every page of a read
+ DMA frame
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
-Content-Transfer-Encoding: 8bit
-Message-Id: <20261209-ext4-verity-iomap-v1-1-63635f0b4fbd@gmail.com>
-X-B4-Tracking: v=1; b=H4sIAAAAAAAC/yXMzQ5FMBBA4VeRWZukrUbEq4jFYDASP2l7xY14d
- 8XyW5xzgmcn7KFMTnC8i5d1idBpAu1Iy8AoXTQYZXJtVIF8BIt7jMIfZZ1pQ22JepU1NusIYrc
- 57uV4n1X92f+aidvwjOC6bgpuWSp1AAAA
-X-Change-ID: 20261208-ext4-verity-iomap-14aaf03b43da
-To: Theodore Ts'o <tytso@mit.edu>, 
- Andreas Dilger <adilger.kernel@dilger.ca>, 
- Baokun Li <libaokun@linux.alibaba.com>, Jan Kara <jack@suse.cz>, 
- Ojaswin Mujoo <ojaswin@linux.ibm.com>, 
- "Ritesh Harjani (IBM)" <ritesh.list@gmail.com>, 
- Zhang Yi <yi.zhang@huawei.com>
-Cc: Eric Biggers <ebiggers@kernel.org>, fsverity@lists.linux.dev, 
- linux-ext4@vger.kernel.org, linux-kernel@vger.kernel.org, 
- =?utf-8?q?Orkun_Emin_Sar=C4=B1?= <sariorkunemin@gmail.com>
-X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1796764569; l=1600;
- i=sariorkunemin@gmail.com; s=20261103; h=from:subject:message-id;
- bh=Dp75kjidrR8YldQmpCJyZPeXMUNrGu5HefBks/cWLxs=;
- b=83si7jf+ue434YP2t5jsJFWppp85MdPwLN8Wj6ebgM+D5oiUBvaHku2yYNMTC9nzFyuVhZQ3z
- 9WGHSY7e0VpDwrGnITU0gsZI6tVhM3iT6ougbPheT/TBmh1Rg9i5I1S
-X-Developer-Key: i=sariorkunemin@gmail.com; a=ed25519;
- pk=MJ3Y3somkGDQVAXOSR189QAqWOcfzYCRkL1cSQgJXnE=
-X-Endpoint-Received: by B4 Relay for sariorkunemin@gmail.com/20261103 with auth_id=1408
+Content-Transfer-Encoding: 7bit
+Message-Id: <20261208-sp9-101-thc-sg-copy-v1-1-bfd750976b45@hendiani.de>
+X-B4-Tracking: v=1; b=H4sIAAAAAAAC/x3MTQqEMAxA4atI1gaaOvh3FXHhZFLNRksjooh3t
+ 8zyW7x3g0lSMeiLG5IcarqtGVQWwMu0zoL6ywbvfE3etWixQ3KE+8JoM/IWL2zcp6JvYA5SQy5
+ jkqDn/zqMz/MCQ2Oc8WUAAAA=
+X-Change-ID: 20261208-sp9-101-thc-sg-copy-70431bfccfe6
+To: Even Xu <even.xu@intel.com>, Xinpeng Sun <xinpeng.sun@intel.com>, 
+ Jiri Kosina <jikos@kernel.org>, Benjamin Tissoires <bentiss@kernel.org>
+Cc: linux-input@vger.kernel.org, linux-kernel@vger.kernel.org, 
+ Mohammadreza Hendiani <reza@hendiani.de>
+X-Mailer: b4 0.14.3
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1796764597; l=3485;
+ i=reza@hendiani.de; s=20261208; h=from:subject:message-id;
+ bh=VoHr3mOSgxb5LL0k9Tub7bk5IISU5rkYMfg8UDK6VkE=;
+ b=44F0Qc0PU4sBY4JWTQIzfFlx/A7JxsiF6Yc394Ro0J/JDeqjO6nSYJ0ATL/P7qmlTPfwuo8fk
+ cRnbVrZHliXCU58NKyztlPP9rJYkmCoH9O5vYHtXXLU3j4H2CWk/F9n
+X-Developer-Key: i=reza@hendiani.de; a=ed25519;
+ pk=Lr9XL4yor4Ft3kccyRWh4OOCBvUgoohhGf7yQ5DPw+U=
+X-Endpoint-Received: by B4 Relay for reza@hendiani.de/20261208 with auth_id=1808
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-ext4_enable_buffered_iomap() skips inodes on file systems with the
-verity feature, but the feature can be set later with
-EXT4_IOC_SET_TUNE_SB_PARAM. Inodes already set up keep ext4_iomap_aops.
-FS_IOC_ENABLE_VERITY on such an inode then writes the Merkle tree with
-pagecache_write(), which calls ->write_begin. ext4_iomap_aops has none,
-so the kernel calls a NULL pointer.
+read_dma_buffer() passes the number of PRD entries a frame used, as
+returned by calc_message_len(), to sg_copy_to_buffer() as the number of
+scatterlist entries to copy from. The PRD entries are built from the DMA
+segments of the mapped list, while the list has one entry per page. With
+an IOMMU, dma_map_sg() may merge pages into one segment, so a frame that
+ends in the first PRD entry can span several pages. Only the first page
+is then copied, the read fails with "Copied 4096 bytes instead of
+requested ...", and the frame is dropped. Frames of up to one page are
+not affected. This was seen with the frames of the IPTS mode that is
+under review on linux-input; no report for the quickspi or quicki2c
+drivers is known.
 
-Reject these inodes in ext4_begin_enable_verity().
+Copy from all pages of the list instead; mes_len bounds the copy, and
+max_packet_size bounds mes_len.
 
-Found with AI-assisted code review (Claude Code).
+Commit 0e13150c1a13 ("HID: Intel-thc-hid: Intel-thc: fix dma_unmap_sg()
+nents value") fixed the same mix-up of pages and segments for the unmap.
 
-Fixes: bdcbb0f19e92 ("ext4: partially enable iomap for the buffered I/O path of regular files")
-Signed-off-by: Orkun Emin Sarı <sariorkunemin@gmail.com>
+Fixes: a688404b2e20 ("HID: intel-thc-hid: intel-thc: Add THC DMA interfaces")
+Signed-off-by: Mohammadreza Hendiani <reza@hendiani.de>
 ---
-Regression in v7.4-rc1 only. Needs the buffered_iomap mount option and
-CAP_SYS_ADMIN to set the verity feature at runtime. No reproducer was
-run; build-tested with LLVM=1 W=1 and FS_VERITY=y.
----
- fs/ext4/verity.c | 4 ++++
- 1 file changed, 4 insertions(+)
+Found while testing the IPTS mode that is under review on linux-input
+(intel-ipts v11), whose frames can be larger than one page. The quickspi
+and quicki2c paths read through the same function, so they are affected
+whenever a frame is larger than 4 KiB and the IOMMU merged the pages.
 
-diff --git a/fs/ext4/verity.c b/fs/ext4/verity.c
-index 56fe3e5b33..645ff5a6a8 100644
---- a/fs/ext4/verity.c
-+++ b/fs/ext4/verity.c
-@@ -83,6 +83,10 @@ static int ext4_begin_enable_verity(struct file *filp)
- 	if (IS_DAX(inode) || ext4_test_inode_flag(inode, EXT4_INODE_DAX))
- 		return -EINVAL;
+Tool use (Documentation/process/generated-content.rst): Claude Code
+with Claude Opus 5.5 traced the "Copied 4096 bytes instead of requested"
+error to this line, wrote the change and the commit message, searched
+intel-thc-hid for the same mix-up of pages and DMA segments (the other
+users are correct: the PRD fill walks the segments, the unmap and the
+TX copy use the page count), and ran checkpatch and W=1 builds with gcc,
+clang and sparse.
+
+I tested this on my Surface Pro 9 together with the intel-ipts v11
+series. Without this patch, using the pen dropped frames with
+"Copied 4096 bytes instead of requested 4404". With the patch, the
+error is gone: touch and pen work, also tested after ten suspend and
+resume cycles.
+
+Written with the help of an AI coding assistant (Claude Code).
+I reviewed the change and tested it myself.
+---
+ drivers/hid/intel-thc-hid/intel-thc/intel-thc-dma.c | 8 +++++++-
+ 1 file changed, 7 insertions(+), 1 deletion(-)
+
+diff --git a/drivers/hid/intel-thc-hid/intel-thc/intel-thc-dma.c b/drivers/hid/intel-thc-hid/intel-thc/intel-thc-dma.c
+index c80ef8c2057..28b79094674 100644
+--- a/drivers/hid/intel-thc-hid/intel-thc/intel-thc-dma.c
++++ b/drivers/hid/intel-thc-hid/intel-thc/intel-thc-dma.c
+@@ -640,8 +640,14 @@ static int read_dma_buffer(struct thc_device *dev,
+ 		return -EMSGSIZE;
+ 	}
  
-+	/* pagecache_write() needs ->write_begin, which ext4_iomap_aops lacks */
-+	if (ext4_inode_buffered_iomap(inode))
-+		return -EOPNOTSUPP;
-+
- 	if (ext4_verity_in_progress(inode))
- 		return -EBUSY;
- 
++	/*
++	 * nent counts PRD entries, which follow the DMA segments; with an IOMMU
++	 * one segment can span several pages of the CPU list. Walk all pages
++	 * and let mes_len bound the copy.
++	 */
+ 	sg = read_config->sgls[prd_table_index];
+-	ret = sg_copy_to_buffer(sg, nent, read_buff, mes_len);
++	ret = sg_copy_to_buffer(sg, read_config->sgls_nent_pages[prd_table_index],
++				read_buff, mes_len);
+ 	if (ret != mes_len) {
+ 		dev_err_once(dev->dev, "Copied %zu bytes instead of requested %zu\n",
+ 			     ret, mes_len);
 
 ---
-base-commit: 6628e7d4c6b25c8d18f1345e3a20d21829aae7e4
-change-id: 20261208-ext4-verity-iomap-14aaf03b43da
+base-commit: aebb7274476403040d582c61478df8f4a7bf9cd3
+change-id: 20261208-sp9-101-thc-sg-copy-70431bfccfe6
 
 Best regards,
---  
-Orkun Emin Sarı <sariorkunemin@gmail.com>
+-- 
+Mohammadreza Hendiani <reza@hendiani.de>
 
