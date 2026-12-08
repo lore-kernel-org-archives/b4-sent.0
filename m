@@ -1,129 +1,76 @@
-From: Anatoliy Oleinikov <admin@wizle.tech>
-Date: Tue, 08 Dec 2026 20:16:11 +0000
-Subject: [PATCH net-next 4/4] net: dsa: count the MDB entries of user ports
+From: James Buck <jbuck2005@gmail.com>
+Subject: [PATCH 0/2] hwmon: (scmi) Keep sensors on platforms without
+ SENSOR_CONFIG_SET
+Date: Tue, 08 Dec 2026 15:22:39 -0500
+Message-Id: <20261208-scmi-cfg-v1-0-05705bc92b5b@gmail.com>
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261208-mdb-pair-v1-4-eb19e70f21de@wizle.tech>
-References: <20261208-mdb-pair-v1-0-eb19e70f21de@wizle.tech>
-In-Reply-To: <20261208-mdb-pair-v1-0-eb19e70f21de@wizle.tech>
-To: netdev@vger.kernel.org
-Cc: "David S. Miller" <davem@davemloft.net>, 
- Eric Dumazet <edumazet@kernel.org>, Jakub Kicinski <kuba@kernel.org>, 
- Paolo Abeni <pabeni@redhat.com>, Simon Horman <horms@kernel.org>, 
- Nikolay Aleksandrov <razor@blackwall.org>, Ido Schimmel <idosch@nvidia.com>, 
- Andrew Lunn <andrew@lunn.ch>, Vladimir Oltean <olteanv@gmail.com>, 
- Willem de Bruijn <willemb@google.com>, Jonathan Corbet <corbet@lwn.net>, 
- Shuah Khan <skhan@linuxfoundation.org>, 
- Randy Dunlap <rdunlap@infradead.org>, 
- =?utf-8?q?Jens_Emil_Schulz_=C3=98stergaard?= <jensemil.schulzostergaard@microchip.com>, 
- bridge@lists.linux.dev, linux-doc@vger.kernel.org, 
- Anatoliy Oleinikov <admin@wizle.tech>
-X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1796760969; l=3875;
- i=admin@wizle.tech; s=20261202; h=from:subject:message-id;
- bh=NcaKYvBFxU+lFiH3fjD0jNSI3RiaTe1ALNRiLrg8fkM=;
- b=lek4GAUCKkXH1byNJEZo1ZKzi/bDpKC2uURBMTkXGlhR/yxvlyJcjr95rJgAmo+PVOHMrW91H
- LwuBT/wECzRAdv/Ey4Jf+YrvMipbB/+G/Ko6pJa/nrk0I3ARz8ia0Vz
-X-Developer-Key: i=admin@wizle.tech; a=ed25519;
- pk=hbyYTn3b70/Mc+SQK74Eisxf7NdLpEDQYKQqi8345mA=
-X-Endpoint-Received: by B4 Relay for admin@wizle.tech/20261202 with auth_id=1720
+X-B4-Tracking: v=1; b=H4sIAAAAAAAC/6tWKk4tykwtVrJSqFYqSi3LLM7MzwNyDHUUlJIzE
+ vPSU3UzU4B8JSMDIzNDIwML3eLk3Ezd5LR03bTEpBSLJKNEw9RESyWg8oKi1LTMCrBR0bG1tQB
+ 3SIZ0WgAAAA==
+X-Change-ID: 20261208-scmi-cfg-fabd8b2a1ea9
+To: Sudeep Holla <sudeep.holla@kernel.org>, 
+ Cristian Marussi <cristian.marussi@arm.com>, 
+ Guenter Roeck <linux@roeck-us.net>
+Cc: arm-scmi@vger.kernel.org, linux-arm-kernel@lists.infradead.org, 
+ linux-hwmon@vger.kernel.or, linux-kernel@vger.kernel.orgg, 
+ James Buck <jbuck2005+linux@gmail.com>, stable@vger.kernel.org, 
+ Marek Vasut <marek.vasut@mailbox.org>
+X-Mailer: b4 0.14.3
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1796761360; l=1939;
+ i=jbuck2005@gmail.com; s=20261208; h=from:subject:message-id;
+ bh=wibCjZKFlSy67kQYJXa/JtbhzsXx+2C6dDfZBWXm+bg=;
+ b=jBQhqJcQqe1nybww8Pwp1FfZv1I/XNOqGRGkKa9D4BqGHWqlHCk53FNECkBp5280Rs1dWXqoT
+ apsGIpyKGPQA8vNSRx8IMuK2ctOEux9WvmGOKzaz6CES4V/GLIMo3oj
+X-Developer-Key: i=jbuck2005@gmail.com; a=ed25519;
+ pk=LmNzr/W1tT/QVymgnQF1QVNS3MKhPSgg38UOQ0gYYGw=
+X-Endpoint-Received: by B4 Relay for jbuck2005@gmail.com/20261208 with auth_id=1805
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-IP groups that map to the same MAC address reach a port as additions of
-the same MDB entry, one for each group. DSA counts the entries of CPU and
-DSA ports, but passes those of user ports straight to the driver, so the
-deletion of one group removes the entry from the port while another
-group still needs it, and the switch stops forwarding that group there.
+Since v7.4-rc3 (and 7.3.7 in stable), scmi-hwmon enables every sensor
+with SENSOR_CONFIG_SET before it exposes the channel, and leaves the
+sensor out when that fails. Platforms whose firmware does not
+implement SENSOR_CONFIG_SET (it only exists from version 2.0 of the
+sensor protocol) fail it for every sensor, so they lose all of their
+SCMI hwmon channels and thermal zones. The thermal zones have been
+lost since 72804d1631b3 ("hwmon: (scmi) Enable sensors to assure they
+can be read"); 68af85b730f9 extended that to the hwmon channels.
 
-Count the entries of user ports too. The bridge notifies switchdev of
-each group joined and left, and replays them all when a port joins or
-leaves, so the additions and deletions pair up. An entry whose addition
-the driver refused is not counted, and its deletion on a user port
-returns -EOPNOTSUPP, as it is not offloaded there. An entry the driver
-fails to delete from a user port is dropped all the same: the bridge
-does not retry the deletion, and the entry kept would hide later
-additions from the driver.
+The CIX Sky1 firmware on my Orange Pi 6 is such a platform.
 
-Signed-off-by: Anatoliy Oleinikov <admin@wizle.tech>
+Patch 1 makes the sensor protocol ask the platform once, with
+PROTOCOL_MESSAGE_ATTRIBUTES, whether SENSOR_CONFIG_SET is there, and
+return -EOPNOTSUPP instead of sending it when it is not. Patch 2 keeps
+the sensor in scmi-hwmon in that case.
+
+Patch 2 needs patch 1, so it may be simplest to take both through one
+tree.
+
+Tested on an Orange Pi 6 (CIX Sky1, sensor protocol 1.0) with 7.3.8:
+all 20 SCMI sensors and 13 thermal zones are registered and follow the
+load.
+
+Based on v7.4-rc6, as fixes for the current cycle; both patches also
+apply to hwmon-next. On Sudeep's for-next/arm_fw/updates, where SCMI
+moves to drivers/firmware/arm/scmi/, patch 1 conflicts in one context
+line only (devm_kcalloc() vs devm_kzalloc_objs()). I can send a version
+on that branch if that is preferred.
+
 ---
- Documentation/networking/dsa/dsa.rst |  4 +++-
- net/dsa/switch.c                     | 27 +++++++++------------------
- 2 files changed, 12 insertions(+), 19 deletions(-)
+James Buck (2):
+      firmware: arm_scmi: sensors: Report a missing SENSOR_CONFIG_SET
+      hwmon: (scmi) Keep sensors the platform cannot configure
 
-diff --git a/Documentation/networking/dsa/dsa.rst b/Documentation/networking/dsa/dsa.rst
-index 7edfdd555..ab3462496 100644
---- a/Documentation/networking/dsa/dsa.rst
-+++ b/Documentation/networking/dsa/dsa.rst
-@@ -1013,7 +1013,9 @@ Bridge VLAN filtering
- - ``port_mdb_add``: bridge layer function invoked when the bridge wants to install
-   a multicast database entry. The switch hardware should be programmed with the
-   specified address in the specified VLAN ID in the forwarding database
--  associated with this VLAN ID.
-+  associated with this VLAN ID. DSA counts the entries of every port, so that
-+  IP groups which map to the same address install it once and remove it with
-+  the last of them.
- 
- - ``port_mdb_del``: bridge layer function invoked when the bridge wants to remove a
-   multicast database entry, the switch hardware should be programmed to delete
-diff --git a/net/dsa/switch.c b/net/dsa/switch.c
-index e9bef66fe..5e06150c6 100644
---- a/net/dsa/switch.c
-+++ b/net/dsa/switch.c
-@@ -173,14 +173,9 @@ static int dsa_port_do_mdb_add(struct dsa_port *dp,
- 	int port = dp->index;
- 	int err = 0;
- 
--	/* No need to bother with refcounting for user ports */
--	if (!(dsa_port_is_cpu(dp) || dsa_port_is_dsa(dp))) {
--		err = ds->ops->port_mdb_add(ds, port, mdb, db);
--		trace_dsa_mdb_add_hw(dp, mdb->addr, mdb->vid, &db, err);
--
--		return err;
--	}
--
-+	/* Counted on user ports too: IP groups that share a MAC address each
-+	 * add it.
-+	 */
- 	mutex_lock(&dp->addr_lists_lock);
- 
- 	a = dsa_mac_addr_find(&dp->mdbs, mdb->addr, mdb->vid, db);
-@@ -225,20 +220,13 @@ static int dsa_port_do_mdb_del(struct dsa_port *dp,
- 	int port = dp->index;
- 	int err = 0;
- 
--	/* No need to bother with refcounting for user ports */
--	if (!(dsa_port_is_cpu(dp) || dsa_port_is_dsa(dp))) {
--		err = ds->ops->port_mdb_del(ds, port, mdb, db);
--		trace_dsa_mdb_del_hw(dp, mdb->addr, mdb->vid, &db, err);
--
--		return err;
--	}
--
- 	mutex_lock(&dp->addr_lists_lock);
- 
- 	a = dsa_mac_addr_find(&dp->mdbs, mdb->addr, mdb->vid, db);
- 	if (!a) {
- 		trace_dsa_mdb_del_not_found(dp, mdb->addr, mdb->vid, &db);
--		err = -ENOENT;
-+		/* The driver may have refused to offload it to a user port */
-+		err = dsa_port_is_user(dp) ? -EOPNOTSUPP : -ENOENT;
- 		goto out;
- 	}
- 
-@@ -250,7 +238,10 @@ static int dsa_port_do_mdb_del(struct dsa_port *dp,
- 
- 	err = ds->ops->port_mdb_del(ds, port, mdb, db);
- 	trace_dsa_mdb_del_hw(dp, mdb->addr, mdb->vid, &db, err);
--	if (err) {
-+	/* The bridge does not retry a deletion from a user port, and the entry
-+	 * kept would hide its later additions from the driver.
-+	 */
-+	if (err && !dsa_port_is_user(dp)) {
- 		refcount_set(&a->refcount, 1);
- 		goto out;
- 	}
+ drivers/firmware/arm_scmi/sensors.c | 12 ++++++++++++
+ drivers/hwmon/scmi-hwmon.c          |  7 ++++++-
+ include/linux/scmi_protocol.h       |  3 ++-
+ 3 files changed, 20 insertions(+), 2 deletions(-)
+---
+base-commit: a881f0a88e12fc971c84ea699875540ecc3681e0
+change-id: 20261208-scmi-cfg-fabd8b2a1ea9
 
+Best regards,
 -- 
-2.39.5
+James Buck <jbuck2005@gmail.com>
 
