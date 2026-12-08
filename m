@@ -1,10 +1,10 @@
 From: Rodrigo Alencar <rodrigo.alencar@analog.com>
-Date: Mon, 07 Dec 2026 20:07:22 -0600
-Subject: [PATCH 10/11] iio: ABI: add docs for admv1355 sysfs entries
+Date: Mon, 07 Dec 2026 20:07:23 -0600
+Subject: [PATCH 11/11] docs: iio: add documentation for the admv1355 driver
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261207-admv1355-driver-v1-10-4d025b50725c@analog.com>
+Message-Id: <20261207-admv1355-driver-v1-11-4d025b50725c@analog.com>
 References: <20261207-admv1355-driver-v1-0-4d025b50725c@analog.com>
 In-Reply-To: <20261207-admv1355-driver-v1-0-4d025b50725c@analog.com>
 To: George Mois <george.mois@analog.com>, linux-iio@vger.kernel.org, 
@@ -19,258 +19,604 @@ Cc: =?utf-8?q?Nuno_S=C3=A1?= <nuno.sa@analog.com>,
  Shuah Khan <skhan@linuxfoundation.org>, 
  Randy Dunlap <rdunlap@infradead.org>
 X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1796695686; l=11202;
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1796695686; l=20256;
  i=rodrigo.alencar@analog.com; s=default; h=from:subject:message-id;
- bh=b7TMa/ZEwNyFCk42SioGkkvl3g1mdhQX2Q0zs9LnZjQ=;
- b=rUmHoLiK8qw8haPLQDLXQfshfQibucjplCS3EOCyEWa/wot4uTtHOKYtA5eg1SMWyttUPBCXW
- iwckwR+6VMBC5O/4VhNHbub+C5cvjfmnwkg/jggEunjL/TUfpc+ZB7i
+ bh=5YAVw3Ogvn9U6IL6iVr4Tch2J/GvsH0cnFno+QVU9Bw=;
+ b=hMPk8J8Z2frk5pyAnQ64BmVnB2E/re9dt14Hf+FVBajjYG3DmIEamzwYpBBxR/BO7xHZuoTHl
+ tJpe3DXiQMsCK7f4slHIUJnHGgqgGrWI/Y2l1oAfzjwAcOEU+TZQWV9
 X-Developer-Key: i=rodrigo.alencar@analog.com; a=ed25519;
  pk=ULeHbgU/OYh/PG/4anHDfLgldFItQHAhOktYRVLMFRo=
 X-Endpoint-Received: by B4 Relay for rodrigo.alencar@analog.com/default with auth_id=561
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-Document the device-specific sysfs attributes of the ADMV1355 driver:
-
-- band selection for channels served by per-band signal chains.
-- mixer sideband selection for the LO channel.
-- unscaled I/Q phase calibration.
-- calibbias_calibration, to run the automatic offset calibration of a
-  channel, such as the LO leakage nulling.
-- filter_preset and hardwaregain_preset, to select the predefined
-  settings, such as the LUT entries, applied by the device.
-- filter_low_pass_raw and filter_high_pass_raw, the unscaled settings
-  of filters whose cutoff frequency is not characterized for each
-  setting.
-
-Extend the generic filter_type ABI to altvoltage channels, add the
-"narrowband" value, and describe "wideband" for tunable filters, as
-used by the LO harmonic-reject filters.
-
-Also document the standard attributes of altvoltage channels that the
-driver creates: add them to the generic hardwaregain, label and
-calibbias_available entries, and add an entry for the frequency of
-altvoltage inputs.
+Document the ADMV1355 driver: the channels and their attributes for the
+inputs, the LO and mixer, and the RF output, and the lookup tables,
+including the firmware formats used to load them and usage examples.
 
 Signed-off-by: Rodrigo Alencar <rodrigo.alencar@analog.com>
 ---
- Documentation/ABI/testing/sysfs-bus-iio            |  32 ++++++-
- .../ABI/testing/sysfs-bus-iio-frequency-admv1355   | 102 +++++++++++++++++++++
- MAINTAINERS                                        |   1 +
- 3 files changed, 132 insertions(+), 3 deletions(-)
+ Documentation/iio/admv1355.rst | 547 +++++++++++++++++++++++++++++++++++++++++
+ Documentation/iio/index.rst    |   1 +
+ MAINTAINERS                    |   1 +
+ 3 files changed, 549 insertions(+)
 
-diff --git a/Documentation/ABI/testing/sysfs-bus-iio b/Documentation/ABI/testing/sysfs-bus-iio
-index 83eb616862ea..3a6838991f64 100644
---- a/Documentation/ABI/testing/sysfs-bus-iio
-+++ b/Documentation/ABI/testing/sysfs-bus-iio
-@@ -576,6 +576,8 @@ Description:
- 		for gyroscope)/
- 
- What:		/sys/bus/iio/devices/iio:deviceX/in_accel_calibbias_available
-+What:		/sys/bus/iio/devices/iio:deviceX/in_altvoltageY_i_calibbias_available
-+What:		/sys/bus/iio/devices/iio:deviceX/in_altvoltageY_q_calibbias_available
- What:		/sys/bus/iio/devices/iio:deviceX/in_anglvel_calibbias_available
- What:		/sys/bus/iio/devices/iio:deviceX/in_temp_calibbias_available
- What:		/sys/bus/iio/devices/iio:deviceX/in_proximity_calibbias_available
-@@ -718,6 +720,9 @@ Description:
- 		yield value with any standardized unit.
- 
- What:		/sys/bus/iio/devices/iio:deviceX/out_voltageY_hardwaregain
-+What:		/sys/bus/iio/devices/iio:deviceX/out_altvoltageY_hardwaregain
-+What:		/sys/bus/iio/devices/iio:deviceX/in_altvoltageY_i_hardwaregain
-+What:		/sys/bus/iio/devices/iio:deviceX/in_altvoltageY_q_hardwaregain
- What:		/sys/bus/iio/devices/iio:deviceX/in_intensity_hardwaregain
- What:		/sys/bus/iio/devices/iio:deviceX/in_intensity_red_hardwaregain
- What:		/sys/bus/iio/devices/iio:deviceX/in_intensity_green_hardwaregain
-@@ -731,11 +736,15 @@ Description:
- 		<type>_hardwaregain is used.
- 
- What:		/sys/bus/iio/devices/iio:deviceX/in_intensity_hardwaregain_available
-+What:		/sys/bus/iio/devices/iio:deviceX/out_altvoltageY_hardwaregain_available
-+What:		/sys/bus/iio/devices/iio:deviceX/in_altvoltageY_i_hardwaregain_available
-+What:		/sys/bus/iio/devices/iio:deviceX/in_altvoltageY_q_hardwaregain_available
- KernelVersion:	5.10
- Contact:	linux-iio@vger.kernel.org
- Description:
--		Lists all available hardware applied gain factors. Shared across all
--		channels.
-+		Lists all available hardware applied gain factors, shared across
-+		all channels of the type, or of channel Y if the attribute name
-+		includes its index.
- 
- What:		/sys/.../in_accel_filter_low_pass_3db_frequency
- What:		/sys/.../in_magn_filter_low_pass_3db_frequency
-@@ -839,6 +848,13 @@ Description:
- 		operation. Y may be suppressed if all outputs are controlled
- 		together.
- 
-+What:		/sys/bus/iio/devices/iio:deviceX/in_altvoltageY_frequency
-+KernelVersion:	7.5
-+Contact:	linux-iio@vger.kernel.org
-+Description:
-+		Frequency of the signal at input channel Y, in Hz, such as the
-+		local oscillator (LO) input of a mixer.
-+
- What:		/sys/bus/iio/devices/iio:deviceX/out_altvoltageY_frequency
- What:		/sys/bus/iio/devices/iio:deviceX/out_altcurrentY_frequency
- KernelVersion:	3.4.0
-@@ -2190,8 +2206,10 @@ Description:
- 		Raw counter device counters direction for channel Y.
- 
- What:		/sys/bus/iio/devices/iio:deviceX/in_altcurrentY_label
-+What:		/sys/bus/iio/devices/iio:deviceX/in_altvoltageY_label
- What:		/sys/bus/iio/devices/iio:deviceX/in_voltageY_label
- What:		/sys/bus/iio/devices/iio:deviceX/out_altcurrentY_label
-+What:		/sys/bus/iio/devices/iio:deviceX/out_altvoltageY_label
- What:		/sys/bus/iio/devices/iio:deviceX/out_voltageY_label
- KernelVersion:	5.8
- Contact:	linux-iio@vger.kernel.org
-@@ -2472,6 +2490,7 @@ Description:
- 
- What:		/sys/bus/iio/devices/iio:deviceX/filter_type_available
- What:		/sys/bus/iio/devices/iio:deviceX/in_voltage-voltage_filter_type_available
-+What:		/sys/bus/iio/devices/iio:deviceX/in_altvoltageY_filter_type_available
- KernelVersion:	6.1
- Contact:	linux-iio@vger.kernel.org
- Description:
-@@ -2509,10 +2528,17 @@ Description:
- 		* "sinc6" - The digital sinc6 filter. balance between noise
- 		  rejection and settling time.
- 		* "wideband" - filter with wideband low ripple passband
--		  and sharp transition band.
-+		  and sharp transition band. For tunable filters, a setting
-+		  covering a wide frequency range, for signals whose frequency
-+		  changes continuously, at the expense of rejection.
-+		* "narrowband" - Tunable filter set for a narrow frequency
-+		  range around the signal, for the best rejection of
-+		  unwanted content. Needs retuning when the signal frequency
-+		  changes.
- 
- What:		/sys/bus/iio/devices/iio:deviceX/filter_type
- What:		/sys/bus/iio/devices/iio:deviceX/in_voltageY-voltageZ_filter_type
-+What:		/sys/bus/iio/devices/iio:deviceX/in_altvoltageY_filter_type
- KernelVersion:	6.1
- Contact:	linux-iio@vger.kernel.org
- Description:
-diff --git a/Documentation/ABI/testing/sysfs-bus-iio-frequency-admv1355 b/Documentation/ABI/testing/sysfs-bus-iio-frequency-admv1355
+diff --git a/Documentation/iio/admv1355.rst b/Documentation/iio/admv1355.rst
 new file mode 100644
-index 000000000000..0148d3b92f63
+index 000000000000..1bc1dc3ad070
 --- /dev/null
-+++ b/Documentation/ABI/testing/sysfs-bus-iio-frequency-admv1355
-@@ -0,0 +1,102 @@
-+What:		/sys/bus/iio/devices/iio:deviceX/in_altvoltageY_band
-+What:		/sys/bus/iio/devices/iio:deviceX/out_altvoltageY_band
-+KernelVersion:	7.5
-+Contact:	linux-iio@vger.kernel.org
-+Description:
-+		Select the frequency band of the channel, when the channel is
-+		served by separate signal chains, each covering a frequency
-+		band. Valid values are listed in the corresponding
-+		_band_available attribute.
++++ b/Documentation/iio/admv1355.rst
+@@ -0,0 +1,547 @@
++.. SPDX-License-Identifier: GPL-2.0-only
 +
-+What:		/sys/bus/iio/devices/iio:deviceX/in_altvoltageY_band_available
-+What:		/sys/bus/iio/devices/iio:deviceX/out_altvoltageY_band_available
-+KernelVersion:	7.5
-+Contact:	linux-iio@vger.kernel.org
-+Description:
-+		List of frequency bands supported by the channel, for example
-+		"low" and "high".
++===============
++ADMV1355 driver
++===============
 +
-+What:		/sys/bus/iio/devices/iio:deviceX/in_altvoltageY_sideband
-+KernelVersion:	7.5
-+Contact:	linux-iio@vger.kernel.org
-+Description:
-+		Select which mixing product of the local oscillator (LO)
-+		channel is kept at the mixer output: "lower" for the product
-+		below the LO frequency, "upper" for the product above it. The
-+		other product is rejected as the image.
++Microwave upconverter driver for the Analog Devices Inc. ADMV1355.
++The module name is ``admv1355``.
 +
-+What:		/sys/bus/iio/devices/iio:deviceX/in_altvoltageY_sideband_available
-+KernelVersion:	7.5
-+Contact:	linux-iio@vger.kernel.org
-+Description:
-+		List of supported sidebands: "lower" and "upper".
++* `ADMV1355 <https://www.analog.com/en/products/admv1355.html>`_
 +
-+What:		/sys/bus/iio/devices/iio:deviceX/in_altvoltageY_i_calibphase
-+What:		/sys/bus/iio/devices/iio:deviceX/in_altvoltageY_q_calibphase
-+KernelVersion:	7.5
-+Contact:	linux-iio@vger.kernel.org
-+Description:
-+		Unscaled phase calibration of the in-phase (I) or quadrature
-+		(Q) component of the channel, used to correct quadrature phase
-+		imbalance, for example to improve image rejection.
++The ADMV1355 is a 17.7 GHz to 55 GHz wideband microwave upconverter,
++controlled over SPI. An LO input from 8.85 GHz to 27.5 GHz is doubled and
++filtered to drive an I/Q mixer, which is fed by one of three inputs: baseband
++I/Q, complex IF or IF hybrid. The mixer output drives one of two RF output
++chains, the low band (17.7 GHz to 34 GHz) or the high band (30 GHz to 55 GHz),
++each with two attenuators and tunable filters.
 +
-+What:		/sys/bus/iio/devices/iio:deviceX/in_altvoltageY_calibbias_calibration
-+KernelVersion:	7.5
-+Contact:	linux-iio@vger.kernel.org
-+Description:
-+		Write 1 to run the automatic offset calibration of the channel,
-+		for example LO leakage nulling of a local oscillator (LO)
-+		channel. The offsets found by the calibration are applied by
-+		the device, and may not be reflected in the calibbias
-+		attributes of the channel components. Writing one of those
-+		attributes afterwards replaces all the calibrated offsets of
-+		the channel with the values of those attributes. Returns
-+		-EOPNOTSUPP if the calibration is not supported by the device
-+		configuration.
++The driver exposes the signal chain as IIO channels, and supports filter and
++gain lookup tables (LUTs) for fast switching of the device settings.
 +
-+What:		/sys/bus/iio/devices/iio:deviceX/filter_preset
-+What:		/sys/bus/iio/devices/iio:deviceX/out_altvoltageY_hardwaregain_preset
-+KernelVersion:	7.5
-+Contact:	linux-iio@vger.kernel.org
-+Description:
-+		Index of the predefined filter settings, or hardwaregain, preset
-+		applied by the device, such as an entry of a device lookup table
-+		(LUT). Writing a non-negative index applies that preset, and
-+		writing a negative value stops applying presets, reading back
-+		as -1. If the presets are selected by hardware, such as input
-+		pins or a sequencer, writing a non-negative index only enables
-+		them, and reading returns the preset currently applied. While a
-+		preset is applied, reading the attributes of the settings it
-+		controls returns the applied values, and writing them returns
-+		-EBUSY, unless the device can override the preset for that
-+		setting: the written value then applies until a preset is
-+		written again.
 +
-+What:		/sys/bus/iio/devices/iio:deviceX/filter_preset_available
-+What:		/sys/bus/iio/devices/iio:deviceX/out_altvoltageY_hardwaregain_preset_available
-+KernelVersion:	7.5
-+Contact:	linux-iio@vger.kernel.org
-+Description:
-+		Range of valid presets, given as [min step max], where -1
-+		stands for no preset.
++Channels
++========
 +
-+What:		/sys/bus/iio/devices/iio:deviceX/out_altvoltageY_filter_low_pass_raw
-+What:		/sys/bus/iio/devices/iio:deviceX/out_altvoltageY_filter_high_pass_raw
-+KernelVersion:	7.5
-+Contact:	linux-iio@vger.kernel.org
-+Description:
-+		Unscaled setting of a controllable low pass or high pass
-+		filter applied to the channel, for filters whose cutoff
-+		frequency is not characterized for each setting, so that
-+		filter_low_pass_3db_frequency or filter_high_pass_3db_frequency
-+		cannot be provided. How the setting relates to the cutoff
-+		frequency is device specific. The valid settings are given by
-+		the corresponding _available attribute.
++Each channel is identified by a label, and child channels report their parent
++channel through the ``parent`` attribute.
 +
-+What:		/sys/bus/iio/devices/iio:deviceX/out_altvoltageY_filter_low_pass_raw_available
-+What:		/sys/bus/iio/devices/iio:deviceX/out_altvoltageY_filter_high_pass_raw_available
-+KernelVersion:	7.5
-+Contact:	linux-iio@vger.kernel.org
-+Description:
-+		Range of valid unscaled filter settings, given as
-+		[min step max].
++.. flat-table::
++   :header-rows: 1
++
++   * - Channel
++     - Label
++     - Parent
++     - Description
++
++   * - ``out_altvoltage0``
++     - ``rf``
++     -
++     - RF output: band, RF attenuators and RF filters. See `RF output`_.
++
++   * - ``in_altvoltage0``
++     - ``lo``
++     -
++     - LO input. See `LO and mixer`_.
++
++   * - ``in_altvoltage0_i``, ``in_altvoltage0_q``
++     - ``lo_i``, ``lo_q``
++     - ``lo``
++     - I and Q paths of the doubled LO driving the mixer.
++
++   * - ``in_altvoltage1``
++     - ``if_complex``
++     -
++     - IF input signal chain. Not present with the baseband input. See
++       `Inputs`_.
++
++   * - ``in_altvoltage1_i``, ``in_altvoltage1_q``
++     - ``if_i``, ``if_q``
++     - ``if_complex``
++     - IF fine-adjust attenuators DSAI and DSAQ.
++
++   * - ``in_temp0``
++     - ``temp``
++     -
++     - On-chip temperature sensor, ``input`` in milli degrees Celsius.
++
++
++Inputs
++======
++
++Only one input feeds the mixer, selected by the ``adi,input-mode`` devicetree
++property, as it depends on how the board is wired:
++
++- ``baseband``: baseband I/Q inputs (BB_IP, BB_IN, BB_QP and BB_QN balls),
++  which bypass the IF signal chain, so the ``if_complex`` channel and its
++  children are not present.
++- ``if-complex``: complex IF I/Q inputs.
++- ``if-hybrid``: IF hybrid input (IF_HYB ball), whose 90 degree hybrid feeds
++  the I/Q paths of the IF signal chain.
++
++The complex IF input has a low path (1 GHz to 4 GHz) and a high path (3 GHz to
++12 GHz), selected by the ``band`` attribute of ``if_complex`` (``low`` or
++``high``). With the IF hybrid input, ``band`` returns ``-EOPNOTSUPP``.
++
++The ``hardwaregain`` of ``if_i`` and ``if_q`` sets the IF fine-adjust
++attenuators, from 0 dB to -1.5 dB in 0.1 dB steps, to correct the I/Q
++amplitude imbalance, with both the complex IF and the IF hybrid inputs.
++
++When the baseband inputs are driven with a common-mode voltage of 0.5 V or
++less, the mixer gate bias must be set manually. The voltage is given by the
++``adi,baseband-vicm-microvolt`` devicetree property, only used with the
++baseband input.
++
++
++LO and mixer
++============
++
++The LO input frequency is given by the ``frequency`` attribute of the ``lo``
++channel, and the LO tunable filters are set from it:
++
++- with an LO input clock in the devicetree, the attribute reports the clock
++  rate, and the filters are updated on clock rate changes. Writing the
++  attribute returns ``-EBUSY``. The LO input clock is only supported on 64-bit
++  platforms, as the LO rates do not fit the 32-bit clock rates.
++- otherwise, the LO frequency is written to the attribute, from 8.85 GHz to
++  27.5 GHz, which also updates the filters. Until it is written, reading it
++  returns ``-ENODATA``, the filters keep their reset defaults, and the
++  automatic LO nulling is not available.
++
++.. flat-table::
++   :header-rows: 1
++
++   * - Attribute
++     - Description
++
++   * - ``in_altvoltage0_frequency``
++     - LO input frequency in Hz, only writable without an LO input clock.
++
++   * - ``in_altvoltage0_sideband``
++     - Mixer sideband: ``lower`` when the RF output is below twice the LO
++       frequency, ``upper`` when above.
++
++   * - ``in_altvoltage0_filter_type``
++     - LO tunable filter settings: ``narrowband`` (default), tuned for each LO
++       frequency range to minimize spurious mixer products, or ``wideband``,
++       for an LO frequency that changes continuously, at the expense of
++       spurious products.
++
++   * - ``in_altvoltage0_calibbias_calibration``
++     - Write 1 to run the automatic LO nulling, which minimizes the LO leakage
++       at the RF output. Only with the complex IF or IF hybrid input
++       (``-EOPNOTSUPP`` otherwise), and for an LO from 12.5 GHz (``-EINVAL``
++       otherwise). A temperature read also runs the LO nulling loop, which
++       loses the automatic offsets, so the driver runs the automatic LO
++       nulling again after it, unless the manual offsets or the filter LUT
++       are in use, or the automatic LO nulling is no longer supported.
++
++   * - ``in_altvoltage0_i_calibphase``, ``in_altvoltage0_q_calibphase``
++     - LO I/Q phase adjustment, from 0 to 31 with a typical step of 0.6
++       degrees, to correct the quadrature phase imbalance.
++
++   * - ``in_altvoltage0_i_calibbias``, ``in_altvoltage0_q_calibbias``
++     - Manual LO nulling offsets, from -128 to 127. Writing either offset
++       switches both paths from the automatic LO nulling to the manual offsets.
++
++The sideband rejection is optimized with the LO phase adjustments and the IF
++fine-adjust attenuators, while measuring the image at the RF output.
++
++
++RF output
++=========
++
++.. flat-table::
++   :header-rows: 1
++
++   * - Attribute
++     - Description
++
++   * - ``out_altvoltage0_band``
++     - RF output chain: ``low`` (17.7 GHz to 34 GHz) or ``high`` (30 GHz to
++       55 GHz). The mixer band follows the selection.
++
++   * - ``out_altvoltage0_hardwaregain``
++     - Gain of the RF attenuators DSA1 and DSA2 combined, from 0 dB to -30 dB
++       in 1 dB steps. Following the datasheet RF gain policy, the attenuation
++       is applied with DSA1 first, from 0 dB to 15 dB, then DSA2, to optimize
++       the output P1dB and IP3. For the best mixer performance, keep the gain
++       at 0 dB.
++
++   * - ``out_altvoltage0_filter_low_pass_raw``
++     - RF low-pass filter setting, from 0 to 15, in both RF bands. The higher
++       the setting, the lower the cutoff frequency. Defaults to 0, the
++       highest cutoff.
++
++   * - ``out_altvoltage0_filter_high_pass_raw``
++     - RF high-pass filter setting, from 0 to 63, in the high band only. The
++       higher the setting, the lower the cutoff frequency. Defaults to 63,
++       the lowest cutoff.
++
++The datasheet does not characterize the cutoff frequency of each filter
++setting, so the settings are unscaled.
++
++
++Lookup tables
++=============
++
++The device has two LUTs to switch its settings without SPI accesses:
++
++- the filter LUT, with two pages of 32 entries. Each entry sets the LO
++  filters, RF band, mixer band and sideband, LO phase and nulling offsets,
++  IF fine-adjust attenuators, RF filters and GPO_F0 to GPO_F5 outputs.
++- the gain LUT, with 67 entries, each setting the DSA1 and DSA2 states and the
++  GPO_G0 to GPO_G4 outputs.
++
++The LUT entry is selected by a pointer, from one of these sources, given by the
++LUT configuration, see `Loading the LUTs`_:
++
++- the ADD_F0 to ADD_F4 (filter) or ADD_G0 to ADD_G5 (gain) balls.
++- an SPI pointer, set through the preset attributes.
++- a state machine, stepped by the ADD_F4 (filter) or ADD_G5 (gain) ball rising
++  edges, and reset by the ADD_F3 (filter) or ADD_G4 (gain) ball.
++
++Optionally, the LUT outputs are applied on the LOAD ball rising edges only.
++
++Each LUT entry is a preset, applied through the preset attributes:
++
++.. flat-table::
++   :header-rows: 1
++
++   * - Attribute
++     - Description
++
++   * - ``filter_preset``
++     - Filter LUT entry, from 0 to 63, where the entries 32 to 63 are those of
++       page 1. It is a device attribute, as the filter LUT controls settings of
++       all the channels.
++
++   * - ``out_altvoltage0_hardwaregain_preset``
++     - Gain LUT entry, from 0 to 66.
++
++The ``_available`` attributes give the valid presets, ``[-1 1 63]`` and
++``[-1 1 66]``, and the presets work as follows:
++
++- writing an entry selects it through the SPI pointer, along with the page for
++  the filter LUT, then enables the LUT, which applies the LUT configuration and
++  restarts the state machine. With the balls or the state machine as pointer
++  source, the hardware selects the entry, within the written page for the
++  filter LUT.
++- while the LUT is enabled, writing an entry switches to it immediately, or on
++  the next LOAD rising edge, without restarting the state machine.
++- writing -1, or any negative value, disables the LUT.
++- reading returns the entry being applied, whatever the pointer source, or -1
++  while the LUT is disabled.
++- writing an entry before the LUT is loaded returns ``-ENODATA``.
++
++While a LUT is enabled, the settings it controls follow the applied entry:
++
++- the gain LUT controls the RF gain.
++- the filter LUT controls the RF band, RF filters, sideband, LO filter type,
++  LO phase and nulling offsets, and IF fine-adjust attenuators.
++
++Reading the attributes of those settings returns the values applied by the LUT,
++read back from the device, except for the LO filter type, which returns
++``-EBUSY``, as the LUT entries hold raw LO filter settings. Writing them returns
++``-EBUSY``, as does running the automatic LO nulling while the filter LUT is
++enabled. Disabling the LUT takes the settings back to their last written
++values.
++
++The RF filters are the exception, as they have a bypass after the LUT: writing
++``out_altvoltage0_filter_low_pass_raw`` or
++``out_altvoltage0_filter_high_pass_raw`` while the filter LUT is enabled
++overrides the LUT setting of that filter, and reading it returns the written
++value. Writing ``filter_preset`` again takes both filters back to the LUT.
++
++Loading the LUTs
++----------------
++
++The LUTs are loaded through the firmware upload framework, named
++``iio:deviceX:filter_lut`` and ``iio:deviceX:hardwaregain_lut``. Each blob has
++a 20-byte header, with the LUT configuration, followed by all the LUT entries,
++so the blobs have a fixed size: 852 bytes for the filter LUT, with the 32
++entries of page 0 followed by the 32 entries of page 1, and 154 bytes for the
++gain LUT. The multi-byte header fields are big-endian. Both filter LUT pages
++share the LUT configuration.
++
++An upload writes the LUT entries and stores the LUT configuration, applied when
++the LUT gets enabled through its preset. Uploading is rejected while the LUT is
++enabled, with the ``busy`` upload error. If the upload fails, the LUT is left
++unloaded.
++
++The ``crc`` field is the CRC-32 (IEEE 802.3, bit-reflected) of the data
++following it, with a zero seed and no final inversion. In Python, it is
++``zlib.crc32(data, 0xffffffff) ^ 0xffffffff``.
++
++.. flat-table:: Filter LUT header (20 bytes)
++   :header-rows: 1
++
++   * - Offset
++     - Size
++     - Field
++     - Description
++
++   * - 0
++     - 4
++     - ``magic``
++     - ``0xAD1355F0``
++
++   * - 4
++     - 4
++     - ``crc``
++     - CRC-32 of the data from offset 8
++
++   * - 8
++     - 2
++     - ``version``
++     - ``0x0001``
++
++   * - 10
++     - 1
++     - ``mode``
++     - Pointer source: 0 for the balls, 1 for the SPI pointer, 2 for the
++       state machine
++
++   * - 11
++     - 1
++     - ``load_en``
++     - 1 to apply the LUT outputs on the LOAD ball rising edges
++
++   * - 12
++     - 1
++     - ``sm_step``
++     - State machine step, two's complement, non-zero
++
++   * - 13
++     - 1
++     - ``sm_start``
++     - State machine start, 0 to 31
++
++   * - 14
++     - 1
++     - ``sm_stop``
++     - State machine stop, 0 to 31
++
++   * - 15
++     - 1
++     - ``sm_wrap``
++     - State machine wrap setting, 0 or 1
++
++   * - 16
++     - 1
++     - ``gpo_oe``
++     - Output enables of GPO_F0 to GPO_F5, bits 0 to 5
++
++   * - 17
++     - 3
++     - ``reserved``
++     - Must be zero
++
++   * - 20
++     - 13 x 64
++     - ``entries``
++     - Filter LUT entries, page 0 then page 1
++
++Each filter LUT entry is an image of Register 0x800 to Register 0x80C, with
++the same fields:
++
++.. flat-table:: Filter LUT entry (13 bytes)
++   :header-rows: 1
++
++   * - Byte
++     - Fields
++
++   * - 0
++     - LO x4 filter, bits [3:0]
++   * - 1
++     - LO x3 filter, bits [4:0]
++   * - 2
++     - LO x1 filter, bits [4:0]
++   * - 3
++     - GPO_F0 to GPO_F5 states, bits [5:0]
++   * - 4
++     - LO trap filter, bits [7:0]
++   * - 5
++     - RF band (bit 7), LO phase Q (bits [6:2]), LO trap filter bits [9:8]
++       (bits [1:0])
++   * - 6
++     - LO band (bit 7), mixer band (bit 6), LO sideband (bit 5), LO phase I
++       (bits [4:0])
++   * - 7
++     - Unused, not written
++   * - 8
++     - LO nulling offset I, two's complement
++   * - 9
++     - LO nulling offset Q, two's complement
++   * - 10
++     - DSAQ (bits [7:4]), DSAI (bits [3:0])
++   * - 11
++     - RF HPF (bits [7:4]), RF LPF (bits [3:0]). The HPF value is multiplied
++       by 4, and the low band LPF value, limited to 0 to 7, by 2.
++   * - 12
++     - LO doubler band
++
++The RF band and mixer band must match, and the LO filter fields should follow
++the datasheet recommended settings for the LO frequency of each entry.
++
++.. flat-table:: Gain LUT header (20 bytes)
++   :header-rows: 1
++
++   * - Offset
++     - Size
++     - Field
++     - Description
++
++   * - 0
++     - 4
++     - ``magic``
++     - ``0xAD135560``
++
++   * - 4
++     - 4
++     - ``crc``
++     - CRC-32 of the data from offset 8
++
++   * - 8
++     - 2
++     - ``version``
++     - ``0x0001``
++
++   * - 10
++     - 1
++     - ``mode``
++     - Pointer source: 0 for the balls, 1 for the SPI pointer, 2 for the
++       state machine
++
++   * - 11
++     - 1
++     - ``load_en``
++     - 1 to apply the LUT outputs on the LOAD ball rising edges
++
++   * - 12
++     - 1
++     - ``sm_step``
++     - State machine step, two's complement, non-zero
++
++   * - 13
++     - 1
++     - ``sm_offset``
++     - State machine offset, two's complement
++
++   * - 14
++     - 1
++     - ``sm_stop``
++     - State machine stop, 0 to 127
++
++   * - 15
++     - 1
++     - ``gpo_oe``
++     - Output enables of GPO_G0 to GPO_G4, bits 0 to 4
++
++   * - 16
++     - 4
++     - ``reserved``
++     - Must be zero
++
++   * - 20
++     - 2 x 67
++     - ``entries``
++     - Gain LUT entries: DSA2 (bits [7:4]) and DSA1 (bits [3:0]) states,
++       where each step is 1 dB of attenuation, then the GPO_G0 to GPO_G4
++       states (bits [4:0])
++
++Usage examples
++--------------
++
++Build a gain LUT blob stepping the RF attenuation from 0 dB to -30 dB with the
++state machine, attenuating with DSA1 first, then DSA2:
++
++.. code-block:: python
++
++  import struct, zlib
++
++  def entry(att_db, gpo=0):
++      dsa1 = min(att_db, 15)
++      dsa2 = att_db - dsa1
++      return bytes([dsa2 << 4 | dsa1, gpo])
++
++  # 31 entries, then the unused ones at zero
++  entries = b"".join(entry(att) for att in range(31)).ljust(67 * 2, b"\0")
++  # version, mode, load_en, sm_step, sm_offset, sm_stop, gpo_oe, reserved
++  data = struct.pack(">H6B4x", 1, 2, 0, 1, 0, 30, 0) + entries
++  crc = zlib.crc32(data, 0xffffffff) ^ 0xffffffff
++
++  with open("admv1355-gain.bin", "wb") as f:
++      f.write(struct.pack(">II", 0xAD135560, crc) + data)
++
++Load it, then enable the gain LUT:
++
++.. code-block:: bash
++
++  echo 1 > /sys/class/firmware/iio\:device0\:hardwaregain_lut/loading
++  cat admv1355-gain.bin > /sys/class/firmware/iio\:device0\:hardwaregain_lut/data
++  echo 0 > /sys/class/firmware/iio\:device0\:hardwaregain_lut/loading
++  echo 0 > /sys/bus/iio/devices/iio\:device0/out_altvoltage0_hardwaregain_preset
++
++Write -1 to ``out_altvoltage0_hardwaregain_preset`` to disable the gain LUT,
++before writing ``out_altvoltage0_hardwaregain``.
++
++Build a filter LUT blob, hopping across four LO frequencies of the high RF band
++with the state machine, at the narrow-band LO filter settings of the datasheet
++Table 17, with the upper sideband in page 0, and the lower sideband in page 1:
++
++.. code-block:: python
++
++  import struct, zlib
++
++  # LO MHz: LO x4, x3, x1, trap and doubler band filters (Table 17)
++  lo_filters = {
++      18500: (0x07, 0x04, 0x01, 0x1A7, 0x80),
++      20000: (0x07, 0x03, 0x01, 0x1A7, 0x80),
++      22500: (0x07, 0x02, 0x00, 0x1E7, 0x80),
++      25000: (0x07, 0x00, 0x00, 0x1E7, 0xC0),
++  }
++
++  def entry(lo_mhz, rf_high, upper, phase_i=0x10, phase_q=0x10,
++            lon_i=0, lon_q=0, dsai=0, dsaq=0, lpf=0, hpf=15, gpo=0):
++      x4, x3, x1, trap, dbl = lo_filters[lo_mhz]
++      lo_band = lo_mhz >= 18000
++      return bytes([
++          x4, x3, x1, gpo,
++          trap & 0xFF,
++          rf_high << 7 | phase_q << 2 | trap >> 8,
++          lo_band << 7 | rf_high << 6 | upper << 5 | phase_i,
++          0x00,
++          lon_i & 0xFF, lon_q & 0xFF,
++          dsaq << 4 | dsai,
++          hpf << 4 | lpf,
++          dbl,
++      ])
++
++  # 32 entries per page, the unused ones at zero
++  def page(upper):
++      return b"".join(entry(lo, rf_high=1, upper=upper)
++                      for lo in lo_filters).ljust(32 * 13, b"\0")
++
++  # version, mode, load_en, sm_step, sm_start, sm_stop, sm_wrap, gpo_oe,
++  # reserved
++  data = struct.pack(">H7B3x", 1, 2, 0, 1, 0, len(lo_filters) - 1, 0, 0)
++  data += page(upper=1) + page(upper=0)
++  crc = zlib.crc32(data, 0xffffffff) ^ 0xffffffff
++
++  with open("admv1355-filter.bin", "wb") as f:
++      f.write(struct.pack(">II", 0xAD1355F0, crc) + data)
++
++Each ADD_F4 rising edge steps to the next entry, from 0 to 3 and back to 0.
++The RF filters are left at their widest settings.
++
++Load it, enable the filter LUT with the upper sideband entries of page 0, then
++switch to the lower sideband entries of page 1:
++
++.. code-block:: bash
++
++  echo 1 > /sys/class/firmware/iio\:device0\:filter_lut/loading
++  cat admv1355-filter.bin > /sys/class/firmware/iio\:device0\:filter_lut/data
++  echo 0 > /sys/class/firmware/iio\:device0\:filter_lut/loading
++  echo 0 > /sys/bus/iio/devices/iio\:device0/filter_preset
++  echo 32 > /sys/bus/iio/devices/iio\:device0/filter_preset
+diff --git a/Documentation/iio/index.rst b/Documentation/iio/index.rst
+index 8376c73c29f1..81eda9ae115e 100644
+--- a/Documentation/iio/index.rst
++++ b/Documentation/iio/index.rst
+@@ -38,6 +38,7 @@ Industrial I/O Kernel Drivers
+    adis16475
+    adis16480
+    adis16550
++   admv1355
+    ads112c14
+    adxl313
+    adxl380
 diff --git a/MAINTAINERS b/MAINTAINERS
-index cad3a5be5341..10ec4936a40d 100644
+index 10ec4936a40d..4d66a5f0b67f 100644
 --- a/MAINTAINERS
 +++ b/MAINTAINERS
-@@ -1931,6 +1931,7 @@ M:	Rodrigo Alencar <rodrigo.alencar@analog.com>
- L:	linux-iio@vger.kernel.org
- S:	Supported
+@@ -1933,6 +1933,7 @@ S:	Supported
  W:	https://ez.analog.com/linux-software-drivers
-+F:	Documentation/ABI/testing/sysfs-bus-iio-frequency-admv1355
+ F:	Documentation/ABI/testing/sysfs-bus-iio-frequency-admv1355
  F:	Documentation/devicetree/bindings/iio/frequency/adi,admv1355.yaml
++F:	Documentation/iio/admv1355.rst
  F:	drivers/iio/frequency/admv1355.c
  
+ ANALOG DEVICES INC ADMV8818 DRIVER
 
 -- 
 2.43.0
