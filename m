@@ -1,100 +1,145 @@
-From: Zhongyuan Zhang <zhongyuan026@gmail.com>
-Date: Tue, 08 Dec 2026 19:04:19 +0100
-Subject: [PATCH] drm/msm/dp: read the sink again when its EDID was dropped
+From: Elvis Pranskevichus <el@prans.net>
+Date: Tue, 08 Dec 2026 10:12:32 -0800
+Subject: [PATCH v2] diff: honor --no-optional-locks when refreshing the
+ index
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261208-upstream-dp-edid-reread-v1-1-6d5ffb426191@gmail.com>
-X-B4-Tracking: v=1; b=H4sIAAAAAAAC/yXMzQrCMBAE4Fcpe3axjX/BVxEPm2S1ERrDbiqF0
- nc30eM3zMwKyhJZ4dqtIPyJGt+pYth14EdKT8YYqsH05jyY3uKctQjThCEjhxhQuDKgvRz8icL
- ROuegrrPwIy6/59v9b53di31pd63hSBmdUPJjixIvZT+RFhbYti97eRsfmQAAAA==
-X-Change-ID: 20261208-upstream-dp-edid-reread-873c5ad48bbb
-To: Rob Clark <robin.clark@oss.qualcomm.com>, 
- Dmitry Baryshkov <lumag@kernel.org>, 
- Abhinav Kumar <abhinav.kumar@linux.dev>, 
- Jessica Zhang <jesszhan0024@gmail.com>, Sean Paul <sean@poorly.run>, 
- Marijn Suijten <marijn.suijten@somainline.org>, 
- David Airlie <airlied@gmail.com>, Simona Vetter <simona@ffwll.ch>
-Cc: Dmitry Baryshkov <dmitry.baryshkov@oss.qualcomm.com>, 
- linux-arm-msm@vger.kernel.org, dri-devel@lists.freedesktop.org, 
- freedreno@lists.freedesktop.org, Zhongyuan Zhang <zhongyuan026@gmail.com>
-X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1796753060; l=2714;
- i=zhongyuan026@gmail.com; s=20261204; h=from:subject:message-id;
- bh=AXPef2qnZgSXcXiAPu5p0KTknZIgIDBRahbhnu6Is5o=;
- b=fwHuOX0CyFz50902oUfGSor0q5sIP5bqVEGGyU5kdOybsn88p91FzyWPf21ro2yCK7hxx2iW5
- PTVukxe1koMDKHt2lg/HL9mId9dVqnOXSZSw0Q+JbGJ9L5MWk3Cz3pQ
-X-Developer-Key: i=zhongyuan026@gmail.com; a=ed25519;
- pk=LXUzJruFhHk72kGUipnMzWjZmowP81WocjfgTfEt5CU=
-X-Endpoint-Received: by B4 Relay for zhongyuan026@gmail.com/20261204 with auth_id=1741
+Message-Id: <20261208-diff-optional-locks-v2-1-c8bcc406549a@prans.net>
+X-B4-Tracking: v=1; b=H4sIAAAAAAAC/32NwQ6CMBBEf4X07BpaRMCT/2E41HYrq6Yl3Uo0h
+ H+34N1kLi95MzMLxkjI4lTMIuJETMFnULtCmEH7GwLZzEKV6ihVWYEl5yCMKXv6Cc9gHgyds12
+ Hh7pF24jcHCM6em+rl/7H/Lre0aR1ajUG4hTiZ7ud5Or9f5gkSDC6cjllK5v6PEbtee8xiX5Zl
+ i/+8y+9yAAAAA==
+X-Change-ID: 20261203-diff-optional-locks-9fd99e458ed7
+In-Reply-To: <20261203-diff-optional-locks-v1-1-ca3fa3f08175@prans.net>
+References: <20261203-diff-optional-locks-v1-1-ca3fa3f08175@prans.net>
+To: git@vger.kernel.org
+Cc: Junio C Hamano <gitster@pobox.com>, Jeff King <peff@peff.net>, 
+ Elijah Newren <newren@gmail.com>, Elvis Pranskevichus <el@prans.net>
+X-Mailer: b4 0.15.2
+X-Developer-Signature: v=1; a=openpgp-sha256; l=4309; i=el@prans.net;
+ h=from:subject:message-id; bh=zfkCJwMQ1CrWBWbFsNgkUgws7J8vxcL2uxWjyOYiusY=;
+ b=owEBiQJ2/ZANAwAIAVA2MjqpipzsAcsmYgBrGEiQYlM35hO4oy0ZXAMTeaZaRiABWcXIHilLC
+ q5JIXFYwoKJAk8EAAEIADkWIQTBxwvgDTX/s9V480tQNjI6qYqc7AUCaxhIkBsUgAAAAAAEAA5t
+ YW51MiwyLjUrMS4xMiwzLDIACgkQUDYyOqmKnOzyJhAAmfetD3dohGua0OjBaVwR0Qvb0BOAnuh
+ +XU87ktO8K5r8IraN6UHev6umUWLb2efc/WDsnWnye7y7EOISEwQPoQU05nQ2ZslpRsytkhJbos
+ nVK+Va9+mfEXb5VdVY50jxanSNlkE4OAeMxjIpTasSjC7cf370G0IjN+LDwaC27CvCYElXFNUe3
+ /HFvvj/xIocirJhdMa5xFqFIoEEUXEBGbNVX3ZE1lPwfPibKqAxVr1+WGasVQ4k3rS5KwNkxvbA
+ nsG5oORX9Rku3vDTwJmS2RzqUA17+txstNmygu+VQnTBq4RfMrdBqWoZ0KzT0qA+zfbk9S7nDwR
+ iHvAGraGi/Mkv8Z3czHzT2PeKYbaFmJnO+J60gHUX2tOp3bDARqXzavsWDSwAF8f2orJYFguP9Y
+ ismKUpPusKTRHJPi0qv7a4K1pETyzU18wwFzmCXkGWyXTI0jpQfRg7Sk3S2ziTKexTwgJdFsksm
+ ypZWkaoRp8t/jnG3kWUfcUdqlrlOebNS2+NTbtIAAWKUgtXzYRT3LzScEvEqe53lbbJO6b3m85X
+ G+a5Ud8ZEhaVfGnhcqCGIDksoqa9YrEm7RnBLP3ONi68beuP1/2wCO2CWm/w/TL+rs49zQAdAo6
+ 5Gpi/ygCGbCFWPK1+Y6eiJbp1+akjyS2WGfQYcngGBLHp8WqHzAw=
+X-Developer-Key: i=el@prans.net; a=openpgp;
+ fpr=DC5DF68AFF7AB9EFA5AD2E09C105B3AAFCEA6BB1
+X-Endpoint-Received: by B4 Relay for el@prans.net/default with auth_id=1735
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-Since commit c354a5ff0cef ("drm/msm/dp: don't take extra references on
-multiple plug events"), msm_dp_hpd_plug_handle() ignores "connected"
-events while the sink is plugged. The probe helper, however, drops the
-EDID of a connector that it sees disconnected without an unplug event
-reaching the driver, for example when the connector is forced off
-through sysfs. When the connector is enabled again, the next probe
-reports it connected, the plug event is ignored, msm_dp_bridge_get_modes()
-finds no EDID and the probe helper falls back to the no-EDID modes with
-640x480 preferred.
+When "git diff" compares the work tree with the index and finds paths
+whose stat information changed but whose contents did not, it takes the
+index lock and writes the refreshed stat information back.  27344d6a6c
+(git: add --no-optional-locks option, 2017-09-27) taught "git status" to
+skip this opportunistic write, so that tools running in the background
+do not hold index.lock while the user runs a command, but "git diff"
+still takes the lock and ignores --no-optional-locks.  Fix this.
 
-On an external DisplayPort monitor (USB-C DP altmode):
-
-  echo off > /sys/class/drm/card1-DP-1/status
-  echo detect > /sys/class/drm/card1-DP-1/status
-
-leaves the monitor with 5 modes instead of its 47, and the compositor
-drives it at 640x480.
-
-Read the sink again from the plug handler when it is still plugged but
-the connector has no EDID, without taking another runtime PM reference:
-the one from the first plug event is still held.
-
-Tested on the Xiaomi 13 Ultra (SM8550) with next-20261207 and out-of-tree
-board support, with a 3440x1440 monitor on USB-C: the sequence above
-now restores all 47 modes and the monitor comes back at 3440x1440.
-
-Fixes: c354a5ff0cef ("drm/msm/dp: don't take extra references on multiple plug events")
-Assisted-by: Claude:claude-opus-5-5
-Signed-off-by: Zhongyuan Zhang <zhongyuan026@gmail.com>
+Signed-off-by: Elvis Pranskevichus <el@prans.net>
 ---
-Note for reviewers: an alternative would be for the DP bridge to provide the
-EDID through .edid_read, so that the probe helper reads it on every probe.
-This patch is the minimal fix on top of the plug event change.
+Changes in v2:
+- Drop the note in config/diff.adoc; the GIT_OPTIONAL_LOCKS entry in
+  git.adoc already covers it.
+- Refill the whole GIT_OPTIONAL_LOCKS entry, whose first line was
+  already overlong, instead of keeping the diff to the changed lines.
+- Move the tests into t7508-status.sh, next to the --no-optional-locks
+  test for status, instead of a new t4075.
+- Link to v1: https://patch.msgid.link/20261203-diff-optional-locks-v1-1-ca3fa3f08175@prans.net
 ---
- drivers/gpu/drm/msm/dp/dp_display.c | 12 ++++++++++--
- 1 file changed, 10 insertions(+), 2 deletions(-)
+ Documentation/git.adoc | 13 +++++++------
+ builtin/diff.c         |  4 ++++
+ t/t7508-status.sh      | 21 +++++++++++++++++++++
+ 3 files changed, 32 insertions(+), 6 deletions(-)
 
-diff --git a/drivers/gpu/drm/msm/dp/dp_display.c b/drivers/gpu/drm/msm/dp/dp_display.c
-index 3493cffb989a..62ed46042ed4 100644
---- a/drivers/gpu/drm/msm/dp/dp_display.c
-+++ b/drivers/gpu/drm/msm/dp/dp_display.c
-@@ -418,8 +418,16 @@ static int msm_dp_hpd_plug_handle(struct msm_dp_display_private *dp)
+diff --git a/Documentation/git.adoc b/Documentation/git.adoc
+index 1aa0608bae..1f463166fe 100644
+--- a/Documentation/git.adoc
++++ b/Documentation/git.adoc
+@@ -1040,12 +1040,13 @@ only affects clones and fetches; it is not yet used for pushes (but may
+ be in the future).
  
- 	guard(mutex)(&dp->plugged_lock);
+ `GIT_OPTIONAL_LOCKS`::
+-	If this Boolean environment variable is set to false, Git will complete any requested operation without
+-	performing any optional sub-operations that require taking a lock.
+-	For example, this will prevent `git status` from refreshing the
+-	index as a side effect. This is useful for processes running in
+-	the background which do not want to cause lock contention with
+-	other operations on the repository.  Defaults to `1`.
++	If this Boolean environment variable is set to false, Git will
++	complete any requested operation without performing any optional
++	sub-operations that require taking a lock. For example, this will
++	prevent `git status` and `git diff` from refreshing the index as a
++	side effect. This is useful for processes running in the
++	background which do not want to cause lock contention with other
++	operations on the repository. Defaults to `1`.
  
--	if (dp->plugged)
--		return 0;
-+	if (dp->plugged) {
-+		/* EDID dropped by the probe helper, e.g. forced off: read it again */
-+		if (dp->msm_dp_display.connector->edid_blob_ptr)
-+			return 0;
+ `GIT_REDIRECT_STDIN`::
+ `GIT_REDIRECT_STDOUT`::
+diff --git a/builtin/diff.c b/builtin/diff.c
+index 18b1083e98..c70f93ba29 100644
+--- a/builtin/diff.c
++++ b/builtin/diff.c
+@@ -18,6 +18,7 @@
+ #include "diff.h"
+ #include "diff-merges.h"
+ #include "diffcore.h"
++#include "environment.h"
+ #include "preload-index.h"
+ #include "read-cache-ll.h"
+ #include "revision.h"
+@@ -239,6 +240,9 @@ static void refresh_index_quietly(void)
+ 	struct lock_file lock_file = LOCK_INIT;
+ 	int fd;
+ 
++	if (!use_optional_locks())
++		return;
 +
-+		msm_dp_aux_enable_xfers(dp->aux, true);
-+		msm_dp_display_host_phy_init(dp);
-+
-+		return msm_dp_display_process_hpd_high(dp);
-+	}
+ 	fd = repo_hold_locked_index(the_repository, &lock_file, 0);
+ 	if (fd < 0)
+ 		return;
+diff --git a/t/t7508-status.sh b/t/t7508-status.sh
+index e10c961268..968d27cb19 100755
+--- a/t/t7508-status.sh
++++ b/t/t7508-status.sh
+@@ -1681,6 +1681,27 @@ test_expect_success '--no-optional-locks prevents index update' '
+ 	! test_is_magic_mtime .git/index
+ '
  
- 	ret = pm_runtime_resume_and_get(&pdev->dev);
- 	if (ret) {
++test_expect_success '--no-optional-locks prevents index refresh by diff' '
++	echo content >diff-locks &&
++	git add diff-locks &&
++	test-tool chmtime -10 diff-locks &&
++	test_set_magic_mtime .git/index &&
++	git --no-optional-locks diff -- diff-locks >out &&
++	test_must_be_empty out &&
++	test_is_magic_mtime .git/index &&
++	git diff -- diff-locks >out &&
++	test_must_be_empty out &&
++	! test_is_magic_mtime .git/index
++'
++
++test_expect_success 'GIT_OPTIONAL_LOCKS=0 prevents index refresh by diff' '
++	test-tool chmtime -10 diff-locks &&
++	test_set_magic_mtime .git/index &&
++	GIT_OPTIONAL_LOCKS=0 git diff -- diff-locks >out &&
++	test_must_be_empty out &&
++	test_is_magic_mtime .git/index
++'
++
+ # The fsmonitor hook runs while status reads the index, before status
+ # takes the lock, and stands in for a user command that updates the
+ # index at that moment.
 
 ---
-base-commit: 065bc586f60ad077f3887e9d1ebf3b8b9600aecf
-change-id: 20261208-upstream-dp-edid-reread-873c5ad48bbb
-
-Best regards,
---  
-Zhongyuan Zhang <zhongyuan026@gmail.com>
+base-commit: 566b6997dd4710b625c0882cf10a7443bf52d183
+change-id: 20261203-diff-optional-locks-9fd99e458ed7
 
