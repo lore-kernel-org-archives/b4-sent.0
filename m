@@ -1,59 +1,90 @@
-From: Mingjie Shen <shen497@purdue.edu>
-Date: Tue, 08 Dec 2026 01:35:41 -0500
-Subject: [PATCH] MIPS: OCTEON: irq: Use %pOFn for the CIB node name
+From: Cryolitia PukNgae <cryolitia.pukngae@linux.dev>
+Date: Tue, 08 Dec 2026 14:51:49 +0800
+Subject: [PATCH] ALSA: usb-audio: apply quirk for TTGK Technology ECHO-A
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261208-octeon-irq-pofn-v1-1-ce1ef7ad6c20@purdue.edu>
-X-B4-Tracking: v=1; b=H4sIADylF2sC/yXMTQ5AMBBA4avIrE3Slvi7ilhQg7FoaRGJuLti+
- S3eu8CTY/JQRRc4OtizNQEyjkBPrRkJuQ8GJVQmlSjQ6o2sQXYrLnYwmCupqczTIhElhGpxNPD
- 5Hevmt9+7mfT2buC+H3J8qAVzAAAA
-X-Change-ID: 20261208-octeon-irq-pofn-721ce9748309
-To: Thomas Bogendoerfer <tsbogend@alpha.franken.de>
-Cc: linux-mips@vger.kernel.org, linux-kernel@vger.kernel.org, 
- Mingjie Shen <shen497@purdue.edu>
-X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1796711754; l=1215;
- i=shen497@purdue.edu; s=20261208; h=from:subject:message-id;
- bh=xrXy/zWzjFFQ98EytxZd7l/sq9Ahl2RTo4YLGgOKUYk=;
- b=oYb70WsheWMJZeB/heW24MU8DChPLaqgJkxlPGjhdyBOZYHs0ZocOQn/aO1OfO/mGNJG7C1Re
- 5Dd0ScIrD4iC14G1xrti5bYDjuM/yfkZVpeBjRT6j2jpYcFX+Z4y2oV
-X-Developer-Key: i=shen497@purdue.edu; a=ed25519;
- pk=rs2rPQlpawFh2T+3EKQj3jd+QRFMHIBWwdxiQd1iiCA=
-X-Endpoint-Received: by B4 Relay for shen497@purdue.edu/20261208 with auth_id=1790
+Message-Id: <20261208-sound-v1-1-07249d6ccc40@linux.dev>
+X-B4-Tracking: v=1; b=H4sIAAAAAAAC/6tWKk4tykwtVrJSqFYqSi3LLM7MzwNyDHUUlJIzE
+ vPSU3UzU4B8JSMDIzNDIwML3eL80rwUXTMz05Q0S0tLc2NjEyWg2oKi1LTMCrA50bEQfnFpUlZ
+ qcglIs1JtLQBpzwTPaQAAAA==
+X-Change-ID: 20261208-sound-665df9997334
+To: Jaroslav Kysela <perex@perex.cz>, Takashi Iwai <tiwai@suse.com>
+Cc: linux-sound@vger.kernel.org, Kagura <me@mail.kagurach.uk>, 
+ stable@vger.kernel.org, Cryolitia PukNgae <cryolitia.pukngae@linux.dev>, 
+ zhanjun@uniontech.com, kernel@uniontech.com
+X-Mailer: b4 0.15.2
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1796712719; l=2257;
+ i=cryolitia.pukngae@linux.dev; s=20260401; h=from:subject:message-id;
+ bh=jQIdmbWnyfYh6ALz9JD9dWG/8wueCtYEfgSKgLUz18I=;
+ b=atDQZq1c3mEx0ih7dMZ+t2Ax8NInIjghHHohZzzxev+e0utLXJa+mJPGIq4BoOPfETwoxvZxp
+ wtWE3PqLDyZCbHYDRY8tMxiC5rucSWmpKDKIyoSMDw3U5oPYglpy6Ar
+X-Developer-Key: i=cryolitia.pukngae@linux.dev; a=ed25519;
+ pk=kF6wBkp7j9167keuk8Q9RvPgMRPuHlJztbLy0vbJ3K0=
+X-Endpoint-Received: by B4 Relay for cryolitia.pukngae@linux.dev/20260401 with auth_id=712
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-Commit 9475e90f024a ("MIPS: Convert to using %pOFn instead of
-device_node.name") converted the messages in this file that print a
-node name to %pOFn, but missed the one in octeon_irq_cib_map(), which
-still prints irq_domain_get_of_node(d)->name with %s. Convert it too.
+It(ID 3302:12c5 ECHO-A) reports a MIN value -15360 for volume control, but
+will mute when setting it less than -14464.
 
-Signed-off-by: Mingjie Shen <shen497@purdue.edu>
+Thanks to my girlfriend Kagura for reporting this issue.
+
+Cc: Kagura <me@mail.kagurach.uk>
+Cc: stable@vger.kernel.org
+Signed-off-by: Cryolitia PukNgae <cryolitia.pukngae@linux.dev>
 ---
- arch/mips/cavium-octeon/octeon-irq.c | 4 ++--
- 1 file changed, 2 insertions(+), 2 deletions(-)
+I suspect this issue is much more widespread than the number of
+existing kernel quirks suggests. Many affected users probably just
+look for workarounds on forums or IRC, rather than investigating the
+underlying hardware behavior and reporting it to the kernel developers.
 
-diff --git a/arch/mips/cavium-octeon/octeon-irq.c b/arch/mips/cavium-octeon/octeon-irq.c
-index 900cda918a9a..edd2277d6f25 100644
---- a/arch/mips/cavium-octeon/octeon-irq.c
-+++ b/arch/mips/cavium-octeon/octeon-irq.c
-@@ -2218,8 +2218,8 @@ static int octeon_irq_cib_map(struct irq_domain *d,
- 	struct octeon_irq_cib_chip_data *cd;
- 
- 	if (hw >= host_data->max_bits) {
--		pr_err("ERROR: %s mapping %u is too big!\n",
--		       irq_domain_get_of_node(d)->name, (unsigned)hw);
-+		pr_err("ERROR: %pOFn mapping %u is too big!\n",
-+		       irq_domain_get_of_node(d), (unsigned)hw);
- 		return -EINVAL;
+The ArchWiki [1] even documents this symptom and recommends bypassing
+hardware volume control entirely. Interestingly, the device reported
+in the referenced PipeWire issue [2] (0d8c:0012) is now covered by
+QUIRK_FLAG_MIXER_PLAYBACK_MIN_MUTE.
+
+Would it make sense to introduce a per-device module parameter to
+override the minimum playback volume, similar to the existing
+quirk_flags parameter?
+
+This would allow users to verify the correct minimum volume without
+rebuilding the kernel, and give us a more appropriate workaround to
+recommend to downstream users instead of disabling hardware volume
+control altogether.
+
+[1] https://wiki.archlinux.org/title/PipeWire/Troubleshooting#No_sound_from_USB_DAC_until_30%_volume
+[2] https://gitlab.freedesktop.org/pipewire/pipewire/-/work_items/1117
+
+Cc: zhanjun@uniontech.com
+Cc: kernel@uniontech.com
+---
+ sound/usb/mixer.c | 7 +++++++
+ 1 file changed, 7 insertions(+)
+
+diff --git a/sound/usb/mixer.c b/sound/usb/mixer.c
+index 7512df1c964b..696991ee1934 100644
+--- a/sound/usb/mixer.c
++++ b/sound/usb/mixer.c
+@@ -1292,6 +1292,13 @@ static void volume_control_quirks(struct usb_mixer_elem_info *cval,
+ 			cval->min = -10880; /* Mute under it */
+ 		}
+ 		break;
++	case USB_ID(0x3302, 0x12c5): /* TTGK Technology ECHO-A */
++		if (!strcmp(kctl->id.name, "PCM Playback Volume")) {
++			usb_audio_info(chip,
++					"set volume quirk for ECHO-A\n");
++			cval->min = -14464; /* Mute under it */
++		}
++		break;
  	}
+ }
  
 
 ---
-base-commit: da9099470a6f50142bdeecec6cd8922e58286fa3
-change-id: 20261208-octeon-irq-pofn-721ce9748309
+base-commit: 292ac9b693fa0ccb541abb54c60a8507507ce364
+change-id: 20261208-sound-665df9997334
 
 Best regards,
 --  
-Mingjie Shen <shen497@purdue.edu>
+Cryolitia PukNgae <cryolitia.pukngae@linux.dev>
 
