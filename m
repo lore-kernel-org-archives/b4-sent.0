@@ -1,115 +1,189 @@
 From: Ernest Borowski <ernest.borowski.git@proton.me>
-Subject: [PATCH v3 0/4] fstests: tests for btrfs truncate, nbytes and COW
- direct write fixes
-Date: Tue, 08 Dec 2026 02:28:48 +0100
-Message-Id: <20261208-btrfs-dio-cow-rewrite-v3-0-2d3a7df21a38@proton.me>
+Date: Tue, 08 Dec 2026 02:28:49 +0100
+Subject: [PATCH v3 1/4] btrfs: test that a direct IO rewrite does not keep
+ old extent boundaries
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-X-B4-Tracking: v=1; b=H4sIAAAAAAAC/4WOzY7CMAwGXwXljCE/pQRO+x6rPTSpQ41EgpxsA
- aG+Ow1cuCCOY30ezV1kZMIs9ou7YBwpU4ozmOVC+KGLBwTqZxZa6lZp2YArHDL0lMCnCzBemAp
- CsMbKHVq1NSjm3zNjoOvT+/v34vzvjuhLldWF6zKC4y76oZ4S04HiOiSGiNdSFwPlkvj2TBtVN
- X2rGBUocMb30rQ9BmV/zpxKiqsTilox6ndL+8miQYL0oWm3uOlss3m3TNP0AB1fCSs0AQAA
-X-Change-ID: 20261204-btrfs-dio-cow-rewrite-f83809e8173e
+Message-Id: <20261208-btrfs-dio-cow-rewrite-v3-1-2d3a7df21a38@proton.me>
+References: <20261208-btrfs-dio-cow-rewrite-v3-0-2d3a7df21a38@proton.me>
+In-Reply-To: <20261208-btrfs-dio-cow-rewrite-v3-0-2d3a7df21a38@proton.me>
 To: fstests@vger.kernel.org
 Cc: linux-btrfs@vger.kernel.org, Zorro Lang <zlang@kernel.org>, 
  Anand Jain <asj@kernel.org>, Filipe Manana <fdmanana@suse.com>, 
  Ernest Borowski <ernest.borowski.git@proton.me>
 X-Mailer: b4 0.15.2
-X-Developer-Signature: v=1; a=openpgp-sha256; l=4169;
+X-Developer-Signature: v=1; a=openpgp-sha256; l=6488;
  i=ernest.borowski.git@proton.me; s=default; h=from:subject:message-id;
- bh=zP38DJw8MbS5yBBtS9c+WS7jjE/eIaxUhD7InuqdEYg=;
- b=owGbwMvMwCVWzJ65uCpJ5D/jabUkhmzx2ACdCcsk0y5I3XwY6vudhWHq2bAN0RZxCVv71Kqts
- lYpPNjRUcrCIMbFICumyNLx/0aIT8i3T8vitPpg5rAygQxh4OIUgInwOzD8ZpG9FqoyM/eh6NLg
- 0z0uS8yu/dCf/mHNn80PtELlAqvmuzIybLrunx6+o2PzrReq1px3FONF36qH1M3JYP1oasrJ8m4
- LOwA=
+ bh=sz5n8dGAHz1A0fRkUDn/7N7qu5xtUPv2ugM4Q9B89Xk=;
+ b=owGbwMvMwCVWzJ65uCpJ5D/jabUkhmzx2ACFqIob+6YIyv2ffu1TSZZXbXrh7o9lWftWSzXKX
+ N19LVWlo5SFQYyLQVZMkaXj/40Qn5Bvn5bFafXBzGFlAhnCwMUpABORecXwv6JA/c+JW7Gzlts5
+ sT0rnDZTt8SxVFJX5s0kY+Xza4/zCDMyNEWvtrloaNXsm5RQ8E2jSVPt17QzmYnO0au9rlzaPv8
+ sNwA=
 X-Developer-Key: i=ernest.borowski.git@proton.me; a=openpgp;
  fpr=88FFD8544C54F6F2A65E2A8E730769A37A6214FF
 X-Endpoint-Received: by B4 Relay for ernest.borowski.git@proton.me/default with auth_id=1589
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-Tests for four btrfs kernel patches, sent to linux-btrfs@ as three
-separate v4 submissions:
+Test that a sequential direct IO rewrite of a file fragmented by small
+random direct IO writes allocates one extent per write instead of one
+per old extent. Since 7.3, checksummed direct writes no longer fall
+back to buffered IO, so on an unpatched kernel the fragmented file of
+2048 file extent items still has 2048 after the rewrite, against 8 with
+the fix.
 
-btrfs/366: "btrfs: do not split COW direct writes at old extent
-boundaries" [1]. A direct IO rewrite of a fragmented 8 MiB file leaves 8
-file extent items instead of 2048, one per 4 KiB block.
+Also test that a direct write starting in a regular extent still fills
+a following preallocated extent in place. Extent items are counted
+with dump-tree because fiemap merges extents that are adjacent on disk.
 
-generic/819 (was btrfs/367): "btrfs: update nbytes for every round of
-btrfs_replace_file_extents()" [2]. Reflinking a range that starts with a
-hole onto a file with 32768 extents keeps the right block count.
-Nothing in it is specific to btrfs, so it was moved to generic.
+This exercises a regression fixed by the following kernel patch:
 
-btrfs/368: "btrfs: do not enforce qgroup limits on truncate
-transactions" [3]. A shrinking truncate near the qgroup limit, followed
-by a write past EOF, keeps the right block count.
+  btrfs: do not split COW direct writes at old extent boundaries
 
-btrfs/369: "btrfs: keep the size when truncating a compressed inline
-extent fails" [3]. A truncate of a compressed inline extent that fails
-at the qgroup limit keeps the old size, and no old bytes are readable
-past EOF.  The test fails only when the truncate patch above is applied
-without this fix.
-
-Tested on btrfs for-next 2375ccb8d8d8 in QEMU, with 16K and 64K nodes
-(btrfs-progs 6.17.1): 366, 819 and 368 each fail without their patch and
-pass with it, and 369 behaves as described above. Without its patch,
-generic/819 reports 29531 blocks instead of 1 with 16K nodes and 25135
-with 64K nodes. It passes on XFS. The _fixed_by_kernel_commit hashes get
-filled in once the patches are merged.
-
-btrfs/365 is taken by two patches on the list and btrfs/367 became
-generic/819, so these are 366, 368 and 369; renumber as needed.
-
-[1] https://patch.msgid.link/20261208-btrfs-cow-dio-extent-split-v4-1-8da2b58f78dd@proton.me
-[2] https://patch.msgid.link/20261208-btrfs-replace-extents-nbytes-v4-1-97d44bb7ceb1@proton.me
-[3] https://patch.msgid.link/20261208-btrfs-truncate-qgroup-v4-0-e9d91abe72b8@proton.me
-
+Signed-off-by: Ernest Borowski <ernest.borowski.git@proton.me>
 ---
-Changes in v3:
-- New btrfs/369 for the compressed inline extent truncate fix.
-- generic/819: moved from btrfs/367 (Filipe).  32768 extents made with
-  fallocate and punch-alternating, enough to need several transactions
-  with 64K nodes; sync before the reflink; _scratch_cycle_mount.
-- btrfs/366: _require_odirect, _scratch_cycle_mount and _hexdump
-  (Filipe).  Count only leaf items: the count also matched the keys of
-  internal nodes, so v2 said 2058 where there are 2048.  An 8M file at
-  every block size, _require_fs_space, and dump-tree outside the
-  command substitution.
-- btrfs/368: $AWK_PROG (Filipe); sync only the scratch filesystem, no
-  fsyncs; headroom in steps of one block; _require_fs_space; no
-  common/filter.
-- Link to v2: https://patch.msgid.link/20261206-btrfs-dio-cow-rewrite-v2-0-0cf467e5a845@proton.me
+ tests/btrfs/366     | 116 ++++++++++++++++++++++++++++++++++++++++++++++++++++
+ tests/btrfs/366.out |   9 ++++
+ 2 files changed, 125 insertions(+)
 
-Changes in v2:
-- New btrfs/367 and btrfs/368 for the two nbytes fixes in kernel v3.
-- btrfs/366: unmount before each dump-tree, so that it does not read
-  stale blocks from the page cache of the block device.
-- btrfs/366: write each block with its own pwrite (-b $blksz).
-- btrfs/366: skip zoned devices (no preallocation, and the zone append
-  size can be smaller than 1M).
-- Link to v1: https://patch.msgid.link/20261204-btrfs-dio-cow-rewrite-v1-1-b3cd036def18@proton.me
+diff --git a/tests/btrfs/366 b/tests/btrfs/366
+new file mode 100755
+index 00000000..2ed3a2dc
+--- /dev/null
++++ b/tests/btrfs/366
+@@ -0,0 +1,116 @@
++#! /bin/bash
++# SPDX-License-Identifier: GPL-2.0
++# Copyright (c) 2026 Ernest Borowski.  All Rights Reserved.
++#
++# FS QA Test 366
++#
++# Test that a sequential direct IO rewrite of a file that small random direct
++# IO writes have fragmented gets large extents again. Direct IO COW writes
++# used to end each mapping at the end of the existing extent, so the rewrite
++# allocated one new extent per old one and the file stayed fragmented. Also
++# test that a direct IO write that starts in a regular extent still fills the
++# preallocated extent that follows it in place.
++#
++. ./common/preamble
++_begin_fstest auto quick rw prealloc
++
++_require_scratch
++# shellcheck disable=SC2119 # the block size argument is optional
++_require_odirect
++# Zoned btrfs has no preallocation and limits extents to the zone append
++# size, which can be smaller than the 1M writes.
++_require_non_zoned_device "$SCRATCH_DEV"
++_require_btrfs_command inspect-internal dump-tree
++_require_xfs_io_command "falloc"
++# Compression would make extents of at most 128K, and with nodatacow the
++# random writes would not fragment the file at all.
++_require_btrfs_no_compress
++_require_btrfs_no_nodatacow
++
++_fixed_by_kernel_commit xxxxxxxxxxxx \
++	"btrfs: do not split COW direct writes at old extent boundaries"
++
++# Count the file extent items of a file on the unmounted scratch device.
++# Fiemap is no use here: it merges extents that are next to each other on
++# disk, and the allocator places the small extents of a split rewrite next
++# to each other. The pattern matches leaf items only, not the keys that
++# internal nodes print for their children.
++count_file_extent_items()
++{
++	$BTRFS_UTIL_PROG inspect-internal dump-tree -t 5 "$SCRATCH_DEV" | \
++		grep -c "item [0-9]* key ($1 EXTENT_DATA "
++}
++
++_scratch_mkfs >> "$seqres.full" 2>&1 || _fail "mkfs failed"
++_scratch_mount
++# foo is 8M and written twice, bar is 2M: 64M leaves room for metadata.
++_require_fs_space "$SCRATCH_MNT" $((64 * 1024))
++
++blksz=$(_get_block_size "$SCRATCH_MNT")
++size=$((8 * 1024 * 1024))
++nr_blocks=$((size / blksz))
++
++# An 8M file written with 1M direct writes.
++$XFS_IO_PROG -f -d -c "pwrite -S 0xab -b 1M 0 $size" "$SCRATCH_MNT/foo" \
++	>> "$seqres.full"
++ino=$(stat -c "%i" "$SCRATCH_MNT/foo")
++
++# Overwrite every other block with direct IO. Each write gets a new extent,
++# so the file has one file extent item per block after this.
++cmds=()
++for ((i = 0; i < nr_blocks; i += 2)); do
++	cmds+=(-c "pwrite -S 0xcd -b $blksz $((i * blksz)) $blksz")
++done
++$XFS_IO_PROG -d "${cmds[@]}" "$SCRATCH_MNT/foo" >> "$seqres.full"
++# dump-tree reads the tree from the device. Unmount first, so that it sees
++# all of it and no blocks that an earlier dump-tree left in the page cache
++# of the block device.
++_scratch_unmount
++echo "Extent items after the random writes: $(count_file_extent_items "$ino")" \
++	>> "$seqres.full"
++_scratch_mount
++
++# Rewrite the whole file sequentially with 1M direct writes. Each write must
++# get one extent, not one per extent it replaces.
++$XFS_IO_PROG -d -c "pwrite -S 0xef -b 1M 0 $size" "$SCRATCH_MNT/foo" \
++	>> "$seqres.full"
++_scratch_unmount
++nr_extents=$(count_file_extent_items "$ino")
++_scratch_mount
++echo "Extent items after the rewrite: $nr_extents" >> "$seqres.full"
++max_extents=$((size / (1024 * 1024)))
++if [ "$nr_extents" -gt "$max_extents" ]; then
++	echo "file has $nr_extents extent items after the rewrite, expected at most $max_extents"
++fi
++
++# A file with a 1M regular extent followed by a 1M preallocated extent.
++$XFS_IO_PROG -f -d -c "pwrite -S 0xab -b 1M 0 1M" -c "falloc 1M 1M" \
++	"$SCRATCH_MNT/bar" >> "$seqres.full"
++# The helper runs dump-tree on the mounted device; the mount cycle drops
++# what an earlier dump-tree left in the page cache of the block device.
++# shellcheck disable=SC2119 # the mount options argument is optional
++_scratch_cycle_mount
++prealloc_bytenr=$(_btrfs_get_file_extent_item_bytenr "$SCRATCH_MNT/bar" 1048576)
++echo "Preallocated extent at disk bytenr $prealloc_bytenr" >> "$seqres.full"
++
++# One direct write over both extents. It must COW the regular extent and
++# write into the preallocated one, not allocate new space for it.
++$XFS_IO_PROG -d -c "pwrite -S 0xcd -b 2M 0 2M" "$SCRATCH_MNT/bar" \
++	>> "$seqres.full"
++# shellcheck disable=SC2119 # the mount options argument is optional
++_scratch_cycle_mount
++bytenr=$(_btrfs_get_file_extent_item_bytenr "$SCRATCH_MNT/bar" 1048576)
++if [ "$bytenr" != "$prealloc_bytenr" ]; then
++	echo "extent at 1M has disk bytenr ${bytenr:-none}, expected the preallocated $prealloc_bytenr"
++fi
++
++# Check the data and the sizes after reading them back from disk.
++# shellcheck disable=SC2119 # the mount options argument is optional
++_scratch_cycle_mount
++echo "File foo:"
++_hexdump "$SCRATCH_MNT/foo"
++echo "File bar:"
++_hexdump "$SCRATCH_MNT/bar"
++
++# success, all done
++_exit 0
+diff --git a/tests/btrfs/366.out b/tests/btrfs/366.out
+new file mode 100644
+index 00000000..39173ee4
+--- /dev/null
++++ b/tests/btrfs/366.out
+@@ -0,0 +1,9 @@
++QA output created by 366
++File foo:
++000000 ef ef ef ef ef ef ef ef ef ef ef ef ef ef ef ef  >................<
++*
++800000
++File bar:
++000000 cd cd cd cd cd cd cd cd cd cd cd cd cd cd cd cd  >................<
++*
++200000
 
----
-Ernest Borowski (4):
-      btrfs: test that a direct IO rewrite does not keep old extent boundaries
-      generic: test that a reflink starting with a hole keeps the block count
-      btrfs: test a shrinking truncate close to the qgroup limit
-      btrfs: test a failed truncate of a compressed inline extent
-
- tests/btrfs/366       | 116 ++++++++++++++++++++++++++++++++++++++++++++++++++
- tests/btrfs/366.out   |   9 ++++
- tests/btrfs/368       |  68 +++++++++++++++++++++++++++++
- tests/btrfs/368.out   |   2 +
- tests/btrfs/369       |  99 ++++++++++++++++++++++++++++++++++++++++++
- tests/btrfs/369.out   |   2 +
- tests/generic/819     |  62 +++++++++++++++++++++++++++
- tests/generic/819.out |   3 ++
- 8 files changed, 361 insertions(+)
----
-base-commit: 51346b3cce8c5a8b60b1ad890fa8773b558d0369
-change-id: 20261204-btrfs-dio-cow-rewrite-f83809e8173e
-
-Best regards,
---  
-Ernest Borowski <ernest.borowski.git@proton.me>
+-- 
+2.56.1
 
