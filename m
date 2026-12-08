@@ -1,107 +1,92 @@
-From: David Heidelberg <david@ixit.cz>
-Date: Tue, 08 Dec 2026 17:35:50 +0100
-Subject: [PATCH 5/5] power: supply: max1720x: use FullCapRep register for
- CHARGE_FULL
+From: Kyle Hendry <khendry@reliablecontrols.com>
+Subject: [PATCH v5 0/3] clk: renesas: r9a06g032: Add reset controller to
+ clear resets for mii converter
+Date: Tue, 08 Dec 2026 08:35:58 -0800
+Message-Id: <20261208-rzn1-miic-resets-v5-0-ed858a6ece8f@reliablecontrols.com>
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261208-max1720x-fixes-v1-5-8fd6760bc8dd@ixit.cz>
-References: <20261208-max1720x-fixes-v1-0-8fd6760bc8dd@ixit.cz>
-In-Reply-To: <20261208-max1720x-fixes-v1-0-8fd6760bc8dd@ixit.cz>
-To: Sebastian Reichel <sre@kernel.org>, 
- Dimitri Fedrau <dimitri.fedrau@liebherr.com>, 
- Dimitri Fedrau <dima.fedrau@gmail.com>, 
- Thomas Antoine <t.antoine@uclouvain.be>, 
- Matti Vaittinen <mazziesaccount@gmail.com>, 
- Linus Walleij <linusw@kernel.org>
-Cc: Sebastian Reichel <sebastian.reichel@collabora.com>, 
- linux-pm@vger.kernel.org, stable@vger.kernel.org, 
- phone-devel@vger.kernel.org, David Heidelberg <david@ixit.cz>
-X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=openpgp-sha256; l=2771; i=david@ixit.cz;
- h=from:subject:message-id; bh=Smo1RZnLZch2Y7ncV3qgtsWqo9hxD1MLK8f7lRQN8Pg=;
- b=owEBbQKS/ZANAwAIAWACP8TTSSByAcsmYgBrGDHkflb+AQdloIwP4EVsFGnjgcIJFMBGiuA/7
- 2/nVmLdSmOJAjMEAAEIAB0WIQTXegnP7twrvVOnBHRgAj/E00kgcgUCaxgx5AAKCRBgAj/E00kg
- cnWlD/44w15Qs22ELvZF9ivterV8v5rJwmR+K7fApEGoLFhaZB/1Vf78o0S7D1vZjspvg5q9p4B
- dNt8xbyBX8z72CVo74eHF2kXv+LAXIeoRZLdLqeuY4b39TJMEStVtJ0YufEJCQb0nHyd1xj56f7
- jpBg3jVmBMnh/gIrtF1TkkCG1mh6XcTqrf6YUbxzk2VN3AMyFfxTGmYaQS11IEKFCb94ZByWlFU
- d3aPIJUvWVZe1+AWKKI4upex+P/dPNFQ8XpZPbU86b8NYmQ9nmKT6TzlaDs4u6lJj89IAe9mlhj
- A9mCJiQWw4LwepNT3yTxNTdJG99njrMfAt0MgPVpiMHFQDdpxc3HML6IqZWtZIjma1EQZkHheQZ
- hY0O3GjdnsfU0dbSbe2/tsFdVJ3kjPj3VI//026bUOjM8rvW/z1qxrrs7W4lmILCljVL2IvEdnd
- +aUVxrxLCnaGLJpfnn59e9IIOjtUUlmiU84vfPAf5IyQasBocKNgD1LCztUSvm/PViwbThV9Wsi
- MfnFXK6n6GWjor2jU8aSD+Ms6VsOMTILB839dga/5r8RKF9gCncf4snJNNY7F5rRGRKawervtLR
- GTp9lrGsHPofhMxFT9U9VoeZsS5LPl4q9mN0iXqRiJV77fHIuuUR06g1GszhkCOmjRWufLvm4BJ
- XpQKQeBwW42QQgA==
-X-Developer-Key: i=david@ixit.cz; a=openpgp;
- fpr=D77A09CFEEDC2BBD53A7047460023FC4D3492072
-X-Endpoint-Received: by B4 Relay for david@ixit.cz/default with auth_id=355
+X-B4-Tracking: v=1; b=H4sIAAAAAAAC/33NTWrDMBCG4asErauiGesvXfUeJQtJHjUCxwqSM
+ U2D71453RjqZvl+MM/cWaWSqLK3w50VmlNNeWyhXg4snN34STz1rRkK1CDQ8PI9Ar+kFHihSlP
+ lthNWgXIOg2Dt7Foopq8H+XFqfU51yuX2+DDDuv5iAMe/2Axc8EhE6D1a7+V7oSE5P1DI41TyU
+ F9DvrDVnXFjodixcLUgRKeN1aD8E6vbWmrH6lYLlZNeK90beGLJraV3LNksGU3nooXemOM/1rI
+ sPypnmzKfAQAA
+X-Change-ID: 20261027-rzn1-miic-resets-8308515aa2c0
+To: Geert Uytterhoeven <geert+renesas@glider.be>, 
+ Stephen Boyd <sboyd@kernel.org>, Brian Masney <bmasney+clk@redhat.com>, 
+ Jerome Brunet <jbrunet+clk@baylibre.com>, Rob Herring <robh@kernel.org>, 
+ Krzysztof Kozlowski <krzk+dt@kernel.org>, 
+ Conor Dooley <conor+dt@kernel.org>, Magnus Damm <magnus.damm@gmail.com>, 
+ Fabrizio Castro <fabrizio.castro.jz@renesas.com>, 
+ Philipp Zabel <p.zabel@pengutronix.de>
+Cc: linux-renesas-soc@vger.kernel.org, linux-clk@vger.kernel.org, 
+ devicetree@vger.kernel.org, linux-kernel@vger.kernel.org, 
+ Kyle Hendry <khendry@reliablecontrols.com>, 
+ Wolfram Sang <wsa+renesas@sang-engineering.com>
+X-Mailer: b4 0.14.3
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1796747761; l=2441;
+ i=khendry@reliablecontrols.com; s=20260813; h=from:subject:message-id;
+ bh=D373Q5JfD/zcjE5TWSolLdx2x6dP4/bFBcDhyKXkBlI=;
+ b=xbvx7uGnLwI2ZX3EggG2NLNEOpL8+tEyrGLlO+8VsrEbkO7V5q7iDH2QjNyVKuwDXRm8Av9RP
+ gLg2QEU3RnRBIKdUWwKK0NiF5w1U9L13LxuTW51RyiqaBRnL0A1+JIl
+X-Developer-Key: i=khendry@reliablecontrols.com; a=ed25519;
+ pk=gbK6oghz3qBlBiaGCsEzALLOtj5VklmsuolHQNhDV5M=
+X-Endpoint-Received: by B4 Relay for khendry@reliablecontrols.com/20260813 with auth_id=946
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-The driver reports remaining capacity from RepCap (0x05) and state of
-charge from RepSOC (0x06), but currently reads CHARGE_FULL from
-FullCap (0x10).
+On the rzn1, there are two resets for the mii converter in the system
+controller. If they are not cleared by the bootloader then the kernel needs
+to do it. 
 
-Per the MAX17201/MAX17205 datasheet, FullCap (0x10) holds the
-instantaneous empty-compensated full capacity, whereas FullCapRep
-(0x35) is the reported full capacity paired with RepCap and RepSOC
-(RepSOC = RepCap / FullCapRep * 100%). Reading FullCap (0x10) allows
-CHARGE_AVG (RepCap) to exceed CHARGE_FULL under varying load or
-temperature.
+To handle this, I've added a reset controller interface to the clock
+driver so the miic driver can deassert them.
 
-Read FullCapRep (0x35) for POWER_SUPPLY_PROP_CHARGE_FULL so reported
-remaining capacity, full capacity, and SOC remain consistent.
-
-Fixes: dc90aa3a72e6 ("power: supply: max1720x: add charge full property")
-Cc: stable@vger.kernel.org
-Signed-off-by: David Heidelberg <david@ixit.cz>
 ---
- drivers/power/supply/max1720x_battery.c | 5 ++++-
- 1 file changed, 4 insertions(+), 1 deletion(-)
+Changes in v5:
+- Remove reset from required properties in binding
+- Make probe give warning instead of failure if reset init fails
+- Link to v4: https://lore.kernel.org/r/20261126-rzn1-miic-resets-v4-0-4f73af81d779@reliablecontrols.com
 
-diff --git a/drivers/power/supply/max1720x_battery.c b/drivers/power/supply/max1720x_battery.c
-index 0e4bb44de1039..a76c6642f5291 100644
---- a/drivers/power/supply/max1720x_battery.c
-+++ b/drivers/power/supply/max1720x_battery.c
-@@ -48,16 +48,17 @@
- #define MAX172XX_DESIGN_CAP		0x18	/* Design capacity */
- #define MAX172XX_AVG_VCELL		0x19
- #define MAX172XX_TTF			0x20	/* Time to full */
- #define MAX172XX_DEV_NAME		0x21	/* Device name */
- #define MAX172XX_DEV_NAME_TYPE_MASK	GENMASK(3, 0)
- #define MAX172XX_DEV_NAME_TYPE_MAX17201	BIT(0)
- #define MAX172XX_DEV_NAME_TYPE_MAX17205	(BIT(0) | BIT(2))
- #define MAX172XX_QR_TABLE10		0x22
-+#define MAX172XX_FULL_CAP_REP		0x35	/* Reported full capacity */
- #define MAX172XX_BATT			0xDA	/* Battery voltage */
- #define MAX172XX_ATAVCAP		0xDF
- 
- static const char *const max1720x_manufacturer = "Maxim Integrated";
- static const char *const max17201_model = "MAX17201";
- static const char *const max17205_model = "MAX17205";
- 
- struct max1720x_device_info {
-@@ -427,17 +428,19 @@ static int max1720x_battery_get_property(struct power_supply *psy,
- 		break;
- 	case POWER_SUPPLY_PROP_CURRENT_AVG:
- 		ret = regmap_read(info->regmap, MAX172XX_AVG_CURRENT, &reg_val);
- 		if (ret < 0)
- 			return ret;
- 		val->intval = max172xx_current_to_ps(reg_val, info);
- 		break;
- 	case POWER_SUPPLY_PROP_CHARGE_FULL:
--		ret = regmap_read(info->regmap, MAX172XX_FULL_CAP, &reg_val);
-+		ret = regmap_read(info->regmap, MAX172XX_FULL_CAP_REP, &reg_val);
-+		if (ret < 0)
-+			return ret;
- 		val->intval = max172xx_capacity_to_ps(reg_val, info);
- 		break;
- 	case POWER_SUPPLY_PROP_MODEL_NAME:
- 		ret = regmap_read(info->regmap, MAX172XX_DEV_NAME, &reg_val);
- 		if (ret)
- 			return ret;
- 		reg_val = FIELD_GET(MAX172XX_DEV_NAME_TYPE_MASK, reg_val);
- 		if (reg_val == MAX172XX_DEV_NAME_TYPE_MAX17201)
+Changes in v4:
+- Add 5us delay after asserting/deasserting reset
+- Have CONFIG_CLK_R9A06G032 select CONFIG_RESET_CONTROLLER
+- Link to v3: https://lore.kernel.org/r/20261125-rzn1-miic-resets-v3-0-f25a4b656d71@reliablecontrols.com
 
+Changes in v3:
+- Move reset_controller_dev to end of priv structure
+- Index resets from 0
+- Link to v2: https://lore.kernel.org/r/20261120-rzn1-miic-resets-v2-0-f1cfa678615b@reliablecontrols.com
+
+Changes in v2:
+- Drop patches for pcs-rzn1-miic to be submitted separately to netdev
+- Add reset_controller_dev to r9a06g032_priv fix build error
+- Use designated initializers for the reset bit definitions
+- Change macro for getting priv data to static inline
+- Drop unnecessary reset from controller ops
+- Remove debugging argument from r9a06g032_reset_set
+- Remove configuration of of_reset_n_cells 
+- Add #reset-cells to required and example in schema
+- Make r9a06g032_reset_status correctly return the active low status
+- Move reset controller register earlier in probe to better handle failure
+- Link to v1: https://lore.kernel.org/r/20261119-rzn1-miic-resets-v1-0-feee2bb28bb4@reliablecontrols.com
+
+---
+Kyle Hendry (3):
+      dt-bindings: clock: r9a06g032-sysctrl: Document reset cells
+      clk: renesas: r9a06g032: Add reset controller
+      ARM: dts: renesas: r9a06g032: Add #reset-cells to system controller node
+
+ .../bindings/clock/renesas,r9a06g032-sysctrl.yaml  |  4 ++
+ arch/arm/boot/dts/renesas/r9a06g032.dtsi           |  1 +
+ drivers/clk/renesas/Kconfig                        |  1 +
+ drivers/clk/renesas/r9a06g032-clocks.c             | 65 ++++++++++++++++++++++
+ include/dt-bindings/clock/r9a06g032-sysctrl.h      |  3 +
+ 5 files changed, 74 insertions(+)
+---
+base-commit: 1a6b362a61b1c33d0ee0fda0663b627392a01efb
+change-id: 20261027-rzn1-miic-resets-8308515aa2c0
+
+Best regards,
 -- 
-2.55.0
+Kyle Hendry <khendry@reliablecontrols.com>
 
