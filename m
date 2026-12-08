@@ -1,82 +1,81 @@
-From: Maoyi Xie <maoyixie.tju@gmail.com>
-Date: Tue, 08 Dec 2026 15:51:42 +0800
-Subject: [PATCH rtw-next] wifi: rtw88: sdio: reject RX requests larger than
- the RX FIFO
+From: Lunfan Zhang <Lunfan.Zhang@citrix.com>
+Date: Tue, 08 Dec 2026 07:58:43 +0000
+Subject: [PATCH] xen/xenbus: make XEN_BUS_ID_SIZE large enough for 5-digit
+ domids
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261208-rtw88-sdio-rx-len-v1-1-dcaca0b3067a@gmail.com>
-X-B4-Tracking: v=1; b=H4sIAA23F2sC/22MwQ6CMBBEf4Xs2U2gBUF/xXhoyyprTDG7VZsQ/
- t2iV48z8+YtoCRMCsdqAaEXK8+xhGZXQZhcvBLyWDKY2uwbU/co6T0MqCPPKBnvFNHbPriutZ0
- 9tFB+D6EL56/zBAXHSDnB+bfo098opE25sd4poRcXw7RVf+QFgHX9ALRGUnWoAAAA
-X-Change-ID: 20261207-rtw88-sdio-rx-len-b37ca5435394
-To: Ping-Ke Shih <pkshih@realtek.com>
-Cc: linux-wireless@vger.kernel.org, Maoyi Xie <maoyixie.tju@gmail.com>, 
- Martin Blumenstingl <martin.blumenstingl@googlemail.com>
+Message-Id: <20261208-xenbus-bus-id-size-v1-1-3569ee6e0f02@citrix.com>
+X-B4-Tracking: v=1; b=H4sIALK4F2sC/yXMMQ6DMAyF4asgz7UUAoKkV6kYCDFghoBiQKiIu
+ zeU4Q3f8P4ThCKTwDs7IdLOwnNIyF8ZdGMbBkL2yaCVrnKtajwouE3wHnsU/hJao2xpjWl94SA
+ dl0g9H//op3ksm5uoW+8SXNcPcH37OHYAAAA=
+X-Change-ID: 20261207-xenbus-bus-id-size-98094988ad3b
+To: Juergen Gross <jgross@suse.com>, 
+ Stefano Stabellini <sstabellini@kernel.org>, 
+ Oleksandr Tyshchenko <oleksandr_tyshchenko@epam.com>
+Cc: xen-devel@lists.xenproject.org, stable@vger.kernel.org, 
+ Lunfan Zhang <Lunfan.Zhang@citrix.com>
 X-Mailer: b4 0.15.2
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1796716301; l=1962;
- i=maoyixie.tju@gmail.com; s=20261205; h=from:subject:message-id;
- bh=v3uAAXe68Jctjc8LT1JeMZgNcaA+Bj26UURtQ+3DYaE=;
- b=CdxLS8LLl3TZzItGhGulS0zgwyRSdmnpcVGHQQ3WIEPGsdjSY7Dbidf+KAgp5wgnIw3y5HJ05
- q4Sv+cmFWL1DcyAS4rffcz2Xb9thZMyKb9ImkmWATjf3UkIpjkYS0aL
-X-Developer-Key: i=maoyixie.tju@gmail.com; a=ed25519;
- pk=ydzJ0f1uQvj5L6EhJ06HNQgqdJc9AbK3VpVFt+TW8R8=
-X-Endpoint-Received: by B4 Relay for maoyixie.tju@gmail.com/20261205 with auth_id=1755
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1796716724; l=2110;
+ i=Lunfan.Zhang@citrix.com; s=20261208; h=from:subject:message-id;
+ bh=tHRu0Cif0m4c6xO3gT9RWO1o1GTT6rghHY9SPmq2szo=;
+ b=wx9yh6LQu2C/Zg++743frTS2h3VkE4SfbGAyybDEHA53T7gY25P7URR0Wc8S5BkOHP3wQTXqa
+ V3FvUtK0zNfDhNIL6r9hILiGxJnLikbY219VHTlorz4plzXtVnNgkhy
+X-Developer-Key: i=Lunfan.Zhang@citrix.com; a=ed25519;
+ pk=FNtVwfTJHn/YMLhNWr+YEtYIVoYWZCxdRst5IRmYXYs=
+X-Endpoint-Received: by B4 Relay for Lunfan.Zhang@citrix.com/20261208 with auth_id=1793
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-A failed 32-bit read of REG_SDIO_RX0_REQ_LEN returns 0xffffffff. This
-length wraps to 0 when aligned. The RX path then parses stale bytes of
-an empty skb as RX descriptors and can read up to about 11 KB past it.
+A backend device is named <type>-<frontend domid>-<devid>, and
+backend_bus_id() returns -ENOSPC when the name does not fit in
+XEN_BUS_ID_SIZE (20 bytes including the NUL). The device is then not
+created, without any message, so no uevent is sent, the hotplug scripts
+never run and the toolstack times out waiting for the device.
 
-On a card without multi-block support, a reported length such as
-0xffffffc0 wraps in the skb allocation instead. The read from the card
-then writes past the small skb.
+Extended block device numbers (xvdq and above, e.g. 268439552) take
+9 digits, and domids go up to 32751. With a 4-character backend type
+such as "vbd3", used by toolstacks that run blktap3 in user space, the
+name "vbd3-10000-268439552" needs 21 bytes. So once the domid reaches
+10000, every disk from the 17th on fails to attach. Domids are handed
+out incrementally, so a long-running host gets there.
 
-Reject a request larger than the RX FIFO. A valid request should fit
-in the FIFO.
+Raise the size to 32, which fits a type of up to 14 characters with any
+domid and a 10-digit devid. The macro is private to xenbus and only
+sizes on-stack buffers.
 
-Found with a CodeQL-based static analysis tool that we are developing.
-Reproduced in a userspace harness under AddressSanitizer. Not tested on
-hardware.
-
-Fixes: 65371a3f14e7 ("wifi: rtw88: sdio: Add HCI implementation for SDIO based chipsets")
+Fixes: df660251eb53 ("xen: add backend driver support")
 Cc: stable@vger.kernel.org
-Co-developed-by: Kaixuan Li <kaixuan.li@ntu.edu.sg>
-Signed-off-by: Kaixuan Li <kaixuan.li@ntu.edu.sg>
-Signed-off-by: Maoyi Xie <maoyixie.tju@gmail.com>
+Signed-off-by: Lunfan Zhang <Lunfan.Zhang@citrix.com>
 ---
-This adds one check per RX request, not per packet. Would that be fine
-here?
-
-I used an LLM to help write the harness and this patch.
+Tested with the same change on a 6.6-based dom0 with XenServer "vbd3"
+backends. At domid 10035, 40 disks were hot-plugged into a running
+guest, 25 of them with extended devids, and data I/O was checked on
+each one. After a reboot to domid 10036, the guest started with all 41
+disks attached. Without the change, a guest at domid 10030 with 17
+disks fails to start because the 17th backend device is never created.
 ---
- drivers/net/wireless/realtek/rtw88/sdio.c | 7 +++++++
- 1 file changed, 7 insertions(+)
+ drivers/xen/xenbus/xenbus.h | 2 +-
+ 1 file changed, 1 insertion(+), 1 deletion(-)
 
-diff --git a/drivers/net/wireless/realtek/rtw88/sdio.c b/drivers/net/wireless/realtek/rtw88/sdio.c
-index 82d7de41b172..a25780f7a510 100644
---- a/drivers/net/wireless/realtek/rtw88/sdio.c
-+++ b/drivers/net/wireless/realtek/rtw88/sdio.c
-@@ -1416,6 +1416,13 @@ static int rtw_sdio_rxfifo_recv(struct rtw_dev *rtwdev, u32 rx_len)
- 	u8 *rx_desc;
- 	int ret;
+diff --git a/drivers/xen/xenbus/xenbus.h b/drivers/xen/xenbus/xenbus.h
+index daba7f5e05c4..0e016447b24c 100644
+--- a/drivers/xen/xenbus/xenbus.h
++++ b/drivers/xen/xenbus/xenbus.h
+@@ -36,7 +36,7 @@
+ #include <linux/uio.h>
+ #include <xen/xenbus.h>
  
-+	if (unlikely(rx_len > chip->rxff_size)) {
-+		rtw_dbg(rtwdev, RTW_DBG_SDIO,
-+			"oversized RX request: %u, RX FIFO size %u\n",
-+			rx_len, chip->rxff_size);
-+		return -EINVAL;
-+	}
-+
- 	bufsz = sdio_align_size(rtwsdio->sdio_func, rx_len);
+-#define XEN_BUS_ID_SIZE			20
++#define XEN_BUS_ID_SIZE			32
  
- 	skb = dev_alloc_skb(bufsz);
+ struct xen_bus_type {
+ 	char *root;
 
 ---
-base-commit: 38484734f73b27cf991170262ca447c6feed27fd
-change-id: 20261207-rtw88-sdio-rx-len-b37ca5435394
+base-commit: 292ac9b693fa0ccb541abb54c60a8507507ce364
+change-id: 20261207-xenbus-bus-id-size-98094988ad3b
 
 Best regards,
--- 
-Maoyi Xie <maoyixie.tju@gmail.com>
+--  
+Lunfan Zhang <Lunfan.Zhang@citrix.com>
 
