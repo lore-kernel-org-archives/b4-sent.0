@@ -1,15 +1,13 @@
 From: Chiyuki Akatsuki <thesnowfield@sakurapi.org>
-Subject: [PATCH v2 0/3] Add Rockchip RK3308 VOP and RGB LCDC display
+Date: Tue, 08 Dec 2026 11:55:32 +0800
+Subject: [PATCH v2 1/3] dt-bindings: display: rockchip-vop: Add RK3308
  support
-Date: Tue, 08 Dec 2026 11:55:31 +0800
-Message-Id: <20261208-b4-rk3308-vop-v2-0-7697e1ae05c0@sakurapi.org>
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-X-B4-Tracking: v=1; b=H4sIALN/F2sC/yWM0Q6CMAxFf4X02SajIBF/xfiwziLTOEiLxITw7
- 276eG7uORuYaBSDc7WByhotTikDHSoIo093wXjLDOSoq8l1yC3qs2ncCddpxtCTO/JQC/UtZGd
- WGeLn17tc/2xvfkhYSqQ82Jsgq09hLNPL2yIK+/4FLNCTDYoAAAA=
-X-Change-ID: 20261206-b4-rk3308-vop-c9205bf1e294
+Message-Id: <20261208-b4-rk3308-vop-v2-1-7697e1ae05c0@sakurapi.org>
+References: <20261208-b4-rk3308-vop-v2-0-7697e1ae05c0@sakurapi.org>
+In-Reply-To: <20261208-b4-rk3308-vop-v2-0-7697e1ae05c0@sakurapi.org>
 To: Sandy Huang <hjc@rock-chips.com>, 
  =?utf-8?q?Heiko_St=C3=BCbner?= <heiko@sntech.de>, 
  Andy Yan <andyshrk@163.com>, Chaoyi Chen <chaoyi.chen@rock-chips.com>, 
@@ -24,48 +22,39 @@ Cc: dri-devel@lists.freedesktop.org, linux-rockchip@lists.infradead.org,
  Chiyuki Akatsuki <thesnowfield@sakurapi.org>, 
  Yuanpai Zhang <ssp97@sakurapi.org>
 X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1796702133; l=1367;
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1796702133; l=963;
  i=thesnowfield@sakurapi.org; s=20261208; h=from:subject:message-id;
- bh=2A8LYGUYxlY6XlNPrvmX1bcfUAByPdj+DLMHp1xcTKI=;
- b=QRkoijXoFyFwaVqCP5kH4d9Hxw8PYTG9/EEFW94UTeqWjWuXo/cex7pY7Zq4TFBO3KCkGrIki
- FugiUVM6BSYDuWH5ox+PdEq7OFD/xXiLwI3p+za3+2LW1evf1G3EGyS
+ bh=hxkM/41UJoyU3KuKN6gqm0+4wSy07qL9xoiEFC/dpWQ=;
+ b=JI2hYMaQo47LpWjeC55eFMutQV/KaX/V5bsIjX5vm5aIkGj+wZHRz5iLL8NBPCWRdXuc5D4q7
+ CI+Egv1uBCfB4aZxnQa6Uql51rk7qZgiR0NnNkfFdKGW0fRPmQSzOcQ
 X-Developer-Key: i=thesnowfield@sakurapi.org; a=ed25519;
  pk=Dqfco+7n8ei1aHjpgdKFE7199peEjAWgpdn1VbeKKCI=
 X-Endpoint-Received: by B4 Relay for thesnowfield@sakurapi.org/20261208 with auth_id=1787
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-This series adds Video Output Processor (VOP) and internal RGB LCDC display
-support for the Rockchip RK3308 SoC:
+Add the compatible string for the Rockchip RK3308 Video Output
+Processor (VOP).
 
-- Patch 1 adds the "rockchip,rk3308-vop" compatible to the rockchip-vop
-  devicetree binding.
-- Patch 2 adds RK3308 VOP support to the drm/rockchip VOP driver, reusing
-  the shared VOP 2.x (PX30) register and plane definitions.
-- Patch 3 adds the display-subsystem, VOP controller, and LCDC RGB pinmux
-  nodes to rk3308.dtsi.
-
+Co-developed-by: Yuanpai Zhang <ssp97@sakurapi.org>
+Signed-off-by: Yuanpai Zhang <ssp97@sakurapi.org>
 Signed-off-by: Chiyuki Akatsuki <thesnowfield@sakurapi.org>
 ---
-Changes in v2:
-- Update RK3308 VOP max_output resolution from 1280x800 to 1920x1080
-  per Chaoyi Chen's review feedback.
-- Link to v1: https://lore.kernel.org/r/20261206-b4-rk3308-vop-v1-0-f686c327e0e7@sakurapi.org
+ Documentation/devicetree/bindings/display/rockchip/rockchip-vop.yaml | 1 +
+ 1 file changed, 1 insertion(+)
 
----
-Chiyuki Akatsuki (3):
-      dt-bindings: display: rockchip-vop: Add RK3308 support
-      drm/rockchip: vop: Add support for RK3308
-      arm64: dts: rockchip: Add VOP and LCDC pinctrl to RK3308
+diff --git a/Documentation/devicetree/bindings/display/rockchip/rockchip-vop.yaml b/Documentation/devicetree/bindings/display/rockchip/rockchip-vop.yaml
+index fdf4b1109..5dab85fc8 100644
+--- a/Documentation/devicetree/bindings/display/rockchip/rockchip-vop.yaml
++++ b/Documentation/devicetree/bindings/display/rockchip/rockchip-vop.yaml
+@@ -26,6 +26,7 @@ properties:
+       - rockchip,rk3188-vop
+       - rockchip,rk3228-vop
+       - rockchip,rk3288-vop
++      - rockchip,rk3308-vop
+       - rockchip,rk3328-vop
+       - rockchip,rk3366-vop
+       - rockchip,rk3368-vop
 
- .../bindings/display/rockchip/rockchip-vop.yaml    |   1 +
- arch/arm64/boot/dts/rockchip/rk3308.dtsi           | 102 +++++++++++++++++++++
- drivers/gpu/drm/rockchip/rockchip_vop_reg.c        |  40 ++++++++
- 3 files changed, 143 insertions(+)
----
-base-commit: 29beb21c21ada7207692b2d69fc58dcd15dab6e9
-change-id: 20261206-b4-rk3308-vop-c9205bf1e294
-
-Best regards,
---  
-Chiyuki Akatsuki <thesnowfield@sakurapi.org>
+-- 
+2.20.1
 
