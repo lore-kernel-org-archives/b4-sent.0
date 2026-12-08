@@ -1,65 +1,93 @@
-From: Sebastian LUCAS <gomme600@gmail.com>
-Date: Tue, 08 Dec 2026 16:41:34 +0100
-Subject: [PATCH wireless-next 7/7] wifi: mwifiex: enable host MLME and
- disable ext_scan on SD8887
+From: Gleb Pesin <dormancygrace@gmail.com>
+Subject: [PATCH RFC net-next 0/3] net: ethernet: mtk_eth_soc: add support
+ for the MT7620A/N frame engine
+Date: Tue, 08 Dec 2026 15:46:06 +0000
+Message-Id: <20261208-mt7620-ethernet-rfc-20261208-v1-0-44b4251d6e6d@gmail.com>
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261208-mwifiex-host-mlme-fixes-v1-7-ed6d16639549@gmail.com>
-References: <20261208-mwifiex-host-mlme-fixes-v1-0-ed6d16639549@gmail.com>
-In-Reply-To: <20261208-mwifiex-host-mlme-fixes-v1-0-ed6d16639549@gmail.com>
-To: Brian Norris <briannorris@chromium.org>, 
- Francesco Dolcini <francesco@dolcini.it>
-Cc: David Lin <yu-hao.lin@nxp.com>, linux-wireless@vger.kernel.org, 
- linux-kernel@vger.kernel.org, Sebastian LUCAS <sebastian.lucas@actia.fr>
+X-B4-Tracking: v=1; b=H4sIAAAAAAAC/z2NSwrCMBRFt1Le2IdptB+dCi7AqThI4q2NYNQkS
+ qF07yYWOrzfM1KAtwi0L0by+Npgny6JclWQ6ZW7ge01aZJC1qUULT9iU0vBiD28Q2TfGV7CVrW
+ N2FTbGruK0sXLo7PD//5Mp+Mhe3nkMES6zIXw0XeYmCE51iqAtVfO9NmacesOnKoe77DAaJp+T
+ QOdmb4AAAA=
+X-Change-ID: 20261208-mt7620-ethernet-rfc-20261208-8a8703546e95
+To: netdev@vger.kernel.org, Andrew Lunn <andrew+netdev@lunn.ch>, 
+ "David S. Miller" <davem@davemloft.net>, Eric Dumazet <edumazet@kernel.org>, 
+ Jakub Kicinski <kuba@kernel.org>, Paolo Abeni <pabeni@redhat.com>, 
+ Rob Herring <robh@kernel.org>, Krzysztof Kozlowski <krzk+dt@kernel.org>, 
+ Conor Dooley <conor+dt@kernel.org>, 
+ Matthias Brugger <matthias.bgg@gmail.com>, 
+ AngeloGioacchino Del Regno <angelogioacchino.delregno@collabora.com>, 
+ Lorenzo Bianconi <lorenzo@kernel.org>, Felix Fietkau <nbd@nbd.name>, 
+ Philipp Zabel <p.zabel@pengutronix.de>, 
+ Russell King <linux@armlinux.org.uk>
+Cc: devicetree@vger.kernel.org, Ho Jie Feng <hjf3108@gmail.com>, 
+ linux-kernel@vger.kernel.org, linux-arm-kernel@lists.infradead.org, 
+ linux-mediatek@lists.infradead.org, Gleb Pesin <dormancygrace@gmail.com>
 X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1796744525; l=1454;
- i=gomme600@gmail.com; s=b4web; h=from:subject:message-id;
- bh=+2UEPUijI+np7L84juH6TN7Dn03eJWGzFIa0w52MLAQ=;
- b=67yGoHAaCMRqXjy+nmYC8FyicmnCaXseVQB0swfI/mVw2t2Ak9alt7PT+wOHctSRTSY8LuZwH
- T9JpC3uJ3qdDMH+seJcZwFPop4pWbjsVFZCcYYv7279HhzYpdZg5BzJ
-X-Developer-Key: i=gomme600@gmail.com; a=ed25519;
- pk=/HiazxZc9wDoTxBDZT9YkSdrk6MXUAFD28cKiEMk0Po=
-X-Endpoint-Received: by B4 Relay for gomme600@gmail.com/b4web with auth_id=1801
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1796744782; l=2518;
+ i=dormancygrace@gmail.com; s=netdev; h=from:subject:message-id;
+ bh=AJeuFupqG6ht/E3OKjDe/KP810IcY30Q+LKFZTOkhKo=;
+ b=qQaRtua4vC17NALG2cptwoI19EuJ5vi2iX5Cm4FNKrf3YLTSE+I+9n/wHO+s4fEstYCHzvFAP
+ Lx6esSv5qBpByxlO1QGxil7x15C9mCwhgMTxUXS0UDAMRSYtC8ODdqy
+X-Developer-Key: i=dormancygrace@gmail.com; a=ed25519;
+ pk=A9dcnfxBrYDlj5dPQTucdRt6lwNSvfpq1s18faLUrSk=
+X-Endpoint-Received: by B4 Relay for dormancygrace@gmail.com/netdev with auth_id=1799
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-From: Sebastian LUCAS <sebastian.lucas@actia.fr>
+The MT7620A and MT7620N use legacy PDMA descriptors and a single MAC
+connected to the integrated switch. The switch owns the MDIO bus.
+This series describes the frame engine in DT, adds support to
+mtk_eth_soc and exposes the twelve clear-on-read CPU GDM1 counters
+through ethtool. The driver enables RX checksum offload. TX checksum
+and segmentation offloads depend on the silicon revision and are
+deferred, along with switch tagging and PPE support.
 
-Enable host MLME on SD8887, which is required for WPA3 (SAE) in
-station mode and for WPA3 support with hostapd. As for the other
-chips, host MLME is only actually enabled when the firmware reports
-key API v2, so it stays disabled with firmwares lacking support for it.
+Feedback on the fixed internal MAC link in the binding and the split
+between software interface statistics and the CPU GDM1 counters would
+help shape the next revision.
 
-The SD8887 firmware can hang when extended scans run concurrently with
-host MLME activity, so stop using extended scans on this chip. Note that
-this applies regardless of the firmware version, as scans then use the
-legacy scan command.
+The series applies to the mt7620/fe-prereqs-20261208 branch at:
 
-Tested with the NXP SD8887 firmware W15.68.19.p75 (sd8887_uapsta_a2.bin)
-in STA (WPA2/WPA3-Personal/WPA3-Enterprise), AP and P2P modes.
+  https://github.com/dormancygrace/net-next.git
 
-Signed-off-by: Sebastian LUCAS <sebastian.lucas@actia.fr>
+That branch starts at net-next 32f501970f1d. It includes Ho Jie Feng's
+PDMA index reset and clock mask fixes (patches 1 and 7 of the RT3883
+series [1]), the two PDMA TX fixes posted to net [2], and three local
+changes for RX checksum toggling, probe cleanup and MAC removal. Alex
+Guo has posted a fix for the overlapping probe cleanup path [3].
+These prerequisites are available on the branch for testing.
+
+The driver object builds on little-endian MIPS and arm64 with W=1 and
+KCFLAGS=-Werror. The MediaTek Ethernet directory also builds with W=1
+under x86 allmodconfig and allyesconfig. The Ethernet binding passes
+dt_binding_check and validates the WE826-T2 DTB from the integration
+tree. Previous traffic and interface lifecycle tests on a WE826-T2
+used the full integration tree. Hardware testing of this standalone
+revision is pending.
+
+OpenAI Codex assisted with the driver changes, series preparation and
+validation.
+
+[1] https://patchwork.kernel.org/series/1233007/
+[2] https://patchwork.kernel.org/series/1235858/
+[3] https://patchwork.kernel.org/series/1234587/
+
 ---
- drivers/net/wireless/marvell/mwifiex/sdio.c | 4 ++--
- 1 file changed, 2 insertions(+), 2 deletions(-)
+Gleb Pesin (3):
+      dt-bindings: net: mediatek,net: add the MT7620 frame engine
+      net: ethernet: mtk_eth_soc: add the MT7620A/N frame engine
+      net: ethernet: mtk_eth_soc: expose the MT7620 CPU GDM1 counters
 
-diff --git a/drivers/net/wireless/marvell/mwifiex/sdio.c b/drivers/net/wireless/marvell/mwifiex/sdio.c
-index 6b18b4b07..97d6a7e0e 100644
---- a/drivers/net/wireless/marvell/mwifiex/sdio.c
-+++ b/drivers/net/wireless/marvell/mwifiex/sdio.c
-@@ -453,9 +453,9 @@ static const struct mwifiex_sdio_device mwifiex_sdio_sd8887 = {
- 	.has_control_mask = false,
- 	.can_dump_fw = false,
- 	.can_auto_tdls = true,
--	.can_ext_scan = true,
-+	.can_ext_scan = false,
- 	.fw_ready_extra_delay = false,
--	.host_mlme = false,
-+	.host_mlme = true,
- };
- 
- static const struct mwifiex_sdio_device mwifiex_sdio_sd8987 = {
+ .../devicetree/bindings/net/mediatek,net.yaml      |  49 ++-
+ drivers/net/ethernet/mediatek/mtk_eth_soc.c        | 346 ++++++++++++++++++++-
+ drivers/net/ethernet/mediatek/mtk_eth_soc.h        |   8 +
+ 3 files changed, 384 insertions(+), 19 deletions(-)
+---
+base-commit: 16442823c8cff3db0768358c89d0f44bff5f2ea5
+change-id: 20261208-mt7620-ethernet-rfc-20261208-8a8703546e95
 
--- 
-2.39.5
+Best regards,
+--  
+Gleb Pesin <dormancygrace@gmail.com>
 
