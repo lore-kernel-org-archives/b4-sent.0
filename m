@@ -1,151 +1,227 @@
-From: Mingjie Shen <shen497@purdue.edu>
-Date: Tue, 08 Dec 2026 17:20:28 -0500
-Subject: [PATCH] powerpc: Pass *p rather than its type to sizeof() and
- kzalloc_obj()
+From: Zhongyuan Zhang <zhongyuan026@gmail.com>
+Date: Tue, 08 Dec 2026 23:49:53 +0100
+Subject: [PATCH v2] ASoC: hdmi-codec: restart a running stream when the
+ sink is plugged again
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261208-powerpc-sizeof-ptr-v1-1-16c6044f2f44@purdue.edu>
-X-B4-Tracking: v=1; b=H4sIAKuCGGsC/yXMQQ6CQAxA0auQrm0CJYh6FeOCKQXrgpm0qATC3
- R11+Rb/b+BiKg6XYgOTl7rGKaM6FMD3bhoFtc8GKulYUXnCFN9iidF1lThgmg1D4J5aqs/cNZD
- DZDLo8pteb3/7MzyE5+8J9v0DLtbiq3YAAAA=
-X-Change-ID: 20261208-powerpc-sizeof-ptr-bbcd27239ca5
-To: Madhavan Srinivasan <maddy@linux.ibm.com>, 
- Michael Ellerman <mpe@ellerman.id.au>, Nicholas Piggin <npiggin@gmail.com>, 
- "Christophe Leroy (CS GROUP)" <chleroy@kernel.org>, 
- "Ritesh Harjani (IBM)" <ritesh.list@gmail.com>, 
- Shrikanth Hegde <sshegde@linux.ibm.com>
-Cc: linuxppc-dev@lists.ozlabs.org, Mingjie Shen <shen497@purdue.edu>
+Message-Id: <20261208-upstream-hdmi-codec-replug-v2-1-e483dddb7ac7@gmail.com>
+X-B4-Tracking: v=1; b=H4sIAAAAAAAC/42OQQ6CMBREr2K69istSsCV9zAsPuVDa2hL2kIwh
+ LtL8QIu38zkZVYWyGsK7HFamadZB+3sDuJ8YlKh7Ql0uzMTmSi4yEqYxhA9oQHVGg3StSTB0zh
+ MPVRcYIX8XpSdZLtg9NTp5ZC/6h+HqXmTjMmYFg0GgsajlSpFlpZ4NRgi+dQqHaLzn+PbzJPlr
+ xszBw6Yt5XIeUE3yZ+9QT1cpDOs3rbtCw1e+rv0AAAA
+X-Change-ID: 20261208-upstream-hdmi-codec-replug-912a9a1568fc
+To: Liam Girdwood <lgirdwood@gmail.com>, Mark Brown <broonie@kernel.org>, 
+ Jaroslav Kysela <perex@perex.cz>, Takashi Iwai <tiwai@suse.com>
+Cc: linux-sound@vger.kernel.org, Srinivas Kandagatla <srini@kernel.org>, 
+ linux-arm-msm@vger.kernel.org, Zhongyuan Zhang <zhongyuan026@gmail.com>
 X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1796768461; l=4411;
- i=shen497@purdue.edu; s=20261208; h=from:subject:message-id;
- bh=UllNejsd0nCuQHwJX+i+8N8XblruZbFumou5yeuPQWc=;
- b=Sr3LUndp5L9oF7CloiOetC68E7KZOeCPe7oGB8YQozOludQPOjNJ9GLqrWWgU0PglK7YsxC2x
- kuPMoNxwkt0DNRGR+oi2+ONbaC3B59cbWYSd1eWeU6wZ78vi1MvFIdy
-X-Developer-Key: i=shen497@purdue.edu; a=ed25519;
- pk=rs2rPQlpawFh2T+3EKQj3jd+QRFMHIBWwdxiQd1iiCA=
-X-Endpoint-Received: by B4 Relay for shen497@purdue.edu/20261208 with auth_id=1790
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1796770211; l=7467;
+ i=zhongyuan026@gmail.com; s=20261204; h=from:subject:message-id;
+ bh=sacqc/Akx6h5FUJdpzRCfpbooCpGpEP/F1z9hPGJI6c=;
+ b=4vTWVUe7zx6aK65no7T2OYvW/c4UEdZW0xYhweavH75ELP7pG357gtMdHSpeqa3VHn6v3N6Xa
+ rjECaoa+tDVCaT6E1Tzvq8F6bI0RHAlLfvAXB5r5phk+JQCKhpTwz+F
+X-Developer-Key: i=zhongyuan026@gmail.com; a=ed25519;
+ pk=LXUzJruFhHk72kGUipnMzWjZmowP81WocjfgTfEt5CU=
+X-Endpoint-Received: by B4 Relay for zhongyuan026@gmail.com/20261204 with auth_id=1741
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-Commit a0828cf57acc ("powerpc: Use sizeof(*foo) rather than
-sizeof(struct foo)") converted one allocation in each of rack-meter.c,
-pci-ioda.c and low_i2c.c, but missed other places in these files that
-still name the type in sizeof() or kzalloc_obj():
+A playback stream can keep running while the sink behind the codec is
+gone: the display was disabled and enabled again for a mode change
+while a sound server kept the PCM running, or the system suspended in
+the middle of playback, so that userspace could not react to the jack
+event before the link went down. On Qualcomm SoCs, where the DSP feeds
+the DisplayPort controller, such a stream does not recover by itself
+once the link is back: the PCM stays in the running state but the
+hardware pointer no longer moves, and the player hangs until it closes
+and reopens the device.
 
-- the size of the DMA buffer in rack-meter.c
-- the memset() in pnv_ioda_free_pe() of pci-ioda.c
-- two kzalloc_obj() calls and three memset() calls in low_i2c.c
+Remember the open playback substream and report an xrun on it when the
+sink comes back after an unplug, so that userspace prepares and starts
+it again for the sink that is now there. Repeated plugged notifications
+for a sink that stayed connected leave the stream alone. On a DPCM card
+the codec sits on a back end, whose substream userspace does not see, so
+report the xrun on its front ends. Take the DPCM lock before the codec's
+own lock, as the stream close path does, and make hdmi_remove() wait for
+a restart in progress so that the card is not freed under it.
 
-Convert them too.
+Tested on the Xiaomi 13 Ultra (SM8550, DisplayPort over USB-C through
+the q6apm DSP) with next-20261207 and out-of-tree board support, with
+a tone playing on the monitor through PipeWire: without this change the
+stream stays frozen after a 15 s suspend and after a monitor mode
+change; with it, playback continues after both.
 
-No functional change.
-
-Signed-off-by: Mingjie Shen <shen497@purdue.edu>
+Assisted-by: Claude:claude-opus-5-5
+Signed-off-by: Zhongyuan Zhang <zhongyuan026@gmail.com>
 ---
- arch/powerpc/platforms/powermac/low_i2c.c | 10 +++++-----
- arch/powerpc/platforms/powernv/pci-ioda.c |  2 +-
- drivers/macintosh/rack-meter.c            |  6 +++---
- 3 files changed, 9 insertions(+), 9 deletions(-)
+Found while fixing DisplayPort audio on an SM8550 phone: a playback
+stream that keeps running while the sink is gone (suspend, a sound
+server that keeps the PCM running across a mode change) never recovers
+on msm DP. Tested on next-20261207, tone on the monitor through
+PipeWire:
 
-diff --git a/arch/powerpc/platforms/powermac/low_i2c.c b/arch/powerpc/platforms/powermac/low_i2c.c
-index a175a32a222b..c10bafb5369b 100644
---- a/arch/powerpc/platforms/powermac/low_i2c.c
-+++ b/arch/powerpc/platforms/powermac/low_i2c.c
-@@ -569,7 +569,7 @@ static void __init kw_i2c_add(struct pmac_i2c_host_kw *host,
- {
- 	struct pmac_i2c_bus *bus;
- 
--	bus = kzalloc_obj(struct pmac_i2c_bus);
-+	bus = kzalloc_obj(*bus);
- 	if (bus == NULL)
- 		return;
- 
-@@ -688,7 +688,7 @@ static int pmu_i2c_xfer(struct pmac_i2c_bus *bus, u8 addrdir, int subsize,
- 	init_completion(&comp);
- 
- 	for (retry = 0; retry < 16; retry++) {
--		memset(req, 0, sizeof(struct adb_request));
-+		memset(req, 0, sizeof(*req));
- 		hdr->bus = bus->channel;
- 		hdr->count = len;
- 
-@@ -737,7 +737,7 @@ static int pmu_i2c_xfer(struct pmac_i2c_bus *bus, u8 addrdir, int subsize,
- 		return -EIO;
- 
- 	for (retry = 0; retry < 16; retry++) {
--		memset(req, 0, sizeof(struct adb_request));
-+		memset(req, 0, sizeof(*req));
- 
- 		/* I know that looks like a lot, slow as hell, but darwin
- 		 * does it so let's be on the safe side for now
-@@ -850,7 +850,7 @@ static int smu_i2c_xfer(struct pmac_i2c_bus *bus, u8 addrdir, int subsize,
- 	    ((!read) && len > SMU_I2C_WRITE_MAX))
- 		return -EINVAL;
- 
--	memset(cmd, 0, sizeof(struct smu_i2c_cmd));
-+	memset(cmd, 0, sizeof(*cmd));
- 	cmd->info.bus = bus->channel;
- 	cmd->info.devaddr = addrdir;
- 	cmd->info.datalen = len;
-@@ -1220,7 +1220,7 @@ static void* pmac_i2c_do_begin(struct pmf_function *func, struct pmf_args *args)
- 	 * near OOM that need to be resolved, the allocator itself should
- 	 * probably make GFP_NOIO implicit during suspend
- 	 */
--	inst = kzalloc_obj(struct pmac_i2c_pf_inst);
-+	inst = kzalloc_obj(*inst);
- 	if (inst == NULL) {
- 		pmac_i2c_close(bus);
- 		return NULL;
-diff --git a/arch/powerpc/platforms/powernv/pci-ioda.c b/arch/powerpc/platforms/powernv/pci-ioda.c
-index 728a5610d167..472f29c62b5d 100644
---- a/arch/powerpc/platforms/powernv/pci-ioda.c
-+++ b/arch/powerpc/platforms/powernv/pci-ioda.c
-@@ -188,7 +188,7 @@ void pnv_ioda_free_pe(struct pnv_ioda_pe *pe)
- 	unsigned int pe_num = pe->pe_number;
- 
- 	WARN_ON(pe->pdev);
--	memset(pe, 0, sizeof(struct pnv_ioda_pe));
-+	memset(pe, 0, sizeof(*pe));
- 
- 	mutex_lock(&phb->ioda.pe_alloc_mutex);
- 	clear_bit(pe_num, phb->ioda.pe_alloc);
-diff --git a/drivers/macintosh/rack-meter.c b/drivers/macintosh/rack-meter.c
-index 26cb93191ede..0afa53472482 100644
---- a/drivers/macintosh/rack-meter.c
-+++ b/drivers/macintosh/rack-meter.c
-@@ -450,7 +450,7 @@ static int rackmeter_probe(struct macio_dev* mdev,
+                              none     v1 alone   v2 + msm DP change
+  15 s suspend                frozen   ok         ok
+  monitor mode change         frozen   ok         ok
+  mode change after suspend   -        -          ok
+  mode change, login screen   frozen   -          ok
+
+DPMS off/on on msm DP additionally needs a DP driver change ("drm/msm/dp:
+stop audio before the link goes idle"), which is being reworked after
+review. The DSP port errors still logged in some of these runs belong
+to that change, not to this patch.
+
+The xrun goes to the DPCM front ends; for a codec on a plain link it
+goes to the codec's own substream. I could only test the DPCM case.
+---
+Changes in v2:
+- Only restart when the sink comes back after an unplug, so that
+  repeated plugged notifications for a connected sink (e.g. connector
+  polling) leave a healthy stream alone (Sashiko).
+- Make hdmi_remove() wait for a restart in progress, so that the card
+  cannot be freed under it (Sashiko).
+- Link to v1: https://patch.msgid.link/20261208-upstream-hdmi-codec-replug-v1-1-a3d92316e4c1@gmail.com
+
+To: Liam Girdwood <lgirdwood@gmail.com>
+To: Mark Brown <broonie@kernel.org>
+To: Jaroslav Kysela <perex@perex.cz>
+To: Takashi Iwai <tiwai@suse.com>
+Cc: linux-sound@vger.kernel.org
+---
+ sound/soc/codecs/hdmi-codec.c | 62 ++++++++++++++++++++++++++++++++++++++-----
+ 1 file changed, 56 insertions(+), 6 deletions(-)
+
+diff --git a/sound/soc/codecs/hdmi-codec.c b/sound/soc/codecs/hdmi-codec.c
+index d3bbca231729..d2a62c14610b 100644
+--- a/sound/soc/codecs/hdmi-codec.c
++++ b/sound/soc/codecs/hdmi-codec.c
+@@ -12,6 +12,7 @@
+ #include <sound/pcm.h>
+ #include <sound/pcm_params.h>
+ #include <sound/soc.h>
++#include <sound/soc-dpcm.h>
+ #include <sound/tlv.h>
+ #include <sound/pcm_drm_eld.h>
+ #include <sound/hdmi-codec.h>
+@@ -287,6 +288,8 @@ struct hdmi_codec_priv {
+ 	unsigned int chmap_idx;
+ 	struct mutex lock;
+ 	bool busy;
++	struct snd_pcm_substream *playback;
++	struct mutex restart_lock; /* hdmi_remove() vs. a running restart */
+ 	struct snd_soc_jack *jack;
+ 	unsigned int jack_status;
+ 	u8 iec_status[AES_IEC958_STATUS_SIZE];
+@@ -492,6 +495,8 @@ static int hdmi_codec_startup(struct snd_pcm_substream *substream,
  	}
  
- 	rm->dma_buf_v = dma_alloc_coherent(&macio_get_pci_dev(mdev)->dev,
--					   sizeof(struct rackmeter_dma),
-+					   sizeof(*rm->dma_buf_v),
- 					   &rm->dma_buf_p, GFP_KERNEL);
- 	if (rm->dma_buf_v == NULL) {
- 		printk(KERN_ERR
-@@ -506,7 +506,7 @@ static int rackmeter_probe(struct macio_dev* mdev,
- 	iounmap(rm->i2s_regs);
-  bail_free_dma:
- 	dma_free_coherent(&macio_get_pci_dev(mdev)->dev,
--			  sizeof(struct rackmeter_dma),
-+			  sizeof(*rm->dma_buf_v),
- 			  rm->dma_buf_v, rm->dma_buf_p);
-  bail_free_samples:
- 	free_page((unsigned long)rm->ubuf);
-@@ -545,7 +545,7 @@ static void rackmeter_remove(struct macio_dev *mdev)
+ 	hcp->busy = true;
++	if (tx)
++		hcp->playback = substream;
  
- 	/* Free DMA */
- 	dma_free_coherent(&macio_get_pci_dev(mdev)->dev,
--			  sizeof(struct rackmeter_dma),
-+			  sizeof(*rm->dma_buf_v),
- 			  rm->dma_buf_v, rm->dma_buf_p);
+ 	return ret;
+ }
+@@ -511,6 +516,7 @@ static void hdmi_codec_shutdown(struct snd_pcm_substream *substream,
+ 	hcp->hcd.ops->audio_shutdown(dai->dev->parent, hcp->hcd.data);
  
- 	/* Free samples */
+ 	guard(mutex)(&hcp->lock);
++	hcp->playback = NULL;
+ 	hcp->busy = false;
+ }
+ 
+@@ -946,14 +952,52 @@ static int hdmi_dai_remove(struct snd_soc_dai *dai)
+ 	return 0;
+ }
+ 
+-static void hdmi_codec_jack_report(struct hdmi_codec_priv *hcp,
++static bool hdmi_codec_jack_report(struct hdmi_codec_priv *hcp,
+ 				   unsigned int jack_status)
+ {
+-	if (jack_status != hcp->jack_status) {
+-		if (hcp->jack)
+-			snd_soc_jack_report(hcp->jack, jack_status, SND_JACK_AVOUT);
+-		hcp->jack_status = jack_status;
++	if (jack_status == hcp->jack_status)
++		return false;
++
++	if (hcp->jack)
++		snd_soc_jack_report(hcp->jack, jack_status, SND_JACK_AVOUT);
++	hcp->jack_status = jack_status;
++
++	return true;
++}
++
++/* restart a stream that kept running while the sink was gone */
++static void hdmi_codec_restart_playback(struct hdmi_codec_priv *hcp)
++{
++	struct snd_soc_pcm_runtime *rtd;
++	struct snd_pcm_substream *fe;
++	struct snd_soc_card *card;
++	struct snd_soc_dpcm *dpcm;
++
++	/* hdmi_remove() waits for this, so the card stays valid */
++	guard(mutex)(&hcp->restart_lock);
++
++	scoped_guard(mutex, &hcp->lock) {
++		if (!hcp->playback)
++			return;
++		card = snd_soc_substream_to_rtd(hcp->playback)->card;
++	}
++
++	/* same lock order as a stream closing: DPCM first, then ours */
++	snd_soc_dpcm_mutex_lock(card);
++	scoped_guard(mutex, &hcp->lock) {
++		if (!hcp->playback)
++			break;
++		rtd = snd_soc_substream_to_rtd(hcp->playback);
++		if (!rtd->dai_link->no_pcm) {
++			snd_pcm_stop_xrun(hcp->playback);
++			break;
++		}
++		for_each_dpcm_fe(rtd, SNDRV_PCM_STREAM_PLAYBACK, dpcm) {
++			fe = snd_soc_dpcm_get_substream(dpcm->fe, SNDRV_PCM_STREAM_PLAYBACK);
++			snd_pcm_stop_xrun(fe);
++		}
+ 	}
++	snd_soc_dpcm_mutex_unlock(card);
+ }
+ 
+ static void plugged_cb(struct device *dev, bool plugged)
+@@ -973,7 +1017,8 @@ static void plugged_cb(struct device *dev, bool plugged)
+ 			else
+ 				snd_show_eld(dev, &hcp->eld_parsed);
+ 		}
+-		hdmi_codec_jack_report(hcp, SND_JACK_AVOUT);
++		if (hdmi_codec_jack_report(hcp, SND_JACK_AVOUT))
++			hdmi_codec_restart_playback(hcp);
+ 	} else {
+ 		scoped_guard(mutex, &hcp->lock) {
+ 			memset(hcp->eld, 0, sizeof(hcp->eld));
+@@ -1119,6 +1164,10 @@ static void hdmi_remove(struct snd_soc_component *component)
+ 	if (hcp->hcd.ops->hook_plugged_cb)
+ 		hcp->hcd.ops->hook_plugged_cb(component->dev->parent,
+ 					      hcp->hcd.data, NULL, NULL);
++
++	/* wait for a restart still using the card */
++	mutex_lock(&hcp->restart_lock);
++	mutex_unlock(&hcp->restart_lock);
+ }
+ 
+ static const struct snd_soc_component_driver hdmi_driver = {
+@@ -1161,6 +1210,7 @@ static int hdmi_codec_probe(struct platform_device *pdev)
+ 
+ 	hcp->hcd = *hcd;
+ 	mutex_init(&hcp->lock);
++	mutex_init(&hcp->restart_lock);
+ 
+ 	ret = snd_pcm_create_iec958_consumer_default(hcp->iec_status,
+ 						     sizeof(hcp->iec_status));
 
 ---
-base-commit: 4de38631437e16bc20879135fe09902fec1e9d59
-change-id: 20261208-powerpc-sizeof-ptr-bbcd27239ca5
+base-commit: 065bc586f60ad077f3887e9d1ebf3b8b9600aecf
+change-id: 20261208-upstream-hdmi-codec-replug-912a9a1568fc
 
 Best regards,
 --  
-Mingjie Shen <shen497@purdue.edu>
+Zhongyuan Zhang <zhongyuan026@gmail.com>
 
