@@ -1,115 +1,197 @@
-From: Zhongyuan Zhang <zhongyuan026@gmail.com>
-Date: Tue, 08 Dec 2026 19:41:42 +0100
-Subject: [PATCH] Bluetooth: hci_sync: Reprogram the public address after
- every setup
+From: Devon Openheim <devopenm@proton.me>
+Date: Tue, 08 Dec 2026 19:43:33 +0100
+Subject: [PATCH v2] drm/msm: drop unused GPU vdd/vddcx regulator lookups
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261208-upstream-bt-public-addr-v1-1-f52caa314682@gmail.com>
-X-B4-Tracking: v=1; b=H4sIAAAAAAAC/yWMywrCMBBFf6XM2sE0lCD+irjIY2ojNoaZRAql/
- 26iy3O55+wgxJEErsMOTJ8o8Z0ajKcB/GLTgzCGxqCVNqNWF6xZCpNd0RXM1b2iRxsCo5mCmye
- vPBkFzc5Mc9x+5dv9z1Ldk3zpuf5wVggd2+SXPiXaynm1UojhOL6kSdV3mQAAAA==
-X-Change-ID: 20261208-upstream-bt-public-addr-64dbf4c0ce60
-To: Marcel Holtmann <marcel@holtmann.org>, 
- Luiz Augusto von Dentz <luiz.dentz@gmail.com>
-Cc: linux-bluetooth@vger.kernel.org, 
- Zhongyuan Zhang <zhongyuan026@gmail.com>
+Message-Id: <20261208-msm-gpu-defer-v2-1-1795f788ff68@proton.me>
+X-B4-Tracking: v=1; b=H4sIAAAAAAAC/3WNyw6CMBBFf4XM2jF0VCys/A/DgscANSlt2kI0p
+ P9uwbXLk5x77gaenWIPVbaB41V5ZeYEdMqgm5p5ZFR9YqCcCkG5RO01jnbBngd2WFIh5W3oL9f
+ 8DmljHQ/qffSe9Y/90r64C3tkNyblg3Gf43AVu/evvQoUWEhqJZdErWge1plg5rNmqGOMXzqpf
+ O+8AAAA
+X-Change-ID: 20261208-msm-gpu-defer-926885fd3407
+To: Rob Clark <robin.clark@oss.qualcomm.com>, Sean Paul <sean@poorly.run>, 
+ Konrad Dybcio <konradybcio@kernel.org>, 
+ Akhil P Oommen <akhilpo@oss.qualcomm.com>, 
+ Dmitry Baryshkov <lumag@kernel.org>, 
+ Abhinav Kumar <abhinav.kumar@linux.dev>, 
+ Jessica Zhang <jesszhan0024@gmail.com>, 
+ Marijn Suijten <marijn.suijten@somainline.org>, 
+ David Airlie <airlied@gmail.com>, Simona Vetter <simona@ffwll.ch>
+Cc: linux-arm-msm@vger.kernel.org, dri-devel@lists.freedesktop.org, 
+ freedreno@lists.freedesktop.org, linux-kernel@vger.kernel.org, 
+ Devon Openheim <devopenm@proton.me>
 X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1796755304; l=4164;
- i=zhongyuan026@gmail.com; s=20261204; h=from:subject:message-id;
- bh=sKQJH6wGppX3ABK1BWnu8DXnqTCumInQgCpdPhWUd6o=;
- b=Gt/PE04so6m2oLnDU7j32xEIHrJtqRUZgJsyLM4ALkHBMypXNLMWZLYYv4FZZrr82TT5GnXBh
- +p0j3IfcBBaDBzjm8b5Ff+fX+yNY+0TK8ocgt825Iy3w8zVvjTBeOUP
-X-Developer-Key: i=zhongyuan026@gmail.com; a=ed25519;
- pk=LXUzJruFhHk72kGUipnMzWjZmowP81WocjfgTfEt5CU=
-X-Endpoint-Received: by B4 Relay for zhongyuan026@gmail.com/20261204 with auth_id=1741
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1796755413; l=5046;
+ i=devopenm@proton.me; s=20261208; h=from:subject:message-id;
+ bh=fl3oDEGFr55xlNbchK3V2qxhP5BorlbZdblJ9b6i7Y0=;
+ b=Ra2BtKKuJpcoqd1Pk2TCp7UPqReo3O5ZJtjl5qFhRbUnD9gcjt/UnFJL1IDa+HDfZq6Kklgil
+ IdwUhXvhns2AzJSHo9Nx8ZqHXvF/VNTGPVcVxbyhZDpsfTWbFrDbOwx
+X-Developer-Key: i=devopenm@proton.me; a=ed25519;
+ pk=5QN9wX/PLHcvwrRZJtOUPxIcu+sgtgwwMGDIbYnlbeM=
+X-Endpoint-Received: by B4 Relay for devopenm@proton.me/20261208 with auth_id=1792
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-A public address set through mgmt (MGMT_OP_SET_PUBLIC_ADDRESS) is
-programmed into the controller by hci_dev_setup_sync() only when the
-transport driver marked the controller's own address as invalid
-(HCI_QUIRK_INVALID_BDADDR or HCI_QUIRK_USE_BDADDR_PROPERTY).
+gpu_reg ("vdd") and gpu_cx ("vddcx") are legacy regulator lookups from
+before power supplies were modelled with genpd. Neither supply is
+described by the GPU binding, and no qcom,adreno node under arch/arm/ or
+arch/arm64/ declares them.
 
-Controllers with HCI_QUIRK_NON_PERSISTENT_SETUP run their setup again at
-every power on, and the QCA WCN chips reload their firmware there. When
-the firmware's default address is not one that the driver flags as
-invalid, every later power cycle (rfkill, a desktop toggling Bluetooth,
-suspend) silently brings back the default address, while hdev->public_addr
-still holds the configured one. Bonded LE devices then reconnect to an
-address that bluetoothd does not listen on: the ATT channel is never
-picked up, and the link is dropped as idle every two seconds.
+On genpd-based platforms such as MSM8937 the lookups only produce
+"supply vdd not found, using dummy regulator" messages (and the same for
+vddcx) during probe. Drop the lookups along with the enable/disable
+helpers that were their only users, and the now unused regulator include.
 
-Also program hdev->public_addr after every setup of a controller with
-non-persistent setup, so the configured address survives power cycles.
+Removing that include leaves msm_gem_shrinker.c without the <linux/swap.h>
+declarations it relied on indirectly, so include the header there
+directly.
 
-Tested on the Xiaomi 13 Ultra (SM8550, WCN7850 over UART; v7.4-rc5 with
-out-of-tree board support, hci_dev_setup_sync() is unchanged in
-linux-next), with the address set from userspace through mgmt: without
-this change the controller is back on its firmware default address
-00:00:00:00:5A:AD after a Bluetooth off/on; with it the configured
-address is kept across Bluetooth off/on and suspend.
-
-Assisted-by: Claude:claude-opus-5-5
-Signed-off-by: Zhongyuan Zhang <zhongyuan026@gmail.com>
+Suggested-by: Rob Clark <robin.clark@oss.qualcomm.com>
+Signed-off-by: Devon Openheim <devopenm@proton.me>
 ---
-Note for reviewers: on this board the WCN7850 firmware's default address
-(00:00:00:00:5A:AD) is not the NVM's, so qca_check_bdaddr() does not set
-HCI_QUIRK_USE_BDADDR_PROPERTY and the controller comes up configured with
-the default address. Userspace then sets the board's address through mgmt
-(btmgmt public-addr). That works until the next power cycle; this patch
-makes the core reapply it after each non-persistent setup instead of
-relying on a driver quirk. Happy to look at a driver-side fix instead if
-that is preferred.
+The MSM GPU driver still looks up "vdd" and "vddcx" regulators for the GPU
+device. These predate genpd, when power supplies were modelled as
+regulators, and neither supply is described by the GPU binding. No
+qcom,adreno node under arch/arm/ or arch/arm64/ declares them either, so
+the lookups only trigger dummy-regulator probe warnings on genpd-based
+platforms such as MSM8937.
 
-Test on the phone, same kernel with and without this patch, address set
-at boot with "btmgmt public-addr", then read back with "btmgmt info"
-after each step, btmon recording:
-
-                           without      with
-  after boot               configured   configured
-  btmgmt power off/on      5A:AD        configured
-  rfkill block/unblock     5A:AD        configured
-  15 s s2idle suspend      5A:AD        configured
-
-btmon shows the firmware reloaded (HCI Reset) at each power on in both
-cases; with the patch each reload is followed by the QCA write address
-vendor command (0xfc14), without it there is none.
-
-I looked at covering this in mgmt-tester: hci_vhci has
-HCI_QUIRK_NON_PERSISTENT_SETUP but no set_bdaddr callback, so Set Public
-Address is not supported there and the path cannot be reached without
-adding address programming to vhci and the emulator first. I can do that
-as a follow-up if you want a test for it.
+v1 converted the lookups to devm_regulator_get_optional(). Following Rob's
+review, drop the regulator handling entirely instead.
 ---
- net/bluetooth/hci_sync.c | 9 ++++++++-
- 1 file changed, 8 insertions(+), 1 deletion(-)
+Changes in v2:
+- Drop the unused vdd/vddcx regulator lookups and their enable/disable
+  helpers instead of converting them to devm_regulator_get_optional(),
+  after verifying that no upstream qcom,adreno node uses either supply.
+- Link to v1: https://patch.msgid.link/20261208-msm-gpu-defer-v1-1-682b8e922b1a@proton.me
+---
+ drivers/gpu/drm/msm/msm_gem_shrinker.c |  1 +
+ drivers/gpu/drm/msm/msm_gpu.c          | 52 ----------------------------------
+ drivers/gpu/drm/msm/msm_gpu.h          |  2 --
+ 3 files changed, 1 insertion(+), 54 deletions(-)
 
-diff --git a/net/bluetooth/hci_sync.c b/net/bluetooth/hci_sync.c
-index c76ae0c5a2c1..26af979be4e0 100644
---- a/net/bluetooth/hci_sync.c
-+++ b/net/bluetooth/hci_sync.c
-@@ -5978,7 +5978,14 @@ static int hci_dev_setup_sync(struct hci_dev *hdev)
- 		    !bacmp(&hdev->public_addr, BDADDR_ANY))
- 			hci_dev_get_bd_addr_from_property(hdev);
+diff --git a/drivers/gpu/drm/msm/msm_gem_shrinker.c b/drivers/gpu/drm/msm/msm_gem_shrinker.c
+index 52a8f5fae..e4a91fb68 100644
+--- a/drivers/gpu/drm/msm/msm_gem_shrinker.c
++++ b/drivers/gpu/drm/msm/msm_gem_shrinker.c
+@@ -6,6 +6,7 @@
  
--		if (invalid_bdaddr && bacmp(&hdev->public_addr, BDADDR_ANY) &&
-+		/* A controller with non-persistent setup (e.g. QCA WCN
-+		 * chips, which reload their firmware at every power on)
-+		 * forgets a public address configured through mgmt: program
-+		 * it again after every setup, not only after the first one.
-+		 */
-+		if ((invalid_bdaddr ||
-+		     hci_test_quirk(hdev, HCI_QUIRK_NON_PERSISTENT_SETUP)) &&
-+		    bacmp(&hdev->public_addr, BDADDR_ANY) &&
- 		    hdev->set_bdaddr) {
- 			ret = hdev->set_bdaddr(hdev, &hdev->public_addr);
- 			if (!ret)
+ #include <linux/vmalloc.h>
+ #include <linux/sched/mm.h>
++#include <linux/swap.h>
+ 
+ #include "msm_drv.h"
+ #include "msm_gem.h"
+diff --git a/drivers/gpu/drm/msm/msm_gpu.c b/drivers/gpu/drm/msm/msm_gpu.c
+index 831911904..b1ed71662 100644
+--- a/drivers/gpu/drm/msm/msm_gpu.c
++++ b/drivers/gpu/drm/msm/msm_gpu.c
+@@ -23,39 +23,6 @@
+  * Power Management:
+  */
+ 
+-static int enable_pwrrail(struct msm_gpu *gpu)
+-{
+-	struct drm_device *dev = gpu->dev;
+-	int ret = 0;
+-
+-	if (gpu->gpu_reg) {
+-		ret = regulator_enable(gpu->gpu_reg);
+-		if (ret) {
+-			DRM_DEV_ERROR(dev->dev, "failed to enable 'gpu_reg': %d\n", ret);
+-			return ret;
+-		}
+-	}
+-
+-	if (gpu->gpu_cx) {
+-		ret = regulator_enable(gpu->gpu_cx);
+-		if (ret) {
+-			DRM_DEV_ERROR(dev->dev, "failed to enable 'gpu_cx': %d\n", ret);
+-			return ret;
+-		}
+-	}
+-
+-	return 0;
+-}
+-
+-static int disable_pwrrail(struct msm_gpu *gpu)
+-{
+-	if (gpu->gpu_cx)
+-		regulator_disable(gpu->gpu_cx);
+-	if (gpu->gpu_reg)
+-		regulator_disable(gpu->gpu_reg);
+-	return 0;
+-}
+-
+ static int enable_clk(struct msm_gpu *gpu)
+ {
+ 	if (gpu->core_clk && gpu->fast_rate)
+@@ -104,10 +71,6 @@ int msm_gpu_pm_resume(struct msm_gpu *gpu)
+ 	DBG("%s", gpu->name);
+ 	trace_msm_gpu_resume(0);
+ 
+-	ret = enable_pwrrail(gpu);
+-	if (ret)
+-		return ret;
+-
+ 	ret = enable_clk(gpu);
+ 	if (ret)
+ 		return ret;
+@@ -140,10 +103,6 @@ int msm_gpu_pm_suspend(struct msm_gpu *gpu)
+ 	if (ret)
+ 		return ret;
+ 
+-	ret = disable_pwrrail(gpu);
+-	if (ret)
+-		return ret;
+-
+ 	gpu->suspend_count++;
+ 
+ 	return 0;
+@@ -955,17 +914,6 @@ int msm_gpu_init(struct drm_device *drm, struct platform_device *pdev,
+ 	if (IS_ERR(gpu->ebi1_clk))
+ 		gpu->ebi1_clk = NULL;
+ 
+-	/* Acquire regulators: */
+-	gpu->gpu_reg = devm_regulator_get(&pdev->dev, "vdd");
+-	DBG("gpu_reg: %p", gpu->gpu_reg);
+-	if (IS_ERR(gpu->gpu_reg))
+-		gpu->gpu_reg = NULL;
+-
+-	gpu->gpu_cx = devm_regulator_get(&pdev->dev, "vddcx");
+-	DBG("gpu_cx: %p", gpu->gpu_cx);
+-	if (IS_ERR(gpu->gpu_cx))
+-		gpu->gpu_cx = NULL;
+-
+ 	platform_set_drvdata(pdev, &gpu->adreno_smmu);
+ 
+ 	msm_devfreq_init(gpu);
+diff --git a/drivers/gpu/drm/msm/msm_gpu.h b/drivers/gpu/drm/msm/msm_gpu.h
+index bc5b31eb1..eef122d3b 100644
+--- a/drivers/gpu/drm/msm/msm_gpu.h
++++ b/drivers/gpu/drm/msm/msm_gpu.h
+@@ -12,7 +12,6 @@
+ #include <linux/devfreq.h>
+ #include <linux/interconnect.h>
+ #include <linux/pm_opp.h>
+-#include <linux/regulator/consumer.h>
+ 
+ #include "msm_drv.h"
+ #include "msm_fence.h"
+@@ -224,7 +223,6 @@ struct msm_gpu {
+ 	struct drm_gpuvm *vm;
+ 
+ 	/* Power Control: */
+-	struct regulator *gpu_reg, *gpu_cx;
+ 	struct clk_bulk_data *grp_clks;
+ 	int nr_clocks;
+ 	struct clk *ebi1_clk, *core_clk, *rbbmtimer_clk;
 
 ---
-base-commit: 065bc586f60ad077f3887e9d1ebf3b8b9600aecf
-change-id: 20261208-upstream-bt-public-addr-64dbf4c0ce60
+base-commit: 36727e33dc6a7655d52370afb22696a0b418d70c
+change-id: 20261208-msm-gpu-defer-926885fd3407
 
 Best regards,
 --  
-Zhongyuan Zhang <zhongyuan026@gmail.com>
+Devon Openheim <devopenm@proton.me>
 
