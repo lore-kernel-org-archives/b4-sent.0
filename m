@@ -1,77 +1,72 @@
-From: Radu Sabau <radu.sabau@analog.com>
-Date: Tue, 08 Dec 2026 14:05:23 +0200
-Subject: [PATCH v2 6/6] iio: imu: adis16607: Report loss of external sync
+From: =?utf-8?q?Orkun_Emin_Sar=C4=B1?= <sariorkunemin@gmail.com>
+Date: Tue, 08 Dec 2026 15:09:54 +0300
+Subject: [PATCH] usb: dwc2: don't drain one word too many from the RX FIFO
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
-Content-Transfer-Encoding: 7bit
-Message-Id: <20261208-adis-fifo-v2-6-7641a629553d@analog.com>
-References: <20261208-adis-fifo-v2-0-7641a629553d@analog.com>
-In-Reply-To: <20261208-adis-fifo-v2-0-7641a629553d@analog.com>
-To: Jonathan Cameron <jic23@kernel.org>, 
- David Lechner <dlechner@baylibre.com>, 
- =?utf-8?q?Nuno_S=C3=A1?= <nuno.sa@analog.com>, 
- Andy Shevchenko <andy@kernel.org>, 
- Michael Hennerich <Michael.Hennerich@analog.com>, 
- Radu Sabau <radu.sabau@analog.com>
-Cc: linux-iio@vger.kernel.org, linux@analog.com
+Content-Transfer-Encoding: 8bit
+Message-Id: <20261208-dwc2-rx-drain-v1-1-8ad7a9051cd6@gmail.com>
+X-B4-Tracking: v=1; b=H4sIAAAAAAAC/yXMQQ7CIBBA0auQWTsJUCLGqxgXFAYdF2gGtU0Id
+ y/W5Vv836CSMFU4qwZCX678LAPmoCDeQ7kRchoGq+3RWH3CtESLsmKSwAVJO+ezn0KaPIzmJZR
+ 53X+X69/1Mz8ovn8T6H0DoLnqmnEAAAA=
+X-Change-ID: 20261208-dwc2-rx-drain-e0447f73ad37
+To: Minas Harutyunyan <hminas@synopsys.com>, 
+ Greg Kroah-Hartman <gregkh@linuxfoundation.org>, 
+ Haofeng Li <lihaofeng@kylinos.cn>
+Cc: linux-usb@vger.kernel.org, linux-kernel@vger.kernel.org, 
+ =?utf-8?q?Orkun_Emin_Sar=C4=B1?= <sariorkunemin@gmail.com>
 X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1796731526; l=1798;
- i=radu.sabau@analog.com; s=20261001; h=from:subject:message-id;
- bh=D/3JQHtEbEblBts1hroWUCOSYvXFIQIdEskdL+Ap2yw=;
- b=PpEbZW+g1bgi+rwoaTpj+gzMcGMMprZppvXWrrk/wdPkBaLdxgEWUNEkoqinwQPWMMhcU1UFH
- bNeabik3BL0ACGbGYp08cmacqi0Q7EgqRVkMl+NsyuVKvwU3+Mn74mf
-X-Developer-Key: i=radu.sabau@analog.com; a=ed25519;
- pk=XOZSO/Ut8qfYw7khL8lUF65Pgl+VLihISyS+Iy9jY8c=
-X-Endpoint-Received: by B4 Relay for radu.sabau@analog.com/20261001 with auth_id=1094
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1796731794; l=1851;
+ i=sariorkunemin@gmail.com; s=20261103; h=from:subject:message-id;
+ bh=klevGYjEkzU8ZjFqsLgqQEUtQC806xf5pyec8dL38UQ=;
+ b=O0Q2/pQNSapx77fN3qyvKhUMC9vRc9eb75JznIb7DWEIoQiYnGhVF7blfs/UHNXOD9hlwblGT
+ 6qLuLFI1hknBofDKI6bjpE+NJ2PuWrOTrXVo/DGS3FC6I3OC1L/wJy/
+X-Developer-Key: i=sariorkunemin@gmail.com; a=ed25519;
+ pk=MJ3Y3somkGDQVAXOSR189QAqWOcfzYCRkL1cSQgJXnE=
+X-Endpoint-Received: by B4 Relay for sariorkunemin@gmail.com/20261103 with auth_id=1408
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-Loss of the external clock or of the sync PLL lock raises DEV_NOK like any
-other DIAG_STAT flag, and the interrupt handler already reads DIAG_STAT.
-Warn about SYNC_LOST and DPLL_UNLOCKED there, rate limited, without
-stopping the capture, since a short loss of the clock can recover. An
-interrupt raised by one of these flags is handled even when the FIFO
-threshold is not met.
+When an OUT packet is larger than the space left in the request,
+dwc2_hsotg_rx_data() reads DIV_ROUND_UP(max_req, 4) words into the
+request and then drains DIV_ROUND_UP(size - max_req, 4) more words.
+If max_req is not a multiple of 4, the word holding the last bytes of
+the request also holds the first dropped bytes, so the total is one
+word more than the packet holds. For example, a 64-byte packet with one
+byte of request space left reads 1 + 16 = 17 words from a 16-word
+packet. The extra read takes a word from the next packet, and later
+packets on that endpoint stay out of step with their GRXSTS entries.
 
-Signed-off-by: Radu Sabau <radu.sabau@analog.com>
+Drain only the words of the packet that have not been read yet.
+
+Found with AI-assisted code review (Claude Code).
+
+Fixes: 44969e9a46ff ("usb: dwc2: truncate PIO RX FIFO reads to the request's remaining space")
+Signed-off-by: Orkun Emin Sarı <sariorkunemin@gmail.com>
 ---
- drivers/iio/imu/adis16607.c | 15 ++++++++++++++-
- 1 file changed, 14 insertions(+), 1 deletion(-)
+No reproducer was run and the fix is not runtime-tested. Build-tested
+with LLVM=1 W=1 and USB_DWC2=m, USB_DWC2_PERIPHERAL=y.
+---
+ drivers/usb/dwc2/gadget.c | 2 +-
+ 1 file changed, 1 insertion(+), 1 deletion(-)
 
-diff --git a/drivers/iio/imu/adis16607.c b/drivers/iio/imu/adis16607.c
-index 4a7e063f8854..d259d2709fb1 100644
---- a/drivers/iio/imu/adis16607.c
-+++ b/drivers/iio/imu/adis16607.c
-@@ -84,6 +84,10 @@
- #define ADIS16607_FIFO_THR_MET_MASK	BIT(0)
- #define ADIS16607_FIFO_DATA_CMD		0xA9
+diff --git a/drivers/usb/dwc2/gadget.c b/drivers/usb/dwc2/gadget.c
+index 6c8a9f05ff..cb3bc920a8 100644
+--- a/drivers/usb/dwc2/gadget.c
++++ b/drivers/usb/dwc2/gadget.c
+@@ -2334,7 +2334,7 @@ static void dwc2_hsotg_rx_data(struct dwc2_hsotg *hsotg, int ep_idx, int size)
+ 		 */
+ 		dev_dbg(hsotg->dev, "%s: packet %d > request space %d, dropping %d\n",
+ 			__func__, to_read, max_req, to_read - max_req);
+-		drain = DIV_ROUND_UP(to_read - max_req, 4);
++		drain = DIV_ROUND_UP(to_read, 4) - DIV_ROUND_UP(max_req, 4);
+ 		to_read = max_req;
+ 	}
  
-+/* DIAG_STAT sync flags */
-+#define ADIS16607_DIAG_DPLL_UNLOCKED	BIT(1)
-+#define ADIS16607_DIAG_SYNC_LOST	BIT(2)
-+
- /* FIFO limits */
- #define ADIS16607_MAX_FIFO_WM		38
- #define ADIS16607_FIFO_WORDS_PER_SAMPLE	26
-@@ -397,8 +401,17 @@ static irqreturn_t adis16607_irq_thread(int irq, void *p)
- 	if (ret)
- 		return IRQ_HANDLED;
- 
-+	/* Only warn: a short loss of the clock should not stop the capture */
-+	if (diag_stat & ADIS16607_DIAG_SYNC_LOST)
-+		dev_warn_ratelimited(&st->adis.spi->dev, "external sync lost\n");
-+
-+	if (diag_stat & ADIS16607_DIAG_DPLL_UNLOCKED)
-+		dev_warn_ratelimited(&st->adis.spi->dev, "sync PLL unlocked\n");
-+
- 	if (!(diag_stat & ADIS16607_FIFO_THR_MET_MASK))
--		return IRQ_NONE;
-+		return diag_stat & (ADIS16607_DIAG_SYNC_LOST |
-+				    ADIS16607_DIAG_DPLL_UNLOCKED) ?
-+		       IRQ_HANDLED : IRQ_NONE;
- 
- 	ret = __adis_read_reg_16(&st->adis, ADIS16607_REG_FIFO_WORD_CNT, &word_cnt);
- 	if (ret)
 
--- 
-2.43.0
+---
+base-commit: 6628e7d4c6b25c8d18f1345e3a20d21829aae7e4
+change-id: 20261208-dwc2-rx-drain-e0447f73ad37
+
+Best regards,
+--  
+Orkun Emin Sarı <sariorkunemin@gmail.com>
 
