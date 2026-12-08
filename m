@@ -1,193 +1,270 @@
-From: Daejun Park <daejun7.park@samsung.com>
-Date: Tue, 08 Dec 2026 10:11:09 +0900
-Subject: [PATCH] mm: set bit 0 of _nr_pages so that it never reads as an
- objcg
+From: Ernest Borowski <ernest.borowski.git@proton.me>
+Subject: [PATCH v6 00/16] ntfs: delayed allocation accounting and stale
+ data fixes
+Date: Tue, 08 Dec 2026 02:22:34 +0100
+Message-Id: <20261208-b4-ntfs-delalloc-fixes-v6-0-90dd30989711@proton.me>
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261208-kpagecgroup-alloc-v1-1-8e17e17687dc@samsung.com>
-X-B4-Tracking: v=1; b=H4sIACxZF2sC/x3MQQqAIBBA0avErBNMKKSrRAsbJxsSFaUIpLsnL
- d/i/wqFMlOBuauQ6ebCMTQMfQd4mOBIsG0GJdU0KKnFmYwjdDleSRjvIwoa7TZtI6pdI7QuZdr
- 5+Z/L+r4f64biAWMAAAA=
-To: Andrew Morton <akpm@linux-foundation.org>
-Cc: David Hildenbrand <david@kernel.org>, 
- Matthew Wilcox <willy@infradead.org>, Zi Yan <ziy@nvidia.com>, 
- Kiryl Shutsemau <kas@kernel.org>, Johannes Weiner <hannes@cmpxchg.org>, 
- Michal Hocko <mhocko@kernel.org>, Roman Gushchin <roman.gushchin@linux.dev>, 
- Shakeel Butt <shakeel.butt@linux.dev>, Muchun Song <muchun.song@linux.dev>, 
- Harry Yoo <harry@kernel.org>, "Liam R. Howlett" <liam@infradead.org>, 
- Vlastimil Babka <vbabka@kernel.org>, Mike Rapoport <rppt@kernel.org>, 
- Baolin Wang <baolin.wang@linux.alibaba.com>, 
- Nico Pache <nico.pache@linux.dev>, Ryan Roberts <ryan.roberts@arm.com>, 
- Dev Jain <dev.jain@arm.com>, Barry Song <baohua@kernel.org>, 
- Lance Yang <lance.yang@linux.dev>, Usama Arif <usama.arif@linux.dev>, 
- Suren Baghdasaryan <surenb@google.com>, 
- Brendan Jackman <brendan.jackman@linux.dev>, cgroups@vger.kernel.org, 
- linux-mm@kvack.org, linux-kernel@vger.kernel.org, 
- Sashiko <sashiko-bot@kernel.org>, stable@vger.kernel.org, 
- Daejun Park <daejun7.park@samsung.com>
-X-Mailer: b4 0.13.0
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1796692268; l=6152;
- i=daejun7.park@samsung.com; s=20261006; h=from:subject:message-id;
- bh=XfPSO/9D/2FqqFJc2ZzYWOZud2Pv3eGadVkuniQymRU=;
- b=HZS/hIMQd7cKeOeRU0EzwusauJHooOXFomKvCzfRAingXrDUhVEqiZjZonrAkN1LxiZt+jeEw
- SPXiElxEJx5AruWMXj77Y4Xta97Co9swVk1/BUlXThE9QBb4FxUBnc5
-X-Developer-Key: i=daejun7.park@samsung.com; a=ed25519;
- pk=4yUfDqGRZTIj0Ik43z1GoMZRWCNm/rgX6uJuM9dtNIg=
-X-Endpoint-Received: by B4 Relay for daejun7.park@samsung.com/20261006 with auth_id=1122
+X-B4-Tracking: v=1; b=H4sIAAAAAAAC/4XPy07DMBAF0F+pvMbgtxtW/EfFwo8xMUqdyk6jo
+ ir/jh0WREURy7HvHN25owI5QkGvhzvKMMcSx1QH9XRArjfpA3D0dUaMMEUpY9gKnKZQsIfBDMP
+ ocIg3KFha03kBneaSo7p8ybB+1N3T+89crvYT3NS0lrCmALbZJNe3p4a+rHKC29QCfSzTmL/Wa
+ jNt0L8tZooJJpqpQLwDQfjbJY/TmJ7PgFqLmW0ZscuwygTeCXckBNxfhm8YTnYZXpmjFp4LowI
+ N8MiIX4YRusuIyoD0XgWtCVXmkZFbZv8oWRnqfI1pH5jzW2ZZlm/ZBSTtCwIAAA==
+X-Change-ID: 20261122-b4-ntfs-delalloc-fixes-5ba9d4e97353
+To: Namjae Jeon <linkinjeon@kernel.org>, Hyunchul Lee <hyc.lee@gmail.com>, 
+ Baolin Liu <liubaolin12138@163.com>
+Cc: Christian Brauner <brauner@kernel.org>, Christoph Hellwig <hch@lst.de>, 
+ "Darrick J. Wong" <djwong@kernel.org>, ntfs@lists.linux.dev, 
+ linux-fsdevel@vger.kernel.org, linux-xfs@vger.kernel.org, 
+ linux-kernel@vger.kernel.org, Zhan Xusheng <zhanxusheng1024@gmail.com>, 
+ stable@vger.kernel.org, Ernest Borowski <ernest.borowski.git@proton.me>, 
+ Baolin Liu <liubaolin@kylinos.cn>
+X-Mailer: b4 0.15.2
+X-Developer-Signature: v=1; a=openpgp-sha256; l=12372;
+ i=ernest.borowski.git@proton.me; s=default; h=from:subject:message-id;
+ bh=BBXDbr3Gh/YbkuJLtAMS27PfP2BKOPVjvik1yDyqBg8=;
+ b=owGbwMvMwCVWzJ65uCpJ5D/jabUkhmzx6NsXLgW0um2oe1kV/qHZn9n23osLLawL9Rf++yb+W
+ On6vIWbO0pZGMS4GGTFFFk6/t8I8Qn59mlZnFYfzBxWJpAhDFycAjARzoeMDK16chM3ipZuSuC9
+ sjZBp/SY0Yl9jBbvQ8wL7dXi3E62rWNkeB/7uuKj3cGbjh/a2R1LD7YG5cXdP+yoyz/JpGy12AQ
+ PPgA=
+X-Developer-Key: i=ernest.borowski.git@proton.me; a=openpgp;
+ fpr=88FFD8544C54F6F2A65E2A8E730769A37A6214FF
+X-Endpoint-Received: by B4 Relay for ernest.borowski.git@proton.me/default with auth_id=1589
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-page_cgroup_ino() can see a free page as a folio and then load its
-memcg_data after prep_compound_page() made it a first tail page. There
-memcg_data holds _nr_pages, which folio_memcg_check() decodes as an
-objcg pointer. Reading /proc/kpagecgroup as root then oopses.
-print_page_owner_memcg() can oops the same way.
+ntfs did not give back its delayed allocation reservations
+(vol->dirty_clusters) on several paths.  Under a write, truncate and
+punch-hole stress test on a 128 MiB volume, the free space statfs()
+reports fell from 79 MB to zero in 80 seconds, and writes then failed
+with ENOSPC, while $Bitmap stayed correct.  The same paths let buffered
+writes into holes show old disk contents.
 
-A PageTail() recheck after the load misses a folio that is freed
-again in between. Set bit 0 (MEMCG_DATA_OBJEXTS) in _nr_pages
-instead, so the reader gets no memcg. Make _nr_pages an unsigned long
-to keep the bit in bit 0 of memcg_data on 64-bit big endian.
-page_owner tests the same bit to print "Slab cache page", so also
-check PageSlab() there.
+What each patch does:
 
-Fixes: 4996fc547f5b ("mm: let _folio_nr_pages overlay memcg_data in first tail page")
-Reported-by: Sashiko <sashiko-bot@kernel.org>
-Closes: https://lore.kernel.org/all/f53ea242-be39-4031-b860-f7c4f7b1c11c@kernel.org/
-Cc: stable@vger.kernel.org # 6.15+
-Signed-off-by: Daejun Park <daejun7.park@samsung.com>
----
-Tested on x86_64 with KASAN (mm-new) in an 8-vCPU QEMU guest: six
-threads read /proc/kpagecgroup at head + 1 of PFNs where another
-thread keeps faulting THPs in and unmapping them. Base oopsed in 4 of
-4 runs of 300 s, this patch in none. With a test-only udelay(200)
-before the memcg_data load, base oopsed after 0.23 s and this patch
-ran 300 s without one. Not tested on big endian.
+   1  iomap: pass each run of clean blocks to ->punch() in one call, so
+      ntfs can release a cluster smaller than a folio
+   2  iomap: add iomap_dirty_folio_range(), used by patch 10
+   3  release the reservations that truncate cuts off
+   4  do not consume reservations when fallocate(), direct I/O or
+      page_mkwrite() fill a hole
+   5  keep the reservations when a cluster allocation fails
+   6  release the reservations of an evicted inode or removed stream
+   7  do not turn a delalloc run into real clusters when it is split
+   8  punch out the clusters a failed buffered write did not use
+   9  keep zeroing a new cluster's edges when writeback allocates it
+  10  zero the rest of a new cluster after a short copy
+  11  read, do not zero, blocks whose cluster a write fault or
+      writeback allocated during the copy
+  12  do not subtract allocated delalloc clusters from st_blocks twice
+  13  zero a write fault's new cluster before the runlist shows it
+  14  at writeback, allocate only the clusters of dirty folios, and zero
+      a cluster that a short copy left partly written
+  15  keep the allocation of a named stream on the stream inode
+  16  write through the page cache when direct I/O hits a hole
 
-The huge_memory.c hunk updates a comment from "mm/huge_memory: set
-memcg_data before a split page leaves the folio". With this patch,
-that patch and "mm/page_owner: also check PageTail before reading
-memcg_data" only make a split report the memcg (by code reading).
----
- include/linux/memcontrol.h |  6 +++++-
- include/linux/mm.h         |  2 +-
- include/linux/mm_types.h   | 14 +++++++++++++-
- mm/huge_memory.c           |  2 +-
- mm/internal.h              |  2 +-
- mm/page_owner.c            |  6 ++++--
- 6 files changed, 25 insertions(+), 7 deletions(-)
+For XFS and ext4, patch 1 only means fewer ->punch() calls, and patch 2
+changes nothing.  All patches are Cc stable.
 
-diff --git a/include/linux/memcontrol.h b/include/linux/memcontrol.h
-index 72a2a385b3..2ac07098ab 100644
---- a/include/linux/memcontrol.h
-+++ b/include/linux/memcontrol.h
-@@ -365,7 +365,11 @@ struct mem_cgroup {
- extern struct mem_cgroup *root_mem_cgroup;
- 
- enum page_memcg_data_flags {
--	/* page->memcg_data is a pointer to an slabobj_ext vector */
-+	/*
-+	 * page->memcg_data is a pointer to an slabobj_ext vector. The first
-+	 * tail page of a large folio also has this bit set, in _nr_pages,
-+	 * and holds no pointer.
-+	 */
- 	MEMCG_DATA_OBJEXTS = (1UL << 0),
- 	/* page has been accounted as a non-slab kernel page */
- 	MEMCG_DATA_KMEM = (1UL << 1),
-diff --git a/include/linux/mm.h b/include/linux/mm.h
-index abd427c136..7f03468a11 100644
---- a/include/linux/mm.h
-+++ b/include/linux/mm.h
-@@ -1913,7 +1913,7 @@ static inline unsigned int folio_large_order(const struct folio *folio)
- #ifdef NR_PAGES_IN_LARGE_FOLIO
- static inline unsigned long folio_large_nr_pages(const struct folio *folio)
- {
--	return folio->_nr_pages;
-+	return folio->_nr_pages & ~1UL;
- }
- #else
- static inline unsigned long folio_large_nr_pages(const struct folio *folio)
-diff --git a/include/linux/mm_types.h b/include/linux/mm_types.h
-index 4c576e24ce..026f8de2b7 100644
---- a/include/linux/mm_types.h
-+++ b/include/linux/mm_types.h
-@@ -462,7 +462,14 @@ struct folio {
- 			atomic_t _refcount_1;
- 	/* public: */
- #ifdef NR_PAGES_IN_LARGE_FOLIO
--			unsigned int _nr_pages;
-+			/*
-+			 * Overlays memcg_data, which lockless PFN walkers
-+			 * read when they see this page as a folio.
-+			 * folio_set_order() sets bit 0, MEMCG_DATA_OBJEXTS,
-+			 * so they find no objcg pointer. unsigned long keeps
-+			 * it in bit 0 of memcg_data on big endian too.
-+			 */
-+			unsigned long _nr_pages;
- #endif /* NR_PAGES_IN_LARGE_FOLIO */
- 	/* private: the union with struct page is transitional */
- 		};
-@@ -524,6 +531,11 @@ FOLIO_MATCH(flags, _flags_1);
- FOLIO_MATCH(compound_info, _head_1);
- FOLIO_MATCH(_mapcount, _mapcount_1);
- FOLIO_MATCH(_refcount, _refcount_1);
-+#ifdef CONFIG_MEMCG
-+FOLIO_MATCH(memcg_data, _nr_pages);
-+static_assert(sizeof_field(struct folio, _nr_pages) ==
-+	      sizeof_field(struct page, memcg_data));
-+#endif
- #undef FOLIO_MATCH
- #define FOLIO_MATCH(pg, fl)						\
- 	static_assert(offsetof(struct folio, fl) ==			\
-diff --git a/mm/huge_memory.c b/mm/huge_memory.c
-index 15acb509d3..2b19b56080 100644
---- a/mm/huge_memory.c
-+++ b/mm/huge_memory.c
-@@ -3860,7 +3860,7 @@ static void __split_folio_to_order(struct folio *folio, int old_order,
- 		 * clear_compound_head() makes new_folio visible as a folio to
- 		 * lockless, reference-free PFN walkers. In the first tail page,
- 		 * memcg_data overlays folio->_nr_pages. Set it before clearing
--		 * compound_head so readers cannot mistake _nr_pages for an objcg.
-+		 * compound_head so readers get the folio's memcg, not none.
- 		 */
- 		new_folio->memcg_data = folio->memcg_data;
- #endif
-diff --git a/mm/internal.h b/mm/internal.h
-index 8942e57744..df0a04e920 100644
---- a/mm/internal.h
-+++ b/mm/internal.h
-@@ -785,7 +785,7 @@ static inline void folio_set_order(struct folio *folio, unsigned int order)
- 
- 	folio->_flags_1 = (folio->_flags_1 & ~0xffUL) | order;
- #ifdef NR_PAGES_IN_LARGE_FOLIO
--	folio->_nr_pages = 1U << order;
-+	folio->_nr_pages = (1UL << order) | 1;
- #endif
- }
- 
-diff --git a/mm/page_owner.c b/mm/page_owner.c
-index 4c040a06f3..d249c2fc4c 100644
---- a/mm/page_owner.c
-+++ b/mm/page_owner.c
-@@ -575,9 +575,11 @@ static inline int print_page_owner_memcg(char *kbuf, size_t count, int ret,
- 	if (!memcg_data || PageTail(page))
- 		goto out_unlock;
- 
-+	/* MEMCG_DATA_OBJEXTS is also set in a first tail page's _nr_pages */
- 	if (memcg_data & MEMCG_DATA_OBJEXTS) {
--		ret += scnprintf(kbuf + ret, count - ret,
--				"Slab cache page\n");
-+		if (PageSlab(page))
-+			ret += scnprintf(kbuf + ret, count - ret,
-+					"Slab cache page\n");
- 		goto out_unlock;
- 	}
- 
+Dependencies (each patch needs the ones to its left to apply):
+
+  3 -> 6 -> 8 -> 9 -> 10   (8 also needs 1, 10 also needs 2)
+  9 -> 11
+  4 -> 5
+  12 -> 13 -> 14
+  13 -> 16
+  7 and 15 apply on their own.
+
+The series applies to ntfs-next of
+git://git.kernel.org/pub/scm/linux/kernel/git/linkinjeon/ntfs.git at
+94ebffe9b5d7, not to master or linux-next.  To get it:
+
+  git fetch https://github.com/xerrni/linux.git ntfs-delalloc-fixes-v6
+  git log --oneline 94ebffe9b5d7..FETCH_HEAD
+
+or run "b4 shazam" with this message's Message-ID on that ntfs-next
+commit.
+
+On linux-next, patch 6 conflicts with "ntfs: use the generic emergency
+read-only state" from the vfs tree.  The branch
+ntfs-delalloc-fixes-v6-next of the same repository has the series
+rebased onto next-20261204.
+
+Patch 10 uses ntfs_zero_range_unkillable() from Zhan Xusheng's short
+write fix [1], which is in ntfs-next.
+
+Each bug has a reproducer that fails on ntfs-next and passes with this
+series.  The tests run in QEMU on a kernel with KASAN, lockdep and
+UBSAN, with clusters from 512 B to 64 KiB and ntfsck -n after every
+case, on Ubuntu 26.04 and Arch Linux.  With this series 626 of 660
+checks pass on Ubuntu and 619 of 658 on Arch, against 466 and 459 on
+ntfs-next, and every check that passed before still passes.  The
+remaining failures also fail on ntfs-next.  They are in compressed
+files, the slab cache names, and a write fault past initialized_size.
+Zhan Xusheng's "ntfs: zero up to a page that a shared mapping makes
+writable" fixes the write fault, and patches for the other two follow
+separately.
+
+Two new tests are not in these numbers.  mmap_eof_extend passes on
+both systems.  delalloc_rollback_failure passes its leak checks, but
+when a rollback cannot restore the initialized size, the data size is
+left above the allocated size and ntfsck still fails.  ntfs-next has
+the same bug, and a fix for it follows separately.
+
+  tests:                    https://github.com/xerrni/linux-ntfs
+  ntfs-next:                https://github.com/xerrni/linux-ntfs/actions/runs/47711538755
+  ntfs-next + this series:  https://github.com/xerrni/linux-ntfs/actions/runs/47834120133
+
+[1] https://lore.kernel.org/all/20261127031053.3695758-1-zhanxusheng1024@gmail.com/
+[2] https://lore.kernel.org/all/20261203040352.1161120-2-liubaolin12138@163.com/
+[3] https://github.com/xerrni/linux-ntfs/actions/runs/47389279532 (patch 13)
+    https://github.com/xerrni/linux-ntfs/actions/runs/47389286024 ([2])
 
 ---
-base-commit: c3d678a97d8033920cf1ce048dc5aea22c9c81ea
-change-id: 20261208-kpagecgroup-alloc-e5db6b5c2f8c
+Changes in v6:
+- The three patches of the former part 2 join the series as 12, 15 and
+  16.  v5's patches 12 and 13 are now 13 and 14.
+- Patch 6: release the reservations at eviction without taking the
+  runlist lock.  Taking it there made lockdep report a circular
+  dependency with memory reclaim.  Dropped Baolin Liu's Reviewed-by.
+- Patch 8: round the kept allocation size up to a cluster.
+- Patch 8: when the rollback cannot zero the rest of the write or
+  restore the initialized size, also punch out the write's delalloc
+  clusters past the new initialized size.  New reproducer:
+  delalloc_rollback_failure.
+- Patch 10: no signed overflow near the maximum file size.
+- Patch 12 subtracts allocated clusters from i_dealloc_clusters only
+  where the runlist is not recounted, so write faults (patch 13) no
+  longer subtract them twice.
+- Patch 14: a short copy that stops inside a cluster leaves the
+  cluster's other blocks clean, and writeback allocated the cluster
+  without zeroing it whenever the cluster was larger than a block
+  (reported by Baolin Liu).  Writeback now maps that cluster on its own
+  and zeroes it on disk before the runlist shows it.  It also stops a
+  mapping before the cluster being copied into, at every cluster size.
+  New reproducer: short_copy_wb_drop.
+- Patch 14: check the uncopied range again under the runlist lock before
+  allocating; map allocated runs whole again; computing the 16 MiB limit
+  can no longer overflow; ->iomap_valid() ignores the clusters already
+  copied; drop an unused include.
+- Link to v5: https://patch.msgid.link/20261204-b4-ntfs-delalloc-fixes-v5-0-1cd0267df2cd@proton.me
+
+Changes in v5:
+- Patch 1: also leave the clean blocks at the end of the scanned part of
+  a folio to the next punch.  v4 split a clean 1 KiB cluster at EOF into
+  two ->punch() calls, so a failed or short write next to EOF kept one
+  cluster reserved.  New reproducer: delalloc_leak_edges.
+- Patch 8: when a failed write's rollback keeps the allocation for a
+  FALLOC_FL_KEEP_SIZE preallocation, also punch out the write's delalloc
+  clusters past the new size.  New reproducer: delalloc_leak_edges.
+- Patch 10: while the rest of the cluster is still delalloc, zero it
+  instead of dirtying the cached folios as they are (Hyunchul).
+- New patches 12 and 13, moved here from part 2.  They close the stale
+  data window that patch 10 leaves when writeback or a write fault
+  allocates a cluster during a short copy.  New reproducer:
+  killed_short_write_wb.
+- Patch 13 rather than Baolin Liu's "ntfs: limit writeback allocation to
+  the dirty range" [2], which fixes the same bug: with 64 KiB clusters
+  fsync() of 384 MiB takes 110-120 ms with patch 13 and 242-260 ms with
+  [2], 3 runs each [3].
+- Dropped Baolin Liu's Reviewed-by from patches 1, 8 and 10, whose code
+  changed.
+- fstests on XFS and ext4 still give the same results with and without
+  patches 1 and 2:
+    https://github.com/xerrni/linux-ntfs/actions/runs/47041482649
+    https://github.com/xerrni/linux-ntfs/actions/runs/47041496050
+- Rebased onto ntfs-next 94ebffe9b5d7.  ntfs-next was rebased after v4,
+  so v4's base is gone from it (Christoph).
+- Link to v4: https://patch.msgid.link/20261201-b4-ntfs-delalloc-fixes-v4-0-e5dd6f77016a@proton.me
+
+Changes in v4:
+- Patch 10: when zeroing the rest of the cluster fails, also record
+  the error with mapping_set_error(), so that fsync() reports it
+  (Baolin Liu).  New reproducer: delalloc_tail_zero_failure.
+- Patch 10: use ntfs_zero_range_unkillable() from [1] instead of a
+  second copy of it, with the lockdep check of the invalidate lock
+  that the copy had.
+- Rebased onto ntfs-next 329758f9d73b, which adds [1], with no
+  conflicts.
+- Link to v3: https://patch.msgid.link/20261130-b4-ntfs-delalloc-fixes-v3-0-874d34a6f1fe@proton.me
+
+Changes in v3:
+- Patch 1: split an overlong line by storing the punch start in a local
+  variable (Christoph).
+- Patch 2: iomap_dirty_folio() now calls the same helper as
+  iomap_dirty_folio_range() instead of duplicating its code;
+  iomap_dirty_folio() still passes the mapping argument it receives,
+  since ->dirty_folio can run without the folio lock (Christoph).
+- Rebased onto ntfs-next 0d9dc4ba9089, which is based on v7.4-rc4, with
+  no conflicts.  The new base includes 6fe08320c3 ("iomap: don't punch
+  delalloc under a dirty EOF block"), which touches the same function
+  as patch 1; that commit does not affect ntfs, since ntfs's ->punch()
+  keeps every partly punched cluster.
+- The tests ran on ntfs-next 1975aab5bdb0, which differs from the new
+  base only by f11d0178f3 ("ntfs: avoid lock inversion when stream base
+  is the containing directory").
+- fstests on XFS and ext4 (buffered_iomap) with 1k and 4k blocks give
+  the same results with and without patches 1 and 2: XFS passes 156
+  (1k) and 158 (4k) tests, ext4 passes 97 (1k) and 99 (4k).  The only
+  failure is generic/223 on ext4 with both block sizes, which also
+  fails without the patches.
+- [1] now points to v12 of Zhan Xusheng's short write fix.
+- Link to v2: https://patch.msgid.link/20261124-b4-ntfs-delalloc-fixes-v2-0-f394c800ec03@proton.me
+
+Changes in v2:
+- New patch 1 (iomap): one ->punch() call per run of clean blocks, so
+  that 1 KiB and 2 KiB clusters of a dirty folio are released after a
+  failed or short write (Hyunchul).
+- New patch 2 (iomap) and patch 10 (was 7): after a short copy, dirty
+  only the rest of the cluster, so the clusters the write did not reach
+  in the same folio are still released.
+- New patch 5, moved here from part 2: keep the reservations when a
+  cluster allocation fails, instead of resetting every file's
+  reservation or leaving a delalloc run with none (Hyunchul's question
+  on v1 patch 1).
+- New patch 11: revalidate the delalloc mapping when a write fault or
+  writeback allocated its clusters during the copy, instead of zeroing
+  data written through a shared mapping (Hyunchul).
+- Patches 3-4 and 6-9 are v1 patches 1-6, unchanged.
+- Cc the iomap maintainers and lists for patches 1 and 2.
+- Link to v1: https://patch.msgid.link/20261122-b4-ntfs-delalloc-fixes-v1-0-0726f0dce403@proton.me
+
+---
+Ernest Borowski (16):
+      iomap: punch out a run of clean blocks in one call
+      iomap: add a helper to mark a range of a folio dirty
+      ntfs: release delalloc reservations cut off by truncate
+      ntfs: do not consume delalloc reservations when filling holes
+      ntfs: keep delalloc reservations when a cluster allocation fails
+      ntfs: release the delalloc reservations of an evicted inode
+      ntfs: do not shift the cluster number of a delalloc run on split
+      ntfs: punch out the delalloc reservation of a failed buffered write
+      ntfs: zero new delalloc clusters even when writeback allocates them
+      ntfs: zero the rest of a new cluster after a short buffered write
+      ntfs: revalidate a buffered write's mapping after its clusters were allocated
+      ntfs: do not subtract allocated delalloc clusters twice
+      ntfs: zero a write fault's new cluster before the runlist shows it
+      ntfs: allocate delalloc clusters at writeback only for dirty folios
+      ntfs: keep the allocation of a named stream on the stream inode
+      ntfs: write through the page cache when direct I/O hits a hole
+
+ fs/iomap/buffered-io.c | 114 +++++----
+ fs/ntfs/attrib.c       | 220 ++++++++++++++++--
+ fs/ntfs/attrib.h       |   6 +-
+ fs/ntfs/file.c         |  47 +++-
+ fs/ntfs/inode.c        |  12 +-
+ fs/ntfs/inode.h        |   9 +
+ fs/ntfs/iomap.c        | 614 ++++++++++++++++++++++++++++++++++++++++---------
+ fs/ntfs/iomap.h        |   1 +
+ fs/ntfs/lcnalloc.c     |   1 -
+ fs/ntfs/runlist.c      |  13 +-
+ include/linux/iomap.h  |   1 +
+ 11 files changed, 854 insertions(+), 184 deletions(-)
+---
+base-commit: 94ebffe9b5d71d008bff5ff3c202d4980a6f2a55
+change-id: 20261122-b4-ntfs-delalloc-fixes-5ba9d4e97353
 
 Best regards,
--- 
-Daejun Park <daejun7.park@samsung.com>
+--  
+Ernest Borowski <ernest.borowski.git@proton.me>
 
