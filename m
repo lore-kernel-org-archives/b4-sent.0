@@ -1,78 +1,62 @@
-From: =?utf-8?q?Orkun_Emin_Sar=C4=B1?= <sariorkunemin@gmail.com>
-Date: Tue, 08 Dec 2026 19:25:50 +0300
-Subject: [PATCH wireless v2] wifi: mac80211: check for a NULL link in the
- MLD data RX station loop
+From: David Heidelberg <david@ixit.cz>
+Subject: [PATCH 0/5] MAX17201 fixes for stable
+Date: Tue, 08 Dec 2026 17:35:45 +0100
+Message-Id: <20261208-max1720x-fixes-v1-0-8fd6760bc8dd@ixit.cz>
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
-Content-Transfer-Encoding: 8bit
-Message-Id: <20261208-mac80211-mld-null-link-v2-1-8ccc2f1ab54c@gmail.com>
-X-B4-Tracking: v=1; b=H4sIAAAAAAAC/4WOQQ6CMBREr0L+2m/ahhh05T0Mi7b8wte2mBZQQ
- 7i7gAdwOZl5MzNDpsSU4VLMkGjizH1chToUYDsdW0JuVg1KqJOUosSgbSWUlBh8g3H0Hj3HB1b
- K2dJUxjVOwgo/Ezl+78U3eHEiTzlD/XPyaO5kh613y3achz599g+T3Il/c5NEiaW1Zy2EMUbra
- xs0+6PtA9TLsnwBdWm+btgAAAA=
-X-Change-ID: 20261104-mac80211-mld-null-link-82fc4b8bfdf1
-To: Johannes Berg <johannes@sipsolutions.net>, 
- Benjamin Berg <benjamin.berg@intel.com>
-Cc: linux-wireless@vger.kernel.org, linux-kernel@vger.kernel.org, 
- =?utf-8?q?Orkun_Emin_Sar=C4=B1?= <sariorkunemin@gmail.com>
+Content-Transfer-Encoding: 7bit
+X-B4-Tracking: v=1; b=H4sIAAAAAAAC/6tWKk4tykwtVrJSqFYqSi3LLM7MzwNyDHUUlJIzE
+ vPSU3UzU4B8JSMDIzNDIwML3dzECkNzI4MK3bTMitRi3WSjlBRjIwOTVDOzNCWgpoKiVLAEUE9
+ 0LIRfXJqUlZpcAjJFqbYWAKP0redyAAAA
+X-Change-ID: 20261208-max1720x-fixes-c2dd3204e66f
+To: Sebastian Reichel <sre@kernel.org>, 
+ Dimitri Fedrau <dimitri.fedrau@liebherr.com>, 
+ Dimitri Fedrau <dima.fedrau@gmail.com>, 
+ Thomas Antoine <t.antoine@uclouvain.be>, 
+ Matti Vaittinen <mazziesaccount@gmail.com>, 
+ Linus Walleij <linusw@kernel.org>
+Cc: Sebastian Reichel <sebastian.reichel@collabora.com>, 
+ linux-pm@vger.kernel.org, stable@vger.kernel.org, 
+ phone-devel@vger.kernel.org, David Heidelberg <david@ixit.cz>
 X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1796747150; l=1802;
- i=sariorkunemin@gmail.com; s=20261103; h=from:subject:message-id;
- bh=ICQHEi3dEhNU01cnCB5Soeo2Ggp/JiLbYrcgiUawNh8=;
- b=FSnwHqeB8WvcEjO8E+vu5L5uC4kvyUsa+OrQe0SsHX01p/nV+Vs2eIdSiDKRiaXL5/mHB1a7G
- r0FBV3vk6EuDwLHP0xDfe/RpexnJ4QdTX0nRSEI4X01Bp254jTLZNUW
-X-Developer-Key: i=sariorkunemin@gmail.com; a=ed25519;
- pk=MJ3Y3somkGDQVAXOSR189QAqWOcfzYCRkL1cSQgJXnE=
-X-Endpoint-Received: by B4 Relay for sariorkunemin@gmail.com/20261103 with auth_id=1408
+X-Developer-Signature: v=1; a=openpgp-sha256; l=854; i=david@ixit.cz;
+ h=from:subject:message-id; bh=nWboIrCOW8c1nNQUpAofAgKJ4DgyRHmDc5/pZhGED1c=;
+ b=owEBbQKS/ZANAwAIAWACP8TTSSByAcsmYgBrGDHjKysAZM+GCEo4OxYJdKFJHT8yMtY6e15Gc
+ gVpjptU7P+JAjMEAAEIAB0WIQTXegnP7twrvVOnBHRgAj/E00kgcgUCaxgx4wAKCRBgAj/E00kg
+ ci+ID/97PNHd4sIePZ9G2FLi+iztk+5IP5++lymVW8L4ZlbdLs9hlT4t4+XnhZamEX3V5+VFLmd
+ GLyFfk66uWzTT6KGZ0w1/eqVfB1XkxS50jN0OYdxh3x3aNrOI8WLRctELPrf57ejvIe3sSLnSyA
+ o6sQjtBdxtIJOrgjwuYlBtNHLdkZRMHWt7CCUq7156WQdJ6JosfqJl15K5Bv3OFhSh1G+9Jx0xs
+ /m59uOrOsf7jILmPfYAypzsZIwT+cbzcEbkRNjbl64zXyxORCCPKkS2pzWG3onljEuMLGdckZwu
+ I3cGnG7Mru3lt6Ajcs24NpvOSqabpnbHl+lavRNtDsl2Q2pMdAbeQM9aJudyLXAXRaNACtJlnmD
+ H8rTFbutfMts3ep+nngwNHpUbhnM4FMn8gGNeycYuq/cTcXhvZAXt5NzzjwaVTYEc5x+pnVawn5
+ 0+Tki0Gh9S0oBkEIDdiP540W8ov+ODUSxBOPIOdaYsgiBqsfxWWlRbLptq3/iGEMmktLDnDpSPe
+ kqDuzK0jQP5RTSY+wBJtJaduSEYNPtOHiDWWAB6qClcHMvRj+0BT3jDNuJ9PcEe1KBWtmLF8CIb
+ 8mk2JhAnMo+pogZ6r6wMe6wh76jWZGPVCW5XRl4qrr5aFTZXmpA4oy6gFll2tEBdeI0Ul83dK8X
+ XSRF214FZY8L8tA==
+X-Developer-Key: i=david@ixit.cz; a=openpgp;
+ fpr=D77A09CFEEDC2BBD53A7047460023FC4D3492072
+X-Endpoint-Received: by B4 Relay for david@ixit.cz/default with auth_id=355
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-Since commit 6d531b9af16e ("wifi: mac80211: rework RX packet
-handling"), the MLD link station loop in __ieee80211_rx_handle_packet()
-passes rcu_dereference(sdata->link[link_sta->link_id]) to
-ieee80211_rx_valid_freq(), which dereferences link->sdata.
+Various issues uncovered while testing Pixel 3.
 
-ieee80211_vif_update_links() clears sdata->link[] for a removed link
-before the link station is taken out of the hash table. A frame from
-that link's address in between finds a link station with a NULL link.
-
-Skip such link stations, as the management frame path already does.
-
-Found with AI-assisted code review (Claude Code).
-
-Fixes: 6d531b9af16e ("wifi: mac80211: rework RX packet handling")
-Signed-off-by: Orkun Emin Sarı <sariorkunemin@gmail.com>
+Signed-off-by: David Heidelberg <david@ixit.cz>
 ---
-Regression in v7.4-rc1 only; released kernels are not affected. Still
-present in v7.4-rc6 and wireless/main. No reproducer was run; build-tested
-with W=1.
----
-Changes in v2:
-- Shorter commit message.
-- Use my real name.
-- Link to v1: https://patch.msgid.link/20261104-mac80211-mld-null-link-v1-1-4cc9a00bbbaa@gmail.com
----
- net/mac80211/rx.c | 2 +-
- 1 file changed, 1 insertion(+), 1 deletion(-)
+David Heidelberg (5):
+      power: supply: core: report simple-battery temperatures in 0.1 deg C
+      power: supply: max1720x: fix clearing health alert flags
+      power: supply: max1720x: return -ENODATA when TTE or TTF is unavailable
+      power: supply: max1720x: fix current overflow and capacity truncation
+      power: supply: max1720x: use FullCapRep register for CHARGE_FULL
 
-diff --git a/net/mac80211/rx.c b/net/mac80211/rx.c
-index ecee9348c7..038bca60a7 100644
---- a/net/mac80211/rx.c
-+++ b/net/mac80211/rx.c
-@@ -5469,7 +5469,7 @@ static void __ieee80211_rx_handle_packet(struct ieee80211_hw *hw,
- 			sdata =	sta->sdata;
- 			link = rcu_dereference(sdata->link[link_sta->link_id]);
- 
--			if (!ieee80211_rx_valid_freq(status->freq, link))
-+			if (!link || !ieee80211_rx_valid_freq(status->freq, link))
- 				continue;
- 
- 			if (rx_data_pending) {
-
+ drivers/power/supply/max1720x_battery.c  | 55 ++++++++++++++++++++------------
+ drivers/power/supply/power_supply_core.c | 12 +++----
+ 2 files changed, 40 insertions(+), 27 deletions(-)
 ---
-base-commit: 6628e7d4c6b25c8d18f1345e3a20d21829aae7e4
-change-id: 20261104-mac80211-mld-null-link-82fc4b8bfdf1
+base-commit: 9506959bd8b31926e29de94eb4edadf4ff2b1653
+change-id: 20261208-max1720x-fixes-c2dd3204e66f
 
 Best regards,
 --  
-Orkun Emin Sarı <sariorkunemin@gmail.com>
+David Heidelberg <david@ixit.cz>
 
