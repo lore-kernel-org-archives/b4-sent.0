@@ -1,11 +1,11 @@
 From: Ernest Borowski <ernest.borowski.git@proton.me>
-Date: Tue, 08 Dec 2026 02:28:51 +0100
-Subject: [PATCH v3 3/4] btrfs: test a shrinking truncate close to the
- qgroup limit
+Date: Tue, 08 Dec 2026 02:28:52 +0100
+Subject: [PATCH v3 4/4] btrfs: test a failed truncate of a compressed
+ inline extent
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261208-btrfs-dio-cow-rewrite-v3-3-2d3a7df21a38@proton.me>
+Message-Id: <20261208-btrfs-dio-cow-rewrite-v3-4-2d3a7df21a38@proton.me>
 References: <20261208-btrfs-dio-cow-rewrite-v3-0-2d3a7df21a38@proton.me>
 In-Reply-To: <20261208-btrfs-dio-cow-rewrite-v3-0-2d3a7df21a38@proton.me>
 To: fstests@vger.kernel.org
@@ -13,116 +13,151 @@ Cc: linux-btrfs@vger.kernel.org, Zorro Lang <zlang@kernel.org>,
  Anand Jain <asj@kernel.org>, Filipe Manana <fdmanana@suse.com>, 
  Ernest Borowski <ernest.borowski.git@proton.me>
 X-Mailer: b4 0.15.2
-X-Developer-Signature: v=1; a=openpgp-sha256; l=4037;
+X-Developer-Signature: v=1; a=openpgp-sha256; l=5547;
  i=ernest.borowski.git@proton.me; s=default; h=from:subject:message-id;
- bh=bH1/Nw6hVk4jMy/QKllxNYqqJAFgbKv9LVmReP9xjnA=;
- b=owGbwMvMwCVWzJ65uCpJ5D/jabUkhmzx2MB077L8iayhYoLxy8q/fLos2RzpM29FTOvpX3Wlv
- fJdX+U6SlkYxLgYZMUUWTr+3wjxCfn2aVmcVh/MHFYmkCEMXJwCMJGvcxgZlgrKyfKWXG4wsevv
- zIu+/HLB2+j8Y63fTZR5HbRcTgWEMPxT8ny1vki8cUNKxV/VP/vuf7Y8k6/MZhhW1z3nsf7Huxq
- cAA==
+ bh=XyAi6K86IecDJaXCq16JhZPLp9Sdc0SFxpySadAP0Jk=;
+ b=owGbwMvMwCVWzJ65uCpJ5D/jabUkhmzx2MCb1svOlm088URottAH9Xnyi3Z+4nLb1Bjqz+ATb
+ jzRK/l9RykLgxgXg6yYIkvH/xshPiHfPi2L0+qDmcPKBDKEgYtTAC5iysgw7ZaS4FID53X27u37
+ Xs1UVdGP8lmcxl6b9al8x2aFhrXmjAwHtoubb79y3vm6jvq9+z4xR17fCj0ga3bHYGK7snmJqCE
+ jAA==
 X-Developer-Key: i=ernest.borowski.git@proton.me; a=openpgp;
  fpr=88FFD8544C54F6F2A65E2A8E730769A37A6214FF
 X-Endpoint-Received: by B4 Relay for ernest.borowski.git@proton.me/default with auth_id=1589
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-If a shrinking truncate fails with EDQUOT after the ordered extent of
-the dirty block at the new EOF has lowered disk_i_size, file extent
-items past the new EOF stay in place. A later write past EOF then makes
-btrfs check report "nbytes wrong". The test truncates one file per
-block of qgroup headroom, from 0 to 192 KiB, writes past the new EOF,
-and lets the fsck at the end check the byte counts.
+A compressed inline extent cannot be shrunk in place, so a shrinking
+truncate reserves space for its last block and zeroes the rest of the
+block outside the transaction, after it has set the inode's disk_i_size
+to the new size. When that reservation failed with EDQUOT, the file kept
+the new size although the inline extent still held the old data, and
+after the next inode update a read through mmap of the last page
+returned the old bytes past EOF. The test truncates a 3000-byte file to
+1000 bytes at qgroup headrooms from 0 to 192 KiB in steps of 4 KiB, each
+on its own file, touches it and remounts. A truncate that failed must
+have left the size at 3000, and the last page must hold zeroes past EOF.
 
 This exercises a bug fixed by the following kernel patch:
 
-  btrfs: do not enforce qgroup limits on truncate transactions
+  btrfs: keep the size when truncating a compressed inline extent fails
 
 Signed-off-by: Ernest Borowski <ernest.borowski.git@proton.me>
 ---
- tests/btrfs/368     | 68 +++++++++++++++++++++++++++++++++++++++++++++++++++++
- tests/btrfs/368.out |  2 ++
- 2 files changed, 70 insertions(+)
+ tests/btrfs/369     | 99 +++++++++++++++++++++++++++++++++++++++++++++++++++++
+ tests/btrfs/369.out |  2 ++
+ 2 files changed, 101 insertions(+)
 
-diff --git a/tests/btrfs/368 b/tests/btrfs/368
+diff --git a/tests/btrfs/369 b/tests/btrfs/369
 new file mode 100755
-index 00000000..2ef2812a
+index 00000000..6c242494
 --- /dev/null
-+++ b/tests/btrfs/368
-@@ -0,0 +1,68 @@
++++ b/tests/btrfs/369
+@@ -0,0 +1,99 @@
 +#! /bin/bash
 +# SPDX-License-Identifier: GPL-2.0
 +# Copyright (c) 2026 Ernest Borowski.  All Rights Reserved.
 +#
-+# FS QA Test 368
++# FS QA Test 369
 +#
-+# Test that a shrinking truncate close to the qgroup limit keeps the number
-+# of bytes used by the file right. The truncate used to fail with EDQUOT
-+# after the ordered extent of the dirty block at the new EOF had lowered
-+# disk_i_size to the new size, which left the file extent items past the
-+# new EOF in place. A later write past EOF then added its length to the
-+# inode's byte count without subtracting the extents it replaced, and
-+# "btrfs check" reported "nbytes wrong".
++# Test that a shrinking truncate of a file whose only extent is a compressed
++# inline extent keeps the file's size when it fails at the qgroup limit.
++# Such an extent cannot be shrunk in place, so the truncate zeroes the rest
++# of its block outside the transaction, after it had already set the
++# inode's on-disk size to the new size. When the zeroing failed with
++# EDQUOT, the file kept that new size although the inline extent still
++# held the old data. The next inode update wrote the size to the inode
++# item, and a read through mmap of the last page returned the old bytes
++# past EOF.
 +#
 +. ./common/preamble
-+_begin_fstest auto quick qgroup limit
++_begin_fstest auto quick qgroup limit compress
 +
 +_require_scratch
 +_require_qgroup_rescan
++_require_xfs_io_command "fiemap"
++_require_xfs_io_command "mmap"
 +
 +_fixed_by_kernel_commit xxxxxxxxxxxx \
-+	"btrfs: do not enforce qgroup limits on truncate transactions"
++	"btrfs: keep the size when truncating a compressed inline extent fails"
 +
 +_scratch_mkfs >> "$seqres.full" 2>&1 || _fail "mkfs failed"
-+_scratch_mount
++# max_inline=2048 is the default; name it so a MOUNT_OPTIONS value does not
++# turn off inline extents.
++_scratch_mount "-o compress=zlib,max_inline=2048"
 +blksz=$(_get_block_size "$SCRATCH_MNT")
 +$BTRFS_UTIL_PROG quota enable "$SCRATCH_MNT" >> "$seqres.full"
 +_qgroup_rescan "$SCRATCH_MNT" >> "$seqres.full"
 +
-+old_size=$((64 * blksz))
-+# Inside a block, so that the truncate writes that block back first.
-+new_size=$((24 * blksz + 2160))
++old_size=3000
++new_size=1000
 +max_headroom=196608
-+# Every file keeps its old blocks plus the 1M written past its new EOF.
-+nr_files=$((max_headroom / blksz + 1))
-+_require_fs_space "$SCRATCH_MNT" \
-+	$((nr_files * (old_size + blksz + 1048576) / 1024 + 65536))
++[ "$blksz" -gt "$old_size" ] || _notrun "needs blocks larger than $old_size bytes"
 +
-+# The truncate fails only when the qgroup headroom fits the write of the
-+# block at the new EOF but not the truncate's transaction, a window that
-+# depends on the node size: try every headroom up to 192 KiB in steps of a
-+# block, each on its own file.
-+for ((headroom = 0; headroom <= max_headroom; headroom += blksz)); do
++# The zeroing fails only when the qgroup headroom is too small for the
++# reservation of the block, which depends on the node size: try every
++# headroom up to 192 KiB in steps of 4 KiB, each on its own file.
++for ((headroom = 0; headroom <= max_headroom; headroom += 4096)); do
 +	f=$SCRATCH_MNT/file.$headroom
-+	$XFS_IO_PROG -f -c "pwrite -S 0xcd 0 $old_size" "$f" >> "$seqres.full"
++	# One compressed inline extent.
++	$XFS_IO_PROG -f -c "pwrite -S 0xab 0 $old_size" "$f" >> "$seqres.full"
 +	# Qgroup numbers are only updated when the transaction commits.
 +	_scratch_sync
++	if [ "$headroom" = 0 ]; then
++		# FIEMAP_EXTENT_INLINE (0x200) and FIEMAP_EXTENT_ENCODED (0x8)
++		# shellcheck disable=SC2016 # $NF is an awk field
++		flags=$($XFS_IO_PROG -c "fiemap -v" "$f" |
++			$AWK_PROG '$1 == "0:" { print $NF }')
++		(( (flags & 0x208) == 0x208 )) ||
++			_notrun "no compressed inline extent (fiemap flags $flags)"
++	fi
 +	# shellcheck disable=SC2016 # $1 and $2 are awk fields
 +	rfer=$($BTRFS_UTIL_PROG qgroup show --raw "$SCRATCH_MNT" |
 +		$AWK_PROG '$1 == "0/5" { print $2 }')
 +	$BTRFS_UTIL_PROG qgroup limit $((rfer + headroom)) 0/5 "$SCRATCH_MNT"
-+	# Errors are expected here: either step can hit the limit.
-+	{
-+		$XFS_IO_PROG -c "pwrite -S 0xef $((new_size / blksz * blksz)) $blksz" "$f"
-+		$XFS_IO_PROG -c "truncate $new_size" "$f"
-+	} >> "$seqres.full" 2>&1
-+	echo "headroom $headroom: size $(stat -c %s "$f")" >> "$seqres.full"
++	if $XFS_IO_PROG -c "truncate $new_size" "$f" >> "$seqres.full" 2>&1; then
++		echo ok > "$tmp.result.$headroom"
++	else
++		echo failed > "$tmp.result.$headroom"
++	fi
++	echo "headroom $headroom: truncate $(cat "$tmp.result.$headroom")," \
++		"size $(stat -c %s "$f")" >> "$seqres.full"
 +	$BTRFS_UTIL_PROG qgroup limit none 0/5 "$SCRATCH_MNT"
-+	# A write past the new EOF, over the old extents if they are still
-+	# there.
-+	size=$(stat -c %s "$f")
-+	$XFS_IO_PROG -c "pwrite -S 0x11 $(((size + blksz - 1) / blksz * blksz)) 1M" \
-+		"$f" >> "$seqres.full"
++	# Any inode update writes the in-memory size to the inode item.
++	touch "$f"
 +done
 +
-+# The fsck at the end of the test checks the files' byte counts.
++# shellcheck disable=SC2119 # it takes no arguments here
++_scratch_cycle_mount
++
++for ((headroom = 0; headroom <= max_headroom; headroom += 4096)); do
++	f=$SCRATCH_MNT/file.$headroom
++	size=$(stat -c %s "$f")
++	if [ "$(cat "$tmp.result.$headroom")" = failed ]; then
++		[ "$size" = $old_size ] ||
++			echo "headroom $headroom: failed truncate left size $size"
++	else
++		[ "$size" = $new_size ] ||
++			echo "headroom $headroom: truncate left size $size"
++	fi
++	# The kernel maps the whole last page: past EOF it must hold zeroes.
++	# shellcheck disable=SC2016 # awk fields and variables
++	stale=$($XFS_IO_PROG -r -c "mmap -r 0 4096" \
++		-c "mread -v $size $((4096 - size))" "$f" |
++		$AWK_PROG '{ for (i = 2; i <= 17 && i <= NF; i++)
++			if ($i ~ /^[0-9a-f][0-9a-f]$/ && $i != "00") n++ }
++			END { print n + 0 }')
++	[ "$stale" = 0 ] ||
++		echo "headroom $headroom: $stale old bytes past EOF at size $size"
++done
++
 +echo "Silence is golden"
 +_exit 0
-diff --git a/tests/btrfs/368.out b/tests/btrfs/368.out
+diff --git a/tests/btrfs/369.out b/tests/btrfs/369.out
 new file mode 100644
-index 00000000..57f74658
+index 00000000..65fd0b64
 --- /dev/null
-+++ b/tests/btrfs/368.out
++++ b/tests/btrfs/369.out
 @@ -0,0 +1,2 @@
-+QA output created by 368
++QA output created by 369
 +Silence is golden
 
 -- 
