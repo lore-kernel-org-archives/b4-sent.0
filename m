@@ -1,322 +1,176 @@
-From: Bin Luo <luob87709@gmail.com>
-To: Mauro Carvalho Chehab <mchehab@kernel.org>, linux-media@vger.kernel.org
-Cc: Hans Verkuil <hverkuil@kernel.org>, 
- Nicolas Dufresne <nicolas.dufresne@collabora.com>, 
- linux-kernel@vger.kernel.org, stable@vger.kernel.org
-Subject: [PATCH] media: v4l2-mem2mem: fix job_work and m2m_ctx teardown
- use-after-free
-Date: Tue, 08 Dec 2026 18:29:12 +0800
-Message-ID: <20261208102912.368-1-luob87709@gmail.com>
-Content-Type: text/plain; charset="utf-8"
-Content-Transfer-Encoding: 8bit
+From: Cunhao Lu <1579567540@qq.com>
+Subject: [PATCH v6 0/7] pmdomain: rockchip: Add RK3572 power domains
+Date: Tue, 08 Dec 2026 18:46:56 +0800
+Message-Id: <20261208-add-board-ok3572-c-pmdomain-v6-0-600a5260268d@qq.com>
 MIME-Version: 1.0
-X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1796725752; l=10453;
- i=luob87709@gmail.com; h=from:subject:message-id;
- bh=iyHjE4duZsrUglK/QDHd9ApNzH7tParsigPI7++dZmU=;
- b=texkx1Eo95UYP5WoKtW42kT3zecBBYwnqVEUzJ8Qvd4AkJy8M373SAd1xpYDgEA+byXo5zpvu
- EEHyHscXuF7Bnn9kBM8N+bRJO0qsWvygp1VO3Kh/cQgYzdrXmJVjKWb
-X-Developer-Key: i=luob87709@gmail.com; a=ed25519;
- pk=qac/JyfPpjPD91IsbcZY5AvHG2LdM5meIPeVzh4kuN0=
-X-Endpoint-Received: by B4 Relay for luob87709@gmail.com/default with auth_id=1739
+Content-Type: text/plain; charset="utf-8"
+Content-Transfer-Encoding: 7bit
+X-B4-Tracking: v=1; b=H4sIACDgF2sC/33P3U7DMAwF4FeZck1Q7Pys5Yr3QLtIY4cF1GZrR
+ zU09d1Jh4BWQr08kv0d+yYG7hMP4ml3Ez2PaUi5K8E97EQ4+u6VZaKSBSp0oFBLTySb7HuS+V3
+ bPcogTy3l1qdOYlRIHkBXjkURTj3HdL3rL4fvPHw0bxwuMzlPHNNwyf3nvX6Eee6nCf9rGkEqq
+ RoVqbJeA/Pz+fwYcitmfcTl/valIxZoXxORQa4xwArSS8htQ3qGFDkwpKnGNWT+IFBmGzIFAht
+ i1Vjv2NYryC4gqLYhW6AIPtZQ/jPa/ELTNH0BbQ/0vvABAAA=
+X-Change-ID: 20261023-add-board-ok3572-c-pmdomain-2f02da11386e
+To: Rob Herring <robh@kernel.org>, Krzysztof Kozlowski <krzk+dt@kernel.org>, 
+ Conor Dooley <conor+dt@kernel.org>, Heiko Stuebner <heiko@sntech.de>, 
+ Elaine Zhang <zhangqing@rock-chips.com>, Ulf Hansson <ulfh@kernel.org>, 
+ Lina Iyer <lina.iyer@linaro.org>, Kevin Hilman <khilman@baylibre.com>, 
+ "Rafael J. Wysocki" <rafael.j.wysocki@intel.com>
+Cc: devicetree@vger.kernel.org, linux-arm-kernel@lists.infradead.org, 
+ linux-rockchip@lists.infradead.org, linux-kernel@vger.kernel.org, 
+ linux-pm@vger.kernel.org, Cunhao Lu <1579567540@qq.com>, 
+ Finley Xiao <finley.xiao@rock-chips.com>
+X-Mailer: b4 0.15.2
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1796726818; l=5975;
+ i=1579567540@qq.com; s=20261015; h=from:subject:message-id;
+ bh=EuQ0gwptj+ZYucT/oxLqdA3/TnB0X31hKNuFeyhmpDg=;
+ b=ovGHVc71E1431ov8s8TVAmC8U323RaP3oqWyRGrrbBNj7Sb5M/ytFyHpHRuK24eUux/Ha6wff
+ 3nJH7+B4iqmB8wsNZc/zBpXSXO10us+YdmLdFH/+55yKv5YsLdsC5aK
+X-Developer-Key: i=1579567540@qq.com; a=ed25519;
+ pk=sUTWrzlIwT4C7ctjNfVZAzzg0G7QUn2XxRGpYsw4RtM=
+X-Endpoint-Received: by B4 Relay for 1579567540@qq.com/20261015 with auth_id=1177
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-From: Bin Luo <luob87709@gmail.com>
+This is one of the subsystem submissions for RK3572 support.
 
-v4l2_m2m_release() directly frees m2m_dev without cancelling or waiting
-for m2m_dev->job_work, which is scheduled asynchronously from
-v4l2_m2m_job_finish() and v4l2_m2m_buf_done_and_job_finish().
+This series adds the RK3572 power-controller binding and power IDs,
+followed by support for the 13 domains outside the NPU power tree. It
+includes system GRF firmware shift-ready checks and genpd startup
+protection for boot-enabled IMG, VOP, VOP_PRE and VO.
 
-When a device is unbound while a context is streaming and the last file
-descriptor is closed right after a job finishes, v4l2_m2m_ctx_release()
-returns immediately and video_device release calls v4l2_m2m_release()
-while job_work is still pending or running on system_wq. This triggers
-an active work_struct free warning under CONFIG_DEBUG_OBJECTS_WORK and a
-use-after-free in v4l2_m2m_device_run_work() -> v4l2_m2m_try_run():
+The RK3572 SoC has eight CPU cores: two Cortex-A73 cores and six
+Cortex-A53 cores. It also integrates an Arm Mali-G310V2 MC1 GPU.
+The OK3572-C board provides two Gigabit Ethernet ports, three USB3 Type-A
+ports, a Type-C dual-role port, eMMC, microSD, and UART.
 
-  [    3.071344] ODEBUG: free active (active state 0) object: 0000000017ad6ea0 object type: work_struct hint: v4l2_m2m_device_run_work+0x0/0x20
-  [    3.263030]  debug_check_no_obj_freed+0x4b7/0x600
-  [    3.298675]  kfree+0x2e0/0x530
-  [    3.309676]  vim2m_device_release+0x47/0x70
-  [    3.315001]  device_release+0xcd/0x240
-  [    3.318657]  kobject_put+0x14d/0x280
-  [    3.323925]  v4l2_release+0x2e6/0x3c0
+Testing was performed with Debian 13 minimal and Linux 7.4-rc2 on the
+OK3572-C with the FET3572-C module. Shared peripheral tests were run with
+the system booted from SD, while eMMC validation covered the complete
+boot chain.
 
-In addition, v4l2_m2m_job_finish() and v4l2_m2m_buf_done_and_job_finish()
-currently clear TRANS_RUNNING, wake up m2m_ctx->finished, and release
-m2m_dev->job_spinlock before calling v4l2_m2m_schedule_next_job(). A
-concurrent v4l2_m2m_cancel_job() -> v4l2_m2m_ctx_release() can wake up
-and free m2m_ctx (and subsequently m2m_dev) while
-v4l2_m2m_schedule_next_job() is still dereferencing m2m_ctx and
-scheduling m2m_dev->job_work. Likewise, wait_event() in
-v4l2_m2m_cancel_job() checks TRANS_RUNNING without holding job_spinlock
-and can return before wake_up(&m2m_ctx->finished) completes.
+Passed functionality:
 
-Fix these teardown races by:
-- Calling __v4l2_m2m_try_queue_locked() and scheduling job_work (only
-  when job_queue is non-empty) inside _v4l2_m2m_job_finish() under
-  m2m_dev->job_spinlock before clearing TRANS_RUNNING and waking waiters.
-- Acquiring and releasing m2m_dev->job_spinlock after wait_event() in
-  v4l2_m2m_cancel_job() so _v4l2_m2m_job_finish() has finished touching
-  m2m_ctx before v4l2_m2m_cancel_job() returns.
-- Calling disable_work_sync(&m2m_dev->job_work) before kfree(m2m_dev) in
-  v4l2_m2m_release(), while preserving NULL-safety.
+- SD and eMMC complete the firmware, kernel, and root filesystem
+  boot chain.
+- UART console works at 1500000 baud.
+- SD read/write and data persistence checks pass.
+- All eight CPUs start; CPU frequency scaling and hotplug checks pass.
+- Both Ethernet ports obtain IPv4 addresses and pass bidirectional file
+  transfers.
+- All three Type-A ports pass USB2 and USB3 enumeration, data transfers,
+  and reconnect persistence checks.
+- Type-C host and device modes pass in both plug orientations. Physical
+  reconnects correctly select the expected device, host, and device roles
+  in sequence.
 
-Fixes: cbd9463da1b1 ("media: v4l2-mem2mem: Avoid calling .device_run in v4l2_m2m_job_finish")
-Cc: stable@vger.kernel.org
-Signed-off-by: Bin Luo <luob87709@gmail.com>
+Stability:
+
+- Repeated cold and software reboots complete on SD and eMMC without
+  data integrity failures or power-domain transition failures.
+- A combined CPU, memory, network, SD, and USB3 stress test completes
+  without a crash, lockup, CPU offline event, or thermal shutdown.
+- Ethernet error and drop counters do not increase during bidirectional
+  network tests.
+
+Power-domain validation:
+
+- On OK3572-C, 10 domains completed 1,030 runtime-PM cycles. The tests
+  verified startup-protection release.
+- Eight return-value injections on OK3572-C after successful operations
+  checked idle-exit and firmware-readiness rollback, original errors
+  and saved QoS. Retries succeeded after removing injection.
+- 124 host model cases using the driver and genpd pass ASan and UBSan.
+- Host fault injection covered normal power-on and late ON after a
+  polling timeout across all 13 supported domains. Retries completed
+  idle exit, shift-ready checks and QoS restore where applicable.
+
+Untested hardware and paths:
+
+- NPU
+- PCIe
+- GPU, video output, and audio
+- CPU rates above 1.2 GHz and voltage scaling
+- Other low-speed external interfaces
+
+Some files in this series are derived from the Forlinx OK3572-C BSP
+Alpha1. Thanks to Forlinx for their support.
+Thanks also to Rockchip's David Wu, Elaine Zhang, Finley Xiao, Frank
+Wang, William Wu, and Ye Zhang for providing the driver source files.
+
+AI assistance:
+
+- Codex / DeepSeek V4.1 Flash were used for:
+  - Reviewing and adjusting code style to follow community conventions
+  - Automating tests
+  - Collecting data
+
+Signed-off-by: Cunhao Lu <1579567540@qq.com>
 ---
- drivers/media/v4l2-core/v4l2-mem2mem.c | 113 ++++++++++++-------------
- 1 file changed, 55 insertions(+), 58 deletions(-)
+Changes in v6:
+- Limit driver support to the 13 non-NPU domains.
+- Fix retries after late power-on or a failed power-on rollback.
+- Handle genpd initialization failures in a separate patch.
+- Move PMU register handling changes into preparatory patches.
+- Link to v5:
+  https://patch.msgid.link/20261118-add-board-ok3572-c-pmdomain-v5-0-f1af919dd434@qq.com
 
-diff --git a/drivers/media/v4l2-core/v4l2-mem2mem.c b/drivers/media/v4l2-core/v4l2-mem2mem.c
-index a65cbb124cfe..14a8050a67b3 100644
---- a/drivers/media/v4l2-core/v4l2-mem2mem.c
-+++ b/drivers/media/v4l2-core/v4l2-mem2mem.c
-@@ -282,20 +282,22 @@ static void v4l2_m2m_try_run(struct v4l2_m2m_dev *m2m_dev)
- }
- 
- /*
-- * __v4l2_m2m_try_queue() - queue a job
-+ * __v4l2_m2m_try_queue_locked() - queue a job
-  * @m2m_dev: m2m device
-  * @m2m_ctx: m2m context
-  *
-  * Check if this context is ready to queue a job.
-  *
-- * This function can run in interrupt context.
-+ * Assumes m2m_dev->job_spinlock is held. This function can run in interrupt
-+ * context.
-  */
--static void __v4l2_m2m_try_queue(struct v4l2_m2m_dev *m2m_dev,
--				 struct v4l2_m2m_ctx *m2m_ctx)
-+static void __v4l2_m2m_try_queue_locked(struct v4l2_m2m_dev *m2m_dev,
-+					struct v4l2_m2m_ctx *m2m_ctx)
- {
--	unsigned long flags_job;
- 	struct vb2_v4l2_buffer *dst, *src;
- 
-+	lockdep_assert_held(&m2m_dev->job_spinlock);
-+
- 	dprintk("Trying to schedule a job for m2m_ctx: %p\n", m2m_ctx);
- 
- 	if (!m2m_ctx->out_q_ctx.q.streaming ||
-@@ -307,28 +309,26 @@ static void __v4l2_m2m_try_queue(struct v4l2_m2m_dev *m2m_dev,
- 		return;
- 	}
- 
--	spin_lock_irqsave(&m2m_dev->job_spinlock, flags_job);
--
- 	/* If the context is aborted then don't schedule it */
- 	if (m2m_ctx->job_flags & TRANS_ABORT) {
- 		dprintk("Aborted context\n");
--		goto job_unlock;
-+		return;
- 	}
- 
- 	if (m2m_ctx->job_flags & TRANS_QUEUED) {
- 		dprintk("On job queue already\n");
--		goto job_unlock;
-+		return;
- 	}
- 
- 	src = v4l2_m2m_next_src_buf(m2m_ctx);
- 	dst = v4l2_m2m_next_dst_buf(m2m_ctx);
- 	if (!src && !m2m_ctx->out_q_ctx.buffered) {
- 		dprintk("No input buffers available\n");
--		goto job_unlock;
-+		return;
- 	}
- 	if (!dst && !m2m_ctx->cap_q_ctx.buffered) {
- 		dprintk("No output buffers available\n");
--		goto job_unlock;
-+		return;
- 	}
- 
- 	m2m_ctx->new_frame = true;
-@@ -344,7 +344,7 @@ static void __v4l2_m2m_try_queue(struct v4l2_m2m_dev *m2m_dev,
- 
- 		if (!dst && !m2m_ctx->cap_q_ctx.buffered) {
- 			dprintk("No output buffers available after returning held buffer\n");
--			goto job_unlock;
-+			return;
- 		}
- 	}
- 
-@@ -355,20 +355,17 @@ static void __v4l2_m2m_try_queue(struct v4l2_m2m_dev *m2m_dev,
- 
- 	if (m2m_ctx->has_stopped) {
- 		dprintk("Device has stopped\n");
--		goto job_unlock;
-+		return;
- 	}
- 
--	if (m2m_dev->m2m_ops->job_ready
--		&& (!m2m_dev->m2m_ops->job_ready(m2m_ctx->priv))) {
-+	if (m2m_dev->m2m_ops->job_ready &&
-+	    !m2m_dev->m2m_ops->job_ready(m2m_ctx->priv)) {
- 		dprintk("Driver not ready\n");
--		goto job_unlock;
-+		return;
- 	}
- 
- 	list_add_tail(&m2m_ctx->queue, &m2m_dev->job_queue);
- 	m2m_ctx->job_flags |= TRANS_QUEUED;
--
--job_unlock:
--	spin_unlock_irqrestore(&m2m_dev->job_spinlock, flags_job);
- }
- 
- /**
-@@ -386,8 +383,12 @@ job_unlock:
- void v4l2_m2m_try_schedule(struct v4l2_m2m_ctx *m2m_ctx)
- {
- 	struct v4l2_m2m_dev *m2m_dev = m2m_ctx->m2m_dev;
-+	unsigned long flags;
-+
-+	spin_lock_irqsave(&m2m_dev->job_spinlock, flags);
-+	__v4l2_m2m_try_queue_locked(m2m_dev, m2m_ctx);
-+	spin_unlock_irqrestore(&m2m_dev->job_spinlock, flags);
- 
--	__v4l2_m2m_try_queue(m2m_dev, m2m_ctx);
- 	v4l2_m2m_try_run(m2m_dev);
- }
- EXPORT_SYMBOL_GPL(v4l2_m2m_try_schedule);
-@@ -428,7 +429,14 @@ static void v4l2_m2m_cancel_job(struct v4l2_m2m_ctx *m2m_ctx)
- 			m2m_dev->m2m_ops->job_abort(m2m_ctx->priv);
- 		dprintk("m2m_ctx %p running, will wait to complete\n", m2m_ctx);
- 		wait_event(m2m_ctx->finished,
--				!(m2m_ctx->job_flags & TRANS_RUNNING));
-+			   !(m2m_ctx->job_flags & TRANS_RUNNING));
-+		/*
-+		 * Wait until _v4l2_m2m_job_finish() has completed wake_up()
-+		 * on m2m_ctx->finished and released job_spinlock before
-+		 * returning to callers that may free m2m_ctx.
-+		 */
-+		spin_lock_irqsave(&m2m_dev->job_spinlock, flags);
-+		spin_unlock_irqrestore(&m2m_dev->job_spinlock, flags);
- 	} else if (m2m_ctx->job_flags & TRANS_QUEUED) {
- 		list_del(&m2m_ctx->queue);
- 		m2m_ctx->job_flags &= ~(TRANS_QUEUED | TRANS_RUNNING);
-@@ -441,51 +449,43 @@ static void v4l2_m2m_cancel_job(struct v4l2_m2m_ctx *m2m_ctx)
- 	}
- }
- 
--/*
-- * Schedule the next job, called from v4l2_m2m_job_finish() or
-- * v4l2_m2m_buf_done_and_job_finish().
-- */
--static void v4l2_m2m_schedule_next_job(struct v4l2_m2m_dev *m2m_dev,
--				       struct v4l2_m2m_ctx *m2m_ctx)
--{
--	/*
--	 * This instance might have more buffers ready, but since we do not
--	 * allow more than one job on the job_queue per instance, each has
--	 * to be scheduled separately after the previous one finishes.
--	 */
--	__v4l2_m2m_try_queue(m2m_dev, m2m_ctx);
--
--	/*
--	 * We might be running in atomic context,
--	 * but the job must be run in non-atomic context.
--	 */
--	schedule_work(&m2m_dev->job_work);
--}
--
- /*
-  * Assumes job_spinlock is held, called from v4l2_m2m_job_finish() or
-  * v4l2_m2m_buf_done_and_job_finish().
-  */
--static bool _v4l2_m2m_job_finish(struct v4l2_m2m_dev *m2m_dev,
-+static void _v4l2_m2m_job_finish(struct v4l2_m2m_dev *m2m_dev,
- 				 struct v4l2_m2m_ctx *m2m_ctx)
- {
-+	lockdep_assert_held(&m2m_dev->job_spinlock);
-+
- 	if (!m2m_dev->curr_ctx || m2m_dev->curr_ctx != m2m_ctx) {
- 		dprintk("Called by an instance not currently running\n");
--		return false;
-+		return;
- 	}
- 
--	list_del(&m2m_dev->curr_ctx->queue);
--	m2m_dev->curr_ctx->job_flags &= ~(TRANS_QUEUED | TRANS_RUNNING);
--	wake_up(&m2m_dev->curr_ctx->finished);
-+	list_del(&m2m_ctx->queue);
-+	m2m_ctx->job_flags &= ~TRANS_QUEUED;
- 	m2m_dev->curr_ctx = NULL;
--	return true;
-+
-+	/*
-+	 * Try to queue the next job for this instance and schedule job_work
-+	 * while still holding job_spinlock and before clearing TRANS_RUNNING
-+	 * and waking waiters. Otherwise a concurrent v4l2_m2m_ctx_release()
-+	 * could free m2m_ctx (and subsequently m2m_dev) before the next job
-+	 * is scheduled.
-+	 */
-+	__v4l2_m2m_try_queue_locked(m2m_dev, m2m_ctx);
-+	if (!list_empty(&m2m_dev->job_queue))
-+		schedule_work(&m2m_dev->job_work);
-+
-+	m2m_ctx->job_flags &= ~TRANS_RUNNING;
-+	wake_up(&m2m_ctx->finished);
- }
- 
- void v4l2_m2m_job_finish(struct v4l2_m2m_dev *m2m_dev,
- 			 struct v4l2_m2m_ctx *m2m_ctx)
- {
- 	unsigned long flags;
--	bool schedule_next;
- 
- 	/*
- 	 * This function should not be used for drivers that support
-@@ -495,11 +495,8 @@ void v4l2_m2m_job_finish(struct v4l2_m2m_dev *m2m_dev,
- 	WARN_ON(m2m_ctx->out_q_ctx.q.subsystem_flags &
- 		VB2_V4L2_FL_SUPPORTS_M2M_HOLD_CAPTURE_BUF);
- 	spin_lock_irqsave(&m2m_dev->job_spinlock, flags);
--	schedule_next = _v4l2_m2m_job_finish(m2m_dev, m2m_ctx);
-+	_v4l2_m2m_job_finish(m2m_dev, m2m_ctx);
- 	spin_unlock_irqrestore(&m2m_dev->job_spinlock, flags);
--
--	if (schedule_next)
--		v4l2_m2m_schedule_next_job(m2m_dev, m2m_ctx);
- }
- EXPORT_SYMBOL(v4l2_m2m_job_finish);
- 
-@@ -508,7 +505,6 @@ void v4l2_m2m_buf_done_and_job_finish(struct v4l2_m2m_dev *m2m_dev,
- 				      enum vb2_buffer_state state)
- {
- 	struct vb2_v4l2_buffer *src_buf, *dst_buf;
--	bool schedule_next = false;
- 	unsigned long flags;
- 
- 	spin_lock_irqsave(&m2m_dev->job_spinlock, flags);
-@@ -532,12 +528,9 @@ void v4l2_m2m_buf_done_and_job_finish(struct v4l2_m2m_dev *m2m_dev,
- 	 * before the CAPTURE buffer is done.
- 	 */
- 	v4l2_m2m_buf_done(src_buf, state);
--	schedule_next = _v4l2_m2m_job_finish(m2m_dev, m2m_ctx);
-+	_v4l2_m2m_job_finish(m2m_dev, m2m_ctx);
- unlock:
- 	spin_unlock_irqrestore(&m2m_dev->job_spinlock, flags);
--
--	if (schedule_next)
--		v4l2_m2m_schedule_next_job(m2m_dev, m2m_ctx);
- }
- EXPORT_SYMBOL(v4l2_m2m_buf_done_and_job_finish);
- 
-@@ -1207,6 +1200,10 @@ EXPORT_SYMBOL_GPL(v4l2_m2m_init);
- 
- void v4l2_m2m_release(struct v4l2_m2m_dev *m2m_dev)
- {
-+	if (!m2m_dev)
-+		return;
-+
-+	disable_work_sync(&m2m_dev->job_work);
- 	kfree(m2m_dev);
- }
- EXPORT_SYMBOL_GPL(v4l2_m2m_release);
--- 
-2.43.0
+Changes in v5:
+- Rebase onto the next branch of Ulf Hansson's linux-pm.git tree.
+- Link to v4:
+  https://patch.msgid.link/20261104-add-board-ok3572-c-pmdomain-v4-0-15cf8b5a6e59@qq.com
 
+Changes in v4:
+- Drop generic pending-state tracking and power-off recovery; reuse the
+  separate power-on rollback fix for firmware readiness errors.
+- Support all 14 domains, including NPU voltage-domain control and
+  cleanup after failed transitions.
+- Retain boot-enabled IMG, VOP, VOP_PRE and VO domains until sync_state.
+- Use firmware shift-ready naming for the GRF status.
+- Build ungate write masks with unsigned arithmetic.
+- Link to v3:
+  https://patch.msgid.link/20261026-add-board-ok3572-c-pmdomain-v3-0-70d614d3d921@qq.com
+
+Changes in v3:
+- Track incomplete shutdowns to preserve QoS and complete firmware updates.
+- Preserve pending memory resets across shutdown and cancel unfinished
+  power-on requests.
+- Attempt to restore the domain after power-off errors, while preserving
+  the original error returned to genpd.
+- Link to v2:
+  https://patch.msgid.link/20261023-add-board-ok3572-c-pmdomain-v2-0-79ddd42e92c1@qq.com
+
+Changes in v2:
+- Split the original RK3572 support series by subsystem.
+- Track low-level power-on and restoration separately. Retain unfinished
+  memory resets across retries, avoid repeating completed resets, and
+  preserve QoS snapshots when shutting down after a failed power-on.
+- Link to v1:
+  https://patch.msgid.link/20261022-add-board-ok3572-c-v1-0-0b0fd85a31ee@qq.com
+
+---
+Raw dmesg: see v2 cover letter.
+
+---
+Cunhao Lu (6):
+      pmdomain: rockchip: Use an unsigned clock-ungate mask
+      pmdomain: rockchip: Allow per-domain idle and ACK status offsets
+      pmdomain: rockchip: Allow a per-domain clock-ungate bank
+      pmdomain: rockchip: Support active-low power-chain status
+      pmdomain: rockchip: Handle pm_genpd_init() failures
+      pmdomain: rockchip: Add RK3572 power domains
+
+Finley Xiao (1):
+      dt-bindings: power: rockchip: Add RK3572 power domains
+
+ .../bindings/power/rockchip,power-controller.yaml  |  17 ++
+ drivers/pmdomain/rockchip/pm-domains.c             | 196 +++++++++++++++++++--
+ .../power/rockchip,rk3572-power-controller.h       |  30 ++++
+ 3 files changed, 225 insertions(+), 18 deletions(-)
+---
+base-commit: 9aeeb28253aa839ce5baf64a8b00160a30df670a
+change-id: 20261023-add-board-ok3572-c-pmdomain-2f02da11386e
+
+Best regards,
+--  
+Cunhao Lu <1579567540@qq.com>
 
