@@ -1,467 +1,198 @@
-From: Xiubo Li <xiubo.li@clyso.com>
-Date: Tue, 08 Dec 2026 04:26:08 +0100
-Subject: [PATCH] ceph: don't block the monitor dispatch on s_mutex in
- check_new_map()
+From: Daejun Park <daejun7.park@samsung.com>
+Date: Tue, 08 Dec 2026 12:46:24 +0900
+Subject: [PATCH v2] mm: fix /proc/kpagecgroup oops during large folio
+ allocation
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261208-ceph-mdsmap-dispatch-stall-v1-1-a21fbcfb12ac@clyso.com>
-X-B4-Tracking: v=1; b=H4sIAAAAAAAC/yXMSw6CMBAA0KuQWTsJNIifqxgW7XSgYwCbTjEmh
- LtbZfk2bwPlJKxwrzZI/BaV11LQnCqgYJeRUXwxmNp0jamvSBwDzl5nG9GLRpspoGY7TXjhdmB
- y5+5mHJQgJh7k888f/WFd3ZMp/0bY9y/ISwnMfgAAAA==
-X-Change-ID: 20261208-ceph-mdsmap-dispatch-stall-7e4fecb5692b
-To: Ilya Dryomov <idryomov@gmail.com>, Alex Markuze <amarkuze@redhat.com>, 
- Viacheslav Dubeyko <slava@dubeyko.com>
-Cc: ceph-devel@vger.kernel.org, linux-kernel@vger.kernel.org, 
- Xiubo Li <xiubo.li@clyso.com>
-X-Mailer: b4 0.15.2
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1796700374; l=17455;
- i=xiubo.li@clyso.com; s=20260625; h=from:subject:message-id;
- bh=HwqPmvlZGMvHTL2lHrngoimiHCzh02WC45SMhPWDjXA=;
- b=TUcaBjXcXOGoa4pp6ywqDHnk8yM4fIWrgxYtPQ8tyZcEOmnSCzSmgwP3c7FKzlITG6xjo3DyI
- 1bUHJVU/ODWC9Cs+9PcIkGqv+LSgpqy7uTKBPhB6UiVJxDmGc5pEfZJ
-X-Developer-Key: i=xiubo.li@clyso.com; a=ed25519;
- pk=V3NGr0AgAopiUhaLY51ipBkLN5LlcLhjOEfLEq1RoZ8=
-X-Endpoint-Received: by B4 Relay for xiubo.li@clyso.com/20260625 with auth_id=840
+Message-Id: <20261208-kpagecgroup-alloc-v2-1-06a9ba0f700b@samsung.com>
+X-B4-Tracking: v=1; b=H4sIAI99F2sC/32NQQrDIBRErxL+upYoxEhXvUfJwnx/jDTRoI20B
+ O9emwMUZvMG5s0BiaKjBLfmgEjZJRd8BXFpAGftLTFnKoNoheSiVey5aUtoY9g3ppclIKPOjHL
+ sUEwKoe62SJN7n87HUHl26RXi57zI/Nf+s2XOOFPE+xqpeoP3pNe0e3vFsMJQSvkCj5SixLQAA
+ AA=
+To: Andrew Morton <akpm@linux-foundation.org>
+Cc: David Hildenbrand <david@kernel.org>, 
+ Matthew Wilcox <willy@infradead.org>, Zi Yan <ziy@nvidia.com>, 
+ Kiryl Shutsemau <kas@kernel.org>, Johannes Weiner <hannes@cmpxchg.org>, 
+ Michal Hocko <mhocko@kernel.org>, Roman Gushchin <roman.gushchin@linux.dev>, 
+ Shakeel Butt <shakeel.butt@linux.dev>, Muchun Song <muchun.song@linux.dev>, 
+ Harry Yoo <harry@kernel.org>, "Liam R. Howlett" <liam@infradead.org>, 
+ Vlastimil Babka <vbabka@kernel.org>, Mike Rapoport <rppt@kernel.org>, 
+ Baolin Wang <baolin.wang@linux.alibaba.com>, 
+ Nico Pache <nico.pache@linux.dev>, Ryan Roberts <ryan.roberts@arm.com>, 
+ Dev Jain <dev.jain@arm.com>, Barry Song <baohua@kernel.org>, 
+ Lance Yang <lance.yang@linux.dev>, Usama Arif <usama.arif@linux.dev>, 
+ Suren Baghdasaryan <surenb@google.com>, 
+ Brendan Jackman <brendan.jackman@linux.dev>, cgroups@vger.kernel.org, 
+ linux-mm@kvack.org, linux-kernel@vger.kernel.org, 
+ Sashiko <sashiko-bot@kernel.org>, Daejun Park <daejun7.park@samsung.com>
+X-Mailer: b4 0.13.0
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1796701583; l=6289;
+ i=daejun7.park@samsung.com; s=20261006; h=from:subject:message-id;
+ bh=SL7IMzbTeNZJdEE1UZRbSPP5BHs0jgkcwmvcYe43VXg=;
+ b=jb0BfLiAP62dCjbE+xCL1FlfFdWNsDiNdFX7zr6izKG8L8eDsJ6zz0b6fX5S2nlZ40jlPZMoz
+ rRDsW6Xo9nAB6SZeJ/wdByGG7yRtp+ATPXu/kLqpXZJCWxQSGgUe2/v
+X-Developer-Key: i=daejun7.park@samsung.com; a=ed25519;
+ pk=4yUfDqGRZTIj0Ik43z1GoMZRWCNm/rgX6uJuM9dtNIg=
+X-Endpoint-Received: by B4 Relay for daejun7.park@samsung.com/20261006 with auth_id=1122
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-check_new_map() runs in the monitor client's dispatch and takes
-s_mutex when a rank's address changes, when it sends a reconnect, when
-the rank goes active and when the rank is stopped.  If s_mutex is held
-for long, every message from the monitor queues behind it: later
-mdsmaps, osdmaps and the keepalive acks.  The monitor session times
-out, and the hunt cannot help, as it reuses the blocked connection.
+Reading /proc/kpagecgroup can oops when a large folio is allocated at
+the same time. Reading the page_owner debugfs file can oops in the
+same way. Both need root.
 
-In fs/thrash/multifs the client got the mdsmap with rank 0's new
-address, but missed the up:reconnect mdsmap after it, lost the monitor
-session for 38 s, and was blocklisted:
+page_cgroup_ino() can see a free page as a folio and then load its
+memcg_data after prep_compound_page() made it a first tail page. There
+memcg_data holds _nr_pages, which folio_memcg_check() decodes as an
+objcg pointer.
 
-  libceph: mon2 (1)10.20.193.120:6790 session lost, hunting for new mon
-  libceph: mon1 (1)10.20.193.120:6789 session established
-  ceph: mds0 reconnect start
-  ceph: mds0 recovery completed
-  ceph: mds0 reconnect denied
+A PageTail() recheck after the load misses a folio that is freed
+again in between. Set bit 0 (MEMCG_DATA_OBJEXTS) in _nr_pages
+instead, so the reader gets no memcg. Make _nr_pages an unsigned long
+to keep the bit in bit 0 of memcg_data on 64-bit big endian.
+page_owner tests the same bit to print "Slab cache page", so also
+check PageSlab() there.
 
-Close the connection of a rank whose address changed without s_mutex;
-the connection has a mutex of its own.  Move everything else that
-needs s_mutex (the reconnect, the export target reconnect, kicking the
-flushing caps and cleaning up a stopped rank's session) to a
-per-session work.
-
-As the reconnect may now wait for s_mutex while newer mdsmaps come in,
-send_mds_reconnect() checks again, under s_mutex and mdsc->mutex, that
-it is still wanted, and copies the address there.  Otherwise a rank
-that failed again meanwhile gets the reconnect while still in
-up:replay and denies it, and the dispatch may free the map the address
-is read from.
-
-Tested on a vstart cluster (3 MDS, mds_reconnect_timeout 45) with one
-kernel client doing fsync'd 4 MiB writes, failing the active rank.  A
-test-only hook holds a session's s_mutex across the failover: N
-seconds ("holdN"), or until a reply from the monitor, at most 90 s
-("mon").  "mm" fails rank 1 of two; "umount" unmounts 3 s after the
-failover with hold20.  statfs is a 3 s probe every second; reconnect
-is when it started, in seconds after the fail:
-
-  +--------+--------+-------+--------+-----------+---------+----------+
-  | case   | kernel | hunts | statfs | reconnect | evicted | writes   |
-  |        |        |       | failed | at (s)    |         | ok/fail  |
-  +--------+--------+-------+--------+-----------+---------+----------+
-  | plain  | before |     0 |      0 |       1.6 |       0 | 1141/0   |
-  |        | after  |     0 |      0 |       1.5 |       0 | 1176/0   |
-  | hold20 | before |     0 |      4 |      19.6 |       0 | 1049/0   |
-  |        | after  |     0 |      0 |      19.5 |       0 | 1039/0   |
-  | hold40 | before |     1 |      9 |      39.5 |       0 | 861/0    |
-  |        | after  |     0 |      0 |      39.5 |       0 | 864/0    |
-  | hold60 | before |     1 |     14 |      59.4 |       1 | 188/831  |
-  |        | after  |     0 |      0 |      59.4 |       1 | 184/828  |
-  | mon    | before |     1 |     20 |      89.6 |       1 | 191/191  |
-  |        | after  |     0 |      0 |       1.5 |       0 | 1258/0   |
-  | mm     | before |     0 |      0 |       2.6 |       0 | 1228/0   |
-  |        | after  |     0 |      0 |       2.6 |       0 | 1239/0   |
-  | umount | before |     0 |      4 |      19.5 |       0 | -        |
-  |        | after  |     0 |      0 |      19.6 |       0 | -        |
-  +--------+--------+-------+--------+-----------+---------+----------+
-
-A slow holder still delays the reconnect, which needs s_mutex, but the
-monitor session and statfs keep working; a holder that needs the
-monitor no longer deadlocks with the dispatch.
-
-"replay" ends the hold while a second failover is in up:replay;
-"stop" holds the session of rank 1 while max_mds goes from 2 to 1:
-
-  +--------+--------------------+-------+--------+---------+---------+
-  | case   | kernel             | hunts | statfs | evicted | writes  |
-  |        |                    |       | failed |         | ok/fail |
-  +--------+--------------------+-------+--------+---------+---------+
-  | replay | before             |     0 |      1 |       0 | 117/0   |
-  |        | reconnect in work, |     0 |      0 |       1 | 30/104  |
-  |        | no recheck         |       |        |         |         |
-  |        | after              |     0 |      0 |       0 | 124/0   |
-  | stop   | before             |     1 |      2 |       0 | 382/0   |
-  |        | after              |     0 |      0 |       0 | 351/0   |
-  +--------+--------------------+-------+--------+---------+---------+
-
-No KASAN or lockdep reports in any run.
-
-Link: https://tracker.ceph.com/issues/84003
-Signed-off-by: Xiubo Li <xiubo.li@clyso.com>
+Fixes: 4996fc547f5b ("mm: let _folio_nr_pages overlay memcg_data in first tail page")
+Reported-by: Sashiko <sashiko-bot@kernel.org>
+Closes: https://lore.kernel.org/all/f53ea242-be39-4031-b860-f7c4f7b1c11c@kernel.org/
+Signed-off-by: Daejun Park <daejun7.park@samsung.com>
 ---
- fs/ceph/mds_client.c | 212 ++++++++++++++++++++++++++++++++++++++-------------
- fs/ceph/mds_client.h |  10 +++
- 2 files changed, 168 insertions(+), 54 deletions(-)
+Tested on x86_64 with KASAN (mm-new) in an 8-vCPU QEMU guest: six
+threads read /proc/kpagecgroup at head + 1 of PFNs where another
+thread keeps faulting THPs in and unmapping them. Base oopsed in 4 of
+4 runs of 300 s, this patch in none. With a test-only udelay(200)
+before the memcg_data load, base oopsed after 0.23 s and this patch
+ran 300 s without one. Not tested on big endian.
 
-diff --git a/fs/ceph/mds_client.c b/fs/ceph/mds_client.c
-index 3d3bd5e06a92..8066d31a3e4b 100644
---- a/fs/ceph/mds_client.c
-+++ b/fs/ceph/mds_client.c
-@@ -67,6 +67,7 @@ struct ceph_reconnect_state {
- static void __wake_requests(struct ceph_mds_client *mdsc,
- 			    struct list_head *head);
- static void ceph_cap_release_work(struct work_struct *work);
-+static void ceph_session_recover_work(struct work_struct *work);
- static void ceph_cap_reclaim_work(struct work_struct *work);
- static void ceph_mdsc_reset_workfn(struct work_struct *work);
+The huge_memory.c hunk updates a comment from "mm/huge_memory: set
+memcg_data before a split page leaves the folio". With this patch,
+that patch and "mm/page_owner: also check PageTail before reading
+memcg_data" only make a split report the memcg (by code reading).
+
+Changes in v2:
+- Subject and opening paragraph as Andrew suggested; drop Cc: stable.
+---
+ include/linux/memcontrol.h |  6 +++++-
+ include/linux/mm.h         |  2 +-
+ include/linux/mm_types.h   | 14 +++++++++++++-
+ mm/huge_memory.c           |  2 +-
+ mm/internal.h              |  2 +-
+ mm/page_owner.c            |  6 ++++--
+ 6 files changed, 25 insertions(+), 7 deletions(-)
+
+diff --git a/include/linux/memcontrol.h b/include/linux/memcontrol.h
+index 72a2a385b35..2ac07098ab4 100644
+--- a/include/linux/memcontrol.h
++++ b/include/linux/memcontrol.h
+@@ -365,7 +365,11 @@ struct mem_cgroup {
+ extern struct mem_cgroup *root_mem_cgroup;
  
-@@ -1145,6 +1146,7 @@ static struct ceph_mds_session *register_session(struct ceph_mds_client *mdsc,
- 	atomic_set(&s->s_num_deleg_inos, 0);
- 	INIT_LIST_HEAD(&s->s_cap_releases);
- 	INIT_WORK(&s->s_cap_release_work, ceph_cap_release_work);
-+	INIT_WORK(&s->s_recover_work, ceph_session_recover_work);
- 
- 	INIT_LIST_HEAD(&s->s_cap_dirty);
- 	INIT_LIST_HEAD(&s->s_cap_flushing);
-@@ -5260,10 +5262,18 @@ static int encode_snap_realms(struct ceph_mds_client *mdsc,
-  * recovering MDS might have.
-  *
-  * This is a relatively heavyweight operation, but it's rare.
-+ *
-+ * @why: CEPH_MDS_SESSION_RECOVER_RECONNECT or _TARGET when the reconnect
-+ * was decided on from an mdsmap, -1 otherwise.  For a map-driven one the
-+ * decision is checked again here, under s_mutex and mdsc->mutex, against
-+ * the current map and session state: the map may have changed while we
-+ * waited for s_mutex.  Returns -EAGAIN when it no longer holds.
-  */
- static int send_mds_reconnect(struct ceph_mds_client *mdsc,
--			      struct ceph_mds_session *session)
-+			      struct ceph_mds_session *session, int why)
+ enum page_memcg_data_flags {
+-	/* page->memcg_data is a pointer to an slabobj_ext vector */
++	/*
++	 * page->memcg_data is a pointer to an slabobj_ext vector. The first
++	 * tail page of a large folio also has this bit set, in _nr_pages,
++	 * and holds no pointer.
++	 */
+ 	MEMCG_DATA_OBJEXTS = (1UL << 0),
+ 	/* page has been accounted as a non-slab kernel page */
+ 	MEMCG_DATA_KMEM = (1UL << 1),
+diff --git a/include/linux/mm.h b/include/linux/mm.h
+index abd427c1364..7f03468a11b 100644
+--- a/include/linux/mm.h
++++ b/include/linux/mm.h
+@@ -1913,7 +1913,7 @@ static inline unsigned int folio_large_order(const struct folio *folio)
+ #ifdef NR_PAGES_IN_LARGE_FOLIO
+ static inline unsigned long folio_large_nr_pages(const struct folio *folio)
  {
-+	struct ceph_entity_addr addr;
-+	int mds_state;
- 	struct ceph_client *cl = mdsc->fsc->client;
- 	struct ceph_msg *reply;
- 	int mds = session->s_mds;
-@@ -5310,11 +5320,28 @@ static int send_mds_reconnect(struct ceph_mds_client *mdsc,
- 		err = -ENOENT;
- 		goto fail_return;
- 	}
-+	mds_state = ceph_mdsmap_get_state(mdsc->mdsmap, mds);
-+	if ((why == CEPH_MDS_SESSION_RECOVER_RECONNECT &&
-+	     (session->s_state != CEPH_MDS_SESSION_RESTARTING ||
-+	      mds_state < CEPH_MDS_STATE_RECONNECT)) ||
-+	    (why == CEPH_MDS_SESSION_RECOVER_TARGET &&
-+	     mds_state != CEPH_MDS_STATE_RECONNECT)) {
-+		mutex_unlock(&mdsc->mutex);
-+		doutc(cl, "mds%d reconnect no longer wanted (%s, mds %s)\n",
-+		      mds, ceph_session_state_name(session->s_state),
-+		      ceph_mds_state_name(mds_state));
-+		mutex_unlock(&session->s_mutex);
-+		ceph_msg_put(reply);
-+		err = -EAGAIN;
-+		goto fail_return;
-+	}
-+	/* the map may be replaced once mdsc->mutex is dropped */
-+	addr = *ceph_mdsmap_get_addr(mdsc->mdsmap, mds);
-+	old_state = session->s_state;
-+	session->s_state = CEPH_MDS_SESSION_RECONNECTING;
- 	mutex_unlock(&mdsc->mutex);
+-	return folio->_nr_pages;
++	return folio->_nr_pages & ~1UL;
+ }
+ #else
+ static inline unsigned long folio_large_nr_pages(const struct folio *folio)
+diff --git a/include/linux/mm_types.h b/include/linux/mm_types.h
+index 4c576e24ce4..026f8de2b72 100644
+--- a/include/linux/mm_types.h
++++ b/include/linux/mm_types.h
+@@ -462,7 +462,14 @@ struct folio {
+ 			atomic_t _refcount_1;
+ 	/* public: */
+ #ifdef NR_PAGES_IN_LARGE_FOLIO
+-			unsigned int _nr_pages;
++			/*
++			 * Overlays memcg_data, which lockless PFN walkers
++			 * read when they see this page as a folio.
++			 * folio_set_order() sets bit 0, MEMCG_DATA_OBJEXTS,
++			 * so they find no objcg pointer. unsigned long keeps
++			 * it in bit 0 of memcg_data on big endian too.
++			 */
++			unsigned long _nr_pages;
+ #endif /* NR_PAGES_IN_LARGE_FOLIO */
+ 	/* private: the union with struct page is transitional */
+ 		};
+@@ -524,6 +531,11 @@ FOLIO_MATCH(flags, _flags_1);
+ FOLIO_MATCH(compound_info, _head_1);
+ FOLIO_MATCH(_mapcount, _mapcount_1);
+ FOLIO_MATCH(_refcount, _refcount_1);
++#ifdef CONFIG_MEMCG
++FOLIO_MATCH(memcg_data, _nr_pages);
++static_assert(sizeof_field(struct folio, _nr_pages) ==
++	      sizeof_field(struct page, memcg_data));
++#endif
+ #undef FOLIO_MATCH
+ #define FOLIO_MATCH(pg, fl)						\
+ 	static_assert(offsetof(struct folio, fl) ==			\
+diff --git a/mm/huge_memory.c b/mm/huge_memory.c
+index 15acb509d3e..2b19b56080b 100644
+--- a/mm/huge_memory.c
++++ b/mm/huge_memory.c
+@@ -3860,7 +3860,7 @@ static void __split_folio_to_order(struct folio *folio, int old_order,
+ 		 * clear_compound_head() makes new_folio visible as a folio to
+ 		 * lockless, reference-free PFN walkers. In the first tail page,
+ 		 * memcg_data overlays folio->_nr_pages. Set it before clearing
+-		 * compound_head so readers cannot mistake _nr_pages for an objcg.
++		 * compound_head so readers get the folio's memcg, not none.
+ 		 */
+ 		new_folio->memcg_data = folio->memcg_data;
+ #endif
+diff --git a/mm/internal.h b/mm/internal.h
+index 8942e57744a..df0a04e9207 100644
+--- a/mm/internal.h
++++ b/mm/internal.h
+@@ -785,7 +785,7 @@ static inline void folio_set_order(struct folio *folio, unsigned int order)
  
- 	pr_info_client(cl, "mds%d reconnect start\n", mds);
--	old_state = session->s_state;
--	session->s_state = CEPH_MDS_SESSION_RECONNECTING;
- 	session->s_seq = 0;
- 
- 	doutc(cl, "session %p state %s\n", session,
-@@ -5341,9 +5368,7 @@ static int send_mds_reconnect(struct ceph_mds_client *mdsc,
- 		shrink_dcache_parent(mdsc->fsc->sb->s_root);
- 
- 	ceph_con_close(&session->s_con);
--	ceph_con_open(&session->s_con,
--		      CEPH_ENTITY_TYPE_MDS, mds,
--		      ceph_mdsmap_get_addr(mdsc->mdsmap, mds));
-+	ceph_con_open(&session->s_con, CEPH_ENTITY_TYPE_MDS, mds, &addr);
- 
- 	/* replay unsafe requests */
- 	replay_unsafe_requests(mdsc, session);
-@@ -5952,12 +5977,117 @@ int ceph_mdsc_schedule_reset(struct ceph_mds_client *mdsc,
- 	return 0;
+ 	folio->_flags_1 = (folio->_flags_1 & ~0xffUL) | order;
+ #ifdef NR_PAGES_IN_LARGE_FOLIO
+-	folio->_nr_pages = 1U << order;
++	folio->_nr_pages = (1UL << order) | 1;
+ #endif
  }
  
-+/*
-+ * Run the recovery steps that check_new_map() decided on for a session.
-+ *
-+ * check_new_map() runs in the monitor client's dispatch, and all the
-+ * steps need s_mutex, which may be held for a long time: by a session
-+ * message handler, a cap walk or anything else that serializes on the
-+ * session.
-+ * While the dispatch waits for it, nothing else gets in from the
-+ * monitor: later mdsmaps, osdmaps and the keepalive acks queue behind
-+ * it.  The monitor session then times out, and the hunt for a new
-+ * monitor cannot start either, as it reuses the connection whose work
-+ * is the blocked dispatch.  The client misses the rank's up:reconnect,
-+ * and the MDS evicts and blocklists it.
-+ *
-+ * So the dispatch only queues the steps; they are done here instead.
-+ */
-+static void ceph_session_recover_work(struct work_struct *work)
-+{
-+	struct ceph_mds_session *s =
-+		container_of(work, struct ceph_mds_session, s_recover_work);
-+	struct ceph_mds_client *mdsc = s->s_mdsc;
-+	struct ceph_client *cl = mdsc->fsc->client;
-+	int mds = s->s_mds;
-+	bool reconnect, target, active;
-+	int rc;
-+
-+	/*
-+	 * check_new_map() has unregistered the session of a stopped rank:
-+	 * drop its requests and caps, then resend the requests elsewhere.
-+	 * Done even when unmounting, as check_new_map() used to.
-+	 */
-+	if (test_and_clear_bit(CEPH_MDS_SESSION_RECOVER_STOPPED,
-+			       &s->s_recover_flags)) {
-+		mutex_lock(&s->s_mutex);
-+		cleanup_session_requests(mdsc, s);
-+		remove_session_caps(s);
-+		mutex_unlock(&s->s_mutex);
-+
-+		mutex_lock(&mdsc->mutex);
-+		kick_requests(mdsc, mds);
-+		mutex_unlock(&mdsc->mutex);
-+		goto out;
-+	}
-+
-+	if (READ_ONCE(mdsc->stopping) >= CEPH_MDSC_STOPPING_FLUSHED)
-+		goto out;
-+
-+	reconnect = test_and_clear_bit(CEPH_MDS_SESSION_RECOVER_RECONNECT,
-+				       &s->s_recover_flags);
-+	target = test_and_clear_bit(CEPH_MDS_SESSION_RECOVER_TARGET,
-+				    &s->s_recover_flags);
-+	active = test_and_clear_bit(CEPH_MDS_SESSION_RECOVER_ACTIVE,
-+				    &s->s_recover_flags);
-+
-+	mutex_lock(&mdsc->mutex);
-+	if (mds >= mdsc->max_sessions || mdsc->sessions[mds] != s) {
-+		mutex_unlock(&mdsc->mutex);
-+		doutc(cl, "mds%d session unregistered, skipping\n", mds);
-+		goto out;
-+	}
-+	mutex_unlock(&mdsc->mutex);
-+
-+	/*
-+	 * send_mds_reconnect() checks again, under s_mutex and mdsc->mutex,
-+	 * that the reconnect is still wanted: a newer map, or a peer reset
-+	 * that reconnected meanwhile, may have made it moot.  A newer map
-+	 * that wants one again queues us again.
-+	 */
-+	rc = -EAGAIN;
-+	if (reconnect)
-+		rc = send_mds_reconnect(mdsc, s,
-+					CEPH_MDS_SESSION_RECOVER_RECONNECT);
-+	if (rc == -EAGAIN && target)
-+		rc = send_mds_reconnect(mdsc, s,
-+					CEPH_MDS_SESSION_RECOVER_TARGET);
-+	if (rc && rc != -EAGAIN && rc != -ESTALE && rc != -ENOENT)
-+		pr_warn_client(cl, "mds%d reconnect failed: %d\n", mds, rc);
-+
-+	if (active) {
-+		mutex_lock(&s->s_mutex);
-+		mutex_lock(&mdsc->mutex);
-+		ceph_kick_flushing_caps(mdsc, s);
-+		mutex_unlock(&mdsc->mutex);
-+		mutex_unlock(&s->s_mutex);
-+		wake_up_session_caps(s, RECONNECT);
-+	}
-+
-+out:
-+	ceph_put_mds_session(s);
-+}
-+
-+/*
-+ * Queue @what for ceph_session_recover_work().  Called under mdsc->mutex,
-+ * with @s registered.
-+ */
-+static void queue_session_recover(struct ceph_mds_session *s, int what)
-+{
-+	struct ceph_mds_client *mdsc = s->s_mdsc;
-+
-+	set_bit(what, &s->s_recover_flags);
-+	ceph_get_mds_session(s);
-+	if (!queue_work(mdsc->fsc->inode_wq, &s->s_recover_work))
-+		ceph_put_mds_session(s);
-+}
+diff --git a/mm/page_owner.c b/mm/page_owner.c
+index 4c040a06f31..d249c2fc4c8 100644
+--- a/mm/page_owner.c
++++ b/mm/page_owner.c
+@@ -575,9 +575,11 @@ static inline int print_page_owner_memcg(char *kbuf, size_t count, int ret,
+ 	if (!memcg_data || PageTail(page))
+ 		goto out_unlock;
  
- /*
-  * compare old and new mdsmaps, kicking requests
-  * and closing out old connections as necessary
-  *
-- * called under mdsc->mutex.
-+ * called under mdsc->mutex.  This runs in the monitor client's dispatch:
-+ * don't take s_mutex here, see ceph_session_recover_work().
-  */
- static void check_new_map(struct ceph_mds_client *mdsc,
- 			  struct ceph_mdsmap *newmap,
-@@ -5993,35 +6123,27 @@ static void check_new_map(struct ceph_mds_client *mdsc,
- 		      ceph_session_state_name(s->s_state));
- 
- 		if (i >= newmap->possible_max_rank) {
--			/* force close session for stopped mds */
--			ceph_get_mds_session(s);
-+			/*
-+			 * Force close the session of a stopped mds.  Its
-+			 * requests and caps are cleaned up under s_mutex,
-+			 * in ceph_session_recover_work().
-+			 */
-+			queue_session_recover(s,
-+					CEPH_MDS_SESSION_RECOVER_STOPPED);
- 			__unregister_session(mdsc, s);
- 			__wake_requests(mdsc, &s->s_waiting);
--			mutex_unlock(&mdsc->mutex);
--
--			mutex_lock(&s->s_mutex);
--			cleanup_session_requests(mdsc, s);
--			remove_session_caps(s);
--			mutex_unlock(&s->s_mutex);
--
--			ceph_put_mds_session(s);
--
--			mutex_lock(&mdsc->mutex);
--			kick_requests(mdsc, i);
- 			continue;
- 		}
- 
- 		if (memcmp(ceph_mdsmap_get_addr(oldmap, i),
- 			   ceph_mdsmap_get_addr(newmap, i),
- 			   sizeof(struct ceph_entity_addr))) {
--			/* just close it */
--			ceph_get_mds_session(s);
--			mutex_unlock(&mdsc->mutex);
--			mutex_lock(&s->s_mutex);
--			mutex_lock(&mdsc->mutex);
--			ceph_put_mds_session(s);
-+			/*
-+			 * Just close it.  The connection has its own mutex,
-+			 * and whatever is sent on it once it is closed is
-+			 * dropped, so this needs no s_mutex.
-+			 */
- 			ceph_con_close(&s->s_con);
--			mutex_unlock(&s->s_mutex);
- 			s->s_state = CEPH_MDS_SESSION_RESTARTING;
- 		} else if (oldstate == newstate) {
- 			continue;  /* nothing new with this mds */
-@@ -6032,18 +6154,9 @@ static void check_new_map(struct ceph_mds_client *mdsc,
- 		 */
- 		if (s->s_state == CEPH_MDS_SESSION_RESTARTING &&
- 		    newstate >= CEPH_MDS_STATE_RECONNECT) {
--			int rc;
--
--			ceph_get_mds_session(s);
--			mutex_unlock(&mdsc->mutex);
- 			clear_bit(i, targets);
--			rc = send_mds_reconnect(mdsc, s);
--			if (rc)
--				pr_warn_client(cl,
--					       "mds%d reconnect failed: %d\n",
--					       i, rc);
--			mutex_lock(&mdsc->mutex);
--			ceph_put_mds_session(s);
-+			queue_session_recover(s,
-+					CEPH_MDS_SESSION_RECOVER_RECONNECT);
- 		}
- 
- 		/*
-@@ -6056,14 +6169,9 @@ static void check_new_map(struct ceph_mds_client *mdsc,
- 				pr_info_client(cl, "mds%d recovery completed\n",
- 					       s->s_mds);
- 			kick_requests(mdsc, i);
--			ceph_get_mds_session(s);
--			mutex_unlock(&mdsc->mutex);
--			mutex_lock(&s->s_mutex);
--			mutex_lock(&mdsc->mutex);
--			ceph_put_mds_session(s);
--			ceph_kick_flushing_caps(mdsc, s);
--			mutex_unlock(&s->s_mutex);
--			wake_up_session_caps(s, RECONNECT);
-+			/* kick the flushing caps after the reconnect */
-+			queue_session_recover(s,
-+					CEPH_MDS_SESSION_RECOVER_ACTIVE);
- 		}
++	/* MEMCG_DATA_OBJEXTS is also set in a first tail page's _nr_pages */
+ 	if (memcg_data & MEMCG_DATA_OBJEXTS) {
+-		ret += scnprintf(kbuf + ret, count - ret,
+-				"Slab cache page\n");
++		if (PageSlab(page))
++			ret += scnprintf(kbuf + ret, count - ret,
++					"Slab cache page\n");
+ 		goto out_unlock;
  	}
  
-@@ -6107,14 +6215,8 @@ static void check_new_map(struct ceph_mds_client *mdsc,
- 			}
- 		}
- 		doutc(cl, "send reconnect to export target mds.%d\n", i);
--		mutex_unlock(&mdsc->mutex);
--		err = send_mds_reconnect(mdsc, s);
--		if (err)
--			pr_warn_client(cl,
--				       "mds%d export target reconnect failed: %d\n",
--				       i, err);
-+		queue_session_recover(s, CEPH_MDS_SESSION_RECOVER_TARGET);
- 		ceph_put_mds_session(s);
--		mutex_lock(&mdsc->mutex);
- 	}
- 
- 	for (i = 0; i < newmap->possible_max_rank && i < mdsc->max_sessions; i++) {
-@@ -7047,6 +7149,8 @@ void ceph_mdsc_destroy(struct ceph_fs_client *fsc)
- 
- 	/* flush out any connection work with references to us */
- 	ceph_msgr_flush();
-+	/* and the session recovery it queued, see check_new_map() */
-+	flush_workqueue(fsc->inode_wq);
- 	/* and the OSD request callbacks that update our metrics */
- 	ceph_osdc_flush_completions(&fsc->client->osdc);
- 
-@@ -7255,7 +7359,7 @@ static void mds_peer_reset(struct ceph_connection *con)
- 	 * RECONNECT replies with CLOSE and handle_session() closes the
- 	 * session so that new requests open a fresh one.
- 	 */
--	rc = send_mds_reconnect(mdsc, s);
-+	rc = send_mds_reconnect(mdsc, s, -1);
- 	if (rc && rc != -ESTALE && rc != -ENOENT)
- 		pr_warn_client(mdsc->fsc->client,
- 			       "mds%d reconnect failed: %d\n", s->s_mds, rc);
-diff --git a/fs/ceph/mds_client.h b/fs/ceph/mds_client.h
-index ff9ba09f3b59..1cdb2e5f9f0e 100644
---- a/fs/ceph/mds_client.h
-+++ b/fs/ceph/mds_client.h
-@@ -301,8 +301,18 @@ struct ceph_mds_session {
- 	struct list_head  s_unsafe;   /* unsafe requests */
- 	struct xarray	  s_delegated_inos;
- 	atomic_t	  s_num_deleg_inos;
-+
-+	/* recovery steps check_new_map() leaves to s_recover_work */
-+	unsigned long     s_recover_flags;
-+	struct work_struct s_recover_work;
- };
- 
-+/* s_recover_flags bits */
-+#define CEPH_MDS_SESSION_RECOVER_RECONNECT	0 /* reconnect a restarted rank */
-+#define CEPH_MDS_SESSION_RECOVER_TARGET		1 /* reconnect an export target */
-+#define CEPH_MDS_SESSION_RECOVER_ACTIVE		2 /* the rank went active */
-+#define CEPH_MDS_SESSION_RECOVER_STOPPED	3 /* the rank was stopped */
-+
- /*
-  * modes of choosing which MDS to send a request to
-  */
 
 ---
-base-commit: 3f90412e989cb381d4bf96260468f5c7b2d08655
-change-id: 20261208-ceph-mdsmap-dispatch-stall-7e4fecb5692b
+base-commit: 322dd7b72d346339df1dbcb3fd48a9842b8fa2a0
+change-id: 20261208-kpagecgroup-alloc-e5db6b5c2f8c
 
 Best regards,
---  
-Xiubo Li <xiubo.li@clyso.com>
+-- 
+Daejun Park <daejun7.park@samsung.com>
 
