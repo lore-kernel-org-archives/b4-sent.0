@@ -1,11 +1,11 @@
 From: Ernest Borowski <ernest.borowski.git@proton.me>
-Date: Tue, 08 Dec 2026 20:02:05 +0100
-Subject: [PATCH v7 03/17] ntfs: release delalloc reservations cut off by
- truncate
+Date: Tue, 08 Dec 2026 20:02:06 +0100
+Subject: [PATCH v7 04/17] ntfs: do not consume delalloc reservations when
+ filling holes
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261208-b4-ntfs-delalloc-fixes-v7-3-10746df5a0fa@proton.me>
+Message-Id: <20261208-b4-ntfs-delalloc-fixes-v7-4-10746df5a0fa@proton.me>
 References: <20261208-b4-ntfs-delalloc-fixes-v7-0-10746df5a0fa@proton.me>
 In-Reply-To: <20261208-b4-ntfs-delalloc-fixes-v7-0-10746df5a0fa@proton.me>
 To: Namjae Jeon <linkinjeon@kernel.org>, Hyunchul Lee <hyc.lee@gmail.com>, 
@@ -17,100 +17,67 @@ Cc: Christian Brauner <brauner@kernel.org>, Christoph Hellwig <hch@lst.de>,
  stable@vger.kernel.org, Baolin Liu <liubaolin@kylinos.cn>, 
  Ernest Borowski <ernest.borowski.git@proton.me>
 X-Mailer: b4 0.15.2
-X-Developer-Signature: v=1; a=openpgp-sha256; l=3453;
+X-Developer-Signature: v=1; a=openpgp-sha256; l=2205;
  i=ernest.borowski.git@proton.me; s=default; h=from:subject:message-id;
- bh=og7/f28KEYbBvrVE/zxwPGsYGOdCOksPA6dKHyszzrw=;
- b=owGbwMvMwCVWzJ65uCpJ5D/jabUkhmyJEO0m+QuPV840TGn46fBf9l/o9Z1xdvs3LRXIzwqd5
- stxScS4o5SFQYyLQVZMkaXj/40Qn5Bvn5bFafXBzGFlAhnCwMUpABOpS2NkeOr+a79G16/Lf66s
- WLRoSdj2Izvfl7soPeJXjynzZznoPYvhf8IajrnThHu2rrh17nvmVpmbd80MruZdSVK3sBFZoTM
- hlRUA
+ bh=LNO1rjAHWzzQJ2v2Asw7ksfdn2+Iio8mP/3UqV0X0TM=;
+ b=owGbwMvMwCVWzJ65uCpJ5D/jabUkhmyJEB1GX5mnbGudFXnMPTY5+RruTH7HFu/AG7zC2EI+f
+ +7V7Qs6SlkYxLgYZMUUWTr+3wjxCfn2aVmcVh/MHFYmkCEMXJwCcJMvMTK0bp/++/rp/UYzOA/3
+ Hph5yVL/eNzKJ4GXbvzNMakTv7LgACPD/aKMZ+Yz+qb1tV18FB/7ir9QYLu38Ks3BcdM7msmSDd
+ zAwA=
 X-Developer-Key: i=ernest.borowski.git@proton.me; a=openpgp;
  fpr=88FFD8544C54F6F2A65E2A8E730769A37A6214FF
 X-Endpoint-Received: by B4 Relay for ernest.borowski.git@proton.me/default with auth_id=1589
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-A buffered write into a hole turns the hole into an LCN_DELALLOC run and
-reserves its clusters in vol->dirty_clusters
-(ntfs_write_simple_iomap_begin_non_resident()). Writeback hands
-the reservation back when ntfs_cluster_alloc() allocates the run.
+ntfs_attr_map_cluster() always calls ntfs_cluster_alloc() with
+is_dealloc set, which makes the allocator skip the dirty_clusters check
+and subtract the allocated clusters from vol->dirty_clusters. That
+is right for writeback converting an LCN_DELALLOC run, whose clusters
+were reserved by the buffered write, but ntfs_attr_map_cluster() also
+fills plain holes for fallocate(), direct I/O and page_mkwrite(), which
+never reserved anything. Those allocations release reservations that
+belong to dirty data of other files, and can use clusters that
+are promised to that data, so writeback of the delayed data can later
+run out of space although every earlier check succeeded.
 
-A truncate that cuts off delalloc runs before writeback drops their
-dirty folios, frees the clusters of the attribute with
-ntfs_cluster_free(), which skips everything that is not a real cluster,
-and removes the runs with ntfs_rl_truncate_nolock(). Nothing gives
-the reservation back, so the free space reported by statfs() and used
-by ntfs_available_clusters_count() shrinks by that many clusters until
-the volume is unmounted. $Bitmap is not affected.
+Reproducer: write 1 MiB to file A without syncing (statfs() free space
+drops by 256 clusters), then fallocate() 1 MiB on file B: free space
+does not drop at all.
 
-Workloads that rewrite files (open(O_TRUNC) + write) or truncate freshly
-written data lose free space quickly: a test that writes, truncates and
-punches holes in six 400 KiB files on a 128 MiB volume sees statfs()
-free space drop from 79 MB to zero in 80 seconds, after which writes
-fail with ENOSPC or come back short. A 1 MiB buffered write followed
-by ftruncate(fd, 0) and sync leaves 256 (4 KiB) clusters reserved.
-
-Release the reservation of the delalloc runs that the shrink cuts off,
-before the runlist is truncated.
+Only treat the allocation as consuming a reservation when the run being
+filled is a delalloc run. Filling a hole now fails with ENOSPC when
+the remaining free clusters are all reserved for delayed data,
+so a write fault into a hole of an mmap()ed file gets SIGBUS in that
+case, as on other filesystems with delayed allocation.
 
 Fixes: 495e90fa3348 ("ntfs: update attrib operations")
 Cc: stable@vger.kernel.org
 Reviewed-by: Baolin Liu <liubaolin@kylinos.cn>
 Signed-off-by: Ernest Borowski <ernest.borowski.git@proton.me>
 ---
- fs/ntfs/attrib.c | 33 +++++++++++++++++++++++++++++++++
- 1 file changed, 33 insertions(+)
+ fs/ntfs/attrib.c | 8 +++++++-
+ 1 file changed, 7 insertions(+), 1 deletion(-)
 
 diff --git a/fs/ntfs/attrib.c b/fs/ntfs/attrib.c
-index c192333be83..3f19fd2ec76 100644
+index 3f19fd2ec76..31ee8114588 100644
 --- a/fs/ntfs/attrib.c
 +++ b/fs/ntfs/attrib.c
-@@ -4420,6 +4420,37 @@ static int ntfs_attr_make_resident(struct ntfs_inode *ni, struct ntfs_attr_searc
- 	return 0;
- }
- 
-+/*
-+ * ntfs_release_delalloc_from - give back the reservation of delalloc runs
-+ * @ni:		non-resident ntfs attribute whose runlist is about to be truncated
-+ * @start_vcn:	first vcn that is cut off
-+ *
-+ * Delayed allocation reserves vol->dirty_clusters for every LCN_DELALLOC
-+ * cluster when the buffered write is done and only gives it back when
-+ * writeback allocates the clusters.  Runs cut off by a truncate never reach
-+ * writeback (their dirty folios are dropped from the page cache), so their
-+ * reservation has to be released here or it is lost until unmount.
-+ *
-+ * The runlist must be mapped completely and locked for writing.
-+ */
-+static void ntfs_release_delalloc_from(struct ntfs_inode *ni, s64 start_vcn)
-+{
-+	struct runlist_element *rl = ni->runlist.rl;
-+	s64 nr = 0;
-+
-+	lockdep_assert_held_write(&ni->runlist.lock);
-+
-+	for (; rl && rl->length; rl++) {
-+		if (rl->lcn != LCN_DELALLOC || rl->vcn + rl->length <= start_vcn)
-+			continue;
-+		nr += rl->vcn + rl->length - max(rl->vcn, start_vcn);
-+	}
-+	if (!nr)
-+		return;
-+	ntfs_release_dirty_clusters(ni->vol, nr);
-+	ni->i_dealloc_clusters -= min_t(s64, nr, ni->i_dealloc_clusters);
-+}
-+
- /*
-  * ntfs_non_resident_attr_shrink - shrink a non-resident, open ntfs attribute
-  * @ni:		non-resident ntfs attribute to shrink
-@@ -4516,6 +4547,8 @@ static int ntfs_non_resident_attr_shrink(struct ntfs_inode *ni,
+@@ -5557,8 +5557,14 @@ int ntfs_attr_map_cluster(struct ntfs_inode *ni, s64 vcn_start, s64 *lcn_start,
  		}
- 		ntfs_attr_put_search_ctx(ctx);
+ 	}
  
-+		ntfs_release_delalloc_from(ni, first_free_vcn);
-+
- 		/* Truncate the runlist itself. */
- 		if (ntfs_rl_truncate_nolock(vol, &ni->runlist, first_free_vcn)) {
- 			/*
++	/*
++	 * Only a delayed-allocation run holds a reservation in
++	 * vol->dirty_clusters for the allocator to consume.  Holes filled by
++	 * fallocate(), direct I/O or page_mkwrite() have none and must leave
++	 * the reservations of other writers alone.
++	 */
+ 	rlc = ntfs_cluster_alloc(vol, vcn, clu_count, lcn_seek_from, DATA_ZONE,
+-			false, true, true);
++			false, true, lcn == LCN_DELALLOC);
+ 	if (IS_ERR(rlc)) {
+ 		err = PTR_ERR(rlc);
+ 		goto out;
 
 -- 
 2.56.1
