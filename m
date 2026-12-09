@@ -1,143 +1,87 @@
-From: Bin Luo <luob87709@gmail.com>
-To: Steven Rostedt <rostedt@goodmis.org>, 
- Masami Hiramatsu <mhiramat@kernel.org>
-Cc: Mathieu Desnoyers <mathieu.desnoyers@efficios.com>, 
- linux-trace-kernel@vger.kernel.org, linux-kernel@vger.kernel.org, 
- stable@vger.kernel.org
-Subject: [PATCH] tracing: sync and disable fsnotify_work before removing
- trace instance
-Date: Wed, 09 Dec 2026 12:32:33 +0800
-Message-ID: <20261209043233.384-1-luob87709@gmail.com>
-Content-Type: text/plain; charset="utf-8"
-Content-Transfer-Encoding: 8bit
+From: Cryolitia PukNgae <cryolitia.pukngae@linux.dev>
+Subject: [PATCH RFC 0/3] ALSA: usb-audio: allow user-defined mixer volume
+ ranges
+Date: Wed, 09 Dec 2026 12:34:44 +0800
+Message-Id: <20261209-sound-rfc-v1-0-da82e842da35@linux.dev>
 MIME-Version: 1.0
-X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1796790753; l=4743;
- i=luob87709@gmail.com; h=from:subject:message-id;
- bh=LwWaZ6n40kaI71mgoQyXjhBGdO2zkqq8xshkc+8Wuu0=;
- b=v1lzhnXuwXZksU0pTCJG9mRvC7d7opGqK+zwB1p2gCrQx1MTbb+5+Ef/O0QufCiaNg+7TwK7/
- qJjPYqTTDFTBgdjX/bLINzjyVY2zYDVfMA5a7yfoPkNpnHzSAGBf1r6
-X-Developer-Key: i=luob87709@gmail.com; a=ed25519;
- pk=qac/JyfPpjPD91IsbcZY5AvHG2LdM5meIPeVzh4kuN0=
-X-Endpoint-Received: by B4 Relay for luob87709@gmail.com/default with auth_id=1739
+Content-Type: text/plain; charset="utf-8"
+Content-Transfer-Encoding: 7bit
+X-B4-Tracking: v=1; b=H4sIAAAAAAAC/6tWKk4tykwtVrJSqFYqSi3LLM7MzwNyDHUUlJIzE
+ vPSU3UzU4B8JSMDIzNDIwNL3eL80rwU3aK0ZF1TIyOLtGQD4yRTEwMloPqCotS0zAqwWdFKQW7
+ OSrEQweLSpKzU5BKQKUq1tQAtI8B9cgAAAA==
+X-Change-ID: 20261209-sound-rfc-5228fc03b540
+To: Jaroslav Kysela <perex@perex.cz>, Takashi Iwai <tiwai@suse.com>, 
+ Jonathan Corbet <corbet@lwn.net>, Shuah Khan <skhan@linuxfoundation.org>, 
+ Randy Dunlap <rdunlap@infradead.org>
+Cc: linux-sound@vger.kernel.org, linux-kernel@vger.kernel.org, 
+ linux-doc@vger.kernel.org, zhanjun@uniontech.com, kernel@uniontech.com, 
+ Cryolitia PukNgae <cryolitia.pukngae@linux.dev>
+X-Mailer: b4 0.15.2
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1796790887; l=2231;
+ i=cryolitia.pukngae@linux.dev; s=20260401; h=from:subject:message-id;
+ bh=LHzlkVQAfueMac2cNwpWkkM8eGbZ/nd8EUye/EqfQbI=;
+ b=K4fdCozjyLIYDtdOrz5SkF+AEOUtjs7g3Sj8ZWahI2A/cbGnyt7JQ/cLgbDxC4STMBWiATH2D
+ diGKyvJaoyuDHDLaITB2LBprUBvOvXRxOMoHx/lL78qSPf2ZxGCmCnF
+X-Developer-Key: i=cryolitia.pukngae@linux.dev; a=ed25519;
+ pk=kF6wBkp7j9167keuk8Q9RvPgMRPuHlJztbLy0vbJ3K0=
+X-Endpoint-Received: by B4 Relay for cryolitia.pukngae@linux.dev/20260401 with auth_id=712
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-From: Bin Luo <luob87709@gmail.com>
+As discussed during the submission of the ECHO-A quirk [1], some USB
+audio devices mute the output over part of their reported volume range.
+A module parameter would allow affected users to test corrected ranges
+without rebuilding the kernel or disabling hardware volume control
+altogether.
 
-Dynamic tracefs instances create a "tracing_max_latency" file via
-trace_create_maxlat_file(), which initializes tr->fsnotify_irqwork and
-tr->fsnotify_work. Whenever a snapshot or max latency update triggers
-latency_fsnotify(tr), it queues tr->fsnotify_irqwork, whose handler
-queues tr->fsnotify_work onto fsnotify_wq to call
-fsnotify_inode(tr->d_max_latency->d_inode, FS_MODIFY).
+This series proposes a mixer_range module parameter accepting a
+comma-separated list of entries in the following format:
 
-However, __remove_instance() never synchronizes tr->fsnotify_irqwork or
-cancels tr->fsnotify_work before calling tracefs_remove(tr->dir) and
-kfree(tr). When an instance is removed shortly after a snapshot or
-latency update (for example, mkdir + echo 1 > snapshot + rmdir),
-kfree(tr) frees an active work_struct and latency_fsnotify_workfn()
-subsequently runs on the freed trace_array / removed dentry:
+    VID:PID:IFACE:UNIT:min=VALUE
 
-  [    3.687019] ODEBUG: free active (active state 0) object: 00000000d52f4277 object type: work_struct hint: latency_fsnotify_workfn+0x0/0x170
-  [    3.994370]  kfree+0x2e0/0x530
-  [    4.000631]  __remove_instance+0x6d4/0x960
-  [    4.007053]  instance_rmdir+0x94/0xd0
-  [    4.014144]  tracefs_syscall_rmdir+0xe4/0x1a0
-  ...
-  [    4.983120] Oops: general protection fault, probably for non-canonical address 0xdffffc0000000005: 0000 [#1] SMP KASAN NOPTI
-  [    5.055845] Workqueue: tr_max_lat_wq latency_fsnotify_workfn
-  [    5.065508] RIP: 0010:latency_fsnotify_workfn+0x66/0x170
+For example:
 
-Add trace_destroy_maxlat_file() to wait for tr->fsnotify_irqwork via
-irq_work_sync() and disable/wait for tr->fsnotify_work via
-disable_work_sync() before clearing tr->d_max_latency. Call it after
-stopping tracers and event triggers and before tracefs_remove(tr->dir)
-in __remove_instance() and in the trace_array_create_dir() error path.
-Also guard latency_fsnotify() against a NULL tr->d_max_latency in case
-trace_create_file() fails or an early trace_array has not created its
-tracefs files yet.
+    snd_usb_audio.mixer_range=3302:12c5:0:16:min=-14464
 
-Fixes: 91edde2e6ae1 ("ftrace: Implement fs notification for tracing_max_latency")
-Cc: stable@vger.kernel.org
-Signed-off-by: Bin Luo <luob87709@gmail.com>
+Matching by USB ID, AudioControl interface and Feature Unit ID avoids
+depending on the device probe order or the generated ALSA control names.
+The first patch also exposes the mixer resolution in the usbmixer proc
+file to help users determine the correct values.
+
+Only the minimum value override is implemented for now, but the format
+could also accommodate other range parameters, such as max and res,
+if needed in the future.
+
+Feedback on whether this parameter format is sufficiently generic and
+readable would be appreciated.
+
+The module parameter was tested on a TTGK Technology ECHO-A
+(3302:12c5) running Linux 7.4-rc6. All ten test cases passed, covering
+valid and invalid range overrides, non-matching entries, multiple
+entries and malformed parameters. PCM playback was also verified.
+
+Codex was used to assist with the implementation, documentation,
+commit messages and offline tests.
+
+[1] https://lore.kernel.org/all/20261208-sound-v1-1-07249d6ccc40@linux.dev/
+
+Cc: zhanjun@uniontech.com
+Cc: kernel@uniontech.com
+
+Signed-off-by: Cryolitia PukNgae <cryolitia.pukngae@linux.dev>
 ---
- kernel/trace/trace.c          |  2 ++
- kernel/trace/trace.h          |  2 ++
- kernel/trace/trace_snapshot.c | 13 ++++++++++++-
- 3 files changed, 16 insertions(+), 1 deletion(-)
+Cryolitia PukNgae (3):
+      ALSA: usb-audio: report mixer resolution in procfs
+      ALSA: usb-audio: allow overriding mixer volume minima
+      ALSA: docs: document the mixer_range USB audio parameter
 
-diff --git a/kernel/trace/trace.c b/kernel/trace/trace.c
-index 65b9d67647e5..072e46bfb003 100644
---- a/kernel/trace/trace.c
-+++ b/kernel/trace/trace.c
-@@ -8693,6 +8693,7 @@ static int trace_array_create_dir(struct trace_array *tr)
- 	ret = __update_tracer(tr);
- 	if (ret) {
- 		event_trace_del_tracer(tr);
-+		trace_destroy_maxlat_file(tr);
- 		tracefs_remove(tr->dir);
- 		return ret;
- 	}
-@@ -8929,6 +8930,7 @@ static int __remove_instance(struct trace_array *tr)
- 	event_trace_del_tracer(tr);
- 	ftrace_clear_pids(tr);
- 	ftrace_destroy_function_files(tr);
-+	trace_destroy_maxlat_file(tr);
- 	tracefs_remove(tr->dir);
- 	free_percpu(tr->last_func_repeats);
- 	free_trace_buffers(tr);
-diff --git a/kernel/trace/trace.h b/kernel/trace/trace.h
-index 1fec567e789e..33f7daa64fc8 100644
---- a/kernel/trace/trace.h
-+++ b/kernel/trace/trace.h
-@@ -891,6 +891,7 @@ static inline bool tracer_uses_snapshot(struct tracer *tracer)
- }
- void trace_create_maxlat_file(struct trace_array *tr,
- 			      struct dentry *d_tracer);
-+void trace_destroy_maxlat_file(struct trace_array *tr);
- #else
- static inline bool tracer_uses_snapshot(struct tracer *tracer)
- {
-@@ -898,6 +899,7 @@ static inline bool tracer_uses_snapshot(struct tracer *tracer)
- }
- static inline void trace_create_maxlat_file(struct trace_array *tr,
- 					    struct dentry *d_tracer) { }
-+static inline void trace_destroy_maxlat_file(struct trace_array *tr) { }
- #endif
- 
- void trace_last_func_repeats(struct trace_array *tr,
-diff --git a/kernel/trace/trace_snapshot.c b/kernel/trace/trace_snapshot.c
-index 72b8e6803144..1d1edebf6f3f 100644
---- a/kernel/trace/trace_snapshot.c
-+++ b/kernel/trace/trace_snapshot.c
-@@ -382,7 +382,7 @@ late_initcall_sync(latency_fsnotify_init);
- 
- void latency_fsnotify(struct trace_array *tr)
- {
--	if (!fsnotify_wq)
-+	if (!fsnotify_wq || !tr->d_max_latency)
- 		return;
- 	/*
- 	 * We cannot call queue_work(&tr->fsnotify_work) from here because it's
-@@ -408,6 +408,17 @@ void trace_create_maxlat_file(struct trace_array *tr,
- 					      &tracing_max_lat_fops);
- }
- 
-+void trace_destroy_maxlat_file(struct trace_array *tr)
-+{
-+#ifdef LATENCY_FS_NOTIFY
-+	if (tr->d_max_latency) {
-+		irq_work_sync(&tr->fsnotify_irqwork);
-+		disable_work_sync(&tr->fsnotify_work);
-+	}
-+#endif
-+	tr->d_max_latency = NULL;
-+}
-+
- /*
-  * Copy the new maximum trace into the separate maximum-trace
-  * structure. (this way the maximum trace is permanently saved,
--- 
-2.43.0
+ Documentation/sound/alsa-configuration.rst |  29 +++++++
+ sound/usb/mixer.c                          | 120 ++++++++++++++++++++++++++++-
+ 2 files changed, 146 insertions(+), 3 deletions(-)
+---
+base-commit: e5f6eae012fbc6139c1919eaa0451c12347597ee
+change-id: 20261209-sound-rfc-5228fc03b540
 
+Best regards,
+--  
+Cryolitia PukNgae <cryolitia.pukngae@linux.dev>
 
