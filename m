@@ -1,16 +1,13 @@
 From: Nizat Mikayilli <nacht@dxdmail.cc>
-Subject: [PATCH v2 0/6] arm64: dts: qcom: sm8550-samsung-gts9wifi: Enable
- more peripherals
-Date: Wed, 09 Dec 2026 20:34:31 +0100
-Message-Id: <20261209-b4-gts9wifi-followups-v2-0-c40f0d970149@dxdmail.cc>
+Date: Wed, 09 Dec 2026 20:34:32 +0100
+Subject: [PATCH v2 1/6] arm64: dts: qcom: sm8550-samsung-gts9wifi: Enable
+ CDSP
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-X-B4-Tracking: v=1; b=H4sIAAAAAAAC/4WNQQ6CMBBFr0Jm7RimKhRW3sOwqG2BSZCSFgFDe
- ncrF3D5XvLf3yFYzzZAne3g7cKB3ZhAnDLQvRo7i2wSg8hFQUQVPq/YzaFauWVs3TC49T0FlNr
- oUpMhJUtI28nblrej+2gS9xxm5z/HzUI/+6+4EOYorLhIeZOVKsTdbOaleDhrDU2M8QuQLE4hu
- wAAAA==
-X-Change-ID: 20261119-b4-gts9wifi-followups-8cdc7c1d1a87
+Message-Id: <20261209-b4-gts9wifi-followups-v2-1-c40f0d970149@dxdmail.cc>
+References: <20261209-b4-gts9wifi-followups-v2-0-c40f0d970149@dxdmail.cc>
+In-Reply-To: <20261209-b4-gts9wifi-followups-v2-0-c40f0d970149@dxdmail.cc>
 To: Bjorn Andersson <andersson@kernel.org>, 
  Konrad Dybcio <konradybcio@kernel.org>, Abel Vesa <abelvesa@kernel.org>, 
  Rob Herring <robh@kernel.org>, Krzysztof Kozlowski <krzk+dt@kernel.org>, 
@@ -19,49 +16,43 @@ Cc: linux-arm-msm@vger.kernel.org, devicetree@vger.kernel.org,
  linux-kernel@vger.kernel.org, Nizat Mikayilli <nacht@dxdmail.cc>, 
  Konrad Dybcio <konrad.dybcio@oss.qualcomm.com>
 X-Mailer: b4 0.14.3
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1796844874; l=1424;
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1796844874; l=938;
  i=nacht@dxdmail.cc; s=20261004; h=from:subject:message-id;
- bh=9WzPs5Dj9c/6Jx1+bRDm+v9UD9NuO+6NCP7CPHTjNGw=;
- b=Ae+c31pl9opBeH5F/ab2ikElFe5/6KzOzfIBhyePoaVCrgVO2ttMrTEMuaHig2hEvlra+7WKl
- wGKiInGYOovCB3FvIZNGM8UcC3MRkOwTZQuwag81u80JecX/FHRG3rN
+ bh=m/HTD+Oi1n00aiY3Pf8YuGcg9ZJLjRHjVzJ6okEZ/3Q=;
+ b=DTeF2ufWU0camXh929/ubsZ8nekbG8zC1Vh5xB8VbF+qGNipbqbFxC6szTfNo2gay00M0+umz
+ pTChlD0wVALD650Ye/uk4sj55NnqMydv9muS4LyzZOizfuMVXpj0lde
 X-Developer-Key: i=nacht@dxdmail.cc; a=ed25519;
  pk=Kay3P3pOJq5klUD+0/I8QX8JGOh0CeQXEwRVv7CMm4k=
 X-Endpoint-Received: by B4 Relay for nacht@dxdmail.cc/20261004 with auth_id=1111
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-Add the CDSP, the vibration motor, the rear flash LED, four board
-thermistors, PM8550VS-C and the battery fuel gauge.
+Enable the CDSP with the Samsung-signed firmware shipped on the device.
 
-Patch 6 needs the fuel gauge binding, which is in power-supply for-next:
-https://lore.kernel.org/r/20261108-b4-sm5714-fuel-gauge-v1-0-c659b6c0884a@dxdmail.cc
-
-Tested on the tablet. The LED was only tested as a torch, not as a
-flash.
-
+Reviewed-by: Konrad Dybcio <konrad.dybcio@oss.qualcomm.com>
 Signed-off-by: Nizat Mikayilli <nacht@dxdmail.cc>
 ---
-Changes in v2:
-- Limit the torch current to the vendor's highest torch level
-- Add the battery's full-charge voltage and over-voltage limit
-- Pick up Reviewed-by tags
-- Link to v1: https://lore.kernel.org/r/20261119-b4-gts9wifi-followups-v1-0-2e2388589a62@dxdmail.cc
+ arch/arm64/boot/dts/qcom/sm8550-samsung-gts9wifi.dts | 7 +++++++
+ 1 file changed, 7 insertions(+)
 
----
-Nizat Mikayilli (6):
-      arm64: dts: qcom: sm8550-samsung-gts9wifi: Enable CDSP
-      arm64: dts: qcom: sm8550-samsung-gts9wifi: Add GPIO vibrator
-      arm64: dts: qcom: sm8550-samsung-gts9wifi: Add rear flash LED
-      arm64: dts: qcom: sm8550-samsung-gts9wifi: Add board thermistors
-      arm64: dts: qcom: sm8550-samsung-gts9wifi: Enable PM8550VS-C
-      arm64: dts: qcom: sm8550-samsung-gts9wifi: Add battery fuel gauge
+diff --git a/arch/arm64/boot/dts/qcom/sm8550-samsung-gts9wifi.dts b/arch/arm64/boot/dts/qcom/sm8550-samsung-gts9wifi.dts
+index 1e8bfafcc8b1..8e906b7e2af4 100644
+--- a/arch/arm64/boot/dts/qcom/sm8550-samsung-gts9wifi.dts
++++ b/arch/arm64/boot/dts/qcom/sm8550-samsung-gts9wifi.dts
+@@ -714,6 +714,13 @@ &remoteproc_adsp {
+ 	status = "okay";
+ };
+ 
++&remoteproc_cdsp {
++	firmware-name = "qcom/sm8550/Samsung/gts9wifi/cdsp.mbn",
++			"qcom/sm8550/Samsung/gts9wifi/cdsp_dtb.mbn";
++
++	status = "okay";
++};
++
+ &sdhc_2 {
+ 	cd-gpios = <&pm8550_gpios 12 GPIO_ACTIVE_LOW>;
+ 	pinctrl-0 = <&sdc2_default>, <&sdc2_card_det_n>;
 
- .../boot/dts/qcom/sm8550-samsung-gts9wifi.dts      | 147 +++++++++++++++++++++
- 1 file changed, 147 insertions(+)
----
-base-commit: dde0308a2f8867806a444df1fdd7e685b1c56d5b
-change-id: 20261119-b4-gts9wifi-followups-8cdc7c1d1a87
-
-Best regards,
 -- 
-Nizat Mikayilli <nacht@dxdmail.cc>
+2.56.1
 
