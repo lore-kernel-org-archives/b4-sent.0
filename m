@@ -1,116 +1,209 @@
-From: Jaroslav Hejtmanek <hejtmanek.jaroslav@gmail.com>
-Date: Thu, 10 Dec 2026 03:46:33 +0000
-Subject: [PATCH] platform/x86/amd/pmf: Fix OOB STT read in SLIDER_OP_GET
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261210-amd-pmf-fix-stt-oob-v1-1-ab60a6838b26@gmail.com>
-X-B4-Tracking: v=1; b=H4sIAAAAAAAC/yXM0Q5EMBCF4VeRuTaJNovlVcSF6mA2odIp2US8u
- +Lyy8n5DxDyTAJ1coCnnYXdEqHSBPqpW0ZCttGgM10orTLsZovrPODAf5QQ0DmDOdmPMVaV5be
- C+Fw9xfmpNu1r2cyP+nCn4Dwv20rgWncAAAA=
-X-Change-ID: 20261210-amd-pmf-fix-stt-oob-5ed4bbd17789
-To: Shyam Sundar S K <Shyam-sundar.S-k@amd.com>, 
- Hans de Goede <hansg@kernel.org>, 
- =?utf-8?q?Ilpo_J=C3=A4rvinen?= <ilpo.jarvinen@linux.intel.com>
-Cc: platform-driver-x86@vger.kernel.org, 
- Jaroslav Hejtmanek <hejtmanek.jaroslav@gmail.com>
-X-Mailer: b4 0.15.2
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1796874401; l=3636;
- i=hejtmanek.jaroslav@gmail.com; s=20261210; h=from:subject:message-id;
- bh=4oBUG6O7rzx6K7+iq2f96MNGBokOHWwKaauEUTIowjc=;
- b=pJ/A9T5U8ywBAI/rlSM86KXlxxEIJL/A/h7Qq1fpxsW3sKcuFm+5/c5Rx9J0knb6IyRT2nk49
- Ynf6IBoU2rTBUbJsrHl3No+AdCxRSXac4QygqbN+BSi2z97PVwMV+W5
-X-Developer-Key: i=hejtmanek.jaroslav@gmail.com; a=ed25519;
- pk=p5rgPvgeYNAAuw2frvX16o5zGFzK0FTdr5b0dpzabxs=
-X-Endpoint-Received: by B4 Relay for hejtmanek.jaroslav@gmail.com/20261210 with auth_id=1819
+Message-Id: <20261210-sched-taprio-v2c-v2-1-7042eb1abe72@certik.com>
+X-B4-Tracking: v=1; b=H4sIAN0QGmsC/yWMSwrDMAwFrxK0rsARaRa9SunCH6VWKXaw3BAIu
+ XvtdjnDe3OAchFWuA0HFN5EJacGdBnAR5uejBIaAxmaRxoNqo8csNq1SMaNPF7DFGierDOLg3Z
+ bCy+y/5J3SFzh8Zf6cS/2tcf6zFlldMUmH7tSTqHm/Mbu4Ty/C17h6ZkAAAA=
+X-Change-ID: 20261210-sched-taprio-v2c-5d4d264ab0fb
+From: Dickson Wu <dickson.wu@certik.com>
+Date: Wed, 09 Dec 2026 14:04:44 +0000
+Subject: [PATCH net v2] net/sched: taprio: check the usable txtime window
+To: netdev@vger.kernel.org
+Cc: vinicius.gomes@intel.com, jhs@mojatatu.com, jiri@resnulli.us, 
+ davem@davemloft.net, edumazet@kernel.org, kuba@kernel.org, 
+ pabeni@redhat.com, willemb@google.com, horms@kernel.org, 
+ vedang.patel@intel.com
+X-Mailer: b4 0.16.0
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1796870365; l=7657;
+ i=dickson.wu@certik.com; s=dickson-b4; h=from:subject:message-id;
+ bh=EUcTRpjuK/5ciD/ZUvnk92GMJsXRoouUY4Bpua2zDQg=;
+ b=AoVzxcXyIQ1YQyW82KlRzKF4s6e8Wh/Q7NkujJBCFWFZA0R/Whu+RAGIR1W4lDT0QYoowPUlY
+ LVUM3Rxu7NJBoHKzHmJO60xB4NDhWvlOuFxLmL/XnZ7oirSFKle6JVn
+X-Developer-Key: i=dickson.wu@certik.com; a=ed25519;
+ pk=fxH7FS4FdojeJSGLJzgKdfO51Rvr4EW30yinj2mc1vg=
+X-Endpoint-Received: by B4 Relay for dickson.wu@certik.com/dickson-b4 with auth_id=1647
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-amd_pmf_update_slider() passes (u32 *)&table->prop[src][idx]
-.stt_skin_temp[] to amd_pmf_send_cmd() for GET_STT_LIMIT_APU
-and GET_STT_LIMIT_HS2. But stt_skin_temp is u8[STT_TEMP_COUNT]
-in the __packed struct apmf_sps_prop_granular, followed by
-fan_id. The 4-byte write therefore spills into the neighbouring
-HS2 entry and into fan_id, is misaligned, and stores the raw
-Q8.8 firmware value where callers (debugfs current_power_limits)
-expect degrees C. The SET side already converts the other way
-with fixp_q88_fromint().
+In txtime-assist mode, find_entry_to_transmit() compares a packet's
+transmission time with the configured entry interval. A cycle can end
+an entry earlier, leaving a window shorter than the packet. The
+function still selects that entry, and get_packet_txtime() retries
+one cycle at a time while holding the qdisc lock. It never finds a
+window that fits.
 
-Fix by reading into a u32 temporary and converting back with a
-new fixp_q88_toint() helper, the inverse of fixp_q88_fromint().
-Only assign to the u8 fields on success, matching
-amd_pmf_send_cmd(), which writes *data only on AMD_PMF_RESULT_OK
-and returns a negative error otherwise.
+The search also considers an entry starting exactly at the cycle end,
+even though the schedule restarts at its first entry there. Stop the
+search at the cycle boundary and compare against the usable window.
+A packet that fits no active entry takes the existing drop path.
 
-Fixes: 4c71ae414474 ("platform/x86/amd/pmf: Add support SPS PMF feature")
-Signed-off-by: Jaroslav Hejtmanek <hejtmanek.jaroslav@gmail.com>
+A link speed change can make the search and retry loop disagree if
+they compute the packet duration separately. Pass one duration from
+the caller so both checks use the same value.
+
+When a future admin schedule replaces an oper schedule, the search
+can use a time before the admin base. A negative signed remainder then
+puts the apparent cycle end one cycle late, allowing a packet into an
+entry whose real window is too short. Normalize the remainder and
+start searching the admin schedule no earlier than its base time.
+
+An unprivileged user can trigger the lockup in a user and network
+namespace with one packet. A peer can trigger it by eliciting a large
+reply when the host has such a schedule configured.
+
+A reproducer is available on request.
+
+Fixes: 4cfd5779bd6e ("taprio: Add support for txtime-assist mode")
+Signed-off-by: Dickson Wu <dickson.wu@certik.com>
 ---
- drivers/platform/x86/amd/pmf/pmf.h | 14 ++++++++++++++
- drivers/platform/x86/amd/pmf/sps.c | 14 ++++++++++----
- 2 files changed, 24 insertions(+), 4 deletions(-)
+Changes in v2:
+- Pass one packet duration into the search, addressing Sashiko's
+  speed-change finding.
+- Normalize the cycle remainder and clamp an oper-to-admin search to
+  the admin base, addressing Sashiko's future-base finding.
+- Remove the stale search comment. Raw gate-duration accounting is a
+  separate reporting and max-SDU issue; enqueue checks the clipped
+  window.
+- v1: https://lore.kernel.org/r/20261205-sched-taprio2-v1-1-09c11317bcad@certik.com
 
-diff --git a/drivers/platform/x86/amd/pmf/pmf.h b/drivers/platform/x86/amd/pmf/pmf.h
-index 9f64ab833..31a24f138 100644
---- a/drivers/platform/x86/amd/pmf/pmf.h
-+++ b/drivers/platform/x86/amd/pmf/pmf.h
-@@ -1119,6 +1119,20 @@ static inline u32 fixp_q88_fromint(u32 val)
- 	return val << 8;
+Tested on net 39938b43216:
+- In the future-admin-base case, base sent one 6,250-byte UDP packet
+  with no qdisc drop; v2 dropped it.
+- The original 1,400-byte reproducer timed out on base; v2 sent the
+  packet and exited normally.
+- A 45-second speed stress completed with 51,746 changes on base and
+  51,103 on v2; neither run hit the race.
+- taprio.json: 12 pass, 0 fail, 2 dependency skips on both sides.
+- W=1 sch_taprio.o built on x86_64 and i386 with zero warnings on
+  both sides. The v2 bzImage booted in KVM. Strict checkpatch reported
+  0 errors, 0 warnings and 0 checks.
+
+This was found and the fix prepared with AI coding tools (OpenAI Codex
+agents, with review by Claude). I went over the analysis, the review
+and the patch before signing off.
+
+ net/sched/sch_taprio.c | 35 +++++++++++++++++------------------
+ 1 file changed, 17 insertions(+), 18 deletions(-)
+
+diff --git a/net/sched/sch_taprio.c b/net/sched/sch_taprio.c
+index 4f69ef3d8..50edeaa3c 100644
+--- a/net/sched/sch_taprio.c
++++ b/net/sched/sch_taprio.c
+@@ -228,13 +228,15 @@ static void switch_schedules(struct taprio_sched *q,
  }
  
-+/**
-+ * fixp_q88_toint: Convert Q8.8 to integer
-+ * @val: input value
-+ *
-+ * Converts a binary fixed point value where 8 bits are used for the
-+ * integer part and 8 bits are used for the decimal back to an integer.
-+ *
-+ * Return: unsigned integer converted from Q8.8 format
-+ */
-+static inline u32 fixp_q88_toint(u32 val)
-+{
-+	return val >> 8;
-+}
-+
- /* Metrics layer */
- int amd_pmf_get_tbl_dram_addr(struct amd_pmf_dev *dev);
+ /* Get how much time has been already elapsed in the current cycle. */
+-static s32 get_cycle_time_elapsed(struct sched_gate_list *sched, ktime_t time)
++static s64 get_cycle_time_elapsed(struct sched_gate_list *sched, ktime_t time)
+ {
+ 	ktime_t time_since_sched_start;
+-	s32 time_elapsed;
++	s64 time_elapsed;
  
-diff --git a/drivers/platform/x86/amd/pmf/sps.c b/drivers/platform/x86/amd/pmf/sps.c
-index b0031afae..e11d23817 100644
---- a/drivers/platform/x86/amd/pmf/sps.c
-+++ b/drivers/platform/x86/amd/pmf/sps.c
-@@ -225,6 +225,8 @@ void amd_pmf_update_slider(struct amd_pmf_dev *dev, bool op, int idx,
- 				 fixp_q88_fromint(config_store.prop[src][idx].stt_skin_temp[STT_TEMP_HS2]),
- 				 NULL);
- 	} else if (op == SLIDER_OP_GET) {
-+		u32 val;
-+
- 		amd_pmf_send_cmd(dev, GET_SPL, GET_CMD, ARG_NONE, &table->prop[src][idx].spl);
- 		amd_pmf_send_cmd(dev, GET_FPPT, GET_CMD, ARG_NONE, &table->prop[src][idx].fppt);
- 		amd_pmf_send_cmd(dev, GET_SPPT, GET_CMD, ARG_NONE, &table->prop[src][idx].sppt);
-@@ -232,10 +234,14 @@ void amd_pmf_update_slider(struct amd_pmf_dev *dev, bool op, int idx,
- 				 &table->prop[src][idx].sppt_apu_only);
- 		amd_pmf_send_cmd(dev, GET_STT_MIN_LIMIT, GET_CMD, ARG_NONE,
- 				 &table->prop[src][idx].stt_min);
--		amd_pmf_send_cmd(dev, GET_STT_LIMIT_APU, GET_CMD, ARG_NONE,
--				 (u32 *)&table->prop[src][idx].stt_skin_temp[STT_TEMP_APU]);
--		amd_pmf_send_cmd(dev, GET_STT_LIMIT_HS2, GET_CMD, ARG_NONE,
--				 (u32 *)&table->prop[src][idx].stt_skin_temp[STT_TEMP_HS2]);
-+		if (!amd_pmf_send_cmd(dev, GET_STT_LIMIT_APU, GET_CMD,
-+				      ARG_NONE, &val))
-+			table->prop[src][idx].stt_skin_temp[STT_TEMP_APU] =
-+					fixp_q88_toint(val);
-+		if (!amd_pmf_send_cmd(dev, GET_STT_LIMIT_HS2, GET_CMD,
-+				      ARG_NONE, &val))
-+			table->prop[src][idx].stt_skin_temp[STT_TEMP_HS2] =
-+					fixp_q88_toint(val);
+ 	time_since_sched_start = ktime_sub(time, sched->base_time);
+-	div_s64_rem(time_since_sched_start, sched->cycle_time, &time_elapsed);
++	div64_s64_rem(time_since_sched_start, sched->cycle_time, &time_elapsed);
++	if (time_elapsed < 0)
++		time_elapsed += sched->cycle_time;
+ 
+ 	return time_elapsed;
+ }
+@@ -244,7 +246,7 @@ static ktime_t get_interval_end_time(struct sched_gate_list *sched,
+ 				     struct sched_entry *entry,
+ 				     ktime_t intv_start)
+ {
+-	s32 cycle_elapsed = get_cycle_time_elapsed(sched, intv_start);
++	s64 cycle_elapsed = get_cycle_time_elapsed(sched, intv_start);
+ 	ktime_t intv_end, cycle_ext_end, cycle_end;
+ 
+ 	cycle_end = ktime_add_ns(intv_start, sched->cycle_time - cycle_elapsed);
+@@ -323,10 +325,6 @@ static void taprio_update_queue_max_sdu(struct taprio_sched *q,
  	}
  }
  
-
----
-base-commit: 292ac9b693fa0ccb541abb54c60a8507507ce364
-change-id: 20261210-amd-pmf-fix-stt-oob-5ed4bbd17789
-
-Best regards,
---  
-Jaroslav Hejtmanek <hejtmanek.jaroslav@gmail.com>
+-/* Returns the entry corresponding to next available interval. If
+- * validate_interval is set, it only validates whether the timestamp occurs
+- * when the gate corresponding to the skb's traffic class is open.
+- */
+ static struct sched_entry *find_entry_to_transmit(struct sk_buff *skb,
+ 						  struct Qdisc *sch,
+ 						  struct sched_gate_list *sched,
+@@ -334,19 +332,18 @@ static struct sched_entry *find_entry_to_transmit(struct sk_buff *skb,
+ 						  ktime_t time,
+ 						  ktime_t *interval_start,
+ 						  ktime_t *interval_end,
++						  ktime_t packet_transmit_time,
+ 						  bool validate_interval)
+ {
+-	ktime_t curr_intv_start, curr_intv_end, cycle_end, packet_transmit_time;
++	ktime_t curr_intv_start, curr_intv_end, cycle_end;
+ 	ktime_t earliest_txtime = KTIME_MAX, txtime, cycle, transmit_end_time;
+ 	struct sched_entry *entry = NULL, *entry_found = NULL;
+-	struct taprio_sched *q = qdisc_priv(sch);
+ 	struct net_device *dev = qdisc_dev(sch);
+ 	bool entry_available = false;
+-	s32 cycle_elapsed;
++	s64 cycle_elapsed;
+ 	int tc, n;
+ 
+ 	tc = netdev_get_prio_tc_map(dev, skb->priority);
+-	packet_transmit_time = length_to_duration(q, qdisc_pkt_len(skb));
+ 
+ 	*interval_start = 0;
+ 	*interval_end = 0;
+@@ -364,11 +361,11 @@ static struct sched_entry *find_entry_to_transmit(struct sk_buff *skb,
+ 		curr_intv_end = get_interval_end_time(sched, admin, entry,
+ 						      curr_intv_start);
+ 
+-		if (ktime_after(curr_intv_start, cycle_end))
++		if (!ktime_before(curr_intv_start, cycle_end))
+ 			break;
+ 
+ 		if (!(entry->gate_mask & BIT(tc)) ||
+-		    packet_transmit_time > entry->interval)
++		    packet_transmit_time > ktime_sub(curr_intv_end, curr_intv_start))
+ 			continue;
+ 
+ 		txtime = entry->next_txtime;
+@@ -416,7 +413,8 @@ static bool is_valid_interval(struct sk_buff *skb, struct Qdisc *sch)
+ 	admin = rcu_dereference(q->admin_sched);
+ 
+ 	entry = find_entry_to_transmit(skb, sch, sched, admin, skb->tstamp,
+-				       &interval_start, &interval_end, true);
++				       &interval_start, &interval_end,
++				       length_to_duration(q, qdisc_pkt_len(skb)), true);
+ 	rcu_read_unlock();
+ 
+ 	return entry;
+@@ -491,7 +489,7 @@ static long get_packet_txtime(struct sk_buff *skb, struct Qdisc *sch)
+ 	rcu_read_lock();
+ 	admin = rcu_dereference(q->admin_sched);
+ 	sched = rcu_dereference(q->oper_sched);
+-	if (admin && ktime_after(minimum_time, admin->base_time))
++	if (admin && !ktime_before(minimum_time, admin->base_time))
+ 		switch_schedules(q, &admin, &sched);
+ 
+ 	/* Until the schedule starts, all the queues are open */
+@@ -509,7 +507,7 @@ static long get_packet_txtime(struct sk_buff *skb, struct Qdisc *sch)
+ 		entry = find_entry_to_transmit(skb, sch, sched, admin,
+ 					       minimum_time,
+ 					       &interval_start, &interval_end,
+-					       false);
++					       packet_transmit_time, false);
+ 		if (!entry) {
+ 			txtime = 0;
+ 			goto done;
+@@ -520,8 +518,9 @@ static long get_packet_txtime(struct sk_buff *skb, struct Qdisc *sch)
+ 		txtime = max_t(ktime_t, txtime, interval_start);
+ 
+ 		if (admin && admin != sched &&
+-		    ktime_after(txtime, admin->base_time)) {
++		    !ktime_before(txtime, admin->base_time)) {
+ 			sched = admin;
++			minimum_time = max_t(ktime_t, minimum_time, admin->base_time);
+ 			sched_changed = true;
+ 			continue;
+ 		}
+-- 
+2.43.0
 
