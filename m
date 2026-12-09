@@ -1,92 +1,89 @@
-From: Zhongyuan Zhang <zhongyuan026@gmail.com>
-Date: Wed, 09 Dec 2026 19:15:50 +0100
-Subject: [PATCH 5/5] arm64: dts: qcom: sm8550-xiaomi-ishtar: Rename the
- VPH_PWR regulator node
+From: Ernest Borowski <ernest.borowski.git@proton.me>
+Date: Wed, 09 Dec 2026 19:39:43 +0100
+Subject: [PATCH] ntfs: write-protect the end-of-file page when a write
+ extends the file
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261209-upstream-ishtar-dts-fixes-v1-5-361388b8e19c@gmail.com>
-References: <20261209-upstream-ishtar-dts-fixes-v1-0-361388b8e19c@gmail.com>
-In-Reply-To: <20261209-upstream-ishtar-dts-fixes-v1-0-361388b8e19c@gmail.com>
-To: Bjorn Andersson <andersson@kernel.org>, 
- Konrad Dybcio <konradybcio@kernel.org>, Abel Vesa <abelvesa@kernel.org>, 
- Rob Herring <robh@kernel.org>, Krzysztof Kozlowski <krzk+dt@kernel.org>, 
- Conor Dooley <conor+dt@kernel.org>
-Cc: linux-arm-msm@vger.kernel.org, devicetree@vger.kernel.org, 
- linux-kernel@vger.kernel.org, phone-devel@vger.kernel.org, 
- Zhongyuan Zhang <zhongyuan026@gmail.com>
-X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1796840151; l=1881;
- i=zhongyuan026@gmail.com; s=20261204; h=from:subject:message-id;
- bh=ZaV0tP9TZgvOf2Cb4nUU11SMJVFljOKPhGh4BtUQarc=;
- b=HM+pGCBhPTlDsqJ0b3sVS+ec4p26qr8Lpy09TUHWnanece5HumjnI1DW0r+BAPImYpQysuxb9
- ctMt51zf21CDN0x5PSRClz3wx072xoERYmPeOB0Y2mP+f8u6pxNrpWt
-X-Developer-Key: i=zhongyuan026@gmail.com; a=ed25519;
- pk=LXUzJruFhHk72kGUipnMzWjZmowP81WocjfgTfEt5CU=
-X-Endpoint-Received: by B4 Relay for zhongyuan026@gmail.com/20261204 with auth_id=1741
+Message-Id: <20261209-ntfs-write-pagecache-extend-v1-1-d637b8a31106@proton.me>
+X-B4-Tracking: v=1; b=H4sIAAAAAAAC/yXNwQ7CIAzG8VdZeraRcWCbr2I8ACujHuoCqEuWv
+ bswj/8vza87ZEpMGW7dDok+nPklNfpLBz5aWQh5rg1aadNrNaKUkPGbuBCudiFvfSSkrZDMOOj
+ RTGoyQx8CVGFNFHg79fvj3/ntnuRLI9uFs5nQJSs+tqnh1/ODVBKO4we9mig0oAAAAA==
+X-Change-ID: 20261208-ntfs-write-pagecache-extend-7286909671ff
+To: Namjae Jeon <linkinjeon@kernel.org>, Hyunchul Lee <hyc.lee@gmail.com>, 
+ Baolin Liu <liubaolin12138@163.com>
+Cc: ntfs@lists.linux.dev, stable@vger.kernel.org, 
+ Ernest Borowski <ernest.borowski.git@proton.me>
+X-Mailer: b4 0.15.2
+X-Developer-Signature: v=1; a=openpgp-sha256; l=2172;
+ i=ernest.borowski.git@proton.me; s=default; h=from:subject:message-id;
+ bh=VKtqvWl/hdeEWKJAat0PhjMjzf+34gNZiloulgISsVE=;
+ b=owGbwMvMwCVWzJ65uCpJ5D/jabUkhmzJBXmf9HWYlJZtP7REp35ix7f5XXVVGeEzHAUn7fz38
+ doS0WnpHaUsDGJcDLJiiiwd/2+E+IR8+7QsTqsPZg4rE8gQBi5OAZiIoxsjw3On1b9zWUyatCY9
+ t8wVebHRJ81/S76d2n6r/lImtQr5lQx/hRo+vVkVtVT9KvcTyUCr2827DkQs6TtUGXW0LEt1gns
+ tCwA=
+X-Developer-Key: i=ernest.borowski.git@proton.me; a=openpgp;
+ fpr=88FFD8544C54F6F2A65E2A8E730769A37A6214FF
+X-Endpoint-Received: by B4 Relay for ernest.borowski.git@proton.me/default with auth_id=1589
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-Fixed regulator nodes are named regulator-*: rename vph-pwr-regulator
-and move it into place. Also drop a comment that asks for the splash
-memory region to be named "splash_region", which its node name is not
-and does not need to be.
+ntfs_expand_for_write() raises i_size through ntfs_attr_expand() before
+the write copies its data, but does not call ntfs_pagecache_extend()
+as an extending truncate and fallocate do. The page that held the old
+end of file can then keep a writable PTE, so a store through a shared
+mapping into that page past the old end of file does not go through
+->page_mkwrite(). With 512-byte clusters the stored byte reads back
+as zero after a remount.
 
-Assisted-by: Claude:claude-opus-5-5
-Signed-off-by: Zhongyuan Zhang <zhongyuan026@gmail.com>
+Call ntfs_pagecache_extend() once the size is raised.
+
+Fixes: fbd74e665e18 ("ntfs: file extension before write submission")
+Cc: stable@vger.kernel.org
+Signed-off-by: Ernest Borowski <ernest.borowski.git@proton.me>
 ---
- arch/arm64/boot/dts/qcom/sm8550-xiaomi-ishtar.dts | 24 ++++++++++-------------
- 1 file changed, 10 insertions(+), 14 deletions(-)
+The reproducer is tests/mmap_store_after_extend.py
+in https://github.com/xerrni/linux-ntfs
 
-diff --git a/arch/arm64/boot/dts/qcom/sm8550-xiaomi-ishtar.dts b/arch/arm64/boot/dts/qcom/sm8550-xiaomi-ishtar.dts
-index 7c9d80a39be8..36c90ac86b6a 100644
---- a/arch/arm64/boot/dts/qcom/sm8550-xiaomi-ishtar.dts
-+++ b/arch/arm64/boot/dts/qcom/sm8550-xiaomi-ishtar.dts
-@@ -101,6 +101,16 @@ pmic_glink_sbu: endpoint {
- 		};
- 	};
- 
-+	vph_pwr: regulator-vph-pwr {
-+		compatible = "regulator-fixed";
-+		regulator-name = "vph_pwr";
-+		regulator-min-microvolt = <3700000>;
-+		regulator-max-microvolt = <3700000>;
-+
-+		regulator-always-on;
-+		regulator-boot-on;
-+	};
-+
- 	reserved-memory {
- 		xbl_ramdump_mem: xbl-ramdump-region@81200000 {
- 			reg = <0x0 0x81200000 0x0 0x280000>;
-@@ -112,10 +122,6 @@ dump_display_mem: dump-display-region@a4a80000 {
- 			no-map;
- 		};
- 
--		/*
--		 * The bootloader will only keep display hardware enabled
--		 * if this memory region is named exactly 'splash_region'
--		 */
- 		splash-region@b8000000 {
- 			reg = <0x0 0xb8000000 0x0 0x2b00000>;
- 			no-map;
-@@ -131,16 +137,6 @@ thermal-zones {
- 		/delete-node/ pm8010-n-thermal;
- 	};
- 
--	vph_pwr: vph-pwr-regulator {
--		compatible = "regulator-fixed";
--		regulator-name = "vph_pwr";
--		regulator-min-microvolt = <3700000>;
--		regulator-max-microvolt = <3700000>;
--
--		regulator-always-on;
--		regulator-boot-on;
--	};
--
- 	wcn7850-pmu {
- 		compatible = "qcom,wcn7850-pmu";
- 
+On ntfs-next it loses the store in six cases at 512-byte clusters, and
+with this patch all 95 checks pass. The patch also applies on top
+of v7 of the delalloc fixes, with the same results.
+---
+ fs/ntfs/file.c | 9 +++++++++
+ 1 file changed, 9 insertions(+)
 
--- 
-2.56.1
+diff --git a/fs/ntfs/file.c b/fs/ntfs/file.c
+index 31ff35176e0..d52ad509e99 100644
+--- a/fs/ntfs/file.c
++++ b/fs/ntfs/file.c
+@@ -827,6 +827,7 @@ static int ntfs_expand_for_write(struct ntfs_inode *ni, loff_t end)
+ {
+ 	struct ntfs_volume *vol = ni->vol;
+ 	struct ntfs_inode *mrec_ni = ntfs_base_inode(ni);
++	loff_t old_size = i_size_read(VFS_I(ni));
+ 	loff_t prealloc_size = 0;
+ 	int err;
+ 
+@@ -845,6 +846,14 @@ static int ntfs_expand_for_write(struct ntfs_inode *ni, loff_t end)
+ 	mutex_lock(&mrec_ni->mrec_lock);
+ 	err = ntfs_attr_expand(ni, end, prealloc_size);
+ 	mutex_unlock(&mrec_ni->mrec_lock);
++	/*
++	 * Write-protect the page that held the old end of file, so that the
++	 * next store to it through a shared mapping goes through
++	 * ->page_mkwrite(), as after truncate up and fallocate.
++	 */
++	if (!err)
++		ntfs_pagecache_extend(VFS_I(ni), old_size,
++				      i_size_read(VFS_I(ni)));
+ 
+ 	return err;
+ }
+
+---
+base-commit: dfefdcb22d581ba4606caf43720efbca72d6dd59
+change-id: 20261208-ntfs-write-pagecache-extend-7286909671ff
+
+Best regards,
+--  
+Ernest Borowski <ernest.borowski.git@proton.me>
 
