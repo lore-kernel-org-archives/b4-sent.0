@@ -1,11 +1,11 @@
 From: Alex Ainscow <aainscow@uk.ibm.com>
-Date: Wed, 09 Dec 2026 13:40:48 +0000
-Subject: [PATCH 05/25] libceph: read from the primary of a tier, a pool
- with tiers or a dedup pool
+Date: Wed, 09 Dec 2026 13:40:49 +0000
+Subject: [PATCH 06/25] libceph: define SERVER_OCTOPUS through
+ SERVER_UMBRELLA feature bits
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261209-libceph-ec-direct-reads-pool-migration-v1-5-855629aab191@uk.ibm.com>
+Message-Id: <20261209-libceph-ec-direct-reads-pool-migration-v1-6-855629aab191@uk.ibm.com>
 References: <20261209-libceph-ec-direct-reads-pool-migration-v1-0-855629aab191@uk.ibm.com>
 In-Reply-To: <20261209-libceph-ec-direct-reads-pool-migration-v1-0-855629aab191@uk.ibm.com>
 To: Ilya Dryomov <idryomov@gmail.com>, Alex Markuze <amarkuze@redhat.com>, 
@@ -15,68 +15,81 @@ Cc: Jeff Layton <jlayton@kernel.org>, Kees Cook <kees@kernel.org>,
  linux-kernel@vger.kernel.org, linux-hardening@vger.kernel.org, 
  Alex Ainscow <aainscow@uk.ibm.com>
 X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1796823656; l=2219;
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1796823656; l=3086;
  i=aainscow@uk.ibm.com; s=20261119; h=from:subject:message-id;
- bh=C3wkUNGxd/hSjisO8Ye043pSVhfwDUrELuQ1/C1KBuI=;
- b=w8WSVEgsOowNlfaJVWDLQr9Lp2pnqr+Xc0JpNCYeLOBiI03BD6JcAHGNT36xZnWDqDPObwUBG
- ESvu2yz4GNsD1eVrPKbL+h43i7Z73TF5cbt8poc1CWT1xbW4xnIzjvL
+ bh=EjLF1UBGslV31m/d2UiSMEqiFVwFn4N4QqPmLbicD7A=;
+ b=bneVtvN7PLZtrtoXT1fLMxTWfeHqLd5tZZQvzxC/P690ZbN21GkW0wVeONwFxrF3xHocLJPvb
+ qS8K6vZunssBHoQp+Sj7W/gJ5Yrar0ng4lCil4SjbO3hllsekQqalrN
 X-Developer-Key: i=aainscow@uk.ibm.com; a=ed25519;
  pk=VlrkYHn/ahAgYEx7wjI3JQeBO/6/uCw4k8oYcEnn6dE=
 X-Endpoint-Received: by B4 Relay for aainscow@uk.ibm.com/20261119 with auth_id=1568
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-A pool that is a cache tier, has tiers or has a dedup tier relies on its
-reads going to the primary, which applies the overlay and redirect
-logic.  A read that a replica or a shard answers goes without that
-logic and could return the wrong data.  With read_from_replica=balance
-or localize libceph sent reads to a replica all the same.
+Mirror ceph.git: add the server feature bits from Octopus through
+Umbrella and retire the old meanings of bits 31, 50, 52, 53 and 54, as
+ceph.git did.  None of these bits is advertised yet.
 
-This is a data integrity guard, not support for such pools: cache
-tiering and dedup are not supported with reads from replicas or shards,
-so those reads are turned off for them.  Clear
-CEPH_OSD_FLAG_BALANCE_READS and CEPH_OSD_FLAG_LOCALIZE_READS in
-calc_target() when the pool a request is sent to doesn't allow reads
-from non-primaries, as Objecter does since ceph commit 52c64257587
-("osdc: Clear balanced and localized read flags for tiered and dedup
-pools in _calc_target"), or when libceph couldn't read its dedup tier.
+Written with the help of Claude Code, an AI coding assistant.
 
-Found and fixed with the help of Claude Code, an AI coding assistant.
-
-Fixes: 117d96a04f00 ("libceph: support for balanced and localized reads")
 Signed-off-by: Alex Ainscow <aainscow@uk.ibm.com>
 ---
- net/ceph/osd_client.c | 11 +++++++++++
- 1 file changed, 11 insertions(+)
+ include/linux/ceph/ceph_features.h | 17 ++++++++++++-----
+ 1 file changed, 12 insertions(+), 5 deletions(-)
 
-diff --git a/net/ceph/osd_client.c b/net/ceph/osd_client.c
-index 5db6ecf1cdae..46e5ad810a85 100644
---- a/net/ceph/osd_client.c
-+++ b/net/ceph/osd_client.c
-@@ -1596,6 +1596,12 @@ static int pick_closest_replica(struct ceph_osd_client *osdc,
- 	return best_i;
- }
+diff --git a/include/linux/ceph/ceph_features.h b/include/linux/ceph/ceph_features.h
+index 1e4dce93a8a1..69b655543b8a 100644
+--- a/include/linux/ceph/ceph_features.h
++++ b/include/linux/ceph/ceph_features.h
+@@ -92,6 +92,7 @@ DEFINE_CEPH_FEATURE_RETIRED(14, 1, OMAP, HAMMER, JEWEL)
+ DEFINE_CEPH_FEATURE(14, 2, SERVER_KRAKEN)
+ DEFINE_CEPH_FEATURE(15, 1, MONENC)
+ DEFINE_CEPH_FEATURE_RETIRED(16, 1, QUERY_T, JEWEL, LUMINOUS)
++DEFINE_CEPH_FEATURE(16, 3, SERVER_OCTOPUS)
  
-+/* pg_pool_t::allows_nonprimary_reads() */
-+static bool allows_nonprimary_reads(const struct ceph_pg_pool_info *pi)
-+{
-+	return pi->tier_of < 0 && !pi->has_tiers && !pi->dedup_tier;
-+}
-+
- enum calc_target_result {
- 	CALC_TARGET_NO_ACTION = 0,
- 	CALC_TARGET_NEED_RESEND,
-@@ -1655,6 +1661,11 @@ static enum calc_target_result calc_target(struct ceph_osd_client *osdc,
- 		}
- 	}
+ DEFINE_CEPH_FEATURE_RETIRED(17, 1, INDEP_PG_MAP, JEWEL, LUMINOUS)
  
-+	/* a tier, a pool with tiers and a dedup pool need the primary */
-+	if (!allows_nonprimary_reads(pi))
-+		t->flags &= ~(CEPH_OSD_FLAG_BALANCE_READS |
-+			      CEPH_OSD_FLAG_LOCALIZE_READS);
-+
- 	__ceph_object_locator_to_pg(pi, &t->target_oid, &t->target_oloc, &pgid);
- 	last_pgid.pool = pgid.pool;
- 	last_pgid.seed = ceph_stable_mod(pgid.seed, t->pg_num, t->pg_num_mask);
+@@ -99,6 +100,7 @@ DEFINE_CEPH_FEATURE(18, 1, CRUSH_TUNABLES)
+ DEFINE_CEPH_FEATURE_RETIRED(19, 1, CHUNKY_SCRUB, JEWEL, LUMINOUS)
+ 
+ DEFINE_CEPH_FEATURE_RETIRED(20, 1, MON_NULLROUTE, JEWEL, LUMINOUS)
++DEFINE_CEPH_FEATURE(20, 3, SERVER_PACIFIC)
+ 
+ DEFINE_CEPH_FEATURE_RETIRED(21, 1, MON_GV, HAMMER, JEWEL)
+ DEFINE_CEPH_FEATURE(21, 2, SERVER_LUMINOUS)
+@@ -118,10 +120,12 @@ DEFINE_CEPH_FEATURE_RETIRED(28, 1, OSD_HBMSGS, HAMMER, JEWEL)
+ DEFINE_CEPH_FEATURE(28, 2, SERVER_MIMIC)
+ DEFINE_CEPH_FEATURE(29, 1, MDSENC)
+ DEFINE_CEPH_FEATURE(30, 1, OSDHASHPSPOOL)
+-DEFINE_CEPH_FEATURE(31, 1, MON_SINGLE_PAXOS)  // deprecate me
++DEFINE_CEPH_FEATURE_RETIRED(31, 1, MON_SINGLE_PAXOS, NAUTILUS, PACIFIC)
++DEFINE_CEPH_FEATURE(31, 3, SERVER_REEF)
+ DEFINE_CEPH_FEATURE_RETIRED(32, 1, OSD_SNAPMAPPER, JEWEL, LUMINOUS)
+ 
+ DEFINE_CEPH_FEATURE_RETIRED(33, 1, MON_SCRUB, JEWEL, LUMINOUS)
++DEFINE_CEPH_FEATURE(33, 3, SERVER_QUINCY)
+ 
+ DEFINE_CEPH_FEATURE_RETIRED(34, 1, OSD_PACKED_RECOVERY, JEWEL, LUMINOUS)
+ 
+@@ -148,12 +152,15 @@ DEFINE_CEPH_FEATURE(47, 1, MDS_QUOTA)
+ DEFINE_CEPH_FEATURE(48, 1, CRUSH_V4)
+ DEFINE_CEPH_FEATURE_RETIRED(49, 1, OSD_MIN_SIZE_RECOVERY, JEWEL, LUMINOUS)
+ DEFINE_CEPH_FEATURE_RETIRED(49, 1, OSD_PROXY_FEATURES, JEWEL, LUMINOUS) // overlap
++DEFINE_CEPH_FEATURE(49, 2, SERVER_SQUID)
+ 
+-DEFINE_CEPH_FEATURE(50, 1, MON_METADATA)
++DEFINE_CEPH_FEATURE_RETIRED(50, 1, MON_METADATA, MIMIC, OCTOPUS)
++DEFINE_CEPH_FEATURE(50, 2, SERVER_TENTACLE)
+ DEFINE_CEPH_FEATURE(51, 1, OSD_BITWISE_HOBJ_SORT)
+-DEFINE_CEPH_FEATURE(52, 1, OSD_PROXY_WRITE_FEATURES)
+-DEFINE_CEPH_FEATURE(53, 1, ERASURE_CODE_PLUGINS_V3)
+-DEFINE_CEPH_FEATURE(54, 1, OSD_HITSET_GMT)
++DEFINE_CEPH_FEATURE_RETIRED(52, 1, OSD_PROXY_WRITE_FEATURES, MIMIC, OCTOPUS)
++DEFINE_CEPH_FEATURE(52, 2, SERVER_UMBRELLA)
++DEFINE_CEPH_FEATURE_RETIRED(53, 1, ERASURE_CODE_PLUGINS_V3, MIMIC, OCTOPUS)
++DEFINE_CEPH_FEATURE_RETIRED(54, 1, OSD_HITSET_GMT, MIMIC, OCTOPUS)
+ DEFINE_CEPH_FEATURE(55, 1, HAMMER_0_94_4)
+ DEFINE_CEPH_FEATURE(56, 1, NEW_OSDOP_ENCODING)
+ DEFINE_CEPH_FEATURE(57, 1, MON_STATEFUL_SUB)
 
 -- 
 Git-155)
