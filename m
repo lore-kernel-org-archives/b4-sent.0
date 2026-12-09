@@ -1,11 +1,11 @@
 From: Minhang Zhang <sesame_h@qq.com>
-Date: Wed, 09 Dec 2026 09:06:32 +0800
-Subject: [PATCH RESEND v2 2/3] KVM: arm64: Save/Restore guest DISR_EL1
- whenever the host has RAS
+Date: Wed, 09 Dec 2026 09:06:33 +0800
+Subject: [PATCH RESEND v2 3/3] KVM: arm64: Only clamp MTE_frac when the VM
+ has MTE
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261209-kvmarm-resend-v2-20261208-v2-2-d5668bd97691@qq.com>
+Message-Id: <20261209-kvmarm-resend-v2-20261208-v2-3-d5668bd97691@qq.com>
 References: <20261209-kvmarm-resend-v2-20261208-v2-0-d5668bd97691@qq.com>
 In-Reply-To: <20261209-kvmarm-resend-v2-20261208-v2-0-d5668bd97691@qq.com>
 To: Marc Zyngier <maz@kernel.org>, Oliver Upton <oupton@kernel.org>
@@ -19,11 +19,11 @@ Cc: Fuad Tabba <fuad.tabba@linux.dev>, Joey Gouly <joey.gouly@arm.com>,
  kvmarm@lists.linux.dev, Minhang Zhang <zhangminhang@kylinos.cn>, 
  stable@vger.kernel.org
 X-Mailer: b4 0.14.3
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1796778398; l=3716;
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1796778398; l=2327;
  i=sesame_h@qq.com; s=20261208-kvmarm-qq; h=from:subject:message-id;
- bh=No5Raoax87Iq5/t2TkLC4tyr1JTR3jt89uaKOKjH3co=;
- b=jtDIyemiZjmi8oNc+oQxK531ltkWJnFwa/cUaO0z0xX4pUNW3HHlf1jTluRqOAViT4HRtj6FS
- Qga9UU6p4D7De36BhB4tiV/5K1mTI5hptVYYGqMoH1K3PDlsMldITIH
+ bh=SKJnc3YpRWleBASZUz2hSJ8ugfo3OhT+a9vvj1eDDOM=;
+ b=FNuvhTMSqKooF0CoBnkT2DrZF6R8Ac1C2eEugmm/Lnh1nx5qEHDI3cNUPwCI5ra/6Bu2jUFRJ
+ Hb0xNPi+UqgAixIMlSblhNdb/2HEhxYdMu7k2eYO5rLpGzq8LfNJYIt
 X-Developer-Key: i=sesame_h@qq.com; a=ed25519;
  pk=3LJtvnpnyAoAfSPUlwnVpl5KvsgRTVX/LO+lD7i9MMU=
 X-Endpoint-Received: by B4 Relay for sesame_h@qq.com/20261208-kvmarm-qq with auth_id=1795
@@ -31,93 +31,54 @@ List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
 From: Minhang Zhang <zhangminhang@kylinos.cn>
 
-__sysreg_save_el2_return_state() and __sysreg_restore_el2_return_state()
-gate the save/restore of VDISR_EL2 on ARM64_HAS_RAS_EXTN. That capability
-is only registered when CONFIG_ARM64_RAS_EXTN is enabled. However,
-HCR_EL2.AMO is part of HCR_GUEST_FLAGS and is set independently of that
-configuration option. With AMO set, guest accesses to DISR_EL1 are
-redirected to VDISR_EL2 on a RAS-capable host.
+On a host with ID_AA64PFR1_EL1.MTE == 2 and MTE_frac == 0xf,
+set_id_aa64pfr1_el1() rewrites a userspace MTE_frac value of 0 to 0xf.
+This preserves compatibility with older KVM versions that hid MTE_frac,
+without advertising asynchronous tag check faults that the host does
+not support.
 
-On such a host built with CONFIG_ARM64_RAS_EXTN=n, KVM skips saving and
-restoring VDISR_EL2 when switching guest contexts. A value left by one
-vCPU can therefore be observed by a subsequently scheduled vCPU on the
-same physical CPU, including one from another VM. The guest's own
-DISR_EL1 state is also not preserved correctly.
+The rewrite also applies to VMs without MTE. For these VMs,
+sanitise_id_aa64pfr1_el1() clears both MTE and MTE_frac, so userspace
+reads MTE_frac == 0. Writing that value back changes it to 0xf, which
+does not match the sanitised value of this non-writable field.
 
-Use the host's sanitised ID_AA64PFR0_EL1.RAS field to decide whether to
-save and restore VDISR_EL2, independently of CONFIG_ARM64_RAS_EXTN.
-Introduce host_has_ras() and use it in both paths and ctxt_has_ras().
-VHE reads the host's sanitised feature register table directly, while
-nVHE uses id_aa64pfr0_el1_sys_val, the copy populated at hyp init.
-has_vhe() is a compile-time constant in hyp code, so each object only
-references the implementation available in its execution environment.
+When restoring the register to a VM whose ID registers have not yet
+been finalised, this causes arm64_check_features() to return -E2BIG,
+which set_id_reg() translates to -EINVAL for KVM_SET_ONE_REG. This can
+prevent userspace from restoring a VM even though MTE is disabled.
 
-Fixes: c773ae2b3476 ("KVM: arm64: Save/Restore guest DISR_EL1")
+Checking the VM's MTE capability alone is insufficient: nested
+virtualisation also hides MTE and MTE_frac, even when that capability
+is enabled.
+
+Use the MTE field from KVM's sanitised ID register, which includes both
+the VM's MTE capability and the nested virtualisation restrictions.
+Only apply the compatibility rewrite when that field reports MTE2,
+leaving MTE_frac at zero for VMs where KVM hides MTE.
+
+Fixes: fe21ff5d4b46 ("KVM: arm64: Make MTE_frac masking conditional on MTE capability")
+Reviewed-by: Fuad Tabba <fuad.tabba@linux.dev>
 Signed-off-by: Minhang Zhang <zhangminhang@kylinos.cn>
 Cc: stable@vger.kernel.org
 ---
- arch/arm64/kvm/hyp/include/hyp/sysreg-sr.h | 30 +++++++++++++++++++++++++++---
- 1 file changed, 27 insertions(+), 3 deletions(-)
+ arch/arm64/kvm/sys_regs.c | 3 ++-
+ 1 file changed, 2 insertions(+), 1 deletion(-)
 
-diff --git a/arch/arm64/kvm/hyp/include/hyp/sysreg-sr.h b/arch/arm64/kvm/hyp/include/hyp/sysreg-sr.h
-index 4a008c8a696b..e90040d4c53c 100644
---- a/arch/arm64/kvm/hyp/include/hyp/sysreg-sr.h
-+++ b/arch/arm64/kvm/hyp/include/hyp/sysreg-sr.h
-@@ -117,11 +117,35 @@ static inline bool ctxt_has_s1poe(struct kvm_cpu_context *ctxt)
- 	return kvm_has_s1poe(kern_hyp_va(vcpu->kvm));
- }
- 
-+/*
-+ * Whether the host implements RAS is a property of the hardware, not of
-+ * CONFIG_ARM64_RAS_EXTN: ARM64_HAS_RAS_EXTN is only registered when that
-+ * config is enabled, yet HCR_EL2.AMO is set unconditionally, so VDISR_EL2
-+ * must be saved and restored whenever the host implements RAS.
-+ *
-+ * Read the sanitised ID_AA64PFR0_EL1.RAS field. VHE can reach the host's
-+ * sanitised register table directly; nVHE cannot, so it uses the copy made
-+ * at hyp init time. has_vhe() is a compile-time constant in hyp code, so
-+ * each object only references the branch it can link against.
-+ */
-+static inline bool host_has_ras(void)
-+{
-+	u64 pfr0;
-+
-+	if (has_vhe())
-+		pfr0 = read_sanitised_ftr_reg(SYS_ID_AA64PFR0_EL1);
-+	else
-+		pfr0 = kvm_nvhe_sym(id_aa64pfr0_el1_sys_val);
-+
-+	return SYS_FIELD_GET(ID_AA64PFR0_EL1, RAS, pfr0) !=
-+		ID_AA64PFR0_EL1_RAS_NI;
-+}
-+
- static inline bool ctxt_has_ras(struct kvm_cpu_context *ctxt)
+diff --git a/arch/arm64/kvm/sys_regs.c b/arch/arm64/kvm/sys_regs.c
+index 3eb872c11428..bdb8da50d74f 100644
+--- a/arch/arm64/kvm/sys_regs.c
++++ b/arch/arm64/kvm/sys_regs.c
+@@ -2364,8 +2364,9 @@ static int set_id_aa64pfr1_el1(struct kvm_vcpu *vcpu,
+ 			       const struct sys_reg_desc *rd, u64 user_val)
  {
- 	struct kvm_vcpu *vcpu;
+ 	u64 hw_val = read_sanitised_ftr_reg(SYS_ID_AA64PFR1_EL1);
++	u64 vm_val = kvm_read_sanitised_id_reg(vcpu, rd);
+ 	u64 mpam_mask = ID_AA64PFR1_EL1_MPAM_frac_MASK;
+-	u8 mte = SYS_FIELD_GET(ID_AA64PFR1_EL1, MTE, hw_val);
++	u8 mte = SYS_FIELD_GET(ID_AA64PFR1_EL1, MTE, vm_val);
+ 	u8 user_mte_frac = SYS_FIELD_GET(ID_AA64PFR1_EL1, MTE_frac, user_val);
+ 	u8 hw_mte_frac = SYS_FIELD_GET(ID_AA64PFR1_EL1, MTE_frac, hw_val);
  
--	if (!cpus_have_final_cap(ARM64_HAS_RAS_EXTN))
-+	if (!host_has_ras())
- 		return false;
- 
- 	vcpu = ctxt_to_vcpu(ctxt);
-@@ -208,7 +232,7 @@ static inline void __sysreg_save_el2_return_state(struct kvm_cpu_context *ctxt)
- 	if (!has_vhe() && ctxt->__hyp_running_vcpu)
- 		ctxt->regs.pstate	= read_sysreg_el2(SYS_SPSR);
- 
--	if (!cpus_have_final_cap(ARM64_HAS_RAS_EXTN))
-+	if (!host_has_ras())
- 		return;
- 
- 	if (!vserror_state_is_nested(ctxt_to_vcpu(ctxt)))
-@@ -361,7 +385,7 @@ static inline void __sysreg_restore_el2_return_state(struct kvm_cpu_context *ctx
- 	write_sysreg_el2(ctxt->regs.pc,			SYS_ELR);
- 	write_sysreg_el2(pstate,			SYS_SPSR);
- 
--	if (!cpus_have_final_cap(ARM64_HAS_RAS_EXTN))
-+	if (!host_has_ras())
- 		return;
- 
- 	if (!vserror_state_is_nested(ctxt_to_vcpu(ctxt)))
 
 -- 
 2.25.1
