@@ -1,14 +1,13 @@
 From: Suyuan Wang <shyckless@gmail.com>
-Subject: [PATCH v4 0/5] ASoC: arizona: Disable jack detection on teardown
-Date: Wed, 09 Dec 2026 12:36:30 +0000
-Message-Id: <20261209-arizona-jack-remove-v4-0-a4873503303d@gmail.com>
+Date: Wed, 09 Dec 2026 12:36:31 +0000
+Subject: [PATCH v4 1/5] ASoC: arizona-jack: Finish HPDET and reset state
+ when disabling jack detection
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-X-B4-Tracking: v=1; b=H4sIAE5LGWsC/yXMQQrCMBBG4auUWTsQo1jiVcRFnP7VqZjIREtp6
- d2NuvwW7y1UYIpCx2Yhw6hFc6rYbxqSW0xXsHbV5J0/bL0LHE3nnCIPUe5seOQR3O6k6+F8aIN
- QLZ+GXqff9XT+u7wvA+T1XdG6fgBGWAEhdwAAAA==
-X-Change-ID: 20261209-arizona-jack-remove-73cdfe02979c
+Message-Id: <20261209-arizona-jack-remove-v4-1-a4873503303d@gmail.com>
+References: <20261209-arizona-jack-remove-v4-0-a4873503303d@gmail.com>
+In-Reply-To: <20261209-arizona-jack-remove-v4-0-a4873503303d@gmail.com>
 To: broonie@kernel.org, hansg@kernel.org, lgirdwood@gmail.com
 Cc: linux-kernel@vger.kernel.org, perex@perex.cz, 
  patches@opensource.cirrus.com, linux-sound@vger.kernel.org, 
@@ -17,88 +16,110 @@ Cc: linux-kernel@vger.kernel.org, perex@perex.cz,
  pierre-louis.bossart@linux.dev, ckeepax@opensource.cirrus.com, 
  cezary.rojewski@intel.com
 X-Mailer: b4 0.15.2
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1796819791; l=3771;
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1796819791; l=4075;
  i=shyckless@gmail.com; s=default; h=from:subject:message-id;
- bh=ZHPxp6ZsBnjL+lt9ytQTHvPUa10JYIQTiIc9LozPU3w=;
- b=AlKxKdaLbxDZx+VaDfPtf7AafOVqfTp3ANexehZrnDeGtCfwmLu6MKecTqflJyoERdkGOjJTC
- 1PIoQliR64jCE0SEruD2/1hEnlga6sLCJ4PmtxdWRUwveWwhSu4Wml8
+ bh=M3CF5WxWy9wyo1vKZT++/tqFgsY5GIu1Qn7RVJjiQdA=;
+ b=wnxuC7Wh5GtXRPp4gT0mptsaU9NT4Mw4eKQFAuilC0m+9xQAQAUj4ZwtwFjS7Znt55NrCTcj4
+ nMoHZGOIucXBIVLGOpxrOSikhSceJacWY1gj15bGMnVBjWOR3O6CZo/
 X-Developer-Key: i=shyckless@gmail.com; a=ed25519;
  pk=pMtccVGiWES3bV+7YBFuBclkvq2n2HBHQ5azaBrK2lY=
 X-Endpoint-Received: by B4 Relay for shyckless@gmail.com/default with auth_id=1498
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-The arizona codecs (wm5102, wm5110, wm8997, wm8998) keep their jack
-detection interrupts requested until set_jack(NULL) is called, and
-bytcr_wm5102, the only machine driver that sets a jack on them, never
-calls it. 5/5 adds an exit callback to bytcr_wm5102 that does, as Hans
-suggested.
+From: Suyuan Wang <stevewong@hust.edu.cn>
 
-set_jack(NULL) ends up in arizona_jack_disable_jack_detect(), so 1-3 fix
-that first: it leaks a running headphone measurement and keeps stale
-detection state (1/5), only writes the register cache when the chip is
-runtime suspended (2/5), and stops MICD by hand instead of through
-arizona_stop_mic(), which leaves part of the mic detection setup behind
-(3/5). 4/5 fixes a use-after-free of the micd-pol GPIO when the codec is
-unbound while the card is still bound.
+arizona_jack_disable_jack_detect() frees the jack interrupts and cancels
+the detection works, but leaves two things behind.
 
-Hans also pointed out that bytcht_cx2072x, bytcht_es8316 and
-bytcr_rt5640 have the same problem, and bytcr_rt5651 has it too. Fixes
-for those are in a separate series.
+If a headphone measurement is running, arizona_hpdet_irq() would end it:
+it clears the HP clamp and drops the runtime PM reference taken by
+arizona_identify_headphone(). With the HPDET interrupt freed, neither
+happens, so the clamp stays set and the PM reference is leaked.
 
-Based on next-20261207. Compile tested on x86_64 (W=1, no new
-warnings). I don't have hardware with these codecs.
+The detection state is also kept. If jack detection is enabled again,
+for example when the card is bound again, last_jackdet still holds the
+old jack state, so arizona_jackdet() suppresses the first event as a
+duplicate and an inserted jack is not reported. hpdet_done is still set,
+so headphone detection is skipped.
 
-Changes in v4:
-- 3/5: call arizona_stop_mic() instead of duplicating its rev A
-  sequence (Charles). That also restores the MICVDD bypass and disables
-  a forced MICBIAS pin. Fixes now points at 00053de52231, which added
-  the open-coded version (Sashiko).
-- 2/5, 4/5: add Charles's Reviewed-by.
-- 1/5, 2/5, 5/5: add Hans's Reviewed-by.
-- No other changes.
+Free the HPDET interrupt last, after the other interrupts are freed and
+the works are cancelled, so that no new measurement can start. Then wait
+for a running measurement and undo its setup, as the jack removal path
+in arizona_jackdet() also waits for it. The measurement completes while
+the interrupt is masked, so also clear the HPDET status bit, otherwise
+it can fire as soon as the interrupt is requested again. Finally reset the
+detection state to what arizona_jack_codec_dev_probe() sets up.
 
-Changes in v3:
-- 5/5 (was 2/2): drop the codec changes and add an exit callback to
-  bytcr_wm5102 instead, since the driver that sets the jack should
-  clear it (Hans).
-- 1/5: free the HPDET IRQ last, after the other IRQs and the works, so
-  that no new measurement can start while disabling (Sashiko).
-- 1/5: clear the HPDET status bit latched while the IRQ is masked
-  (Sashiko).
-- 1/5: hpdet_id_gpio is not reset, since a516c1f40ea4 ("ASoC: arizona:
-  drop unused HPDET accessory ID support") removed it in for-next. There
-  is a note for backports below the --- line.
-- New 2/5: hold a runtime PM reference while disabling jack detection
-  (Sashiko, on v2 2/2).
-- New 3/5: restore the wm5102 rev A register 0x294 when MICD is turned
-  off there (Sashiko, on v2 2/2).
-- New 4/5: put the micd-pol GPIO through devres instead of in the codec
-  remove callback. v2 2/2 handled this by unregistering the component
-  first in remove, which is gone now (Sashiko, on v1).
-
-Changes in v2:
-- New patch 1/2: finish a running HPDET measurement and reset the
-  detection state when disabling jack detection (Sashiko).
-- 2/2: register the component explicitly and unregister it first in
-  the platform remove callback (Sashiko).
-
-v3: https://lore.kernel.org/all/20261208111622.1453-1-shyckless@gmail.com/
-v2: https://lore.kernel.org/all/20261207-arizona-jack-remove-v2-0-1b6e02205b07@gmail.com/
-v1: https://lore.kernel.org/all/20261124-arizona-jack-remove-v1-1-11d8ec426a41@gmail.com/
+Fixes: ffcc84b9e814 ("ASoC: arizona-jack: convert into a helper library for codec drivers")
+Cc: stable@vger.kernel.org
+Reviewed-by: Hans de Goede <johannes.goede@oss.qualcomm.com>
+Co-developed-by: Kaixuan Li <kaixuan.li@ntu.edu.sg>
+Signed-off-by: Kaixuan Li <kaixuan.li@ntu.edu.sg>
+Signed-off-by: Suyuan Wang <stevewong@hust.edu.cn>
 ---
-Suyuan Wang (5):
-      ASoC: arizona-jack: Finish HPDET and reset state when disabling jack detection
-      ASoC: arizona-jack: Keep the device resumed while disabling jack detection
-      ASoC: arizona-jack: Use arizona_stop_mic() when disabling jack detection
-      ASoC: arizona-jack: Put the micd-pol GPIO only after the component is gone
-      ASoC: Intel: bytcr_wm5102: Disable jack detection on exit
+Older trees still have hpdet_id_gpio, which a516c1f40ea4 ("ASoC: arizona:
+drop unused HPDET accessory ID support") removed. A backport there
+should also clear it after the measurement, as arizona_hpdet_irq() does:
 
- sound/soc/codecs/arizona-jack.c       | 70 +++++++++++++++++++++++------------
- sound/soc/codecs/arizona.h            |  1 -
- sound/soc/codecs/wm5102.c             |  3 --
- sound/soc/codecs/wm5110.c             |  3 --
- sound/soc/codecs/wm8997.c             |  3 --
- sound/soc/codecs/wm8998.c             |  3 --
- sound/soc/intel/boards/bytcr_wm5102.c |  8 ++++
- 7 files changed, 55 insertions(+), 36 deletions(-)
+	if (info->hpdet_id_gpio)
+		gpiod_set_value_cansleep(info->hpdet_id_gpio, 0);
+---
+ sound/soc/codecs/arizona-jack.c | 28 +++++++++++++++++++++++++++-
+ 1 file changed, 27 insertions(+), 1 deletion(-)
+
+diff --git a/sound/soc/codecs/arizona-jack.c b/sound/soc/codecs/arizona-jack.c
+index 6f2286eb7cbe..e549d2eb2897 100644
+--- a/sound/soc/codecs/arizona-jack.c
++++ b/sound/soc/codecs/arizona-jack.c
+@@ -1409,13 +1409,32 @@ static int arizona_jack_disable_jack_detect(struct arizona_priv *info)
+ 
+ 	arizona_set_irq_wake(arizona, jack_irq_rise, 0);
+ 	arizona_set_irq_wake(arizona, jack_irq_fall, 0);
+-	arizona_free_irq(arizona, ARIZONA_IRQ_HPDET, info);
+ 	arizona_free_irq(arizona, ARIZONA_IRQ_MICDET, info);
+ 	arizona_free_irq(arizona, jack_irq_rise, info);
+ 	arizona_free_irq(arizona, jack_irq_fall, info);
+ 	cancel_delayed_work_sync(&info->micd_detect_work);
+ 	cancel_delayed_work_sync(&info->micd_timeout_work);
+ 
++	/*
++	 * Nothing can start a headphone measurement any more, so the HPDET
++	 * IRQ goes last. A measurement that is still running can't be
++	 * aborted and nothing will finish it now, so wait for it and undo
++	 * its setup here.
++	 */
++	arizona_free_irq(arizona, ARIZONA_IRQ_HPDET, info);
++	if (info->hpdet_active) {
++		arizona_hpdet_wait(info);
++		/* The IRQ is masked, clear the status bit it latched */
++		regmap_write(arizona->regmap, ARIZONA_INTERRUPT_STATUS_3,
++			     ARIZONA_HPDET_EINT1);
++		regmap_update_bits(arizona->regmap, ARIZONA_HEADPHONE_DETECT_1,
++				   ARIZONA_HP_IMPEDANCE_RANGE_MASK |
++				   ARIZONA_HP_POLL, 0);
++		arizona_extcon_hp_clamp(info, false);
++		pm_runtime_put_autosuspend(arizona->dev);
++		info->hpdet_active = false;
++	}
++
+ 	ret = regmap_update_bits_check(arizona->regmap, ARIZONA_MIC_DETECT_1,
+ 				       ARIZONA_MICD_ENA, 0,
+ 				       &change);
+@@ -1434,6 +1453,13 @@ static int arizona_jack_disable_jack_detect(struct arizona_priv *info)
+ 	arizona_clk32k_disable(arizona);
+ 	info->jack = NULL;
+ 
++	/* Start from scratch if jack detection is enabled again */
++	info->last_jackdet = ~(ARIZONA_MICD_CLAMP_STS | ARIZONA_JD1_STS);
++	info->detecting = false;
++	info->mic = false;
++	info->jack_flips = 0;
++	info->hpdet_done = false;
++
+ 	return 0;
+ }
+ 
+
+-- 
+2.34.1
 
