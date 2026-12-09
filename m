@@ -1,11 +1,11 @@
 From: Ackerley Tng <ackerleytng@google.com>
-Date: Wed, 09 Dec 2026 08:38:48 -0800
-Subject: [PATCH v2 8/9] selftests: net: af_unix: Run fixture teardown on
- early XFAIL exit
+Date: Wed, 09 Dec 2026 08:38:49 -0800
+Subject: [PATCH v2 9/9] selftests: nfsd: Run fixture teardown on fatal
+ helper exit
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261209-selftest-teardown-from-anywhere-v2-8-fa01689bdf1a@google.com>
+Message-Id: <20261209-selftest-teardown-from-anywhere-v2-9-fa01689bdf1a@google.com>
 References: <20261209-selftest-teardown-from-anywhere-v2-0-fa01689bdf1a@google.com>
 In-Reply-To: <20261209-selftest-teardown-from-anywhere-v2-0-fa01689bdf1a@google.com>
 To: Shuah Khan <shuah@kernel.org>, Kees Cook <kees@kernel.org>, 
@@ -30,42 +30,43 @@ Cc: linux-kselftest@vger.kernel.org, linux-kernel@vger.kernel.org,
  =?utf-8?q?Thomas_Wei=C3=9Fschuh?= <linux@weissschuh.net>, 
  Ackerley Tng <ackerleytng@google.com>
 X-Mailer: b4 0.17-dev
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1796834577; l=1161;
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1796834577; l=1133;
  i=ackerleytng@google.com; s=20260225; h=from:subject:message-id;
- bh=YgHmtdxzXHwBZ96zfJawrXB44SlXtWGhp9MvWd8SDRk=;
- b=YTy0VIVpzGks5Pg/yMFuaYLY7/rU2C2C10HYImWXhKGKRn82aBCXvwl2dzXVaQD897M95Im0f
- wlStQEJVwktBZH/vLeUrZHCv5+aw+WHeAsPoUGDtKqIQKz/gyzTmf08
+ bh=oysUpHYK/6wovpz/gWBFS0SU3XPT67hy1weM4BjeMaE=;
+ b=HGgTAXFJtAYBx3MutY19EkuLeG5jYKIYqP+mcIRTAn77R7UA0O5MtuMG5uujeZQJVSn66WkSM
+ zzY3ruiKE0wDr/P/me1Dfa8i4UxXzMi8/TPFtwMvGm1dAi2gUA7f111
 X-Developer-Key: i=ackerleytng@google.com; a=ed25519;
  pk=sAZDYXdm6Iz8FHitpHeFlCMXwabodTm7p8/3/8xUxuU=
 X-Endpoint-Received: by B4 Relay for ackerleytng@google.com/20260225 with auth_id=649
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-Calling exit() directly inside a fixture test bypasses in-child fixture
-teardown. As an example, in unix_connreset.c, the datagram variant
-always takes the early XFAIL exit path, skipping fixture teardown and
-leaking the temporary Unix socket file on disk.
+Calling exit() directly from a fatal error helper inside a fixture test
+bypasses in-child fixture teardown. As an example, in
+nfsd_netlink_listener.c, hitting the fatal helper skips fixture teardown,
+leaving active listeners and threads pinning the test network namespace
+and leaving the userspace rpcbind daemon running.
 
-Use the harness exit helper so the socket fixture is torn down before
-exiting with XFAIL.
+Use the harness exit helper so the active fixture is torn down before
+exiting.
 
 Signed-off-by: Ackerley Tng <ackerleytng@google.com>
 ---
- tools/testing/selftests/net/af_unix/unix_connreset.c | 2 +-
+ tools/testing/selftests/nfsd/nfsd_netlink_listener.c | 2 +-
  1 file changed, 1 insertion(+), 1 deletion(-)
 
-diff --git a/tools/testing/selftests/net/af_unix/unix_connreset.c b/tools/testing/selftests/net/af_unix/unix_connreset.c
-index 08c1de8f5a98f..2f37157448a48 100644
---- a/tools/testing/selftests/net/af_unix/unix_connreset.c
-+++ b/tools/testing/selftests/net/af_unix/unix_connreset.c
-@@ -164,7 +164,7 @@ TEST_F(unix_sock, reset_closed_embryo)
- 		snprintf(_metadata->results->reason,
- 			 sizeof(_metadata->results->reason),
- 			 "Test only applies to SOCK_STREAM and SOCK_SEQPACKET");
--		exit(KSFT_XFAIL);
-+		test_harness_exit(KSFT_XFAIL);
- 	}
+diff --git a/tools/testing/selftests/nfsd/nfsd_netlink_listener.c b/tools/testing/selftests/nfsd/nfsd_netlink_listener.c
+index bef7e8b1ee71c..c708987db2942 100644
+--- a/tools/testing/selftests/nfsd/nfsd_netlink_listener.c
++++ b/tools/testing/selftests/nfsd/nfsd_netlink_listener.c
+@@ -63,7 +63,7 @@ static char last_extack[128];
+ static void die(const char *msg)
+ {
+ 	perror(msg);
+-	exit(1);
++	test_harness_exit(1);
+ }
  
- 	/* Close server without accept()ing */
+ /* ------------------- minimal generic-netlink plumbing ------------------- */
 
 -- 
 2.56.1.987.g2ec0ab4260-goog
