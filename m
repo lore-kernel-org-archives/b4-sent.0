@@ -1,85 +1,151 @@
-From: Ian Dempsey <i@ijd.io>
-Date: Wed, 09 Dec 2026 01:15:42 -0800
-Subject: [PATCH v2] drm: panel-orientation-quirks: Add Chuwi MiniBook X
-MIME-Version: 1.0
+From: Bin Luo <luob87709@gmail.com>
+To: Ming Lei <tom.leiming@gmail.com>, Jens Axboe <axboe@kernel.dk>
+Cc: linux-block@vger.kernel.org, linux-kernel@vger.kernel.org
+Subject: [PATCH] ublk: prevent opening or starting a device after deletion
+ begins
+Date: Wed, 09 Dec 2026 17:31:37 +0800
+Message-ID: <20261209093137.490-1-luob87709@gmail.com>
 Content-Type: text/plain; charset="utf-8"
-Content-Transfer-Encoding: 7bit
-Message-Id: <20261209-minibook-x-v2-v2-1-6b7a1a93b69c@ijd.io>
-X-B4-Tracking: v=1; b=H4sIAAAAAAAC/6tWKk4tykwtVrJSqFYqSi3LLM7MzwNyjHQUlJIzE
- vPSU3UzU4B8JSMDIzNDIwNL3dzMvMyk/Pxs3QrdMiNdY8tEI0OLJENjc0MLJaCegqLUtMwKsHn
- RsRB+cWlSVmpyCcgQpdpaAJtMHRBxAAAA
-X-Change-ID: 20261209-minibook-x-v2-39a218b13718
-To: Maarten Lankhorst <maarten.lankhorst@linux.intel.com>, 
- Maxime Ripard <mripard@kernel.org>, Thomas Zimmermann <tzimmermann@suse.de>
-Cc: David Airlie <airlied@gmail.com>, Simona Vetter <simona@ffwll.ch>, 
- Hans de Goede <hansg@kernel.org>, 
- Ibrahim Burak Yorulmaz <iburaky.dev@gmail.com>, 
- dri-devel@lists.freedesktop.org, linux-kernel@vger.kernel.org, 
- stable@vger.kernel.org, Ian Dempsey <i@ijd.io>
-X-Mailer: b4 0.15.2
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1796807741; l=2053;
- i=i@ijd.io; s=20261209; h=from:subject:message-id;
- bh=liYCIVT3J3j662+aLOmdBviBlTzBaMGA46jmIHPizf0=;
- b=K2CYF/bRVHlTZNLst3TNWLOAfuUUjX261YtFDkblt/JlYHt3YA2NJfWeqLCCGrKfA6+ljikVN
- 9O8Gc9j7+8YCcBQILpt1rsGGBelIj7toeLmrdMNFltqVqhA9UYuOwt2
-X-Developer-Key: i=i@ijd.io; a=ed25519;
- pk=59PwwNIHL2gReUEzF0nszVmEC9EPlp+2S5qVnhY+RgE=
-X-Endpoint-Received: by B4 Relay for i@ijd.io/20261209 with auth_id=1810
+Content-Transfer-Encoding: 8bit
+MIME-Version: 1.0
+X-Mailer: b4 0.16.0
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1796808697; l=4902;
+ i=luob87709@gmail.com; h=from:subject:message-id;
+ bh=XA7resCsXj4oRAQlVqt8CJi4q4nYx9o0jSeF1UvNWm8=;
+ b=sfShqcgg5Rc/oFVF1oNAXuOq17Tf3j++99plwqnGVnHZqVi1rMqmDkvB7BW8MzFzpPWjVBIpd
+ gkxyS6FVa2gBtWXkewzFgRMopncbBofwLMoTWWTOwX+C5Q1mzEFaN/9
+X-Developer-Key: i=luob87709@gmail.com; a=ed25519;
+ pk=qac/JyfPpjPD91IsbcZY5AvHG2LdM5meIPeVzh4kuN0=
+X-Endpoint-Received: by B4 Relay for luob87709@gmail.com/default with auth_id=1739
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-From: Ibrahim Burak Yorulmaz <iburaky.dev@gmail.com>
+From: Bin Luo <luob87709@gmail.com>
 
-The Chuwi MiniBook X (CWI558) uses a tablet screen which is oriented
-incorrectly by default. This adds a DMI quirk to rotate the panel into
-the correct orientation.
+In ublk_ctrl_del_dev(), UB_STATE_DELETED is claimed atomically before
+calling ublk_remove(), which runs ublk_stop_dev() and then
+cdev_device_del(). When no server holds /dev/ublkcN open at the time
+ublk_stop_dev() runs, ublk_get_ch_file() returns NULL so
+UB_STATE_STOPPING is not set and nr_queue_ready waiters are not woken.
 
-The match also covers the MiniBook X U300 (2026), which reports the
-same DMI product name and uses the same 1200x1920 portrait panel,
-mounted the same way.
+Before cdev_device_del() finishes unregistering the character device, a
+concurrent open() on /dev/ublkcN can enter ublk_ch_open(), which does
+not check UB_STATE_DELETED and succeeds while pinning ub->cdev_dev via
+cdev_get(). After DEL_DEV_ASYNC returns 0 and removes /dev/ublkcN, that
+server can still submit FETCH requests and issue UBLK_U_CMD_START_DEV.
+Because ublk_ctrl_start_dev() checks UB_STATE_STOPPING but not
+UB_STATE_DELETED, it allocates and calls add_disk() for /dev/ublkbN on
+an already-deleted device.
 
-Signed-off-by: Ibrahim Burak Yorulmaz <iburaky.dev@gmail.com>
-Cc: stable@vger.kernel.org
-Tested-by: Ian Dempsey <i@ijd.io> # MiniBook X U300
-Signed-off-by: Ian Dempsey <i@ijd.io>
+With UBLK_F_USER_RECOVERY, closing /dev/ublkcN then leaves /dev/ublkbN
+live in UBLK_S_DEV_QUIESCED while /dev/ublkcN is already gone (making
+recovery impossible) and UB_STATE_DELETED is already set (causing any
+subsequent synchronous UBLK_U_CMD_DEL_DEV to skip ublk_remove() and wait
+indefinitely for ublk_idr_freed()). For UBLK_F_UNPRIVILEGED_DEV,
+unprivileged_ublks_added has also already been decremented. Similarly,
+if UBLK_U_CMD_START_DEV or UBLK_U_CMD_END_USER_RECOVERY is already
+sleeping in ublk_wait_dev_ready_and_lock() when DEL_DEV runs with no
+server attached, ublk_stop_dev() returns without waking nr_queue_ready,
+leaving both the waiter and DEL_DEV blocked.
+
+Fix this by:
+ - Checking UB_STATE_DELETED under ub->cancel_mutex in ublk_ch_open(),
+   serializing with ublk_get_ch_file() in ublk_stop_dev(), and clearing
+   UB_STATE_OPEN with -ENODEV if deletion has started.
+ - Including UB_STATE_DELETED in ublk_dev_ready_or_stopping() and waking
+   ub->nr_queue_ready in ublk_stop_dev() whenever UB_STATE_DELETED is
+   set even if no char file is attached.
+ - Rejecting UB_STATE_DELETED with -ENODEV under ub->mutex in
+   ublk_ctrl_start_dev(), ublk_ctrl_start_recovery(), and
+   ublk_ctrl_end_recovery().
+
+Fixes: 71f28f3136af ("ublk_drv: add io_uring based userspace block driver")
+Signed-off-by: Bin Luo <luob87709@gmail.com>
 ---
-v2:
-- Use the drm: panel-orientation-quirks: subject prefix (v1 used
-  platform/x86:).
-- Mention that the match also covers the MiniBook X U300, and add a
-  Tested-by from that model: on 7.3.7 with this patch and no video= or
-  fbcon= parameters, DSI-1 reports "panel orientation: Right Side Up"
-  and the console and desktop come up upright.
-- Add Cc: stable.
-- Resent on Ibrahim's behalf, with his authorship kept.
+ drivers/block/ublk_drv.c | 30 +++++++++++++++++++++++++-----
+ 1 file changed, 25 insertions(+), 5 deletions(-)
 
-v1: https://lore.kernel.org/all/20250708004739.9792-1-iburaky.dev@gmail.com/
----
- drivers/gpu/drm/drm_panel_orientation_quirks.c | 6 ++++++
- 1 file changed, 6 insertions(+)
+diff --git a/drivers/block/ublk_drv.c b/drivers/block/ublk_drv.c
+index 0699f22714fd..20339822caa1 100644
+--- a/drivers/block/ublk_drv.c
++++ b/drivers/block/ublk_drv.c
+@@ -2420,9 +2420,14 @@ static int ublk_ch_open(struct inode *inode, struct file *filp)
+ 
+ 	if (test_and_set_bit(UB_STATE_OPEN, &ub->state))
+ 		return -EBUSY;
++	mutex_lock(&ub->cancel_mutex);
++	if (test_bit(UB_STATE_DELETED, &ub->state)) {
++		mutex_unlock(&ub->cancel_mutex);
++		clear_bit(UB_STATE_OPEN, &ub->state);
++		return -ENODEV;
++	}
+ 	filp->private_data = ub;
+ 	ub->ublksrv_tgid = current->tgid;
+-	mutex_lock(&ub->cancel_mutex);
+ 	ub->ch_file = filp;
+ 	mutex_unlock(&ub->cancel_mutex);
+ 	return 0;
+@@ -3094,12 +3099,13 @@ static void ublk_stop_dev(struct ublk_device *ub)
+ 	}
+ 	mutex_unlock(&ub->mutex);
+ 
++	/* wake a START_DEV waiting for the device to get ready */
++	if (file || test_bit(UB_STATE_DELETED, &ub->state))
++		wake_up_var(&ub->nr_queue_ready);
++
+ 	/* no server: nothing to cancel */
+ 	if (!file)
+ 		return;
+-
+-	/* wake a START_DEV waiting for the device to get ready */
+-	wake_up_var(&ub->nr_queue_ready);
+ 	ublk_cancel_dev(ub);
+ 	__fput_sync(file);
+ }
+@@ -4562,7 +4568,8 @@ static bool ublk_validate_user_pid(struct ublk_device *ub, pid_t ublksrv_pid)
+ 
+ static bool ublk_dev_ready_or_stopping(const struct ublk_device *ub)
+ {
+-	return ublk_dev_ready(ub) || test_bit(UB_STATE_STOPPING, &ub->state);
++	return ublk_dev_ready(ub) || test_bit(UB_STATE_STOPPING, &ub->state) ||
++		test_bit(UB_STATE_DELETED, &ub->state);
+ }
+ 
+ /*
+@@ -4672,6 +4679,10 @@ static int ublk_ctrl_start_dev(struct ublk_device *ub,
+ 	if (ublk_wait_dev_ready_and_lock(ub))
+ 		return -EINTR;
+ 
++	if (test_bit(UB_STATE_DELETED, &ub->state)) {
++		ret = -ENODEV;
++		goto out_unlock;
++	}
+ 	if (!ublk_validate_user_pid(ub, ublksrv_pid)) {
+ 		ret = -EINVAL;
+ 		goto out_unlock;
+@@ -5256,6 +5267,10 @@ static int ublk_ctrl_start_recovery(struct ublk_device *ub)
+ 	int ret = -EINVAL;
+ 
+ 	mutex_lock(&ub->mutex);
++	if (test_bit(UB_STATE_DELETED, &ub->state)) {
++		ret = -ENODEV;
++		goto out_unlock;
++	}
+ 	if (ublk_nosrv_should_stop_dev(ub))
+ 		goto out_unlock;
+ 	/*
+@@ -5303,6 +5318,11 @@ static int ublk_ctrl_end_recovery(struct ublk_device *ub,
+ 	pr_devel("%s: All FETCH_REQs received, dev id %d\n", __func__,
+ 		 header->dev_id);
+ 
++	if (test_bit(UB_STATE_DELETED, &ub->state)) {
++		ret = -ENODEV;
++		goto out_unlock;
++	}
++
+ 	if (!ublk_validate_user_pid(ub, ublksrv_pid)) {
+ 		ret = -EINVAL;
+ 		goto out_unlock;
+-- 
+2.43.0
 
-diff --git a/drivers/gpu/drm/drm_panel_orientation_quirks.c b/drivers/gpu/drm/drm_panel_orientation_quirks.c
-index 813a204cd..1b30f6669 100644
---- a/drivers/gpu/drm/drm_panel_orientation_quirks.c
-+++ b/drivers/gpu/drm/drm_panel_orientation_quirks.c
-@@ -283,6 +283,12 @@ static const struct dmi_system_id orientation_data[] = {
- 		  DMI_EXACT_MATCH(DMI_PRODUCT_NAME, "Hi10 pro tablet"),
- 		},
- 		.driver_data = (void *)&lcd1200x1920_rightside_up,
-+	}, {	/* Chuwi MiniBook X (CWI558) */
-+		.matches = {
-+		  DMI_MATCH(DMI_SYS_VENDOR, "CHUWI"),
-+		  DMI_EXACT_MATCH(DMI_PRODUCT_NAME, "MiniBook X"),
-+		},
-+		.driver_data = (void *)&lcd1200x1920_rightside_up,
- 	}, {	/* Dynabook K50 */
- 		.matches = {
- 		  DMI_EXACT_MATCH(DMI_SYS_VENDOR, "Dynabook Inc."),
-
----
-base-commit: 19cc08c1a6a650f8e54c0461ff198be6448f425d
-change-id: 20261209-minibook-x-v2-39a218b13718
-
-Best regards,
---  
-Ian Dempsey <i@ijd.io>
 
