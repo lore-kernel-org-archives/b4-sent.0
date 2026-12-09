@@ -1,162 +1,104 @@
-From: James Sawyer <james@jamessawyer.co.uk>
-Date: Wed, 09 Dec 2026 17:22:46 +0000
-Subject: [PATCH 5.10.y] tcp: ipv6: do not read ireq->pktopts from
- tcp_v6_send_synack()
+From: Suyuan Wang <shyckless@gmail.com>
+Date: Wed, 09 Dec 2026 17:25:05 +0000
+Subject: [PATCH RFC] accel/ivpu: Require CAP_PERFMON to start the metric
+ streamer
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261209-pktopts-5-10-y-v1-1-693e08a16041@jamessawyer.co.uk>
-X-B4-Tracking: v=1; b=H4sIAAAAAAAC/yWMQQ6CQAwAv0J6tqRdBJWvGA+wVq0msNmuBkL4O
- 6seZ5KZBUyiikFbLBDlo6bjkIF3BfhHN9wF9ZoZHLmGHZ0wvNIYkmGNTDij3xP7A3PfHCvIUYh
- y0+k3PENdMpUzXP7e3v1TfPreYF03ohcov3oAAAA=
-X-Change-ID: 20261209-pktopts-5-10-y-c401c711b683
-To: stable@vger.kernel.org
-Cc: Eric Dumazet <edumazet@kernel.org>, netdev@vger.kernel.org, 
- Anvik Loitongbam <permissiontogallop@gmail.com>, 
- Yingjie Wang <x-professor@outlook.com>, 
- Jiayuan Chen <jiayuan.chen@linux.dev>, Neal Cardwell <ncardwell@google.com>, 
- Kuniyuki Iwashima <kuniyu@google.com>, Paolo Abeni <pabeni@redhat.com>
-X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1796836967; l=5929;
- i=james@jamessawyer.co.uk; s=20261203; h=from:subject:message-id;
- bh=8ATx9K5dIrn95+d1ho5jQGPTF6fUIXrj3A2YMbPk3dA=;
- b=K9/0mSG9IyssU0ETOFKdGeRVro9xs/zWVBa4khL2/IZlpEIhJ4KSRHZl0cTZ+cCfVDwKIJZ6/
- Z66arkWoxRnAv/cZ4cX5vOKZ5G2Am6MO29QqENI7Q+0STO22s22P78w
-X-Developer-Key: i=james@jamessawyer.co.uk; a=ed25519;
- pk=97d0xHacZOmlJXs5Pj8Vv8mVWW2CBNhqBLMVT3VQjis=
-X-Endpoint-Received: by B4 Relay for james@jamessawyer.co.uk/20261203 with auth_id=1733
+Message-Id: <20261209-ivpu-ms-rfc-v1-1-090dc16b4d01@gmail.com>
+X-B4-Tracking: v=1; b=H4sIAPCOGWsC/6tWKk4tykwtVrJSqFYqSi3LLM7MzwNyDHUUlJIzE
+ vPSU3UzU4B8JSMDIzNDIwNL3cyyglLd3GLdorRk3cREyxTLlNRkC9MkAyWgjoKi1LTMCrBp0Up
+ Bbs5KsRDB4tKkrNTkEpA5SrW1AKUvmk50AAAA
+X-Change-ID: 20261209-ivpu-ms-rfc-aa9d9dec85b0
+To: ogabbay@kernel.org, andrzej.kacprowski@linux.intel.com, 
+ dawid.osuchowski@linux.intel.com, karol.wachowski@linux.intel.com
+Cc: linux-kernel@vger.kernel.org, dri-devel@lists.freedesktop.org, 
+ jacek.lawrynowicz@linux.intel.com
+X-Mailer: b4 0.15.2
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1796837105; l=3131;
+ i=shyckless@gmail.com; s=default; h=from:subject:message-id;
+ bh=bpTbAIfoUtBMmbdLBbYRnXUf/du+kx22MeNtAmszzl0=;
+ b=F107liA/9ST64ZTHA3r5Sm1+px7K4R9Yn+T5UkuYjEZrrs9f4TxYooRnZY2sIWNkvbqcbD20q
+ ycCPo1rzMirCa+SI0Jrl17ZJkT/fMhtqYteQgME3HjG/dz6lluS7KL/
+X-Developer-Key: i=shyckless@gmail.com; a=ed25519;
+ pk=pMtccVGiWES3bV+7YBFuBclkvq2n2HBHQ5azaBrK2lY=
+X-Endpoint-Received: by B4 Relay for shyckless@gmail.com/default with auth_id=1498
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-From: Eric Dumazet <edumazet@kernel.org>
+From: Suyuan Wang <stevewong@hust.edu.cn>
 
-[ Upstream commit 8e069fd3fd396b89af417e50b359bc9892dd41cd ]
+The metric streamer ioctls need no privilege, so any user who can open
+the accel node can sample NPU metrics. The request that
+ivpu_jsm_metric_streamer_start() sends to the firmware only carries the
+metric group mask, the sampling rate and the buffer:
 
-When IPV6_FL_F_REFLECT is set on a listener, or the
-net.ipv6.flowlabel_reflect sysctl has FLOWLABEL_REFLECT_ESTABLISHED,
-tcp_v6_send_synack() reflects the flowlabel of the SYN packet,
-reading it from the skb stored in ireq->pktopts.
+	req.payload.metric_streamer_start.metric_group_mask = metric_group_mask;
+	req.payload.metric_streamer_start.sampling_rate = sampling_rate;
+	req.payload.metric_streamer_start.buffer_addr = buffer_addr;
+	req.payload.metric_streamer_start.buffer_size = buffer_size;
 
-Since commit 079096f103fa ("tcp/dccp: install syn_recv requests
-into ehash table"), request sockets are processed without holding
-the listener lock. A cpu can then process a retransmitted SYN for a
-request socket, and send a SYNACK from tcp_check_req(), while another
-cpu receives the ACK completing the 3WHS. tcp_v6_syn_recv_sock()
-consumes ireq->pktopts when it wins the hashdance, and the first cpu
-reads a freed skb:
+There is no context ID, so the driver does not ask the firmware to
+limit the counters to the caller's work. Intel's VTune documentation
+for NPU profiling also says that it "collects metrics system-wide,
+similar to CPU uncore metrics" [1]. If that holds for these metric
+groups, the counters, such as DMA bandwidth and cache hits and misses,
+include the work of other users.
 
-  BUG: KASAN: slab-use-after-free in tcp_v6_send_synack (include/linux/skbuff.h:3152 include/linux/ipv6.h:110 net/ipv6/tcp_ipv6.c:582)
-  Read of size 8 at addr ffff88802b08b608 by task poc-ipv6-pktopt/5076
+i915 restricts global OA sampling with perfmon_capable() when
+perf_stream_paranoid is enabled. Propose the same capability
+requirement for starting an IVPU metric streamer: return -EACCES unless
+the caller has CAP_PERFMON or CAP_SYS_ADMIN.
 
-  Call Trace:
-   <IRQ>
-   tcp_v6_send_synack (include/linux/skbuff.h:3152 include/linux/ipv6.h:110 net/ipv6/tcp_ipv6.c:582)
-   tcp_rtx_synack (net/ipv4/tcp_output.c:4719)
-   tcp_check_req (net/ipv4/tcp_minisocks.c:762)
-   tcp_v6_rcv (net/ipv6/tcp_ipv6.c:1826)
-   ip6_protocol_deliver_rcu (net/ipv6/ip6_input.c:479)
-   ip6_input_finish (net/ipv6/ip6_input.c:534)
-   ip6_input (include/linux/netfilter.h:325 include/linux/netfilter.h:319 net/ipv6/ip6_input.c:545)
-   ipv6_rcv (include/net/dst.h:481 net/ipv6/ip6_input.c:119 include/linux/netfilter.h:325 include/linux/netfilter.h:319 net/ipv6/ip6_input.c:351)
+Found with a static analysis tool and checked by hand.
 
-  Freed by task 5074 on cpu 0 at 15.412249s:
-   kmem_cache_free (include/linux/kasan.h:235 mm/slub.c:2780 mm/slub.c:6630 mm/slub.c:6757)
-   tcp_v6_syn_recv_sock (net/ipv6/tcp_ipv6.c:1528)
-   tcp_check_req (net/ipv4/tcp_minisocks.c:934)
-   tcp_v6_rcv (net/ipv6/tcp_ipv6.c:1826)
-   ip6_protocol_deliver_rcu (net/ipv6/ip6_input.c:479)
-   ip6_input_finish (net/ipv6/ip6_input.c:534)
-
-Request socket migration has the same issue: reqsk_migrate_reset()
-transfers ireq->pktopts to the clone, which can be freed while
-another cpu holding a reference on the old request socket is still
-sending a SYNACK.
-
-The SYNACK timer itself is not an issue, because
-inet_csk_reqsk_queue_drop() calls timer_delete_sync().
-
-Save the flowlabel of the SYN in the request socket instead, so that
-tcp_v6_send_synack() no longer needs ireq->pktopts.
-
-As a side effect, the flowlabel is also reflected for SYN packets
-reusing a TIME_WAIT socket, as ireq->pktopts is not set in this case.
-
-[ Adapted: 5.10.y tests np->repflow rather than
-  inet6_test_bit(REPFLOW, sk), and struct tcp_request_sock has no TCP-AO
-  members, so syn_flowlabel follows syn_tos. ]
-
-Fixes: e994b2f0fb92 ("tcp: do not lock listener to process SYN packets")
-Fixes: 079096f103fa ("tcp/dccp: install syn_recv requests into ehash table")
-Fixes: c905dee62232 ("tcp: Migrate TCP_NEW_SYN_RECV requests at retransmitting SYN+ACKs.")
-Reported-by: Anvik Loitongbam <permissiontogallop@gmail.com>
-Reported-by: Yingjie Wang <x-professor@outlook.com>
-Closes: https://lore.kernel.org/netdev/82c31e4d5043f3dbd11b44177cfba779d335aae3.1793599929.git.x-professor@outlook.com/
-Signed-off-by: Eric Dumazet <edumazet@kernel.org>
-Reviewed-by: Jiayuan Chen <jiayuan.chen@linux.dev>
-Reviewed-by: Neal Cardwell <ncardwell@google.com>
-Reviewed-by: Kuniyuki Iwashima <kuniyu@google.com>
-Link: https://patch.msgid.link/20261102075441.3771550-1-edumazet@kernel.org
-Signed-off-by: Paolo Abeni <pabeni@redhat.com>
+Link: https://www.intel.com/content/www/us/en/docs/vtune-profiler/user-guide/2026-0/npu-exploration-analysis.html [1]
+Fixes: cdfad4db7756 ("accel/ivpu: Add NPU profiling support")
+Co-developed-by: Kaixuan Li <kaixuan.li@ntu.edu.sg>
+Signed-off-by: Kaixuan Li <kaixuan.li@ntu.edu.sg>
+Signed-off-by: Suyuan Wang <stevewong@hust.edu.cn>
 ---
-Notes for the stable maintainers (not for the commit):
-- 8e069fd3fd39 has no Cc: stable. It is in 6.12.120, 6.18.66 and 7.3.7,
-  but 5.10.y still reads ireq->pktopts in tcp_v6_send_synack(), and so
-  do the other older stable trees. The change is the same as upstream; the
-  only differences are np->repflow and the position of syn_flowlabel, as
-  noted in the changelog.
-- Compile-tested only on 5.10.276 (x86_64, W=1, no new warnings in the
-  touched files). The same change was runtime-tested on 6.6.164, where an
-  unpatched kernel hits the KASAN slab-use-after-free in
-  tcp_v6_send_synack() and the patched one does not.
-- Found and backported with AI assistance, per
-  Documentation/process/coding-assistants.rst.
+This is an RFC because I can't see in the driver what the firmware
+actually samples, and because it changes what users in the render or
+video group can do. Two questions:
+
+- Intel's NPU profiling documentation describes metric collection as
+  system-wide. Does that scope apply to the metric groups exposed
+  through this ioctl on all supported devices and firmware versions?
+  If they only count the caller's own work, this patch is not needed.
+- If they are system-wide, should IVPU use a direct perfmon_capable()
+  check as here, follow the system-wide perf permission policy (as xe
+  does with perf_allow_cpu()), or provide an administrator-controlled
+  opt-out like i915's perf_stream_paranoid, so that unprivileged
+  profiling keeps working where the admin allows it?
+
+Found by code inspection; compile tested only (W=1), not tested on
+hardware.
 ---
- include/linux/tcp.h | 3 +++
- net/ipv6/tcp_ipv6.c | 5 +++--
- 2 files changed, 6 insertions(+), 2 deletions(-)
+ drivers/accel/ivpu/ivpu_ms.c | 4 ++++
+ 1 file changed, 4 insertions(+)
 
-diff --git a/include/linux/tcp.h b/include/linux/tcp.h
-index 11a98144bda0..edecfc263ca6 100644
---- a/include/linux/tcp.h
-+++ b/include/linux/tcp.h
-@@ -135,6 +135,9 @@ struct tcp_request_sock {
- 						  * after data-in-SYN.
- 						  */
- 	u8				syn_tos;
-+#if IS_ENABLED(CONFIG_IPV6)
-+	__be32				syn_flowlabel;
-+#endif
- };
+diff --git a/drivers/accel/ivpu/ivpu_ms.c b/drivers/accel/ivpu/ivpu_ms.c
+index 489ab51d3341..2d19b089792a 100644
+--- a/drivers/accel/ivpu/ivpu_ms.c
++++ b/drivers/accel/ivpu/ivpu_ms.c
+@@ -4,6 +4,7 @@
+  */
  
- static inline struct tcp_request_sock *tcp_rsk(const struct request_sock *req)
-diff --git a/net/ipv6/tcp_ipv6.c b/net/ipv6/tcp_ipv6.c
-index 23310e6a0277..cef125993347 100644
---- a/net/ipv6/tcp_ipv6.c
-+++ b/net/ipv6/tcp_ipv6.c
-@@ -545,8 +545,8 @@ static int tcp_v6_send_synack(const struct sock *sk, struct dst_entry *dst,
- 				    &ireq->ir_v6_rmt_addr);
+ #include <drm/drm_file.h>
++#include <linux/capability.h>
+ #include <linux/pm_runtime.h>
  
- 		fl6->daddr = ireq->ir_v6_rmt_addr;
--		if (np->repflow && ireq->pktopts)
--			fl6->flowlabel = ip6_flowlabel(ipv6_hdr(ireq->pktopts));
-+		if (np->repflow)
-+			fl6->flowlabel = tcp_rsk(req)->syn_flowlabel;
+ #include "ivpu_drv.h"
+@@ -46,6 +47,9 @@ int ivpu_ms_start_ioctl(struct drm_device *dev, void *data, struct drm_file *fil
+ 	    args->sampling_period_ns < MS_MIN_SAMPLE_PERIOD_NS)
+ 		return -EINVAL;
  
- 		tclass = READ_ONCE(sock_net(sk)->ipv4.sysctl_tcp_reflect_tos) ?
- 				(tcp_rsk(req)->syn_tos & ~INET_ECN_MASK) |
-@@ -833,6 +833,7 @@ static void tcp_v6_init_req(struct request_sock *req,
- 
- 	ireq->ir_v6_rmt_addr = ipv6_hdr(skb)->saddr;
- 	ireq->ir_v6_loc_addr = ipv6_hdr(skb)->daddr;
-+	tcp_rsk(req)->syn_flowlabel = ip6_flowlabel(ipv6_hdr(skb));
- 
- 	/* So that link locals have meaning */
- 	if ((!sk_listener->sk_bound_dev_if || l3_slave) &&
++	if (!perfmon_capable())
++		return -EACCES;
++
+ 	ret = ivpu_rpm_get(vdev);
+ 	if (ret < 0)
+ 		return ret;
 
----
-base-commit: 07cb8213d114e4f92a680fdc0c8466a7f4cb23e7
-change-id: 20261209-pktopts-5-10-y-c401c711b683
 
-Best regards,
---  
-James Sawyer <james@jamessawyer.co.uk>
 
