@@ -1,115 +1,95 @@
-From: He Xin <hexin@hexin.host>
-Date: Wed, 09 Dec 2026 18:19:07 +0800
-Subject: [PATCH v2 2/2] iio: accel: stk8ba50: use a local device pointer
+From: Devon Openheim <devopenm@proton.me>
+Date: Wed, 09 Dec 2026 11:24:38 +0100
+Subject: [PATCH v2] ASoC: qcom: apq8016_sbc: fix mi2s_clk_count leak on
+ startup failure
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261209-stk8ba50-mm-v2-2-15588f022d0b@hexin.host>
-References: <20261209-stk8ba50-mm-v2-0-15588f022d0b@hexin.host>
-In-Reply-To: <20261209-stk8ba50-mm-v2-0-15588f022d0b@hexin.host>
-To: linux-iio@vger.kernel.org
-Cc: Jonathan Cameron <jic23@kernel.org>, 
- David Lechner <dlechner@baylibre.com>, 
- =?utf-8?q?Nuno_S=C3=A1?= <nuno.sa@analog.com>, 
- Andy Shevchenko <andy@kernel.org>, He Xin <hexin@hexin.host>
-X-Mailer: b4 0.14.3
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1796811562; l=3137;
- i=hexin@hexin.host; s=20261130; h=from:subject:message-id;
- bh=rml8hxSBpvzyzPsv9HkeTBAy6Y2IWtVXH3EVk2HBJpM=;
- b=JLwIr+A7sPJ7gFUK24FmitQi9EQuPLrWob2JvB0/w1iqrJ9hopupOyBXrOQ4QVPbys0PyPhBJ
- QS+aOnulExDCjAfY70mbC2Awbc8xovToxwnMX3tTnpC5Y382KZZSDGI
-X-Developer-Key: i=hexin@hexin.host; a=ed25519;
- pk=XShmjlZrsbSLtSY1GT4Ptl+4KQ/QVjE9VGdvbN87rFk=
-X-Endpoint-Received: by B4 Relay for hexin@hexin.host/20261130 with auth_id=1691
+Message-Id: <20261209-apq8016-sbc-clk-count-fix-v2-1-4e0a3c387e3b@proton.me>
+X-B4-Tracking: v=1; b=H4sIAAAAAAAC/42NTQ6CMBSEr0Le2mdoKwRdeQ/DgrYPqT9tbQvRE
+ O5uwQu4/CYz880QKRiKcCpmCDSZaJzNwHcFqKGzV0KjMwMvec14ecTOv5qS1RilQvW4o3KjTdi
+ bN1ZCMnHQvVayhrz3gXK8fV/aH8dR3kil9XBtDCYmFz6bfGJr7x/PxJBhVwnBekmNlvLsg0vO7
+ p8E7bIsX/DUMGPUAAAA
+X-Change-ID: 20261209-apq8016-sbc-clk-count-fix-53b134dfdcb6
+To: Srinivas Kandagatla <srini@kernel.org>, 
+ Liam Girdwood <lgirdwood@gmail.com>, Mark Brown <broonie@kernel.org>, 
+ Jaroslav Kysela <perex@perex.cz>, Takashi Iwai <tiwai@suse.com>
+Cc: linux-sound@vger.kernel.org, linux-arm-msm@vger.kernel.org, 
+ Stephan Gerhold <stephan@gerhold.net>, 
+ Konrad Dybcio <konrad.dybcio@oss.qualcomm.com>, 
+ Devon Openheim <devopenm@proton.me>
+X-Mailer: b4 0.16.0
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1796811880; l=2456;
+ i=devopenm@proton.me; s=20261208; h=from:subject:message-id;
+ bh=LSzQ3bIFOdrLBCW58k7sF4C5+bUIkTbdkH7LkHc3SiA=;
+ b=xIP8a/5Ws0GRIrRAEMofKnt2qnO7vpbY6EbYBnMsrAsnxSM/Hzd8USfd2mqjSCz26SDHUdId2
+ FVv+Swd3fljCe9ix8K19BAPeA0NmoTZX7JwFhKtshctoGWjZVsHNVh/
+X-Developer-Key: i=devopenm@proton.me; a=ed25519;
+ pk=5QN9wX/PLHcvwrRZJtOUPxIcu+sgtgwwMGDIbYnlbeM=
+X-Endpoint-Received: by B4 Relay for devopenm@proton.me/20261208 with auth_id=1792
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-The probe function spells out &client->dev in every dev_err() and devm_*
-call.  Use the local pointer the mount matrix read already needs, which
-also brings those lines well inside 80 columns.
+msm8916_qdsp6_startup() incremented mi2s_clk_count[mi2s] before
+calling snd_soc_dai_set_sysclk() to enable LPAIF_BIT_CLK. However,
+ASoC does not call ops->shutdown() when ops->startup() returns an
+error: snd_soc_link_startup() only marks the substream as started on
+success, and the rollback path in snd_soc_link_shutdown() returns
+early when that mark is absent.
 
-Signed-off-by: He Xin <hexin@hexin.host>
+As a result, a failed first enable leaves mi2s_clk_count[mi2s] leaked
+at 1. Subsequent startup() calls then increment it to 2, hit the
+"> 1" early return, and incorrectly skip enabling LPAIF_BIT_CLK.
+
+Only call snd_soc_dai_set_sysclk() when mi2s_clk_count[mi2s] == 0 and
+increment the counter only after it succeeds, so a failed enable does
+not leak the count and a later startup() can retry enabling the clock.
+
+Fixes: a78a42fb48b8 ("ASoC: qcom: apq8016_sbc: Allow routing audio through QDSP6")
+Suggested-by: Konrad Dybcio <konrad.dybcio@oss.qualcomm.com>
+Signed-off-by: Devon Openheim <devopenm@proton.me>
 ---
- drivers/iio/accel/stk8ba50.c | 18 +++++++++---------
- 1 file changed, 9 insertions(+), 9 deletions(-)
+Changes in v2:
+- Move the mi2s_clk_count increment after snd_soc_dai_set_sysclk() succeeds instead of decrementing on failure (Konrad Dybcio)
+- Link to v1: https://lore.kernel.org/r/20261209-apq8016-sbc-clk-count-fix-v1-1-a5331fbe8dbb@proton.me
+---
+ sound/soc/qcom/apq8016_sbc.c | 17 +++++++++++------
+ 1 file changed, 11 insertions(+), 6 deletions(-)
 
-diff --git a/drivers/iio/accel/stk8ba50.c b/drivers/iio/accel/stk8ba50.c
-index 69bbcc0478..0d817c760c 100644
---- a/drivers/iio/accel/stk8ba50.c
-+++ b/drivers/iio/accel/stk8ba50.c
-@@ -407,7 +407,7 @@ static int stk8ba50_probe(struct i2c_client *client)
- 	struct iio_dev *indio_dev;
- 	struct stk8ba50_data *data;
+diff --git a/sound/soc/qcom/apq8016_sbc.c b/sound/soc/qcom/apq8016_sbc.c
+index c12b699f9..c9e01e821 100644
+--- a/sound/soc/qcom/apq8016_sbc.c
++++ b/sound/soc/qcom/apq8016_sbc.c
+@@ -202,13 +202,18 @@ static int msm8916_qdsp6_startup(struct snd_pcm_substream *substream)
+ 	if (mi2s < 0)
+ 		return mi2s;
  
--	indio_dev = devm_iio_device_alloc(&client->dev, sizeof(*data));
-+	indio_dev = devm_iio_device_alloc(dev, sizeof(*data));
- 	if (!indio_dev)
- 		return -ENOMEM;
+-	if (++data->mi2s_clk_count[mi2s] > 1)
+-		return 0;
++	if (data->mi2s_clk_count[mi2s] == 0) {
++		ret = snd_soc_dai_set_sysclk(cpu_dai, LPAIF_BIT_CLK,
++					     MI2S_BCLK_RATE, 0);
++		if (ret) {
++			dev_err(card->dev,
++				"Failed to enable LPAIF bit clk: %d\n", ret);
++			return ret;
++		}
++	}
  
-@@ -433,7 +433,7 @@ static int stk8ba50_probe(struct i2c_client *client)
- 	ret = i2c_smbus_write_byte_data(client,
- 			STK8BA50_REG_SWRST, STK8BA50_RESET_CMD);
- 	if (ret < 0) {
--		dev_err(&client->dev, "failed to reset sensor\n");
-+		dev_err(dev, "failed to reset sensor\n");
- 		goto err_power_off;
- 	}
+-	ret = snd_soc_dai_set_sysclk(cpu_dai, LPAIF_BIT_CLK, MI2S_BCLK_RATE, 0);
+-	if (ret)
+-		dev_err(card->dev, "Failed to enable LPAIF bit clk: %d\n", ret);
+-	return ret;
++	data->mi2s_clk_count[mi2s]++;
++	return 0;
+ }
  
-@@ -447,25 +447,25 @@ static int stk8ba50_probe(struct i2c_client *client)
- 	ret = i2c_smbus_write_byte_data(client,
- 			STK8BA50_REG_INTEN2, STK8BA50_DREADY_INT_MASK);
- 	if (ret < 0) {
--		dev_err(&client->dev, "failed to set up interrupts\n");
-+		dev_err(dev, "failed to set up interrupts\n");
- 		goto err_power_off;
- 	}
- 	ret = i2c_smbus_write_byte_data(client,
- 			STK8BA50_REG_INTMAP2, STK8BA50_DREADY_INT_MAP);
- 	if (ret < 0) {
--		dev_err(&client->dev, "failed to set up interrupts\n");
-+		dev_err(dev, "failed to set up interrupts\n");
- 		goto err_power_off;
- 	}
- 
- 	if (client->irq > 0) {
--		ret = devm_request_irq(&client->dev, client->irq,
-+		ret = devm_request_irq(dev, client->irq,
- 				       stk8ba50_data_rdy_trig_poll,
- 				       IRQF_TRIGGER_RISING | IRQF_NO_THREAD,
- 				       "stk8ba50_event", indio_dev);
- 		if (ret)
- 			goto err_power_off;
- 
--		data->dready_trig = devm_iio_trigger_alloc(&client->dev,
-+		data->dready_trig = devm_iio_trigger_alloc(dev,
- 							   "%s-dev%d",
- 							   indio_dev->name,
- 							   iio_device_id(indio_dev));
-@@ -478,7 +478,7 @@ static int stk8ba50_probe(struct i2c_client *client)
- 		iio_trigger_set_drvdata(data->dready_trig, indio_dev);
- 		ret = iio_trigger_register(data->dready_trig);
- 		if (ret) {
--			dev_err(&client->dev, "iio trigger register failed\n");
-+			dev_err(dev, "iio trigger register failed\n");
- 			goto err_power_off;
- 		}
- 	}
-@@ -488,13 +488,13 @@ static int stk8ba50_probe(struct i2c_client *client)
- 					 stk8ba50_trigger_handler,
- 					 &stk8ba50_buffer_setup_ops);
- 	if (ret < 0) {
--		dev_err(&client->dev, "iio triggered buffer setup failed\n");
-+		dev_err(dev, "iio triggered buffer setup failed\n");
- 		goto err_trigger_unregister;
- 	}
- 
- 	ret = iio_device_register(indio_dev);
- 	if (ret < 0) {
--		dev_err(&client->dev, "device_register failed\n");
-+		dev_err(dev, "device_register failed\n");
- 		goto err_buffer_cleanup;
- 	}
- 
+ static void msm8916_qdsp6_shutdown(struct snd_pcm_substream *substream)
 
--- 
-2.53.0
+---
+base-commit: 36727e33dc6a7655d52370afb22696a0b418d70c
+change-id: 20261209-apq8016-sbc-clk-count-fix-53b134dfdcb6
+
+Best regards,
+--  
+Devon Openheim <devopenm@proton.me>
 
