@@ -1,11 +1,11 @@
 From: David Heidelberg <david@ixit.cz>
-Date: Thu, 10 Dec 2026 00:07:23 +0100
-Subject: [PATCH v10 1/2] arm64: dts: qcom: sdm845-google: Group touchscreen
- pins, add mode-switch pin
+Date: Thu, 10 Dec 2026 00:07:24 +0100
+Subject: [PATCH v10 2/2] arm64: dts: qcom: sdm845-google: Add STM FTS
+ touchscreen support
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261210-stmfts5-v10-1-e3b112c55617@ixit.cz>
+Message-Id: <20261210-stmfts5-v10-2-e3b112c55617@ixit.cz>
 References: <20261210-stmfts5-v10-0-e3b112c55617@ixit.cz>
 In-Reply-To: <20261210-stmfts5-v10-0-e3b112c55617@ixit.cz>
 To: Abel Vesa <abelvesa@kernel.org>, 
@@ -21,95 +21,83 @@ Cc: Petr Hodina <petr.hodina@protonmail.com>, devicetree@vger.kernel.org,
  linux-input@vger.kernel.org, linux-kernel@vger.kernel.org, 
  linux-stm32@st-md-mailman.stormreply.com, phone-devel@vger.kernel.org, 
  David Heidelberg <david@ixit.cz>, 
- Marco Mattiolo <marco.mattiolo@hotmail.it>
+ Konrad Dybcio <konrad.dybcio@oss.qualcomm.com>, 
+ Dmitry Baryshkov <dmitry.baryshkov@oss.qualcomm.com>, 
+ Abel Vesa <abel.vesa@oss.qualcomm.com>
 X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=openpgp-sha256; l=1905; i=david@ixit.cz;
- h=from:subject:message-id; bh=CHmiKsc3WT1MP3L8hh4ewze42NWey31LhaccXhjGdTg=;
- b=owEBbQKS/ZANAwAIAWACP8TTSSByAcsmYgBrGd8s3AABz/pIjD/ITUK99aZ+0ZbHc5IhYxVYW
- SGQfLOt6ImJAjMEAAEIAB0WIQTXegnP7twrvVOnBHRgAj/E00kgcgUCaxnfLAAKCRBgAj/E00kg
- ctHkEACQvWFtQmDzkTudeo+SB6lLtlfJOJOhXIgb0el6qPenMnK1PPrgiZb2G2weMn0pLvBSEvD
- 3OCR+ETg1cngdoKBuyUPrNzjhKSzj7Zq0jKKShAkWXl2yg/KoYQbNuFpKkZkxdZalpEfBwjzRVk
- fEV9XcB3jRdEcrF5ivt23iOmFwha/STkOowo3sHQ3ipw7fz4r+4gV3+zY4yFeoliqFcvOBnugY9
- CUZ8Kp+D3n4N1wJv6uZhgYxa5n0tEgEwGmH0XB2UHRMXWcI6OqkKGFn19FwtLOmwZGG5vmnLUQB
- J7mn3/164E3ebXaa8AX6n6Nw14jztP4OgQO9mBM/L9+bsHK83vN+xzhnoVgSdJoslmwn1nc9gXJ
- +DcWkW4o0tB6fodY5GmQ00+9ijK6pK0ge6c2kbfopTfhXjPRugbqTDf20TNTzoMcvJW1OSYAiQ1
- PsPt5Icfiag62LZfa78KdgAtg1XV6eQMb8genH746cmanMcSYQjeVhAqnRFTsRJgBVCXCWMqx5c
- gUJ1enQvAOoYJnj7QMhjFm3NhzqIr6rvL9T9HOf9A3Ebao8x751h8WBXO9olIcOvnxJzgd0lAOn
- 00CI1lO3WGLhzYyjk0iOw9w3CDsVfzDluz2L12GtL9GP9x869RMgLbau9+Tt1AbE6XJn5a1Uwto
- 4bawCePEnRP94FQ==
+X-Developer-Signature: v=1; a=openpgp-sha256; l=1538; i=david@ixit.cz;
+ h=from:subject:message-id; bh=iLexes94jJXY9Bw/IcpnO7xmoSV1xp3MtkpIOeZlDOc=;
+ b=owEBbQKS/ZANAwAIAWACP8TTSSByAcsmYgBrGd8sl7XZ145ASQr29/JGbMyCMrf+2Faksmon7
+ xuRCD5SXsqJAjMEAAEIAB0WIQTXegnP7twrvVOnBHRgAj/E00kgcgUCaxnfLAAKCRBgAj/E00kg
+ cgjIEACQQ2Rm4OFd9zEUhZkuS2WNWEYIWS+/6NquTeVjzTs7BHalUCGPsEAQwVT8lagpHnztRbn
+ NYeAPvC06cggdtBlvHInLg7bi4sKZypHQfcT9pgy5YGgEC5Ls9Q5KsTw1yLXNLOZoVTKYrMHcsK
+ B80+GBrRvg5k2D1S8+WowpVx6kYuz5kISd14yJ7sLOQ5s4h1oKLrPeRCwmmvgxKVTzjV3An/50e
+ 6vFiKiAewc1uk4R6hXIywr5oNQQuRBQhHRIXqUg4AKMfc4NePNen08tFtqyBaX7J0dLeytMyz/3
+ mzKVvjZjdf+bd1aWf1uNscIox568sJackYgKrn4Rcbf+BJc5K6nIP9OU0aHAeuEOTbjbsc7GtRD
+ mz1gVv9Wr64PDLGCaH+eoONJTE11znBJ3BlaCzmX5ypAa5COK1PqTD+qOwD2e09spMq5TRczN8b
+ yvK/hoYzjscF5H5k6GYG6OcqIfkBHay3GMKw/UGlggs3ppU+Cqv+g08OXru/DWJAHhJhSOkG+f/
+ R61R42yb+9CtCqJd+4IcMjltjodmvDE6ZNY+P7RH96L0fccFiGnGXIcqFDFGpyftQ0t7UVrWsaX
+ esnVmG+u5DisqOBMNhFm8clhUFTfEgdf9cxMXLCbuMLe4IWjtJFKr0IzaxxyTLOzCl55Y5Einth
+ FYTdCN2oxg/HS4Q==
 X-Developer-Key: i=david@ixit.cz; a=openpgp;
  fpr=D77A09CFEEDC2BBD53A7047460023FC4D3492072
 X-Endpoint-Received: by B4 Relay for david@ixit.cz/default with auth_id=355
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-From: Marco Mattiolo <marco.mattiolo@hotmail.it>
+From: Petr Hodina <petr.hodina@protonmail.com>
 
-Pixel 3 and Pixel 3 XL use different touchscreen controllers on the same
-pins: reset on gpio99, interrupt on gpio125, and the AP/SLPI I2C bus
-switch on gpio136. Move the reset and interrupt pin configuration into a
-single touchscreen-default-state, add the switch pin to it, and use the
-grouped state on blueline.
+Basic touchscreen connected to second i2c bus.
 
-Suggested-by: David Heidelberg <david@ixit.cz>
-Signed-off-by: Marco Mattiolo <marco.mattiolo@hotmail.it>
+Signed-off-by: Petr Hodina <petr.hodina@protonmail.com>
+Reviewed-by: Konrad Dybcio <konrad.dybcio@oss.qualcomm.com>
+Reviewed-by: Dmitry Baryshkov <dmitry.baryshkov@oss.qualcomm.com>
+Reviewed-by: Abel Vesa <abel.vesa@oss.qualcomm.com>
+Co-developed-by: David Heidelberg <david@ixit.cz>
 Signed-off-by: David Heidelberg <david@ixit.cz>
 ---
- arch/arm64/boot/dts/qcom/sdm845-google-common.dtsi | 31 ++++++++++++++--------
- 1 file changed, 20 insertions(+), 11 deletions(-)
+ arch/arm64/boot/dts/qcom/sdm845-google-blueline.dts | 19 ++++++++++++++++++-
+ 1 file changed, 18 insertions(+), 1 deletion(-)
 
-diff --git a/arch/arm64/boot/dts/qcom/sdm845-google-common.dtsi b/arch/arm64/boot/dts/qcom/sdm845-google-common.dtsi
-index d811f7cf35e48..9a5ff3babc6e4 100644
---- a/arch/arm64/boot/dts/qcom/sdm845-google-common.dtsi
-+++ b/arch/arm64/boot/dts/qcom/sdm845-google-common.dtsi
-@@ -722,28 +722,37 @@ cam_front_aux_avdd_default: cam-avdd-aux-default-state {
- 
- 	cam_front_reset_default: cam-front-reset-default-state {
- 		pins = "gpio21";
- 		function = "gpio";
- 		drive-strength = <2>;
- 		bias-disable;
- 	};
- 
--	touchscreen_reset: ts-reset-state {
--		pins = "gpio99";
--		function = "gpio";
--		drive-strength = <8>;
--		bias-pull-up;
--	};
-+	touchscreen_default: touchscreen-default-state {
-+		reset-pins {
-+			pins = "gpio99";
-+			function = "gpio";
-+			drive-strength = <8>;
-+			bias-pull-up;
-+		};
- 
--	touchscreen_pins: ts-pins-gpio-state {
--		pins = "gpio125";
--		function = "gpio";
--		drive-strength = <2>;
--		bias-disable;
-+		irq-pins {
-+			pins = "gpio125";
-+			function = "gpio";
-+			drive-strength = <2>;
-+			bias-disable;
-+		};
-+
-+		switch-pins {
-+			pins = "gpio136";
-+			function = "gpio";
-+			drive-strength = <2>;
-+			bias-disable;
-+		};
- 	};
+diff --git a/arch/arm64/boot/dts/qcom/sdm845-google-blueline.dts b/arch/arm64/boot/dts/qcom/sdm845-google-blueline.dts
+index a000c75494f1c..a412d2e93850a 100644
+--- a/arch/arm64/boot/dts/qcom/sdm845-google-blueline.dts
++++ b/arch/arm64/boot/dts/qcom/sdm845-google-blueline.dts
+@@ -21,17 +21,34 @@ &framebuffer0 {
+ 	stride = <(1080 * 4)>;
  };
  
- &uart6 {
- 	pinctrl-0 = <&qup_uart6_4pin>;
+ &i2c2 {
+ 	clock-frequency = <1000000>;
  
  	status = "okay";
  
+-	/* ST,FTS @ 49 */
++	touchscreen@49 {
++		compatible = "st,stmfts5";
++		reg = <0x49>;
++
++		pinctrl-0 = <&touchscreen_default>;
++		pinctrl-names = "default";
++
++		interrupts-extended = <&tlmm 125 IRQ_TYPE_LEVEL_LOW>;
++
++		mode-switch-gpios = <&tlmm 136 GPIO_ACTIVE_HIGH>;
++		reset-gpios = <&tlmm 99 GPIO_ACTIVE_LOW>;
++
++		avdd-supply = <&vreg_l19a_3p3>;
++		vdd-supply = <&vreg_l14a_1p8>;
++
++		touchscreen-size-x = <1080>;
++		touchscreen-size-y = <2160>;
++	};
+ };
+ 
+ &mdss_dsi0 {
+ 	vdda-supply = <&vdda_mipi_dsi0_1p2>;
+ 
+ 	status = "okay";
+ 
+ 	panel@0 {
 
 -- 
 2.55.0
