@@ -1,11 +1,11 @@
 From: =?utf-8?q?Geyslan_Greg=C3=B3rio?= <gg@condado.dev>
-Date: Wed, 09 Dec 2026 09:24:01 -0300
-Subject: [PATCH bpf-next v3 1/3] libbpf: Do not resolve typed ksyms through
- kallsyms
+Date: Wed, 09 Dec 2026 09:24:02 -0300
+Subject: [PATCH bpf-next v3 2/3] libbpf: Load objects with weak typed ksyms
+ on kernels without BTF
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 8bit
-Message-Id: <20261209-libbpf-weak-typed-ksyms-no-vmlinux-btf-v3-1-a2edc9dd0560@condado.dev>
+Message-Id: <20261209-libbpf-weak-typed-ksyms-no-vmlinux-btf-v3-2-a2edc9dd0560@condado.dev>
 References: <20261209-libbpf-weak-typed-ksyms-no-vmlinux-btf-v3-0-a2edc9dd0560@condado.dev>
 In-Reply-To: <20261209-libbpf-weak-typed-ksyms-no-vmlinux-btf-v3-0-a2edc9dd0560@condado.dev>
 To: bpf@vger.kernel.org
@@ -21,70 +21,93 @@ Cc: Andrii Nakryiko <andrii@kernel.org>,
  linux-kernel@vger.kernel.org, tweek@google.com, 
  =?utf-8?q?Geyslan_Greg=C3=B3rio?= <gg@condado.dev>
 X-Mailer: b4 0.14.3
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1796819042; l=2087;
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1796819042; l=2992;
  i=gg@condado.dev; s=20261205; h=from:subject:message-id;
- bh=MnoHSRdcLPkivxZpKM+JhQ0mzczir/e5aISgCySoom4=;
- b=d+FuzpuSpBjLXUixHMc4NNBXyw3/TKetKQVpPWuA++e1RgQuBLaAtdMxT4Gy2+Pr9yxSLQFIB
- hhJ6MqEPwmEBXwQinjznBIp/hwG04RO+OWzMbNgf2/7sAP/u9wtQDsg
+ bh=woiLb9DeU2qylAos41qCbUrn/MQxMAja+hwDamlvB6Y=;
+ b=49FblHHAcJrHST9geeHINX6n6cxEOew/FXOEpaH/sJBMHQCvp/6NwcOcyG+jbyjw/ryaPAA36
+ qHvRDhBFr7uD96KgW/PBTwG1v1n15IaT3fkUSxsm1cNs0a5oFcrUZHh
 X-Developer-Key: i=gg@condado.dev; a=ed25519;
  pk=iqdtnNU73f31AFToNb/1HhaWgNZlFWKaIzcm7iTVwI4=
 X-Endpoint-Received: by B4 Relay for gg@condado.dev/20261205 with auth_id=1757
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-libbpf reads /proc/kallsyms when an object has a typeless ksym, and
-kallsyms_cb() marks every variable ksym it finds there as set, typed
-ones too. Typed ksyms are resolved through kernel BTF, and the
-relocation of a typed ksym that is set uses its BTF id only.
+An object that declares a typed ksym makes libbpf load vmlinux BTF, and
+bpf_object__load() fails when the kernel was built without
+CONFIG_DEBUG_INFO_BTF:
 
-A weak typed variable that kernel BTF does not have is left unresolved
-by bpf_object__resolve_ksym_var_btf_id(). If kallsyms has a symbol of
-that name, the extern is set all the same, and it is relocated as
-BPF_PSEUDO_BTF_ID with id 0. The verifier rejects the program:
+  libbpf: failed to find valid kernel BTF
+  libbpf: Error loading vmlinux BTF: -ESRCH
 
-  pseudo btf_id 0 in ldimm64 isn't KIND_VAR or KIND_FUNC
+It fails even when every typed ksym is weak and btf_custom_path serves
+the CO-RE relocations. Weak ksyms are optional: when one is missing
+from kernel BTF, libbpf leaves it unresolved, its address is 0, and a
+call to an unresolved kfunc is poisoned and must be dead code. A kernel
+without BTF has no kfunc and no typed variable to resolve to, so it is
+the same case.
 
-For example, on a kernel whose BTF describes per-CPU variables only:
+Stop counting typed ksyms in obj_needs_vmlinux_btf(). Have
+bpf_object__resolve_externs() load vmlinux BTF before it resolves the
+typed ksyms, and leave them unresolved when there is none (-ESRCH). Its
+last loop already rejects an unresolved strong ksym, so an object with
+one fails as before. Any other error loading kernel BTF stays fatal and
+reaches bpf_object__load() unchanged.
 
-  extern const struct file_operations bpf_link_fops __ksym __weak;
-  extern const void bpf_prog_active __ksym;
+-ESRCH is also what a process gets when the kernel has BTF but it
+cannot see /sys/kernel/btf, in a container without sysfs for example.
+Its weak kfuncs then read as absent although the kernel has them, so
+the "Error loading vmlinux BTF" warning stays.
 
-Have kallsyms_cb() skip typed ksyms. A function ksym always has a type,
-so this replaces the check that skipped functions. A weak typed
-variable missing from kernel BTF now reads as absent, as it already
-does in an object with no typeless ksym.
-
-Fixes: 2211c825e7b6 ("libbpf: Support weak typed ksyms.")
+Suggested-by: Alexei Starovoitov <ast@kernel.org>
 Signed-off-by: Geyslan Gregório <gg@condado.dev>
 ---
- tools/lib/bpf/libbpf.c | 8 +++++---
- 1 file changed, 5 insertions(+), 3 deletions(-)
+ tools/lib/bpf/libbpf.c | 20 ++++++++------------
+ 1 file changed, 8 insertions(+), 12 deletions(-)
 
 diff --git a/tools/lib/bpf/libbpf.c b/tools/lib/bpf/libbpf.c
-index 2b188e64e356..e3e17bbfa960 100644
+index e3e17bbfa960..b74573bca034 100644
 --- a/tools/lib/bpf/libbpf.c
 +++ b/tools/lib/bpf/libbpf.c
-@@ -9769,7 +9769,6 @@ static int kallsyms_cb(unsigned long long sym_addr, char sym_type,
- 		       const char *sym_name, void *ctx)
+@@ -3740,7 +3740,6 @@ static bool obj_needs_vmlinux_btf(const struct bpf_object *obj)
  {
- 	struct bpf_object *obj = ctx;
--	const struct btf_type *t;
- 	struct extern_desc *ext;
- 	const char *res;
+ 	struct bpf_program *prog;
+ 	struct bpf_map *map;
+-	int i;
  
-@@ -9781,8 +9780,11 @@ static int kallsyms_cb(unsigned long long sym_addr, char sym_type,
- 	if (!ext || ext->type != EXT_KSYM)
- 		return 0;
+ 	/* CO-RE relocations need kernel BTF, only when btf_custom_path
+ 	 * is not specified
+@@ -3748,15 +3747,6 @@ static bool obj_needs_vmlinux_btf(const struct bpf_object *obj)
+ 	if (obj->btf_ext && obj->btf_ext->core_relo_info.len && !obj->btf_custom_path)
+ 		return true;
  
--	t = btf__type_by_id(obj->btf, ext->btf_id);
--	if (!btf_is_var(t))
-+	/*
-+	 * Typed ksyms, variables and functions, are resolved through kernel
-+	 * BTF only.
-+	 */
-+	if (ext->ksym.type_id)
- 		return 0;
- 
- 	if (ext->is_set && ext->ksym.addr != sym_addr) {
+-	/* Support for typed ksyms needs kernel BTF */
+-	for (i = 0; i < obj->nr_extern; i++) {
+-		const struct extern_desc *ext;
+-
+-		ext = &obj->externs[i];
+-		if (ext->type == EXT_KSYM && ext->ksym.type_id)
+-			return true;
+-	}
+-
+ 	bpf_object__for_each_program(prog, obj) {
+ 		if (prog->load_strategy == BPF_PROG_LOAD_STRATEGY_DISABLED)
+ 			continue;
+@@ -10080,8 +10070,14 @@ static int bpf_object__resolve_externs(struct bpf_object *obj,
+ 			return -EINVAL;
+ 	}
+ 	if (need_vmlinux_btf) {
+-		err = bpf_object__resolve_ksyms_btf_id(obj);
+-		if (err)
++		/*
++		 * No kernel BTF: typed ksyms stay unresolved, the loop below
++		 * rejects strong ones.
++		 */
++		err = bpf_object__load_vmlinux_btf(obj, true);
++		if (err && err != -ESRCH)
++			return err;
++		if (!err && bpf_object__resolve_ksyms_btf_id(obj))
+ 			return -EINVAL;
+ 	}
+ 	for (i = 0; i < obj->nr_extern; i++) {
 
 -- 
 2.56.1
