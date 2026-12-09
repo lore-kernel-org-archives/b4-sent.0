@@ -1,360 +1,188 @@
-From: Devon Openheim <devopenm@proton.me>
-Date: Wed, 09 Dec 2026 16:54:41 +0100
-Subject: [PATCH 2/2] drm/panel: Add Renesas R63350 MIPI-DSI panel driver
+From: Ben Zweber <codemunkie@gmail.com>
+Date: Wed, 09 Dec 2026 09:58:26 -0600
+Subject: [PATCH v2] HID: steelseries: Fix Arctis 7 (2018) receiver lockup
+ on status poll
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261209-renesas-r63350-panel-v1-2-7b15fc57c50d@proton.me>
-References: <20261209-renesas-r63350-panel-v1-0-7b15fc57c50d@proton.me>
-In-Reply-To: <20261209-renesas-r63350-panel-v1-0-7b15fc57c50d@proton.me>
-To: Neil Armstrong <neil.armstrong@linaro.org>, 
- Jessica Zhang <jesszhan0024@gmail.com>, David Airlie <airlied@gmail.com>, 
- Simona Vetter <simona@ffwll.ch>, 
- Maarten Lankhorst <maarten.lankhorst@linux.intel.com>, 
- Maxime Ripard <mripard@kernel.org>, Thomas Zimmermann <tzimmermann@suse.de>, 
- Rob Herring <robh@kernel.org>, Krzysztof Kozlowski <krzk+dt@kernel.org>, 
- Conor Dooley <conor+dt@kernel.org>
-Cc: dri-devel@lists.freedesktop.org, devicetree@vger.kernel.org, 
- linux-arm-msm@vger.kernel.org, linux-kernel@vger.kernel.org, 
- Devon Openheim <devopenm@proton.me>
+Message-Id: <20261209-arctis7-2018-status-fix-v2-1-931d3a5ada26@gmail.com>
+X-B4-Tracking: v=1; b=H4sIAAAAAAAA/4WNSw6CMBQAr9K8Nc/QorRh5T0Mi9oPPCNi+grBE
+ O5uwAO4nGQyswKHRIGhESukMBPT+IJGqEKA6+2rC0geGgGqVLVUpUGbXCbWqEppkLPNE2OkBSv
+ njQxVbXQ8QyHgnUKk5Sjf2h/zdH8El/fcbvTEeUyfYz3L3ft/mSVKtFr76M1FV0Zfu8HS8+TGA
+ dpt275h6rxN0AAAAA==
+X-Change-ID: 20261208-arctis7-2018-status-fix-3cd81e3687f4
+To: Jiri Kosina <jikos@kernel.org>, Benjamin Tissoires <bentiss@kernel.org>
+Cc: linux-input@vger.kernel.org, 
+ =?utf-8?q?Erik_H=C3=A5kansson?= <erikhakan@gmail.com>, 
+ stable@vger.kernel.org, Ben Zweber <codemunkie@gmail.com>
 X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1796831680; l=10696;
- i=devopenm@proton.me; s=20261208; h=from:subject:message-id;
- bh=9RcUo43gzROv6f3ZtQAjFhrikS3Dx3DrVBnRmJEyhqA=;
- b=8dwhAUO5ShgM8Ay7pqsj9hp/eoGMIpJ0i1KVivF4hkiC6VXXpYZpJ60+vgbx5L57qlRgClJlH
- 5njKTiAhg7nCHXZ80PjZ0aemR2/NdRh6hwQ+o4dIrLd1t8SUsaIM2+t
-X-Developer-Key: i=devopenm@proton.me; a=ed25519;
- pk=5QN9wX/PLHcvwrRZJtOUPxIcu+sgtgwwMGDIbYnlbeM=
-X-Endpoint-Received: by B4 Relay for devopenm@proton.me/20261208 with auth_id=1792
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1796831906; l=5984;
+ i=codemunkie@gmail.com; s=20261208; h=from:subject:message-id;
+ bh=CDFA9gx6W047Z9qkXbyPQaSqoA6tuJIk9LhvpJevBDA=;
+ b=gNNYMuURtkGbx2IPUkyx3T2I0A3e8FwnrtrXGG7Z/hdoRwEkTuYBRcZ18ij6SIAKqJrP1tWfU
+ HnyH1LIfliGDMa6vLIA3aFqNaZUNLMKOGoZHeBLh7OFLeapEd5fcsKw
+X-Developer-Key: i=codemunkie@gmail.com; a=ed25519;
+ pk=E/Y/0OzMx7oo+NKbQJqBiDzHIp0BbcL2SHGDumIET4U=
+X-Endpoint-Received: by B4 Relay for codemunkie@gmail.com/20261208 with auth_id=1802
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-Add a driver for Renesas R63350-based MIPI-DSI panels, starting
-with the 1080x1920 Tianma panel found in the Motorola Moto G5S
-(motorola,montana-r63350-tianma).
+Requesting the battery level while the headset is not linked to the
+receiver breaks the receiver until it is replugged. Right after
+plug-in, the hub disables the port:
 
-The initialization sequence is based on vendor device tree data
-for this panel. The panel uses four DSI lanes in video burst mode
-with a 1.8V I/O supply (vddio) and positive/negative analog
-supplies (vsp/vsn).
+  usb usb1-port9: disabled by hub (EMI?), re-enabling...
 
-Signed-off-by: Devon Openheim <devopenm@proton.me>
+With the headset switched off, the interrupt endpoint starts failing
+at the polling rate:
+
+  usb 1-9: input irq status -75 received
+
+The connection and battery requests are also sent back to back, so the
+receiver often relabels the connection reply as a battery reply and
+the driver reports 3% battery.
+
+Send the connection request, wait for its reply, and request the
+battery level only when the headset is linked.
+
+Commit e0d28119a909 ("HID: steelseries: Add support for Arctis Pro
+Wireless") handles a similar problem by waiting a fixed 100 ms between
+the two requests. A fixed delay is not enough here: whether the battery
+request may be sent at all depends on the content of the connection
+reply, so the driver has to wait for that reply.
+
+The bug was found and this fix written with an AI coding assistant
+(Claude Code, Claude Opus 5.5).
+
+Fixes: 7e749a797282 ("HID: steelseries: Add support for Arctis 7 (2018)")
+Cc: stable@vger.kernel.org
+Signed-off-by: Ben Zweber <codemunkie@gmail.com>
 ---
- MAINTAINERS                                  |   1 +
- drivers/gpu/drm/panel/Kconfig                |  13 ++
- drivers/gpu/drm/panel/Makefile               |   1 +
- drivers/gpu/drm/panel/panel-renesas-r63350.c | 255 +++++++++++++++++++++++++++
- 4 files changed, 270 insertions(+)
+Tested on v7.3.6 with an Arctis 7 receiver (1038:12ad, bcdDevice 1.19):
+plug-in and headset power cycles no longer break the receiver, and the
+3% readings are gone. Applies to hid/for-next.
+---
+Changes in v2:
+- Arm and clear the reply wait under sd->lock, and complete only an
+  awaited reply, so a late connection reply cannot race
+  reinit_completion() (Sashiko review).
+- Wake a waiting poll in remove() and check sd->removed around the
+  wait, so teardown does not wait out the 500 ms timeout (Sashiko
+  review).
+- v1 was posted three times by mistake; this supersedes all copies.
+- Link to v1: https://patch.msgid.link/20261208-arctis7-2018-status-fix-v1-1-a77dfd857387@gmail.com
+---
+ drivers/hid/hid-steelseries-arctis.c | 50 +++++++++++++++++++++++++++++++++++-
+ 1 file changed, 49 insertions(+), 1 deletion(-)
 
-diff --git a/MAINTAINERS b/MAINTAINERS
-index 2c38ad8dc..fb16e80e7 100644
---- a/MAINTAINERS
-+++ b/MAINTAINERS
-@@ -8660,6 +8660,7 @@ DRM DRIVER FOR RENESAS R63350 PANELS
- M:	Devon Openheim <devopenm@proton.me>
- S:	Maintained
- F:	Documentation/devicetree/bindings/display/panel/renesas,r63350.yaml
-+F:	drivers/gpu/drm/panel/panel-renesas-r63350.c
+diff --git a/drivers/hid/hid-steelseries-arctis.c b/drivers/hid/hid-steelseries-arctis.c
+index aa51234278..e44e410573 100644
+--- a/drivers/hid/hid-steelseries-arctis.c
++++ b/drivers/hid/hid-steelseries-arctis.c
+@@ -6,6 +6,7 @@
+  *  Copyright (c) 2026 Sriman Achanta
+  */
  
- DRM DRIVER FOR SAMSUNG DB7430 PANELS
- M:	Linus Walleij <linusw@kernel.org>
-diff --git a/drivers/gpu/drm/panel/Kconfig b/drivers/gpu/drm/panel/Kconfig
-index 7a520b4d6..78aa9919d 100644
---- a/drivers/gpu/drm/panel/Kconfig
-+++ b/drivers/gpu/drm/panel/Kconfig
-@@ -903,6 +903,19 @@ config DRM_PANEL_RENESAS_R61307
- 	  This panel controller can be found in LG Optimus Vu P895 smartphone
- 	  in combination with LCD panel.
++#include <linux/completion.h>
+ #include <linux/delay.h>
+ #include <linux/device.h>
+ #include <linux/hid.h>
+@@ -40,6 +41,9 @@ struct steelseries_device {
+ 	const struct steelseries_device_info *info;
  
-+config DRM_PANEL_RENESAS_R63350
-+	tristate "Renesas R63350 DSI video mode panel"
-+	depends on OF
-+	depends on DRM_MIPI_DSI
-+	depends on BACKLIGHT_CLASS_DEVICE
-+	help
-+	  Say Y here if you want to enable support for Renesas R63350-based
-+	  MIPI-DSI panels, such as the Tianma panel found in the Motorola
-+	  Moto G5S (Montana).
-+	  The panel has a 1080x1920 resolution and uses 24 bit RGB per
-+	  pixel. It uses four DSI lanes in video burst mode with a 1.8V
-+	  I/O supply and positive/negative analog supplies.
+ 	struct delayed_work status_work;
++	/* Guarded by lock; set while request_status waits on status_reply. */
++	bool status_awaiting_reply;
++	struct completion status_reply;
+ 
+ 	struct power_supply_desc battery_desc;
+ 	struct power_supply *battery;
+@@ -102,14 +106,48 @@ static int steelseries_arctis_1_request_status(struct hid_device *hdev)
+ 	return steelseries_send_output_report(hdev, data, sizeof(data));
+ }
+ 
++#define STEELSERIES_ARCTIS_7_2018_REPLY_TIMEOUT_MS	500
 +
- config DRM_PANEL_RENESAS_R63419
- 	tristate "Renesas R63419 dual-DSI video mode panels"
- 	depends on OF && GPIOLIB
-diff --git a/drivers/gpu/drm/panel/Makefile b/drivers/gpu/drm/panel/Makefile
-index da5175909..8679dfa3a 100644
---- a/drivers/gpu/drm/panel/Makefile
-+++ b/drivers/gpu/drm/panel/Makefile
-@@ -87,6 +87,7 @@ obj-$(CONFIG_DRM_PANEL_RAYDIUM_RM692E5) += panel-raydium-rm692e5.o
- obj-$(CONFIG_DRM_PANEL_RAYDIUM_RM69220) += panel-raydium-rm69220.o
- obj-$(CONFIG_DRM_PANEL_RAYDIUM_RM69380) += panel-raydium-rm69380.o
- obj-$(CONFIG_DRM_PANEL_RENESAS_R61307) += panel-renesas-r61307.o
-+obj-$(CONFIG_DRM_PANEL_RENESAS_R63350) += panel-renesas-r63350.o
- obj-$(CONFIG_DRM_PANEL_RENESAS_R63419) += panel-renesas-r63419.o
- obj-$(CONFIG_DRM_PANEL_RENESAS_R69328) += panel-renesas-r69328.o
- obj-$(CONFIG_DRM_PANEL_RONBO_RB070D30) += panel-ronbo-rb070d30.o
-diff --git a/drivers/gpu/drm/panel/panel-renesas-r63350.c b/drivers/gpu/drm/panel/panel-renesas-r63350.c
-new file mode 100644
-index 000000000..9e7295730
---- /dev/null
-+++ b/drivers/gpu/drm/panel/panel-renesas-r63350.c
-@@ -0,0 +1,255 @@
-+// SPDX-License-Identifier: GPL-2.0-only
 +/*
-+ * DRM driver for Renesas R63350 based MIPI-DSI panels
-+ *
-+ * Copyright (c) 2026 Devon Openheim <devopenm@proton.me>
-+ *
-+ * Based on vendor device tree data.
++ * A battery request while the headset is unlinked breaks the receiver until
++ * it is replugged, and overlapping requests get mixed-up replies.
 + */
-+
-+#include <linux/delay.h>
-+#include <linux/device-id/of.h>
-+#include <linux/gpio/consumer.h>
-+#include <linux/module.h>
-+#include <linux/property.h>
-+#include <linux/regulator/consumer.h>
-+
-+#include <video/mipi_display.h>
-+
-+#include <drm/drm_mipi_dsi.h>
-+#include <drm/drm_modes.h>
-+#include <drm/drm_panel.h>
-+#include <drm/drm_probe_helper.h>
-+
-+struct r63350_panel_desc {
-+	const struct drm_display_mode *mode;
-+	unsigned int lanes;
-+	enum mipi_dsi_pixel_format format;
-+	unsigned long mode_flags;
-+	void (*init_sequence)(struct mipi_dsi_multi_context *dsi_ctx);
-+};
-+
-+struct r63350_panel {
-+	struct drm_panel panel;
-+	struct mipi_dsi_device *dsi;
-+	const struct r63350_panel_desc *desc;
-+	struct regulator_bulk_data *supplies;
-+	struct gpio_desc *reset_gpio;
-+};
-+
-+static const struct regulator_bulk_data r63350_supplies[] = {
-+	{ .supply = "vddio" },
-+	{ .supply = "vsp" },
-+	{ .supply = "vsn" },
-+};
-+
-+static inline struct r63350_panel *to_r63350_panel(struct drm_panel *panel)
-+{
-+	return container_of_const(panel, struct r63350_panel, panel);
-+}
-+
-+static void r63350_reset(struct r63350_panel *ctx)
-+{
-+	gpiod_set_value_cansleep(ctx->reset_gpio, 0);
-+	usleep_range(2000, 3000);
-+	gpiod_set_value_cansleep(ctx->reset_gpio, 1);
-+	usleep_range(2000, 3000);
-+	gpiod_set_value_cansleep(ctx->reset_gpio, 0);
-+	usleep_range(2000, 3000);
-+	gpiod_set_value_cansleep(ctx->reset_gpio, 1);
-+	usleep_range(2000, 3000);
-+	gpiod_set_value_cansleep(ctx->reset_gpio, 0);
-+	msleep(20);
-+}
-+
-+static void motorola_montana_tianma_init_sequence(struct mipi_dsi_multi_context *dsi_ctx)
-+{
-+	mipi_dsi_generic_write_seq_multi(dsi_ctx, 0xb0, 0x00);
-+	mipi_dsi_generic_write_seq_multi(dsi_ctx, 0xd6, 0x01);
-+	mipi_dsi_generic_write_seq_multi(dsi_ctx, 0xc2,
-+					 0x31, 0xf7, 0x80, 0x0a, 0x06, 0x00,
-+					 0x00, 0x08);
-+	mipi_dsi_generic_write_seq_multi(dsi_ctx, 0xd3,
-+					 0x1b, 0x33, 0xbb, 0xbb);
-+	mipi_dsi_generic_write_seq_multi(dsi_ctx, 0xce,
-+					 0x24, 0x40, 0x49, 0x53, 0x59, 0x5e,
-+					 0x63, 0x68, 0x6e, 0x74, 0x7e, 0x8a,
-+					 0x98, 0xa8, 0xbb, 0xd0, 0xff, 0x04,
-+					 0x00, 0x02, 0x02);
-+	mipi_dsi_generic_write_seq_multi(dsi_ctx, 0xb0, 0x03);
-+	mipi_dsi_dcs_set_display_on_multi(dsi_ctx);
-+	mipi_dsi_msleep(dsi_ctx, 20);
-+	mipi_dsi_dcs_set_display_brightness_multi(dsi_ctx, 0x00cc);
-+	mipi_dsi_dcs_write_seq_multi(dsi_ctx, MIPI_DCS_WRITE_CONTROL_DISPLAY,
-+				     0x2c);
-+	mipi_dsi_dcs_write_seq_multi(dsi_ctx, MIPI_DCS_WRITE_POWER_SAVE, 0x01);
-+	mipi_dsi_dcs_exit_sleep_mode_multi(dsi_ctx);
-+	mipi_dsi_msleep(dsi_ctx, 80);
-+}
-+
-+static int r63350_on(struct r63350_panel *ctx)
-+{
-+	struct mipi_dsi_multi_context dsi_ctx = { .dsi = ctx->dsi };
-+
-+	ctx->desc->init_sequence(&dsi_ctx);
-+
-+	return dsi_ctx.accum_err;
-+}
-+
-+static int r63350_off(struct r63350_panel *ctx)
-+{
-+	struct mipi_dsi_multi_context dsi_ctx = { .dsi = ctx->dsi };
-+
-+	mipi_dsi_dcs_set_display_off_multi(&dsi_ctx);
-+	mipi_dsi_msleep(&dsi_ctx, 20);
-+	mipi_dsi_dcs_enter_sleep_mode_multi(&dsi_ctx);
-+	mipi_dsi_msleep(&dsi_ctx, 80);
-+
-+	return dsi_ctx.accum_err;
-+}
-+
-+static int r63350_prepare(struct drm_panel *panel)
-+{
-+	struct r63350_panel *ctx = to_r63350_panel(panel);
-+	struct device *dev = &ctx->dsi->dev;
-+	int ret;
-+
-+	ret = regulator_bulk_enable(ARRAY_SIZE(r63350_supplies), ctx->supplies);
-+	if (ret < 0) {
-+		dev_err(dev, "Failed to enable regulators: %d\n", ret);
-+		return ret;
-+	}
-+
-+	r63350_reset(ctx);
-+
-+	ret = r63350_on(ctx);
-+	if (ret < 0) {
-+		dev_err(dev, "Failed to initialize panel: %d\n", ret);
-+		gpiod_set_value_cansleep(ctx->reset_gpio, 1);
-+		regulator_bulk_disable(ARRAY_SIZE(r63350_supplies), ctx->supplies);
-+		return ret;
-+	}
-+
-+	return 0;
-+}
-+
-+static int r63350_unprepare(struct drm_panel *panel)
-+{
-+	struct r63350_panel *ctx = to_r63350_panel(panel);
-+	struct device *dev = &ctx->dsi->dev;
-+	int ret;
-+
-+	ret = r63350_off(ctx);
-+	if (ret < 0)
-+		dev_err(dev, "Failed to un-initialize panel: %d\n", ret);
-+
-+	gpiod_set_value_cansleep(ctx->reset_gpio, 1);
-+	regulator_bulk_disable(ARRAY_SIZE(r63350_supplies), ctx->supplies);
-+
-+	return 0;
-+}
-+
-+static const struct drm_display_mode motorola_montana_tianma_mode = {
-+	.clock = (1080 + 120 + 20 + 120) * (1920 + 14 + 2 + 8) * 60 / 1000,
-+	.hdisplay = 1080,
-+	.hsync_start = 1080 + 120,
-+	.hsync_end = 1080 + 120 + 20,
-+	.htotal = 1080 + 120 + 20 + 120,
-+	.vdisplay = 1920,
-+	.vsync_start = 1920 + 14,
-+	.vsync_end = 1920 + 14 + 2,
-+	.vtotal = 1920 + 14 + 2 + 8,
-+	.width_mm = 65,
-+	.height_mm = 115,
-+	.type = DRM_MODE_TYPE_DRIVER,
-+};
-+
-+static int r63350_get_modes(struct drm_panel *panel,
-+			    struct drm_connector *connector)
-+{
-+	struct r63350_panel *ctx = to_r63350_panel(panel);
-+
-+	return drm_connector_helper_get_modes_fixed(connector, ctx->desc->mode);
-+}
-+
-+static const struct drm_panel_funcs r63350_panel_funcs = {
-+	.prepare = r63350_prepare,
-+	.unprepare = r63350_unprepare,
-+	.get_modes = r63350_get_modes,
-+};
-+
-+static int r63350_probe(struct mipi_dsi_device *dsi)
-+{
-+	struct device *dev = &dsi->dev;
-+	struct r63350_panel *ctx;
-+	int ret;
-+
-+	ctx = devm_drm_panel_alloc(dev, struct r63350_panel, panel,
-+				   &r63350_panel_funcs,
-+				   DRM_MODE_CONNECTOR_DSI);
-+	if (IS_ERR(ctx))
-+		return PTR_ERR(ctx);
-+
-+	ctx->desc = device_get_match_data(dev);
-+	if (!ctx->desc)
+ static int steelseries_arctis_7_2018_request_status(struct hid_device *hdev)
+ {
++	struct steelseries_device *sd = hid_get_drvdata(hdev);
+ 	const u8 connection[] = { 0x06, 0x14 };
+ 	const u8 battery[] = { 0x06, 0x18 };
++	unsigned long timeout =
++		msecs_to_jiffies(STEELSERIES_ARCTIS_7_2018_REPLY_TIMEOUT_MS);
++	unsigned long flags;
++	bool connected;
+ 	int ret;
+ 
++	spin_lock_irqsave(&sd->lock, flags);
++	if (sd->removed) {
++		spin_unlock_irqrestore(&sd->lock, flags);
 +		return -ENODEV;
++	}
++	reinit_completion(&sd->status_reply);
++	sd->status_awaiting_reply = true;
++	spin_unlock_irqrestore(&sd->lock, flags);
 +
-+	ret = devm_regulator_bulk_get_const(dev, ARRAY_SIZE(r63350_supplies),
-+					    r63350_supplies, &ctx->supplies);
-+	if (ret < 0)
-+		return dev_err_probe(dev, ret, "Failed to get regulators\n");
+ 	ret = steelseries_send_output_report(hdev, connection, sizeof(connection));
+-	if (ret)
++	if (!ret && !wait_for_completion_timeout(&sd->status_reply, timeout))
++		ret = -ETIMEDOUT;
 +
-+	ctx->reset_gpio = devm_gpiod_get(dev, "reset", GPIOD_OUT_HIGH);
-+	if (IS_ERR(ctx->reset_gpio))
-+		return dev_err_probe(dev, PTR_ERR(ctx->reset_gpio),
-+				     "Failed to get reset-gpios\n");
++	spin_lock_irqsave(&sd->lock, flags);
++	if (sd->removed)
++		ret = -ENODEV;
++	else if (ret == -ETIMEDOUT && !sd->status_awaiting_reply)
++		ret = 0;	/* The reply came right after the timeout. */
++	sd->status_awaiting_reply = false;
++	connected = sd->headset_connected;
++	spin_unlock_irqrestore(&sd->lock, flags);
 +
-+	ctx->dsi = dsi;
-+
-+	dsi->lanes = ctx->desc->lanes;
-+	dsi->format = ctx->desc->format;
-+	dsi->mode_flags = ctx->desc->mode_flags;
-+
-+	ctx->panel.prepare_prev_first = true;
-+
-+	ret = drm_panel_of_backlight(&ctx->panel);
-+	if (ret)
-+		return dev_err_probe(dev, ret, "Failed to get backlight\n");
-+
-+	ret = devm_drm_panel_add(dev, &ctx->panel);
-+	if (ret < 0)
-+		return dev_err_probe(dev, ret, "Failed to add panel\n");
-+
-+	return devm_mipi_dsi_attach(dev, dsi);
-+}
-+
-+static const struct r63350_panel_desc motorola_montana_tianma_desc = {
-+	.mode = &motorola_montana_tianma_mode,
-+	.lanes = 4,
-+	.format = MIPI_DSI_FMT_RGB888,
-+	.mode_flags = MIPI_DSI_MODE_VIDEO | MIPI_DSI_MODE_VIDEO_BURST |
-+		      MIPI_DSI_CLOCK_NON_CONTINUOUS | MIPI_DSI_MODE_LPM,
-+	.init_sequence = motorola_montana_tianma_init_sequence,
-+};
-+
-+static const struct of_device_id r63350_of_match[] = {
-+	{
-+		.compatible = "motorola,montana-r63350-tianma",
-+		.data = &motorola_montana_tianma_desc,
-+	},
-+	{ /* sentinel */ }
-+};
-+MODULE_DEVICE_TABLE(of, r63350_of_match);
-+
-+static struct mipi_dsi_driver r63350_driver = {
-+	.probe = r63350_probe,
-+	.driver = {
-+		.name = "panel-renesas-r63350",
-+		.of_match_table = r63350_of_match,
-+	},
-+};
-+module_mipi_dsi_driver(r63350_driver);
-+
-+MODULE_AUTHOR("Devon Openheim <devopenm@proton.me>");
-+MODULE_DESCRIPTION("Renesas R63350 MIPI-DSI panel driver");
-+MODULE_LICENSE("GPL");
++	if (ret == -ETIMEDOUT)
++		hid_dbg(hdev, "No reply to connection status request\n");
++	if (ret || !connected)
+ 		return ret;
+ 
+ 	return steelseries_send_output_report(hdev, battery, sizeof(battery));
+@@ -195,6 +233,10 @@ static void steelseries_arctis_7_2018_parse_status(struct steelseries_device *sd
+ 	case 0x14:
+ 		/* 0x03 means that the headset is connected to the transmitter. */
+ 		sd->headset_connected = data[2] == 0x03;
++		if (sd->status_awaiting_reply) {
++			sd->status_awaiting_reply = false;
++			complete(&sd->status_reply);
++		}
+ 		break;
+ 	case 0x18:
+ 		if (!sd->headset_connected)
+@@ -570,6 +612,7 @@ static int steelseries_arctis_probe(struct hid_device *hdev,
+ 		sd->hdev = hdev;
+ 		sd->info = info;
+ 		spin_lock_init(&sd->lock);
++		init_completion(&sd->status_reply);
+ 		INIT_DELAYED_WORK(&sd->status_work, steelseries_status_timer_work_handler);
+ 
+ 		ret = hid_hw_start(hdev, HID_CONNECT_DEFAULT);
+@@ -660,6 +703,11 @@ static void steelseries_arctis_remove(struct hid_device *hdev)
+ 	if (interface_num == sd->info->sync_interface) {
+ 		spin_lock_irqsave(&sd->lock, flags);
+ 		sd->removed = true;
++		/* raw_event now drops replies; do not leave a status poll waiting. */
++		if (sd->status_awaiting_reply) {
++			sd->status_awaiting_reply = false;
++			complete(&sd->status_reply);
++		}
+ 		battery = sd->battery;
+ 		sd->battery = NULL;
+ 		spin_unlock_irqrestore(&sd->lock, flags);
 
--- 
-2.56.1
+---
+base-commit: 47d0d5ce3cfca63a04eabcbeef7086d06240ff97
+change-id: 20261208-arctis7-2018-status-fix-3cd81e3687f4
+
+Best regards,
+--  
+Ben Zweber <codemunkie@gmail.com>
 
