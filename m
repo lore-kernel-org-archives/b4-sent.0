@@ -1,235 +1,210 @@
-From: Maoyi Xie <maoyixie.tju@gmail.com>
-Date: Wed, 09 Dec 2026 15:37:12 +0800
-Subject: [PATCH v7 3/3] ALSA: oxfw: bound the stream format entries to the
- response length
+From: Henrik Ma Johansson <dahankzter@gmail.com>
+Date: Wed, 09 Dec 2026 08:59:49 +0100
+Subject: [PATCH v3] io_uring: add support for copy_file_range
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261209-firewire-avc-bounds-v7-3-f7676b006292@gmail.com>
-References: <20261209-firewire-avc-bounds-v7-0-f7676b006292@gmail.com>
-In-Reply-To: <20261209-firewire-avc-bounds-v7-0-f7676b006292@gmail.com>
-To: Takashi Sakamoto <o-takashi@sakamocchi.jp>, 
- Clemens Ladisch <clemens@ladisch.de>
-Cc: Takashi Iwai <tiwai@suse.com>, Jaroslav Kysela <perex@perex.cz>, 
- Maoyi Xie <maoyixie.tju@gmail.com>, linux-sound@vger.kernel.org
-X-Mailer: b4 0.15.2
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1796801829; l=6518;
- i=maoyixie.tju@gmail.com; s=20261205; h=from:subject:message-id;
- bh=PwZ/0q6FulKvNcLguncqHh2rUlvZwG9beIuBsCi4GnY=;
- b=xDCRCkpDE7o93Ch9dQjIgZ9ibSWjSxD47Y1kj0L+t0zWZWoFccLrBA5GCuIJNetu6xqI7KxM+
- klHJCYRk+jmCZD4WEsAe6ZrztkZzdcz49acCjrCkukeE6z5I1c9lgec
-X-Developer-Key: i=maoyixie.tju@gmail.com; a=ed25519;
- pk=ydzJ0f1uQvj5L6EhJ06HNQgqdJc9AbK3VpVFt+TW8R8=
-X-Endpoint-Received: by B4 Relay for maoyixie.tju@gmail.com/20261205 with auth_id=1755
+Message-Id: <20261209-cfr-rfc-v3-1-5384314fa09b@gmail.com>
+X-B4-Tracking: v=1; b=H4sIAAAAAAAC/2WNwQrCMBAFf6XkbGSzaSvx5H+IhzTdtBFrJalBK
+ f13kwpS8DjwZt7MAnlHgR2LmXmKLrjxnkDuCmZ6fe+IuzYxQ8AaFB64sZ57a7gkIWtttK1LYmn
+ 98GTday2dL18Oz+ZKZsp6XvQuTKN/r1dR5N1/NQoOvGpU2zYEpQJ76gbtbnszDixXI/48gbDxM
+ HkgNUJFysiStt6yLB9IhjjJ6AAAAA==
+X-Change-ID: 20260927-cfr-rfc-3e136acaf64e
+To: Jens Axboe <axboe@kernel.dk>, io-uring@vger.kernel.org
+Cc: Christian Brauner <brauner@kernel.org>, linux-fsdevel@vger.kernel.org, 
+ linux-kernel@vger.kernel.org, Henrik Ma Johansson <dahankzter@gmail.com>
+X-Mailer: b4 0.16.0
+X-Developer-Signature: v=1; a=openpgp-sha256; l=7063; i=dahankzter@gmail.com;
+ h=from:subject:message-id; bh=L8h1uQg6UBhSEOqNY9zOEPnAKfBXV9BO7EisKgwm8Mc=;
+ b=owGbwMvMwCXG83nVLZlv8sKMp9WSGLIlucqmZPHXHMv8+vV1zm4ZnkXyiw+/6PPSEpVUlE5YY
+ MP1MOxzRykLgxgXg6yYIsulGteF5xhu5DqmfEiAmcPKBDKEgYtTACYys4Phnwnf5hmuNY9U1mv+
+ cjlZfUAu5Zjowi2akfeE5NIs4553vWBkWP9sumMma+l3KQ2XqMLDSyxKJeU/b3aaekHud/Ne1bB
+ 2BgA=
+X-Developer-Key: i=dahankzter@gmail.com; a=openpgp;
+ fpr=D27C45A1CE00D86D4164F0600CF3AADA1CF61F13
+X-Endpoint-Received: by B4 Relay for dahankzter@gmail.com/default with auth_id=1067
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-snd_oxfw_stream_parse_format() takes the number of two-byte entries of
-a stream format from format[4] and never sees the length of the
-response. A count of 254 or 255 can read past the 512-byte response
-buffer. An accepted format is copied into a buffer of the response
-length and parsed again later. A count that needs more than that length
-reads past the copy.
+copy_file_range(2) lets the filesystem decide how to copy: XFS, Btrfs and
+OCFS2 share extents instead of copying data (reflink), and NFS, CIFS and
+Ceph can have the server copy without data crossing the network. Neither
+is reachable through io_uring today. IORING_OP_SPLICE requires one end to
+be a pipe, so the only io_uring alternative is two linked splices through
+a pipe, which always copies bytes.
 
-Add check_and_parse_format() for each response from the unit, at
-discovery and in snd_oxfw_stream_get_current_formation(). It returns
--ENXIO for a format other than AM824 compound. It returns -EIO when
-the entries do not fit into the response. Then it returns -ENXIO, as
-before, when an entry type, the rate or the channel counts are not
-supported. snd_oxfw_stream_parse_format() now only fills the
-formation. The cached formats pass these checks.
+Add IORING_OP_COPY_FILE_RANGE, eliminating the need for applications to
+keep a thread pool or offload mechanism just to issue copy_file_range
+without blocking. The SQE is packed like splice: fd_out in fd, off_out in
+off, off_in in splice_off_in and fd_in in splice_fd_in, where
+SPLICE_F_FD_IN_FIXED selects a registered file. Both offsets must be
+explicit and non-negative; f_pos is never read or updated. No
+copy_file_range flags exist, so splice_flags accepts only
+SPLICE_F_FD_IN_FIXED.
 
-Found with a CodeQL-based static analysis tool. Reproduced in a
-userspace harness under AddressSanitizer. Not tested on hardware.
+There is no nonblocking path for copy_file_range, so the request is
+always punted to io-wq, like splice, fallocate and ftruncate. Writes to
+the same output file are serialized through hash_reg_file, as for those
+ops. As with other data transfer opcodes, auditing is skipped; the
+copy_file_range syscall is in no audit class either.
 
-Fixes: 5cd1d3f47a63 ("ALSA: oxfw: Change the way to make PCM rules/constraints")
-Fixes: 3c96101f1900 ("ALSA: oxfw: Add proc interface for debugging purpose")
-Suggested-by: Takashi Sakamoto <o-takashi@sakamocchi.jp>
-Cc: stable@vger.kernel.org
-Signed-off-by: Maoyi Xie <maoyixie.tju@gmail.com>
+The length is clamped to MAX_RW_COUNT, as the CQE result is 32 bits and
+->copy_file_range() and ->remap_file_range() may otherwise return more
+than INT_MAX. A short copy is allowed by copy_file_range semantics;
+callers loop, as they do for the syscall. As for other transfer
+opcodes, a result that doesn't match the (clamped) requested length
+fails the request for the purpose of links. A zero length is passed
+through, as vfs_copy_file_range() does its checks before returning 0,
+so errors match the syscall.
+
+Signed-off-by: Henrik Ma Johansson <dahankzter@gmail.com>
 ---
-I used an LLM to help write the harness and this patch.
+Testing: the liburing copy-file-range test passes on xfs, btrfs, ext4,
+tmpfs and loopback NFSv4.2 on both release and KASAN+lockdep kernels,
+with no new failures in the liburing suite. A liburing helper, man page
+and test are ready to follow once this lands. Base: for-7.5/io_uring at
+ed5396dbee6e.
 
-v7: Move the checks of the entry types, the rate and the channel counts
-from snd_oxfw_stream_parse_format() to check_and_parse_format().
+AI assistance (Documentation/process/generated-content.rst): v1 was
+drafted with Claude; the v2 rebase and v3 cleanups were assisted by
+Gemini. I reviewed all of it and take responsibility for it.
 ---
- sound/firewire/oxfw/oxfw-stream.c | 122 +++++++++++++++++++++++---------------
- 1 file changed, 75 insertions(+), 47 deletions(-)
+Changes in v3:
+- Dropped f_pos handling; both offsets must be explicit and non-negative
+  (negative offsets are rejected with -EINVAL in prep).
+- Dropped RFC tag.
+- Link to v2: https://patch.msgid.link/20261207-cfr-rfc-v2-0-03a205e9c34e@gmail.com
 
-diff --git a/sound/firewire/oxfw/oxfw-stream.c b/sound/firewire/oxfw/oxfw-stream.c
-index 5e36d7153a7b..267736f76411 100644
---- a/sound/firewire/oxfw/oxfw-stream.c
-+++ b/sound/firewire/oxfw/oxfw-stream.c
-@@ -484,6 +484,74 @@ void snd_oxfw_stream_update_duplex(struct snd_oxfw *oxfw)
- 	}
- }
+Changes in v2:
+- Rebased onto for-7.5/io_uring (ed5396dbee6e).
+- Switched req->flags assignment to io_req_set_flags() per commit
+  33e97a6c6080 ("io_uring: use io_req_{set,clear,switch}_flags()").
+- Dropped local -ERESTARTSYS -> -EINTR mapping (and RFC question #4)
+  now that io_issue_sqe() calls io_fixup_restart_res() on IOU_COMPLETE.
+- Also reject non-zero sqe->__pad2[0] in prep.
+- Dropped Assisted-by tag from the patch commit message per commit
+  1e035297ffda; tool disclosure stays in the cover letter.
+- Link to v1: https://patch.msgid.link/20260927-cfr-rfc-v1-0-5b9ddbe0490f@gmail.com
+---
+ include/uapi/linux/io_uring.h |  1 +
+ io_uring/opdef.c              | 11 ++++++++++
+ io_uring/splice.c             | 48 +++++++++++++++++++++++++++++++++++++++++++
+ io_uring/splice.h             |  3 +++
+ 4 files changed, 63 insertions(+)
+
+diff --git a/include/uapi/linux/io_uring.h b/include/uapi/linux/io_uring.h
+index cf1afd11bb87..b24c71993c7b 100644
+--- a/include/uapi/linux/io_uring.h
++++ b/include/uapi/linux/io_uring.h
+@@ -319,6 +319,7 @@ enum io_uring_op {
+ 	IORING_OP_PIPE,
+ 	IORING_OP_NOP128,
+ 	IORING_OP_URING_CMD128,
++	IORING_OP_COPY_FILE_RANGE,
  
-+/* Check the format in a response from the unit and parse it. */
-+static int check_and_parse_format(const u8 *format, unsigned int len,
-+				  struct snd_oxfw_stream_formation *formation)
+ 	/* this goes last, obviously */
+ 	IORING_OP_LAST,
+diff --git a/io_uring/opdef.c b/io_uring/opdef.c
+index cf3aa2242cd7..2f4c869993b1 100644
+--- a/io_uring/opdef.c
++++ b/io_uring/opdef.c
+@@ -591,6 +591,13 @@ const struct io_issue_def io_issue_defs[] = {
+ 		.prep			= io_uring_cmd_prep,
+ 		.issue			= io_uring_cmd,
+ 	},
++	[IORING_OP_COPY_FILE_RANGE] = {
++		.needs_file		= 1,
++		.hash_reg_file		= 1,
++		.audit_skip		= 1,
++		.prep			= io_copy_file_range_prep,
++		.issue			= io_copy_file_range,
++	},
+ };
+ 
+ const struct io_cold_def io_cold_defs[] = {
+@@ -849,6 +856,10 @@ const struct io_cold_def io_cold_defs[] = {
+ 		.sqe_copy		= io_uring_cmd_sqe_copy,
+ 		.cleanup		= io_uring_cmd_cleanup,
+ 	},
++	[IORING_OP_COPY_FILE_RANGE] = {
++		.name			= "COPY_FILE_RANGE",
++		.cleanup		= io_splice_cleanup,
++	},
+ };
+ 
+ const char *io_uring_get_opcode(u8 opcode)
+diff --git a/io_uring/splice.c b/io_uring/splice.c
+index efa341c4fc55..b86f71101a8e 100644
+--- a/io_uring/splice.c
++++ b/io_uring/splice.c
+@@ -147,3 +147,51 @@ int io_splice(struct io_kiocb *req, unsigned int issue_flags)
+ 	io_req_set_res(req, ret, 0);
+ 	return IOU_COMPLETE;
+ }
++
++int io_copy_file_range_prep(struct io_kiocb *req, const struct io_uring_sqe *sqe)
 +{
-+	unsigned int e;
++	struct io_splice *sp = io_kiocb_to_cmd(req, struct io_splice);
 +
-+	/*
-+	 * this module can support a hierarchy combination that:
-+	 *  Root:	Audio and Music (0x90)
-+	 *  Level 1:	AM824 Compound  (0x40)
-+	 */
-+	if (format[0] != 0x90 || format[1] != 0x40)
-+		return -ENXIO;
++	if (READ_ONCE(sqe->addr3) || READ_ONCE(sqe->__pad2[0]) ||
++	    READ_ONCE(sqe->buf_index))
++		return -EINVAL;
 +
-+	/* The entries should be within the response. */
-+	if (len < 5 || len < 5 + format[4] * 2)
-+		return -EIO;
-+
-+	/* Each entry should have a supported type. */
-+	for (e = 0; e < format[4]; e++) {
-+		switch (format[6 + e * 2]) {
-+		/* IEC 60958 Conformant, currently handled as MBLA */
-+		case 0x00:
-+		/* Multi Bit Linear Audio (Raw) */
-+		case 0x06:
-+		/* MIDI Conformant */
-+		case 0x0d:
-+			break;
-+		/* IEC 61937-3 to 7 */
-+		case 0x01:
-+		case 0x02:
-+		case 0x03:
-+		case 0x04:
-+		case 0x05:
-+		/* Multi Bit Linear Audio */
-+		case 0x07:	/* DVD-Audio */
-+		case 0x0c:	/* High Precision */
-+		/* One Bit Audio */
-+		case 0x08:	/* (Plain) Raw */
-+		case 0x09:	/* (Plain) SACD */
-+		case 0x0a:	/* (Encoded) Raw */
-+		case 0x0b:	/* (Encoded) SACD */
-+		/* SMPTE Time-Code conformant */
-+		case 0x0e:
-+		/* Sample Count */
-+		case 0x0f:
-+		/* Anciliary Data */
-+		case 0x10:
-+		/* Synchronization Stream (Stereo Raw audio) */
-+		case 0x40:
-+		/* Don't care */
-+		case 0xff:
-+		default:
-+			return -ENXIO;	/* not supported */
-+		}
-+	}
-+
-+	snd_oxfw_stream_parse_format(format, formation);
-+
-+	/* The sampling rate and the channel counts should be supported. */
-+	if (formation->rate == 0 ||
-+	    formation->pcm  > AM824_MAX_CHANNELS_FOR_PCM ||
-+	    formation->midi > AM824_MAX_CHANNELS_FOR_MIDI)
-+		return -ENXIO;
-+
++	sp->off_in = READ_ONCE(sqe->splice_off_in);
++	sp->off_out = READ_ONCE(sqe->off);
++	if (sp->off_in < 0 || sp->off_out < 0)
++		return -EINVAL;
++	sp->len = min_t(u32, READ_ONCE(sqe->len), MAX_RW_COUNT);
++	sp->flags = READ_ONCE(sqe->splice_flags);
++	if (unlikely(sp->flags & ~SPLICE_F_FD_IN_FIXED))
++		return -EINVAL;
++	sp->splice_fd_in = READ_ONCE(sqe->splice_fd_in);
++	sp->rsrc_node = NULL;
++	io_req_set_flags(req, REQ_F_FORCE_ASYNC);
 +	return 0;
 +}
 +
- int snd_oxfw_stream_get_current_formation(struct snd_oxfw *oxfw,
- 				enum avc_general_plug_dir dir,
- 				struct snd_oxfw_stream_formation *formation)
-@@ -504,7 +572,7 @@ int snd_oxfw_stream_get_current_formation(struct snd_oxfw *oxfw,
- 			if (len < 3)
- 				err = -EIO;
- 			else
--				err = snd_oxfw_stream_parse_format(format, formation);
-+				err = check_and_parse_format(format, len, formation);
- 		}
- 
- 		kfree(format);
-@@ -555,23 +623,13 @@ int snd_oxfw_stream_parse_format(const u8 *format,
- 
- 	memset(formation, 0, sizeof(struct snd_oxfw_stream_formation));
- 
--	/*
--	 * this module can support a hierarchy combination that:
--	 *  Root:	Audio and Music (0x90)
--	 *  Level 1:	AM824 Compound  (0x40)
--	 */
--	if ((format[0] != 0x90) || (format[1] != 0x40))
--		return -ENXIO;
--
--	/* check the sampling rate */
-+	/* pick up the sampling rate */
- 	for (i = 0; i < ARRAY_SIZE(avc_stream_rate_table); i++) {
--		if (format[2] == avc_stream_rate_table[i])
-+		if (format[2] == avc_stream_rate_table[i]) {
-+			formation->rate = oxfw_rate_table[i];
- 			break;
-+		}
- 	}
--	if (i == ARRAY_SIZE(avc_stream_rate_table))
--		return -ENXIO;
--
--	formation->rate = oxfw_rate_table[i];
- 
- 	for (e = 0; e < format[4]; e++) {
- 		channels = format[5 + e * 2];
-@@ -588,39 +646,9 @@ int snd_oxfw_stream_parse_format(const u8 *format,
- 		case 0x0d:
- 			formation->midi = channels;
- 			break;
--		/* IEC 61937-3 to 7 */
--		case 0x01:
--		case 0x02:
--		case 0x03:
--		case 0x04:
--		case 0x05:
--		/* Multi Bit Linear Audio */
--		case 0x07:	/* DVD-Audio */
--		case 0x0c:	/* High Precision */
--		/* One Bit Audio */
--		case 0x08:	/* (Plain) Raw */
--		case 0x09:	/* (Plain) SACD */
--		case 0x0a:	/* (Encoded) Raw */
--		case 0x0b:	/* (Encoded) SACD */
--		/* SMPTE Time-Code conformant */
--		case 0x0e:
--		/* Sample Count */
--		case 0x0f:
--		/* Anciliary Data */
--		case 0x10:
--		/* Synchronization Stream (Stereo Raw audio) */
--		case 0x40:
--		/* Don't care */
--		case 0xff:
--		default:
--			return -ENXIO;	/* not supported */
- 		}
- 	}
- 
--	if (formation->pcm  > AM824_MAX_CHANNELS_FOR_PCM ||
--	    formation->midi > AM824_MAX_CHANNELS_FOR_MIDI)
--		return -ENXIO;
--
- 	return 0;
- }
- 
-@@ -664,7 +692,7 @@ assume_stream_formats(struct snd_oxfw *oxfw, enum avc_general_plug_dir dir,
- 
- 	/* parse and set stream format */
- 	eid = 0;
--	err = snd_oxfw_stream_parse_format(buf, &formation);
-+	err = check_and_parse_format(buf, *len, &formation);
- 	if (err < 0)
- 		goto end;
- 
-@@ -746,7 +774,7 @@ static int fill_stream_formats(struct snd_oxfw *oxfw,
- 		}
- 
- 		/* parse and set stream format */
--		err = snd_oxfw_stream_parse_format(buf, &dummy);
-+		err = check_and_parse_format(buf, len, &dummy);
- 		if (err < 0)
- 			break;
- 
++int io_copy_file_range(struct io_kiocb *req, unsigned int issue_flags)
++{
++	struct io_splice *sp = io_kiocb_to_cmd(req, struct io_splice);
++	struct file *out = sp->file_out;
++	struct file *in;
++	ssize_t ret;
++
++	WARN_ON_ONCE(issue_flags & IO_URING_F_NONBLOCK);
++
++	in = io_splice_get_file(req, issue_flags);
++	if (!in) {
++		ret = -EBADF;
++		goto done;
++	}
++
++	ret = vfs_copy_file_range(in, sp->off_in, out, sp->off_out, sp->len, 0);
++
++	if (!(sp->flags & SPLICE_F_FD_IN_FIXED))
++		fput(in);
++done:
++	if (ret != sp->len)
++		req_set_fail(req);
++	io_req_set_res(req, ret, 0);
++	return IOU_COMPLETE;
++}
+diff --git a/io_uring/splice.h b/io_uring/splice.h
+index b9b2848327fb..83138fab8fe8 100644
+--- a/io_uring/splice.h
++++ b/io_uring/splice.h
+@@ -6,3 +6,6 @@ int io_tee(struct io_kiocb *req, unsigned int issue_flags);
+ void io_splice_cleanup(struct io_kiocb *req);
+ int io_splice_prep(struct io_kiocb *req, const struct io_uring_sqe *sqe);
+ int io_splice(struct io_kiocb *req, unsigned int issue_flags);
++
++int io_copy_file_range_prep(struct io_kiocb *req, const struct io_uring_sqe *sqe);
++int io_copy_file_range(struct io_kiocb *req, unsigned int issue_flags);
 
--- 
-2.34.1
+---
+base-commit: ed5396dbee6eee2c1f913d6bf747ba93a252706c
+change-id: 20260927-cfr-rfc-3e136acaf64e
+
+Best regards,
+--  
+Henrik Ma Johansson <dahankzter@gmail.com>
 
