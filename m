@@ -1,117 +1,90 @@
-From: Suyuan Wang <shyckless@gmail.com>
-Date: Wed, 09 Dec 2026 06:36:28 +0000
-Subject: [PATCH RFC 2/2] accel/amdxdna: Don't report another process's BO
- usage without CAP_PERFMON
-MIME-Version: 1.0
+From: Bin Luo <luob87709@gmail.com>
+To: Namjae Jeon <linkinjeon@kernel.org>
+Cc: Sergey Senozhatsky <senozhatsky@chromium.org>, 
+ Tom Talpey <tom@talpey.com>, ChenXiaoSong <chenxiaosong@chenxiaosong.com>, 
+ linux-cifs@vger.kernel.org, linux-kernel@vger.kernel.org
+Subject: [PATCH] ksmbd: fix deadlock between startup_lock and
+ ipc_timer_work
+Date: Wed, 09 Dec 2026 14:39:12 +0800
+Message-ID: <20261209063912.372-1-luob87709@gmail.com>
 Content-Type: text/plain; charset="utf-8"
-Content-Transfer-Encoding: 7bit
-Message-Id: <20261209-amdxdna-query-perm-v1-2-1eef72bd1564@gmail.com>
-References: <20261209-amdxdna-query-perm-v1-0-1eef72bd1564@gmail.com>
-In-Reply-To: <20261209-amdxdna-query-perm-v1-0-1eef72bd1564@gmail.com>
-To: ogabbay@kernel.org, lizhi.hou@amd.com, mamin506@gmail.com
-Cc: superm1@kernel.org, linux-kernel@vger.kernel.org, max.zhen@amd.com, 
- dri-devel@lists.freedesktop.org
-X-Mailer: b4 0.15.2
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1796798186; l=3364;
- i=shyckless@gmail.com; s=default; h=from:subject:message-id;
- bh=JUFy+Eapq1pPjCsyAa6BsFGLT2heq2vH7U/SQWns2WM=;
- b=UVjg4EMf+fu83f3i5R0hNoyCuC/3PUTymSmrD8WbTfOXtcbKrg1EfkTK/6xusI7Zm5tY5++GD
- SMdIuYxuBhsA6twWs8kh5LcX7Vs0Qt0zqJNXr+dWKywOv915QJcHGwZ
-X-Developer-Key: i=shyckless@gmail.com; a=ed25519;
- pk=pMtccVGiWES3bV+7YBFuBclkvq2n2HBHQ5azaBrK2lY=
-X-Endpoint-Received: by B4 Relay for shyckless@gmail.com/default with auth_id=1498
+Content-Transfer-Encoding: 8bit
+MIME-Version: 1.0
+X-Mailer: b4 0.16.0
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1796798352; l=2669;
+ i=luob87709@gmail.com; h=from:subject:message-id;
+ bh=UZTz9H8HQshO1f/HAF1eh3fMtjbD9m2cI0k1V1wFjUY=;
+ b=ZaFiBbEs8qouQyIS+TS6o1qPcWV6zxnH7us0XovBoim6t6dJ6dg25EjUmT8KZyJ5QQNNBt8WS
+ WIkeKhloxtSBoBLc92VeYzyRthPmRiYlI4D8Jr2I/+88NL/TTTNBBm5
+X-Developer-Key: i=luob87709@gmail.com; a=ed25519;
+ pk=qac/JyfPpjPD91IsbcZY5AvHG2LdM5meIPeVzh4kuN0=
+X-Endpoint-Received: by B4 Relay for luob87709@gmail.com/default with auth_id=1739
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-From: Suyuan Wang <stevewong@hust.edu.cn>
+From: Bin Luo <luob87709@gmail.com>
 
-DRM_AMDXDNA_BO_USAGE takes a PID from the caller and returns the BO
-memory used by that process:
+ksmbd_ipc_soft_reset() acquires startup_lock and then calls
+cancel_delayed_work_sync(&ipc_timer_work) while holding it. However,
+ipc_timer_heartbeat() calls __ipc_heartbeat(), which acquires
+startup_lock when a heartbeat request fails. This creates an AB-BA
+deadlock between startup_lock and ipc_timer_work:
 
-	list_for_each_entry(tmp_client, &xdna->client_list, node) {
-		if (tmp.pid != tmp_client->pid)
-			continue;
-		...
-		tmp.total_usage += tmp_client->total_bo_usage;
+  CPU0                                CPU1
+  ----                                ----
+  ksmbd_ipc_soft_reset()              ipc_timer_heartbeat()
+    mutex_lock(&startup_lock)           __ipc_heartbeat()
+                                          mutex_lock(&startup_lock)
+    cancel_delayed_work_sync(&ipc_timer_work)
 
-There is no check that the PID is the caller's own, so any user who can
-open the accel node can read the NPU memory use of any other process,
-including processes of other users.
+This is reproducible via Generic Netlink startup followed by a hard
+reset through /sys/class/ksmbd-control/kill_server while the heartbeat
+worker is executing, triggering lockdep's circular locking warning:
 
-Return -EPERM for a PID other than the caller's unless the caller has
-CAP_PERFMON or CAP_SYS_ADMIN, and update the uAPI comment. For an
-unprivileged caller, only count the clients whose file was last used by
-the caller, as the previous patch does, rather than matching the PID
-number that was recorded when each file was opened.
+  WARNING: possible circular locking dependency detected
+  init/1 is trying to acquire lock:
+  ((work_completion)(&(&ipc_timer_work)->work)) at: __flush_work+0x52a/0xc40
+  but task is already holding lock:
+  (startup_lock) at: ksmbd_ipc_soft_reset+0x17/0x40
+  which lock already depends on the new lock.
+  -> #1 (startup_lock):
+         ipc_timer_heartbeat+0x301/0x440
+  -> #0 ((work_completion)(&(&ipc_timer_work)->work)):
+         cancel_delayed_work_sync+0x85/0xb0
+         ksmbd_ipc_soft_reset+0x2d/0x40
+         kill_server_store+0x62/0x230
 
-Found with a static analysis tool and checked by hand.
+Fix this by ensuring server_conf.state is set to SERVER_STATE_RESETTING
+(when still configurable) and clearing ksmbd_tools_pid under
+startup_lock, then dropping startup_lock before calling
+cancel_delayed_work_sync(&ipc_timer_work). Because handle_startup_event()
+checks ksmbd_server_configurable() under startup_lock, no concurrent
+startup event can reschedule ipc_timer_work while the reset is in
+progress.
 
-Fixes: 1f513a3ec3a9 ("accel/amdxdna: Add per-process BO memory usage query support")
-Co-developed-by: Kaixuan Li <kaixuan.li@ntu.edu.sg>
-Signed-off-by: Kaixuan Li <kaixuan.li@ntu.edu.sg>
-Signed-off-by: Suyuan Wang <stevewong@hust.edu.cn>
+Fixes: 0626e6641f6b ("cifsd: add server handler for central processing and tranport layers")
+Signed-off-by: Bin Luo <luob87709@gmail.com>
 ---
-Found by code inspection; compile tested only (W=1, sparse), not tested
-on hardware.
----
- drivers/accel/amdxdna/amdxdna_gem.c | 9 ++++++++-
- include/uapi/drm/amdxdna_accel.h    | 4 +++-
- 2 files changed, 11 insertions(+), 2 deletions(-)
+ fs/smb/server/transport_ipc.c | 4 +++-
+ 1 file changed, 3 insertions(+), 1 deletion(-)
 
-diff --git a/drivers/accel/amdxdna/amdxdna_gem.c b/drivers/accel/amdxdna/amdxdna_gem.c
-index 3de8e1b55aea..1bb671e21362 100644
---- a/drivers/accel/amdxdna/amdxdna_gem.c
-+++ b/drivers/accel/amdxdna/amdxdna_gem.c
-@@ -10,6 +10,7 @@
- #include <drm/drm_gem_shmem_helper.h>
- #include <drm/drm_print.h>
- #include <drm/gpu_scheduler.h>
-+#include <linux/capability.h>
- #include <linux/dma-buf.h>
- #include <linux/dma-direct.h>
- #include <linux/dma-resv.h>
-@@ -1602,6 +1603,7 @@ int amdxdna_drm_get_bo_usage(struct drm_device *dev, struct amdxdna_drm_get_arra
- 	size_t min_sz = min(args->element_size, sizeof(struct amdxdna_drm_bo_usage));
- 	char __user *buf = u64_to_user_ptr(args->buffer);
- 	struct amdxdna_dev *xdna = to_xdna_dev(dev);
-+	bool all = perfmon_capable();
- 	struct amdxdna_client *tmp_client;
- 	struct amdxdna_drm_bo_usage tmp;
+diff --git a/fs/smb/server/transport_ipc.c b/fs/smb/server/transport_ipc.c
+index e8dfc42a1d08..adb29fbd9a0b 100644
+--- a/fs/smb/server/transport_ipc.c
++++ b/fs/smb/server/transport_ipc.c
+@@ -1028,9 +1028,11 @@ void ksmbd_ipc_release(void)
+ void ksmbd_ipc_soft_reset(void)
+ {
+ 	mutex_lock(&startup_lock);
++	if (ksmbd_server_configurable())
++		WRITE_ONCE(server_conf.state, SERVER_STATE_RESETTING);
+ 	ksmbd_tools_pid = 0;
+-	cancel_delayed_work_sync(&ipc_timer_work);
+ 	mutex_unlock(&startup_lock);
++	cancel_delayed_work_sync(&ipc_timer_work);
+ }
  
-@@ -1616,12 +1618,17 @@ int amdxdna_drm_get_bo_usage(struct drm_device *dev, struct amdxdna_drm_get_arra
- 	if (!tmp.pid)
- 		return -EINVAL;
- 
-+	/* Other processes need CAP_PERFMON */
-+	if (!all && tmp.pid != task_tgid_nr(current))
-+		return -EPERM;
-+
- 	tmp.total_usage = 0;
- 	tmp.internal_usage = 0;
- 	tmp.heap_usage = 0;
- 
- 	list_for_each_entry(tmp_client, &xdna->client_list, node) {
--		if (tmp.pid != tmp_client->pid)
-+		if (all ? tmp.pid != tmp_client->pid :
-+			  !amdxdna_client_is_current(tmp_client))
- 			continue;
- 
- 		mutex_lock(&tmp_client->mm_lock);
-diff --git a/include/uapi/drm/amdxdna_accel.h b/include/uapi/drm/amdxdna_accel.h
-index 9e0b44e65004..bfca829e0f7b 100644
---- a/include/uapi/drm/amdxdna_accel.h
-+++ b/include/uapi/drm/amdxdna_accel.h
-@@ -711,7 +711,9 @@ struct amdxdna_drm_get_array {
- 	 * Returns last async error.
- 	 *
- 	 * %DRM_AMDXDNA_BO_USAGE:
--	 * Returns usage of heap/internal/external BOs.
-+	 * Returns usage of heap/internal/external BOs. Querying a process
-+	 * other than the caller needs CAP_PERFMON or CAP_SYS_ADMIN, otherwise
-+	 * -EPERM is returned.
- 	 */
- 	__u32 param;
- 	/**
-
+ int ksmbd_ipc_init(void)
 -- 
-2.34.1
+2.43.0
+
 
