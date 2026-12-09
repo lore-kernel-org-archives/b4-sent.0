@@ -1,185 +1,242 @@
-From: Xiubo Li <xiubo.li@clyso.com>
-Date: Thu, 10 Dec 2026 01:44:10 +0100
-Subject: [PATCH] ceph: remove a closed session's caps before unregistering
- it
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261210-b4-ceph-capfix-session-close-v1-1-d7b52853cf3e@clyso.com>
-X-B4-Tracking: v=1; b=H4sIAAAAAAAC/yXMUQrCMBCE4auUfXYhSdWiVxEfku1oV6QNWZVC6
- d1N9fGHmW8hQ1EYnZuFCj5qOo01/K4hGeJ4B2tfm4ILRx+847RnQR5YYr7pzAbbLizPycDtKXT
- O9/EgqaNK5II6+vGX67/tnR6Q12bSun4BojxNYIAAAAA=
-X-Change-ID: 20261210-b4-ceph-capfix-session-close-392701da5cb7
-To: Ilya Dryomov <idryomov@gmail.com>, Alex Markuze <amarkuze@redhat.com>, 
- Viacheslav Dubeyko <slava@dubeyko.com>
-Cc: ceph-devel@vger.kernel.org, linux-kernel@vger.kernel.org, 
- stable@vger.kernel.org, Xiubo Li <xiubo.li@clyso.com>
-X-Mailer: b4 0.15.2
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1796863453; l=6422;
- i=xiubo.li@clyso.com; s=20260625; h=from:subject:message-id;
- bh=UQ7lhEYkkNIiztWvmLdLhP29/taTVI2K3JG01VHGPuc=;
- b=uD9VkHxjaNYyWcagJwGVXdLyhqpXdLuDwzNmSoZYwTjQLGq8RhrotgJddkppURBgd3/fp+ajQ
- UiWVphROrvIC+sDFeb1ic9Vu+Hc+vdwgWWCCf3r6+B3+LTF5I94Dj2z
-X-Developer-Key: i=xiubo.li@clyso.com; a=ed25519;
- pk=V3NGr0AgAopiUhaLY51ipBkLN5LlcLhjOEfLEq1RoZ8=
-X-Endpoint-Received: by B4 Relay for xiubo.li@clyso.com/20260625 with auth_id=840
+Message-Id: <20261210-sched-ematch-v2b-v2-1-af06986984dd@certik.com>
+X-B4-Tracking: v=1; b=H4sIAIoGGmsC/yWM0QoCIRBFf2WZ5wZcCWH7lehh1DGN0nDcJVj23
+ 9N6PId7zw7CNbHAZdqh8pYkldxBnyZwkfKdMfnOoJU2s54ViovskV/UXMRNWwwUljMZNmox0G/
+ vyiF9fskrZG5w+0tZ7YNdG7ExsySMtlJ2cSjh7FspTxwejuMLq0Tdd5kAAAA=
+X-Change-ID: 20261210-sched-ematch-v2b-faf94a6e6096
+From: Dickson Wu <dickson.wu@certik.com>
+Date: Wed, 09 Dec 2026 14:20:37 +0000
+Subject: [PATCH net v2] net/sched: bound ematch container evaluation
+To: netdev@vger.kernel.org
+Cc: jhs@mojatatu.com, jiri@resnulli.us, davem@davemloft.net, 
+ edumazet@kernel.org, kuba@kernel.org, pabeni@redhat.com, willemb@google.com, 
+ horms@kernel.org
+X-Mailer: b4 0.16.0
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1796867722; l=8253;
+ i=dickson.wu@certik.com; s=dickson-b4; h=from:subject:message-id;
+ bh=1y4jZ6P3shV5+z39Eq+Lk1A/8X1kZA1UTRF9Yq9gLAE=;
+ b=4PGvcef5c2+jfEhZcGbt4YKndfgo6iGI3eLWKM84EGme30S4j0O3cD1Fy1AfTRhnBel3Hrr5L
+ w/Hgm2oLRIzABVPIzMFhTBg55qr8SowxhOJBfgEkox411YRBbvuecAp
+X-Developer-Key: i=dickson.wu@certik.com; a=ed25519;
+ pk=fxH7FS4FdojeJSGLJzgKdfO51Rvr4EW30yinj2mc1vg=
+X-Endpoint-Received: by B4 Relay for dickson.wu@certik.com/dickson-b4 with auth_id=1647
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-handle_session() unregisters a session on CEPH_SESSION_CLOSE before it
-calls remove_session_caps(), and the manual reset teardown does the
-same.  Once the session is unregistered, a request to the same MDS
-opens a new session.  Caps are looked up by MDS rank, so a reply on the
-new session that finds a cap of the old one makes ceph_add_cap() move
-that cap onto the new session's list without fixing either s_nr_caps:
-the WARN_ON(cap != ci->i_auth_cap) in ceph_add_cap() fires, and
-remove_session_caps() of the old session then hits
-BUG_ON(session->s_nr_caps > 0) with s_cap_lock held.
+Several AND containers can point to the same later match sequence.
+The ematch walker bounds nesting depth, but it visits that shared
+sequence again after each container. A small filter tree can
+therefore take exponential work to classify one packet.
 
-Seen on a two-active-MDS stress run with manual session resets, MDS
-failovers and fsstress, with and without the mdsc->mutex series.
+An unprivileged user in a user and network namespace can create such
+a tree through rtnetlink, and every packet that reaches the filter
+then keeps its CPU busy in classification. A per-packet visit budget
+can instead make an accepted shared tree silently return no match.
 
-Remove the session's requests and caps first, under s_mutex, and
-unregister it afterwards.  Until then the session stays registered in
-the CLOSED state and requests to that MDS wait on s_waiting; they are
-woken once it is unregistered.  The reset teardown closes the
-connection before removing the caps, as unregistering did before, so
-that no reply adds a cap to the session behind remove_session_caps(),
-and a cap export does not add its placeholder cap to a target session
-that is being torn down.  send_mds_reconnect() already skips a session
-that is no longer registered.
+Container references point only forward. Compute a conservative
+worst-case visit count in a reverse pass during tree validation and
+reject trees above the larger of 4096 visits or twice the tree size
+plus the ematch stack limit. Report the rejection through extack.
+Also reject trees whose nesting exceeds the configured stack depth,
+and return no match if a runtime stack overflow still occurs.
 
-Fixes: b52861897be8 ("ceph: add client reset state machine and session teardown")
-Cc: stable@vger.kernel.org
-Signed-off-by: Xiubo Li <xiubo.li@clyso.com>
+A reproducer is available on request.
+
+Fixes: 1da177e4c3f4 ("Linux-2.6.12-rc2")
+Signed-off-by: Dickson Wu <dickson.wu@certik.com>
 ---
-A session that the MDS closes, or that a manual session reset tears
-down, is unregistered before its caps are removed.  A new session to the
-same MDS can then take over a cap of the old one, and
-remove_session_caps() hits BUG_ON(session->s_nr_caps > 0) with
-s_cap_lock held; the other CPUs then spin on that lock and the machine
-locks up.
+Changes in v2:
+- Replace the per-packet budget with a configuration-time visit bound,
+  addressing Sashiko's valid shared-tree case.
+- Propagate extack to report rejected trees at configuration time.
+- Reject excess nesting and return no match on runtime stack overflow,
+  addressing Sashiko's pre-existing Low finding.
+- v1: https://lore.kernel.org/r/20261205-sched-ematch-v1-1-24c0efb35d6d@certik.com
 
-Tested on a KASAN + lockdep + DEBUG_LIST kernel with two active MDSs,
-MDS failovers, dir pin flips, manual session resets and fsstress
-(15 minute runs, 10 resets each): without this patch the BUG_ON hits
-within minutes; with it the runs show no BUG, KASAN or lockdep report
-and no requests left at the end.  One run printed
-"ceph_add_cap: couldn't find snap realm 0x1" once after both sessions
-had been closed; that is not addressed here.
----
- fs/ceph/caps.c       | 13 ++++++++++++-
- fs/ceph/mds_client.c | 36 ++++++++++++++++++++++++++++++------
- 2 files changed, 42 insertions(+), 7 deletions(-)
+Tested: W=1 x86_64 and i386 builds of ematch.o, cls_basic.o,
+cls_cgroup.o and cls_flow.o completed without warnings on base and
+v2. Strict checkpatch passed. In KVM, the original 94-node tree
+stalled classification on base; v2 rejected it with EINVAL and an
+evaluation-limit extack. A valid shared tree installed and matched a
+packet on both kernels (rcnt=1, rhit=1). Normal-depth trees installed
+on both; excess depth and a smaller over-limit tree were rejected with
+extack on v2. Matched basic, cgroup and flow tdc: 144/144 passed on
+each kernel. All non-stalled guest runs shut down in KVM.
 
-diff --git a/fs/ceph/caps.c b/fs/ceph/caps.c
-index cc8748f7e0bd..c1eaf7463278 100644
---- a/fs/ceph/caps.c
-+++ b/fs/ceph/caps.c
-@@ -4570,7 +4570,18 @@ static void handle_cap_export(struct inode *inode, struct ceph_mds_caps *ex,
- 			mutex_lock_nested(&session->s_mutex,
- 					  SINGLE_DEPTH_NESTING);
- 		}
--		new_cap = ceph_get_cap(mdsc, NULL);
-+		if (tsession->s_state == CEPH_MDS_SESSION_CLOSED) {
-+			/*
-+			 * Being torn down: its caps are being removed, so
-+			 * don't add the placeholder to it.
-+			 */
-+			mutex_unlock(&tsession->s_mutex);
-+			ceph_put_mds_session(tsession);
-+			tsession = NULL;
-+			target = -1;
-+		} else {
-+			new_cap = ceph_get_cap(mdsc, NULL);
+This was found and the fix prepared with AI coding tools (OpenAI Codex
+agents, with review by Claude). I went over the analysis, the review
+and the patch before signing off.
+
+ include/net/pkt_cls.h  |  5 +++--
+ net/sched/cls_basic.c  |  3 ++-
+ net/sched/cls_cgroup.c |  3 ++-
+ net/sched/cls_flow.c   |  3 ++-
+ net/sched/ematch.c     | 60 ++++++++++++++++++++++++++++++++++++++++++++++++--
+ 5 files changed, 67 insertions(+), 7 deletions(-)
+
+diff --git a/include/net/pkt_cls.h b/include/net/pkt_cls.h
+index 9382405b2ba..80031911b01 100644
+--- a/include/net/pkt_cls.h
++++ b/include/net/pkt_cls.h
+@@ -494,7 +494,7 @@ struct tcf_ematch_ops {
+ int tcf_em_register(struct tcf_ematch_ops *);
+ void tcf_em_unregister(struct tcf_ematch_ops *);
+ int tcf_em_tree_validate(struct tcf_proto *, struct nlattr *,
+-			 struct tcf_ematch_tree *);
++			 struct tcf_ematch_tree *, struct netlink_ext_ack *);
+ void tcf_em_tree_destroy(struct tcf_ematch_tree *);
+ int tcf_em_tree_dump(struct sk_buff *, struct tcf_ematch_tree *, int);
+ int __tcf_em_tree_match(struct sk_buff *, struct tcf_ematch_tree *,
+@@ -531,7 +531,8 @@ static inline int tcf_em_tree_match(struct sk_buff *skb,
+ struct tcf_ematch_tree {
+ };
+ 
+-#define tcf_em_tree_validate(tp, tb, t) ((void)(t), 0)
++#define tcf_em_tree_validate(tp, tb, t, extack) \
++	((void)(tp), (void)(tb), (void)(t), (void)(extack), 0)
+ #define tcf_em_tree_destroy(t) do { (void)(t); } while(0)
+ #define tcf_em_tree_dump(skb, t, tlv) (0)
+ #define tcf_em_tree_match(skb, t, info) ((void)(info), 1)
+diff --git a/net/sched/cls_basic.c b/net/sched/cls_basic.c
+index ba859110faa..f9965a3c6f7 100644
+--- a/net/sched/cls_basic.c
++++ b/net/sched/cls_basic.c
+@@ -156,7 +156,8 @@ static int basic_set_parms(struct net *net, struct tcf_proto *tp,
+ 	if (err < 0)
+ 		return err;
+ 
+-	err = tcf_em_tree_validate(tp, tb[TCA_BASIC_EMATCHES], &f->ematches);
++	err = tcf_em_tree_validate(tp, tb[TCA_BASIC_EMATCHES], &f->ematches,
++				   extack);
+ 	if (err < 0)
+ 		return err;
+ 
+diff --git a/net/sched/cls_cgroup.c b/net/sched/cls_cgroup.c
+index 28701d3916b..d536fa9899f 100644
+--- a/net/sched/cls_cgroup.c
++++ b/net/sched/cls_cgroup.c
+@@ -115,7 +115,8 @@ static int cls_cgroup_change(struct net *net, struct sk_buff *in_skb,
+ 	if (err < 0)
+ 		goto errout;
+ 
+-	err = tcf_em_tree_validate(tp, tb[TCA_CGROUP_EMATCHES], &new->ematches);
++	err = tcf_em_tree_validate(tp, tb[TCA_CGROUP_EMATCHES], &new->ematches,
++				   extack);
+ 	if (err < 0)
+ 		goto errout;
+ 
+diff --git a/net/sched/cls_flow.c b/net/sched/cls_flow.c
+index 2ef44970663..3ef1241f2e8 100644
+--- a/net/sched/cls_flow.c
++++ b/net/sched/cls_flow.c
+@@ -442,7 +442,8 @@ static int flow_change(struct net *net, struct sk_buff *in_skb,
+ 	if (!fnew)
+ 		return -ENOBUFS;
+ 
+-	err = tcf_em_tree_validate(tp, tb[TCA_FLOW_EMATCHES], &fnew->ematches);
++	err = tcf_em_tree_validate(tp, tb[TCA_FLOW_EMATCHES], &fnew->ematches,
++				   extack);
+ 	if (err < 0)
+ 		goto err1;
+ 
+diff --git a/net/sched/ematch.c b/net/sched/ematch.c
+index a8e06cf053c..29e2395627d 100644
+--- a/net/sched/ematch.c
++++ b/net/sched/ematch.c
+@@ -286,6 +286,56 @@ static const struct nla_policy em_policy[TCA_EMATCH_TREE_MAX + 1] = {
+ 	[TCA_EMATCH_TREE_LIST]	= { .type = NLA_NESTED },
+ };
+ 
++struct ematch_cost {
++	u32 visits;
++	u32 depth;
++};
++
++static int tcf_em_tree_check_cost(struct tcf_ematch_tree *tree,
++				  struct netlink_ext_ack *extack)
++{
++	unsigned int limit = max(4096U, 2U * tree->hdr.nmatches +
++						CONFIG_NET_EMATCH_STACK);
++	struct ematch_cost *cost;
++	int idx, err = 0;
++
++	if (!tree->hdr.nmatches)
++		return 0;
++
++	cost = kcalloc(tree->hdr.nmatches, sizeof(*cost), GFP_KERNEL);
++	if (!cost)
++		return -ENOMEM;
++
++	for (idx = tree->hdr.nmatches - 1; idx >= 0; idx--) {
++		struct tcf_ematch *em = tcf_em_get_match(tree, idx);
++		u32 visits = 1;
++		u32 depth = 0;
++
++		if (tcf_em_is_container(em)) {
++			struct ematch_cost *child = &cost[em->data];
++
++			visits += child->visits;
++			depth = child->depth + 1;
 +		}
- 	} else {
- 		WARN_ON(1);
- 		tsession = NULL;
-diff --git a/fs/ceph/mds_client.c b/fs/ceph/mds_client.c
-index 1f63ef0736de..a590549ca5eb 100644
---- a/fs/ceph/mds_client.c
-+++ b/fs/ceph/mds_client.c
-@@ -4671,10 +4671,8 @@ static void handle_session(struct ceph_mds_session *session,
- 			     &session->s_features))
- 			ceph_metric_bind_session(mdsc, session);
++		if (!tcf_em_last_match(em) && idx + 1 < tree->hdr.nmatches) {
++			visits += cost[idx + 1].visits;
++			depth = max(depth, cost[idx + 1].depth);
++		}
++		cost[idx].visits = min(visits, limit + 1);
++		cost[idx].depth = min_t(u32, depth, CONFIG_NET_EMATCH_STACK + 1);
++	}
++
++	if (cost[0].visits > limit) {
++		NL_SET_ERR_MSG_MOD(extack, "Ematch tree exceeds evaluation limit");
++		err = -EINVAL;
++	} else if (cost[0].depth > CONFIG_NET_EMATCH_STACK) {
++		NL_SET_ERR_MSG_MOD(extack, "Ematch tree exceeds nesting limit");
++		err = -EINVAL;
++	}
++	kfree(cost);
++	return err;
++}
++
+ /**
+  * tcf_em_tree_validate - validate ematch config TLV and build ematch tree
+  *
+@@ -293,6 +343,7 @@ static const struct nla_policy em_policy[TCA_EMATCH_TREE_MAX + 1] = {
+  * @nla: ematch tree configuration TLV
+  * @tree: destination ematch tree variable to store the resulting
+  *        ematch tree.
++ * @extack: netlink extended ACK for reporting errors
+  *
+  * This function validates the given configuration TLV @nla and builds an
+  * ematch tree in @tree. The resulting tree must later be copied into
+@@ -303,7 +354,8 @@ static const struct nla_policy em_policy[TCA_EMATCH_TREE_MAX + 1] = {
+  * Returns a negative error code if the configuration TLV contains errors.
+  */
+ int tcf_em_tree_validate(struct tcf_proto *tp, struct nlattr *nla,
+-			 struct tcf_ematch_tree *tree)
++			 struct tcf_ematch_tree *tree,
++			 struct netlink_ext_ack *extack)
+ {
+ 	int idx, list_len, matches_len, err;
+ 	struct nlattr *tb[TCA_EMATCH_TREE_MAX + 1];
+@@ -378,6 +430,10 @@ int tcf_em_tree_validate(struct tcf_proto *tp, struct nlattr *nla,
+ 		goto errout_abort;
  	}
--	if (op == CEPH_SESSION_CLOSE) {
-+	if (op == CEPH_SESSION_CLOSE)
- 		ceph_get_mds_session(session);
--		__unregister_session(mdsc, session);
--	}
- 	/* FIXME: this ttl calculation is generous */
- 	session->s_ttl = jiffies + HZ*mdsc->mdsmap->m_session_autoclose;
- 	mutex_unlock(&mdsc->mutex);
-@@ -4737,6 +4735,18 @@ static void handle_session(struct ceph_mds_session *session,
- 		session->s_state = CEPH_MDS_SESSION_CLOSED;
- 		cleanup_session_requests(mdsc, session);
- 		remove_session_caps(session);
-+		/*
-+		 * Unregister the session only now that its caps are gone.
-+		 * Caps are looked up by MDS rank, so a new session to the
-+		 * same MDS must not be opened while this one still has
-+		 * caps: a reply on it would take over a cap of this
-+		 * session and leave s_nr_caps out of sync.  Until then,
-+		 * requests to this MDS wait on s_waiting.
-+		 */
-+		mutex_lock(&mdsc->mutex);
-+		if (mdsc->sessions[mds] == session)
-+			__unregister_session(mdsc, session);
-+		mutex_unlock(&mdsc->mutex);
- 		wake = 2; /* for good measure */
- 		wake_up_all(&mdsc->session_close_wq);
- 		break;
-@@ -5853,6 +5863,7 @@ static void ceph_mdsc_reset_workfn(struct work_struct *work)
  
- 		pr_info_client(cl, "mds%d resetting session\n", mds);
++	err = tcf_em_tree_check_cost(tree, extack);
++	if (err)
++		goto errout_abort;
++
+ 	err = 0;
+ errout:
+ 	return err;
+@@ -548,6 +604,6 @@ int __tcf_em_tree_match(struct sk_buff *skb, struct tcf_ematch_tree *tree,
  
-+		mutex_lock(&sessions[i]->s_mutex);
- 		mutex_lock(&mdsc->mutex);
- 		if (mds >= mdsc->max_sessions ||
- 		    mdsc->sessions[mds] != sessions[i]) {
-@@ -5860,19 +5871,32 @@ static void ceph_mdsc_reset_workfn(struct work_struct *work)
- 				       "mds%d session already torn down, skipping\n",
- 				       mds);
- 			mutex_unlock(&mdsc->mutex);
-+			mutex_unlock(&sessions[i]->s_mutex);
- 			ceph_put_mds_session(sessions[i]);
- 			sessions[i] = NULL;
- 			continue;
- 		}
- 		sessions[i]->s_state = CEPH_MDS_SESSION_CLOSED;
--		__unregister_session(mdsc, sessions[i]);
--		__wake_requests(mdsc, &sessions[i]->s_waiting);
- 		mutex_unlock(&mdsc->mutex);
- 
--		mutex_lock(&sessions[i]->s_mutex);
-+		/*
-+		 * Close the connection first, so that no more replies or
-+		 * cap messages add caps to this session, and remove the
-+		 * caps before unregistering it, so that no new session to
-+		 * this MDS is opened while this one still has caps (see
-+		 * handle_session()).
-+		 */
-+		ceph_con_close(&sessions[i]->s_con);
- 		cleanup_session_requests(mdsc, sessions[i]);
- 		remove_session_caps(sessions[i]);
-+		mutex_lock(&mdsc->mutex);
-+		if (mdsc->sessions[mds] == sessions[i])
-+			__unregister_session(mdsc, sessions[i]);
-+		mutex_unlock(&mdsc->mutex);
- 		mutex_unlock(&sessions[i]->s_mutex);
-+		mutex_lock(&mdsc->mutex);
-+		__wake_requests(mdsc, &sessions[i]->s_waiting);
-+		mutex_unlock(&mdsc->mutex);
- 
- 		wake_up_all(&mdsc->session_close_wq);
- 
-
----
-base-commit: 27102e1331bc102fb241ecd79091024b605a566d
-change-id: 20261210-b4-ceph-capfix-session-close-392701da5cb7
-
-Best regards,
---  
-Xiubo Li <xiubo.li@clyso.com>
-
+ stack_overflow:
+ 	net_warn_ratelimited("tc ematch: local stack overflow, increase NET_EMATCH_STACK\n");
+-	return -1;
++	return 0;
+ }
+ EXPORT_SYMBOL(__tcf_em_tree_match);
+-- 
+2.43.0
