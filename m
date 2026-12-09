@@ -1,294 +1,133 @@
-From: Michiel van Beers <michielvanbeers@gmail.com>
-Date: Wed, 09 Dec 2026 17:36:34 +0100
-Subject: [PATCH v2 3/3] hwmon: Add Maxim MAX17135 temperature sensor driver
+From: Ackerley Tng <ackerleytng@google.com>
+Subject: [PATCH v2 0/9] selftests: harness: Provide global metadata pointer
+ to allow clean teardown from selftest libraries
+Date: Wed, 09 Dec 2026 08:38:40 -0800
+Message-Id: <20261209-selftest-teardown-from-anywhere-v2-0-fa01689bdf1a@google.com>
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261209-max17135-v2-3-83c7d4e04dba@gmail.com>
-References: <20261209-max17135-v2-0-83c7d4e04dba@gmail.com>
-In-Reply-To: <20261209-max17135-v2-0-83c7d4e04dba@gmail.com>
-To: Michiel van Beers <michielvanbeers@gmail.com>, 
- Liam Girdwood <lgirdwood@gmail.com>, Mark Brown <broonie@kernel.org>, 
- Rob Herring <robh@kernel.org>, Krzysztof Kozlowski <krzk+dt@kernel.org>, 
- Conor Dooley <conor+dt@kernel.org>, Guenter Roeck <linux@roeck-us.net>, 
- Jonathan Corbet <corbet@lwn.net>, Shuah Khan <skhan@linuxfoundation.org>, 
- Randy Dunlap <rdunlap@infradead.org>
-Cc: linux-kernel@vger.kernel.org, devicetree@vger.kernel.org, 
- linux-hwmon@vger.kernel.org, linux-doc@vger.kernel.org, 
- Andreas Kemnade <andreas@kemnade.info>, Pablo Mazzini <pmazzini@gmail.com>
-X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1796834268; l=8025;
- i=michielvanbeers@gmail.com; s=20261107; h=from:subject:message-id;
- bh=bXMqOgkezsh/MBjhBq/gH42OHPul3N6LOehEHsefAIc=;
- b=8azEABnpSO4vUk3YvnPzffwd5i3SsEkKc4ZT4eB8G8PSt7q1C7VLdPbPNYmGxXE/JbrYI5DwL
- ISxBnieCMkMB4njOyYVg5FrA0Bbcsw7DUCLJcAYPYVCdxEB3N93OfpP
-X-Developer-Key: i=michielvanbeers@gmail.com; a=ed25519;
- pk=C+lOje7u3+2x3o2NLMXrwz2veP2++eXfIi9MtYsUo4k=
-X-Endpoint-Received: by B4 Relay for michielvanbeers@gmail.com/20261107 with auth_id=1444
+X-B4-Tracking: v=1; b=H4sIABCEGWsC/yXNQQrCMBBA0auUWTuQRAitVxEXMZ3YEU1kJrVK6
+ d2Nunyb/1dQEiaFQ7eC0JOVS25wuw7iFPKFkMdmcMZ568yASrdUSStWCjKWJWOScseQ38tEQpj
+ CEE3v997aHlrlIZT49TscT3/rfL5SrN8sbNsHWEYjFYMAAAA=
+X-Change-ID: 20261209-selftest-teardown-from-anywhere-fa9c08636118
+To: Shuah Khan <shuah@kernel.org>, Kees Cook <kees@kernel.org>, 
+ Andy Lutomirski <luto@amacapital.net>, Will Drewry <wad@chromium.org>, 
+ Thomas Gleixner <tglx@kernel.org>, Ingo Molnar <mingo@redhat.com>, 
+ Peter Zijlstra <peterz@infradead.org>, Darren Hart <dvhart@infradead.org>, 
+ Davidlohr Bueso <dave@stgolabs.net>, 
+ =?utf-8?q?Andr=C3=A9_Almeida?= <andrealmeid@igalia.com>, 
+ Paolo Bonzini <pbonzini@redhat.com>, 
+ Sean Christopherson <seanjc@google.com>, 
+ David Matlack <dmatlack@google.com>, Alex Williamson <alex@shazbot.org>, 
+ Kuniyuki Iwashima <kuniyu@google.com>, 
+ "David S. Miller" <davem@davemloft.net>, Eric Dumazet <edumazet@kernel.org>, 
+ Jakub Kicinski <kuba@kernel.org>, Paolo Abeni <pabeni@redhat.com>, 
+ Willem de Bruijn <willemb@google.com>, Simon Horman <horms@kernel.org>, 
+ Chuck Lever <cel@kernel.org>, Jeff Layton <jlayton@kernel.org>, 
+ NeilBrown <neil@brown.name>, Olga Kornievskaia <okorniev@redhat.com>, 
+ Dai Ngo <Dai.Ngo@oracle.com>, Tom Talpey <tom@talpey.com>
+Cc: linux-kselftest@vger.kernel.org, linux-kernel@vger.kernel.org, 
+ kvm@vger.kernel.org, netdev@vger.kernel.org, linux-nfs@vger.kernel.org, 
+ =?utf-8?q?Thomas_Wei=C3=9Fschuh?= <thomas.weissschuh@linutronix.de>, 
+ =?utf-8?q?Thomas_Wei=C3=9Fschuh?= <linux@weissschuh.net>, 
+ Ackerley Tng <ackerleytng@google.com>
+X-Mailer: b4 0.17-dev
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1796834577; l=4440;
+ i=ackerleytng@google.com; s=20260225; h=from:subject:message-id;
+ bh=8UruHmAMyFRZ+s6yDWO+6tK3MVR1agcg46AWouCSy3U=;
+ b=97L0qzEa6QgGeeAmAj9y1pMO4yBkCNn+ZjJ0nujVkjA9XuPuwK/YW5+te90sheirK/8fMMrqU
+ QAsdtYYAZqPDjgS3sPr22NUSjnbgwH/0/ma5qn9vXuipUSEFy1xWcC6
+X-Developer-Key: i=ackerleytng@google.com; a=ed25519;
+ pk=sAZDYXdm6Iz8FHitpHeFlCMXwabodTm7p8/3/8xUxuU=
+X-Endpoint-Received: by B4 Relay for ackerleytng@google.com/20260225 with auth_id=649
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-The MAX17135 E-paper display PMIC has a temperature sensor that measures
-the die and an external diode. Add a driver for it. The driver binds to
-the auxiliary device that the regulator driver creates.
+Hi,
 
-Reading the external channel fails with -ENODATA while the chip reports
-the diode as open or shorted.
+In an earlier RFC [1], I proposed having the kselftest harness expose a
+global pointer to the current test's _metadata so KVM selftests could run
+fixture teardown when an assertion fails inside shared library code.
 
-Acked-by: Guenter Roeck <linux@roeck-us.net>
-Signed-off-by: Michiel van Beers <michielvanbeers@gmail.com>
+In that discussion, Kees welcomed tracking _metadata globally to avoid
+having to pass it down into deep helper functions [2].
+
+Since the kselftest harness runs each test sequentially in its own forked
+process, there is at most one active _metadata per process. Tracking it in
+a weak process-global pointer allows ASSERT_*(), EXPECT_*(), TH_LOG(), and
+SKIP() to work from any helper function or thread without needing _metadata
+in scope.
+
+To allow clean fixture teardown on early exits from anywhere, this series
+also adds test_harness_exit() in kselftest.h, backed by a weak hook
+registered by kselftest_harness.h while a test is running. Tests that do
+not use the harness leave the hook unset and fall back directly to exit().
+Because forked children should not tear down the parent test's fixture, the
+harness also records the owning PID after fixture setup completes.
+
+In v2, I removed some earlier refactoring that was orthogonal. In v2,
+test_harness_exit() is provided so callers don't have to know about test
+metadata at all. The struct __test_metadata details stay within
+kselftest_harness.h.
+
+In the RFC, Sean was opposed to special-casing KVM selftests in the common
+harness [3]. This version does more cleanup to seal in the global-ness of
+test metadata. :)
+
+The cleanups in futex and binderfs selftests are kind of necessary to
+remove a warning on -Wall about a now-unused symbol, and act as an
+illustration of further cleanups that are possible.
+
+Existing test and helper signatures remain unchanged for backwards
+compatibility.
+
+If people like this, I could (get AI to) do more cleanup across other
+selftests.
+
+[1] https://lore.kernel.org/all/20260414-selftest-global-metadata-v1-0-fd223922bc57@google.com/
+[2] https://lore.kernel.org/all/202605121800.46695B565@keescook/
+[3] https://lore.kernel.org/all/ag3LYxmbqD3EWfrJ@google.com/
+
+Signed-off-by: Ackerley Tng <ackerleytng@google.com>
 ---
- Documentation/hwmon/index.rst    |   1 +
- Documentation/hwmon/max17135.rst |  37 +++++++++++
- MAINTAINERS                      |   2 +
- drivers/hwmon/Kconfig            |  11 ++++
- drivers/hwmon/Makefile           |   1 +
- drivers/hwmon/max17135-hwmon.c   | 135 +++++++++++++++++++++++++++++++++++++++
- 6 files changed, 187 insertions(+)
+Ackerley Tng (9):
+      selftests: harness: Track current test metadata globally
+      selftests: binderfs: Drop test metadata plumbing
+      selftests: futex: Drop test metadata plumbing
+      selftests: harness: Add test_harness_exit() helper
+      selftests: kselftest: Run harness teardown on ksft_exit_*()
+      selftests: KVM: Run harness teardown on assertion failure
+      selftests: vfio: Run harness teardown on assertion failure
+      selftests: net: af_unix: Run fixture teardown on early XFAIL exit
+      selftests: nfsd: Run fixture teardown on fatal helper exit
 
-diff --git a/Documentation/hwmon/index.rst b/Documentation/hwmon/index.rst
-index 199ca79621e9..a4207f737197 100644
---- a/Documentation/hwmon/index.rst
-+++ b/Documentation/hwmon/index.rst
-@@ -164,6 +164,7 @@ Hardware Monitoring Kernel Drivers
-    max1619
-    max16601
-    max1668
-+   max17135
-    max17616
-    max197
-    max20730
-diff --git a/Documentation/hwmon/max17135.rst b/Documentation/hwmon/max17135.rst
-new file mode 100644
-index 000000000000..dad24d6f677e
---- /dev/null
-+++ b/Documentation/hwmon/max17135.rst
-@@ -0,0 +1,37 @@
-+.. SPDX-License-Identifier: GPL-2.0-only
-+
-+Kernel driver max17135-hwmon
-+============================
-+
-+Supported chips:
-+
-+  * Maxim MAX17135
-+
-+    Prefix: 'max17135'
-+
-+    Datasheet:
-+
-+	https://www.analog.com/media/en/technical-documentation/data-sheets/MAX17135.pdf
-+
-+Author: Michiel van Beers <michielvanbeers@gmail.com>
-+
-+Description
-+-----------
-+
-+The MAX17135 is a power management IC for E-paper displays. This driver
-+supports its temperature sensor, which measures the temperature of the die and
-+of an external diode.
-+
-+Both channels have a resolution of 0.5 degrees Celsius. The chip converts once
-+per second by default.
-+
-+Sysfs entries
-+-------------
-+
-+=============== ==============================================================
-+temp1_input     Die temperature
-+temp2_input     Temperature of the external diode. Reading it fails with
-+                ENODATA while temp2_fault is set.
-+temp2_fault     1 if the external diode is open or shorted, for example
-+                because the board has none
-+=============== ==============================================================
-diff --git a/MAINTAINERS b/MAINTAINERS
-index 6b2af23ec2bf..6bc6d22339f8 100644
---- a/MAINTAINERS
-+++ b/MAINTAINERS
-@@ -16496,6 +16496,8 @@ M:	Michiel van Beers <michielvanbeers@gmail.com>
- L:	linux-kernel@vger.kernel.org
- S:	Maintained
- F:	Documentation/devicetree/bindings/regulator/maxim,max17135.yaml
-+F:	Documentation/hwmon/max17135.rst
-+F:	drivers/hwmon/max17135-hwmon.c
- F:	drivers/regulator/max17135.c
- F:	include/linux/regulator/max17135.h
- 
-diff --git a/drivers/hwmon/Kconfig b/drivers/hwmon/Kconfig
-index 247507a4ddde..2f6d5d9517ef 100644
---- a/drivers/hwmon/Kconfig
-+++ b/drivers/hwmon/Kconfig
-@@ -1311,6 +1311,17 @@ config SENSORS_MAX1668
- 	  This driver can also be built as a module. If so, the module
- 	  will be called max1668.
- 
-+config SENSORS_MAX17135
-+	tristate "Maxim MAX17135 temperature sensor"
-+	depends on REGULATOR_MAX17135
-+	help
-+	  If you say yes here you get support for the temperature sensor
-+	  of the Maxim MAX17135 E-paper display PMIC: the die temperature
-+	  and an external diode.
-+
-+	  This driver can also be built as a module. If so, the module
-+	  will be called max17135-hwmon.
-+
- config SENSORS_MAX197
- 	tristate "Maxim MAX197 and compatibles"
- 	help
-diff --git a/drivers/hwmon/Makefile b/drivers/hwmon/Makefile
-index d4c345ed7261..a96bdb037592 100644
---- a/drivers/hwmon/Makefile
-+++ b/drivers/hwmon/Makefile
-@@ -162,6 +162,7 @@ obj-$(CONFIG_SENSORS_MAX127)	+= max127.o
- obj-$(CONFIG_SENSORS_MAX16065)	+= max16065.o
- obj-$(CONFIG_SENSORS_MAX1619)	+= max1619.o
- obj-$(CONFIG_SENSORS_MAX1668)	+= max1668.o
-+obj-$(CONFIG_SENSORS_MAX17135)	+= max17135-hwmon.o
- obj-$(CONFIG_SENSORS_MAX197)	+= max197.o
- obj-$(CONFIG_SENSORS_MAX31722)	+= max31722.o
- obj-$(CONFIG_SENSORS_MAX31730)	+= max31730.o
-diff --git a/drivers/hwmon/max17135-hwmon.c b/drivers/hwmon/max17135-hwmon.c
-new file mode 100644
-index 000000000000..c49f98e8c8e3
---- /dev/null
-+++ b/drivers/hwmon/max17135-hwmon.c
-@@ -0,0 +1,135 @@
-+// SPDX-License-Identifier: GPL-2.0-only
-+/*
-+ * Temperature sensor of the Maxim MAX17135 E-paper display PMIC
-+ *
-+ * Copyright (C) 2026 Michiel van Beers
-+ */
-+
-+#include <linux/auxiliary_bus.h>
-+#include <linux/bits.h>
-+#include <linux/device.h>
-+#include <linux/device/devres.h>
-+#include <linux/err.h>
-+#include <linux/errno.h>
-+#include <linux/hwmon.h>
-+#include <linux/module.h>
-+#include <linux/regmap.h>
-+#include <linux/regulator/max17135.h>
-+#include <linux/types.h>
-+
-+#define MAX17135_REG_STATUS	0x05
-+#define MAX17135_STATUS_OPEN	BIT(1)
-+#define MAX17135_STATUS_SHORT	BIT(2)
-+
-+struct max17135_hwmon {
-+	struct device *chip;
-+	struct regmap *regmap;
-+};
-+
-+static int max17135_hwmon_diode_fault(struct max17135_hwmon *hwmon, long *val)
-+{
-+	unsigned int status;
-+	int ret;
-+
-+	ret = regmap_read(hwmon->regmap, MAX17135_REG_STATUS, &status);
-+	if (ret)
-+		return ret;
-+
-+	*val = !!(status & (MAX17135_STATUS_OPEN | MAX17135_STATUS_SHORT));
-+
-+	return 0;
-+}
-+
-+static int max17135_hwmon_read_input(struct max17135_hwmon *hwmon, int channel,
-+				     long *val)
-+{
-+	long fault;
-+	int ret;
-+
-+	if (channel == 0)
-+		return max17135_read_temp(hwmon->chip, MAX17135_TEMP_INTERNAL,
-+					  val);
-+
-+	/* Without a working diode the register holds a dummy value. */
-+	ret = max17135_hwmon_diode_fault(hwmon, &fault);
-+	if (ret)
-+		return ret;
-+	if (fault)
-+		return -ENODATA;
-+
-+	return max17135_read_temp(hwmon->chip, MAX17135_TEMP_EXTERNAL, val);
-+}
-+
-+static int max17135_hwmon_read(struct device *dev,
-+			       enum hwmon_sensor_types type, u32 attr,
-+			       int channel, long *val)
-+{
-+	struct max17135_hwmon *hwmon = dev_get_drvdata(dev);
-+
-+	switch (attr) {
-+	case hwmon_temp_input:
-+		return max17135_hwmon_read_input(hwmon, channel, val);
-+	case hwmon_temp_fault:
-+		return max17135_hwmon_diode_fault(hwmon, val);
-+	default:
-+		return -EOPNOTSUPP;
-+	}
-+}
-+
-+static const struct hwmon_channel_info * const max17135_hwmon_info[] = {
-+	HWMON_CHANNEL_INFO(temp,
-+			   HWMON_T_INPUT,
-+			   HWMON_T_INPUT | HWMON_T_FAULT),
-+	NULL
-+};
-+
-+static const struct hwmon_ops max17135_hwmon_ops = {
-+	.visible = 0444,
-+	.read = max17135_hwmon_read,
-+};
-+
-+static const struct hwmon_chip_info max17135_hwmon_chip_info = {
-+	.ops = &max17135_hwmon_ops,
-+	.info = max17135_hwmon_info,
-+};
-+
-+static int max17135_hwmon_probe(struct auxiliary_device *adev,
-+				const struct auxiliary_device_id *id)
-+{
-+	struct device *dev = &adev->dev;
-+	struct max17135_hwmon *hwmon;
-+	struct device *hwmon_dev;
-+
-+	hwmon = devm_kzalloc_obj(dev, *hwmon);
-+	if (!hwmon)
-+		return -ENOMEM;
-+
-+	hwmon->chip = dev->parent;
-+	hwmon->regmap = dev_get_regmap(dev->parent, NULL);
-+	if (!hwmon->regmap)
-+		return -ENODEV;
-+
-+	hwmon_dev = devm_hwmon_device_register_with_info(dev, "max17135",
-+							 hwmon,
-+							 &max17135_hwmon_chip_info,
-+							 NULL);
-+
-+	return PTR_ERR_OR_ZERO(hwmon_dev);
-+}
-+
-+static const struct auxiliary_device_id max17135_hwmon_ids[] = {
-+	{ .name = "max17135.hwmon" },
-+	{ }
-+};
-+MODULE_DEVICE_TABLE(auxiliary, max17135_hwmon_ids);
-+
-+static struct auxiliary_driver max17135_hwmon_driver = {
-+	.probe = max17135_hwmon_probe,
-+	.id_table = max17135_hwmon_ids,
-+};
-+module_auxiliary_driver(max17135_hwmon_driver);
-+
-+MODULE_AUTHOR("Michiel van Beers <michielvanbeers@gmail.com>");
-+MODULE_DESCRIPTION("Maxim MAX17135 temperature sensor driver");
-+MODULE_IMPORT_NS("MAX17135");
-+MODULE_LICENSE("GPL");
+ .../selftests/filesystems/binderfs/binderfs_test.c | 27 ++++-----
+ .../selftests/futex/functional/futex_numa_mpol.c   | 26 ++++-----
+ .../selftests/futex/functional/futex_priv_hash.c   | 50 ++++++++--------
+ .../selftests/futex/functional/futex_requeue.c     | 12 ++--
+ .../selftests/futex/functional/futex_requeue_pi.c  | 18 ++----
+ .../functional/futex_requeue_pi_mismatched_ops.c   |  4 +-
+ .../functional/futex_requeue_pi_signal_restart.c   |  5 +-
+ .../selftests/futex/functional/futex_wait.c        |  5 --
+ .../functional/futex_wait_private_mapped_file.c    |  3 +-
+ .../futex/functional/futex_wait_timeout.c          |  3 +-
+ .../functional/futex_wait_uninitialized_heap.c     |  3 +-
+ .../selftests/futex/functional/futex_waitv.c       |  5 +-
+ .../selftests/futex/functional/robust_list.c       | 68 +++++-----------------
+ .../testing/selftests/futex/include/futex_thread.h |  7 +--
+ tools/testing/selftests/kselftest.h                | 37 ++++++++++--
+ tools/testing/selftests/kselftest_harness.h        | 54 ++++++++++++-----
+ .../selftests/kselftest_harness/harness-selftest.c | 24 +++++++-
+ .../kselftest_harness/harness-selftest.expected    | 26 +++++++--
+ tools/testing/selftests/kvm/lib/assert.c           |  4 +-
+ .../testing/selftests/net/af_unix/unix_connreset.c |  2 +-
+ .../testing/selftests/nfsd/nfsd_netlink_listener.c |  2 +-
+ .../selftests/vfio/lib/include/libvfio/assert.h    |  2 +-
+ 22 files changed, 201 insertions(+), 186 deletions(-)
+---
+base-commit: b83b037f934ea2bca81cc159e11e6814bb435ac7
+change-id: 20261209-selftest-teardown-from-anywhere-fa9c08636118
 
--- 
-2.43.0
+Best regards,
+--  
+Ackerley Tng <ackerleytng@google.com>
 
