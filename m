@@ -1,16 +1,13 @@
 From: Shunsuke Nagashima <shunsuke@nagashi.ma>
-Subject: [PATCH ath-next v2 0/2] wifi: ath10k: WCN3990 station fixes for
- failed connections
-Date: Wed, 09 Dec 2026 20:34:04 +0900
-Message-Id: <20261209-ath10k-series-v1-send-v2-0-d46cc978b62e@nagashi.ma>
+Date: Wed, 09 Dec 2026 20:34:05 +0900
+Subject: [PATCH ath-next v2 1/2] wifi: ath10k: skip disassociation down for
+ a station vdev that is not up
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-X-B4-Tracking: v=1; b=H4sIAAAAAAAA/4WOTQ6CMBCFr0JmbU1/oAVX3sOwKLTS0VhMWwmGc
- HcLHMDVvJeZ771ZINqANsKlWCDYCSOOPht+KqB32g+WoMkeOOWSUSaJTo7RJzkwMrGsvCFKSca
- bshbCGMjsO9g7znvuDTJCvJ0TtMcmfrqH7dMWu906jGkM3/2Fie3En7Y8KenrUslGdaKq6qvXg
- 44Ozy8N7bquPxiDiOPXAAAA
-X-Change-ID: 20261016-ath10k-series-v1-send-7761294833dd
+Message-Id: <20261209-ath10k-series-v1-send-v2-1-d46cc978b62e@nagashi.ma>
+References: <20261209-ath10k-series-v1-send-v2-0-d46cc978b62e@nagashi.ma>
+In-Reply-To: <20261209-ath10k-series-v1-send-v2-0-d46cc978b62e@nagashi.ma>
 To: Jeff Johnson <jjohnson@kernel.org>, 
  Loic Poulain <loic.poulain@oss.qualcomm.com>
 Cc: linux-wireless@vger.kernel.org, ath10k@lists.infradead.org, 
@@ -20,77 +17,114 @@ Cc: linux-wireless@vger.kernel.org, ath10k@lists.infradead.org,
  Fabricio Akio <fabricioakio@gmail.com>, Orel Fichman <orelmz@gmail.com>, 
  Shunsuke Nagashima <shunsuke@nagashi.ma>
 X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1796816058; l=3185;
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1796816058; l=4541;
  i=shunsuke@nagashi.ma; s=20260927; h=from:subject:message-id;
- bh=Em4vJs1b7KrnUypbgQd7f+dyl3eFqze9p59vOUIuIYk=;
- b=a0uRZpTzqcrgEW+ED3Y3cpNZ4qNimQLCkgjFlTMbYJTwhQi8WTSnhLBpUlSu9BPKrzJK9yDXZ
- F+OsYUdhjndD1FTp4dKlWu7djKBTxZM5NpuHfLWHPCjC9XrZCu6hCuC
+ bh=Lv5z//cJo5HQ6MgR6EpCjicOoEUz9XW7PSU5XaEpiSA=;
+ b=GJLyT1jxKOA4W/dh2ar04eVn3rXMSaMdmm6ZDnh7lOmUIXMlcGL1/LtcTGV5CORe5zgburar1
+ Gm0RcPlvfpKCldRjfTG8+0dyqSxz+FhBhjA1tskcQ6SpzWjIiYdKa8L
 X-Developer-Key: i=shunsuke@nagashi.ma; a=ed25519;
  pk=5WP8Bzifiy3DFoCeQ1lLy2osPmlNAkq71Un7ly9lbpk=
 X-Endpoint-Received: by B4 Relay for shunsuke@nagashi.ma/20260927 with auth_id=1069
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-These two patches fix the station vdev teardown after a connection
-attempt that failed before the vdev came up. ath10k stops the vdev but
-does not bring it down, and WCN3990 firmware WLAN.HL.2.0.c10-00459 then
-holds the Auth frames of the next attempt on that vdev for about 20 s.
-Patch 2 sends the down after the stop. Patch 1 makes
-ath10k_bss_disassoc() skip its down for a vdev that is not up, so that
-the down is not sent while the peer still exists.
+ath10k_bss_disassoc() sends WMI_VDEV_DOWN whether or not the vdev was
+brought up. When mac80211 replays the station state during
+reconfiguration, it can call it for a station whose connection attempt
+is still pending: the vdev is started but not up, and the AP peer
+exists. On WCN3990 firmware WLAN.HL.2.0.c10-00459, a VDEV_DOWN while
+the peer still exists makes the firmware assert.
 
-My results come from device runs of v1 on a comma four (SDM845, WCN3990
-hw1.0 SNOC, WLAN.HL.2.0.c10-00459), on a v7.2-based kernel that also
-carries three out-of-tree ath10k patches (MAC address, in-order rx
-A-MSDU, SET_KEY wait). Michael Auer tested v1 of both patches on a
-OnePlus 6 (WCN3990, WLAN.HL.2.0.c8-00050). v2 has not run on a device:
-it is rebased on current ath-next and only build-tested.
+Send VDEV_DOWN from ath10k_bss_disassoc() only when arvif->is_up is
+true, and log when it is skipped. The next patch brings down a station
+vdev that never came up after the stop in
+ath10k_mac_op_unassign_vif_chanctx().
+
+Normal disconnects are not changed. With this patch and the next one,
+in a CONFIG_ATH10K_DEBUG build, no DOWN was skipped in 5 WPA3 cycles
+(4 of them with an association rejection with status 30 first) and
+5 WPA2 cycles, and each normal disconnect sent exactly one VDEV_DOWN
+from ath10k_bss_disassoc(). The change is not specific to WCN3990, but
+only WCN3990 was tested.
+
+Tested-on: WCN3990 hw1.0 SNOC WLAN.HL.2.0.c10-00459-QCAHLSWMTPLZ-1
+
+Tested-by: Michael Auer <mick@yoxcu.de> # OnePlus 6 (WCN3990)
+Signed-off-by: Shunsuke Nagashima <shunsuke@nagashi.ma>
+---
+Notes:
+
+- This patch was run on the device only together with the next patch.
+  The path it changes was run in a CONFIG_ATH10K_DEBUG build: a hardware
+  restart through debugfs while an association was pending (waiting
+  after a status 30 rejection). With only the next patch (the same code
+  as in this series), the firmware asserted in the VDEV_DOWN from
+  ath10k_bss_disassoc() 29 of 29 times. With this patch added, it did
+  not assert (0 of 5), and the down was skipped each time. The debugfs
+  restart path itself gives SMMU fault and IRQ warnings, with or without
+  this patch.
+
+- v2: rebased on ath-next after commit 0517d60096ee ("wifi: ath10k:
+  reset TXBF before taking the vdev down on disassoc"), which moved the
+  TXBF reset in front of the down. The lines this patch adds and
+  removes did not change, only their context. For a vdev that is not
+  up, the driver now sends the TXBF reset and no down: the same WMI
+  commands as with v1, where the reset came after the skipped down.
+  The device results above are from v1 on the test kernel below, which
+  does not have 0517d60096ee. v2 was only build-tested.
+
+- I tested only WCN3990 (hw1.0 SNOC, WLAN.HL.2.0.c10-00459). Michael
+  Auer tested v1 of this patch and the next one on a OnePlus 6
+  (WCN3990, WLAN.HL.2.0.c8-00050) with a 7.1-rc1 based kernel. TDLS,
+  P2P client and multiple vifs were not tested.
+
+- Test kernel: a v7.2-based kernel on a comma four (SDM845) that also
+  carries three out-of-tree ath10k patches (MAC address, in-order rx
+  A-MSDU, SET_KEY wait).
 
 AI-assistance disclosure:
 
 I worked on this with Claude (mainly claude-opus-5-5 and
 claude-fable-5-1) and Codex (gpt-6-astra). They helped go through the
 logs and sniffer captures, draft the code changes and the debug builds,
-and write the English of the commit messages and this letter. For v2,
-Claude (claude-opus-5-5) also did the rebase onto ath-next and the
-build checks. I reviewed the code. All device tests ran on my own comma
-four, and the results come from those runs.
-
+and write the English of the commit messages. I reviewed the code. All
+device tests ran on my own comma four, and the results above come from
+those runs. For v2, Claude (claude-opus-5-5) also did the rebase onto
+ath-next and the build checks.
 ---
-Changes in v2:
-- Dropped v1 patch 1 ("wifi: ath10k: set the PMF peer flag on
-  WCN3990"). As Loic suggested, the MFP capability belongs in
-  firmware-5.bin, so I sent a qcm2290 firmware-5.bin with the
-  mfp-support bit to the ath10k list instead [1]. The other two patches
-  do not depend on it. v1 patches 2 and 3 are now patches 1 and 2.
-- Rebased on ath-next after commit 0517d60096ee ("wifi: ath10k: reset
-  TXBF before taking the vdev down on disassoc"). In patch 1 the TXBF
-  reset now comes before the down, as that commit put it, and the down
-  is still skipped for a vdev that is not up. The lines the patch adds
-  and removes are the same as in v1. Patch 2's code applied unchanged.
-- Patch 2: no code change. The commit message no longer calls the PMF
-  peer flag change "the first patch of this series". No numbers
-  changed.
-- Added Michael Auer's Tested-by (given on v1) to both patches. Their
-  code is unchanged; patch 1 only got new context.
-- Removed the Assisted-by trailers. The AI note is now only in this
-  letter and below the "---" line of each patch.
-- Link to v1: https://patch.msgid.link/20261016-ath10k-series-v1-send-v1-0-c847697b3558@nagashi.ma
+ drivers/net/wireless/ath/ath10k/mac.c | 19 +++++++++++++++----
+ 1 file changed, 15 insertions(+), 4 deletions(-)
 
-[1] https://lists.infradead.org/pipermail/ath10k/2026-November/017492.html
+diff --git a/drivers/net/wireless/ath/ath10k/mac.c b/drivers/net/wireless/ath/ath10k/mac.c
+index 249d12216983..c10587b1a377 100644
+--- a/drivers/net/wireless/ath/ath10k/mac.c
++++ b/drivers/net/wireless/ath/ath10k/mac.c
+@@ -3203,10 +3203,21 @@ static void ath10k_bss_disassoc(struct ieee80211_hw *hw,
+ 		ath10k_warn(ar, "failed to recalc txbf for vdev %i: %d\n",
+ 			    arvif->vdev_id, ret);
+ 
+-	ret = ath10k_wmi_vdev_down(ar, arvif->vdev_id);
+-	if (ret)
+-		ath10k_warn(ar, "failed to down vdev %i: %d\n",
+-			    arvif->vdev_id, ret);
++	/* During hw restart reconfiguration, mac80211 replays disassociation
++	 * for a station with a pending connection attempt. The vdev is started
++	 * but not up, and the AP peer exists. A down then asserts at least
++	 * WCN3990 firmware.
++	 */
++	if (arvif->is_up) {
++		ret = ath10k_wmi_vdev_down(ar, arvif->vdev_id);
++		if (ret)
++			ath10k_warn(ar, "failed to down vdev %i: %d\n",
++				    arvif->vdev_id, ret);
++	} else {
++		ath10k_dbg(ar, ATH10K_DBG_MAC,
++			   "mac vdev %i disassoc bssid %pM skip down (not up)\n",
++			   arvif->vdev_id, arvif->bssid);
++	}
+ 
+ 	arvif->def_wep_key_idx = -1;
+ 
 
----
-Shunsuke Nagashima (2):
-      wifi: ath10k: skip disassociation down for a station vdev that is not up
-      wifi: ath10k: bring down a station vdev that never came up
-
- drivers/net/wireless/ath/ath10k/core.h |  2 ++
- drivers/net/wireless/ath/ath10k/mac.c  | 40 ++++++++++++++++++++++++++++++----
- 2 files changed, 38 insertions(+), 4 deletions(-)
----
-base-commit: 3a63af4482e09a10b0084e6b0d974f3767247e61
-change-id: 20261016-ath10k-series-v1-send-7761294833dd
-
-Best regards,
---  
-Shunsuke Nagashima <shunsuke@nagashi.ma>
+-- 
+Git-157)
 
