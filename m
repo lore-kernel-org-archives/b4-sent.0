@@ -1,11 +1,11 @@
 From: Ackerley Tng <ackerleytng@google.com>
-Date: Wed, 09 Dec 2026 08:38:47 -0800
-Subject: [PATCH v2 7/9] selftests: vfio: Run harness teardown on assertion
- failure
+Date: Wed, 09 Dec 2026 08:38:48 -0800
+Subject: [PATCH v2 8/9] selftests: net: af_unix: Run fixture teardown on
+ early XFAIL exit
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261209-selftest-teardown-from-anywhere-v2-7-fa01689bdf1a@google.com>
+Message-Id: <20261209-selftest-teardown-from-anywhere-v2-8-fa01689bdf1a@google.com>
 References: <20261209-selftest-teardown-from-anywhere-v2-0-fa01689bdf1a@google.com>
 In-Reply-To: <20261209-selftest-teardown-from-anywhere-v2-0-fa01689bdf1a@google.com>
 To: Shuah Khan <shuah@kernel.org>, Kees Cook <kees@kernel.org>, 
@@ -30,45 +30,42 @@ Cc: linux-kselftest@vger.kernel.org, linux-kernel@vger.kernel.org,
  =?utf-8?q?Thomas_Wei=C3=9Fschuh?= <linux@weissschuh.net>, 
  Ackerley Tng <ackerleytng@google.com>
 X-Mailer: b4 0.17-dev
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1796834577; l=1281;
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1796834577; l=1161;
  i=ackerleytng@google.com; s=20260225; h=from:subject:message-id;
- bh=Uls9YpztBtU+0GjY4o0Tr76DZPR0vBEFcCVStQbSHhM=;
- b=hrPMzCHcD5/NYy8O7gRaW7xqpMkl0HMr/6+cH5JsmMkWpVOHaYJwwwcygbAOQf7AWQ4acKyKr
- JzYdZzC9eujC4DrOoOIVoSZGl2qPpplm2nRqR6M4rDhpcwXkOHj8QGI
+ bh=YgHmtdxzXHwBZ96zfJawrXB44SlXtWGhp9MvWd8SDRk=;
+ b=YTy0VIVpzGks5Pg/yMFuaYLY7/rU2C2C10HYImWXhKGKRn82aBCXvwl2dzXVaQD897M95Im0f
+ wlStQEJVwktBZH/vLeUrZHCv5+aw+WHeAsPoUGDtKqIQKz/gyzTmf08
 X-Developer-Key: i=ackerleytng@google.com; a=ed25519;
  pk=sAZDYXdm6Iz8FHitpHeFlCMXwabodTm7p8/3/8xUxuU=
 X-Endpoint-Received: by B4 Relay for ackerleytng@google.com/20260225 with auth_id=649
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-VFIO selftests use the kselftest harness with fixture teardown callbacks
-that clean up VFIO devices, drivers, and IOMMU state. When a VFIO
-assertion macro fails, it currently calls exit() directly and skips
-fixture teardown. As an example, an assertion failure in
-vfio_pci_driver_test.c skips removing the PCI driver and tearing down
-regions.
+Calling exit() directly inside a fixture test bypasses in-child fixture
+teardown. As an example, in unix_connreset.c, the datagram variant
+always takes the early XFAIL exit path, skipping fixture teardown and
+leaking the temporary Unix socket file on disk.
 
-Use the harness exit helper so that active fixture teardown runs on
-assertion failure, while any non-harness callers continue to exit
-directly.
+Use the harness exit helper so the socket fixture is torn down before
+exiting with XFAIL.
 
 Signed-off-by: Ackerley Tng <ackerleytng@google.com>
 ---
- tools/testing/selftests/vfio/lib/include/libvfio/assert.h | 2 +-
+ tools/testing/selftests/net/af_unix/unix_connreset.c | 2 +-
  1 file changed, 1 insertion(+), 1 deletion(-)
 
-diff --git a/tools/testing/selftests/vfio/lib/include/libvfio/assert.h b/tools/testing/selftests/vfio/lib/include/libvfio/assert.h
-index 9fff88f6e4e18..9aa94feed4223 100644
---- a/tools/testing/selftests/vfio/lib/include/libvfio/assert.h
-+++ b/tools/testing/selftests/vfio/lib/include/libvfio/assert.h
-@@ -12,7 +12,7 @@
- #define VFIO_LOG_AND_EXIT(...) do {		\
- 	fprintf(stderr, "  " __VA_ARGS__);	\
- 	fprintf(stderr, "\n");			\
--	exit(KSFT_FAIL);			\
-+	test_harness_exit(KSFT_FAIL);		\
- } while (0)
+diff --git a/tools/testing/selftests/net/af_unix/unix_connreset.c b/tools/testing/selftests/net/af_unix/unix_connreset.c
+index 08c1de8f5a98f..2f37157448a48 100644
+--- a/tools/testing/selftests/net/af_unix/unix_connreset.c
++++ b/tools/testing/selftests/net/af_unix/unix_connreset.c
+@@ -164,7 +164,7 @@ TEST_F(unix_sock, reset_closed_embryo)
+ 		snprintf(_metadata->results->reason,
+ 			 sizeof(_metadata->results->reason),
+ 			 "Test only applies to SOCK_STREAM and SOCK_SEQPACKET");
+-		exit(KSFT_XFAIL);
++		test_harness_exit(KSFT_XFAIL);
+ 	}
  
- #define VFIO_ASSERT_OP(_lhs, _rhs, _op, ...) do {				\
+ 	/* Close server without accept()ing */
 
 -- 
 2.56.1.987.g2ec0ab4260-goog
