@@ -1,148 +1,249 @@
-From: David Heidelberg <david@ixit.cz>
-Date: Wed, 09 Dec 2026 02:15:59 +0100
-Subject: [PATCH 10/10] arm64: dts: qcom: sdm670-google: Enable fuel gauge
+From: Daejun Park <daejun7.park@samsung.com>
+Date: Wed, 09 Dec 2026 11:08:23 +0900
+Subject: [PATCH v3] mm: fix /proc/kpagecgroup oops during large folio
+ allocation
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261209-qcom-ported-fuel-gauge-v1-10-44e9c345ec53@ixit.cz>
-References: <20261209-qcom-ported-fuel-gauge-v1-0-44e9c345ec53@ixit.cz>
-In-Reply-To: <20261209-qcom-ported-fuel-gauge-v1-0-44e9c345ec53@ixit.cz>
-To: Sebastian Reichel <sre@kernel.org>, Rob Herring <robh@kernel.org>, 
- Krzysztof Kozlowski <krzk+dt@kernel.org>, 
- Conor Dooley <conor+dt@kernel.org>, Lee Jones <lee@kernel.org>, 
- Stephen Boyd <sboyd@kernel.org>, Bjorn Andersson <andersson@kernel.org>, 
- Konrad Dybcio <konradybcio@kernel.org>, Abel Vesa <abelvesa@kernel.org>
-Cc: Richard Acayan <mailingradian@gmail.com>, 
- Alexey Minnekhanov <alexeymin@minlexx.ru>, linux-arm-msm@vger.kernel.org, 
- linux-pm@vger.kernel.org, devicetree@vger.kernel.org, 
- linux-kernel@vger.kernel.org, mfd@lists.linux.dev, 
- phone-devel@vger.kernel.org, David Heidelberg <david@ixit.cz>
-X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=openpgp-sha256; l=2989; i=david@ixit.cz;
- h=from:subject:message-id; bh=o4ZAVUCuMZrdUYYw9DuxlB8y2cjdNoRLT1NgummNZpA=;
- b=owEBbQKS/ZANAwAIAWACP8TTSSByAcsmYgBrGKvSYlJCJVKGUY2qNAK1BKVTAkNqfJ8I4FtvL
- fnJG366QSCJAjMEAAEIAB0WIQTXegnP7twrvVOnBHRgAj/E00kgcgUCaxir0gAKCRBgAj/E00kg
- cvybD/91gLHsDIpSIINqmijN77CU6BiiQRtFPdH5vJhWjFkKUorhsiuEPbOY6CSIjLBL8DpUlF/
- PBCNGY59PZCWtfcOR5Z+NAMbNLN+He1OrcyBaEOx9kTFJ6pvPo07qHyGS90glYyW21gGd/Gi2LA
- gwHoRHwXISX/4BRwH3phIChgTBW4g5+unxrjqP1c/NGiuiMynJzr/ouWbc2P/wZoVI5oE+eEG+U
- SLoPzubZ4Fc8i62ygdSwVQmB25g3HbWECeLfDFwrSc1FHbad3zzGgNOoFx//Y6ejbFEmeffPTRr
- sNOXaTkLuY5ewLr1Gq8KT19uvzC11mTCis+p2wllHtyFO5DA6QXzzyPXotXhA3rQy2RPZFhoEiy
- CXi4MiSHDeMmp4i7gueGnubrOMTdUsVmr5Kxp8Jb/2yhRS5/psPCJxZkse4/1BhbdS2j+Ii0c+k
- Cc4PU9fwh2/u5WDWLhF8wEv8ZeYFtlOgPmCfeYusmFhYyhtPkKptlg0XY3B3DamPfCfy1x3S4X7
- 1298hZKsF6xiPrka4c+Sq69O3JZdrsyz/Q07gtwmKiPAx5zIFNoS4qcHEC/EglNSWYSRPmFb4w6
- Xc/7+gOs+PNxkX7x+2YpvJNvT3GY//6E/o8cGxT5cGHb5HnYMieuqmWAC+9o+IzbO5w6Jv9moiz
- hTE/WyAkUre9RVQ==
-X-Developer-Key: i=david@ixit.cz; a=openpgp;
- fpr=D77A09CFEEDC2BBD53A7047460023FC4D3492072
-X-Endpoint-Received: by B4 Relay for david@ixit.cz/default with auth_id=355
+Message-Id: <20261209-kpagecgroup-alloc-v3-1-980183a117c8@samsung.com>
+X-B4-Tracking: v=1; b=H4sIABa4GGsC/4XNwQ7CIAyA4VdZOIsBzBh68j2MB+g6RtwGAUc0y
+ 95dtpsXTXr5m/TrQhJGh4lcqoVEzC45P5U4HSoCvZ4sUteWJoIJyQVT9BG0RbDRz4HqYfBAsW6
+ NNDWITgEpdyFi5167ebuX7l16+vjeX2S+bX9pmVNOFfKmjFRNC9ekxzRP9gh+JJuXxV9DFINJf
+ TaadQ1j5ttY1/UDgg8OmPgAAAA=
+To: Andrew Morton <akpm@linux-foundation.org>
+Cc: David Hildenbrand <david@kernel.org>, 
+ Matthew Wilcox <willy@infradead.org>, Zi Yan <ziy@nvidia.com>, 
+ Kiryl Shutsemau <kas@kernel.org>, Johannes Weiner <hannes@cmpxchg.org>, 
+ Michal Hocko <mhocko@kernel.org>, Roman Gushchin <roman.gushchin@linux.dev>, 
+ Shakeel Butt <shakeel.butt@linux.dev>, Muchun Song <muchun.song@linux.dev>, 
+ Harry Yoo <harry@kernel.org>, "Liam R. Howlett" <liam@infradead.org>, 
+ Vlastimil Babka <vbabka@kernel.org>, Mike Rapoport <rppt@kernel.org>, 
+ Baolin Wang <baolin.wang@linux.alibaba.com>, 
+ Nico Pache <nico.pache@linux.dev>, Ryan Roberts <ryan.roberts@arm.com>, 
+ Dev Jain <dev.jain@arm.com>, Barry Song <baohua@kernel.org>, 
+ Lance Yang <lance.yang@linux.dev>, Usama Arif <usama.arif@linux.dev>, 
+ Suren Baghdasaryan <surenb@google.com>, 
+ Brendan Jackman <brendan.jackman@linux.dev>, cgroups@vger.kernel.org, 
+ linux-mm@kvack.org, linux-kernel@vger.kernel.org, 
+ Sashiko <sashiko-bot@kernel.org>, Daejun Park <daejun7.park@samsung.com>
+X-Mailer: b4 0.13.0
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1796782102; l=8128;
+ i=daejun7.park@samsung.com; s=20261006; h=from:subject:message-id;
+ bh=rBUVCfbF/EFxgeZdR0MPjGxT3j1k6jlg0XzgptC+rro=;
+ b=3qLiq3eZ27KhKw6I9AFjhxzM1oDuWSRTux3PS64ovXQtofLRZgFUZTeuvK2lbO8HB184kRBe7
+ BUzEgQvJVTzA5Fq7TuysKas/B3/61Fu1+CKblx+JmK6R+WXz8hNLCqJ
+X-Developer-Key: i=daejun7.park@samsung.com; a=ed25519;
+ pk=4yUfDqGRZTIj0Ik43z1GoMZRWCNm/rgX6uJuM9dtNIg=
+X-Endpoint-Received: by B4 Relay for daejun7.park@samsung.com/20261006 with auth_id=1122
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-Enable the PM660 fuel gauge on Google Pixel 3a (sargo) and Pixel 3a XL
-(bonito) with their NTC thermistor coefficients, BATFET current-sensing
-configuration, per-board charge termination currents, and JEITA
-temperature ranges.
+Reading /proc/kpagecgroup can oops when a large folio is allocated at
+the same time. Reading the page_owner debugfs file can oops in the
+same way. Both need root.
 
-Signed-off-by: David Heidelberg <david@ixit.cz>
+page_cgroup_ino() can see a free page as a folio and then load its
+memcg_data after prep_compound_page() made it a first tail page. There
+memcg_data holds _nr_pages, which folio_memcg_check() decodes as an
+objcg pointer.
+
+A PageTail() recheck after the load misses a page that becomes a tail
+and stops being one in between. Instead, decode the loaded value in both
+readers with memcg_data_lockless_objcg(). It returns NULL for every
+value _nr_pages can take. On 64-bit big endian it also returns NULL for
+an objcg at a power of two up to MAX_FOLIO_NR_PAGES << 32. Non-kmem
+folios charged to that objcg then read as uncharged.
+
+Fixes: 4996fc547f5b ("mm: let _folio_nr_pages overlay memcg_data in first tail page")
+Reported-by: Sashiko <sashiko-bot@kernel.org>
+Closes: https://lore.kernel.org/all/f53ea242-be39-4031-b860-f7c4f7b1c11c@kernel.org/
+Suggested-by: Zi Yan <ziy@nvidia.com>
+Signed-off-by: Daejun Park <daejun7.park@samsung.com>
 ---
- arch/arm64/boot/dts/qcom/sdm670-google-bonito-tianma.dts |  1 +
- arch/arm64/boot/dts/qcom/sdm670-google-common.dtsi       | 11 +++++++++++
- arch/arm64/boot/dts/qcom/sdm670-google-sargo.dts         |  1 +
- 3 files changed, 13 insertions(+)
+Tested on x86_64 with KASAN (mm-new): six threads read
+/proc/kpagecgroup at head + 1 of THPs that are faulted in and
+unmapped. Base oopsed in 4 of 4 runs of 300 s, this patch in none
+of 4. With a test-only udelay(200) before the load, base oopsed
+after 0.28 s and this patch ran 300 s, rejecting _nr_pages (0x200)
+163,294 times. Compile-tested on s390 and i386, not run on big
+endian.
+page_owner and hwpoison injection with a memcg filter were checked
+by code reading only.
 
-diff --git a/arch/arm64/boot/dts/qcom/sdm670-google-bonito-tianma.dts b/arch/arm64/boot/dts/qcom/sdm670-google-bonito-tianma.dts
-index 42ddaf53d1503..dbc6e7e545d15 100644
---- a/arch/arm64/boot/dts/qcom/sdm670-google-bonito-tianma.dts
-+++ b/arch/arm64/boot/dts/qcom/sdm670-google-bonito-tianma.dts
-@@ -11,16 +11,17 @@
- 
- / {
- 	model = "Google Pixel 3a XL (with Tianma panel)";
- 	compatible = "google,bonito-tianma", "google,bonito", "qcom,sdm670";
- };
- 
- &battery {
- 	charge-full-design-microamp-hours = <3700000>;
-+	charge-term-current-microamp = <185000>;
- };
- 
- &framebuffer {
- 	height = <2160>;
- };
- 
- &panel {
- 	compatible = "novatek,nt37700f";
-diff --git a/arch/arm64/boot/dts/qcom/sdm670-google-common.dtsi b/arch/arm64/boot/dts/qcom/sdm670-google-common.dtsi
-index 46853c94d5f6e..593539a505ed1 100644
---- a/arch/arm64/boot/dts/qcom/sdm670-google-common.dtsi
-+++ b/arch/arm64/boot/dts/qcom/sdm670-google-common.dtsi
-@@ -34,16 +34,18 @@ aliases {
- 		serial0 = &uart12;
- 	};
- 
- 	battery: battery {
- 		compatible = "simple-battery";
- 
- 		voltage-min-design-microvolt = <3312000>;
- 		voltage-max-design-microvolt = <4400000>;
-+		operating-range-celsius = <0 55>;
-+		alert-celsius = <0 55>;
- 	};
- 
- 	chosen {
- 		stdout-path = "serial0:115200n8";
- 
- 		#address-cells = <2>;
- 		#size-cells = <2>;
- 		ranges;
-@@ -684,16 +686,25 @@ &mdss_mdp {
- 	status = "okay";
- };
- 
- &pm660_charger {
- 	monitored-battery = <&battery>;
- 	status = "okay";
- };
- 
-+&pm660_fg {
-+	monitored-battery = <&battery>;
-+	power-supplies = <&pm660_charger>;
-+	qcom,battery-thermal-coefficients = [d8 50 ff];
-+	qcom,ibatt-sensing-source = "batfet";
-+
-+	status = "okay";
-+};
-+
- &pm660_gpios {
- 	cam_vio_pin: cam-vio-state {
- 		pins = "gpio13";
- 		function = "normal";
- 		power-source = <0>;
- 	};
- };
- 
-diff --git a/arch/arm64/boot/dts/qcom/sdm670-google-sargo.dts b/arch/arm64/boot/dts/qcom/sdm670-google-sargo.dts
-index c67a0396436b6..d57bf0a24e2d5 100644
---- a/arch/arm64/boot/dts/qcom/sdm670-google-sargo.dts
-+++ b/arch/arm64/boot/dts/qcom/sdm670-google-sargo.dts
-@@ -11,16 +11,17 @@
- 
- / {
- 	model = "Google Pixel 3a";
- 	compatible = "google,sargo", "qcom,sdm670";
- };
- 
- &battery {
- 	charge-full-design-microamp-hours = <3000000>;
-+	charge-term-current-microamp = <150000>;
- };
- 
- &framebuffer {
- 	height = <2220>;
- };
- 
- &panel {
- 	compatible = "samsung,s6e3fa7-ams559nk06";
+The decode is from Zi's reply. He wrote it with an LLM and tested
+it on arm64.
 
+"mm/huge_memory: set memcg_data before a split page leaves the
+folio" and "mm/page_owner: also check PageTail before reading
+memcg_data" are still needed so that a split reports the memcg.
+This patch updates a comment the first one added.
+
+Before v7.1, memcg_data of an LRU folio holds a mem_cgroup pointer,
+so a backport to 6.15 through 7.0 needs a different decode.
+
+Changes in v3:
+- Decode memcg_data in the two readers instead of setting bit 0 of
+  _nr_pages, as Zi suggested.
+
+Changes in v2:
+- Subject and opening paragraph as Andrew suggested; drop Cc: stable.
+---
+ include/linux/memcontrol.h | 42 ++++++++++++++++++++++++++++++++++++++++++
+ include/linux/mm_types.h   | 10 ++++++++++
+ mm/huge_memory.c           |  3 ++-
+ mm/memcontrol.c            |  4 +++-
+ mm/page_owner.c            |  2 +-
+ 5 files changed, 58 insertions(+), 3 deletions(-)
+
+diff --git a/include/linux/memcontrol.h b/include/linux/memcontrol.h
+index 72a2a385b35..670be1515ce 100644
+--- a/include/linux/memcontrol.h
++++ b/include/linux/memcontrol.h
+@@ -15,6 +15,7 @@
+ #include <linux/hardirq.h>
+ #include <linux/jump_label.h>
+ #include <linux/kernel.h>
++#include <linux/log2.h>
+ #include <linux/page_counter.h>
+ #include <linux/vmpressure.h>
+ #include <linux/eventfd.h>
+@@ -24,6 +25,7 @@
+ #include <linux/page-flags.h>
+ #include <linux/shrinker.h>
+ #include <linux/irq_work_types.h>
++#include <asm/byteorder.h>
+ 
+ struct mem_cgroup;
+ struct obj_cgroup;
+@@ -506,6 +508,46 @@ static inline struct mem_cgroup *folio_memcg_check(const struct folio *folio)
+ 	return obj_cgroup_memcg(objcg);
+ }
+ 
++/* Where folio->_nr_pages sits in the memcg_data word that it overlays */
++#if defined(CONFIG_64BIT) && defined(__BIG_ENDIAN)
++#define MEMCG_DATA_NR_PAGES_SHIFT	32
++#else
++#define MEMCG_DATA_NR_PAGES_SHIFT	0
++#endif
++
++/**
++ * memcg_data_lockless_objcg - decode memcg_data read without a reference
++ * @memcg_data: page->memcg_data, read with READ_ONCE()
++ *
++ * A PFN walker that holds no reference can take the first tail page of a
++ * large folio for a folio. There memcg_data overlays folio->_nr_pages, a
++ * power of two no larger than MAX_FOLIO_NR_PAGES, and the rest of the
++ * word is zero. A recheck after the load does not help: the page can
++ * become a tail page and stop being one again in between.
++ *
++ * So decide from the value: return NULL for such a page count. A real
++ * memcg_data is 0, has MEMCG_DATA_OBJEXTS set, or holds an objcg address,
++ * which lies above that range on 32-bit and 64-bit little endian. On
++ * 64-bit big endian the count sits in the upper half, and an objcg at a
++ * power of two up to MAX_FOLIO_NR_PAGES << 32 reads as uncharged.
++ *
++ * The caller must hold the RCU read lock while it uses the result.
++ *
++ * Return: the objcg that @memcg_data points to, or NULL.
++ */
++static inline struct obj_cgroup *
++memcg_data_lockless_objcg(unsigned long memcg_data)
++{
++	if (memcg_data & MEMCG_DATA_OBJEXTS)
++		return NULL;
++
++	if (is_power_of_2(memcg_data) &&
++	    memcg_data <= MAX_FOLIO_NR_PAGES << MEMCG_DATA_NR_PAGES_SHIFT)
++		return NULL;
++
++	return (struct obj_cgroup *)(memcg_data & ~OBJEXTS_FLAGS_MASK);
++}
++
+ static inline struct mem_cgroup *get_mem_cgroup_from_objcg(const struct obj_cgroup *objcg)
+ {
+ 	struct mem_cgroup *memcg;
+diff --git a/include/linux/mm_types.h b/include/linux/mm_types.h
+index 4c576e24ce4..f4b9abb514e 100644
+--- a/include/linux/mm_types.h
++++ b/include/linux/mm_types.h
+@@ -462,6 +462,13 @@ struct folio {
+ 			atomic_t _refcount_1;
+ 	/* public: */
+ #ifdef NR_PAGES_IN_LARGE_FOLIO
++			/*
++			 * Overlays memcg_data, which PFN walkers that hold
++			 * no reference may read. memcg_data_lockless_objcg()
++			 * relies on this being 0 or a power of two no larger
++			 * than MAX_FOLIO_NR_PAGES, and on the rest of that
++			 * word staying zero.
++			 */
+ 			unsigned int _nr_pages;
+ #endif /* NR_PAGES_IN_LARGE_FOLIO */
+ 	/* private: the union with struct page is transitional */
+@@ -524,6 +531,9 @@ FOLIO_MATCH(flags, _flags_1);
+ FOLIO_MATCH(compound_info, _head_1);
+ FOLIO_MATCH(_mapcount, _mapcount_1);
+ FOLIO_MATCH(_refcount, _refcount_1);
++#ifdef CONFIG_MEMCG
++FOLIO_MATCH(memcg_data, _nr_pages);
++#endif
+ #undef FOLIO_MATCH
+ #define FOLIO_MATCH(pg, fl)						\
+ 	static_assert(offsetof(struct folio, fl) ==			\
+diff --git a/mm/huge_memory.c b/mm/huge_memory.c
+index 15acb509d3e..15737db4931 100644
+--- a/mm/huge_memory.c
++++ b/mm/huge_memory.c
+@@ -3860,7 +3860,8 @@ static void __split_folio_to_order(struct folio *folio, int old_order,
+ 		 * clear_compound_head() makes new_folio visible as a folio to
+ 		 * lockless, reference-free PFN walkers. In the first tail page,
+ 		 * memcg_data overlays folio->_nr_pages. Set it before clearing
+-		 * compound_head so readers cannot mistake _nr_pages for an objcg.
++		 * compound_head so readers see the folio's memcg rather
++		 * than no memcg.
+ 		 */
+ 		new_folio->memcg_data = folio->memcg_data;
+ #endif
+diff --git a/mm/memcontrol.c b/mm/memcontrol.c
+index 3d040fea074..6a7dd9e11fd 100644
+--- a/mm/memcontrol.c
++++ b/mm/memcontrol.c
+@@ -375,6 +375,7 @@ struct cgroup_subsys_state *get_mem_cgroup_css_from_folio(const struct folio *fo
+ ino_t page_cgroup_ino(const struct page *page)
+ {
+ 	const struct folio *folio;
++	struct obj_cgroup *objcg;
+ 	struct mem_cgroup *memcg;
+ 	unsigned long ino = 0;
+ 
+@@ -386,7 +387,8 @@ ino_t page_cgroup_ino(const struct page *page)
+ 	 * page_folio(). Pairs with smp_wmb() in __split_folio_to_order().
+ 	 */
+ 	smp_rmb();
+-	memcg = folio_memcg_check(folio);
++	objcg = memcg_data_lockless_objcg(READ_ONCE(folio->memcg_data));
++	memcg = obj_cgroup_memcg(objcg);
+ 
+ 	while (memcg && !css_is_online(&memcg->css))
+ 		memcg = parent_mem_cgroup(memcg);
+diff --git a/mm/page_owner.c b/mm/page_owner.c
+index 4c040a06f31..f602691be37 100644
+--- a/mm/page_owner.c
++++ b/mm/page_owner.c
+@@ -581,7 +581,7 @@ static inline int print_page_owner_memcg(char *kbuf, size_t count, int ret,
+ 		goto out_unlock;
+ 	}
+ 
+-	objcg = (void *)(memcg_data & ~OBJEXTS_FLAGS_MASK);
++	objcg = memcg_data_lockless_objcg(memcg_data);
+ 	memcg = obj_cgroup_memcg(objcg);
+ 	if (!memcg)
+ 		goto out_unlock;
+
+---
+base-commit: 322dd7b72d346339df1dbcb3fd48a9842b8fa2a0
+change-id: 20261208-kpagecgroup-alloc-e5db6b5c2f8c
+
+Best regards,
 -- 
-2.55.0
+Daejun Park <daejun7.park@samsung.com>
 
