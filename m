@@ -1,148 +1,129 @@
 From: James Sawyer <james@jamessawyer.co.uk>
-Date: Wed, 09 Dec 2026 14:27:57 +0000
-Subject: [PATCH v2] selinux: take the inode reference before unlisting it
- in sb_finish_set_opts()
+Date: Wed, 09 Dec 2026 14:28:02 +0000
+Subject: [PATCH v2] ceph: bound the split lists in a snap message before
+ skipping them
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261209-selinux-isec-igrab-v2-1-8758b9dfd660@jamessawyer.co.uk>
-X-B4-Tracking: v=1; b=H4sIAAAAAAAC/32NQQ6CMBBFr0K6dghTFMSV9zAs2jLCoILpAEIId
- xdw7/Il778/KyHPJOoSzMrTwMJts4I+BMpVpikJuFhZ6UgnqKMMhJ7c9COwkAMuvbEQZ1qnhc3
- wjIlah29Pdx736C3/sfS2Jtdtpc2oWLrWT/vrgJv392BAQIhOmMYOrXVHutbmRSLmM5EPXRv2D
- 5Uvy/IFpGwD5M4AAAA=
-X-Change-ID: 20261209-selinux-isec-igrab-39227db91816
-To: Paul Moore <paul@paul-moore.com>, 
- Stephen Smalley <stephen.smalley.work@gmail.com>, 
- Ondrej Mosnacek <omosnacek@gmail.com>
-Cc: Al Viro <viro@zeniv.linux.org.uk>, 
- Christian Brauner <brauner@kernel.org>, selinux@vger.kernel.org, 
- linux-kernel@vger.kernel.org, James Sawyer <james@jamessawyer.co.uk>
+Message-Id: <20261209-ceph-snap-split-bound-v2-1-af9b14c7ed23@jamessawyer.co.uk>
+X-B4-Tracking: v=1; b=H4sIAAAAAAAC/4WNTQ6CMBBGr0JmbUnbBBBX3sOwaMsgRW2bDqCEc
+ HcLHsDly/fzViCMFgku2QoRZ0vWuwTylIHplbsjs21ikFyWQvKaGQw9I6cCo/C0I9N+ci3Tnak
+ 0FkZzVULahoid/Ry/t+bHNOkBzbif7Y3e0ujjcohnsff+OWbBRIp4q4pzUWusroN6IZF6Lxhz4
+ /PpAc22bV/X/Cmc1AAAAA==
+X-Change-ID: 20261209-ceph-snap-split-bound-bfc7be5cb0a6
+To: Ilya Dryomov <idryomov@gmail.com>, Alex Markuze <amarkuze@redhat.com>, 
+ Xiubo Li <xiubo.li@clyso.com>, Viacheslav Dubeyko <slava@dubeyko.com>
+Cc: Michael Bommarito <michael.bommarito@gmail.com>, 
+ ceph-devel@vger.kernel.org, linux-kernel@vger.kernel.org, 
+ stable@vger.kernel.org, James Sawyer <james@jamessawyer.co.uk>
 X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1796826477; l=5170;
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1796826484; l=4302;
  i=james@jamessawyer.co.uk; s=20261203; h=from:subject:message-id;
- bh=8JZUJdVRr7IraekSwSuJzsEeGd0dCoaIqAXDxfnZtCU=;
- b=ju59JqzcnwcN3PD1r9e8J3aGvGF+EFrVy9EBq3tveIaPYbRiLHrx9Kmxnm3dnlnjTY/xtRZiA
- i7LIa0EU+dxAi1ROIjRmLuQpagRO+HHxD4AIuQNXIWEF6ATMCW989AH
+ bh=4+rGcEKHtA1h1rz6sN0Z0+OBRP5hlNrU9M+QDQxPkiI=;
+ b=gARfABHzmAkOWU3KWQpZ7OgimUDKOLcsq6sLi8lFy2K+bn3zMo/ETdUVcZkXRLxpxNoagiWD9
+ WdeBplUh5qWAWV8aXzRx49+M7R1gvaGUK3t/+0th0uJfSXbUmcFw5sH
 X-Developer-Key: i=james@jamessawyer.co.uk; a=ed25519;
  pk=97d0xHacZOmlJXs5Pj8Vv8mVWW2CBNhqBLMVT3VQjis=
 X-Endpoint-Received: by B4 Relay for james@jamessawyer.co.uk/20261203 with auth_id=1733
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-sb_finish_set_opts() walks the superblock's list of inodes whose labelling
-was deferred. For each one it removes the isec from the list, drops
-isec_lock and only then calls igrab() on the inode, which it holds no
-reference to.
+ceph_handle_snap() reads num_split_inos and num_split_realms from the
+MDS message into plain ints and moves the decode cursor over both lists
+without checking them against the message:
 
-inode_free_security() only takes isec_lock when the isec is still on the
-list. Once the loop has unlisted it, a concurrent eviction skips the lock
-and the inode can be freed before igrab() runs, so igrab() reads freed
-memory.
+	split_inos = p;
+	p += sizeof(u64) * num_split_inos;
+	split_realms = p;
+	p += sizeof(u64) * num_split_realms;
+	ceph_decode_need(&p, e, sizeof(*ri), bad);
 
-Call igrab() before list_del_init(), while isec_lock is held and the isec
-is still listed. An eviction that has reached inode_free_security() then
-waits for isec_lock, so the inode stays allocated, and igrab() returns
-NULL for an inode that is already being freed. The lock order this adds,
-isec_lock then inode->i_lock, matches the existing callers: the
-security_d_instantiate() path takes isec_lock before the dcache takes
-i_lock, and nothing takes isec_lock under i_lock.
+(and the same two additions in the non-split branch).
 
-Unlist the isec with list_del_init_careful(). inode_free_security()
-checks the list with list_empty_careful() without the lock, and the
-release pairs with it, so an eviction cannot see the isec as unlisted
-before igrab() has finished with the inode.
+A count with the top bit set is negative, so the size_t multiply moves
+p backwards, up to 16 GiB below the message. ceph_decode_need() cannot
+catch that: ceph_has_room() checks "end >= *p && n <= end - *p", which
+holds for any p below end. ceph_update_snap_trace() then reads realm
+info through the wild pointer.
 
-btrfs had the same pattern in btrfs_destroy_delalloc_inodes(), which
-syzbot reported as a slab-use-after-free in igrab().
+Opposite-signed counts can also cancel out, leaving p back inside the
+message. The sizeof(*ri) check then passes, and the split loop reads
+split_inos[0..num_split_inos-1] past the end of the front buffer.
 
-Reproduced on 7.4-rc6 (arm64, QEMU, KASAN + PROVE_LOCKING) with a
-diagnostic-only msleep() after the spin_unlock() and a tmpfs file
-unlinked inside that window during the first policy load:
+Treat both counts as u32 and check that both lists fit in the message,
+using saturating arithmetic so 32-bit builds cannot wrap, before either
+branch moves p.
 
-  BUG: KASAN: slab-use-after-free in igrab+0x24/0x250
-  Write of size 4 at addr ... by task cat
-   igrab
-   sb_finish_set_opts
-   selinux_set_mnt_opts
-   delayed_superblock_init
-   iterate_supers
-   selinux_complete_init
-   selinux_policy_commit
-   sel_write_load
-  Freed by task 0:
-   kmem_cache_free
-   shmem_free_in_core_inode
-   i_callback
-   rcu_core
-
-With this change and the same delay, 40 of 40 in-window unlinks gave
-no KASAN report and no lockdep splat. Without the injected delay the
-window is a few instructions wide, and it is only open while a policy
-is first loaded or a superblock is first initialised.
+Reproduced on a stock 7.0 kernel with a fake MDS. In the non-split
+case (op UPDATE, num_split_inos = 0x80000000) ceph_update_snap_trace()
+faulted with the cursor 0x400000000 below the message. In the split
+case (num_split_inos = N, num_split_realms = -N) the split loop read
+past the front buffer and faulted in ceph_handle_snap(). With this
+patch both messages are rejected with "corrupt snap message from mds0".
 
 This issue was found and the fix written with AI assistance.
 
-Fixes: 1da177e4c3f4 ("Linux-2.6.12-rc2")
+Fixes: 963b61eb041e ("ceph: snapshot management")
+Fixes: 4cafd0400bcb ("ceph: force updating the msg pointer in non-split case")
+Reported-by: Michael Bommarito <michael.bommarito@gmail.com>
+Link: https://lore.kernel.org/all/CAJJ9bXzUcYt5hT8ejxbFW0QwwHdQS=N_RmG8ZnU07=E2_L_P1g@mail.gmail.com/
+Suggested-by: Viacheslav Dubeyko <slava@dubeyko.com>
+Cc: stable@vger.kernel.org
 Signed-off-by: James Sawyer <james@jamessawyer.co.uk>
 ---
 Notes for reviewers (not for the commit):
-- Reachability: the window only exists while a superblock's deferred
-  inode list is walked, which is the first policy load or the first
-  initialisation of a superblock. Both need privilege, so I am treating
-  this as an ordinary bug fix, not a security report.
-- The reproducer needs a diagnostic msleep() after the spin_unlock() to
-  hit the window on demand; without it I have not seen it trigger. The
-  diagnostic patch and the initramfs script are available on request.
-- The new nesting is isec_lock -> inode->i_lock. I found no path that
-  takes isec_lock under i_lock (every security_d_instantiate() caller in
-  fs/dcache.c runs before the dcache takes i_lock), and the patched run
-  under PROVE_LOCKING was clean.
+- This takes over Michael Bommarito's patch from May, with his agreement
+  (https://lore.kernel.org/all/CAJJ9bXzUcYt5hT8ejxbFW0QwwHdQS=N_RmG8ZnU07=E2_L_P1g@mail.gmail.com/).
+  It follows Slava's suggestion in that thread: one combined size_add()
+  check over both lists, done before either branch moves p.
+- On the points raised on that version: it does not change the loop
+  variable i, and the counts become u32, so a negative value can no
+  longer move p backwards. I have not added a KUnit test. I'm happy to add
+  one in a follow-up if you want it.
 - Found and fixed with AI assistance, per
-  Documentation/process/coding-assistants.rst.
+  Documentation/process/coding-assistants.rst. The fake-MDS harness and the
+  stock-kernel reproductions are available on request.
 ---
 Changes in v2:
-- Add the missing Signed-off-by (Stephen Smalley, Sashiko).
-- Unlist with list_del_init_careful() so the release pairs with the
-  lockless list_empty_careful() in inode_free_security() (Sashiko).
-- Fixes: 1da177e4c3f4. c9180a57a9ab only moved code that already
-  dropped isec_lock before igrab() (Stephen Smalley).
-- Cc Al Viro and Christian Brauner, as Stephen did on v1.
-- Retested with the v2 code: 40 of 40 in-window unlinks, no KASAN, no
-  lockdep splat; the original order still reports the igrab() UAF.
-- Link to v1: https://patch.msgid.link/20261209-selinux-isec-igrab-v1-1-05173c1bbc4e@jamessawyer.co.uk
+- Add the missing Signed-off-by. No code change.
+- Link to v1: https://patch.msgid.link/20261209-ceph-snap-split-bound-v1-1-ce0da5859be7@jamessawyer.co.uk
 ---
- security/selinux/hooks.c | 14 +++++++++++---
- 1 file changed, 11 insertions(+), 3 deletions(-)
+ fs/ceph/snap.c | 12 +++++++++++-
+ 1 file changed, 11 insertions(+), 1 deletion(-)
 
-diff --git a/security/selinux/hooks.c b/security/selinux/hooks.c
-index 5f6a81868341..48b27fad02d1 100644
---- a/security/selinux/hooks.c
-+++ b/security/selinux/hooks.c
-@@ -601,10 +601,18 @@ static int sb_finish_set_opts(struct super_block *sb)
- 		struct inode_security_struct *isec =
- 				list_first_entry(&sbsec->isec_head,
- 					   struct inode_security_struct, list);
--		struct inode *inode = isec->inode;
--		list_del_init(&isec->list);
-+		struct inode *inode;
+diff --git a/fs/ceph/snap.c b/fs/ceph/snap.c
+index 895968ab6a1f..d9771856fd66 100644
+--- a/fs/ceph/snap.c
++++ b/fs/ceph/snap.c
+@@ -1030,7 +1030,7 @@ void ceph_handle_snap(struct ceph_mds_client *mdsc,
+ 	void *p = msg->front.iov_base;
+ 	void *e = p + msg->front.iov_len;
+ 	struct ceph_mds_snap_head *h;
+-	int num_split_inos, num_split_realms;
++	u32 num_split_inos, num_split_realms;
+ 	__le64 *split_inos = NULL, *split_realms = NULL;
+ 	int i;
+ 	int locked_rwsem = 0;
+@@ -1051,6 +1051,16 @@ void ceph_handle_snap(struct ceph_mds_client *mdsc,
+ 	trace_len = le32_to_cpu(h->trace_len);
+ 	p += sizeof(*h);
+ 
++	/*
++	 * Both the split and non-split paths below step over the two
++	 * lists, so make sure they fit in the message before either
++	 * moves p.
++	 */
++	ceph_decode_need(&p, e,
++			 size_add(array_size(num_split_inos, sizeof(u64)),
++				  array_size(num_split_realms, sizeof(u64))),
++			 bad);
 +
-+		/*
-+		 * Take the reference while isec is still listed: once it is
-+		 * off the list, inode_free_security() no longer waits for
-+		 * isec_lock and the inode can be freed under us. The release
-+		 * in list_del_init_careful() pairs with list_empty_careful()
-+		 * there, so igrab() is done before the isec looks unlisted.
-+		 */
-+		inode = igrab(isec->inode);
-+		list_del_init_careful(&isec->list);
- 		spin_unlock(&sbsec->isec_lock);
--		inode = igrab(inode);
- 		if (inode) {
- 			if (!IS_PRIVATE(inode))
- 				inode_doinit_with_dentry(inode, NULL);
+ 	doutc(cl, "from mds%d op %s split %llx tracelen %d\n", mds,
+ 	      ceph_snap_op_name(op), split, trace_len);
+ 
 
 ---
 base-commit: b83b037f934ea2bca81cc159e11e6814bb435ac7
-change-id: 20261209-selinux-isec-igrab-39227db91816
+change-id: 20261209-ceph-snap-split-bound-bfc7be5cb0a6
 
 Best regards,
 --  
