@@ -1,11 +1,11 @@
 From: Nick Dowsett <nick42d@gmail.com>
-Date: Wed, 09 Dec 2026 17:58:21 +0800
-Subject: [PATCH v2 3/4] platform/x86: clevo-laptop: probe keyboard
- backlight type and detect 5-step white backlight
+Date: Wed, 09 Dec 2026 17:58:22 +0800
+Subject: [PATCH v2 4/4] platform/x86: clevo-laptop: register 5-step white
+ keyboard backlight LED device
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261209-clevo-laptop-v2-3-dfb810482782@gmail.com>
+Message-Id: <20261209-clevo-laptop-v2-4-dfb810482782@gmail.com>
 References: <20261209-clevo-laptop-v2-0-dfb810482782@gmail.com>
 In-Reply-To: <20261209-clevo-laptop-v2-0-dfb810482782@gmail.com>
 To: Hans de Goede <hansg@kernel.org>, 
@@ -24,248 +24,212 @@ Cc: Armin Wolf <W_Armin@gmx.de>, Werner Sembach <wse@tuxedocomputers.com>,
  linux-kernel@vger.kernel.org, platform-driver-x86@vger.kernel.org, 
  rust-for-linux@vger.kernel.org
 X-Mailer: b4 0.15.2
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1796810413; l=8144;
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1796810413; l=6764;
  i=nick42d@gmail.com; s=20261127; h=from:subject:message-id;
- bh=oRE5dA6IjQIIVM6KTNHGWSSJhm5KFqZFEegHPeYAdnI=;
- b=Ix9C3Pw2TLxfPVT/nsMQSicc9gmK1OKGPgIuus2xKmUjubQF0Z4QhaPeGC3OItPbhztfuVKQ2
- m/3dlTqrmCgAFIX5cXqoVf7J7MOCqIambiUUaaGG1I1s+3xCE71jrgL
+ bh=S/0A3LakF0oycd/irADy+bKHWJ7S5HMsZo2LFxlnlSs=;
+ b=p86latJEmHFzFxdSffbFwq5P0Vhp43mNnkPmJbuXsR8H1ZLXyspl8baSbbwLZjG7NklR1QADY
+ Sw4Fx+K8C/NCcYs47pqVhMjG9VbnCTSvRAuZ1mQALEPKTWnGUzBX6UR
 X-Developer-Key: i=nick42d@gmail.com; a=ed25519;
  pk=rewGRrQm8GTjt8ii+wLiI2tUWP5gtTF4pntVEMNXrj8=
 X-Endpoint-Received: by B4 Relay for nick42d@gmail.com/20261127 with auth_id=1660
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-Adds GetSpecs and GetBiosFeatures2 EC methods, so that keyboard backlight
-type can be detected during probe and gated to the 5-step white
-backlight for the MVP. Backlight type detection follows the algorithm and
-retry mechanism used by TUXEDO in `tuxedo-drivers`.
+Adds SetWhiteBrightness and GetWhiteBrightness EC methods, and implements
+the keyboard backlight as a LED class device.
 
 Signed-off-by: Nick Dowsett <nick42d@gmail.com>
 ---
- drivers/platform/x86/clevo-laptop.rs | 149 +++++++++++++++++++++++++++++++++--
- 1 file changed, 141 insertions(+), 8 deletions(-)
+ drivers/platform/x86/clevo-laptop.rs | 121 +++++++++++++++++++++++++++++++++--
+ 1 file changed, 116 insertions(+), 5 deletions(-)
 
 diff --git a/drivers/platform/x86/clevo-laptop.rs b/drivers/platform/x86/clevo-laptop.rs
-index 6a1919646817..35e836485413 100644
+index 35e836485413..94c69d732ca9 100644
 --- a/drivers/platform/x86/clevo-laptop.rs
 +++ b/drivers/platform/x86/clevo-laptop.rs
-@@ -13,6 +13,10 @@
+@@ -12,6 +12,11 @@
+ use kernel::{
      device,
      dmi,
-     prelude::*,
-+    time::{
-+        delay::fsleep,
-+        Delta, //
++    led::{
++        self,
++        LedOps,
++        Normal, //
 +    },
-     wmi, //
- };
- 
-@@ -24,7 +28,13 @@
- /// DMI board name allowlist, restricted to tested boards since the WMI GUID is not
- /// unique.
- const SUPPORTED_BOARDS: &[&CStr] = &[c"NLx0AU"];
-+const CLEVO_EC_CMD_GET_SPECS: u8 = 0x0D;
+     prelude::*,
+     time::{
+         delay::fsleep,
+@@ -32,6 +37,8 @@
  const CLEVO_EC_CMD_GET_BIOS_FEATURES_1: u8 = 0x52;
-+const CLEVO_EC_CMD_GET_BIOS_FEATURES_2: u8 = 0x7A;
-+const CLEVO_BIOS_FEATURE_CODE_INVALID: u32 = 0xFFFF_FFFF;
-+const CLEVO_BIOS_FEATURE_CODE_WHITE_ONLY_KB: u32 = 0x4000_0000;
-+const CLEVO_BIOS_FEATURE_CODE_3_ZONE_RGB_KB: u32 = 0x0040_0000;
-+const CLEVO_BIOS_FEATURE_CODE_WHITE_ONLY_KB_MAX_5: u32 = 0x4000;
- const CLEVO_EC_WMI_INSTANCE: u8 = 0;
- 
- module! {
-@@ -87,7 +97,16 @@ fn probe<'bound>(
-         pin_init::pin_init_scope(move || {
-             let backend = EcInterface::Wmi(dev);
- 
--            backend.query(GetBiosFeatures1).map_err(|_| ENODEV)?;
-+            // MVP: Only the NL57AU 5-step white backlight is supported.
-+            if backend.detect_backlight_type()? != Some(KbBacklightType::FixedColor) {
-+                return Err(ENODEV);
-+            }
-+            let has_white_5 = backend
-+                .query(GetBiosFeatures2)
-+                .is_ok_and(|feat2| feat2.has_white_only_kb_max_5());
-+            if !has_white_5 {
-+                return Err(ENODEV);
-+            }
- 
-             Ok(try_pin_init!(WmiDriver {}))
-         })
-@@ -99,6 +118,12 @@ enum EcInterface<'a> {
-     Wmi(&'a wmi::Device<device::Bound>),
+ const CLEVO_EC_CMD_GET_BIOS_FEATURES_2: u8 = 0x7A;
+ const CLEVO_BIOS_FEATURE_CODE_INVALID: u32 = 0xFFFF_FFFF;
++const CLEVO_EC_CMD_SET_KB_WHITE_LEDS: u8 = 0x27;
++const CLEVO_EC_CMD_GET_KB_WHITE_LEDS: u8 = 0x3D;
+ const CLEVO_BIOS_FEATURE_CODE_WHITE_ONLY_KB: u32 = 0x4000_0000;
+ const CLEVO_BIOS_FEATURE_CODE_3_ZONE_RGB_KB: u32 = 0x0040_0000;
+ const CLEVO_BIOS_FEATURE_CODE_WHITE_ONLY_KB_MAX_5: u32 = 0x4000;
+@@ -64,7 +71,7 @@ trait EcQuery {
+ #[pin_data]
+ struct ClevoLaptopModule {
+     #[pin]
+-    _wmi_driver: wmi::Registration<WmiDriver>,
++    _wmi_driver: wmi::Registration<WmiDriver<'static>>,
  }
- impl<'a> EcInterface<'a> {
-+    fn as_dev(&self) -> &device::Device {
-+        match self {
-+            Self::Wmi(wdev) => wdev.as_ref(),
-+        }
-+    }
-+
-     /// Send a query to the EC, receiving a response.
-     fn query<Q>(&self, query: Q) -> Result<Q::Output>
-     where
-@@ -111,7 +136,7 @@ fn query<Q>(&self, query: Q) -> Result<Q::Output>
-         match self {
-             Self::Wmi(wdev) => {
-                 dev_dbg!(
--                    wdev.as_ref(),
-+                    wdev,
-                     "ec cmd {query:?} method_id 0x{cmd:02x} arg {arg:x?}\n"
-                 );
-                 let buf = wdev.invoke_method(
-@@ -122,11 +147,67 @@ fn query<Q>(&self, query: Q) -> Result<Q::Output>
-                 )?;
  
-                 let res = Q::deserialize_output(&buf)?;
--                dev_dbg!(wdev.as_ref(), "ec cmd {query:?} -> {res:?}\n");
-+                dev_dbg!(wdev, "ec cmd {query:?} -> {res:?}\n");
-                 Ok(res)
+ impl kernel::InPlaceModule for ClevoLaptopModule {
+@@ -84,12 +91,14 @@ fn init(module: &'static ThisModule) -> impl PinInit<Self, Error> {
+ 
+ /// RAII guard for Clevo WMI driver holding all subsystem devices e.g LED device.
+ #[pin_data]
+-struct WmiDriver {}
++struct WmiDriver<'a> {
++    _led: LedRegistration<'a>,
++}
+ 
+ kernel::wmi_device_table!(WMI_TABLE, [wmi::DeviceId::new(CLEVO_WMI_METHOD_GUID)]);
+ 
+-impl wmi::Driver for WmiDriver {
+-    type Data<'bound> = WmiDriver;
++impl wmi::Driver for WmiDriver<'_> {
++    type Data<'bound> = WmiDriver<'bound>;
+     const ID_TABLE: wmi::IdTable = &WMI_TABLE;
+     fn probe<'bound>(
+         dev: &'bound wmi::Device<device::Core<'_>>,
+@@ -108,11 +117,58 @@ fn probe<'bound>(
+                 return Err(ENODEV);
              }
-         }
-     }
-+    /// Detect backlight type e.g white.
-+    fn detect_backlight_type(&self) -> Result<Option<KbBacklightType>> {
-+        const MAX_RETRIES: usize = 3;
-+        const RETRY_SLEEP_DURATION: Delta = Delta::from_millis(50);
-+
-+        for attempt in 0..MAX_RETRIES {
-+            if attempt != 0 {
-+                dev_dbg!(
-+                    self.as_dev(),
-+                    "KbBacklightType::None probably wrong, retrying - attempt {} of {}\n",
-+                    attempt,
-+                    MAX_RETRIES - 1
+ 
+-            Ok(try_pin_init!(WmiDriver {}))
++            let initial_brightness = backend.query(GetWhiteBrightness::<5>).unwrap_or_else(|e| {
++                dev_warn!(
++                    dev,
++                    "Error {e:?} reading keyboard brightness on initialization.\n"
 +                );
-+                fsleep(RETRY_SLEEP_DURATION);
-+            }
-+            if let Ok(specs) = self.query(GetSpecs) {
-+                let backlight_type = specs.kb_backlight_type();
-+                if backlight_type != Ok(None) {
-+                    return backlight_type.map_err(|_| ENODEV);
-+                }
-+            }
-+        }
++                Brightness::OFF
++            });
 +
-+        // Check for devices <= Intel 8th gen (only white only, 3 zone RGB,
-+        // or no backlight on these devices)
-+        let feat1 = self.query(GetBiosFeatures1).map_err(|_| ENODEV)?;
-+        if feat1.has_3_zone_rgb_kb() {
-+            Ok(Some(KbBacklightType::ThreeZoneRgb))
-+        } else if feat1.has_white_only_kb() {
-+            Ok(Some(KbBacklightType::FixedColor))
-+        } else {
-+            Ok(None)
-+        }
-+    }
-+}
++            let led_dev = KBox::pin_init(
++                led::DeviceBuilder::new()
++                    .name(c"white:kbd_backlight")
++                    .color(led::Color::White)
++                    .initial_brightness(initial_brightness.raw().into())
++                    .build(
++                        dev.as_ref(),
++                        try_pin_init!(FixedColorLedOperations { backend }),
++                    ),
++                GFP_KERNEL,
++            )?;
 +
-+/// Keyboard backlight type - e.g Fixed Color
-+#[derive(PartialEq)]
-+#[repr(u8)]
-+enum KbBacklightType {
-+    FixedColor = 0x01,
-+    ThreeZoneRgb = 0x02,
-+    OneZoneRgb = 0x06,
-+    PerKeyRgb = 0xF3,
-+}
-+impl KbBacklightType {
-+    const fn from_raw(raw: u8) -> Result<Option<Self>, u8> {
-+        match raw {
-+            0x01 => Ok(Some(KbBacklightType::FixedColor)),
-+            0x02 => Ok(Some(KbBacklightType::ThreeZoneRgb)),
-+            0x06 => Ok(Some(KbBacklightType::OneZoneRgb)),
-+            0xF3 => Ok(Some(KbBacklightType::PerKeyRgb)),
-+            0x00 => Ok(None),
-+            other => Err(other),
-+        }
-+    }
++            Ok(try_pin_init!(WmiDriver {
++                _led: LedRegistration::White5Step { _dev: led_dev },
++            }))
+         })
+     }
  }
  
- /// Args for a command sent to the EC.
-@@ -144,8 +225,12 @@ fn as_bytes(&self) -> &[u8] {
++/// RAII guard for Clevo LED device holding the appropriate sysfs device for the backlight type.
++enum LedRegistration<'a> {
++    White5Step {
++        _dev: Pin<KBox<led::Device<'a, FixedColorLedOperations<'a, 5>>>>,
++    },
++}
++
++/// Represents how to perform LED operations for a Clevo single-color LED keyboard, generic over
++/// `MAX_BRIGHTNESS`.
++#[pin_data]
++struct FixedColorLedOperations<'a, const MAX_BRIGHTNESS: u8> {
++    backend: EcInterface<'a>,
++}
++#[vtable]
++impl<'a, const MAX_BRIGHTNESS: u8> LedOps for FixedColorLedOperations<'a, MAX_BRIGHTNESS> {
++    const BLOCKING: bool = true;
++    const MAX_BRIGHTNESS: u32 = MAX_BRIGHTNESS as u32;
++    type Mode = Normal;
++
++    fn brightness_set<'bound>(self: &led::Device<'bound, Self>, brightness: u32) -> Result<()> {
++        let clamped = Brightness::<MAX_BRIGHTNESS>::from_u32_clamped(brightness);
++        self.backend.query(SetWhiteBrightness(clamped))
++    }
++}
++
+ /// Interface to Clevo Embedded Controller.
+ enum EcInterface<'a> {
+     Wmi(&'a wmi::Device<device::Bound>),
+@@ -188,6 +244,31 @@ fn detect_backlight_type(&self) -> Result<Option<KbBacklightType>> {
+     }
+ }
+ 
++/// Keyboard backlight brightness level.
++#[derive(Default, Debug, PartialEq, Eq, PartialOrd, Ord, Copy, Clone)]
++struct Brightness<const MAX: u8>(u8);
++
++impl<const MAX: u8> Brightness<MAX> {
++    const OFF: Self = Self(0);
++    const fn new(val: u8) -> Result<Self> {
++        if val > MAX {
++            return Err(ERANGE);
++        }
++        Ok(Brightness(val))
++    }
++    const fn from_u32_clamped(val: u32) -> Self {
++        // CAST: This is a lossless cast.
++        if val > MAX as u32 {
++            return Brightness(MAX);
++        }
++        // CAST: We checked that val <= MAX, which is a u8, so this is also a lossless cast.
++        Brightness(val as u8)
++    }
++    const fn raw(self) -> u8 {
++        self.0
++    }
++}
++
+ /// Keyboard backlight type - e.g Fixed Color
+ #[derive(PartialEq)]
+ #[repr(u8)]
+@@ -225,6 +306,10 @@ fn as_bytes(&self) -> &[u8] {
      }
  }
  
 +#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-+struct GetSpecs;
- #[derive(Debug, Clone, Copy, PartialEq, Eq)]
- struct GetBiosFeatures1;
++struct SetWhiteBrightness<const MAX: u8>(Brightness<MAX>);
 +#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-+struct GetBiosFeatures2;
++struct GetWhiteBrightness<const MAX: u8>;
+ #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+ struct GetSpecs;
+ #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+@@ -232,6 +317,32 @@ fn as_bytes(&self) -> &[u8] {
+ #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+ struct GetBiosFeatures2;
  
++impl<const MAX: u8> EcQuery for SetWhiteBrightness<MAX> {
++    type Output = ();
++    fn cmd(&self) -> u8 {
++        CLEVO_EC_CMD_SET_KB_WHITE_LEDS
++    }
++    fn args(&self) -> EcMethodArgs {
++        EcMethodArgs::Scalar(self.0.raw().into())
++    }
++    fn deserialize_output(_output: &[u8]) -> Result<Self::Output> {
++        Ok(())
++    }
++}
++impl<const MAX: u8> EcQuery for GetWhiteBrightness<MAX> {
++    type Output = Brightness<MAX>;
++    fn cmd(&self) -> u8 {
++        CLEVO_EC_CMD_GET_KB_WHITE_LEDS
++    }
++    fn args(&self) -> EcMethodArgs {
++        EcMethodArgs::Scalar(0)
++    }
++    fn deserialize_output(output: &[u8]) -> Result<Self::Output> {
++        let (raw, _) = u32::read_from_prefix(output).map_err(|_| ENODATA)?;
++        let brightness_u8 = u8::try_from(raw).map_err(|_| EPROTO)?;
++        Brightness::new(brightness_u8)
++    }
++}
  impl EcQuery for GetBiosFeatures1 {
      type Output = BiosFeatures1;
-@@ -156,17 +241,65 @@ fn args(&self) -> EcMethodArgs {
-         EcMethodArgs::Scalar(0)
-     }
-     fn deserialize_output(output: &[u8]) -> Result<Self::Output> {
--        let (feat, _) = BiosFeatures1::read_from_prefix(output).map_err(|_| ENODATA)?;
--        if feat == BiosFeatures1::INVALID {
-+        let (feat, _) = u32::read_from_prefix(output).map_err(|_| ENODATA)?;
-+        if feat == CLEVO_BIOS_FEATURE_CODE_INVALID {
-+            return Err(ENODEV);
-+        }
-+        Ok(BiosFeatures1(feat))
-+    }
-+}
-+impl EcQuery for GetBiosFeatures2 {
-+    type Output = BiosFeatures2;
-+    fn cmd(&self) -> u8 {
-+        CLEVO_EC_CMD_GET_BIOS_FEATURES_2
-+    }
-+    fn args(&self) -> EcMethodArgs {
-+        EcMethodArgs::Scalar(0)
-+    }
-+    fn deserialize_output(output: &[u8]) -> Result<Self::Output> {
-+        let (feat, _) = u32::read_from_prefix(output).map_err(|_| ENODATA)?;
-+        if feat == CLEVO_BIOS_FEATURE_CODE_INVALID {
-             return Err(ENODEV);
-         }
--        Ok(feat)
-+        Ok(BiosFeatures2(feat))
-+    }
-+}
-+impl EcQuery for GetSpecs {
-+    type Output = Specs;
-+    fn cmd(&self) -> u8 {
-+        CLEVO_EC_CMD_GET_SPECS
-+    }
-+    fn args(&self) -> EcMethodArgs {
-+        EcMethodArgs::Scalar(0)
-+    }
-+    fn deserialize_output(output: &[u8]) -> Result<Self::Output> {
-+        let (specs, _) = Specs::read_from_prefix(output).map_err(|_| ENODATA)?;
-+        Ok(specs)
-     }
- }
- 
--#[derive(Debug, Clone, Copy, PartialEq, Eq, FromBytes)]
-+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
- struct BiosFeatures1(u32);
-+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-+struct BiosFeatures2(u32);
-+#[derive(Debug, Clone, Copy, PartialEq, Eq, FromBytes)]
-+struct Specs([u8; 16]);
- 
- impl BiosFeatures1 {
--    const INVALID: Self = Self(0xFFFF_FFFF);
-+    const fn has_white_only_kb(self) -> bool {
-+        (self.0 & CLEVO_BIOS_FEATURE_CODE_WHITE_ONLY_KB) != 0
-+    }
-+    const fn has_3_zone_rgb_kb(self) -> bool {
-+        (self.0 & CLEVO_BIOS_FEATURE_CODE_3_ZONE_RGB_KB) != 0
-+    }
-+}
-+impl BiosFeatures2 {
-+    const fn has_white_only_kb_max_5(self) -> bool {
-+        (self.0 & CLEVO_BIOS_FEATURE_CODE_WHITE_ONLY_KB_MAX_5) != 0
-+    }
-+}
-+impl Specs {
-+    const fn kb_backlight_type(&self) -> Result<Option<KbBacklightType>, u8> {
-+        KbBacklightType::from_raw(self.0[0x0F])
-+    }
- }
+     fn cmd(&self) -> u8 {
 
 -- 
 2.56.1
