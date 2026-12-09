@@ -1,86 +1,82 @@
-From: James Buck <jbuck2005@gmail.com>
-Date: Wed, 09 Dec 2026 08:50:38 -0500
-Subject: [PATCH v2] firmware: arm_scmi: sensors: Reject SENSOR_CONFIG_SET
- before protocol v2.0
+From: Suyuan Wang <shyckless@gmail.com>
+Date: Wed, 09 Dec 2026 14:00:03 +0000
+Subject: [PATCH] crypto: rockchip - Don't unmap the destination if mapping
+ it failed
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261209-scmi-cfg-v2-v2-1-f753098854c3@gmail.com>
-X-B4-Tracking: v=1; b=H4sIAAAAAAAC/6tWKk4tykwtVrJSqFYqSi3LLM7MzwNyjHQUlJIzE
- vPSU3UzU4B8JSMDIzNDIwNL3eLk3Ezd5LR03TIjXUvDZFODNFMzs2SLZCWgjoKi1LTMCrBp0bG
- 1tQBk+dGpXQAAAA==
-X-Change-ID: 20261209-scmi-cfg-v2-91c50f566c8c
-To: Sudeep Holla <sudeep.holla@kernel.org>, 
- Cristian Marussi <cristian.marussi@arm.com>
-Cc: arm-scmi@vger.kernel.org, linux-arm-kernel@lists.infradead.org, 
- linux-kernel@vger.kernel.org, James Buck <jbuck2005+linux@gmail.com>, 
- stable@vger.kernel.org
-X-Mailer: b4 0.14.3
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1796824238; l=2327;
- i=jbuck2005@gmail.com; s=20261208; h=from:subject:message-id;
- bh=0HArSo2MJ4hcH5/9w/UqA8EEyCPfFvmKuO+dUVOBOM4=;
- b=17Lg82wNeiRI8JiV7Km7CHAtvwf1FDkgbLRyyEtTCH0mnoWMZOfjmWPf09SveBAG9E9Tz8+Vf
- xUGEvYEAhUyAeMeePzuoYR+TQjPKqYRz6fb6r7wEhO6ylSmDGDGH8Yc
-X-Developer-Key: i=jbuck2005@gmail.com; a=ed25519;
- pk=LmNzr/W1tT/QVymgnQF1QVNS3MKhPSgg38UOQ0gYYGw=
-X-Endpoint-Received: by B4 Relay for jbuck2005@gmail.com/20261208 with auth_id=1805
+Message-Id: <20261209-rockchip-sgs-unmap-v1-1-602cfb0bef93@gmail.com>
+X-B4-Tracking: v=1; b=H4sIAOJeGWsC/yXMQQ5EQBBA0atIrVVCRyrMVcSCnkIRrdOFSMTdp
+ 4flW/x/gXIQVvgkFwQ+RGV1EXmagB1bNzDKNxpMZig3WYVhtbMdxaMOirtbWo8VE5mSiKkgiKE
+ P3Mv5TOvmte7dxHb7n+C+f/mired2AAAA
+X-Change-ID: 20261209-rockchip-sgs-unmap-9e662866e646
+To: herbert@gondor.apana.org.au, clabbe@baylibre.com, heiko@sntech.de, 
+ davem@davemloft.net
+Cc: linux-rockchip@lists.infradead.org, linux-kernel@vger.kernel.org, 
+ linux-crypto@vger.kernel.org, linux-arm-kernel@lists.infradead.org, 
+ john@keeping.me.uk
+X-Mailer: b4 0.15.2
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1796824803; l=1742;
+ i=shyckless@gmail.com; s=default; h=from:subject:message-id;
+ bh=fHfuSn/cjBU89HXu88FD5dRnRgCMF/hS/ZlNeWE0pMY=;
+ b=p3E8hD5p3QFVNwUCakSDikUkCH/QQTAdKZWZ4nRd99MpMcIOOLZeILTnrl8K+yfw6e5IkMGkH
+ rTESc0skrWKACAjSbfdV9M+MRls4G3SJEJ5P6eEgMsGFGvCWKhQ53R1
+X-Developer-Key: i=shyckless@gmail.com; a=ed25519;
+ pk=pMtccVGiWES3bV+7YBFuBclkvq2n2HBHQ5azaBrK2lY=
+X-Endpoint-Received: by B4 Relay for shyckless@gmail.com/default with auth_id=1498
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-From: James Buck <jbuck2005+linux@gmail.com>
+From: Suyuan Wang <stevewong@hust.edu.cn>
 
-SENSOR_CONFIG_SET was introduced in version 2.0 of the SCMI sensor
-protocol, but scmi_sensor_config_set() sends it whatever version the
-platform reports. A platform that implements an older version fails
-the request with whatever error its firmware picks, and callers cannot
-tell that apart from a real failure to configure a sensor.
+When the source and destination scatterlists differ, rk_cipher_run()
+maps the source first and then the destination:
 
-That matters since scmi-hwmon started to enable every sensor with
-SENSOR_CONFIG_SET at probe and to drop the ones where that fails: on
-such a platform it now drops all of them. The CIX Sky1 firmware
-reports version 1.0 of the sensor protocol and is one of them.
+	err = dma_map_sg(rkc->dev, sgs, 1, DMA_TO_DEVICE);
+	...
+	err = dma_map_sg(rkc->dev, sgd, 1, DMA_FROM_DEVICE);
+	if (err <= 0) {
+		err = -EINVAL;
+		goto theend_sgs;
+	}
 
-Return -EOPNOTSUPP without sending anything when the platform reports
-a sensor protocol version older than 2.0. From version 2.0 on the
-command is mandatory, so a failure there is still reported as one.
+This is the only jump to theend_sgs. But theend_sgs unmaps both the
+source and the destination, so it calls dma_unmap_sg() on the
+destination entry that was never mapped.
 
-Tested on an Orange Pi 6 (CIX Sky1, sensor protocol 1.0): all hwmon
-channels and thermal zones of scmi-hwmon are kept again.
+Only unmap the source there.
 
-Fixes: 7b83c5f41088 ("firmware: arm_scmi: Add SCMI v3.0 sensor configuration support")
+Found with a static analysis tool and checked by hand.
+
+Fixes: 57d67c6e8219 ("crypto: rockchip - rework by using crypto_engine")
 Cc: stable@vger.kernel.org
-Signed-off-by: James Buck <jbuck2005+linux@gmail.com>
+Co-developed-by: Kaixuan Li <kaixuan.li@ntu.edu.sg>
+Signed-off-by: Kaixuan Li <kaixuan.li@ntu.edu.sg>
+Signed-off-by: Suyuan Wang <stevewong@hust.edu.cn>
 ---
-Changes in v2:
-- Check the protocol version instead of asking the platform (Cristian).
-- Fixes the sensor config commit instead of the hwmon one.
-- Drop the scmi_protocol.h comment change.
-- Patch 2/2 of v1 was applied by Guenter and is not resent.
-- Link to v1: https://lore.kernel.org/r/20261208-scmi-cfg-v1-0-d5c3308f348d@gmail.com
+Compile tested on arm64 (W=1, no new warnings); I don't have an RK3288
+or RK3399 board.
 ---
- drivers/firmware/arm_scmi/sensors.c | 4 ++++
- 1 file changed, 4 insertions(+)
+ drivers/crypto/rockchip/rk3288_crypto_skcipher.c | 7 +------
+ 1 file changed, 1 insertion(+), 6 deletions(-)
 
-diff --git a/drivers/firmware/arm_scmi/sensors.c b/drivers/firmware/arm_scmi/sensors.c
-index 8cc78393c..91810ac5a 100644
---- a/drivers/firmware/arm_scmi/sensors.c
-+++ b/drivers/firmware/arm_scmi/sensors.c
-@@ -809,6 +809,10 @@ static int scmi_sensor_config_set(const struct scmi_protocol_handle *ph,
- 	if (sensor_id >= si->num_sensors)
- 		return -EINVAL;
+diff --git a/drivers/crypto/rockchip/rk3288_crypto_skcipher.c b/drivers/crypto/rockchip/rk3288_crypto_skcipher.c
+index 3f285175a194..b46a7a23fccd 100644
+--- a/drivers/crypto/rockchip/rk3288_crypto_skcipher.c
++++ b/drivers/crypto/rockchip/rk3288_crypto_skcipher.c
+@@ -420,12 +420,7 @@ static int rk_cipher_run(struct crypto_engine *engine, void *async_req)
+ 	return 0;
  
-+	/* SENSOR_CONFIG_SET was introduced in version 2.0 of the protocol */
-+	if (PROTOCOL_REV_MAJOR(ph->version) < 0x2)
-+		return -EOPNOTSUPP;
-+
- 	ret = ph->xops->xfer_get_init(ph, SENSOR_CONFIG_SET,
- 				      sizeof(*msg), 0, &t);
- 	if (ret)
+ theend_sgs:
+-	if (sgs == sgd) {
+-		dma_unmap_sg(rkc->dev, sgs, 1, DMA_BIDIRECTIONAL);
+-	} else {
+-		dma_unmap_sg(rkc->dev, sgs, 1, DMA_TO_DEVICE);
+-		dma_unmap_sg(rkc->dev, sgd, 1, DMA_FROM_DEVICE);
+-	}
++	dma_unmap_sg(rkc->dev, sgs, 1, DMA_TO_DEVICE);
+ theend_iv:
+ 	pm_runtime_put_autosuspend(rkc->dev);
+ 	return err;
 
----
-base-commit: b83b037f934ea2bca81cc159e11e6814bb435ac7
-change-id: 20261209-scmi-cfg-v2-91c50f566c8c
 
-Best regards,
--- 
-James Buck <jbuck2005@gmail.com>
 
