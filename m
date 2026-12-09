@@ -1,10 +1,11 @@
 From: Alex Ainscow <aainscow@uk.ibm.com>
-Date: Wed, 09 Dec 2026 13:40:51 +0000
-Subject: [PATCH 08/25] libceph: decode pg_pool_t v34
+Date: Wed, 09 Dec 2026 13:40:52 +0000
+Subject: [PATCH 09/25] libceph: undo the primary-first pg_temp order of
+ optimized EC pools
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261209-libceph-ec-direct-reads-pool-migration-v1-8-855629aab191@uk.ibm.com>
+Message-Id: <20261209-libceph-ec-direct-reads-pool-migration-v1-9-855629aab191@uk.ibm.com>
 References: <20261209-libceph-ec-direct-reads-pool-migration-v1-0-855629aab191@uk.ibm.com>
 In-Reply-To: <20261209-libceph-ec-direct-reads-pool-migration-v1-0-855629aab191@uk.ibm.com>
 To: Ilya Dryomov <idryomov@gmail.com>, Alex Markuze <amarkuze@redhat.com>, 
@@ -14,156 +15,147 @@ Cc: Jeff Layton <jlayton@kernel.org>, Kees Cook <kees@kernel.org>,
  linux-kernel@vger.kernel.org, linux-hardening@vger.kernel.org, 
  Alex Ainscow <aainscow@uk.ibm.com>
 X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1796823656; l=3912;
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1796823656; l=4352;
  i=aainscow@uk.ibm.com; s=20261119; h=from:subject:message-id;
- bh=2L4K4DbTNB9+ppV3UPgeiby5HyJop/AsvmgCQ+7dAGg=;
- b=NyCrzcG1pVeUorHO4wPWjLhl4jDC3n6h1OQopw06U9SPyY6IlSvEz+QbdEthSEqXXy1OilEKs
- 8PSs/GgomrLCejIQCdp0ei2ejt9oq2iRd6u+mrd3+loIm4HWuudx+iz
+ bh=wnqCAzdyfr7mlhILbBJygiSyCEju4yTY9lk13JcOSQ4=;
+ b=tqWn1DDvQE7o9lczi/jOCdX8g122I67OWqcR6G/UHi4dr7/mysTGwmaShJVoYnyb+AG7OCuDs
+ 86yj9fIYF2yA46+WOCf65J423xWWgiBG22BtTEkykCIOz2uOeGoirq0
 X-Developer-Key: i=aainscow@uk.ibm.com; a=ed25519;
  pk=VlrkYHn/ahAgYEx7wjI3JQeBO/6/uCw4k8oYcEnn6dE=
 X-Endpoint-Received: by B4 Relay for aainscow@uk.ibm.com/20261119 with auth_id=1568
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-Decode the pool migration state that v34 adds: the source, the target
-and the root of the pool's migration chain, each optional, the PGs that
-are migrating now, in ascending order, and the lowest PG that has
-migrated.  Pools encoded before v34 take part in no migration.
+Since Tentacle, the monitors store the pg_temp of an optimized EC pool
+with the shards that can be primary first and the non-primary shards
+after them, so that the primary is picked from the former.  Put the
+OSDs back in shard order once the primary is picked, and address the
+primary by its first shard in that order, as Objecter does.
 
-The monitors encode v34 only for clients with SERVER_VAMPIRE, or with
-OSD_STRETCH_ZONES (bit 54) once ceph PR 73794 is in, which encodes v35
-for it.  libceph advertises bit 54 at the end of this series.
+Otherwise, once its maps carry the non-primary shards, requests to such
+PGs name the wrong shard.  The OSDs correct the shard of a client
+without SERVER_TENTACLE only until the osdmap carries the current pool
+format, which with ceph PR 73794 a client with OSD_STRETCH_ZONES gets:
+libceph advertises that bit at the end of this series.  The epoch that
+adds the format makes clients resend their requests to such pools.
 
 Written with the help of Claude Code, an AI coding assistant.
 
 Signed-off-by: Alex Ainscow <aainscow@uk.ibm.com>
 ---
- include/linux/ceph/osdmap.h |  7 ++++
- net/ceph/osdmap.c           | 80 +++++++++++++++++++++++++++++++++++++++++++++
- 2 files changed, 87 insertions(+)
+ include/linux/ceph/osdmap.h |  1 +
+ net/ceph/osdmap.c           | 62 +++++++++++++++++++++++++++++++++++++++++----
+ 2 files changed, 58 insertions(+), 5 deletions(-)
 
 diff --git a/include/linux/ceph/osdmap.h b/include/linux/ceph/osdmap.h
-index 1c491c75d637..f3fe04645f78 100644
+index f3fe04645f78..63c2b3ad6fa3 100644
 --- a/include/linux/ceph/osdmap.h
 +++ b/include/linux/ceph/osdmap.h
-@@ -80,6 +80,13 @@ struct ceph_pg_pool_info {
- 	s8 shard_mapping[CEPH_PG_MAX_SIZE];
- 	u8 ec_data_shard_count; /* 0 if not set */
+@@ -41,6 +41,7 @@ int ceph_spg_compare(const struct ceph_spg *lhs, const struct ceph_spg *rhs);
+ #define CEPH_POOL_FLAG_FULL_QUOTA	(1ULL << 10) /* pool ran out of quota,
+ 							will set FULL too */
+ #define CEPH_POOL_FLAG_NEARFULL		(1ULL << 11) /* pool is nearfull */
++#define CEPH_POOL_FLAG_EC_OPTIMIZATIONS	(1ULL << 19) /* optimized EC */
  
-+	s64 migration_src; /* -1 if none */
-+	s64 migration_target; /* ditto */
-+	s64 migration_root; /* ditto */
-+	u32 *migrating_pgs; /* PG seeds, ascending */
-+	u32 num_migrating_pgs;
-+	u32 lowest_migrated_pg;
-+
- 	struct ceph_peering_crush peering_crush;
+ #define CEPH_POOL_MAX_SHARDS		128 /* shard_id_set */
  
- 	bool was_full;  /* for handle_one_map() */
 diff --git a/net/ceph/osdmap.c b/net/ceph/osdmap.c
-index 46f9ce80fcea..d3b2e836e1f1 100644
+index d3b2e836e1f1..c93f3b6b799e 100644
 --- a/net/ceph/osdmap.c
 +++ b/net/ceph/osdmap.c
-@@ -808,6 +808,7 @@ static void __remove_pg_pool(struct rb_root *root, struct ceph_pg_pool_info *pi)
- {
- 	erase_pg_pool(root, pi);
- 	kfree(pi->name);
-+	kvfree(pi->migrating_pgs);
- 	kfree(pi);
+@@ -3055,6 +3055,27 @@ static void apply_primary_affinity(struct ceph_osdmap *osdmap,
+ 	}
  }
  
-@@ -826,6 +827,57 @@ static int decode_shard_id_set(void **p, void *end, unsigned long *bits)
- 	return 0;
- }
- 
-+static int decode_optional_pool_id(void **p, void *end, s64 *id)
++/*
++ * Optimized EC pools keep pg_temp with the shards that can be primary
++ * first and the non-primary shards after them.
++ */
++static bool is_nonprimary_shard(struct ceph_pg_pool_info *pi, int shard)
 +{
-+	u8 present;
-+
-+	ceph_decode_8_safe(p, end, present, e_inval);
-+	if (present)
-+		ceph_decode_64_safe(p, end, *id, e_inval);
-+	else
-+		*id = -1;
-+	return 0;
-+
-+e_inval:
-+	return -EINVAL;
++	return test_bit(shard, pi->nonprimary_shards);
 +}
 +
-+static int decode_migrating_pgs(void **p, void *end,
-+				struct ceph_pg_pool_info *pi)
++static int num_nonprimary_shards(struct ceph_pg_pool_info *pi)
 +{
-+	u32 *pgs = NULL;
-+	u32 len, i;
-+	int ret;
++	return bitmap_weight(pi->nonprimary_shards, pi->size);
++}
 +
-+	ceph_decode_32_safe(p, end, len, e_inval);
-+	/* no more PGs than the buffer holds, before allocating for them */
-+	if (len > (size_t)(end - *p) / CEPH_PGID_ENCODING_LEN)
-+		goto e_inval;
-+	if (len) {
-+		pgs = kvmalloc_array(len, sizeof(*pgs), GFP_NOIO);
-+		if (!pgs)
-+			return -ENOMEM;
-+	}
-+	for (i = 0; i < len; i++) {
-+		struct ceph_pg pgid;
++static bool is_primaryfirst_pg_temp(struct ceph_pg_pool_info *pi,
++				    struct ceph_pg_mapping *pg)
++{
++	return (pi->flags & CEPH_POOL_FLAG_EC_OPTIMIZATIONS) &&
++	       !ceph_can_shift_osds(pi) && pg->pg_temp.len == pi->size;
++}
 +
-+		ret = ceph_decode_pgid(p, end, &pgid);
-+		if (ret) {
-+			kvfree(pgs);
-+			return ret;
+ /*
+  * Get pg_temp and primary_temp mappings for given PG.
+  *
+@@ -3094,6 +3115,20 @@ static void get_temp_osds(struct ceph_osdmap *osdmap,
+ 				break;
+ 			}
+ 		}
++
++		/* back to shard order */
++		if (is_primaryfirst_pg_temp(pi, pg)) {
++			struct ceph_osds pf = *temp;
++			int primary = 0;
++			int nonprimary = pf.size - num_nonprimary_shards(pi);
++
++			for (i = 0; i < pf.size; i++) {
++				if (is_nonprimary_shard(pi, i))
++					temp->osds[i] = pf.osds[nonprimary++];
++				else
++					temp->osds[i] = pf.osds[primary++];
++			}
 +		}
-+		pgs[i] = pgid.seed;
-+	}
-+
-+	kvfree(pi->migrating_pgs);
-+	pi->migrating_pgs = pgs;
-+	pi->num_migrating_pgs = len;
-+	return 0;
-+
-+e_inval:
-+	return -EINVAL;
-+}
-+
- /* pool_opts_t::type_t, and the one option the client needs */
- #define POOL_OPT_STR		0
- #define POOL_OPT_INT		1
-@@ -1126,6 +1178,34 @@ static int decode_pool(void **p, void *end, struct ceph_pg_pool_info *pi)
- 		pi->ec_data_shard_count = 0;
  	}
  
-+	if (ev >= 34) {
-+		ret = decode_optional_pool_id(p, end, &pi->migration_src);
-+		if (ret)
-+			return ret;
-+
-+		ret = decode_optional_pool_id(p, end, &pi->migration_target);
-+		if (ret)
-+			return ret;
-+
-+		ret = decode_migrating_pgs(p, end, pi);
-+		if (ret)
-+			return ret;
-+
-+		ceph_decode_32_safe(p, end, pi->lowest_migrated_pg, bad);
-+
-+		ret = decode_optional_pool_id(p, end, &pi->migration_root);
-+		if (ret)
-+			return ret;
-+	} else {
-+		pi->migration_src = -1;
-+		pi->migration_target = -1;
-+		pi->migration_root = -1;
-+		kvfree(pi->migrating_pgs);
-+		pi->migrating_pgs = NULL;
-+		pi->num_migrating_pgs = 0;
-+		pi->lowest_migrated_pg = 0;
-+	}
-+
- 	/* ignore the rest */
+ 	/* primary_temp? (shouldn't ever be a nonexistent or down OSD) */
+@@ -3143,6 +3178,9 @@ bool ceph_pg_to_primary_shard(struct ceph_osdmap *osdmap,
+ {
+ 	struct ceph_pg pgid;
+ 	struct ceph_osds up, acting;
++	struct ceph_pg_mapping *pg;
++	bool primaryfirst;
++	int shard = -1;
+ 	int i;
  
- 	*p = pool_end;
+ 	WARN_ON(pi->id != raw_pgid->pool);
+@@ -3155,15 +3193,29 @@ bool ceph_pg_to_primary_shard(struct ceph_osdmap *osdmap,
+ 	}
+ 
+ 	ceph_pg_to_up_acting_osds(osdmap, pi, &pgid, &up, &acting);
++
++	/*
++	 * With a primary-first pg_temp, an OSD with several shards is the
++	 * primary for its first shard that can be primary.
++	 */
++	pg = lookup_pg_mapping(&osdmap->pg_temp, &pgid);
++	primaryfirst = pg && is_primaryfirst_pg_temp(pi, pg);
+ 	for (i = 0; i < acting.size; i++) {
+-		if (acting.osds[i] == acting.primary) {
+-			spgid->pgid = pgid; /* struct */
+-			spgid->shard = i;
+-			return true;
++		if (acting.osds[i] != acting.primary)
++			continue;
++		if (shard < 0)
++			shard = i;
++		if (!primaryfirst || !is_nonprimary_shard(pi, i)) {
++			shard = i;
++			break;
+ 		}
+ 	}
++	if (shard < 0)
++		return false;
+ 
+-	return false;
++	spgid->pgid = pgid; /* struct */
++	spgid->shard = shard;
++	return true;
+ }
+ 
+ /*
 
 -- 
 Git-155)
