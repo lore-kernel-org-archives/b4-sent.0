@@ -1,146 +1,123 @@
 From: James Sawyer <james@jamessawyer.co.uk>
-Date: Wed, 09 Dec 2026 11:37:02 +0000
-Subject: [PATCH net-next v2] ip_tunnel: handle a tunnel MTU below
- IPV6_MIN_MTU like sit
+Date: Wed, 09 Dec 2026 11:37:07 +0000
+Subject: [PATCH] ceph: bound the split lists in a snap message before
+ skipping them
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261209-ip-tunnel-ipv6-min-mtu-df-v2-1-520d2322a487@jamessawyer.co.uk>
-X-B4-Tracking: v=1; b=H4sIAAAAAAAC/41OSw6CMBS8CnlrH6HlJ668h2FR4FWKUkhbEEK4u
- wUv4G4m893AklFk4RZsYGhWVg3aE34JoG6FfhKqxnPgEc8Yj2JUI7pJa3p7NGfYK429m7CRmKf
- XIhOyYEUeg8+PhqRazu4HaHKoaXFQ/hQ7VR3V7qg+vK2ybjDreWNmZ+KPxZkhQ5JJlbC0YEyk9
- 070ZK34rGTCeginF5T7vn8Bb2nCx+YAAAA=
-X-Change-ID: 20261203-ip-tunnel-ipv6-min-mtu-df-75896af91973
-To: David Ahern <dsahern@kernel.org>, Ido Schimmel <idosch@nvidia.com>, 
- "David S. Miller" <davem@davemloft.net>, Eric Dumazet <edumazet@kernel.org>, 
- Jakub Kicinski <kuba@kernel.org>, Paolo Abeni <pabeni@redhat.com>, 
- Simon Horman <horms@kernel.org>
-Cc: netdev@vger.kernel.org, linux-kernel@vger.kernel.org, 
- Willem de Bruijn <willemb@google.com>
+Message-Id: <20261209-ceph-snap-split-bound-v1-1-ce0da5859be7@jamessawyer.co.uk>
+X-B4-Tracking: v=1; b=H4sIAAAAAAAC/yXMwQqDMAyA4VeRnA3Ugo7tVcRDE+PMGLU0Ogbiu
+ 9u543f4/x1MsorBo9ohy0dNl1jQ1BXwHOJTUMdi8M53jXd3ZEkzWgwJLb11RVq2OCJNfCNpmVz
+ ooLQpy6Tf69sPf9tGL+H1N4PjOAFB5MSqeQAAAA==
+X-Change-ID: 20261209-ceph-snap-split-bound-bfc7be5cb0a6
+To: Ilya Dryomov <idryomov@gmail.com>, Alex Markuze <amarkuze@redhat.com>, 
+ Xiubo Li <xiubo.li@clyso.com>, Viacheslav Dubeyko <slava@dubeyko.com>
+Cc: Michael Bommarito <michael.bommarito@gmail.com>, 
+ ceph-devel@vger.kernel.org, linux-kernel@vger.kernel.org, 
+ stable@vger.kernel.org
 X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1796816224; l=5537;
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1796816227; l=4069;
  i=james@jamessawyer.co.uk; s=20261203; h=from:subject:message-id;
- bh=pD/xrP6Ah0DgD6uzcM78vW6a7T9dcHybVk0WRhFY72c=;
- b=Tm+JUIEqf7hwhrz80pkeul7tmcnV4roIxd2GlxXLReM8xrWWUZaI9hmRMRpROm0Q+zCJX33Wk
- 9VjZT52hJ02D4myrLSNyIVb/tym1ez95sYzsyur9hktiBKGpW2AOqjB
+ bh=HcaQuucV4k6Xht7a5WeYVQyMRyshPurK42VnRecgk/s=;
+ b=ftE2EHebZsc6p0gPlTzybEB7MXaP+QAu8lifC9QWTouqd7HcxfocXQScEoDy4w9is01TLAqGz
+ UHJF6Bioim4CfYsaJjquD8SNA1XaiUdoh32kEl3R6GWnizf5iTF3ZBs
 X-Developer-Key: i=james@jamessawyer.co.uk; a=ed25519;
  pk=97d0xHacZOmlJXs5Pj8Vv8mVWW2CBNhqBLMVT3VQjis=
 X-Endpoint-Received: by B4 Relay for james@jamessawyer.co.uk/20261203 with auth_id=1733
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-When the path MTU to the tunnel peer leaves less than IPV6_MIN_MTU for
-an IPv6 payload, tnl_update_pmtu() computes an MTU that IPv6 cannot use.
-__ip6_rt_update_pmtu() ignores it, the rt6 metric update and the Packet
-Too Big are both skipped because they require mtu >= IPV6_MIN_MTU, and
-the outer DF stays set, so ip_fragment() drops the encapsulated packet.
-IPv6 over GRE then silently blackholes every packet larger than the
-remaining MTU and the sender gets no signal at all.
+ceph_handle_snap() reads num_split_inos and num_split_realms from the
+MDS message into plain ints and moves the decode cursor over both lists
+without checking them against the message:
 
-The underlay path MTU can be lowered to such a value by an ICMP
-fragmentation-needed message for the tunnel's outer packet. With plain
-GRE (24 bytes of overhead) any value from 552 to 1303 triggers it; values
-below 552 are stored locked and iptunnel_xmit() already clears DF then.
+	split_inos = p;
+	p += sizeof(u64) * num_split_inos;
+	split_realms = p;
+	p += sizeof(u64) * num_split_realms;
+	ceph_decode_need(&p, e, sizeof(*ri), bad);
 
-sit handles this case in ipip6_tunnel_xmit() by raising the MTU to
-IPV6_MIN_MTU and clearing DF. Do the same in tnl_update_pmtu() for IPv6
-payloads, before the MTU is used, so the existing paths behave as in
-sit: the inner route PMTU becomes 1280, a packet larger than that gets
-a Packet Too Big (1280), and a packet of 1280 bytes or less is sent with
-the outer packet fragmented. tnl_update_pmtu() now takes df by
-reference.
+(and the same two additions in the non-split branch).
 
-Collect-md tunnels are left unchanged: there df is set only when the
-tunnel key carries IP_TUNNEL_DONT_FRAGMENT_BIT, which is an explicit
-request for DF that geneve also honours, so it is not overridden.
+A count with the top bit set is negative, so the size_t multiply moves
+p backwards, up to 16 GiB below the message. ceph_decode_need() cannot
+catch that: ceph_has_room() checks "end >= *p && n <= end - *p", which
+holds for any p below end. ceph_update_snap_trace() then reads realm
+info through the wild pointer.
+
+Opposite-signed counts can also cancel out, leaving p back inside the
+message. The sizeof(*ri) check then passes, and the split loop reads
+split_inos[0..num_split_inos-1] past the end of the front buffer.
+
+Treat both counts as u32 and check that both lists fit in the message,
+using saturating arithmetic so 32-bit builds cannot wrap, before either
+branch moves p.
+
+Reproduced on a stock 7.0 kernel with a fake MDS. In the non-split
+case (op UPDATE, num_split_inos = 0x80000000) ceph_update_snap_trace()
+faulted with the cursor 0x400000000 below the message. In the split
+case (num_split_inos = N, num_split_realms = -N) the split loop read
+past the front buffer and faulted in ceph_handle_snap(). With this
+patch both messages are rejected with "corrupt snap message from mds0".
 
 This issue was found and the fix written with AI assistance.
 
+Fixes: 963b61eb041e ("ceph: snapshot management")
+Fixes: 4cafd0400bcb ("ceph: force updating the msg pointer in non-split case")
+Reported-by: Michael Bommarito <michael.bommarito@gmail.com>
+Link: https://lore.kernel.org/all/CAJJ9bXzUcYt5hT8ejxbFW0QwwHdQS=N_RmG8ZnU07=E2_L_P1g@mail.gmail.com/
+Suggested-by: Viacheslav Dubeyko <slava@dubeyko.com>
+Cc: stable@vger.kernel.org
 ---
 Notes for reviewers (not for the commit):
-- Found and fixed with AI assistance. Measured by me in a lab; a
-  reproducer is available privately on request.
-- Tested on x86_64 net-next 984c1923938c (QEMU/KVM), IPv6 over GRE,
-  underlay PMTU lowered to 1000 by an ICMP fragmentation-needed. Without
-  the patch, UDP datagrams with 1232 bytes of payload (a 1280-byte IPv6
-  packet) and 1400 bytes of payload are dropped with no ICMPv6 to the
-  sender. With it, the 1280-byte packets are delivered and the larger
-  ones get a Packet Too Big (1280). W=1 build of ip_tunnel.o is clean.
-- Not changed by this patch: the rt6 metric update in tnl_update_pmtu()
-  writes RTAX_MTU on the forwarding route's per-cpu copy, so it does
-  not expire and "ip -6 route flush cache" does not remove it; only a
-  fib6 change does. This already happens today for any tunnel MTU from
-  1280 up (an underlay PMTU of 1330 leaves 1306 on that CPU in both the
-  patched and unpatched kernel). With this patch a value of 1280 can
-  also be stored there.
-
-Changes in v2:
-- Target net-next and drop the Fixes: tag; it is not a regression
-  (Ido Schimmel).
-- Drop the code comment (Ido Schimmel).
-- Raise the MTU to IPV6_MIN_MTU as well as clearing DF, before the MTU is
-  used, so the inner route PMTU, the rt6 metric update and the Packet Too
-  Big run as they do in sit: packets larger than 1280 get PTB(1280) and
-  only packets of 1280 bytes or less are fragmented. v1 cleared DF only,
-  which left the MTU below 1280 so none of those paths ran and inner
-  packets from 1281 bytes up were fragmented silently (Sashiko).
-- Leave collect_md tunnels unchanged, so an explicit
-  IP_TUNNEL_DONT_FRAGMENT_BIT keeps DF, as geneve does (Sashiko).
-- Link to v1: https://lore.kernel.org/r/20261203-ip-tunnel-ipv6-min-mtu-df-v1-1-ef4b415911a5@jamessawyer.co.uk
+- This takes over Michael Bommarito's patch from May, with his agreement
+  (https://lore.kernel.org/all/CAJJ9bXzUcYt5hT8ejxbFW0QwwHdQS=N_RmG8ZnU07=E2_L_P1g@mail.gmail.com/).
+  It follows Slava's suggestion in that thread: one combined size_add()
+  check over both lists, done before either branch moves p.
+- On the points raised on that version: it does not change the loop
+  variable i, and the counts become u32, so a negative value can no
+  longer move p backwards. I have not added a KUnit test. I'm happy to add
+  one in a follow-up if you want it.
+- Found and fixed with AI assistance, per
+  Documentation/process/coding-assistants.rst. The fake-MDS harness and the
+  stock-kernel reproductions are available on request.
 ---
- net/ipv4/ip_tunnel.c | 13 +++++++++----
- 1 file changed, 9 insertions(+), 4 deletions(-)
+ fs/ceph/snap.c | 12 +++++++++++-
+ 1 file changed, 11 insertions(+), 1 deletion(-)
 
-diff --git a/net/ipv4/ip_tunnel.c b/net/ipv4/ip_tunnel.c
-index c73a53df07dc..e247bcd15254 100644
---- a/net/ipv4/ip_tunnel.c
-+++ b/net/ipv4/ip_tunnel.c
-@@ -525,7 +525,7 @@ int ip_tunnel_encap_setup(struct ip_tunnel *t,
- EXPORT_SYMBOL_GPL(ip_tunnel_encap_setup);
+diff --git a/fs/ceph/snap.c b/fs/ceph/snap.c
+index 895968ab6a1f..d9771856fd66 100644
+--- a/fs/ceph/snap.c
++++ b/fs/ceph/snap.c
+@@ -1030,7 +1030,7 @@ void ceph_handle_snap(struct ceph_mds_client *mdsc,
+ 	void *p = msg->front.iov_base;
+ 	void *e = p + msg->front.iov_len;
+ 	struct ceph_mds_snap_head *h;
+-	int num_split_inos, num_split_realms;
++	u32 num_split_inos, num_split_realms;
+ 	__le64 *split_inos = NULL, *split_realms = NULL;
+ 	int i;
+ 	int locked_rwsem = 0;
+@@ -1051,6 +1051,16 @@ void ceph_handle_snap(struct ceph_mds_client *mdsc,
+ 	trace_len = le32_to_cpu(h->trace_len);
+ 	p += sizeof(*h);
  
- static int tnl_update_pmtu(struct net_device *dev, struct sk_buff *skb,
--			    struct rtable *rt, __be16 df,
-+			    struct rtable *rt, __be16 *df,
- 			    const struct iphdr *inner_iph,
- 			    int tunnel_hlen, __be32 dst, bool md)
- {
-@@ -537,9 +537,14 @@ static int tnl_update_pmtu(struct net_device *dev, struct sk_buff *skb,
- 	pkt_size = skb->len - tunnel_hlen;
- 	pkt_size -= dev->type == ARPHRD_ETHER ? dev->hard_header_len : 0;
++	/*
++	 * Both the split and non-split paths below step over the two
++	 * lists, so make sure they fit in the message before either
++	 * moves p.
++	 */
++	ceph_decode_need(&p, e,
++			 size_add(array_size(num_split_inos, sizeof(u64)),
++				  array_size(num_split_realms, sizeof(u64))),
++			 bad);
++
+ 	doutc(cl, "from mds%d op %s split %llx tracelen %d\n", mds,
+ 	      ceph_snap_op_name(op), split, trace_len);
  
--	if (df) {
-+	if (*df) {
- 		mtu = dst_mtu(&rt->dst) - (sizeof(struct iphdr) + tunnel_hlen);
- 		mtu -= dev->type == ARPHRD_ETHER ? dev->hard_header_len : 0;
-+		if (!md && skb->protocol == htons(ETH_P_IPV6) &&
-+		    mtu < IPV6_MIN_MTU) {
-+			mtu = IPV6_MIN_MTU;
-+			*df = 0;
-+		}
- 	} else {
- 		mtu = skb_valid_dst(skb) ? dst_mtu(skb_dst(skb)) : dev->mtu;
- 	}
-@@ -650,7 +655,7 @@ void ip_md_tunnel_xmit(struct sk_buff *skb, struct net_device *dev,
- 
- 	if (test_bit(IP_TUNNEL_DONT_FRAGMENT_BIT, key->tun_flags))
- 		df = htons(IP_DF);
--	if (tnl_update_pmtu(dev, skb, rt, df, inner_iph, tunnel_hlen,
-+	if (tnl_update_pmtu(dev, skb, rt, &df, inner_iph, tunnel_hlen,
- 			    key->u.ipv4.dst, true)) {
- 		ip_rt_put(rt);
- 		reason = SKB_DROP_REASON_PKT_TOO_BIG;
-@@ -838,7 +843,7 @@ void ip_tunnel_xmit(struct sk_buff *skb, struct net_device *dev,
- 	if (payload_protocol == htons(ETH_P_IP) && !tunnel->ignore_df)
- 		df |= (inner_iph->frag_off & htons(IP_DF));
- 
--	if (tnl_update_pmtu(dev, skb, rt, df, inner_iph, 0, 0, false)) {
-+	if (tnl_update_pmtu(dev, skb, rt, &df, inner_iph, 0, 0, false)) {
- 		ip_rt_put(rt);
- 		reason = SKB_DROP_REASON_PKT_TOO_BIG;
- 		goto tx_error;
 
 ---
-base-commit: 984c1923938c745ae5f286c48af047a589ffcaa1
-change-id: 20261203-ip-tunnel-ipv6-min-mtu-df-75896af91973
+base-commit: b83b037f934ea2bca81cc159e11e6814bb435ac7
+change-id: 20261209-ceph-snap-split-bound-bfc7be5cb0a6
 
 Best regards,
 --  
