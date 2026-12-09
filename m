@@ -1,10 +1,11 @@
 From: Alex Ainscow <aainscow@uk.ibm.com>
-Date: Wed, 09 Dec 2026 13:41:05 +0000
-Subject: [PATCH 22/25] libceph: decode pg_pool_t v35
+Date: Wed, 09 Dec 2026 13:41:06 +0000
+Subject: [PATCH 23/25] libceph: support for EC direct reads in pools over
+ zones
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261209-libceph-ec-direct-reads-pool-migration-v1-22-855629aab191@uk.ibm.com>
+Message-Id: <20261209-libceph-ec-direct-reads-pool-migration-v1-23-855629aab191@uk.ibm.com>
 References: <20261209-libceph-ec-direct-reads-pool-migration-v1-0-855629aab191@uk.ibm.com>
 In-Reply-To: <20261209-libceph-ec-direct-reads-pool-migration-v1-0-855629aab191@uk.ibm.com>
 To: Ilya Dryomov <idryomov@gmail.com>, Alex Markuze <amarkuze@redhat.com>, 
@@ -14,231 +15,189 @@ Cc: Jeff Layton <jlayton@kernel.org>, Kees Cook <kees@kernel.org>,
  linux-kernel@vger.kernel.org, linux-hardening@vger.kernel.org, 
  Alex Ainscow <aainscow@uk.ibm.com>
 X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1796823657; l=8527;
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1796823657; l=5817;
  i=aainscow@uk.ibm.com; s=20261119; h=from:subject:message-id;
- bh=ql1CTRGD9gx5NBDPRCrJ7wqmyUki95pNu/0ZWnmrIv8=;
- b=5QwjjtbrXq1taRlaaE1qQnLa1m8gulV6+zViijHeVUEQqd8ZwaGa+cifV0H/njf1urS7Jn08y
- 2z1r14mRuA6BxV3Y9uHipO6F7CrcTnb6N8VhSSaIoGlBMa7Qs41KsGq
+ bh=4Nygj0IcFlxjLn62kGSCi6t6GQNSuwgNhcTGB4V4qLE=;
+ b=KsMzavQr45JNnhSfDFG5R6cx0Jfl4JMbz9adY6NGyIMHttL9iSZima97lacaT6TmYsjWc9woK
+ gJdKvLb0OMBD/KlwdgjSnGLcl/PaJniMs7Vj4F3uVrZDC1ws/53IZln
 X-Developer-Key: i=aainscow@uk.ibm.com; a=ed25519;
  pk=VlrkYHn/ahAgYEx7wjI3JQeBO/6/uCw4k8oYcEnn6dE=
 X-Endpoint-Received: by B4 Relay for aainscow@uk.ibm.com/20261119 with auth_id=1568
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-v35 adds the number of zones that a pool is spread over: a pool over
-zones holds a copy of each shard in every zone, shard s of zone z being
-z * (size / num_zones) + s.  Decode it, and apply it where the shard
-layout matters: the non-primary shards are those of each zone, and the
-number of data shards of an optimized EC pool counts one zone.  A pool
-whose size isn't a multiple of its number of zones, or of size 0, is
-taken as a single zone, as these divide by the zone size and walk zones
-of one size and of at least one OSD.  As on the OSDs since ceph PR 72643
-(PastIntervals::is_new_interval()), a change of the number of zones
-starts a new interval, and so does a change of the osdmap's STRETCH_ZONES
-flag for a pool that peers over CRUSH buckets.
-
-The monitors encode v35 only for clients with OSD_STRETCH_ZONES, which
-libceph doesn't advertise yet.
+A pool over zones holds a copy of each shard in every zone.  Choose the
+copy to read as Objecter does: with read_from_replica=localize, the zone
+whose first OSD is nearest the client's crush_location, falling back to
+the primary if a shard has no OSD there; otherwise a random zone that
+has an OSD for the shard, for each shard.  Localized reads of such pools
+go to the shards directly too.
 
 Written with the help of Claude Code, an AI coding assistant.
 
 Link: https://github.com/ceph/ceph/pull/72643
 Signed-off-by: Alex Ainscow <aainscow@uk.ibm.com>
 ---
- include/linux/ceph/osd_client.h |  2 ++
- include/linux/ceph/osdmap.h     | 20 ++++++++++++++++++++
- include/linux/ceph/rados.h      |  1 +
- net/ceph/osd_client.c           | 12 +++++++++++-
- net/ceph/osdmap.c               | 33 ++++++++++++++++++++++++++++++---
- 5 files changed, 64 insertions(+), 4 deletions(-)
+ net/ceph/osd_client.c | 101 ++++++++++++++++++++++++++++++++++++++++++++++----
+ 1 file changed, 93 insertions(+), 8 deletions(-)
 
-diff --git a/include/linux/ceph/osd_client.h b/include/linux/ceph/osd_client.h
-index b54d38f516a2..8029bfcc7c09 100644
---- a/include/linux/ceph/osd_client.h
-+++ b/include/linux/ceph/osd_client.h
-@@ -236,6 +236,8 @@ struct ceph_osd_request_target {
- 	bool pg_migrating;
- 	bool pool_pgs_migrating;
- 	struct ceph_peering_crush peering_crush;
-+	u8 num_zones;
-+	bool stretch_zones;
- 
- 	unsigned int flags;                /* CEPH_OSD_FLAG_* */
- 	bool used_replica;
-diff --git a/include/linux/ceph/osdmap.h b/include/linux/ceph/osdmap.h
-index 259488beb833..7b5e9ce4855c 100644
---- a/include/linux/ceph/osdmap.h
-+++ b/include/linux/ceph/osdmap.h
-@@ -91,11 +91,27 @@ struct ceph_pg_pool_info {
- 	u32 num_migrating_pgs;
- 	u32 lowest_migrated_pg;
- 
-+	u8 num_zones;
- 	struct ceph_peering_crush peering_crush;
- 
- 	bool was_full;  /* for handle_one_map() */
- };
- 
-+static inline int ceph_pool_zone_size(const struct ceph_pg_pool_info *pi)
-+{
-+	return pi->size / pi->num_zones;
-+}
-+
-+/* The position of @shard within its zone. */
-+static inline int ceph_pool_relative_shard(const struct ceph_pg_pool_info *pi,
-+					   int shard)
-+{
-+	int zone_size = ceph_pool_zone_size(pi);
-+
-+	/* a pool of size 0 has a zone size of 0 */
-+	return zone_size ? shard % zone_size : shard;
-+}
-+
- static inline bool ceph_can_shift_osds(struct ceph_pg_pool_info *pool)
- {
- 	switch (pool->type) {
-@@ -330,6 +346,10 @@ bool ceph_is_new_interval(const struct ceph_osds *old_acting,
- 			  bool new_pool_pgs_migrating,
- 			  const struct ceph_peering_crush *old_peering_crush,
- 			  const struct ceph_peering_crush *new_peering_crush,
-+			  u8 old_num_zones,
-+			  u8 new_num_zones,
-+			  bool old_stretch_zones,
-+			  bool new_stretch_zones,
- 			  const struct ceph_pg *pgid);
- bool ceph_osds_changed(const struct ceph_osds *old_acting,
- 		       const struct ceph_osds *new_acting,
-diff --git a/include/linux/ceph/rados.h b/include/linux/ceph/rados.h
-index 31006b1ac54a..cb4b8821cfed 100644
---- a/include/linux/ceph/rados.h
-+++ b/include/linux/ceph/rados.h
-@@ -170,6 +170,7 @@ extern const char *ceph_osd_state_name(int s);
- #define CEPH_OSDMAP_REQUIRE_KRAKEN   (1<<17) /* require kraken for booting osds */
- #define CEPH_OSDMAP_REQUIRE_LUMINOUS (1<<18) /* require l for booting osds */
- #define CEPH_OSDMAP_RECOVERY_DELETES (1<<19) /* deletes performed during recovery instead of peering */
-+#define CEPH_OSDMAP_STRETCH_ZONES    (1<<24) /* pools may span zones */
- 
- /*
-  * The error code to return when an OSD can't handle a write
 diff --git a/net/ceph/osd_client.c b/net/ceph/osd_client.c
-index 46b64f5d03f5..390a97d482a1 100644
+index 390a97d482a1..8d032710d359 100644
 --- a/net/ceph/osd_client.c
 +++ b/net/ceph/osd_client.c
-@@ -463,6 +463,8 @@ static void target_copy(struct ceph_osd_request_target *dest,
- 	dest->pg_migrating = src->pg_migrating;
- 	dest->pool_pgs_migrating = src->pool_pgs_migrating;
- 	dest->peering_crush = src->peering_crush; /* struct */
-+	dest->num_zones = src->num_zones;
-+	dest->stretch_zones = src->stretch_zones;
- 
- 	dest->flags = src->flags;
- 	dest->used_replica = src->used_replica;
-@@ -1643,7 +1645,8 @@ static u32 ec_data_shards(const struct ceph_pg_pool_info *pi)
+@@ -1631,7 +1631,10 @@ static bool allows_nonprimary_reads(const struct ceph_pg_pool_info *pi)
+ static bool ec_direct_read_pool(const struct ceph_osd_request_target *t,
+ 				const struct ceph_pg_pool_info *pi)
  {
- 	if (pi->ec_data_shard_count)
- 		return pi->ec_data_shard_count;
--	return bitmap_weight(pi->nonprimary_shards, CEPH_POOL_MAX_SHARDS) + 1;
-+	return bitmap_weight(pi->nonprimary_shards, CEPH_POOL_MAX_SHARDS) /
-+	       pi->num_zones + 1;
+-	if (!(t->flags & CEPH_OSD_FLAG_BALANCE_READS) ||
++	bool localize = (t->flags & CEPH_OSD_FLAG_LOCALIZE_READS) &&
++			pi->num_zones > 1;
++
++	if ((!(t->flags & CEPH_OSD_FLAG_BALANCE_READS) && !localize) ||
+ 	    (t->flags & CEPH_OSD_FLAG_WRITE))
+ 		return false;
+ 
+@@ -1660,11 +1663,89 @@ static int ec_raw_to_shard(const struct ceph_pg_pool_info *pi, u32 raw)
+ 	return pi->shard_mapping[raw];
  }
  
- /* The shard that holds data shard @raw, or -1. */
-@@ -1825,6 +1828,7 @@ static enum calc_target_result calc_target(struct ceph_osd_client *osdc,
- 	bool sort_bitwise = ceph_osdmap_flag(osdc, CEPH_OSDMAP_SORTBITWISE);
- 	bool recovery_deletes = ceph_osdmap_flag(osdc,
- 						 CEPH_OSDMAP_RECOVERY_DELETES);
-+	bool stretch_zones = ceph_osdmap_flag(osdc, CEPH_OSDMAP_STRETCH_ZONES);
- 	bool ec_optimizations, pg_migrating, pool_pgs_migrating;
- 	enum calc_target_result ct_res;
- 
-@@ -1908,6 +1912,10 @@ static enum calc_target_result calc_target(struct ceph_osd_client *osdc,
- 				 pool_pgs_migrating,
- 				 &t->peering_crush,
- 				 &pi->peering_crush,
-+				 t->num_zones,
-+				 pi->num_zones,
-+				 t->stretch_zones,
-+				 stretch_zones,
- 				 &last_pgid))
- 		force_resend = true;
- 
-@@ -1942,6 +1950,8 @@ static enum calc_target_result calc_target(struct ceph_osd_client *osdc,
- 		t->pg_migrating = pg_migrating;
- 		t->pool_pgs_migrating = pool_pgs_migrating;
- 		t->peering_crush = pi->peering_crush; /* struct */
-+		t->num_zones = pi->num_zones;
-+		t->stretch_zones = stretch_zones;
- 
- 		/* a direct read whose PG changed goes to the primary */
- 		if ((t->flags & CEPH_OSD_FLAG_EC_DIRECT_READ) &&
-diff --git a/net/ceph/osdmap.c b/net/ceph/osdmap.c
-index e43d02763192..48d2bfce76a5 100644
---- a/net/ceph/osdmap.c
-+++ b/net/ceph/osdmap.c
-@@ -1206,6 +1206,22 @@ static int decode_pool(void **p, void *end, struct ceph_pg_pool_info *pi)
- 		pi->lowest_migrated_pg = 0;
- 	}
- 
-+	if (ev >= 35) {
-+		/* replica */
-+		ceph_decode_skip_8(p, end, bad);
++/*
++ * The zone of a pool over zones that localized reads use: the one whose
++ * first OSD in @acting is nearest the client, zone 0 if the client has no
++ * crush_location.
++ */
++static int ec_local_zone(struct ceph_osd_client *osdc,
++			 const struct ceph_pg_pool_info *pi,
++			 const struct ceph_osds *acting)
++{
++	struct ceph_options *opt = osdc->client->options;
++	int zone_size = ceph_pool_zone_size(pi);
++	int best_zone = 0, best_locality = INT_MAX;
++	int zone, pos, locality;
 +
-+		ceph_decode_8_safe(p, end, pi->num_zones, bad);
-+	} else {
-+		pi->num_zones = 1;
++	if (pi->num_zones < 2 || RB_EMPTY_ROOT(&opt->crush_locs) ||
++	    acting->size < pi->size)
++		return 0;
++
++	for (zone = 0; zone < pi->num_zones; zone++) {
++		int end = (zone + 1) * zone_size;
++
++		for (pos = zone * zone_size; pos < end; pos++) {
++			if (acting->osds[pos] != CRUSH_ITEM_NONE)
++				break;
++		}
++		if (pos == end)
++			continue;
++
++		locality = ceph_get_crush_locality(osdc->osdmap,
++						   acting->osds[pos],
++						   &opt->crush_locs);
++		if (locality >= 0 && locality < best_locality) {
++			best_zone = zone;
++			best_locality = locality;
++		}
 +	}
-+	/*
-+	 * ceph_pool_zone_size() and the loops over a pool's zones take
-+	 * zones of one size, and of at least one OSD: a pool that isn't
-+	 * made of them is one zone.
-+	 */
-+	if (!pi->size || !pi->num_zones || pi->size % pi->num_zones)
-+		pi->num_zones = 1;
++	return best_zone;
++}
 +
- 	/* ignore the rest */
- 
- 	*p = pool_end;
-@@ -2629,6 +2645,10 @@ bool ceph_is_new_interval(const struct ceph_osds *old_acting,
- 			  bool new_pool_pgs_migrating,
- 			  const struct ceph_peering_crush *old_peering_crush,
- 			  const struct ceph_peering_crush *new_peering_crush,
-+			  u8 old_num_zones,
-+			  u8 new_num_zones,
-+			  bool old_stretch_zones,
-+			  bool new_stretch_zones,
- 			  const struct ceph_pg *pgid)
- {
- 	return !osds_equal(old_acting, new_acting) ||
-@@ -2642,7 +2662,12 @@ bool ceph_is_new_interval(const struct ceph_osds *old_acting,
- 	       old_pg_migrating != new_pg_migrating ||
- 	       old_pool_pgs_migrating != new_pool_pgs_migrating ||
- 	       memcmp(old_peering_crush, new_peering_crush,
--		      sizeof(*old_peering_crush));
-+		      sizeof(*old_peering_crush)) ||
-+	       old_num_zones != new_num_zones ||
-+	       /* which rules judge a stretch pool's peering */
-+	       ((old_peering_crush->bucket_count ||
-+		 new_peering_crush->bucket_count) &&
-+		old_stretch_zones != new_stretch_zones);
- }
- 
- static int calc_pg_rank(int osd, const struct ceph_osds *acting)
-@@ -3070,12 +3095,14 @@ static void apply_primary_affinity(struct ceph_osdmap *osdmap,
++/*
++ * The position in @acting to read data shard @shard from: its copy in
++ * @zone, or in a random zone that has an OSD for it if @zone is -1.  -1
++ * if there is none.
++ */
++static int ec_choose_read_shard(const struct ceph_pg_pool_info *pi,
++				const struct ceph_osds *acting, int zone,
++				int shard)
++{
++	int zone_size = ceph_pool_zone_size(pi);
++	int readable[CEPH_PG_MAX_SIZE];
++	int n = 0, z;
++
++	for (z = 0; z < pi->num_zones; z++) {
++		int pos = shard + z * zone_size;
++
++		if (zone >= 0 && z != zone)
++			continue;
++		if (pos < acting->size && acting->osds[pos] != CRUSH_ITEM_NONE)
++			readable[n++] = pos;
++	}
++	if (!n)
++		return -1;
++
++	return readable[n > 1 ? get_random_u32_below(n) : 0];
++}
++
++/* The zone to read from: the local one if localized, else -1 for any. */
++static int ec_read_zone(struct ceph_osd_client *osdc,
++			const struct ceph_osd_request_target *t,
++			const struct ceph_pg_pool_info *pi,
++			const struct ceph_osds *acting)
++{
++	if (t->flags & CEPH_OSD_FLAG_LOCALIZE_READS)
++		return ec_local_zone(osdc, pi, acting);
++	return -1;
++}
++
+ /*
+  * The shard to send @t's read to if it lies within one chunk and the
+  * shard has an OSD, or -1.
   */
- static bool is_nonprimary_shard(struct ceph_pg_pool_info *pi, int shard)
+-static int ec_direct_read_shard(const struct ceph_osd_request_target *t,
++static int ec_direct_read_shard(struct ceph_osd_client *osdc,
++				const struct ceph_osd_request_target *t,
+ 				const struct ceph_pg_pool_info *pi,
+ 				const struct ceph_osds *acting)
  {
--	return test_bit(shard, pi->nonprimary_shards);
-+	return test_bit(ceph_pool_relative_shard(pi, shard),
-+			pi->nonprimary_shards);
+@@ -1686,11 +1767,11 @@ static int ec_direct_read_shard(const struct ceph_osd_request_target *t,
+ 		return -1;
+ 
+ 	shard = ec_raw_to_shard(pi, do_div(first, k));
+-	if (shard < 0 || shard >= acting->size ||
+-	    acting->osds[shard] == CRUSH_ITEM_NONE)
++	if (shard < 0)
+ 		return -1;
+ 
+-	return shard;
++	return ec_choose_read_shard(pi, acting,
++				    ec_read_zone(osdc, t, pi, acting), shard);
  }
  
- static int num_nonprimary_shards(struct ceph_pg_pool_info *pi)
- {
--	return bitmap_weight(pi->nonprimary_shards, pi->size);
-+	return pi->num_zones * bitmap_weight(pi->nonprimary_shards,
-+					     ceph_pool_zone_size(pi));
- }
+ enum calc_target_result {
+@@ -1993,7 +2074,7 @@ static enum calc_target_result calc_target(struct ceph_osd_client *osdc,
+ 			t->spgid.shard = shard;
+ 			t->used_replica = true;
+ 		} else {
+-			int shard = ec_direct_read_shard(t, pi, &acting);
++			int shard = ec_direct_read_shard(osdc, t, pi, &acting);
  
- static bool is_primaryfirst_pg_temp(struct ceph_pg_pool_info *pi,
+ 			if (shard >= 0) {
+ 				t->osd = acting.osds[shard];
+@@ -3757,6 +3838,7 @@ static bool plan_ec_split_read(struct ceph_osd_request *req,
+ 	struct ceph_osd_request_target *t = &req->r_t;
+ 	struct ceph_pg_pool_info *pi;
+ 	u64 off, len, last;
++	int zone;
+ 	u32 i;
+ 
+ 	verify_osdc_locked(osdc);
+@@ -3802,13 +3884,16 @@ static bool plan_ec_split_read(struct ceph_osd_request *req,
+ 		return false;	/* a direct read of one chunk */
+ 
+ 	plan->count = min_t(u64, plan->k, last - plan->first + 1);
++	zone = ec_read_zone(osdc, t, pi, &t->acting);
+ 	for (i = 0; i < plan->count; i++) {
+ 		u64 c = plan->first + i;
+ 		u32 raw = do_div(c, plan->k);
+ 		int shard = ec_raw_to_shard(pi, raw);
+ 
+-		if (shard < 0 || shard >= t->acting.size ||
+-		    t->acting.osds[shard] == CRUSH_ITEM_NONE)
++		if (shard >= 0)
++			shard = ec_choose_read_shard(pi, &t->acting, zone,
++						     shard);
++		if (shard < 0)
+ 			return false;
+ 		plan->shards[raw] = shard;
+ 	}
 
 -- 
 Git-155)
