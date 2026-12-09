@@ -1,188 +1,180 @@
-From: Ben Zweber <codemunkie@gmail.com>
-Date: Wed, 09 Dec 2026 09:58:26 -0600
-Subject: [PATCH v2] HID: steelseries: Fix Arctis 7 (2018) receiver lockup
- on status poll
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261209-arctis7-2018-status-fix-v2-1-931d3a5ada26@gmail.com>
-X-B4-Tracking: v=1; b=H4sIAAAAAAAA/4WNSw6CMBQAr9K8Nc/QorRh5T0Mi9oPPCNi+grBE
- O5uwAO4nGQyswKHRIGhESukMBPT+IJGqEKA6+2rC0geGgGqVLVUpUGbXCbWqEppkLPNE2OkBSv
- njQxVbXQ8QyHgnUKk5Sjf2h/zdH8El/fcbvTEeUyfYz3L3ft/mSVKtFr76M1FV0Zfu8HS8+TGA
- dpt275h6rxN0AAAAA==
-X-Change-ID: 20261208-arctis7-2018-status-fix-3cd81e3687f4
-To: Jiri Kosina <jikos@kernel.org>, Benjamin Tissoires <bentiss@kernel.org>
-Cc: linux-input@vger.kernel.org, 
- =?utf-8?q?Erik_H=C3=A5kansson?= <erikhakan@gmail.com>, 
- stable@vger.kernel.org, Ben Zweber <codemunkie@gmail.com>
+Message-Id: <20261209-ipv6-srh-vrf-v2b-v2-1-c3d7de0a71a5@certik.com>
+X-B4-Tracking: v=1; b=H4sIAMN6GWsC/yWMQQ7CIBBFr9LM2kkoi1q8inHB0KlgDDQMJSZN7
+ y7o8r38/w4QzoEFbsMBmWuQkGIDfRnAeRufjGFpDFrpadTKYNjqhJI91rxi1YSkR7qympWZDbT
+ blnkNn1/yDpELPP5SdnqxKz3WZ2SFkbKNznclHJeS0hu7h/P8AgophvOZAAAA
+X-Change-ID: 20261209-ipv6-srh-vrf-v2b-b21b7e080989
+From: Dickson Wu <dickson.wu@certik.com>
+Date: Wed, 09 Dec 2026 04:09:08 +0000
+Subject: [PATCH net v2] ipv6: bound VRF-local routing header recursion
+To: netdev@vger.kernel.org
+Cc: dsahern@kernel.org, idosch@nvidia.com, davem@davemloft.net, 
+ edumazet@kernel.org, kuba@kernel.org, pabeni@redhat.com, willemb@google.com, 
+ horms@kernel.org, david.lebrun@uclouvain.be, alex.aring@gmail.com, 
+ andrea.mayer@uniroma2.it, mingo@redhat.com, peterz@infradead.org, 
+ juri.lelli@redhat.com, vincent.guittot@linaro.org, dietmar.eggemann@arm.com, 
+ rostedt@goodmis.org, bsegall@google.com, mgorman@suse.de, 
+ vschneid@redhat.com, kprateek.nayak@amd.com, bigeasy@linutronix.de, 
+ clrkwllms@kernel.org, linux-kernel@vger.kernel.org, 
+ linux-rt-devel@lists.linux.dev
 X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1796831906; l=5984;
- i=codemunkie@gmail.com; s=20261208; h=from:subject:message-id;
- bh=CDFA9gx6W047Z9qkXbyPQaSqoA6tuJIk9LhvpJevBDA=;
- b=gNNYMuURtkGbx2IPUkyx3T2I0A3e8FwnrtrXGG7Z/hdoRwEkTuYBRcZ18ij6SIAKqJrP1tWfU
- HnyH1LIfliGDMa6vLIA3aFqNaZUNLMKOGoZHeBLh7OFLeapEd5fcsKw
-X-Developer-Key: i=codemunkie@gmail.com; a=ed25519;
- pk=E/Y/0OzMx7oo+NKbQJqBiDzHIp0BbcL2SHGDumIET4U=
-X-Endpoint-Received: by B4 Relay for codemunkie@gmail.com/20261208 with auth_id=1802
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1796831939; l=5836;
+ i=dickson.wu@certik.com; s=dickson-b4; h=from:subject:message-id;
+ bh=Xt9OBVF7iYXUpP0aT3qmblgtlsJIHtGeW7hogTDguVY=;
+ b=2dBRlOCswkSE/h+opOoxyYvRZV9l8xtXJFiCGO2B5bWhOG7V5trZY5EQiQpcoegSkW0TZT/VN
+ Q35vMekegmsBGahVeUotu9S8N2yfVDwF1adS97w0voYRbTzDbvji4CB
+X-Developer-Key: i=dickson.wu@certik.com; a=ed25519;
+ pk=fxH7FS4FdojeJSGLJzgKdfO51Rvr4EW30yinj2mc1vg=
+X-Endpoint-Received: by B4 Relay for dickson.wu@certik.com/dickson-b4 with auth_id=1647
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-Requesting the battery level while the headset is not linked to the
-receiver breaks the receiver until it is replugged. Right after
-plug-in, the hub disables the port:
+A route to a local IPv6 address on a VRF slave uses the VRF master as
+its dst device and ip6_input() as its input handler. The SRH and RPL
+receivers call dst_input() for each subsequent local segment, which
+re-enters the receiver through LOCAL_IN. A 127-segment packet can
+overflow the kernel stack and panic the host.
 
-  usb usb1-port9: disabled by hub (EMI?), re-enabling...
+An unprivileged user can trigger this on systems that allow user
+namespaces by creating the VRF and sending an SRH. An SRv6-enabled VRF
+slave can also receive the packet from a peer.
 
-With the headset switched off, the interrupt endpoint starts failing
-at the polling rate:
+Keep the dst_input() path so that LOCAL_IN still sees each processed
+VRF-local segment, and bound its nested re-entry with per-task depth.
+A preempting task cannot inherit another packet's recursion count.
+Allow four levels with KASAN, whose instrumentation increases stack
+use per input pass, and eight levels otherwise. Count and report a
+recursion-limit drop when the bound is reached. The loopback and
+non-VRF paths retain their existing behavior.
 
-  usb 1-9: input irq status -75 received
+A reproducer is available on request.
 
-The connection and battery requests are also sent back to back, so the
-receiver often relabels the connection reply as a battery reply and
-the driver reports 3% battery.
-
-Send the connection request, wait for its reply, and request the
-battery level only when the headset is linked.
-
-Commit e0d28119a909 ("HID: steelseries: Add support for Arctis Pro
-Wireless") handles a similar problem by waiting a fixed 100 ms between
-the two requests. A fixed delay is not enough here: whether the battery
-request may be sent at all depends on the content of the connection
-reply, so the driver has to wait for that reply.
-
-The bug was found and this fix written with an AI coding assistant
-(Claude Code, Claude Opus 5.5).
-
-Fixes: 7e749a797282 ("HID: steelseries: Add support for Arctis 7 (2018)")
-Cc: stable@vger.kernel.org
-Signed-off-by: Ben Zweber <codemunkie@gmail.com>
----
-Tested on v7.3.6 with an Arctis 7 receiver (1038:12ad, bcdDevice 1.19):
-plug-in and headset power cycles no longer break the receiver, and the
-3% readings are gone. Applies to hid/for-next.
+Fixes: 1ababeba4a21 ("ipv6: implement dataplane support for rthdr type 4 (Segment Routing Header)")
+Fixes: 8610c7c6e3bd ("net: ipv6: add support for rpl sr exthdr")
+Signed-off-by: Dickson Wu <dickson.wu@certik.com>
 ---
 Changes in v2:
-- Arm and clear the reply wait under sd->lock, and complete only an
-  awaited reply, so a late connection reply cannot race
-  reinit_completion() (Sashiko review).
-- Wake a waiting poll in remove() and check sd->removed around the
-  wait, so teardown does not wait out the 500 ms timeout (Sashiko
-  review).
-- v1 was posted three times by mistake; this supersedes all copies.
-- Link to v1: https://patch.msgid.link/20261208-arctis7-2018-status-fix-v1-1-a77dfd857387@gmail.com
----
- drivers/hid/hid-steelseries-arctis.c | 50 +++++++++++++++++++++++++++++++++++-
- 1 file changed, 49 insertions(+), 1 deletion(-)
+- Keep dst_input() for VRF-local segments, preserving the per-segment
+  LOCAL_IN DROP and NFQUEUE behavior Andrea Mayer reported.
+- Bound nested VRF-local re-entry with a per-task depth, so preemption
+  cannot charge one task for another task's packet.
+- Use a limit of four under CONFIG_KASAN and eight otherwise, following
+  the transmit recursion limit's KASAN stack-budget precedent.
+- Remove v1's CHECKSUM_COMPLETE change: this patch does not decrement
+  Hop Limit on the VRF-local path.
+- v1: https://lore.kernel.org/r/20261205-ipv6-srh-vrf2-v1-1-422e7756101c@certik.com
 
-diff --git a/drivers/hid/hid-steelseries-arctis.c b/drivers/hid/hid-steelseries-arctis.c
-index aa51234278..e44e410573 100644
---- a/drivers/hid/hid-steelseries-arctis.c
-+++ b/drivers/hid/hid-steelseries-arctis.c
-@@ -6,6 +6,7 @@
-  *  Copyright (c) 2026 Sriman Achanta
-  */
+Andrea's RPL checksum series is not yet in net. It moves the RPL
+segments_left update to the decompressed header and updates skb->csum
+in the IFF_LOOPBACK Hop Limit block; its second patch unclones the skb
+before editing it. On merge, keep those changes and place this patch's
+ipv6_rthdr_dst_input() call after that block in place of the
+non-loopback dst_input(skb) call. No RPL checksum hunk is dropped.
+Net-next commit 47f89dfc930b updates the SRH IFF_LOOPBACK Hop Limit
+checksum; this patch leaves that block untouched.
+
+Tested: W=1 exthdrs.o and bzImage builds on matching base and patched
+normal, PREEMPT_RT, and KASAN-inline configs, with zero warnings. The
+normal base KVM guest panicked on local and veth 127-segment SRH and
+127-segment RPL; the normal patched guest survived all three. The
+patched RT guest survived VRF 127-segment SRH/RPL and an eight-segment
+control. Concurrent RT traffic sent 40 one-segment and 40 eight-segment
+packets with no IPv6 input discards. Normal base/patched INPUT DROP,
+NFQUEUE-bypass, and CHECKSUM_COMPLETE probes matched, as did all 12
+SRv6 script exits (11 zero, one feature skip); two rpfilter assertions
+were unavailable in both guests. KASAN base and patched guests survived
+local and veth 127-segment SRH and 127-segment RPL probes. With KASAN,
+five local SRH segments passed on both; six passed on base and caused
+one Ip6InDiscards increment and a RECURSION_LIMIT drop on patch. A
+seg6local End input followed by VRF-local segments passed with six
+segments on both; seven passed on base and hit the same limit on patch.
+
+This was found and the fix prepared with AI coding tools (OpenAI Codex
+agents, with review by Claude). I went over the analysis, the review
+and the patch before signing off.
+
+ include/linux/sched.h |  1 +
+ net/ipv6/exthdrs.c    | 33 +++++++++++++++++++++++++++++++--
+ 2 files changed, 32 insertions(+), 2 deletions(-)
+
+diff --git a/include/linux/sched.h b/include/linux/sched.h
+index e4f6323d7855..f59649ef54e5 100644
+--- a/include/linux/sched.h
++++ b/include/linux/sched.h
+@@ -1073,6 +1073,7 @@ struct task_struct {
+ 	unsigned                        in_thrashing:1;
+ #endif
+ 	unsigned			in_nf_duplicate:1;
++	unsigned			ipv6_rthdr_recursion:4;
+ #ifdef CONFIG_PREEMPT_RT
+ 	struct netdev_xmit		net_xmit;
+ #endif
+diff --git a/net/ipv6/exthdrs.c b/net/ipv6/exthdrs.c
+index ccc549de3c8a..9c3d313122c8 100644
+--- a/net/ipv6/exthdrs.c
++++ b/net/ipv6/exthdrs.c
+@@ -27,6 +27,7 @@
+ #include <linux/icmpv6.h>
+ #include <linux/slab.h>
+ #include <linux/export.h>
++#include <linux/sched.h>
  
-+#include <linux/completion.h>
- #include <linux/delay.h>
- #include <linux/device.h>
- #include <linux/hid.h>
-@@ -40,6 +41,9 @@ struct steelseries_device {
- 	const struct steelseries_device_info *info;
- 
- 	struct delayed_work status_work;
-+	/* Guarded by lock; set while request_status waits on status_reply. */
-+	bool status_awaiting_reply;
-+	struct completion status_reply;
- 
- 	struct power_supply_desc battery_desc;
- 	struct power_supply *battery;
-@@ -102,14 +106,48 @@ static int steelseries_arctis_1_request_status(struct hid_device *hdev)
- 	return steelseries_send_output_report(hdev, data, sizeof(data));
+ #include <net/dst.h>
+ #include <net/sock.h>
+@@ -368,6 +369,34 @@ static void seg6_update_csum(struct sk_buff *skb)
+ 			   (__be32 *)addr);
  }
  
-+#define STEELSERIES_ARCTIS_7_2018_REPLY_TIMEOUT_MS	500
++#ifdef CONFIG_KASAN
++#define IPV6_RTHDR_RECURSION_LIMIT 4
++#else
++#define IPV6_RTHDR_RECURSION_LIMIT 8
++#endif
 +
-+/*
-+ * A battery request while the headset is unlinked breaks the receiver until
-+ * it is replugged, and overlapping requests get mixed-up replies.
-+ */
- static int steelseries_arctis_7_2018_request_status(struct hid_device *hdev)
- {
-+	struct steelseries_device *sd = hid_get_drvdata(hdev);
- 	const u8 connection[] = { 0x06, 0x14 };
- 	const u8 battery[] = { 0x06, 0x18 };
-+	unsigned long timeout =
-+		msecs_to_jiffies(STEELSERIES_ARCTIS_7_2018_REPLY_TIMEOUT_MS);
-+	unsigned long flags;
-+	bool connected;
- 	int ret;
- 
-+	spin_lock_irqsave(&sd->lock, flags);
-+	if (sd->removed) {
-+		spin_unlock_irqrestore(&sd->lock, flags);
-+		return -ENODEV;
++static int ipv6_rthdr_dst_input(struct sk_buff *skb, struct net *net,
++				struct inet6_dev *idev)
++{
++	int err;
++
++	if (skb_dst(skb)->input != ip6_input ||
++	    !netif_is_l3_master(skb_dst_dev(skb)))
++		return dst_input(skb);
++
++	if (unlikely(current->ipv6_rthdr_recursion >= IPV6_RTHDR_RECURSION_LIMIT)) {
++		__IP6_INC_STATS(net, idev, IPSTATS_MIB_INDISCARDS);
++		kfree_skb_reason(skb, SKB_DROP_REASON_RECURSION_LIMIT);
++		return -1;
 +	}
-+	reinit_completion(&sd->status_reply);
-+	sd->status_awaiting_reply = true;
-+	spin_unlock_irqrestore(&sd->lock, flags);
 +
- 	ret = steelseries_send_output_report(hdev, connection, sizeof(connection));
--	if (ret)
-+	if (!ret && !wait_for_completion_timeout(&sd->status_reply, timeout))
-+		ret = -ETIMEDOUT;
++	current->ipv6_rthdr_recursion++;
++	err = dst_input(skb);
++	current->ipv6_rthdr_recursion--;
 +
-+	spin_lock_irqsave(&sd->lock, flags);
-+	if (sd->removed)
-+		ret = -ENODEV;
-+	else if (ret == -ETIMEDOUT && !sd->status_awaiting_reply)
-+		ret = 0;	/* The reply came right after the timeout. */
-+	sd->status_awaiting_reply = false;
-+	connected = sd->headset_connected;
-+	spin_unlock_irqrestore(&sd->lock, flags);
++	return err;
++}
 +
-+	if (ret == -ETIMEDOUT)
-+		hid_dbg(hdev, "No reply to connection status request\n");
-+	if (ret || !connected)
- 		return ret;
+ static int ipv6_srh_rcv(struct sk_buff *skb, struct inet6_dev *idev)
+ {
+ 	struct inet6_skb_parm *opt = IP6CB(skb);
+@@ -473,7 +502,7 @@ static int ipv6_srh_rcv(struct sk_buff *skb, struct inet6_dev *idev)
+ 		goto looped_back;
+ 	}
  
- 	return steelseries_send_output_report(hdev, battery, sizeof(battery));
-@@ -195,6 +233,10 @@ static void steelseries_arctis_7_2018_parse_status(struct steelseries_device *sd
- 	case 0x14:
- 		/* 0x03 means that the headset is connected to the transmitter. */
- 		sd->headset_connected = data[2] == 0x03;
-+		if (sd->status_awaiting_reply) {
-+			sd->status_awaiting_reply = false;
-+			complete(&sd->status_reply);
-+		}
- 		break;
- 	case 0x18:
- 		if (!sd->headset_connected)
-@@ -570,6 +612,7 @@ static int steelseries_arctis_probe(struct hid_device *hdev,
- 		sd->hdev = hdev;
- 		sd->info = info;
- 		spin_lock_init(&sd->lock);
-+		init_completion(&sd->status_reply);
- 		INIT_DELAYED_WORK(&sd->status_work, steelseries_status_timer_work_handler);
+-	dst_input(skb);
++	ipv6_rthdr_dst_input(skb, net, idev);
  
- 		ret = hid_hw_start(hdev, HID_CONNECT_DEFAULT);
-@@ -660,6 +703,11 @@ static void steelseries_arctis_remove(struct hid_device *hdev)
- 	if (interface_num == sd->info->sync_interface) {
- 		spin_lock_irqsave(&sd->lock, flags);
- 		sd->removed = true;
-+		/* raw_event now drops replies; do not leave a status poll waiting. */
-+		if (sd->status_awaiting_reply) {
-+			sd->status_awaiting_reply = false;
-+			complete(&sd->status_reply);
-+		}
- 		battery = sd->battery;
- 		sd->battery = NULL;
- 		spin_unlock_irqrestore(&sd->lock, flags);
-
----
-base-commit: 47d0d5ce3cfca63a04eabcbeef7086d06240ff97
-change-id: 20261208-arctis7-2018-status-fix-3cd81e3687f4
-
-Best regards,
---  
-Ben Zweber <codemunkie@gmail.com>
+ 	return -1;
+ }
+@@ -632,7 +661,7 @@ static int ipv6_rpl_srh_rcv(struct sk_buff *skb, struct inet6_dev *idev)
+ 		goto looped_back;
+ 	}
+ 
+-	dst_input(skb);
++	ipv6_rthdr_dst_input(skb, net, idev);
+ 
+ 	return -1;
+ }
+-- 
+2.43.0
 
