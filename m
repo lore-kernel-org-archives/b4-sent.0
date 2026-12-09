@@ -1,139 +1,96 @@
-From: Bin Luo <luob87709@gmail.com>
-To: Jens Axboe <axboe@kernel.dk>
-Cc: linux-kernel@vger.kernel.org
-Subject: [PATCH] nbd: serialize nbd_start_device() across config_lock
- unlock
-Date: Wed, 09 Dec 2026 19:05:34 +0800
-Message-ID: <20261209110534.368-1-luob87709@gmail.com>
-Content-Type: text/plain; charset="utf-8"
-Content-Transfer-Encoding: 8bit
+From: Shunsuke Nagashima <shunsuke@nagashi.ma>
+Subject: [PATCH ath-next v2 0/2] wifi: ath10k: WCN3990 station fixes for
+ failed connections
+Date: Wed, 09 Dec 2026 20:34:04 +0900
+Message-Id: <20261209-ath10k-series-v1-send-v2-0-d46cc978b62e@nagashi.ma>
 MIME-Version: 1.0
+Content-Type: text/plain; charset="utf-8"
+Content-Transfer-Encoding: 7bit
+X-B4-Tracking: v=1; b=H4sIAAAAAAAA/4WOTQ6CMBCFr0JmbU1/oAVX3sOwKLTS0VhMWwmGc
+ HcLHMDVvJeZ771ZINqANsKlWCDYCSOOPht+KqB32g+WoMkeOOWSUSaJTo7RJzkwMrGsvCFKSca
+ bshbCGMjsO9g7znvuDTJCvJ0TtMcmfrqH7dMWu906jGkM3/2Fie3En7Y8KenrUslGdaKq6qvXg
+ 44Ozy8N7bquPxiDiOPXAAAA
+X-Change-ID: 20261016-ath10k-series-v1-send-7761294833dd
+To: Jeff Johnson <jjohnson@kernel.org>, 
+ Loic Poulain <loic.poulain@oss.qualcomm.com>
+Cc: linux-wireless@vger.kernel.org, ath10k@lists.infradead.org, 
+ linux-kernel@vger.kernel.org, David Heidelberg <david@ixit.cz>, 
+ James Prestwood <prestwoj@gmail.com>, Conn O'Griofa <connogriofa@gmail.com>, 
+ Tawheed Makhdoomi <_@tawheed.cc>, Michael Auer <mick@yoxcu.de>, 
+ Fabricio Akio <fabricioakio@gmail.com>, Orel Fichman <orelmz@gmail.com>, 
+ Shunsuke Nagashima <shunsuke@nagashi.ma>
 X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1796814334; l=4761;
- i=luob87709@gmail.com; h=from:subject:message-id;
- bh=edafk9QFro5W8Uik2CeX5aZGQ1J0zETAAgViH7yat9g=;
- b=VRgY5P2dDg/U2hJuPnl4zNFf4SWC2Id9GafM7DR/YyasplPFrZRMdHNk/2+/joWXDMl+KSKcy
- agqANJvMfNSBNq33A5RKyp4uDuD0mw1vzvdnj7FHgnnbaldLjzOfDMc
-X-Developer-Key: i=luob87709@gmail.com; a=ed25519;
- pk=qac/JyfPpjPD91IsbcZY5AvHG2LdM5meIPeVzh4kuN0=
-X-Endpoint-Received: by B4 Relay for luob87709@gmail.com/default with auth_id=1739
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1796816058; l=3185;
+ i=shunsuke@nagashi.ma; s=20260927; h=from:subject:message-id;
+ bh=Em4vJs1b7KrnUypbgQd7f+dyl3eFqze9p59vOUIuIYk=;
+ b=a0uRZpTzqcrgEW+ED3Y3cpNZ4qNimQLCkgjFlTMbYJTwhQi8WTSnhLBpUlSu9BPKrzJK9yDXZ
+ F+OsYUdhjndD1FTp4dKlWu7djKBTxZM5NpuHfLWHPCjC9XrZCu6hCuC
+X-Developer-Key: i=shunsuke@nagashi.ma; a=ed25519;
+ pk=5WP8Bzifiy3DFoCeQ1lLy2osPmlNAkq71Un7ly9lbpk=
+X-Endpoint-Received: by B4 Relay for shunsuke@nagashi.ma/20260927 with auth_id=1069
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-From: Bin Luo <luob87709@gmail.com>
+These two patches fix the station vdev teardown after a connection
+attempt that failed before the vdev came up. ath10k stops the vdev but
+does not bring it down, and WCN3990 firmware WLAN.HL.2.0.c10-00459 then
+holds the Auth frames of the next attempt on that vdev for about 20 s.
+Patch 2 sends the down after the stop. Patch 1 makes
+ath10k_bss_disassoc() skip its down for a vdev that is not up, so that
+the down is not sent while the peer still exists.
 
-Commit 8b428f42f3ed ("nbd: fix lockdep deadlock warning") started
-releasing nbd->config_lock around blk_mq_update_nr_hw_queues() inside
-nbd_start_device() to avoid a lockdep dependency with disk->open_mutex.
-However, none of the preconditions validated before dropping config_lock
-are protected or re-checked once config_lock is re-acquired:
+My results come from device runs of v1 on a comma four (SDM845, WCN3990
+hw1.0 SNOC, WLAN.HL.2.0.c10-00459), on a v7.2-based kernel that also
+carries three out-of-tree ath10k patches (MAC address, in-order rx
+A-MSDU, SET_KEY wait). Michael Auer tested v1 of both patches on a
+OnePlus 6 (WCN3990, WLAN.HL.2.0.c8-00050). v2 has not run on a device:
+it is rebased on current ath-next and only build-tested.
 
-1. Two concurrent NBD_DO_IT ioctls both observe nbd->pid == 0 before
-   dropping config_lock.  After the first caller sets nbd->pid, creates
-   the sysfs pid attribute, and spawns recv_work, the second caller
-   re-acquires config_lock, overwrites nbd->pid with its own PID, and
-   calls device_create_file(&pid_attr), triggering a sysfs_warn_dup()
-   warning ("sysfs: cannot create duplicate filename '.../nbd0/pid'")
-   and returning -EEXIST with nbd->pid corrupted (or spawning duplicate
-   recv_work workers when CONFIG_SYSFS=n).
+AI-assistance disclosure:
 
-2. While config_lock is dropped, concurrent NBD_SET_SOCK (after
-   NBD_CLEAR_SOCK resets task_setup) or NBD_SET_FLAGS can change
-   num_connections or clear NBD_FLAG_CAN_MULTI_CONN, bypassing the
-   multi-connection validation check.
+I worked on this with Claude (mainly claude-opus-5-5 and
+claude-fable-5-1) and Codex (gpt-6-astra). They helped go through the
+logs and sniffer captures, draft the code changes and the debug builds,
+and write the English of the commit messages and this letter. For v2,
+Claude (claude-opus-5-5) also did the rebase onto ath-next and the
+build checks. I reviewed the code. All device tests ran on my own comma
+four, and the results come from those runs.
 
-3. For netlink-created devices (nbd_genl_connect()), a concurrent
-   disconnect while config_lock is dropped can clear NBD_RT_BOUND and
-   shut down the sockets, yet nbd_start_device() still succeeds and
-   nbd_genl_connect() sets NBD_RT_HAS_CONFIG_REF and leaks a config
-   reference.
-
-Introduce NBD_RT_STARTING in config->runtime_flags and set it while
-config_lock is released in nbd_start_device().  Reject concurrent
-nbd_start_device() and nbd_add_socket() calls with -EBUSY while
-NBD_RT_STARTING is set, so num_connections cannot change across the
-unlock window and the retry loop is no longer needed.  After
-re-acquiring config_lock, re-check NBD_FLAG_CAN_MULTI_CONN and abort
-with -ESHUTDOWN if a netlink-bound device was disconnected in the
-meantime.  Also clear nbd->pid on device_create_file() failure.
-
-Fixes: 8b428f42f3ed ("nbd: fix lockdep deadlock warning")
-Signed-off-by: Bin Luo <luob87709@gmail.com>
 ---
- drivers/block/nbd.c | 25 +++++++++++++++++--------
- 1 file changed, 17 insertions(+), 8 deletions(-)
+Changes in v2:
+- Dropped v1 patch 1 ("wifi: ath10k: set the PMF peer flag on
+  WCN3990"). As Loic suggested, the MFP capability belongs in
+  firmware-5.bin, so I sent a qcm2290 firmware-5.bin with the
+  mfp-support bit to the ath10k list instead [1]. The other two patches
+  do not depend on it. v1 patches 2 and 3 are now patches 1 and 2.
+- Rebased on ath-next after commit 0517d60096ee ("wifi: ath10k: reset
+  TXBF before taking the vdev down on disassoc"). In patch 1 the TXBF
+  reset now comes before the down, as that commit put it, and the down
+  is still skipped for a vdev that is not up. The lines the patch adds
+  and removes are the same as in v1. Patch 2's code applied unchanged.
+- Patch 2: no code change. The commit message no longer calls the PMF
+  peer flag change "the first patch of this series". No numbers
+  changed.
+- Added Michael Auer's Tested-by (given on v1) to both patches. Their
+  code is unchanged; patch 1 only got new context.
+- Removed the Assisted-by trailers. The AI note is now only in this
+  letter and below the "---" line of each patch.
+- Link to v1: https://patch.msgid.link/20261016-ath10k-series-v1-send-v1-0-c847697b3558@nagashi.ma
 
-diff --git a/drivers/block/nbd.c b/drivers/block/nbd.c
-index b2b27f90a7ed..433bc5115647 100644
---- a/drivers/block/nbd.c
-+++ b/drivers/block/nbd.c
-@@ -85,6 +85,7 @@ struct link_dead_args {
- #define NBD_RT_BOUND			5
- #define NBD_RT_DISCONNECT_ON_CLOSE	6
- #define NBD_RT_HAS_BACKEND_FILE		7
-+#define NBD_RT_STARTING			8
- 
- #define NBD_DESTROY_ON_DISCONNECT	0
- #define NBD_DISCONNECT_REQUESTED	1
-@@ -1287,7 +1288,7 @@ static int nbd_add_socket(struct nbd_device *nbd, unsigned long arg,
- 	if (arg > INT_MAX)
- 		return -EINVAL;
- 
--	if (nbd->pid) {
-+	if (nbd->pid || test_bit(NBD_RT_STARTING, &config->runtime_flags)) {
- 		dev_err(disk_to_dev(nbd->disk),
- 			"Cannot add socket to a running device\n");
- 		return -EBUSY;
-@@ -1514,27 +1515,34 @@ static int nbd_start_device(struct nbd_device *nbd)
- {
- 	struct nbd_config *config = nbd->config;
- 	int num_connections = config->num_connections;
-+	bool bound = test_bit(NBD_RT_BOUND, &config->runtime_flags);
- 	int error = 0, i;
- 
--	if (nbd->pid)
-+	if (nbd->pid || test_bit(NBD_RT_STARTING, &config->runtime_flags))
- 		return -EBUSY;
- 	if (!config->socks)
- 		return -EINVAL;
- 	if (num_connections > 1 &&
- 	    !(config->flags & NBD_FLAG_CAN_MULTI_CONN)) {
--		dev_err(disk_to_dev(nbd->disk), "server does not support multiple connections per device.\n");
-+		dev_err(disk_to_dev(nbd->disk),
-+			"server does not support multiple connections per device.\n");
- 		return -EINVAL;
- 	}
- 
--retry:
-+	set_bit(NBD_RT_STARTING, &config->runtime_flags);
- 	mutex_unlock(&nbd->config_lock);
- 	blk_mq_update_nr_hw_queues(&nbd->tag_set, num_connections);
- 	mutex_lock(&nbd->config_lock);
-+	clear_bit(NBD_RT_STARTING, &config->runtime_flags);
- 
--	/* if another code path updated nr_hw_queues, retry until succeed */
--	if (num_connections != config->num_connections) {
--		num_connections = config->num_connections;
--		goto retry;
-+	if (bound && (!test_bit(NBD_RT_BOUND, &config->runtime_flags) ||
-+		      nbd_disconnected(config)))
-+		return -ESHUTDOWN;
-+	if (num_connections > 1 &&
-+	    !(config->flags & NBD_FLAG_CAN_MULTI_CONN)) {
-+		dev_err(disk_to_dev(nbd->disk),
-+			"server does not support multiple connections per device.\n");
-+		return -EINVAL;
- 	}
- 
- 	nbd->pid = task_pid_nr(current);
-@@ -1544,6 +1552,7 @@ retry:
- 	error = device_create_file(disk_to_dev(nbd->disk), &pid_attr);
- 	if (error) {
- 		dev_err(disk_to_dev(nbd->disk), "device_create_file failed for pid!\n");
-+		nbd->pid = 0;
- 		return error;
- 	}
- 	set_bit(NBD_RT_HAS_PID_FILE, &config->runtime_flags);
--- 
-2.43.0
+[1] https://lists.infradead.org/pipermail/ath10k/2026-November/017492.html
 
+---
+Shunsuke Nagashima (2):
+      wifi: ath10k: skip disassociation down for a station vdev that is not up
+      wifi: ath10k: bring down a station vdev that never came up
+
+ drivers/net/wireless/ath/ath10k/core.h |  2 ++
+ drivers/net/wireless/ath/ath10k/mac.c  | 40 ++++++++++++++++++++++++++++++----
+ 2 files changed, 38 insertions(+), 4 deletions(-)
+---
+base-commit: 3a63af4482e09a10b0084e6b0d974f3767247e61
+change-id: 20261016-ath10k-series-v1-send-7761294833dd
+
+Best regards,
+--  
+Shunsuke Nagashima <shunsuke@nagashi.ma>
 
