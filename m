@@ -1,11 +1,11 @@
 From: Suyuan Wang <shyckless@gmail.com>
-Date: Wed, 09 Dec 2026 12:39:02 +0000
-Subject: [PATCH v2 3/5] ASoC: Intel: bytcr_rt5640: Disable jack detection
- on exit
+Date: Wed, 09 Dec 2026 12:39:03 +0000
+Subject: [PATCH v2 4/5] ASoC: rt5651: Don't disable the IRQ twice when
+ disabling jack detection
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261209-intel-jack-exit-v2-3-cb56a8ceec71@gmail.com>
+Message-Id: <20261209-intel-jack-exit-v2-4-cb56a8ceec71@gmail.com>
 References: <20261209-intel-jack-exit-v2-0-cb56a8ceec71@gmail.com>
 In-Reply-To: <20261209-intel-jack-exit-v2-0-cb56a8ceec71@gmail.com>
 To: lgirdwood@gmail.com, broonie@kernel.org
@@ -15,11 +15,11 @@ Cc: liam.r.girdwood@linux.intel.com, yung-chuan.liao@linux.intel.com,
  kai.vehmanen@linux.intel.com, linux-sound@vger.kernel.org, 
  oder_chiou@realtek.com, perex@perex.cz, peter.ujfalusi@linux.intel.com
 X-Mailer: b4 0.15.2
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1796819940; l=2392;
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1796819940; l=1802;
  i=shyckless@gmail.com; s=default; h=from:subject:message-id;
- bh=DsRW5tkZ6diRrwXjD7idk+LJtFj52wR2CBdnJw45x6o=;
- b=H0bLVgNZSsPFLLrZ1ZDhlx6fOPy7hcrK/J5BBwSNbtH1fhTTYqOkTHi/YMIY7aSj5HdWAyB+Y
- ozYeM1IZwHrBzsuakdi1PhAOfaNf18+MhvTtBcFRLs+W4kQJQ5AxMUU
+ bh=irrijEh4SIY8Ac6OgSKJYxjFTzao8ChRu9LdSKal4H0=;
+ b=vmPkiOTMBFKD9v/+0dBjL5jGfDB/feeZhi5x5wQXWBBe4qFlcyG0XdvHPloAjFGJq88DaX1QA
+ EXiBYOP/RWKCkKtceTTThi6X9N0A4GA+uXXFnKeHLCV5Ry47Isp78qx
 X-Developer-Key: i=shyckless@gmail.com; a=ed25519;
  pk=pMtccVGiWES3bV+7YBFuBclkvq2n2HBHQ5azaBrK2lY=
 X-Endpoint-Received: by B4 Relay for shyckless@gmail.com/default with auth_id=1498
@@ -27,27 +27,25 @@ List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
 From: Suyuan Wang <stevewong@hust.edu.cn>
 
-When a jack-detect source is configured, byt_rt5640_init() enables jack
-detection on the codec with snd_soc_component_set_jack(). The driver
-clears the jack again on suspend, but not in its exit callback. The ASoC
-core used to call set_jack(NULL) when removing a component, until
-commit 7db53c21b1c3 ("ASoC: core: Remove invalid
-snd_soc_component_set_jack call"). Since then the machine driver has to
-do it.
+The rt5651 IRQ is requested with IRQF_NO_AUTOEN and is enabled only by
+rt5651_enable_jack_detect(), once a jack-detect source has been set up.
+rt5651_disable_jack_detect() calls disable_irq() unconditionally, so a
+set_jack(NULL) while jack detection is already off leaves the IRQ with
+an extra disable depth. The next enable_irq() then doesn't enable it and
+jack detection stays dead until the driver is reloaded.
 
-Without it, the rt5640 keeps its jack interrupt and work running and
-reports to priv->jack after the card is unbound, when the snd_jack
-behind it has been freed, and after the machine driver is unbound, when
-priv->jack and priv->jack_data have been freed.
+This happens with bytcr_rt5651 when the card is unbound after a system
+suspend, before the deferred resume work has re-enabled jack detection:
+the suspend_pre callback has already called set_jack(NULL), and the
+exit callback added by the next patch calls it again.
 
-Clear the jack in the exit callback, under the same condition as in
-byt_rt5640_init(), after freeing the jack GPIOs, in the reverse order
-of init.
+rt5651->hp_jack is only set when the IRQ gets enabled, so return early
+if it is NULL, like rt5640 and es8316 do.
 
-Fixes: 7db53c21b1c3 ("ASoC: core: Remove invalid snd_soc_component_set_jack call")
+Sashiko pointed this out while reviewing the bytcr_rt5651 patch.
+
+Fixes: 34c906ddacd2 ("ASoC: rt5651: Allow disabling jack-detect by calling set_jack(NULL)")
 Cc: stable@vger.kernel.org
-Suggested-by: Hans de Goede <hansg@kernel.org>
-Acked-by: Cezary Rojewski <cezary.rojewski@intel.com>
 Co-developed-by: Kaixuan Li <kaixuan.li@ntu.edu.sg>
 Signed-off-by: Kaixuan Li <kaixuan.li@ntu.edu.sg>
 Signed-off-by: Suyuan Wang <stevewong@hust.edu.cn>
@@ -55,31 +53,23 @@ Signed-off-by: Suyuan Wang <stevewong@hust.edu.cn>
 Compile tested on x86_64 (W=1, no new warnings). I don't have hardware
 with these codecs.
 ---
- sound/soc/intel/boards/bytcr_rt5640.c | 4 ++++
- 1 file changed, 4 insertions(+)
+ sound/soc/codecs/rt5651.c | 3 +++
+ 1 file changed, 3 insertions(+)
 
-diff --git a/sound/soc/intel/boards/bytcr_rt5640.c b/sound/soc/intel/boards/bytcr_rt5640.c
-index 623d98f382ae..679959bb910b 100644
---- a/sound/soc/intel/boards/bytcr_rt5640.c
-+++ b/sound/soc/intel/boards/bytcr_rt5640.c
-@@ -1502,6 +1502,7 @@ static int byt_rt5640_init(struct snd_soc_pcm_runtime *runtime)
- 
- static void byt_rt5640_exit(struct snd_soc_pcm_runtime *runtime)
+diff --git a/sound/soc/codecs/rt5651.c b/sound/soc/codecs/rt5651.c
+index 1115a1b14d1d..9983d81806cb 100644
+--- a/sound/soc/codecs/rt5651.c
++++ b/sound/soc/codecs/rt5651.c
+@@ -1971,6 +1971,9 @@ static void rt5651_disable_jack_detect(struct snd_soc_component *component)
  {
-+	struct snd_soc_component *component = snd_soc_rtd_to_codec(runtime, 0)->component;
- 	struct snd_soc_card *card = runtime->card;
- 	struct byt_rt5640_private *priv = snd_soc_card_get_drvdata(card);
+ 	struct rt5651_priv *rt5651 = snd_soc_component_get_drvdata(component);
  
-@@ -1509,6 +1510,9 @@ static void byt_rt5640_exit(struct snd_soc_pcm_runtime *runtime)
- 		snd_soc_jack_free_gpios(&priv->jack2, 1, &rt5640_jack2_gpio);
- 		snd_soc_jack_free_gpios(&priv->jack, 1, &rt5640_jack_gpio);
- 	}
++	if (!rt5651->hp_jack)
++		return;
 +
-+	if (BYT_RT5640_JDSRC(byt_rt5640_quirk))
-+		snd_soc_component_set_jack(component, NULL, NULL);
- }
+ 	disable_irq(rt5651->irq);
+ 	rt5651_cancel_work(rt5651);
  
- static int byt_rt5640_codec_fixup(struct snd_soc_pcm_runtime *rtd,
 
 -- 
 2.34.1
