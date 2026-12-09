@@ -1,71 +1,62 @@
-From: Xianwei Zhao <xianwei.zhao@amlogic.com>
-Date: Wed, 09 Dec 2026 06:30:54 +0000
-Subject: [PATCH v3 3/3] arm64: dts: amlogic: c3: Add tempsensor controller
- node
+From: Suyuan Wang <shyckless@gmail.com>
+Subject: [PATCH RFC 0/2] accel/amdxdna: Limit cross-process queries to
+ CAP_PERFMON
+Date: Wed, 09 Dec 2026 06:36:26 +0000
+Message-Id: <20261209-amdxdna-query-perm-v1-0-1eef72bd1564@gmail.com>
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261209-c3-thermal-v3-3-cbf64958257c@amlogic.com>
-References: <20261209-c3-thermal-v3-0-cbf64958257c@amlogic.com>
-In-Reply-To: <20261209-c3-thermal-v3-0-cbf64958257c@amlogic.com>
-To: Guillaume La Roque <glaroque@baylibre.com>, 
- "Rafael J. Wysocki" <rafael@kernel.org>, Zhang Rui <rui.zhang@intel.com>, 
- Lukasz Luba <lukasz.luba@arm.com>, Rob Herring <robh@kernel.org>, 
- Krzysztof Kozlowski <krzk+dt@kernel.org>, 
- Conor Dooley <conor+dt@kernel.org>, 
- Neil Armstrong <neil.armstrong@linaro.org>, 
- Kevin Hilman <khilman@baylibre.com>, Jerome Brunet <jbrunet@baylibre.com>, 
- Martin Blumenstingl <martin.blumenstingl@googlemail.com>, 
- Daniel Lezcano <daniel.lezcano@kernel.org>, 
- Daniel Lezcano <daniel.lezcano@kernel.org>
-Cc: linux-pm@vger.kernel.org, linux-amlogic@lists.infradead.org, 
- devicetree@vger.kernel.org, linux-kernel@vger.kernel.org, 
- linux-arm-kernel@lists.infradead.org, 
- Xianwei Zhao <xianwei.zhao@amlogic.com>, 
- Liming Xue <liming.xue@amlogic.com>
-X-Mailer: b4 0.14.3
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1796797873; l=1174;
- i=xianwei.zhao@amlogic.com; s=20251216; h=from:subject:message-id;
- bh=yp2RpExLv3I+j9jUmfyogz7Kc64QZ7pxtsrpixP9O+8=;
- b=PMEncmsGnu5mTDVhxbt6WU4oh79sJyaXfGaz0uB+OmOASCPmcbUO2fJvGaerl5p7Q8I/8Ls73
- HOsimdmUOzgDmz1cRgNmV5OJStSyWjbz4E8y5yisp3yvkzvmBt0euaB
-X-Developer-Key: i=xianwei.zhao@amlogic.com; a=ed25519;
- pk=dWwxtWCxC6FHRurOmxEtr34SuBYU+WJowV/ZmRJ7H+k=
-X-Endpoint-Received: by B4 Relay for xianwei.zhao@amlogic.com/20251216 with auth_id=578
+X-B4-Tracking: v=1; b=H4sIAOr2GGsC/6tWKk4tykwtVrJSqFYqSi3LLM7MzwNyDHUUlJIzE
+ vPSU3UzU4B8JSMDIzNDIwNL3cTclIqUvETdwtLUokrdgtSiXF0LQ3MLs9RUizSzJHMloMaCotS
+ 0zAqwodFKQW7OSrEQweLSpKzU5BKQcUq1tQDRWnPCewAAAA==
+X-Change-ID: 20261209-amdxdna-query-perm-81786ee8f6b7
+To: ogabbay@kernel.org, lizhi.hou@amd.com, mamin506@gmail.com
+Cc: superm1@kernel.org, linux-kernel@vger.kernel.org, max.zhen@amd.com, 
+ dri-devel@lists.freedesktop.org
+X-Mailer: b4 0.15.2
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1796798186; l=1857;
+ i=shyckless@gmail.com; s=default; h=from:subject:message-id;
+ bh=SznQ6jJ5FNlPfldoj9p/xvOOkkVkAgBs7dzlhAIL7oU=;
+ b=DH7BQTbR/6fiCL1TntZ0b3YEe/KpwYaD0oyNIp5Bfn2CclVINYV0kMfh04NBcEofc+rBM8mg1
+ U5PlsXgvt4AAnzDiet7A57aWyn4qxiPm9kL8JqyoBq8GkG99cAXrx7T
+X-Developer-Key: i=shyckless@gmail.com; a=ed25519;
+ pk=pMtccVGiWES3bV+7YBFuBclkvq2n2HBHQ5azaBrK2lY=
+X-Endpoint-Received: by B4 Relay for shyckless@gmail.com/default with auth_id=1498
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-Add the Tempsensor controller node for C3 SoC family.
+The hardware context queries and the BO usage query of amdxdna return
+data about every process that uses the NPU to any user who can open the
+accel node: PIDs, command counters, PASIDs, heap and BO memory use, QoS
+settings and firmware error state with program counters.
 
-Signed-off-by: Liming Xue <liming.xue@amlogic.com>
-Reviewed-by: Neil Armstrong <neil.armstrong@linaro.org>
-Signed-off-by: Xianwei Zhao <xianwei.zhao@amlogic.com>
+These patches limit the data about other processes to callers with
+CAP_PERFMON or CAP_SYS_ADMIN. Other callers only get the data of their
+own process. The caller's process is compared through drm_file->pid
+rather than client->pid, which is fixed at open time and can be wrong
+for inherited or passed file descriptors and after PID reuse.
+
+I'm sending this as an RFC because it changes what existing tools see.
+The XRT SHIM uses these queries for its hardware context and memory
+usage reports. Unprivileged monitoring processes will no longer see
+contexts owned by other processes, including those of the same user,
+and a report may then say that no hardware contexts are running while
+other processes use the NPU. Privileged queries keep the full device
+view. If you would rather allow the same user, or keep the queries open
+and limit only some of the fields, I can change that.
+
+Found by code inspection. Compile tested on x86_64 (W=1 and sparse, no
+new warnings); I don't have a Ryzen AI NPU, so this is not tested on
+hardware.
+
 ---
- arch/arm64/boot/dts/amlogic/amlogic-c3.dtsi | 11 +++++++++++
- 1 file changed, 11 insertions(+)
+Suyuan Wang (2):
+      accel/amdxdna: Only show other processes' hardware contexts with CAP_PERFMON
+      accel/amdxdna: Don't report another process's BO usage without CAP_PERFMON
 
-diff --git a/arch/arm64/boot/dts/amlogic/amlogic-c3.dtsi b/arch/arm64/boot/dts/amlogic/amlogic-c3.dtsi
-index 4e6757a57fb9..0a57d4716e31 100644
---- a/arch/arm64/boot/dts/amlogic/amlogic-c3.dtsi
-+++ b/arch/arm64/boot/dts/amlogic/amlogic-c3.dtsi
-@@ -757,6 +757,17 @@ clkc_pll: clock-controller@8000 {
- 					      "fix";
- 			};
- 
-+			temperature-sensor@20000 {
-+				compatible = "amlogic,c3-cpu-thermal";
-+				reg = <0x0 0x20000 0x0 0x50>;
-+				interrupts = <GIC_SPI 30 IRQ_TYPE_LEVEL_HIGH>;
-+				clocks = <&clkc_periphs CLKID_TS>;
-+				assigned-clocks = <&clkc_periphs CLKID_TS>;
-+				assigned-clock-rates = <500000>;
-+				amlogic,ao-secure = <&sec_ao>;
-+				#thermal-sensor-cells = <0>;
-+			};
-+
- 			eth_phy: mdio-multiplexer@28000 {
- 				compatible = "amlogic,g12a-mdio-mux";
- 				reg = <0x0 0x28000 0x0 0xa4>;
-
--- 
-2.52.0
+ drivers/accel/amdxdna/aie2_pci.c        | 11 +++++++++++
+ drivers/accel/amdxdna/amdxdna_gem.c     |  9 ++++++++-
+ drivers/accel/amdxdna/amdxdna_pci_drv.c |  4 +++-
+ drivers/accel/amdxdna/amdxdna_pci_drv.h | 14 ++++++++++++++
+ include/uapi/drm/amdxdna_accel.h        |  8 ++++++--
+ 5 files changed, 42 insertions(+), 4 deletions(-)
 
