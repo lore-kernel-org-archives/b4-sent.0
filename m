@@ -1,74 +1,98 @@
-From: Junho Cha <junho.cha@xcena.com>
-Date: Wed, 09 Dec 2026 11:50:55 +0900
-Subject: [PATCH] dax/device: Fail open of a disabled device
+From: Jonathan Bastari Thamrin <thamrinjonathan@gmail.com>
+Date: Wed, 09 Dec 2026 10:33:37 +0700
+Subject: [PATCH bpf-next v2] bpftool: Skip cgroups removed during cgroup
+ tree walk
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261209-junhomax-fix-dax-open-disabled-device-v1-1-e00f57ea93b7@xcena.com>
-X-B4-Tracking: v=1; b=H4sIAA7CGGsC/yWNwQ6CMBBEf4Xs2Y1Qo6C/Yjxs2wWWSEu6YEgI/
- 27R0+RNJm82UE7CCo9ig8QfUYkhQ3UqwPUUOkbxmcGU5laZ8o7DEvo40oqtrOhzxokDelGyb/b
- os8Mx1nXZVNdLa6luILumxHn/+3m+/qyLHdjNh/xYWFJGmyi4/qhikk7CeSSdOcG+fwFs00c4q
- QAAAA==
-X-Change-ID: 20261209-junhomax-fix-dax-open-disabled-device-7708153fba78
-To: Vishal Verma <vishal.l.verma@intel.com>, 
- Dave Jiang <dave.jiang@intel.com>, 
- Alison Schofield <alison.schofield@intel.com>
-Cc: nvdimm@lists.linux.dev, linux-cxl@vger.kernel.org, 
- stable@vger.kernel.org, Junho Cha <junho.cha@xcena.com>
-X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1796784656; l=1661;
- i=junho.cha@xcena.com; s=20261113; h=from:subject:message-id;
- bh=IXGeCWQCikw4YZwFYL+jMAxjsWROOxxK4z4bFzfJbj4=;
- b=Xmu05akSZvWAcp0z+UeRSFHeWmOir5Yf+YUK0cWLO4C5DocufZkQTxUeCimXwRhLr9bNvzccc
- 6Ay6G4XOAlbC3BFfegFLgwSVZLtvuqvOjZJSt807mERDBN9EJmb/b+S
-X-Developer-Key: i=junho.cha@xcena.com; a=ed25519;
- pk=OkFm4PnuJSze1AVqDdvnpHO7nnDQIheH2qYwg2a6Dyc=
-X-Endpoint-Received: by B4 Relay for junho.cha@xcena.com/20261113 with auth_id=1507
+Message-Id: <20261209-bpftool-cgroup-tree-enoent-v2-1-db44ef6becfb@gmail.com>
+X-B4-Tracking: v=1; b=H4sIAAAAAAAC/42NQQqDMBBFr1Jm3SlNtIJd9R7FhUkmOqAZSVKxi
+ Hdv8AT9u8/jv79DosiU4HnZIdLKiSWUoq8XsGMfBkJ2pYO+60aVoFl8FpnQDlE+C+ZIhBSEQkb
+ VaGcetW37lqAIlkiet1P+hrLDQFuGrpCRU5b4PV9XdfJ/DlaFCn1lvHXO1L5yr2HuebpZmaE7j
+ uMHoLmMac4AAAA=
+X-Change-ID: 20261111-bpftool-cgroup-tree-enoent-162db54c9a9e
+To: Quentin Monnet <qmo@kernel.org>, Alexei Starovoitov <ast@kernel.org>, 
+ Daniel Borkmann <daniel@iogearbox.net>, Andrii Nakryiko <andrii@kernel.org>, 
+ Eduard Zingerman <eddyz87@gmail.com>, 
+ Kumar Kartikeya Dwivedi <memxor@gmail.com>, 
+ Martin KaFai Lau <martin.lau@linux.dev>, Song Liu <song@kernel.org>, 
+ Yonghong Song <yonghong.song@linux.dev>, Jiri Olsa <jolsa@kernel.org>, 
+ Emil Tsalapatis <emil@etsalapatis.com>, 
+ Ihor Solodrai <ihor.solodrai@linux.dev>, 
+ Roman Gushchin <roman.gushchin@linux.dev>, Jakub Kicinski <kuba@kernel.org>
+Cc: bpf@vger.kernel.org, linux-kernel@vger.kernel.org, 
+ Jonathan Bastari Thamrin <thamrinjonathan@gmail.com>
+X-Mailer: b4 0.14.3
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1796787254; l=2433;
+ i=thamrinjonathan@gmail.com; s=20261102; h=from:subject:message-id;
+ bh=6SFanYaiYerY9mbJRJHjeEOK11pniHgmbDMwEq7Lqh4=;
+ b=4G/LX83ufT7LOcAXIll2xAn6Ji7Q2FNeVaiuWLikIz8fQWyO69rQ+cuQQ90+ndu/jNabJzN+c
+ ttWrQWPGjJQDJkw2Ok+3v+tENi1U8IG2YwFrLSpVPPz3wWYllH55KhX
+X-Developer-Key: i=thamrinjonathan@gmail.com; a=ed25519;
+ pk=mr0q5PZVaUIrv8WvTxIfK7QVcAiRSYI8hOByBQL1ZRo=
+X-Endpoint-Received: by B4 Relay for thamrinjonathan@gmail.com/20261102 with auth_id=1383
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-Mapping a device-dax file opened after the device is disabled can
-cause a NULL pointer dereference in __check_vma(). An existing open
-keeps the cdev reachable, allowing dax_open() to succeed with NULL
-private data from dax_get_private().
+When a cgroup is removed after being found by nftw(), open() or
+cgroup_has_attached_progs() in do_show_tree_fn() returns ENOENT.
+This is treated as a fatal error so the walk stops and the rest of
+the tree isn't listed. This is common on systemd hosts as
+transient scopes are created and removed all the time.
 
-Return -ENXIO from dax_open() when dax_get_private() returns NULL.
+With "systemd-run --user --scope true" running in a loop, the walk
+fails within a few hundred runs:
 
-Tested with cxl_test and dax0.0 held open across "daxctl
-disable-device dax0.0". Before this change, a new open succeeded but
-mmap() oopsed. With it, open fails with -ENXIO. Opening and mapping
-an enabled device still work.
+  Error: can't query bpf programs attached to /sys/fs/cgroup/user.slice/user-1000.slice/user@1000.service/app.slice/run-p126141-i75408.scope: No such file or directory
 
-Fixes: 9567da0b408a ("device-dax: Introduce bus + driver model")
-Cc: stable@vger.kernel.org
-Signed-off-by: Junho Cha <junho.cha@xcena.com>
+Treat ENOENT as the cgroup being gone and continue the walk. With
+this patch, 2000 runs in a row complete without error.
+
+Link: https://github.com/libbpf/bpftool/issues/159
+Fixes: 2058b38371d0 ("bpftool: introduce cgroup tree command")
+Acked-by: Quentin Monnet <qmo@kernel.org>
+Signed-off-by: Jonathan Bastari Thamrin <thamrinjonathan@gmail.com>
 ---
-Also tested on CXL Type 3 hardware with a v7.0-based distro kernel
-(open only). With a holder across disable, the new open succeeded
-with the stock module and failed with -ENXIO with this change.
+The ENODEV originally reported in #159 was fixed by 98b303c9bf05
+("bpftool: Query only cgroup-related attach types"). This fixes the
+ENOENT race that still breaks cgroup tree on bpftool v7.6.0.
 ---
- drivers/dax/device.c | 3 +++
- 1 file changed, 3 insertions(+)
+Changes in v2:
+- Rebase on bpf-next, add Quentin's Acked-by, no code changes
+- Link to v1: https://lore.kernel.org/r/20261111-bpftool-cgroup-tree-enoent-v1-1-f3bfcddb4f3d@gmail.com
+---
+ tools/bpf/bpftool/cgroup.c | 7 +++++++
+ 1 file changed, 7 insertions(+)
 
-diff --git a/drivers/dax/device.c b/drivers/dax/device.c
-index e52f4886fbaa..e5e3cd30362f 100644
---- a/drivers/dax/device.c
-+++ b/drivers/dax/device.c
-@@ -336,6 +336,9 @@ static int dax_open(struct inode *inode, struct file *filp)
- 	struct inode *__dax_inode = dax_inode(dax_dev);
- 	struct dev_dax *dev_dax = dax_get_private(dax_dev);
+diff --git a/tools/bpf/bpftool/cgroup.c b/tools/bpf/bpftool/cgroup.c
+index fee1a260f6d1..be1c9d5a3bd4 100644
+--- a/tools/bpf/bpftool/cgroup.c
++++ b/tools/bpf/bpftool/cgroup.c
+@@ -463,12 +463,19 @@ static int do_show_tree_fn(const char *fpath, const struct stat *sb,
  
-+	if (!dev_dax)
-+		return -ENXIO;
-+
- 	dev_dbg(&dev_dax->dev, "trace\n");
- 	inode->i_mapping = __dax_inode->i_mapping;
- 	inode->i_mapping->host = __dax_inode;
+ 	cgroup_fd = open(fpath, O_RDONLY);
+ 	if (cgroup_fd < 0) {
++		/* cgroup may have been removed after nftw() found it */
++		if (errno == ENOENT)
++			return 0;
+ 		p_err("can't open cgroup %s: %s", fpath, strerror(errno));
+ 		return SHOW_TREE_FN_ERR;
+ 	}
+ 
+ 	has_attached_progs = cgroup_has_attached_progs(cgroup_fd);
+ 	if (has_attached_progs < 0) {
++		if (errno == ENOENT) {
++			close(cgroup_fd);
++			return 0;
++		}
+ 		p_err("can't query bpf programs attached to %s: %s",
+ 		      fpath, strerror(errno));
+ 		close(cgroup_fd);
 
 ---
-base-commit: 292ac9b693fa0ccb541abb54c60a8507507ce364
-change-id: 20261209-junhomax-fix-dax-open-disabled-device-7708153fba78
+base-commit: a1cee05b9e57ac871fbc20ff7dfc093b22b9923f
+change-id: 20261111-bpftool-cgroup-tree-enoent-162db54c9a9e
 
 Best regards,
---  
-Junho Cha <junho.cha@xcena.com>
+-- 
+Jonathan Bastari Thamrin <thamrinjonathan@gmail.com>
 
