@@ -1,150 +1,221 @@
-From: Adam Banko <banko.adam@gmail.com>
-Date: Wed, 09 Dec 2026 22:58:06 +0100
-Subject: [PATCH] watchdog: sp5100_tco: Enable the timer on HP t630 Thin
- Client
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261209-sp5100-t630-quirk-v1-1-0b1c8c0ae13c@gmail.com>
-X-B4-Tracking: v=1; b=H4sIAAAAAAAA/yXMQQ5EQBBA0atIrVVS3R3CXEUs6CmUSTBdiETcX
- c9YvsX/JygHYYVXckLgXVTmKcKkCfihmXpGeUeDJZsbSyXqkhkiXHNH+N0kfNBnjTNMRUuuhNg
- tgTs5/s+qfqxbO7JffyO4rhu3A5yWdQAAAA==
-X-Change-ID: 20261209-sp5100-t630-quirk-c5a31e08b039
-To: Wim Van Sebroeck <wim@linux-watchdog.org>, 
- Guenter Roeck <linux@roeck-us.net>
-Cc: linux-watchdog@vger.kernel.org, Adam Banko <banko.adam@gmail.com>
+Message-Id: <20261209-sched-tfilter-v2b-v2-1-987a05c47ded@certik.com>
+X-B4-Tracking: v=1; b=H4sIAGDOGWsC/yWMSwoCMRAFrzL02oYYNESvIi7y6ZiWISPpOAjD3
+ N1El1W8VxsIVSaB67RBpZWFl9JBHyYI2ZUHIcfOoJU2R60uKCFTxJZ4blRx1R7N2ZyStcqqmKD
+ /XpUSf37NGxRqcP9LefsnhTZqY+adEPrqSshDCZXYlmXG4WHfv1mb20aaAAAA
+X-Change-ID: 20261209-sched-tfilter-v2b-6564f88080df
+From: Dickson Wu <dickson.wu@certik.com>
+Date: Wed, 09 Dec 2026 14:37:30 +0000
+Subject: [PATCH net v2] net/sched: reject a filter action reservation held
+ by the current task
+To: netdev@vger.kernel.org
+Cc: jhs@mojatatu.com, jiri@resnulli.us, davem@davemloft.net, 
+ edumazet@kernel.org, kuba@kernel.org, pabeni@redhat.com, willemb@google.com, 
+ horms@kernel.org, marcelo.leitner@gmail.com, vladbu@mellanox.com, 
+ druth@chromium.org
 X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1796853486; l=5195;
- i=banko.adam@gmail.com; s=20261209; h=from:subject:message-id;
- bh=8VeQqxq1CFDmqfmqtu69VQw1OthqbKmm/lj3NKdlnYM=;
- b=JcHMYAQpWWxXwvvYZmPKTIMSey9LF8vhVrBSzq6o0pLjDt+UiVpGfewoM5Fii8oSy0mDEUCDf
- kjMnQyPSBFSCoVMmK3ew8h/p6Fyrc3CeBXivm54/Gfr5Ks56WeVDpLh
-X-Developer-Key: i=banko.adam@gmail.com; a=ed25519;
- pk=yJs7lICycfZgsiVNABHlhKCrBHYSd1LwBHE2a03G9G8=
-X-Endpoint-Received: by B4 Relay for banko.adam@gmail.com/20261209 with auth_id=1817
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1796853344; l=6786;
+ i=dickson.wu@certik.com; s=dickson-b4; h=from:subject:message-id;
+ bh=Vv6Y3QTafFINvzj9s58cYWVBSwdCUvj50D1I02UCjQI=;
+ b=OhLZtT3rCNGjV2pS181hQQqUV1DbpybtI6FYNyAXvf2DaKsvkxYe6PPqaxOOQfKt6z0bNSauh
+ Y5f1A8FKeShASbX0KhyIjI3x17K2Bi8YjlXT/K/RBHrVIGRY5nuPTUR
+X-Developer-Key: i=dickson.wu@certik.com; a=ed25519;
+ pk=fxH7FS4FdojeJSGLJzgKdfO51Rvr4EW30yinj2mc1vg=
+X-Endpoint-Received: by B4 Relay for dickson.wu@certik.com/dickson-b4 with auth_id=1647
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-On the HP t630 Thin Client (AMD GX-420GI, family 15h model 60h, FCH
-SMBus controller 1022:790b rev 0x4a, BIOS M40 v01.17), the firmware
-leaves EFCH_PM_DECODEEN_WDT_TMREN (PMx00 bit 7) clear. The driver then
-uses the ACPI MMIO alias at 0xfed80b00, finds the WatchdogDisable bit
-set in the control register (WDTx00 = 0x00000008) and fails to probe
-with "Watchdog hardware is disabled".
+A filter request can reserve an action index and name the same kind and
+index again before the request commits. The second action sees an EBUSY
+placeholder and returns EAGAIN. Filter replay rebuilds the same request
+indefinitely.
 
-As on the newer FCH handled by the efch_mmio path, this bit does more
-than enable decoding of EFCH_PM_WDT_ADDR: it also starts the timer.
-Setting it on this system (PMx00 0x77 -> 0xf7) clears WatchdogDisable
-(WDTx00 = 0x00000000), and the driver then probes and works. The
-documented enable is not enough: WatchDogOptions (PMx00[27:26]) is
-already 00b in the firmware state and the driver rewrites it, yet
-WatchdogDisable stays set through a full probe; only bit 7 clears it.
-The BKDG for family 15h models 60h-6fh (50742) documents the bit only as
-the decode enable for 0xfeb00000.
+Track the task that owns each pending action reservation. Return a
+permanent error with extack when that task encounters its own placeholder.
+Keep EAGAIN for reservations held by other tasks, so transient contention
+can still replay. This also replaces the v1 replay cap, which could fail
+valid requests under contention.
 
-Setting the bit does not make EFCH_PM_WDT_ADDR usable on this system.
-The firmware assigns the register BAR of the integrated GPU (00:01.0,
-Wani [1002:9874]) to the same address, and the GPU, not the watchdog,
-answers there: with the bit set, reads of 0xfeb00000 and 0xfeb00004
-return constant values while the watchdog counts down.
+A reproducer is available on request.
 
-  Memory at feb00000 (32-bit, non-prefetchable) [size=256K]
-
-Add a DMI quirk for this system. When it matches and the ACPI MMIO alias
-is enabled (EFCH_PM_ISACONTROL_MMIOEN), set the bit if the firmware left
-it clear, and use only the alias. Read ISACONTROL before DECODEEN so
-that the alias address is known first. Other efch systems keep the
-current behaviour.
-
-Tested on an HP t630:
-
-- Probe with the firmware state: "Enabling watchdog timer", then "Using
-  0xfed80b00 for watchdog MMIO address", /dev/watchdog0 works.
-- Unload and reload: the bit is already set, the reload uses the alias
-  again.
-- echo c > /proc/sysrq-trigger with kernel.panic=0: the system resets,
-  bootstatus reports WDIOF_CARDRESET after the reboot.
-- With the bit set, amdgpu binds (register mmio base 0xFEB00000) and
-  initializes without errors, the watchdog keeps running, and the crash
-  test above still resets the system.
-
-Link: https://lore.kernel.org/linux-watchdog/CADzV645QcOFzH7Nub9aSatxkM7No5vxf5r40EWGP4F+OpGqyPw@mail.gmail.com/
-Signed-off-by: Adam Banko <banko.adam@gmail.com>
+Fixes: d864319871b0 ("net/sched: act_api: fix possible infinite loop in tcf_idr_check_alloc()")
+Signed-off-by: Dickson Wu <dickson.wu@certik.com>
 ---
-This patch was developed with help from Claude Opus 5.5 and Fable 5.2
-(Anthropic): they did the analysis, drafted the code and this message,
-and ran the tests on my t630; I reviewed every line. The driver was
-built and tested as an out-of-tree module against 6.18.66, with a
-one-line compatibility shim for devm_kzalloc_obj(); the tested source is
-identical to this patch. It also builds cleanly in the watchdog-next
-tree with W=1.
----
- drivers/watchdog/sp5100_tco.c | 36 ++++++++++++++++++++++++++++++++----
- 1 file changed, 32 insertions(+), 4 deletions(-)
+Changes in v2:
+- Detect a reservation held by the executing task and return EEXIST with
+  extack, addressing Sashiko's deterministic-collision finding.
+- Keep unlimited replay for reservations held by other tasks, addressing
+  Sashiko's transient-contention finding.
+- Correct Fixes to d864319871b0 as Sashiko suggested.
+- v1: https://lore.kernel.org/r/20261205-sched-tfilter3-v1-1-ec7237e72988@certik.com
 
-diff --git a/drivers/watchdog/sp5100_tco.c b/drivers/watchdog/sp5100_tco.c
-index 96ff3c5d1..88f38a3e4 100644
---- a/drivers/watchdog/sp5100_tco.c
-+++ b/drivers/watchdog/sp5100_tco.c
-@@ -271,6 +271,24 @@ static bool sp5100_tco_allow_unreserved_mmio(struct sp5100_tco *tco,
- 	       dmi_check_system(sp5100_tco_unreserved_mmio_dmi);
+Tested: W=1 x86_64 and i386 builds of act_api.o, act_gact.o and
+cls_matchall.o had zero warnings on base and v2. Strict checkpatch
+found no issues. In KVM, the original flower request hung on base and
+returned EEXIST with extack on v2. A matchall collision showed the
+same result. Distinct indices, concurrent requests and 50 action
+teardown cycles completed on both. Matched gact/matchall tdc: 52 passes
+and no failures on both; four selected flower cases also passed on
+both. The v2 guest booted and shut down normally.
+
+This was found and the fix prepared with AI coding tools (OpenAI Codex
+agents, with review by Claude). I went over the analysis, the review
+and the patch before signing off.
+
+ include/net/act_api.h |  3 +++
+ net/sched/act_api.c   | 39 ++++++++++++++++++++++++++++++++++++++-
+ 2 files changed, 41 insertions(+), 1 deletion(-)
+
+diff --git a/include/net/act_api.h b/include/net/act_api.h
+index fd03f6319..59b7f5c99 100644
+--- a/include/net/act_api.h
++++ b/include/net/act_api.h
+@@ -7,6 +7,7 @@
+ */
+ 
+ #include <linux/refcount.h>
++#include <linux/xarray.h>
+ #include <net/flow_offload.h>
+ #include <net/sch_generic.h>
+ #include <net/pkt_sched.h>
+@@ -16,6 +17,7 @@
+ struct tcf_idrinfo {
+ 	struct mutex	lock;
+ 	struct idr	action_idr;
++	struct xarray	pending_owners;
+ 	struct net	*net;
+ };
+ 
+@@ -168,6 +170,7 @@ int tc_action_net_init(struct net *net, struct tc_action_net *tn,
+ 	tn->idrinfo->net = net;
+ 	mutex_init(&tn->idrinfo->lock);
+ 	idr_init(&tn->idrinfo->action_idr);
++	xa_init(&tn->idrinfo->pending_owners);
+ 	return err;
  }
  
-+/*
-+ * The HP t630 Thin Client firmware leaves EFCH_PM_DECODEEN_WDT_TMREN clear,
-+ * so the watchdog reports itself disabled. As on later EFCH versions, this
-+ * bit both enables decoding of EFCH_PM_WDT_ADDR and starts the timer.
-+ * The firmware also places the integrated GPU's register BAR at
-+ * EFCH_PM_WDT_ADDR, so on this system set the bit, but access the
-+ * watchdog only through its ACPI MMIO alias.
-+ */
-+static const struct dmi_system_id sp5100_tco_efch_alias_only_dmi[] = {
-+	{
-+		.matches = {
-+			DMI_MATCH(DMI_SYS_VENDOR, "HP"),
-+			DMI_MATCH(DMI_PRODUCT_NAME, "HP t630 Thin Client"),
-+		},
-+	},
-+	{}
-+};
+diff --git a/net/sched/act_api.c b/net/sched/act_api.c
+index e142d33dc..da1c1e287 100644
+--- a/net/sched/act_api.c
++++ b/net/sched/act_api.c
+@@ -15,6 +15,7 @@
+ #include <linux/kmod.h>
+ #include <linux/err.h>
+ #include <linux/module.h>
++#include <linux/sched/task.h>
+ #include <net/net_namespace.h>
+ #include <net/sock.h>
+ #include <net/sch_generic.h>
+@@ -366,6 +367,15 @@ static void tcf_action_cleanup(struct tc_action *p)
+ 	free_tcf(p);
+ }
+ 
++static void tcf_idr_release_owner(struct tcf_idrinfo *idrinfo, u32 index)
++{
++	struct task_struct *owner;
 +
- static u32 sp5100_tco_request_region(struct device *dev,
- 				     u32 mmio_addr,
- 				     const char *dev_name)
-@@ -527,14 +545,24 @@ static int sp5100_tco_setupdevice(struct device *dev,
- 		break;
- 	case efch:
- 		dev_name = SB800_DEVNAME;
--		val = sp5100_tco_read_pm_reg8(EFCH_PM_DECODEEN);
--		if (val & EFCH_PM_DECODEEN_WDT_TMREN)
--			mmio_addr = EFCH_PM_WDT_ADDR;
--
- 		val = sp5100_tco_read_pm_reg8(EFCH_PM_ISACONTROL);
- 		if (val & EFCH_PM_ISACONTROL_MMIOEN)
- 			alt_mmio_addr = EFCH_PM_ACPI_MMIO_ADDR +
- 				EFCH_PM_ACPI_MMIO_WDT_OFFSET;
++	owner = xa_erase(&idrinfo->pending_owners, index);
++	if (owner)
++		put_task_struct(owner);
++}
 +
-+		val = sp5100_tco_read_pm_reg8(EFCH_PM_DECODEEN);
-+		if (dmi_check_system(sp5100_tco_efch_alias_only_dmi)) {
-+			if (alt_mmio_addr &&
-+			    !(val & EFCH_PM_DECODEEN_WDT_TMREN)) {
-+				dev_info(dev, "Enabling watchdog timer\n");
-+				sp5100_tco_update_pm_reg8(EFCH_PM_DECODEEN, 0xff,
-+							  EFCH_PM_DECODEEN_WDT_TMREN);
-+			}
-+			break;
+ static int __tcf_action_put(struct tc_action *p, bool bind)
+ {
+ 	struct tcf_idrinfo *idrinfo = p->idrinfo;
+@@ -375,6 +385,7 @@ static int __tcf_action_put(struct tc_action *p, bool bind)
+ 		atomic_dec(&p->tcfa_bindcnt);
+ 	if (refcount_dec_and_test(&p->tcfa_refcnt)) {
+ 		idr_remove(&idrinfo->action_idr, p->tcfa_index);
++		tcf_idr_release_owner(idrinfo, p->tcfa_index);
+ 		mutex_unlock(&idrinfo->lock);
+ 
+ 		tcf_action_cleanup(p);
+@@ -875,6 +886,7 @@ void tcf_idr_cleanup(struct tc_action_net *tn, u32 index)
+ 	mutex_lock(&idrinfo->lock);
+ 	/* Remove ERR_PTR(-EBUSY) allocated by tcf_idr_check_alloc */
+ 	WARN_ON(!IS_ERR(idr_remove(&idrinfo->action_idr, index)));
++	tcf_idr_release_owner(idrinfo, index);
+ 	mutex_unlock(&idrinfo->lock);
+ }
+ EXPORT_SYMBOL(tcf_idr_cleanup);
+@@ -893,6 +905,7 @@ int tcf_idr_check_alloc(struct tc_action_net *tn, u32 *index,
+ {
+ 	struct tcf_idrinfo *idrinfo = tn->idrinfo;
+ 	struct tc_action *p;
++	struct task_struct *owner;
+ 	int ret;
+ 	u32 max;
+ 
+@@ -904,8 +917,9 @@ int tcf_idr_check_alloc(struct tc_action_net *tn, u32 *index,
+ 			/* This means that another process allocated
+ 			 * index but did not assign the pointer yet.
+ 			 */
++			owner = xa_load(&idrinfo->pending_owners, *index);
+ 			rcu_read_unlock();
+-			return -EAGAIN;
++			return owner == current ? -EDEADLK : -EAGAIN;
+ 		}
+ 
+ 		if (!p) {
+@@ -940,6 +954,18 @@ int tcf_idr_check_alloc(struct tc_action_net *tn, u32 *index,
+ 	mutex_lock(&idrinfo->lock);
+ 	ret = idr_alloc_u32(&idrinfo->action_idr, ERR_PTR(-EBUSY), index, max,
+ 			    GFP_KERNEL);
++	if (!ret) {
++		get_task_struct(current);
++		owner = xa_store(&idrinfo->pending_owners, *index, current,
++				 GFP_KERNEL);
++		if (xa_is_err(owner)) {
++			idr_remove(&idrinfo->action_idr, *index);
++			put_task_struct(current);
++			ret = xa_err(owner);
++		} else if (WARN_ON_ONCE(owner)) {
++			put_task_struct(owner);
 +		}
-+
-+		if (val & EFCH_PM_DECODEEN_WDT_TMREN)
-+			mmio_addr = EFCH_PM_WDT_ADDR;
- 		break;
- 	default:
- 		return -ENODEV;
-
----
-base-commit: f6e631428189341348f5607f640675ad37245a63
-change-id: 20261209-sp5100-t630-quirk-c5a31e08b039
-
-Best regards,
---  
-Adam Banko <banko.adam@gmail.com>
++	}
+ 	mutex_unlock(&idrinfo->lock);
+ 
+ 	/* N binds raced for action allocation,
+@@ -958,6 +984,7 @@ void tcf_idrinfo_destroy(const struct tc_action_ops *ops,
+ 	struct idr *idr = &idrinfo->action_idr;
+ 	bool mutex_taken = false;
+ 	struct tc_action *p;
++	struct task_struct *owner;
+ 	unsigned long id = 1;
+ 	unsigned long tmp;
+ 	int ret;
+@@ -978,6 +1005,10 @@ void tcf_idrinfo_destroy(const struct tc_action_ops *ops,
+ 	if (mutex_taken)
+ 		rtnl_unlock();
+ 	idr_destroy(&idrinfo->action_idr);
++	id = 0;
++	xa_for_each(&idrinfo->pending_owners, id, owner)
++		put_task_struct(owner);
++	xa_destroy(&idrinfo->pending_owners);
+ }
+ EXPORT_SYMBOL(tcf_idrinfo_destroy);
+ 
+@@ -1354,6 +1385,7 @@ void tcf_idr_insert_many(struct tc_action *actions[], int init_res[])
+ 		mutex_lock(&idrinfo->lock);
+ 		/* Replace ERR_PTR(-EBUSY) allocated by tcf_idr_check_alloc */
+ 		idr_replace(&idrinfo->action_idr, a, a->tcfa_index);
++		tcf_idr_release_owner(idrinfo, a->tcfa_index);
+ 		mutex_unlock(&idrinfo->lock);
+ 	}
+ }
+@@ -1463,6 +1495,11 @@ struct tc_action *tcf_action_init_1(struct net *net, struct tcf_proto *tp,
+ 		err = a_o->init(net, nla, est, &a, tp, userflags.value | flags,
+ 				extack);
+ 	}
++	if (err == -EDEADLK) {
++		NL_SET_ERR_MSG_MOD(extack,
++				   "Action index already reserved by this request");
++		err = -EEXIST;
++	}
+ 	if (err < 0)
+ 		goto err_out;
+ 	*init_res = err;
+-- 
+2.43.0
 
