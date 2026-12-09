@@ -1,91 +1,114 @@
-From: Dave Airlie <airlied@redhat.com>
-Date: Wed, 09 Dec 2026 18:38:12 +1000
-Subject: [PATCH v2] drm/nouveau: don't wait for buffer idle on every move
-MIME-Version: 1.0
+From: Bin Luo <luob87709@gmail.com>
+To: Namjae Jeon <linkinjeon@kernel.org>
+Cc: Sergey Senozhatsky <senozhatsky@chromium.org>, 
+ Tom Talpey <tom@talpey.com>, ChenXiaoSong <chenxiaosong@chenxiaosong.com>, 
+ linux-cifs@vger.kernel.org, linux-kernel@vger.kernel.org
+Subject: [PATCH v2] ksmbd: fix deadlock between startup_lock and
+ ipc_timer_work
+Date: Wed, 09 Dec 2026 16:48:12 +0800
+Message-ID: <20261209084812.364-1-luob87709@gmail.com>
 Content-Type: text/plain; charset="utf-8"
-Content-Transfer-Encoding: 7bit
-Message-Id: <20261209-nouveau-bo-wait-v2-1-ebf21c4d9026@redhat.com>
-X-B4-Tracking: v=1; b=H4sIAAAAAAAC/3WNOw7CMBAFrxJtzSLbOOFTcQ+Uwp8N3oIY2YkBR
- bk7Jj3ljPTmLZApMWW4NAskKpw5jhXUrgEXzHgnZF8ZlFCdVOKMY5wLmRltxJfhCekkB9d562z
- bQl09Ew383oq3vnLgPMX02Q6K/Nn/rSJR4qC7gyYtjtL5ayIfzLR38QH9uq5f6n5NPq8AAAA=
-X-Change-ID: 20261209-nouveau-bo-wait-e81fc6dbcb55
-To: Lyude Paul <lyude.paul@maintainer.cc>, 
- Danilo Krummrich <dakr@kernel.org>, David Airlie <airlied@gmail.com>
-Cc: dri-devel@lists.freedesktop.org, nouveau@lists.freedesktop.org, 
- Dave Airlie <airlied@redhat.com>
-X-Mailer: b4 0.14.3
-X-Developer-Signature: v=1; a=openpgp-sha256; l=1803; i=airlied@redhat.com;
- h=from:subject:message-id; bh=ph9K4Ne7Oh+Q+ODsHJCzmgyml7WPfya/NvDEHKkDHu4=;
- b=owEBbQKS/ZANAwAKAQx081l5xIa+AcsmYgBrGRN3eM/8Pa5EehSwr/zpyXbSI90zjWNBAAMpJ
- A8/i4zp7EeJAjMEAAEKAB0WIQQQptkdobBb0p9t66wMdPNZecSGvgUCaxkTdwAKCRAMdPNZecSG
- vprbD/4u0TbVz1pc4haBwazTonuri3ipt3tgmNpYSpkFkm5sM6AAp3RMTEjjpULcsFeuYoHCKSc
- 07hiAU9sN5YmkhUVDJDUGggBGuKuh7YD2asfHtEJU5rQ2nTy0iGX2wAWfUV2+DxsaDOKnHEM+x5
- wNtgwapCvxha54KofiTn9S5ikqjG/4HE5TJV7S4vjqTwXy/CXoF38WHqOCnTQxTLA24BfUqTfS+
- qaHRKyHBq/JvcHLnCN+UyOoqk19QXgXpvvCqicXQC29zwr+iso3rZhKbKeF00tZXfLn9HPYuKee
- J8TmKRdjUYoGla1SrowN8HE4g6ssTVvz4PJSOeFk/7lkBYBJnIaV3qegJFYoPij0RS/b3wW5So2
- d20OEc5ksQ61ZZcT4M/aKEov8zgrO2JYxCkxspg+QBN5Q/NiDejlzI5V2iJN8Qw5hs7VdfXXHwO
- onA3Ifo8wCKI2hulN7T0+JC/chPbM0ns5ZBCGmce8plXyQGOOU8xmGoH3JqHNloe00vqd5CRjx1
- V8QPllNBvNY+03P+u0xuSHjZpcRHSqcl7BC5o0Z22T5uutAQWLiKsvBlyY1vKSn5e+HfI9e10zs
- clH/w27RNVL7MgNKcgcCU1TMmg55g6637lI6Of1lUrUJh8Q1LqBx11hVTmZj0Vpt9YgiGya7gO8
- +EK388k/L7Pwqtg==
-X-Developer-Key: i=airlied@redhat.com; a=openpgp;
- fpr=10A6D91DA1B05BD29F6DEBAC0C74F35979C486BE
-X-Endpoint-Received: by B4 Relay for airlied@redhat.com/default with auth_id=1321
+Content-Transfer-Encoding: 8bit
+MIME-Version: 1.0
+X-Mailer: b4 0.16.0
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1796806092; l=3624;
+ i=luob87709@gmail.com; h=from:subject:message-id;
+ bh=sTwTifWLOvkNLJVRm0e8OhTsbsvrVFKVCcfTFLLnPM4=;
+ b=HcFTOBpM9tPvh1t+RTNZX10baO7t9ByRbMi8XbJ14rGMaSKFYHcPomsGJCEVIP5pqZSXNVpub
+ COI9Kp+XAIhBTHrdj1YYliu+gN6ixTandvBsxCGW6bp2V2iYKKeaYB8
+X-Developer-Key: i=luob87709@gmail.com; a=ed25519;
+ pk=qac/JyfPpjPD91IsbcZY5AvHG2LdM5meIPeVzh4kuN0=
+X-Endpoint-Received: by B4 Relay for luob87709@gmail.com/default with auth_id=1739
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-When bo waits were moved into drivers, nouveau took the big hammer
-approach and waited on every move.
+From: Bin Luo <luob87709@gmail.com>
 
-Null moves can be skipped.
+ksmbd_ipc_soft_reset() acquires startup_lock and then calls
+cancel_delayed_work_sync(&ipc_timer_work) while holding it. However,
+ipc_timer_heartbeat() calls __ipc_heartbeat(), which acquires
+startup_lock when a heartbeat request fails. This creates an AB-BA
+deadlock between startup_lock and ipc_timer_work:
 
-Due to async VM_BIND jobs, TT/VRAM moves must wait for bookkeeping
-reservations.
+  CPU0                                CPU1
+  ----                                ----
+  ksmbd_ipc_soft_reset()              ipc_timer_heartbeat()
+    mutex_lock(&startup_lock)           __ipc_heartbeat()
+                                          mutex_lock(&startup_lock)
+    cancel_delayed_work_sync(&ipc_timer_work)
 
-v2: wait on all moves from TT/VRAM rather than relying on
-nouveau_fence_sync(), which skips BOOKKEEP fences (Sashiko).
+This is reproducible via Generic Netlink startup followed by a hard
+reset through /sys/class/ksmbd-control/kill_server while the heartbeat
+worker is executing, triggering lockdep's circular locking warning:
 
-Signed-off-by: Dave Airlie <airlied@redhat.com>
+  WARNING: possible circular locking dependency detected
+  init/1 is trying to acquire lock:
+  ((work_completion)(&(&ipc_timer_work)->work)) at: __flush_work+0x52a/0xc40
+  but task is already holding lock:
+  (startup_lock) at: ksmbd_ipc_soft_reset+0x17/0x40
+  which lock already depends on the new lock.
+  -> #1 (startup_lock):
+         ipc_timer_heartbeat+0x301/0x440
+  -> #0 ((work_completion)(&(&ipc_timer_work)->work)):
+         cancel_delayed_work_sync+0x85/0xb0
+         ksmbd_ipc_soft_reset+0x2d/0x40
+         kill_server_store+0x62/0x230
+
+Fix this by ensuring server_conf.state is set to SERVER_STATE_RESETTING
+(when still configurable) and clearing ksmbd_tools_pid under
+startup_lock, then dropping startup_lock before calling
+cancel_delayed_work_sync(&ipc_timer_work). Because handle_startup_event()
+checks ksmbd_server_configurable() under startup_lock, no concurrent
+startup event can reschedule ipc_timer_work while the reset is in
+progress.
+
+Also re-check ksmbd_server_running() under startup_lock in
+__ipc_heartbeat() after a failed heartbeat request and return 0 when
+the server is no longer running, so an in-flight heartbeat that fails
+because ksmbd_ipc_soft_reset() just zeroed ksmbd_tools_pid does not log
+a spurious timeout error or queue a stale SERVER_CTRL_TYPE_RESET work
+item.
+
+Fixes: 0626e6641f6b ("cifsd: add server handler for central processing and tranport layers")
+Signed-off-by: Bin Luo <luob87709@gmail.com>
 ---
 Changes in v2:
-- Handle sashiko review, and just ship sync for new bos
-- Link to v1: https://lore.kernel.org/r/20261209-nouveau-bo-wait-v1-1-f4634e4071cd@redhat.com
----
- drivers/gpu/drm/nouveau/nouveau_bo.c | 9 ++++++---
- 1 file changed, 6 insertions(+), 3 deletions(-)
+- Re-check ksmbd_server_running() under startup_lock in __ipc_heartbeat()
+  after a failed heartbeat request so an in-flight heartbeat racing with
+  ksmbd_ipc_soft_reset() returns 0 instead of queueing a stale
+  SERVER_CTRL_TYPE_RESET work item (reported by Sashiko AI review).
 
-diff --git a/drivers/gpu/drm/nouveau/nouveau_bo.c b/drivers/gpu/drm/nouveau/nouveau_bo.c
-index 6dcb92575eb4..6f4fc45fe398 100644
---- a/drivers/gpu/drm/nouveau/nouveau_bo.c
-+++ b/drivers/gpu/drm/nouveau/nouveau_bo.c
-@@ -1154,6 +1154,12 @@ nouveau_bo_move(struct ttm_buffer_object *bo, bool evict,
- 	struct nouveau_drm_tile *new_tile = NULL;
- 	int ret = 0;
+ fs/smb/server/transport_ipc.c | 8 +++++++-
+ 1 file changed, 7 insertions(+), 1 deletion(-)
+
+diff --git a/fs/smb/server/transport_ipc.c b/fs/smb/server/transport_ipc.c
+index e8dfc42a1d08..894f0f5a9b0e 100644
+--- a/fs/smb/server/transport_ipc.c
++++ b/fs/smb/server/transport_ipc.c
+@@ -995,6 +995,10 @@ static int __ipc_heartbeat(void)
+ 	}
  
-+	if (old_reg && old_reg->mem_type != TTM_PL_SYSTEM) {
-+		ret = ttm_bo_wait_ctx(bo, ctx);
-+		if (ret)
-+			return ret;
+ 	mutex_lock(&startup_lock);
++	if (!ksmbd_server_running()) {
++		mutex_unlock(&startup_lock);
++		return 0;
 +	}
-+
- 	if (new_reg->mem_type == TTM_PL_TT) {
- 		ret = nouveau_ttm_tt_bind(bo->bdev, bo->ttm, new_reg);
- 		if (ret)
-@@ -1162,9 +1168,6 @@ nouveau_bo_move(struct ttm_buffer_object *bo, bool evict,
+ 	WRITE_ONCE(server_conf.state, SERVER_STATE_RESETTING);
+ 	server_conf.ipc_last_active = 0;
+ 	ksmbd_tools_pid = 0;
+@@ -1028,9 +1032,11 @@ void ksmbd_ipc_release(void)
+ void ksmbd_ipc_soft_reset(void)
+ {
+ 	mutex_lock(&startup_lock);
++	if (ksmbd_server_configurable())
++		WRITE_ONCE(server_conf.state, SERVER_STATE_RESETTING);
+ 	ksmbd_tools_pid = 0;
+-	cancel_delayed_work_sync(&ipc_timer_work);
+ 	mutex_unlock(&startup_lock);
++	cancel_delayed_work_sync(&ipc_timer_work);
+ }
  
- 	drm_gpuvm_bo_gem_evict(obj, evict);
- 	nouveau_bo_move_ntfy(bo, new_reg);
--	ret = ttm_bo_wait_ctx(bo, ctx);
--	if (ret)
--		goto out_ntfy;
- 
- 	if (drm->client.device.info.family < NV_DEVICE_INFO_V0_TESLA) {
- 		ret = nouveau_bo_vm_bind(bo, new_reg, &new_tile);
-
----
-base-commit: 292ac9b693fa0ccb541abb54c60a8507507ce364
-change-id: 20261209-nouveau-bo-wait-e81fc6dbcb55
-
-Best regards,
+ int ksmbd_ipc_init(void)
 -- 
-Dave Airlie <airlied@redhat.com>
+2.43.0
+
 
