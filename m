@@ -1,17 +1,13 @@
 From: David Heidelberg <david@ixit.cz>
-Subject: [PATCH v10 0/2] Input: support for STM FTS5
-Date: Thu, 10 Dec 2026 00:07:22 +0100
-Message-Id: <20261210-stmfts5-v10-0-e3b112c55617@ixit.cz>
+Date: Thu, 10 Dec 2026 00:07:23 +0100
+Subject: [PATCH v10 1/2] arm64: dts: qcom: sdm845-google: Group touchscreen
+ pins, add mode-switch pin
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-X-B4-Tracking: v=1; b=H4sIAAAAAAAC/13Qy07DMBAF0F9BXmM0M36MzYr/QCziF/WCFiVRV
- Kj67zhFqpMuZ+xzNboXMeWx5km8Pl3EmJc61dOxDQjPTyIehuNnljW1hSAgC4RaTvNXmScjg2a
- FWEJiRaL9/h5zqedb1PtHmw91mk/jzy15wXX7n6EA7xkLSpBEURsX/BCte6vnOr/EX7EmLLRRa
- LqiphhCdCpnbzzulepKg+pKNWXSwNbFkggelN4q35VuyuqSbXviFMxema4cQlemKYisOHnynu1
- e2a482K7seiGUUOxQHONDG7xV3BU3pQejlMOYQD0ot1G06dCtF5ZYtM8UnSl75e8KkTYdeolSD
- YE0x6QoQlfX6/UPDD1SNE0CAAA=
-X-Change-ID: 20260214-stmfts5-b47311fbd732
+Message-Id: <20261210-stmfts5-v10-1-e3b112c55617@ixit.cz>
+References: <20261210-stmfts5-v10-0-e3b112c55617@ixit.cz>
+In-Reply-To: <20261210-stmfts5-v10-0-e3b112c55617@ixit.cz>
 To: Abel Vesa <abelvesa@kernel.org>, 
  Alexandre Torgue <alexandre.torgue@foss.st.com>, 
  Bjorn Andersson <andersson@kernel.org>, Conor Dooley <conor+dt@kernel.org>, 
@@ -25,145 +21,96 @@ Cc: Petr Hodina <petr.hodina@protonmail.com>, devicetree@vger.kernel.org,
  linux-input@vger.kernel.org, linux-kernel@vger.kernel.org, 
  linux-stm32@st-md-mailman.stormreply.com, phone-devel@vger.kernel.org, 
  David Heidelberg <david@ixit.cz>, 
- Marco Mattiolo <marco.mattiolo@hotmail.it>, 
- Konrad Dybcio <konrad.dybcio@oss.qualcomm.com>, 
- Dmitry Baryshkov <dmitry.baryshkov@oss.qualcomm.com>, 
- Abel Vesa <abel.vesa@oss.qualcomm.com>
+ Marco Mattiolo <marco.mattiolo@hotmail.it>
 X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=openpgp-sha256; l=5301; i=david@ixit.cz;
- h=from:subject:message-id; bh=TAhjP+RD0gcTdQyOTe1nJN/60tHNsqoXqUvAI+yTG5U=;
- b=owEBbQKS/ZANAwAIAWACP8TTSSByAcsmYgBrGd8sVrulKhupqDShEO/yG0ghwbYYZLuw/3jpD
- 90enu1g7YWJAjMEAAEIAB0WIQTXegnP7twrvVOnBHRgAj/E00kgcgUCaxnfLAAKCRBgAj/E00kg
- cp8DEACHUcxp04FNRsDVrXLM1IwBexMrVYhYMVCPB6YAaraeBXpiMFSj37YkJelXIzuEwskL33V
- M+IzVX1EdZYU09C9veDCbTm+RhML6Sp0ZNvN9j0ajRxwxNr6qZgybqgwOW/Y+n5il3lvHZek9hh
- xpvuz8AlPaJIvAJAx43utyEzWt48UyUKkfogOnrm5ok1LI+13t7pml5mrJizGFAx6OxtW08LoRL
- 4X1nf8voFnJdX1dzhPdKFioFq3iQGQY1jeB9r2UOiHzH2cJtmBBWLY1xgWko9Yj+rM9qXeenPpi
- LQC7GZc/xgsYvgO8XwACV0ckGab3cAauxDO/Oz+uzldM7CtR2QoyYOC2boU/1sxx+rMY2cHTWMA
- DBaGPe8VrkRPc7aEFRFM6B56Ccg+pIWzxLDKWqlLk/an9xtMuu8uOJ35LmlIK5eDGktchy7wK/T
- 8OSPiJ7ebXT+nFxBbl17lLZax/AURiz7mAm3wnNyN20msyu2/fIJC4SldFTTHn4uZ9E6jPQIk0K
- Z8UA/BwZMKY75PuUnN7m90v/87+7xbFPZY7hIPN/m7KTn3UhczafFqJtKuL2JY9o0p2ylCmlUol
- SZ213M2OZpWr+uB3Bbjqcfj+Z2ddJw1w9akW5019UEkFKVOeQEDNZBH3xbJuJt6xQO6qAbkWPaT
- OJnN3yS07OAXe9g==
+X-Developer-Signature: v=1; a=openpgp-sha256; l=1905; i=david@ixit.cz;
+ h=from:subject:message-id; bh=CHmiKsc3WT1MP3L8hh4ewze42NWey31LhaccXhjGdTg=;
+ b=owEBbQKS/ZANAwAIAWACP8TTSSByAcsmYgBrGd8s3AABz/pIjD/ITUK99aZ+0ZbHc5IhYxVYW
+ SGQfLOt6ImJAjMEAAEIAB0WIQTXegnP7twrvVOnBHRgAj/E00kgcgUCaxnfLAAKCRBgAj/E00kg
+ ctHkEACQvWFtQmDzkTudeo+SB6lLtlfJOJOhXIgb0el6qPenMnK1PPrgiZb2G2weMn0pLvBSEvD
+ 3OCR+ETg1cngdoKBuyUPrNzjhKSzj7Zq0jKKShAkWXl2yg/KoYQbNuFpKkZkxdZalpEfBwjzRVk
+ fEV9XcB3jRdEcrF5ivt23iOmFwha/STkOowo3sHQ3ipw7fz4r+4gV3+zY4yFeoliqFcvOBnugY9
+ CUZ8Kp+D3n4N1wJv6uZhgYxa5n0tEgEwGmH0XB2UHRMXWcI6OqkKGFn19FwtLOmwZGG5vmnLUQB
+ J7mn3/164E3ebXaa8AX6n6Nw14jztP4OgQO9mBM/L9+bsHK83vN+xzhnoVgSdJoslmwn1nc9gXJ
+ +DcWkW4o0tB6fodY5GmQ00+9ijK6pK0ge6c2kbfopTfhXjPRugbqTDf20TNTzoMcvJW1OSYAiQ1
+ PsPt5Icfiag62LZfa78KdgAtg1XV6eQMb8genH746cmanMcSYQjeVhAqnRFTsRJgBVCXCWMqx5c
+ gUJ1enQvAOoYJnj7QMhjFm3NhzqIr6rvL9T9HOf9A3Ebao8x751h8WBXO9olIcOvnxJzgd0lAOn
+ 00CI1lO3WGLhzYyjk0iOw9w3CDsVfzDluz2L12GtL9GP9x869RMgLbau9+Tt1AbE6XJn5a1Uwto
+ 4bawCePEnRP94FQ==
 X-Developer-Key: i=david@ixit.cz; a=openpgp;
  fpr=D77A09CFEEDC2BBD53A7047460023FC4D3492072
 X-Endpoint-Received: by B4 Relay for david@ixit.cz/default with auth_id=355
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-Note: v10 sent to prevent imediate changes due to Pixel 3 XL touchscreen
-upstreaming, so let's do the pin grouping here.
+From: Marco Mattiolo <marco.mattiolo@hotmail.it>
 
-Used on various phones. Minimal viable driver.
+Pixel 3 and Pixel 3 XL use different touchscreen controllers on the same
+pins: reset on gpio99, interrupt on gpio125, and the AP/SLPI I2C bus
+switch on gpio136. Move the reset and interrupt pin configuration into a
+single touchscreen-default-state, add the switch pin to it, and use the
+grouped state on blueline.
 
-Includes device-tree enabling touchscreen on Pixel 3.
-Also, tested on Xiaomi Mi 8 (device-tree is not yet inside the mainline).
-
-What is missing:
- - switching between AP and SLPI mode (to be able to wake up phone by touch)
- - firmware loading
- - anything above basic touch
-
+Suggested-by: David Heidelberg <david@ixit.cz>
+Signed-off-by: Marco Mattiolo <marco.mattiolo@hotmail.it>
 Signed-off-by: David Heidelberg <david@ixit.cz>
 ---
-Changes in v10:
-- Imported Marco's patch to group the pins, so we don't change it just
-  after merging with Pixel 3 XL touchscreen support.
-  In the stmfts5 node changed the pinctrl to the group pin.
-- Rebased against next-20261208.
-- Link to v9: https://patch.msgid.link/20261123-stmfts5-v9-1-3ab247cd32c0@ixit.cz
-
-Changes in v9:
-- Only Device-tree patch remains, rebased against next-20261120.
-- Link to v8: https://patch.msgid.link/20260925-stmfts5-v8-0-0fcf49e2c85f@ixit.cz
-
-Changes in v8:
-- Split DT binding example changes into own commit (Krzysztof, Dmitry)
-- Refectored the stmfts_power_on fix. (Dmitry)
-- Added ABS_MT_TOOL_TYPE. (Dmitry, Sashiko)
-- Link to v7: https://patch.msgid.link/20260907-stmfts5-v7-0-4a53381cd038@ixit.cz
-
-Changes in v7:
-- Added 'Input: stmfts - wait for controller ready after reset',
-  the waiting is done for both FTS4 and FTS5, similarly to the
-  downstream driver. Should improve reliability everywhere.
-- Link to v6: https://patch.msgid.link/20260906-stmfts5-v6-0-50fbf6af8718@ixit.cz
-
-Changes in v6:
-- Enable only the multi-touch scan on FTS5 sense-on (0xff was wrong,
-  only 0x01 is needed. This broke Xiaomi Mi 8 toucschreen).
-- Fixed Y-coordinate comments. (Dmitry)
-- Corrected event[0] parsing. (Dmitry)
-- Dropped checking < 0 on unsigned area. (Dmitry)
-- Dropped unnecessary i2c writes after reset. Verified against
-  downstream driver. (Dmitry, Sashiko)
-- Added pieces for supporting non-OF integration. (Sashiko)
-- Shared input open/close into one impl. (Dmitry).
-- Link to v5: https://patch.msgid.link/20260810-stmfts5-v5-0-0c737d929976@ixit.cz
-
-Changes in v5:
-- 3.3V is analog, 1.8V is digital supply. Fix that.
-- Name the error variables "err" (Dmitry)
-- Use scoped_guard() for ->running, and only set it once the scan
-  mode has actually been enabled. (Dmitry)
-- Use i2c_master_send() instead of open-coding a single-message
-  i2c_transfer(). (Dmitry)
-- Drivers may report coordinates outside the declared min/max, so
-  remove the clamping. (Dmitry)
-- BTN_TOUCH and INPUT_PROP_DIRECT are already set up by
-  input_mt_init_slots(..., INPUT_MT_DIRECT). (Dmitry)
-- Let the input core track contacts: drop the touch_id/stylus_id
-  bitmaps and the hand-rolled BTN_TOUCH reporting, and sync the frame
-  once per interrupt with input_mt_sync_frame() instead of calling
-  input_sync() per contact event. The controller pushes contacts one
-  by one into the event FIFO and only resends the ones that changed,
-  so INPUT_MT_DROP_UNUSED is wrong here and is dropped as well. (Dmitry)
-- Restore the FTS4 interrupts accidentally dropped by introduction of
-  FTS5.
-- mode-switch-gpios isn't required with stmfts5. Some designs, such as
-  Xiaomi Mi 8, has no such GPIO connected and is limited to AP mode.
-- Nit: updated example to use interrupts-extended.
-- Nit: (maximum x/y coordinate reported + 1), corrected example.
-- Link to v4: https://lore.kernel.org/r/20260409-stmfts5-v4-0-64fe62027db5@ixit.cz
-
-Changes in v4:
-- Wrap everything below enabling the supplies into stmfts_configure()
-  to avoid bunch of gotos to power off on error (Dmitry T.)
-- Finished chip specific ops and removed is_fts5. (Dmitry T.)
-- Link to v3: https://lore.kernel.org/r/20260403-stmfts5-v3-0-5da768cfd201@ixit.cz
-
-Changes in v3:
-- s/touchscreen_pins/touchscreen_irq_n. (Konrad)
-- Use interrupts-extended. (Konrad)
-- Fixed rebase conflict against 8665ceb926ec ("Input: stmfts - use guard notation when acquiring mutex")
-- Rename switch-gpios to mode-switch-gpios.
-- Do not define properties in if:then: branches. (Krzysztof)
-- Link to v2: https://lore.kernel.org/r/20260315-stmfts5-v2-0-70bc83ee9591@ixit.cz
-
-Changes in v2:
-- Fix typo in the binding s/switch-gpio/switch-gpios/.
-- Deduplacate allOf. (Rob yamllint)
-- Add missing S-off-by. (Dmitry B.)
-- Dropped irq-gpios as it's not needed. (Konrad)
-- Correct x and y touchscreen area size. (Konrad)
-- Correct reset introduction commit description. (Krzysztof)
-- Partially implemented chip specific ops. (Dmitry T.)
-- Separeted license naming cleanup into separate commit (Dmitry T.)
-- Link to v1: https://lore.kernel.org/r/20260301-stmfts5-v1-0-22c458b9ac68@ixit.cz
-
----
-Marco Mattiolo (1):
-      arm64: dts: qcom: sdm845-google: Group touchscreen pins, add mode-switch pin
-
-Petr Hodina (1):
-      arm64: dts: qcom: sdm845-google: Add STM FTS touchscreen support
-
- .../arm64/boot/dts/qcom/sdm845-google-blueline.dts | 19 ++++++++++++-
  arch/arm64/boot/dts/qcom/sdm845-google-common.dtsi | 31 ++++++++++++++--------
- 2 files changed, 38 insertions(+), 12 deletions(-)
----
-base-commit: 9506959bd8b31926e29de94eb4edadf4ff2b1653
-change-id: 20260214-stmfts5-b47311fbd732
+ 1 file changed, 20 insertions(+), 11 deletions(-)
 
-Best regards,
---  
-David Heidelberg <david@ixit.cz>
+diff --git a/arch/arm64/boot/dts/qcom/sdm845-google-common.dtsi b/arch/arm64/boot/dts/qcom/sdm845-google-common.dtsi
+index d811f7cf35e48..9a5ff3babc6e4 100644
+--- a/arch/arm64/boot/dts/qcom/sdm845-google-common.dtsi
++++ b/arch/arm64/boot/dts/qcom/sdm845-google-common.dtsi
+@@ -722,28 +722,37 @@ cam_front_aux_avdd_default: cam-avdd-aux-default-state {
+ 
+ 	cam_front_reset_default: cam-front-reset-default-state {
+ 		pins = "gpio21";
+ 		function = "gpio";
+ 		drive-strength = <2>;
+ 		bias-disable;
+ 	};
+ 
+-	touchscreen_reset: ts-reset-state {
+-		pins = "gpio99";
+-		function = "gpio";
+-		drive-strength = <8>;
+-		bias-pull-up;
+-	};
++	touchscreen_default: touchscreen-default-state {
++		reset-pins {
++			pins = "gpio99";
++			function = "gpio";
++			drive-strength = <8>;
++			bias-pull-up;
++		};
+ 
+-	touchscreen_pins: ts-pins-gpio-state {
+-		pins = "gpio125";
+-		function = "gpio";
+-		drive-strength = <2>;
+-		bias-disable;
++		irq-pins {
++			pins = "gpio125";
++			function = "gpio";
++			drive-strength = <2>;
++			bias-disable;
++		};
++
++		switch-pins {
++			pins = "gpio136";
++			function = "gpio";
++			drive-strength = <2>;
++			bias-disable;
++		};
+ 	};
+ };
+ 
+ &uart6 {
+ 	pinctrl-0 = <&qup_uart6_4pin>;
+ 
+ 	status = "okay";
+ 
+
+-- 
+2.55.0
 
