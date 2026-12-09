@@ -1,218 +1,97 @@
-From: Jim Cromie <jim.cromie@gmail.com>
-Date: Tue, 08 Dec 2026 17:47:33 -0700
-Subject: [PATCH v4 5/5] dyndbg: Batch classmap param bit-changes
+From: Minhang Zhang <sesame_h@qq.com>
+Subject: [PATCH RESEND v2 0/3] KVM: arm64: Fix RAS trapping, DISR state and
+ MTE_frac validation
+Date: Wed, 09 Dec 2026 09:06:30 +0800
+Message-Id: <20261209-kvmarm-resend-v2-20261208-v2-0-d5668bd97691@qq.com>
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261208-jump-batch-261128-v4-5-8ed8e73f9dd7@gmail.com>
-References: <20261208-jump-batch-261128-v4-0-8ed8e73f9dd7@gmail.com>
-In-Reply-To: <20261208-jump-batch-261128-v4-0-8ed8e73f9dd7@gmail.com>
-To: Thomas Gleixner <tglx@kernel.org>, Ingo Molnar <mingo@redhat.com>, 
- Borislav Petkov <bp@alien8.de>, Dave Hansen <dave.hansen@linux.intel.com>, 
- x86@kernel.org, "H. Peter Anvin" <hpa@zytor.com>, 
- Peter Zijlstra <peterz@infradead.org>, Josh Poimboeuf <jpoimboe@kernel.org>, 
- Jason Baron <jbaron@akamai.com>, Alice Ryhl <aliceryhl@google.com>, 
- Steven Rostedt <rostedt@goodmis.org>, Ard Biesheuvel <ardb@kernel.org>, 
- Andrew Morton <akpm@linux-foundation.org>
-Cc: linux-kernel@vger.kernel.org, Jim Cromie <jim.cromie@gmail.com>
+X-B4-Tracking: v=1; b=H4sIAJapGGsC/z2MwQrCMBAFf6Xs2YW4WFHP9upBj+Jhk2ztIo2yg
+ SCU/rupoMd5w5sJsphKhkMzgUnRrM9UgVYNhIHTXVBjZSBH2zW5HT7KyDaiSZYUsRD+TZB9G31
+ 03FML9f8y6fX9bV/h3F260xFudfecBb1xCsNS9ptfbBEwzx/YQDORlAAAAA==
+X-Change-ID: 20261208-kvmarm-resend-v2-20261208-ce95dbd0af25
+To: Marc Zyngier <maz@kernel.org>, Oliver Upton <oupton@kernel.org>
+Cc: Fuad Tabba <fuad.tabba@linux.dev>, Joey Gouly <joey.gouly@arm.com>, 
+ Steffen Eiden <seiden@linux.ibm.com>, 
+ Suzuki K Poulose <suzuki.poulose@arm.com>, 
+ Zenghui Yu <yuzenghui@huawei.com>, 
+ Catalin Marinas <catalin.marinas@arm.com>, Will Deacon <will@kernel.org>, 
+ Mark Rutland <mark.rutland@arm.com>, James Morse <james.morse@arm.com>, 
+ Ben Horgan <ben.horgan@arm.com>, linux-arm-kernel@lists.infradead.org, 
+ kvmarm@lists.linux.dev, Minhang Zhang <zhangminhang@kylinos.cn>, 
+ stable@vger.kernel.org
 X-Mailer: b4 0.14.3
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1796777259; l=6618;
- i=jim.cromie@gmail.com; s=20260203; h=from:subject:message-id;
- bh=WK7asalCrkTwv+8jidKy1XaBNtupVK/D2EcZ63X0Je8=;
- b=K4c37GG45NlMdW9cFxW3iSOvo/UYu1IGdq56p2D7SAPXNcwjPe8yYfimqFJ8YwCo95OmlzcMY
- D2Qh9fALaV/C+AqdsIPyM7wDMiCh8sm53LcS6sfeQG0s6D1ykEOtYL/
-X-Developer-Key: i=jim.cromie@gmail.com; a=ed25519;
- pk=C6E5ODlPQo7ZBynATXH9wg7K6HxP0pIXyf4s38Qw0XE=
-X-Endpoint-Received: by B4 Relay for jim.cromie@gmail.com/20260203 with auth_id=958
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1796778398; l=2927;
+ i=sesame_h@qq.com; s=20261208-kvmarm-qq; h=from:subject:message-id;
+ bh=VmXqA9FlLRsrv6OmqZwuNt0sHUfhtCgIfZcvHkvOjSI=;
+ b=MOqvkd82ydCQpn+9yehzkCQdlQW5pC865ssciwfPPBWVMRacBkx3AoUirllC8qxZhs4Rq+e8G
+ IPvKlxRWEJBBqHicpeMRUG78v0KWIEt92rpSlvWhCUNP7ojiDdewatg
+X-Developer-Key: i=sesame_h@qq.com; a=ed25519;
+ pk=3LJtvnpnyAoAfSPUlwnVpl5KvsgRTVX/LO+lD7i9MMU=
+X-Endpoint-Received: by B4 Relay for sesame_h@qq.com/20261208-kvmarm-qq with auth_id=1795
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-ddebug_apply_class_bitmap() currently calls ddebug_exec_queries() for
-each changed bit in a classmap parameter, and latter takes ddebug_lock
-and static_key_batch.
+Resending v2 to correct the email threading and submission transport.
+The code and commit messages are unchanged from the previous v2.
+The cover starts a new thread and each patch replies to this cover.
 
-Instead, call ddebug_exec_query(), and take the lock and guard ourself.
-This allows us to combine all the bits into a single batch.
+Previous v2:
+https://lore.kernel.org/kvmarm/tencent_1EE9D143682071CF561664BC2FB95E0DFA08@qq.com/
 
-1. Acquire ddebug_lock and scoped_guard(static_key_batch) directly in
-   ddebug_apply_class_bitmap(), invoking ddebug_exec_query() per
-   changed bit with the stack query buffer and propagating errors.
+This series fixes RAS trapping, virtual deferred SError state switching,
+and MTE_frac validation in arm64 KVM.
 
-2. Accumulate the final bitmap or level across the comma-separated
-   token loop in param_set_dyndbg_classnames() and invoke
-   ddebug_apply_class_bitmap() once afterward.
+Patch 1 traps RAS error record accesses whenever the host's sanitised
+ID registers report RAS, even with CONFIG_ARM64_RAS_EXTN disabled. Both
+host and protected-mode hyp HCR initialisation are covered.
 
-3. Bail out on negative returns from ddebug_apply_class_bitmap() in
-   param_set_dyndbg_classnames() and param_set_dyndbg_classes() without
-   updating *dcp->bits or *dcp->lvl, so query failures do not
-   desynchronize cached state.
+Patch 2 is a separate fix requested by Fuad Tabba. It saves and restores
+VDISR_EL2 based on host RAS support, rather than the configuration-gated
+ARM64_HAS_RAS_EXTN capability. With HCR_EL2.AMO set, guest DISR_EL1 uses
+VDISR_EL2, so leaving it unswitched can expose syndrome state between
+vCPUs scheduled on the same PE, including vCPUs belonging to different VMs.
 
-Signed-off-by: Jim Cromie <jim.cromie@gmail.com>
+Patch 3 only applies the MTE_frac compatibility rewrite when KVM's
+sanitised MTE field reports MTE2. It retains Fuad's Reviewed-by.
+
+The fixes address separate paths. Patch 3 is independent of the RAS fixes
+and can be picked independently. Patch 2 does not depend on a source
+change introduced by patch 1.
+
+Changes since v1:
+- 1/3: No code or commit-message changes (formerly 1/2).
+- 2/3: New separate VDISR_EL2 save/restore fix following Fuad's request.
+- 3/3: No code changes; add Fuad's Reviewed-by (formerly 2/2).
+
+v1 cover:
+https://lore.kernel.org/kvmarm/tencent_7F4786FE41389F6D2DF278CF72951B9CD209@qq.com/
+Fuad's request:
+https://lore.kernel.org/kvmarm/CA+EHjTxa8D_iBj1+zPdkUgMioKTdnmoVis8bzrf6_kP=Y+xjiw@mail.gmail.com/
+
+Validation:
+Based on Linux v7.4-rc5 (fe6ff8d5d675). The host sys_regs.o and nVHE
+aggregate were build-checked with CONFIG_KVM=y and ARM64_RAS_EXTN=y/n
+for v1. The new VDISR code was object-build-checked in both VHE and nVHE
+with ARM64_RAS_EXTN=y/n; the retained build objects match their logs.
+The final three-patch sequence applies to the base and produces the
+reviewed source state. No full vmlinux link, KVM runtime testing, or
+hardware reproduction of either RAS issue or the MTE issue was performed.
+
 ---
- lib/dynamic_debug.c | 97 ++++++++++++++++++++++++++++++++++++++---------------
- 1 file changed, 70 insertions(+), 27 deletions(-)
+Minhang Zhang (3):
+      KVM: arm64: Trap RAS error records whenever the host has RAS
+      KVM: arm64: Save/Restore guest DISR_EL1 whenever the host has RAS
+      KVM: arm64: Only clamp MTE_frac when the VM has MTE
 
-diff --git a/lib/dynamic_debug.c b/lib/dynamic_debug.c
-index 1659c0604b18..222877870d5e 100644
---- a/lib/dynamic_debug.c
-+++ b/lib/dynamic_debug.c
-@@ -613,25 +613,36 @@ static int ddebug_apply_class_bitmap(const struct ddebug_class_param *dcp,
- #define QUERY_SIZE 128
- 	char query[QUERY_SIZE];
- 	const struct ddebug_class_map *map = dcp->map;
--	int matches = 0;
--	int bi, ct;
-+	int bi, ct, exitcode = 0, matches = 0;
-+
-+	if (*new_bits == *old_bits)
-+		return 0;
- 
- 	v2pr_info("apply: 0x%lx to: 0x%lx\n", *new_bits, *old_bits);
- 
--	for (bi = 0; bi < map->length; bi++) {
--		if (test_bit(bi, new_bits) == test_bit(bi, old_bits))
--			continue;
-+	mutex_lock(&ddebug_lock);
-+	scoped_guard(static_key_batch) {
-+		for (bi = 0; bi < map->length; bi++) {
-+			if (test_bit(bi, new_bits) == test_bit(bi, old_bits))
-+				continue;
- 
--		snprintf(query, QUERY_SIZE, "class %s %c%s", map->class_names[bi],
--			 test_bit(bi, new_bits) ? '+' : '-', dcp->flags);
-+			snprintf(query, QUERY_SIZE, "class %s %c%s",
-+				 map->class_names[bi],
-+				 test_bit(bi, new_bits) ? '+' : '-', dcp->flags);
- 
--		ct = ddebug_exec_queries(query, NULL);
--		matches += ct;
-+			ct = ddebug_exec_query(query, NULL);
-+			if (ct < 0)
-+				exitcode = ct;
-+			else
-+				matches += ct;
- 
--		v2pr_info("bit_%d: %d matches on class: %s -> 0x%lx\n", bi,
--			  ct, map->class_names[bi], *new_bits);
-+			v2pr_info("bit_%d: %d matches on class: %s -> 0x%lx\n",
-+				  bi, ct, map->class_names[bi], *new_bits);
-+		}
- 	}
--	return matches;
-+	mutex_unlock(&ddebug_lock);
-+
-+	return exitcode ?: matches;
- }
- 
- /* stub to later conditionally add "$module." prefix where not already done */
-@@ -644,9 +655,10 @@ static int param_set_dyndbg_classnames(const char *instr, const struct kernel_pa
- {
- 	const struct ddebug_class_param *dcp = kp->arg;
- 	const struct ddebug_class_map *map = dcp->map;
--	unsigned long curr_bits, old_bits;
-+	unsigned long curr_bits = 0, old_bits = 0;
-+	unsigned int new_lvl = 0;
- 	char *cl_str, *p, *tmp;
--	int cls_id, totct = 0;
-+	int cls_id, rc, totct = 0;
- 	bool wanted;
- 
- 	cl_str = tmp = kstrdup_and_replace(instr, '\n', '\0', GFP_KERNEL);
-@@ -654,8 +666,13 @@ static int param_set_dyndbg_classnames(const char *instr, const struct kernel_pa
- 		return -ENOMEM;
- 
- 	/* start with previously set state-bits, then modify */
--	curr_bits = old_bits = *dcp->bits;
--	vpr_info("\"%s\" > %s:0x%lx\n", cl_str, KP_NAME(kp), curr_bits);
-+	if (map->map_type == DD_CLASS_TYPE_LEVEL_NAMES) {
-+		new_lvl = *dcp->lvl;
-+		vpr_info("\"%s\" > %s:%u\n", cl_str, KP_NAME(kp), new_lvl);
-+	} else {
-+		curr_bits = *dcp->bits;
-+		vpr_info("\"%s\" > %s:0x%lx\n", cl_str, KP_NAME(kp), curr_bits);
-+	}
- 
- 	for (; cl_str; cl_str = p) {
- 		p = strchr(cl_str, ',');
-@@ -685,25 +702,45 @@ static int param_set_dyndbg_classnames(const char *instr, const struct kernel_pa
- 				continue;
- 			}
- 			curr_bits ^= BIT(cls_id);
--			totct += ddebug_apply_class_bitmap(dcp, &curr_bits, dcp->bits);
--			*dcp->bits = curr_bits;
- 			v2pr_info("%s: changed bit %d:%s\n", KP_NAME(kp), cls_id,
- 				  map->class_names[cls_id]);
- 			break;
- 		case DD_CLASS_TYPE_LEVEL_NAMES:
- 			/* cls_id = N in 0..max. wanted +/- determines N or N-1 */
--			old_bits = CLASSMAP_BITMASK(*dcp->lvl);
--			curr_bits = CLASSMAP_BITMASK(cls_id + (wanted ? 1 : 0 ));
--
--			totct += ddebug_apply_class_bitmap(dcp, &curr_bits, &old_bits);
--			*dcp->lvl = (cls_id + (wanted ? 1 : 0));
--			v2pr_info("%s: changed bit-%d: \"%s\" %lx->%lx\n", KP_NAME(kp), cls_id,
--				  map->class_names[cls_id], old_bits, curr_bits);
-+			new_lvl = cls_id + (wanted ? 1 : 0);
- 			break;
- 		default:
- 			pr_err("illegal map-type value %d\n", map->map_type);
- 		}
- 	}
-+
-+	switch (map->map_type) {
-+	case DD_CLASS_TYPE_DISJOINT_NAMES:
-+		rc = ddebug_apply_class_bitmap(dcp, &curr_bits, dcp->bits);
-+		if (rc < 0) {
-+			kfree(tmp);
-+			return rc;
-+		}
-+		totct = rc;
-+		*dcp->bits = curr_bits;
-+		break;
-+	case DD_CLASS_TYPE_LEVEL_NAMES:
-+		old_bits = CLASSMAP_BITMASK(*dcp->lvl);
-+		curr_bits = CLASSMAP_BITMASK(new_lvl);
-+		rc = ddebug_apply_class_bitmap(dcp, &curr_bits, &old_bits);
-+		if (rc < 0) {
-+			kfree(tmp);
-+			return rc;
-+		}
-+		totct = rc;
-+		*dcp->lvl = new_lvl;
-+		v2pr_info("%s: changed bit-%d: \"%s\" %lx->%lx\n", KP_NAME(kp),
-+			  new_lvl, new_lvl ? map->class_names[new_lvl - 1] : "-",
-+			  old_bits, curr_bits);
-+		break;
-+	default:
-+		break;
-+	}
- 	kfree(tmp);
- 	vpr_info("total matches: %d\n", totct);
- 	return 0;
-@@ -758,7 +795,10 @@ int param_set_dyndbg_classes(const char *instr, const struct kernel_param *kp)
- 			inrep &= CLASSMAP_BITMASK(map->length);
- 		}
- 		v2pr_info("bits:%lx > %s\n", inrep, KP_NAME(kp));
--		totct += ddebug_apply_class_bitmap(dcp, &inrep, dcp->bits);
-+		rc = ddebug_apply_class_bitmap(dcp, &inrep, dcp->bits);
-+		if (rc < 0)
-+			return rc;
-+		totct += rc;
- 		*dcp->bits = inrep;
- 		break;
- 	case DD_CLASS_TYPE_LEVEL_NUM:
-@@ -771,7 +811,10 @@ int param_set_dyndbg_classes(const char *instr, const struct kernel_param *kp)
- 		old_bits = CLASSMAP_BITMASK(*dcp->lvl);
- 		new_bits = CLASSMAP_BITMASK(inrep);
- 		v2pr_info("lvl:%ld bits:0x%lx > %s\n", inrep, new_bits, KP_NAME(kp));
--		totct += ddebug_apply_class_bitmap(dcp, &new_bits, &old_bits);
-+		rc = ddebug_apply_class_bitmap(dcp, &new_bits, &old_bits);
-+		if (rc < 0)
-+			return rc;
-+		totct += rc;
- 		*dcp->lvl = inrep;
- 		break;
- 	default:
+ arch/arm64/kvm/hyp/include/hyp/sysreg-sr.h | 30 +++++++++++++++++++++++++++---
+ arch/arm64/kvm/hyp/nvhe/pkvm.c             |  8 +++++---
+ arch/arm64/kvm/sys_regs.c                  | 17 +++++++++++++----
+ 3 files changed, 45 insertions(+), 10 deletions(-)
+---
+base-commit: fe6ff8d5d675c01793b9f051d16055dd4aa75244
+change-id: 20261208-kvmarm-resend-v2-20261208-ce95dbd0af25
 
+Best regards,
 -- 
-2.56.1
+Minhang Zhang <sesame_h@qq.com>
 
