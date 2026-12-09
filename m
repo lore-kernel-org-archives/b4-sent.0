@@ -1,248 +1,176 @@
-From: John Vrachnis <john.al.vra@gmail.com>
-Date: Wed, 09 Dec 2026 21:48:04 +0200
-Subject: [PATCH RFC 2/2] crypto: asymmetric_keys/x509 - Test the obsolete
- authorityKeyIdentifier
+From: Dave Butler <david.butler@appgate.com>
+Date: Wed, 09 Dec 2026 20:07:49 +0000
+Subject: [PATCH iwl-net v2] iavf: cap max frame size and max MTU at the MAC
+ maximum of 9728
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261209-x509-obsolete-akid-v1-2-508e015502b6@gmail.com>
-References: <20261209-x509-obsolete-akid-v1-0-508e015502b6@gmail.com>
-In-Reply-To: <20261209-x509-obsolete-akid-v1-0-508e015502b6@gmail.com>
-To: David Howells <dhowells@redhat.com>, Lukas Wunner <lukas@wunner.de>, 
- Ignat Korchagin <ignat@linux.win>, Herbert Xu <herbert@gondor.apana.org.au>, 
- "David S. Miller" <davem@davemloft.net>
-Cc: keyrings@vger.kernel.org, linux-crypto@vger.kernel.org, 
- linux-kernel@vger.kernel.org, John Vrachnis <john.al.vra@gmail.com>
-X-Mailer: b4 0.14.3
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1796845683; l=8180;
- i=john.al.vra@gmail.com; s=20261124; h=from:subject:message-id;
- bh=pQ8JjW8grE20UgbrCTPs8BTA4HYo3K/tdAuRJQ/xdKk=;
- b=ZH4+CQ9Se3tRvBVtanCisZ/z8zV5rGxDPAdfDN5Q5nWd2D6qh4ZZw8lnQPmVQjSminmie0Qrl
- 15iw3xsD05qDn9T3jh74iDVWMHHm4NoMhZZu7LjBlGt0/IWdihe2GVt
-X-Developer-Key: i=john.al.vra@gmail.com; a=ed25519;
- pk=dsOoK9BfFDyY0QBd5ot7lbyvsclTm7pCUIO6KCzcalc=
-X-Endpoint-Received: by B4 Relay for john.al.vra@gmail.com/20261124 with auth_id=1629
+Message-Id: <20261209-iavf-v2-v2-1-40afc11572b9@appgate.com>
+X-B4-Tracking: v=1; b=H4sIABS1GWsC/yWMwQqDMBAFf0Xe2YW4itD+SvGQxk27pcSS2LQg/
+ rtRj8MMsyBJVEm4VguiZE06hQJcV3BPGx5COhYGG+4bNhdSmz1lJm8b77q266U1KPUnitf/cbp
+ Bf28KMmM4RfreX+Lm/YN13QBht8OfdAAAAA==
+X-Change-ID: 20261209-iavf-v2-fa1fc4346e30
+To: intel-wired-lan@lists.osuosl.org
+Cc: linux-kernel@vger.kernel.org, 
+ Alexander Lobakin <aleksander.lobakin@intel.com>, netdev@vger.kernel.org, 
+ Przemek Kitszel <przemyslaw.kitszel@intel.com>, Kohei Enju <kohei@enjuk.jp>, 
+ Aleksandr Loktionov <aleksandr.loktionov@intel.com>, 
+ Tony Nguyen <anthony.l.nguyen@intel.com>, 
+ Dave Butler <david.butler@appgate.com>, 
+ Jacob Keller <jacob.e.keller@intel.com>
+X-Mailer: b4 0.16.0
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1796846868; l=7018;
+ i=david.butler@appgate.com; s=agun-relay; h=from:subject:message-id;
+ bh=dCSGu5d0I54c0XH0diAVtmCekuEkn7OFWx0UBLkuB70=;
+ b=Mm56L8Es8JUXnXHH5CKVzgltJoI8irGIuXBhGiLhIjsQhcoQW3hq/6LM5HR0pYolYOnh4ANQ9
+ UsIkux6sgZGDp/tTk9ON4+Q7IacIstj090A1VLR3zhsxx0iA7EPZpVj
+X-Developer-Key: i=david.butler@appgate.com; a=ed25519;
+ pk=LcLlsrKZhYth62YutgL9FMXiMdrU/1p28umDwN9qtdw=
+X-Endpoint-Received: by B4 Relay for david.butler@appgate.com/agun-relay with auth_id=1814
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-Add KUnit cases for certificates that name their signer in the obsolete
-authorityKeyIdentifier extension (OID 2.5.29.1).  They use the same name
-for Subject and Issuer, so without a usable AKID the parser checks the
-dummy signature as a self-signature and fails.
+Since commit 5fa4caff59f2 ("iavf: switch to Page Pool"), when the PF
+does not advertise a max frame size (vf_res->max_mtu == 0), the VF
+derives both limits from the Page Pool multi-buffer ceiling, which is
+16382 bytes with 4K pages:
 
-Check that the keyIdentifier of a 2.5.29.1 extension, with or without
-the certIssuer field, becomes auth_ids[1] and the certificate is not
-taken to be self-signed; that a malformed one is ignored; and that a
-2.5.29.35 extension takes precedence over it in either order.
+	max_pkt_size    = LIBIE_MAX_RX_FRM_LEN() = 16382
+	netdev->max_mtu = LIBIE_MAX_MTU          = 16356
 
-This patch was written with the help of an AI coding assistant (Claude
-Code with Claude Opus 5.5) and reviewed by me.
+Before that commit max_pkt_size was capped at IAVF_MAX_RXBUFFER (9728)
+and max_mtu was fixed at 9702. Commit b84852170153 ("iavf: fix
+netdev->max_mtu to respect actual hardware limit") made max_mtu follow
+the frame size advertised by the PF, but a PF that advertises none
+still gets 16356.
 
-Signed-off-by: John Vrachnis <john.al.vra@gmail.com>
+The MACs behind iavf (Intel E8xx/X7xx) support frames of at most 9728
+bytes, and the Linux ice and i40e PFs never advertise more, so they do
+not hit this. The ESXi "icen" PF for E810 does: guests behind it report
+maxmtu 16356 and no "invalid max frame size" warning is printed, so icen
+advertises max_mtu == 0 (or exactly 16382). The VF then sends
+max_pkt_size = 16382 in VIRTCHNL_OP_CONFIG_VSI_QUEUES, icen rejects it,
+and the queues never come up:
+
+	iavf 0000:0b:00.0: PF returned error -5 (IAVF_ERR_PARAM) to our request 6
+	iavf 0000:0b:00.0 ens192: NETDEV WATCHDOG: CPU: 3: transmit queue 3 timed out
+
+virtchnl does not define what max_mtu == 0 means, and no PF that iavf
+supports can carry frames above 9728, so treat it as "use the MAC
+maximum", as the VF did before the Page Pool conversion.
+
+Add IAVF_MAX_FRAME_SIZE (9728) and IAVF_MAX_MTU (9702). Cap
+max_pkt_size at IAVF_MAX_FRAME_SIZE, and use IAVF_MAX_MTU as max_mtu
+when the PF advertises no value or an invalid one, and as an upper
+bound otherwise. iavf_configure_queues() still reads vf_res on every
+call, so a smaller limit advertised after a reset (e.g. ice subtracts
+VLAN_HLEN when a port VLAN is added) is still honoured. With icen this
+restores the pre-Page Pool values, and an MTU above 9702 is now
+rejected by dev_validate_mtu(). A PF value between 9729 and 16382 is
+clamped silently; values above 16382 and too-small values still warn.
+
+Found in production on E810 + ESXi icen with SR-IOV and reproduced on
+E810-C (NVM 3.00) with ESXi 8.0.3 and icen 1.14.2.0. Tested there:
+unpatched, the queues never come up; patched, the VF comes up at 25G
+with maxmtu 9702, MTU 12000 is rejected and MTU 9000 is accepted. Also
+tested against the Linux ice PF on the same E810, adding and removing a
+port VLAN while the VF is up: no errors.
+
+Fixes: 5fa4caff59f2 ("iavf: switch to Page Pool")
+Cc: stable@vger.kernel.org # v6.10+
+Link: https://community.intel.com/t5/Ethernet-Products/E810-C-iavf-driver-issue-on-Linux-6-12/m-p/1737490
+Signed-off-by: Dave Butler <david.butler@appgate.com>
 ---
- crypto/asymmetric_keys/x509_parser_test.c | 149 +++++++++++++++++++++++++++++-
- 1 file changed, 144 insertions(+), 5 deletions(-)
+v2:
+ - also cap netdev->max_mtu (at 9702) so it matches the capped
+   max_pkt_size; raised by the Sashiko AI review bot on the net PR:
+   https://lore.kernel.org/netdev/20260928230429.495442-1-anthony.l.nguyen@intel.com/T/#me6ef69bdc42c3c1642d050e6b069ffca10e817e9
+ - add iavf-local IAVF_MAX_FRAME_SIZE / IAVF_MAX_MTU instead of reusing
+   LIBIE_MAX_RX_BUF_LEN (a descriptor limit) for the MAC limit
+ - warning text: "using default MTU" -> "using max MTU"
+ - commit message: both limits, b84852170153, ice/i40e vs icen, port
+   VLAN handling, how it was found and the hardware it was tested on
+ - target iwl-net; add Cc: stable; Closes: -> Link: for the forum thread
+ - dropped v1 Acked-by/Reviewed-by tags due to the new max_mtu change
+ - v1 ("iavf: cap advertised max_pkt_size at the single-buffer HW
+   limit") is already in the iwl-net dev-queue. This v2 is based on net
+   and is a full replacement: please drop v1 and apply this instead. If
+   you would rather keep v1 and take the max_mtu change as a follow-up on
+   top of it, I can send that instead.
+ - v1: https://lore.kernel.org/intel-wired-lan/20260616200152.1421033-1-david.butler@appgate.com/
 
-diff --git a/crypto/asymmetric_keys/x509_parser_test.c b/crypto/asymmetric_keys/x509_parser_test.c
-index c005b6fe6..72c5ec8fb 100644
---- a/crypto/asymmetric_keys/x509_parser_test.c
-+++ b/crypto/asymmetric_keys/x509_parser_test.c
-@@ -5,7 +5,8 @@
-  * The cases build a minimal certificate in memory, vary the Subject or Issuer
-  * name, and call x509_cert_parse().  The key and signature are dummies, so
-  * Issuer and Subject must differ or the parser tries to verify the signature
-- * as a self-signed certificate.
-+ * as a self-signed certificate.  The authorityKeyIdentifier cases use the same
-+ * name for both, so a failed self-signature check shows up as a parse error.
-  */
- #include <kunit/test.h>
- #include <linux/cleanup.h>
-@@ -70,17 +71,19 @@ static u8 *put_raw(u8 *out, const u8 *val, size_t len)
- 	return out + len;
- }
- 
--static struct x509_certificate *parse_cert(struct kunit *test,
--					   const u8 *issuer, size_t issuer_len,
--					   const u8 *subject, size_t subject_len)
-+static struct x509_certificate *parse_cert_ext(struct kunit *test,
-+					       const u8 *issuer, size_t issuer_len,
-+					       const u8 *subject, size_t subject_len,
-+					       const u8 *exts, size_t exts_len)
- {
- 	/* The parsed certificate keeps pointers into this buffer. */
- 	u8 *cert = kunit_kzalloc(test, 256, GFP_KERNEL);
--	u8 tbs[160], body[256], *p = tbs, *q = body;
-+	u8 tbs[200], body[256], ext_seq[96], *p = tbs, *q = body;
- 
- 	KUNIT_ASSERT_NOT_NULL(test, cert);
- 	/* Keep tbs[] and body[] large enough for the fixed parts plus the names. */
- 	KUNIT_ASSERT_LE(test, issuer_len + subject_len, 64);
-+	KUNIT_ASSERT_LE(test, exts_len, 80);
- 
- 	p = put_raw(p, cert_version, sizeof(cert_version));
- 	p = put_raw(p, cert_serial, sizeof(cert_serial));
-@@ -89,6 +92,12 @@ static struct x509_certificate *parse_cert(struct kunit *test,
- 	p = put_raw(p, cert_validity, sizeof(cert_validity));
- 	p = put_raw(p, subject, subject_len);
- 	p = put_raw(p, cert_spki, sizeof(cert_spki));
-+	if (exts_len) {
-+		/* extensions [3] EXPLICIT SEQUENCE OF Extension */
-+		u8 *e = put_tlv(ext_seq, 0x30, exts, exts_len);
-+
-+		p = put_tlv(p, 0xa3, ext_seq, e - ext_seq);
-+	}
- 
- 	q = put_tlv(q, 0x30, tbs, p - tbs);
- 	q = put_raw(q, cert_sig_algo, sizeof(cert_sig_algo));
-@@ -98,6 +107,14 @@ static struct x509_certificate *parse_cert(struct kunit *test,
- 	return x509_cert_parse(cert, p - cert);
- }
- 
-+static struct x509_certificate *parse_cert(struct kunit *test,
-+					   const u8 *issuer, size_t issuer_len,
-+					   const u8 *subject, size_t subject_len)
-+{
-+	return parse_cert_ext(test, issuer, issuer_len, subject, subject_len,
-+			      NULL, 0);
-+}
-+
- /* RFC 5280 allows an empty Subject, so the certificate must parse. */
- static void x509_empty_subject(struct kunit *test)
- {
-@@ -141,11 +158,133 @@ static void x509_empty_issuer(struct kunit *test)
- 	KUNIT_EXPECT_EQ(test, PTR_ERR_OR_ZERO(cert), -EBADMSG);
- }
- 
-+/*
-+ * Extensions for the authorityKeyIdentifier cases.  The obsolete form
-+ * (2.5.29.1) is SEQUENCE { [0] keyIdentifier, [1] Name, [2] serial }.
-+ */
-+static const u8 kid_old[] = { 0xde, 0xad, 0xbe, 0xef };
-+static const u8 kid_new[] = { 0xca, 0xfe, 0xba, 0xbe };
-+
-+static const u8 ext_old_akid[] = {
-+	0x30, 0x1f, 0x06, 0x03, 0x55, 0x1d, 0x01, 0x04, 0x18,
-+	0x30, 0x16,
-+	0x80, 0x04, 0xde, 0xad, 0xbe, 0xef,
-+	0xa1, 0x0e,
-+	0x30, 0x0c, 0x31, 0x0a, 0x30, 0x08, 0x06, 0x03, 0x55, 0x04, 0x03,
-+	0x0c, 0x01, 0x78
-+};
-+
-+static const u8 ext_old_akid_kid_only[] = {
-+	0x30, 0x0f, 0x06, 0x03, 0x55, 0x1d, 0x01, 0x04, 0x08,
-+	0x30, 0x06, 0x80, 0x04, 0xde, 0xad, 0xbe, 0xef
-+};
-+
-+/* The SEQUENCE length is one more than its contents. */
-+static const u8 ext_old_akid_bad_len[] = {
-+	0x30, 0x0f, 0x06, 0x03, 0x55, 0x1d, 0x01, 0x04, 0x08,
-+	0x30, 0x07, 0x80, 0x04, 0xde, 0xad, 0xbe, 0xef
-+};
-+
-+static const u8 ext_new_akid[] = {
-+	0x30, 0x0f, 0x06, 0x03, 0x55, 0x1d, 0x23, 0x04, 0x08,
-+	0x30, 0x06, 0x80, 0x04, 0xca, 0xfe, 0xba, 0xbe
-+};
-+
-+static void expect_auth_id1(struct kunit *test, struct x509_certificate *cert,
-+			    const u8 *kid, size_t kid_len)
-+{
-+	const struct asymmetric_key_id *id;
-+
-+	KUNIT_ASSERT_NOT_ERR_OR_NULL(test, cert);
-+	id = cert->sig->auth_ids[1];
-+	KUNIT_ASSERT_NOT_NULL(test, id);
-+	KUNIT_EXPECT_EQ(test, id->len, kid_len);
-+	KUNIT_EXPECT_MEMEQ(test, id->data, kid, kid_len);
-+	KUNIT_EXPECT_FALSE(test, cert->self_signed);
-+}
-+
-+/*
-+ * Control: Subject == Issuer and no AKID, so the dummy signature is checked
-+ * against the certificate's own dummy key and the parse fails.
-+ */
-+static void x509_self_issued_no_akid(struct kunit *test)
-+{
-+	struct x509_certificate *cert __free(x509_free_certificate) =
-+		parse_cert(test, name_cn, sizeof(name_cn),
-+			   name_cn, sizeof(name_cn));
-+
-+	KUNIT_EXPECT_TRUE(test, IS_ERR(cert));
-+}
-+
-+/* An obsolete AKID naming another key: not self-signed, no signature check. */
-+static void x509_old_akid(struct kunit *test)
-+{
-+	struct x509_certificate *cert __free(x509_free_certificate) =
-+		parse_cert_ext(test, name_cn, sizeof(name_cn),
-+			       name_cn, sizeof(name_cn),
-+			       ext_old_akid, sizeof(ext_old_akid));
-+
-+	expect_auth_id1(test, cert, kid_old, sizeof(kid_old));
-+}
-+
-+static void x509_old_akid_kid_only(struct kunit *test)
-+{
-+	struct x509_certificate *cert __free(x509_free_certificate) =
-+		parse_cert_ext(test, name_cn, sizeof(name_cn),
-+			       name_cn, sizeof(name_cn),
-+			       ext_old_akid_kid_only,
-+			       sizeof(ext_old_akid_kid_only));
-+
-+	expect_auth_id1(test, cert, kid_old, sizeof(kid_old));
-+}
-+
-+/* A malformed obsolete AKID is ignored, so this fails like the control. */
-+static void x509_old_akid_bad_len(struct kunit *test)
-+{
-+	struct x509_certificate *cert __free(x509_free_certificate) =
-+		parse_cert_ext(test, name_cn, sizeof(name_cn),
-+			       name_cn, sizeof(name_cn),
-+			       ext_old_akid_bad_len,
-+			       sizeof(ext_old_akid_bad_len));
-+
-+	KUNIT_EXPECT_TRUE(test, IS_ERR(cert));
-+}
-+
-+/* With both forms present, 2.5.29.35 wins whichever comes first. */
-+static void x509_old_and_new_akid(struct kunit *test)
-+{
-+	u8 exts[sizeof(ext_old_akid) + sizeof(ext_new_akid)];
-+	int i;
-+
-+	for (i = 0; i < 2; i++) {
-+		struct x509_certificate *cert __free(x509_free_certificate) = NULL;
-+
-+		if (i == 0) {
-+			memcpy(exts, ext_old_akid, sizeof(ext_old_akid));
-+			memcpy(exts + sizeof(ext_old_akid), ext_new_akid,
-+			       sizeof(ext_new_akid));
-+		} else {
-+			memcpy(exts, ext_new_akid, sizeof(ext_new_akid));
-+			memcpy(exts + sizeof(ext_new_akid), ext_old_akid,
-+			       sizeof(ext_old_akid));
-+		}
-+		cert = parse_cert_ext(test, name_cn, sizeof(name_cn),
-+				      name_cn, sizeof(name_cn),
-+				      exts, sizeof(exts));
-+		expect_auth_id1(test, cert, kid_new, sizeof(kid_new));
-+	}
-+}
-+
- static struct kunit_case x509_parser_cases[] = {
- 	KUNIT_CASE(x509_empty_subject),
- 	KUNIT_CASE(x509_named_subject),
- 	KUNIT_CASE(x509_subject_not_a_set),
- 	KUNIT_CASE(x509_empty_issuer),
-+	KUNIT_CASE(x509_self_issued_no_akid),
-+	KUNIT_CASE(x509_old_akid),
-+	KUNIT_CASE(x509_old_akid_kid_only),
-+	KUNIT_CASE(x509_old_akid_bad_len),
-+	KUNIT_CASE(x509_old_and_new_akid),
- 	{}
- };
- 
+Stable: the iavf_main.c hunk modifies code added by b84852170153 ("iavf:
+fix netdev->max_mtu to respect actual hardware limit"), which is already
+in 6.12.y and 6.18.y; this patch applies to those trees with line
+offsets only.
 
--- 
-2.56.1
+The failure also reproduces with icen 2.3.3.0 and with E810 NVM 4.51.
+---
+ drivers/net/ethernet/intel/iavf/iavf_main.c     | 12 +++++++-----
+ drivers/net/ethernet/intel/iavf/iavf_txrx.h     |  4 ++++
+ drivers/net/ethernet/intel/iavf/iavf_virtchnl.c |  1 +
+ 3 files changed, 12 insertions(+), 5 deletions(-)
+
+diff --git a/drivers/net/ethernet/intel/iavf/iavf_main.c b/drivers/net/ethernet/intel/iavf/iavf_main.c
+index 4de3ea852..84c2a255e 100644
+--- a/drivers/net/ethernet/intel/iavf/iavf_main.c
++++ b/drivers/net/ethernet/intel/iavf/iavf_main.c
+@@ -2812,16 +2812,18 @@ static void iavf_init_config_adapter(struct iavf_adapter *adapter)
+ 	 * Convert to MTU.
+ 	 */
+ 	if (!adapter->vf_res->max_mtu) {
+-		netdev->max_mtu = LIBIE_MAX_MTU;
++		netdev->max_mtu = IAVF_MAX_MTU;
+ 	} else if (adapter->vf_res->max_mtu < LIBETH_RX_LL_LEN + ETH_MIN_MTU ||
+ 		   adapter->vf_res->max_mtu >
+ 			   LIBETH_RX_LL_LEN + LIBIE_MAX_MTU) {
+ 		netdev_warn_once(adapter->netdev,
+-				 "invalid max frame size %d from PF, using default MTU %d",
+-				 adapter->vf_res->max_mtu, LIBIE_MAX_MTU);
+-		netdev->max_mtu = LIBIE_MAX_MTU;
++				 "invalid max frame size %d from PF, using max MTU %d",
++				 adapter->vf_res->max_mtu, IAVF_MAX_MTU);
++		netdev->max_mtu = IAVF_MAX_MTU;
+ 	} else {
+-		netdev->max_mtu = adapter->vf_res->max_mtu - LIBETH_RX_LL_LEN;
++		netdev->max_mtu = min_t(u32, IAVF_MAX_MTU,
++					adapter->vf_res->max_mtu -
++					LIBETH_RX_LL_LEN);
+ 	}
+ 
+ 	if (!is_valid_ether_addr(adapter->hw.mac.addr)) {
+diff --git a/drivers/net/ethernet/intel/iavf/iavf_txrx.h b/drivers/net/ethernet/intel/iavf/iavf_txrx.h
+index df49b0b1d..6e78619a1 100644
+--- a/drivers/net/ethernet/intel/iavf/iavf_txrx.h
++++ b/drivers/net/ethernet/intel/iavf/iavf_txrx.h
+@@ -105,6 +105,10 @@ enum iavf_dyn_idx_t {
+ 		prefetch((n));				\
+ 	} while (0)
+ 
++/* Max frame size supported by Intel E8xx/X7xx MACs */
++#define IAVF_MAX_FRAME_SIZE	9728U
++#define IAVF_MAX_MTU		(IAVF_MAX_FRAME_SIZE - LIBETH_RX_LL_LEN)
++
+ #define IAVF_MAX_BUFFER_TXD	8
+ #define IAVF_MIN_TX_LEN		17
+ 
+diff --git a/drivers/net/ethernet/intel/iavf/iavf_virtchnl.c b/drivers/net/ethernet/intel/iavf/iavf_virtchnl.c
+index e6b7e8f82..f640c6c8a 100644
+--- a/drivers/net/ethernet/intel/iavf/iavf_virtchnl.c
++++ b/drivers/net/ethernet/intel/iavf/iavf_virtchnl.c
+@@ -383,6 +383,7 @@ void iavf_configure_queues(struct iavf_adapter *adapter)
+ 
+ 	max_frame = LIBIE_MAX_RX_FRM_LEN(adapter->rx_rings->pp->p.offset);
+ 	max_frame = min_not_zero(adapter->vf_res->max_mtu, max_frame);
++	max_frame = min(max_frame, IAVF_MAX_FRAME_SIZE);
+ 
+ 	if (adapter->current_op != VIRTCHNL_OP_UNKNOWN) {
+ 		/* bail because we already have a command pending */
+
+---
+base-commit: 39938b43216c6b673630304413616042d6cced3f
+change-id: 20261209-iavf-v2-fa1fc4346e30
+
+Best regards,
+--  
+Dave Butler <david.butler@appgate.com>
 
