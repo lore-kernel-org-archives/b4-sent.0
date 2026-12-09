@@ -1,15 +1,15 @@
 From: James Sawyer <james@jamessawyer.co.uk>
-Date: Wed, 09 Dec 2026 17:22:32 +0000
-Subject: [PATCH 6.1.y] tcp: ipv6: do not read ireq->pktopts from
+Date: Wed, 09 Dec 2026 17:22:36 +0000
+Subject: [PATCH 5.15.y] tcp: ipv6: do not read ireq->pktopts from
  tcp_v6_send_synack()
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261209-pktopts-6-1-y-v1-1-cdf9b325a17c@jamessawyer.co.uk>
-X-B4-Tracking: v=1; b=H4sIAAAAAAAC/yWMQQqDMBAAvyJ77oobMMV+pfQQk9WuBQ3ZWCri3
- 03b4wzM7KCchBVu1Q6J36KyzAXoUoF/unlklFAYTGMsmabD+MpLzIoWCTe8Umud8S70wUFpYuJ
- BPr/fHWxN9QaPv9a1n9jn7wuO4wQ7z8eseAAAAA==
-X-Change-ID: 20261209-pktopts-6-1-y-7156a2cadbda
+Message-Id: <20261209-pktopts-5-15-y-v1-1-c729e6deda46@jamessawyer.co.uk>
+X-B4-Tracking: v=1; b=H4sIAAAAAAAC/yWM0QqDMAwAf0XyvEgbFsH9ytjDrJnGgZamjon47
+ +u2xzu428EkqRhcqh2SvNR0mQv4UwVhvM+DoPaFgRw1nlyL8ZmXmA0ZPeOGjoS7szR9IAclikk
+ e+v4Nr8C153qD29/b2k0S8vcGx/EBia5U13oAAAA=
+X-Change-ID: 20261209-pktopts-5-15-y-02e5b4e6dc20
 To: stable@vger.kernel.org
 Cc: Eric Dumazet <edumazet@kernel.org>, netdev@vger.kernel.org, 
  Anvik Loitongbam <permissiontogallop@gmail.com>, 
@@ -17,11 +17,11 @@ Cc: Eric Dumazet <edumazet@kernel.org>, netdev@vger.kernel.org,
  Jiayuan Chen <jiayuan.chen@linux.dev>, Neal Cardwell <ncardwell@google.com>, 
  Kuniyuki Iwashima <kuniyu@google.com>, Paolo Abeni <pabeni@redhat.com>
 X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1796836953; l=6192;
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1796836963; l=5929;
  i=james@jamessawyer.co.uk; s=20261203; h=from:subject:message-id;
- bh=w61FkTAkxCUh6C75HV7veDQ23qQK7WR2zsG/6iTjpZc=;
- b=yPkEu8PcwlyJpZQxOyMA54vcFztoVEjQ11iJ7xVzX7GShUZd0nRzuibc+Zp+rlBxUeD4KEHxH
- 98DzoBw6IPNBOwP2bnNpvhtVfOn26UlcyPI6oBf+9TF1QWNo5lGboE4
+ bh=eHZLGZm01QWXA1t+ykfXXSJELmkZf2MFxdONXqjTsRw=;
+ b=o8NSLQUdhs1NTG+G5HjpuSXE+/DyGunluH70elLawrfLeiwe6YjaYuwpGxG8GEA6jm0C3Nqi3
+ Iw/5xAnB8jNDaUtInSr66Q5Be8gAXdbxgOU72Bl7zot9g+5adC6k3KI
 X-Developer-Key: i=james@jamessawyer.co.uk; a=ed25519;
  pk=97d0xHacZOmlJXs5Pj8Vv8mVWW2CBNhqBLMVT3VQjis=
 X-Endpoint-Received: by B4 Relay for james@jamessawyer.co.uk/20261203 with auth_id=1733
@@ -80,7 +80,7 @@ tcp_v6_send_synack() no longer needs ireq->pktopts.
 As a side effect, the flowlabel is also reflected for SYN packets
 reusing a TIME_WAIT socket, as ireq->pktopts is not set in this case.
 
-[ Adapted: 6.1.y tests np->repflow rather than
+[ Adapted: 5.15.y tests np->repflow rather than
   inet6_test_bit(REPFLOW, sk), and struct tcp_request_sock has no TCP-AO
   members, so syn_flowlabel follows syn_tos. ]
 
@@ -99,18 +99,14 @@ Signed-off-by: Paolo Abeni <pabeni@redhat.com>
 ---
 Notes for the stable maintainers (not for the commit):
 - 8e069fd3fd39 has no Cc: stable. It is in 6.12.120, 6.18.66 and 7.3.7,
-  but 6.1.y still reads ireq->pktopts in tcp_v6_send_synack(), and so
+  but 5.15.y still reads ireq->pktopts in tcp_v6_send_synack(), and so
   do the other older stable trees. The change is the same as upstream; the
   only differences are np->repflow and the position of syn_flowlabel, as
   noted in the changelog.
-- Tested on 6.1.194 x86_64 (QEMU/KVM, KASAN) with
-  net.ipv6.flowlabel_reflect=1 and a local harness that races a
-  retransmitted SYN against the final ACK over tun. The unpatched kernel
-  reported a KASAN use-after-free in tcp_v6_send_synack(), freed by
-  tcp_v6_syn_recv_sock(), once in 200,000 attempts and the patched kernel
-  none in 200,000. The same change on 6.6.164 also stays clean with a
-  diagnostic-only delay that makes the unpatched kernel hit on the first
-  attempt. W=1 build of tcp_ipv6.o is clean.
+- Compile-tested only on 5.15.227 (x86_64, W=1, no new warnings in the
+  touched files). The same change was runtime-tested on 6.6.164, where an
+  unpatched kernel hits the KASAN slab-use-after-free in
+  tcp_v6_send_synack() and the patched one does not.
 - Found and backported with AI assistance, per
   Documentation/process/coding-assistants.rst.
 ---
@@ -119,10 +115,10 @@ Notes for the stable maintainers (not for the commit):
  2 files changed, 6 insertions(+), 2 deletions(-)
 
 diff --git a/include/linux/tcp.h b/include/linux/tcp.h
-index 7efca409f654..e2ff015b81a5 100644
+index 07a84ae6bf81..3ab4c6bfb205 100644
 --- a/include/linux/tcp.h
 +++ b/include/linux/tcp.h
-@@ -165,6 +165,9 @@ struct tcp_request_sock {
+@@ -135,6 +135,9 @@ struct tcp_request_sock {
  						  * after data-in-SYN.
  						  */
  	u8				syn_tos;
@@ -133,10 +129,10 @@ index 7efca409f654..e2ff015b81a5 100644
  
  static inline struct tcp_request_sock *tcp_rsk(const struct request_sock *req)
 diff --git a/net/ipv6/tcp_ipv6.c b/net/ipv6/tcp_ipv6.c
-index 479a4a74d1d1..5f34c3b45e71 100644
+index 4303d46fd405..af79afe7f92a 100644
 --- a/net/ipv6/tcp_ipv6.c
 +++ b/net/ipv6/tcp_ipv6.c
-@@ -545,8 +545,8 @@ static int tcp_v6_send_synack(const struct sock *sk, struct dst_entry *dst,
+@@ -542,8 +542,8 @@ static int tcp_v6_send_synack(const struct sock *sk, struct dst_entry *dst,
  				    &ireq->ir_v6_rmt_addr);
  
  		fl6->daddr = ireq->ir_v6_rmt_addr;
@@ -147,7 +143,7 @@ index 479a4a74d1d1..5f34c3b45e71 100644
  
  		tclass = READ_ONCE(sock_net(sk)->ipv4.sysctl_tcp_reflect_tos) ?
  				(tcp_rsk(req)->syn_tos & ~INET_ECN_MASK) |
-@@ -785,6 +785,7 @@ static void tcp_v6_init_req(struct request_sock *req,
+@@ -833,6 +833,7 @@ static void tcp_v6_init_req(struct request_sock *req,
  
  	ireq->ir_v6_rmt_addr = ipv6_hdr(skb)->saddr;
  	ireq->ir_v6_loc_addr = ipv6_hdr(skb)->daddr;
@@ -157,8 +153,8 @@ index 479a4a74d1d1..5f34c3b45e71 100644
  	if ((!sk_listener->sk_bound_dev_if || l3_slave) &&
 
 ---
-base-commit: 4560fa720c48d7341a248bbd0d722db71ba6b421
-change-id: 20261209-pktopts-6-1-y-7156a2cadbda
+base-commit: 9bdc23a21e3dd189f7352bc41f3c7f225a21ec07
+change-id: 20261209-pktopts-5-15-y-02e5b4e6dc20
 
 Best regards,
 --  
