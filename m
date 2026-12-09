@@ -1,16 +1,13 @@
 From: Gleb Pesin <dormancygrace@gmail.com>
-Subject: [PATCH RFC net-next v2 0/3] net: ethernet: mtk_eth_soc: add
- support for the MT7620A/N frame engine
-Date: Wed, 09 Dec 2026 15:54:24 +0000
-Message-Id: <20261209-mt7620-ethernet-rfc-20261208-v2-0-e714c1853dd7@gmail.com>
+Date: Wed, 09 Dec 2026 15:54:25 +0000
+Subject: [PATCH RFC net-next v2 1/3] dt-bindings: net: mediatek,net: add
+ the MT7620 frame engine
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-X-B4-Tracking: v=1; b=H4sIAAAAAAAC/42OwQ6CMBBEf4Xs2dW2QkFPJiZ+gFfjoZRFaqRoW
- wnG8O9STDx7nNnZefMGT86Qh23yBke98aazkxCLBHSj7IXQVJMGwYTkghXYhlwKhhQacpYCulr
- j71ioImfrLJW0yWCquDuqzTDXn+B42EcvPlkaApy/Af8sr6RDhMRzqTxh6ZTVTbS+uFVNOEUdP
- fwPFsON8aFzr3l9z2fKf0N7jgzTtExFxitJstpdWmVuS921cB7H8QOJWF+tGAEAAA==
-X-Change-ID: 20261208-mt7620-ethernet-rfc-20261208-8a8703546e95
+Message-Id: <20261209-mt7620-ethernet-rfc-20261208-v2-1-e714c1853dd7@gmail.com>
+References: <20261209-mt7620-ethernet-rfc-20261208-v2-0-e714c1853dd7@gmail.com>
+In-Reply-To: <20261209-mt7620-ethernet-rfc-20261208-v2-0-e714c1853dd7@gmail.com>
 To: netdev@vger.kernel.org, Andrew Lunn <andrew+netdev@lunn.ch>, 
  "David S. Miller" <davem@davemloft.net>, Eric Dumazet <edumazet@kernel.org>, 
  Jakub Kicinski <kuba@kernel.org>, Paolo Abeni <pabeni@redhat.com>, 
@@ -25,81 +22,124 @@ Cc: devicetree@vger.kernel.org, Ho Jie Feng <hjf3108@gmail.com>,
  linux-kernel@vger.kernel.org, linux-arm-kernel@lists.infradead.org, 
  linux-mediatek@lists.infradead.org, Gleb Pesin <dormancygrace@gmail.com>
 X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1796831668; l=3231;
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1796831668; l=2726;
  i=dormancygrace@gmail.com; s=netdev; h=from:subject:message-id;
- bh=aqPskxeDaNdvF77r/IbVuPATb1BfjnrnbmKT80V+Q18=;
- b=s7zahL17FWnf3fUBv8S539itYdd00sAPWvJBJXN7jVWAUV086JOvk7R83fatNVcvtTyDf0R8s
- bXI+gzw0enoC0hSCPJWBXKGWjOJ7MAwZ9CCBX6VqUONN4iupolsJLY2
+ bh=Zp8cf4fyHTBtPpog2aL9c6Sk8iuw3oftA5vxDBN47Qw=;
+ b=d3C/9/ni61JxODK4g7Ir1wIbLoIYudeenxp78niIxSMomZBooDBaWPGtNqipSYD3RlGODe0t3
+ 48uopWS6CrQAxrT8kEJotmlBsay1ojTzuVEiDimFyPR+Xfkl10FVJgb
 X-Developer-Key: i=dormancygrace@gmail.com; a=ed25519;
  pk=A9dcnfxBrYDlj5dPQTucdRt6lwNSvfpq1s18faLUrSk=
 X-Endpoint-Received: by B4 Relay for dormancygrace@gmail.com/netdev with auth_id=1799
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-The MT7620A and MT7620N use legacy PDMA descriptors and a single MAC
-connected to the integrated switch. The switch owns the MDIO bus.
-This series describes the frame engine in DT, adds support to
-mtk_eth_soc and exposes the twelve clear-on-read CPU GDM1 counters
-through ethtool. The driver enables RX checksum offload. TX checksum
-and segmentation offloads depend on the silicon revision and are
-deferred, along with switch tagging and PPE support.
+The MT7620A/N frame engine has a single internal MAC in front of the
+integrated switch, one FE clock, one FE reset and one interrupt. It has
+no ethsys syscon, and its MDIO bus belongs to the switch.
 
-Feedback on the fixed internal MAC link in the binding and the split
-between software interface statistics and the CPU GDM1 counters would
-help shape the next revision.
+Add the compatible and describe these resources. The single clock and
+the single reset are allowed for MT7620 only. The constraints for the
+other compatibles are unchanged, and they still require
+mediatek,ethsys.
 
-The series applies to the mt7620/fe-prereqs-20261208 branch at:
-
-  https://github.com/dormancygrace/net-next.git
-
-That branch starts at net-next 32f501970f1d. It includes Ho Jie Feng's
-PDMA index reset and clock mask fixes (patches 1 and 7 of the RT3883
-series [1]), the two PDMA TX fixes posted to net [2], and three local
-changes for RX checksum toggling, probe cleanup and MAC removal. Alex
-Guo has posted a fix for the overlapping probe cleanup path [3].
-These prerequisites are available on the branch for testing.
-
-The driver object builds on little-endian MIPS and arm64 with W=1 and
-KCFLAGS=-Werror. The MediaTek Ethernet directory also builds with W=1
-under x86 allmodconfig and allyesconfig. The Ethernet binding passes
-dt_binding_check and validates the WE826-T2 DTB from the integration
-tree. A WE826-T2 (MT7620A rev 2 ECO 6) ran v2 with the integrated
-switch and board patches. Both test ports passed IPv4 traffic in both
-directions. GDM1 RX/TX packet and byte counters advanced during 100
-ICMP echo exchanges. The error counters were unchanged. Traffic also
-passed with RX checksumming switched off and back on. A warm restart
-returned to OpenWrt with working RX and TX. The tested tree is at [4].
-
-OpenAI Codex assisted with the driver changes, series preparation and
-validation.
-
-[1] https://patchwork.kernel.org/series/1233007/
-[2] https://patchwork.kernel.org/series/1235858/
-[3] https://patchwork.kernel.org/series/1234587/
-[4] https://github.com/dormancygrace/net-next/commit/3850d9b9eb39d78576e4cd9c40108ea46e53f1f3
-
+Signed-off-by: Gleb Pesin <dormancygrace@gmail.com>
 ---
-Changes in v2:
-- Use maxItems: 1 for MT7620 reset-names. The common list already
-  specifies "fe" in the first position (Conor Dooley).
-- Shorten two comments and wrap the maximum RX length call to address
-  the netdev checkpatch warnings.
-- Link to v1: https://patch.msgid.link/20261208-mt7620-ethernet-rfc-20261208-v1-0-44b4251d6e6d@gmail.com
+ .../devicetree/bindings/net/mediatek,net.yaml      | 48 ++++++++++++++++++++--
+ 1 file changed, 45 insertions(+), 3 deletions(-)
 
----
-Gleb Pesin (3):
-      dt-bindings: net: mediatek,net: add the MT7620 frame engine
-      net: ethernet: mtk_eth_soc: add the MT7620A/N frame engine
-      net: ethernet: mtk_eth_soc: expose the MT7620 CPU GDM1 counters
+diff --git a/Documentation/devicetree/bindings/net/mediatek,net.yaml b/Documentation/devicetree/bindings/net/mediatek,net.yaml
+index 6bbd83c6aaf7..2854cd06f448 100644
+--- a/Documentation/devicetree/bindings/net/mediatek,net.yaml
++++ b/Documentation/devicetree/bindings/net/mediatek,net.yaml
+@@ -19,6 +19,7 @@ properties:
+     enum:
+       - mediatek,mt2701-eth
+       - mediatek,mt7623-eth
++      - mediatek,mt7620-eth
+       - mediatek,mt7621-eth
+       - mediatek,mt7622-eth
+       - mediatek,mt7629-eth
+@@ -31,11 +32,11 @@ properties:
+     maxItems: 1
+ 
+   clocks:
+-    minItems: 2
++    minItems: 1
+     maxItems: 24
+ 
+   clock-names:
+-    minItems: 2
++    minItems: 1
+     maxItems: 24
+ 
+   interrupts:
+@@ -58,9 +59,11 @@ properties:
+     maxItems: 1
+ 
+   resets:
++    minItems: 1
+     maxItems: 3
+ 
+   reset-names:
++    minItems: 1
+     items:
+       - const: fe
+       - const: gmac
+@@ -137,6 +140,46 @@ properties:
+ 
+ allOf:
+   - $ref: ethernet-controller.yaml#
++  - if:
++      properties:
++        compatible:
++          const: mediatek,mt7620-eth
++    then:
++      properties:
++        clocks:
++          maxItems: 1
++        clock-names:
++          items:
++            - const: fe
++        resets:
++          maxItems: 1
++        reset-names:
++          maxItems: 1
++        interrupts:
++          maxItems: 1
++        mediatek,ethsys: false
++        mediatek,wed: false
++        mediatek,wed-pcie: false
++        mdio-bus: false
++        sram: false
++        mac@1: false
++        mac@2: false
++      required:
++        - resets
++        - reset-names
++        - mac@0
++    else:
++      properties:
++        clocks:
++          minItems: 2
++        clock-names:
++          minItems: 2
++        resets:
++          minItems: 3
++        reset-names:
++          minItems: 3
++      required:
++        - mediatek,ethsys
+   - if:
+       properties:
+         compatible:
+@@ -473,7 +516,6 @@ required:
+   - interrupts
+   - clocks
+   - clock-names
+-  - mediatek,ethsys
+ 
+ unevaluatedProperties: false
+ 
 
- .../devicetree/bindings/net/mediatek,net.yaml      |  48 ++-
- drivers/net/ethernet/mediatek/mtk_eth_soc.c        | 346 ++++++++++++++++++++-
- drivers/net/ethernet/mediatek/mtk_eth_soc.h        |   8 +
- 3 files changed, 383 insertions(+), 19 deletions(-)
----
-base-commit: 16442823c8cff3db0768358c89d0f44bff5f2ea5
-change-id: 20261208-mt7620-ethernet-rfc-20261208-8a8703546e95
-
-Best regards,
---  
-Gleb Pesin <dormancygrace@gmail.com>
+-- 
+2.53.0
 
