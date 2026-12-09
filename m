@@ -1,11 +1,11 @@
 From: Hermes Wu <Hermes.wu@ite.com.tw>
-Date: Wed, 09 Dec 2026 13:10:19 +0800
-Subject: [PATCH 3/5] media: i2c: it6625: keep the HPD work disabled on
- remove
+Date: Wed, 09 Dec 2026 13:10:20 +0800
+Subject: [PATCH 4/5] media: i2c: it6625: complete CEC transmits before
+ delivering received messages
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261209-upstream-it6625-link-freq-fix-v1-3-01d5e1313154@ite.com.tw>
+Message-Id: <20261209-upstream-it6625-link-freq-fix-v1-4-01d5e1313154@ite.com.tw>
 References: <20261209-upstream-it6625-link-freq-fix-v1-0-01d5e1313154@ite.com.tw>
 In-Reply-To: <20261209-upstream-it6625-link-freq-fix-v1-0-01d5e1313154@ite.com.tw>
 To: Hermes Wu <Hermes.Wu@ite.com.tw>, 
@@ -14,43 +14,91 @@ To: Hermes Wu <Hermes.Wu@ite.com.tw>,
 Cc: linux-media@vger.kernel.org, linux-kernel@vger.kernel.org, 
  Hermes Wu <Hermes.wu@ite.com.tw>
 X-Mailer: b4 0.14.2
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1796793020; l=1180;
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1796793020; l=2757;
  i=Hermes.wu@ite.com.tw; s=20241230; h=from:subject:message-id;
- bh=5ytO3l3SwtgxFnOlSyfpdId2/Q+k8uPFfXhV6IPB/sE=;
- b=+IE2VLGAXr2CYChZ2kYeFxXOaU74EZXJtBsYUIAhSVoow3LRHVf2+0lkOExYfizU1Lp5/17Ms
- dy9Mo6ZhL/rDgJ/YSJmfHCbz3Wee8hF9PgXqT7m117YfJkhS5GI/OIY
+ bh=OPLqkANH/krm6B0toNrM5UJ/Zs/uIIKHJ+1nQYkyViA=;
+ b=4boPQa87gRYkBM3UGOE1ugLg/Ep643SywZ3agqxX01oBop2/J6Vr3DluwXNVnlmmL3VzBMOqb
+ mKwIYkTq/i6CeSQ5TU1IQzindxAT3BT5EQplDLi5rdnWrkloNm0BQB2
 X-Developer-Key: i=Hermes.wu@ite.com.tw; a=ed25519;
  pk=qho5Dawp2WWj9CGyjtJ6/Y10xH8odjRdS6SXDaDAerU=
 X-Endpoint-Received: by B4 Relay for Hermes.wu@ite.com.tw/20241230 with auth_id=310
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-it6625_remove() cancels hpd_delayed_work before it unregisters the
-subdev. A VIDIOC_S_EDID that arrives in between calls
-it6625_enable_hpd(), which queues the work again, and the work then
-runs after remove has returned and the device data has been freed.
+it6625_cec_handler() passes a received CEC message to the CEC core
+before it reports the transmit status, when both interrupts are
+pending. The CEC core matches replies only against transmits that have
+completed, so a reply handled in the same pass is treated as an
+unsolicited message and the transmit then times out waiting for it.
 
-Use disable_delayed_work_sync() so that the work can't be queued again
-once remove has stopped it.
+Handle the transmit status first, as the CEC core documentation asks.
+A failed status read no longer returns early, so a received message is
+still delivered.
 
 Fixes: 142e5f00bd57 ("media: i2c: add driver for ITE IT6625/IT6626")
 Signed-off-by: Hermes Wu <Hermes.wu@ite.com.tw>
 ---
- drivers/media/i2c/it6625.c | 2 +-
- 1 file changed, 1 insertion(+), 1 deletion(-)
+ drivers/media/i2c/it6625.c | 37 +++++++++++++++++--------------------
+ 1 file changed, 17 insertions(+), 20 deletions(-)
 
 diff --git a/drivers/media/i2c/it6625.c b/drivers/media/i2c/it6625.c
-index 34d3c44d1b30e39f9870e9da63658e2c4666a35e..f54f6c561b25f7805052eae21ac78011a8c83b3d 100644
+index f54f6c561b25f7805052eae21ac78011a8c83b3d..782502856b676edb72cdb942f6f581201ba88905 100644
 --- a/drivers/media/i2c/it6625.c
 +++ b/drivers/media/i2c/it6625.c
-@@ -3176,7 +3176,7 @@ static void it6625_remove(struct i2c_client *client)
- 		timer_shutdown_sync(&it6625->timer);
+@@ -1387,30 +1387,11 @@ static void it6625_cec_handler(struct it6625 *it6625, u8 intstatus)
+ 	struct cec_msg rxmsg = {};
+ 	int val = 0;
  
- 	cancel_work_sync(&it6625->polling_work);
--	cancel_delayed_work_sync(&it6625->hpd_delayed_work);
-+	disable_delayed_work_sync(&it6625->hpd_delayed_work);
+-	if (intstatus & B_CEC_RX_RECEIVED) {
+-		scoped_guard(mutex, &it6625->it6625_lock) {
+-			val = it6625_read_byte(it6625, REG_CEC_RX_DATA_LEN);
+-			if (val > 0 && val <= CEC_MAX_MSG_SIZE)
+-				it6625_read_bytes(it6625, REG_CEC_RX_DATA, &rxmsg.msg[0], val);
+-			it6625_write_byte(it6625, REG_CEC_RX_DATA_LEN, 0);
+-		}
+-
+-		if (val > 0 && val <= CEC_MAX_MSG_SIZE) {
+-			rxmsg.len = val;
+-			cec_received_msg(it6625->cec_adap, &rxmsg);
+-		} else {
+-			dev_err(it6625->dev, "invalid CEC RX length %d", val);
+-		}
+-	}
+-
+ 	if (intstatus & B_CEC_TX_UPDATE) {
+ 		val = it6625_read_byte(it6625, REG_CEC_STATUS);
+ 		if (val < 0) {
+ 			dev_err(it6625->dev, "read CEC status failed");
+-			return;
+-		}
+-
+-		if (val & BIT(0)) {
++		} else if (val & BIT(0)) {
+ 			cec_transmit_attempt_done(it6625->cec_adap,
+ 						  CEC_TX_STATUS_OK);
+ 		} else if (val & BIT(1)) {
+@@ -1422,6 +1403,22 @@ static void it6625_cec_handler(struct it6625 *it6625, u8 intstatus)
+ 						  CEC_TX_STATUS_NACK);
+ 		}
+ 	}
++
++	if (intstatus & B_CEC_RX_RECEIVED) {
++		scoped_guard(mutex, &it6625->it6625_lock) {
++			val = it6625_read_byte(it6625, REG_CEC_RX_DATA_LEN);
++			if (val > 0 && val <= CEC_MAX_MSG_SIZE)
++				it6625_read_bytes(it6625, REG_CEC_RX_DATA, &rxmsg.msg[0], val);
++			it6625_write_byte(it6625, REG_CEC_RX_DATA_LEN, 0);
++		}
++
++		if (val > 0 && val <= CEC_MAX_MSG_SIZE) {
++			rxmsg.len = val;
++			cec_received_msg(it6625->cec_adap, &rxmsg);
++		} else {
++			dev_err(it6625->dev, "invalid CEC RX length %d", val);
++		}
++	}
+ }
  
- 	v4l2_async_unregister_subdev(sd);
- 	v4l2_device_unregister_subdev(sd);
+ static void it6625_irq_format_change(struct it6625 *it6625)
 
 -- 
 2.34.1
