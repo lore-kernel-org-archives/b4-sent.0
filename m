@@ -1,15 +1,15 @@
 From: James Sawyer <james@jamessawyer.co.uk>
-Date: Wed, 09 Dec 2026 17:22:36 +0000
-Subject: [PATCH 5.15.y] tcp: ipv6: do not read ireq->pktopts from
+Date: Wed, 09 Dec 2026 17:22:46 +0000
+Subject: [PATCH 5.10.y] tcp: ipv6: do not read ireq->pktopts from
  tcp_v6_send_synack()
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261209-pktopts-5-15-y-v1-1-c729e6deda46@jamessawyer.co.uk>
-X-B4-Tracking: v=1; b=H4sIAAAAAAAC/yWM0QqDMAwAf0XyvEgbFsH9ytjDrJnGgZamjon47
- +u2xzu428EkqRhcqh2SvNR0mQv4UwVhvM+DoPaFgRw1nlyL8ZmXmA0ZPeOGjoS7szR9IAclikk
- e+v4Nr8C153qD29/b2k0S8vcGx/EBia5U13oAAAA=
-X-Change-ID: 20261209-pktopts-5-15-y-02e5b4e6dc20
+Message-Id: <20261209-pktopts-5-10-y-v1-1-693e08a16041@jamessawyer.co.uk>
+X-B4-Tracking: v=1; b=H4sIAAAAAAAC/yWMQQ6CQAwAv0J6tqRdBJWvGA+wVq0msNmuBkL4O
+ 6seZ5KZBUyiikFbLBDlo6bjkIF3BfhHN9wF9ZoZHLmGHZ0wvNIYkmGNTDij3xP7A3PfHCvIUYh
+ y0+k3PENdMpUzXP7e3v1TfPreYF03ohcov3oAAAA=
+X-Change-ID: 20261209-pktopts-5-10-y-c401c711b683
 To: stable@vger.kernel.org
 Cc: Eric Dumazet <edumazet@kernel.org>, netdev@vger.kernel.org, 
  Anvik Loitongbam <permissiontogallop@gmail.com>, 
@@ -17,11 +17,11 @@ Cc: Eric Dumazet <edumazet@kernel.org>, netdev@vger.kernel.org,
  Jiayuan Chen <jiayuan.chen@linux.dev>, Neal Cardwell <ncardwell@google.com>, 
  Kuniyuki Iwashima <kuniyu@google.com>, Paolo Abeni <pabeni@redhat.com>
 X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1796836963; l=5929;
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1796836967; l=5929;
  i=james@jamessawyer.co.uk; s=20261203; h=from:subject:message-id;
- bh=eHZLGZm01QWXA1t+ykfXXSJELmkZf2MFxdONXqjTsRw=;
- b=o8NSLQUdhs1NTG+G5HjpuSXE+/DyGunluH70elLawrfLeiwe6YjaYuwpGxG8GEA6jm0C3Nqi3
- Iw/5xAnB8jNDaUtInSr66Q5Be8gAXdbxgOU72Bl7zot9g+5adC6k3KI
+ bh=8ATx9K5dIrn95+d1ho5jQGPTF6fUIXrj3A2YMbPk3dA=;
+ b=K9/0mSG9IyssU0ETOFKdGeRVro9xs/zWVBa4khL2/IZlpEIhJ4KSRHZl0cTZ+cCfVDwKIJZ6/
+ Z66arkWoxRnAv/cZ4cX5vOKZ5G2Am6MO29QqENI7Q+0STO22s22P78w
 X-Developer-Key: i=james@jamessawyer.co.uk; a=ed25519;
  pk=97d0xHacZOmlJXs5Pj8Vv8mVWW2CBNhqBLMVT3VQjis=
 X-Endpoint-Received: by B4 Relay for james@jamessawyer.co.uk/20261203 with auth_id=1733
@@ -80,7 +80,7 @@ tcp_v6_send_synack() no longer needs ireq->pktopts.
 As a side effect, the flowlabel is also reflected for SYN packets
 reusing a TIME_WAIT socket, as ireq->pktopts is not set in this case.
 
-[ Adapted: 5.15.y tests np->repflow rather than
+[ Adapted: 5.10.y tests np->repflow rather than
   inet6_test_bit(REPFLOW, sk), and struct tcp_request_sock has no TCP-AO
   members, so syn_flowlabel follows syn_tos. ]
 
@@ -99,11 +99,11 @@ Signed-off-by: Paolo Abeni <pabeni@redhat.com>
 ---
 Notes for the stable maintainers (not for the commit):
 - 8e069fd3fd39 has no Cc: stable. It is in 6.12.120, 6.18.66 and 7.3.7,
-  but 5.15.y still reads ireq->pktopts in tcp_v6_send_synack(), and so
+  but 5.10.y still reads ireq->pktopts in tcp_v6_send_synack(), and so
   do the other older stable trees. The change is the same as upstream; the
   only differences are np->repflow and the position of syn_flowlabel, as
   noted in the changelog.
-- Compile-tested only on 5.15.227 (x86_64, W=1, no new warnings in the
+- Compile-tested only on 5.10.276 (x86_64, W=1, no new warnings in the
   touched files). The same change was runtime-tested on 6.6.164, where an
   unpatched kernel hits the KASAN slab-use-after-free in
   tcp_v6_send_synack() and the patched one does not.
@@ -115,7 +115,7 @@ Notes for the stable maintainers (not for the commit):
  2 files changed, 6 insertions(+), 2 deletions(-)
 
 diff --git a/include/linux/tcp.h b/include/linux/tcp.h
-index 07a84ae6bf81..3ab4c6bfb205 100644
+index 11a98144bda0..edecfc263ca6 100644
 --- a/include/linux/tcp.h
 +++ b/include/linux/tcp.h
 @@ -135,6 +135,9 @@ struct tcp_request_sock {
@@ -129,10 +129,10 @@ index 07a84ae6bf81..3ab4c6bfb205 100644
  
  static inline struct tcp_request_sock *tcp_rsk(const struct request_sock *req)
 diff --git a/net/ipv6/tcp_ipv6.c b/net/ipv6/tcp_ipv6.c
-index 4303d46fd405..af79afe7f92a 100644
+index 23310e6a0277..cef125993347 100644
 --- a/net/ipv6/tcp_ipv6.c
 +++ b/net/ipv6/tcp_ipv6.c
-@@ -542,8 +542,8 @@ static int tcp_v6_send_synack(const struct sock *sk, struct dst_entry *dst,
+@@ -545,8 +545,8 @@ static int tcp_v6_send_synack(const struct sock *sk, struct dst_entry *dst,
  				    &ireq->ir_v6_rmt_addr);
  
  		fl6->daddr = ireq->ir_v6_rmt_addr;
@@ -153,8 +153,8 @@ index 4303d46fd405..af79afe7f92a 100644
  	if ((!sk_listener->sk_bound_dev_if || l3_slave) &&
 
 ---
-base-commit: 9bdc23a21e3dd189f7352bc41f3c7f225a21ec07
-change-id: 20261209-pktopts-5-15-y-02e5b4e6dc20
+base-commit: 07cb8213d114e4f92a680fdc0c8466a7f4cb23e7
+change-id: 20261209-pktopts-5-10-y-c401c711b683
 
 Best regards,
 --  
