@@ -1,15 +1,12 @@
 From: Michiel van Beers <michielvanbeers@gmail.com>
-Subject: [PATCH v2 0/3] regulator: Add Maxim MAX17135 E-paper PMIC driver
-Date: Wed, 09 Dec 2026 17:36:31 +0100
-Message-Id: <20261209-max17135-v2-0-83c7d4e04dba@gmail.com>
+Date: Wed, 09 Dec 2026 17:36:32 +0100
+Subject: [PATCH v2 1/3] regulator: dt-bindings: Add Maxim MAX17135
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-X-B4-Tracking: v=1; b=H4sIAJCDGWsC/22NQQ6CMBREr0L+2pq2WqqsvIdh0ZZf+EbAtNhgC
- He34NbNJC95M7NAxEAYoSoWCJgo0jhkkIcCXGeGFhk1mUFyWYocrDez0OKkGMers2etpL94yPo
- roKd5n7rXP45v+0A3bf3N6ChOY/jsX0ls3p/ZJBhnFg2WVvNGaXVre0PPoxt7qNd1/QIGTl29s
- gAAAA==
-X-Change-ID: 20261202-max17135-0e9cb4752f8f
+Message-Id: <20261209-max17135-v2-1-83c7d4e04dba@gmail.com>
+References: <20261209-max17135-v2-0-83c7d4e04dba@gmail.com>
+In-Reply-To: <20261209-max17135-v2-0-83c7d4e04dba@gmail.com>
 To: Michiel van Beers <michielvanbeers@gmail.com>, 
  Liam Girdwood <lgirdwood@gmail.com>, Mark Brown <broonie@kernel.org>, 
  Rob Herring <robh@kernel.org>, Krzysztof Kozlowski <krzk+dt@kernel.org>, 
@@ -20,86 +17,191 @@ Cc: linux-kernel@vger.kernel.org, devicetree@vger.kernel.org,
  linux-hwmon@vger.kernel.org, linux-doc@vger.kernel.org, 
  Andreas Kemnade <andreas@kemnade.info>, Pablo Mazzini <pmazzini@gmail.com>
 X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1796834268; l=3495;
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1796834268; l=5531;
  i=michielvanbeers@gmail.com; s=20261107; h=from:subject:message-id;
- bh=aJ0VQTa4b53Ge/CobgdDum7ZtPMSRiV0ZbnSnVfweVE=;
- b=At71ArcjSY9L7381NCMoEFefTJzqYmFFIGJJWtDrkcAq9yFfYtB/OWRX8JCGTc4w8KYGCHv34
- zsP8Y6NZLQnCxwu4Fa7SP5xH1xydYiTnkbAHqy+TtLUD40cbHnRk4hm
+ bh=oFJII7RLGGF2YhpAyQDu9/gXgxWarivocIFYD+IChgo=;
+ b=wIajE+qZUxxU11ISQnQjGpPPf0K3zFP1Yhz0bcZAcEkFUHpnkJpWLBSBycOJE8CpG+ZNQApLn
+ eJe0QBa+gsyCBI8CH2Ij9SHBOuH0FRNGy61i6JqiAJBEMWAgofIxEV+
 X-Developer-Key: i=michielvanbeers@gmail.com; a=ed25519;
  pk=C+lOje7u3+2x3o2NLMXrwz2veP2++eXfIi9MtYsUo4k=
 X-Endpoint-Received: by B4 Relay for michielvanbeers@gmail.com/20261107 with auth_id=1444
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-This series adds support for the Maxim MAX17135, a power management IC
-for E-paper displays. It provides the source and gate driver rails, a
-VCOM amplifier and a temperature sensor. My use case is the Onyx Boox
-Leaf e-reader (SDM636). The board devicetree is not upstream yet.
+The MAX17135 is a power management IC for E-paper displays. It provides
+the source and gate driver rails, a VCOM amplifier with a non-volatile
+preset and a temperature sensor.
 
-The layout follows the TPS65185, FP9931 and SY7636A drivers. Patch 1
-adds the binding, patch 2 the regulator driver and patch 3 the hwmon
-driver, which needs the header that patch 2 adds.
+Describe the whole chip, including the pins and settings that a first
+driver does not use yet.
 
-The chip keeps VCOM and the sequencing delays in a non-volatile memory
-that survives only a few writes. The driver never writes it; both are
-only set through the volatile registers.
-
-Testing:
-- Onyx Boox Leaf, 7.2.y kernel (sdm660-mainline) with this series and
-  two local patches: devm_kzalloc() instead of devm_kzalloc_obj(), which
-  7.2 lacks, and a board specific supply and preset check. 14 display
-  updates, one of them after a suspend to idle and resume, all drew
-  correctly. The die temperature reads 22.5 to 25.5 degrees C.
-  With the v2 change: two more display updates, one of them after a
-  suspend to idle and resume, drew correctly, and VCOM kept its value.
-- dt_binding_check, arm64 build with W=1 and sparse, x86_64 build with
-  W=1 and CONFIG_OF disabled, htmldocs: no warnings.
-
-Not tested, as this board does not use them: switching with the EN and
-CEN GPIOs, and setting VCOM and the delays from the devicetree. The
-power good timeout and fault paths did not trigger.
-
-AI disclosure: I prepared this series with Claude Code (Anthropic,
-Claude Fable 5.2). It drafted the binding, the drivers and the commit
-messages from the datasheet and my requirements. The builds and tests
-above were run under my supervision; I checked the display in the
-hardware tests, reviewed every line, and take responsibility for the
-patches.
-
+Reviewed-by: Rob Herring (Arm) <robh@kernel.org>
+Signed-off-by: Michiel van Beers <michielvanbeers@gmail.com>
 ---
-Changes in v2:
-- Patch 2: a voltage that the regulator core applies at registration no
-  longer counts as a chosen VCOM. The core does this when the chip's
-  value is outside a devicetree range. Whether the chip is calibrated is
-  now read once, before the regulator is registered. Reported by
-  sashiko-bot.
-- Patch 2: always restore DVR on resume.
-- Patch 1: collected Reviewed-by from Rob Herring.
-- Patch 3: collected Acked-by from Guenter Roeck.
-- Link to v1: https://patch.msgid.link/20261202-max17135-v1-0-beae6b70d575@gmail.com
+ .../bindings/regulator/maxim,max17135.yaml         | 155 +++++++++++++++++++++
+ 1 file changed, 155 insertions(+)
 
----
-Michiel van Beers (3):
-      regulator: dt-bindings: Add Maxim MAX17135
-      regulator: Add Maxim MAX17135 driver
-      hwmon: Add Maxim MAX17135 temperature sensor driver
+diff --git a/Documentation/devicetree/bindings/regulator/maxim,max17135.yaml b/Documentation/devicetree/bindings/regulator/maxim,max17135.yaml
+new file mode 100644
+index 000000000000..a4883827e58f
+--- /dev/null
++++ b/Documentation/devicetree/bindings/regulator/maxim,max17135.yaml
+@@ -0,0 +1,155 @@
++# SPDX-License-Identifier: GPL-2.0-only OR BSD-2-Clause
++%YAML 1.2
++---
++$id: http://devicetree.org/schemas/regulator/maxim,max17135.yaml#
++$schema: http://devicetree.org/meta-schemas/core.yaml#
++
++title: Maxim MAX17135 Power Management IC for E-Paper Displays
++
++maintainers:
++  - Michiel van Beers <michielvanbeers@gmail.com>
++
++description: |
++  The MAX17135 powers an electrophoretic (E-paper) display. It provides the
++  source driver rails POS and NEG (+15 V and -15 V), the gate driver rails
++  GVDD and GVEE, a VCOM amplifier with a non-volatile preset, and a
++  temperature sensor with an internal and an external diode channel.
++
++  POS, NEG, GVDD and GVEE are sequenced together and are described as one
++  regulator, vposneg. VCOM is a second regulator supplied by the first.
++
++  Datasheet:
++  https://www.analog.com/media/en/technical-documentation/data-sheets/MAX17135.pdf
++
++properties:
++  compatible:
++    const: maxim,max17135
++
++  reg:
++    maxItems: 1
++
++  enable-gpios:
++    description:
++      EN pin. Starts the power-up sequence of the display rails. If absent,
++      the rails are switched through the Enable register and the pin must be
++      low or unconnected.
++    maxItems: 1
++
++  vcom-ctrl-gpios:
++    description:
++      CEN pin. Enables the VCOM output. If absent, VCOM is switched through
++      the Enable register and the pin must be low or unconnected.
++    maxItems: 1
++
++  pwr-good-gpios:
++    description:
++      POK pin. High when all display rails are in regulation.
++    maxItems: 1
++
++  interrupts:
++    description:
++      FLT pin. Open drain, low while a fault is latched.
++    maxItems: 1
++
++  vin-supply:
++    description:
++      Supply of the IN and INN pins (2.7 V to 5.5 V).
++
++  vdd-supply:
++    description:
++      Supply of the VDD pin, the logic and I2C supply (1.6 V to 5.5 V).
++
++  maxim,power-up-delays-ms:
++    description:
++      Delays t1 to t4 of the power-up sequence, for GVEE, NEG, POS and GVDD
++      in that order. If absent, the values preset in the non-volatile memory
++      are used.
++    minItems: 4
++    maxItems: 4
++    items:
++      maximum: 255
++
++  maxim,power-down-delays-ms:
++    description:
++      Delays t5 to t8 of the power-down sequence, for GVDD, POS, NEG and
++      GVEE in that order. If absent, the values preset in the non-volatile
++      memory are used.
++    minItems: 4
++    maxItems: 4
++    items:
++      maximum: 255
++
++  regulators:
++    type: object
++    additionalProperties: false
++
++    properties:
++      vposneg:
++        type: object
++        $ref: /schemas/regulator/regulator.yaml#
++        unevaluatedProperties: false
++        description:
++          The display rails POS, NEG, GVDD and GVEE.
++
++      vcom:
++        type: object
++        $ref: /schemas/regulator/regulator.yaml#
++        unevaluatedProperties: false
++        description:
++          The VCOM output. The voltage is negative; it is given as a
++          positive magnitude from 500000 to 3050000 microvolts. If no
++          voltage is given, the value preset in the non-volatile memory is
++          used.
++
++        properties:
++          vposneg-supply:
++            description:
++              The vposneg regulator of this chip.
++
++        required:
++          - vposneg-supply
++
++required:
++  - compatible
++  - reg
++  - pwr-good-gpios
++  - vin-supply
++  - regulators
++
++additionalProperties: false
++
++examples:
++  - |
++    #include <dt-bindings/gpio/gpio.h>
++    #include <dt-bindings/interrupt-controller/irq.h>
++
++    i2c {
++        #address-cells = <1>;
++        #size-cells = <0>;
++
++        pmic@48 {
++            compatible = "maxim,max17135";
++            reg = <0x48>;
++            pwr-good-gpios = <&gpio2 7 GPIO_ACTIVE_HIGH>;
++            enable-gpios = <&gpio2 8 GPIO_ACTIVE_HIGH>;
++            vcom-ctrl-gpios = <&gpio2 9 GPIO_ACTIVE_HIGH>;
++            interrupts-extended = <&gpio2 0 IRQ_TYPE_LEVEL_LOW>;
++            vin-supply = <&reg_epd_3v3>;
++            vdd-supply = <&reg_1v8>;
++            maxim,power-up-delays-ms = <30 60 90 120>;
++            maxim,power-down-delays-ms = <30 60 90 120>;
++
++            regulators {
++                epd_vposneg: vposneg {
++                    regulator-name = "epd-vposneg";
++                };
++
++                vcom {
++                    regulator-name = "epd-vcom";
++                    regulator-min-microvolt = <1250000>;
++                    regulator-max-microvolt = <1250000>;
++                    vposneg-supply = <&epd_vposneg>;
++                };
++            };
++        };
++    };
 
- .../bindings/regulator/maxim,max17135.yaml         | 155 +++++
- Documentation/hwmon/index.rst                      |   1 +
- Documentation/hwmon/max17135.rst                   |  37 ++
- MAINTAINERS                                        |  10 +
- drivers/hwmon/Kconfig                              |  11 +
- drivers/hwmon/Makefile                             |   1 +
- drivers/hwmon/max17135-hwmon.c                     | 135 +++++
- drivers/regulator/Kconfig                          |  14 +
- drivers/regulator/Makefile                         |   1 +
- drivers/regulator/max17135.c                       | 646 +++++++++++++++++++++
- include/linux/regulator/max17135.h                 |  18 +
- 11 files changed, 1029 insertions(+)
----
-base-commit: b19c571ddc0aa041ffc10e6f655e12c82fe3aff3
-change-id: 20261202-max17135-0e9cb4752f8f
-
-Best regards,
---  
-Michiel van Beers <michielvanbeers@gmail.com>
+-- 
+2.43.0
 
