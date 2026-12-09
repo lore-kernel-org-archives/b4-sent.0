@@ -1,11 +1,10 @@
 From: Alex Ainscow <aainscow@uk.ibm.com>
-Date: Wed, 09 Dec 2026 13:40:49 +0000
-Subject: [PATCH 06/25] libceph: define SERVER_OCTOPUS through
- SERVER_UMBRELLA feature bits
+Date: Wed, 09 Dec 2026 13:40:50 +0000
+Subject: [PATCH 07/25] libceph: decode pg_pool_t v32 and v33
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261209-libceph-ec-direct-reads-pool-migration-v1-6-855629aab191@uk.ibm.com>
+Message-Id: <20261209-libceph-ec-direct-reads-pool-migration-v1-7-855629aab191@uk.ibm.com>
 References: <20261209-libceph-ec-direct-reads-pool-migration-v1-0-855629aab191@uk.ibm.com>
 In-Reply-To: <20261209-libceph-ec-direct-reads-pool-migration-v1-0-855629aab191@uk.ibm.com>
 To: Ilya Dryomov <idryomov@gmail.com>, Alex Markuze <amarkuze@redhat.com>, 
@@ -15,81 +14,182 @@ Cc: Jeff Layton <jlayton@kernel.org>, Kees Cook <kees@kernel.org>,
  linux-kernel@vger.kernel.org, linux-hardening@vger.kernel.org, 
  Alex Ainscow <aainscow@uk.ibm.com>
 X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1796823656; l=3086;
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1796823656; l=5020;
  i=aainscow@uk.ibm.com; s=20261119; h=from:subject:message-id;
- bh=EjLF1UBGslV31m/d2UiSMEqiFVwFn4N4QqPmLbicD7A=;
- b=bneVtvN7PLZtrtoXT1fLMxTWfeHqLd5tZZQvzxC/P690ZbN21GkW0wVeONwFxrF3xHocLJPvb
- qS8K6vZunssBHoQp+Sj7W/gJ5Yrar0ng4lCil4SjbO3hllsekQqalrN
+ bh=d+aeb3lAyeRVqVNGaaGwg+Ln7IiXui7ZRUA6P0sg8Ro=;
+ b=MWGn0z6VQ2L2FIsnYX3KlJcojBgUcwOJw0kPD+wsbqOytoUV1Yqhwt33jnba1XLLvffJZkyNB
+ 6lbWE3vexPGDNiIkob6n8h3dfocKymdqN9bRu1L46CksZH/qdZw/Baa
 X-Developer-Key: i=aainscow@uk.ibm.com; a=ed25519;
  pk=VlrkYHn/ahAgYEx7wjI3JQeBO/6/uCw4k8oYcEnn6dE=
 X-Endpoint-Received: by B4 Relay for aainscow@uk.ibm.com/20261119 with auth_id=1568
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-Mirror ceph.git: add the server feature bits from Octopus through
-Umbrella and retire the old meanings of bits 31, 50, 52, 53 and 54, as
-ceph.git did.  None of these bits is advertised yet.
+Decode the pool fields that later patches use: stripe_width, the
+non-primary shards (v32), and the shard mapping and the number of data
+shards of an optimized EC pool (v33).  A shard mapping longer than
+CEPH_PG_MAX_SIZE is recorded only by its length, so that it is never
+used.
+
+Ceph main encodes v31 and later only for clients with SERVER_TENTACLE,
+which libceph doesn't advertise; with ceph PR 73794, also for clients
+with OSD_STRETCH_ZONES, which libceph advertises at the end of this
+series.
 
 Written with the help of Claude Code, an AI coding assistant.
 
 Signed-off-by: Alex Ainscow <aainscow@uk.ibm.com>
 ---
- include/linux/ceph/ceph_features.h | 17 ++++++++++++-----
- 1 file changed, 12 insertions(+), 5 deletions(-)
+ include/linux/ceph/decode.h | 20 +++++++++++++++++
+ include/linux/ceph/osdmap.h | 10 +++++++++
+ net/ceph/osdmap.c           | 55 +++++++++++++++++++++++++++++++++++++++++++--
+ 3 files changed, 83 insertions(+), 2 deletions(-)
 
-diff --git a/include/linux/ceph/ceph_features.h b/include/linux/ceph/ceph_features.h
-index 1e4dce93a8a1..69b655543b8a 100644
---- a/include/linux/ceph/ceph_features.h
-+++ b/include/linux/ceph/ceph_features.h
-@@ -92,6 +92,7 @@ DEFINE_CEPH_FEATURE_RETIRED(14, 1, OMAP, HAMMER, JEWEL)
- DEFINE_CEPH_FEATURE(14, 2, SERVER_KRAKEN)
- DEFINE_CEPH_FEATURE(15, 1, MONENC)
- DEFINE_CEPH_FEATURE_RETIRED(16, 1, QUERY_T, JEWEL, LUMINOUS)
-+DEFINE_CEPH_FEATURE(16, 3, SERVER_OCTOPUS)
+diff --git a/include/linux/ceph/decode.h b/include/linux/ceph/decode.h
+index 8fc1aed64113..16d655130746 100644
+--- a/include/linux/ceph/decode.h
++++ b/include/linux/ceph/decode.h
+@@ -193,6 +193,26 @@ ceph_decode_skip_n(p, end, sizeof(u8), bad)
+ 		}						\
+ 	} while (0)
  
- DEFINE_CEPH_FEATURE_RETIRED(17, 1, INDEP_PG_MAP, JEWEL, LUMINOUS)
++/*
++ * denc varint: 7 bits per byte, least significant first, the high bit
++ * set in every byte but the last
++ */
++static inline int ceph_decode_varint64(void **p, void *end, u64 *v)
++{
++	int shift = 0;
++	u8 byte;
++
++	*v = 0;
++	do {
++		if (shift > 63 || !ceph_has_room(p, end, 1))
++			return -EINVAL;
++		byte = ceph_decode_8(p);
++		*v |= (u64)(byte & 0x7f) << shift;
++		shift += 7;
++	} while (byte & 0x80);
++	return 0;
++}
++
+ /*
+  * struct ceph_timespec <-> struct timespec64
+  */
+diff --git a/include/linux/ceph/osdmap.h b/include/linux/ceph/osdmap.h
+index 643ed30d1ef7..1c491c75d637 100644
+--- a/include/linux/ceph/osdmap.h
++++ b/include/linux/ceph/osdmap.h
+@@ -2,6 +2,7 @@
+ #ifndef _FS_CEPH_OSDMAP_H
+ #define _FS_CEPH_OSDMAP_H
  
-@@ -99,6 +100,7 @@ DEFINE_CEPH_FEATURE(18, 1, CRUSH_TUNABLES)
- DEFINE_CEPH_FEATURE_RETIRED(19, 1, CHUNKY_SCRUB, JEWEL, LUMINOUS)
++#include <linux/bitmap.h>
+ #include <linux/rbtree.h>
+ #include <linux/ceph/types.h>
+ #include <linux/ceph/decode.h>
+@@ -41,6 +42,8 @@ int ceph_spg_compare(const struct ceph_spg *lhs, const struct ceph_spg *rhs);
+ 							will set FULL too */
+ #define CEPH_POOL_FLAG_NEARFULL		(1ULL << 11) /* pool is nearfull */
  
- DEFINE_CEPH_FEATURE_RETIRED(20, 1, MON_NULLROUTE, JEWEL, LUMINOUS)
-+DEFINE_CEPH_FEATURE(20, 3, SERVER_PACIFIC)
++#define CEPH_POOL_MAX_SHARDS		128 /* shard_id_set */
++
+ /*
+  * How a pool's PGs must span CRUSH buckets to peer.  Changing any of it
+  * starts a new interval.
+@@ -70,6 +73,13 @@ struct ceph_pg_pool_info {
+ 	bool has_tiers;
+ 	u64 flags; /* CEPH_POOL_FLAG_* */
+ 	char *name;
++	u32 stripe_width;
++
++	DECLARE_BITMAP(nonprimary_shards, CEPH_POOL_MAX_SHARDS);
++	u32 shard_mapping_len;
++	s8 shard_mapping[CEPH_PG_MAX_SIZE];
++	u8 ec_data_shard_count; /* 0 if not set */
++
+ 	struct ceph_peering_crush peering_crush;
  
- DEFINE_CEPH_FEATURE_RETIRED(21, 1, MON_GV, HAMMER, JEWEL)
- DEFINE_CEPH_FEATURE(21, 2, SERVER_LUMINOUS)
-@@ -118,10 +120,12 @@ DEFINE_CEPH_FEATURE_RETIRED(28, 1, OSD_HBMSGS, HAMMER, JEWEL)
- DEFINE_CEPH_FEATURE(28, 2, SERVER_MIMIC)
- DEFINE_CEPH_FEATURE(29, 1, MDSENC)
- DEFINE_CEPH_FEATURE(30, 1, OSDHASHPSPOOL)
--DEFINE_CEPH_FEATURE(31, 1, MON_SINGLE_PAXOS)  // deprecate me
-+DEFINE_CEPH_FEATURE_RETIRED(31, 1, MON_SINGLE_PAXOS, NAUTILUS, PACIFIC)
-+DEFINE_CEPH_FEATURE(31, 3, SERVER_REEF)
- DEFINE_CEPH_FEATURE_RETIRED(32, 1, OSD_SNAPMAPPER, JEWEL, LUMINOUS)
+ 	bool was_full;  /* for handle_one_map() */
+diff --git a/net/ceph/osdmap.c b/net/ceph/osdmap.c
+index c7f7f57ca7fd..46f9ce80fcea 100644
+--- a/net/ceph/osdmap.c
++++ b/net/ceph/osdmap.c
+@@ -811,6 +811,21 @@ static void __remove_pg_pool(struct rb_root *root, struct ceph_pg_pool_info *pi)
+ 	kfree(pi);
+ }
  
- DEFINE_CEPH_FEATURE_RETIRED(33, 1, MON_SCRUB, JEWEL, LUMINOUS)
-+DEFINE_CEPH_FEATURE(33, 3, SERVER_QUINCY)
++/* shard_id_set: two varint-encoded words */
++static int decode_shard_id_set(void **p, void *end, unsigned long *bits)
++{
++	u64 words[CEPH_POOL_MAX_SHARDS / 64];
++	int i, ret;
++
++	for (i = 0; i < ARRAY_SIZE(words); i++) {
++		ret = ceph_decode_varint64(p, end, &words[i]);
++		if (ret)
++			return ret;
++	}
++	bitmap_from_arr64(bits, words, CEPH_POOL_MAX_SHARDS);
++	return 0;
++}
++
+ /* pool_opts_t::type_t, and the one option the client needs */
+ #define POOL_OPT_STR		0
+ #define POOL_OPT_INT		1
+@@ -977,8 +992,9 @@ static int decode_pool(void **p, void *end, struct ceph_pg_pool_info *pi)
+ 	}
  
- DEFINE_CEPH_FEATURE_RETIRED(34, 1, OSD_PACKED_RECOVERY, JEWEL, LUMINOUS)
+ 	if (ev >= 12)
+-		/* stripe_width */
+-		ceph_decode_skip_32(p, end, bad);
++		ceph_decode_32_safe(p, end, pi->stripe_width, bad);
++	else
++		pi->stripe_width = 0;
  
-@@ -148,12 +152,15 @@ DEFINE_CEPH_FEATURE(47, 1, MDS_QUOTA)
- DEFINE_CEPH_FEATURE(48, 1, CRUSH_V4)
- DEFINE_CEPH_FEATURE_RETIRED(49, 1, OSD_MIN_SIZE_RECOVERY, JEWEL, LUMINOUS)
- DEFINE_CEPH_FEATURE_RETIRED(49, 1, OSD_PROXY_FEATURES, JEWEL, LUMINOUS) // overlap
-+DEFINE_CEPH_FEATURE(49, 2, SERVER_SQUID)
+ 	if (ev >= 13)
+ 		/* target_max_*, cache_target_*, cache_min_* */
+@@ -1075,6 +1091,41 @@ static int decode_pool(void **p, void *end, struct ceph_pg_pool_info *pi)
+ 		}
+ 	}
  
--DEFINE_CEPH_FEATURE(50, 1, MON_METADATA)
-+DEFINE_CEPH_FEATURE_RETIRED(50, 1, MON_METADATA, MIMIC, OCTOPUS)
-+DEFINE_CEPH_FEATURE(50, 2, SERVER_TENTACLE)
- DEFINE_CEPH_FEATURE(51, 1, OSD_BITWISE_HOBJ_SORT)
--DEFINE_CEPH_FEATURE(52, 1, OSD_PROXY_WRITE_FEATURES)
--DEFINE_CEPH_FEATURE(53, 1, ERASURE_CODE_PLUGINS_V3)
--DEFINE_CEPH_FEATURE(54, 1, OSD_HITSET_GMT)
-+DEFINE_CEPH_FEATURE_RETIRED(52, 1, OSD_PROXY_WRITE_FEATURES, MIMIC, OCTOPUS)
-+DEFINE_CEPH_FEATURE(52, 2, SERVER_UMBRELLA)
-+DEFINE_CEPH_FEATURE_RETIRED(53, 1, ERASURE_CODE_PLUGINS_V3, MIMIC, OCTOPUS)
-+DEFINE_CEPH_FEATURE_RETIRED(54, 1, OSD_HITSET_GMT, MIMIC, OCTOPUS)
- DEFINE_CEPH_FEATURE(55, 1, HAMMER_0_94_4)
- DEFINE_CEPH_FEATURE(56, 1, NEW_OSDOP_ENCODING)
- DEFINE_CEPH_FEATURE(57, 1, MON_STATEFUL_SUB)
++	if (ev >= 32) {
++		ret = decode_shard_id_set(p, end, pi->nonprimary_shards);
++		if (ret)
++			return ret;
++	} else {
++		bitmap_zero(pi->nonprimary_shards, CEPH_POOL_MAX_SHARDS);
++	}
++
++	if (ev >= 33) {
++		u8 present;
++
++		ceph_decode_32_safe(p, end, pi->shard_mapping_len, bad);
++		ceph_decode_need(p, end, pi->shard_mapping_len, bad);
++		if (pi->shard_mapping_len <= CEPH_PG_MAX_SIZE)
++			ceph_decode_copy(p, pi->shard_mapping,
++					 pi->shard_mapping_len);
++		else
++			*p += pi->shard_mapping_len;
++
++		ceph_decode_8_safe(p, end, present, bad);
++		if (present)
++			ceph_decode_8_safe(p, end, pi->ec_data_shard_count,
++					   bad);
++		else
++			pi->ec_data_shard_count = 0;
++
++		/* ec_coding_shard_count */
++		ceph_decode_8_safe(p, end, present, bad);
++		if (present)
++			ceph_decode_skip_8(p, end, bad);
++	} else {
++		pi->shard_mapping_len = 0;
++		pi->ec_data_shard_count = 0;
++	}
++
+ 	/* ignore the rest */
+ 
+ 	*p = pool_end;
 
 -- 
 Git-155)
