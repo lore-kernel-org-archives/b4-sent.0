@@ -1,228 +1,148 @@
-From: Shunsuke Nagashima <shunsuke@nagashi.ma>
-Date: Wed, 09 Dec 2026 20:34:06 +0900
-Subject: [PATCH ath-next v2 2/2] wifi: ath10k: bring down a station vdev
- that never came up
+From: James Sawyer <james@jamessawyer.co.uk>
+Date: Wed, 09 Dec 2026 11:37:02 +0000
+Subject: [PATCH net-next v2] ip_tunnel: handle a tunnel MTU below
+ IPV6_MIN_MTU like sit
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261209-ath10k-series-v1-send-v2-2-d46cc978b62e@nagashi.ma>
-References: <20261209-ath10k-series-v1-send-v2-0-d46cc978b62e@nagashi.ma>
-In-Reply-To: <20261209-ath10k-series-v1-send-v2-0-d46cc978b62e@nagashi.ma>
-To: Jeff Johnson <jjohnson@kernel.org>, 
- Loic Poulain <loic.poulain@oss.qualcomm.com>
-Cc: linux-wireless@vger.kernel.org, ath10k@lists.infradead.org, 
- linux-kernel@vger.kernel.org, David Heidelberg <david@ixit.cz>, 
- James Prestwood <prestwoj@gmail.com>, Conn O'Griofa <connogriofa@gmail.com>, 
- Tawheed Makhdoomi <_@tawheed.cc>, Michael Auer <mick@yoxcu.de>, 
- Fabricio Akio <fabricioakio@gmail.com>, Orel Fichman <orelmz@gmail.com>, 
- Shunsuke Nagashima <shunsuke@nagashi.ma>
+Message-Id: <20261209-ip-tunnel-ipv6-min-mtu-df-v2-1-520d2322a487@jamessawyer.co.uk>
+X-B4-Tracking: v=1; b=H4sIAAAAAAAC/41OSw6CMBS8CnlrH6HlJ668h2FR4FWKUkhbEEK4u
+ wUv4G4m893AklFk4RZsYGhWVg3aE34JoG6FfhKqxnPgEc8Yj2JUI7pJa3p7NGfYK429m7CRmKf
+ XIhOyYEUeg8+PhqRazu4HaHKoaXFQ/hQ7VR3V7qg+vK2ybjDreWNmZ+KPxZkhQ5JJlbC0YEyk9
+ 070ZK34rGTCeginF5T7vn8Bb2nCx+YAAAA=
+X-Change-ID: 20261203-ip-tunnel-ipv6-min-mtu-df-75896af91973
+To: David Ahern <dsahern@kernel.org>, Ido Schimmel <idosch@nvidia.com>, 
+ "David S. Miller" <davem@davemloft.net>, Eric Dumazet <edumazet@kernel.org>, 
+ Jakub Kicinski <kuba@kernel.org>, Paolo Abeni <pabeni@redhat.com>, 
+ Simon Horman <horms@kernel.org>
+Cc: netdev@vger.kernel.org, linux-kernel@vger.kernel.org, 
+ Willem de Bruijn <willemb@google.com>
 X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1796816058; l=9634;
- i=shunsuke@nagashi.ma; s=20260927; h=from:subject:message-id;
- bh=dHk9kSE3HpDaYMOWJqYL1HJBbZucU+tHYtxBDH31gF4=;
- b=ZTLXhbAZ7Z0HETw4H4LB84l9K8LqwNJyBeD6iC96hBmqcTIcYsxMM+P05Uu2fhu8G6Nwyzvcm
- sWEElBklVfaDecdDaqO6ezfqTtX1zkPiA5a/Blso+rEMIdFrcf1VN7u
-X-Developer-Key: i=shunsuke@nagashi.ma; a=ed25519;
- pk=5WP8Bzifiy3DFoCeQ1lLy2osPmlNAkq71Un7ly9lbpk=
-X-Endpoint-Received: by B4 Relay for shunsuke@nagashi.ma/20260927 with auth_id=1069
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1796816224; l=5537;
+ i=james@jamessawyer.co.uk; s=20261203; h=from:subject:message-id;
+ bh=pD/xrP6Ah0DgD6uzcM78vW6a7T9dcHybVk0WRhFY72c=;
+ b=Tm+JUIEqf7hwhrz80pkeul7tmcnV4roIxd2GlxXLReM8xrWWUZaI9hmRMRpROm0Q+zCJX33Wk
+ 9VjZT52hJ02D4myrLSNyIVb/tym1ez95sYzsyur9hktiBKGpW2AOqjB
+X-Developer-Key: i=james@jamessawyer.co.uk; a=ed25519;
+ pk=97d0xHacZOmlJXs5Pj8Vv8mVWW2CBNhqBLMVT3VQjis=
+X-Endpoint-Received: by B4 Relay for james@jamessawyer.co.uk/20261203 with auth_id=1733
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-When a connection attempt fails before the station vdev is brought up
-(authentication timeout, SAE failure, association rejected, or an Auth
-burst the AP never acknowledged), mac80211 removes the AP station and
-unassigns the channel context. ath10k deletes the peer and sends
-WMI_VDEV_STOP, but no WMI_VDEV_DOWN: for a station vdev that never came
-up, the down would only come from ath10k_bss_disassoc(), which a failed
-connection attempt never reaches.
+When the path MTU to the tunnel peer leaves less than IPV6_MIN_MTU for
+an IPv6 payload, tnl_update_pmtu() computes an MTU that IPv6 cannot use.
+__ip6_rt_update_pmtu() ignores it, the rt6 metric update and the Packet
+Too Big are both skipped because they require mtu >= IPV6_MIN_MTU, and
+the outer DF stays set, so ip_fragment() drops the encapsulated packet.
+IPv6 over GRE then silently blackholes every packet larger than the
+remaining MTU and the sender gets no signal at all.
 
-On WCN3990 firmware WLAN.HL.2.0.c10-00459 and c10-00236, the Auth frames
-of the next attempt on the same vdev are then not transmitted
-(management tx completion status "discard") until about 20 s after the
-first Auth frame of the failed attempt. In sniffer captures, 241 such
-holds ended 19.94-20.03 s after that frame. Some lasted longer (in one
-overnight run, 29 of 226 had not ended when the cycle ended), for
-example when user space gave up on the attempt during the hold. Probe
-requests still go out. The state belongs to the vdev: an attempt to
-another network (another BSS on the same AP) on the same vdev was held
-too (2 of 2), and re-creating the vdev cleared it (2 of 2). This happens
-on WPA2 networks as well as WPA3. An older firmware build,
-WLAN.HL.2.0-01387, did not hold the frames (0 of 7 reconnects after
-status 30).
+The underlay path MTU can be lowered to such a value by an ICMP
+fragmentation-needed message for the tunnel's outer packet. With plain
+GRE (24 bytes of overhead) any value from 552 to 1303 triggers it; values
+below 552 are stored locked and iptunnel_xmit() already clears DF then.
 
-With the stock driver in its production configuration, a reconnect after
-an association rejection with status 30 took 24.3 and 24.4 s (2 of 2).
-In an overnight run of PMF connections on the stock driver, using a
-local firmware-5.bin with the MFP feature bit set (so that ath10k sets
-the PMF peer flag), 142 of 6946 connection cycles failed, and every one
-of the 142 failures included such a hold.
+sit handles this case in ipip6_tunnel_xmit() by raising the MTU to
+IPV6_MIN_MTU and clearing DF. Do the same in tnl_update_pmtu() for IPv6
+payloads, before the MTU is used, so the existing paths behave as in
+sit: the inner route PMTU becomes 1280, a packet larger than that gets
+a Packet Too Big (1280), and a packet of 1280 bytes or less is sent with
+the outer packet fragmented. tnl_update_pmtu() now takes df by
+reference.
 
-Until commit 077efc8c42e8 ("ath10k: clean up sta auth/assoc code")
-ath10k_bss_disassoc() ran on every AP station removal and sent
-VDEV_STOP followed by VDEV_DOWN, with the comment "If we don't call
-VDEV-DOWN after VDEV-STOP FW will remain active". That commit moved
-the stop to the station removal (today the channel context
-unassignment) and kept the down only for the disassociation, so a
-station vdev that never came up has been stopped without a down ever
-since. ath12k_mac_station_remove() still sends the down on every
-station removal of a station vdev, whether or not it came up.
+Collect-md tunnels are left unchanged: there df is set only when the
+tunnel key carries IP_TUNNEL_DONT_FRAGMENT_BIT, which is an explicit
+request for DF that geneve also honours, so it is not overridden.
 
-Remember whether the vdev has been brought up since it was last
-started and, in ath10k_mac_op_unassign_vif_chanctx(), send
-WMI_VDEV_DOWN after WMI_VDEV_STOP for a station vdev that never came
-up. Checking is_up alone would not do: ath10k_bss_disassoc() clears
-it after sending its own down, so every normal disconnect would get a
-second down. Normal disconnects, where the vdev was up, are not changed.
-The order matters: the down has to follow the peer deletion and the
-stop, because on this firmware a down while the peer still exists
-makes the firmware assert. AP, IBSS and monitor vdevs are not touched.
-Nothing in the change is specific to WCN3990, but only WCN3990 was
-tested.
+This issue was found and the fix written with AI assistance.
 
-With this patch alone in the production configuration (no ath10k
-debug), 6 of 6 reconnects after an association rejection with status 30
-took 6.8-9.2 s. Sniffer captures showed every Auth frame of the next
-attempt on the air at once, with none held. All 105 WPA3 cycles (103
-with a status-30 rejection first) and all 50 WPA2 cycles connected,
-with no kernel WARN. Link loss during a pending association (3 of 3),
-rfkill, AP mode, and an SAE password mismatch with a firmware file
-having the MFP feature bit also worked. A further 480 cycles, half
-WPA3 and half WPA2, all connected.
-
-With this patch, the previous one and an earlier form of a separate
-driver change that set the PMF peer flag, in the production
-configuration, the next correct connection after an SAE password
-mismatch on the same vdev sent its first Auth 0.18-0.23 s after the
-failed attempt ended and connected (4 of 4; with the final version of
-these three changes, 4 of 4 connected in 0.76-0.85 s). In
-7,100 cycles over about 10 hours (WPA3, WPA2/WPA3 transition and WPA2),
-no Auth was held in the first 8 hours, which were checked on the air:
-all 13,511 Auth transmissions that mac80211 logged there were seen on
-the air.
-
-With a CONFIG_ATH10K_DEBUG build of this patch together with the
-previous patch, a normal disconnect sent exactly one VDEV_DOWN, from
-ath10k_bss_disassoc(), and a failed attempt one VDEV_DOWN after
-VDEV_STOP (5 WPA3 cycles, 4 of them with status 30 first, and 5 WPA2
-cycles).
-
-Tested-on: WCN3990 hw1.0 SNOC WLAN.HL.2.0.c10-00459-QCAHLSWMTPLZ-1
-
-Tested-by: Michael Auer <mick@yoxcu.de> # OnePlus 6 (WCN3990)
-Signed-off-by: Shunsuke Nagashima <shunsuke@nagashi.ma>
 ---
-Notes:
+Notes for reviewers (not for the commit):
+- Found and fixed with AI assistance. Measured by me in a lab; a
+  reproducer is available privately on request.
+- Tested on x86_64 net-next 984c1923938c (QEMU/KVM), IPv6 over GRE,
+  underlay PMTU lowered to 1000 by an ICMP fragmentation-needed. Without
+  the patch, UDP datagrams with 1232 bytes of payload (a 1280-byte IPv6
+  packet) and 1400 bytes of payload are dropped with no ICMPv6 to the
+  sender. With it, the 1280-byte packets are delivered and the larger
+  ones get a Packet Too Big (1280). W=1 build of ip_tunnel.o is clean.
+- Not changed by this patch: the rt6 metric update in tnl_update_pmtu()
+  writes RTAX_MTU on the forwarding route's per-cpu copy, so it does
+  not expire and "ip -6 route flush cache" does not remove it; only a
+  fib6 change does. This already happens today for any tunnel MTU from
+  1280 up (an underlay PMTU of 1330 leaves 1306 on that CPU in both the
+  patched and unpatched kernel). With this patch a value of 1280 can
+  also be stored there.
 
-- I tested only WCN3990 (hw1.0 SNOC, WLAN.HL.2.0.c10-00459). Michael
-  Auer tested v1 of this patch and the previous one on a OnePlus 6
-  (WCN3990, WLAN.HL.2.0.c8-00050) with a 7.1-rc1 based kernel. TDLS,
-  P2P client and multiple vifs were not tested.
-
-- v2: no code change. The commit message no longer calls the PMF peer
-  flag change "the first patch of this series"; no numbers changed.
-  The device results above are from v1 on the test kernel below. v2 was
-  only build-tested.
-
-- An earlier revision with the same WMI command order ran 4603 cycles
-  overnight with 2229 failed attempts; the next attempt's first Auth
-  went out at once after every one of them.
-
-- A separate, rare problem: right after an association, all host data is
-  dropped (HTT tx completion status 5) for about 45-59 s. On the air,
-  after EAPOL M4 the station sends no data, no ADDBA and gets no Block
-  Ack from the AP; it only sends QoS Null frames, and the protected
-  Deauth at the end carries PN 0. On one AP, I saw it 3 times in 14,937
-  PMF associations on three earlier test builds (an earlier revision of
-  this patch alone; this patch and the previous one in a debug build;
-  these two patches with an earlier form of the PMF peer flag patch of
-  v1). Two of these three builds did not set the PMF peer flag (no PMF
-  peer flag patch, and the stock firmware file). On a different AP (a
-  WPA3-only mobile router), with a firmware file having the MFP feature
-  bit, it happened 2 times in 27,360 SAE/PMF connection cycles over
-  about 42 hours with a debug build without the two patches of this
-  series (whose vdev down and disassociation code is the stock code),
-  and once in about 36,800 SAE/PMF connection cycles with the final
-  version of v1 (all three patches). So no patch of this series is
-  needed for it to happen. These counts come from different setups and
-  are not a controlled comparison. The cause is not known.
-
-- Test kernel: a v7.2-based kernel on a comma four (SDM845) that also
-  carries three out-of-tree ath10k patches (MAC address, in-order rx
-  A-MSDU, SET_KEY wait).
-
-AI-assistance disclosure:
-
-I worked on this with Claude (mainly claude-opus-5-5 and
-claude-fable-5-1) and Codex (gpt-6-astra). They helped go through the
-logs and sniffer captures, draft the code changes and the debug builds,
-and write the English of the commit messages. I reviewed the code. All
-device tests ran on my own comma four, and the results above come from
-those runs. For v2, Claude (claude-opus-5-5) also did the rebase onto
-ath-next and the build checks.
+Changes in v2:
+- Target net-next and drop the Fixes: tag; it is not a regression
+  (Ido Schimmel).
+- Drop the code comment (Ido Schimmel).
+- Raise the MTU to IPV6_MIN_MTU as well as clearing DF, before the MTU is
+  used, so the inner route PMTU, the rt6 metric update and the Packet Too
+  Big run as they do in sit: packets larger than 1280 get PTB(1280) and
+  only packets of 1280 bytes or less are fragmented. v1 cleared DF only,
+  which left the MTU below 1280 so none of those paths ran and inner
+  packets from 1281 bytes up were fragmented silently (Sashiko).
+- Leave collect_md tunnels unchanged, so an explicit
+  IP_TUNNEL_DONT_FRAGMENT_BIT keeps DF, as geneve does (Sashiko).
+- Link to v1: https://lore.kernel.org/r/20261203-ip-tunnel-ipv6-min-mtu-df-v1-1-ef4b415911a5@jamessawyer.co.uk
 ---
- drivers/net/wireless/ath/ath10k/core.h |  2 ++
- drivers/net/wireless/ath/ath10k/mac.c  | 21 +++++++++++++++++++++
- 2 files changed, 23 insertions(+)
+ net/ipv4/ip_tunnel.c | 13 +++++++++----
+ 1 file changed, 9 insertions(+), 4 deletions(-)
 
-diff --git a/drivers/net/wireless/ath/ath10k/core.h b/drivers/net/wireless/ath/ath10k/core.h
-index dfee432615eb..373b84082128 100644
---- a/drivers/net/wireless/ath/ath10k/core.h
-+++ b/drivers/net/wireless/ath/ath10k/core.h
-@@ -605,6 +605,8 @@ struct ath10k_vif {
- 	union {
- 		struct {
- 			u32 uapsd;
-+			/* vdev was brought up since it was last started */
-+			bool was_up;
- 		} sta;
- 		struct {
- 			/* 512 stations */
-diff --git a/drivers/net/wireless/ath/ath10k/mac.c b/drivers/net/wireless/ath/ath10k/mac.c
-index c10587b1a377..53c3551ec5f0 100644
---- a/drivers/net/wireless/ath/ath10k/mac.c
-+++ b/drivers/net/wireless/ath/ath10k/mac.c
-@@ -3169,6 +3169,7 @@ static void ath10k_bss_assoc(struct ieee80211_hw *hw,
+diff --git a/net/ipv4/ip_tunnel.c b/net/ipv4/ip_tunnel.c
+index c73a53df07dc..e247bcd15254 100644
+--- a/net/ipv4/ip_tunnel.c
++++ b/net/ipv4/ip_tunnel.c
+@@ -525,7 +525,7 @@ int ip_tunnel_encap_setup(struct ip_tunnel *t,
+ EXPORT_SYMBOL_GPL(ip_tunnel_encap_setup);
+ 
+ static int tnl_update_pmtu(struct net_device *dev, struct sk_buff *skb,
+-			    struct rtable *rt, __be16 df,
++			    struct rtable *rt, __be16 *df,
+ 			    const struct iphdr *inner_iph,
+ 			    int tunnel_hlen, __be32 dst, bool md)
+ {
+@@ -537,9 +537,14 @@ static int tnl_update_pmtu(struct net_device *dev, struct sk_buff *skb,
+ 	pkt_size = skb->len - tunnel_hlen;
+ 	pkt_size -= dev->type == ARPHRD_ETHER ? dev->hard_header_len : 0;
+ 
+-	if (df) {
++	if (*df) {
+ 		mtu = dst_mtu(&rt->dst) - (sizeof(struct iphdr) + tunnel_hlen);
+ 		mtu -= dev->type == ARPHRD_ETHER ? dev->hard_header_len : 0;
++		if (!md && skb->protocol == htons(ETH_P_IPV6) &&
++		    mtu < IPV6_MIN_MTU) {
++			mtu = IPV6_MIN_MTU;
++			*df = 0;
++		}
+ 	} else {
+ 		mtu = skb_valid_dst(skb) ? dst_mtu(skb_dst(skb)) : dev->mtu;
  	}
+@@ -650,7 +655,7 @@ void ip_md_tunnel_xmit(struct sk_buff *skb, struct net_device *dev,
  
- 	arvif->is_up = true;
-+	arvif->u.sta.was_up = true;
+ 	if (test_bit(IP_TUNNEL_DONT_FRAGMENT_BIT, key->tun_flags))
+ 		df = htons(IP_DF);
+-	if (tnl_update_pmtu(dev, skb, rt, df, inner_iph, tunnel_hlen,
++	if (tnl_update_pmtu(dev, skb, rt, &df, inner_iph, tunnel_hlen,
+ 			    key->u.ipv4.dst, true)) {
+ 		ip_rt_put(rt);
+ 		reason = SKB_DROP_REASON_PKT_TOO_BIG;
+@@ -838,7 +843,7 @@ void ip_tunnel_xmit(struct sk_buff *skb, struct net_device *dev,
+ 	if (payload_protocol == htons(ETH_P_IP) && !tunnel->ignore_df)
+ 		df |= (inner_iph->frag_off & htons(IP_DF));
  
- 	ath10k_mac_set_sar_power(ar);
- 
-@@ -9020,6 +9021,9 @@ ath10k_mac_op_assign_vif_chanctx(struct ieee80211_hw *hw,
- 
- 	arvif->is_started = true;
- 
-+	if (arvif->vdev_type == WMI_VDEV_TYPE_STA)
-+		arvif->u.sta.was_up = false;
-+
- 	ret = ath10k_mac_vif_setup_ps(arvif);
- 	if (ret) {
- 		ath10k_warn(ar, "failed to update vdev %i ps: %d\n",
-@@ -9103,6 +9107,23 @@ ath10k_mac_op_unassign_vif_chanctx(struct ieee80211_hw *hw,
- 		ath10k_warn(ar, "failed to stop vdev %i: %d\n",
- 			    arvif->vdev_id, ret);
- 
-+	/* A connection attempt that fails before the vdev is up never reaches
-+	 * ath10k_bss_disassoc(), so the station vdev would be stopped without
-+	 * ever being brought down. At least WCN3990 firmware then holds the
-+	 * Auth frames of the next attempt for about 20 seconds. Bring it down
-+	 * here, after the peer is gone and the vdev is stopped: a down while
-+	 * the peer still exists asserts the firmware.
-+	 */
-+	if (arvif->vdev_type == WMI_VDEV_TYPE_STA && !arvif->u.sta.was_up) {
-+		ath10k_dbg(ar, ATH10K_DBG_MAC, "mac vdev %i down (never up)\n",
-+			   arvif->vdev_id);
-+
-+		ret = ath10k_wmi_vdev_down(ar, arvif->vdev_id);
-+		if (ret)
-+			ath10k_warn(ar, "failed to down vdev %i after stop: %d\n",
-+				    arvif->vdev_id, ret);
-+	}
-+
- 	arvif->is_started = false;
- 
- 	mutex_unlock(&ar->conf_mutex);
+-	if (tnl_update_pmtu(dev, skb, rt, df, inner_iph, 0, 0, false)) {
++	if (tnl_update_pmtu(dev, skb, rt, &df, inner_iph, 0, 0, false)) {
+ 		ip_rt_put(rt);
+ 		reason = SKB_DROP_REASON_PKT_TOO_BIG;
+ 		goto tx_error;
 
--- 
-Git-157)
+---
+base-commit: 984c1923938c745ae5f286c48af047a589ffcaa1
+change-id: 20261203-ip-tunnel-ipv6-min-mtu-df-75896af91973
+
+Best regards,
+--  
+James Sawyer <james@jamessawyer.co.uk>
 
