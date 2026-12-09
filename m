@@ -1,114 +1,85 @@
-From: Bin Luo <luob87709@gmail.com>
-To: Namjae Jeon <linkinjeon@kernel.org>
-Cc: Sergey Senozhatsky <senozhatsky@chromium.org>, 
- Tom Talpey <tom@talpey.com>, ChenXiaoSong <chenxiaosong@chenxiaosong.com>, 
- linux-cifs@vger.kernel.org, linux-kernel@vger.kernel.org
-Subject: [PATCH v2] ksmbd: fix deadlock between startup_lock and
- ipc_timer_work
-Date: Wed, 09 Dec 2026 16:48:12 +0800
-Message-ID: <20261209084812.364-1-luob87709@gmail.com>
-Content-Type: text/plain; charset="utf-8"
-Content-Transfer-Encoding: 8bit
+From: Ian Dempsey <i@ijd.io>
+Date: Wed, 09 Dec 2026 01:15:42 -0800
+Subject: [PATCH v2] drm: panel-orientation-quirks: Add Chuwi MiniBook X
 MIME-Version: 1.0
-X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1796806092; l=3624;
- i=luob87709@gmail.com; h=from:subject:message-id;
- bh=sTwTifWLOvkNLJVRm0e8OhTsbsvrVFKVCcfTFLLnPM4=;
- b=HcFTOBpM9tPvh1t+RTNZX10baO7t9ByRbMi8XbJ14rGMaSKFYHcPomsGJCEVIP5pqZSXNVpub
- COI9Kp+XAIhBTHrdj1YYliu+gN6ixTandvBsxCGW6bp2V2iYKKeaYB8
-X-Developer-Key: i=luob87709@gmail.com; a=ed25519;
- pk=qac/JyfPpjPD91IsbcZY5AvHG2LdM5meIPeVzh4kuN0=
-X-Endpoint-Received: by B4 Relay for luob87709@gmail.com/default with auth_id=1739
+Content-Type: text/plain; charset="utf-8"
+Content-Transfer-Encoding: 7bit
+Message-Id: <20261209-minibook-x-v2-v2-1-6b7a1a93b69c@ijd.io>
+X-B4-Tracking: v=1; b=H4sIAAAAAAAC/6tWKk4tykwtVrJSqFYqSi3LLM7MzwNyjHQUlJIzE
+ vPSU3UzU4B8JSMDIzNDIwNL3dzMvMyk/Pxs3QrdMiNdY8tEI0OLJENjc0MLJaCegqLUtMwKsHn
+ RsRB+cWlSVmpyCcgQpdpaAJtMHRBxAAAA
+X-Change-ID: 20261209-minibook-x-v2-39a218b13718
+To: Maarten Lankhorst <maarten.lankhorst@linux.intel.com>, 
+ Maxime Ripard <mripard@kernel.org>, Thomas Zimmermann <tzimmermann@suse.de>
+Cc: David Airlie <airlied@gmail.com>, Simona Vetter <simona@ffwll.ch>, 
+ Hans de Goede <hansg@kernel.org>, 
+ Ibrahim Burak Yorulmaz <iburaky.dev@gmail.com>, 
+ dri-devel@lists.freedesktop.org, linux-kernel@vger.kernel.org, 
+ stable@vger.kernel.org, Ian Dempsey <i@ijd.io>
+X-Mailer: b4 0.15.2
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1796807741; l=2053;
+ i=i@ijd.io; s=20261209; h=from:subject:message-id;
+ bh=liYCIVT3J3j662+aLOmdBviBlTzBaMGA46jmIHPizf0=;
+ b=K2CYF/bRVHlTZNLst3TNWLOAfuUUjX261YtFDkblt/JlYHt3YA2NJfWeqLCCGrKfA6+ljikVN
+ 9O8Gc9j7+8YCcBQILpt1rsGGBelIj7toeLmrdMNFltqVqhA9UYuOwt2
+X-Developer-Key: i=i@ijd.io; a=ed25519;
+ pk=59PwwNIHL2gReUEzF0nszVmEC9EPlp+2S5qVnhY+RgE=
+X-Endpoint-Received: by B4 Relay for i@ijd.io/20261209 with auth_id=1810
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-From: Bin Luo <luob87709@gmail.com>
+From: Ibrahim Burak Yorulmaz <iburaky.dev@gmail.com>
 
-ksmbd_ipc_soft_reset() acquires startup_lock and then calls
-cancel_delayed_work_sync(&ipc_timer_work) while holding it. However,
-ipc_timer_heartbeat() calls __ipc_heartbeat(), which acquires
-startup_lock when a heartbeat request fails. This creates an AB-BA
-deadlock between startup_lock and ipc_timer_work:
+The Chuwi MiniBook X (CWI558) uses a tablet screen which is oriented
+incorrectly by default. This adds a DMI quirk to rotate the panel into
+the correct orientation.
 
-  CPU0                                CPU1
-  ----                                ----
-  ksmbd_ipc_soft_reset()              ipc_timer_heartbeat()
-    mutex_lock(&startup_lock)           __ipc_heartbeat()
-                                          mutex_lock(&startup_lock)
-    cancel_delayed_work_sync(&ipc_timer_work)
+The match also covers the MiniBook X U300 (2026), which reports the
+same DMI product name and uses the same 1200x1920 portrait panel,
+mounted the same way.
 
-This is reproducible via Generic Netlink startup followed by a hard
-reset through /sys/class/ksmbd-control/kill_server while the heartbeat
-worker is executing, triggering lockdep's circular locking warning:
-
-  WARNING: possible circular locking dependency detected
-  init/1 is trying to acquire lock:
-  ((work_completion)(&(&ipc_timer_work)->work)) at: __flush_work+0x52a/0xc40
-  but task is already holding lock:
-  (startup_lock) at: ksmbd_ipc_soft_reset+0x17/0x40
-  which lock already depends on the new lock.
-  -> #1 (startup_lock):
-         ipc_timer_heartbeat+0x301/0x440
-  -> #0 ((work_completion)(&(&ipc_timer_work)->work)):
-         cancel_delayed_work_sync+0x85/0xb0
-         ksmbd_ipc_soft_reset+0x2d/0x40
-         kill_server_store+0x62/0x230
-
-Fix this by ensuring server_conf.state is set to SERVER_STATE_RESETTING
-(when still configurable) and clearing ksmbd_tools_pid under
-startup_lock, then dropping startup_lock before calling
-cancel_delayed_work_sync(&ipc_timer_work). Because handle_startup_event()
-checks ksmbd_server_configurable() under startup_lock, no concurrent
-startup event can reschedule ipc_timer_work while the reset is in
-progress.
-
-Also re-check ksmbd_server_running() under startup_lock in
-__ipc_heartbeat() after a failed heartbeat request and return 0 when
-the server is no longer running, so an in-flight heartbeat that fails
-because ksmbd_ipc_soft_reset() just zeroed ksmbd_tools_pid does not log
-a spurious timeout error or queue a stale SERVER_CTRL_TYPE_RESET work
-item.
-
-Fixes: 0626e6641f6b ("cifsd: add server handler for central processing and tranport layers")
-Signed-off-by: Bin Luo <luob87709@gmail.com>
+Signed-off-by: Ibrahim Burak Yorulmaz <iburaky.dev@gmail.com>
+Cc: stable@vger.kernel.org
+Tested-by: Ian Dempsey <i@ijd.io> # MiniBook X U300
+Signed-off-by: Ian Dempsey <i@ijd.io>
 ---
-Changes in v2:
-- Re-check ksmbd_server_running() under startup_lock in __ipc_heartbeat()
-  after a failed heartbeat request so an in-flight heartbeat racing with
-  ksmbd_ipc_soft_reset() returns 0 instead of queueing a stale
-  SERVER_CTRL_TYPE_RESET work item (reported by Sashiko AI review).
+v2:
+- Use the drm: panel-orientation-quirks: subject prefix (v1 used
+  platform/x86:).
+- Mention that the match also covers the MiniBook X U300, and add a
+  Tested-by from that model: on 7.3.7 with this patch and no video= or
+  fbcon= parameters, DSI-1 reports "panel orientation: Right Side Up"
+  and the console and desktop come up upright.
+- Add Cc: stable.
+- Resent on Ibrahim's behalf, with his authorship kept.
 
- fs/smb/server/transport_ipc.c | 8 +++++++-
- 1 file changed, 7 insertions(+), 1 deletion(-)
+v1: https://lore.kernel.org/all/20250708004739.9792-1-iburaky.dev@gmail.com/
+---
+ drivers/gpu/drm/drm_panel_orientation_quirks.c | 6 ++++++
+ 1 file changed, 6 insertions(+)
 
-diff --git a/fs/smb/server/transport_ipc.c b/fs/smb/server/transport_ipc.c
-index e8dfc42a1d08..894f0f5a9b0e 100644
---- a/fs/smb/server/transport_ipc.c
-+++ b/fs/smb/server/transport_ipc.c
-@@ -995,6 +995,10 @@ static int __ipc_heartbeat(void)
- 	}
- 
- 	mutex_lock(&startup_lock);
-+	if (!ksmbd_server_running()) {
-+		mutex_unlock(&startup_lock);
-+		return 0;
-+	}
- 	WRITE_ONCE(server_conf.state, SERVER_STATE_RESETTING);
- 	server_conf.ipc_last_active = 0;
- 	ksmbd_tools_pid = 0;
-@@ -1028,9 +1032,11 @@ void ksmbd_ipc_release(void)
- void ksmbd_ipc_soft_reset(void)
- {
- 	mutex_lock(&startup_lock);
-+	if (ksmbd_server_configurable())
-+		WRITE_ONCE(server_conf.state, SERVER_STATE_RESETTING);
- 	ksmbd_tools_pid = 0;
--	cancel_delayed_work_sync(&ipc_timer_work);
- 	mutex_unlock(&startup_lock);
-+	cancel_delayed_work_sync(&ipc_timer_work);
- }
- 
- int ksmbd_ipc_init(void)
--- 
-2.43.0
+diff --git a/drivers/gpu/drm/drm_panel_orientation_quirks.c b/drivers/gpu/drm/drm_panel_orientation_quirks.c
+index 813a204cd..1b30f6669 100644
+--- a/drivers/gpu/drm/drm_panel_orientation_quirks.c
++++ b/drivers/gpu/drm/drm_panel_orientation_quirks.c
+@@ -283,6 +283,12 @@ static const struct dmi_system_id orientation_data[] = {
+ 		  DMI_EXACT_MATCH(DMI_PRODUCT_NAME, "Hi10 pro tablet"),
+ 		},
+ 		.driver_data = (void *)&lcd1200x1920_rightside_up,
++	}, {	/* Chuwi MiniBook X (CWI558) */
++		.matches = {
++		  DMI_MATCH(DMI_SYS_VENDOR, "CHUWI"),
++		  DMI_EXACT_MATCH(DMI_PRODUCT_NAME, "MiniBook X"),
++		},
++		.driver_data = (void *)&lcd1200x1920_rightside_up,
+ 	}, {	/* Dynabook K50 */
+ 		.matches = {
+ 		  DMI_EXACT_MATCH(DMI_SYS_VENDOR, "Dynabook Inc."),
 
+---
+base-commit: 19cc08c1a6a650f8e54c0461ff198be6448f425d
+change-id: 20261209-minibook-x-v2-39a218b13718
+
+Best regards,
+--  
+Ian Dempsey <i@ijd.io>
 
