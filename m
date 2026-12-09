@@ -1,120 +1,76 @@
-From: Suyuan Wang <shyckless@gmail.com>
-Date: Wed, 09 Dec 2026 15:23:56 +0000
-Subject: [PATCH net v3] net/smc: deregister the MR when SG mapping fails
+From: Gleb Pesin <dormancygrace@gmail.com>
+Subject: [PATCH net v2 0/3] net: ethernet: mtk_eth_soc: fix PDMA transmit
+ DMA bookkeeping
+Date: Wed, 09 Dec 2026 15:31:29 +0000
+Message-Id: <20261209-mt7620-pdma-net-20261208-v2-0-be0ed4f7627d@gmail.com>
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261209-smc-mr-v3-1-4247938e81eb@gmail.com>
-X-B4-Tracking: v=1; b=H4sIAItyGWsC/6tWKk4tykwtVrJSqFYqSi3LLM7MzwNyjHUUlJIzE
- vPSU3UzU4B8JSMDIzNDIwNL3eLcZN3cIt0Ug7TklGSLNJMkM1MloOKCotS0zAqwQdFKeaklSrE
- QweLSpKzU5BKQEUq1tQAgZgJrbwAAAA==
-X-Change-ID: 20261209-smc-mr-d0fcdc8f4b65
-To: dust.li@linux.alibaba.com, mjambigi@linux.ibm.com, 
- sidraya@linux.ibm.com, alibuda@linux.alibaba.com
-Cc: linux-s390@vger.kernel.org, tonylu@linux.alibaba.com, pabeni@redhat.com, 
- kuba@kernel.org, guwen@linux.alibaba.com, netdev@vger.kernel.org, 
- linux-rdma@vger.kernel.org, willemb@google.com, vulab@iscas.ac.cn, 
- edumazet@kernel.org, horms@kernel.org, linux-kernel@vger.kernel.org
-X-Mailer: b4 0.15.2
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1796829836; l=3091;
- i=shyckless@gmail.com; s=default; h=from:subject:message-id;
- bh=LyuQ/eQofKvnPTccYmHQ5xf2uA4gr3TYqVeTr42vJF0=;
- b=7wH9CiJI9Z0Lg7XZQ0PCkLbSli/trRomzw3kj41nl9LJu62F5FZPvUIfXKtYnAc5BTY3iM1+/
- 13qMq5UHsjBAtCGgceUrgbnideBWwRBPBcwPhoASDn+v9z72H027y1x
-X-Developer-Key: i=shyckless@gmail.com; a=ed25519;
- pk=pMtccVGiWES3bV+7YBFuBclkvq2n2HBHQ5azaBrK2lY=
-X-Endpoint-Received: by B4 Relay for shyckless@gmail.com/default with auth_id=1498
+X-B4-Tracking: v=1; b=H4sIAAAAAAAC/4WOTQ6CMBCFr0Jm7WhbhYIr72FYtGWEGgukRaIh3
+ F0o0a3L9/flTRDIWwpwTibwNNpgu3YRYpeAaVRbE9pq0SCYyLhgObpBZoJhXzmFLQ34CyRXXBU
+ 6PRZawjLvPd3sK6KvsDSh3Mzw1Hcywwpda1oFQu1Va5rV2vCHiI/Rl792GxuGzr/j2ZFH8P9fI
+ 0eGuWQ8F5SeCpFdaqfsY286B+U8zx9GbavxAwEAAA==
+X-Change-ID: 20261208-mt7620-pdma-net-20261208-71a1a9b539b7
+To: netdev@vger.kernel.org
+Cc: Felix Fietkau <nbd@nbd.name>, Lorenzo Bianconi <lorenzo@kernel.org>, 
+ Andrew Lunn <andrew+netdev@lunn.ch>, 
+ "David S. Miller" <davem@davemloft.net>, Eric Dumazet <edumazet@kernel.org>, 
+ Jakub Kicinski <kuba@kernel.org>, Paolo Abeni <pabeni@redhat.com>, 
+ Matthias Brugger <matthias.bgg@gmail.com>, 
+ AngeloGioacchino Del Regno <angelogioacchino.delregno@collabora.com>, 
+ Stefan Roese <sr@denx.de>, linux-kernel@vger.kernel.org, 
+ linux-arm-kernel@lists.infradead.org, linux-mediatek@lists.infradead.org, 
+ Ho Jie Feng <hjf3108@gmail.com>, Gleb Pesin <dormancygrace@gmail.com>
+X-Mailer: b4 0.16.0
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1796830291; l=1841;
+ i=dormancygrace@gmail.com; s=netdev; h=from:subject:message-id;
+ bh=EES7N4wcjITYoBNF+Vj6R9c/P8AkI95NG6ekHpU91ho=;
+ b=zx+4E9fkEkjYyxfhPAvEI7wk7N8y1y7PXE8DZtwnXkjUc15mHMxo/LOWOGMCUL/VXWvecpZgF
+ eVMW1hSgteMAT1CeWAT99ICd6ll09pKkYkfEIhvZXemgJEOCUWJF7iD
+X-Developer-Key: i=dormancygrace@gmail.com; a=ed25519;
+ pk=A9dcnfxBrYDlj5dPQTucdRt6lwNSvfpq1s18faLUrSk=
+X-Endpoint-Received: by B4 Relay for dormancygrace@gmail.com/netdev with auth_id=1799
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-From: Wentao Liang <vulab@iscas.ac.cn>
+PDMA packs two buffers in one TX descriptor and completes descriptors
+one at a time. Keep the skb until its last descriptor completes, match
+each unmap with its original mapping and clear the saved lengths on
+completion. The mapping-error unwind in the first patch is shared with
+QDMA.
 
-When smc_ib_map_mr_sg() maps fewer entries than the SG table holds,
-smc_ib_get_memory_region() returns -EINVAL with the memory region
-still allocated and its pointer left in buf_slot->mr[link_idx].
-The caller only undoes the DMA mapping and frees the SG table, and
-because buf_desc->is_map_ib[] is set only after this function
-succeeds, smcr_buf_unmap_link() later skips the buffer.  Both the
-MR and the pd->usecnt reference taken by ib_alloc_mr() are lost.
+The third patch resets the software TX completion index when allocating
+a PDMA ring. This lets the poll loop reclaim buffers from slot zero
+after the interface is reopened.
 
-The stale pointer is also harmful: a retry takes the "already done"
-shortcut and treats a memory region that was never mapped as valid.
+These issues were found by code inspection while developing the MT7620
+port. The driver object builds on little-endian MIPS and arm64 with W=1
+and KCFLAGS=-Werror. A host test using the driver's PDMA setup and poll
+code with mocked hardware reproduced the stale cursor and verified the
+reset. Hardware testing of this standalone series is pending.
 
-Have smc_ib_map_mr_sg() check for a full mapping itself and return 0
-or -EINVAL, as smc_ib_buf_map_sg() does for the DMA mapping, and
-deregister the memory region and clear the slot in
-smc_ib_get_memory_region() when it fails.
+OpenAI Codex assisted with analysis, preparation and validation.
 
-Found by code inspection. It has not been seen triggered.
-
-[Suyuan: let smc_ib_map_mr_sg() check for a full mapping, as Dust
-suggested]
-
-Fixes: 897e1c245773 ("net/smc: use separate memory regions for RMBs")
-Cc: stable@vger.kernel.org
-Signed-off-by: Wentao Liang <vulab@iscas.ac.cn>
-Signed-off-by: Suyuan Wang <stevewong@hust.edu.cn>
 ---
-Changes in v3:
-- smc_ib_map_mr_sg() now checks for a full mapping and returns 0 or
-  -EINVAL, and smc_ib_get_memory_region() deregisters the MR when it
-  fails, as discussed with Dust on v2.
-- Drop the Reviewed-by tags from v1, since the code changed.
+Changes in v2:
+- Shorten the slot-zero DMA unmap calls in patch 1 to fit 80 columns.
+- Add Ho Jie Feng's Reviewed-by to patches 1 and 2.
+- Include my original PDMA completion-index reset as patch 3. Ho Jie
+  Feng carried it in RT3883 v1 and offered to drop it from his v2.
+- Link to v1: https://patch.msgid.link/20261208-mt7620-pdma-net-20261208-v1-0-870182e54926@gmail.com
 
-v2: https://lore.kernel.org/netdev/20261207-smc-mr-v2-1-84586876eece@gmail.com/
-v1: https://lore.kernel.org/netdev/20261104022812.1484233-1-vulab@iscas.ac.cn/
-
-Compile tested on x86_64 (W=1 and sparse, no new warnings).
 ---
- net/smc/smc_ib.c | 19 +++++++++++++------
- 1 file changed, 13 insertions(+), 6 deletions(-)
+Gleb Pesin (3):
+      net: ethernet: mtk_eth_soc: fix PDMA TX buffer ownership
+      net: ethernet: mtk_eth_soc: do not unmap completed PDMA TX buffers twice
+      net: ethernet: mtk_eth_soc: reset PDMA TX completion index on ring setup
 
-diff --git a/net/smc/smc_ib.c b/net/smc/smc_ib.c
-index daaa8a72da90..dfea999a564c 100644
---- a/net/smc/smc_ib.c
-+++ b/net/smc/smc_ib.c
-@@ -714,29 +714,36 @@ static int smc_ib_map_mr_sg(struct smc_buf_desc *buf_slot, u8 link_idx)
- 			      buf_slot->sgt[link_idx].orig_nents,
- 			      &offset, PAGE_SIZE);
- 
--	return sg_num;
-+	/* SMC protocol depends on mapping the whole SG list */
-+	if (sg_num != buf_slot->sgt[link_idx].orig_nents)
-+		return -EINVAL;
-+
-+	return 0;
- }
- 
- /* Allocate a memory region and map the dma mapped SG list of buf_slot */
- int smc_ib_get_memory_region(struct ib_pd *pd, int access_flags,
- 			     struct smc_buf_desc *buf_slot, u8 link_idx)
- {
-+	int rc;
-+
- 	if (buf_slot->mr[link_idx])
- 		return 0; /* already done */
- 
- 	buf_slot->mr[link_idx] =
- 		ib_alloc_mr(pd, IB_MR_TYPE_MEM_REG, 1 << buf_slot->order);
- 	if (IS_ERR(buf_slot->mr[link_idx])) {
--		int rc;
--
- 		rc = PTR_ERR(buf_slot->mr[link_idx]);
- 		buf_slot->mr[link_idx] = NULL;
- 		return rc;
- 	}
- 
--	if (smc_ib_map_mr_sg(buf_slot, link_idx) !=
--			     buf_slot->sgt[link_idx].orig_nents)
--		return -EINVAL;
-+	rc = smc_ib_map_mr_sg(buf_slot, link_idx);
-+	if (rc) {
-+		smc_ib_put_memory_region(buf_slot->mr[link_idx]);
-+		buf_slot->mr[link_idx] = NULL;
-+		return rc;
-+	}
- 
- 	return 0;
- }
+ drivers/net/ethernet/mediatek/mtk_eth_soc.c | 35 ++++++++++++++++++++++-------
+ 1 file changed, 27 insertions(+), 8 deletions(-)
+---
+base-commit: 06fe740f7becfac128bb83c66326184e2c5ffa93
+change-id: 20261208-mt7620-pdma-net-20261208-71a1a9b539b7
 
-
+Best regards,
+--  
+Gleb Pesin <dormancygrace@gmail.com>
 
