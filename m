@@ -1,11 +1,11 @@
 From: Nizat Mikayilli <nacht@dxdmail.cc>
-Date: Wed, 09 Dec 2026 20:34:32 +0100
-Subject: [PATCH v2 1/6] arm64: dts: qcom: sm8550-samsung-gts9wifi: Enable
- CDSP
+Date: Wed, 09 Dec 2026 20:34:33 +0100
+Subject: [PATCH v2 2/6] arm64: dts: qcom: sm8550-samsung-gts9wifi: Add GPIO
+ vibrator
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261209-b4-gts9wifi-followups-v2-1-c40f0d970149@dxdmail.cc>
+Message-Id: <20261209-b4-gts9wifi-followups-v2-2-c40f0d970149@dxdmail.cc>
 References: <20261209-b4-gts9wifi-followups-v2-0-c40f0d970149@dxdmail.cc>
 In-Reply-To: <20261209-b4-gts9wifi-followups-v2-0-c40f0d970149@dxdmail.cc>
 To: Bjorn Andersson <andersson@kernel.org>, 
@@ -16,42 +16,57 @@ Cc: linux-arm-msm@vger.kernel.org, devicetree@vger.kernel.org,
  linux-kernel@vger.kernel.org, Nizat Mikayilli <nacht@dxdmail.cc>, 
  Konrad Dybcio <konrad.dybcio@oss.qualcomm.com>
 X-Mailer: b4 0.14.3
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1796844874; l=938;
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1796844874; l=1175;
  i=nacht@dxdmail.cc; s=20261004; h=from:subject:message-id;
- bh=m/HTD+Oi1n00aiY3Pf8YuGcg9ZJLjRHjVzJ6okEZ/3Q=;
- b=DTeF2ufWU0camXh929/ubsZ8nekbG8zC1Vh5xB8VbF+qGNipbqbFxC6szTfNo2gay00M0+umz
- pTChlD0wVALD650Ye/uk4sj55NnqMydv9muS4LyzZOizfuMVXpj0lde
+ bh=0Cr/y5PuaU/tpLD7l3V3w94qMQkDFWkrGRg7Nck02g4=;
+ b=xgFNgQ5aSXbhPyOJQFW360Do/8Qvvw5I47uoR+Za8eTuCSXfPQUubcjlgTbQ9b+4tIzFld2WA
+ v4iKrJSDVnZDoGcKnkZBTLz3ehWZRUGQpi7f3qeLcxYU9pYqX7nfkpD
 X-Developer-Key: i=nacht@dxdmail.cc; a=ed25519;
  pk=Kay3P3pOJq5klUD+0/I8QX8JGOh0CeQXEwRVv7CMm4k=
 X-Endpoint-Received: by B4 Relay for nacht@dxdmail.cc/20261004 with auth_id=1111
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-Enable the CDSP with the Samsung-signed firmware shipped on the device.
+The vibration motor is switched on and off by TLMM GPIO 18. Describe
+it as a gpio-vibrator.
 
 Reviewed-by: Konrad Dybcio <konrad.dybcio@oss.qualcomm.com>
 Signed-off-by: Nizat Mikayilli <nacht@dxdmail.cc>
 ---
- arch/arm64/boot/dts/qcom/sm8550-samsung-gts9wifi.dts | 7 +++++++
- 1 file changed, 7 insertions(+)
+ arch/arm64/boot/dts/qcom/sm8550-samsung-gts9wifi.dts | 14 ++++++++++++++
+ 1 file changed, 14 insertions(+)
 
 diff --git a/arch/arm64/boot/dts/qcom/sm8550-samsung-gts9wifi.dts b/arch/arm64/boot/dts/qcom/sm8550-samsung-gts9wifi.dts
-index 1e8bfafcc8b1..8e906b7e2af4 100644
+index 8e906b7e2af4..3832ea0deb46 100644
 --- a/arch/arm64/boot/dts/qcom/sm8550-samsung-gts9wifi.dts
 +++ b/arch/arm64/boot/dts/qcom/sm8550-samsung-gts9wifi.dts
-@@ -714,6 +714,13 @@ &remoteproc_adsp {
- 	status = "okay";
- };
+@@ -161,6 +161,13 @@ platform {
+ 		};
+ 	};
  
-+&remoteproc_cdsp {
-+	firmware-name = "qcom/sm8550/Samsung/gts9wifi/cdsp.mbn",
-+			"qcom/sm8550/Samsung/gts9wifi/cdsp_dtb.mbn";
++	vibrator {
++		compatible = "gpio-vibrator";
++		enable-gpios = <&tlmm 18 GPIO_ACTIVE_HIGH>;
++		pinctrl-0 = <&vib_en>;
++		pinctrl-names = "default";
++	};
 +
-+	status = "okay";
-+};
+ 	wcn6855-pmu {
+ 		compatible = "qcom,wcn6855-pmu";
+ 
+@@ -800,6 +807,13 @@ tdm0_ws_active: tdm0-ws-active-state {
+ 		bias-disable;
+ 	};
+ 
++	vib_en: vib-en-state {
++		pins = "gpio18";
++		function = "gpio";
++		drive-strength = <2>;
++		bias-disable;
++	};
 +
- &sdhc_2 {
- 	cd-gpios = <&pm8550_gpios 12 GPIO_ACTIVE_LOW>;
- 	pinctrl-0 = <&sdc2_default>, <&sdc2_card_det_n>;
+ 	wlan_en: wlan-en-state {
+ 		pins = "gpio80";
+ 		function = "gpio";
 
 -- 
 2.56.1
