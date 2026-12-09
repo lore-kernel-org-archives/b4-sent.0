@@ -1,61 +1,139 @@
-From: Fil Dunsky <filipp.dunsky@gmail.com>
-Date: Wed, 09 Dec 2026 13:40:13 +0300
-Subject: [PATCH net-next v12 3/3] MAINTAINERS: Add CS7542 network engine
- support
-MIME-Version: 1.0
+From: Bin Luo <luob87709@gmail.com>
+To: Jens Axboe <axboe@kernel.dk>
+Cc: linux-kernel@vger.kernel.org
+Subject: [PATCH] nbd: serialize nbd_start_device() across config_lock
+ unlock
+Date: Wed, 09 Dec 2026 19:05:34 +0800
+Message-ID: <20261209110534.368-1-luob87709@gmail.com>
 Content-Type: text/plain; charset="utf-8"
-Content-Transfer-Encoding: 7bit
-Message-Id: <20261209-b4-cs7542-ethernet-v12-3-388c22942101@gmail.com>
-References: <20261209-b4-cs7542-ethernet-v12-0-388c22942101@gmail.com>
-In-Reply-To: <20261209-b4-cs7542-ethernet-v12-0-388c22942101@gmail.com>
-To: Andrew Lunn <andrew+netdev@lunn.ch>, 
- "David S. Miller" <davem@davemloft.net>, Eric Dumazet <edumazet@kernel.org>, 
- Jakub Kicinski <kuba@kernel.org>, Paolo Abeni <pabeni@redhat.com>, 
- Rob Herring <robh@kernel.org>, Krzysztof Kozlowski <krzk+dt@kernel.org>, 
- Conor Dooley <conor+dt@kernel.org>, Linus Walleij <linusw@kernel.org>
-Cc: Philipp Zabel <p.zabel@pengutronix.de>, 
- Hans Ulli Kroll <ulli.kroll@googlemail.com>, 
- Russell King <linux@armlinux.org.uk>, devicetree@vger.kernel.org, 
- linux-arm-kernel@lists.infradead.org, Willem de Bruijn <willemb@google.com>, 
- netdev@vger.kernel.org, linux-kernel@vger.kernel.org
+Content-Transfer-Encoding: 8bit
+MIME-Version: 1.0
 X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1796812811; l=843;
- i=filipp.dunsky@gmail.com; s=20260930; h=from:subject:message-id;
- bh=tAsX2NXLrsoAXUDfKsWxroVnEjUGShzFEi6DA6O7KPE=;
- b=ace90kmyLOytjByt2o+SVAWsy3pGHsShxLN/4HWKV2Tv41kWnTODnXhcf/v2IrynYO8eUfCqJ
- U/TqPtT3K8XDfYlBPHGlGbXxcQBshzObuSVWfPljvqdf8gon88RNept
-X-Developer-Key: i=filipp.dunsky@gmail.com; a=ed25519;
- pk=JAYP8e2rJ54DHOmhNtXud8rl1igAaAXoOHxtJmVXI1g=
-X-Endpoint-Received: by B4 Relay for filipp.dunsky@gmail.com/20260930 with auth_id=1085
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1796814334; l=4761;
+ i=luob87709@gmail.com; h=from:subject:message-id;
+ bh=edafk9QFro5W8Uik2CeX5aZGQ1J0zETAAgViH7yat9g=;
+ b=VRgY5P2dDg/U2hJuPnl4zNFf4SWC2Id9GafM7DR/YyasplPFrZRMdHNk/2+/joWXDMl+KSKcy
+ agqANJvMfNSBNq33A5RKyp4uDuD0mw1vzvdnj7FHgnnbaldLjzOfDMc
+X-Developer-Key: i=luob87709@gmail.com; a=ed25519;
+ pk=qac/JyfPpjPD91IsbcZY5AvHG2LdM5meIPeVzh4kuN0=
+X-Endpoint-Received: by B4 Relay for luob87709@gmail.com/default with auth_id=1739
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-Cover the Ethernet binding and network engine datapath. The shared
-global reset provider is maintained separately under global control.
+From: Bin Luo <luob87709@gmail.com>
 
-Signed-off-by: Fil Dunsky <filipp.dunsky@gmail.com>
+Commit 8b428f42f3ed ("nbd: fix lockdep deadlock warning") started
+releasing nbd->config_lock around blk_mq_update_nr_hw_queues() inside
+nbd_start_device() to avoid a lockdep dependency with disk->open_mutex.
+However, none of the preconditions validated before dropping config_lock
+are protected or re-checked once config_lock is re-acquired:
+
+1. Two concurrent NBD_DO_IT ioctls both observe nbd->pid == 0 before
+   dropping config_lock.  After the first caller sets nbd->pid, creates
+   the sysfs pid attribute, and spawns recv_work, the second caller
+   re-acquires config_lock, overwrites nbd->pid with its own PID, and
+   calls device_create_file(&pid_attr), triggering a sysfs_warn_dup()
+   warning ("sysfs: cannot create duplicate filename '.../nbd0/pid'")
+   and returning -EEXIST with nbd->pid corrupted (or spawning duplicate
+   recv_work workers when CONFIG_SYSFS=n).
+
+2. While config_lock is dropped, concurrent NBD_SET_SOCK (after
+   NBD_CLEAR_SOCK resets task_setup) or NBD_SET_FLAGS can change
+   num_connections or clear NBD_FLAG_CAN_MULTI_CONN, bypassing the
+   multi-connection validation check.
+
+3. For netlink-created devices (nbd_genl_connect()), a concurrent
+   disconnect while config_lock is dropped can clear NBD_RT_BOUND and
+   shut down the sockets, yet nbd_start_device() still succeeds and
+   nbd_genl_connect() sets NBD_RT_HAS_CONFIG_REF and leaks a config
+   reference.
+
+Introduce NBD_RT_STARTING in config->runtime_flags and set it while
+config_lock is released in nbd_start_device().  Reject concurrent
+nbd_start_device() and nbd_add_socket() calls with -EBUSY while
+NBD_RT_STARTING is set, so num_connections cannot change across the
+unlock window and the retry loop is no longer needed.  After
+re-acquiring config_lock, re-check NBD_FLAG_CAN_MULTI_CONN and abort
+with -ESHUTDOWN if a netlink-bound device was disconnected in the
+meantime.  Also clear nbd->pid on device_create_file() failure.
+
+Fixes: 8b428f42f3ed ("nbd: fix lockdep deadlock warning")
+Signed-off-by: Bin Luo <luob87709@gmail.com>
 ---
- MAINTAINERS | 7 +++++++
- 1 file changed, 7 insertions(+)
+ drivers/block/nbd.c | 25 +++++++++++++++++--------
+ 1 file changed, 17 insertions(+), 8 deletions(-)
 
-diff --git a/MAINTAINERS b/MAINTAINERS
-index 528cd2932098..2f0e4d9b6dd7 100644
---- a/MAINTAINERS
-+++ b/MAINTAINERS
-@@ -7200,6 +7200,13 @@ M:	Jaya Kumar <jayakumar.alsa@gmail.com>
- S:	Maintained
- F:	sound/pci/cs5535audio/
+diff --git a/drivers/block/nbd.c b/drivers/block/nbd.c
+index b2b27f90a7ed..433bc5115647 100644
+--- a/drivers/block/nbd.c
++++ b/drivers/block/nbd.c
+@@ -85,6 +85,7 @@ struct link_dead_args {
+ #define NBD_RT_BOUND			5
+ #define NBD_RT_DISCONNECT_ON_CLOSE	6
+ #define NBD_RT_HAS_BACKEND_FILE		7
++#define NBD_RT_STARTING			8
  
-+CS7542 CORTINA NETWORK ENGINE
-+M:	Fil Dunsky <filipp.dunsky@gmail.com>
-+L:	netdev@vger.kernel.org
-+S:	Maintained
-+F:	Documentation/devicetree/bindings/net/cortina,cs7542-ethernet.yaml
-+F:	drivers/net/ethernet/cortina/cs752x_*
-+
- CTU CAN FD DRIVER
- M:	Pavel Pisa <pisa@cmp.felk.cvut.cz>
- M:	Ondrej Ille <ondrej.ille@gmail.com>
-
+ #define NBD_DESTROY_ON_DISCONNECT	0
+ #define NBD_DISCONNECT_REQUESTED	1
+@@ -1287,7 +1288,7 @@ static int nbd_add_socket(struct nbd_device *nbd, unsigned long arg,
+ 	if (arg > INT_MAX)
+ 		return -EINVAL;
+ 
+-	if (nbd->pid) {
++	if (nbd->pid || test_bit(NBD_RT_STARTING, &config->runtime_flags)) {
+ 		dev_err(disk_to_dev(nbd->disk),
+ 			"Cannot add socket to a running device\n");
+ 		return -EBUSY;
+@@ -1514,27 +1515,34 @@ static int nbd_start_device(struct nbd_device *nbd)
+ {
+ 	struct nbd_config *config = nbd->config;
+ 	int num_connections = config->num_connections;
++	bool bound = test_bit(NBD_RT_BOUND, &config->runtime_flags);
+ 	int error = 0, i;
+ 
+-	if (nbd->pid)
++	if (nbd->pid || test_bit(NBD_RT_STARTING, &config->runtime_flags))
+ 		return -EBUSY;
+ 	if (!config->socks)
+ 		return -EINVAL;
+ 	if (num_connections > 1 &&
+ 	    !(config->flags & NBD_FLAG_CAN_MULTI_CONN)) {
+-		dev_err(disk_to_dev(nbd->disk), "server does not support multiple connections per device.\n");
++		dev_err(disk_to_dev(nbd->disk),
++			"server does not support multiple connections per device.\n");
+ 		return -EINVAL;
+ 	}
+ 
+-retry:
++	set_bit(NBD_RT_STARTING, &config->runtime_flags);
+ 	mutex_unlock(&nbd->config_lock);
+ 	blk_mq_update_nr_hw_queues(&nbd->tag_set, num_connections);
+ 	mutex_lock(&nbd->config_lock);
++	clear_bit(NBD_RT_STARTING, &config->runtime_flags);
+ 
+-	/* if another code path updated nr_hw_queues, retry until succeed */
+-	if (num_connections != config->num_connections) {
+-		num_connections = config->num_connections;
+-		goto retry;
++	if (bound && (!test_bit(NBD_RT_BOUND, &config->runtime_flags) ||
++		      nbd_disconnected(config)))
++		return -ESHUTDOWN;
++	if (num_connections > 1 &&
++	    !(config->flags & NBD_FLAG_CAN_MULTI_CONN)) {
++		dev_err(disk_to_dev(nbd->disk),
++			"server does not support multiple connections per device.\n");
++		return -EINVAL;
+ 	}
+ 
+ 	nbd->pid = task_pid_nr(current);
+@@ -1544,6 +1552,7 @@ retry:
+ 	error = device_create_file(disk_to_dev(nbd->disk), &pid_attr);
+ 	if (error) {
+ 		dev_err(disk_to_dev(nbd->disk), "device_create_file failed for pid!\n");
++		nbd->pid = 0;
+ 		return error;
+ 	}
+ 	set_bit(NBD_RT_HAS_PID_FILE, &config->runtime_flags);
 -- 
-2.53.0
+2.43.0
+
 
