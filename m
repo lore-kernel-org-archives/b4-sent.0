@@ -1,109 +1,81 @@
-From: Andreas Paul <a.paul@paro-it.de>
-Date: Wed, 09 Dec 2026 21:10:56 +0100
-Subject: [PATCH 2/2] ASoC: amd: ps: Ignore _WOV on ASUS Zenbook 14 UM3406GA
+From: David Heidelberg <david@ixit.cz>
+Date: Wed, 09 Dec 2026 22:40:53 +0100
+Subject: [PATCH] arm64: dts: qcom: sdm845: DP output must have
+ sound-dai-cells property
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261209-um3406ga-mic-v1-2-97c74a00ea5a@paro-it.de>
-References: <20261209-um3406ga-mic-v1-0-97c74a00ea5a@paro-it.de>
-In-Reply-To: <20261209-um3406ga-mic-v1-0-97c74a00ea5a@paro-it.de>
-To: Vijendar Mukunda <Vijendar.Mukunda@amd.com>, 
- Venkata Prasad Potturu <venkataprasad.potturu@amd.com>, 
- Liam Girdwood <lgirdwood@gmail.com>, Mark Brown <broonie@kernel.org>, 
- Jaroslav Kysela <perex@perex.cz>, Takashi Iwai <tiwai@suse.com>
-Cc: linux-sound@vger.kernel.org, stable@vger.kernel.org, 
- Andreas Paul <a.paul@paro-it.de>
+Message-Id: <20261209-sdm845-sound-dai-cells-v1-1-10b05e531979@ixit.cz>
+X-B4-Tracking: v=1; b=H4sIAAAAAAAC/yXMTQ6CQAxA4auQrm0yUwR/rmJYjNOqNTiYKRATw
+ t0ddPkt3lvAJKsYnKsFssxqOqQCv6sgPkK6CyoXAzlqPbkTGr+O+wZtmBIjB8UofW/Y1uzFUZR
+ AByjxO8tNP7/xpfvbputT4rjdYF2/Ncy9x3oAAAA=
+X-Change-ID: 20261209-sdm845-sound-dai-cells-63d1e02cea27
+To: Bjorn Andersson <andersson@kernel.org>, 
+ Konrad Dybcio <konradybcio@kernel.org>, Abel Vesa <abelvesa@kernel.org>, 
+ Rob Herring <robh@kernel.org>, Krzysztof Kozlowski <krzk+dt@kernel.org>, 
+ Conor Dooley <conor+dt@kernel.org>, Dmitry Baryshkov <lumag@kernel.org>
+Cc: linux-arm-msm@vger.kernel.org, devicetree@vger.kernel.org, 
+ phone-devel@vger.kernel.org, stable@vger.kernel.org, 
+ David Heidelberg <david@ixit.cz>
 X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1796847147; l=2825;
- i=a.paul@paro-it.de; s=20261209; h=from:subject:message-id;
- bh=Imm91Kj6dne6PZz8RjvJhQLHdyaB7AeAnx9nwQSiAfQ=;
- b=tmrcyzNGoUWhvgCO9bsUmTdO6si21fgKX+ZyTDgvS2HpnNSbcT4KY/ukAVOmtAxBHwtGeUseq
- nuk+irlDE+fACXR2OJzOiQlpdbKZMVQ95hluOi87oxcsNpHCn9Q6Fdf
-X-Developer-Key: i=a.paul@paro-it.de; a=ed25519;
- pk=KG07upv+LR2MEemqgVSnOGPWu0JR7Myy8ga0suQL5UA=
-X-Endpoint-Received: by B4 Relay for a.paul@paro-it.de/20261209 with auth_id=1815
+X-Developer-Signature: v=1; a=openpgp-sha256; l=1317; i=david@ixit.cz;
+ h=from:subject:message-id; bh=W/DMymWmErmJ2FFImVbZjX1Q5Whh4Wf9doT6Msw3Mrw=;
+ b=owEBbQKS/ZANAwAIAWACP8TTSSByAcsmYgBrGcr24pw7eHtK/RarfIRRUUF/94YPrcwoMwkn0
+ N9vNbEX5TuJAjMEAAEIAB0WIQTXegnP7twrvVOnBHRgAj/E00kgcgUCaxnK9gAKCRBgAj/E00kg
+ cldSD/9xmfJhhBMmgtTN8mv7TDOX7dSALF6xtpJqPYAIZJCYlnnRoaHF3OulFzlSxP4virsjdt1
+ dCDvSKF0ahdqTqHgvmx8eRaQX6lLgnHQ2WoEBZ0Mgy6wApT/GXFEmAI5I7RBjDTnl2dZToXfNv9
+ iCD1JYhDB9hj5A3NYy+nCdnRqAyOub+3wPONxeBa9jMgAcMSd2uoMXGFQwKmUgx2/oPf9f01+7m
+ M0nsGIjX3g52IL7GfFhw6c5OIJ2px64ODCInpL9IqgLdPLAgtVuHwtVUypOOjWufAV3KHp1B7iN
+ 3/2VGO7e0Wau8hMFqMx8ofjYn4/+1UiLOB5QVldAezmw7eguGqtKs5jmpNIdKQas3n3RSrHNB0C
+ Io1m4gpjTH2lCecAEGdzSmSJk0Nq0N5MTzwfuVawVTxHyUeGOXWOxOeVozAeNRWdqIRbfnqxQIJ
+ 1517Bic2Uyrwol6sazQzlmIh41R2yo2QGFJj4s18g0g4e3wZTqFsI4cxxH0tl7Rs7wOQxg7ZSJm
+ 0ml7rg3z908sd/R/DrBCpDZyAFCeXvrYm4u9w8glLc8tqKFVb8Xa6TDhoD54se1+Bl8JIOqs2eF
+ tOw5B+h0rmxl3SCJABiXYn3rt4haXCVEPlP3TvEuulCwz7+loXzipU6AP0r/yCAhVHvwUjY1q0l
+ 3ljtPDfD9l9isjg==
+X-Developer-Key: i=david@ixit.cz; a=openpgp;
+ fpr=D77A09CFEEDC2BBD53A7047460023FC4D3492072
+X-Endpoint-Received: by B4 Relay for david@ixit.cz/default with auth_id=355
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-get_acp63_device_config() only creates the PDM device when the ACPI
-PDM controller has acp-audio-device-type PDM and _WOV does not return
-0. The BIOS of the ASUS Zenbook 14 UM3406GA (version 305) describes
-the PDM controller correctly, but _WOV returns a constant 0:
-
-    Name (WOVS, 0x00)
-    Method (_WOV, 0, NotSerialized) { Return (WOVS) }
-
-WOVS is not written anywhere else in the ACPI tables, so the internal
-microphone is never registered. snd_pci_ps probes, skips the platform
-device creation and no capture device for the DMIC appears.
-
-Add a DMI table of models on which _WOV is ignored, and list the
-UM3406GA there. Together with the entry in
-acp70_acpi_flag_override_table this makes snd_pci_ps register the
-PDM DMA device, the DMIC codec and the machine driver.
-
-Tested on the UM3406GA (BIOS 305) with a 7.3.6 kernel: the DMIC
-capture device appears and the internal microphone records.
-
-The root cause analysis and this changelog were drafted with the help of
-an AI coding assistant (Claude Code); the change was reviewed and tested
-by me on the device.
+As documentation says, every DP output (excluding eDP) has audio output,
+thus must have #sound-dai-cells property
 
 Cc: stable@vger.kernel.org
-Signed-off-by: Andreas Paul <a.paul@paro-it.de>
+Fixes: eaac4e55a6f4 ("arm64: dts: qcom: sdm845: add displayport node")
+Signed-off-by: David Heidelberg <david@ixit.cz>
 ---
- sound/soc/amd/ps/pci-ps.c | 24 +++++++++++++++++++++---
- 1 file changed, 21 insertions(+), 3 deletions(-)
+ arch/arm64/boot/dts/qcom/sdm845.dtsi | 2 ++
+ 1 file changed, 2 insertions(+)
 
-diff --git a/sound/soc/amd/ps/pci-ps.c b/sound/soc/amd/ps/pci-ps.c
-index 7490bf253..48cc006f6 100644
---- a/sound/soc/amd/ps/pci-ps.c
-+++ b/sound/soc/amd/ps/pci-ps.c
-@@ -10,6 +10,7 @@
- #include <linux/module.h>
- #include <linux/io.h>
- #include <linux/delay.h>
-+#include <linux/dmi.h>
- #include <linux/platform_device.h>
- #include <linux/acpi.h>
- #include <linux/interrupt.h>
-@@ -409,6 +410,21 @@ static int acp63_machine_register(struct device *dev)
- 	return 0;
- }
+diff --git a/arch/arm64/boot/dts/qcom/sdm845.dtsi b/arch/arm64/boot/dts/qcom/sdm845.dtsi
+index 97897dd1ecf8b..c69fe753fabe2 100644
+--- a/arch/arm64/boot/dts/qcom/sdm845.dtsi
++++ b/arch/arm64/boot/dts/qcom/sdm845.dtsi
+@@ -4744,16 +4744,18 @@ mdss_dp: displayport-controller@ae90000 {
+ 							 <&usb_1_qmpphy QMP_USB43DP_DP_VCO_DIV_CLK>,
+ 							 <&usb_1_qmpphy QMP_USB43DP_DP_VCO_DIV_CLK>;
+ 				phys = <&usb_1_qmpphy QMP_USB43DP_DP_PHY>;
+ 				phy-names = "dp";
  
-+/*
-+ * Models whose BIOS returns 0 from _WOV although the PDM microphone is
-+ * present and described in ACPI. _WOV is ignored on these.
-+ */
-+static const struct dmi_system_id acp63_ignore_wov_table[] = {
-+	{
-+		/* ASUS Zenbook 14 UM3406GA (ACP 7.2) */
-+		.matches = {
-+			DMI_MATCH(DMI_BOARD_VENDOR, "ASUSTeK COMPUTER INC."),
-+			DMI_MATCH(DMI_PRODUCT_NAME, "Zenbook 14 UM3406GA"),
-+		},
-+	},
-+	{}
-+};
+ 				operating-points-v2 = <&dp_opp_table>;
+ 				power-domains = <&rpmhpd SDM845_CX>;
+ 
++				#sound-dai-cells = <0>;
 +
- static int get_acp63_device_config(struct pci_dev *pci, struct acp63_dev_data *acp_data)
- {
- 	struct acpi_device *pdm_dev;
-@@ -437,9 +453,11 @@ static int get_acp63_device_config(struct pci_dev *pci, struct acp63_dev_data *a
- 		}
- 
- 		handle = ACPI_HANDLE(&pci->dev);
--		ret = acpi_evaluate_integer(handle, "_WOV", NULL, &dmic_status);
--		if (!ACPI_FAILURE(ret))
--			wov_en = dmic_status;
-+		if (!dmi_check_system(acp63_ignore_wov_table)) {
-+			ret = acpi_evaluate_integer(handle, "_WOV", NULL, &dmic_status);
-+			if (!ACPI_FAILURE(ret))
-+				wov_en = dmic_status;
-+		}
- 	}
- 
- 	if (dmic_en && wov_en)
+ 				ports {
+ 					#address-cells = <1>;
+ 					#size-cells = <0>;
+ 					port@0 {
+ 						reg = <0>;
+ 						mdss_dp_in: endpoint {
+ 							remote-endpoint = <&dpu_intf0_out>;
+ 						};
 
--- 
-2.47.3
+---
+base-commit: 9506959bd8b31926e29de94eb4edadf4ff2b1653
+change-id: 20261209-sdm845-sound-dai-cells-63d1e02cea27
+
+Best regards,
+--  
+David Heidelberg <david@ixit.cz>
 
