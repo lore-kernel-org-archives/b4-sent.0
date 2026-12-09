@@ -1,11 +1,11 @@
 From: David Heidelberg <david@ixit.cz>
-Date: Wed, 09 Dec 2026 02:15:55 +0100
-Subject: [PATCH 06/10] arm64: dts: qcom: sdm845-xiaomi-beryllium: Enable
- fuel gauge
+Date: Wed, 09 Dec 2026 02:15:56 +0100
+Subject: [PATCH 07/10] arm64: dts: qcom: sdm845-shift-axolotl: Enable fuel
+ gauge
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261209-qcom-ported-fuel-gauge-v1-6-44e9c345ec53@ixit.cz>
+Message-Id: <20261209-qcom-ported-fuel-gauge-v1-7-44e9c345ec53@ixit.cz>
 References: <20261209-qcom-ported-fuel-gauge-v1-0-44e9c345ec53@ixit.cz>
 In-Reply-To: <20261209-qcom-ported-fuel-gauge-v1-0-44e9c345ec53@ixit.cz>
 To: Sebastian Reichel <sre@kernel.org>, Rob Herring <robh@kernel.org>, 
@@ -19,85 +19,86 @@ Cc: Richard Acayan <mailingradian@gmail.com>,
  linux-kernel@vger.kernel.org, mfd@lists.linux.dev, 
  phone-devel@vger.kernel.org, David Heidelberg <david@ixit.cz>
 X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=openpgp-sha256; l=1814; i=david@ixit.cz;
- h=from:subject:message-id; bh=Gpo6X10SXxPnH4wdDj0tYE1rMtxy7kxpZe0SMx+Z3cQ=;
- b=owEBbQKS/ZANAwAIAWACP8TTSSByAcsmYgBrGKvSmnkoW1ISu6P1qm0LBqmuXlDwxx2CPqGp4
- hE9qhsKOwWJAjMEAAEIAB0WIQTXegnP7twrvVOnBHRgAj/E00kgcgUCaxir0gAKCRBgAj/E00kg
- cta1D/9KSryDTROy6rJhZBT9O/dOWjLsxo9sh0skXgL2hHvguODqR/Kn45eQMOAl6yf5h//MxH/
- Zxi9KBI8ZrmItVwemwOVNCyf3YSIDvfuu6Fd7t5iSWgMD8aX7GkRAsxbskHv6T6xvkIqgY6J0I2
- tIlrE8tbW0/PCj1eAipQ+qM8ZUYO+cWzQ2mKCVe55LYsPVGaVOYalAXRzKUTeo9+y/+3q8j7CKa
- 9R2GDp7bI6myHrrupOXZ5v+nnoJ3pI5d3gWXQ8ofoVwQGCYvkJ1KwnkhJxZ4NYjPA83v5KptL8c
- jlQD2Vbkcd28OBlzRlGnc1Om6nvGAMDmwjCy13FMqGJ7H+SKxHqr6apk15Og5jXQDdPvSk9fZi7
- AG7BTD/d4H/nvcFr7tgDpfioy3KOFS7qsUtG542M9V1RcNlbUZCinLB8fenB+FnN6DJe0ZdY/sE
- aR7OhKXq/a7X8oaFY4SL005cSDMQxgv93g30vZGkUjinxdDnxEDhH/4a/D7Ukk36GuQDXiPGAIo
- ivEXr6gVg2o7NiUsNqmFEkUKyiemQXqRSfPCW9q4efU+AwSTKLC+sNrOPKh4+oISLBOScxBWN9k
- oNF9VvQ6Qh/kQnJadwUV4RCpAyn9w39vzO26q0bkK2WqQj4hsndAJBWLb3MzQRb/6zLSQzOgSm0
- 1MA2NMERV2hZhXA==
+X-Developer-Signature: v=1; a=openpgp-sha256; l=1767; i=david@ixit.cz;
+ h=from:subject:message-id; bh=5l+rNZU1gxeH6UEdHke3EbAWjjlo8VaFujndrPFBSlo=;
+ b=owEBbQKS/ZANAwAIAWACP8TTSSByAcsmYgBrGKvSX4F1KPnzen6W6lGBcL7X4WE9YbcjYORwj
+ svVRB5mfgGJAjMEAAEIAB0WIQTXegnP7twrvVOnBHRgAj/E00kgcgUCaxir0gAKCRBgAj/E00kg
+ cvhOD/9uzf7cd0zAJZkJ71X3yPJ0tmxyTWhvyW9y+5g2wvCVSoNDUZaWzOJNkDkD4QF+Yhx1sO+
+ wDC4XIp6TzAxvFxMfp57Mxtu3EjnSp6aktjUtod68DCr9kAwlengEegyQNAWDpGu0RtsAJ3HwAH
+ AaHtrp2zlMBwBpNXZM0ebovYE2L0XTMBZfDqlnsGQoxrCR1f6gtnHIm5Ac6BkTgKYQoal6Qgosn
+ lkIKAjBBezO3cJQnOQbOlNaZvJ4A3BbX/1P2HFuzRKSMCE2QysDDg1ZGh+HttZFOa+64AOHKUEN
+ m72iRsLHbaAzR4Gse+mnujM4EdgzcOEzgPEipQ1M29fW2FiZZWwj848QFCuFqTUF+kPdm4hcSzN
+ 4nTgjwBqFxksArc0poSbRFI+7WGZStlSSIUJDpvoGrG2Iy4Sl3YMxO/BPF2eQ7IX/sqghQwxa8h
+ RIBufEYam+6td7EY0z1X/juBRMld0DV/KJDYoHJul//MOU/AQNZ21yhzfg2xRNdFj8omZKdQIJb
+ BqoylgXI8rp2KtTpNjgTOlhv4hXqLnsTuxg35DhRZL4VEmyonFGbspq8mBCMzc5ym2pM3IWjbVy
+ F3cfuc9LvldyatswA3GkhbGE7486y32EKhRyffE5kImBhtSY9auoJ/NgAnUsC1FJRfUTwTSEYot
+ Q5Ghl5pAfmdTfeA==
 X-Developer-Key: i=david@ixit.cz; a=openpgp;
  fpr=D77A09CFEEDC2BBD53A7047460023FC4D3492072
 X-Endpoint-Received: by B4 Relay for david@ixit.cz/default with auth_id=355
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-Enable the PMI8998 fuel gauge on Xiaomi Pocophone F1 (beryllium),
-configure parallel SMB current sensing, and populate charge termination
-current and JEITA temperature ranges in the simple-battery node.
+Enable the PMI8998 fuel gauge on SHIFT6mq (axolotl) with its battery NTC
+thermistor coefficients and populate charge termination current and JEITA
+temperature ranges in the simple-battery node.
 
 Signed-off-by: David Heidelberg <david@ixit.cz>
 ---
- arch/arm64/boot/dts/qcom/sdm845-xiaomi-beryllium-common.dtsi | 11 +++++++++++
- 1 file changed, 11 insertions(+)
+ arch/arm64/boot/dts/qcom/sdm845-shift-axolotl.dts | 12 ++++++++++++
+ 1 file changed, 12 insertions(+)
 
-diff --git a/arch/arm64/boot/dts/qcom/sdm845-xiaomi-beryllium-common.dtsi b/arch/arm64/boot/dts/qcom/sdm845-xiaomi-beryllium-common.dtsi
-index 98763608d5310..eb9d5b92bea53 100644
---- a/arch/arm64/boot/dts/qcom/sdm845-xiaomi-beryllium-common.dtsi
-+++ b/arch/arm64/boot/dts/qcom/sdm845-xiaomi-beryllium-common.dtsi
-@@ -137,18 +137,21 @@ rmtfs_mem: memory@f6301000 {
- 			qcom,vmid = <QCOM_SCM_VMID_MSS_MSA>;
+diff --git a/arch/arm64/boot/dts/qcom/sdm845-shift-axolotl.dts b/arch/arm64/boot/dts/qcom/sdm845-shift-axolotl.dts
+index 45f63d361ea9f..afd3b12a0f02b 100644
+--- a/arch/arm64/boot/dts/qcom/sdm845-shift-axolotl.dts
++++ b/arch/arm64/boot/dts/qcom/sdm845-shift-axolotl.dts
+@@ -80,18 +80,21 @@ ramoops: ramoops@b0000000 {
+ 			ecc-size = <0x0>;
  		};
  	};
  
  	battery: battery {
  		compatible = "simple-battery";
  
- 		charge-full-design-microamp-hours = <4000000>;
+ 		charge-full-design-microamp-hours = <3850000>;
 +		charge-term-current-microamp = <200000>;
- 		voltage-min-design-microvolt = <3400000>;
+ 		voltage-min-design-microvolt = <3600000>;
  		voltage-max-design-microvolt = <4400000>;
-+		operating-range-celsius = <0 60>;
-+		alert-celsius = <15 45>;
++		operating-range-celsius = <0 50>;
++		alert-celsius = <5 40>;
  	};
  
- 	vreg_s4a_1p8: vreg-s4a-1p8 {
+ 	vph_pwr: vph-pwr-regulator {
  		compatible = "regulator-fixed";
- 		regulator-name = "vreg_s4a_1p8";
- 
- 		regulator-min-microvolt = <1800000>;
- 		regulator-max-microvolt = <1800000>;
-@@ -391,16 +394,24 @@ &pmi8998_wled {
+ 		regulator-name = "vph_pwr";
+ 		regulator-min-microvolt = <3700000>;
+ 		regulator-max-microvolt = <3700000>;
+ 	};
+@@ -609,16 +612,25 @@ &pmi8998_charger {
+ 	status = "okay";
  };
  
- &pmi8998_charger {
- 	monitored-battery = <&battery>;
- 
+ &pm8998_resin {
+ 	linux,code = <KEY_VOLUMEDOWN>;
  	status = "okay";
  };
  
 +&pmi8998_fg {
 +	monitored-battery = <&battery>;
 +	power-supplies = <&pmi8998_charger>;
++	qcom,battery-thermal-coefficients = [9d 50 ff];
 +	qcom,ibatt-sensing-source = "batfet-smb";
 +
 +	status = "okay";
 +};
 +
- &pmi8998_flash {
+ &pmi8998_lpg {
  	status = "okay";
  
- 	led-0 {
- 		function = LED_FUNCTION_FLASH;
- 		color = <LED_COLOR_ID_WHITE>;
- 		led-sources = <1>;
- 		led-max-microamp = <500000>;
+ 	multi-led {
+ 		color = <LED_COLOR_ID_RGB>;
+ 		function = LED_FUNCTION_STATUS;
+ 
+ 		#address-cells = <1>;
 
 -- 
 2.55.0
