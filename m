@@ -1,11 +1,11 @@
 From: Kyle Hendry <khendry@reliablecontrols.com>
-Date: Wed, 09 Dec 2026 09:50:28 -0800
-Subject: [PATCH net-next v2 1/3] dt-bindings: net: pcs: renesas,rzn1-miic:
- Document rzn1 resets
+Date: Wed, 09 Dec 2026 09:50:29 -0800
+Subject: [PATCH net-next v2 2/3] net: pcs: rzn1-miic: Add resets to rzn1
+ info structure
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261209-miic-reset-consumer-v2-1-6fb77b895200@reliablecontrols.com>
+Message-Id: <20261209-miic-reset-consumer-v2-2-6fb77b895200@reliablecontrols.com>
 References: <20261209-miic-reset-consumer-v2-0-6fb77b895200@reliablecontrols.com>
 In-Reply-To: <20261209-miic-reset-consumer-v2-0-6fb77b895200@reliablecontrols.com>
 To: =?utf-8?q?Cl=C3=A9ment_L=C3=A9ger?= <clement.leger@linux.dev>, 
@@ -22,63 +22,91 @@ To: =?utf-8?q?Cl=C3=A9ment_L=C3=A9ger?= <clement.leger@linux.dev>,
 Cc: linux-renesas-soc@vger.kernel.org, netdev@vger.kernel.org, 
  devicetree@vger.kernel.org, Kyle Hendry <khendry@reliablecontrols.com>
 X-Mailer: b4 0.14.3
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1796838631; l=1782;
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1796838632; l=2741;
  i=khendry@reliablecontrols.com; s=20260813; h=from:subject:message-id;
- bh=PwJ9gT0ax+n7vLDGa3HQn9EiBVIxaKYlzFcOBnrBvd4=;
- b=EXpYSvgzv8p3ELsU+qN2JWrNH2U1sRBiDRUrbMwL8tCyqyiL3UglQDvs/LGZh3T98khlSl8+h
- Q0VaD1Um8NfCtdIVdTYd/+NQms0Y0j/UUezDFtbiJ9/NQOejQTafWNY
+ bh=3DgaDT1cjPoccIKppcC8nbL8vYEIw+ebKNmwbckb+CY=;
+ b=lZ4H+UU5+bMUc8qkgvZw6z3/tInJtoPry9Ny6l9d7TylhZds0Orr9qkLj/aCNPmXUWrfEiWXh
+ nWoQvqkv+zYDUrsiOpktEc3zHCWmfaNY1eYp+NpjMpk9np8OnFIy8h5
 X-Developer-Key: i=khendry@reliablecontrols.com; a=ed25519;
  pk=gbK6oghz3qBlBiaGCsEzALLOtj5VklmsuolHQNhDV5M=
 X-Endpoint-Received: by B4 Relay for khendry@reliablecontrols.com/20260813 with auth_id=946
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-The rz/n1 miic has 2 optional resets that are similar to the ones on the
-rz/t2h. The first one resets a different component on the rz/n1, and the
-second resets the mii converter the same as the rz/t2h.
+Update the rzn1 info structure to include the resets the driver needs to
+deassert. Allow miic_reset_control_init() to succeed on rz/n1 if there
+are no resets in the dtb.
 
 Signed-off-by: Kyle Hendry <khendry@reliablecontrols.com>
 ---
- Documentation/devicetree/bindings/net/pcs/renesas,rzn1-miic.yaml | 9 +++++----
- 1 file changed, 5 insertions(+), 4 deletions(-)
+ drivers/net/pcs/pcs-rzn1-miic.c | 20 +++++++++++++++++---
+ 1 file changed, 17 insertions(+), 3 deletions(-)
 
-diff --git a/Documentation/devicetree/bindings/net/pcs/renesas,rzn1-miic.yaml b/Documentation/devicetree/bindings/net/pcs/renesas,rzn1-miic.yaml
-index f9d39114e667..06cedcc37202 100644
---- a/Documentation/devicetree/bindings/net/pcs/renesas,rzn1-miic.yaml
-+++ b/Documentation/devicetree/bindings/net/pcs/renesas,rzn1-miic.yaml
-@@ -52,12 +52,12 @@ properties:
+diff --git a/drivers/net/pcs/pcs-rzn1-miic.c b/drivers/net/pcs/pcs-rzn1-miic.c
+index 682a73cf5a87..af9c6f2a48d8 100644
+--- a/drivers/net/pcs/pcs-rzn1-miic.c
++++ b/drivers/net/pcs/pcs-rzn1-miic.c
+@@ -128,6 +128,11 @@ static const char * const index_to_string[] = {
+ 	"CONV5",
+ };
  
-   resets:
-     items:
--      - description: Converter register reset
-+      - description: Converter register or timestamp selector reset
-       - description: Converter reset
++static const char * const rzn1_reset_ids[] = {
++	"tsrst",
++	"crst",
++};
++
+ static struct modctrl_match rzt2h_modctrl_match_table[] = {
+ 	{0x0, {ETHSS_GMAC0_PORT, ETHSS_ETHSW_PORT0, ETHSS_ETHSW_PORT1,
+ 	       ETHSS_ETHSW_PORT2, ETHSS_GMAC1_PORT}},
+@@ -226,6 +231,7 @@ enum miic_type {
+  * @sw_mode_mask: Switch mode mask
+  * @reset_ids: Reset names array
+  * @reset_count: Number of entries in the reset_ids array
++ * @reset_required: Whether failure to get resets node is critical
+  * @init_unlock_lock_regs: Flag to indicate if registers need to be unlocked
+  *  before access.
+  * @miic_write: Function pointer to write a value to a MIIC register
+@@ -244,6 +250,7 @@ struct miic_of_data {
+ 	u8 sw_mode_mask;
+ 	const char * const *reset_ids;
+ 	u8 reset_count;
++	bool reset_required;
+ 	bool init_unlock_lock_regs;
+ 	void (*miic_write)(struct miic *miic, int offset, u32 value);
+ 	enum miic_type type;
+@@ -766,9 +773,12 @@ static int miic_reset_control_init(struct miic *miic)
  
-   reset-names:
-     items:
--      - const: rst
-+      - enum: [rst, tsrst]
-       - const: crst
+ 	ret = devm_reset_control_bulk_get_exclusive(dev, of_data->reset_count,
+ 						    miic->rsts);
+-	if (ret)
+-		return dev_err_probe(dev, ret,
+-				     "failed to get bulk reset lines\n");
++	if (ret) {
++		if (of_data->reset_required)
++			return dev_err_probe(dev, ret, "failed to get bulk reset lines\n");
++		else
++			return 0;
++	}
  
-   renesas,miic-switch-portin:
-@@ -109,8 +109,6 @@ allOf:
-       properties:
-         renesas,miic-switch-portin:
-           enum: [1, 2]
--        resets: false
--        reset-names: false
-       patternProperties:
-         "^mii-conv@[0-5]$":
-           properties:
-@@ -229,6 +227,9 @@ examples:
-               <&sysctrl R9A06G032_CLK_RMII_REF>,
-               <&sysctrl R9A06G032_HCLK_SWITCH_RG>;
-       clock-names = "mii_ref", "rgmii_ref", "rmii_ref", "hclk";
-+      resets = <&sysctrl R9A06G032_RST_TS>,
-+               <&sysctrl R9A06G032_RST_MIIC>;
-+      reset-names = "tsrst", "crst";
-       renesas,miic-switch-portin = <MIIC_GMAC2_PORT>;
-       power-domains = <&sysctrl>;
- 
+ 	ret = reset_control_bulk_deassert(of_data->reset_count, miic->rsts);
+ 	if (ret)
+@@ -855,6 +865,9 @@ static struct miic_of_data rzn1_miic_of_data = {
+ 	.miic_port_start = 1,
+ 	.miic_port_last = 5,
+ 	.sw_mode_mask = GENMASK(4, 0),
++	.reset_ids = rzn1_reset_ids,
++	.reset_count = ARRAY_SIZE(rzn1_reset_ids),
++	.reset_required = false,
+ 	.init_unlock_lock_regs = true,
+ 	.miic_write = miic_reg_writel_unlocked,
+ 	.type = MIIC_TYPE_RZN1,
+@@ -873,6 +886,7 @@ static struct miic_of_data rzt2h_miic_of_data = {
+ 	.sw_mode_mask = GENMASK(2, 0),
+ 	.reset_ids = rzt2h_reset_ids,
+ 	.reset_count = ARRAY_SIZE(rzt2h_reset_ids),
++	.reset_required = true,
+ 	.miic_write = miic_reg_writel_locked,
+ 	.type = MIIC_TYPE_RZT2H,
+ };
 
 -- 
 2.53.0
