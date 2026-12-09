@@ -1,10 +1,10 @@
 From: David Heidelberg <david@ixit.cz>
-Date: Wed, 09 Dec 2026 02:15:53 +0100
-Subject: [PATCH 04/10] arm64: dts: qcom: pmi8998: Add fuel gauge node
+Date: Wed, 09 Dec 2026 02:15:54 +0100
+Subject: [PATCH 05/10] arm64: dts: qcom: pm660: Add fuel gauge node
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261209-qcom-ported-fuel-gauge-v1-4-44e9c345ec53@ixit.cz>
+Message-Id: <20261209-qcom-ported-fuel-gauge-v1-5-44e9c345ec53@ixit.cz>
 References: <20261209-qcom-ported-fuel-gauge-v1-0-44e9c345ec53@ixit.cz>
 In-Reply-To: <20261209-qcom-ported-fuel-gauge-v1-0-44e9c345ec53@ixit.cz>
 To: Sebastian Reichel <sre@kernel.org>, Rob Herring <robh@kernel.org>, 
@@ -18,70 +18,68 @@ Cc: Richard Acayan <mailingradian@gmail.com>,
  linux-kernel@vger.kernel.org, mfd@lists.linux.dev, 
  phone-devel@vger.kernel.org, David Heidelberg <david@ixit.cz>
 X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=openpgp-sha256; l=2490; i=david@ixit.cz;
- h=from:subject:message-id; bh=Ib7F8xYIw3ADEri8a/lOSSMkZokuGlW2JJeGSzUMSA8=;
- b=owEBbQKS/ZANAwAIAWACP8TTSSByAcsmYgBrGKvS3+9s+diui06v2iSXi7NwKUsgGX9Hs3L93
- v1sb0t+XN+JAjMEAAEIAB0WIQTXegnP7twrvVOnBHRgAj/E00kgcgUCaxir0gAKCRBgAj/E00kg
- csVkD/0X9OnadhDy6cLrzTYy1ZjNo+EoGv2/g2cJ0ku3M7iNAkU0E9UYzZHsWEgOtoc9cwslpix
- wjG5FNCjOd/k6Kbq8kPqcQrI9WM7+wFLd5nFDM8NizD7ha3AJlcXLIm+0UCyvRsvla2h5DUl8y3
- XHve37I4qaZ5rQWuIew7JC63e1P5M0j0pTpYR/HktJO2yGC/1cNTTDLDUVLeLRio1g4B58O1FKR
- p2HARCHatd1Dq5LiMKmlpw7j1Kh7HhQrE5+O0tLPACzOZ2xocpY1vF/TceztP9PDClfp5SqLZIs
- ADK4lwGxf50pnoJHyR8uXU1nPPfOUwVdgKncoxcVzJ3HuEUjqhF3To2Ho0UX45vOko4WMjoSzoo
- o0gIeiNCvp5nBKUFWFyirG6XBl/tIuEAAytccm3aU/u5OUu1xqr9TNIF+voI4IBEqm7Fm/DSQI5
- J/6Z+EMDMXnorutMjZ52PvRJEEbkdfzs1mn1DBmVJktjFgrpqAcZkRpLwHWroet6ZgW3xH8pral
- j3u1wG30lGC7y8pipjSYnMRtkn7nAQ3wnrX9wFaqf5vA1FIdy95UUC8tdxa4rNG2/lvEB33Tpi+
- BmQLYUv2BuSWFN4MDJvGTZDP/9KYg49SAERG8YI2XqO+z6RC60TwMeipbFw4Uk/bU0QruA3PiNh
- PKpVdBb+qh8M2Ng==
+X-Developer-Signature: v=1; a=openpgp-sha256; l=2325; i=david@ixit.cz;
+ h=from:subject:message-id; bh=Gjdf/ahJltQSh9Rvf3VCITOToa9h8agUCfPQlfIAQzc=;
+ b=owEBbQKS/ZANAwAIAWACP8TTSSByAcsmYgBrGKvSuzC+ibbt+c6sc9LbNty08TuidRyo5brGx
+ TaLTOgHDV6JAjMEAAEIAB0WIQTXegnP7twrvVOnBHRgAj/E00kgcgUCaxir0gAKCRBgAj/E00kg
+ chtREACHUFRVYuZ85dWWEVSEauaqAzagdXycrIpvTGswnSn/LpVIABm5Kg7MBt2JPgJZJrgNHGz
+ N4JBZu3OnXPi8SYyydL/HFR9HVkGjwTtphA4TB8vMt8vXqUmVgRbDsE64Mn21RTkUVOVRUymPSp
+ Y+Mukn61TI9mSp8DFgoyaXqVTLDr0TImw/ho+C12rfz6RpKtHY/g+TBZDUeQZxufUEVGE+7Bblj
+ DbXEAzfwAAatO022eB7U4WcXG+2TFBa8oakB+96exZVacB2MfVCDJc2b4Mqanbn0UA8pCCQLsza
+ rgTtWAh0toK6zCJMlKbYWk4WwdWRk8XUbgFfitSBWAb1efwWvPyjAX6fvlSrUobs9L/xaILRB3X
+ IfX8JgK1c1dqjVV6BfMRI5eCrUoV2uWSScK32xbLWMgLJsQ+ArD54EJIjR8BcH78kn6Q8KFfR8Q
+ inYqUfrNyk9FkdRTD/BgFx9rhF8jC7/MzWH1m0rwFQhA+btvEfzUsIEWloOMW4EoD+omH6pt0mr
+ BUhU5NTI1l1U/irN73CJvfj+erpsmhqU8x9QfTL3gwREjO4WxvEhl8YRrp5K0c/d0VFY1oa5FWZ
+ lcm90JUwXuy5OLt/2FgYv89diXgEqrTygnoKTWa9/4NGy16HAaCf3IXf9G6V51lY72hZ0NE11y9
+ oqVRX35sCM6N7zQ==
 X-Developer-Key: i=david@ixit.cz; a=openpgp;
  fpr=D77A09CFEEDC2BBD53A7047460023FC4D3492072
 X-Endpoint-Received: by B4 Relay for david@ixit.cz/default with auth_id=355
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-Add the full Gen3 fuel gauge node (fuel-gauge@4000) to PMI8998 including
-BATT_SOC, BATT_INFO, MEM_IF, and DMA0-DMA2 register regions, all 16
-hardware interrupts, and the RRADC batt-id IIO channel.
+Add the full Gen3 fuel gauge node (fuel-gauge@4000) to PM660 including
+BATT_SOC, BATT_INFO, and MEM_IF register regions, all 16 hardware
+interrupts, and the RRADC batt-id and die-temp IIO channels.
 
 Signed-off-by: David Heidelberg <david@ixit.cz>
 ---
- arch/arm64/boot/dts/qcom/pmi8998.dtsi | 38 +++++++++++++++++++++++++++++++++++
- 1 file changed, 38 insertions(+)
+ arch/arm64/boot/dts/qcom/pm660.dtsi | 37 +++++++++++++++++++++++++++++++++++++
+ 1 file changed, 37 insertions(+)
 
-diff --git a/arch/arm64/boot/dts/qcom/pmi8998.dtsi b/arch/arm64/boot/dts/qcom/pmi8998.dtsi
-index c2e09179b1770..08002e18e4685 100644
---- a/arch/arm64/boot/dts/qcom/pmi8998.dtsi
-+++ b/arch/arm64/boot/dts/qcom/pmi8998.dtsi
-@@ -33,16 +33,54 @@ pmi8998_charger: charger@1000 {
- 
- 		pmi8998_vbus: usb-vbus-regulator@1100 {
- 			compatible = "qcom,pmi8998-vbus-reg";
- 			reg = <0x1100>;
- 
- 			status = "disabled";
+diff --git a/arch/arm64/boot/dts/qcom/pm660.dtsi b/arch/arm64/boot/dts/qcom/pm660.dtsi
+index ef448a87fb26b..e132c2be367da 100644
+--- a/arch/arm64/boot/dts/qcom/pm660.dtsi
++++ b/arch/arm64/boot/dts/qcom/pm660.dtsi
+@@ -204,16 +204,53 @@ channel@83 {
+ 			channel@85 {
+ 				reg = <ADC5_VCOIN>;
+ 				qcom,decimation = <1024>;
+ 				qcom,pre-scaling = <1 3>;
+ 				label = "vcoin";
+ 			};
  		};
  
-+		pmi8998_fg: fuel-gauge@4000 {
-+			compatible = "qcom,pmi8998-fg";
-+			reg = <0x4000>, <0x4100>, <0x4400>,
-+			      <0x4800>, <0x4900>, <0x4a00>;
-+			reg-names = "batt-soc", "batt-info", "mem-if",
-+				    "dma0", "dma1", "dma2";
++		pm660_fg: fuel-gauge@4000 {
++			compatible = "qcom,pm660-fg";
++			reg = <0x4000>, <0x4100>, <0x4400>;
++			reg-names = "batt-soc", "batt-info", "mem-if";
 +
-+			interrupts = <0x2 0x40 0x0 IRQ_TYPE_EDGE_BOTH>,
-+				     <0x2 0x40 0x1 IRQ_TYPE_EDGE_BOTH>,
-+				     <0x2 0x40 0x2 IRQ_TYPE_EDGE_RISING>,
-+				     <0x2 0x40 0x3 IRQ_TYPE_EDGE_RISING>,
-+				     <0x2 0x40 0x4 IRQ_TYPE_EDGE_BOTH>,
-+				     <0x2 0x40 0x5 IRQ_TYPE_EDGE_RISING>,
-+				     <0x2 0x40 0x6 IRQ_TYPE_EDGE_BOTH>,
-+				     <0x2 0x40 0x7 IRQ_TYPE_EDGE_BOTH>,
-+				     <0x2 0x41 0x0 IRQ_TYPE_EDGE_BOTH>,
-+				     <0x2 0x41 0x1 IRQ_TYPE_EDGE_BOTH>,
-+				     <0x2 0x41 0x2 IRQ_TYPE_EDGE_BOTH>,
-+				     <0x2 0x41 0x3 IRQ_TYPE_EDGE_BOTH>,
-+				     <0x2 0x41 0x6 IRQ_TYPE_EDGE_BOTH>,
-+				     <0x2 0x44 0x0 IRQ_TYPE_EDGE_BOTH>,
-+				     <0x2 0x44 0x1 IRQ_TYPE_EDGE_BOTH>,
-+				     <0x2 0x44 0x2 IRQ_TYPE_EDGE_RISING>;
++			interrupts = <0x0 0x40 0x0 IRQ_TYPE_EDGE_BOTH>,
++				     <0x0 0x40 0x1 IRQ_TYPE_EDGE_BOTH>,
++				     <0x0 0x40 0x2 IRQ_TYPE_EDGE_RISING>,
++				     <0x0 0x40 0x3 IRQ_TYPE_EDGE_RISING>,
++				     <0x0 0x40 0x4 IRQ_TYPE_EDGE_BOTH>,
++				     <0x0 0x40 0x5 IRQ_TYPE_EDGE_RISING>,
++				     <0x0 0x40 0x6 IRQ_TYPE_EDGE_BOTH>,
++				     <0x0 0x40 0x7 IRQ_TYPE_EDGE_BOTH>,
++				     <0x0 0x41 0x0 IRQ_TYPE_EDGE_BOTH>,
++				     <0x0 0x41 0x1 IRQ_TYPE_EDGE_BOTH>,
++				     <0x0 0x41 0x2 IRQ_TYPE_EDGE_BOTH>,
++				     <0x0 0x41 0x3 IRQ_TYPE_EDGE_BOTH>,
++				     <0x0 0x41 0x6 IRQ_TYPE_EDGE_BOTH>,
++				     <0x0 0x44 0x0 IRQ_TYPE_EDGE_BOTH>,
++				     <0x0 0x44 0x1 IRQ_TYPE_EDGE_BOTH>,
++				     <0x0 0x44 0x2 IRQ_TYPE_EDGE_BOTH>;
 +			interrupt-names = "soc-update", "soc-ready",
 +					  "bsoc-delta", "msoc-delta",
 +					  "msoc-low", "msoc-empty",
@@ -91,20 +89,21 @@ index c2e09179b1770..08002e18e4685 100644
 +					  "batt-temp-delta",
 +					  "ima-rdy", "mem-xcp", "dma-grant";
 +
-+			io-channels = <&pmi8998_rradc 0>;
-+			io-channel-names = "batt-id";
++			io-channels = <&pm660_rradc 0>,
++				      <&pm660_rradc 7>;
++			io-channel-names = "batt-id", "die-temp";
 +
 +			status = "disabled";
 +		};
 +
- 		pmi8998_gpios: gpio@c000 {
- 			compatible = "qcom,pmi8998-gpio", "qcom,spmi-gpio";
- 			reg = <0xc000>;
- 			gpio-controller;
- 			gpio-ranges = <&pmi8998_gpios 0 0 14>;
- 			#gpio-cells = <2>;
- 			interrupt-controller;
- 			#interrupt-cells = <2>;
+ 		pm660_rradc: adc@4500 {
+ 			compatible = "qcom,pm660-rradc";
+ 			reg = <0x4500>;
+ 			#io-channel-cells = <1>;
+ 
+ 			status = "disabled";
+ 		};
+ 
 
 -- 
 2.55.0
