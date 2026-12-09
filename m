@@ -1,126 +1,74 @@
-From: Anubhav Gupta <anubhav.gupta@rubrik.com>
-Date: Wed, 09 Dec 2026 02:46:39 +0000
-Subject: [PATCH] serial: 8250: always disable IRQ during UART_BUG_TXEN
- startup test
+From: Junho Cha <junho.cha@xcena.com>
+Date: Wed, 09 Dec 2026 11:50:55 +0900
+Subject: [PATCH] dax/device: Fail open of a disabled device
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261209-fix-uart-bug-txen-race-v1-1-4a900343d70a@rubrik.com>
-X-B4-Tracking: v=1; b=H4sIAA7BGGsC/yXMQQqDMBCF4avIrDtgpiKtV5EukjjR6SKVSVIE8
- e5NdfnBe/8OiVU4wdDsoPyVJJ9YYW4N+MXGmVGmaqCWekPtHYNsWKxmdGXGvHFEtZ7RuGeYQvc
- g8g7qeVWuyzM8vi6n4t7s878Gx/EDG/PXlHoAAAA=
-X-Change-ID: 20261203-fix-uart-bug-txen-race-1b9fdf4822cb
-To: Greg Kroah-Hartman <gregkh@linuxfoundation.org>, 
- Jiri Slaby <jirislaby@kernel.org>
-Cc: linux-kernel@vger.kernel.org, linux-serial@vger.kernel.org, 
- Peng Zhang <zhangpeng.00@bytedance.com>, stable@vger.kernel.org, 
- Anubhav Gupta <anubhav.gupta@rubrik.com>
+Message-Id: <20261209-junhomax-fix-dax-open-disabled-device-v1-1-e00f57ea93b7@xcena.com>
+X-B4-Tracking: v=1; b=H4sIAA7CGGsC/yWNwQ6CMBBEf4Xs2Y1Qo6C/Yjxs2wWWSEu6YEgI/
+ 27R0+RNJm82UE7CCo9ig8QfUYkhQ3UqwPUUOkbxmcGU5laZ8o7DEvo40oqtrOhzxokDelGyb/b
+ os8Mx1nXZVNdLa6luILumxHn/+3m+/qyLHdjNh/xYWFJGmyi4/qhikk7CeSSdOcG+fwFs00c4q
+ QAAAA==
+X-Change-ID: 20261209-junhomax-fix-dax-open-disabled-device-7708153fba78
+To: Vishal Verma <vishal.l.verma@intel.com>, 
+ Dave Jiang <dave.jiang@intel.com>, 
+ Alison Schofield <alison.schofield@intel.com>
+Cc: nvdimm@lists.linux.dev, linux-cxl@vger.kernel.org, 
+ stable@vger.kernel.org, Junho Cha <junho.cha@xcena.com>
 X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1796784399; l=4274;
- i=anubhav.gupta@rubrik.com; s=20261203; h=from:subject:message-id;
- bh=35ap8SwDvYKwhE0h34xa7pKHZjGIqGVmZ1th4hekwgk=;
- b=DXEev/XwTqMmHa23c6wAC7wjhoI9qZ6kiyOU/ofSmAtScjFxpgpDJWyua3pXM7C+VZlMpdXx4
- 2pos0YJa/D/B9Sd72oWx+U7jTAjN4w2SVWpjiJI/tMXIZ1I6unfPlRg
-X-Developer-Key: i=anubhav.gupta@rubrik.com; a=ed25519;
- pk=SrvaJv28vz+1w046msUeF6SgDLZ6dshk9u9HNx0hy6g=
-X-Endpoint-Received: by B4 Relay for anubhav.gupta@rubrik.com/20261203 with auth_id=1730
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1796784656; l=1661;
+ i=junho.cha@xcena.com; s=20261113; h=from:subject:message-id;
+ bh=IXGeCWQCikw4YZwFYL+jMAxjsWROOxxK4z4bFzfJbj4=;
+ b=Xmu05akSZvWAcp0z+UeRSFHeWmOir5Yf+YUK0cWLO4C5DocufZkQTxUeCimXwRhLr9bNvzccc
+ 6Ay6G4XOAlbC3BFfegFLgwSVZLtvuqvOjZJSt807mERDBN9EJmb/b+S
+X-Developer-Key: i=junho.cha@xcena.com; a=ed25519;
+ pk=OkFm4PnuJSze1AVqDdvnpHO7nnDQIheH2qYwg2a6Dyc=
+X-Endpoint-Received: by B4 Relay for junho.cha@xcena.com/20261113 with auth_id=1507
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-Commit 039d4926379b ("serial: 8250: Toggle IER bits on only after irq
-has been set up") ensured port->irq is registered and enabled before
-serial8250_do_startup() runs its hardware self-tests. Commit
-24b98e8664e1 ("serial: 8250: always disable IRQ during THRE test")
-subsequently added unconditional disable_irq(port->irq) / enable_irq()
-around serial8250_THRE_test() because the live interrupt handler races
-with the test's UART_IIR reads on SMP systems.
+Mapping a device-dax file opened after the device is disabled can
+cause a NULL pointer dereference in __check_vma(). An existing open
+keeps the cdev reachable, allowing dax_open() to succeed with NULL
+private data from dax_get_private().
 
-However, the second startup self-test immediately below it --
-serial8250_iir_txen_test(), called from serial8250_initialize() --
-toggles UART_IER_THRI and reads UART_IIR in the exact same way without
-disabling port->irq:
+Return -ENXIO from dax_open() when dax_get_private() returns NULL.
 
-	serial_port_out(port, UART_IER, UART_IER_THRI);
-	lsr_temt = serial_port_in(port, UART_LSR) & UART_LSR_TEMT;
-	iir_noint = serial_port_in(port, UART_IIR) & UART_IIR_NO_INT;
-	serial_port_out(port, UART_IER, 0);
+Tested with cxl_test and dax0.0 held open across "daxctl
+disable-device dax0.0". Before this change, a new open succeeded but
+mmap() oopsed. With it, open fails with -ENXIO. Opening and mapping
+an enabled device still work.
 
-guard(uart_port_lock_irqsave)(port) only disables interrupts on the CPU
-calling open(), while serial8250_default_handle_irq() on the IRQ-owning
-CPU reads UART_IIR before acquiring port->lock:
-
-	iir = serial_port_in(port, UART_IIR);
-	return serial8250_handle_irq(port, iir);
-
-When open() runs on a CPU other than the IRQ owner, enabling
-UART_IER_THRI legitimately asserts THRE and fires port->irq. If the
-IRQ-owning CPU executes its lockless serial_port_in(port, UART_IIR)
-before the startup CPU reads UART_IIR, that read clears the pending
-THRE interrupt in hardware (0xc2 -> 0xc1). The startup CPU then reads
-UART_IIR_NO_INT (0xc1) with UART_LSR_TEMT (0x60) and falsely sets
-up->bugs |= UART_BUG_TXEN for the remainder of the boot.
-
-While spurious UART_BUG_THRE merely arms a backup timer, spurious
-UART_BUG_TXEN is fatal on Supermicro X11DPT-B servers with an Aspeed
-AST2500 eSPI virtual UART (ttyS1, 0x2f8, IRQ 3): writing THR before
-UART_IIR is read (~1.04% of write-first bursts: 1,872 stalls across
-300,000 Workaround-Mode bursts, 100% with internal IIR=0xc2 pending, vs.
-0 / 150,000 stalls in normal read-first mode) leaves the edge-triggered
-eSPI Virtual Wire stuck HIGH, permanently silencing IRQ 3 and blocking
-PID 1 once the 4 KB console xmit buffer fills.
-
-Empirical hardware verification on Supermicro X11DPT-B / AST2500:
-  - Startup probe (different CPU, IRQ 3 enabled): 146 / 10,000 (1.46%)
-  - Startup probe (same CPU as IRQ 3):              0 / 10,000 (0.000%)
-  - Startup probe (with IRQ 3 disabled):            0 / 30,000 (0.000%)
-  - Full OS reboots (unpatched, bugs=0x0):          0 /  6,026 hangs
-  - Full OS reboots (bugs=0x2, natural + forced):  79 /    136 hangs
-  - Full OS reboots (patched, warm + cold soak):    0 / 10,118 hangs
-    and 0 / 10,118 false UART_BUG_TXEN flags (7,107 warm + 3,011 cold).
-
-Disable port->irq around the scoped_guard(uart_port_lock_irqsave, port)
-block in serial8250_initialize(), matching serial8250_THRE_test() in
-sleepable open() context.
-
-Fixes: 039d4926379b ("serial: 8250: Toggle IER bits on only after irq has been set up")
+Fixes: 9567da0b408a ("device-dax: Introduce bus + driver model")
 Cc: stable@vger.kernel.org
-Signed-off-by: Anubhav Gupta <anubhav.gupta@rubrik.com>
+Signed-off-by: Junho Cha <junho.cha@xcena.com>
 ---
- drivers/tty/serial/8250/8250_port.c | 15 +++++++++++----
- 1 file changed, 11 insertions(+), 4 deletions(-)
+Also tested on CXL Type 3 hardware with a v7.0-based distro kernel
+(open only). With a holder across disable, the new open succeeded
+with the stock module and failed with -ENXIO with this change.
+---
+ drivers/dax/device.c | 3 +++
+ 1 file changed, 3 insertions(+)
 
-diff --git a/drivers/tty/serial/8250/8250_port.c b/drivers/tty/serial/8250/8250_port.c
-index 36b2b0a2c0..7a5b5fd92a 100644
---- a/drivers/tty/serial/8250/8250_port.c
-+++ b/drivers/tty/serial/8250/8250_port.c
-@@ -2319,11 +2319,18 @@ static void serial8250_iir_txen_test(struct uart_port *port)
+diff --git a/drivers/dax/device.c b/drivers/dax/device.c
+index e52f4886fbaa..e5e3cd30362f 100644
+--- a/drivers/dax/device.c
++++ b/drivers/dax/device.c
+@@ -336,6 +336,9 @@ static int dax_open(struct inode *inode, struct file *filp)
+ 	struct inode *__dax_inode = dax_inode(dax_dev);
+ 	struct dev_dax *dev_dax = dax_get_private(dax_dev);
  
- static void serial8250_initialize(struct uart_port *port)
- {
--	guard(uart_port_lock_irqsave)(port);
--	serial_port_out(port, UART_LCR, UART_LCR_WLEN8);
-+	if (port->irq)
-+		disable_irq(port->irq);
++	if (!dev_dax)
++		return -ENXIO;
 +
-+	scoped_guard(uart_port_lock_irqsave, port) {
-+		serial_port_out(port, UART_LCR, UART_LCR_WLEN8);
-+
-+		serial8250_init_mctrl(port);
-+		serial8250_iir_txen_test(port);
-+	}
- 
--	serial8250_init_mctrl(port);
--	serial8250_iir_txen_test(port);
-+	if (port->irq)
-+		enable_irq(port->irq);
- }
- 
- int serial8250_do_startup(struct uart_port *port)
+ 	dev_dbg(&dev_dax->dev, "trace\n");
+ 	inode->i_mapping = __dax_inode->i_mapping;
+ 	inode->i_mapping->host = __dax_inode;
 
 ---
-base-commit: fe6ff8d5d675c01793b9f051d16055dd4aa75244
-change-id: 20261203-fix-uart-bug-txen-race-1b9fdf4822cb
+base-commit: 292ac9b693fa0ccb541abb54c60a8507507ce364
+change-id: 20261209-junhomax-fix-dax-open-disabled-device-7708153fba78
 
 Best regards,
 --  
-Anubhav Gupta <anubhav.gupta@rubrik.com>
+Junho Cha <junho.cha@xcena.com>
 
