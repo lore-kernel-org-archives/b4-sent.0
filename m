@@ -1,111 +1,154 @@
 From: Peder Bergan <peder.bergan@gmail.com>
-Date: Wed, 09 Dec 2026 13:45:20 +0100
-Subject: [PATCH 1/2] null_blk: skip holes when discarding uncached backing
- storage
+Date: Wed, 09 Dec 2026 13:45:21 +0100
+Subject: [PATCH 2/2] null_blk: batch uncached I/O within backing pages
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261209-submit-null-blk-storage-efficiency-v1-1-fca6d77d843f@gmail.com>
+Message-Id: <20261209-submit-null-blk-storage-efficiency-v1-2-fca6d77d843f@gmail.com>
 References: <20261209-submit-null-blk-storage-efficiency-v1-0-fca6d77d843f@gmail.com>
 In-Reply-To: <20261209-submit-null-blk-storage-efficiency-v1-0-fca6d77d843f@gmail.com>
 To: Jens Axboe <axboe@kernel.dk>
 Cc: linux-block@vger.kernel.org, Nilay Vaish <nilayvaish@google.com>, 
  Christoph Hellwig <hch@infradead.org>
 X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1796820326; l=2926;
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1796820326; l=4224;
  i=peder.bergan@gmail.com; s=kernel-contributions; h=from:subject:message-id;
- bh=B02TpP+jwrfuXcjUpKSxAJ++bzziuTbCEZ4y9m/cvww=;
- b=jtEN6ZJhBTdgapcpUc0e+b58G/v+W2O7e9/Y75SoH//7+c+kjinx/nQP4fnBUulksIvRvdQW6
- wqgAFsQKQ+cBLD43kAlSD5SRSyvT0+EUGIYUgTs4qFAN0yAweHleo9I
+ bh=q3Anv7mLhHIB2LR2H13BqxDIF9XgZkJtzyAT/bdkI08=;
+ b=TsUEE1lSJ3c8GFjCQtzZdZ2zXcLj4ZXV0u7XB2PA61Zqslp7OEh5uwy2XyhhfiVUX7dYckx82
+ WotyE0Pr2kLAjZ8NxQFAQNxaCC11ee9uVzBOmOumBZEfIVANwgD6Q1R
 X-Developer-Key: i=peder.bergan@gmail.com; a=ed25519;
  pk=39790pn1YZCulHBoUG1uiQI1Hm01EvhBEa2zVrS/yN0=
 X-Endpoint-Received: by B4 Relay for peder.bergan@gmail.com/kernel-contributions with auth_id=1395
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-A sparse discard performs one radix-tree lookup per logical block while
-the storage lock is held, even when there is no data in the requested
-range. Iterate populated pages and update only the validity bits that
-the existing discard stride covers.
-
-Keep the cached discard path, which also updates the writeback cache.
+With 512-byte logical blocks, a single 4 KiB backing page can require
+eight lookups and copies. For an uncached write, copy each backing
+page span once and record the same logical block start bits. Use one
+lookup and copy contiguous data or zero runs on uncached sub-page
+reads. Restart the walk at each original segment and page boundary
+so partially valid pages retain the same read behavior.
 
 Signed-off-by: Peder Bergan <peder.bergan@gmail.com>
 ---
- drivers/block/null_blk/main.c | 46 +++++++++++++++++++++++++++++++++++++++++++
- 1 file changed, 46 insertions(+)
+ drivers/block/null_blk/main.c | 76 ++++++++++++++++++++++++++++++++++++++-----
+ 1 file changed, 68 insertions(+), 8 deletions(-)
 
 diff --git a/drivers/block/null_blk/main.c b/drivers/block/null_blk/main.c
-index 726c8c58aff486..ad4475933a0166 100644
+index ad4475933a0166..178d741b59f7ad 100644
 --- a/drivers/block/null_blk/main.c
 +++ b/drivers/block/null_blk/main.c
-@@ -1206,14 +1206,59 @@ static void copy_from_nullb(struct nullb *nullb, void *dest, loff_t pos,
- 	}
+@@ -1150,29 +1150,35 @@ static int null_make_cache_space(struct nullb *nullb, unsigned long n)
+ static blk_status_t copy_to_nullb(struct nullb *nullb, void *source,
+ 				  loff_t pos, size_t n, bool is_fua)
+ {
+-	size_t temp, count = 0;
++	unsigned int blocksize = nullb->dev->blocksize;
++	bool cached = null_cache_active(nullb);
++	size_t temp, block, count = 0;
+ 	struct nullb_page *t_page;
+ 	sector_t sector;
+ 
+ 	while (count < n) {
+-		temp = min3(nullb->dev->blocksize, n - count,
+-			    PAGE_SIZE - offset_in_page(pos));
++		temp = min(n - count, PAGE_SIZE - offset_in_page(pos));
++		if (cached)
++			temp = min_t(size_t, blocksize, temp);
++		else if (unlikely(!blocksize))
++			return BLK_STS_IOERR;
+ 		sector = pos >> SECTOR_SHIFT;
+ 
+-		if (null_cache_active(nullb) && !is_fua)
++		if (cached && !is_fua)
+ 			null_make_cache_space(nullb, PAGE_SIZE);
+ 
+-		t_page = null_insert_page(nullb, sector,
+-			!null_cache_active(nullb) || is_fua);
++		t_page = null_insert_page(nullb, sector, !cached || is_fua);
+ 		if (!t_page)
+ 			return BLK_STS_NOSPC;
+ 
+ 		memcpy_to_page(t_page->page, offset_in_page(pos),
+ 			       source + count, temp);
+ 
+-		__set_bit(sector & SECTOR_MASK, t_page->bitmap);
++		for (block = 0; block < temp; block += blocksize)
++			__set_bit(((pos + block) >> SECTOR_SHIFT) & SECTOR_MASK,
++				  t_page->bitmap);
+ 
+-		if (is_fua)
++		if (cached && is_fua)
+ 			null_free_sector(nullb, sector, true);
+ 
+ 		count += temp;
+@@ -1181,6 +1187,54 @@ static blk_status_t copy_to_nullb(struct nullb *nullb, void *source,
+ 	return BLK_STS_OK;
  }
  
-+static void null_discard_sparse(struct nullb *nullb, sector_t sector,
-+				sector_t end, unsigned int stride)
++static void null_copy_read_run(struct nullb_page *page, void *dest,
++			       size_t offset, size_t len, bool present)
 +{
-+	struct radix_tree_root *root = &nullb->dev->data;
-+	struct radix_tree_iter iter;
-+	void __rcu **slot;
++	if (present)
++		memcpy_from_page(dest, page->page, offset, len);
++	else
++		memset(dest, 0, len);
++}
 +
-+	radix_tree_for_each_slot(slot, root, &iter, sector >> PAGE_SECTORS_SHIFT) {
-+		sector_t page_sector = (sector_t)iter.index << PAGE_SECTORS_SHIFT;
-+		sector_t pos = max(sector, page_sector);
-+		sector_t limit = min(end, page_sector + PAGE_SECTORS);
++static void copy_from_uncached_nullb(struct nullb *nullb, void *dest,
++				     loff_t pos, size_t n)
++{
++	unsigned int blocksize = nullb->dev->blocksize;
++
++	while (n) {
++		size_t offset = offset_in_page(pos);
++		size_t len = min(n, PAGE_SIZE - offset);
++		size_t start = 0, next;
 +		struct nullb_page *page;
++		bool present;
 +
-+		if (page_sector >= end)
-+			break;
-+
-+		/* Keep the original logical block stride across backing pages. */
-+		pos = sector + round_up(pos - sector, (sector_t)stride);
-+		if (pos >= limit)
-+			continue;
-+		page = radix_tree_deref_slot_protected(slot, &nullb->lock);
-+		if (stride == 1)
-+			bitmap_clear(page->bitmap, pos & SECTOR_MASK, limit - pos);
-+		else
-+			for (; pos < limit; pos += stride)
-+				__clear_bit(pos & SECTOR_MASK, page->bitmap);
-+
-+		if (null_page_empty(page)) {
-+			radix_tree_iter_delete(root, &iter, slot);
-+			null_free_page(page);
-+			/* The final 32-bit chunk can wrap both cursor fields. */
-+			if (!IS_ENABLED(CONFIG_64BIT) && !iter.index &&
-+			    !iter.next_index)
-+				break;
++		page = __null_lookup_page(nullb, pos >> SECTOR_SHIFT, true, false);
++		if (!page) {
++			memset(dest, 0, len);
++			goto advance;
 +		}
++
++		present = test_bit(offset >> SECTOR_SHIFT, page->bitmap);
++		for (next = blocksize; next < len; next += blocksize) {
++			bool valid = test_bit((offset + next) >> SECTOR_SHIFT,
++					      page->bitmap);
++
++			if (valid == present)
++				continue;
++			null_copy_read_run(page, dest + start, offset + start,
++					   next - start, present);
++			start = next;
++			present = valid;
++		}
++		null_copy_read_run(page, dest + start, offset + start,
++				   len - start, present);
++advance:
++		dest += len;
++		pos += len;
++		n -= len;
 +	}
 +}
 +
- blk_status_t null_handle_discard(struct nullb_device *dev,
- 				 sector_t sector, sector_t nr_sectors)
+ static void copy_from_nullb(struct nullb *nullb, void *dest, loff_t pos,
+ 			    size_t n)
  {
- 	struct nullb *nullb = dev->nullb;
- 	size_t n = nr_sectors << SECTOR_SHIFT;
-+	sector_t end = sector + (n >> SECTOR_SHIFT);
-+	unsigned int stride = dev->blocksize >> SECTOR_SHIFT;
- 	size_t temp;
+@@ -1188,6 +1242,12 @@ static void copy_from_nullb(struct nullb *nullb, void *dest, loff_t pos,
+ 	struct nullb_page *t_page;
+ 	sector_t sector;
  
- 	spin_lock_irq(&nullb->lock);
-+	if (!null_cache_active(nullb) && n && stride &&
-+	    (end - 1) >> PAGE_SECTORS_SHIFT <= ULONG_MAX) {
-+		null_discard_sparse(nullb, sector, end, stride);
-+		goto unlock;
++	if (nullb->dev->blocksize && nullb->dev->blocksize < PAGE_SIZE &&
++	    !null_cache_active(nullb)) {
++		copy_from_uncached_nullb(nullb, dest, pos, n);
++		return;
 +	}
- 	while (n > 0) {
- 		temp = min_t(size_t, n, dev->blocksize);
- 		null_free_sector(nullb, sector, false);
-@@ -1222,6 +1267,7 @@ blk_status_t null_handle_discard(struct nullb_device *dev,
- 		sector += temp >> SECTOR_SHIFT;
- 		n -= temp;
- 	}
-+unlock:
- 	spin_unlock_irq(&nullb->lock);
- 
- 	return BLK_STS_OK;
++
+ 	while (count < n) {
+ 		temp = min3(nullb->dev->blocksize, n - count,
+ 			    PAGE_SIZE - offset_in_page(pos));
 
 -- 
 2.56.1
