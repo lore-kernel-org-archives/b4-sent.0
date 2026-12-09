@@ -1,10 +1,10 @@
 From: Alex Ainscow <aainscow@uk.ibm.com>
-Date: Wed, 09 Dec 2026 13:40:50 +0000
-Subject: [PATCH 07/25] libceph: decode pg_pool_t v32 and v33
+Date: Wed, 09 Dec 2026 13:40:51 +0000
+Subject: [PATCH 08/25] libceph: decode pg_pool_t v34
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261209-libceph-ec-direct-reads-pool-migration-v1-7-855629aab191@uk.ibm.com>
+Message-Id: <20261209-libceph-ec-direct-reads-pool-migration-v1-8-855629aab191@uk.ibm.com>
 References: <20261209-libceph-ec-direct-reads-pool-migration-v1-0-855629aab191@uk.ibm.com>
 In-Reply-To: <20261209-libceph-ec-direct-reads-pool-migration-v1-0-855629aab191@uk.ibm.com>
 To: Ilya Dryomov <idryomov@gmail.com>, Alex Markuze <amarkuze@redhat.com>, 
@@ -14,177 +14,151 @@ Cc: Jeff Layton <jlayton@kernel.org>, Kees Cook <kees@kernel.org>,
  linux-kernel@vger.kernel.org, linux-hardening@vger.kernel.org, 
  Alex Ainscow <aainscow@uk.ibm.com>
 X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1796823656; l=5020;
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1796823656; l=3912;
  i=aainscow@uk.ibm.com; s=20261119; h=from:subject:message-id;
- bh=d+aeb3lAyeRVqVNGaaGwg+Ln7IiXui7ZRUA6P0sg8Ro=;
- b=MWGn0z6VQ2L2FIsnYX3KlJcojBgUcwOJw0kPD+wsbqOytoUV1Yqhwt33jnba1XLLvffJZkyNB
- 6lbWE3vexPGDNiIkob6n8h3dfocKymdqN9bRu1L46CksZH/qdZw/Baa
+ bh=2L4K4DbTNB9+ppV3UPgeiby5HyJop/AsvmgCQ+7dAGg=;
+ b=NyCrzcG1pVeUorHO4wPWjLhl4jDC3n6h1OQopw06U9SPyY6IlSvEz+QbdEthSEqXXy1OilEKs
+ 8PSs/GgomrLCejIQCdp0ei2ejt9oq2iRd6u+mrd3+loIm4HWuudx+iz
 X-Developer-Key: i=aainscow@uk.ibm.com; a=ed25519;
  pk=VlrkYHn/ahAgYEx7wjI3JQeBO/6/uCw4k8oYcEnn6dE=
 X-Endpoint-Received: by B4 Relay for aainscow@uk.ibm.com/20261119 with auth_id=1568
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-Decode the pool fields that later patches use: stripe_width, the
-non-primary shards (v32), and the shard mapping and the number of data
-shards of an optimized EC pool (v33).  A shard mapping longer than
-CEPH_PG_MAX_SIZE is recorded only by its length, so that it is never
-used.
+Decode the pool migration state that v34 adds: the source, the target
+and the root of the pool's migration chain, each optional, the PGs that
+are migrating now, in ascending order, and the lowest PG that has
+migrated.  Pools encoded before v34 take part in no migration.
 
-Ceph main encodes v31 and later only for clients with SERVER_TENTACLE,
-which libceph doesn't advertise; with ceph PR 73794, also for clients
-with OSD_STRETCH_ZONES, which libceph advertises at the end of this
-series.
+The monitors encode v34 only for clients with SERVER_VAMPIRE, or with
+OSD_STRETCH_ZONES (bit 54) once ceph PR 73794 is in, which encodes v35
+for it.  libceph advertises bit 54 at the end of this series.
 
 Written with the help of Claude Code, an AI coding assistant.
 
 Signed-off-by: Alex Ainscow <aainscow@uk.ibm.com>
 ---
- include/linux/ceph/decode.h | 20 +++++++++++++++++
- include/linux/ceph/osdmap.h | 10 +++++++++
- net/ceph/osdmap.c           | 55 +++++++++++++++++++++++++++++++++++++++++++--
- 3 files changed, 83 insertions(+), 2 deletions(-)
+ include/linux/ceph/osdmap.h |  7 ++++
+ net/ceph/osdmap.c           | 80 +++++++++++++++++++++++++++++++++++++++++++++
+ 2 files changed, 87 insertions(+)
 
-diff --git a/include/linux/ceph/decode.h b/include/linux/ceph/decode.h
-index 8fc1aed64113..16d655130746 100644
---- a/include/linux/ceph/decode.h
-+++ b/include/linux/ceph/decode.h
-@@ -193,6 +193,26 @@ ceph_decode_skip_n(p, end, sizeof(u8), bad)
- 		}						\
- 	} while (0)
- 
-+/*
-+ * denc varint: 7 bits per byte, least significant first, the high bit
-+ * set in every byte but the last
-+ */
-+static inline int ceph_decode_varint64(void **p, void *end, u64 *v)
-+{
-+	int shift = 0;
-+	u8 byte;
-+
-+	*v = 0;
-+	do {
-+		if (shift > 63 || !ceph_has_room(p, end, 1))
-+			return -EINVAL;
-+		byte = ceph_decode_8(p);
-+		*v |= (u64)(byte & 0x7f) << shift;
-+		shift += 7;
-+	} while (byte & 0x80);
-+	return 0;
-+}
-+
- /*
-  * struct ceph_timespec <-> struct timespec64
-  */
 diff --git a/include/linux/ceph/osdmap.h b/include/linux/ceph/osdmap.h
-index 643ed30d1ef7..1c491c75d637 100644
+index 1c491c75d637..f3fe04645f78 100644
 --- a/include/linux/ceph/osdmap.h
 +++ b/include/linux/ceph/osdmap.h
-@@ -2,6 +2,7 @@
- #ifndef _FS_CEPH_OSDMAP_H
- #define _FS_CEPH_OSDMAP_H
+@@ -80,6 +80,13 @@ struct ceph_pg_pool_info {
+ 	s8 shard_mapping[CEPH_PG_MAX_SIZE];
+ 	u8 ec_data_shard_count; /* 0 if not set */
  
-+#include <linux/bitmap.h>
- #include <linux/rbtree.h>
- #include <linux/ceph/types.h>
- #include <linux/ceph/decode.h>
-@@ -41,6 +42,8 @@ int ceph_spg_compare(const struct ceph_spg *lhs, const struct ceph_spg *rhs);
- 							will set FULL too */
- #define CEPH_POOL_FLAG_NEARFULL		(1ULL << 11) /* pool is nearfull */
- 
-+#define CEPH_POOL_MAX_SHARDS		128 /* shard_id_set */
-+
- /*
-  * How a pool's PGs must span CRUSH buckets to peer.  Changing any of it
-  * starts a new interval.
-@@ -70,6 +73,13 @@ struct ceph_pg_pool_info {
- 	bool has_tiers;
- 	u64 flags; /* CEPH_POOL_FLAG_* */
- 	char *name;
-+	u32 stripe_width;
-+
-+	DECLARE_BITMAP(nonprimary_shards, CEPH_POOL_MAX_SHARDS);
-+	u32 shard_mapping_len;
-+	s8 shard_mapping[CEPH_PG_MAX_SIZE];
-+	u8 ec_data_shard_count; /* 0 if not set */
++	s64 migration_src; /* -1 if none */
++	s64 migration_target; /* ditto */
++	s64 migration_root; /* ditto */
++	u32 *migrating_pgs; /* PG seeds, ascending */
++	u32 num_migrating_pgs;
++	u32 lowest_migrated_pg;
 +
  	struct ceph_peering_crush peering_crush;
  
  	bool was_full;  /* for handle_one_map() */
 diff --git a/net/ceph/osdmap.c b/net/ceph/osdmap.c
-index c7f7f57ca7fd..46f9ce80fcea 100644
+index 46f9ce80fcea..d3b2e836e1f1 100644
 --- a/net/ceph/osdmap.c
 +++ b/net/ceph/osdmap.c
-@@ -811,6 +811,21 @@ static void __remove_pg_pool(struct rb_root *root, struct ceph_pg_pool_info *pi)
+@@ -808,6 +808,7 @@ static void __remove_pg_pool(struct rb_root *root, struct ceph_pg_pool_info *pi)
+ {
+ 	erase_pg_pool(root, pi);
+ 	kfree(pi->name);
++	kvfree(pi->migrating_pgs);
  	kfree(pi);
  }
  
-+/* shard_id_set: two varint-encoded words */
-+static int decode_shard_id_set(void **p, void *end, unsigned long *bits)
+@@ -826,6 +827,57 @@ static int decode_shard_id_set(void **p, void *end, unsigned long *bits)
+ 	return 0;
+ }
+ 
++static int decode_optional_pool_id(void **p, void *end, s64 *id)
 +{
-+	u64 words[CEPH_POOL_MAX_SHARDS / 64];
-+	int i, ret;
++	u8 present;
 +
-+	for (i = 0; i < ARRAY_SIZE(words); i++) {
-+		ret = ceph_decode_varint64(p, end, &words[i]);
-+		if (ret)
-+			return ret;
-+	}
-+	bitmap_from_arr64(bits, words, CEPH_POOL_MAX_SHARDS);
++	ceph_decode_8_safe(p, end, present, e_inval);
++	if (present)
++		ceph_decode_64_safe(p, end, *id, e_inval);
++	else
++		*id = -1;
 +	return 0;
++
++e_inval:
++	return -EINVAL;
++}
++
++static int decode_migrating_pgs(void **p, void *end,
++				struct ceph_pg_pool_info *pi)
++{
++	u32 *pgs = NULL;
++	u32 len, i;
++	int ret;
++
++	ceph_decode_32_safe(p, end, len, e_inval);
++	/* no more PGs than the buffer holds, before allocating for them */
++	if (len > (size_t)(end - *p) / CEPH_PGID_ENCODING_LEN)
++		goto e_inval;
++	if (len) {
++		pgs = kvmalloc_array(len, sizeof(*pgs), GFP_NOIO);
++		if (!pgs)
++			return -ENOMEM;
++	}
++	for (i = 0; i < len; i++) {
++		struct ceph_pg pgid;
++
++		ret = ceph_decode_pgid(p, end, &pgid);
++		if (ret) {
++			kvfree(pgs);
++			return ret;
++		}
++		pgs[i] = pgid.seed;
++	}
++
++	kvfree(pi->migrating_pgs);
++	pi->migrating_pgs = pgs;
++	pi->num_migrating_pgs = len;
++	return 0;
++
++e_inval:
++	return -EINVAL;
 +}
 +
  /* pool_opts_t::type_t, and the one option the client needs */
  #define POOL_OPT_STR		0
  #define POOL_OPT_INT		1
-@@ -977,8 +992,9 @@ static int decode_pool(void **p, void *end, struct ceph_pg_pool_info *pi)
+@@ -1126,6 +1178,34 @@ static int decode_pool(void **p, void *end, struct ceph_pg_pool_info *pi)
+ 		pi->ec_data_shard_count = 0;
  	}
  
- 	if (ev >= 12)
--		/* stripe_width */
--		ceph_decode_skip_32(p, end, bad);
-+		ceph_decode_32_safe(p, end, pi->stripe_width, bad);
-+	else
-+		pi->stripe_width = 0;
- 
- 	if (ev >= 13)
- 		/* target_max_*, cache_target_*, cache_min_* */
-@@ -1075,6 +1091,41 @@ static int decode_pool(void **p, void *end, struct ceph_pg_pool_info *pi)
- 		}
- 	}
- 
-+	if (ev >= 32) {
-+		ret = decode_shard_id_set(p, end, pi->nonprimary_shards);
++	if (ev >= 34) {
++		ret = decode_optional_pool_id(p, end, &pi->migration_src);
++		if (ret)
++			return ret;
++
++		ret = decode_optional_pool_id(p, end, &pi->migration_target);
++		if (ret)
++			return ret;
++
++		ret = decode_migrating_pgs(p, end, pi);
++		if (ret)
++			return ret;
++
++		ceph_decode_32_safe(p, end, pi->lowest_migrated_pg, bad);
++
++		ret = decode_optional_pool_id(p, end, &pi->migration_root);
 +		if (ret)
 +			return ret;
 +	} else {
-+		bitmap_zero(pi->nonprimary_shards, CEPH_POOL_MAX_SHARDS);
-+	}
-+
-+	if (ev >= 33) {
-+		u8 present;
-+
-+		ceph_decode_32_safe(p, end, pi->shard_mapping_len, bad);
-+		ceph_decode_need(p, end, pi->shard_mapping_len, bad);
-+		if (pi->shard_mapping_len <= CEPH_PG_MAX_SIZE)
-+			ceph_decode_copy(p, pi->shard_mapping,
-+					 pi->shard_mapping_len);
-+		else
-+			*p += pi->shard_mapping_len;
-+
-+		ceph_decode_8_safe(p, end, present, bad);
-+		if (present)
-+			ceph_decode_8_safe(p, end, pi->ec_data_shard_count,
-+					   bad);
-+		else
-+			pi->ec_data_shard_count = 0;
-+
-+		/* ec_coding_shard_count */
-+		ceph_decode_8_safe(p, end, present, bad);
-+		if (present)
-+			ceph_decode_skip_8(p, end, bad);
-+	} else {
-+		pi->shard_mapping_len = 0;
-+		pi->ec_data_shard_count = 0;
++		pi->migration_src = -1;
++		pi->migration_target = -1;
++		pi->migration_root = -1;
++		kvfree(pi->migrating_pgs);
++		pi->migrating_pgs = NULL;
++		pi->num_migrating_pgs = 0;
++		pi->lowest_migrated_pg = 0;
 +	}
 +
  	/* ignore the rest */
