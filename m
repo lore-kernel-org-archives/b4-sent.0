@@ -1,11 +1,10 @@
 From: Alex Ainscow <aainscow@uk.ibm.com>
-Date: Wed, 09 Dec 2026 13:40:46 +0000
-Subject: [PATCH 03/25] libceph: treat a change of a pool's peering CRUSH
- rules as a new interval
+Date: Wed, 09 Dec 2026 13:40:47 +0000
+Subject: [PATCH 04/25] libceph: decode a pool's tiering and dedup tier
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261209-libceph-ec-direct-reads-pool-migration-v1-3-855629aab191@uk.ibm.com>
+Message-Id: <20261209-libceph-ec-direct-reads-pool-migration-v1-4-855629aab191@uk.ibm.com>
 References: <20261209-libceph-ec-direct-reads-pool-migration-v1-0-855629aab191@uk.ibm.com>
 In-Reply-To: <20261209-libceph-ec-direct-reads-pool-migration-v1-0-855629aab191@uk.ibm.com>
 To: Ilya Dryomov <idryomov@gmail.com>, Alex Markuze <amarkuze@redhat.com>, 
@@ -15,191 +14,187 @@ Cc: Jeff Layton <jlayton@kernel.org>, Kees Cook <kees@kernel.org>,
  linux-kernel@vger.kernel.org, linux-hardening@vger.kernel.org, 
  Alex Ainscow <aainscow@uk.ibm.com>
 X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1796823655; l=6699;
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1796823656; l=5683;
  i=aainscow@uk.ibm.com; s=20261119; h=from:subject:message-id;
- bh=aHdeCbt8gW5NtwR4b2GzR+eThIa6c8onZmIXnT+t6WQ=;
- b=730JMn1630CLKLlMSVYAEwlifBpFApwiWjEk/Tmr5puqaDQAtVaHRammuDwTi5rUa6WvTLT/p
- 1Qie9Sj4bWcDKjnkcb6xgNlBRQjbMAG6P7EevyzACssiq+aXkxqQzJu
+ bh=2efs40/SczNgAM8HMkGU9PFyGGfftAsERNtJOVNQYJs=;
+ b=0OZN6FRe0XmjAg3QGbeomwclE5SH1+VM0QUp6sYYQi7YP+Bwu6bkQ4+9G5eRDQJs+oPlF60Wq
+ LT/x0sPHBB9AuyAFpEGN9TVMBnYqE8d6EpGCswYhCyXfAUAZ2Mpgf9z
 X-Developer-Key: i=aainscow@uk.ibm.com; a=ed25519;
  pk=VlrkYHn/ahAgYEx7wjI3JQeBO/6/uCw4k8oYcEnn6dE=
 X-Endpoint-Received: by B4 Relay for aainscow@uk.ibm.com/20261119 with auth_id=1568
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-"ceph osd pool stretch set" and "unset" change the pool's
-peering_crush_bucket_count, _target, _barrier and _mandatory_member, and
-the OSDs start a new interval when any of the four changes.  libceph
-stops decoding pg_pool_t before them, so with the same up and acting
-sets it sees no new interval: a read sent to a replica before the change
-is dropped by its OSD and never resent.
+pg_pool_t::allows_nonprimary_reads() refuses reads from replicas and
+shards for a pool that is a tier, has tiers or has a dedup tier.  Decode
+what it needs: whether tiers is empty, tier_of, and the dedup tier from
+the pool options (pool_opts_t), which were skipped.  Options are a map of
+keys to strings, 64-bit integers (32-bit before struct_v 2) and doubles;
+only DEDUP_TIER is kept.
 
-Decode pg_pool_t up to v31, keep the four in the pool and in the request
-target and compare them in ceph_is_new_interval(), as
-PastIntervals::is_new_interval() does.  The monitors encode a pool that
-has them as v30 for a client without SERVER_TENTACLE, as libceph is until
-it advertises OSD_STRETCH_ZONES later in this series; with ceph PR 73794
-it then gets v35, which carries them as v31 does.
+This is not support for cache tiering or dedup, neither of which is
+supported with reads from replicas or shards.  It is what the next
+commit needs to tell such a pool, so that it can keep those reads away
+from it: a data integrity guard.
+
+pool_opts_t doesn't encode the length of a value, so an option of a type
+that libceph doesn't know can't be stepped over.  The options are
+bounded as a whole though: stop at the first such option and skip to
+their end.  They are encoded in key order, so dedup_tier has been found
+if the option comes after it.  Options that can't be read otherwise, of
+a type before dedup_tier, of a later encoding or cut short, are skipped
+as well rather than fail the osdmap, which only skipped them before: the
+dedup tier is then unknown, and the next commit keeps reads from
+replicas away from the pool.
 
 Written with the help of Claude Code, an AI coding assistant.
 
 Signed-off-by: Alex Ainscow <aainscow@uk.ibm.com>
 ---
- include/linux/ceph/osd_client.h |  1 +
- include/linux/ceph/osdmap.h     | 14 +++++++++++++
- net/ceph/osd_client.c           |  4 ++++
- net/ceph/osdmap.c               | 46 ++++++++++++++++++++++++++++++++++++++++-
- 4 files changed, 64 insertions(+), 1 deletion(-)
+ include/linux/ceph/osdmap.h |  3 ++
+ net/ceph/osdmap.c           | 90 ++++++++++++++++++++++++++++++++++++++++++---
+ 2 files changed, 87 insertions(+), 6 deletions(-)
 
-diff --git a/include/linux/ceph/osd_client.h b/include/linux/ceph/osd_client.h
-index ba4618ac38b0..ecaffed2db45 100644
---- a/include/linux/ceph/osd_client.h
-+++ b/include/linux/ceph/osd_client.h
-@@ -222,6 +222,7 @@ struct ceph_osd_request_target {
- 	int min_size;
- 	bool sort_bitwise;
- 	bool recovery_deletes;
-+	struct ceph_peering_crush peering_crush;
- 
- 	unsigned int flags;                /* CEPH_OSD_FLAG_* */
- 	bool used_replica;
 diff --git a/include/linux/ceph/osdmap.h b/include/linux/ceph/osdmap.h
-index 5553019c3f07..578252473532 100644
+index 578252473532..643ed30d1ef7 100644
 --- a/include/linux/ceph/osdmap.h
 +++ b/include/linux/ceph/osdmap.h
-@@ -41,6 +41,17 @@ int ceph_spg_compare(const struct ceph_spg *lhs, const struct ceph_spg *rhs);
- 							will set FULL too */
- #define CEPH_POOL_FLAG_NEARFULL		(1ULL << 11) /* pool is nearfull */
- 
-+/*
-+ * How a pool's PGs must span CRUSH buckets to peer.  Changing any of it
-+ * starts a new interval.
-+ */
-+struct ceph_peering_crush {
-+	u32 bucket_count;
-+	u32 bucket_target;
-+	u32 bucket_barrier;
-+	s32 mandatory_member; /* CRUSH_ITEM_NONE if none */
-+};
-+
- struct ceph_pg_pool_info {
- 	struct rb_node node;
- 	s64 id;
-@@ -56,6 +67,7 @@ struct ceph_pg_pool_info {
+@@ -65,6 +65,9 @@ struct ceph_pg_pool_info {
+ 	int pg_num_mask, pgp_num_mask;
+ 	s64 read_tier;
  	s64 write_tier; /* wins for read+write ops */
++	s64 tier_of;	/* the base pool of a tier, -1 if none */
++	s64 dedup_tier;	/* 0 if none, -1 if unknown */
++	bool has_tiers;
  	u64 flags; /* CEPH_POOL_FLAG_* */
  	char *name;
-+	struct ceph_peering_crush peering_crush;
- 
- 	bool was_full;  /* for handle_one_map() */
- };
-@@ -286,6 +298,8 @@ bool ceph_is_new_interval(const struct ceph_osds *old_acting,
- 			  bool new_sort_bitwise,
- 			  bool old_recovery_deletes,
- 			  bool new_recovery_deletes,
-+			  const struct ceph_peering_crush *old_peering_crush,
-+			  const struct ceph_peering_crush *new_peering_crush,
- 			  const struct ceph_pg *pgid);
- bool ceph_osds_changed(const struct ceph_osds *old_acting,
- 		       const struct ceph_osds *new_acting,
-diff --git a/net/ceph/osd_client.c b/net/ceph/osd_client.c
-index 29d739a6200f..5db6ecf1cdae 100644
---- a/net/ceph/osd_client.c
-+++ b/net/ceph/osd_client.c
-@@ -452,6 +452,7 @@ static void target_copy(struct ceph_osd_request_target *dest,
- 	dest->min_size = src->min_size;
- 	dest->sort_bitwise = src->sort_bitwise;
- 	dest->recovery_deletes = src->recovery_deletes;
-+	dest->peering_crush = src->peering_crush; /* struct */
- 
- 	dest->flags = src->flags;
- 	dest->used_replica = src->used_replica;
-@@ -1675,6 +1676,8 @@ static enum calc_target_result calc_target(struct ceph_osd_client *osdc,
- 				 sort_bitwise,
- 				 t->recovery_deletes,
- 				 recovery_deletes,
-+				 &t->peering_crush,
-+				 &pi->peering_crush,
- 				 &last_pgid))
- 		force_resend = true;
- 
-@@ -1705,6 +1708,7 @@ static enum calc_target_result calc_target(struct ceph_osd_client *osdc,
- 		t->pg_num_mask = pi->pg_num_mask;
- 		t->sort_bitwise = sort_bitwise;
- 		t->recovery_deletes = recovery_deletes;
-+		t->peering_crush = pi->peering_crush; /* struct */
- 
- 		if ((t->flags & (CEPH_OSD_FLAG_BALANCE_READS |
- 				 CEPH_OSD_FLAG_LOCALIZE_READS)) &&
+ 	struct ceph_peering_crush peering_crush;
 diff --git a/net/ceph/osdmap.c b/net/ceph/osdmap.c
-index a946724d4ef7..66a69eb8e5ad 100644
+index 66a69eb8e5ad..c7f7f57ca7fd 100644
 --- a/net/ceph/osdmap.c
 +++ b/net/ceph/osdmap.c
-@@ -957,6 +957,46 @@ static int decode_pool(void **p, void *end, struct ceph_pg_pool_info *pi)
- 	if (ev >= 25)
- 		ceph_decode_32_safe(p, end, pi->last_force_request_resend, bad);
+@@ -811,11 +811,84 @@ static void __remove_pg_pool(struct rb_root *root, struct ceph_pg_pool_info *pi)
+ 	kfree(pi);
+ }
  
-+	if (ev >= 26)
-+		/* application_metadata */
-+		ceph_decode_skip_map_of_map(p, end, string, string, string,
-+					    bad);
++/* pool_opts_t::type_t, and the one option the client needs */
++#define POOL_OPT_STR		0
++#define POOL_OPT_INT		1
++#define POOL_OPT_DOUBLE		2
++#define POOL_OPT_DEDUP_TIER	20
 +
-+	if (ev >= 27)
-+		/* create_time */
-+		ceph_decode_skip_64(p, end, bad);
++/*
++ * Only DEDUP_TIER is kept.  The options are bounded as a whole, so ones
++ * that can't be read, of a later encoding or of a type that hides where
++ * DEDUP_TIER is, are skipped rather than fail the osdmap: the dedup tier
++ * is then unknown, and the pool allows no reads from replicas.
++ */
++static int decode_pool_opts(void **p, void *end, struct ceph_pg_pool_info *pi)
++{
++	u8 struct_v, struct_compat;
++	u32 struct_len, n;
++	void *opts_end;
 +
-+	if (ev >= 28)
-+		/*
-+		 * pg_num_target, pgp_num_target, pg_num_pending,
-+		 * old_merge_last_epoch_started, old_merge_last_epoch_clean,
-+		 * last_force_op_resend, pg_autoscale_mode
-+		 */
-+		ceph_decode_skip_n(p, end, 6 * 4 + 1, bad);
++	ceph_decode_need(p, end, 1 + 1 + 4, e_inval);
++	struct_v = ceph_decode_8(p);
++	struct_compat = ceph_decode_8(p);
++	struct_len = ceph_decode_32(p);
++	ceph_decode_need(p, end, struct_len, e_inval);
++	opts_end = *p + struct_len;
++	if (struct_compat > 2)
++		goto unknown;
 +
-+	if (ev >= 29) {
-+		/* last_pg_merge_meta (with versions) */
-+		ceph_decode_skip_n(p, end, 2, bad);
-+		ceph_decode_skip_string(p, end, bad);
-+	}
++	ceph_decode_32_safe(p, opts_end, n, unknown);
++	while (n--) {
++		s32 key, type, val32;
++		s64 val;
 +
-+	memset(&pi->peering_crush, 0, sizeof(pi->peering_crush));
-+	pi->peering_crush.mandatory_member = CRUSH_ITEM_NONE;
-+	if (ev >= 30) {
-+		u8 present = 1;
-+
-+		/* v30 always has them, v31 and later only if they are set */
-+		if (ev >= 31)
-+			ceph_decode_8_safe(p, end, present, bad);
-+		if (present) {
-+			ceph_decode_need(p, end, 4 * 4, bad);
-+			pi->peering_crush.bucket_count = ceph_decode_32(p);
-+			pi->peering_crush.bucket_target = ceph_decode_32(p);
-+			pi->peering_crush.bucket_barrier = ceph_decode_32(p);
-+			pi->peering_crush.mandatory_member = ceph_decode_32(p);
++		ceph_decode_32_safe(p, opts_end, key, unknown);
++		ceph_decode_32_safe(p, opts_end, type, unknown);
++		switch (type) {
++		case POOL_OPT_STR:
++			ceph_decode_skip_string(p, opts_end, unknown);
++			break;
++		case POOL_OPT_INT:
++			if (struct_v >= 2) {
++				ceph_decode_64_safe(p, opts_end, val, unknown);
++			} else {
++				ceph_decode_32_safe(p, opts_end, val32,
++						    unknown);
++				val = val32;
++			}
++			if (key == POOL_OPT_DEDUP_TIER)
++				pi->dedup_tier = val;
++			break;
++		case POOL_OPT_DOUBLE:
++			ceph_decode_skip_64(p, opts_end, unknown);
++			break;
++		default:
++			/* its length is unknown: the rest can't be read */
++			if (key < POOL_OPT_DEDUP_TIER)
++				goto unknown;
++			goto out;
 +		}
 +	}
 +
- 	/* ignore the rest */
- 
- 	*p = pool_end;
-@@ -2372,6 +2412,8 @@ bool ceph_is_new_interval(const struct ceph_osds *old_acting,
- 			  bool new_sort_bitwise,
- 			  bool old_recovery_deletes,
- 			  bool new_recovery_deletes,
-+			  const struct ceph_peering_crush *old_peering_crush,
-+			  const struct ceph_peering_crush *new_peering_crush,
- 			  const struct ceph_pg *pgid)
++out:
++	*p = opts_end;
++	return 0;
++
++unknown:
++	pi->dedup_tier = -1;
++	goto out;
++
++e_inval:
++	return -EINVAL;
++}
++
+ static int decode_pool(void **p, void *end, struct ceph_pg_pool_info *pi)
  {
- 	return !osds_equal(old_acting, new_acting) ||
-@@ -2380,7 +2422,9 @@ bool ceph_is_new_interval(const struct ceph_osds *old_acting,
- 	       old_min_size != new_min_size ||
- 	       ceph_pg_is_split(pgid, old_pg_num, new_pg_num) ||
- 	       old_sort_bitwise != new_sort_bitwise ||
--	       old_recovery_deletes != new_recovery_deletes;
-+	       old_recovery_deletes != new_recovery_deletes ||
-+	       memcmp(old_peering_crush, new_peering_crush,
-+		      sizeof(*old_peering_crush));
- }
+ 	u8 ev, cv;
+ 	unsigned len, num;
+ 	void *pool_end;
++	int ret;
  
- static int calc_pg_rank(int osd, const struct ceph_osds *acting)
+ 	ceph_decode_need(p, end, 2 + 4, bad);
+ 	ev = ceph_decode_8(p);  /* encoding version */
+@@ -873,15 +946,19 @@ static int decode_pool(void **p, void *end, struct ceph_pg_pool_info *pi)
+ 		ceph_decode_skip_n(p, end, 8 + 8, bad);
+ 
+ 	if (ev >= 9) {
+-		/* tiers */
+-		ceph_decode_skip_set(p, end, 64, bad);
++		ceph_decode_32_safe(p, end, num, bad);
++		pi->has_tiers = num;
++		while (num--)
++			ceph_decode_skip_64(p, end, bad);  /* tiers */
+ 
+ 		ceph_decode_need(p, end, 8 + 1 + 8 + 8, bad);
+-		*p += 8;  /* skip tier_of */
++		pi->tier_of = ceph_decode_64(p);
+ 		*p += 1;  /* skip cache_mode */
+ 		pi->read_tier = ceph_decode_64(p);
+ 		pi->write_tier = ceph_decode_64(p);
+ 	} else {
++		pi->has_tiers = false;
++		pi->tier_of = -1;
+ 		pi->read_tier = -1;
+ 		pi->write_tier = -1;
+ 	}
+@@ -948,10 +1025,11 @@ static int decode_pool(void **p, void *end, struct ceph_pg_pool_info *pi)
+ 		/* hit_set_grade_decay_rate, hit_set_search_last_n */
+ 		ceph_decode_skip_n(p, end, 4 + 4, bad);
+ 
++	pi->dedup_tier = 0;
+ 	if (ev >= 24) {
+-		/* opts (with versions) */
+-		ceph_decode_skip_n(p, end, 2, bad);
+-		ceph_decode_skip_string(p, end, bad);
++		ret = decode_pool_opts(p, end, pi);
++		if (ret)
++			return ret;
+ 	}
+ 
+ 	if (ev >= 25)
 
 -- 
 Git-155)
