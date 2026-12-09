@@ -1,114 +1,185 @@
 From: Ernest Borowski <ernest.borowski.git@proton.me>
-Subject: [PATCH v6 0/2] btrfs: do not split COW direct writes at old extent
+Date: Wed, 09 Dec 2026 19:39:46 +0100
+Subject: [PATCH v6 1/2] btrfs: do not split COW direct writes at old extent
  boundaries
-Date: Wed, 09 Dec 2026 19:39:45 +0100
-Message-Id: <20261209-btrfs-cow-dio-extent-split-v6-0-8204ecc8509a@proton.me>
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-X-B4-Tracking: v=1; b=H4sIAAAAAAAC/43OTW7DIBCG4atErDsVxhibrnqPqguGn4aqBQuom
- yry3QvJxvLCyvIbjR69V5Jt8jaTl9OVJLv47GOoQzydiD6r8GHBm7oJo0x0jHLAklwGHX/B+Aj
- 2UmwokOcvX0AJR43CjqIxpAJzss5fbvjb+33nH/y0ujSxfaDKFjCpoM/tdLddTBAq3B7OPpeY/
- m55S9egh0qWDjoYDcXRMmSoxeucYonh+duSVrKwLTUcUqxStNe8w14qN+Ce6reUOKR6oKBRWs5
- HOUkt9xTfUtMhxWvVZBTDYXLjZMyeGh6nhkppSZXgkrGRsi21rus/7y1Z6yMCAAA=
-X-Change-ID: 20261204-btrfs-cow-dio-extent-split-a6f0dab10bdd
+Message-Id: <20261209-btrfs-cow-dio-extent-split-v6-1-8204ecc8509a@proton.me>
+References: <20261209-btrfs-cow-dio-extent-split-v6-0-8204ecc8509a@proton.me>
+In-Reply-To: <20261209-btrfs-cow-dio-extent-split-v6-0-8204ecc8509a@proton.me>
 To: linux-btrfs@vger.kernel.org
 Cc: David Sterba <dsterba@suse.com>, Chris Mason <mason@kernel.org>, 
  Qu Wenruo <wqu@suse.com>, Filipe Manana <fdmanana@suse.com>, 
  stable@vger.kernel.org, Ernest Borowski <ernest.borowski.git@proton.me>
 X-Mailer: b4 0.15.2
-X-Developer-Signature: v=1; a=openpgp-sha256; l=4039;
+X-Developer-Signature: v=1; a=openpgp-sha256; l=6128;
  i=ernest.borowski.git@proton.me; s=default; h=from:subject:message-id;
- bh=zgvlpy2K6XyhqczXDbv9QlFKudLLRYrVfVq925vcXOM=;
- b=owGbwMvMwCVWzJ65uCpJ5D/jabUkhmzJBUXHj6jOqkvfqz+57Kpc2fROft2gQzqdYsfPrpDf/
- Pz2Ih2ujlIWBjEuBlkxRZaO/zdCfEK+fVoWp9UHM4eVCWQIAxenAEzktxwjw4duvhDpuezab1Y+
- mnN22jvN0gjWZ8envEx/IMg8Z4Z70XpGhpkl69xjrsl6NmgH5N44uTpFo2LelWIpjY177llMzb3
- ziQEA
+ bh=UKK06xTLFfAmjvArATbOz82A80OYkiS02JEoT7Wir1c=;
+ b=owGbwMvMwCVWzJ65uCpJ5D/jabUkhmzJBUXn1syJ9fio9fk3k1jcymV5s+IWMtZ1a8nt89g94
+ WdznkBoRykLgxgXg6yYIkvH/xshPiHfPi2L0+qDmcPKBDKEgYtTACaiacDwPzX95KWjc7m5Pjdk
+ hKSULbmkz/u/qmDzzv2XYyybtjo+jGf4p37rjozYrGsH/6nls7Ry21zdY+Malbxwh2jT77CZW+t
+ M2AA=
 X-Developer-Key: i=ernest.borowski.git@proton.me; a=openpgp;
  fpr=88FFD8544C54F6F2A65E2A8E730769A37A6214FF
 X-Endpoint-Received: by B4 Relay for ernest.borowski.git@proton.me/default with auth_id=1589
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-Patch 1 lets a COW direct write map past the end of the extent it starts
-in, so that rewriting a fragmented file allocates large extents again.
-Patch 2 lets such a write start on a compressed extent instead
-of falling back to buffered IO, as I offered in the v5 thread.
+btrfs_dio_iomap_begin() caps every mapping at the end of the extent map
+that contains its start. Reads and NOCOW writes need this, but COW
+writes allocate a new extent for the whole mapped length. A sequential
+direct IO rewrite of a fragmented file therefore allocates one small
+extent per old extent, and pays for an extent reservation, an ordered
+extent and a bio each time.
 
-Test btrfs/366, in the fstests series sent after v1, covers patch 1.
-At 16 KiB and 64 KiB node sizes the test fails without the patch and
-passes with it.
+Commit f85781fb505e ("btrfs: switch to iomap for direct IO") introduced
+this limit. Checksummed files avoided it from 6.15 to 7.2 because
+of commit 968f19c5b1b7 ("btrfs: always fallback to buffered write
+if the inode requires checksum"), and hit it again in 7.3 because
+of commit e9b7b9d9e78e ("btrfs: use IOMAP_DIO_BOUNCE flag instead
+of falling back to buffered IO").
 
+Allow COW writes to extend their mapping across later extent maps,
+stopping at a preallocated extent or at fs_info->max_extent_size. Look
+for preallocated extents only when the inode has BTRFS_INODE_PREALLOC,
+as should_nocow() does for buffered writes, and look at each extent map
+once per write. Compressed extents after the start do not stop
+the mapping, since the write replaces whole blocks and never reads them.
+Keep the single-extent limit for reads, NOCOW writes, and writes without
+a data space reservation (NOWAIT or no space left).
+
+Using 1 MiB direct writes to rewrite a 256 MiB file fragmented into
+65536 extents allocates 256 data extents instead of 65536, and leaves
+256 file extent items instead of 65536.
+
+Fixes: f85781fb505e ("btrfs: switch to iomap for direct IO")
+Cc: stable@vger.kernel.org # 7.3+
+Signed-off-by: Ernest Borowski <ernest.borowski.git@proton.me>
 ---
-Changes in v6:
-- When a mapping goes past its first extent map, look for preallocated
-  extents only when the inode has BTRFS_INODE_PREALLOC,
-  as should_nocow() does for buffered writes. Other inodes no longer
-  fill the extent map tree with maps that the new extent drops right
-  away.
-- On an inode with the flag, one write looks at each extent map once.
-  A later mapping of the same write resumes the scan where the previous
-  one stopped. A single 128 MiB direct write into free space in 4 KiB
-  holes (v5 measured 1 MiB writes) took 17.2 s with v5 (329 million
-  btrfs_get_extent() calls). It now takes 0.36 s with the flag (45184
-  calls) and 0.34 s without it, against 0.67 s without the patch.
-- New patch 2: a COW direct write that starts on a compressed extent
-  no longer falls back to buffered IO.
-- Link to v5: https://patch.msgid.link/20261208-btrfs-cow-dio-extent-split-v5-1-c90a64922702@proton.me
+ fs/btrfs/direct-io.c | 80 +++++++++++++++++++++++++++++++++++++++++++++++++++-
+ 1 file changed, 79 insertions(+), 1 deletion(-)
 
-Changes in v5:
-- Stop capping later mappings at the length of a short allocation, and
-  drop the zoned special case with it (Qu). With free space in 4 KiB
-  holes, a 128 MiB rewrite now looks up extent maps 137422 times instead
-  of 34553 and takes 0.21 to 0.25 s instead of 0.18 to 0.19 s (3 runs
-  each).
-- Compressed extents no longer end a COW mapping, since the write
-  replaces whole blocks and never reads them (Qu). Only a preallocated
-  extent ends it now. The inline extent check is gone too, since
-  the tree checker only allows an inline extent at offset 0.
-- Keep only the first paragraph of the function comment, and add a short
-  comment at the preallocated check (Qu).
-- Rebased onto for-next 37494188799.
-- Link to v4: https://patch.msgid.link/20261208-btrfs-cow-dio-extent-split-v4-1-8da2b58f78dd@proton.me
+diff --git a/fs/btrfs/direct-io.c b/fs/btrfs/direct-io.c
+index ca0311e352a..fa5b84cac78 100644
+--- a/fs/btrfs/direct-io.c
++++ b/fs/btrfs/direct-io.c
+@@ -19,6 +19,8 @@ struct btrfs_dio_data {
+ 	struct extent_changeset *data_reserved;
+ 	struct btrfs_ordered_extent *ordered;
+ 	u64 data_space_consumed;
++	/* No preallocated extent below this offset, checked in this write. */
++	u64 cow_checked_end;
+ 	bool data_space_reserved;
+ 	bool nocow_done;
+ 	bool updated_isize;
+@@ -371,6 +373,66 @@ static int btrfs_get_blocks_direct_write(struct extent_map **map,
+ 	return ret;
+ }
+ 
++/*
++ * Return how much of the range [@start, @start + @len) a COW direct write can
++ * map in one go, given the extent map @em that contains @start.
++ *
++ * A COW write allocates a new extent for the whole mapping, so it does not
++ * have to end where the extent map at @start ends. Ending there makes the new
++ * extents copy the boundaries of the old ones: a sequential rewrite of a file
++ * that was fragmented by small random writes allocates one small extent per
++ * old extent and stays as fragmented as it was.
++ */
++static u64 btrfs_dio_cow_write_len(struct btrfs_inode *inode,
++				   const struct extent_map *em, u64 start,
++				   u64 len, u64 *checked_end)
++{
++	u64 cur = btrfs_extent_map_end(em);
++	u64 end;
++
++	/* Map no more than the largest extent a buffered write allocates. */
++	end = min(start + len,
++		  max(cur, start + inode->root->fs_info->max_extent_size));
++	/*
++	 * Only an inode with the flag has preallocated extents that a write
++	 * fills without COW, as should_nocow() decides for buffered writes.
++	 * fallocate() can not set it during the write, which holds the inode
++	 * lock.
++	 */
++	if (!(inode->flags & BTRFS_INODE_PREALLOC))
++		return end - start;
++	/*
++	 * After a short allocation the next mapping of the same write starts
++	 * inside the range already walked. The inode lock keeps preallocated
++	 * extents out of it, so walk only the part not walked yet.
++	 */
++	cur = max(cur, *checked_end);
++
++	while (cur < end) {
++		struct extent_map *next;
++		bool stop;
++
++		next = btrfs_get_extent(inode, NULL, cur, end - cur);
++		/* The next mapping will look up the extent map again. */
++		if (IS_ERR(next))
++			break;
++		/*
++		 * A preallocated extent may be written without COW, which needs
++		 * a mapping of its own.
++		 */
++		stop = next->flags & EXTENT_FLAG_PREALLOC;
++		if (!stop)
++			cur = btrfs_extent_map_end(next);
++		btrfs_free_extent_map(next);
++		if (stop)
++			break;
++		cond_resched();
++	}
++	*checked_end = max(*checked_end, cur);
++
++	return min(cur, end) - start;
++}
++
+ static int btrfs_dio_iomap_begin(struct inode *inode, loff_t start,
+ 		loff_t length, unsigned int flags, struct iomap *iomap,
+ 		struct iomap *srcmap)
+@@ -385,6 +447,7 @@ static int btrfs_dio_iomap_begin(struct inode *inode, loff_t start,
+ 	int ret = 0;
+ 	u64 len = length;
+ 	const u64 data_alloc_len = length;
++	u64 checked_end;
+ 	u32 unlock_bits = EXTENT_LOCKED;
+ 
+ 	/*
+@@ -443,7 +506,9 @@ static int btrfs_dio_iomap_begin(struct inode *inode, loff_t start,
+ 		}
+ 	}
+ 
++	checked_end = dio_data->cow_checked_end;
+ 	memset(dio_data, 0, sizeof(*dio_data));
++	dio_data->cow_checked_end = checked_end;
+ 
+ 	/*
+ 	 * We always try to allocate data space and must do it before locking
+@@ -512,7 +577,20 @@ static int btrfs_dio_iomap_begin(struct inode *inode, loff_t start,
+ 		goto unlock_err;
+ 	}
+ 
+-	len = min(len, em->len - (start - em->start));
++	/*
++	 * Reads and NOCOW writes (into a preallocated extent or an extent of a
++	 * NODATACOW inode) use the existing extent and must stay within it. A
++	 * COW write gets a new extent and can go past it. It needs the data
++	 * space reserved above: without it (a NOWAIT write, or no space left)
++	 * only a NOCOW write can succeed, see btrfs_get_blocks_direct_write().
++	 */
++	if (dio_data->data_space_reserved &&
++	    !(em->flags & EXTENT_FLAG_PREALLOC) &&
++	    !(BTRFS_I(inode)->flags & BTRFS_INODE_NODATACOW))
++		len = btrfs_dio_cow_write_len(BTRFS_I(inode), em, start, len,
++					      &dio_data->cow_checked_end);
++	else
++		len = min(len, em->len - (start - em->start));
+ 
+ 	/*
+ 	 * If we have a NOWAIT request and the range contains multiple extents
 
-Changes in v4:
-- Sent on its own, without the nbytes fixes of v3.
-- On a zoned filesystem, do not cap the later mappings of a write after
-  a short allocation, since the allocation may only have filled the rest
-  of the active zone.
-- Commit message: re-measured file extent item counts. The v3 counts
-  also included key pointers in internal nodes.
-- Rebased onto for-next c1cd84c09d57.
-- Link to v3: https://patch.msgid.link/20261206-btrfs-cow-dio-extent-split-v3-3-cb9e447989c9@proton.me
-
-Changes in v3:
-- Cap a COW mapping at fs_info->max_extent_size.
-- After a short allocation, cap the later mappings of the same write
-  at that length (in a 128 MiB rewrite into 4 KiB free space holes,
-  35318 extent map lookups against 294169 in v2 and 32768 unpatched).
-- cond_resched() in the extent map walk.
-- Extent counts instead of throughput in the commit message.
-- Link to v2: https://patch.msgid.link/20261205-btrfs-cow-dio-extent-split-v2-1-03c41b39af5b@proton.me
-
-Changes in v2:
-- Fixes: points to f85781fb505e instead of e9b7b9d9e78e (Qu).
-- Shorter commit message; no code change.
-- Cc: stable stays at 7.3+ (the patch uses extent map helpers renamed
-  in 6.16).
-- Rebased onto for-next 14c2fa7e3d.
-- Link to v1: https://patch.msgid.link/20261204-btrfs-cow-dio-extent-split-v1-1-7d0b7e2b2bc6@proton.me
-
----
-Ernest Borowski (2):
-      btrfs: do not split COW direct writes at old extent boundaries
-      btrfs: let COW direct writes start on a compressed extent
-
- fs/btrfs/direct-io.c | 88 ++++++++++++++++++++++++++++++++++++++++++++++++++--
- 1 file changed, 85 insertions(+), 3 deletions(-)
----
-base-commit: 37494188799bfe4da990920396a7e2f9cefcf0d9
-change-id: 20261204-btrfs-cow-dio-extent-split-a6f0dab10bdd
-
-Best regards,
---  
-Ernest Borowski <ernest.borowski.git@proton.me>
+-- 
+2.56.1
 
