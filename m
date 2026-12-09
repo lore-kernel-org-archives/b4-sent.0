@@ -1,11 +1,11 @@
 From: Nick Dowsett <nick42d@gmail.com>
-Date: Wed, 09 Dec 2026 17:58:19 +0800
-Subject: [PATCH v2 1/4] platform/x86: clevo-laptop: add minimal WMI driver
- skeleton
+Date: Wed, 09 Dec 2026 17:58:20 +0800
+Subject: [PATCH v2 2/4] platform/x86: clevo-laptop: add EC WMI query
+ interface and BIOS feature check
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261209-clevo-laptop-v2-1-dfb810482782@gmail.com>
+Message-Id: <20261209-clevo-laptop-v2-2-dfb810482782@gmail.com>
 References: <20261209-clevo-laptop-v2-0-dfb810482782@gmail.com>
 In-Reply-To: <20261209-clevo-laptop-v2-0-dfb810482782@gmail.com>
 To: Hans de Goede <hansg@kernel.org>, 
@@ -24,162 +24,153 @@ Cc: Armin Wolf <W_Armin@gmx.de>, Werner Sembach <wse@tuxedocomputers.com>,
  linux-kernel@vger.kernel.org, platform-driver-x86@vger.kernel.org, 
  rust-for-linux@vger.kernel.org
 X-Mailer: b4 0.15.2
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1796810413; l=4822;
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1796810413; l=4534;
  i=nick42d@gmail.com; s=20261127; h=from:subject:message-id;
- bh=SQAew1jvXYB4T2bYnGQnH5+nWq2fer3W6b6IIO85FUI=;
- b=jUFyJC1/mHJS1/5nnMNfA7nOxAdmYPVltV3Yc6fNOSSJRGD58NUQZssX7W9dIb6bJzYZ+OYsL
- lbZHwyOm8VEARUz7NYXo/9YXzSM+T9r1R/odgl2LDkYoWpiIyfsK2Ah
+ bh=TAOYeC1QCIzSS4wSGMxzRb+cyFPdgFasjbsIyJaEgfU=;
+ b=5SCmhAKbDaRbnrm4FQdW/oVovSkcZ34S0/hIes5TYqhPzq/lXU3+v2wJdeBWH08cwAxmFcrFr
+ Yzi3Bi9fUCuA0vzoDWj8FqeBLIv4oeAj1VqZz4FBpgqwyuRAw3a/VaZ
 X-Developer-Key: i=nick42d@gmail.com; a=ed25519;
  pk=rewGRrQm8GTjt8ii+wLiI2tUWP5gtTF4pntVEMNXrj8=
 X-Endpoint-Received: by B4 Relay for nick42d@gmail.com/20261127 with auth_id=1660
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-Adds the new Clevo Laptop module, which at this stage does nothing but
-probe and register.
+Adds EcQuery trait and EcInterface - mechanism for invoking methods on
+the Clevo EC and receiving a typed response. As a proof of concept, adds
+GetBiosFeatures1 query, to verify the EC responds during probe.
 
 Signed-off-by: Nick Dowsett <nick42d@gmail.com>
 ---
- MAINTAINERS                          |  6 +++
- drivers/platform/x86/Kconfig         | 16 ++++++++
- drivers/platform/x86/Makefile        |  3 ++
- drivers/platform/x86/clevo-laptop.rs | 72 ++++++++++++++++++++++++++++++++++++
- 4 files changed, 97 insertions(+)
+ drivers/platform/x86/clevo-laptop.rs | 104 ++++++++++++++++++++++++++++++++++-
+ 1 file changed, 102 insertions(+), 2 deletions(-)
 
-diff --git a/MAINTAINERS b/MAINTAINERS
-index 90988a824d26..058981b4353d 100644
---- a/MAINTAINERS
-+++ b/MAINTAINERS
-@@ -6568,6 +6568,12 @@ F:	scripts/Makefile.clang
- F:	scripts/clang-tools/
- K:	\b(?i:clang|llvm)\b
- 
-+CLEVO LAPTOP DRIVER
-+M:	Nick Dowsett <nick42d@gmail.com>
-+L:	platform-driver-x86@vger.kernel.org
-+S:	Maintained
-+F:	drivers/platform/x86/clevo-laptop.rs
-+
- CLK API
- M:	Russell King <linux@armlinux.org.uk>
- L:	linux-clk@vger.kernel.org
-diff --git a/drivers/platform/x86/Kconfig b/drivers/platform/x86/Kconfig
-index 9ce384e0475e..5c546af578c2 100644
---- a/drivers/platform/x86/Kconfig
-+++ b/drivers/platform/x86/Kconfig
-@@ -1059,6 +1059,22 @@ config OXP_EC
- 
- source "drivers/platform/x86/tuxedo/Kconfig"
- 
-+config CLEVO_LAPTOP
-+	tristate "Clevo Laptop Platform Driver"
-+	depends on RUST
-+	depends on ACPI_WMI=y
-+	depends on DMI
-+	depends on LEDS_CLASS=y
-+	help
-+	  This driver provides platform support for Clevo barebones
-+	  laptops. Currently only Clevo NLx0AU boards (e.g. Metabox Edge
-+	  NL57AU) with a 5-step white keyboard backlight are supported
-+	  over WMI. It is intended to be extended with additional Clevo
-+	  models and EC features over time.
-+
-+	  To compile this driver as a module, choose M here: the module
-+	  will be called clevo-laptop.
-+
- endif # X86_PLATFORM_DEVICES
- 
- config P2SB
-diff --git a/drivers/platform/x86/Makefile b/drivers/platform/x86/Makefile
-index 229057234d00..070af05a2064 100644
---- a/drivers/platform/x86/Makefile
-+++ b/drivers/platform/x86/Makefile
-@@ -158,6 +158,9 @@ obj-$(CONFIG_SILICOM_PLATFORM)		+= silicom-platform.o
- # TUXEDO
- obj-y					+= tuxedo/
- 
-+# Clevo
-+obj-$(CONFIG_CLEVO_LAPTOP)		+= clevo-laptop.o
-+
- # Winmate
- obj-$(CONFIG_WINMATE_FM07_KEYS)		+= winmate-fm07-keys.o
- 
 diff --git a/drivers/platform/x86/clevo-laptop.rs b/drivers/platform/x86/clevo-laptop.rs
-new file mode 100644
-index 000000000000..57098f42782a
---- /dev/null
+index 57098f42782a..6a1919646817 100644
+--- a/drivers/platform/x86/clevo-laptop.rs
 +++ b/drivers/platform/x86/clevo-laptop.rs
-@@ -0,0 +1,72 @@
-+// SPDX-License-Identifier: GPL-2.0
-+
-+//! Clevo Laptop Driver.
-+//!
-+//! Currently supports only the 5-step white keyboard backlight on Clevo
-+//! NLx0AU boards (e.g., Metabox Edge NL57AU).
-+//!
-+//! Copyright (C) 2026 Nick Dowsett <nick42d@gmail.com>.
-+//!
-+//! Inspired by TUXEDO Computers' drivers.
-+
-+use kernel::{
-+    device,
-+    dmi,
-+    prelude::*,
-+    wmi, //
-+};
-+
-+/// # Note
+@@ -24,6 +24,8 @@
+ /// DMI board name allowlist, restricted to tested boards since the WMI GUID is not
+ /// unique.
+ const SUPPORTED_BOARDS: &[&CStr] = &[c"NLx0AU"];
++const CLEVO_EC_CMD_GET_BIOS_FEATURES_1: u8 = 0x52;
++const CLEVO_EC_WMI_INSTANCE: u8 = 0;
+ 
+ module! {
+     type: ClevoLaptopModule,
+@@ -33,6 +35,21 @@
+     license: "GPL",
+ }
+ 
++/// Represents a query that can run on the Clevo Embedded Controller (EC).
 +///
-+/// This GUID is non-unique (shared by Uniwill for example) and cannot be trusted
-+/// to uniquely identify a Clevo device.
-+const CLEVO_WMI_METHOD_GUID: &CStr = c"ABBC0F6D-8EA1-11D1-00A0-C90629100000";
-+/// DMI board name allowlist, restricted to tested boards since the WMI GUID is not
-+/// unique.
-+const SUPPORTED_BOARDS: &[&CStr] = &[c"NLx0AU"];
-+
-+module! {
-+    type: ClevoLaptopModule,
-+    name: "clevo-laptop",
-+    authors: ["Nick Dowsett <nick42d@gmail.com>"],
-+    description: "Clevo Laptop Driver (Keyboard Backlight)",
-+    license: "GPL",
++/// # Endianness note
++/// Clevo EC sends and receives little endian data.
++/// As this is a `platform/x86` driver, no conversion is required.
++trait EcQuery {
++    type Output;
++    /// EC method code.
++    fn cmd(&self) -> u8;
++    /// EC method args.
++    fn args(&self) -> EcMethodArgs;
++    /// Each command must know how to deserialize itself from the raw EC output.
++    fn deserialize_output(output: &[u8]) -> Result<Self::Output>;
 +}
 +
-+/// RAII guard for Clevo Laptop Module holding all subsystem drivers e.g WMI.
-+#[pin_data]
-+struct ClevoLaptopModule {
-+    #[pin]
-+    _wmi_driver: wmi::Registration<WmiDriver>,
-+}
-+
-+impl kernel::InPlaceModule for ClevoLaptopModule {
-+    fn init(module: &'static ThisModule) -> impl PinInit<Self, Error> {
+ /// RAII guard for Clevo Laptop Module holding all subsystem drivers e.g WMI.
+ #[pin_data]
+ struct ClevoLaptopModule {
+@@ -65,8 +82,91 @@ impl wmi::Driver for WmiDriver {
+     type Data<'bound> = WmiDriver;
+     const ID_TABLE: wmi::IdTable = &WMI_TABLE;
+     fn probe<'bound>(
+-        _dev: &'bound wmi::Device<device::Core<'_>>,
++        dev: &'bound wmi::Device<device::Core<'_>>,
+     ) -> impl PinInit<Self::Data<'bound>, Error> + 'bound {
+-        try_pin_init!(WmiDriver {})
 +        pin_init::pin_init_scope(move || {
-+            // SAFETY: This is called inside module initialisation.
-+            let maybe_board_name = unsafe { dmi::get_system_info(dmi::SystemInfoField::BoardName) };
-+            if maybe_board_name.is_none_or(|board| !SUPPORTED_BOARDS.contains(&board)) {
-+                return Err(ENODEV);
-+            }
-+            Ok(try_pin_init!(Self {
-+                _wmi_driver <- wmi::Registration::new(c"clevo-laptop", module),
-+            }))
++            let backend = EcInterface::Wmi(dev);
++
++            backend.query(GetBiosFeatures1).map_err(|_| ENODEV)?;
++
++            Ok(try_pin_init!(WmiDriver {}))
 +        })
 +    }
 +}
 +
-+/// RAII guard for Clevo WMI driver holding all subsystem devices e.g LED device.
-+#[pin_data]
-+struct WmiDriver {}
++/// Interface to Clevo Embedded Controller.
++enum EcInterface<'a> {
++    Wmi(&'a wmi::Device<device::Bound>),
++}
++impl<'a> EcInterface<'a> {
++    /// Send a query to the EC, receiving a response.
++    fn query<Q>(&self, query: Q) -> Result<Q::Output>
++    where
++        Q: EcQuery + core::fmt::Debug,
++        Q::Output: core::fmt::Debug,
++    {
++        let cmd = query.cmd();
++        let arg = query.args();
 +
-+kernel::wmi_device_table!(WMI_TABLE, [wmi::DeviceId::new(CLEVO_WMI_METHOD_GUID)]);
++        match self {
++            Self::Wmi(wdev) => {
++                dev_dbg!(
++                    wdev.as_ref(),
++                    "ec cmd {query:?} method_id 0x{cmd:02x} arg {arg:x?}\n"
++                );
++                let buf = wdev.invoke_method(
++                    CLEVO_EC_WMI_INSTANCE,
++                    cmd.into(),
++                    arg.as_bytes(),
++                    core::mem::size_of::<Q::Output>(),
++                )?;
 +
-+impl wmi::Driver for WmiDriver {
-+    type Data<'bound> = WmiDriver;
-+    const ID_TABLE: wmi::IdTable = &WMI_TABLE;
-+    fn probe<'bound>(
-+        _dev: &'bound wmi::Device<device::Core<'_>>,
-+    ) -> impl PinInit<Self::Data<'bound>, Error> + 'bound {
-+        try_pin_init!(WmiDriver {})
++                let res = Q::deserialize_output(&buf)?;
++                dev_dbg!(wdev.as_ref(), "ec cmd {query:?} -> {res:?}\n");
++                Ok(res)
++            }
++        }
+     }
+ }
++
++/// Args for a command sent to the EC.
++#[derive(Debug)]
++enum EcMethodArgs {
++    Scalar(u32),
++}
++impl EcMethodArgs {
++    /// Convert to the type expected by the EC.
++    fn as_bytes(&self) -> &[u8] {
++        match self {
++            // Clevo EC expects little-endian integers; x86 is always little-endian.
++            Self::Scalar(val) => val.as_bytes(),
++        }
 +    }
++}
++
++#[derive(Debug, Clone, Copy, PartialEq, Eq)]
++struct GetBiosFeatures1;
++
++impl EcQuery for GetBiosFeatures1 {
++    type Output = BiosFeatures1;
++    fn cmd(&self) -> u8 {
++        CLEVO_EC_CMD_GET_BIOS_FEATURES_1
++    }
++    fn args(&self) -> EcMethodArgs {
++        EcMethodArgs::Scalar(0)
++    }
++    fn deserialize_output(output: &[u8]) -> Result<Self::Output> {
++        let (feat, _) = BiosFeatures1::read_from_prefix(output).map_err(|_| ENODATA)?;
++        if feat == BiosFeatures1::INVALID {
++            return Err(ENODEV);
++        }
++        Ok(feat)
++    }
++}
++
++#[derive(Debug, Clone, Copy, PartialEq, Eq, FromBytes)]
++struct BiosFeatures1(u32);
++
++impl BiosFeatures1 {
++    const INVALID: Self = Self(0xFFFF_FFFF);
 +}
 
 -- 
