@@ -1,11 +1,11 @@
 From: =?utf-8?q?Geyslan_Greg=C3=B3rio?= <gg@condado.dev>
-Date: Wed, 09 Dec 2026 09:24:02 -0300
-Subject: [PATCH bpf-next v3 2/3] libbpf: Load objects with weak typed ksyms
- on kernels without BTF
+Date: Wed, 09 Dec 2026 09:24:03 -0300
+Subject: [PATCH bpf-next v3 3/3] selftests/bpf: Test weak typed ksyms
+ without vmlinux BTF
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 8bit
-Message-Id: <20261209-libbpf-weak-typed-ksyms-no-vmlinux-btf-v3-2-a2edc9dd0560@condado.dev>
+Message-Id: <20261209-libbpf-weak-typed-ksyms-no-vmlinux-btf-v3-3-a2edc9dd0560@condado.dev>
 References: <20261209-libbpf-weak-typed-ksyms-no-vmlinux-btf-v3-0-a2edc9dd0560@condado.dev>
 In-Reply-To: <20261209-libbpf-weak-typed-ksyms-no-vmlinux-btf-v3-0-a2edc9dd0560@condado.dev>
 To: bpf@vger.kernel.org
@@ -21,93 +21,170 @@ Cc: Andrii Nakryiko <andrii@kernel.org>,
  linux-kernel@vger.kernel.org, tweek@google.com, 
  =?utf-8?q?Geyslan_Greg=C3=B3rio?= <gg@condado.dev>
 X-Mailer: b4 0.14.3
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1796819042; l=2992;
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1796819042; l=4785;
  i=gg@condado.dev; s=20261205; h=from:subject:message-id;
- bh=woiLb9DeU2qylAos41qCbUrn/MQxMAja+hwDamlvB6Y=;
- b=49FblHHAcJrHST9geeHINX6n6cxEOew/FXOEpaH/sJBMHQCvp/6NwcOcyG+jbyjw/ryaPAA36
- qHvRDhBFr7uD96KgW/PBTwG1v1n15IaT3fkUSxsm1cNs0a5oFcrUZHh
+ bh=gRW7NCFJmXtxM+wB5nfDA3sdUup8lSxBlX3uP3FCK2c=;
+ b=Ifx/6JMO4iImjCZSZ3suMHHBED8SOENZDuTzqyIubjCHGEAWjCLjV55eST69SXPe6cz1XTP70
+ p7NyXkVZ45ODi+7Hwm8aplPSx42o0+qe0O7gE3bLK9g9KjXZ4R/hFX6
 X-Developer-Key: i=gg@condado.dev; a=ed25519;
  pk=iqdtnNU73f31AFToNb/1HhaWgNZlFWKaIzcm7iTVwI4=
 X-Endpoint-Received: by B4 Relay for gg@condado.dev/20261205 with auth_id=1757
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-An object that declares a typed ksym makes libbpf load vmlinux BTF, and
-bpf_object__load() fails when the kernel was built without
-CONFIG_DEBUG_INFO_BTF:
+Add a subtest that loads an object whose typed ksyms are all weak, a
+variable and a kfunc pair, when libbpf finds no kernel BTF. It has to
+load, and its program has to see them as absent. The object also has a
+typeless ksym, so libbpf reads /proc/kallsyms, which lists the typed
+variable too.
 
-  libbpf: failed to find valid kernel BTF
-  libbpf: Error loading vmlinux BTF: -ESRCH
+The test kernel has BTF, so the subtest runs in a child that hides
+/sys/kernel/btf in a mount namespace of its own. It is skipped where
+libbpf still finds kernel BTF in a vmlinux image.
 
-It fails even when every typed ksym is weak and btf_custom_path serves
-the CO-RE relocations. Weak ksyms are optional: when one is missing
-from kernel BTF, libbpf leaves it unresolved, its address is 0, and a
-call to an unresolved kfunc is poisoned and must be dead code. A kernel
-without BTF has no kfunc and no typed variable to resolve to, so it is
-the same case.
-
-Stop counting typed ksyms in obj_needs_vmlinux_btf(). Have
-bpf_object__resolve_externs() load vmlinux BTF before it resolves the
-typed ksyms, and leave them unresolved when there is none (-ESRCH). Its
-last loop already rejects an unresolved strong ksym, so an object with
-one fails as before. Any other error loading kernel BTF stays fatal and
-reaches bpf_object__load() unchanged.
-
--ESRCH is also what a process gets when the kernel has BTF but it
-cannot see /sys/kernel/btf, in a container without sysfs for example.
-Its weak kfuncs then read as absent although the kernel has them, so
-the "Error loading vmlinux BTF" warning stays.
-
-Suggested-by: Alexei Starovoitov <ast@kernel.org>
 Signed-off-by: Geyslan Gregório <gg@condado.dev>
 ---
- tools/lib/bpf/libbpf.c | 20 ++++++++------------
- 1 file changed, 8 insertions(+), 12 deletions(-)
+ tools/testing/selftests/bpf/prog_tests/ksyms_btf.c | 67 ++++++++++++++++++++++
+ .../selftests/bpf/progs/test_ksyms_weak_no_btf.c   | 33 +++++++++++
+ 2 files changed, 100 insertions(+)
 
-diff --git a/tools/lib/bpf/libbpf.c b/tools/lib/bpf/libbpf.c
-index e3e17bbfa960..b74573bca034 100644
---- a/tools/lib/bpf/libbpf.c
-+++ b/tools/lib/bpf/libbpf.c
-@@ -3740,7 +3740,6 @@ static bool obj_needs_vmlinux_btf(const struct bpf_object *obj)
+diff --git a/tools/testing/selftests/bpf/prog_tests/ksyms_btf.c b/tools/testing/selftests/bpf/prog_tests/ksyms_btf.c
+index 1bc3089f10fc..2cf0a8827b88 100644
+--- a/tools/testing/selftests/bpf/prog_tests/ksyms_btf.c
++++ b/tools/testing/selftests/bpf/prog_tests/ksyms_btf.c
+@@ -1,6 +1,10 @@
+ // SPDX-License-Identifier: GPL-2.0
+ /* Copyright (c) 2020 Google */
+ 
++#define _GNU_SOURCE
++#include <sched.h>
++#include <sys/mount.h>
++#include <sys/wait.h>
+ #include <test_progs.h>
+ #include <bpf/libbpf.h>
+ #include <bpf/btf.h>
+@@ -8,6 +12,7 @@
+ #include "test_ksyms_btf_null_check.skel.h"
+ #include "test_ksyms_weak.skel.h"
+ #include "test_ksyms_weak.lskel.h"
++#include "test_ksyms_weak_no_btf.skel.h"
+ #include "test_ksyms_btf_write_check.skel.h"
+ #include "test_ksyms_strong_typeless.lskel.h"
+ 
+@@ -139,6 +144,65 @@ static void test_weak_syms_lskel(void)
+ 	test_ksyms_weak_lskel__destroy(skel);
+ }
+ 
++/*
++ * Runs in a child, which hides /sys/kernel/btf in a mount namespace of its
++ * own: libbpf then finds no kernel BTF, as on a kernel built without it.
++ */
++static int weak_syms_no_vmlinux_btf(void)
++{
++	LIBBPF_OPTS(bpf_test_run_opts, topts);
++	struct test_ksyms_weak_no_btf *skel;
++	struct btf *btf;
++	int prog_fd, ret = 1;
++
++	if (unshare(CLONE_NEWNS) ||
++	    mount("", "/", "", MS_REC | MS_PRIVATE, NULL))
++		return 1;
++	if (mount("none", "/sys/kernel/btf", "tmpfs", 0, NULL) &&
++	    errno != ENOENT)
++		return 1;
++
++	/* libbpf also reads kernel BTF from a vmlinux image, if it finds one */
++	btf = btf__load_vmlinux_btf();
++	if (!libbpf_get_error(btf)) {
++		btf__free(btf);
++		return 2;
++	}
++
++	skel = test_ksyms_weak_no_btf__open_and_load();
++	if (!skel)
++		return 1;
++
++	prog_fd = bpf_program__fd(skel->progs.handler);
++	if (!bpf_prog_test_run_opts(prog_fd, &topts))
++		ret = skel->data->out__typed_var || skel->data->out__kfunc;
++	test_ksyms_weak_no_btf__destroy(skel);
++	return ret;
++}
++
++static void test_weak_syms_no_vmlinux_btf(void)
++{
++	int status;
++	pid_t pid;
++
++	pid = fork();
++	if (!ASSERT_GE(pid, 0, "fork"))
++		return;
++	if (pid == 0)
++		_exit(weak_syms_no_vmlinux_btf());
++
++	if (!ASSERT_EQ(waitpid(pid, &status, 0), pid, "waitpid") ||
++	    !ASSERT_TRUE(WIFEXITED(status), "exited"))
++		return;
++	if (WEXITSTATUS(status) == 2) {
++		printf("%s:SKIP:kernel BTF found outside /sys/kernel/btf\n",
++		       __func__);
++		test__skip();
++		return;
++	}
++	ASSERT_EQ(WEXITSTATUS(status), 0, "weak ksyms without vmlinux BTF");
++}
++
+ static void test_strong_typeless_lskel(void)
  {
- 	struct bpf_program *prog;
- 	struct bpf_map *map;
--	int i;
+ 	struct test_ksyms_strong_typeless_lskel *skel;
+@@ -199,6 +263,9 @@ void test_ksyms_btf(void)
+ 	if (test__start_subtest("weak_ksyms_lskel"))
+ 		test_weak_syms_lskel();
  
- 	/* CO-RE relocations need kernel BTF, only when btf_custom_path
- 	 * is not specified
-@@ -3748,15 +3747,6 @@ static bool obj_needs_vmlinux_btf(const struct bpf_object *obj)
- 	if (obj->btf_ext && obj->btf_ext->core_relo_info.len && !obj->btf_custom_path)
- 		return true;
++	if (test__start_subtest("weak_ksyms_no_vmlinux_btf"))
++		test_weak_syms_no_vmlinux_btf();
++
+ 	if (test__start_subtest("strong_typeless_lskel"))
+ 		test_strong_typeless_lskel();
  
--	/* Support for typed ksyms needs kernel BTF */
--	for (i = 0; i < obj->nr_extern; i++) {
--		const struct extern_desc *ext;
--
--		ext = &obj->externs[i];
--		if (ext->type == EXT_KSYM && ext->ksym.type_id)
--			return true;
--	}
--
- 	bpf_object__for_each_program(prog, obj) {
- 		if (prog->load_strategy == BPF_PROG_LOAD_STRATEGY_DISABLED)
- 			continue;
-@@ -10080,8 +10070,14 @@ static int bpf_object__resolve_externs(struct bpf_object *obj,
- 			return -EINVAL;
- 	}
- 	if (need_vmlinux_btf) {
--		err = bpf_object__resolve_ksyms_btf_id(obj);
--		if (err)
-+		/*
-+		 * No kernel BTF: typed ksyms stay unresolved, the loop below
-+		 * rejects strong ones.
-+		 */
-+		err = bpf_object__load_vmlinux_btf(obj, true);
-+		if (err && err != -ESRCH)
-+			return err;
-+		if (!err && bpf_object__resolve_ksyms_btf_id(obj))
- 			return -EINVAL;
- 	}
- 	for (i = 0; i < obj->nr_extern; i++) {
+diff --git a/tools/testing/selftests/bpf/progs/test_ksyms_weak_no_btf.c b/tools/testing/selftests/bpf/progs/test_ksyms_weak_no_btf.c
+new file mode 100644
+index 000000000000..67c9e2ddcd27
+--- /dev/null
++++ b/tools/testing/selftests/bpf/progs/test_ksyms_weak_no_btf.c
+@@ -0,0 +1,33 @@
++// SPDX-License-Identifier: GPL-2.0
++
++#include "vmlinux.h"
++
++#include <bpf/bpf_helpers.h>
++
++int out__typed_var = -1;
++int out__kfunc = -1;
++__u64 out__typeless;
++
++extern const struct rq runqueues __ksym __weak;
++/* a typeless ksym makes libbpf read /proc/kallsyms, which has runqueues */
++extern const void bpf_prog_active __ksym;
++void bpf_rcu_read_lock(void) __ksym __weak;
++void bpf_rcu_read_unlock(void) __ksym __weak;
++
++SEC("raw_tp")
++int handler(const void *ctx)
++{
++	out__typed_var = bpf_ksym_exists(&runqueues);
++	out__typeless = (__u64)&bpf_prog_active;
++
++	out__kfunc = 0;
++	if (bpf_ksym_exists(bpf_rcu_read_lock)) {
++		bpf_rcu_read_lock();
++		bpf_rcu_read_unlock();
++		out__kfunc = 1;
++	}
++
++	return 0;
++}
++
++char _license[] SEC("license") = "GPL";
 
 -- 
 2.56.1
