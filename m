@@ -1,294 +1,156 @@
-From: Bin Luo <luob87709@gmail.com>
-To: Paolo Abeni <pabeni@redhat.com>
-Cc: linux-kernel@vger.kernel.org
-Subject: [PATCH net] l2tp: hold module reference for session and netlink
- ops
-Date: Thu, 10 Dec 2026 13:41:02 +0800
-Message-ID: <20261210054102.707-1-luob87709@gmail.com>
-Content-Type: text/plain; charset="utf-8"
-Content-Transfer-Encoding: 8bit
 MIME-Version: 1.0
+Content-Type: text/plain; charset="utf-8"
+Content-Transfer-Encoding: 7bit
+Message-Id: <20261210-sched-flower-indev-v2c-v2-1-8ca0f8d95d1d@certik.com>
+X-B4-Tracking: v=1; b=H4sIAHAkGmsC/yWMywrCMBBFf6XM2oF2ikH9FXGRx8RESiKZGoXSf
+ zfR5TncezYQLpEFLsMGhWuUmFMDOgxgg053xugaA42kJppGFBvYoV/ymwvG5LhiJYvzWZnjSVl
+ PeoZ2fhb28fMLXyHxCre/lJd5sF17ss+MFkZTdLKhK+Hk1pwX7B72/QudYQ3GnwAAAA==
+X-Change-ID: 20261210-sched-flower-indev-v2c-396b586cf2a3
+From: Dickson Wu <dickson.wu@certik.com>
+Date: Wed, 09 Dec 2026 14:13:33 +0000
+Subject: [PATCH net v2] net/sched: protect indev name lookup with RCU
+To: netdev@vger.kernel.org
+Cc: jhs@mojatatu.com, jiri@resnulli.us, davem@davemloft.net, 
+ edumazet@kernel.org, kuba@kernel.org, pabeni@redhat.com, willemb@google.com, 
+ horms@kernel.org, vladbu@mellanox.com, sbrivio@redhat.com
 X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1796881262; l=10124;
- i=luob87709@gmail.com; h=from:subject:message-id;
- bh=JIiqNyAjkCLb+Dw+vCaG7ihd5b0vHov7N8W8x00+HgA=;
- b=mrOfbab2TcCvNHZZ8Bm2lTvmpGiwu3KIe9g1N8d6hMak0d8cu4s+3wu9isbe1sl2mOs7K3HXu
- mTTfStoe7+SBTPCL83IrRs81IyU3f84asZUJWtrmuaJ9q0yq7zJSgfy
-X-Developer-Key: i=luob87709@gmail.com; a=ed25519;
- pk=qac/JyfPpjPD91IsbcZY5AvHG2LdM5meIPeVzh4kuN0=
-X-Endpoint-Received: by B4 Relay for luob87709@gmail.com/default with auth_id=1739
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1796875376; l=5126;
+ i=dickson.wu@certik.com; s=dickson-b4; h=from:subject:message-id;
+ bh=Gua8mb0wsnF0Hb+x05s7YS9dTwQsiTk2L2EtmJbmcsA=;
+ b=CMZbOkfR1amQZKmdQK6Bd39rxd4RQi5jdNGCOF02M7537vctG6KTbftO8U6g2Ku4beqr2J1uP
+ jE0uMNtOQDaCElWA/j+iXZayMQL6OOwYNV65qRwxNSLxdcJ6OCjFQVz
+X-Developer-Key: i=dickson.wu@certik.com; a=ed25519;
+ pk=fxH7FS4FdojeJSGLJzgKdfO51Rvr4EW30yinj2mc1vg=
+X-Endpoint-Received: by B4 Relay for dickson.wu@certik.com/dickson-b4 with auth_id=1647
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-From: Bin Luo <luob87709@gmail.com>
+Flower filter changes can run without RTNL. tcf_change_indev() calls
+__dev_get_by_name(), which walks the netdevice name hash without RCU.
+Concurrent alternate-name removal can free a hash node while the lookup
+still follows it. An unprivileged user can trigger this from a user and
+network namespace and crash the kernel with a general protection fault.
 
-Pseudowire modules (l2tp_ppp, l2tp_eth) register callbacks in struct
-l2tp_session (recv_skb, session_close, show) and in l2tp_nl_cmd_ops, but
-their module lifetime is not properly pinned:
+Flower chain template notifications can also run without RTNL. Their
+dump path calls fl_dump_key(), which uses __dev_get_by_index() and then
+copies the device name without RCU protection. Concurrent device
+unregistration can free a device while that path walks the index hash
+or copies its name. A concurrent rename can also change dev->name in
+place while the dump copies it, even when RCU keeps the device alive.
 
-1. l2tp_ppp takes no module reference at all for sessions created via
-   netlink (pppol2tp_session_create()) or during asynchronous
-   l2tp_session_del_work() after a PPPoL2TP socket closes. Unloading
-   l2tp_ppp while an L2TPv3 PPP session exists succeeds immediately; the
-   next tunnel teardown, debugfs read, or received packet then jumps into
-   unloaded module code and panics the kernel:
+Look up the input device under RCU and copy its ifindex before leaving
+the read-side critical section. The fw and u32 callers can also use
+the RCU-protected lookup while they hold RTNL. In fl_dump_key(), look
+up the device by index under RCU, snapshot its name with
+netdev_copy_name() under the rename seqlock, and put that copy into the
+netlink message before leaving the read-side critical section. Export
+netdev_copy_name() so cls_flower also links when built as a module.
 
-     Workqueue: l2tp l2tp_session_del_work [l2tp_core]
-     RIP: 0010:0xffffffffc002b611
-     Code: cc cc cc ... <cc> cc cc ...
-     Modules linked in: l2tp_netlink l2tp_core [last unloaded: l2tp_ppp]
+A reproducer is available on request.
 
-2. l2tp_eth_create() calls __module_get(THIS_MODULE) after rtnl_unlock()
-   and after l2tp_session_register(), while l2tp_eth_delete() calls
-   module_put(THIS_MODULE) from inside l2tp_eth itself. A concurrent
-   tunnel close can run l2tp_eth_delete() and module_put() before
-   __module_get() executes, underflowing the module refcount. Furthermore,
-   l2tp_netlink invokes ops->session_create() without holding a module
-   reference on the pseudowire module, so a concurrent rmmod l2tp_eth can
-   transition the module to MODULE_STATE_GOING, block in l2tp_eth_exit()
-   on genl_lock(), and unload l2tp_eth after l2tp_eth_create() calls
-   __module_get() on the dying module, leaving a live session and
-   net_device pointing into freed module text.
-
-Fix both issues by tracking the owning pseudowire module directly:
-
-- Add struct module *owner to struct l2tp_session, acquired via
-  try_module_get(owner) in l2tp_session_create() and released via
-  module_put(owner) in l2tp_session_free() (in l2tp_core) after
-  session_close() and all session references have completed. Remove the
-  racy __module_get()/module_put() calls from l2tp_eth.
-- Add struct module *owner to struct l2tp_nl_cmd_ops and guard
-  ops->session_create() and ops->session_delete() in l2tp_netlink with
-  try_module_get()/module_put().
-
-Fixes: fd558d186df2 ("l2tp: Split pppol2tp patch into separate l2tp and ppp parts")
-Fixes: d9e31d17ceba ("l2tp: Add L2TP ethernet pseudowire support")
-Fixes: 309795f4bec2 ("l2tp: Add netlink control API for L2TP")
-Signed-off-by: Bin Luo <luob87709@gmail.com>
+Fixes: 92149190067d ("net: sched: flower: set unlocked flag for flower proto ops")
+Signed-off-by: Dickson Wu <dickson.wu@certik.com>
 ---
- net/l2tp/l2tp_core.c    | 15 +++++++++++++--
- net/l2tp/l2tp_core.h    |  6 +++++-
- net/l2tp/l2tp_eth.c     | 13 ++++---------
- net/l2tp/l2tp_netlink.c | 22 ++++++++++++++--------
- net/l2tp/l2tp_ppp.c     |  6 ++++--
- 5 files changed, 40 insertions(+), 22 deletions(-)
+Changes in v2:
+- Protect the reverse lookup in fl_dump_key(), addressing Sashiko's
+  template-notification finding.
+- Snapshot the name with netdev_copy_name(), so a concurrent rename
+  cannot tear the dumped name.
+- Describe both unlocked paths and the rename race in the commit
+  message.
+- Export netdev_copy_name() for modular flower. net-next already has
+  the same export line from commit ef7b12deec78 ("tap: do not hold RTNL
+  in open(), release() and queue ioctls").
+- v1: https://lore.kernel.org/r/20261206-flower-indev2-v1-1-496d534e6161@certik.com
 
-diff --git a/net/l2tp/l2tp_core.c b/net/l2tp/l2tp_core.c
-index 0cd3e38bf662..6202d9abb29c 100644
---- a/net/l2tp/l2tp_core.c
-+++ b/net/l2tp/l2tp_core.c
-@@ -168,10 +168,13 @@ static void l2tp_tunnel_free(struct l2tp_tunnel *tunnel)
- 
- static void l2tp_session_free(struct l2tp_session *session)
+Tested on net 39938b43216:
+- W=1 x86_64 builds of dev.o, cls_flower.o, cls_fw.o and cls_u32.o
+  had zero warnings on base and v2. With CONFIG_NET_CLS_FLOWER=m,
+  cls_flower.ko linked on x86_64 and i386 with zero W=1 warnings.
+  Strict source-diff checkpatch passed.
+- The original base race faulted twice in __dev_get_by_name(); final
+  v2 completed 60 seconds without a fault.
+- Template dump/device replacement ran 30 seconds on both kernels
+  without a fault. Rename stress completed 10,345 changes and 23,849
+  dumps on base, and 10,276 changes and 24,040 dumps on v2; neither
+  finite run observed a torn name.
+- Flower tdc: 4/4 passed on both. Both images booted and shut down in
+  KVM.
+
+This was found and the fix prepared with AI coding tools (OpenAI Codex
+agents, with review by Claude). I went over the analysis, the review
+and the patch before signing off.
+
+ include/net/pkt_cls.h  | 10 +++++++---
+ net/core/dev.c         |  1 +
+ net/sched/cls_flower.c | 12 ++++++++++--
+ 3 files changed, 18 insertions(+), 5 deletions(-)
+
+diff --git a/include/net/pkt_cls.h b/include/net/pkt_cls.h
+index 9382405b2ba..03f8262d1b1 100644
+--- a/include/net/pkt_cls.h
++++ b/include/net/pkt_cls.h
+@@ -568,19 +568,23 @@ tcf_change_indev(struct net *net, struct nlattr *indev_tlv,
  {
-+	struct module *owner = session->owner;
-+
- 	trace_free_session(session);
- 	if (session->tunnel)
- 		l2tp_tunnel_put(session->tunnel);
- 	kfree_rcu(session, rcu);
-+	module_put(owner);
- }
+ 	char indev[IFNAMSIZ];
+ 	struct net_device *dev;
++	int ifindex;
  
- struct l2tp_tunnel *l2tp_sk_to_tunnel(const struct sock *sk)
-@@ -1784,14 +1787,21 @@ static void l2tp_session_set_header_len(struct l2tp_session *session, int versio
+ 	if (nla_strscpy(indev, indev_tlv, IFNAMSIZ) < 0) {
+ 		NL_SET_ERR_MSG_ATTR(extack, indev_tlv,
+ 				    "Interface name too long");
+ 		return -EINVAL;
  	}
+-	dev = __dev_get_by_name(net, indev);
+-	if (!dev) {
++	rcu_read_lock();
++	dev = dev_get_by_name_rcu(net, indev);
++	ifindex = dev ? dev->ifindex : -ENODEV;
++	rcu_read_unlock();
++	if (ifindex < 0) {
+ 		NL_SET_ERR_MSG_ATTR(extack, indev_tlv,
+ 				    "Network device not found");
+ 		return -ENODEV;
+ 	}
+-	return dev->ifindex;
++	return ifindex;
  }
  
--struct l2tp_session *l2tp_session_create(int priv_size, struct l2tp_tunnel *tunnel, u32 session_id,
--					 u32 peer_session_id, struct l2tp_session_cfg *cfg)
-+struct l2tp_session *l2tp_session_create(int priv_size,
-+					 struct l2tp_tunnel *tunnel,
-+					 u32 session_id, u32 peer_session_id,
-+					 struct l2tp_session_cfg *cfg,
-+					 struct module *owner)
+ static inline bool
+diff --git a/net/core/dev.c b/net/core/dev.c
+index 4697b8197b4..fc8b79d604c 100644
+--- a/net/core/dev.c
++++ b/net/core/dev.c
+@@ -1244,6 +1244,7 @@ void netdev_copy_name(struct net_device *dev, char *name)
+ 		strscpy(name, dev->name, IFNAMSIZ);
+ 	} while (read_seqretry(&netdev_rename_lock, seq));
+ }
++EXPORT_SYMBOL_GPL(netdev_copy_name);
+ 
+ /**
+  *	netdev_get_name - get a netdevice name, knowing its ifindex.
+diff --git a/net/sched/cls_flower.c b/net/sched/cls_flower.c
+index 23eba4a00a9..7b5a14cbddf 100644
+--- a/net/sched/cls_flower.c
++++ b/net/sched/cls_flower.c
+@@ -3477,9 +3477,17 @@ static int fl_dump_key(struct sk_buff *skb, struct net *net,
  {
- 	struct l2tp_session *session;
+ 	if (mask->meta.ingress_ifindex) {
+ 		struct net_device *dev;
++		char name[IFNAMSIZ];
++		int err = 0;
  
-+	if (!try_module_get(owner))
-+		return ERR_PTR(-ENODEV);
-+
- 	session = kzalloc(sizeof(*session) + priv_size, GFP_KERNEL);
- 	if (session) {
- 		session->magic = L2TP_SESSION_MAGIC;
-+		session->owner = owner;
- 
- 		session->session_id = session_id;
- 		session->peer_session_id = peer_session_id;
-@@ -1837,6 +1847,7 @@ struct l2tp_session *l2tp_session_create(int priv_size, struct l2tp_tunnel *tunn
- 		return session;
- 	}
- 
-+	module_put(owner);
- 	return ERR_PTR(-ENOMEM);
- }
- EXPORT_SYMBOL_GPL(l2tp_session_create);
-diff --git a/net/l2tp/l2tp_core.h b/net/l2tp/l2tp_core.h
-index 25ae4c25d3ef..3e6fccb27be9 100644
---- a/net/l2tp/l2tp_core.h
-+++ b/net/l2tp/l2tp_core.h
-@@ -18,6 +18,7 @@
- /* Random numbers used for internal consistency checks of tunnel and session structures */
- #define L2TP_SESSION_MAGIC	0x0C04EB7D
- 
-+struct module;
- struct sk_buff;
- 
- struct l2tp_stats {
-@@ -104,6 +105,7 @@ struct l2tp_session {
- 	enum l2tp_pwtype	pwtype;
- 	struct l2tp_stats	stats;
- 	struct work_struct	del_work;
-+	struct module		*owner;		/* pseudowire module owner */
- 
- 	/* Session receive handler for data packets.
- 	 * Each pseudowire implementation should implement this callback in order to
-@@ -185,6 +187,7 @@ struct l2tp_tunnel {
- 
- /* Pseudowire ops callbacks for use with the l2tp genetlink interface */
- struct l2tp_nl_cmd_ops {
-+	struct module *owner;
- 	/* The pseudowire session create callback is responsible for creating a session
- 	 * instance for a specific pseudowire type.
- 	 * It must call l2tp_session_create and l2tp_session_register to register the
-@@ -242,7 +245,8 @@ void l2tp_tunnel_delete(struct l2tp_tunnel *tunnel);
- struct l2tp_session *l2tp_session_create(int priv_size,
- 					 struct l2tp_tunnel *tunnel,
- 					 u32 session_id, u32 peer_session_id,
--					 struct l2tp_session_cfg *cfg);
-+					 struct l2tp_session_cfg *cfg,
-+					 struct module *owner);
- int l2tp_session_register(struct l2tp_session *session,
- 			  struct l2tp_tunnel *tunnel);
- void l2tp_session_delete(struct l2tp_session *session);
-diff --git a/net/l2tp/l2tp_eth.c b/net/l2tp/l2tp_eth.c
-index a4956ef9574c..406031d8925d 100644
---- a/net/l2tp/l2tp_eth.c
-+++ b/net/l2tp/l2tp_eth.c
-@@ -153,13 +153,9 @@ static void l2tp_eth_delete(struct l2tp_session *session)
- 
- 		rtnl_lock();
- 		dev = rtnl_dereference(spriv->dev);
--		if (dev) {
-+		if (dev)
- 			unregister_netdevice(dev);
--			rtnl_unlock();
--			module_put(THIS_MODULE);
--		} else {
--			rtnl_unlock();
--		}
-+		rtnl_unlock();
- 	}
- }
- 
-@@ -244,7 +240,7 @@ static int l2tp_eth_create(struct net *net, struct l2tp_tunnel *tunnel,
- 	}
- 
- 	session = l2tp_session_create(sizeof(*spriv), tunnel, session_id,
--				      peer_session_id, cfg);
-+				      peer_session_id, cfg, THIS_MODULE);
- 	if (IS_ERR(session)) {
- 		rc = PTR_ERR(session);
- 		goto err;
-@@ -303,8 +299,6 @@ static int l2tp_eth_create(struct net *net, struct l2tp_tunnel *tunnel,
- 
- 	l2tp_session_put(session);
- 
--	__module_get(THIS_MODULE);
--
- 	return 0;
- 
- err_sess_dev:
-@@ -317,6 +311,7 @@ err:
- }
- 
- static const struct l2tp_nl_cmd_ops l2tp_eth_nl_cmd_ops = {
-+	.owner		= THIS_MODULE,
- 	.session_create	= l2tp_eth_create,
- 	.session_delete	= l2tp_session_delete,
- };
-diff --git a/net/l2tp/l2tp_netlink.c b/net/l2tp/l2tp_netlink.c
-index a07009d4cb00..3ac777015ad7 100644
---- a/net/l2tp/l2tp_netlink.c
-+++ b/net/l2tp/l2tp_netlink.c
-@@ -536,6 +536,7 @@ static int l2tp_nl_cmd_session_create(struct sk_buff *skb, struct genl_info *inf
- 	int ret = 0;
- 	struct l2tp_tunnel *tunnel;
- 	struct l2tp_session *session;
-+	const struct l2tp_nl_cmd_ops *ops;
- 	struct l2tp_session_cfg cfg = { 0, };
- 	struct net *net = genl_info_net(info);
- 
-@@ -634,15 +635,15 @@ static int l2tp_nl_cmd_session_create(struct sk_buff *skb, struct genl_info *inf
- 		genl_lock();
- 	}
- #endif
--	if (!l2tp_nl_cmd_ops[cfg.pw_type] || !l2tp_nl_cmd_ops[cfg.pw_type]->session_create) {
-+	ops = l2tp_nl_cmd_ops[cfg.pw_type];
-+	if (!ops || !ops->session_create || !try_module_get(ops->owner)) {
- 		ret = -EPROTONOSUPPORT;
- 		goto out_tunnel;
- 	}
- 
--	ret = l2tp_nl_cmd_ops[cfg.pw_type]->session_create(net, tunnel,
--							   session_id,
--							   peer_session_id,
--							   &cfg);
-+	ret = ops->session_create(net, tunnel, session_id, peer_session_id,
-+				  &cfg);
-+	module_put(ops->owner);
- 
- 	if (ret >= 0) {
- 		session = l2tp_session_get(net, tunnel->sock, tunnel->version,
-@@ -676,9 +677,14 @@ static int l2tp_nl_cmd_session_delete(struct sk_buff *skb, struct genl_info *inf
- 			    session, L2TP_CMD_SESSION_DELETE);
- 
- 	pw_type = session->pwtype;
--	if (pw_type < __L2TP_PWTYPE_MAX)
--		if (l2tp_nl_cmd_ops[pw_type] && l2tp_nl_cmd_ops[pw_type]->session_delete)
--			l2tp_nl_cmd_ops[pw_type]->session_delete(session);
-+	if (pw_type < __L2TP_PWTYPE_MAX) {
-+		const struct l2tp_nl_cmd_ops *ops = l2tp_nl_cmd_ops[pw_type];
-+
-+		if (ops && ops->session_delete && try_module_get(ops->owner)) {
-+			ops->session_delete(session);
-+			module_put(ops->owner);
+-		dev = __dev_get_by_index(net, key->meta.ingress_ifindex);
+-		if (dev && nla_put_string(skb, TCA_FLOWER_INDEV, dev->name))
++		rcu_read_lock();
++		dev = dev_get_by_index_rcu(net, key->meta.ingress_ifindex);
++		if (dev) {
++			netdev_copy_name(dev, name);
++			err = nla_put_string(skb, TCA_FLOWER_INDEV, name);
 +		}
-+	}
++		rcu_read_unlock();
++		if (err)
+ 			goto nla_put_failure;
+ 	}
  
- 	l2tp_session_put(session);
- 
-diff --git a/net/l2tp/l2tp_ppp.c b/net/l2tp/l2tp_ppp.c
-index 4f311d473a64..27cea17cf223 100644
---- a/net/l2tp/l2tp_ppp.c
-+++ b/net/l2tp/l2tp_ppp.c
-@@ -755,7 +755,8 @@ static int pppol2tp_connect(struct socket *sock, struct sockaddr_unsized *userva
- 
- 		session = l2tp_session_create(sizeof(struct pppol2tp_session),
- 					      tunnel, info.session_id,
--					      info.peer_session_id, &cfg);
-+					      info.peer_session_id, &cfg,
-+					      THIS_MODULE);
- 		if (IS_ERR(session)) {
- 			error = PTR_ERR(session);
- 			goto end;
-@@ -855,7 +856,7 @@ static int pppol2tp_session_create(struct net *net, struct l2tp_tunnel *tunnel,
- 	/* Allocate and initialize a new session context. */
- 	session = l2tp_session_create(sizeof(struct pppol2tp_session),
- 				      tunnel, session_id,
--				      peer_session_id, cfg);
-+				      peer_session_id, cfg, THIS_MODULE);
- 	if (IS_ERR(session)) {
- 		error = PTR_ERR(session);
- 		goto err;
-@@ -1713,6 +1714,7 @@ static const struct pppox_proto pppol2tp_proto = {
- #ifdef CONFIG_L2TP_V3
- 
- static const struct l2tp_nl_cmd_ops pppol2tp_nl_cmd_ops = {
-+	.owner		= THIS_MODULE,
- 	.session_create	= pppol2tp_session_create,
- 	.session_delete	= l2tp_session_delete,
- };
 -- 
 2.43.0
-
-
