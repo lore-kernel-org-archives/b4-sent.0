@@ -1,11 +1,11 @@
 From: Alex Ainscow <aainscow@uk.ibm.com>
-Date: Wed, 09 Dec 2026 13:40:52 +0000
-Subject: [PATCH 09/25] libceph: undo the primary-first pg_temp order of
- optimized EC pools
+Date: Wed, 09 Dec 2026 13:40:53 +0000
+Subject: [PATCH 10/25] libceph: treat enabling EC optimizations on a pool
+ as a new interval
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261209-libceph-ec-direct-reads-pool-migration-v1-9-855629aab191@uk.ibm.com>
+Message-Id: <20261209-libceph-ec-direct-reads-pool-migration-v1-10-855629aab191@uk.ibm.com>
 References: <20261209-libceph-ec-direct-reads-pool-migration-v1-0-855629aab191@uk.ibm.com>
 In-Reply-To: <20261209-libceph-ec-direct-reads-pool-migration-v1-0-855629aab191@uk.ibm.com>
 To: Ilya Dryomov <idryomov@gmail.com>, Alex Markuze <amarkuze@redhat.com>, 
@@ -15,147 +15,121 @@ Cc: Jeff Layton <jlayton@kernel.org>, Kees Cook <kees@kernel.org>,
  linux-kernel@vger.kernel.org, linux-hardening@vger.kernel.org, 
  Alex Ainscow <aainscow@uk.ibm.com>
 X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1796823656; l=4352;
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1796823656; l=4571;
  i=aainscow@uk.ibm.com; s=20261119; h=from:subject:message-id;
- bh=wnqCAzdyfr7mlhILbBJygiSyCEju4yTY9lk13JcOSQ4=;
- b=tqWn1DDvQE7o9lczi/jOCdX8g122I67OWqcR6G/UHi4dr7/mysTGwmaShJVoYnyb+AG7OCuDs
- 86yj9fIYF2yA46+WOCf65J423xWWgiBG22BtTEkykCIOz2uOeGoirq0
+ bh=E9s7b+HQ7diErZ0qgOzqZtedjX+ZAzJHHnQlNtjkjpk=;
+ b=DFLUgPKc0pMkjgm4l8jRrl3ReRSXKlbieu/89bIhCth701UE2RDqEQu08GbhfmxsnVtGRZ9/h
+ iU4zziyGj7yB3bx+zVu9NuWx1OMPHk4klP+wa5IzPVuHu+GyDlFY5tY
 X-Developer-Key: i=aainscow@uk.ibm.com; a=ed25519;
  pk=VlrkYHn/ahAgYEx7wjI3JQeBO/6/uCw4k8oYcEnn6dE=
 X-Endpoint-Received: by B4 Relay for aainscow@uk.ibm.com/20261119 with auth_id=1568
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-Since Tentacle, the monitors store the pg_temp of an optimized EC pool
-with the shards that can be primary first and the non-primary shards
-after them, so that the primary is picked from the former.  Put the
-OSDs back in shard order once the primary is picked, and address the
-primary by its first shard in that order, as Objecter does.
-
-Otherwise, once its maps carry the non-primary shards, requests to such
-PGs name the wrong shard.  The OSDs correct the shard of a client
-without SERVER_TENTACLE only until the osdmap carries the current pool
-format, which with ceph PR 73794 a client with OSD_STRETCH_ZONES gets:
-libceph advertises that bit at the end of this series.  The epoch that
-adds the format makes clients resend their requests to such pools.
+OSDs start a new interval for the PGs of a pool when EC optimizations
+are enabled on it, see PastIntervals::is_new_interval() in ceph.git.
+Resend requests then, as for the other new interval conditions.
 
 Written with the help of Claude Code, an AI coding assistant.
 
 Signed-off-by: Alex Ainscow <aainscow@uk.ibm.com>
 ---
- include/linux/ceph/osdmap.h |  1 +
- net/ceph/osdmap.c           | 62 +++++++++++++++++++++++++++++++++++++++++----
- 2 files changed, 58 insertions(+), 5 deletions(-)
+ include/linux/ceph/osd_client.h | 1 +
+ include/linux/ceph/osdmap.h     | 2 ++
+ net/ceph/osd_client.c           | 6 ++++++
+ net/ceph/osdmap.c               | 3 +++
+ 4 files changed, 12 insertions(+)
 
+diff --git a/include/linux/ceph/osd_client.h b/include/linux/ceph/osd_client.h
+index ecaffed2db45..7b8d3df2081f 100644
+--- a/include/linux/ceph/osd_client.h
++++ b/include/linux/ceph/osd_client.h
+@@ -222,6 +222,7 @@ struct ceph_osd_request_target {
+ 	int min_size;
+ 	bool sort_bitwise;
+ 	bool recovery_deletes;
++	bool ec_optimizations;
+ 	struct ceph_peering_crush peering_crush;
+ 
+ 	unsigned int flags;                /* CEPH_OSD_FLAG_* */
 diff --git a/include/linux/ceph/osdmap.h b/include/linux/ceph/osdmap.h
-index f3fe04645f78..63c2b3ad6fa3 100644
+index 63c2b3ad6fa3..f056281b137a 100644
 --- a/include/linux/ceph/osdmap.h
 +++ b/include/linux/ceph/osdmap.h
-@@ -41,6 +41,7 @@ int ceph_spg_compare(const struct ceph_spg *lhs, const struct ceph_spg *rhs);
- #define CEPH_POOL_FLAG_FULL_QUOTA	(1ULL << 10) /* pool ran out of quota,
- 							will set FULL too */
- #define CEPH_POOL_FLAG_NEARFULL		(1ULL << 11) /* pool is nearfull */
-+#define CEPH_POOL_FLAG_EC_OPTIMIZATIONS	(1ULL << 19) /* optimized EC */
+@@ -319,6 +319,8 @@ bool ceph_is_new_interval(const struct ceph_osds *old_acting,
+ 			  bool new_sort_bitwise,
+ 			  bool old_recovery_deletes,
+ 			  bool new_recovery_deletes,
++			  bool old_ec_optimizations,
++			  bool new_ec_optimizations,
+ 			  const struct ceph_peering_crush *old_peering_crush,
+ 			  const struct ceph_peering_crush *new_peering_crush,
+ 			  const struct ceph_pg *pgid);
+diff --git a/net/ceph/osd_client.c b/net/ceph/osd_client.c
+index 46e5ad810a85..102a04f920f0 100644
+--- a/net/ceph/osd_client.c
++++ b/net/ceph/osd_client.c
+@@ -452,6 +452,7 @@ static void target_copy(struct ceph_osd_request_target *dest,
+ 	dest->min_size = src->min_size;
+ 	dest->sort_bitwise = src->sort_bitwise;
+ 	dest->recovery_deletes = src->recovery_deletes;
++	dest->ec_optimizations = src->ec_optimizations;
+ 	dest->peering_crush = src->peering_crush; /* struct */
  
- #define CEPH_POOL_MAX_SHARDS		128 /* shard_id_set */
+ 	dest->flags = src->flags;
+@@ -1625,6 +1626,7 @@ static enum calc_target_result calc_target(struct ceph_osd_client *osdc,
+ 	bool sort_bitwise = ceph_osdmap_flag(osdc, CEPH_OSDMAP_SORTBITWISE);
+ 	bool recovery_deletes = ceph_osdmap_flag(osdc,
+ 						 CEPH_OSDMAP_RECOVERY_DELETES);
++	bool ec_optimizations;
+ 	enum calc_target_result ct_res;
  
+ 	t->epoch = osdc->osdmap->epoch;
+@@ -1669,6 +1671,7 @@ static enum calc_target_result calc_target(struct ceph_osd_client *osdc,
+ 	__ceph_object_locator_to_pg(pi, &t->target_oid, &t->target_oloc, &pgid);
+ 	last_pgid.pool = pgid.pool;
+ 	last_pgid.seed = ceph_stable_mod(pgid.seed, t->pg_num, t->pg_num_mask);
++	ec_optimizations = pi->flags & CEPH_POOL_FLAG_EC_OPTIMIZATIONS;
+ 
+ 	ceph_pg_to_up_acting_osds(osdc->osdmap, pi, &pgid, &up, &acting);
+ 	/* an OSD drops a read that it got as a replica in an earlier interval */
+@@ -1687,6 +1690,8 @@ static enum calc_target_result calc_target(struct ceph_osd_client *osdc,
+ 				 sort_bitwise,
+ 				 t->recovery_deletes,
+ 				 recovery_deletes,
++				 t->ec_optimizations,
++				 ec_optimizations,
+ 				 &t->peering_crush,
+ 				 &pi->peering_crush,
+ 				 &last_pgid))
+@@ -1719,6 +1724,7 @@ static enum calc_target_result calc_target(struct ceph_osd_client *osdc,
+ 		t->pg_num_mask = pi->pg_num_mask;
+ 		t->sort_bitwise = sort_bitwise;
+ 		t->recovery_deletes = recovery_deletes;
++		t->ec_optimizations = ec_optimizations;
+ 		t->peering_crush = pi->peering_crush; /* struct */
+ 
+ 		if ((t->flags & (CEPH_OSD_FLAG_BALANCE_READS |
 diff --git a/net/ceph/osdmap.c b/net/ceph/osdmap.c
-index d3b2e836e1f1..c93f3b6b799e 100644
+index c93f3b6b799e..fbea9630cae2 100644
 --- a/net/ceph/osdmap.c
 +++ b/net/ceph/osdmap.c
-@@ -3055,6 +3055,27 @@ static void apply_primary_affinity(struct ceph_osdmap *osdmap,
- 	}
+@@ -2621,6 +2621,8 @@ bool ceph_is_new_interval(const struct ceph_osds *old_acting,
+ 			  bool new_sort_bitwise,
+ 			  bool old_recovery_deletes,
+ 			  bool new_recovery_deletes,
++			  bool old_ec_optimizations,
++			  bool new_ec_optimizations,
+ 			  const struct ceph_peering_crush *old_peering_crush,
+ 			  const struct ceph_peering_crush *new_peering_crush,
+ 			  const struct ceph_pg *pgid)
+@@ -2632,6 +2634,7 @@ bool ceph_is_new_interval(const struct ceph_osds *old_acting,
+ 	       ceph_pg_is_split(pgid, old_pg_num, new_pg_num) ||
+ 	       old_sort_bitwise != new_sort_bitwise ||
+ 	       old_recovery_deletes != new_recovery_deletes ||
++	       old_ec_optimizations != new_ec_optimizations ||
+ 	       memcmp(old_peering_crush, new_peering_crush,
+ 		      sizeof(*old_peering_crush));
  }
- 
-+/*
-+ * Optimized EC pools keep pg_temp with the shards that can be primary
-+ * first and the non-primary shards after them.
-+ */
-+static bool is_nonprimary_shard(struct ceph_pg_pool_info *pi, int shard)
-+{
-+	return test_bit(shard, pi->nonprimary_shards);
-+}
-+
-+static int num_nonprimary_shards(struct ceph_pg_pool_info *pi)
-+{
-+	return bitmap_weight(pi->nonprimary_shards, pi->size);
-+}
-+
-+static bool is_primaryfirst_pg_temp(struct ceph_pg_pool_info *pi,
-+				    struct ceph_pg_mapping *pg)
-+{
-+	return (pi->flags & CEPH_POOL_FLAG_EC_OPTIMIZATIONS) &&
-+	       !ceph_can_shift_osds(pi) && pg->pg_temp.len == pi->size;
-+}
-+
- /*
-  * Get pg_temp and primary_temp mappings for given PG.
-  *
-@@ -3094,6 +3115,20 @@ static void get_temp_osds(struct ceph_osdmap *osdmap,
- 				break;
- 			}
- 		}
-+
-+		/* back to shard order */
-+		if (is_primaryfirst_pg_temp(pi, pg)) {
-+			struct ceph_osds pf = *temp;
-+			int primary = 0;
-+			int nonprimary = pf.size - num_nonprimary_shards(pi);
-+
-+			for (i = 0; i < pf.size; i++) {
-+				if (is_nonprimary_shard(pi, i))
-+					temp->osds[i] = pf.osds[nonprimary++];
-+				else
-+					temp->osds[i] = pf.osds[primary++];
-+			}
-+		}
- 	}
- 
- 	/* primary_temp? (shouldn't ever be a nonexistent or down OSD) */
-@@ -3143,6 +3178,9 @@ bool ceph_pg_to_primary_shard(struct ceph_osdmap *osdmap,
- {
- 	struct ceph_pg pgid;
- 	struct ceph_osds up, acting;
-+	struct ceph_pg_mapping *pg;
-+	bool primaryfirst;
-+	int shard = -1;
- 	int i;
- 
- 	WARN_ON(pi->id != raw_pgid->pool);
-@@ -3155,15 +3193,29 @@ bool ceph_pg_to_primary_shard(struct ceph_osdmap *osdmap,
- 	}
- 
- 	ceph_pg_to_up_acting_osds(osdmap, pi, &pgid, &up, &acting);
-+
-+	/*
-+	 * With a primary-first pg_temp, an OSD with several shards is the
-+	 * primary for its first shard that can be primary.
-+	 */
-+	pg = lookup_pg_mapping(&osdmap->pg_temp, &pgid);
-+	primaryfirst = pg && is_primaryfirst_pg_temp(pi, pg);
- 	for (i = 0; i < acting.size; i++) {
--		if (acting.osds[i] == acting.primary) {
--			spgid->pgid = pgid; /* struct */
--			spgid->shard = i;
--			return true;
-+		if (acting.osds[i] != acting.primary)
-+			continue;
-+		if (shard < 0)
-+			shard = i;
-+		if (!primaryfirst || !is_nonprimary_shard(pi, i)) {
-+			shard = i;
-+			break;
- 		}
- 	}
-+	if (shard < 0)
-+		return false;
- 
--	return false;
-+	spgid->pgid = pgid; /* struct */
-+	spgid->shard = shard;
-+	return true;
- }
- 
- /*
 
 -- 
 Git-155)
