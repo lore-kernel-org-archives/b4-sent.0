@@ -1,91 +1,114 @@
-From: Suyuan Wang <shyckless@gmail.com>
-Date: Wed, 09 Dec 2026 06:01:17 +0000
-Subject: [PATCH] extcon: ptn5150: Put the orientation switch if getting the
- role switch fails
+From: Minhang Zhang <sesame_h@qq.com>
+Subject: [PATCH v3 0/3] KVM: arm64: Fix RAS trapping, DISR state and
+ MTE_frac validation
+Date: Wed, 09 Dec 2026 14:10:15 +0800
+Message-Id: <20261209-kvmarm-resend-v2-20261208-v3-0-ff55f7fc1709@qq.com>
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261209-ptn5150-v1-1-c29577c25468@gmail.com>
-X-B4-Tracking: v=1; b=H4sIAK3uGGsC/yXMQQqAIBCF4avIrBPUUqirRAuzqaaFiVYE0d2zW
- n7wv3dBwkiYoGEXRDwo0eozZMHAzdZPyGnIBiWUkUrUPGxeSy24NlWF1rhBixJyHSKOdH5Pbfc
- 77f2CbnvncN8P/u34/GsAAAA=
-X-Change-ID: 20261209-ptn5150-5644ea6cd503
-To: cw00.choi@samsung.com, krzk@kernel.org, myungjoo.ham@samsung.com
-Cc: linux-kernel@vger.kernel.org
-X-Mailer: b4 0.15.2
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1796796077; l=2477;
- i=shyckless@gmail.com; s=default; h=from:subject:message-id;
- bh=HGoX0okpfKqJHP39NnJFvrrxv+VdKyBo/O8YqJOVSHY=;
- b=7lrUaKROUXOyPHNVBh66N1Y3N2n4hvBSJB1CHGfGMi4Oyl3FfFrnmkPq+CTa2tKSmkmOj5aFr
- MRwlUZ5ySn6BnVQUZj4EdWOjIKbYkpJgIBq6+N7H7UF6z2IqYtaKpVJ
-X-Developer-Key: i=shyckless@gmail.com; a=ed25519;
- pk=pMtccVGiWES3bV+7YBFuBclkvq2n2HBHQ5azaBrK2lY=
-X-Endpoint-Received: by B4 Relay for shyckless@gmail.com/default with auth_id=1498
+X-B4-Tracking: v=1; b=H4sIAMfwGGsC/32OywrCMBBFf0VmbSSNNjau/A/pIo+pDdLUTiQop
+ f9uUqhLd3O4nHtnhojkMcJlNwNh8tGPIcNxvwPb63BH5l1mEFzISvCGPdKgaWCEEYNjSbBfYlH
+ VzjiuO1FD9p+EnX+v3bc2s9ERmSEdbF8azWkrKUEReh9fI33WX5Io2jar/szmmzNXS9kYp85SV
+ ddpOthxgHZZli/2v9ER4AAAAA==
+X-Change-ID: 20261208-kvmarm-resend-v2-20261208-ce95dbd0af25
+To: Marc Zyngier <maz@kernel.org>, Oliver Upton <oupton@kernel.org>
+Cc: Fuad Tabba <fuad.tabba@linux.dev>, Joey Gouly <joey.gouly@arm.com>, 
+ Steffen Eiden <seiden@linux.ibm.com>, 
+ Suzuki K Poulose <suzuki.poulose@arm.com>, 
+ Zenghui Yu <yuzenghui@huawei.com>, 
+ Catalin Marinas <catalin.marinas@arm.com>, Will Deacon <will@kernel.org>, 
+ Mark Rutland <mark.rutland@arm.com>, James Morse <james.morse@arm.com>, 
+ Ben Horgan <ben.horgan@arm.com>, linux-arm-kernel@lists.infradead.org, 
+ kvmarm@lists.linux.dev, Minhang Zhang <zhangminhang@kylinos.cn>, 
+ stable@vger.kernel.org
+X-Mailer: b4 0.14.3
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1796796622; l=3735;
+ i=sesame_h@qq.com; s=20261208-kvmarm-qq; h=from:subject:message-id;
+ bh=ZyAoZnZv2JbDGj7YYl5YL4n5U9cZsloBbsaB/JSpaBc=;
+ b=xC51s43NDmRGYI46I+h9bikw3zAEAinnTnmiDC9PzeRgBHv45adUFGuDCc/vYBe/bYgWyraba
+ adw/4E3Hsn9CxoV6QBNfERq3DlcncFNFsQwrHIryYyFm89jWIEPkBas
+X-Developer-Key: i=sesame_h@qq.com; a=ed25519;
+ pk=3LJtvnpnyAoAfSPUlwnVpl5KvsgRTVX/LO+lD7i9MMU=
+X-Endpoint-Received: by B4 Relay for sesame_h@qq.com/20261208-kvmarm-qq with auth_id=1795
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-From: Suyuan Wang <stevewong@hust.edu.cn>
+v3 reworks the host RAS check in patch 2 following review of the resent
+v2. The code changes are limited to patch 2. The cover still starts a
+new thread and each patch replies to this cover.
 
-ptn5150_i2c_probe() gets the Type-C orientation switch first and the
-USB role switch after it. Both are released by
-ptn5150_work_sync_and_put(), but that devm action is only added after
-both lookups:
+Previous v2:
+https://lore.kernel.org/kvmarm/tencent_1EE9D143682071CF561664BC2FB95E0DFA08@qq.com/
 
-	info->orient_sw = fwnode_typec_switch_get(connector);
-	...
-	info->role_sw = usb_role_switch_get(info->dev);
-	...
-	if (IS_ERR(info->role_sw))
-		return dev_err_probe(...);
+This series fixes RAS trapping, virtual deferred SError state switching,
+and MTE_frac validation in arm64 KVM.
 
-	ret = devm_add_action_or_reset(dev, ptn5150_work_sync_and_put, info);
+Patch 1 traps RAS error record accesses whenever the host's sanitised
+ID registers report RAS, even with CONFIG_ARM64_RAS_EXTN disabled. Both
+host and protected-mode hyp HCR initialisation are covered.
 
-If the role switch lookup fails, the reference to the orientation switch
-(device and module references) is never dropped. If the orientation
-switch is available but the role switch is not registered yet, the role
-switch lookup returns -EPROBE_DEFER, and each retry can leak another
-orientation switch reference.
+Patch 2 is a separate fix requested by Fuad Tabba. It saves and restores
+VDISR_EL2 based on host RAS support, rather than the configuration-gated
+ARM64_HAS_RAS_EXTN capability. With HCR_EL2.AMO set, guest DISR_EL1 uses
+VDISR_EL2, so leaving it unswitched can expose syndrome state between
+vCPUs scheduled on the same PE, including vCPUs belonging to different VMs.
 
-Put the orientation switch on this error path.
+Patch 3 only applies the MTE_frac compatibility rewrite when KVM's
+sanitised MTE field reports MTE2. It retains Fuad's Reviewed-by.
 
-Backporting this fix requires commit c5cc8c44b7ae ("extcon: ptn5150:
-Avoid IRQ vs probe race and drop mutex"), or equivalent IRQ ordering,
-so that no IRQ work can use the orientation switch on this error path.
+The fixes address separate paths. Patch 3 is independent of the RAS fixes
+and can be picked independently. Patch 2 does not depend on a source
+change introduced by patch 1.
 
-Found with a static analysis tool and checked by hand.
+Changes since v1:
+- 1/3: No code or commit-message changes (formerly 1/2).
+- 2/3: New separate VDISR_EL2 save/restore fix following Fuad's request.
+- 3/3: No code changes; add Fuad's Reviewed-by (formerly 2/2).
 
-Fixes: 842546c56345 ("extcon: ptn5150: Add Type-C orientation switch support")
-Cc: stable@vger.kernel.org # needs the IRQ ordering commit named above
-Co-developed-by: Kaixuan Li <kaixuan.li@ntu.edu.sg>
-Signed-off-by: Kaixuan Li <kaixuan.li@ntu.edu.sg>
-Signed-off-by: Suyuan Wang <stevewong@hust.edu.cn>
+v1 cover:
+https://lore.kernel.org/kvmarm/tencent_7F4786FE41389F6D2DF278CF72951B9CD209@qq.com/
+Fuad's request:
+https://lore.kernel.org/kvmarm/CA+EHjTxa8D_iBj1+zPdkUgMioKTdnmoVis8bzrf6_kP=Y+xjiw@mail.gmail.com/
+
+Validation:
+Based on Linux v7.4-rc5 (fe6ff8d5d675). The host sys_regs.o and nVHE
+aggregate were build-checked with CONFIG_KVM=y and ARM64_RAS_EXTN=y/n
+for v1. The new VDISR code was object-build-checked in both VHE and nVHE
+with ARM64_RAS_EXTN=y/n; the retained build objects match their logs.
+For v3 the reworked check was object-verified the same way: the VHE
+world-switch objects no longer reference read_sanitised_ftr_reg() and
+instead read the copy populated at KVM init time.
+The final three-patch sequence applies to the base and produces the
+reviewed source state. No full vmlinux link, KVM runtime testing, or
+hardware reproduction of either RAS issue or the MTE issue was performed.
+
 ---
-Based on extcon-next, where the IRQ is requested after the switch
-lookups and the cleanup action, so no IRQ work can use the orientation
-switch on this error path.
+Changes in v3:
+- 2/3: Rework the host RAS predicate following review: VHE and nVHE now
+  both read the sanitised ID_AA64PFR0_EL1 copy populated in the common
+  KVM init path, so the VHE world-switch no longer calls the generic
+  feature-register lookup, which is neither cheap nor safe to instrument
+  from the KVM EL2 vector. The population moves out of
+  kvm_hyp_init_symbols() because init_hyp_mode() is skipped in VHE
+  builds.
+- 1/3, 3/3: No changes.
+- Link to v2: https://lore.kernel.org/r/20261209-kvmarm-resend-v2-20261208-v2-0-d5668bd97691@qq.com
 
-Compile tested on x86_64 (W=1, no new warnings). I don't have the
-hardware.
 ---
- drivers/extcon/extcon-ptn5150.c | 4 +++-
- 1 file changed, 3 insertions(+), 1 deletion(-)
+Minhang Zhang (3):
+      KVM: arm64: Trap RAS error records whenever the host has RAS
+      KVM: arm64: Save/Restore guest DISR_EL1 whenever the host has RAS
+      KVM: arm64: Only clamp MTE_frac when the VM has MTE
 
-diff --git a/drivers/extcon/extcon-ptn5150.c b/drivers/extcon/extcon-ptn5150.c
-index ef8daebd7bb8..5958cedf5b88 100644
---- a/drivers/extcon/extcon-ptn5150.c
-+++ b/drivers/extcon/extcon-ptn5150.c
-@@ -331,9 +331,11 @@ static int ptn5150_i2c_probe(struct i2c_client *i2c)
- 	info->role_sw = usb_role_switch_get(info->dev);
- 	if (!info->role_sw && connector)
- 		info->role_sw = fwnode_usb_role_switch_get(connector);
--	if (IS_ERR(info->role_sw))
-+	if (IS_ERR(info->role_sw)) {
-+		typec_switch_put(info->orient_sw);
- 		return dev_err_probe(info->dev, PTR_ERR(info->role_sw),
- 				     "failed to get role switch\n");
-+	}
- 
- 	ret = devm_add_action_or_reset(dev, ptn5150_work_sync_and_put, info);
- 	if (ret)
+ arch/arm64/kvm/arm.c                       | 10 +++++++++-
+ arch/arm64/kvm/hyp/include/hyp/sysreg-sr.h | 25 ++++++++++++++++++++++---
+ arch/arm64/kvm/hyp/nvhe/pkvm.c             |  8 +++++---
+ arch/arm64/kvm/sys_regs.c                  | 17 +++++++++++++----
+ 4 files changed, 49 insertions(+), 11 deletions(-)
+---
+base-commit: fe6ff8d5d675c01793b9f051d16055dd4aa75244
+change-id: 20261208-kvmarm-resend-v2-20261208-ce95dbd0af25
 
-
+Best regards,
+-- 
+Minhang Zhang <sesame_h@qq.com>
 
