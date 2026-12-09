@@ -1,125 +1,149 @@
 From: James Sawyer <james@jamessawyer.co.uk>
-Date: Wed, 09 Dec 2026 11:37:10 +0000
-Subject: [PATCH] selinux: take the inode reference before unlisting it in
- sb_finish_set_opts()
+Date: Wed, 09 Dec 2026 11:37:16 +0000
+Subject: [PATCH net-next] vsockmon: require CAP_NET_ADMIN in the initial
+ user namespace
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261209-selinux-isec-igrab-v1-1-05173c1bbc4e@jamessawyer.co.uk>
-X-B4-Tracking: v=1; b=H4sIAAAAAAAC/yXMQQqEMAxA0atI1gZsBMfOVcSFrRmNSGdoVATx7
- nZ0+Rb/H6AchRXe2QGRN1H5hgSTZ+DHLgyM0icDFVQZKiwqzxLWHUXZowyxc1haolfvrKlNBSn
- 8Rf7Ifk+b9rGubmK//E9wnhdl3tC9dgAAAA==
-X-Change-ID: 20261209-selinux-isec-igrab-39227db91816
-To: Paul Moore <paul@paul-moore.com>, 
- Stephen Smalley <stephen.smalley.work@gmail.com>, 
- Ondrej Mosnacek <omosnacek@gmail.com>
-Cc: selinux@vger.kernel.org, linux-kernel@vger.kernel.org
+Message-Id: <20261209-vsockmon-init-cap-v1-1-42571eebe844@jamessawyer.co.uk>
+X-B4-Tracking: v=1; b=H4sIAAAAAAAC/yWMwQrCMBAFf6Xs2YU2YCX+iniIyVNXcVOysRRK/
+ 92ox2GYWclQBEbHbqWCWUyyNhh2HcV70BtYUmNyvRsH13ueLcfnKyuLSuUYJj5EhASP0e8TtW4
+ quMrye55IUVmxVDr/jb0vD8T6XdK2fQC1F2lQfwAAAA==
+X-Change-ID: 20261209-vsockmon-init-cap-7ceade9e695d
+To: Stefano Garzarella <sgarzare@redhat.com>, 
+ Bobby Eshleman <bobbyeshleman@meta.com>, 
+ "David S. Miller" <davem@davemloft.net>, Eric Dumazet <edumazet@kernel.org>, 
+ Jakub Kicinski <kuba@kernel.org>, Paolo Abeni <pabeni@redhat.com>
+Cc: Andrew Lunn <andrew+netdev@lunn.ch>, Simon Horman <horms@kernel.org>, 
+ Stefan Hajnoczi <stefanha@redhat.com>, virtualization@lists.linux.dev, 
+ kvm@vger.kernel.org, netdev@vger.kernel.org, linux-kernel@vger.kernel.org
 X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1796816232; l=4082;
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1796816238; l=5616;
  i=james@jamessawyer.co.uk; s=20261203; h=from:subject:message-id;
- bh=K523MOBclIQNvqFUV5AZ+Wsca0cy/w3i1/XXcQaL5yo=;
- b=GDS3DQGmVwpXBxYwV6ntgf6a5Qd3xWcRMdTi0j0DxAGZ+7qUnyAc3f+6X6PAthYl418O03s48
- G3pgAoyw9wJCXBLRqhGzVwvyP4HEp2s3iN2E3ABbqQpVKPqIzyz34dK
+ bh=UamBOQW6ghU7BavWivzKiave10lCyqYAGHV//xyV4SI=;
+ b=Ne3ssH+Y9iRGg19EfYxoUTfZcVTIrI29GWz59A9SN+jeYf48bcVTG1GDtoa7/S1XYSNLLcxgL
+ VoQx5VEENGhBa55QcB1oPSgqLoScO9IOiJ1/jHIbkcC+I2wJw0k3S/Q
 X-Developer-Key: i=james@jamessawyer.co.uk; a=ed25519;
  pk=97d0xHacZOmlJXs5Pj8Vv8mVWW2CBNhqBLMVT3VQjis=
 X-Endpoint-Received: by B4 Relay for james@jamessawyer.co.uk/20261203 with auth_id=1733
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-sb_finish_set_opts() walks the superblock's list of inodes whose labelling
-was deferred. For each one it removes the isec from the list, drops
-isec_lock and only then calls igrab() on the inode, which it holds no
-reference to.
+vsock taps copy every packet the virtio, vhost and loopback transports
+send or receive to the vsockmon devices of every namespace that can reach
+it, which by default is every namespace. Creating a vsockmon only needs
+CAP_NET_ADMIN in the caller's network namespace, which RTM_NEWLINK checks
+against the namespace's owning user namespace. Any user gets that by
+creating a user namespace, so an unprivileged user can capture vsock
+traffic, payload included: host agents talking to guests over vhost-vsock,
+a guest's channel to its host, and other users' loopback streams.
 
-inode_free_security() only takes isec_lock when the isec is still on the
-list. Once the loop has unlisted it, a concurrent eviction skips the lock
-and the inode can be freed before igrab() runs, so igrab() reads freed
-memory.
+This predates vsock namespace support. Taps were global before it, and
+creating the device never required more than namespace-local
+CAP_NET_ADMIN, so the check that "CAP_NET_ADMIN is needed to sniff"
+appeared to give has not held since vsockmon was added.
 
-Call igrab() before list_del_init(), while isec_lock is held and the isec
-is still listed. An eviction that has reached inode_free_security() then
-waits for isec_lock, so the inode stays allocated, and igrab() returns
-NULL for an inode that is already being freed. The lock order this adds,
-isec_lock then inode->i_lock, matches the existing callers: the
-security_d_instantiate() path takes isec_lock before the dcache takes
-i_lock, and nothing takes isec_lock under i_lock.
+Commit 2388bb763e32 ("vsock: only deliver taps to namespaces that can
+reach the device") filters taps by vsock namespace mode, which protects
+local-mode namespaces. A new namespace is in global mode unless an
+administrator opts in to local mode, and global namespaces reach each
+other, so the default configuration stays open after that commit.
 
-btrfs had the same pattern in btrfs_destroy_delalloc_inodes(), which
-syzbot reported as a slab-use-after-free in igrab().
+Require CAP_NET_ADMIN in the initial user namespace to create a vsockmon,
+and mark the device netns-immutable so a tap created by a privileged user
+cannot be moved into a less privileged namespace afterwards.
 
-Reproduced on 7.4-rc6 (arm64, QEMU, KASAN + PROVE_LOCKING) with a
-diagnostic-only msleep() after the spin_unlock() and a tmpfs file
-unlinked inside that window during the first policy load:
-
-  BUG: KASAN: slab-use-after-free in igrab+0x24/0x250
-  Write of size 4 at addr ... by task cat
-   igrab
-   sb_finish_set_opts
-   selinux_set_mnt_opts
-   delayed_superblock_init
-   iterate_supers
-   selinux_complete_init
-   selinux_policy_commit
-   sel_write_load
-  Freed by task 0:
-   kmem_cache_free
-   shmem_free_in_core_inode
-   i_callback
-   rcu_core
-
-With this change and the same delay, 40 of 40 in-window unlinks gave
-no KASAN report and no lockdep splat. Without the injected delay the
-window is a few instructions wide, and it is only open while a policy
-is first loaded or a superblock is first initialised.
+The only behaviour change is for a vsockmon created from a non-initial
+user namespace, which now fails with an extack message. Root in the
+initial user namespace, including privileged containers that share it,
+is unaffected.
 
 This issue was found and the fix written with AI assistance.
 
-Fixes: c9180a57a9ab ("Security: add get, set, and cloning of superblock security information")
+Fixes: 0b2e66448ba2 ("VSOCK: Add vsockmon device")
 ---
 Notes for reviewers (not for the commit):
-- Reachability: the window only exists while a superblock's deferred
-  inode list is walked, which is the first policy load or the first
-  initialisation of a superblock. Both need privilege, so I am treating
-  this as an ordinary bug fix, not a security report.
-- The reproducer needs a diagnostic msleep() after the spin_unlock() to
-  hit the window on demand; without it I have not seen it trigger. The
-  diagnostic patch and the initramfs script are available on request.
-- The new nesting is isec_lock -> inode->i_lock. I found no path that
-  takes isec_lock under i_lock (every security_d_instantiate() caller in
-  fs/dcache.c runs before the dcache takes i_lock), and the patched run
-  under PROVE_LOCKING was clean.
+- This is the follow-up to Stefano's question on 2388bb763e32 ("vsock:
+  only deliver taps to namespaces that can reach the device"): a user in a
+  global-mode namespace can create a user namespace, gain namespace-local
+  CAP_NET_ADMIN and capture all global vsock traffic.
+  https://lore.kernel.org/all/20261116-vsock-tap-net-v1-1-7e24f45adad3@meta.com/
+- On Bobby's point that the checks should only apply where CAP_NET_ADMIN
+  was required before the netns work: creating a vsockmon has always
+  passed RTM_NEWLINK's netlink_net_capable(), which is checked against the
+  netns's owning user namespace, and the tap list was global. So the
+  initial-user-namespace requirement is new; it is not a restoration of
+  something the netns series removed.
+- On Paolo's compatibility concern: the only users who lose anything are
+  those creating a vsockmon from a non-initial user namespace. Root on the
+  host and privileged containers that share the initial user namespace
+  are unaffected. I don't know of a tool that relies on unprivileged
+  vsockmon creation; if you know of one, I'd like to hear about it.
+- Targeted at net-next, where 2388bb763e32 went, because of Paolo's
+  compatibility concern. netdev rules ask for a Fixes tag on fixes in
+  either tree, so I added one. If you would
+  rather this not reach stable because of the behaviour change, I'm happy
+  to drop it.
+- Tested on x86_64 net-next 984c1923938c (QEMU/KVM), which includes
+  2388bb763e32. Without the patch, an unprivileged user in a new user and
+  network namespace (default global vsock mode) created a vsockmon and
+  captured another user's loopback vsock payload. With the patch, creation
+  fails with the extack message, root in the initial namespace can still
+  create a vsockmon and capture, and moving it to another netns fails
+  because the device is netns-immutable. The same result was seen earlier
+  on arm64 7.4-rc3 (net). W=1 build of vsockmon.o is clean.
 - Found and fixed with AI assistance, per
-  Documentation/process/coding-assistants.rst.
+  Documentation/process/coding-assistants.rst. The test scripts are
+  available on request.
 ---
- security/selinux/hooks.c | 10 ++++++++--
- 1 file changed, 8 insertions(+), 2 deletions(-)
+ drivers/net/vsockmon.c | 25 +++++++++++++++++++++++++
+ 1 file changed, 25 insertions(+)
 
-diff --git a/security/selinux/hooks.c b/security/selinux/hooks.c
-index 5f6a81868341..3aed44c76e33 100644
---- a/security/selinux/hooks.c
-+++ b/security/selinux/hooks.c
-@@ -601,10 +601,16 @@ static int sb_finish_set_opts(struct super_block *sb)
- 		struct inode_security_struct *isec =
- 				list_first_entry(&sbsec->isec_head,
- 					   struct inode_security_struct, list);
--		struct inode *inode = isec->inode;
-+		struct inode *inode;
+diff --git a/drivers/net/vsockmon.c b/drivers/net/vsockmon.c
+index 53fb76d574c6..d7d3754ac3e7 100644
+--- a/drivers/net/vsockmon.c
++++ b/drivers/net/vsockmon.c
+@@ -95,12 +95,37 @@ static void vsockmon_setup(struct net_device *dev)
+ 
+ 	dev->mtu = DEFAULT_MTU;
+ 	dev->pcpu_stat_type = NETDEV_PCPU_STAT_LSTATS;
 +
-+		/*
-+		 * Take the reference while isec is still listed: once it is
-+		 * off the list, inode_free_security() no longer waits for
-+		 * isec_lock and the inode can be freed under us.
-+		 */
-+		inode = igrab(isec->inode);
- 		list_del_init(&isec->list);
- 		spin_unlock(&sbsec->isec_lock);
--		inode = igrab(inode);
- 		if (inode) {
- 			if (!IS_PRIVATE(inode))
- 				inode_doinit_with_dentry(inode, NULL);
++	/* A tap may only see what its creator was allowed to see; do not
++	 * let it be handed to another namespace after creation.
++	 */
++	dev->netns_immutable = true;
++}
++
++static int vsockmon_newlink(struct net_device *dev,
++			    struct rtnl_newlink_params *params,
++			    struct netlink_ext_ack *extack)
++{
++	/* vsock taps receive packets from every network namespace that can
++	 * reach the sender, and on kernels or configurations without vsock
++	 * namespace isolation that is all of them. Namespace-local
++	 * CAP_NET_ADMIN, which any user gets from a user namespace, must
++	 * not be enough to watch other namespaces' traffic.
++	 */
++	if (!capable(CAP_NET_ADMIN)) {
++		NL_SET_ERR_MSG(extack,
++			       "vsockmon requires CAP_NET_ADMIN in the initial user namespace");
++		return -EPERM;
++	}
++
++	return register_netdevice(dev);
+ }
+ 
+ static struct rtnl_link_ops vsockmon_link_ops __read_mostly = {
+ 	.kind			= "vsockmon",
+ 	.priv_size		= sizeof(struct vsockmon),
+ 	.setup			= vsockmon_setup,
++	.newlink		= vsockmon_newlink,
+ };
+ 
+ static __init int vsockmon_register(void)
 
 ---
-base-commit: b83b037f934ea2bca81cc159e11e6814bb435ac7
-change-id: 20261209-selinux-isec-igrab-39227db91816
+base-commit: 984c1923938c745ae5f286c48af047a589ffcaa1
+change-id: 20261209-vsockmon-init-cap-7ceade9e695d
 
 Best regards,
 --  
