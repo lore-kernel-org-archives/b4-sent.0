@@ -1,92 +1,143 @@
-From: Dave Airlie <airlied@redhat.com>
-Date: Wed, 09 Dec 2026 13:53:14 +1000
-Subject: [PATCH] drm/nouveau: don't wait for buffer idle on every move
-MIME-Version: 1.0
+From: Bin Luo <luob87709@gmail.com>
+To: Steven Rostedt <rostedt@goodmis.org>, 
+ Masami Hiramatsu <mhiramat@kernel.org>
+Cc: Mathieu Desnoyers <mathieu.desnoyers@efficios.com>, 
+ linux-trace-kernel@vger.kernel.org, linux-kernel@vger.kernel.org, 
+ stable@vger.kernel.org
+Subject: [PATCH] tracing: sync and disable fsnotify_work before removing
+ trace instance
+Date: Wed, 09 Dec 2026 12:32:33 +0800
+Message-ID: <20261209043233.384-1-luob87709@gmail.com>
 Content-Type: text/plain; charset="utf-8"
-Content-Transfer-Encoding: 7bit
-Message-Id: <20261209-nouveau-bo-wait-v1-1-f4634e4071cd@redhat.com>
-X-B4-Tracking: v=1; b=H4sIAAAAAAAC/x3MywqAIBBA0V+JWTeQglL9SrTwMdVsNLQXhP+et
- DyLe1/IlJgyjM0LiS7OHEOFaBtwmwkrIftqkJ3UQnYDhnheZE60EW/DB1IvFqe9dVYpqNWeaOH
- nP05zKR+vAoEdYQAAAA==
-X-Change-ID: 20261209-nouveau-bo-wait-e81fc6dbcb55
-To: Lyude Paul <lyude.paul@maintainer.cc>, 
- Danilo Krummrich <dakr@kernel.org>, David Airlie <airlied@gmail.com>
-Cc: dri-devel@lists.freedesktop.org, nouveau@lists.freedesktop.org, 
- Dave Airlie <airlied@redhat.com>
-X-Mailer: b4 0.14.3
-X-Developer-Signature: v=1; a=openpgp-sha256; l=1796; i=airlied@redhat.com;
- h=from:subject:message-id; bh=12kD245Tu8qbhAzl7avXJ47eiW0UIUImn5Ww5yTVNqM=;
- b=owEBbQKS/ZANAwAKAQx081l5xIa+AcsmYgBrGNCsQdvdOYl/C5m7eWTJsFmsx5JzCJd1siWXY
- sPofSDhZw6JAjMEAAEKAB0WIQQQptkdobBb0p9t66wMdPNZecSGvgUCaxjQrAAKCRAMdPNZecSG
- vuZSD/943QAU3rRq1xVuPARarAayVBn52uPPfqfP/jblaEp9J+F4fnaUmQwcQnm9IZVpmvBoQSb
- al9OhfpREhhC3HsXm1XryOUg4fn7lkAJhjEfmhV7TFHbNh7Frju8oPly7o/ImIwnp4ExmowcR8+
- bCAoIVE7z6GqA4wm4JQ5LW05ll2UrQIpcPtiVYpr2a9TaIuqY0xXGu6UBn4mXtrHxVg1IR/j6X8
- M7FFDfHekq6dFbHtWTJbbS+QRe1JAR4j0/fhwR14DaJjKlFiq0ANUAGEP/jLJDQpVvVT1Yz7iVm
- uYCchsrdLEws2qcvhVl84HRTGhHtPNIffszTClDotyzhdNX/Dn5Y8ukyIz+8Tysf14XsStp10aF
- 4n4krZOGOphB+ez1xthDc02LhmVaL6Fwum8qrC44Ebp3WuUn8uptYW9xjlrO8nDwube+3xQ3A46
- Ids58H6lCyC/sbipAIuEkzZ2rz+5NH2ewWHuw5fLjM5mt1Bw3TW3yNfk3YO1yNc1Kyn3Niop84n
- yqlkEbEcLHkTT0PmZeCCPaKlRd2OAmkPjNJFFvbGeYmkibCu2uM+0CsNpckmuLThAP0rHNoeOYo
- 7euaWtM0ihHXgXUxAjILkGhVdsS1slwCp4te2zRYbBxvcbfxexXAXBIZ1ej981V2A2Oz56TmBwL
- Ef+DGjFb4WZBjFA==
-X-Developer-Key: i=airlied@redhat.com; a=openpgp;
- fpr=10A6D91DA1B05BD29F6DEBAC0C74F35979C486BE
-X-Endpoint-Received: by B4 Relay for airlied@redhat.com/default with auth_id=1321
+Content-Transfer-Encoding: 8bit
+MIME-Version: 1.0
+X-Mailer: b4 0.16.0
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1796790753; l=4743;
+ i=luob87709@gmail.com; h=from:subject:message-id;
+ bh=LwWaZ6n40kaI71mgoQyXjhBGdO2zkqq8xshkc+8Wuu0=;
+ b=v1lzhnXuwXZksU0pTCJG9mRvC7d7opGqK+zwB1p2gCrQx1MTbb+5+Ef/O0QufCiaNg+7TwK7/
+ qJjPYqTTDFTBgdjX/bLINzjyVY2zYDVfMA5a7yfoPkNpnHzSAGBf1r6
+X-Developer-Key: i=luob87709@gmail.com; a=ed25519;
+ pk=qac/JyfPpjPD91IsbcZY5AvHG2LdM5meIPeVzh4kuN0=
+X-Endpoint-Received: by B4 Relay for luob87709@gmail.com/default with auth_id=1739
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-When I moved bo waits into drivers, it was the big hammer in nouveau.
+From: Bin Luo <luob87709@gmail.com>
 
-There are cases which don't need a bo wait, like new allocations
-and SYSTEM->TT moves and hw copies.
+Dynamic tracefs instances create a "tracing_max_latency" file via
+trace_create_maxlat_file(), which initializes tr->fsnotify_irqwork and
+tr->fsnotify_work. Whenever a snapshot or max latency update triggers
+latency_fsnotify(tr), it queues tr->fsnotify_irqwork, whose handler
+queues tr->fsnotify_work onto fsnotify_wq to call
+fsnotify_inode(tr->d_max_latency->d_inode, FS_MODIFY).
 
-Just wait on the paths that need a wait.
+However, __remove_instance() never synchronizes tr->fsnotify_irqwork or
+cancels tr->fsnotify_work before calling tracefs_remove(tr->dir) and
+kfree(tr). When an instance is removed shortly after a snapshot or
+latency update (for example, mkdir + echo 1 > snapshot + rmdir),
+kfree(tr) frees an active work_struct and latency_fsnotify_workfn()
+subsequently runs on the freed trace_array / removed dentry:
 
-Signed-off-by: Dave Airlie <airlied@redhat.com>
+  [    3.687019] ODEBUG: free active (active state 0) object: 00000000d52f4277 object type: work_struct hint: latency_fsnotify_workfn+0x0/0x170
+  [    3.994370]  kfree+0x2e0/0x530
+  [    4.000631]  __remove_instance+0x6d4/0x960
+  [    4.007053]  instance_rmdir+0x94/0xd0
+  [    4.014144]  tracefs_syscall_rmdir+0xe4/0x1a0
+  ...
+  [    4.983120] Oops: general protection fault, probably for non-canonical address 0xdffffc0000000005: 0000 [#1] SMP KASAN NOPTI
+  [    5.055845] Workqueue: tr_max_lat_wq latency_fsnotify_workfn
+  [    5.065508] RIP: 0010:latency_fsnotify_workfn+0x66/0x170
+
+Add trace_destroy_maxlat_file() to wait for tr->fsnotify_irqwork via
+irq_work_sync() and disable/wait for tr->fsnotify_work via
+disable_work_sync() before clearing tr->d_max_latency. Call it after
+stopping tracers and event triggers and before tracefs_remove(tr->dir)
+in __remove_instance() and in the trace_array_create_dir() error path.
+Also guard latency_fsnotify() against a NULL tr->d_max_latency in case
+trace_create_file() fails or an early trace_array has not created its
+tracefs files yet.
+
+Fixes: 91edde2e6ae1 ("ftrace: Implement fs notification for tracing_max_latency")
+Cc: stable@vger.kernel.org
+Signed-off-by: Bin Luo <luob87709@gmail.com>
 ---
- drivers/gpu/drm/nouveau/nouveau_bo.c | 11 ++++++-----
- 1 file changed, 6 insertions(+), 5 deletions(-)
+ kernel/trace/trace.c          |  2 ++
+ kernel/trace/trace.h          |  2 ++
+ kernel/trace/trace_snapshot.c | 13 ++++++++++++-
+ 3 files changed, 16 insertions(+), 1 deletion(-)
 
-diff --git a/drivers/gpu/drm/nouveau/nouveau_bo.c b/drivers/gpu/drm/nouveau/nouveau_bo.c
-index 6dcb92575eb4..56af54c15666 100644
---- a/drivers/gpu/drm/nouveau/nouveau_bo.c
-+++ b/drivers/gpu/drm/nouveau/nouveau_bo.c
-@@ -1162,9 +1162,6 @@ nouveau_bo_move(struct ttm_buffer_object *bo, bool evict,
- 
- 	drm_gpuvm_bo_gem_evict(obj, evict);
- 	nouveau_bo_move_ntfy(bo, new_reg);
--	ret = ttm_bo_wait_ctx(bo, ctx);
--	if (ret)
--		goto out_ntfy;
- 
- 	if (drm->client.device.info.family < NV_DEVICE_INFO_V0_TESLA) {
- 		ret = nouveau_bo_vm_bind(bo, new_reg, &new_tile);
-@@ -1187,6 +1184,9 @@ nouveau_bo_move(struct ttm_buffer_object *bo, bool evict,
- 
- 	if (old_reg->mem_type == TTM_PL_TT &&
- 	    new_reg->mem_type == TTM_PL_SYSTEM) {
-+		ret = ttm_bo_wait_ctx(bo, ctx);
-+		if (ret)
-+			goto out;
- 		nouveau_ttm_tt_unbind(bo->bdev, bo->ttm);
- 		ttm_resource_free(bo, &bo->resource);
- 		ttm_bo_assign_mem(bo, new_reg);
-@@ -1211,8 +1211,9 @@ nouveau_bo_move(struct ttm_buffer_object *bo, bool evict,
- 		ret = -ENODEV;
- 
+diff --git a/kernel/trace/trace.c b/kernel/trace/trace.c
+index 65b9d67647e5..072e46bfb003 100644
+--- a/kernel/trace/trace.c
++++ b/kernel/trace/trace.c
+@@ -8693,6 +8693,7 @@ static int trace_array_create_dir(struct trace_array *tr)
+ 	ret = __update_tracer(tr);
  	if (ret) {
--		/* Fallback to software copy. */
--		ret = ttm_bo_move_memcpy(bo, ctx, new_reg);
-+		ret = ttm_bo_wait_ctx(bo, ctx);
-+		if (!ret)
-+			ret = ttm_bo_move_memcpy(bo, ctx, new_reg);
+ 		event_trace_del_tracer(tr);
++		trace_destroy_maxlat_file(tr);
+ 		tracefs_remove(tr->dir);
+ 		return ret;
  	}
+@@ -8929,6 +8930,7 @@ static int __remove_instance(struct trace_array *tr)
+ 	event_trace_del_tracer(tr);
+ 	ftrace_clear_pids(tr);
+ 	ftrace_destroy_function_files(tr);
++	trace_destroy_maxlat_file(tr);
+ 	tracefs_remove(tr->dir);
+ 	free_percpu(tr->last_func_repeats);
+ 	free_trace_buffers(tr);
+diff --git a/kernel/trace/trace.h b/kernel/trace/trace.h
+index 1fec567e789e..33f7daa64fc8 100644
+--- a/kernel/trace/trace.h
++++ b/kernel/trace/trace.h
+@@ -891,6 +891,7 @@ static inline bool tracer_uses_snapshot(struct tracer *tracer)
+ }
+ void trace_create_maxlat_file(struct trace_array *tr,
+ 			      struct dentry *d_tracer);
++void trace_destroy_maxlat_file(struct trace_array *tr);
+ #else
+ static inline bool tracer_uses_snapshot(struct tracer *tracer)
+ {
+@@ -898,6 +899,7 @@ static inline bool tracer_uses_snapshot(struct tracer *tracer)
+ }
+ static inline void trace_create_maxlat_file(struct trace_array *tr,
+ 					    struct dentry *d_tracer) { }
++static inline void trace_destroy_maxlat_file(struct trace_array *tr) { }
+ #endif
  
- out:
-
----
-base-commit: 292ac9b693fa0ccb541abb54c60a8507507ce364
-change-id: 20261209-nouveau-bo-wait-e81fc6dbcb55
-
-Best regards,
+ void trace_last_func_repeats(struct trace_array *tr,
+diff --git a/kernel/trace/trace_snapshot.c b/kernel/trace/trace_snapshot.c
+index 72b8e6803144..1d1edebf6f3f 100644
+--- a/kernel/trace/trace_snapshot.c
++++ b/kernel/trace/trace_snapshot.c
+@@ -382,7 +382,7 @@ late_initcall_sync(latency_fsnotify_init);
+ 
+ void latency_fsnotify(struct trace_array *tr)
+ {
+-	if (!fsnotify_wq)
++	if (!fsnotify_wq || !tr->d_max_latency)
+ 		return;
+ 	/*
+ 	 * We cannot call queue_work(&tr->fsnotify_work) from here because it's
+@@ -408,6 +408,17 @@ void trace_create_maxlat_file(struct trace_array *tr,
+ 					      &tracing_max_lat_fops);
+ }
+ 
++void trace_destroy_maxlat_file(struct trace_array *tr)
++{
++#ifdef LATENCY_FS_NOTIFY
++	if (tr->d_max_latency) {
++		irq_work_sync(&tr->fsnotify_irqwork);
++		disable_work_sync(&tr->fsnotify_work);
++	}
++#endif
++	tr->d_max_latency = NULL;
++}
++
+ /*
+  * Copy the new maximum trace into the separate maximum-trace
+  * structure. (this way the maximum trace is permanently saved,
 -- 
-Dave Airlie <airlied@redhat.com>
+2.43.0
+
 
