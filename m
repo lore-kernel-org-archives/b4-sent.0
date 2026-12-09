@@ -1,10 +1,11 @@
 From: Hermes Wu <Hermes.wu@ite.com.tw>
-Date: Wed, 09 Dec 2026 13:10:18 +0800
-Subject: [PATCH 2/5] media: i2c: it6625: add a pixel rate control
+Date: Wed, 09 Dec 2026 13:10:19 +0800
+Subject: [PATCH 3/5] media: i2c: it6625: keep the HPD work disabled on
+ remove
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261209-upstream-it6625-link-freq-fix-v1-2-01d5e1313154@ite.com.tw>
+Message-Id: <20261209-upstream-it6625-link-freq-fix-v1-3-01d5e1313154@ite.com.tw>
 References: <20261209-upstream-it6625-link-freq-fix-v1-0-01d5e1313154@ite.com.tw>
 In-Reply-To: <20261209-upstream-it6625-link-freq-fix-v1-0-01d5e1313154@ite.com.tw>
 To: Hermes Wu <Hermes.Wu@ite.com.tw>, 
@@ -13,113 +14,43 @@ To: Hermes Wu <Hermes.Wu@ite.com.tw>,
 Cc: linux-media@vger.kernel.org, linux-kernel@vger.kernel.org, 
  Hermes Wu <Hermes.wu@ite.com.tw>
 X-Mailer: b4 0.14.2
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1796793020; l=3425;
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1796793020; l=1180;
  i=Hermes.wu@ite.com.tw; s=20241230; h=from:subject:message-id;
- bh=PPYeXzzV0boV2/ce0a2US/bYUMRgGRZ0frrawDnSXfo=;
- b=+f30JEpU9XEX+EnBuOdX8a+oT+UND8FlVKKmfP/W1dijTYjDa2NpRl5JjoNF/LNq6thaYQhSg
- 2y1Jj8gEgxTCkwXQ7a5+Cqel4SLqB/haOJ1l64nixtiFSrjAVbaQUuQ
+ bh=5ytO3l3SwtgxFnOlSyfpdId2/Q+k8uPFfXhV6IPB/sE=;
+ b=+IE2VLGAXr2CYChZ2kYeFxXOaU74EZXJtBsYUIAhSVoow3LRHVf2+0lkOExYfizU1Lp5/17Ms
+ dy9Mo6ZhL/rDgJ/YSJmfHCbz3Wee8hF9PgXqT7m117YfJkhS5GI/OIY
 X-Developer-Key: i=Hermes.wu@ite.com.tw; a=ed25519;
  pk=qho5Dawp2WWj9CGyjtJ6/Y10xH8odjRdS6SXDaDAerU=
 X-Endpoint-Received: by B4 Relay for Hermes.wu@ite.com.tw/20241230 with auth_id=310
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-Some CSI-2 receivers, such as rkisp1, sun6i-mipi-csi2 and qcom-camss,
-read V4L2_CID_PIXEL_RATE from the transmitter directly instead of using
-v4l2_get_link_freq(). The driver has no such control, so it can't be
-used with them.
+it6625_remove() cancels hpd_delayed_work before it unregisters the
+subdev. A VIDIOC_S_EDID that arrives in between calls
+it6625_enable_hpd(), which queues the work again, and the work then
+runs after remove has returned and the device data has been freed.
 
-Add a read-only V4L2_CID_PIXEL_RATE control that follows the pixel clock
-the firmware reports for the HDMI input. In split mode each output port
-carries half of the image, so the control reports half of that rate.
-Input-change updates clear the control when no stable input is
-observed.
+Use disable_delayed_work_sync() so that the work can't be queued again
+once remove has stopped it.
 
+Fixes: 142e5f00bd57 ("media: i2c: add driver for ITE IT6625/IT6626")
 Signed-off-by: Hermes Wu <Hermes.wu@ite.com.tw>
 ---
- drivers/media/i2c/it6625.c | 35 +++++++++++++++++++++++++++++++++--
- 1 file changed, 33 insertions(+), 2 deletions(-)
+ drivers/media/i2c/it6625.c | 2 +-
+ 1 file changed, 1 insertion(+), 1 deletion(-)
 
 diff --git a/drivers/media/i2c/it6625.c b/drivers/media/i2c/it6625.c
-index 62bb8bd91077cf032f8c00ab4459c35329c3866d..34d3c44d1b30e39f9870e9da63658e2c4666a35e 100644
+index 34d3c44d1b30e39f9870e9da63658e2c4666a35e..f54f6c561b25f7805052eae21ac78011a8c83b3d 100644
 --- a/drivers/media/i2c/it6625.c
 +++ b/drivers/media/i2c/it6625.c
-@@ -336,6 +336,7 @@ struct it6625 {
- 	struct v4l2_ctrl *ctrl_audio_sampling_rate;
- 	struct v4l2_ctrl *ctrl_audio_present;
- 	struct v4l2_ctrl *ctrl_audio_type;
-+	struct v4l2_ctrl *ctrl_pixel_rate;
+@@ -3176,7 +3176,7 @@ static void it6625_remove(struct i2c_client *client)
+ 		timer_shutdown_sync(&it6625->timer);
  
- 	struct delayed_work hpd_delayed_work;
+ 	cancel_work_sync(&it6625->polling_work);
+-	cancel_delayed_work_sync(&it6625->hpd_delayed_work);
++	disable_delayed_work_sync(&it6625->hpd_delayed_work);
  
-@@ -1169,6 +1170,25 @@ static int it6625_audio_event(struct it6625 *it6625)
- 	return ret;
- }
- 
-+/*
-+ * Pixel rate on each output port: the pixel clock the firmware measures
-+ * on the HDMI input, halved in split mode where each port carries half
-+ * of the image; 0 without a stable input.
-+ */
-+static int it6625_s_ctrl_pixel_rate(struct v4l2_subdev *sd)
-+{
-+	struct it6625 *it6625 = sd_to_6625(sd);
-+	u64 pclk = 0;
-+
-+	if (!no_signal(it6625)) {
-+		scoped_guard(mutex, &it6625->it6625_lock)
-+			pclk = it6625_get_pclk(it6625);
-+	}
-+
-+	return v4l2_ctrl_s_ctrl_int64(it6625->ctrl_pixel_rate,
-+				      div_u64(pclk, it6625->port_num));
-+}
-+
- static int it6625_v4l2_sd_ctrl_update(struct v4l2_subdev *sd)
- {
- 	int ret;
-@@ -1177,7 +1197,11 @@ static int it6625_v4l2_sd_ctrl_update(struct v4l2_subdev *sd)
- 	if (ret)
- 		return ret;
- 
--	return it6625_audio_event(sd_to_6625(sd));
-+	ret = it6625_audio_event(sd_to_6625(sd));
-+	if (ret)
-+		return ret;
-+
-+	return it6625_s_ctrl_pixel_rate(sd);
- }
- 
- static int it6625_enable_stream_locked(struct it6625 *it6625, bool enable)
-@@ -1410,6 +1434,10 @@ static void it6625_irq_format_change(struct it6625 *it6625)
- 	};
- 	int ret;
- 
-+	ret = it6625_s_ctrl_pixel_rate(sd);
-+	if (ret)
-+		v4l2_dbg(1, debug, sd, "Failed to update the pixel rate");
-+
- 	/* the audio rate is only valid while the video is stable */
- 	it6625_audio_event(it6625);
- 
-@@ -2169,7 +2197,7 @@ static int it6625_v4l2_init_controls(struct v4l2_subdev *sd)
- 	struct it6625 *it6625 = sd_to_6625(sd);
- 	struct v4l2_ctrl_handler *hdl = &it6625->hdl;
- 
--	v4l2_ctrl_handler_init(hdl, 4);
-+	v4l2_ctrl_handler_init(hdl, 5);
- 
- 	it6625->ctrl_5v_detect =
- 		v4l2_ctrl_new_std(hdl, NULL, V4L2_CID_DV_RX_POWER_PRESENT,
-@@ -2185,6 +2213,9 @@ static int it6625_v4l2_init_controls(struct v4l2_subdev *sd)
- 		v4l2_ctrl_new_std_menu(hdl, NULL, V4L2_CID_DV_RX_AUDIO_TYPE,
- 				       V4L2_DV_RX_AUDIO_TYPE_ONE_BIT, 0,
- 				       V4L2_DV_RX_AUDIO_TYPE_LPCM);
-+	it6625->ctrl_pixel_rate =
-+		v4l2_ctrl_new_std(hdl, NULL, V4L2_CID_PIXEL_RATE, 0, INT_MAX, 1,
-+				  0);
- 	if (hdl->error) {
- 		v4l2_err(sd, "Failed to initialize controls");
- 		v4l2_ctrl_handler_free(hdl);
+ 	v4l2_async_unregister_subdev(sd);
+ 	v4l2_device_unregister_subdev(sd);
 
 -- 
 2.34.1
