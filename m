@@ -1,59 +1,65 @@
-From: Kyle Hendry <khendry@reliablecontrols.com>
-Date: Wed, 09 Dec 2026 09:50:30 -0800
-Subject: [PATCH net-next v2 3/3] ARM: dts: renesas: r9a06g032: Add resets
- to mii converter
+From: Zhongyuan Zhang <zhongyuan026@gmail.com>
+Subject: [PATCH 0/5] arm64: dts: qcom: sm8550-xiaomi-ishtar: Follow-up
+ fixes
+Date: Wed, 09 Dec 2026 19:15:45 +0100
+Message-Id: <20261209-upstream-ishtar-dts-fixes-v1-0-361388b8e19c@gmail.com>
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261209-miic-reset-consumer-v2-3-6fb77b895200@reliablecontrols.com>
-References: <20261209-miic-reset-consumer-v2-0-6fb77b895200@reliablecontrols.com>
-In-Reply-To: <20261209-miic-reset-consumer-v2-0-6fb77b895200@reliablecontrols.com>
-To: =?utf-8?q?Cl=C3=A9ment_L=C3=A9ger?= <clement.leger@linux.dev>, 
- Andrew Lunn <andrew+netdev@lunn.ch>, 
- "David S. Miller" <davem@davemloft.net>, Eric Dumazet <edumazet@kernel.org>, 
- Jakub Kicinski <kuba@kernel.org>, Paolo Abeni <pabeni@redhat.com>, 
+X-B4-Tracking: v=1; b=H4sIAAAAAAAC/yWMSw7CMAxEr1J5jaFNQyq4CmKRj0uC1A92ipCq3
+ p0Ulm9m3qwgxIkErtUKTO8kaRoLNIcKfLTjgzCFwqBqZRpVX3CZJTPZAZPEbBlDFuzThwSDIV2
+ 3unVd56H4M9OvKPrt/mdZ3JN83g/3hbNC6NiOPu7Ry0/DyfJgNPYTY3c8w7Z9AdYGWJOiAAAA
+X-Change-ID: 20261209-upstream-ishtar-dts-fixes-d6e40343b77c
+To: Bjorn Andersson <andersson@kernel.org>, 
+ Konrad Dybcio <konradybcio@kernel.org>, Abel Vesa <abelvesa@kernel.org>, 
  Rob Herring <robh@kernel.org>, Krzysztof Kozlowski <krzk+dt@kernel.org>, 
- Conor Dooley <conor+dt@kernel.org>, 
- Geert Uytterhoeven <geert+renesas@glider.be>, 
- Magnus Damm <magnus.damm@gmail.com>, 
- Lad Prabhakar <prabhakar.mahadev-lad.rj@bp.renesas.com>, 
- Andrew Lunn <andrew@lunn.ch>, Heiner Kallweit <hkallweit1@gmail.com>, 
- Russell King <linux@armlinux.org.uk>
-Cc: linux-renesas-soc@vger.kernel.org, netdev@vger.kernel.org, 
- devicetree@vger.kernel.org, Kyle Hendry <khendry@reliablecontrols.com>
-X-Mailer: b4 0.14.3
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1796838632; l=852;
- i=khendry@reliablecontrols.com; s=20260813; h=from:subject:message-id;
- bh=4DLahx7bFrolBVikiLus5eSLykEi5+Q78iQybZ5ztik=;
- b=I7Qo+uRLn2OiJzq7LuXRNfwW4d2gPQW75h4SQCp03vux8kawE8aVkrr588VMsu8uphEiCoj54
- 7dCDYO0VdEHBkNa3LPHJBZqrqRz81ZQ3wT3ZK4LQgg07WNflNwAqp0k
-X-Developer-Key: i=khendry@reliablecontrols.com; a=ed25519;
- pk=gbK6oghz3qBlBiaGCsEzALLOtj5VklmsuolHQNhDV5M=
-X-Endpoint-Received: by B4 Relay for khendry@reliablecontrols.com/20260813 with auth_id=946
+ Conor Dooley <conor+dt@kernel.org>
+Cc: linux-arm-msm@vger.kernel.org, devicetree@vger.kernel.org, 
+ linux-kernel@vger.kernel.org, phone-devel@vger.kernel.org, 
+ Zhongyuan Zhang <zhongyuan026@gmail.com>
+X-Mailer: b4 0.16.0
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1796840151; l=1619;
+ i=zhongyuan026@gmail.com; s=20261204; h=from:subject:message-id;
+ bh=tJU4KJfjXne/42UjQYRlDK48WR3z6McqmRtMmsaT2iQ=;
+ b=uf7tbug8qj5Y+UT72NqDW6bbtIQIxGMqI9laQkQWKvG/t9H0IU+TAwiss/LZgp8g0nsRSYY43
+ HN/Q7Ub1YwsA29YFyUOnrJhXuxJw+Rr42fE/Y48sU8Nk4K0T4s5iPsZ
+X-Developer-Key: i=zhongyuan026@gmail.com; a=ed25519;
+ pk=LXUzJruFhHk72kGUipnMzWjZmowP81WocjfgTfEt5CU=
+X-Endpoint-Received: by B4 Relay for zhongyuan026@gmail.com/20261204 with auth_id=1741
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-Add references to the resets in the system driver that the miic uses
+Fixes for the Xiaomi 13 Ultra devicetree applied as d8c28a57051b, from
+an automated review of v1 [1] that I only acted on after it had been
+applied: a reserved-memory overlap, the PM8550VS PMICs left disabled,
+the PM8010 LDO6 input, the sleep clock and a node name.
 
-Signed-off-by: Kyle Hendry <khendry@reliablecontrols.com>
+Tested on the phone: no reserved-memory overlap warning at boot, the
+PM8550VS temperature alarms and thermal zones are registered, no
+regulator errors; dtbs_check W=1 reports nothing for this board.
+
+Two points of that review do not apply to this board: orientation-gpios
+(pmic_glink_altmode sets the switch orientation on every notification,
+and GPIO 11 is one line of an I2C pair here) and a vcc-supply for the
+FSA4480 (optional in the binding, and the vendor devicetree names no
+supply for it).
+
+[1] https://sashiko.dev/#/patchset/20261204-upstream-ishtar-dts-v1-0-b11242304cd1@gmail.com
+
 ---
- arch/arm/boot/dts/renesas/r9a06g032.dtsi | 3 +++
- 1 file changed, 3 insertions(+)
+Zhongyuan Zhang (5):
+      arm64: dts: qcom: sm8550-xiaomi-ishtar: Drop the overlapping AOP image region
+      arm64: dts: qcom: sm8550-xiaomi-ishtar: Enable the PM8550VS PMICs
+      arm64: dts: qcom: sm8550-xiaomi-ishtar: Supply PM8010 LDO6 from BOB1
+      arm64: dts: qcom: sm8550-xiaomi-ishtar: Correct the sleep clock frequency
+      arm64: dts: qcom: sm8550-xiaomi-ishtar: Rename the VPH_PWR regulator node
 
-diff --git a/arch/arm/boot/dts/renesas/r9a06g032.dtsi b/arch/arm/boot/dts/renesas/r9a06g032.dtsi
-index 8645bab7ee23..ff8aa411d0df 100644
---- a/arch/arm/boot/dts/renesas/r9a06g032.dtsi
-+++ b/arch/arm/boot/dts/renesas/r9a06g032.dtsi
-@@ -462,6 +462,9 @@ eth_miic: eth-miic@44030000 {
- 				 <&sysctrl R9A06G032_CLK_RMII_REF>,
- 				 <&sysctrl R9A06G032_HCLK_SWITCH_RG>;
- 			clock-names = "mii_ref", "rgmii_ref", "rmii_ref", "hclk";
-+			resets = <&sysctrl R9A06G032_RST_TS>,
-+				 <&sysctrl R9A06G032_RST_MIIC>;
-+			reset-names = "tsrst", "crst";
- 			power-domains = <&sysctrl>;
- 			status = "disabled";
- 
+ arch/arm64/boot/dts/qcom/sm8550-xiaomi-ishtar.dts | 49 +++++++++++++----------
+ 1 file changed, 28 insertions(+), 21 deletions(-)
+---
+base-commit: 6c353dcfe604092f223c2b4f133925a1c4a9d07b
+change-id: 20261209-upstream-ishtar-dts-fixes-d6e40343b77c
 
--- 
-2.53.0
+Best regards,
+--  
+Zhongyuan Zhang <zhongyuan026@gmail.com>
 
