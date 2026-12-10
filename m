@@ -1,11 +1,11 @@
 From: Christopher Griffin <christophergriffin05@gmail.com>
-Date: Thu, 10 Dec 2026 12:04:05 -0600
-Subject: [PATCH ath-next 1/4] wifi: ath12k: send no WMI command before the
- firmware is ready
+Date: Thu, 10 Dec 2026 12:04:06 -0600
+Subject: [PATCH ath-next 2/4] wifi: ath12k: keep CRASH_FLUSH set until the
+ CE rings are set up again
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261210-b4-ath12k-recovery-ce-rings-v1-1-013c29fd2719@gmail.com>
+Message-Id: <20261210-b4-ath12k-recovery-ce-rings-v1-2-013c29fd2719@gmail.com>
 References: <20261210-b4-ath12k-recovery-ce-rings-v1-0-013c29fd2719@gmail.com>
 In-Reply-To: <20261210-b4-ath12k-recovery-ce-rings-v1-0-013c29fd2719@gmail.com>
 To: Jeff Johnson <jjohnson@kernel.org>
@@ -21,66 +21,60 @@ Cc: Baochen Qiang <baochen.qiang@oss.qualcomm.com>,
  ath12k@lists.infradead.org, 
  Christopher Griffin <christophergriffin05@gmail.com>
 X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1796925844; l=4807;
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1796925844; l=4358;
  i=christophergriffin05@gmail.com; s=20261024; h=from:subject:message-id;
- bh=XhUWuEIEUI7o5WWGS1v0CgxhZiOkYhH4YfKET7LDxHY=;
- b=Od+mC9lQ8qk03wbBfUMgihAs7qsySdOdmk43QzyKxcB7+ZQltzIs5hyBk4QDC4u0MXnBosSWV
- EpZDotKvi5tDvC+RM6+FB/yNmayIrA8WcFLWMlWPRBw9+BtpqInH6Hb
+ bh=rOhHaRwsoWtsAgpgFy3lZzqZgTQqw/TLObT/PbBE88I=;
+ b=6Ggf1jwzE0t4eR3Mbf//+6ddCGK4+StDKQFeS++uI97JlASLjLOAtRFPYW4GYXwBlaLFSht9p
+ nQcd6LZk0tbBYSkrr6FcQHNoTge5oaR19jtJUiB2Gj3giRN9UNiyP8D
 X-Developer-Key: i=christophergriffin05@gmail.com; a=ed25519;
  pk=oa9tkTNpiGoFWdGvpDHXLSobApmsh9BfrJRJrRJAvWA=
 X-Endpoint-Received: by B4 Relay for christophergriffin05@gmail.com/20261024 with auth_id=1309
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-When the firmware crashes, the driver loads it again and sets it up
-in ath12k_core_reconfigure_on_crash(). mac80211 learns of the restart
-only after that, when ath12k_core_restart() calls
-ieee80211_restart_hw(). Until then it keeps calling into the driver,
-and nothing holds back the WMI commands of those calls. On an AP
-hostapd is enough to send some: with bss_load_update_period set it
-reads the channel survey and updates the beacon of each BSS every few
-seconds.
+After a firmware crash ath12k_core_reconfigure_on_crash() frees the
+HAL memory with ath12k_hal_srng_deinit(), allocates it again with
+ath12k_hal_srng_init() and clears ATH12K_FLAG_CRASH_FLUSH. The CE
+rings get their new pointers later, in ath12k_ce_init_pipes(), which
+ath12k_core_qmi_firmware_ready() calls once the firmware has been
+started. Until then a CE source ring keeps the tp_addr that
+ath12k_hal_srng_setup() gave it before the crash:
 
-Two failures were seen on QCN9274. In the first the command is sent
-while the HAL memory is freed and allocated again, through the CE
-ring of the WMI pipe, which still points into the freed block:
+	srng->u.src_ring.tp_addr = (void *)(hal->rdp.vaddr + ring_id);
+
+and hal->rdp.vaddr is the memory that was freed. CRASH_FLUSH is what
+makes ath12k_ce_send() leave the rings alone, so with the flag clear
+a sender reads the ring's tail pointer through the stale address.
+That is the fault shown in the previous patch:
 
  Unable to handle kernel paging request at virtual address ffffffc08271510c
  pc : ath12k_hal_srng_access_begin+0x8/0x30 [ath12k]
  lr : ath12k_ce_send+0x10c/0x300 [ath12k]
- Call trace:
-  ath12k_hal_srng_access_begin+0x8/0x30 [ath12k] (P)
-  ath12k_htc_send+0x178/0x420 [ath12k]
-  ath12k_wmi_cmd_send+0x2c/0x184 [ath12k]
-  ath12k_wmi_pdev_bss_chan_info_request+0x6c/0x100 [ath12k]
-  ath12k_mac_op_get_survey+0x200/0x264 [ath12k]
-  ieee80211_dump_survey+0x38/0x5c [mac80211]
-  nl80211_dump_survey+0xf0/0x184 [cfg80211]
- Kernel panic - not syncing: Oops: Fatal exception in interrupt
 
-In the second the rings are valid again, and a beacon update comes
-while ath12k_core_start() brings the new firmware up. A command that
-finds an HTC credit on the WMI endpoint is sent at once, whether the
-firmware has reported ready or not. HTC debug shows it on two cards
-of one AP: one command on the first and two on the second took the
-credits the endpoint had left and went out 18 and 17 ms before the
-"Target ready!" of the HTC handshake, ahead of WMI_INIT_CMDID. The
-next command waited for a credit and failed after three seconds with
--ESHUTDOWN, so the firmware had crashed again by then. Its ready
-event never came:
+The page offset 0x10c is 4 * 67, and ring 67 is
+HAL_SRNG_RING_ID_CE0_SRC + 3: the source ring of CE 3, the pipe for
+WMI commands to the target. On this arm64 system the block was
+remapped and its mapping is gone, so the read faults; with a direct
+mapping it reads freed memory. Seen from ath12k_mac_op_get_survey()
+and from ath12k_mac_op_hw_scan(), both times with this page offset.
 
- failed to receive wmi unified ready event: -110
- failed to start core: -110
- failed to reconfigure driver on crash recovery
+The previous patch keeps WMI commands out of that window. HTT
+messages do not pass ath12k_wmi_cmd_send(): they go to
+ath12k_htc_send() directly, and a write to the htt_stats_reset
+debugfs file, for one, sends such a message without a look at the
+device state. No fault was seen from a sender of that kind.
 
-Until its ready event the firmware gets one WMI command,
-WMI_INIT_CMDID, from ath12k_core_start() itself. Keep that state in a
-new device flag, ATH12K_FLAG_WMI_READY: set it when the ready event
-arrives and clear it in ath12k_wmi_detach(), which
-ath12k_core_reconfigure_on_crash() calls before it frees the HAL
-memory. While the flag is clear, ath12k_wmi_cmd_send() fails every
-other command with -ESHUTDOWN, the error it already returns for a
-command that fails while ATH12K_FLAG_CRASH_FLUSH is set. mac80211
-configures the interfaces again once the hardware has been restarted.
+Clear the flag in ath12k_core_qmi_firmware_ready(), right after
+ath12k_ce_init_pipes(), instead. ath12k_core_start_firmware(), which
+runs in between, talks to the firmware over QMI and needs no CE send.
+
+The FW_READY handler in qmi.c cleared the flag as well, before it
+called that function for a device that was not up. That is also the
+path of a device that is powered up again after a recovery that
+failed, with the HAL memory freed and not allocated again. Before the
+previous patch a beacon update got to ath12k_ce_send() there, 0.15 s
+after the firmware had reported its version, and faulted on the same
+page offset. Drop that clear, so that the one after
+ath12k_ce_init_pipes() is the only one.
 
 The change and this message were written with Claude, an AI coding
 assistant.
@@ -90,58 +84,49 @@ Tested-on: QCN9274 hw2.0 PCI WLAN.WBE.1.6-01243-QCAHKSWPL_SILICONZ-1
 Fixes: d889913205cf ("wifi: ath12k: driver for Qualcomm Wi-Fi 7 devices")
 Signed-off-by: Christopher Griffin <christophergriffin05@gmail.com>
 ---
- drivers/net/wireless/ath/ath12k/core.h |  1 +
- drivers/net/wireless/ath/ath12k/wmi.c  | 11 +++++++++++
- 2 files changed, 12 insertions(+)
+ drivers/net/wireless/ath/ath12k/core.c | 8 ++++++--
+ drivers/net/wireless/ath/ath12k/qmi.c  | 2 --
+ 2 files changed, 6 insertions(+), 4 deletions(-)
 
-diff --git a/drivers/net/wireless/ath/ath12k/core.h b/drivers/net/wireless/ath/ath12k/core.h
-index 172a02dd24e1e..94cfcf1868ea9 100644
---- a/drivers/net/wireless/ath/ath12k/core.h
-+++ b/drivers/net/wireless/ath/ath12k/core.h
-@@ -288,6 +288,7 @@ enum ath12k_dev_flags {
- 	ATH12K_FLAG_FTM_SEGMENTED,
- 	ATH12K_FLAG_FIXED_MEM_REGION,
- 	ATH12K_FLAG_MULTI_MSI_VECTORS,
-+	ATH12K_FLAG_WMI_READY,
- };
- 
- struct ath12k_tx_conf {
-diff --git a/drivers/net/wireless/ath/ath12k/wmi.c b/drivers/net/wireless/ath/ath12k/wmi.c
-index 561b76b5b6cc8..d1dd491eeba12 100644
---- a/drivers/net/wireless/ath/ath12k/wmi.c
-+++ b/drivers/net/wireless/ath/ath12k/wmi.c
-@@ -436,6 +436,14 @@ int ath12k_wmi_cmd_send(struct ath12k_wmi_pdev *wmi, struct sk_buff *skb,
- 
- 	might_sleep();
- 
-+	/* Before its ready event the firmware takes the init command only.
-+	 * That holds again while the driver sets the firmware up after a
-+	 * firmware crash, when mac80211 does not know of the restart yet.
-+	 */
-+	if (cmd_id != WMI_INIT_CMDID &&
-+	    !test_bit(ATH12K_FLAG_WMI_READY, &wmi_ab->ab->dev_flags))
-+		return -ESHUTDOWN;
-+
- 	wait_event_timeout(wmi_ab->tx_credits_wq, ({
- 		ret = ath12k_wmi_cmd_send_nowait(wmi, skb, cmd_id);
- 
-@@ -7398,6 +7406,7 @@ static int ath12k_ready_event(struct ath12k_base *ab, struct sk_buff *skb)
- 		return ret;
+diff --git a/drivers/net/wireless/ath/ath12k/core.c b/drivers/net/wireless/ath/ath12k/core.c
+index 65cc8ba2342c5..e4f78a8edf5a0 100644
+--- a/drivers/net/wireless/ath/ath12k/core.c
++++ b/drivers/net/wireless/ath/ath12k/core.c
+@@ -1431,6 +1431,12 @@ int ath12k_core_qmi_firmware_ready(struct ath12k_base *ab)
+ 		goto err_firmware_stop;
  	}
  
-+	set_bit(ATH12K_FLAG_WMI_READY, &ab->dev_flags);
- 	complete(&ab->wmi_ab.unified_ready);
- 	return 0;
- }
-@@ -11231,6 +11240,8 @@ void ath12k_wmi_detach(struct ath12k_base *ab)
- {
- 	int i;
- 
-+	clear_bit(ATH12K_FLAG_WMI_READY, &ab->dev_flags);
++	/* After a firmware crash the CE rings kept pointing into the HAL
++	 * memory that ath12k_hal_srng_deinit() freed. They are valid again
++	 * from here on, so ath12k_ce_send() may use them.
++	 */
++	clear_bit(ATH12K_FLAG_CRASH_FLUSH, &ab->dev_flags);
 +
- 	/* TODO: Deinit wmi resource specific to SOC as required */
+ 	ret = ath12k_dp_cmn_device_init(ath12k_ab_to_dp(ab));
+ 	if (ret) {
+ 		ath12k_err(ab, "failed to init DP: %d\n", ret);
+@@ -1510,8 +1516,6 @@ static int ath12k_core_reconfigure_on_crash(struct ath12k_base *ab)
+ 	if (ret)
+ 		return ret;
  
- 	for (i = 0; i < ab->htc.wmi_ep_count; i++)
+-	clear_bit(ATH12K_FLAG_CRASH_FLUSH, &ab->dev_flags);
+-
+ 	ret = ath12k_core_qmi_firmware_ready(ab);
+ 	if (ret)
+ 		goto err_hal_srng_deinit;
+diff --git a/drivers/net/wireless/ath/ath12k/qmi.c b/drivers/net/wireless/ath/ath12k/qmi.c
+index 3b60d624b0aa5..e9b98182c5dac 100644
+--- a/drivers/net/wireless/ath/ath12k/qmi.c
++++ b/drivers/net/wireless/ath/ath12k/qmi.c
+@@ -4534,8 +4534,6 @@ static void ath12k_qmi_driver_event_work(struct work_struct *work)
+ 				break;
+ 			}
+ 
+-			clear_bit(ATH12K_FLAG_CRASH_FLUSH,
+-				  &ab->dev_flags);
+ 			ret = ath12k_core_qmi_firmware_ready(ab);
+ 			if (!ret)
+ 				set_bit(ATH12K_FLAG_QMI_FW_READY_COMPLETE,
 
 -- 
 2.43.0
