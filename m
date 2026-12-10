@@ -1,32 +1,32 @@
 From: Daniel Turull <daniel.turull@ericsson.com>
-Date: Thu, 10 Dec 2026 14:14:24 +0000
-Subject: [blacksail][PATCH 5/8] busybox: fix CVE-2026-88831
+Date: Thu, 10 Dec 2026 14:14:25 +0000
+Subject: [blacksail][PATCH 6/8] busybox: fix CVE-2026-88840
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261210-busybox-cves-v1-5-ad6613d300d8@ericsson.com>
+Message-Id: <20261210-busybox-cves-v1-6-ad6613d300d8@ericsson.com>
 References: <20261210-busybox-cves-v1-0-ad6613d300d8@ericsson.com>
 In-Reply-To: <20261210-busybox-cves-v1-0-ad6613d300d8@ericsson.com>
 To: openembedded-core@lists.openembedded.org
 Cc: Daniel Turull <daniel.turull@ericsson.com>
 X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1796912072; l=6736;
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1796912072; l=2917;
  i=daniel.turull@ericsson.com; s=20261019; h=from:subject:message-id;
- bh=GAl+M2er2EoJy7G+tKNOyXPPCVb47Z5Y9AHRogvgsOE=;
- b=za+bjdQop3GwcsRzIyeHI0clU+AGda/8/d9eIi4vz64FtrIIggtRHu4/NIvxX0JcRl0k5Gm6q
- ubTncjweReFD6vH6E3vOeJB0E69RezpJPsglWcy+F+an62veEZR3fJt
+ bh=iE4ZDcCF7rWQjkzcDtNUV2eUL/UNTC8f4snu8eaY4qg=;
+ b=mc1amuBoGhRobw/p0ASpRfaxGknWHEfDvIR4y0/N4svpb3y9MU9RkHtceeXcflnuNO/2TX5XL
+ 0n8mJg9cvXiAIVF9lLwO8cBK0qxrxMyyiRus11/erdHz1l6akQmC8yM
 X-Developer-Key: i=daniel.turull@ericsson.com; a=ed25519;
  pk=1QF/qsfvjFl7t7iTI/kFZLai0GKLGnc1IqJ5WJopBbY=
 X-Endpoint-Received: by B4 Relay for daniel.turull@ericsson.com/20261019 with auth_id=1240
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-Backport patch to fix CVE-2026-88831.
+Backport patch to fix CVE-2026-88840.
 
 References:
-  https://nvd.nist.gov/vuln/detail/CVE-2026-88831
+  https://nvd.nist.gov/vuln/detail/CVE-2026-88840
 
 Upstream fix:
-  https://github.com/vda-linux/busybox_mirror/commit/339e3c62f5bcf252839c8abca5325f48a22f21aa
+  https://github.com/vda-linux/busybox_mirror/commit/e97224f8fbad11a4d00feaec3391c27ed773f147
 
 Tested with ptest:
 Before: PASSED: 701, FAILED: 0, SKIPPED: 94, ABORTED: 0
@@ -34,163 +34,64 @@ After: PASSED: 701, FAILED: 0, SKIPPED: 94, ABORTED: 0
 
 Signed-off-by: Daniel Turull <daniel.turull@ericsson.com>
 ---
- .../busybox/busybox/CVE-2026-88831.patch           | 138 +++++++++++++++++++++
- meta/recipes-core/busybox/busybox_1.38.0.bb        |   1 +
- 2 files changed, 139 insertions(+)
+ .../busybox/busybox/CVE-2026-88840.patch           | 39 ++++++++++++++++++++++
+ meta/recipes-core/busybox/busybox_1.38.0.bb        |  1 +
+ 2 files changed, 40 insertions(+)
 
-diff --git a/meta/recipes-core/busybox/busybox/CVE-2026-88831.patch b/meta/recipes-core/busybox/busybox/CVE-2026-88831.patch
+diff --git a/meta/recipes-core/busybox/busybox/CVE-2026-88840.patch b/meta/recipes-core/busybox/busybox/CVE-2026-88840.patch
 new file mode 100644
-index 0000000000..8a3babd677
+index 0000000000..a90204dcc7
 --- /dev/null
-+++ b/meta/recipes-core/busybox/busybox/CVE-2026-88831.patch
-@@ -0,0 +1,138 @@
-+From 17349ae6d43e7a737bd2e543b569cbf68f80bf54 Mon Sep 17 00:00:00 2001
++++ b/meta/recipes-core/busybox/busybox/CVE-2026-88840.patch
+@@ -0,0 +1,39 @@
++From 351e247b0d87ff804aacda2293a59590f051292c Mon Sep 17 00:00:00 2001
 +From: Denys Vlasenko <vda.linux@googlemail.com>
-+Date: Mon, 21 Sep 2026 04:40:37 +0200
-+Subject: [PATCH] httpd: fix handling of "D:1.2.3/999"
-+
-+An error in allow/deny rule should be interpreted as D:0/0
-+("deny all") but was interpreted as D:IP/0. Fix this.
-+
-+function                                             old     new   delta
-+parse_conf                                          1323    1330      +7
++Date: Tue, 22 Sep 2026 02:38:38 +0200
++Subject: [PATCH] tls: fix off-by-one access past the end of the received
++ packet.
 +
 +Signed-off-by: Denys Vlasenko <vda.linux@googlemail.com>
 +
-+CVE: CVE-2026-88831
-+Upstream-Status: Backport [https://github.com/vda-linux/busybox_mirror/commit/339e3c62f5bcf252839c8abca5325f48a22f21aa]
++CVE: CVE-2026-88840
++Upstream-Status: Backport [https://github.com/vda-linux/busybox_mirror/commit/e97224f8fbad11a4d00feaec3391c27ed773f147]
 +Signed-off-by: Daniel Turull <daniel.turull@ericsson.com>
 +---
-+ networking/httpd.c | 32 ++++++++++++++++++--------------
-+ 1 file changed, 18 insertions(+), 14 deletions(-)
++ networking/tls.c | 6 ++++--
++ 1 file changed, 4 insertions(+), 2 deletions(-)
 +
-+diff --git a/networking/httpd.c b/networking/httpd.c
-+index ad59493d7..bc446a838 100644
-+--- a/networking/httpd.c
-++++ b/networking/httpd.c
-+@@ -41,7 +41,7 @@
-+  * H:/serverroot     # define the server root. It will override -h
-+  * A:172.20.         # Allow address from 172.20.0.0/16
-+  * A:10.0.0.0/25     # Allow any address from 10.0.0.0-10.0.0.127
-+- * A:10.0.0.0/255.255.255.128  # Allow any address that previous set
-++ * A:10.0.0.0/255.255.255.128  # Same as the previous
-+  * A:127.0.0.1       # Allow local loopback connections
-+  * D:*               # Deny from other IP connections
-+  * E404:/path/e404.html # /path/e404.html is the 404 (not found) error page
-+@@ -63,7 +63,7 @@
-+  * Deny/Allow IP logic:
-+  *  - Default is to allow all (Allow all (A:*) is a no-op).
-+  *  - Deny rules take precedence over allow rules.
-+- *  - "Deny all" rule (D:*) is applied last.
-++ *  - However, "Deny all" rule (D:*) is applied last.
-+  *
-+  * Example:
-+  *   1. Allow only specified addresses
-+@@ -381,8 +381,8 @@ typedef struct Htaccess {
-+ /* Must have "next" as a first member */
-+ typedef struct Htaccess_IP {
-+ 	struct Htaccess_IP *next;
-+-	unsigned ip;
-+-	unsigned mask;
-++	uint32_t ip;   /* host-endian */
-++	uint32_t mask; /* host-endian */
-+ 	int allow_deny;
-+ } Htaccess_IP;
-+ #endif
-+@@ -653,11 +653,11 @@ static ALWAYS_INLINE void free_Htaccess_IP_list(Htaccess_IP **pptr)
-+ #if ENABLE_FEATURE_HTTPD_ACL_IP
-+ /* Returns presumed mask width in bits or < 0 on error.
-+  * Updates strp, stores IP at provided pointer */
-+-static int scan_ip(const char **strp, unsigned *ipp, unsigned char endc)
-++static int scan_ip(const char **strp, uint32_t *ipp, unsigned char endc)
-+ {
-+ 	const char *p = *strp;
-+ 	int auto_mask = 8;
-+-	unsigned ip = 0;
-++	uint32_t ip = 0;
-+ 	int j;
++diff --git a/networking/tls.c b/networking/tls.c
++index a75642045..6ae51244d 100644
++--- a/networking/tls.c
+++++ b/networking/tls.c
++@@ -2467,7 +2467,9 @@ static void get_client_hello(tls_state_t *tls)
++ 	p += 2;
++ 	len -= 2;
 + 
-+ 	if (*p == '/')
-+@@ -695,10 +695,10 @@ static int scan_ip(const char **strp, unsigned *ipp, unsigned char endc)
-+ }
-+ 
-+ /* Returns 0 on success. Stores IP and mask at provided pointers */
-+-static int scan_ip_mask(const char *str, unsigned *ipp, unsigned *maskp)
-++static int scan_ip_mask(const char *str, uint32_t *ipp, uint32_t *maskp)
-+ {
-+ 	int i;
-+-	unsigned mask;
-++	uint32_t mask;
-+ 	char *p;
-+ 
-+ 	i = scan_ip(&str, ipp, '/');
-+@@ -713,15 +713,16 @@ static int scan_ip_mask(const char *str, unsigned *ipp, unsigned *maskp)
-+ 			/* (return 0 (success) only if it has N.N.N.N form) */
-+ 			return scan_ip(&str, maskp, '\0') - 32;
-+ 		}
-+-		if (*p)
-++		if (*p) /* 'xxx' had something apart from just digits */
-+ 			return -1;
++-	if (len < cipher_list_len) {
+++	if (len <= cipher_list_len) {
+++		/* The "<=" is subtle: it aborts even if we do have cipher list,
+++		 * but have no compression size byte after it */
++ 		bb_simple_error_msg_and_die("malformed ClientHello");
 + 	}
-++	//else: i = "automask" (the count of explicit IP components: "10.0[.]" = 16)
 + 
-+ 	if (i > 32)
-+ 		return -1;
++@@ -2522,7 +2524,7 @@ static void get_client_hello(tls_state_t *tls)
++ 	len -= cipher_list_len;
 + 
-+-	if (sizeof(unsigned) == 4 && i == 32) {
-+-		/* mask >>= 32 below may not work */
-++	if (i == 32) {
-++		/* mask >>= 32 below may not work (according to C standard) */
-+ 		mask = 0;
-+ 	} else {
-+ 		mask = 0xffffffff;
-+@@ -890,15 +891,18 @@ static int parse_conf(const char *path, int flag)
-+ 			if (scan_ip_mask(after_colon, &pip->ip, &pip->mask)) {
-+ 				/* IP{/mask} syntax error detected, protect all */
-+ 				ch = 'D';
-++				//bb_error_msg("ERR");
-++				pip->ip = 0; /* could be set before error is detected - zero it (again) */
-+ 				pip->mask = 0;
-+ 			}
-++			//bb_error_msg_and_die("ip:0x%08x mask:0x%08x", pip->ip, pip->mask);
-+ 			pip->allow_deny = ch;
-+ 			if (ch == 'D') {
-+ 				/* Deny:from_IP - prepend */
-+ 				pip->next = G.ip_a_d;
-+ 				G.ip_a_d = pip;
-+ 			} else {
-+-				/* A:from_IP - append (thus all D's precedes A's) */
-++				/* A:from_IP - append (thus all D's precede A's) */
-+ 				Htaccess_IP *prev_IP = G.ip_a_d;
-+ 				if (prev_IP == NULL) {
-+ 					G.ip_a_d = pip;
-+@@ -2045,7 +2049,7 @@ static NOINLINE void send_file_and_exit(const char *url, int what)
-+ }
++ 	/* Skip compression methods */
++-	len -= 1 + p[0];
+++	len -= 1 + p[0]; /* touching p[0] is allowed: len was > cipher_list_len */
++ 	p += 1 + p[0];
 + 
-+ #if ENABLE_FEATURE_HTTPD_ACL_IP
-+-static void if_ip_denied_send_HTTP_FORBIDDEN_and_exit(unsigned remote_ip)
-++static void if_ip_denied_send_HTTP_FORBIDDEN_and_exit(uint32_t remote_ip)
-+ {
-+ 	Htaccess_IP *cur;
-+ 
-+@@ -2337,7 +2341,7 @@ static void handle_incoming_and_exit(const len_and_sockaddr *fromAddr)
-+ 	char *urlp;
-+ 	char *tptr;
-+ #if ENABLE_FEATURE_HTTPD_ACL_IP
-+-	unsigned remote_ip;
-++	uint32_t remote_ip;
-+ #endif
-+ #if ENABLE_FEATURE_HTTPD_CGI
-+ 	unsigned total_headers_len;
++ 	/* Parse extensions if present */
 diff --git a/meta/recipes-core/busybox/busybox_1.38.0.bb b/meta/recipes-core/busybox/busybox_1.38.0.bb
-index ade802b232..fc300ff53c 100644
+index fc300ff53c..e1fe7522b4 100644
 --- a/meta/recipes-core/busybox/busybox_1.38.0.bb
 +++ b/meta/recipes-core/busybox/busybox_1.38.0.bb
-@@ -65,6 +65,7 @@ SRC_URI = "https://busybox.net/downloads/busybox-${PV}.tar.bz2;name=tarball \
-            file://CVE-2026-88832.patch \
+@@ -66,6 +66,7 @@ SRC_URI = "https://busybox.net/downloads/busybox-${PV}.tar.bz2;name=tarball \
             file://CVE-2026-88839.patch \
             file://CVE-2026-108119.patch \
-+           file://CVE-2026-88831.patch \
+            file://CVE-2026-88831.patch \
++           file://CVE-2026-88840.patch \
             "
  SRC_URI:append:libc-musl = " file://musl.cfg"
  SRC_URI:append:x86-64 = " file://sha_accel.cfg"
