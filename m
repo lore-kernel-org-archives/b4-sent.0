@@ -1,15 +1,13 @@
 From: James Sawyer <james@jamessawyer.co.uk>
-Subject: [PATCH RFC net-next 0/2] ipv4/ipv6: ignore ICMP PMTU updates for
- local routes
-Date: Thu, 10 Dec 2026 14:38:52 +0000
-Message-Id: <20261210-local-route-icmp-pmtu-v1-0-7ea407a05d22@jamessawyer.co.uk>
+Date: Thu, 10 Dec 2026 14:38:53 +0000
+Subject: [PATCH RFC net-next 1/2] ipv4: ignore ICMP PMTU updates for local
+ routes
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-X-B4-Tracking: v=1; b=H4sIAAAAAAAC/yWMSwrCMBRFt1Le2AdJkChOBRfgtDhI41UjbRLyk
- ULp3k11eO7nLJSRHDKduoUSPi674BvIXUf2ZfwT7O6NSQmlpZKCx2DNyCnU0io7RY5TqYwDzP6
- oBwOhqX1jwsPNP29P18t5yzwKe8yFbv9BrsMbtmx2WtcvfmJOz4oAAAA=
-X-Change-ID: 20261210-local-route-icmp-pmtu-e7ea486bae06
+Message-Id: <20261210-local-route-icmp-pmtu-v1-1-7ea407a05d22@jamessawyer.co.uk>
+References: <20261210-local-route-icmp-pmtu-v1-0-7ea407a05d22@jamessawyer.co.uk>
+In-Reply-To: <20261210-local-route-icmp-pmtu-v1-0-7ea407a05d22@jamessawyer.co.uk>
 To: David Ahern <dsahern@kernel.org>, Ido Schimmel <idosch@nvidia.com>, 
  "David S. Miller" <davem@davemloft.net>, Eric Dumazet <edumazet@kernel.org>, 
  Jakub Kicinski <kuba@kernel.org>, Paolo Abeni <pabeni@redhat.com>, 
@@ -17,69 +15,70 @@ To: David Ahern <dsahern@kernel.org>, Ido Schimmel <idosch@nvidia.com>,
 Cc: netdev@vger.kernel.org, Julian Anastasov <ja@ssi.bg>, 
  lvs-devel@vger.kernel.org, James Sawyer <james@jamessawyer.co.uk>
 X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1796913537; l=2685;
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1796913537; l=2301;
  i=james@jamessawyer.co.uk; s=20261203; h=from:subject:message-id;
- bh=sHvsOUuwCfTwBaIVWl5XShvMpaDyk8GeaTxO4/HFD94=;
- b=YwLESDxgY5RIhA/H3mdZBhHLLAAs68Y9JNclcLdXV+erFsre5DaOL0mWhDwYt3mYPK8okp9Iq
- sDjvNebaDIYBFPzyK3sJwPZpdGHxswUDkBDkp8Gaf6MW6U1wH0FwOqq
+ bh=YOF7jR32Xc+oqlMDQc76ZG/Xb34A51lYOQtFpdVuJu8=;
+ b=nYyq6Ih2HCtdJHVNNT2a6Gx2p/fZFvZjqPlE5WwbzQ6TxnLcNOeFezaVfKzXuoCz8RHadyURv
+ ctjEu0TkuJjAcMiLFw/qwjMC3uPuMZkgx1y7Pbyx46D4+DHcey3ZEQI
 X-Developer-Key: i=james@jamessawyer.co.uk; a=ed25519;
  pk=97d0xHacZOmlJXs5Pj8Vv8mVWW2CBNhqBLMVT3VQjis=
 X-Endpoint-Received: by B4 Relay for james@jamessawyer.co.uk/20261203 with auth_id=1733
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-The socket-less PMTU handlers, ipv4_update_pmtu() and ip6_update_pmtu(),
-apply the MTU from an ICMP error to the route for the destination of
-the quoted packet. They do not check whether that route is local. So
-any host that can reach another can lower the PMTU of the other host's
-own addresses: 127.0.0.1 and addresses on lo for IPv4, and the host's
-addresses and addresses on lo for IPv6 (not ::1). One error lasts
-ip_rt_mtu_expires / ip6_rt_mtu_expires and the next one renews it.
-With default sysctls this takes the MSS of new loopback TCP connections
-from 32741 to 548 and makes DF UDP sends to 127.0.0.1 over 600 bytes
-fail with EMSGSIZE; on IPv6 the local MSS goes from 32732 to 1208.
+ipv4_update_pmtu() looks up the route for the packet quoted in an ICMP
+error and applies the reported MTU to it. icmp_err() (for a quoted echo
+reply), the UDP error handler when no socket matches, and the IPIP,
+GRE, VTI, ESP, AH, IPComp and xfrm interface error handlers all call it
+with nothing but the quoted header to go on. If the quoted destination
+is a local address, the lookup returns the local route and the
+exception is created on the loopback nexthop.
 
-This is an RFC because commit 097576468448 ("ipv6: allow PMTU
-exceptions to local routes") allows exceptions on local routes on
-purpose, for IPVS with a local client and a tunnelled real server. As
-far as I can tell IPVS creates those through dst->ops->update_pmtu(),
-passes only outer tunnel headers to ipv4_update_pmtu() and does not
-call ip6_update_pmtu(), so these patches leave it alone. Julian, is
-there anything else that relies on the socket-less path for a local
-route?
+A local route only carries packets that are delivered locally or sent
+on by IPVS. IPVS updates the PMTU of a local virtual IP through
+dst->ops->update_pmtu() (maybe_update_pmtu()), and it only passes outer
+tunnel headers to ipv4_update_pmtu(). So an ICMP error that quotes a
+packet to a local address does not describe a path this host used.
 
-Testing: net-next 984c1923938c with and without this series, KASAN,
-in a VM, network namespaces over veth. Forged errors come from a
-second namespace.
+Any host that can reach another can use this to lower the PMTU of that
+host's 127.0.0.1, or of an address on lo. One fragmentation-needed
+error, MTU 600, quoting an echo reply from 127.0.0.1 to 127.0.0.1, on
+an otherwise default system:
 
-                                                 without     with
-  ICMP mtu 600 quoting 127.0.0.1 -> 127.0.0.1    mtu 600     no change
-  ... quoting a /32 on lo                        mtu 600     no change
-  ... quoting a remote destination (mtu 1300)    mtu 1300    mtu 1300
-  ICMP mtu 1200 for a TCP flow, in-window seq    pmtu 1200   pmtu 1200
-  PTB mtu 1280 quoting the host's own address    mtu 1280    no change
-  ... quoting a /128 on lo                       mtu 1280    no change
-  ... quoting a remote destination (mtu 1300)    mtu 1300    mtu 1300
-  IPVS: local client -> VIP on lo, IPIP to a     VIP mtu     VIP mtu
-  real server behind an MTU 1300 hop, 2 MiB      1280, ok    1280, ok
+  $ ip route get 127.0.0.1
+  local 127.0.0.1 dev lo src 127.0.0.1 uid 0
+      cache <local> expires 599sec mtu 600
 
-No KASAN, lockdep or WARN reports in either kernel. The series was
-then rebased onto 71a58f7ebc7c; neither file changed in between.
+The MSS of new loopback TCP connections drops from 32741 to 548, and
+DF UDP sends to 127.0.0.1 over 600 bytes fail with EMSGSIZE. A /32
+address on lo is affected the same way. The exception lasts
+ip_rt_mtu_expires and the next error renews it.
 
-Not tested: IPVS over IPv6, and why ::1 is not affected.
+Skip local routes in ipv4_update_pmtu(). Socket-based updates
+(ipv4_sk_update_pmtu(), tcp_v4_err()) are unchanged.
 
+Signed-off-by: James Sawyer <james@jamessawyer.co.uk>
 ---
-James Sawyer (2):
-      ipv4: ignore ICMP PMTU updates for local routes
-      ipv6: ignore ICMPv6 PMTU updates for local routes
-
  net/ipv4/route.c | 6 +++++-
- net/ipv6/route.c | 5 ++++-
- 2 files changed, 9 insertions(+), 2 deletions(-)
----
-base-commit: 71a58f7ebc7cdd7a9aa4de60749280058e1044a7
-change-id: 20261210-local-route-icmp-pmtu-e7ea486bae06
+ 1 file changed, 5 insertions(+), 1 deletion(-)
 
-Best regards,
---  
-James Sawyer <james@jamessawyer.co.uk>
+diff --git a/net/ipv4/route.c b/net/ipv4/route.c
+index 02f043e67b71..9784b815d178 100644
+--- a/net/ipv4/route.c
++++ b/net/ipv4/route.c
+@@ -1138,7 +1138,11 @@ void ipv4_update_pmtu(struct sk_buff *skb, struct net *net, u32 mtu,
+ 			 0);
+ 	rt = __ip_route_output_key(net, &fl4);
+ 	if (!IS_ERR(rt)) {
+-		__ip_rt_update_pmtu(rt, &fl4, mtu);
++		/* A local route only carries packets that are delivered locally
++		 * or sent on by IPVS, which updates the route's PMTU itself.
++		 */
++		if (rt->rt_type != RTN_LOCAL)
++			__ip_rt_update_pmtu(rt, &fl4, mtu);
+ 		ip_rt_put(rt);
+ 	}
+ }
+
+-- 
+2.56.0
 
