@@ -1,11 +1,11 @@
 From: Jian Hu <jian.hu@amlogic.com>
-Date: Thu, 10 Dec 2026 19:25:37 +0800
-Subject: [PATCH RFT v4 02/14] clk: divider: Add CLK_DIVIDER_INVALID_ZERO
- flag
+Date: Thu, 10 Dec 2026 19:25:38 +0800
+Subject: [PATCH RFT v4 03/14] clk: meson: clk-regmap: Widen the divider
+ flags to 16 bits
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261210-meson_refactor_n-v4-2-c9c808b4a7ad@amlogic.com>
+Message-Id: <20261210-meson_refactor_n-v4-3-c9c808b4a7ad@amlogic.com>
 References: <20261210-meson_refactor_n-v4-0-c9c808b4a7ad@amlogic.com>
 In-Reply-To: <20261210-meson_refactor_n-v4-0-c9c808b4a7ad@amlogic.com>
 To: Stephen Boyd <sboyd@kernel.org>, Brian Masney <bmasney+clk@redhat.com>, 
@@ -21,92 +21,40 @@ Cc: Carlo Caione <ccaione@baylibre.com>, linux-clk@vger.kernel.org,
  linux-arm-kernel@lists.infradead.org, devicetree@vger.kernel.org, 
  Jian Hu <jian.hu@amlogic.com>
 X-Mailer: b4 0.14.3
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1796901972; l=3014;
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1796901972; l=717;
  i=jian.hu@amlogic.com; s=20260415; h=from:subject:message-id;
- bh=3gA21hVocLmDRMJs4H1ocVT9/JHpF+AYLBTyiyfS+EA=;
- b=lIL1oJSU3lPabdS3NuoNID7tElZK4sVUfellrqO6Gs8+sN0rSQgfAeBm3eAQOUulaKtv6i2Lj
- HfIJ6oP/82yAOuHn7mM9g17COUKZY23FRh1/A9B5NtQio8UOiFkrQ3S
+ bh=p2fkHRsE0Mt3fdhEGoZf9FmF28YReulbanGT4yW9yo8=;
+ b=Cab0STQ4+fywmbkY6ac4OZWq9V1fIeVUd1muTZcA5YylWd2lENkYaCXffcWEA/HqnOeuNXXbT
+ D+GGI9bjuriCLNivceu4Bm7+PD4K+pLaG5JgvxbjaOXIeqdrAMja0pf
 X-Developer-Key: i=jian.hu@amlogic.com; a=ed25519;
  pk=zHUE+rNtH9z+Sb8au1/elWknjFQmy5QDVkBoxleuOIA=
 X-Endpoint-Received: by B4 Relay for jian.hu@amlogic.com/20260415 with auth_id=735
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-When a divider register reads zero, divider_recalc_rate() currently
-emits a warning (unless CLK_DIVIDER_ALLOW_ZERO is set) and returns
-the parent rate.
+The common clock framework gained CLK_DIVIDER_INVALID_ZERO (BIT(9)),
+so the divider flags no longer fit in the u8 field of struct
+clk_regmap_div_data.
 
-This behaviour assumes a zero divisor acts as a pass-through, which
-does not apply to all hardware. Some dividers, for example PLL
-pre-dividers on Amlogic SoCs, come out of reset with a zero value
-that does not produce a usable clock. Returning the parent rate
-hides this fault behind an incorrect, plausible value.
+Widen the divider flags to u16.
 
-CLK_DIVIDER_ALLOW_ZERO only suppresses the warning while still
-reporting the parent rate, so it cannot represent this hardware
-behaviour.
-
-Add CLK_DIVIDER_INVALID_ZERO for dividers where a zero divisor value
-is invalid. When this flag is set, recalc_rate() returns 0, making
-the faulty state visible to the clock framework rather than hiding it
-as a pass-through.
-
-Return -EINVAL when the decoded divisor is zero in
-divider_ro_determine_rate, rather than reporting a rate which
-does not exist.
-
-Suggested-by: Jerome Brunet <jbrunet@baylibre.com>
-Reviewed-by: Jerome Brunet <jbrunet@baylibre.com>
 Signed-off-by: Jian Hu <jian.hu@amlogic.com>
 ---
- drivers/clk/clk-divider.c    | 6 ++++++
- include/linux/clk-provider.h | 3 +++
- 2 files changed, 9 insertions(+)
+ drivers/clk/meson/clk-regmap.h | 2 +-
+ 1 file changed, 1 insertion(+), 1 deletion(-)
 
-diff --git a/drivers/clk/clk-divider.c b/drivers/clk/clk-divider.c
-index 731eb00f7bed..cc9f5cc67d4d 100644
---- a/drivers/clk/clk-divider.c
-+++ b/drivers/clk/clk-divider.c
-@@ -152,6 +152,9 @@ unsigned long divider_recalc_rate(struct clk_hw *hw, unsigned long parent_rate,
+diff --git a/drivers/clk/meson/clk-regmap.h b/drivers/clk/meson/clk-regmap.h
+index 8e5c39b023e1..ee2a4b3408f0 100644
+--- a/drivers/clk/meson/clk-regmap.h
++++ b/drivers/clk/meson/clk-regmap.h
+@@ -75,7 +75,7 @@ struct clk_regmap_div_data {
+ 	unsigned int	offset;
+ 	u8		shift;
+ 	u8		width;
+-	u8		flags;
++	u16		flags;
+ 	const struct clk_div_table	*table;
+ };
  
- 	div = _get_div(table, val, flags, width);
- 	if (!div) {
-+		if (flags & CLK_DIVIDER_INVALID_ZERO)
-+			return 0;
-+
- 		WARN(1, "%s: Zero divisor and CLK_DIVIDER_ALLOW_ZERO not set\n",
- 		     clk_hw_get_name(hw));
- 		return parent_rate;
-@@ -389,6 +392,9 @@ int divider_ro_determine_rate(struct clk_hw *hw, struct clk_rate_request *req,
- 
- 	div = _get_div(table, val, flags, width);
- 	if (!div) {
-+		if (flags & CLK_DIVIDER_INVALID_ZERO)
-+			return -EINVAL;
-+
- 		WARN(1, "%s: Zero divisor and CLK_DIVIDER_ALLOW_ZERO not set\n",
- 		     clk_hw_get_name(hw));
- 		div = 1;
-diff --git a/include/linux/clk-provider.h b/include/linux/clk-provider.h
-index a355d1ee5189..ee964f0c9b0d 100644
---- a/include/linux/clk-provider.h
-+++ b/include/linux/clk-provider.h
-@@ -747,6 +747,8 @@ struct clk_div_table {
-  *	big endian.
-  * CLK_DIVIDER_EVEN_INTEGERS - clock divisor is 2, 4, 6, 8, 10, etc.
-  *	Formula is 2 * (value read from hardware + 1).
-+ * CLK_DIVIDER_INVALID_ZERO - A decoded divisor of zero indicates no usable
-+ *	output. recalc_rate() returns 0 instead of the parent rate.
-  */
- struct clk_divider {
- 	struct clk_hw	hw;
-@@ -770,6 +772,7 @@ struct clk_divider {
- #define CLK_DIVIDER_MAX_AT_ZERO		BIT(6)
- #define CLK_DIVIDER_BIG_ENDIAN		BIT(7)
- #define CLK_DIVIDER_EVEN_INTEGERS	BIT(8)
-+#define CLK_DIVIDER_INVALID_ZERO	BIT(9)
- 
- extern const struct clk_ops clk_divider_ops;
- extern const struct clk_ops clk_divider_ro_ops;
 
 -- 
 2.47.1
