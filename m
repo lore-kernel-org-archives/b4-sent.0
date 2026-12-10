@@ -1,134 +1,95 @@
-From: Anh Nguyen Hoang <anhnh.4work@gmail.com>
-Date: Thu, 10 Dec 2026 16:44:03 +0700
-Subject: [PATCH net] vlan: Inherit rx_uses_md_dst in the MACsec offload ops
+From: Joshua Horne <hornejd@etsu.edu>
+Date: Thu, 10 Dec 2026 05:02:47 -0500
+Subject: [PATCH v2] drm/amd/pm: keep smu8 sclk level lookups within the
+ table
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261210-kbug-l1985-v1-1-b68ee72a9b00@gmail.com>
-X-B4-Tracking: v=1; b=H4sIAGJ0GmsC/yWMwQqDMBAFf0XeuYHsiqL9ldKD0VVXS1oSLQXx3
- 431OAMzG6IElYh7tiHIV6O+fQK6ZWjHxg9itEsMtlwSkzWzWwfzoroqTMOSk3Ul1zkjBZ8gvf7
- +swe8LHheMq5uknY5N9j3A0BcUjFzAAAA
-X-Change-ID: 20261210-kbug-l1985-a2e310b62932
-To: "David S. Miller" <davem@davemloft.net>, 
- Eric Dumazet <edumazet@kernel.org>, Jakub Kicinski <kuba@kernel.org>, 
- Paolo Abeni <pabeni@redhat.com>
-Cc: Willem de Bruijn <willemb@google.com>, Simon Horman <horms@kernel.org>, 
- Sabrina Dubroca <sd@queasysnail.net>, 
- Rahul Rameshbabu <rrameshbabu@nvidia.com>, 
- Benjamin Poirier <bpoirier@nvidia.com>, Cosmin Ratiu <cratiu@nvidia.com>, 
- netdev@vger.kernel.org, stable@vger.kernel.org, 
- Anh Nguyen Hoang <anhnh.4work@gmail.com>
+Message-Id: <20261210-smu8-sclk-lookup-fix-v2-1-4e80d50c1116@etsu.edu>
+X-B4-Tracking: v=1; b=H4sIAAAAAAAC/4WNTQ6CMBCFr0Jm7Zi2/AiuvIdhoWUqFaSkQ4mGc
+ HcLHsDl9/Le+xZg8pYYzskCnmbL1g0R1CEB3d6GB6FtIoMSqpBK5MivUCLrvsPeuS6MaOwbTZo
+ boaqsKk8EcTp6ivF+e61/zOH+JD1tX1ujtTw5/9m9s9x6fxSzRIkki6jSlKWZvtDE4UhNgHpd1
+ y+H8I9kyQAAAA==
+X-Change-ID: 20261205-smu8-sclk-lookup-fix-f35f0294987e
+To: Alex Deucher <alexander.deucher@amd.com>, 
+ Kenneth Feng <kenneth.feng@amd.com>
+Cc: =?utf-8?q?Christian_K=C3=B6nig?= <christian.koenig@amd.com>, 
+ David Airlie <airlied@gmail.com>, Simona Vetter <simona@ffwll.ch>, 
+ =?utf-8?q?Timur_Krist=C3=B3f?= <timur.kristof@gmail.com>, 
+ Lijo Lazar <lijo.lazar@amd.com>, amd-gfx@lists.freedesktop.org, 
+ dri-devel@lists.freedesktop.org, linux-kernel@vger.kernel.org, 
+ Joshua Horne <hornejd@etsu.edu>
 X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1796895842; l=3768;
- i=anhnh.4work@gmail.com; s=20261210; h=from:subject:message-id;
- bh=CuKelGmixiDnFzvS89L9wVJyu41cJtGUTXbwvfQNxQE=;
- b=GuMK7hW+Ai9QOikcqt561412DtcjGgWealHUprzHuoFcIQpXJ0Z44M+oUhw2P1yIurP+dxOu7
- qJXKQEjhd3NDty7Hkmu8Pkxeso4POtTycnHKh2GZNlVVVWRVfSYO3//
-X-Developer-Key: i=anhnh.4work@gmail.com; a=ed25519;
- pk=qep3A1lIz9kbrRbJzMKJBUqwrN9O7QoQUSno6aVko3g=
-X-Endpoint-Received: by B4 Relay for anhnh.4work@gmail.com/20261210 with auth_id=1820
+In-Reply-To: <21994ba70a617f860fb373d348e559ab7b3a0dfd.camel@gmail.com>
+References: <21994ba70a617f860fb373d348e559ab7b3a0dfd.camel@gmail.com>
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1796896967; l=2590;
+ i=hornejd@etsu.edu; s=20261109; h=from:subject:message-id;
+ bh=OfqXx2vAjBapF8+1aP1skUfaUMXzDhH5ZG6E+CFbmN0=;
+ b=8611WZjRtFnDBZJTwd6UwzjxFhYNHG/e9Sb/r8DgBFCXwNgRoC7hXdrOxoIhOqRcHR40H1Dr3
+ UIgBAJzaHI2DJGymArQQGzW6nXxZkqs6N8fe3A70XdfGv4BpJQ5Zmfl
+X-Developer-Key: i=hornejd@etsu.edu; a=ed25519;
+ pk=HNOtiwerBbrJhfhzLHLxj3GDsUH9udRXflqnaI8sQmQ=
+X-Endpoint-Received: by B4 Relay for hornejd@etsu.edu/20261109 with auth_id=1469
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-For an offloaded MACsec device on top of a VLAN, handle_not_macsec()
-reads rx_uses_md_dst from the VLAN's macsec_ops, which forward to the
-real device but leave the flag unset. Frames the hardware did not
-decrypt are then not skipped and reach the MACsec device through the
-destination address, multicast and promiscuous fallback, although the
-real device marks decrypted frames with a MACsec metadata dst.
+smu8_get_sclk_level() returns the table size for a minimum clock above
+the highest level and -1 for a maximum clock below the lowest level,
+and the callers send that to the SMU as the level index.
 
-Add a second set of VLAN ops with the flag set and use it when the real
-device's ops have it set. The flag cannot be set for all VLANs:
-octeontx2 also offloads MACsec on VLANs and does not use a metadata
-dst, so its frames must keep using the fallback.
+This happens each time DPM is started, at every driver load and resume:
+smu8_program_bootup_state() looks up the boot engine clock from the
+IntegratedSystemInfo table, which can be below the lowest graphics
+level (200 MHz vs. 300 MHz on an A10-8700P), so
+PPSMC_MSG_SetSclkSoftMax is sent with 0xffffffff. Applying the
+performance level sends a valid limit right after, which hides it.
 
-The issue was confirmed by reading the code. It was not triggered, as
-that needs an mlx5 NIC with MACsec offload and a MACsec device on a
-VLAN. The fix was compile-tested only, not runtime tested and not
-tested on hardware.
+Select the nearest level instead.
 
-Found by a static analysis tool.
-
-Fixes: 475747a19316 ("macsec: Enable devices to advertise whether they update sk_buff md_dst during offloads")
-Cc: stable@vger.kernel.org
-Signed-off-by: Anh Nguyen Hoang <anhnh.4work@gmail.com>
+Fixes: bdecc20a986b ("drm/amd/powerplay: add Carrizo dpm support")
+Signed-off-by: Joshua Horne <hornejd@etsu.edu>
 ---
-This patch was drafted with AI assistance (Claude, claude-fable-5-2).
+v1 was patch 1/5 of the smu8 overdrive series [1] and was then sent on
+its own.
 
-Testing:
-- Compile-tested on x86_64 (allmodconfig, W=1): net/8021q/vlan_dev.o; no
-  new warnings.
-- checkpatch.pl --strict: no errors or warnings.
+v1 was tested as part of that series on an A10-8700P (ASUS X555DA),
+and v2 with v4 of the series. On that machine, after a resume, 6.18
+sends SetSclkSoftMax with level 0xffffffff for the 200 MHz bootup
+clock; with v2 it sends level 0.
+
+I used an AI coding assistant (Claude Code) while working on this. It
+found the bug, wrote the change and a draft of the changelog, and wrote
+and ran the test scripts. I reviewed the change and the changelog, ran
+the tests on my hardware, and I am responsible for the patch.
+
+Changes in v2:
+- Use clamp_t() instead of casting the table size for clamp() (Timur)
+- Drop the comment that restated the clamp
+- Drop the sentence on the display's minimum engine clock: DC already
+  rounds it up to a table level (Timur)
+- Say that the bootup lookup also runs at resume
+- Link to v1: https://patch.msgid.link/20261205-smu8-sclk-lookup-fix-v1-1-e16f35ce434c@etsu.edu
+
+[1] https://lore.kernel.org/amd-gfx/20261113-smu8-overdrive-v1-0-763f07bdfca9@etsu.edu/
 ---
- net/8021q/vlan_dev.c | 36 ++++++++++++++++++++++++++++++++++++
- 1 file changed, 36 insertions(+)
+ drivers/gpu/drm/amd/pm/powerplay/hwmgr/smu8_hwmgr.c | 2 +-
+ 1 file changed, 1 insertion(+), 1 deletion(-)
 
-diff --git a/net/8021q/vlan_dev.c b/net/8021q/vlan_dev.c
-index 401ae08f16f4..e5e4011f15f2 100644
---- a/net/8021q/vlan_dev.c
-+++ b/net/8021q/vlan_dev.c
-@@ -552,6 +552,9 @@ static const struct device_type vlan_type = {
- };
+diff --git a/drivers/gpu/drm/amd/pm/powerplay/hwmgr/smu8_hwmgr.c b/drivers/gpu/drm/amd/pm/powerplay/hwmgr/smu8_hwmgr.c
+index 5a3f697a37a2..5f0e79b32dfc 100644
+--- a/drivers/gpu/drm/amd/pm/powerplay/hwmgr/smu8_hwmgr.c
++++ b/drivers/gpu/drm/amd/pm/powerplay/hwmgr/smu8_hwmgr.c
+@@ -123,7 +123,7 @@ static uint32_t smu8_get_sclk_level(struct pp_hwmgr *hwmgr,
+ 	default:
+ 		break;
+ 	}
+-	return i;
++	return clamp_t(int, i, 0, table->count - 1);
+ }
  
- static const struct net_device_ops vlan_netdev_ops;
-+#if IS_ENABLED(CONFIG_MACSEC)
-+static const struct macsec_ops macsec_offload_md_dst_ops;
-+#endif
- 
- static int vlan_dev_init(struct net_device *dev)
- {
-@@ -579,6 +582,11 @@ static int vlan_dev_init(struct net_device *dev)
- 	if (real_dev->vlan_features & NETIF_F_HW_MACSEC)
- 		dev->hw_features |= NETIF_F_HW_MACSEC;
- 
-+#if IS_ENABLED(CONFIG_MACSEC)
-+	if (real_dev->macsec_ops && real_dev->macsec_ops->rx_uses_md_dst)
-+		dev->macsec_ops = &macsec_offload_md_dst_ops;
-+#endif
-+
- 	dev->features |= dev->hw_features;
- 	dev->lltx = true;
- 	dev->fcoe_mtu = true;
-@@ -1042,6 +1050,34 @@ static const struct macsec_ops macsec_offload_ops = {
- 	.mdo_get_rx_sa_stats = vlan_macsec_get_rx_sa_stats,
- };
- 
-+static const struct macsec_ops macsec_offload_md_dst_ops = {
-+	/* Device wide */
-+	.mdo_dev_open = vlan_macsec_dev_open,
-+	.mdo_dev_stop = vlan_macsec_dev_stop,
-+	/* SecY */
-+	.mdo_add_secy = vlan_macsec_add_secy,
-+	.mdo_upd_secy = vlan_macsec_upd_secy,
-+	.mdo_del_secy = vlan_macsec_del_secy,
-+	/* Security channels */
-+	.mdo_add_rxsc = vlan_macsec_add_rxsc,
-+	.mdo_upd_rxsc = vlan_macsec_upd_rxsc,
-+	.mdo_del_rxsc = vlan_macsec_del_rxsc,
-+	/* Security associations */
-+	.mdo_add_rxsa = vlan_macsec_add_rxsa,
-+	.mdo_upd_rxsa = vlan_macsec_upd_rxsa,
-+	.mdo_del_rxsa = vlan_macsec_del_rxsa,
-+	.mdo_add_txsa = vlan_macsec_add_txsa,
-+	.mdo_upd_txsa = vlan_macsec_upd_txsa,
-+	.mdo_del_txsa = vlan_macsec_del_txsa,
-+	/* Statistics */
-+	.mdo_get_dev_stats = vlan_macsec_get_dev_stats,
-+	.mdo_get_tx_sc_stats = vlan_macsec_get_tx_sc_stats,
-+	.mdo_get_tx_sa_stats = vlan_macsec_get_tx_sa_stats,
-+	.mdo_get_rx_sc_stats = vlan_macsec_get_rx_sc_stats,
-+	.mdo_get_rx_sa_stats = vlan_macsec_get_rx_sa_stats,
-+	.rx_uses_md_dst = true,
-+};
-+
- #endif
- 
- static const struct ethtool_ops vlan_ethtool_ops = {
+ static uint32_t smu8_get_uvd_level(struct pp_hwmgr *hwmgr,
 
 ---
-base-commit: f19082084d60cac532a1be84a9a1d95fadc5416f
-change-id: 20261210-kbug-l1985-a2e310b62932
+base-commit: 64181d5f84b51a3f80b7667ae468891de18a5eb9
+change-id: 20261205-smu8-sclk-lookup-fix-f35f0294987e
 
-Best regards,
---  
-Anh Nguyen Hoang <anhnh.4work@gmail.com>
 
