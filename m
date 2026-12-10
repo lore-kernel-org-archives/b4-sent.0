@@ -1,11 +1,11 @@
 From: Jian Hu <jian.hu@amlogic.com>
-Date: Thu, 10 Dec 2026 19:25:48 +0800
-Subject: [PATCH RFT v4 13/14] clk: meson: t7: Model the PLL pre-divider as
- a divider clock
+Date: Thu, 10 Dec 2026 19:25:49 +0800
+Subject: [PATCH RFT v4 14/14] clk: meson: pll: Remove the dedicated n
+ parameter
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261210-meson_refactor_n-v4-13-c9c808b4a7ad@amlogic.com>
+Message-Id: <20261210-meson_refactor_n-v4-14-c9c808b4a7ad@amlogic.com>
 References: <20261210-meson_refactor_n-v4-0-c9c808b4a7ad@amlogic.com>
 In-Reply-To: <20261210-meson_refactor_n-v4-0-c9c808b4a7ad@amlogic.com>
 To: Stephen Boyd <sboyd@kernel.org>, Brian Masney <bmasney+clk@redhat.com>, 
@@ -21,383 +21,625 @@ Cc: Carlo Caione <ccaione@baylibre.com>, linux-clk@vger.kernel.org,
  linux-arm-kernel@lists.infradead.org, devicetree@vger.kernel.org, 
  Jian Hu <jian.hu@amlogic.com>
 X-Mailer: b4 0.14.3
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1796901972; l=10076;
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1796901972; l=19047;
  i=jian.hu@amlogic.com; s=20260415; h=from:subject:message-id;
- bh=Znfadma7VJh35rXMNuIpPDP1ASwDiTTveWDxmekvcUM=;
- b=kL3EqoEOdIX2xQAaY27koYO+KQo8c0EbhLijuM1Mgad0TF/zVxzyoRrTh+WesEej11N1YLZ+s
- dGQYK0ogiixCwgN2JrX745lEREZaeP3/IzDVGT6J6tQrVwWVB6jsfD8
+ bh=SOnLCpV9MMnEZE1AP26uOhs9dOkkUxDpfvSozfFbToI=;
+ b=22omNWWCwDOlTbWParlH8B+kvxoo4/WCVIkN7FoNhEI/pjH26MIqFAMnGO1a4cCWsJq7uL+6A
+ TJyM307hGq1BD6vn+O6jw59jn7Fg1WpQ5MwjEaxY9i8mONTRoYyj8kr
 X-Developer-Key: i=jian.hu@amlogic.com; a=ed25519;
  pk=zHUE+rNtH9z+Sb8au1/elWknjFQmy5QDVkBoxleuOIA=
 X-Endpoint-Received: by B4 Relay for jian.hu@amlogic.com/20260415 with auth_id=735
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-The pre-divider is currently described by a dedicated n parameter,
-although it is a plain divider between the input clock and the DCO.
+The Meson PLL framework models the PLL pre-divider (N) using a dedicated
+field in struct meson_clk_pll_data. Since the common clock framework
+already provides a generic divider implementation, there is no need to
+keep PLL-specific support for it.
 
-Model it as a regular divider clock and make it the parent of the DCO.
+Remove the dedicated n parameter from the framework and simplify the PLL
+rate calculation accordingly.
+
+The parent rate is now negotiated on every rate request: the middle of the
+multiplier range is tried first, then the other end of the range when the
+computed multiplier does not fit, a multiplier above the maximum is left to
+meson_clk_get_pll_range() and meson_clk_get_pll_table(), which clamp it to
+the highest supported setting, while a multiplier below the minimum is
+still an error, as before.
+
+The PLL tables are arrays of struct pll_params_table entries, which only
+carry a multiplier now that the pre-divider is gone. Replace them with
+0-terminated arrays of unsigned int.
 
 Signed-off-by: Jian Hu <jian.hu@amlogic.com>
 ---
- drivers/clk/meson/t7-pll.c | 180 ++++++++++++++++++++++++++++++++++-----------
- 1 file changed, 138 insertions(+), 42 deletions(-)
+ drivers/clk/meson/axg.c     |  10 +-
+ drivers/clk/meson/clk-pll.c | 232 ++++++++++++++++++++++++--------------------
+ drivers/clk/meson/clk-pll.h |  14 +--
+ drivers/clk/meson/g12a.c    |   7 +-
+ drivers/clk/meson/meson8b.c |  58 ++---------
+ 5 files changed, 144 insertions(+), 177 deletions(-)
 
-diff --git a/drivers/clk/meson/t7-pll.c b/drivers/clk/meson/t7-pll.c
-index 0a622f45fa36..ac6a3c034048 100644
---- a/drivers/clk/meson/t7-pll.c
-+++ b/drivers/clk/meson/t7-pll.c
-@@ -71,6 +71,30 @@
- #define MCLK_PLL_CNTL4		0x10
- #define MCLK_PLL_STS		0x14
+diff --git a/drivers/clk/meson/axg.c b/drivers/clk/meson/axg.c
+index 9f916a86d3f7..2732e44e444c 100644
+--- a/drivers/clk/meson/axg.c
++++ b/drivers/clk/meson/axg.c
+@@ -829,13 +829,7 @@ static struct clk_regmap axg_pcie_prediv = {
+ 	},
+ };
  
-+/* Force the pre-divider at 1 to minimize PLL jitter */
-+static const struct clk_div_table t7_pll_prediv_div_table[] = {
-+	{ .val = 1, .div = 1 },
-+	{ /* sentinel */ }
-+};
+-static const struct pll_params_table axg_pcie_pll_params_table[] = {
+-	{
+-		.m = 200,
+-		.n = 1,
+-	},
+-	{ /* sentinel */ },
+-};
++static const unsigned int axg_pcie_pll_mult_table[] = { 200, 0 };
+ 
+ static const struct reg_sequence axg_pcie_pll_init_regs[] = {
+ 	{ .reg = HHI_PCIE_PLL_CNTL1,	.def = 0x0084a2aa },
+@@ -874,7 +868,7 @@ static struct clk_regmap axg_pcie_pll_dco = {
+ 			.shift   = 29,
+ 			.width   = 1,
+ 		},
+-		.table = axg_pcie_pll_params_table,
++		.table = axg_pcie_pll_mult_table,
+ 		.init_regs = axg_pcie_pll_init_regs,
+ 		.init_count = ARRAY_SIZE(axg_pcie_pll_init_regs),
+ 	},
+diff --git a/drivers/clk/meson/clk-pll.c b/drivers/clk/meson/clk-pll.c
+index 29b5222983df..c7ef84c8a23f 100644
+--- a/drivers/clk/meson/clk-pll.c
++++ b/drivers/clk/meson/clk-pll.c
+@@ -14,7 +14,7 @@
+  *        +--------------------------------+
+  *        |                                |
+  *        |             +--+               |
+- *  in >>-----[ /N ]--->|  |      +-----+  |
++ *  in >>-------------->|  |      +-----+  |
+  *        |             |  |------| DCO |---->> out
+  *        |  +--------->|  |      +--v--+  |
+  *        |  |          +--+         |     |
+@@ -23,7 +23,7 @@
+  *        |                                |
+  *        +--------------------------------+
+  *
+- * out = in * (m + frac / frac_max) / n
++ * out = in * (m + frac / frac_max)
+  */
+ 
+ #include <linux/clk-provider.h>
+@@ -31,6 +31,7 @@
+ #include <linux/err.h>
+ #include <linux/io.h>
+ #include <linux/math64.h>
++#include <linux/minmax.h>
+ #include <linux/module.h>
+ 
+ #include "clk-regmap.h"
+@@ -52,8 +53,7 @@ static int __pll_round_closest_mult(struct meson_clk_pll_data *pll)
+ }
+ 
+ static unsigned long __pll_params_to_rate(unsigned long parent_rate,
+-					  unsigned int m, unsigned int n,
+-					  unsigned int frac,
++					  unsigned int m, unsigned int frac,
+ 					  struct meson_clk_pll_data *pll)
+ {
+ 	u64 rate = (u64)parent_rate * m;
+@@ -66,7 +66,7 @@ static unsigned long __pll_params_to_rate(unsigned long parent_rate,
+ 		rate += DIV_ROUND_UP_ULL(frac_rate, frac_max);
+ 	}
+ 
+-	return DIV_ROUND_UP_ULL(rate, n);
++	return rate;
+ }
+ 
+ static unsigned long meson_clk_pll_recalc_rate(struct clk_hw *hw,
+@@ -74,19 +74,7 @@ static unsigned long meson_clk_pll_recalc_rate(struct clk_hw *hw,
+ {
+ 	struct clk_regmap *clk = to_clk_regmap(hw);
+ 	struct meson_clk_pll_data *pll = meson_clk_pll_data(clk);
+-	unsigned int m, n, frac;
+-
+-	n = MESON_PARM_APPLICABLE(&pll->n) ?
+-		meson_parm_read(clk->map, &pll->n) :
+-		1;
+-
+-	/*
+-	 * On some HW, N is set to zero on init. This value is invalid as
+-	 * it would result in a division by zero. The rate can't be
+-	 * calculated in this case
+-	 */
+-	if (n == 0)
+-		return 0;
++	unsigned int m, frac;
+ 
+ 	m = meson_parm_read(clk->map, &pll->m);
+ 
+@@ -94,21 +82,20 @@ static unsigned long meson_clk_pll_recalc_rate(struct clk_hw *hw,
+ 		meson_parm_read(clk->map, &pll->frac) :
+ 		0;
+ 
+-	return __pll_params_to_rate(parent_rate, m, n, frac, pll);
++	return __pll_params_to_rate(parent_rate, m, frac, pll);
+ }
+ 
+ static unsigned int __pll_params_with_frac(unsigned long rate,
+ 					   unsigned long parent_rate,
+ 					   unsigned int m,
+-					   unsigned int n,
+ 					   struct meson_clk_pll_data *pll)
+ {
+ 	unsigned int frac_max = pll->frac_max ? pll->frac_max :
+ 						(1 << pll->frac.width);
+-	u64 val = (u64)rate * n;
++	u64 val = (u64)rate;
+ 
+ 	/* Bail out if we are already over the requested rate */
+-	if (rate < parent_rate * m / n)
++	if (rate < parent_rate * m)
+ 		return 0;
+ 
+ 	if (pll->flags & CLK_MESON_PLL_ROUND_CLOSEST)
+@@ -139,58 +126,77 @@ static bool meson_clk_pll_is_better(unsigned long rate,
+ 	return false;
+ }
+ 
+-static int meson_clk_get_pll_table_index(unsigned int index,
+-					 unsigned int *m,
+-					 unsigned int *n,
+-					 struct meson_clk_pll_data *pll)
++static unsigned int meson_clk_pll_min_mult(struct meson_clk_pll_data *pll)
+ {
+-	if (!pll->table[index].n)
+-		return -EINVAL;
++	unsigned int i, min_mult = UINT_MAX;
+ 
+-	*m = pll->table[index].m;
+-	*n = pll->table[index].n;
++	if (pll->range)
++		return pll->range->min;
+ 
+-	return 0;
++	for (i = 0; pll->table && pll->table[i]; i++)
++		min_mult = min(min_mult, pll->table[i]);
 +
-+static struct clk_regmap t7_gp0_prediv = {
-+	.data = &(struct clk_regmap_div_data){
-+		.offset = GP0PLL_CTRL0,
-+		.shift	= 10,
-+		.width	= 5,
-+		.table	= t7_pll_prediv_div_table,
-+		.flags = CLK_DIVIDER_INVALID_ZERO,
-+	},
-+	.hw.init = &(struct clk_init_data) {
-+		.name = "gp0_prediv",
-+		.ops = &clk_regmap_divider_ops,
-+		.parent_data = &(const struct clk_parent_data) {
-+			.fw_name = "in0",
-+		},
-+		.num_parents = 1,
-+	},
-+};
++	return min_mult == UINT_MAX ? 0 : min_mult;
+ }
+ 
+-static unsigned int meson_clk_get_pll_range_m(unsigned long rate,
+-					      unsigned long parent_rate,
+-					      unsigned int n,
+-					      struct meson_clk_pll_data *pll)
++static unsigned int meson_clk_pll_max_mult(struct meson_clk_pll_data *pll)
+ {
+-	u64 val = (u64)rate * n;
++	unsigned int i, max_mult = 0;
 +
- static const struct pll_mult_range t7_media_pll_mult_range = {
- 	.min = 125,
- 	.max = 250,
-@@ -97,11 +121,6 @@ static struct clk_regmap t7_gp0_pll_dco = {
- 			.shift   = 0,
- 			.width   = 8,
- 		},
--		.n = {
--			.reg_off = GP0PLL_CTRL0,
--			.shift   = 10,
--			.width   = 5,
--		},
- 		.l = {
- 			.reg_off = GP0PLL_STS,
- 			.shift   = 31,
-@@ -119,10 +138,11 @@ static struct clk_regmap t7_gp0_pll_dco = {
- 	.hw.init = &(struct clk_init_data){
- 		.name = "gp0_pll_dco",
- 		.ops = &meson_clk_pll_ops,
--		.parent_data = &(const struct clk_parent_data) {
--			.fw_name = "in0",
-+		.parent_hws = (const struct clk_hw *[]) {
-+			&t7_gp0_prediv.hw
- 		},
- 		.num_parents = 1,
-+		.flags = CLK_SET_RATE_PARENT,
- 	},
- };
- 
-@@ -144,6 +164,24 @@ static struct clk_regmap t7_gp0_pll = {
- 	},
- };
- 
-+static struct clk_regmap t7_gp1_prediv = {
-+	.data = &(struct clk_regmap_div_data){
-+		.offset = GP1PLL_CTRL0,
-+		.shift	= 16,
-+		.width	= 5,
-+		.table	= t7_pll_prediv_div_table,
-+		.flags	= CLK_DIVIDER_INVALID_ZERO,
-+	},
-+	.hw.init = &(struct clk_init_data) {
-+		.name = "gp1_prediv",
-+		.ops = &clk_regmap_divider_ops,
-+		.parent_data = &(const struct clk_parent_data) {
-+			.fw_name = "in0",
-+		},
-+		.num_parents = 1,
-+	},
-+};
++	if (pll->range)
++		return pll->range->max;
 +
- /*
-  * Compared with GP0 PLL, GP1 PLL is a newly designed PLL with
-  * a DCO range of 1.6GHz to 3.2GHz.
-@@ -171,11 +209,6 @@ static struct clk_regmap t7_gp1_pll_dco = {
- 			.shift   = 0,
- 			.width   = 8,
- 		},
--		.n = {
--			.reg_off = GP1PLL_CTRL0,
--			.shift   = 16,
--			.width   = 5,
--		},
- 		.l = {
- 			.reg_off = GP1PLL_STS,
- 			.shift   = 31,
-@@ -193,10 +226,11 @@ static struct clk_regmap t7_gp1_pll_dco = {
- 	.hw.init = &(struct clk_init_data){
- 		.name = "gp1_pll_dco",
- 		.ops = &meson_clk_pll_ops,
--		.parent_data = &(const struct clk_parent_data) {
--			.fw_name = "in0",
-+		.parent_hws = (const struct clk_hw *[]) {
-+			&t7_gp1_prediv.hw
- 		},
- 		.num_parents = 1,
-+		.flags = CLK_SET_RATE_PARENT,
- 	},
- };
- 
-@@ -218,6 +252,24 @@ static struct clk_regmap t7_gp1_pll = {
- 	},
- };
- 
-+static struct clk_regmap t7_hifi_prediv = {
-+	.data = &(struct clk_regmap_div_data){
-+		.offset = HIFIPLL_CTRL0,
-+		.shift	= 10,
-+		.width	= 5,
-+		.table	= t7_pll_prediv_div_table,
-+		.flags	= CLK_DIVIDER_INVALID_ZERO,
-+	},
-+	.hw.init = &(struct clk_init_data) {
-+		.name = "hifi_prediv",
-+		.ops = &clk_regmap_divider_ops,
-+		.parent_data = &(const struct clk_parent_data) {
-+			.fw_name = "in0",
-+		},
-+		.num_parents = 1,
-+	},
-+};
++	for (i = 0; pll->table && pll->table[i]; i++)
++		max_mult = max(max_mult, pll->table[i]);
 +
- static const struct reg_sequence t7_hifi_init_regs[] = {
- 	{ .reg = HIFIPLL_CTRL1, .def = 0x00000000 },
- 	{ .reg = HIFIPLL_CTRL2, .def = 0x00000000 },
-@@ -239,11 +291,6 @@ static struct clk_regmap t7_hifi_pll_dco = {
- 			.shift   = 0,
- 			.width   = 8,
- 		},
--		.n = {
--			.reg_off = HIFIPLL_CTRL0,
--			.shift   = 10,
--			.width   = 5,
--		},
- 		.frac = {
- 			.reg_off = HIFIPLL_CTRL1,
- 			.shift   = 0,
-@@ -267,10 +314,11 @@ static struct clk_regmap t7_hifi_pll_dco = {
- 	.hw.init = &(struct clk_init_data){
- 		.name = "hifi_pll_dco",
- 		.ops = &meson_clk_pll_ops,
--		.parent_data = &(const struct clk_parent_data) {
--			.fw_name = "in0",
-+		.parent_hws = (const struct clk_hw *[]) {
-+			&t7_hifi_prediv.hw
- 		},
- 		.num_parents = 1,
-+		.flags = CLK_SET_RATE_PARENT,
- 	},
- };
++	return max_mult;
++}
  
-@@ -292,6 +340,24 @@ static struct clk_regmap t7_hifi_pll = {
- 	},
- };
++static unsigned int meson_clk_pll_rate_to_mult(unsigned long rate,
++					       unsigned long parent_rate,
++					       struct meson_clk_pll_data *pll)
++{
+ 	if (__pll_round_closest_mult(pll))
+-		return DIV_ROUND_CLOSEST_ULL(val, parent_rate);
++		return DIV_ROUND_CLOSEST_ULL(rate, parent_rate);
  
-+static struct clk_regmap t7_pcie_prediv = {
-+	.data = &(struct clk_regmap_div_data){
-+		.offset = PCIEPLL_CTRL0,
-+		.shift	= 10,
-+		.width	= 5,
-+		.table	= t7_pll_prediv_div_table,
-+		.flags	= CLK_DIVIDER_INVALID_ZERO,
-+	},
-+	.hw.init = &(struct clk_init_data) {
-+		.name = "pcie_prediv",
-+		.ops = &clk_regmap_divider_ops,
-+		.parent_data = &(const struct clk_parent_data) {
-+			.fw_name = "in0",
-+		},
-+		.num_parents = 1,
-+	},
-+};
+-	return div_u64(val,  parent_rate);
++	return div_u64(rate, parent_rate);
+ }
+ 
+-static int meson_clk_get_pll_range_index(unsigned long rate,
+-					 unsigned long parent_rate,
+-					 unsigned int index,
++/* m_hint must be non-zero */
++static int meson_clk_get_pll_parent_rate(struct clk_rate_request *req,
++					 unsigned int m_hint,
++					 unsigned long *parent_rate,
+ 					 unsigned int *m,
+-					 unsigned int *n,
+ 					 struct meson_clk_pll_data *pll)
+ {
+-	*n = index + 1;
++	unsigned long pr;
+ 
+-	/* Check the predivider range */
+-	if (*n >= (MESON_PARM_APPLICABLE(&pll->n) ? 1 << pll->n.width : 2))
++	pr = clk_hw_round_rate(req->best_parent_hw,
++			       DIV_ROUND_UP_ULL(req->rate, m_hint));
++	if (!pr)
+ 		return -EINVAL;
+ 
+-	if (*n == 1) {
+-		/* Get the boundaries out the way */
+-		if (rate <= pll->range->min * parent_rate) {
+-			*m = pll->range->min;
+-			return -ENODATA;
+-		} else if (rate >= pll->range->max * parent_rate) {
+-			*m = pll->range->max;
+-			return -ENODATA;
+-		}
++	*parent_rate = pr;
++	*m = meson_clk_pll_rate_to_mult(req->rate, pr, pll);
 +
- /*
-  * The T7 PCIE PLL is fined tuned to deliver a very precise
-  * 100MHz reference clock for the PCIe Analog PHY, and thus requires
-@@ -324,11 +390,6 @@ static struct clk_regmap t7_pcie_pll_dco = {
- 			.shift   = 0,
- 			.width   = 8,
- 		},
--		.n = {
--			.reg_off = PCIEPLL_CTRL0,
--			.shift   = 10,
--			.width   = 5,
--		},
- 		.l = {
- 			.reg_off = PCIEPLL_CTRL0,
- 			.shift   = 31,
-@@ -345,10 +406,11 @@ static struct clk_regmap t7_pcie_pll_dco = {
- 	.hw.init = &(struct clk_init_data){
- 		.name = "pcie_pll_dco",
- 		.ops = &meson_clk_pcie_pll_ops,
--		.parent_data = &(const struct clk_parent_data) {
--			.fw_name = "in0",
-+		.parent_hws = (const struct clk_hw *[]) {
-+			&t7_pcie_prediv.hw
- 		},
- 		.num_parents = 1,
-+		.flags = CLK_SET_RATE_PARENT,
- 	},
- };
- 
-@@ -624,6 +686,24 @@ static struct clk_regmap t7_mpll3 = {
- 	},
- };
- 
-+static struct clk_regmap t7_hdmi_prediv = {
-+	.data = &(struct clk_regmap_div_data){
-+		.offset = HDMIPLL_CTRL0,
-+		.shift	= 10,
-+		.width	= 5,
-+		.table	= t7_pll_prediv_div_table,
-+		.flags	= CLK_DIVIDER_INVALID_ZERO,
-+	},
-+	.hw.init = &(struct clk_init_data) {
-+		.name = "hdmi_prediv",
-+		.ops = &clk_regmap_divider_ops,
-+		.parent_data = &(const struct clk_parent_data) {
-+			.fw_name = "in0",
-+		},
-+		.num_parents = 1,
-+	},
-+};
++	return 0;
++}
 +
- static const struct reg_sequence t7_hdmi_init_regs[] = {
- 	{ .reg = HDMIPLL_CTRL1, .def = 0x00000000 },
- 	{ .reg = HDMIPLL_CTRL2, .def = 0x00000000 },
-@@ -645,11 +725,6 @@ static struct clk_regmap t7_hdmi_pll_dco = {
- 			.shift   = 0,
- 			.width   = 9,
- 		},
--		.n = {
--			.reg_off = HDMIPLL_CTRL0,
--			.shift   = 10,
--			.width   = 5,
--		},
- 		.l = {
- 			.reg_off = HDMIPLL_CTRL0,
- 			.shift   = 31,
-@@ -667,10 +742,11 @@ static struct clk_regmap t7_hdmi_pll_dco = {
- 	.hw.init = &(struct clk_init_data){
- 		.name = "hdmi_pll_dco",
- 		.ops = &meson_clk_pll_ops,
--		.parent_data = (const struct clk_parent_data []) {
--			{ .fw_name = "in0", }
-+		.parent_hws = (const struct clk_hw *[]) {
-+			&t7_hdmi_prediv.hw
- 		},
- 		.num_parents = 1,
-+		.flags = CLK_SET_RATE_PARENT,
- 	},
- };
++static int meson_clk_get_pll_range(unsigned long rate,
++				   unsigned long parent_rate,
++				   unsigned int *m,
++				   struct meson_clk_pll_data *pll)
++{
++	/* Get the boundaries out the way */
++	if (rate <= pll->range->min * parent_rate) {
++		*m = pll->range->min;
++		return 0;
++	} else if (rate >= pll->range->max * parent_rate) {
++		*m = pll->range->max;
++		return 0;
+ 	}
  
-@@ -722,6 +798,24 @@ static const struct reg_sequence t7_mclk_init_regs[] = {
- 	{ .reg = MCLK_PLL_CNTL4, .def = 0x00180303 },
- };
+-	*m = meson_clk_get_pll_range_m(rate, parent_rate, *n, pll);
++	*m = meson_clk_pll_rate_to_mult(rate, parent_rate, pll);
  
-+static struct clk_regmap t7_mclk_prediv = {
-+	.data = &(struct clk_regmap_div_data){
-+		.offset = MCLK_PLL_CNTL0,
-+		.shift	= 16,
-+		.width	= 5,
-+		.table	= t7_pll_prediv_div_table,
-+		.flags	= CLK_DIVIDER_INVALID_ZERO,
-+	},
-+	.hw.init = &(struct clk_init_data) {
-+		.name = "mclk_prediv",
-+		.ops = &clk_regmap_divider_ops,
-+		.parent_data = &(const struct clk_parent_data) {
-+			.fw_name = "in0",
-+		},
-+		.num_parents = 1,
-+	},
-+};
+ 	/* the pre-divider gives a multiplier too big - stop */
+ 	if (*m >= (1 << pll->m.width))
+@@ -199,67 +205,89 @@ static int meson_clk_get_pll_range_index(unsigned long rate,
+ 	return 0;
+ }
+ 
+-static int meson_clk_get_pll_get_index(unsigned long rate,
+-				       unsigned long parent_rate,
+-				       unsigned int index,
+-				       unsigned int *m,
+-				       unsigned int *n,
+-				       struct meson_clk_pll_data *pll)
+-{
+-	if (pll->range)
+-		return meson_clk_get_pll_range_index(rate, parent_rate,
+-						     index, m, n, pll);
+-	else if (pll->table)
+-		return meson_clk_get_pll_table_index(index, m, n, pll);
+-
+-	return -EINVAL;
+-}
+-
+-static int meson_clk_get_pll_settings(unsigned long rate,
+-				      unsigned long parent_rate,
+-				      unsigned int *best_m,
+-				      unsigned int *best_n,
+-				      struct meson_clk_pll_data *pll)
++static int meson_clk_get_pll_table(unsigned long rate,
++				   unsigned long parent_rate,
++				   unsigned int *m,
++				   struct meson_clk_pll_data *pll)
+ {
+-	unsigned long best = 0, now = 0;
+-	unsigned int i, m, n;
+-	int ret;
++	unsigned long now, best = 0;
++	unsigned int i;
+ 
+-	for (i = 0, ret = 0; !ret; i++) {
+-		ret = meson_clk_get_pll_get_index(rate, parent_rate,
+-						  i, &m, &n, pll);
+-		if (ret == -EINVAL)
+-			break;
+-
+-		now = __pll_params_to_rate(parent_rate, m, n, 0, pll);
++	for (i = 0; pll->table[i]; i++) {
++		now = __pll_params_to_rate(parent_rate, pll->table[i], 0, pll);
+ 		if (meson_clk_pll_is_better(rate, best, now, pll)) {
+ 			best = now;
+-			*best_m = m;
+-			*best_n = n;
+-
+-			if (now == rate)
+-				break;
++			*m = pll->table[i];
+ 		}
 +
- static struct clk_regmap t7_mclk_pll_dco = {
++		if (now == rate)
++			break;
+ 	}
+ 
+ 	return best ? 0 : -EINVAL;
+ }
+ 
++static int meson_clk_get_pll_mult(unsigned long rate,
++				  unsigned long parent_rate,
++				  unsigned int *m,
++				  struct meson_clk_pll_data *pll)
++{
++	if (pll->range)
++		return meson_clk_get_pll_range(rate, parent_rate, m, pll);
++	else if (pll->table)
++		return meson_clk_get_pll_table(rate, parent_rate, m, pll);
++
++	return -EINVAL;
++}
++
+ static int meson_clk_pll_determine_rate(struct clk_hw *hw,
+ 					struct clk_rate_request *req)
+ {
+ 	struct clk_regmap *clk = to_clk_regmap(hw);
+ 	struct meson_clk_pll_data *pll = meson_clk_pll_data(clk);
+-	unsigned int m, n, frac;
+-	unsigned long round;
++	unsigned int m, m_min, m_max, frac;
++	unsigned long parent_rate, round;
+ 	int ret;
+ 
+-	ret = meson_clk_get_pll_settings(req->rate, req->best_parent_rate,
+-					 &m, &n, pll);
++	if (!req->best_parent_hw)
++		return -EINVAL;
++
++	m_min = meson_clk_pll_min_mult(pll);
++	m_max = meson_clk_pll_max_mult(pll);
++	if (!m_min || !m_max)
++		return -EINVAL;
++
++	/*
++	 * The pre-divider is a regular clock now, so the parent rate must be
++	 * negotiated. Aim for the middle of the multiplier range first, so a
++	 * divider parent, which can only round down, still leaves the
++	 * multiplier within [m_min, m_max].
++	 */
++	ret = meson_clk_get_pll_parent_rate(req,
++					    DIV_ROUND_UP(m_min + m_max, 2),
++					    &parent_rate, &m, pll);
++	if (ret)
++		return ret;
++
++	/* Parent rounded too far: retry from the other end of the range */
++	if (m > m_max)
++		ret = meson_clk_get_pll_parent_rate(req, m_min, &parent_rate,
++						    &m, pll);
++	else if (!m || m < m_min)
++		ret = meson_clk_get_pll_parent_rate(req, m_max, &parent_rate,
++						    &m, pll);
++	if (ret)
++		return ret;
++
++	if (!m || m < m_min)
++		return -EINVAL;
++
++	ret = meson_clk_get_pll_mult(req->rate, parent_rate, &m, pll);
+ 	if (ret)
+ 		return ret;
+ 
+-	round = __pll_params_to_rate(req->best_parent_rate, m, n, 0, pll);
++	req->best_parent_rate = parent_rate;
++	round = __pll_params_to_rate(parent_rate, m, 0, pll);
+ 
+ 	if (!MESON_PARM_APPLICABLE(&pll->frac) || req->rate == round) {
+ 		req->rate = round;
+@@ -270,8 +298,8 @@ static int meson_clk_pll_determine_rate(struct clk_hw *hw,
+ 	 * The rate provided by the setting is not an exact match, let's
+ 	 * try to improve the result using the fractional parameter
+ 	 */
+-	frac = __pll_params_with_frac(req->rate, req->best_parent_rate, m, n, pll);
+-	req->rate = __pll_params_to_rate(req->best_parent_rate, m, n, frac, pll);
++	frac = __pll_params_with_frac(req->rate, parent_rate, m, pll);
++	req->rate = __pll_params_to_rate(parent_rate, m, frac, pll);
+ 
+ 	return 0;
+ }
+@@ -440,7 +468,7 @@ static int meson_clk_pll_set_rate(struct clk_hw *hw, unsigned long rate,
+ {
+ 	struct clk_regmap *clk = to_clk_regmap(hw);
+ 	struct meson_clk_pll_data *pll = meson_clk_pll_data(clk);
+-	unsigned int enabled, m, n, frac = 0;
++	unsigned int enabled, m, frac = 0;
+ 	unsigned long old_rate;
+ 	int ret;
+ 
+@@ -449,7 +477,7 @@ static int meson_clk_pll_set_rate(struct clk_hw *hw, unsigned long rate,
+ 
+ 	old_rate = clk_hw_get_rate(hw);
+ 
+-	ret = meson_clk_get_pll_settings(rate, parent_rate, &m, &n, pll);
++	ret = meson_clk_get_pll_mult(rate, parent_rate, &m, pll);
+ 	if (ret)
+ 		return ret;
+ 
+@@ -457,12 +485,10 @@ static int meson_clk_pll_set_rate(struct clk_hw *hw, unsigned long rate,
+ 	if (enabled)
+ 		meson_clk_pll_disable(hw);
+ 
+-	if (MESON_PARM_APPLICABLE(&pll->n))
+-		meson_parm_write(clk->map, &pll->n, n);
+ 	meson_parm_write(clk->map, &pll->m, m);
+ 
+ 	if (MESON_PARM_APPLICABLE(&pll->frac)) {
+-		frac = __pll_params_with_frac(rate, parent_rate, m, n, pll);
++		frac = __pll_params_with_frac(rate, parent_rate, m, pll);
+ 		meson_parm_write(clk->map, &pll->frac, frac);
+ 	}
+ 
+diff --git a/drivers/clk/meson/clk-pll.h b/drivers/clk/meson/clk-pll.h
+index 8384b75ae38d..1100bd795056 100644
+--- a/drivers/clk/meson/clk-pll.h
++++ b/drivers/clk/meson/clk-pll.h
+@@ -11,22 +11,11 @@
+ #include <linux/regmap.h>
+ #include "parm.h"
+ 
+-struct pll_params_table {
+-	unsigned int	m;
+-	unsigned int	n;
+-};
+-
+ struct pll_mult_range {
+ 	unsigned int	min;
+ 	unsigned int	max;
+ };
+ 
+-#define PLL_PARAMS(_m, _n)						\
+-	{								\
+-		.m		= (_m),					\
+-		.n		= (_n),					\
+-	}
+-
+ #define CLK_MESON_PLL_ROUND_CLOSEST	BIT(0)
+ #define CLK_MESON_PLL_NOINIT_ENABLED	BIT(1)
+ #define CLK_MESON_PLL_RST_ACTIVE_LOW	BIT(2)
+@@ -34,7 +23,6 @@ struct pll_mult_range {
+ struct meson_clk_pll_data {
+ 	struct parm en;
+ 	struct parm m;
+-	struct parm n;
+ 	struct parm frac;
+ 	struct parm l;
+ 	struct parm rst;
+@@ -42,7 +30,7 @@ struct meson_clk_pll_data {
+ 	struct parm l_detect;
+ 	const struct reg_sequence *init_regs;
+ 	unsigned int init_count;
+-	const struct pll_params_table *table;
++	const unsigned int *table;
+ 	const struct pll_mult_range *range;
+ 	unsigned int frac_max;
+ 	u8 flags;
+diff --git a/drivers/clk/meson/g12a.c b/drivers/clk/meson/g12a.c
+index 7aefbb724751..10e45e639b20 100644
+--- a/drivers/clk/meson/g12a.c
++++ b/drivers/clk/meson/g12a.c
+@@ -737,10 +737,7 @@ static const struct reg_sequence g12a_pcie_pll_init_regs[] = {
+ };
+ 
+ /* Keep a single entry table for recalc/round_rate() ops */
+-static const struct pll_params_table g12a_pcie_pll_table[] = {
+-	PLL_PARAMS(150, 1),
+-	{0, 0},
+-};
++static const unsigned int g12a_pcie_pll_mult_table[] = { 150, 0 };
+ 
+ static struct clk_regmap g12a_pcie_pll_dco = {
  	.data = &(struct meson_clk_pll_data){
- 		.en = {
-@@ -734,11 +828,6 @@ static struct clk_regmap t7_mclk_pll_dco = {
- 			.shift   = 0,
- 			.width   = 8,
+@@ -769,7 +766,7 @@ static struct clk_regmap g12a_pcie_pll_dco = {
+ 			.shift   = 29,
+ 			.width   = 1,
  		},
--		.n = {
--			.reg_off = MCLK_PLL_CNTL0,
--			.shift   = 16,
--			.width   = 5,
--		},
- 		.l = {
- 			.reg_off = MCLK_PLL_CNTL0,
- 			.shift   = 31,
-@@ -761,10 +850,11 @@ static struct clk_regmap t7_mclk_pll_dco = {
- 	.hw.init = &(struct clk_init_data){
- 		.name = "mclk_pll_dco",
- 		.ops = &meson_clk_pll_ops,
--		.parent_data = &(const struct clk_parent_data) {
--			.fw_name = "in0",
-+		.parent_hws = (const struct clk_hw *[]) {
-+			&t7_mclk_prediv.hw
- 		},
- 		.num_parents = 1,
-+		.flags = CLK_SET_RATE_PARENT,
+-		.table = g12a_pcie_pll_table,
++		.table = g12a_pcie_pll_mult_table,
+ 		.init_regs = g12a_pcie_pll_init_regs,
+ 		.init_count = ARRAY_SIZE(g12a_pcie_pll_init_regs),
  	},
+diff --git a/drivers/clk/meson/meson8b.c b/drivers/clk/meson/meson8b.c
+index 41919e950a0b..eb6b9ba50b62 100644
+--- a/drivers/clk/meson/meson8b.c
++++ b/drivers/clk/meson/meson8b.c
+@@ -95,28 +95,9 @@ struct meson8b_clk_reset {
+ 	struct regmap *regmap;
  };
  
-@@ -939,21 +1029,25 @@ static struct clk_regmap t7_mclk_1 = {
+-static const struct pll_params_table sys_pll_params_table[] = {
+-	PLL_PARAMS(50, 1),
+-	PLL_PARAMS(51, 1),
+-	PLL_PARAMS(52, 1),
+-	PLL_PARAMS(53, 1),
+-	PLL_PARAMS(54, 1),
+-	PLL_PARAMS(55, 1),
+-	PLL_PARAMS(56, 1),
+-	PLL_PARAMS(57, 1),
+-	PLL_PARAMS(58, 1),
+-	PLL_PARAMS(59, 1),
+-	PLL_PARAMS(60, 1),
+-	PLL_PARAMS(61, 1),
+-	PLL_PARAMS(62, 1),
+-	PLL_PARAMS(63, 1),
+-	PLL_PARAMS(64, 1),
+-	PLL_PARAMS(65, 1),
+-	PLL_PARAMS(66, 1),
+-	PLL_PARAMS(67, 1),
+-	PLL_PARAMS(68, 1),
+-	PLL_PARAMS(84, 1),
+-	{ /* sentinel */ },
++static const unsigned int sys_pll_mult_table[] = {
++	50, 51, 52, 53, 54, 55, 56, 57, 58, 59, 60,
++	61, 62, 63, 64, 65, 66, 67, 68, 84, 0
  };
  
- static struct clk_hw *t7_gp0_hw_clks[] = {
-+	[CLKID_GP0_PREDIV]		= &t7_gp0_prediv.hw,
- 	[CLKID_GP0_PLL_DCO]		= &t7_gp0_pll_dco.hw,
- 	[CLKID_GP0_PLL]			= &t7_gp0_pll.hw,
+ static struct clk_regmap meson8b_fixed_prediv = {
+@@ -255,25 +236,9 @@ static const struct reg_sequence meson8b_hdmi_pll_init_regs[] = {
+ 	{ .reg = HHI_VID2_PLL_CNTL2,	.def = 0x0430a800 },
  };
  
- static struct clk_hw *t7_gp1_hw_clks[] = {
-+	[CLKID_GP1_PREDIV]		= &t7_gp1_prediv.hw,
- 	[CLKID_GP1_PLL_DCO]		= &t7_gp1_pll_dco.hw,
- 	[CLKID_GP1_PLL]			= &t7_gp1_pll.hw,
+-static const struct pll_params_table meson8b_hdmi_pll_params_table[] = {
+-	PLL_PARAMS(40, 1),
+-	PLL_PARAMS(42, 1),
+-	PLL_PARAMS(44, 1),
+-	PLL_PARAMS(45, 1),
+-	PLL_PARAMS(49, 1),
+-	PLL_PARAMS(52, 1),
+-	PLL_PARAMS(54, 1),
+-	PLL_PARAMS(56, 1),
+-	PLL_PARAMS(59, 1),
+-	PLL_PARAMS(60, 1),
+-	PLL_PARAMS(61, 1),
+-	PLL_PARAMS(62, 1),
+-	PLL_PARAMS(64, 1),
+-	PLL_PARAMS(66, 1),
+-	PLL_PARAMS(68, 1),
+-	PLL_PARAMS(71, 1),
+-	PLL_PARAMS(82, 1),
+-	{ /* sentinel */ }
++static const unsigned int meson8b_hdmi_pll_mult_table[] = {
++	40, 42, 44, 45, 49, 52, 54, 56, 59,
++	60, 61, 62, 64, 66, 68, 71, 82, 0
  };
  
- static struct clk_hw *t7_hifi_hw_clks[] = {
-+	[CLKID_HIFI_PREDIV]		= &t7_hifi_prediv.hw,
- 	[CLKID_HIFI_PLL_DCO]		= &t7_hifi_pll_dco.hw,
- 	[CLKID_HIFI_PLL]		= &t7_hifi_pll.hw,
+ static struct clk_regmap meson8b_hdmi_pll_dco = {
+@@ -303,7 +268,7 @@ static struct clk_regmap meson8b_hdmi_pll_dco = {
+ 			.shift   = 29,
+ 			.width   = 1,
+ 		},
+-		.table = meson8b_hdmi_pll_params_table,
++		.table = meson8b_hdmi_pll_mult_table,
+ 		.init_regs = meson8b_hdmi_pll_init_regs,
+ 		.init_count = ARRAY_SIZE(meson8b_hdmi_pll_init_regs),
+ 	},
+@@ -397,7 +362,7 @@ static struct clk_regmap meson8b_sys_pll_dco = {
+ 			.shift   = 29,
+ 			.width   = 1,
+ 		},
+-		.table = sys_pll_params_table,
++		.table = sys_pll_mult_table,
+ 	},
+ 	.hw.init = &(struct clk_init_data){
+ 		.name = "sys_pll_dco",
+@@ -2119,10 +2084,7 @@ static const struct reg_sequence meson8m2_gp_pll_init_regs[] = {
+ 	{ .reg = HHI_GP_PLL_CNTL5,	.def = 0x00003000 },
  };
  
- static struct clk_hw *t7_pcie_hw_clks[] = {
-+	[CLKID_PCIE_PREDIV]		= &t7_pcie_prediv.hw,
- 	[CLKID_PCIE_PLL_DCO]		= &t7_pcie_pll_dco.hw,
- 	[CLKID_PCIE_PLL_DCO_DIV2]	= &t7_pcie_pll_dco_div2.hw,
- 	[CLKID_PCIE_PLL_OD]		= &t7_pcie_pll_od.hw,
-@@ -973,12 +1067,14 @@ static struct clk_hw *t7_mpll_hw_clks[] = {
- };
+-static const struct pll_params_table meson8m2_gp_pll_params_table[] = {
+-	PLL_PARAMS(182, 1),
+-	{ /* sentinel */ },
+-};
++static const unsigned int meson8m2_gp_pll_mult_table[] = { 182, 0 };
  
- static struct clk_hw *t7_hdmi_hw_clks[] = {
-+	[CLKID_HDMI_PREDIV]		= &t7_hdmi_prediv.hw,
- 	[CLKID_HDMI_PLL_DCO]		= &t7_hdmi_pll_dco.hw,
- 	[CLKID_HDMI_PLL_OD]		= &t7_hdmi_pll_od.hw,
- 	[CLKID_HDMI_PLL]		= &t7_hdmi_pll.hw,
- };
- 
- static struct clk_hw *t7_mclk_hw_clks[] = {
-+	[CLKID_MCLK_PREDIV]		= &t7_mclk_prediv.hw,
- 	[CLKID_MCLK_PLL_DCO]		= &t7_mclk_pll_dco.hw,
- 	[CLKID_MCLK_PRE]		= &t7_mclk_pre_od.hw,
- 	[CLKID_MCLK_PLL]		= &t7_mclk_pll.hw,
+ static struct clk_regmap meson8m2_gp_pll_dco = {
+ 	.data = &(struct meson_clk_pll_data){
+@@ -2146,7 +2108,7 @@ static struct clk_regmap meson8m2_gp_pll_dco = {
+ 			.shift   = 29,
+ 			.width   = 1,
+ 		},
+-		.table = meson8m2_gp_pll_params_table,
++		.table = meson8m2_gp_pll_mult_table,
+ 		.init_regs = meson8m2_gp_pll_init_regs,
+ 		.init_count = ARRAY_SIZE(meson8m2_gp_pll_init_regs),
+ 	},
 
 -- 
 2.47.1
