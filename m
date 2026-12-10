@@ -1,11 +1,11 @@
 From: Ernest Borowski <ernest.borowski.git@proton.me>
-Date: Thu, 10 Dec 2026 21:58:40 +0100
-Subject: [PATCH 2/5] ntfs: allow index root resizes in compressed
- directories
+Date: Thu, 10 Dec 2026 21:58:41 +0100
+Subject: [PATCH 3/5] ntfs: read pages past the initialized size of a
+ compressed file as zeroes
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261210-b4-ntfs-compress-fix-v1-2-e47c6b90a93d@proton.me>
+Message-Id: <20261210-b4-ntfs-compress-fix-v1-3-e47c6b90a93d@proton.me>
 References: <20261210-b4-ntfs-compress-fix-v1-0-e47c6b90a93d@proton.me>
 In-Reply-To: <20261210-b4-ntfs-compress-fix-v1-0-e47c6b90a93d@proton.me>
 To: Namjae Jeon <linkinjeon@kernel.org>, Hyunchul Lee <hyc.lee@gmail.com>, 
@@ -13,80 +13,107 @@ To: Namjae Jeon <linkinjeon@kernel.org>, Hyunchul Lee <hyc.lee@gmail.com>,
 Cc: ntfs@lists.linux.dev, stable@vger.kernel.org, 
  Ernest Borowski <ernest.borowski.git@proton.me>
 X-Mailer: b4 0.15.2
-X-Developer-Signature: v=1; a=openpgp-sha256; l=2760;
+X-Developer-Signature: v=1; a=openpgp-sha256; l=3916;
  i=ernest.borowski.git@proton.me; s=default; h=from:subject:message-id;
- bh=8XbJseETqOUCG9qf2uXDTzD8onFzekFKHj0mHpD2YSg=;
- b=owGbwMvMwCVWzJ65uCpJ5D/jabUkhmxpoXqzHr/r2TdXBjgobIid0Bpwtnr6g2PzZS9yPKneG
- bP8WppdRykLgxgXg6yYIkvH/xshPiHfPi2L0+qDmcPKBDKEgYtTACbiY8LI0CpZ++z9D2VPBu/Y
- smWtHDsXlBd3ca1qa2lhUj+zc9ZHbYbf7N3iN1n/M7yt3MGrmaZ/+e61WdsT952bK7vl1WU9uVk
- /2AE=
+ bh=UQWZAn52CDFWa7sa2uNrTzElHM3yJpgblx/8b9eYBCo=;
+ b=owGbwMvMwCVWzJ65uCpJ5D/jabUkhmxpoXrxjLkvlV4lnrM4dDx0jd4jVqXHuSbTfJ8J/NidY
+ vO3S3FbRykLgxgXg6yYIkvH/xshPiHfPi2L0+qDmcPKBDKEgYtTACbiKcrwP0Kk5fO0uDKRymkO
+ oRknN1gHpEyr2W+/YYKVh83+4p2TVzL8U8g5d0s8u6Vq2sKu+lvyN75vO36ie8WV/yxyHq5pdg4
+ feAE=
 X-Developer-Key: i=ernest.borowski.git@proton.me; a=openpgp;
  fpr=88FFD8544C54F6F2A65E2A8E730769A37A6214FF
 X-Endpoint-Received: by B4 Relay for ernest.borowski.git@proton.me/default with auth_id=1589
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-A directory marked compressed has ATTR_IS_COMPRESSED set
-on its $INDEX_ROOT, which on NTFS only means that new files
-in the directory should be compressed. ntfs_read_locked_inode() turns
-it into NInoCompressed() on the directory inode, whose attribute is that
-$INDEX_ROOT, and ntfs_attr_truncate_i_locked() refuses to resize any
-attribute of a compressed inode. Adding or removing an index entry
-resizes the index root, so creating a file in such a directory fails
-with -EOPNOTSUPP and logs:
+A write that extends a compressed file raises i_size before
+the initialized size and then reads the rest of the last compression
+block through read_mapping_folio(). If the old end of the file lies
+inside that block, the pages after it are now inside i_size,
+so ntfs_read_compressed_block() looks for them in the compressed data.
+When the compressed data ends where the old data ended, the decompressor
+stops there and never fills the requested page:
 
-  ntfs: Failed to truncate compressed attribute
-  ntfs: (device loop0): ntfs_ir_truncate(): Failed to truncate INDEX_ROOT
+  ntfs_read_compressed_block(): Still have pages left! Terminating
+  them with extreme prejudice.  Inode 0x43, page index 0x5.
 
-Windows, ntfs-3g and ntfs3 allow it.
+The read returns -EIO and the write fails. It fails this way every time
+when appending to a compressed file written by ntfs-3g, if the size
+of the file is a multiple of the page size but not of the compression
+block size. This driver compresses whole blocks, so the compressed data
+of a block it wrote does not end early.
 
-Refuse the resize only for a compressed $DATA attribute. With only that
-change, ntfs_resident_attr_resize() stores the new size
-in attr_ni->itype.compressed.size for the compressed directory inode.
-For a directory itype holds the index geometry instead, so that store
-overwrites the index block size, and the next lookup
-in the directory fails:
-
-  ntfs_index_block_inconsistent(): Corrupt index block : s64 (0) of
-  inode 64 has a size (4096) differing from the index specified size (528)
-
-Update the compressed size only for $DATA as well. New files
-in the directory are created uncompressed for now.
+Data past the initialized size reads as zeroes and need not be on disk.
+Limit the pages that are read from the compression block to the smaller
+of i_size and the initialized size, zero a requested page that lies
+wholly past that limit, and treat a compression block that starts
+at or after it as sparse, as one past i_size already is.
 
 Fixes: 495e90fa3348 ("ntfs: update attrib operations")
 Cc: stable@vger.kernel.org
 Signed-off-by: Ernest Borowski <ernest.borowski.git@proton.me>
 ---
- fs/ntfs/attrib.c | 10 ++++++++--
- 1 file changed, 8 insertions(+), 2 deletions(-)
+ fs/ntfs/compress.c | 26 ++++++++++++++++----------
+ 1 file changed, 16 insertions(+), 10 deletions(-)
 
-diff --git a/fs/ntfs/attrib.c b/fs/ntfs/attrib.c
-index 550e2a3db38..a31299d14a5 100644
---- a/fs/ntfs/attrib.c
-+++ b/fs/ntfs/attrib.c
-@@ -5049,7 +5049,9 @@ static int ntfs_resident_attr_resize(struct ntfs_inode *attr_ni, const s64 newsi
- 			/* Update attribute size everywhere. */
- 			attr_ni->data_size = attr_ni->initialized_size = newsize;
- 			attr_ni->allocated_size = (newsize + 7) & ~7;
--			if (NInoCompressed(attr_ni) || NInoSparse(attr_ni))
-+			/* itype holds the index geometry of a directory. */
-+			if (attr_ni->type == AT_DATA &&
-+			    (NInoCompressed(attr_ni) || NInoSparse(attr_ni)))
- 				attr_ni->itype.compressed.size = attr_ni->allocated_size;
- 			if (attr_ni->type == AT_DATA && attr_ni->name == AT_UNNAMED)
- 				NInoSetFileNameDirty(attr_ni);
-@@ -5422,7 +5424,11 @@ int ntfs_attr_truncate_i_locked(struct ntfs_inode *ni, const s64 newsize,
- 		return -EACCES;
- 	}
- 
--	if (NInoCompressed(ni)) {
+diff --git a/fs/ntfs/compress.c b/fs/ntfs/compress.c
+index 15c5bb66240..485c202565a 100644
+--- a/fs/ntfs/compress.c
++++ b/fs/ntfs/compress.c
+@@ -475,7 +475,7 @@ int ntfs_read_compressed_block(struct folio *folio)
+ {
+ 	struct page *page = &folio->page;
+ 	loff_t i_size;
+-	s64 initialized_size;
++	s64 initialized_size, data_size, data_pages;
+ 	struct address_space *mapping = folio->mapping;
+ 	struct ntfs_inode *ni = NTFS_I(mapping->host);
+ 	struct ntfs_volume *vol = ni->vol;
+@@ -552,10 +552,16 @@ int ntfs_read_compressed_block(struct folio *folio)
+ 	i_size = i_size_read(VFS_I(ni));
+ 	initialized_size = ni->initialized_size;
+ 	read_unlock_irqrestore(&ni->size_lock, flags);
+-	max_page = ((i_size + PAGE_SIZE - 1) >> PAGE_SHIFT) -
+-			offset;
+-	/* Is the page fully outside i_size? (truncate in progress) */
+-	if (xpage >= max_page) {
 +	/*
-+	 * On a directory the compression flag of $INDEX_ROOT only marks new
-+	 * files for compression; the index itself is not compressed.
++	 * Data past the initialized size reads as zeroes and need not be on
++	 * disk.  A write that extends the file reads the rest of its last
++	 * compression block after raising i_size, so such pages must read as
++	 * zeroes rather than be looked for in the compressed data.
 +	 */
-+	if (NInoCompressed(ni) && ni->type == AT_DATA) {
- 		pr_err("Failed to truncate compressed attribute\n");
- 		return -EOPNOTSUPP;
++	data_size = min_t(s64, i_size, initialized_size);
++	data_pages = (data_size + PAGE_SIZE - 1) >> PAGE_SHIFT;
++	/* Is the page fully outside the data? */
++	if (index >= data_pages) {
+ 		kfree(pages);
+ 		kfree(completed_pages);
+ 		zero_user_segments(page, 0, PAGE_SIZE, 0, 0);
+@@ -564,8 +570,7 @@ int ntfs_read_compressed_block(struct folio *folio)
+ 		unlock_page(page);
+ 		return 0;
  	}
+-	if (nr_pages < max_page)
+-		max_page = nr_pages;
++	max_page = min_t(s64, data_pages - offset, nr_pages);
+ 
+ 	for (i = 0; i < max_page; i++, offset++) {
+ 		if (i != xpage)
+@@ -612,10 +617,11 @@ int ntfs_read_compressed_block(struct folio *folio)
+ 	vcn = start_vcn;
+ 	start_vcn += cb_clusters;
+ 	/*
+-	 * A cb starting at or after EOF may be unallocated, so treat it
+-	 * as sparse rather than failing the runlist lookup below.
++	 * A cb starting at or after EOF may be unallocated, and one starting
++	 * at or after the initialized size holds no data, so treat it as
++	 * sparse rather than failing the runlist lookup below.
+ 	 */
+-	if (ntfs_cluster_to_bytes(vol, vcn) >= i_size)
++	if (ntfs_cluster_to_bytes(vol, vcn) >= data_size)
+ 		goto sparse_cb;
+ 	for (; vcn < start_vcn; vcn++) {
+ 		bool is_retry = false;
 
 -- 
 2.56.1
