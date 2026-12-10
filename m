@@ -1,150 +1,144 @@
 From: Christopher Griffin <christophergriffin05@gmail.com>
-Date: Thu, 10 Dec 2026 12:03:57 -0600
-Subject: [PATCH RESEND] wifi: ath11k: advertise 7935-byte A-MSDUs on 2
- GHz-only radios
+Date: Thu, 10 Dec 2026 12:04:00 -0600
+Subject: [PATCH RESEND] wifi: ath11k: serialize updates of the AHB CE
+ interrupt enable registers
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261210-ath11k-2ghz-ht-max-amsdu-v1-1-4b64200435ff@gmail.com>
+Message-Id: <20261210-ath11k-ahb-ce-ie-lock-v1-1-d396306c4fdb@gmail.com>
 To: Jeff Johnson <jjohnson@kernel.org>
 Cc: Baochen Qiang <baochen.qiang@oss.qualcomm.com>, 
  linux-wireless@vger.kernel.org, ath11k@lists.infradead.org, 
  linux-kernel@vger.kernel.org, Jeff Johnson <jeff.johnson@oss.qualcomm.com>, 
  Christopher Griffin <christophergriffin05@gmail.com>
 X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1796925836; l=5682;
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1796925840; l=5002;
  i=christophergriffin05@gmail.com; s=20261024; h=from:subject:message-id;
- bh=8hIKnpZQpjsPT/7yfB+nkqFO+vfH/7WoEsCZ19k/dhU=;
- b=g59kUWukiAyMkQbK7FFLmueqIOX59WUO84fdkkblWyBzaSbaBr3eXDRewHnVhmnjWcm9KSJLY
- jCeRJSk4qOxCSpjci4AIb1hjxjsg9YTQVOhLo73Qaym3jOWnKeV4CYN
+ bh=uKK6uMr30HMHTIJt7JZ0aSEzejquo/Vgy1KxPk7u9lQ=;
+ b=yUH8tVsNyhVlE5eifYyFTFiDuY1xvQegQnMhlxmzAFUYSI+T61wR4WW9gKUSTdBY2DCVkvbD3
+ ihqjwXEOuy/CrznCleonm6cY++naMyVRih2qsMz/p0YpDGkfA94jirP
 X-Developer-Key: i=christophergriffin05@gmail.com; a=ed25519;
  pk=oa9tkTNpiGoFWdGvpDHXLSobApmsh9BfrJRJrRJAvWA=
 X-Endpoint-Received: by B4 Relay for christophergriffin05@gmail.com/20261024 with auth_id=1309
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-ath11k_create_ht_cap() sets IEEE80211_HT_CAP_MAX_AMSDU when the pdev's
-VHT capabilities allow an MPDU longer than 3895 bytes. ath11k fills the
-pdev's VHT capabilities from vht_cap_info_5g only, so on a pdev without
-5 GHz they are zero and its 2 GHz band advertises a maximum A-MSDU of
-3839 bytes. The 2 GHz band of a dual-band pdev and every 5 GHz radio
-advertise 7935 bytes with the same MAC.
+ath11k_ahb_ce_irq_enable() and ath11k_ahb_ce_irq_disable() set or clear
+a CE's bits in the CE interrupt enable registers with a read-modify-
+write. All CEs share these registers, and the updates run without a
+lock from each CE's interrupt handler (disable) and tasklet (enable).
 
-The firmware reports VHT capabilities for 2 GHz too, in
-vht_cap_info_2g. On IPQ6018 the 2 GHz pdev reports 0x73997992, a
-maximum MPDU length of 11454 bytes, and the 5 GHz pdev 0x7399f9b2.
+While all CE interrupts are handled on one CPU, this does no harm: a
+handler that runs in the middle of a tasklet's update only clears a
+bit, and the tasklet's write can at worst enable that CE again early.
+Once the CE interrupts are spread over CPUs, by irqbalance or by hand,
+two CPUs can update a register at the same time and one CE's enable
+bit is lost. That CE never interrupts again.
 
-Keep the 2 GHz VHT capabilities with the band's other capabilities, and
-take the max A-MSDU bit from them when the pdev has no VHT capabilities
-of its own. Pdevs with 5 GHz are unchanged.
+On an IPQ8074 AP, moving the CE1 interrupt to another CPU under load
+made WMI commands time out 14 seconds later ("failed to request fw
+stats: -110"). The firmware then asserted in hif_ce.c, and after each
+recovery the same happened again; the third recovery ended in a kernel
+oops.
 
-On IPQ6018 the 2 GHz radio's HT capabilities change from 0x11e7 to
-0x19e7, and hostapd adds [MAX-AMSDU-7935] to its ht_capab. Its beacons,
-read by another AP, advertise a maximum A-MSDU length of 7935 bytes,
-where the 2 GHz-only radio of an IPQ8074 AP without the change
-advertises 3839. Beaconing and channel switches on both radios work as
-before.
+Take a spinlock around the updates.
 
-Tested-on: IPQ6018 hw1.0 AHB WLAN.HK.2.5.0.1-03982-QCAHKSWPL_SILICONZ-3
+Tested-on: IPQ8074 hw2.0 AHB WLAN.HK.2.9.0.1-02146-QCAHKSWPL_SILICONZ-1
 
 The change, this message and the test were written with Claude, an AI
 coding assistant.
 
 Signed-off-by: Christopher Griffin <christophergriffin05@gmail.com>
 ---
-Found on Arista C-360 (IPQ8074) and W-318 (IPQ6018) APs while comparing
-the capabilities their radios report: every 2 GHz-only radio said
-3839, everything else 7935.
-
-ath12k fills the pdev's VHT capabilities the same way
-(ath12k_pull_mac_phy_cap_svc_ready_ext() reads vht_cap_info_5g only), so a
-2 GHz-only ath12k pdev probably has the same gap. I have no such
-hardware to test it on, so this patch leaves ath12k alone.
+Found on an Arista C-360 (IPQ8074) while spreading interrupts over the
+CPUs for a throughput test. With the change, the same CE1 interrupt
+move ran under two-radio load for several minutes (78k CE1 interrupts
+on CPU3) without a WMI timeout; without it the firmware asserted within
+a minute. irqbalance would hit the same race.
 ---
- drivers/net/wireless/ath/ath11k/core.h |  1 +
- drivers/net/wireless/ath/ath11k/mac.c  | 15 ++++++++++-----
- drivers/net/wireless/ath/ath11k/wmi.c  |  1 +
- 3 files changed, 12 insertions(+), 5 deletions(-)
+ drivers/net/wireless/ath/ath11k/ahb.c | 9 +++++++++
+ drivers/net/wireless/ath/ath11k/ahb.h | 2 ++
+ 2 files changed, 11 insertions(+)
 
-diff --git a/drivers/net/wireless/ath/ath11k/core.h b/drivers/net/wireless/ath/ath11k/core.h
-index a0d725923ef24..6eca6dc67da16 100644
---- a/drivers/net/wireless/ath/ath11k/core.h
-+++ b/drivers/net/wireless/ath/ath11k/core.h
-@@ -818,6 +818,7 @@ struct ath11k_band_cap {
- 	u32 phy_id;
- 	u32 max_bw_supported;
- 	u32 ht_cap_info;
-+	u32 vht_cap_info;
- 	u32 he_cap_info[2];
- 	u32 he_mcs;
- 	u32 he_cap_phy_info[PSOC_HOST_MAX_PHY_SIZE];
-diff --git a/drivers/net/wireless/ath/ath11k/mac.c b/drivers/net/wireless/ath/ath11k/mac.c
-index 1a237adaa37d1..1f405e200b0bc 100644
---- a/drivers/net/wireless/ath/ath11k/mac.c
-+++ b/drivers/net/wireless/ath/ath11k/mac.c
-@@ -5556,11 +5556,11 @@ static int ath11k_mac_op_conf_tx(struct ieee80211_hw *hw,
+diff --git a/drivers/net/wireless/ath/ath11k/ahb.c b/drivers/net/wireless/ath/ath11k/ahb.c
+index 27d01411b6e9c..6d600c787596a 100644
+--- a/drivers/net/wireless/ath/ath11k/ahb.c
++++ b/drivers/net/wireless/ath/ath11k/ahb.c
+@@ -271,15 +271,18 @@ static void ath11k_ahb_clearbit32(struct ath11k_base *ab, u8 bit, u32 offset)
+ 
+ static void ath11k_ahb_ce_irq_enable(struct ath11k_base *ab, u16 ce_id)
+ {
++	struct ath11k_ahb *ab_ahb = ath11k_ahb_priv(ab);
+ 	const struct ce_attr *ce_attr;
+ 	const struct ce_ie_addr *ce_ie_addr = ab->hw_params.ce_ie_addr;
+ 	u32 ie1_reg_addr, ie2_reg_addr, ie3_reg_addr;
++	unsigned long flags;
+ 
+ 	ie1_reg_addr = ce_ie_addr->ie1_reg_addr + ATH11K_CE_OFFSET(ab);
+ 	ie2_reg_addr = ce_ie_addr->ie2_reg_addr + ATH11K_CE_OFFSET(ab);
+ 	ie3_reg_addr = ce_ie_addr->ie3_reg_addr + ATH11K_CE_OFFSET(ab);
+ 
+ 	ce_attr = &ab->hw_params.host_ce_config[ce_id];
++	spin_lock_irqsave(&ab_ahb->ce_ie_lock, flags);
+ 	if (ce_attr->src_nentries)
+ 		ath11k_ahb_setbit32(ab, ce_id, ie1_reg_addr);
+ 
+@@ -288,19 +291,23 @@ static void ath11k_ahb_ce_irq_enable(struct ath11k_base *ab, u16 ce_id)
+ 		ath11k_ahb_setbit32(ab, ce_id + CE_HOST_IE_3_SHIFT,
+ 				    ie3_reg_addr);
+ 	}
++	spin_unlock_irqrestore(&ab_ahb->ce_ie_lock, flags);
  }
  
- static struct ieee80211_sta_ht_cap
--ath11k_create_ht_cap(struct ath11k *ar, u32 ar_ht_cap, u32 rate_cap_rx_chainmask)
-+ath11k_create_ht_cap(struct ath11k *ar, u32 ar_ht_cap, u32 ar_vht_cap,
-+		     u32 rate_cap_rx_chainmask)
+ static void ath11k_ahb_ce_irq_disable(struct ath11k_base *ab, u16 ce_id)
  {
- 	int i;
- 	struct ieee80211_sta_ht_cap ht_cap = {};
--	u32 ar_vht_cap = ar->pdev->cap.vht_cap;
++	struct ath11k_ahb *ab_ahb = ath11k_ahb_priv(ab);
+ 	const struct ce_attr *ce_attr;
+ 	const struct ce_ie_addr *ce_ie_addr = ab->hw_params.ce_ie_addr;
+ 	u32 ie1_reg_addr, ie2_reg_addr, ie3_reg_addr;
++	unsigned long flags;
  
- 	if (!(ar_ht_cap & WMI_HT_CAP_ENABLED))
- 		return ht_cap;
-@@ -5769,7 +5769,7 @@ static void ath11k_mac_setup_ht_vht_cap(struct ath11k *ar,
- 	struct ieee80211_supported_band *band;
- 	u32 rate_cap_tx_chainmask;
- 	u32 rate_cap_rx_chainmask;
--	u32 ht_cap;
-+	u32 ht_cap, vht_cap;
+ 	ie1_reg_addr = ce_ie_addr->ie1_reg_addr + ATH11K_CE_OFFSET(ab);
+ 	ie2_reg_addr = ce_ie_addr->ie2_reg_addr + ATH11K_CE_OFFSET(ab);
+ 	ie3_reg_addr = ce_ie_addr->ie3_reg_addr + ATH11K_CE_OFFSET(ab);
  
- 	rate_cap_tx_chainmask = ar->cfg_tx_chainmask >> cap->tx_chain_mask_shift;
- 	rate_cap_rx_chainmask = ar->cfg_rx_chainmask >> cap->rx_chain_mask_shift;
-@@ -5777,9 +5777,14 @@ static void ath11k_mac_setup_ht_vht_cap(struct ath11k *ar,
- 	if (cap->supported_bands & WMI_HOST_WLAN_2G_CAP) {
- 		band = &ar->mac.sbands[NL80211_BAND_2GHZ];
- 		ht_cap = cap->band[NL80211_BAND_2GHZ].ht_cap_info;
-+		/* A pdev without 5 GHz has no VHT capabilities of its own, but
-+		 * the firmware reports them for 2 GHz too: use those for the
-+		 * max A-MSDU length.
-+		 */
-+		vht_cap = cap->vht_cap ?: cap->band[NL80211_BAND_2GHZ].vht_cap_info;
- 		if (ht_cap_info)
- 			*ht_cap_info = ht_cap;
--		band->ht_cap = ath11k_create_ht_cap(ar, ht_cap,
-+		band->ht_cap = ath11k_create_ht_cap(ar, ht_cap, vht_cap,
- 						    rate_cap_rx_chainmask);
+ 	ce_attr = &ab->hw_params.host_ce_config[ce_id];
++	spin_lock_irqsave(&ab_ahb->ce_ie_lock, flags);
+ 	if (ce_attr->src_nentries)
+ 		ath11k_ahb_clearbit32(ab, ce_id, ie1_reg_addr);
+ 
+@@ -309,6 +316,7 @@ static void ath11k_ahb_ce_irq_disable(struct ath11k_base *ab, u16 ce_id)
+ 		ath11k_ahb_clearbit32(ab, ce_id + CE_HOST_IE_3_SHIFT,
+ 				      ie3_reg_addr);
+ 	}
++	spin_unlock_irqrestore(&ab_ahb->ce_ie_lock, flags);
+ }
+ 
+ static void ath11k_ahb_sync_ce_irqs(struct ath11k_base *ab)
+@@ -1183,6 +1191,7 @@ static int ath11k_ahb_probe(struct platform_device *pdev)
  	}
  
-@@ -5790,7 +5795,7 @@ static void ath11k_mac_setup_ht_vht_cap(struct ath11k *ar,
- 		ht_cap = cap->band[NL80211_BAND_5GHZ].ht_cap_info;
- 		if (ht_cap_info)
- 			*ht_cap_info = ht_cap;
--		band->ht_cap = ath11k_create_ht_cap(ar, ht_cap,
-+		band->ht_cap = ath11k_create_ht_cap(ar, ht_cap, cap->vht_cap,
- 						    rate_cap_rx_chainmask);
- 		band->vht_cap = ath11k_create_vht_cap(ar, rate_cap_tx_chainmask,
- 						      rate_cap_rx_chainmask);
-diff --git a/drivers/net/wireless/ath/ath11k/wmi.c b/drivers/net/wireless/ath/ath11k/wmi.c
-index 82f85df481cbf..69405d8ca0901 100644
---- a/drivers/net/wireless/ath/ath11k/wmi.c
-+++ b/drivers/net/wireless/ath/ath11k/wmi.c
-@@ -454,6 +454,7 @@ ath11k_pull_mac_phy_cap_svc_ready_ext(struct ath11k_pdev_wmi *wmi_handle,
- 		cap_band->phy_id = mac_phy_caps->phy_id;
- 		cap_band->max_bw_supported = mac_phy_caps->max_bw_supported_2g;
- 		cap_band->ht_cap_info = mac_phy_caps->ht_cap_info_2g;
-+		cap_band->vht_cap_info = mac_phy_caps->vht_cap_info_2g;
- 		cap_band->he_cap_info[0] = mac_phy_caps->he_cap_info_2g;
- 		cap_band->he_cap_info[1] = mac_phy_caps->he_cap_info_2g_ext;
- 		cap_band->he_mcs = mac_phy_caps->he_supp_mcs_2g;
+ 	ab->hif.ops = hif_ops;
++	spin_lock_init(&ath11k_ahb_priv(ab)->ce_ie_lock);
+ 	ab->pdev = pdev;
+ 	ab->hw_rev = hw_rev;
+ 	ab->fw_mode = ATH11K_FIRMWARE_MODE_NORMAL;
+diff --git a/drivers/net/wireless/ath/ath11k/ahb.h b/drivers/net/wireless/ath/ath11k/ahb.h
+index 8c1eb1e8e6b13..91bd097ccb900 100644
+--- a/drivers/net/wireless/ath/ath11k/ahb.h
++++ b/drivers/net/wireless/ath/ath11k/ahb.h
+@@ -23,6 +23,8 @@ struct ath11k_base;
+ 
+ struct ath11k_ahb {
+ 	struct rproc *tgt_rproc;
++	/* protects the CE interrupt enable registers, shared by all CEs */
++	spinlock_t ce_ie_lock;
+ 	struct {
+ 		struct device *dev;
+ 		struct iommu_domain *iommu_domain;
 
 ---
 base-commit: ad6bdd5f9030dbcf29a67f40ccdb3fa57afecff5
-change-id: 20261107-ath11k-2ghz-ht-max-amsdu-c1f1adaad7ba
+change-id: 20261107-ath11k-ahb-ce-ie-lock-a3fba6270a34
 
 Best regards,
 --
