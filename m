@@ -1,75 +1,134 @@
-From: Daniel Turull <daniel.turull@ericsson.com>
-Date: Thu, 10 Dec 2026 09:41:40 +0000
-Subject: [meta-xfce][PATCH] rodent-icon-theme,xfce4-panel-profiles: use
- https for SRC_URI
+From: Anh Nguyen Hoang <anhnh.4work@gmail.com>
+Date: Thu, 10 Dec 2026 16:44:03 +0700
+Subject: [PATCH net] vlan: Inherit rx_uses_md_dst in the MACsec offload ops
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261210-https_meta-xfce-v1-1-7dea572406aa@ericsson.com>
-X-B4-Tracking: v=1; b=H4sIANNzGmsC/6tWKk4tykwtVrJSqFYqSi3LLM7MzwNyDHUUlJIzE
- vPSU3UzU4B8JSMDIzNDIwNL3YySkoLi+NzUkkTdirTkVN0kMwtzAyOLlBQTA1MloK6CotS0zAq
- widGxEH5xaVJWanIJyJhouMZYpdpaAHwtd0F+AAAA
-X-Change-ID: 20261209-https_meta-xfce-b687028dd405
-To: openembedded-devel@lists.openembedded.org
-Cc: Daniel Turull <daniel.turull@ericsson.com>
+Message-Id: <20261210-kbug-l1985-v1-1-b68ee72a9b00@gmail.com>
+X-B4-Tracking: v=1; b=H4sIAGJ0GmsC/yWMwQqDMBAFf0XeuYHsiqL9ldKD0VVXS1oSLQXx3
+ 431OAMzG6IElYh7tiHIV6O+fQK6ZWjHxg9itEsMtlwSkzWzWwfzoroqTMOSk3Ul1zkjBZ8gvf7
+ +swe8LHheMq5uknY5N9j3A0BcUjFzAAAA
+X-Change-ID: 20261210-kbug-l1985-a2e310b62932
+To: "David S. Miller" <davem@davemloft.net>, 
+ Eric Dumazet <edumazet@kernel.org>, Jakub Kicinski <kuba@kernel.org>, 
+ Paolo Abeni <pabeni@redhat.com>
+Cc: Willem de Bruijn <willemb@google.com>, Simon Horman <horms@kernel.org>, 
+ Sabrina Dubroca <sd@queasysnail.net>, 
+ Rahul Rameshbabu <rrameshbabu@nvidia.com>, 
+ Benjamin Poirier <bpoirier@nvidia.com>, Cosmin Ratiu <cratiu@nvidia.com>, 
+ netdev@vger.kernel.org, stable@vger.kernel.org, 
+ Anh Nguyen Hoang <anhnh.4work@gmail.com>
 X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1796895704; l=2261;
- i=daniel.turull@ericsson.com; s=20261019; h=from:subject:message-id;
- bh=qpypTIIypMTIeDamPFGGGHhAw+JREOz1Xq8jwnRA0eY=;
- b=vWvolQK6T08c81wJf3xeC8R65CtIePOCm7eAbFo5W1ykjbrm5DhH4fJEzQN+3cXzXuvmdEGR8
- SZvgwj1RBH7D+YE8mQLHrEA2zTKz7qVuDiNx9ozfwl8CbYd995z2ZbB
-X-Developer-Key: i=daniel.turull@ericsson.com; a=ed25519;
- pk=1QF/qsfvjFl7t7iTI/kFZLai0GKLGnc1IqJ5WJopBbY=
-X-Endpoint-Received: by B4 Relay for daniel.turull@ericsson.com/20261019 with auth_id=1240
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1796895842; l=3768;
+ i=anhnh.4work@gmail.com; s=20261210; h=from:subject:message-id;
+ bh=CuKelGmixiDnFzvS89L9wVJyu41cJtGUTXbwvfQNxQE=;
+ b=GuMK7hW+Ai9QOikcqt561412DtcjGgWealHUprzHuoFcIQpXJ0Z44M+oUhw2P1yIurP+dxOu7
+ qJXKQEjhd3NDty7Hkmu8Pkxeso4POtTycnHKh2GZNlVVVWRVfSYO3//
+X-Developer-Key: i=anhnh.4work@gmail.com; a=ed25519;
+ pk=qep3A1lIz9kbrRbJzMKJBUqwrN9O7QoQUSno6aVko3g=
+X-Endpoint-Received: by B4 Relay for anhnh.4work@gmail.com/20261210 with auth_id=1820
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-Neither the git:// protocol nor plain http protects the integrity or
-confidentiality of a download. Use https instead, with protocol=https
-for git sources.
+For an offloaded MACsec device on top of a VLAN, handle_not_macsec()
+reads rx_uses_md_dst from the VLAN's macsec_ops, which forward to the
+real device but leave the flag unset. Frames the hardware did not
+decrypt are then not skipped and reach the MACsec device through the
+destination address, multicast and promiscuous fallback, although the
+real device marks decrypted frames with a MACsec metadata dst.
 
-Recipes: rodent-icon-theme, xfce4-panel-profiles
+Add a second set of VLAN ops with the flag set and use it when the real
+device's ops have it set. The flag cannot be set for all VLANs:
+octeontx2 also offloads MACsec on VLANs and does not use a metadata
+dst, so its frames must keep using the fallback.
 
-Each was verified with 'bitbake -c fetch' from an empty DL_DIR.
+The issue was confirmed by reading the code. It was not triggered, as
+that needs an mlx5 NIC with MACsec offload and a MACsec device on a
+VLAN. The fix was compile-tested only, not runtime tested and not
+tested on hardware.
 
-AI-Generated: Uses Kiro
-Signed-off-by: Daniel Turull <daniel.turull@ericsson.com>
+Found by a static analysis tool.
+
+Fixes: 475747a19316 ("macsec: Enable devices to advertise whether they update sk_buff md_dst during offloads")
+Cc: stable@vger.kernel.org
+Signed-off-by: Anh Nguyen Hoang <anhnh.4work@gmail.com>
 ---
- .../recipes-apps/xfce4-panel-profiles/xfce4-panel-profiles_1.1.1.bb     | 2 +-
- meta-xfce/recipes-art/rodent-icon-theme/rodent-icon-theme_5.0.bb        | 2 +-
- 2 files changed, 2 insertions(+), 2 deletions(-)
+This patch was drafted with AI assistance (Claude, claude-fable-5-2).
 
-diff --git a/meta-xfce/recipes-apps/xfce4-panel-profiles/xfce4-panel-profiles_1.1.1.bb b/meta-xfce/recipes-apps/xfce4-panel-profiles/xfce4-panel-profiles_1.1.1.bb
-index 24c96ea788..0841789b35 100644
---- a/meta-xfce/recipes-apps/xfce4-panel-profiles/xfce4-panel-profiles_1.1.1.bb
-+++ b/meta-xfce/recipes-apps/xfce4-panel-profiles/xfce4-panel-profiles_1.1.1.bb
-@@ -10,7 +10,7 @@ REQUIRED_DISTRO_FEATURES = "x11 gobject-introspection-data"
+Testing:
+- Compile-tested on x86_64 (allmodconfig, W=1): net/8021q/vlan_dev.o; no
+  new warnings.
+- checkpatch.pl --strict: no errors or warnings.
+---
+ net/8021q/vlan_dev.c | 36 ++++++++++++++++++++++++++++++++++++
+ 1 file changed, 36 insertions(+)
+
+diff --git a/net/8021q/vlan_dev.c b/net/8021q/vlan_dev.c
+index 401ae08f16f4..e5e4011f15f2 100644
+--- a/net/8021q/vlan_dev.c
++++ b/net/8021q/vlan_dev.c
+@@ -552,6 +552,9 @@ static const struct device_type vlan_type = {
+ };
  
- DEPENDS += "intltool-native"
+ static const struct net_device_ops vlan_netdev_ops;
++#if IS_ENABLED(CONFIG_MACSEC)
++static const struct macsec_ops macsec_offload_md_dst_ops;
++#endif
  
--SRC_URI = "http://archive.xfce.org/src/apps/${BPN}/1.1/${BP}.tar.xz"
-+SRC_URI = "https://archive.xfce.org/src/apps/${BPN}/1.1/${BP}.tar.xz"
- SRC_URI[sha256sum] = "0126373a03778bb4894afa151de28d36bfc563ddab96d3bd7c63962350d34ba2"
+ static int vlan_dev_init(struct net_device *dev)
+ {
+@@ -579,6 +582,11 @@ static int vlan_dev_init(struct net_device *dev)
+ 	if (real_dev->vlan_features & NETIF_F_HW_MACSEC)
+ 		dev->hw_features |= NETIF_F_HW_MACSEC;
  
- do_configure() {
-diff --git a/meta-xfce/recipes-art/rodent-icon-theme/rodent-icon-theme_5.0.bb b/meta-xfce/recipes-art/rodent-icon-theme/rodent-icon-theme_5.0.bb
-index 9d8cf7a457..f69c57e740 100644
---- a/meta-xfce/recipes-art/rodent-icon-theme/rodent-icon-theme_5.0.bb
-+++ b/meta-xfce/recipes-art/rodent-icon-theme/rodent-icon-theme_5.0.bb
-@@ -4,7 +4,7 @@ LIC_FILES_CHKSUM = "file://COPYING;md5=8ca43cbc842c2336e835926c2166c28b"
++#if IS_ENABLED(CONFIG_MACSEC)
++	if (real_dev->macsec_ops && real_dev->macsec_ops->rx_uses_md_dst)
++		dev->macsec_ops = &macsec_offload_md_dst_ops;
++#endif
++
+ 	dev->features |= dev->hw_features;
+ 	dev->lltx = true;
+ 	dev->fcoe_mtu = true;
+@@ -1042,6 +1050,34 @@ static const struct macsec_ops macsec_offload_ops = {
+ 	.mdo_get_rx_sa_stats = vlan_macsec_get_rx_sa_stats,
+ };
  
- inherit allarch autotools gtk-icon-cache
++static const struct macsec_ops macsec_offload_md_dst_ops = {
++	/* Device wide */
++	.mdo_dev_open = vlan_macsec_dev_open,
++	.mdo_dev_stop = vlan_macsec_dev_stop,
++	/* SecY */
++	.mdo_add_secy = vlan_macsec_add_secy,
++	.mdo_upd_secy = vlan_macsec_upd_secy,
++	.mdo_del_secy = vlan_macsec_del_secy,
++	/* Security channels */
++	.mdo_add_rxsc = vlan_macsec_add_rxsc,
++	.mdo_upd_rxsc = vlan_macsec_upd_rxsc,
++	.mdo_del_rxsc = vlan_macsec_del_rxsc,
++	/* Security associations */
++	.mdo_add_rxsa = vlan_macsec_add_rxsa,
++	.mdo_upd_rxsa = vlan_macsec_upd_rxsa,
++	.mdo_del_rxsa = vlan_macsec_del_rxsa,
++	.mdo_add_txsa = vlan_macsec_add_txsa,
++	.mdo_upd_txsa = vlan_macsec_upd_txsa,
++	.mdo_del_txsa = vlan_macsec_del_txsa,
++	/* Statistics */
++	.mdo_get_dev_stats = vlan_macsec_get_dev_stats,
++	.mdo_get_tx_sc_stats = vlan_macsec_get_tx_sc_stats,
++	.mdo_get_tx_sa_stats = vlan_macsec_get_tx_sa_stats,
++	.mdo_get_rx_sc_stats = vlan_macsec_get_rx_sc_stats,
++	.mdo_get_rx_sa_stats = vlan_macsec_get_rx_sa_stats,
++	.rx_uses_md_dst = true,
++};
++
+ #endif
  
--SRC_URI = "http://sourceforge.net/projects/xffm/files/${BPN}/${BPN}-${PV}.tar.gz"
-+SRC_URI = "https://sourceforge.net/projects/xffm/files/${BPN}/${BPN}-${PV}.tar.gz"
- SRC_URI[sha256sum] = "6ed00d16faa1f55b3bb7b13862de1d7f5cfd978b93e42487ded21595d0dbe208"
- 
- FILES:${PN} += "${datadir}/icons"
+ static const struct ethtool_ops vlan_ethtool_ops = {
 
 ---
-base-commit: ff09a5f0e1d490fdaee69370dff55f6c0e706175
-change-id: 20261209-https_meta-xfce-b687028dd405
+base-commit: f19082084d60cac532a1be84a9a1d95fadc5416f
+change-id: 20261210-kbug-l1985-a2e310b62932
 
 Best regards,
 --  
-Daniel Turull <daniel.turull@ericsson.com>
+Anh Nguyen Hoang <anhnh.4work@gmail.com>
 
