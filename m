@@ -1,71 +1,85 @@
-From: Suyuan Wang <shyckless@gmail.com>
-Date: Thu, 10 Dec 2026 14:27:50 +0000
-Subject: [PATCH 4/4] clocksource/drivers/sh_tmu: Disable clock on
- sh_tmu_setup() error paths
+From: James Sawyer <james@jamessawyer.co.uk>
+Subject: [PATCH RFC net-next 0/2] ipv4/ipv6: ignore ICMP PMTU updates for
+ local routes
+Date: Thu, 10 Dec 2026 14:38:52 +0000
+Message-Id: <20261210-local-route-icmp-pmtu-v1-0-7ea407a05d22@jamessawyer.co.uk>
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261210-sh-timers-v1-4-b3725a0b28cd@gmail.com>
-References: <20261210-sh-timers-v1-0-b3725a0b28cd@gmail.com>
-In-Reply-To: <20261210-sh-timers-v1-0-b3725a0b28cd@gmail.com>
-To: daniel.lezcano@kernel.org, tglx@kernel.org
-Cc: niklas.soderlund+renesas@ragnatech.se, linux-kernel@vger.kernel.org, 
- damm@opensource.se, linux-renesas-soc@vger.kernel.org
-X-Mailer: b4 0.15.2
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1796912867; l=1642;
- i=shyckless@gmail.com; s=default; h=from:subject:message-id;
- bh=25y5n8xn1LArP728t9Ve0Oz952Qc/fNRSw2MyNiqQtg=;
- b=FH9fbdFTTL3wzHETOqp+rflANfspn1fv6T40fVg0pEHc5JE4dh6hCwg1sbqgqhItkaziLApj9
- 4oL/RcBAvPSBYKIY3HViLU4i61mHh5MCmOgKxZD7t0W+aByliAAcc+e
-X-Developer-Key: i=shyckless@gmail.com; a=ed25519;
- pk=pMtccVGiWES3bV+7YBFuBclkvq2n2HBHQ5azaBrK2lY=
-X-Endpoint-Received: by B4 Relay for shyckless@gmail.com/default with auth_id=1498
+X-B4-Tracking: v=1; b=H4sIAAAAAAAC/yWMSwrCMBRFt1Le2AdJkChOBRfgtDhI41UjbRLyk
+ ULp3k11eO7nLJSRHDKduoUSPi674BvIXUf2ZfwT7O6NSQmlpZKCx2DNyCnU0io7RY5TqYwDzP6
+ oBwOhqX1jwsPNP29P18t5yzwKe8yFbv9BrsMbtmx2WtcvfmJOz4oAAAA=
+X-Change-ID: 20261210-local-route-icmp-pmtu-e7ea486bae06
+To: David Ahern <dsahern@kernel.org>, Ido Schimmel <idosch@nvidia.com>, 
+ "David S. Miller" <davem@davemloft.net>, Eric Dumazet <edumazet@kernel.org>, 
+ Jakub Kicinski <kuba@kernel.org>, Paolo Abeni <pabeni@redhat.com>, 
+ Willem de Bruijn <willemb@google.com>, Simon Horman <horms@kernel.org>
+Cc: netdev@vger.kernel.org, Julian Anastasov <ja@ssi.bg>, 
+ lvs-devel@vger.kernel.org, James Sawyer <james@jamessawyer.co.uk>
+X-Mailer: b4 0.16.0
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1796913537; l=2685;
+ i=james@jamessawyer.co.uk; s=20261203; h=from:subject:message-id;
+ bh=sHvsOUuwCfTwBaIVWl5XShvMpaDyk8GeaTxO4/HFD94=;
+ b=YwLESDxgY5RIhA/H3mdZBhHLLAAs68Y9JNclcLdXV+erFsre5DaOL0mWhDwYt3mYPK8okp9Iq
+ sDjvNebaDIYBFPzyK3sJwPZpdGHxswUDkBDkp8Gaf6MW6U1wH0FwOqq
+X-Developer-Key: i=james@jamessawyer.co.uk; a=ed25519;
+ pk=97d0xHacZOmlJXs5Pj8Vv8mVWW2CBNhqBLMVT3VQjis=
+X-Endpoint-Received: by B4 Relay for james@jamessawyer.co.uk/20261203 with auth_id=1733
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-From: Suyuan Wang <stevewong@hust.edu.cn>
+The socket-less PMTU handlers, ipv4_update_pmtu() and ip6_update_pmtu(),
+apply the MTU from an ICMP error to the route for the destination of
+the quoted packet. They do not check whether that route is local. So
+any host that can reach another can lower the PMTU of the other host's
+own addresses: 127.0.0.1 and addresses on lo for IPv4, and the host's
+addresses and addresses on lo for IPv6 (not ::1). One error lasts
+ip_rt_mtu_expires / ip6_rt_mtu_expires and the next one renews it.
+With default sysctls this takes the MSS of new loopback TCP connections
+from 32741 to 548 and makes DF UDP sends to 127.0.0.1 over 600 bytes
+fail with EMSGSIZE; on IPv6 the local MSS goes from 32732 to 1208.
 
-Since commit b1278972b08e ("clocksource/drivers/sh_tmu: Always leave
-device running after probe"), sh_tmu_setup() keeps the clock enabled
-after reading the rate. The error paths after that point were not
-updated. They jump to err_clk_unprepare, which unprepares the clock
-while it is still enabled, so the enable count leaks.
+This is an RFC because commit 097576468448 ("ipv6: allow PMTU
+exceptions to local routes") allows exceptions on local routes on
+purpose, for IPVS with a local client and a tunnelled real server. As
+far as I can tell IPVS creates those through dst->ops->update_pmtu(),
+passes only outer tunnel headers to ipv4_update_pmtu() and does not
+call ip6_update_pmtu(), so these patches leave it alone. Julian, is
+there anything else that relies on the socket-less path for a local
+route?
 
-Add an err_clk_disable label, like sh_cmt_setup() has, and use it for
-the map failure and from err_unmap.
+Testing: net-next 984c1923938c with and without this series, KASAN,
+in a VM, network namespaces over veth. Forged errors come from a
+second namespace.
 
-Found with a static analysis tool and checked by hand.
+                                                 without     with
+  ICMP mtu 600 quoting 127.0.0.1 -> 127.0.0.1    mtu 600     no change
+  ... quoting a /32 on lo                        mtu 600     no change
+  ... quoting a remote destination (mtu 1300)    mtu 1300    mtu 1300
+  ICMP mtu 1200 for a TCP flow, in-window seq    pmtu 1200   pmtu 1200
+  PTB mtu 1280 quoting the host's own address    mtu 1280    no change
+  ... quoting a /128 on lo                       mtu 1280    no change
+  ... quoting a remote destination (mtu 1300)    mtu 1300    mtu 1300
+  IPVS: local client -> VIP on lo, IPIP to a     VIP mtu     VIP mtu
+  real server behind an MTU 1300 hop, 2 MiB      1280, ok    1280, ok
 
-Fixes: b1278972b08e ("clocksource/drivers/sh_tmu: Always leave device running after probe")
-Co-developed-by: Kaixuan Li <kaixuan.li@ntu.edu.sg>
-Signed-off-by: Kaixuan Li <kaixuan.li@ntu.edu.sg>
-Signed-off-by: Suyuan Wang <stevewong@hust.edu.cn>
+No KASAN, lockdep or WARN reports in either kernel. The series was
+then rebased onto 71a58f7ebc7c; neither file changed in between.
+
+Not tested: IPVS over IPv6, and why ::1 is not affected.
+
 ---
- drivers/clocksource/sh_tmu.c | 4 +++-
- 1 file changed, 3 insertions(+), 1 deletion(-)
+James Sawyer (2):
+      ipv4: ignore ICMP PMTU updates for local routes
+      ipv6: ignore ICMPv6 PMTU updates for local routes
 
-diff --git a/drivers/clocksource/sh_tmu.c b/drivers/clocksource/sh_tmu.c
-index 763d42b6ffe7..049533b2ea03 100644
---- a/drivers/clocksource/sh_tmu.c
-+++ b/drivers/clocksource/sh_tmu.c
-@@ -542,7 +542,7 @@ static int sh_tmu_setup(struct sh_tmu_device *tmu, struct platform_device *pdev)
- 	ret = sh_tmu_map_memory(tmu);
- 	if (ret < 0) {
- 		dev_err(&tmu->pdev->dev, "failed to remap I/O memory\n");
--		goto err_clk_unprepare;
-+		goto err_clk_disable;
- 	}
- 
- 	/* Allocate and setup the channels. */
-@@ -570,6 +570,8 @@ static int sh_tmu_setup(struct sh_tmu_device *tmu, struct platform_device *pdev)
- err_unmap:
- 	kfree(tmu->channels);
- 	iounmap(tmu->mapbase);
-+err_clk_disable:
-+	clk_disable(tmu->clk);
- err_clk_unprepare:
- 	clk_unprepare(tmu->clk);
- err_clk_put:
+ net/ipv4/route.c | 6 +++++-
+ net/ipv6/route.c | 5 ++++-
+ 2 files changed, 9 insertions(+), 2 deletions(-)
+---
+base-commit: 71a58f7ebc7cdd7a9aa4de60749280058e1044a7
+change-id: 20261210-local-route-icmp-pmtu-e7ea486bae06
 
--- 
-2.34.1
+Best regards,
+--  
+James Sawyer <james@jamessawyer.co.uk>
 
