@@ -1,98 +1,84 @@
-From: Bryam Vargas <hexlabsecurity@proton.me>
-Date: Thu, 10 Dec 2026 16:31:39 -0500
-Subject: [PATCH wireless-next 2/2] wifi: mt76: usb: print one line when
- -EPROTO marks the device removed
+From: Zijie Zhao <zzjas98@gmail.com>
+Date: Thu, 10 Dec 2026 15:39:06 -0600
+Subject: [PATCH] rbd: validate striping parameters read from the image
+ header
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261210-b4-disp-69ab6138-v1-2-a572347f8b6f@proton.me>
-References: <20261210-b4-disp-69ab6138-v1-0-a572347f8b6f@proton.me>
-In-Reply-To: <20261210-b4-disp-69ab6138-v1-0-a572347f8b6f@proton.me>
-To: Ryder Lee <ryder.lee@mediatek.com>, 
- Lorenzo Bianconi <lorenzo@kernel.org>, Felix Fietkau <nbd@nbd.name>
-Cc: AngeloGioacchino Del Regno <angelogioacchino.delregno@collabora.com>, 
- linux-kernel@vger.kernel.org, Matthias Brugger <matthias.bgg@gmail.com>, 
- Shayne Chen <shayne.chen@mediatek.com>, 
- linux-arm-kernel@lists.infradead.org, linux-wireless@vger.kernel.org, 
- Sean Wang <sean.wang@mediatek.com>, linux-mediatek@lists.infradead.org
-X-Mailer: b4 0.15.2
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1796938297; l=3354;
- i=hexlabsecurity@proton.me; s=default; h=from:subject:message-id;
- bh=aUNnL8G+NRNtzBFD/k0YiubWyQb1j7QouZn6w1COr4g=;
- b=MjRqVXjRMzOm2nZiTLFfYH6soL3Xgke6cCzW5PP/Fn+6MkaK2kZ0y+zJ46eIsOHi/wS/ZHkWm
- DUzJpVY/03pDBz1Uq74tlBY2AvsfsMrygdpcuJy3q5IftTqB0Y5Xths
-X-Developer-Key: i=hexlabsecurity@proton.me; a=ed25519;
- pk=xw1AhCtQdvuoQc+bOQIYy9o8G++cp4/VniI2G/tc3G8=
-X-Endpoint-Received: by B4 Relay for hexlabsecurity@proton.me/default with auth_id=893
+Message-Id: <20261210-kbug-l2494-v1-1-50785e0361ce@gmail.com>
+X-B4-Tracking: v=1; b=H4sIAPobG2sC/6tWKk4tykwtVrJSqFYqSi3LLM7MzwNyDHUUlJIzE
+ vPSU3UzU4B8JSMDIzNDI0MD3eyk0nTdHCMTSxNdi0QDQ8MUcyMDSwNTJaCGgqLUtMwKsGHRsRB
+ +cWlSVmpyCcgEpdpaAKsrkp1uAAAA
+X-Change-ID: 20261210-kbug-l2494-8a011d720905
+To: Ilya Dryomov <idryomov@gmail.com>
+Cc: Dongsheng Yang <dongsheng.yang@linux.dev>, Jens Axboe <axboe@kernel.dk>, 
+ Jason Dillaman <dillaman@redhat.com>, ceph-devel@vger.kernel.org, 
+ linux-block@vger.kernel.org, linux-kernel@vger.kernel.org, 
+ Zijie Zhao <zzjas98@gmail.com>
+X-Mailer: b4 0.16.0
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1796938746; l=1994;
+ i=zzjas98@gmail.com; s=20261209; h=from:subject:message-id;
+ bh=1JRPikGEyAjkVmohuwut0AHpPfFk5c8gq3lZFm9ItRE=;
+ b=YLr2sQoFYXDqgQd8YbyyjKRr7c4IyXvB5rhKrcjmEh2kbRcV0Ib6gebEKS3RIDbFu+ahkHOoo
+ buajfnOkABqDzw/vcHBDOPfOTdcgjj82ZI16R20SooDAhRY1KvQ857y
+X-Developer-Key: i=zzjas98@gmail.com; a=ed25519;
+ pk=HjBxYGLAafapgD/ZkFAPuZPQft4Em3KsG+24pbfhdm4=
+X-Endpoint-Received: by B4 Relay for zzjas98@gmail.com/20261209 with auth_id=1816
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-__mt76u_vendor_request() sets MT76_REMOVED on -ENODEV or -EPROTO and
-prints nothing. Later vendor requests then fail early, and
-mt792x_reset() no longer queues the reset work. If the device is still
-attached, the driver can be left with no register access and no way
-to run its chip reset. Nothing in the log says why.
+rbd_init_layout() stores the 64-bit stripe_unit and stripe_count from
+the image header in the 32-bit ceph_file_layout fields after checking
+only for zero. A stripe_count that is a multiple of 2^32 is truncated
+to 0, and so is such a stripe_unit; a stripe_unit larger than the
+object size gives zero stripes per object. The striper then divides by
+zero in ceph_calc_file_object_mapping() or ceph_get_num_objects().
 
-Commit f1b1e133a770 ("wifi: mt76: mt76u_vendor_request: Do not print
-error messages when -EPROTO") made -EPROTO mark the device removed, as
--ENODEV does, to end a flood of lines after an unplug. Print a single
-line per device, so the flood does not come back: only for -EPROTO, and
-only from the request that sets MT76_REMOVED. The line can also show up
-once when a device is unplugged during a vendor request, so it uses
-dev_info(). -ENODEV stays silent: USB core already reports an unplug.
+Fail the header read if stripe_count does not fit in 32 bits or
+stripe_unit is not a factor of the object size.
 
-Signed-off-by: Bryam Vargas <hexlabsecurity@proton.me>
+Found by a static analysis tool.
+
+Fixes: b13318521776 ("rbd: allow "fancy" striping")
+Signed-off-by: Zijie Zhao <zzjas98@gmail.com>
 ---
-Notes:
-    The flood that f1b1e133a770 ended: its commit message reports more than
-    2000 lines in about 5 minutes after one unplug.
-    Tested with one control request made to fail with -EPROTO on an
-    attached device (dummy_hcd module parameter; the request does not reach
-    the model).
-    On an idle running interface, the log gets this line and nothing else:
-    "vendor request req:63 off:d02c: -71, device marked removed". Before,
-    the log has no line.
-    With and without the patch, the model saw no control request after the
-    error, and MCU commands still went out. A chip reset asked for through
-    the debugfs chip_reset file did not run. The interface was still
-    registered 175 s later.
-    With -EPROTO on the bus check (mt792xu_check_bus()) at the start of a
-    chip reset, the log has a line in the same format (off:0200). The
-    existing "USB transport access failed (-71), queueing device reset"
-    follows it. The USB device reset brings the interface back. Before, the
-    same happens without the new line.
-    The line also showed up in the two tests that unplug the device during
-    a probe and during a chip reset (req:01 off:1890 in both). In the
-    plain unplug test of a running adapter, no such line showed up.
-    The change is in the mt76 USB core, so the other mt76 USB drivers
-    print the line too. Those drivers were not run.
----
- drivers/net/wireless/mediatek/mt76/usb.c | 12 +++++++++---
- 1 file changed, 9 insertions(+), 3 deletions(-)
+The fix and the changelog were drafted with AI assistance (Claude Code,
+with a second review by OpenAI Codex), then reviewed by the submitter.
 
-diff --git a/drivers/net/wireless/mediatek/mt76/usb.c b/drivers/net/wireless/mediatek/mt76/usb.c
-index 26e7f8d7e806..8cfb5f0553a5 100644
---- a/drivers/net/wireless/mediatek/mt76/usb.c
-+++ b/drivers/net/wireless/mediatek/mt76/usb.c
-@@ -35,9 +35,15 @@ int __mt76u_vendor_request(struct mt76_dev *dev, u8 req, u8 req_type,
- 
- 		ret = usb_control_msg(udev, pipe, req, req_type, val,
- 				      offset, buf, len, MT_VEND_REQ_TOUT_MS);
--		if (ret == -ENODEV || ret == -EPROTO)
--			set_bit(MT76_REMOVED, &dev->phy.state);
--		if (ret >= 0 || ret == -ENODEV || ret == -EPROTO)
-+		if (ret == -ENODEV || ret == -EPROTO) {
-+			if (!test_and_set_bit(MT76_REMOVED, &dev->phy.state) &&
-+			    ret == -EPROTO)
-+				dev_info(dev->dev,
-+					 "vendor request req:%02x off:%04x: %d, device marked removed\n",
-+					 req, offset, ret);
-+			return ret;
-+		}
-+		if (ret >= 0)
+Testing:
+- Compile-tested on x86_64 (allmodconfig, W=1): drivers/block/rbd.o; no
+  new warnings.
+- checkpatch.pl --strict: no errors or warnings.
+---
+ drivers/block/rbd.c | 10 ++++++++++
+ 1 file changed, 10 insertions(+)
+
+diff --git a/drivers/block/rbd.c b/drivers/block/rbd.c
+index 54892ea50548..ce636108c68e 100644
+--- a/drivers/block/rbd.c
++++ b/drivers/block/rbd.c
+@@ -6706,6 +6706,16 @@ static int rbd_dev_v2_header_onetime(struct rbd_device *rbd_dev,
+ 					       &header->stripe_count);
+ 		if (ret)
  			return ret;
- 		usleep_range(5000, 10000);
++
++		/* zero means default, see rbd_init_layout() */
++		if (header->stripe_unit && header->stripe_count &&
++		    (header->stripe_unit > rbd_obj_bytes(header) ||
++		     rbd_obj_bytes(header) % (u32)header->stripe_unit ||
++		     header->stripe_count > U32_MAX)) {
++			rbd_warn(rbd_dev, "invalid striping: su %llu sc %llu",
++				 header->stripe_unit, header->stripe_count);
++			return -EINVAL;
++		}
  	}
+ 
+ 	if (header->features & RBD_FEATURE_DATA_POOL) {
 
--- 
-2.56.1
+---
+base-commit: a407f99619029b76548774af1006319f810bb345
+change-id: 20261210-kbug-l2494-8a011d720905
+
+Best regards,
+--  
+Zijie Zhao <zzjas98@gmail.com>
 
