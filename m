@@ -1,16 +1,12 @@
 From: Joshua Horne <hornejd@etsu.edu>
-Subject: [PATCH v4 0/3] drm/amd/pm: overdrive support for smu8
- (Carrizo/Stoney)
-Date: Thu, 10 Dec 2026 05:05:25 -0500
-Message-Id: <20261210-smu8-overdrive-v4-0-24f71f1ad13a@etsu.edu>
+Date: Thu, 10 Dec 2026 05:05:26 -0500
+Subject: [PATCH v4 1/3] drm/amd/pm: show the smu8 overdrive sclk table
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
-Content-Transfer-Encoding: 8bit
-X-B4-Tracking: v=1; b=H4sIAAAAAAAC/3WNyw6CMBQFf4XctTV9QAuu/A/jotCL1EQwLW00h
- H+3xYUmxuUkZ+Ys4NFZ9HAoFnAYrbfTmKDcFdANerwgsSYxcMolY0wQfws1mSI642xEUnJaa6E
- qaSoFSbo77O1jC57Ob/ahvWI350peDNbPk3tuj5Hl3d94ZIQSJUVPVWv6TjdHnH3YowmQ21F8b
- E6rH1sku5R1Q7VmTKL6std1fQHO61H6+wAAAA==
-X-Change-ID: 20261113-smu8-overdrive-4208a3756d57
+Content-Transfer-Encoding: 7bit
+Message-Id: <20261210-smu8-overdrive-v4-1-24f71f1ad13a@etsu.edu>
+References: <20261210-smu8-overdrive-v4-0-24f71f1ad13a@etsu.edu>
+In-Reply-To: <20261210-smu8-overdrive-v4-0-24f71f1ad13a@etsu.edu>
 To: Alex Deucher <alexander.deucher@amd.com>, 
  Kenneth Feng <kenneth.feng@amd.com>
 Cc: =?utf-8?q?Christian_K=C3=B6nig?= <christian.koenig@amd.com>, 
@@ -20,102 +16,175 @@ Cc: =?utf-8?q?Christian_K=C3=B6nig?= <christian.koenig@amd.com>,
  dri-devel@lists.freedesktop.org, linux-kernel@vger.kernel.org, 
  Joshua Horne <hornejd@etsu.edu>
 X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1796897175; l=4479;
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1796897175; l=6187;
  i=hornejd@etsu.edu; s=20261109; h=from:subject:message-id;
- bh=ecxJFJE6U8/05xfI4pgWMncc4QAhKSZtcoCxazDW1AE=;
- b=3eEVWQIY7485yVF3+zb1QZdQIJz+Qt/21CUk7hu0JJZyHt2lBdv7/IFfGl6C59pwFaGm5vg8R
- Ypko5STe1M6CuIqToEGaxcTQaibOxZ9QRquuuADlb5WFqS/1EvRU2kq
+ bh=SsyTgyXY4qPVbmFmjCIZjmDd/tVts1rUm8m2ck1YIng=;
+ b=WzBS+3cgcvXlv9V28LivMPTI+9ujfXsE/4x5Kxf8zRxcRMKpU74Hvgo57M60bBtAznmzaU8xf
+ Vyw45cNl8yECNgEcA9MvdxExBKxFnkagjWm4QPxFK24Xrt5nnWDTZEP
 X-Developer-Key: i=hornejd@etsu.edu; a=ed25519;
  pk=HNOtiwerBbrJhfhzLHLxj3GDsUH9udRXflqnaI8sQmQ=
 X-Endpoint-Received: by B4 Relay for hornejd@etsu.edu/20261109 with auth_id=1469
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-This series implements pp_od_clk_voltage for the smu8 backend, so the
-graphics DPM levels of Carrizo and Stoney can be underclocked and
-undervolted, or overclocked where the VBIOS declares an overdrive
-limit. It uses the existing smu7 format, so no new interface is added,
-and stays behind PP_OVERDRIVE_MASK.
+Carrizo and Stoney upload up to eight graphics DPM levels to the SMU,
+each with an engine clock and two voltages from the VBIOS dependency
+tables: GfxVid for the graphics (VDDGFX) rail, and GnbVid.
 
-smu8 uploads two voltages per graphics DPM level: GfxVid from
-vdd_gfx_dependency_on_sclk and GnbVid from vddc_dependency_on_sclk.
-The series only edits GfxVid. On the A10-8700P, editing it moves the
-VDDGFX voltage the SMU reports (SMUSVI_GFX_CURRENTVID); the BKDGs
-(50742, 55072, table 9) put VDDGFX on its own SVI2 port, separate from
-VDD and VDDNB. GnbVid keeps its VBIOS value. The allowed range is the
-GfxVid range of the enabled VBIOS levels, so nothing goes above the
-highest stock graphics voltage.
+Prepare overdrive support for them in the pp_od_clk_voltage format of
+smu7: keep the VBIOS levels and the user's edits in struct
+phm_odn_clock_levels as smu7 does, and print the edits as OD_SCLK and
+the allowed ranges as OD_RANGE. Only the levels that the SMU enables
+(PPSMC_MSG_GetMaxSclkLevel) are used, as the VBIOS table can list
+more levels than the SMU enables.
 
-Of the other APU backends with overdrive, cyan_skillfish also edits the
-voltage (OD_VDDC); smu10 (Raven/Picasso), renoir, vangogh, yellow_carp,
-smu_v13_0_4, smu_v13_0_5, smu_v14_0_0 and smu_v15_0_0 allow clock edits
-only. I can send a clock-only version if that is preferred.
+The engine clock may range from the lowest level up to the overdrive
+limit of the VBIOS. Without a limit, the highest enabled level is used,
+so only underclocking is possible, as smu7 and vega10 do since
+commit 46defdd6fff7 ("drm/amd/pp: Allow underclocking when od table is
+empty in vbios"). The voltage is limited to the range the VBIOS uses
+for these levels and kept in mV as on smu7 and vega10, converted from
+the VID with convert_to_vddc().
 
-Patch 2 depends on "drm/amd/pm: keep smu8 sclk level lookups within
-the table" [1], which is a fix on its own.
+The levels are read after the first upload of the clock table to the
+SMU, where the existing code first asks for the enabled levels, and
+only once, so that a resume keeps the user's settings as on smu7 and
+vega10.
 
-Known limitation: DCE 11.0 reads the sclk levels only once, so after a
-large underclock its bandwidth calculations still assume the VBIOS
-clocks. smu7 and vega10 overdrive have the same issue on DCE 11.2/11.22
-(Polaris, VegaM) and DCE 12.0 (Vega10); the fix belongs in DC.
-
-Tested on an A10-8700P (ASUS X555DA) with v2 of [1], on a kernel with
-KASAN, UBSAN and lockdep: underclocking, undervolting, invalid input, a
-commit racing another writer's edits, and S3. This VBIOS has no
-overdrive limit; with firmware patched to set one, the top level ran
-at 847 MHz instead of 800 under a short GPU load. Stoney is untested;
-Tested-by from Stoney owners would be welcome, or the series can be
-limited to CHIP_CARRIZO.
-
-Changes in v4 (after the reviews of v3 by Timur Kristóf and Sashiko):
-- Dropped v3 1/4, which moved smu8_populate_umdpstate_clocks(); 2/3
-  declares it instead (Timur)
-- 1/3: read the levels once, after the first clock table upload, so a
-  resume keeps the user's settings (Sashiko)
-- 2/3: upload the levels as checked by the commit, not later edits
-  (Sashiko)
-- 2/3: name the dependency on [1]; explain why two levels cannot share
-  a clock (Sashiko)
-- 2/3: drop the claims that a level switches to its new clock the next
-  time the GPU enters it and that no other backend forces a level
-  change (Timur)
-- 3/3: drop the same claim from the kernel-doc (Timur)
-- 3/3: say in the kernel-doc that a clock is rounded down
-- Cover: what GfxVid and GnbVid drive, which other APUs have overdrive
-  (Timur), and which DCE versions share the known limitation
-- 1/3, 2/3, 3/3: corrected and trimmed comments and commit messages
-
-Changes in v3:
-- Sent the lookup fix (v2 1/5) on its own [1]
-- 3/4: removed two redundant comments
-- Rebased onto amd-staging-drm-next
-
-Changes in v2 (only 4/5 was resent [2], after the Sashiko review):
-- 4/5: resend SclkHardMin after a commit
-- 4/5: keep the exact clock for a level's VBIOS clock and the OD_RANGE
-  limits
-
-I used an AI coding assistant (Claude Code) for this series. It wrote
-the code, the changelogs and a draft of this letter, and wrote and ran
-the test scripts on my hardware. I reviewed the series and the test
-results, and I am responsible for it.
-
-[1] https://lore.kernel.org/amd-gfx/20261210-smu8-sclk-lookup-fix-v2-1-4e80d50c1116@etsu.edu/
-[2] https://lore.kernel.org/amd-gfx/179481705669.12281.9149615824591242380@etsu.edu/
-v3: https://lore.kernel.org/amd-gfx/20261205-smu8-overdrive-v3-0-46890aa116e7@etsu.edu/
-v1: https://lore.kernel.org/amd-gfx/20261113-smu8-overdrive-v1-0-763f07bdfca9@etsu.edu/
-
+Signed-off-by: Joshua Horne <hornejd@etsu.edu>
 ---
-Joshua Horne (3):
-      drm/amd/pm: show the smu8 overdrive sclk table
-      drm/amd/pm: allow editing the smu8 overdrive sclk table
-      drm/amd/pm: stop disabling overdrive on Carrizo and Stoney
+ .../gpu/drm/amd/pm/powerplay/hwmgr/smu8_hwmgr.c    | 71 +++++++++++++++++++++-
+ .../gpu/drm/amd/pm/powerplay/hwmgr/smu8_hwmgr.h    |  7 +++
+ 2 files changed, 77 insertions(+), 1 deletion(-)
 
- drivers/gpu/drm/amd/pm/amdgpu_pm.c                 |   6 +
- drivers/gpu/drm/amd/pm/powerplay/hwmgr/hwmgr.c     |   1 -
- .../gpu/drm/amd/pm/powerplay/hwmgr/smu8_hwmgr.c    | 297 ++++++++++++++++++++-
- .../gpu/drm/amd/pm/powerplay/hwmgr/smu8_hwmgr.h    |   9 +
- 4 files changed, 311 insertions(+), 2 deletions(-)
----
-base-commit: 64181d5f84b51a3f80b7667ae468891de18a5eb9
-change-id: 20261113-smu8-overdrive-4208a3756d57
+diff --git a/drivers/gpu/drm/amd/pm/powerplay/hwmgr/smu8_hwmgr.c b/drivers/gpu/drm/amd/pm/powerplay/hwmgr/smu8_hwmgr.c
+index 5a3f697a37a2..15a820b1e6b7 100644
+--- a/drivers/gpu/drm/amd/pm/powerplay/hwmgr/smu8_hwmgr.c
++++ b/drivers/gpu/drm/amd/pm/powerplay/hwmgr/smu8_hwmgr.c
+@@ -862,6 +862,51 @@ static int smu8_set_power_state_tasks(struct pp_hwmgr *hwmgr, const void *input)
+ }
+ 
+ 
++static void smu8_init_od_settings(struct pp_hwmgr *hwmgr)
++{
++	struct smu8_hwmgr *data = hwmgr->backend;
++	struct phm_clock_voltage_dependency_table *vddc_table =
++				hwmgr->dyn_state.vddc_dependency_on_sclk;
++	struct phm_clock_voltage_dependency_table *vdd_gfx_table =
++				hwmgr->dyn_state.vdd_gfx_dependency_on_sclk;
++	struct phm_odn_clock_levels *od = &data->od_default_sclk;
++	struct amdgpu_device *adev = hwmgr->adev;
++	uint32_t i, mv;
++
++	/* on resume, keep the user's settings */
++	if (od->num_of_pl)
++		return;
++
++	if (!vddc_table || !vdd_gfx_table || !vddc_table->count ||
++	    vddc_table->count > ARRAY_SIZE(od->entries) ||
++	    vdd_gfx_table->count != vddc_table->count) {
++		dev_info(adev->dev,
++			 "OverDrive not supported by the sclk tables\n");
++		hwmgr->od_enabled = false;
++		return;
++	}
++
++	/* the VBIOS table can list more levels than the SMU enables */
++	od->num_of_pl = min(vddc_table->count, smu8_get_max_sclk_level(hwmgr));
++	data->od_min_vddc = U32_MAX;
++	data->od_max_vddc = 0;
++	for (i = 0; i < od->num_of_pl; i++) {
++		mv = convert_to_vddc((uint8_t)vdd_gfx_table->entries[i].v);
++		od->entries[i].clock = vddc_table->entries[i].clk;
++		od->entries[i].vddc = mv;
++		od->entries[i].enabled = true;
++		data->od_min_vddc = min(data->od_min_vddc, mv);
++		data->od_max_vddc = max(data->od_max_vddc, mv);
++	}
++
++	/* without an overdrive limit in the VBIOS, only allow underclocking */
++	if (!hwmgr->platform_descriptor.overdriveLimit.engineClock)
++		hwmgr->platform_descriptor.overdriveLimit.engineClock =
++			od->entries[od->num_of_pl - 1].clock;
++
++	data->od_edit_sclk = *od;
++}
++
+ static int smu8_setup_asic_task(struct pp_hwmgr *hwmgr)
+ {
+ 	int ret;
+@@ -869,6 +914,8 @@ static int smu8_setup_asic_task(struct pp_hwmgr *hwmgr)
+ 	ret = smu8_upload_pptable_to_smu(hwmgr);
+ 	if (ret)
+ 		return ret;
++	if (hwmgr->od_enabled)
++		smu8_init_od_settings(hwmgr);
+ 	ret = smu8_init_sclk_limit(hwmgr);
+ 	if (ret)
+ 		return ret;
+@@ -1518,7 +1565,8 @@ static int smu8_emit_clock_levels(struct pp_hwmgr *hwmgr,
+ 	struct smu8_hwmgr *data = hwmgr->backend;
+ 	struct phm_clock_voltage_dependency_table *sclk_table =
+ 			hwmgr->dyn_state.vddc_dependency_on_sclk;
+-	uint32_t i, now;
++	const struct phm_odn_clock_levels *od = &data->od_edit_sclk;
++	uint32_t i, now, clk;
+ 	int size = *offset;
+ 
+ 	switch (type) {
+@@ -1549,6 +1597,27 @@ static int smu8_emit_clock_levels(struct pp_hwmgr *hwmgr,
+ 				(SMU8_NUM_NBPMEMORYCLOCK - i == now) ? "*" :
+ 								       "");
+ 		break;
++	case OD_SCLK:
++		if (!hwmgr->od_enabled)
++			break;
++		size += sysfs_emit_at(buf, size, "%s:\n", "OD_SCLK");
++		for (i = 0; i < od->num_of_pl; i++)
++			size += sysfs_emit_at(buf, size, "%u: %10uMHz %10umV\n",
++					      i, od->entries[i].clock / 100,
++					      od->entries[i].vddc);
++		break;
++	case OD_RANGE:
++		if (!hwmgr->od_enabled)
++			break;
++		size += sysfs_emit_at(buf, size, "%s:\n", "OD_RANGE");
++		clk = data->od_default_sclk.entries[0].clock;
++		size += sysfs_emit_at(buf, size, "SCLK: %7uMHz", clk / 100);
++		clk = hwmgr->platform_descriptor.overdriveLimit.engineClock;
++		size += sysfs_emit_at(buf, size, " %10uMHz\n", clk / 100);
++		/* VDDC is the graphics (VDDGFX) rail of these APUs */
++		size += sysfs_emit_at(buf, size, "VDDC: %7umV %11umV\n",
++				      data->od_min_vddc, data->od_max_vddc);
++		break;
+ 	default:
+ 		break;
+ 	}
+diff --git a/drivers/gpu/drm/amd/pm/powerplay/hwmgr/smu8_hwmgr.h b/drivers/gpu/drm/amd/pm/powerplay/hwmgr/smu8_hwmgr.h
+index 05a06083e1b8..490fcc352a8f 100644
+--- a/drivers/gpu/drm/amd/pm/powerplay/hwmgr/smu8_hwmgr.h
++++ b/drivers/gpu/drm/amd/pm/powerplay/hwmgr/smu8_hwmgr.h
+@@ -25,6 +25,7 @@
+ #define _SMU8_HWMGR_H_
+ 
+ #include "cgs_common.h"
++#include "hardwaremanager.h"
+ #include "ppatomctrl.h"
+ 
+ #define SMU8_NUM_NBPSTATES               4
+@@ -306,6 +307,12 @@ struct smu8_hwmgr {
+ 
+ 	uint32_t max_sclk_level;
+ 	uint32_t num_of_clk_entries;
++
++	/* overdrive: the VBIOS levels, the user's edits, the VDDGFX range */
++	struct phm_odn_clock_levels od_default_sclk;
++	struct phm_odn_clock_levels od_edit_sclk;
++	uint32_t od_min_vddc;		/* in mV */
++	uint32_t od_max_vddc;		/* in mV */
+ };
+ 
+ #endif /* _SMU8_HWMGR_H_ */
+
+-- 
+2.56.1
 
