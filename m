@@ -1,156 +1,74 @@
+From: Xianwei Zhao <xianwei.zhao@amlogic.com>
+Subject: [PATCH v4 0/2] thermal: Support Amlogic C3 thermal
+Date: Thu, 10 Dec 2026 05:59:48 +0000
+Message-Id: <20261210-c3-thermal-v4-0-ed58dd074bd0@amlogic.com>
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261210-sched-flower-indev-v2c-v2-1-8ca0f8d95d1d@certik.com>
-X-B4-Tracking: v=1; b=H4sIAHAkGmsC/yWMywrCMBBFf6XM2oF2ikH9FXGRx8RESiKZGoXSf
- zfR5TncezYQLpEFLsMGhWuUmFMDOgxgg053xugaA42kJppGFBvYoV/ymwvG5LhiJYvzWZnjSVl
- PeoZ2fhb28fMLXyHxCre/lJd5sF17ss+MFkZTdLKhK+Hk1pwX7B72/QudYQ3GnwAAAA==
-X-Change-ID: 20261210-sched-flower-indev-v2c-396b586cf2a3
-From: Dickson Wu <dickson.wu@certik.com>
-Date: Wed, 09 Dec 2026 14:13:33 +0000
-Subject: [PATCH net v2] net/sched: protect indev name lookup with RCU
-To: netdev@vger.kernel.org
-Cc: jhs@mojatatu.com, jiri@resnulli.us, davem@davemloft.net, 
- edumazet@kernel.org, kuba@kernel.org, pabeni@redhat.com, willemb@google.com, 
- horms@kernel.org, vladbu@mellanox.com, sbrivio@redhat.com
-X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1796875376; l=5126;
- i=dickson.wu@certik.com; s=dickson-b4; h=from:subject:message-id;
- bh=Gua8mb0wsnF0Hb+x05s7YS9dTwQsiTk2L2EtmJbmcsA=;
- b=CMZbOkfR1amQZKmdQK6Bd39rxd4RQi5jdNGCOF02M7537vctG6KTbftO8U6g2Ku4beqr2J1uP
- jE0uMNtOQDaCElWA/j+iXZayMQL6OOwYNV65qRwxNSLxdcJ6OCjFQVz
-X-Developer-Key: i=dickson.wu@certik.com; a=ed25519;
- pk=fxH7FS4FdojeJSGLJzgKdfO51Rvr4EW30yinj2mc1vg=
-X-Endpoint-Received: by B4 Relay for dickson.wu@certik.com/dickson-b4 with auth_id=1647
+X-B4-Tracking: v=1; b=H4sIANQ/GmsC/23MSwrDIBSF4a0Ex7XozdOOuo/SgZprIiSxaJCWk
+ L3XBAoN7fAc+P6FBPQWA7lkC/EYbbBuSqM4ZUT3cuqQ2jZtAgxKVvOG6pzOPfpRDlSb1jAJSpk
+ SSAIPj8Y+99jtnnZvw+z8a29Hvr1/M5FTRqu6MEIKwSvBrnIcXGf1WbuRbKEIXxjggCFhBZBzV
+ SisBf7i/IMrDkwccJ6wVqYqRNlAWesjXtf1DU6UKtwgAQAA
+X-Change-ID: 20250718-c3-thermal-cfdf0a2bbf52
+To: Guillaume La Roque <glaroque@baylibre.com>, 
+ "Rafael J. Wysocki" <rafael@kernel.org>, Zhang Rui <rui.zhang@intel.com>, 
+ Lukasz Luba <lukasz.luba@arm.com>, Rob Herring <robh@kernel.org>, 
+ Krzysztof Kozlowski <krzk+dt@kernel.org>, 
+ Conor Dooley <conor+dt@kernel.org>, 
+ Neil Armstrong <neil.armstrong@linaro.org>, 
+ Kevin Hilman <khilman@baylibre.com>, Jerome Brunet <jbrunet@baylibre.com>, 
+ Martin Blumenstingl <martin.blumenstingl@googlemail.com>, 
+ Daniel Lezcano <daniel.lezcano@kernel.org>, 
+ Daniel Lezcano <daniel.lezcano@kernel.org>
+Cc: linux-pm@vger.kernel.org, linux-amlogic@lists.infradead.org, 
+ devicetree@vger.kernel.org, linux-kernel@vger.kernel.org, 
+ linux-arm-kernel@lists.infradead.org, 
+ Xianwei Zhao <xianwei.zhao@amlogic.com>, 
+ Liming Xue <liming.xue@amlogic.com>
+X-Mailer: b4 0.14.3
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1796882404; l=1588;
+ i=xianwei.zhao@amlogic.com; s=20251216; h=from:subject:message-id;
+ bh=nYFjdkLZ8MNOz+gAvLSWOjwiyeofih6bxCEBcKsodyQ=;
+ b=c9+t+B4YQmhC3vfD/YI3QKAiJqMwrrS6nYp1zjVspSBdaNUGUWRZTNNqarp7Q2Aej2L99qddY
+ JE3d1wxkGNcAKI9RoDN761mHqnVm6qLhG/CMlQnVqJ2Q1a6TJmKSAZ0
+X-Developer-Key: i=xianwei.zhao@amlogic.com; a=ed25519;
+ pk=dWwxtWCxC6FHRurOmxEtr34SuBYU+WJowV/ZmRJ7H+k=
+X-Endpoint-Received: by B4 Relay for xianwei.zhao@amlogic.com/20251216 with auth_id=578
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-Flower filter changes can run without RTNL. tcf_change_indev() calls
-__dev_get_by_name(), which walks the netdevice name hash without RCU.
-Concurrent alternate-name removal can free a hash node while the lookup
-still follows it. An unprivileged user can trigger this from a user and
-network namespace and crash the kernel with a general protection fault.
+Add Amlogic C3 thermal compatible string, and device node. Use
+amlogic,c3-cpu-thermal with amlogic,t7-thermal as a fallback compatible.
 
-Flower chain template notifications can also run without RTNL. Their
-dump path calls fl_dump_key(), which uses __dev_get_by_index() and then
-copies the device name without RCU protection. Concurrent device
-unregistration can free a device while that path walks the index hash
-or copies its name. A concurrent rename can also change dev->name in
-place while the dump copies it, even when RCU keeps the device alive.
-
-Look up the input device under RCU and copy its ifindex before leaving
-the read-side critical section. The fw and u32 callers can also use
-the RCU-protected lookup while they hold RTNL. In fl_dump_key(), look
-up the device by index under RCU, snapshot its name with
-netdev_copy_name() under the rename seqlock, and put that copy into the
-netlink message before leaving the read-side critical section. Export
-netdev_copy_name() so cls_flower also links when built as a module.
-
-A reproducer is available on request.
-
-Fixes: 92149190067d ("net: sched: flower: set unlocked flag for flower proto ops")
-Signed-off-by: Dickson Wu <dickson.wu@certik.com>
+Signed-off-by: Xianwei Zhao <xianwei.zhao@amlogic.com>
 ---
+Changes in v4:
+- T7 introduced the use_sm method for accessing data, and C3 now follows the same approach as T7.
+  This allows the existing driver to meet the requirements without any driver changes.
+- Accordingly, the related binding and DTS changes have been updated, and the driver patch has been dropped.
+- Since the changes are relatively substantial, the previous tags have been removed, and the patches need to be reviewed again.
+- Link to v3: https://lore.kernel.org/r/20261209-c3-thermal-v3-0-cbf64958257c@amlogic.com
+
+Changes in v3:
+- No code change, only rebase code and add reviewed-by tags.
+- Link to v2: https://lore.kernel.org/r/20250722-c3-thermal-v2-0-b2231b4be79e@amlogic.com
+
 Changes in v2:
-- Protect the reverse lookup in fl_dump_key(), addressing Sashiko's
-  template-notification finding.
-- Snapshot the name with netdev_copy_name(), so a concurrent rename
-  cannot tear the dumped name.
-- Describe both unlocked paths and the rename race in the commit
-  message.
-- Export netdev_copy_name() for modular flower. net-next already has
-  the same export line from commit ef7b12deec78 ("tap: do not hold RTNL
-  in open(), release() and queue ioctls").
-- v1: https://lore.kernel.org/r/20261206-flower-indev2-v1-1-496d534e6161@certik.com
+- Modify the binding file according to Rob's suggestion.
+- Link to v1: https://lore.kernel.org/r/20250718-c3-thermal-v1-0-674f9a991690@amlogic.com
 
-Tested on net 39938b43216:
-- W=1 x86_64 builds of dev.o, cls_flower.o, cls_fw.o and cls_u32.o
-  had zero warnings on base and v2. With CONFIG_NET_CLS_FLOWER=m,
-  cls_flower.ko linked on x86_64 and i386 with zero W=1 warnings.
-  Strict source-diff checkpatch passed.
-- The original base race faulted twice in __dev_get_by_name(); final
-  v2 completed 60 seconds without a fault.
-- Template dump/device replacement ran 30 seconds on both kernels
-  without a fault. Rename stress completed 10,345 changes and 23,849
-  dumps on base, and 10,276 changes and 24,040 dumps on v2; neither
-  finite run observed a torn name.
-- Flower tdc: 4/4 passed on both. Both images booted and shut down in
-  KVM.
+---
+Xianwei Zhao (2):
+      dt-bindings: thermal: amlogic: Add C3 CPU thermal compatible
+      arm64: dts: amlogic: c3: Add tempsensor controller node
 
-This was found and the fix prepared with AI coding tools (OpenAI Codex
-agents, with review by Claude). I went over the analysis, the review
-and the patch before signing off.
+ .../devicetree/bindings/thermal/amlogic,thermal.yaml        |  4 ++++
+ arch/arm64/boot/dts/amlogic/amlogic-c3.dtsi                 | 13 +++++++++++++
+ 2 files changed, 17 insertions(+)
+---
+base-commit: 706f2c822c2e65b77d2be43618f8ad38e89ae495
+change-id: 20250718-c3-thermal-cfdf0a2bbf52
 
- include/net/pkt_cls.h  | 10 +++++++---
- net/core/dev.c         |  1 +
- net/sched/cls_flower.c | 12 ++++++++++--
- 3 files changed, 18 insertions(+), 5 deletions(-)
-
-diff --git a/include/net/pkt_cls.h b/include/net/pkt_cls.h
-index 9382405b2ba..03f8262d1b1 100644
---- a/include/net/pkt_cls.h
-+++ b/include/net/pkt_cls.h
-@@ -568,19 +568,23 @@ tcf_change_indev(struct net *net, struct nlattr *indev_tlv,
- {
- 	char indev[IFNAMSIZ];
- 	struct net_device *dev;
-+	int ifindex;
- 
- 	if (nla_strscpy(indev, indev_tlv, IFNAMSIZ) < 0) {
- 		NL_SET_ERR_MSG_ATTR(extack, indev_tlv,
- 				    "Interface name too long");
- 		return -EINVAL;
- 	}
--	dev = __dev_get_by_name(net, indev);
--	if (!dev) {
-+	rcu_read_lock();
-+	dev = dev_get_by_name_rcu(net, indev);
-+	ifindex = dev ? dev->ifindex : -ENODEV;
-+	rcu_read_unlock();
-+	if (ifindex < 0) {
- 		NL_SET_ERR_MSG_ATTR(extack, indev_tlv,
- 				    "Network device not found");
- 		return -ENODEV;
- 	}
--	return dev->ifindex;
-+	return ifindex;
- }
- 
- static inline bool
-diff --git a/net/core/dev.c b/net/core/dev.c
-index 4697b8197b4..fc8b79d604c 100644
---- a/net/core/dev.c
-+++ b/net/core/dev.c
-@@ -1244,6 +1244,7 @@ void netdev_copy_name(struct net_device *dev, char *name)
- 		strscpy(name, dev->name, IFNAMSIZ);
- 	} while (read_seqretry(&netdev_rename_lock, seq));
- }
-+EXPORT_SYMBOL_GPL(netdev_copy_name);
- 
- /**
-  *	netdev_get_name - get a netdevice name, knowing its ifindex.
-diff --git a/net/sched/cls_flower.c b/net/sched/cls_flower.c
-index 23eba4a00a9..7b5a14cbddf 100644
---- a/net/sched/cls_flower.c
-+++ b/net/sched/cls_flower.c
-@@ -3477,9 +3477,17 @@ static int fl_dump_key(struct sk_buff *skb, struct net *net,
- {
- 	if (mask->meta.ingress_ifindex) {
- 		struct net_device *dev;
-+		char name[IFNAMSIZ];
-+		int err = 0;
- 
--		dev = __dev_get_by_index(net, key->meta.ingress_ifindex);
--		if (dev && nla_put_string(skb, TCA_FLOWER_INDEV, dev->name))
-+		rcu_read_lock();
-+		dev = dev_get_by_index_rcu(net, key->meta.ingress_ifindex);
-+		if (dev) {
-+			netdev_copy_name(dev, name);
-+			err = nla_put_string(skb, TCA_FLOWER_INDEV, name);
-+		}
-+		rcu_read_unlock();
-+		if (err)
- 			goto nla_put_failure;
- 	}
- 
+Best regards,
 -- 
-2.43.0
+Xianwei Zhao <xianwei.zhao@amlogic.com>
+
