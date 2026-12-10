@@ -1,11 +1,11 @@
 From: Fil Dunsky <filipp.dunsky@gmail.com>
-Date: Thu, 10 Dec 2026 22:54:33 +0300
-Subject: [PATCH RFC 1/3] drm/mipi-dbi: Handle command errors on non-SPI
- buses
+Date: Thu, 10 Dec 2026 22:54:34 +0300
+Subject: [PATCH RFC 2/3] dt-bindings: display: Describe the Securifi
+ Almond+ LCD
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261210-b4-almondplus-drm-gpio-rfc-v1-1-fe9a4d2abd2f@gmail.com>
+Message-Id: <20261210-b4-almondplus-drm-gpio-rfc-v1-2-fe9a4d2abd2f@gmail.com>
 References: <20261210-b4-almondplus-drm-gpio-rfc-v1-0-fe9a4d2abd2f@gmail.com>
 In-Reply-To: <20261210-b4-almondplus-drm-gpio-rfc-v1-0-fe9a4d2abd2f@gmail.com>
 To: Maarten Lankhorst <maarten.lankhorst@linux.intel.com>, 
@@ -16,110 +16,120 @@ Cc: Rob Herring <robh@kernel.org>, Krzysztof Kozlowski <krzk+dt@kernel.org>,
  Neil Armstrong <neil.armstrong@linaro.org>, dri-devel@lists.freedesktop.org, 
  devicetree@vger.kernel.org, linux-kernel@vger.kernel.org
 X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1796932472; l=3716;
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1796932472; l=3312;
  i=filipp.dunsky@gmail.com; s=20260930; h=from:subject:message-id;
- bh=FJ5D/mYd3S6XQFgwtuUxEavNQR5MX1U5vPb7dh6GTBI=;
- b=LFp1wDWTjaI2dD16aOUSH3+18Nzv+O/myBJB2h0XzecQgeCzGntz7k7qKu3fOxjcJ/ok07RgX
- LYVQxP/784aB/jYridoLFFdnzEKb7kD9ru8Z+XpwNCpDf1PSJlt1n6U
+ bh=XJmV6RAEZHWhVZeA8RhgIV/ejLsUzCPuOgqq/qLnFBc=;
+ b=AOYI/AZSwCrKNBmIDoVQ1wGAhGG0CXwLgXRZ8MYH7bt6tbANTN6PZCEQeG2E1VZTtJDToqrw2
+ +nRFPkIqBxyDfXDn/ckctI+DA6bl8PfQzumyopre8jWpnyZqGUghs8h
 X-Developer-Key: i=filipp.dunsky@gmail.com; a=ed25519;
  pk=JAYP8e2rJ54DHOmhNtXud8rl1igAaAXoOHxtJmVXI1g=
 X-Endpoint-Received: by B4 Relay for filipp.dunsky@gmail.com/20260930 with auth_id=1085
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-The DBI command callback is independent of SPI. Only use the SPI
-struct device for command error logging when there is a SPI device.
-
-Stop a frame or blanking transfer when a column or page address command
-fails. Writing pixels in that case can corrupt the previous window.
+Describe the 16-bit 8080-style GPIO bus, panel controls and backlight
+of the ILI9488-based 480x320 display on the Almond+ router.
 
 Signed-off-by: Fil Dunsky <filipp.dunsky@gmail.com>
 ---
- drivers/gpu/drm/drm_mipi_dbi.c | 30 ++++++++++++++++++------------
- include/drm/drm_mipi_dbi.h     |  6 +++---
- 2 files changed, 21 insertions(+), 15 deletions(-)
+ .../display/panel/securifi,almondplus-panel.yaml   | 90 ++++++++++++++++++++++
+ 1 file changed, 90 insertions(+)
 
-diff --git a/drivers/gpu/drm/drm_mipi_dbi.c b/drivers/gpu/drm/drm_mipi_dbi.c
-index 25cf04d029f7..8b6d6d993ed2 100644
---- a/drivers/gpu/drm/drm_mipi_dbi.c
-+++ b/drivers/gpu/drm/drm_mipi_dbi.c
-@@ -253,21 +253,25 @@ int mipi_dbi_buf_copy(void *dst, struct iosys_map *src, struct drm_framebuffer *
- }
- EXPORT_SYMBOL(mipi_dbi_buf_copy);
- 
--static void mipi_dbi_set_window_address(struct mipi_dbi_dev *dbidev,
--					unsigned int xs, unsigned int xe,
--					unsigned int ys, unsigned int ye)
-+static int mipi_dbi_set_window_address(struct mipi_dbi_dev *dbidev,
-+				       unsigned int xs, unsigned int xe,
-+				       unsigned int ys, unsigned int ye)
- {
- 	struct mipi_dbi *dbi = &dbidev->dbi;
-+	int ret;
- 
- 	xs += dbidev->left_offset;
- 	xe += dbidev->left_offset;
- 	ys += dbidev->top_offset;
- 	ye += dbidev->top_offset;
- 
--	mipi_dbi_command(dbi, MIPI_DCS_SET_COLUMN_ADDRESS, (xs >> 8) & 0xff,
--			 xs & 0xff, (xe >> 8) & 0xff, xe & 0xff);
--	mipi_dbi_command(dbi, MIPI_DCS_SET_PAGE_ADDRESS, (ys >> 8) & 0xff,
--			 ys & 0xff, (ye >> 8) & 0xff, ye & 0xff);
-+	ret = mipi_dbi_command(dbi, MIPI_DCS_SET_COLUMN_ADDRESS, (xs >> 8) & 0xff,
-+			       xs & 0xff, (xe >> 8) & 0xff, xe & 0xff);
-+	if (ret)
-+		return ret;
+diff --git a/Documentation/devicetree/bindings/display/panel/securifi,almondplus-panel.yaml b/Documentation/devicetree/bindings/display/panel/securifi,almondplus-panel.yaml
+new file mode 100644
+index 000000000000..383f36d7b84e
+--- /dev/null
++++ b/Documentation/devicetree/bindings/display/panel/securifi,almondplus-panel.yaml
+@@ -0,0 +1,90 @@
++# SPDX-License-Identifier: (GPL-2.0-only OR BSD-2-Clause)
++%YAML 1.2
++---
++$id: http://devicetree.org/schemas/display/panel/securifi,almondplus-panel.yaml#
++$schema: http://devicetree.org/meta-schemas/core.yaml#
 +
-+	return mipi_dbi_command(dbi, MIPI_DCS_SET_PAGE_ADDRESS, (ys >> 8) & 0xff,
-+				ys & 0xff, (ye >> 8) & 0xff, ye & 0xff);
- }
- 
- static void mipi_dbi_fb_dirty(struct iosys_map *src, struct drm_framebuffer *fb,
-@@ -298,8 +302,10 @@ static void mipi_dbi_fb_dirty(struct iosys_map *src, struct drm_framebuffer *fb,
- 		tr = src->vaddr; /* TODO: Use mapping abstraction properly */
- 	}
- 
--	mipi_dbi_set_window_address(dbidev, rect->x1, rect->x2 - 1, rect->y1,
--				    rect->y2 - 1);
-+	ret = mipi_dbi_set_window_address(dbidev, rect->x1, rect->x2 - 1,
-+					  rect->y1, rect->y2 - 1);
-+	if (ret)
-+		goto err_msg;
- 
- 	if (fb->format->format == DRM_FORMAT_XRGB8888)
- 		dst_format = drm_format_info(dbidev->pixel_format);
-@@ -414,9 +420,9 @@ static void mipi_dbi_blank(struct mipi_dbi_dev *dbidev)
- 
- 	memset(dbidev->tx_buf, 0, len);
- 
--	mipi_dbi_set_window_address(dbidev, 0, width - 1, 0, height - 1);
--	mipi_dbi_command_buf(dbi, MIPI_DCS_WRITE_MEMORY_START,
--			     (u8 *)dbidev->tx_buf, len);
-+	if (!mipi_dbi_set_window_address(dbidev, 0, width - 1, 0, height - 1))
-+		mipi_dbi_command_buf(dbi, MIPI_DCS_WRITE_MEMORY_START,
-+				     (u8 *)dbidev->tx_buf, len);
- 
- 	drm_dev_exit(idx);
- }
-diff --git a/include/drm/drm_mipi_dbi.h b/include/drm/drm_mipi_dbi.h
-index d93e25fdc2e1..e63d0cdb5853 100644
---- a/include/drm/drm_mipi_dbi.h
-+++ b/include/drm/drm_mipi_dbi.h
-@@ -194,11 +194,11 @@ int mipi_dbi_buf_copy(void *dst, struct iosys_map *src, struct drm_framebuffer *
- #define mipi_dbi_command(dbi, cmd, seq...) \
- ({ \
- 	const u8 d[] = { seq }; \
--	struct device *dev = &(dbi)->spi->dev;	\
- 	int ret; \
- 	ret = mipi_dbi_command_stackbuf(dbi, cmd, d, ARRAY_SIZE(d)); \
--	if (ret) \
--		dev_err_ratelimited(dev, "error %d when sending command %#02x\n", ret, cmd); \
-+	if (ret && (dbi)->spi) \
-+		dev_err_ratelimited(&(dbi)->spi->dev, \
-+				    "error %d when sending command %#02x\n", ret, cmd); \
- 	ret; \
- })
- 
++title: Securifi Almond+ LCD panel
++
++maintainers:
++  - Fil Dunsky <filipp.dunsky@gmail.com>
++
++description:
++  The Securifi Almond+ router has a 480 by 320 ILI9488-based LCD connected
++  to the Cortina GPIO controller by a 16-bit Intel 8080 style parallel bus.
++  Command and parameter transfers use D0 through D7. Pixel transfers
++  use all 16 lines.
++
++allOf:
++  - $ref: panel-common.yaml#
++
++properties:
++  compatible:
++    const: securifi,almondplus-panel
++
++  backlight: true
++
++  cs-gpios:
++    description: Active-low chip select.
++    maxItems: 1
++
++  data-gpios:
++    description: Parallel data lines ordered from D0 to D15.
++    minItems: 16
++    maxItems: 16
++
++  dc-gpios:
++    description: High for data and low for commands.
++    maxItems: 1
++
++  rd-gpios:
++    description: Active-low read strobe.
++    maxItems: 1
++
++  reset-gpios: true
++
++  wr-gpios:
++    description: Active-low write strobe.
++    maxItems: 1
++
++required:
++  - compatible
++  - backlight
++  - cs-gpios
++  - data-gpios
++  - dc-gpios
++  - rd-gpios
++  - reset-gpios
++  - wr-gpios
++
++additionalProperties: false
++
++examples:
++  - |
++    #include <dt-bindings/gpio/gpio.h>
++
++    panel {
++        compatible = "securifi,almondplus-panel";
++        backlight = <&backlight>;
++        cs-gpios = <&gpio4 21 GPIO_ACTIVE_LOW>;
++        data-gpios = <&gpio4 0 GPIO_ACTIVE_HIGH>,
++                     <&gpio4 1 GPIO_ACTIVE_HIGH>,
++                     <&gpio4 2 GPIO_ACTIVE_HIGH>,
++                     <&gpio4 3 GPIO_ACTIVE_HIGH>,
++                     <&gpio4 4 GPIO_ACTIVE_HIGH>,
++                     <&gpio4 5 GPIO_ACTIVE_HIGH>,
++                     <&gpio4 6 GPIO_ACTIVE_HIGH>,
++                     <&gpio4 7 GPIO_ACTIVE_HIGH>,
++                     <&gpio4 8 GPIO_ACTIVE_HIGH>,
++                     <&gpio4 9 GPIO_ACTIVE_HIGH>,
++                     <&gpio4 10 GPIO_ACTIVE_HIGH>,
++                     <&gpio4 11 GPIO_ACTIVE_HIGH>,
++                     <&gpio4 12 GPIO_ACTIVE_HIGH>,
++                     <&gpio4 13 GPIO_ACTIVE_HIGH>,
++                     <&gpio4 14 GPIO_ACTIVE_HIGH>,
++                     <&gpio4 15 GPIO_ACTIVE_HIGH>;
++        dc-gpios = <&gpio4 22 GPIO_ACTIVE_HIGH>;
++        rd-gpios = <&gpio4 23 GPIO_ACTIVE_LOW>;
++        reset-gpios = <&gpio4 20 GPIO_ACTIVE_LOW>;
++        wr-gpios = <&gpio4 18 GPIO_ACTIVE_LOW>;
++    };
 
 -- 
 2.53.0
