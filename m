@@ -1,17 +1,13 @@
 From: Ramses de Norre <ramses@well-founded.dev>
-Subject: [PATCH net-next v4 0/2] bonding: reseed the ARP monitor when it
+Date: Thu, 10 Dec 2026 14:01:51 +0200
+Subject: [PATCH net-next v4 1/2] bonding: reseed the ARP monitor when it
  starts
-Date: Thu, 10 Dec 2026 14:01:50 +0200
-Message-Id: <20261210-bonding-arp-reseed-v4-0-9c4f41d83123@well-founded.dev>
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-X-B4-Tracking: v=1; b=H4sIAAAAAAAC/33Nwa7CIBAF0F8xrB1TBl4VV/6HeYvCDIox1EBFX
- 0z//WHduKgub2buuQ+ROQXOYrt4iMQl5NDHGvRyIdyxiweGQDULbLCV2EiwfaQQD9ClCyTOzAQ
- OtVvbH2+MV6IWL4l9uE/oXkQeIPJ9EL+vS77aE7vhaT5/jyEPffqb9oucGt+mioQGzEaT7pQx0
- tndjc9n8P01EtOKuEw7Bd8lNSthlYi1cdgpayV/kNS71M5KqkreGtla1yBhOyON4/gPhAKA/Ws
- BAAA=
-X-Change-ID: 20261201-bonding-arp-reseed-c24c7b5f99f3
+Message-Id: <20261210-bonding-arp-reseed-v4-1-9c4f41d83123@well-founded.dev>
+References: <20261210-bonding-arp-reseed-v4-0-9c4f41d83123@well-founded.dev>
+In-Reply-To: <20261210-bonding-arp-reseed-v4-0-9c4f41d83123@well-founded.dev>
 To: Jay Vosburgh <jv@jvosburgh.net>, Andrew Lunn <andrew+netdev@lunn.ch>, 
  "David S. Miller" <davem@davemloft.net>, Jakub Kicinski <kuba@kernel.org>, 
  Paolo Abeni <pabeni@redhat.com>, Jiri Bohac <jbohac@suse.cz>, 
@@ -23,61 +19,191 @@ Cc: netdev@vger.kernel.org, linux-kernel@vger.kernel.org,
  Ramses de Norre <ramses@well-founded.dev>, 
  Hangbin Liu <hangbin.liu@linux.dev>
 X-Mailer: b4 0.15.2
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1796904117; l=2003;
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1796904117; l=6879;
  i=ramses@well-founded.dev; s=20260817; h=from:subject:message-id;
- bh=H6AFFsfZAO/ArTHrk36rTA0Ymf2aNxin4xrIsngkKV4=;
- b=evzKMZ37lsgPix+gKFNUp8dGpEwvNdCW6lWHBEPjD6MIUEwlS2NwJxQVCIe+DcVpntnWVpxTi
- k+M/zzLs3PjC/mMzlogD2y1+uhsukvsBXh1aMAvC//iwTULm0mk+1+p
+ bh=ADVhCThR7iFta+fPchTnJIVpFyiUVGINpL4M+3pa13E=;
+ b=0L1Hi1zUQIBIOddisZPIuWc1iAKGiET4pzzG8vOrdbj4nGwmjex8onPEB0amceWoPMi4yViI1
+ K0lvfM9SlFsBdN01tDf9+Lm3e+kTwpMBFEhc5autNJYUJYt/9M0ompM
 X-Developer-Key: i=ramses@well-founded.dev; a=ed25519;
  pk=1vBXHBVeJBMaC+2Zuonl0QQhEgGIQHERyF5RZNnrCmw=
 X-Endpoint-Received: by B4 Relay for ramses@well-founded.dev/20260817 with auth_id=957
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
 The ARP monitor timestamps are seeded at enslave time. When the monitor
-starts later, those seeds can be stale and the first monitor run takes
-the UP slaves down. This is the follow-up announced in the v5 cover
-letter of the last_rx series. It targets net-next because it builds on
-that series.
+starts later, on bond up or when arp_interval replaces miimon, those
+seeds can be arbitrarily old. The first monitor run then takes the UP
+slaves down before a single probe went out. With
+primary_reselect=failure the bond can stay on the backup.
 
-Patch 1 reseeds the slaves when the monitor starts. Patch 2 adds a
-selftest that fails without it.
+systemd-networkd hits this with ActivationPolicy=manual.
+
+Reseed the slaves when the monitor starts. Only a slave that is UP and
+running gets fresh timestamps. The timestamps of the others only move
+back, so an active slave that is not UP cannot look like it got a reply.
 
 Link: https://lore.kernel.org/netdev/20261030-bonding-last-rx-v5-0-0b9b653f2f94@well-founded.dev/
-
 Signed-off-by: Ramses de Norre <ramses@well-founded.dev>
+Reviewed-by: Hangbin Liu <liuhangbin@kylinos.cn>
 ---
-Changes in v4:
-- Rebase onto net-next (Willem).
-- Patch 2: pick up Hangbin's Reviewed-by.
-- Link to v3: https://patch.msgid.link/20261206-bonding-arp-reseed-v3-0-fb916bc02d26@well-founded.dev
+ drivers/net/bonding/bond_main.c    | 83 ++++++++++++++++++++++++++++----------
+ drivers/net/bonding/bond_options.c |  6 ++-
+ include/net/bonding.h              |  1 +
+ 3 files changed, 68 insertions(+), 22 deletions(-)
 
-Changes in v3:
-- Patch 1: require netif_running() for a fresh seed (Sashiko).
-- Shorten comments and commit messages.
-- Link to v2: https://patch.msgid.link/20261203-bonding-arp-reseed-v2-0-de49c2a3bb1e@well-founded.dev
+diff --git a/drivers/net/bonding/bond_main.c b/drivers/net/bonding/bond_main.c
+index e6e7a58179d7e..649741a9d8b31 100644
+--- a/drivers/net/bonding/bond_main.c
++++ b/drivers/net/bonding/bond_main.c
+@@ -1908,6 +1908,65 @@ void bond_xdp_set_features(struct net_device *bond_dev)
+ 	xdp_set_features_flag(bond_dev, val);
+ }
+ 
++/* Too old for the up test in the ARP monitors. */
++static unsigned long bond_arp_down_seed(struct bonding *bond)
++{
++	return jiffies - (2 * msecs_to_jiffies(bond->params.arp_interval) + 1);
++}
++
++/* Keep a slave that is not UP down until it receives traffic. Give a slave
++ * that is UP a full arp_missed_max window.
++ */
++static void bond_arp_seed_slave(struct bonding *bond, struct slave *slave)
++{
++	unsigned long seed;
++	int i;
++
++	if (slave->link == BOND_LINK_UP) {
++		slave->last_link_up = jiffies;
++		seed = slave->last_link_up;
++	} else {
++		seed = bond_arp_down_seed(bond);
++	}
++
++	WRITE_ONCE(slave->last_rx, seed);
++	for (i = 0; i < BOND_MAX_ARP_TARGETS; i++)
++		WRITE_ONCE(slave->target_last_arp_rx[i], seed);
++	WRITE_ONCE(slave->last_tx, seed);
++}
++
++static void bond_arp_age(unsigned long *ts, unsigned long seed)
++{
++	if (time_after(READ_ONCE(*ts), seed))
++		WRITE_ONCE(*ts, seed);
++}
++
++/* Only a slave that is UP and running gets a fresh seed. The timestamps of
++ * the others only move back, see bond_arp_rcv(). recv_probe may already be
++ * set, a racing receive is harmless.
++ */
++void bond_arp_reseed_slaves(struct bonding *bond)
++{
++	unsigned long seed = bond_arp_down_seed(bond);
++	struct list_head *iter;
++	struct slave *slave;
++	int i;
++
++	ASSERT_RTNL();
++
++	bond_for_each_slave(bond, slave, iter) {
++		if (slave->link == BOND_LINK_UP && bond_slave_is_up(slave)) {
++			bond_arp_seed_slave(bond, slave);
++			continue;
++		}
++
++		bond_arp_age(&slave->last_rx, seed);
++		for (i = 0; i < BOND_MAX_ARP_TARGETS; i++)
++			bond_arp_age(&slave->target_last_arp_rx[i], seed);
++		bond_arp_age(&slave->last_tx, seed);
++	}
++}
++
+ /* enslave device <slave> to bond device <master> */
+ int bond_enslave(struct net_device *bond_dev, struct net_device *slave_dev,
+ 		 struct netlink_ext_ack *extack)
+@@ -1917,7 +1976,7 @@ int bond_enslave(struct net_device *bond_dev, struct net_device *slave_dev,
+ 	int orig_fail_over_mac = bond->params.fail_over_mac;
+ 	struct slave *new_slave = NULL, *prev_slave;
+ 	struct sockaddr_storage ss;
+-	int res = 0, i;
++	int res = 0;
+ 
+ 	if (slave_dev->type == ARPHRD_CAN ||
+ 	    slave_dev->type == ARPHRD_IEEE802154 ||
+@@ -2185,26 +2244,7 @@ int bond_enslave(struct net_device *bond_dev, struct net_device *slave_dev,
+ 					  BOND_SLAVE_NOTIFY_NOW);
+ 	}
+ 
+-	/* The ARP monitor's up test includes arp_interval/2 of slack, see
+-	 * bond_time_in_interval(). Seed a slave that starts DOWN outside
+-	 * that window, so it stays DOWN until it receives traffic.
+-	 */
+-	if (new_slave->link == BOND_LINK_DOWN) {
+-		new_slave->last_rx = jiffies -
+-			(2 * msecs_to_jiffies(bond->params.arp_interval) + 1);
+-	} else {
+-		/* Give a slave that starts UP a full arp_missed_max window.
+-		 * Not seeding it later than last_link_up keeps bond_arp_rcv()
+-		 * from trusting ARPs on backup slaves before the active one
+-		 * got a reply.
+-		 */
+-		new_slave->last_link_up = jiffies;
+-		new_slave->last_rx = new_slave->last_link_up;
+-	}
+-	for (i = 0; i < BOND_MAX_ARP_TARGETS; i++)
+-		new_slave->target_last_arp_rx[i] = new_slave->last_rx;
+-
+-	new_slave->last_tx = new_slave->last_rx;
++	bond_arp_seed_slave(bond, new_slave);
+ 
+ 	slave_dbg(bond_dev, slave_dev, "Initial state of slave is BOND_LINK_%s\n",
+ 		  new_slave->link == BOND_LINK_DOWN ? "DOWN" :
+@@ -4438,6 +4478,7 @@ static int bond_open(struct net_device *bond_dev)
+ 		queue_delayed_work(bond->wq, &bond->mii_work, 0);
+ 
+ 	if (bond->params.arp_interval) {  /* arp interval, in milliseconds. */
++		bond_arp_reseed_slaves(bond);
+ 		queue_delayed_work(bond->wq, &bond->arp_work, 0);
+ 		WRITE_ONCE(bond->recv_probe, bond_rcv_validate);
+ 	}
+diff --git a/drivers/net/bonding/bond_options.c b/drivers/net/bonding/bond_options.c
+index 9efadeff6a223..1f40adc0b7fb1 100644
+--- a/drivers/net/bonding/bond_options.c
++++ b/drivers/net/bonding/bond_options.c
+@@ -1128,6 +1128,8 @@ static int bond_option_use_carrier_set(struct bonding *bond,
+ static int bond_option_arp_interval_set(struct bonding *bond,
+ 					const struct bond_opt_value *newval)
+ {
++	bool start = !bond->params.arp_interval && newval->value;
++
+ 	netdev_dbg(bond->dev, "Setting ARP monitoring interval to %llu\n",
+ 		   newval->value);
+ 	WRITE_ONCE(bond->params.arp_interval, newval->value);
+@@ -1150,9 +1152,11 @@ static int bond_option_arp_interval_set(struct bonding *bond,
+ 				WRITE_ONCE(bond->recv_probe, NULL);
+ 			cancel_delayed_work_sync(&bond->arp_work);
+ 		} else {
++			cancel_delayed_work_sync(&bond->mii_work);
++			if (start)
++				bond_arp_reseed_slaves(bond);
+ 			/* arp_validate can be set only in active-backup mode */
+ 			WRITE_ONCE(bond->recv_probe, bond_rcv_validate);
+-			cancel_delayed_work_sync(&bond->mii_work);
+ 			queue_delayed_work(bond->wq, &bond->arp_work, 0);
+ 		}
+ 	}
+diff --git a/include/net/bonding.h b/include/net/bonding.h
+index 5980df71a358e..fbd49a52b7378 100644
+--- a/include/net/bonding.h
++++ b/include/net/bonding.h
+@@ -708,6 +708,7 @@ int bond_release(struct net_device *bond_dev, struct net_device *slave_dev);
+ u32 bond_xmit_hash(struct bonding *bond, struct sk_buff *skb);
+ int bond_set_carrier(struct bonding *bond);
+ void bond_select_active_slave(struct bonding *bond);
++void bond_arp_reseed_slaves(struct bonding *bond);
+ void bond_change_active_slave(struct bonding *bond, struct slave *new_active);
+ void bond_create_debugfs(void);
+ void bond_destroy_debugfs(void);
 
-Changes in v2:
-- Patch 1: only give a fresh seed to a slave that is UP and has
-  carrier, only move the others back (Sashiko).
-- Patch 2: use net/lib.sh (Hangbin).
-- Link to v1: https://patch.msgid.link/20261201-bonding-arp-reseed-v1-0-984d4a3991cb@well-founded.dev
-
----
-Ramses de Norre (2):
-      bonding: reseed the ARP monitor when it starts
-      selftests: bonding: test that the ARP monitor keeps UP slaves when it starts
-
- drivers/net/bonding/bond_main.c                    |  83 +++++++++---
- drivers/net/bonding/bond_options.c                 |   6 +-
- include/net/bonding.h                              |   1 +
- .../testing/selftests/drivers/net/bonding/Makefile |   1 +
- .../drivers/net/bonding/bond_arp_monitor_start.sh  | 145 +++++++++++++++++++++
- 5 files changed, 214 insertions(+), 22 deletions(-)
----
-base-commit: 5985a2e69cba41183cdcf35cc7f5295bd8a4300e
-change-id: 20261201-bonding-arp-reseed-c24c7b5f99f3
-
-Best regards,
---  
-Ramses de Norre <ramses@well-founded.dev>
+-- 
+2.56.1
 
