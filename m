@@ -1,229 +1,83 @@
-From: Peder Bergan <peder.bergan@gmail.com>
-Date: Thu, 10 Dec 2026 21:20:45 +0100
-Subject: [PATCH] rust_binder: Remove two allocation lock acquisitions per
- delivery
+From: Ernest Borowski <ernest.borowski.git@proton.me>
+Subject: [PATCH v2 0/2] ntfs: zero the old end-of-file folio before the
+ file grows
+Date: Thu, 10 Dec 2026 21:23:50 +0100
+Message-Id: <20261210-ntfs-write-pagecache-extend-v2-0-3d196ecae3a0@proton.me>
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261210-research-binder-delivery-allocation-v1-1-7e61f3dcdd88@gmail.com>
-X-B4-Tracking: v=1; b=H4sIAJwJG2sC/zWOyw6CQAxFf4V0bSMzEBb+inExjyI1OJh2JBjCv
- zv4WJ7m9ty7gpIwKZyqFYRmVp5SAXOoIAwuXQk5FgZb285YU6OQkpMwoOcUSTDSyDPJC904TsH
- l8o+tjdQ0xri266GYHkI9L5+W8+XL+vQ3CnlX7wnvlNCLS2HYTz/3v+tYpgjeWQMmWjJs2xt2/
- 8L5uAAAAA==
-X-Change-ID: 20261210-research-binder-delivery-allocation-42de3311a46f
-To: Alice Ryhl <aliceryhl@google.com>, Carlos Llamas <cmllamas@google.com>, 
- Greg Kroah-Hartman <gregkh@linuxfoundation.org>
-Cc: =?utf-8?q?Arve_Hj=C3=B8nnev=C3=A5g?= <arve@android.com>, 
- Todd Kjos <tkjos@android.com>, Christian Brauner <brauner@kernel.org>, 
- rust-for-linux@vger.kernel.org, linux-kernel@vger.kernel.org
-X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1796934047; l=8217;
- i=peder.bergan@gmail.com; s=kernel-contributions; h=from:subject:message-id;
- bh=eyU2NAwOAk6k9zrBRHTZ4dL2mONSFAfFc7RbAR37jHA=;
- b=PD8m81dE8hgnvvbu7U7GTyRU83rhom39XXfQom/5kJ+713fnEE3HRZvk1cuPOdZHrhRKBTeqR
- IGv+AL5q5sfB96WRETbNa1fgm8cgT+hZd14XJtd2ZnaNMVoU4kpEanw
-X-Developer-Key: i=peder.bergan@gmail.com; a=ed25519;
- pk=39790pn1YZCulHBoUG1uiQI1Hm01EvhBEa2zVrS/yN0=
-X-Endpoint-Received: by B4 Relay for peder.bergan@gmail.com/kernel-contributions with auth_id=1395
+X-B4-Tracking: v=1; b=H4sIAAAAAAAC/32OQQ7CIBBFr2JYO1poQltX3sN0AXQomAgNYK1pe
+ nehxq3LN/l581YSMViM5HJYScDZRutdBnY8EGWEGxHskJmwinHKqhZc0hFewSaESYyohDIIuCR
+ 0AzSs5V3V8YZqTbJhCqjtsttv/ZfjU95RpaIsCykiggzCKVNORX7eP7isLANjY/LhvffNtIh+K
+ d3flJkChYHXjWxFTWnFr1PwybvTA0m/bdsHk9QXT/kAAAA=
+X-Change-ID: 20261208-ntfs-write-pagecache-extend-7286909671ff
+To: Namjae Jeon <linkinjeon@kernel.org>, Hyunchul Lee <hyc.lee@gmail.com>, 
+ Baolin Liu <liubaolin12138@163.com>
+Cc: ntfs@lists.linux.dev, stable@vger.kernel.org, 
+ Ernest Borowski <ernest.borowski.git@proton.me>
+X-Mailer: b4 0.15.2
+X-Developer-Signature: v=1; a=openpgp-sha256; l=2533;
+ i=ernest.borowski.git@proton.me; s=default; h=from:subject:message-id;
+ bh=ULjU5d+quy8HB+EUdRfA09GOyplHk+9oAhqBCLDtYgY=;
+ b=owGbwMvMwCVWzJ65uCpJ5D/jabUkhmxprrDllZpS37XffzzEGlp7TI27de61UwvvT7juf2Hzx
+ N03Hn1Y1lHKwiDGxSArpsjS8f9GiE/It0/L4rT6YOawMoEMYeDiFICJTFJn+GepL3j44r1339Zr
+ zazOqTyxYom/UMv23bdkthqG/ZA72aHFyPDv8l71MIs4zwKtSo+1t38/Cbrhwqjcv2nK3co5yVw
+ mj3kA
+X-Developer-Key: i=ernest.borowski.git@proton.me; a=openpgp;
+ fpr=88FFD8544C54F6F2A65E2A8E730769A37A6214FF
+X-Endpoint-Received: by B4 Relay for ernest.borowski.git@proton.me/default with auth_id=1589
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-Transaction::do_work() takes the allocation out of the transaction to
-translate file descriptors, then puts it back under the lock. After
-writing the transaction metadata to userspace, it takes the allocation
-out again to commit the descriptors and hand the buffer to the receiver.
+A store through a shared mapping into the folio that holds the end
+of file can be lost, or bytes stored past the end of file can become
+file data, when the file grows. Writes, truncate, fallocate and
+the stream write ioctl raise i_size before they write-protect and zero
+that folio, or never write-protect it. Patch 1 fixes writes, and
+patch 2 fixes truncate, fallocate and the stream write ioctl. Under
+the invalidate lock, both write-protect the old end-of-file folio and
+zero it up to the new size or the end of the folio before the size goes
+up. They keep the lock until the size update and any zeroing that
+follows it are done, so a later store waits in ->page_mkwrite() until
+then.
 
-Keep the allocation local across the userspace write. Put it back only
-if the write fails, so the transaction still owns the buffer when it
-reports the failure. This reduces the allocation lock acquisitions from
-three to one for each successfully delivered request or reply.
+The reproducers are in https://github.com/xerrni/linux-ntfs:
+tests/eof_folio_race.sh, tests/mmap_eof_extend.sh and
+tests/mmap_store_after_extend.py. On ntfs-next they fail 48 of 101,
+8 of 265 and 6 of 95 checks. With this series all pass.
 
-Use the allocation's buffer address directly and remove the duplicate
-data_address field from Transaction.
-
-Signed-off-by: Peder Bergan <peder.bergan@gmail.com>
----
-OpenAI Codex assisted with coding and testing.
----
- drivers/android/binder/transaction.rs | 102 ++++++++++++++++------------------
- 1 file changed, 47 insertions(+), 55 deletions(-)
-
-diff --git a/drivers/android/binder/transaction.rs b/drivers/android/binder/transaction.rs
-index ba26e2b246ee7c..f95b2a9c94263c 100644
---- a/drivers/android/binder/transaction.rs
-+++ b/drivers/android/binder/transaction.rs
-@@ -344,7 +344,6 @@ pub(crate) struct Transaction {
-     pub(crate) flags: TransactionFlags,
-     data_size: usize,
-     offsets_size: usize,
--    data_address: usize,
-     sender_euid: Kuid,
-     txn_security_ctx_off: Option<usize>,
-     start_time: Instant<Monotonic>,
-@@ -384,7 +383,6 @@ pub(crate) fn new(
-         }
-         let target_node = node_ref.node.clone();
-         alloc.set_info_target_node(node_ref);
--        let data_address = alloc.ptr;
- 
-         Ok(DTRWrap::arc_pin_init(pin_init!(Transaction {
-             debug_id: info.debug_id,
-@@ -397,7 +395,6 @@ pub(crate) fn new(
-             flags: info.flags,
-             data_size: info.data_size,
-             offsets_size: info.offsets_size,
--            data_address,
-             allocation <- kernel::new_spinlock!(Some(alloc.success()), "Transaction::new"),
-             is_outstanding: Atomic::new(false),
-             txn_security_ctx_off,
-@@ -427,7 +424,6 @@ pub(crate) fn new_reply(
-             flags: info.flags,
-             data_size: info.data_size,
-             offsets_size: info.offsets_size,
--            data_address: alloc.ptr,
-             allocation <- kernel::new_spinlock!(Some(alloc.success()), "Transaction::new"),
-             is_outstanding: Atomic::new(false),
-             txn_security_ctx_off: None,
-@@ -626,53 +622,13 @@ pub(crate) fn can_replace(&self, old: &Transaction) -> bool {
-         self.code == old.code && self.flags == old.flags && target_node_match
-     }
- 
--    fn prepare_file_list(&self) -> Result<TranslatedFds> {
-+    fn take_allocation(&self) -> Result<(Allocation, TranslatedFds)> {
-         let mut alloc = self.allocation.lock().take().ok_or(ESRCH)?;
--
--        match alloc.translate_fds() {
--            Ok(translated) => {
--                *self.allocation.lock() = Some(alloc);
--                Ok(translated)
--            }
--            Err(err) => {
--                // Free the allocation eagerly.
--                drop(alloc);
--                Err(err)
--            }
--        }
-+        let files = alloc.translate_fds()?;
-+        Ok((alloc, files))
-     }
--}
--
--impl DeliverToRead for Transaction {
--    fn do_work(
--        self: DArc<Self>,
--        thread: &Thread,
--        writer: &mut BinderReturnWriter<'_>,
--    ) -> Result<bool> {
--        let send_failed_reply = ScopeGuard::new(|| {
--            if self.target_node.is_some() && !self.flags.is_oneway() {
--                let reply = Err(BR_FAILED_REPLY);
--                self.from.deliver_reply(reply, &self, None);
--            }
--            self.drop_outstanding_txn();
--        });
--
--        let files = if let Ok(list) = self.prepare_file_list() {
--            list
--        } else {
--            // On failure to process the list, we send a reply back to the sender and ignore the
--            // transaction on the recipient.
--            binder_debug!(
--                FailedTransaction,
--                "transaction {} to {} failed, fd fixups failed, size {}-{}",
--                self.debug_id,
--                self.to.task.pid(),
--                self.data_size,
--                self.offsets_size
--            );
--            return Ok(true);
--        };
- 
-+    fn write_to_user(&self, writer: &mut BinderReturnWriter<'_>, data_address: usize) -> Result {
-         let mut tr_sec = BinderTransactionDataSecctx::default();
-         let tr = tr_sec.tr_data();
-         if let Some(target_node) = &self.target_node {
-@@ -683,11 +639,11 @@ fn do_work(
-         tr.code = self.code;
-         tr.flags = u32::from(self.flags);
-         tr.data_size = self.data_size as uapi::binder_size_t;
--        tr.data.ptr.buffer = self.data_address as uapi::binder_uintptr_t;
-+        tr.data.ptr.buffer = data_address as uapi::binder_uintptr_t;
-         tr.offsets_size = self.offsets_size as uapi::binder_size_t;
-         if tr.offsets_size > 0 {
-             tr.data.ptr.offsets =
--                (self.data_address + ptr_align(self.data_size).unwrap()) as uapi::binder_uintptr_t;
-+                (data_address + ptr_align(self.data_size).unwrap()) as uapi::binder_uintptr_t;
-         }
-         tr.sender_euid = self.sender_euid.into_uid_in_current_ns();
-         tr.sender_pid = 0;
-@@ -706,13 +662,49 @@ fn do_work(
-         // Write the transaction code and data to the user buffer.
-         writer.write_code(code)?;
-         if let Some(off) = self.txn_security_ctx_off {
--            tr_sec.secctx = (self.data_address + off) as u64;
--            writer.write_payload(&tr_sec)?;
-+            tr_sec.secctx = (data_address + off) as u64;
-+            writer.write_payload(&tr_sec)
-         } else {
--            writer.write_payload(&*tr)?;
-+            writer.write_payload(&*tr)
-         }
-+    }
-+}
- 
--        let mut alloc = self.allocation.lock().take().ok_or(ESRCH)?;
-+impl DeliverToRead for Transaction {
-+    fn do_work(
-+        self: DArc<Self>,
-+        thread: &Thread,
-+        writer: &mut BinderReturnWriter<'_>,
-+    ) -> Result<bool> {
-+        let send_failed_reply = ScopeGuard::new(|| {
-+            if self.target_node.is_some() && !self.flags.is_oneway() {
-+                let reply = Err(BR_FAILED_REPLY);
-+                self.from.deliver_reply(reply, &self, None);
-+            }
-+            self.drop_outstanding_txn();
-+        });
-+
-+        let (mut alloc, files) = if let Ok(prepared) = self.take_allocation() {
-+            prepared
-+        } else {
-+            // On failure to process the list, we send a reply back to the sender and ignore the
-+            // transaction on the recipient.
-+            binder_debug!(
-+                FailedTransaction,
-+                "transaction {} to {} failed, fd fixups failed, size {}-{}",
-+                self.debug_id,
-+                self.to.task.pid(),
-+                self.data_size,
-+                self.offsets_size
-+            );
-+            return Ok(true);
-+        };
-+
-+        if let Err(err) = self.write_to_user(writer, alloc.ptr) {
-+            // A failed userspace write leaves the transaction responsible for the allocation.
-+            *self.allocation.lock() = Some(alloc);
-+            return Err(err);
-+        }
- 
-         // Dismiss the completion of transaction with a failure. No failure paths are allowed from
-         // here on out.
-@@ -731,7 +723,7 @@ fn do_work(
- 
-         // When this is not a reply and not a oneway transaction, update `current_transaction`. If
-         // it's a reply, `current_transaction` has already been updated appropriately.
--        if self.target_node.is_some() && tr_sec.transaction_data.flags & TF_ONE_WAY == 0 {
-+        if self.target_node.is_some() && !self.flags.is_oneway() {
-             thread.set_current_transaction(self);
-         }
- 
+Changes in v2:
+- Write-protect and zero the old end-of-file folio before the size goes
+  up instead of unmapping it after the size change. v1 still lost
+  a store made through a writable PTE between the two size updates
+  of a write.
+- Hold the invalidate lock across both size updates of a write.
+- New patch 2 for truncate, fallocate and the stream write ioctl, which
+  had the same window. It removes ntfs_pagecache_extend().
+- Patch 1 now has Fixes: b041ca562526, the commit that started raising
+  the size before the copy.
+- Write-protecting avoids the read faults that the unmap of v1 caused
+  in other mappings. A 100-byte append to a file that is mapped and read
+  on another CPU takes about 800 ns, against about 650 ns without
+  the series and about 3800 ns with v1 (medians of 10 runs
+  on a non-debug kernel).
+- Link to v1: https://patch.msgid.link/20261209-ntfs-write-pagecache-extend-v1-1-d637b8a31106@proton.me
 
 ---
-base-commit: d8a224506c16f8b1f3ccb01c8608d94a7fb65da1
-change-id: 20261210-research-binder-delivery-allocation-42de3311a46f
+Ernest Borowski (2):
+      ntfs: zero the old end-of-file folio before a write extends the file
+      ntfs: zero the old EOF folio in truncate, fallocate and stream writes
+
+ fs/ntfs/file.c         | 74 ++++++++++++++++++++++++++++++++++++--------------
+ fs/ntfs/inode.c        |  5 ++--
+ fs/ntfs/inode.h        |  2 ++
+ fs/ntfs/named_stream.c |  3 ++
+ fs/ntfs/stream.h       |  1 +
+ 5 files changed, 61 insertions(+), 24 deletions(-)
+---
+base-commit: 4c99144c5e44ef57c3f620b0e0451f6e61780800
+change-id: 20261208-ntfs-write-pagecache-extend-7286909671ff
 
 Best regards,
 --  
-Peder Bergan <peder.bergan@gmail.com>
+Ernest Borowski <ernest.borowski.git@proton.me>
 
