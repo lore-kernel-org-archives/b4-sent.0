@@ -1,179 +1,156 @@
 From: James Sawyer <james@jamessawyer.co.uk>
-Date: Thu, 10 Dec 2026 12:02:12 +0000
-Subject: [PATCH v3] ceph: bound the split lists in a snap message before
- skipping them
+Date: Thu, 10 Dec 2026 12:02:25 +0000
+Subject: [PATCH net-next v2] vsockmon: require CAP_NET_ADMIN in the initial
+ user namespace
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261210-ceph-snap-split-bound-v3-1-369459ed2abf@jamessawyer.co.uk>
-X-B4-Tracking: v=1; b=H4sIAAAAAAAC/42NQQ6CMBBFr0K6toQWAXHlPYyLtgxS1NJ0oEoId
- 7fFrYkuX+bPewtBcBqQHJOFOPAa9WAC5LuEqE6YK1DdBCY84yXjWU0V2I6iEZaiveuRymEyDZW
- tqiQUSmaiJOHXOmj1a/OeLx/GSfagxiiLi07jOLh5C3sWd78anlEWTlkjikNRS6hOvXgAonjO4
- FI1pNONxJbnf9l4sIm2lmyvKmh4/s22rusbIpWZ3SIBAAA=
-X-Change-ID: 20261209-ceph-snap-split-bound-bfc7be5cb0a6
-To: Ilya Dryomov <idryomov@gmail.com>, Alex Markuze <amarkuze@redhat.com>, 
- Xiubo Li <xiubo.li@clyso.com>, Viacheslav Dubeyko <slava@dubeyko.com>
-Cc: Michael Bommarito <michael.bommarito@gmail.com>, 
- ceph-devel@vger.kernel.org, linux-kernel@vger.kernel.org, 
- stable@vger.kernel.org, James Sawyer <james@jamessawyer.co.uk>
+Message-Id: <20261210-vsockmon-init-cap-v2-1-82fcae488abe@jamessawyer.co.uk>
+X-B4-Tracking: v=1; b=H4sIAAAAAAAC/32NzQ6CMBCEX8Xs2SW04Uc8+R6GQymrFEJLugUhh
+ HcX8O7xy8x8swKTN8Rwv6zgaTJsnN1BXi+gG2XfhKbeGWQsMyHjAid2uuudRWNNQK0GzDWpmgr
+ KirSGfTd4epn5dD7BUkBLc4Dyl/BYtaTDoTy6jeHg/HLeT+Jc/HmaBApMZJoLoopuSfJoVU/M6
+ rOQj7SLxg7Kbdu+yN9CRNYAAAA=
+X-Change-ID: 20261209-vsockmon-init-cap-7ceade9e695d
+To: Stefano Garzarella <sgarzare@redhat.com>, 
+ Bobby Eshleman <bobbyeshleman@meta.com>, 
+ "David S. Miller" <davem@davemloft.net>, Eric Dumazet <edumazet@kernel.org>, 
+ Jakub Kicinski <kuba@kernel.org>, Paolo Abeni <pabeni@redhat.com>
+Cc: Andrew Lunn <andrew+netdev@lunn.ch>, Simon Horman <horms@kernel.org>, 
+ Stefan Hajnoczi <stefanha@redhat.com>, virtualization@lists.linux.dev, 
+ kvm@vger.kernel.org, netdev@vger.kernel.org, linux-kernel@vger.kernel.org, 
+ James Sawyer <james@jamessawyer.co.uk>
 X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1796904131; l=6686;
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1796904146; l=5845;
  i=james@jamessawyer.co.uk; s=20261203; h=from:subject:message-id;
- bh=9Rr1zb1o6d0NWaqQYfEL7v6E7TV2Wci2Czjo/dixXQo=;
- b=IbMCIpZ42jVEKKCZysVooBpM0NIUk6IymDSQEmYQYr+F7YbJ0ispqBaIG9hPagIHPd63KI2uP
- LCULsYeYfpKBvqW65JjYIGhBBJZ3Sm3fKfZzu5+4wcHqmXUcRALFf25
+ bh=Et5PPORTYjlIjDncoiZu4tVqY6r05t4x5WqtUaDqLvc=;
+ b=uu7szWRMdZ0XmoVFtVcsKo59lo6NH6mzEL+OcFEhaKrLsGg1K7IeGtDeDJ+LSzzClFna7YrOR
+ lfL5oQjoK+jCdGk7+DnOn66vn/Dt5aW82lujtmhTqRm562OH9mlKpy4
 X-Developer-Key: i=james@jamessawyer.co.uk; a=ed25519;
  pk=97d0xHacZOmlJXs5Pj8Vv8mVWW2CBNhqBLMVT3VQjis=
 X-Endpoint-Received: by B4 Relay for james@jamessawyer.co.uk/20261203 with auth_id=1733
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-ceph_handle_snap() reads num_split_inos and num_split_realms from the
-MDS message into plain ints and moves the decode cursor over both lists
-without checking them against the message:
+vsock taps copy every packet the virtio, vhost and loopback transports
+send or receive to the vsockmon devices of every namespace that can reach
+it, which by default is every namespace. Creating a vsockmon only needs
+CAP_NET_ADMIN in the caller's network namespace, which RTM_NEWLINK checks
+against the namespace's owning user namespace. Any user gets that by
+creating a user namespace, so an unprivileged user can capture vsock
+traffic, payload included: host agents talking to guests over vhost-vsock,
+a guest's channel to its host, and other users' loopback streams.
 
-	split_inos = p;
-	p += sizeof(u64) * num_split_inos;
-	split_realms = p;
-	p += sizeof(u64) * num_split_realms;
-	ceph_decode_need(&p, e, sizeof(*ri), bad);
+This predates vsock namespace support. Taps were global before it, and
+creating the device never required more than namespace-local
+CAP_NET_ADMIN, so the check that "CAP_NET_ADMIN is needed to sniff"
+appeared to give has not held since vsockmon was added.
 
-(and the same two additions in the non-split branch).
+Commit 2388bb763e32 ("vsock: only deliver taps to namespaces that can
+reach the device") filters taps by vsock namespace mode, which protects
+local-mode namespaces. A new namespace is in global mode unless an
+administrator opts in to local mode, and global namespaces reach each
+other, so the default configuration stays open after that commit.
 
-A count with the top bit set is negative, so the size_t multiply moves
-p backwards, up to 16 GiB below the message. ceph_decode_need() cannot
-catch that: ceph_has_room() checks "end >= *p && n <= end - *p", which
-holds for any p below end. ceph_update_snap_trace() then reads realm
-info through the wild pointer.
+Require CAP_NET_ADMIN in the initial user namespace to create a vsockmon,
+and mark the device netns-immutable so a tap created by a privileged user
+cannot be moved into a less privileged namespace afterwards.
 
-Opposite-signed counts can also cancel out, leaving p back inside the
-message. The sizeof(*ri) check then passes, and the split loop reads
-split_inos[0..num_split_inos-1] past the end of the front buffer.
-
-Treat both counts as u32 and compute the size of both lists with
-saturating arithmetic, so 32-bit builds cannot wrap. Check it before
-either branch moves p:
-
-- In the split case, reject the message, as the existing sizeof(*ri)
-  check already did for lists that run past the end.
-- In the non-split case, lists that do not fit used to move p past the
-  end of the message, so ceph_update_snap_trace() rejected the trace,
-  fenced I/O and blocklisted the client, and the MDS sessions were
-  closed. Keep that recovery: leave p at the end of the message, so
-  ceph_update_snap_trace() fails the same way.
-
-Reproduced on a stock 7.0 kernel with a fake MDS. In the non-split
-case (op UPDATE, num_split_inos = 0x80000000) ceph_update_snap_trace()
-faulted with the cursor 0x400000000 below the message. In the split
-case (num_split_inos = N, num_split_realms = -N) the split loop read
-past the front buffer and faulted in ceph_handle_snap(). With this
-patch the split message is rejected with "corrupt snap message from
-mds0". The non-split message, and one with num_split_inos = 1000 in an
-88-byte message, now get the same handling as a corrupt trace without
-this patch: "error -5", "was blocklisted, do remount to continue"
-and the WARN in ceph_update_snap_trace().
+The only behaviour change is for a vsockmon created from a non-initial
+user namespace, which now fails with an extack message. Root in the
+initial user namespace, including privileged containers that share it,
+is unaffected.
 
 This issue was found and the fix written with AI assistance.
 
-Fixes: 963b61eb041e ("ceph: snapshot management")
-Fixes: 4cafd0400bcb ("ceph: force updating the msg pointer in non-split case")
-Reported-by: Michael Bommarito <michael.bommarito@gmail.com>
-Link: https://lore.kernel.org/all/CAJJ9bXzUcYt5hT8ejxbFW0QwwHdQS=N_RmG8ZnU07=E2_L_P1g@mail.gmail.com/
-Suggested-by: Viacheslav Dubeyko <slava@dubeyko.com>
-Cc: stable@vger.kernel.org
+Fixes: 0b2e66448ba2 ("VSOCK: Add vsockmon device")
 Signed-off-by: James Sawyer <james@jamessawyer.co.uk>
 ---
 Notes for reviewers (not for the commit):
-- This takes over Michael Bommarito's patch from May, with his agreement
-  (https://lore.kernel.org/all/CAJJ9bXzUcYt5hT8ejxbFW0QwwHdQS=N_RmG8ZnU07=E2_L_P1g@mail.gmail.com/).
-  It follows Slava's suggestion in that thread: one combined size_add()
-  check over both lists, done before either branch moves p.
-- On the points raised on that version: it does not change the loop
-  variable i, and the counts become u32, so a negative value can no
-  longer move p backwards. I have not added a KUnit test. I'm happy to add
-  one in a follow-up if you want it.
+- This is the follow-up to Stefano's question on 2388bb763e32 ("vsock:
+  only deliver taps to namespaces that can reach the device"): a user in a
+  global-mode namespace can create a user namespace, gain namespace-local
+  CAP_NET_ADMIN and capture all global vsock traffic.
+  https://lore.kernel.org/all/20261116-vsock-tap-net-v1-1-7e24f45adad3@meta.com/
+- On Bobby's point that the checks should only apply where CAP_NET_ADMIN
+  was required before the netns work: creating a vsockmon has always
+  passed RTM_NEWLINK's netlink_net_capable(), which is checked against the
+  netns's owning user namespace, and the tap list was global. So the
+  initial-user-namespace requirement is new; it is not a restoration of
+  something the netns series removed.
+- On Paolo's compatibility concern: the only users who lose anything are
+  those creating a vsockmon from a non-initial user namespace. Root on the
+  host and privileged containers that share the initial user namespace
+  are unaffected. I don't know of a tool that relies on unprivileged
+  vsockmon creation; if you know of one, I'd like to hear about it.
+- Targeted at net-next, where 2388bb763e32 went, because of Paolo's
+  compatibility concern. netdev rules ask for a Fixes tag on fixes in
+  either tree, so I added one. If you would
+  rather this not reach stable because of the behaviour change, I'm happy
+  to drop it.
+- Tested on x86_64 net-next 984c1923938c (QEMU/KVM), which includes
+  2388bb763e32. Without the patch, an unprivileged user in a new user and
+  network namespace (default global vsock mode) created a vsockmon and
+  captured another user's loopback vsock payload. With the patch, creation
+  fails with the extack message, root in the initial namespace can still
+  create a vsockmon and capture, and moving it to another netns fails
+  because the device is netns-immutable. The same result was seen earlier
+  on arm64 7.4-rc3 (net). W=1 build of vsockmon.o is clean.
 - Found and fixed with AI assistance, per
-  Documentation/process/coding-assistants.rst. The fake-MDS harness and the
-  stock-kernel reproductions are available on request.
+  Documentation/process/coding-assistants.rst. The test scripts are
+  available on request.
 ---
-Changes in v3:
-- Keep the I/O fencing and session close for a non-split message whose
-  lists do not fit: leave p at the end of the message so that
-  ceph_update_snap_trace() rejects the trace as before (Alex Markuze).
-  Tested with a fake MDS on Ubuntu 7.0.0-48, loading fs/ceph from v7.0
-  (ceph_handle_snap() is the same in mainline) unpatched, with v2 and
-  with v3. An UPDATE with num_split_inos = 1000 in an 88-byte message
-  gets "error -5", the blocklist and the WARN with v3, as unpatched; v2
-  only logged "corrupt snap message". Split messages are rejected
-  without fencing in all three, as before.
-- Link to v2: https://patch.msgid.link/20261209-ceph-snap-split-bound-v2-1-af9b14c7ed23@jamessawyer.co.uk
-
 Changes in v2:
 - Add the missing Signed-off-by. No code change.
-- Link to v1: https://patch.msgid.link/20261209-ceph-snap-split-bound-v1-1-ce0da5859be7@jamessawyer.co.uk
+- Link to v1: https://patch.msgid.link/20261209-vsockmon-init-cap-v1-1-42571eebe844@jamessawyer.co.uk
 ---
- fs/ceph/snap.c | 23 ++++++++++++++++++++---
- 1 file changed, 20 insertions(+), 3 deletions(-)
+ drivers/net/vsockmon.c | 25 +++++++++++++++++++++++++
+ 1 file changed, 25 insertions(+)
 
-diff --git a/fs/ceph/snap.c b/fs/ceph/snap.c
-index 895968ab6a1f..c6cd4fa1d1c5 100644
---- a/fs/ceph/snap.c
-+++ b/fs/ceph/snap.c
-@@ -1030,7 +1030,8 @@ void ceph_handle_snap(struct ceph_mds_client *mdsc,
- 	void *p = msg->front.iov_base;
- 	void *e = p + msg->front.iov_len;
- 	struct ceph_mds_snap_head *h;
--	int num_split_inos, num_split_realms;
-+	u32 num_split_inos, num_split_realms;
-+	size_t split_len;
- 	__le64 *split_inos = NULL, *split_realms = NULL;
- 	int i;
- 	int locked_rwsem = 0;
-@@ -1051,6 +1052,14 @@ void ceph_handle_snap(struct ceph_mds_client *mdsc,
- 	trace_len = le32_to_cpu(h->trace_len);
- 	p += sizeof(*h);
+diff --git a/drivers/net/vsockmon.c b/drivers/net/vsockmon.c
+index 53fb76d574c6..d7d3754ac3e7 100644
+--- a/drivers/net/vsockmon.c
++++ b/drivers/net/vsockmon.c
+@@ -95,12 +95,37 @@ static void vsockmon_setup(struct net_device *dev)
  
-+	/*
-+	 * Both paths below step over the two lists. size_add() and
-+	 * array_size() saturate, so bogus counts fail the room checks
-+	 * instead of wrapping.
-+	 */
-+	split_len = size_add(array_size(num_split_inos, sizeof(u64)),
-+			     array_size(num_split_realms, sizeof(u64)));
+ 	dev->mtu = DEFAULT_MTU;
+ 	dev->pcpu_stat_type = NETDEV_PCPU_STAT_LSTATS;
 +
- 	doutc(cl, "from mds%d op %s split %llx tracelen %d\n", mds,
- 	      ceph_snap_op_name(op), split, trace_len);
++	/* A tap may only see what its creator was allowed to see; do not
++	 * let it be handed to another namespace after creation.
++	 */
++	dev->netns_immutable = true;
++}
++
++static int vsockmon_newlink(struct net_device *dev,
++			    struct rtnl_newlink_params *params,
++			    struct netlink_ext_ack *extack)
++{
++	/* vsock taps receive packets from every network namespace that can
++	 * reach the sender, and on kernels or configurations without vsock
++	 * namespace isolation that is all of them. Namespace-local
++	 * CAP_NET_ADMIN, which any user gets from a user namespace, must
++	 * not be enough to watch other namespaces' traffic.
++	 */
++	if (!capable(CAP_NET_ADMIN)) {
++		NL_SET_ERR_MSG(extack,
++			       "vsockmon requires CAP_NET_ADMIN in the initial user namespace");
++		return -EPERM;
++	}
++
++	return register_netdevice(dev);
+ }
  
-@@ -1066,6 +1075,7 @@ void ceph_handle_snap(struct ceph_mds_client *mdsc,
- 		 * (with caps) and child realms that belong to the new
- 		 * child.
- 		 */
-+		ceph_decode_need(&p, e, split_len, bad);
- 		split_inos = p;
- 		p += sizeof(u64) * num_split_inos;
- 		split_realms = p;
-@@ -1146,9 +1156,16 @@ void ceph_handle_snap(struct ceph_mds_client *mdsc,
- 		 * Skip both lists just in case to ensure that 'p' is
- 		 * positioned at the start of realm info, as expected by
- 		 * ceph_update_snap_trace().
-+		 *
-+		 * If the lists do not fit, leave p at the end of the
-+		 * message: ceph_update_snap_trace() then rejects the trace
-+		 * as corrupt and fences I/O, and the MDS sessions are
-+		 * closed below, as for any other corrupt trace.
- 		 */
--		p += sizeof(u64) * num_split_inos;
--		p += sizeof(u64) * num_split_realms;
-+		if (ceph_has_room(&p, e, split_len))
-+			p += split_len;
-+		else
-+			p = e;
- 	}
+ static struct rtnl_link_ops vsockmon_link_ops __read_mostly = {
+ 	.kind			= "vsockmon",
+ 	.priv_size		= sizeof(struct vsockmon),
+ 	.setup			= vsockmon_setup,
++	.newlink		= vsockmon_newlink,
+ };
  
- 	/*
+ static __init int vsockmon_register(void)
 
 ---
-base-commit: b83b037f934ea2bca81cc159e11e6814bb435ac7
-change-id: 20261209-ceph-snap-split-bound-bfc7be5cb0a6
+base-commit: 984c1923938c745ae5f286c48af047a589ffcaa1
+change-id: 20261209-vsockmon-init-cap-7ceade9e695d
 
 Best regards,
 --  
