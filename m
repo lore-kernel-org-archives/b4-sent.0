@@ -1,168 +1,96 @@
-From: "Alex A. Mihaylov" <minimumlaw@rambler.ru>
-Date: Thu, 10 Dec 2026 14:46:21 +0300
-Subject: [PATCH 3/3] ASoC: tlv320aic32x4: Add MAL/MAR analog bypass mixer
- controls and DAPM routes
+From: Suyuan Wang <shyckless@gmail.com>
+Date: Thu, 10 Dec 2026 11:51:01 +0000
+Subject: [PATCH] ASoC: soc-card: Cancel the deferred resume work when
+ unbinding the card
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261210-tlv320aic32x4-fixes-v1-3-243ae2f62b1a@rambler.ru>
-References: <20261210-tlv320aic32x4-fixes-v1-0-243ae2f62b1a@rambler.ru>
-In-Reply-To: <20261210-tlv320aic32x4-fixes-v1-0-243ae2f62b1a@rambler.ru>
-To: Shenghao Ding <shenghao-ding@ti.com>, Kevin Lu <kevin-lu@ti.com>, 
- Baojun Xu <baojun.xu@ti.com>, Sen Wang <sen@ti.com>, 
- Liam Girdwood <lgirdwood@gmail.com>, Mark Brown <broonie@kernel.org>, 
- Jaroslav Kysela <perex@perex.cz>, Takashi Iwai <tiwai@suse.com>
+Message-Id: <20261210-asoc-resume-cancel-v1-1-4c18ec211ad4@gmail.com>
+X-B4-Tracking: v=1; b=H4sIACSSGmsC/yXMQQrCQAxG4auUrA3MBKviVcTFmP7ViE5lYqVQe
+ veOuvwW783kKAanYzNTwcfchlwRNw3pLeUr2LpqkiC7KDFw8kG5wMcnWFNWPDj0rSTZbw9dG6m
+ Gr4Lept/0dP7bx8sd+v6eaFlWFHZQkHYAAAA=
+X-Change-ID: 20261210-asoc-resume-cancel-0f52a2748d51
+To: broonie@kernel.org, lgirdwood@gmail.com
 Cc: linux-sound@vger.kernel.org, linux-kernel@vger.kernel.org, 
- "Alex A. Mihaylov" <minimumlaw@rambler.ru>
-X-Mailer: b4 0.14.3
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1796903186; l=6090;
- i=minimumlaw@rambler.ru; s=20261210; h=from:subject:message-id;
- bh=+zJOhsUm+0HHVZXjZyAw0O8Hm/D82wHqejNW/iphgn8=;
- b=MbfHDNaVusEgYwJCU0etpvWuicU4JrvC8SAc3DQ4bfCSwKqqBwozUWG988gYTxMsfY8Kh45oj
- TucodTBf4D4BGK3cLdIGC4wk5xP1qWI1lC2Fv1FniCz+VoZsOS1JLV4
-X-Developer-Key: i=minimumlaw@rambler.ru; a=ed25519;
- pk=i0ApWt9Y9H+PQlEAgMFGcUuO62sOAccYMwNok0JTlhg=
-X-Endpoint-Received: by B4 Relay for minimumlaw@rambler.ru/20261210 with auth_id=1824
+ perex@perex.cz, tiwai@suse.com
+X-Mailer: b4 0.15.2
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1796903460; l=2597;
+ i=shyckless@gmail.com; s=default; h=from:subject:message-id;
+ bh=knOimejFWlPdpf3pfhvaKaPC2Fwo85zffayAUTEddVM=;
+ b=+Z+bPcorqg7OKYxNpsIYFWycHRSCaktKuL4Sd4iJolM/qY4e0jr9bR1PW1pzQwCCpO4La7Cyg
+ GVhNp3UNRy1CqbK3iAl2zpLyq49xhqhxL2sgngh4IY5exUoyqKYCtC8
+X-Developer-Key: i=shyckless@gmail.com; a=ed25519;
+ pk=pMtccVGiWES3bV+7YBFuBclkvq2n2HBHQ5azaBrK2lY=
+X-Endpoint-Received: by B4 Relay for shyckless@gmail.com/default with auth_id=1498
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-Add register definitions, volume controls, and DAPM power/routing paths
-for the analog bypass mixer amplifiers (MAL/MAR) and IN1-to-HP
-attenuation controls.
+From: Suyuan Wang <stevewong@hust.edu.cn>
 
-Signed-off-by: Alex A. Mihaylov <minimumlaw@rambler.ru>
+snd_soc_resume() does the actual resume of an instantiated card in
+card->deferred_resume_work:
+
+	if (!schedule_work(&card->deferred_resume_work))
+
+The work powers the card up, resumes the components, calls the machine
+driver's resume_post callback and syncs DAPM. Nothing waits for it when
+the card is unbound. snd_soc_card_unbind() calls the dai_link exit
+callbacks, removes the components and frees the snd_card, so if the
+card is unbound right after a system resume, while the work is still
+queued or running, the work uses a card that is being torn down and a
+snd_card that has been freed.
+
+Cancel pending deferred resume work and wait for any running instance
+in snd_soc_card_unbind(), before tearing down the card's resources.
+Do this after clearing card->instantiated and only for an instantiated
+card, since the work is initialized during card binding.
+
+Found while looking into Sashiko's review of the rt5651 jack detection
+teardown.
+
+Fixes: 6ed2597883b1 ("ALSA: ASoC: Don't block system resume")
+Cc: stable@vger.kernel.org
+Co-developed-by: Kaixuan Li <kaixuan.li@ntu.edu.sg>
+Signed-off-by: Kaixuan Li <kaixuan.li@ntu.edu.sg>
+Signed-off-by: Suyuan Wang <stevewong@hust.edu.cn>
 ---
- sound/soc/codecs/tlv320aic32x4.c | 33 +++++++++++++++++++++++++++++----
- sound/soc/codecs/tlv320aic32x4.h |  4 ++++
- 2 files changed, 33 insertions(+), 4 deletions(-)
+Compile tested on x86_64 (W=1 and sparse, no new warnings). The race
+comes from reading the code; I haven't reproduced it.
+---
+ sound/soc/soc-card.c | 12 ++++++++++++
+ 1 file changed, 12 insertions(+)
 
-diff --git a/sound/soc/codecs/tlv320aic32x4.c b/sound/soc/codecs/tlv320aic32x4.c
-index 098a6ef63e5e..2e942a74c020 100644
---- a/sound/soc/codecs/tlv320aic32x4.c
-+++ b/sound/soc/codecs/tlv320aic32x4.c
-@@ -292,6 +292,11 @@ static const struct snd_kcontrol_new aic32x4_snd_controls[] = {
- 	SOC_DOUBLE_R_TLV("PGA Level Volume", AIC32X4_LMICPGAVOL,
- 			 AIC32X4_RMICPGAVOL, 0, 0x5f, 0, tlv_step_0_5),
- 
-+	SOC_DOUBLE_R("IN1 to HP volume", AIC32X4_IN1HPVOLL,
-+		     AIC32X4_IN1HPVOLR, 0, 0x72, 1),
-+	SOC_DOUBLE_R("MIXAMP volume", AIC32X4_MIXAMPVOLL,
-+		     AIC32X4_MIXAMPVOLR, 0, 0x28, 1),
+diff --git a/sound/soc/soc-card.c b/sound/soc/soc-card.c
+index e858e91aee40..927e87d7fe3f 100644
+--- a/sound/soc/soc-card.c
++++ b/sound/soc/soc-card.c
+@@ -97,8 +97,14 @@ static void snd_soc_card_resume_init(struct snd_soc_card *card)
+ 	/* deferred resume work */
+ 	INIT_WORK(&card->deferred_resume_work, snd_soc_card_resume_deferred);
+ }
 +
- 	SOC_SINGLE("Auto-mute Switch", AIC32X4_DACMUTE, 4, 7, 0),
++static void snd_soc_card_resume_cancel(struct snd_soc_card *card)
++{
++	cancel_work_sync(&card->deferred_resume_work);
++}
+ #else
+ static inline void snd_soc_card_resume_init(struct snd_soc_card *card) { }
++static inline void snd_soc_card_resume_cancel(struct snd_soc_card *card) { }
+ #endif /* CONFIG_PM_SLEEP */
  
- 	SOC_SINGLE("AGC Left Switch", AIC32X4_LAGC1, 7, 1, 0),
-@@ -310,19 +315,26 @@ static const struct snd_kcontrol_new aic32x4_snd_controls[] = {
- static const struct snd_kcontrol_new hpl_output_mixer_controls[] = {
- 	SOC_DAPM_SINGLE("L_DAC Switch", AIC32X4_HPLROUTE, 3, 1, 0),
- 	SOC_DAPM_SINGLE("IN1_L Switch", AIC32X4_HPLROUTE, 2, 1, 0),
-+	SOC_DAPM_SINGLE("MAL Switch",   AIC32X4_HPLROUTE, 1, 1, 0),
-+	SOC_DAPM_SINGLE("MAR Switch",   AIC32X4_HPLROUTE, 0, 1, 0),
- };
+ static void snd_soc_card_fill_dummy_dai(struct snd_soc_card *card)
+@@ -893,6 +899,12 @@ void snd_soc_card_unbind(struct snd_soc_card *card, bool reuse)
+ 	if (snd_soc_card_is_instantiated(card)) {
+ 		card->instantiated = false;
  
- static const struct snd_kcontrol_new hpr_output_mixer_controls[] = {
-+	SOC_DAPM_SINGLE("L_DAC Switch", AIC32X4_HPRROUTE, 4, 1, 0),
- 	SOC_DAPM_SINGLE("R_DAC Switch", AIC32X4_HPRROUTE, 3, 1, 0),
- 	SOC_DAPM_SINGLE("IN1_R Switch", AIC32X4_HPRROUTE, 2, 1, 0),
-+	SOC_DAPM_SINGLE("MAR Switch",   AIC32X4_HPRROUTE, 1, 1, 0),
- };
- 
- static const struct snd_kcontrol_new lol_output_mixer_controls[] = {
-+	SOC_DAPM_SINGLE("R_DAC Switch", AIC32X4_LOLROUTE, 4, 1, 0),
- 	SOC_DAPM_SINGLE("L_DAC Switch", AIC32X4_LOLROUTE, 3, 1, 0),
-+	SOC_DAPM_SINGLE("MAL Switch",   AIC32X4_LOLROUTE, 1, 1, 0),
- };
- 
- static const struct snd_kcontrol_new lor_output_mixer_controls[] = {
- 	SOC_DAPM_SINGLE("R_DAC Switch", AIC32X4_LORROUTE, 3, 1, 0),
-+	SOC_DAPM_SINGLE("MAR Switch",   AIC32X4_LORROUTE, 1, 1, 0),
- };
- 
- static const char * const resistor_text[] = {
-@@ -407,24 +419,26 @@ static const struct snd_kcontrol_new in3l_to_rmixer_controls[] = {
- static const struct snd_soc_dapm_widget aic32x4_dapm_widgets[] = {
- 	SND_SOC_DAPM_DAC("Left DAC", "Left Playback", AIC32X4_DACSETUP, 7, 0),
- 	SND_SOC_DAPM_MIXER("HPL Output Mixer", SND_SOC_NOPM, 0, 0,
--			   &hpl_output_mixer_controls[0],
-+			   hpl_output_mixer_controls,
- 			   ARRAY_SIZE(hpl_output_mixer_controls)),
- 	SND_SOC_DAPM_PGA("HPL Power", AIC32X4_OUTPWRCTL, 5, 0, NULL, 0),
- 
- 	SND_SOC_DAPM_MIXER("LOL Output Mixer", SND_SOC_NOPM, 0, 0,
--			   &lol_output_mixer_controls[0],
-+			   lol_output_mixer_controls,
- 			   ARRAY_SIZE(lol_output_mixer_controls)),
- 	SND_SOC_DAPM_PGA("LOL Power", AIC32X4_OUTPWRCTL, 3, 0, NULL, 0),
-+	SND_SOC_DAPM_PGA("MAL Power", AIC32X4_OUTPWRCTL, 1, 0, NULL, 0),
- 
- 	SND_SOC_DAPM_DAC("Right DAC", "Right Playback", AIC32X4_DACSETUP, 6, 0),
- 	SND_SOC_DAPM_MIXER("HPR Output Mixer", SND_SOC_NOPM, 0, 0,
--			   &hpr_output_mixer_controls[0],
-+			   hpr_output_mixer_controls,
- 			   ARRAY_SIZE(hpr_output_mixer_controls)),
- 	SND_SOC_DAPM_PGA("HPR Power", AIC32X4_OUTPWRCTL, 4, 0, NULL, 0),
- 	SND_SOC_DAPM_MIXER("LOR Output Mixer", SND_SOC_NOPM, 0, 0,
--			   &lor_output_mixer_controls[0],
-+			   lor_output_mixer_controls,
- 			   ARRAY_SIZE(lor_output_mixer_controls)),
- 	SND_SOC_DAPM_PGA("LOR Power", AIC32X4_OUTPWRCTL, 2, 0, NULL, 0),
-+	SND_SOC_DAPM_PGA("MAR Power", AIC32X4_OUTPWRCTL, 0, 0, NULL, 0),
- 
- 	SND_SOC_DAPM_ADC("Right ADC", "Right Capture", AIC32X4_ADCSETUP, 6, 0),
- 	SND_SOC_DAPM_MUX("IN1_R to Right Mixer Positive Resistor", SND_SOC_NOPM, 0, 0,
-@@ -478,26 +492,37 @@ static const struct snd_soc_dapm_widget aic32x4_dapm_widgets[] = {
- };
- 
- static const struct snd_soc_dapm_route aic32x4_dapm_routes[] = {
-+	/* Analog Bypass (MAL/MAR) */
-+	{"MAL Power", NULL, "IN1_L"},
-+	{"MAR Power", NULL, "IN1_R"},
++		/*
++		 * Cancel pending resume work and wait for any running instance
++		 * before tearing down the card and its components.
++		 */
++		snd_soc_card_resume_cancel(card);
 +
- 	/* Left Output */
- 	{"HPL Output Mixer", "L_DAC Switch", "Left DAC"},
- 	{"HPL Output Mixer", "IN1_L Switch", "IN1_L"},
-+	{"HPL Output Mixer", "MAL Switch", "MAL Power"},
-+	{"HPL Output Mixer", "MAR Switch", "MAR Power"},
+ 		snd_soc_remove_device_links(card);
  
- 	{"HPL Power", NULL, "HPL Output Mixer"},
- 	{"HPL", NULL, "HPL Power"},
- 
-+	{"LOL Output Mixer", "R_DAC Switch", "Right DAC"},
- 	{"LOL Output Mixer", "L_DAC Switch", "Left DAC"},
-+	{"LOL Output Mixer", "MAL Switch", "MAL Power"},
- 
- 	{"LOL Power", NULL, "LOL Output Mixer"},
- 	{"LOL", NULL, "LOL Power"},
- 
- 	/* Right Output */
-+	{"HPR Output Mixer", "L_DAC Switch", "Left DAC"},
- 	{"HPR Output Mixer", "R_DAC Switch", "Right DAC"},
- 	{"HPR Output Mixer", "IN1_R Switch", "IN1_R"},
-+	{"HPR Output Mixer", "MAR Switch", "MAR Power"},
- 
- 	{"HPR Power", NULL, "HPR Output Mixer"},
- 	{"HPR", NULL, "HPR Power"},
- 
- 	{"LOR Output Mixer", "R_DAC Switch", "Right DAC"},
-+	{"LOR Output Mixer", "MAR Switch", "MAR Power"},
- 
- 	{"LOR Power", NULL, "LOR Output Mixer"},
- 	{"LOR", NULL, "LOR Power"},
-diff --git a/sound/soc/codecs/tlv320aic32x4.h b/sound/soc/codecs/tlv320aic32x4.h
-index d0c2e1002e99..4cff80c43ab6 100644
---- a/sound/soc/codecs/tlv320aic32x4.h
-+++ b/sound/soc/codecs/tlv320aic32x4.h
-@@ -94,6 +94,10 @@ int aic32x4_register_clocks(struct device *dev, const char *mclk_name);
- #define	AIC32X4_LOLGAIN		AIC32X4_REG(1, 18)
- #define	AIC32X4_LORGAIN		AIC32X4_REG(1, 19)
- #define AIC32X4_HEADSTART	AIC32X4_REG(1, 20)
-+#define AIC32X4_IN1HPVOLL	AIC32X4_REG(1, 22)
-+#define AIC32X4_IN1HPVOLR	AIC32X4_REG(1, 23)
-+#define AIC32X4_MIXAMPVOLL	AIC32X4_REG(1, 24)
-+#define AIC32X4_MIXAMPVOLR	AIC32X4_REG(1, 25)
- #define TAS2505_HPVOL		AIC32X4_REG(1, 22)
- #define TAS2505_SPK		AIC32X4_REG(1, 45)
- #define TAS2505_SPKVOL1		AIC32X4_REG(1, 46)
+ 		snd_soc_card_cleanup_resources(card);
 
--- 
-2.53.0
+
 
