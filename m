@@ -1,101 +1,107 @@
-From: Gleb Pesin <dormancygrace@gmail.com>
-Date: Thu, 10 Dec 2026 16:11:47 +0000
-Subject: [PATCH] MIPS: ralink: reset MT7620 network blocks on restart
+From: Richard Leitner <richard.leitner@linux.dev>
+Subject: [PATCH v2 0/3] Add Vision Components MIPI Camera Module support
+Date: Thu, 10 Dec 2026 17:15:54 +0100
+Message-Id: <20261210-vc-mipi-ctrl-v2-0-3c9b6ee2c497@linux.dev>
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261210-mt7620-restart-draft-20261208-v1-1-bab2a3112913@gmail.com>
-X-B4-Tracking: v=1; b=H4sIAAAAAAAC/z3M0Q6CMAyF4VchvbZxNArqqxAvtlFkJk7TVUNCe
- Hc3iF7+Pc03Q2IJnOBSzSD8CSk8Y456V4Efbbwxhj43kKGmJnPCh7YNGRROakWxFzso/ldPx7Z
- 2zp4PRJCNl/AQptXvrlunt7uz14KWD2cToxMb/VhOG7+PrBh5UlznHw/L8gV1ydsIsQAAAA==
-X-Change-ID: 20261208-mt7620-restart-draft-20261208-c2571bba9422
-To: John Crispin <john@phrozen.org>, 
- Sergio Paracuellos <sergio.paracuellos@gmail.com>, 
- Thomas Bogendoerfer <tsbogend@alpha.franken.de>
-Cc: linux-mips@vger.kernel.org, Gleb Pesin <dormancygrace@gmail.com>
+X-B4-Tracking: v=1; b=H4sIAAAAAAAC/1WNQQ6CMBBFr0Jm7ZhSKgFX3sOwgOkgYxBICw2Gc
+ HcB3bh8yfvvL+DZCXu4Rgs4DuKl7zbQpwioKbsHo9iNQSudqlwlGAhfMgjS6FpMrTGauCYyCrb
+ J4LiW+cjdiy/7qXoyjXtjNxrxY+/ex1+Id++Xji//6RCjwqw0ukrzxGZZfmulm+az5QDFuq4fq
+ OwoN7oAAAA=
+X-Change-ID: 20260903-vc-mipi-ctrl-6d442cefcc40
+To: Rob Herring <robh@kernel.org>, Krzysztof Kozlowski <krzk+dt@kernel.org>, 
+ Conor Dooley <conor+dt@kernel.org>, 
+ Mauro Carvalho Chehab <mchehab@kernel.org>, 
+ Laurent Pinchart <laurent.pinchart@ideasonboard.com>
+Cc: Richard Leitner <richard.leitner@linux.dev>, 
+ Alexander Stein <alexander.stein@ew.tq-group.com>, 
+ Gyula Kelemen <gyula.kelemen@advasolutions.com>, 
+ Sakari Ailus <sakari.ailus@linux.intel.com>, devicetree@vger.kernel.org, 
+ linux-kernel@vger.kernel.org, linux-media@vger.kernel.org
 X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1796919107; l=2702;
- i=dormancygrace@gmail.com; s=netdev; h=from:subject:message-id;
- bh=krSXkFzopwS8Q9MX9c9OYTNALuGGxTi+4qTbsOG/df8=;
- b=VdwwMF49xsRmY4/6PQvo5zln1KeveQ5fw435+/QAxru4CUFx/UFT1j0zNbvjvQ8jidTDo6Ul6
- lrf6n0qB1UEAPjY8F5oGbF27BuoAnkzZ8aj2mqlPxLvylbp2PaJ9nrK
-X-Developer-Key: i=dormancygrace@gmail.com; a=ed25519;
- pk=A9dcnfxBrYDlj5dPQTucdRt6lwNSvfpq1s18faLUrSk=
-X-Endpoint-Received: by B4 Relay for dormancygrace@gmail.com/netdev with auth_id=1799
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1796919380; l=3318;
+ i=richard.leitner@linux.dev; s=20250225; h=from:subject:message-id;
+ bh=X7yGCSiiYgq6TaA0/GLmQnYODEdxm3UMMgPTg7ssA2Q=;
+ b=ionmrOfAWGJumtWv/FG4N6umSDX2vHtia75Uz9jHzqxcxSGTe3FcapQnuQm0JCTSxnCTFR24Y
+ AUCF8eSs84SCeCheNA3lu1LYOZUiXdzYVgiKEokMjY7oQd6ZtvG+lJh
+X-Developer-Key: i=richard.leitner@linux.dev; a=ed25519;
+ pk=8hZNyyyQFqZ5ruVJsSGBSPIrmJpfDm5HwHU4QVOP1Pk=
+X-Endpoint-Received: by B4 Relay for richard.leitner@linux.dev/20250225 with auth_id=350
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-The MT7620 system reset does not reliably return the frame engine to a
-usable state when it is asserted on its own.  After a warm restart PDMA can
-accept the first TX producer index update but never consume the descriptor,
-leaving TX_CTX_IDX0 at 1 and TX_DTX_IDX0 at 0.
+This series adds support for Vision Components MIPI camera modules by
+adding a device driver for the controller chip found on those modules.
 
-Assert the FE, ESW and PPE resets together with the system reset.  This
-matches the state produced by a cold reset and prevents the stale network
-blocks from surviving into the next kernel.
+The controller is an I2C-accessible FPGA that provides three main
+functions for the attached image sensor:
 
-This was reproduced on an MT7620N rev 2 eco 6.  Repeated boots with the
-existing system-only reset hit a NETDEV watchdog on the first packet, while
-the combined reset restored both PDMA RX and TX.
+ - power sequencing and control of the module supply
+ - a fixed clock output used as the sensor input clock
+ - routing of I2C traffic between the host and the sensor
 
-MT7628 and MT7688 expose the same FE and ESW reset bits, but the failure
-has not been reproduced or tested on those SoCs and their reset set does
-not include the MT7620 PPE block.  Keep this recovery scoped to MT7620
-until the same failure and required reset mask are verified there.
+The initial version of this driver was written by Laurent Pinchart and
+is available at: gitlab.com/ideasonboard/nxp/linux.git in the
+v7.0/sensors/vcmipi branch. Therefore I've added Laurent and me as a
+maintainer for this driver and left Laurent as MODULE_AUTHOR. If that's
+incorrect or not desired, please feel free to reach out! Thanks
 
-Signed-off-by: Gleb Pesin <dormancygrace@gmail.com>
+This series was tested using ov9282 camera modules from Vision
+Components. Those were flashed with different FPGA firmware versions and
+connected to an i.MX8MP SoC.
+
+Any feedback is warmly welcome.
+
+Thanks!
+
+Link: https://lore.kernel.org/all/20260728092856.GB1494774@killaraus.ideasonboard.com/
+Link: https://gitlab.com/ideasonboard/nxp/linux/-/commits/v7.0/sensors/vcmipi
+Signed-off-by: Richard Leitner <richard.leitner@linux.dev>
 ---
-A WE826-T2 (MT7620A rev 2 ECO 6) restarted into OpenWrt from each of
-two kernel builds with this change. Both runs completed without a
-power cycle. In each run the first WAN ping test after SSH returned
-passed 10/10 to the router and 5/5 in the reverse direction.
+Changes in v2:
+- vendor-prefixes: Fix alphabetical order
+- bindings: Rename downstream I2C node to i2c-tunnel and fix its bindings
+- bindings: Improve the description
+- vc-mipi.c: Simplify i2c-tunnel of child node parsing
+- vc-mipi.c: Change clk setup to devm_ helpers
+- vc-mipi.c: Let the regulator core switch vcc & get rid of runtime_pm
+- vc-mipi.c: Remove unneeded external flash trigger disable in vc_mipi_regulator_disable
+- vc-mipi.c: Fix device node handling of i2c-tunnel
+- vc-mipi.c: Use devm_kasprintf() instead of fixed-len array for clk name
+- Thanks to Krzysztof, Laurent and Gyula for their feedback.
+- Link to v1: https://patch.msgid.link/20260915-vc-mipi-ctrl-v1-0-8a42b693d889@linux.dev
 
-The same reset sequence is used in the OpenWrt change below.
-OpenAI Codex assisted with patch preparation and verification.
-
-Link: https://github.com/openwrt/openwrt/pull/24724
----
- arch/mips/ralink/reset.c | 11 ++++++++++-
- 1 file changed, 10 insertions(+), 1 deletion(-)
-
-diff --git a/arch/mips/ralink/reset.c b/arch/mips/ralink/reset.c
-index 4875637ef469..c98a0de68b9d 100644
---- a/arch/mips/ralink/reset.c
-+++ b/arch/mips/ralink/reset.c
-@@ -18,18 +18,27 @@
- /* Reset Control */
- #define SYSC_REG_RESET_CTRL	0x034
- 
-+#define RSTCTL_RESET_PPE	BIT(31)
- #define RSTCTL_RESET_PCI	BIT(26)
-+#define RSTCTL_RESET_ESW	BIT(23)
-+#define RSTCTL_RESET_FE		BIT(21)
- #define RSTCTL_RESET_SYSTEM	BIT(0)
- 
- static void ralink_restart(char *command)
- {
-+	u32 reset = RSTCTL_RESET_SYSTEM;
-+
- 	if (IS_ENABLED(CONFIG_PCI)) {
- 		rt_sysc_m32(0, RSTCTL_RESET_PCI, SYSC_REG_RESET_CTRL);
- 		mdelay(50);
- 	}
- 
- 	local_irq_disable();
--	rt_sysc_w32(RSTCTL_RESET_SYSTEM, SYSC_REG_RESET_CTRL);
-+	if (ralink_soc == MT762X_SOC_MT7620A ||
-+	    ralink_soc == MT762X_SOC_MT7620N)
-+		reset |= RSTCTL_RESET_PPE | RSTCTL_RESET_ESW | RSTCTL_RESET_FE;
-+
-+	rt_sysc_w32(reset, SYSC_REG_RESET_CTRL);
- 	unreachable();
- }
- 
+To: Rob Herring <robh@kernel.org>
+To: Krzysztof Kozlowski <krzk+dt@kernel.org>
+To: Conor Dooley <conor+dt@kernel.org>
+To: Mauro Carvalho Chehab <mchehab@kernel.org>
+To: Laurent Pinchart <laurent.pinchart@ideasonboard.com>
+To: Richard Leitner <richard.leitner@linux.dev>
+Cc: Alexander Stein <alexander.stein@ew.tq-group.com>
+Cc: Gyula Kelemen <gyula.kelemen@advasolutions.com>
+Cc: Sakari Ailus <sakari.ailus@linux.intel.com>
+Cc: devicetree@vger.kernel.org
+Cc: linux-kernel@vger.kernel.org
+Cc: linux-media@vger.kernel.org
 
 ---
-base-commit: 32f501970f1d0449b2f30e037de77afc8adc0689
-change-id: 20261208-mt7620-restart-draft-20261208-c2571bba9422
+Richard Leitner (3):
+      dt-bindings: vendor-prefixes: add Vision Components GmbH
+      dt-bindings: media: i2c: Add vision-components,mipi-module-controller
+      media: i2c: vc-mipi: add Vision Components MIPI Module Controller
+
+ .../vision-components,mipi-module-controller.yaml  | 101 +++++
+ .../devicetree/bindings/vendor-prefixes.yaml       |   2 +
+ MAINTAINERS                                        |   8 +
+ drivers/media/i2c/Kconfig                          |  14 +
+ drivers/media/i2c/Makefile                         |   1 +
+ drivers/media/i2c/vc-mipi.c                        | 444 +++++++++++++++++++++
+ 6 files changed, 570 insertions(+)
+---
+base-commit: 292ac9b693fa0ccb541abb54c60a8507507ce364
+change-id: 20260903-vc-mipi-ctrl-6d442cefcc40
 
 Best regards,
 --  
-Gleb Pesin <dormancygrace@gmail.com>
+Richard Leitner <richard.leitner@linux.dev>
 
