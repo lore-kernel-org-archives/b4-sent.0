@@ -1,229 +1,196 @@
 From: Daniel Turull <daniel.turull@ericsson.com>
-Date: Thu, 10 Dec 2026 14:14:23 +0000
-Subject: [blacksail][PATCH 4/8] busybox: fix CVE-2026-108119
+Date: Thu, 10 Dec 2026 14:14:24 +0000
+Subject: [blacksail][PATCH 5/8] busybox: fix CVE-2026-88831
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261210-busybox-cves-v1-4-ad6613d300d8@ericsson.com>
+Message-Id: <20261210-busybox-cves-v1-5-ad6613d300d8@ericsson.com>
 References: <20261210-busybox-cves-v1-0-ad6613d300d8@ericsson.com>
 In-Reply-To: <20261210-busybox-cves-v1-0-ad6613d300d8@ericsson.com>
 To: openembedded-core@lists.openembedded.org
 Cc: Daniel Turull <daniel.turull@ericsson.com>
 X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1796912072; l=7352;
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1796912072; l=6736;
  i=daniel.turull@ericsson.com; s=20261019; h=from:subject:message-id;
- bh=eJdIzEyyxtmsTJ0rSRrDKojLSsPmzGXm3M29tBcAHaM=;
- b=5b2k2gFNJifE9dKaRaNbfCvxzSEQUJtNBpB7pKs8cq6Bv6rUKXX1xw78qRrH6Eb/FOi7UFXhm
- FrUebmWqoV0AdqJJfexWeJUWjcuH/OveQwv9pn6Owc3obNxFjXRhcdv
+ bh=GAl+M2er2EoJy7G+tKNOyXPPCVb47Z5Y9AHRogvgsOE=;
+ b=za+bjdQop3GwcsRzIyeHI0clU+AGda/8/d9eIi4vz64FtrIIggtRHu4/NIvxX0JcRl0k5Gm6q
+ ubTncjweReFD6vH6E3vOeJB0E69RezpJPsglWcy+F+an62veEZR3fJt
 X-Developer-Key: i=daniel.turull@ericsson.com; a=ed25519;
  pk=1QF/qsfvjFl7t7iTI/kFZLai0GKLGnc1IqJ5WJopBbY=
 X-Endpoint-Received: by B4 Relay for daniel.turull@ericsson.com/20261019 with auth_id=1240
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-Backport patch to fix CVE-2026-108119.
+Backport patch to fix CVE-2026-88831.
 
 References:
-  https://nvd.nist.gov/vuln/detail/CVE-2026-108119
+  https://nvd.nist.gov/vuln/detail/CVE-2026-88831
 
 Upstream fix:
-  https://github.com/vda-linux/busybox_mirror/commit/382008b3f07d78e3abbc50d00bb857622dbbfac6
+  https://github.com/vda-linux/busybox_mirror/commit/339e3c62f5bcf252839c8abca5325f48a22f21aa
 
 Tested with ptest:
-Before: PASSED: 700, FAILED: 0, SKIPPED: 94, ABORTED: 0
+Before: PASSED: 701, FAILED: 0, SKIPPED: 94, ABORTED: 0
 After: PASSED: 701, FAILED: 0, SKIPPED: 94, ABORTED: 0
 
 Signed-off-by: Daniel Turull <daniel.turull@ericsson.com>
 ---
- .../busybox/busybox/CVE-2026-108119.patch          | 171 +++++++++++++++++++++
+ .../busybox/busybox/CVE-2026-88831.patch           | 138 +++++++++++++++++++++
  meta/recipes-core/busybox/busybox_1.38.0.bb        |   1 +
- 2 files changed, 172 insertions(+)
+ 2 files changed, 139 insertions(+)
 
-diff --git a/meta/recipes-core/busybox/busybox/CVE-2026-108119.patch b/meta/recipes-core/busybox/busybox/CVE-2026-108119.patch
+diff --git a/meta/recipes-core/busybox/busybox/CVE-2026-88831.patch b/meta/recipes-core/busybox/busybox/CVE-2026-88831.patch
 new file mode 100644
-index 0000000000..074a79b614
+index 0000000000..8a3babd677
 --- /dev/null
-+++ b/meta/recipes-core/busybox/busybox/CVE-2026-108119.patch
-@@ -0,0 +1,171 @@
-+From 996a13581cb8ca27b746b6b0143836e6b1c48b6b Mon Sep 17 00:00:00 2001
++++ b/meta/recipes-core/busybox/busybox/CVE-2026-88831.patch
+@@ -0,0 +1,138 @@
++From 17349ae6d43e7a737bd2e543b569cbf68f80bf54 Mon Sep 17 00:00:00 2001
 +From: Denys Vlasenko <vda.linux@googlemail.com>
-+Date: Fri, 9 Oct 2026 16:37:30 +0200
-+Subject: [PATCH] tar: protect against Symlink+Hardlink attack
++Date: Mon, 21 Sep 2026 04:40:37 +0200
++Subject: [PATCH] httpd: fix handling of "D:1.2.3/999"
++
++An error in allow/deny rule should be interpreted as D:0/0
++("deny all") but was interpreted as D:IP/0. Fix this.
 +
 +function                                             old     new   delta
-+create_links_from_list                                93     190     +97
++parse_conf                                          1323    1330      +7
 +
 +Signed-off-by: Denys Vlasenko <vda.linux@googlemail.com>
 +
-+CVE: CVE-2026-108119
-+Upstream-Status: Backport [https://github.com/vda-linux/busybox_mirror/commit/382008b3f07d78e3abbc50d00bb857622dbbfac6]
++CVE: CVE-2026-88831
++Upstream-Status: Backport [https://github.com/vda-linux/busybox_mirror/commit/339e3c62f5bcf252839c8abca5325f48a22f21aa]
 +Signed-off-by: Daniel Turull <daniel.turull@ericsson.com>
 +---
-+ archival/libarchive/unsafe_symlink_target.c | 54 ++++++++++++++++++---
-+ testsuite/tar.tests                         | 39 +++++++++++++--
-+ 2 files changed, 81 insertions(+), 12 deletions(-)
++ networking/httpd.c | 32 ++++++++++++++++++--------------
++ 1 file changed, 18 insertions(+), 14 deletions(-)
 +
-+diff --git a/archival/libarchive/unsafe_symlink_target.c b/archival/libarchive/unsafe_symlink_target.c
-+index d764c89ab..65c782bdd 100644
-+--- a/archival/libarchive/unsafe_symlink_target.c
-++++ b/archival/libarchive/unsafe_symlink_target.c
-+@@ -17,26 +17,64 @@ void FAST_FUNC create_or_remember_link(llist_t **link_placeholders,
-+ 		return;
-+ 	}
-+ 	if (symlink(target, linkname) != 0) {
-+-		/* shared message */
-++		// shared message
-+ 		bb_perror_msg_and_die("can't create %slink '%s' to '%s'",
-+ 			"sym", linkname, target
-+ 		);
-+ 	}
++diff --git a/networking/httpd.c b/networking/httpd.c
++index ad59493d7..bc446a838 100644
++--- a/networking/httpd.c
+++++ b/networking/httpd.c
++@@ -41,7 +41,7 @@
++  * H:/serverroot     # define the server root. It will override -h
++  * A:172.20.         # Allow address from 172.20.0.0/16
++  * A:10.0.0.0/25     # Allow any address from 10.0.0.0-10.0.0.127
++- * A:10.0.0.0/255.255.255.128  # Allow any address that previous set
+++ * A:10.0.0.0/255.255.255.128  # Same as the previous
++  * A:127.0.0.1       # Allow local loopback connections
++  * D:*               # Deny from other IP connections
++  * E404:/path/e404.html # /path/e404.html is the 404 (not found) error page
++@@ -63,7 +63,7 @@
++  * Deny/Allow IP logic:
++  *  - Default is to allow all (Allow all (A:*) is a no-op).
++  *  - Deny rules take precedence over allow rules.
++- *  - "Deny all" rule (D:*) is applied last.
+++ *  - However, "Deny all" rule (D:*) is applied last.
++  *
++  * Example:
++  *   1. Allow only specified addresses
++@@ -381,8 +381,8 @@ typedef struct Htaccess {
++ /* Must have "next" as a first member */
++ typedef struct Htaccess_IP {
++ 	struct Htaccess_IP *next;
++-	unsigned ip;
++-	unsigned mask;
+++	uint32_t ip;   /* host-endian */
+++	uint32_t mask; /* host-endian */
++ 	int allow_deny;
++ } Htaccess_IP;
++ #endif
++@@ -653,11 +653,11 @@ static ALWAYS_INLINE void free_Htaccess_IP_list(Htaccess_IP **pptr)
++ #if ENABLE_FEATURE_HTTPD_ACL_IP
++ /* Returns presumed mask width in bits or < 0 on error.
++  * Updates strp, stores IP at provided pointer */
++-static int scan_ip(const char **strp, unsigned *ipp, unsigned char endc)
+++static int scan_ip(const char **strp, uint32_t *ipp, unsigned char endc)
++ {
++ 	const char *p = *strp;
++ 	int auto_mask = 8;
++-	unsigned ip = 0;
+++	uint32_t ip = 0;
++ 	int j;
++ 
++ 	if (*p == '/')
++@@ -695,10 +695,10 @@ static int scan_ip(const char **strp, unsigned *ipp, unsigned char endc)
 + }
 + 
-++static int all_dir_components_are_dirs(char *path)
-++{
-++	struct stat sb;
-++	char *slash;
-++
-++	slash = path;
-++	while ((slash = strchr(slash, '/')) != NULL) {
-++		int ok;
-++		*slash = '\0';
-++		ok = (lstat(path, &sb) == 0 && S_ISDIR(sb.st_mode));
-++		*slash++ = '/';
-++		if (!ok)
-++			return 0;
-++	}
-++	return 1;
-++}
-++
-+ void FAST_FUNC create_links_from_list(llist_t *list)
++ /* Returns 0 on success. Stores IP and mask at provided pointers */
++-static int scan_ip_mask(const char *str, unsigned *ipp, unsigned *maskp)
+++static int scan_ip_mask(const char *str, uint32_t *ipp, uint32_t *maskp)
 + {
-++	// This idea sounds better (fewer file ops):
-++        //  Create hardlinks first, then symlinks.
-++	// ^^^ but it breaks the "hardlink to symlink" case:
-++	//  mkdir dir
-++	//  >dir/a
-++	//  ln -s ../dir/a dir/b
-++	//  ln dir/b dir/c
-++	//  mkdir new; tar cf - dir/a dir/b dir/c | tar -C new -xvf -
-++	// On extract, 'c' will have no 'b' to be a hardlink to.
-++
-+ 	while (list) {
-+ 		char *target;
-++		char *linkname = list->data + 1;
++ 	int i;
++-	unsigned mask;
+++	uint32_t mask;
++ 	char *p;
 + 
-+-		target = list->data + 1 + strlen(list->data + 1) + 1;
-+-		if ((*list->data ? link : symlink) (target, list->data + 1)) {
-+-			/* shared message */
-+-			bb_error_msg_and_die("can't create %slink '%s' to '%s'",
-+-				*list->data ? "hard" : "sym",
-+-				list->data + 1, target
-++		target = linkname + strlen(linkname) + 1;
-++
-++		// Check whether the linkname has suspicious components:
-++		// SYMLINK_OUTSIDE_EXTRACT_DIR/etc/passwd sort of thing.
-++		// (Our delayed creation of symlinks is not defending against it,
-++		// we could create SYMLINK_OUTSIDE_EXTRACT_DIR ourself!)
-++		if (!all_dir_components_are_dirs(linkname)) {
-++			errno = ENOTDIR;
-++			goto err;
-++		}
-++		if ((list->data[0] ? link : symlink) (target, linkname)) {
-++			// shared message
-++ err:
-++			bb_perror_msg_and_die("can't create %slink '%s' to '%s'",
-++				list->data[0] ? "hard" : "sym",
-++				linkname, target
-+ 			);
-+-			/* Note: GNU tar 1.34 errors out only _after_ all links are (attempted to be) created */
-++			// Note: GNU tar 1.34 errors out only _after_ all links are (attempted to be) created
++ 	i = scan_ip(&str, ipp, '/');
++@@ -713,15 +713,16 @@ static int scan_ip_mask(const char *str, unsigned *ipp, unsigned *maskp)
++ 			/* (return 0 (success) only if it has N.N.N.N form) */
++ 			return scan_ip(&str, maskp, '\0') - 32;
 + 		}
-+ 		list = list->link;
++-		if (*p)
+++		if (*p) /* 'xxx' had something apart from just digits */
++ 			return -1;
 + 	}
-+diff --git a/testsuite/tar.tests b/testsuite/tar.tests
-+index 83fa58eac..bbccb1958 100755
-+--- a/testsuite/tar.tests
-++++ b/testsuite/tar.tests
-+@@ -280,7 +280,7 @@ optional UUDECODE FEATURE_TAR_AUTODETECT FEATURE_SEAMLESS_BZ2
-+ testing "tar does not extract into symlinks" "\
-+ >>/tmp/passwd && uudecode -o input && tar xf input 2>&1 && rm passwd; cat /tmp/passwd; echo \$?
-+ " "\
-+-tar: can't create symlink 'passwd' to '/tmp/passwd'
-++tar: can't create symlink 'passwd' to '/tmp/passwd': File exists
-+ 0
-+ " \
-+ "" "\
-+@@ -300,7 +300,7 @@ optional UUDECODE FEATURE_TAR_AUTODETECT FEATURE_SEAMLESS_BZ2
-+ testing "tar -k does not extract into symlinks" "\
-+ >>/tmp/passwd && uudecode -o input && tar xf input -k 2>&1 && rm passwd; cat /tmp/passwd; echo \$?
-+ " "\
-+-tar: can't create symlink 'passwd' to '/tmp/passwd'
-++tar: can't create symlink 'passwd' to '/tmp/passwd': File exists
-+ 0
-+ " \
-+ "" "\
-+@@ -350,7 +350,7 @@ ls symlink/bb_test_evilfile
-+ anything.txt
-+ symlink
-+ symlink/bb_test_evilfile
-+-tar: can't create symlink 'symlink' to '/tmp'
-++tar: can't create symlink 'symlink' to '/tmp': File exists
-+ 1
-+ ls: /tmp/bb_test_evilfile: No such file or directory
-+ ls: bb_test_evilfile: No such file or directory
-+@@ -376,7 +376,7 @@ mkdir dir
-+ ln -s ../dir/a dir/b
-+ ln dir/b dir/c
-+ mkdir new
-+-tar cf - dir/* | tar -C new -xvf - 2>&1
-++tar cf - dir/a dir/b dir/c | tar -C new -xvf - 2>&1
-+ ' "\
-+ dir/a
-+ dir/b
-+@@ -386,4 +386,35 @@ dir/c
-+ SKIP=
-+ cd .. || exit 1; rm -rf tar.tempdir 2>/dev/null
+++	//else: i = "automask" (the count of explicit IP components: "10.0[.]" = 16)
 + 
-++mkdir tar.tempdir && cd tar.tempdir || exit 1
-++testing "tar Symlink+Hardlink attack: create symlink-to-outside and then create a hardlink in it" '\
-++exec 2>&1
-++mkdir 2tar || exit 1
-++(
-++cd 2tar || exit 1
-++ln -s ..    gate
-++ln -s gate  alias
-++ln -s alias portal
-++          > seed
-++ln     seed portal/ESCAPED
-++#^^^ the ESCAPED file is actually in ..!
-++tar cf 2tar.tar \
-++        alias \
-++        gate \
-++        portal \
-++        seed \
-++        portal/ESCAPED
-++rm portal/ESCAPED alias gate portal seed
-++tar xf 2tar.tar
-++echo $?
-++)
-++test -e ESCAPED && echo "ESCAPED!"
-++' "\
-++tar: can't create directory 'portal': No such file or directory
-++tar: can't create hardlink 'portal/ESCAPED' to 'seed': Not a directory
-++1
-++" \
-++"" ""
-++cd .. || exit 1; rm -rf tar.tempdir 2>/dev/null
-++
-+ exit $FAILCOUNT
++ 	if (i > 32)
++ 		return -1;
++ 
++-	if (sizeof(unsigned) == 4 && i == 32) {
++-		/* mask >>= 32 below may not work */
+++	if (i == 32) {
+++		/* mask >>= 32 below may not work (according to C standard) */
++ 		mask = 0;
++ 	} else {
++ 		mask = 0xffffffff;
++@@ -890,15 +891,18 @@ static int parse_conf(const char *path, int flag)
++ 			if (scan_ip_mask(after_colon, &pip->ip, &pip->mask)) {
++ 				/* IP{/mask} syntax error detected, protect all */
++ 				ch = 'D';
+++				//bb_error_msg("ERR");
+++				pip->ip = 0; /* could be set before error is detected - zero it (again) */
++ 				pip->mask = 0;
++ 			}
+++			//bb_error_msg_and_die("ip:0x%08x mask:0x%08x", pip->ip, pip->mask);
++ 			pip->allow_deny = ch;
++ 			if (ch == 'D') {
++ 				/* Deny:from_IP - prepend */
++ 				pip->next = G.ip_a_d;
++ 				G.ip_a_d = pip;
++ 			} else {
++-				/* A:from_IP - append (thus all D's precedes A's) */
+++				/* A:from_IP - append (thus all D's precede A's) */
++ 				Htaccess_IP *prev_IP = G.ip_a_d;
++ 				if (prev_IP == NULL) {
++ 					G.ip_a_d = pip;
++@@ -2045,7 +2049,7 @@ static NOINLINE void send_file_and_exit(const char *url, int what)
++ }
++ 
++ #if ENABLE_FEATURE_HTTPD_ACL_IP
++-static void if_ip_denied_send_HTTP_FORBIDDEN_and_exit(unsigned remote_ip)
+++static void if_ip_denied_send_HTTP_FORBIDDEN_and_exit(uint32_t remote_ip)
++ {
++ 	Htaccess_IP *cur;
++ 
++@@ -2337,7 +2341,7 @@ static void handle_incoming_and_exit(const len_and_sockaddr *fromAddr)
++ 	char *urlp;
++ 	char *tptr;
++ #if ENABLE_FEATURE_HTTPD_ACL_IP
++-	unsigned remote_ip;
+++	uint32_t remote_ip;
++ #endif
++ #if ENABLE_FEATURE_HTTPD_CGI
++ 	unsigned total_headers_len;
 diff --git a/meta/recipes-core/busybox/busybox_1.38.0.bb b/meta/recipes-core/busybox/busybox_1.38.0.bb
-index aa933baa01..ade802b232 100644
+index ade802b232..fc300ff53c 100644
 --- a/meta/recipes-core/busybox/busybox_1.38.0.bb
 +++ b/meta/recipes-core/busybox/busybox_1.38.0.bb
-@@ -64,6 +64,7 @@ SRC_URI = "https://busybox.net/downloads/busybox-${PV}.tar.bz2;name=tarball \
-            file://CVE-2026-88830.patch \
+@@ -65,6 +65,7 @@ SRC_URI = "https://busybox.net/downloads/busybox-${PV}.tar.bz2;name=tarball \
             file://CVE-2026-88832.patch \
             file://CVE-2026-88839.patch \
-+           file://CVE-2026-108119.patch \
+            file://CVE-2026-108119.patch \
++           file://CVE-2026-88831.patch \
             "
  SRC_URI:append:libc-musl = " file://musl.cfg"
  SRC_URI:append:x86-64 = " file://sha_accel.cfg"
