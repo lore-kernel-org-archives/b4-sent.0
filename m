@@ -1,208 +1,181 @@
-From: Ramses de Norre <ramses@well-founded.dev>
-Date: Thu, 10 Dec 2026 14:01:52 +0200
-Subject: [PATCH net-next v4 2/2] selftests: bonding: test that the ARP
- monitor keeps UP slaves when it starts
+From: James Sawyer <james@jamessawyer.co.uk>
+Date: Thu, 10 Dec 2026 12:02:12 +0000
+Subject: [PATCH v3] ceph: bound the split lists in a snap message before
+ skipping them
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261210-bonding-arp-reseed-v4-2-9c4f41d83123@well-founded.dev>
-References: <20261210-bonding-arp-reseed-v4-0-9c4f41d83123@well-founded.dev>
-In-Reply-To: <20261210-bonding-arp-reseed-v4-0-9c4f41d83123@well-founded.dev>
-To: Jay Vosburgh <jv@jvosburgh.net>, Andrew Lunn <andrew+netdev@lunn.ch>, 
- "David S. Miller" <davem@davemloft.net>, Jakub Kicinski <kuba@kernel.org>, 
- Paolo Abeni <pabeni@redhat.com>, Jiri Bohac <jbohac@suse.cz>, 
- Eric Dumazet <edumazet@kernel.org>, Willem de Bruijn <willemb@google.com>, 
- Simon Horman <horms@kernel.org>
-Cc: netdev@vger.kernel.org, linux-kernel@vger.kernel.org, 
- linux-kselftest@vger.kernel.org, Nikolay Aleksandrov <razor@blackwall.org>, 
- Hangbin Liu <hangbin.liu@linux.dev>, Shuah Khan <shuah@kernel.org>, 
- Ramses de Norre <ramses@well-founded.dev>, 
- Hangbin Liu <hangbin.liu@linux.dev>
-X-Mailer: b4 0.15.2
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1796904117; l=4667;
- i=ramses@well-founded.dev; s=20260817; h=from:subject:message-id;
- bh=kC2cOKc2bdBAP8UZdSsJ+1qCMuITM61pL2NaCbyrmeE=;
- b=dmgW+kiMgBjC16SixFe/er/ZVjgsrNHs37Ry4Hda3ZKBDihx9OwOEBpUTO44wGpotCE9c0rbi
- f2S6E0f9qdbC5RWFZen6KN71jRWxJfK14XKRmp/meB7WyysQXRG3DoJ
-X-Developer-Key: i=ramses@well-founded.dev; a=ed25519;
- pk=1vBXHBVeJBMaC+2Zuonl0QQhEgGIQHERyF5RZNnrCmw=
-X-Endpoint-Received: by B4 Relay for ramses@well-founded.dev/20260817 with auth_id=957
+Message-Id: <20261210-ceph-snap-split-bound-v3-1-369459ed2abf@jamessawyer.co.uk>
+X-B4-Tracking: v=1; b=H4sIAAAAAAAC/42NQQ6CMBBFr0K6toQWAXHlPYyLtgxS1NJ0oEoId
+ 7fFrYkuX+bPewtBcBqQHJOFOPAa9WAC5LuEqE6YK1DdBCY84yXjWU0V2I6iEZaiveuRymEyDZW
+ tqiQUSmaiJOHXOmj1a/OeLx/GSfagxiiLi07jOLh5C3sWd78anlEWTlkjikNRS6hOvXgAonjO4
+ FI1pNONxJbnf9l4sIm2lmyvKmh4/s22rusbIpWZ3SIBAAA=
+X-Change-ID: 20261209-ceph-snap-split-bound-bfc7be5cb0a6
+To: Ilya Dryomov <idryomov@gmail.com>, Alex Markuze <amarkuze@redhat.com>, 
+ Xiubo Li <xiubo.li@clyso.com>, Viacheslav Dubeyko <slava@dubeyko.com>
+Cc: Michael Bommarito <michael.bommarito@gmail.com>, 
+ ceph-devel@vger.kernel.org, linux-kernel@vger.kernel.org, 
+ stable@vger.kernel.org, James Sawyer <james@jamessawyer.co.uk>
+X-Mailer: b4 0.16.0
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1796904131; l=6686;
+ i=james@jamessawyer.co.uk; s=20261203; h=from:subject:message-id;
+ bh=9Rr1zb1o6d0NWaqQYfEL7v6E7TV2Wci2Czjo/dixXQo=;
+ b=IbMCIpZ42jVEKKCZysVooBpM0NIUk6IymDSQEmYQYr+F7YbJ0ispqBaIG9hPagIHPd63KI2uP
+ LCULsYeYfpKBvqW65JjYIGhBBJZ3Sm3fKfZzu5+4wcHqmXUcRALFf25
+X-Developer-Key: i=james@jamessawyer.co.uk; a=ed25519;
+ pk=97d0xHacZOmlJXs5Pj8Vv8mVWW2CBNhqBLMVT3VQjis=
+X-Endpoint-Received: by B4 Relay for james@jamessawyer.co.uk/20261203 with auth_id=1733
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-Test both ways the ARP monitor can start after enslavement: bond up, and
-arp_interval replacing miimon. Both fail without the previous patch.
+ceph_handle_snap() reads num_split_inos and num_split_realms from the
+MDS message into plain ints and moves the decode cursor over both lists
+without checking them against the message:
 
-Signed-off-by: Ramses de Norre <ramses@well-founded.dev>
-Reviewed-by: Hangbin Liu <liuhangbin@kylinos.cn>
+	split_inos = p;
+	p += sizeof(u64) * num_split_inos;
+	split_realms = p;
+	p += sizeof(u64) * num_split_realms;
+	ceph_decode_need(&p, e, sizeof(*ri), bad);
+
+(and the same two additions in the non-split branch).
+
+A count with the top bit set is negative, so the size_t multiply moves
+p backwards, up to 16 GiB below the message. ceph_decode_need() cannot
+catch that: ceph_has_room() checks "end >= *p && n <= end - *p", which
+holds for any p below end. ceph_update_snap_trace() then reads realm
+info through the wild pointer.
+
+Opposite-signed counts can also cancel out, leaving p back inside the
+message. The sizeof(*ri) check then passes, and the split loop reads
+split_inos[0..num_split_inos-1] past the end of the front buffer.
+
+Treat both counts as u32 and compute the size of both lists with
+saturating arithmetic, so 32-bit builds cannot wrap. Check it before
+either branch moves p:
+
+- In the split case, reject the message, as the existing sizeof(*ri)
+  check already did for lists that run past the end.
+- In the non-split case, lists that do not fit used to move p past the
+  end of the message, so ceph_update_snap_trace() rejected the trace,
+  fenced I/O and blocklisted the client, and the MDS sessions were
+  closed. Keep that recovery: leave p at the end of the message, so
+  ceph_update_snap_trace() fails the same way.
+
+Reproduced on a stock 7.0 kernel with a fake MDS. In the non-split
+case (op UPDATE, num_split_inos = 0x80000000) ceph_update_snap_trace()
+faulted with the cursor 0x400000000 below the message. In the split
+case (num_split_inos = N, num_split_realms = -N) the split loop read
+past the front buffer and faulted in ceph_handle_snap(). With this
+patch the split message is rejected with "corrupt snap message from
+mds0". The non-split message, and one with num_split_inos = 1000 in an
+88-byte message, now get the same handling as a corrupt trace without
+this patch: "error -5", "was blocklisted, do remount to continue"
+and the WARN in ceph_update_snap_trace().
+
+This issue was found and the fix written with AI assistance.
+
+Fixes: 963b61eb041e ("ceph: snapshot management")
+Fixes: 4cafd0400bcb ("ceph: force updating the msg pointer in non-split case")
+Reported-by: Michael Bommarito <michael.bommarito@gmail.com>
+Link: https://lore.kernel.org/all/CAJJ9bXzUcYt5hT8ejxbFW0QwwHdQS=N_RmG8ZnU07=E2_L_P1g@mail.gmail.com/
+Suggested-by: Viacheslav Dubeyko <slava@dubeyko.com>
+Cc: stable@vger.kernel.org
+Signed-off-by: James Sawyer <james@jamessawyer.co.uk>
 ---
- .../testing/selftests/drivers/net/bonding/Makefile |   1 +
- .../drivers/net/bonding/bond_arp_monitor_start.sh  | 145 +++++++++++++++++++++
- 2 files changed, 146 insertions(+)
+Notes for reviewers (not for the commit):
+- This takes over Michael Bommarito's patch from May, with his agreement
+  (https://lore.kernel.org/all/CAJJ9bXzUcYt5hT8ejxbFW0QwwHdQS=N_RmG8ZnU07=E2_L_P1g@mail.gmail.com/).
+  It follows Slava's suggestion in that thread: one combined size_add()
+  check over both lists, done before either branch moves p.
+- On the points raised on that version: it does not change the loop
+  variable i, and the counts become u32, so a negative value can no
+  longer move p backwards. I have not added a KUnit test. I'm happy to add
+  one in a follow-up if you want it.
+- Found and fixed with AI assistance, per
+  Documentation/process/coding-assistants.rst. The fake-MDS harness and the
+  stock-kernel reproductions are available on request.
+---
+Changes in v3:
+- Keep the I/O fencing and session close for a non-split message whose
+  lists do not fit: leave p at the end of the message so that
+  ceph_update_snap_trace() rejects the trace as before (Alex Markuze).
+  Tested with a fake MDS on Ubuntu 7.0.0-48, loading fs/ceph from v7.0
+  (ceph_handle_snap() is the same in mainline) unpatched, with v2 and
+  with v3. An UPDATE with num_split_inos = 1000 in an 88-byte message
+  gets "error -5", the blocklist and the WARN with v3, as unpatched; v2
+  only logged "corrupt snap message". Split messages are rejected
+  without fencing in all three, as before.
+- Link to v2: https://patch.msgid.link/20261209-ceph-snap-split-bound-v2-1-af9b14c7ed23@jamessawyer.co.uk
 
-diff --git a/tools/testing/selftests/drivers/net/bonding/Makefile b/tools/testing/selftests/drivers/net/bonding/Makefile
-index 46d9fede59185..12276c942506e 100644
---- a/tools/testing/selftests/drivers/net/bonding/Makefile
-+++ b/tools/testing/selftests/drivers/net/bonding/Makefile
-@@ -6,6 +6,7 @@ TEST_PROGS := \
- 	bond-break-lacpdu-tx.sh \
- 	bond-eth-type-change.sh \
- 	bond-lladdr-target.sh \
-+	bond_arp_monitor_start.sh \
- 	bond_ipsec_offload.sh \
- 	bond_lacp_independent_control.sh \
- 	bond_lacp_prio.sh \
-diff --git a/tools/testing/selftests/drivers/net/bonding/bond_arp_monitor_start.sh b/tools/testing/selftests/drivers/net/bonding/bond_arp_monitor_start.sh
-new file mode 100755
-index 0000000000000..0676a3ff189f9
---- /dev/null
-+++ b/tools/testing/selftests/drivers/net/bonding/bond_arp_monitor_start.sh
-@@ -0,0 +1,145 @@
-+#!/bin/bash
-+# SPDX-License-Identifier: GPL-2.0
-+#
-+# Check that the ARP monitor keeps UP slaves up when it starts after they
-+# were enslaved: on bond up, and when arp_interval replaces miimon.
-+#
-+#  +------------------------+
-+#  |  bond0 192.0.2.1/24    |  h_ns
-+#  |  eth0          eth1    |
-+#  +---+-------------+------+
-+#      |             |
-+#  +---+-------------+------+
-+#  |  sw0           sw1     |  sw_ns
-+#  |  br0 192.0.2.254/24    |
-+#  +------------------------+
-+
-+# shellcheck disable=SC2034,SC2329
-+ALL_TESTS="
-+	arp_monitor_start_on_open
-+	arp_monitor_start_on_interval_set
-+"
-+lib_dir=$(dirname "$0")
-+# shellcheck disable=SC1091
-+source "$lib_dir"/../../../net/lib.sh
-+
-+require_command jq
-+
-+# Assigned by setup_ns.
-+h_ns=""
-+sw_ns=""
-+
-+ARP_INTERVAL=100
-+# Longer than arp_missed_max intervals, so the enslave seeds are stale.
-+ENSLAVE_WAIT=1
-+MONITOR_WAIT=1
-+
-+setup_prepare()
-+{
-+	setup_ns h_ns sw_ns
-+	defer cleanup_ns "$h_ns" "$sw_ns"
-+
-+	ip -n "$sw_ns" link add br0 type bridge
-+	ip -n "$sw_ns" link set br0 up
-+	ip -n "$sw_ns" addr add 192.0.2.254/24 dev br0
-+
-+	for i in 0 1; do
-+		ip -n "$h_ns" link add "eth$i" type veth \
-+			peer name "sw$i" netns "$sw_ns"
-+		ip -n "$sw_ns" link set "sw$i" master br0
-+		ip -n "$sw_ns" link set "sw$i" up
-+	done
-+}
-+
-+bond_create()
-+{
-+	ip -n "$h_ns" link add bond0 type bond mode active-backup \
-+		primary eth0 primary_reselect failure \
-+		arp_ip_target 192.0.2.254 "$@"
-+	defer ip -n "$h_ns" link del bond0
-+	ip -n "$h_ns" addr add 192.0.2.1/24 dev bond0
-+}
-+
-+bond_enslave()
-+{
-+	ip -n "$h_ns" link set eth0 master bond0
-+	ip -n "$h_ns" link set eth1 master bond0
-+}
-+
-+active_slave_get()
-+{
-+	ip -n "$h_ns" -d -j link show bond0 | \
-+		jq -r '.[].linkinfo.info_data.active_slave'
-+}
-+
-+link_failures_get()
-+{
-+	local dev=$1; shift
-+
-+	ip -n "$h_ns" -d -j link show "$dev" | \
-+		jq '.[].linkinfo.info_slave_data.link_failure_count'
-+}
-+
-+active_slave_is()
-+{
-+	[[ $(active_slave_get) == "$1" ]]
-+}
-+
-+slaves_check()
-+{
-+	local dev
-+
-+	slowwait 5 active_slave_is eth0
-+	check_err $? "eth0 did not become the active slave"
-+
-+	sleep "$MONITOR_WAIT"
-+
-+	active_slave_is eth0
-+	check_err $? "eth0 is no longer the active slave"
-+	for dev in eth0 eth1; do
-+		[[ $(link_failures_get "$dev") == 0 ]]
-+		check_err $? "$dev went down when the ARP monitor started"
-+	done
-+}
-+
-+arp_monitor_start_on_open()
-+{
-+	RET=0
-+
-+	bond_create arp_interval "$ARP_INTERVAL" arp_validate all
-+	bond_enslave
-+	sleep "$ENSLAVE_WAIT"
-+	ip -n "$h_ns" link set bond0 up
-+
-+	slaves_check
-+
-+	log_test "ARP monitor started by bringing the bond up"
-+}
-+
-+arp_monitor_start_on_interval_set()
-+{
-+	RET=0
-+
-+	bond_create miimon 100
-+	ip -n "$h_ns" link set bond0 up
-+	bond_enslave
-+	slowwait 5 active_slave_is eth0
-+	check_err $? "eth0 did not become the active slave with miimon"
-+	sleep "$ENSLAVE_WAIT"
-+	# arp_validate and miimon cannot be set in one request.
-+	ip -n "$h_ns" link set bond0 type bond arp_interval "$ARP_INTERVAL" \
-+		arp_validate all
-+	check_err $? "Failed to switch to the ARP monitor"
-+
-+	slaves_check
-+
-+	log_test "ARP monitor started by setting arp_interval"
-+}
-+
-+trap defer_scopes_cleanup EXIT
-+
-+setup_prepare
-+
-+tests_run
-+
-+exit "$EXIT_STATUS"
+Changes in v2:
+- Add the missing Signed-off-by. No code change.
+- Link to v1: https://patch.msgid.link/20261209-ceph-snap-split-bound-v1-1-ce0da5859be7@jamessawyer.co.uk
+---
+ fs/ceph/snap.c | 23 ++++++++++++++++++++---
+ 1 file changed, 20 insertions(+), 3 deletions(-)
 
--- 
-2.56.1
+diff --git a/fs/ceph/snap.c b/fs/ceph/snap.c
+index 895968ab6a1f..c6cd4fa1d1c5 100644
+--- a/fs/ceph/snap.c
++++ b/fs/ceph/snap.c
+@@ -1030,7 +1030,8 @@ void ceph_handle_snap(struct ceph_mds_client *mdsc,
+ 	void *p = msg->front.iov_base;
+ 	void *e = p + msg->front.iov_len;
+ 	struct ceph_mds_snap_head *h;
+-	int num_split_inos, num_split_realms;
++	u32 num_split_inos, num_split_realms;
++	size_t split_len;
+ 	__le64 *split_inos = NULL, *split_realms = NULL;
+ 	int i;
+ 	int locked_rwsem = 0;
+@@ -1051,6 +1052,14 @@ void ceph_handle_snap(struct ceph_mds_client *mdsc,
+ 	trace_len = le32_to_cpu(h->trace_len);
+ 	p += sizeof(*h);
+ 
++	/*
++	 * Both paths below step over the two lists. size_add() and
++	 * array_size() saturate, so bogus counts fail the room checks
++	 * instead of wrapping.
++	 */
++	split_len = size_add(array_size(num_split_inos, sizeof(u64)),
++			     array_size(num_split_realms, sizeof(u64)));
++
+ 	doutc(cl, "from mds%d op %s split %llx tracelen %d\n", mds,
+ 	      ceph_snap_op_name(op), split, trace_len);
+ 
+@@ -1066,6 +1075,7 @@ void ceph_handle_snap(struct ceph_mds_client *mdsc,
+ 		 * (with caps) and child realms that belong to the new
+ 		 * child.
+ 		 */
++		ceph_decode_need(&p, e, split_len, bad);
+ 		split_inos = p;
+ 		p += sizeof(u64) * num_split_inos;
+ 		split_realms = p;
+@@ -1146,9 +1156,16 @@ void ceph_handle_snap(struct ceph_mds_client *mdsc,
+ 		 * Skip both lists just in case to ensure that 'p' is
+ 		 * positioned at the start of realm info, as expected by
+ 		 * ceph_update_snap_trace().
++		 *
++		 * If the lists do not fit, leave p at the end of the
++		 * message: ceph_update_snap_trace() then rejects the trace
++		 * as corrupt and fences I/O, and the MDS sessions are
++		 * closed below, as for any other corrupt trace.
+ 		 */
+-		p += sizeof(u64) * num_split_inos;
+-		p += sizeof(u64) * num_split_realms;
++		if (ceph_has_room(&p, e, split_len))
++			p += split_len;
++		else
++			p = e;
+ 	}
+ 
+ 	/*
+
+---
+base-commit: b83b037f934ea2bca81cc159e11e6814bb435ac7
+change-id: 20261209-ceph-snap-split-bound-bfc7be5cb0a6
+
+Best regards,
+--  
+James Sawyer <james@jamessawyer.co.uk>
 
