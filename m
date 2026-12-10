@@ -1,107 +1,50 @@
 From: Aaron Kling <webgeek1234@gmail.com>
-Date: Wed, 09 Dec 2026 18:01:06 -0600
-Subject: [PATCH v2] drm/panel: chipone-icna35xx: Fix picture parameter set
+Subject: [PATCH 0/2] drm/panel: chipwealth-ch13726a: Drop 120hz mode
+Date: Wed, 09 Dec 2026 18:28:26 -0600
+Message-Id: <20261209-ch13726a-drop-120-v1-0-955aa0fdfef5@gmail.com>
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261209-icna35xx-pps-v2-1-6353f7f478c7@gmail.com>
-X-B4-Tracking: v=1; b=H4sIAAAAAAAC/1XMQQrCMBBA0auUWTuSpLaxrryHuEiTSTtgmpBIK
- ZTe3eBCcPkW/+9QKDMVuDU7ZFq5cFwq1KkBO5tlImRXDUqoXioxINvFtN22YUoFRzG63gtxJd1
- BTVImz9t393hW+xwDvudM5jcRWun/ySpRYj9IpwcnW6LLfQqGX2cbAxzHB/IBNK+iAAAA
-X-Change-ID: 20261209-icna35xx-pps-b0bd6f008e75
+X-B4-Tracking: v=1; b=H4sIAAAAAAAC/x2MywqAIBAAfyX23IJu2etXokPplnuxUIgg/Pek4
+ wzMvJA4CieYqhci35LkDAV0XYH1azgYxRUGUtRpUiNar5ueuhVdPC8sCnejGzW0myVnoHRX5F2
+ e/zkvOX/I7lCFYwAAAA==
+X-Change-ID: 20261209-ch13726a-drop-120-f513084bc2d5
 To: Neil Armstrong <neil.armstrong@linaro.org>, 
  Jessica Zhang <jesszhan0024@gmail.com>, 
  Maarten Lankhorst <maarten.lankhorst@linux.intel.com>, 
  Maxime Ripard <mripard@kernel.org>, Thomas Zimmermann <tzimmermann@suse.de>, 
- David Airlie <airlied@gmail.com>, Simona Vetter <simona@ffwll.ch>, 
- Aaron Kling <webgeek1234@gmail.com>, Teguh Sobirin <teguh@sobir.in>
-Cc: dri-devel@lists.freedesktop.org, linux-kernel@vger.kernel.org
+ David Airlie <airlied@gmail.com>, Simona Vetter <simona@ffwll.ch>
+Cc: dri-devel@lists.freedesktop.org, Aaron Kling <webgeek1234@gmail.com>
 X-Mailer: b4 0.14.3
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1796860867; l=3164;
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1796862510; l=929;
  i=webgeek1234@gmail.com; s=20250217; h=from:subject:message-id;
- bh=gHurinFN3NR7wsRbIxbjbXzV7UCLdguSV0/YxOd1iaw=;
- b=4f0+FBe+bHUHGEKsdMbaH+vuWcMyWjy4woX7Eo1utih8oAH+I395FRgqixUDoBnseIRg8OjqS
- yFg6/9Xc2YiBVVTrDrIRjTqWg3L2pF4H8o73hLW2ciK642Q9DlCnXBe
+ bh=kxkIMoF+9TV7+WNAkWsP8FR8oUN4MPWCo1Vld0SAmqs=;
+ b=KXInEyTpgezIFFOkS36rBkJES9jCnIYofvxeoo6zD78FY37GO4tS7fYBF2PJy1KNb/ZyqpgxU
+ wNeavpDcamGAxHTz9NC/d0WDPxzay7RngnLV7kHIH+NByuWY06XHIHT
 X-Developer-Key: i=webgeek1234@gmail.com; a=ed25519;
  pk=TQwd6q26txw7bkK7B8qtI/kcAohZc7bHHGSD7domdrU=
 X-Endpoint-Received: by B4 Relay for webgeek1234@gmail.com/20250217 with auth_id=342
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-These ddic's do not handle the standard mipi dsi command for pps.
-Instead, there are per chip vendor commands to write the packed struct
-directly to manufacturer registers.
+The initial submission of the driver included a 120 hz mode as the mode
+worked enough to push pixels at 120 frames per second. However, the
+colors were off. The expectation was that color correction would be
+needed in userspace to offset this. However over time, no solution has
+been found to make this work. Hence, drop the mode. At the same time,
+switch to the preferred cmd mode as video mode was only used to support
+120 hz.
 
-Fixes: f747473a838ec ("drm/panel: Add panel driver for Chipone ICNA35XX based panels")
 Signed-off-by: Aaron Kling <webgeek1234@gmail.com>
 ---
-This patch results in no change at runtime because the ddic defaults to
-the config being set by the existing mode. The issue was found while
-doing testing running the panel in a 10-bit mode. But since it is a real
-problem, better to fix it early.
----
-Changes in v2:
-- Rebase on current linux-next
-- Link to v1: https://lore.kernel.org/r/20260727-icna35xx-pps-v1-1-691d79d13ee4@gmail.com
----
- drivers/gpu/drm/panel/panel-chipone-icna35xx.c | 20 ++++++++++++++++++--
- 1 file changed, 18 insertions(+), 2 deletions(-)
+Aaron Kling (2):
+      drm/panel: chipwealth-ch13726a: Drop 120hz mode
+      drm/panel: chipwealth-ch13726a: Switch to command mode
 
-diff --git a/drivers/gpu/drm/panel/panel-chipone-icna35xx.c b/drivers/gpu/drm/panel/panel-chipone-icna35xx.c
-index 2cc16494a4cef..b2422ffc1d1c5 100644
---- a/drivers/gpu/drm/panel/panel-chipone-icna35xx.c
-+++ b/drivers/gpu/drm/panel/panel-chipone-icna35xx.c
-@@ -69,6 +69,7 @@ static int icna3512_init_sequence(struct panel_info *pinfo)
- {
- 	struct mipi_dsi_multi_context dsi_ctx = { .dsi = pinfo->dsi };
- 	struct drm_dsc_picture_parameter_set pps;
-+	u8 *pps_ptr = (u8 *)&pps;
- 
- 	pinfo->dsi->mode_flags |= MIPI_DSI_MODE_LPM;
- 
-@@ -91,7 +92,14 @@ static int icna3512_init_sequence(struct panel_info *pinfo)
- 	mipi_dsi_generic_write_seq_multi(&dsi_ctx, 0x48, 0x20);
- 
- 	drm_dsc_pps_payload_pack(&pps, &pinfo->desc->dsc);
--	mipi_dsi_picture_parameter_set_multi(&dsi_ctx, &pps);
-+	mipi_dsi_generic_write_seq_multi(&dsi_ctx, 0x9F, 0x01);
-+	mipi_dsi_generic_write_seq_multi(&dsi_ctx, 0xC6, 0x11, 0x88);
-+
-+	mipi_dsi_dcs_write(dsi_ctx.dsi, 0xC7, pps_ptr, 32);
-+	mipi_dsi_dcs_write(dsi_ctx.dsi, 0xC8, pps_ptr + 32, 32);
-+	mipi_dsi_dcs_write(dsi_ctx.dsi, 0xC9, pps_ptr + 64, 24);
-+
-+	mipi_dsi_generic_write_seq_multi(&dsi_ctx, 0xFD, 0xA5, 0xA5);
- 
- 	mipi_dsi_msleep(&dsi_ctx, 20);
- 
-@@ -104,6 +112,7 @@ static int icna3520_init_sequence(struct panel_info *pinfo)
- {
- 	struct mipi_dsi_multi_context dsi_ctx = { .dsi = pinfo->dsi };
- 	struct drm_dsc_picture_parameter_set pps;
-+	u8 *pps_ptr = (u8 *)&pps;
- 
- 	pinfo->dsi->mode_flags |= MIPI_DSI_MODE_LPM;
- 
-@@ -133,7 +142,14 @@ static int icna3520_init_sequence(struct panel_info *pinfo)
- 	mipi_dsi_generic_write_seq_multi(&dsi_ctx, 0xB2, 0x24);
- 
- 	drm_dsc_pps_payload_pack(&pps, &pinfo->desc->dsc);
--	mipi_dsi_picture_parameter_set_multi(&dsi_ctx, &pps);
-+	mipi_dsi_generic_write_seq_multi(&dsi_ctx, 0x9F, 0x01);
-+	mipi_dsi_generic_write_seq_multi(&dsi_ctx, 0xC0, 0x1A, 0x71);
-+
-+	mipi_dsi_dcs_write(dsi_ctx.dsi, 0xC1, pps_ptr, 32);
-+	mipi_dsi_dcs_write(dsi_ctx.dsi, 0xC2, pps_ptr + 32, 32);
-+	mipi_dsi_dcs_write(dsi_ctx.dsi, 0xC3, pps_ptr + 64, 24);
-+
-+	mipi_dsi_generic_write_seq_multi(&dsi_ctx, 0xFD, 0xA5, 0xA5);
- 
- 	mipi_dsi_msleep(&dsi_ctx, 20);
- 
-
+ drivers/gpu/drm/panel/panel-chipwealth-ch13726a.c | 17 ++---------------
+ 1 file changed, 2 insertions(+), 15 deletions(-)
 ---
 base-commit: 15908e5a31434d8e401f705a065ad534c8a6b22a
-change-id: 20261209-icna35xx-pps-b0bd6f008e75
+change-id: 20261209-ch13726a-drop-120-f513084bc2d5
 
 Best regards,
 -- 
