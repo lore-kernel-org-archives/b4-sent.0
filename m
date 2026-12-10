@@ -1,131 +1,195 @@
-From: Etienne Tomiak <etienne.tomiak@etk-conseil.fr>
-Date: Thu, 10 Dec 2026 17:31:52 +0000
-Subject: [PATCH] of: address: Quiet the error when crossing a #size-cells =
- <0> bus
+From: Christopher Griffin <christophergriffin05@gmail.com>
+Date: Thu, 10 Dec 2026 11:59:20 -0600
+Subject: [PATCH ath-next] wifi: ath12k: set the country again after a
+ firmware recovery
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261210-of-address-size-cells-0-v1-1-286b5257db40@etk-conseil.fr>
-X-B4-Tracking: v=1; b=H4sIAAAAAAAC/yXMQQ6CMBBG4auQWTtJW42oVzEuoPMXxhAwHTRGw
- t2tsvwW7y1kyAqjS7VQxktNp7HA7yqKfTN2YJViCi4cfXBnnhI3IhlmbPoBRwyDseM21P4kB0G
- SPZX6kZH0/T9fb5vt2d4R59+O1vULGrUKhHsAAAA=
-X-Change-ID: 20261209-of-address-size-cells-0-b2718d4defd3
-To: Rob Herring <robh@kernel.org>, Saravana Kannan <saravanak@kernel.org>, 
- Marek Szyprowski <m.szyprowski@samsung.com>
-Cc: devicetree@vger.kernel.org, linux-kernel@vger.kernel.org, 
- Etienne Tomiak <etienne.tomiak@etk-conseil.fr>
+Message-Id: <20261210-b4-ath12k-recovery-country-v1-1-ffca166da234@gmail.com>
+X-B4-Tracking: v=1; b=H4sIAHfoGmsC/yWM0QqDMAxFf0XyvIANMt1+ZezBxjizQTvSKg7x3
+ 1e3p8vhcs4GSUwlwbXawGTRpDEUcKcKeOrDQ1CHwkA1nR3VHfoG+zw5eqEJx0XsgxznkI/1F/J
+ tOzJ3A5TA22TU9Re/QZEwyJrh/n/S7J/C+WjDvn8BdL3cG4gAAAA=
+X-Change-ID: 20261208-b4-ath12k-recovery-country-cb92b77fcc8d
+To: Jeff Johnson <jjohnson@kernel.org>
+Cc: Baochen Qiang <baochen.qiang@oss.qualcomm.com>, 
+ Vasanthakumar Thiagarajan <vasanthakumar.thiagarajan@oss.qualcomm.com>, 
+ Jeff Johnson <jeff.johnson@oss.qualcomm.com>, 
+ P Praneesh <praneesh.p@oss.qualcomm.com>, 
+ Sriram R <sriram.ramachandran@oss.qualcomm.com>, 
+ Karthikeyan Periyasamy <karthikeyan.periyasamy@oss.qualcomm.com>, 
+ Kalle Valo <kvalo@kernel.org>, linux-wireless@vger.kernel.org, 
+ ath12k@lists.infradead.org, 
+ Christopher Griffin <christophergriffin05@gmail.com>
 X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1796923911; l=4809;
- i=etienne.tomiak@etk-conseil.fr; s=20261209; h=from:subject:message-id;
- bh=BlnMzw18P7zaa1ndk0a7aJoUKmiL78XDFH7KNXUCBa8=;
- b=Iuy+ftHKhsWhXgNJAfV/8WdAHrZfzTHnKetCkZL/Nv22oOFeqUU+GNLQp55Fb64CVKgADngyZ
- r8o4Rbf2gpyBfgnHIiX3AFRE2joxGH9fyh9XK9OxVEqz+MmF+UC6LOn
-X-Developer-Key: i=etienne.tomiak@etk-conseil.fr; a=ed25519;
- pk=vYV2VVS7RQ0y0K/HmcwUJEhXKIHmz0OzsB1AAMifFmk=
-X-Endpoint-Received: by B4 Relay for etienne.tomiak@etk-conseil.fr/20261209 with auth_id=1812
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1796925559; l=7542;
+ i=christophergriffin05@gmail.com; s=20261024; h=from:subject:message-id;
+ bh=UqjUVPCEK0A38rIvCNbi5b7vjWbIaLNJHfzLmJCD7bI=;
+ b=TgtDpS9L1hsEp/LY2A8LYS2nh0+nE6MEzneCnhqft7Q5l41fe1bh1h+GvqI8L2JigzKhQqEz0
+ 0Ab9vcHMApAA++jxo5JJwXa8gv8/wAafM/acsAyGgFQ2GZ7rf0OcVM5
+X-Developer-Key: i=christophergriffin05@gmail.com; a=ed25519;
+ pk=oa9tkTNpiGoFWdGvpDHXLSobApmsh9BfrJRJrRJAvWA=
+X-Endpoint-Received: by B4 Relay for christophergriffin05@gmail.com/20261024 with auth_id=1309
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-Devices created by of_platform_populate() below a node that sits on a
-bus with #size-cells = <0> have "reg" values local to that node: the
-functions of an MFD on I2C, SPI or SPMI that describe register windows,
-or MTD partitions below a NAND chip select. of_device_alloc() (through
-of_address_count()) and of_device_make_bus_id() still try to translate
-them to CPU addresses. The translation fails as expected, but the walk
-up the tree reaches the #size-cells = <0> level and logs an error. For
-example, on the ASUS GT-AC5300 (bcm4908-asus-gt-ac5300.dts):
+After a firmware crash the firmware starts again in its default
+country. ath12k_mac_op_reconfig_complete() sends the country the user
+had set, but only on devices with current_cc_support, which set it
+with WMI_SET_CURRENT_COUNTRY_CMDID: only they store it in ar->alpha2.
+The other devices, QCN9274 among them, set it with
+WMI_SET_INIT_COUNTRY_CMDID and keep nothing, so after a recovery the
+firmware stays in its default country.
 
-  OF: Bad cell count for /bus@ff800000/nand-controller@1800/nand@0/partitions
+Its regulatory event is not dropped either, because a regd from a user
+request exists (ath12k_reg_validate_reg_info()), and can replace that
+regd on the wiphy. Seen on an AP with two QCN9274 cards that start in
+US and were set to DE: after a forced firmware crash "iw reg get"
+shows the global domain DE and the recovered phy as "country US:
+DFS-FCC", with the US channel list and power limits, while hostapd
+goes on as it was configured for DE.
 
-This is printed twice for each device created from a
-"brcm,bcm4908-firmware" partition, and once more when the NVMEM layout
-device of partition@0 is named with of_device_make_bus_id(). Out of
-tree, the Apple iPad mini 2 prints it nine times at boot for the
-children of its Dialog D2089 PMIC, an I2C device.
+Store the requested country for both commands in the regulatory
+notifier, and send it again after a restart with the command that set
+it. The firmware answers with a regulatory event for that country.
+ath12k_regd_update() skips it while ah->regd_updated is set, which it
+can be at that point: from before the crash, or from the update that
+the interface re-add queues with the default regd, when that one runs
+after the state is ON again. So clear the flag before sending, as the
+notifier does. The current_cc_support path is not changed.
 
-The DT is valid. As the comment above __of_translate_address() says,
-crossing a level with #size-cells = 0 means that the address cannot be
-translated. When the node itself sits on such a bus, this is already
-logged at debug level since commit d9c6866be8a1 ("of: kill off
-of_can_translate_address"). Only the check in the upward walk still
-uses pr_err().
+Commit dcfebfd4c8dc ("wifi: ath12k: store and send country code to
+firmware after recovery") did this for the current_cc_support path.
 
-Use pr_debug() there too when the parent bus has a valid #address-cells
-and #size-cells = <0>. The translation still returns OF_BAD_ADDR, so
-device names and resources do not change. Other invalid cell counts are
-still reported as errors.
+With the change each phy keeps its country through a forced crash of
+its card, with DE set and with US set: its "iw phy" output is the same
+as before, and "iw event" shows one regulatory change per recovery, to
+the country that was set. An AP on channel 13, which the firmware does
+not have in US, comes back on that channel with and without the
+change. Without it the phy then lists the channel as disabled, the
+transmit power reads 20 dBm where 16 dBm is configured, and hostapd
+logs "Failed to set beacon parameters" for its beacon updates.
 
-Link: https://lore.kernel.org/all/f4d9a3e1-bb7f-353f-44e1-501fd7985b37@gmail.com/
-Signed-off-by: Etienne Tomiak <etienne.tomiak@etk-conseil.fr>
+The change and this message were written with Claude, an AI coding
+assistant.
+
+Tested-on: QCN9274 hw2.0 PCI WLAN.WBE.1.6-01243-QCAHKSWPL_SILICONZ-1
+
+Fixes: d889913205cf ("wifi: ath12k: driver for Qualcomm Wi-Fi 7 devices")
+Signed-off-by: Christopher Griffin <christophergriffin05@gmail.com>
 ---
-The OrchardLinux maintainer suggested asking here first whether this
-should be quieted in address.c, or whether the creation of MFD child
-devices should skip the translation instead:
-https://github.com/OrchardLinux/orchard/issues/713
+Found on an IPQ5332 access point with two QCN9274 hw2.0 cards, one
+for 2.4 GHz and one for 5 GHz and 6 GHz, running OpenWrt with Linux
+6.18 and ath12k from backports 7.2, where the same change runs. On
+ath-next it is compile-tested only (x86_64, W=1).
 
-This patch does the former. It extends what d9c6866be8a1 did for a node
-sitting directly on a #size-cells = <0> bus, and one change covers all
-callers: of_device_alloc(), of_device_make_bus_id() and the NVMEM layout
-devices. Skipping the translation would need a helper similar to the
-of_can_translate_address() removed by d9c6866be8a1, called from
-of_device_alloc() and of_device_make_bus_id(). I can send that version
-instead if you prefer it.
+Tests there, APs up on all three bands, one card at a time crashed
+with "echo assert > simulate_fw_crash":
 
-Testing, on top of robh/for-next:
-- A local OF unittest case (not part of this patch) populates two
-  children of a node on a #size-cells = <0> bus, on QEMU arm64 virt.
-  Without this patch the boot log has 4 "OF: Bad cell count" errors,
-  with it none. The device names and resource counts are the same, and
-  the unittest results are the same.
-- drivers/of/ builds with W=1 for arm64 and x86_64 without new warnings.
-- The BCM4908 numbers above come from the code and the compiled DTB.
-  They are not tested on hardware.
+- unchanged driver, country DE: after its crash the phy of the card is
+  "country US: DFS-FCC" and its channel lines in "iw phy" are those of
+  "iw reg set US". The other card keeps DE until its own crash.
+- with the patch, country DE, one crash per card: the phy stays DE and
+  its "iw phy" output is identical to the one before the crash. "iw
+  event" shows one regulatory change in the recovery, "set to DE by a
+  driver request", when the radio is up again.
+- with the patch, country US, which is the default of this firmware,
+  one crash per card: the same, with one change "set to US".
+- country DE, the 2.4 GHz AP on channel 13, which the firmware does
+  not have in US. Unchanged driver: the AP comes back on channel 13
+  and the firmware reports 97 beacons sent in 10 s (98 before the
+  crash). The phy is US and lists channel 13 as disabled, "iw dev"
+  shows 20 dBm where 16 dBm is configured, and hostapd logs "Failed to
+  set beacon parameters": of the 5652 beacon updates asked of hostapd
+  in a loop through that round, 5023 failed. With the patch: channel
+  13, 97 beacons, the phy DE, 16 dBm, and none of 3628 beacon updates
+  failed.
 
-Tested on an Apple iPad mini 2, with the OrchardLinux kernel (7.3-rc1
-based, out of tree) plus this patch, booted from RAM:
-- The 9 "OF: Bad cell count for .../pmic@3c" errors are gone, and
-  the boot log has no other message at error level or above.
-- The same 11 platform devices are created below the PMIC, with the
-  same names and drivers. Lockdep reports nothing.
-- With dyndbg="file drivers/of/address.c +p", the 9 messages are
-  back at debug level, while translating the 4 child nodes. The
-  other debug messages with the same text come from the existing
-  pr_debug() for the PMIC node itself, which this patch does not
-  touch.
+The US and channel 13 runs used a form of the patch that cleared
+ah->regd_updated before the test of current_cc_support, not in the
+else branch. For these cards that is the same code. The DE run was
+done with both forms.
 
-The analysis, this patch and its changelog were prepared with the help
-of AI coding assistants: OpenAI Codex (gpt-6.2) for the first analysis,
-and Claude Code (claude-opus-5-5) for this patch, the test case and the
-changelog.
+Not touched:
+
+- A crash while no interface is up. mac80211 does not call
+  reconfig_complete then, and the phy shows the default country, which
+  is what the firmware has, until the country is set again.
+- Between the restart of the interfaces and the regulatory event of
+  the country sent again, the firmware runs with its default country.
+  In the channel 13 test it did not refuse the vdev start in that
+  state. Sending the country before mac80211 restarts the interfaces
+  would close that window; this patch keeps the place that
+  dcfebfd4c8dc chose.
+- The current_cc_support path: no such device here.
+- ath11k has the same two paths (ath11k_reg_notifier() stores the
+  country for current_cc_support only, and
+  ath11k_mac_op_reconfig_complete() sends it for those only). Not
+  tested, not changed.
 ---
- drivers/of/address.c | 9 ++++++++-
- 1 file changed, 8 insertions(+), 1 deletion(-)
+ drivers/net/wireless/ath/ath12k/mac.c | 26 ++++++++++++++++++++------
+ drivers/net/wireless/ath/ath12k/reg.c |  4 +++-
+ 2 files changed, 23 insertions(+), 7 deletions(-)
 
-diff --git a/drivers/of/address.c b/drivers/of/address.c
-index 499d37cea..4f3c1ce67 100644
---- a/drivers/of/address.c
-+++ b/drivers/of/address.c
-@@ -560,7 +560,14 @@ static u64 __of_translate_address(struct device_node *node,
- 			return OF_BAD_ADDR;
- 		pbus->count_cells(dev, &pna, &pns);
- 		if (!OF_CHECK_COUNTS(pna, pns)) {
--			pr_err("Bad cell count for %pOF\n", dev);
-+			/*
-+			 * #size-cells = <0> (I2C, SPI, ...) is valid, it just
-+			 * means that the address is not translatable.
-+			 */
-+			if (OF_CHECK_ADDR_COUNT(pna) && !pns)
-+				pr_debug("Bad cell count for %pOF\n", dev);
-+			else
-+				pr_err("Bad cell count for %pOF\n", dev);
- 			return OF_BAD_ADDR;
+diff --git a/drivers/net/wireless/ath/ath12k/mac.c b/drivers/net/wireless/ath/ath12k/mac.c
+index fc0e30c5162aa..44a336e953012 100644
+--- a/drivers/net/wireless/ath/ath12k/mac.c
++++ b/drivers/net/wireless/ath/ath12k/mac.c
+@@ -13796,13 +13796,27 @@ ath12k_mac_op_reconfig_complete(struct ieee80211_hw *hw,
+ 		ath12k_warn(ar->ab, "pdev %d successfully recovered\n",
+ 			    ar->pdev->pdev_id);
+ 
+-		if (ar->ab->hw_params->current_cc_support &&
+-		    ar->alpha2[0] != 0 && ar->alpha2[1] != 0) {
+-			struct wmi_set_current_country_arg arg = {};
+-
+-			memcpy(&arg.alpha2, ar->alpha2, 2);
++		if (ar->alpha2[0] != 0 && ar->alpha2[1] != 0) {
+ 			reinit_completion(&ar->regd_update_completed);
+-			ath12k_wmi_send_set_current_country_cmd(ar, &arg);
++
++			if (ar->ab->hw_params->current_cc_support) {
++				struct wmi_set_current_country_arg arg = {};
++
++				memcpy(&arg.alpha2, ar->alpha2, 2);
++				ath12k_wmi_send_set_current_country_cmd(ar, &arg);
++			} else {
++				struct ath12k_wmi_init_country_arg arg = {};
++
++				/* Let the regd of this country replace the
++				 * one of the default country.
++				 */
++				ah->regd_updated = false;
++
++				arg.flags = ALPHA_IS_SET;
++				memcpy(&arg.cc_info.alpha2, ar->alpha2, 2);
++				arg.cc_info.alpha2[2] = 0;
++				ath12k_wmi_send_init_country_cmd(ar, &arg);
++			}
  		}
  
+ 		if (ab->is_reset) {
+diff --git a/drivers/net/wireless/ath/ath12k/reg.c b/drivers/net/wireless/ath/ath12k/reg.c
+index ac60515492680..4a1b123e0ed09 100644
+--- a/drivers/net/wireless/ath/ath12k/reg.c
++++ b/drivers/net/wireless/ath/ath12k/reg.c
+@@ -106,9 +106,11 @@ ath12k_reg_notifier(struct wiphy *wiphy, struct regulatory_request *request)
+ 	for_each_ar(ah, ar, i) {
+ 		reinit_completion(&ar->regd_update_completed);
+ 
++		/* Sent again after a firmware recovery */
++		memcpy(&ar->alpha2, request->alpha2, 2);
++
+ 		if (ar->ab->hw_params->current_cc_support) {
+ 			memcpy(&current_arg.alpha2, request->alpha2, 2);
+-			memcpy(&ar->alpha2, &current_arg.alpha2, 2);
+ 			ret = ath12k_wmi_send_set_current_country_cmd(ar, &current_arg);
+ 			if (ret)
+ 				ath12k_warn(ar->ab,
 
 ---
-base-commit: 630003ff92cf170953cbdfa40408eb9b5f24363c
-change-id: 20261209-of-address-size-cells-0-b2718d4defd3
+base-commit: 3a63af4482e09a10b0084e6b0d974f3767247e61
+change-id: 20261208-b4-ath12k-recovery-country-cb92b77fcc8d
 
 Best regards,
 --  
-Etienne Tomiak <etienne.tomiak@etk-conseil.fr>
+Christopher Griffin <christophergriffin05@gmail.com>
 
