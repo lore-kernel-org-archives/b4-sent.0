@@ -1,22 +1,23 @@
 From: Daniel Turull <daniel.turull@ericsson.com>
-Date: Thu, 10 Dec 2026 09:39:39 +0000
-Subject: [meta-webserver][PATCH] nginx,spawn-fcgi: use https for SRC_URI
+Date: Thu, 10 Dec 2026 09:41:40 +0000
+Subject: [meta-xfce][PATCH] rodent-icon-theme,xfce4-panel-profiles: use
+ https for SRC_URI
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261210-https_meta-webserver-v1-1-dc5fed1c0c72@ericsson.com>
-X-B4-Tracking: v=1; b=H4sIAFtzGmsC/1XMQQ6CMBBG4auQWdsEGinBqxBiOvgjYyKSTkUTw
- t2tsGL5Ft9bSBEESpdsoYBZVF5jiuKUUTf48Q4jt9Rkc+sKm9dmiHHS6xPRmw846RnBlHwuXe0
- 8VxVTolNAL99t27R765sf6OL/1Rx1S+v6A4vEVB2IAAAA
-X-Change-ID: 20261209-https_meta-webserver-5b45696ab77b
+Message-Id: <20261210-https_meta-xfce-v1-1-7dea572406aa@ericsson.com>
+X-B4-Tracking: v=1; b=H4sIANNzGmsC/6tWKk4tykwtVrJSqFYqSi3LLM7MzwNyDHUUlJIzE
+ vPSU3UzU4B8JSMDIzNDIwNL3YySkoLi+NzUkkTdirTkVN0kMwtzAyOLlBQTA1MloK6CotS0zAq
+ widGxEH5xaVJWanIJyJhouMZYpdpaAHwtd0F+AAAA
+X-Change-ID: 20261209-https_meta-xfce-b687028dd405
 To: openembedded-devel@lists.openembedded.org
 Cc: Daniel Turull <daniel.turull@ericsson.com>
 X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1796895584; l=2081;
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1796895704; l=2261;
  i=daniel.turull@ericsson.com; s=20261019; h=from:subject:message-id;
- bh=LxhRnlBKJGKTRbEFc3tMe8mg0vrIc3JvTPzXoxvKhYQ=;
- b=q+aoYuyKbaARbONAWarPi/OV8ftxz1wvHjdDloEoIJwcp2WzXThWB/vM/Tg/+R3VGJgNCpn3V
- hcyYR4nbwl6AwHfaHVginX20G4mJS7hOkcKm6UpIxI6ik6KBORZQLfR
+ bh=qpypTIIypMTIeDamPFGGGHhAw+JREOz1Xq8jwnRA0eY=;
+ b=vWvolQK6T08c81wJf3xeC8R65CtIePOCm7eAbFo5W1ykjbrm5DhH4fJEzQN+3cXzXuvmdEGR8
+ SZvgwj1RBH7D+YE8mQLHrEA2zTKz7qVuDiNx9ozfwl8CbYd995z2ZbB
 X-Developer-Key: i=daniel.turull@ericsson.com; a=ed25519;
  pk=1QF/qsfvjFl7t7iTI/kFZLai0GKLGnc1IqJ5WJopBbY=
 X-Endpoint-Received: by B4 Relay for daniel.turull@ericsson.com/20261019 with auth_id=1240
@@ -26,47 +27,47 @@ Neither the git:// protocol nor plain http protects the integrity or
 confidentiality of a download. Use https instead, with protocol=https
 for git sources.
 
-Recipes: nginx, spawn-fcgi
+Recipes: rodent-icon-theme, xfce4-panel-profiles
 
 Each was verified with 'bitbake -c fetch' from an empty DL_DIR.
 
 AI-Generated: Uses Kiro
 Signed-off-by: Daniel Turull <daniel.turull@ericsson.com>
 ---
- meta-webserver/recipes-httpd/nginx/nginx.inc                  | 2 +-
- meta-webserver/recipes-support/spawn-fcgi/spawn-fcgi_1.6.6.bb | 2 +-
+ .../recipes-apps/xfce4-panel-profiles/xfce4-panel-profiles_1.1.1.bb     | 2 +-
+ meta-xfce/recipes-art/rodent-icon-theme/rodent-icon-theme_5.0.bb        | 2 +-
  2 files changed, 2 insertions(+), 2 deletions(-)
 
-diff --git a/meta-webserver/recipes-httpd/nginx/nginx.inc b/meta-webserver/recipes-httpd/nginx/nginx.inc
-index 81919b9eb1..a64e92cccd 100644
---- a/meta-webserver/recipes-httpd/nginx/nginx.inc
-+++ b/meta-webserver/recipes-httpd/nginx/nginx.inc
-@@ -12,7 +12,7 @@ SECTION = "net"
- DEPENDS = "libpcre2 zlib"
+diff --git a/meta-xfce/recipes-apps/xfce4-panel-profiles/xfce4-panel-profiles_1.1.1.bb b/meta-xfce/recipes-apps/xfce4-panel-profiles/xfce4-panel-profiles_1.1.1.bb
+index 24c96ea788..0841789b35 100644
+--- a/meta-xfce/recipes-apps/xfce4-panel-profiles/xfce4-panel-profiles_1.1.1.bb
++++ b/meta-xfce/recipes-apps/xfce4-panel-profiles/xfce4-panel-profiles_1.1.1.bb
+@@ -10,7 +10,7 @@ REQUIRED_DISTRO_FEATURES = "x11 gobject-introspection-data"
  
- SRC_URI = " \
--    http://nginx.org/download/nginx-${PV}.tar.gz \
-+    https://nginx.org/download/nginx-${PV}.tar.gz \
-     file://nginx-cross.patch \
-     file://0001-Allow-the-overriding-of-the-endianness-via-the-confi.patch \
-     file://nginx.conf \
-diff --git a/meta-webserver/recipes-support/spawn-fcgi/spawn-fcgi_1.6.6.bb b/meta-webserver/recipes-support/spawn-fcgi/spawn-fcgi_1.6.6.bb
-index 5ad93ebc69..7831d5dce8 100644
---- a/meta-webserver/recipes-support/spawn-fcgi/spawn-fcgi_1.6.6.bb
-+++ b/meta-webserver/recipes-support/spawn-fcgi/spawn-fcgi_1.6.6.bb
-@@ -4,7 +4,7 @@ HOMEPAGE = "http://redmine.lighttpd.net/projects/spawn-fcgi"
- LICENSE = "BSD-3-Clause"
- LIC_FILES_CHKSUM = "file://COPYING;md5=e4dac5c6ab169aa212feb5028853a579"
+ DEPENDS += "intltool-native"
  
--SRC_URI = "http://download.lighttpd.net/spawn-fcgi/releases-1.6.x/spawn-fcgi-${PV}.tar.gz"
-+SRC_URI = "https://download.lighttpd.net/spawn-fcgi/releases-1.6.x/spawn-fcgi-${PV}.tar.gz"
+-SRC_URI = "http://archive.xfce.org/src/apps/${BPN}/1.1/${BP}.tar.xz"
++SRC_URI = "https://archive.xfce.org/src/apps/${BPN}/1.1/${BP}.tar.xz"
+ SRC_URI[sha256sum] = "0126373a03778bb4894afa151de28d36bfc563ddab96d3bd7c63962350d34ba2"
  
- SRC_URI[sha256sum] = "4ffe2e9763cf71ca52c3d642a7bfe20d6be292ba0f2ec07a5900c3110d0e5a85"
+ do_configure() {
+diff --git a/meta-xfce/recipes-art/rodent-icon-theme/rodent-icon-theme_5.0.bb b/meta-xfce/recipes-art/rodent-icon-theme/rodent-icon-theme_5.0.bb
+index 9d8cf7a457..f69c57e740 100644
+--- a/meta-xfce/recipes-art/rodent-icon-theme/rodent-icon-theme_5.0.bb
++++ b/meta-xfce/recipes-art/rodent-icon-theme/rodent-icon-theme_5.0.bb
+@@ -4,7 +4,7 @@ LIC_FILES_CHKSUM = "file://COPYING;md5=8ca43cbc842c2336e835926c2166c28b"
  
+ inherit allarch autotools gtk-icon-cache
+ 
+-SRC_URI = "http://sourceforge.net/projects/xffm/files/${BPN}/${BPN}-${PV}.tar.gz"
++SRC_URI = "https://sourceforge.net/projects/xffm/files/${BPN}/${BPN}-${PV}.tar.gz"
+ SRC_URI[sha256sum] = "6ed00d16faa1f55b3bb7b13862de1d7f5cfd978b93e42487ded21595d0dbe208"
+ 
+ FILES:${PN} += "${datadir}/icons"
 
 ---
 base-commit: ff09a5f0e1d490fdaee69370dff55f6c0e706175
-change-id: 20261209-https_meta-webserver-5b45696ab77b
+change-id: 20261209-https_meta-xfce-b687028dd405
 
 Best regards,
 --  
