@@ -1,94 +1,136 @@
-From: Alexander Sowarka <alexander.sowarka@linaro.org>
-Date: Thu, 10 Dec 2026 12:57:49 -0300
-Subject: [PATCH 2/2] usb: misc: onboard_usb_dev: Add JMicron JMS581 bridge
+From: Gleb Pesin <dormancygrace@gmail.com>
+Subject: [PATCH RFC net-next v3 0/3] net: ethernet: mtk_eth_soc: add
+ support for the MT7620A/N frame engine
+Date: Thu, 10 Dec 2026 16:00:04 +0000
+Message-Id: <20261210-mt7620-ethernet-rfc-20261208-v3-0-f9325975190a@gmail.com>
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261210-add-jms581-dev-v1-2-26c6d085c2b0@linaro.org>
-References: <20261210-add-jms581-dev-v1-0-26c6d085c2b0@linaro.org>
-In-Reply-To: <20261210-add-jms581-dev-v1-0-26c6d085c2b0@linaro.org>
-To: Greg Kroah-Hartman <gregkh@linuxfoundation.org>, 
+X-B4-Tracking: v=1; b=H4sIAAAAAAAC/42OwW7CMBBEfwX53AXbcZykJySkfgBX1INjb4hR4
+ 4DtRlQo/44dJMSNHmd29s3cSEBvMZDP1Y14nGywo0ui+FgR3St3RLAmacIpl4zTGoZYSU4BY4/
+ eYQTfaXgea1VXtCiFxKYkCXH22Nnrgj+Q/dcue/nJ4TWS70cg/LYn1DGX5HOrAkLrldN9th51m
+ w4hRT1ewrMsh3sb4uj/lvUTW1r+N3RiQEGIVvCSGYnSbI+Dsj9rPQ7Lrom/wpo3MJ5gWDGhWV0
+ WxlSvsHme71Pfc+dlAQAA
+X-Change-ID: 20261208-mt7620-ethernet-rfc-20261208-8a8703546e95
+To: netdev@vger.kernel.org, Andrew Lunn <andrew+netdev@lunn.ch>, 
+ "David S. Miller" <davem@davemloft.net>, Eric Dumazet <edumazet@kernel.org>, 
+ Jakub Kicinski <kuba@kernel.org>, Paolo Abeni <pabeni@redhat.com>, 
  Rob Herring <robh@kernel.org>, Krzysztof Kozlowski <krzk+dt@kernel.org>, 
- Conor Dooley <conor+dt@kernel.org>, Matthias Kaehlcke <mka@chromium.org>
-Cc: linux-usb@vger.kernel.org, devicetree@vger.kernel.org, 
- linux-kernel@vger.kernel.org, 
- Alexander Sowarka <alexander.sowarka@linaro.org>
-X-Mailer: b4 0.14.3
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1796918289; l=3111;
- i=alexander.sowarka@linaro.org; s=20261210; h=from:subject:message-id;
- bh=L3a/G7VE43DwnE4FrqfjEuIdoU8D31r82vw8aHWo2hU=;
- b=Y1rBtxdiRdZPXW3SHqK7pwFkK6+4sPzZlO+XtzVxm1+cEZjlMSURA01+9MsX+cfclPEAhQq1n
- AuNV94GpSAMBiEFkWLMP4C1xTbkER0qodyMqCRg5QKEu/T8m39nlH8y
-X-Developer-Key: i=alexander.sowarka@linaro.org; a=ed25519;
- pk=oSYh11wid4qEzMbs6O8yuMq1qKM1+nALtONn8UHAEbA=
-X-Endpoint-Received: by B4 Relay for alexander.sowarka@linaro.org/20261210 with auth_id=1826
+ Conor Dooley <conor+dt@kernel.org>, 
+ Matthias Brugger <matthias.bgg@gmail.com>, 
+ AngeloGioacchino Del Regno <angelogioacchino.delregno@collabora.com>, 
+ Lorenzo Bianconi <lorenzo@kernel.org>, Felix Fietkau <nbd@nbd.name>, 
+ Philipp Zabel <p.zabel@pengutronix.de>, 
+ Russell King <linux@armlinux.org.uk>
+Cc: devicetree@vger.kernel.org, Ho Jie Feng <hjf3108@gmail.com>, 
+ linux-kernel@vger.kernel.org, linux-arm-kernel@lists.infradead.org, 
+ linux-mediatek@lists.infradead.org, Gleb Pesin <dormancygrace@gmail.com>
+X-Mailer: b4 0.16.0
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1796918404; l=4627;
+ i=dormancygrace@gmail.com; s=netdev; h=from:subject:message-id;
+ bh=ZY6ByqjdsO3veNWMTkZjxSkQvgTPfqTmwkm8ZKJ5iLY=;
+ b=2jiqgRzIBiOSSNfrhRiWfXtagIj3iTBz+ToCnP9qZ4ThPhwQ0ME5NtBE9/Z+iqLsiPQQbCX/S
+ yDQcX59GEInD0/YSLPhie92G0gmC8+Kot5swO6tR7Fif2mxvqtzfisp
+X-Developer-Key: i=dormancygrace@gmail.com; a=ed25519;
+ pk=A9dcnfxBrYDlj5dPQTucdRt6lwNSvfpq1s18faLUrSk=
+X-Endpoint-Received: by B4 Relay for dormancygrace@gmail.com/netdev with auth_id=1799
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-Add support for the JMicron JMS581 USB 3.2 Gen2x1 to SD /SD Express /
-SDUC bridge (VID 0x152d, PID 0x0581).
+The MT7620A and MT7620N use legacy PDMA descriptors and a single MAC
+connected to the integrated switch. The switch owns the MDIO bus.
+This series describes the frame engine in DT, adds support to
+mtk_eth_soc and reports CPU GDM1 errors and good frame counts. The
+conduit uses software traffic counters. TX checksum, segmentation,
+switch tagging and PPE are separate work.
 
-On boards where the bridge's reset line is controlled by a SoC GPIO,
-releasing reset before the upstream USB host/hub is running causes
-intermittent late enumeration and READ failures (ILLEGAL REQUEST / LBA
-OUT OF RANGE). Managing the device with onboard_usb_dev ensures reset
-is released only after the upstream hub is probed.
+The series applies to the mt7620/fe-prereqs-20261208 branch at:
 
-No public datasheet specifies the reset pulse width, but 10 ms has been
-tested reliably at both boot and runtime reset.
+  https://github.com/dormancygrace/net-next.git
 
-Signed-off-by: Alexander Sowarka <alexander.sowarka@linaro.org>
+That branch starts at net-next 32f501970f1d. It includes Ho Jie Feng's
+PDMA index reset and clock mask fixes (patches 1 and 7 of the RT3883
+series [1]), the two PDMA TX fixes now in net v2 [2], and three local
+changes for RX checksum toggling, probe cleanup and MAC removal. Alex
+Guo has posted a fix for the overlapping probe cleanup path [3].
+These prerequisites are available on the branch for testing.
+
+On a ZBT WE826-T2 (MT7620A rev 2 ECO 6), the CPU GDM1 destination
+read as 7 immediately after an FE reset. Setting just bits 2:0 to 7
+stopped unicast, broadcast and multicast delivery. Setting them back
+to zero restored all three. No other destination fields were needed.
+
+The Ethernet binding and the WE826-T2 DTB passed schema validation.
+The driver object builds with W=1 and KCFLAGS=-Werror on little-endian
+MIPS, arm64, x86 allmodconfig and x86 allyesconfig. On the board,
+the DSA user ports passed traffic with RX checksum off and on. Closing
+and reopening the conduit preserved statistics. Both ports then passed
+traffic again. Valid UDP checksums were accepted and bad checksums
+advanced both the hardware and link error counts. The FE also rebound
+with the conduit up and down. An instrumented build exercised probe
+unwind and a retry after reset deassertion failed. Runtime coverage is
+limited to MT7620A ECO 6.
+
+OpenAI Codex (GPT-6) assisted with the binding, driver and statistics
+changes. It was used to check review comments against the submitted
+base, prepare the edits and run builds and board tests.
+
+[1] https://patchwork.kernel.org/series/1233007/
+[2] https://patchwork.kernel.org/series/1237192/
+[3] https://patchwork.kernel.org/series/1234587/
+
 ---
- drivers/usb/misc/onboard_usb_dev.c | 2 ++
- drivers/usb/misc/onboard_usb_dev.h | 8 ++++++++
- 2 files changed, 10 insertions(+)
+Changes in v3:
+- Constrain the interrupt name and rule out unrelated MT7620 resources.
+- Use the integrated-switch phylink ops and avoid the NETSYS status
+  register on RX. Use the zero-initialized PDMA TX destination.
+- Balance clocks and runtime PM on probe failure. Preserve DMA mappings
+  until reset succeeds and program the three-bit GDMA1 destination.
+- Use standard link and MAC statistics. Keep only the checksum error
+  count private and serve statistics readers from the cached totals.
+- Link to v2: https://patch.msgid.link/20261209-mt7620-ethernet-rfc-20261208-v2-0-e714c1853dd7@gmail.com
 
-diff --git a/drivers/usb/misc/onboard_usb_dev.c b/drivers/usb/misc/onboard_usb_dev.c
-index c39b9c7de78d..a848cff4c8b2 100644
---- a/drivers/usb/misc/onboard_usb_dev.c
-+++ b/drivers/usb/misc/onboard_usb_dev.c
-@@ -583,6 +583,7 @@ static struct platform_driver onboard_dev_driver = {
- #define VENDOR_ID_CORECHIPS	0x3431
- #define VENDOR_ID_CYPRESS	0x04b4
- #define VENDOR_ID_GENESYS	0x05e3
-+#define VENDOR_ID_JMICRON	0x152d
- #define VENDOR_ID_MICROCHIP	0x0424
- #define VENDOR_ID_PARADE	0x1da0
- #define VENDOR_ID_PROLIFIC	0x067b
-@@ -687,6 +688,7 @@ static const struct usb_device_id onboard_dev_id_table[] = {
- 	{ USB_DEVICE(VENDOR_ID_GENESYS, 0x0625) }, /* Genesys Logic GL3590 USB 3.2 HUB */
- 	{ USB_DEVICE(VENDOR_ID_GENESYS, 0x0629) }, /* Genesys Logic GL3525 USB 3.2 HUB */
- 	{ USB_DEVICE(VENDOR_ID_GENESYS, 0x0630) }, /* Genesys Logic GL3525 USB 2.0 HUB */
-+	{ USB_DEVICE(VENDOR_ID_JMICRON, 0x0581) }, /* JMicron JMS581 USB storage bridge */
- 	{ USB_DEVICE(VENDOR_ID_MICROCHIP, 0x2412) }, /* USB2412 USB 2.0 HUB */
- 	{ USB_DEVICE(VENDOR_ID_MICROCHIP, 0x2422) }, /* USB2422 USB 2.0 HUB */
- 	{ USB_DEVICE(VENDOR_ID_MICROCHIP, 0x2514) }, /* USB2514B USB 2.0 HUB */
-diff --git a/drivers/usb/misc/onboard_usb_dev.h b/drivers/usb/misc/onboard_usb_dev.h
-index ab99bf28649e..d08f1778647f 100644
---- a/drivers/usb/misc/onboard_usb_dev.h
-+++ b/drivers/usb/misc/onboard_usb_dev.h
-@@ -142,6 +142,13 @@ static const struct onboard_dev_pdata usb_a_conn_data = {
- 	.supply_names = { "vbus" },
- };
- 
-+static const struct onboard_dev_pdata jmicron_jms581_data = {
-+	.reset_us = 10000,
-+	.num_supplies = 1,
-+	.supply_names = { "vdd" },
-+	.is_hub = false,
-+};
-+
- static const struct onboard_dev_pdata vialab_vl817_data = {
- 	.reset_us = 10,
- 	.num_supplies = 1,
-@@ -208,6 +215,7 @@ static const struct of_device_id onboard_dev_match[] = {
- 	{ .compatible = "usbbda,5411", .data = &realtek_rts5411_data, },
- 	{ .compatible = "usbbda,414", .data = &realtek_rts5411_data, },
- 	{ .compatible = "usbbda,5414", .data = &realtek_rts5411_data, },
-+	{ .compatible = "usb152d,581", .data = &jmicron_jms581_data, },
- 	{ .compatible = "usb1a40,0101", .data = &vialab_vl817_data, },
- 	{ .compatible = "usb1a86,8091", .data = &wch_ch334_data, },
- 	{ .compatible = "usb1da0,5511", .data = &parade_ps5511_data, },
+Changes in v2:
+- Use maxItems: 1 for MT7620 reset-names. The common list already
+  specifies "fe" in the first position (Conor Dooley).
+- Shorten two comments and wrap the maximum RX length call to address
+  the netdev checkpatch warnings.
+- Link to v1: https://patch.msgid.link/20261208-mt7620-ethernet-rfc-20261208-v1-0-44b4251d6e6d@gmail.com
 
--- 
-2.56.1
+To: Andrew Lunn <andrew+netdev@lunn.ch>
+To: "David S. Miller" <davem@davemloft.net>
+To: Eric Dumazet <edumazet@kernel.org>
+To: Jakub Kicinski <kuba@kernel.org>
+To: Paolo Abeni <pabeni@redhat.com>
+To: Rob Herring <robh@kernel.org>
+To: Krzysztof Kozlowski <krzk+dt@kernel.org>
+To: Conor Dooley <conor+dt@kernel.org>
+To: Matthias Brugger <matthias.bgg@gmail.com>
+To: AngeloGioacchino Del Regno <angelogioacchino.delregno@collabora.com>
+To: Lorenzo Bianconi <lorenzo@kernel.org>
+To: Felix Fietkau <nbd@nbd.name>
+To: Philipp Zabel <p.zabel@pengutronix.de>
+To: Russell King <linux@armlinux.org.uk>
+Cc: netdev@vger.kernel.org
+Cc: devicetree@vger.kernel.org
+Cc: linux-kernel@vger.kernel.org
+Cc: linux-arm-kernel@lists.infradead.org
+Cc: linux-mediatek@lists.infradead.org
+
+---
+Gleb Pesin (3):
+      dt-bindings: net: mediatek,net: add the MT7620 frame engine
+      net: ethernet: mtk_eth_soc: add the MT7620A/N frame engine
+      net: ethernet: mtk_eth_soc: report MT7620 CPU GDM1 statistics
+
+ .../devicetree/bindings/net/mediatek,net.yaml      |  55 ++-
+ drivers/net/ethernet/mediatek/mtk_eth_soc.c        | 380 +++++++++++++++++++--
+ drivers/net/ethernet/mediatek/mtk_eth_soc.h        |   9 +
+ 3 files changed, 417 insertions(+), 27 deletions(-)
+---
+base-commit: 16442823c8cff3db0768358c89d0f44bff5f2ea5
+change-id: 20261208-mt7620-ethernet-rfc-20261208-8a8703546e95
+
+Best regards,
+--  
+Gleb Pesin <dormancygrace@gmail.com>
 
