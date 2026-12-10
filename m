@@ -1,11 +1,11 @@
 From: James Sawyer <james@jamessawyer.co.uk>
-Date: Thu, 10 Dec 2026 14:38:53 +0000
-Subject: [PATCH RFC net-next 1/2] ipv4: ignore ICMP PMTU updates for local
- routes
+Date: Thu, 10 Dec 2026 14:38:54 +0000
+Subject: [PATCH RFC net-next 2/2] ipv6: ignore ICMPv6 PMTU updates for
+ local routes
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261210-local-route-icmp-pmtu-v1-1-7ea407a05d22@jamessawyer.co.uk>
+Message-Id: <20261210-local-route-icmp-pmtu-v1-2-7ea407a05d22@jamessawyer.co.uk>
 References: <20261210-local-route-icmp-pmtu-v1-0-7ea407a05d22@jamessawyer.co.uk>
 In-Reply-To: <20261210-local-route-icmp-pmtu-v1-0-7ea407a05d22@jamessawyer.co.uk>
 To: David Ahern <dsahern@kernel.org>, Ido Schimmel <idosch@nvidia.com>, 
@@ -15,68 +15,56 @@ To: David Ahern <dsahern@kernel.org>, Ido Schimmel <idosch@nvidia.com>,
 Cc: netdev@vger.kernel.org, Julian Anastasov <ja@ssi.bg>, 
  lvs-devel@vger.kernel.org, James Sawyer <james@jamessawyer.co.uk>
 X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1796913537; l=2301;
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1796913537; l=1679;
  i=james@jamessawyer.co.uk; s=20261203; h=from:subject:message-id;
- bh=YOF7jR32Xc+oqlMDQc76ZG/Xb34A51lYOQtFpdVuJu8=;
- b=nYyq6Ih2HCtdJHVNNT2a6Gx2p/fZFvZjqPlE5WwbzQ6TxnLcNOeFezaVfKzXuoCz8RHadyURv
- ctjEu0TkuJjAcMiLFw/qwjMC3uPuMZkgx1y7Pbyx46D4+DHcey3ZEQI
+ bh=8fU9iIAqRNqWgD5zp4gJO8POIW0KWo3/2FyCOb/PXRs=;
+ b=72+qishSGxKRDkaxXehVKc087gVyOSAjk04Pgzldn5H87jmGhK1dJD6PipfHZJ/iHBx2QAXWp
+ 1PLRBisEW80BW5l8Doxxpga8HDWtuO9mOJozpwRlnXu1wrNFLPsnxZC
 X-Developer-Key: i=james@jamessawyer.co.uk; a=ed25519;
  pk=97d0xHacZOmlJXs5Pj8Vv8mVWW2CBNhqBLMVT3VQjis=
 X-Endpoint-Received: by B4 Relay for james@jamessawyer.co.uk/20261203 with auth_id=1733
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-ipv4_update_pmtu() looks up the route for the packet quoted in an ICMP
-error and applies the reported MTU to it. icmp_err() (for a quoted echo
-reply), the UDP error handler when no socket matches, and the IPIP,
-GRE, VTI, ESP, AH, IPComp and xfrm interface error handlers all call it
-with nothing but the quoted header to go on. If the quoted destination
-is a local address, the lookup returns the local route and the
-exception is created on the loopback nexthop.
+ip6_update_pmtu() does the same for ICMPv6 Packet Too Big messages.
+icmpv6_err() calls it for any quoted ICMPv6 packet, and the tunnel
+error handlers call it with the quoted outer header. Since commit
+097576468448 ("ipv6: allow PMTU exceptions to local routes"), local
+routes accept exceptions, which IPVS needs for a local virtual IP.
+IPVS creates those through dst->ops->update_pmtu() and does not call
+ip6_update_pmtu().
 
-A local route only carries packets that are delivered locally or sent
-on by IPVS. IPVS updates the PMTU of a local virtual IP through
-dst->ops->update_pmtu() (maybe_update_pmtu()), and it only passes outer
-tunnel headers to ipv4_update_pmtu(). So an ICMP error that quotes a
-packet to a local address does not describe a path this host used.
+One Packet Too Big, MTU 1280, quoting an echo reply from one of the
+host's own addresses to itself:
 
-Any host that can reach another can use this to lower the PMTU of that
-host's 127.0.0.1, or of an address on lo. One fragmentation-needed
-error, MTU 600, quoting an echo reply from 127.0.0.1 to 127.0.0.1, on
-an otherwise default system:
+  $ ip -6 route get fd00:a11::2
+  local fd00:a11::2 from :: dev lo table local src fd00:a11::2 metric 0 expires 598sec mtu 1280 pref medium
 
-  $ ip route get 127.0.0.1
-  local 127.0.0.1 dev lo src 127.0.0.1 uid 0
-      cache <local> expires 599sec mtu 600
+The MSS of new local TCP connections to that address drops from 32732
+to 1208. A /128 address on lo is affected the same way; ::1 is not.
 
-The MSS of new loopback TCP connections drops from 32741 to 548, and
-DF UDP sends to 127.0.0.1 over 600 bytes fail with EMSGSIZE. A /32
-address on lo is affected the same way. The exception lasts
-ip_rt_mtu_expires and the next error renews it.
-
-Skip local routes in ipv4_update_pmtu(). Socket-based updates
-(ipv4_sk_update_pmtu(), tcp_v4_err()) are unchanged.
+Skip RTF_LOCAL routes in ip6_update_pmtu(). ip6_sk_update_pmtu() and
+the TCP path are unchanged.
 
 Signed-off-by: James Sawyer <james@jamessawyer.co.uk>
 ---
- net/ipv4/route.c | 6 +++++-
- 1 file changed, 5 insertions(+), 1 deletion(-)
+ net/ipv6/route.c | 5 ++++-
+ 1 file changed, 4 insertions(+), 1 deletion(-)
 
-diff --git a/net/ipv4/route.c b/net/ipv4/route.c
-index 02f043e67b71..9784b815d178 100644
---- a/net/ipv4/route.c
-+++ b/net/ipv4/route.c
-@@ -1138,7 +1138,11 @@ void ipv4_update_pmtu(struct sk_buff *skb, struct net *net, u32 mtu,
- 			 0);
- 	rt = __ip_route_output_key(net, &fl4);
- 	if (!IS_ERR(rt)) {
--		__ip_rt_update_pmtu(rt, &fl4, mtu);
-+		/* A local route only carries packets that are delivered locally
-+		 * or sent on by IPVS, which updates the route's PMTU itself.
-+		 */
-+		if (rt->rt_type != RTN_LOCAL)
-+			__ip_rt_update_pmtu(rt, &fl4, mtu);
- 		ip_rt_put(rt);
- 	}
+diff --git a/net/ipv6/route.c b/net/ipv6/route.c
+index d3c77941d2cf..1a326689c77c 100644
+--- a/net/ipv6/route.c
++++ b/net/ipv6/route.c
+@@ -3020,7 +3020,10 @@ void ip6_update_pmtu(struct sk_buff *skb, struct net *net, __be32 mtu,
+ 	};
+ 
+ 	dst = ip6_route_output(net, NULL, &fl6);
+-	if (!dst->error)
++	/* A local route only carries packets that are delivered locally
++	 * or sent on by IPVS, which updates the route's PMTU itself.
++	 */
++	if (!dst->error && !(dst_rt6_info(dst)->rt6i_flags & RTF_LOCAL))
+ 		__ip6_rt_update_pmtu(dst, NULL, iph, ntohl(mtu), true);
+ 	dst_release(dst);
  }
 
 -- 
