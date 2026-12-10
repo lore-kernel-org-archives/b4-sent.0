@@ -1,302 +1,66 @@
-From: Lorenzo Golluscio <gollusciolorenzo@gmail.com>
-Date: Thu, 10 Dec 2026 16:14:58 +0100
-Subject: [PATCH v3 2/2] clk: tests: Add orphan reparenting tests for
- CLK_OPS_PARENT_ENABLE
+From: Alexander Sowarka <alexander.sowarka@linaro.org>
+Subject: [PATCH 0/2] usb: misc: onboard_usb_dev: Add support for JMicron
+ JMS581
+Date: Thu, 10 Dec 2026 12:57:47 -0300
+Message-Id: <20261210-add-jms581-dev-v1-0-26c6d085c2b0@linaro.org>
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261210-clk-orphan-reparent-unprepared-v3-2-2dc7eb023221@gmail.com>
-References: <20261210-clk-orphan-reparent-unprepared-v3-0-2dc7eb023221@gmail.com>
-In-Reply-To: <20261210-clk-orphan-reparent-unprepared-v3-0-2dc7eb023221@gmail.com>
-To: Stephen Boyd <sboyd@kernel.org>, Brian Masney <bmasney+clk@redhat.com>, 
- Jerome Brunet <jbrunet+clk@baylibre.com>
-Cc: Brian Masney <masneyb@kernel.org>, linux-clk@vger.kernel.org, 
- Lorenzo Golluscio <gollusciolorenzo@gmail.com>
-X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1796915709; l=9645;
- i=gollusciolorenzo@gmail.com; s=default; h=from:subject:message-id;
- bh=fCU2B5r/oLxeVIKN53PF2jwyE6sh6Ph7AQJdUpYvKno=;
- b=B6GuLGdbqyDk/s6J+MYUT0kjy/WgL7SO1FStoHz/Cg6CpvBVxi0kTqZMirwHiKLmGah6ynHyD
- Va3R2/nA+SRBLpKFLbNiT2lnbrs2YJDO3E/xv7MHxCwWIlE88pfbSpc
-X-Developer-Key: i=gollusciolorenzo@gmail.com; a=ed25519;
- pk=vjvEHm9EM/iCs/65F4jmg3XrFaZZvYGvZQRkjy5izFE=
-X-Endpoint-Received: by B4 Relay for gollusciolorenzo@gmail.com/default with auth_id=1767
+X-B4-Tracking: v=1; b=H4sIAAAAAAAC/6tWKk4tykwtVrJSqFYqSi3LLM7MzwNyDHUUlJIzE
+ vPSU3UzU4B8JSMDIzNDI0MD3cSUFN2s3GJTC0PdlNQyIDZJSUm0NDZMMjJUAmoqKEpNy6wAGxg
+ dW1sLAJ1D7xNgAAAA
+X-Change-ID: 20261210-add-jms581-dev-de4dda931b21
+To: Greg Kroah-Hartman <gregkh@linuxfoundation.org>, 
+ Rob Herring <robh@kernel.org>, Krzysztof Kozlowski <krzk+dt@kernel.org>, 
+ Conor Dooley <conor+dt@kernel.org>, Matthias Kaehlcke <mka@chromium.org>
+Cc: linux-usb@vger.kernel.org, devicetree@vger.kernel.org, 
+ linux-kernel@vger.kernel.org, 
+ Alexander Sowarka <alexander.sowarka@linaro.org>
+X-Mailer: b4 0.14.3
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1796918289; l=1439;
+ i=alexander.sowarka@linaro.org; s=20261210; h=from:subject:message-id;
+ bh=45chev9jnMD8HwXpSMCNTkj0iXJ7zg+ybBFNQeayKrg=;
+ b=GyfVNNUpZ7rqh+iHZRP3LLwf6IWTjie1eWk7w7qLopKcJwCy15QEBwV8qldR0F4v2wRo4IL8r
+ +NydRVrCn1GDJlKU8G/LrutaVlr7EeLN3W392G0/IC18zTq1PD+3fJJ
+X-Developer-Key: i=alexander.sowarka@linaro.org; a=ed25519;
+ pk=oSYh11wid4qEzMbs6O8yuMq1qKM1+nALtONn8UHAEbA=
+X-Endpoint-Received: by B4 Relay for alexander.sowarka@linaro.org/20261210 with auth_id=1826
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-Add a KUnit suite covering CLK_OPS_PARENT_ENABLE orphan clocks whose
-parent registers after the child:
+This series adds support for the JMicron JMS581 USB storage bridge
+(VID 0x152d, PID 0x0581) to the onboard_usb_dev driver.
 
-- Unprepared: updates parent and rate without preparing or enabling the
-  parent.
-- Prepared only: migrates prepare count, leaves the parent disabled, and
-  balances on clk_unprepare().
-- Prepared and enabled: migrates prepare and enable counts and balances
-  on clk_disable_unprepare().
+The device requires a single 'vdd' power supply and a 10 ms reset pulse
+to come up properly when integrated onboard.
 
-Signed-off-by: Lorenzo Golluscio <gollusciolorenzo@gmail.com>
+We had a board with this device integrated onboard behind an integrated
+USB hub. When using the JMicron with SD-express cards, it would not
+come up properly when the reset was released at the same time as the
+hub. Adding it to the onboard_usb_dev driver allows us to only release
+the reset after the hub is probed.
+
+The timing of the reset pulse was tested both at boot up and with
+runtime resets.
+
+Patch 1 adds the Device Tree binding documentation.
+Patch 2 adds the device match entry and platform data to the
+onboard_usb_dev driver.
+
+Signed-off-by: Alexander Sowarka <alexander.sowarka@linaro.org>
 ---
- drivers/clk/clk_test.c | 240 +++++++++++++++++++++++++++++++++++++++++++++++++
- 1 file changed, 240 insertions(+)
+Alexander Sowarka (2):
+      dt-bindings: usb: Add JMicron JMS581 USB storage bridge
+      usb: misc: onboard_usb_dev: Add JMicron JMS581 bridge
 
-diff --git a/drivers/clk/clk_test.c b/drivers/clk/clk_test.c
-index 0505ed357..93d0ad431 100644
---- a/drivers/clk/clk_test.c
-+++ b/drivers/clk/clk_test.c
-@@ -1443,6 +1443,245 @@ clk_orphan_two_level_root_last_test_suite = {
- 	.test_cases = clk_orphan_two_level_root_last_test_cases,
- };
- 
-+struct clk_orphan_parent_enable_parent_ctx {
-+	struct clk_hw hw;
-+	unsigned int prepare_calls;
-+	unsigned int unprepare_calls;
-+	unsigned int enable_calls;
-+	unsigned int disable_calls;
-+};
-+
-+struct clk_orphan_parent_enable_ctx {
-+	struct clk_orphan_parent_enable_parent_ctx parent_ctx;
-+	struct clk_hw orphan_hw;
-+	bool orphan_registered;
-+	bool parent_registered;
-+};
-+
-+/* Unregister the child before the parent. */
-+static void clk_orphan_parent_enable_unregister(void *data)
-+{
-+	struct clk_orphan_parent_enable_ctx *ctx = data;
-+
-+	if (ctx->orphan_registered)
-+		clk_hw_unregister(&ctx->orphan_hw);
-+	if (ctx->parent_registered)
-+		clk_hw_unregister(&ctx->parent_ctx.hw);
-+}
-+
-+static int clk_orphan_parent_enable_prepare(struct clk_hw *hw)
-+{
-+	struct clk_orphan_parent_enable_parent_ctx *ctx =
-+		container_of(hw, struct clk_orphan_parent_enable_parent_ctx, hw);
-+
-+	ctx->prepare_calls++;
-+	return 0;
-+}
-+
-+static void clk_orphan_parent_enable_unprepare(struct clk_hw *hw)
-+{
-+	struct clk_orphan_parent_enable_parent_ctx *ctx =
-+		container_of(hw, struct clk_orphan_parent_enable_parent_ctx, hw);
-+
-+	ctx->unprepare_calls++;
-+}
-+
-+static int clk_orphan_parent_enable_enable(struct clk_hw *hw)
-+{
-+	struct clk_orphan_parent_enable_parent_ctx *ctx =
-+		container_of(hw, struct clk_orphan_parent_enable_parent_ctx, hw);
-+
-+	ctx->enable_calls++;
-+	return 0;
-+}
-+
-+static void clk_orphan_parent_enable_disable(struct clk_hw *hw)
-+{
-+	struct clk_orphan_parent_enable_parent_ctx *ctx =
-+		container_of(hw, struct clk_orphan_parent_enable_parent_ctx, hw);
-+
-+	ctx->disable_calls++;
-+}
-+
-+static unsigned long clk_orphan_parent_enable_recalc_rate(struct clk_hw *hw,
-+							  unsigned long parent_rate)
-+{
-+	return DUMMY_CLOCK_INIT_RATE;
-+}
-+
-+static const struct clk_ops clk_orphan_parent_enable_parent_ops = {
-+	.prepare = clk_orphan_parent_enable_prepare,
-+	.unprepare = clk_orphan_parent_enable_unprepare,
-+	.enable = clk_orphan_parent_enable_enable,
-+	.disable = clk_orphan_parent_enable_disable,
-+	.recalc_rate = clk_orphan_parent_enable_recalc_rate,
-+};
-+
-+static struct clk_orphan_parent_enable_ctx *
-+clk_orphan_parent_enable_register_orphan(struct kunit *test)
-+{
-+	struct clk_orphan_parent_enable_ctx *ctx;
-+	int ret;
-+
-+	ctx = kunit_kzalloc(test, sizeof(*ctx), GFP_KERNEL);
-+	KUNIT_ASSERT_NOT_ERR_OR_NULL(test, ctx);
-+	KUNIT_ASSERT_EQ(test,
-+			kunit_add_action_or_reset(test,
-+						  clk_orphan_parent_enable_unregister,
-+						  ctx),
-+			0);
-+
-+	ctx->orphan_hw.init = CLK_HW_INIT("test-orphan-parent-enable-child",
-+					  "test-orphan-parent-enable-parent",
-+					  &clk_dummy_single_parent_ops,
-+					  CLK_OPS_PARENT_ENABLE);
-+	ret = clk_hw_register(NULL, &ctx->orphan_hw);
-+	KUNIT_ASSERT_EQ(test, ret, 0);
-+	ctx->orphan_registered = true;
-+	KUNIT_ASSERT_NULL(test, clk_hw_get_parent(&ctx->orphan_hw));
-+
-+	return ctx;
-+}
-+
-+static int
-+clk_orphan_parent_enable_register_parent(struct clk_orphan_parent_enable_ctx *ctx)
-+{
-+	int ret;
-+
-+	ctx->parent_ctx.hw.init =
-+		CLK_HW_INIT_NO_PARENT("test-orphan-parent-enable-parent",
-+				      &clk_orphan_parent_enable_parent_ops,
-+				      0);
-+
-+	ret = clk_hw_register(NULL, &ctx->parent_ctx.hw);
-+	if (!ret)
-+		ctx->parent_registered = true;
-+
-+	return ret;
-+}
-+
-+/*
-+ * Reparenting an unprepared CLK_OPS_PARENT_ENABLE orphan updates its
-+ * parent and rate without preparing or enabling the parent.
-+ */
-+static void clk_test_orphan_parent_enable_unprepared(struct kunit *test)
-+{
-+	struct clk_orphan_parent_enable_ctx *ctx;
-+	struct clk *orphan_clk;
-+	int ret;
-+
-+	ctx = clk_orphan_parent_enable_register_orphan(test);
-+	orphan_clk = clk_hw_get_clk_kunit(test, &ctx->orphan_hw, __func__);
-+	KUNIT_ASSERT_NOT_ERR_OR_NULL(test, orphan_clk);
-+	KUNIT_ASSERT_EQ(test, clk_get_rate(orphan_clk), 0);
-+
-+	ret = clk_orphan_parent_enable_register_parent(ctx);
-+	KUNIT_ASSERT_EQ(test, ret, 0);
-+
-+	KUNIT_EXPECT_PTR_EQ(test, clk_hw_get_parent(&ctx->orphan_hw),
-+			    &ctx->parent_ctx.hw);
-+	KUNIT_EXPECT_EQ(test, clk_get_rate(orphan_clk), DUMMY_CLOCK_INIT_RATE);
-+	KUNIT_EXPECT_FALSE(test, clk_hw_is_prepared(&ctx->parent_ctx.hw));
-+	KUNIT_EXPECT_FALSE(test, clk_hw_is_enabled(&ctx->parent_ctx.hw));
-+	KUNIT_EXPECT_EQ(test, ctx->parent_ctx.prepare_calls, 0);
-+	KUNIT_EXPECT_EQ(test, ctx->parent_ctx.unprepare_calls, 0);
-+	KUNIT_EXPECT_EQ(test, ctx->parent_ctx.enable_calls, 0);
-+	KUNIT_EXPECT_EQ(test, ctx->parent_ctx.disable_calls, 0);
-+}
-+
-+KUNIT_DEFINE_ACTION_WRAPPER(clk_unprepare_wrapper, clk_unprepare, struct clk *);
-+
-+/*
-+ * Reparenting a prepared CLK_OPS_PARENT_ENABLE orphan migrates its
-+ * prepare count while leaving the parent disabled.
-+ */
-+static void clk_test_orphan_parent_enable_prepared(struct kunit *test)
-+{
-+	struct clk_orphan_parent_enable_ctx *ctx;
-+	struct clk *orphan_clk;
-+	int ret;
-+
-+	ctx = clk_orphan_parent_enable_register_orphan(test);
-+	orphan_clk = clk_hw_get_clk_kunit(test, &ctx->orphan_hw, __func__);
-+	KUNIT_ASSERT_NOT_ERR_OR_NULL(test, orphan_clk);
-+	KUNIT_ASSERT_EQ(test, clk_prepare(orphan_clk), 0);
-+	ret = kunit_add_action_or_reset(test, clk_unprepare_wrapper, orphan_clk);
-+	KUNIT_ASSERT_EQ(test, ret, 0);
-+
-+	ret = clk_orphan_parent_enable_register_parent(ctx);
-+	KUNIT_ASSERT_EQ(test, ret, 0);
-+
-+	KUNIT_EXPECT_PTR_EQ(test, clk_hw_get_parent(&ctx->orphan_hw),
-+			    &ctx->parent_ctx.hw);
-+	KUNIT_EXPECT_EQ(test, clk_get_rate(orphan_clk), DUMMY_CLOCK_INIT_RATE);
-+	KUNIT_EXPECT_TRUE(test, clk_hw_is_prepared(&ctx->parent_ctx.hw));
-+	KUNIT_EXPECT_FALSE(test, clk_hw_is_enabled(&ctx->parent_ctx.hw));
-+	KUNIT_EXPECT_EQ(test, ctx->parent_ctx.prepare_calls, 1);
-+	KUNIT_EXPECT_EQ(test, ctx->parent_ctx.unprepare_calls, 0);
-+	KUNIT_EXPECT_EQ(test, ctx->parent_ctx.enable_calls, 1);
-+	KUNIT_EXPECT_EQ(test, ctx->parent_ctx.disable_calls, 1);
-+
-+	kunit_release_action(test, clk_unprepare_wrapper, orphan_clk);
-+
-+	KUNIT_EXPECT_FALSE(test, clk_hw_is_prepared(&ctx->parent_ctx.hw));
-+	KUNIT_EXPECT_EQ(test, ctx->parent_ctx.unprepare_calls, 1);
-+}
-+
-+/*
-+ * Reparenting a prepared and enabled CLK_OPS_PARENT_ENABLE orphan
-+ * migrates both prepare and enable counts to the parent.
-+ */
-+static void clk_test_orphan_parent_enable_prepared_enabled(struct kunit *test)
-+{
-+	struct clk_orphan_parent_enable_ctx *ctx;
-+	struct clk *orphan_clk;
-+	int ret;
-+
-+	ctx = clk_orphan_parent_enable_register_orphan(test);
-+	orphan_clk = clk_hw_get_clk_kunit(test, &ctx->orphan_hw, __func__);
-+	KUNIT_ASSERT_NOT_ERR_OR_NULL(test, orphan_clk);
-+	KUNIT_ASSERT_EQ(test, clk_prepare_enable(orphan_clk), 0);
-+
-+	ret = clk_orphan_parent_enable_register_parent(ctx);
-+	if (ret) {
-+		clk_disable_unprepare(orphan_clk);
-+		KUNIT_ASSERT_EQ(test, ret, 0);
-+	}
-+
-+	KUNIT_EXPECT_PTR_EQ(test, clk_hw_get_parent(&ctx->orphan_hw),
-+			    &ctx->parent_ctx.hw);
-+	KUNIT_EXPECT_EQ(test, clk_get_rate(orphan_clk), DUMMY_CLOCK_INIT_RATE);
-+	KUNIT_EXPECT_TRUE(test, clk_hw_is_prepared(&ctx->parent_ctx.hw));
-+	KUNIT_EXPECT_TRUE(test, clk_hw_is_enabled(&ctx->parent_ctx.hw));
-+	KUNIT_EXPECT_EQ(test, ctx->parent_ctx.prepare_calls, 1);
-+	KUNIT_EXPECT_EQ(test, ctx->parent_ctx.unprepare_calls, 0);
-+	KUNIT_EXPECT_EQ(test, ctx->parent_ctx.enable_calls, 1);
-+	KUNIT_EXPECT_EQ(test, ctx->parent_ctx.disable_calls, 0);
-+
-+	clk_disable_unprepare(orphan_clk);
-+
-+	KUNIT_EXPECT_FALSE(test, clk_hw_is_enabled(&ctx->parent_ctx.hw));
-+	KUNIT_EXPECT_FALSE(test, clk_hw_is_prepared(&ctx->parent_ctx.hw));
-+	KUNIT_EXPECT_EQ(test, ctx->parent_ctx.disable_calls, 1);
-+	KUNIT_EXPECT_EQ(test, ctx->parent_ctx.unprepare_calls, 1);
-+}
-+
-+static struct kunit_case clk_orphan_parent_enable_test_cases[] = {
-+	KUNIT_CASE(clk_test_orphan_parent_enable_unprepared),
-+	KUNIT_CASE(clk_test_orphan_parent_enable_prepared),
-+	KUNIT_CASE(clk_test_orphan_parent_enable_prepared_enabled),
-+	{}
-+};
-+
-+/*
-+ * Test suite for CLK_OPS_PARENT_ENABLE orphan clocks whose parent registers
-+ * after the child.
-+ */
-+static struct kunit_suite clk_orphan_parent_enable_test_suite = {
-+	.name = "clk-orphan-parent-enable-test",
-+	.test_cases = clk_orphan_parent_enable_test_cases,
-+};
-+
- /*
-  * Test that clk_set_rate_range won't return an error for a valid range
-  * and that it will make sure the rate of the clock is within the
-@@ -3886,6 +4125,7 @@ kunit_test_suites(
- 	&clk_multiple_parents_mux_test_suite,
- 	&clk_mux_no_reparent_test_suite,
- 	&clk_mux_notifier_test_suite,
-+	&clk_orphan_parent_enable_test_suite,
- 	&clk_orphan_transparent_multiple_parent_mux_test_suite,
- 	&clk_orphan_transparent_single_parent_test_suite,
- 	&clk_orphan_two_level_root_last_test_suite,
+ .../devicetree/bindings/usb/jmicron,jms581.yaml    | 55 ++++++++++++++++++++++
+ drivers/usb/misc/onboard_usb_dev.c                 |  2 +
+ drivers/usb/misc/onboard_usb_dev.h                 |  8 ++++
+ 3 files changed, 65 insertions(+)
+---
+base-commit: d6ed2c3c5bb60dc173b2edf38044695b6aefedd2
+change-id: 20261210-add-jms581-dev-de4dda931b21
 
+Best regards,
 -- 
-2.56.1
+Alexander Sowarka <alexander.sowarka@linaro.org>
 
