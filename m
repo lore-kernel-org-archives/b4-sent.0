@@ -1,230 +1,435 @@
-From: Mingjie Shen <shen497@purdue.edu>
-Date: Thu, 10 Dec 2026 01:57:05 -0500
-Subject: [PATCH 2/2] clk: ti: Remove the unused TI_CLK_CLKCTRL_COMPAT
- legacy naming
-MIME-Version: 1.0
+From: Bin Luo <luob87709@gmail.com>
+To: Christoph Hellwig <hch@lst.de>, Sagi Grimberg <sagi@grimberg.me>, 
+ Chaitanya Kulkarni <kch@nvidia.com>
+Cc: Keith Busch <kbusch@kernel.org>, Nilay Shroff <nilay@linux.ibm.com>, 
+ linux-nvme@lists.infradead.org, linux-kernel@vger.kernel.org
+Subject: [PATCH] nvmet: fix passthru reference lifecycle and locking races
+Date: Thu, 10 Dec 2026 15:04:41 +0800
+Message-ID: <20261210070441.514-1-luob87709@gmail.com>
 Content-Type: text/plain; charset="utf-8"
-Content-Transfer-Encoding: 7bit
-Message-Id: <20261210-clk-ti-clkctrl-clkdm-oob-v1-2-3f06e4b26fa0@purdue.edu>
-References: <20261210-clk-ti-clkctrl-clkdm-oob-v1-0-3f06e4b26fa0@purdue.edu>
-In-Reply-To: <20261210-clk-ti-clkctrl-clkdm-oob-v1-0-3f06e4b26fa0@purdue.edu>
-To: Tero Kristo <kristo@kernel.org>, Stephen Boyd <sboyd@kernel.org>, 
- Brian Masney <bmasney+clk@redhat.com>, 
- Jerome Brunet <jbrunet+clk@baylibre.com>, Tony Lindgren <tony@atomide.com>
-Cc: linux-omap@vger.kernel.org, linux-clk@vger.kernel.org, 
- linux-kernel@vger.kernel.org, Mingjie Shen <shen497@purdue.edu>
+Content-Transfer-Encoding: 8bit
+MIME-Version: 1.0
 X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1796885875; l=7153;
- i=shen497@purdue.edu; s=20261208; h=from:subject:message-id;
- bh=P0B/3hlahm22MX6J0kl245Uov57smqpDEpA3CpjBrek=;
- b=l3nhRnEt/aqzdYevlcI/lI1Hb4l+nxMynGWQFlsug6RYQIzODiTGNai6KTSEhdj3bV/vmLI1/
- N4ZRotSnyhxCrfWf+O/PgLd1ehmsaXtWImE5nB4zW9CUvwVFObbNsVS
-X-Developer-Key: i=shen497@purdue.edu; a=ed25519;
- pk=rs2rPQlpawFh2T+3EKQj3jd+QRFMHIBWwdxiQd1iiCA=
-X-Endpoint-Received: by B4 Relay for shen497@purdue.edu/20261208 with auth_id=1790
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1796886281; l=14581;
+ i=luob87709@gmail.com; h=from:subject:message-id;
+ bh=E9/kWHYbP/F5LrilBAUEVinxULNVfNhxjmy1AnWfYok=;
+ b=Km3Sb51ZA6ZuFzGkVAHdSu1XsW4wE+nL4qhi1R/aU3J3BwNU+4MQn9aTKMjbA0PTJJx5NCVH5
+ 27UH5wxbc6mBVrUo0i1bkGh6ce9ZIpm8V9lLw3TgKcSWKTKVcsMLNh8
+X-Developer-Key: i=luob87709@gmail.com; a=ed25519;
+ pk=qac/JyfPpjPD91IsbcZY5AvHG2LdM5meIPeVzh4kuN0=
+X-Endpoint-Received: by B4 Relay for luob87709@gmail.com/default with auth_id=1739
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-Commit 255584b13834 ("clk: ti: Stop using legacy clkctrl names for omap4
-and 5") removed the only code that set TI_CLK_CLKCTRL_COMPAT, so the code
-that tests the flag is dead. Remove the flag and that code from
-clkctrl_get_clock_name(), _ti_omap4_clkctrl_setup() and
-ti_dt_clocks_register().
+From: Bin Luo <luob87709@gmail.com>
 
-The removed clkdm name code also overflowed its buffer. vsprintf() skips
-the alphanumeric characters after %pOFn, so kasprintf("%pOFnxxx")
-reserved no room for "xxx", and the strcat() of "clkdm" wrote 3 bytes
-past the end.
+Commit 5e12d81874a1 ("nvmet: fix use-after-free in passthru I/O hotpath")
+introduced a percpu_ref and NVMET_PASSTHRU_ENABLED flag to drain in-flight
+passthru I/Os during disable, but left three lifecycle and locking races:
 
-No functional change.
+1. nvmet_get_passthru_ref() is deferred until req->execute runs in
+   nvmet_passthru_execute_cmd() or nvmet_passthru_set_host_behaviour(),
+   after nvmet_req_init() has already returned. If passthru is disabled
+   and re-enabled while a parsed request is still queued,
+   nvmet_passthru_ctrl_enable() calls percpu_ref_init(&passthru->ref)
+   before initializing passthru->ctrl, nvme_get_ctrl(), __module_get(),
+   or setting NVMET_PASSTHRU_ENABLED. A concurrent percpu_ref_tryget_live()
+   both violates the percpu_ref init/exit contract and can succeed while
+   passthru->ctrl is still NULL, leading to a NULL pointer dereference on
+   ctrl->admin_q.
 
-Signed-off-by: Mingjie Shen <shen497@purdue.edu>
+2. nvmet_alloc_ctrl() calls nvmet_init_cap() before taking subsys->lock,
+   so nvmet_passthrough_override_cap() dereferences
+   ctrl->subsys->passthru->ctrl without holding subsys->lock or a passthru
+   reference, racing with __nvmet_passthru_ctrl_disable() clearing and
+   releasing passthru->ctrl.
+
+3. __nvmet_passthru_ctrl_disable() clears NVMET_PASSTHRU_ENABLED and
+   unlocks subsys->lock while waiting for in-flight requests to drain,
+   leaving passthru->ctrl non-NULL. Callers holding subsys->lock
+   (nvmet_ns_enable() and nvmet_subsys_attr_version_store_locked()) still
+   checked nvmet_is_passthru_subsys(), allowing regular namespaces to be
+   enabled concurrently with a draining passthru controller and allowing
+   attr_version updates to be clobbered when disable finishes.
+
+Fix these by:
+- Publishing subsys->passthru with smp_store_release() and initializing
+  passthru->ctrl, module/controller references, and percpu_ref_init()
+  before setting NVMET_PASSTHRU_ENABLED with release ordering.
+- Acquiring passthru->ref inside nvmet_req_init() (in
+  nvmet_setup_passthru_command() and nvmet_parse_passthru_admin_cmd())
+  under rcu_read_lock() after test_bit_acquire(NVMET_PASSTHRU_ENABLED),
+  mirroring nvmet_req_find_ns(), and releasing any held reference in
+  nvmet_req_uninit() as well as __nvmet_req_complete().
+- Adding nvmet_is_passthru_subsys_locked() to check passthru->ctrl under
+  subsys->lock in nvmet_ns_enable(), nvmet_init_cap(), and
+  nvmet_subsys_attr_version_store_locked(), and moving nvmet_init_cap()
+  under subsys->lock in nvmet_alloc_ctrl().
+
+Fixes: 5e12d81874a1 ("nvmet: fix use-after-free in passthru I/O hotpath")
+Signed-off-by: Bin Luo <luob87709@gmail.com>
 ---
- drivers/clk/ti/clk.c     | 15 +----------
- drivers/clk/ti/clkctrl.c | 68 +++++++++++++-----------------------------------
- include/linux/clk/ti.h   |  1 -
- 3 files changed, 19 insertions(+), 65 deletions(-)
+ drivers/nvme/target/configfs.c |  2 +-
+ drivers/nvme/target/core.c     | 10 +++--
+ drivers/nvme/target/nvmet.h    | 55 +++++++++++++++++------
+ drivers/nvme/target/passthru.c | 81 ++++++++++++++++------------------
+ 4 files changed, 89 insertions(+), 59 deletions(-)
 
-diff --git a/drivers/clk/ti/clk.c b/drivers/clk/ti/clk.c
-index efdb6ab4a5be..de82222ad5a7 100644
---- a/drivers/clk/ti/clk.c
-+++ b/drivers/clk/ti/clk.c
-@@ -156,7 +156,7 @@ static struct device_node *ti_find_clock_provider(const char *name)
- void __init ti_dt_clocks_register(struct ti_dt_clk oclks[])
- {
- 	struct ti_dt_clk *c;
--	struct device_node *node, *parent, *child;
-+	struct device_node *node;
- 	struct clk *clk;
- 	struct of_phandle_args clkspec;
- 	char buf[64];
-@@ -167,9 +167,6 @@ void __init ti_dt_clocks_register(struct ti_dt_clk oclks[])
- 	int ret;
- 	static bool clkctrl_nodes_missing;
- 	static bool has_clkctrl_data;
--	static bool compat_mode;
--
--	compat_mode = ti_clk_get_features()->flags & TI_CLK_CLKCTRL_COMPAT;
- 
- 	for (c = oclks; c->node_name != NULL; c++) {
- 		strcpy(buf, c->node_name);
-@@ -194,16 +191,6 @@ void __init ti_dt_clocks_register(struct ti_dt_clk oclks[])
- 			continue;
- 
- 		node = ti_find_clock_provider(buf);
--		if (num_args && compat_mode) {
--			parent = node;
--			child = of_get_child_by_name(parent, "clock");
--			if (!child)
--				child = of_get_child_by_name(parent, "clk");
--			if (child) {
--				of_node_put(parent);
--				node = child;
--			}
--		}
- 
- 		clkspec.np = node;
- 		clkspec.args_count = num_args;
-diff --git a/drivers/clk/ti/clkctrl.c b/drivers/clk/ti/clkctrl.c
-index 2e4ff9f32803..6eedeb3e4934 100644
---- a/drivers/clk/ti/clkctrl.c
-+++ b/drivers/clk/ti/clkctrl.c
-@@ -250,13 +250,12 @@ static struct clk_hw *_ti_omap4_clkctrl_xlate(struct of_phandle_args *clkspec,
- /* Get clkctrl clock base name based on clkctrl_name or dts node */
- static const char * __init clkctrl_get_clock_name(struct device_node *np,
- 						  const char *clkctrl_name,
--						  int offset, int index,
--						  bool legacy_naming)
-+						  int offset, int index)
- {
- 	char *clock_name;
- 
- 	/* l4per-clkctrl:1234:0 style naming based on clkctrl_name */
--	if (clkctrl_name && !legacy_naming) {
-+	if (clkctrl_name) {
- 		clock_name = kasprintf(GFP_KERNEL, "%s-clkctrl:%04x:%d",
- 				       clkctrl_name, offset, index);
- 		if (!clock_name)
-@@ -267,16 +266,6 @@ static const char * __init clkctrl_get_clock_name(struct device_node *np,
- 		return clock_name;
+diff --git a/drivers/nvme/target/configfs.c b/drivers/nvme/target/configfs.c
+index 0e69aa2fd8c6..9c253a76ab22 100644
+--- a/drivers/nvme/target/configfs.c
++++ b/drivers/nvme/target/configfs.c
+@@ -1357,7 +1357,7 @@ nvmet_subsys_attr_version_store_locked(struct nvmet_subsys *subsys,
  	}
  
--	/* l4per:1234:0 old style naming based on clkctrl_name */
--	if (clkctrl_name)
--		return kasprintf(GFP_KERNEL, "%s_cm:clk:%04x:%d",
--				 clkctrl_name, offset, index);
--
--	/* l4per_cm:1234:0 old style naming based on parent node name */
--	if (legacy_naming)
--		return kasprintf(GFP_KERNEL, "%pOFn:clk:%04x:%d",
--				 np->parent, offset, index);
--
- 	/* l4per-clkctrl:1234:0 style naming based on node name */
- 	return kasprintf(GFP_KERNEL, "%pOFn:%04x:%d", np, offset, index);
+ 	/* passthru subsystems use the underlying controller's version */
+-	if (nvmet_is_passthru_subsys(subsys))
++	if (nvmet_is_passthru_subsys_locked(subsys))
+ 		return -EINVAL;
+ 
+ 	ret = sscanf(page, "%d.%d.%d\n", &major, &minor, &tertiary);
+diff --git a/drivers/nvme/target/core.c b/drivers/nvme/target/core.c
+index e31d65228c11..ab9612f03df9 100644
+--- a/drivers/nvme/target/core.c
++++ b/drivers/nvme/target/core.c
+@@ -592,7 +592,7 @@ int nvmet_ns_enable(struct nvmet_ns *ns)
+ 	mutex_lock(&subsys->lock);
+ 	ret = 0;
+ 
+-	if (nvmet_is_passthru_subsys(subsys)) {
++	if (nvmet_is_passthru_subsys_locked(subsys)) {
+ 		pr_info("cannot enable both passthru and regular namespaces for a single subsystem");
+ 		goto out_unlock;
+ 	}
+@@ -1257,11 +1257,15 @@ EXPORT_SYMBOL_GPL(nvmet_req_init);
+ 
+ void nvmet_req_uninit(struct nvmet_req *req)
+ {
++	struct nvmet_passthru *passthru = nvmet_passthru_ref_held(req);
++
+ 	percpu_ref_put(&req->sq->ref);
+ 	if (req->pc_ref)
+ 		nvmet_pr_put_ns_pc_ref(req->pc_ref);
+ 	if (req->ns)
+ 		nvmet_put_namespace(req->ns);
++	if (passthru)
++		nvmet_put_passthru_ref(passthru);
  }
-@@ -293,9 +282,7 @@ _ti_clkctrl_clk_register(struct omap_clkctrl_provider *provider,
- 	struct omap_clkctrl_clk *clkctrl_clk;
- 	int ret = 0;
+ EXPORT_SYMBOL_GPL(nvmet_req_uninit);
  
--	init.name = clkctrl_get_clock_name(node, clkctrl_name, offset, bit,
--					   ti_clk_get_features()->flags &
--					   TI_CLK_CLKCTRL_COMPAT);
-+	init.name = clkctrl_get_clock_name(node, clkctrl_name, offset, bit);
+@@ -1487,7 +1491,7 @@ static void nvmet_init_cap(struct nvmet_ctrl *ctrl)
+ 	else
+ 		ctrl->cap |= ctrl->port->max_queue_size - 1;
  
- 	clkctrl_clk = kzalloc_obj(*clkctrl_clk);
- 	if (!init.name || !clkctrl_clk) {
-@@ -516,7 +503,6 @@ static void __init _ti_omap4_clkctrl_setup(struct device_node *node)
- 	struct clk_hw_omap *hw;
- 	struct clk *clk;
- 	struct omap_clkctrl_clk *clkctrl_clk = NULL;
--	bool legacy_naming;
- 	const char *clkctrl_name;
- 	u32 addr;
- 	int ret;
-@@ -585,7 +571,6 @@ static void __init _ti_omap4_clkctrl_setup(struct device_node *node)
+-	if (nvmet_is_passthru_subsys(ctrl->subsys))
++	if (nvmet_is_passthru_subsys_locked(ctrl->subsys))
+ 		nvmet_passthrough_override_cap(ctrl);
+ }
  
- 	provider->base = of_iomap(node, 0);
+@@ -1685,7 +1689,6 @@ struct nvmet_ctrl *nvmet_alloc_ctrl(struct nvmet_alloc_ctrl_args *args)
+ 	kref_init(&ctrl->ref);
+ 	ctrl->subsys = subsys;
+ 	ctrl->pi_support = ctrl->port->pi_enable && ctrl->subsys->pi_support;
+-	nvmet_init_cap(ctrl);
+ 	WRITE_ONCE(ctrl->aen_enabled, NVMET_AEN_CFG_OPTIONAL);
  
--	legacy_naming = ti_clk_get_features()->flags & TI_CLK_CLKCTRL_COMPAT;
- 	clkctrl_name = clkctrl_get_name(node);
- 	if (clkctrl_name) {
- 		provider->clkdm_name = kasprintf(GFP_KERNEL,
-@@ -601,39 +586,23 @@ static void __init _ti_omap4_clkctrl_setup(struct device_node *node)
- 	 * The code below can be removed when all clkctrl nodes use domain
- 	 * specific compatible property and standard clock node naming
- 	 */
--	if (legacy_naming) {
--		provider->clkdm_name = kasprintf(GFP_KERNEL, "%pOFnxxx", node->parent);
--		if (!provider->clkdm_name) {
--			kfree(provider);
--			return;
--		}
--
--		/*
--		 * Create default clkdm name, replace _cm from end of parent
--		 * node name with _clkdm
--		 */
--		provider->clkdm_name[strlen(provider->clkdm_name) - 2] = 0;
--	} else {
--		provider->clkdm_name = kasprintf(GFP_KERNEL, "%pOFn", node);
--		if (!provider->clkdm_name) {
--			kfree(provider);
--			return;
--		}
--
--		/*
--		 * Create default clkdm name, replace _clkctrl from end of
--		 * node name with _clkdm. Without the _clkctrl suffix, there
--		 * is no clkdm name.
--		 */
--		if (!strends(provider->clkdm_name, "clkctrl")) {
--			kfree(provider->clkdm_name);
--			provider->clkdm_name = NULL;
--			goto clkdm_found;
--		}
-+	provider->clkdm_name = kasprintf(GFP_KERNEL, "%pOFn", node);
-+	if (!provider->clkdm_name) {
-+		kfree(provider);
-+		return;
+ 	ctrl->changed_ns_list = kmalloc_objs(__le32,
+@@ -1709,6 +1712,7 @@ struct nvmet_ctrl *nvmet_alloc_ctrl(struct nvmet_alloc_ctrl_args *args)
+ 	down_read(&nvmet_config_sem);
+ 	mutex_lock(&subsys->lock);
+ 
++	nvmet_init_cap(ctrl);
+ 	ctrl->max_qid = subsys->max_qid;
+ 	ctrl->tbkas = subsys->tbkas;
+ 
+diff --git a/drivers/nvme/target/nvmet.h b/drivers/nvme/target/nvmet.h
+index e33884a81efc..644593ef1362 100644
+--- a/drivers/nvme/target/nvmet.h
++++ b/drivers/nvme/target/nvmet.h
+@@ -817,39 +817,63 @@ u16 nvmet_parse_passthru_admin_cmd(struct nvmet_req *req);
+ u16 nvmet_parse_passthru_io_cmd(struct nvmet_req *req);
+ static inline bool nvmet_is_passthru_subsys(struct nvmet_subsys *subsys)
+ {
+-	return subsys->passthru &&
+-		test_bit(NVMET_PASSTHRU_ENABLED, &subsys->passthru->flags);
++	struct nvmet_passthru *passthru = READ_ONCE(subsys->passthru);
++
++	return passthru &&
++		test_bit(NVMET_PASSTHRU_ENABLED, &passthru->flags);
++}
++
++static inline bool nvmet_is_passthru_subsys_locked(struct nvmet_subsys *subsys)
++{
++	lockdep_assert_held(&subsys->lock);
++
++	return subsys->passthru && subsys->passthru->ctrl;
+ }
+ 
+ static inline struct nvmet_passthru *nvmet_subsys_passthru(
+ 		struct nvmet_subsys *subsys)
+ {
++	struct nvmet_passthru *passthru;
++
+ 	lockdep_assert_held(&subsys->lock);
+ 
+-	if (!subsys->passthru) {
+-		subsys->passthru = kzalloc_obj(*subsys->passthru);
+-		if (!subsys->passthru)
++	passthru = subsys->passthru;
++	if (!passthru) {
++		passthru = kzalloc_obj(*passthru);
++		if (!passthru)
+ 			return NULL;
++		/* Publish initialized struct before lockless readers see it */
++		smp_store_release(&subsys->passthru, passthru);
+ 	}
+-	return subsys->passthru;
++	return passthru;
+ }
+ 
+ static inline struct nvmet_passthru *nvmet_passthru_ref_held(
+ 		struct nvmet_req *req)
+ {
+-	if (req->p.ref_held)
++	if (req->p.ref_held) {
++		req->p.ref_held = false;
+ 		return nvmet_req_subsys(req)->passthru;
 +	}
  
--		provider->clkdm_name[strlen(provider->clkdm_name) - 7] = 0;
-+	/*
-+	 * Create default clkdm name, replace _clkctrl from end of node name
-+	 * with _clkdm. Without the _clkctrl suffix, there is no clkdm name.
-+	 */
-+	if (!strends(provider->clkdm_name, "clkctrl")) {
-+		kfree(provider->clkdm_name);
-+		provider->clkdm_name = NULL;
-+		goto clkdm_found;
+ 	return NULL;
+ }
+ 
+ static inline bool nvmet_get_passthru_ref(struct nvmet_req *req)
+ {
+-	if (!percpu_ref_tryget_live(&nvmet_req_subsys(req)->passthru->ref))
+-		return false;
+-
+-	req->p.ref_held = true;
+-	return true;
++	struct nvmet_passthru *passthru;
++	bool ret = false;
++
++	rcu_read_lock();
++	passthru = READ_ONCE(nvmet_req_subsys(req)->passthru);
++	if (passthru &&
++	    test_bit_acquire(NVMET_PASSTHRU_ENABLED, &passthru->flags) &&
++	    percpu_ref_tryget_live_rcu(&passthru->ref)) {
++		req->p.ref_held = true;
++		ret = true;
++	}
++	rcu_read_unlock();
++	return ret;
+ }
+ 
+ static inline void nvmet_put_passthru_ref(struct nvmet_passthru *passthru)
+@@ -873,7 +897,12 @@ static inline u16 nvmet_parse_passthru_io_cmd(struct nvmet_req *req)
+ }
+ static inline bool nvmet_is_passthru_subsys(struct nvmet_subsys *subsys)
+ {
+-	return NULL;
++	return false;
++}
++
++static inline bool nvmet_is_passthru_subsys_locked(struct nvmet_subsys *subsys)
++{
++	return false;
+ }
+ static inline struct nvmet_passthru *nvmet_subsys_passthru(
+ 		struct nvmet_subsys *subsys)
+diff --git a/drivers/nvme/target/passthru.c b/drivers/nvme/target/passthru.c
+index 2d1aeb84637c..9b28d1237bba 100644
+--- a/drivers/nvme/target/passthru.c
++++ b/drivers/nvme/target/passthru.c
+@@ -22,6 +22,8 @@ static DEFINE_XARRAY(passthru_subsystems);
+ 
+ void nvmet_passthrough_override_cap(struct nvmet_ctrl *ctrl)
+ {
++	lockdep_assert_held(&ctrl->subsys->lock);
++
+ 	/*
+ 	 * Multiple command set support can only be declared if the underlying
+ 	 * controller actually supports it.
+@@ -310,9 +312,9 @@ out_bio_put:
+ 
+ static void nvmet_passthru_execute_cmd(struct nvmet_req *req)
+ {
+-	struct nvmet_passthru *passthru;
+-	struct nvme_ctrl *ctrl;
+-	struct request_queue *q;
++	struct nvmet_passthru *passthru = nvmet_req_subsys(req)->passthru;
++	struct nvme_ctrl *ctrl = passthru->ctrl;
++	struct request_queue *q = ctrl->admin_q;
+ 	struct nvme_ns *ns = NULL;
+ 	struct request *rq = NULL;
+ 	unsigned int timeout;
+@@ -320,15 +322,6 @@ static void nvmet_passthru_execute_cmd(struct nvmet_req *req)
+ 	u16 status;
+ 	int ret;
+ 
+-	if (!nvmet_get_passthru_ref(req)) {
+-		status = NVME_SC_INTERNAL | NVME_STATUS_DNR;
+-		goto out;
+-	}
+-
+-	passthru = nvmet_req_subsys(req)->passthru;
+-	ctrl = passthru->ctrl;
+-	q = ctrl->admin_q;
+-
+ 	if (likely(req->sq->qid != 0)) {
+ 		u32 nsid = le32_to_cpu(req->cmd->common.nsid);
+ 
+@@ -401,17 +394,11 @@ out:
+  */
+ static void nvmet_passthru_set_host_behaviour(struct nvmet_req *req)
+ {
+-	struct nvme_ctrl *ctrl;
++	struct nvme_ctrl *ctrl = nvmet_req_subsys(req)->passthru->ctrl;
+ 	struct nvme_feat_host_behavior *host;
+ 	u16 status = NVME_SC_INTERNAL;
+ 	int ret;
+ 
+-	if (!nvmet_get_passthru_ref(req)) {
+-		status |= NVME_STATUS_DNR;
+-		goto out_complete_req;
+-	}
+-	ctrl = nvmet_req_subsys(req)->passthru->ctrl;
+-
+ 	host = kzalloc(sizeof(*host) * 2, GFP_KERNEL);
+ 	if (!host)
+ 		goto out_complete_req;
+@@ -436,9 +423,12 @@ out_complete_req:
+ 	nvmet_req_complete(req, status);
+ }
+ 
+-static u16 nvmet_setup_passthru_command(struct nvmet_req *req)
++static u16 nvmet_setup_passthru_command(struct nvmet_req *req, bool use_wq)
+ {
+-	req->p.use_workqueue = false;
++	if (!nvmet_get_passthru_ref(req))
++		return NVME_SC_INTERNAL | NVME_STATUS_DNR;
++
++	req->p.use_workqueue = use_wq;
+ 	req->execute = nvmet_passthru_execute_cmd;
+ 	return NVME_SC_SUCCESS;
+ }
+@@ -464,7 +454,7 @@ u16 nvmet_parse_passthru_io_cmd(struct nvmet_req *req)
+ 		return NVME_SC_INVALID_OPCODE | NVME_STATUS_DNR;
  	}
  
-+	provider->clkdm_name[strlen(provider->clkdm_name) - 7] = 0;
- 	strcat(provider->clkdm_name, "clkdm");
+-	return nvmet_setup_passthru_command(req);
++	return nvmet_setup_passthru_command(req, false);
+ }
  
- 	/* Replace any dash from the clkdm name with underscore */
-@@ -685,8 +654,7 @@ static void __init _ti_omap4_clkctrl_setup(struct device_node *node)
- 			init.flags |= CLK_SET_RATE_PARENT;
+ /*
+@@ -492,7 +482,7 @@ static u16 nvmet_passthru_get_set_features(struct nvmet_req *req)
+ 	case NVME_FEAT_HOST_BEHAVIOR:
+ 	case NVME_FEAT_SANITIZE:
+ 	case NVME_FEAT_VENDOR_START ... NVME_FEAT_VENDOR_END:
+-		return nvmet_setup_passthru_command(req);
++		return nvmet_setup_passthru_command(req, false);
  
- 		init.name = clkctrl_get_clock_name(node, clkctrl_name,
--						   reg_data->offset, 0,
--						   legacy_naming);
-+						   reg_data->offset, 0);
- 		if (!init.name)
- 			goto cleanup;
+ 	case NVME_FEAT_ASYNC_EVENT:
+ 		/* There is no support for forwarding ASYNC events */
+@@ -527,7 +517,7 @@ u16 nvmet_parse_passthru_admin_cmd(struct nvmet_req *req)
+ 	 * Passthru all vendor specific commands
+ 	 */
+ 	if (req->cmd->common.opcode >= nvme_admin_vendor_start)
+-		return nvmet_setup_passthru_command(req);
++		return nvmet_setup_passthru_command(req, false);
  
-diff --git a/include/linux/clk/ti.h b/include/linux/clk/ti.h
-index 8b29cd7db15c..b5cde3522120 100644
---- a/include/linux/clk/ti.h
-+++ b/include/linux/clk/ti.h
-@@ -305,7 +305,6 @@ struct ti_clk_features {
- #define TI_CLK_DPLL4_DENY_REPROGRAM		BIT(1)
- #define TI_CLK_DISABLE_CLKDM_CONTROL		BIT(2)
- #define TI_CLK_ERRATA_I810			BIT(3)
--#define TI_CLK_CLKCTRL_COMPAT			BIT(4)
- #define TI_CLK_DEVICE_TYPE_GP			BIT(5)
+ 	switch (req->cmd->common.opcode) {
+ 	case nvme_admin_async_event:
+@@ -550,6 +540,8 @@ u16 nvmet_parse_passthru_admin_cmd(struct nvmet_req *req)
+ 			req->execute = nvmet_execute_set_features;
+ 			return NVME_SC_SUCCESS;
+ 		case NVME_FEAT_HOST_BEHAVIOR:
++			if (!nvmet_get_passthru_ref(req))
++				return NVME_SC_INTERNAL | NVME_STATUS_DNR;
+ 			req->execute = nvmet_passthru_set_host_behaviour;
+ 			return NVME_SC_SUCCESS;
+ 		default:
+@@ -564,7 +556,7 @@ u16 nvmet_parse_passthru_admin_cmd(struct nvmet_req *req)
+ 			req->execute = nvmet_execute_get_features;
+ 			return NVME_SC_SUCCESS;
+ 		case NVME_FEAT_FDP:
+-			return nvmet_setup_passthru_command(req);
++			return nvmet_setup_passthru_command(req, false);
+ 		default:
+ 			return nvmet_passthru_get_set_features(req);
+ 		}
+@@ -573,30 +565,24 @@ u16 nvmet_parse_passthru_admin_cmd(struct nvmet_req *req)
+ 		case NVME_ID_CNS_CS_CTRL:
+ 			switch (req->cmd->identify.csi) {
+ 			case NVME_CSI_ZNS:
+-				req->execute = nvmet_passthru_execute_cmd;
+-				req->p.use_workqueue = true;
+-				return NVME_SC_SUCCESS;
++				return nvmet_setup_passthru_command(req, true);
+ 			}
+ 			return NVME_SC_INVALID_OPCODE | NVME_STATUS_DNR;
+ 		case NVME_ID_CNS_CTRL:
+ 		case NVME_ID_CNS_NS:
+ 		case NVME_ID_CNS_NS_DESC_LIST:
+-			req->execute = nvmet_passthru_execute_cmd;
+-			req->p.use_workqueue = true;
+-			return NVME_SC_SUCCESS;
++			return nvmet_setup_passthru_command(req, true);
+ 		case NVME_ID_CNS_CS_NS:
+ 			switch (req->cmd->identify.csi) {
+ 			case NVME_CSI_ZNS:
+-				req->execute = nvmet_passthru_execute_cmd;
+-				req->p.use_workqueue = true;
+-				return NVME_SC_SUCCESS;
++				return nvmet_setup_passthru_command(req, true);
+ 			}
+ 			return NVME_SC_INVALID_OPCODE | NVME_STATUS_DNR;
+ 		default:
+-			return nvmet_setup_passthru_command(req);
++			return nvmet_setup_passthru_command(req, false);
+ 		}
+ 	case nvme_admin_get_log_page:
+-		return nvmet_setup_passthru_command(req);
++		return nvmet_setup_passthru_command(req, false);
+ 	default:
+ 		/* Reject commands not in the allowlist above */
+ 		return nvmet_report_invalid_opcode(req);
+@@ -655,12 +641,6 @@ int nvmet_passthru_ctrl_enable(struct nvmet_subsys *subsys)
+ 	if (old)
+ 		goto out_put_file;
  
- void ti_clk_setup_features(struct ti_clk_features *features);
-
+-	ret = percpu_ref_init(&passthru->ref, nvmet_release_passthru_ctrl,
+-			0, GFP_KERNEL);
+-	if (ret) {
+-		xa_erase(&passthru_subsystems, ctrl->instance);
+-		goto out_put_file;
+-	}
+ 	init_completion(&passthru->disable_done);
+ 	passthru->ctrl = ctrl;
+ 	subsys->ver = ctrl->vs;
+@@ -673,6 +653,23 @@ int nvmet_passthru_ctrl_enable(struct nvmet_subsys *subsys)
+ 	}
+ 	nvme_get_ctrl(ctrl);
+ 	__module_get(passthru->ctrl->ops->module);
++
++	ret = percpu_ref_init(&passthru->ref, nvmet_release_passthru_ctrl,
++			      0, GFP_KERNEL);
++	if (ret) {
++		module_put(passthru->ctrl->ops->module);
++		nvme_put_ctrl(passthru->ctrl);
++		passthru->ctrl = NULL;
++		subsys->ver = NVMET_DEFAULT_VS;
++		xa_erase(&passthru_subsystems, ctrl->instance);
++		goto out_put_file;
++	}
++
++	/*
++	 * Ensure passthru->ctrl and passthru->ref are initialized before
++	 * exposing NVMET_PASSTHRU_ENABLED to lockless RCU readers.
++	 */
++	smp_mb__before_atomic();
+ 	set_bit(NVMET_PASSTHRU_ENABLED, &passthru->flags);
+ 	ret = 0;
+ 
 -- 
-2.56.0
+2.43.0
+
 
