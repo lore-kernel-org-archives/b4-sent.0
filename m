@@ -1,646 +1,648 @@
-From: Jian Hu <jian.hu@amlogic.com>
-Date: Thu, 10 Dec 2026 19:25:49 +0800
-Subject: [PATCH RFT v4 14/14] clk: meson: pll: Remove the dedicated n
- parameter
+From: Stoicoci Mihaita <stoicoci.mihaita@gmail.com>
+Date: Thu, 10 Dec 2026 13:31:57 +0200
+Subject: [PATCH] HID: add driver for the Lenovo Tab P12 Pro keyboard dock
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261210-meson_refactor_n-v4-14-c9c808b4a7ad@amlogic.com>
-References: <20261210-meson_refactor_n-v4-0-c9c808b4a7ad@amlogic.com>
-In-Reply-To: <20261210-meson_refactor_n-v4-0-c9c808b4a7ad@amlogic.com>
-To: Stephen Boyd <sboyd@kernel.org>, Brian Masney <bmasney+clk@redhat.com>, 
- Jerome Brunet <jbrunet+clk@baylibre.com>, 
- Neil Armstrong <neil.armstrong@linaro.org>, 
- Jerome Brunet <jbrunet@baylibre.com>, Kevin Hilman <khilman@baylibre.com>, 
- Martin Blumenstingl <martin.blumenstingl@googlemail.com>, 
- Rob Herring <robh@kernel.org>, Krzysztof Kozlowski <krzk+dt@kernel.org>, 
- Conor Dooley <conor+dt@kernel.org>, 
- Michael Turquette <mturquette@baylibre.com>
-Cc: Carlo Caione <ccaione@baylibre.com>, linux-clk@vger.kernel.org, 
- linux-kernel@vger.kernel.org, linux-amlogic@lists.infradead.org, 
- linux-arm-kernel@lists.infradead.org, devicetree@vger.kernel.org, 
- Jian Hu <jian.hu@amlogic.com>
-X-Mailer: b4 0.14.3
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1796901972; l=19047;
- i=jian.hu@amlogic.com; s=20260415; h=from:subject:message-id;
- bh=SOnLCpV9MMnEZE1AP26uOhs9dOkkUxDpfvSozfFbToI=;
- b=22omNWWCwDOlTbWParlH8B+kvxoo4/WCVIkN7FoNhEI/pjH26MIqFAMnGO1a4cCWsJq7uL+6A
- TJyM307hGq1BD6vn+O6jw59jn7Fg1WpQ5MwjEaxY9i8mONTRoYyj8kr
-X-Developer-Key: i=jian.hu@amlogic.com; a=ed25519;
- pk=zHUE+rNtH9z+Sb8au1/elWknjFQmy5QDVkBoxleuOIA=
-X-Endpoint-Received: by B4 Relay for jian.hu@amlogic.com/20260415 with auth_id=735
+Message-Id: <20261210-q706f-kbd-upstream-v1-1-c296bac08d03@gmail.com>
+X-B4-Tracking: v=1; b=H4sIAKyNGmsC/yXMywqEMAyF4VeRrCeQFlHwVWQWbY0axcs0OgyI7
+ 24dlx+H8x+gHIUVquyAyF9RWeYE88og9G7uGKVJBku2MNYQfkoqWhx9g/uqW2Q3YUibzx1ZMiW
+ k4xq5ld8/Wr8f6+4HDttdgvO8AMAun7d2AAAA
+X-Change-ID: 20261210-q706f-kbd-upstream-c026b4a02017
+To: Jiri Kosina <jikos@kernel.org>, Benjamin Tissoires <bentiss@kernel.org>
+Cc: linux-kernel@vger.kernel.org, linux-input@vger.kernel.org, 
+ Stoicoci Mihaita <stoicoci.mihaita@gmail.com>
+X-Mailer: b4 0.16.0
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1796902316; l=19887;
+ i=stoicoci.mihaita@gmail.com; s=20261123; h=from:subject:message-id;
+ bh=qdr+UVH6RWIE2pmk4QRM4XXtSO1XoBVBacY8W2KTGLI=;
+ b=AA7DzxoM7bKVrkl44sPhWn7YTByLa+VjehsHVp6Awc3GCuWNfzXqc2VeUyLWp0p1Cm0plp+hU
+ E3nSd6aCkpoAQRcO6oSAaXzqw3T0Sg7uxE5u+1FeTpJp4voK1KolRQ+
+X-Developer-Key: i=stoicoci.mihaita@gmail.com; a=ed25519;
+ pk=IZ3PTCsOlRAC9RPQEB2Kk12DHzDz+pP3FWH8V6OqGto=
+X-Endpoint-Received: by B4 Relay for stoicoci.mihaita@gmail.com/20261123 with auth_id=1623
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-The Meson PLL framework models the PLL pre-divider (N) using a dedicated
-field in struct meson_clk_pll_data. Since the common clock framework
-already provides a generic divider implementation, there is no need to
-keep PLL-specific support for it.
+The detachable keyboard of the Lenovo Tab P12 Pro (TB-Q706F, SM8250)
+attaches through a pogo connector. On the tablet side it is served by a
+host MCU that is always present as an I2C-HID device (17EF:6127), with or
+without a keyboard, and there is no detect GPIO. The touchpad of the
+keyboard is a second I2C-HID device (Elan 04F3:31F3) behind the same MCU
+and works with hid-multitouch.
 
-Remove the dedicated n parameter from the framework and simplify the PLL
-rate calculation accordingly.
+The MCU reports its state in the vendor defined input report 6: online,
+keyboard state, touchpad suspended by the keyboard's own touchpad key,
+and the keyboard battery level. Expose them as SW_TABLET_MODE, a power
+supply and KEY_TOUCHPAD_ON/OFF, and drive the speaker-mute and mic-mute
+key LEDs with output report 4, as the Lenovo Android HAL does. The state
+at probe is read with GET_REPORT, because the MCU sends the report on its
+own only on changes and once right after reset, while i2c-hid is still
+probing.
 
-The parent rate is now negotiated on every rate request: the middle of the
-multiplier range is tried first, then the other end of the range when the
-computed multiplier does not fit, a multiplier above the maximum is left to
-meson_clk_get_pll_range() and meson_clk_get_pll_table(), which clamp it to
-the highest supported setting, while a multiplier below the minimum is
-still an error, as before.
+i2c-hid resets the MCU when it probes the keyboard device. The touchpad
+then forgets its Windows Precision Touchpad mode and stays silent,
+interrupt included, until the host sends the PTP start sequence again,
+which hid-multitouch only does when the touchpad itself is probed or
+opened. After probe and resume, send the sequence the stock Android stack
+sends: read the contact count maximum and the PTP certificate, then set
+normal latency, touchpad input mode and the surface and button switches.
 
-The PLL tables are arrays of struct pll_params_table entries, which only
-carry a multiplier now that the pre-divider is gone. Replace them with
-0-terminated arrays of unsigned int.
+Tested on a TB-Q706F with the Lenovo Keyboard Pack (KB-Q704-1): tablet
+mode switch on attach and detach, keyboard battery, both LEDs, touchpad
+key notifications, and the touchpad after an MCU reset (rebinding the
+keyboard device), detach/attach and suspend/resume.
 
-Signed-off-by: Jian Hu <jian.hu@amlogic.com>
+This driver was written with the help of an AI coding assistant; I have
+reviewed it and tested it on the hardware.
+
+Signed-off-by: Stoicoci Mihaita <stoicoci.mihaita@gmail.com>
 ---
- drivers/clk/meson/axg.c     |  10 +-
- drivers/clk/meson/clk-pll.c | 232 ++++++++++++++++++++++++--------------------
- drivers/clk/meson/clk-pll.h |  14 +--
- drivers/clk/meson/g12a.c    |   7 +-
- drivers/clk/meson/meson8b.c |  58 ++---------
- 5 files changed, 144 insertions(+), 177 deletions(-)
+ MAINTAINERS                    |   6 +
+ drivers/hid/Kconfig            |  14 ++
+ drivers/hid/Makefile           |   1 +
+ drivers/hid/hid-ids.h          |   2 +
+ drivers/hid/hid-lenovo-q706f.c | 493 +++++++++++++++++++++++++++++++++++++++++
+ 5 files changed, 516 insertions(+)
 
-diff --git a/drivers/clk/meson/axg.c b/drivers/clk/meson/axg.c
-index 9f916a86d3f7..2732e44e444c 100644
---- a/drivers/clk/meson/axg.c
-+++ b/drivers/clk/meson/axg.c
-@@ -829,13 +829,7 @@ static struct clk_regmap axg_pcie_prediv = {
- 	},
- };
+diff --git a/MAINTAINERS b/MAINTAINERS
+index 2f49dfb82..4ee24af3d 100644
+--- a/MAINTAINERS
++++ b/MAINTAINERS
+@@ -15187,6 +15187,12 @@ F:	drivers/hid/hid-lenovo-go-s.c
+ F:	drivers/hid/hid-lenovo-go.c
+ F:	drivers/hid/hid-lenovo.c
  
--static const struct pll_params_table axg_pcie_pll_params_table[] = {
--	{
--		.m = 200,
--		.n = 1,
--	},
--	{ /* sentinel */ },
--};
-+static const unsigned int axg_pcie_pll_mult_table[] = { 200, 0 };
- 
- static const struct reg_sequence axg_pcie_pll_init_regs[] = {
- 	{ .reg = HHI_PCIE_PLL_CNTL1,	.def = 0x0084a2aa },
-@@ -874,7 +868,7 @@ static struct clk_regmap axg_pcie_pll_dco = {
- 			.shift   = 29,
- 			.width   = 1,
- 		},
--		.table = axg_pcie_pll_params_table,
-+		.table = axg_pcie_pll_mult_table,
- 		.init_regs = axg_pcie_pll_init_regs,
- 		.init_count = ARRAY_SIZE(axg_pcie_pll_init_regs),
- 	},
-diff --git a/drivers/clk/meson/clk-pll.c b/drivers/clk/meson/clk-pll.c
-index 29b5222983df..c7ef84c8a23f 100644
---- a/drivers/clk/meson/clk-pll.c
-+++ b/drivers/clk/meson/clk-pll.c
-@@ -14,7 +14,7 @@
-  *        +--------------------------------+
-  *        |                                |
-  *        |             +--+               |
-- *  in >>-----[ /N ]--->|  |      +-----+  |
-+ *  in >>-------------->|  |      +-----+  |
-  *        |             |  |------| DCO |---->> out
-  *        |  +--------->|  |      +--v--+  |
-  *        |  |          +--+         |     |
-@@ -23,7 +23,7 @@
-  *        |                                |
-  *        +--------------------------------+
-  *
-- * out = in * (m + frac / frac_max) / n
-+ * out = in * (m + frac / frac_max)
-  */
- 
- #include <linux/clk-provider.h>
-@@ -31,6 +31,7 @@
- #include <linux/err.h>
- #include <linux/io.h>
- #include <linux/math64.h>
-+#include <linux/minmax.h>
- #include <linux/module.h>
- 
- #include "clk-regmap.h"
-@@ -52,8 +53,7 @@ static int __pll_round_closest_mult(struct meson_clk_pll_data *pll)
- }
- 
- static unsigned long __pll_params_to_rate(unsigned long parent_rate,
--					  unsigned int m, unsigned int n,
--					  unsigned int frac,
-+					  unsigned int m, unsigned int frac,
- 					  struct meson_clk_pll_data *pll)
- {
- 	u64 rate = (u64)parent_rate * m;
-@@ -66,7 +66,7 @@ static unsigned long __pll_params_to_rate(unsigned long parent_rate,
- 		rate += DIV_ROUND_UP_ULL(frac_rate, frac_max);
- 	}
- 
--	return DIV_ROUND_UP_ULL(rate, n);
-+	return rate;
- }
- 
- static unsigned long meson_clk_pll_recalc_rate(struct clk_hw *hw,
-@@ -74,19 +74,7 @@ static unsigned long meson_clk_pll_recalc_rate(struct clk_hw *hw,
- {
- 	struct clk_regmap *clk = to_clk_regmap(hw);
- 	struct meson_clk_pll_data *pll = meson_clk_pll_data(clk);
--	unsigned int m, n, frac;
--
--	n = MESON_PARM_APPLICABLE(&pll->n) ?
--		meson_parm_read(clk->map, &pll->n) :
--		1;
--
--	/*
--	 * On some HW, N is set to zero on init. This value is invalid as
--	 * it would result in a division by zero. The rate can't be
--	 * calculated in this case
--	 */
--	if (n == 0)
--		return 0;
-+	unsigned int m, frac;
- 
- 	m = meson_parm_read(clk->map, &pll->m);
- 
-@@ -94,21 +82,20 @@ static unsigned long meson_clk_pll_recalc_rate(struct clk_hw *hw,
- 		meson_parm_read(clk->map, &pll->frac) :
- 		0;
- 
--	return __pll_params_to_rate(parent_rate, m, n, frac, pll);
-+	return __pll_params_to_rate(parent_rate, m, frac, pll);
- }
- 
- static unsigned int __pll_params_with_frac(unsigned long rate,
- 					   unsigned long parent_rate,
- 					   unsigned int m,
--					   unsigned int n,
- 					   struct meson_clk_pll_data *pll)
- {
- 	unsigned int frac_max = pll->frac_max ? pll->frac_max :
- 						(1 << pll->frac.width);
--	u64 val = (u64)rate * n;
-+	u64 val = (u64)rate;
- 
- 	/* Bail out if we are already over the requested rate */
--	if (rate < parent_rate * m / n)
-+	if (rate < parent_rate * m)
- 		return 0;
- 
- 	if (pll->flags & CLK_MESON_PLL_ROUND_CLOSEST)
-@@ -139,58 +126,77 @@ static bool meson_clk_pll_is_better(unsigned long rate,
- 	return false;
- }
- 
--static int meson_clk_get_pll_table_index(unsigned int index,
--					 unsigned int *m,
--					 unsigned int *n,
--					 struct meson_clk_pll_data *pll)
-+static unsigned int meson_clk_pll_min_mult(struct meson_clk_pll_data *pll)
- {
--	if (!pll->table[index].n)
--		return -EINVAL;
-+	unsigned int i, min_mult = UINT_MAX;
- 
--	*m = pll->table[index].m;
--	*n = pll->table[index].n;
-+	if (pll->range)
-+		return pll->range->min;
- 
--	return 0;
-+	for (i = 0; pll->table && pll->table[i]; i++)
-+		min_mult = min(min_mult, pll->table[i]);
++LENOVO TAB P12 PRO KEYBOARD DOCK DRIVER
++M:	Stoicoci Mihaita <stoicoci.mihaita@gmail.com>
++L:	linux-input@vger.kernel.org
++S:	Maintained
++F:	drivers/hid/hid-lenovo-q706f.c
 +
-+	return min_mult == UINT_MAX ? 0 : min_mult;
- }
+ LENOVO YOGA BOOK 9 KEYBOARD DOCK DRIVER
+ M:	Dave Carey <carvsdriver@gmail.com>
+ L:	platform-driver-x86@vger.kernel.org
+diff --git a/drivers/hid/Kconfig b/drivers/hid/Kconfig
+index 2481bc01c..ff36e80ba 100644
+--- a/drivers/hid/Kconfig
++++ b/drivers/hid/Kconfig
+@@ -630,6 +630,20 @@ config HID_LENOVO
+ 	- ThinkPad Compact Bluetooth Keyboard with TrackPoint (supports Fn keys)
+ 	- ThinkPad Compact USB Keyboard with TrackPoint (supports Fn keys)
  
--static unsigned int meson_clk_get_pll_range_m(unsigned long rate,
--					      unsigned long parent_rate,
--					      unsigned int n,
--					      struct meson_clk_pll_data *pll)
-+static unsigned int meson_clk_pll_max_mult(struct meson_clk_pll_data *pll)
- {
--	u64 val = (u64)rate * n;
-+	unsigned int i, max_mult = 0;
++config HID_LENOVO_Q706F
++	tristate "Lenovo Tab P12 Pro keyboard dock"
++	depends on I2C_HID_CORE
++	depends on LEDS_CLASS
++	select POWER_SUPPLY
++	help
++	  Support for the detachable pogo keyboard of the Lenovo Tab P12 Pro
++	  (TB-Q706F): tablet mode switch, keyboard battery, mute key LEDs,
++	  touchpad on/off notifications, and restarting the keyboard touchpad
++	  after its host MCU has been reset.
 +
-+	if (pll->range)
-+		return pll->range->max;
++	  To compile this driver as a module, choose M here: the module will
++	  be called hid-lenovo-q706f.
 +
-+	for (i = 0; pll->table && pll->table[i]; i++)
-+		max_mult = max(max_mult, pll->table[i]);
-+
-+	return max_mult;
-+}
+ config HID_LENOVO_GO
+ 	tristate "HID Driver for Lenovo Legion Go Series Controllers"
+ 	depends on USB_HID
+diff --git a/drivers/hid/Makefile b/drivers/hid/Makefile
+index 43a8eb0f3..e6a63714c 100644
+--- a/drivers/hid/Makefile
++++ b/drivers/hid/Makefile
+@@ -78,6 +78,7 @@ obj-$(CONFIG_HID_LCPOWER)	+= hid-lcpower.o
+ obj-$(CONFIG_HID_LENOVO)	+= hid-lenovo.o
+ obj-$(CONFIG_HID_LENOVO_GO)	+= hid-lenovo-go.o
+ obj-$(CONFIG_HID_LENOVO_GO_S)	+= hid-lenovo-go-s.o
++obj-$(CONFIG_HID_LENOVO_Q706F)	+= hid-lenovo-q706f.o
+ obj-$(CONFIG_HID_LETSKETCH)	+= hid-letsketch.o
+ obj-$(CONFIG_HID_LOGITECH)	+= hid-logitech.o
+ obj-$(CONFIG_HID_LOGITECH)	+= hid-lg-g15.o
+diff --git a/drivers/hid/hid-ids.h b/drivers/hid/hid-ids.h
+index 85902527f..945a91791 100644
+--- a/drivers/hid/hid-ids.h
++++ b/drivers/hid/hid-ids.h
+@@ -471,6 +471,7 @@
+ #define USB_DEVICE_ID_EDIFIER_QR30	0xa101	/* EDIFIER Hal0 2.0 SE */
  
-+static unsigned int meson_clk_pll_rate_to_mult(unsigned long rate,
-+					       unsigned long parent_rate,
-+					       struct meson_clk_pll_data *pll)
+ #define USB_VENDOR_ID_ELAN		0x04f3
++#define I2C_DEVICE_ID_ELAN_Q706F_TOUCHPAD	0x31f3
+ #define I2C_DEVICE_ID_ELAN_LENOVO_T14S_KEYBOARD	0x000d
+ #define USB_DEVICE_ID_SB974D            0x0400
+ #define USB_DEVICE_ID_TOSHIBA_CLICK_L9W	0x0401
+@@ -887,6 +888,7 @@
+ #define USB_DEVICE_ID_LD_HEATCONTROL	0x20A0
+ 
+ #define USB_VENDOR_ID_LENOVO		0x17ef
++#define I2C_DEVICE_ID_LENOVO_Q706F_KEYBOARD	0x6127
+ #define USB_DEVICE_ID_LENOVO_TPKBD	0x6009
+ #define USB_DEVICE_ID_LENOVO_CUSBKBD	0x6047
+ #define USB_DEVICE_ID_LENOVO_TPIIUSBKBD	0x60ee
+diff --git a/drivers/hid/hid-lenovo-q706f.c b/drivers/hid/hid-lenovo-q706f.c
+new file mode 100644
+index 000000000..5ca03639a
+--- /dev/null
++++ b/drivers/hid/hid-lenovo-q706f.c
+@@ -0,0 +1,493 @@
++// SPDX-License-Identifier: GPL-2.0-only
++/*
++ * HID driver for the Lenovo Tab P12 Pro (TB-Q706F) keyboard dock
++ *
++ * The detachable keyboard of the Lenovo Tab P12 Pro attaches through a pogo
++ * connector. On the tablet side it is served by a host MCU that is always
++ * present as an I2C-HID device (17EF:6127), whether or not a keyboard is
++ * attached; there is no detect GPIO. The keyboard touchpad is a second
++ * I2C-HID device (Elan 04F3:31F3) behind the same MCU and is handled by
++ * hid-multitouch.
++ *
++ * The MCU reports its state in a vendor defined input report (ID 6). Byte 1
++ * is a status bitmap, as used by the Lenovo downstream kernel:
++ *
++ *   bit 0    keyboard online
++ *   bit 3    charging cradle connected
++ *   bit 4-5  keyboard state (0 working, 1 sleeping, 2 stopped)
++ *   bit 6    touchpad suspended
++ *   bit 7    keyboard cover closed
++ *
++ * Byte 7 is the battery level of the keyboard in percent (the keyboard has
++ * its own battery and also works detached, over Bluetooth).
++ *
++ * This driver exposes:
++ *  - "keyboard not attached or stopped" as SW_TABLET_MODE,
++ *  - the keyboard battery as a power supply,
++ *  - the touchpad state, which the keyboard switches itself with its
++ *    touchpad key, as KEY_TOUCHPAD_ON / KEY_TOUCHPAD_OFF,
++ *  - the speaker-mute and mic-mute key LEDs. They are driven, like the
++ *    Lenovo Android HAL does, with the undeclared output report 4: one byte,
++ *    bit 0 speaker mute, bit 1 mic mute.
++ *
++ * The touchpad forgets its Windows Precision Touchpad mode whenever the MCU
++ * is reset, which i2c-hid does when it probes this device, and then stays
++ * silent, interrupt included, until the host sends the PTP start sequence
++ * again. hid-multitouch only does that when the touchpad itself is probed or
++ * opened, so after probe and resume this driver sends the sequence the stock
++ * Android stack sends: read the contact count maximum and the PTP
++ * certificate, then set normal latency, touchpad input mode and the surface
++ * and button switches.
++ */
++
++#include <linux/bitfield.h>
++#include <linux/bits.h>
++#include <linux/device.h>
++#include <linux/device/bus.h>
++#include <linux/hid.h>
++#include <linux/input.h>
++#include <linux/leds.h>
++#include <linux/module.h>
++#include <linux/mutex.h>
++#include <linux/power_supply.h>
++#include <linux/slab.h>
++#include <linux/workqueue.h>
++
++#include "hid-ids.h"
++
++#define Q706F_STATUS_REPORT		0x06
++#define Q706F_STATUS_SIZE		14
++#define Q706F_STATUS_ONLINE		BIT(0)
++#define Q706F_STATUS_STATE		GENMASK(5, 4)
++#define Q706F_STATUS_TP_OFF		BIT(6)
++#define Q706F_STATE_STOPPED		2
++#define Q706F_BATTERY_BYTE		7
++#define Q706F_LED_REPORT		0x04
++#define Q706F_LED_MUTE			BIT(0)
++#define Q706F_LED_MICMUTE		BIT(1)
++
++#define Q706F_TP_INIT_DELAY_MS		1000
++#define Q706F_TP_INIT_TRIES		15
++
++struct q706f_kbd {
++	struct hid_device *hdev;
++	struct input_dev *input;
++	struct power_supply *battery;
++	struct power_supply_desc battery_desc;
++	struct led_classdev led_mute;
++	struct led_classdev led_micmute;
++	struct mutex led_lock;		/* led_bits and the output report */
++	u8 led_bits;
++	struct work_struct led_work;
++	struct delayed_work tp_work;
++	int tp_tries;
++	bool online;
++	int tp_off;			/* -1: unknown */
++	int capacity;			/* -1: not reported yet */
++};
++
++static int q706f_leds_write(struct q706f_kbd *kbd)
 +{
- 	if (__pll_round_closest_mult(pll))
--		return DIV_ROUND_CLOSEST_ULL(val, parent_rate);
-+		return DIV_ROUND_CLOSEST_ULL(rate, parent_rate);
- 
--	return div_u64(val,  parent_rate);
-+	return div_u64(rate, parent_rate);
- }
- 
--static int meson_clk_get_pll_range_index(unsigned long rate,
--					 unsigned long parent_rate,
--					 unsigned int index,
-+/* m_hint must be non-zero */
-+static int meson_clk_get_pll_parent_rate(struct clk_rate_request *req,
-+					 unsigned int m_hint,
-+					 unsigned long *parent_rate,
- 					 unsigned int *m,
--					 unsigned int *n,
- 					 struct meson_clk_pll_data *pll)
- {
--	*n = index + 1;
-+	unsigned long pr;
- 
--	/* Check the predivider range */
--	if (*n >= (MESON_PARM_APPLICABLE(&pll->n) ? 1 << pll->n.width : 2))
-+	pr = clk_hw_round_rate(req->best_parent_hw,
-+			       DIV_ROUND_UP_ULL(req->rate, m_hint));
-+	if (!pr)
- 		return -EINVAL;
- 
--	if (*n == 1) {
--		/* Get the boundaries out the way */
--		if (rate <= pll->range->min * parent_rate) {
--			*m = pll->range->min;
--			return -ENODATA;
--		} else if (rate >= pll->range->max * parent_rate) {
--			*m = pll->range->max;
--			return -ENODATA;
--		}
-+	*parent_rate = pr;
-+	*m = meson_clk_pll_rate_to_mult(req->rate, pr, pll);
++	u8 *buf;
++	int ret;
++
++	buf = kmalloc(2, GFP_KERNEL);
++	if (!buf)
++		return -ENOMEM;
++	buf[0] = Q706F_LED_REPORT;
++	buf[1] = kbd->led_bits;
++	ret = hid_hw_output_report(kbd->hdev, buf, 2);
++	kfree(buf);
++
++	return ret < 0 ? ret : 0;
++}
++
++static int q706f_led_set(struct q706f_kbd *kbd, u8 bit,
++			 enum led_brightness value)
++{
++	guard(mutex)(&kbd->led_lock);
++
++	if (value)
++		kbd->led_bits |= bit;
++	else
++		kbd->led_bits &= ~bit;
++
++	/* Detached: the bits are sent again when the keyboard comes back. */
++	return kbd->online ? q706f_leds_write(kbd) : 0;
++}
++
++static int q706f_led_mute_set(struct led_classdev *cdev,
++			      enum led_brightness value)
++{
++	struct q706f_kbd *kbd = container_of(cdev, struct q706f_kbd, led_mute);
++
++	return q706f_led_set(kbd, Q706F_LED_MUTE, value);
++}
++
++static int q706f_led_micmute_set(struct led_classdev *cdev,
++				 enum led_brightness value)
++{
++	struct q706f_kbd *kbd = container_of(cdev, struct q706f_kbd,
++					     led_micmute);
++
++	return q706f_led_set(kbd, Q706F_LED_MICMUTE, value);
++}
++
++static void q706f_led_work(struct work_struct *work)
++{
++	struct q706f_kbd *kbd = container_of(work, struct q706f_kbd, led_work);
++
++	guard(mutex)(&kbd->led_lock);
++
++	if (kbd->online)
++		q706f_leds_write(kbd);
++}
++
++static int q706f_tp_match(struct device *dev, const void *data)
++{
++	struct hid_device *hdev = to_hid_device(dev);
++
++	return hdev->bus == BUS_I2C && hdev->vendor == USB_VENDOR_ID_ELAN &&
++	       hdev->product == I2C_DEVICE_ID_ELAN_Q706F_TOUCHPAD;
++}
++
++static int q706f_tp_start(struct hid_device *tp)
++{
++	static const struct {
++		u8 id;
++		u16 len;
++		u8 val;
++		bool set;
++	} seq[] = {
++		{ 0x02, 2, 0, false },		/* contact count maximum */
++		{ 0x06, 257, 0, false },	/* PTP certificate */
++		{ 0x07, 2, 0x00, true },	/* latency mode: normal */
++		{ 0x03, 2, 0x03, true },	/* input mode: touchpad */
++		{ 0x05, 2, 0x03, true },	/* surface and button switch on */
++	};
++	u8 *buf;
++	int i, ret = 0;
++
++	buf = kmalloc(257, GFP_KERNEL);
++	if (!buf)
++		return -ENOMEM;
++
++	for (i = 0; i < ARRAY_SIZE(seq); i++) {
++		buf[0] = seq[i].id;
++		buf[1] = seq[i].val;
++		ret = hid_hw_raw_request(tp, seq[i].id, buf, seq[i].len,
++					 HID_FEATURE_REPORT,
++					 seq[i].set ? HID_REQ_SET_REPORT :
++						      HID_REQ_GET_REPORT);
++		/* Only the writes have to succeed. */
++		if (ret < 0 && seq[i].set)
++			break;
++		ret = 0;
++	}
++	kfree(buf);
++
++	return ret;
++}
++
++static void q706f_tp_work(struct work_struct *work)
++{
++	struct q706f_kbd *kbd = container_of(to_delayed_work(work),
++					     struct q706f_kbd, tp_work);
++	struct device *dev;
++	int ret = -ENODEV;
++
++	dev = bus_find_device(&hid_bus_type, NULL, NULL, q706f_tp_match);
++	if (dev) {
++		device_lock(dev);
++		/* Only once hid-multitouch has started it. */
++		if (dev->driver)
++			ret = q706f_tp_start(to_hid_device(dev));
++		device_unlock(dev);
++		put_device(dev);
++	}
++
++	if (!ret)
++		hid_dbg(kbd->hdev, "touchpad started\n");
++	else if (++kbd->tp_tries < Q706F_TP_INIT_TRIES)
++		schedule_delayed_work(&kbd->tp_work,
++				      msecs_to_jiffies(Q706F_TP_INIT_DELAY_MS));
++	else
++		hid_warn(kbd->hdev, "touchpad not started: %d\n", ret);
++}
++
++static void q706f_tp_schedule(struct q706f_kbd *kbd)
++{
++	kbd->tp_tries = 0;
++	/* The touchpad does not answer for a moment after an MCU reset. */
++	mod_delayed_work(system_wq, &kbd->tp_work,
++			 msecs_to_jiffies(Q706F_TP_INIT_DELAY_MS));
++}
++
++static const enum power_supply_property q706f_battery_props[] = {
++	POWER_SUPPLY_PROP_PRESENT,
++	POWER_SUPPLY_PROP_CAPACITY,
++	POWER_SUPPLY_PROP_SCOPE,
++	POWER_SUPPLY_PROP_MODEL_NAME,
++};
++
++static int q706f_battery_get(struct power_supply *psy,
++			     enum power_supply_property psp,
++			     union power_supply_propval *val)
++{
++	struct q706f_kbd *kbd = power_supply_get_drvdata(psy);
++
++	switch (psp) {
++	case POWER_SUPPLY_PROP_PRESENT:
++		val->intval = kbd->online && kbd->capacity >= 0;
++		return 0;
++	case POWER_SUPPLY_PROP_CAPACITY:
++		if (!kbd->online || kbd->capacity < 0)
++			return -ENODATA;
++		val->intval = kbd->capacity;
++		return 0;
++	case POWER_SUPPLY_PROP_SCOPE:
++		val->intval = POWER_SUPPLY_SCOPE_DEVICE;
++		return 0;
++	case POWER_SUPPLY_PROP_MODEL_NAME:
++		val->strval = "Lenovo Tab P12 Pro keyboard";
++		return 0;
++	default:
++		return -EINVAL;
++	}
++}
++
++static void q706f_report_key(struct input_dev *input, unsigned int key)
++{
++	input_report_key(input, key, 1);
++	input_sync(input);
++	input_report_key(input, key, 0);
++	input_sync(input);
++}
++
++static void q706f_handle_status(struct q706f_kbd *kbd, const u8 *data,
++				int size)
++{
++	bool online, was_online;
++	int capacity = -1;
++	u8 state;
++
++	if (size < 2)
++		return;
++
++	online = data[1] & Q706F_STATUS_ONLINE;
++	state = FIELD_GET(Q706F_STATUS_STATE, data[1]);
++	if (online && size > Q706F_BATTERY_BYTE &&
++	    data[Q706F_BATTERY_BYTE] <= 100)
++		capacity = data[Q706F_BATTERY_BYTE];
++
++	input_report_switch(kbd->input, SW_TABLET_MODE,
++			    !online || state == Q706F_STATE_STOPPED);
++	input_sync(kbd->input);
++
++	if (online) {
++		int tp_off = !!(data[1] & Q706F_STATUS_TP_OFF);
++
++		/* Only changes: nothing to show at attach or probe. */
++		if (kbd->tp_off >= 0 && tp_off != kbd->tp_off)
++			q706f_report_key(kbd->input, tp_off ? KEY_TOUCHPAD_OFF :
++							      KEY_TOUCHPAD_ON);
++		kbd->tp_off = tp_off;
++	}
++
++	scoped_guard(mutex, &kbd->led_lock) {
++		was_online = kbd->online;
++		kbd->online = online;
++	}
++	if (capacity >= 0 || !online)
++		kbd->capacity = capacity;
++	power_supply_changed(kbd->battery);
++
++	/* This can run in atomic context, the LED update sleeps. */
++	if (online && !was_online && kbd->led_bits)
++		schedule_work(&kbd->led_work);
++}
++
++static int q706f_raw_event(struct hid_device *hdev, struct hid_report *report,
++			   u8 *data, int size)
++{
++	struct q706f_kbd *kbd = hid_get_drvdata(hdev);
++
++	if (report->id == Q706F_STATUS_REPORT)
++		q706f_handle_status(kbd, data, size);
 +
 +	return 0;
 +}
 +
-+static int meson_clk_get_pll_range(unsigned long rate,
-+				   unsigned long parent_rate,
-+				   unsigned int *m,
-+				   struct meson_clk_pll_data *pll)
++/*
++ * The MCU sends the status report on its own only on changes and once after
++ * reset, i.e. while i2c-hid is still probing. Ask for it.
++ */
++static void q706f_read_status(struct q706f_kbd *kbd)
 +{
-+	/* Get the boundaries out the way */
-+	if (rate <= pll->range->min * parent_rate) {
-+		*m = pll->range->min;
-+		return 0;
-+	} else if (rate >= pll->range->max * parent_rate) {
-+		*m = pll->range->max;
-+		return 0;
- 	}
- 
--	*m = meson_clk_get_pll_range_m(rate, parent_rate, *n, pll);
-+	*m = meson_clk_pll_rate_to_mult(rate, parent_rate, pll);
- 
- 	/* the pre-divider gives a multiplier too big - stop */
- 	if (*m >= (1 << pll->m.width))
-@@ -199,67 +205,89 @@ static int meson_clk_get_pll_range_index(unsigned long rate,
- 	return 0;
- }
- 
--static int meson_clk_get_pll_get_index(unsigned long rate,
--				       unsigned long parent_rate,
--				       unsigned int index,
--				       unsigned int *m,
--				       unsigned int *n,
--				       struct meson_clk_pll_data *pll)
--{
--	if (pll->range)
--		return meson_clk_get_pll_range_index(rate, parent_rate,
--						     index, m, n, pll);
--	else if (pll->table)
--		return meson_clk_get_pll_table_index(index, m, n, pll);
--
--	return -EINVAL;
--}
--
--static int meson_clk_get_pll_settings(unsigned long rate,
--				      unsigned long parent_rate,
--				      unsigned int *best_m,
--				      unsigned int *best_n,
--				      struct meson_clk_pll_data *pll)
-+static int meson_clk_get_pll_table(unsigned long rate,
-+				   unsigned long parent_rate,
-+				   unsigned int *m,
-+				   struct meson_clk_pll_data *pll)
- {
--	unsigned long best = 0, now = 0;
--	unsigned int i, m, n;
--	int ret;
-+	unsigned long now, best = 0;
-+	unsigned int i;
- 
--	for (i = 0, ret = 0; !ret; i++) {
--		ret = meson_clk_get_pll_get_index(rate, parent_rate,
--						  i, &m, &n, pll);
--		if (ret == -EINVAL)
--			break;
--
--		now = __pll_params_to_rate(parent_rate, m, n, 0, pll);
-+	for (i = 0; pll->table[i]; i++) {
-+		now = __pll_params_to_rate(parent_rate, pll->table[i], 0, pll);
- 		if (meson_clk_pll_is_better(rate, best, now, pll)) {
- 			best = now;
--			*best_m = m;
--			*best_n = n;
--
--			if (now == rate)
--				break;
-+			*m = pll->table[i];
- 		}
++	u8 *buf;
++	int ret;
 +
-+		if (now == rate)
-+			break;
- 	}
- 
- 	return best ? 0 : -EINVAL;
- }
- 
-+static int meson_clk_get_pll_mult(unsigned long rate,
-+				  unsigned long parent_rate,
-+				  unsigned int *m,
-+				  struct meson_clk_pll_data *pll)
-+{
-+	if (pll->range)
-+		return meson_clk_get_pll_range(rate, parent_rate, m, pll);
-+	else if (pll->table)
-+		return meson_clk_get_pll_table(rate, parent_rate, m, pll);
++	buf = kzalloc(Q706F_STATUS_SIZE, GFP_KERNEL);
++	if (!buf)
++		return;
 +
-+	return -EINVAL;
++	ret = hid_hw_raw_request(kbd->hdev, Q706F_STATUS_REPORT, buf,
++				 Q706F_STATUS_SIZE, HID_INPUT_REPORT,
++				 HID_REQ_GET_REPORT);
++	if (ret > 0)
++		q706f_handle_status(kbd, buf, ret);
++	else
++		hid_warn(kbd->hdev, "cannot read the keyboard status: %d\n",
++			 ret);
++	kfree(buf);
 +}
 +
- static int meson_clk_pll_determine_rate(struct clk_hw *hw,
- 					struct clk_rate_request *req)
- {
- 	struct clk_regmap *clk = to_clk_regmap(hw);
- 	struct meson_clk_pll_data *pll = meson_clk_pll_data(clk);
--	unsigned int m, n, frac;
--	unsigned long round;
-+	unsigned int m, m_min, m_max, frac;
-+	unsigned long parent_rate, round;
- 	int ret;
- 
--	ret = meson_clk_get_pll_settings(req->rate, req->best_parent_rate,
--					 &m, &n, pll);
-+	if (!req->best_parent_hw)
-+		return -EINVAL;
++static int q706f_register_led(struct q706f_kbd *kbd, struct led_classdev *led,
++			      const char *function, const char *trigger,
++			      int (*set)(struct led_classdev *,
++					 enum led_brightness))
++{
++	struct device *dev = &kbd->hdev->dev;
 +
-+	m_min = meson_clk_pll_min_mult(pll);
-+	m_max = meson_clk_pll_max_mult(pll);
-+	if (!m_min || !m_max)
-+		return -EINVAL;
++	led->name = devm_kasprintf(dev, GFP_KERNEL, "%s::%s", dev_name(dev),
++				   function);
++	if (!led->name)
++		return -ENOMEM;
++	led->default_trigger = trigger;
++	led->max_brightness = 1;
++	led->flags = LED_HW_PLUGGABLE;
++	led->brightness_set_blocking = set;
 +
-+	/*
-+	 * The pre-divider is a regular clock now, so the parent rate must be
-+	 * negotiated. Aim for the middle of the multiplier range first, so a
-+	 * divider parent, which can only round down, still leaves the
-+	 * multiplier within [m_min, m_max].
-+	 */
-+	ret = meson_clk_get_pll_parent_rate(req,
-+					    DIV_ROUND_UP(m_min + m_max, 2),
-+					    &parent_rate, &m, pll);
++	return devm_led_classdev_register(dev, led);
++}
++
++static int q706f_probe(struct hid_device *hdev, const struct hid_device_id *id)
++{
++	struct power_supply_config psy_cfg = {};
++	struct q706f_kbd *kbd;
++	int ret;
++
++	kbd = devm_kzalloc(&hdev->dev, sizeof(*kbd), GFP_KERNEL);
++	if (!kbd)
++		return -ENOMEM;
++
++	kbd->hdev = hdev;
++	kbd->capacity = -1;
++	kbd->tp_off = -1;
++	ret = devm_mutex_init(&hdev->dev, &kbd->led_lock);
++	if (ret)
++		return ret;
++	INIT_WORK(&kbd->led_work, q706f_led_work);
++	INIT_DELAYED_WORK(&kbd->tp_work, q706f_tp_work);
++	hid_set_drvdata(hdev, kbd);
++
++	kbd->input = devm_input_allocate_device(&hdev->dev);
++	if (!kbd->input)
++		return -ENOMEM;
++
++	kbd->input->name = "Lenovo Tab P12 Pro keyboard dock";
++	kbd->input->phys = hdev->phys;
++	kbd->input->id.bustype = hdev->bus;
++	kbd->input->id.vendor = hdev->vendor;
++	kbd->input->id.product = hdev->product;
++	kbd->input->id.version = hdev->version;
++	input_set_capability(kbd->input, EV_SW, SW_TABLET_MODE);
++	input_set_capability(kbd->input, EV_KEY, KEY_TOUCHPAD_ON);
++	input_set_capability(kbd->input, EV_KEY, KEY_TOUCHPAD_OFF);
++	/* No keyboard until the MCU says otherwise. */
++	__set_bit(SW_TABLET_MODE, kbd->input->sw);
++
++	ret = input_register_device(kbd->input);
 +	if (ret)
 +		return ret;
 +
-+	/* Parent rounded too far: retry from the other end of the range */
-+	if (m > m_max)
-+		ret = meson_clk_get_pll_parent_rate(req, m_min, &parent_rate,
-+						    &m, pll);
-+	else if (!m || m < m_min)
-+		ret = meson_clk_get_pll_parent_rate(req, m_max, &parent_rate,
-+						    &m, pll);
++	kbd->battery_desc.name = devm_kasprintf(&hdev->dev, GFP_KERNEL,
++						"lenovo-q706f-keyboard-%s",
++						dev_name(&hdev->dev));
++	if (!kbd->battery_desc.name)
++		return -ENOMEM;
++	kbd->battery_desc.type = POWER_SUPPLY_TYPE_BATTERY;
++	kbd->battery_desc.properties = q706f_battery_props;
++	kbd->battery_desc.num_properties = ARRAY_SIZE(q706f_battery_props);
++	kbd->battery_desc.get_property = q706f_battery_get;
++	psy_cfg.drv_data = kbd;
++	kbd->battery = devm_power_supply_register(&hdev->dev,
++						  &kbd->battery_desc, &psy_cfg);
++	if (IS_ERR(kbd->battery))
++		return PTR_ERR(kbd->battery);
++
++	ret = hid_parse(hdev);
 +	if (ret)
 +		return ret;
 +
-+	if (!m || m < m_min)
-+		return -EINVAL;
++	ret = hid_hw_start(hdev, HID_CONNECT_DEFAULT);
++	if (ret)
++		return ret;
 +
-+	ret = meson_clk_get_pll_mult(req->rate, parent_rate, &m, pll);
- 	if (ret)
- 		return ret;
- 
--	round = __pll_params_to_rate(req->best_parent_rate, m, n, 0, pll);
-+	req->best_parent_rate = parent_rate;
-+	round = __pll_params_to_rate(parent_rate, m, 0, pll);
- 
- 	if (!MESON_PARM_APPLICABLE(&pll->frac) || req->rate == round) {
- 		req->rate = round;
-@@ -270,8 +298,8 @@ static int meson_clk_pll_determine_rate(struct clk_hw *hw,
- 	 * The rate provided by the setting is not an exact match, let's
- 	 * try to improve the result using the fractional parameter
- 	 */
--	frac = __pll_params_with_frac(req->rate, req->best_parent_rate, m, n, pll);
--	req->rate = __pll_params_to_rate(req->best_parent_rate, m, n, frac, pll);
-+	frac = __pll_params_with_frac(req->rate, parent_rate, m, pll);
-+	req->rate = __pll_params_to_rate(parent_rate, m, frac, pll);
- 
- 	return 0;
- }
-@@ -440,7 +468,7 @@ static int meson_clk_pll_set_rate(struct clk_hw *hw, unsigned long rate,
- {
- 	struct clk_regmap *clk = to_clk_regmap(hw);
- 	struct meson_clk_pll_data *pll = meson_clk_pll_data(clk);
--	unsigned int enabled, m, n, frac = 0;
-+	unsigned int enabled, m, frac = 0;
- 	unsigned long old_rate;
- 	int ret;
- 
-@@ -449,7 +477,7 @@ static int meson_clk_pll_set_rate(struct clk_hw *hw, unsigned long rate,
- 
- 	old_rate = clk_hw_get_rate(hw);
- 
--	ret = meson_clk_get_pll_settings(rate, parent_rate, &m, &n, pll);
-+	ret = meson_clk_get_pll_mult(rate, parent_rate, &m, pll);
- 	if (ret)
- 		return ret;
- 
-@@ -457,12 +485,10 @@ static int meson_clk_pll_set_rate(struct clk_hw *hw, unsigned long rate,
- 	if (enabled)
- 		meson_clk_pll_disable(hw);
- 
--	if (MESON_PARM_APPLICABLE(&pll->n))
--		meson_parm_write(clk->map, &pll->n, n);
- 	meson_parm_write(clk->map, &pll->m, m);
- 
- 	if (MESON_PARM_APPLICABLE(&pll->frac)) {
--		frac = __pll_params_with_frac(rate, parent_rate, m, n, pll);
-+		frac = __pll_params_with_frac(rate, parent_rate, m, pll);
- 		meson_parm_write(clk->map, &pll->frac, frac);
- 	}
- 
-diff --git a/drivers/clk/meson/clk-pll.h b/drivers/clk/meson/clk-pll.h
-index 8384b75ae38d..1100bd795056 100644
---- a/drivers/clk/meson/clk-pll.h
-+++ b/drivers/clk/meson/clk-pll.h
-@@ -11,22 +11,11 @@
- #include <linux/regmap.h>
- #include "parm.h"
- 
--struct pll_params_table {
--	unsigned int	m;
--	unsigned int	n;
--};
--
- struct pll_mult_range {
- 	unsigned int	min;
- 	unsigned int	max;
- };
- 
--#define PLL_PARAMS(_m, _n)						\
--	{								\
--		.m		= (_m),					\
--		.n		= (_n),					\
--	}
--
- #define CLK_MESON_PLL_ROUND_CLOSEST	BIT(0)
- #define CLK_MESON_PLL_NOINIT_ENABLED	BIT(1)
- #define CLK_MESON_PLL_RST_ACTIVE_LOW	BIT(2)
-@@ -34,7 +23,6 @@ struct pll_mult_range {
- struct meson_clk_pll_data {
- 	struct parm en;
- 	struct parm m;
--	struct parm n;
- 	struct parm frac;
- 	struct parm l;
- 	struct parm rst;
-@@ -42,7 +30,7 @@ struct meson_clk_pll_data {
- 	struct parm l_detect;
- 	const struct reg_sequence *init_regs;
- 	unsigned int init_count;
--	const struct pll_params_table *table;
-+	const unsigned int *table;
- 	const struct pll_mult_range *range;
- 	unsigned int frac_max;
- 	u8 flags;
-diff --git a/drivers/clk/meson/g12a.c b/drivers/clk/meson/g12a.c
-index 7aefbb724751..10e45e639b20 100644
---- a/drivers/clk/meson/g12a.c
-+++ b/drivers/clk/meson/g12a.c
-@@ -737,10 +737,7 @@ static const struct reg_sequence g12a_pcie_pll_init_regs[] = {
- };
- 
- /* Keep a single entry table for recalc/round_rate() ops */
--static const struct pll_params_table g12a_pcie_pll_table[] = {
--	PLL_PARAMS(150, 1),
--	{0, 0},
--};
-+static const unsigned int g12a_pcie_pll_mult_table[] = { 150, 0 };
- 
- static struct clk_regmap g12a_pcie_pll_dco = {
- 	.data = &(struct meson_clk_pll_data){
-@@ -769,7 +766,7 @@ static struct clk_regmap g12a_pcie_pll_dco = {
- 			.shift   = 29,
- 			.width   = 1,
- 		},
--		.table = g12a_pcie_pll_table,
-+		.table = g12a_pcie_pll_mult_table,
- 		.init_regs = g12a_pcie_pll_init_regs,
- 		.init_count = ARRAY_SIZE(g12a_pcie_pll_init_regs),
- 	},
-diff --git a/drivers/clk/meson/meson8b.c b/drivers/clk/meson/meson8b.c
-index 41919e950a0b..eb6b9ba50b62 100644
---- a/drivers/clk/meson/meson8b.c
-+++ b/drivers/clk/meson/meson8b.c
-@@ -95,28 +95,9 @@ struct meson8b_clk_reset {
- 	struct regmap *regmap;
- };
- 
--static const struct pll_params_table sys_pll_params_table[] = {
--	PLL_PARAMS(50, 1),
--	PLL_PARAMS(51, 1),
--	PLL_PARAMS(52, 1),
--	PLL_PARAMS(53, 1),
--	PLL_PARAMS(54, 1),
--	PLL_PARAMS(55, 1),
--	PLL_PARAMS(56, 1),
--	PLL_PARAMS(57, 1),
--	PLL_PARAMS(58, 1),
--	PLL_PARAMS(59, 1),
--	PLL_PARAMS(60, 1),
--	PLL_PARAMS(61, 1),
--	PLL_PARAMS(62, 1),
--	PLL_PARAMS(63, 1),
--	PLL_PARAMS(64, 1),
--	PLL_PARAMS(65, 1),
--	PLL_PARAMS(66, 1),
--	PLL_PARAMS(67, 1),
--	PLL_PARAMS(68, 1),
--	PLL_PARAMS(84, 1),
--	{ /* sentinel */ },
-+static const unsigned int sys_pll_mult_table[] = {
-+	50, 51, 52, 53, 54, 55, 56, 57, 58, 59, 60,
-+	61, 62, 63, 64, 65, 66, 67, 68, 84, 0
- };
- 
- static struct clk_regmap meson8b_fixed_prediv = {
-@@ -255,25 +236,9 @@ static const struct reg_sequence meson8b_hdmi_pll_init_regs[] = {
- 	{ .reg = HHI_VID2_PLL_CNTL2,	.def = 0x0430a800 },
- };
- 
--static const struct pll_params_table meson8b_hdmi_pll_params_table[] = {
--	PLL_PARAMS(40, 1),
--	PLL_PARAMS(42, 1),
--	PLL_PARAMS(44, 1),
--	PLL_PARAMS(45, 1),
--	PLL_PARAMS(49, 1),
--	PLL_PARAMS(52, 1),
--	PLL_PARAMS(54, 1),
--	PLL_PARAMS(56, 1),
--	PLL_PARAMS(59, 1),
--	PLL_PARAMS(60, 1),
--	PLL_PARAMS(61, 1),
--	PLL_PARAMS(62, 1),
--	PLL_PARAMS(64, 1),
--	PLL_PARAMS(66, 1),
--	PLL_PARAMS(68, 1),
--	PLL_PARAMS(71, 1),
--	PLL_PARAMS(82, 1),
--	{ /* sentinel */ }
-+static const unsigned int meson8b_hdmi_pll_mult_table[] = {
-+	40, 42, 44, 45, 49, 52, 54, 56, 59,
-+	60, 61, 62, 64, 66, 68, 71, 82, 0
- };
- 
- static struct clk_regmap meson8b_hdmi_pll_dco = {
-@@ -303,7 +268,7 @@ static struct clk_regmap meson8b_hdmi_pll_dco = {
- 			.shift   = 29,
- 			.width   = 1,
- 		},
--		.table = meson8b_hdmi_pll_params_table,
-+		.table = meson8b_hdmi_pll_mult_table,
- 		.init_regs = meson8b_hdmi_pll_init_regs,
- 		.init_count = ARRAY_SIZE(meson8b_hdmi_pll_init_regs),
- 	},
-@@ -397,7 +362,7 @@ static struct clk_regmap meson8b_sys_pll_dco = {
- 			.shift   = 29,
- 			.width   = 1,
- 		},
--		.table = sys_pll_params_table,
-+		.table = sys_pll_mult_table,
- 	},
- 	.hw.init = &(struct clk_init_data){
- 		.name = "sys_pll_dco",
-@@ -2119,10 +2084,7 @@ static const struct reg_sequence meson8m2_gp_pll_init_regs[] = {
- 	{ .reg = HHI_GP_PLL_CNTL5,	.def = 0x00003000 },
- };
- 
--static const struct pll_params_table meson8m2_gp_pll_params_table[] = {
--	PLL_PARAMS(182, 1),
--	{ /* sentinel */ },
--};
-+static const unsigned int meson8m2_gp_pll_mult_table[] = { 182, 0 };
- 
- static struct clk_regmap meson8m2_gp_pll_dco = {
- 	.data = &(struct meson_clk_pll_data){
-@@ -2146,7 +2108,7 @@ static struct clk_regmap meson8m2_gp_pll_dco = {
- 			.shift   = 29,
- 			.width   = 1,
- 		},
--		.table = meson8m2_gp_pll_params_table,
-+		.table = meson8m2_gp_pll_mult_table,
- 		.init_regs = meson8m2_gp_pll_init_regs,
- 		.init_count = ARRAY_SIZE(meson8m2_gp_pll_init_regs),
- 	},
++	/* Keep the device open so that status reports are always delivered. */
++	ret = hid_hw_open(hdev);
++	if (ret)
++		goto err_stop;
++
++	q706f_read_status(kbd);
++
++	ret = q706f_register_led(kbd, &kbd->led_mute, "mute", "audio-mute",
++				 q706f_led_mute_set);
++	if (!ret)
++		ret = q706f_register_led(kbd, &kbd->led_micmute, "micmute",
++					 "audio-micmute",
++					 q706f_led_micmute_set);
++	if (ret)
++		goto err_close;
++
++	q706f_tp_schedule(kbd);
++
++	return 0;
++
++err_close:
++	hid_hw_close(hdev);
++err_stop:
++	hid_hw_stop(hdev);
++	return ret;
++}
++
++static void q706f_remove(struct hid_device *hdev)
++{
++	struct q706f_kbd *kbd = hid_get_drvdata(hdev);
++
++	/* The LEDs are unregistered (devm) after this: no more output reports. */
++	scoped_guard(mutex, &kbd->led_lock)
++		kbd->online = false;
++	cancel_work_sync(&kbd->led_work);
++	cancel_delayed_work_sync(&kbd->tp_work);
++	hid_hw_close(hdev);
++	hid_hw_stop(hdev);
++}
++
++static int q706f_resume(struct hid_device *hdev)
++{
++	q706f_tp_schedule(hid_get_drvdata(hdev));
++
++	return 0;
++}
++
++static const struct hid_device_id q706f_devices[] = {
++	{ HID_I2C_DEVICE(USB_VENDOR_ID_LENOVO,
++			 I2C_DEVICE_ID_LENOVO_Q706F_KEYBOARD) },
++	{ }
++};
++MODULE_DEVICE_TABLE(hid, q706f_devices);
++
++static struct hid_driver q706f_driver = {
++	.name = "lenovo-q706f",
++	.id_table = q706f_devices,
++	.probe = q706f_probe,
++	.remove = q706f_remove,
++	.raw_event = q706f_raw_event,
++	.resume = pm_ptr(q706f_resume),
++	.reset_resume = pm_ptr(q706f_resume),
++};
++module_hid_driver(q706f_driver);
++
++MODULE_DESCRIPTION("HID driver for the Lenovo Tab P12 Pro keyboard dock");
++MODULE_LICENSE("GPL");
 
--- 
-2.47.1
+---
+base-commit: 07aa4b02beee4a457f4d96b3a26d1a51faa2538f
+change-id: 20261210-q706f-kbd-upstream-c026b4a02017
+
+Best regards,
+--  
+Stoicoci Mihaita <stoicoci.mihaita@gmail.com>
 
