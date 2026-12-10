@@ -1,11 +1,11 @@
 From: Jian Hu <jian.hu@amlogic.com>
-Date: Thu, 10 Dec 2026 19:25:39 +0800
-Subject: [PATCH RFT v4 04/14] dt-bindings: clock: amlogic: Add PLL
- pre-divider clock IDs
+Date: Thu, 10 Dec 2026 19:25:40 +0800
+Subject: [PATCH RFT v4 05/14] clk: meson: axg: Model the PLL pre-divider as
+ a divider clock
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261210-meson_refactor_n-v4-4-c9c808b4a7ad@amlogic.com>
+Message-Id: <20261210-meson_refactor_n-v4-5-c9c808b4a7ad@amlogic.com>
 References: <20261210-meson_refactor_n-v4-0-c9c808b4a7ad@amlogic.com>
 In-Reply-To: <20261210-meson_refactor_n-v4-0-c9c808b4a7ad@amlogic.com>
 To: Stephen Boyd <sboyd@kernel.org>, Brian Masney <bmasney+clk@redhat.com>, 
@@ -21,199 +21,371 @@ Cc: Carlo Caione <ccaione@baylibre.com>, linux-clk@vger.kernel.org,
  linux-arm-kernel@lists.infradead.org, devicetree@vger.kernel.org, 
  Jian Hu <jian.hu@amlogic.com>
 X-Mailer: b4 0.14.3
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1796901972; l=6725;
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1796901972; l=9910;
  i=jian.hu@amlogic.com; s=20260415; h=from:subject:message-id;
- bh=FhP051kCzPr9Xw0ADeQS+FG/NMLlrwKLw6Rzx+UrCBw=;
- b=q8p+tWq8WlPH/pjcP0shlS3mcjkAVzKKLJ9xZ/LVpUGyJ+TwrbSVO5pgOPo0d1Ox8vaCOTmpH
- 2JUl9wEkGAcAYbg2GOaPcYTQBZ/6CZwAOawPdGeWUQEc2hvdA7aq/cZ
+ bh=4kFCwc9OzMuCcz0t08NiEIqKgyxWtktsMYloORmLdo0=;
+ b=lTNdVRfJfUe8KC43q7BTU5NEwgckk2z3YroS/W3tYs9NUfeKSrTX5CgwtuORkkTFoS5BGfQx5
+ Cy3keS6hYLGCTtGAu3vQFKFqti1KKR2HMA8la69pf4Xp73BLaAT8UKg
 X-Developer-Key: i=jian.hu@amlogic.com; a=ed25519;
  pk=zHUE+rNtH9z+Sb8au1/elWknjFQmy5QDVkBoxleuOIA=
 X-Endpoint-Received: by B4 Relay for jian.hu@amlogic.com/20260415 with auth_id=735
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-Add clock IDs for the PLL pre-divider clocks. These IDs are
-required for the subsequent conversion of the PLL pre-divider
-into a standalone divider clock following the PLL framework refactoring.
+The pre-divider is currently described by a dedicated n parameter,
+although it is a plain divider between the input clock and the DCO.
 
+Model it as a regular divider clock and make it the parent of the DCO.
+
+The GP0 PLL table lists contiguous multipliers, describe it with a
+pll_mult_range instead of a table.
+
+Change the pcie pll table n to 1, so the pre-divider is not applied twice.
+
+Reviewed-by: Jerome Brunet <jbrunet@baylibre.com>
 Signed-off-by: Jian Hu <jian.hu@amlogic.com>
 ---
- include/dt-bindings/clock/amlogic,a1-pll-clkc.h | 3 +++
- include/dt-bindings/clock/amlogic,c3-pll-clkc.h | 3 +++
- include/dt-bindings/clock/amlogic,s4-pll-clkc.h | 4 ++++
- include/dt-bindings/clock/amlogic,s7-pll-clkc.h | 1 +
- include/dt-bindings/clock/amlogic,t7-pll-clkc.h | 6 ++++++
- include/dt-bindings/clock/axg-clkc.h            | 5 +++++
- include/dt-bindings/clock/g12a-clkc.h           | 8 ++++++++
- include/dt-bindings/clock/gxbb-clkc.h           | 4 ++++
- include/dt-bindings/clock/meson8-ddr-clkc.h     | 1 +
- include/dt-bindings/clock/meson8b-clkc.h        | 4 ++++
- 10 files changed, 39 insertions(+)
+ drivers/clk/meson/axg.c | 197 +++++++++++++++++++++++++++++++-----------------
+ 1 file changed, 128 insertions(+), 69 deletions(-)
 
-diff --git a/include/dt-bindings/clock/amlogic,a1-pll-clkc.h b/include/dt-bindings/clock/amlogic,a1-pll-clkc.h
-index 0dfc5e78a2d5..c09f215bf75b 100644
---- a/include/dt-bindings/clock/amlogic,a1-pll-clkc.h
-+++ b/include/dt-bindings/clock/amlogic,a1-pll-clkc.h
-@@ -22,5 +22,8 @@
- #define CLKID_FCLK_DIV7		9
- #define CLKID_HIFI_PLL		10
- #define CLKID_SYS_PLL		11
-+#define CLKID_FIXED_PREDIV	12
-+#define CLKID_HIFI_PREDIV	13
-+#define CLKID_SYS_PREDIV	14
+diff --git a/drivers/clk/meson/axg.c b/drivers/clk/meson/axg.c
+index 280842e9cb37..9f916a86d3f7 100644
+--- a/drivers/clk/meson/axg.c
++++ b/drivers/clk/meson/axg.c
+@@ -107,6 +107,24 @@
+ #define HHI_DPLL_TOP_I			0x318
+ #define HHI_DPLL_TOP2_I			0x31C
  
- #endif /* __A1_PLL_CLKC_H */
-diff --git a/include/dt-bindings/clock/amlogic,c3-pll-clkc.h b/include/dt-bindings/clock/amlogic,c3-pll-clkc.h
-index fcdc558715e8..771be7d53bc0 100644
---- a/include/dt-bindings/clock/amlogic,c3-pll-clkc.h
-+++ b/include/dt-bindings/clock/amlogic,c3-pll-clkc.h
-@@ -36,5 +36,8 @@
- #define CLKID_MCLK1_SEL_EN			26
- #define CLKID_MCLK1_DIV				27
- #define CLKID_MCLK1				28
-+#define CLKID_GP0_PREDIV			29
-+#define CLKID_HIFI_PREDIV			30
-+#define CLKID_MCLK_PREDIV			31
++static struct clk_regmap axg_fixed_prediv = {
++	.data = &(struct clk_regmap_div_data){
++		.offset	= HHI_MPLL_CNTL,
++		.shift	= 9,
++		.width	= 5,
++		/* Fixed PLL pre-divider: divide by 1, 24 MHz input, 2 GHz PLL */
++		.flags	= CLK_DIVIDER_ONE_BASED,
++	},
++	.hw.init = &(struct clk_init_data){
++		.name = "fixed_prediv",
++		.ops = &clk_regmap_divider_ro_ops,
++		.parent_data = &(const struct clk_parent_data) {
++			.fw_name = "xtal",
++		},
++		.num_parents = 1,
++	},
++};
++
+ static struct clk_regmap axg_fixed_pll_dco = {
+ 	.data = &(struct meson_clk_pll_data){
+ 		.en = {
+@@ -119,11 +137,6 @@ static struct clk_regmap axg_fixed_pll_dco = {
+ 			.shift   = 0,
+ 			.width   = 9,
+ 		},
+-		.n = {
+-			.reg_off = HHI_MPLL_CNTL,
+-			.shift   = 9,
+-			.width   = 5,
+-		},
+ 		.frac = {
+ 			.reg_off = HHI_MPLL_CNTL2,
+ 			.shift   = 0,
+@@ -143,8 +156,8 @@ static struct clk_regmap axg_fixed_pll_dco = {
+ 	.hw.init = &(struct clk_init_data){
+ 		.name = "fixed_pll_dco",
+ 		.ops = &meson_clk_pll_ro_ops,
+-		.parent_data = &(const struct clk_parent_data) {
+-			.fw_name = "xtal",
++		.parent_hws = (const struct clk_hw *[]) {
++			&axg_fixed_prediv.hw
+ 		},
+ 		.num_parents = 1,
+ 	},
+@@ -171,6 +184,24 @@ static struct clk_regmap axg_fixed_pll = {
+ 	},
+ };
  
- #endif  /* _DT_BINDINGS_CLOCK_AMLOGIC_C3_PLL_CLKC_H */
-diff --git a/include/dt-bindings/clock/amlogic,s4-pll-clkc.h b/include/dt-bindings/clock/amlogic,s4-pll-clkc.h
-index af9f110f8b62..e194185f5be8 100644
---- a/include/dt-bindings/clock/amlogic,s4-pll-clkc.h
-+++ b/include/dt-bindings/clock/amlogic,s4-pll-clkc.h
-@@ -39,5 +39,9 @@
- #define CLKID_MPLL2			29
- #define CLKID_MPLL3_DIV			30
- #define CLKID_MPLL3			31
-+#define CLKID_FIXED_PREDIV		32
-+#define CLKID_GP0_PREDIV		33
-+#define CLKID_HIFI_PREDIV		34
-+#define CLKID_HDMI_PREDIV		35
++static struct clk_regmap axg_sys_prediv = {
++	.data = &(struct clk_regmap_div_data){
++		.offset	= HHI_SYS_PLL_CNTL,
++		.shift	= 9,
++		.width	= 5,
++		/* Sys PLL pre-divider: divide by 1, 24 MHz input */
++		.flags	= CLK_DIVIDER_ONE_BASED,
++	},
++	.hw.init = &(struct clk_init_data){
++		.name = "sys_prediv",
++		.ops = &clk_regmap_divider_ro_ops,
++		.parent_data = &(const struct clk_parent_data) {
++			.fw_name = "xtal",
++		},
++		.num_parents = 1,
++	},
++};
++
+ static struct clk_regmap axg_sys_pll_dco = {
+ 	.data = &(struct meson_clk_pll_data){
+ 		.en = {
+@@ -183,11 +214,6 @@ static struct clk_regmap axg_sys_pll_dco = {
+ 			.shift   = 0,
+ 			.width   = 9,
+ 		},
+-		.n = {
+-			.reg_off = HHI_SYS_PLL_CNTL,
+-			.shift   = 9,
+-			.width   = 5,
+-		},
+ 		.l = {
+ 			.reg_off = HHI_SYS_PLL_CNTL,
+ 			.shift   = 31,
+@@ -202,8 +228,8 @@ static struct clk_regmap axg_sys_pll_dco = {
+ 	.hw.init = &(struct clk_init_data){
+ 		.name = "sys_pll_dco",
+ 		.ops = &meson_clk_pll_ro_ops,
+-		.parent_data = &(const struct clk_parent_data) {
+-			.fw_name = "xtal",
++		.parent_hws = (const struct clk_hw *[]) {
++			&axg_sys_prediv.hw
+ 		},
+ 		.num_parents = 1,
+ 	},
+@@ -227,37 +253,33 @@ static struct clk_regmap axg_sys_pll = {
+ 	},
+ };
  
- #endif /* _DT_BINDINGS_CLOCK_AMLOGIC_S4_PLL_CLKC_H */
-diff --git a/include/dt-bindings/clock/amlogic,s7-pll-clkc.h b/include/dt-bindings/clock/amlogic,s7-pll-clkc.h
-index 6bea314deb31..594dc94630c0 100644
---- a/include/dt-bindings/clock/amlogic,s7-pll-clkc.h
-+++ b/include/dt-bindings/clock/amlogic,s7-pll-clkc.h
-@@ -38,5 +38,6 @@
- #define CLKID_HDMI_PLL_PIX_DIV6P25		29
- #define CLKID_HDMI_PLL_PIX_DIV7P5		30
- #define CLKID_HDMI_PLL_PIX			31
-+#define CLKID_FIXED_PLL_PREDIV			32
+-static const struct pll_params_table axg_gp0_pll_params_table[] = {
+-	PLL_PARAMS(40, 1),
+-	PLL_PARAMS(41, 1),
+-	PLL_PARAMS(42, 1),
+-	PLL_PARAMS(43, 1),
+-	PLL_PARAMS(44, 1),
+-	PLL_PARAMS(45, 1),
+-	PLL_PARAMS(46, 1),
+-	PLL_PARAMS(47, 1),
+-	PLL_PARAMS(48, 1),
+-	PLL_PARAMS(49, 1),
+-	PLL_PARAMS(50, 1),
+-	PLL_PARAMS(51, 1),
+-	PLL_PARAMS(52, 1),
+-	PLL_PARAMS(53, 1),
+-	PLL_PARAMS(54, 1),
+-	PLL_PARAMS(55, 1),
+-	PLL_PARAMS(56, 1),
+-	PLL_PARAMS(57, 1),
+-	PLL_PARAMS(58, 1),
+-	PLL_PARAMS(59, 1),
+-	PLL_PARAMS(60, 1),
+-	PLL_PARAMS(61, 1),
+-	PLL_PARAMS(62, 1),
+-	PLL_PARAMS(63, 1),
+-	PLL_PARAMS(64, 1),
+-	PLL_PARAMS(65, 1),
+-	PLL_PARAMS(66, 1),
+-	PLL_PARAMS(67, 1),
+-	PLL_PARAMS(68, 1),
+-	{ /* sentinel */ },
++/* Force the pre-divider at 1 to minimize PLL jitter */
++static const struct clk_div_table axg_pll_prediv_div_table[] = {
++	{ .val = 1, .div = 1 },
++	{ /* sentinel */ }
++};
++
++static struct clk_regmap axg_gp0_prediv = {
++	.data = &(struct clk_regmap_div_data){
++		.offset = HHI_GP0_PLL_CNTL,
++		.shift	= 9,
++		.width	= 5,
++		.table	= axg_pll_prediv_div_table,
++		.flags	= CLK_DIVIDER_INVALID_ZERO,
++	},
++	.hw.init = &(struct clk_init_data){
++		.name = "gp0_prediv",
++		.ops = &clk_regmap_divider_ops,
++		.parent_data = &(const struct clk_parent_data) {
++			.fw_name = "xtal",
++		},
++		.num_parents = 1,
++	},
++};
++
++static const struct pll_mult_range axg_gp0_pll_mult_range = {
++	.min = 40,
++	.max = 68,
+ };
  
- #endif /* _DT_BINDINGS_CLOCK_AMLOGIC_S7_PLL_CLKC_H */
-diff --git a/include/dt-bindings/clock/amlogic,t7-pll-clkc.h b/include/dt-bindings/clock/amlogic,t7-pll-clkc.h
-index e2481f2f1163..69c90bc0be0a 100644
---- a/include/dt-bindings/clock/amlogic,t7-pll-clkc.h
-+++ b/include/dt-bindings/clock/amlogic,t7-pll-clkc.h
-@@ -9,20 +9,24 @@
- /* GP0 */
- #define CLKID_GP0_PLL_DCO	0
- #define CLKID_GP0_PLL		1
-+#define CLKID_GP0_PREDIV	2
+ static const struct reg_sequence axg_gp0_init_regs[] = {
+@@ -280,11 +302,6 @@ static struct clk_regmap axg_gp0_pll_dco = {
+ 			.shift   = 0,
+ 			.width   = 9,
+ 		},
+-		.n = {
+-			.reg_off = HHI_GP0_PLL_CNTL,
+-			.shift   = 9,
+-			.width   = 5,
+-		},
+ 		.frac = {
+ 			.reg_off = HHI_GP0_PLL_CNTL1,
+ 			.shift   = 0,
+@@ -300,17 +317,18 @@ static struct clk_regmap axg_gp0_pll_dco = {
+ 			.shift   = 29,
+ 			.width   = 1,
+ 		},
+-		.table = axg_gp0_pll_params_table,
++		.range = &axg_gp0_pll_mult_range,
+ 		.init_regs = axg_gp0_init_regs,
+ 		.init_count = ARRAY_SIZE(axg_gp0_init_regs),
+ 	},
+ 	.hw.init = &(struct clk_init_data){
+ 		.name = "gp0_pll_dco",
+ 		.ops = &meson_clk_pll_ops,
+-		.parent_data = &(const struct clk_parent_data) {
+-			.fw_name = "xtal",
++		.parent_hws = (const struct clk_hw *[]) {
++			&axg_gp0_prediv.hw
+ 		},
+ 		.num_parents = 1,
++		.flags = CLK_SET_RATE_PARENT,
+ 	},
+ };
  
- /* GP1 */
- #define CLKID_GP1_PLL_DCO	0
- #define CLKID_GP1_PLL		1
-+#define CLKID_GP1_PREDIV	2
+@@ -332,6 +350,24 @@ static struct clk_regmap axg_gp0_pll = {
+ 	},
+ };
  
- /* HIFI */
- #define CLKID_HIFI_PLL_DCO	0
- #define CLKID_HIFI_PLL		1
-+#define CLKID_HIFI_PREDIV	2
++static struct clk_regmap axg_hifi_prediv = {
++	.data = &(struct clk_regmap_div_data){
++		.offset	= HHI_HIFI_PLL_CNTL,
++		.shift	= 9,
++		.width	= 5,
++		.table	= axg_pll_prediv_div_table,
++		.flags	= CLK_DIVIDER_INVALID_ZERO,
++	},
++	.hw.init = &(struct clk_init_data){
++		.name = "hifi_prediv",
++		.ops = &clk_regmap_divider_ops,
++		.parent_data = &(const struct clk_parent_data) {
++			.fw_name = "xtal",
++		},
++		.num_parents = 1,
++	},
++};
++
+ static const struct reg_sequence axg_hifi_pll_init_regs[] = {
+ 	{ .reg = HHI_HIFI_PLL_CNTL1,	.def = 0xc084b000 },
+ 	{ .reg = HHI_HIFI_PLL_CNTL2,	.def = 0xb75020be },
+@@ -352,11 +388,6 @@ static struct clk_regmap axg_hifi_pll_dco = {
+ 			.shift   = 0,
+ 			.width   = 9,
+ 		},
+-		.n = {
+-			.reg_off = HHI_HIFI_PLL_CNTL,
+-			.shift   = 9,
+-			.width   = 5,
+-		},
+ 		.frac = {
+ 			.reg_off = HHI_HIFI_PLL_CNTL5,
+ 			.shift   = 0,
+@@ -372,7 +403,7 @@ static struct clk_regmap axg_hifi_pll_dco = {
+ 			.shift   = 29,
+ 			.width   = 1,
+ 		},
+-		.table = axg_gp0_pll_params_table,
++		.range = &axg_gp0_pll_mult_range,
+ 		.init_regs = axg_hifi_pll_init_regs,
+ 		.init_count = ARRAY_SIZE(axg_hifi_pll_init_regs),
+ 		.flags = CLK_MESON_PLL_ROUND_CLOSEST,
+@@ -380,10 +411,11 @@ static struct clk_regmap axg_hifi_pll_dco = {
+ 	.hw.init = &(struct clk_init_data){
+ 		.name = "hifi_pll_dco",
+ 		.ops = &meson_clk_pll_ops,
+-		.parent_data = &(const struct clk_parent_data) {
+-			.fw_name = "xtal",
++		.parent_hws = (const struct clk_hw *[]) {
++			&axg_hifi_prediv.hw
+ 		},
+ 		.num_parents = 1,
++		.flags = CLK_SET_RATE_PARENT,
+ 	},
+ };
  
- /* PCIE */
- #define CLKID_PCIE_PLL_DCO	0
- #define CLKID_PCIE_PLL_DCO_DIV2	1
- #define CLKID_PCIE_PLL_OD	2
- #define CLKID_PCIE_PLL		3
-+#define CLKID_PCIE_PREDIV	4
+@@ -771,10 +803,36 @@ static struct clk_regmap axg_mpll3 = {
+ 	},
+ };
  
- /* MPLL */
- #define CLKID_MPLL_PREDIV	0
-@@ -39,6 +43,7 @@
- #define CLKID_HDMI_PLL_DCO	0
- #define CLKID_HDMI_PLL_OD	1
- #define CLKID_HDMI_PLL		2
-+#define CLKID_HDMI_PREDIV	3
++/*
++ * This AXG PCIe PLL needs pre-divider 3 to hit the target frequency 100MHz.
++ */
++static const struct clk_div_table axg_pcie_pll_prediv_div_table[] = {
++	{ .val = 3, .div = 3 },
++	{ /* sentinel */ }
++};
++
++static struct clk_regmap axg_pcie_prediv = {
++	.data = &(struct clk_regmap_div_data){
++		.offset = HHI_PCIE_PLL_CNTL,
++		.shift   = 9,
++		.width   = 5,
++		.table = axg_pcie_pll_prediv_div_table,
++		.flags = CLK_DIVIDER_INVALID_ZERO,
++	},
++	.hw.init = &(struct clk_init_data){
++		.name = "pcie_prediv",
++		.ops = &clk_regmap_divider_ops,
++		.parent_data = &(const struct clk_parent_data) {
++			.fw_name = "xtal",
++		},
++		.num_parents = 1,
++	},
++};
++
+ static const struct pll_params_table axg_pcie_pll_params_table[] = {
+ 	{
+ 		.m = 200,
+-		.n = 3,
++		.n = 1,
+ 	},
+ 	{ /* sentinel */ },
+ };
+@@ -801,11 +859,6 @@ static struct clk_regmap axg_pcie_pll_dco = {
+ 			.shift   = 0,
+ 			.width   = 9,
+ 		},
+-		.n = {
+-			.reg_off = HHI_PCIE_PLL_CNTL,
+-			.shift   = 9,
+-			.width   = 5,
+-		},
+ 		.frac = {
+ 			.reg_off = HHI_PCIE_PLL_CNTL1,
+ 			.shift   = 0,
+@@ -828,10 +881,11 @@ static struct clk_regmap axg_pcie_pll_dco = {
+ 	.hw.init = &(struct clk_init_data){
+ 		.name = "pcie_pll_dco",
+ 		.ops = &meson_clk_pll_ops,
+-		.parent_data = &(const struct clk_parent_data) {
+-			.fw_name = "xtal",
++		.parent_hws = (const struct clk_hw *[]) {
++			&axg_pcie_prediv.hw
+ 		},
+ 		.num_parents = 1,
++		.flags = CLK_SET_RATE_PARENT,
+ 	},
+ };
  
- /* MCLK */
- #define CLKID_MCLK_PLL_DCO	0
-@@ -52,5 +57,6 @@
- #define CLKID_MCLK_1_DIV2	8
- #define CLKID_MCLK_1_PRE	9
- #define CLKID_MCLK_1		10
-+#define CLKID_MCLK_PREDIV	11
- 
- #endif /* __T7_PLL_CLKC_H */
-diff --git a/include/dt-bindings/clock/axg-clkc.h b/include/dt-bindings/clock/axg-clkc.h
-index 442162822b88..798b92919f60 100644
---- a/include/dt-bindings/clock/axg-clkc.h
-+++ b/include/dt-bindings/clock/axg-clkc.h
-@@ -144,5 +144,10 @@
- #define CLKID_VDIN_MEAS_SEL			134
- #define CLKID_VDIN_MEAS_DIV			135
- #define CLKID_VDIN_MEAS				136
-+#define CLKID_FIXED_PREDIV			137
-+#define CLKID_SYS_PREDIV			138
-+#define CLKID_GP0_PREDIV			139
-+#define CLKID_HIFI_PREDIV			140
-+#define CLKID_PCIE_PREDIV			141
- 
- #endif /* __AXG_CLKC_H */
-diff --git a/include/dt-bindings/clock/g12a-clkc.h b/include/dt-bindings/clock/g12a-clkc.h
-index fd09819da2ec..d2aa3df14149 100644
---- a/include/dt-bindings/clock/g12a-clkc.h
-+++ b/include/dt-bindings/clock/g12a-clkc.h
-@@ -287,5 +287,13 @@
- #define CLKID_MIPI_ISP_GATE			276
- #define CLKID_MIPI_ISP_CSI_PHY0			277
- #define CLKID_MIPI_ISP_CSI_PHY1			278
-+#define CLKID_FIXED_PREDIV			279
-+#define CLKID_SYS_PREDIV			280
-+#define CLKID_GP0_PREDIV			281
-+#define CLKID_HIFI_PREDIV			282
-+#define CLKID_HDMI_PREDIV			283
-+#define CLKID_PCIE_PREDIV			284
-+#define CLKID_SYS1_PREDIV			285
-+#define CLKID_GP1_PREDIV			286
- 
- #endif /* __G12A_CLKC_H */
-diff --git a/include/dt-bindings/clock/gxbb-clkc.h b/include/dt-bindings/clock/gxbb-clkc.h
-index c0ce5e9c4151..e2e1ec60285d 100644
---- a/include/dt-bindings/clock/gxbb-clkc.h
-+++ b/include/dt-bindings/clock/gxbb-clkc.h
-@@ -212,5 +212,9 @@
- #define CLKID_HDMI_DIV		204
- #define CLKID_HDMI		205
- #define CLKID_ACODEC		206
-+#define CLKID_FIXED_PREDIV	207
-+#define CLKID_HDMI_PREDIV	208
-+#define CLKID_SYS_PREDIV	209
-+#define CLKID_GP0_PREDIV	210
- 
- #endif /* __GXBB_CLKC_H */
-diff --git a/include/dt-bindings/clock/meson8-ddr-clkc.h b/include/dt-bindings/clock/meson8-ddr-clkc.h
-index a8e0fa2987ab..ce97a15c28a9 100644
---- a/include/dt-bindings/clock/meson8-ddr-clkc.h
-+++ b/include/dt-bindings/clock/meson8-ddr-clkc.h
-@@ -2,3 +2,4 @@
- 
- #define DDR_CLKID_DDR_PLL_DCO			0
- #define DDR_CLKID_DDR_PLL			1
-+#define DDR_CLKID_DDR_PREDIV			2
-diff --git a/include/dt-bindings/clock/meson8b-clkc.h b/include/dt-bindings/clock/meson8b-clkc.h
-index 385bf243c56c..c4fd127dca1e 100644
---- a/include/dt-bindings/clock/meson8b-clkc.h
-+++ b/include/dt-bindings/clock/meson8b-clkc.h
-@@ -221,5 +221,9 @@
- #define CLKID_VCLK2_EN		215
- #define CLKID_VID_PLL_LVDS_EN	216
- #define CLKID_HDMI_PLL_DCO_IN   217
-+#define CLKID_PLL_FIXED_PREDIV	218
-+#define CLKID_PLL_SYS_PREDIV	219
-+#define CLKID_HDMI_PREDIV	220
-+#define CLKID_GP_PREDIV		221
- 
- #endif /* __MESON8B_CLKC_H */
+@@ -2067,10 +2121,15 @@ static struct clk_hw *axg_hw_clks[] = {
+ 	[CLKID_GEN_CLK_SEL]		= &axg_gen_clk_sel.hw,
+ 	[CLKID_GEN_CLK_DIV]		= &axg_gen_clk_div.hw,
+ 	[CLKID_GEN_CLK]			= &axg_gen_clk.hw,
++	[CLKID_SYS_PREDIV]		= &axg_sys_prediv.hw,
+ 	[CLKID_SYS_PLL_DCO]		= &axg_sys_pll_dco.hw,
++	[CLKID_FIXED_PREDIV]		= &axg_fixed_prediv.hw,
+ 	[CLKID_FIXED_PLL_DCO]		= &axg_fixed_pll_dco.hw,
++	[CLKID_GP0_PREDIV]		= &axg_gp0_prediv.hw,
+ 	[CLKID_GP0_PLL_DCO]		= &axg_gp0_pll_dco.hw,
++	[CLKID_HIFI_PREDIV]		= &axg_hifi_prediv.hw,
+ 	[CLKID_HIFI_PLL_DCO]		= &axg_hifi_pll_dco.hw,
++	[CLKID_PCIE_PREDIV]		= &axg_pcie_prediv.hw,
+ 	[CLKID_PCIE_PLL_DCO]		= &axg_pcie_pll_dco.hw,
+ 	[CLKID_PCIE_PLL_OD]		= &axg_pcie_pll_od.hw,
+ 	[CLKID_VPU_0_DIV]		= &axg_vpu_0_div.hw,
 
 -- 
 2.47.1
