@@ -1,53 +1,63 @@
 From: Suyuan Wang <shyckless@gmail.com>
-Subject: [PATCH 0/2] iio: light: Disable runtime PM if
+Date: Thu, 10 Dec 2026 12:42:40 +0000
+Subject: [PATCH 1/2] iio: light: isl29028: Disable runtime PM if
  iio_device_register() fails
-Date: Thu, 10 Dec 2026 12:42:39 +0000
-Message-Id: <20261210-iio-light-rpm-v1-0-db850400d4e0@gmail.com>
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-X-B4-Tracking: v=1; b=H4sIAECeGmsC/yXMTQqAIBBA4avErBtQF0pdJVqUjTXRH1oRhHfPa
- vkt3rshkGcKUGY3eDo58LokyDwDOzRLT8hdMiihtFRSIPOKE/fDjn6b0ejONFq4QhqC1GyeHF/
- fr6p/h6Mdye7vBGJ8AD32hXRxAAAA
-X-Change-ID: 20261210-iio-light-rpm-76d7a60f917e
+Message-Id: <20261210-iio-light-rpm-v1-1-db850400d4e0@gmail.com>
+References: <20261210-iio-light-rpm-v1-0-db850400d4e0@gmail.com>
+In-Reply-To: <20261210-iio-light-rpm-v1-0-db850400d4e0@gmail.com>
 To: jic23@kernel.org
 Cc: sozdayvek@gmail.com, dlechner@baylibre.com, andy@kernel.org, 
  nuno.sa@analog.com, linux-kernel@vger.kernel.org, linux-iio@vger.kernel.org
 X-Mailer: b4 0.15.2
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1796906560; l=1334;
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1796906560; l=1288;
  i=shyckless@gmail.com; s=default; h=from:subject:message-id;
- bh=5yQRWn57dm/b0YMlUcLGRB5rCfSA9shcPwz26Ir3u9k=;
- b=w8D+1jd2lChVoBX/TGrve7njNE1cJDu6uBGNccLJ8dvwShl3PTLgecbsJ2dRg7OEc1uHHrzym
- OBM52pF++rEC+e5415jLCe/dF80oy8pSylx6CJ8yJrKAj2lU0V+idt/
+ bh=yXbokRJkoh4hvv0R4T6kLJN8enG7W15iky6HndvxGoQ=;
+ b=o1nWYd2uu/liPbklX5Tci3rNAXXjFEjKCIZfJZVo8eTKn+Jv1tMOoDocN1Pz/v5JsPG65zCPq
+ 2VH6nisfWiWDWapWvowGZ8koqT3q9F3vsr30yUjIu/51vcH54dXYBi3
 X-Developer-Key: i=shyckless@gmail.com; a=ed25519;
  pk=pMtccVGiWES3bV+7YBFuBclkvq2n2HBHQ5azaBrK2lY=
 X-Endpoint-Received: by B4 Relay for shyckless@gmail.com/default with auth_id=1498
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-isl29028 and us5182d enable runtime PM and then register the IIO
-device. If the registration fails, probe returns with runtime PM still
-enabled, which can cause an unbalanced pm_runtime_enable() warning or
-make a subsequent probe fail. Both patches disable it again, like the
-remove() callbacks do.
+From: Suyuan Wang <stevewong@hust.edu.cn>
 
-Stepan Ionichev previously proposed converting these drivers to
-devm_pm_runtime_enable() to fix the same probe error paths [1][2].
-Jonathan asked for more work there to avoid mixing devm and goto based
-cleanup, and there has been no new version since. This series keeps the existing manual runtime PM
-management and only adds the missing cleanup on registration failure.
+isl29028_probe() enables runtime PM right before
+iio_device_register(). If the registration fails, probe returns the
+error with runtime PM still enabled. The next probe of the device then
+triggers an "Unbalanced pm_runtime_enable!" warning, and the driver core
+does not reset the runtime PM state (autosuspend stays set) because
+runtime PM is still enabled.
 
-[1] https://lore.kernel.org/all/184ef63b17643278dde6b9c15a9d6d1defd9d7c1.1780050609.git.sozdayvek@gmail.com/
-[2] https://lore.kernel.org/all/ba9abb34df8a0b16015817c44bd4a22d53d2c065.1780051096.git.sozdayvek@gmail.com/
+Disable runtime PM again on this error path, like isl29028_remove()
+does.
 
-Found with a static analysis tool and checked by hand. Compile tested
-on x86_64 (W=1); I don't have the hardware.
+Found with a static analysis tool and checked by hand.
 
+Fixes: 2db5054ac28d ("staging: iio: isl29028: add runtime power management support")
+Cc: stable@vger.kernel.org
+Co-developed-by: Kaixuan Li <kaixuan.li@ntu.edu.sg>
+Signed-off-by: Kaixuan Li <kaixuan.li@ntu.edu.sg>
+Signed-off-by: Suyuan Wang <stevewong@hust.edu.cn>
 ---
-Suyuan Wang (2):
-      iio: light: isl29028: Disable runtime PM if iio_device_register() fails
-      iio: light: us5182d: Disable runtime PM if iio_device_register() fails
-
  drivers/iio/light/isl29028.c | 1 +
- drivers/iio/light/us5182d.c  | 5 ++++-
- 2 files changed, 5 insertions(+), 1 deletion(-)
+ 1 file changed, 1 insertion(+)
+
+diff --git a/drivers/iio/light/isl29028.c b/drivers/iio/light/isl29028.c
+index e481ac908fc1..51577ab35264 100644
+--- a/drivers/iio/light/isl29028.c
++++ b/drivers/iio/light/isl29028.c
+@@ -598,6 +598,7 @@ static int isl29028_probe(struct i2c_client *client)
+ 		dev_err(&client->dev,
+ 			"%s(): iio registration failed with error %d\n",
+ 			__func__, ret);
++		pm_runtime_disable(&client->dev);
+ 		return ret;
+ 	}
+ 
+
+-- 
+2.34.1
 
