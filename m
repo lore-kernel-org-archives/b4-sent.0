@@ -1,140 +1,55 @@
-From: Bin Luo <luob87709@gmail.com>
-To: Josef Bacik <josef@toxicpanda.com>, Jens Axboe <axboe@kernel.dk>
-Cc: Ming Lei <ming.lei@redhat.com>, linux-block@vger.kernel.org, 
- nbd@other.debian.org, linux-kernel@vger.kernel.org
-Subject: [PATCH] nbd: serialize nbd_start_device() across config_lock
- unlock
-Date: Thu, 10 Dec 2026 15:49:22 +0800
-Message-ID: <20261210074922.526-1-luob87709@gmail.com>
-Content-Type: text/plain; charset="utf-8"
-Content-Transfer-Encoding: 8bit
+From: Devon Openheim <devopenm@proton.me>
+Subject: [PATCH 0/2] ASoC: qcom: apq8016_sbc: support external I2S codecs
+ on QDSP6
+Date: Thu, 10 Dec 2026 08:54:57 +0100
+Message-Id: <20261210-apq8016-sbc-ext-codec-v1-0-99401bdd1121@proton.me>
 MIME-Version: 1.0
+Content-Type: text/plain; charset="utf-8"
+Content-Transfer-Encoding: 7bit
+X-B4-Tracking: v=1; b=H4sIAAAAAAAC/yXMQQ6CQAxA0auQrm0yLcmgXsW4GDpV6wJwioaEc
+ HdGXb7F/yu4FlOHc7NC0Y+5jUMFHRqQRxruipargQNHYgqYptcxUETvBXWZUcasgh1HTq1kpe4
+ EtZ2K3mz5fS/Xv/3dP1Xm7wy2bQftfleaeQAAAA==
+X-Change-ID: 20261210-apq8016-sbc-ext-codec-7262a3cde179
+To: Srinivas Kandagatla <srini@kernel.org>, 
+ Liam Girdwood <lgirdwood@gmail.com>, Mark Brown <broonie@kernel.org>, 
+ Jaroslav Kysela <perex@perex.cz>, Takashi Iwai <tiwai@suse.com>
+Cc: linux-sound@vger.kernel.org, linux-arm-msm@vger.kernel.org, 
+ Stephan Gerhold <stephan@gerhold.net>, Devon Openheim <devopenm@proton.me>
 X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1796888962; l=4761;
- i=luob87709@gmail.com; h=from:subject:message-id;
- bh=edafk9QFro5W8Uik2CeX5aZGQ1J0zETAAgViH7yat9g=;
- b=FOLRtTdE3QDhBWseq0p3TJKVeNAljepXVZCYGHoXI8rye0howvcEJZ5sHvLRt/rmnBsKm51oC
- ZxpdjWM8nybDi+RS1kj0MfcnKUEN1kyKfYtw2cQt4SIg9pEM/lYJGpo
-X-Developer-Key: i=luob87709@gmail.com; a=ed25519;
- pk=qac/JyfPpjPD91IsbcZY5AvHG2LdM5meIPeVzh4kuN0=
-X-Endpoint-Received: by B4 Relay for luob87709@gmail.com/default with auth_id=1739
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1796889298; l=1000;
+ i=devopenm@proton.me; s=20261208; h=from:subject:message-id;
+ bh=zY+Aycbuw7Ax1uOC7AR1wSqIw9AcLv4Qg75xaTPaNPU=;
+ b=9mQsqvVOIrSVu9TmXWs4dculeyLO6nsby5iTG4s5BYt4H0ZVYr7gF+5w+9OyygLkenPdTLOSk
+ YZey2v7S4ZGCBCTlj+nXoDe91jW5BkxwVgpi8di9KNdl2D9ZxxJCqdt
+X-Developer-Key: i=devopenm@proton.me; a=ed25519;
+ pk=5QN9wX/PLHcvwrRZJtOUPxIcu+sgtgwwMGDIbYnlbeM=
+X-Endpoint-Received: by B4 Relay for devopenm@proton.me/20261208 with auth_id=1792
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-From: Bin Luo <luob87709@gmail.com>
+This series allows external I2S codecs to be used with the QDSP6
+path in apq8016_sbc on MSM8916/APQ8016:
 
-Commit 8b428f42f3ed ("nbd: fix lockdep deadlock warning") started
-releasing nbd->config_lock around blk_mq_update_nr_hw_queues() inside
-nbd_start_device() to avoid a lockdep dependency with disk->open_mutex.
-However, none of the preconditions validated before dropping config_lock
-are protected or re-checked once config_lock is re-acquired:
+- Only set the default 9.6 MHz MCLK on the internal
+  qcom,msm8916-wcd-digital-codec, instead of failing with -EINVAL
+  on external codecs implementing .set_sysclk.
+- Configure each codec DAI on QDSP6 with
+  SND_SOC_DAIFMT_CBC_CFC | SND_SOC_DAIFMT_NB_NF | SND_SOC_DAIFMT_I2S
+  and MI2S_BCLK_RATE, ignoring -ENOTSUPP for codecs without these
+  callbacks.
 
-1. Two concurrent NBD_DO_IT ioctls both observe nbd->pid == 0 before
-   dropping config_lock.  After the first caller sets nbd->pid, creates
-   the sysfs pid attribute, and spawns recv_work, the second caller
-   re-acquires config_lock, overwrites nbd->pid with its own PID, and
-   calls device_create_file(&pid_attr), triggering a sysfs_warn_dup()
-   warning ("sysfs: cannot create duplicate filename '.../nbd0/pid'")
-   and returning -EEXIST with nbd->pid corrupted (or spawning duplicate
-   recv_work workers when CONFIG_SYSFS=n).
-
-2. While config_lock is dropped, concurrent NBD_SET_SOCK (after
-   NBD_CLEAR_SOCK resets task_setup) or NBD_SET_FLAGS can change
-   num_connections or clear NBD_FLAG_CAN_MULTI_CONN, bypassing the
-   multi-connection validation check.
-
-3. For netlink-created devices (nbd_genl_connect()), a concurrent
-   disconnect while config_lock is dropped can clear NBD_RT_BOUND and
-   shut down the sockets, yet nbd_start_device() still succeeds and
-   nbd_genl_connect() sets NBD_RT_HAS_CONFIG_REF and leaks a config
-   reference.
-
-Introduce NBD_RT_STARTING in config->runtime_flags and set it while
-config_lock is released in nbd_start_device().  Reject concurrent
-nbd_start_device() and nbd_add_socket() calls with -EBUSY while
-NBD_RT_STARTING is set, so num_connections cannot change across the
-unlock window and the retry loop is no longer needed.  After
-re-acquiring config_lock, re-check NBD_FLAG_CAN_MULTI_CONN and abort
-with -ESHUTDOWN if a netlink-bound device was disconnected in the
-meantime.  Also clear nbd->pid on device_create_file() failure.
-
-Fixes: 8b428f42f3ed ("nbd: fix lockdep deadlock warning")
-Signed-off-by: Bin Luo <luob87709@gmail.com>
+Signed-off-by: Devon Openheim <devopenm@proton.me>
 ---
- drivers/block/nbd.c | 25 +++++++++++++++++--------
- 1 file changed, 17 insertions(+), 8 deletions(-)
+Devon Openheim (2):
+      ASoC: qcom: apq8016_sbc: only set default MCLK on internal codec
+      ASoC: qcom: apq8016_sbc: configure codec DAI format and BCLK on QDSP6
 
-diff --git a/drivers/block/nbd.c b/drivers/block/nbd.c
-index b2b27f90a7ed..433bc5115647 100644
---- a/drivers/block/nbd.c
-+++ b/drivers/block/nbd.c
-@@ -85,6 +85,7 @@ struct link_dead_args {
- #define NBD_RT_BOUND			5
- #define NBD_RT_DISCONNECT_ON_CLOSE	6
- #define NBD_RT_HAS_BACKEND_FILE		7
-+#define NBD_RT_STARTING			8
- 
- #define NBD_DESTROY_ON_DISCONNECT	0
- #define NBD_DISCONNECT_REQUESTED	1
-@@ -1287,7 +1288,7 @@ static int nbd_add_socket(struct nbd_device *nbd, unsigned long arg,
- 	if (arg > INT_MAX)
- 		return -EINVAL;
- 
--	if (nbd->pid) {
-+	if (nbd->pid || test_bit(NBD_RT_STARTING, &config->runtime_flags)) {
- 		dev_err(disk_to_dev(nbd->disk),
- 			"Cannot add socket to a running device\n");
- 		return -EBUSY;
-@@ -1514,27 +1515,34 @@ static int nbd_start_device(struct nbd_device *nbd)
- {
- 	struct nbd_config *config = nbd->config;
- 	int num_connections = config->num_connections;
-+	bool bound = test_bit(NBD_RT_BOUND, &config->runtime_flags);
- 	int error = 0, i;
- 
--	if (nbd->pid)
-+	if (nbd->pid || test_bit(NBD_RT_STARTING, &config->runtime_flags))
- 		return -EBUSY;
- 	if (!config->socks)
- 		return -EINVAL;
- 	if (num_connections > 1 &&
- 	    !(config->flags & NBD_FLAG_CAN_MULTI_CONN)) {
--		dev_err(disk_to_dev(nbd->disk), "server does not support multiple connections per device.\n");
-+		dev_err(disk_to_dev(nbd->disk),
-+			"server does not support multiple connections per device.\n");
- 		return -EINVAL;
- 	}
- 
--retry:
-+	set_bit(NBD_RT_STARTING, &config->runtime_flags);
- 	mutex_unlock(&nbd->config_lock);
- 	blk_mq_update_nr_hw_queues(&nbd->tag_set, num_connections);
- 	mutex_lock(&nbd->config_lock);
-+	clear_bit(NBD_RT_STARTING, &config->runtime_flags);
- 
--	/* if another code path updated nr_hw_queues, retry until succeed */
--	if (num_connections != config->num_connections) {
--		num_connections = config->num_connections;
--		goto retry;
-+	if (bound && (!test_bit(NBD_RT_BOUND, &config->runtime_flags) ||
-+		      nbd_disconnected(config)))
-+		return -ESHUTDOWN;
-+	if (num_connections > 1 &&
-+	    !(config->flags & NBD_FLAG_CAN_MULTI_CONN)) {
-+		dev_err(disk_to_dev(nbd->disk),
-+			"server does not support multiple connections per device.\n");
-+		return -EINVAL;
- 	}
- 
- 	nbd->pid = task_pid_nr(current);
-@@ -1544,6 +1552,7 @@ retry:
- 	error = device_create_file(disk_to_dev(nbd->disk), &pid_attr);
- 	if (error) {
- 		dev_err(disk_to_dev(nbd->disk), "device_create_file failed for pid!\n");
-+		nbd->pid = 0;
- 		return error;
- 	}
- 	set_bit(NBD_RT_HAS_PID_FILE, &config->runtime_flags);
--- 
-2.43.0
+ sound/soc/qcom/apq8016_sbc.c | 35 ++++++++++++++++++++++++++++++-----
+ 1 file changed, 30 insertions(+), 5 deletions(-)
+---
+base-commit: 36727e33dc6a7655d52370afb22696a0b418d70c
+change-id: 20261210-apq8016-sbc-ext-codec-7262a3cde179
 
+Best regards,
+--  
+Devon Openheim <devopenm@proton.me>
 
