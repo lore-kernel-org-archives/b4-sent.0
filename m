@@ -1,20 +1,20 @@
 From: Bin Luo <luob87709@gmail.com>
-To: Marcel Holtmann <marcel@holtmann.org>, 
- Luiz Augusto von Dentz <luiz.dentz@gmail.com>
-Cc: linux-bluetooth@vger.kernel.org, linux-kernel@vger.kernel.org
-Subject: [PATCH] Bluetooth: ISO: set BT_LISTEN under lock in
- iso_listen_{bis,cis}
-Date: Thu, 10 Dec 2026 15:49:16 +0800
-Message-ID: <20261210074916.512-1-luob87709@gmail.com>
+To: Josef Bacik <josef@toxicpanda.com>, Jens Axboe <axboe@kernel.dk>
+Cc: Ming Lei <ming.lei@redhat.com>, linux-block@vger.kernel.org, 
+ nbd@other.debian.org, linux-kernel@vger.kernel.org
+Subject: [PATCH] nbd: serialize nbd_start_device() across config_lock
+ unlock
+Date: Thu, 10 Dec 2026 15:49:22 +0800
+Message-ID: <20261210074922.526-1-luob87709@gmail.com>
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 8bit
 MIME-Version: 1.0
 X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1796888956; l=5879;
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1796888962; l=4761;
  i=luob87709@gmail.com; h=from:subject:message-id;
- bh=ut45CXb0uUTVbgGcRvttMhY0AVD0DwWGwda7iI1qv3A=;
- b=m3+fyJKOGYFmVpY/2bvYFQOeim5eFdjNyEcC5FWG11+AjuiuudwH8pHMTGU4VrE+Uy1r/0SoI
- zhFI6lcHrBCCqufDIsj4HeaAhusa9YzkVDoKAMKMcVjmTKfHu1FSpzM
+ bh=edafk9QFro5W8Uik2CeX5aZGQ1J0zETAAgViH7yat9g=;
+ b=FOLRtTdE3QDhBWseq0p3TJKVeNAljepXVZCYGHoXI8rye0howvcEJZ5sHvLRt/rmnBsKm51oC
+ ZxpdjWM8nybDi+RS1kj0MfcnKUEN1kyKfYtw2cQt4SIg9pEM/lYJGpo
 X-Developer-Key: i=luob87709@gmail.com; a=ed25519;
  pk=qac/JyfPpjPD91IsbcZY5AvHG2LdM5meIPeVzh4kuN0=
 X-Endpoint-Received: by B4 Relay for luob87709@gmail.com/default with auth_id=1739
@@ -22,196 +22,118 @@ List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
 From: Bin Luo <luob87709@gmail.com>
 
-iso_sock_listen() drops sk_lock before calling iso_listen_bis() and only
-sets sk->sk_state = BT_LISTEN after iso_listen_bis() has already
-released both sk_lock and hdev->lock. This leaves three races:
+Commit 8b428f42f3ed ("nbd: fix lockdep deadlock warning") started
+releasing nbd->config_lock around blk_mq_update_nr_hw_queues() inside
+nbd_start_device() to avoid a lockdep dependency with disk->open_mutex.
+However, none of the preconditions validated before dropping config_lock
+are protected or re-checked once config_lock is re-acquired:
 
-1. Duplicate BIS listen bypasses -EADDRINUSE: iso_listen_bis() checks
-   __iso_get_sock_listen_by_sid() before either socket enters BT_LISTEN.
-   Two concurrent listen() calls on separate sockets bound to the same
-   (src, dst, bc_sid) both pass the check and create duplicate PA_LINK
-   connections and duplicate BT_LISTEN sockets. The same check-then-set
-   gap exists in iso_listen_cis(), which drops iso_sk_list.lock before
-   setting BT_LISTEN.
+1. Two concurrent NBD_DO_IT ioctls both observe nbd->pid == 0 before
+   dropping config_lock.  After the first caller sets nbd->pid, creates
+   the sysfs pid attribute, and spawns recv_work, the second caller
+   re-acquires config_lock, overwrites nbd->pid with its own PID, and
+   calls device_create_file(&pid_attr), triggering a sysfs_warn_dup()
+   warning ("sysfs: cannot create duplicate filename '.../nbd0/pid'")
+   and returning -EEXIST with nbd->pid corrupted (or spawning duplicate
+   recv_work workers when CONFIG_SYSFS=n).
 
-2. State resurrection after shutdown() or iso_conn_del(): while sk_lock
-   is dropped before/after iso_listen_bis(), a concurrent
-   shutdown(SHUT_RDWR) sets SOCK_ZAPPED without disconnecting hcon
-   because sk_state is still BT_BOUND, or iso_conn_del() transitions
-   sk_state to BT_CLOSED and sets SOCK_ZAPPED. iso_sock_listen() then
-   blindly overwrites sk_state = BT_LISTEN, leaving a shut-down or
-   closed socket registered as a listener and causing subsequent
-   listen() calls for the same address/SID to fail with -EADDRINUSE.
+2. While config_lock is dropped, concurrent NBD_SET_SOCK (after
+   NBD_CLEAR_SOCK resets task_setup) or NBD_SET_FLAGS can change
+   num_connections or clear NBD_FLAG_CAN_MULTI_CONN, bypassing the
+   multi-connection validation check.
 
-3. Missing hci_conn_drop(hcon) in iso_listen_bis() if iso_chan_add()
-   fails after hci_pa_create_sync() took a reference on hcon.
+3. For netlink-created devices (nbd_genl_connect()), a concurrent
+   disconnect while config_lock is dropped can clear NBD_RT_BOUND and
+   shut down the sockets, yet nbd_start_device() still succeeds and
+   nbd_genl_connect() sets NBD_RT_HAS_CONFIG_REF and leaks a config
+   reference.
 
-Fix these by checking SOCK_ZAPPED and sk_shutdown, performing the
-duplicate listener lookup and BT_LISTEN transition atomically under
-iso_sk_list.lock while still holding hdev->lock and sk_lock in
-iso_listen_bis() (and under iso_sk_list.lock in iso_listen_cis()), and
-dropping hcon if iso_chan_add() fails or a concurrent listener raced.
+Introduce NBD_RT_STARTING in config->runtime_flags and set it while
+config_lock is released in nbd_start_device().  Reject concurrent
+nbd_start_device() and nbd_add_socket() calls with -EBUSY while
+NBD_RT_STARTING is set, so num_connections cannot change across the
+unlock window and the retry loop is no longer needed.  After
+re-acquiring config_lock, re-check NBD_FLAG_CAN_MULTI_CONN and abort
+with -ESHUTDOWN if a netlink-bound device was disconnected in the
+meantime.  Also clear nbd->pid on device_create_file() failure.
 
-Fixes: 168e28305b87 ("Bluetooth: iso: Fix circular lock in iso_listen_bis")
-Fixes: 555ff78fa719 ("Bluetooth: ISO: Reject concurrent BIS listener setup")
+Fixes: 8b428f42f3ed ("nbd: fix lockdep deadlock warning")
 Signed-off-by: Bin Luo <luob87709@gmail.com>
 ---
- net/bluetooth/iso.c | 79 +++++++++++++++++++++++++++++----------------
- 1 file changed, 51 insertions(+), 28 deletions(-)
+ drivers/block/nbd.c | 25 +++++++++++++++++--------
+ 1 file changed, 17 insertions(+), 8 deletions(-)
 
-diff --git a/net/bluetooth/iso.c b/net/bluetooth/iso.c
-index e945bd2b33e5..1f2c6b2df49a 100644
---- a/net/bluetooth/iso.c
-+++ b/net/bluetooth/iso.c
-@@ -1484,7 +1484,7 @@ done:
- 	return err;
- }
+diff --git a/drivers/block/nbd.c b/drivers/block/nbd.c
+index b2b27f90a7ed..433bc5115647 100644
+--- a/drivers/block/nbd.c
++++ b/drivers/block/nbd.c
+@@ -85,6 +85,7 @@ struct link_dead_args {
+ #define NBD_RT_BOUND			5
+ #define NBD_RT_DISCONNECT_ON_CLOSE	6
+ #define NBD_RT_HAS_BACKEND_FILE		7
++#define NBD_RT_STARTING			8
  
--static int iso_listen_bis(struct sock *sk)
-+static int iso_listen_bis(struct sock *sk, int backlog)
+ #define NBD_DESTROY_ON_DISCONNECT	0
+ #define NBD_DISCONNECT_REQUESTED	1
+@@ -1287,7 +1288,7 @@ static int nbd_add_socket(struct nbd_device *nbd, unsigned long arg,
+ 	if (arg > INT_MAX)
+ 		return -EINVAL;
+ 
+-	if (nbd->pid) {
++	if (nbd->pid || test_bit(NBD_RT_STARTING, &config->runtime_flags)) {
+ 		dev_err(disk_to_dev(nbd->disk),
+ 			"Cannot add socket to a running device\n");
+ 		return -EBUSY;
+@@ -1514,27 +1515,34 @@ static int nbd_start_device(struct nbd_device *nbd)
  {
- 	struct iso_conn *conn;
- 	struct hci_conn *hcon;
-@@ -1502,16 +1502,6 @@ static int iso_listen_bis(struct sock *sk)
+ 	struct nbd_config *config = nbd->config;
+ 	int num_connections = config->num_connections;
++	bool bound = test_bit(NBD_RT_BOUND, &config->runtime_flags);
+ 	int error = 0, i;
  
- 	BT_DBG("%pMR -> %pMR (SID 0x%2.2x)", &src, &dst, bc_sid);
- 
--	write_lock(&iso_sk_list.lock);
--
--	if (__iso_get_sock_listen_by_sid(&src, &dst, bc_sid))
--		err = -EADDRINUSE;
--
--	write_unlock(&iso_sk_list.lock);
--
--	if (err)
--		return err;
--
- 	hdev = hci_get_route(&dst, &src, src_type);
- 	if (!hdev)
- 		return -EHOSTUNREACH;
-@@ -1519,11 +1509,20 @@ static int iso_listen_bis(struct sock *sk)
- 	hci_dev_lock(hdev);
- 	lock_sock(sk);
- 
--	if (sk->sk_state != BT_BOUND || iso_pi(sk)->conn) {
-+	if (sk->sk_state != BT_BOUND || iso_pi(sk)->conn ||
-+	    sock_flag(sk, SOCK_ZAPPED) || sk->sk_shutdown) {
- 		err = -EBADFD;
- 		goto unlock;
+-	if (nbd->pid)
++	if (nbd->pid || test_bit(NBD_RT_STARTING, &config->runtime_flags))
+ 		return -EBUSY;
+ 	if (!config->socks)
+ 		return -EINVAL;
+ 	if (num_connections > 1 &&
+ 	    !(config->flags & NBD_FLAG_CAN_MULTI_CONN)) {
+-		dev_err(disk_to_dev(nbd->disk), "server does not support multiple connections per device.\n");
++		dev_err(disk_to_dev(nbd->disk),
++			"server does not support multiple connections per device.\n");
+ 		return -EINVAL;
  	}
  
-+	read_lock(&iso_sk_list.lock);
-+	if (__iso_get_sock_listen_by_sid(&iso_pi(sk)->src, &iso_pi(sk)->dst,
-+					 iso_pi(sk)->bc_sid))
-+		err = -EADDRINUSE;
-+	read_unlock(&iso_sk_list.lock);
-+	if (err)
-+		goto unlock;
-+
- 	/* Fail if the QoS was set for the other type */
- 	if (!iso_qos_check_type(&iso_pi(sk)->qos, BT_ISO_QOS_BCAST)) {
- 		err = -EINVAL;
-@@ -1555,9 +1554,32 @@ static int iso_listen_bis(struct sock *sk)
+-retry:
++	set_bit(NBD_RT_STARTING, &config->runtime_flags);
+ 	mutex_unlock(&nbd->config_lock);
+ 	blk_mq_update_nr_hw_queues(&nbd->tag_set, num_connections);
+ 	mutex_lock(&nbd->config_lock);
++	clear_bit(NBD_RT_STARTING, &config->runtime_flags);
+ 
+-	/* if another code path updated nr_hw_queues, retry until succeed */
+-	if (num_connections != config->num_connections) {
+-		num_connections = config->num_connections;
+-		goto retry;
++	if (bound && (!test_bit(NBD_RT_BOUND, &config->runtime_flags) ||
++		      nbd_disconnected(config)))
++		return -ESHUTDOWN;
++	if (num_connections > 1 &&
++	    !(config->flags & NBD_FLAG_CAN_MULTI_CONN)) {
++		dev_err(disk_to_dev(nbd->disk),
++			"server does not support multiple connections per device.\n");
++		return -EINVAL;
  	}
  
- 	err = iso_chan_add(conn, sk, NULL);
--	iso_conn_put(conn);
--	if (err)
-+	if (err) {
-+		iso_conn_put(conn);
-+		hci_conn_drop(hcon);
- 		goto unlock;
-+	}
-+
-+	write_lock(&iso_sk_list.lock);
-+	if (__iso_get_sock_listen_by_sid(&iso_pi(sk)->src, &iso_pi(sk)->dst,
-+					 iso_pi(sk)->bc_sid)) {
-+		write_unlock(&iso_sk_list.lock);
-+		iso_conn_lock(conn);
-+		conn->sk = NULL;
-+		iso_conn_unlock(conn);
-+		iso_pi(sk)->conn = NULL;
-+		iso_conn_put(conn);
-+		iso_conn_put(conn);
-+		hci_conn_drop(hcon);
-+		err = -EADDRINUSE;
-+		goto unlock;
-+	}
-+	sk->sk_max_ack_backlog = backlog;
-+	sk->sk_ack_backlog = 0;
-+	sk->sk_state = BT_LISTEN;
-+	write_unlock(&iso_sk_list.lock);
-+
-+	iso_conn_put(conn);
- 
- unlock:
- 	release_sock(sk);
-@@ -1566,7 +1588,7 @@ unlock:
- 	return err;
- }
- 
--static int iso_listen_cis(struct sock *sk)
-+static int iso_listen_cis(struct sock *sk, int backlog)
- {
- 	int err = 0;
- 
-@@ -1578,9 +1600,16 @@ static int iso_listen_cis(struct sock *sk)
- 
- 	write_lock(&iso_sk_list.lock);
- 
--	if (__iso_get_sock_listen_by_addr(&iso_pi(sk)->src, &iso_pi(sk)->dst))
-+	if (__iso_get_sock_listen_by_addr(&iso_pi(sk)->src, &iso_pi(sk)->dst)) {
- 		err = -EADDRINUSE;
-+		goto unlock;
-+	}
- 
-+	sk->sk_max_ack_backlog = backlog;
-+	sk->sk_ack_backlog = 0;
-+	sk->sk_state = BT_LISTEN;
-+
-+unlock:
- 	write_unlock(&iso_sk_list.lock);
- 
- 	return err;
-@@ -1596,7 +1625,8 @@ static int iso_sock_listen(struct socket *sock, int backlog)
- 	sock_hold(sk);
- 	lock_sock(sk);
- 
--	if (sk->sk_state != BT_BOUND) {
-+	if (sk->sk_state != BT_BOUND || sock_flag(sk, SOCK_ZAPPED) ||
-+	    sk->sk_shutdown) {
- 		err = -EBADFD;
- 		goto done;
+ 	nbd->pid = task_pid_nr(current);
+@@ -1544,6 +1552,7 @@ retry:
+ 	error = device_create_file(disk_to_dev(nbd->disk), &pid_attr);
+ 	if (error) {
+ 		dev_err(disk_to_dev(nbd->disk), "device_create_file failed for pid!\n");
++		nbd->pid = 0;
+ 		return error;
  	}
-@@ -1607,24 +1637,17 @@ static int iso_sock_listen(struct socket *sock, int backlog)
- 	}
- 
- 	if (!bacmp(&iso_pi(sk)->dst, BDADDR_ANY)) {
--		err = iso_listen_cis(sk);
-+		err = iso_listen_cis(sk, backlog);
- 	} else {
- 		/* Drop sock lock to avoid potential
- 		 * deadlock with the hdev lock.
- 		 */
- 		release_sock(sk);
--		err = iso_listen_bis(sk);
--		lock_sock(sk);
-+		err = iso_listen_bis(sk, backlog);
-+		sock_put(sk);
-+		return err;
- 	}
- 
--	if (err)
--		goto done;
--
--	sk->sk_max_ack_backlog = backlog;
--	sk->sk_ack_backlog = 0;
--
--	sk->sk_state = BT_LISTEN;
--
- done:
- 	release_sock(sk);
- 	sock_put(sk);
+ 	set_bit(NBD_RT_HAS_PID_FILE, &config->runtime_flags);
 -- 
 2.43.0
 
