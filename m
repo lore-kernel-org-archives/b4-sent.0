@@ -1,17 +1,13 @@
 From: Fil Dunsky <filipp.dunsky@gmail.com>
-Subject: [PATCH RFC 0/3] drm/tiny: GPIO-backed parallel DBI display on the
- Securifi Almond+
-Date: Thu, 10 Dec 2026 22:54:32 +0300
-Message-Id: <20261210-b4-almondplus-drm-gpio-rfc-v1-0-fe9a4d2abd2f@gmail.com>
+Date: Thu, 10 Dec 2026 22:54:33 +0300
+Subject: [PATCH RFC 1/3] drm/mipi-dbi: Handle command errors on non-SPI
+ buses
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-X-B4-Tracking: v=1; b=H4sIAAAAAAAC/y2PTWoDMQxGrzJ4XYPt8ThytoUeoNuShaSRE5fMT
- +2ZUgi5e900IASfeDxJN1WlZKnq2N1Uke9c8zK3YF86xRecz6Lz2LJyxgXrrNHkNV6nZR7X617
- 1WCZ9XvOiS2KNhxidRbDBgmqCtUjKPw/5h3p/e1Wn/2Hd6VN4+9M+sSJfe1u9PVnCKpqXacrbs
- XPRIUcKsU9omGnwFql1DgZhMIdWLH3wDxVufGkXtwdMAxKFAKk3yMCOB+op8OA8W2BEAAPs1el
- +/wVuzmfkBQEAAA==
-X-Change-ID: 20261210-b4-almondplus-drm-gpio-rfc-a79921a81618
+Message-Id: <20261210-b4-almondplus-drm-gpio-rfc-v1-1-fe9a4d2abd2f@gmail.com>
+References: <20261210-b4-almondplus-drm-gpio-rfc-v1-0-fe9a4d2abd2f@gmail.com>
+In-Reply-To: <20261210-b4-almondplus-drm-gpio-rfc-v1-0-fe9a4d2abd2f@gmail.com>
 To: Maarten Lankhorst <maarten.lankhorst@linux.intel.com>, 
  Maxime Ripard <mripard@kernel.org>, Thomas Zimmermann <tzimmermann@suse.de>, 
  David Airlie <airlied@gmail.com>, Simona Vetter <simona@ffwll.ch>
@@ -20,60 +16,111 @@ Cc: Rob Herring <robh@kernel.org>, Krzysztof Kozlowski <krzk+dt@kernel.org>,
  Neil Armstrong <neil.armstrong@linaro.org>, dri-devel@lists.freedesktop.org, 
  devicetree@vger.kernel.org, linux-kernel@vger.kernel.org
 X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1796932472; l=2259;
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1796932472; l=3716;
  i=filipp.dunsky@gmail.com; s=20260930; h=from:subject:message-id;
- bh=YkNb9T8YWzXSjdBOOZA+38o1omTVK+9J4GXYEKdEZM4=;
- b=GfDDZIxEKkNEf0wZ4v+Vo4EqDcWbcS0yEMENlmNbefqpXeOKUr4YWxMM70sfee/3i742M6C5Y
- 6SaZNaOgdnaAX1Ai4vvrHLXRqVNziE7lyF/evX7NVOQrswR5XZc3c+6
+ bh=FJ5D/mYd3S6XQFgwtuUxEavNQR5MX1U5vPb7dh6GTBI=;
+ b=LFp1wDWTjaI2dD16aOUSH3+18Nzv+O/myBJB2h0XzecQgeCzGntz7k7qKu3fOxjcJ/ok07RgX
+ LYVQxP/784aB/jYridoLFFdnzEKb7kD9ru8Z+XpwNCpDf1PSJlt1n6U
 X-Developer-Key: i=filipp.dunsky@gmail.com; a=ed25519;
  pk=JAYP8e2rJ54DHOmhNtXud8rl1igAaAXoOHxtJmVXI1g=
 X-Endpoint-Received: by B4 Relay for filipp.dunsky@gmail.com/20260930 with auth_id=1085
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-The Almond+ has a fixed 480x320 LCD with an ILI9488 on a parallel
-8080-style bus. Commands and parameters use the low eight data lines,
-while RGB565 pixels use all sixteen. RD remains inactive. The panel
-can use the DBI helpers for format conversion and damage transfers.
-The first patch propagates window setup failures and allows the
-command error path to run with a non-SPI transport.
+The DBI command callback is independent of SPI. Only use the SPI
+struct device for command error logging when there is a SPI device.
 
-I'd appreciate feedback on whether drm/tiny and a transport local to
-the driver are the right shape for this board, particularly how to
-represent parallel DBI when the connector and controller are fixed.
-The series uses the standard GPIO consumer API. The board DTS and
-Cortina-specific transfer optimization are outside this RFC.
+Stop a frame or blanking transfer when a column or page address command
+fails. Writing pixels in that case can corrupt the previous window.
 
-The board ran the GPIO driver on an earlier v7.4-rc4 integration.
-The tested path completed full-screen KMS updates and backlight
-cycling. Eight steady full-screen updates averaged 384 ms. This
-covers the board's normal GPIO timing, with no external timing
-capture at the panel connector.
-
-The devicetree schema has one dependency, the Securifi vendor prefix
-in the already-posted Cortina platform series. The driver needs no
-other patches from that series to build.
-
-Link: https://lore.kernel.org/r/20261209-cs75xx-platform-v10-1-157c730d7a41@gmail.com
+Signed-off-by: Fil Dunsky <filipp.dunsky@gmail.com>
 ---
-Fil Dunsky (3):
-      drm/mipi-dbi: Handle command errors on non-SPI buses
-      dt-bindings: display: Describe the Securifi Almond+ LCD
-      drm/tiny: Add a driver for the Securifi Almond+ LCD
+ drivers/gpu/drm/drm_mipi_dbi.c | 30 ++++++++++++++++++------------
+ include/drm/drm_mipi_dbi.h     |  6 +++---
+ 2 files changed, 21 insertions(+), 15 deletions(-)
 
- .../display/panel/securifi,almondplus-panel.yaml   |  90 +++++
- MAINTAINERS                                        |   7 +
- drivers/gpu/drm/drm_mipi_dbi.c                     |  30 +-
- drivers/gpu/drm/tiny/Kconfig                       |  14 +
- drivers/gpu/drm/tiny/Makefile                      |   1 +
- drivers/gpu/drm/tiny/almondplus-panel.c            | 413 +++++++++++++++++++++
- include/drm/drm_mipi_dbi.h                         |   6 +-
- 7 files changed, 546 insertions(+), 15 deletions(-)
----
-base-commit: 292ac9b693fa0ccb541abb54c60a8507507ce364
-change-id: 20261210-b4-almondplus-drm-gpio-rfc-a79921a81618
-prerequisite-patch-id: 104c6fb668f30ac8c2c5b3b6c524c18caa8808c4
+diff --git a/drivers/gpu/drm/drm_mipi_dbi.c b/drivers/gpu/drm/drm_mipi_dbi.c
+index 25cf04d029f7..8b6d6d993ed2 100644
+--- a/drivers/gpu/drm/drm_mipi_dbi.c
++++ b/drivers/gpu/drm/drm_mipi_dbi.c
+@@ -253,21 +253,25 @@ int mipi_dbi_buf_copy(void *dst, struct iosys_map *src, struct drm_framebuffer *
+ }
+ EXPORT_SYMBOL(mipi_dbi_buf_copy);
+ 
+-static void mipi_dbi_set_window_address(struct mipi_dbi_dev *dbidev,
+-					unsigned int xs, unsigned int xe,
+-					unsigned int ys, unsigned int ye)
++static int mipi_dbi_set_window_address(struct mipi_dbi_dev *dbidev,
++				       unsigned int xs, unsigned int xe,
++				       unsigned int ys, unsigned int ye)
+ {
+ 	struct mipi_dbi *dbi = &dbidev->dbi;
++	int ret;
+ 
+ 	xs += dbidev->left_offset;
+ 	xe += dbidev->left_offset;
+ 	ys += dbidev->top_offset;
+ 	ye += dbidev->top_offset;
+ 
+-	mipi_dbi_command(dbi, MIPI_DCS_SET_COLUMN_ADDRESS, (xs >> 8) & 0xff,
+-			 xs & 0xff, (xe >> 8) & 0xff, xe & 0xff);
+-	mipi_dbi_command(dbi, MIPI_DCS_SET_PAGE_ADDRESS, (ys >> 8) & 0xff,
+-			 ys & 0xff, (ye >> 8) & 0xff, ye & 0xff);
++	ret = mipi_dbi_command(dbi, MIPI_DCS_SET_COLUMN_ADDRESS, (xs >> 8) & 0xff,
++			       xs & 0xff, (xe >> 8) & 0xff, xe & 0xff);
++	if (ret)
++		return ret;
++
++	return mipi_dbi_command(dbi, MIPI_DCS_SET_PAGE_ADDRESS, (ys >> 8) & 0xff,
++				ys & 0xff, (ye >> 8) & 0xff, ye & 0xff);
+ }
+ 
+ static void mipi_dbi_fb_dirty(struct iosys_map *src, struct drm_framebuffer *fb,
+@@ -298,8 +302,10 @@ static void mipi_dbi_fb_dirty(struct iosys_map *src, struct drm_framebuffer *fb,
+ 		tr = src->vaddr; /* TODO: Use mapping abstraction properly */
+ 	}
+ 
+-	mipi_dbi_set_window_address(dbidev, rect->x1, rect->x2 - 1, rect->y1,
+-				    rect->y2 - 1);
++	ret = mipi_dbi_set_window_address(dbidev, rect->x1, rect->x2 - 1,
++					  rect->y1, rect->y2 - 1);
++	if (ret)
++		goto err_msg;
+ 
+ 	if (fb->format->format == DRM_FORMAT_XRGB8888)
+ 		dst_format = drm_format_info(dbidev->pixel_format);
+@@ -414,9 +420,9 @@ static void mipi_dbi_blank(struct mipi_dbi_dev *dbidev)
+ 
+ 	memset(dbidev->tx_buf, 0, len);
+ 
+-	mipi_dbi_set_window_address(dbidev, 0, width - 1, 0, height - 1);
+-	mipi_dbi_command_buf(dbi, MIPI_DCS_WRITE_MEMORY_START,
+-			     (u8 *)dbidev->tx_buf, len);
++	if (!mipi_dbi_set_window_address(dbidev, 0, width - 1, 0, height - 1))
++		mipi_dbi_command_buf(dbi, MIPI_DCS_WRITE_MEMORY_START,
++				     (u8 *)dbidev->tx_buf, len);
+ 
+ 	drm_dev_exit(idx);
+ }
+diff --git a/include/drm/drm_mipi_dbi.h b/include/drm/drm_mipi_dbi.h
+index d93e25fdc2e1..e63d0cdb5853 100644
+--- a/include/drm/drm_mipi_dbi.h
++++ b/include/drm/drm_mipi_dbi.h
+@@ -194,11 +194,11 @@ int mipi_dbi_buf_copy(void *dst, struct iosys_map *src, struct drm_framebuffer *
+ #define mipi_dbi_command(dbi, cmd, seq...) \
+ ({ \
+ 	const u8 d[] = { seq }; \
+-	struct device *dev = &(dbi)->spi->dev;	\
+ 	int ret; \
+ 	ret = mipi_dbi_command_stackbuf(dbi, cmd, d, ARRAY_SIZE(d)); \
+-	if (ret) \
+-		dev_err_ratelimited(dev, "error %d when sending command %#02x\n", ret, cmd); \
++	if (ret && (dbi)->spi) \
++		dev_err_ratelimited(&(dbi)->spi->dev, \
++				    "error %d when sending command %#02x\n", ret, cmd); \
+ 	ret; \
+ })
+ 
 
-Best regards,
---  
-Fil Dunsky <filipp.dunsky@gmail.com>
+-- 
+2.53.0
 
