@@ -1,73 +1,79 @@
 From: Daniel Turull <daniel.turull@ericsson.com>
-Date: Thu, 10 Dec 2026 09:11:34 +0000
-Subject: [meta-initramfs][PATCH] dracut,kexec-tools-klibc: use https for
- SRC_URI
+Subject: [meta-networking][PATCH 0/2] recipes: use https instead of git://
+ and http:// in SRC_URI
+Date: Thu, 10 Dec 2026 09:35:03 +0000
+Message-Id: <20261210-https_meta-networking-v1-0-6c4dfb7129b9@ericsson.com>
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261210-https_meta-initramfs-v1-1-f44263afdf85@ericsson.com>
-X-B4-Tracking: v=1; b=H4sIAMVsGmsC/1XMQQqDMBBA0avIrA1kshDSq4iUmI46BVPJjKUg3
- r1RVy7f4v8NhDKTwKPaINOXhT+pAOsK4hTSSIZfxeCsa9BZbybVRZ4zaTCcWHOYBzHRegwWHXr
- fQEmXTAP/zm3bXZa1f1PU49Xe6w72/Q9aFt2AiAAAAA==
-X-Change-ID: 20261209-https_meta-initramfs-c091a0121996
+X-B4-Tracking: v=1; b=H4sIAEdyGmsC/13MywrCMBBG4VcpszaQBKmNr1KK9PLbjmJaMuMFS
+ t/dqDuX3+KclQSJIXQsVkp4sPAcM9yuoH5q4wjDQzZ560vnbTCT6iKnG7Q1Efqc05XjaMo9qiq
+ Eg3XdQLldEs78+n7r5me5dxf0+pnVf3lD2/YGty88cYoAAAA=
+X-Change-ID: 20261209-https_meta-networking-64e8899701bd
 To: openembedded-devel@lists.openembedded.org
 Cc: Daniel Turull <daniel.turull@ericsson.com>
 X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1796893902; l=2116;
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1796895313; l=3467;
  i=daniel.turull@ericsson.com; s=20261019; h=from:subject:message-id;
- bh=wHYUOqP4PFl3zRB+IwNbpDHxWwJ6OrlPQzKMIfwwCS4=;
- b=1d1ShoUDsxlYdVpYsZ0aNIgt1D0z27i4sBJkQp3YDaJ6zguQowgzyd+QKHldVPkc7Vy8HcunE
- Cqd5TGlRL63C41og9bhcmqTfEnJ8XQZbwQDkbuNk78kfSLOFMlKMW9r
+ bh=FNLFJJDxL2sWdWfMMwzWDzpGrY0Nmuh2yRoku0CknBY=;
+ b=hvGyMz7bb1bn9j0FeQHFXJ0JlzxdIlEYmhGDVBQnNUWqxHGThn+Gn/mEMaSY4pUnSQkQ5DyuR
+ yT8R+s7cY4GDOW/6g2TmaSAuCVe+PDV+bhrW7x6y20z6920k6imFCAM
 X-Developer-Key: i=daniel.turull@ericsson.com; a=ed25519;
  pk=1QF/qsfvjFl7t7iTI/kFZLai0GKLGnc1IqJ5WJopBbY=
 X-Endpoint-Received: by B4 Relay for daniel.turull@ericsson.com/20261019 with auth_id=1240
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
 Neither the git:// protocol nor plain http protects the integrity or
-confidentiality of a download. Use https instead, with protocol=https
-for git sources.
+confidentiality of a download. Fetch from https instead where the
+upstream host serves it. Each recipe was verified with 'bitbake -c
+fetch' from an empty DL_DIR. Recipes whose hosts do not serve https
+are left unchanged.
 
-Recipes: dracut, kexec-tools-klibc
-
-Each was verified with 'bitbake -c fetch' from an empty DL_DIR.
-
-AI-Generated: Uses Kiro
 Signed-off-by: Daniel Turull <daniel.turull@ericsson.com>
 ---
- meta-initramfs/recipes-devtools/dracut/dracut_113.bb         | 2 +-
- meta-initramfs/recipes-kernel/kexec/kexec-tools-klibc_git.bb | 2 +-
- 2 files changed, 2 insertions(+), 2 deletions(-)
+Daniel Turull (2):
+      recipes: use https for SRC_URI
+      openconnect: use https for SRC_URI
 
-diff --git a/meta-initramfs/recipes-devtools/dracut/dracut_113.bb b/meta-initramfs/recipes-devtools/dracut/dracut_113.bb
-index 8a957c8528..b53cccdda6 100644
---- a/meta-initramfs/recipes-devtools/dracut/dracut_113.bb
-+++ b/meta-initramfs/recipes-devtools/dracut/dracut_113.bb
-@@ -8,7 +8,7 @@ LIC_FILES_CHKSUM = "file://COPYING;md5=b234ee4d69f5fce4486a80fdaf4a4263"
- PE = "1"
- 
- SRCREV = "091b134733d685677745dd36b4acbe1a52a2c50c"
--SRC_URI = "git://github.com/dracut-ng/dracut-ng.git;protocol=http;branch=main;tag=${PV}"
-+SRC_URI = "git://github.com/dracut-ng/dracut-ng.git;protocol=https;branch=main;tag=${PV}"
- 
- DEPENDS += "kmod"
- DEPENDS:append:libc-musl = " fts"
-diff --git a/meta-initramfs/recipes-kernel/kexec/kexec-tools-klibc_git.bb b/meta-initramfs/recipes-kernel/kexec/kexec-tools-klibc_git.bb
-index a532b10c47..f6e8c12c1e 100644
---- a/meta-initramfs/recipes-kernel/kexec/kexec-tools-klibc_git.bb
-+++ b/meta-initramfs/recipes-kernel/kexec/kexec-tools-klibc_git.bb
-@@ -11,7 +11,7 @@ DEPENDS = "zlib xz"
- 
- inherit klibc autotools siteinfo
- 
--SRC_URI = "git://git.kernel.org/pub/scm/utils/kernel/kexec/kexec-tools.git;branch=master"
-+SRC_URI = "git://git.kernel.org/pub/scm/utils/kernel/kexec/kexec-tools.git;protocol=https;branch=master"
- SRCREV = "15d78e5799eea7ec5ea9c5897ae95aaa0ce8970c"
- 
- UPSTREAM_CHECK_GITTAGREGEX = "^v(?P<pver>\d+(\.\d+)+)$"
-
+ meta-networking/recipes-connectivity/lftp/lftp_4.9.3.bb               | 2 +-
+ meta-networking/recipes-connectivity/mosquitto/mosquitto_2.1.4.bb     | 2 +-
+ meta-networking/recipes-connectivity/openconnect/openconnect_9.21.bb  | 2 +-
+ meta-networking/recipes-connectivity/samba/samba_4.25.2.bb            | 2 +-
+ meta-networking/recipes-daemons/keepalived/keepalived_2.4.3.bb        | 2 +-
+ meta-networking/recipes-daemons/ptpd/ptpd_2.3.1.bb                    | 2 +-
+ meta-networking/recipes-daemons/pure-ftpd/pure-ftpd_1.0.54.bb         | 2 +-
+ .../recipes-filter/conntrack-tools/conntrack-tools_1.4.9.bb           | 2 +-
+ meta-networking/recipes-filter/ebtables/ebtables_2.0.11.bb            | 2 +-
+ .../recipes-filter/libnetfilter/libnetfilter-acct_1.0.3.bb            | 2 +-
+ meta-networking/recipes-filter/nftables/nftables_1.1.7.bb             | 2 +-
+ meta-networking/recipes-protocols/nopoll/nopoll_0.4.9.b462.bb         | 2 +-
+ .../recipes-protocols/radiusclient-ng/radiusclient-ng_0.5.6.bb        | 2 +-
+ meta-networking/recipes-protocols/tsocks/tsocks_1.8beta5.bb           | 2 +-
+ meta-networking/recipes-protocols/zeroconf/zeroconf_0.9.bb            | 2 +-
+ meta-networking/recipes-support/aoetools/aoetools_36.bb               | 2 +-
+ meta-networking/recipes-support/arptables/arptables_git.bb            | 2 +-
+ meta-networking/recipes-support/bridge-utils/bridge-utils_1.7.1.bb    | 2 +-
+ meta-networking/recipes-support/cifs/cifs-utils_7.9.bb                | 2 +-
+ meta-networking/recipes-support/cim-schema/cim-schema-docs_2.56.0.bb  | 2 +-
+ meta-networking/recipes-support/cim-schema/cim-schema-exper_2.56.0.bb | 2 +-
+ meta-networking/recipes-support/cim-schema/cim-schema-final_2.56.0.bb | 2 +-
+ meta-networking/recipes-support/dnsmasq/dnsmasq_2.93.bb               | 2 +-
+ meta-networking/recipes-support/fwknop/fwknop_2.6.11.bb               | 2 +-
+ meta-networking/recipes-support/ifmetric/ifmetric_0.3.bb              | 2 +-
+ meta-networking/recipes-support/iftop/iftop_1.0pre4.bb                | 2 +-
+ meta-networking/recipes-support/memcached/memcached_1.6.46.bb         | 2 +-
+ meta-networking/recipes-support/ndisc6/ndisc6_1.0.9.bb                | 2 +-
+ meta-networking/recipes-support/netcat/netcat-openbsd_1.238.bb        | 4 ++--
+ meta-networking/recipes-support/nis/yp-tools_2.14.bb                  | 2 +-
+ meta-networking/recipes-support/ntp/ntp_4.2.8p18.bb                   | 2 +-
+ meta-networking/recipes-support/ruli/ruli_0.36.bb                     | 2 +-
+ meta-networking/recipes-support/tcpdump/tcpdump_4.99.7.bb             | 2 +-
+ meta-networking/recipes-support/tcpdump/tcpslice_1.9.bb               | 2 +-
+ meta-networking/recipes-support/udpcast/udpcast_20250223.bb           | 2 +-
+ 35 files changed, 36 insertions(+), 36 deletions(-)
 ---
 base-commit: ff09a5f0e1d490fdaee69370dff55f6c0e706175
-change-id: 20261209-https_meta-initramfs-c091a0121996
+change-id: 20261209-https_meta-networking-64e8899701bd
 
 Best regards,
 --  
