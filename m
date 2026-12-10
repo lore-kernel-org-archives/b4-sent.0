@@ -1,94 +1,126 @@
-From: Long Zhao <longzhao@ambarella.com>
-Date: Thu, 10 Dec 2026 12:46:34 +0800
-Subject: [PATCH v2 2/2] spi: dw: add Ambarella CV75 quirks
+From: Cryolitia PukNgae <cryolitia.pukngae@linux.dev>
+Subject: [PATCH RFC v2 0/4] ALSA: usb-audio: allow user-defined mixer
+ volume ranges
+Date: Thu, 10 Dec 2026 12:54:21 +0800
+Message-Id: <20261210-sound-rfc-v2-0-945612822bbf@linux.dev>
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261210-cv75-spi-v2-2-8a2d99a83213@ambarella.com>
-References: <20261210-cv75-spi-v2-0-8a2d99a83213@ambarella.com>
-In-Reply-To: <20261210-cv75-spi-v2-0-8a2d99a83213@ambarella.com>
-To: Mark Brown <broonie@kernel.org>, linux-spi@vger.kernel.org
-Cc: Serge Semin <fancer.lancer@gmail.com>, Long Zhao <zl020895@163.com>, 
- linux-kernel@vger.kernel.org, Long Zhao <longzhao@ambarella.com>
+X-B4-Tracking: v=1; b=H4sIAAAAAAAC/22NQQ6CMBBFr0JmbU0ZqEFXJiYewK1hAe0gY0xrW
+ tpgCHcXcOvy/by8P0EgzxTglE3gKXFgZxfAXQa6b+yDBJuFASUecpRHEVy0RvhOC4VYdVoWrSo
+ lLP7bU8fj1rrD7XqB+jeG2D5JD2tl1XoOg/Of7THlm/wnnnIhhWkqpKpE0xTq/GIbx72hBPU8z
+ 1/SkRp4uQAAAA==
+X-Change-ID: 20261209-sound-rfc-5228fc03b540
+To: Jaroslav Kysela <perex@perex.cz>, Takashi Iwai <tiwai@suse.com>, 
+ Jonathan Corbet <corbet@lwn.net>, Shuah Khan <skhan@linuxfoundation.org>, 
+ Randy Dunlap <rdunlap@infradead.org>
+Cc: linux-sound@vger.kernel.org, linux-kernel@vger.kernel.org, 
+ linux-doc@vger.kernel.org, Chris Chiu <chris.chiu@canonical.com>, 
+ zhanjun@uniontech.com, kernel@uniontech.com, 
+ Cryolitia PukNgae <cryolitia.pukngae@linux.dev>
 X-Mailer: b4 0.15.2
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1796878006; l=2489;
- i=longzhao@ambarella.com; s=20260730; h=from:subject:message-id;
- bh=aEgyijxN9g2mcGk9WgymZjK6MYqAWw670YfHkcAd7p0=;
- b=4bLZQuU0GA/wgONMNdAJs6NEiCkR3A6/7jfQFrZXv/bh4gY46hO5PWvuQmMx1QuqWy2r0bNB9
- IlIe7VQn7RnDeMIRygeu0wsMT7J8QwGwfYYQ6Lrq2CmsEzU2HYsZhZg
-X-Developer-Key: i=longzhao@ambarella.com; a=ed25519;
- pk=/xGhPTOX0/eYsyTWzyjjgAIW1Z/YD+IlnOnvcdRozow=
-X-Endpoint-Received: by B4 Relay for longzhao@ambarella.com/20260730 with auth_id=903
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1796878472; l=4378;
+ i=cryolitia.pukngae@linux.dev; s=20260401; h=from:subject:message-id;
+ bh=3F4QRBFOMpZmRN+K9X76fSZTAj9YwmA+++zLREMMEAQ=;
+ b=Rkaw/Kn0BjmSeuf4eG/LnGEv2wrB+JS5l5l03Stj8o/D3kVg3IE3Sp5ibYlUu2W+UeyiwQEAw
+ uHkrp+CHOQEDgAXVXbljT5VzGJDfFFkdqvNKrQaKMW9c3pDyEBS9Hi+
+X-Developer-Key: i=cryolitia.pukngae@linux.dev; a=ed25519;
+ pk=kF6wBkp7j9167keuk8Q9RvPgMRPuHlJztbLy0vbJ3K0=
+X-Endpoint-Received: by B4 Relay for cryolitia.pukngae@linux.dev/20260401 with auth_id=712
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-The Ambarella CV75 SPI controller is Ambarella IP, not a Synopsys
-DesignWare licensed block, but close enough at the register level to
-reuse spi-dw with a small platform hook.
+As discussed during the submission of the ECHO-A quirk [1], some USB
+audio devices mute the output over part of their reported volume range.
+A module parameter would allow affected users to test corrected ranges
+without rebuilding the kernel or disabling hardware volume control
+altogether.
 
-IMR[10:8] are Ambarella-only and reset unmasked, while
-dw_spi_mask_intr() and dw_spi_umask_intr() are read-modify-write on
-the [7:0] byte. Bit 9 (transfer_done) is master only, fires at the
-end of every transfer, and is never serviced by spi-dw, so leaving it
-unmasked keeps the IRQ line asserted. Clear IMR in ->init() and on
-resume instead of touching the shared IRQ paths.
+This series proposes a read-only mixer_range string parameter accepting
+a comma-separated list of entries in the following format:
 
-TXFTLR does not support the generic FIFO-depth probe; the FIFO is
-32 entries. Set fifo_len in ->init().
+    VID:PID:IFACE:UNIT:min=VALUE
 
-This patch is PIO only; DMA is left for a later change once an
-Ambarella DMA engine is available.
+For example:
 
-Signed-off-by: Long Zhao <longzhao@ambarella.com>
+    snd_usb_audio.mixer_range=3302:12c5:0:16:min=-14464
+
+Matching by USB ID, AudioControl interface and Feature Unit ID avoids
+depending on the device probe order or the generated ALSA control names.
+The parameter is parsed when creating the mixer; malformed entries are
+ignored with a warning. The first patch exposes the mixer resolution in
+the usbmixer proc file to help users determine the correct values.
+
+The static table replaces the fixed range corrections matched by USB
+ID and control name. It uses glob_match() to retain both exact and
+substring matching and supports setting the minimum, maximum and
+resolution independently. The conditional UDA1321/N101 quirk remains
+in volume_control_quirks(). The ESS Technology Asus USB DAC (0495:3042)
+now uses a fixed minimum of -90 based on the -23040 reported in
+commit 4020d1ccbe55; confirmation for other firmware would be welcome.
+
+As an example of a rule obtained from a user report, the ECHO-A quirk
+can match the exact interface and Feature Unit ID, with the legacy
+name match retained as a fallback. Special quirks are applied first,
+followed by the static table and then a valid user rule. User overrides
+are limited to ordinary Feature Unit volumes with standard dB reporting
+and a range available at probe; device-specific dB/TLV and minimum-mute
+quirks are left unchanged.
+
+Only the minimum user override is implemented for now. The key=value
+syntax and the static range rule fields allow extending the option to
+max and res without changing how the device and control are selected.
+
+Feedback on whether this parameter format is sufficiently generic and
+readable would be appreciated.
+
+Codex (GPT-6.2) was used to draft the implementation and documentation,
+prepare commit messages and the offline test harness, and revise the
+implementation based on Sashiko's review and maintainer feedback.
+
+[1] https://lore.kernel.org/all/20261208-sound-v1-1-07249d6ccc40@linux.dev/
+
+Signed-off-by: Cryolitia PukNgae <cryolitia.pukngae@linux.dev>
 ---
- drivers/spi/spi-dw-mmio.c | 27 +++++++++++++++++++++++++++
- 1 file changed, 27 insertions(+)
+Changes in v2:
+- Hold the mixer mutex while dumping controls in procfs.
+- Use a string module parameter and parse it when creating the mixer.
+- Require four-digit VID and PID fields with optional 0x prefixes.
+- Restrict the override to Feature Unit controls explicitly.
+- Convert fixed range corrections into a static table using glob name
+  patterns, leaving the conditional quirk in volume_control_quirks().
+- Add ID-based range matching and show it with the ECHO-A quirk.
+- Apply special quirks before the static table and user rules; limit
+  user overrides to standard dB controls with ranges available at probe.
+- Describe tool usage in the cover letter instead of using Assisted-by
+  trailers.
+- Link to v1: https://patch.msgid.link/20261209-sound-rfc-v1-0-da82e842da35@linux.dev
 
-diff --git a/drivers/spi/spi-dw-mmio.c b/drivers/spi/spi-dw-mmio.c
-index 665805dea360..f4f6f8ad7d3f 100644
---- a/drivers/spi/spi-dw-mmio.c
-+++ b/drivers/spi/spi-dw-mmio.c
-@@ -220,6 +220,32 @@ static int dw_spi_pssi_init(struct platform_device *pdev,
- 	return 0;
- }
- 
-+static int dw_spi_cv75_resume(struct dw_spi_mmio *dwsmmio)
-+{
-+	dw_writel(&dwsmmio->dws, DW_SPI_IMR, 0);
-+
-+	return 0;
-+}
-+
-+static int dw_spi_cv75_init(struct platform_device *pdev,
-+			    struct dw_spi_mmio *dwsmmio)
-+{
-+	struct dw_spi *dws = &dwsmmio->dws;
-+
-+	/*
-+	 * Ambarella TXFTLR does not support the generic FIFO-depth
-+	 * probe. The FIFO is 32 entries.
-+	 */
-+	dws->fifo_len = 32;
-+
-+	/* IMR[10:8] are reset unmasked; the generic mask covers [7:0]. */
-+	dw_writel(dws, DW_SPI_IMR, 0);
-+
-+	dwsmmio->platform_resume = dw_spi_cv75_resume;
-+
-+	return 0;
-+}
-+
- static int dw_spi_hssi_init(struct platform_device *pdev,
- 			    struct dw_spi_mmio *dwsmmio)
- {
-@@ -522,6 +548,7 @@ static const struct of_device_id dw_spi_mmio_of_match[] = {
- 	{ .compatible = "mscc,ocelot-spi", .data = dw_spi_mscc_ocelot_init},
- 	{ .compatible = "mscc,jaguar2-spi", .data = dw_spi_mscc_jaguar2_init},
- 	{ .compatible = "amazon,alpine-dw-apb-ssi", .data = dw_spi_alpine_init},
-+	{ .compatible = "ambarella,cv75-spi", .data = dw_spi_cv75_init},
- 	{ .compatible = "renesas,rzn1-spi", .data = dw_spi_pssi_init},
- 	{ .compatible = "snps,dwc-ssi-1.01a", .data = dw_spi_hssi_init},
- 	{ .compatible = "snps,dwc-ssi-2.00a", .data = dw_spi_hssi_init},
+To: Jaroslav Kysela <perex@perex.cz>
+To: Takashi Iwai <tiwai@suse.com>
+To: Jonathan Corbet <corbet@lwn.net>
+To: Shuah Khan <skhan@linuxfoundation.org>
+To: Randy Dunlap <rdunlap@infradead.org>
+Cc: linux-sound@vger.kernel.org
+Cc: linux-kernel@vger.kernel.org
+Cc: linux-doc@vger.kernel.org
 
--- 
-2.34.1
+---
+Cryolitia PukNgae (4):
+      ALSA: usb-audio: report mixer resolution in procfs
+      ALSA: usb-audio: move fixed mixer range quirks into a table
+      ALSA: usb-audio: allow overriding mixer volume minima
+      ALSA: docs: document the mixer_range USB audio parameter
+
+ Documentation/sound/alsa-configuration.rst |  32 ++
+ sound/usb/Kconfig                          |   1 +
+ sound/usb/mixer.c                          | 599 ++++++++++++++++++++++-------
+ sound/usb/mixer.h                          |   6 +
+ 4 files changed, 498 insertions(+), 140 deletions(-)
+---
+base-commit: e5f6eae012fbc6139c1919eaa0451c12347597ee
+change-id: 20261209-sound-rfc-5228fc03b540
+
+Best regards,
+--  
+Cryolitia PukNgae <cryolitia.pukngae@linux.dev>
 
