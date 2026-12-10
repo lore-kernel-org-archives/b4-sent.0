@@ -1,563 +1,133 @@
-From: Richard Leitner <richard.leitner@linux.dev>
-Date: Thu, 10 Dec 2026 17:15:57 +0100
-Subject: [PATCH v2 3/3] media: i2c: vc-mipi: add Vision Components MIPI
- Module Controller
+From: Gleb Pesin <dormancygrace@gmail.com>
+Subject: [PATCH RFC net-next v2 0/8] net: dsa: mt7530: support the switch
+ integrated in MT7620A/N
+Date: Thu, 10 Dec 2026 16:27:06 +0000
+Message-Id: <20261210-mt7620-dsa-rfc-draft-20261208-v2-0-18fc0c79bd05@gmail.com>
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261210-vc-mipi-ctrl-v2-3-3c9b6ee2c497@linux.dev>
-References: <20261210-vc-mipi-ctrl-v2-0-3c9b6ee2c497@linux.dev>
-In-Reply-To: <20261210-vc-mipi-ctrl-v2-0-3c9b6ee2c497@linux.dev>
-To: Rob Herring <robh@kernel.org>, Krzysztof Kozlowski <krzk+dt@kernel.org>, 
+X-B4-Tracking: v=1; b=H4sIAAAAAAAC/42QwU7DMBBEf6XyGSN7HSd2T0hIfABX1IPj7LauS
+ AK2GxVV/XecFCggDhzXs555syeWMAZMbL06sYhTSGEcygA3K+Z3btgiD12ZGQioJQjD+9zUIHi
+ XHI/keRcdZf6lVgCkjVHKErLi8RKRwnHxf2KPD/fz24CZD3jMbHNZSId2jz7PKbO8CymP8W0hm
+ uTy8Z/hk+SCo3AoPDRWyPZu27vwfOvHnm3Ol7CIr4dSMn8gtS4hL3of8nol66oCA8obT6S6VjS
+ 1Udp4YztBVdUSaQJ0eqbsMSW3XKccawGQ4hMP8w7j3HJmvNKpQkdWgbaNlla4b3R/Gl77ptGHg
+ cZffpJLjkp13kBNxuofbc/vDw2nltoBAAA=
+X-Change-ID: 20261208-mt7620-dsa-rfc-draft-20261208-422f588339fe
+To: Andrew Lunn <andrew@lunn.ch>, Heiner Kallweit <hkallweit1@gmail.com>, 
+ Russell King <linux@armlinux.org.uk>, 
+ "David S. Miller" <davem@davemloft.net>, Eric Dumazet <edumazet@kernel.org>, 
+ Jakub Kicinski <kuba@kernel.org>, Paolo Abeni <pabeni@redhat.com>, 
+ Daniel Golle <daniel@makrotopia.org>, Qingfang Deng <dqfext@gmail.com>, 
+ SkyLake Huang <SkyLake.Huang@mediatek.com>, 
+ Matthias Brugger <matthias.bgg@gmail.com>, 
+ AngeloGioacchino Del Regno <angelogioacchino.delregno@collabora.com>, 
+ Vladimir Oltean <olteanv@gmail.com>, Willem de Bruijn <willemb@google.com>, 
+ Simon Horman <horms@kernel.org>, 
+ "Chester A. Unal" <chester.a.unal@arinc9.com>, Felix Fietkau <nbd@nbd.name>, 
+ Lorenzo Bianconi <lorenzo@kernel.org>, Andrew Lunn <andrew+netdev@lunn.ch>, 
+ Rob Herring <robh@kernel.org>, Krzysztof Kozlowski <krzk+dt@kernel.org>, 
  Conor Dooley <conor+dt@kernel.org>, 
- Mauro Carvalho Chehab <mchehab@kernel.org>, 
- Laurent Pinchart <laurent.pinchart@ideasonboard.com>
-Cc: Richard Leitner <richard.leitner@linux.dev>, 
- Alexander Stein <alexander.stein@ew.tq-group.com>, 
- Gyula Kelemen <gyula.kelemen@advasolutions.com>, 
- Sakari Ailus <sakari.ailus@linux.intel.com>, devicetree@vger.kernel.org, 
- linux-kernel@vger.kernel.org, linux-media@vger.kernel.org
+ =?utf-8?q?Ar=C4=B1n=C3=A7_=C3=9CNAL?= <arinc.unal@arinc9.com>, 
+ Landen Chao <Landen.Chao@mediatek.com>, Sean Wang <sean.wang@mediatek.com>, 
+ Philipp Zabel <p.zabel@pengutronix.de>
+Cc: linux-kernel@vger.kernel.org, netdev@vger.kernel.org, 
+ linux-arm-kernel@lists.infradead.org, linux-mediatek@lists.infradead.org, 
+ devicetree@vger.kernel.org, Gleb Pesin <dormancygrace@gmail.com>
 X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1796919380; l=16044;
- i=richard.leitner@linux.dev; s=20250225; h=from:subject:message-id;
- bh=ImzITdXzcW6sT27y8i7DNcnlPnbltdMyQUPKRAdyCIU=;
- b=eDGXcWwse9GlNYYCT4Aea1jiagVIhkcnXNXcbgUxsBA+draLrpU4OYhUohtGhpzujEpCRGem+
- gRGB0yqnDLtB/4vcHw3AfluQmHerrGRwNjywbctHLe4o288IcEsT2iC
-X-Developer-Key: i=richard.leitner@linux.dev; a=ed25519;
- pk=8hZNyyyQFqZ5ruVJsSGBSPIrmJpfDm5HwHU4QVOP1Pk=
-X-Endpoint-Received: by B4 Relay for richard.leitner@linux.dev/20250225 with auth_id=350
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1796920027; l=4881;
+ i=dormancygrace@gmail.com; s=netdev; h=from:subject:message-id;
+ bh=YsjNhAQb7xDDOJOJ+92LK3Vi8vhOdPjN/+MyIvNH6yg=;
+ b=mNMbKcW4kgPC7o55ZEPtqYmT7AubNuRCb7M0ptOMg8n5K/hfbQKDBcZ0D/xlajZ03RSTzdFm/
+ GzIhrhQyrXPBiGAVz5bkz377OND1CGvy7Dn+4Ad4MwRchEkstzy5Qfx
+X-Developer-Key: i=dormancygrace@gmail.com; a=ed25519;
+ pk=A9dcnfxBrYDlj5dPQTucdRt6lwNSvfpq1s18faLUrSk=
+X-Endpoint-Received: by B4 Relay for dormancygrace@gmail.com/netdev with auth_id=1799
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-Add support for the Vision Components MIPI camera module controller.
-This is basically an FPGA sitting on most of the Vision Components MIPI
-camera modules. It provides three main functions for the attached image
-sensor:
+MT7620 carries the switch port in the DMA descriptor. The mtk-oob
+tagger and the single Ethernet conduit exchange the port number using
+METADATA_HW_PORT_MUX. The integrated switch registers as an MMIO member
+of the MT7530 family. It uses a 16-slot VID table and five embedded
+10/100 PHYs. The PHY driver uses the package identity to tune them.
 
-  - power sequencing and control of the module supply
-  - a fixed clock output used as the sensor input clock
-  - tunneling of I2C traffic between the host and the sensor
+This series applies on top of the MT7620 Ethernet RFC v3 [1] and the
+MT7620 SoC information patch [2], in that order. Both apply in sequence
+to the public mt7620/fe-prereqs-20261208 branch [3]. The cover lists
+the base commit and both prerequisite Message-IDs.
 
-The driver registers a regulator for the sensor supply, exposes the
-module clock as a clock provider, and creates a I2C adapter so that the
-downstream sensor can be accessed as a normal I2C device. This is
-modeled after the hardware design, where the FPGA is connected to two
-separate I2C busses. One towards the host, one towards the sensor.
+The shared MT7530 changes cover MAC/MDIO operations, register and frame
+format differences and per-chip counters. Feedback on this split and
+the boundary between the tagger and the conduit would be appreciated.
 
-There are known firmware quirks affecting I2C ROM reading with
-auto-increment, as well as multi-byte reads from the sensor. Both are
-handled in this driver.
+The affected objects built with W=1 and KCFLAGS=-Werror on little-endian
+MIPS, arm64 and x86. The MT7530 binding and example passed
+dt_binding_check. A kernel with the platform patches and WE826-T2 board
+description booted on a WE826-T2 (MT7620A rev 2 ECO 6). All five
+embedded PHYs bound to the driver. WAN and LAN1 established 100 Mb/s
+full-duplex links and passed bidirectional IPv4 traffic. The switch
+forwarded within the same VLAN and isolated ports in different VLANs.
+Broadcast ARP requests sent by the standalone WAN and LAN1 interfaces
+were observed only on the corresponding external port. LAN1 recovered
+after a down/up cycle. Immediately after moving LAN1 back to the common
+VLAN, 3/4 and 2/4 initial pings arrived in two runs. A subsequent
+100-packet run in each direction passed without loss.
 
-The initial version of this driver was written by Laurent Pinchart
-<laurent.pinchart@ideasonboard.com>.
+OpenAI Codex (GPT-6) assisted with the driver integration, series
+preparation and testing.
 
-Signed-off-by: Richard Leitner <richard.leitner@linux.dev>
+[1] https://lore.kernel.org/r/20261210-mt7620-ethernet-rfc-20261208-v3-0-f9325975190a@gmail.com
+[2] https://lore.kernel.org/r/20261208-mt7620-socinfo-rfc-20261208-v1-1-e33dc826f895@gmail.com
+[3] https://github.com/dormancygrace/net-next/tree/mt7620/fe-prereqs-20261208
+
 ---
- MAINTAINERS                 |   1 +
- drivers/media/i2c/Kconfig   |  14 ++
- drivers/media/i2c/Makefile  |   1 +
- drivers/media/i2c/vc-mipi.c | 444 ++++++++++++++++++++++++++++++++++++++++++++
- 4 files changed, 460 insertions(+)
+Changes in v2:
+- Move the PHY driver and its Kconfig entry into the MediaTek directory.
+  Use phy_package_init_once(), propagate the shared MDIO result, simplify
+  the package match data and keep calibration bounds local to config_init.
+- Move the tuning tables to file scope and sort Kconfig by prompt.
+- Document the port-number interface and switch-index limit of mtk-oob.
+- Rebase on Ethernet RFC v3 and write the MT7620 destination bitmap
+  directly to each physical PDMA descriptor, without reading it back.
+- Identify the Ethernet and SoC prerequisites for b4.
+- Link to v1: https://lore.kernel.org/r/20261208-mt7620-dsa-rfc-draft-20261208-v1-0-e0ae0c27901b@gmail.com
 
-diff --git a/MAINTAINERS b/MAINTAINERS
-index 47a3890687744..92defdd117b54 100644
---- a/MAINTAINERS
-+++ b/MAINTAINERS
-@@ -29892,6 +29892,7 @@ M:	Richard Leitner <richard.leitner@linux.dev>
- L:	linux-media@vger.kernel.org
- S:	Maintained
- F:	Documentation/devicetree/bindings/media/i2c/vision-components,mipi-module-controller.yaml
-+F:	drivers/media/i2c/vc-mipi.c
- 
- VISL VIRTUAL STATELESS DECODER DRIVER
- M:	Daniel Almeida <daniel.almeida@collabora.com>
-diff --git a/drivers/media/i2c/Kconfig b/drivers/media/i2c/Kconfig
-index 11c30252540e9..a2798931f387a 100644
---- a/drivers/media/i2c/Kconfig
-+++ b/drivers/media/i2c/Kconfig
-@@ -891,6 +891,20 @@ config VIDEO_T4KA3
- 	  To compile this driver as a module, choose M here: the
- 	  module will be called t4ka3.
- 
-+config VIDEO_VC_MIPI
-+	tristate "Vision Components MIPI Module support"
-+	select REGMAP_I2C
-+	depends on OF && I2C && REGULATOR && COMMON_CLK
-+	help
-+	  This is a driver for the camera module controller found in the Vision
-+	  Components MIPI modules.
-+
-+	  The controller manages the power supply, clock and I2C communication
-+	  to the actual camera sensor.
-+
-+	  To compile this driver as a module, choose M here: the
-+	  module will be called vc-mipi.
-+
- config VIDEO_VD55G1
- 	tristate "ST VD55G1 sensor support"
- 	select V4L2_CCI_I2C
-diff --git a/drivers/media/i2c/Makefile b/drivers/media/i2c/Makefile
-index 59e31af457cd3..57fa560c01a97 100644
---- a/drivers/media/i2c/Makefile
-+++ b/drivers/media/i2c/Makefile
-@@ -171,6 +171,7 @@ obj-$(CONFIG_VIDEO_TW9910) += tw9910.o
- obj-$(CONFIG_VIDEO_UDA1342) += uda1342.o
- obj-$(CONFIG_VIDEO_UPD64031A) += upd64031a.o
- obj-$(CONFIG_VIDEO_UPD64083) += upd64083.o
-+obj-$(CONFIG_VIDEO_VC_MIPI) += vc-mipi.o
- obj-$(CONFIG_VIDEO_VD55G1) += vd55g1.o
- obj-$(CONFIG_VIDEO_VD56G3) += vd56g3.o
- obj-$(CONFIG_VIDEO_VGXY61) += vgxy61.o
-diff --git a/drivers/media/i2c/vc-mipi.c b/drivers/media/i2c/vc-mipi.c
-new file mode 100644
-index 0000000000000..4e4456564abbd
---- /dev/null
-+++ b/drivers/media/i2c/vc-mipi.c
-@@ -0,0 +1,444 @@
-+// SPDX-License-Identifier: GPL-2.0
-+/*
-+ * Vision Components MIPI Module Controller
-+ *
-+ * Copyright 2021 Laurent Pinchart <laurent.pinchart@ideasonboard.com>
-+ */
-+
-+#include <linux/clk-provider.h>
-+#include <linux/delay.h>
-+#include <linux/err.h>
-+#include <linux/i2c.h>
-+#include <linux/module.h>
-+#include <linux/of.h>
-+#include <linux/regmap.h>
-+#include <linux/regulator/consumer.h>
-+#include <linux/regulator/driver.h>
-+#include <linux/regulator/machine.h>
-+
-+#define VC_MIPI_REG_RESET			0x0100
-+#define VC_MIPI_REG_RESET_POWER_DOWN		BIT(1)
-+#define VC_MIPI_REG_RESET_RESET			BIT(0)
-+
-+#define VC_MIPI_REG_STATUS			0x0101
-+#define VC_MIPI_REG_STATUS_OFF			0x00
-+#define VC_MIPI_REG_STATUS_ERROR		0x01
-+#define VC_MIPI_REG_STATUS_ON			0x80
-+
-+#define VC_MIPI_REG_MODE			0x0102
-+#define VC_MIPI_REG_MODE_STREAM_10BIT		0x00
-+#define VC_MIPI_REG_MODE_STREAM_8BIT		0x01
-+#define VC_MIPI_REG_MODE_EXTTRIG_10BIT		0x02
-+#define VC_MIPI_REG_MODE_EXTTRIG_8BIT		0x03
-+#define VC_MIPI_REG_MODE_TESTIMG_10BIT		0xF0
-+#define VC_MIPI_REG_MODE_TESTIMG_8BIT		0xF1
-+
-+#define VC_MIPI_REG_IO				0x0103
-+#define VC_MIPI_REG_IO_XTRIG_ACTIVE_LOW		BIT(6)
-+#define VC_MIPI_REG_IO_FS_ACTIVE_LOW		BIT(5)
-+#define VC_MIPI_REG_IO_FLASH_ACTIVE_LOW		BIT(4)
-+#define VC_MIPI_REG_IO_XTRIG_ENABLE		BIT(3)
-+#define VC_MIPI_REG_IO_EXCHANGE_FLASH_TRIGGER	BIT(2)
-+#define VC_MIPI_REG_IO_FS_ON_TRIGGER_ENABLE	BIT(1)
-+#define VC_MIPI_REG_IO_FLASH_ENABLE		BIT(0)
-+#define VC_MIPI_REG_IO_DEFAULT			VC_MIPI_REG_IO_XTRIG_ENABLE
-+
-+#define VC_MIPI_REG_MODULE_ADDR			0x0104
-+#define VC_MIPI_REG_MODULE_ADDR_DEFAULT		0x10
-+
-+#define VC_MIPI_REG_SENSOR_ADDR			0x0105
-+#define VC_MIPI_REG_SENSOR_ADDR_DEFAULT		0x60
-+
-+#define VC_MIPI_REG_OUTPUT_OVERRIDE		0x0106
-+#define VC_MIPI_REG_OUTPUT_OVERRIDE_TRIGGER_OVR	BIT(5)
-+#define VC_MIPI_REG_OUTPUT_OVERRIDE_FLASH_OVR	BIT(4)
-+#define VC_MIPI_REG_OUTPUT_OVERRIDE_TRIGGER_VAL	BIT(1)
-+#define VC_MIPI_REG_OUTPUT_OVERRIDE_FLASH_VAL	BIT(0)
-+
-+#define VC_MIPI_REG_INPUT			0x0107
-+#define VC_MIPI_REG_INPUT_TRIGGER		BIT(1)
-+#define VC_MIPI_REG_INPUT_FLASH			BIT(0)
-+
-+#define VC_MIPI_REG_EXTTRIG			0x0108
-+#define VC_MIPI_REG_EXTTRIG_DISABLE		0x00
-+#define VC_MIPI_REG_EXTTRIG_ENABLE		BIT(0)
-+
-+#define VC_MIPI_REG_ROM				0x1000
-+
-+struct vc_mipi_ctrl {
-+	struct device *dev;
-+	struct regmap *regmap;
-+	struct regulator *supply;
-+	struct clk_hw *clk_hw;
-+	struct i2c_adapter i2c_tunnel;
-+	bool enabled;
-+};
-+
-+/* -----------------------------------------------------------------------------
-+ * Regulator
-+ */
-+
-+static int vc_mipi_regulator_enable(struct regulator_dev *rdev)
-+{
-+	struct device *dev = &rdev->dev;
-+	struct vc_mipi_ctrl *ctrl = rdev_get_drvdata(rdev);
-+	unsigned int val;
-+	int ret;
-+
-+	/* Get the FPGA out of its reset and give it some time to get up */
-+	ret = regmap_write(ctrl->regmap, VC_MIPI_REG_RESET, 0);
-+	if (ret < 0)
-+		return ret;
-+	msleep(500);
-+
-+	ret = regmap_read(ctrl->regmap, VC_MIPI_REG_STATUS, &val);
-+	if (ret < 0)
-+		return ret;
-+
-+	if (val != VC_MIPI_REG_STATUS_ON) {
-+		dev_err(dev, "Sensor failed to initialize (0x%02x)\n", val);
-+		return -EIO;
-+	}
-+
-+	ret = regmap_write(ctrl->regmap, VC_MIPI_REG_IO,
-+			   (VC_MIPI_REG_IO_DEFAULT | VC_MIPI_REG_IO_FLASH_ENABLE));
-+	if (ret < 0) {
-+		dev_err(dev, "Failed to enable flash: %d\n", ret);
-+		return ret;
-+	}
-+
-+	ret = regmap_write(ctrl->regmap, VC_MIPI_REG_EXTTRIG,
-+			   VC_MIPI_REG_EXTTRIG_DISABLE);
-+	if (ret < 0) {
-+		dev_err(dev, "Failed to disable external trigger: %d\n",
-+			ret);
-+		return ret;
-+	}
-+
-+	ctrl->enabled = true;
-+
-+	return 0;
-+}
-+
-+static int vc_mipi_regulator_disable(struct regulator_dev *rdev)
-+{
-+	struct device *dev = &rdev->dev;
-+	struct vc_mipi_ctrl *ctrl = rdev_get_drvdata(rdev);
-+	int ret;
-+
-+	ret = regmap_write(ctrl->regmap, VC_MIPI_REG_IO,
-+			   VC_MIPI_REG_IO_DEFAULT);
-+	if (ret < 0) {
-+		dev_err(dev, "Failed to disable flash: %d\n", ret);
-+		goto out;
-+	}
-+
-+	ret = regmap_write(ctrl->regmap, VC_MIPI_REG_RESET,
-+			   VC_MIPI_REG_RESET_POWER_DOWN |
-+			   VC_MIPI_REG_RESET_RESET);
-+
-+out:
-+	ctrl->enabled = false;
-+
-+	return ret;
-+}
-+
-+static int vc_mipi_regulator_is_enabled(struct regulator_dev *rdev)
-+{
-+	struct vc_mipi_ctrl *ctrl = rdev_get_drvdata(rdev);
-+
-+	return ctrl->enabled;
-+}
-+
-+static const struct regulator_ops vc_mipi_regulator_ops = {
-+	.enable = vc_mipi_regulator_enable,
-+	.disable = vc_mipi_regulator_disable,
-+	.is_enabled = vc_mipi_regulator_is_enabled,
-+};
-+
-+static const struct regulator_desc vc_mipi_regulator = {
-+	.name = "vc-mipi",
-+	.supply_name = "vcc",
-+	.ops = &vc_mipi_regulator_ops,
-+	.type = REGULATOR_VOLTAGE,
-+	.owner = THIS_MODULE,
-+};
-+
-+static const struct regulator_init_data vc_mipi_regulator_init_data = {
-+	.constraints = {
-+		.valid_ops_mask = REGULATOR_CHANGE_STATUS,
-+	},
-+};
-+
-+static int vc_mipi_regulator_init(struct vc_mipi_ctrl *ctrl)
-+{
-+	struct regulator_config config = { };
-+	struct regulator_dev *rdev;
-+
-+	config.dev = ctrl->dev;
-+	config.init_data = &vc_mipi_regulator_init_data;
-+	config.driver_data = ctrl;
-+	config.of_node = ctrl->dev->of_node;
-+	config.regmap = ctrl->regmap;
-+
-+	rdev = devm_regulator_register(ctrl->dev, &vc_mipi_regulator, &config);
-+	if (IS_ERR(rdev))
-+		return PTR_ERR(rdev);
-+
-+	return 0;
-+}
-+
-+/* -----------------------------------------------------------------------------
-+ * Clock
-+ */
-+
-+static int vc_mipi_clk_init(struct vc_mipi_ctrl *ctrl)
-+{
-+	const char *name;
-+	u32 freq;
-+	int ret;
-+
-+	ret = of_property_read_u32(ctrl->dev->of_node, "clock-frequency",
-+				   &freq);
-+	if (ret < 0) {
-+		dev_err(ctrl->dev, "Failed to retrieve clock frequency: %d\n",
-+			ret);
-+		return ret;
-+	}
-+
-+	name = devm_kasprintf(ctrl->dev, GFP_KERNEL, "vc-mipi-%s-clk",
-+			      dev_name(ctrl->dev));
-+	if (!name)
-+		return -ENOMEM;
-+
-+	ctrl->clk_hw = devm_clk_hw_register_fixed_rate(ctrl->dev, name, NULL,
-+						       0, freq);
-+	if (IS_ERR(ctrl->clk_hw))
-+		return PTR_ERR(ctrl->clk_hw);
-+
-+	return devm_of_clk_add_hw_provider(ctrl->dev, of_clk_hw_simple_get,
-+					   ctrl->clk_hw);
-+}
-+
-+/* -----------------------------------------------------------------------------
-+ * I2C Proxy
-+ */
-+
-+static int vc_mipi_i2c_tunnel_xfer(struct i2c_adapter *i2c_adapter, struct i2c_msg *msgs, int num)
-+{
-+	struct i2c_client *i2c = i2c_get_adapdata(i2c_adapter);
-+	struct i2c_adapter *parent = i2c->adapter;
-+	int ret;
-+
-+	i2c_lock_bus(parent, I2C_LOCK_SEGMENT);
-+	ret = __i2c_transfer(i2c->adapter, msgs, num);
-+	i2c_unlock_bus(parent, I2C_LOCK_SEGMENT);
-+
-+	if (ret < 0)
-+		return ret;
-+	if (ret != num)
-+		return -EIO;
-+	return ret;
-+}
-+
-+static u32 vc_mipi_i2c_tunnel_functionality(struct i2c_adapter *i2c_adapter)
-+{
-+	return I2C_FUNC_I2C;
-+}
-+
-+static const struct i2c_algorithm vc_mipi_i2c_tunnel_algorithm = {
-+	.xfer          = vc_mipi_i2c_tunnel_xfer,
-+	.functionality = vc_mipi_i2c_tunnel_functionality,
-+};
-+
-+/*
-+ * Controller firmware had a bug which prevented reading more than one byte
-+ * via I2C from the sensor. This was (according to the vendor) fixed somewhere
-+ * in 2026. Nonetheless we must support also modules running old Firmware.
-+ * Therefore set up the i2c quirks accordingly.
-+ *
-+ * NOTE: This is different from the "I2C reads with address increment return
-+ *       the first byte twice" bug, which affects the controller, not the
-+ *       sensor.
-+ */
-+static const struct i2c_adapter_quirks vc_mipi_i2c_tunnel_quirks = {
-+	.max_read_len = 1,
-+};
-+
-+static int vc_mipi_i2c_tunnel_add(struct i2c_client *i2c)
-+{
-+	struct vc_mipi_ctrl *ctrl = i2c_get_clientdata(i2c);
-+	struct device *dev = ctrl->dev;
-+	struct i2c_adapter *i2c_adapter = &ctrl->i2c_tunnel;
-+	struct device_node *n;
-+	int ret;
-+
-+	n = of_get_child_by_name(dev->of_node, "i2c-tunnel");
-+	if (!n)
-+		return -EINVAL;
-+
-+	strscpy(i2c_adapter->name, "vc-mipi-i2c",
-+		sizeof(i2c_adapter->name));
-+	i2c_adapter->owner       = THIS_MODULE;
-+	i2c_adapter->algo        = &vc_mipi_i2c_tunnel_algorithm;
-+	i2c_adapter->quirks      = &vc_mipi_i2c_tunnel_quirks;
-+	i2c_adapter->dev.parent  = dev;
-+	i2c_adapter->dev.of_node = n;
-+
-+	i2c_set_adapdata(i2c_adapter, i2c);
-+	ret = i2c_add_adapter(&ctrl->i2c_tunnel);
-+	if (ret < 0)
-+		of_node_put(n);
-+
-+	return ret;
-+}
-+
-+static void vc_mipi_i2c_tunnel_del(struct i2c_client *i2c)
-+{
-+	struct vc_mipi_ctrl *ctrl = i2c_get_clientdata(i2c);
-+	struct i2c_adapter *i2c_adapter = &ctrl->i2c_tunnel;
-+	struct device_node *n = i2c_adapter->dev.of_node;
-+
-+	i2c_del_adapter(i2c_adapter);
-+
-+	of_node_put(n);
-+}
-+
-+/* -----------------------------------------------------------------------------
-+ * Probe & Remove
-+ */
-+
-+/*
-+ * Due to a bug in the firmware, I2C reads with address increment return the
-+ * first byte twice. The dummy byte at the beginning of the ROM descriptor
-+ * works around the issue, at the cost of requiring unaligned accesses.
-+ */
-+struct vc_mipi_descriptor_rom {
-+	u8 dummy;
-+	u8 magic[12];
-+	u8 manufacturer[32];
-+	__le16 mipi_mid;
-+	u8 sensor_manufacturer[8];
-+	u8 sensor_model[16];
-+	__le16 module_id;
-+	__le16 module_rev;
-+} __packed;
-+
-+static int vc_mipi_identify(struct vc_mipi_ctrl *ctrl)
-+{
-+	struct vc_mipi_descriptor_rom rom;
-+	unsigned int addr;
-+	int ret;
-+
-+	ret = regmap_raw_read(ctrl->regmap, VC_MIPI_REG_ROM, &rom, sizeof(rom));
-+	if (ret < 0) {
-+		dev_err(ctrl->dev, "Failed to read ROM: %d\n", ret);
-+		return ret;
-+	}
-+
-+	if (memcmp(&rom.magic, "mipi-module", sizeof(rom.magic))) {
-+		dev_err(ctrl->dev, "Invalid ROM magic value\n");
-+		print_hex_dump(KERN_DEBUG, "rom: ", DUMP_PREFIX_OFFSET, 16, 1,
-+			       &rom, sizeof(rom), true);
-+		return -EINVAL;
-+	}
-+
-+	ret = regmap_read(ctrl->regmap, VC_MIPI_REG_SENSOR_ADDR, &addr);
-+	if (ret < 0) {
-+		dev_err(ctrl->dev, "Failed to read sensor address: %d\n", ret);
-+		return ret;
-+	}
-+
-+	dev_info(ctrl->dev, "%.8s %.16s (%04x:%04x @0x%02x)\n",
-+		 rom.sensor_manufacturer, rom.sensor_model,
-+		 le16_to_cpu(rom.module_id), le16_to_cpu(rom.module_rev), addr);
-+
-+	return 0;
-+}
-+
-+static const struct regmap_config vc_mipi_regmap_config = {
-+	.reg_bits = 16,
-+	.val_bits = 8,
-+	.cache_type = REGCACHE_NONE,
-+};
-+
-+static int vc_mipi_i2c_probe(struct i2c_client *i2c)
-+{
-+	struct device *dev = &i2c->dev;
-+	struct vc_mipi_ctrl *ctrl;
-+	int ret;
-+
-+	ctrl = devm_kzalloc(&i2c->dev, sizeof(*ctrl), GFP_KERNEL);
-+	if (!ctrl)
-+		return -ENOMEM;
-+
-+	ctrl->dev = dev;
-+
-+	i2c_set_clientdata(i2c, ctrl);
-+
-+	ctrl->supply = devm_regulator_get(ctrl->dev, "vcc");
-+	if (IS_ERR(ctrl->supply)) {
-+		ret = PTR_ERR(ctrl->supply);
-+		return dev_err_probe(dev, ret, "Failed to get vcc supply\n");
-+	}
-+
-+	ctrl->regmap = devm_regmap_init_i2c(i2c, &vc_mipi_regmap_config);
-+	if (IS_ERR(ctrl->regmap)) {
-+		ret = PTR_ERR(ctrl->regmap);
-+		return dev_err_probe(dev, ret, "Failed to init regmap\n");
-+	}
-+
-+	/*
-+	 * Power the module only to identify it. Afterwards the regulator core
-+	 * sequences vcc through the exported regulator.
-+	 */
-+	ret = regulator_enable(ctrl->supply);
-+	if (ret < 0)
-+		return dev_err_probe(dev, ret, "Failed to enable vcc supply\n");
-+
-+	ret = vc_mipi_identify(ctrl);
-+	regulator_disable(ctrl->supply);
-+	if (ret < 0)
-+		return ret;
-+
-+	ret = vc_mipi_regulator_init(ctrl);
-+	if (ret < 0)
-+		return dev_err_probe(dev, ret, "Failed to register regulator\n");
-+
-+	ret = vc_mipi_clk_init(ctrl);
-+	if (ret < 0)
-+		return dev_err_probe(dev, ret, "Failed to register clock\n");
-+
-+	/* As a last step create the proxied downstream I2C adapter */
-+	ret = vc_mipi_i2c_tunnel_add(i2c);
-+	if (ret < 0)
-+		return dev_err_probe(dev, ret, "Failed to register i2c tunnel\n");
-+
-+	return 0;
-+}
-+
-+static void vc_mipi_i2c_remove(struct i2c_client *i2c)
-+{
-+	vc_mipi_i2c_tunnel_del(i2c);
-+}
-+
-+static const struct of_device_id vc_mipi_dt_ids[] = {
-+	{ .compatible = "vision-components,mipi-module-controller" },
-+	{},
-+};
-+MODULE_DEVICE_TABLE(of, vc_mipi_dt_ids);
-+
-+static struct i2c_driver vc_mipi_driver = {
-+	.driver = {
-+		.name = "vc-mipi",
-+		.of_match_table = vc_mipi_dt_ids,
-+	},
-+	.probe = vc_mipi_i2c_probe,
-+	.remove = vc_mipi_i2c_remove,
-+};
-+
-+module_i2c_driver(vc_mipi_driver);
-+
-+MODULE_AUTHOR("Laurent Pinchart <laurent.pinchart@ideasonboard.com>");
-+MODULE_DESCRIPTION("Driver for the Vision Components MIPI Module Controller");
-+MODULE_LICENSE("GPL");
+---
+Gleb Pesin (8):
+      net: phy: add a driver for the MT7620 embedded PHYs
+      net: dsa: add a tagger for MediaTek DMA descriptor metadata
+      net: ethernet: mtk_eth_soc: carry MT7620 DSA ports in DMA descriptors
+      dt-bindings: net: dsa: mediatek,mt7530: add the MT7620 switch
+      net: dsa: mt7530: describe register and frame format differences in chip data
+      net: dsa: mt7530: select MAC, MDIO and TC operations from chip data
+      net: dsa: mt7530: separate counter layouts through statistics operations
+      net: dsa: mt7530: add the MT7620 integrated switch
 
--- 
-2.53.0
+ .../bindings/net/dsa/mediatek,mt7530.yaml          |  50 +-
+ MAINTAINERS                                        |   2 +
+ drivers/net/dsa/Kconfig                            |   3 +-
+ drivers/net/dsa/mt7530-mmio.c                      |   5 +-
+ drivers/net/dsa/mt7530.c                           | 844 +++++++++++++++++++--
+ drivers/net/dsa/mt7530.h                           |  68 +-
+ drivers/net/ethernet/mediatek/mtk_eth_soc.c        |  95 ++-
+ drivers/net/phy/mediatek/Kconfig                   |  10 +
+ drivers/net/phy/mediatek/Makefile                  |   1 +
+ drivers/net/phy/mediatek/mt7620-ephy.c             | 171 +++++
+ include/net/dsa.h                                  |   2 +
+ net/dsa/Kconfig                                    |  11 +
+ net/dsa/Makefile                                   |   1 +
+ net/dsa/tag_mtk_oob.c                              |  96 +++
+ 14 files changed, 1273 insertions(+), 86 deletions(-)
+---
+base-commit: 16442823c8cff3db0768358c89d0f44bff5f2ea5
+change-id: 20261208-mt7620-dsa-rfc-draft-20261208-422f588339fe
+prerequisite-message-id: 20261210-mt7620-ethernet-rfc-20261208-v3-0-f9325975190a@gmail.com
+prerequisite-patch-id: a96d2f299753ed7629faedd63b37d3e91d418af0
+prerequisite-patch-id: 06529a380842f0e199b0779263f7d5068e6a077c
+prerequisite-patch-id: d598ca743611f59ff72046565d546239bbd9c4e4
+prerequisite-message-id: 20261208-mt7620-socinfo-rfc-20261208-v1-1-e33dc826f895@gmail.com
+prerequisite-patch-id: 5694f4399e0ea540495bbbf6ddd467fed2e8102a
+
+Best regards,
+--  
+Gleb Pesin <dormancygrace@gmail.com>
 
