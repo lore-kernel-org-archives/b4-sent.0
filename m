@@ -1,15 +1,13 @@
 From: Christopher Griffin <christophergriffin05@gmail.com>
-Subject: [PATCH ath-next 0/2] wifi: ath12k: two faults on a radio whose
- firmware recovery failed
-Date: Thu, 10 Dec 2026 12:04:16 -0600
-Message-Id: <20261210-b4-ath12k-failed-recovery-v1-0-397dbb30dd20@gmail.com>
+Date: Thu, 10 Dec 2026 12:04:17 -0600
+Subject: [PATCH ath-next 1/2] wifi: ath12k: do not put a bank profile after
+ a failed recovery
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-X-B4-Tracking: v=1; b=H4sIAKDpGmsC/yWMywrCMBAAf6Xs2YVkq1L9Fekhj61dlVQ2sVRK/
- 92ox2GYWSGzCmc4Nysoz5JlShXsroEwunRllFgZyNDRkunQ79GV0dIdBycPjqgcppn1je2B7Cm
- 6tvMmQO2fyoMsv/cFaoOJlwL93+SXv3Eo3zVs2wfN5yNNhwAAAA==
-X-Change-ID: 20261208-b4-ath12k-failed-recovery-35219da38b0c
+Message-Id: <20261210-b4-ath12k-failed-recovery-v1-1-397dbb30dd20@gmail.com>
+References: <20261210-b4-ath12k-failed-recovery-v1-0-397dbb30dd20@gmail.com>
+In-Reply-To: <20261210-b4-ath12k-failed-recovery-v1-0-397dbb30dd20@gmail.com>
 To: Jeff Johnson <jjohnson@kernel.org>
 Cc: Baochen Qiang <baochen.qiang@oss.qualcomm.com>, 
  Vasanthakumar Thiagarajan <vasanthakumar.thiagarajan@oss.qualcomm.com>, 
@@ -21,101 +19,90 @@ Cc: Baochen Qiang <baochen.qiang@oss.qualcomm.com>,
  ath12k@lists.infradead.org, 
  Christopher Griffin <christophergriffin05@gmail.com>
 X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1796925856; l=4354;
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1796925856; l=3260;
  i=christophergriffin05@gmail.com; s=20261024; h=from:subject:message-id;
- bh=3xUNNk/PHIWWXi1W8TPNhkpxSops1e3XfMYLuScXWYk=;
- b=ZUPyy2RWLE+5aquvMIN1RRg6pXrP6AJTj5Ey4BwvxvstNkYVKStCpC/EqzuuAQWuv/AwjgnBc
- lGPhJSgge0iDMDIsKbUwoiT96EYHJ6Fh52O2nzESLUu0eZnnglL3/dY
+ bh=QDekwhUyxnVsoeHDlp3jlB28XcI/IcBZqGaM20MKClo=;
+ b=VGpm8Mzsf/NzxW5kUp3TqOhvOkbBFK5m1ziYiFRc/u2us8vNrY0FpWxhEf/GFdkB5W/4VTEpz
+ ZutJ+Oq06sSCIlwYpjrN4TODIKB2ZPdi2A4vTZ9LoYfmLtpAWk+BWF8
 X-Developer-Key: i=christophergriffin05@gmail.com; a=ed25519;
  pk=oa9tkTNpiGoFWdGvpDHXLSobApmsh9BfrJRJrRJAvWA=
 X-Endpoint-Received: by B4 Relay for christophergriffin05@gmail.com/20261024 with auth_id=1309
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-When a firmware recovery fails, the device is left shut down:
-ath12k_core_reconfigure_on_crash() has freed the DP state and the HAL
-memory, and mac80211 still has the hardware and its interfaces. Two
-things that follow then end in a kernel panic. Removing an interface
-of that radio is one, and hostapd does that when it is stopped.
-Unloading the driver is the other.
+A firmware recovery frees the TX bank profiles with the rest of the DP
+state: ath12k_core_reconfigure_on_crash() calls
+ath12k_dp_cmn_device_deinit(), and ath12k_dp_cmn_device_init()
+allocates them again once the new firmware is started. If the recovery
+fails, before that point or after it, where the error path of
+ath12k_core_qmi_firmware_ready() frees them once more,
+dp->bank_profiles stays NULL.
 
-Patch 1: ath12k_mac_vdev_delete() gives a TX bank profile back, and
-the profiles are freed. Patch 2: the unload stops the device a second
-time, and ath12k_ce_cleanup_pipes() reaps a CE source ring through its
-pointer into the freed HAL memory.
+mac80211 is not told of the failure. The interfaces of before the
+crash are still there, with arvif->is_created set, and when one of
+them is removed ath12k_mac_vdev_delete() runs for it. The vdev delete
+command fails, and at its label err_vdev_del the function gives the
+bank profile of the interface back. The kernel reports a read from
+unreadable memory at virtual address 0000000000000004:
 
-Both are as old as the driver and do not depend on "wifi: ath12k: stop
-commands from mac80211 during firmware recovery" [1]. They were found
-with it: patch 4 of that series keeps a radio alive after a failed
-recovery, and these two are what came next.
+ pc : ath12k_dp_tx_put_bank_profile+0x64/0xb4 [ath12k]
+ lr : ath12k_mac_11d_scan_stop+0x3ac/0x500 [ath12k]
+ Call trace:
+  ath12k_dp_tx_put_bank_profile+0x64/0xb4 [ath12k] (P)
+  ath12k_mac_11d_scan_stop+0x3ac/0x500 [ath12k]
+  ath12k_mac_op_remove_interface+0x80/0x1cc [ath12k]
+  drv_remove_interface+0xb0/0xc0 [mac80211]
+  ieee80211_del_virtual_monitor+0x6a0/0xb38 [mac80211]
+  ieee80211_stop+0x80/0x140 [mac80211]
+  __dev_close_many+0xc4/0x1e0
+  netif_close_many+0xa8/0x184
+  netif_close+0x3c/0x7c
+  dev_close+0x68/0xa0
+  nl80211_del_interface+0x40/0x84 [cfg80211]
+ Kernel panic - not syncing: Oops: Fatal exception in interrupt
 
-Found and tested on an Arista C-460 (IPQ9574, three single-MAC QCN9274
-hw2.0 cards), running OpenWrt with Linux 6.18 and ath12k from
-backports 7.2 with patches 2 to 4 of [1], where the same two changes
-run. On ath-next the series applies with line offsets and is
-compile-tested only (x86_64, W=1).
+The modules have no symbols for their static functions here: the
+second frame is the call in ath12k_mac_vdev_delete(), the fifth is
+ieee80211_do_stop().
 
-A recovery that fails can be had on purpose there: force a crash
-("echo assert > simulate_fw_crash") with an AP up on the card and
-start an unpaced loop of beacon updates on its BSSes one second later.
-Without patch 1 of [1] a command reaches the new firmware before its
-ready event, and the recovery fails with "failed to receive wmi
-unified ready event: -110". That happened five times of five.
+That address is num_users of bank 0 in an array at NULL, and the
+decrement is done under spin_lock_bh(), so the fault ends in a panic.
+Seen on QCN9274 when hostapd removed its AP interfaces on an AP with
+two cards whose recoveries had failed 740 and 194 seconds before,
+with "failed to receive wmi unified ready event: -110".
 
-Tests:
+Leave the count alone when there are no profiles. With that the same
+removal went through 39 seconds after a failed recovery, and the
+interfaces of the card were gone.
 
-- Patches 2 to 4 of [1] only: hostapd removed its interfaces after two
-  cards had failed their recoveries, and the kernel panicked as shown
-  in patch 1.
-- With patch 1: the removal, 39 s after a failed recovery, went
-  through. The log had "failed to setup filter for monitor buf -108"
-  and "failed to clear rx_filter for monitor status ring: (-108)" from
-  the card and nothing else. Bringing the interfaces up again gave the
-  other card its BSSes back and "fail to start mac operations in pdev
-  idx 0 ret -108" for the dead one. Unloading the driver then
-  panicked as shown in patch 2.
-- With both patches, two rounds on one card. Its recovery failed; 77 s
-  later hostapd's interfaces were removed and the driver was unloaded
-  and loaded again. Its recovery failed again; 85 s later the driver
-  was unloaded with the interfaces up, which took 3.7 s, and loaded
-  again. No fault in either round. From the dead card the unloads
-  logged the two monitor lines above and nothing else, and after each
-  reload all three cards were up, the failed one included.
+The change and this message were written with Claude, an AI coding
+assistant.
 
-Not touched here:
+Tested-on: QCN9274 hw2.0 PCI WLAN.WBE.1.6-01243-QCAHKSWPL_SILICONZ-1
 
-- The radio stays down until the driver is loaded again, and mac80211
-  is not told. Its interfaces can be removed, and bringing them up
-  fails with -ESHUTDOWN.
-- The unload runs the rest of ath12k_core_stop() for such a device
-  too, and ath12k_pci_remove() calls ath12k_hal_srng_deinit() for it
-  once more. Its frees are guarded, but lockdep_unregister_key() is
-  then called for keys that are not registered, which lockdep warns
-  about. The test kernel has neither lockdep nor KASAN.
-- ath12k_dp_deinit_bank_profiles() frees the profiles without
-  tx_bank_lock. An interface that is removed while a recovery is under
-  way, between ath12k_dp_cmn_device_deinit() and
-  ath12k_dp_cmn_device_init(), finds NULL with patch 1 unless it comes
-  in the very moment of the free. Not seen.
-- ath11k has the same code in both places
-  (ath11k_core_reconfigure_on_crash() frees the HAL memory in its
-  error path, ath11k_ce_cleanup_pipes() reaps the source rings). Not
-  tested, not changed.
-
-[1] https://lore.kernel.org/linux-wireless/20261210-b4-ath12k-recovery-ce-rings-v1-0-013c29fd2719@gmail.com/
-
+Fixes: d889913205cf ("wifi: ath12k: driver for Qualcomm Wi-Fi 7 devices")
+Signed-off-by: Christopher Griffin <christophergriffin05@gmail.com>
 ---
-Christopher Griffin (2):
-      wifi: ath12k: do not put a bank profile after a failed recovery
-      wifi: ath12k: do not reap the CE rings after a failed recovery
-
- drivers/net/wireless/ath/ath12k/ce.c | 8 ++++++--
  drivers/net/wireless/ath/ath12k/dp.c | 6 +++++-
- 2 files changed, 11 insertions(+), 3 deletions(-)
----
-base-commit: 3a63af4482e09a10b0084e6b0d974f3767247e61
-change-id: 20261208-b4-ath12k-failed-recovery-35219da38b0c
+ 1 file changed, 5 insertions(+), 1 deletion(-)
 
-Best regards,
---  
-Christopher Griffin <christophergriffin05@gmail.com>
+diff --git a/drivers/net/wireless/ath/ath12k/dp.c b/drivers/net/wireless/ath/ath12k/dp.c
+index d49576d29da9a..34a6eeaaaaa49 100644
+--- a/drivers/net/wireless/ath/ath12k/dp.c
++++ b/drivers/net/wireless/ath/ath12k/dp.c
+@@ -391,7 +391,11 @@ static int ath12k_dp_tx_get_bank_profile(struct ath12k_base *ab,
+ void ath12k_dp_tx_put_bank_profile(struct ath12k_dp *dp, u8 bank_id)
+ {
+ 	spin_lock_bh(&dp->tx_bank_lock);
+-	dp->bank_profiles[bank_id].num_users--;
++	/* A firmware recovery frees the profiles. If it fails they stay
++	 * freed, and the interfaces of before the crash are still there.
++	 */
++	if (dp->bank_profiles)
++		dp->bank_profiles[bank_id].num_users--;
+ 	spin_unlock_bh(&dp->tx_bank_lock);
+ }
+ 
+
+-- 
+2.43.0
 
