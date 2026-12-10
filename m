@@ -1,81 +1,126 @@
-From: Santiago Dogil <santiago.dogil@gmail.com>
-Date: Thu, 10 Dec 2026 13:29:13 -0300
-Subject: [PATCH] media: ipu-bridge: Add upside-down sensor DMI quirk for
- Samsung 940XFG
+From: Fabricio Akio <fabricioakio@gmail.com>
+Subject: [PATCH v2 0/7] ASoC: madera, sm8250: SLIMbus streams for the
+ CS47L35
+Date: Thu, 10 Dec 2026 13:32:07 -0300
+Message-Id: <20261210-madera-slimbus-v2-0-dab7c9fbcab1@gmail.com>
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261210-ipu-bridge-940xfg-v1-1-ba1d13853bf7@gmail.com>
-X-B4-Tracking: v=1; b=H4sIAAAAAAAC/yXMSwqAIBSF4a3EHSeoRa+tRIPUa90GFZoRhHvPa
- vhxOP8NHh2hhy67weFJnrY1QeQZ6HlcJ2RkkkFyWQkpOKM9MOXIpKUt+WUn1oyGo7KywLaG9Ns
- dWrq+Zj/89kEtqI83BDE+85ribnUAAAA=
-X-Change-ID: 20261210-ipu-bridge-940xfg-8ad0ebf23e97
-To: Sakari Ailus <sakari.ailus@linux.intel.com>, 
- Dan Scally <dan.scally@ideasonboard.com>, Hans de Goede <hansg@kernel.org>, 
- Mauro Carvalho Chehab <mchehab@kernel.org>
-Cc: linux-media@vger.kernel.org, Santiago Dogil <santiago.dogil@gmail.com>
+X-B4-Tracking: v=1; b=H4sIAAAAAAAC/3WNQQ6CMBBFr0JmbU1pkBhX3sOwmJYpjKFgOkA0p
+ He34NrlS95/fwOhyCRwKzaItLLwNGYwpwJcj2NHitvMYLSpS6NrFbCliEoGDnYRVV/IW61NZdB
+ CHr0ieX4fwUfzY1nsk9y8V3ajZ5mn+Dke13L3/sbXUmml0VVXRHTo/b0LyMPZTQGalNIXTALQ0
+ L4AAAA=
+X-Change-ID: 20261206-madera-slimbus-65efb00242ab
+To: Liam Girdwood <lgirdwood@gmail.com>, Mark Brown <broonie@kernel.org>, 
+ Jaroslav Kysela <perex@perex.cz>, Takashi Iwai <tiwai@suse.com>, 
+ Charles Keepax <ckeepax@opensource.cirrus.com>, 
+ Richard Fitzgerald <rf@opensource.cirrus.com>, 
+ Rob Herring <robh@kernel.org>, Krzysztof Kozlowski <krzk+dt@kernel.org>, 
+ Conor Dooley <conor+dt@kernel.org>, patches@opensource.cirrus.com, 
+ Lee Jones <lee@kernel.org>, David Rhodes <david.rhodes@cirrus.com>, 
+ Srinivas Kandagatla <srini@kernel.org>
+Cc: linux-sound@vger.kernel.org, devicetree@vger.kernel.org, 
+ linux-kernel@vger.kernel.org, mfd@lists.linux.dev, 
+ linux-arm-msm@vger.kernel.org, Fabricio Akio <fabricioakio@gmail.com>
 X-Mailer: b4 0.15.2
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1796920157; l=1943;
- i=santiago.dogil@gmail.com; s=20261210; h=from:subject:message-id;
- bh=6QNwUbVBmy1q4NmMxjWqAh9jRVOXoPPgBXCevph86bc=;
- b=Ua6zK5/qM9CJHDQF4PJmmwnWMkqX9lJhRi3gyQd5u5rAHjrEc+xctkKCkupLjiLOA5Aua2mDW
- VQIYn47g4yVCpbNNqLEc56tFmlexjYckp4nWRz1HLlvBrGCHxr7SbY9
-X-Developer-Key: i=santiago.dogil@gmail.com; a=ed25519;
- pk=NnpZ5oCWG1eyZRgV3QkUqQH9sHE/lCdAwoQGBXb7xcc=
-X-Endpoint-Received: by B4 Relay for santiago.dogil@gmail.com/20261210 with auth_id=1827
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1796920329; l=5360;
+ i=fabricioakio@gmail.com; s=20260928; h=from:subject:message-id;
+ bh=jY+3S+td9DlGK9DYOAfnqpx/68+dYUDvdUp9fAi9GX0=;
+ b=ssr5ayyqfaKYha4Kn4Ju1ugHX2j/AqC1aV0++Elu0mX7ynBPoB2qd36P45QxGBNSZ3ZYIb9vH
+ 88CN+45zloXDOZhgDtnFKZOSRWbThsZg2vTMcspykjSx3W6HeIcnqtk
+X-Developer-Key: i=fabricioakio@gmail.com; a=ed25519;
+ pk=TlMUT8bPI/ZQzp2q24BIQTb2qSx/jdUTBlGEXIRCm54=
+X-Endpoint-Received: by B4 Relay for fabricioakio@gmail.com/20260928 with auth_id=1076
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-The Samsung Galaxy Book3 Pro 14 (DMI product name 940XFG) has its OV02C10
-sensor mounted upside-down, like the 16" Galaxy Book3 Pro (960XFG) and the
-Galaxy Book3 Ultra (960XFH) which are already listed. Its SSDB reports a
-rotation of 0 (degree 0), so add the model to
-upside_down_sensor_dmi_ids[].
+The CS47L35 has two DAIs on its SLIMbus interface, and its driver only
+sets their sample rate. This series lets the codec connect its SLIMbus
+ports for a stream, and lets sm8250.c pass the channel map to the DSP,
+give the codec its channel numbers and clock it, so a board with a
+Qualcomm ADSP and this codec on SLIMbus can play.
 
-Tested on a 940XFG with v7.3.7 and ipu-bridge built with this entry: the
-sensor reports V4L2_CID_CAMERA_SENSOR_ROTATION = 180 instead of 0 and
-libcamera shows the image upright.
+Patch 1 gives the codec driver a Kconfig prompt, since no machine driver
+selects it. Patch 2 documents the codec's SLIMbus device and patch 3
+adds a property pointing at it from the codec's node on its control bus.
+Patch 4 adds the stream handling, as a module of its own. Patches 5 to 7
+are sm8250.c's side.
 
-On this model the sensor is fed a 26 MHz clock, which the mainline ov02c10
-driver does not accept yet, so the test used an out-of-tree ov02c10. That
-support is under review in "[PATCH v4 0/5] media: ov02c10: get_selection
-and 26 MHz clock support"; this entry does not depend on it.
+Tested on a Motorola Moto X4 (SDM630), whose board file is not in
+mainline yet, on sdm660-mainline's kernel, at 48 kHz, the rate the card
+fixes the codec's link at. A tone plays on the headphones, with the
+codec's receive ports connected and its FLL locked to the SLIMbus clock.
+A pause, its release and a stop while paused were run too. Capture was
+run on a test-only link, recording the codec's tone generator, alone and
+during playback. The SLIMbus controller's unbind during a tone was run
+under KASAN, and the series under lockdep. The second DAI was not
+tested. A system suspend during playback is not handled by sm8250.c;
+that is not part of this series. On next-20261208 the series is build
+tested.
 
-The patch and this changelog were prepared with the help of an AI
-assistant (Claude Code), which also ran the test above on my machine. I
-have reviewed both.
+The codec now runtime suspends while idle. With that, the Madera core
+warns "unbalanced disables" of DCVDD after a resume from system sleep.
+That warning is not addressed by this series.
 
-Signed-off-by: Santiago Dogil <santiago.dogil@gmail.com>
+What follows the vendor's kernel:
+- the port and channel numbers of the two DAIs:
+  https://github.com/LineageOS/android_kernel_motorola_msm8998/blob/ce9ea8f125c7302ae9b2fec84f23a69271e957c3/sound/soc/codecs/madera-slimbus.c#L53-L58
+  https://github.com/LineageOS/android_kernel_motorola_msm8998/blob/ce9ea8f125c7302ae9b2fec84f23a69271e957c3/sound/soc/codecs/madera-slimbus.c#L335-L368
+- FLL1 from MCLK2 and from the SLIMbus clock, at 1.536 MHz:
+  https://github.com/LineageOS/android_kernel_motorola_msm8998/blob/ce9ea8f125c7302ae9b2fec84f23a69271e957c3/sound/soc/msm/sdm660-external.c#L1582-L1617
+  https://github.com/LineageOS/android_kernel_motorola_msm8998/blob/ce9ea8f125c7302ae9b2fec84f23a69271e957c3/sound/soc/msm/sdm660-external.c#L2003-L2025
+- the framer's reference gear:
+  https://github.com/LineageOS/android_kernel_motorola_msm8998/blob/ce9ea8f125c7302ae9b2fec84f23a69271e957c3/sound/soc/msm/sdm660-external.c#L2102-L2103
+
+The vendor's kernel reaches the codec's SLIMbus device through a
+variable its own SLIMbus driver sets at probe; patch 3's property stands
+in its place:
+https://github.com/LineageOS/android_kernel_motorola_msm8998/blob/ce9ea8f125c7302ae9b2fec84f23a69271e957c3/sound/soc/codecs/madera-slimbus.c#L11-L16
+https://github.com/LineageOS/android_kernel_motorola_msm8998/blob/ce9ea8f125c7302ae9b2fec84f23a69271e957c3/sound/soc/codecs/madera-slimbus.c#L494-L496
+
+Signed-off-by: Fabricio Akio <fabricioakio@gmail.com>
 ---
-Single patch; see the commit message.
----
- drivers/media/pci/intel/ipu-bridge.c | 8 ++++++++
- 1 file changed, 8 insertions(+)
-
-diff --git a/drivers/media/pci/intel/ipu-bridge.c b/drivers/media/pci/intel/ipu-bridge.c
-index 3739c4a2a..76cc048cd 100644
---- a/drivers/media/pci/intel/ipu-bridge.c
-+++ b/drivers/media/pci/intel/ipu-bridge.c
-@@ -254,6 +254,14 @@ static const struct dmi_system_id upside_down_sensor_dmi_ids[] = {
- 		},
- 		.driver_data = "OVTI02C1",
- 	},
-+	{
-+		/* Samsung Galaxy Book3 Pro 14 */
-+		.matches = {
-+			DMI_EXACT_MATCH(DMI_SYS_VENDOR, "SAMSUNG ELECTRONICS CO., LTD."),
-+			DMI_EXACT_MATCH(DMI_PRODUCT_NAME, "940XFG"),
-+		},
-+		.driver_data = "OVTI02C1",
-+	},
- 	{
- 		/* Samsung Galaxy Book3 Pro */
- 		.matches = {
+Changes in v2:
+- Rebased on next-20261208; patch 5 now sits beside the hw_params
+  callback added by "ASoC: qcom: sm8250: support 32-bit MI2S slots".
+- Patch 2: the device index is fixed at 0 in the schema.
+- Patch 3: the property is refused on the CS47L15.
+- Patch 4: the codec's SLIMbus device gets a driver, whose removal stops
+  and frees the streams; hw_free stops a stream left enabled; the FLL's
+  reference follows the stream here, not in sm8250.c.
+- Patch 6: -ENOTSUPP from the codec's set_channel_map is ignored.
+- Patch 7: FLL1 runs with the codec's bias level, so the codec runtime
+  suspends while idle; the framer gear moved to patch 4.
+- Patches 2, 5, 6 and 7: the messages say more; each patch has its note.
+- The changes to patches 3, 4, 6 and 7 follow Sashiko's review of v1.
+- Link to v1: https://patch.msgid.link/20261206-madera-slimbus-v1-0-0ac48aaacaff@gmail.com
 
 ---
-base-commit: 07aa4b02beee4a457f4d96b3a26d1a51faa2538f
-change-id: 20261210-ipu-bridge-940xfg-8ad0ebf23e97
+Fabricio Akio (7):
+      ASoC: codecs: cs47l35: Add a Kconfig prompt
+      ASoC: dt-bindings: Add the SLIMbus device of the Cirrus Logic CS47L35
+      ASoC: dt-bindings: cirrus,madera: Add the codec's SLIMbus device
+      ASoC: codecs: madera: Add SLIMbus streams for the CS47L35
+      ASoC: qcom: sm8250: Pass the codec's SLIMbus channel map to the CPU DAI
+      ASoC: qcom: sm8250: Set the SLIMbus channel map of a CS47L35
+      ASoC: qcom: sm8250: Clock a CS47L35 on SLIMbus
+
+ .../devicetree/bindings/mfd/cirrus,madera.yaml     |   3 +
+ .../bindings/sound/cirrus,madera-slimbus.yaml      |  45 +++
+ .../devicetree/bindings/sound/cirrus,madera.yaml   |   6 +
+ MAINTAINERS                                        |   1 +
+ sound/soc/codecs/Kconfig                           |   8 +-
+ sound/soc/codecs/Makefile                          |   2 +
+ sound/soc/codecs/cs47l35.c                         |  15 +-
+ sound/soc/codecs/madera-slimbus.c                  | 429 +++++++++++++++++++++
+ sound/soc/codecs/madera.c                          |  24 +-
+ sound/soc/codecs/madera.h                          | 103 +++++
+ sound/soc/qcom/sm8250.c                            | 190 ++++++++-
+ 11 files changed, 804 insertions(+), 22 deletions(-)
+---
+base-commit: 9506959bd8b31926e29de94eb4edadf4ff2b1653
+change-id: 20261206-madera-slimbus-65efb00242ab
 
 Best regards,
 --  
-Santiago Dogil <santiago.dogil@gmail.com>
+Fabricio Akio <fabricioakio@gmail.com>
 
