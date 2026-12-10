@@ -1,417 +1,79 @@
-From: Martin Belanger <martin.nvme.dev@gmail.com>
-Date: Thu, 10 Dec 2026 14:11:31 -0500
-Subject: [PATCH RFC net-next 4/4] handshake: perform TLS 1.3 KeyUpdate
+From: Fil Dunsky <filipp.dunsky@gmail.com>
+Subject: [PATCH RFC 0/3] drm/tiny: GPIO-backed parallel DBI display on the
+ Securifi Almond+
+Date: Thu, 10 Dec 2026 22:54:32 +0300
+Message-Id: <20261210-b4-almondplus-drm-gpio-rfc-v1-0-fe9a4d2abd2f@gmail.com>
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261210-keyupdate-handshake-rfc-v1-4-42c927f5b26c@gmail.com>
-References: <20261210-keyupdate-handshake-rfc-v1-0-42c927f5b26c@gmail.com>
-In-Reply-To: <20261210-keyupdate-handshake-rfc-v1-0-42c927f5b26c@gmail.com>
-To: Sabrina Dubroca <sd@queasysnail.net>, 
- John Fastabend <john.fastabend@gmail.com>, Jakub Kicinski <kuba@kernel.org>, 
- Chuck Lever <cel@kernel.org>, "David S. Miller" <davem@davemloft.net>, 
- Eric Dumazet <edumazet@kernel.org>, Paolo Abeni <pabeni@redhat.com>, 
- Simon Horman <horms@kernel.org>
-Cc: Willem de Bruijn <willemb@google.com>, 
- Donald Hunter <donald.hunter@gmail.com>, 
- =?utf-8?q?Asbj=C3=B8rn_Sloth_T=C3=B8nnesen?= <ast@fiberby.net>, 
- Hannes Reinecke <hare@kernel.org>, 
- =?utf-8?q?Christoph_B=C3=B6hmwalder?= <christoph.boehmwalder@linbit.com>, 
- Eric Biggers <ebiggers@kernel.org>, "Jason A. Donenfeld" <Jason@zx2c4.com>, 
- Ard Biesheuvel <ardb@kernel.org>, Herbert Xu <herbert@gondor.apana.org.au>, 
- Alistair Francis <alistair.francis@wdc.com>, 
- Martin Belanger <martin.nvme.dev@gmail.com>, netdev@vger.kernel.org, 
- kernel-tls-handshake@lists.linux.dev, linux-nvme@lists.infradead.org, 
- drbd-dev@lists.linbit.com, linux-crypto@vger.kernel.org, 
- linux-kernel@vger.kernel.org, Martin Belanger <martin.belanger@dell.com>
+X-B4-Tracking: v=1; b=H4sIAAAAAAAC/y2PTWoDMQxGrzJ4XYPt8ThytoUeoNuShaSRE5fMT
+ +2ZUgi5e900IASfeDxJN1WlZKnq2N1Uke9c8zK3YF86xRecz6Lz2LJyxgXrrNHkNV6nZR7X617
+ 1WCZ9XvOiS2KNhxidRbDBgmqCtUjKPw/5h3p/e1Wn/2Hd6VN4+9M+sSJfe1u9PVnCKpqXacrbs
+ XPRIUcKsU9omGnwFql1DgZhMIdWLH3wDxVufGkXtwdMAxKFAKk3yMCOB+op8OA8W2BEAAPs1el
+ +/wVuzmfkBQEAAA==
+X-Change-ID: 20261210-b4-almondplus-drm-gpio-rfc-a79921a81618
+To: Maarten Lankhorst <maarten.lankhorst@linux.intel.com>, 
+ Maxime Ripard <mripard@kernel.org>, Thomas Zimmermann <tzimmermann@suse.de>, 
+ David Airlie <airlied@gmail.com>, Simona Vetter <simona@ffwll.ch>
+Cc: Rob Herring <robh@kernel.org>, Krzysztof Kozlowski <krzk+dt@kernel.org>, 
+ Conor Dooley <conor+dt@kernel.org>, Jessica Zhang <jesszhan0024@gmail.com>, 
+ Neil Armstrong <neil.armstrong@linaro.org>, dri-devel@lists.freedesktop.org, 
+ devicetree@vger.kernel.org, linux-kernel@vger.kernel.org
 X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1796929889; l=11660;
- i=martin.nvme.dev@gmail.com; s=20261014; h=from:subject:message-id;
- bh=fMPWkoUVnI+7DnMZqsYGxto1TVvzQ5G0QAsFLSss5Ho=;
- b=47fscTEvKqCEMPRaTfqk4o0wecm7i4NQ7vAJW2lYaVqxw/5EJiosmBW0YfM4nf58Um7/hwXcM
- 7mXA0LT5vb1CouEVnkuLhBiIUoSqfWYp8cRH5jVvn/ni7ES5+z1c6K/
-X-Developer-Key: i=martin.nvme.dev@gmail.com; a=ed25519;
- pk=4K+XXetGK35w2LzRRddd/bbHawZU222BN+YZRuSpN+k=
-X-Endpoint-Received: by B4 Relay for martin.nvme.dev@gmail.com/20261014 with auth_id=1176
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1796932472; l=2259;
+ i=filipp.dunsky@gmail.com; s=20260930; h=from:subject:message-id;
+ bh=YkNb9T8YWzXSjdBOOZA+38o1omTVK+9J4GXYEKdEZM4=;
+ b=GfDDZIxEKkNEf0wZ4v+Vo4EqDcWbcS0yEMENlmNbefqpXeOKUr4YWxMM70sfee/3i742M6C5Y
+ 6SaZNaOgdnaAX1Ai4vvrHLXRqVNziE7lyF/evX7NVOQrswR5XZc3c+6
+X-Developer-Key: i=filipp.dunsky@gmail.com; a=ed25519;
+ pk=JAYP8e2rJ54DHOmhNtXud8rl1igAaAXoOHxtJmVXI1g=
+X-Endpoint-Received: by B4 Relay for filipp.dunsky@gmail.com/20260930 with auth_id=1085
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-From: Martin Belanger <martin.belanger@dell.com>
+The Almond+ has a fixed 480x320 LCD with an ILI9488 on a parallel
+8080-style bus. Commands and parameters use the low eight data lines,
+while RGB565 pixels use all sixteen. RD remains inactive. The panel
+can use the DBI helpers for format conversion and damage transfers.
+The first patch propagates window setup failures and allows the
+command error path to run with a non-SPI transport.
 
-When the agent passed the traffic secrets, attach a tls_handshake_ops
-handler to the socket. It sends a KeyUpdate when the TX key reaches
-keyupdate_records records (default 2^24, RFC 9846 section 5.5), answers
-a KeyUpdate with update_requested, ends the connection if the peer sends
-more than 8 KeyUpdates per second, and derives the next keys with
-HKDF-Expand-Label.
+I'd appreciate feedback on whether drm/tiny and a transport local to
+the driver are the right shape for this board, particularly how to
+represent parallel DBI when the connector and controller are fixed.
+The series uses the standard GPIO consumer API. The board DTS and
+Cortina-specific transfer optimization are outside this RFC.
 
-keyupdate_request is for tests only: it sets update_requested in each
-KeyUpdate sent.
+The board ran the GPIO driver on an earlier v7.4-rc4 integration.
+The tested path completed full-screen KMS updates and backlight
+cycling. Eight steady full-screen updates averaged 384 ms. This
+covers the board's normal GPIO timing, with no external timing
+capture at the panel connector.
 
-Signed-off-by: Martin Belanger <martin.belanger@dell.com>
+The devicetree schema has one dependency, the Securifi vendor prefix
+in the already-posted Cortina platform series. The driver needs no
+other patches from that series to build.
+
+Link: https://lore.kernel.org/r/20261209-cs75xx-platform-v10-1-157c730d7a41@gmail.com
 ---
- net/Kconfig               |   2 +
- net/handshake/Makefile    |   2 +-
- net/handshake/handshake.h |   2 +
- net/handshake/keyupdate.c | 263 ++++++++++++++++++++++++++++++++++++++++++++++
- net/handshake/tlshd.c     |  29 ++++-
- 5 files changed, 296 insertions(+), 2 deletions(-)
+Fil Dunsky (3):
+      drm/mipi-dbi: Handle command errors on non-SPI buses
+      dt-bindings: display: Describe the Securifi Almond+ LCD
+      drm/tiny: Add a driver for the Securifi Almond+ LCD
 
-diff --git a/net/Kconfig b/net/Kconfig
-index 102c7daeb9fc..a38ea8891020 100644
---- a/net/Kconfig
-+++ b/net/Kconfig
-@@ -93,6 +93,8 @@ source "net/xdp/Kconfig"
- config NET_HANDSHAKE
- 	bool
- 	depends on SUNRPC || NVME_TARGET_TCP || NVME_TCP
-+	select CRYPTO_LIB_SHA256
-+	select CRYPTO_LIB_SHA512
- 	default y
- 
- config NET_HANDSHAKE_KUNIT_TEST
-diff --git a/net/handshake/Makefile b/net/handshake/Makefile
-index ef4d9a2112bd..4ca4d843b329 100644
---- a/net/handshake/Makefile
-+++ b/net/handshake/Makefile
-@@ -8,6 +8,6 @@
- #
- 
- obj-y += handshake.o
--handshake-y := alert.o genl.o netlink.o request.o tlshd.o trace.o
-+handshake-y := alert.o genl.o keyupdate.o netlink.o request.o tlshd.o trace.o
- 
- obj-$(CONFIG_NET_HANDSHAKE_KUNIT_TEST) += handshake-test.o
-diff --git a/net/handshake/handshake.h b/net/handshake/handshake.h
-index da61cadd1ad3..cbf24e89c70c 100644
---- a/net/handshake/handshake.h
-+++ b/net/handshake/handshake.h
-@@ -82,6 +82,8 @@ struct handshake_net *handshake_pernet(struct net *net);
- struct handshake_req *handshake_req_alloc(const struct handshake_proto *proto,
- 					  gfp_t flags);
- int handshake_req_hash_init(void);
-+int handshake_keyupdate_attach(struct sock *sk, const u8 *tx, const u8 *rx,
-+			       unsigned int len);
- void handshake_req_hash_destroy(void);
- void *handshake_req_private(struct handshake_req *req);
- struct handshake_req *handshake_req_hash_lookup(struct sock *sk);
-diff --git a/net/handshake/keyupdate.c b/net/handshake/keyupdate.c
-new file mode 100644
-index 000000000000..6d6b3850f8b9
---- /dev/null
-+++ b/net/handshake/keyupdate.c
-@@ -0,0 +1,263 @@
-+// SPDX-License-Identifier: GPL-2.0-only
-+/* Copyright (c) 2026 Dell Technologies Inc. or its subsidiaries.
-+ *
-+ * TLS 1.3 KeyUpdate for kTLS sockets whose handshake ran through
-+ * net/handshake, RFC 9846 sections 4.7.3, 5.5 and 7.
-+ *
-+ * The handshake agent passes the application traffic secrets in the
-+ * DONE command. This file keeps them and handles KeyUpdate: it parses a
-+ * received KeyUpdate, builds the KeyUpdate to send, and derives the
-+ * next keys. kTLS decides where in the record stream each step runs.
-+ */
-+
-+#include <crypto/sha2.h>
-+#include <linux/jiffies.h>
-+#include <linux/moduleparam.h>
-+#include <linux/slab.h>
-+#include <linux/string.h>
-+#include <linux/unaligned.h>
-+#include <net/sock.h>
-+#include <net/tls.h>
-+
-+#include "handshake.h"
-+
-+/* KeyUpdate: msg_type, 24-bit length, request_update */
-+#define HS_KU_MSG_SIZE		5
-+#define HS_KU_NOT_REQUESTED	0
-+#define HS_KU_REQUESTED		1
-+
-+#define HS_KU_MAX_SECRET	SHA384_DIGEST_SIZE
-+
-+/* A peer that sends more KeyUpdates than this in one second ends the
-+ * connection.
-+ */
-+#define HS_KU_RX_MAX_PER_SEC	8
-+
-+/* Section 4.7.3: the epoch must not exceed 2^48-1. The application
-+ * traffic secrets start at epoch 3.
-+ */
-+#define HS_KU_MAX_UPDATES	(BIT_ULL(48) - 4)
-+
-+/* Section 5.5 allows 2^24.5 full-size records per AES-GCM key */
-+static unsigned long long keyupdate_records = BIT_ULL(24);
-+module_param(keyupdate_records, ullong, 0644);
-+MODULE_PARM_DESC(keyupdate_records,
-+		 "Records per TX key before a KeyUpdate (default 2^24)");
-+
-+static bool keyupdate_request;
-+module_param(keyupdate_request, bool, 0644);
-+MODULE_PARM_DESC(keyupdate_request,
-+		 "Test only: ask the peer to update in each KeyUpdate sent");
-+
-+struct hs_keyupdate {
-+	u8 tx[HS_KU_MAX_SECRET];
-+	u8 rx[HS_KU_MAX_SECRET];
-+	unsigned int len;
-+	u64 tx_updates;
-+	bool reply;		/* peer set update_requested */
-+	bool asked;		/* we set it, no answer yet */
-+	u8 rx_count;
-+	unsigned long rx_window;
-+};
-+
-+#define HS_HKDF_LABEL_PREFIX		"tls13 "
-+#define HS_HKDF_LABEL_PREFIX_LEN	(sizeof(HS_HKDF_LABEL_PREFIX) - 1)
-+#define HS_HKDF_LABEL_MAX		32
-+
-+/* HKDF-Expand-Label with an empty context, section 7.1. The secret is a
-+ * traffic secret of the hash length, and no output is longer than the
-+ * hash, so HKDF-Expand is a single HMAC.
-+ */
-+static int hs_hkdf_expand_label(const u8 *secret, size_t secret_len,
-+				const char *label, u8 *out, size_t out_len)
-+{
-+	u8 info[2 + 1 + HS_HKDF_LABEL_PREFIX_LEN + HS_HKDF_LABEL_MAX + 1 + 1];
-+	size_t label_len = strlen(label);
-+	u8 tmp[SHA384_DIGEST_SIZE];
-+	size_t pos = 0;
-+
-+	if (secret_len != SHA256_DIGEST_SIZE &&
-+	    secret_len != SHA384_DIGEST_SIZE)
-+		return -EINVAL;
-+	if (!out_len || out_len > secret_len || label_len > HS_HKDF_LABEL_MAX)
-+		return -EINVAL;
-+
-+	put_unaligned_be16(out_len, info);
-+	pos += 2;
-+	info[pos++] = HS_HKDF_LABEL_PREFIX_LEN + label_len;
-+	memcpy(info + pos, HS_HKDF_LABEL_PREFIX, HS_HKDF_LABEL_PREFIX_LEN);
-+	pos += HS_HKDF_LABEL_PREFIX_LEN;
-+	memcpy(info + pos, label, label_len);
-+	pos += label_len;
-+	info[pos++] = 0;	/* empty context */
-+	info[pos++] = 1;	/* HKDF-Expand counter */
-+
-+	if (secret_len == SHA256_DIGEST_SIZE)
-+		hmac_sha256_usingrawkey(secret, secret_len, info, pos, tmp);
-+	else
-+		hmac_sha384_usingrawkey(secret, secret_len, info, pos, tmp);
-+
-+	memcpy(out, tmp, out_len);
-+	memzero_explicit(tmp, sizeof(tmp));
-+
-+	return 0;
-+}
-+
-+static int hs_ku_rx_record(void *priv, const u8 *data, unsigned int len,
-+			   unsigned int full_len)
-+{
-+	struct hs_keyupdate *ku = priv;
-+	int flags;
-+
-+	if (!len || data[0] != TLS_HANDSHAKE_KEYUPDATE)
-+		return 0;
-+
-+	/* A KeyUpdate must end its record (section 5.1) */
-+	if (full_len != HS_KU_MSG_SIZE || len != HS_KU_MSG_SIZE)
-+		return -EBADMSG;
-+	if (data[1] || data[2] || data[3] != 1)
-+		return -EBADMSG;
-+	if (data[4] != HS_KU_NOT_REQUESTED && data[4] != HS_KU_REQUESTED)
-+		return -EBADMSG;
-+
-+	if (!ku->rx_count || time_after(jiffies, ku->rx_window + HZ)) {
-+		ku->rx_window = jiffies;
-+		ku->rx_count = 0;
-+	}
-+	if (++ku->rx_count > HS_KU_RX_MAX_PER_SEC) {
-+		net_warn_ratelimited("handshake: peer sent more than %d KeyUpdates in one second\n",
-+				     HS_KU_RX_MAX_PER_SEC);
-+		return -EBADMSG;
-+	}
-+
-+	/* Any KeyUpdate from the peer answers our update_requested */
-+	ku->asked = false;
-+
-+	flags = TLS_HS_CONSUMED | TLS_HS_RX_REKEY;
-+	if (data[4] == HS_KU_REQUESTED) {
-+		ku->reply = true;
-+		flags |= TLS_HS_TX_PENDING;
-+	}
-+	pr_debug("handshake: KeyUpdate received, update_requested=%u\n",
-+		 data[4]);
-+
-+	return flags;
-+}
-+
-+static int hs_ku_tx_record(void *priv, u8 *buf, unsigned int size,
-+			   bool limit)
-+{
-+	struct hs_keyupdate *ku = priv;
-+	u8 request = HS_KU_NOT_REQUESTED;
-+
-+	if (ku->tx_updates >= HS_KU_MAX_UPDATES) {
-+		/* Ignore update_requested. At the limit the connection
-+		 * must end.
-+		 */
-+		ku->reply = false;
-+		return limit ? -EKEYEXPIRED : 0;
-+	}
-+	if (size < HS_KU_MSG_SIZE)
-+		return -EINVAL;
-+
-+	/* A reply must carry update_not_requested */
-+	if (!ku->reply && READ_ONCE(keyupdate_request) && !ku->asked) {
-+		request = HS_KU_REQUESTED;
-+		ku->asked = true;
-+	}
-+
-+	buf[0] = TLS_HANDSHAKE_KEYUPDATE;
-+	buf[1] = 0;
-+	buf[2] = 0;
-+	buf[3] = 1;
-+	buf[4] = request;
-+	pr_debug("handshake: KeyUpdate sent, update_requested=%u reply=%d limit=%d\n",
-+		 request, ku->reply, limit);
-+
-+	return HS_KU_MSG_SIZE;
-+}
-+
-+static int hs_ku_next_key(void *priv, bool tx, u8 *key, unsigned int key_len,
-+			  u8 *iv, unsigned int iv_len)
-+{
-+	struct hs_keyupdate *ku = priv;
-+	u8 *secret = tx ? ku->tx : ku->rx;
-+	u8 next[HS_KU_MAX_SECRET];
-+	int rc;
-+
-+	rc = hs_hkdf_expand_label(secret, ku->len, "traffic upd", next,
-+				  ku->len);
-+	if (!rc)
-+		rc = hs_hkdf_expand_label(next, ku->len, "key", key, key_len);
-+	if (!rc)
-+		rc = hs_hkdf_expand_label(next, ku->len, "iv", iv, iv_len);
-+	if (!rc) {
-+		memcpy(secret, next, ku->len);
-+		if (tx) {
-+			ku->tx_updates++;
-+			ku->reply = false;
-+		}
-+	}
-+
-+	memzero_explicit(next, sizeof(next));
-+
-+	return rc;
-+}
-+
-+static void hs_ku_release(void *priv)
-+{
-+	kfree_sensitive(priv);
-+}
-+
-+static const struct tls_handshake_ops hs_ku_ops = {
-+	.rx_record	= hs_ku_rx_record,
-+	.tx_record	= hs_ku_tx_record,
-+	.next_key	= hs_ku_next_key,
-+	.release	= hs_ku_release,
-+};
-+
-+/**
-+ * handshake_keyupdate_attach - handle KeyUpdate on a kTLS socket
-+ * @sk: socket with both kTLS keys installed
-+ * @tx: TX application traffic secret
-+ * @rx: RX application traffic secret
-+ * @len: length of each secret: 32 (SHA-256) or 48 (SHA-384)
-+ *
-+ * Return: 0 on success, or a negative errno. On error the socket works
-+ * as before, without KeyUpdate.
-+ */
-+int handshake_keyupdate_attach(struct sock *sk, const u8 *tx, const u8 *rx,
-+			       unsigned int len)
-+{
-+	struct tls_context *ctx;
-+	struct hs_keyupdate *ku;
-+	u64 limit;
-+	int rc;
-+
-+	if (len != SHA256_DIGEST_SIZE && len != SHA384_DIGEST_SIZE)
-+		return -EINVAL;
-+
-+	ku = kzalloc_obj(*ku);
-+	if (!ku)
-+		return -ENOMEM;
-+	memcpy(ku->tx, tx, len);
-+	memcpy(ku->rx, rx, len);
-+	ku->len = len;
-+
-+	lock_sock(sk);
-+	ctx = tls_sw_ctx_tls13(sk);
-+	if (!ctx) {
-+		rc = -EOPNOTSUPP;
-+		goto out;
-+	}
-+	/* ChaCha20-Poly1305 has no record limit */
-+	limit = ctx->prot_info.cipher_type == TLS_CIPHER_CHACHA20_POLY1305 ?
-+		0 : READ_ONCE(keyupdate_records);
-+	rc = tls_set_handshake_ops(sk, &hs_ku_ops, ku, limit);
-+out:
-+	release_sock(sk);
-+	if (rc)
-+		kfree_sensitive(ku);
-+
-+	return rc;
-+}
-diff --git a/net/handshake/tlshd.c b/net/handshake/tlshd.c
-index 7567150c2a4f..dcc45731b708 100644
---- a/net/handshake/tlshd.c
-+++ b/net/handshake/tlshd.c
-@@ -85,6 +85,30 @@ static void tls_handshake_remote_peerids(struct tls_handshake_req *treq,
- 	}
- }
- 
-+/* The handshake agent passed the TLS 1.3 traffic secrets: let
-+ * net/handshake perform KeyUpdate. Without them, or on error, the
-+ * session works as before.
-+ */
-+static void tls_handshake_keyupdate(struct sock *sk, struct genl_info *info)
-+{
-+	struct nlattr *tx = info->attrs[HANDSHAKE_A_DONE_TX_SECRET];
-+	struct nlattr *rx = info->attrs[HANDSHAKE_A_DONE_RX_SECRET];
-+	int rc;
-+
-+	if (!tx || !rx)
-+		return;
-+	if (nla_len(tx) != nla_len(rx)) {
-+		pr_warn_ratelimited("handshake: TX and RX secret lengths differ\n");
-+		return;
-+	}
-+
-+	rc = handshake_keyupdate_attach(sk, nla_data(tx), nla_data(rx),
-+					nla_len(tx));
-+	if (rc)
-+		pr_warn_ratelimited("handshake: KeyUpdate not available (%d)\n",
-+				    rc);
-+}
-+
- /**
-  * tls_handshake_done - callback to handle a CMD_DONE request
-  * @req: socket on which the handshake was performed
-@@ -101,8 +125,11 @@ static void tls_handshake_done(struct handshake_req *req,
- 	if (info)
- 		tls_handshake_remote_peerids(treq, info);
- 
--	if (!status)
-+	if (!status) {
- 		set_bit(HANDSHAKE_F_REQ_SESSION, &req->hr_flags);
-+		if (info)
-+			tls_handshake_keyupdate(req->hr_sk, info);
-+	}
- 
- 	treq->th_consumer_done(treq->th_consumer_data, status,
- 			       treq->th_peerid[0]);
+ .../display/panel/securifi,almondplus-panel.yaml   |  90 +++++
+ MAINTAINERS                                        |   7 +
+ drivers/gpu/drm/drm_mipi_dbi.c                     |  30 +-
+ drivers/gpu/drm/tiny/Kconfig                       |  14 +
+ drivers/gpu/drm/tiny/Makefile                      |   1 +
+ drivers/gpu/drm/tiny/almondplus-panel.c            | 413 +++++++++++++++++++++
+ include/drm/drm_mipi_dbi.h                         |   6 +-
+ 7 files changed, 546 insertions(+), 15 deletions(-)
+---
+base-commit: 292ac9b693fa0ccb541abb54c60a8507507ce364
+change-id: 20261210-b4-almondplus-drm-gpio-rfc-a79921a81618
+prerequisite-patch-id: 104c6fb668f30ac8c2c5b3b6c524c18caa8808c4
 
--- 
-2.55.0
+Best regards,
+--  
+Fil Dunsky <filipp.dunsky@gmail.com>
 
