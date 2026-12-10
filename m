@@ -1,15 +1,13 @@
 From: Bryam Vargas <hexlabsecurity@proton.me>
-Subject: [PATCH wireless-next 0/5] wifi: mt76: mt792x: stop deferred work
- before a USB device is freed
-Date: Thu, 10 Dec 2026 03:44:19 -0500
-Message-Id: <20261210-b4-disp-8f62f040-v1-0-787a36f1a1dc@proton.me>
+Date: Thu, 10 Dec 2026 03:44:20 -0500
+Subject: [PATCH wireless-next 1/5] wifi: mt76: mt792x: disable reset_work
+ and mac_work before USB unregister
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-X-B4-Tracking: v=1; b=H4sIAAAAAAAC/yWMzQrCMBAGX6Xs2YUkpPXnVaSHNvmiKxJLtmqh9
- N2NehyGmZUURaB0alYqeInKI1ewu4bCdcgXsMTK5IzrrLOGR89RdOJD6lwy3vA+2nD0rRk8Wqr
- ZVJBk+S3P9JaCO1Q5Y5mp/2t9jjeE+bulbfsAHYxiy4MAAAA=
-X-Change-ID: 20261210-b4-disp-8f62f040-7d1c9450a4e5
+Message-Id: <20261210-b4-disp-8f62f040-v1-1-787a36f1a1dc@proton.me>
+References: <20261210-b4-disp-8f62f040-v1-0-787a36f1a1dc@proton.me>
+In-Reply-To: <20261210-b4-disp-8f62f040-v1-0-787a36f1a1dc@proton.me>
 To: Ryder Lee <ryder.lee@mediatek.com>, Felix Fietkau <nbd@nbd.name>, 
  Lorenzo Bianconi <lorenzo@kernel.org>
 Cc: Hao Zhang <hao.zhang@mediatek.com>, 
@@ -24,144 +22,101 @@ Cc: Hao Zhang <hao.zhang@mediatek.com>,
  Devin Wittmayer <lucid_duck@justthetip.ca>, 
  Quan Zhou <quan.zhou@mediatek.com>, Viktor Pashaiev <w.paszajew@gmail.com>
 X-Mailer: b4 0.15.2
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1796892259; l=6734;
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1796892259; l=4288;
  i=hexlabsecurity@proton.me; s=default; h=from:subject:message-id;
- bh=g7LyrELHTLXqB0l+ShswlDIReoa3l08ztdfgKwumitA=;
- b=z6kYo8kbPyfBdek6BslJoSsZd1p+Wtmt6GPsB4t41r3QCuCpcyDOK7xCWLAMf288udwTj86cT
- +XMsk7ySvtUAxusRWpS1S+vSVzqw0F0aoY++vgfNnoMYEGbYJEJp05+
+ bh=DHpaMx4yXWxui2RuGhOJK7LqdvS+XzTyoXMvys+UlvI=;
+ b=7Rt+V5/tbjos3aR5i6YTCQUxbgWcLhFHCYO6VgGZEP3qDK6jEAhd8u40s4KPVrWI7rPp0uCst
+ 5wGoCE/VBQxCCvnVV5DCRcpITlbI3KIeDvrrWT2E7wXCZ6IG1q9MC/5
 X-Developer-Key: i=hexlabsecurity@proton.me; a=ed25519;
  pk=xw1AhCtQdvuoQc+bOQIYy9o8G++cp4/VniI2G/tc3G8=
 X-Endpoint-Received: by B4 Relay for hexlabsecurity@proton.me/default with auth_id=893
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-mt792xu_disconnect() can free the device while work that the driver
-queued is still pending. This happens when an MT7921U adapter is
-unbound or unplugged while its fw is hung or is sending events. The
-result is a UAF, most often in the timer or workqueue code. I have no
-report of this from hardware: all of it was seen on a software model of
-the adapter (below).
+An MCU command that times out queues a chip reset. One such command is
+the BSS deactivation sent when the interface is removed during
+mt792xu_disconnect(). mt792x_stop() cancels mac_work before it waits
+for reset_work, so a reset that succeeds during that wait starts
+mac_work again. Nothing cancels it after that, and mt76_free_device()
+frees the device while mac_work's timer is still pending:
 
-1/5 to 4/5 each stop work that is still pending at the free; 5/5 is
-not a UAF fix:
+  BUG: KASAN: use-after-free in __run_timers+0x823/0x880
+  workqueue: cannot queue mt792x_mac_work [mt792x_lib] on wq phy0
 
-  1/5  the chip reset work, and mac_work, which a chip reset starts
-       again
-  2/5  the coredump work
-  3/5  scan_work and the remain-on-channel (ROC) timer, both armed by
-       MCU events (mt7921u only)
-  4/5  the USB reset work, which a failed control request queues again
-       after it was cancelled
-  5/5  the 1 to 2 s wait that an unplug spends on a device that is gone
+Disable reset_work and mac_work at the top of mt792xu_disconnect(), as
+mt7921_unregister_device() does for PCIe and SDIO. Drop the two later
+cancel_work_sync() calls on reset_work. Moving the mac_work cancel in
+mt792x_stop() to after the wait would not be enough: on mt7921u, the
+MAC disable that mt792x_stop() sends after the wait can time out and
+queue another reset.
 
-On removal, mt7921e and mt7921s already stop the work that 1/5 to 3/5
-stop. 4/5 and 5/5 have no PCIe or SDIO counterpart. 3/5 uses
-mcu_events_stopped, the event gate from commit c5e22045ee33. That
-commit is in wireless-next only, so the series is based on
-wireless-next.
-
-Order: 2/5 needs 1/5. The coredump work ends by calling mt792x_reset(),
-which queues reset_work, and 1/5 disables that work. 5/5 has no Fixes
-tag and has to come after 2/5: on unplug, the wait that it skips hides
-the UAF that 2/5 fixes (note under 5/5).
-
-The model is a user-space MT7921U on raw_gadget and dummy_hcd, in a VM
-with KASAN. Both modules carry small test changes. The tests use the
-raw_gadget change: it makes raw_gadget drop an unanswered SETUP when the
-next one arrives, so a request that the model ignores times out on
-every try.
-
-The model answers enough for mt7921u to load its fw, to register and
-to run a chip reset. In a test it stops answering, or it sends events
-that the driver did not ask for, one every 20 ms. Then the driver is
-unbound or the device is unplugged. kprobes on the work functions check
-that each test reached its work. The model and the test scripts are
-available on request.
-
-  test  the model, then the teardown        wireless-next 59b2054f5e1d
-   1    no answer to MCU commands; unbind   UAF, mac_work
-   2    the same, ifdown; unbind 8 s later  UAF, mac_work
-   3    coredump events; unplug             no splat
-   4    coredump events; unbind             UAF, coredump work
-   5    scan done events; unplug            no splat
-   6    scan done events; unbind            UAF, scan_work
-   7    ROC grants; unplug                  UAF, roc_work
-   8    ROC grants; unbind                  UAF, roc_work
-   9    fw assert; unbind                   UAF, coredump work
-  10    fw assert; unplug                   no splat
-  11    WiFi CPU stopped; unbind            no splat
-  12    UHW requests not answered; unbind   UAF, USB reset work (*)
-
-  (*) only with a 3 s delay added to the work (note under 4/5)
-
-Each row is one run on each kernel: wireless-next, 1/5 to 4/5, and all
-five patches (not test 12). Tests 4, 6, 8 and 9 were also repeated
-without the series and with 1/5 to 4/5 (12, 8, 8 and 12 runs each) for
-the page pool counts below. KASAN reports only once per boot and the
-repeats share a boot, so they count pages and warnings only. In 9 and 10
-(fw assert) the model sends coredump events. It stops answering MCU
-commands and the normal register read and write requests. It still
-answers the UHW requests that the WFSYS reset sends (mt792xu_uhw_rr(),
-mt792xu_uhw_wr()). In 11 it sends no events and stops answering MCU
-commands and every vendor request, UHW requests too.
-
-No test gives a KASAN report with 1/5 to 4/5 (tests 1 to 12) or with all
-five patches (tests 1 to 11). The only splat still seen is the "rx urb
-mismatch" WARNING counted below; test 9 printed it with all five
-patches. In the unplug tests (3, 5, 7 and 10), the WFSYS reset in
-mt792xu_cleanup() starts with the wait that 5/5 skips. The reset returns
-about 0.06 s after the "USB disconnect" line with all five patches, and
-2.03 to 2.07 s after it with 1/5 to 4/5. Test 12 needs a test-only delay
-in the driver and was not run with all five patches.
-
-Without the series, the unbind tests that queue event skbs (4, 6 and 9)
-leak them. Their pages, from an rx page pool, stay in flight:
-page_pool_release_retry() reports 1 to 263 pages in 30 of 40 runs. By
-test: 12 of 12 for test 4, 6 of 8 for test 6, 12 of 12 for test 9, and 0
-of 8 for test 8, where no event is queued. With 1/5 to 4/5: 0 of 40. In
-the same runs, mt76u_complete_rx() prints its "rx urb mismatch" WARNING
-in 5 of the 40 with 1/5 to 4/5 (1 run of test 4, 4 runs of test 9) and
-in 5 of the 40 without (5 runs of test 9).
-
-One cost, from 1/5: in test 1 the unbind takes 6.1 s instead of 3.5 s
-(note under 1/5).
-
-Not changed by this series: on removal, mt7925u does not cancel
-scan_work (mt7925u_disconnect() cancels only nan_deferred_work).
-mt7925 has no event gate, so scan done events can arm scan_work until
-mt792xu_cleanup() on unbind, as in test 6. The mt7925 ROC timer is less
-exposed: a grant arms it only for a ROC that the driver requested. By
-inspection, not run.
-
-1/5, 2/5, 4/5 and 5/5 are in code that mt7925u shares. That code was
-built for mt7925u and not run: the model is an MT7921U.
-
-Earlier work: Viktor Pashaiev posted "wifi: mt76: harden mt792x USB
-disconnect and prevent abort_roc deadlock" on 27 Sep [1]. It also
-describes reset_work being queued again before the free, and guards
-against it with MT76_REMOVED checks; 1/5 disables the work. In the
-deadlock that it describes, mac_work holds dev->mt76.mutex while
-mt76_unregister_device() runs. 1/5 disables mac_work before that call,
-but I did not test the deadlock, and this series does not change
-mt7921_abort_roc(). Viktor's patch got no reply and is not applied.
-
-[1] https://lore.kernel.org/linux-wireless/20260927180415.1498019-1-w.paszajew@gmail.com/
-
+Fixes: 0d2afe09fad5 ("mt76: mt7921: add mt7921u driver")
+Fixes: c948b5da6bbe ("wifi: mt76: mt7925: add Mediatek Wi-Fi7 driver for mt7925 chips")
+Signed-off-by: Bryam Vargas <hexlabsecurity@proton.me>
 ---
-Bryam Vargas (5):
-      wifi: mt76: mt792x: disable reset_work and mac_work before USB unregister
-      wifi: mt76: mt792x: cancel the coredump work on USB disconnect
-      wifi: mt76: mt7921u: stop scan_work and the ROC timer before unregister
-      wifi: mt76: mt792x: disable the USB reset work before the device is freed
-      wifi: mt76: mt792x: do not wait for UDMA idle on a device that is gone
-
- drivers/net/wireless/mediatek/mt76/mt7921/usb.c | 24 +++++++++++++++++-
- drivers/net/wireless/mediatek/mt76/mt792x_usb.c | 33 +++++++++++++++++++------
- 2 files changed, 49 insertions(+), 8 deletions(-)
+Notes:
+    Tests 1 and 2 in the cover letter, on wireless-next 59b2054f5e1d. The
+    model stops answering MCU commands until a WFSYS reset, which the chip
+    reset runs. Both tests give the splat above without the series. Neither
+    gives it with this patch alone, or with the series. Without the patch:
+    - test 1, unbind: the BSS deactivation sent on interface removal times
+      out and queues the reset. mt792x_stop() cancels mac_work and then
+      waits for that reset, which starts mac_work again;
+    - test 2, ifdown, then unbind 8 s later: the same timeout, hit during
+      the ifdown, queues the reset, which runs while the interface goes
+      down. mac_work then runs until the unbind. Without the series,
+      kprobes counted 43 runs of mac_work over all of test 2,
+      compared with 12 to 17 in tests 3 to 11.
+    Cost: in test 1 the unbind takes about 6.1 s with the patch and 3.5 s
+    without, measured from the unbind to the end of the WFSYS reset in
+    mt792xu_cleanup(), one run each. Without the patch, the first timeout
+    queues a reset that runs during the unbind and makes the model answer
+    again, so the MAC disable that follows gets an answer. With the patch,
+    that reset is rejected and the MAC disable times out too: two 3 s
+    timeouts instead of one.
+    The two cancel_work_sync() calls that the patch drops were added by
+    commit 3c334603f0ec ("wifi: mt76: mt792x: defer the MCU shutdown past
+    unregister on USB").
+    mt7925u goes through the same function: built for mt7925u, not run.
 ---
-base-commit: 59b2054f5e1d7f845a07df1504977a05a0c34e8a
-change-id: 20261210-b4-disp-8f62f040-7d1c9450a4e5
+ drivers/net/wireless/mediatek/mt76/mt792x_usb.c | 10 ++++++++--
+ 1 file changed, 8 insertions(+), 2 deletions(-)
 
-Best regards,
---  
-Bryam Vargas <hexlabsecurity@proton.me>
+diff --git a/drivers/net/wireless/mediatek/mt76/mt792x_usb.c b/drivers/net/wireless/mediatek/mt76/mt792x_usb.c
+index d5a6fe33d09c..72c910973e91 100644
+--- a/drivers/net/wireless/mediatek/mt76/mt792x_usb.c
++++ b/drivers/net/wireless/mediatek/mt76/mt792x_usb.c
+@@ -501,6 +501,14 @@ void mt792xu_disconnect(struct usb_interface *usb_intf)
+ 	if (!dev)
+ 		return;
+ 
++	/* A chip reset that succeeds during the teardown would start mac_work
++	 * again, and nothing else would cancel it before the device is freed.
++	 * Wait for a running reset and reject the resets that an MCU timeout
++	 * queues from here on.
++	 */
++	disable_work_sync(&dev->reset_work);
++	disable_delayed_work_sync(&dev->mphy.mac_work);
++
+ 	mutex_lock(&dev->mt76.mutex);
+ 	set_bit(MT76_RESET, &dev->mphy.state);
+ 	mutex_unlock(&dev->mt76.mutex);
+@@ -513,7 +521,6 @@ void mt792xu_disconnect(struct usb_interface *usb_intf)
+ 		set_bit(MT76_MCU_RESET, &dev->mphy.state);
+ 		wake_up(&dev->mt76.mcu.wait);
+ 		skb_queue_purge(&dev->mt76.mcu.res_q);
+-		cancel_work_sync(&dev->reset_work);
+ 		set_bit(MT76_REMOVED, &dev->mphy.state);
+ 		return;
+ 	}
+@@ -523,7 +530,6 @@ void mt792xu_disconnect(struct usb_interface *usb_intf)
+ 	set_bit(MT76_MCU_RESET, &dev->mphy.state);
+ 	wake_up(&dev->mt76.mcu.wait);
+ 	skb_queue_purge(&dev->mt76.mcu.res_q);
+-	cancel_work_sync(&dev->reset_work);
+ 	if (!is_connac2(&dev->mt76))
+ 		mt792x_reset_vif_work_cancel(dev);
+ 	mt792xu_cleanup(dev);
+
+-- 
+2.56.1
 
