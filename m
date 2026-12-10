@@ -1,217 +1,105 @@
-From: Bin Luo <luob87709@gmail.com>
-To: Luiz Augusto von Dentz <luiz.dentz@gmail.com>
-Cc: linux-kernel@vger.kernel.org
-Subject: [PATCH] Bluetooth: ISO: set BT_LISTEN under lock in
- iso_listen_{bis,cis}
-Date: Thu, 10 Dec 2026 14:19:48 +0800
-Message-ID: <20261210061948.499-1-luob87709@gmail.com>
-Content-Type: text/plain; charset="utf-8"
-Content-Transfer-Encoding: 8bit
+From: David Crawshaw <david@exe.dev>
+Subject: [PATCH v2 0/3] fuse: fix data loss when writeback races a
+ write-through extending write
+Date: Thu, 10 Dec 2026 06:21:09 +0000
+Message-Id: <20261210-b4-fuse-wt-eof-v2-0-9d4e15c43dae@exe.dev>
 MIME-Version: 1.0
+Content-Type: text/plain; charset="utf-8"
+Content-Transfer-Encoding: 7bit
+X-B4-Tracking: v=1; b=H4sIANVEGmsC/3WNQQ6CMBQFr0L+2m9opUVdeQ/DgtJXqQswLVQM4
+ e4Crl1OMm/eTBHBI9I1mykg+ej7bgV5yKhp6+4B9nZlkrnUQsiSTcFujOD3wOgdl6YUhb6c1cm
+ A1tErwPlpD96rH8fRPNEMW2UzWh+HPnz2xyQ27288Cc4ZuVKQtdNK2hsmHC0SVcuyfAH7w1xav
+ AAAAA==
+X-Change-ID: 20261127-b4-fuse-wt-eof-7b71469853be
+To: Miklos Szeredi <miklos@szeredi.hu>, 
+ "Darrick J. Wong" <djwong@kernel.org>, 
+ Christian Brauner <brauner@kernel.org>, 
+ Joanne Koong <joannelkoong@gmail.com>, Shuah Khan <shuah@kernel.org>
+Cc: fuse-devel@lists.linux.dev, linux-kselftest@vger.kernel.org, 
+ linux-fsdevel@vger.kernel.org, regressions@lists.linux.dev, 
+ Eric Yun Lin Chiang <ericyunlinchiang@gmail.com>, 
+ David Crawshaw <david@exe.dev>, stable@vger.kernel.org
 X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1796883588; l=5879;
- i=luob87709@gmail.com; h=from:subject:message-id;
- bh=ut45CXb0uUTVbgGcRvttMhY0AVD0DwWGwda7iI1qv3A=;
- b=fXYjowH4FIvYxxEUNS+scvyhtssvItgUdCfXfSupN/mO9gThrRmJmKH9FWt8InAzoNoU/VXio
- xURHNx8bEL+BtsuvTyhG02sBTLJEo+ywBS8Zye1/jqRRMyvJ0dmtBIK
-X-Developer-Key: i=luob87709@gmail.com; a=ed25519;
- pk=qac/JyfPpjPD91IsbcZY5AvHG2LdM5meIPeVzh4kuN0=
-X-Endpoint-Received: by B4 Relay for luob87709@gmail.com/default with auth_id=1739
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1796883676; l=3305;
+ i=david@exe.dev; s=20261127; h=from:subject:message-id;
+ bh=8EPyyZFr3Ef2QoykIEFSIUrosY2HwaOsFWmER+d4LnE=;
+ b=vWcAo8fIqtejaCHdTPTVDOxHJcyVoL3KFBIs/FrI4FwBXu85l6sdFm0lJrSu8k2ui0mDWtbHR
+ BD0rl+cKvrsAsk085kWJzS2TwtKVWShdUQwWK/hxwLsTW7wXG+9NYy9
+X-Developer-Key: i=david@exe.dev; a=ed25519;
+ pk=eQfKiR9S2peqiHuuNGCAaWlxwP+RerhKT2wVxakCrjQ=
+X-Endpoint-Received: by B4 Relay for david@exe.dev/20261127 with auth_id=1661
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-From: Bin Luo <luob87709@gmail.com>
+Since v6.17 commit ef7e7cbb323f "fuse: use iomap for writeback",
+a write-through pwrite() that extends a file inside the folio
+holding EOF can return success and lose its data. This happens
+when that folio is dirty and writeback of it starts while the
+FUSE_WRITE is in flight.
 
-iso_sock_listen() drops sk_lock before calling iso_listen_bis() and only
-sets sk->sk_state = BT_LISTEN after iso_listen_bis() has already
-released both sk_lock and hdev->lock. This leaves three races:
+The mechanism is that fuse_perform_write() unlocks the folio before
+sending the request and only updates i_size after the reply, and
+iomap_writeback_handle_eof() zeroes the folio beyond the old i_size.
 
-1. Duplicate BIS listen bypasses -EADDRINUSE: iso_listen_bis() checks
-   __iso_get_sock_listen_by_sid() before either socket enters BT_LISTEN.
-   Two concurrent listen() calls on separate sockets bound to the same
-   (src, dst, bc_sid) both pass the check and create duplicate PA_LINK
-   connections and duplicate BT_LISTEN sockets. The same check-then-set
-   gap exists in iso_listen_cis(), which drops iso_sk_list.lock before
-   setting BT_LISTEN.
+Patch 1 keeps a folio that straddles i_size locked over the request
+when the write extends the file within it, and updates i_size before
+the folios are unlocked, like iomap_write_iter() does.  Such a folio
+is always the only folio of its request.
 
-2. State resurrection after shutdown() or iso_conn_del(): while sk_lock
-   is dropped before/after iso_listen_bis(), a concurrent
-   shutdown(SHUT_RDWR) sets SOCK_ZAPPED without disconnecting hcon
-   because sk_state is still BT_BOUND, or iso_conn_del() transitions
-   sk_state to BT_CLOSED and sets SOCK_ZAPPED. iso_sock_listen() then
-   blindly overwrites sk_state = BT_LISTEN, leaving a shut-down or
-   closed socket registered as a listener and causing subsequent
-   listen() calls for the same address/SID to fail with -EADDRINUSE.
+Patch 2 adds a deterministic selftest case for the data loss, and
+patch 3 one for the deadlock v1 had with multi-page writes.
 
-3. Missing hci_conn_drop(hcon) in iso_listen_bis() if iso_chan_add()
-   fails after hci_pa_create_sync() took a reference on hcon.
+Reproduced on v6.17 and v7.4-rc4+ (9437ee8b6cf9); not on v6.16.
 
-Fix these by checking SOCK_ZAPPED and sk_shutdown, performing the
-duplicate listener lookup and BT_LISTEN transition atomically under
-iso_sk_list.lock while still holding hdev->lock and sk_lock in
-iso_listen_bis() (and under iso_sk_list.lock in iso_listen_cis()), and
-dropping hcon if iso_chan_add() fails or a concurrent listener raced.
+Data lost in the reproducer:
 
-Fixes: 168e28305b87 ("Bluetooth: iso: Fix circular lock in iso_listen_bis")
-Fixes: 555ff78fa719 ("Bluetooth: ISO: Reject concurrent BIS listener setup")
-Signed-off-by: Bin Luo <luob87709@gmail.com>
+                                   unpatched        patched
+  WRITE delayed 200us/0/2ms        1428/1500        0/6000
+  8 mounts in parallel             3229/4000        0/4000
+  EOF in a large folio (THP)        811/900         0/900
+  selftest case (patch 2)          50/50 fail      50/50 pass
+
+The multi-page write beside writeback (patch 3, and a go-fuse
+version of it for 30 s at three WRITE delays) deadlocked v1 within
+seconds and runs to the end with v2, 0 data lost; it also passes on a
+lockdep/KASAN build.  fsx with mmap on, and the 48 generic mmap and
+buffered-write fstests that run on a go-fuse loopback, show no change.
+
+(All testing done on x86_64 KVM guests.)
+
+Changes in v2:
+- v1 kept the EOF folio locked at any position in a multi-folio
+  (big_writes) request, so fuse_send_write_pages() waited for the
+  writeback of the earlier folios with it held, while writeback,
+  which locks folios in order and sends a batch only once it has the
+  next folio, waited for its lock.  Found by sashiko and confirmed by
+  Eric Yun Lin Chiang on x86_64 and ARM32.  Now a request stops before
+  such a folio when it already holds some, so the folio starts the
+  next request and is its only folio.
+- New selftest case for that shape (patch 3), with the test server
+  advertising FUSE_BIG_WRITES.
+- Link to v1: https://lore.kernel.org/r/20261127-b4-fuse-wt-eof-v1-0-e055e2af652d@exe.dev
+
+Disclosure: the bisection and the patches were produced by an AI
+coding agent (exe.dev's Shelley, using the Opus 5.5 model).
+I reviewed the work and wrote the bulk of the prose.
+
+#regzbot introduced: ef7e7cbb323f
+
+Signed-off-by: David Crawshaw <david@exe.dev>
 ---
- net/bluetooth/iso.c | 79 +++++++++++++++++++++++++++++----------------
- 1 file changed, 51 insertions(+), 28 deletions(-)
+David Crawshaw (3):
+      fuse: update i_size before unlocking the EOF folio in write-through writes
+      selftests/fuse: test a write extending the file beside writeback of the EOF page
+      selftests/fuse: test a multi-page write extending the file beside writeback
 
-diff --git a/net/bluetooth/iso.c b/net/bluetooth/iso.c
-index e945bd2b33e5..1f2c6b2df49a 100644
---- a/net/bluetooth/iso.c
-+++ b/net/bluetooth/iso.c
-@@ -1484,7 +1484,7 @@ done:
- 	return err;
- }
- 
--static int iso_listen_bis(struct sock *sk)
-+static int iso_listen_bis(struct sock *sk, int backlog)
- {
- 	struct iso_conn *conn;
- 	struct hci_conn *hcon;
-@@ -1502,16 +1502,6 @@ static int iso_listen_bis(struct sock *sk)
- 
- 	BT_DBG("%pMR -> %pMR (SID 0x%2.2x)", &src, &dst, bc_sid);
- 
--	write_lock(&iso_sk_list.lock);
--
--	if (__iso_get_sock_listen_by_sid(&src, &dst, bc_sid))
--		err = -EADDRINUSE;
--
--	write_unlock(&iso_sk_list.lock);
--
--	if (err)
--		return err;
--
- 	hdev = hci_get_route(&dst, &src, src_type);
- 	if (!hdev)
- 		return -EHOSTUNREACH;
-@@ -1519,11 +1509,20 @@ static int iso_listen_bis(struct sock *sk)
- 	hci_dev_lock(hdev);
- 	lock_sock(sk);
- 
--	if (sk->sk_state != BT_BOUND || iso_pi(sk)->conn) {
-+	if (sk->sk_state != BT_BOUND || iso_pi(sk)->conn ||
-+	    sock_flag(sk, SOCK_ZAPPED) || sk->sk_shutdown) {
- 		err = -EBADFD;
- 		goto unlock;
- 	}
- 
-+	read_lock(&iso_sk_list.lock);
-+	if (__iso_get_sock_listen_by_sid(&iso_pi(sk)->src, &iso_pi(sk)->dst,
-+					 iso_pi(sk)->bc_sid))
-+		err = -EADDRINUSE;
-+	read_unlock(&iso_sk_list.lock);
-+	if (err)
-+		goto unlock;
-+
- 	/* Fail if the QoS was set for the other type */
- 	if (!iso_qos_check_type(&iso_pi(sk)->qos, BT_ISO_QOS_BCAST)) {
- 		err = -EINVAL;
-@@ -1555,9 +1554,32 @@ static int iso_listen_bis(struct sock *sk)
- 	}
- 
- 	err = iso_chan_add(conn, sk, NULL);
--	iso_conn_put(conn);
--	if (err)
-+	if (err) {
-+		iso_conn_put(conn);
-+		hci_conn_drop(hcon);
- 		goto unlock;
-+	}
-+
-+	write_lock(&iso_sk_list.lock);
-+	if (__iso_get_sock_listen_by_sid(&iso_pi(sk)->src, &iso_pi(sk)->dst,
-+					 iso_pi(sk)->bc_sid)) {
-+		write_unlock(&iso_sk_list.lock);
-+		iso_conn_lock(conn);
-+		conn->sk = NULL;
-+		iso_conn_unlock(conn);
-+		iso_pi(sk)->conn = NULL;
-+		iso_conn_put(conn);
-+		iso_conn_put(conn);
-+		hci_conn_drop(hcon);
-+		err = -EADDRINUSE;
-+		goto unlock;
-+	}
-+	sk->sk_max_ack_backlog = backlog;
-+	sk->sk_ack_backlog = 0;
-+	sk->sk_state = BT_LISTEN;
-+	write_unlock(&iso_sk_list.lock);
-+
-+	iso_conn_put(conn);
- 
- unlock:
- 	release_sock(sk);
-@@ -1566,7 +1588,7 @@ unlock:
- 	return err;
- }
- 
--static int iso_listen_cis(struct sock *sk)
-+static int iso_listen_cis(struct sock *sk, int backlog)
- {
- 	int err = 0;
- 
-@@ -1578,9 +1600,16 @@ static int iso_listen_cis(struct sock *sk)
- 
- 	write_lock(&iso_sk_list.lock);
- 
--	if (__iso_get_sock_listen_by_addr(&iso_pi(sk)->src, &iso_pi(sk)->dst))
-+	if (__iso_get_sock_listen_by_addr(&iso_pi(sk)->src, &iso_pi(sk)->dst)) {
- 		err = -EADDRINUSE;
-+		goto unlock;
-+	}
- 
-+	sk->sk_max_ack_backlog = backlog;
-+	sk->sk_ack_backlog = 0;
-+	sk->sk_state = BT_LISTEN;
-+
-+unlock:
- 	write_unlock(&iso_sk_list.lock);
- 
- 	return err;
-@@ -1596,7 +1625,8 @@ static int iso_sock_listen(struct socket *sock, int backlog)
- 	sock_hold(sk);
- 	lock_sock(sk);
- 
--	if (sk->sk_state != BT_BOUND) {
-+	if (sk->sk_state != BT_BOUND || sock_flag(sk, SOCK_ZAPPED) ||
-+	    sk->sk_shutdown) {
- 		err = -EBADFD;
- 		goto done;
- 	}
-@@ -1607,24 +1637,17 @@ static int iso_sock_listen(struct socket *sock, int backlog)
- 	}
- 
- 	if (!bacmp(&iso_pi(sk)->dst, BDADDR_ANY)) {
--		err = iso_listen_cis(sk);
-+		err = iso_listen_cis(sk, backlog);
- 	} else {
- 		/* Drop sock lock to avoid potential
- 		 * deadlock with the hdev lock.
- 		 */
- 		release_sock(sk);
--		err = iso_listen_bis(sk);
--		lock_sock(sk);
-+		err = iso_listen_bis(sk, backlog);
-+		sock_put(sk);
-+		return err;
- 	}
- 
--	if (err)
--		goto done;
--
--	sk->sk_max_ack_backlog = backlog;
--	sk->sk_ack_backlog = 0;
--
--	sk->sk_state = BT_LISTEN;
--
- done:
- 	release_sock(sk);
- 	sock_put(sk);
--- 
-2.43.0
+ fs/fuse/file.c                                     |  37 ++++-
+ .../filesystems/fuse/write_extend_eof_test.c       | 177 ++++++++++++++++++++-
+ 2 files changed, 212 insertions(+), 2 deletions(-)
+---
+base-commit: 9437ee8b6cf607e883b36e44bd755968daaebd48
+change-id: 20261127-b4-fuse-wt-eof-7b71469853be
 
+Best regards,
+--  
+David Crawshaw <david@exe.dev>
 
