@@ -1,11 +1,10 @@
 From: Xiubo Li <xiubo.li@clyso.com>
-Date: Thu, 10 Dec 2026 08:27:26 +0100
-Subject: [PATCH v3 1/3] ceph: stop writepages once nr_to_write is used up
- again
+Date: Thu, 10 Dec 2026 08:27:27 +0100
+Subject: [PATCH v3 2/3] libceph: add the CMPEXT OSD op
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261210-ceph-mmap-no-overwrite-v3-1-260336a2ba7d@clyso.com>
+Message-Id: <20261210-ceph-mmap-no-overwrite-v3-2-260336a2ba7d@clyso.com>
 References: <20261210-ceph-mmap-no-overwrite-v3-0-260336a2ba7d@clyso.com>
 In-Reply-To: <20261210-ceph-mmap-no-overwrite-v3-0-260336a2ba7d@clyso.com>
 To: Ilya Dryomov <idryomov@gmail.com>, Alex Markuze <amarkuze@redhat.com>, 
@@ -13,63 +12,97 @@ To: Ilya Dryomov <idryomov@gmail.com>, Alex Markuze <amarkuze@redhat.com>,
 Cc: ceph-devel@vger.kernel.org, linux-kernel@vger.kernel.org, 
  Xiubo Li <xiubo.li@clyso.com>
 X-Mailer: b4 0.15.2
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1796887648; l=2014;
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1796887648; l=3606;
  i=xiubo.li@clyso.com; s=20260625; h=from:subject:message-id;
- bh=86ydf6pKFgU5BD1mPwQRpo/xXbb/vNv8BA+ifYsB+vs=;
- b=Ds2HAzSdGdB7Pv4fOByUu87LmSGn3RmE92JS1HqdISSu6YC3dABGQ/xr35hj38UeNY/0KY1gA
- 2m7ZwDVBpFgCNbJzIcBYRnPje7dWcZ4+1YWnOjLeKkVz7Q48NYmt7uV
+ bh=xJ9DkqwzNjc0TxydwU313Ilbe3fQ1x5I1l1n4WlXggo=;
+ b=md+jQ0tR5dtATBXIqoU9BsbuMPxl1mmzijIGifr6dpbiv9xvPhYVcAxLCii8Xv8czcpha9/tb
+ 8TbR9W5e+bnDCpmoQK6wKOoslgh9fvBdqSL2u98YsL8jrjCjg3qujeX
 X-Developer-Key: i=xiubo.li@clyso.com; a=ed25519;
  pk=V3NGr0AgAopiUhaLY51ipBkLN5LlcLhjOEfLEq1RoZ8=
 X-Endpoint-Received: by B4 Relay for xiubo.li@clyso.com/20260625 with auth_id=840
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-has_writeback_done() has returned "done && index > end" since writepages
-was split into helpers, while the loop it replaced ran on "!done &&
-index <= end".  So setting ->done when wbc->nr_to_write is used up no
-longer stops a WB_SYNC_NONE writeback: it goes on to the end of the
-range, whatever chunk the flusher asked for, and holds up the
-writeback of the other inodes of the bdi meanwhile.
+CMPEXT compares an extent of an object with the data it carries and
+fails, with -MAX_ERRNO - <offset of the first mismatch>, if they differ.
+Bytes beyond the end of the object compare as zeros.  Placed before a
+WRITE in the same request, it makes that write conditional: the OSD
+applies the request as a whole or not at all.
 
-Stop when either holds, as before.
+Add the op code, and let osd_req_op_extent_init() set it up as an
+extent op whose data goes out with the request, like a WRITE.
 
-Seen with the next patches of this series, whose writeback of folios
-stored to through a mapping in MIX is per object: B dirties one byte in
-each page of a 64 MiB file through a mapping while C has it open for
-writing, and the flusher writes it back (KASAN + lockdep kernel,
-writeback_single_inode trace events):
-
-  |                  | Calls | Asked/call | Written/call |
-  |------------------|-------|------------|--------------|
-  | Without this fix |     1 |      13312 |        16384 |
-  | With it          |    16 |       1024 |   about 1054 |
-
-(Calls of ->writepages; pages asked for in wbc->nr_to_write and written
-per call.  The chunk asked for is the flusher's, from its bandwidth
-estimate.)
-
-Plain writeback sends up to wsize per request and stops after such a
-request anyway, so there one call wrote about 25K pages with or without
-the fix, for a 256 MiB file and 13312 pages asked.
-
-Fixes: ce80b76dd327 ("ceph: introduce ceph_process_folio_batch() method")
 Signed-off-by: Xiubo Li <xiubo.li@clyso.com>
 ---
- fs/ceph/addr.c | 2 +-
- 1 file changed, 1 insertion(+), 1 deletion(-)
+ include/linux/ceph/rados.h |  1 +
+ net/ceph/osd_client.c      | 10 ++++++++--
+ 2 files changed, 9 insertions(+), 2 deletions(-)
 
-diff --git a/fs/ceph/addr.c b/fs/ceph/addr.c
-index de3431f28ba9..7c367f79782b 100644
---- a/fs/ceph/addr.c
-+++ b/fs/ceph/addr.c
-@@ -1474,7 +1474,7 @@ int ceph_define_writeback_range(struct address_space *mapping,
- static inline
- bool has_writeback_done(struct ceph_writeback_ctl *ceph_wbc)
- {
--	return ceph_wbc->done && ceph_wbc->index > ceph_wbc->end;
-+	return ceph_wbc->done || ceph_wbc->index > ceph_wbc->end;
- }
+diff --git a/include/linux/ceph/rados.h b/include/linux/ceph/rados.h
+index 5b5c33845301..697e98270108 100644
+--- a/include/linux/ceph/rados.h
++++ b/include/linux/ceph/rados.h
+@@ -268,6 +268,7 @@ extern const char *ceph_osd_state_name(int s);
+ 	f(UNDIRTY,	__CEPH_OSD_OP(WR, DATA, 28),	"undirty")	    \
+ 	f(ISDIRTY,	__CEPH_OSD_OP(RD, DATA, 29),	"isdirty")	    \
+ 	f(COPY_GET,	__CEPH_OSD_OP(RD, DATA, 30),	"copy-get")	    \
++	f(CMPEXT,	__CEPH_OSD_OP(RD, DATA, 32),	"cmpext")	    \
+ 	f(CACHE_FLUSH,	__CEPH_OSD_OP(CACHE, DATA, 31),	"cache-flush")	    \
+ 	f(CACHE_EVICT,	__CEPH_OSD_OP(CACHE, DATA, 32),	"cache-evict")	    \
+ 	f(CACHE_TRY_FLUSH, __CEPH_OSD_OP(CACHE, DATA, 33), "cache-try-flush") \
+diff --git a/net/ceph/osd_client.c b/net/ceph/osd_client.c
+index 22a793a4bdc8..ffbb0adb8924 100644
+--- a/net/ceph/osd_client.c
++++ b/net/ceph/osd_client.c
+@@ -383,6 +383,7 @@ static void osd_req_op_data_release(struct ceph_osd_request *osd_req,
+ 	case CEPH_OSD_OP_SPARSE_READ:
+ 	case CEPH_OSD_OP_WRITE:
+ 	case CEPH_OSD_OP_WRITEFULL:
++	case CEPH_OSD_OP_CMPEXT:
+ 		kfree(op->extent.sparse_ext);
+ 		ceph_osd_data_release(&op->extent.osd_data);
+ 		break;
+@@ -665,6 +666,7 @@ static void get_num_data_items(struct ceph_osd_request *req,
+ 		/* request */
+ 		case CEPH_OSD_OP_WRITE:
+ 		case CEPH_OSD_OP_WRITEFULL:
++		case CEPH_OSD_OP_CMPEXT:
+ 		case CEPH_OSD_OP_SETXATTR:
+ 		case CEPH_OSD_OP_CMPXATTR:
+ 		case CEPH_OSD_OP_NOTIFY_ACK:
+@@ -745,13 +747,15 @@ void osd_req_op_extent_init(struct ceph_osd_request *osd_req,
  
- static inline
+ 	BUG_ON(opcode != CEPH_OSD_OP_READ && opcode != CEPH_OSD_OP_WRITE &&
+ 	       opcode != CEPH_OSD_OP_WRITEFULL && opcode != CEPH_OSD_OP_ZERO &&
+-	       opcode != CEPH_OSD_OP_TRUNCATE && opcode != CEPH_OSD_OP_SPARSE_READ);
++	       opcode != CEPH_OSD_OP_TRUNCATE && opcode != CEPH_OSD_OP_SPARSE_READ &&
++	       opcode != CEPH_OSD_OP_CMPEXT);
+ 
+ 	op->extent.offset = offset;
+ 	op->extent.length = length;
+ 	op->extent.truncate_size = truncate_size;
+ 	op->extent.truncate_seq = truncate_seq;
+-	if (opcode == CEPH_OSD_OP_WRITE || opcode == CEPH_OSD_OP_WRITEFULL)
++	if (opcode == CEPH_OSD_OP_WRITE || opcode == CEPH_OSD_OP_WRITEFULL ||
++	    opcode == CEPH_OSD_OP_CMPEXT)
+ 		payload_len += length;
+ 
+ 	op->indata_len = payload_len;
+@@ -977,6 +981,7 @@ static u32 osd_req_encode_op(struct ceph_osd_op *dst,
+ 	case CEPH_OSD_OP_WRITEFULL:
+ 	case CEPH_OSD_OP_ZERO:
+ 	case CEPH_OSD_OP_TRUNCATE:
++	case CEPH_OSD_OP_CMPEXT:
+ 		dst->extent.offset = cpu_to_le64(src->extent.offset);
+ 		dst->extent.length = cpu_to_le64(src->extent.length);
+ 		dst->extent.truncate_size =
+@@ -2057,6 +2062,7 @@ static void setup_request_data(struct ceph_osd_request *req)
+ 		/* request */
+ 		case CEPH_OSD_OP_WRITE:
+ 		case CEPH_OSD_OP_WRITEFULL:
++		case CEPH_OSD_OP_CMPEXT:
+ 			WARN_ON(op->indata_len != op->extent.length);
+ 			ceph_osdc_msg_data_add(request_msg,
+ 					       &op->extent.osd_data);
 
 -- 
 2.53.0
