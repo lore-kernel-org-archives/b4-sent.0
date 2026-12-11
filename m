@@ -1,127 +1,100 @@
-From: =?utf-8?q?Dawid_Wr=C3=B3bel?= <me@dawidwrobel.com>
-Date: Fri, 11 Dec 2026 02:51:18 +0100
-Subject: [PATCH RFC 7/7] arm64: dts: qcom: sm8250-xiaomi-enuma: add the
- SDX55M modem
+From: Hank Liou <hank.liou@mediatek.com>
+Date: Fri, 11 Dec 2026 10:13:38 +0800
+Subject: [PATCH v2] drm/mediatek: dp: Order bridge detach before remove
+ with a device link
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
-Content-Transfer-Encoding: 8bit
-Message-Id: <20261211-work-sdx55m-rfc-b4-v1-7-760486466777@dawidwrobel.com>
-References: <20261211-work-sdx55m-rfc-b4-v1-0-760486466777@dawidwrobel.com>
-In-Reply-To: <20261211-work-sdx55m-rfc-b4-v1-0-760486466777@dawidwrobel.com>
-To: Manivannan Sadhasivam <mani@kernel.org>, 
- Jeff Hugo <jeff.hugo@oss.qualcomm.com>, Bjorn Helgaas <bhelgaas@google.com>, 
- Andrew Lunn <andrew+netdev@lunn.ch>, 
- "David S. Miller" <davem@davemloft.net>, Eric Dumazet <edumazet@kernel.org>, 
- Jakub Kicinski <kuba@kernel.org>, Paolo Abeni <pabeni@redhat.com>, 
- Abel Vesa <abelvesa@kernel.org>, 
- =?utf-8?q?Dawid_Wr=C3=B3bel?= <me@dawidwrobel.com>
-Cc: Loic Poulain <loic.poulain@oss.qualcomm.com>, 
- Krishna Chaitanya Chundru <krishna.chundru@oss.qualcomm.com>, 
- Kishore Batta <kishore.batta@oss.qualcomm.com>, 
- Lorenzo Pieralisi <lpieralisi@kernel.org>, 
- =?utf-8?q?Krzysztof_Wilczy=C5=84ski?= <kwilczynski@kernel.org>, 
- Rob Herring <robh@kernel.org>, Krzysztof Kozlowski <krzk+dt@kernel.org>, 
- Conor Dooley <conor+dt@kernel.org>, Bjorn Andersson <andersson@kernel.org>, 
- Konrad Dybcio <konradybcio@kernel.org>, 
- "Rafael J. Wysocki" <rafael@kernel.org>, Johan Hovold <johan@kernel.org>, 
- Chris Lew <christopher.lew@oss.qualcomm.com>, 
- Daniel J Blueman <daniel@quora.org>, 
- Sergey Ryazanov <ryazanov.s.a@gmail.com>, 
- Johannes Berg <johannes@sipsolutions.net>, mhi@lists.linux.dev, 
- linux-arm-msm@vger.kernel.org, linux-pci@vger.kernel.org, 
- linux-pm@vger.kernel.org, devicetree@vger.kernel.org, 
- netdev@vger.kernel.org, linux-kernel@vger.kernel.org
+Content-Transfer-Encoding: 7bit
+Message-Id: <20261211-mtk-dp-hpd-irq-v2-1-5c5ea04bd70c@mediatek.com>
+X-B4-Tracking: v=1; b=H4sIAFFcG2sC/3XMQQ6CMBCF4auQWTumLbFUV97DsAA6tRNSwJY0G
+ sLdrexd/i953waJIlOCW7VBpMyJ56mEOlUw+G56ErItDUooLaXSGNYR7YJ+scjxhRc3mF67RpE
+ mKKclkuP3AT7a0p7TOsfP4Wf5W/9SWaJE0Rut66sRTa3ugSx3K43nYQ7Q7vv+BZQr7havAAAA
+X-Change-ID: 20261126-mtk-dp-hpd-irq-5fc8b6f72e6e
+To: Chun-Kuang Hu <chunkuang.hu@kernel.org>, 
+ Philipp Zabel <p.zabel@pengutronix.de>
+Cc: David Airlie <airlied@gmail.com>, Simona Vetter <simona@ffwll.ch>, 
+ Matthias Brugger <matthias.bgg@gmail.com>, 
+ AngeloGioacchino Del Regno <angelogioacchino.delregno@collabora.com>, 
+ CK Hu <ck.hu@mediatek.com>, Jitao Shi <jitao.shi@mediatek.com>, 
+ dri-devel@lists.freedesktop.org, linux-mediatek@lists.infradead.org, 
+ linux-kernel@vger.kernel.org, linux-arm-kernel@lists.infradead.org, 
+ Hank Liou <hank.liou@mediatek.com>
 X-Mailer: b4 0.14.3
-X-Developer-Signature: v=1; a=openpgp-sha256; l=2212; i=me@dawidwrobel.com;
- h=from:subject:message-id; bh=5dGgXIkJl83EHBH7ULcRAPHnX0tTAvur2gJpJfUr3e8=;
- b=owGbwMvMwCV2qrTGfeXVd28ZT6slMWRLh4u51rYKWE443vvvpHZzXXncreqXQhnl01wi//BPr
- vV3O/Ooo5SFQYyLQVZMkUUvLWiPVfDL7+9e/A6HmcPKBDKEgYtTACay7STDb/ZvLxbfeq9VZ2n7
- Mca8+GRt7D7G47fLGf1ysvYtir49bQXD/9CorI+N3AJNEkK3RDfwsrX2++llye2TuzL3+4JslRh
- ZDgA=
-X-Developer-Key: i=me@dawidwrobel.com; a=openpgp;
- fpr=B64A778E0E64049A70C831C8B7B81FA12B282A92
-X-Endpoint-Received: by B4 Relay for me@dawidwrobel.com/default with auth_id=901
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1796955217; l=2684;
+ i=hank.liou@mediatek.com; s=20261126; h=from:subject:message-id;
+ bh=VGRPbb0OLS0d/Psg8Uw6zSxehT+3JVjT3RiyQHtyzM8=;
+ b=Ym0yIYb3QaRQ32vrQG73RpfubaSm+eL4p5YTBg8F/UxwPOvuA73+X9aoFBNiO/YJoOkU9xPiT
+ 3jh9R4dyk+0CEEhBOc2UZoHHbdYUixGet/o8AnLUw70szBwX+VrtGA3
+X-Developer-Key: i=hank.liou@mediatek.com; a=ed25519;
+ pk=oQN2zU+HMrJQgqX4bhL5CVRrBmac4amZ/53yK20L/6M=
+X-Endpoint-Received: by B4 Relay for hank.liou@mediatek.com/20261126 with auth_id=1646
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-The Xiaomi Pad 5 Pro 5G carries a flashless SDX55M modem on PCIe2.
+mtk_dp_remove() cancels debounce_timer while the HPD IRQ that re-arms
+it stays enabled until devres frees it, so an HPD edge after the
+cancellation can re-arm the timer and let it fire after struct mtk_dp
+is freed.
 
-- Enable PCIe2 and its PHY, and describe the modem on the root port as
-  flashless.
-- Route the controller's MSIs through the GIC, because the modem's
-  writes to the DesignWare iMSI-RX address are not terminated in the
-  controller: they reach the SMMU, which faults them, so every MHI
-  event is lost.
-- Drive AP2MDM_STATUS (gpio56) high, as downstream does; the modem
-  stays in SBL unless AP2MDM_STATUS is high.
-- Drive AP2MDM_ERRFATAL (gpio57) low, as downstream does.
-- Configure the MDM2AP lines (gpio1, gpio3) as inputs.
+.detach already disables the HPD IRQ. Add a device link in .attach so
+the DRM device is unbound first and .detach runs before .remove, and
+cancel the timer in .detach once the IRQ is disabled.
 
-Signed-off-by: Dawid Wróbel <me@dawidwrobel.com>
+Fixes: 4652e95e7ea6 ("drm/mediatek: dp: Add hpd debounce")
+Signed-off-by: Hank Liou <hank.liou@mediatek.com>
 ---
- arch/arm64/boot/dts/qcom/sm8250-xiaomi-enuma.dts | 49 ++++++++++++++++++++++++
- 1 file changed, 49 insertions(+)
+Make .detach run before .remove with a device link, and cancel the debounce timer in .detach.
 
-diff --git a/arch/arm64/boot/dts/qcom/sm8250-xiaomi-enuma.dts b/arch/arm64/boot/dts/qcom/sm8250-xiaomi-enuma.dts
-index 45bcc0438138..a91988cf6d8b 100644
---- a/arch/arm64/boot/dts/qcom/sm8250-xiaomi-enuma.dts
-+++ b/arch/arm64/boot/dts/qcom/sm8250-xiaomi-enuma.dts
-@@ -22,6 +22,55 @@ &display_panel {
- 	status = "okay";
- };
+Tested on an MT8188 Chromebook (Ciri) with a ChromeOS 6.1 backport:
+- unbinding the DP device runs .detach before .remove (checked with ftrace)
+- after .detach, replugging the monitor leaves the HPD interrupt count unchanged
+- suspend/resume (5 cycles) and monitor hotplug work as before
+---
+Changes in v2:
+- Add a device link between the DRM device and mtk_dp in .attach so .detach runs before .remove.
+- Cancel the debounce timer in .detach after the HPD IRQ is disabled.
+- Drop the v1 change in mtk_dp_remove(), now covered by .detach.
+- Take the device link before the HPD IRQ is enabled in .attach, which keeps the error path simple.
+- Link to v1: https://lore.kernel.org/r/20261126-mtk-dp-hpd-irq-v1-1-0b8663980732@mediatek.com
+---
+ drivers/gpu/drm/mediatek/mtk_dp.c | 12 ++++++++++++
+ 1 file changed, 12 insertions(+)
+
+diff --git a/drivers/gpu/drm/mediatek/mtk_dp.c b/drivers/gpu/drm/mediatek/mtk_dp.c
+index 974c4fff6f..7730d91869 100644
+--- a/drivers/gpu/drm/mediatek/mtk_dp.c
++++ b/drivers/gpu/drm/mediatek/mtk_dp.c
+@@ -2329,6 +2329,17 @@ static int mtk_dp_bridge_attach(struct drm_bridge *bridge,
+ 		return ret;
+ 	}
  
-+&pcie2 {
-+	msi-map = <0x0 &intc 0x0 0x1000>;
-+	pinctrl-0 = <&pcie2_default_state>, <&mdm2ap_default>,
-+		    <&mdm_ap2mdm_status_active>, <&mdm_ap2mdm_errfatal_active>;
-+	pinctrl-names = "default";
++	/*
++	 * The DRM device uses this bridge until drm_encoder_cleanup() calls
++	 * .detach. Make it a consumer so it is always unbound before us and
++	 * .detach runs before .remove.
++	 */
++	if (!device_link_add(bridge->dev->dev, mtk_dp->dev,
++			     DL_FLAG_AUTOREMOVE_CONSUMER)) {
++		ret = -EINVAL;
++		goto err_aux_register;
++	}
 +
-+	status = "okay";
-+
-+	pcie@0 {
-+		wwan@0 {
-+			compatible = "pci17cb,0306";
-+			reg = <0x10000 0x0 0x0 0x0 0x0>;
-+			qcom,flashless;
-+		};
-+	};
-+};
-+
-+&pcie2_phy {
-+	vdda-phy-supply = <&vreg_l5a_0p88>;
-+	vdda-pll-supply = <&vreg_l9a_1p2>;
-+
-+	status = "okay";
-+};
-+
-+&tlmm {
-+	mdm2ap_default: mdm2ap-default-state {
-+		pins = "gpio1", "gpio3";
-+		function = "gpio";
-+		drive-strength = <8>;
-+		bias-disable;
-+	};
-+
-+	mdm_ap2mdm_status_active: mdm-ap2mdm-status-active-state {
-+		pins = "gpio56";
-+		function = "gpio";
-+		drive-strength = <16>;
-+		bias-disable;
-+		output-high;
-+	};
-+
-+	mdm_ap2mdm_errfatal_active: mdm-ap2mdm-errfatal-active-state {
-+		pins = "gpio57";
-+		function = "gpio";
-+		drive-strength = <16>;
-+		bias-disable;
-+		output-low;
-+	};
-+};
-+
- &wifi_0 {
- 	qcom,calibration-variant = "Xiaomi_Pad_5Pro_5G";
- };
+ 	ret = mtk_dp_poweron(mtk_dp);
+ 	if (ret)
+ 		goto err_aux_register;
+@@ -2367,6 +2378,7 @@ static void mtk_dp_bridge_detach(struct drm_bridge *bridge)
+ 	if (mtk_dp->bridge.type != DRM_MODE_CONNECTOR_eDP) {
+ 		mtk_dp_hwirq_enable(mtk_dp, false);
+ 		disable_irq(mtk_dp->irq);
++		timer_delete_sync(&mtk_dp->debounce_timer);
+ 	}
+ 	mtk_dp->drm_dev = NULL;
+ 	mtk_dp_poweroff(mtk_dp);
 
+---
+base-commit: ebb7a8dc1e74c705daffe11c2faf38ec2628f838
+change-id: 20261126-mtk-dp-hpd-irq-5fc8b6f72e6e
+
+Best regards,
 -- 
-2.56.1
+Hank Liou <hank.liou@mediatek.com>
 
