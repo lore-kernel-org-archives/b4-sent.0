@@ -1,11 +1,11 @@
 From: Fil Dunsky <filipp.dunsky@gmail.com>
-Date: Fri, 11 Dec 2026 16:23:51 +0300
-Subject: [PATCH RFC v2 1/5] drm/mipi-dbi: Stop pixel writes when window
- setup fails
+Date: Fri, 11 Dec 2026 16:23:52 +0300
+Subject: [PATCH RFC v2 2/5] drm/mipi-dbi: Log command failures without an
+ SPI dependency
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261211-b4-almondplus-drm-gpio-rfc-v2-1-b018f31ac0bf@gmail.com>
+Message-Id: <20261211-b4-almondplus-drm-gpio-rfc-v2-2-b018f31ac0bf@gmail.com>
 References: <20261211-b4-almondplus-drm-gpio-rfc-v2-0-b018f31ac0bf@gmail.com>
 In-Reply-To: <20261211-b4-almondplus-drm-gpio-rfc-v2-0-b018f31ac0bf@gmail.com>
 To: Maarten Lankhorst <maarten.lankhorst@linux.intel.com>, 
@@ -18,105 +18,127 @@ Cc: Rob Herring <robh@kernel.org>, Krzysztof Kozlowski <krzk+dt@kernel.org>,
  Neil Armstrong <neil.armstrong@linaro.org>, dri-devel@lists.freedesktop.org, 
  devicetree@vger.kernel.org, linux-kernel@vger.kernel.org
 X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1796995430; l=3329;
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1796995430; l=3605;
  i=filipp.dunsky@gmail.com; s=20260930; h=from:subject:message-id;
- bh=WpLZvhYdyjFAuLVSC+S/MPDOn8vJEdxLr2nhApnIRHA=;
- b=UO/5bXJAOVa8Dxqhugw5CuX9vqOxbQPYelaJMV/CR/Qwr1qD5OnR9faoZiQYeJtk/c+TbOU0l
- Vomh5ck8BG9DILf0HERx2H8r3gg/cRl6hFd/ceBN/uOikiQ711e9uVV
+ bh=Lk8JCLk8DOWEfnH3Ebm/7Js6Bg1CUU9O16V7raW+mnw=;
+ b=3b2yhn3OAdHgP5Mao5p68mIEwkqJIxd7zmethpsrNC+fu5upIe/LdbvvVUiPHs6LiSOtDV0d3
+ XxLp3xFtwgcAy0K86A3swi4CKv+dE+ADBZKe2gHGNM9nM2zXCRIS9f2
 X-Developer-Key: i=filipp.dunsky@gmail.com; a=ed25519;
  pk=JAYP8e2rJ54DHOmhNtXud8rl1igAaAXoOHxtJmVXI1g=
 X-Endpoint-Received: by B4 Relay for filipp.dunsky@gmail.com/20260930 with auth_id=1085
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-A DCS column or page address failure leaves the display window
-undefined. Stop the framebuffer update or blanking operation before
-sending pixels if either address command fails. Log pixel transfer
-failures during blanking as well.
+The mipi_dbi_command() macro dereferences a struct spi_device, which
+requires its callers to include the SPI header even for parallel DBI.
+Move rate-limited command diagnostics into mipi_dbi_command_stackbuf()
+and use the device supplied by the transport. This also evaluates
+command arguments only once and keeps reporting allocation failures.
 
-Fixes: 02dd95fe3169 ("drm/tinydrm: Add MIPI DBI support")
+Fixes: 3f5aa5ac0b0f ("drm/dbi: Print errors for mipi_dbi_command()")
 Signed-off-by: Fil Dunsky <filipp.dunsky@gmail.com>
 ---
- drivers/gpu/drm/drm_mipi_dbi.c | 38 +++++++++++++++++++++++++-------------
- 1 file changed, 25 insertions(+), 13 deletions(-)
+ drivers/gpu/drm/drm_mipi_dbi.c | 21 ++++++++++++---------
+ include/drm/drm_mipi_dbi.h     | 13 +++++++------
+ 2 files changed, 19 insertions(+), 15 deletions(-)
 
 diff --git a/drivers/gpu/drm/drm_mipi_dbi.c b/drivers/gpu/drm/drm_mipi_dbi.c
-index 25cf04d029f7..f6b081582b1e 100644
+index f6b081582b1e..7dca74a8770f 100644
 --- a/drivers/gpu/drm/drm_mipi_dbi.c
 +++ b/drivers/gpu/drm/drm_mipi_dbi.c
-@@ -253,21 +253,25 @@ int mipi_dbi_buf_copy(void *dst, struct iosys_map *src, struct drm_framebuffer *
- }
- EXPORT_SYMBOL(mipi_dbi_buf_copy);
+@@ -8,6 +8,7 @@
+ #include <linux/backlight.h>
+ #include <linux/debugfs.h>
+ #include <linux/delay.h>
++#include <linux/device.h>
+ #include <linux/export.h>
+ #include <linux/gpio/consumer.h>
+ #include <linux/module.h>
+@@ -62,8 +63,8 @@
+  *    2. Same as above except it's sent as 16 bits
+  *    3. 8-bit with the Data/Command signal as a separate D/CX pin
+  *
+- * Currently mipi_dbi only supports Type C options 1 and 3 with
+- * mipi_dbi_spi_init().
++ * The SPI helpers support Type C options 1 and 3. Other buses supply
++ * their own command callback.
+  */
  
--static void mipi_dbi_set_window_address(struct mipi_dbi_dev *dbidev,
--					unsigned int xs, unsigned int xe,
--					unsigned int ys, unsigned int ye)
-+static int mipi_dbi_set_window_address(struct mipi_dbi_dev *dbidev,
-+				       unsigned int xs, unsigned int xe,
-+				       unsigned int ys, unsigned int ye)
+ #define MIPI_DBI_DEBUG_COMMAND(cmd, data, len) \
+@@ -170,20 +171,21 @@ int mipi_dbi_command_buf(struct mipi_dbi *dbi, u8 cmd, u8 *data, size_t len)
+ }
+ EXPORT_SYMBOL(mipi_dbi_command_buf);
+ 
+-/* This should only be used by mipi_dbi_command() */
++/* The parameter buffer may be on the stack or in read-only memory. */
+ int mipi_dbi_command_stackbuf(struct mipi_dbi *dbi, u8 cmd, const u8 *data,
+ 			      size_t len)
  {
- 	struct mipi_dbi *dbi = &dbidev->dbi;
-+	int ret;
++	int ret = -ENOMEM;
+ 	u8 *buf;
+-	int ret;
  
- 	xs += dbidev->left_offset;
- 	xe += dbidev->left_offset;
- 	ys += dbidev->top_offset;
- 	ye += dbidev->top_offset;
+ 	buf = kmemdup(data, len, GFP_KERNEL);
+-	if (!buf)
+-		return -ENOMEM;
+-
+-	ret = mipi_dbi_command_buf(dbi, cmd, buf, len);
++	if (buf) {
++		ret = mipi_dbi_command_buf(dbi, cmd, buf, len);
++		kfree(buf);
++	}
  
--	mipi_dbi_command(dbi, MIPI_DCS_SET_COLUMN_ADDRESS, (xs >> 8) & 0xff,
--			 xs & 0xff, (xe >> 8) & 0xff, xe & 0xff);
--	mipi_dbi_command(dbi, MIPI_DCS_SET_PAGE_ADDRESS, (ys >> 8) & 0xff,
--			 ys & 0xff, (ye >> 8) & 0xff, ye & 0xff);
-+	ret = mipi_dbi_command(dbi, MIPI_DCS_SET_COLUMN_ADDRESS, (xs >> 8) & 0xff,
-+			       xs & 0xff, (xe >> 8) & 0xff, xe & 0xff);
-+	if (ret)
-+		return ret;
-+
-+	return mipi_dbi_command(dbi, MIPI_DCS_SET_PAGE_ADDRESS, (ys >> 8) & 0xff,
-+				ys & 0xff, (ye >> 8) & 0xff, ye & 0xff);
+-	kfree(buf);
++	if (ret && dbi->dev)
++		dev_err_ratelimited(dbi->dev, "error %d when sending command %#02x\n", ret, cmd);
+ 
+ 	return ret;
  }
- 
- static void mipi_dbi_fb_dirty(struct iosys_map *src, struct drm_framebuffer *fb,
-@@ -298,8 +302,10 @@ static void mipi_dbi_fb_dirty(struct iosys_map *src, struct drm_framebuffer *fb,
- 		tr = src->vaddr; /* TODO: Use mapping abstraction properly */
+@@ -1166,6 +1168,7 @@ int mipi_dbi_spi_init(struct spi_device *spi, struct mipi_dbi *dbi,
+ 		}
  	}
  
--	mipi_dbi_set_window_address(dbidev, rect->x1, rect->x2 - 1, rect->y1,
--				    rect->y2 - 1);
-+	ret = mipi_dbi_set_window_address(dbidev, rect->x1, rect->x2 - 1,
-+					  rect->y1, rect->y2 - 1);
-+	if (ret)
-+		goto err_msg;
++	dbi->dev = dev;
+ 	dbi->spi = spi;
+ 	dbi->read_commands = mipi_dbi_dcs_read_commands;
+ 	dbi->write_memory_bpw = 16;
+diff --git a/include/drm/drm_mipi_dbi.h b/include/drm/drm_mipi_dbi.h
+index d93e25fdc2e1..5053730b9124 100644
+--- a/include/drm/drm_mipi_dbi.h
++++ b/include/drm/drm_mipi_dbi.h
+@@ -16,6 +16,7 @@
+ #include <drm/drm_gem_framebuffer_helper.h>
+ #include <drm/drm_probe_helper.h>
  
- 	if (fb->format->format == DRM_FORMAT_XRGB8888)
- 		dst_format = drm_format_info(dbidev->pixel_format);
-@@ -404,7 +410,7 @@ static void mipi_dbi_blank(struct mipi_dbi_dev *dbidev)
- 	struct mipi_dbi *dbi = &dbidev->dbi;
- 	const struct drm_format_info *dst_format;
- 	size_t len;
--	int idx;
-+	int idx, ret;
- 
- 	if (!drm_dev_enter(drm, &idx))
- 		return;
-@@ -414,9 +420,15 @@ static void mipi_dbi_blank(struct mipi_dbi_dev *dbidev)
- 
- 	memset(dbidev->tx_buf, 0, len);
- 
--	mipi_dbi_set_window_address(dbidev, 0, width - 1, 0, height - 1);
--	mipi_dbi_command_buf(dbi, MIPI_DCS_WRITE_MEMORY_START,
--			     (u8 *)dbidev->tx_buf, len);
-+	ret = mipi_dbi_set_window_address(dbidev, 0, width - 1, 0, height - 1);
-+	if (ret)
-+		goto out;
++struct device;
+ struct drm_format_conv_state;
+ struct drm_rect;
+ struct gpio_desc;
+@@ -27,6 +28,11 @@ struct spi_device;
+  * struct mipi_dbi - MIPI DBI interface
+  */
+ struct mipi_dbi {
++	/**
++	 * @dev: Device used for command error messages.
++	 */
++	struct device *dev;
 +
-+	ret = mipi_dbi_command_buf(dbi, MIPI_DCS_WRITE_MEMORY_START,
-+				   (u8 *)dbidev->tx_buf, len);
-+	if (ret)
-+		drm_err_ratelimited(drm, "Failed to blank display: %d\n", ret);
-+out:
+ 	/**
+ 	 * @cmdlock: Command lock
+ 	 */
+@@ -194,12 +200,7 @@ int mipi_dbi_buf_copy(void *dst, struct iosys_map *src, struct drm_framebuffer *
+ #define mipi_dbi_command(dbi, cmd, seq...) \
+ ({ \
+ 	const u8 d[] = { seq }; \
+-	struct device *dev = &(dbi)->spi->dev;	\
+-	int ret; \
+-	ret = mipi_dbi_command_stackbuf(dbi, cmd, d, ARRAY_SIZE(d)); \
+-	if (ret) \
+-		dev_err_ratelimited(dev, "error %d when sending command %#02x\n", ret, cmd); \
+-	ret; \
++	mipi_dbi_command_stackbuf(dbi, cmd, d, ARRAY_SIZE(d)); \
+ })
  
- 	drm_dev_exit(idx);
- }
+ /*
 
 -- 
 2.53.0
