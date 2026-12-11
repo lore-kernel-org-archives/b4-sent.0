@@ -1,14 +1,12 @@
 From: Cryolitia PukNgae <cryolitia.pukngae@linux.dev>
-Subject: [PATCH RFC 0/2] Input: add native Unicode character input events
-Date: Fri, 11 Dec 2026 13:01:25 +0800
-Message-Id: <20261211-input-v1-0-f241b15db982@linux.dev>
+Date: Fri, 11 Dec 2026 13:01:26 +0800
+Subject: [PATCH RFC 1/2] Input: introduce MSC_UNICODE character events
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-X-B4-Tracking: v=1; b=H4sIAAAAAAAC/yWMwQpAQBgGX0Xf2dbuKsVVeQBXOVh+/A5Lu0jJu
- 1scZ5rmgifH5JFHFxwd7HmxAVQcoZtaO5LgPjC01KnSSgm2674JIw3JLEmzgSRCuzoa+Pw+Naq
- yQPNLv5uZuu094L4fRsND+m4AAAA=
-X-Change-ID: 20261211-input-b0be09369fe0
+Message-Id: <20261211-input-v1-1-f241b15db982@linux.dev>
+References: <20261211-input-v1-0-f241b15db982@linux.dev>
+In-Reply-To: <20261211-input-v1-0-f241b15db982@linux.dev>
 To: Dmitry Torokhov <dmitry.torokhov@gmail.com>, 
  Jiri Kosina <jikos@kernel.org>, Benjamin Tissoires <bentiss@kernel.org>
 Cc: Jonathan Corbet <corbet@lwn.net>, 
@@ -19,64 +17,97 @@ Cc: Jonathan Corbet <corbet@lwn.net>,
  linux-doc@vger.kernel.org, zhanjun@uniontech.com, kernel@uniontech.com, 
  Qingyan Li <soragoto@soragoto.io>
 X-Mailer: b4 0.15.2
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1796965287; l=2163;
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1796965287; l=3285;
  i=cryolitia.pukngae@linux.dev; s=20260401; h=from:subject:message-id;
- bh=ZB+df5vzJXPPT/mYHT5v9Y+DscKxiTNUhdRV/GVroX0=;
- b=27W5eUVfzpwdqcMK67T3dvDFEoK+GJJveZL+Dt/vI3ox4w+Dy/aqx4WOltUkTaBSaFRO8oB8q
- ogD2q7z91aICOMpP4ehYHngG+P/kYbCwlOHF4oueJ0mFjix8tzvEP5p
+ bh=3ztd0gN49FVK1uU0w4koyfhTceAUuBpR2EePvD09z28=;
+ b=cr2oxZm8Ftg78/eWurY3oWWBAEIyTefAlj7qQ2r+FYTqZt4+BO73mRIvQXzxG7TS9Q56Qes+F
+ KdmGQaatYBhDattKE2Zrem7Lltz+tM7hfUOClBj2oe19BGa0TgNggJQ
 X-Developer-Key: i=cryolitia.pukngae@linux.dev; a=ed25519;
  pk=kF6wBkp7j9167keuk8Q9RvPgMRPuHlJztbLy0vbJ3K0=
 X-Endpoint-Received: by B4 Relay for cryolitia.pukngae@linux.dev/20260401 with auth_id=712
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-QMK has UC(0x03b1) for entering a Greek alpha [1]. Its Linux mode
-sends Ctrl+Shift+U, the hex digits and Space by default. The keyboard
-already knows which character to send, but this requires an input
-method that understands the sequence.
+A programmable input device can already have a resolved character,
+rather than a physical key. Translating it to a keycode would depend
+on the receiving system's keymap and modifier state.
 
-HID already defines a Unicode usage page (0x10) [2]. I'd like to get
-these character values through evdev. Mapping them to keycodes runs
-into the layout problem that came up in the Hyper-V clipboard text
-discussion in 2014 [3].
+Introduce an input-only EV_MSC event carrying a Unicode scalar value.
+Validate the range in the input core, drop invalid values, preserve
+duplicate events and bypass the device's output event callback.
 
-The first patch adds an input-only MSC_UNICODE event. Each event is a
-Unicode scalar value, and two events with the same value are two
-character submissions. The HID page is limited to UCS-2, but I don't
-think the input ABI should be.
+Document the event semantics, including the distinction between the
+input event packet boundary and string submission.
 
-For HID, I've only hooked up single-selector absolute arrays in
-keyboard and keypad collections with ranges that fit the existing
-usage table. A new selection generates a character, holding or
-releasing it does not. This doesn't require any HID parser changes.
-
-Does reporting characters at the input layer make sense? If so,
-would EV_MSC be the right place for this?
-
-I used OpenAI Codex to help generate the code, documentation and
-changelogs for the proposed Unicode event and minimal HID mapping.
-
-[1] https://docs.qmk.fm/features/unicode
-[2] https://www.usb.org/sites/default/files/hut1_7.pdf (section 19)
-[3] https://lkml.indiana.edu/hypermail/linux/kernel/1408.1/04313.html
-    https://lkml.iu.edu/1408.2/00989.html
-
+Suggested-by: Qingyan Li <soragoto@soragoto.io>
 ---
-Cryolitia PukNgae (2):
-      Input: introduce MSC_UNICODE character events
-      HID: report characters from the Unicode usage page
-
- Documentation/input/event-codes.rst    | 17 +++++++++++
- drivers/hid/hid-debug.c                |  1 +
- drivers/hid/hid-input.c                | 52 ++++++++++++++++++++++++++++++++++
- drivers/input/input.c                  | 10 ++++++-
- include/linux/hid.h                    |  1 +
+ Documentation/input/event-codes.rst    | 17 +++++++++++++++++
+ drivers/input/input.c                  | 10 +++++++++-
  include/uapi/linux/input-event-codes.h |  1 +
- 6 files changed, 81 insertions(+), 1 deletion(-)
----
-base-commit: b3b75d4f18c4fe2f2be3cb718095483d46330808
-change-id: 20261211-input-b0be09369fe0
+ 3 files changed, 27 insertions(+), 1 deletion(-)
 
-Best regards,
---  
-Cryolitia PukNgae <cryolitia.pukngae@linux.dev>
+diff --git a/Documentation/input/event-codes.rst b/Documentation/input/event-codes.rst
+index 77a6c9b3956d..31ede44acc0c 100644
+--- a/Documentation/input/event-codes.rst
++++ b/Documentation/input/event-codes.rst
+@@ -299,6 +299,23 @@ A few EV_MSC codes have special meaning:
+     unknown.  If the device does not provide this information, the driver must
+     not provide it to user space.
+ 
++* MSC_UNICODE:
++
++  - Reports the submission of one Unicode scalar value, in the range
++    U+0000 to U+10FFFF excluding U+D800 to U+DFFF (surrogate code points).
++    Negative and out-of-range values and surrogate code points are
++    discarded by the input core. NUL, control characters, unassigned
++    code points and noncharacters are not reserved by this interface.
++    The value is not an encoded UTF-8 byte, UTF-16 code unit or keycode.
++  - Each event represents a separate submission, even if the same value
++    is reported consecutively. There is no release or autorepeat state.
++    Consumers interpret the value without applying a keyboard layout or
++    modifier state. The events are delivered only to input handlers,
++    not to the device's event callback.
++  - A device advertises this capability using the MSC_UNICODE bit in
++    its EV_MSC capabilities. SYN_REPORT delimits input event packets as
++    usual; it does not provide atomic submission of a string.
++
+ EV_LED
+ ------
+ 
+diff --git a/drivers/input/input.c b/drivers/input/input.c
+index 4e732519d057..fe88c43c1f7c 100644
+--- a/drivers/input/input.c
++++ b/drivers/input/input.c
+@@ -271,8 +271,16 @@ static int input_get_disposition(struct input_dev *dev,
+ 		break;
+ 
+ 	case EV_MSC:
+-		if (is_event_supported(code, dev->mscbit, MSC_MAX))
++		if (!is_event_supported(code, dev->mscbit, MSC_MAX))
++			break;
++
++		if (code == MSC_UNICODE) {
++			if (value >= 0 && value <= 0x10ffff &&
++			    (value < 0xd800 || value > 0xdfff))
++				disposition = INPUT_PASS_TO_HANDLERS;
++		} else {
+ 			disposition = INPUT_PASS_TO_ALL;
++		}
+ 
+ 		break;
+ 
+diff --git a/include/uapi/linux/input-event-codes.h b/include/uapi/linux/input-event-codes.h
+index 4217950e5d16..9e090ee5f638 100644
+--- a/include/uapi/linux/input-event-codes.h
++++ b/include/uapi/linux/input-event-codes.h
+@@ -965,6 +965,7 @@
+ #define MSC_RAW			0x03
+ #define MSC_SCAN		0x04
+ #define MSC_TIMESTAMP		0x05
++#define MSC_UNICODE		0x06
+ #define MSC_MAX			0x07
+ #define MSC_CNT			(MSC_MAX+1)
+ 
+
+-- 
+2.56.1
 
