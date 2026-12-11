@@ -1,11 +1,11 @@
 From: "Gregory Price (Meta)" <gourry@gourry.net>
-Date: Fri, 11 Dec 2026 02:05:35 -0500
-Subject: [PATCH v7 49/65] mm/vmscan: keep kswapd's MGLRU OOM kill on common
- nodes
+Date: Fri, 11 Dec 2026 02:05:36 -0500
+Subject: [PATCH v7 50/65] mm/shrinker: skip global non-NUMA-aware shrinkers
+ on private nodes
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261211-private-numa-nodes-v7-49-1be29f58c80f@gourry.net>
+Message-Id: <20261211-private-numa-nodes-v7-50-1be29f58c80f@gourry.net>
 References: <20261211-private-numa-nodes-v7-0-1be29f58c80f@gourry.net>
 In-Reply-To: <20261211-private-numa-nodes-v7-0-1be29f58c80f@gourry.net>
 To: Yury Norov <yury.norov@gmail.com>, 
@@ -66,51 +66,53 @@ Cc: linux-kernel@vger.kernel.org, linux-mm@kvack.org,
  cgroups@vger.kernel.org, nvdimm@lists.linux.dev, 
  linux-kselftest@vger.kernel.org
 X-Mailer: b4 0.14.3
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1796972717; l=1491;
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1796972717; l=1297;
  i=gourry@gourry.net; s=20261120; h=from:subject:message-id;
- bh=9b8o+dUo8zVRQemvojlJpCebCkfD6z5CJ/jvi0SUf7k=;
- b=I1pbT0voxKEXCOsxCnha3bs+XZYBa46vlRDl/cLWWr3NFHywadcoLHunWErREedE2zvyxpGh8
- Pc7m9OR1+NmA8aPDv6SE4Q+aN3/umFARwO4A9/TaNPBcV/d6fUQ8HEw
+ bh=zPngn6OZBniOPmcVGJQcXmruvQPBF9JxXzpnpdb28PQ=;
+ b=sWEuvo2Q2fFWZMW5R5JzIZVyiCYBeCsE5SWXcjTdDtSR52wmfLqj5ggRK80/0enaFZ6UBS/of
+ oou01hg2TUzD4bo53+AogrNirxrD3rcTiVrLDJrb+KFhR0Icqt1ZTth
 X-Developer-Key: i=gourry@gourry.net; a=ed25519;
  pk=BZWDlx4htkR5KcvGjGtSDfx1tM0E5dlyBR43FEhjWVc=
 X-Endpoint-Received: by B4 Relay for gourry@gourry.net/20261120 with auth_id=1586
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-Private nodes that permit reclaim are about to run kswapd.
+Reclaim on a private node can call non-NUMA-aware shrinkers. They scan
+global caches and can credit pages freed on common nodes to reclaim on
+the private node, where those pages cannot satisfy an allocation.
 
-With MGLRU and min_ttl_ms set, kswapd invokes the OOM killer when every
-generation on its node is younger than the TTL. Its oom_control names
-no zonelist, nodemask or memcg, so the kill is global and the victim
-need not hold any memory on the node.
+Skip non-NUMA-aware shrinkers in the global walk on non-common nodes.
 
-Exhaustion of a private pool fails its own allocations instead. Gate
-the OOM call on N_MEMORY_COMMON without changing aging, reclaim or
-memcg OOM handling.
+Keep NUMA-aware shrinkers available to reclaim local objects, including
+the deferred split queue for private THPs (relevant when someone calls
+MADVISE syscalls).
 
 Signed-off-by: Gregory Price (Meta) <gourry@gourry.net>
 ---
- mm/vmscan.c | 7 ++++++-
- 1 file changed, 6 insertions(+), 1 deletion(-)
+ mm/shrinker.c | 4 ++++
+ 1 file changed, 4 insertions(+)
 
-diff --git a/mm/vmscan.c b/mm/vmscan.c
-index 16e09b04e34f..86c9589fa08f 100644
---- a/mm/vmscan.c
-+++ b/mm/vmscan.c
-@@ -4578,8 +4578,13 @@ static void lru_gen_age_node(struct pglist_data *pgdat, struct scan_control *sc)
- 	 * The main goal is to OOM kill if every generation from all memcgs is
- 	 * younger than min_ttl. However, another possibility is all memcgs are
- 	 * either too small or below min.
-+	 *
-+	 * The kill is global: the victim need not have any memory on this node.
-+	 * A private node is a fixed pool whose exhaustion fails its own
-+	 * allocations instead, so only a common node may OOM kill here.
- 	 */
--	if (!reclaimable && mutex_trylock(&oom_lock)) {
-+	if (!reclaimable && node_state(pgdat->node_id, N_MEMORY_COMMON) &&
-+	    mutex_trylock(&oom_lock)) {
- 		struct oom_control oc = {
- 			.gfp_mask = sc->gfp_mask,
+diff --git a/mm/shrinker.c b/mm/shrinker.c
+index 4fbdade6d2f6..aa1377be999e 100644
+--- a/mm/shrinker.c
++++ b/mm/shrinker.c
+@@ -633,6 +633,7 @@ static unsigned long shrink_slab_memcg(gfp_t gfp_mask, int nid,
+ unsigned long shrink_slab(gfp_t gfp_mask, int nid, struct mem_cgroup *memcg,
+ 			  int priority)
+ {
++	bool common_node = node_state(nid, N_MEMORY_COMMON);
+ 	unsigned long ret, freed = 0;
+ 	struct shrinker *shrinker;
+ 
+@@ -675,6 +676,9 @@ unsigned long shrink_slab(gfp_t gfp_mask, int nid, struct mem_cgroup *memcg,
+ 			.memcg = memcg,
  		};
+ 
++		if (!common_node && !(shrinker->flags & SHRINKER_NUMA_AWARE))
++			continue;
++
+ 		if (!shrinker_try_get(shrinker))
+ 			continue;
+ 
 
 -- 
 2.56.1
