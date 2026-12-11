@@ -1,11 +1,11 @@
 From: "Gregory Price (Meta)" <gourry@gourry.net>
-Date: Fri, 11 Dec 2026 02:05:21 -0500
-Subject: [PATCH v7 35/65] mm/mempolicy: don't rebind policies onto private
- nodes
+Date: Fri, 11 Dec 2026 02:05:22 -0500
+Subject: [PATCH v7 36/65] mm/mempolicy: keep private nodes out of
+ migrate_pages() destinations
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261211-private-numa-nodes-v7-35-1be29f58c80f@gourry.net>
+Message-Id: <20261211-private-numa-nodes-v7-36-1be29f58c80f@gourry.net>
 References: <20261211-private-numa-nodes-v7-0-1be29f58c80f@gourry.net>
 In-Reply-To: <20261211-private-numa-nodes-v7-0-1be29f58c80f@gourry.net>
 To: Yury Norov <yury.norov@gmail.com>, 
@@ -66,91 +66,45 @@ Cc: linux-kernel@vger.kernel.org, linux-mm@kvack.org,
  cgroups@vger.kernel.org, nvdimm@lists.linux.dev, 
  linux-kselftest@vger.kernel.org
 X-Mailer: b4 0.14.3
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1796972716; l=2633;
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1796972716; l=1091;
  i=gourry@gourry.net; s=20261120; h=from:subject:message-id;
- bh=RUlFePA/4OlIiIMYfuYUzSyD2Qamqhq9bdUwqYoK/Mg=;
- b=qkE/r8k0iFKQluH5t2sYwfSoORAANdfeaK1pJK5+Fq532FnLEyiRb8X8KSJ6xdr6cdxmL+fTt
- CZslPw86xwlAbYba77MqOditjoubfrI4K7jtIuN85Jil6MBuFPCWvvc
+ bh=NRtYak6drFDx+3GcnTACBG5bYeH2j2iCFAqDeg4POEM=;
+ b=cobq0o89+ka6EPjahb3LcHVCa2yTR5joQTix4CMgJBEhTK/8F6tfoj31CyEhkOmLMF2PWgdZv
+ 5d13I/wr4QJBvukyzx9l7F2JX0HkhoqGE/Cu5tuxJxhXoe9Rf/19NfW
 X-Developer-Key: i=gourry@gourry.net; a=ed25519;
  pk=BZWDlx4htkR5KcvGjGtSDfx1tM0E5dlyBR43FEhjWVc=
 X-Endpoint-Received: by B4 Relay for gourry@gourry.net/20261120 with auth_id=1586
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-A cpuset can allow private nodes, and rebinding a policy to a new cpuset
-mask can move its nodes onto them:
-  - a static policy reapplies the raw user mask.
-  - relative and remapped policies follow node positions in the cpuset
-    mask.
+migrate_pages(2) intersects its destination nodes with the caller's
+cpuset, which can include private nodes.
 
-Ordinary policies cannot use private nodes.
+A private destination gets mapped to some source node, and every page
+bound for it attempts a __GFP_THISNODE allocation. A private node is not
+on its own __GFP_THISNODE zonelist, so the allocations cannot succeed.
 
-Rebind policies over the cpuset's nodes other than private ones, and
-record the remap base the same way, so adding or removing a private node
-moves no policy.
-
-Cpusets keep common memory in every effective mask, so a mask with no
-node left is a bug. Warn, and keep the whole mask rather than leave the
-policy empty.
-
-On systems without a private node, rebinding is unchanged.
+Leave private nodes out of the destination mask, as move_pages(2)
+already rejects them. Return -EINVAL if filtering leaves the
+destination mask empty.
 
 Signed-off-by: Gregory Price (Meta) <gourry@gourry.net>
 ---
- mm/mempolicy.c | 22 +++++++++++++++++++---
- 1 file changed, 19 insertions(+), 3 deletions(-)
+ mm/mempolicy.c | 2 ++
+ 1 file changed, 2 insertions(+)
 
 diff --git a/mm/mempolicy.c b/mm/mempolicy.c
-index 0e06273efd80..bc8c07bf540c 100644
+index bc8c07bf540c..1e3a39e2cced 100644
 --- a/mm/mempolicy.c
 +++ b/mm/mempolicy.c
-@@ -418,6 +418,18 @@ static int mpol_new_preferred(struct mempolicy *pol, const nodemask_t *nodes)
- 	return 0;
- }
+@@ -1962,6 +1962,8 @@ static int kernel_migrate_pages(pid_t pid, unsigned long maxnode,
+ 	}
  
-+/*
-+ * Policies are rebound over the cpuset's nodes other than private ones. A node
-+ * removed since the remap base was recorded keeps its position.
-+ */
-+static void mpol_rebindable_mems(nodemask_t *dst, const nodemask_t *nodes)
-+{
-+	nodes_andnot(*dst, *nodes, node_states[N_MEMORY_PRIVATE]);
-+	/* Cpusets keep common memory in every effective mask. */
-+	if (WARN_ON_ONCE(nodes_empty(*dst)))
-+		*dst = *nodes;
-+}
-+
- /*
-  * mpol_set_nodemask is called after mpol_new() to set up the nodemask, if
-  * any, for the new policy.  mpol_new() has already validated the nodes
-@@ -459,7 +471,8 @@ static int mpol_set_nodemask(struct mempolicy *pol,
- 	if (mpol_store_user_nodemask(pol))
- 		pol->w.user_nodemask = *nodes;
- 	else
--		pol->w.cpuset_mems_allowed = cpuset_current_mems_allowed;
-+		mpol_rebindable_mems(&pol->w.cpuset_mems_allowed,
-+				     &cpuset_current_mems_allowed);
+ 	task_nodes = cpuset_mems_allowed(current);
++	/* Private memory is not a migration destination. */
++	nodes_andnot(task_nodes, task_nodes, node_states[N_MEMORY_PRIVATE]);
+ 	if (!nodes_and(*new, *new, task_nodes))
+ 		goto out_put;
  
- 	ret = mpol_ops[pol->mode].create(pol, &nsc->mask2);
- 	return ret;
-@@ -567,13 +580,16 @@ static void mpol_rebind_preferred(struct mempolicy *pol,
-  */
- static void mpol_rebind_policy(struct mempolicy *pol, const nodemask_t *newmask)
- {
-+	nodemask_t mems;
-+
- 	if (!pol || pol->mode == MPOL_LOCAL)
- 		return;
-+	mpol_rebindable_mems(&mems, newmask);
- 	if (!mpol_store_user_nodemask(pol) &&
--	    nodes_equal(pol->w.cpuset_mems_allowed, *newmask))
-+	    nodes_equal(pol->w.cpuset_mems_allowed, mems))
- 		return;
- 
--	mpol_ops[pol->mode].rebind(pol, newmask);
-+	mpol_ops[pol->mode].rebind(pol, &mems);
- }
- 
- /*
 
 -- 
 2.56.1
