@@ -1,85 +1,73 @@
-From: Minhang Zhang <sesame_h@qq.com>
-Date: Fri, 11 Dec 2026 14:32:29 +0800
-Subject: [PATCH v4 3/3] KVM: arm64: Only clamp MTE_frac when the VM has MTE
+From: Dickson Wu <dickson.wu@certik.com>
+Subject: [PATCH 6.1.y 0/2] Two security fixes for 6.1.y
+Date: Fri, 11 Dec 2026 06:43:08 +0000
+Message-Id: <20261211-rdma-bond-61-v1-0-8ef750bfa8b9@certik.com>
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261211-kvmarm-resend-v2-20261208-v4-3-a0e7d79a6ac0@qq.com>
-References: <20261211-kvmarm-resend-v2-20261208-v4-0-a0e7d79a6ac0@qq.com>
-In-Reply-To: <20261211-kvmarm-resend-v2-20261208-v4-0-a0e7d79a6ac0@qq.com>
-To: Marc Zyngier <maz@kernel.org>, Oliver Upton <oupton@kernel.org>, 
- Cornelia Huck <cohuck@redhat.com>
-Cc: Fuad Tabba <fuad.tabba@linux.dev>, Joey Gouly <joey.gouly@arm.com>, 
- Steffen Eiden <seiden@linux.ibm.com>, 
- Suzuki K Poulose <suzuki.poulose@arm.com>, 
- Zenghui Yu <yuzenghui@huawei.com>, 
- Catalin Marinas <catalin.marinas@arm.com>, Will Deacon <will@kernel.org>, 
- Mark Rutland <mark.rutland@arm.com>, James Morse <james.morse@arm.com>, 
- Ben Horgan <ben.horgan@arm.com>, linux-arm-kernel@lists.infradead.org, 
- kvmarm@lists.linux.dev, stable@vger.kernel.org, 
- Minhang Zhang <zhangminhang@kylinos.cn>
-X-Mailer: b4 0.14.3
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1796970749; l=2327;
- i=sesame_h@qq.com; s=20261208-kvmarm-qq; h=from:subject:message-id;
- bh=qWYuHN4Jl3010whSOngPZ5UxQRN7qq1lIwHq6bwdSTk=;
- b=zwvL42BPXShRmdKyR3zZpIdMa6ngjoGmAYosUYXuSTNM0q9qGJ5wvRS9TUVAPxkRyBhB91vYf
- 7/N5lbHBSpJBR5F7n6+Fgz7ZUD+mxyRO6yj7DMO8zUSWFfp68fhbHLR
-X-Developer-Key: i=sesame_h@qq.com; a=ed25519;
- pk=3LJtvnpnyAoAfSPUlwnVpl5KvsgRTVX/LO+lD7i9MMU=
-X-Endpoint-Received: by B4 Relay for sesame_h@qq.com/20261208-kvmarm-qq with auth_id=1795
+X-B4-Tracking: v=1; b=H4sIAHybG2sC/02NSw7CMAxEr1J5jUsdIFK5CmKRj0uDIKnigkBV7
+ 04CG5bzNPNmAeEcWODYLJD5GSSkWAJtGnCjiRfG4EsG1SlNigizvxu0KXrUhK7vB72z/tDteyi
+ TKfMQXl/dCXRL7RvOPywPe2U3V1UtWiOMNpvoxoqEo59TumHl2/8LWNcPspeTQaQAAAA=
+X-Change-ID: 20261211-rdma-bond-61-c99f63bd5049
+To: stable@vger.kernel.org
+Cc: Chris Mason <clm@meta.com>, Chuck Lever <chuck.lever@oracle.com>, 
+ Anna Schumaker <anna.schumaker@hammerspace.com>, linux-nfs@vger.kernel.org, 
+ linux-rdma@vger.kernel.org, Eric Dumazet <edumazet@google.com>, 
+ Jakub Kicinski <kuba@kernel.org>, Jay Vosburgh <jv@jvosburgh.net>, 
+ Andrew Lunn <andrew+netdev@lunn.ch>, netdev@vger.kernel.org, 
+ linux-wireless@vger.kernel.org, linux1394-devel@lists.sourceforge.net, 
+ linux-wpan@vger.kernel.org
+X-Mailer: b4 0.16.0
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1796971388; l=1884;
+ i=dickson.wu@certik.com; s=dickson-b4; h=from:subject:message-id;
+ bh=COPVtTdkJzB49gh5HmP72y03VFCzLR4nyi+IF4bWKNI=;
+ b=xVVZJCES59MboLKm+F3wtHUce+oOE/uNSKxEc9z+du9FZjZY2PFsPFKX6BHx3YwU8/llimQKp
+ Ohtkbi1qPhQCacS0K+0PQg13FamY3m2TwFlqgDblH8GfVvpG6YFmvoS
+X-Developer-Key: i=dickson.wu@certik.com; a=ed25519;
+ pk=fxH7FS4FdojeJSGLJzgKdfO51Rvr4EW30yinj2mc1vg=
+X-Endpoint-Received: by B4 Relay for dickson.wu@certik.com/dickson-b4 with auth_id=1647
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-From: Minhang Zhang <zhangminhang@kylinos.cn>
+Two fixes that 6.6.y, 6.12.y and 6.18.y already have, both adapted
+to 6.1.y. Each patch notes the difference and the tests that ran on
+v6.1.194.
 
-On a host with ID_AA64PFR1_EL1.MTE == 2 and MTE_frac == 0xf,
-set_id_aa64pfr1_el1() rewrites a userspace MTE_frac value of 0 to 0xf.
-This preserves compatibility with older KVM versions that hid MTE_frac,
-without advertising asynchronous tag check faults that the host does
-not support.
+1. xprtrdma: Fix ep kref imbalance on ADDR_CHANGE (CVE-2026-72469)
+2. bonding: prevent potential infinite loop in bond_header_parse()
+   (CVE-2026-23451). This changes the header_ops->parse() signature,
+   so 6.1.y's team, airo and hostap callbacks are updated too; with
+   those, every header_ops parse implementation in 6.1.y is covered.
 
-The rewrite also applies to VMs without MTE. For these VMs,
-sanitise_id_aa64pfr1_el1() clears both MTE and MTE_frac, so userspace
-reads MTE_frac == 0. Writing that value back changes it to 0xf, which
-does not match the sanitised value of this non-writable field.
+The backport and the test runs were prepared with AI coding tools
+(OpenAI Codex agents, with review by Claude). I went over the result
+before signing off.
 
-When restoring the register to a VM whose ID registers have not yet
-been finalised, this causes arm64_check_features() to return -E2BIG,
-which set_id_reg() translates to -EINVAL for KVM_SET_ONE_REG. This can
-prevent userspace from restoring a VM even though MTE is disabled.
-
-Checking the VM's MTE capability alone is insufficient: nested
-virtualisation also hides MTE and MTE_frac, even when that capability
-is enabled.
-
-Use the MTE field from KVM's sanitised ID register, which includes both
-the VM's MTE capability and the nested virtualisation restrictions.
-Only apply the compatibility rewrite when that field reports MTE2,
-leaving MTE_frac at zero for VMs where KVM hides MTE.
-
-Fixes: fe21ff5d4b46 ("KVM: arm64: Make MTE_frac masking conditional on MTE capability")
-Reviewed-by: Fuad Tabba <fuad.tabba@linux.dev>
-Signed-off-by: Minhang Zhang <zhangminhang@kylinos.cn>
-Cc: stable@vger.kernel.org
 ---
- arch/arm64/kvm/sys_regs.c | 3 ++-
- 1 file changed, 2 insertions(+), 1 deletion(-)
+Chris Mason (1):
+      xprtrdma: Fix ep kref imbalance on ADDR_CHANGE
 
-diff --git a/arch/arm64/kvm/sys_regs.c b/arch/arm64/kvm/sys_regs.c
-index 5555e17a7710..72340b64efab 100644
---- a/arch/arm64/kvm/sys_regs.c
-+++ b/arch/arm64/kvm/sys_regs.c
-@@ -2364,8 +2364,9 @@ static int set_id_aa64pfr1_el1(struct kvm_vcpu *vcpu,
- 			       const struct sys_reg_desc *rd, u64 user_val)
- {
- 	u64 hw_val = read_sanitised_ftr_reg(SYS_ID_AA64PFR1_EL1);
-+	u64 vm_val = kvm_read_sanitised_id_reg(vcpu, rd);
- 	u64 mpam_mask = ID_AA64PFR1_EL1_MPAM_frac_MASK;
--	u8 mte = SYS_FIELD_GET(ID_AA64PFR1_EL1, MTE, hw_val);
-+	u8 mte = SYS_FIELD_GET(ID_AA64PFR1_EL1, MTE, vm_val);
- 	u8 user_mte_frac = SYS_FIELD_GET(ID_AA64PFR1_EL1, MTE_frac, user_val);
- 	u8 hw_mte_frac = SYS_FIELD_GET(ID_AA64PFR1_EL1, MTE_frac, hw_val);
- 
+Eric Dumazet (1):
+      bonding: prevent potential infinite loop in bond_header_parse()
 
--- 
-2.25.1
+ drivers/firewire/net.c                             |  5 +++--
+ drivers/net/bonding/bond_main.c                    |  8 +++++---
+ drivers/net/team/team.c                            |  6 +++---
+ drivers/net/wireless/cisco/airo.c                  |  3 ++-
+ drivers/net/wireless/intersil/hostap/hostap_main.c |  1 +
+ include/linux/etherdevice.h                        |  3 ++-
+ include/linux/if_ether.h                           |  3 ++-
+ include/linux/netdevice.h                          |  6 ++++--
+ net/ethernet/eth.c                                 |  9 +++------
+ net/ipv4/ip_gre.c                                  |  3 ++-
+ net/mac802154/iface.c                              |  4 +++-
+ net/phonet/af_phonet.c                             |  5 ++++-
+ net/sunrpc/xprtrdma/verbs.c                        | 13 +++++++++++--
+ 13 files changed, 45 insertions(+), 24 deletions(-)
+---
+base-commit: 4560fa720c48d7341a248bbd0d722db71ba6b421
+change-id: 20261211-rdma-bond-61-c99f63bd5049
+
+Best regards,
+--  
+Dickson Wu <dickson.wu@certik.com>
 
