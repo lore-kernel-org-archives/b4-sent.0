@@ -1,219 +1,97 @@
-From: Jim Cromie <jim.cromie@gmail.com>
-Date: Fri, 11 Dec 2026 10:06:57 -0700
-Subject: [PATCH v5 5/5] dyndbg: Batch classmap param bit-changes
+From: =?utf-8?q?Jessica_H=C3=B6ck?= <thedirtypanda001@gmail.com>
+Date: Fri, 11 Dec 2026 18:08:54 +0100
+Subject: [PATCH] rust: print: document SAFETY comments and refine
+ call_printk contract
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
-Content-Transfer-Encoding: 7bit
-Message-Id: <20261211-jump-batch-261128-v5-5-7a54acde2ffa@gmail.com>
-References: <20261211-jump-batch-261128-v5-0-7a54acde2ffa@gmail.com>
-In-Reply-To: <20261211-jump-batch-261128-v5-0-7a54acde2ffa@gmail.com>
-To: Thomas Gleixner <tglx@kernel.org>, Ingo Molnar <mingo@redhat.com>, 
- Borislav Petkov <bp@alien8.de>, Dave Hansen <dave.hansen@linux.intel.com>, 
- x86@kernel.org, "H. Peter Anvin" <hpa@zytor.com>, 
- Peter Zijlstra <peterz@infradead.org>, Josh Poimboeuf <jpoimboe@kernel.org>, 
- Jason Baron <jbaron@akamai.com>, Alice Ryhl <aliceryhl@google.com>, 
- Steven Rostedt <rostedt@goodmis.org>, Ard Biesheuvel <ardb@kernel.org>, 
- Andrew Morton <akpm@linux-foundation.org>, 
- Jim Cromie <jim.cromie@gmail.com>
-Cc: linux-kernel@vger.kernel.org
-X-Mailer: b4 0.14.3
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1797008827; l=6595;
- i=jim.cromie@gmail.com; s=20260203; h=from:subject:message-id;
- bh=IrjVJ/vvaeQDQjlvGIsg/szudAV5dlsFTFv9GjyuKmU=;
- b=dXTQqR5gWlyvDYseeqp2FvEAxy9nO59IaUONBBZaAzcWuwOP09/ZIuV9vSlU1AjRdhG7+WsG1
- 0jsUJXo6STWAVyOOEPYZY/hZP6ajvr3Xb/mXmVX3bPCNnkHTLRW2xcg
-X-Developer-Key: i=jim.cromie@gmail.com; a=ed25519;
- pk=C6E5ODlPQo7ZBynATXH9wg7K6HxP0pIXyf4s38Qw0XE=
-X-Endpoint-Received: by B4 Relay for jim.cromie@gmail.com/20260203 with auth_id=958
+Content-Transfer-Encoding: 8bit
+Message-Id: <20261211-second-safety-todo-v1-1-c069590d0b07@gmail.com>
+X-B4-Tracking: v=1; b=H4sIACUuHGsC/yXMMQ7CMAxA0atUnrFUWwilvQpiCIlD3SFBcUCgq
+ ncnwPiG/zcwqSoG87BBlaealtxBhwHC4vNNUGM38MgnYiI0CSVHNJ+kvbGVWDC5kXkK7ugdQQ/
+ vVZK+ftPz5W97XFcJ7XuCff8A1XR3wXYAAAA=
+X-Change-ID: 20261211-second-safety-todo-f80229c84a81
+To: Miguel Ojeda <ojeda@kernel.org>, Boqun Feng <boqun@kernel.org>, 
+ Gary Guo <gary@garyguo.net>, 
+ =?utf-8?q?Bj=C3=B6rn_Roy_Baron?= <bjorn3_gh@protonmail.com>, 
+ Benno Lossin <lossin@kernel.org>, Andreas Hindborg <a.hindborg@kernel.org>, 
+ Alice Ryhl <aliceryhl@google.com>, Trevor Gross <tmgross@umich.edu>, 
+ Danilo Krummrich <dakr@kernel.org>, 
+ Daniel Almeida <daniel.almeida@collabora.com>, 
+ Tamir Duberstein <tamird@kernel.org>, 
+ Alexandre Courbot <acourbot@nvidia.com>, 
+ =?utf-8?q?Onur_=C3=96zkan?= <work@onurozkan.dev>
+Cc: rust-for-linux@vger.kernel.org, 
+ =?utf-8?q?Jessica_H=C3=B6ck?= <thedirtypanda001@gmail.com>
+X-Mailer: b4 0.16.0
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1797008940; l=2386;
+ i=thedirtypanda001@gmail.com; h=from:subject:message-id;
+ bh=Nd9qquxYtwIG7uVPIVOK9EbD+zNwVeSz6y+ZgHfmp4Y=;
+ b=NBkC/uvwRxQiydC2FwfVPxu6bxRXnUc5B/Dz0HWp7eiYcRx530yKmgO9ndE151ebEGgtSuAQp
+ 6MlFXP7RE9bBYmRmbCB+MrAQg+ovQoXxuz57KT+CWgGkln8nnZ8JQmL
+X-Developer-Key: i=thedirtypanda001@gmail.com; a=ed25519;
+ pk=r3RWSQDcZ1ZPSZzOZaryoWMxxfJPBDViV6zfaRNeO6Q=
+X-Endpoint-Received: by B4 Relay for thedirtypanda001@gmail.com/default with auth_id=1840
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-ddebug_apply_class_bitmap() currently calls ddebug_exec_queries() for
-each changed bit in a classmap parameter, and latter takes ddebug_lock
-and static_key_batch.
+Replace the placeholder `// SAFETY: TODO.` comments in
+`rust_fmt_argument` and `call_printk` with explicit safety
+justifications.
 
-Instead, call ddebug_exec_query(), and take the lock and guard ourself.
-This allows us to combine all the bits into a single batch.
+Also tighten the `# Safety` contract of `call_printk` to explicitly
+exclude `format_strings::CONT`, since `call_printk` passes two format
+arguments (`%s` and `%pA`) whereas `CONT` only expects `%pA`.
 
-1. Acquire ddebug_lock and scoped_guard(static_key_batch) directly in
-   ddebug_apply_class_bitmap(), invoking ddebug_exec_query() per
-   changed bit with the stack query buffer and propagating errors.
-
-2. Accumulate the final bitmap or level across the comma-separated
-   token loop in param_set_dyndbg_classnames() and invoke
-   ddebug_apply_class_bitmap() once afterward.
-
-3. Bail out on negative returns from ddebug_apply_class_bitmap() in
-   param_set_dyndbg_classnames() and param_set_dyndbg_classes() without
-   updating *dcp->bits or *dcp->lvl.
-
-Signed-off-by: Jim Cromie <jim.cromie@gmail.com>
+Signed-off-by: Jessica Höck <thedirtypanda001@gmail.com>
 ---
- lib/dynamic_debug.c | 98 ++++++++++++++++++++++++++++++++++++++---------------
- 1 file changed, 71 insertions(+), 27 deletions(-)
+ rust/kernel/print.rs | 14 ++++++++++----
+ 1 file changed, 10 insertions(+), 4 deletions(-)
 
-diff --git a/lib/dynamic_debug.c b/lib/dynamic_debug.c
-index 1659c0604b18..be29aacd275b 100644
---- a/lib/dynamic_debug.c
-+++ b/lib/dynamic_debug.c
-@@ -613,25 +613,36 @@ static int ddebug_apply_class_bitmap(const struct ddebug_class_param *dcp,
- #define QUERY_SIZE 128
- 	char query[QUERY_SIZE];
- 	const struct ddebug_class_map *map = dcp->map;
--	int matches = 0;
--	int bi, ct;
-+	int bi, ct, exitcode = 0, matches = 0;
-+
-+	if (*new_bits == *old_bits)
-+		return 0;
- 
- 	v2pr_info("apply: 0x%lx to: 0x%lx\n", *new_bits, *old_bits);
- 
--	for (bi = 0; bi < map->length; bi++) {
--		if (test_bit(bi, new_bits) == test_bit(bi, old_bits))
--			continue;
-+	mutex_lock(&ddebug_lock);
-+	scoped_guard(static_key_batch) {
-+		for (bi = 0; bi < map->length; bi++) {
-+			if (test_bit(bi, new_bits) == test_bit(bi, old_bits))
-+				continue;
- 
--		snprintf(query, QUERY_SIZE, "class %s %c%s", map->class_names[bi],
--			 test_bit(bi, new_bits) ? '+' : '-', dcp->flags);
-+			snprintf(query, QUERY_SIZE, "class %s %c%s",
-+				 map->class_names[bi],
-+				 test_bit(bi, new_bits) ? '+' : '-', dcp->flags);
- 
--		ct = ddebug_exec_queries(query, NULL);
--		matches += ct;
-+			ct = ddebug_exec_query(query, NULL);
-+			if (ct < 0)
-+				exitcode = ct;
-+			else
-+				matches += ct;
- 
--		v2pr_info("bit_%d: %d matches on class: %s -> 0x%lx\n", bi,
--			  ct, map->class_names[bi], *new_bits);
-+			v2pr_info("bit_%d: %d matches on class: %s -> 0x%lx\n",
-+				  bi, ct, map->class_names[bi], *new_bits);
-+		}
- 	}
--	return matches;
-+	mutex_unlock(&ddebug_lock);
-+
-+	return exitcode ?: matches;
+diff --git a/rust/kernel/print.rs b/rust/kernel/print.rs
+index 0d62beeed..0997fd850 100644
+--- a/rust/kernel/print.rs
++++ b/rust/kernel/print.rs
+@@ -29,7 +29,9 @@
+     use fmt::Write;
+     // SAFETY: The C contract guarantees that `buf` is valid if it's less than `end`.
+     let mut w = unsafe { RawFormatter::from_ptrs(buf.cast(), end.cast()) };
+-    // SAFETY: TODO.
++    // SAFETY: The C `%pA` format specifier contract guarantees that `ptr` points
++    // to a valid, properly aligned `fmt::Arguments<'_>` instance that remains
++    // alive for the duration of this call.
+     let _ = w.write_fmt(unsafe { *ptr.cast::<fmt::Arguments<'_>>() });
+     w.pos().cast()
  }
- 
- /* stub to later conditionally add "$module." prefix where not already done */
-@@ -644,9 +655,10 @@ static int param_set_dyndbg_classnames(const char *instr, const struct kernel_pa
- {
- 	const struct ddebug_class_param *dcp = kp->arg;
- 	const struct ddebug_class_map *map = dcp->map;
--	unsigned long curr_bits, old_bits;
-+	unsigned long curr_bits = 0, old_bits = 0;
-+	unsigned int new_lvl = 0;
- 	char *cl_str, *p, *tmp;
--	int cls_id, totct = 0;
-+	int cls_id, rc, totct = 0;
- 	bool wanted;
- 
- 	cl_str = tmp = kstrdup_and_replace(instr, '\n', '\0', GFP_KERNEL);
-@@ -654,8 +666,13 @@ static int param_set_dyndbg_classnames(const char *instr, const struct kernel_pa
- 		return -ENOMEM;
- 
- 	/* start with previously set state-bits, then modify */
--	curr_bits = old_bits = *dcp->bits;
--	vpr_info("\"%s\" > %s:0x%lx\n", cl_str, KP_NAME(kp), curr_bits);
-+	if (map->map_type == DD_CLASS_TYPE_LEVEL_NAMES) {
-+		new_lvl = *dcp->lvl;
-+		vpr_info("\"%s\" > %s:%u\n", cl_str, KP_NAME(kp), new_lvl);
-+	} else {
-+		curr_bits = *dcp->bits;
-+		vpr_info("\"%s\" > %s:0x%lx\n", cl_str, KP_NAME(kp), curr_bits);
-+	}
- 
- 	for (; cl_str; cl_str = p) {
- 		p = strchr(cl_str, ',');
-@@ -685,25 +702,46 @@ static int param_set_dyndbg_classnames(const char *instr, const struct kernel_pa
- 				continue;
- 			}
- 			curr_bits ^= BIT(cls_id);
--			totct += ddebug_apply_class_bitmap(dcp, &curr_bits, dcp->bits);
--			*dcp->bits = curr_bits;
- 			v2pr_info("%s: changed bit %d:%s\n", KP_NAME(kp), cls_id,
- 				  map->class_names[cls_id]);
- 			break;
- 		case DD_CLASS_TYPE_LEVEL_NAMES:
- 			/* cls_id = N in 0..max. wanted +/- determines N or N-1 */
--			old_bits = CLASSMAP_BITMASK(*dcp->lvl);
--			curr_bits = CLASSMAP_BITMASK(cls_id + (wanted ? 1 : 0 ));
--
--			totct += ddebug_apply_class_bitmap(dcp, &curr_bits, &old_bits);
--			*dcp->lvl = (cls_id + (wanted ? 1 : 0));
--			v2pr_info("%s: changed bit-%d: \"%s\" %lx->%lx\n", KP_NAME(kp), cls_id,
--				  map->class_names[cls_id], old_bits, curr_bits);
-+			new_lvl = cls_id + (wanted ? 1 : 0);
- 			break;
- 		default:
- 			pr_err("illegal map-type value %d\n", map->map_type);
- 		}
- 	}
-+
-+	switch (map->map_type) {
-+	case DD_CLASS_TYPE_DISJOINT_NAMES:
-+		rc = ddebug_apply_class_bitmap(dcp, &curr_bits, dcp->bits);
-+		if (rc < 0) {
-+			kfree(tmp);
-+			return rc;
-+		}
-+		totct = rc;
-+		*dcp->bits = curr_bits;
-+		break;
-+	case DD_CLASS_TYPE_LEVEL_NAMES:
-+		old_bits = CLASSMAP_BITMASK(*dcp->lvl);
-+		curr_bits = CLASSMAP_BITMASK(new_lvl);
-+		rc = ddebug_apply_class_bitmap(dcp, &curr_bits, &old_bits);
-+		if (rc < 0) {
-+			kfree(tmp);
-+			return rc;
-+		}
-+		totct = rc;
-+		*dcp->lvl = new_lvl;
-+		if (old_bits != curr_bits)
-+			v2pr_info("%s: changed lvl-%u: \"%s\" %lx->%lx\n", KP_NAME(kp),
-+				  new_lvl, new_lvl ? map->class_names[new_lvl - 1] : "-",
-+				  old_bits, curr_bits);
-+		break;
-+	default:
-+		break;
-+	}
- 	kfree(tmp);
- 	vpr_info("total matches: %d\n", totct);
- 	return 0;
-@@ -758,7 +796,10 @@ int param_set_dyndbg_classes(const char *instr, const struct kernel_param *kp)
- 			inrep &= CLASSMAP_BITMASK(map->length);
- 		}
- 		v2pr_info("bits:%lx > %s\n", inrep, KP_NAME(kp));
--		totct += ddebug_apply_class_bitmap(dcp, &inrep, dcp->bits);
-+		rc = ddebug_apply_class_bitmap(dcp, &inrep, dcp->bits);
-+		if (rc < 0)
-+			return rc;
-+		totct += rc;
- 		*dcp->bits = inrep;
- 		break;
- 	case DD_CLASS_TYPE_LEVEL_NUM:
-@@ -771,7 +812,10 @@ int param_set_dyndbg_classes(const char *instr, const struct kernel_param *kp)
- 		old_bits = CLASSMAP_BITMASK(*dcp->lvl);
- 		new_bits = CLASSMAP_BITMASK(inrep);
- 		v2pr_info("lvl:%ld bits:0x%lx > %s\n", inrep, new_bits, KP_NAME(kp));
--		totct += ddebug_apply_class_bitmap(dcp, &new_bits, &old_bits);
-+		rc = ddebug_apply_class_bitmap(dcp, &new_bits, &old_bits);
-+		if (rc < 0)
-+			return rc;
-+		totct += rc;
- 		*dcp->lvl = inrep;
- 		break;
- 	default:
+@@ -96,8 +98,8 @@ pub mod format_strings {
+ ///
+ /// # Safety
+ ///
+-/// The format string must be one of the ones in [`format_strings`], and
+-/// the module name must be null-terminated.
++/// `format_string` must be one of the constants in [`format_strings`] other
++/// than [`format_strings::CONT`], and `module_name` must be null-terminated.
+ ///
+ /// [`_printk`]: srctree/include/linux/printk.h
+ #[doc(hidden)]
+@@ -108,8 +110,12 @@ pub unsafe fn call_printk(
+     args: fmt::Arguments<'_>,
+ ) {
+     // `_printk` does not seem to fail in any path.
++    //
++    // SAFETY: By the function's safety contract, `format_string` is a valid
++    // null-terminated format string expecting `%s` and `%pA`, and `module_name`
++    // is null-terminated. `args` is a valid `fmt::Arguments<'_>` for `%pA`
++    // that remains alive for the duration of the `_printk` call.
+     #[cfg(CONFIG_PRINTK)]
+-    // SAFETY: TODO.
+     unsafe {
+         bindings::_printk(
+             format_string.as_ptr(),
 
--- 
-2.56.1
+---
+base-commit: 21227ca9c49b3755414b4cfc8e492538d1dee0a4
+change-id: 20261211-second-safety-todo-f80229c84a81
+
+Best regards,
+--  
+Jessica Höck <thedirtypanda001@gmail.com>
 
