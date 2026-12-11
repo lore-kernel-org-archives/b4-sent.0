@@ -1,183 +1,123 @@
-From: Ernest Borowski <ernest.borowski.git@proton.me>
-Date: Fri, 11 Dec 2026 01:49:31 +0100
-Subject: [PATCH] ntfs: give new attribute extents the flags of their
- attribute
+From: Xiubo Li <xiubo.li@clyso.com>
+Subject: [PATCH v10 0/6] ceph: reduce mdsc->mutex contention in the cephfs
+ kclient
+Date: Fri, 11 Dec 2026 01:54:48 +0100
+Message-Id: <20261211-ceph-mdsc-mutex-optimization-v10-0-ce044bae2619@clyso.com>
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261211-b4-ntfs-extent-flags-v1-1-0d6ae579fe23@proton.me>
-X-B4-Tracking: v=1; b=H4sIAAAAAAAC/yXM0QrCMAyF4VcZuTZoSjeGryJetDXdKhKl6WQw9
- u628/IPOd8GyjmxwrXbIPM3aXpLDTp1EGYnE2N61AZzMQORIfQWpURFXgtLwfhyk+I4MvneRLL
- BQp1+Mse0Huzt/m9d/JNDaVb78E4ZfXYS5nZq5PlwpcKw7z+nvx44mQAAAA==
-X-Change-ID: 20261121-b4-ntfs-extent-flags-88e1b52f14c4
-To: Namjae Jeon <linkinjeon@kernel.org>, Hyunchul Lee <hyc.lee@gmail.com>, 
- Baolin Liu <liubaolin12138@163.com>
-Cc: ntfs@lists.linux.dev, linux-kernel@vger.kernel.org, 
- stable@vger.kernel.org, Ernest Borowski <ernest.borowski.git@proton.me>
+X-B4-Tracking: v=1; b=H4sIAAAAAAAC/43RzWrDMAwA4FcpPs/D8m+8095j7OAfZfVYmhCno
+ V3pu8/pYA3pwbsIJKRPAl1IxjFhJi+7CxlxTjn1h5IAe9qRsHeHD6QplgLhjGtmQNCAw552MQf
+ aHSc80X6YUpe+3VQmqUEjndfeh8aTQgwjtul089/ef/N89J8YpsVcOvYpT/14vh0ww9L3z1UzU
+ EatQ+UCCBWEfA1f59w/h74jy6qZrzFVwfiCMWzAG64Nf8DEHWsAKpgoWGQCAKQE2z5gco3xCiY
+ L1gYnvJGat/YBU2usqWCqYCYKoZxwEJnfYnqFcVvBdMGk1lboEHy0cYuZPwyAswpmCuYkIhqGj
+ IlmizVrTFewpmDKe86txbagW8zesRIqmF0eYAxYb4JslVlj1+v1ByIkJ/ZDAwAA
+X-Change-ID: 20260713-ceph-mdsc-mutex-optimization-7e74ab6bbc8b
+To: Ilya Dryomov <idryomov@gmail.com>, Alex Markuze <amarkuze@redhat.com>, 
+ Viacheslav Dubeyko <slava@dubeyko.com>
+Cc: ceph-devel@vger.kernel.org, linux-kernel@vger.kernel.org, 
+ Xiubo Li <xiubo.li@clyso.com>
 X-Mailer: b4 0.15.2
-X-Developer-Signature: v=1; a=openpgp-sha256; l=7069;
- i=ernest.borowski.git@proton.me; s=default; h=from:subject:message-id;
- bh=+SOK8JW/ZF0QptN+9V8oLD+ltehdUfE8d9U4xNk6zXo=;
- b=owGbwMvMwCVWzJ65uCpJ5D/jabUkhmxpj9nLZQX7Qud833nSNVpv2R6FqY6t737qT45a9WONm
- 4cZK0NRRykLgxgXg6yYIkvH/xshPiHfPi2L0+qDmcPKBDKEgYtTACbi/4nhr/y2hnTf3yzpB7M9
- kzgtnqm1mFnvtdOa9+bMq21754pPNGFkuDXfZNvCqFnWd1zYS2vDdDuTN1asPPcwJFlu/QVj/qM
- t3AA=
-X-Developer-Key: i=ernest.borowski.git@proton.me; a=openpgp;
- fpr=88FFD8544C54F6F2A65E2A8E730769A37A6214FF
-X-Endpoint-Received: by B4 Relay for ernest.borowski.git@proton.me/default with auth_id=1589
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1796950491; l=4231;
+ i=xiubo.li@clyso.com; s=20260625; h=from:subject:message-id;
+ bh=nvJQCutMCIYWvmnaTCQ/QCAmZhzFS/ZFI262zTfjTM4=;
+ b=zMrY0bf9HzEFXN8RyiNm6CWY/qtJVb0eK9IRWBoxkp4bTLiuG7qDTbhF7k7oVGK31/gD00Au9
+ R4+gT+7/T4kA6Vr/fdE3NhTHpK3Upnn/rTBkNcDmiu9zVsSyXp/CHS8
+X-Developer-Key: i=xiubo.li@clyso.com; a=ed25519;
+ pk=V3NGr0AgAopiUhaLY51ipBkLN5LlcLhjOEfLEq1RoZ8=
+X-Endpoint-Received: by B4 Relay for xiubo.li@clyso.com/20260625 with auth_id=840
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-When the mapping pairs of a non-resident attribute no longer fit
-in the records it already has, __ntfs_attr_update_mapping_pairs() moves
-the rest into new extent records, creating each with flags 0.
-For a sparse, compressed or encrypted attribute the new extents
-therefore look like extents of a normal attribute. ntfs-3g and ntfs3
-both copy the attribute's flags into a new extent.
+This series cuts mdsc->mutex hold times on the request-submit and
+reply-handling paths from hundreds to tens of microseconds, mainly by
+building MDS request messages without the mutex.
 
-ntfs3 validates each extent by its own flags. Since commit 20fd9f64c005
-("fs/ntfs3: reject out-of-range evcn in mi_enum_attr()") it refuses
-an extent of a normal attribute whose last vcn lies past the end
-of the volume. When the mapping pairs of a sparse file written by this
-driver fill more than one MFT record and its last extent ends past
-the end of the volume, ntfs3 therefore marks the file bad:
+  1. Remove the unused r_sent_on_mseq.
+  2. Drop the async unlink inode reference when the request is never
+     submitted.
+  3. Access oldest_tid with READ_ONCE()/WRITE_ONCE().
+  4. Replace the request_tree rbtree with an xarray.
+  5. Publish an attempt only where it is queued on the connection,
+     under mdsc->mutex.
+  6. Build the request message without mdsc->mutex: the dispatch owner
+     (CEPH_MDS_R_DISPATCHING) builds it unlocked and queues it only if
+     the request still owns that attempt.
 
-  ntfs3(loop0): ino=1b, mi_enum_attr
+Older bugs in the same code, which the stress runs for this series
+hit with and without it, are fixed in a separate series.
 
-and cannot be read, although this driver, ntfs-3g and ntfsck accept it.
+Concurrent readdir + stat on a 5000-file directory (32 threads),
+bpftrace:
 
-Pass the compression, sparse and encryption flags of the attribute
-to ntfs_non_resident_attr_record_add() for new extents. Make that
-function add the compressed_size field and set a non-zero compression
-unit only for the first extent (lowest vcn 0), so a later extent still
-has neither. Readers take the compression unit from the first extent,
-and ntfs3 refuses a non-zero value in a later one, so storing it there
-would make compressed files extended by this driver unreadable
-for ntfs3. ntfs3 writes later extents the same way. Extents created
-before the attribute became sparse are not updated, as with ntfs-3g.
+                 before         after
+  __do_request   354-2327 us    10-68 us    (34x)
+  handle_reply   51-416 us     10-32 us    (13x)
+  submit_request 89-211 us     10-41 us    (5x)
 
-Reproduced on a 40 MiB volume with 512-byte clusters and fragmented free
-space. A 52 MiB sparse file written by this driver ends up in three MFT
-records, the last extent ending at vcn 106494 of 81919 clusters.
+test_i_caps (aggregate cache test):
 
-A backport needs commit 8deea344965f ("ntfs: only require compressed
-size on first extent"). Without it this driver refuses sparse extents
-that have no compressed_size field, which includes every sparse
-or compressed extent this patch creates after the first.
+  | Test                | Before   | After    | Improvement |
+  |---------------------|----------|----------|-------------|
+  | stat storm ST       | 692k/s   | 1,420k/s | +105% (2.1x)|
+  | stat storm MT       | 722k/s   | 1,373k/s | +90%  (1.9x)|
+  | open/close          | 403k/s   | 524k/s   | +30%        |
+  | stat hot (cache)    | 353k/s   | 540k/s   | +53%        |
+  | readdir             | 877/s    | 832/s    | ~0%         |
+  | Total time          | 195s     | 121s     | -38%  (1.6x)|
 
-Fixes: 495e90fa3348 ("ntfs: update attrib operations")
-Cc: stable@vger.kernel.org # 7.3.x: 8deea344965f: ntfs: only require compressed size on first extent
-Cc: stable@vger.kernel.org # 7.3.x
-Signed-off-by: Ernest Borowski <ernest.borowski.git@proton.me>
+Testing: vstart clusters with 2-3 active MDSs, MDS failovers, manual
+session resets, SIGKILLed waiters, flock interrupts and fsstress, on
+PROVE_LOCKING + DEBUG_LIST and KASAN kernels, with delays injected
+into the unlocked build and injected replay build failures: no
+lockdep, list, refcount or KASAN reports from this series.  Test code:
+https://tracker.ceph.com/issues/80086
+https://tracker.ceph.com/issues/80084
+
+Signed-off-by: Xiubo Li <xiubo.li@clyso.com>
 ---
-Tested on ntfs-next 4c99144c5e44, debug build. In the ntfs3_extent_records reproducer [1] (case T5), ntfs3 refuses the sparse file written by unpatched ntfs-next and reads the one written with this patch. This driver, ntfs-3g and ntfsck accept both. In [1] ntfs3 also refuses the files written by ntfs-3g (cases T1 and T4). Those failures are unrelated to fs/ntfs, and the separate fs/ntfs3 series [2] addresses them. The other fs/ntfs reproducers in the same repository show no regressions.
-
-[1] https://github.com/xerrni/linux-ntfs/blob/03b1e1d92c03/tests/ntfs3_extent_records.sh
-[2] https://lore.kernel.org/all/20261205-b4-ntfs3-extent-checks-v2-0-dc320696db6a@proton.me/
----
- fs/ntfs/attrib.c | 47 ++++++++++++++++++++++++++++++++++++++++-------
- 1 file changed, 40 insertions(+), 7 deletions(-)
-
-diff --git a/fs/ntfs/attrib.c b/fs/ntfs/attrib.c
-index 550e2a3db38..33ce9b81ffc 100644
---- a/fs/ntfs/attrib.c
-+++ b/fs/ntfs/attrib.c
-@@ -2682,7 +2682,7 @@ static int ntfs_non_resident_attr_record_add(struct ntfs_inode *ni, __le32 type,
- 	struct mft_record *m;
- 	struct ntfs_inode *base_ni;
- 	int err, offset;
--	u32 ic;
-+	u32 ic, csize_len;
- 
- 	if (!ni || dataruns_size <= 0 || (!name && name_len))
- 		return -EINVAL;
-@@ -2727,12 +2727,18 @@ static int ntfs_non_resident_attr_record_add(struct ntfs_inode *ni, __le32 type,
- 	a = ctx->attr;
- 	m = ctx->mrec;
- 
-+	/*
-+	 * Only the first extent of a sparse or compressed attribute has the
-+	 * compressed_size field.
-+	 */
-+	csize_len = (flags & (ATTR_IS_COMPRESSED | ATTR_IS_SPARSE)) &&
-+		!lowest_vcn ? sizeof(a->data.non_resident.compressed_size) : 0;
-+
- 	/* Make room for attribute. */
- 	dataruns_size = (dataruns_size + 7) & ~7;
- 	length = offsetof(struct attr_record, data.non_resident.compressed_size) +
- 		((sizeof(__le16) * name_len + 7) & ~7) + dataruns_size +
--		((flags & (ATTR_IS_COMPRESSED | ATTR_IS_SPARSE)) ?
--		 sizeof(a->data.non_resident.compressed_size) : 0);
-+		csize_len;
- 	err = ntfs_make_room_for_attr(ctx->mrec, (u8 *) ctx->attr, length);
- 	if (err) {
- 		pr_err("Failed to make room for attribute\n");
-@@ -2746,14 +2752,18 @@ static int ntfs_non_resident_attr_record_add(struct ntfs_inode *ni, __le32 type,
- 	a->name_length = name_len;
- 	a->name_offset = cpu_to_le16(offsetof(struct attr_record,
- 					      data.non_resident.compressed_size) +
--			((flags & (ATTR_IS_COMPRESSED | ATTR_IS_SPARSE)) ?
--			 sizeof(a->data.non_resident.compressed_size) : 0));
-+			csize_len);
- 	a->flags = flags;
- 	a->instance = m->next_attr_instance;
- 	a->data.non_resident.lowest_vcn = cpu_to_le64(lowest_vcn);
- 	a->data.non_resident.mapping_pairs_offset = cpu_to_le16(length - dataruns_size);
-+	/*
-+	 * Readers take the compression unit from the first extent only, and
-+	 * ntfs3 refuses a non-zero one in a later extent.
-+	 */
- 	a->data.non_resident.compression_unit =
--		(flags & ATTR_IS_COMPRESSED) ? STANDARD_COMPRESSION_UNIT : 0;
-+		(flags & ATTR_IS_COMPRESSED) && !lowest_vcn ?
-+		STANDARD_COMPRESSION_UNIT : 0;
- 	/* If @lowest_vcn == 0, than setup empty attribute. */
- 	if (!lowest_vcn) {
- 		a->data.non_resident.highest_vcn = cpu_to_le64(-1);
-@@ -3889,6 +3899,28 @@ static int ntfs_attr_update_meta(struct attr_record *a, struct ntfs_inode *ni,
- 	return err;
- }
- 
-+/*
-+ * ntfs_attr_extent_flags - flags for a new extent of a non-resident attribute
-+ * @ni:		ntfs inode of the attribute
-+ *
-+ * Give a new extent the compression, sparse and encryption flags of the
-+ * attribute, as ntfs-3g and ntfs3 do. Other implementations validate an
-+ * extent by its own flags. For example, ntfs3 only allows vcns past the end
-+ * of the volume in an extent flagged sparse or compressed.
-+ */
-+static __le16 ntfs_attr_extent_flags(struct ntfs_inode *ni)
-+{
-+	__le16 flags = 0;
-+
-+	if (NInoCompressed(ni))
-+		flags |= ATTR_IS_COMPRESSED;
-+	if (NInoSparse(ni))
-+		flags |= ATTR_IS_SPARSE;
-+	if (NInoEncrypted(ni))
-+		flags |= ATTR_IS_ENCRYPTED;
-+	return flags;
-+}
-+
- #define NTFS_VCN_DELETE_MARK -2
- /*
-  * ntfs_attr_update_mapping_pairs - update mapping pairs for ntfs attribute
-@@ -4239,7 +4271,8 @@ static int __ntfs_attr_update_mapping_pairs(struct ntfs_inode *ni,
- 			mp_size = cur_max_mp_size;
- 		/* Add attribute extent to new record. */
- 		err = ntfs_non_resident_attr_record_add(ext_ni, ni->type,
--				ni->name, ni->name_len, stop_vcn, mp_size, 0);
-+				ni->name, ni->name_len, stop_vcn, mp_size,
-+				ntfs_attr_extent_flags(ni));
- 		if (err < 0) {
- 			ntfs_error(sb, "Could not add attribute extent");
- 			unmap_mft_record(ext_ni);
+Changes in v10:
+- New patches 1 and 2 (Alex).
+- Drop "add wait_list_lock for wait-list serialization": every user
+  already held mdsc->mutex.
+- New patch 5: oldest_client_tid and the SETFILELOCK wait flag are
+  written where the attempt is queued (Alex).
+- Patches 4 and 5 of v9 are combined into patch 6 (Alex); it now
+  queues an attempt only if it is still admissible, keeps the original
+  message for replays of unsafe requests, and makes syncfs, fsync and
+  ceph_mdsc_wait_request() wait for the dispatch owner.
+- patch 6: an attempt built while a reconnect started is not queued;
+  the request waits on s_waiting until the session is open, with the
+  rank hint it had, and is woken also when the CLIENT_RECONNECT
+  cannot be built; a replay whose build fails is resent once the
+  session is open; an async create or unlink returns -EJUKEBOX only on
+  its submitter's first dispatch, and a later dispatch waits for the
+  session; a forwarded async create whose old session was closed has
+  no auth cap left to move.
+- Link to v9: https://patch.msgid.link/20261202-ceph-mdsc-mutex-optimization-v9-0-f7719b7c4f57@clyso.com
 
 ---
-base-commit: 4c99144c5e44ef57c3f620b0e0451f6e61780800
-change-id: 20261121-b4-ntfs-extent-flags-88e1b52f14c4
+Xiubo Li (6):
+      ceph: remove the unused r_sent_on_mseq
+      ceph: drop the async unlink inode reference if the request is not submitted
+      ceph: use READ_ONCE/WRITE_ONCE for oldest_tid
+      ceph: replace the request_tree rbtree with an xarray keyed by r_tid
+      ceph: publish a request attempt when it is queued on the connection
+      ceph: build MDS request messages without mdsc->mutex
+
+ fs/ceph/Kconfig      |    1 +
+ fs/ceph/caps.c       |   20 +-
+ fs/ceph/debugfs.c    |    6 +-
+ fs/ceph/dir.c        |   11 +
+ fs/ceph/locks.c      |   11 +-
+ fs/ceph/mds_client.c | 1191 ++++++++++++++++++++++++++++++++++++++++++--------
+ fs/ceph/mds_client.h |   80 +++-
+ fs/ceph/super.h      |    2 -
+ 8 files changed, 1111 insertions(+), 211 deletions(-)
+---
+base-commit: 27102e1331bc102fb241ecd79091024b605a566d
+change-id: 20260713-ceph-mdsc-mutex-optimization-7e74ab6bbc8b
 
 Best regards,
 --  
-Ernest Borowski <ernest.borowski.git@proton.me>
+Xiubo Li <xiubo.li@clyso.com>
 
