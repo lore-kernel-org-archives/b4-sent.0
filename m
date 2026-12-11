@@ -1,11 +1,11 @@
 From: Joseph Telaak <joseph@telaak.dev>
-Date: Thu, 10 Dec 2026 22:53:34 -0500
-Subject: [PATCH v7 5/6] clk: siflower: Add SF19A2890 peripheral clock
+Date: Thu, 10 Dec 2026 22:53:35 -0500
+Subject: [PATCH v7 6/6] reset: Add Siflower SF19A2890 peripheral reset
  driver
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261210-sf19a2890-sysm-v7-5-5a360dda8091@telaak.dev>
+Message-Id: <20261210-sf19a2890-sysm-v7-6-5a360dda8091@telaak.dev>
 References: <20261210-sf19a2890-sysm-v7-0-5a360dda8091@telaak.dev>
 In-Reply-To: <20261210-sf19a2890-sysm-v7-0-5a360dda8091@telaak.dev>
 To: Stephen Boyd <sboyd@kernel.org>, Brian Masney <bmasney+clk@redhat.com>, 
@@ -19,405 +19,282 @@ Cc: Thomas Bogendoerfer <tsbogend@alpha.franken.de>,
  devicetree@vger.kernel.org, linux-kernel@vger.kernel.org, 
  Joseph Telaak <joseph@telaak.dev>
 X-Mailer: b4 0.15.2
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1796961213; l=13602;
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1796961213; l=9687;
  i=joseph@telaak.dev; s=20261104; h=from:subject:message-id;
- bh=KklA/L2eT4lxX0tH8XKLRCdtfpjDNbUT7peYxh6I6y8=;
- b=30w79TEgY2VxMQIkA2F2lzVz6Mf3EiklLSnqk/24iESfw3X1Pn97Y1ZGQu9T/+HeqmwMPbbPD
- +96m4aNjOvBAEVq1lI3oQeeRoW2OaaqGMC48w0ZgGjBsH6arrUt1C4A
+ bh=OKsKsDatsTuqyMhli7OeqeWWQASAMUH8rf9gRtqSWEc=;
+ b=eMsRUbQAUWX8ydqiKV+6ejiZ3D4AxR3N5H53WJGfG+Dh2uma+CNSLQdKiapzTXsQcAvKel+FG
+ YWt699g360lDlXVa84blhjqmwpbdVoQ9hMJwHVK2wHv+q5bmTvg7JHO
 X-Developer-Key: i=joseph@telaak.dev; a=ed25519;
  pk=oQI+UfddlZ0wK2ac4WKOGNjUl1ZEN8j9ZVFSqEDoNP0=
 X-Endpoint-Received: by B4 Relay for joseph@telaak.dev/20261104 with auth_id=1404
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-Each peripheral block of the Siflower SF19A2890 has a clock and reset
-manager with the block's clock gates, its resets and a bus output enable
-that the block needs to answer bus requests. Add a driver for the clock
-gates. It turns the bus output on with the first gate and off with the
-last, and leaves the resets to a reset driver, through an auxiliary
-device.
+Add a driver for the resets of the Siflower SF19A2890 peripheral clock
+and reset managers. It binds to the auxiliary device that their clock
+driver creates and uses the registers that driver has mapped. Where an
+IP has a reset line for each of its clock domains, as the PL011 UARTs
+and the PL022 SPI controller do, one reset drives all of them, since
+they have to be asserted together.
 
-Based on the driver in Chuanhong Guo's SF19A2890 branch, which handled
-the resets too and described each block's bits with properties.
+Based on the reset part of the driver in Chuanhong Guo's SF19A2890
+branch.
 
 Link: https://github.com/981213/linux/commit/37c81bebaf54
 Co-developed-by: Chuanhong Guo <gch981213@gmail.com>
 Signed-off-by: Chuanhong Guo <gch981213@gmail.com>
 Signed-off-by: Joseph Telaak <joseph@telaak.dev>
 ---
- MAINTAINERS                                    |   1 +
- drivers/clk/siflower/Kconfig                   |  13 +
- drivers/clk/siflower/Makefile                  |   1 +
- drivers/clk/siflower/clk-sf19a2890-periphcrm.c | 321 +++++++++++++++++++++++++
- 4 files changed, 336 insertions(+)
+ MAINTAINERS                               |   1 +
+ drivers/reset/Kconfig                     |  13 ++
+ drivers/reset/Makefile                    |   1 +
+ drivers/reset/reset-sf19a2890-periphcrm.c | 191 ++++++++++++++++++++++++++++++
+ 4 files changed, 206 insertions(+)
 
 diff --git a/MAINTAINERS b/MAINTAINERS
-index 47cfc9316ae0..b48723db1451 100644
+index b48723db1451..0b8ec8b87fdb 100644
 --- a/MAINTAINERS
 +++ b/MAINTAINERS
-@@ -25824,6 +25824,7 @@ L:	linux-clk@vger.kernel.org
- S:	Maintained
- F:	Documentation/devicetree/bindings/clock/siflower,sf19a2890-clk.yaml
+@@ -25826,6 +25826,7 @@ F:	Documentation/devicetree/bindings/clock/siflower,sf19a2890-clk.yaml
  F:	Documentation/devicetree/bindings/clock/siflower,sf19a2890-periph-crm.yaml
-+F:	drivers/clk/siflower/clk-sf19a2890-periphcrm.c
+ F:	drivers/clk/siflower/clk-sf19a2890-periphcrm.c
  F:	drivers/clk/siflower/clk-sf19a2890.c
++F:	drivers/reset/reset-sf19a2890-periphcrm.c
  F:	include/dt-bindings/clock/siflower,sf19a2890-clk.h
  F:	include/dt-bindings/clock/siflower,sf19a2890-periph-crm.h
-diff --git a/drivers/clk/siflower/Kconfig b/drivers/clk/siflower/Kconfig
-index ad1b04b4bb9b..590f266ca68d 100644
---- a/drivers/clk/siflower/Kconfig
-+++ b/drivers/clk/siflower/Kconfig
-@@ -9,3 +9,16 @@ config CLK_SF19A2890
- 	  and the muxes and dividers that feed the CPU, the buses and the
- 	  peripherals. The GIC timer runs from the CPU clock, so a kernel
- 	  for this SoC needs it built in.
-+
-+config CLK_SF19A2890_PERIPHCRM
-+	bool "Clock driver for Siflower SF19A2890 peripherals"
+ 
+diff --git a/drivers/reset/Kconfig b/drivers/reset/Kconfig
+index eda9c698a95f..672fa4a934b8 100644
+--- a/drivers/reset/Kconfig
++++ b/drivers/reset/Kconfig
+@@ -295,6 +295,19 @@ config RESET_SCMI
+ 	  This driver uses SCMI Message Protocol to interact with the
+ 	  firmware controlling all the reset signals.
+ 
++config RESET_SF19A2890_PERIPHCRM
++	tristate "Siflower SF19A2890 peripheral reset controller"
 +	depends on MACH_SIFLOWER_MIPS || COMPILE_TEST
-+	default MACH_SIFLOWER_MIPS
++	depends on OF
 +	select AUXILIARY_BUS
-+	select REGMAP_MMIO
-+	select RESET_CONTROLLER
++	select REGMAP
++	default CLK_SF19A2890_PERIPHCRM
 +	help
-+	  Supports the clocks of the peripheral clock and reset managers of
-+	  the Siflower SF19A2890. Each peripheral block has one, with its
-+	  clock gates, its resets and the bus output enable it needs to
-+	  answer bus requests. The resets have a driver of their own.
-diff --git a/drivers/clk/siflower/Makefile b/drivers/clk/siflower/Makefile
-index 3f4d689f7d9b..c4f4e0b8820d 100644
---- a/drivers/clk/siflower/Makefile
-+++ b/drivers/clk/siflower/Makefile
-@@ -1,2 +1,3 @@
- # SPDX-License-Identifier: GPL-2.0-only
- obj-$(CONFIG_CLK_SF19A2890) += clk-sf19a2890.o
-+obj-$(CONFIG_CLK_SF19A2890_PERIPHCRM) += clk-sf19a2890-periphcrm.o
-diff --git a/drivers/clk/siflower/clk-sf19a2890-periphcrm.c b/drivers/clk/siflower/clk-sf19a2890-periphcrm.c
-new file mode 100644
-index 000000000000..c41d214d9621
---- /dev/null
-+++ b/drivers/clk/siflower/clk-sf19a2890-periphcrm.c
-@@ -0,0 +1,321 @@
-+// SPDX-License-Identifier: GPL-2.0-only
++	  Supports the resets of the peripheral clock and reset managers of
++	  the Siflower SF19A2890, one manager for each peripheral block.
++	  The driver binds to the auxiliary device that their clock driver
++	  creates, so it needs CLK_SF19A2890_PERIPHCRM to do anything.
 +
+ config RESET_SIMPLE
+ 	bool "Simple Reset Controller Driver" if COMPILE_TEST || EXPERT
+ 	default ARCH_ASPEED || ARCH_BCMBCA || ARCH_BITMAIN || ARCH_REALTEK || ARCH_SOPHGO || ARCH_STM32 || (ARCH_INTEL_SOCFPGA && ARM64) || ARCH_SUNXI || ARC
+diff --git a/drivers/reset/Makefile b/drivers/reset/Makefile
+index 489fafd6bbe3..d4b707505c3d 100644
+--- a/drivers/reset/Makefile
++++ b/drivers/reset/Makefile
+@@ -39,6 +39,7 @@ obj-$(CONFIG_RESET_RASPBERRYPI) += reset-raspberrypi.o
+ obj-$(CONFIG_RESET_RZG2L_USBPHY_CTRL) += reset-rzg2l-usbphy-ctrl.o
+ obj-$(CONFIG_RESET_RZV2H_USB2PHY) += reset-rzv2h-usb2phy.o
+ obj-$(CONFIG_RESET_SCMI) += reset-scmi.o
++obj-$(CONFIG_RESET_SF19A2890_PERIPHCRM) += reset-sf19a2890-periphcrm.o
+ obj-$(CONFIG_RESET_SIMPLE) += reset-simple.o
+ obj-$(CONFIG_RESET_SKY1) += reset-sky1.o
+ obj-$(CONFIG_RESET_SKY1_AUDSS) += reset-sky1-audss.o
+diff --git a/drivers/reset/reset-sf19a2890-periphcrm.c b/drivers/reset/reset-sf19a2890-periphcrm.c
+new file mode 100644
+index 000000000000..db6b5bef30a6
+--- /dev/null
++++ b/drivers/reset/reset-sf19a2890-periphcrm.c
+@@ -0,0 +1,191 @@
++// SPDX-License-Identifier: GPL-2.0-only
 +/*
-+ * Siflower SF19A2890 peripheral clock and reset manager driver.
++ * Siflower SF19A2890 peripheral reset driver
 + *
-+ * Each managed block has three registers:
-+ *   RESET    at base + 0x0  - per-peripheral reset bitmasks
-+ *   CLK_GATE at base + 0x4  - one bit per clock gate
-+ *   BOE      at base + 0xc  - shared Bus Output Enable; bits [1:0] must be set
-+ *                             for any APB peripheral in the block to respond
-+ *
-+ * The resets are left to the reset driver, through an auxiliary device that
-+ * shares this driver's regmap.
++ * The peripheral clock and reset managers keep their resets in the first
++ * register of the block. Their clock driver creates an auxiliary device for
++ * them, and this driver uses the clock driver's regmap.
 + */
 +
 +#include <linux/auxiliary_bus.h>
-+#include <linux/clk-provider.h>
-+#include <linux/device-id/of.h>
-+#include <linux/idr.h>
-+#include <linux/io.h>
-+#include <linux/platform_device.h>
++#include <linux/bits.h>
++#include <linux/device.h>
++#include <linux/module.h>
++#include <linux/of.h>
 +#include <linux/regmap.h>
-+#include <linux/slab.h>
-+#include <linux/spinlock.h>
++#include <linux/reset-controller.h>
 +
 +#include <dt-bindings/clock/siflower,sf19a2890-periph-crm.h>
 +
-+#define REG_CLK_GATE	0x4
-+#define REG_BOE		0xc
-+#define BOE_EN		GENMASK(1, 0)
++#define REG_RESET	0x0
 +
-+struct sf19a2890_periphcrm_gate {
-+	const char *name;
-+	u8 bit;
-+	unsigned long flags;
++struct sf19a2890_periphrst_data {
++	/*
++	 * A reset mask that covers several bits drives the reset lines of all
++	 * the clock domains of one IP, which have to be asserted together.
++	 */
++	const u32 *masks;
++	unsigned int num_resets;
 +};
 +
-+struct sf19a2890_periphcrm_data {
-+	const struct sf19a2890_periphcrm_gate *gates;
-+	unsigned int num_gates;
-+};
-+
-+struct sf19a2890_periphcrm {
-+	void __iomem *base;
-+	spinlock_t lock;	/* serializes gate and BOE updates */
-+	u32 valid_gates;	/* the gates the block has */
-+	struct clk_hw_onecell_data clk_data;
-+};
-+
-+struct sf19a2890_periphclk {
-+	struct sf19a2890_periphcrm *crm;
-+	struct clk_hw hw;
-+	u32 idx;
-+};
-+
-+static inline struct sf19a2890_periphclk *hw_to_periphclk(struct clk_hw *hw)
-+{
-+	return container_of(hw, struct sf19a2890_periphclk, hw);
-+}
-+
-+static int sf19a2890_periphclk_enable(struct clk_hw *hw)
-+{
-+	struct sf19a2890_periphclk *gate = hw_to_periphclk(hw);
-+	struct sf19a2890_periphcrm *crm = gate->crm;
-+	u32 reg;
-+
-+	guard(spinlock_irqsave)(&crm->lock);
-+	reg = readl(crm->base + REG_CLK_GATE);
-+	writel(reg | BIT(gate->idx), crm->base + REG_CLK_GATE);
-+	writel(BOE_EN, crm->base + REG_BOE);
-+
-+	return 0;
-+}
-+
-+static void sf19a2890_periphclk_disable(struct clk_hw *hw)
-+{
-+	struct sf19a2890_periphclk *gate = hw_to_periphclk(hw);
-+	struct sf19a2890_periphcrm *crm = gate->crm;
-+	u32 reg;
-+
-+	guard(spinlock_irqsave)(&crm->lock);
-+	reg = readl(crm->base + REG_CLK_GATE);
-+	reg &= ~BIT(gate->idx);
-+	writel(reg, crm->base + REG_CLK_GATE);
-+	/* The bus output goes off with the block's last gate */
-+	if (!(reg & crm->valid_gates))
-+		writel(0, crm->base + REG_BOE);
-+}
-+
-+static int sf19a2890_periphclk_is_enabled(struct clk_hw *hw)
-+{
-+	struct sf19a2890_periphclk *gate = hw_to_periphclk(hw);
-+	struct sf19a2890_periphcrm *crm = gate->crm;
-+
-+	return !!(readl(crm->base + REG_CLK_GATE) & BIT(gate->idx));
-+}
-+
-+static const struct clk_ops sf19a2890_periphclk_ops = {
-+	.enable = sf19a2890_periphclk_enable,
-+	.disable = sf19a2890_periphclk_disable,
-+	.is_enabled = sf19a2890_periphclk_is_enabled,
-+};
-+
-+#define GATE(_name, _bit, _flags) { .name = _name, .bit = _bit, .flags = _flags }
-+
-+#define CRM_DATA(_g)							\
-+	{								\
-+		.gates = sf19a2890_##_g##_gates,			\
-+		.num_gates = ARRAY_SIZE(sf19a2890_##_g##_gates),	\
-+	}
-+
-+static const struct sf19a2890_periphcrm_gate sf19a2890_gmac_gates[] = {
-+	[CLK_GMAC_BUS] = GATE("gate_gmac", 0, 0),
-+	[CLK_GMAC_REG] = GATE("gate_gmac_pclk", 1, 0),
-+	[CLK_GMAC_TX_REF] = GATE("gate_gmac_byp_ref", 2, 0),
-+	[CLK_GMAC_TSU] = GATE("gate_ethtsu", 3, 0),
-+};
-+
-+static const struct sf19a2890_periphcrm_data sf19a2890_gmac_crm =
-+	CRM_DATA(gmac);
-+
-+static const struct sf19a2890_periphcrm_gate sf19a2890_wlan24_gates[] = {
-+	[CLK_WLAN24_AXIS] = GATE("gate_wlan24_axis", 0, 0),
-+	[CLK_WLAN24_AXIM] = GATE("gate_wlan24_axim", 1, 0),
-+	[CLK_WLAN24_PLF] = GATE("gate_wlan24_plf", 2, 0),
-+};
-+
-+static const struct sf19a2890_periphcrm_gate sf19a2890_wlan5_gates[] = {
-+	[CLK_WLAN5_AXIS] = GATE("gate_wlan5_axis", 0, 0),
-+	[CLK_WLAN5_AXIM] = GATE("gate_wlan5_axim", 1, 0),
-+	[CLK_WLAN5_PLF] = GATE("gate_wlan5_plf", 2, 0),
-+};
-+
-+static const struct sf19a2890_periphcrm_data sf19a2890_wlan24_crm =
-+	CRM_DATA(wlan24);
-+
-+static const struct sf19a2890_periphcrm_data sf19a2890_wlan5_crm =
-+	CRM_DATA(wlan5);
-+
-+static const struct sf19a2890_periphcrm_gate sf19a2890_rf_gates[] = {
-+	[CLK_RF_TEST] = GATE("gate_rf_dft", 0, 0),
-+	[CLK_RF_AXIS] = GATE("gate_rf_axis", 1, 0),
-+	[CLK_RF_BOOT] = GATE("gate_rf_boot", 2, 0),
-+	[CLK_RF_LP] = GATE("gate_rf_lp", 3, 0),
-+};
-+
-+static const struct sf19a2890_periphcrm_data sf19a2890_rf_crm =
-+	CRM_DATA(rf);
-+
-+/*
-+ * The dwc2 binding has no clock for the controller's AXI master port, so
-+ * nothing would keep usb_axim on, and gating it while the controller is busy
-+ * stalls the bus and hangs the SoC. It can stop being critical once the
-+ * binding takes that clock.
-+ */
-+static const struct sf19a2890_periphcrm_gate sf19a2890_usb_gates[] = {
-+	[CLK_USB] = GATE("gate_usb", 0, 0),
-+	[CLK_USB_AXIM] = GATE("gate_usb_axim", 2, CLK_IS_CRITICAL),
-+	[CLK_USB_PHY_REF] = GATE("gate_usbphy_ref", 3, 0),
-+};
-+
-+static const struct sf19a2890_periphcrm_data sf19a2890_usb_crm =
-+	CRM_DATA(usb);
-+
-+static const struct sf19a2890_periphcrm_gate sf19a2890_spi_gates[] = {
-+	[CLK_SPI_APB] = GATE("gate_spi_apb", 4, 0),
-+	[CLK_SPI_SSP] = GATE("gate_spi_ssp", 5, 0),
-+};
-+
-+static const struct sf19a2890_periphcrm_data sf19a2890_spi_crm =
-+	CRM_DATA(spi);
-+
-+/* UART0 carries the console from the bootloader on */
-+static const struct sf19a2890_periphcrm_gate sf19a2890_uart_gates[] = {
-+	[CLK_UART0_APB] = GATE("gate_uart0_apb", 0, CLK_IS_CRITICAL),
-+	[CLK_UART1_APB] = GATE("gate_uart1_apb", 1, 0),
-+	[CLK_UART2_APB] = GATE("gate_uart2_apb", 2, 0),
-+	[CLK_UART0] = GATE("gate_uart0", 4, CLK_IS_CRITICAL),
-+	[CLK_UART1] = GATE("gate_uart1", 5, 0),
-+	[CLK_UART2] = GATE("gate_uart2", 6, 0),
-+};
-+
-+static const struct sf19a2890_periphcrm_data sf19a2890_uart_crm =
-+	CRM_DATA(uart);
-+
-+#define SINGLE_CRM(_name)						\
-+	static const struct sf19a2890_periphcrm_gate sf19a2890_##_name##_gates[] = { \
-+		GATE("gate_" #_name, 0, 0),				\
-+	};								\
-+	static const struct sf19a2890_periphcrm_data sf19a2890_##_name##_crm = \
-+		CRM_DATA(_name)
-+
-+SINGLE_CRM(i2c0);
-+SINGLE_CRM(pwm);
-+SINGLE_CRM(timer);
-+SINGLE_CRM(wdt);
-+SINGLE_CRM(gpio);
-+
-+static const struct regmap_config sf19a2890_periphcrm_regmap_config = {
-+	.reg_bits = 32,
-+	.val_bits = 32,
-+	.reg_stride = 4,
-+	.max_register = REG_BOE,
-+};
-+
-+static DEFINE_IDA(sf19a2890_periphcrm_ida);
-+
-+static void sf19a2890_periphcrm_ida_free(void *data)
-+{
-+	ida_free(&sf19a2890_periphcrm_ida, (uintptr_t)data);
-+}
-+
-+static int sf19a2890_periphcrm_probe(struct platform_device *pdev)
-+{
-+	const struct sf19a2890_periphcrm_data *data;
-+	struct sf19a2890_periphclk *gates;
-+	struct sf19a2890_periphcrm *crm;
-+	struct device *dev = &pdev->dev;
-+	struct auxiliary_device *adev;
++struct sf19a2890_periphrst {
++	struct reset_controller_dev rcdev;
 +	struct regmap *regmap;
-+	unsigned int i;
-+	int ret, id;
++	const u32 *masks;
++};
 +
-+	data = device_get_match_data(dev);
-+	if (!data)
-+		return -EINVAL;
-+
-+	crm = devm_kzalloc_flex(dev, *crm, clk_data.hws, data->num_gates);
-+	if (!crm)
-+		return -ENOMEM;
-+
-+	crm->clk_data.num = data->num_gates;
-+
-+	gates = devm_kzalloc_objs(dev, *gates, data->num_gates);
-+	if (!gates)
-+		return -ENOMEM;
-+
-+	crm->base = devm_platform_ioremap_resource(pdev, 0);
-+	if (IS_ERR(crm->base))
-+		return PTR_ERR(crm->base);
-+
-+	/* For the reset driver, which finds it with dev_get_regmap() */
-+	regmap = devm_regmap_init_mmio(dev, crm->base,
-+				       &sf19a2890_periphcrm_regmap_config);
-+	if (IS_ERR(regmap))
-+		return PTR_ERR(regmap);
-+
-+	spin_lock_init(&crm->lock);
-+
-+	for (i = 0; i < data->num_gates; i++)
-+		crm->valid_gates |= BIT(data->gates[i].bit);
-+
-+	for (i = 0; i < data->num_gates; i++) {
-+		const struct clk_parent_data parent = { .index = i };
-+		struct clk_init_data init = {
-+			.name = data->gates[i].name,
-+			.ops = &sf19a2890_periphclk_ops,
-+			.parent_data = &parent,
-+			.num_parents = 1,
-+			.flags = data->gates[i].flags,
-+		};
-+
-+		gates[i].crm = crm;
-+		gates[i].idx = data->gates[i].bit;
-+		gates[i].hw.init = &init;
-+		crm->clk_data.hws[i] = &gates[i].hw;
-+
-+		ret = devm_clk_hw_register(dev, &gates[i].hw);
-+		if (ret)
-+			return dev_err_probe(dev, ret,
-+					     "failed to register gate %u\n", i);
-+	}
-+
-+	ret = devm_of_clk_add_hw_provider(dev, of_clk_hw_onecell_get,
-+					  &crm->clk_data);
-+	if (ret)
-+		return ret;
-+
-+	/* Each block gets a reset device of its own, so they need distinct IDs */
-+	id = ida_alloc(&sf19a2890_periphcrm_ida, GFP_KERNEL);
-+	if (id < 0)
-+		return id;
-+
-+	ret = devm_add_action_or_reset(dev, sf19a2890_periphcrm_ida_free,
-+				       (void *)(uintptr_t)id);
-+	if (ret)
-+		return ret;
-+
-+	adev = __devm_auxiliary_device_create(dev, KBUILD_MODNAME, "reset",
-+					      NULL, id);
-+	if (!adev)
-+		return dev_err_probe(dev, -ENODEV, "failed to create the reset device\n");
-+
-+	return 0;
++static inline struct sf19a2890_periphrst *
++rcdev_to_periphrst(struct reset_controller_dev *rcdev)
++{
++	return container_of(rcdev, struct sf19a2890_periphrst, rcdev);
 +}
 +
-+static const struct of_device_id sf19a2890_periphcrm_dt_ids[] = {
-+	{ .compatible = "siflower,sf19a2890-gmac-crm", .data = &sf19a2890_gmac_crm },
-+	{ .compatible = "siflower,sf19a2890-gpio-crm", .data = &sf19a2890_gpio_crm },
-+	{ .compatible = "siflower,sf19a2890-i2c-crm", .data = &sf19a2890_i2c0_crm },
-+	{ .compatible = "siflower,sf19a2890-pwm-crm", .data = &sf19a2890_pwm_crm },
-+	{ .compatible = "siflower,sf19a2890-rf-crm", .data = &sf19a2890_rf_crm },
-+	{ .compatible = "siflower,sf19a2890-spi-crm", .data = &sf19a2890_spi_crm },
-+	{ .compatible = "siflower,sf19a2890-timer-crm", .data = &sf19a2890_timer_crm },
-+	{ .compatible = "siflower,sf19a2890-uart-crm", .data = &sf19a2890_uart_crm },
-+	{ .compatible = "siflower,sf19a2890-usb-crm", .data = &sf19a2890_usb_crm },
-+	{ .compatible = "siflower,sf19a2890-wdt-crm", .data = &sf19a2890_wdt_crm },
-+	{ .compatible = "siflower,sf19a2890-wlan24-crm", .data = &sf19a2890_wlan24_crm },
-+	{ .compatible = "siflower,sf19a2890-wlan5-crm", .data = &sf19a2890_wlan5_crm },
++static int sf19a2890_periphrst_update(struct reset_controller_dev *rcdev,
++				      unsigned long id, bool assert)
++{
++	struct sf19a2890_periphrst *rst = rcdev_to_periphrst(rcdev);
++	u32 mask = rst->masks[id];
++
++	return regmap_update_bits(rst->regmap, REG_RESET, mask,
++				  assert ? mask : 0);
++}
++
++static int sf19a2890_periphrst_assert(struct reset_controller_dev *rcdev,
++				      unsigned long id)
++{
++	return sf19a2890_periphrst_update(rcdev, id, true);
++}
++
++static int sf19a2890_periphrst_deassert(struct reset_controller_dev *rcdev,
++					unsigned long id)
++{
++	return sf19a2890_periphrst_update(rcdev, id, false);
++}
++
++static int sf19a2890_periphrst_status(struct reset_controller_dev *rcdev,
++				      unsigned long id)
++{
++	struct sf19a2890_periphrst *rst = rcdev_to_periphrst(rcdev);
++	u32 reg;
++	int ret;
++
++	ret = regmap_read(rst->regmap, REG_RESET, &reg);
++	if (ret)
++		return ret;
++
++	return !!(reg & rst->masks[id]);
++}
++
++static const struct reset_control_ops sf19a2890_periphrst_ops = {
++	.assert = sf19a2890_periphrst_assert,
++	.deassert = sf19a2890_periphrst_deassert,
++	.status = sf19a2890_periphrst_status,
++};
++
++#define RST_DATA(_name)							\
++	static const struct sf19a2890_periphrst_data sf19a2890_##_name##_rst = { \
++		.masks = sf19a2890_##_name##_masks,			\
++		.num_resets = ARRAY_SIZE(sf19a2890_##_name##_masks),	\
++	}
++
++static const u32 sf19a2890_single_masks[] = { BIT(0) };
++
++RST_DATA(single);
++
++/* The two sides of an asynchronous AXI bridge */
++static const u32 sf19a2890_gmac_masks[] = { [RST_GMAC] = GENMASK(1, 0) };
++
++RST_DATA(gmac);
++
++/* The AXI slave, AXI master and platform domains */
++static const u32 sf19a2890_wlan_masks[] = { GENMASK(2, 0) };
++
++RST_DATA(wlan);
++
++/* The DWC2 controller's clock domains, then the PHY's */
++static const u32 sf19a2890_usb_masks[] = {
++	[RST_USB] = GENMASK(2, 0),
++	[RST_USB_PHY_POR] = BIT(3),
++	[RST_USB_PHY] = BIT(4),
++};
++
++RST_DATA(usb);
++
++/* The PL022's PRESETn and nSSPRST */
++static const u32 sf19a2890_spi_masks[] = { [RST_SPI] = GENMASK(5, 4) };
++
++RST_DATA(spi);
++
++/* Each PL011's PRESETn and nUARTRST */
++static const u32 sf19a2890_uart_masks[] = {
++	[RST_UART0] = BIT(0) | BIT(4),
++	[RST_UART1] = BIT(1) | BIT(5),
++	[RST_UART2] = BIT(2) | BIT(6),
++};
++
++RST_DATA(uart);
++
++static const struct of_device_id sf19a2890_periphrst_ids[] = {
++	{ .compatible = "siflower,sf19a2890-gmac-crm", .data = &sf19a2890_gmac_rst },
++	{ .compatible = "siflower,sf19a2890-gpio-crm", .data = &sf19a2890_single_rst },
++	{ .compatible = "siflower,sf19a2890-i2c-crm", .data = &sf19a2890_single_rst },
++	{ .compatible = "siflower,sf19a2890-pwm-crm", .data = &sf19a2890_single_rst },
++	{ .compatible = "siflower,sf19a2890-rf-crm", .data = &sf19a2890_wlan_rst },
++	{ .compatible = "siflower,sf19a2890-spi-crm", .data = &sf19a2890_spi_rst },
++	{ .compatible = "siflower,sf19a2890-timer-crm", .data = &sf19a2890_single_rst },
++	{ .compatible = "siflower,sf19a2890-uart-crm", .data = &sf19a2890_uart_rst },
++	{ .compatible = "siflower,sf19a2890-usb-crm", .data = &sf19a2890_usb_rst },
++	{ .compatible = "siflower,sf19a2890-wdt-crm", .data = &sf19a2890_single_rst },
++	{ .compatible = "siflower,sf19a2890-wlan24-crm", .data = &sf19a2890_wlan_rst },
++	{ .compatible = "siflower,sf19a2890-wlan5-crm", .data = &sf19a2890_wlan_rst },
 +	{ /* sentinel */ }
 +};
 +
-+static struct platform_driver sf19a2890_periphcrm_driver = {
-+	.probe	= sf19a2890_periphcrm_probe,
-+	.driver = {
-+		.name			= "sf19a2890-periph-crm",
-+		.of_match_table		= sf19a2890_periphcrm_dt_ids,
-+		.suppress_bind_attrs	= true,
-+	},
++static int sf19a2890_periphrst_probe(struct auxiliary_device *adev,
++				     const struct auxiliary_device_id *id)
++{
++	const struct sf19a2890_periphrst_data *data;
++	const struct of_device_id *match;
++	struct sf19a2890_periphrst *rst;
++	struct device *dev = &adev->dev;
++
++	/* The OF node is the parent's, so device_get_match_data() cannot be used */
++	match = of_match_node(sf19a2890_periphrst_ids, dev->of_node);
++	if (!match)
++		return -ENODEV;
++	data = match->data;
++
++	rst = devm_kzalloc_obj(dev, *rst);
++	if (!rst)
++		return -ENOMEM;
++
++	rst->regmap = dev_get_regmap(dev->parent, NULL);
++	if (!rst->regmap)
++		return -ENODEV;
++
++	rst->masks = data->masks;
++	rst->rcdev.owner = THIS_MODULE;
++	rst->rcdev.nr_resets = data->num_resets;
++	rst->rcdev.ops = &sf19a2890_periphrst_ops;
++	rst->rcdev.of_node = dev->of_node;
++	rst->rcdev.dev = dev;
++
++	return devm_reset_controller_register(dev, &rst->rcdev);
++}
++
++static const struct auxiliary_device_id sf19a2890_periphrst_aux_ids[] = {
++	{ .name = "clk_sf19a2890_periphcrm.reset" },
++	{ /* sentinel */ }
 +};
-+builtin_platform_driver(sf19a2890_periphcrm_driver);
++MODULE_DEVICE_TABLE(auxiliary, sf19a2890_periphrst_aux_ids);
++
++static struct auxiliary_driver sf19a2890_periphrst_driver = {
++	.probe = sf19a2890_periphrst_probe,
++	.id_table = sf19a2890_periphrst_aux_ids,
++};
++module_auxiliary_driver(sf19a2890_periphrst_driver);
++
++MODULE_AUTHOR("Chuanhong Guo <gch981213@gmail.com>");
++MODULE_AUTHOR("Joseph Telaak <joseph@telaak.dev>");
++MODULE_DESCRIPTION("Siflower SF19A2890 peripheral reset driver");
++MODULE_LICENSE("GPL");
 
 -- 
 Git-155)
