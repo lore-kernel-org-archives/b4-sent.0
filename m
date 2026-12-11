@@ -1,10 +1,10 @@
 From: Miao Tianzhong <3514767322@qq.com>
-Date: Fri, 11 Dec 2026 13:54:27 +0800
-Subject: [PATCH 1/2] dt-bindings: iio: adc: add NXP PCF8591
+Date: Fri, 11 Dec 2026 13:54:28 +0800
+Subject: [PATCH 2/2] iio: adc: add NXP PCF8591 driver
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261211-iio-pcf8591-v1-v1-1-916dc73e6190@qq.com>
+Message-Id: <20261211-iio-pcf8591-v1-v1-2-916dc73e6190@qq.com>
 References: <20261211-iio-pcf8591-v1-v1-0-916dc73e6190@qq.com>
 In-Reply-To: <20261211-iio-pcf8591-v1-v1-0-916dc73e6190@qq.com>
 To: Jonathan Cameron <jic23@kernel.org>
@@ -12,84 +12,436 @@ Cc: linux-iio@vger.kernel.org, devicetree@vger.kernel.org,
  Guenter Roeck <linux@roeck-us.net>, Aurelien Jarno <aurelien@aurel32.net>, 
  Maxwell Doose <maxwell@maxwelld.cc>, Miao Tianzhong <3514767322@qq.com>
 X-Mailer: b4 0.15.2
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1796968485; l=2000;
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1796968485; l=12730;
  i=3514767322@qq.com; s=default; h=from:subject:message-id;
- bh=Da9TN5ZVHTlGRwnwo02A1FN23+tvN6HhwBPGPSJyaL0=;
- b=h9ujYaFs/gLzarMRd+15UMrzeyNyRWPqqgRgXgLLjkPu0bpcjTB6T6SZMEwzxnahEA55CihAr
- zwfFntvSEaqAFRI7ZvOGbDidagMUn1X4zemIyXIFkti2aHofxDOKPps
+ bh=Ub0IRyxoYGRIUDtFeIcAwfNidLSOm67VXpo5icUKjYY=;
+ b=jAX9AooJ6pACRgRDVCot22R9M1RqAJSQ+hbI+6L/X0HIiFdfyy+bLysK/IT4d+5AnqGsXOSNW
+ FVx2RH3vHZ+BC9D1SjrVtfAmt65dyU/9uKql9sX1hUNGSoQ44Co8T2Y
 X-Developer-Key: i=3514767322@qq.com; a=ed25519;
  pk=VaXiL+9MRiErF9XrJB+1t1IDrfFIVne11twJP7ImNgY=
 X-Endpoint-Received: by B4 Relay for 3514767322@qq.com/default with auth_id=1791
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-Add a devicetree binding for the NXP PCF8591 8-bit A/D and D/A
-converter. The optional vdd-supply describes the supply voltage of the
-chip, and the optional vref-supply the reference voltage used for the
-A/D and D/A conversion.
+The PCF8591 is currently supported by the hwmon driver, although it is
+an A/D converter with a single D/A output. Add an IIO driver for it, so
+that the support can move to the IIO subsystem.
+
+The driver exposes all input configurations as channels: the four
+single-ended inputs and the differential pairs AIN0-AIN1, AIN0-AIN3,
+AIN1-AIN3 and AIN2-AIN3. The analog output is exposed as an output
+voltage channel; its powerdown state is available as an attribute.
+
+The reference voltage is taken from the optional vref-supply; without it
+only raw values are exposed. The optional vdd-supply is enabled when
+present.
+
+The module is named pcf8591-adc so that it does not conflict with the
+existing hwmon module. The hwmon driver will be marked as deprecated
+and removed separately once this driver is accepted.
 
 Signed-off-by: Miao Tianzhong <3514767322@qq.com>
 ---
- .../devicetree/bindings/iio/adc/nxp,pcf8591.yaml   | 52 ++++++++++++++++++++++
- 1 file changed, 52 insertions(+)
+ drivers/iio/adc/Kconfig       |  10 ++
+ drivers/iio/adc/Makefile      |   1 +
+ drivers/iio/adc/pcf8591-adc.c | 357 ++++++++++++++++++++++++++++++++++++++++++
+ 3 files changed, 368 insertions(+)
 
-diff --git a/Documentation/devicetree/bindings/iio/adc/nxp,pcf8591.yaml b/Documentation/devicetree/bindings/iio/adc/nxp,pcf8591.yaml
+diff --git a/drivers/iio/adc/Kconfig b/drivers/iio/adc/Kconfig
+index a802d8ee4dd9..3ac74385ac74 100644
+--- a/drivers/iio/adc/Kconfig
++++ b/drivers/iio/adc/Kconfig
+@@ -1391,6 +1391,16 @@ config PALMAS_GPADC
+ 	  is used in smartphones and tablets and supports a 16 channel
+ 	  general purpose ADC.
+ 
++config PCF8591_ADC
++	tristate "NXP PCF8591 8-bit ADC/DAC driver"
++	depends on I2C
++	help
++	  Say yes here to build support for the NXP (formerly Philips)
++	  PCF8591 4-channel 8-bit ADC and 1-channel 8-bit DAC over I2C.
++
++	  To compile this driver as a module, choose M here: the module
++	  will be called pcf8591-adc.
++
+ config QCOM_VADC_COMMON
+ 	tristate
+ 
+diff --git a/drivers/iio/adc/Makefile b/drivers/iio/adc/Makefile
+index 9e82c21dbd37..99fa4521ffb4 100644
+--- a/drivers/iio/adc/Makefile
++++ b/drivers/iio/adc/Makefile
+@@ -120,6 +120,7 @@ obj-$(CONFIG_NXP_SAR_ADC) += nxp-sar-adc.o
+ obj-$(CONFIG_PAC1921) += pac1921.o
+ obj-$(CONFIG_PAC1934) += pac1934.o
+ obj-$(CONFIG_PALMAS_GPADC) += palmas_gpadc.o
++obj-$(CONFIG_PCF8591_ADC) += pcf8591-adc.o
+ obj-$(CONFIG_QCOM_PM8XXX_XOADC) += qcom-pm8xxx-xoadc.o
+ obj-$(CONFIG_QCOM_SPMI_ADC5) += qcom-spmi-adc5.o
+ obj-$(CONFIG_QCOM_SPMI_ADC5_GEN3) += qcom-spmi-adc5-gen3.o
+diff --git a/drivers/iio/adc/pcf8591-adc.c b/drivers/iio/adc/pcf8591-adc.c
 new file mode 100644
-index 000000000000..488d2f55012e
+index 000000000000..e7613652d0b3
 --- /dev/null
-+++ b/Documentation/devicetree/bindings/iio/adc/nxp,pcf8591.yaml
-@@ -0,0 +1,52 @@
-+# SPDX-License-Identifier: (GPL-2.0-only OR BSD-2-Clause)
-+%YAML 1.2
-+---
-+$id: http://devicetree.org/schemas/iio/adc/nxp,pcf8591.yaml#
-+$schema: http://devicetree.org/meta-schemas/core.yaml#
++++ b/drivers/iio/adc/pcf8591-adc.c
+@@ -0,0 +1,357 @@
++// SPDX-License-Identifier: GPL-2.0-or-later
++/*
++ * NXP PCF8591 8-bit A/D and D/A converter IIO driver
++ *
++ * Based on drivers/hwmon/pcf8591.c:
++ * Copyright (C) 2001-2004 Aurelien Jarno <aurelien@aurel32.net>
++ *
++ * Datasheet: https://www.nxp.com/docs/en/data-sheet/PCF8591.pdf
++ */
 +
-+title: NXP PCF8591 8-bit A/D and D/A converter
++#include <linux/array_size.h>
++#include <linux/bitfield.h>
++#include <linux/bitops.h>
++#include <linux/bits.h>
++#include <linux/cleanup.h>
++#include <linux/dev_printk.h>
++#include <linux/err.h>
++#include <linux/i2c.h>
++#include <linux/kstrtox.h>
++#include <linux/mod_devicetable.h>
++#include <linux/module.h>
++#include <linux/mutex.h>
++#include <linux/regulator/consumer.h>
++#include <linux/sysfs.h>
++#include <linux/units.h>
 +
-+maintainers:
-+  - Miao Tianzhong <3514767322@qq.com>
++#include <linux/iio/iio.h>
 +
-+description: |
-+  The PCF8591 is an 8-bit A/D and D/A converter with four analog inputs and
-+  one analog output, controlled over I2C. The analog inputs can be used as
-+  single-ended or differential inputs.
++#define PCF8591_ADC_RESOLUTION		8
 +
-+properties:
-+  compatible:
-+    const: nxp,pcf8591
++/*
++ * The PCF8591 control byte:
++ *      7    6    5    4    3    2    1    0
++ *   |  0 |AOEF|   AIP   |  0 |AINC|  AICH   |
++ */
++#define PCF8591_CONTROL_AOEF		BIT(6)
++#define PCF8591_CONTROL_AIP_MASK	GENMASK(5, 4)
++#define PCF8591_CONTROL_AICH_MASK	GENMASK(1, 0)
++#define PCF8591_CONTROL_MUX_MASK	(PCF8591_CONTROL_AIP_MASK | \
++					 PCF8591_CONTROL_AICH_MASK)
 +
-+  reg:
-+    maxItems: 1
++/* Analog input programming modes */
++#define PCF8591_AIP_4_SINGLE		0
++#define PCF8591_AIP_3_DIFF		1
++#define PCF8591_AIP_MIXED		2
++#define PCF8591_AIP_2_DIFF		3
 +
-+  vdd-supply:
-+    description: |
-+      Supply voltage for the chip. When present, the driver enables it
-+      during probe.
++/* Combined AIP and AICH fields selecting one input configuration */
++#define PCF8591_MUX(_aip, _aich) \
++	(FIELD_PREP_CONST(PCF8591_CONTROL_AIP_MASK, _aip) | (_aich))
 +
-+  vref-supply:
-+    description: |
-+      Reference voltage for the A/D and D/A conversion. When present, the
-+      driver reports the scale for the exposed channels.
++struct pcf8591_state {
++	struct i2c_client *client;
++	struct mutex lock;	/* protects control/aout and I2C transfers */
++	int vref_mv;
++	u8 control;
++	u8 aout;
++};
 +
-+required:
-+  - compatible
-+  - reg
++static int pcf8591_read_adc(struct pcf8591_state *st,
++			    const struct iio_chan_spec *chan, int *val)
++{
++	u8 control;
++	int ret;
 +
-+additionalProperties: false
++	guard(mutex)(&st->lock);
 +
-+examples:
-+  - |
-+    i2c {
-+        #address-cells = <1>;
-+        #size-cells = <0>;
++	control = (st->control & ~PCF8591_CONTROL_MUX_MASK) | chan->address;
++	if (control != st->control) {
++		ret = i2c_smbus_write_byte(st->client, control);
++		if (ret)
++			return ret;
++		st->control = control;
++	}
 +
-+        adc@48 {
-+            compatible = "nxp,pcf8591";
-+            reg = <0x48>;
-+            vdd-supply = <&vcc_3v3>;
-+            vref-supply = <&vcc_3v3>;
-+        };
-+    };
++	/*
++	 * The first byte read is the result of the previous conversion
++	 * cycle; the second one belongs to the channel selected above.
++	 */
++	ret = i2c_smbus_read_byte(st->client);
++	if (ret < 0)
++		return ret;
++	ret = i2c_smbus_read_byte(st->client);
++	if (ret < 0)
++		return ret;
++
++	if (chan->differential)
++		*val = sign_extend32(ret, PCF8591_ADC_RESOLUTION - 1);
++	else
++		*val = ret;
++
++	return 0;
++}
++
++static int pcf8591_read_raw(struct iio_dev *indio_dev,
++			    const struct iio_chan_spec *chan, int *val,
++			    int *val2, long mask)
++{
++	struct pcf8591_state *st = iio_priv(indio_dev);
++	int ret;
++
++	switch (mask) {
++	case IIO_CHAN_INFO_RAW:
++		if (chan->output) {
++			guard(mutex)(&st->lock);
++			*val = st->aout;
++			return IIO_VAL_INT;
++		}
++
++		ret = pcf8591_read_adc(st, chan, val);
++		if (ret)
++			return ret;
++
++		return IIO_VAL_INT;
++
++	case IIO_CHAN_INFO_SCALE:
++		*val = st->vref_mv;
++		*val2 = PCF8591_ADC_RESOLUTION;
++		return IIO_VAL_FRACTIONAL_LOG2;
++
++	default:
++		return -EINVAL;
++	}
++}
++
++static int pcf8591_write_raw(struct iio_dev *indio_dev,
++			     const struct iio_chan_spec *chan, int val,
++			     int val2, long mask)
++{
++	struct pcf8591_state *st = iio_priv(indio_dev);
++	int ret;
++
++	if (mask != IIO_CHAN_INFO_RAW || !chan->output)
++		return -EINVAL;
++
++	if (val < 0 || val > U8_MAX || val2 != 0)
++		return -EINVAL;
++
++	guard(mutex)(&st->lock);
++
++	ret = i2c_smbus_write_byte_data(st->client, st->control, val);
++	if (ret)
++		return ret;
++
++	st->aout = val;
++	return 0;
++}
++
++static ssize_t pcf8591_dac_powerdown_show(struct iio_dev *indio_dev,
++					  uintptr_t private,
++					  const struct iio_chan_spec *chan,
++					  char *buf)
++{
++	struct pcf8591_state *st = iio_priv(indio_dev);
++	bool powerdown;
++
++	scoped_guard(mutex, &st->lock)
++		powerdown = !(st->control & PCF8591_CONTROL_AOEF);
++
++	return sysfs_emit(buf, "%d\n", powerdown);
++}
++
++static ssize_t pcf8591_dac_powerdown_store(struct iio_dev *indio_dev,
++					   uintptr_t private,
++					   const struct iio_chan_spec *chan,
++					   const char *buf, size_t len)
++{
++	struct pcf8591_state *st = iio_priv(indio_dev);
++	bool powerdown;
++	u8 control;
++	int ret;
++
++	ret = kstrtobool(buf, &powerdown);
++	if (ret)
++		return ret;
++
++	guard(mutex)(&st->lock);
++
++	if (powerdown)
++		control = st->control & ~PCF8591_CONTROL_AOEF;
++	else
++		control = st->control | PCF8591_CONTROL_AOEF;
++
++	ret = i2c_smbus_write_byte_data(st->client, control, st->aout);
++	if (ret)
++		return ret;
++
++	st->control = control;
++	return len;
++}
++
++static const struct iio_chan_spec_ext_info pcf8591_dac_ext_info[] = {
++	{
++		.name = "powerdown",
++		.read = pcf8591_dac_powerdown_show,
++		.write = pcf8591_dac_powerdown_store,
++		.shared = IIO_SEPARATE,
++	},
++	{ }
++};
++
++#define PCF8591_CHAN_SE(_chan, _mux, _shared) {			\
++	.type = IIO_VOLTAGE,						\
++	.indexed = 1,							\
++	.channel = (_chan),						\
++	.address = (_mux),						\
++	.info_mask_separate = BIT(IIO_CHAN_INFO_RAW),			\
++	.info_mask_shared_by_type = (_shared),				\
++	.datasheet_name = "AIN" #_chan,					\
++}
++
++#define PCF8591_CHAN_DIFF(_chan, _chan2, _mux, _shared) {		\
++	.type = IIO_VOLTAGE,						\
++	.differential = 1,						\
++	.indexed = 1,							\
++	.channel = (_chan),						\
++	.channel2 = (_chan2),						\
++	.address = (_mux),						\
++	.info_mask_separate = BIT(IIO_CHAN_INFO_RAW),			\
++	.info_mask_shared_by_type = (_shared),				\
++	.datasheet_name = "AIN" #_chan "-AIN" #_chan2,			\
++}
++
++#define PCF8591_CHAN_DAC(_shared) {					\
++	.type = IIO_VOLTAGE,						\
++	.indexed = 1,							\
++	.output = 1,							\
++	.channel = 0,							\
++	.info_mask_separate = BIT(IIO_CHAN_INFO_RAW),			\
++	.info_mask_shared_by_type = (_shared),				\
++	.ext_info = pcf8591_dac_ext_info,				\
++	.datasheet_name = "AOUT",					\
++}
++
++static const struct iio_chan_spec pcf8591_channels[] = {
++	PCF8591_CHAN_SE(0, PCF8591_MUX(PCF8591_AIP_4_SINGLE, 0), 0),
++	PCF8591_CHAN_SE(1, PCF8591_MUX(PCF8591_AIP_4_SINGLE, 1), 0),
++	PCF8591_CHAN_SE(2, PCF8591_MUX(PCF8591_AIP_4_SINGLE, 2), 0),
++	PCF8591_CHAN_SE(3, PCF8591_MUX(PCF8591_AIP_4_SINGLE, 3), 0),
++	PCF8591_CHAN_DIFF(0, 1, PCF8591_MUX(PCF8591_AIP_2_DIFF, 0), 0),
++	PCF8591_CHAN_DIFF(0, 3, PCF8591_MUX(PCF8591_AIP_3_DIFF, 0), 0),
++	PCF8591_CHAN_DIFF(1, 3, PCF8591_MUX(PCF8591_AIP_3_DIFF, 1), 0),
++	PCF8591_CHAN_DIFF(2, 3, PCF8591_MUX(PCF8591_AIP_3_DIFF, 2), 0),
++	PCF8591_CHAN_DAC(0),
++};
++
++static const struct iio_chan_spec pcf8591_channels_with_scale[] = {
++	PCF8591_CHAN_SE(0, PCF8591_MUX(PCF8591_AIP_4_SINGLE, 0),
++			BIT(IIO_CHAN_INFO_SCALE)),
++	PCF8591_CHAN_SE(1, PCF8591_MUX(PCF8591_AIP_4_SINGLE, 1),
++			BIT(IIO_CHAN_INFO_SCALE)),
++	PCF8591_CHAN_SE(2, PCF8591_MUX(PCF8591_AIP_4_SINGLE, 2),
++			BIT(IIO_CHAN_INFO_SCALE)),
++	PCF8591_CHAN_SE(3, PCF8591_MUX(PCF8591_AIP_4_SINGLE, 3),
++			BIT(IIO_CHAN_INFO_SCALE)),
++	PCF8591_CHAN_DIFF(0, 1, PCF8591_MUX(PCF8591_AIP_2_DIFF, 0),
++			  BIT(IIO_CHAN_INFO_SCALE)),
++	PCF8591_CHAN_DIFF(0, 3, PCF8591_MUX(PCF8591_AIP_3_DIFF, 0),
++			  BIT(IIO_CHAN_INFO_SCALE)),
++	PCF8591_CHAN_DIFF(1, 3, PCF8591_MUX(PCF8591_AIP_3_DIFF, 1),
++			  BIT(IIO_CHAN_INFO_SCALE)),
++	PCF8591_CHAN_DIFF(2, 3, PCF8591_MUX(PCF8591_AIP_3_DIFF, 2),
++			  BIT(IIO_CHAN_INFO_SCALE)),
++	PCF8591_CHAN_DAC(BIT(IIO_CHAN_INFO_SCALE)),
++};
++
++static const struct iio_info pcf8591_info = {
++	.read_raw = pcf8591_read_raw,
++	.write_raw = pcf8591_write_raw,
++};
++
++static int pcf8591_probe(struct i2c_client *client)
++{
++	struct device *dev = &client->dev;
++	struct iio_dev *indio_dev;
++	struct pcf8591_state *st;
++	int ret;
++
++	if (!i2c_check_functionality(client->adapter,
++				     I2C_FUNC_SMBUS_BYTE |
++				     I2C_FUNC_SMBUS_BYTE_DATA))
++		return -EOPNOTSUPP;
++
++	indio_dev = devm_iio_device_alloc(dev, sizeof(*st));
++	if (!indio_dev)
++		return -ENOMEM;
++
++	st = iio_priv(indio_dev);
++	st->client = client;
++
++	ret = devm_mutex_init(dev, &st->lock);
++	if (ret)
++		return ret;
++
++	ret = devm_regulator_get_enable_optional(dev, "vdd");
++	if (ret < 0 && ret != -ENODEV)
++		return dev_err_probe(dev, ret, "failed to enable vdd supply\n");
++
++	ret = devm_regulator_get_enable_read_voltage(dev, "vref");
++	if (ret < 0 && ret != -ENODEV)
++		return dev_err_probe(dev, ret, "failed to get vref voltage\n");
++
++	if (ret >= 0) {
++		st->vref_mv = ret / (MICRO / MILLI);
++		if (!st->vref_mv)
++			return dev_err_probe(dev, -EINVAL, "invalid vref voltage\n");
++		indio_dev->channels = pcf8591_channels_with_scale;
++		indio_dev->num_channels = ARRAY_SIZE(pcf8591_channels_with_scale);
++	} else {
++		indio_dev->channels = pcf8591_channels;
++		indio_dev->num_channels = ARRAY_SIZE(pcf8591_channels);
++	}
++
++	indio_dev->name = "pcf8591";
++	indio_dev->modes = INDIO_DIRECT_MODE;
++	indio_dev->info = &pcf8591_info;
++
++	/*
++	 * Enable the analog output with an initial value of 0 and select
++	 * single-ended channel 0.
++	 */
++	st->control = PCF8591_CONTROL_AOEF | PCF8591_MUX(PCF8591_AIP_4_SINGLE, 0);
++	st->aout = 0;
++
++	ret = i2c_smbus_write_byte_data(client, st->control, st->aout);
++	if (ret)
++		return dev_err_probe(dev, ret, "failed to initialize chip\n");
++
++	return devm_iio_device_register(dev, indio_dev);
++}
++
++static const struct of_device_id pcf8591_of_match[] = {
++	{ .compatible = "nxp,pcf8591" },
++	{ }
++};
++MODULE_DEVICE_TABLE(of, pcf8591_of_match);
++
++static const struct i2c_device_id pcf8591_id[] = {
++	{ .name = "pcf8591" },
++	{ }
++};
++MODULE_DEVICE_TABLE(i2c, pcf8591_id);
++
++static struct i2c_driver pcf8591_driver = {
++	.driver = {
++		.name = "pcf8591-adc",
++		.of_match_table = pcf8591_of_match,
++	},
++	.probe = pcf8591_probe,
++	.id_table = pcf8591_id,
++};
++module_i2c_driver(pcf8591_driver);
++
++MODULE_AUTHOR("Aurelien Jarno <aurelien@aurel32.net>");
++MODULE_AUTHOR("Miao Tianzhong <3514767322@qq.com>");
++MODULE_DESCRIPTION("NXP PCF8591 8-bit ADC/DAC IIO driver");
++MODULE_LICENSE("GPL");
 
 -- 
 2.56.1
