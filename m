@@ -1,143 +1,618 @@
-From: Quinn Valencia Cecil <qnncecil@gmail.com>
-Date: Fri, 11 Dec 2026 12:33:41 -0600
-Subject: [PATCH] drm/vblank: Fix vblank count jumps from early restore
- timestamps
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
-Content-Transfer-Encoding: 8bit
-Message-Id: <20261211-vblank-restore-signed-v1-1-577106b6ecd7@gmail.com>
-X-B4-Tracking: v=1; b=H4sIAAAAAAAC/yWMSw6DMAwFr4K8rlWCVAS9StVFPgbcT4JsQJUQd
- 2/SLufpzeygJEwK12oHoY2VU8xgThX4ycaRkENmaOqmNY0xuLmXjU8U0iUJofIYKeDQkWl7d6m
- 70EN2Z6GBP7/u7f5nXd2D/FJi5eGsEjqx0U9lSsIjx3OQNy48w3F8AeLv/wyaAAAA
-X-Change-ID: 20261211-vblank-restore-signed-f8e169b508d9
-To: Maarten Lankhorst <maarten.lankhorst@linux.intel.com>, 
- Maxime Ripard <mripard@kernel.org>, Thomas Zimmermann <tzimmermann@suse.de>, 
- David Airlie <airlied@gmail.com>, Simona Vetter <simona@ffwll.ch>
-Cc: =?utf-8?q?Ville_Syrj=C3=A4l=C3=A4?= <ville.syrjala@linux.intel.com>, 
- Jani Nikula <jani.nikula@linux.intel.com>, 
- Aaron Erhardt <aer@tuxedocomputers.com>, 
- Werner Sembach <wse@tuxedocomputers.com>, intel-gfx@lists.freedesktop.org, 
- linux-kernel@vger.kernel.org, dri-devel@lists.freedesktop.org, 
- stable@vger.kernel.org, Quinn Valencia Cecil <qnncecil@gmail.com>
-X-Mailer: b4 0.15.2
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1797014023; l=4785;
- i=qnncecil@gmail.com; s=20261211; h=from:subject:message-id;
- bh=dxMWFyoxcRtH9Y0ILI9xvQZSNv7/Va03ilCWTxg22e8=;
- b=4GnLs/X+fy1CcpVTTo45530q8y+MAIYXuz1CkZ7fpMITgucL9EFvt8WGMw0Tj07qtlMWX6Gmr
- SF6ficctFGDAODdIdYYzKD83Mzzc/ZYOQiERUqOJjBRmzyAyJJEVse1
-X-Developer-Key: i=qnncecil@gmail.com; a=ed25519;
- pk=8XBmUGk294cORClB3MXLETF1hYW2BweN2ETCto6fNBU=
-X-Endpoint-Received: by B4 Relay for qnncecil@gmail.com/20261211 with auth_id=1845
+Content-Transfer-Encoding: 7bit
+Message-Id: <20261211-tls-rxlist-rmem-v5-1-eae844a31dff@certik.com>
+X-B4-Tracking: v=1; b=H4sIAP9KHGsC/yWMQQ6CMBBFr0Jm7SS0EQWvYli0ZZCa0pqZakgId
+ 7fV5Xv5/+0gxJ4Ebs0OTB8vPsUC3akBt5j4IPRTYdCtviitFOYgyFvwkpFXWtH1s9HXfjgPXQv
+ l9WKa/fYr3iFShvEv5W2f5HJt1Zk1QmjZRLdUJRSnnFLA6uE4vpQ22HSYAAAA
+X-Change-ID: 20261211-tls-rxlist-rmem-c8fa27894950
+From: Dickson Wu <dickson.wu@certik.com>
+Date: Fri, 11 Dec 2026 19:07:09 +0000
+Subject: [PATCH net v5] tls: charge decrypted records held on rx_list to
+ the socket
+To: netdev@vger.kernel.org
+Cc: John Fastabend <john.fastabend@gmail.com>, 
+ Jakub Kicinski <kuba@kernel.org>, Sabrina Dubroca <sd@queasysnail.net>, 
+ "David S. Miller" <davem@davemloft.net>, Eric Dumazet <edumazet@kernel.org>, 
+ Paolo Abeni <pabeni@redhat.com>, Willem de Bruijn <willemb@google.com>, 
+ Simon Horman <horms@kernel.org>, Neal Cardwell <ncardwell@google.com>, 
+ Kuniyuki Iwashima <kuniyu@google.com>, Vakul Garg <vakul.garg@nxp.com>, 
+ Shuah Khan <shuah@kernel.org>, linux-kselftest@vger.kernel.org, 
+ security@kernel.org
+X-Mailer: b4 0.16.0
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1797016320; l=20711;
+ i=dickson.wu@certik.com; s=dickson-b4; h=from:subject:message-id;
+ bh=/sfRNvQZAKn4nw+CKE6p7jbKk+g8uEJRwoYAaTKlOa0=;
+ b=6KJP5c1t31L1bPmf74oQ97QR1nSaqRCZ7MMOvBaS9PmW2X6In0mzbZdsX5JNrtg6Ic2IHGUwN
+ 4/XOLuETJTWBUfST/fz9CLPNR5M/mpR6YCmXK03RSkdqLGrIlJ8Tx5g
+X-Developer-Key: i=dickson.wu@certik.com; a=ed25519;
+ pk=fxH7FS4FdojeJSGLJzgKdfO51Rvr4EW30yinj2mc1vg=
+X-Endpoint-Received: by B4 Relay for dickson.wu@certik.com/dickson-b4 with auth_id=1647
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-drm_vblank_restore() estimates how many vblanks were missed while vblank
-interrupts were off from the difference between the current vblank
-timestamp and the last recorded one. That difference is kept in a u64,
-so a negative value wraps around and DIV_ROUND_CLOSEST_ULL() turns it
-into a huge frame count. The vblank counter then jumps forward by
-billions of frames (e.g. 2875957030 at 165 Hz).
+MSG_PEEK can leave decrypted records on rx_list after TLS has consumed
+their encrypted TCP skbs. The cleartext skbs have no socket owner, so
+the memory they hold is not charged to the socket, the TCP memory
+counters or the reader's memcg. A single peek with a large length keeps
+decrypting and pinning records while TCP reopens the window for more,
+which can drive a global OOM that kills processes in other cgroups.
 
-A negative difference happens on Intel hardware with PSR. When PSR stops
-the timing generator, the scanline counter stalls and then jumps back to
-just before the start of active. The last timestamp, sampled just after
-vblank, gets adjusted forward to the next start of active, while the one
-sampled when vblank is enabled again gets adjusted backwards to the
-previous start of active. The difference can be almost a full frame
-negative.
+Charge a newly decrypted skb to the socket when it is retained on
+rx_list. Reject a normal receive reservation if that skb's truesize
+would cross sk_rcvbuf, even if sk_rmem_schedule() could charge more.
+Force one charge for the already decrypted record on failure, then
+stop decrypting. No normal rx_list charge crosses sk_rcvbuf, and only
+one record can be force-charged before repeated peeks stop. A blocking
+MSG_PEEK or MSG_PEEK | MSG_WAITALL can return short at this
+bound while encrypted input remains queued. Later peeks retry the
+reservation, so they can progress once memory becomes available or
+the receive buffer grows; consuming rx_list also clears the forced
+marker.
 
-Userspace waiting for a specific vblank, such as the X server's Present
-extension under a compositor with vsync, then never gets its event
-because the counter has jumped far past the target, and the display
-freezes.
+If forcing that record would take the signed sk_rmem_alloc counter
+past INT_MAX, leave it as the one unowned retained exception. Retry
+charging an unowned list head or tail before any further marked peek
+and stop while it cannot be charged. The marked-peek reservation also
+checks INT_MAX, so the socket counter never wraps from this charge path.
 
-Do the division signed. A result of -1 is expected in the case above and
-means no vblanks were missed. Anything more negative is unexpected, so
-warn once and treat it as 0 as well.
+Synchronous readers that consume full records do not retain the
+cleartext skb. With async crypto, normally reserved records can be
+queued briefly before the same call drains them. Stop and drain when
+charged rx_list memory reaches sk_rcvbuf, so a blocking reader does
+not wait for a record that cannot arrive. If a non-peek async record
+cannot be reserved, drain it without forcing and resume the read;
+charge it only if an error leaves it on rx_list. Account bytes copied
+before that retry so a later async error cannot hide them from the
+caller. Reclaim any unused speculative receive reservation on exit.
 
-Fixes: d0bb96b4be69 ("drm/vblank: Restoring vblank counts after device PM events.")
-Reported-by: Aaron Erhardt <aer@tuxedocomputers.com>
-Closes: https://gitlab.freedesktop.org/drm/i915/kernel/-/issues/15621
-Suggested-by: Ville Syrjälä <ville.syrjala@linux.intel.com>
-Cc: stable@vger.kernel.org
-Signed-off-by: Quinn Valencia Cecil <qnncecil@gmail.com>
+A failed transient reservation stops decryption immediately, so only
+the newest list tail can be unowned at reader exit. Charge at most that
+one tail if an async error leaves it retained.
+
+Clear the forced marker when splice or read_sock frees the last list
+record, so a later partially retained record starts with fresh state.
+
+tls_sw_splice_read() and tls_sw_read_sock() can also put a newly
+decrypted record back at the head of rx_list after a partial read, so
+charge those insertions too. An skb that was charged when it was first
+retained keeps that charge when it is dequeued and requeued, and is not
+charged again.
+
+Send a TCP window update when charged rx_list memory is released.
+Without this, a reader can drain a peeked list and wait for a zero-window
+probe before the sender resumes. Export __tcp_cleanup_rbuf() for modular
+TLS so it can send this ACK without receive-queue dequeue bookkeeping.
+
+Export sk_forced_mem_schedule() so TLS built as a module can use it,
+and add splice and window-update selftests for retained records. The
+window test drains only retained list bytes with a bounded read, then
+checks the sender's advertised window before decrypting another record.
+
+Fixes: 692d7b5d1f91 ("tls: Fix recvmsg() to be able to peek across multiple records")
+Signed-off-by: Dickson Wu <dickson.wu@certik.com>
 ---
-Some background on how I got here. picom (with vsync) kept freezing on
-my Arrow Lake laptop (165 Hz eDP, PSR1), often within minutes of normal
-use. It was always stuck waiting for a Present completion event, and it
-turned out the eDP vblank counter had jumped forward by about 2.9
-billion frames, so the MSC the X server was waiting for never came.
+Changes in v5:
+- Wrap two lines to 80 columns. No functional change.
+- v4: https://lore.kernel.org/r/20261210-tls-rxlist-rmem-v4-1-444a3b8aec19@certik.com
 
-Tracing drm_vblank_restore() showed that the timestamp taken when vblank
-interrupts were turned back on was sometimes almost a full frame earlier
-than the last stored one. Every time, the scanline read back at that
-moment was 1199, one line before active on this 1200-line panel, and it
-only happened with PSR1 active. Ville explained why in the issue: PSR
-stops the timing generator and the scanline counter jumps back to just
-before active, so the new timestamp lands on the previous start of
-active. With the difference stored in a u64, that small negative number
-turned into a huge frame count.
+Changes in v4:
+- Address Sashiko's receive-buffer finding: reject a normal rx_list
+  charge that would cross sk_rcvbuf, allowing at most one forced record.
+- Guard the signed receive counter at INT_MAX; keep an unchargeable
+  record marked and retry either list end before another peek decrypts.
+- Address Sashiko's persistent-peek finding: recheck capacity and
+  reserve before decrypting after a forced peek; reclaim unused reserve.
+- Address Sashiko's async-reader finding: drain rx_list when its charge
+  reaches sk_rcvbuf instead of waiting for another encrypted record.
+- Address Sashiko's async-retry finding: fold decrypted bytes into
+  copied before retrying, so a later error preserves the first count.
+- Adapt peek_window_update to drain only retained bytes under a receive
+  timeout and check the advertised window before decrypting more data.
+- v3: https://lore.kernel.org/r/20261207-ktls-peek-v3b-v3-1-f66fecf64a8d@certik.com
 
-Aaron sent an earlier patch that warned on any negative diff:
-https://lore.kernel.org/lkml/20260108165139.1381835-1-aer@tuxedocomputers.com/
-Now that we know where the -1 comes from, Ville suggested doing the
-division signed, treating -1 as 0 and only warning on anything more
-negative, which is what this patch does.
+Changes in v3:
+- Address the AI review forwarded by Paolo Abeni: bound forced charges
+  across peeks, reopen the TCP window after freeing charged records,
+  and continue async non-peek reads after transient records drain.
+- Export __tcp_cleanup_rbuf() for modular TLS, charge at most the newest
+  unowned tail on async error, and clear the forced marker when splice
+  or read_sock empties the list.
+- Add the peek_window_update selftest.
 
-With it I've had no jumps and no WARN over several hours of use, an
-overnight suspend and docking. An earlier version of the fix also ran
-four days without a jump.
+Changes in v2:
+- Also charge the records that tls_sw_splice_read() and
+  tls_sw_read_sock() put back at the head of rx_list. v1 charged only
+  the recvmsg insertions.
+- Don't charge an skb again when it is requeued with its charge.
+- Add a splice_requeue_rmem test to tools/testing/selftests/net/tls.c.
 
-I used Claude to help with the analysis and the patch; I reviewed and
-tested everything myself.
----
- drivers/gpu/drm/drm_vblank.c | 21 ++++++++++++++++++---
- 1 file changed, 18 insertions(+), 3 deletions(-)
+v2: https://lore.kernel.org/r/20261128-ktls-peek-v2c-v2-1-93d0d386a693@certik.com
+v1: https://lore.kernel.org/r/20261127-ktls-peek-v1-1-244836f9f89e@certik.com
 
-diff --git a/drivers/gpu/drm/drm_vblank.c b/drivers/gpu/drm/drm_vblank.c
-index 258b78a29c..cd6501c646 100644
---- a/drivers/gpu/drm/drm_vblank.c
-+++ b/drivers/gpu/drm/drm_vblank.c
-@@ -1591,7 +1591,7 @@ static void drm_vblank_restore(struct drm_device *dev, unsigned int pipe)
- 	ktime_t t_vblank;
- 	struct drm_vblank_crtc *vblank;
- 	int framedur_ns;
--	u64 diff_ns;
-+	s64 diff_ns;
- 	u32 cur_vblank, diff = 1;
- 	u32 max_vblank_count = drm_max_vblank_count(dev, pipe);
+Tested: net/main 035e85510185, x86_64 UML with KASAN and memcg.
+- CONFIG_TLS=y and CONFIG_TLS=m built W=1 without warnings; the module
+  passed modpost, loaded, and passed peek_window_update (1/1).
+- The built-in TLS selftest suite passed 991/991. The focused window
+  case passed 1/1 and reopened a 58368-byte sender window in 0 ms.
+- A 2048-record peek stopped at 46 bytes and sk_rmem_alloc=266277
+  against sk_rcvbuf=262144.
+- SO_RCVBUFFORCE reported sk_rcvbuf=2147483646; repeated peeks kept
+  sk_rmem_alloc nonnegative and reached 15663160 bytes. After SO_RCVBUF
+  increased, a blocked peek advanced from 147456 to 524288 bytes.
+- A 64 MiB peek/read transfer preserved all data. Repeated peeks under
+  a forced 8 MiB receive buffer, a 1 ms stall recovery, and a 16 MiB
+  tight-memcg normal read completed. No KASAN, BUG or WARNING report
+  occurred in the guest logs.
+
+Not covered: the selected UML TLS AEAD was synchronous, so the async
+non-peek path was reviewed from code but not exercised. TLS device
+offload, the in-kernel tls_sw_read_sock() caller and a dedicated
+tcp_mem[2] limit run were not exercised. The 2 GiB counter edge was
+not reachable in the 768 MiB UML guest; its arithmetic was reviewed
+from code.
+
+This was found and the fix prepared with AI coding tools (OpenAI Codex
+agents, with review by Claude). I went over the analysis, the review
+and the patch before signing off.
+
+ include/net/tls.h                 |   1 +
+ net/ipv4/tcp.c                    |   2 +
+ net/tls/tls_sw.c                  | 149 +++++++++++++++++++++++++++---
+ tools/testing/selftests/net/tls.c | 100 ++++++++++++++++++++
+ 4 files changed, 239 insertions(+), 13 deletions(-)
+
+diff --git a/include/net/tls.h b/include/net/tls.h
+index 0b001b8ab1..c89d5a89f0 100644
+--- a/include/net/tls.h
++++ b/include/net/tls.h
+@@ -138,6 +138,7 @@ struct tls_sw_context_rx {
+ 	u8 async_capable:1;
+ 	u8 zc_capable:1;
+ 	u8 reader_contended:1;
++	u8 rx_list_forced:1;
+ 	bool key_update_pending;
+ 	u8 empty_run;
  
-@@ -1611,8 +1611,23 @@ static void drm_vblank_restore(struct drm_device *dev, unsigned int pipe)
- 					 &t_vblank, false);
+diff --git a/net/ipv4/tcp.c b/net/ipv4/tcp.c
+index 80de376a9d..c970a22913 100644
+--- a/net/ipv4/tcp.c
++++ b/net/ipv4/tcp.c
+@@ -925,6 +925,7 @@ void sk_forced_mem_schedule(struct sock *sk, int size)
  
- 	diff_ns = ktime_to_ns(ktime_sub(t_vblank, vblank->time));
--	if (framedur_ns)
--		diff = DIV_ROUND_CLOSEST_ULL(diff_ns, framedur_ns);
-+	if (framedur_ns) {
-+		s64 frames = DIV_S64_ROUND_CLOSEST(diff_ns, framedur_ns);
+ 	sk_memory_allocated_add(sk, amt);
+ }
++EXPORT_SYMBOL_GPL(sk_forced_mem_schedule);
+ 
+ struct sk_buff *tcp_stream_alloc_skb(struct sock *sk, gfp_t gfp,
+ 				     bool force_schedule)
+@@ -1615,6 +1616,7 @@ void __tcp_cleanup_rbuf(struct sock *sk, int copied)
+ 		tcp_send_ack(sk);
+ 	}
+ }
++EXPORT_SYMBOL_GPL(__tcp_cleanup_rbuf);
+ 
+ void tcp_cleanup_rbuf(struct sock *sk, int copied)
+ {
+diff --git a/net/tls/tls_sw.c b/net/tls/tls_sw.c
+index 5f02d03a2d..14de1af13e 100644
+--- a/net/tls/tls_sw.c
++++ b/net/tls/tls_sw.c
+@@ -1668,7 +1668,7 @@ static void tls_rx_rec_done(struct tls_sw_context_rx *ctx)
+  * true. Further, the records are removed from the rx_list if it is not a peek
+  * case and the record has been consumed completely.
+  */
+-static int process_rx_list(struct tls_sw_context_rx *ctx,
++static int process_rx_list(struct sock *sk, struct tls_sw_context_rx *ctx,
+ 			   struct msghdr *msg,
+ 			   u8 *control,
+ 			   size_t skip,
+@@ -1679,6 +1679,7 @@ static int process_rx_list(struct tls_sw_context_rx *ctx,
+ 	struct sk_buff *skb = skb_peek(&ctx->rx_list);
+ 	struct tls_msg *tlm;
+ 	ssize_t copied = 0;
++	bool freed = false;
+ 	int err;
+ 
+ 	while (skip && skb) {
+@@ -1737,6 +1738,7 @@ static int process_rx_list(struct tls_sw_context_rx *ctx,
+ 
+ 		if (!is_peek) {
+ 			__skb_unlink(skb, &ctx->rx_list);
++			freed |= !!skb->sk;
+ 			consume_skb(skb);
+ 		}
+ 
+@@ -1745,6 +1747,8 @@ static int process_rx_list(struct tls_sw_context_rx *ctx,
+ 	err = 0;
+ 
+ out:
++	if (freed)
++		__tcp_cleanup_rbuf(sk, 1);
+ 	return copied ? : err;
+ more:
+ 	if (more)
+@@ -1840,6 +1844,69 @@ static void tls_rx_reader_unlock(struct sock *sk, struct tls_sw_context_rx *ctx)
+ 	release_sock(sk);
+ }
+ 
++static bool tls_rx_list_charge(struct sock *sk, struct tls_sw_context_rx *ctx,
++			       struct sk_buff *skb, bool retain)
++{
++	unsigned int rmem, rcvbuf, size;
++	bool failed, overflow;
 +
-+		/*
-+		 * The timestamp computed from the scanline position can be up
-+		 * to about a frame too early, e.g. when PSR has stopped the
-+		 * timing generator and the scanline counter has jumped
-+		 * backwards. A diff of -1 thus means no vblanks were missed.
-+		 * Anything more negative is unexpected.
-+		 */
-+		if (frames == -1)
-+			frames = 0;
-+		else if (drm_WARN_ON_ONCE(dev, frames < 0))
-+			frames = 0;
++	if (skb->sk)
++		return false;
 +
-+		diff = frames;
++	rmem = atomic_read(&sk->sk_rmem_alloc);
++	rcvbuf = READ_ONCE(sk->sk_rcvbuf);
++	size = skb->truesize;
++	overflow = size > INT_MAX || rmem > INT_MAX - size;
++	failed = overflow || rmem >= rcvbuf || size > rcvbuf - rmem ||
++		 !sk_rmem_schedule(sk, skb, size);
++	if (failed) {
++		if (retain) {
++			ctx->rx_list_forced = 1;
++			if (overflow)
++				return true;
++			sk_forced_mem_schedule(sk, size);
++		} else {
++			return true;
++		}
 +	}
++	skb_set_owner_r(skb, sk);
++	return failed;
++}
++
++static bool tls_rx_list_add(struct sock *sk, struct tls_sw_context_rx *ctx,
++			    struct sk_buff *skb, bool head, bool retain)
++{
++	bool failed = tls_rx_list_charge(sk, ctx, skb, retain);
++
++	if (head)
++		__skb_queue_head(&ctx->rx_list, skb);
++	else
++		__skb_queue_tail(&ctx->rx_list, skb);
++
++	return failed;
++}
++
++static void tls_rx_list_charge_tail(struct sock *sk,
++				    struct tls_sw_context_rx *ctx)
++{
++	struct sk_buff *skb = skb_peek_tail(&ctx->rx_list);
++
++	if (skb && !skb->sk)
++		tls_rx_list_charge(sk, ctx, skb, true);
++}
++
++static void tls_rx_list_free(struct sock *sk, struct tls_sw_context_rx *ctx,
++			     struct sk_buff *skb)
++{
++	bool charged = !!skb->sk;
++
++	consume_skb(skb);
++	if (charged)
++		__tcp_cleanup_rbuf(sk, 1);
++	if (skb_queue_empty(&ctx->rx_list))
++		ctx->rx_list_forced = 0;
++}
++
+ int tls_sw_recvmsg(struct sock *sk,
+ 		   struct msghdr *msg,
+ 		   size_t len,
+@@ -1861,6 +1928,7 @@ int tls_sw_recvmsg(struct sock *sk,
+ 	bool is_peek = flags & MSG_PEEK;
+ 	bool rx_more = false;
+ 	bool released = true;
++	bool async_retry = false;
+ 	bool zc_capable;
  
+ 	if (unlikely(flags & MSG_ERRQUEUE))
+@@ -1876,12 +1944,15 @@ int tls_sw_recvmsg(struct sock *sk,
+ 		goto end;
  
- 	drm_dbg_vbl(dev,
-
----
-base-commit: 45ae4867a164093be3c14b5840f01bb833481f83
-change-id: 20261211-vblank-restore-signed-f8e169b508d9
-
-Best regards,
---  
-Quinn Valencia Cecil <qnncecil@gmail.com>
+ 	/* Process pending decrypted records. It must be non-zero-copy */
+-	err = process_rx_list(ctx, msg, &control, 0, len, is_peek, &rx_more);
++	err = process_rx_list(sk, ctx, msg, &control, 0, len, is_peek,
++			      &rx_more);
+ 	if (err < 0)
+ 		goto end;
+ 
+ 	/* process_rx_list() will set @control if it processed any records */
+ 	copied = err;
++	if (skb_queue_empty(&ctx->rx_list))
++		ctx->rx_list_forced = 0;
+ 	if (len <= copied || rx_more ||
+ 	    (control && control != TLS_RECORD_TYPE_DATA))
+ 		goto end;
+@@ -1891,6 +1962,7 @@ int tls_sw_recvmsg(struct sock *sk,
+ 
+ 	zc_capable = !is_kvec && !is_peek && ctx->zc_capable;
+ 	decrypted = 0;
++recv_again:
+ 	while (len && (decrypted + copied < target || tls_strp_msg_ready(ctx))) {
+ 		struct tls_decrypt_arg darg;
+ 		int to_decrypt, chunk;
+@@ -1904,6 +1976,33 @@ int tls_sw_recvmsg(struct sock *sk,
+ 
+ 		rxm = strp_msg(tls_strp_msg(ctx));
+ 		tlm = tls_msg(tls_strp_msg(ctx));
++		if (is_peek && ctx->rx_list_forced) {
++			struct sk_buff *head = skb_peek(&ctx->rx_list);
++			struct sk_buff *tail = skb_peek_tail(&ctx->rx_list);
++			unsigned int reserve, rmem;
++
++			if (head && !head->sk) {
++				tls_rx_list_charge(sk, ctx, head, true);
++				if (!head->sk)
++					goto recv_end;
++			}
++			if (tail && !tail->sk) {
++				tls_rx_list_charge(sk, ctx, tail, true);
++				if (!tail->sk)
++					goto recv_end;
++			}
++
++			reserve = max_t(unsigned int,
++					tls_strp_msg(ctx)->truesize,
++					SKB_TRUESIZE(0) + PAGE_SIZE +
++					PAGE_ALIGN(rxm->full_len));
++			rmem = atomic_read(&sk->sk_rmem_alloc);
++
++			if (rmem >= (unsigned int)READ_ONCE(sk->sk_rcvbuf) ||
++			    reserve > INT_MAX || rmem > INT_MAX - reserve ||
++			    !__sk_rmem_schedule(sk, reserve, false))
++				goto recv_end;
++		}
+ 
+ 		to_decrypt = rxm->full_len - prot->overhead_size;
+ 
+@@ -1937,7 +2036,7 @@ int tls_sw_recvmsg(struct sock *sk,
+ 			DEBUG_NET_WARN_ON_ONCE(darg.zc);
+ 			tls_rx_rec_done(ctx);
+ put_on_rx_list_err:
+-			__skb_queue_tail(&ctx->rx_list, darg.skb);
++			tls_rx_list_add(sk, ctx, darg.skb, false, true);
+ 			goto recv_end;
+ 		}
+ 
+@@ -1967,7 +2066,16 @@ int tls_sw_recvmsg(struct sock *sk,
+ put_on_rx_list:
+ 				decrypted += chunk;
+ 				len -= chunk;
+-				__skb_queue_tail(&ctx->rx_list, skb);
++				if (tls_rx_list_add(sk, ctx, skb, false,
++						    !async || is_peek)) {
++					async_retry = async && !is_peek;
++					goto recv_end;
++				}
++				if (atomic_read(&sk->sk_rmem_alloc) >=
++				    READ_ONCE(sk->sk_rcvbuf)) {
++					async_retry = async && !is_peek;
++					goto recv_end;
++				}
+ 				if (unlikely(control != TLS_RECORD_TYPE_DATA))
+ 					break;
+ 				continue;
+@@ -2021,19 +2129,34 @@ int tls_sw_recvmsg(struct sock *sk,
+ 
+ 		/* Drain records from the rx_list & copy if required */
+ 		if (is_peek)
+-			err = process_rx_list(ctx, msg, &control, copied + peeked,
++			err = process_rx_list(sk, ctx, msg, &control,
++					      copied + peeked,
+ 					      decrypted - peeked, is_peek, NULL);
+ 		else
+-			err = process_rx_list(ctx, msg, &control, 0,
++			err = process_rx_list(sk, ctx, msg, &control, 0,
+ 					      async_copy_bytes, is_peek, NULL);
+ 
+ 		/* we could have copied less than we wanted, and possibly nothing */
+ 		decrypted += max(err, 0) - async_copy_bytes;
++		if (async_retry && err >= 0 && len &&
++		    decrypted + copied < target &&
++		    skb_queue_empty(&ctx->rx_list)) {
++			copied += decrypted;
++			decrypted = 0;
++			async_retry = false;
++			async = false;
++			async_copy_bytes = 0;
++			goto recv_again;
++		}
+ 	}
+ 
+ 	copied += decrypted;
+ 
+ end:
++	sk_mem_reclaim(sk);
++	tls_rx_list_charge_tail(sk, ctx);
++	if (skb_queue_empty(&ctx->rx_list))
++		ctx->rx_list_forced = 0;
+ 	tls_rx_reader_unlock(sk, ctx);
+ 	return copied ? : err;
+ }
+@@ -2098,7 +2221,7 @@ ssize_t tls_sw_splice_read(struct socket *sock,  loff_t *ppos,
+ 		if (rxm->full_len)
+ 			break;
+ 
+-		consume_skb(skb);
++		tls_rx_list_free(sk, ctx, skb);
+ 	}
+ 
+ 	chunk = min_t(unsigned int, rxm->full_len, len);
+@@ -2112,14 +2235,14 @@ ssize_t tls_sw_splice_read(struct socket *sock,  loff_t *ppos,
+ 		goto splice_requeue;
+ 	}
+ 
+-	consume_skb(skb);
++	tls_rx_list_free(sk, ctx, skb);
+ 
+ splice_read_end:
+ 	tls_rx_reader_unlock(sk, ctx);
+ 	return copied ? : err;
+ 
+ splice_requeue:
+-	__skb_queue_head(&ctx->rx_list, skb);
++	tls_rx_list_add(sk, ctx, skb, true, true);
+ 	goto splice_read_end;
+ }
+ 
+@@ -2196,7 +2319,7 @@ int tls_sw_read_sock(struct sock *sk, read_descriptor_t *desc,
+ 		 * here instead.
+ 		 */
+ 		if (rxm->full_len == 0) {
+-			consume_skb(skb);
++			tls_rx_list_free(sk, ctx, skb);
+ 			continue;
+ 		}
+ 
+@@ -2210,9 +2333,9 @@ int tls_sw_read_sock(struct sock *sk, read_descriptor_t *desc,
+ 		if (used < rxm->full_len) {
+ 			rxm->offset += used;
+ 			rxm->full_len -= used;
+-			__skb_queue_head(&ctx->rx_list, skb);
++			tls_rx_list_add(sk, ctx, skb, true, true);
+ 		} else {
+-			consume_skb(skb);
++			tls_rx_list_free(sk, ctx, skb);
+ 		}
+ 	}
+ 
+@@ -2221,7 +2344,7 @@ int tls_sw_read_sock(struct sock *sk, read_descriptor_t *desc,
+ 	return copied ? : err;
+ 
+ read_sock_requeue:
+-	__skb_queue_head(&ctx->rx_list, skb);
++	tls_rx_list_add(sk, ctx, skb, true, true);
+ 	goto read_sock_end;
+ }
+ 
+diff --git a/tools/testing/selftests/net/tls.c b/tools/testing/selftests/net/tls.c
+index 59e403b5f1..6891514188 100644
+--- a/tools/testing/selftests/net/tls.c
++++ b/tools/testing/selftests/net/tls.c
+@@ -14,6 +14,7 @@
+ #include <linux/tls.h>
+ #include <linux/tcp.h>
+ #include <linux/socket.h>
++#include <linux/sock_diag.h>
+ 
+ #include <sys/epoll.h>
+ #include <sys/types.h>
+@@ -109,6 +110,15 @@ static void memrnd(void *s, size_t n)
+ 		*byte++ = rand();
+ }
+ 
++static __u32 get_rmem(struct __test_metadata *_metadata, int fd)
++{
++	__u32 meminfo[SK_MEMINFO_VARS] = {};
++	socklen_t len = sizeof(meminfo);
++
++	EXPECT_EQ(getsockopt(fd, SOL_SOCKET, SO_MEMINFO, meminfo, &len), 0);
++	return meminfo[SK_MEMINFO_RMEM_ALLOC];
++}
++
+ static void ulp_sock_pair(struct __test_metadata *_metadata,
+ 			  int *fd, int *cfd, bool *notls)
+ {
+@@ -889,6 +899,96 @@ TEST_F(tls, splice_to_pipe)
+ 	EXPECT_EQ(memcmp(mem_send, mem_recv, send_len), 0);
+ }
+ 
++TEST_F(tls, splice_requeue_rmem)
++{
++	__u32 rmem_before, rmem_first, rmem_second;
++	int send_len = TLS_PAYLOAD_MAX_LEN;
++	char mem_send[TLS_PAYLOAD_MAX_LEN];
++	char mem_recv[TLS_PAYLOAD_MAX_LEN];
++	int p[2];
++
++	if (self->notls)
++		SKIP(return, "no TLS support");
++
++	memrnd(mem_send, sizeof(mem_send));
++	ASSERT_GE(pipe(p), 0);
++	rmem_before = get_rmem(_metadata, self->cfd);
++
++	ASSERT_EQ(send(self->fd, mem_send, send_len, 0), send_len);
++	ASSERT_EQ(splice(self->cfd, NULL, p[1], NULL, 1, 0), 1);
++	ASSERT_EQ(read(p[0], mem_recv, 1), 1);
++	rmem_first = get_rmem(_metadata, self->cfd);
++	EXPECT_GE(rmem_first, rmem_before + send_len);
++
++	ASSERT_EQ(splice(self->cfd, NULL, p[1], NULL, 1, 0), 1);
++	ASSERT_EQ(read(p[0], mem_recv + 1, 1), 1);
++	rmem_second = get_rmem(_metadata, self->cfd);
++	TH_LOG("rmem before=%u first=%u second=%u",
++	       rmem_before, rmem_first, rmem_second);
++	EXPECT_EQ(rmem_second, rmem_first);
++
++	ASSERT_EQ(recv(self->cfd, mem_recv + 2, send_len - 2, MSG_WAITALL),
++		  send_len - 2);
++	EXPECT_EQ(memcmp(mem_send, mem_recv, send_len), 0);
++	EXPECT_EQ(get_rmem(_metadata, self->cfd), rmem_before);
++
++	close(p[0]);
++	close(p[1]);
++}
++
++TEST_F(tls, peek_window_update)
++{
++	char send_buf[TLS_PAYLOAD_MAX_LEN] = {};
++	char peek_buf[512 * 1024];
++	struct tcp_info info = {};
++	struct timeval tv = { .tv_usec = 250000 };
++	__u32 rmem_before, rmem_after;
++	socklen_t info_len;
++	ssize_t peeked = 0;
++	int rcvbuf = 147456;
++	int i;
++
++	if (self->notls)
++		SKIP(return, "no TLS support");
++
++	ASSERT_EQ(setsockopt(self->cfd, SOL_SOCKET, SO_RCVBUF,
++			     &rcvbuf, sizeof(rcvbuf)), 0);
++	for (i = 0; i < 32; i++)
++		ASSERT_EQ(send(self->fd, send_buf, sizeof(send_buf), 0),
++			  sizeof(send_buf));
++
++	for (i = 0; i < 5000; i++) {
++		peeked = recv(self->cfd, peek_buf, sizeof(peek_buf) - 1,
++			      MSG_PEEK | MSG_DONTWAIT);
++		info_len = sizeof(info);
++		ASSERT_EQ(getsockopt(self->fd, IPPROTO_TCP, TCP_INFO,
++				     &info, &info_len), 0);
++		if (!info.tcpi_snd_wnd && info.tcpi_backoff >= 2)
++			break;
++		usleep(1000);
++	}
++	ASSERT_LT(i, 5000);
++	ASSERT_GT(peeked, 0);
++	rmem_before = get_rmem(_metadata, self->cfd);
++	ASSERT_GE(rmem_before, sizeof(send_buf));
++	ASSERT_GT(info.tcpi_notsent_bytes, 0);
++	ASSERT_EQ(setsockopt(self->cfd, SOL_SOCKET, SO_RCVTIMEO,
++			     &tv, sizeof(tv)), 0);
++	ASSERT_EQ(recv(self->cfd, peek_buf, peeked, MSG_WAITALL), peeked);
++	rmem_after = get_rmem(_metadata, self->cfd);
++	for (i = 0; i < 250; i++) {
++		info_len = sizeof(info);
++		ASSERT_EQ(getsockopt(self->fd, IPPROTO_TCP, TCP_INFO,
++				     &info, &info_len), 0);
++		if (info.tcpi_snd_wnd)
++			break;
++		usleep(1000);
++	}
++	TH_LOG("peeked=%zd rmem before=%u after=%u sender window=%u wait=%d ms",
++	       peeked, rmem_before, rmem_after, info.tcpi_snd_wnd, i);
++	EXPECT_LT(i, 250);
++}
++
+ /* The socket's O_NONBLOCK governs the record wait, as on a plain TCP
+  * socket, even without SPLICE_F_NONBLOCK.
+  */
+-- 
+2.43.0
 
