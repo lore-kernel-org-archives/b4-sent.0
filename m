@@ -1,56 +1,64 @@
 From: Suyuan Wang <shyckless@gmail.com>
-Subject: [PATCH 0/5] media: Unregister the I2C client when the driver
- doesn't bind
-Date: Fri, 11 Dec 2026 14:13:33 +0000
-Message-Id: <20261211-dvb-attach-v1-0-56d466a96351@gmail.com>
+Date: Fri, 11 Dec 2026 14:13:34 +0000
+Subject: [PATCH 1/5] media: dvb-core: Unregister the I2C client if
+ dvb_module_probe() fails
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-X-B4-Tracking: v=1; b=H4sIAA0FHGsC/yXMTQqAIBBA4avErBNUpKCrRAt/ppwWFmoRSHfPa
- vkt3iuQMBImGJoCEU9KtIUK0TZgvQ4LMnLVILnshBSCudMwnbO2ninFleXKuN71UIM94kzXNxu
- n3+kwK9r8HuC+Hxw/2rFuAAAA
-X-Change-ID: 20261211-dvb-attach-4404c04bd7d7
+Message-Id: <20261211-dvb-attach-v1-1-56d466a96351@gmail.com>
+References: <20261211-dvb-attach-v1-0-56d466a96351@gmail.com>
+In-Reply-To: <20261211-dvb-attach-v1-0-56d466a96351@gmail.com>
 To: mchehab@kernel.org, hverkuil+cisco@kernel.org
 Cc: crope@iki.fi, linux-media@vger.kernel.org, linux-kernel@vger.kernel.org
 X-Mailer: b4 0.15.2
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1796998414; l=1483;
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1796998414; l=1541;
  i=shyckless@gmail.com; s=default; h=from:subject:message-id;
- bh=8wEu3U/n41jXElUVziwDg2Pf8OogbCN7bvVhIMvmwDE=;
- b=kJ4R/Y18cG5DTlM7dYmV8y/+BYudG3AWvaElP7SBoynwN//RC3Vdk+VnisYFJOvqZ624gjbeK
- k1FfRSkUGt3DiXJMrM9aFw3b7F4GIq0EiZhH7t06Y+e1yC08OKpZPti
+ bh=8lN8Zx+74komyEBnm+uyOxF1oPPGDe9pXQmwnlMv7Bw=;
+ b=wDyeyOvzhyBf9uFw7fRGd4+4XWavazRqTlMw7C5hN01IshmJAx+XooPfqbaqhxBAnfl5ikB9j
+ 8DtUYAOEiZkDL166IgNuN5MUGgZ3m+fzoOyRKTCBbAB/VmfANIAEjAN
 X-Developer-Key: i=shyckless@gmail.com; a=ed25519;
  pk=pMtccVGiWES3bV+7YBFuBclkvq2n2HBHQ5azaBrK2lY=
 X-Endpoint-Received: by B4 Relay for shyckless@gmail.com/default with auth_id=1498
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-dvb_module_probe() and the legacy attach functions of m88ds3103,
-lgdt330x, ts2020 and cxd2820r create an I2C client with
-i2c_new_client_device() and return NULL if no driver binds to it, for
-example because the chip doesn't answer during probe. They leave the
-client registered without returning a handle through which the caller
-can unregister it, so the client can remain registered until the I2C
+From: Suyuan Wang <stevewong@hust.edu.cn>
+
+dvb_module_probe() creates an I2C client with i2c_new_client_device()
+and expects the requested module to bind to it. If no driver binds, for
+example because the probe of the demod or tuner fails,
+i2c_client_has_driver() is false and the function frees board_info and
+returns NULL. The client device remains registered after the probe
+fails, but the caller can't unregister it, because dvb_module_release()
+needs the client that was never returned. The client stays until the I2C
 adapter is removed.
 
-Each patch unregisters the client before returning NULL. These are all
-the places in dvb-core and dvb-frontends where this check returns NULL
-right away. The board drivers that do their own I2C binding are not
-changed here.
+Unregister the client before returning NULL. i2c_unregister_device()
+handles an error pointer, so this also covers a failed
+i2c_new_client_device().
 
-Found with a static analysis tool and checked by hand. Compile tested
-on x86_64 (W=1, no new warnings); I don't have the hardware.
+Found with a static analysis tool and checked by hand.
 
+Fixes: 8f569c0b4e6b ("media: dvb-core: add helper functions for I2C binding")
+Co-developed-by: Kaixuan Li <kaixuan.li@ntu.edu.sg>
+Signed-off-by: Kaixuan Li <kaixuan.li@ntu.edu.sg>
+Signed-off-by: Suyuan Wang <stevewong@hust.edu.cn>
 ---
-Suyuan Wang (5):
-      media: dvb-core: Unregister the I2C client if dvb_module_probe() fails
-      media: m88ds3103: Unregister the I2C client if attach fails
-      media: lgdt330x: Unregister the I2C client if attach fails
-      media: ts2020: Unregister the I2C client if attach fails
-      media: cxd2820r: Unregister the I2C client if attach fails
+ drivers/media/dvb-core/dvbdev.c | 1 +
+ 1 file changed, 1 insertion(+)
 
- drivers/media/dvb-core/dvbdev.c             | 1 +
- drivers/media/dvb-frontends/cxd2820r_core.c | 4 +++-
- drivers/media/dvb-frontends/lgdt330x.c      | 4 +++-
- drivers/media/dvb-frontends/m88ds3103.c     | 4 +++-
- drivers/media/dvb-frontends/ts2020.c        | 4 +++-
- 5 files changed, 13 insertions(+), 4 deletions(-)
+diff --git a/drivers/media/dvb-core/dvbdev.c b/drivers/media/dvb-core/dvbdev.c
+index d753d329502a..e3d6a3927d6f 100644
+--- a/drivers/media/dvb-core/dvbdev.c
++++ b/drivers/media/dvb-core/dvbdev.c
+@@ -1038,6 +1038,7 @@ struct i2c_client *dvb_module_probe(const char *module_name,
+ 	request_module(module_name);
+ 	client = i2c_new_client_device(adap, board_info);
+ 	if (!i2c_client_has_driver(client)) {
++		i2c_unregister_device(client);
+ 		kfree(board_info);
+ 		return NULL;
+ 	}
+
+-- 
+2.34.1
 
