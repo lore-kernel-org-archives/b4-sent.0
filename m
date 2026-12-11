@@ -1,93 +1,104 @@
-From: Yuyi Hu <guyues111@gmail.com>
-Date: Fri, 11 Dec 2026 18:41:30 +0900
-Subject: [PATCH 2/2] KVM: arm64: PMU: Include the saved counter value in
- the overflow period
+From: Jonathan Bastari Thamrin <thamrinjonathan@gmail.com>
+Date: Fri, 11 Dec 2026 16:58:24 +0700
+Subject: =?utf-8?q?=5BPATCH_net=5D_vsock/virtio=3A_account_TX_skbs_to_the?=
+ =?utf-8?q?_sender=E2=80=99s_memcg?=
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
-Content-Transfer-Encoding: 7bit
-Message-Id: <20261211-pmu-overflow-period-v1-2-2e2438774a54@gmail.com>
-References: <20261211-pmu-overflow-period-v1-0-2e2438774a54@gmail.com>
-In-Reply-To: <20261211-pmu-overflow-period-v1-0-2e2438774a54@gmail.com>
-To: Marc Zyngier <maz@kernel.org>, Oliver Upton <oupton@kernel.org>, 
- Fuad Tabba <fuad.tabba@linux.dev>, Joey Gouly <joey.gouly@arm.com>, 
- Steffen Eiden <seiden@linux.ibm.com>, 
- Suzuki K Poulose <suzuki.poulose@arm.com>, 
- Zenghui Yu <yuzenghui@huawei.com>, 
- Catalin Marinas <catalin.marinas@arm.com>, Will Deacon <will@kernel.org>, 
- Mark Rutland <mark.rutland@arm.com>, Andrew Jones <andrew.jones@linux.dev>
-Cc: linux-arm-kernel@lists.infradead.org, kvmarm@lists.linux.dev, 
- Yuyi Hu <guyues111@gmail.com>
-X-Mailer: b4 0.15.2
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1796982096; l=2772;
- i=guyues111@gmail.com; s=20261211; h=from:subject:message-id;
- bh=xMWkB1o448bJryDbW6m3S4SOs6APy+C8jLOO1ClkrYM=;
- b=NzaCT1pJqvoWFdbSjp2v4DKhZN/TVpuugk9uf3yWisYyFz3fuJ/UgtZ72Fr68ClnDvmrFPzVS
- Lvyo2A6tlIXANZdqeoWvD9zrAzFEuzuKFgghsovHjOZqLdmcuhQxyGK
-X-Developer-Key: i=guyues111@gmail.com; a=ed25519;
- pk=4g/cWI3zaAWPXmamefl6B0wJdTdO2BHjA700ehnOal8=
-X-Endpoint-Received: by B4 Relay for guyues111@gmail.com/20261211 with auth_id=1836
+Content-Transfer-Encoding: 8bit
+Message-Id: <20261211-vsock-l2-v1-1-762f8b038216@gmail.com>
+X-B4-Tracking: v=1; b=H4sIAAAAAAAC/x3MMQqAMAxA0atIZgtNlA5eRRwkRg1KK62IUHp3i
+ +ODz8+QJKokGJoMUR5NGnwFtg3wPvtNjC7VQJYcEqJ5UuDDnGTYOlqxR+ZOoOZXlFXffzWClxu
+ mUj5MMoZ9XwAAAA==
+X-Change-ID: 20261211-vsock-l2-c062f141cc3e
+To: Stefan Hajnoczi <stefanha@redhat.com>, 
+ Stefano Garzarella <sgarzare@redhat.com>, 
+ Bobby Eshleman <bobbyeshleman@meta.com>, 
+ "Michael S. Tsirkin" <mst@redhat.com>, Jason Wang <jasowangio@gmail.com>, 
+ =?utf-8?q?Eugenio_P=C3=A9rez?= <eperezma@redhat.com>, 
+ Xuan Zhuo <xuanzhuo@linux.alibaba.com>, 
+ "David S. Miller" <davem@davemloft.net>, Eric Dumazet <edumazet@kernel.org>, 
+ Jakub Kicinski <kuba@kernel.org>, Paolo Abeni <pabeni@redhat.com>, 
+ Willem de Bruijn <willemb@google.com>, Simon Horman <horms@kernel.org>
+Cc: virtualization@lists.linux.dev, kvm@vger.kernel.org, 
+ netdev@vger.kernel.org, stable@vger.kernel.org, 
+ Jonathan Bastari Thamrin <thamrinjonathan@gmail.com>
+X-Mailer: b4 0.14.3
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1796983106; l=2931;
+ i=thamrinjonathan@gmail.com; s=20261102; h=from:subject:message-id;
+ bh=5/vffhcO9PWjpYMlmfNqtPoZuRAVocpcFHWAGOFil6o=;
+ b=bcdMCboiv0YVPAf8P/q1chyh8cfWYCc27jQBMddiIJI0512c5r4DjpKm2FDuVD8KQwstNutnd
+ irMyHwiijNjC+AD0Vb9taDQ/iKByxKhwKfATCFENBj1TP1GtlhyzrBC
+X-Developer-Key: i=thamrinjonathan@gmail.com; a=ed25519;
+ pk=mr0q5PZVaUIrv8WvTxIfK7QVcAiRSYI8hOByBQL1ZRo=
+X-Endpoint-Received: by B4 Relay for thamrinjonathan@gmail.com/20261102 with auth_id=1383
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-On overflow, kvm_pmu_perf_overflow() resets the sample period to the
-number of events left until the guest counter overflows again, but
-computes it from the perf event count alone. The guest counter is the
-value saved in the counter register when the perf event was created
-plus the event count, as in kvm_pmu_get_pmc_value(). The register
-keeps that value while the event exists, since a guest write to the
-counter releases the event and creates a new one.
+virtio_transport_alloc_skb() allocates every packet with GFP_KERNEL, so
+the memory is not accounted to any memory cgroup. A socket's receive
+buffer can be raised to VIRTIO_VSOCK_MAX_BUF_SIZE (4 GiB - 1) with
+SO_VM_SOCKETS_BUFFER_SIZE, which needs no privilege, and the sender can
+keep sending until the buffer is full. If the receiver never reads, the
+queued skbs stay in kernel memory which the sender's cgroup never sees,
+so an unprivileged task can hold far more memory than its memory.max
+allows.
 
-Ignoring the saved value is only correct for a counter that started at
-0. A counter that started at R takes its first overflow when it wraps,
-with an event count of 2^32 - R. The next period is then R instead of
-2^32, so the second overflow is reported when the counter reaches R
-again, before it has wrapped, and a chained counter is incremented
-early. From then on, overflows are reported each time the counter
-passes R.
+Allocate using GFP_KERNEL_ACCOUNT instead, so the memory is accounted to
+the sending task's cgroup and limited by it, as AF_UNIX and pipe buffers
+already do. This fix doesn't add a cap so a task without a memcg limit
+could still queue up to the buffer size per direction.
 
-For example, a guest that starts a 32bit CPU_CYCLES counter at
-0x80000000 and lets it run sees the second overflow when the counter
-reads 0x80000000 again, 2^31 cycles before it wraps.
+This issue was found with the help of Claude Code and confirmed with a
+reproducer.
 
-Add the saved register value to the event count. Read the register
-directly: kvm_pmu_get_pmc_value() calls perf_event_read_value(), which
-may sleep, and the overflow handler may run in NMI context.
-
-Fixes: 8c3252c06516 ("KVM: arm64: pmu: Reset sample period on overflow handling")
-Signed-off-by: Yuyi Hu <guyues111@gmail.com>
+Fixes: 06a8fc78367d ("VSOCK: Introduce virtio_vsock_common.ko")
+Cc: stable@vger.kernel.org
+Signed-off-by: Jonathan Bastari Thamrin <thamrinjonathan@gmail.com>
 ---
- arch/arm64/kvm/pmu-emul.c | 13 +++++++++----
- 1 file changed, 9 insertions(+), 4 deletions(-)
+This was found with the help of Claude Code while reviewing the vsock
+buffer size and credit handling, and confirmed with a reproducer on
+v6.12.121 (KASAN build). The code is unchanged in current net.
 
-diff --git a/arch/arm64/kvm/pmu-emul.c b/arch/arm64/kvm/pmu-emul.c
-index 1368fe42da10..4a7addb89e6f 100644
---- a/arch/arm64/kvm/pmu-emul.c
-+++ b/arch/arm64/kvm/pmu-emul.c
-@@ -542,15 +542,20 @@ static void kvm_pmu_perf_overflow(struct perf_event *perf_event,
- 	struct arm_pmu *cpu_pmu = to_arm_pmu(perf_event->pmu);
- 	struct kvm_vcpu *vcpu = kvm_pmc_to_vcpu(pmc);
- 	int idx = pmc->idx;
--	u64 period;
-+	u64 counter, period;
- 
- 	cpu_pmu->pmu.stop(perf_event, PERF_EF_UPDATE);
- 
- 	/*
--	 * Reset the sample period to the architectural limit,
--	 * i.e. the point where the counter overflows.
-+	 * Reset the sample period to the architectural limit, i.e. the
-+	 * point where the counter overflows again. The counter value is
-+	 * the saved register value plus the perf event count, as in
-+	 * kvm_pmu_get_pmc_value(). That helper cannot be used here: it
-+	 * may sleep, and this may run in NMI context.
- 	 */
--	period = compute_period(pmc, local64_read(&perf_event->count));
-+	counter = __vcpu_sys_reg(vcpu, counter_index_to_reg(idx)) +
-+		  local64_read(&perf_event->count);
-+	period = compute_period(pmc, counter);
- 
- 	local64_set(&perf_event->hw.period_left, 0);
- 	perf_event->attr.sample_period = period;
+Testing on net (7da4f133091d) and v6.12.121 with this patch:
+- the reproducer is now stopped by the memcg OOM killer at memory.max,
+  and memory.current follows the queued data
+- tools/testing/vsock/vsock_test over loopback: 44/44 on net (test 33
+  only prints a G2H transport notice) and 26/26 on v6.12.121, where all
+  26 also pass without the patch
+- checkpatch.pl --strict and a W=1 build are clean
 
+A reproducer is available. I am sending it to the vsock maintainers
+privately.
+
+Not covered: skbs allocated by the vhost worker for guest to host
+traffic, which take a different path.
+
+An alternative fix would be to cap SO_VM_SOCKETS_BUFFER_SIZE and
+SO_VM_SOCKETS_BUFFER_MAX_SIZE for callers without CAP_NET_ADMIN. That
+could break users who raise vsock buffers for throughput, so I went
+with accounting, but I can switch if you prefer the cap.
+---
+ net/vmw_vsock/virtio_transport_common.c | 2 +-
+ 1 file changed, 1 insertion(+), 1 deletion(-)
+
+diff --git a/net/vmw_vsock/virtio_transport_common.c b/net/vmw_vsock/virtio_transport_common.c
+index 1e762a480df49..ab90046a038c7 100644
+--- a/net/vmw_vsock/virtio_transport_common.c
++++ b/net/vmw_vsock/virtio_transport_common.c
+@@ -227,7 +227,7 @@ static struct sk_buff *virtio_transport_alloc_skb(struct virtio_vsock_pkt_info *
+ 	if (!zcopy)
+ 		skb_len += payload_len;
+ 
+-	skb = virtio_vsock_alloc_skb(skb_len, GFP_KERNEL);
++	skb = virtio_vsock_alloc_skb(skb_len, GFP_KERNEL_ACCOUNT);
+ 	if (!skb)
+ 		return NULL;
+ 
+
+---
+base-commit: 7da4f133091d83bfe59d83ba2f82a313e3713bfd
+change-id: 20261211-vsock-l2-c062f141cc3e
+
+Best regards,
 -- 
-2.56.1
+Jonathan Bastari Thamrin <thamrinjonathan@gmail.com>
 
