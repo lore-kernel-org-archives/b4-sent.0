@@ -1,406 +1,88 @@
-From: Ernest Borowski <ernest.borowski.git@proton.me>
-Date: Fri, 11 Dec 2026 09:35:07 +0100
-Subject: [PATCH v8 18/18] ntfs: check and reserve free clusters in one step
+From: Xiubo Li <xiubo.li@clyso.com>
+Subject: [PATCH 0/4] ceph: fixes for session teardown and request resend
+Date: Fri, 11 Dec 2026 09:39:52 +0100
+Message-Id: <20261211-ceph-session-reset-fixes-v1-0-63caba1e7917@clyso.com>
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261211-b4-ntfs-delalloc-fixes-v8-18-41e2bcd7b099@proton.me>
-References: <20261211-b4-ntfs-delalloc-fixes-v8-0-41e2bcd7b099@proton.me>
-In-Reply-To: <20261211-b4-ntfs-delalloc-fixes-v8-0-41e2bcd7b099@proton.me>
-To: Namjae Jeon <linkinjeon@kernel.org>, Hyunchul Lee <hyc.lee@gmail.com>, 
- Baolin Liu <liubaolin12138@163.com>
-Cc: Christian Brauner <brauner@kernel.org>, Christoph Hellwig <hch@lst.de>, 
- "Darrick J. Wong" <djwong@kernel.org>, ntfs@lists.linux.dev, 
- linux-fsdevel@vger.kernel.org, linux-xfs@vger.kernel.org, 
- linux-kernel@vger.kernel.org, Zhan Xusheng <zhanxusheng1024@gmail.com>, 
- stable@vger.kernel.org, Baolin Liu <liubaolin@kylinos.cn>, 
- Ernest Borowski <ernest.borowski.git@proton.me>
+X-B4-Tracking: v=1; b=H4sIAAAAAAAC/yWMQQqDMBBFryKzdqAJ1VKvIi7S5EenC5WMloJ4d
+ 6MuH++/v5EiCZSaYqOEn6hMYwZTFuQHN/ZgCZnJPmxtrDHsMQ+s0HPICYqFo/yh/HKxeiJULr4
+ D5XxOuESu2+5mXT9f+OX8o30/AEqsZsp8AAAA
+X-Change-ID: 20261211-ceph-session-reset-fixes-7af54ed5af9d
+To: Ilya Dryomov <idryomov@gmail.com>, Alex Markuze <amarkuze@redhat.com>, 
+ Viacheslav Dubeyko <slava@dubeyko.com>
+Cc: ceph-devel@vger.kernel.org, linux-kernel@vger.kernel.org, 
+ Xiubo Li <xiubo.li@clyso.com>, stable@vger.kernel.org
 X-Mailer: b4 0.15.2
-X-Developer-Signature: v=1; a=openpgp-sha256; l=15200;
- i=ernest.borowski.git@proton.me; s=default; h=from:subject:message-id;
- bh=i94z/d+dhE3QWCW/HN+7jcQEl6Ck705nU1XKiWdIYoY=;
- b=owGbwMvMwCVWzJ65uCpJ5D/jabUkhmzprWuONc1sc/Yp2/3rnfCN4tVzt1ddZFqttDGaRWuXV
- 4vKrsfZHaUsDGJcDLJiiiwd/2+E+IR8+7QsTqsPZg4rE8gQBi5OAZiItAgjw8SKdUuL2aa+8l/g
- z7l2ZpXF2f0yq1pefvaefk59i/WxTcsZGSYIXF0b9PYl09IE9yW6yRYb//7u29dqw76XNfy6oIm
- YLQMA
-X-Developer-Key: i=ernest.borowski.git@proton.me; a=openpgp;
- fpr=88FFD8544C54F6F2A65E2A8E730769A37A6214FF
-X-Endpoint-Received: by B4 Relay for ernest.borowski.git@proton.me/default with auth_id=1589
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1796978402; l=2756;
+ i=xiubo.li@clyso.com; s=20260625; h=from:subject:message-id;
+ bh=NPovz64UFnj4bzoLTg+ksJAPEaTLNmrDTTKm1ci4JB0=;
+ b=g+ie1IfiZd6znuqxnWrtApsIYUZjbaBBHBcaqw9A83v6gQs5gGXfHCaOj4o3Wu2A4NEe+iSbc
+ RotxwzsNudmAjmf/BAbA4N/FGLYAr6dcfLJvQGId0VTYfvlUOkNncZD
+X-Developer-Key: i=xiubo.li@clyso.com; a=ed25519;
+ pk=V3NGr0AgAopiUhaLY51ipBkLN5LlcLhjOEfLEq1RoZ8=
+X-Endpoint-Received: by B4 Relay for xiubo.li@clyso.com/20260625 with auth_id=840
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-ntfs_write_simple_iomap_begin_non_resident() checks how many clusters
-are free with ntfs_available_clusters_count(), but adds the clusters
-it needs to dirty_clusters with ntfs_hold_dirty_clusters() only after
-it has changed the runlist and dropped its locks. Two buffered writes
-to different files can both pass the check for the same free clusters.
-Both writes succeed, and writeback of one of them later fails with
--ENOSPC, so its data is lost. Calls to ntfs_cluster_alloc() outside
-delayed allocation have the same race. They compare free_clusters minus
-dirty_clusters with the count they need before they take clusters from
-the bitmap, and a buffered write can reserve those clusters in between.
+These fix problems found by stress testing the kernel client against
+two active MDSs, with MDS failovers, dir pin flips, manual session
+resets and fsstress.
 
-Replace ntfs_available_clusters_count() with ntfs_reserve_clusters(),
-which checks and reserves in one step under a new spinlock,
-cluster_count_lock. Every change of free_clusters and dirty_clusters now
-takes that lock. The counters stay atomic64_t for the readers that
-do not take it, such as statfs().
-ntfs_write_simple_iomap_begin_non_resident() now reserves its clusters
-before it changes the runlist, and releases the reservation if that
-change fails.
+Patch 1 keeps cap messages and replies from adding a cap to, or
+queueing a cap release on, a session that another thread tore down
+while they waited for its s_mutex.  The cap was leaked, or, when the
+session was freed first, used after free.
 
-ntfs_cluster_alloc() outside delayed allocation and the extension
-of the MFT bitmap now reserve their clusters with
-ntfs_reserve_clusters() first, so they cannot take clusters that
-a buffered write has reserved. When they set the bit of a cluster,
-ntfs_take_reserved_clusters() subtracts 1 from free_clusters and from
-dirty_clusters in one step, so the free space they leave does not drop
-in between. On exit, ntfs_cluster_alloc() releases the part
-of the reservation it did not use.
+Patch 2 encodes num_retry from a count of attempts that is never
+reset, so that the MDS answers a resent request from its completed
+requests instead of running it a second time.
 
-When __ntfs_cluster_free() fails and sets the bits it has cleared again,
-the rollback no longer adds those clusters to free_clusters and
-the error path no longer subtracts them afterwards. In between,
-a concurrent ntfs_reserve_clusters() could reserve clusters that were
-already in use again.
+Patch 3 keeps a reply or forward that comes on a new session before
+its open, and handles it once the session is open, instead of
+decoding it without the session features and failing the request with
+-EIO.
 
-For delayed allocation, ntfs_cluster_alloc() now reads free_clusters
-after taking lcnbmp_lock, which every bitmap allocation and free holds,
-instead of before, so other allocations or frees cannot make the count
-stale while it waits for the lock. The new spinlock is used instead
-of lcnbmp_lock for the reservations because lcnbmp_lock would make
-buffered writes wait for the bitmap search of other allocations and
-for fsync(), which writes $Bitmap under that lock.
+Patch 4 resends a request to the MDS it was sent to after a session
+reset, so that it does not end up running on two ranks at once and
+never complete.
 
-With 8 processes filling holes of their own files one cluster at a time
-on a volume with 32 free clusters, half with buffered writes and half
-with fallocate(), the processes together got 33 clusters within
-25 rounds, and fsync() of one file failed with ENOSPC. With this patch
-they never got more than the 32 free clusters, in over 3000 rounds
-at cluster sizes of 512, 4096 and 65536 bytes.
+The series is tested on top of "ceph: remove a closed session's caps
+before unregistering it" [1]; without that patch the same stress run
+hits the BUG_ON() it fixes within minutes.  Testing was done on a
+KASAN + lockdep kernel with 8 minute runs (two mounts, two active MDSs
+and a standby, MDS failovers, dir pin flips, manual session resets,
+flock interrupts and fsstress), and for patch 1 also with bursts of
+manual resets, max_mds 2 -> 1 -> 2 shrinks and a delay injected before
+s_mutex is taken.  Without patch 1 that run shows caps added to and
+cap releases queued on unregistered sessions and a KASAN
+slab-use-after-free in __ceph_remove_cap(); with it, none, and no
+ceph_cap left at rmmod.
 
-Fixes: b041ca562526 ("ntfs: update iomap and address space operations")
-Cc: stable@vger.kernel.org
-Reported-by: Baolin Liu <liubaolin@kylinos.cn>
-Closes: https://lore.kernel.org/all/d9e5e344-a073-4c1b-b73d-2f2aaecf4066@163.com/
-Signed-off-by: Ernest Borowski <ernest.borowski.git@proton.me>
+Not addressed here: a manual reset can tear down a session whose MDS
+is in up:replay or up:resolve, or gets there while the reset drains;
+the MDS then gets no reconnect from the client and evicts it.  This
+was seen twice in these runs.
+
+[1] https://lore.kernel.org/ceph-devel/20261210-b4-ceph-capfix-session-close-v1-1-d7b52853cf3e@clyso.com/
+
+Signed-off-by: Xiubo Li <xiubo.li@clyso.com>
 ---
- fs/ntfs/iomap.c    |  7 +++----
- fs/ntfs/lcnalloc.c | 36 ++++++++++++++++++++++++++----------
- fs/ntfs/mft.c      |  7 ++++---
- fs/ntfs/super.c    | 48 +++++++++++++++++++++++++++++++++---------------
- fs/ntfs/volume.h   | 27 ++++++++++++++++++++++++++-
- 5 files changed, 92 insertions(+), 33 deletions(-)
+Xiubo Li (4):
+      ceph: don't add caps to a session that has been torn down
+      ceph: send a resent request as a retry
+      ceph: handle replies that come before the session open after it
+      ceph: resend a request to the MDS it was sent to after a session reset
 
-diff --git a/fs/ntfs/iomap.c b/fs/ntfs/iomap.c
-index 2c5808e0616..d1bccfa6b8b 100644
---- a/fs/ntfs/iomap.c
-+++ b/fs/ntfs/iomap.c
-@@ -590,7 +590,7 @@ static int ntfs_write_simple_iomap_begin_non_resident(struct inode *inode, loff_
- 	if (lcn <= LCN_DELALLOC) {
- 		if (lcn < LCN_DELALLOC) {
- 			max_clu_count =
--				ntfs_available_clusters_count(vol, max_clu_count);
-+				ntfs_reserve_clusters(vol, max_clu_count, true);
- 			if (max_clu_count < 0) {
- 				err = max_clu_count;
- 				up_write(&ni->runlist.lock);
-@@ -608,6 +608,7 @@ static int ntfs_write_simple_iomap_begin_non_resident(struct inode *inode, loff_
- 			rlc = kmalloc(sizeof(struct runlist_element) * 2,
- 					GFP_NOFS);
- 			if (!rlc) {
-+				ntfs_release_dirty_clusters(vol, max_clu_count);
- 				up_write(&ni->runlist.lock);
- 				mutex_unlock(&mrec_ni->mrec_lock);
- 				return -ENOMEM;
-@@ -625,6 +626,7 @@ static int ntfs_write_simple_iomap_begin_non_resident(struct inode *inode, loff_
- 					&new_rl_count);
- 			if (IS_ERR(rl)) {
- 				ntfs_error(vol->sb, "Failed to merge runlists");
-+				ntfs_release_dirty_clusters(vol, max_clu_count);
- 				up_write(&ni->runlist.lock);
- 				mutex_unlock(&mrec_ni->mrec_lock);
- 				kfree(rlc);
-@@ -647,9 +649,6 @@ static int ntfs_write_simple_iomap_begin_non_resident(struct inode *inode, loff_
- 		up_write(&ni->runlist.lock);
- 		mutex_unlock(&mrec_ni->mrec_lock);
- 
--		if (lcn < LCN_DELALLOC)
--			ntfs_hold_dirty_clusters(vol, max_clu_count);
--
- 		iomap->flags = IOMAP_F_NEW;
- 		if (lcn <= LCN_HOLE) {
- 			loff_t end = offset + length;
-diff --git a/fs/ntfs/lcnalloc.c b/fs/ntfs/lcnalloc.c
-index 2fbc24e4c64..ba54f9d2878 100644
---- a/fs/ntfs/lcnalloc.c
-+++ b/fs/ntfs/lcnalloc.c
-@@ -189,7 +189,7 @@ struct runlist_element *ntfs_cluster_alloc(struct ntfs_volume *vol, const s64 st
- {
- 	s64 zone_start, zone_end, bmp_pos, bmp_initial_pos, last_read_pos, lcn;
- 	s64 prev_lcn = 0, prev_run_len = 0, mft_zone_size;
--	s64 clusters, free_clusters;
-+	s64 clusters, taken = 0;
- 	loff_t i_size;
- 	struct inode *lcnbmp_vi;
- 	struct runlist_element *rl = NULL;
-@@ -219,14 +219,20 @@ struct runlist_element *ntfs_cluster_alloc(struct ntfs_volume *vol, const s64 st
- 
- 	if (!NVolFreeClusterKnown(vol))
- 		wait_event(vol->free_waitq, NVolFreeClusterKnown(vol));
--	free_clusters = atomic64_read(&vol->free_clusters);
-+
-+	/*
-+	 * Delayed allocation has reserved its clusters already. Reserve the
-+	 * others here, so that a buffered write cannot reserve the same free
-+	 * clusters while the bitmap search below takes them.
-+	 */
-+	if (!is_dealloc && ntfs_reserve_clusters(vol, count, false) < 0) {
-+		memalloc_nofs_restore(memalloc_flags);
-+		return ERR_PTR(-ENOSPC);
-+	}
- 
- 	/* Take the lcnbmp lock for writing. */
- 	down_write(&vol->lcnbmp_lock);
--	if (is_dealloc == false)
--		free_clusters -= atomic64_read(&vol->dirty_clusters);
--
--	if (free_clusters < count) {
-+	if (is_dealloc && atomic64_read(&vol->free_clusters) < count) {
- 		err = -ENOSPC;
- 		goto out_restore;
- 	}
-@@ -416,7 +422,12 @@ struct runlist_element *ntfs_cluster_alloc(struct ntfs_volume *vol, const s64 st
- 			need_writeback = 1;
- 			ntfs_debug("*byte 0x%x, need_writeback is set.",
- 					(unsigned int)*byte);
--			ntfs_dec_free_clusters(vol, 1);
-+			if (is_dealloc) {
-+				ntfs_dec_free_clusters(vol, 1);
-+			} else {
-+				ntfs_take_reserved_clusters(vol, 1);
-+				taken++;
-+			}
- 			ntfs_set_lcn_empty_bits(vol, index, 1, 1);
- 
- 			/*
-@@ -801,6 +812,9 @@ switch_to_data1_zone:		search_zone = 2;
- 				vol->data1_zone_pos);
- 
- out_restore:
-+	/* Release what the bitmap search did not take. */
-+	if (!is_dealloc)
-+		ntfs_release_dirty_clusters(vol, count - taken);
- 	up_write(&vol->lcnbmp_lock);
- 	memalloc_nofs_restore(memalloc_flags);
- 
-@@ -1005,8 +1019,12 @@ s64 __ntfs_cluster_free(struct ntfs_inode *ni, const s64 start_vcn, s64 count,
- 		/* Update the total done clusters. */
- 		total_freed += to_free;
- 	}
--	ntfs_inc_free_clusters(vol, real_freed);
-+	/*
-+	 * A rollback marks clusters in use again that the failed free has
-+	 * cleared but not counted as free yet, so the count stays as it is.
-+	 */
- 	if (likely(!is_rollback)) {
-+		ntfs_inc_free_clusters(vol, real_freed);
- 		up_write(&vol->lcnbmp_lock);
- 		memalloc_nofs_restore(memalloc_flags);
- 	}
-@@ -1073,8 +1091,6 @@ s64 __ntfs_cluster_free(struct ntfs_inode *ni, const s64 start_vcn, s64 count,
- 			"Failed to rollback (error %i).  Leaving inconsistent metadata!  Unmount and run chkdsk.",
- 			(int)delta);
- 		NVolSetErrors(vol);
--	} else {
--		ntfs_dec_free_clusters(vol, delta);
- 	}
- 	up_write(&vol->lcnbmp_lock);
- 	memalloc_nofs_restore(memalloc_flags);
-diff --git a/fs/ntfs/mft.c b/fs/ntfs/mft.c
-index 34fccfaa11c..ded9bb36aa6 100644
---- a/fs/ntfs/mft.c
-+++ b/fs/ntfs/mft.c
-@@ -1406,15 +1406,16 @@ static int ntfs_mft_bitmap_extend_allocation_nolock(struct ntfs_volume *vol)
- 	tb = 1 << (lcn & 7ull);
- 	/*
- 	 * A page skipped by the initial scan has no free bits recorded.
--	 * Honor that and the space reserved for delayed allocation.
-+	 * Honor that, and reserve the cluster like ntfs_cluster_alloc()
-+	 * does, so that delayed allocation cannot reserve it meanwhile.
- 	 */
- 	if (*b != 0xff && !(*b & tb) &&
- 	    vol->lcn_empty_bits_per_page[ll >> PAGE_SHIFT] &&
--	    ntfs_available_clusters_count(vol, 1) > 0) {
-+	    ntfs_reserve_clusters(vol, 1, false) > 0) {
- 		/* Next cluster is free, allocate it. */
- 		*b |= tb;
- 		folio_mark_dirty(folio);
--		ntfs_dec_free_clusters(vol, 1);
-+		ntfs_take_reserved_clusters(vol, 1);
- 		ntfs_set_lcn_empty_bits(vol, ll >> PAGE_SHIFT, 1, 1);
- 		folio_unlock(folio);
- 		kunmap_local(b);
-diff --git a/fs/ntfs/super.c b/fs/ntfs/super.c
-index 39ff56cecf6..dfbc189f87f 100644
---- a/fs/ntfs/super.c
-+++ b/fs/ntfs/super.c
-@@ -2396,10 +2396,13 @@ s64 get_nr_free_clusters(struct ntfs_volume *vol)
- 		nr_free += 64 - (vol->nr_clusters & 63);
- 
- 	/* If errors occurred we may well have gone below zero, fix this. */
--	if (nr_free < 0)
-+	if (nr_free < 0) {
- 		nr_free = 0;
--	else
-+	} else {
-+		spin_lock(&vol->cluster_count_lock);
- 		atomic64_set(&vol->free_clusters, nr_free);
-+		spin_unlock(&vol->cluster_count_lock);
-+	}
- 
- 	NVolSetFreeClusterKnown(vol);
- 	wake_up_all(&vol->free_waitq);
-@@ -2407,27 +2410,41 @@ s64 get_nr_free_clusters(struct ntfs_volume *vol)
- 	return nr_free;
- }
- 
--/*
-- * @nr_clusters is the number of clusters requested for allocation.
-+/**
-+ * ntfs_reserve_clusters - reserve free clusters
-+ * @vol:	volume to reserve on
-+ * @nr_clusters: number of clusters wanted
-+ * @partial:	reserve fewer clusters when not @nr_clusters are free
-  *
-- * Return the number of clusters available for allocation within
-- * the range of @nr_clusters, which is counts that considered
-- * for delayed allocation.
-+ * Add @nr_clusters to the clusters reserved on @vol if that many are free
-+ * and not reserved yet. The check and the update are one step under
-+ * cluster_count_lock, and every allocation reserves its clusters before
-+ * it takes them from the bitmap, so no two callers can reserve the same
-+ * free clusters. ntfs_release_dirty_clusters() drops the reservation, and
-+ * ntfs_take_reserved_clusters() turns it into an allocation.
-+ *
-+ * Return: the number of clusters reserved, at least 1, or -ENOSPC.
-  */
--s64 ntfs_available_clusters_count(struct ntfs_volume *vol, s64 nr_clusters)
-+s64 ntfs_reserve_clusters(struct ntfs_volume *vol, s64 nr_clusters,
-+			  bool partial)
- {
--	s64 free_clusters;
-+	s64 avail;
- 
--	/* wait event */
- 	if (!NVolFreeClusterKnown(vol))
- 		wait_event(vol->free_waitq, NVolFreeClusterKnown(vol));
- 
--	free_clusters = atomic64_read(&vol->free_clusters) -
-+	spin_lock(&vol->cluster_count_lock);
-+	avail = atomic64_read(&vol->free_clusters) -
- 		atomic64_read(&vol->dirty_clusters);
--	if (free_clusters <= 0)
--		return -ENOSPC;
--	else if (free_clusters < nr_clusters)
--		nr_clusters = free_clusters;
-+	if (avail < nr_clusters) {
-+		if (!partial || avail <= 0) {
-+			spin_unlock(&vol->cluster_count_lock);
-+			return -ENOSPC;
-+		}
-+		nr_clusters = avail;
-+	}
-+	atomic64_add(nr_clusters, &vol->dirty_clusters);
-+	spin_unlock(&vol->cluster_count_lock);
- 
- 	return nr_clusters;
- }
-@@ -3010,6 +3027,7 @@ static int ntfs_init_fs_context(struct fs_context *fc)
- 	NVolSetCaseSensitive(vol);
- 	init_rwsem(&vol->mftbmp_lock);
- 	init_rwsem(&vol->lcnbmp_lock);
-+	spin_lock_init(&vol->cluster_count_lock);
- 	mutex_init(&vol->volume_label_lock);
- 
- 	fc->s_fs_info = vol;
-diff --git a/fs/ntfs/volume.h b/fs/ntfs/volume.h
-index ed5c0ccb9cd..d9edb7201c3 100644
---- a/fs/ntfs/volume.h
-+++ b/fs/ntfs/volume.h
-@@ -89,6 +89,8 @@
-  * @bad_clusters: Number of clusters recorded in $BadClus:$Bad.
-  * @free_mft_records: Track the free mft records.
-  * @dirty_clusters: Number of clusters that are dirty.
-+ * @cluster_count_lock: Serializes changes of @free_clusters and
-+ *		@dirty_clusters, so that a reservation sees both in one state.
-  * @sparse_compression_unit: Size of compression/sparse unit in clusters.
-  * @lcn_empty_bits_per_page: Number of empty bits per page in the LCN bitmap.
-  * @precalc_work: Work structure for background pre-calculation tasks.
-@@ -163,6 +165,7 @@ struct ntfs_volume {
- 	atomic64_t free_clusters;
- 	atomic64_t free_mft_records;
- 	atomic64_t dirty_clusters;
-+	spinlock_t cluster_count_lock;	/* free_clusters, dirty_clusters */
- 	u8 sparse_compression_unit;
- 	unsigned int *lcn_empty_bits_per_page;
- 	struct work_struct precalc_work;
-@@ -266,14 +269,18 @@ static inline void ntfs_inc_free_clusters(struct ntfs_volume *vol, s64 nr)
- {
- 	if (!NVolFreeClusterKnown(vol))
- 		wait_event(vol->free_waitq, NVolFreeClusterKnown(vol));
-+	spin_lock(&vol->cluster_count_lock);
- 	atomic64_add(nr, &vol->free_clusters);
-+	spin_unlock(&vol->cluster_count_lock);
- }
- 
- static inline void ntfs_dec_free_clusters(struct ntfs_volume *vol, s64 nr)
- {
- 	if (!NVolFreeClusterKnown(vol))
- 		wait_event(vol->free_waitq, NVolFreeClusterKnown(vol));
-+	spin_lock(&vol->cluster_count_lock);
- 	atomic64_sub(nr, &vol->free_clusters);
-+	spin_unlock(&vol->cluster_count_lock);
- }
- 
- static inline void ntfs_inc_free_mft_records(struct ntfs_volume *vol, s64 nr)
-@@ -300,17 +307,35 @@ static inline void ntfs_set_lcn_empty_bits(struct ntfs_volume *vol, unsigned lon
- 
- static __always_inline void ntfs_hold_dirty_clusters(struct ntfs_volume *vol, s64 nr_clusters)
- {
-+	spin_lock(&vol->cluster_count_lock);
- 	atomic64_add(nr_clusters, &vol->dirty_clusters);
-+	spin_unlock(&vol->cluster_count_lock);
- }
- 
- static __always_inline void ntfs_release_dirty_clusters(struct ntfs_volume *vol, s64 nr_clusters)
- {
-+	spin_lock(&vol->cluster_count_lock);
- 	if (atomic64_read(&vol->dirty_clusters) < nr_clusters)
- 		atomic64_set(&vol->dirty_clusters, 0);
- 	else
- 		atomic64_sub(nr_clusters, &vol->dirty_clusters);
-+	spin_unlock(&vol->cluster_count_lock);
- }
- 
--s64 ntfs_available_clusters_count(struct ntfs_volume *vol, s64 nr_clusters);
-+/*
-+ * Allocate reserved clusters: they stop being free and reserved in one
-+ * step, so the free clusters others see do not drop meanwhile.
-+ */
-+static inline void ntfs_take_reserved_clusters(struct ntfs_volume *vol,
-+					       s64 nr_clusters)
-+{
-+	spin_lock(&vol->cluster_count_lock);
-+	atomic64_sub(nr_clusters, &vol->free_clusters);
-+	atomic64_sub(nr_clusters, &vol->dirty_clusters);
-+	spin_unlock(&vol->cluster_count_lock);
-+}
-+
-+s64 ntfs_reserve_clusters(struct ntfs_volume *vol, s64 nr_clusters,
-+			  bool partial);
- s64 get_nr_free_clusters(struct ntfs_volume *vol);
- #endif /* _LINUX_NTFS_VOLUME_H */
+ fs/ceph/caps.c       |  14 +++
+ fs/ceph/inode.c      |  14 +++
+ fs/ceph/mds_client.c | 244 +++++++++++++++++++++++++++++++++++++++++++++++----
+ fs/ceph/mds_client.h |   9 ++
+ 4 files changed, 266 insertions(+), 15 deletions(-)
+---
+base-commit: 27102e1331bc102fb241ecd79091024b605a566d
+change-id: 20261211-ceph-session-reset-fixes-7af54ed5af9d
 
--- 
-2.56.1
+Best regards,
+--  
+Xiubo Li <xiubo.li@clyso.com>
 
