@@ -1,87 +1,70 @@
-From: Will Martindale <wmartindale@gmail.com>
-Date: Fri, 11 Dec 2026 10:14:50 -0800
-Subject: [PATCH 2/2] arm64: dts: broadcom: bcm2712: rpi-5: Add bluetooth
- alias and local-bd-address
+From: Brien Oberstein <coderbri@gmail.com>
+Subject: [PATCH net-next 0/2] net: ethernet: mtk_eth_soc: fix the PPE's
+ flow accounting setup
+Date: Fri, 11 Dec 2026 13:27:59 -0500
+Message-Id: <20261211-mtk-ppe-mib-counting-v1-0-ed2b00f6ffc3@gmail.com>
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261211-rpi5-wifi-bt-address-v1-2-63c92e781bb8@gmail.com>
-References: <20261211-rpi5-wifi-bt-address-v1-0-63c92e781bb8@gmail.com>
-In-Reply-To: <20261211-rpi5-wifi-bt-address-v1-0-63c92e781bb8@gmail.com>
-To: Rob Herring <robh@kernel.org>, Krzysztof Kozlowski <krzk+dt@kernel.org>, 
- Conor Dooley <conor+dt@kernel.org>, 
- Florian Fainelli <florian.fainelli@broadcom.com>, 
- Broadcom internal kernel review list <bcm-kernel-feedback-list@broadcom.com>
-Cc: devicetree@vger.kernel.org, linux-rpi-kernel@lists.infradead.org, 
- linux-arm-kernel@lists.infradead.org, Stefan Wahren <wahrenst@gmx.net>, 
- "Ivan T. Ivanov" <iivanov@suse.de>, 
- Andrea della Porta <andrea.porta@suse.com>, 
- Stanimir Varbanov <svarbanov@suse.de>, 
- Peter Robinson <pbrobinson@gmail.com>, Phil Elwell <phil@raspberrypi.com>, 
- Dave Stevenson <dave.stevenson@raspberrypi.com>, 
- linux-kernel@vger.kernel.org, Will Martindale <wmartindale@gmail.com>
-X-Mailer: b4 0.15.2
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1797012894; l=2214;
- i=wmartindale@gmail.com; s=20261211; h=from:subject:message-id;
- bh=KuCXTxmApCMunYCL6xbz+p81UEU45Pix+kdvFtnCEzs=;
- b=vFv4Odpdjuen7cgmY0464fvwMSW8T03cYoNac9nqvpaG2oPoTffzwGtt5yyG3ClsCJW0jfEVE
- gIn7UAktf80CkQX2h6rhfe/W1slvnOly1Y2Vgi/PA+YO23KMbShgzVr
-X-Developer-Key: i=wmartindale@gmail.com; a=ed25519;
- pk=9AYVTFwIAYubaIQFzHClG/JF10FmJwR8KY7CJ9qkaFs=
-X-Endpoint-Received: by B4 Relay for wmartindale@gmail.com/20261211 with auth_id=1846
+X-B4-Tracking: v=1; b=H4sIAAAAAAAC/x3MywqDMBBG4VeRWXfApHihr1K6sMmvHcQxJFEE8
+ d0NXX6Lc05KiIJEr+qkiF2SrFpgHhW536ATWHwx2dq2xhrDS545BPAiX3brpll04sb1/dOjGzv
+ fUklDxCjHf/smRWbFkelzXTelaH13cAAAAA==
+X-Change-ID: 20261211-mtk-ppe-mib-counting-5c883de7f7d6
+To: Felix Fietkau <nbd@nbd.name>, Lorenzo Bianconi <lorenzo@kernel.org>, 
+ Andrew Lunn <andrew+netdev@lunn.ch>, 
+ "David S. Miller" <davem@davemloft.net>, Eric Dumazet <edumazet@kernel.org>, 
+ Jakub Kicinski <kuba@kernel.org>, Paolo Abeni <pabeni@redhat.com>, 
+ Matthias Brugger <matthias.bgg@gmail.com>, 
+ AngeloGioacchino Del Regno <angelogioacchino.delregno@collabora.com>, 
+ Daniel Golle <daniel@makrotopia.org>
+Cc: netdev@vger.kernel.org, linux-kernel@vger.kernel.org, 
+ linux-arm-kernel@lists.infradead.org, linux-mediatek@lists.infradead.org, 
+ Brien Oberstein <coderbri@gmail.com>
+X-Mailer: b4 0.14.3
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1797013679; l=1567;
+ i=coderbri@gmail.com; h=from:subject:message-id;
+ bh=QAEvk4gmPOmcf2HHdabgbVn6VF0aBtw+2aPGzo8Mkeg=;
+ b=MF7DE/FPv3KbDye2hTHnJch/oeFG5l2m4oJW5gzdI/IpmC4uGLnB+XzTuLuGuI2KLSV+OfcJB
+ ApLsfBmkmmPAC+q0j9hK9qy/PR2yZ8/SSDvpcGvF1qYzMBH85JYaz0j
+X-Developer-Key: i=coderbri@gmail.com; a=ed25519;
+ pk=21O24+mkya41Nqc3fL/I1otkl/+rxkd8PN7Bikxqfh0=
+X-Endpoint-Received: by B4 Relay for coderbri@gmail.com/default with auth_id=1844
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-The Raspberry Pi bootloader passes the board's Bluetooth address to the
-kernel in the local-bd-address property of the node that the bluetooth
-alias points to. It fills in a property that is already there and does
-not create one. The Raspberry Pi 5 device tree has neither the alias
-nor the property, so the controller keeps the BCM4345C0 default
-address, 43:45:C0:00:1F:AC, which is the same on every board.
+Two fixes to how mtk_eth_soc sets up the PPE's per-flow counters (MIB),
+both dating from the commit that added them, 3fbe4d8c0e53 ("net:
+ethernet: mtk_eth_soc: ppe: add support for flow accounting").
 
-Add the alias, and an all-zero local-bd-address for the bootloader to
-fill in. An all-zero address is ignored, so nothing changes when the
-property is left as it is.
+Patch 1 turns on the MIB counter cache, which mtk_ppe_start() means to
+enable but leaves off. On MT7986 that takes about 150 ns off each packet
+the PPE forwards. MT7629 is untested: this driver counts flows there and
+MediaTek's own driver does not, so nothing yet shows how its cache
+behaves.
 
-The property is allowed in this node since "dt-bindings: bluetooth:
-brcm: Allow a platform BD address". The address is used once btbcm
-treats the BCM4345C0 default address as invalid ("Bluetooth: btbcm: Add
-default address for BCM4345C0"). Without a local-bd-address that change
-would leave the controller unconfigured on this board. Both changes are
-in linux-next.
+Patch 2 sets an entry's MIB counting bit before the write that binds the
+entry rather than after it, so no packet forwarded by a newly bound
+entry goes uncounted. That race has not been seen.
 
-The all-zero property was part of the first posting of this node [1].
-It was dropped when a review comment asked to, and because the binding
-did not allow it then. It turns out to be needed: with the alias alone,
-the bootloader (2025-05-08) adds no address. The Raspberry Pi kernel
-tree (rpi-6.12.y) has both the alias and the property.
+Neither has a user-visible effect beyond patch 1's latency, hence
+net-next. Both were found by an AI coding assistant (Claude) comparing
+this driver with MediaTek's SDK driver, and the patches and their
+messages were written with it. Each patch says how it was tested.
 
-Link: https://lore.kernel.org/all/20240731062814.215833-8-iivanov@suse.de/ [1]
-Signed-off-by: Will Martindale <wmartindale@gmail.com>
+Daniel, I've included you as the author of 3fbe4d8c0e53. If you have an
+MT7629 board, a test of patch 1 there would settle the open question.
+
 ---
- arch/arm64/boot/dts/broadcom/bcm2712-rpi-5-b-base.dtsi | 2 ++
- 1 file changed, 2 insertions(+)
+Brien Oberstein (2):
+      net: ethernet: mtk_eth_soc: enable the PPE MIB cache
+      net: ethernet: mtk_eth_soc: set MIB counting before a PPE entry binds
 
-diff --git a/arch/arm64/boot/dts/broadcom/bcm2712-rpi-5-b-base.dtsi b/arch/arm64/boot/dts/broadcom/bcm2712-rpi-5-b-base.dtsi
-index 14cbdaa89..462dc0b12 100644
---- a/arch/arm64/boot/dts/broadcom/bcm2712-rpi-5-b-base.dtsi
-+++ b/arch/arm64/boot/dts/broadcom/bcm2712-rpi-5-b-base.dtsi
-@@ -11,6 +11,7 @@ / {
- 	model = "Raspberry Pi 5";
- 
- 	aliases {
-+		bluetooth = &bluetooth;
- 		serial10 = &uart10;
- 		wifi0 = &wifi;
- 	};
-@@ -239,6 +240,7 @@ &uarta {
- 
- 	bluetooth: bluetooth {
- 		compatible = "brcm,bcm43438-bt";
-+		local-bd-address = [00 00 00 00 00 00];
- 		max-speed = <3000000>;
- 		shutdown-gpios = <&gio 29 GPIO_ACTIVE_HIGH>;
- 	};
+ drivers/net/ethernet/mediatek/mtk_ppe.c | 6 +++---
+ 1 file changed, 3 insertions(+), 3 deletions(-)
+---
+base-commit: c8324f589658aa5e06cb8aae62324e6616d5de1d
+change-id: 20261211-mtk-ppe-mib-counting-5c883de7f7d6
 
+Best regards,
 -- 
-2.56.1
+Brien Oberstein <coderbri@gmail.com>
 
