@@ -1,131 +1,130 @@
-From: Daniel Turull <daniel.turull@ericsson.com>
-Date: Fri, 11 Dec 2026 11:19:17 +0100
-Subject: [PATCH v3] contributor-guide/submit-changes.rst: document sending
- patches via B4 Relay
+From: Dickson Wu <dickson.wu@certik.com>
+Date: Fri, 11 Dec 2026 10:28:13 +0000
+Subject: [PATCH 6.1.y v2] btrfs: ensure no dirty metadata is written back
+ for an fs with errors
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261211-b4-send-v3-1-324103733d2a@ericsson.com>
-X-B4-Tracking: v=1; b=H4sIACXOG2sC/3WOzQ7CIBAGX8VwFgNb3FZPvofxUH60mAiGrUTT9
- N2FetN4/JKZ2Z0YueQdsf1qYsllTz6GMpr1ipmhDxfHvS2bgQCUIFquFScXLDeoeyWEgm0nWKH
- vyZ39cykdT59ND311Zqx6JQZPY0yv5VSWlfutZsklV7qVnUELEnaH8p4himFj4o3VcIY/KhRVt
- BYbUBZR4pc6z/MbbRiYfu4AAAA=
-X-Change-ID: 20261207-b4-send-c6ba40042580
-To: docs@lists.yoctoproject.org
-Cc: paul@pbarker.dev, Daniel Turull <daniel.turull@ericsson.com>
+Message-Id: <20261211-btrfs-meta-61-v2-v2-1-166de6924ea5@certik.com>
+X-B4-Tracking: v=1; b=H4sIADzQG2sC/12NwQ7CIBBEf6XZs1sFdU38FeMB6GIxCobFRtP03
+ wW9eZyXmTczCOfAAsduhsxTkJBiDXrVgRtNvDCGoWbQG01KK4W2ZC9452KQFE4avWHe0Z63ByK
+ os0dmH15f5QmoV/0bzj8sT3tlV5quFa0RRptNdGNDwnEoKd2w8fX/DSzLB/RpqOSsAAAA
+X-Change-ID: 20261211-btrfs-meta-61-v2-faee465e3766
+To: stable@vger.kernel.org
+Cc: Qu Wenruo <wqu@suse.com>, David Sterba <dsterba@suse.com>, 
+ linux-btrfs@vger.kernel.org
 X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1796984359; l=6583;
- i=daniel.turull@ericsson.com; s=20261207; h=from:subject:message-id;
- bh=k9kdwRjcb5lnLwFsVu3WzEMcuZktXGyPZMm0pNhzwX8=;
- b=RUgzC+VaylGMN9nfDMAi57b7z2/2MaoAs/eI8/uS2uynBersiwFPRw93lE4KXVI0msLqTN7nj
- a8R+C6zgiSsAE0U8f3wRXb0yLpDiaYXI34gzqzQ5m0VP7tr/kILtp+W
-X-Developer-Key: i=daniel.turull@ericsson.com; a=ed25519;
- pk=l8i3k/nkhhRRjA9MQqkvGuAzDX0l+jUmpNHcDq0yc1Q=
-X-Endpoint-Received: by B4 Relay for daniel.turull@ericsson.com/20261207 with auth_id=1774
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1796984892; l=3928;
+ i=dickson.wu@certik.com; s=dickson-b4; h=from:subject:message-id;
+ bh=a/0vVoAPdC9dVDzpJxghr9pY2gmbNahdHiTrOY19Vxo=;
+ b=hM+UNmQDQhdYcvBjI5tEsLFjvSKI7GLOapSUPnsxQa7kMdeU5xMzKT8E9GTKJZEfiKDUx/5qi
+ YvWTPbzWJZ2D5RLm0IxzfZYuwHTlj7kEuldK5LijGW+Da7x4XL4A7K7
+X-Developer-Key: i=dickson.wu@certik.com; a=ed25519;
+ pk=fxH7FS4FdojeJSGLJzgKdfO51Rvr4EW30yinj2mc1vg=
+X-Endpoint-Received: by B4 Relay for dickson.wu@certik.com/dickson-b4 with auth_id=1647
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-Contributors who cannot use git send-email, for example because their
-corporate SMTP server is unavailable or alters messages, have no documented
-alternative. Add a section pointing to the b4 documentation and to Paul
-Barker's Yocto Project Summit presentation, and describing the Yocto Project
-specifics: the .b4-config files, and --set-presubject (or --set-prefixes for
-older b4 versions) for meta-openembedded.
+From: Qu Wenruo <wqu@suse.com>
 
-AI-Generated: Uses Kiro CLI
-Signed-off-by: Daniel Turull <daniel.turull@ericsson.com>
+commit 2618849f31e7cf51fadd4a5242458501a6d5b315 upstream.
+
+[BUG]
+During development of a minor feature (make sure all btrfs_bio::end_io()
+is called in task context), I noticed a crash in generic/388, where
+metadata writes triggered new works after btrfs_stop_all_workers().
+
+It turns out that it can even happen without any code modification, just
+using RAID5 for metadata and the same workload from generic/388 is going
+to trigger the use-after-free.
+
+[CAUSE]
+If btrfs hits an error, the fs is marked as error, no new
+transaction is allowed thus metadata is in a frozen state.
+
+But there are some metadata modifications before that error, and they are
+still in the btree inode page cache.
+
+Since there will be no real transaction commit, all those dirty folios
+are just kept as is in the page cache, and they can not be invalidated
+by invalidate_inode_pages2() call inside close_ctree(), because they are
+dirty.
+
+And finally after btrfs_stop_all_workers(), we call iput() on btree
+inode, which triggers writeback of those dirty metadata.
+
+And if the fs is using RAID56 metadata, this will trigger RMW and queue
+new works into rmw_workers, which is already stopped, causing warning
+from queue_work() and use-after-free.
+
+[FIX]
+Add a special handling for write_one_eb(), that if the fs is already in
+an error state, immediately mark the bbio as failure, instead of really
+submitting them.
+
+Then during close_ctree(), iput() will just discard all those dirty
+tree blocks without really writing them back, thus no more new jobs for
+already stopped-and-freed workqueues.
+
+The extra discard in write_one_eb() also acts as an extra safenet.
+E.g. the transaction abort is triggered by some extent/free space
+tree corruptions, and since extent/free space tree is already corrupted
+some tree blocks may be allocated where they shouldn't be (overwriting
+existing tree blocks). In that case writing them back will further
+corrupting the fs.
+
+CC: stable@vger.kernel.org # 6.6+
+Reviewed-by: Filipe Manana <fdmanana@suse.com>
+Signed-off-by: Qu Wenruo <wqu@suse.com>
+Signed-off-by: David Sterba <dsterba@suse.com>
+[ adapted to 6.1.y: guard the shared metadata bio submission path ]
+Signed-off-by: Dickson Wu <dickson.wu@certik.com>
 ---
-Changes in v3:
-- Make clear that the subject prefix is the name of the layer the patch is                                                                                                                                                                            
-    for, not always meta-oe: use layer-name as the general form, with                                                                                                                                                                                   
-    meta-python and meta-networking as examples, as suggested by Antonin.                                                                                                                                                                               
-- Link to v2: https://patch.msgid.link/20261207-b4-send-v2-1-07d6324d6616@ericsson.com
-
 Changes in v2:
-- Link to v1: https://patch.msgid.link/20261207-b4-send-v1-1-4b718c6d2129@ericsson.com
-- Replace the main workflow and the web relay setup with links to the b4                                                                                                                                                                              
-  documentation, as suggested by Antonin.                                                                                                                                                                                                             
-- Mention that the .b4-config files may already set the subject prefixes.                                                                                                                                                                             
-- Document --set-prefixes as the alternative to --set-presubject for b4                                                                                                                                                                               
-  older than 0.15.                                                                                                                                                                                                                                    
-- Note that format.subjectprefix does not work with b4 and link to the b4                                                                                                                                                                             
-  configuration documentation for send-presubject. put the changes in the correct place, so b4 sends it correctly.
----
- documentation/contributor-guide/submit-changes.rst | 56 ++++++++++++++++++++++
- 1 file changed, 56 insertions(+)
+- Sent on its own; v1 was wrongly bundled with an unrelated ALSA fix.
 
-diff --git a/documentation/contributor-guide/submit-changes.rst b/documentation/contributor-guide/submit-changes.rst
-index 56e425043..4326317b6 100644
---- a/documentation/contributor-guide/submit-changes.rst
-+++ b/documentation/contributor-guide/submit-changes.rst
-@@ -538,6 +538,62 @@ with ``git send-email``, you can use Git configuration settings.
+6.1.y has no write_one_eb() bio submission and its BTRFS_FS_ERROR()
+is a boolean, so the check sits in btrfs_submit_metadata_bio(), after
+the read branch and before checksumming, and ends the bio with
+-EROFS. Every metadata writeback bio in 6.1.y goes through it.
+
+Tested on v6.1.194: x86_64 W=1 builds of disk-io.o and extent_io.o,
+base vs patched, no new warnings; base and patched kernels pass the
+built-in btrfs sanity tests under QEMU/KVM. The error-state writeback
+path was checked in the source, not exercised.
+
+The backport and the test runs were prepared with AI coding tools
+(OpenAI Codex agents, with review by Claude). I went over the result
+before signing off.
+---
+ fs/btrfs/disk-io.c | 9 +++++++++
+ 1 file changed, 9 insertions(+)
+
+diff --git a/fs/btrfs/disk-io.c b/fs/btrfs/disk-io.c
+index e7b7e852b7aa..bdc76c8c047d 100644
+--- a/fs/btrfs/disk-io.c
++++ b/fs/btrfs/disk-io.c
+@@ -760,6 +760,15 @@ void btrfs_submit_metadata_bio(struct inode *inode, struct bio *bio, int mirror_
+ 		return;
+ 	}
  
-       $ git config --local format.subjectprefix "meta-something][PATCH"
- 
-+Sending the Patches via B4 Relay
-+================================
++	/*
++	 * If the fs is already in error status, do not submit any writeback
++	 * but immediately finish it.
++	 */
++	if (unlikely(BTRFS_FS_ERROR(fs_info))) {
++		btrfs_bio_end_io(bbio, errno_to_blk_status(-EROFS));
++		return;
++	}
 +
-+If you cannot use ``git send-email`` because no SMTP server is available to
-+you, or because your mail server alters outgoing messages (re-wrapping lines
-+or adding disclaimer footers), you can use
-+`b4 <https://b4.docs.kernel.org/>`__ instead. Besides managing cover letters,
-+recipients, subject prefixes and series versions, ``b4`` can send patches over
-+HTTPS through the `B4 Relay` web endpoint run by kernel.org.
-+
-+See the b4 documentation to
-+`prepare your patch series
-+<https://b4.docs.kernel.org/en/latest/contributor/prep.html>`__ and to
-+`authenticate with the web submission endpoint
-+<https://b4.docs.kernel.org/en/latest/contributor/send.html#authenticating-with-the-web-submission-endpoint>`__.
-+Paul Barker's `Contributing with b4
-+<https://pretalx.com/media/yocto-project-summit-2026-12/question_uploads/q8157-ABF_BDRQ83L.pdf>`__
-+presentation at the Yocto Project Summit summarizes the workflow.
-+
-+Yocto Project Specifics
-+-----------------------
-+
-+Repositories such as ``bitbake``, ``openembedded-core``, ``meta-yocto`` and
-+``yocto-docs`` have a ``.b4-config`` file at their top level, which sets the
-+mailing list for your patches, and possibly the subject prefixes. You do not
-+need to pass the ``--to`` option or set the prefixes again for these
-+repositories.
-+
-+For other layers, such as the ones in
-+:oe_git:`meta-openembedded </meta-openembedded/>`, set the name of the layer
-+you are patching as the subject prefix, and follow the contribution guidelines
-+of that layer. The general form is::
-+
-+   $ b4 prep --set-presubject "[layer-name]"
-+
-+This gives subjects such as ``[layer-name][PATCH]``. For example, use
-+``[meta-python]`` for a patch to ``meta-openembedded/meta-python``, or
-+``[meta-networking]`` for a patch to ``meta-openembedded/meta-networking``::
-+
-+   $ b4 prep --set-presubject "[meta-python]"
-+   $ b4 prep --set-presubject "[meta-networking]"
-+
-+The ``format.subjectprefix`` Git option mentioned above does not work with
-+``b4``. See the `b4 configuration documentation
-+<https://b4.docs.kernel.org/en/latest/config.html#term-b4.send-presubject>`__
-+for the ``send-presubject`` setting, which you can add to a ``.b4-config`` file.
-+
-+.. note::
-+
-+   The ``--set-presubject`` option requires ``b4`` 0.15 or later. With an
-+   older ``b4``, use ``b4 prep --set-prefixes layer-name`` instead, which gives
-+   subjects such as ``[PATCH layer-name]``.
-+
-+Before sending to the mailing list for the first time, run ``b4 send --reflect``
-+to check the result in your mailbox.
-+
- Using Scripts to Push a Change Upstream and Request a Pull
- ==========================================================
- 
+ 	/*
+ 	 * Kthread helpers are used to submit writes so that checksumming can
+ 	 * happen in parallel across all CPUs.
 
 ---
-base-commit: 4b719f8868b343ec7e65c6a35c1c3e2e49b6eccd
-change-id: 20261207-b4-send-c6ba40042580
+base-commit: 4560fa720c48d7341a248bbd0d722db71ba6b421
+change-id: 20261211-btrfs-meta-61-v2-faee465e3766
 
 Best regards,
 --  
-Daniel Turull <daniel.turull@ericsson.com>
+Dickson Wu <dickson.wu@certik.com>
 
