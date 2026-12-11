@@ -1,109 +1,83 @@
-From: Alexis Bouzigues <BouziguesAlexis@JohnDeere.com>
-Date: Thu, 10 Dec 2026 18:00:10 -0600
-Subject: [PATCH] gpio: tegra186: Disable unhandled interrupts instead of
- warning forever
+From: Ernest Borowski <ernest.borowski.git@proton.me>
+Date: Fri, 11 Dec 2026 01:49:27 +0100
+Subject: [PATCH] ntfs: rename the extent inode slab cache
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261210-tegra186-gpio-unhandled-irq-v1-1-7447c3c964d5@JohnDeere.com>
-X-B4-Tracking: v=1; b=H4sIAAk9G2sC/x3MQQqDMBBG4avIrDvgBA22VyldqPkbByTaSSuCe
- HdDlx883kEZpsj0qA4ybJp1SQVyq2ic+hTBGorJ1c6Lk5q/iNZL5zmuuvAvlSjMCKz2YRn8gHZ
- s0N0bKofV8Nb9f3++zvMC8iJWX20AAAA=
-To: Linus Walleij <linusw@kernel.org>, 
- Bartosz Golaszewski <brgl@kernel.org>, 
- Thierry Reding <thierry.reding@kernel.org>, 
- Jonathan Hunter <jonathanh@nvidia.com>
-Cc: Prathamesh Shete <pshete@nvidia.com>, linux-gpio@vger.kernel.org, 
- linux-tegra@vger.kernel.org, linux-kernel@vger.kernel.org, 
- stable@vger.kernel.org, Alexis Bouzigues <BouziguesAlexis@JohnDeere.com>
-X-Mailer: b4 0.13.0
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1796947209; l=3056;
- i=BouziguesAlexis@JohnDeere.com; s=20260527; h=from:subject:message-id;
- bh=n3GICX9B/PhBxhYIQo9FiJVkO5DS5yZelSVI/9DC8zU=;
- b=HALTVeWo4FeXjdAAvIx+DPd/dxrm+SiuxbdPK+Og2IEYjx4l1JVI0tuIk70NHFhrwHVPYlzl9
- JOMHnc/axqGDziKwHfV8nwnYmIPYj9Pu5IgMceWnc1yAW0WN4hKOMsT
-X-Developer-Key: i=BouziguesAlexis@JohnDeere.com; a=ed25519;
- pk=5KJ7ArL00x5flpPhi9zRLC2p88V1rZXDQ5SXhpRvTDk=
-X-Endpoint-Received: by B4 Relay for BouziguesAlexis@JohnDeere.com/20260527 with auth_id=797
+Message-Id: <20261211-b4-ntfs-slab-name-v1-1-046cfbb13253@proton.me>
+X-B4-Tracking: v=1; b=H4sIAAAAAAAC/yXM0QrCMAyF4VcZuTa4VtHhq8gukjZzFY3SVBmMv
+ bvrvPxDzjeDSU5icGlmyPJNll66hts1EEbSm2CKa4Nv/ck575CPqGUwtAcxKj0Fo+PQxfOhpc7
+ DuntnGdK0mdf+3/bhu4RSofrBZIKcScNYT9Xbb6jKVGBZft4KbByWAAAA
+X-Change-ID: 20261121-b4-ntfs-slab-name-d1bc8d730a82
+To: Namjae Jeon <linkinjeon@kernel.org>, Hyunchul Lee <hyc.lee@gmail.com>, 
+ Baolin Liu <liubaolin12138@163.com>
+Cc: ntfs@lists.linux.dev, linux-kernel@vger.kernel.org, 
+ stable@vger.kernel.org, Ernest Borowski <ernest.borowski.git@proton.me>
+X-Mailer: b4 0.15.2
+X-Developer-Signature: v=1; a=openpgp-sha256; l=2622;
+ i=ernest.borowski.git@proton.me; s=default; h=from:subject:message-id;
+ bh=DRLFqTRkijs6SjIPBNL1jFo/ZF3AsHozaEB2BBcxxAk=;
+ b=owGbwMvMwCVWzJ65uCpJ5D/jabUkhmxpj+n82uEPciO1xTL5nTP3RzS/VTzJb+hQfrD0L/P9m
+ zI8GnYdpSwMYlwMsmKKLB3/b4T4hHz7tCxOqw9mDisTyBAGLk4BmEjlDkaGD2dlF/f62Hs9uuhg
+ sf9D0BTXymyfjgl7d8UWKkWaT70Yx8jQXljw4ESAuPWS3ZNnXtl/1rOs1eZBZ3zzb3M197V9mx9
+ yAAA=
+X-Developer-Key: i=ernest.borowski.git@proton.me; a=openpgp;
+ fpr=88FFD8544C54F6F2A65E2A8E730769A37A6214FF
+X-Endpoint-Received: by B4 Relay for ernest.borowski.git@proton.me/default with auth_id=1589
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-If a level interrupt's status is set but linux has not mapped it,
-tegra186_gpio_irq currently prints warnings indefinitely and stalls the
-core in hardirq context. This was encountered on an Orin, where
-a ethernet phy interrupt left pending by the crashed kernel led to the
-kdump kernel's makedumpfile userspace making almost no progress to collect
-the dump.
+ntfs3 has created a slab cache named "ntfs_inode_cache" since
+it was merged in v5.15. This driver creates a cache with the same name
+for its extent inodes. Kconfig allows both drivers at the same time
+(ntfs built in or as a module, ntfs3 as a module). When both are loaded
+on a kernel with CONFIG_DEBUG_VM, the one that creates its cache second
+triggers this warning, added by commit 4c39529663b9 ("slab: Warn
+on duplicate cache names when DEBUG_VM=y"):
 
-Disable and clear such a pin from the handler, similar to what
-pinctrl-amd does since commit 0cf9e48ff22e ("pinctrl: amd: Detect and mask
-spurious interrupts"). The alternate option to mask all pins at probe is
-more intrusive to pins not owned by linux. pinctrl-amd reverted that
-approach in commit 65f6c7c91cb2 ("pinctrl: amd: Revert "pinctrl: amd:
-disable and mask interrupts on probe"").
+  kmem_cache of name 'ntfs_inode_cache' already exists
+  WARNING: mm/slab_common.c:111 at __kmem_cache_create_args+0xb0/0x410
 
-If a driver requests the interrupt later, it is enabled back.
+The cache is still created, but /proc/slabinfo and slabtop then show two
+caches with the same name, even without CONFIG_DEBUG_VM. The classic
+driver used this name too, but the warning came in v6.12, after
+the driver was removed in v6.9, so it only appears now that the driver
+is back.
 
-Fixes: 5b2b135a87fc ("gpio: Add Tegra186 support")
+Rename the cache to "ntfs_extent_inode_cache", after what it holds. Only
+ntfs_alloc_extent_inode() allocates from it, and inodes for the VFS come
+from ntfs_big_inode_cache. ntfs3's name is left alone because it has
+been visible to users for years.
+
+Fixes: 1e9ea7e04472 ("Revert "fs: Remove NTFS classic"")
 Cc: stable@vger.kernel.org
-Signed-off-by: Alexis Bouzigues <BouziguesAlexis@JohnDeere.com>
+Signed-off-by: Ernest Borowski <ernest.borowski.git@proton.me>
 ---
-- Tested on Orin (6.12.y kernel) by crashing with the phy
-  interrupt pending. Loading the ethernet driver afterwards worked,
-  with the link up interrupt delivered.
-- Compile tested on HEAD.
-- Clearing all interrupt enables at probe was considered, but this
-  is more intrusive in principle (see pinctrl-amd revert).
----
- drivers/gpio/gpio-tegra186.c | 23 +++++++++++++++++++++--
- 1 file changed, 21 insertions(+), 2 deletions(-)
+Tested on ntfs-next 4c99144c5e44, debug build with ntfs built in and ntfs3 as a module. On ntfs-next the slab_cache_names reproducer [1] sees the duplicate name in /proc/slabinfo and the warning in dmesg. With this patch it passes, and the other fs/ntfs reproducers in the same repository show no regressions.
 
-diff --git a/drivers/gpio/gpio-tegra186.c b/drivers/gpio/gpio-tegra186.c
-index 6ee18b150b5c..3e9e90881974 100644
---- a/drivers/gpio/gpio-tegra186.c
-+++ b/drivers/gpio/gpio-tegra186.c
-@@ -658,6 +658,25 @@ static const struct irq_chip tegra186_gpio_irq_chip = {
- 	GPIOCHIP_IRQ_RESOURCE_HELPERS,
- };
+[1] https://github.com/xerrni/linux-ntfs/blob/03b1e1d92c03/tests/slab_cache_names.sh
+---
+ fs/ntfs/super.c | 2 +-
+ 1 file changed, 1 insertion(+), 1 deletion(-)
+
+diff --git a/fs/ntfs/super.c b/fs/ntfs/super.c
+index 39ff56cecf6..c091825e2c7 100644
+--- a/fs/ntfs/super.c
++++ b/fs/ntfs/super.c
+@@ -3045,7 +3045,7 @@ static void ntfs_workqueue_destroy(void)
+ static const char ntfs_index_ctx_cache_name[] = "ntfs_index_ctx_cache";
+ static const char ntfs_attr_ctx_cache_name[] = "ntfs_attr_ctx_cache";
+ static const char ntfs_name_cache_name[] = "ntfs_name_cache";
+-static const char ntfs_inode_cache_name[] = "ntfs_inode_cache";
++static const char ntfs_inode_cache_name[] = "ntfs_extent_inode_cache";
+ static const char ntfs_big_inode_cache_name[] = "ntfs_big_inode_cache";
  
-+static void tegra186_gpio_disable_unhandled_irq(struct tegra_gpio *gpio,
-+						unsigned int hwirq)
-+{
-+	void __iomem *base;
-+	u32 value;
-+
-+	base = tegra186_gpio_get_base(gpio, hwirq);
-+	if (WARN_ON(base == NULL))
-+		return;
-+
-+	value = readl(base + TEGRA186_GPIO_ENABLE_CONFIG);
-+	value &= ~TEGRA186_GPIO_ENABLE_CONFIG_INTERRUPT;
-+	writel(value, base + TEGRA186_GPIO_ENABLE_CONFIG);
-+	writel(1, base + TEGRA186_GPIO_INTERRUPT_CLEAR);
-+
-+	dev_warn_ratelimited(gpio->gpio.parent,
-+			     "disabled unhandled interrupt, hwirq = %u\n", hwirq);
-+}
-+
- static void tegra186_gpio_irq(struct irq_desc *desc)
- {
- 	struct tegra_gpio *gpio = irq_desc_get_handler_data(desc);
-@@ -688,8 +707,8 @@ static void tegra186_gpio_irq(struct irq_desc *desc)
- 		value = readl(base + TEGRA186_GPIO_INTERRUPT_STATUS(1));
- 
- 		for_each_set_bit(pin, &value, port->pins) {
--			int ret = generic_handle_domain_irq(domain, offset + pin);
--			WARN_RATELIMIT(ret, "hwirq = %d", offset + pin);
-+			if (generic_handle_domain_irq(domain, offset + pin))
-+				tegra186_gpio_disable_unhandled_irq(gpio, offset + pin);
- 		}
- 
- skip:
+ static int __init init_ntfs_fs(void)
 
 ---
-base-commit: 17e6e84b2d0a9fe8d44fb3bf491cfea0729ebc19
-change-id: 20261210-tegra186-gpio-unhandled-irq-1b6be5c4e894
+base-commit: 4c99144c5e44ef57c3f620b0e0451f6e61780800
+change-id: 20261121-b4-ntfs-slab-name-d1bc8d730a82
 
 Best regards,
--- 
-Alexis Bouzigues <BouziguesAlexis@JohnDeere.com>
+--  
+Ernest Borowski <ernest.borowski.git@proton.me>
 
