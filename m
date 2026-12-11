@@ -1,11 +1,10 @@
 From: "Gregory Price (Meta)" <gourry@gourry.net>
-Date: Fri, 11 Dec 2026 02:05:36 -0500
-Subject: [PATCH v7 50/65] mm/shrinker: skip global non-NUMA-aware shrinkers
- on private nodes
+Date: Fri, 11 Dec 2026 02:05:37 -0500
+Subject: [PATCH v7 51/65] mm/vmscan: run kswapd on N_MEMORY_RECLAIM nodes
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261211-private-numa-nodes-v7-50-1be29f58c80f@gourry.net>
+Message-Id: <20261211-private-numa-nodes-v7-51-1be29f58c80f@gourry.net>
 References: <20261211-private-numa-nodes-v7-0-1be29f58c80f@gourry.net>
 In-Reply-To: <20261211-private-numa-nodes-v7-0-1be29f58c80f@gourry.net>
 To: Yury Norov <yury.norov@gmail.com>, 
@@ -66,53 +65,59 @@ Cc: linux-kernel@vger.kernel.org, linux-mm@kvack.org,
  cgroups@vger.kernel.org, nvdimm@lists.linux.dev, 
  linux-kselftest@vger.kernel.org
 X-Mailer: b4 0.14.3
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1796972717; l=1297;
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1796972717; l=1500;
  i=gourry@gourry.net; s=20261120; h=from:subject:message-id;
- bh=zPngn6OZBniOPmcVGJQcXmruvQPBF9JxXzpnpdb28PQ=;
- b=sWEuvo2Q2fFWZMW5R5JzIZVyiCYBeCsE5SWXcjTdDtSR52wmfLqj5ggRK80/0enaFZ6UBS/of
- oou01hg2TUzD4bo53+AogrNirxrD3rcTiVrLDJrb+KFhR0Icqt1ZTth
+ bh=RqDhLPjf8fiHehmv/b5Y6oR/MuP0NE871nNlCHyi4Kk=;
+ b=w4nL82RFJk8EbphesU/kzbL837VNYa4ND2yzk4TV+dYKUC44r7KODNVyh0evgBeY0RphIs0QX
+ vRfCQsyDqeyCo+ovwWtwMyejOZr4UkATT9JiS9QlHs5lAKxROjZoKx+
 X-Developer-Key: i=gourry@gourry.net; a=ed25519;
  pk=BZWDlx4htkR5KcvGjGtSDfx1tM0E5dlyBR43FEhjWVc=
 X-Endpoint-Received: by B4 Relay for gourry@gourry.net/20261120 with auth_id=1586
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-Reclaim on a private node can call non-NUMA-aware shrinkers. They scan
-global caches and can credit pages freed on common nodes to reclaim on
-the private node, where those pages cannot satisfy an allocation.
+kswapd serves only common memory. A private node that opts into reclaim
+should get one too, so start kswapd on N_MEMORY_RECLAIM nodes, at boot
+and when memory is onlined.
 
-Skip non-NUMA-aware shrinkers in the global walk on non-common nodes.
+A private node's zones carry no watermarks yet, so its kswapd finds the
+node balanced and sleeps.
 
-Keep NUMA-aware shrinkers available to reclaim local objects, including
-the deferred split queue for private THPs (relevant when someone calls
-MADVISE syscalls).
+Which zones direct reclaim visits is unchanged: an allocation reclaims
+the zones on its zonelist, and a private node's zones are only on its
+private zonelist.
 
 Signed-off-by: Gregory Price (Meta) <gourry@gourry.net>
 ---
- mm/shrinker.c | 4 ++++
- 1 file changed, 4 insertions(+)
+ mm/memory_hotplug.c | 2 +-
+ mm/vmscan.c         | 2 +-
+ 2 files changed, 2 insertions(+), 2 deletions(-)
 
-diff --git a/mm/shrinker.c b/mm/shrinker.c
-index 4fbdade6d2f6..aa1377be999e 100644
---- a/mm/shrinker.c
-+++ b/mm/shrinker.c
-@@ -633,6 +633,7 @@ static unsigned long shrink_slab_memcg(gfp_t gfp_mask, int nid,
- unsigned long shrink_slab(gfp_t gfp_mask, int nid, struct mem_cgroup *memcg,
- 			  int priority)
+diff --git a/mm/memory_hotplug.c b/mm/memory_hotplug.c
+index b21b8aa9a3ec..3bed04b5f1de 100644
+--- a/mm/memory_hotplug.c
++++ b/mm/memory_hotplug.c
+@@ -1235,7 +1235,7 @@ int online_pages(unsigned long pfn, unsigned long nr_pages,
+ 	/* reinitialise watermarks and update pcp limits */
+ 	init_per_zone_wmark_min();
+ 
+-	if (node_state(nid, N_MEMORY_COMMON))
++	if (node_state(nid, N_MEMORY_RECLAIM))
+ 		kswapd_run(nid);
+ 	if (node_state(nid, N_MEMORY_COMPACTION))
+ 		kcompactd_run(nid);
+diff --git a/mm/vmscan.c b/mm/vmscan.c
+index 86c9589fa08f..857d6a66a5d1 100644
+--- a/mm/vmscan.c
++++ b/mm/vmscan.c
+@@ -8282,7 +8282,7 @@ static int __init kswapd_init(void)
  {
-+	bool common_node = node_state(nid, N_MEMORY_COMMON);
- 	unsigned long ret, freed = 0;
- 	struct shrinker *shrinker;
+ 	int nid;
  
-@@ -675,6 +676,9 @@ unsigned long shrink_slab(gfp_t gfp_mask, int nid, struct mem_cgroup *memcg,
- 			.memcg = memcg,
- 		};
- 
-+		if (!common_node && !(shrinker->flags & SHRINKER_NUMA_AWARE))
-+			continue;
-+
- 		if (!shrinker_try_get(shrinker))
- 			continue;
- 
+-	for_each_node_state(nid, N_MEMORY_COMMON)
++	for_each_node_state(nid, N_MEMORY_RECLAIM)
+  		kswapd_run(nid);
+ 	register_sysctl_init("vm", vmscan_sysctl_table);
+ 	return 0;
 
 -- 
 2.56.1
