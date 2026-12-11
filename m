@@ -1,192 +1,84 @@
-From: Ernest Borowski <ernest.borowski.git@proton.me>
-Date: Fri, 11 Dec 2026 23:31:24 +0100
-Subject: [PATCH v3 6/6] ntfs: restore the runlist when a hole punch cannot
- be written
+From: Slava Birin <slavabirin1@yandex.ru>
+Date: Sat, 12 Dec 2026 00:19:32 +0100
+Subject: [PATCH] platform/asus: asus-wmi: Cycle platform profile on Fn+F
+ (0x9d)
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261211-b4-ntfs-compress-fix-v3-6-bb0a356aa6e2@proton.me>
-References: <20261211-b4-ntfs-compress-fix-v3-0-bb0a356aa6e2@proton.me>
-In-Reply-To: <20261211-b4-ntfs-compress-fix-v3-0-bb0a356aa6e2@proton.me>
-To: Namjae Jeon <linkinjeon@kernel.org>, Hyunchul Lee <hyc.lee@gmail.com>, 
- Baolin Liu <liubaolin12138@163.com>
-Cc: ntfs@lists.linux.dev, stable@vger.kernel.org, 
- Ernest Borowski <ernest.borowski.git@proton.me>
+Message-Id: <20261212-asus-wmi-fn-f-profile-v1-1-59460d9fc2c3@yandex.ru>
+X-B4-Tracking: v=1; b=H4sIAAAAAAAC/yXMTQqDMBBA4avIrB1IAv60Vyku0jipUzRKRqsg3
+ t1ol9/ivR2EIpPAM9sh0o+Fx5Cg8wxcZ8OHkNtkMMqU2miDVhbBdWD0AT1OcfTcE1YPW9TOKV1
+ ZBamdInne7u+r+VuW95fcfM3gOE48fsj1eQAAAA==
+X-Change-ID: 20261212-asus-wmi-fn-f-profile-79a58cc017a0
+To: Corentin Chary <corentin.chary@gmail.com>, 
+ "Luke D. Jones" <luke@ljones.dev>, Denis Benato <denis.benato@linux.dev>
+Cc: platform-driver-x86@vger.kernel.org, linux-kernel@vger.kernel.org, 
+ Anton Khirnov <anton@khirnov.net>, Slava Birin <slavabirin1@yandex.ru>
 X-Mailer: b4 0.15.2
-X-Developer-Signature: v=1; a=openpgp-sha256; l=6643;
- i=ernest.borowski.git@proton.me; s=default; h=from:subject:message-id;
- bh=el63ITr7r2CN+7x3cUrFwAmbRCBHyfYuB8z+nWooHrI=;
- b=owGbwMvMwCVWzJ65uCpJ5D/jabUkhmyZyu1R3VH3c4XjrOVd5K4s2fz6TmIot+HN0jsS757Ka
- TTf2q/eUcrCIMbFICumyNLx/0aIT8i3T8vitPpg5rAygQxh4OIUgIl8qmFkuJEyX8RlydVengnn
- lpybYtDPZbfu6t1qn2ktGf5nl8xQZ2Jk+LCQYdc6F6WyrStilPVvl8dznLb53zOPK8dOXEbudv0
- NZgA=
-X-Developer-Key: i=ernest.borowski.git@proton.me; a=openpgp;
- fpr=88FFD8544C54F6F2A65E2A8E730769A37A6214FF
-X-Endpoint-Received: by B4 Relay for ernest.borowski.git@proton.me/default with auth_id=1589
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1797031175; l=2121;
+ i=slavabirin1@yandex.ru; s=20261208; h=from:subject:message-id;
+ bh=yUmB/iWOfNktAFN/ARNPxl4L1E2hqTvTFQjELCsOBeM=;
+ b=YlZfMAG+casqcD/rmMMkxz8CGztzqLOu6NjW/DwkvA+9TvJO9P46DK73oxssHePTmIeH3ccTG
+ y8MRnqt1VDTDZygC7hbgaDqph7VjrJPGJ7B2CN+74ZAPtoEPEfLHtp/
+X-Developer-Key: i=slavabirin1@yandex.ru; a=ed25519;
+ pk=lCMJTKIqpFN0JekBqI0LyzjdOZEYZxVJ4VIx403ESMA=
+X-Endpoint-Received: by B4 Relay for slavabirin1@yandex.ru/20261208 with auth_id=1794
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-ntfs_non_resident_attr_punch_hole() punches the range in the in-memory
-runlist, frees the old runlist and only then writes the mapping pairs.
-When writing the mapping pairs fails, the runlist keeps the hole while
-the MFT record still describes the old runs. The caller gets the error,
-but until the inode is read from disk again the range reads as zeroes.
-After that, it returns the old data. The same happens when
-ntfs_write_cb() writes a compression block of zeroes, which it does
-by punching the block.
+On the ASUS Vivobook 15 M1502YA, the Fn+F fan/performance hotkey emits
+WMI event code 0x9d. Commit 3c75dc44ad11 ("platform/x86: asus-wmi: map
+more keys on ExpertBook B9") mapped 0x9d to KEY_FN_F, so pressing it
+only reports a key event without changing the platform profile.
 
-Reproducer (fault injection): punch 256 KiB out of a 1 MiB file with
-fallocate(FALLOC_FL_PUNCH_HOLE | FALLOC_FL_KEEP_SIZE), or overwrite
-64 KiB of a compressed file with zeroes, with /proc/thread-self/fail-nth
-set to 1, 2, 3, ... and the file kept open. Then read it with the page
-cache dropped and again after a remount. On ntfs-next, the punch has one
-fault site at each cluster size tested (512 bytes, 4 KiB, 16 KiB and
-64 KiB) where the first read gives zeroes and the second the old data.
-The compressed write has one such site with 4 KiB clusters. With
-512-byte clusters, where it covers eight compression blocks,
-8 of its 41 fault sites leave the file different in memory and on disk.
+Call platform_profile_cycle() on 0x9d when the system uses
+ASUS_WMI_DEVID_THROTTLE_THERMAL_POLICY_VIVO, matching how asus-wmi
+already intercepts 0x99 (KEY_PHONE) and 0xae (KEY_FN_F5; see
+commit 601eb4c8e150 ("platform/x86: asus-wmi: Modify behaviour of Fn+F5
+fan key")). Systems without Vivo thermal policy keep reporting
+KEY_FN_F.
 
-Use ntfs_attr_replace_clusters() from the previous patch. It keeps
-the old runlist while writing the new mapping pairs, and frees
-the clusters of the range only after that succeeds. If writing the new
-mapping pairs fails, it puts the old runlist back and rewrites
-its mapping pairs. If freeing the clusters fails after that point,
-the error is logged and the volume is marked with errors, but the error
-is no longer returned, since the hole is already in place.
-ntfs_rl_punch_hole() has no users left, so remove it.
+Tested on an ASUS Vivobook 15 M1502YA: Fn+F cycles platform_profile
+between quiet, balanced, and performance.
 
-Fixes: 495e90fa3348 ("ntfs: update attrib operations")
-Cc: stable@vger.kernel.org
-Signed-off-by: Ernest Borowski <ernest.borowski.git@proton.me>
+The problem was diagnosed and the change drafted with the help of an AI
+coding assistant (Gemini); I reviewed and tested the result.
+
+Signed-off-by: Slava Birin <slavabirin1@yandex.ru>
 ---
- fs/ntfs/attrib.c  | 41 +++--------------------------------------
- fs/ntfs/runlist.c | 26 ++++----------------------
- fs/ntfs/runlist.h |  3 ---
- 3 files changed, 7 insertions(+), 63 deletions(-)
+ drivers/platform/asus/asus-wmi.c | 7 +++++++
+ 1 file changed, 7 insertions(+)
 
-diff --git a/fs/ntfs/attrib.c b/fs/ntfs/attrib.c
-index f5e816bb854..36868cefc8b 100644
---- a/fs/ntfs/attrib.c
-+++ b/fs/ntfs/attrib.c
-@@ -6162,11 +6162,8 @@ int ntfs_non_resident_attr_punch_hole(struct ntfs_inode *ni, s64 start_vcn, s64
- {
- 	struct ntfs_inode *base_ni = ntfs_base_inode(ni);
- 	struct ntfs_volume *vol = ni->vol;
--	struct runlist_element *punch_rl, *rl;
- 	s64 end_vcn;
--	int dst_cnt;
- 	int ret;
--	size_t new_rl_count;
+diff --git a/drivers/platform/asus/asus-wmi.c b/drivers/platform/asus/asus-wmi.c
+index 552080ff5..6c5cfbb28 100644
+--- a/drivers/platform/asus/asus-wmi.c
++++ b/drivers/platform/asus/asus-wmi.c
+@@ -69,6 +69,7 @@ module_param(fnlock_default, bool, 0444);
+ #define NOTIFY_KBD_BRTDWN		0xc5
+ #define NOTIFY_KBD_BRTTOGGLE		0xc7
+ #define NOTIFY_KBD_FBM			0x99
++#define NOTIFY_KBD_TTP_VIVO		0x9d
+ #define NOTIFY_KBD_TTP			0xae
+ #define NOTIFY_LID_FLIP			0xfa
+ #define NOTIFY_LID_FLIP_ROG		0xbd
+@@ -4769,6 +4770,12 @@ static void asus_wmi_handle_event_code(int code, struct asus_wmi *asus)
+ 		return;
+ 	}
  
- 	if (ni->type != AT_DATA)
- 		return -EOPNOTSUPP;
-@@ -6175,45 +6172,13 @@ int ntfs_non_resident_attr_punch_hole(struct ntfs_inode *ni, s64 start_vcn, s64
- 	if (start_vcn >= end_vcn)
- 		return -EINVAL;
- 
--	down_write(&ni->runlist.lock);
--	ret = ntfs_attr_map_whole_runlist(ni);
--	if (ret) {
--		up_write(&ni->runlist.lock);
--		return ret;
--	}
--
- 	len = min(len, end_vcn - start_vcn + 1);
--	for (rl = ni->runlist.rl, dst_cnt = 0; rl && rl->length; rl++)
--		dst_cnt++;
--	rl = ntfs_rl_find_vcn_nolock(ni->runlist.rl, start_vcn);
--	if (!rl) {
--		up_write(&ni->runlist.lock);
--		return -EIO;
--	}
--
--	rl = ntfs_rl_punch_hole(ni->runlist.rl, dst_cnt + 1,
--				start_vcn, len, &punch_rl, &new_rl_count);
--	if (IS_ERR(rl)) {
--		up_write(&ni->runlist.lock);
--		return PTR_ERR(rl);
--	}
--	ni->runlist.rl = rl;
--	ni->runlist.count = new_rl_count;
--
--	ret = ntfs_attr_update_mapping_pairs_locked(ni, 0, ni);
--	up_write(&ni->runlist.lock);
--	if (ret) {
--		kvfree(punch_rl);
--		return ret;
--	}
--
--	ret = ntfs_cluster_free_from_rl(vol, punch_rl);
-+	ret = ntfs_attr_replace_clusters(ni, start_vcn, len, NULL, NULL);
- 	if (ret)
--		ntfs_error(vol->sb, "Freeing of clusters failed");
-+		return ret;
- 
--	kvfree(punch_rl);
- 	mark_mft_record_dirty(base_ni);
--	return ret;
-+	return 0;
- }
- 
- int ntfs_attr_fallocate(struct ntfs_inode *ni, loff_t start, loff_t byte_len, bool keep_size)
-diff --git a/fs/ntfs/runlist.c b/fs/ntfs/runlist.c
-index 0f107d75c19..c9d8a801001 100644
---- a/fs/ntfs/runlist.c
-+++ b/fs/ntfs/runlist.c
-@@ -1917,9 +1917,10 @@ struct runlist_element *ntfs_rl_insert_range(struct runlist_element *dst_rl, int
-  * @punch_rl: on success, set to a new runlist of the runs the hole replaced
-  * @new_rl_cnt: on success, set to the number of elements of the new runlist
-  *
-- * Like ntfs_rl_punch_hole(), but @dst_rl is neither modified nor deallocated,
-- * on success or on error, and remains the caller's to kvfree(), e.g. to
-- * restore it if a later step fails.
-+ * Return a new runlist in which the hole replaces the runs of @start_vcn to
-+ * @start_vcn + @len - 1, or an ERR_PTR.  @dst_rl is neither modified nor
-+ * deallocated, on success or on error, and remains the caller's to kvfree(),
-+ * e.g. to restore it if a later step fails.
-  */
- struct runlist_element *ntfs_rl_punch_hole_keep_dst(struct runlist_element *dst_rl,
- 		int dst_cnt, s64 start_vcn, s64 len,
-@@ -2070,25 +2071,6 @@ struct runlist_element *ntfs_rl_punch_hole_keep_dst(struct runlist_element *dst_
- 	return new_rl;
- }
- 
--/*
-- * ntfs_rl_punch_hole - punch a hole into a runlist
-- *
-- * See ntfs_rl_punch_hole_keep_dst().  On success, @dst_rl is deallocated.
-- */
--struct runlist_element *ntfs_rl_punch_hole(struct runlist_element *dst_rl, int dst_cnt,
--				    s64 start_vcn, s64 len,
--				    struct runlist_element **punch_rl,
--				    size_t *new_rl_cnt)
--{
--	struct runlist_element *new_rl;
--
--	new_rl = ntfs_rl_punch_hole_keep_dst(dst_rl, dst_cnt, start_vcn, len,
--					     punch_rl, new_rl_cnt);
--	if (!IS_ERR(new_rl))
--		kvfree(dst_rl);
--	return new_rl;
--}
--
- struct runlist_element *ntfs_rl_collapse_range(struct runlist_element *dst_rl, int dst_cnt,
- 					s64 start_vcn, s64 len,
- 					struct runlist_element **punch_rl,
-diff --git a/fs/ntfs/runlist.h b/fs/ntfs/runlist.h
-index c9ff6a7a1fc..6dabbd99f4a 100644
---- a/fs/ntfs/runlist.h
-+++ b/fs/ntfs/runlist.h
-@@ -92,9 +92,6 @@ struct runlist_element *ntfs_rl_insert_range(struct runlist_element *dst_rl, int
- struct runlist_element *ntfs_rl_punch_hole_keep_dst(struct runlist_element *dst_rl,
- 		int dst_cnt, s64 start_vcn, s64 len,
- 		struct runlist_element **punch_rl, size_t *new_rl_cnt);
--struct runlist_element *ntfs_rl_punch_hole(struct runlist_element *dst_rl, int dst_cnt,
--		s64 start_vcn, s64 len, struct runlist_element **punch_rl,
--		size_t *new_rl_cnt);
- struct runlist_element *ntfs_rl_collapse_range(struct runlist_element *dst_rl, int dst_cnt,
- 		s64 start_vcn, s64 len, struct runlist_element **punch_rl,
- 		size_t *new_rl_cnt);
++	if (code == NOTIFY_KBD_TTP_VIVO &&
++	    asus->throttle_thermal_policy_dev == ASUS_WMI_DEVID_THROTTLE_THERMAL_POLICY_VIVO) {
++		platform_profile_cycle();
++		return;
++	}
++
+ 	if (code == NOTIFY_KBD_FBM || code == NOTIFY_KBD_TTP) {
+ 		if (asus->fan_boost_mode_available)
+ 			fan_boost_mode_switch_next(asus);
 
--- 
-2.56.1
+---
+base-commit: 651456dcd86b1c066076ab895490e8557e2dcf9e
+change-id: 20261212-asus-wmi-fn-f-profile-79a58cc017a0
+
+Best regards,
+--  
+Slava Birin <slavabirin1@yandex.ru>
 
