@@ -1,11 +1,10 @@
 From: "Gregory Price (Meta)" <gourry@gourry.net>
-Date: Fri, 11 Dec 2026 02:05:50 -0500
-Subject: [PATCH v7 64/65] selftests/dax: test cpuset interaction with
- private nodes
+Date: Fri, 11 Dec 2026 02:05:51 -0500
+Subject: [PATCH v7 65/65] Documentation/mm: describe private memory nodes
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261211-private-numa-nodes-v7-64-1be29f58c80f@gourry.net>
+Message-Id: <20261211-private-numa-nodes-v7-65-1be29f58c80f@gourry.net>
 References: <20261211-private-numa-nodes-v7-0-1be29f58c80f@gourry.net>
 In-Reply-To: <20261211-private-numa-nodes-v7-0-1be29f58c80f@gourry.net>
 To: Yury Norov <yury.norov@gmail.com>, 
@@ -66,1076 +65,392 @@ Cc: linux-kernel@vger.kernel.org, linux-mm@kvack.org,
  cgroups@vger.kernel.org, nvdimm@lists.linux.dev, 
  linux-kselftest@vger.kernel.org
 X-Mailer: b4 0.14.3
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1796972718; l=34160;
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1796972718; l=19731;
  i=gourry@gourry.net; s=20261120; h=from:subject:message-id;
- bh=jHs/KArsaVbEmg06njo7Pn1WGjXydUGhJ+GSHkfoTY0=;
- b=dJ7S37XCIZoqdcaKtgPUfMsESw+ddgybBE2oGq3PQFJZGmGSVezsGwfzo1rMy9TMuVDb5mDqs
- aqF56hgYjfXCIQXab2uSVyo58Y25HvLoqGVHWOeRSDHaOoAe9TpcFEL
+ bh=YdunVgh9cIPdwE8WA7velb+q42K2LY438y7dnuPFINg=;
+ b=OVlkwocSnsVVaLEcF5XBXtr9xto5/KHhTnF+pNco8id6D8Ju55uRHP2zIm+EZX23eiSVD9ABj
+ +wsjQ9l16L2DIQannTq7YliLq9jB5C2UNeSYokqCAGT5INQRu7CR/xB
 X-Developer-Key: i=gourry@gourry.net; a=ed25519;
  pk=BZWDlx4htkR5KcvGjGtSDfx1tM0E5dlyBR43FEhjWVc=
 X-Endpoint-Received: by B4 Relay for gourry@gourry.net/20261120 with auth_id=1586
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-Test private nodes in cgroup-v2 cpusets with kmem_private_rebind_tool:
-  - cpuset.mems may name a private node, a private-only request
-    inherits the parent's common nodes, and ordinary allocations in the
-    cpuset stay on common memory.
-  - policies across cpuset.mems changes and task attachment: interleave
-    and positional rebinds never reach private memory, and a private
-    binding keeps its node while it is allowed, uses common memory for
-    new pages while it is revoked, leaving its existing pages on the
-    node, and returns when it is restored. Revoking a private node
-    leaves pages on a common node the cpuset keeps where they are.
-  - policies across hotplug: a private binding falls back while its
-    node is offline, uses that node as an ordinary bind while it is
-    common, and resumes private placement when the node is private
-    again. An ordinary binding falls back when its only eligible node
-    becomes private.
+Add Documentation/mm/numa_private_nodes.rst for administrators,
+covering:
+  - creating a private node with dax kmem private mode, and the zone
+    the online policies place it in.
+  - binding memory to it with MPOL_F_PRIVATE_NODES, MAP_NORESERVE for
+    bindings larger than common memory and swap, and explicit
+    migration.
+  - controlling access with cpusets.
+  - what happens when the node becomes unavailable or full.
+  - shared memory placement.
+  - which memory management services apply, the node's watermarks and
+    reserves, and how memory counters account private memory.
 
-The tool waits for one SIGUSR1 per stage, so a multi-stage case stops
-at its first failed stage, reports the remaining stages as failed and
-stops the tool, rather than signal a later stage early and wait for
-the timeout.
-
-Run with DAX_KMEM_TEST_DEV=<daxX.Y|auto>. The rebind tests need two
-common memory nodes, and the tests skip without move_pages().
+In both cgroup guides, document that cpuset memory migration never
+moves pages to or from a private node. Document how a private-only
+cpuset.mems gains the parent's common memory nodes in v2, and is
+rejected in v1.
 
 Signed-off-by: Gregory Price (Meta) <gourry@gourry.net>
 ---
- tools/testing/selftests/dax/.gitignore             |   1 +
- tools/testing/selftests/dax/Makefile               |   3 +
- tools/testing/selftests/dax/config                 |   1 +
- tools/testing/selftests/dax/kmem_private_cpuset.sh |  72 +++
- tools/testing/selftests/dax/kmem_private_rebind.sh | 339 +++++++++++++
- .../selftests/dax/kmem_private_rebind_tool.c       | 526 +++++++++++++++++++++
- tools/testing/selftests/dax/private_node_common.sh |  29 ++
- 7 files changed, 971 insertions(+)
+ Documentation/admin-guide/cgroup-v1/cpusets.rst |   8 +
+ Documentation/admin-guide/cgroup-v2.rst         |  14 +-
+ Documentation/mm/index.rst                      |   1 +
+ Documentation/mm/numa_private_nodes.rst         | 281 ++++++++++++++++++++++++
+ 4 files changed, 303 insertions(+), 1 deletion(-)
 
-diff --git a/tools/testing/selftests/dax/.gitignore b/tools/testing/selftests/dax/.gitignore
-index fce2950a4e05..bb9c006203d0 100644
---- a/tools/testing/selftests/dax/.gitignore
-+++ b/tools/testing/selftests/dax/.gitignore
-@@ -1,2 +1,3 @@
- # SPDX-License-Identifier: GPL-2.0-only
- kmem_private_policy_tool
-+kmem_private_rebind_tool
-diff --git a/tools/testing/selftests/dax/Makefile b/tools/testing/selftests/dax/Makefile
-index 26473b640a4c..de1327f3a7a7 100644
---- a/tools/testing/selftests/dax/Makefile
-+++ b/tools/testing/selftests/dax/Makefile
-@@ -5,8 +5,11 @@ TEST_PROGS := dax-kmem-hotplug.sh
- TEST_PROGS += kmem_private.sh
- TEST_PROGS += kmem_private_services.sh
- TEST_PROGS += kmem_private_policy.sh
-+TEST_PROGS += kmem_private_cpuset.sh
-+TEST_PROGS += kmem_private_rebind.sh
- TEST_FILES := private_node_common.sh
- TEST_GEN_FILES := kmem_private_policy_tool
-+TEST_GEN_FILES += kmem_private_rebind_tool
+diff --git a/Documentation/admin-guide/cgroup-v1/cpusets.rst b/Documentation/admin-guide/cgroup-v1/cpusets.rst
+index fb3fb6fa88cb..451cf4aaa09f 100644
+--- a/Documentation/admin-guide/cgroup-v1/cpusets.rst
++++ b/Documentation/admin-guide/cgroup-v1/cpusets.rst
+@@ -653,6 +653,14 @@ the cpuset is preserved during these migration operations if possible.
+ For example if the page was on the second valid node of the prior cpuset
+ then the page will be placed on the second valid node of the new cpuset.
  
- CFLAGS += -Wall $(KHDR_INCLUDES)
++Cpuset memory migration never moves pages to or from a private memory
++node (see Documentation/mm/numa_private_nodes.rst). Pages on a private
++node the cpuset no longer allows stay there until they are moved
++explicitly or the node is offlined. Listing a private node in
++'cpuset.mems' permits explicit private bindings to it, but tasks do not
++otherwise allocate from it. Writing a 'cpuset.mems' that names only
++private nodes fails with -ENOSPC.
++
+ Also if 'cpuset.memory_migrate' is set true, then if that cpuset's
+ 'cpuset.mems' file is modified, pages allocated to tasks in that
+ cpuset, that were on nodes in the previous setting of 'cpuset.mems',
+diff --git a/Documentation/admin-guide/cgroup-v2.rst b/Documentation/admin-guide/cgroup-v2.rst
+index eeeaf635754c..bcb13a74dbbd 100644
+--- a/Documentation/admin-guide/cgroup-v2.rst
++++ b/Documentation/admin-guide/cgroup-v2.rst
+@@ -2642,6 +2642,13 @@ Cpuset Interface Files
+ 	tasks within the cgroup to be migrated to the designated nodes if
+ 	they are currently using memory outside of the designated nodes.
  
-diff --git a/tools/testing/selftests/dax/config b/tools/testing/selftests/dax/config
-index 416223248661..6c287c6e0504 100644
---- a/tools/testing/selftests/dax/config
-+++ b/tools/testing/selftests/dax/config
-@@ -8,3 +8,4 @@ CONFIG_MIGRATION=y
- CONFIG_NUMA_MIGRATION=y
- CONFIG_MEMCG=y
- CONFIG_TRANSPARENT_HUGEPAGE=y
-+CONFIG_CPUSETS=y
-diff --git a/tools/testing/selftests/dax/kmem_private_cpuset.sh b/tools/testing/selftests/dax/kmem_private_cpuset.sh
-new file mode 100755
-index 000000000000..7d99ee9676c1
---- /dev/null
-+++ b/tools/testing/selftests/dax/kmem_private_cpuset.sh
-@@ -0,0 +1,72 @@
-+#!/bin/bash
-+# SPDX-License-Identifier: GPL-2.0
-+#
-+# Check that cgroup-v2 cpuset.mems may name a private kmem node without
-+# exposing it to ordinary allocations.
-+#
-+# Needs root, DAX_KMEM_TEST_DEV=<daxX.Y|auto> (see private_node_common.sh),
-+# one common memory node and the cgroup-v2 cpuset controller.
++	This migration never moves pages to or from a private memory node
++	(see Documentation/mm/numa_private_nodes.rst).  Pages on a private
++	node removed from "cpuset.mems.effective" stay there until they are
++	moved explicitly or the node is offlined.  Listing a private node in
++	"cpuset.mems" permits explicit private bindings to it, but tasks do
++	not otherwise allocate from it.
 +
-+# shellcheck disable=SC1091
-+DIR="$(dirname "$(readlink -f "$0")")"
-+. "$DIR"/../kselftest/ktap_helpers.sh
-+. "$DIR"/private_node_common.sh
+ 	There is a cost for this memory migration.  The migration
+ 	may not be complete and some memory pages may be left behind.
+ 	So it is recommended that "cpuset.mems" should be set properly
+@@ -2668,7 +2675,12 @@ Cpuset Interface Files
+ 	parent cgroup that will be available to be used by this cgroup.
+ 	Otherwise, it should be a subset of "cpuset.mems" unless none of
+ 	the memory nodes listed in "cpuset.mems" can be granted.  In this
+-	case, it will be treated just like an empty "cpuset.mems".
++	case, it will be treated just like an empty "cpuset.mems", except
++	that the parent's private memory nodes are left out.
 +
-+TOOL="$DIR/kmem_private_rebind_tool"
-+CG="$CGROOT/kmem-private-cpuset-$$"
-+
-+# shellcheck disable=SC2317 # invoked by the EXIT trap
-+cleanup()
-+{
-+	pn_cpuset_cleanup "$CG"
-+	pn_cleanup
-+}
-+trap cleanup EXIT
-+
-+pn_setup
-+[ -x "$TOOL" ] || pn_skip "kmem_private_rebind_tool not built"
-+"$TOOL" probe 0 0 0 ||
-+	pn_skip "move_pages() unavailable (CONFIG_NUMA_MIGRATION)"
-+pn_find_common_nodes 1
-+pn_require_mask_nodes "$PN" "${COMMON[0]}"
-+pn_cpuset_cgroup "$CG"
-+
-+ktap_set_plan 4
-+
-+name="mixed common/private cpuset.mems is accepted"
-+if echo "${COMMON[0]},$PN" > "$CG/cpuset.mems" 2>/dev/null &&
-+   pn_nodelist_has "$(cat "$CG/cpuset.mems.effective")" "$PN"; then
-+	ktap_test_pass "$name"
-+else
-+	ktap_test_fail "$name"
-+fi
-+
-+name="a private-only request keeps the node and inherits common memory"
-+if echo "$PN" > "$CG/cpuset.mems" 2>/dev/null &&
-+   pn_nodelist_has "$(cat "$CG/cpuset.mems")" "$PN" &&
-+   pn_nodelist_has "$(cat "$CG/cpuset.mems.effective")" "$PN" &&
-+   pn_nodelist_has "$(cat "$CG/cpuset.mems.effective")" "${COMMON[0]}"; then
-+	ktap_test_pass "$name"
-+else
-+	ktap_test_fail "$name"
-+fi
-+
-+name="ordinary allocation in the cpuset stays on common memory"
-+out=$(timeout 60 sh -c "echo \$\$ > '$CG/cgroup.procs' && exec '$TOOL' \
-+	ordinary '$PN' '${COMMON[0]}' '${COMMON[0]}'")
-+if [ "$out" = "private=0" ]; then
-+	ktap_test_pass "$name"
-+else
-+	ktap_print_msg "$out"
-+	ktap_test_fail "$name"
-+fi
-+
-+name="removing the private node revokes it"
-+if echo "${COMMON[0]}" > "$CG/cpuset.mems" 2>/dev/null &&
-+   ! pn_nodelist_has "$(cat "$CG/cpuset.mems.effective")" "$PN"; then
-+	ktap_test_pass "$name"
-+else
-+	ktap_test_fail "$name"
-+fi
-+
-+ktap_finished
-diff --git a/tools/testing/selftests/dax/kmem_private_rebind.sh b/tools/testing/selftests/dax/kmem_private_rebind.sh
-new file mode 100755
-index 000000000000..5282ca0f8228
---- /dev/null
-+++ b/tools/testing/selftests/dax/kmem_private_rebind.sh
-@@ -0,0 +1,339 @@
-+#!/bin/bash
-+# SPDX-License-Identifier: GPL-2.0
-+#
-+# Check memory policies on private kmem memory while a cgroup-v2 cpuset is
-+# reshaped, tasks move between cpusets, and the node is hotplugged. Each case
-+# starts kmem_private_rebind_tool, changes the cpuset or the node, and sends
-+# the tool SIGUSR1 to check where its memory went.
-+#
-+# Needs root, DAX_KMEM_TEST_DEV=<daxX.Y|auto> (see private_node_common.sh),
-+# two common memory nodes and the cgroup-v2 cpuset controller.
-+
-+# shellcheck disable=SC1091
-+DIR="$(dirname "$(readlink -f "$0")")"
-+. "$DIR"/../kselftest/ktap_helpers.sh
-+. "$DIR"/private_node_common.sh
-+
-+TOOL="$DIR/kmem_private_rebind_tool"
-+CG="$CGROOT/kmem-private-rebind-$$"
-+CGCOMMON="$CGROOT/kmem-private-rebind-common-$$"
-+OUT=$(mktemp)
-+
-+# CHILD is the timeout wrapper and TARGET the tool, which may be its child.
-+# Wait for both, so that no mapper is left in a cgroup or on the device.
-+stop_tool()
-+{
-+	local i
-+
-+	[ -n "${TARGET:-}" ] && kill "$TARGET" 2>/dev/null
-+	[ -n "${CHILD:-}" ] && kill "$CHILD" 2>/dev/null
-+	[ -n "${CHILD:-}" ] && wait "$CHILD" 2>/dev/null
-+	for ((i = 0; i < 100; i++)); do
-+		[ -n "${TARGET:-}" ] && kill -0 "$TARGET" 2>/dev/null || break
-+		sleep 0.1
-+	done
-+	TARGET=
-+	CHILD=
-+}
-+
-+# shellcheck disable=SC2317 # invoked by the EXIT trap
-+cleanup()
-+{
-+	stop_tool
-+	rm -f "$OUT"
-+	pn_cpuset_cleanup "$CG" "$CGCOMMON"
-+	pn_cleanup
-+}
-+trap cleanup EXIT
-+
-+wait_output()
-+{
-+	local pattern=$1 i
-+
-+	for ((i = 0; i < 100; i++)); do
-+		grep -q "$pattern" "$OUT" && return 0
-+		kill -0 "$CHILD" 2>/dev/null || break
-+		sleep 0.1
-+	done
-+	return 1
-+}
-+
-+# Start the tool in mode $1, inside cgroup $2, or the root cgroup if none is
-+# given, and wait until it is ready for the first SIGUSR1. $3 and $4 select
-+# the tool's common nodes, COMMON[0] and COMMON[1] by default.
-+start_tool()
-+{
-+	local mode=$1 cg=${2:-$CGROOT} c1=${3:-${COMMON[0]}} c2=${4:-${COMMON[1]}}
-+
-+	: > "$OUT"
-+	timeout 60 sh -ec "echo \$\$ > '$cg/cgroup.procs'; exec '$TOOL' \
-+		'$mode' '$PN' '$c1' '$c2'" > "$OUT" 2>&1 &
-+	CHILD=$!
-+	wait_output '^ready pid=' || return 1
-+	TARGET=$(sed -n 's/^ready pid=//p' "$OUT")
-+}
-+
-+# Signal the tool to check stage $1 and report its result as test $2.
-+# Returns 1 on a missing or failed stage.
-+report_stage()
-+{
-+	local stage=$1 name=$2 line
-+
-+	if ! kill -USR1 "$TARGET" || ! wait_output "^stage=$stage "; then
-+		ktap_print_msg "no answer from the tool"
-+		ktap_test_fail "$name"
-+		return 1
-+	fi
-+	line=$(grep "^stage=$stage " "$OUT")
-+	ktap_print_msg "$line"
-+	if grep -q 'ok=1$' <<<"$line"; then
-+		ktap_test_pass "$name"
-+	else
-+		ktap_test_fail "$name"
-+		return 1
-+	fi
-+}
-+
-+# Run task policy mode $1 in the cpuset across one cpuset.mems change, from
-+# $2 to $3, with the tool's common nodes $4 and $5. The tool's result is the
-+# last line of $OUT.
-+run_task_policy()
-+{
-+	local before=${2:-${COMMON[0]},$PN} after=${3:-${COMMON[1]},$PN}
-+
-+	if ! echo "$before" > "$CG/cpuset.mems" ||
-+	   ! start_tool "$1" "$CG" "${4:-}" "${5:-}" ||
-+	   ! echo "$after" > "$CG/cpuset.mems" ||
-+	   ! kill -USR1 "$TARGET" || ! wait "$CHILD"; then
-+		stop_tool
-+		echo "tool failed" >> "$OUT"
-+		return 1
-+	fi
-+	CHILD=
-+	TARGET=
-+}
-+
-+# Allow or revoke the private node at stage $2, by attaching the tool to
-+# another cpuset or by writing mask $3 to cpuset.mems, for action $1.
-+transition_cpuset()
-+{
-+	local action=$1 stage=$2 mask=$3
-+
-+	case "$action:$stage" in
-+	attach:1) echo "$TARGET" > "$CGCOMMON/cgroup.procs" ;;
-+	attach:*) echo "$TARGET" > "$CG/cgroup.procs" ;;
-+	*) echo "$mask" > "$CG/cpuset.mems" ;;
-+	esac
-+}
-+
-+# A private binding in tool mode $1 while its cpuset allows, revokes and
-+# allows the private node again, by action reshape or attach.
-+run_private_transitions()
-+{
-+	local mode=$1 label=$2 action=${3:-reshape}
-+	local stage mask name cg= ready=false
-+	local titles=("keeps private pages and placement while the node stays allowed"
-+		"keeps private pages and uses common placement when access is revoked"
-+		"restores the original private request when access returns")
-+
-+	mask="${COMMON[0]},$PN"
-+	[ "$action" = attach ] && mask="${COMMON[1]},$PN"
-+	# Shared-policy parents and task-attachment tools start at the root.
-+	if [ "$mode" = private-anon ] && [ "$action" = reshape ]; then
-+		cg=$CG
-+	fi
-+	if ! echo "$mask" > "$CG/cpuset.mems"; then
-+		ktap_print_msg "cannot set cpuset.mems"
-+	elif ! start_tool "$mode" "$cg"; then
-+		ktap_print_msg "tool setup failed"
-+	elif [ "$mode" = private-shared ] && [ "$action" = reshape ] &&
-+	     ! echo "$TARGET" > "$CG/cgroup.procs"; then
-+		ktap_print_msg "cannot attach the mapper"
-+	else
-+		ready=true
-+	fi
-+	# The tool waits for one signal per stage: stop at the first stage that
-+	# fails to keep it from checking a later stage early.
-+	for stage in 0 1 2; do
-+		name="$label ${titles[$stage]}"
-+		mask=${COMMON[1]}
-+		[ "$stage" = 1 ] || mask+=",$PN"
-+		if [ "$ready" != true ]; then
-+			ktap_print_msg "tool is not running"
-+			ktap_test_fail "$name"
-+		elif ! transition_cpuset "$action" "$stage" "$mask"; then
-+			ktap_print_msg "cannot change the cpuset"
-+			ktap_test_fail "$name"
-+			ready=false
-+		elif ! report_stage "$stage" "$name"; then
-+			ready=false
-+		fi
-+	done
-+	if [ "$ready" = true ]; then
-+		wait "$CHILD"
-+		CHILD=
-+		TARGET=
-+	fi
-+	stop_tool
-+}
-+
-+# Take the private node through stage $1: offline, common, offline, private.
-+retype_node()
-+{
-+	case "$1" in
-+	0|2) echo unplugged > "$D/state" ;;
-+	1) echo 0 > "$D/private" && echo online_movable > "$D/state" ;;
-+	3) echo 1 > "$D/private" && echo online_movable > "$D/state" ;;
-+	esac
-+}
-+
-+# A private binding in tool mode $1 while its node is hotplugged and retyped.
-+run_private_retype()
-+{
-+	local mode=$1 label=$2
-+	local stage name ready=false
-+	local titles=("falls back while the private node is offline"
-+		"binds the original node when it returns as common memory"
-+		"falls back again after draining the common node"
-+		"restores private placement when the node returns as private memory")
-+
-+	if ! echo "${COMMON[1]},$PN" > "$CG/cpuset.mems"; then
-+		ktap_print_msg "cannot set cpuset.mems"
-+	elif start_tool "$mode" "$CG"; then
-+		ready=true
-+	fi
-+	for stage in 0 1 2 3; do
-+		name="$label ${titles[$stage]}"
-+		if [ "$ready" != true ]; then
-+			ktap_print_msg "tool is not running"
-+			ktap_test_fail "$name"
-+		elif ! retype_node "$stage"; then
-+			ktap_print_msg "cannot hotplug $(basename "$D")"
-+			ktap_test_fail "$name"
-+			ready=false
-+		elif ! report_stage "$stage" "$name"; then
-+			ready=false
-+		fi
-+	done
-+	stop_tool
-+	# The remaining cases need the device back in private mode.
-+	pn_bind_kmem_private "$D" ||
-+		ktap_exit_fail_msg "cannot restore private mode on $(basename "$D")"
-+}
-+
-+# A static binding in tool mode $1 of a common node that becomes private.
-+run_common_retype()
-+{
-+	local mode=$1 name=$2 line
-+
-+	if ! echo unplugged > "$D/state" || ! echo 0 > "$D/private" ||
-+	   ! echo online_movable > "$D/state"; then
-+		ktap_print_msg "cannot provision common kmem memory"
-+		ktap_test_fail "$name"
-+		return
-+	fi
-+	if ! echo "${COMMON[0]},$PN" > "$CG/cpuset.mems"; then
-+		ktap_print_msg "cannot set cpuset.mems"
-+		ktap_test_fail "$name"
-+		return
-+	fi
-+	if ! start_tool "$mode" "$CG"; then
-+		ktap_print_msg "tool setup failed"
-+		ktap_test_fail "$name"
-+		stop_tool
-+		return
-+	fi
-+	if ! echo unplugged > "$D/state" || ! echo 1 > "$D/private" ||
-+	   ! echo online_movable > "$D/state" ||
-+	   ! echo "${COMMON[1]},$PN" > "$CG/cpuset.mems"; then
-+		ktap_print_msg "cannot retype kmem memory"
-+		ktap_test_fail "$name"
-+		stop_tool
-+		return
-+	fi
-+	kill -USR1 "$TARGET"
-+	if wait "$CHILD"; then
-+		line=$(tail -1 "$OUT")
-+		ktap_print_msg "$line"
-+		if grep -q 'ok=1$' <<<"$line"; then
-+			ktap_test_pass "$name"
-+		else
-+			ktap_test_fail "$name"
-+		fi
-+	else
-+		ktap_print_msg "tool failed or timed out"
-+		ktap_test_fail "$name"
-+	fi
-+	CHILD=
-+	TARGET=
-+}
-+
-+pn_setup
-+[ -x "$TOOL" ] || pn_skip "kmem_private_rebind_tool not built"
-+"$TOOL" probe 0 0 0 ||
-+	pn_skip "move_pages() unavailable (CONFIG_NUMA_MIGRATION)"
-+pn_find_common_nodes 2
-+pn_require_mask_nodes "$PN" "${COMMON[@]}"
-+pn_cpuset_cgroup "$CG"
-+pn_cpuset_cgroup "$CGCOMMON"
-+echo "${COMMON[0]},$PN" > "$CG/cpuset.mems" ||
-+	ktap_exit_fail_msg "cannot set cpuset.mems of $CG"
-+echo "${COMMON[1]}" > "$CGCOMMON/cpuset.mems" ||
-+	ktap_exit_fail_msg "cannot set cpuset.mems of $CGCOMMON"
-+
-+ktap_set_plan 26
-+
-+run_task_policy interleave
-+line=$(tail -1 "$OUT")
-+ktap_print_msg "$line"
-+name="interleave policy cannot reacquire private memory on rebind"
-+if grep -q '^private=0 ' <<<"$line"; then
-+	ktap_test_pass "$name"
-+else
-+	ktap_test_fail "$name"
-+fi
-+
-+run_task_policy bind
-+line=$(tail -1 "$OUT")
-+ktap_print_msg "$line"
-+name="positional cpuset migration excludes private memory"
-+if grep -q '^private=0 ' <<<"$line"; then
-+	ktap_test_pass "$name"
-+else
-+	ktap_test_fail "$name"
-+fi
-+name="removed common-node pages migrate to common fallback"
-+if grep -q ' new_common=64$' <<<"$line"; then
-+	ktap_test_pass "$name"
-+else
-+	ktap_test_fail "$name"
-+fi
-+
-+# The task binds to COMMON[1], which the cpuset keeps when it drops the
-+# private node and adds COMMON[0].
-+run_task_policy bind "${COMMON[1]},$PN" "${COMMON[0]},${COMMON[1]}" \
-+	"${COMMON[1]}" "${COMMON[0]}"
-+line=$(tail -1 "$OUT")
-+ktap_print_msg "$line"
-+name="revoking the private node leaves pages on a retained common node"
-+if grep -q '^private=0 old_common=64 new_common=0$' <<<"$line"; then
-+	ktap_test_pass "$name"
-+else
-+	ktap_test_fail "$name"
-+fi
-+
-+run_private_transitions private-anon "anonymous binding"
-+run_private_transitions private-shared \
-+	"shared binding across distinct mapper cpusets"
-+run_private_transitions private-anon \
-+	"anonymous binding across task attachment" attach
-+run_private_transitions private-shared \
-+	"shared binding across task attachment" attach
-+run_private_retype retype-anon "anonymous private binding"
-+run_private_retype retype-shared "shared private binding"
-+run_common_retype static \
-+	"shared common binding falls back after its node becomes private"
-+run_common_retype static-mixed \
-+	"shared common binding requires an allowed common target"
-+
-+ktap_finished
-diff --git a/tools/testing/selftests/dax/kmem_private_rebind_tool.c b/tools/testing/selftests/dax/kmem_private_rebind_tool.c
++	If the granted nodes are all private memory nodes, the parent's
++	other memory nodes are added, so that tasks always have memory for
++	ordinary allocations.
+ 
+ 	Its value will be affected by memory nodes hotplug events.
+ 
+diff --git a/Documentation/mm/index.rst b/Documentation/mm/index.rst
+index e9ae5cd82163..ecb83e1bdbf6 100644
+--- a/Documentation/mm/index.rst
++++ b/Documentation/mm/index.rst
+@@ -66,6 +66,7 @@ documentation, or deleted if it has served its purpose.
+    mmu_notifier
+    multigen_lru
+    numa
++   numa_private_nodes
+    overcommit-accounting
+    page_migration
+    page_frags
+diff --git a/Documentation/mm/numa_private_nodes.rst b/Documentation/mm/numa_private_nodes.rst
 new file mode 100644
-index 000000000000..176720e2f732
+index 000000000000..20718fcbfd41
 --- /dev/null
-+++ b/tools/testing/selftests/dax/kmem_private_rebind_tool.c
-@@ -0,0 +1,526 @@
-+// SPDX-License-Identifier: GPL-2.0
-+/*
-+ * Helper for kmem_private_cpuset.sh and kmem_private_rebind.sh. Most modes
-+ * place memory under a policy, print "ready pid=<pid>" and wait for SIGUSR1
-+ * while the script changes the cpuset or the node, then report where the
-+ * memory went. Modes with several stages wait for one SIGUSR1 per stage and
-+ * print one "stage=<n> ... ok=<0|1>" line each.
-+ *
-+ * Modes that check their own results exit 1 when a check fails. All modes
-+ * exit 2 on usage or setup errors. The "probe" mode exits 4 (KSFT_SKIP) if
-+ * the kernel lacks the migration syscalls the checks use.
-+ */
-+#define _GNU_SOURCE
-+#include <errno.h>
-+#include <linux/mempolicy.h>
-+#include <signal.h>
-+#include <stdbool.h>
-+#include <stdio.h>
-+#include <stdlib.h>
-+#include <string.h>
-+#include <sys/mman.h>
-+#include <sys/prctl.h>
-+#include <sys/syscall.h>
-+#include <sys/wait.h>
-+#include <unistd.h>
++++ b/Documentation/mm/numa_private_nodes.rst
+@@ -0,0 +1,281 @@
++.. SPDX-License-Identifier: GPL-2.0
 +
-+#ifndef MPOL_F_PRIVATE_NODES
-+#define MPOL_F_PRIVATE_NODES (1 << 12)
-+#endif
++====================
++Private memory nodes
++====================
 +
-+#define NR_PAGES 64
-+/* The kernel reads maxnode - 1 bits. */
-+#define MAXNODE (8 * sizeof(unsigned long) + 1)
-+/*
-+ * get_mempolicy() needs room for nr_node_ids, and writes whole 64-bit words:
-+ * size output masks for MAX_NUMNODES at its largest.
-+ */
-+#define OUT_NODES 1024
-+#define OUT_MAXNODE (OUT_NODES + 1)
-+#define OUT_LONGS (OUT_NODES / (8 * sizeof(unsigned long)))
++A private memory node is a NUMA node whose memory the kernel does not use for
++ordinary allocations. Applications place memory there only by asking for that
++node explicitly. This keeps specialized memory, such as HBM or coherent device
++memory, visible as a NUMA node without making it a general fallback for every
++allocation. Memory that is not private is called common memory.
 +
-+enum mode {
-+	PROBE,
-+	ORDINARY,
-+	INTERLEAVE,
-+	BIND,
-+	PRIVATE_ANON,
-+	PRIVATE_SHARED,
-+	RETYPE_ANON,
-+	RETYPE_SHARED,
-+	STATIC,
-+	STATIC_MIXED,
-+	NR_MODES,
-+};
++The kernel manages a private node's memory with the usual page allocator. The
++driver that provides the memory decides which memory management services the
++node also gets. The dax kmem private mode described below enables reclaim,
++compaction and explicit placement by applications.
 +
-+static const struct {
-+	const char *name;
-+	const char *help;
-+} modes[NR_MODES] = {
-+	[PROBE] = { "probe", "check that the migration syscalls exist" },
-+	[ORDINARY] = { "ordinary", "allocate without a policy" },
-+	[INTERLEAVE] = { "interleave",
-+			 "task interleave over <private> and <common1>" },
-+	[BIND] = { "bind", "task bind to <common1>" },
-+	[PRIVATE_ANON] = { "private-anon",
-+			   "private binding of anonymous memory" },
-+	[PRIVATE_SHARED] = { "private-shared",
-+			     "private binding of shared memory, two mappers" },
-+	[RETYPE_ANON] = { "retype-anon",
-+			  "private-anon across node hotplug" },
-+	[RETYPE_SHARED] = { "retype-shared",
-+			    "private-shared across node hotplug" },
-+	[STATIC] = { "static", "static binding of shared memory to <private>" },
-+	[STATIC_MIXED] = { "static-mixed",
-+			   "static binding to <private> and <common1>" },
-+};
++``/sys/devices/system/node/has_private_memory`` lists the private nodes, and
++``has_common_memory`` lists the others. Together they make up ``has_memory``.
 +
-+static void print_usage(const char *prog)
-+{
-+	int i;
++Creating a private node
++=======================
 +
-+	fprintf(stderr, "usage: %s <mode> <private> <common1> <common2>\n",
-+		prog);
-+	for (i = 0; i < NR_MODES; i++)
-+		fprintf(stderr, "  %-15s %s\n", modes[i].name, modes[i].help);
-+	exit(2);
-+}
++Private memory is added through memory hotplug and requires ``CONFIG_NUMA``.
++With ``CONFIG_DEV_DAX_KMEM`` and ``CONFIG_MEMORY_HOTREMOVE``, a device-dax
++instance bound to ``kmem`` can be onlined as private memory. Select private mode
++while the device's memory is unplugged::
 +
-+/* Node masks are a single unsigned long. */
-+static bool node_fits(int nid)
-+{
-+	return nid >= 0 && nid < (int)(8 * sizeof(unsigned long));
-+}
++    echo unplugged > /sys/bus/dax/devices/daxX.Y/state
++    echo 1 > /sys/bus/dax/devices/daxX.Y/private
++    echo online_movable > /sys/bus/dax/devices/daxX.Y/state
 +
-+static void *map_anon(long len)
-+{
-+	return mmap(NULL, len, PROT_READ | PROT_WRITE,
-+		    MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
-+}
++The ``private`` attribute defaults to 0, which keeps ordinary kmem behavior,
++except on a node that already holds private memory, where it defaults to 1.
++Its value can change only while the device is unplugged. Unbinding kmem
++discards the setting. Bind the device with memory auto-onlining disabled, so
++that its memory is not onlined as common memory first. Memory blocks that are
++added offline can still be onlined by other means, such as a udev rule writing
++``online``, which places them according to the memory online policy.
 +
-+static void *map_shared(int *fd, long len)
-+{
-+	*fd = memfd_create("private-rebind", 0);
-+	if (*fd < 0 || ftruncate(*fd, len))
-+		return MAP_FAILED;
-+	return mmap(NULL, len, PROT_READ | PROT_WRITE, MAP_SHARED, *fd, 0);
-+}
++Private memory does not count toward the ``auto-movable`` memory online
++policy's ratio, since no kernel allocation can use it. Under that policy,
++``online`` places private memory in ``ZONE_MOVABLE``, which keeps it reliably
++offlinable, unless the ratio is 0 or its memory group already has memory in a
++kernel zone. Under the default ``contig-zones`` policy, ``online`` usually
++places it in a kernel zone.
 +
-+static void announce_ready(void)
-+{
-+	printf("ready pid=%d\n", getpid());
-+	fflush(stdout);
-+}
++``ZONE_MOVABLE`` semantics apply to private memory as to any other: a
++long-term pin (``FOLL_LONGTERM``, as used by RDMA, VFIO or io_uring fixed
++buffers) migrates the page to common memory, and memory that cannot move,
++such as guest_memfd memory, cannot use it. Memory that must stay pinnable in
++place should be onlined with ``online_kernel``, at the cost of offline
++reliability, since an unmovable allocation can then keep the memory from
++being offlined.
 +
-+/* How many of the pages at @addr are on @nid, or -1 if one has no node. */
-+static long count_node(void *addr, long page_size, int nid)
-+{
-+	void *pages[NR_PAGES];
-+	int status[NR_PAGES];
-+	long i, count = 0;
++All System RAM on a node shares one configuration. Adding memory with a
++different configuration to a node that already has System RAM fails with
++``-EBUSY``. To change the configuration, remove every System RAM block on the
++node first. Offlining the blocks is not enough, since offline blocks keep their
++configuration so they can be onlined again.
 +
-+	for (i = 0; i < NR_PAGES; i++)
-+		pages[i] = addr + i * page_size;
-+	if (syscall(SYS_move_pages, 0, NR_PAGES, pages, NULL, status, 0UL))
-+		return -1;
-+	for (i = 0; i < NR_PAGES; i++) {
-+		if (status[i] < 0)
-+			return -1;
-+		count += status[i] == nid;
-+	}
-+	return count;
-+}
++A private node may have CPUs. Like the CPUs of a memoryless node, they get
++ordinary memory from the nearest common nodes.
 +
-+static bool range_matches(void *ptr, long page_size, unsigned char value)
-+{
-+	long i;
++Using private memory
++====================
 +
-+	for (i = 0; i < NR_PAGES; i++)
-+		if (*(unsigned char *)(ptr + i * page_size) != value)
-+			return false;
-+	return true;
-+}
++An application binds an anonymous or shmem-backed mapping to one private node
++with ``mbind(2)``, passing ``MPOL_BIND | MPOL_F_PRIVATE_NODES``, before it
++faults the pages in::
 +
-+static int bind_mapping(void *ptr, long len, unsigned long mask, int flags)
-+{
-+	return syscall(SYS_mbind, ptr, len, MPOL_BIND | flags,
-+		       &mask, MAXNODE, 0UL);
-+}
++    buf = mmap(NULL, length, PROT_READ | PROT_WRITE,
++               MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
++    /* mask contains exactly the chosen private node */
++    mbind(buf, length, MPOL_BIND | MPOL_F_PRIVATE_NODES, mask, maxnode, 0);
++    memset(buf, 0, length);
 +
-+static bool policy_matches(void *ptr, unsigned long mask, int flags)
-+{
-+	unsigned long actual[OUT_LONGS] = { 0 };
-+	size_t i;
-+	int mode;
++``mmap(2)`` charges a writable private mapping against the commit limit before
++``mbind(2)`` can bind it, and private memory does not count toward that limit
++(see `Accounting`_). In the default overcommit mode,
++``vm.overcommit_memory=0``, a mapping larger than common memory plus swap
++therefore fails with ``-ENOMEM``. Add ``MAP_NORESERVE`` to the ``mmap(2)``
++flags to create it. ``MAP_NORESERVE`` reserves nothing: a fault still gets
++``SIGBUS`` when the private node is exhausted. With ``vm.overcommit_memory=1``
++the flag is not needed. With ``vm.overcommit_memory=2`` it is ignored, and
++private mappings share the global commit limit with ordinary mappings.
++Raising ``vm.overcommit_kbytes`` makes room for them, but also for ordinary
++mappings: there is no commit limit for a private node.
 +
-+	if (syscall(SYS_get_mempolicy, &mode, actual, OUT_MAXNODE, ptr,
-+		    MPOL_F_ADDR))
-+		return false;
-+	for (i = 1; i < OUT_LONGS; i++)
-+		if (actual[i])
-+			return false;
-+	return mode == (MPOL_BIND | flags) && actual[0] == mask;
-+}
++``mbind(2)`` rejects a private binding with ``-EINVAL`` if:
 +
-+/* Keep later ranges unpopulated; without THP there are no huge pages. */
-+static int no_hugepages(void *ptr, long len)
-+{
-+	return madvise(ptr, len, MADV_NOHUGEPAGE) && errno != EINVAL;
-+}
++- the mask names more than one node, or a node that is not private memory
++  with userspace placement enabled.
++- the mode is not ``MPOL_BIND``, or the flag is combined with
++  ``MPOL_F_STATIC_NODES``, ``MPOL_F_RELATIVE_NODES`` or
++  ``MPOL_F_NUMA_BALANCING``.
++- the mapping is a HugeTLB mapping. Private nodes hold no HugeTLB pages.
++- the node is not in the caller's cpuset.
 +
-+/* Report how many pages are on the private node. */
-+static int ordinary(long page_size, int priv)
-+{
-+	long len = NR_PAGES * page_size;
-+	void *ptr = map_anon(len);
++Kernels without private node support reject the flag with ``-EINVAL``, so
++applications can probe for it. ``get_mempolicy(2)`` reports the flag.
 +
-+	if (ptr == MAP_FAILED)
-+		return 2;
-+	memset(ptr, 0xab, len);
-+	printf("private=%ld\n", count_node(ptr, page_size, priv));
-+	return 0;
-+}
++Without ``MPOL_F_PRIVATE_NODES``, private nodes in a ``set_mempolicy(2)`` or
++``mbind(2)`` mask are ignored, as nodes outside the cpuset are. A mask that
++names only private nodes is therefore rejected with ``-EINVAL``.
++``set_mempolicy(2)`` does not accept the flag, because a task policy also
++applies to the kernel's allocations on behalf of the task. Preferred,
++interleave and preferred-many policies, tmpfs ``mpol=`` mount options, HugeTLB
++pools and automatic NUMA balancing use only common memory.
 +
-+static void report_placement(void *ptr, long page_size, int priv,
-+			     int common1, int common2)
-+{
-+	printf("private=%ld old_common=%ld new_common=%ld\n",
-+	       count_node(ptr, page_size, priv),
-+	       count_node(ptr, page_size, common1),
-+	       count_node(ptr, page_size, common2));
-+}
++``move_pages(2)`` and ``migrate_pages(2)`` can move pages to a private node
++with userspace placement enabled, subject to their usual permission checks.
++They take no flag. ``move_pages(2)`` rejects other private nodes with
++``-ENODEV``, and ``migrate_pages(2)`` ignores them, as it ignores nodes outside
++the caller's cpuset.
 +
-+/* Interleave over the private node and allocate after the cpuset change. */
-+static int task_interleave(long page_size, int priv, int common1,
-+			   int common2, const sigset_t *waitset)
-+{
-+	unsigned long mask = (1UL << common1) | (1UL << priv);
-+	long len = NR_PAGES * page_size;
-+	void *ptr;
-+	int sig;
++Page cache for regular files is never allocated from private memory.
++Copy-on-write pages of a private file mapping follow a binding like anonymous
++memory, and explicit migration can move existing file pages to a private node.
++A private binding on a shmem-backed mapping allocates its pages from the
++private node, and reclaim swaps them out like other shmem pages.
 +
-+	if (syscall(SYS_set_mempolicy, MPOL_INTERLEAVE, &mask, MAXNODE))
-+		return 2;
-+	announce_ready();
-+	sigwait(waitset, &sig);
-+	ptr = map_anon(len);
-+	if (ptr == MAP_FAILED)
-+		return 2;
-+	memset(ptr, 0xcd, len);
-+	report_placement(ptr, page_size, priv, common1, common2);
-+	munmap(ptr, len);
-+	return 0;
-+}
++guest_memfd memory cannot be moved, so a binding places it on a private node
++only if the node has memory in a kernel zone: memory onlined as
++``online_kernel``, or as ``online`` under the default ``contig-zones`` online
++policy.
 +
-+/* Bind to the first common node and allocate before the cpuset change. */
-+static int task_bind(long page_size, int priv, int common1, int common2,
-+		     const sigset_t *waitset)
-+{
-+	unsigned long mask = 1UL << common1;
-+	long len = NR_PAGES * page_size;
-+	void *ptr;
-+	int sig;
++Controlling access
++==================
 +
-+	if (syscall(SYS_set_mempolicy, MPOL_BIND, &mask, MAXNODE))
-+		return 2;
-+	ptr = map_anon(len);
-+	if (ptr == MAP_FAILED)
-+		return 2;
-+	memset(ptr, 0xab, len);
-+	announce_ready();
-+	sigwait(waitset, &sig);
-+	report_placement(ptr, page_size, priv, common1, common2);
-+	munmap(ptr, len);
-+	return 0;
-+}
++``cpuset.mems`` includes private nodes by default, so any task can bind to a
++private node and use up its capacity. Use ``cpuset.mems`` to limit which tasks
++may use a private node. Listing a private node in ``cpuset.mems`` permits
++private bindings to it. Tasks do not otherwise allocate from it.
 +
-+struct shared_result {
-+	long private_pages;
-+	long shared_pages;
-+};
++In cgroup v2, a ``cpuset.mems`` that names only private nodes is accepted, and
++the parent's common nodes are added to ``cpuset.mems.effective`` so that tasks
++always have memory for ordinary allocations. The parent's other private nodes
++are not added. An empty ``cpuset.mems`` inherits the parent's effective nodes,
++private nodes included.
 +
-+/* Keep one mapper outside the cpuset that is being changed. */
-+static int shared_mapper(void *ptr, long len, long page_size, int priv,
-+			 int common, int requests, int replies, pid_t child)
-+{
-+	struct shared_result result;
-+	int stage, status;
-+	bool contents;
-+	void *range;
++In cgroup v1, writing a ``cpuset.mems`` that names only private nodes, or
++attaching a task to such a cpuset, fails with ``-ENOSPC``. When memory hotplug
++leaves a v1 cpuset with only private memory, its tasks move to an ancestor.
 +
-+	while (read(requests, &stage, sizeof(stage)) == sizeof(stage)) {
-+		range = ptr + (stage + 4) * len;
-+		memset(range, 0xef, len);
-+		result.private_pages = count_node(range, page_size, priv);
++Cpuset memory migration never moves pages to or from a private node.
++Revoking a private node suspends bindings to it, and its existing pages stay
++there until they are moved explicitly or the node is offlined.
 +
-+		/* Existing shared pages are not reallocated for another mapper. */
-+		range = ptr + (stage + 1) * len;
-+		contents = range_matches(range, page_size, 0xcd);
-+		result.shared_pages = count_node(range, page_size,
-+						 stage == 1 ? common : priv);
-+		if (!contents)
-+			result.shared_pages = -1;
-+		if (write(replies, &result, sizeof(result)) != sizeof(result))
-+			break;
-+	}
-+	close(requests);
-+	close(replies);
-+	if (waitpid(child, &status, 0) != child || !WIFEXITED(status))
-+		return 1;
-+	return WEXITSTATUS(status);
-+}
++When a node becomes unavailable
++===============================
 +
-+/*
-+ * A private binding across three cpuset changes that allow, revoke and allow
-+ * the node again. Range 0 of the mapping is populated up front and range
-+ * 1 + stage at each stage. For shared memory the parent stays outside the
-+ * cpuset as a second mapper and populates range 4 + stage.
-+ */
-+static int private_rebind(bool shared, long page_size, int priv, int common,
-+			  const sigset_t *waitset)
-+{
-+	unsigned long mask = 1UL << priv;
-+	long len = NR_PAGES * page_size;
-+	long total = (shared ? 7 : 4) * len;
-+	int fd = -1, requests[2], replies[2];
-+	int stage, sig, failed = 0;
-+	struct shared_result other;
-+	long private_pages, common_pages, existing, existing_common;
-+	bool policy, contents, ok;
-+	pid_t child;
-+	void *ptr, *range;
++A private binding applies while its node is online private memory with
++userspace placement enabled and the task's cpuset allows it. While it applies,
++allocations use only that node and never fall back to common memory.
 +
-+	if (shared)
-+		ptr = map_shared(&fd, total);
-+	else
-+		ptr = map_anon(total);
-+	if (ptr == MAP_FAILED ||
-+	    bind_mapping(ptr, total, mask, MPOL_F_PRIVATE_NODES))
-+		return 2;
-+	/* Keep later ranges absent until their respective cpuset transition. */
-+	if (no_hugepages(ptr, total))
-+		return 2;
-+	memset(ptr, 0xab, len);
-+	if (count_node(ptr, page_size, priv) != NR_PAGES)
-+		return 1;
++Otherwise the binding is suspended and allocations use the task's common
++memory. The binding is never rebound to another node. It applies again when
++its node becomes available again. If the node comes back as common memory, the
++binding acts like an ordinary binding to that node. ``get_mempolicy(2)`` keeps
++reporting the original binding throughout.
 +
-+	if (shared) {
-+		if (pipe(requests) || pipe(replies))
-+			return 2;
-+		child = fork();
-+		if (child < 0)
-+			return 2;
-+		if (!child && prctl(PR_SET_PDEATHSIG, SIGKILL))
-+			return 2;
-+		if (child) {
-+			close(requests[1]);
-+			close(replies[0]);
-+			failed = shared_mapper(ptr, len, page_size, priv, common,
-+					       requests[0], replies[1], child);
-+			goto out;
-+		}
-+		close(requests[0]);
-+		close(replies[1]);
-+		/* Populate the child's PTEs before cpuset-requested migration. */
-+		if (!range_matches(ptr, page_size, 0xab))
-+			return 2;
-+	}
++==============================  ==================  =========================
++Event                           New allocations     Existing private pages
++==============================  ==================  =========================
++cpuset removes the node         common memory       stay on the node
++cpuset allows the node again    the private node    not migrated back
++node is being hot-removed       the private node    migrated to common memory
++node is removed                 common memory       none remain
++node returns as private memory  the private node
++node returns as common memory   that common node
++==============================  ==================  =========================
 +
-+	announce_ready();
-+	for (stage = 0; stage < 3; stage++) {
-+		if (sigwait(waitset, &sig))
-+			return 2;
-+		range = ptr + (stage + 1) * len;
-+		memset(range, 0xcd, len);
-+		private_pages = count_node(range, page_size, priv);
-+		common_pages = count_node(range, page_size, common);
-+		/* File-backed PTEs can be populated lazily after fork. */
-+		contents = range_matches(ptr, page_size, 0xab);
-+		existing = count_node(ptr, page_size, priv);
-+		existing_common = count_node(ptr, page_size, common);
-+		policy = policy_matches(ptr, mask, MPOL_F_PRIVATE_NODES);
-+		ok = policy && contents;
-+		/* Old pages stay on the private node across revocation. */
-+		ok &= existing == NR_PAGES && existing_common == 0;
-+		if (stage == 1)
-+			ok &= common_pages == NR_PAGES && private_pages == 0;
-+		else
-+			ok &= private_pages == NR_PAGES && common_pages == 0;
-+		other.private_pages = -1;
-+		other.shared_pages = -1;
-+		if (shared) {
-+			if (write(requests[1], &stage, sizeof(stage)) != sizeof(stage) ||
-+			    read(replies[0], &other, sizeof(other)) != sizeof(other))
-+				return 2;
-+			ok &= other.private_pages == NR_PAGES &&
-+				other.shared_pages == NR_PAGES;
-+		}
-+		printf("stage=%d private=%ld common=%ld existing_private=%ld ",
-+		       stage, private_pages, common_pages, existing);
-+		printf("existing_common=%ld ", existing_common);
-+		printf("policy=%d other_private=%ld shared_pages=%ld ok=%d\n",
-+		       policy, other.private_pages, other.shared_pages, ok);
-+		fflush(stdout);
-+		failed |= !ok;
-+	}
-+	if (shared) {
-+		close(requests[1]);
-+		close(replies[0]);
-+	}
-+out:
-+	munmap(ptr, total);
-+	if (fd >= 0)
-+		close(fd);
-+	return failed;
-+}
++While a node is being hot-removed, its free memory is no longer available, so
++faults on mappings bound to it can fail with ``SIGBUS`` until removal finishes.
 +
-+/*
-+ * A private binding while the node goes offline, returns as common memory,
-+ * goes offline again and returns as private memory. Range @stage of the
-+ * mapping is populated at each stage.
-+ */
-+static int private_retype(bool shared, long page_size, int target, int common,
-+			  const sigset_t *waitset)
-+{
-+	unsigned long mask = 1UL << target;
-+	long len = NR_PAGES * page_size;
-+	long private_pages, common_pages;
-+	int fd = -1, stage, sig, i, failed = 0;
-+	bool policy, contents, ok;
-+	void *ptr, *range;
++Allocations that cannot use ``ZONE_MOVABLE``, such as guest_memfd memory, ignore
++a binding to a private node whose memory is all movable and use common memory.
++A long-term pin migrates a page out of ``ZONE_MOVABLE`` to common memory.
 +
-+	if (shared)
-+		ptr = map_shared(&fd, 4 * len);
-+	else
-+		ptr = map_anon(4 * len);
-+	if (ptr == MAP_FAILED ||
-+	    bind_mapping(ptr, 4 * len, mask, MPOL_F_PRIVATE_NODES) ||
-+	    no_hugepages(ptr, 4 * len))
-+		return 2;
++An ordinary policy that is not rebound, such as a static binding or a shared
++memory policy, can name a node that later comes back as private memory. If the
++task may use no common node in such a policy, the policy is ignored and the
++allocation uses common memory.
 +
-+	/* Keep the policy alive without preventing the initial hot-unplug. */
-+	announce_ready();
-+	for (stage = 0; stage < 4; stage++) {
-+		if (sigwait(waitset, &sig))
-+			return 2;
-+		range = ptr + stage * len;
-+		memset(range, 0xa0 + stage, len);
-+		private_pages = count_node(range, page_size, target);
-+		common_pages = count_node(range, page_size, common);
-+		policy = policy_matches(ptr, mask, MPOL_F_PRIVATE_NODES);
-+		contents = true;
-+		for (i = 0; i <= stage; i++)
-+			contents &= range_matches(ptr + i * len, page_size,
-+						  0xa0 + i);
-+		ok = policy && contents;
-+		if (stage & 1)
-+			ok &= private_pages == NR_PAGES && common_pages == 0;
-+		else
-+			ok &= private_pages == 0 && common_pages == NR_PAGES;
-+		printf("stage=%d target=%ld common=%ld policy=%d contents=%d ok=%d\n",
-+		       stage, private_pages, common_pages, policy, contents, ok);
-+		fflush(stdout);
-+		failed |= !ok;
-+	}
-+	munmap(ptr, 4 * len);
-+	if (fd >= 0)
-+		close(fd);
-+	return failed;
-+}
++Exhaustion and OOM
++==================
 +
-+/*
-+ * A static binding of shared memory to a common node, optionally with a
-+ * second common node, that the script turns private before a second mapper
-+ * faults the pages in.
-+ */
-+static int common_retype(bool mixed, long page_size, int target,
-+			 int old_common, int new_common,
-+			 const sigset_t *waitset)
-+{
-+	unsigned long mask = 1UL << target;
-+	long len = NR_PAGES * page_size;
-+	long private_pages, common_pages;
-+	int fd, sig;
-+	bool policy, ok;
-+	void *ptr, *other;
++A private node is a fixed pool, like a HugeTLB pool. When the node is full and
++reclaim cannot free enough memory on it, an allocation for a private binding
++fails without invoking the OOM killer and without falling back to common
++memory. An access that faults in user mode then gets ``SIGBUS``. Kernel
++fault callers keep their usual allocation failure: ``MADV_POPULATE_READ``,
++``MADV_POPULATE_WRITE`` and kernel requests to unshare a page return
++``-ENOMEM``. Remote-access interfaces may translate the error or return a
++short transfer. Allocations succeed again once memory on the node is freed.
 +
-+	if (mixed)
-+		mask |= 1UL << old_common;
-+	ptr = map_shared(&fd, len);
-+	if (ptr == MAP_FAILED ||
-+	    bind_mapping(ptr, len, mask, MPOL_F_STATIC_NODES))
-+		return 2;
-+	other = mmap(NULL, len, PROT_READ | PROT_WRITE, MAP_SHARED, fd, 0);
-+	if (other == MAP_FAILED)
-+		return 2;
-+	/* No resident pages: the target can be removed and retyped. */
-+	announce_ready();
-+	if (sigwait(waitset, &sig))
-+		return 2;
-+	memset(other, 0xcd, len);
-+	private_pages = count_node(other, page_size, target);
-+	common_pages = count_node(other, page_size, new_common);
-+	policy = policy_matches(other, mask, MPOL_F_STATIC_NODES);
-+	ok = private_pages == 0 && common_pages == NR_PAGES && policy;
-+	printf("private=%ld common=%ld policy=%d ok=%d\n",
-+	       private_pages, common_pages, policy, ok);
-+	munmap(other, len);
-+	munmap(ptr, len);
-+	close(fd);
-+	return !ok;
-+}
++A failed attempt to allocate a huge page falls back to smaller pages as usual.
++A memory cgroup charge that fails after a successful allocation is handled as
++a memory cgroup OOM, not as private-pool exhaustion.
 +
-+int main(int argc, char **argv)
-+{
-+	long page_size = sysconf(_SC_PAGESIZE);
-+	int priv, common1, common2, mode;
-+	sigset_t waitset;
++kswapd on a private node that permits reclaim never invokes the OOM killer,
++even when the multi-gen LRU's ``min_ttl_ms`` protects every page on the node.
 +
-+	if (argc != 5)
-+		print_usage(argv[0]);
-+	for (mode = 0; mode < NR_MODES; mode++)
-+		if (!strcmp(argv[1], modes[mode].name))
-+			break;
-+	if (mode == NR_MODES)
-+		print_usage(argv[0]);
-+	priv = atoi(argv[2]);
-+	common1 = atoi(argv[3]);
-+	common2 = atoi(argv[4]);
-+	if (!node_fits(priv) || !node_fits(common1) || !node_fits(common2)) {
-+		fprintf(stderr, "node ids must be 0 to %zu\n",
-+			8 * sizeof(unsigned long) - 1);
-+		return 2;
-+	}
++Private pages are charged to memory cgroups like other memory. Reaching a
++memory cgroup limit causes reclaim and OOM handling as usual, and memcg reclaim
++also reclaims private nodes that permit reclaim.
 +
-+	sigemptyset(&waitset);
-+	sigaddset(&waitset, SIGUSR1);
-+	sigprocmask(SIG_BLOCK, &waitset, NULL);
++Tasks whose cpusets overlap only on private nodes are not chosen as OOM victims
++for each other.
 +
-+	switch (mode) {
-+	case PROBE:
-+		if (syscall(SYS_move_pages, 0, 0UL, NULL, NULL, NULL, 0) &&
-+		    errno == ENOSYS)
-+			return 4;
-+		return 0;
-+	case ORDINARY:
-+		return ordinary(page_size, priv);
-+	case INTERLEAVE:
-+		return task_interleave(page_size, priv, common1, common2,
-+				       &waitset);
-+	case BIND:
-+		return task_bind(page_size, priv, common1, common2, &waitset);
-+	case PRIVATE_ANON:
-+	case PRIVATE_SHARED:
-+		return private_rebind(mode == PRIVATE_SHARED, page_size, priv,
-+				      common2, &waitset);
-+	case RETYPE_ANON:
-+	case RETYPE_SHARED:
-+		return private_retype(mode == RETYPE_SHARED, page_size, priv,
-+				      common2, &waitset);
-+	case STATIC:
-+	case STATIC_MIXED:
-+		return common_retype(mode == STATIC_MIXED, page_size, priv,
-+				     common1, common2, &waitset);
-+	}
-+	return 2;
-+}
-diff --git a/tools/testing/selftests/dax/private_node_common.sh b/tools/testing/selftests/dax/private_node_common.sh
-index 19d29a6c1595..8a58323fc35c 100644
---- a/tools/testing/selftests/dax/private_node_common.sh
-+++ b/tools/testing/selftests/dax/private_node_common.sh
-@@ -318,3 +318,32 @@ pn_require_mask_nodes()
- 			pn_skip "node $nid does not fit the helper node mask"
- 	done
- }
++Shared memory
++=============
 +
-+# Create cgroup $1 with the cpuset controller enabled and all CPUs.
-+pn_cpuset_cgroup()
-+{
-+	[ "$(stat -fc %T "$CGROOT" 2>/dev/null)" = cgroup2fs ] ||
-+		pn_skip "requires cgroup v2"
-+	grep -qw cpuset "$CGROOT/cgroup.controllers" 2>/dev/null ||
-+		pn_skip "cpuset controller unavailable"
-+	# Left enabled afterwards: other cgroups may come to use it.
-+	if ! grep -qw cpuset "$CGROOT/cgroup.subtree_control"; then
-+		echo +cpuset > "$CGROOT/cgroup.subtree_control" 2>/dev/null ||
-+			pn_skip "cannot enable cpuset controller"
-+	fi
-+	if ! mkdir "$1" ||
-+	   ! cat "$CGROOT/cpuset.cpus.effective" > "$1/cpuset.cpus"; then
-+		ktap_exit_fail_msg "cannot create $1"
-+	fi
-+}
++A private binding on a shmem-backed mapping, such as memfd, tmpfs or shared
++anonymous memory, applies to the file's offset range, not to each task that
++maps it. Whether a new page is allocated on the private node depends on the
++cpuset of the task that faults it in. A task whose cpuset excludes the node
++allocates the page on common memory, and every task that maps the file then
++uses that page. A file can therefore hold both private and common pages.
 +
-+# Remove the cgroups $@ made by pn_cpuset_cgroup().
-+pn_cpuset_cleanup()
-+{
-+	local cg
++Shared pages keep using private memory until they are freed. Unmapping the
++file does not free them while the file still exists or another task keeps it
++open. Truncate the file or punch holes in it to return the memory.
 +
-+	for cg in "$@"; do
-+		[ -d "$cg" ] || continue
-+		rmdir "$cg" 2>/dev/null || ktap_print_msg "cannot remove $cg"
-+	done
-+}
++Memory management services
++==========================
++
++kswapd and kcompactd run on a private node only if its driver enables reclaim
++and compaction, as the dax kmem private mode does. Writing to ``nodeN/reclaim``
++or ``nodeN/compact`` fails with ``-EOPNOTSUPP`` for a private node without the
++service. ``MADV_COLD``, ``MADV_PAGEOUT`` and ``MADV_FREE`` act only on pages on
++nodes that permit reclaim.
++
++A private node holds no emergency reserve. Its zones' minimum watermark is 0,
++and allocations from it are never granted access to memory reserves. A node
++that permits reclaim gets low and high watermarks, at which kswapd starts and
++stops. The node's memory does not count toward ``min_free_kbytes`` or the
++other system reserves.
++
++Free page reporting leaves private memory alone: its free pages are never
++reported to the hypervisor.
++
++Private nodes are excluded from KSM merging, THP collapse, automatic NUMA
++balancing, DAMON actions, demotion between memory tiers and HugeTLB pool
++growth. A KSM page that is explicitly migrated to a private node remains
++shareable while it is mapped.
++
++Memory hot-remove and soft offline migrate pages on a private node to common
++memory. Pinned or otherwise unmovable pages can still prevent removal.
++
++Accounting
++==========
++
++``MemTotal`` and ``MemFree`` in ``/proc/meminfo``, and the totals that
++``sysinfo(2)`` reports, count common memory only, since only common memory
++serves ordinary allocations. They also leave out private memory that
++applications can bind to, such as dax kmem private memory: a mapping is
++charged when it is created, before any binding, and the charge is not tied to
++a node. The overcommit limit (``CommitLimit``), default tmpfs sizes, the zswap
++pool limit, DAMON's free-memory watermarks and other limits sized from total
++memory follow ``MemTotal``, so adding a private node does not raise them.
++
++``MemAvailable`` counts free memory and file pages on common nodes only. The
++dirty page limits count free common memory and file pages on every node, since
++file pages on a private node need writeback like any others.
++
++Other ``/proc/meminfo`` fields, such as ``AnonPages`` and the LRU sizes, count
++pages on every node, private memory included. So do per-node statistics,
++including ``nodeN/meminfo``, ``/proc/vmstat`` and ``memory.numa_stat``.
++
++Limitations
++===========
++
++- A task's OOM score includes its resident private pages, although freeing
++  them does not relieve a shortage of common memory. Since ``MemTotal`` leaves
++  private memory out, ``/proc/<pid>/oom_score`` can exceed its documented
++  maximum of 2000 for a task with more resident private memory than common
++  memory and swap. Resident device-private memory is counted the same way.
++- Commit accounting is not per node. There is no commit limit for a private
++  node, and under strict overcommit private mappings share the global limit.
 
 -- 
 2.56.1
