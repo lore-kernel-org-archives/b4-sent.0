@@ -1,10 +1,11 @@
 From: "Gregory Price (Meta)" <gourry@gourry.net>
-Date: Fri, 11 Dec 2026 02:04:58 -0500
-Subject: [PATCH v7 12/65] mm/vmscan: restrict reclaim to common memory
+Date: Fri, 11 Dec 2026 02:04:59 -0500
+Subject: [PATCH v7 13/65] mm/compaction: restrict compaction to common
+ memory
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261211-private-numa-nodes-v7-12-1be29f58c80f@gourry.net>
+Message-Id: <20261211-private-numa-nodes-v7-13-1be29f58c80f@gourry.net>
 References: <20261211-private-numa-nodes-v7-0-1be29f58c80f@gourry.net>
 In-Reply-To: <20261211-private-numa-nodes-v7-0-1be29f58c80f@gourry.net>
 To: Yury Norov <yury.norov@gmail.com>, 
@@ -65,103 +66,81 @@ Cc: linux-kernel@vger.kernel.org, linux-mm@kvack.org,
  cgroups@vger.kernel.org, nvdimm@lists.linux.dev, 
  linux-kselftest@vger.kernel.org
 X-Mailer: b4 0.14.3
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1796972716; l=2825;
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1796972716; l=2217;
  i=gourry@gourry.net; s=20261120; h=from:subject:message-id;
- bh=u4Hz6BgokTqZoJ6lb8Ok8AzPWklpxZlr8s2zisPvVks=;
- b=o36j5YNjSSgw5tX91JDvag5CsmizaAnBX/kiAcnp3FjZb2WhQpuqDxMmjoXT0RyMwdUjr/pI2
- eyXIHoS0S/cDBK8d57ggavRoH+KZ3RKUyVRoVdRK/6MlkcXwq8DlQ19
+ bh=PY1+rJ/Ki+/CdifDuNPRSaWUeqv7r9QPmmzlW55Jscs=;
+ b=t+y63RVxjXCrmaBLPlHNoSNJ+hLZ7MFg363uiu1F0Js7tmMMlPZDdsdtSWSJsYfD3qg05fQmw
+ V//gky9qK5aAGcRCmykWii3Aue2eqP4KB5A3sTJOiauxSWuk3rSXLVt
 X-Developer-Key: i=gourry@gourry.net; a=ed25519;
  pk=BZWDlx4htkR5KcvGjGtSDfx1tM0E5dlyBR43FEhjWVc=
 X-Endpoint-Received: by B4 Relay for gourry@gourry.net/20261120 with auth_id=1586
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-Reclaim serves the ordinary allocation domain.
+Compaction serves the ordinary allocation domain.
 
 Restrict it to N_MEMORY_COMMON:
-  - start kswapd only on common nodes, at boot or hotplug.
-  - walk common nodes when MGLRU's debugfs interface iterates or
-    validates nodes, using first_node_state() and next_node_state() in
-    place of first_memory_node and next_memory_node.
+  - start kcompactd only on common nodes, at boot and hotplug.
+  - compact only common nodes for /proc/sys/vm/compact_memory,
+    and trigger proactive compaction only on common nodes.
 
-Direct reclaim serves an allocation from its own zonelist, so it is left
-alone.
+compact_memory and the proactiveness trigger walked every online node
+before. Memoryless nodes have nothing to compact and no kcompactd, so
+leaving them out changes nothing.
+
+Direct compaction serves an allocation from its own zonelist, so it is
+left alone.
 
 Signed-off-by: Gregory Price (Meta) <gourry@gourry.net>
 ---
- mm/memory_hotplug.c |  3 ++-
- mm/vmscan.c         | 12 ++++++------
- 2 files changed, 8 insertions(+), 7 deletions(-)
+ mm/compaction.c     | 6 +++---
+ mm/memory_hotplug.c | 3 ++-
+ 2 files changed, 5 insertions(+), 4 deletions(-)
 
-diff --git a/mm/memory_hotplug.c b/mm/memory_hotplug.c
-index 1d3d1792074c..a599fcad65d3 100644
---- a/mm/memory_hotplug.c
-+++ b/mm/memory_hotplug.c
-@@ -1222,7 +1222,8 @@ int online_pages(unsigned long pfn, unsigned long nr_pages,
- 	/* reinitialise watermarks and update pcp limits */
- 	init_per_zone_wmark_min();
+diff --git a/mm/compaction.c b/mm/compaction.c
+index f1b2060eb201..99c58dc9e307 100644
+--- a/mm/compaction.c
++++ b/mm/compaction.c
+@@ -2963,7 +2963,7 @@ static int compact_nodes(void)
+ 	/* Flush pending updates to the LRU lists */
+ 	lru_add_drain_all();
  
--	kswapd_run(nid);
-+	if (node_state(nid, N_MEMORY_COMMON))
-+		kswapd_run(nid);
- 	kcompactd_run(nid);
+-	for_each_online_node(nid) {
++	for_each_node_state(nid, N_MEMORY_COMMON) {
+ 		ret = compact_node(NODE_DATA(nid), false);
+ 		if (ret)
+ 			return ret;
+@@ -2982,7 +2982,7 @@ static int compaction_proactiveness_sysctl_handler(const struct ctl_table *table
+ 		return rc;
  
- 	if (node_arg.nid >= 0)
-diff --git a/mm/vmscan.c b/mm/vmscan.c
-index 5f95176f7969..f39a465b4cca 100644
---- a/mm/vmscan.c
-+++ b/mm/vmscan.c
-@@ -6096,7 +6096,7 @@ static void *lru_gen_seq_start(struct seq_file *m, loff_t *pos)
- 	do {
- 		int nid;
- 
--		for_each_node_state(nid, N_MEMORY) {
+ 	if (write && sysctl_compaction_proactiveness) {
+-		for_each_online_node(nid) {
 +		for_each_node_state(nid, N_MEMORY_COMMON) {
- 			if (!nr_to_skip--)
- 				return mem_cgroup_lruvec(memcg, NODE_DATA(nid));
- 		}
-@@ -6121,13 +6121,13 @@ static void *lru_gen_seq_next(struct seq_file *m, void *v, loff_t *pos)
+ 			pg_data_t *pgdat = NODE_DATA(nid);
  
- 	++*pos;
- 
--	nid = next_memory_node(nid);
-+	nid = next_node_state(nid, N_MEMORY_COMMON);
- 	if (nid == MAX_NUMNODES) {
- 		memcg = mem_cgroup_iter(NULL, memcg, NULL);
- 		if (!memcg)
- 			return NULL;
- 
--		nid = first_memory_node;
-+		nid = first_node_state(N_MEMORY_COMMON);
- 	}
- 
- 	return mem_cgroup_lruvec(memcg, NODE_DATA(nid));
-@@ -6199,7 +6199,7 @@ static int lru_gen_seq_show(struct seq_file *m, void *v)
- 	DEFINE_MAX_SEQ(lruvec);
- 	DEFINE_MIN_SEQ(lruvec);
- 
--	if (nid == first_memory_node) {
-+	if (nid == first_node_state(N_MEMORY_COMMON)) {
- 		const char *path = memcg ? m->private : "";
- 
- #ifdef CONFIG_MEMCG
-@@ -6302,7 +6302,7 @@ static int run_cmd(char cmd, u64 memcg_id, int nid, unsigned long seq,
- 	int err = -EINVAL;
- 	struct mem_cgroup *memcg = NULL;
- 
--	if (nid < 0 || nid >= MAX_NUMNODES || !node_state(nid, N_MEMORY))
-+	if (nid < 0 || nid >= MAX_NUMNODES || !node_state(nid, N_MEMORY_COMMON))
- 		return -EINVAL;
- 
- 	if (!mem_cgroup_disabled()) {
-@@ -8277,7 +8277,7 @@ static int __init kswapd_init(void)
+ 			if (pgdat->proactive_compact_trigger)
+@@ -3356,7 +3356,7 @@ static int __init kcompactd_init(void)
  {
  	int nid;
  
 -	for_each_node_state(nid, N_MEMORY)
 +	for_each_node_state(nid, N_MEMORY_COMMON)
-  		kswapd_run(nid);
- 	register_sysctl_init("vm", vmscan_sysctl_table);
+ 		kcompactd_run(nid);
+ 	register_sysctl_init("vm", vm_compaction);
  	return 0;
+diff --git a/mm/memory_hotplug.c b/mm/memory_hotplug.c
+index a599fcad65d3..6b6873cfbc5a 100644
+--- a/mm/memory_hotplug.c
++++ b/mm/memory_hotplug.c
+@@ -1224,7 +1224,8 @@ int online_pages(unsigned long pfn, unsigned long nr_pages,
+ 
+ 	if (node_state(nid, N_MEMORY_COMMON))
+ 		kswapd_run(nid);
+-	kcompactd_run(nid);
++	if (node_state(nid, N_MEMORY_COMMON))
++		kcompactd_run(nid);
+ 
+ 	if (node_arg.nid >= 0)
+ 		/* First memory added successfully. Notify consumers. */
 
 -- 
 2.56.1
