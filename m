@@ -1,93 +1,131 @@
 From: Dickson Wu <dickson.wu@certik.com>
-Date: Fri, 11 Dec 2026 04:50:32 +0000
-Subject: [PATCH 6.18.y] bpf: Reject non-negative offsets in
- stack_slot_obj_get_spi()
+Date: Fri, 11 Dec 2026 04:53:19 +0000
+Subject: [PATCH 6.1.y] f2fs: fix incorrect FI_NO_EXTENT handling in
+ __destroy_extent_node()
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261211-bpf-618-v1-1-1cbdb34e795e@certik.com>
-X-B4-Tracking: v=1; b=H4sIABeBG2sC/y2Myw7CIBAAf6XZs1tdDivxV4wHHovFGGigGk3Tf
- xfU40wms0KVEqXCaVihyDPWmFMD2g3gJpOugtE3BnVQTIoI7RyQSWPw2qgjGWbN0Oq5SIiv7+k
- MPJIe33D5+fqwN3FL3/TSmipoi0lu6qpK8kvOd+x+/9/Dtn0A/S8Nz5sAAAA=
-X-Change-ID: 20261211-bpf-618-fd8a271a6686
+Message-Id: <20261211-f2fs-61-v1-1-116ebd509feb@certik.com>
+X-B4-Tracking: v=1; b=H4sIAL6BG2sC/y2MQQrCMBAAv1L27FY3QhS/Ij0k242NSCLZKkrp3
+ 03U4wzDLKBSoiicugWKPKPGnCrQpgOeXLoIxrEymJ2xZIgwmKBoCVmOEvbhwGQFan0vEuLrezq
+ D7al/w/DT+vBX4bldWuidCvriEk9NqaRxzvmGzW//d1jXD276LO+aAAAA
+X-Change-ID: 20261211-f2fs-61-ce8ef3f7c16e
 To: stable@vger.kernel.org
-Cc: Xu Yunxiang <xyx2021@mail.ustc.edu.cn>, 
- Andrii Nakryiko <andrii@kernel.org>, bpf@vger.kernel.org
+Cc: Yongpeng Yang <yangyongpeng@xiaomi.com>, 
+ Jaegeuk Kim <jaegeuk@kernel.org>, Chao Yu <chao@kernel.org>, 
+ linux-f2fs-devel@lists.sourceforge.net
 X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1796964631; l=2763;
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1796964798; l=3631;
  i=dickson.wu@certik.com; s=dickson-b4; h=from:subject:message-id;
- bh=GwR/rBR+KCpqw5Q0LkjPVUA3J/8EhYROQPVQheZhJE0=;
- b=4U8hF3yrTOu7FA4/J9+HaWPElG+W1oGCCD0GCQSuHJYykbRjmxtjfA6QMsc+8eR3b9UcN8hza
- F2/CMd4e6sZDbQ0R36w2uDrQQejmFTBDYAgvD2icv4M+WbRROhKki8Y
+ bh=BvfIJ8ba1kS4DyBotL5IoSvxaNXwongyiZec5d5CWvk=;
+ b=dJvFMnadfOrxR+kYxoMUFReXaD4dADbIow/p/vKeqgbfUf0b3gZmQ6I6ZyL1JNtfiFqdGC0EX
+ nuB2xXpaGXGC1AZLX7WZn69UHym6a1U/EMaOL1F3HtmxI/+fHaUrw3z
 X-Developer-Key: i=dickson.wu@certik.com; a=ed25519;
  pk=fxH7FS4FdojeJSGLJzgKdfO51Rvr4EW30yinj2mc1vg=
 X-Endpoint-Received: by B4 Relay for dickson.wu@certik.com/dickson-b4 with auth_id=1647
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-From: Xu Yunxiang <xyx2021@mail.ustc.edu.cn>
+From: Yongpeng Yang <yangyongpeng@xiaomi.com>
 
-commit 79a9172f3ab4ad8392c5e5c8944b9b7710ade620 upstream.
+commit 1f70ddb28a3c71df124da5fa4040c808116d6bb9 upstream.
 
-bpf_get_spi() computes (-off - 1) / BPF_REG_SIZE using C division,
-which truncates toward zero. For off == 0, this produces spi 0, the
-same index used by the valid stack slot at fp-8.
+When __destroy_extent_node() sets the inode flag FI_NO_EXTENT, it does
+not reset the length of the largest extent to 0 and update the inode
+folio. Since modifications to the extent tree are disallowed afterward,
+the cached largest extent may become stale. This can trigger the
+following error in xfstests generic/388:
 
-stack_slot_obj_get_spi() currently checks alignment and the resulting
-spi bounds, but does not reject the non-negative offset itself. It can
-therefore validate a PTR_TO_STACK register holding fp+0 against an
-iterator stored at fp-8 even though the runtime receives the actual fp+0
-pointer. An effectful iterator kfunc can then interpret memory outside
-the BPF stack as iterator state.
+F2FS-fs (dm-0): sanity_check_extent_cache: inode (ino=1761) extent info [220057, 57, 6] is incorrect, run fsck to fix
 
-Reject non-negative offsets before converting the offset to an spi. All
-valid stack objects begin at a negative offset from the frame pointer.
+In the f2fs_drop_inode path, __destroy_extent_node() does not need to
+guarantee that et->node_cnt is 0, because concurrency with writeback
+is expected in this path, and writeback may update the extent cache.
 
-Fixes: 06accc8779c1 ("bpf: add support for open-coded iterator loops")
-Signed-off-by: Xu Yunxiang <xyx2021@mail.ustc.edu.cn>
-Signed-off-by: Andrii Nakryiko <andrii@kernel.org>
-Reviewed-by: Sun Jian <sun.jian.kdev@gmail.com>
-Link: https://lore.kernel.org/bpf/20260920210423.345636-2-xyx2021@mail.ustc.edu.cn
-[ adapted to 6.18.y: context only, off already includes reg->off here ]
+This patch reverts commit ed78aeebef05 ("f2fs: fix node_cnt race between
+extent node destroy and writeback"), and remove the unnecessary zero
+check of et->node_cnt.
+
+Fixes: ed78aeebef05 ("f2fs: fix node_cnt race between extent node destroy and writeback")
+Cc: stable@vger.kernel.org
+Reported-by: Chao Yu <chao@kernel.org>
+Suggested-by: Chao Yu <chao@kernel.org>
+Signed-off-by: Yongpeng Yang <yangyongpeng@xiaomi.com>
+Reviewed-by: Chao Yu <chao@kernel.org>
+Signed-off-by: Jaegeuk Kim <jaegeuk@kernel.org>
 Signed-off-by: Dickson Wu <dickson.wu@certik.com>
 ---
-Only the context differs: in 6.18.y off is computed as
-reg->off + reg->var_off.value, so the new off >= 0 check covers the
-same effective stack offset that is passed to __get_spi(). The changed
-line is the upstream one.
+Clean cherry-pick. 6.1.y has no EX_BLOCK_AGE extent tree, so one hunk
+has slightly different context; the changed lines match upstream.
+6.6.y, 6.12.y and 6.18.y already have this fix.
 
-Tested on v6.18.67:
-- x86_64 W=1 build of kernel/bpf/verifier.o, base vs patched, no
+Tested on v6.1.194:
+- x86_64 W=1 build of fs/f2fs/extent_cache.o, base vs patched, no
   warnings; bzImage builds for both
-- booted base and patched kernels under QEMU/KVM with BTF and loaded
-  a program that creates a numbers iterator at fp-8 and passes fp+0
-  to bpf_iter_num_next(): the base verifier accepts it, the patched
-  one rejects it with "cannot pass in iter at an offset=0". The
-  program was not run.
+- boot-tested base and patched kernels under QEMU/KVM with f2fs
+  built in. No f2fs image was mounted, so the extent cache paths were
+  not exercised at runtime.
 
 The backport and the test runs were prepared with AI coding tools
 (OpenAI Codex agents, with review by Claude). I went over the result
 before signing off.
 ---
- kernel/bpf/verifier.c | 2 +-
- 1 file changed, 1 insertion(+), 1 deletion(-)
+ fs/f2fs/extent_cache.c | 19 +++++++------------
+ 1 file changed, 7 insertions(+), 12 deletions(-)
 
-diff --git a/kernel/bpf/verifier.c b/kernel/bpf/verifier.c
-index c21799fbaf34..8a364090da9a 100644
---- a/kernel/bpf/verifier.c
-+++ b/kernel/bpf/verifier.c
-@@ -683,7 +683,7 @@ static int stack_slot_obj_get_spi(struct bpf_verifier_env *env, struct bpf_reg_s
+diff --git a/fs/f2fs/extent_cache.c b/fs/f2fs/extent_cache.c
+index b4c14efc83cd..c55d7d3305fc 100644
+--- a/fs/f2fs/extent_cache.c
++++ b/fs/f2fs/extent_cache.c
+@@ -76,10 +76,9 @@ static bool __may_extent_tree(struct inode *inode, enum extent_type type)
+ 	if (!__init_may_extent_tree(inode, type))
+ 		return false;
+ 
+-	if (is_inode_flag_set(inode, FI_NO_EXTENT))
+-		return false;
+-
+ 	if (type == EX_READ) {
++		if (is_inode_flag_set(inode, FI_NO_EXTENT))
++			return false;
+ 		if (is_inode_flag_set(inode, FI_COMPRESSED_FILE) &&
+ 				 !f2fs_sb_has_readonly(F2FS_I_SB(inode)))
+ 			return false;
+@@ -624,14 +623,10 @@ static unsigned int __destroy_extent_node(struct inode *inode,
+ 
+ 	while (atomic_read(&et->node_cnt)) {
+ 		write_lock(&et->lock);
+-		if (!is_inode_flag_set(inode, FI_NO_EXTENT))
+-			set_inode_flag(inode, FI_NO_EXTENT);
+ 		node_cnt += __free_extent_tree(sbi, et, nr_shrink);
+ 		write_unlock(&et->lock);
  	}
  
- 	off = reg->off + reg->var_off.value;
--	if (off % BPF_REG_SIZE) {
-+	if (off >= 0 || off % BPF_REG_SIZE) {
- 		verbose(env, "cannot pass in %s at an offset=%d\n", obj_kind, off);
- 		return -EINVAL;
- 	}
+-	f2fs_bug_on(sbi, atomic_read(&et->node_cnt));
+-
+ 	return node_cnt;
+ }
+ 
+@@ -657,12 +652,12 @@ static void __update_extent_tree_range(struct inode *inode,
+ 						tei->blk, 0);
+ 	write_lock(&et->lock);
+ 
+-	if (is_inode_flag_set(inode, FI_NO_EXTENT)) {
+-		write_unlock(&et->lock);
+-		return;
+-	}
+-
+ 	if (type == EX_READ) {
++		if (is_inode_flag_set(inode, FI_NO_EXTENT)) {
++			write_unlock(&et->lock);
++			return;
++		}
++
+ 		prev = et->largest;
+ 		dei.len = 0;
+ 
 
 ---
-base-commit: 18432203ad73e7a43af5a25973d8c8f0746a8121
-change-id: 20261211-bpf-618-fd8a271a6686
+base-commit: 4560fa720c48d7341a248bbd0d722db71ba6b421
+change-id: 20261211-f2fs-61-ce8ef3f7c16e
 
 Best regards,
 --  
