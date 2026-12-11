@@ -1,11 +1,11 @@
 From: "Gregory Price (Meta)" <gourry@gourry.net>
-Date: Fri, 11 Dec 2026 02:05:27 -0500
-Subject: [PATCH v7 41/65] mm/page_alloc: let MM callers select the local
- private zonelist
+Date: Fri, 11 Dec 2026 02:05:28 -0500
+Subject: [PATCH v7 42/65] mm/page_alloc: relax a private request whose node
+ becomes ineligible
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261211-private-numa-nodes-v7-41-1be29f58c80f@gourry.net>
+Message-Id: <20261211-private-numa-nodes-v7-42-1be29f58c80f@gourry.net>
 References: <20261211-private-numa-nodes-v7-0-1be29f58c80f@gourry.net>
 In-Reply-To: <20261211-private-numa-nodes-v7-0-1be29f58c80f@gourry.net>
 To: Yury Norov <yury.norov@gmail.com>, 
@@ -66,129 +66,194 @@ Cc: linux-kernel@vger.kernel.org, linux-mm@kvack.org,
  cgroups@vger.kernel.org, nvdimm@lists.linux.dev, 
  linux-kselftest@vger.kernel.org
 X-Mailer: b4 0.14.3
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1796972717; l=4392;
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1796972717; l=6823;
  i=gourry@gourry.net; s=20261120; h=from:subject:message-id;
- bh=cSOU5YbGNpFj6Oqdi72GQcnIfLgDRGS5DoJ0UB/Dh5M=;
- b=Pjt5NUFK0SkFuIXkwBAYbYOL0OIqJaHhmpvlfCSn0pPYewOtjqQoIcp35bSABHk+sKkcJ7rAo
- c/OfyfaabFsC+9ErSCFGAcf1q6FwhGb1DVGej/W8KXlsuUgsAIGB3Fr
+ bh=SzOmIOHPk9xTopbQAUiM+PknkBXwPDmzcM4M8YBggqY=;
+ b=JQVEolZNY8oF3JvfzdZUA0+elplW81FYdCDq7l9NWeMGKkKZ7hDxelMXCHGDzqCImRcMStM/i
+ rzvYhM/i3LTCa1m9c3RS2QzBNP9hK/ZoRg8d/QWV9bUaQ5ZcO77A8l3
 X-Developer-Key: i=gourry@gourry.net; a=ed25519;
  pk=BZWDlx4htkR5KcvGjGtSDfx1tM0E5dlyBR43FEhjWVc=
 X-Endpoint-Received: by B4 Relay for gourry@gourry.net/20261120 with auth_id=1586
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-Add ALLOC_ZONELIST_PRIVATE, which selects the local private zonelist
-independently of __GFP_THISNODE. __GFP_THISNODE still governs OOM
-behavior separately.
+A private request allocates only from its node's private zonelist.
 
-A private request names its node twice: the preferred node selects
-that node's private zonelist, which holds only the node's own zones,
-and the nodemask names only that node. Warn if a caller breaks this.
-Since the zonelist is local-only, the slowpath dropping the nodemask
-of a non-blocking __GFP_HIGH request changes no placement.
+When a cpuset revokes the node or hotplug removes it, dropping the
+nodemask alone leaves the request on an unusable zonelist.
 
-Allocations are otherwise still filtered by the task's cpuset.
+Split the slowpath's cpuset retry check into a condition check and
+the actual relaxation.
 
-Emergency reserves let PF_MEMALLOC reclaim make progress, OOM victims
-exit and atomic allocations succeed. These consumers should never
-allocate from a private zonelist, so deny private request reserves.
+alloc_constraints_unreachable() keeps the existing cpuset intersection
+test for an ordinary nodemask.
 
-Enforce this via ALLOC_ZONELIST_PRIVATE implying __GFP_NOMEMALLOC.
-A non-blocking private request therefore also gets neither
-ALLOC_NON_BLOCK nor ALLOC_HIGHATOMIC.
-
-A future user wanting atomic private allocations can justify dropping
-this constraint. For now there are no users so this helps indicate
-that someone is probably using N_MEMORY incorrectly.
+check_retry_cpuset_zonelist() then checks the cpuset and zonelist
+cookies from the start of the slowpath attempt, and retries with the
+constraints unchanged if either changed.
 
 Signed-off-by: Gregory Price (Meta) <gourry@gourry.net>
 ---
- mm/page_alloc.c | 18 ++++++++++++++++--
- mm/page_alloc.h | 15 +++++++++++++++
- 2 files changed, 31 insertions(+), 2 deletions(-)
+ mm/page_alloc.c | 73 +++++++++++++++++++++++++++++++++++++++++++++------------
+ mm/page_alloc.h |  7 +++---
+ 2 files changed, 62 insertions(+), 18 deletions(-)
 
 diff --git a/mm/page_alloc.c b/mm/page_alloc.c
-index dc9a7e8866b2..bc19caaa0852 100644
+index bc19caaa0852..49fef3a6acfe 100644
 --- a/mm/page_alloc.c
 +++ b/mm/page_alloc.c
-@@ -5164,7 +5164,7 @@ static inline bool prepare_alloc_pages(gfp_t gfp_mask, unsigned int order,
+@@ -4740,9 +4740,20 @@ should_reclaim_retry(gfp_t gfp_mask, unsigned order,
+ 	return ret;
+ }
+ 
+-static inline bool
+-check_retry_cpuset(int cpuset_mems_cookie, struct alloc_context *ac)
++/*
++ * Whether the slowpath must drop its placement constraints to make progress.
++ * A private request is unreachable once no node in its zonelist is in its
++ * nodemask and allowed by the cpuset.
++ */
++static bool alloc_constraints_unreachable(gfp_t gfp,
++					  const struct alloc_context *ac)
+ {
++	bool private_zlist;
++	struct zoneref *z;
++	struct zone *zone;
++
++	private_zlist = ac->alloc_flags & ALLOC_ZONELIST_PRIVATE;
++
+ 	/*
+ 	 * It's possible that cpuset's mems_allowed and the nodemask from
+ 	 * mempolicy don't intersect. This should be normally dealt with by
+@@ -4754,23 +4765,54 @@ check_retry_cpuset(int cpuset_mems_cookie, struct alloc_context *ac)
+ 	 * when it does not intersect with the cpuset restrictions) or the
+ 	 * caller can deal with a violated nodemask.
+ 	 */
+-	if (cpusets_enabled() && ac->nodemask &&
+-			!cpuset_nodemask_valid_mems_allowed(ac->nodemask)) {
+-		ac->nodemask = NULL;
+-		return true;
++	if (!private_zlist)
++		return cpusets_enabled() && ac->nodemask &&
++		       !cpuset_nodemask_valid_mems_allowed(ac->nodemask);
++
++	/* A strict local private request keeps its allocation domain. */
++	if (gfp & __GFP_THISNODE)
++		return false;
++
++	/*
++	 * Any zone type counts: neither a GFP zone restriction nor an
++	 * exhausted node makes a reachable node ineligible.
++	 */
++	for_each_zone_zonelist_nodemask(zone, z, ac->zonelist, MAX_NR_ZONES - 1,
++					ac->nodemask) {
++		if (!cpusets_enabled() ||
++		    node_isset(zone_to_nid(zone), cpuset_current_mems_allowed))
++			return false;
+ 	}
++	return true;
++}
++
++static bool check_retry_cpuset_zonelist(gfp_t gfp, struct alloc_context *ac,
++					unsigned int cpuset_mems_cookie,
++					unsigned int zonelist_iter_cookie)
++{
++	bool unreachable = alloc_constraints_unreachable(gfp, ac);
+ 
+ 	/*
+ 	 * When updating a task's mems_allowed or mempolicy nodemask, it is
+ 	 * possible to race with parallel threads in such a way that our
+ 	 * allocation can fail while the mask is being updated. If we are about
+ 	 * to fail, check if the cpuset changed during allocation and if so,
+-	 * retry.
++	 * retry. A zonelist rebuild is handled the same way. Use the cookies
++	 * from the start of the attempt, so that a change racing with the
++	 * reachability check above also retries with the constraints intact.
+ 	 */
+-	if (read_mems_allowed_retry(cpuset_mems_cookie))
++	if (read_mems_allowed_retry(cpuset_mems_cookie) ||
++	    check_retry_zonelist(zonelist_iter_cookie))
+ 		return true;
++	if (!unreachable)
++		return false;
+ 
+-	return false;
++	ac->nodemask = NULL;
++	if (ac->alloc_flags & ALLOC_ZONELIST_PRIVATE) {
++		ac->alloc_flags &= ~ALLOC_ZONELIST_PRIVATE;
++		ac->zonelist = node_zonelist(ac->preferred_nid, gfp);
++	}
++	return true;
+ }
+ 
+ static void check_alloc_stall_warn(gfp_t gfp_mask, const nodemask_t *nodemask,
+@@ -5051,8 +5093,8 @@ __alloc_pages_slowpath(gfp_t gfp_mask, unsigned int order,
+ 	 * infinite retries. No "goto retry;" can be placed above this check
+ 	 * unless it can execute just once.
+ 	 */
+-	if (check_retry_cpuset(cpuset_mems_cookie, ac) ||
+-	    check_retry_zonelist(zonelist_iter_cookie))
++	if (check_retry_cpuset_zonelist(gfp_mask, ac, cpuset_mems_cookie,
++					zonelist_iter_cookie))
+ 		goto restart;
+ 
+ 	if (should_reclaim_retry(gfp_mask, order, ac, alloc_flags,
+@@ -5086,8 +5128,8 @@ __alloc_pages_slowpath(gfp_t gfp_mask, unsigned int order,
+ 	 * Deal with possible cpuset update races or zonelist updates to avoid
+ 	 * a unnecessary OOM kill.
+ 	 */
+-	if (check_retry_cpuset(cpuset_mems_cookie, ac) ||
+-	    check_retry_zonelist(zonelist_iter_cookie))
++	if (check_retry_cpuset_zonelist(gfp_mask, ac, cpuset_mems_cookie,
++					zonelist_iter_cookie))
+ 		goto restart;
+ 
+ 	/* Reclaim has failed us, start killing things */
+@@ -5112,8 +5154,8 @@ __alloc_pages_slowpath(gfp_t gfp_mask, unsigned int order,
+ 	 * Deal with possible cpuset update races or zonelist updates to avoid
+ 	 * a unnecessary OOM kill.
+ 	 */
+-	if (check_retry_cpuset(cpuset_mems_cookie, ac) ||
+-	    check_retry_zonelist(zonelist_iter_cookie))
++	if (check_retry_cpuset_zonelist(gfp_mask, ac, cpuset_mems_cookie,
++					zonelist_iter_cookie))
+ 		goto restart;
+ 
+ 	/*
+@@ -5164,6 +5206,7 @@ static inline bool prepare_alloc_pages(gfp_t gfp_mask, unsigned int order,
  		unsigned int *alloc_flags)
  {
  	ac->highest_zoneidx = gfp_zone(gfp_mask);
--	ac->zonelist = node_zonelist(preferred_nid, gfp_mask);
-+	ac->zonelist = select_zonelist(preferred_nid, gfp_mask, *alloc_flags);
++	ac->preferred_nid = preferred_nid;
+ 	ac->zonelist = select_zonelist(preferred_nid, gfp_mask, *alloc_flags);
  	ac->nodemask = nodemask;
  	ac->migratetype = gfp_migratetype(gfp_mask);
- 
-@@ -5477,7 +5477,8 @@ struct page *__alloc_frozen_pages_noprof(gfp_t gfp, unsigned int order,
- 	unsigned int zonelist_iter_cookie;
- 
- 	/* Other flags could be supported later if needed. */
--	if (WARN_ON(alloc_flags & ~(ALLOC_NOLOCK | ALLOC_NO_CODETAG)))
-+	if (WARN_ON(alloc_flags & ~(ALLOC_NOLOCK | ALLOC_NO_CODETAG |
-+				    ALLOC_ZONELIST_PRIVATE)))
- 		return NULL;
- 
- 	if (!alloc_order_allowed(gfp, order, alloc_flags))
-@@ -5494,6 +5495,18 @@ struct page *__alloc_frozen_pages_noprof(gfp_t gfp, unsigned int order,
- 		fastpath_alloc_flags |= ALLOC_WMARK_LOW;
- 	}
- 
-+	/*
-+	 * A private request allocates from the private zonelist of its
-+	 * preferred node, and its nodemask names only that node. Emergency
-+	 * reserves serve consumers that cannot reach private memory, so it
-+	 * gets none.
-+	 */
-+	if (unlikely(alloc_flags & ALLOC_ZONELIST_PRIVATE)) {
-+		VM_WARN_ON_ONCE(!nodemask || nodes_weight(*nodemask) != 1 ||
-+				!node_isset(preferred_nid, *nodemask));
-+		gfp |= __GFP_NOMEMALLOC;
-+	}
-+
- 	gfp &= gfp_allowed_mask;
- 	/*
- 	 * Apply scoped allocation constraints. This is mainly about GFP_NOFS
-@@ -5503,6 +5516,7 @@ struct page *__alloc_frozen_pages_noprof(gfp_t gfp, unsigned int order,
- 	 * movable zones are not used during allocation.
- 	 */
- 	gfp = current_gfp_context(gfp);
-+
- 	alloc_gfp = gfp;
- 	zonelist_iter_cookie = zonelist_iter_sample();
- 	if (!prepare_alloc_pages(gfp, order, preferred_nid, nodemask, &ac,
 diff --git a/mm/page_alloc.h b/mm/page_alloc.h
-index 917653ae14a3..c0a0e6abe4cd 100644
+index c0a0e6abe4cd..3dd73ce641b5 100644
 --- a/mm/page_alloc.h
 +++ b/mm/page_alloc.h
-@@ -56,6 +56,11 @@
-  * alloc_tag_sub_check().
+@@ -73,11 +73,11 @@
+  * between functions involved in allocations, including the alloc_pages*
+  * family of functions.
+  *
+- * nodemask, migratetype and highest_zoneidx are initialized only once in
++ * migratetype, preferred_nid and highest_zoneidx are initialized only once in
+  * __alloc_pages() and then never change.
+  *
+- * zonelist, preferred_zone and highest_zoneidx are set first in
+- * __alloc_pages() for the fast path, and might be later changed
++ * zonelist, nodemask, preferred_zone, highest_zoneidx and alloc_flags are set
++ * first in __alloc_pages() for the fast path, and might be later changed
+  * in __alloc_pages_slowpath(). All other functions pass the whole structure
+  * by a const pointer.
   */
- #define ALLOC_NO_CODETAG       0x1000
-+#ifdef CONFIG_NUMA
-+#define ALLOC_ZONELIST_PRIVATE 0x2000	/* use the local private zonelist */
-+#else
-+#define ALLOC_ZONELIST_PRIVATE 0x0
-+#endif
+@@ -85,6 +85,7 @@ struct alloc_context {
+ 	struct zonelist *zonelist;
+ 	const nodemask_t *nodemask;
+ 	struct zoneref *preferred_zoneref;
++	int preferred_nid;
+ 	int migratetype;
  
- /* Flags that allow allocations below the min watermark. */
- #define ALLOC_RESERVES (ALLOC_MIN_RESERVE|ALLOC_HIGHATOMIC|ALLOC_OOM)
-@@ -100,6 +105,16 @@ struct alloc_context {
- 	unsigned int reclaim_compact_order;
- };
- 
-+static inline struct zonelist *
-+select_zonelist(int nid, gfp_t gfp, unsigned int alloc_flags)
-+{
-+#ifdef CONFIG_NUMA
-+	if (alloc_flags & ALLOC_ZONELIST_PRIVATE)
-+		return &NODE_DATA(nid)->node_zonelists[ZONELIST_PRIVATE];
-+#endif
-+	return node_zonelist(nid, gfp);
-+}
-+
- /*
-  * This function returns the order of a free page in the buddy system. In
-  * general, page_zone(page)->lock must be held by the caller to prevent the
+ 	/*
 
 -- 
 2.56.1
