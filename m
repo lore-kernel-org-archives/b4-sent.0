@@ -1,102 +1,350 @@
-From: Timur Mirzoev <timurholcim@gmail.com>
-Date: Fri, 11 Dec 2026 12:30:04 +0400
-Subject: [PATCH] pinctrl: intel: Mask and clear interrupts before
- requesting the IRQ
+From: Ernest Borowski <ernest.borowski.git@proton.me>
+Subject: [PATCH v8 00/18] ntfs: delayed allocation accounting and stale
+ data fixes
+Date: Fri, 11 Dec 2026 09:34:49 +0100
+Message-Id: <20261211-b4-ntfs-delalloc-fixes-v8-0-41e2bcd7b099@proton.me>
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261211-pinctrl-intel-mask-before-irq-v1-1-362347f5f59b@gmail.com>
-X-B4-Tracking: v=1; b=H4sIAAAAAAAC/yXMQQrCMBCF4auUWTuQRGzAq4iLJJ3a0ZrWmVSE0
- rub6vJ/PL4VlIRJ4dysIPRm5SnXsIcG0hDyjZC72uCMa62zFmfOqciInAuN+Az6wEj9JPUoL+x
- a74M3/mjcCaoxC/X8+fmX6791iXdKZUf3RwxKGCXkNOxTBQsJbNsXDo6uqJoAAAA=
-X-Change-ID: 20261211-pinctrl-intel-mask-before-irq-d677a7073025
-To: Mika Westerberg <westeri@kernel.org>, Andy Shevchenko <andy@kernel.org>, 
- Linus Walleij <linusw@kernel.org>
-Cc: linux-gpio@vger.kernel.org, stable@vger.kernel.org, 
- Timur Mirzoev <timurholcim@gmail.com>
+X-B4-Tracking: v=1; b=H4sIAAAAAAAC/43Pz06EMBAG8FfZ9Gx1+ocWPPkexkPpTAXDwoYiW
+ bPh3W3xIGKIHqf95pdvbizS2FJkj6cbG2luYzv0aSjvTsw3rn8l3mKamQRphJCS15r3U4gcqXN
+ dN3ge2itFXtSuQk2VVYViafky0vqRdp9fvub4Xr+Rn7KWE7WLxOvR9b7JTxl9WOWerlMONG2ch
+ vFjrTaLDP3ZYhYcOFhpAqAnDerpMg7T0N+fieUWs9wy+pCRiQmq0r4EIP+bURtGwSGjElNajUo
+ 7E0SgPaO/GQnikNGJoQLRBGtBGLdnii1zfFSRGOExxSwG6XHPmC1THjImMRUgKqjKygqxZ+z/G
+ JvbgNUGQ+Eg/DhqWZZPfCpwZ5kCAAA=
+X-Change-ID: 20261122-b4-ntfs-delalloc-fixes-5ba9d4e97353
+To: Namjae Jeon <linkinjeon@kernel.org>, Hyunchul Lee <hyc.lee@gmail.com>, 
+ Baolin Liu <liubaolin12138@163.com>
+Cc: Christian Brauner <brauner@kernel.org>, Christoph Hellwig <hch@lst.de>, 
+ "Darrick J. Wong" <djwong@kernel.org>, ntfs@lists.linux.dev, 
+ linux-fsdevel@vger.kernel.org, linux-xfs@vger.kernel.org, 
+ linux-kernel@vger.kernel.org, Zhan Xusheng <zhanxusheng1024@gmail.com>, 
+ stable@vger.kernel.org, Ernest Borowski <ernest.borowski.git@proton.me>, 
+ Baolin Liu <liubaolin@kylinos.cn>
 X-Mailer: b4 0.15.2
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1796977803; l=3628;
- i=timurholcim@gmail.com; s=20261211; h=from:subject:message-id;
- bh=ziXE7iIVnFMw0bHG/latckWA6oq9k9lGml7YUfTPpUU=;
- b=P5bJw263CVtytWhjTni1n1fttDZ2z00APHCj+P3RrpQxWAV891g94goZihxhehupruknwkA3m
- 7UuB8y3OLTAB49DHap6bjZKDZfmxTMIu8HxNxjlSv4+Rvgr9sKeUKLP
-X-Developer-Key: i=timurholcim@gmail.com; a=ed25519;
- pk=gwN1Rn+GF0XWqIwkjtdnWS5YIroip4aJECAxsgTNQhU=
-X-Endpoint-Received: by B4 Relay for timurholcim@gmail.com/20261211 with auth_id=1833
+X-Developer-Signature: v=1; a=openpgp-sha256; l=17224;
+ i=ernest.borowski.git@proton.me; s=default; h=from:subject:message-id;
+ bh=z2UCqU47qhRVU65ObyeBWNUCgmWbEvUPMtQXHgtezCc=;
+ b=owGbwMvMwCVWzJ65uCpJ5D/jabUkhmzprasebHBxqYwt4Jsmw9H1N+XyuZXJrEY7+u12uV7Sj
+ Tw/KUqyo5SFQYyLQVZMkaXj/40Qn5Bvn5bFafXBzGFlAhnCwMUpABN5d4uR4bGUE6vtoRsBxeuf
+ Xqh8fP925PIXrs9sU3mvn1ybq8GwXZKR4XKb8mLj5lVHuQrZ7CXvbQ19F3yL72VWraRYsdVOowN
+ X2QA=
+X-Developer-Key: i=ernest.borowski.git@proton.me; a=openpgp;
+ fpr=88FFD8544C54F6F2A65E2A8E730769A37A6214FF
+X-Endpoint-Received: by B4 Relay for ernest.borowski.git@proton.me/default with auth_id=1589
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-intel_gpio_probe() requests the parent interrupt before it registers
-the GPIO chip. The GPIO IRQ domain is created, and the pad interrupts
-are masked and cleared by intel_gpio_irq_init_hw(), only when the chip
-is registered. If firmware leaves a pad interrupt enabled and pending,
-the parent interrupt fires in this window and intel_gpio_irq() calls
-generic_handle_domain_irq() with gc->irq.domain still NULL. The hwirq
-is then resolved in the default (x86 vector) domain and the interrupt
-is delivered to an unrelated Linux IRQ with the same number, while the
-pad stays pending.
+ntfs did not give back its delayed allocation reservations
+(vol->dirty_clusters) on several paths. Under a write, truncate and
+punch-hole stress test on a 128 MiB volume, the free space statfs()
+reports fell from 79 MB to zero in 80 seconds, and writes then failed
+with ENOSPC, while $Bitmap stayed correct. The same paths let buffered
+writes into holes show old disk contents.
 
-This happens on an ASUS Vivobook Pro 15 OLED N6506MJ (Meteor Lake-H,
-INTC1083, BIOS N6506MJ.313) after a warm reboot: the touchpad pad
-(hwirq 130) is left enabled and pending and gets delivered to IRQ 130,
-an NVMe queue vector. nvme_irq() returns IRQ_NONE, IRQ 14 fires about
-220,000 times in 38 s, the kernel reports "irq 130: nobody cared" and
-the CPU servicing IRQ 14 hits a soft lockup. With pinctrl_meteorlake
-built as a module, 3 of 4 warm reboots after heavy dGPU load hung.
+What each patch does:
 
-Mask and clear all pad interrupts before requesting the parent IRQ.
-Commit e986f0e602f1 ("pinctrl: intel: fix unexpected interrupt") added
-this clearing for a similar firmware issue, but from ->init_hw(), which
-runs only after the interrupt has been requested.
+   1  iomap: pass each run of clean blocks to ->punch() in one call, so
+      ntfs can release a cluster smaller than a folio
+   2  iomap: add iomap_dirty_folio_range(), used by patch 10
+   3  release the reservations that truncate cuts off
+   4  do not consume reservations when fallocate(), direct I/O or
+      page_mkwrite() fill a hole
+   5  keep the reservations when a cluster allocation fails
+   6  release the reservations of an evicted inode or removed stream
+   7  do not turn a delalloc run into real clusters when it is split
+   8  punch out the clusters a failed buffered write did not use
+   9  keep zeroing a new cluster's edges when writeback allocates it
+  10  zero the rest of a new cluster after a short copy
+  11  read, do not zero, blocks whose cluster a write fault or
+      writeback allocated during the copy
+  12  do not subtract allocated delalloc clusters from st_blocks twice
+  13  zero a write fault's new cluster before the runlist shows it
+  14  at writeback, allocate only the clusters of dirty folios, and zero
+      a cluster that a short copy left partly written
+  15  keep the allocation of a named stream on the stream inode
+  16  write through the page cache when direct I/O hits a hole
+  17  zero a partly initialized cluster before a write raises
+      initialized_size over it
+  18  check and reserve free clusters in one step, so that two writes
+      cannot both reserve the same free clusters
 
-This was tested only on the Meteor Lake machine above. It should be
-safe for the other platforms using this driver:
-intel_gpio_irq_init() already runs on all of them a few lines later
-in the same probe (from ->init_hw()) and on every resume (from
-intel_pinctrl_resume_noirq()). It only writes the GPI_IE and GPI_IS
-registers of this controller's own communities, which are already
-mapped at this point. The GPIO chip is not registered yet, so no
-consumer can have set up a GPIO interrupt that would be lost. Other
-controllers sharing the parent interrupt are not touched.
+For XFS and ext4, patch 1 only means fewer ->punch() calls, and
+patch 2 changes nothing. All patches are Cc stable. Patch 8 needs
+patch 1 and patch 10 needs patch 2 in stable too.
 
-Tested with a boot-time kprobe on generic_handle_domain_irq():
-- without this patch, every boot had 19-95 calls with a NULL domain
-  (hwirq 130) during pinctrl probe;
-- with this patch there were none, in 1 idle reboot and 2 warm
-  reboots after 10 minutes of dGPU load, and there were no hangs.
+Dependencies (each patch needs the ones to its left to apply and build):
 
-Fixes: 193b40c8258f ("pinctrl: intel: Add support for multiple GPIO chips sharing the interrupt")
-Cc: stable@vger.kernel.org
-Closes: https://lore.kernel.org/linux-gpio/CANRTNrMwu27kejOB=G3XoTKHuD5wbwvjymyEmThWB_zFkBH6Sg@mail.gmail.com/
-Signed-off-by: Timur Mirzoev <timurholcim@gmail.com>
+  3 -> 6 -> 8 -> 9 -> 10   (8 also needs 1, 10 also needs 2)
+  9 -> 11
+  4 -> 5 -> 12
+  5 -> 13
+  10, 11 and 13 -> 14 -> 18
+  12 and 14 -> 16
+  7, 15 and 17 apply on their own.
+
+The series applies to ntfs-next of
+git://git.kernel.org/pub/scm/linux/kernel/git/linkinjeon/ntfs.git at
+4c99144c5e44 ("ntfs: fix mrec_lock recursion in resident buffered
+writes"), not to master or linux-next. To get it:
+
+  git fetch https://github.com/xerrni/linux.git ntfs-delalloc-fixes-v8
+  git log --oneline 4c99144c5e44..FETCH_HEAD
+
+or run "b4 shazam" with this message's Message-ID on that ntfs-next
+commit.
+
+Patch 10 uses ntfs_zero_range_unkillable() from Zhan Xusheng's short
+write fix [1], which is in ntfs-next.
+
+Each bug has a reproducer that fails on ntfs-next and passes with this
+series. The tests run in QEMU on Ubuntu 26.04, on a kernel with KASAN,
+lockdep and UBSAN, with cluster sizes from 512 B to 64 KiB and ntfsck -n
+after every case. With this series, 1074 of 1171 checks pass.
+On ntfs-next, 899 of 1172 pass. Some tests report a different number
+of checks when they fail, so the totals differ. In that run,
+delalloc_tail_zero_failure failed 4 checks because the rebase moved
+the zeroing out of the function the test looked for. With the test
+fixed, it passes all 9 checks [2]. The other failures also occur
+on ntfs-next, and patches sent separately fix them: the compressed write
+fixes [3], the end-of-file folio zeroing [4] (eof_folio_race,
+mmap_eof_extend and mmap_store_after_extend), the slab cache name [5],
+the sparse compression unit check [6], and Zhan Xusheng's "ntfs: zero
+up to a page that a shared mapping makes writable" [7]
+(mkwrite_past_init).
+
+Zhan Xusheng posted v6 [8] of that patch today. It conflicts with
+patch 17 in one iomap_zero_range() call, in the function
+__ntfs_extend_initialized_size(). Zhan's v6 passes &did_zero instead
+of NULL, and patch 17 makes the call also zero the rest of the cluster
+that holds the old initialized size. If v6 lands first, I will rebase
+this series on top of it.
+
+  tests:                    https://github.com/xerrni/linux-ntfs
+  ntfs-next:                https://github.com/xerrni/linux-ntfs/actions/runs/48640344901
+  ntfs-next + this series:  https://github.com/xerrni/linux-ntfs/actions/runs/48691008558
+
+[1] https://lore.kernel.org/all/20261127031053.3695758-1-zhanxusheng1024@gmail.com/
+[2] https://github.com/xerrni/linux-ntfs/actions/runs/48695133992
+[3] https://lore.kernel.org/all/20261210-b4-ntfs-compress-fix-v1-0-e47c6b90a93d@proton.me/
+[4] https://lore.kernel.org/all/20261210-ntfs-write-pagecache-extend-v2-0-3d196ecae3a0@proton.me/
+[5] https://lore.kernel.org/all/20261211-b4-ntfs-slab-name-v1-1-046cfbb13253@proton.me/
+[6] https://lore.kernel.org/all/20261211-b4-ntfs-sparse-cu-fix-v1-1-67ffcc84a73b@proton.me/
+[7] https://lore.kernel.org/all/20261208034021.349671-1-zhanxusheng1024@gmail.com/
+[8] https://lore.kernel.org/all/20261211072853.1659836-1-zhanxusheng1024@gmail.com/
+
 ---
- drivers/pinctrl/intel/pinctrl-intel.c | 8 ++++++++
- 1 file changed, 8 insertions(+)
+Changes in v8:
+- Rebased onto ntfs-next 4c99144c5e44 ("ntfs: fix mrec_lock recursion
+  in resident buffered writes"). Non-resident buffered writes get their
+  own ->iomap_end() again, ntfs_buffered_write_iomap_end(),
+  for the reservation release and zeroing of patches 8, 10 and 14.
+  Resident writes keep the locking in ->get_folio() and ->put_folio(),
+  and ntfs_write_iomap_end() is unchanged. ntfs_file_buffered_write()
+  selects the write operations of patch 14 for non-resident files, and
+  the buffered fallback of patch 16 now calls
+  ntfs_file_buffered_write().
+- Patch 11: the delalloc read mapping that iomap_zero_range() uses now
+  carries a validity cookie, so the zeroing is retried if writeback
+  allocates the cluster and reclaim drops the folio in the meantime.
+- Patch 14: within each ->writepages() call, writeback now remembers
+  the end of the dirty folios it already scanned, so a file written into
+  fragmented free space is not scanned again for each extent. Writeback
+  of a file with 15104 extents took 2450 ms before and 650 ms after,
+  the same as without the scan. The scan bound is now computed in u64.
+  On 64-bit, min_t(loff_t, ..., ULONG_MAX) turned ULONG_MAX into -1,
+  which became ULONG_MAX again in the pgoff_t it was stored in,
+  so the scan had no bound.
+- Patch 16: a NOWAIT direct write now returns -EAGAIN before it submits
+  any I/O if part of its range is not allocated, instead of first
+  writing up to the first hole. The buffered fallback invalidates
+  the edge pages it wrote back.
+- New patch 18: check free clusters and reserve them in one step, under
+  a new spinlock, so that two writes cannot both reserve the same free
+  clusters (reported by Baolin Liu). New reproducer:
+  delalloc_reserve_race.
+- The dependency list above was recomputed after the rebase. Patches 12
+  and 13 now need patch 5, and patch 14 needs 10, 11 and 13.
+- Link to v7: https://patch.msgid.link/20261208-b4-ntfs-delalloc-fixes-v7-0-10746df5a0fa@proton.me
 
-diff --git a/drivers/pinctrl/intel/pinctrl-intel.c b/drivers/pinctrl/intel/pinctrl-intel.c
-index 51a86975909c..28aea8722dda 100644
---- a/drivers/pinctrl/intel/pinctrl-intel.c
-+++ b/drivers/pinctrl/intel/pinctrl-intel.c
-@@ -1406,6 +1406,14 @@ static int intel_gpio_probe(struct intel_pinctrl *pctrl, int irq)
- 	pctrl->chip.add_pin_ranges = intel_gpio_add_pin_ranges;
- 	pctrl->irq = irq;
- 
-+	/*
-+	 * Firmware may leave GPIO interrupts enabled and pending, e.g. across
-+	 * a warm reboot. Mask and clear them before requesting the interrupt:
-+	 * the IRQ domain does not exist until the GPIO chip is registered, so
-+	 * the handler cannot dispatch them to the right IRQ yet.
-+	 */
-+	intel_gpio_irq_init(pctrl);
-+
- 	/*
- 	 * On some platforms several GPIO controllers share the same interrupt
- 	 * line.
+Changes in v7:
+- Patch 1: keep iomap_write_delalloc_ifs_punch() for the case with
+  per-block state, using Christoph's rewrite. The commit messages
+  of patches 1 and 2 no longer name the later patches that depend
+  on them; the cover letter lists those instead (Christoph).
+- Patch 10: the commit message no longer names later patches.
+- Patch 12: also subtract the clusters from i_dealloc_clusters when
+  an allocation can neither be written to the mapping pairs nor rolled
+  back.
+- Patch 14: only the copy step of a buffered write advances the start
+  of its uncopied range, not the zeroing that ->iomap_begin() does
+  before the copy. Previously, zeroing the first folio of a 64 KiB
+  cluster emptied the range. As a result, writeback could allocate
+  the cluster before its other folios were zeroed, and ->iomap_valid()
+  skipped a cluster that a write fault had allocated. Also keep the page
+  index of the dirty folio scan from wrapping on 32-bit systems.
+- Patch 15: the Fixes tag now names 48996054b706, which added writes
+  to named streams.
+- Patch 16: the buffered fallback of a direct write now uses
+  direct_write_fallback(). If the buffered fallback fails, the bytes
+  direct I/O already wrote are still reported. The fallback also writes
+  back the correct range, including the parts of the edge clusters that
+  were zeroed in the page cache. A NOWAIT write gets -EAGAIN at a hole.
+- New patch 17: when a write starts at or below the initialized size and
+  ends past it, zero the rest of the cluster that contains the old
+  initialized size. New reproducer: init_extend_stale.
+- Link to v6: https://patch.msgid.link/20261208-b4-ntfs-delalloc-fixes-v6-0-90dd30989711@proton.me
+
+Changes in v6:
+- The three patches of the former part 2 join the series as 12, 15 and
+  16.  v5's patches 12 and 13 are now 13 and 14.
+- Patch 6: release the reservations at eviction without taking
+  the runlist lock. Taking it there made lockdep report a circular
+  dependency with memory reclaim. Dropped Baolin Liu's Reviewed-by.
+- Patch 8: round the kept allocation size up to a cluster.
+- Patch 8: when the rollback cannot zero the rest of the write
+  or restore the initialized size, also punch out the write's delalloc
+  clusters past the new initialized size. New reproducer:
+  delalloc_rollback_failure.
+- Patch 10: no signed overflow near the maximum file size.
+- Patch 12 subtracts allocated clusters from i_dealloc_clusters only
+  where the runlist is not recounted, so write faults (patch 13)
+  no longer subtract them twice.
+- Patch 14: a short copy that stops inside a cluster leaves
+  the cluster's other blocks clean, and writeback allocated the cluster
+  without zeroing it whenever the cluster was larger than a block
+  (reported by Baolin Liu). Writeback now maps that cluster on its own
+  and zeroes it on disk before the runlist shows it. It also stops
+  a mapping before the cluster being copied into, at every cluster size.
+  New reproducer: short_copy_wb_drop.
+- Patch 14: check the uncopied range again under the runlist lock before
+  allocating; map allocated runs whole again; computing the 16 MiB limit
+  can no longer overflow; ->iomap_valid() ignores the clusters already
+  copied; drop an unused include.
+- Link to v5: https://patch.msgid.link/20261204-b4-ntfs-delalloc-fixes-v5-0-1cd0267df2cd@proton.me
+
+Changes in v5:
+- Patch 1: also leave the clean blocks at the end of the scanned part
+  of a folio to the next punch. v4 split a clean 1 KiB cluster at EOF
+  into two ->punch() calls, so a failed or short write next to EOF kept
+  one cluster reserved. New reproducer: delalloc_leak_edges.
+- Patch 8: when a failed write's rollback keeps the allocation
+  for a FALLOC_FL_KEEP_SIZE preallocation, also punch out the write's
+  delalloc clusters past the new size. New reproducer:
+  delalloc_leak_edges.
+- Patch 10: while the rest of the cluster is still delalloc, zero
+  it instead of dirtying the cached folios as they are (Hyunchul).
+- New patches 12 and 13, moved here from part 2. They close the stale
+  data window that patch 10 leaves when writeback or a write fault
+  allocates a cluster during a short copy. New reproducer:
+  killed_short_write_wb.
+- Patch 13 rather than Baolin Liu's "ntfs: limit writeback allocation
+  to the dirty range" [2], which fixes the same bug: with 64 KiB
+  clusters fsync() of 384 MiB takes 110-120 ms with patch 13 and
+  242-260 ms with [2], 3 runs each [3].
+- Dropped Baolin Liu's Reviewed-by from patches 1, 8 and 10, whose code
+  changed.
+- fstests on XFS and ext4 still give the same results with and without
+  patches 1 and 2:
+    https://github.com/xerrni/linux-ntfs/actions/runs/47041482649
+    https://github.com/xerrni/linux-ntfs/actions/runs/47041496050
+- Rebased onto ntfs-next 94ebffe9b5d7. ntfs-next was rebased after v4,
+  so v4's base is gone from it (Christoph).
+- Link to v4: https://patch.msgid.link/20261201-b4-ntfs-delalloc-fixes-v4-0-e5dd6f77016a@proton.me
+
+Changes in v4:
+- Patch 10: when zeroing the rest of the cluster fails, also record
+  the error with mapping_set_error(), so that fsync() reports it (Baolin
+  Liu). New reproducer: delalloc_tail_zero_failure.
+- Patch 10: use ntfs_zero_range_unkillable() from [1] instead
+  of a second copy of it, with the lockdep check of the invalidate lock
+  that the copy had.
+- Rebased onto ntfs-next 329758f9d73b, which adds [1], with
+  no conflicts.
+- Link to v3: https://patch.msgid.link/20261130-b4-ntfs-delalloc-fixes-v3-0-874d34a6f1fe@proton.me
+
+Changes in v3:
+- Patch 1: split an overlong line by storing the punch start in a local
+  variable (Christoph).
+- Patch 2: iomap_dirty_folio() now calls the same helper
+  as iomap_dirty_folio_range() instead of duplicating its code;
+  iomap_dirty_folio() still passes the mapping argument it receives,
+  since ->dirty_folio can run without the folio lock (Christoph).
+- Rebased onto ntfs-next 0d9dc4ba9089, which is based on v7.4-rc4, with
+  no conflicts. The new base includes 6fe08320c3 ("iomap: don't punch
+  delalloc under a dirty EOF block"), which touches the same function
+  as patch 1; that commit does not affect ntfs, since ntfs's ->punch()
+  keeps every partly punched cluster.
+- The tests ran on ntfs-next 1975aab5bdb0, which differs from the new
+  base only by f11d0178f3 ("ntfs: avoid lock inversion when stream base
+  is the containing directory").
+- fstests on XFS and ext4 (buffered_iomap) with 1k and 4k blocks give
+  the same results with and without patches 1 and 2: XFS passes 156 (1k)
+  and 158 (4k) tests, ext4 passes 97 (1k) and 99 (4k). The only failure
+  is generic/223 on ext4 with both block sizes, which also fails without
+  the patches.
+- [1] now points to v12 of Zhan Xusheng's short write fix.
+- Link to v2: https://patch.msgid.link/20261124-b4-ntfs-delalloc-fixes-v2-0-f394c800ec03@proton.me
+
+Changes in v2:
+- New patch 1 (iomap): one ->punch() call per run of clean blocks,
+  so that 1 KiB and 2 KiB clusters of a dirty folio are released after
+  a failed or short write (Hyunchul).
+- New patch 2 (iomap) and patch 10 (was 7): after a short copy, dirty
+  only the rest of the cluster, so the clusters the write did not reach
+  in the same folio are still released.
+- New patch 5, moved here from part 2: keep the reservations when
+  a cluster allocation fails, instead of resetting every file's
+  reservation or leaving a delalloc run with none (Hyunchul's question
+  on v1 patch 1).
+- New patch 11: revalidate the delalloc mapping when a write fault
+  or writeback allocated its clusters during the copy, instead
+  of zeroing data written through a shared mapping (Hyunchul).
+- Patches 3-4 and 6-9 are v1 patches 1-6, unchanged.
+- Cc the iomap maintainers and lists for patches 1 and 2.
+- Link to v1: https://patch.msgid.link/20261122-b4-ntfs-delalloc-fixes-v1-0-0726f0dce403@proton.me
 
 ---
-base-commit: b3b75d4f18c4fe2f2be3cb718095483d46330808
-change-id: 20261211-pinctrl-intel-mask-before-irq-d677a7073025
+Ernest Borowski (18):
+      iomap: punch out a run of clean blocks in one call
+      iomap: add a helper to mark a range of a folio dirty
+      ntfs: release delalloc reservations cut off by truncate
+      ntfs: do not consume delalloc reservations when filling holes
+      ntfs: keep delalloc reservations when a cluster allocation fails
+      ntfs: release the delalloc reservations of an evicted inode
+      ntfs: do not shift the cluster number of a delalloc run on split
+      ntfs: punch out the delalloc reservation of a failed buffered write
+      ntfs: zero new delalloc clusters even when writeback allocates them
+      ntfs: zero the rest of a new cluster after a short buffered write
+      ntfs: revalidate a buffered write's mapping after its clusters were allocated
+      ntfs: do not subtract allocated delalloc clusters twice
+      ntfs: zero a write fault's new cluster before the runlist shows it
+      ntfs: allocate delalloc clusters at writeback only for dirty folios
+      ntfs: keep the allocation of a named stream on the stream inode
+      ntfs: write through the page cache when direct I/O hits a hole
+      ntfs: zero a partly initialized cluster before raising initialized_size
+      ntfs: check and reserve free clusters in one step
+
+ fs/iomap/buffered-io.c |  97 ++++---
+ fs/ntfs/aops.c         |  12 +-
+ fs/ntfs/attrib.c       | 227 +++++++++++++--
+ fs/ntfs/attrib.h       |   6 +-
+ fs/ntfs/file.c         |  89 ++++--
+ fs/ntfs/inode.c        |  28 +-
+ fs/ntfs/inode.h        |   9 +
+ fs/ntfs/iomap.c        | 744 +++++++++++++++++++++++++++++++++++++++++--------
+ fs/ntfs/iomap.h        |  15 +
+ fs/ntfs/lcnalloc.c     |  37 ++-
+ fs/ntfs/mft.c          |   7 +-
+ fs/ntfs/runlist.c      |  13 +-
+ fs/ntfs/super.c        |  48 +++-
+ fs/ntfs/volume.h       |  27 +-
+ include/linux/iomap.h  |   1 +
+ 15 files changed, 1116 insertions(+), 244 deletions(-)
+---
+base-commit: 4c99144c5e44ef57c3f620b0e0451f6e61780800
+change-id: 20261122-b4-ntfs-delalloc-fixes-5ba9d4e97353
 
 Best regards,
 --  
-Timur Mirzoev <timurholcim@gmail.com>
+Ernest Borowski <ernest.borowski.git@proton.me>
 
