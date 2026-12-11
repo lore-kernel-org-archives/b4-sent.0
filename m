@@ -1,175 +1,93 @@
-From: Devon Openheim <devopenm@proton.me>
-Date: Fri, 11 Dec 2026 07:22:07 +0100
-Subject: [PATCH 3/3] arm64: dts: qcom: msm8937: Add ADSP remoteproc and APR
- nodes
+From: Minhang Zhang <sesame_h@qq.com>
+Subject: [PATCH v4 0/3] KVM: arm64: Require RAS support and fix guest
+ RAS/MTE state
+Date: Fri, 11 Dec 2026 14:32:26 +0800
+Message-Id: <20261211-kvmarm-resend-v2-20261208-v4-0-a0e7d79a6ac0@qq.com>
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261211-msm8937-adsp-v1-3-769130a489df@proton.me>
-References: <20261211-msm8937-adsp-v1-0-769130a489df@proton.me>
-In-Reply-To: <20261211-msm8937-adsp-v1-0-769130a489df@proton.me>
-To: Bjorn Andersson <andersson@kernel.org>, 
- Mathieu Poirier <mathieu.poirier@linaro.org>, Rob Herring <robh@kernel.org>, 
- Krzysztof Kozlowski <krzk+dt@kernel.org>, 
- Conor Dooley <conor+dt@kernel.org>, Konrad Dybcio <konradybcio@kernel.org>, 
- Abel Vesa <abelvesa@kernel.org>, Manivannan Sadhasivam <mani@kernel.org>
-Cc: linux-arm-msm@vger.kernel.org, linux-remoteproc@vger.kernel.org, 
- devicetree@vger.kernel.org, Devon Openheim <devopenm@proton.me>
-X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1796970127; l=3943;
- i=devopenm@proton.me; s=20261208; h=from:subject:message-id;
- bh=ePQ5iULcLoSzhrEid9w6oU1ONmIgNogfxJAq8IZZQQw=;
- b=O+jdwpYUzYv7+Q1Z8yqt9Bjgka+pe9knMmqBmlLyhcMuGbpvkD+eomePbLBRZcSa+Xz0sSLSA
- lk3h8iXME4NDMXScp4NjoHZQQ4lT6JNFv0FZZsUOI7fks2E4MKQsbeO
-X-Developer-Key: i=devopenm@proton.me; a=ed25519;
- pk=5QN9wX/PLHcvwrRZJtOUPxIcu+sgtgwwMGDIbYnlbeM=
-X-Endpoint-Received: by B4 Relay for devopenm@proton.me/20261208 with auth_id=1792
+X-B4-Tracking: v=1; b=H4sIAPqYG2sC/42OzQ7CIBCEX6XhLIbSQosn38N44GexxJRaMETT9
+ N2FJvZovO3szn4zC4oQHER0qhYUILnoJp9Fe6iQHqS/AXYma0QJ5TUlPb6nUYYRB4jgDU4U7xc
+ NghlliLSUofz/CGDda2NfrlkrGQGrIL0eCjG1uGyKc3DxOYX3ViLR4v/miR95eSbYMM57ZUTHR
+ X2e56OeRlTCUvM3pskYaxmzndV1R8SOWdf1A+fRqMsgAQAA
+X-Change-ID: 20261208-kvmarm-resend-v2-20261208-ce95dbd0af25
+To: Marc Zyngier <maz@kernel.org>, Oliver Upton <oupton@kernel.org>, 
+ Cornelia Huck <cohuck@redhat.com>
+Cc: Fuad Tabba <fuad.tabba@linux.dev>, Joey Gouly <joey.gouly@arm.com>, 
+ Steffen Eiden <seiden@linux.ibm.com>, 
+ Suzuki K Poulose <suzuki.poulose@arm.com>, 
+ Zenghui Yu <yuzenghui@huawei.com>, 
+ Catalin Marinas <catalin.marinas@arm.com>, Will Deacon <will@kernel.org>, 
+ Mark Rutland <mark.rutland@arm.com>, James Morse <james.morse@arm.com>, 
+ Ben Horgan <ben.horgan@arm.com>, linux-arm-kernel@lists.infradead.org, 
+ kvmarm@lists.linux.dev, stable@vger.kernel.org, 
+ Minhang Zhang <zhangminhang@kylinos.cn>
+X-Mailer: b4 0.14.3
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1796970749; l=2599;
+ i=sesame_h@qq.com; s=20261208-kvmarm-qq; h=from:subject:message-id;
+ bh=2YHaT4Mi5YZRW//aDi+/Qy7glJp/o4ZvImCE1gaqZag=;
+ b=EzDilHA7vzhnhLGvOxbLUUMWU9qR3BAMVLdeKkBe2QDbgAMT/W9KyDFGnfDTPe+9kBi+zoOwm
+ S5HWc8rZc6OANtk8LkU4MANo35gdZjp+ECaZQZwIy0AsYXNnwRGn+I3
+X-Developer-Key: i=sesame_h@qq.com; a=ed25519;
+ pk=3LJtvnpnyAoAfSPUlwnVpl5KvsgRTVX/LO+lD7i9MMU=
+X-Endpoint-Received: by B4 Relay for sesame_h@qq.com/20261208-kvmarm-qq with auth_id=1795
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-Add the LPASS/ADSP PAS remoteproc (remoteproc@c200000) with its
-SMD edge and APR services (q6core, q6afe/q6afecc, q6asm and
-q6adm) modelled on MSM8953. The q6afe dais node intentionally
-has no MI2S dai@* children at the SoC level; boards add those
-along with their sound-card wiring.
+This revision retains Marc Zyngier's Kconfig replacement for the two
+RAS patches from v3, and adds a separate guest-only VDISR_EL2 discard
+fix. Marc's authorship and original commit message are preserved in
+patch 1.
 
-Keep the node status = "disabled" at the SoC level for boards
-to enable alongside adsp_mem and board-specific MI2S/sound-card
-wiring.
+Patch 2 discards deferred error state when FEAT_RAS is hidden from the
+VM: it skips saving VDISR_EL2 on exit and explicitly writes zero on the
+next entry. The condition is limited to guest contexts because nVHE
+uses the same helpers for the host. The userspace register interface
+and vSError injection are unchanged.
 
-Signed-off-by: Devon Openheim <devopenm@proton.me>
+Patch 3 is the existing MTE_frac fix, unchanged, with Fuad Tabba's
+Reviewed-by retained. The three patches address separate changes.
+
+Changes in v4:
+- Drop the v3 RAS trapping and host_has_ras() snapshot implementation.
+- Carry Marc's Kconfig fix requiring ARM64_RAS_EXTN for KVM.
+- Add a separate guest-only VDISR_EL2 discard fix; retain host handling.
+- Keep the MTE_frac fix unchanged, as patch 3.
+- v3: https://lore.kernel.org/r/20261209-kvmarm-resend-v2-20261208-v3-0-ff55f7fc1709@qq.com
+
+Validation on Linux 7.4-rc5 (fe6ff8d5d675):
+- CONFIG_KVM=y forces CONFIG_ARM64_RAS_EXTN=y; with CONFIG_KVM=n,
+  CONFIG_ARM64_RAS_EXTN can remain disabled.
+- Built arch/arm64/kvm/ with CONFIG_ARM64_MTE=y and =n, including
+  the VHE system-register object and nVHE aggregate.
+- Native tests using the source-extracted VDISR functions passed 2048
+  configuration combinations and 12288 original/candidate comparisons,
+  including a simulated two-VM alternation. This is a fake-register
+  branch test, not a real KVM or hardware test.
+- No full-kernel link, guest runtime, pKVM runtime, hardware SError,
+  ONE_REG ioctl or migration testing was performed.
+
+The VDISR work followed the review request to discard state for
+guests that do not expose RAS while preserving host state; its branch
+tests used source extraction and simulated register accesses.
+AI assistance was used for analysis, implementation.
+
 ---
- arch/arm64/boot/dts/qcom/msm8937.dtsi | 110 ++++++++++++++++++++++++++++++++++
- 1 file changed, 110 insertions(+)
+Marc Zyngier (1):
+      KVM: arm64: Mandate CONFIG_ARM64_RAS_EXTN for KVM support
 
-diff --git a/arch/arm64/boot/dts/qcom/msm8937.dtsi b/arch/arm64/boot/dts/qcom/msm8937.dtsi
-index 7de6447de..3ad4cef11 100644
---- a/arch/arm64/boot/dts/qcom/msm8937.dtsi
-+++ b/arch/arm64/boot/dts/qcom/msm8937.dtsi
-@@ -8,6 +8,8 @@
- #include <dt-bindings/clock/qcom,rpmcc.h>
- #include <dt-bindings/interrupt-controller/arm-gic.h>
- #include <dt-bindings/power/qcom-rpmpd.h>
-+#include <dt-bindings/soc/qcom,apr.h>
-+#include <dt-bindings/sound/qcom,q6asm.h>
- #include <dt-bindings/thermal/thermal.h>
- 
- / {
-@@ -1840,6 +1842,114 @@ frame@b128000 {
- 				status = "disabled";
- 			};
- 		};
-+
-+		lpass: remoteproc@c200000 {
-+			compatible = "qcom,msm8937-adsp-pil";
-+			reg = <0x0c200000 0x100>;
-+
-+			interrupts-extended = <&intc GIC_SPI 293 IRQ_TYPE_EDGE_RISING>,
-+					      <&adsp_smp2p_in 0 IRQ_TYPE_EDGE_RISING>,
-+					      <&adsp_smp2p_in 1 IRQ_TYPE_EDGE_RISING>,
-+					      <&adsp_smp2p_in 2 IRQ_TYPE_EDGE_RISING>,
-+					      <&adsp_smp2p_in 3 IRQ_TYPE_EDGE_RISING>;
-+			interrupt-names = "wdog", "fatal", "ready",
-+					  "handover", "stop-ack";
-+
-+			clocks = <&rpmcc RPM_SMD_XO_CLK_SRC>;
-+			clock-names = "xo";
-+
-+			power-domains = <&rpmpd MSM8937_VDDCX>;
-+			power-domain-names = "cx";
-+
-+			memory-region = <&adsp_mem>;
-+
-+			qcom,smem-states = <&adsp_smp2p_out 0>;
-+			qcom,smem-state-names = "stop";
-+
-+			status = "disabled";
-+
-+			smd-edge {
-+				interrupts = <GIC_SPI 289 IRQ_TYPE_EDGE_RISING>;
-+
-+				label = "lpass";
-+				mboxes = <&apcs1 8>;
-+				qcom,smd-edge = <1>;
-+				qcom,remote-pid = <2>;
-+
-+				apr {
-+					compatible = "qcom,apr-v2";
-+					qcom,smd-channels = "apr_audio_svc";
-+					qcom,domain = <APR_DOMAIN_ADSP>;
-+					#address-cells = <1>;
-+					#size-cells = <0>;
-+
-+					q6core: service@3 {
-+						compatible = "qcom,q6core";
-+						reg = <APR_SVC_ADSP_CORE>;
-+					};
-+
-+					q6afe: service@4 {
-+						compatible = "qcom,q6afe";
-+						reg = <APR_SVC_AFE>;
-+
-+						q6afedai: dais {
-+							compatible = "qcom,q6afe-dais";
-+							#address-cells = <1>;
-+							#size-cells = <0>;
-+							#sound-dai-cells = <1>;
-+						};
-+
-+						q6afecc: clock-controller {
-+							compatible = "qcom,q6afe-clocks";
-+							#clock-cells = <2>;
-+						};
-+					};
-+
-+					q6asm: service@7 {
-+						compatible = "qcom,q6asm";
-+						reg = <APR_SVC_ASM>;
-+
-+						q6asmdai: dais {
-+							compatible = "qcom,q6asm-dais";
-+							#address-cells = <1>;
-+							#size-cells = <0>;
-+							#sound-dai-cells = <1>;
-+
-+							dai@0 {
-+								reg = <MSM_FRONTEND_DAI_MULTIMEDIA1>;
-+								direction = <Q6ASM_DAI_RX>;
-+							};
-+
-+							dai@1 {
-+								reg = <MSM_FRONTEND_DAI_MULTIMEDIA2>;
-+								direction = <Q6ASM_DAI_TX>;
-+							};
-+
-+							dai@2 {
-+								reg = <MSM_FRONTEND_DAI_MULTIMEDIA3>;
-+								direction = <Q6ASM_DAI_RX>;
-+							};
-+
-+							dai@3 {
-+								reg = <MSM_FRONTEND_DAI_MULTIMEDIA4>;
-+								direction = <Q6ASM_DAI_RX>;
-+								is-compress-dai;
-+							};
-+						};
-+					};
-+
-+					q6adm: service@8 {
-+						compatible = "qcom,q6adm";
-+						reg = <APR_SVC_ADM>;
-+
-+						q6routing: routing {
-+							compatible = "qcom,q6adm-routing";
-+							#sound-dai-cells = <0>;
-+						};
-+					};
-+				};
-+			};
-+		};
- 	};
- 
- 	thermal_zones: thermal-zones {
+Minhang Zhang (2):
+      KVM: arm64: Discard guest deferred errors when RAS is hidden
+      KVM: arm64: Only clamp MTE_frac when the VM has MTE
 
+ arch/arm64/kvm/Kconfig                     | 1 +
+ arch/arm64/kvm/hyp/include/hyp/sysreg-sr.h | 8 +++++++-
+ arch/arm64/kvm/sys_regs.c                  | 3 ++-
+ 3 files changed, 10 insertions(+), 2 deletions(-)
+---
+base-commit: fe6ff8d5d675c01793b9f051d16055dd4aa75244
+change-id: 20261208-kvmarm-resend-v2-20261208-ce95dbd0af25
+
+Best regards,
 -- 
-2.56.1
+Minhang Zhang <sesame_h@qq.com>
 
