@@ -1,10 +1,10 @@
 From: Igor Velkov <iav@iav.lv>
-Date: Fri, 11 Dec 2026 02:14:17 +0000
-Subject: [PATCH 4/6] lib: stream_sink: decompress zstd
+Date: Fri, 11 Dec 2026 02:14:18 +0000
+Subject: [PATCH 5/6] cmd: lwip: wget: decompress while downloading
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261211-b4-wget-unpack-v1-4-f1224fdfb171@iav.lv>
+Message-Id: <20261211-b4-wget-unpack-v1-5-f1224fdfb171@iav.lv>
 References: <20261211-b4-wget-unpack-v1-0-f1224fdfb171@iav.lv>
 In-Reply-To: <20261211-b4-wget-unpack-v1-0-f1224fdfb171@iav.lv>
 To: Jerome Forissier <jerome.forissier@arm.com>, 
@@ -16,412 +16,305 @@ Cc: Simon Glass <sjg@chromium.org>,
  James Hilliard <james.hilliard1@gmail.com>, u-boot@lists.u-boot-project.org, 
  Igor Velkov <iav@iav.lv>
 X-Mailer: b4 0.13.0
-X-Developer-Signature: v=1; a=openpgp-sha256; l=13352; i=iav@iav.lv;
- h=from:subject:message-id; bh=0E8xzbZOFdPt0caV3Rb7ZU25J3tQYCW3/PPGpzwaZdk=;
- b=owGbwMvMwCVmNH1q96v4SmbG02pJDNnSMRXpl4M/1KUvEFmjeiPhjalg/aOdlYfzvm9+9TdY0
- z81k5Wxo5SFQYyLQVZMkWXCIY1bGUuu/vX3MH8AM4eVCWQIAxenAEyEfwHD/6o797Mb1/7XnFV5
- 5Sj7Wy7ZbTvr+NnEUlZXvlutNKnZqoqR4f+5jWwvzRtvzrasNtohJBTPFZdoaF7P11gk8Ozc1y+
- lzAA=
+X-Developer-Signature: v=1; a=openpgp-sha256; l=11435; i=iav@iav.lv;
+ h=from:subject:message-id; bh=TZXErd/D0CsD0X9z/m2mL9C9fOiRePO3zAoHQDduJxw=;
+ b=owGbwMvMwCVmNH1q96v4SmbG02pJDNnSMZXbGr8c3jmp2+ib6n4Zt75bjXEWRx1Z7klJ6Vrfc
+ v29mKepo5SFQYyLQVZMkWXCIY1bGUuu/vX3MH8AM4eVCWQIAxenAExk31NGhhltgm+EKhcySTYE
+ qbtvuf38U/M+1S/iFzylf/1fyL2MK4Xhf9nWhAwRzgN/Nm73WPu4cJHcr/+pvuc+ueYunRUXWBp
+ 1lhkA
 X-Developer-Key: i=iav@iav.lv; a=openpgp;
  fpr=90C228DA68A4D5FD4F4837E03297958BEA5F7903
 X-Endpoint-Received: by B4 Relay for iav@iav.lv/default with auth_id=1060
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-Add zstd as a sink format. The input is held back until the first
-frame header is complete, and the decoder window is then sized for that
-frame: up to 1 GiB, or 128 MiB when the stream starts with a skippable
-frame. A window that malloc() cannot hold, such as the 128 MiB of
-"zstd --long=27", comes from LMB, reserved with LMB_NOOVERWRITE so that
-the output cannot run into it. zstd_init_dstream() ignores the window
-size it is given, and the decoder takes no window above 128 MiB by
-default, so the limit is raised for a larger one. More frames are
-decoded in turn; a later frame that needs a larger window than the
-first may fail. sink_finish() fails when the input stops inside a frame.
+Add -d none|gz|zstd, which decompresses the download as it arrives and
+writes out only the result: to the block device that -o names, or else
+into memory at the load address. The compressed file is never kept, so
+a compressed disk image can go straight from the server to the disk.
 
-The decoder comes with STREAM_SINK_ZSTD, which selects ZSTD and is off
-by default.
+In memory the output goes as far as LMB lets a download go, and
+fileaddr and filesize describe the output. Such a download does not set
+the EFI boot device, so its stale value is cleared: bootefi needs the
+address and size. As with a plain download, an empty result does not
+start autostart. With -o, the length of compressed data does not bound
+the output, so the early check against the target area applies only to
+-d none and to no -d at all.
 
 Signed-off-by: Igor Velkov <iav@iav.lv>
 ---
- configs/sandbox_defconfig |   1 +
- include/stream_sink.h     |   5 +-
- lib/Kconfig               |  10 +++
- lib/stream_sink.c         | 152 ++++++++++++++++++++++++++++++++++++++++++++++
- test/lib/stream_sink.c    |  84 +++++++++++++++++++++++++
- 5 files changed, 251 insertions(+), 1 deletion(-)
+ cmd/Kconfig            |  6 ++--
+ cmd/lwip/wget.c        | 89 +++++++++++++++++++++++++++++++++++++++++---------
+ doc/usage/cmd/wget.rst | 44 +++++++++++++++++++++++--
+ 3 files changed, 120 insertions(+), 19 deletions(-)
 
-diff --git a/configs/sandbox_defconfig b/configs/sandbox_defconfig
-index 0e7ac3a948e..6e92e22c96f 100644
---- a/configs/sandbox_defconfig
-+++ b/configs/sandbox_defconfig
-@@ -413,6 +413,7 @@ CONFIG_TPM=y
- CONFIG_TPM_AUTOSTART=y
- CONFIG_STREAM_SINK=y
- CONFIG_STREAM_SINK_GZIP=y
-+CONFIG_STREAM_SINK_ZSTD=y
- CONFIG_ERRNO_STR=y
- CONFIG_GETOPT=y
- CONFIG_TEST_FDTDEC=y
-diff --git a/include/stream_sink.h b/include/stream_sink.h
-index 8a86bc0d6ec..501923c0e7e 100644
---- a/include/stream_sink.h
-+++ b/include/stream_sink.h
-@@ -15,16 +15,19 @@ struct stream_sink;
-  * enum sink_format - format of the input of a sink
-  * @SINK_RAW:	the output is the input as is
-  * @SINK_GZIP:	gzip, one or more members
-+ * @SINK_ZSTD:	zstd, one or more frames; the decoder window is sized for the
-+ *		first frame, from malloc() or else from LMB
-  */
- enum sink_format {
- 	SINK_RAW,
- 	SINK_GZIP,
-+	SINK_ZSTD,
- };
+diff --git a/cmd/Kconfig b/cmd/Kconfig
+index 894fb776eeb..492b50bb45a 100644
+--- a/cmd/Kconfig
++++ b/cmd/Kconfig
+@@ -2359,14 +2359,16 @@ config WGET_HTTPS
+ 	  Enable TLS over http for wget.
  
- /**
-  * sink_format_parse() - get an input format from its name
-  *
-- * @name:	"none" or "gz"
-+ * @name:	"none", "gz" or "zstd"
-  * Return:	the format, or -EINVAL for an unknown name or one that this
-  *		build cannot decode
-  */
-diff --git a/lib/Kconfig b/lib/Kconfig
-index b20d3b41531..806a1ad9f5e 100644
---- a/lib/Kconfig
-+++ b/lib/Kconfig
-@@ -1113,6 +1113,16 @@ config STREAM_SINK_GZIP
- 	  Let a stream sink take gzip input and write it out
- 	  decompressed, as "wget -d gz" does.
- 
-+config STREAM_SINK_ZSTD
-+	bool "Decompress zstd in a stream sink"
-+	depends on STREAM_SINK
-+	select ZSTD
-+	help
-+	  Let a stream sink take zstd input and write it out
-+	  decompressed, as "wget -d zstd" does. The decoder window comes
-+	  from malloc() or else from LMB: up to 1 GiB, as large as the
-+	  stream asks for.
-+
- config ERRNO_STR
- 	bool "Enable function for getting errno-related string message"
+ config WGET_STREAM
+-	bool "wget -o: write the download to a block device"
++	bool "wget -o and -d: write or decompress the download as it arrives"
+ 	depends on CMD_WGET && NET_LWIP && BLK && PARTITIONS
+ 	default y
+ 	select STREAM_SINK
  	help
-diff --git a/lib/stream_sink.c b/lib/stream_sink.c
-index 1a48c59bdd5..52ada19dbee 100644
---- a/lib/stream_sink.c
-+++ b/lib/stream_sink.c
-@@ -22,12 +22,18 @@
- #include <linux/ctype.h>
- #include <linux/errno.h>
- #include <linux/kernel.h>
-+#include <linux/log2.h>
- #include <linux/math64.h>
+ 	  Add wget options that write the download to a block device, or
+ 	  a partition of it, while it arrives, so a disk image never has
+-	  to fit in RAM.
++	  to fit in RAM, and that decompress it on the way, to a block
++	  device or into memory. STREAM_SINK_GZIP and STREAM_SINK_ZSTD
++	  choose the formats.
+ 
+ config WGET_CACERT
+ 	bool "wget cacert"
+diff --git a/cmd/lwip/wget.c b/cmd/lwip/wget.c
+index 63f6cf4bd8f..6c185cb99ac 100644
+--- a/cmd/lwip/wget.c
++++ b/cmd/lwip/wget.c
+@@ -2,6 +2,7 @@
+ /* Copyright (C) 2024-2025 Linaro Ltd. */
+ 
+ #include <command.h>
++#include <efi_loader.h>
+ #include <env.h>
+ #include <image.h>
+ #include <mapmem.h>
+@@ -18,7 +19,7 @@
  #include <linux/sizes.h>
- #include <linux/string.h>
-+#include <linux/zstd.h>
+ #endif
  
- /* largest piece of memory output reserved and mapped at a time */
- #define MEM_STEP	SZ_1M
-+/* zstd window for a stream that starts with a skippable frame */
-+#define ZSTD_WINDOW_DEFAULT	SZ_128M
-+/* largest zstd window that a stream may ask for */
-+#define ZSTD_WINDOW_MAX		SZ_1G
+-U_BOOT_CMD(wget, 9, 1, do_wget,
++U_BOOT_CMD(wget, 11, 1, do_wget,
+ 	   "boot image via network using HTTP/HTTPS protocol"
+ #if defined(CONFIG_WGET_CACERT)
+ 	   "\nwget cacert - configure wget root certificates"
+@@ -29,11 +30,14 @@ U_BOOT_CMD(wget, 9, 1, do_wget,
+ 	   "    - load file"
+ #if defined(CONFIG_WGET_STREAM)
+ 	   "\nwget -o <interface> <dev>[.<hwpart>][:<part>|#<name>]\n"
+-	   "     [-s offs] [-b wbuf] url\n"
++	   "     [-s offs] [-b wbuf] [-d format] url\n"
+ 	   "    - write the file to a block device while it arrives;\n"
+ 	   "      without a partition to the whole device; offs is a byte\n"
+ 	   "      offset (hex) into the device or partition; wbuf is the\n"
+ 	   "      write buffer size (hex, default 100000)"
++	   "\nwget -d format [loadAddress] url\n"
++	   "    - decompress the file into memory while it arrives;\n"
++	   "      format is none, gz or zstd, as the build supports"
+ #endif
+ #if defined(CONFIG_WGET_CACERT)
+ 	   "\nwget cacert <address> <length>\n"
+@@ -225,9 +229,13 @@ static int parse_hex_u64(const char *str, u64 *val)
+ 	return 0;
+ }
  
- struct stream_sink {
+-/* Download @url and write it to a block device while it arrives. */
++/*
++ * Download @url and write it, decoded from @format, while it arrives: to a
++ * block device when @ifname is set, else into memory at @dst_addr.
++ */
+ static int wget_stream(const char *ifname, const char *dev_part, u64 offs,
+-		       ulong wbuf, char *url)
++		       ulong wbuf, enum sink_format format, ulong dst_addr,
++		       char *url, u64 *written)
+ {
+ 	struct wget_http_info info = {
+ 		.method = WGET_HTTP_METHOD_GET,
+@@ -240,15 +248,29 @@ static int wget_stream(const char *ifname, const char *dev_part, u64 offs,
  	u64 outlen;
-@@ -61,6 +67,17 @@ struct stream_sink {
- 	z_stream zs;
- 	bool zs_ready;
- 	bool member_done;
-+
-+	/* zstd */
-+	zstd_dstream *zd;
-+	void *ws;
-+	size_t ws_size;
-+	/* where LMB holds the window, when it is not from malloc() */
-+	phys_addr_t ws_lmb;
-+	u8 hdr[ZSTD_FRAMEHEADERSIZE_MAX];
-+	size_t hdr_len;
-+	/* last return of zstd_decompress_stream(): 0 at the end of a frame */
-+	size_t zret;
- };
+ 	int ret;
  
- static int sink_blk_flush(struct stream_sink *s)
-@@ -259,10 +276,128 @@ static int sink_gzip_write(struct stream_sink *s, const u8 *buf, size_t len)
- 	return 0;
- }
- 
-+static int sink_zstd_feed(struct stream_sink *s, const u8 *buf, size_t len)
-+{
-+	zstd_in_buffer in = { .src = buf, .size = len };
-+	zstd_out_buffer out;
-+	size_t avail, r;
-+	void *p;
-+	int ret;
-+
-+	/* a call without input would overwrite @zret, which may mark a frame end */
-+	if (!len)
-+		return 0;
-+	do {
-+		ret = sink_reserve(s, SIZE_MAX, &p, &avail);
-+		if (ret)
-+			return ret;
-+		out.dst = p;
-+		out.size = avail;
-+		out.pos = 0;
-+		r = zstd_decompress_stream(s->zd, &out, &in);
-+		ret = sink_commit(s, p, out.pos);
-+		if (zstd_is_error(r)) {
-+			log_err("sink: zstd: %s\n", zstd_get_error_name(r));
-+			return -EINVAL;
-+		}
-+		if (ret)
-+			return ret;
-+		s->zret = r;
-+		schedule();
-+		/* a full output buffer may hide more output, unless the frame ended */
-+	} while (in.pos < in.size || (out.pos == out.size && r));
-+
-+	return 0;
-+}
-+
-+/* Size the decoder for the window that the first frame asks for. */
-+static int sink_zstd_start(struct stream_sink *s, const zstd_frame_header *fh)
-+{
-+	u64 window = ZSTD_WINDOW_DEFAULT;
-+
-+	if (fh->frameType == ZSTD_frame)
-+		window = fh->windowSize;
-+	if (window > ZSTD_WINDOW_MAX) {
-+		log_err("sink: zstd window of %llu bytes is too large\n",
-+			window);
-+		return -EINVAL;
-+	}
-+
-+	s->ws_size = zstd_dstream_workspace_bound(window);
-+	s->ws = malloc(s->ws_size);
-+	if (!s->ws && CONFIG_IS_ENABLED(LMB) &&
-+	    !lmb_alloc_mem(LMB_MEM_ALLOC_ANY, SZ_4K, &s->ws_lmb, s->ws_size,
-+			   LMB_NOOVERWRITE))
-+		s->ws = map_sysmem(s->ws_lmb, s->ws_size);
-+	if (!s->ws) {
-+		log_err("sink: no memory for a zstd window of %llu bytes\n",
-+			window);
-+		s->ws_lmb = 0;
-+		return -ENOMEM;
-+	}
-+
-+	s->zd = zstd_init_dstream(window, s->ws, s->ws_size);
-+	if (!s->zd) {
-+		log_err("sink: zstd_init_dstream() failed\n");
-+		return -EINVAL;
-+	}
-+	/* zstd_init_dstream() leaves the decoder at its default window limit */
-+	if (window > 1ULL << ZSTD_WINDOWLOG_LIMIT_DEFAULT &&
-+	    zstd_is_error(ZSTD_DCtx_setParameter(s->zd, ZSTD_d_windowLogMax,
-+						 order_base_2(window)))) {
-+		log_err("sink: zstd window of %llu bytes not accepted\n",
-+			window);
-+		return -EINVAL;
-+	}
-+
-+	return 0;
-+}
-+
-+static int sink_zstd_write(struct stream_sink *s, const u8 *buf, size_t len)
-+{
-+	zstd_frame_header fh;
-+	size_t take, r;
-+	int ret;
-+
-+	if (s->zd)
-+		return sink_zstd_feed(s, buf, len);
-+
-+	/* hold the input back until the frame header is complete */
-+	take = min(len, sizeof(s->hdr) - s->hdr_len);
-+	memcpy(s->hdr + s->hdr_len, buf, take);
-+	s->hdr_len += take;
-+	r = zstd_get_frame_header(&fh, s->hdr, s->hdr_len);
-+	if (zstd_is_error(r)) {
-+		log_err("sink: not a zstd stream: %s\n", zstd_get_error_name(r));
-+		return -EINVAL;
-+	}
-+	/* r is the size that the header needs: more input is to come */
-+	if (r) {
-+		if (s->hdr_len < sizeof(s->hdr))
-+			return 0;
-+		log_err("sink: zstd frame header is too long\n");
-+		return -EINVAL;
-+	}
-+
-+	ret = sink_zstd_start(s, &fh);
-+	if (!ret)
-+		ret = sink_zstd_feed(s, s->hdr, s->hdr_len);
-+	if (!ret)
-+		ret = sink_zstd_feed(s, buf + take, len - take);
-+
-+	return ret;
-+}
-+
- static void sink_free(struct stream_sink *s)
- {
- 	if (CONFIG_IS_ENABLED(STREAM_SINK_GZIP) && s->zs_ready)
- 		inflateEnd(&s->zs);
-+	if (CONFIG_IS_ENABLED(LMB) && s->ws_lmb) {
-+		unmap_sysmem(s->ws);
-+		lmb_free(s->ws_lmb, s->ws_size, LMB_NOOVERWRITE);
+-	if (sink_blk_area(ifname, dev_part, offs, &dev, &start, &count))
+-		return CMD_RET_FAILURE;
+-	s = sink_to_blk(dev, start, count, wbuf);
++	if (ifname) {
++		if (sink_blk_area(ifname, dev_part, offs, &dev, &start, &count))
++			return CMD_RET_FAILURE;
++		s = sink_to_blk(dev, start, count, wbuf);
 +	} else {
-+		free(s->ws);
++		/* as far as LMB lets the output go, as for any download */
++		s = sink_to_mem(dst_addr, ULONG_MAX - dst_addr);
 +	}
- 	free(s->wbuf);
- 	free(s);
- }
-@@ -451,6 +586,8 @@ int sink_format_parse(const char *name)
- 		return SINK_RAW;
- 	if (CONFIG_IS_ENABLED(STREAM_SINK_GZIP) && !strcmp(name, "gz"))
- 		return SINK_GZIP;
-+	if (CONFIG_IS_ENABLED(STREAM_SINK_ZSTD) && !strcmp(name, "zstd"))
-+		return SINK_ZSTD;
- 
- 	return -EINVAL;
- }
-@@ -470,6 +607,13 @@ int sink_set_format(struct stream_sink *s, enum sink_format format)
- 			break;
- 		s->format = format;
- 		return sink_gzip_start(s);
-+	case SINK_ZSTD:
-+		if (!CONFIG_IS_ENABLED(STREAM_SINK_ZSTD))
-+			break;
-+		/* the decoder starts once the first frame header is in */
-+		s->format = format;
-+		s->zret = 1;
-+		return 0;
- 	}
- 	log_err("sink: format %d is not supported\n", format);
- 
-@@ -485,6 +629,10 @@ static int sink_decode(struct stream_sink *s, const u8 *buf, size_t len)
- 		if (CONFIG_IS_ENABLED(STREAM_SINK_GZIP))
- 			return sink_gzip_write(s, buf, len);
- 		break;
-+	case SINK_ZSTD:
-+		if (CONFIG_IS_ENABLED(STREAM_SINK_ZSTD))
-+			return sink_zstd_write(s, buf, len);
-+		break;
- 	}
- 
- 	return -EINVAL;
-@@ -514,6 +662,10 @@ static int sink_check_end(struct stream_sink *s)
- 		log_err("sink: gzip stream is truncated\n");
- 		return -EINVAL;
- 	}
-+	if (s->format == SINK_ZSTD && s->zret) {
-+		log_err("sink: zstd stream is truncated\n");
-+		return -EINVAL;
+ 	if (!s)
+ 		return CMD_RET_FAILURE;
++	if (sink_set_format(s, format)) {
++		sink_abort(s);
++		return CMD_RET_FAILURE;
 +	}
  
- 	return 0;
- }
-diff --git a/test/lib/stream_sink.c b/test/lib/stream_sink.c
-index 0d674bc7b8f..677886197d6 100644
---- a/test/lib/stream_sink.c
-+++ b/test/lib/stream_sink.c
-@@ -53,6 +53,40 @@ static const u8 vec_gz[] = {
- 	0x0f, 0x00, 0x00,
- };
+-	/* refuse a file that cannot fit before any of it is written */
+-	info.buffer_size = (u64)count * dev->blksz;
+-	info.check_buffer_size = true;
++	/*
++	 * Refuse a file that cannot fit before any of it is written. The
++	 * length of compressed data does not tell the length of the output.
++	 */
++	if (ifname && format == SINK_RAW) {
++		info.buffer_size = (u64)count * dev->blksz;
++		info.check_buffer_size = true;
++	}
+ 	info.sink_priv = s;
+ 	ret = wget_request(0, url, &info);
+ 	wget_info = &default_wget_info;
+@@ -261,13 +283,21 @@ static int wget_stream(const char *ifname, const char *dev_part, u64 offs,
+ 	if (sink_finish(s, &outlen))
+ 		return CMD_RET_FAILURE;
  
-+/* zstd of no data at all */
-+static const u8 empty_zst[] = {
-+	0x28, 0xb5, 0x2f, 0xfd, 0x24, 0x00, 0x01, 0x00, 0x00, 0x99, 0xe9, 0xd8,
-+	0x51,
-+};
-+
-+/* zstd -19, with a checksum */
-+static const u8 vec_zst[] = {
-+	0x28, 0xb5, 0x2f, 0xfd, 0x64, 0xa0, 0x0e, 0x55, 0x08, 0x00, 0x14, 0x10,
-+	0x00, 0x19, 0x66, 0xfb, 0x7f, 0x2f, 0x90, 0x82, 0x95, 0x42, 0x4b, 0x45,
-+	0x79, 0x9d, 0x17, 0x67, 0xe5, 0xb5, 0x93, 0x80, 0x81, 0x29, 0xca, 0xf3,
-+	0x10, 0x7a, 0x43, 0x0f, 0x5d, 0x8a, 0xc7, 0xe8, 0xe3, 0xd6, 0xf0, 0xf3,
-+	0x3f, 0x73, 0x76, 0x64, 0x56, 0xca, 0x39, 0x48, 0x46, 0x13, 0x0e, 0x61,
-+	0x0e, 0x92, 0x4a, 0xc5, 0xfc, 0x94, 0x0f, 0x35, 0xda, 0x28, 0x59, 0x3e,
-+	0xd7, 0x9e, 0xc7, 0x12, 0x37, 0xc1, 0x2a, 0x24, 0xba, 0xd3, 0xcf, 0x85,
-+	0xcd, 0x4d, 0x8c, 0x01, 0x73, 0x53, 0x8d, 0xf8, 0xf2, 0xf9, 0xdc, 0xfe,
-+	0x3d, 0x38, 0xb1, 0x32, 0x25, 0xae, 0x7f, 0x5f, 0x3e, 0x19, 0xbb, 0xd4,
-+	0x92, 0x92, 0x6a, 0x03, 0x08, 0x89, 0x71, 0xdc, 0x92, 0x84, 0x9c, 0xe7,
-+	0x1a, 0x97, 0x6c, 0x24, 0x2a, 0xa2, 0xa1, 0xa3, 0x5d, 0x4d, 0x8a, 0xe2,
-+	0x89, 0xc4, 0x0f, 0xe9, 0xaa, 0x33, 0x7b, 0x27, 0x8d, 0x00, 0x0a, 0x0b,
-+	0x41, 0xcb, 0x36, 0x62, 0x3d, 0x27, 0xc2, 0x73, 0x51, 0x15, 0x83, 0xdc,
-+	0x4e, 0x45, 0xf1, 0x2a, 0x74, 0x0b, 0x71, 0x3b, 0xa0, 0x22, 0x60, 0x54,
-+	0x32, 0x24, 0xdf, 0x02, 0xbf, 0xc5, 0x61, 0xb1, 0x7c, 0xd3, 0xf5, 0x0e,
-+	0x65, 0xee, 0x54, 0x1c, 0x30, 0x07, 0xaa, 0x18, 0xf5, 0x99, 0x25, 0x0e,
-+	0x9a, 0xaa, 0x3e, 0x37, 0x00, 0x80, 0xca, 0x19, 0xef, 0x24, 0xbf, 0x5d,
-+	0xc2, 0x98, 0xc7, 0x6f, 0xd2, 0xd7, 0x87, 0xd8, 0xa3, 0x91, 0xac, 0x5b,
-+	0xd1, 0xa3, 0xba, 0xd1, 0xb8, 0x58, 0x93, 0xc4, 0xe6, 0x62, 0xca, 0xce,
-+	0x42, 0x96, 0xa5, 0xb0, 0xf9, 0x6b, 0xf4, 0x31, 0x2c, 0x30, 0x94, 0xbd,
-+	0x5a, 0x10, 0xc2, 0xb9, 0x8f, 0xc8, 0x21, 0xa7, 0x4a, 0x22, 0x89, 0xfe,
-+	0x2f, 0x38, 0x95, 0xc7, 0x71, 0x6a, 0xeb, 0xf7, 0xfd, 0x1c, 0x4a, 0x8f,
-+	0x67, 0x30, 0x55, 0x76, 0x00, 0x01, 0x00, 0x01, 0x9c, 0xf6, 0xc1, 0x14,
-+	0x5c, 0x1b, 0x4e, 0x70,
-+};
-+
- /* No two blocks of the data are alike, so that a misplaced one shows. */
- static void fill(u8 *buf, size_t len, unsigned int seed)
- {
-@@ -457,3 +491,53 @@ static int lib_test_sink_gzip(struct unit_test_state *uts)
- 	return with_lmb(uts, sink_gzip_run);
+-	/* the file is not in memory: no fileaddr goes with this filesize */
+ 	snprintf(size, sizeof(size), "%llx", outlen);
+-	if (env_set("filesize", size) || env_set("fileaddr", NULL)) {
+-		log_err("Could not set filesize or delete fileaddr\n");
++	if (ifname) {
++		/* the file is not in memory: no fileaddr goes with this filesize */
++		ret = env_set("filesize", size) || env_set("fileaddr", NULL);
++	} else {
++		ret = env_set("filesize", size) ||
++		      env_set_hex("fileaddr", dst_addr);
++	}
++	if (ret) {
++		log_err("Could not set filesize or fileaddr\n");
+ 		return CMD_RET_FAILURE;
+ 	}
+ 	printf("%llu bytes written\n", outlen);
++	if (written)
++		*written = outlen;
+ 
+ 	return CMD_RET_SUCCESS;
  }
- LIB_TEST(lib_test_sink_gzip, UTF_DM | UTF_SCAN_FDT | UTF_CONSOLE);
+@@ -284,6 +314,8 @@ int do_wget(struct cmd_tbl *cmdtp, int flag, int argc, char * const argv[])
+ 	u64 offs = 0, val;
+ 	ulong wbuf = SZ_1M;
+ 	bool has_offs = false, has_wbuf = false;
++	int format = -1;
++	u64 written;
+ #endif
+ 
+ 	wget_info = &default_wget_info;
+@@ -308,8 +340,14 @@ int do_wget(struct cmd_tbl *cmdtp, int flag, int argc, char * const argv[])
+ 			has_wbuf = true;
+ 			argc -= 2;
+ 			argv += 2;
++		} else if (!strcmp(argv[1], "-d") && argc > 2 && format < 0) {
++			format = sink_format_parse(argv[2]);
++			if (format < 0)
++				return CMD_RET_USAGE;
++			argc -= 2;
++			argv += 2;
+ 		} else if (!strcmp(argv[1], "-o") || !strcmp(argv[1], "-s") ||
+-			   !strcmp(argv[1], "-b")) {
++			   !strcmp(argv[1], "-b") || !strcmp(argv[1], "-d")) {
+ 			return CMD_RET_USAGE;
+ 		} else {
+ 			/* a path that starts with '-' */
+@@ -321,6 +359,13 @@ int do_wget(struct cmd_tbl *cmdtp, int flag, int argc, char * const argv[])
+ 		return CMD_RET_USAGE;
+ 	if (ifname && argc != 2)
+ 		return CMD_RET_USAGE;
++	/*
++	 * -d downloads a file: it does not go with the cacert subcommand,
++	 * which takes the forms that the checks below take
++	 */
++	if (format >= 0 && (argc == 3 || argc == 4) &&
++	    !strncmp(argv[1], "cacert", strlen("cacert")))
++		return CMD_RET_USAGE;
+ 	/* an empty line must not write the device again */
+ 	if (ifname && (flag & CMD_FLAG_REPEAT))
+ 		return CMD_RET_SUCCESS;
+@@ -362,7 +407,21 @@ int do_wget(struct cmd_tbl *cmdtp, int flag, int argc, char * const argv[])
+ 
+ #if CONFIG_IS_ENABLED(WGET_STREAM)
+ 	if (ifname)
+-		return wget_stream(ifname, dev_part, offs, wbuf, nurl);
++		return wget_stream(ifname, dev_part, offs, wbuf,
++				   format < 0 ? SINK_RAW : format, 0, nurl, NULL);
++	if (format >= 0) {
++		if (wget_stream(NULL, NULL, 0, 0, format, dst_addr, nurl,
++				&written))
++			return CMD_RET_FAILURE;
++		/* the EFI boot device must not describe an earlier download */
++		efi_clear_bootdev();
++		/* nothing to boot, as for an empty plain download */
++		if (!written)
++			return CMD_RET_SUCCESS;
++		image_load_addr = dst_addr;
++		/* argv[0] is past the options here */
++		return bootm_maybe_autostart(cmdtp, cmdtp->name);
++	}
+ #endif
+ 
+ 	if (wget_do_request(dst_addr, nurl))
+diff --git a/doc/usage/cmd/wget.rst b/doc/usage/cmd/wget.rst
+index d14b70844c7..c12c6a39e85 100644
+--- a/doc/usage/cmd/wget.rst
++++ b/doc/usage/cmd/wget.rst
+@@ -16,7 +16,8 @@ Synopsis
+     wget cacert none|optional|required  # lwIP only
+     wget cacert <address> <size>        # lwIP only
+     wget -o <interface> <dev>[.<hwpart>][:<part>|#<name>]
+-         [-s offs] [-b wbuf] url        # lwIP only
++         [-s offs] [-b wbuf] [-d format] url  # lwIP only
++    wget -d format [address] url        # lwIP only
+ 
+ 
+ Description
+@@ -121,6 +122,43 @@ bytes written and deletes fileaddr. Each option may be given once.
+ 
+ -s and -b need -o; a download into memory goes to the address given.
+ 
++Decompressing while downloading (lwIP only)
++~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 +
-+static int sink_zstd_run(struct unit_test_state *uts, ulong addr)
-+{
-+	struct blk_desc *desc;
-+	struct stream_sink *s;
-+	u8 back[ALIGN(VEC_LEN, 512)];
-+	u64 outlen;
++With -d, wget decompresses the file as it arrives and writes out only the
++result, to the block device that -o names or else into memory. The
++compressed file is never kept: with -o neither it nor the output has to fit
++in RAM, and in memory only the output has to.
 +
-+	ut_asserteq(SINK_ZSTD, sink_format_parse("zstd"));
-+	ut_assertok(sink_decode_run(uts, addr, SINK_ZSTD, vec_zst,
-+				    sizeof(vec_zst)));
++\-d format
++    format of the file: none, gz or zstd. gz takes one or more gzip members
++    and zstd one or more zstd frames, one after the other. none writes the
++    file as it is. A format that the build cannot decode is refused.
 +
-+	/* a whole frame shorter than the largest frame header, in one piece */
-+	s = sink_to_mem(addr, VEC_LEN);
-+	ut_assertnonnull(s);
-+	ut_assertok(sink_set_format(s, SINK_ZSTD));
-+	ut_assertok(feed(s, empty_zst, sizeof(empty_zst), sizeof(empty_zst)));
-+	ut_assertok(sink_finish(s, &outlen));
-+	ut_asserteq(0, outlen);
++Output stops with an error where it would not fit: at the end of the target
++area of -o, or in memory where it reaches memory that LMB does not let a
++download take, such as U-Boot itself, or the end of RAM. It may take memory
++that a previous download used. A file that stops before the end of its last
++member or frame
++fails, and so does one whose checksum does not match, where the file carries
++one; what was written before the error stays.
++With -o, the length of a compressed file does not bound its output, so such
++a file is not refused before the download begins.
 +
-+	/* not zstd at all */
-+	s = sink_to_mem(addr, VEC_LEN);
-+	ut_assertnonnull(s);
-+	ut_assertok(sink_set_format(s, SINK_ZSTD));
-+	ut_asserteq(-EINVAL, feed(s, vec_gz, sizeof(vec_gz), sizeof(vec_gz)));
-+	ut_asserteq(-EINVAL, sink_finish(s, NULL));
++On success wget sets filesize to the number of bytes written; in memory it
++sets fileaddr to the address, and with -o it deletes fileaddr. A file
++decompressed into memory is not an EFI boot source: boot it with
++"bootefi <address>:<size>". zstd needs a window as large as the first frame
++asks for, up to 1 GiB; one that malloc() cannot hold comes from memory that
++is free in LMB. A later frame that needs a larger window may fail.
 +
-+	/* through a 1 KiB write buffer onto "log", the header byte by byte */
-+	ut_assertok(setup_partitions(uts, &desc));
-+	s = sink_to_blk(desc, 56, 16, 1024);
-+	ut_assertnonnull(s);
-+	ut_assertok(sink_set_format(s, SINK_ZSTD));
-+	ut_assertok(feed(s, vec_zst, sizeof(vec_zst), 1));
-+	ut_assertok(sink_finish(s, &outlen));
-+	ut_asserteq(VEC_LEN, outlen);
-+	ut_asserteq(DIV_ROUND_UP(VEC_LEN, 512),
-+		    blk_dread(desc, 56, DIV_ROUND_UP(VEC_LEN, 512), back));
-+	ut_assertok(check_vec(uts, back, 1));
++Writing a compressed disk image to an eMMC, and a gzip file into memory:
 +
-+	return 0;
-+}
++::
 +
-+static int lib_test_sink_zstd(struct unit_test_state *uts)
-+{
-+	if (!CONFIG_IS_ENABLED(STREAM_SINK_ZSTD))
-+		return -EAGAIN;
++   => wget -d zstd -o mmc 0 http://192.168.1.65/disk.img.zst
++   => wget -d gz ${loadaddr} http://192.168.1.65/Image.gz
 +
-+	return with_lmb(uts, sink_zstd_run);
-+}
-+LIB_TEST(lib_test_sink_zstd, UTF_DM | UTF_SCAN_FDT | UTF_CONSOLE);
+ 
+ Examples
+ --------
+@@ -272,7 +310,9 @@ To enable lwIP support set CONFIG_NET_LWIP=y. In this case, root certificates
+ support can be enabled via CONFIG_WGET_BUILTIN_CACERT=y
+ CONFIG_WGET_BUILTIN_CACERT_PATH=<some path> (for built-in certificates) and/or
+ CONFIG_WGET_CACERT=y (for the wget cacert command). CONFIG_WGET_STREAM=y adds
+-the -o, -s and -b options.
++the -o, -s, -b and -d options; CONFIG_STREAM_SINK_GZIP=y and
++CONFIG_STREAM_SINK_ZSTD=y let -d decode gz and zstd, and -d into memory needs
++CONFIG_LMB=y.
+ 
+ TCP Selective Acknowledgments in the legacy network stack can be enabled via
+ CONFIG_PROT_TCP_SACK=y. This will improve the download speed. Selective
 
 -- 
 2.43.0
