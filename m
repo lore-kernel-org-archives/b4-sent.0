@@ -1,15 +1,13 @@
 From: Brien Oberstein <coderbri@gmail.com>
-Subject: [PATCH net-next 0/2] net: ethernet: mtk_eth_soc: fix the PPE's
- flow accounting setup
-Date: Fri, 11 Dec 2026 13:27:59 -0500
-Message-Id: <20261211-mtk-ppe-mib-counting-v1-0-ed2b00f6ffc3@gmail.com>
+Date: Fri, 11 Dec 2026 13:28:00 -0500
+Subject: [PATCH net-next 1/2] net: ethernet: mtk_eth_soc: enable the PPE
+ MIB cache
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-X-B4-Tracking: v=1; b=H4sIAAAAAAAC/x3MywqDMBBG4VeRWXfApHihr1K6sMmvHcQxJFEE8
- d0NXX6Lc05KiIJEr+qkiF2SrFpgHhW536ATWHwx2dq2xhrDS545BPAiX3brpll04sb1/dOjGzv
- fUklDxCjHf/smRWbFkelzXTelaH13cAAAAA==
-X-Change-ID: 20261211-mtk-ppe-mib-counting-5c883de7f7d6
+Message-Id: <20261211-mtk-ppe-mib-counting-v1-1-ed2b00f6ffc3@gmail.com>
+References: <20261211-mtk-ppe-mib-counting-v1-0-ed2b00f6ffc3@gmail.com>
+In-Reply-To: <20261211-mtk-ppe-mib-counting-v1-0-ed2b00f6ffc3@gmail.com>
 To: Felix Fietkau <nbd@nbd.name>, Lorenzo Bianconi <lorenzo@kernel.org>, 
  Andrew Lunn <andrew+netdev@lunn.ch>, 
  "David S. Miller" <davem@davemloft.net>, Eric Dumazet <edumazet@kernel.org>, 
@@ -21,50 +19,68 @@ Cc: netdev@vger.kernel.org, linux-kernel@vger.kernel.org,
  linux-arm-kernel@lists.infradead.org, linux-mediatek@lists.infradead.org, 
  Brien Oberstein <coderbri@gmail.com>
 X-Mailer: b4 0.14.3
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1797013679; l=1567;
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1797013679; l=2587;
  i=coderbri@gmail.com; h=from:subject:message-id;
- bh=QAEvk4gmPOmcf2HHdabgbVn6VF0aBtw+2aPGzo8Mkeg=;
- b=MF7DE/FPv3KbDye2hTHnJch/oeFG5l2m4oJW5gzdI/IpmC4uGLnB+XzTuLuGuI2KLSV+OfcJB
- ApLsfBmkmmPAC+q0j9hK9qy/PR2yZ8/SSDvpcGvF1qYzMBH85JYaz0j
+ bh=xUMWevq7lwxHi4T/6i3Bolylf3jKA3lFAp0w4hUGSEk=;
+ b=IF3vUsUuWxi8G6/2iN+FmpACGXjXaS58Pcg2dT5MV+YzAWfvHfWQnyH5ak4apK/vVTPj9rc4n
+ asOSQ1tEF7EBH6ZNPZttXbtn55S/nKp3+SrmosukR+6849kld9EJgXq
 X-Developer-Key: i=coderbri@gmail.com; a=ed25519;
  pk=21O24+mkya41Nqc3fL/I1otkl/+rxkd8PN7Bikxqfh0=
 X-Endpoint-Received: by B4 Relay for coderbri@gmail.com/default with auth_id=1844
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-Two fixes to how mtk_eth_soc sets up the PPE's per-flow counters (MIB),
-both dating from the commit that added them, 3fbe4d8c0e53 ("net:
-ethernet: mtk_eth_soc: ppe: add support for flow accounting").
+mtk_ppe_start() means to enable the MIB counter cache, but it passes
+MTK_PPE_MIB_CFG_RD_CLR, bit 1 of MIB_CFG, as the value to set in
+MIB_CACHE_CTL under the mask of bit 0, its enable bit. The update clears
+the enable bit, and bit 1 does not stay set, so the cache has been off
+on every SoC with flow accounting since accounting was added.
 
-Patch 1 turns on the MIB counter cache, which mtk_ppe_start() means to
-enable but leaves off. On MT7986 that takes about 150 ns off each packet
-the PPE forwards. MT7629 is untested: this driver counts flows there and
-MediaTek's own driver does not, so nothing yet shows how its cache
-behaves.
+With the cache off, each packet the PPE forwards takes about 150 ns
+longer. On MT7986, a UDP flow routed through the PPE and timed with the
+receiving NIC's hardware timestamps took a median 34.262 us with the
+cache off and 34.109 us with it on, and every percentile from p10 to p99
+moved by 125 to 300 ns. The forwarding rate (tested up to 0.7 Mpps) did
+not change, and a flow's packet count stayed exact with the cache on.
 
-Patch 2 sets an entry's MIB counting bit before the write that binds the
-entry rather than after it, so no packet forwarded by a newly bound
-entry goes uncounted. That race has not been seen.
+Set MTK_PPE_MIB_CACHE_CTL_EN, as intended. MediaTek's own SDK driver
+sets bit 0 of this register on every SoC where it counts flows. That
+does not include MT7629, where this driver counts flows and MediaTek's
+does not, so on MT7629 this enables a cache the vendor driver has not
+been seen to use. It is untested there.
 
-Neither has a user-visible effect beyond patch 1's latency, hence
-net-next. Both were found by an AI coding assistant (Claude) comparing
-this driver with MediaTek's SDK driver, and the patches and their
-messages were written with it. Each patch says how it was tested.
+The bug was found by an AI coding assistant (Claude) comparing this
+driver with MediaTek's SDK driver. It was confirmed by reading the
+register back with a loadable module: MIB_CACHE_CTL read 0 on both of
+MT7986's PPEs. The latency above was measured by setting and clearing
+bit 0 at run time from the same module. With this patch applied,
+MIB_CACHE_CTL reads 0x3 on both PPEs (bit 1 is set by the hardware while
+the cache runs).
 
-Daniel, I've included you as the author of 3fbe4d8c0e53. If you have an
-MT7629 board, a test of patch 1 there would settle the open question.
+Tested on MT7986 with OpenWrt's 6.12 kernel, where this patch has run
+with other fixes to this driver; build-tested on net-next (arm64, W=1,
+no new warnings). No kernel selftest covers this hardware. The patch and
+this message were written with Claude.
 
+Fixes: 3fbe4d8c0e53 ("net: ethernet: mtk_eth_soc: ppe: add support for flow accounting")
+Signed-off-by: Brien Oberstein <coderbri@gmail.com>
 ---
-Brien Oberstein (2):
-      net: ethernet: mtk_eth_soc: enable the PPE MIB cache
-      net: ethernet: mtk_eth_soc: set MIB counting before a PPE entry binds
+ drivers/net/ethernet/mediatek/mtk_ppe.c | 2 +-
+ 1 file changed, 1 insertion(+), 1 deletion(-)
 
- drivers/net/ethernet/mediatek/mtk_ppe.c | 6 +++---
- 1 file changed, 3 insertions(+), 3 deletions(-)
----
-base-commit: c8324f589658aa5e06cb8aae62324e6616d5de1d
-change-id: 20261211-mtk-ppe-mib-counting-5c883de7f7d6
+diff --git a/drivers/net/ethernet/mediatek/mtk_ppe.c b/drivers/net/ethernet/mediatek/mtk_ppe.c
+index 244522cb93d1..962d8ab2b216 100644
+--- a/drivers/net/ethernet/mediatek/mtk_ppe.c
++++ b/drivers/net/ethernet/mediatek/mtk_ppe.c
+@@ -1098,7 +1098,7 @@ void mtk_ppe_start(struct mtk_ppe *ppe)
+ 		ppe_m32(ppe, MTK_PPE_MIB_CFG, MTK_PPE_MIB_CFG_RD_CLR,
+ 			MTK_PPE_MIB_CFG_RD_CLR);
+ 		ppe_m32(ppe, MTK_PPE_MIB_CACHE_CTL, MTK_PPE_MIB_CACHE_CTL_EN,
+-			MTK_PPE_MIB_CFG_RD_CLR);
++			MTK_PPE_MIB_CACHE_CTL_EN);
+ 	}
+ }
+ 
 
-Best regards,
 -- 
-Brien Oberstein <coderbri@gmail.com>
+2.53.0
 
