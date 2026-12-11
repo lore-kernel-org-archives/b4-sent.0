@@ -1,11 +1,11 @@
 From: "Gregory Price (Meta)" <gourry@gourry.net>
-Date: Fri, 11 Dec 2026 02:05:19 -0500
-Subject: [PATCH v7 33/65] cgroup/cpuset: keep spread page cache off private
- nodes
+Date: Fri, 11 Dec 2026 02:05:20 -0500
+Subject: [PATCH v7 34/65] cgroup/cpuset: ignore private nodes when matching
+ OOM victims
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261211-private-numa-nodes-v7-33-1be29f58c80f@gourry.net>
+Message-Id: <20261211-private-numa-nodes-v7-34-1be29f58c80f@gourry.net>
 References: <20261211-private-numa-nodes-v7-0-1be29f58c80f@gourry.net>
 In-Reply-To: <20261211-private-numa-nodes-v7-0-1be29f58c80f@gourry.net>
 To: Yury Norov <yury.norov@gmail.com>, 
@@ -66,69 +66,61 @@ Cc: linux-kernel@vger.kernel.org, linux-mm@kvack.org,
  cgroups@vger.kernel.org, nvdimm@lists.linux.dev, 
  linux-kselftest@vger.kernel.org
 X-Mailer: b4 0.14.3
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1796972716; l=1904;
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1796972716; l=1788;
  i=gourry@gourry.net; s=20261120; h=from:subject:message-id;
- bh=tdeehcUVPRzmvqyn1dOThtK5NdHHsMWJEQ7Kg1wEPBo=;
- b=bT2FQC5qXliZ1xaBLquaSp4JVfvpU7ciedkuYQeBNFnnFov9wQ2BmFe7cJsI3WaOI0w5kWvaA
- +8CNDzT4PabB3sTIfqPz7YPHwA1aYB+rpf1qe2Ofz2nBpWSUBjILTA+
+ bh=WvbPhPpxh/knco+GCKJ/ZD7w+ZouUOw803/b0znDQ40=;
+ b=kRZ36Q8fZckqkDID6Yu0Ux5EgdIhtWwGJGNACLkklleZjHh6T2XZCSKVDh+caDo/2G4ytUYa4
+ c3aWcPA1qsgAPGtui7MMuR7CO2AupMJy3UZvYoHU8+yp4eUZVSzKatK
 X-Developer-Key: i=gourry@gourry.net; a=ed25519;
  pk=BZWDlx4htkR5KcvGjGtSDfx1tM0E5dlyBR43FEhjWVc=
 X-Endpoint-Received: by B4 Relay for gourry@gourry.net/20261120 with auth_id=1586
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-With memory_spread_page set, cpuset_mem_spread_node() rotates the
-preferred node for page cache over the task's mems_allowed.
+When the OOM killer matches tasks by cpuset, it looks for a victim
+whose mems_allowed intersects the allocating task's mems_allowed. This
+assumes a shared node means shared ordinary memory.
 
-mems_allowed can include private nodes. A private preferred node will
-fall back to the nearest common node, which takes an extra share.
+Private nodes break that assumption. If two cpusets partition common
+memory but both allow a private node, an OOM in one could kill tasks in
+the other and free nothing the allocating task can use.
 
-Rotate over the intersection of mems_allowed and N_MEMORY_COMMON, and
-seed the rotor at random from it. Taking the intersection once per call
-avoids a race condition where a cpuset membership changes concurrently.
+Initially, private memory allocations will never invoke the OOM killer,
+so only common memory pressure reaches this check.
 
-If no allowed node is common, return the local memory node and leave
-the rotor alone. This is usually a temporary condition resulting from
-hotunplug or cpuset membership updates.
+Leave private nodes out of the intersection.
 
 Signed-off-by: Gregory Price (Meta) <gourry@gourry.net>
 ---
- kernel/cgroup/cpuset.c | 16 +++++++++++-----
- 1 file changed, 11 insertions(+), 5 deletions(-)
+ kernel/cgroup/cpuset.c | 11 +++++++----
+ 1 file changed, 7 insertions(+), 4 deletions(-)
 
 diff --git a/kernel/cgroup/cpuset.c b/kernel/cgroup/cpuset.c
-index fd4ed5395359..8be1a555d16b 100644
+index 8be1a555d16b..8811ded41f49 100644
 --- a/kernel/cgroup/cpuset.c
 +++ b/kernel/cgroup/cpuset.c
-@@ -4620,7 +4620,17 @@ void cpuset_nodes_allowed(struct cgroup *cgroup, nodemask_t *mask)
-  */
- static int cpuset_spread_node(int *rotor)
+@@ -4647,15 +4647,18 @@ int cpuset_mem_spread_node(void)
+  * @tsk2: pointer to task_struct of some other task.
+  *
+  * Description: Return true if @tsk1's mems_allowed intersects the
+- * mems_allowed of @tsk2.  Used by the OOM killer to determine if
+- * one of the task's memory usage might impact the memory available
+- * to the other.
++ * mems_allowed of @tsk2 on common memory nodes.  Used by the OOM
++ * killer to determine if one of the task's memory usage might impact the
++ * memory available to the other.
+  **/
+ 
+ int cpuset_mems_allowed_intersects(const struct task_struct *tsk1,
+ 				   const struct task_struct *tsk2)
  {
--	return *rotor = next_node_in(*rotor, current->mems_allowed);
-+	nodemask_t common;
+-	return nodes_intersects(tsk1->mems_allowed, tsk2->mems_allowed);
++	nodemask_t shared;
 +
-+	/* Spread page cache only over memory that ordinary allocations use. */
-+	if (!nodes_and(common, current->mems_allowed,
-+		       node_states[N_MEMORY_COMMON]))
-+		return numa_mem_id();
-+
-+	if (*rotor == NUMA_NO_NODE)
-+		return *rotor = node_random(&common);
-+
-+	return *rotor = next_node_in(*rotor, common);
++	nodes_and(shared, tsk1->mems_allowed, tsk2->mems_allowed);
++	return nodes_intersects(shared, node_states[N_MEMORY_COMMON]);
  }
  
  /**
-@@ -4628,10 +4638,6 @@ static int cpuset_spread_node(int *rotor)
-  */
- int cpuset_mem_spread_node(void)
- {
--	if (current->cpuset_mem_spread_rotor == NUMA_NO_NODE)
--		current->cpuset_mem_spread_rotor =
--			node_random(&current->mems_allowed);
--
- 	return cpuset_spread_node(&current->cpuset_mem_spread_rotor);
- }
- 
 
 -- 
 2.56.1
