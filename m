@@ -1,119 +1,79 @@
-From: Anatoliy Oleinikov <admin@wizle.tech>
-Date: Fri, 11 Dec 2026 14:48:52 +0000
-Subject: [PATCH 2/2] watchdog: gpio: Support enable GPIOs
+From: Miao Tianzhong <3514767322@qq.com>
+Subject: [PATCH v2 0/3] iio: adc: add NXP PCF8591 driver
+Date: Fri, 11 Dec 2026 23:21:55 +0800
+Message-Id: <20261211-iio-pcf8591-v1-v2-0-803462724b7a@qq.com>
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261211-gpio-wdt-enable-gpios-v1-2-6b5ff55f5b0d@wizle.tech>
-References: <20261211-gpio-wdt-enable-gpios-v1-0-6b5ff55f5b0d@wizle.tech>
-In-Reply-To: <20261211-gpio-wdt-enable-gpios-v1-0-6b5ff55f5b0d@wizle.tech>
-To: Wim Van Sebroeck <wim@linux-watchdog.org>, 
- Guenter Roeck <linux@roeck-us.net>, Rob Herring <robh@kernel.org>, 
- Krzysztof Kozlowski <krzk+dt@kernel.org>, 
- Conor Dooley <conor+dt@kernel.org>, Robert Marko <robert.marko@sartura.hr>
-Cc: linux-watchdog@vger.kernel.org, devicetree@vger.kernel.org, 
- Anatoliy Oleinikov <admin@wizle.tech>
-X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1797000539; l=2919;
- i=admin@wizle.tech; s=20261202; h=from:subject:message-id;
- bh=Owvu2fZhvXboItV8969NQqMQdMG+uNdWNLmYqSqoGps=;
- b=2ConBxsg+8iYkyIYwN/p8iU1AmTpgYe8E0QDwn3RGQJHzSq5UwYK21UfN0LQNRn58ILHz99Fj
- 8D8S+K5WCNcA67T8H5tS2qAG0QDZ+BTlUjzTpQbHYbAlRSltmSVzZJH
-X-Developer-Key: i=admin@wizle.tech; a=ed25519;
- pk=hbyYTn3b70/Mc+SQK74Eisxf7NdLpEDQYKQqi8345mA=
-X-Endpoint-Received: by B4 Relay for admin@wizle.tech/20261202 with auth_id=1720
+X-B4-Tracking: v=1; b=H4sIAAAAAAAC/3WNwQ6CMBBEf4Xs2Rq2SqGe/A/DAcoiayKFFhsN6
+ b9b8Gwyl5fMvFnBk2PycMlWcBTYsx0TyEMGZmjGOwnuEoPMpUKJKJitmExfFRpFQIGtrPTZlLI
+ pCNJoctTzexfe6h/7V/sgs2yWrTGwX6z77I8Bt95feUouNKrOlCdSqPPrPB+NfUIdY/wCAeRLg
+ 7sAAAA=
+X-Change-ID: 20261211-iio-pcf8591-v1-1b2894c72a5e
+To: Jonathan Cameron <jic23@kernel.org>
+Cc: linux-iio@vger.kernel.org, devicetree@vger.kernel.org, 
+ Guenter Roeck <linux@roeck-us.net>, Aurelien Jarno <aurelien@aurel32.net>, 
+ Maxwell Doose <maxwell@maxwelld.cc>, Joshua Crofts <crofts@kernel.org>, 
+ Miao Tianzhong <3514767322@qq.com>
+X-Mailer: b4 0.15.2
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1797002519; l=2276;
+ i=3514767322@qq.com; s=default; h=from:subject:message-id;
+ bh=inAyu+lzKw8LYYxE4u/izxW9n111T8/sDieF31YbgZM=;
+ b=gDDuhJOnwLcFpp6wqXhL6l1CrYlaznce6wU+ItDghni/xWLELb32UW4a742NU/4aFT4xiZ8Cz
+ Hl9yryfQcS9CAHj6CTZyBGIQTMy82p6hgHEmS+dYdQGBxARSTUjdECa
+X-Developer-Key: i=3514767322@qq.com; a=ed25519;
+ pk=VaXiL+9MRiErF9XrJB+1t1IDrfFIVne11twJP7ImNgY=
+X-Endpoint-Received: by B4 Relay for 3514767322@qq.com/default with auth_id=1791
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-Assert the optional enable-gpios with the first ping, and deassert them
-before the watchdog is stopped or when its registration fails. A
-watchdog taken over from the bootloader is thus enabled once the core
-has pinged it.
+The NXP PCF8591 is an 8-bit A/D and D/A converter that has so far only
+been supported by the hwmon subsystem. As Guenter pointed out, it is a
+pure A/D converter with a single D/A output and belongs in IIO, so this
+series adds an IIO driver and a devicetree binding for it. It replaces
+the earlier hwmon conversion series.
 
-On the TP-Link SG2218 switch (RTL8382M), the GPIO controller registers
-seconds before gpio_wdt probes, after the switch and its PHYs. A
-gpio-hog would arm the TPV706 there long before its first ping.
+The chip is still used on embedded boards to read simple analog sensors
+(thermistors, light sensors, potentiometers), and its DAC output is
+useful for setpoints and control signals.
 
-Tested on the SG2218 with always-running: it boots normally, and both
-stopping the pings and a kernel panic with panic reboot disabled reset
-the board within 2 s.
+Patch 1 adds the binding, patch 2 the driver. Patch 3 marks the hwmon
+driver as deprecated and makes it depend on !PCF8591_ADC, so that both
+drivers cannot be built for the same device.
 
-Assisted-by: Claude:claude-opus-5-5
-Signed-off-by: Anatoliy Oleinikov <admin@wizle.tech>
+I tested the driver on an Orange Pi Zero 2 (Allwinner H616) with a
+PCF8591 on i2c3, including sysfs reads, DAC writes and a basic loopback
+check.
+
+Changes in v2:
+- Keep the reference to the original hwmon driver and its copyright in
+  the header, and drop the MODULE_AUTHOR() entry for the original
+  author; the patches are not his work, so no Co-developed-by is added.
+- Add a patch which makes SENSORS_PCF8591 depend on !PCF8591_ADC and
+  documents the deprecation, as suggested by Guenter.
+- Address review comments: remove unneeded includes, add a scope for
+  guard() in pcf8591_read_raw(), return -ERANGE for out-of-range DAC
+  values and add the missing blank lines.
+- Describe the supplies as required in the binding, and add the optional
+  clock and the IIO channel cells.
+
 ---
- drivers/watchdog/gpio_wdt.c | 29 ++++++++++++++++++++++++++++-
- 1 file changed, 28 insertions(+), 1 deletion(-)
+Miao Tianzhong (3):
+      dt-bindings: iio: adc: add NXP PCF8591
+      iio: adc: add NXP PCF8591 driver
+      hwmon: (pcf8591) deprecate the driver
 
-diff --git a/drivers/watchdog/gpio_wdt.c b/drivers/watchdog/gpio_wdt.c
-index 4f4f9e9a7031..cde4c3b754ad 100644
---- a/drivers/watchdog/gpio_wdt.c
-+++ b/drivers/watchdog/gpio_wdt.c
-@@ -30,6 +30,8 @@ enum {
- 
- struct gpio_wdt_priv {
- 	struct gpio_desc	*gpiod;
-+	struct gpio_descs	*enable;
-+	bool			enabled;
- 	struct gpio_desc	*reset_from_wdt;
- 	bool			state;
- 	bool			always_running;
-@@ -37,8 +39,20 @@ struct gpio_wdt_priv {
- 	struct watchdog_device	wdd;
- };
- 
-+static void gpio_wdt_set_enable(struct gpio_wdt_priv *priv, bool enable)
-+{
-+	if (!priv->enable || priv->enabled == enable)
-+		return;
-+
-+	for (unsigned int i = 0; i < priv->enable->ndescs; i++)
-+		gpiod_set_value_cansleep(priv->enable->desc[i], enable);
-+	priv->enabled = enable;
-+}
-+
- static void gpio_wdt_disable(struct gpio_wdt_priv *priv)
- {
-+	gpio_wdt_set_enable(priv, false);
-+
- 	/* Eternal ping */
- 	gpiod_set_value_cansleep(priv->gpiod, 1);
- 
-@@ -64,6 +78,10 @@ static int gpio_wdt_ping(struct watchdog_device *wdd)
- 		gpiod_set_value_cansleep(priv->gpiod, 0);
- 		break;
- 	}
-+
-+	/* Enable the watchdog only once it is fed */
-+	gpio_wdt_set_enable(priv, true);
-+
- 	return 0;
- }
- 
-@@ -157,6 +175,11 @@ static int gpio_wdt_probe(struct platform_device *pdev)
- 	if (IS_ERR(priv->gpiod))
- 		return PTR_ERR(priv->gpiod);
- 
-+	priv->enable = devm_gpiod_get_array_optional(dev, "enable", GPIOD_OUT_LOW);
-+	if (IS_ERR(priv->enable))
-+		return dev_err_probe(dev, PTR_ERR(priv->enable),
-+				     "failed to get enable-gpios\n");
-+
- 	priv->reset_from_wdt = devm_gpiod_get_optional(dev, "reset-from-wdt", GPIOD_IN);
- 	if (IS_ERR(priv->reset_from_wdt))
- 		return dev_err_probe(dev, PTR_ERR(priv->reset_from_wdt),
-@@ -210,7 +233,11 @@ static int gpio_wdt_probe(struct platform_device *pdev)
- 		gpio_wdt_start(&priv->wdd);
- 	}
- 
--	return devm_watchdog_register_device(dev, &priv->wdd);
-+	ret = devm_watchdog_register_device(dev, &priv->wdd);
-+	if (ret)
-+		gpio_wdt_set_enable(priv, false);
-+
-+	return ret;
- }
- 
- static const struct of_device_id gpio_wdt_dt_ids[] = {
+ .../devicetree/bindings/iio/adc/nxp,pcf8591.yaml   |  59 ++++
+ Documentation/hwmon/pcf8591.rst                    |   6 +
+ drivers/hwmon/Kconfig                              |   8 +-
+ drivers/iio/adc/Kconfig                            |  10 +
+ drivers/iio/adc/Makefile                           |   1 +
+ drivers/iio/adc/pcf8591-adc.c                      | 358 +++++++++++++++++++++
+ 6 files changed, 440 insertions(+), 2 deletions(-)
+---
+base-commit: 36727e33dc6a7655d52370afb22696a0b418d70c
+change-id: 20261211-iio-pcf8591-v1-1b2894c72a5e
 
--- 
-2.39.5
+Best regards,
+--  
+Miao Tianzhong <3514767322@qq.com>
 
