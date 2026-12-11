@@ -1,11 +1,11 @@
 From: "Gregory Price (Meta)" <gourry@gourry.net>
-Date: Fri, 11 Dec 2026 02:05:22 -0500
-Subject: [PATCH v7 36/65] mm/mempolicy: keep private nodes out of
- migrate_pages() destinations
+Date: Fri, 11 Dec 2026 02:05:23 -0500
+Subject: [PATCH v7 37/65] mm: refuse explicit reclaim and compaction of
+ private nodes
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261211-private-numa-nodes-v7-36-1be29f58c80f@gourry.net>
+Message-Id: <20261211-private-numa-nodes-v7-37-1be29f58c80f@gourry.net>
 References: <20261211-private-numa-nodes-v7-0-1be29f58c80f@gourry.net>
 In-Reply-To: <20261211-private-numa-nodes-v7-0-1be29f58c80f@gourry.net>
 To: Yury Norov <yury.norov@gmail.com>, 
@@ -66,45 +66,56 @@ Cc: linux-kernel@vger.kernel.org, linux-mm@kvack.org,
  cgroups@vger.kernel.org, nvdimm@lists.linux.dev, 
  linux-kselftest@vger.kernel.org
 X-Mailer: b4 0.14.3
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1796972716; l=1091;
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1796972717; l=1212;
  i=gourry@gourry.net; s=20261120; h=from:subject:message-id;
- bh=NRtYak6drFDx+3GcnTACBG5bYeH2j2iCFAqDeg4POEM=;
- b=cobq0o89+ka6EPjahb3LcHVCa2yTR5joQTix4CMgJBEhTK/8F6tfoj31CyEhkOmLMF2PWgdZv
- 5d13I/wr4QJBvukyzx9l7F2JX0HkhoqGE/Cu5tuxJxhXoe9Rf/19NfW
+ bh=X2fun+krscd47dxfcMC/zPK8hNowxiLyCSK/YIN+w2I=;
+ b=RN4FUZvhHM3QAo5iNB6APCjhB6rSu5mqkk+wF04CTrsUVyXrENbnP81wJeb+9/LkEPpMhb226
+ xAp8Hqy//I2DBwfg2zVaRhg2EczI/b5qdHJcBRjjpUnx5loyv2YgrpF
 X-Developer-Key: i=gourry@gourry.net; a=ed25519;
  pk=BZWDlx4htkR5KcvGjGtSDfx1tM0E5dlyBR43FEhjWVc=
 X-Endpoint-Received: by B4 Relay for gourry@gourry.net/20261120 with auth_id=1586
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-migrate_pages(2) intersects its destination nodes with the caller's
-cpuset, which can include private nodes.
+kswapd and kcompactd do not run on private nodes, but nodeN/reclaim and
+nodeN/compact name a node directly. Reject them for a private node with
+-EOPNOTSUPP.
 
-A private destination gets mapped to some source node, and every page
-bound for it attempts a __GFP_THISNODE allocation. A private node is not
-on its own __GFP_THISNODE zonelist, so the allocations cannot succeed.
-
-Leave private nodes out of the destination mask, as move_pages(2)
-already rejects them. Return -EINVAL if filtering leaves the
-destination mask empty.
+Memoryless nodes keep accepting the requests.
 
 Signed-off-by: Gregory Price (Meta) <gourry@gourry.net>
 ---
- mm/mempolicy.c | 2 ++
- 1 file changed, 2 insertions(+)
+ mm/compaction.c | 3 +++
+ mm/vmscan.c     | 3 +++
+ 2 files changed, 6 insertions(+)
 
-diff --git a/mm/mempolicy.c b/mm/mempolicy.c
-index bc8c07bf540c..1e3a39e2cced 100644
---- a/mm/mempolicy.c
-+++ b/mm/mempolicy.c
-@@ -1962,6 +1962,8 @@ static int kernel_migrate_pages(pid_t pid, unsigned long maxnode,
- 	}
+diff --git a/mm/compaction.c b/mm/compaction.c
+index 99c58dc9e307..d59e9aa831ee 100644
+--- a/mm/compaction.c
++++ b/mm/compaction.c
+@@ -3028,6 +3028,9 @@ static ssize_t compact_store(struct device *dev,
+ 	int nid = dev->id;
  
- 	task_nodes = cpuset_mems_allowed(current);
-+	/* Private memory is not a migration destination. */
-+	nodes_andnot(task_nodes, task_nodes, node_states[N_MEMORY_PRIVATE]);
- 	if (!nodes_and(*new, *new, task_nodes))
- 		goto out_put;
+ 	if (nid >= 0 && nid < nr_node_ids && node_online(nid)) {
++		if (node_state(nid, N_MEMORY_PRIVATE))
++			return -EOPNOTSUPP;
++
+ 		/* Flush pending updates to the LRU lists */
+ 		lru_add_drain_all();
  
+diff --git a/mm/vmscan.c b/mm/vmscan.c
+index f39a465b4cca..16e09b04e34f 100644
+--- a/mm/vmscan.c
++++ b/mm/vmscan.c
+@@ -8638,6 +8638,9 @@ static ssize_t reclaim_store(struct device *dev,
+ {
+ 	int ret, nid = dev->id;
+ 
++	if (node_state(nid, N_MEMORY_PRIVATE))
++		return -EOPNOTSUPP;
++
+ 	ret = user_proactive_reclaim((char *)buf, NULL, NODE_DATA(nid));
+ 	return ret ? ret : count;
+ }
 
 -- 
 2.56.1
