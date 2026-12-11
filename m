@@ -1,84 +1,92 @@
-From: =?utf-8?q?=C5=81ukasz_Sobala?= <lsobala1@gmail.com>
-Date: Fri, 11 Dec 2026 14:46:48 +0100
-Subject: [PATCH] drm/xe/pm: Keep BO eviction for VFs on non-hibernation
- sleep
+From: Daniel Turull <daniel.turull@ericsson.com>
+Subject: [PATCH 0/2] spdx30: record the upstream URLs of backported patches
+Date: Fri, 11 Dec 2026 13:46:41 +0000
+Message-Id: <20261211-spdx-upstream-v1-0-73b9255b3213@ericsson.com>
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
-Content-Transfer-Encoding: 8bit
-Message-Id: <20261211-xe-pm-vf-evict-v1-1-7e4f71637384@gmail.com>
-X-B4-Tracking: v=1; b=H4sIAAAAAAAC/x2MQQqAMAzAviI9W7BlKvoV8SCzag/q2GQMZH93e
- AwkeSGIVwkwVi94iRr0vgpQXYE9lmsX1LUwcMMdMREmQXdi3LDI9kE2xpA0g+W2hxI5L5umfzj
- NOX8y21eTYAAAAA==
-X-Change-ID: 20261211-xe-pm-vf-evict-24441e09c257
-To: Matthew Brost <matthew.brost@intel.com>, 
- =?utf-8?q?Thomas_Hellstr=C3=B6m?= <thomas.hellstrom@linux.intel.com>, 
- Rodrigo Vivi <rodrigo.vivi@intel.com>, David Airlie <airlied@gmail.com>, 
- Simona Vetter <simona@ffwll.ch>, Matthew Auld <matthew.auld@intel.com>
-Cc: intel-xe@lists.freedesktop.org, dri-devel@lists.freedesktop.org, 
- =?utf-8?q?=C5=81ukasz_Sobala?= <lsobala1@gmail.com>
-X-Mailer: b4 0.14.3
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1796996816; l=2158;
- i=lsobala1@gmail.com; s=20261210; h=from:subject:message-id;
- bh=3flo7qJ/xmddQXacw+/q2gtFiEqzTVcdKE5Ov8MuDqw=;
- b=aRzlxH5FfdJdISBq8yn2UX963AsmjXcclk/cEUKdhcDwt/TBldLuRcKY+a8N+9CtJDTtTZZoH
- wopbtwSEejYAdVuOgt5mzUjxpHrT/wrt5vd0Wpf8tpTxkSKl64zzEFk
-X-Developer-Key: i=lsobala1@gmail.com; a=ed25519;
- pk=nfAcY66GdE+B34/xZ5p4WSzVNGCNw6apXNJuPuTZXgY=
-X-Endpoint-Received: by B4 Relay for lsobala1@gmail.com/20261210 with auth_id=1828
+Content-Transfer-Encoding: 7bit
+X-B4-Tracking: v=1; b=H4sIAML+G2sC/yXMQQ7CIBBA0auQWUvSmUWxXsW4wDLqNBEJA6YJ6
+ d1LdfkW/zdQzsIKF9Mg81dUPrEDTwbml49PthK6gQYakRCtprDamrRk9m+L7Eea3NkNjqA3KfN
+ D1t/vevtb633huRwT2LYd1SHNyHEAAAA=
+X-Change-ID: 20261211-spdx-upstream-1ea629787072
+To: JPEWhacker@gmail.com, openembedded-core@lists.openembedded.org
+Cc: Daniel Turull <daniel.turull@ericsson.com>
+X-Mailer: b4 0.16.0
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1796996817; l=3024;
+ i=daniel.turull@ericsson.com; s=20261019; h=from:subject:message-id;
+ bh=m0N4uJ4W9tP4AyHGEI6j4yM4a+r8VzDWVFNZTbaHlA8=;
+ b=BHS9vbXKLIN1gyv63oSq46JpWLDIhFxX4kivJLQLQaLB7utDMRyoQVPM8vJtmP+NIfih3gjCR
+ omE769kTxyOBdE9EOE70SU6ARx1STpGTBeyPL0DOXiDLQ1f7pt+BqsY
+X-Developer-Key: i=daniel.turull@ericsson.com; a=ed25519;
+ pk=1QF/qsfvjFl7t7iTI/kFZLai0GKLGnc1IqJ5WJopBbY=
+X-Endpoint-Received: by B4 Relay for daniel.turull@ericsson.com/20261019 with auth_id=1240
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-Commit be082ef8157b ("drm/xe/pm: skip BO eviction on iGPU for
-non-hibernation sleep") skips BO eviction on iGPU unless entering
-hibernation, since system RAM and stolen memory keep their contents.
+The SPDX 3 output marks patches as software_File with the patch purpose,
+but drops where a backport comes from. Add it to the patch file.
 
-A VF needs the eviction anyway. On suspend the GuC is soft reset, which
-drops the CCS save/restore contexts the VF registered for migration.
-They are only registered again on resume. If the VM is migrated in
-between, the flat CCS state of BOs left in TT is not saved and is lost.
+For each URL in "Upstream-Status: Backport [...]", the software_File gets
+a vcs ExternalRef. The locator is only the URL, like the vcs reference of
+git downloads. A commit that follows a URL is added to the comment of the
+reference, as the URL alone may name only the repository. Only full
+40 character commits are taken, to not mistake dates or words for one.
+The same URL is not added twice.
 
-Keep evicting on VFs, as before that commit.
+The refs are added to the patch files of the build document and of the
+static document, where the VEX patchedBy relationship links the CVEs to the
+patch files. 
 
-The Sashiko AI review found this issue in an earlier patch of mine [1]
-that made a similar change. An AI coding assistant (Claude Code, Claude
-Opus 5.5) wrote the code change. I reviewed it and tested drm-tip with
-it on a Lunar Lake laptop, where it has no effect. I have no means
-to test the VF case myself.
+It is always on, and reads the start of each patch once more. Headers that
+spread the URLs over several lines (only ruby has one in oe-core), remote
+patches and other schemes than http(s) and git are not handled. The
+Upstream-Status regex of patchtest could use the new helper in a
+follow-up.
 
-Link: https://lore.kernel.org/all/sashiko-outbox-262182@kernel.org/ [1]
-Fixes: be082ef8157b ("drm/xe/pm: skip BO eviction on iGPU for non-hibernation sleep")
-Suggested-by: Matthew Auld <matthew.auld@intel.com>
-Signed-off-by: Łukasz Sobala <lsobala1@gmail.com>
+Example of output, the externalRef is the new part.
+
+    {
+      "type": "software_File",
+      "spdxId": "http://spdx.org/spdxdocs/util-linux-native-311487df-a828-5ece-9030-a69e2f32a233/70f7878fd1ad265b3a81627e8332eb41eb256c61c3102cd384eaab3b4e57e393/source/10",
+      "software_primaryPurpose": "patch",
+      "creationInfo": "_:CreationInfo20",
+      "externalRef": [
+        {
+          "type": "ExternalRef",
+          "comment": "Upstream-Status: Backport",
+          "externalRefType": "vcs",
+          "locator": [
+            "https://github.com/util-linux/util-linux/commit/ab519f323c620a32b21a0861285f1a4a5591d3dc"
+          ]
+        }
+      ],
+      "name": "0001-tests-flock-increase-wait-for-flock-child-timeout.patch",
+      "verifiedUsing": [
+    [...]
+
+Signed-off-by: Daniel Turull <daniel.turull@ericsson.com>
 ---
-Follow-up to my earlie patch, which should be dropped, as suggested
-by Matthew Auld:
-https://lore.kernel.org/all/20261210-xe-s2idle-no-evict-v1-1-96c43a44e590@gmail.com/
----
- drivers/gpu/drm/xe/xe_pm.c | 6 +++++-
- 1 file changed, 5 insertions(+), 1 deletion(-)
+Daniel Turull (2):
+      lib/oe/patch: add get_upstream_status()
+      spdx30: add upstream backport refs to patch files
 
-diff --git a/drivers/gpu/drm/xe/xe_pm.c b/drivers/gpu/drm/xe/xe_pm.c
-index 19a46f3907fa..8bac2d3301b2 100644
---- a/drivers/gpu/drm/xe/xe_pm.c
-+++ b/drivers/gpu/drm/xe/xe_pm.c
-@@ -175,7 +175,11 @@ static void xe_rpm_lockmap_release(const struct xe_device *xe)
-  */
- bool xe_pm_needs_bo_evict(struct xe_device *xe, bool hibernate)
- {
--	return IS_DGFX(xe) || hibernate;
-+	/*
-+	 * A VF loses its GuC CCS save/restore contexts on suspend, so the
-+	 * flat CCS state would be lost if the VM were migrated meanwhile.
-+	 */
-+	return IS_DGFX(xe) || hibernate || IS_SRIOV_VF(xe);
- }
- 
- /**
-
+ .../spdx/files/0001-backport-cve.patch             |  9 +++++
+ .../spdx/files/0002-backport-two-urls.patch        |  8 ++++
+ .../spdx/files/0003-backport-bare.patch            |  8 ++++
+ .../spdx/files/0004-backport-git.patch             |  8 ++++
+ .../spdx/files/0005-backport-punctuation.patch     |  8 ++++
+ .../spdx/files/0006-backport-gitweb.patch          |  8 ++++
+ .../recipes-test/spdx/spdx-backport-test_1.0.bb    | 19 +++++++++
+ meta/lib/oe/patch.py                               | 12 ++++++
+ meta/lib/oe/qa.py                                  |  3 +-
+ meta/lib/oe/spdx30_tasks.py                        | 45 +++++++++++++++++-----
+ meta/lib/oeqa/selftest/cases/oelib/patch.py        | 23 +++++++++++
+ meta/lib/oeqa/selftest/cases/spdx.py               | 39 +++++++++++++++++++
+ 12 files changed, 179 insertions(+), 11 deletions(-)
 ---
-base-commit: c5778c6366dde1c876e72d116475178242030578
-change-id: 20261211-xe-pm-vf-evict-24441e09c257
+base-commit: 1e67321f4f1cffca310e4dbddaaa2674f4acc62e
+change-id: 20261211-spdx-upstream-1ea629787072
 
 Best regards,
--- 
-Łukasz Sobala <lsobala1@gmail.com>
+--  
+Daniel Turull <daniel.turull@ericsson.com>
 
