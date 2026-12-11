@@ -1,11 +1,11 @@
 From: Gleb Pesin <dormancygrace@gmail.com>
-Date: Fri, 11 Dec 2026 21:37:02 +0000
-Subject: [PATCH RFC net-next v3 2/8] net: dsa: add a tagger for MediaTek
- DMA descriptor metadata
+Date: Fri, 11 Dec 2026 21:37:03 +0000
+Subject: [PATCH RFC net-next v3 3/8] net: ethernet: mtk_eth_soc: carry
+ MT7620 DSA ports in DMA descriptors
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261211-mt7620-dsa-rfc-draft-20261208-v3-2-f01d00695875@gmail.com>
+Message-Id: <20261211-mt7620-dsa-rfc-draft-20261208-v3-3-f01d00695875@gmail.com>
 References: <20261211-mt7620-dsa-rfc-draft-20261208-v3-0-f01d00695875@gmail.com>
 In-Reply-To: <20261211-mt7620-dsa-rfc-draft-20261208-v3-0-f01d00695875@gmail.com>
 To: Andrew Lunn <andrew@lunn.ch>, Heiner Kallweit <hkallweit1@gmail.com>, 
@@ -29,215 +29,220 @@ Cc: linux-kernel@vger.kernel.org, netdev@vger.kernel.org,
  linux-arm-kernel@lists.infradead.org, linux-mediatek@lists.infradead.org, 
  devicetree@vger.kernel.org, Gleb Pesin <dormancygrace@gmail.com>
 X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1797025021; l=6618;
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1797025021; l=6797;
  i=dormancygrace@gmail.com; s=netdev; h=from:subject:message-id;
- bh=HBjYvVUtWvkXOlvjW5bTma5iDFzzIqX44TzEam01SO0=;
- b=s/kHh6YtfNdL55+6wzDkE0W5wVxBbRiWVKxTNqRrSuDYEvB7aVs3s4UpxdxNeAzVpOhDryUeU
- 2wa4YueG2c2Dpa1o3kXRZlDnkprqa7tLJNVNOz+jzCOgxbLmZJCvyPg
+ bh=OUKyXlonbeHyw//TX6s56OnBmxxQXrZQSp424NvO1E8=;
+ b=+XInt6TdvWCRm5WdhxhDaJu7zlyvgtluzeCTYECV+9gX/K0/9jeNinRBMKBx+yS47EA4i7Qd2
+ 53MHSCt1dEMDD1r/ZPDGRIRoXC6xxtOyHJJnmlpXr6VotoLZS0hCMeZ
 X-Developer-Key: i=dormancygrace@gmail.com; a=ed25519;
  pk=A9dcnfxBrYDlj5dPQTucdRt6lwNSvfpq1s18faLUrSk=
 X-Endpoint-Received: by B4 Relay for dormancygrace@gmail.com/netdev with auth_id=1799
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-The MT7620 frame engine does not carry the switch port in the frame.
-The destination port map is written to the TX DMA descriptor and the
-source port is reported in the RX descriptor.
+Translate between the mtk-oob tagger's METADATA_HW_PORT_MUX metadata
+and the MT7620 DMA descriptors: write the destination port map to TXD4
+and attach the source port reported in RXD4 on receive.
 
-Represent this as a tag protocol without an in-band header and without
-frame size overhead. On transmit the tagger attaches a per-port
-METADATA_HW_PORT_MUX destination, which the conduit driver translates
-into the descriptor field. On receive the conduit attaches the same
-kind of metadata and the DSA core dispatches on it before the tagger
-is consulted, so the tagger's receive hook only sees frames that
-arrived without metadata and drops them.
+Move the allocation of the per-port metadata destinations into a
+helper and call it before the PHY is connected and DMA is started, so
+that a failed allocation is unwound like any other open failure. The
+condition for the existing NETSYS v1 hardware untagging path is
+unchanged. MT7620 allocates them at probe time, before the conduit is
+registered.
 
-Only the user port number crosses this interface. The DSA receive path
-resolves it on switch 0. Another conduit can translate different DMA
-descriptors to the same metadata if it uses the same port numbering and
-needs no additional tag information.
-
-The per-port destinations are allocated when the tagger is connected
-to a switch and released when it is disconnected. Each transmitted skb
-holds a reference, because netpoll can keep an skb beyond the RCU
-section it was tagged in.
+Keep the destination on transmitted skbs so the metadata survives
+until the driver's transmit path.
 
 Signed-off-by: Gleb Pesin <dormancygrace@gmail.com>
 ---
- MAINTAINERS           |  1 +
- include/net/dsa.h     |  2 ++
- net/dsa/Kconfig       | 11 ++++++
- net/dsa/Makefile      |  1 +
- net/dsa/tag_mtk_oob.c | 96 +++++++++++++++++++++++++++++++++++++++++++++++++++
- 5 files changed, 111 insertions(+)
+ drivers/net/ethernet/mediatek/mtk_eth_soc.c | 95 +++++++++++++++++++++++------
+ 1 file changed, 78 insertions(+), 17 deletions(-)
 
-diff --git a/MAINTAINERS b/MAINTAINERS
-index c139a1100dee..7f5e1033f336 100644
---- a/MAINTAINERS
-+++ b/MAINTAINERS
-@@ -17244,6 +17244,7 @@ F:	drivers/net/dsa/mt7530-mdio.c
- F:	drivers/net/dsa/mt7530-mmio.c
- F:	drivers/net/dsa/mt7530.*
- F:	net/dsa/tag_mtk.c
-+F:	net/dsa/tag_mtk_oob.c
+diff --git a/drivers/net/ethernet/mediatek/mtk_eth_soc.c b/drivers/net/ethernet/mediatek/mtk_eth_soc.c
+index cc275c8a706a..e82f33a9b3af 100644
+--- a/drivers/net/ethernet/mediatek/mtk_eth_soc.c
++++ b/drivers/net/ethernet/mediatek/mtk_eth_soc.c
+@@ -33,6 +33,8 @@
+ #include "mtk_eth_soc.h"
+ #include "mtk_wed.h"
  
- MEDIATEK T7XX 5G WWAN MODEM DRIVER
- M:	Chandrashekar Devegowda <chandrashekar.devegowda@intel.com>
-diff --git a/include/net/dsa.h b/include/net/dsa.h
-index 09f3043d57f0..edf44a6b73a6 100644
---- a/include/net/dsa.h
-+++ b/include/net/dsa.h
-@@ -63,6 +63,7 @@ struct tc_action;
- #define DSA_TAG_PROTO_MT7628_VALUE		35
- #define DSA_TAG_PROTO_KS8995_VALUE		36
- #define DSA_TAG_PROTO_LAN9645X_VALUE		37
-+#define DSA_TAG_PROTO_MTK_OOB_VALUE		38
++static bool mtk_uses_mtk_oob(struct net_device *dev);
++
+ static int mtk_msg_level = -1;
+ module_param_named(msg_level, mtk_msg_level, int, 0);
+ MODULE_PARM_DESC(msg_level, "Message level (-1=defaults,0=none,...,16=all)");
+@@ -137,7 +139,10 @@ static const struct mtk_reg_map mt7620_reg_map = {
+ #define MT7620_GDMA_STRPCRC	BIT(16)
+ #define MT7620_GDMA_CSUM_EN	GENMASK(22, 20)
+ #define MT7620_PDMA_BT_16DWORDS	(2 << 4)
++#define MT7620_TX_DMA_FP_BMAP	GENMASK(27, 20)
++#define MT7620_TX_DMA_LAST_PORT	5
+ #define MT7620_RX_DMA_L4_VALID	BIT(23)
++#define MT7620_RX_DMA_SP		GENMASK(21, 19)
  
- enum dsa_tag_protocol {
- 	DSA_TAG_PROTO_NONE		= DSA_TAG_PROTO_NONE_VALUE,
-@@ -103,6 +104,7 @@ enum dsa_tag_protocol {
- 	DSA_TAG_PROTO_MT7628		= DSA_TAG_PROTO_MT7628_VALUE,
- 	DSA_TAG_PROTO_KS8995		= DSA_TAG_PROTO_KS8995_VALUE,
- 	DSA_TAG_PROTO_LAN9645X		= DSA_TAG_PROTO_LAN9645X_VALUE,
-+	DSA_TAG_PROTO_MTK_OOB		= DSA_TAG_PROTO_MTK_OOB_VALUE,
- };
+ static const struct mtk_reg_map mt7986_reg_map = {
+ 	.tx_irq_mask		= 0x461c,
+@@ -1694,6 +1699,17 @@ static int mtk_tx_map(struct sk_buff *skb, struct net_device *dev,
+ 	int i, n_desc = 1;
+ 	int queue = skb_get_queue_mapping(skb);
+ 	int k = 0;
++	u32 pdma_txd4 = 0;
++
++	if (MTK_HAS_CAPS(soc->caps, MTK_SOC_MT7620) &&
++	    mtk_uses_mtk_oob(dev)) {
++		struct metadata_dst *md_dst = skb_metadata_dst(skb);
++
++		if (md_dst && md_dst->type == METADATA_HW_PORT_MUX &&
++		    md_dst->u.port_info.port_id <= MT7620_TX_DMA_LAST_PORT)
++			pdma_txd4 = FIELD_PREP(MT7620_TX_DMA_FP_BMAP,
++					       BIT(md_dst->u.port_info.port_id));
++	}
  
- struct dsa_switch;
-diff --git a/net/dsa/Kconfig b/net/dsa/Kconfig
-index bdeb60af764b..fd5108dddf23 100644
---- a/net/dsa/Kconfig
-+++ b/net/dsa/Kconfig
-@@ -185,6 +185,17 @@ config NET_DSA_TAG_QCA
- 	  Say Y or M if you want to enable support for tagging frames for
- 	  the Qualcomm Atheros QCA8K switches.
+ 	txq = netdev_get_tx_queue(dev, queue);
+ 	itxd = ring->next_free;
+@@ -1710,6 +1726,8 @@ static int mtk_tx_map(struct sk_buff *skb, struct net_device *dev,
+ 		return -ENOMEM;
  
-+config NET_DSA_TAG_MTK_OOB
-+	tristate "Tag driver for MediaTek descriptor metadata"
-+	help
-+	  Say Y or M if you want to enable support for MediaTek switches
-+	  whose frame engine selects the destination port in the transmit
-+	  descriptor and reports the source port in the receive descriptor.
+ 	mtk_tx_set_dma_desc(dev, itxd, &txd_info);
++	if (MTK_HAS_CAPS(soc->caps, MTK_SOC_MT7620))
++		WRITE_ONCE(itxd_pdma->txd4, pdma_txd4);
+ 
+ 	itx_buf->flags |= MTK_TX_FLAGS_SINGLE0;
+ 	itx_buf->mac_id = mac->id;
+@@ -1754,6 +1772,8 @@ static int mtk_tx_map(struct sk_buff *skb, struct net_device *dev,
+ 				goto err_dma;
+ 
+ 			mtk_tx_set_dma_desc(dev, txd, &txd_info);
++			if (MTK_HAS_CAPS(soc->caps, MTK_SOC_MT7620) && new_desc)
++				WRITE_ONCE(txd_pdma->txd4, pdma_txd4);
+ 
+ 			tx_buf = mtk_desc_to_tx_buf(ring, txd,
+ 						    soc->tx.desc_size);
+@@ -2480,6 +2500,17 @@ static int mtk_poll_rx(struct napi_struct *napi, int budget,
+ 			dev_sw_netstats_rx_add(netdev, skb->len);
+ 		skb->protocol = eth_type_trans(skb, netdev);
+ 
++		if (MTK_HAS_CAPS(eth->soc->caps, MTK_SOC_MT7620) &&
++		    mtk_uses_mtk_oob(netdev)) {
++			unsigned int port;
 +
-+	  The Ethernet conduit driver must exchange DSA hardware-port
-+	  metadata with the DMA descriptors in both directions. The metadata
-+	  identifies a user port on switch 0 and carries no switch index.
++			port = FIELD_GET(MT7620_RX_DMA_SP, trxd.rxd4);
++			if (port < ARRAY_SIZE(eth->dsa_meta) &&
++			    eth->dsa_meta[port])
++				skb_dst_set_noref(skb,
++						  &eth->dsa_meta[port]->dst);
++		}
 +
- config NET_DSA_TAG_RTL4_A
- 	tristate "Tag driver for Realtek 4 byte protocol A tags"
- 	help
-diff --git a/net/dsa/Makefile b/net/dsa/Makefile
-index 3cd53124448d..2ffd41adc937 100644
---- a/net/dsa/Makefile
-+++ b/net/dsa/Makefile
-@@ -31,6 +31,7 @@ obj-$(CONFIG_NET_DSA_TAG_LAN9303) += tag_lan9303.o
- obj-$(CONFIG_NET_DSA_TAG_LAN9645X) += tag_lan9645x.o
- obj-$(CONFIG_NET_DSA_TAG_MT7628) += tag_mt7628.o
- obj-$(CONFIG_NET_DSA_TAG_MTK) += tag_mtk.o
-+obj-$(CONFIG_NET_DSA_TAG_MTK_OOB) += tag_mtk_oob.o
- obj-$(CONFIG_NET_DSA_TAG_MXL_862XX) += tag_mxl862xx.o
- obj-$(CONFIG_NET_DSA_TAG_MXL_GSW1XX) += tag_mxl-gsw1xx.o
- obj-$(CONFIG_NET_DSA_TAG_NETC) += tag_netc.o
-diff --git a/net/dsa/tag_mtk_oob.c b/net/dsa/tag_mtk_oob.c
-new file mode 100644
-index 000000000000..93d8f3ad3a01
---- /dev/null
-+++ b/net/dsa/tag_mtk_oob.c
-@@ -0,0 +1,96 @@
-+// SPDX-License-Identifier: GPL-2.0-or-later
-+/* MediaTek DMA descriptor metadata DSA tag support */
-+
-+#include <net/dst_metadata.h>
-+
-+#include "tag.h"
-+
-+#define MTK_OOB_NAME	"mtk-oob"
-+
-+struct mtk_oob_tagger_data {
-+	unsigned int num_ports;
-+	struct metadata_dst *meta[];
-+};
-+
-+static struct sk_buff *mtk_oob_xmit(struct sk_buff *skb,
-+				    struct net_device *dev)
+ 		/* When using VLAN untagging in combination with DSA, the
+ 		 * hardware treats the MTK special tag as a VLAN and untags it.
+ 		 */
+@@ -3727,6 +3758,16 @@ static bool mtk_uses_dsa(struct net_device *dev)
+ #endif
+ }
+ 
++static bool mtk_uses_mtk_oob(struct net_device *dev)
 +{
-+	struct dsa_port *dp = dsa_user_to_port(dev);
-+	struct mtk_oob_tagger_data *data = dp->ds->tagger_data;
-+
-+	skb_dst_drop(skb);
-+	/* Take a reference: netpoll may hold the skb beyond the RCU section. */
-+	dst_hold(&data->meta[dp->index]->dst);
-+	skb_dst_set(skb, &data->meta[dp->index]->dst);
-+
-+	return skb;
++#if IS_ENABLED(CONFIG_NET_DSA)
++	return netdev_uses_dsa(dev) &&
++	       dev->dsa_ptr->tag_ops->proto == DSA_TAG_PROTO_MTK_OOB;
++#else
++	return false;
++#endif
 +}
 +
-+static struct sk_buff *mtk_oob_rcv(struct sk_buff *skb,
-+				   struct net_device *dev)
+ static int mtk_device_event(struct notifier_block *n, unsigned long event, void *ptr)
+ {
+ 	struct mtk_mac *mac = container_of(n, struct mtk_mac, device_notifier);
+@@ -3780,15 +3821,44 @@ static int mtk_max_gmac_mtu(struct mtk_eth *eth)
+ 	return max_mtu;
+ }
+ 
++static int mtk_dsa_metadata_init(struct mtk_eth *eth)
 +{
-+	dev_err_ratelimited(&dev->dev,
-+			    "RX frame arrived without hardware-port metadata\n");
-+	kfree_skb(skb);
-+	return NULL;
-+}
++	int i;
 +
-+static int mtk_oob_connect(struct dsa_switch *ds)
-+{
-+	struct mtk_oob_tagger_data *data;
-+	struct metadata_dst *md_dst;
-+	int port;
++	for (i = 0; i < ARRAY_SIZE(eth->dsa_meta); i++) {
++		struct metadata_dst *md_dst = eth->dsa_meta[i];
 +
-+	data = kzalloc(struct_size(data, meta, ds->num_ports), GFP_KERNEL);
-+	if (!data)
-+		return -ENOMEM;
++		if (md_dst)
++			continue;
 +
-+	data->num_ports = ds->num_ports;
-+	for (port = 0; port < ds->num_ports; port++) {
 +		md_dst = metadata_dst_alloc(0, METADATA_HW_PORT_MUX,
 +					    GFP_KERNEL);
 +		if (!md_dst)
-+			goto err_free;
++			return -ENOMEM;
 +
-+		md_dst->u.port_info.port_id = port;
-+		data->meta[port] = md_dst;
++		md_dst->u.port_info.port_id = i;
++		eth->dsa_meta[i] = md_dst;
 +	}
 +
-+	ds->tagger_data = data;
-+
 +	return 0;
-+
-+err_free:
-+	while (port--)
-+		dst_release(&data->meta[port]->dst);
-+	kfree(data);
-+
-+	return -ENOMEM;
 +}
 +
-+static void mtk_oob_disconnect(struct dsa_switch *ds)
-+{
-+	struct mtk_oob_tagger_data *data = ds->tagger_data;
-+	int port;
+ static int mtk_open(struct net_device *dev)
+ {
+ 	struct mtk_mac *mac = netdev_priv(dev);
+ 	struct mtk_eth *eth = mac->hw;
+ 	struct mtk_mac *target_mac;
+-	int i, err, ppe_num, mtu;
++	int err, ppe_num, mtu;
+ 
+ 	ppe_num = eth->soc->ppe_num;
+ 
++	if (!mtk_is_netsys_v2_or_greater(eth) &&
++	    (mtk_uses_dsa(dev) || mtk_uses_mtk_oob(dev)) && !eth->prog) {
++		err = mtk_dsa_metadata_init(eth);
++		if (err)
++			return err;
++	}
 +
-+	for (port = 0; port < data->num_ports; port++)
-+		dst_release(&data->meta[port]->dst);
+ 	err = phylink_of_phy_connect(mac->phylink, mac->of_node, 0);
+ 	if (err) {
+ 		netdev_err(dev, "%s: could not attach PHY: %d\n", __func__,
+@@ -3856,22 +3926,7 @@ static int mtk_open(struct net_device *dev)
+ 	if (mtk_is_netsys_v2_or_greater(eth))
+ 		return 0;
+ 
+-	if (mtk_uses_dsa(dev) && !eth->prog) {
+-		for (i = 0; i < ARRAY_SIZE(eth->dsa_meta); i++) {
+-			struct metadata_dst *md_dst = eth->dsa_meta[i];
+-
+-			if (md_dst)
+-				continue;
+-
+-			md_dst = metadata_dst_alloc(0, METADATA_HW_PORT_MUX,
+-						    GFP_KERNEL);
+-			if (!md_dst)
+-				return -ENOMEM;
+-
+-			md_dst->u.port_info.port_id = i;
+-			eth->dsa_meta[i] = md_dst;
+-		}
+-	} else {
++	if (!mtk_uses_dsa(dev) || eth->prog) {
+ 		/* Hardware DSA untagging and VLAN RX offloading need to be
+ 		 * disabled if at least one MAC does not use DSA.
+ 		 */
+@@ -5286,6 +5341,9 @@ static int mtk_add_mac(struct mtk_eth *eth, struct device_node *np)
+ 	eth->netdev[id]->netdev_ops = &mtk_netdev_ops;
+ 	eth->netdev[id]->base_addr = (unsigned long)eth->base;
+ 
++	if (MTK_HAS_CAPS(eth->soc->caps, MTK_SOC_MT7620))
++		netif_keep_dst(eth->netdev[id]);
 +
-+	kfree(data);
-+	ds->tagger_data = NULL;
-+}
-+
-+static const struct dsa_device_ops mtk_oob_ops = {
-+	.name		= MTK_OOB_NAME,
-+	.proto		= DSA_TAG_PROTO_MTK_OOB,
-+	.connect	= mtk_oob_connect,
-+	.disconnect	= mtk_oob_disconnect,
-+	.xmit		= mtk_oob_xmit,
-+	.rcv		= mtk_oob_rcv,
-+};
-+
-+MODULE_DESCRIPTION("MediaTek DMA descriptor metadata DSA tag driver");
-+MODULE_LICENSE("GPL");
-+MODULE_ALIAS_DSA_TAG_DRIVER(DSA_TAG_PROTO_MTK_OOB, MTK_OOB_NAME);
-+
-+module_dsa_tag_driver(mtk_oob_ops);
+ 	eth->netdev[id]->hw_features = eth->soc->hw_features;
+ 	if (eth->hwlro)
+ 		eth->netdev[id]->hw_features |= NETIF_F_LRO;
+@@ -5664,6 +5722,9 @@ static int mtk_probe(struct platform_device *pdev)
+ 			err = -EINVAL;
+ 			goto err_unreg_netdev;
+ 		}
++		err = mtk_dsa_metadata_init(eth);
++		if (err)
++			goto err_unreg_netdev;
+ 	}
+ 
+ 	for (i = 0; i < MTK_MAX_DEVS; i++) {
 
 -- 
 2.53.0
