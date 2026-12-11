@@ -1,11 +1,11 @@
 From: Dickson Wu <dickson.wu@certik.com>
-Date: Fri, 11 Dec 2026 05:46:07 +0000
-Subject: [PATCH 6.12.y 4/5] netfilter: nf_nat: unregister and release hooks
- on error
+Date: Fri, 11 Dec 2026 05:46:08 +0000
+Subject: [PATCH 6.12.y 5/5] netlink: do not free nlk->groups while lockless
+ readers can use it
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261211-net-612-v1-4-e8e468317c58@certik.com>
+Message-Id: <20261211-net-612-v1-5-e8e468317c58@certik.com>
 References: <20261211-net-612-v1-0-e8e468317c58@certik.com>
 In-Reply-To: <20261211-net-612-v1-0-e8e468317c58@certik.com>
 To: stable@vger.kernel.org
@@ -18,111 +18,198 @@ Cc: Alice Mikityanska <alice@isovalent.com>,
  bridge@lists.linux.dev, netfilter-devel@vger.kernel.org, 
  coreteam@netfilter.org
 X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1796967964; l=2771;
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1796967964; l=6941;
  i=dickson.wu@certik.com; s=dickson-b4; h=from:subject:message-id;
- bh=0jIiVKPAdgwez9IwI4y7GqXDeZyC01uSbnrmIQa3SNA=;
- b=tYu/EHa9k3C3JzFWDNAJZrvBihMJEQLURBMc4V+ooj2IZhLiykwAePE3O7L5PY4ifdxkVrMgU
- jblu+7yHO6qDMlB93fIYzTAsTBZR4JV3dxfZ+AS9nGDJG5QQkKe+l4V
+ bh=CIfKIRXm9gDdZA/sVKDCncHtH++A4hMtQbaRgHmgEi4=;
+ b=Ty+YSgj7UoyNSewJhRwrvvl5rHHbrA0/79p+M6K8D7oWuSIcctSLWVHMLbKfI1zXWD/RmBcsK
+ fWs8ijSkaqkB3ljVoNIfPQ0MbfXDNcmmRhv0uxs9UlDqeHpu9ZumIsA
 X-Developer-Key: i=dickson.wu@certik.com; a=ed25519;
  pk=fxH7FS4FdojeJSGLJzgKdfO51Rvr4EW30yinj2mc1vg=
 X-Endpoint-Received: by B4 Relay for dickson.wu@certik.com/dickson-b4 with auth_id=1647
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-From: Pablo Neira Ayuso <pablo@netfilter.org>
+From: Eric Dumazet <edumazet@google.com>
 
-commit cbdd39ce42530a193c56beb206a3356cb6d01016 upstream.
+commit ceac0de741bfb47ca255eee075257b3bb31f0651 upstream.
 
-If nf_hook_entries_insert_raw() fails, the NAT hooks get never released,
-resulting in a memleak.
+netlink_realloc_groups() uses krealloc() under netlink_table_grab().
+Whenever NLGRPSZ(groups) lands in a different kmalloc bucket, the old
+bitmap is freed immediately.
 
-Postpone setting nat_proto_net->nat_hook_ops when the hooks are
-registered to simplify the error path to decide whether the nat hooks
-need unwinding.
+Two readers of nlk->groups / nlk->ngroups do not hold the netlink
+table lock:
 
-Fixes: 1cd472bf036c ("netfilter: nf_nat: add nat hook register functions to nf_nat")
-Signed-off-by: Pablo Neira Ayuso <pablo@netfilter.org>
+1) sk_diag_dump_groups(). Hashed (bound) sockets are dumped from the
+   rhashtable walk in __netlink_diag_dump(), which only holds RCU.
+   Only the mc_list part of the dump takes nl_table_lock.
+
+2) netlink_native_seq_show() (/proc/net/netlink), whose walk has been
+   lockless since commit 21e4902aea80 ("netlink: Lockless lookup with
+   RCU grace period in socket release").
+
+Both can read a freed buffer, and sk_diag_dump_groups() can also read
+past the end of the old (smaller) buffer if it happens to load the old
+@groups pointer together with the new @ngroups value, copying the
+result into a NETLINK_DIAG_GROUPS attribute.
+
+This is the same class of bug that commit f773608026ee ("netlink:
+access nlk groups safely in netlink bind and getname") fixed for bind()
+and getname(); these two readers were missed. Simply grabbing the table
+lock in sk_diag_dump_groups() is not an option, because it is also
+called with nl_table_lock already held from the mc_list section of the
+dump.
+
+Make the lockless readers safe instead:
+
+- Allocate a new bitmap and free the old one after an RCU grace period,
+  instead of relying on the implicit kfree() done by krealloc().
+
+- Publish @groups before @ngroups, both with release semantics, and have
+  the lockless readers load @ngroups first. A reader can then never pair
+  the new (bigger) size with the old (smaller) buffer, and a reader
+  picking up the new pointer while still seeing the old size is
+  guaranteed to see the initialized bitmap.
+
+netlink_realloc_groups() is called from process context (bind() and
+setsockopt()), so kfree_rcu_mightsleep() can be used, once the table
+has been released.
+
+Fixes: 21e4902aea80 ("netlink: Lockless lookup with RCU grace period in socket release")
+Fixes: ad202074320c ("netlink: Use rhashtable walk interface in diag dump")
+Reported-by: James Burton <jamesburton@meta.com>
+Signed-off-by: Eric Dumazet <edumazet@google.com>
+Link: https://patch.msgid.link/20260911160804.917099-1-edumazet@google.com
+Signed-off-by: Jakub Kicinski <kuba@kernel.org>
 Signed-off-by: Dickson Wu <dickson.wu@certik.com>
 ---
-Clean cherry-pick.
+Clean cherry-pick; only the /proc/net/netlink context is older in
+this branch.
 
 Tested on v6.12.121: x86_64 W=1 build, base vs patched, no new
-warnings; under QEMU/KVM the nftables NAT checks (IPv4, IPv6, inet,
-masquerade, redirect, port rewrite, stateless NAT) pass on both
-kernels. The hook registration failure path was not exercised.
+warnings; under QEMU/KVM the netlink-dumps selftest passes 3/3 on
+both kernels. Concurrent group bitmap growth was not stressed.
 
 The backport and the test runs were prepared with AI coding tools
 (OpenAI Codex agents, with review by Claude). I went over the result
 before signing off.
 
- net/netfilter/nf_nat_core.c | 46 +++++++++++++++++++++++++++++----------------
- 1 file changed, 30 insertions(+), 16 deletions(-)
+ net/netlink/af_netlink.c | 42 ++++++++++++++++++++++++++++++++++--------
+ net/netlink/diag.c       | 20 ++++++++++++++++----
+ 2 files changed, 50 insertions(+), 12 deletions(-)
 
-diff --git a/net/netfilter/nf_nat_core.c b/net/netfilter/nf_nat_core.c
-index 109c12fdc57d..93d2cc79e11b 100644
---- a/net/netfilter/nf_nat_core.c
-+++ b/net/netfilter/nf_nat_core.c
-@@ -1245,31 +1245,45 @@ int nf_nat_register_fn(struct net *net, u8 pf, const struct nf_hook_ops *ops,
- 		}
+diff --git a/net/netlink/af_netlink.c b/net/netlink/af_netlink.c
+index 9cc71da6dd96..a59f85ef7067 100644
+--- a/net/netlink/af_netlink.c
++++ b/net/netlink/af_netlink.c
+@@ -922,9 +922,9 @@ netlink_update_subscriptions(struct sock *sk, unsigned int subscriptions)
  
- 		ret = nf_register_net_hooks(net, nat_ops, ops_count);
--		if (ret < 0) {
--			mutex_unlock(&nf_nat_proto_mutex);
--			for (i = 0; i < ops_count; i++) {
--				priv = nat_ops[i].priv;
--				kfree_rcu(priv, rcu_head);
--			}
--			kfree_rcu(nat_ops, rcu);
--			return ret;
--		}
--
--		nat_proto_net->nat_hook_ops = nat_ops;
-+		if (ret < 0)
-+			goto err_free_hooks;
-+	} else {
-+		nat_ops = nat_proto_net->nat_hook_ops;
+ static int netlink_realloc_groups(struct sock *sk)
+ {
++	unsigned long *new_groups, *old_groups = NULL;
+ 	struct netlink_sock *nlk = nlk_sk(sk);
+ 	unsigned int groups;
+-	unsigned long *new_groups;
+ 	int err = 0;
+ 
+ 	netlink_table_grab();
+@@ -938,18 +938,37 @@ static int netlink_realloc_groups(struct sock *sk)
+ 	if (nlk->ngroups >= groups)
+ 		goto out_unlock;
+ 
+-	new_groups = krealloc(nlk->groups, NLGRPSZ(groups), GFP_ATOMIC);
+-	if (new_groups == NULL) {
++	/* Can not use krealloc(), because the old buffer might be freed
++	 * immediately, while lockless readers (netlink diag dump and
++	 * /proc/net/netlink) can still be looking at it.
++	 */
++	new_groups = kzalloc(NLGRPSZ(groups), GFP_ATOMIC);
++	if (!new_groups) {
+ 		err = -ENOMEM;
+ 		goto out_unlock;
  	}
+-	memset((char *)new_groups + NLGRPSZ(nlk->ngroups), 0,
+-	       NLGRPSZ(groups) - NLGRPSZ(nlk->ngroups));
++	old_groups = nlk->groups;
++	if (old_groups)
++		memcpy(new_groups, old_groups, NLGRPSZ(nlk->ngroups));
++
++	/* Publish the new bitmap and its content: pairs with the address
++	 * dependency in lockless readers, which can pick up the new pointer
++	 * while still seeing the old (smaller) nlk->ngroups.
++	 */
++	smp_store_release(&nlk->groups, new_groups);
++
++	/* Then publish the new size: pairs with smp_load_acquire() from
++	 * lockless readers, so that they can not read NLGRPSZ(new ngroups)
++	 * bytes from the old buffer.
++	 */
++	smp_store_release(&nlk->ngroups, groups);
  
--	nat_ops = nat_proto_net->nat_hook_ops;
- 	priv = nat_ops[hooknum].priv;
- 	if (WARN_ON_ONCE(!priv)) {
--		mutex_unlock(&nf_nat_proto_mutex);
--		return -EOPNOTSUPP;
-+		ret = -EOPNOTSUPP;
-+		goto err_unregister_hooks;
- 	}
- 
- 	ret = nf_hook_entries_insert_raw(&priv->entries, ops);
--	if (ret == 0)
--		nat_proto_net->users++;
-+	if (ret)
-+		goto err_unregister_hooks;
+-	nlk->groups = new_groups;
+-	nlk->ngroups = groups;
+  out_unlock:
+ 	netlink_table_ungrab();
 +
-+	if (!nat_proto_net->nat_hook_ops)
-+		nat_proto_net->nat_hook_ops = nat_ops;
++	if (old_groups)
++		kfree_rcu_mightsleep(old_groups);
 +
-+	nat_proto_net->users++;
- 
- 	mutex_unlock(&nf_nat_proto_mutex);
-+
-+	return 0;
-+
-+err_unregister_hooks:
-+	if (nat_proto_net->nat_hook_ops) {
-+		mutex_unlock(&nf_nat_proto_mutex);
-+		return ret;
-+	}
-+	nf_unregister_net_hooks(net, nat_ops, ops_count);
-+err_free_hooks:
-+	mutex_unlock(&nf_nat_proto_mutex);
-+	for (i = 0; i < ops_count; i++) {
-+		priv = nat_ops[i].priv;
-+		kfree_rcu(priv, rcu_head);
-+	}
-+	kfree_rcu(nat_ops, rcu);
-+
- 	return ret;
+ 	return err;
  }
  
+@@ -2712,12 +2731,19 @@ static int netlink_native_seq_show(struct seq_file *seq, void *v)
+ 	} else {
+ 		struct sock *s = v;
+ 		struct netlink_sock *nlk = nlk_sk(s);
++		const unsigned long *groups;
++
++		/* Lockless read : netlink_realloc_groups() can change
++		 * nlk->groups under us. The old buffer is freed after an
++		 * RCU grace period, and this walk is RCU protected.
++		 */
++		groups = READ_ONCE(nlk->groups);
+ 
+ 		seq_printf(seq, "%pK %-3d %-10u %08x %-8d %-8d %-5d %-8d %-8u %-8lu\n",
+ 			   s,
+ 			   s->sk_protocol,
+ 			   nlk->portid,
+-			   nlk->groups ? (u32)nlk->groups[0] : 0,
++			   groups ? (u32)groups[0] : 0,
+ 			   sk_rmem_alloc_get(s),
+ 			   sk_wmem_alloc_get(s),
+ 			   READ_ONCE(nlk->cb_running),
+diff --git a/net/netlink/diag.c b/net/netlink/diag.c
+index 61981e01fd6f..a18cdf09ad6b 100644
+--- a/net/netlink/diag.c
++++ b/net/netlink/diag.c
+@@ -12,12 +12,24 @@
+ static int sk_diag_dump_groups(struct sock *sk, struct sk_buff *nlskb)
+ {
+ 	struct netlink_sock *nlk = nlk_sk(sk);
+-
+-	if (nlk->groups == NULL)
++	unsigned long *groups;
++	unsigned int ngroups;
++
++	/* Hashed sockets are dumped from the rhashtable walk, which only
++	 * holds rcu_read_lock(), while netlink_realloc_groups() can replace
++	 * nlk->groups and nlk->ngroups at any time.
++	 *
++	 * Read nlk->ngroups first : this pairs with smp_store_release()
++	 * from netlink_realloc_groups(), so that we can not use the new
++	 * (bigger) size with the old (smaller) buffer. The old buffer is
++	 * freed after an RCU grace period.
++	 */
++	ngroups = smp_load_acquire(&nlk->ngroups);
++	groups = READ_ONCE(nlk->groups);
++	if (!groups)
+ 		return 0;
+ 
+-	return nla_put(nlskb, NETLINK_DIAG_GROUPS, NLGRPSZ(nlk->ngroups),
+-		       nlk->groups);
++	return nla_put(nlskb, NETLINK_DIAG_GROUPS, NLGRPSZ(ngroups), groups);
+ }
+ 
+ static int sk_diag_put_flags(struct sock *sk, struct sk_buff *skb)
 
 -- 
 2.43.0
