@@ -1,131 +1,112 @@
 From: Xiubo Li <xiubo.li@clyso.com>
-Date: Fri, 11 Dec 2026 08:03:14 +0100
-Subject: [PATCH v2 1/4] libceph: let a dispatcher tell whether its
- connection was closed since
+Date: Fri, 11 Dec 2026 08:03:15 +0100
+Subject: [PATCH v2 2/4] ceph: don't read the mdsmap without mdsc->mutex on
+ an MDS peer reset
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261211-ceph-mdsmap-dispatch-stall-v2-1-34a0793914af@clyso.com>
+Message-Id: <20261211-ceph-mdsmap-dispatch-stall-v2-2-34a0793914af@clyso.com>
 References: <20261211-ceph-mdsmap-dispatch-stall-v2-0-34a0793914af@clyso.com>
 In-Reply-To: <20261211-ceph-mdsmap-dispatch-stall-v2-0-34a0793914af@clyso.com>
 To: Ilya Dryomov <idryomov@gmail.com>, Alex Markuze <amarkuze@redhat.com>, 
  Viacheslav Dubeyko <slava@dubeyko.com>
 Cc: ceph-devel@vger.kernel.org, linux-kernel@vger.kernel.org, 
- Xiubo Li <xiubo.li@clyso.com>
+ Xiubo Li <xiubo.li@clyso.com>, stable@vger.kernel.org
 X-Mailer: b4 0.15.2
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1796972606; l=3923;
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1796972606; l=3252;
  i=xiubo.li@clyso.com; s=20260625; h=from:subject:message-id;
- bh=2sUGcdAoXJRdnQ6BYwIZatfyhqOzyuRa7LX1C74Ly90=;
- b=TeS3a7COCJqbMD5QwEfiyD437rnPfQRPCxDdXuTEKB6bba9dIYYksUBw3kCGDfKuBpnmiHmkK
- NzCdj+8ZBdyBy+/sO8TUVSkFfbHJ7hI5CnuJBWArd5IhANe0Ieg1Pk1
+ bh=gTSms1rg9kK2iiTvxlYbGCKld5yECc5uDaamd7MLWpI=;
+ b=eCQsHOAV61GmfKCBGAjExKsMW4raOlj/y2iInXcdcDZKXo+2ScCU2+PioMen9qvz90Y4quCD2
+ ZTs6aU9aIw4DWdLV7jmrsziIL1aBtNC8mQYlCUQrRl1NaXxguYMuqzd
 X-Developer-Key: i=xiubo.li@clyso.com; a=ed25519;
  pk=V3NGr0AgAopiUhaLY51ipBkLN5LlcLhjOEfLEq1RoZ8=
 X-Endpoint-Received: by B4 Relay for xiubo.li@clyso.com/20260625 with auth_id=840
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-The connection worker drops con->mutex before it hands a message to
-ops->dispatch(), or a peer reset to ops->peer_reset().  A
-ceph_con_close() (and ceph_con_open() to a new address) can run in
-that window, and the callback cannot tell that the message it is
-handling belongs to the session that close ended.
+mds_peer_reset() runs from the MDS connection's worker.  It reads
+mdsc->mdsmap without mdsc->mutex, and so does the send_mds_reconnect()
+it calls, for the address it reopens the connection to.
+ceph_mdsc_handle_mdsmap() replaces and frees the map under that mutex,
+so a peer reset racing with a new mdsmap can read a freed map.
 
-CephFS needs this once the MDS reconnect is no longer done from the
-monitor dispatch: a reply or cap message from the old MDS daemon must
-not be applied after the reconnect to the new one was built.
+Read the MDS state under mdsc->mutex in mds_peer_reset(), and copy the
+address in send_mds_reconnect() while it holds mdsc->mutex to check
+the session.  A rank that is no longer in the map is skipped like an
+unregistered session, instead of passing a NULL address to
+ceph_con_open().
 
-Count the closes in con->gen, under con->mutex, and record the count
-in con->dispatch_gen when a message or reset is taken for dispatch.
-ceph_con_dispatch_stale() compares the two.
-
+Fixes: 7e70f0ed9f3e ("ceph: attempt mds reconnect if mds closes our session")
+Fixes: cbcb358b744b ("ceph: skip reconnecting if MDS is not ready")
+Cc: stable@vger.kernel.org
 Signed-off-by: Xiubo Li <xiubo.li@clyso.com>
 ---
- include/linux/ceph/messenger.h | 19 +++++++++++++++++++
- net/ceph/messenger.c           |  2 ++
- net/ceph/messenger_v1.c        |  1 +
- net/ceph/messenger_v2.c        |  1 +
- 4 files changed, 23 insertions(+)
+ fs/ceph/mds_client.c | 27 ++++++++++++++++++++++-----
+ 1 file changed, 22 insertions(+), 5 deletions(-)
 
-diff --git a/include/linux/ceph/messenger.h b/include/linux/ceph/messenger.h
-index 37ac7c21a922..52d96f5a6893 100644
---- a/include/linux/ceph/messenger.h
-+++ b/include/linux/ceph/messenger.h
-@@ -497,6 +497,15 @@ struct ceph_connection {
+diff --git a/fs/ceph/mds_client.c b/fs/ceph/mds_client.c
+index 1f63ef0736de..f1c025b8b814 100644
+--- a/fs/ceph/mds_client.c
++++ b/fs/ceph/mds_client.c
+@@ -5264,6 +5264,8 @@ static int encode_snap_realms(struct ceph_mds_client *mdsc,
+ static int send_mds_reconnect(struct ceph_mds_client *mdsc,
+ 			      struct ceph_mds_session *session)
+ {
++	struct ceph_entity_addr addr;
++	struct ceph_entity_addr *maddr;
+ 	struct ceph_client *cl = mdsc->fsc->client;
+ 	struct ceph_msg *reply;
+ 	int mds = session->s_mds;
+@@ -5310,6 +5312,18 @@ static int send_mds_reconnect(struct ceph_mds_client *mdsc,
+ 		err = -ENOENT;
+ 		goto fail_return;
+ 	}
++	/* the map may be replaced and freed once mdsc->mutex is dropped */
++	maddr = ceph_mdsmap_get_addr(mdsc->mdsmap, mds);
++	if (!maddr) {
++		mutex_unlock(&mdsc->mutex);
++		pr_info_client(cl, "mds%d skipping reconnect, not in mdsmap\n",
++			       mds);
++		mutex_unlock(&session->s_mutex);
++		ceph_msg_put(reply);
++		err = -ENOENT;
++		goto fail_return;
++	}
++	addr = *maddr;
+ 	mutex_unlock(&mdsc->mutex);
  
- 	struct mutex mutex;
+ 	pr_info_client(cl, "mds%d reconnect start\n", mds);
+@@ -5341,9 +5355,7 @@ static int send_mds_reconnect(struct ceph_mds_client *mdsc,
+ 		shrink_dcache_parent(mdsc->fsc->sb->s_root);
  
-+	/*
-+	 * Bumped by ceph_con_close() under #mutex.  #dispatch_gen is the
-+	 * value it had when the message (or peer reset) being handed to
-+	 * ops->dispatch (->peer_reset) was received: the connection worker
-+	 * runs one at a time, so it's stable while that callback runs.
-+	 */
-+	u32 gen;
-+	u32 dispatch_gen;
-+
- 	/* out queue */
+ 	ceph_con_close(&session->s_con);
+-	ceph_con_open(&session->s_con,
+-		      CEPH_ENTITY_TYPE_MDS, mds,
+-		      ceph_mdsmap_get_addr(mdsc->mdsmap, mds));
++	ceph_con_open(&session->s_con, CEPH_ENTITY_TYPE_MDS, mds, &addr);
  
- 	/**
-@@ -615,6 +624,16 @@ extern void ceph_con_open(struct ceph_connection *con,
- 			  struct ceph_entity_addr *addr);
- extern bool ceph_con_opened(struct ceph_connection *con);
- extern void ceph_con_close(struct ceph_connection *con);
-+
-+/*
-+ * Called from ops->dispatch or ops->peer_reset: true if the connection
-+ * was closed (and perhaps reopened) after the message or reset was
-+ * received, i.e. it is from the session that ceph_con_close() ended.
-+ */
-+static inline bool ceph_con_dispatch_stale(struct ceph_connection *con)
-+{
-+	return READ_ONCE(con->gen) != con->dispatch_gen;
-+}
- extern void ceph_con_send(struct ceph_connection *con, struct ceph_msg *msg);
+ 	/* replay unsafe requests */
+ 	replay_unsafe_requests(mdsc, session);
+@@ -7239,13 +7251,18 @@ static void mds_peer_reset(struct ceph_connection *con)
+ {
+ 	struct ceph_mds_session *s = con->private;
+ 	struct ceph_mds_client *mdsc = s->s_mdsc;
++	int mds_state;
+ 	int rc;
  
- extern void ceph_msg_revoke(struct ceph_msg *msg);
-diff --git a/net/ceph/messenger.c b/net/ceph/messenger.c
-index 71def09ff362..726bcfe1b137 100644
---- a/net/ceph/messenger.c
-+++ b/net/ceph/messenger.c
-@@ -611,6 +611,7 @@ void ceph_con_close(struct ceph_connection *con)
- 	ceph_con_reset_protocol(con);
- 	ceph_con_reset_session(con);
- 	cancel_con(con);
-+	WRITE_ONCE(con->gen, con->gen + 1);
- 	mutex_unlock(&con->mutex);
- }
- EXPORT_SYMBOL(ceph_con_close);
-@@ -1460,6 +1461,7 @@ void ceph_con_process_message(struct ceph_connection *con)
- 		con->peer_name = msg->hdr.src;
+ 	pr_warn_client(mdsc->fsc->client, "mds%d closed our session\n",
+ 		       s->s_mds);
  
- 	con->in_seq++;
-+	con->dispatch_gen = con->gen;
- 	mutex_unlock(&con->mutex);
+-	if (READ_ONCE(mdsc->fsc->mount_state) == CEPH_MOUNT_FENCE_IO ||
+-	    ceph_mdsmap_get_state(mdsc->mdsmap, s->s_mds) < CEPH_MDS_STATE_RECONNECT)
++	if (READ_ONCE(mdsc->fsc->mount_state) == CEPH_MOUNT_FENCE_IO)
++		return;
++	mutex_lock(&mdsc->mutex);
++	mds_state = ceph_mdsmap_get_state(mdsc->mdsmap, s->s_mds);
++	mutex_unlock(&mdsc->mutex);
++	if (mds_state < CEPH_MDS_STATE_RECONNECT)
+ 		return;
  
- 	dout("===== %p %llu from %s%lld %d=%s len %d+%d+%d (%u %u %u) =====\n",
-diff --git a/net/ceph/messenger_v1.c b/net/ceph/messenger_v1.c
-index 97834245321f..64f1bd51134f 100644
---- a/net/ceph/messenger_v1.c
-+++ b/net/ceph/messenger_v1.c
-@@ -886,6 +886,7 @@ static int process_connect(struct ceph_connection *con)
- 		prepare_read_connect(con);
- 
- 		/* Tell ceph about it. */
-+		con->dispatch_gen = con->gen;
- 		mutex_unlock(&con->mutex);
- 		if (con->ops->peer_reset)
- 			con->ops->peer_reset(con);
-diff --git a/net/ceph/messenger_v2.c b/net/ceph/messenger_v2.c
-index 3e57db6e3e69..a2a6a46ad09f 100644
---- a/net/ceph/messenger_v2.c
-+++ b/net/ceph/messenger_v2.c
-@@ -2843,6 +2843,7 @@ static int process_session_reset(struct ceph_connection *con,
- 		ceph_pr_addr(&con->peer_addr));
- 	ceph_con_reset_session(con);
- 
-+	con->dispatch_gen = con->gen;
- 	mutex_unlock(&con->mutex);
- 	if (con->ops->peer_reset)
- 		con->ops->peer_reset(con);
+ 	/*
 
 -- 
 2.53.0
