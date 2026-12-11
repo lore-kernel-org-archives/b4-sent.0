@@ -1,100 +1,117 @@
-From: Hank Liou <hank.liou@mediatek.com>
-Date: Fri, 11 Dec 2026 10:13:38 +0800
-Subject: [PATCH v2] drm/mediatek: dp: Order bridge detach before remove
- with a device link
+From: Igor Velkov <iav@iav.lv>
+Subject: [PATCH 0/6] cmd: lwip: wget: decompress gzip and zstd while
+ downloading
+Date: Fri, 11 Dec 2026 02:14:13 +0000
+Message-Id: <20261211-b4-wget-unpack-v1-0-f1224fdfb171@iav.lv>
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261211-mtk-dp-hpd-irq-v2-1-5c5ea04bd70c@mediatek.com>
-X-B4-Tracking: v=1; b=H4sIAFFcG2sC/3XMQQ6CMBCF4auQWTumLbFUV97DsAA6tRNSwJY0G
- sLdrexd/i953waJIlOCW7VBpMyJ56mEOlUw+G56ErItDUooLaXSGNYR7YJ+scjxhRc3mF67RpE
- mKKclkuP3AT7a0p7TOsfP4Wf5W/9SWaJE0Rut66sRTa3ugSx3K43nYQ7Q7vv+BZQr7havAAAA
-X-Change-ID: 20261126-mtk-dp-hpd-irq-5fc8b6f72e6e
-To: Chun-Kuang Hu <chunkuang.hu@kernel.org>, 
- Philipp Zabel <p.zabel@pengutronix.de>
-Cc: David Airlie <airlied@gmail.com>, Simona Vetter <simona@ffwll.ch>, 
- Matthias Brugger <matthias.bgg@gmail.com>, 
- AngeloGioacchino Del Regno <angelogioacchino.delregno@collabora.com>, 
- CK Hu <ck.hu@mediatek.com>, Jitao Shi <jitao.shi@mediatek.com>, 
- dri-devel@lists.freedesktop.org, linux-mediatek@lists.infradead.org, 
- linux-kernel@vger.kernel.org, linux-arm-kernel@lists.infradead.org, 
- Hank Liou <hank.liou@mediatek.com>
-X-Mailer: b4 0.14.3
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1796955217; l=2684;
- i=hank.liou@mediatek.com; s=20261126; h=from:subject:message-id;
- bh=VGRPbb0OLS0d/Psg8Uw6zSxehT+3JVjT3RiyQHtyzM8=;
- b=Ym0yIYb3QaRQ32vrQG73RpfubaSm+eL4p5YTBg8F/UxwPOvuA73+X9aoFBNiO/YJoOkU9xPiT
- 3jh9R4dyk+0CEEhBOc2UZoHHbdYUixGet/o8AnLUw70szBwX+VrtGA3
-X-Developer-Key: i=hank.liou@mediatek.com; a=ed25519;
- pk=oQN2zU+HMrJQgqX4bhL5CVRrBmac4amZ/53yK20L/6M=
-X-Endpoint-Received: by B4 Relay for hank.liou@mediatek.com/20261126 with auth_id=1646
+X-B4-Tracking: v=1; b=H4sIAHVcG2sC/6tWKk4tykwtVrJSqFYqSi3LLM7MzwNyDHUUlJIzE
+ vPSU3UzU4B8JSMDIzNDI0ND3SQT3fL01BLd0ryCxORsINci0cg0zcDYNMVACaipoCg1LbMCbGB
+ 0bG0tAN184IxgAAAA
+To: Jerome Forissier <jerome.forissier@arm.com>, 
+ Tom Rini <trini@konsulko.com>
+Cc: Simon Glass <sjg@chromium.org>, 
+ Heinrich Schuchardt <xypron.glpk@gmx.de>, 
+ Ilias Apalodimas <ilias.apalodimas@linaro.org>, 
+ Adriano Cordova <adrianox@gmail.com>, 
+ James Hilliard <james.hilliard1@gmail.com>, u-boot@lists.u-boot-project.org, 
+ Igor Velkov <iav@iav.lv>
+X-Mailer: b4 0.13.0
+X-Developer-Signature: v=1; a=openpgp-sha256; l=3513; i=iav@iav.lv;
+ h=from:subject:message-id; bh=I3nNPk6pYW78Cpy7aZTye4RjdPVxu+dEiQQmpk3eKMM=;
+ b=owGbwMvMwCVmNH1q96v4SmbG02pJDNnSMWUnWTyr1+yK4Z+v+FZDKvqN0Hbf4gDu1+wtQSsNk
+ 9/ZrTXuKGVhEONikBVTZJlwSONWxpKrf/09zB/AzGFlAhnCwMUpABP5eoOR4cTR8BMVqUeE5f3n
+ tG7vTraxfxDw+9Jvwx21Ctwhi9Z+2cbIsPHDbc6++c4nP/1M3qzyzqp/d+C28MBvV1aK9+SunRm
+ 4lBcA
+X-Developer-Key: i=iav@iav.lv; a=openpgp;
+ fpr=90C228DA68A4D5FD4F4837E03297958BEA5F7903
+X-Endpoint-Received: by B4 Relay for iav@iav.lv/default with auth_id=1060
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-mtk_dp_remove() cancels debounce_timer while the HPD IRQ that re-arms
-it stays enabled until devres frees it, so an HPD edge after the
-cancellation can re-arm the timer and let it fire after struct mtk_dp
-is freed.
+wget -o, now in next, writes a download to a block device as it arrives.
+This series adds -d gz|zstd, which decompresses on the way, onto a
+block device or into memory (-d none keeps the data as is), and
+zstdwrite, the zstd counterpart of gzwrite. A compressed disk image can
+then go from the server to the disk without staging the whole image in
+RAM.
 
-.detach already disables the HPD IRQ. Add a device link in .attach so
-the DRM device is unbound first and .detach runs before .remove, and
-cancel the timer in .detach once the IRQ is disabled.
+Patch 1 widens wget_info->file_size to u64. Patch 2 lets the stream sink
+write to memory, with the output reserved in LMB as for any download.
+Patches 3 and 4 add gzip and zstd decoding to the sink, behind
+STREAM_SINK_GZIP and STREAM_SINK_ZSTD, both off by default. Patches 5
+and 6 add wget -d and zstdwrite.
 
-Fixes: 4652e95e7ea6 ("drm/mediatek: dp: Add hpd debounce")
-Signed-off-by: Hank Liou <hank.liou@mediatek.com>
+Tested on a Helios4 (Armada 388, 32-bit, 2 GiB RAM, 1 GbE, SATA HDD)
+with a 600 MiB disk image; the size in brackets is that of the file
+downloaded, times in seconds, CRC32 of the result as expected in every
+case:
+
+                               wget -d    wget -d -o    wget to RAM,
+                               to RAM     to disk       then write
+  none (600 MiB)                 7.5        18.8          29.7
+  gzip -6 (175.6 MiB)           10.6        22.4          25.8
+  zstd -3 (156.7 MiB)           15.3        27.2          27.6
+  zstd -3 --long=29 (139.7 MiB) 14.6        26.5          26.8
+
+For gzip, the middle column is
+
+  wget -d gz -o scsi 0 -s 40000000 http://192.168.1.6/ub-test/w29.img.gz
+
+and the last one the sum of
+
+  wget 0x10000000 http://192.168.1.6/ub-test/w29.img.gz
+  gzwrite scsi 0 0x10000000 ${filesize} 100000 40000000
+
+with zstdwrite in place of gzwrite for zstd, and for none
+
+  wget 0x10000000 http://192.168.1.6/ub-test/w29.img
+  scsi write 0x10000000 0x200000 0x12c000
+
+Also on the Helios4: wget -d gz and -d zstd twice to one address and
+onto a partition at an offset, CRC32 as expected; output into U-Boot's
+own memory refused.
+
+Each commit builds for sandbox, sandbox64_lwip and qemu_arm (32-bit,
+lwIP); ut lib lib_test_sink_{blk,mem,gzip,zstd} and ut cmd
+cmd_test_zstdwrite pass.
+
+The unit tests do not cover a zstd window from LMB, nor wget -d itself:
+the HTTP responder of sandbox's lwIP tests (test/dm/lwip_ipv6.c) returns
+a fixed 9-byte body, so it cannot serve a compressed file. The board
+tests above cover both.
+
+Signed-off-by: Igor Velkov <iav@iav.lv>
 ---
-Make .detach run before .remove with a device link, and cancel the debounce timer in .detach.
+Igor Velkov (6):
+      net: lwip: wget: keep the download size in 64 bits
+      lib: stream_sink: write to memory
+      lib: stream_sink: decompress gzip
+      lib: stream_sink: decompress zstd
+      cmd: lwip: wget: decompress while downloading
+      cmd: add zstdwrite
 
-Tested on an MT8188 Chromebook (Ciri) with a ChromeOS 6.1 backport:
-- unbinding the DP device runs .detach before .remove (checked with ftrace)
-- after .detach, replugging the monitor leaves the HPD interrupt count unchanged
-- suspend/resume (5 cycles) and monitor hotplug work as before
+ cmd/Kconfig                 |  16 +-
+ cmd/Makefile                |   1 +
+ cmd/lwip/wget.c             |  89 +++++++--
+ cmd/zstdwrite.c             | 115 ++++++++++++
+ configs/sandbox_defconfig   |   3 +-
+ doc/usage/cmd/wget.rst      |  44 ++++-
+ doc/usage/cmd/zstdwrite.rst |  77 ++++++++
+ include/net-common.h        |   2 +-
+ include/stream_sink.h       |  63 ++++++-
+ lib/Kconfig                 |  25 ++-
+ lib/stream_sink.c           | 443 +++++++++++++++++++++++++++++++++++++++++++-
+ net/lwip/wget.c             |   2 +-
+ test/cmd/Makefile           |   1 +
+ test/cmd/zstdwrite.c        | 104 +++++++++++
+ test/lib/stream_sink.c      | 341 +++++++++++++++++++++++++++++++++-
+ 15 files changed, 1284 insertions(+), 42 deletions(-)
 ---
-Changes in v2:
-- Add a device link between the DRM device and mtk_dp in .attach so .detach runs before .remove.
-- Cancel the debounce timer in .detach after the HPD IRQ is disabled.
-- Drop the v1 change in mtk_dp_remove(), now covered by .detach.
-- Take the device link before the HPD IRQ is enabled in .attach, which keeps the error path simple.
-- Link to v1: https://lore.kernel.org/r/20261126-mtk-dp-hpd-irq-v1-1-0b8663980732@mediatek.com
----
- drivers/gpu/drm/mediatek/mtk_dp.c | 12 ++++++++++++
- 1 file changed, 12 insertions(+)
-
-diff --git a/drivers/gpu/drm/mediatek/mtk_dp.c b/drivers/gpu/drm/mediatek/mtk_dp.c
-index 974c4fff6f..7730d91869 100644
---- a/drivers/gpu/drm/mediatek/mtk_dp.c
-+++ b/drivers/gpu/drm/mediatek/mtk_dp.c
-@@ -2329,6 +2329,17 @@ static int mtk_dp_bridge_attach(struct drm_bridge *bridge,
- 		return ret;
- 	}
- 
-+	/*
-+	 * The DRM device uses this bridge until drm_encoder_cleanup() calls
-+	 * .detach. Make it a consumer so it is always unbound before us and
-+	 * .detach runs before .remove.
-+	 */
-+	if (!device_link_add(bridge->dev->dev, mtk_dp->dev,
-+			     DL_FLAG_AUTOREMOVE_CONSUMER)) {
-+		ret = -EINVAL;
-+		goto err_aux_register;
-+	}
-+
- 	ret = mtk_dp_poweron(mtk_dp);
- 	if (ret)
- 		goto err_aux_register;
-@@ -2367,6 +2378,7 @@ static void mtk_dp_bridge_detach(struct drm_bridge *bridge)
- 	if (mtk_dp->bridge.type != DRM_MODE_CONNECTOR_eDP) {
- 		mtk_dp_hwirq_enable(mtk_dp, false);
- 		disable_irq(mtk_dp->irq);
-+		timer_delete_sync(&mtk_dp->debounce_timer);
- 	}
- 	mtk_dp->drm_dev = NULL;
- 	mtk_dp_poweroff(mtk_dp);
-
----
-base-commit: ebb7a8dc1e74c705daffe11c2faf38ec2628f838
-change-id: 20261126-mtk-dp-hpd-irq-5fc8b6f72e6e
+base-commit: 1ee9117fd7025b47e53dbed378e7d583bc5710e8
+change-id: 20261211-b4-wget-unpack-b48a25f035d0
 
 Best regards,
 -- 
-Hank Liou <hank.liou@mediatek.com>
+Igor Velkov <iav@iav.lv>
 
