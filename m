@@ -1,10 +1,11 @@
 From: "Gregory Price (Meta)" <gourry@gourry.net>
-Date: Fri, 11 Dec 2026 02:05:07 -0500
-Subject: [PATCH v7 21/65] mm/khugepaged: restrict collapse to common memory
+Date: Fri, 11 Dec 2026 02:05:08 -0500
+Subject: [PATCH v7 22/65] mm/mempolicy: don't NUMA-hint folios outside
+ common memory
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261211-private-numa-nodes-v7-21-1be29f58c80f@gourry.net>
+Message-Id: <20261211-private-numa-nodes-v7-22-1be29f58c80f@gourry.net>
 References: <20261211-private-numa-nodes-v7-0-1be29f58c80f@gourry.net>
 In-Reply-To: <20261211-private-numa-nodes-v7-0-1be29f58c80f@gourry.net>
 To: Yury Norov <yury.norov@gmail.com>, 
@@ -65,83 +66,44 @@ Cc: linux-kernel@vger.kernel.org, linux-mm@kvack.org,
  cgroups@vger.kernel.org, nvdimm@lists.linux.dev, 
  linux-kselftest@vger.kernel.org
 X-Mailer: b4 0.14.3
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1796972716; l=2345;
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1796972716; l=1010;
  i=gourry@gourry.net; s=20261120; h=from:subject:message-id;
- bh=mn83NMQ104XZl4u+X73sgv8id6k/ezSNv/ZGkLOR/ko=;
- b=ykqd0Fofqw5c3egL8S03U3XRb65j2olqWo0MMBIxgfbRugzhBP4fqT6M9mtAo3BeJi8V+fbOe
- pbAIpTuhvL8CydkK8IuSc96iqd1nlyrN+TUkR7inZsxL6sKueV+1gTa
+ bh=AKYkSOI0VqDETJ3OI1y7rFOf92/dprmBgBCCwXYtnko=;
+ b=5CDJ8YDUgh/DZN1KHPJQPvQXgq6JQ6K3efCfzTgDjAopvUFC343zv85m+S4V0zLQLjwN/90MT
+ f1BeWj3IuqbBXahux7KDVvsvnNixa2HN7FxBB3oPcWysyfRDiFywMRG
 X-Developer-Key: i=gourry@gourry.net; a=ed25519;
  pk=BZWDlx4htkR5KcvGjGtSDfx1tM0E5dlyBR43FEhjWVc=
 X-Endpoint-Received: by B4 Relay for gourry@gourry.net/20261120 with auth_id=1586
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-Collapse is an opportunistic MM service and should operate only on
-common memory. The anonymous scan and isolation paths already filter
-zone device for the same reason.
+The NUMA balancing scanner installs PROT_NONE only on folios that
+balancing may migrate.
 
-Replace the zone_device check with page_is_common_memory().
+folio_can_map_prot_numa() already skips ZONE_DEVICE folios. Skip folios
+outside the common memory pool (N_MEMORY_COMMON) as well. Do not inject
+hint faults on those folios or migrate them.
 
-collapse_scan_file() gains a folio_is_common_memory() check. Page-cache
-folios are never ZONE_DEVICE, so there it only filters memory outside
-N_MEMORY_COMMON.
-
-collapse_file() rechecks once each folio is locked, since a folio can be
-added or migrated after collapse_scan_file() looked at it.
+Convert the zone_device check to a common memory check (which includes
+the zone device check explicitly).
 
 Signed-off-by: Gregory Price (Meta) <gourry@gourry.net>
 ---
- mm/khugepaged.c | 17 +++++++++++++++--
- 1 file changed, 15 insertions(+), 2 deletions(-)
+ mm/mempolicy.c | 2 +-
+ 1 file changed, 1 insertion(+), 1 deletion(-)
 
-diff --git a/mm/khugepaged.c b/mm/khugepaged.c
-index cad9cb7b39ad..f9cc855e4666 100644
---- a/mm/khugepaged.c
-+++ b/mm/khugepaged.c
-@@ -628,7 +628,7 @@ static enum scan_result __collapse_huge_page_isolate(struct vm_area_struct *vma,
- 			goto out;
- 		}
- 		page = vm_normal_page(vma, addr, pteval);
--		if (unlikely(!page) || unlikely(is_zone_device_page(page))) {
-+		if (unlikely(!page) || unlikely(!page_is_common_memory(page))) {
- 			result = SCAN_PAGE_NULL;
- 			goto out;
- 		}
-@@ -1673,7 +1673,7 @@ static enum scan_result collapse_scan_anon(struct vm_area_struct *vma,
- 		}
+diff --git a/mm/mempolicy.c b/mm/mempolicy.c
+index 0bd4a02f4393..a0bba9f835a6 100644
+--- a/mm/mempolicy.c
++++ b/mm/mempolicy.c
+@@ -869,7 +869,7 @@ bool folio_can_map_prot_numa(struct folio *folio, struct vm_area_struct *vma,
+ {
+ 	int nid;
  
- 		page = vm_normal_page(vma, addr, pteval);
--		if (unlikely(!page) || unlikely(is_zone_device_page(page))) {
-+		if (unlikely(!page) || unlikely(!page_is_common_memory(page))) {
- 			result = SCAN_PAGE_NULL;
- 			goto out_unmap;
- 		}
-@@ -2397,6 +2397,12 @@ static enum scan_result collapse_file(struct mm_struct *mm, unsigned long addr,
- 			goto out_unlock;
- 		}
+-	if (!folio || folio_is_zone_device(folio) || folio_test_ksm(folio))
++	if (!folio || !folio_is_common_memory(folio) || folio_test_ksm(folio))
+ 		return false;
  
-+		/* A folio may have been added or migrated since the scan. */
-+		if (unlikely(!folio_is_common_memory(folio))) {
-+			result = SCAN_PAGE_NULL;
-+			goto out_unlock;
-+		}
-+
- 		if (!is_shmem && (folio_test_dirty(folio) ||
- 				  folio_test_writeback(folio))) {
- 			/*
-@@ -2737,6 +2743,13 @@ static enum scan_result collapse_scan_file(struct mm_struct *mm,
- 			continue;
- 		}
- 
-+		if (unlikely(!folio_is_common_memory(folio))) {
-+			result = SCAN_PAGE_NULL;
-+			failed_pfn = folio_pfn(folio);
-+			folio_put(folio);
-+			break;
-+		}
-+
- 		if (is_pmd_order(folio_order(folio))) {
- 			result = SCAN_PTE_MAPPED_HUGEPAGE;
- 			failed_pfn = folio_pfn(folio);
+ 	/* Also skip shared copy-on-write folios */
 
 -- 
 2.56.1
