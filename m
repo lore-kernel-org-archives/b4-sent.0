@@ -1,107 +1,62 @@
+From: Dickson Wu <dickson.wu@certik.com>
+Date: Fri, 11 Dec 2026 22:19:31 +0000
+Message-Id: <20261211-jammy-2026-72472-v1-0-5990bc21193a@certik.com>
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261211-jammy-2026-64025-v1-1-21664b6d6663@certik.com>
-References: <20261211-jammy-2026-64025-v1-0-21664b6d6663@certik.com>
-In-Reply-To: <20261211-jammy-2026-64025-v1-0-21664b6d6663@certik.com>
-From: Dickson Wu <dickson.wu@certik.com>
-Date: Sun, 17 May 2026 23:56:26 +0900
-Subject: [SRU][Jammy][PATCH 1/1] bpf, skmsg: fix verdict sk_data_ready
- racing with ktls rx
+X-B4-Tracking: v=1; b=H4sIAPN2HGsC/yWMyw6CMBBFf4XM2knoBEH8FcOij0FKpDUdNBrCv
+ 9vi8pzcezYQTp4FrtUGid9efAwZ1KkCO+lwZ/QuM1BNrSKlcNbL8sWC2FHTEfajO1PdX7hRDPn
+ 2TDz6z5G8DX+Wl5nZrqVTFkYLo0k62Kko4eDWGB9YPOz7D/5R6g6UAAAA
+X-Change-ID: 20261211-jammy-2026-72472-9fd52098e41e
+Subject: [SRU][Jammy][PATCH 0/2] CVE-2026-72472
 To: kernel-team@lists.ubuntu.com
 X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1797031120; l=3321;
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1797027571; l=1483;
  i=dickson.wu@certik.com; s=dickson-b4; h=from:subject:message-id;
- bh=WIRdsCoQ53c590zJ4cLzW8BpNaEAlAIoV6Suejc7llE=;
- b=53EL/yQkueA+QEqIOFu5Ut/8PCOIyna27J2fYnmoK0NrOuv5MyJRkatFvRUd+wySgDpCuqWS+
- RfNRoy/qzb1A+Tr2gA4D8qJKnuYWyoki+ZCSwUiAmouU5Wk6cumGKPN
+ bh=h0KF5nWPiT3mGSEtAQinyE2IC19NcFwk5iZvD2HF3DA=;
+ b=CSzMTpT89siVMsUYgQ+c3VMG3gWkhppUzBGPn2nYEF4k802lsud28hRrCFh7a4uAenHksHCoJ
+ Zj+JiNkt9RPD59UGZQgZfqwb/dRCYQLkC354EIZYi0jGSKP+V2cdUFi
 X-Developer-Key: i=dickson.wu@certik.com; a=ed25519;
  pk=fxH7FS4FdojeJSGLJzgKdfO51Rvr4EW30yinj2mc1vg=
 X-Endpoint-Received: by B4 Relay for dickson.wu@certik.com/dickson-b4 with auth_id=1647
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-From: Xingwang Xiang <v3rdant.xiang@gmail.com>
+CVE-2026-72472
 
-sk_psock_strp_data_ready() already checks tls_sw_has_ctx_rx() and
-defers to psock->saved_data_ready when a TLS RX context is present,
-avoiding a conflict with the TLS strparser's ownership of the receive
-queue (commit e91de6afa81c, "bpf: Fix running sk_skb program types
-with ktls").
+[Impact]
+NFSv4 delegation recall traverses inode lock lists while dropping the
+file-lock spinlock for RPC calls. A concurrent local lock-list change can
+invalidate the traversal.
 
-sk_psock_verdict_data_ready() has no equivalent guard.  When a socket
-is inserted into a sockmap (BPF_SK_SKB_VERDICT) before TLS RX is
-configured, tls_sw_strparser_arm() saves sk_psock_verdict_data_ready
-as rx_ctx->saved_data_ready.  On data arrival:
+[Fix]
+Pick the upstream session-drain prerequisite, then hold the inode
+semaphore across both lock lists during recall and move local lock-list
+updates out of the RPC completion callbacks.
 
-  tls_data_ready -> tls_strp_data_ready -> tls_rx_msg_ready
-    -> saved_data_ready() = sk_psock_verdict_data_ready()
-      -> tcp_read_skb() drains sk_receive_queue via __skb_unlink()
-         without calling tcp_eat_skb(), so copied_seq is not advanced.
+[Test Plan]
+Both allmodconfig trees built delegation.o, nfs4proc.o and nfs4state.o
+with W=1 and matching diagnostics, then built bzImage. Both KVM guests
+enabled NFSv4.1, registered the NFSv4 client and powered down. Runtime
+coverage stopped at registration. Delegation recall and state recovery
+require an NFSv4 integration setup.
 
-tls_strp_msg_load() then finds tcp_inq() >= full_len (stale), calls
-tcp_recv_skb() on the now-empty queue, hits WARN_ON_ONCE(!first), and
-returns with rx_ctx->strp.anchor.frag_list pointing at a psock-owned
-(potentially freed) skb.  tls_decrypt_sg() subsequently walks that
-frag_list: use-after-free.
-
-Apply the same fix as sk_psock_strp_data_ready(): if a TLS RX context
-is present, call psock->saved_data_ready (sock_def_readable) to wake
-recv() waiters and return immediately, leaving the receive queue
-untouched.  TLS retains sole ownership of the queue and decrypts the
-record normally through tls_sw_recvmsg().
-
-Fixes: ef5659280eb1 ("bpf, sockmap: Allow skipping sk_skb parser program")
-Signed-off-by: Xingwang Xiang <v3rdant.xiang@gmail.com>
-Link: https://patch.msgid.link/20260517145630.20521-2-v3rdant.xiang@gmail.com
-Signed-off-by: Jakub Kicinski <kuba@kernel.org>
-
-(backported from commit ddf8029623a1af20e984c040e89ff918158397ab)
-[dickson: Jammy uses read_sock and has no post-read notification block.]
-
-CVE-2026-64025
-Signed-off-by: Dickson Wu <dickson.wu@certik.com>
+[Where problems could occur]
+The changes affect NFSv4 OPEN recovery, delegation recall, and POSIX and
+flock lock operations. Regressions could appear as blocked lock calls or
+failed state recovery after a server restart.
 
 ---
-Jammy uses read_sock and has no post-read notification block.
+Trond Myklebust (1):
+      NFSv4: nfs4_do_open() is incorrectly triggering state recovery
 
-Tested on 29d6deffc4ca6f73143cae15da680259895be0d6:
-Both kernels built net/core/skmsg.o with W=1 under Jammy generic and
-allmodconfig and booted under KVM. Both passed 179 TLS selftests in a
-separate TLS configuration. The sockmap runs also matched. All four
-sockmap_ktls disconnect cases returned EOPNOTSUPP, and test_sockmap
-passed 40 of 42 cases with the same two kTLS SOCKHASH failures. The
-receive race was outside runtime coverage.
+Yang Erkun (1):
+      nfs: use nfsi->rwsem to protect traversal of the file lock list
 
-The backport and the test runs were prepared with AI coding tools
-(OpenAI Codex agents, with review by Claude). I went over the result
-before signing off.
-
- net/core/skmsg.c |   13 ++++++++++++-
- 1 file changed, 12 insertions(+), 1 deletion(-)
-
-diff --git a/net/core/skmsg.c b/net/core/skmsg.c
-index 2bf60619dc7b..a1be5d3bce1b 100644
---- a/net/core/skmsg.c
-+++ b/net/core/skmsg.c
-@@ -1240,9 +1240,20 @@
- 
- static void sk_psock_verdict_data_ready(struct sock *sk)
- {
--	struct socket *sock = sk->sk_socket;
-+	struct sk_psock *psock;
-+	struct socket *sock;
- 	read_descriptor_t desc;
- 
-+	rcu_read_lock();
-+	psock = sk_psock(sk);
-+	if (psock && tls_sw_has_ctx_rx(sk)) {
-+		psock->saved_data_ready(sk);
-+		rcu_read_unlock();
-+		return;
-+	}
-+	rcu_read_unlock();
-+
-+	sock = sk->sk_socket;
- 	if (unlikely(!sock || !sock->ops || !sock->ops->read_sock))
- 		return;
- 
+ fs/nfs/delegation.c     | 13 ++++++++-----
+ fs/nfs/nfs4_fs.h        |  1 -
+ fs/nfs/nfs4proc.c       | 29 ++++++++++++-----------------
+ fs/nfs/nfs4state.c      | 12 +++++++-----
+ include/linux/nfs_xdr.h |  1 -
+ 5 files changed, 27 insertions(+), 29 deletions(-)
+---
+base-commit: 29d6deffc4ca6f73143cae15da680259895be0d6
