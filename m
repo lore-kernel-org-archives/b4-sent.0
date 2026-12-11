@@ -1,14 +1,13 @@
 From: Devon Openheim <devopenm@proton.me>
-Subject: [PATCH 0/3] Add MSM8937 ADSP/LPASS remoteproc and APR support
-Date: Fri, 11 Dec 2026 07:22:04 +0100
-Message-Id: <20261211-msm8937-adsp-v1-0-769130a489df@proton.me>
+Date: Fri, 11 Dec 2026 07:22:05 +0100
+Subject: [PATCH 1/3] dt-bindings: remoteproc: qcom,adsp: Add MSM8937 ADSP
+ compatible
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-X-B4-Tracking: v=1; b=H4sIAAAAAAAC/yXMzQ5FMBBA4VeRWWuiLS5eRSyqHYzETzqIRLy7X
- pbf4pwLGD0hQxVd4PEgpmUOkHEEdjBzj4JcMKhE5VJJKSaeilL/hHG8CqsLl5apRtNlEJLVY0f
- nu6ubz7y3I9rt/4D7fgDNSgfXcAAAAA==
-X-Change-ID: 20261211-msm8937-adsp-c38d4943eaf5
+Message-Id: <20261211-msm8937-adsp-v1-1-769130a489df@proton.me>
+References: <20261211-msm8937-adsp-v1-0-769130a489df@proton.me>
+In-Reply-To: <20261211-msm8937-adsp-v1-0-769130a489df@proton.me>
 To: Bjorn Andersson <andersson@kernel.org>, 
  Mathieu Poirier <mathieu.poirier@linaro.org>, Rob Herring <robh@kernel.org>, 
  Krzysztof Kozlowski <krzk+dt@kernel.org>, 
@@ -17,50 +16,56 @@ To: Bjorn Andersson <andersson@kernel.org>,
 Cc: linux-arm-msm@vger.kernel.org, linux-remoteproc@vger.kernel.org, 
  devicetree@vger.kernel.org, Devon Openheim <devopenm@proton.me>
 X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1796970127; l=1629;
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1796970127; l=1511;
  i=devopenm@proton.me; s=20261208; h=from:subject:message-id;
- bh=+wShQdF17bnd001bSdvHpifs3qJWHEtEdhgIl6CApws=;
- b=PJVgAAgLoryOcZaz5yYGThwqG8GSZjx8/iZIMVQnLiOd2a1bmRxpFoqMCyfuKKccmhI1RBffO
- S0lV4wfpXv+A3DXmBw6XVpJPBubQ8phdNhRd16mHmPbykoDwaSFj6T+
+ bh=XtpXYhXHO6fT4tbWIXRnvr2H25QhegKFcV3Hvk557dg=;
+ b=a2aOQ/gdmb5p9bh7vjcNFIFueJvCec7WDkCmYxixuK5lLF+cshwfM5R4gPV0mZTDWNDJA3e0G
+ 8vBJCyOUU1tCZn3wyFa5vYHI2a2Z/GHcyzMvdEqoFrMmco6+uftXYmU
 X-Developer-Key: i=devopenm@proton.me; a=ed25519;
  pk=5QN9wX/PLHcvwrRZJtOUPxIcu+sgtgwwMGDIbYnlbeM=
 X-Endpoint-Received: by B4 Relay for devopenm@proton.me/20261208 with auth_id=1792
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-This series adds remoteproc and APR (audio) support for the ADSP/LPASS
-Hexagon core on MSM8937, modelled on the existing MSM8953 support:
+MSM8937 exposes an ADSP PAS remoteproc identical in binding
+requirements to MSM8953/MSM8996: it uses the CX power domain and
+has no QMP side-channel. Add qcom,msm8937-adsp-pil to the
+compatible enum and to both conditionals (CX power-domains and
+qcom,qmp: false).
 
-- dt-bindings: remoteproc: qcom,adsp: Add MSM8937 ADSP compatible
-  (qcom,msm8937-adsp-pil, with CX power domain and no QMP, as on
-  MSM8953/MSM8996)
-- remoteproc: qcom_q6v5_pas: Add MSM8937 ADSP compatible
-  (reusing msm8996_adsp_resource: same PAS ID, SMEM crash reason,
-  CX proxy power domain and adsp.mdt firmware naming)
-- arm64: dts: qcom: msm8937: Add ADSP remoteproc and APR nodes
-  (lpass remoteproc with SMD edge and APR services q6core, q6afe,
-  q6asm and q6adm; left disabled at the SoC level for boards to
-  enable alongside adsp_mem and board-specific MI2S/sound wiring,
-  e.g. Motorola Moto G5S (msm8937-motorola-montana))
-
-Validated with dt_binding_check (remoteproc/qcom,adsp.yaml),
-CHECK_DTBS=y (qcom/msm8937-xiaomi-land.dtb, zero schema warnings),
-and a W=1 arm64 LLVM build of drivers/remoteproc/qcom_q6v5_pas.o.
-
+Signed-off-by: Devon Openheim <devopenm@proton.me>
 ---
-Devon Openheim (3):
-      dt-bindings: remoteproc: qcom,adsp: Add MSM8937 ADSP compatible
-      remoteproc: qcom_q6v5_pas: Add MSM8937 ADSP compatible
-      arm64: dts: qcom: msm8937: Add ADSP remoteproc and APR nodes
+ Documentation/devicetree/bindings/remoteproc/qcom,adsp.yaml | 3 +++
+ 1 file changed, 3 insertions(+)
 
- .../devicetree/bindings/remoteproc/qcom,adsp.yaml  |   3 +
- arch/arm64/boot/dts/qcom/msm8937.dtsi              | 110 +++++++++++++++++++++
- drivers/remoteproc/qcom_q6v5_pas.c                 |   1 +
- 3 files changed, 114 insertions(+)
----
-base-commit: 36727e33dc6a7655d52370afb22696a0b418d70c
-change-id: 20261211-msm8937-adsp-c38d4943eaf5
+diff --git a/Documentation/devicetree/bindings/remoteproc/qcom,adsp.yaml b/Documentation/devicetree/bindings/remoteproc/qcom,adsp.yaml
+index 7e8ecae8e..813f926bc 100644
+--- a/Documentation/devicetree/bindings/remoteproc/qcom,adsp.yaml
++++ b/Documentation/devicetree/bindings/remoteproc/qcom,adsp.yaml
+@@ -17,6 +17,7 @@ properties:
+   compatible:
+     enum:
+       - qcom,msm8226-adsp-pil
++      - qcom,msm8937-adsp-pil
+       - qcom,msm8953-adsp-pil
+       - qcom,msm8974-adsp-pil
+       - qcom,msm8996-adsp-pil
+@@ -95,6 +96,7 @@ allOf:
+           contains:
+             enum:
+               - qcom,msm8226-adsp-pil
++              - qcom,msm8937-adsp-pil
+               - qcom,msm8953-adsp-pil
+               - qcom,msm8974-adsp-pil
+               - qcom,msm8996-adsp-pil
+@@ -153,6 +155,7 @@ allOf:
+           contains:
+             enum:
+               - qcom,msm8226-adsp-pil
++              - qcom,msm8937-adsp-pil
+               - qcom,msm8953-adsp-pil
+               - qcom,msm8974-adsp-pil
+               - qcom,msm8996-adsp-pil
 
-Best regards,
---  
-Devon Openheim <devopenm@proton.me>
+-- 
+2.56.1
 
