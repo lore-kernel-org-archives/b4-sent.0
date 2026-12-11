@@ -1,11 +1,10 @@
 From: "Gregory Price (Meta)" <gourry@gourry.net>
-Date: Fri, 11 Dec 2026 02:05:25 -0500
-Subject: [PATCH v7 39/65] mm/page_alloc: refuse contiguous allocation from
- private memory
+Date: Fri, 11 Dec 2026 02:05:26 -0500
+Subject: [PATCH v7 40/65] mm/page_alloc: add a private-node zonelist
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261211-private-numa-nodes-v7-39-1be29f58c80f@gourry.net>
+Message-Id: <20261211-private-numa-nodes-v7-40-1be29f58c80f@gourry.net>
 References: <20261211-private-numa-nodes-v7-0-1be29f58c80f@gourry.net>
 In-Reply-To: <20261211-private-numa-nodes-v7-0-1be29f58c80f@gourry.net>
 To: Yury Norov <yury.norov@gmail.com>, 
@@ -66,54 +65,141 @@ Cc: linux-kernel@vger.kernel.org, linux-mm@kvack.org,
  cgroups@vger.kernel.org, nvdimm@lists.linux.dev, 
  linux-kselftest@vger.kernel.org
 X-Mailer: b4 0.14.3
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1796972717; l=1528;
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1796972717; l=4407;
  i=gourry@gourry.net; s=20261120; h=from:subject:message-id;
- bh=BXMoa5frRXE+1laBJAmKhA+OCZ46ObGBADfm5IePftQ=;
- b=MqVHDhNRS9FsAzpkxCb+ziWEjwWfFErzOIQ2hc6u+a4mJwd47HLUAFDFSGJV/CTCu6lWrnAw/
- zTJ++ixbcnwA2X0d1j8e8mlEazpJTVgZmuPKiFcdbI1ONPoph2uzxXI
+ bh=HZ6JnYPpuFak/aEyzJ7V5OzgbYmC2eY8zgufRfTy+ek=;
+ b=tMdZR77v1lRxZnvmbOPkwDMVIdcy6KsvwvsQj0d10ezH1Jfn1AVX5NTBQ2/n44eslc+EyKPsY
+ yDvSREdFfUJATke0o/4ua08C6Agn0J4kMi3QYI4wNILMeXcIaY7QpHF
 X-Developer-Key: i=gourry@gourry.net; a=ed25519;
  pk=BZWDlx4htkR5KcvGjGtSDfx1tM0E5dlyBR43FEhjWVc=
 X-Endpoint-Received: by B4 Relay for gourry@gourry.net/20261120 with auth_id=1586
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-Exact-PFN contiguous allocation bypasses the zonelists and can invoke
-compaction and reclaim.
+A private node carries N_MEMORY without N_MEMORY_COMMON, so the FALLBACK
+and NOFALLBACK zonelists already exclude it. That leaves no zonelist
+that can reach it.
 
-Reject a range on a private node with -EPERM before isolating any pages,
-and document the error.
+Add ZONELIST_PRIVATE, which holds a node's local zones only if the node
+is private. Common nodes have an empty private zonelist.
 
-If a user of private ranges shows up, alloc_contig_range() can grow an
-ACR flag or an exported api for private allocations.
+Building it does not raise policy_zone: that describes the zones
+ordinary memory policies can use, and they cannot use private zones.
+
+Like the existing zonelists, it is sized for every zone of every node.
+That adds a zoneref (16 bytes on 64-bit) per possible zone, MAX_NUMNODES
+* MAX_NR_ZONES, to each pgdat. A smaller local-only zonelist type can be
+a follow-up if this matters.
+
+The list is local-only so explicit private allocations can target
+that pool without falling back to common memory on exhaustion.
 
 Signed-off-by: Gregory Price (Meta) <gourry@gourry.net>
 ---
- mm/page_alloc.c | 6 +++++-
- 1 file changed, 5 insertions(+), 1 deletion(-)
+ include/linux/mmzone.h |  5 +++--
+ mm/mm_init.c           | 13 ++++++++++---
+ mm/page_alloc.c        | 18 +++++++++++++++---
+ 3 files changed, 28 insertions(+), 8 deletions(-)
 
+diff --git a/include/linux/mmzone.h b/include/linux/mmzone.h
+index 2246fcb63f03..3b89227cb821 100644
+--- a/include/linux/mmzone.h
++++ b/include/linux/mmzone.h
+@@ -1462,10 +1462,11 @@ enum {
+ 	ZONELIST_FALLBACK,	/* zonelist with fallback */
+ #ifdef CONFIG_NUMA
+ 	/*
+-	 * The NUMA zonelists are doubled because we need zonelists that
+-	 * restrict the allocations to a single node for __GFP_THISNODE.
++	 * NUMA nodes also have local-only zonelists that restrict allocations
++	 * to a single node, for __GFP_THISNODE and for private-node access.
+ 	 */
+ 	ZONELIST_NOFALLBACK,	/* zonelist without fallback (__GFP_THISNODE) */
++	ZONELIST_PRIVATE,	/* local private-node access, no fallback */
+ #endif
+ 	MAX_ZONELISTS
+ };
+diff --git a/mm/mm_init.c b/mm/mm_init.c
+index c253d1675f65..27e8251de95d 100644
+--- a/mm/mm_init.c
++++ b/mm/mm_init.c
+@@ -72,6 +72,15 @@ EXPORT_SYMBOL(__zero_page);
+ #ifdef CONFIG_DEBUG_MEMORY_INIT
+ int __meminitdata mminit_loglevel;
+ 
++static const char * const zonelist_names[] __initconst = {
++	[ZONELIST_FALLBACK] = "general",
++#ifdef CONFIG_NUMA
++	[ZONELIST_NOFALLBACK] = "thisnode",
++	[ZONELIST_PRIVATE] = "private",
++#endif
++};
++static_assert(ARRAY_SIZE(zonelist_names) == MAX_ZONELISTS);
++
+ /* The zonelists are simply reported, validation is manual. */
+ void __init mminit_verify_zonelist(void)
+ {
+@@ -99,8 +108,7 @@ void __init mminit_verify_zonelist(void)
+ 
+ 			/* Print information about the zonelist */
+ 			printk(KERN_DEBUG "mminit::zonelist %s %d:%s = ",
+-				listid > 0 ? "thisnode" : "general", nid,
+-				zone->name);
++				zonelist_names[listid], nid, zone->name);
+ 
+ 			/* Iterate the zonelist */
+ 			for_each_zone_zonelist(zone, z, zonelist, zoneid)
+@@ -2645,7 +2653,6 @@ void __init mm_core_init(void)
+ 	init_zero_page_pfn();
+ 
+ 	/* Initializations relying on SMP setup */
+-	BUILD_BUG_ON(MAX_ZONELISTS > 2);
+ 	build_all_zonelists(NULL);
+ 	page_alloc_init_cpuhp();
+ 	alloc_tag_sec_init();
 diff --git a/mm/page_alloc.c b/mm/page_alloc.c
-index b7ab5bb7591d..c6dea4756ac6 100644
+index c6dea4756ac6..dc9a7e8866b2 100644
 --- a/mm/page_alloc.c
 +++ b/mm/page_alloc.c
-@@ -7379,7 +7379,8 @@ static void __free_contig_frozen_range(unsigned long pfn, unsigned long nr_pages
-  * free_frozen_pages() also could be used to free compound frozen pages
-  * directly.
-  *
-- * Return: zero on success or negative error code.
-+ * Return: zero on success or negative error code
-+ *         -EPERM if the range is on a private memory node.
-  */
- int alloc_contig_frozen_range_noprof(unsigned long start, unsigned long end,
- 		acr_flags_t alloc_flags, gfp_t gfp_mask)
-@@ -7410,6 +7411,9 @@ int alloc_contig_frozen_range_noprof(unsigned long start, unsigned long end,
- 	if (WARN_ON_ONCE((gfp_mask & __GFP_COMP) && order > MAX_FOLIO_ORDER))
- 		return -EINVAL;
+@@ -5847,10 +5847,8 @@ static int build_zonerefs_node(pg_data_t *pgdat, struct zoneref *zonerefs)
+ 	do {
+ 		zone_type--;
+ 		zone = pgdat->node_zones + zone_type;
+-		if (populated_zone(zone)) {
++		if (populated_zone(zone))
+ 			zoneref_set_zone(zone, &zonerefs[nr_zones++]);
+-			check_highest_zone(zone_type);
+-		}
+ 	} while (zone_type);
  
-+	if (node_state(zone_to_nid(cc.zone), N_MEMORY_PRIVATE))
-+		return -EPERM;
+ 	return nr_zones;
+@@ -6002,6 +6000,16 @@ static void build_node_zonelist(pg_data_t *pgdat, const nodemask_t *candidates,
+ 	pr_cont("\n");
+ }
+ 
++static void update_policy_zone(pg_data_t *pgdat)
++{
++	enum zone_type type;
 +
- 	gfp_mask = current_gfp_context(gfp_mask);
- 	if (__alloc_contig_verify_gfp_mask(gfp_mask, (gfp_t *)&cc.gfp_mask))
- 		return -EINVAL;
++	for (type = 0; type < MAX_NR_ZONES; type++) {
++		if (populated_zone(&pgdat->node_zones[type]))
++			check_highest_zone(type);
++	}
++}
++
+ static void build_zonelists(pg_data_t *pgdat)
+ {
+ 	int nid = pgdat->node_id;
+@@ -6010,6 +6018,10 @@ static void build_zonelists(pg_data_t *pgdat)
+ 			    ZONELIST_FALLBACK);
+ 	build_local_zonelist(pgdat, ZONELIST_NOFALLBACK,
+ 			     node_state(nid, N_MEMORY_COMMON));
++	build_local_zonelist(pgdat, ZONELIST_PRIVATE,
++			     node_state(nid, N_MEMORY_PRIVATE));
++	if (node_state(nid, N_MEMORY_COMMON))
++		update_policy_zone(pgdat);
+ }
+ 
+ #ifdef CONFIG_HAVE_MEMORYLESS_NODES
 
 -- 
 2.56.1
