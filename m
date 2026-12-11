@@ -1,368 +1,129 @@
+From: Dickson Wu <dickson.wu@certik.com>
+Date: Fri, 11 Dec 2026 21:26:34 +0000
+Subject: [PATCH 6.1.y] udmabuf: change folios array from kmalloc to
+ kvmalloc
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
-Content-Transfer-Encoding: 7bit
-Message-Id: <20261211-gro-tc-meta-v2-1-f658c62d6606@certik.com>
-X-B4-Tracking: v=1; b=H4sIAMhkHGsC/yWMQQrCMBBFr1Jm7UASikavIi6SdGxHNJGZKELp3
- U10+R7/vxWUhEnhNKwg9Gblkhu43QBpCXkm5KkxOOP21lmLsxSsCR9UA3rj/cGPwYz+CO3xFLr
- y51c7Q6YKl7/UV7xRqr3TZzEoYZSQ09KVUp5qKXfsHrbtC29sWtmUAAAA
-X-Change-ID: 20261211-gro-tc-meta-8088784a0489
-From: Dickson Wu <dickson.wu@certik.com>
-Date: Fri, 11 Dec 2026 20:46:00 +0000
-Subject: [PATCH net v2] net: gro: preserve TC CT and MRU metadata
-To: netdev@vger.kernel.org
-Cc: davem@davemloft.net, edumazet@kernel.org, kuba@kernel.org, 
- pabeni@redhat.com, willemb@google.com, horms@kernel.org, jhs@mojatatu.com, 
- jiri@resnulli.us
+Content-Transfer-Encoding: 8bit
+Message-Id: <20261211-udmabuf-61-v1-1-b48743a6657b@certik.com>
+X-B4-Tracking: v=1; b=H4sIAIlqHGsC/0WNwQ7CIBBEf6XZs1tdNGj8FeNhga3FKBgoRtP03
+ wU9eJyXmTczZEleMhy7GZI8ffYx1ECrDuzI4SLoXc2gNkqTIsLi7mzKgJqQt3vesTDJgaAOHkk
+ G//rKTqB76t9w/uFczFXs1EStaDgLmsTBjg1lCW6K8YaNr/8HsCwfAMPwnKAAAAA=
+X-Change-ID: 20261211-udmabuf-61-a37a4aea1e81
+To: stable@vger.kernel.org
+Cc: Huan Yang <link@vivo.com>, Vivek Kasireddy <vivek.kasireddy@intel.com>, 
+ Christian Koenig <christian.koenig@amd.com>, 
+ Gerd Hoffmann <kraxel@redhat.com>, dri-devel@lists.freedesktop.org
 X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1797022920; l=13039;
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1797024393; l=3703;
  i=dickson.wu@certik.com; s=dickson-b4; h=from:subject:message-id;
- bh=oa1hTNo79W/U6WgWP6ps+XGuJI+TUqJ2hK4BnBnPpXQ=;
- b=UQzeloWyLW8xyk2CQevWectZWY/fWjdKFKCLFErrxJM/42KInj89IO3dR+lauZRdXn+QSoKxP
- kfo0VGKipm7CgYPERQhFg5V8AAv4xtRIyIcHSj4+KhUNOBmDrzakjYP
+ bh=pLRme2JeJ0vKOZlP/Mjrl+XJTPe+vFvgyZuylhERxcg=;
+ b=1UQaqnWoHzw7LiSeZiftqLbX0k6ZfIE47tNYkUGuD5JmnpfvxYS4dsj5r8pNUEyZfx41GGBrI
+ 7Rmb/abbQ6jDFEO3J+dybVaLUQGu4yQ/uvAM4erWL9AYuKnQk5RYDqq
 X-Developer-Key: i=dickson.wu@certik.com; a=ed25519;
  pk=fxH7FS4FdojeJSGLJzgKdfO51Rvr4EW30yinj2mc1vg=
 X-Endpoint-Received: by B4 Relay for dickson.wu@certik.com/dickson-b4 with auth_id=1647
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-GRO and traffic control share skb->cb. The change that added
-qdisc_skb_cb.pkt_segs placed tc_skb_cb.mru at bytes 38-39, where GRO
-stores inner_network_offset. It also moved the post_ct bits into byte
-30, where GRO stores flow and checksum flags. The CT bits already
-overlapped GRO state before that change; MRU also overlapped GRO's
-checksum at bytes 34-35 on the older layout.
+From: Huan Yang <link@vivo.com>
 
-An encapsulated packet can leave GRO with a nonzero inner offset. If
-it reaches a root qdisc without a TC miniq reset, a mirred redirect
-can treat that offset as a fragment MRU while act_ct is registered.
-This drops encapsulated traffic. A burst can emit skb_warn_bad_offload
-and panic with panic_on_warn=1. A chain miss after an earlier CT NAT
-pass can export inherited NAT bits even when its classifier runs no CT
-action. TCP's tx.delivered byte can also appear as post_ct at a root
-flower qdisc before a CT action.
+commit 1c0844c6184e658064e14c4335885785ad3bf84b upstream.
 
-Move GRO's network offsets into the old proto/pad space, its flags to
-bytes 40-43, and proto to bytes 44-45. Reserve bytes 28-31 and 36-39
-for TC metadata. Keep the leading GRO union 16 bytes on 32-bit builds
-and assert the offsets and TC non-overlap at build time. GRO normal,
-held and elided paths then leave valid TC status, zone and MRU
-untouched, without adding stores at the stack handoff.
+When PAGE_SIZE 4096, MAX_PAGE_ORDER 10, 64bit machine,
+page_alloc only support 4MB.
+If above this, trigger this warn and return NULL.
 
-Preserving byte 30 also preserves NAT result bits across a redirect
-through another device's GRO. A later non-NAT ct action must not
-inherit NAT history from a previous classifier invocation. Clear the
-SNAT and DNAT results at the start of each miniq pass, alongside
-post_ct and MRU, and when ct clear discards conntrack state. Keep NAT
-results set earlier in the same classifier invocation, including
-across goto chains.
+udmabuf can change size limit, if change it to 3072(3GB), and then alloc
+3GB udmabuf, will fail create.
 
-A RED mark qevent can return its skb to a child qdisc. Mark the start
-of each classifier invocation without clearing incoming CT metadata,
-so a qevent with no CT action preserves that status for its child.
-The first CT action in the invocation clears inherited post_ct and
-NAT results; later CT actions retain results from the same invocation.
-Export CT fields on a chain miss only when that invocation executed CT,
-while preserving the existing MRU export.
+[ 4080.876581] ------------[ cut here ]------------
+[ 4080.876843] WARNING: CPU: 3 PID: 2015 at mm/page_alloc.c:4556 __alloc_pages+0x2c8/0x350
+[ 4080.878839] RIP: 0010:__alloc_pages+0x2c8/0x350
+[ 4080.879470] Call Trace:
+[ 4080.879473]  <TASK>
+[ 4080.879473]  ? __alloc_pages+0x2c8/0x350
+[ 4080.879475]  ? __warn.cold+0x8e/0xe8
+[ 4080.880647]  ? __alloc_pages+0x2c8/0x350
+[ 4080.880909]  ? report_bug+0xff/0x140
+[ 4080.881175]  ? handle_bug+0x3c/0x80
+[ 4080.881556]  ? exc_invalid_op+0x17/0x70
+[ 4080.881559]  ? asm_exc_invalid_op+0x1a/0x20
+[ 4080.882077]  ? udmabuf_create+0x131/0x400
 
-TCP-owned data may occupy post_ct's control-block byte even after GRO.
-Record whether CT produced the control-block status in a separate skb
-header bit. Flower and chain-miss exports require that bit before using
-post_ct, NAT results or zone. New packets start with it clear, skb copies
-retain it, and a new miniq pass or CT clear resets it.
+Because MAX_PAGE_ORDER, kmalloc can max alloc 4096 * (1 << 10), 4MB
+memory, each array entry is pointer(8byte), so can save 524288 pages(2GB).
 
-Kernels with the pre-b2a38f6df9da layout, including 6.12.y, need a
-separate fix for the MRU/checksum overlap introduced by 386f0cffae46.
-This GRO relocation applies to the post-b2a38f6df9da layout only.
+Further more, costly order(order 3) may not be guaranteed that it can be
+applied for, due to fragmentation.
 
-An unprivileged user with a user namespace can construct the veth and
-qdisc chain that triggers the packet loss when act_ct is registered.
-A reproducer is available on request.
+This patch change udmabuf array use kvmalloc_array, this can fallback
+alloc into vmalloc, which can guarantee allocation for any size and does
+not affect the performance of kmalloc allocations.
 
-Fixes: b2a38f6df9da ("net_sched: make room for (struct qdisc_skb_cb)->pkt_segs")
+Signed-off-by: Huan Yang <link@vivo.com>
+Acked-by: Christian König <christian.koenig@amd.com>
+Acked-by: Vivek Kasireddy <vivek.kasireddy@intel.com>
+Signed-off-by: Vivek Kasireddy <vivek.kasireddy@intel.com>
+Link: https://patchwork.freedesktop.org/patch/msgid/20240918025238.2957823-3-link@vivo.com
+[ adapted to 6.1.y: use the page array as in the 6.6.y backport ]
 Signed-off-by: Dickson Wu <dickson.wu@certik.com>
 ---
-Changes in v2:
-- Record that the older MRU/checksum alias needs a layout-specific fix.
-- Preserve CT status through RED mark qevents with no CT action, while
-  clearing inherited status at the first CT action in each classifier call.
-- Suppress inherited CT and NAT fields on a no-CT goto-chain miss without
-  changing the MRU export or the skb status seen by a RED child.
-- Validate CT status outside skb->cb so TCP's tx.delivered byte cannot
-  create a false root flower match.
-- Check every written GRO range directly against CT flags, zone and MRU.
-- The changes above follow the Sashiko AI review of v1.
+6.1.y still uses the struct page array, so only the pages allocation
+and its two kfree() calls change, as in the 6.6.y backport (same
+patch-id). The offsets and vmap hunks have no counterpart here.
 
-Tested on net 035e85510185 base and v2 x86_64 KVM images. The RED
-no-CT goto miss exported DNAT on base and zero CT/NAT fields on v2.
-The TCP root flower case counted 45 false tracked/invalid packets on
-base and zero on v2. The MRU panic control warned on base and completed
-without a warning on v2. MRU, CT, NAT, RED qevent and RED child
-reproducers passed on both images; v2 preserved same-pass SNAT. Both
-images passed 110 flower and nine RED TDC cases and rejected private
-root CT binding. W=1 touched-object builds passed on x86_64 and v2
-i386; compiled probes measured both historical GRO/TC layouts.
+Tested on v6.1.194: x86_64 allmodconfig W=1 build of
+drivers/dma-buf/udmabuf.o, base vs patched, no new warnings. Both
+kernels boot under QEMU/KVM and pass the udmabuf selftest, plus a
+64 MiB memfd export and an invalid-memfd error path. The high-order
+allocation failure itself was not reproduced.
 
-v1: https://lore.kernel.org/r/20261209-gro-tc-meta-v1-1-06e53a77c4ae@certik.com
+The backport and the test runs were prepared with AI coding tools
+(OpenAI Codex agents, with review by Claude). I went over the result
+before signing off.
+---
+ drivers/dma-buf/udmabuf.c | 8 ++++----
+ 1 file changed, 4 insertions(+), 4 deletions(-)
 
-This was found and the fix prepared with AI coding tools (OpenAI Codex
-agents, with review by Claude). I went over the analysis, the review
-and the patch before signing off.
+diff --git a/drivers/dma-buf/udmabuf.c b/drivers/dma-buf/udmabuf.c
+index 3ba357451074..1342037420f1 100644
+--- a/drivers/dma-buf/udmabuf.c
++++ b/drivers/dma-buf/udmabuf.c
+@@ -118,7 +118,7 @@ static void release_udmabuf(struct dma_buf *buf)
+ 
+ 	for (pg = 0; pg < ubuf->pagecount; pg++)
+ 		put_page(ubuf->pages[pg]);
+-	kfree(ubuf->pages);
++	kvfree(ubuf->pages);
+ 	kfree(ubuf);
+ }
+ 
+@@ -205,8 +205,8 @@ static long udmabuf_create(struct miscdevice *device,
+ 	if (!ubuf->pagecount)
+ 		goto err;
+ 
+-	ubuf->pages = kmalloc_array(ubuf->pagecount, sizeof(*ubuf->pages),
+-				    GFP_KERNEL);
++	ubuf->pages = kvmalloc_array(ubuf->pagecount, sizeof(*ubuf->pages),
++				     GFP_KERNEL);
+ 	if (!ubuf->pages) {
+ 		ret = -ENOMEM;
+ 		goto err;
+@@ -305,7 +305,7 @@ static long udmabuf_create(struct miscdevice *device,
+ 		put_page(ubuf->pages[--pgbuf]);
+ 	if (memfd)
+ 		fput(memfd);
+-	kfree(ubuf->pages);
++	kvfree(ubuf->pages);
+ 	kfree(ubuf);
+ 	return ret;
+ }
 
- include/linux/skbuff.h    |  1 +
- include/net/gro.h         | 32 +++++++++++++++++++-------------
- include/net/sch_generic.h |  9 ++++++---
- net/core/dev.c            |  3 +++
- net/core/gro.c            | 35 +++++++++++++++++++++++++++++++++++
- net/sched/act_ct.c        | 12 ++++++++++++
- net/sched/cls_api.c       | 13 +++++++++----
- net/sched/cls_flower.c    |  4 ++--
- 8 files changed, 87 insertions(+), 22 deletions(-)
+---
+base-commit: 4560fa720c48d7341a248bbd0d722db71ba6b421
+change-id: 20261211-udmabuf-61-a37a4aea1e81
 
-diff --git a/include/linux/skbuff.h b/include/linux/skbuff.h
-index cf6a8e64b..6083d4f96 100644
---- a/include/linux/skbuff.h
-+++ b/include/linux/skbuff.h
-@@ -1039,6 +1039,7 @@ struct sk_buff {
- #endif
- 	__u8			unreadable:1;
- 	__u8			tc_depth:2;
-+	__u8			tc_ct_valid:1;
- #if defined(CONFIG_NET_SCHED) || defined(CONFIG_NET_XGRESS)
- 	__u16			tc_index;	/* traffic control index */
- #endif
-diff --git a/include/net/gro.h b/include/net/gro.h
-index 7a19d4486..89e971d41 100644
---- a/include/net/gro.h
-+++ b/include/net/gro.h
-@@ -31,6 +31,8 @@ struct napi_gro_cb {
- 			/* jiffies when first packet was created/queued */
- 			unsigned long age;
- 		};
-+
-+		u8 prefix[16];
- 	};
- 
- 	/* This indicates where we are processing relative to skb->data. */
-@@ -42,10 +44,21 @@ struct napi_gro_cb {
- 	/* Number of segments aggregated. */
- 	u16	count;
- 
--	/* Used in ipv6_gro_receive() and foo-over-udp and esp-in-udp */
--	u16	proto;
-+	/* L3 offsets */
-+	union {
-+		struct {
-+			u16 network_offset;
-+			u16 inner_network_offset;
-+		};
-+		u16 network_offsets[2];
-+	};
- 
--	u16	pad;
-+	u32	pad0;
-+
-+	/* used to support CHECKSUM_COMPLETE for tunneling protocols */
-+	__wsum	csum;
-+
-+	u32	pad1;
- 
- /* Used in napi_gro_cb::free */
- #define NAPI_GRO_FREE             1
-@@ -84,17 +97,10 @@ struct napi_gro_cb {
- 		u8	is_flist:1;
- 	);
- 
--	/* used to support CHECKSUM_COMPLETE for tunneling protocols */
--	__wsum	csum;
-+	/* Used in ipv6_gro_receive() and foo-over-udp and esp-in-udp */
-+	u16	proto;
- 
--	/* L3 offsets */
--	union {
--		struct {
--			u16 network_offset;
--			u16 inner_network_offset;
--		};
--		u16 network_offsets[2];
--	};
-+	u16	pad;
- };
- 
- #define NAPI_GRO_CB(skb) ((struct napi_gro_cb *)(skb)->cb)
-diff --git a/include/net/sch_generic.h b/include/net/sch_generic.h
-index 1acaadb3e..f5ff9684a 100644
---- a/include/net/sch_generic.h
-+++ b/include/net/sch_generic.h
-@@ -460,9 +460,12 @@ struct qdisc_skb_cb {
- 	unsigned char		data[QDISC_CB_PRIV_LEN];
- 
- 	u16			slave_dev_queue_mapping;
--	u8			post_ct:1;
--	u8			post_ct_snat:1;
--	u8			post_ct_dnat:1;
-+	struct_group(ct_flags,
-+		u8	post_ct:1;
-+		u8	post_ct_snat:1;
-+		u8	post_ct_dnat:1;
-+		u8	post_ct_seen:1;
-+	);
- };
- 
- typedef void tcf_chain_head_change_t(struct tcf_proto *tp_head, void *priv);
-diff --git a/net/core/dev.c b/net/core/dev.c
-index 4697b8197..262d09417 100644
---- a/net/core/dev.c
-+++ b/net/core/dev.c
-@@ -4630,6 +4630,9 @@ static int tc_run(struct tcx_entry *entry, struct sk_buff *skb,
- 
- 	tc_skb_cb(skb)->mru = 0;
- 	qdisc_skb_cb(skb)->post_ct = false;
-+	qdisc_skb_cb(skb)->post_ct_snat = false;
-+	qdisc_skb_cb(skb)->post_ct_dnat = false;
-+	skb->tc_ct_valid = false;
- 	tcf_set_drop_reason(skb, *drop_reason);
- 
- 	mini_qdisc_bstats_cpu_update(miniq, skb);
-diff --git a/net/core/gro.c b/net/core/gro.c
-index 1241b23d6..1f9c5cb2b 100644
---- a/net/core/gro.c
-+++ b/net/core/gro.c
-@@ -1,12 +1,20 @@
- // SPDX-License-Identifier: GPL-2.0-or-later
- #include <net/psp.h>
- #include <net/gro.h>
-+#include <net/sch_generic.h>
- #include <net/dst_metadata.h>
- #include <net/busy_poll.h>
- #include <trace/events/net.h>
- #include <linux/skbuff_ref.h>
- 
- #define MAX_GRO_SKBS 8
-+#define GRO_TC_OVERLAP(gro_field, tc_field) \
-+	BUILD_BUG_ON(offsetof(struct napi_gro_cb, gro_field) < \
-+		     offsetof(struct tc_skb_cb, tc_field) + \
-+		     sizeof_field(struct tc_skb_cb, tc_field) && \
-+		     offsetof(struct tc_skb_cb, tc_field) < \
-+		     offsetof(struct napi_gro_cb, gro_field) + \
-+		     sizeof_field(struct napi_gro_cb, gro_field))
- 
- static DEFINE_SPINLOCK(offload_lock);
- 
-@@ -283,6 +291,33 @@ static void gro_complete(struct gro_node *gro, struct sk_buff *skb)
- 	int err = -ENOENT;
- 
- 	BUILD_BUG_ON(sizeof(struct napi_gro_cb) > sizeof(skb->cb));
-+	BUILD_BUG_ON(offsetof(struct napi_gro_cb, network_offsets) != 24);
-+	BUILD_BUG_ON(offsetof(struct napi_gro_cb, zeroed) != 40);
-+	BUILD_BUG_ON(offsetof(struct napi_gro_cb, proto) != 44);
-+	GRO_TC_OVERLAP(prefix, qdisc_cb.ct_flags);
-+	GRO_TC_OVERLAP(data_offset, qdisc_cb.ct_flags);
-+	GRO_TC_OVERLAP(flush, qdisc_cb.ct_flags);
-+	GRO_TC_OVERLAP(count, qdisc_cb.ct_flags);
-+	GRO_TC_OVERLAP(network_offsets, qdisc_cb.ct_flags);
-+	GRO_TC_OVERLAP(csum, qdisc_cb.ct_flags);
-+	GRO_TC_OVERLAP(zeroed, qdisc_cb.ct_flags);
-+	GRO_TC_OVERLAP(proto, qdisc_cb.ct_flags);
-+	GRO_TC_OVERLAP(prefix, zone);
-+	GRO_TC_OVERLAP(data_offset, zone);
-+	GRO_TC_OVERLAP(flush, zone);
-+	GRO_TC_OVERLAP(count, zone);
-+	GRO_TC_OVERLAP(network_offsets, zone);
-+	GRO_TC_OVERLAP(csum, zone);
-+	GRO_TC_OVERLAP(zeroed, zone);
-+	GRO_TC_OVERLAP(proto, zone);
-+	GRO_TC_OVERLAP(prefix, mru);
-+	GRO_TC_OVERLAP(data_offset, mru);
-+	GRO_TC_OVERLAP(flush, mru);
-+	GRO_TC_OVERLAP(count, mru);
-+	GRO_TC_OVERLAP(network_offsets, mru);
-+	GRO_TC_OVERLAP(csum, mru);
-+	GRO_TC_OVERLAP(zeroed, mru);
-+	GRO_TC_OVERLAP(proto, mru);
- 
- 	if (NAPI_GRO_CB(skb)->count == 1) {
- 		skb_shinfo(skb)->gso_size = 0;
-diff --git a/net/sched/act_ct.c b/net/sched/act_ct.c
-index 7602733d7..e8cdad541 100644
---- a/net/sched/act_ct.c
-+++ b/net/sched/act_ct.c
-@@ -1003,8 +1003,19 @@ TC_INDIRECT_SCOPE int tcf_ct_act(struct sk_buff *skb, const struct tc_action *a,
- 	tcf_lastuse_update(&c->tcf_tm);
- 	tcf_action_update_bstats(&c->common, skb);
- 
-+	if (!qdisc_skb_cb(skb)->post_ct_seen) {
-+		qdisc_skb_cb(skb)->post_ct = false;
-+		qdisc_skb_cb(skb)->post_ct_snat = false;
-+		qdisc_skb_cb(skb)->post_ct_dnat = false;
-+		qdisc_skb_cb(skb)->post_ct_seen = true;
-+		skb->tc_ct_valid = false;
-+	}
-+
- 	if (clear) {
- 		qdisc_skb_cb(skb)->post_ct = false;
-+		qdisc_skb_cb(skb)->post_ct_snat = false;
-+		qdisc_skb_cb(skb)->post_ct_dnat = false;
-+		skb->tc_ct_valid = false;
- 		ct = nf_ct_get(skb, &ctinfo);
- 		if (ct) {
- 			nf_reset_ct(skb);
-@@ -1144,6 +1155,7 @@ TC_INDIRECT_SCOPE int tcf_ct_act(struct sk_buff *skb, const struct tc_action *a,
- 	skb_push_rcsum(skb, nh_ofs);
- 
- 	qdisc_skb_cb(skb)->post_ct = true;
-+	skb->tc_ct_valid = true;
- 	tc_skb_cb(skb)->zone = p->zone;
- out_clear:
- 	if (defrag)
-diff --git a/net/sched/cls_api.c b/net/sched/cls_api.c
-index bd0d635fe..50cfe746c 100644
---- a/net/sched/cls_api.c
-+++ b/net/sched/cls_api.c
-@@ -1825,6 +1825,7 @@ int tcf_classify(struct sk_buff *skb,
- #if !IS_ENABLED(CONFIG_NET_TC_SKB_EXT)
- 	u32 last_executed_chain = 0;
- 
-+	qdisc_skb_cb(skb)->post_ct_seen = false;
- 	return __tcf_classify(skb, tp, tp, res, compat_mode, NULL, 0,
- 			      &last_executed_chain);
- #else
-@@ -1835,6 +1836,7 @@ int tcf_classify(struct sk_buff *skb,
- 	int act_index = 0;
- 	int ret;
- 
-+	qdisc_skb_cb(skb)->post_ct_seen = false;
- 	if (block) {
- 		ext = skb_ext_find(skb, TC_SKB_EXT);
- 
-@@ -1887,10 +1889,13 @@ int tcf_classify(struct sk_buff *skb,
- 			}
- 			ext->chain = last_executed_chain;
- 			ext->mru = cb->mru;
--			ext->post_ct = qdisc_skb_cb(skb)->post_ct;
--			ext->post_ct_snat = qdisc_skb_cb(skb)->post_ct_snat;
--			ext->post_ct_dnat = qdisc_skb_cb(skb)->post_ct_dnat;
--			ext->zone = cb->zone;
-+			ext->post_ct = qdisc_skb_cb(skb)->post_ct_seen &&
-+				skb->tc_ct_valid && qdisc_skb_cb(skb)->post_ct;
-+			ext->post_ct_snat = ext->post_ct &&
-+				qdisc_skb_cb(skb)->post_ct_snat;
-+			ext->post_ct_dnat = ext->post_ct &&
-+				qdisc_skb_cb(skb)->post_ct_dnat;
-+			ext->zone = ext->post_ct ? cb->zone : 0;
- 		}
- 	}
- 
-diff --git a/net/sched/cls_flower.c b/net/sched/cls_flower.c
-index 23eba4a00..f7a2eff75 100644
---- a/net/sched/cls_flower.c
-+++ b/net/sched/cls_flower.c
-@@ -322,8 +322,8 @@ TC_INDIRECT_SCOPE int fl_classify(struct sk_buff *skb,
- 				  struct tcf_result *res)
- {
- 	struct cls_fl_head *head = rcu_dereference_bh(tp->root);
--	bool post_ct = qdisc_skb_cb(skb)->post_ct;
--	u16 zone = tc_skb_cb(skb)->zone;
-+	bool post_ct = skb->tc_ct_valid && qdisc_skb_cb(skb)->post_ct;
-+	u16 zone = post_ct ? tc_skb_cb(skb)->zone : 0;
- 	struct fl_flow_key skb_key;
- 	struct fl_flow_mask *mask;
- 	struct cls_fl_filter *f;
+Best regards,
+--  
+Dickson Wu <dickson.wu@certik.com>
+
