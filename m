@@ -1,10 +1,10 @@
 From: Igor Velkov <iav@iav.lv>
-Date: Fri, 11 Dec 2026 02:14:18 +0000
-Subject: [PATCH 5/6] cmd: lwip: wget: decompress while downloading
+Date: Fri, 11 Dec 2026 02:14:19 +0000
+Subject: [PATCH 6/6] cmd: add zstdwrite
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261211-b4-wget-unpack-v1-5-f1224fdfb171@iav.lv>
+Message-Id: <20261211-b4-wget-unpack-v1-6-f1224fdfb171@iav.lv>
 References: <20261211-b4-wget-unpack-v1-0-f1224fdfb171@iav.lv>
 In-Reply-To: <20261211-b4-wget-unpack-v1-0-f1224fdfb171@iav.lv>
 To: Jerome Forissier <jerome.forissier@arm.com>, 
@@ -16,305 +16,422 @@ Cc: Simon Glass <sjg@chromium.org>,
  James Hilliard <james.hilliard1@gmail.com>, u-boot@lists.u-boot-project.org, 
  Igor Velkov <iav@iav.lv>
 X-Mailer: b4 0.13.0
-X-Developer-Signature: v=1; a=openpgp-sha256; l=11435; i=iav@iav.lv;
- h=from:subject:message-id; bh=TZXErd/D0CsD0X9z/m2mL9C9fOiRePO3zAoHQDduJxw=;
- b=owGbwMvMwCVmNH1q96v4SmbG02pJDNnSMZXbGr8c3jmp2+ib6n4Zt75bjXEWRx1Z7klJ6Vrfc
- v29mKepo5SFQYyLQVZMkWXCIY1bGUuu/vX3MH8AM4eVCWQIAxenAExk31NGhhltgm+EKhcySTYE
- qbtvuf38U/M+1S/iFzylf/1fyL2MK4Xhf9nWhAwRzgN/Nm73WPu4cJHcr/+pvuc+ueYunRUXWBp
- 1lhkA
+X-Developer-Signature: v=1; a=openpgp-sha256; l=14211; i=iav@iav.lv;
+ h=from:subject:message-id; bh=PSxRQltwssvXdt1MUfmMreSn7R87QR5pjmSc/qGnJrY=;
+ b=owGbwMvMwCVmNH1q96v4SmbG02pJDNnSMZXCeZGStnLLkrg+vojg7/xg/Xxe41vO//s8TE3nL
+ D0RoOvTUcrCIMbFICumyDLhkMatjCVX//p7mD+AmcPKBDKEgYtTACYy35jhf3TL1Ty+7rbUVe9d
+ Z0lftVoQIXJn1eHwP59DvXS32zYWeTL8T/fy/7zQaHpcd8iWKLEc+9SMBxkLtmY5ScTNeWVxRCm
+ RCwA=
 X-Developer-Key: i=iav@iav.lv; a=openpgp;
  fpr=90C228DA68A4D5FD4F4837E03297958BEA5F7903
 X-Endpoint-Received: by B4 Relay for iav@iav.lv/default with auth_id=1060
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-Add -d none|gz|zstd, which decompresses the download as it arrives and
-writes out only the result: to the block device that -o names, or else
-into memory at the load address. The compressed file is never kept, so
-a compressed disk image can go straight from the server to the disk.
+Add zstdwrite, which decompresses a zstd image in memory and writes it
+to a block device or a partition of it, as gzwrite does for gzip. Only
+the compressed image has to be in memory, and the target is named as for
+wget -o, so that a partition can be given by number or by name.
 
-In memory the output goes as far as LMB lets a download go, and
-fileaddr and filesize describe the output. Such a download does not set
-the EFI boot device, so its stale value is cleared: bootefi needs the
-address and size. As with a plain download, an empty result does not
-start autostart. With -o, the length of compressed data does not bound
-the output, so the early check against the target area applies only to
--d none and to no -d at all.
+The image is reserved in LMB first, so that a zstd window which has to
+come from LMB does not land on it. LMB reserves all of it or nothing: an
+image in RAM that it refuses is refused too, and one outside RAM, such
+as in flash, is decoded as it is. Ctrl-C stops the command between two
+pieces of 64 KiB of input. The test writes an image
+1 KiB into mmc2 and checks the data, the block before it and the padding
+after it, and refuses numbers that are not hex or do not fit 64 bits.
 
 Signed-off-by: Igor Velkov <iav@iav.lv>
 ---
- cmd/Kconfig            |  6 ++--
- cmd/lwip/wget.c        | 89 +++++++++++++++++++++++++++++++++++++++++---------
- doc/usage/cmd/wget.rst | 44 +++++++++++++++++++++++--
- 3 files changed, 120 insertions(+), 19 deletions(-)
+ cmd/Kconfig                 |  10 ++++
+ cmd/Makefile                |   1 +
+ cmd/zstdwrite.c             | 115 ++++++++++++++++++++++++++++++++++++++++++++
+ configs/sandbox_defconfig   |   3 +-
+ doc/usage/cmd/zstdwrite.rst |  77 +++++++++++++++++++++++++++++
+ test/cmd/Makefile           |   1 +
+ test/cmd/zstdwrite.c        | 104 +++++++++++++++++++++++++++++++++++++++
+ 7 files changed, 309 insertions(+), 2 deletions(-)
 
 diff --git a/cmd/Kconfig b/cmd/Kconfig
-index 894fb776eeb..492b50bb45a 100644
+index 492b50bb45a..209dcc12acd 100644
 --- a/cmd/Kconfig
 +++ b/cmd/Kconfig
-@@ -2359,14 +2359,16 @@ config WGET_HTTPS
- 	  Enable TLS over http for wget.
- 
- config WGET_STREAM
--	bool "wget -o: write the download to a block device"
-+	bool "wget -o and -d: write or decompress the download as it arrives"
- 	depends on CMD_WGET && NET_LWIP && BLK && PARTITIONS
- 	default y
- 	select STREAM_SINK
+@@ -1118,6 +1118,16 @@ config CMD_UNZIP
  	help
- 	  Add wget options that write the download to a block device, or
- 	  a partition of it, while it arrives, so a disk image never has
--	  to fit in RAM.
-+	  to fit in RAM, and that decompress it on the way, to a block
-+	  device or into memory. STREAM_SINK_GZIP and STREAM_SINK_ZSTD
-+	  choose the formats.
+ 	  Uncompress a zip-compressed memory region.
  
- config WGET_CACERT
- 	bool "wget cacert"
-diff --git a/cmd/lwip/wget.c b/cmd/lwip/wget.c
-index 63f6cf4bd8f..6c185cb99ac 100644
---- a/cmd/lwip/wget.c
-+++ b/cmd/lwip/wget.c
-@@ -2,6 +2,7 @@
- /* Copyright (C) 2024-2025 Linaro Ltd. */
- 
- #include <command.h>
-+#include <efi_loader.h>
- #include <env.h>
- #include <image.h>
- #include <mapmem.h>
-@@ -18,7 +19,7 @@
- #include <linux/sizes.h>
- #endif
- 
--U_BOOT_CMD(wget, 9, 1, do_wget,
-+U_BOOT_CMD(wget, 11, 1, do_wget,
- 	   "boot image via network using HTTP/HTTPS protocol"
- #if defined(CONFIG_WGET_CACERT)
- 	   "\nwget cacert - configure wget root certificates"
-@@ -29,11 +30,14 @@ U_BOOT_CMD(wget, 9, 1, do_wget,
- 	   "    - load file"
- #if defined(CONFIG_WGET_STREAM)
- 	   "\nwget -o <interface> <dev>[.<hwpart>][:<part>|#<name>]\n"
--	   "     [-s offs] [-b wbuf] url\n"
-+	   "     [-s offs] [-b wbuf] [-d format] url\n"
- 	   "    - write the file to a block device while it arrives;\n"
- 	   "      without a partition to the whole device; offs is a byte\n"
- 	   "      offset (hex) into the device or partition; wbuf is the\n"
- 	   "      write buffer size (hex, default 100000)"
-+	   "\nwget -d format [loadAddress] url\n"
-+	   "    - decompress the file into memory while it arrives;\n"
-+	   "      format is none, gz or zstd, as the build supports"
- #endif
- #if defined(CONFIG_WGET_CACERT)
- 	   "\nwget cacert <address> <length>\n"
-@@ -225,9 +229,13 @@ static int parse_hex_u64(const char *str, u64 *val)
- 	return 0;
- }
- 
--/* Download @url and write it to a block device while it arrives. */
++config CMD_ZSTDWRITE
++	bool "zstdwrite"
++	depends on BLK && PARTITIONS && LMB
++	select STREAM_SINK
++	select STREAM_SINK_ZSTD
++	help
++	  Decompress a zstd image from memory and write it to a block
++	  device or a partition of it, as gzwrite does for gzip. The image
++	  may be larger than RAM once decompressed.
++
+ config CMD_ZIP
+ 	bool "zip"
+ 	select GZIP_COMPRESSED
+diff --git a/cmd/Makefile b/cmd/Makefile
+index 7c3db81e524..24e25f2db78 100644
+--- a/cmd/Makefile
++++ b/cmd/Makefile
+@@ -203,6 +203,7 @@ obj-$(CONFIG_CMD_UPL) += upl.o
+ obj-$(CONFIG_CMD_VIRTIO) += virtio.o
+ obj-$(CONFIG_CMD_WDT) += wdt.o
+ obj-$(CONFIG_CMD_LZMADEC) += lzmadec.o
++obj-$(CONFIG_CMD_ZSTDWRITE) += zstdwrite.o
+ obj-$(CONFIG_CMD_UFS) += ufs.o
+ obj-$(CONFIG_CMD_USB) += usb.o disk.o
+ obj-$(CONFIG_CMD_VIDCONSOLE) += video.o
+diff --git a/cmd/zstdwrite.c b/cmd/zstdwrite.c
+new file mode 100644
+index 00000000000..085a1849f05
+--- /dev/null
++++ b/cmd/zstdwrite.c
+@@ -0,0 +1,115 @@
++// SPDX-License-Identifier: GPL-2.0+
 +/*
-+ * Download @url and write it, decoded from @format, while it arrives: to a
-+ * block device when @ifname is set, else into memory at @dst_addr.
++ * Decompress a zstd image from memory onto a block device
 + */
- static int wget_stream(const char *ifname, const char *dev_part, u64 offs,
--		       ulong wbuf, char *url)
-+		       ulong wbuf, enum sink_format format, ulong dst_addr,
-+		       char *url, u64 *written)
- {
- 	struct wget_http_info info = {
- 		.method = WGET_HTTP_METHOD_GET,
-@@ -240,15 +248,29 @@ static int wget_stream(const char *ifname, const char *dev_part, u64 offs,
- 	u64 outlen;
- 	int ret;
- 
--	if (sink_blk_area(ifname, dev_part, offs, &dev, &start, &count))
--		return CMD_RET_FAILURE;
--	s = sink_to_blk(dev, start, count, wbuf);
-+	if (ifname) {
-+		if (sink_blk_area(ifname, dev_part, offs, &dev, &start, &count))
-+			return CMD_RET_FAILURE;
-+		s = sink_to_blk(dev, start, count, wbuf);
-+	} else {
-+		/* as far as LMB lets the output go, as for any download */
-+		s = sink_to_mem(dst_addr, ULONG_MAX - dst_addr);
++
++#include <command.h>
++#include <console.h>
++#include <limits.h>
++#include <lmb.h>
++#include <mapmem.h>
++#include <stream_sink.h>
++#include <vsprintf.h>
++#include <asm/global_data.h>
++#include <linux/ctype.h>
++#include <linux/errno.h>
++#include <linux/kernel.h>
++#include <linux/sizes.h>
++
++/* input fed to the decoder between two checks for Ctrl-C */
++#define PIECE	SZ_64K
++
++DECLARE_GLOBAL_DATA_PTR;
++
++/*
++ * Parse a hex number of 1 to 16 digits, with or without 0x; 0 on success.
++ * simple_strtoull() alone takes "0x" for 0 and wraps a longer number.
++ */
++static int zstdwrite_hex(const char *str, u64 *val)
++{
++	const char *digits = str;
++	char *end;
++
++	if (digits[0] == '0' && tolower(digits[1]) == 'x')
++		digits += 2;
++	*val = simple_strtoull(str, &end, 16);
++	if (end == digits || end - digits > 16 || *end)
++		return -EINVAL;
++
++	return 0;
++}
++
++static int do_zstdwrite(struct cmd_tbl *cmdtp, int flag, int argc,
++			char *const argv[])
++{
++	u64 addr, len, wbuf = SZ_1M, offs = 0, done, n, outlen;
++	struct stream_sink *s;
++	lbaint_t start, count;
++	struct blk_desc *dev;
++	const u8 *src;
++	int ret = 0;
++
++	if (argc < 5 || zstdwrite_hex(argv[3], &addr) ||
++	    zstdwrite_hex(argv[4], &len) ||
++	    (argc > 5 && zstdwrite_hex(argv[5], &wbuf)) ||
++	    (argc > 6 && zstdwrite_hex(argv[6], &offs)) ||
++	    addr > ULONG_MAX || len > ULONG_MAX - addr || wbuf > ULONG_MAX)
++		return CMD_RET_USAGE;
++	if (sink_blk_area(argv[1], argv[2], offs, &dev, &start, &count))
++		return CMD_RET_FAILURE;
++
++	/*
++	 * Keep the zstd window, which may come from LMB, off the input. LMB
++	 * reserves all of it or nothing, and gives out no memory outside
++	 * ram_base..ram_top: an input it refuses is used only if none of it
++	 * lies there, such as one in flash.
++	 */
++	if (lmb_read_check(addr, len) && addr < gd->ram_top &&
++	    addr + len > gd->ram_base) {
++		printf("zstdwrite: cannot reserve the input at %#llx in LMB\n",
++		       addr);
++		return CMD_RET_FAILURE;
 +	}
- 	if (!s)
- 		return CMD_RET_FAILURE;
-+	if (sink_set_format(s, format)) {
++
++	s = sink_to_blk(dev, start, count, wbuf);
++	if (!s)
++		return CMD_RET_FAILURE;
++	if (sink_set_format(s, SINK_ZSTD)) {
 +		sink_abort(s);
 +		return CMD_RET_FAILURE;
 +	}
- 
--	/* refuse a file that cannot fit before any of it is written */
--	info.buffer_size = (u64)count * dev->blksz;
--	info.check_buffer_size = true;
-+	/*
-+	 * Refuse a file that cannot fit before any of it is written. The
-+	 * length of compressed data does not tell the length of the output.
-+	 */
-+	if (ifname && format == SINK_RAW) {
-+		info.buffer_size = (u64)count * dev->blksz;
-+		info.check_buffer_size = true;
++
++	src = map_sysmem(addr, len);
++	for (done = 0; done < len && !ret; done += n) {
++		n = min(len - done, (u64)PIECE);
++		ret = sink_write(s, src + done, n);
++		/* after the last piece only the finish is left: no stop there */
++		if (!ret && done + n < len && ctrlc()) {
++			puts("abort\n");
++			ret = -EINTR;
++		}
 +	}
- 	info.sink_priv = s;
- 	ret = wget_request(0, url, &info);
- 	wget_info = &default_wget_info;
-@@ -261,13 +283,21 @@ static int wget_stream(const char *ifname, const char *dev_part, u64 offs,
- 	if (sink_finish(s, &outlen))
- 		return CMD_RET_FAILURE;
- 
--	/* the file is not in memory: no fileaddr goes with this filesize */
- 	snprintf(size, sizeof(size), "%llx", outlen);
--	if (env_set("filesize", size) || env_set("fileaddr", NULL)) {
--		log_err("Could not set filesize or delete fileaddr\n");
-+	if (ifname) {
-+		/* the file is not in memory: no fileaddr goes with this filesize */
-+		ret = env_set("filesize", size) || env_set("fileaddr", NULL);
-+	} else {
-+		ret = env_set("filesize", size) ||
-+		      env_set_hex("fileaddr", dst_addr);
-+	}
++	unmap_sysmem(src);
++
 +	if (ret) {
-+		log_err("Could not set filesize or fileaddr\n");
- 		return CMD_RET_FAILURE;
- 	}
- 	printf("%llu bytes written\n", outlen);
-+	if (written)
-+		*written = outlen;
- 
- 	return CMD_RET_SUCCESS;
- }
-@@ -284,6 +314,8 @@ int do_wget(struct cmd_tbl *cmdtp, int flag, int argc, char * const argv[])
- 	u64 offs = 0, val;
- 	ulong wbuf = SZ_1M;
- 	bool has_offs = false, has_wbuf = false;
-+	int format = -1;
-+	u64 written;
- #endif
- 
- 	wget_info = &default_wget_info;
-@@ -308,8 +340,14 @@ int do_wget(struct cmd_tbl *cmdtp, int flag, int argc, char * const argv[])
- 			has_wbuf = true;
- 			argc -= 2;
- 			argv += 2;
-+		} else if (!strcmp(argv[1], "-d") && argc > 2 && format < 0) {
-+			format = sink_format_parse(argv[2]);
-+			if (format < 0)
-+				return CMD_RET_USAGE;
-+			argc -= 2;
-+			argv += 2;
- 		} else if (!strcmp(argv[1], "-o") || !strcmp(argv[1], "-s") ||
--			   !strcmp(argv[1], "-b")) {
-+			   !strcmp(argv[1], "-b") || !strcmp(argv[1], "-d")) {
- 			return CMD_RET_USAGE;
- 		} else {
- 			/* a path that starts with '-' */
-@@ -321,6 +359,13 @@ int do_wget(struct cmd_tbl *cmdtp, int flag, int argc, char * const argv[])
- 		return CMD_RET_USAGE;
- 	if (ifname && argc != 2)
- 		return CMD_RET_USAGE;
-+	/*
-+	 * -d downloads a file: it does not go with the cacert subcommand,
-+	 * which takes the forms that the checks below take
-+	 */
-+	if (format >= 0 && (argc == 3 || argc == 4) &&
-+	    !strncmp(argv[1], "cacert", strlen("cacert")))
-+		return CMD_RET_USAGE;
- 	/* an empty line must not write the device again */
- 	if (ifname && (flag & CMD_FLAG_REPEAT))
- 		return CMD_RET_SUCCESS;
-@@ -362,7 +407,21 @@ int do_wget(struct cmd_tbl *cmdtp, int flag, int argc, char * const argv[])
- 
- #if CONFIG_IS_ENABLED(WGET_STREAM)
- 	if (ifname)
--		return wget_stream(ifname, dev_part, offs, wbuf, nurl);
-+		return wget_stream(ifname, dev_part, offs, wbuf,
-+				   format < 0 ? SINK_RAW : format, 0, nurl, NULL);
-+	if (format >= 0) {
-+		if (wget_stream(NULL, NULL, 0, 0, format, dst_addr, nurl,
-+				&written))
-+			return CMD_RET_FAILURE;
-+		/* the EFI boot device must not describe an earlier download */
-+		efi_clear_bootdev();
-+		/* nothing to boot, as for an empty plain download */
-+		if (!written)
-+			return CMD_RET_SUCCESS;
-+		image_load_addr = dst_addr;
-+		/* argv[0] is past the options here */
-+		return bootm_maybe_autostart(cmdtp, cmdtp->name);
++		sink_abort(s);
++		return CMD_RET_FAILURE;
 +	}
- #endif
- 
- 	if (wget_do_request(dst_addr, nurl))
-diff --git a/doc/usage/cmd/wget.rst b/doc/usage/cmd/wget.rst
-index d14b70844c7..c12c6a39e85 100644
---- a/doc/usage/cmd/wget.rst
-+++ b/doc/usage/cmd/wget.rst
-@@ -16,7 +16,8 @@ Synopsis
-     wget cacert none|optional|required  # lwIP only
-     wget cacert <address> <size>        # lwIP only
-     wget -o <interface> <dev>[.<hwpart>][:<part>|#<name>]
--         [-s offs] [-b wbuf] url        # lwIP only
-+         [-s offs] [-b wbuf] [-d format] url  # lwIP only
-+    wget -d format [address] url        # lwIP only
- 
- 
- Description
-@@ -121,6 +122,43 @@ bytes written and deletes fileaddr. Each option may be given once.
- 
- -s and -b need -o; a download into memory goes to the address given.
- 
-+Decompressing while downloading (lwIP only)
-+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
++	if (sink_finish(s, &outlen))
++		return CMD_RET_FAILURE;
++	printf("%llu bytes written\n", outlen);
 +
-+With -d, wget decompresses the file as it arrives and writes out only the
-+result, to the block device that -o names or else into memory. The
-+compressed file is never kept: with -o neither it nor the output has to fit
-+in RAM, and in memory only the output has to.
++	return CMD_RET_SUCCESS;
++}
 +
-+\-d format
-+    format of the file: none, gz or zstd. gz takes one or more gzip members
-+    and zstd one or more zstd frames, one after the other. none writes the
-+    file as it is. A format that the build cannot decode is refused.
++U_BOOT_CMD(
++	zstdwrite, 7, 0, do_zstdwrite,
++	"decompress zstd from memory and write it to a block device",
++	"<interface> <dev>[.<hwpart>][:<part>|#<name>] <addr> <length>\n"
++	"    [wbuf=100000 [offs=0]]\n"
++	"\twithout a partition, zstdwrite writes to the whole device\n"
++	"\twbuf is the size in bytes (hex) of the write buffer,\n"
++	"\t\ta multiple of the block size\n"
++	"\toffs is the output start offset in bytes (hex) into the\n"
++	"\t\tdevice or partition, a multiple of the block size"
++);
+diff --git a/configs/sandbox_defconfig b/configs/sandbox_defconfig
+index 6e92e22c96f..5330de09733 100644
+--- a/configs/sandbox_defconfig
++++ b/configs/sandbox_defconfig
+@@ -81,6 +81,7 @@ CONFIG_CMD_MD5SUM=y
+ CONFIG_CMD_MEM_SEARCH=y
+ CONFIG_CMD_MX_CYCLIC=y
+ CONFIG_CMD_MEMTEST=y
++CONFIG_CMD_ZSTDWRITE=y
+ CONFIG_CMD_ZIP=y
+ CONFIG_CMD_CLK=y
+ CONFIG_CMD_DEMO=y
+@@ -411,9 +412,7 @@ CONFIG_ECDSA_VERIFY=y
+ CONFIG_RSASSA_PSS=y
+ CONFIG_TPM=y
+ CONFIG_TPM_AUTOSTART=y
+-CONFIG_STREAM_SINK=y
+ CONFIG_STREAM_SINK_GZIP=y
+-CONFIG_STREAM_SINK_ZSTD=y
+ CONFIG_ERRNO_STR=y
+ CONFIG_GETOPT=y
+ CONFIG_TEST_FDTDEC=y
+diff --git a/doc/usage/cmd/zstdwrite.rst b/doc/usage/cmd/zstdwrite.rst
+new file mode 100644
+index 00000000000..7728447eb8b
+--- /dev/null
++++ b/doc/usage/cmd/zstdwrite.rst
+@@ -0,0 +1,77 @@
++.. SPDX-License-Identifier: GPL-2.0+:
 +
-+Output stops with an error where it would not fit: at the end of the target
-+area of -o, or in memory where it reaches memory that LMB does not let a
-+download take, such as U-Boot itself, or the end of RAM. It may take memory
-+that a previous download used. A file that stops before the end of its last
-+member or frame
-+fails, and so does one whose checksum does not match, where the file carries
-+one; what was written before the error stays.
-+With -o, the length of a compressed file does not bound its output, so such
-+a file is not refused before the download begins.
++.. index::
++   single: zstdwrite (command)
 +
-+On success wget sets filesize to the number of bytes written; in memory it
-+sets fileaddr to the address, and with -o it deletes fileaddr. A file
-+decompressed into memory is not an EFI boot source: boot it with
-+"bootefi <address>:<size>". zstd needs a window as large as the first frame
-+asks for, up to 1 GiB; one that malloc() cannot hold comes from memory that
-+is free in LMB. A later frame that needs a larger window may fail.
++zstdwrite command
++=================
 +
-+Writing a compressed disk image to an eMMC, and a gzip file into memory:
++Synopsis
++--------
 +
 +::
 +
-+   => wget -d zstd -o mmc 0 http://192.168.1.65/disk.img.zst
-+   => wget -d gz ${loadaddr} http://192.168.1.65/Image.gz
++    zstdwrite <interface> <dev>[.<hwpart>][:<part>|#<name>] <addr> <length>
++              [wbuf [offs]]
 +
- 
- Examples
- --------
-@@ -272,7 +310,9 @@ To enable lwIP support set CONFIG_NET_LWIP=y. In this case, root certificates
- support can be enabled via CONFIG_WGET_BUILTIN_CACERT=y
- CONFIG_WGET_BUILTIN_CACERT_PATH=<some path> (for built-in certificates) and/or
- CONFIG_WGET_CACERT=y (for the wget cacert command). CONFIG_WGET_STREAM=y adds
--the -o, -s and -b options.
-+the -o, -s, -b and -d options; CONFIG_STREAM_SINK_GZIP=y and
-+CONFIG_STREAM_SINK_ZSTD=y let -d decode gz and zstd, and -d into memory needs
-+CONFIG_LMB=y.
- 
- TCP Selective Acknowledgments in the legacy network stack can be enabled via
- CONFIG_PROT_TCP_SACK=y. This will improve the download speed. Selective
++Description
++-----------
++
++The zstdwrite command decompresses a zstd image in memory and writes it to a
++block device, or a partition of it, as gzwrite does for gzip. Only the
++compressed image has to be in memory: the output goes to the device through
++the write buffer, so it may be larger than RAM.
++
++The image may hold more than one zstd frame; they are decoded one after the
++other. The decoder window is sized for the first frame, up to 1 GiB, so a
++later frame that needs a larger one may fail; a window that malloc() cannot
++hold comes from memory that is free in LMB. zstdwrite reserves the image in
++LMB first, so that the window does not land on it, and refuses an image in
++RAM that it cannot reserve; one outside RAM, such as in flash, is used as it
++is. zstdwrite pads the last partial block with zeroes. It fails when the
++image stops before the end of its last frame, when a checksum that the image
++carries does not match, and when the output does not fit in the target; what
++was written before the error stays. Ctrl-C stops it between two pieces of
++64 KiB of input, which may decompress to much more.
++
++interface, dev, hwpart, part, name
++    the target, given as for wget -o (see :doc:`wget`): without a partition
++    the whole device (or hardware partition), also when the device has a
++    partition table; with a partition number (hex) or name, that partition.
++
++addr
++    address (hex) of the image in memory
++
++length
++    size (hex) of the image in bytes
++
++wbuf
++    size (hex) of the write buffer, a multiple of the block size; 100000
++    (1 MiB) by default
++
++offs
++    byte offset (hex) into the target where the output starts, a multiple
++    of the block size; 0 by default
++
++Example
++-------
++
++::
++
++    => wget ${loadaddr} http://192.168.1.65/disk.img.zst
++    => zstdwrite mmc 0 ${loadaddr} ${filesize}
++    => zstdwrite mmc 0#rootfs ${loadaddr} ${filesize} 400000
++    => zstdwrite mmc 0 ${loadaddr} ${filesize} 100000 8000
++
++The second form writes into the partition named "rootfs" with a 4 MiB write
++buffer; the third writes 32 KiB into the device.
++
++Configuration
++-------------
++
++The command is available if CONFIG_CMD_ZSTDWRITE=y.
++
++Return value
++------------
++
++The return value $? is 0 (true) on success and 1 (false) on failure.
+diff --git a/test/cmd/Makefile b/test/cmd/Makefile
+index 9ecc665262a..de50ceeff8f 100644
+--- a/test/cmd/Makefile
++++ b/test/cmd/Makefile
+@@ -43,6 +43,7 @@ obj-$(CONFIG_CMD_PWM) += pwm.o
+ obj-$(CONFIG_CMD_READ) += rw.o
+ obj-$(CONFIG_CMD_SETEXPR) += setexpr.o
+ obj-$(CONFIG_CMD_TEMPERATURE) += temperature.o
++obj-$(CONFIG_CMD_ZSTDWRITE) += zstdwrite.o
+ ifeq ($(CONFIG_CMD_WDT)$(CONFIG_WDT_GPIO)$(CONFIG_WDT_SANDBOX),yyy)
+ obj-y += wdt.o
+ endif
+diff --git a/test/cmd/zstdwrite.c b/test/cmd/zstdwrite.c
+new file mode 100644
+index 00000000000..21f59eb20ac
+--- /dev/null
++++ b/test/cmd/zstdwrite.c
+@@ -0,0 +1,104 @@
++// SPDX-License-Identifier: GPL-2.0+
++/*
++ * Test for the zstdwrite command
++ */
++
++#include <blk.h>
++#include <command.h>
++#include <env.h>
++#include <mapmem.h>
++#include <part.h>
++#include <test/cmd.h>
++#include <test/test.h>
++#include <test/ut.h>
++#include <linux/string.h>
++
++/* 256 bytes from the generator below with seed 4, then zeroes, 4000 in all */
++#define VEC_LEN		4000
++#define VEC_FILLED	256
++
++/* zstd -19, with a checksum */
++static const u8 vec_zst[] = {
++	0x28, 0xb5, 0x2f, 0xfd, 0x64, 0xa0, 0x0e, 0x55, 0x08, 0x00, 0x14, 0x10,
++	0x00, 0x19, 0x66, 0xfb, 0x7f, 0x2f, 0x90, 0x82, 0x95, 0x42, 0x4b, 0x45,
++	0x79, 0x9d, 0x17, 0x67, 0xe5, 0xb5, 0x93, 0x80, 0x81, 0x29, 0xca, 0xf3,
++	0x10, 0x7a, 0x43, 0x0f, 0x5d, 0x8a, 0xc7, 0xe8, 0xe3, 0xd6, 0xf0, 0xf3,
++	0x3f, 0x73, 0x76, 0x64, 0x56, 0xca, 0x39, 0x48, 0x46, 0x13, 0x0e, 0x61,
++	0x0e, 0x92, 0x4a, 0xc5, 0xfc, 0x94, 0x0f, 0x35, 0xda, 0x28, 0x59, 0x3e,
++	0xd7, 0x9e, 0xc7, 0x12, 0x37, 0xc1, 0x2a, 0x24, 0xba, 0xd3, 0xcf, 0x85,
++	0xcd, 0x4d, 0x8c, 0x01, 0x73, 0x53, 0x8d, 0xf8, 0xf2, 0xf9, 0xdc, 0xfe,
++	0x3d, 0x38, 0xb1, 0x32, 0x25, 0xae, 0x7f, 0x5f, 0x3e, 0x19, 0xbb, 0xd4,
++	0x92, 0x92, 0x6a, 0x03, 0x08, 0x89, 0x71, 0xdc, 0x92, 0x84, 0x9c, 0xe7,
++	0x1a, 0x97, 0x6c, 0x24, 0x2a, 0xa2, 0xa1, 0xa3, 0x5d, 0x4d, 0x8a, 0xe2,
++	0x89, 0xc4, 0x0f, 0xe9, 0xaa, 0x33, 0x7b, 0x27, 0x8d, 0x00, 0x0a, 0x0b,
++	0x41, 0xcb, 0x36, 0x62, 0x3d, 0x27, 0xc2, 0x73, 0x51, 0x15, 0x83, 0xdc,
++	0x4e, 0x45, 0xf1, 0x2a, 0x74, 0x0b, 0x71, 0x3b, 0xa0, 0x22, 0x60, 0x54,
++	0x32, 0x24, 0xdf, 0x02, 0xbf, 0xc5, 0x61, 0xb1, 0x7c, 0xd3, 0xf5, 0x0e,
++	0x65, 0xee, 0x54, 0x1c, 0x30, 0x07, 0xaa, 0x18, 0xf5, 0x99, 0x25, 0x0e,
++	0x9a, 0xaa, 0x3e, 0x37, 0x00, 0x80, 0xca, 0x19, 0xef, 0x24, 0xbf, 0x5d,
++	0xc2, 0x98, 0xc7, 0x6f, 0xd2, 0xd7, 0x87, 0xd8, 0xa3, 0x91, 0xac, 0x5b,
++	0xd1, 0xa3, 0xba, 0xd1, 0xb8, 0x58, 0x93, 0xc4, 0xe6, 0x62, 0xca, 0xce,
++	0x42, 0x96, 0xa5, 0xb0, 0xf9, 0x6b, 0xf4, 0x31, 0x2c, 0x30, 0x94, 0xbd,
++	0x5a, 0x10, 0xc2, 0xb9, 0x8f, 0xc8, 0x21, 0xa7, 0x4a, 0x22, 0x89, 0xfe,
++	0x2f, 0x38, 0x95, 0xc7, 0x71, 0x6a, 0xeb, 0xf7, 0xfd, 0x1c, 0x4a, 0x8f,
++	0x67, 0x30, 0x55, 0x76, 0x00, 0x01, 0x00, 0x01, 0x9c, 0xf6, 0xc1, 0x14,
++	0x5c, 0x1b, 0x4e, 0x70,
++};
++
++static void fill(u8 *buf, size_t len, unsigned int seed)
++{
++	while (len--) {
++		*buf++ = seed >> 16;
++		seed = seed * 1103515245 + 12345;
++	}
++}
++
++static int cmd_test_zstdwrite(struct unit_test_state *uts)
++{
++	ulong addr = env_get_ulong("loadaddr", 16, 0);
++	u8 back[4608], head[VEC_FILLED];
++	struct blk_desc *desc;
++	u8 *in;
++
++	ut_asserteq(2, blk_get_device_by_str("mmc", "2", &desc));
++	in = map_sysmem(addr, sizeof(vec_zst));
++	memcpy(in, vec_zst, sizeof(vec_zst));
++
++	/* 1 KiB into the device, through a 1 KiB write buffer */
++	memset(back, 0xff, sizeof(back));
++	ut_asserteq(sizeof(back) / 512, blk_dwrite(desc, 1, 9, back));
++	ut_assertok(run_commandf("zstdwrite mmc 2 %lx %zx 400 400", addr,
++				 sizeof(vec_zst)));
++	ut_assert_nextline("%u bytes written", VEC_LEN);
++	ut_assert_console_end();
++	ut_asserteq(sizeof(back) / 512, blk_dread(desc, 1, 9, back));
++	fill(head, sizeof(head), 4);
++	/* block 1 lies before the offset and keeps what it held */
++	ut_assert(!memchr_inv(back, 0xff, 512));
++	ut_asserteq_mem(head, back + 512, VEC_FILLED);
++	/* the output, then the padding of its last block */
++	ut_assert(!memchr_inv(back + 512 + VEC_FILLED, 0, 4096 - VEC_FILLED));
++
++	/* arguments that are not hex numbers, or one too long to read */
++	ut_asserteq(1, run_commandf("zstdwrite mmc 2 %lx 12x", addr));
++	ut_assert_skip_to_line("Usage:");
++	console_record_reset();
++	ut_asserteq(1, run_commandf("zstdwrite mmc 2 %lx 0x", addr));
++	ut_assert_skip_to_line("Usage:");
++	console_record_reset();
++	ut_asserteq(1, run_commandf("zstdwrite mmc 2 %lx %zx 400 10000000000000000",
++				    addr, sizeof(vec_zst)));
++	ut_assert_skip_to_line("Usage:");
++	console_record_reset();
++
++	/* input that is not zstd */
++	in[0] ^= 1;
++	ut_asserteq(1, run_commandf("zstdwrite mmc 2 %lx %zx", addr,
++				    sizeof(vec_zst)));
++	console_record_reset();
++
++	unmap_sysmem(in);
++
++	return 0;
++}
++CMD_TEST(cmd_test_zstdwrite, UTF_CONSOLE | UTF_DM | UTF_SCAN_FDT);
 
 -- 
 2.43.0
