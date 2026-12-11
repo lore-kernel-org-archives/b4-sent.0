@@ -1,11 +1,11 @@
 From: "Gregory Price (Meta)" <gourry@gourry.net>
-Date: Fri, 11 Dec 2026 02:05:04 -0500
-Subject: [PATCH v7 18/65] mm/khugepaged: base the recommended
- min_free_kbytes on common memory
+Date: Fri, 11 Dec 2026 02:05:05 -0500
+Subject: [PATCH v7 19/65] mm: add folio_is_common_memory() and
+ page_is_common_memory()
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261211-private-numa-nodes-v7-18-1be29f58c80f@gourry.net>
+Message-Id: <20261211-private-numa-nodes-v7-19-1be29f58c80f@gourry.net>
 References: <20261211-private-numa-nodes-v7-0-1be29f58c80f@gourry.net>
 In-Reply-To: <20261211-private-numa-nodes-v7-0-1be29f58c80f@gourry.net>
 To: Yury Norov <yury.norov@gmail.com>, 
@@ -66,40 +66,56 @@ Cc: linux-kernel@vger.kernel.org, linux-mm@kvack.org,
  cgroups@vger.kernel.org, nvdimm@lists.linux.dev, 
  linux-kselftest@vger.kernel.org
 X-Mailer: b4 0.14.3
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1796972716; l=820;
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1796972716; l=1535;
  i=gourry@gourry.net; s=20261120; h=from:subject:message-id;
- bh=ZK88Rca63fW6Rz78dnK3rngTD73HUqCnKHeuoYtTHPE=;
- b=5voEvzyK5n6zRMUYFcjUdvdacpR1ZCKR6Mb013KiCu7jNPZX9eq0G8Lv9HvhFLN/ykhfPhXrk
- W2CkCLEyO5PCfcfOcp9nWV7i3wHBojziqeFKKTBTwNLNDk2CJ8pSZbh
+ bh=UqYFeE2ENFpzhWCfb9a161yFvjMVYDDfXFr/JL0sZAE=;
+ b=wcR3UukrfXQxGrZZE+vdkx7PRdC0hmkFlT8W84UzUp57fl18NdMGjwrPBkGaGNLTgyhPktGJw
+ zo/xjsB6jBsCK2TrnXlq5mk4G2CEjSdzE3FGGR392KclY+X8F3NbI5e
 X-Developer-Key: i=gourry@gourry.net; a=ed25519;
  pk=BZWDlx4htkR5KcvGjGtSDfx1tM0E5dlyBR43FEhjWVc=
 X-Endpoint-Received: by B4 Relay for gourry@gourry.net/20261120 with auth_id=1586
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-set_recommended_min_free_kbytes() reserves two pageblocks per populated
-zone to help THP allocations avoid fragmentation. The reserve serves
-ordinary allocations, which use only common memory, so count only the
-zones on N_MEMORY_COMMON nodes.
+N_MEMORY_COMMON decides where ordinary allocations and node-scoped
+services go, but MM services that walk folios reach them through page
+tables, physical addresses or LRU lists, whatever node they are on.
+
+Add folio_is_common_memory() and page_is_common_memory() for those
+services. ZONE_DEVICE folios are never common memory, so the helpers
+can replace the folio_is_zone_device() and page_is_zone_device() checks
+those services already make. Following commits convert them.
 
 Signed-off-by: Gregory Price (Meta) <gourry@gourry.net>
 ---
- mm/khugepaged.c | 3 +++
- 1 file changed, 3 insertions(+)
+ mm/internal.h | 15 +++++++++++++++
+ 1 file changed, 15 insertions(+)
 
-diff --git a/mm/khugepaged.c b/mm/khugepaged.c
-index 9826d5c8de84..cad9cb7b39ad 100644
---- a/mm/khugepaged.c
-+++ b/mm/khugepaged.c
-@@ -3151,6 +3151,9 @@ void set_recommended_min_free_kbytes(void)
- 	}
+diff --git a/mm/internal.h b/mm/internal.h
+index 1503ae305f75..c584651a1115 100644
+--- a/mm/internal.h
++++ b/mm/internal.h
+@@ -66,6 +66,21 @@ bool madvise_free_try_prepare_folio(struct folio *folio, int nr_mappings);
+ void node_set_memory_state(int nid);
+ void node_clear_memory_state(int nid);
  
- 	for_each_populated_zone(zone) {
-+		if (!node_state(zone_to_nid(zone), N_MEMORY_COMMON))
-+			continue;
++/*
++ * Common memory is available to generic MM services. ZONE_DEVICE folios do
++ * not qualify even when their NUMA node is common.
++ */
++static inline bool folio_is_common_memory(struct folio *folio)
++{
++	return !folio_is_zone_device(folio) &&
++	       node_state(folio_nid(folio), N_MEMORY_COMMON);
++}
 +
- 		/*
- 		 * We don't need to worry about fragmentation of
- 		 * ZONE_MOVABLE since it only has movable pages.
++static inline bool page_is_common_memory(struct page *page)
++{
++	return folio_is_common_memory(page_folio(page));
++}
++
+ /* mm/vmscan.c */
+ unsigned long zone_reclaimable_pages(struct zone *zone);
+ unsigned long try_to_free_pages(struct zonelist *zonelist, int order,
 
 -- 
 2.56.1
