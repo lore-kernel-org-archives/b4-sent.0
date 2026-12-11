@@ -1,11 +1,11 @@
 From: "Gregory Price (Meta)" <gourry@gourry.net>
-Date: Fri, 11 Dec 2026 02:04:55 -0500
-Subject: [PATCH v7 09/65] mm/damon: reject migration destinations outside
+Date: Fri, 11 Dec 2026 02:04:56 -0500
+Subject: [PATCH v7 10/65] sched/numa: restrict NUMA migration targets to
  common memory
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261211-private-numa-nodes-v7-9-1be29f58c80f@gourry.net>
+Message-Id: <20261211-private-numa-nodes-v7-10-1be29f58c80f@gourry.net>
 References: <20261211-private-numa-nodes-v7-0-1be29f58c80f@gourry.net>
 In-Reply-To: <20261211-private-numa-nodes-v7-0-1be29f58c80f@gourry.net>
 To: Yury Norov <yury.norov@gmail.com>, 
@@ -66,40 +66,46 @@ Cc: linux-kernel@vger.kernel.org, linux-mm@kvack.org,
  cgroups@vger.kernel.org, nvdimm@lists.linux.dev, 
  linux-kselftest@vger.kernel.org
 X-Mailer: b4 0.14.3
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1796972716; l=912;
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1796972716; l=1044;
  i=gourry@gourry.net; s=20261120; h=from:subject:message-id;
- bh=yC9XsvtNHjfZ2vcr6J/+jt57xpTh/yvc0ilnpp2BCZg=;
- b=UH87p6d4/77/HODE3ziSkRqGkGVDXya6SIzpTTwgLHIPf9qCKYueOxlzMqHJWl4KA3IQheJ9a
- yleZw3InMuaBZyML1zesvhUutm3jzP6YpS5DoRsm8x8scWuseOzG9r/
+ bh=9Z6Lf4blvN+MhTfgkTsgSh46IbP7f9DdJWoSv5FmwUY=;
+ b=hxSRoSUqPsJAyLnTSqH66ZCeE0WvTdgIzpifnnRlEPuzaRt0hVL6T331gDKAEzvzWAR4B1akM
+ ciFqHIftDzDD/RXyL6/G2C94m006cTdLPLOzOMKwDE9wewoo6RdQIFU
 X-Developer-Key: i=gourry@gourry.net; a=ed25519;
  pk=BZWDlx4htkR5KcvGjGtSDfx1tM0E5dlyBR43FEhjWVc=
 X-Endpoint-Received: by B4 Relay for gourry@gourry.net/20261120 with auth_id=1586
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-DAMOS migration actions move folios to a node the user picks. As with
-move_pages(2), the destination should be general purpose memory.
+should_numa_migrate_memory() refuses to migrate folios towards a
+memoryless node, since the migration can only fail; see
+commit 3fb43636876d ("sched/numa, mm: do not try to migrate memory to
+memoryless nodes").
 
-Reject a destination outside N_MEMORY_COMMON, exactly the same as a
-node without memory is rejected today.
+A node outside N_MEMORY_COMMON can have CPUs but has an empty
+__GFP_THISNODE zonelist, so a NUMA hinting fault from one of its CPUs
+would isolate the folio, fail to allocate the destination and put the
+folio back.
+
+Check N_MEMORY_COMMON instead.
 
 Signed-off-by: Gregory Price (Meta) <gourry@gourry.net>
 ---
- mm/damon/ops-common.c | 2 +-
+ kernel/sched/fair.c | 2 +-
  1 file changed, 1 insertion(+), 1 deletion(-)
 
-diff --git a/mm/damon/ops-common.c b/mm/damon/ops-common.c
-index adbdba6dc6da..c20b69658a38 100644
---- a/mm/damon/ops-common.c
-+++ b/mm/damon/ops-common.c
-@@ -515,7 +515,7 @@ unsigned long damon_migrate_pages(struct list_head *folio_list, int target_nid)
- 		return nr_migrated;
+diff --git a/kernel/sched/fair.c b/kernel/sched/fair.c
+index 8a55571b9719..bb01b6602411 100644
+--- a/kernel/sched/fair.c
++++ b/kernel/sched/fair.c
+@@ -2878,7 +2878,7 @@ bool should_numa_migrate_memory(struct task_struct *p, struct folio *folio,
+ 	/*
+ 	 * Cannot migrate to memoryless nodes.
+ 	 */
+-	if (!node_state(dst_nid, N_MEMORY))
++	if (!node_state(dst_nid, N_MEMORY_COMMON))
+ 		return false;
  
- 	if (target_nid < 0 || target_nid >= MAX_NUMNODES ||
--			!node_state(target_nid, N_MEMORY)) {
-+			!node_state(target_nid, N_MEMORY_COMMON)) {
- 		damon_putback_folio_list(folio_list);
- 		return nr_migrated;
- 	}
+ 	/*
 
 -- 
 2.56.1
