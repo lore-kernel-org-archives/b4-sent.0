@@ -1,11 +1,11 @@
 From: "Gregory Price (Meta)" <gourry@gourry.net>
-Date: Fri, 11 Dec 2026 02:05:48 -0500
-Subject: [PATCH v7 62/65] selftests/dax: test private kmem devices and
- services
+Date: Fri, 11 Dec 2026 02:05:49 -0500
+Subject: [PATCH v7 63/65] selftests/dax: test memory policy on private
+ nodes
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261211-private-numa-nodes-v7-62-1be29f58c80f@gourry.net>
+Message-Id: <20261211-private-numa-nodes-v7-63-1be29f58c80f@gourry.net>
 References: <20261211-private-numa-nodes-v7-0-1be29f58c80f@gourry.net>
 In-Reply-To: <20261211-private-numa-nodes-v7-0-1be29f58c80f@gourry.net>
 To: Yury Norov <yury.norov@gmail.com>, 
@@ -66,638 +66,1092 @@ Cc: linux-kernel@vger.kernel.org, linux-mm@kvack.org,
  cgroups@vger.kernel.org, nvdimm@lists.linux.dev, 
  linux-kselftest@vger.kernel.org
 X-Mailer: b4 0.14.3
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1796972717; l=20095;
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1796972717; l=33701;
  i=gourry@gourry.net; s=20261120; h=from:subject:message-id;
- bh=ArfNvFi0oY7KXUkyVc39hmK1xWQuHrZALmC7DqaPPiQ=;
- b=mqTcPGyNBdGeuL0wt3uoPH4GFCtMkX8IPy6ZS+Ho0rfZtnwH9SjcBkNXMtDPFYnBSVXnlC6XT
- 5xZ5ixGjRQlD8pQCZYGS1r/77eEvvpvdrJju2RsCK5hLdwn9uHZy+//
+ bh=/5FX3rVM21CyTGcUfpV8JKqIknwA74Ot/E8T2r30WnM=;
+ b=TLzJ9YE9oBk2bhBOJuoZHYu1H048E4nklFjJFexkJb52g+weJPNY8ElrF2kdZRTneegqowaPk
+ 6oAYPb7VuArAysxy+9rZvqikWK9NkeVV92k5yQ9926FN3ufNr/mpWxA
 X-Developer-Key: i=gourry@gourry.net; a=ed25519;
  pk=BZWDlx4htkR5KcvGjGtSDfx1tM0E5dlyBR43FEhjWVc=
 X-Endpoint-Received: by B4 Relay for gourry@gourry.net/20261120 with auth_id=1586
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-Test dax/kmem private mode on a device-dax instance:
-  - the private attribute across memory hotplug: private memory joins
-    has_private_memory, the mode changes only while unplugged, and
-    online common memory cannot become private. MemTotal grows when the
-    device's memory is onlined common, not when it is onlined private.
-  - services on the private node: kswapd and kcompactd run,
-    nodeN/reclaim and nodeN/compact are accepted, and HugeTLB pool
-    growth stays off the node. The per-node pool test first checks that
-    the same device grows the pool in common mode, and skips otherwise.
+Test the userspace interfaces for private memory with
+kmem_private_policy_tool, which reports KTAP results:
+  - MPOL_F_PRIVATE_NODES: mbind() binds one private node and
+    get_mempolicy() reports the flag, while set_mempolicy(), other
+    modes and flags, other masks and HugeTLB mappings are rejected.
+  - unflagged, relative and static masks naming the private node use
+    only common memory.
+  - move_pages() and migrate_pages() move pages to and from the node.
+  - reclaim: MADV_PAGEOUT, and node and memcg reclaim splitting
+    partially mapped THPs.
+  - overcommit: in the default mode, a mapping larger than common
+    memory and swap fails at mmap(), while a MAP_NORESERVE mapping
+    binds to the node and faults three quarters of its free memory
+    there.
+  - exhausting private memory fails the fault with SIGBUS and leaves
+    another task on the node alone. The test forks the faulting tasks.
 
-The tests reconfigure a device, so they run only when DAX_KMEM_TEST_DEV
-names one (daxX.Y), or is "auto" to pick a device already bound to kmem
-whose memory is not online. Converting a device bound to another
-driver, whose contents are lost, must be asked for by name.
+Raise the dax selftest timeout to 300 seconds; the policy test faults in
+node-sized buffers.
 
-The device's original configuration is restored on exit, and every
-restore step is checked: if one fails, the record is kept so the exit
-handler retries, and the failure is reported.
-
-Memory auto-onlining is turned off for the whole run, before kmem is
-loaded, and restored on exit. Otherwise a kmem probe can online the
-device's memory into a kernel zone as common memory, where unmovable
-allocations keep it from being unplugged to select private mode.
-
-The tests skip without memory hot-remove, and assume exclusive use of
-the machine and of the device.
+Run with DAX_KMEM_TEST_DEV=<daxX.Y|auto>.
 
 Signed-off-by: Gregory Price (Meta) <gourry@gourry.net>
 ---
- tools/testing/selftests/dax/Makefile               |   3 +
- tools/testing/selftests/dax/config                 |   2 +
- tools/testing/selftests/dax/kmem_private.sh        | 120 +++++++++
- .../testing/selftests/dax/kmem_private_services.sh | 133 ++++++++++
- tools/testing/selftests/dax/private_node_common.sh | 292 +++++++++++++++++++++
- 5 files changed, 550 insertions(+)
+ tools/testing/selftests/dax/.gitignore             |   2 +
+ tools/testing/selftests/dax/Makefile               |   4 +
+ tools/testing/selftests/dax/config                 |   4 +
+ tools/testing/selftests/dax/kmem_private_policy.sh |  69 ++
+ .../selftests/dax/kmem_private_policy_tool.c       | 877 +++++++++++++++++++++
+ tools/testing/selftests/dax/private_node_common.sh |  28 +
+ tools/testing/selftests/dax/settings               |   2 +-
+ 7 files changed, 985 insertions(+), 1 deletion(-)
 
+diff --git a/tools/testing/selftests/dax/.gitignore b/tools/testing/selftests/dax/.gitignore
+new file mode 100644
+index 000000000000..fce2950a4e05
+--- /dev/null
++++ b/tools/testing/selftests/dax/.gitignore
+@@ -0,0 +1,2 @@
++# SPDX-License-Identifier: GPL-2.0-only
++kmem_private_policy_tool
 diff --git a/tools/testing/selftests/dax/Makefile b/tools/testing/selftests/dax/Makefile
-index 25a4f3d73a5b..55d2ba0de8d9 100644
+index 55d2ba0de8d9..26473b640a4c 100644
 --- a/tools/testing/selftests/dax/Makefile
 +++ b/tools/testing/selftests/dax/Makefile
-@@ -2,5 +2,8 @@
- all:
- 
+@@ -4,6 +4,10 @@ all:
  TEST_PROGS := dax-kmem-hotplug.sh
-+TEST_PROGS += kmem_private.sh
-+TEST_PROGS += kmem_private_services.sh
-+TEST_FILES := private_node_common.sh
+ TEST_PROGS += kmem_private.sh
+ TEST_PROGS += kmem_private_services.sh
++TEST_PROGS += kmem_private_policy.sh
+ TEST_FILES := private_node_common.sh
++TEST_GEN_FILES := kmem_private_policy_tool
++
++CFLAGS += -Wall $(KHDR_INCLUDES)
  
  include ../lib.mk
 diff --git a/tools/testing/selftests/dax/config b/tools/testing/selftests/dax/config
-index 4c9aaeb6ceb4..42853ed9e99f 100644
+index 42853ed9e99f..416223248661 100644
 --- a/tools/testing/selftests/dax/config
 +++ b/tools/testing/selftests/dax/config
-@@ -2,3 +2,5 @@ CONFIG_DEV_DAX=m
- CONFIG_DEV_DAX_KMEM=m
- CONFIG_MEMORY_HOTPLUG=y
+@@ -4,3 +4,7 @@ CONFIG_MEMORY_HOTPLUG=y
  CONFIG_MEMORY_HOTREMOVE=y
-+CONFIG_NUMA=y
-+CONFIG_COMPACTION=y
-diff --git a/tools/testing/selftests/dax/kmem_private.sh b/tools/testing/selftests/dax/kmem_private.sh
+ CONFIG_NUMA=y
+ CONFIG_COMPACTION=y
++CONFIG_MIGRATION=y
++CONFIG_NUMA_MIGRATION=y
++CONFIG_MEMCG=y
++CONFIG_TRANSPARENT_HUGEPAGE=y
+diff --git a/tools/testing/selftests/dax/kmem_private_policy.sh b/tools/testing/selftests/dax/kmem_private_policy.sh
 new file mode 100755
-index 000000000000..4917188a3e6a
+index 000000000000..43e603e4236d
 --- /dev/null
-+++ b/tools/testing/selftests/dax/kmem_private.sh
-@@ -0,0 +1,120 @@
++++ b/tools/testing/selftests/dax/kmem_private_policy.sh
+@@ -0,0 +1,69 @@
 +#!/bin/bash
 +# SPDX-License-Identifier: GPL-2.0
 +#
-+# Exercise the kmem "private" attribute across memory hotplug: when it may
-+# change, and whether onlined memory joins has_private_memory or
-+# has_common_memory.
++# Check memory policy, migration, reclaim and exhaustion on private kmem
++# memory. The checks live in kmem_private_policy_tool, which reports the
++# KTAP plan and results.
 +#
-+# Needs root and DAX_KMEM_TEST_DEV=<daxX.Y|auto>, see private_node_common.sh.
++# Needs root, DAX_KMEM_TEST_DEV=<daxX.Y|auto> (see private_node_common.sh)
++# and one common memory node. A memoryless node, swap and a cgroup-v2 memory
++# controller enable a few more checks.
 +
 +# shellcheck disable=SC1091
 +DIR="$(dirname "$(readlink -f "$0")")"
 +. "$DIR"/../kselftest/ktap_helpers.sh
 +. "$DIR"/private_node_common.sh
 +
-+memtotal_kb()
-+{
-+	awk '/^MemTotal:/ { print $2 }' /proc/meminfo
-+}
++TOOL="$DIR/kmem_private_policy_tool"
++CG="$CGROOT/kmem-private-policy-$$"
 +
-+node_memtotal_kb()
-+{
-+	awk '/MemTotal:/ { print $4 }' "$NODE_BASE/node$1/meminfo"
-+}
-+
-+trap pn_cleanup EXIT
-+pn_setup
-+
-+if ! echo unplugged > "$D/state" 2>/dev/null ||
-+   pn_node_in "$PN" has_memory; then
-+	ktap_exit_fail_msg "private memory cannot be unplugged"
-+fi
-+
-+ktap_set_plan 9
-+
-+name="private mode can be selected while unplugged"
-+if echo 0 > "$D/private" 2>/dev/null && echo 1 > "$D/private" 2>/dev/null &&
-+   [ "$(cat "$D/private")" = 1 ]; then
-+	ktap_test_pass "$name"
-+else
-+	ktap_test_fail "$name"
-+fi
-+
-+name="invalid private setting is rejected"
-+if ! echo invalid > "$D/private" 2>/dev/null &&
-+   [ "$(cat "$D/private")" = 1 ]; then
-+	ktap_test_pass "$name"
-+else
-+	ktap_test_fail "$name"
-+fi
-+
-+mt_unplugged=$(memtotal_kb)
-+name="private online publishes private memory"
-+if echo online_movable > "$D/state" 2>/dev/null &&
-+   pn_node_is_private "$PN" && ! pn_node_in "$PN" has_common_memory; then
-+	ktap_test_pass "$name"
-+else
-+	ktap_test_fail "$name"
-+fi
-+mt_private=$(memtotal_kb)
-+pn_total=$(node_memtotal_kb "$PN")
-+
-+# Writing the current value again is accepted.
-+name="private mode cannot change while memory blocks exist"
-+if ! echo 0 > "$D/private" 2>/dev/null &&
-+   [ "$(cat "$D/private")" = 1 ] && echo 1 > "$D/private" 2>/dev/null; then
-+	ktap_test_pass "$name"
-+else
-+	ktap_test_fail "$name"
-+fi
-+
-+name="unplug removes the private node from memory lists"
-+if echo unplugged > "$D/state" 2>/dev/null &&
-+   ! pn_node_in "$PN" has_memory &&
-+   ! pn_node_in "$PN" has_private_memory; then
-+	ktap_test_pass "$name"
-+else
-+	ktap_test_fail "$name"
-+fi
-+
-+name="common mode preserves normal kmem behavior"
-+if echo 0 > "$D/private" 2>/dev/null &&
-+   echo online_movable > "$D/state" 2>/dev/null &&
-+   pn_node_in "$PN" has_common_memory; then
-+	ktap_test_pass "$name"
-+else
-+	ktap_test_fail "$name"
-+fi
-+
-+# The node's meminfo counts private memory; MemTotal grows only with common.
-+mt_common=$(memtotal_kb)
-+name="only common memory counts toward MemTotal"
-+if [ "${pn_total:-0}" -gt 0 ] &&
-+   [ $((mt_private - mt_unplugged)) -lt $((pn_total / 2)) ] &&
-+   [ $((mt_common - mt_unplugged)) -gt $((pn_total / 2)) ]; then
-+	ktap_test_pass "$name"
-+else
-+	ktap_print_msg "MemTotal unplugged/private/common: $mt_unplugged/$mt_private/$mt_common kB"
-+	ktap_print_msg "node $PN MemTotal $pn_total kB"
-+	ktap_test_fail "$name"
-+fi
-+
-+name="online common memory cannot be reclassified as private"
-+if ! echo 1 > "$D/private" 2>/dev/null &&
-+   [ "$(cat "$D/private")" = 0 ]; then
-+	ktap_test_pass "$name"
-+else
-+	ktap_test_fail "$name"
-+fi
-+
-+name="private mode can be restored through an unplug cycle"
-+if echo unplugged > "$D/state" 2>/dev/null &&
-+   echo 1 > "$D/private" 2>/dev/null &&
-+   echo online_movable > "$D/state" 2>/dev/null &&
-+   pn_node_is_private "$PN"; then
-+	ktap_test_pass "$name"
-+else
-+	ktap_test_fail "$name"
-+fi
-+
-+ktap_finished
-diff --git a/tools/testing/selftests/dax/kmem_private_services.sh b/tools/testing/selftests/dax/kmem_private_services.sh
-new file mode 100755
-index 000000000000..409963a2a98d
---- /dev/null
-+++ b/tools/testing/selftests/dax/kmem_private_services.sh
-@@ -0,0 +1,133 @@
-+#!/bin/bash
-+# SPDX-License-Identifier: GPL-2.0
-+#
-+# Check which MM services a private kmem node gets: no HugeTLB pool pages,
-+# but kswapd, kcompactd and per-node compaction and reclaim.
-+#
-+# Needs root and DAX_KMEM_TEST_DEV=<daxX.Y|auto>, see private_node_common.sh.
-+
-+# shellcheck disable=SC1091
-+DIR="$(dirname "$(readlink -f "$0")")"
-+. "$DIR"/../kselftest/ktap_helpers.sh
-+. "$DIR"/private_node_common.sh
-+
-+# Pool sizes to restore on exit, recorded before a pool is resized.
-+pool_before=
-+global_before=
-+
++# Kill what is left in the test cgroup, wait for it to empty and remove it.
++# The memory controller stays enabled at the root: other cgroups may use it.
++# shellcheck disable=SC2317 # invoked by the EXIT trap
 +cleanup()
 +{
-+	[ -z "$pool_before" ] || echo "$pool_before" > "$pool" 2>/dev/null
-+	[ -z "$global_before" ] || echo "$global_before" > "$global" 2>/dev/null
++	local i
++
++	if [ -d "$CG" ]; then
++		echo 1 > "$CG/cgroup.kill" 2>/dev/null
++		for ((i = 0; i < 100; i++)); do
++			[ -z "$(cat "$CG/cgroup.procs" 2>/dev/null)" ] && break
++			sleep 0.1
++		done
++		rmdir "$CG" 2>/dev/null || ktap_print_msg "cannot remove $CG"
++	fi
 +	pn_cleanup
 +}
-+
-+# Switch the device to private mode $1 and online it again.
-+set_private()
-+{
-+	echo unplugged > "$D/state" 2>/dev/null &&
-+		echo "$1" > "$D/private" 2>/dev/null &&
-+		echo online_movable > "$D/state" 2>/dev/null
-+}
-+
 +trap cleanup EXIT
++
 +pn_setup
++[ -x "$TOOL" ] || pn_skip "kmem_private_policy_tool not built"
++pn_find_common_nodes 1
++pn_require_mask_nodes "$PN" "${COMMON[0]}"
 +
-+ktap_set_plan 5
++# A memoryless node lets the tool check that a private binding names one node.
++MEMLESS=
++possible=$(cat "$NODE_BASE/possible")
++for ((nid = 0; nid < $(getconf LONG_BIT); nid++)); do
++	pn_nodelist_has "$possible" "$nid" || continue
++	pn_node_in "$nid" has_memory && continue
++	MEMLESS=$nid
++	break
++done
 +
-+# Use the default size: a gigantic page may not fit the device at all.
-+hsize=$(awk '/^Hugepagesize:/ { print $2 }' /proc/meminfo)
-+pool="$NODE_BASE/node$PN/hugepages/hugepages-${hsize}kB/nr_hugepages"
-+global=/sys/kernel/mm/hugepages/hugepages-${hsize}kB/nr_hugepages
-+name_node="per-node HugeTLB pool growth skips private memory"
-+name_global="HugeTLB pool growth falls back to other nodes"
-+if [ -z "$hsize" ] || [ ! -w "$pool" ] || [ ! -w "$global" ]; then
-+	ktap_print_msg "HugeTLB pools unavailable"
-+	ktap_test_skip "$name_node"
-+	ktap_test_skip "$name_global"
-+else
-+	pool_before=$(cat "$pool")
-+	global_before=$(cat "$global")
-+
-+	# Positive control: the same memory in common mode grows the pool.
-+	control=
-+	if set_private 0 && pn_node_in "$PN" has_common_memory &&
-+	   echo $((pool_before + 8)) > "$pool" 2>/dev/null; then
-+		control=$(cat "$pool")
-+	fi
-+	if ! echo "$pool_before" > "$pool" 2>/dev/null ||
-+	   ! set_private 1 || ! pn_node_is_private "$PN"; then
-+		ktap_exit_fail_msg "cannot restore private mode"
-+	fi
-+
-+	if [ -z "$control" ] || [ "$control" -le "$pool_before" ]; then
-+		ktap_print_msg "the device cannot grow the pool in common mode"
-+		ktap_test_skip "$name_node"
-+	else
-+		echo $((pool_before + 8)) > "$pool" 2>/dev/null
-+		after=$(cat "$pool")
-+		echo "$pool_before" > "$pool" 2>/dev/null
-+		if [ "$after" = "$pool_before" ]; then
-+			ktap_test_pass "$name_node"
-+		else
-+			ktap_print_msg "private-node pool grew $pool_before->$after"
-+			ktap_test_fail "$name_node"
-+		fi
-+	fi
-+
-+	echo $((global_before + 64)) > "$global" 2>/dev/null
-+	gafter=$(cat "$global")
-+	after=$(cat "$pool")
-+	echo "$global_before" > "$global" 2>/dev/null
-+	if [ "$gafter" -le "$global_before" ]; then
-+		ktap_print_msg "HugeTLB pool could not grow on any node"
-+		ktap_test_skip "$name_global"
-+	elif [ "$after" = "$pool_before" ]; then
-+		ktap_test_pass "$name_global"
-+	else
-+		ktap_print_msg "private-node pool grew $pool_before->$after"
-+		ktap_test_fail "$name_global"
++# memcg reclaim needs the tool in a non-root memory cgroup, which the tool
++# is told about only once it runs there.
++RECLAIM=
++if [ "$(stat -fc %T "$CGROOT" 2>/dev/null)" = cgroup2fs ] &&
++   grep -qw memory "$CGROOT/cgroup.controllers" 2>/dev/null; then
++	if grep -qw memory "$CGROOT/cgroup.subtree_control" ||
++	   echo +memory > "$CGROOT/cgroup.subtree_control" 2>/dev/null; then
++		mkdir "$CG" 2>/dev/null && RECLAIM="$CG/memory.reclaim"
 +	fi
 +fi
 +
-+compact="$NODE_BASE/node$PN/compact"
-+name="kswapd and kcompactd run for the private node"
-+if ! pgrep -x "kswapd$PN" >/dev/null; then
-+	ktap_print_msg "kswapd$PN is not running"
-+	ktap_test_fail "$name"
-+elif [ ! -e "$compact" ]; then
-+	ktap_print_msg "kcompactd unavailable without compaction"
-+	ktap_test_skip "$name"
-+elif pgrep -x "kcompactd$PN" >/dev/null; then
-+	ktap_test_pass "$name"
-+else
-+	ktap_print_msg "kcompactd$PN is not running"
-+	ktap_test_fail "$name"
-+fi
-+
-+name="private-node compaction is accepted"
-+if [ ! -e "$compact" ]; then
-+	ktap_print_msg "per-node compaction unavailable"
-+	ktap_test_skip "$name"
-+elif echo 1 > "$compact" 2>/dev/null; then
-+	ktap_test_pass "$name"
-+else
-+	ktap_test_fail "$name"
-+fi
-+
-+reclaim="$NODE_BASE/node$PN/reclaim"
-+name="private-node reclaim is accepted"
-+if [ ! -e "$reclaim" ]; then
-+	ktap_print_msg "per-node reclaim unavailable"
-+	ktap_test_skip "$name"
-+elif err=$(export LC_ALL=C; echo 1M 2>&1 > "$reclaim"); then
-+	ktap_test_pass "$name"
-+elif [[ $err == *"Resource temporarily unavailable"* ]]; then
-+	# An idle node may have nothing to reclaim.
-+	ktap_test_pass "$name"
-+else
-+	ktap_print_msg "$err"
-+	ktap_test_fail "$name"
-+fi
-+
-+ktap_finished
-diff --git a/tools/testing/selftests/dax/private_node_common.sh b/tools/testing/selftests/dax/private_node_common.sh
++# An empty MEMLESS omits the optional argument.
++sh -c "if [ -n '$RECLAIM' ] && echo \$\$ > '$CG/cgroup.procs'; then
++		export KMEM_PRIVATE_MEMCG_RECLAIM='$RECLAIM'
++	fi
++	exec '$TOOL' '$PN' '${COMMON[0]}' $MEMLESS"
+diff --git a/tools/testing/selftests/dax/kmem_private_policy_tool.c b/tools/testing/selftests/dax/kmem_private_policy_tool.c
 new file mode 100644
-index 000000000000..b30ad9684872
+index 000000000000..460f80bc32e1
 --- /dev/null
++++ b/tools/testing/selftests/dax/kmem_private_policy_tool.c
+@@ -0,0 +1,877 @@
++// SPDX-License-Identifier: GPL-2.0
++/*
++ * Memory policy, migration, reclaim and exhaustion on a private memory node,
++ * reported as KTAP results. kmem_private_policy.sh prints the KTAP header,
++ * provisions the node and runs:
++ *
++ *   kmem_private_policy_tool <private-nid> <common-nid> [memoryless-nid]
++ *
++ * With KMEM_PRIVATE_MEMCG_RECLAIM set to a memory.reclaim file, it also checks
++ * memcg reclaim, which must be the file of the cgroup the tool runs in.
++ */
++#define _GNU_SOURCE
++#include <errno.h>
++#include <linux/capability.h>
++#include <linux/mempolicy.h>
++#include <poll.h>
++#include <signal.h>
++#include <stdio.h>
++#include <stdlib.h>
++#include <string.h>
++#include <sys/mman.h>
++#include <sys/prctl.h>
++#include <sys/resource.h>
++#include <sys/syscall.h>
++#include <sys/wait.h>
++#include <time.h>
++#include <unistd.h>
++
++#include "../kselftest.h"
++
++#ifndef MLOCK_ONFAULT
++#define MLOCK_ONFAULT 1
++#endif
++
++#ifndef MPOL_F_PRIVATE_NODES
++#define MPOL_F_PRIVATE_NODES (1 << 12)
++#endif
++
++#define NR_PAGES 64
++#define PATTERN 0xab
++#define NR_THPS 8
++/* The kernel reads maxnode - 1 bits. */
++#define MAXNODE (8 * sizeof(unsigned long) + 1)
++/*
++ * get_mempolicy() needs room for nr_node_ids, and writes whole 64-bit words:
++ * size output masks for MAX_NUMNODES at its largest.
++ */
++#define OUT_NODES 1024
++#define OUT_MAXNODE (OUT_NODES + 1)
++#define OUT_LONGS (OUT_NODES / (8 * sizeof(unsigned long)))
++
++enum { FAIL, PASS, SKIP };
++
++static long page_size;
++static size_t huge_len;
++
++static void report(int result, const char *name)
++{
++	if (result == SKIP)
++		ksft_test_result_skip("%s\n", name);
++	else
++		ksft_test_result(result == PASS, "%s\n", name);
++}
++
++static void *anon_map(size_t len)
++{
++	void *ptr = mmap(NULL, len, PROT_READ | PROT_WRITE,
++			 MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
++
++	return ptr == MAP_FAILED ? NULL : ptr;
++}
++
++/*
++ * How many of the @nr pages at @addr are on @nid, by a move_pages() query, or
++ * -1 if the query fails or a page has no node. With @nonresident_ok, a page
++ * that is not present (paged out) counts as off the node instead.
++ */
++static long count_on_node(void *addr, long nr, int nid, int nonresident_ok)
++{
++	void **pages = calloc(nr, sizeof(*pages));
++	int *status = calloc(nr, sizeof(*status));
++	long i, count = -1;
++
++	if (pages && status) {
++		for (i = 0; i < nr; i++)
++			pages[i] = addr + i * page_size;
++		if (!syscall(SYS_move_pages, 0, nr, pages, NULL, status, 0UL)) {
++			count = 0;
++			for (i = 0; i < nr; i++) {
++				if (status[i] >= 0) {
++					count += status[i] == nid;
++				} else if (!nonresident_ok ||
++					   status[i] != -ENOENT) {
++					count = -1;
++					break;
++				}
++			}
++		}
++	}
++	free(pages);
++	free(status);
++	return count;
++}
++
++static long pages_on_node(void *addr, long nr, int nid)
++{
++	return count_on_node(addr, nr, nid, 0);
++}
++
++/* The node of the page at @addr, or a negative error. */
++static int page_node(void *addr)
++{
++	int status;
++
++	if (syscall(SYS_move_pages, 0, 1UL, &addr, NULL, &status, 0UL))
++		return -errno;
++	return status;
++}
++
++static long mbind_mask(void *addr, size_t len, int mode, unsigned long mask)
++{
++	return syscall(SYS_mbind, addr, len, mode, &mask, MAXNODE, 0UL);
++}
++
++static long bind_private(void *addr, size_t len, int nid)
++{
++	return mbind_mask(addr, len, MPOL_BIND | MPOL_F_PRIVATE_NODES,
++			  1UL << nid);
++}
++
++static int rejected(long rc)
++{
++	return rc == -1 && errno == EINVAL;
++}
++
++static long read_long(const char *path)
++{
++	FILE *file = fopen(path, "r");
++	long val = -1;
++
++	if (file) {
++		if (fscanf(file, "%ld", &val) != 1)
++			val = -1;
++		fclose(file);
++	}
++	return val;
++}
++
++/* A field of /sys/devices/system/node/node<nid>/meminfo, in kB. */
++static long node_meminfo(int nid, const char *field)
++{
++	char path[64], line[256], key[64];
++	FILE *file;
++	long val = -1;
++
++	snprintf(path, sizeof(path), "/sys/devices/system/node/node%d/meminfo",
++		 nid);
++	snprintf(key, sizeof(key), " %s:", field);
++	file = fopen(path, "r");
++	if (!file)
++		return -1;
++	while (fgets(line, sizeof(line), file)) {
++		char *pos = strstr(line, key);
++
++		if (pos) {
++			val = atol(pos + strlen(key));
++			break;
++		}
++	}
++	fclose(file);
++	return val;
++}
++
++/* A field of /proc/meminfo, in kB. */
++static long meminfo_kb(const char *field)
++{
++	char line[256], key[64];
++	FILE *file = fopen("/proc/meminfo", "r");
++	long val = -1;
++
++	if (!file)
++		return -1;
++	snprintf(key, sizeof(key), "%s:", field);
++	while (fgets(line, sizeof(line), file)) {
++		if (!strncmp(line, key, strlen(key))) {
++			val = atol(line + strlen(key));
++			break;
++		}
++	}
++	fclose(file);
++	return val;
++}
++
++static int thp_disabled(void)
++{
++	char mode[128] = "";
++	FILE *file = fopen("/sys/kernel/mm/transparent_hugepage/enabled", "r");
++
++	if (!file)
++		return 1;
++	if (!fgets(mode, sizeof(mode), file))
++		mode[0] = '\0';
++	fclose(file);
++	return strstr(mode, "[never]") != NULL;
++}
++
++/*
++ * Reclaim through @path splits partially unmapped THPs on a private node,
++ * returning the unmapped subpages.
++ */
++static int thp_split_reclaimed(int nid, const char *path)
++{
++	size_t len = NR_THPS * huge_len;
++	char stat[256], *map, *buf;
++	long before, partial;
++	FILE *file;
++	int i;
++
++	if (!huge_len)
++		return SKIP;
++	snprintf(stat, sizeof(stat),
++		 "/sys/kernel/mm/transparent_hugepage/hugepages-%zukB/stats/nr_anon_partially_mapped",
++		 huge_len >> 10);
++	before = read_long(stat);
++	if (before < 0)
++		return SKIP;
++	map = anon_map(len + huge_len);
++	if (!map)
++		return FAIL;
++	buf = (char *)(((unsigned long)map + huge_len - 1) & ~(huge_len - 1));
++	if (madvise(buf, len, MADV_HUGEPAGE) || bind_private(buf, len, nid)) {
++		munmap(map, len + huge_len);
++		return SKIP;
++	}
++	memset(buf, PATTERN, len);
++	if (pages_on_node(buf, len / page_size, nid) !=
++	    (long)(len / page_size)) {
++		munmap(map, len + huge_len);
++		return FAIL;
++	}
++	for (i = 0; i < NR_THPS; i++)
++		madvise(buf + i * huge_len + huge_len / 2, huge_len / 2,
++			MADV_DONTNEED);
++
++	/* Without every PMD mapping in place, there is nothing to check. */
++	partial = read_long(stat) - before;
++	if (partial < NR_THPS) {
++		munmap(map, len + huge_len);
++		ksft_print_msg("%ld of %d PMD mappings established%s\n",
++			       partial, NR_THPS,
++			       thp_disabled() ? ", THP disabled" : "");
++		return SKIP;
++	}
++
++	/* Ask for the unmapped halves, which the splits free. */
++	file = fopen(path, "w");
++	if (!file) {
++		munmap(map, len + huge_len);
++		return FAIL;
++	}
++	if (fprintf(file, "%zu", len / 2) < 0) {
++		fclose(file);
++		munmap(map, len + huge_len);
++		return FAIL;
++	}
++	/* Reclaim may fall short with EAGAIN; the splits decide the result. */
++	if (fclose(file) && errno != EAGAIN) {
++		munmap(map, len + huge_len);
++		return FAIL;
++	}
++	partial = read_long(stat);
++	munmap(map, len + huge_len);
++	if (partial < 0)
++		return FAIL;
++	return partial - before <= NR_THPS / 4 ? PASS : FAIL;
++}
++
++static int swap_active(void)
++{
++	char line[256];
++	FILE *file = fopen("/proc/swaps", "r");
++	int lines = 0;
++
++	if (!file)
++		return 0;
++	while (fgets(line, sizeof(line), file))
++		lines++;
++	fclose(file);
++	return lines > 1;
++}
++
++/* Reclaim advice pages out private memory, given active swap. */
++static int pageout_acts(void *addr, size_t len, int nid)
++{
++	long resident;
++
++	if (!swap_active())
++		return SKIP;
++	if (bind_private(addr, len, nid))
++		return FAIL;
++	memset(addr, PATTERN, len);
++	if (pages_on_node(addr, NR_PAGES, nid) != NR_PAGES ||
++	    madvise(addr, len, MADV_PAGEOUT))
++		return FAIL;
++	/* Reclaim may skip a few pages, for example ones still in a batch. */
++	resident = count_on_node(addr, NR_PAGES, nid, 1);
++	return resident >= 0 && resident <= NR_PAGES / 4 ? PASS : FAIL;
++}
++
++/* The memory.reclaim file of the test cgroup, which the script names. */
++static const char *memcg_reclaim_path(void)
++{
++	const char *path = getenv("KMEM_PRIVATE_MEMCG_RECLAIM");
++
++	return path && *path && !access(path, W_OK) ? path : NULL;
++}
++
++/*
++ * A relative or static policy whose mask names the private node must still
++ * place memory on common nodes, and keep the user's mask.
++ */
++static int common_policy(void *addr, size_t len, int nid, int requested_mode,
++			 unsigned long mask, int task_policy)
++{
++	unsigned long reported[OUT_LONGS] = { 0 };
++	int mode = 0, ret = FAIL;
++	size_t i;
++	long rc;
++
++	if (task_policy) {
++		if (syscall(SYS_mbind, addr, len, MPOL_DEFAULT, NULL, 0UL, 0UL))
++			return FAIL;
++		rc = syscall(SYS_set_mempolicy, requested_mode, &mask, MAXNODE);
++	} else {
++		rc = mbind_mask(addr, len, requested_mode, mask);
++	}
++	if (rc)
++		return FAIL;
++
++	/* Fault the pages in and check them under the requested policy. */
++	rc = syscall(SYS_get_mempolicy, &mode, reported, OUT_MAXNODE,
++		     task_policy ? NULL : addr, task_policy ? 0 : MPOL_F_ADDR);
++	for (i = 1; i < OUT_LONGS; i++)
++		rc |= reported[i];
++	if (!rc && mode == requested_mode && reported[0] == mask &&
++	    !madvise(addr, len, MADV_DONTNEED)) {
++		memset(addr, PATTERN, len);
++		if (pages_on_node(addr, NR_PAGES, nid) == 0)
++			ret = PASS;
++	}
++	if (task_policy)
++		syscall(SYS_set_mempolicy, MPOL_DEFAULT, NULL, 0UL);
++	return ret;
++}
++
++/* The flag binds exactly one private node and excludes the other modes. */
++static int private_flag_validated(void *addr, size_t len,
++				  unsigned long private_mask,
++				  unsigned long common_mask)
++{
++	const struct {
++		int mode;
++		unsigned long mask;
++	} cases[] = {
++		{ MPOL_BIND | MPOL_F_PRIVATE_NODES | MPOL_F_STATIC_NODES,
++		  private_mask },
++		{ MPOL_BIND | MPOL_F_PRIVATE_NODES | MPOL_F_RELATIVE_NODES,
++		  private_mask },
++		{ MPOL_BIND | MPOL_F_PRIVATE_NODES | MPOL_F_NUMA_BALANCING,
++		  private_mask },
++		{ MPOL_PREFERRED | MPOL_F_PRIVATE_NODES, private_mask },
++		{ MPOL_BIND | MPOL_F_PRIVATE_NODES, common_mask },
++		{ MPOL_BIND | MPOL_F_PRIVATE_NODES, private_mask | common_mask },
++	};
++	size_t i;
++
++	for (i = 0; i < ARRAY_SIZE(cases); i++) {
++		errno = 0;
++		if (!rejected(mbind_mask(addr, len, cases[i].mode,
++					 cases[i].mask)))
++			return FAIL;
++	}
++	return PASS;
++}
++
++/* Run @fn in a child, so its effects on this process do not leak. */
++static int in_child(int (*fn)(int), int nid)
++{
++	int status;
++	pid_t pid = fork();
++
++	if (pid < 0)
++		return FAIL;
++	if (!pid)
++		_exit(fn(nid));
++	if (waitpid(pid, &status, 0) != pid || !WIFEXITED(status))
++		return FAIL;
++	return WEXITSTATUS(status);
++}
++
++static int common_nid;
++
++/* migrate_pages(2) moves a task's pages onto the private node. */
++static int migrate_to_private(int nid)
++{
++	unsigned long old_nodes = 1UL << common_nid, new_nodes = 1UL << nid;
++	char *addr = anon_map(NR_PAGES * page_size);
++
++	/* Place the pages on the common node first. */
++	if (!addr || mbind_mask(addr, NR_PAGES * page_size, MPOL_BIND,
++				old_nodes))
++		return FAIL;
++	memset(addr, PATTERN, NR_PAGES * page_size);
++	if (pages_on_node(addr, NR_PAGES, common_nid) != NR_PAGES ||
++	    syscall(SYS_mbind, addr, NR_PAGES * page_size, MPOL_DEFAULT, NULL,
++		    0UL, 0UL))
++		return FAIL;
++	if (syscall(SYS_migrate_pages, 0, MAXNODE, &old_nodes, &new_nodes) < 0)
++		return FAIL;
++	return pages_on_node(addr, NR_PAGES, nid) >= NR_PAGES * 3 / 4 ?
++	       PASS : FAIL;
++}
++
++/* migrate_pages(2) moves a task's private pages to common memory. */
++static int migrate_from_private(int nid)
++{
++	unsigned long old_nodes = 1UL << nid, new_nodes = 1UL << common_nid;
++	char *addr = anon_map(NR_PAGES * page_size);
++
++	if (!addr || bind_private(addr, NR_PAGES * page_size, nid))
++		return FAIL;
++	memset(addr, PATTERN, NR_PAGES * page_size);
++	if (pages_on_node(addr, NR_PAGES, nid) != NR_PAGES)
++		return FAIL;
++	if (syscall(SYS_migrate_pages, 0, MAXNODE, &old_nodes, &new_nodes) < 0)
++		return FAIL;
++	return pages_on_node(addr, NR_PAGES, common_nid) >= NR_PAGES * 3 / 4 ?
++	       PASS : FAIL;
++}
++
++/*
++ * MemTotal leaves out private memory, so in the default overcommit mode a
++ * mapping larger than common memory and swap fails at mmap(), before mbind()
++ * can bind it. MAP_NORESERVE skips that check. Fault three quarters of the
++ * private node's free memory, which exceeds common memory and swap on a node
++ * that large. Runs in a child, which an exhausted node would kill.
++ */
++static int noreserve_binding(int nid)
++{
++	long limit_kb = meminfo_kb("MemTotal") + meminfo_kb("SwapTotal");
++	long free_kb = node_meminfo(nid, "MemFree");
++	size_t len, touch, off;
++	char *addr;
++
++	if (read_long("/proc/sys/vm/overcommit_memory") != 0)
++		return SKIP;
++	if (limit_kb <= 0 || free_kb <= 0)
++		return FAIL;
++	len = (size_t)(limit_kb + free_kb) << 10;
++	touch = ((size_t)free_kb * 3 / 4) << 10;
++	if (touch < 2 * NR_PAGES * page_size)
++		return SKIP;
++
++	addr = mmap(NULL, len, PROT_READ | PROT_WRITE,
++		    MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
++	if (addr != MAP_FAILED || errno != ENOMEM) {
++		ksft_print_msg("mmap() of %zu kB without MAP_NORESERVE: %s\n",
++			       len >> 10, addr == MAP_FAILED ?
++			       strerror(errno) : "succeeded");
++		return FAIL;
++	}
++	addr = mmap(NULL, len, PROT_READ | PROT_WRITE,
++		    MAP_PRIVATE | MAP_ANONYMOUS | MAP_NORESERVE, -1, 0);
++	if (addr == MAP_FAILED || bind_private(addr, len, nid) ||
++	    madvise(addr, touch, MADV_NOHUGEPAGE))
++		return FAIL;
++	for (off = 0; off < touch; off += page_size)
++		addr[off] = 1;
++	ksft_print_msg("faulted %zu kB, common memory and swap %ld kB\n",
++		       touch >> 10, limit_kb);
++	return pages_on_node(addr, NR_PAGES, nid) == NR_PAGES &&
++	       pages_on_node(addr + touch - NR_PAGES * page_size, NR_PAGES,
++			     nid) == NR_PAGES ? PASS : FAIL;
++}
++
++static double now(void)
++{
++	struct timespec ts;
++
++	clock_gettime(CLOCK_MONOTONIC, &ts);
++	return ts.tv_sec + ts.tv_nsec / 1e9;
++}
++
++/*
++ * Fork a child that faults @kb of locked memory bound to the private node,
++ * so that reclaim cannot make room, then writes to @ready and sleeps.
++ */
++static pid_t start_faulter(int nid, long kb, int ready)
++{
++	size_t len = (size_t)kb << 10, off;
++	char *addr;
++	pid_t pid;
++
++	pid = fork();
++	if (pid)
++		return pid;
++	/* Die with the tool, and without dumping the node-sized mapping. */
++	if (prctl(PR_SET_PDEATHSIG, SIGKILL) || prctl(PR_SET_DUMPABLE, 0) ||
++	    getppid() == 1)
++		_exit(2);
++	addr = mmap(NULL, len, PROT_READ | PROT_WRITE,
++		    MAP_PRIVATE | MAP_ANONYMOUS | MAP_NORESERVE, -1, 0);
++	if (addr == MAP_FAILED || bind_private(addr, len, nid) ||
++	    madvise(addr, len, MADV_NOHUGEPAGE) ||
++	    syscall(SYS_mlock2, addr, len, MLOCK_ONFAULT))
++		_exit(2);
++	for (off = 0; off < len; off += page_size)
++		addr[off] = 1;
++	if (write(ready, "", 1) != 1)
++		_exit(2);
++	pause();
++	_exit(0);
++}
++
++static int alive(pid_t pid);
++
++/*
++ * Wait up to @secs for faulter @pid to write to @ready. A faulter that exits
++ * first failed to set up its mapping.
++ */
++static int faulter_ready(int ready, pid_t pid, int secs)
++{
++	struct pollfd pfd = { .fd = ready, .events = POLLIN };
++	char byte;
++	int i;
++
++	for (i = 0; i < secs * 10; i++) {
++		if (poll(&pfd, 1, 100) == 1)
++			return read(ready, &byte, 1) == 1;
++		if (!alive(pid)) {
++			ksft_print_msg("faulter %d could not set up its mapping\n",
++				       pid);
++			return 0;
++		}
++	}
++	return 0;
++}
++
++/* Wait up to @secs for @pid to exit and return its status, or -1. */
++static int wait_exit(pid_t pid, double secs)
++{
++	double end = now() + secs;
++	int status;
++
++	do {
++		if (waitpid(pid, &status, WNOHANG) == pid)
++			return status;
++		usleep(100000);
++	} while (now() < end);
++	return -1;
++}
++
++/* Whether child @pid is still running. It stays unreaped either way. */
++static int alive(pid_t pid)
++{
++	siginfo_t info = { 0 };
++
++	if (waitid(P_PID, pid, &info, WEXITED | WNOHANG | WNOWAIT))
++		return 0;
++	return info.si_pid == 0;
++}
++
++static void stop(pid_t pid)
++{
++	kill(pid, SIGKILL);
++	waitpid(pid, NULL, 0);
++}
++
++/* Whether CAP_IPC_LOCK is in this task's effective set. */
++static int has_ipc_lock(void)
++{
++	unsigned long long caps = 0;
++	char line[256];
++	FILE *file = fopen("/proc/self/status", "r");
++
++	if (!file)
++		return 0;
++	while (fgets(line, sizeof(line), file)) {
++		if (sscanf(line, "CapEff: %llx", &caps) == 1)
++			break;
++	}
++	fclose(file);
++	return !!(caps & (1ULL << CAP_IPC_LOCK));
++}
++
++/* Whether this task may mlock @len bytes. */
++static int can_lock(size_t len)
++{
++	struct rlimit lim;
++
++	if (has_ipc_lock())
++		return 1;
++	if (getrlimit(RLIMIT_MEMLOCK, &lim)) {
++		ksft_print_msg("cannot read RLIMIT_MEMLOCK\n");
++		return 0;
++	}
++	if (lim.rlim_cur != RLIM_INFINITY && lim.rlim_cur < len) {
++		ksft_print_msg("RLIMIT_MEMLOCK is below the node size\n");
++		return 0;
++	}
++	return 1;
++}
++
++/*
++ * Exhausting private memory fails the fault with SIGBUS, as an exhausted
++ * HugeTLB pool does, and leaves other tasks on the node alone.
++ */
++static void private_exhaustion(int nid)
++{
++	const char *name = "exhausting private memory fails the fault with SIGBUS";
++	long free_kb = node_meminfo(nid, "MemFree");
++	long total_kb = node_meminfo(nid, "MemTotal");
++	int pipefd[2], status = -1, result = FAIL;
++	pid_t holder, faulter;
++
++	if (free_kb <= 0 || total_kb <= 0) {
++		report(FAIL, name);
++		return;
++	}
++	/*
++	 * Strict overcommit refuses the oversized mapping before it faults,
++	 * and the faulters lock up to twice the node's memory.
++	 */
++	if (read_long("/proc/sys/vm/overcommit_memory") == 2 ||
++	    !can_lock((size_t)total_kb << 11)) {
++		report(SKIP, name);
++		return;
++	}
++	if (pipe(pipefd)) {
++		report(FAIL, name);
++		return;
++	}
++
++	/* Another task holding memory on the node must be left alone. */
++	holder = start_faulter(nid, free_kb * 6 / 10, pipefd[1]);
++	if (holder > 0 && faulter_ready(pipefd[0], holder, 60)) {
++		faulter = start_faulter(nid, total_kb * 2, pipefd[1]);
++		if (faulter > 0) {
++			status = wait_exit(faulter, 60);
++			if (status == -1)
++				stop(faulter);
++		}
++		if (status != -1 && WIFSIGNALED(status) &&
++		    WTERMSIG(status) == SIGBUS && alive(holder))
++			result = PASS;
++	}
++	report(result, name);
++
++	if (holder > 0)
++		stop(holder);
++	close(pipefd[0]);
++	close(pipefd[1]);
++}
++
++/* A node argument, which must fit the single-word node masks. */
++static int parse_nid(const char *arg)
++{
++	char *end;
++	long val;
++
++	errno = 0;
++	val = strtol(arg, &end, 10);
++	if (errno || end == arg || *end || val < 0 ||
++	    val >= (long)(8 * sizeof(unsigned long)))
++		ksft_exit_fail_msg("invalid node %s\n", arg);
++	return val;
++}
++
++/* The default HugeTLB page size, from /proc/meminfo. */
++static size_t hugetlb_size(void)
++{
++	char line[256];
++	FILE *file = fopen("/proc/meminfo", "r");
++	unsigned long kb = 0;
++
++	if (!file)
++		return 0;
++	while (fgets(line, sizeof(line), file)) {
++		if (sscanf(line, "Hugepagesize: %lu kB", &kb) == 1)
++			break;
++	}
++	fclose(file);
++	return (size_t)kb << 10;
++}
++
++int main(int argc, char **argv)
++{
++	unsigned long private_mask, common_mask, mixed_mask;
++	unsigned long allowed[OUT_LONGS] = { 0 };
++	void *ordinary, *bound, *probe, *mixed, *paged, *huge;
++	int nid, common, memless = -1, mode, status, result;
++	const char *memcg_reclaim;
++	size_t hugetlb_len;
++	char path[4096];
++	void *pages[1];
++	int nodes[1];
++	long len, rc;
++
++	/* The script prints the KTAP header; children print messages too. */
++	setvbuf(stdout, NULL, _IOLBF, 0);
++	if (argc != 3 && argc != 4)
++		ksft_exit_fail_msg("usage: %s <private-nid> <common-nid> [memoryless-nid]\n",
++				   argv[0]);
++	/* The node-sized mappings need a 64-bit address space and size_t. */
++	if (sizeof(long) < 8)
++		ksft_exit_skip("needs a 64-bit build\n");
++	nid = parse_nid(argv[1]);
++	common = parse_nid(argv[2]);
++	if (argc == 4)
++		memless = parse_nid(argv[3]);
++	common_nid = common;
++
++	/* Every placement check queries move_pages(). */
++	if (syscall(SYS_move_pages, 0, 0UL, NULL, NULL, NULL, 0) &&
++	    errno == ENOSYS)
++		ksft_exit_skip("move_pages() unavailable (CONFIG_NUMA_MIGRATION)\n");
++
++	page_size = sysconf(_SC_PAGESIZE);
++	rc = read_long("/sys/kernel/mm/transparent_hugepage/hpage_pmd_size");
++	huge_len = rc > 0 ? rc : 0;
++	hugetlb_len = hugetlb_size();
++	len = NR_PAGES * page_size;
++	private_mask = 1UL << nid;
++	common_mask = 1UL << common;
++	mixed_mask = private_mask | common_mask;
++
++	ordinary = anon_map(len);
++	bound = anon_map(len);
++	probe = anon_map(len);
++	mixed = anon_map(len);
++	paged = anon_map(len);
++	if (!ordinary || !bound || !probe || !mixed || !paged)
++		ksft_exit_fail_msg("mmap failed\n");
++	/* move_pages() moves whole folios: keep the moved pages order 0. */
++	if (madvise(ordinary, len, MADV_NOHUGEPAGE) && errno != EINVAL)
++		ksft_exit_fail_msg("MADV_NOHUGEPAGE failed\n");
++	if (madvise(bound, len, MADV_NOHUGEPAGE) && errno != EINVAL)
++		ksft_exit_fail_msg("MADV_NOHUGEPAGE failed\n");
++
++	ksft_set_plan(22);
++
++	memset(ordinary, PATTERN, len);
++	report(pages_on_node(ordinary, NR_PAGES, nid) == 0 ? PASS : FAIL,
++	       "ordinary allocation stays off private memory");
++
++	rc = syscall(SYS_get_mempolicy, &mode, allowed, OUT_MAXNODE, NULL,
++		     MPOL_F_MEMS_ALLOWED);
++	report(!rc && (allowed[0] & private_mask) ? PASS : FAIL,
++	       "mems_allowed reports the private node");
++
++	errno = 0;
++	rc = syscall(SYS_set_mempolicy, MPOL_BIND | MPOL_F_PRIVATE_NODES,
++		     &private_mask, MAXNODE);
++	report(rejected(rc) ? PASS : FAIL,
++	       "set_mempolicy() rejects MPOL_F_PRIVATE_NODES");
++	syscall(SYS_set_mempolicy, MPOL_DEFAULT, NULL, 0UL);
++
++	rc = bind_private(bound, len, nid);
++	memset(bound, PATTERN, len);
++	report(!rc && pages_on_node(bound, NR_PAGES, nid) == NR_PAGES &&
++	       pages_on_node(bound, NR_PAGES, common) == 0 ? PASS : FAIL,
++	       "a private binding places memory on the private node");
++
++	mode = 0;
++	rc = syscall(SYS_get_mempolicy, &mode, NULL, 0UL, bound, MPOL_F_ADDR);
++	report(!rc && mode == (MPOL_BIND | MPOL_F_PRIVATE_NODES) ? PASS : FAIL,
++	       "get_mempolicy() reports MPOL_F_PRIVATE_NODES");
++
++	/* A mixed mask is an ordinary binding narrowed to common memory. */
++	rc = mbind_mask(mixed, len, MPOL_BIND, mixed_mask);
++	memset(mixed, PATTERN, len);
++	report(!rc && pages_on_node(mixed, NR_PAGES, common) == NR_PAGES ?
++	       PASS : FAIL,
++	       "an unflagged mixed mask uses only common memory");
++
++	/* Without the flag, a private-only mask has no usable node. */
++	errno = 0;
++	report(rejected(mbind_mask(probe, len, MPOL_BIND, private_mask)) ?
++	       PASS : FAIL, "an unflagged private-only mask is rejected");
++
++	report(private_flag_validated(probe, len, private_mask, common_mask),
++	       "MPOL_F_PRIVATE_NODES rejects other modes, flags and masks");
++
++	/* Adding a memoryless node to a private binding must fail. */
++	if (memless < 0) {
++		result = SKIP;
++	} else {
++		errno = 0;
++		result = rejected(mbind_mask(probe, len,
++					     MPOL_BIND | MPOL_F_PRIVATE_NODES,
++					     private_mask | (1UL << memless))) ?
++			 PASS : FAIL;
++	}
++	report(result, "a private binding names exactly one node");
++
++	/* Private nodes cannot hold HugeTLB pages. */
++	huge = hugetlb_len ? mmap(NULL, hugetlb_len, PROT_READ | PROT_WRITE,
++				  MAP_PRIVATE | MAP_ANONYMOUS | MAP_HUGETLB |
++				  MAP_NORESERVE, -1, 0) : MAP_FAILED;
++	if (huge == MAP_FAILED) {
++		result = SKIP;
++	} else {
++		errno = 0;
++		result = rejected(bind_private(huge, hugetlb_len, nid)) ?
++			 PASS : FAIL;
++		munmap(huge, hugetlb_len);
++	}
++	report(result, "a private binding on HugeTLB memory is rejected");
++
++	/* Relative bits are positions in the common-node set, not node IDs. */
++	report(common_policy(probe, len, nid, MPOL_BIND | MPOL_F_RELATIVE_NODES,
++			     private_mask, 1),
++	       "a relative task policy stays on common memory");
++	report(common_policy(probe, len, nid, MPOL_BIND | MPOL_F_RELATIVE_NODES,
++			     private_mask, 0),
++	       "a relative binding stays on common memory");
++	/* Filtering the effective policy must not alter its user mask. */
++	report(common_policy(probe, len, nid, MPOL_BIND | MPOL_F_STATIC_NODES,
++			     mixed_mask, 1),
++	       "a static task policy keeps its mask and uses common memory");
++
++	pages[0] = ordinary;
++	nodes[0] = nid;
++	rc = syscall(SYS_move_pages, 0, 1UL, pages, nodes, &status,
++		     MPOL_MF_MOVE);
++	report(!rc && status == nid && page_node(ordinary) == nid ?
++	       PASS : FAIL, "move_pages() moves a page to the private node");
++
++	pages[0] = bound;
++	nodes[0] = common;
++	rc = syscall(SYS_move_pages, 0, 1UL, pages, nodes, &status,
++		     MPOL_MF_MOVE);
++	report(!rc && status == common && page_node(bound) == common ?
++	       PASS : FAIL,
++	       "move_pages() moves a private page to common memory");
++
++	report(in_child(migrate_to_private, nid),
++	       "migrate_pages() moves pages to the private node");
++	report(in_child(migrate_from_private, nid),
++	       "migrate_pages() moves private pages to common memory");
++
++	report(pageout_acts(paged, len, nid),
++	       "MADV_PAGEOUT pages out private memory");
++
++	snprintf(path, sizeof(path), "/sys/devices/system/node/node%d/reclaim",
++		 nid);
++	report(thp_split_reclaimed(nid, path),
++	       "node reclaim splits partially mapped private THPs");
++
++	/* memcg reclaim may page out the mappings above, so it runs late. */
++	memcg_reclaim = memcg_reclaim_path();
++	report(memcg_reclaim ? thp_split_reclaimed(nid, memcg_reclaim) : SKIP,
++	       "memcg reclaim splits partially mapped private THPs");
++
++	munmap(paged, len);
++	munmap(probe, len);
++	munmap(mixed, len);
++	munmap(bound, len);
++	munmap(ordinary, len);
++
++	report(in_child(noreserve_binding, nid),
++	       "MAP_NORESERVE maps beyond common memory for a private binding");
++
++	private_exhaustion(nid);
++
++	ksft_finished();
++}
+diff --git a/tools/testing/selftests/dax/private_node_common.sh b/tools/testing/selftests/dax/private_node_common.sh
+index b30ad9684872..19d29a6c1595 100644
+--- a/tools/testing/selftests/dax/private_node_common.sh
 +++ b/tools/testing/selftests/dax/private_node_common.sh
-@@ -0,0 +1,292 @@
-+# SPDX-License-Identifier: GPL-2.0
-+# shellcheck shell=bash disable=SC2034
-+# Helpers shared by the kmem_private*.sh selftests, sourced after
-+# ../kselftest/ktap_helpers.sh.
-+#
-+# DAX_KMEM_TEST_DEV=<daxX.Y|auto> opts into reconfiguring a device-dax
-+# instance as private kmem memory. "auto" only uses a device already bound
-+# to kmem whose memory is not online. A named device is used whatever its
-+# driver and state: a device bound to another driver, such as device_dax, is
-+# handed to the page allocator and its contents are lost. Either is restored
-+# on exit.
-+#
-+# The tests assume exclusive use of the machine and of the device: no other
-+# test instance, and no other user of the device or of the system-wide
-+# settings they change (memory auto-onlining, HugeTLB pools, cgroup
-+# controllers).
-+#
-+# pn_setup() sets D to the sysfs directory of that device and PN to its node.
-+# Scripts restore the system with pn_cleanup() on exit.
+@@ -21,6 +21,7 @@
+ DAX_BASE=/sys/bus/dax/devices
+ NODE_BASE=/sys/devices/system/node
+ MEM_BASE=/sys/devices/system/memory
++CGROOT=/sys/fs/cgroup
+ 
+ # Whether nodelist $1 (e.g. "0-2,4") contains node $2.
+ pn_nodelist_has()
+@@ -290,3 +291,30 @@ pn_setup()
+ 	done
+ 	pn_skip_or_fail "no private kmem device"
+ }
 +
-+DAX_BASE=/sys/bus/dax/devices
-+NODE_BASE=/sys/devices/system/node
-+MEM_BASE=/sys/devices/system/memory
-+
-+# Whether nodelist $1 (e.g. "0-2,4") contains node $2.
-+pn_nodelist_has()
++# Set COMMON to the first $1 nodes with common memory.
++pn_find_common_nodes()
 +{
-+	local nid=$2 token low high
++	local node nid
 +
-+	for token in ${1//,/ }; do
-+		low=${token%-*}
-+		high=${token#*-}
-+		if [ "$nid" -ge "$low" ] 2>/dev/null &&
-+		   [ "$nid" -le "$high" ] 2>/dev/null; then
-+			return 0
-+		fi
++	COMMON=()
++	for node in "$NODE_BASE"/node[0-9]*; do
++		nid=${node##*node}
++		pn_node_in "$nid" has_common_memory || continue
++		COMMON+=("$nid")
++		[ "${#COMMON[@]}" = "$1" ] && return 0
 +	done
-+	return 1
++	pn_skip "requires $1 common memory node(s)"
 +}
 +
-+# Whether node $1 is in the node state list $2, e.g. has_memory.
-+pn_node_in()
++# The helper tools pass node masks as a single unsigned long.
++pn_require_mask_nodes()
 +{
-+	[ -r "$NODE_BASE/$2" ] &&
-+		pn_nodelist_has "$(cat "$NODE_BASE/$2")" "$1"
-+}
++	local nid bits
 +
-+pn_node_is_private()
-+{
-+	pn_node_in "$1" has_private_memory
-+}
-+
-+# Whether memory hot-remove is supported, which unplugging kmem memory needs.
-+pn_hotremove_supported()
-+{
-+	local f
-+
-+	for f in "$MEM_BASE"/memory*/removable; do
-+		[ "$(cat "$f" 2>/dev/null)" = 1 ]
-+		return
++	bits=$(getconf LONG_BIT)
++	for nid in "$@"; do
++		[ "$nid" -lt "$bits" ] ||
++			pn_skip "node $nid does not fit the helper node mask"
 +	done
-+	return 1
 +}
-+
-+# Turn memory auto-onlining off for the rest of the test, so that binding kmem
-+# adds memory offline. pn_cleanup() restores the recorded policy.
-+pn_auto_online_off()
-+{
-+	[ -z "${PN_AUTO_ONLINE:-}" ] || return 0
-+	PN_AUTO_ONLINE=$(cat "$MEM_BASE/auto_online_blocks" 2>/dev/null) ||
-+		return 1
-+	if ! echo offline > "$MEM_BASE/auto_online_blocks" 2>/dev/null; then
-+		PN_AUTO_ONLINE=
-+		return 1
-+	fi
-+}
-+
-+pn_auto_online_restore()
-+{
-+	[ -n "${PN_AUTO_ONLINE:-}" ] || return 0
-+	echo "$PN_AUTO_ONLINE" > "$MEM_BASE/auto_online_blocks" 2>/dev/null ||
-+		return 1
-+	PN_AUTO_ONLINE=
-+}
-+
-+# Record the original configuration of device $1, bound to driver $2, for
-+# pn_unbind_kmem_private().
-+pn_record_kmem()
-+{
-+	# Binding the recorded device again keeps its original configuration.
-+	[ "${PN_DEV:-}" != "$1" ] || return 0
-+	PN_DEV=$1
-+	PN_ORIG_DRIVER=$2
-+	PN_ORIG_STATE=$(cat "$1/state" 2>/dev/null)
-+	PN_ORIG_PRIVATE=$(cat "$1/private" 2>/dev/null)
-+	PN_NEW_ID=
-+}
-+
-+# Bind device $1 to kmem, adding an ID only if kmem does not match it yet.
-+# The probe adds the device's memory offline, as pn_setup() turned
-+# auto-onlining off: memory onlined as common may not unplug again to select
-+# private mode.
-+pn_kmem_bind()
-+{
-+	local name=$1
-+
-+	echo "$name" > /sys/bus/dax/drivers/kmem/bind 2>/dev/null && return 0
-+	echo "$name" > /sys/bus/dax/drivers/kmem/new_id || return 1
-+	PN_NEW_ID=1
-+}
-+
-+# Move device $1 from driver $2 to kmem and online it as private memory on
-+# node $3.
-+pn_online_private()
-+{
-+	local dev=$1 driver=$2 nid=$3 name
-+
-+	name=$(basename "$dev")
-+	if [ "$driver" = kmem ]; then
-+		echo unplugged > "$dev/state" || return 1
-+	elif [ -n "$driver" ]; then
-+		echo "$name" > "/sys/bus/dax/drivers/$driver/unbind" || return 1
-+	fi
-+	# A private node holds the memory of this device only.
-+	if pn_node_in "$nid" has_memory; then
-+		return 1
-+	fi
-+	if [ "$driver" != kmem ]; then
-+		pn_kmem_bind "$name" || return 1
-+	fi
-+	echo unplugged > "$dev/state" &&
-+		echo 1 > "$dev/private" &&
-+		echo online_movable > "$dev/state" &&
-+		pn_node_is_private "$nid"
-+}
-+
-+# Online device $1 as private kmem memory, or return 1 if it is unusable.
-+pn_bind_kmem_private()
-+{
-+	local dev=$1 name driver nid state
-+
-+	name=$(basename "$dev")
-+	nid=$(cat "$dev/target_node" 2>/dev/null) || return 1
-+	driver=$(basename "$(readlink "$dev/driver" 2>/dev/null)" 2>/dev/null)
-+	state=$(cat "$dev/state" 2>/dev/null)
-+	# Converting any other device to kmem must be asked for by name.
-+	if [ "$DAX_KMEM_TEST_DEV" = auto ] && [ "$driver" != kmem ]; then
-+		return 1
-+	fi
-+	if [ "$driver" = kmem ] && [ "$state" != unplugged ] &&
-+	   [ "$state" != offline ]; then
-+		# Leave online kmem memory alone unless it is ours or was named.
-+		if [ "$DAX_KMEM_TEST_DEV" = auto ] &&
-+		   [ "${PN_DEV:-}" != "$dev" ]; then
-+			return 1
-+		fi
-+		if [ "$(cat "$dev/private" 2>/dev/null)" = 1 ] &&
-+		   pn_node_is_private "$nid"; then
-+			pn_record_kmem "$dev" "$driver"
-+			return 0
-+		fi
-+	elif pn_node_in "$nid" has_memory; then
-+		return 1
-+	fi
-+
-+	pn_record_kmem "$dev" "$driver"
-+	if ! pn_online_private "$dev" "$driver" "$nid" 2>/dev/null; then
-+		pn_unbind_kmem_private || ktap_print_msg "cannot restore $name"
-+		return 1
-+	fi
-+}
-+
-+# Restore the device recorded by pn_bind_kmem_private(), if any. Every step
-+# must succeed before the record is dropped; otherwise keep it, so that a
-+# later call can retry, and fail.
-+pn_unbind_kmem_private()
-+{
-+	local dev=${PN_DEV:-} name driver
-+
-+	[ -n "$dev" ] || return 0
-+	name=$(basename "$dev")
-+	driver=$(basename "$(readlink "$dev/driver" 2>/dev/null)" 2>/dev/null)
-+	if [ "$driver" = kmem ]; then
-+		echo unplugged > "$dev/state" 2>/dev/null || return 1
-+		if [ -n "$PN_ORIG_PRIVATE" ] &&
-+		   [ "$(cat "$dev/private" 2>/dev/null)" != "$PN_ORIG_PRIVATE" ]; then
-+			echo "$PN_ORIG_PRIVATE" > "$dev/private" 2>/dev/null ||
-+				return 1
-+		fi
-+	fi
-+	if [ "$PN_ORIG_DRIVER" = kmem ]; then
-+		case "$PN_ORIG_STATE" in
-+		unplugged) ;;
-+		offline)
-+			# Probing with auto-onlining off adds the blocks offline.
-+			if [ "$driver" = kmem ]; then
-+				echo "$name" > /sys/bus/dax/drivers/kmem/unbind \
-+					2>/dev/null || return 1
-+			fi
-+			echo "$name" > /sys/bus/dax/drivers/kmem/bind \
-+				2>/dev/null || return 1
-+			;;
-+		*)
-+			echo "$PN_ORIG_STATE" > "$dev/state" 2>/dev/null ||
-+				return 1
-+			;;
-+		esac
-+		PN_DEV=
-+		return 0
-+	fi
-+	if [ "$driver" = kmem ]; then
-+		echo "$name" > /sys/bus/dax/drivers/kmem/unbind 2>/dev/null ||
-+			return 1
-+	fi
-+	if [ -n "$PN_NEW_ID" ]; then
-+		echo "$name" > /sys/bus/dax/drivers/kmem/remove_id 2>/dev/null ||
-+			return 1
-+		PN_NEW_ID=
-+	fi
-+	if [ -n "$PN_ORIG_DRIVER" ] && [ ! -e "$dev/driver" ]; then
-+		echo "$name" > "/sys/bus/dax/drivers/$PN_ORIG_DRIVER/bind" \
-+			2>/dev/null || return 1
-+	fi
-+	PN_DEV=
-+}
-+
-+# Restore the device and memory auto-onlining, for the EXIT trap.
-+pn_cleanup()
-+{
-+	local rc=0
-+
-+	if ! pn_unbind_kmem_private; then
-+		ktap_print_msg "cannot restore ${PN_DEV:-the device}"
-+		rc=1
-+	fi
-+	pn_auto_online_restore || rc=1
-+	return "$rc"
-+}
-+
-+pn_skip()
-+{
-+	ktap_skip_all "$1"
-+	exit "$KSFT_SKIP"
-+}
-+
-+# An explicitly selected device must provision, auto may find none.
-+pn_skip_or_fail()
-+{
-+	if [ "$DAX_KMEM_TEST_DEV" = auto ]; then
-+		pn_skip "$1"
-+	fi
-+	ktap_exit_fail_msg "$1"
-+}
-+
-+# Print the KTAP header, check the prerequisites and bind a private kmem
-+# device, setting D and PN.
-+pn_setup()
-+{
-+	local dev nid
-+
-+	ktap_print_header
-+	[ "$(id -u)" = 0 ] || pn_skip "must be run as root"
-+	[ -n "${DAX_KMEM_TEST_DEV:-}" ] ||
-+		pn_skip "set DAX_KMEM_TEST_DEV=<daxX.Y|auto> to select a test device"
-+	[ -e "$NODE_BASE/has_private_memory" ] ||
-+		pn_skip "kernel lacks private memory nodes"
-+	# kmem's private attribute needs memory hot-remove to change mode.
-+	pn_hotremove_supported || pn_skip "kernel lacks memory hot-remove"
-+	# Loading kmem probes matching devices: keep their memory offline.
-+	pn_auto_online_off || pn_skip "cannot turn memory auto-onlining off"
-+	modprobe -q kmem 2>/dev/null
-+	[ -d /sys/bus/dax/drivers/kmem ] || pn_skip "dax kmem driver unavailable"
-+
-+	for dev in "$DAX_BASE"/dax*; do
-+		if [ "$DAX_KMEM_TEST_DEV" != auto ] &&
-+		   [ "$(basename "$dev")" != "$DAX_KMEM_TEST_DEV" ]; then
-+			continue
-+		fi
-+		nid=$(cat "$dev/target_node" 2>/dev/null) || continue
-+		[ "$nid" -ge 0 ] 2>/dev/null || continue
-+		if ! pn_bind_kmem_private "$dev"; then
-+			# Only one device can be recorded for restoring.
-+			[ -z "${PN_DEV:-}" ] ||
-+				ktap_exit_fail_msg "cannot restore $(basename "$dev")"
-+			continue
-+		fi
-+		D=$dev
-+		PN=$nid
-+		return 0
-+	done
-+	pn_skip_or_fail "no private kmem device"
-+}
+diff --git a/tools/testing/selftests/dax/settings b/tools/testing/selftests/dax/settings
+index ba4d85f74cd6..694d70710ff0 100644
+--- a/tools/testing/selftests/dax/settings
++++ b/tools/testing/selftests/dax/settings
+@@ -1 +1 @@
+-timeout=90
++timeout=300
 
 -- 
 2.56.1
