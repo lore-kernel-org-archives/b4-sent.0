@@ -1,11 +1,11 @@
 From: "Gregory Price (Meta)" <gourry@gourry.net>
-Date: Fri, 11 Dec 2026 02:05:10 -0500
-Subject: [PATCH v7 24/65] mm/madvise: restrict reclaim advice to common
- memory
+Date: Fri, 11 Dec 2026 02:05:11 -0500
+Subject: [PATCH v7 25/65] mm/mempolicy: queue only common memory for
+ mbind() and migrate_pages()
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261211-private-numa-nodes-v7-24-1be29f58c80f@gourry.net>
+Message-Id: <20261211-private-numa-nodes-v7-25-1be29f58c80f@gourry.net>
 References: <20261211-private-numa-nodes-v7-0-1be29f58c80f@gourry.net>
 In-Reply-To: <20261211-private-numa-nodes-v7-0-1be29f58c80f@gourry.net>
 To: Yury Norov <yury.norov@gmail.com>, 
@@ -66,73 +66,50 @@ Cc: linux-kernel@vger.kernel.org, linux-mm@kvack.org,
  cgroups@vger.kernel.org, nvdimm@lists.linux.dev, 
  linux-kselftest@vger.kernel.org
 X-Mailer: b4 0.14.3
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1796972716; l=1781;
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1796972716; l=1280;
  i=gourry@gourry.net; s=20261120; h=from:subject:message-id;
- bh=5hE5qMc5nnQNzeXRVq/fbwczJjAJHKNXnZgSy6PYQDY=;
- b=6lVHauqHexKwBd75jVzN2UpxbUQP6ZXszKRvFMHDfvy/DrkCKsjTiZZlGdDVTjcwQt9lUytpA
- aiUo5ueAndhBLkLwrqj6WExyOpeVEyq8ma+AZFrB/3TMI+mj3Mlw26O
+ bh=8izxy41rMTa/Awrpn0Hbp534/fpqYJrWBCAvsrwyVFw=;
+ b=nmMORKC/JhFXKEsevF8vVZ6tdP6APJIA4unhzI0ljroq82P6JezfsCMg5olsverpqX/WSbb6b
+ qmA7w3pT1lsAdAl8bh/QS9AoTlDYe3/sf5gBl28nfxDocOLu7pzw5DG
 X-Developer-Key: i=gourry@gourry.net; a=ed25519;
  pk=BZWDlx4htkR5KcvGjGtSDfx1tM0E5dlyBR43FEhjWVc=
 X-Endpoint-Received: by B4 Relay for gourry@gourry.net/20261120 with auth_id=1586
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-MADV_COLD and MADV_PAGEOUT age or reclaim the folios a caller names,
-and MADV_FREE marks them lazyfree, whatever node they are on.
+mbind(MPOL_MF_MOVE) and migrate_pages() queue folios from a task's
+mappings for migration.
 
-Restrict them to common memory: convert their ZONE_DEVICE checks,
-including the one in madvise_free_huge_pmd(), to
-folio_is_common_memory().
+Queue only folios on common memory: convert the ZONE_DEVICE checks to
+folio_is_common_memory(). As with ZONE_DEVICE folios, the skipped folios
+do not count as failures, so MPOL_MF_STRICT does not report them.
 
 Signed-off-by: Gregory Price (Meta) <gourry@gourry.net>
 ---
- mm/huge_memory.c | 2 +-
- mm/madvise.c     | 6 +++---
- 2 files changed, 4 insertions(+), 4 deletions(-)
+ mm/mempolicy.c | 4 ++--
+ 1 file changed, 2 insertions(+), 2 deletions(-)
 
-diff --git a/mm/huge_memory.c b/mm/huge_memory.c
-index 15acb509d3e4..6f58bd00de16 100644
---- a/mm/huge_memory.c
-+++ b/mm/huge_memory.c
-@@ -2455,7 +2455,7 @@ bool madvise_free_huge_pmd(struct mmu_gather *tlb, struct vm_area_struct *vma,
- 
- 	folio = pmd_folio(orig_pmd);
- 
--	if (folio_is_zone_device(folio))
-+	if (!folio_is_common_memory(folio))
- 		goto out;
- 
- 	/*
-diff --git a/mm/madvise.c b/mm/madvise.c
-index ff6486573e83..fca470f8467b 100644
---- a/mm/madvise.c
-+++ b/mm/madvise.c
-@@ -444,7 +444,7 @@ static int madvise_cold_or_pageout_pte_range(pmd_t *pmd,
- 		if (!folio)
- 			goto huge_unlock;
- 
--		if (folio_is_zone_device(folio))
-+		if (!folio_is_common_memory(folio))
- 			goto huge_unlock;
- 
- 		/* Do not interfere with other mappings of this folio */
-@@ -523,7 +523,7 @@ static int madvise_cold_or_pageout_pte_range(pmd_t *pmd,
+diff --git a/mm/mempolicy.c b/mm/mempolicy.c
+index a0bba9f835a6..0e06273efd80 100644
+--- a/mm/mempolicy.c
++++ b/mm/mempolicy.c
+@@ -693,7 +693,7 @@ static void queue_folios_pmd(pmd_t *pmd, unsigned long addr,
+ 		return;
+ 	}
+ 	folio = vm_normal_folio_pmd(walk->vma, addr, pmdval);
+-	if (!folio || folio_is_zone_device(folio))
++	if (!folio || !folio_is_common_memory(folio))
+ 		return;
+ 	if (!queue_folio_required(folio, qp))
+ 		return;
+@@ -751,7 +751,7 @@ static int queue_folios_pte_range(pmd_t *pmd, unsigned long addr,
  			continue;
- 
- 		folio = vm_normal_folio(vma, addr, ptent);
--		if (!folio || folio_is_zone_device(folio))
-+		if (!folio || !folio_is_common_memory(folio))
- 			continue;
- 
- 		/*
-@@ -778,7 +778,7 @@ static int madvise_free_pte_range(pmd_t *pmd, unsigned long addr,
  		}
- 
  		folio = vm_normal_folio(vma, addr, ptent);
 -		if (!folio || folio_is_zone_device(folio))
 +		if (!folio || !folio_is_common_memory(folio))
  			continue;
- 
- 		/*
+ 		if (folio_test_large(folio) && max_nr != 1)
+ 			nr = folio_pte_batch(folio, pte, ptent, max_nr);
 
 -- 
 2.56.1
