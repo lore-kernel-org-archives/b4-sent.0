@@ -1,457 +1,823 @@
-From: "Gregory Price (Meta)" <gourry@gourry.net>
-Date: Fri, 11 Dec 2026 02:05:51 -0500
-Subject: [PATCH v7 65/65] Documentation/mm: describe private memory nodes
+From: Jiebing Chen <jiebing.chen@amlogic.com>
+Date: Fri, 11 Dec 2026 16:00:50 +0800
+Subject: [PATCH v11] arm64: dts: amlogic: Add Amlogic S4 Audio
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261211-private-numa-nodes-v7-65-1be29f58c80f@gourry.net>
-References: <20261211-private-numa-nodes-v7-0-1be29f58c80f@gourry.net>
-In-Reply-To: <20261211-private-numa-nodes-v7-0-1be29f58c80f@gourry.net>
-To: Yury Norov <yury.norov@gmail.com>, 
- Rasmus Villemoes <linux@rasmusvillemoes.dk>, 
- David Hildenbrand <david@kernel.org>, 
- "Liam R. Howlett" <liam@infradead.org>, Vlastimil Babka <vbabka@kernel.org>, 
- Mike Rapoport <rppt@kernel.org>, Michal Hocko <mhocko@suse.com>, 
- Andrew Morton <akpm@linux-foundation.org>, 
- Oscar Salvador <osalvador@suse.de>, Johannes Weiner <hannes@cmpxchg.org>, 
- Suren Baghdasaryan <surenb@google.com>, 
- Brendan Jackman <brendan.jackman@linux.dev>, Zi Yan <ziy@nvidia.com>, 
- Harry Yoo <harry@kernel.org>, Jonathan Corbet <corbet@lwn.net>, 
- Shuah Khan <skhan@linuxfoundation.org>, 
- Randy Dunlap <rdunlap@infradead.org>, 
- Greg Kroah-Hartman <gregkh@linuxfoundation.org>, 
- "Rafael J. Wysocki" <rafael@kernel.org>, Danilo Krummrich <dakr@kernel.org>, 
- Johan Hovold <johan@kernel.org>, Gregory Price <gourry@gourry.net>, 
- Joshua Hahn <joshua.hahnjy@gmail.com>, Rakie Kim <rakie.kim@sk.com>, 
- Ying Huang <ying.huang@linux.alibaba.com>, 
- Matthew Brost <matthew.brost@intel.com>, Byungchul Park <byungchul@sk.com>, 
- Alistair Popple <apopple@nvidia.com>, SJ Park <sj@kernel.org>, 
- Ingo Molnar <mingo@redhat.com>, Peter Zijlstra <peterz@infradead.org>, 
- Juri Lelli <juri.lelli@redhat.com>, 
- Vincent Guittot <vincent.guittot@linaro.org>, 
- Dietmar Eggemann <dietmar.eggemann@arm.com>, 
- Steven Rostedt <rostedt@goodmis.org>, Ben Segall <bsegall@google.com>, 
- Mel Gorman <mgorman@suse.de>, Valentin Schneider <vschneid@redhat.com>, 
- K Prateek Nayak <kprateek.nayak@amd.com>, Kees Cook <kees@kernel.org>, 
- Michal Hocko <mhocko@kernel.org>, Qi Zheng <qi.zheng@linux.dev>, 
- Shakeel Butt <shakeel.butt@linux.dev>, Kairui Song <kasong@tencent.com>, 
- Barry Song <baohua@kernel.org>, Axel Rasmussen <axelrasmussen@google.com>, 
- Yuanchu Xie <yuanchu@google.com>, Wei Xu <weixugc@google.com>, 
- Baoquan He <baoquan.he@linux.dev>, 
- Baolin Wang <baolin.wang@linux.alibaba.com>, 
- David Rientjes <rientjes@google.com>, Len Brown <lenb@kernel.org>, 
- Pavel Machek <pavel@kernel.org>, Nico Pache <nico.pache@linux.dev>, 
- Ryan Roberts <ryan.roberts@arm.com>, Dev Jain <dev.jain@arm.com>, 
- Lance Yang <lance.yang@linux.dev>, Usama Arif <usama.arif@linux.dev>, 
- Kiryl Shutsemau <kas@kernel.org>, Xu Xin <xu.xin@linux.dev>, 
- Chengming Zhou <chengming.zhou@linux.dev>, Lorenzo Stoakes <ljs@kernel.org>, 
- Pedro Falcato <pfalcato@suse.de>, Jann Horn <jannh@google.com>, 
- Chris Li <chrisl@kernel.org>, Kemeng Shi <shikemeng@huaweicloud.com>, 
- Nhat Pham <nphamcs@gmail.com>, Youngjun Park <youngjun.park@lge.com>, 
- "Matthew Wilcox (Oracle)" <willy@infradead.org>, Jan Kara <jack@suse.cz>, 
- Waiman Long <longman@redhat.com>, Ridong Chen <ridong.chen@linux.dev>, 
- Tejun Heo <tj@kernel.org>, 
- =?utf-8?q?Michal_Koutn=C3=BD?= <mkoutny@suse.com>, 
- Dave Chinner <david@fromorbit.com>, 
- Roman Gushchin <roman.gushchin@linux.dev>, 
- Muchun Song <muchun.song@linux.dev>, Dan Williams <djbw@kernel.org>, 
- Vishal Verma <vishal.l.verma@intel.com>, Dave Jiang <dave.jiang@intel.com>, 
- Alison Schofield <alison.schofield@intel.com>, 
- Shuah Khan <shuah@kernel.org>
-Cc: linux-kernel@vger.kernel.org, linux-mm@kvack.org, 
- linux-cxl@vger.kernel.org, linux-doc@vger.kernel.org, 
- driver-core@lists.linux.dev, damon@lists.linux.dev, 
- linux-pm@vger.kernel.org, linux-fsdevel@vger.kernel.org, 
- cgroups@vger.kernel.org, nvdimm@lists.linux.dev, 
- linux-kselftest@vger.kernel.org
-X-Mailer: b4 0.14.3
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1796972718; l=19731;
- i=gourry@gourry.net; s=20261120; h=from:subject:message-id;
- bh=YdunVgh9cIPdwE8WA7velb+q42K2LY438y7dnuPFINg=;
- b=OVlkwocSnsVVaLEcF5XBXtr9xto5/KHhTnF+pNco8id6D8Ju55uRHP2zIm+EZX23eiSVD9ABj
- +wsjQ9l16L2DIQannTq7YliLq9jB5C2UNeSYokqCAGT5INQRu7CR/xB
-X-Developer-Key: i=gourry@gourry.net; a=ed25519;
- pk=BZWDlx4htkR5KcvGjGtSDfx1tM0E5dlyBR43FEhjWVc=
-X-Endpoint-Received: by B4 Relay for gourry@gourry.net/20261120 with auth_id=1586
+Message-Id: <20261211-audio_drvier-v11-1-68ab40a96691@amlogic.com>
+X-B4-Tracking: v=1; b=H4sIALGtG2sC/2XSwW7DIAwG4Fepcl4mG0wwPe09pmkihLRIazMlG
+ 9pU9d3nVurSgjhh9P1GhlOzxDnFpdluTs0cc1rSdJQN4tOmCXt/3MU2DVJoFCgDiND67yFN78O
+ cU5xbsN5oxkCO+kbI5xzH9HPNe32T/T4tX9P8e43PeKnegvRjUMYWWg5I1sKo2cOLP3xMuxSew
+ 3RoLlFZrVwhFVwJ15YZR69tcLHm+o4rLrgWPvTjoMGAjRRqTivX6ApOwjuWZUc/WHQ1Nyu35RC
+ zuXQnNGbEaKmjmnc33gGqruCdcOeiNsDG9EHV3P5zlNkV3ApXvfPRRxd69jXnlVc/ILNwJHaKU
+ AbHuuZu5QrK7k548L2ckbw72Joj3Pty9HIfbOXfOHBeUUR+DDifz389L+5g5AIAAA==
+X-Change-ID: 20250110-audio_drvier-07a5381c494b
+To: Jerome Brunet <jbrunet@baylibre.com>, 
+ Liam Girdwood <lgirdwood@gmail.com>, Mark Brown <broonie@kernel.org>, 
+ Rob Herring <robh@kernel.org>, Krzysztof Kozlowski <krzk+dt@kernel.org>, 
+ Conor Dooley <conor+dt@kernel.org>, Jaroslav Kysela <perex@perex.cz>, 
+ Takashi Iwai <tiwai@suse.com>, Neil Armstrong <neil.armstrong@linaro.org>, 
+ Kevin Hilman <khilman@baylibre.com>, 
+ Martin Blumenstingl <martin.blumenstingl@googlemail.com>, 
+ Michael Turquette <mturquette@baylibre.com>, 
+ Stephen Boyd <sboyd@kernel.org>
+Cc: linux-sound@vger.kernel.org, devicetree@vger.kernel.org, 
+ linux-kernel@vger.kernel.org, linux-arm-kernel@lists.infradead.org, 
+ linux-amlogic@lists.infradead.org, linux-clk@vger.kernel.org, 
+ jian.xu@amlogic.com, shuai.li@amlogic.com, zhe.wang@amlogic.com, 
+ Jiebing Chen <jiebing.chen@amlogic.com>
+X-Mailer: b4 0.15.2
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1796976065; l=25273;
+ i=jiebing.chen@amlogic.com; s=20250110; h=from:subject:message-id;
+ bh=Juxvg4N/QZ9cVEdePbGG9eD3jQ6AenwOp7Y4g2Ebcdg=;
+ b=D+qp2nGSrnPopzpcTNDN/NSoqO4VZEXKm77vwwtpxWgmIIZPVVVXf2AHxfst2WWD4ly5UlRiV
+ boF4TJBEkgsD/2ZMLoWwPw74kx5w5WOx91x/Bj70j2Gc02Ttu0HgWxR
+X-Developer-Key: i=jiebing.chen@amlogic.com; a=ed25519;
+ pk=6rFvvF45A84pLNRy03hfUHeROxHCnZ+1KAGw/DoqKic=
+X-Endpoint-Received: by B4 Relay for jiebing.chen@amlogic.com/20250110 with auth_id=316
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-Add Documentation/mm/numa_private_nodes.rst for administrators,
-covering:
-  - creating a private node with dax kmem private mode, and the zone
-    the online policies place it in.
-  - binding memory to it with MPOL_F_PRIVATE_NODES, MAP_NORESERVE for
-    bindings larger than common memory and swap, and explicit
-    migration.
-  - controlling access with cpusets.
-  - what happens when the node becomes unavailable or full.
-  - shared memory placement.
-  - which memory management services apply, the node's watermarks and
-    reserves, and how memory counters account private memory.
+Add basic audio driver support for the Amlogic S4 based
+Amlogic AQ222 board.
 
-In both cgroup guides, document that cpuset memory migration never
-moves pages to or from a private node. Document how a private-only
-cpuset.mems gains the parent's common memory nodes in v2, and is
-rejected in v1.
-
-Signed-off-by: Gregory Price (Meta) <gourry@gourry.net>
+Signed-off-by: Jiebing Chen <jiebing.chen@amlogic.com>
 ---
- Documentation/admin-guide/cgroup-v1/cpusets.rst |   8 +
- Documentation/admin-guide/cgroup-v2.rst         |  14 +-
- Documentation/mm/index.rst                      |   1 +
- Documentation/mm/numa_private_nodes.rst         | 281 ++++++++++++++++++++++++
- 4 files changed, 303 insertions(+), 1 deletion(-)
+Describe the S4 audio devices and enable them on the AQ222 board.
+The SoC node adds the audio clock controller, TDM, SPDIF, analog
+codec, to-ACODEC, to-HDMITX, and PDM, all disabled by default. AQ222
+enables the devices it uses and connects them with an AXG sound card
+for HDMI, coaxial SPDIF, and analog line output.
+---
+Changes in v11:
+- Removed the S/PDIF input path. AQ222 has no S/PDIF input connector, so spdif_dir, the &spdifin enable,
+and the SPDIFIN Capture routes are gone. Those routes pointed at a widget that was never bound,
+and snd_soc_bind_card() would fail with -ENODEV.
+- The HDMI playback path is left out for now because the HDMI TX driver has not been added yet.
+TDM A and TDM B connect only to toacodec. Coaxial S/PDIF stays on spdifout_a. TDM C, spdifout_b, and &tohdmitx stay disabled.
+The DAI links are numbered 0 through 9.
+- Renamed the S/PDIF transmitter node from audio-spdif-out to audio-codec-0, which matches the names used on the other Amlogic boards.
+- Link to v10: https://patch.msgid.link/20261209-audio_drvier-v10-1-c14909a24e18@amlogic.com
 
-diff --git a/Documentation/admin-guide/cgroup-v1/cpusets.rst b/Documentation/admin-guide/cgroup-v1/cpusets.rst
-index fb3fb6fa88cb..451cf4aaa09f 100644
---- a/Documentation/admin-guide/cgroup-v1/cpusets.rst
-+++ b/Documentation/admin-guide/cgroup-v1/cpusets.rst
-@@ -653,6 +653,14 @@ the cpuset is preserved during these migration operations if possible.
- For example if the page was on the second valid node of the prior cpuset
- then the page will be placed on the second valid node of the new cpuset.
- 
-+Cpuset memory migration never moves pages to or from a private memory
-+node (see Documentation/mm/numa_private_nodes.rst). Pages on a private
-+node the cpuset no longer allows stay there until they are moved
-+explicitly or the node is offlined. Listing a private node in
-+'cpuset.mems' permits explicit private bindings to it, but tasks do not
-+otherwise allocate from it. Writing a 'cpuset.mems' that names only
-+private nodes fails with -ENOSPC.
-+
- Also if 'cpuset.memory_migrate' is set true, then if that cpuset's
- 'cpuset.mems' file is modified, pages allocated to tasks in that
- cpuset, that were on nodes in the previous setting of 'cpuset.mems',
-diff --git a/Documentation/admin-guide/cgroup-v2.rst b/Documentation/admin-guide/cgroup-v2.rst
-index eeeaf635754c..bcb13a74dbbd 100644
---- a/Documentation/admin-guide/cgroup-v2.rst
-+++ b/Documentation/admin-guide/cgroup-v2.rst
-@@ -2642,6 +2642,13 @@ Cpuset Interface Files
- 	tasks within the cgroup to be migrated to the designated nodes if
- 	they are currently using memory outside of the designated nodes.
- 
-+	This migration never moves pages to or from a private memory node
-+	(see Documentation/mm/numa_private_nodes.rst).  Pages on a private
-+	node removed from "cpuset.mems.effective" stay there until they are
-+	moved explicitly or the node is offlined.  Listing a private node in
-+	"cpuset.mems" permits explicit private bindings to it, but tasks do
-+	not otherwise allocate from it.
-+
- 	There is a cost for this memory migration.  The migration
- 	may not be complete and some memory pages may be left behind.
- 	So it is recommended that "cpuset.mems" should be set properly
-@@ -2668,7 +2675,12 @@ Cpuset Interface Files
- 	parent cgroup that will be available to be used by this cgroup.
- 	Otherwise, it should be a subset of "cpuset.mems" unless none of
- 	the memory nodes listed in "cpuset.mems" can be granted.  In this
--	case, it will be treated just like an empty "cpuset.mems".
-+	case, it will be treated just like an empty "cpuset.mems", except
-+	that the parent's private memory nodes are left out.
-+
-+	If the granted nodes are all private memory nodes, the parent's
-+	other memory nodes are added, so that tasks always have memory for
-+	ordinary allocations.
- 
- 	Its value will be affected by memory nodes hotplug events.
- 
-diff --git a/Documentation/mm/index.rst b/Documentation/mm/index.rst
-index e9ae5cd82163..ecb83e1bdbf6 100644
---- a/Documentation/mm/index.rst
-+++ b/Documentation/mm/index.rst
-@@ -66,6 +66,7 @@ documentation, or deleted if it has served its purpose.
-    mmu_notifier
-    multigen_lru
-    numa
-+   numa_private_nodes
-    overcommit-accounting
-    page_migration
-    page_frags
-diff --git a/Documentation/mm/numa_private_nodes.rst b/Documentation/mm/numa_private_nodes.rst
-new file mode 100644
-index 000000000000..20718fcbfd41
---- /dev/null
-+++ b/Documentation/mm/numa_private_nodes.rst
-@@ -0,0 +1,281 @@
-+.. SPDX-License-Identifier: GPL-2.0
-+
-+====================
-+Private memory nodes
-+====================
-+
-+A private memory node is a NUMA node whose memory the kernel does not use for
-+ordinary allocations. Applications place memory there only by asking for that
-+node explicitly. This keeps specialized memory, such as HBM or coherent device
-+memory, visible as a NUMA node without making it a general fallback for every
-+allocation. Memory that is not private is called common memory.
-+
-+The kernel manages a private node's memory with the usual page allocator. The
-+driver that provides the memory decides which memory management services the
-+node also gets. The dax kmem private mode described below enables reclaim,
-+compaction and explicit placement by applications.
-+
-+``/sys/devices/system/node/has_private_memory`` lists the private nodes, and
-+``has_common_memory`` lists the others. Together they make up ``has_memory``.
-+
-+Creating a private node
-+=======================
-+
-+Private memory is added through memory hotplug and requires ``CONFIG_NUMA``.
-+With ``CONFIG_DEV_DAX_KMEM`` and ``CONFIG_MEMORY_HOTREMOVE``, a device-dax
-+instance bound to ``kmem`` can be onlined as private memory. Select private mode
-+while the device's memory is unplugged::
-+
-+    echo unplugged > /sys/bus/dax/devices/daxX.Y/state
-+    echo 1 > /sys/bus/dax/devices/daxX.Y/private
-+    echo online_movable > /sys/bus/dax/devices/daxX.Y/state
-+
-+The ``private`` attribute defaults to 0, which keeps ordinary kmem behavior,
-+except on a node that already holds private memory, where it defaults to 1.
-+Its value can change only while the device is unplugged. Unbinding kmem
-+discards the setting. Bind the device with memory auto-onlining disabled, so
-+that its memory is not onlined as common memory first. Memory blocks that are
-+added offline can still be onlined by other means, such as a udev rule writing
-+``online``, which places them according to the memory online policy.
-+
-+Private memory does not count toward the ``auto-movable`` memory online
-+policy's ratio, since no kernel allocation can use it. Under that policy,
-+``online`` places private memory in ``ZONE_MOVABLE``, which keeps it reliably
-+offlinable, unless the ratio is 0 or its memory group already has memory in a
-+kernel zone. Under the default ``contig-zones`` policy, ``online`` usually
-+places it in a kernel zone.
-+
-+``ZONE_MOVABLE`` semantics apply to private memory as to any other: a
-+long-term pin (``FOLL_LONGTERM``, as used by RDMA, VFIO or io_uring fixed
-+buffers) migrates the page to common memory, and memory that cannot move,
-+such as guest_memfd memory, cannot use it. Memory that must stay pinnable in
-+place should be onlined with ``online_kernel``, at the cost of offline
-+reliability, since an unmovable allocation can then keep the memory from
-+being offlined.
-+
-+All System RAM on a node shares one configuration. Adding memory with a
-+different configuration to a node that already has System RAM fails with
-+``-EBUSY``. To change the configuration, remove every System RAM block on the
-+node first. Offlining the blocks is not enough, since offline blocks keep their
-+configuration so they can be onlined again.
-+
-+A private node may have CPUs. Like the CPUs of a memoryless node, they get
-+ordinary memory from the nearest common nodes.
-+
-+Using private memory
-+====================
-+
-+An application binds an anonymous or shmem-backed mapping to one private node
-+with ``mbind(2)``, passing ``MPOL_BIND | MPOL_F_PRIVATE_NODES``, before it
-+faults the pages in::
-+
-+    buf = mmap(NULL, length, PROT_READ | PROT_WRITE,
-+               MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
-+    /* mask contains exactly the chosen private node */
-+    mbind(buf, length, MPOL_BIND | MPOL_F_PRIVATE_NODES, mask, maxnode, 0);
-+    memset(buf, 0, length);
-+
-+``mmap(2)`` charges a writable private mapping against the commit limit before
-+``mbind(2)`` can bind it, and private memory does not count toward that limit
-+(see `Accounting`_). In the default overcommit mode,
-+``vm.overcommit_memory=0``, a mapping larger than common memory plus swap
-+therefore fails with ``-ENOMEM``. Add ``MAP_NORESERVE`` to the ``mmap(2)``
-+flags to create it. ``MAP_NORESERVE`` reserves nothing: a fault still gets
-+``SIGBUS`` when the private node is exhausted. With ``vm.overcommit_memory=1``
-+the flag is not needed. With ``vm.overcommit_memory=2`` it is ignored, and
-+private mappings share the global commit limit with ordinary mappings.
-+Raising ``vm.overcommit_kbytes`` makes room for them, but also for ordinary
-+mappings: there is no commit limit for a private node.
-+
-+``mbind(2)`` rejects a private binding with ``-EINVAL`` if:
-+
-+- the mask names more than one node, or a node that is not private memory
-+  with userspace placement enabled.
-+- the mode is not ``MPOL_BIND``, or the flag is combined with
-+  ``MPOL_F_STATIC_NODES``, ``MPOL_F_RELATIVE_NODES`` or
-+  ``MPOL_F_NUMA_BALANCING``.
-+- the mapping is a HugeTLB mapping. Private nodes hold no HugeTLB pages.
-+- the node is not in the caller's cpuset.
-+
-+Kernels without private node support reject the flag with ``-EINVAL``, so
-+applications can probe for it. ``get_mempolicy(2)`` reports the flag.
-+
-+Without ``MPOL_F_PRIVATE_NODES``, private nodes in a ``set_mempolicy(2)`` or
-+``mbind(2)`` mask are ignored, as nodes outside the cpuset are. A mask that
-+names only private nodes is therefore rejected with ``-EINVAL``.
-+``set_mempolicy(2)`` does not accept the flag, because a task policy also
-+applies to the kernel's allocations on behalf of the task. Preferred,
-+interleave and preferred-many policies, tmpfs ``mpol=`` mount options, HugeTLB
-+pools and automatic NUMA balancing use only common memory.
-+
-+``move_pages(2)`` and ``migrate_pages(2)`` can move pages to a private node
-+with userspace placement enabled, subject to their usual permission checks.
-+They take no flag. ``move_pages(2)`` rejects other private nodes with
-+``-ENODEV``, and ``migrate_pages(2)`` ignores them, as it ignores nodes outside
-+the caller's cpuset.
-+
-+Page cache for regular files is never allocated from private memory.
-+Copy-on-write pages of a private file mapping follow a binding like anonymous
-+memory, and explicit migration can move existing file pages to a private node.
-+A private binding on a shmem-backed mapping allocates its pages from the
-+private node, and reclaim swaps them out like other shmem pages.
-+
-+guest_memfd memory cannot be moved, so a binding places it on a private node
-+only if the node has memory in a kernel zone: memory onlined as
-+``online_kernel``, or as ``online`` under the default ``contig-zones`` online
-+policy.
-+
-+Controlling access
-+==================
-+
-+``cpuset.mems`` includes private nodes by default, so any task can bind to a
-+private node and use up its capacity. Use ``cpuset.mems`` to limit which tasks
-+may use a private node. Listing a private node in ``cpuset.mems`` permits
-+private bindings to it. Tasks do not otherwise allocate from it.
-+
-+In cgroup v2, a ``cpuset.mems`` that names only private nodes is accepted, and
-+the parent's common nodes are added to ``cpuset.mems.effective`` so that tasks
-+always have memory for ordinary allocations. The parent's other private nodes
-+are not added. An empty ``cpuset.mems`` inherits the parent's effective nodes,
-+private nodes included.
-+
-+In cgroup v1, writing a ``cpuset.mems`` that names only private nodes, or
-+attaching a task to such a cpuset, fails with ``-ENOSPC``. When memory hotplug
-+leaves a v1 cpuset with only private memory, its tasks move to an ancestor.
-+
-+Cpuset memory migration never moves pages to or from a private node.
-+Revoking a private node suspends bindings to it, and its existing pages stay
-+there until they are moved explicitly or the node is offlined.
-+
-+When a node becomes unavailable
-+===============================
-+
-+A private binding applies while its node is online private memory with
-+userspace placement enabled and the task's cpuset allows it. While it applies,
-+allocations use only that node and never fall back to common memory.
-+
-+Otherwise the binding is suspended and allocations use the task's common
-+memory. The binding is never rebound to another node. It applies again when
-+its node becomes available again. If the node comes back as common memory, the
-+binding acts like an ordinary binding to that node. ``get_mempolicy(2)`` keeps
-+reporting the original binding throughout.
-+
-+==============================  ==================  =========================
-+Event                           New allocations     Existing private pages
-+==============================  ==================  =========================
-+cpuset removes the node         common memory       stay on the node
-+cpuset allows the node again    the private node    not migrated back
-+node is being hot-removed       the private node    migrated to common memory
-+node is removed                 common memory       none remain
-+node returns as private memory  the private node
-+node returns as common memory   that common node
-+==============================  ==================  =========================
-+
-+While a node is being hot-removed, its free memory is no longer available, so
-+faults on mappings bound to it can fail with ``SIGBUS`` until removal finishes.
-+
-+Allocations that cannot use ``ZONE_MOVABLE``, such as guest_memfd memory, ignore
-+a binding to a private node whose memory is all movable and use common memory.
-+A long-term pin migrates a page out of ``ZONE_MOVABLE`` to common memory.
-+
-+An ordinary policy that is not rebound, such as a static binding or a shared
-+memory policy, can name a node that later comes back as private memory. If the
-+task may use no common node in such a policy, the policy is ignored and the
-+allocation uses common memory.
-+
-+Exhaustion and OOM
-+==================
-+
-+A private node is a fixed pool, like a HugeTLB pool. When the node is full and
-+reclaim cannot free enough memory on it, an allocation for a private binding
-+fails without invoking the OOM killer and without falling back to common
-+memory. An access that faults in user mode then gets ``SIGBUS``. Kernel
-+fault callers keep their usual allocation failure: ``MADV_POPULATE_READ``,
-+``MADV_POPULATE_WRITE`` and kernel requests to unshare a page return
-+``-ENOMEM``. Remote-access interfaces may translate the error or return a
-+short transfer. Allocations succeed again once memory on the node is freed.
-+
-+A failed attempt to allocate a huge page falls back to smaller pages as usual.
-+A memory cgroup charge that fails after a successful allocation is handled as
-+a memory cgroup OOM, not as private-pool exhaustion.
-+
-+kswapd on a private node that permits reclaim never invokes the OOM killer,
-+even when the multi-gen LRU's ``min_ttl_ms`` protects every page on the node.
-+
-+Private pages are charged to memory cgroups like other memory. Reaching a
-+memory cgroup limit causes reclaim and OOM handling as usual, and memcg reclaim
-+also reclaims private nodes that permit reclaim.
-+
-+Tasks whose cpusets overlap only on private nodes are not chosen as OOM victims
-+for each other.
-+
-+Shared memory
-+=============
-+
-+A private binding on a shmem-backed mapping, such as memfd, tmpfs or shared
-+anonymous memory, applies to the file's offset range, not to each task that
-+maps it. Whether a new page is allocated on the private node depends on the
-+cpuset of the task that faults it in. A task whose cpuset excludes the node
-+allocates the page on common memory, and every task that maps the file then
-+uses that page. A file can therefore hold both private and common pages.
-+
-+Shared pages keep using private memory until they are freed. Unmapping the
-+file does not free them while the file still exists or another task keeps it
-+open. Truncate the file or punch holes in it to return the memory.
-+
-+Memory management services
-+==========================
-+
-+kswapd and kcompactd run on a private node only if its driver enables reclaim
-+and compaction, as the dax kmem private mode does. Writing to ``nodeN/reclaim``
-+or ``nodeN/compact`` fails with ``-EOPNOTSUPP`` for a private node without the
-+service. ``MADV_COLD``, ``MADV_PAGEOUT`` and ``MADV_FREE`` act only on pages on
-+nodes that permit reclaim.
-+
-+A private node holds no emergency reserve. Its zones' minimum watermark is 0,
-+and allocations from it are never granted access to memory reserves. A node
-+that permits reclaim gets low and high watermarks, at which kswapd starts and
-+stops. The node's memory does not count toward ``min_free_kbytes`` or the
-+other system reserves.
-+
-+Free page reporting leaves private memory alone: its free pages are never
-+reported to the hypervisor.
-+
-+Private nodes are excluded from KSM merging, THP collapse, automatic NUMA
-+balancing, DAMON actions, demotion between memory tiers and HugeTLB pool
-+growth. A KSM page that is explicitly migrated to a private node remains
-+shareable while it is mapped.
-+
-+Memory hot-remove and soft offline migrate pages on a private node to common
-+memory. Pinned or otherwise unmovable pages can still prevent removal.
-+
-+Accounting
-+==========
-+
-+``MemTotal`` and ``MemFree`` in ``/proc/meminfo``, and the totals that
-+``sysinfo(2)`` reports, count common memory only, since only common memory
-+serves ordinary allocations. They also leave out private memory that
-+applications can bind to, such as dax kmem private memory: a mapping is
-+charged when it is created, before any binding, and the charge is not tied to
-+a node. The overcommit limit (``CommitLimit``), default tmpfs sizes, the zswap
-+pool limit, DAMON's free-memory watermarks and other limits sized from total
-+memory follow ``MemTotal``, so adding a private node does not raise them.
-+
-+``MemAvailable`` counts free memory and file pages on common nodes only. The
-+dirty page limits count free common memory and file pages on every node, since
-+file pages on a private node need writeback like any others.
-+
-+Other ``/proc/meminfo`` fields, such as ``AnonPages`` and the LRU sizes, count
-+pages on every node, private memory included. So do per-node statistics,
-+including ``nodeN/meminfo``, ``/proc/vmstat`` and ``memory.numa_stat``.
-+
-+Limitations
-+===========
-+
-+- A task's OOM score includes its resident private pages, although freeing
-+  them does not relieve a shortage of common memory. Since ``MemTotal`` leaves
-+  private memory out, ``/proc/<pid>/oom_score`` can exceed its documented
-+  maximum of 2000 for a task with more resident private memory than common
-+  memory and swap. Resident device-private memory is counted the same way.
-+- Commit accounting is not per node. There is no commit limit for a private
-+  node, and under strict overcommit private mappings share the global limit.
+Changes in v10:
+- Remove SPDIF in sound card node due to AP222 does not have an SPDIF IN AUX port
+- Fixed the incorrect SPDIF IN interrupt.
+- Link to v9: https://patch.msgid.link/20261201-audio_drvier-v9-0-cab2614f3807@amlogic.com
 
--- 
-2.56.1
+Changes in v9:
+- Separate out the clk-related patches for independent submission. .
+- Link to v8: https://patch.msgid.link/20261110-audio_drvier-v8-0-1489241e4c83@amlogic.com
+
+Changes in v8: 
+- The S4 clock-enable macros now have an _S4 suffix, and S4 uses its own source mux at the correct bit instead of the SM1 one.
+- Align the new CTRL0_BCLK_ENABLE_SHIFT and CTRL0_MCLK_ENABLE_SHIFT macros with the existing style: two spaces after #define, 
+  and the values lined up with the other CTRL0_* macros.
+- Rename the DAPM supplies from I2S BCLK Gate and I2S MCLK Gate to I2S BCLK EN and I2S MCLK EN.
+- Connect both clock supplies directly to OUT EN. They are no longer chained, so the audio path does not pass through them. 
+  OUT EN enables BCLK and MCLK when it is powered on. The audio path remains IN -> SRC -> OUT EN -> OUT Capture.
+- 5 V regulator. Drop regulator-boot-on and regulator-always-on from vcc5v_reg. It stays the amplifier VCC-supply and is enabled only when the amplifier is in use.
+- Unused codec. Remove the dmics node. Nothing referenced it.
+- Amplifier name. Change sound-name-prefix from 10U2 to Analog_PA, and update the audio-routing entries to Analog_PA INL, 
+  Analog_PA INR, Analog_PA OUTL, and Analog_PA OUTR.
+- 64 kHz clocks. Keep CLKID_HIFI_PLL at 1179648000 for the 48 kHz family and CLKID_MPLL0 at 270950400 for the 44.1 kHz family. Add CLKID_MPLL1 at 393216000 for the 64 kHz family.
+- Coaxial SPDIF output. Add spdif_out_h_pins in meson-s4.dtsi. GPIOH_4 is muxed as spdif_out_h / spdif_out, with a 3 mA drive and the bias disabled. 
+  &spdifout_a uses that pinctrl so the coaxial output can be enabled.
+- Disabled by default. Mark the audio controllers, the audio clock controller, and the audio arbiter as status = "disabled" in meson-s4.dtsi. AQ222 enables only the instances it uses.
+- Codec supply. Move AVDD-supply = <&vddio_ao1v8> out of the SoC dtsi and onto the board-level &acodec node.
+- Add the missing blank lines after the new power-domains property and after the new allOf conditional block.
+- Link to v7: https://patch.msgid.link/20261021-audio_drvier-v7-0-2b9aeae9cb8a@amlogic.com
+
+Changes in v7:
+- Use the supply widget to manage the tocodec clock enable signal.
+- Remove redundant MPLL frequencies.
+- Fixed dt_binding warning
+- Link to v6: https://lore.kernel.org/r/20260126-audio_drvier-v6-0-99e350855bc2@amlogic.com
+
+Changes in v6:
+- Fix the problem of string for Documentation/devicetree/bindings/clock/amlogic,axg-audio-clkc.yaml
+- Remove clock pad register, and it will be submitted as an independent patch.
+- Redescribe sound/soc/meson/g12a-toacodec.c
+- Link to v5: https://lore.kernel.org/r/20250710-audio_drvier-v5-0-d4155f1e7464@amlogic.com
+
+Changes in v5:
+- Fix warning Documentation/devicetree/bindings/clock/amlogic,axg-audio-clkc.yam when make dt_binding_check
+- The audio reg is mounted below the APB bus in dts file.
+- Deal with pad clock in a distinct controller.
+- Fix warning for sound/soc/meson/g12a-toacodec.c
+- Link to v4: https://lore.kernel.org/r/20250319-audio_drvier-v4-0-686867fad719@amlogic.com
+
+Changes in v4:
+- fix dtb check warning 
+- add maxItems of power domain for dt-bindings
+- fixed audio clock pads regmap base and reg offset 
+- use dapm widget to control tocodec bclk and mclk enable
+- Link to v3: https://lore.kernel.org/r/20250228-audio_drvier-v3-0-dbfd30507e4c@amlogic.com
+
+Changes in v3:
+- remove g12a tocodec switch event
+- Modify the incorrect title for dt-bindings
+- Link to v2: https://lore.kernel.org/r/20250214-audio_drvier-v2-0-37881fa37c9e@amlogic.com
+
+Changes in v2:
+- remove tdm pad control and change tocodec base on g12a
+- change hifipll rate to support 24bit
+- add s4 audio clock
+- Link to v1: https://lore.kernel.org/r/20250113-audio_drvier-v1-0-8c14770f38a0@amlogic.com
+
+To: Neil Armstrong <neil.armstrong@linaro.org>
+To: Jerome Brunet <jbrunet@baylibre.com>
+To: Michael Turquette <mturquette@baylibre.com>
+To: Stephen Boyd <sboyd@kernel.org>
+To: Rob Herring <robh@kernel.org>
+To: Krzysztof Kozlowski <krzk+dt@kernel.org>
+To: Conor Dooley <conor+dt@kernel.org>
+To: Liam Girdwood <lgirdwood@gmail.com>
+To: Mark Brown <broonie@kernel.org>
+To: Jaroslav Kysela <perex@perex.cz>
+To: Takashi Iwai <tiwai@suse.com>
+To: Kevin Hilman <khilman@baylibre.com>
+To: Martin Blumenstingl <martin.blumenstingl@googlemail.com>
+Cc: linux-amlogic@lists.infradead.org
+Cc: linux-clk@vger.kernel.org
+Cc: devicetree@vger.kernel.org
+Cc: linux-kernel@vger.kernel.org
+Cc: linux-sound@vger.kernel.org
+Cc: linux-arm-kernel@lists.infradead.org
+---
+ .../boot/dts/amlogic/meson-s4-s805x2-aq222.dts     | 225 ++++++++++++
+ arch/arm64/boot/dts/amlogic/meson-s4.dtsi          | 395 +++++++++++++++++++++
+ 2 files changed, 620 insertions(+)
+
+diff --git a/arch/arm64/boot/dts/amlogic/meson-s4-s805x2-aq222.dts b/arch/arm64/boot/dts/amlogic/meson-s4-s805x2-aq222.dts
+index 0a3f81ea0fb0..9086954d64f5 100644
+--- a/arch/arm64/boot/dts/amlogic/meson-s4-s805x2-aq222.dts
++++ b/arch/arm64/boot/dts/amlogic/meson-s4-s805x2-aq222.dts
+@@ -75,6 +75,17 @@ vddio_ao1v8: regulator-vddio-ao1v8 {
+ 	       regulator-always-on;
+ 	};
+ 
++	vcc5v_reg: regulator-vcc-5v {
++		compatible = "regulator-fixed";
++		vin-supply = <&main_12v>;
++		regulator-name = "VCC5V";
++		regulator-min-microvolt = <5000000>;
++		regulator-max-microvolt = <5000000>;
++		gpio = <&gpio GPIOH_7 GPIO_ACTIVE_HIGH>;
++		startup-delay-us = <7000>;
++		enable-active-high;
++	};
++
+ 	/* SY8120B1ABC DC/DC Regulator. */
+ 	vddcpu: regulator-vddcpu {
+ 		compatible = "pwm-regulator";
+@@ -129,6 +140,141 @@ vddcpu: regulator-vddcpu {
+ 				<699000 98>,
+ 				<689000 100>;
+ 	};
++
++	dioo2133: audio-amplifier-0 {
++		compatible = "simple-audio-amplifier";
++		enable-gpios = <&gpio GPIOH_8 GPIO_ACTIVE_HIGH>;
++		VCC-supply = <&vcc5v_reg>;
++		sound-name-prefix = "Analog_PA";
++	};
++
++	spdif_dit: audio-codec-0 {
++		compatible = "linux,spdif-dit";
++		#sound-dai-cells = <0>;
++		sound-name-prefix = "DIT";
++	};
++
++	sound {
++		compatible = "amlogic,axg-sound-card";
++		model = "aq222";
++		audio-widgets = "Line", "Lineout";
++		audio-aux-devs = <&tdmout_a>, <&tdmout_b>,
++				 <&tdmin_a>, <&tdmin_b>, <&tdmin_c>,
++				 <&tdmin_lb>, <&dioo2133>;
++		audio-routing = "TDMOUT_A IN 0", "FRDDR_A OUT 0",
++				"TDMOUT_A IN 1", "FRDDR_B OUT 0",
++				"TDMOUT_A IN 2", "FRDDR_C OUT 0",
++				"TDM_A Playback", "TDMOUT_A OUT",
++				"TDMOUT_B IN 0", "FRDDR_A OUT 1",
++				"TDMOUT_B IN 1", "FRDDR_B OUT 1",
++				"TDMOUT_B IN 2", "FRDDR_C OUT 1",
++				"TDM_B Playback", "TDMOUT_B OUT",
++				"SPDIFOUT_A IN 0", "FRDDR_A OUT 3",
++				"SPDIFOUT_A IN 1", "FRDDR_B OUT 3",
++				"SPDIFOUT_A IN 2", "FRDDR_C OUT 3",
++				"TDMIN_A IN 0", "TDM_A Capture",
++				"TDMIN_A IN 1", "TDM_B Capture",
++				"TDMIN_A IN 3", "TDM_A Loopback",
++				"TDMIN_A IN 4", "TDM_B Loopback",
++				"TDMIN_B IN 0", "TDM_A Capture",
++				"TDMIN_B IN 1", "TDM_B Capture",
++				"TDMIN_B IN 3", "TDM_A Loopback",
++				"TDMIN_B IN 4", "TDM_B Loopback",
++				"TDMIN_C IN 0", "TDM_A Capture",
++				"TDMIN_C IN 1", "TDM_B Capture",
++				"TDMIN_C IN 3", "TDM_A Loopback",
++				"TDMIN_C IN 4", "TDM_B Loopback",
++				"TDMIN_LB IN 3", "TDM_A Capture",
++				"TDMIN_LB IN 4", "TDM_B Capture",
++				"TDMIN_LB IN 0", "TDM_A Loopback",
++				"TDMIN_LB IN 1", "TDM_B Loopback",
++				"TODDR_A IN 0", "TDMIN_A OUT",
++				"TODDR_B IN 0", "TDMIN_A OUT",
++				"TODDR_C IN 0", "TDMIN_A OUT",
++				"TODDR_A IN 1", "TDMIN_B OUT",
++				"TODDR_B IN 1", "TDMIN_B OUT",
++				"TODDR_C IN 1", "TDMIN_B OUT",
++				"TODDR_A IN 2", "TDMIN_C OUT",
++				"TODDR_B IN 2", "TDMIN_C OUT",
++				"TODDR_C IN 2", "TDMIN_C OUT",
++				"TODDR_A IN 6", "TDMIN_LB OUT",
++				"TODDR_B IN 6", "TDMIN_LB OUT",
++				"TODDR_C IN 6", "TDMIN_LB OUT",
++				"Analog_PA INL", "ACODEC LOLP",
++				"Analog_PA INR", "ACODEC LORP",
++				"Lineout", "Analog_PA OUTL",
++				"Lineout", "Analog_PA OUTR";
++		clocks = <&clkc_pll CLKID_HIFI_PLL>,
++			 <&clkc_pll CLKID_MPLL0>,
++			 <&clkc_pll CLKID_MPLL1>;
++		assigned-clocks = <&clkc_pll CLKID_HIFI_PLL>,
++				  <&clkc_pll CLKID_MPLL0>,
++				  <&clkc_pll CLKID_MPLL1>;
++		assigned-clock-rates = <1179648000>,
++				       <270950400>,
++				       <393216000>;
++
++		dai-link-0 {
++			sound-dai = <&frddr_a>;
++		};
++
++		dai-link-1 {
++			sound-dai = <&frddr_b>;
++		};
++
++		dai-link-2 {
++			sound-dai = <&frddr_c>;
++		};
++
++		dai-link-3 {
++			sound-dai = <&toddr_a>;
++		};
++
++		dai-link-4 {
++			sound-dai = <&toddr_b>;
++		};
++
++		dai-link-5 {
++			sound-dai = <&toddr_c>;
++		};
++
++		dai-link-6 {
++			sound-dai = <&tdmif_a>;
++			dai-format = "i2s";
++			dai-tdm-slot-tx-mask-0 = <1 1>;
++			mclk-fs = <256>;
++			codec {
++				sound-dai = <&toacodec TOACODEC_IN_A>;
++			};
++		};
++
++		dai-link-7 {
++			sound-dai = <&tdmif_b>;
++			dai-format = "i2s";
++			dai-tdm-slot-tx-mask-0 = <1 1>;
++			mclk-fs = <256>;
++			codec {
++				sound-dai = <&toacodec TOACODEC_IN_B>;
++			};
++		};
++
++		/* spdif coax output */
++		dai-link-8 {
++			sound-dai = <&spdifout_a>;
++
++			codec {
++				sound-dai = <&spdif_dit>;
++			};
++		};
++
++		dai-link-9 {
++			sound-dai = <&toacodec TOACODEC_OUT>;
++
++			codec {
++				sound-dai = <&acodec>;
++			};
++		};
++	};
+ };
+ 
+ &pwm_ef {
+@@ -235,3 +381,82 @@ &ethmac {
+ 	phy-handle = <&internal_ephy>;
+ 	phy-mode = "rmii";
+ };
++
++&acodec {
++	AVDD-supply = <&vddio_ao1v8>;
++	status = "okay";
++};
++
++&arb {
++	status = "okay";
++};
++
++&clkc_audio {
++	status = "okay";
++};
++
++&frddr_a {
++	status = "okay";
++};
++
++&frddr_b {
++	status = "okay";
++};
++
++&frddr_c {
++	status = "okay";
++};
++
++&spdifout_a {
++	pinctrl-0 = <&spdif_out_h_pins>;
++	pinctrl-names = "default";
++	status = "okay";
++};
++
++&tdmif_a {
++	status = "okay";
++};
++
++&tdmif_b {
++	status = "okay";
++};
++
++&tdmin_a {
++	status = "okay";
++};
++
++&tdmin_b {
++	status = "okay";
++};
++
++&tdmin_c {
++	status = "okay";
++};
++
++&tdmin_lb {
++	status = "okay";
++};
++
++&tdmout_a {
++	status = "okay";
++};
++
++&tdmout_b {
++	status = "okay";
++};
++
++&toacodec {
++	status = "okay";
++};
++
++&toddr_a {
++	status = "okay";
++};
++
++&toddr_b {
++	status = "okay";
++};
++
++&toddr_c {
++	status = "okay";
++};
+diff --git a/arch/arm64/boot/dts/amlogic/meson-s4.dtsi b/arch/arm64/boot/dts/amlogic/meson-s4.dtsi
+index dfc0a30a6e61..252c011a0007 100644
+--- a/arch/arm64/boot/dts/amlogic/meson-s4.dtsi
++++ b/arch/arm64/boot/dts/amlogic/meson-s4.dtsi
+@@ -11,6 +11,10 @@
+ #include <dt-bindings/clock/amlogic,s4-peripherals-clkc.h>
+ #include <dt-bindings/power/meson-s4-power.h>
+ #include <dt-bindings/reset/amlogic,meson-s4-reset.h>
++#include <dt-bindings/clock/axg-audio-clkc.h>
++#include <dt-bindings/reset/amlogic,meson-axg-audio-arb.h>
++#include <dt-bindings/reset/amlogic,meson-g12a-audio-reset.h>
++#include <dt-bindings/sound/meson-g12a-toacodec.h>
+ 
+ / {
+ 	cpus {
+@@ -584,6 +588,16 @@ mux {
+ 					};
+ 				};
+ 
++				/* SPDIF coax output on GPIOH_4 */
++				spdif_out_h_pins: spdif-out-h {
++					mux {
++						groups = "spdif_out_h";
++						function = "spdif_out";
++						drive-strength-microamp = <3000>;
++						bias-disable;
++					};
++				};
++
+ 			};
+ 
+ 			gpio_intc: interrupt-controller@4080 {
+@@ -863,4 +877,385 @@ emmc: mmc@fe08c000 {
+ 			assigned-clock-rates = <24000000>;
+ 		};
+ 	};
++
++	tdmif_a: audio-controller-0 {
++		compatible = "amlogic,axg-tdm-iface";
++		#sound-dai-cells = <0>;
++		sound-name-prefix = "TDM_A";
++		clocks = <&clkc_audio AUD_CLKID_MST_A_SCLK>,
++			 <&clkc_audio AUD_CLKID_MST_A_LRCLK>,
++			 <&clkc_audio AUD_CLKID_MST_A_MCLK>;
++		clock-names = "sclk", "lrclk", "mclk";
++		status = "disabled";
++	};
++
++	tdmif_b: audio-controller-1 {
++		compatible = "amlogic,axg-tdm-iface";
++		#sound-dai-cells = <0>;
++		sound-name-prefix = "TDM_B";
++		clocks = <&clkc_audio AUD_CLKID_MST_B_SCLK>,
++			 <&clkc_audio AUD_CLKID_MST_B_LRCLK>,
++			 <&clkc_audio AUD_CLKID_MST_B_MCLK>;
++		clock-names = "sclk", "lrclk", "mclk";
++		status = "disabled";
++	};
++
++	tdmif_c: audio-controller-2 {
++		compatible = "amlogic,axg-tdm-iface";
++		#sound-dai-cells = <0>;
++		sound-name-prefix = "TDM_C";
++		clocks = <&clkc_audio AUD_CLKID_MST_C_SCLK>,
++			 <&clkc_audio AUD_CLKID_MST_C_LRCLK>,
++			 <&clkc_audio AUD_CLKID_MST_C_MCLK>;
++		clock-names = "sclk", "lrclk", "mclk";
++		status = "disabled";
++	};
++};
++
++&apb4 {
++	acodec: audio-controller@1a000 {
++		compatible = "amlogic,t9015";
++		reg = <0x0 0x1a000 0x0 0x14>;
++		#sound-dai-cells = <0>;
++		sound-name-prefix = "ACODEC";
++		clocks = <&clkc_periphs CLKID_ACODEC>;
++		clock-names = "pclk";
++		resets = <&reset RESET_ACODEC>;
++		status = "disabled";
++	};
++
++	clkc_audio: clock-controller@330000 {
++		compatible = "amlogic,s4-audio-clkc";
++		reg = <0x0 0x330000 0x0 0xd8>;
++		#clock-cells = <1>;
++		#reset-cells = <1>;
++		power-domains = <&pwrc PWRC_S4_AUDIO_ID>;
++		clocks = <&clkc_periphs CLKID_AUDIO>,
++			 <&clkc_pll CLKID_MPLL0>,
++			 <&clkc_pll CLKID_MPLL1>,
++			 <&clkc_pll CLKID_MPLL2>,
++			 <&clkc_pll CLKID_MPLL3>,
++			 <&clkc_pll CLKID_HIFI_PLL>,
++			 <&clkc_pll CLKID_FCLK_DIV3>,
++			 <&clkc_pll CLKID_FCLK_DIV4>,
++			 <&clkc_pll CLKID_FCLK_DIV5>;
++		clock-names = "pclk",
++				  "mst_in0",
++				  "mst_in1",
++				  "mst_in2",
++				  "mst_in3",
++				  "mst_in4",
++				  "mst_in5",
++				  "mst_in6",
++				  "mst_in7";
++		resets = <&reset RESET_AUDIO>;
++		status = "disabled";
++	};
++
++	toddr_a: audio-controller@330100 {
++		compatible = "amlogic,sm1-toddr",
++				 "amlogic,axg-toddr";
++		reg = <0x0 0x330100 0x0 0x2c>;
++		#sound-dai-cells = <0>;
++		sound-name-prefix = "TODDR_A";
++		interrupts = <GIC_SPI 32 IRQ_TYPE_EDGE_RISING>;
++		clocks = <&clkc_audio AUD_CLKID_TODDR_A>;
++		resets = <&arb AXG_ARB_TODDR_A>,
++			 <&clkc_audio AUD_RESET_TODDR_A>;
++		reset-names = "arb", "rst";
++		amlogic,fifo-depth = <8192>;
++		status = "disabled";
++	};
++
++	toddr_b: audio-controller@330140 {
++		compatible = "amlogic,sm1-toddr",
++				 "amlogic,axg-toddr";
++		reg = <0x0 0x330140 0x0 0x2c>;
++		#sound-dai-cells = <0>;
++		sound-name-prefix = "TODDR_B";
++		interrupts = <GIC_SPI 33 IRQ_TYPE_EDGE_RISING>;
++		clocks = <&clkc_audio AUD_CLKID_TODDR_B>;
++		resets = <&arb AXG_ARB_TODDR_B>,
++			 <&clkc_audio AUD_RESET_TODDR_B>;
++		reset-names = "arb", "rst";
++		amlogic,fifo-depth = <256>;
++		status = "disabled";
++	};
++
++	toddr_c: audio-controller@330180 {
++		compatible = "amlogic,sm1-toddr",
++				 "amlogic,axg-toddr";
++		reg = <0x0 0x330180 0x0 0x2c>;
++		#sound-dai-cells = <0>;
++		sound-name-prefix = "TODDR_C";
++		interrupts = <GIC_SPI 34 IRQ_TYPE_EDGE_RISING>;
++		clocks = <&clkc_audio AUD_CLKID_TODDR_C>;
++		resets = <&arb AXG_ARB_TODDR_C>,
++			 <&clkc_audio AUD_RESET_TODDR_C>;
++		reset-names = "arb", "rst";
++		amlogic,fifo-depth = <256>;
++		status = "disabled";
++	};
++
++	frddr_a: audio-controller@3301c0 {
++		compatible = "amlogic,sm1-frddr",
++				 "amlogic,axg-frddr";
++		reg = <0x0 0x3301c0 0x0 0x2c>;
++		#sound-dai-cells = <0>;
++		sound-name-prefix = "FRDDR_A";
++		interrupts = <GIC_SPI 36 IRQ_TYPE_EDGE_RISING>;
++		clocks = <&clkc_audio AUD_CLKID_FRDDR_A>;
++		resets = <&arb AXG_ARB_FRDDR_A>,
++			 <&clkc_audio AUD_RESET_FRDDR_A>;
++		reset-names = "arb", "rst";
++		amlogic,fifo-depth = <512>;
++		status = "disabled";
++	};
++
++	frddr_b: audio-controller@330200 {
++		compatible = "amlogic,sm1-frddr",
++				 "amlogic,axg-frddr";
++		reg = <0x0 0x330200 0x0 0x2c>;
++		#sound-dai-cells = <0>;
++		sound-name-prefix = "FRDDR_B";
++		interrupts = <GIC_SPI 37 IRQ_TYPE_EDGE_RISING>;
++		clocks = <&clkc_audio AUD_CLKID_FRDDR_B>;
++		resets = <&arb AXG_ARB_FRDDR_B>,
++			 <&clkc_audio AUD_RESET_FRDDR_B>;
++		reset-names = "arb", "rst";
++		amlogic,fifo-depth = <256>;
++		status = "disabled";
++	};
++
++	frddr_c: audio-controller@330240 {
++		compatible = "amlogic,sm1-frddr",
++				 "amlogic,axg-frddr";
++		reg = <0x0 0x330240 0x0 0x2c>;
++		#sound-dai-cells = <0>;
++		sound-name-prefix = "FRDDR_C";
++		interrupts = <GIC_SPI 38 IRQ_TYPE_EDGE_RISING>;
++		clocks = <&clkc_audio AUD_CLKID_FRDDR_C>;
++		resets = <&arb AXG_ARB_FRDDR_C>,
++			 <&clkc_audio AUD_RESET_FRDDR_C>;
++		reset-names = "arb", "rst";
++		amlogic,fifo-depth = <256>;
++		status = "disabled";
++	};
++
++	arb: reset-controller@330280 {
++		compatible = "amlogic,meson-sm1-audio-arb";
++		reg = <0x0 0x330280 0x0 0x4>;
++		#reset-cells = <1>;
++		clocks = <&clkc_audio AUD_CLKID_DDR_ARB>;
++		status = "disabled";
++	};
++
++	tdmin_a: audio-controller@330300 {
++		compatible = "amlogic,sm1-tdmin";
++		reg = <0x0 0x330300 0x0 0x40>;
++		sound-name-prefix = "TDMIN_A";
++		resets = <&clkc_audio AUD_RESET_TDMIN_A>;
++		clocks = <&clkc_audio AUD_CLKID_TDMIN_A>,
++			 <&clkc_audio AUD_CLKID_TDMIN_A_SCLK>,
++			 <&clkc_audio AUD_CLKID_TDMIN_A_SCLK_SEL>,
++			 <&clkc_audio AUD_CLKID_TDMIN_A_LRCLK>,
++			 <&clkc_audio AUD_CLKID_TDMIN_A_LRCLK>;
++		clock-names = "pclk", "sclk", "sclk_sel",
++				  "lrclk", "lrclk_sel";
++		status = "disabled";
++	};
++
++	tdmin_b: audio-controller@330340 {
++		compatible = "amlogic,sm1-tdmin";
++		reg = <0x0 0x330340 0x0 0x40>;
++		sound-name-prefix = "TDMIN_B";
++		resets = <&clkc_audio AUD_RESET_TDMIN_B>;
++		clocks = <&clkc_audio AUD_CLKID_TDMIN_B>,
++			 <&clkc_audio AUD_CLKID_TDMIN_B_SCLK>,
++			 <&clkc_audio AUD_CLKID_TDMIN_B_SCLK_SEL>,
++			 <&clkc_audio AUD_CLKID_TDMIN_B_LRCLK>,
++			 <&clkc_audio AUD_CLKID_TDMIN_B_LRCLK>;
++		clock-names = "pclk", "sclk", "sclk_sel",
++				  "lrclk", "lrclk_sel";
++		status = "disabled";
++	};
++
++	tdmin_c: audio-controller@330380 {
++		compatible = "amlogic,sm1-tdmin";
++		reg = <0x0 0x330380 0x0 0x40>;
++		sound-name-prefix = "TDMIN_C";
++		resets = <&clkc_audio AUD_RESET_TDMIN_C>;
++		clocks = <&clkc_audio AUD_CLKID_TDMIN_C>,
++			 <&clkc_audio AUD_CLKID_TDMIN_C_SCLK>,
++			 <&clkc_audio AUD_CLKID_TDMIN_C_SCLK_SEL>,
++			 <&clkc_audio AUD_CLKID_TDMIN_C_LRCLK>,
++			 <&clkc_audio AUD_CLKID_TDMIN_C_LRCLK>;
++		clock-names = "pclk", "sclk", "sclk_sel",
++				  "lrclk", "lrclk_sel";
++		status = "disabled";
++	};
++
++	tdmin_lb: audio-controller@3303c0 {
++		compatible = "amlogic,sm1-tdmin";
++		reg = <0x0 0x3303c0 0x0 0x40>;
++		sound-name-prefix = "TDMIN_LB";
++		resets = <&clkc_audio AUD_RESET_TDMIN_LB>;
++		clocks = <&clkc_audio AUD_CLKID_TDMIN_LB>,
++			 <&clkc_audio AUD_CLKID_TDMIN_LB_SCLK>,
++			 <&clkc_audio AUD_CLKID_TDMIN_LB_SCLK_SEL>,
++			 <&clkc_audio AUD_CLKID_TDMIN_LB_LRCLK>,
++			 <&clkc_audio AUD_CLKID_TDMIN_LB_LRCLK>;
++		clock-names = "pclk", "sclk", "sclk_sel",
++				  "lrclk", "lrclk_sel";
++		status = "disabled";
++	};
++
++	spdifin: audio-controller@330400 {
++		compatible = "amlogic,g12a-spdifin",
++				 "amlogic,axg-spdifin";
++		reg = <0x0 0x330400 0x0 0x30>;
++		#sound-dai-cells = <0>;
++		sound-name-prefix = "SPDIFIN";
++		interrupts = <GIC_SPI 35 IRQ_TYPE_EDGE_RISING>;
++		clocks = <&clkc_audio AUD_CLKID_SPDIFIN>,
++		<&clkc_audio AUD_CLKID_SPDIFIN_CLK>;
++		clock-names = "pclk", "refclk";
++		resets = <&clkc_audio AUD_RESET_SPDIFIN>;
++		status = "disabled";
++	};
++
++	spdifout_a: audio-controller@330480 {
++		compatible = "amlogic,g12a-spdifout",
++				 "amlogic,axg-spdifout";
++		reg = <0x0 0x330480 0x0 0x50>;
++		#sound-dai-cells = <0>;
++		sound-name-prefix = "SPDIFOUT_A";
++		clocks = <&clkc_audio AUD_CLKID_SPDIFOUT>,
++		<&clkc_audio AUD_CLKID_SPDIFOUT_CLK>;
++		clock-names = "pclk", "mclk";
++		resets = <&clkc_audio AUD_RESET_SPDIFOUT>;
++		status = "disabled";
++	};
++
++	tdmout_a: audio-controller@330500 {
++		compatible = "amlogic,sm1-tdmout";
++		reg = <0x0 0x330500 0x0 0x40>;
++		sound-name-prefix = "TDMOUT_A";
++		resets = <&clkc_audio AUD_RESET_TDMOUT_A>;
++		clocks = <&clkc_audio AUD_CLKID_TDMOUT_A>,
++			 <&clkc_audio AUD_CLKID_TDMOUT_A_SCLK>,
++			 <&clkc_audio AUD_CLKID_TDMOUT_A_SCLK_SEL>,
++			 <&clkc_audio AUD_CLKID_TDMOUT_A_LRCLK>,
++			 <&clkc_audio AUD_CLKID_TDMOUT_A_LRCLK>;
++		clock-names = "pclk", "sclk", "sclk_sel",
++				  "lrclk", "lrclk_sel";
++		status = "disabled";
++	};
++
++	tdmout_b: audio-controller@330540 {
++		compatible = "amlogic,sm1-tdmout";
++		reg = <0x0 0x330540 0x0 0x40>;
++		sound-name-prefix = "TDMOUT_B";
++		resets = <&clkc_audio AUD_RESET_TDMOUT_B>;
++		clocks = <&clkc_audio AUD_CLKID_TDMOUT_B>,
++			 <&clkc_audio AUD_CLKID_TDMOUT_B_SCLK>,
++			 <&clkc_audio AUD_CLKID_TDMOUT_B_SCLK_SEL>,
++			 <&clkc_audio AUD_CLKID_TDMOUT_B_LRCLK>,
++			 <&clkc_audio AUD_CLKID_TDMOUT_B_LRCLK>;
++		clock-names = "pclk", "sclk", "sclk_sel",
++				  "lrclk", "lrclk_sel";
++		status = "disabled";
++	};
++
++	tdmout_c: audio-controller@330580 {
++		compatible = "amlogic,sm1-tdmout";
++		reg = <0x0 0x330580 0x0 0x40>;
++		sound-name-prefix = "TDMOUT_C";
++		resets = <&clkc_audio AUD_RESET_TDMOUT_C>;
++		clocks = <&clkc_audio AUD_CLKID_TDMOUT_C>,
++			 <&clkc_audio AUD_CLKID_TDMOUT_C_SCLK>,
++			 <&clkc_audio AUD_CLKID_TDMOUT_C_SCLK_SEL>,
++			 <&clkc_audio AUD_CLKID_TDMOUT_C_LRCLK>,
++			 <&clkc_audio AUD_CLKID_TDMOUT_C_LRCLK>;
++		clock-names = "pclk", "sclk", "sclk_sel",
++				  "lrclk", "lrclk_sel";
++		status = "disabled";
++	};
++
++	spdifout_b: audio-controller@330680 {
++		compatible = "amlogic,g12a-spdifout",
++				 "amlogic,axg-spdifout";
++		reg = <0x0 0x330680 0x0 0x50>;
++		#sound-dai-cells = <0>;
++		sound-name-prefix = "SPDIFOUT_B";
++		clocks = <&clkc_audio AUD_CLKID_SPDIFOUT_B>,
++			 <&clkc_audio AUD_CLKID_SPDIFOUT_B_CLK>;
++		clock-names = "pclk", "mclk";
++		resets = <&clkc_audio AUD_RESET_SPDIFOUT_B>;
++		status = "disabled";
++	};
++
++	toacodec: audio-controller@330740 {
++		compatible = "amlogic,s4-toacodec",
++				 "amlogic,g12a-toacodec";
++		reg = <0x0 0x330740 0x0 0x4>;
++		sound-name-prefix = "TOACODEC";
++		#sound-dai-cells = <1>;
++		resets = <&clkc_audio AUD_RESET_TOACODEC>;
++		status = "disabled";
++	};
++
++	tohdmitx: audio-controller@330744 {
++		compatible = "amlogic,sm1-tohdmitx",
++				 "amlogic,g12a-tohdmitx";
++		reg = <0x0 0x330744 0x0 0x4>;
++		#sound-dai-cells = <1>;
++		sound-name-prefix = "TOHDMITX";
++		resets = <&clkc_audio AUD_RESET_TOHDMITX>;
++		status = "disabled";
++	};
++
++	toddr_d: audio-controller@330840 {
++		compatible = "amlogic,sm1-toddr",
++				 "amlogic,axg-toddr";
++		reg = <0x0 0x330840 0x0 0x2c>;
++		#sound-dai-cells = <0>;
++		sound-name-prefix = "TODDR_D";
++		interrupts = <GIC_SPI 45 IRQ_TYPE_EDGE_RISING>;
++		clocks = <&clkc_audio AUD_CLKID_TODDR_D>;
++		resets = <&arb AXG_ARB_TODDR_D>,
++			 <&clkc_audio AUD_RESET_TODDR_D>;
++		reset-names = "arb", "rst";
++		amlogic,fifo-depth = <256>;
++		status = "disabled";
++	};
++
++	frddr_d: audio-controller@330880 {
++		 compatible = "amlogic,sm1-frddr",
++				  "amlogic,axg-frddr";
++		reg = <0x0 0x330880 0x0 0x2c>;
++		#sound-dai-cells = <0>;
++		sound-name-prefix = "FRDDR_D";
++		interrupts = <GIC_SPI 46 IRQ_TYPE_EDGE_RISING>;
++		clocks = <&clkc_audio AUD_CLKID_FRDDR_D>;
++		resets = <&arb AXG_ARB_FRDDR_D>,
++			 <&clkc_audio AUD_RESET_FRDDR_D>;
++		reset-names = "arb", "rst";
++		amlogic,fifo-depth = <256>;
++		status = "disabled";
++	};
++
++	pdm: audio-controller@331000 {
++		compatible = "amlogic,sm1-pdm",
++			     "amlogic,axg-pdm";
++		reg = <0x0 0x331000 0x0 0x34>;
++		#sound-dai-cells = <0>;
++		sound-name-prefix = "PDM";
++		clocks = <&clkc_audio AUD_CLKID_PDM>,
++			 <&clkc_audio AUD_CLKID_PDM_DCLK>,
++			 <&clkc_audio AUD_CLKID_PDM_SYSCLK>;
++		clock-names = "pclk", "dclk", "sysclk";
++		resets = <&clkc_audio AUD_RESET_PDM>;
++		status = "disabled";
++	};
+ };
+
+---
+base-commit: a0c666c25aeefd16f4b088c6549a6fb6b65a8a1d
+change-id: 20250110-audio_drvier-07a5381c494b
+
+Best regards,
+--  
+Jiebing Chen <jiebing.chen@amlogic.com>
 
