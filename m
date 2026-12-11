@@ -1,11 +1,10 @@
 From: Devon Openheim <devopenm@proton.me>
-Date: Fri, 11 Dec 2026 07:22:05 +0100
-Subject: [PATCH 1/3] dt-bindings: remoteproc: qcom,adsp: Add MSM8937 ADSP
- compatible
+Date: Fri, 11 Dec 2026 07:22:06 +0100
+Subject: [PATCH 2/3] remoteproc: qcom_q6v5_pas: Add MSM8937 ADSP compatible
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261211-msm8937-adsp-v1-1-769130a489df@proton.me>
+Message-Id: <20261211-msm8937-adsp-v1-2-769130a489df@proton.me>
 References: <20261211-msm8937-adsp-v1-0-769130a489df@proton.me>
 In-Reply-To: <20261211-msm8937-adsp-v1-0-769130a489df@proton.me>
 To: Bjorn Andersson <andersson@kernel.org>, 
@@ -16,55 +15,38 @@ To: Bjorn Andersson <andersson@kernel.org>,
 Cc: linux-arm-msm@vger.kernel.org, linux-remoteproc@vger.kernel.org, 
  devicetree@vger.kernel.org, Devon Openheim <devopenm@proton.me>
 X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1796970127; l=1511;
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1796970127; l=1200;
  i=devopenm@proton.me; s=20261208; h=from:subject:message-id;
- bh=XtpXYhXHO6fT4tbWIXRnvr2H25QhegKFcV3Hvk557dg=;
- b=a2aOQ/gdmb5p9bh7vjcNFIFueJvCec7WDkCmYxixuK5lLF+cshwfM5R4gPV0mZTDWNDJA3e0G
- 8vBJCyOUU1tCZn3wyFa5vYHI2a2Z/GHcyzMvdEqoFrMmco6+uftXYmU
+ bh=IPZFgbHNiDT+RlIn8RycAtcT4eSGRy2LX4IxUvHzk0s=;
+ b=9RS6a8J3Gjm3a2Nmashwa6+EkVTUUFmXUme/XO3xUT1TzGPJ7N2ul2Yrbzpv+IrVsL3zcyDRW
+ pUSAdgk++uZBm/sdIZv2bbZi6KvXfPgB2FHbgwYUio0vV7ft7+hiQ0X
 X-Developer-Key: i=devopenm@proton.me; a=ed25519;
  pk=5QN9wX/PLHcvwrRZJtOUPxIcu+sgtgwwMGDIbYnlbeM=
 X-Endpoint-Received: by B4 Relay for devopenm@proton.me/20261208 with auth_id=1792
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-MSM8937 exposes an ADSP PAS remoteproc identical in binding
-requirements to MSM8953/MSM8996: it uses the CX power domain and
-has no QMP side-channel. Add qcom,msm8937-adsp-pil to the
-compatible enum and to both conditionals (CX power-domains and
-qcom,qmp: false).
+MSM8937 ADSP uses the same PAS ID, SMEM crash reason, CX proxy
+power domain and firmware naming (adsp.mdt) as
+msm8996_adsp_resource, shared with MSM8953/MSM8996. Add
+qcom,msm8937-adsp-pil mapping to that resource data.
 
 Signed-off-by: Devon Openheim <devopenm@proton.me>
 ---
- Documentation/devicetree/bindings/remoteproc/qcom,adsp.yaml | 3 +++
- 1 file changed, 3 insertions(+)
+ drivers/remoteproc/qcom_q6v5_pas.c | 1 +
+ 1 file changed, 1 insertion(+)
 
-diff --git a/Documentation/devicetree/bindings/remoteproc/qcom,adsp.yaml b/Documentation/devicetree/bindings/remoteproc/qcom,adsp.yaml
-index 7e8ecae8e..813f926bc 100644
---- a/Documentation/devicetree/bindings/remoteproc/qcom,adsp.yaml
-+++ b/Documentation/devicetree/bindings/remoteproc/qcom,adsp.yaml
-@@ -17,6 +17,7 @@ properties:
-   compatible:
-     enum:
-       - qcom,msm8226-adsp-pil
-+      - qcom,msm8937-adsp-pil
-       - qcom,msm8953-adsp-pil
-       - qcom,msm8974-adsp-pil
-       - qcom,msm8996-adsp-pil
-@@ -95,6 +96,7 @@ allOf:
-           contains:
-             enum:
-               - qcom,msm8226-adsp-pil
-+              - qcom,msm8937-adsp-pil
-               - qcom,msm8953-adsp-pil
-               - qcom,msm8974-adsp-pil
-               - qcom,msm8996-adsp-pil
-@@ -153,6 +155,7 @@ allOf:
-           contains:
-             enum:
-               - qcom,msm8226-adsp-pil
-+              - qcom,msm8937-adsp-pil
-               - qcom,msm8953-adsp-pil
-               - qcom,msm8974-adsp-pil
-               - qcom,msm8996-adsp-pil
+diff --git a/drivers/remoteproc/qcom_q6v5_pas.c b/drivers/remoteproc/qcom_q6v5_pas.c
+index e7dfad27e..afd8126f8 100644
+--- a/drivers/remoteproc/qcom_q6v5_pas.c
++++ b/drivers/remoteproc/qcom_q6v5_pas.c
+@@ -2000,6 +2000,7 @@ static const struct of_device_id qcom_pas_of_match[] = {
+ 	{ .compatible = "qcom,milos-mpss-pas", .data = &sm8450_mpss_resource },
+ 	{ .compatible = "qcom,milos-wpss-pas", .data = &sc7280_wpss_resource },
+ 	{ .compatible = "qcom,msm8226-adsp-pil", .data = &msm8996_adsp_resource },
++	{ .compatible = "qcom,msm8937-adsp-pil", .data = &msm8996_adsp_resource },
+ 	{ .compatible = "qcom,msm8953-adsp-pil", .data = &msm8996_adsp_resource },
+ 	{ .compatible = "qcom,msm8974-adsp-pil", .data = &msm8996_adsp_resource },
+ 	{ .compatible = "qcom,msm8996-adsp-pil", .data = &msm8996_adsp_resource },
 
 -- 
 2.56.1
