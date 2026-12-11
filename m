@@ -1,11 +1,11 @@
 From: "Gregory Price (Meta)" <gourry@gourry.net>
-Date: Fri, 11 Dec 2026 02:05:11 -0500
-Subject: [PATCH v7 25/65] mm/mempolicy: queue only common memory for
- mbind() and migrate_pages()
+Date: Fri, 11 Dec 2026 02:05:12 -0500
+Subject: [PATCH v7 26/65] mm/migrate: leave pages outside common memory in
+ move_pages()
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261211-private-numa-nodes-v7-25-1be29f58c80f@gourry.net>
+Message-Id: <20261211-private-numa-nodes-v7-26-1be29f58c80f@gourry.net>
 References: <20261211-private-numa-nodes-v7-0-1be29f58c80f@gourry.net>
 In-Reply-To: <20261211-private-numa-nodes-v7-0-1be29f58c80f@gourry.net>
 To: Yury Norov <yury.norov@gmail.com>, 
@@ -66,50 +66,41 @@ Cc: linux-kernel@vger.kernel.org, linux-mm@kvack.org,
  cgroups@vger.kernel.org, nvdimm@lists.linux.dev, 
  linux-kselftest@vger.kernel.org
 X-Mailer: b4 0.14.3
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1796972716; l=1280;
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1796972716; l=847;
  i=gourry@gourry.net; s=20261120; h=from:subject:message-id;
- bh=8izxy41rMTa/Awrpn0Hbp534/fpqYJrWBCAvsrwyVFw=;
- b=nmMORKC/JhFXKEsevF8vVZ6tdP6APJIA4unhzI0ljroq82P6JezfsCMg5olsverpqX/WSbb6b
- qmA7w3pT1lsAdAl8bh/QS9AoTlDYe3/sf5gBl28nfxDocOLu7pzw5DG
+ bh=rGgOh5Q8qRvrZDnj5+D5cMMaSxu08bQYVKM0GCaEwgE=;
+ b=fyt4PJkrhgRoNklk3koarFM10VBhSIyqpq1QEvPdVnZn9jyxXHPtoteDpPCmotALcVPjafr77
+ sSDN8eaVe7eCVihEtiZs2DqgcDxa2rGY2d71bfQazH6Drq1Np4IJHIu
 X-Developer-Key: i=gourry@gourry.net; a=ed25519;
  pk=BZWDlx4htkR5KcvGjGtSDfx1tM0E5dlyBR43FEhjWVc=
 X-Endpoint-Received: by B4 Relay for gourry@gourry.net/20261120 with auth_id=1586
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-mbind(MPOL_MF_MOVE) and migrate_pages() queue folios from a task's
-mappings for migration.
+move_pages(2) moves the pages a caller names, and reports the node of
+each page in status queries.
 
-Queue only folios on common memory: convert the ZONE_DEVICE checks to
-folio_is_common_memory(). As with ZONE_DEVICE folios, the skipped folios
-do not count as failures, so MPOL_MF_STRICT does not report them.
+Leave pages outside common memory where they are: refuse to move them,
+similar to ZONE_DEVICE pages. Status queries move nothing, so they
+still report the node of each page.
 
 Signed-off-by: Gregory Price (Meta) <gourry@gourry.net>
 ---
- mm/mempolicy.c | 4 ++--
- 1 file changed, 2 insertions(+), 2 deletions(-)
+ mm/migrate.c | 2 +-
+ 1 file changed, 1 insertion(+), 1 deletion(-)
 
-diff --git a/mm/mempolicy.c b/mm/mempolicy.c
-index a0bba9f835a6..0e06273efd80 100644
---- a/mm/mempolicy.c
-+++ b/mm/mempolicy.c
-@@ -693,7 +693,7 @@ static void queue_folios_pmd(pmd_t *pmd, unsigned long addr,
- 		return;
- 	}
- 	folio = vm_normal_folio_pmd(walk->vma, addr, pmdval);
--	if (!folio || folio_is_zone_device(folio))
-+	if (!folio || !folio_is_common_memory(folio))
- 		return;
- 	if (!queue_folio_required(folio, qp))
- 		return;
-@@ -751,7 +751,7 @@ static int queue_folios_pte_range(pmd_t *pmd, unsigned long addr,
- 			continue;
- 		}
- 		folio = vm_normal_folio(vma, addr, ptent);
--		if (!folio || folio_is_zone_device(folio))
-+		if (!folio || !folio_is_common_memory(folio))
- 			continue;
- 		if (folio_test_large(folio) && max_nr != 1)
- 			nr = folio_pte_batch(folio, pte, ptent, max_nr);
+diff --git a/mm/migrate.c b/mm/migrate.c
+index ed628f3dcd61..f7177cf024de 100644
+--- a/mm/migrate.c
++++ b/mm/migrate.c
+@@ -2347,7 +2347,7 @@ static int __add_folio_for_migration(struct folio *folio,
+ 	if (is_zero_folio(folio) || is_huge_zero_folio(folio))
+ 		return -EFAULT;
+ 
+-	if (folio_is_zone_device(folio))
++	if (!folio_is_common_memory(folio))
+ 		return -ENOENT;
+ 
+ 	if (folio_nid(folio) == node)
 
 -- 
 2.56.1
