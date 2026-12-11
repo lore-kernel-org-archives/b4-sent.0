@@ -1,11 +1,10 @@
 From: "Gregory Price (Meta)" <gourry@gourry.net>
-Date: Fri, 11 Dec 2026 02:04:59 -0500
-Subject: [PATCH v7 13/65] mm/compaction: restrict compaction to common
- memory
+Date: Fri, 11 Dec 2026 02:05:00 -0500
+Subject: [PATCH v7 14/65] mm: base hash distribution on common memory nodes
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261211-private-numa-nodes-v7-13-1be29f58c80f@gourry.net>
+Message-Id: <20261211-private-numa-nodes-v7-14-1be29f58c80f@gourry.net>
 References: <20261211-private-numa-nodes-v7-0-1be29f58c80f@gourry.net>
 In-Reply-To: <20261211-private-numa-nodes-v7-0-1be29f58c80f@gourry.net>
 To: Yury Norov <yury.norov@gmail.com>, 
@@ -66,81 +65,40 @@ Cc: linux-kernel@vger.kernel.org, linux-mm@kvack.org,
  cgroups@vger.kernel.org, nvdimm@lists.linux.dev, 
  linux-kselftest@vger.kernel.org
 X-Mailer: b4 0.14.3
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1796972716; l=2217;
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1796972716; l=752;
  i=gourry@gourry.net; s=20261120; h=from:subject:message-id;
- bh=PY1+rJ/Ki+/CdifDuNPRSaWUeqv7r9QPmmzlW55Jscs=;
- b=t+y63RVxjXCrmaBLPlHNoSNJ+hLZ7MFg363uiu1F0Js7tmMMlPZDdsdtSWSJsYfD3qg05fQmw
- V//gky9qK5aAGcRCmykWii3Aue2eqP4KB5A3sTJOiauxSWuk3rSXLVt
+ bh=s7GMnn90qd6t5y1tlXCUQ62gBB7qK2yszO2K5zaHymU=;
+ b=OME4+8S51vZ/jiiISIsT9Mnfl+qhlfQvcM+/JrkfX15bOQ0JJYieE9+W3GYafkZkoq36eSDE9
+ 7rwDg3hNGycCG/rk5NO8hHkRLQBwxfsyHaezgU1d8rIsqO/SaspJkpv
 X-Developer-Key: i=gourry@gourry.net; a=ed25519;
  pk=BZWDlx4htkR5KcvGjGtSDfx1tM0E5dlyBR43FEhjWVc=
 X-Endpoint-Received: by B4 Relay for gourry@gourry.net/20261120 with auth_id=1586
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-Compaction serves the ordinary allocation domain.
+hashdist is useful when large kernel hash tables can be allocated across
+multiple NUMA nodes. The tables come from ordinary allocations, which
+only N_MEMORY_COMMON nodes serve.
 
-Restrict it to N_MEMORY_COMMON:
-  - start kcompactd only on common nodes, at boot and hotplug.
-  - compact only common nodes for /proc/sys/vm/compact_memory,
-    and trigger proactive compaction only on common nodes.
-
-compact_memory and the proactiveness trigger walked every online node
-before. Memoryless nodes have nothing to compact and no kcompactd, so
-leaving them out changes nothing.
-
-Direct compaction serves an allocation from its own zonelist, so it is
-left alone.
+Count N_MEMORY_COMMON nodes when applying the single-node optimization.
 
 Signed-off-by: Gregory Price (Meta) <gourry@gourry.net>
 ---
- mm/compaction.c     | 6 +++---
- mm/memory_hotplug.c | 3 ++-
- 2 files changed, 5 insertions(+), 4 deletions(-)
+ mm/mm_init.c | 2 +-
+ 1 file changed, 1 insertion(+), 1 deletion(-)
 
-diff --git a/mm/compaction.c b/mm/compaction.c
-index f1b2060eb201..99c58dc9e307 100644
---- a/mm/compaction.c
-+++ b/mm/compaction.c
-@@ -2963,7 +2963,7 @@ static int compact_nodes(void)
- 	/* Flush pending updates to the LRU lists */
- 	lru_add_drain_all();
+diff --git a/mm/mm_init.c b/mm/mm_init.c
+index aa08ab16e1be..ec1d70e59e4d 100644
+--- a/mm/mm_init.c
++++ b/mm/mm_init.c
+@@ -697,7 +697,7 @@ __setup("hashdist=", set_hashdist);
  
--	for_each_online_node(nid) {
-+	for_each_node_state(nid, N_MEMORY_COMMON) {
- 		ret = compact_node(NODE_DATA(nid), false);
- 		if (ret)
- 			return ret;
-@@ -2982,7 +2982,7 @@ static int compaction_proactiveness_sysctl_handler(const struct ctl_table *table
- 		return rc;
- 
- 	if (write && sysctl_compaction_proactiveness) {
--		for_each_online_node(nid) {
-+		for_each_node_state(nid, N_MEMORY_COMMON) {
- 			pg_data_t *pgdat = NODE_DATA(nid);
- 
- 			if (pgdat->proactive_compact_trigger)
-@@ -3356,7 +3356,7 @@ static int __init kcompactd_init(void)
+ static inline void fixup_hashdist(void)
  {
- 	int nid;
- 
--	for_each_node_state(nid, N_MEMORY)
-+	for_each_node_state(nid, N_MEMORY_COMMON)
- 		kcompactd_run(nid);
- 	register_sysctl_init("vm", vm_compaction);
- 	return 0;
-diff --git a/mm/memory_hotplug.c b/mm/memory_hotplug.c
-index a599fcad65d3..6b6873cfbc5a 100644
---- a/mm/memory_hotplug.c
-+++ b/mm/memory_hotplug.c
-@@ -1224,7 +1224,8 @@ int online_pages(unsigned long pfn, unsigned long nr_pages,
- 
- 	if (node_state(nid, N_MEMORY_COMMON))
- 		kswapd_run(nid);
--	kcompactd_run(nid);
-+	if (node_state(nid, N_MEMORY_COMMON))
-+		kcompactd_run(nid);
- 
- 	if (node_arg.nid >= 0)
- 		/* First memory added successfully. Notify consumers. */
+-	if (num_node_state(N_MEMORY) == 1)
++	if (num_node_state(N_MEMORY_COMMON) == 1)
+ 		hashdist = false;
+ }
+ #else
 
 -- 
 2.56.1
