@@ -1,10 +1,11 @@
 From: "Gregory Price (Meta)" <gourry@gourry.net>
-Date: Fri, 11 Dec 2026 02:05:42 -0500
-Subject: [PATCH v7 56/65] mm: add N_MEMORY_MEMPOLICY node state
+Date: Fri, 11 Dec 2026 02:05:43 -0500
+Subject: [PATCH v7 57/65] mm: restrict explicit migration to
+ N_MEMORY_MEMPOLICY
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261211-private-numa-nodes-v7-56-1be29f58c80f@gourry.net>
+Message-Id: <20261211-private-numa-nodes-v7-57-1be29f58c80f@gourry.net>
 References: <20261211-private-numa-nodes-v7-0-1be29f58c80f@gourry.net>
 In-Reply-To: <20261211-private-numa-nodes-v7-0-1be29f58c80f@gourry.net>
 To: Yury Norov <yury.norov@gmail.com>, 
@@ -65,120 +66,93 @@ Cc: linux-kernel@vger.kernel.org, linux-mm@kvack.org,
  cgroups@vger.kernel.org, nvdimm@lists.linux.dev, 
  linux-kselftest@vger.kernel.org
 X-Mailer: b4 0.14.3
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1796972717; l=4477;
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1796972717; l=2835;
  i=gourry@gourry.net; s=20261120; h=from:subject:message-id;
- bh=OuDd0bCXNTsLX5MUURrWcVRc+uXa8LF6JhfUbRICvos=;
- b=fRBsd9ZIdlu/0VClORwRxytKWRFHbEyPWJVB/MlaFSQafL3iIO8dLsLvdKjxwnhkjy56Isxs5
- 9l+7X4RBc5eD2Asw4gQ+XZKdM4h5P95dBhQ+epd33FGmGttG6nMUMMq
+ bh=0+Y7fjQkHqv6/in+0kGUgUMDdPIygutNNHDvF2u/zhc=;
+ b=SoSYuX65zYjSLs8h82r8foq4P1OV428Pt/OMEo/MFwqGDDRov2ZvNkaQ9OH/lVSMqlPdvYrG4
+ st84mL0EjQCBSX/XQMZ5D6SFu689YibEpoFGuvGvqB45ZSSe14b64xw
 X-Developer-Key: i=gourry@gourry.net; a=ed25519;
  pk=BZWDlx4htkR5KcvGjGtSDfx1tM0E5dlyBR43FEhjWVc=
 X-Endpoint-Received: by B4 Relay for gourry@gourry.net/20261120 with auth_id=1586
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-Add N_MEMORY_MEMPOLICY as an internal state for the nodes that memory
-policy interfaces and explicit migration may target, and
-NODE_MEMORY_FEAT_MEMPOLICY for memory providers to select it.
+mbind(MPOL_MF_MOVE), migrate_pages() and move_pages() act only on folios
+on common memory.
 
-Userspace placement lets ordinary processes use the node like any other
-memory. That assumes the node is reclaimed and compacted, so the feature
-requires both.
+N_MEMORY_MEMPOLICY nodes are the nodes memory policy and explicit
+migration may target - so let them act on those private node folios.
+
+Add folio_allows_mempolicy(), which requires the folio's node to permit
+memory policy, and use it instead.
+
+Memory on other private nodes is still left alone:
+ - move_pages() refuses to migrate it.
+ - mbind(MPOL_MF_MOVE) and migrate_pages() skip its folios.
+
+Cpuset migration still never acts on private nodes. It is not explicit
+migration but a side effect of a cgroup write, and it passes only
+common source and destination nodes, so it never queues private folios.
 
 Signed-off-by: Gregory Price (Meta) <gourry@gourry.net>
 ---
- Documentation/mm/physical_memory.rst |  3 +++
- include/linux/nodemask.h             | 11 +++++++++--
- mm/page_alloc.c                      |  4 ++++
- 3 files changed, 16 insertions(+), 2 deletions(-)
+ mm/internal.h  | 7 +++++++
+ mm/mempolicy.c | 4 ++--
+ mm/migrate.c   | 2 +-
+ 3 files changed, 10 insertions(+), 3 deletions(-)
 
-diff --git a/Documentation/mm/physical_memory.rst b/Documentation/mm/physical_memory.rst
-index 1bafe8c085a3..75752c3a5694 100644
---- a/Documentation/mm/physical_memory.rst
-+++ b/Documentation/mm/physical_memory.rst
-@@ -190,6 +190,8 @@ The following states are internal and not exported through sysfs:
- ``N_MEMORY_RECLAIM``
-   The kernel reclaims the node on its own initiative (kswapd, memcg and
-   explicit reclaim).
-+``N_MEMORY_MEMPOLICY``
-+  Memory-policy interfaces and explicit migration may target the node.
- 
- For each node that has a property described above, the bit corresponding to the
- node ID in the ``node_states[<property>]`` bitmask is set.
-@@ -205,6 +207,7 @@ For example, for node 2 with normal memory and CPUs, bit 2 will be set in ::
-   node_states[N_CPU]
-   node_states[N_MEMORY_COMPACTION]
-   node_states[N_MEMORY_RECLAIM]
-+  node_states[N_MEMORY_MEMPOLICY]
- 
- For various operations possible with nodemasks please refer to
- ``include/linux/nodemask.h``.
-diff --git a/include/linux/nodemask.h b/include/linux/nodemask.h
-index be5edbee2b22..c7a1800d9171 100644
---- a/include/linux/nodemask.h
-+++ b/include/linux/nodemask.h
-@@ -414,6 +414,7 @@ enum node_states {
- 	/* Internal states, not exported through sysfs */
- 	N_MEMORY_COMPACTION,	/* mm compaction may operate on the node */
- 	N_MEMORY_RECLAIM,	/* mm reclaim may operate on the node */
-+	N_MEMORY_MEMPOLICY,	/* memory policy may target the node */
- 	NR_NODE_STATES
- };
- 
-@@ -552,14 +553,17 @@ static __always_inline int node_random(const nodemask_t *maskp)
- #define NODE_MEMORY_FEAT_COMMON		BIT(0) /* add to fallback zonelist */
- #define NODE_MEMORY_FEAT_COMPACTION	BIT(1) /* mm compaction */
- #define NODE_MEMORY_FEAT_RECLAIM	BIT(2) /* mm reclaim */
-+#define NODE_MEMORY_FEAT_MEMPOLICY	BIT(3) /* userspace NUMA controls */
- #define NODE_MEMORY_FEAT_ALL		(NODE_MEMORY_FEAT_COMMON | \
- 					 NODE_MEMORY_FEAT_COMPACTION | \
--					 NODE_MEMORY_FEAT_RECLAIM)
-+					 NODE_MEMORY_FEAT_RECLAIM | \
-+					 NODE_MEMORY_FEAT_MEMPOLICY)
- 
- /*
-  * Common memory carries every feature. Private memory needs NUMA: node 0
-  * holds all memory without it. Reclaim leaves high-order requests to
-- * compaction, so it requires compaction.
-+ * compaction, so it requires compaction. Userspace placement assumes the
-+ * node is reclaimed and compacted like any other memory.
-  */
- static inline bool node_memory_features_valid(unsigned long features)
- {
-@@ -570,6 +574,9 @@ static inline bool node_memory_features_valid(unsigned long features)
- 	if ((features & NODE_MEMORY_FEAT_RECLAIM) &&
- 	    !(features & NODE_MEMORY_FEAT_COMPACTION))
- 		return false;
-+	if ((features & NODE_MEMORY_FEAT_MEMPOLICY) &&
-+	    !(features & NODE_MEMORY_FEAT_RECLAIM))
-+		return false;
- 	return IS_ENABLED(CONFIG_NUMA);
+diff --git a/mm/internal.h b/mm/internal.h
+index 4904aa1e4f98..1d346dac7853 100644
+--- a/mm/internal.h
++++ b/mm/internal.h
+@@ -110,6 +110,13 @@ static inline bool folio_allows_reclaim(struct folio *folio)
+ 	       node_state(folio_nid(folio), N_MEMORY_RECLAIM);
  }
  
-diff --git a/mm/page_alloc.c b/mm/page_alloc.c
-index 1db222367a41..010c08ed9caf 100644
---- a/mm/page_alloc.c
-+++ b/mm/page_alloc.c
-@@ -206,6 +206,7 @@ nodemask_t node_states[NR_NODE_STATES] __read_mostly = {
- 	[N_MEMORY_COMMON] = { { [0] = 1UL } },
- 	[N_MEMORY_COMPACTION] = { { [0] = 1UL } },
- 	[N_MEMORY_RECLAIM] = { { [0] = 1UL } },
-+	[N_MEMORY_MEMPOLICY] = { { [0] = 1UL } },
- 	[N_CPU] = { { [0] = 1UL } },
- #endif	/* NUMA */
- };
-@@ -224,10 +225,13 @@ void __meminit node_set_memory_state(int nid, unsigned long features)
- 		node_set_state(nid, N_MEMORY_COMPACTION);
- 	if (features & NODE_MEMORY_FEAT_RECLAIM)
- 		node_set_state(nid, N_MEMORY_RECLAIM);
-+	if (features & NODE_MEMORY_FEAT_MEMPOLICY)
-+		node_set_state(nid, N_MEMORY_MEMPOLICY);
- }
++/* May userspace NUMA operations act on this folio's memory? */
++static inline bool folio_allows_mempolicy(struct folio *folio)
++{
++	return !folio_is_zone_device(folio) &&
++	       node_state(folio_nid(folio), N_MEMORY_MEMPOLICY);
++}
++
+ /* mm/vmscan.c */
+ unsigned long zone_reclaimable_pages(struct zone *zone);
+ unsigned long try_to_free_pages(struct zonelist *zonelist, int order,
+diff --git a/mm/mempolicy.c b/mm/mempolicy.c
+index 1e3a39e2cced..42afffa0e740 100644
+--- a/mm/mempolicy.c
++++ b/mm/mempolicy.c
+@@ -709,7 +709,7 @@ static void queue_folios_pmd(pmd_t *pmd, unsigned long addr,
+ 		return;
+ 	}
+ 	folio = vm_normal_folio_pmd(walk->vma, addr, pmdval);
+-	if (!folio || !folio_is_common_memory(folio))
++	if (!folio || !folio_allows_mempolicy(folio))
+ 		return;
+ 	if (!queue_folio_required(folio, qp))
+ 		return;
+@@ -767,7 +767,7 @@ static int queue_folios_pte_range(pmd_t *pmd, unsigned long addr,
+ 			continue;
+ 		}
+ 		folio = vm_normal_folio(vma, addr, ptent);
+-		if (!folio || !folio_is_common_memory(folio))
++		if (!folio || !folio_allows_mempolicy(folio))
+ 			continue;
+ 		if (folio_test_large(folio) && max_nr != 1)
+ 			nr = folio_pte_batch(folio, pte, ptent, max_nr);
+diff --git a/mm/migrate.c b/mm/migrate.c
+index f7177cf024de..64c8245dbb3d 100644
+--- a/mm/migrate.c
++++ b/mm/migrate.c
+@@ -2347,7 +2347,7 @@ static int __add_folio_for_migration(struct folio *folio,
+ 	if (is_zero_folio(folio) || is_huge_zero_folio(folio))
+ 		return -EFAULT;
  
- void __meminit node_clear_memory_state(int nid)
- {
-+	node_clear_state(nid, N_MEMORY_MEMPOLICY);
- 	node_clear_state(nid, N_MEMORY_RECLAIM);
- 	node_clear_state(nid, N_MEMORY_COMPACTION);
- 	node_clear_state(nid, N_MEMORY_PRIVATE);
+-	if (!folio_is_common_memory(folio))
++	if (!folio_allows_mempolicy(folio))
+ 		return -ENOENT;
+ 
+ 	if (folio_nid(folio) == node)
 
 -- 
 2.56.1
