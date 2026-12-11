@@ -1,94 +1,143 @@
-From: Brien Oberstein <coderbri@gmail.com>
-Date: Fri, 11 Dec 2026 13:28:01 -0500
-Subject: [PATCH net-next 2/2] net: ethernet: mtk_eth_soc: set MIB counting
- before a PPE entry binds
+From: Quinn Valencia Cecil <qnncecil@gmail.com>
+Date: Fri, 11 Dec 2026 12:33:41 -0600
+Subject: [PATCH] drm/vblank: Fix vblank count jumps from early restore
+ timestamps
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
-Content-Transfer-Encoding: 7bit
-Message-Id: <20261211-mtk-ppe-mib-counting-v1-2-ed2b00f6ffc3@gmail.com>
-References: <20261211-mtk-ppe-mib-counting-v1-0-ed2b00f6ffc3@gmail.com>
-In-Reply-To: <20261211-mtk-ppe-mib-counting-v1-0-ed2b00f6ffc3@gmail.com>
-To: Felix Fietkau <nbd@nbd.name>, Lorenzo Bianconi <lorenzo@kernel.org>, 
- Andrew Lunn <andrew+netdev@lunn.ch>, 
- "David S. Miller" <davem@davemloft.net>, Eric Dumazet <edumazet@kernel.org>, 
- Jakub Kicinski <kuba@kernel.org>, Paolo Abeni <pabeni@redhat.com>, 
- Matthias Brugger <matthias.bgg@gmail.com>, 
- AngeloGioacchino Del Regno <angelogioacchino.delregno@collabora.com>, 
- Daniel Golle <daniel@makrotopia.org>
-Cc: netdev@vger.kernel.org, linux-kernel@vger.kernel.org, 
- linux-arm-kernel@lists.infradead.org, linux-mediatek@lists.infradead.org, 
- Brien Oberstein <coderbri@gmail.com>
-X-Mailer: b4 0.14.3
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1797013679; l=2788;
- i=coderbri@gmail.com; h=from:subject:message-id;
- bh=NcrsXhvSog3+56hYoDWL0T6Xg7zBTo08HOHV3OFcVMc=;
- b=XMZvMBKz2q63TMjBq2jf8cmgeZYL1IwAxJxOmibtba8I4SYf5KCLpD0r4eEwBTIbt6KrR3DJ2
- DaCrfxR1D13CraDrMrWhYuM3540BO2HyPsggKpNgTjQ2VooGada11yS
-X-Developer-Key: i=coderbri@gmail.com; a=ed25519;
- pk=21O24+mkya41Nqc3fL/I1otkl/+rxkd8PN7Bikxqfh0=
-X-Endpoint-Received: by B4 Relay for coderbri@gmail.com/default with auth_id=1844
+Content-Transfer-Encoding: 8bit
+Message-Id: <20261211-vblank-restore-signed-v1-1-577106b6ecd7@gmail.com>
+X-B4-Tracking: v=1; b=H4sIAAAAAAAC/yWMSw6DMAwFr4K8rlWCVAS9StVFPgbcT4JsQJUQd
+ 2/SLufpzeygJEwK12oHoY2VU8xgThX4ycaRkENmaOqmNY0xuLmXjU8U0iUJofIYKeDQkWl7d6m
+ 70EN2Z6GBP7/u7f5nXd2D/FJi5eGsEjqx0U9lSsIjx3OQNy48w3F8AeLv/wyaAAAA
+X-Change-ID: 20261211-vblank-restore-signed-f8e169b508d9
+To: Maarten Lankhorst <maarten.lankhorst@linux.intel.com>, 
+ Maxime Ripard <mripard@kernel.org>, Thomas Zimmermann <tzimmermann@suse.de>, 
+ David Airlie <airlied@gmail.com>, Simona Vetter <simona@ffwll.ch>
+Cc: =?utf-8?q?Ville_Syrj=C3=A4l=C3=A4?= <ville.syrjala@linux.intel.com>, 
+ Jani Nikula <jani.nikula@linux.intel.com>, 
+ Aaron Erhardt <aer@tuxedocomputers.com>, 
+ Werner Sembach <wse@tuxedocomputers.com>, intel-gfx@lists.freedesktop.org, 
+ linux-kernel@vger.kernel.org, dri-devel@lists.freedesktop.org, 
+ stable@vger.kernel.org, Quinn Valencia Cecil <qnncecil@gmail.com>
+X-Mailer: b4 0.15.2
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1797014023; l=4785;
+ i=qnncecil@gmail.com; s=20261211; h=from:subject:message-id;
+ bh=dxMWFyoxcRtH9Y0ILI9xvQZSNv7/Va03ilCWTxg22e8=;
+ b=4GnLs/X+fy1CcpVTTo45530q8y+MAIYXuz1CkZ7fpMITgucL9EFvt8WGMw0Tj07qtlMWX6Gmr
+ SF6ficctFGDAODdIdYYzKD83Mzzc/ZYOQiERUqOJjBRmzyAyJJEVse1
+X-Developer-Key: i=qnncecil@gmail.com; a=ed25519;
+ pk=8XBmUGk294cORClB3MXLETF1hYW2BweN2ETCto6fNBU=
+X-Endpoint-Received: by B4 Relay for qnncecil@gmail.com/20261211 with auth_id=1845
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-__mtk_foe_entry_commit() writes the entry's body, then ib1, which binds
-it, and only then sets the MIB counting bit in its ib2. If the PPE reads
-the entry between the ib1 and ib2 writes, it forwards the flow's packets
-without counting them, and they are missing from the byte and packet
-counts the driver reports to the flowtable, and from there to conntrack.
-That lasts until the cache clear that ends the commit makes the PPE read
-the entry again, so only a few packets can be missed.
+drm_vblank_restore() estimates how many vblanks were missed while vblank
+interrupts were off from the difference between the current vblank
+timestamp and the last recorded one. That difference is kept in a u64,
+so a negative value wraps around and DIV_ROUND_CLOSEST_ULL() turns it
+into a huge frame count. The vblank counter then jumps forward by
+billions of frames (e.g. 2875957030 at 165 Hz).
 
-Set the bit with the rest of the body, before the barrier that orders
-the body ahead of ib1, as MediaTek's own SDK driver does, so an entry is
-counted from the moment it binds.
+A negative difference happens on Intel hardware with PSR. When PSR stops
+the timing generator, the scanline counter stalls and then jumps back to
+just before the start of active. The last timestamp, sampled just after
+vblank, gets adjusted forward to the next start of active, while the one
+sampled when vblank is enabled again gets adjusted backwards to the
+previous start of active. The difference can be almost a full frame
+negative.
 
-The order also matters beyond this window. MediaTek's driver does not
-clear the PPE cache after binding a new entry, and a change that brings
-this driver in line with it would leave an entry read mid-commit
-uncounted for as long as the PPE keeps it cached. With the bit written
-first, no such entry exists.
+Userspace waiting for a specific vblank, such as the X server's Present
+extension under a compositor with vsync, then never gets its event
+because the counter has jumped far past the target, and the display
+freezes.
 
-The issue was found by an AI coding assistant (Claude) comparing this
-driver with MediaTek's SDK driver. It has not been triggered, and no
-reproducer was written: the window is a few stores long.
+Do the division signed. A result of -1 is expected in the case above and
+means no vblanks were missed. Anything more negative is unexpected, so
+warn once and treat it as 0 as well.
 
-Tested on MT7986 with OpenWrt's 6.12 kernel, where this patch has run
-with other fixes to this driver. Newly bound flows were counted as on a
-kernel without them: 20 flows at 20,000 packets a second each had
-101,800 to 102,200 packets counted 5 s after starting. Build-tested on
-net-next (arm64, W=1, no new warnings). In the generated code only
-__mtk_foe_entry_commit() changes, where the ib2 store now precedes the
-barrier and the ib1 store. No kernel selftest covers this hardware. The
-patch and this message were written with Claude.
-
-Fixes: 3fbe4d8c0e53 ("net: ethernet: mtk_eth_soc: ppe: add support for flow accounting")
-Signed-off-by: Brien Oberstein <coderbri@gmail.com>
+Fixes: d0bb96b4be69 ("drm/vblank: Restoring vblank counts after device PM events.")
+Reported-by: Aaron Erhardt <aer@tuxedocomputers.com>
+Closes: https://gitlab.freedesktop.org/drm/i915/kernel/-/issues/15621
+Suggested-by: Ville Syrjälä <ville.syrjala@linux.intel.com>
+Cc: stable@vger.kernel.org
+Signed-off-by: Quinn Valencia Cecil <qnncecil@gmail.com>
 ---
- drivers/net/ethernet/mediatek/mtk_ppe.c | 4 ++--
- 1 file changed, 2 insertions(+), 2 deletions(-)
+Some background on how I got here. picom (with vsync) kept freezing on
+my Arrow Lake laptop (165 Hz eDP, PSR1), often within minutes of normal
+use. It was always stuck waiting for a Present completion event, and it
+turned out the eDP vblank counter had jumped forward by about 2.9
+billion frames, so the MSC the X server was waiting for never came.
 
-diff --git a/drivers/net/ethernet/mediatek/mtk_ppe.c b/drivers/net/ethernet/mediatek/mtk_ppe.c
-index 962d8ab2b216..e803896f36d8 100644
---- a/drivers/net/ethernet/mediatek/mtk_ppe.c
-+++ b/drivers/net/ethernet/mediatek/mtk_ppe.c
-@@ -634,8 +634,6 @@ __mtk_foe_entry_commit(struct mtk_ppe *ppe, struct mtk_foe_entry *entry,
- 
- 	hwe = mtk_foe_get_entry(ppe, hash);
- 	memcpy(&hwe->data, &entry->data, eth->soc->foe_entry_size - sizeof(hwe->ib1));
--	wmb();
--	hwe->ib1 = entry->ib1;
- 
- 	if (ppe->accounting) {
- 		if (mtk_is_netsys_v2_or_greater(eth))
-@@ -645,6 +643,8 @@ __mtk_foe_entry_commit(struct mtk_ppe *ppe, struct mtk_foe_entry *entry,
- 		*mtk_foe_entry_ib2(eth, hwe) |= val;
- 	}
- 
-+	wmb();
-+	hwe->ib1 = entry->ib1;
- 	dma_wmb();
- 
- 	mtk_ppe_cache_clear(ppe);
+Tracing drm_vblank_restore() showed that the timestamp taken when vblank
+interrupts were turned back on was sometimes almost a full frame earlier
+than the last stored one. Every time, the scanline read back at that
+moment was 1199, one line before active on this 1200-line panel, and it
+only happened with PSR1 active. Ville explained why in the issue: PSR
+stops the timing generator and the scanline counter jumps back to just
+before active, so the new timestamp lands on the previous start of
+active. With the difference stored in a u64, that small negative number
+turned into a huge frame count.
 
--- 
-2.53.0
+Aaron sent an earlier patch that warned on any negative diff:
+https://lore.kernel.org/lkml/20260108165139.1381835-1-aer@tuxedocomputers.com/
+Now that we know where the -1 comes from, Ville suggested doing the
+division signed, treating -1 as 0 and only warning on anything more
+negative, which is what this patch does.
+
+With it I've had no jumps and no WARN over several hours of use, an
+overnight suspend and docking. An earlier version of the fix also ran
+four days without a jump.
+
+I used Claude to help with the analysis and the patch; I reviewed and
+tested everything myself.
+---
+ drivers/gpu/drm/drm_vblank.c | 21 ++++++++++++++++++---
+ 1 file changed, 18 insertions(+), 3 deletions(-)
+
+diff --git a/drivers/gpu/drm/drm_vblank.c b/drivers/gpu/drm/drm_vblank.c
+index 258b78a29c..cd6501c646 100644
+--- a/drivers/gpu/drm/drm_vblank.c
++++ b/drivers/gpu/drm/drm_vblank.c
+@@ -1591,7 +1591,7 @@ static void drm_vblank_restore(struct drm_device *dev, unsigned int pipe)
+ 	ktime_t t_vblank;
+ 	struct drm_vblank_crtc *vblank;
+ 	int framedur_ns;
+-	u64 diff_ns;
++	s64 diff_ns;
+ 	u32 cur_vblank, diff = 1;
+ 	u32 max_vblank_count = drm_max_vblank_count(dev, pipe);
+ 
+@@ -1611,8 +1611,23 @@ static void drm_vblank_restore(struct drm_device *dev, unsigned int pipe)
+ 					 &t_vblank, false);
+ 
+ 	diff_ns = ktime_to_ns(ktime_sub(t_vblank, vblank->time));
+-	if (framedur_ns)
+-		diff = DIV_ROUND_CLOSEST_ULL(diff_ns, framedur_ns);
++	if (framedur_ns) {
++		s64 frames = DIV_S64_ROUND_CLOSEST(diff_ns, framedur_ns);
++
++		/*
++		 * The timestamp computed from the scanline position can be up
++		 * to about a frame too early, e.g. when PSR has stopped the
++		 * timing generator and the scanline counter has jumped
++		 * backwards. A diff of -1 thus means no vblanks were missed.
++		 * Anything more negative is unexpected.
++		 */
++		if (frames == -1)
++			frames = 0;
++		else if (drm_WARN_ON_ONCE(dev, frames < 0))
++			frames = 0;
++
++		diff = frames;
++	}
+ 
+ 
+ 	drm_dbg_vbl(dev,
+
+---
+base-commit: 45ae4867a164093be3c14b5840f01bb833481f83
+change-id: 20261211-vblank-restore-signed-f8e169b508d9
+
+Best regards,
+--  
+Quinn Valencia Cecil <qnncecil@gmail.com>
 
