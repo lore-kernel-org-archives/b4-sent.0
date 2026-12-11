@@ -1,120 +1,103 @@
-From: Dickson Wu <dickson.wu@certik.com>
-Date: Fri, 11 Dec 2026 09:32:30 +0000
-Subject: [PATCH 6.1.y 2/2] ALSA: pcm: oss: Fix setup list UAF on proc write
- error
+From: Yuyi Hu <guyues111@gmail.com>
+Subject: [PATCH 0/2] KVM: arm64: PMU: Fix the sample period for guest
+ counter overflows
+Date: Fri, 11 Dec 2026 18:41:28 +0900
+Message-Id: <20261211-pmu-overflow-period-v1-0-2e2438774a54@gmail.com>
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
-Content-Transfer-Encoding: 8bit
-Message-Id: <20261211-btrfs-alsa-61-v1-2-93d2ccb0b18c@certik.com>
-References: <20261211-btrfs-alsa-61-v1-0-93d2ccb0b18c@certik.com>
-In-Reply-To: <20261211-btrfs-alsa-61-v1-0-93d2ccb0b18c@certik.com>
-To: stable@vger.kernel.org
-Cc: Qu Wenruo <wqu@suse.com>, David Sterba <dsterba@suse.com>, 
- linux-btrfs@vger.kernel.org, cassiogabrielcontato@gmail.com, 
- Takashi Iwai <tiwai@suse.de>, linux-sound@vger.kernel.org
-X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1796981548; l=3652;
- i=dickson.wu@certik.com; s=dickson-b4; h=from:subject:message-id;
- bh=81kePDxW7Gp/NBZlzriDdAp896tu+6tjgEyxsS2VNRI=;
- b=KrMoWC9oQYxB5K9LJwwC5Ap2fs9xXk4c+TFnV+y+bG5PfghctNVO/V6HVySe2xvbjVbyDW25B
- I6D14UGLcMRCNmvBPl1T66n+/ha5RDzznSu7OdKQn3coVPwPel1a5gx
-X-Developer-Key: i=dickson.wu@certik.com; a=ed25519;
- pk=fxH7FS4FdojeJSGLJzgKdfO51Rvr4EW30yinj2mc1vg=
-X-Endpoint-Received: by B4 Relay for dickson.wu@certik.com/dickson-b4 with auth_id=1647
+Content-Transfer-Encoding: 7bit
+X-B4-Tracking: v=1; b=H4sIAAAAAAAC/yXMQQqDMBBA0avIrB1wplLFq5QujBl1pDUhqbYg3
+ t1Yl2/x/wZRgkqEJtsgyKpR3ZxAeQbd2M6DoNpk4ILvxETo3wu6VUL/cl/0KXYWrbm1XJmaLZW
+ QSh+k19//+nhejouZpPucK9j3AxKuLZB3AAAA
+X-Change-ID: 20261211-pmu-overflow-period-db3a27b82d14
+To: Marc Zyngier <maz@kernel.org>, Oliver Upton <oupton@kernel.org>, 
+ Fuad Tabba <fuad.tabba@linux.dev>, Joey Gouly <joey.gouly@arm.com>, 
+ Steffen Eiden <seiden@linux.ibm.com>, 
+ Suzuki K Poulose <suzuki.poulose@arm.com>, 
+ Zenghui Yu <yuzenghui@huawei.com>, 
+ Catalin Marinas <catalin.marinas@arm.com>, Will Deacon <will@kernel.org>, 
+ Mark Rutland <mark.rutland@arm.com>, Andrew Jones <andrew.jones@linux.dev>
+Cc: linux-arm-kernel@lists.infradead.org, kvmarm@lists.linux.dev, 
+ Yuyi Hu <guyues111@gmail.com>
+X-Mailer: b4 0.15.2
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1796982096; l=3156;
+ i=guyues111@gmail.com; s=20261211; h=from:subject:message-id;
+ bh=QrGWWl0zok/npm2bigxcK9a4lQJQ1RSqOYpq6lKKThc=;
+ b=qVyURrSxybYaJ0xOJijFOxr6FFNVQOuNWTIZjUjjYfNHomq1T11pkxcIzK257Dl5OYk8lnNsM
+ XhGNPSLv4DHCcNCK48HTjwMaSVE+gI1PASMmmXUkXpOGV7xdHAyFslW
+X-Developer-Key: i=guyues111@gmail.com; a=ed25519;
+ pk=4g/cWI3zaAWPXmamefl6B0wJdTdO2BHjA700ehnOal8=
+X-Endpoint-Received: by B4 Relay for guyues111@gmail.com/20261211 with auth_id=1836
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-From: Cássio Gabriel <cassiogabrielcontato@gmail.com>
+KVM backs each guest PMU counter with a host perf event whose sample
+period is the number of events left until the guest counter overflows.
+That period is wrong in two cases:
 
-commit 4cc54bdd54b337e77115be5b55577d1c58608eae upstream.
+- For a counter with 32bit overflow whose low 32 bits are 0,
+  compute_period() returns 0. A perf event with a zero sample period
+  is a counting event, and perf never calls KVM's overflow handler for
+  it, so the guest never sees the overflow.
 
-snd_pcm_oss_proc_write() links a newly allocated setup entry into the
-OSS setup list before duplicating the task name. If the task-name
-allocation fails, the error path frees the already linked entry and
-leaves setup_list pointing at freed memory.
+- On overflow, kvm_pmu_perf_overflow() computes the next period from
+  the perf event count alone, without the value the counter had when
+  the event was created. Unless the counter started at 0, the next
+  overflow is reported before the counter wraps.
 
-A later OSS device open can then walk the stale list entry in
-snd_pcm_oss_look_for_setup() and dereference freed memory.
+Patch 1 makes compute_period() return 2^32 instead of 0, and patch 2
+adds the saved counter value. Patch 1 comes first: with patch 2 alone,
+an overflow handled exactly on the wrap would see a counter whose low
+32 bits are 0 and get a zero period.
 
-Allocate the task name and initialize the setup entry before publishing
-the entry on setup_list. Also fetch the initial proc read iterator only
-after taking setup_mutex, so all setup_list traversal follows the same
-list lifetime rules.
+Testing
+-------
 
-Reported-by: syzbot+8e498074a794999eb41c@syzkaller.appspotmail.com
-Closes: https://lore.kernel.org/all/6a1062b7.170a0220.35b2b7.0003.GAE@google.com
-Closes: https://syzkaller.appspot.com/bug?extid=8e498074a794999eb41c
-Fixes: 060d77b9c04a ("[ALSA] Fix / clean up PCM-OSS setup hooks")
-Signed-off-by: Cássio Gabriel <cassiogabrielcontato@gmail.com>
-Link: https://patch.msgid.link/20260522-alsa-pcm-oss-setup-uaf-v1-1-40bdcc4d17e8@gmail.com
-Signed-off-by: Takashi Iwai <tiwai@suse.de>
-[ adapted to 6.1.y: retain explicit setup_mutex lock and unlock ]
-Signed-off-by: Dickson Wu <dickson.wu@certik.com>
+Tested on an arm64 server with PMUv3p5, so the guest counters are
+64bit, and with the PMU interrupt delivered as an NMI. The guest counts
+CPU cycles on event counter 0 with PMCR_EL0.LP == 0, chains counter 1
+to it, and polls PMOVSSET_EL0 with interrupts off:
+
+  case                     v7.4-rc3                  v7.4-rc3 + series
+  start at 0x80000000,     2nd overflow reported     both on wrap (5/5)
+  take two overflows       at ~0x80000000, before
+                           the wrap (6/6)
+  start at 0               overflow never            on wrap (5/5)
+                           reported (6/6)
+
+vpmu_counter_access passes on both kernels.
+
+Tracing kvm_pmu_perf_overflow() and armpmu_event_set_period() on
+v7.4-rc3 shows the cause. For the counter started at 0x80000000, the
+first overflow arrives with an event count of 0x80000053 and resets
+sample_period to 0x7fffffad (-count) instead of 0xffffffad. For the
+counter started at 0, the event is created with a sample period of 0,
+arm_pmu programs it as a counting event, and kvm_pmu_perf_overflow() is
+never called while the count goes past 2^32.
+
+The guest test is not part of this series: it needs about 2^32 guest
+cycles per case and relies on polling. Fuad's pending overflow test in
+vpmu_counter_access [1] rewrites the counter before each overflow, so
+it does not cover this case. I can extend that test once it lands, or
+post the standalone one if preferred.
+
+An LLM coding assistant was used during the investigation and to help
+draft the patches, reproducer and commit messages. I reviewed
+and revised all of it, and ran the tests above on real hardware.
+
+[1] https://lore.kernel.org/r/20261204104911.2797512-1-fuad.tabba@linux.dev
+
 ---
-6.1.y takes setup_mutex with explicit mutex_lock()/mutex_unlock()
-instead of guard(), so the new error path and the new continue unlock
-it before leaving the iteration.
+Yuyi Hu (2):
+      KVM: arm64: PMU: Never use a zero sample period for 32bit overflow
+      KVM: arm64: PMU: Include the saved counter value in the overflow period
 
-Tested on v6.1.194: x86_64 W=1 build of pcm_oss.o, base vs patched,
-no new warnings; under QEMU/KVM with snd-dummy, the patched kernel
-reads the OSS setup list, adds and updates entries, opens the OSS DSP
-and clears the list. The kstrdup() failure path was checked in the
-source, not exercised.
+ arch/arm64/kvm/pmu-emul.c | 29 ++++++++++++++++++++++-------
+ 1 file changed, 22 insertions(+), 7 deletions(-)
+---
+base-commit: aebb7274476403040d582c61478df8f4a7bf9cd3
+change-id: 20261211-pmu-overflow-period-db3a27b82d14
 
-The backport and the test runs were prepared with AI coding tools
-(OpenAI Codex agents, with review by Claude). I went over the result
-before signing off.
-
- sound/core/oss/pcm_oss.c | 21 +++++++++++++--------
- 1 file changed, 13 insertions(+), 8 deletions(-)
-
-diff --git a/sound/core/oss/pcm_oss.c b/sound/core/oss/pcm_oss.c
-index 0d948e99b335..159b111a11f1 100644
---- a/sound/core/oss/pcm_oss.c
-+++ b/sound/core/oss/pcm_oss.c
-@@ -2983,8 +2983,10 @@ static void snd_pcm_oss_proc_read(struct snd_info_entry *entry,
- 				  struct snd_info_buffer *buffer)
- {
- 	struct snd_pcm_str *pstr = entry->private_data;
--	struct snd_pcm_oss_setup *setup = pstr->oss.setup_list;
-+	struct snd_pcm_oss_setup *setup;
-+
- 	mutex_lock(&pstr->oss.setup_mutex);
-+	setup = pstr->oss.setup_list;
- 	while (setup) {
- 		snd_iprintf(buffer, "%s %u %u%s%s%s%s%s%s\n",
- 			    setup->task_name,
-@@ -3072,6 +3074,14 @@ static void snd_pcm_oss_proc_write(struct snd_info_entry *entry,
- 				mutex_unlock(&pstr->oss.setup_mutex);
- 				return;
- 			}
-+			template.task_name = kstrdup(task_name, GFP_KERNEL);
-+			if (!template.task_name) {
-+				kfree(setup);
-+				buffer->error = -ENOMEM;
-+				mutex_unlock(&pstr->oss.setup_mutex);
-+				return;
-+			}
-+			*setup = template;
- 			if (pstr->oss.setup_list == NULL)
- 				pstr->oss.setup_list = setup;
- 			else {
-@@ -3079,13 +3089,8 @@ static void snd_pcm_oss_proc_write(struct snd_info_entry *entry,
- 				     setup1->next; setup1 = setup1->next);
- 				setup1->next = setup;
- 			}
--			template.task_name = kstrdup(task_name, GFP_KERNEL);
--			if (! template.task_name) {
--				kfree(setup);
--				buffer->error = -ENOMEM;
--				mutex_unlock(&pstr->oss.setup_mutex);
--				return;
--			}
-+			mutex_unlock(&pstr->oss.setup_mutex);
-+			continue;
- 		}
- 		*setup = template;
- 		mutex_unlock(&pstr->oss.setup_mutex);
-
--- 
-2.43.0
+Best regards,
+--  
+Yuyi Hu <guyues111@gmail.com>
 
