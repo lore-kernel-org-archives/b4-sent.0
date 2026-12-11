@@ -1,11 +1,10 @@
 From: "Gregory Price (Meta)" <gourry@gourry.net>
-Date: Fri, 11 Dec 2026 02:05:12 -0500
-Subject: [PATCH v7 26/65] mm/migrate: leave pages outside common memory in
- move_pages()
+Date: Fri, 11 Dec 2026 02:05:13 -0500
+Subject: [PATCH v7 27/65] mm/page_reporting: report only free common memory
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261211-private-numa-nodes-v7-26-1be29f58c80f@gourry.net>
+Message-Id: <20261211-private-numa-nodes-v7-27-1be29f58c80f@gourry.net>
 References: <20261211-private-numa-nodes-v7-0-1be29f58c80f@gourry.net>
 In-Reply-To: <20261211-private-numa-nodes-v7-0-1be29f58c80f@gourry.net>
 To: Yury Norov <yury.norov@gmail.com>, 
@@ -66,41 +65,44 @@ Cc: linux-kernel@vger.kernel.org, linux-mm@kvack.org,
  cgroups@vger.kernel.org, nvdimm@lists.linux.dev, 
  linux-kselftest@vger.kernel.org
 X-Mailer: b4 0.14.3
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1796972716; l=847;
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1796972716; l=1075;
  i=gourry@gourry.net; s=20261120; h=from:subject:message-id;
- bh=rGgOh5Q8qRvrZDnj5+D5cMMaSxu08bQYVKM0GCaEwgE=;
- b=fyt4PJkrhgRoNklk3koarFM10VBhSIyqpq1QEvPdVnZn9jyxXHPtoteDpPCmotALcVPjafr77
- sSDN8eaVe7eCVihEtiZs2DqgcDxa2rGY2d71bfQazH6Drq1Np4IJHIu
+ bh=I9bQBTT4HQte9hji3pg+hvDZq9A6/R2wFhZfeUGvn4E=;
+ b=fQbcjDc1hPiOzG1IWZzwSnx2KOLbNttQWUo8XtzvXj5v7JV8VyFcw00j7Gqa86b/JXu1kVZCd
+ HltbmAMoZ/0Buq0JEPAWgk5/mKzXY2EPouE+60EeFRCRCpu3GN+Kr1d
 X-Developer-Key: i=gourry@gourry.net; a=ed25519;
  pk=BZWDlx4htkR5KcvGjGtSDfx1tM0E5dlyBR43FEhjWVc=
 X-Endpoint-Received: by B4 Relay for gourry@gourry.net/20261120 with auth_id=1586
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-move_pages(2) moves the pages a caller names, and reports the node of
-each page in status queries.
+Free page reporting walks every zone and hands free pages of sufficient
+order to the reporting device (virtio-balloon), which may discard their
+backing. It holds a batch of up to PAGE_REPORTING_CAPACITY ranges of
+order page_reporting_order off the free lists while the report is
+in flight.
 
-Leave pages outside common memory where they are: refuse to move them,
-similar to ZONE_DEVICE pages. Status queries move nothing, so they
-still report the node of each page.
+Skip zones in nodes outside N_MEMORY_COMMON.
 
 Signed-off-by: Gregory Price (Meta) <gourry@gourry.net>
 ---
- mm/migrate.c | 2 +-
- 1 file changed, 1 insertion(+), 1 deletion(-)
+ mm/page_reporting.c | 4 ++++
+ 1 file changed, 4 insertions(+)
 
-diff --git a/mm/migrate.c b/mm/migrate.c
-index ed628f3dcd61..f7177cf024de 100644
---- a/mm/migrate.c
-+++ b/mm/migrate.c
-@@ -2347,7 +2347,7 @@ static int __add_folio_for_migration(struct folio *folio,
- 	if (is_zero_folio(folio) || is_huge_zero_folio(folio))
- 		return -EFAULT;
+diff --git a/mm/page_reporting.c b/mm/page_reporting.c
+index de587be17801..1f4d46294647 100644
+--- a/mm/page_reporting.c
++++ b/mm/page_reporting.c
+@@ -272,6 +272,10 @@ page_reporting_process_zone(struct page_reporting_dev_info *prdev,
+ 	unsigned long watermark;
+ 	int err = 0;
  
--	if (folio_is_zone_device(folio))
-+	if (!folio_is_common_memory(folio))
- 		return -ENOENT;
- 
- 	if (folio_nid(folio) == node)
++	/* Free memory outside common memory is left to its owner. */
++	if (!node_state(zone_to_nid(zone), N_MEMORY_COMMON))
++		return err;
++
+ 	/* Generate minimum watermark to be able to guarantee progress */
+ 	watermark = low_wmark_pages(zone) +
+ 		    (prdev->capacity << page_reporting_order);
 
 -- 
 2.56.1
