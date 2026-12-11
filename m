@@ -1,78 +1,132 @@
 From: Xiubo Li <xiubo.li@clyso.com>
-Subject: [PATCH v2 0/4] ceph: don't block the monitor dispatch on s_mutex
- in check_new_map()
-Date: Fri, 11 Dec 2026 08:03:13 +0100
-Message-Id: <20261211-ceph-mdsmap-dispatch-stall-v2-0-34a0793914af@clyso.com>
+Date: Fri, 11 Dec 2026 08:03:14 +0100
+Subject: [PATCH v2 1/4] libceph: let a dispatcher tell whether its
+ connection was closed since
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-X-B4-Tracking: v=1; b=H4sIAAAAAAAC/42NSw6CMBQAr0K69hnaKH5W3MOwaB+vtgZo01eJh
- HB3AS/gcpLJzCyYkicW92IWiUbPPgwrqEMh0OnhSeDblYUqVSVVeQWk6KBvudcRWs9RZ3TAWXc
- dXOhkCc25uikj1kBMZP1njz+aH/PbvAjzVtwM5zmHNO33UW7eX6NRggStpDVojVQaa+wmDkcMv
- WiWZfkC2xgzjtYAAAA=
-X-Change-ID: 20261208-ceph-mdsmap-dispatch-stall-7e4fecb5692b
+Message-Id: <20261211-ceph-mdsmap-dispatch-stall-v2-1-34a0793914af@clyso.com>
+References: <20261211-ceph-mdsmap-dispatch-stall-v2-0-34a0793914af@clyso.com>
+In-Reply-To: <20261211-ceph-mdsmap-dispatch-stall-v2-0-34a0793914af@clyso.com>
 To: Ilya Dryomov <idryomov@gmail.com>, Alex Markuze <amarkuze@redhat.com>, 
  Viacheslav Dubeyko <slava@dubeyko.com>
 Cc: ceph-devel@vger.kernel.org, linux-kernel@vger.kernel.org, 
- Xiubo Li <xiubo.li@clyso.com>, stable@vger.kernel.org
+ Xiubo Li <xiubo.li@clyso.com>
 X-Mailer: b4 0.15.2
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1796972606; l=2332;
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1796972606; l=3923;
  i=xiubo.li@clyso.com; s=20260625; h=from:subject:message-id;
- bh=OON6ic4pyvT9XkRMp5SUzHZS+opgq9vdpxjOo4n8090=;
- b=vcapnd32BqoWkSHc2Ch9JmAa9hNj4xF5d4CBziNUDk1J46cdH8umlAYsK2xbDza7Eb0WizmDF
- W0JkYwR7GR9DBlQ5vPX8vjsox/nnC2aNL/Ce7goeafwO4wp/EEi2WKq
+ bh=2sUGcdAoXJRdnQ6BYwIZatfyhqOzyuRa7LX1C74Ly90=;
+ b=TeS3a7COCJqbMD5QwEfiyD437rnPfQRPCxDdXuTEKB6bba9dIYYksUBw3kCGDfKuBpnmiHmkK
+ NzCdj+8ZBdyBy+/sO8TUVSkFfbHJ7hI5CnuJBWArd5IhANe0Ieg1Pk1
 X-Developer-Key: i=xiubo.li@clyso.com; a=ed25519;
  pk=V3NGr0AgAopiUhaLY51ipBkLN5LlcLhjOEfLEq1RoZ8=
 X-Endpoint-Received: by B4 Relay for xiubo.li@clyso.com/20260625 with auth_id=840
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-check_new_map() takes s_mutex from the monitor client's dispatch; a
-long s_mutex holder then stalls every monitor message, and the client
-can miss the up:reconnect map and get blocklisted (tracker 84003).
-Patch 4 moves that work to a per-session work.  Patch 1 lets it drop
-messages from a connection closed for a reconnect.  Patches 2 and 3
-fix older bugs found on the way; patch 2 is for stable.
+The connection worker drops con->mutex before it hands a message to
+ops->dispatch(), or a peer reset to ops->peer_reset().  A
+ceph_con_close() (and ceph_con_open() to a new address) can run in
+that window, and the callback cannot tell that the message it is
+handling belongs to the session that close ended.
+
+CephFS needs this once the MDS reconnect is no longer done from the
+monitor dispatch: a reply or cap message from the old MDS daemon must
+not be applied after the reconnect to the new one was built.
+
+Count the closes in con->gen, under con->mutex, and record the count
+in con->dispatch_gen when a message or reset is taken for dispatch.
+ceph_con_dispatch_stale() compares the two.
 
 Signed-off-by: Xiubo Li <xiubo.li@clyso.com>
 ---
-Changes in v2:
-- Track an owed reconnect with a NEED_RECONNECT bit under mdsc->mutex
-  instead of s_state, so a stale OPEN can't cancel it; drop messages
-  received on the closed connection (patch 1) (Alex)
-- Keep deferring the reconnect while the rank is in up:replay (Alex)
-- Retry a failed reconnect build for maps that came in meanwhile, and
-  from delayed_work() while the rank is in up:reconnect (Alex)
-- Wake session caps with s_mutex held in the work (Alex)
-- Clean up a stopped rank in the work; requests and cap exports to it
-  wait until that is done
-- Reconnect, rather than open, an export target in up:reconnect
-- Don't let a REJECT in flight override a reconnect a newer map asked for
-- Don't queue work once ceph_mdsc_destroy() starts; flush it at umount
-- New patches 1-3
-- Link to v1: https://patch.msgid.link/20261208-ceph-mdsmap-dispatch-stall-v1-1-a21fbcfb12ac@clyso.com
+ include/linux/ceph/messenger.h | 19 +++++++++++++++++++
+ net/ceph/messenger.c           |  2 ++
+ net/ceph/messenger_v1.c        |  1 +
+ net/ceph/messenger_v2.c        |  1 +
+ 4 files changed, 23 insertions(+)
 
----
-Xiubo Li (4):
-      libceph: let a dispatcher tell whether its connection was closed since
-      ceph: don't read the mdsmap without mdsc->mutex on an MDS peer reset
-      ceph: don't bounce an async request back once it was submitted
-      ceph: don't block the monitor dispatch on s_mutex in check_new_map()
+diff --git a/include/linux/ceph/messenger.h b/include/linux/ceph/messenger.h
+index 37ac7c21a922..52d96f5a6893 100644
+--- a/include/linux/ceph/messenger.h
++++ b/include/linux/ceph/messenger.h
+@@ -497,6 +497,15 @@ struct ceph_connection {
+ 
+ 	struct mutex mutex;
+ 
++	/*
++	 * Bumped by ceph_con_close() under #mutex.  #dispatch_gen is the
++	 * value it had when the message (or peer reset) being handed to
++	 * ops->dispatch (->peer_reset) was received: the connection worker
++	 * runs one at a time, so it's stable while that callback runs.
++	 */
++	u32 gen;
++	u32 dispatch_gen;
++
+ 	/* out queue */
+ 
+ 	/**
+@@ -615,6 +624,16 @@ extern void ceph_con_open(struct ceph_connection *con,
+ 			  struct ceph_entity_addr *addr);
+ extern bool ceph_con_opened(struct ceph_connection *con);
+ extern void ceph_con_close(struct ceph_connection *con);
++
++/*
++ * Called from ops->dispatch or ops->peer_reset: true if the connection
++ * was closed (and perhaps reopened) after the message or reset was
++ * received, i.e. it is from the session that ceph_con_close() ended.
++ */
++static inline bool ceph_con_dispatch_stale(struct ceph_connection *con)
++{
++	return READ_ONCE(con->gen) != con->dispatch_gen;
++}
+ extern void ceph_con_send(struct ceph_connection *con, struct ceph_msg *msg);
+ 
+ extern void ceph_msg_revoke(struct ceph_msg *msg);
+diff --git a/net/ceph/messenger.c b/net/ceph/messenger.c
+index 71def09ff362..726bcfe1b137 100644
+--- a/net/ceph/messenger.c
++++ b/net/ceph/messenger.c
+@@ -611,6 +611,7 @@ void ceph_con_close(struct ceph_connection *con)
+ 	ceph_con_reset_protocol(con);
+ 	ceph_con_reset_session(con);
+ 	cancel_con(con);
++	WRITE_ONCE(con->gen, con->gen + 1);
+ 	mutex_unlock(&con->mutex);
+ }
+ EXPORT_SYMBOL(ceph_con_close);
+@@ -1460,6 +1461,7 @@ void ceph_con_process_message(struct ceph_connection *con)
+ 		con->peer_name = msg->hdr.src;
+ 
+ 	con->in_seq++;
++	con->dispatch_gen = con->gen;
+ 	mutex_unlock(&con->mutex);
+ 
+ 	dout("===== %p %llu from %s%lld %d=%s len %d+%d+%d (%u %u %u) =====\n",
+diff --git a/net/ceph/messenger_v1.c b/net/ceph/messenger_v1.c
+index 97834245321f..64f1bd51134f 100644
+--- a/net/ceph/messenger_v1.c
++++ b/net/ceph/messenger_v1.c
+@@ -886,6 +886,7 @@ static int process_connect(struct ceph_connection *con)
+ 		prepare_read_connect(con);
+ 
+ 		/* Tell ceph about it. */
++		con->dispatch_gen = con->gen;
+ 		mutex_unlock(&con->mutex);
+ 		if (con->ops->peer_reset)
+ 			con->ops->peer_reset(con);
+diff --git a/net/ceph/messenger_v2.c b/net/ceph/messenger_v2.c
+index 3e57db6e3e69..a2a6a46ad09f 100644
+--- a/net/ceph/messenger_v2.c
++++ b/net/ceph/messenger_v2.c
+@@ -2843,6 +2843,7 @@ static int process_session_reset(struct ceph_connection *con,
+ 		ceph_pr_addr(&con->peer_addr));
+ 	ceph_con_reset_session(con);
+ 
++	con->dispatch_gen = con->gen;
+ 	mutex_unlock(&con->mutex);
+ 	if (con->ops->peer_reset)
+ 		con->ops->peer_reset(con);
 
- fs/ceph/caps.c                 |  46 ++-
- fs/ceph/file.c                 |   4 +-
- fs/ceph/mds_client.c           | 824 +++++++++++++++++++++++++++++++++++------
- fs/ceph/mds_client.h           |  32 ++
- fs/ceph/super.c                |  13 +-
- include/linux/ceph/messenger.h |  19 +
- net/ceph/messenger.c           |   2 +
- net/ceph/messenger_v1.c        |   1 +
- net/ceph/messenger_v2.c        |   1 +
- 9 files changed, 828 insertions(+), 114 deletions(-)
----
-base-commit: 27102e1331bc102fb241ecd79091024b605a566d
-change-id: 20261208-ceph-mdsmap-dispatch-stall-7e4fecb5692b
-
-Best regards,
---  
-Xiubo Li <xiubo.li@clyso.com>
+-- 
+2.53.0
 
