@@ -1,11 +1,11 @@
 From: "Gregory Price (Meta)" <gourry@gourry.net>
-Date: Fri, 11 Dec 2026 02:05:29 -0500
-Subject: [PATCH v7 43/65] mm: fail private placement on exhaustion instead
- of OOM killing
+Date: Fri, 11 Dec 2026 02:05:30 -0500
+Subject: [PATCH v7 44/65] mm/page_alloc: add an alloc_flags-aware folio
+ allocator
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261211-private-numa-nodes-v7-43-1be29f58c80f@gourry.net>
+Message-Id: <20261211-private-numa-nodes-v7-44-1be29f58c80f@gourry.net>
 References: <20261211-private-numa-nodes-v7-0-1be29f58c80f@gourry.net>
 In-Reply-To: <20261211-private-numa-nodes-v7-0-1be29f58c80f@gourry.net>
 To: Yury Norov <yury.norov@gmail.com>, 
@@ -64,145 +64,82 @@ Cc: linux-kernel@vger.kernel.org, linux-mm@kvack.org,
  driver-core@lists.linux.dev, damon@lists.linux.dev, 
  linux-pm@vger.kernel.org, linux-fsdevel@vger.kernel.org, 
  cgroups@vger.kernel.org, nvdimm@lists.linux.dev, 
- linux-kselftest@vger.kernel.org
+ linux-kselftest@vger.kernel.org, 
+ Brendan Jackman <brendan.jackman@google.com>
 X-Mailer: b4 0.14.3
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1796972717; l=4477;
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1796972717; l=2353;
  i=gourry@gourry.net; s=20261120; h=from:subject:message-id;
- bh=F0/B3EEdrnaJJVuqxfqZUnDifFWWead7crUTJFXpsIk=;
- b=1ZhAa/g3FSIhf84aGhVNipkQ4EhSVRahcKxNLkJn9TeFmo/7zeMgEVW/Xa7fPwD5scnc6NLzy
- 0awwOR8NjYnAx00UdOJU9gNPtLewtnE2+EPMgnEmf2UX3bxOXf+C4lO
+ bh=BaCTAMqzNZpBActCglRN9bRwKA+E6RTKET2NkMMYyYE=;
+ b=0VaHmVaQDZfIsF0A8ikGQA2eAo2t4+1QwUeGrmHvPxqEAryiJB28JEa0pW4yWWJWVQELDgmPg
+ F4ZBCOh5YecAtzYo3ebQrXOlCEhFpireKf2p0364zh73704lWMRL7AY
 X-Developer-Key: i=gourry@gourry.net; a=ed25519;
  pk=BZWDlx4htkR5KcvGjGtSDfx1tM0E5dlyBR43FEhjWVc=
 X-Endpoint-Received: by B4 Relay for gourry@gourry.net/20261120 with auth_id=1586
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-Exhausting a private pool does not indicate system-wide pressure. The
-faulting task need not own the pages that filled the node, and killing
-it need not release any of those pages.
+From: Brendan Jackman <brendan.jackman@google.com>
 
-Skip global OOM selection for private allocations and SIGBUS userland
-faults that would have otherwise caused an OOM.
+The low-level page allocator accepts explicit allocator behavior flags,
+but the folio helper hard-codes ALLOC_DEFAULT.
 
-Kernel callers, including GUP and unshare, operate normally.
+Add an MM-internal folio allocator that accepts alloc_flags. Keep the
+exported __folio_alloc_noprof() interface as an ALLOC_DEFAULT wrapper.
 
-Signed-off-by: Gregory Price (Meta) <gourry@gourry.net>
+No functional change intended.
+
+Signed-off-by: Brendan Jackman <brendan.jackman@google.com>
+Signed-off-by: Gregory Price <gourry@gourry.net>
 ---
- include/linux/sched.h |  1 +
- mm/internal.h         | 22 ++++++++++++++++++++++
- mm/memory.c           |  6 +++++-
- mm/page_alloc.c       |  7 +++++++
- mm/swap_state.c       |  3 +++
- 5 files changed, 38 insertions(+), 1 deletion(-)
+ mm/page_alloc.c | 14 +++++++++++---
+ mm/page_alloc.h |  6 ++++++
+ 2 files changed, 17 insertions(+), 3 deletions(-)
 
-diff --git a/include/linux/sched.h b/include/linux/sched.h
-index adde12445b41..97f2ef76c454 100644
---- a/include/linux/sched.h
-+++ b/include/linux/sched.h
-@@ -1387,6 +1387,7 @@ struct task_struct {
- 	short				il_prev;
- 	u8				il_weight;
- 	short				pref_node_fork;
-+	bool				private_alloc_failed;
- #endif
- #ifdef CONFIG_NUMA_BALANCING
- 	int				numa_scan_seq;
-diff --git a/mm/internal.h b/mm/internal.h
-index 3113e10f6fc0..ac7bc0873ff4 100644
---- a/mm/internal.h
-+++ b/mm/internal.h
-@@ -66,6 +66,28 @@ bool madvise_free_try_prepare_folio(struct folio *folio, int nr_mappings);
- void node_set_memory_state(int nid, unsigned long features);
- void node_clear_memory_state(int nid);
- 
-+#ifdef CONFIG_NUMA
-+static inline bool private_alloc_failed(void)
-+{
-+	return current->private_alloc_failed;
-+}
-+
-+static inline void set_private_alloc_failed(bool failed)
-+{
-+	if (in_task())
-+		current->private_alloc_failed = failed;
-+}
-+#else
-+static inline bool private_alloc_failed(void)
-+{
-+	return false;
-+}
-+
-+static inline void set_private_alloc_failed(bool failed)
-+{
-+}
-+#endif
-+
- /*
-  * Common memory is available to generic MM services. ZONE_DEVICE folios do
-  * not qualify even when their NUMA node is common.
-diff --git a/mm/memory.c b/mm/memory.c
-index 124b816b066c..17f41078b652 100644
---- a/mm/memory.c
-+++ b/mm/memory.c
-@@ -7010,8 +7010,10 @@ vm_fault_t handle_mm_fault(struct vm_area_struct *vma, unsigned long address,
- 	 * Enable the memcg OOM handling for faults triggered in user
- 	 * space.  Kernel faults are handled more gracefully.
- 	 */
--	if (flags & FAULT_FLAG_USER)
-+	if (flags & FAULT_FLAG_USER) {
- 		mem_cgroup_enter_user_fault();
-+		set_private_alloc_failed(false);
-+	}
- 
- 	lru_gen_enter_fault(vma);
- 
-@@ -7038,6 +7040,8 @@ vm_fault_t handle_mm_fault(struct vm_area_struct *vma, unsigned long address,
- 
- 	if (flags & FAULT_FLAG_USER) {
- 		mem_cgroup_exit_user_fault();
-+		if (unlikely(ret & VM_FAULT_OOM) && private_alloc_failed())
-+			ret = (ret & ~VM_FAULT_OOM) | VM_FAULT_SIGBUS;
- 		/*
- 		 * The task may have entered a memcg OOM situation but
- 		 * if the allocation error was handled gracefully (no
 diff --git a/mm/page_alloc.c b/mm/page_alloc.c
-index 49fef3a6acfe..927059cdcffc 100644
+index 927059cdcffc..7d8ece0132ed 100644
 --- a/mm/page_alloc.c
 +++ b/mm/page_alloc.c
-@@ -4147,6 +4147,10 @@ __alloc_pages_may_oom(gfp_t gfp_mask, unsigned int order,
- 	 * failures more gracefully we should just bail out here.
- 	 */
+@@ -5642,13 +5642,21 @@ struct page *alloc_pages_node_noprof(int nid, gfp_t gfp_mask, unsigned int order
+ }
+ EXPORT_SYMBOL(alloc_pages_node_noprof);
  
-+	/* Exhausting a private pool is not a system OOM. */
-+	if (unlikely(ac->alloc_flags & ALLOC_ZONELIST_PRIVATE))
-+		goto out;
+-struct folio *__folio_alloc_noprof(gfp_t gfp, unsigned int order, int preferred_nid,
+-		nodemask_t *nodemask)
++struct folio *__folio_alloc_flags_noprof(gfp_t gfp, unsigned int order,
++		int preferred_nid, nodemask_t *nodemask,
++		unsigned int alloc_flags)
+ {
+ 	struct page *page = __alloc_pages_noprof(gfp | __GFP_COMP, order,
+-					preferred_nid, nodemask, ALLOC_DEFAULT);
++					preferred_nid, nodemask, alloc_flags);
+ 	return page_rmappable_folio(page);
+ }
 +
- 	/* Exhausted what can be done so it's blame time */
- 	if (out_of_memory(&oc) ||
- 	    WARN_ON_ONCE_GFP(gfp_mask & __GFP_NOFAIL, gfp_mask)) {
-@@ -5190,6 +5194,9 @@ __alloc_pages_slowpath(gfp_t gfp_mask, unsigned int order,
- fail:
- 	warn_alloc(gfp_mask, ac->nodemask,
- 			"page allocation failure: order:%u", order);
-+	/* Larger fault allocations can fall back to order 0. */
-+	if (!order && (ac->alloc_flags & ALLOC_ZONELIST_PRIVATE))
-+		set_private_alloc_failed(true);
- got_pg:
- 	/* A rebuild during the walk may have handed out an ineligible zone. */
- 	if (page && check_retry_zonelist(zonelist_iter_cookie)) {
-diff --git a/mm/swap_state.c b/mm/swap_state.c
-index 886b58bea86b..0ef795df4418 100644
---- a/mm/swap_state.c
-+++ b/mm/swap_state.c
-@@ -802,6 +802,9 @@ static struct folio *swap_cache_read_folio_sync(swp_entry_t entry, gfp_t gfp,
- 	struct swap_io_ctx ctx = {};
- 	struct folio *folio;
++struct folio *__folio_alloc_noprof(gfp_t gfp, unsigned int order,
++		int preferred_nid, nodemask_t *nodemask)
++{
++	return __folio_alloc_flags_noprof(gfp, order, preferred_nid, nodemask,
++					 ALLOC_DEFAULT);
++}
+ EXPORT_SYMBOL(__folio_alloc_noprof);
  
-+	/* A failure reading a neighbor must not decide the fault. */
-+	if (unlikely(private_alloc_failed()))
-+		set_private_alloc_failed(false);
- 	folio = swap_cache_read_folio(&ctx, entry, gfp, mpol, ilx, false);
- 	swap_read_submit(&ctx);
- 	return folio;
+ /*
+diff --git a/mm/page_alloc.h b/mm/page_alloc.h
+index 3dd73ce641b5..dd031f5f4b41 100644
+--- a/mm/page_alloc.h
++++ b/mm/page_alloc.h
+@@ -279,6 +279,12 @@ struct page *__alloc_pages_noprof(gfp_t gfp, unsigned int order, int preferred_n
+ 		nodemask_t *nodemask, unsigned int alloc_flags);
+ #define __alloc_pages(...)			alloc_hooks(__alloc_pages_noprof(__VA_ARGS__))
+ 
++struct folio *__folio_alloc_flags_noprof(gfp_t gfp, unsigned int order,
++		int preferred_nid, nodemask_t *nodemask,
++		unsigned int alloc_flags);
++#define __folio_alloc_flags(...) \
++	alloc_hooks(__folio_alloc_flags_noprof(__VA_ARGS__))
++
+ extern void zone_pcp_reset(struct zone *zone);
+ extern void zone_pcp_disable(struct zone *zone);
+ extern void zone_pcp_enable(struct zone *zone);
 
 -- 
 2.56.1
