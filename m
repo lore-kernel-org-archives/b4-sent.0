@@ -1,11 +1,11 @@
 From: Dickson Wu <dickson.wu@certik.com>
-Date: Fri, 11 Dec 2026 05:46:06 +0000
-Subject: [PATCH 6.12.y 3/5] net: bridge: vlan: fix bugs caused by switchdev
- deletion errors
+Date: Fri, 11 Dec 2026 05:46:07 +0000
+Subject: [PATCH 6.12.y 4/5] netfilter: nf_nat: unregister and release hooks
+ on error
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261211-net-612-v1-3-e8e468317c58@certik.com>
+Message-Id: <20261211-net-612-v1-4-e8e468317c58@certik.com>
 References: <20261211-net-612-v1-0-e8e468317c58@certik.com>
 In-Reply-To: <20261211-net-612-v1-0-e8e468317c58@certik.com>
 To: stable@vger.kernel.org
@@ -18,145 +18,111 @@ Cc: Alice Mikityanska <alice@isovalent.com>,
  bridge@lists.linux.dev, netfilter-devel@vger.kernel.org, 
  coreteam@netfilter.org
 X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1796967964; l=4255;
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1796967964; l=2771;
  i=dickson.wu@certik.com; s=dickson-b4; h=from:subject:message-id;
- bh=st5nmdxgP7DAEdWLgKd2Zejrjft89yfhI8R774QJ5OU=;
- b=xrIgI8YO6QSqGVKHFTpwA2OIKGBvx1eZHaKuBQfpyA5LLD1CZOSPH+Fj6fFvHqDpGv8a5sDIT
- 3akTJdtWRRpA49TB9/s+kOoIcNMxK40a+CGcK4KXOQIbqxLeV7jD5T0
+ bh=0jIiVKPAdgwez9IwI4y7GqXDeZyC01uSbnrmIQa3SNA=;
+ b=tYu/EHa9k3C3JzFWDNAJZrvBihMJEQLURBMc4V+ooj2IZhLiykwAePE3O7L5PY4ifdxkVrMgU
+ jblu+7yHO6qDMlB93fIYzTAsTBZR4JV3dxfZ+AS9nGDJG5QQkKe+l4V
 X-Developer-Key: i=dickson.wu@certik.com; a=ed25519;
  pk=fxH7FS4FdojeJSGLJzgKdfO51Rvr4EW30yinj2mc1vg=
 X-Endpoint-Received: by B4 Relay for dickson.wu@certik.com/dickson-b4 with auth_id=1647
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-From: Nikolay Aleksandrov <razor@blackwall.org>
+From: Pablo Neira Ayuso <pablo@netfilter.org>
 
-commit 2842ce397dd09882530b42f7fdb0c855767eb24e upstream.
+commit cbdd39ce42530a193c56beb206a3356cb6d01016 upstream.
 
-Allowing switchdev to prevent vlan deletion and error out in __vlan_del
-could cause multiple different issues - inconsistent state, memory leaks
-when flushing, NULL pointer dereference on bridge error when flushing.
-It doesn't make sense to allow it to stop __vlan_del, so log the error
-and continue with software vlan deletion. This is also consistent with
-8021q behaviour.
+If nf_hook_entries_insert_raw() fails, the NAT hooks get never released,
+resulting in a memleak.
 
-Suggested-by: Ido Schimmel <idosch@nvidia.com>
-Fixes: bf361ad38165 ("net: bridge: check __vlan_vid_del for error")
-Fixes: 5454f5c28eca ("net: bridge: vlan: check for errors from __vlan_del in __vlan_flush")
-Fixes: 2594e9064a57 ("bridge: vlan: add per-vlan struct and move to rhashtables")
-Fixes: 9c86ce2c1ae3 ("net: bridge: Notify about bridge VLANs")
-Signed-off-by: Nikolay Aleksandrov <razor@blackwall.org>
-Reviewed-by: Ido Schimmel <idosch@nvidia.com>
-Link: https://patch.msgid.link/20260914105258.3436918-1-razor@blackwall.org
-Signed-off-by: Jakub Kicinski <kuba@kernel.org>
+Postpone setting nat_proto_net->nat_hook_ops when the hooks are
+registered to simplify the error path to decide whether the nat hooks
+need unwinding.
+
+Fixes: 1cd472bf036c ("netfilter: nf_nat: add nat hook register functions to nf_nat")
+Signed-off-by: Pablo Neira Ayuso <pablo@netfilter.org>
 Signed-off-by: Dickson Wu <dickson.wu@certik.com>
 ---
 Clean cherry-pick.
 
 Tested on v6.12.121: x86_64 W=1 build, base vs patched, no new
-warnings; under QEMU/KVM the bridge IPv4/IPv6 and VLAN deletion
-checks pass on both kernels. A switchdev deletion failure was not
-forced.
+warnings; under QEMU/KVM the nftables NAT checks (IPv4, IPv6, inet,
+masquerade, redirect, port rewrite, stateless NAT) pass on both
+kernels. The hook registration failure path was not exercised.
 
 The backport and the test runs were prepared with AI coding tools
 (OpenAI Codex agents, with review by Claude). I went over the result
 before signing off.
 
- net/bridge/br_vlan.c | 31 ++++++++++++++-----------------
- 1 file changed, 14 insertions(+), 17 deletions(-)
+ net/netfilter/nf_nat_core.c | 46 +++++++++++++++++++++++++++++----------------
+ 1 file changed, 30 insertions(+), 16 deletions(-)
 
-diff --git a/net/bridge/br_vlan.c b/net/bridge/br_vlan.c
-index 234d36ced4bc..8baad05f7dbc 100644
---- a/net/bridge/br_vlan.c
-+++ b/net/bridge/br_vlan.c
-@@ -385,12 +385,12 @@ static int __vlan_add(struct net_bridge_vlan *v, u16 flags,
- 	goto out;
- }
- 
--static int __vlan_del(struct net_bridge_vlan *v)
-+static void __vlan_del(struct net_bridge_vlan *v)
- {
- 	struct net_bridge_vlan *masterv = v;
- 	struct net_bridge_vlan_group *vg;
- 	struct net_bridge_port *p = NULL;
--	int err = 0;
-+	int err;
- 
- 	if (br_vlan_is_master(v)) {
- 		vg = br_vlan_group(v->br);
-@@ -404,12 +404,16 @@ static int __vlan_del(struct net_bridge_vlan *v)
- 	if (p) {
- 		err = __vlan_vid_del(p->dev, p->br, v);
- 		if (err)
--			goto out;
-+			br_warn(p->br,
-+				"port %u(%s) failed to delete vlan %u from switchdev: %pe\n",
-+				(unsigned int)p->port_no, p->dev->name,
-+				v->vid, ERR_PTR(err));
- 	} else {
- 		err = br_switchdev_port_vlan_del(v->br->dev, v->vid);
- 		if (err && err != -EOPNOTSUPP)
--			goto out;
--		err = 0;
-+			br_warn(v->br,
-+				"failed to delete bridge vlan %u from switchdev: %pe\n",
-+				v->vid, ERR_PTR(err));
- 	}
- 
- 	if (br_vlan_should_use(v)) {
-@@ -429,8 +433,6 @@ static int __vlan_del(struct net_bridge_vlan *v)
- 	}
- 
- 	br_vlan_put_master(masterv);
--out:
--	return err;
- }
- 
- static void __vlan_group_free(struct net_bridge_vlan_group *vg)
-@@ -447,7 +449,6 @@ static void __vlan_flush(const struct net_bridge *br,
- {
- 	struct net_bridge_vlan *vlan, *tmp;
- 	u16 v_start = 0, v_end = 0;
--	int err;
- 
- 	__vlan_delete_pvid(vg, vg->pvid);
- 	list_for_each_entry_safe(vlan, tmp, &vg->vlan_list, vlist) {
-@@ -461,13 +462,7 @@ static void __vlan_flush(const struct net_bridge *br,
+diff --git a/net/netfilter/nf_nat_core.c b/net/netfilter/nf_nat_core.c
+index 109c12fdc57d..93d2cc79e11b 100644
+--- a/net/netfilter/nf_nat_core.c
++++ b/net/netfilter/nf_nat_core.c
+@@ -1245,31 +1245,45 @@ int nf_nat_register_fn(struct net *net, u8 pf, const struct nf_hook_ops *ops,
  		}
- 		v_end = vlan->vid;
  
--		err = __vlan_del(vlan);
--		if (err) {
--			br_err(br,
--			       "port %u(%s) failed to delete vlan %d: %pe\n",
--			       (unsigned int) p->port_no, p->dev->name,
--			       vlan->vid, ERR_PTR(err));
+ 		ret = nf_register_net_hooks(net, nat_ops, ops_count);
+-		if (ret < 0) {
+-			mutex_unlock(&nf_nat_proto_mutex);
+-			for (i = 0; i < ops_count; i++) {
+-				priv = nat_ops[i].priv;
+-				kfree_rcu(priv, rcu_head);
+-			}
+-			kfree_rcu(nat_ops, rcu);
+-			return ret;
 -		}
-+		__vlan_del(vlan);
+-
+-		nat_proto_net->nat_hook_ops = nat_ops;
++		if (ret < 0)
++			goto err_free_hooks;
++	} else {
++		nat_ops = nat_proto_net->nat_hook_ops;
  	}
  
- 	/* notify about the last/whole vlan range */
-@@ -835,8 +830,9 @@ int br_vlan_delete(struct net_bridge *br, u16 vid)
- 	br_fdb_delete_by_port(br, NULL, vid, 0);
+-	nat_ops = nat_proto_net->nat_hook_ops;
+ 	priv = nat_ops[hooknum].priv;
+ 	if (WARN_ON_ONCE(!priv)) {
+-		mutex_unlock(&nf_nat_proto_mutex);
+-		return -EOPNOTSUPP;
++		ret = -EOPNOTSUPP;
++		goto err_unregister_hooks;
+ 	}
  
- 	vlan_tunnel_info_del(vg, v);
-+	__vlan_del(v);
+ 	ret = nf_hook_entries_insert_raw(&priv->entries, ops);
+-	if (ret == 0)
+-		nat_proto_net->users++;
++	if (ret)
++		goto err_unregister_hooks;
++
++	if (!nat_proto_net->nat_hook_ops)
++		nat_proto_net->nat_hook_ops = nat_ops;
++
++	nat_proto_net->users++;
  
--	return __vlan_del(v);
+ 	mutex_unlock(&nf_nat_proto_mutex);
++
 +	return 0;
++
++err_unregister_hooks:
++	if (nat_proto_net->nat_hook_ops) {
++		mutex_unlock(&nf_nat_proto_mutex);
++		return ret;
++	}
++	nf_unregister_net_hooks(net, nat_ops, ops_count);
++err_free_hooks:
++	mutex_unlock(&nf_nat_proto_mutex);
++	for (i = 0; i < ops_count; i++) {
++		priv = nat_ops[i].priv;
++		kfree_rcu(priv, rcu_head);
++	}
++	kfree_rcu(nat_ops, rcu);
++
+ 	return ret;
  }
  
- void br_vlan_flush(struct net_bridge *br)
-@@ -1366,8 +1362,9 @@ int nbp_vlan_delete(struct net_bridge_port *port, u16 vid)
- 		return -ENOENT;
- 	br_fdb_find_delete_local(port->br, port, port->dev->dev_addr, vid);
- 	br_fdb_delete_by_port(port->br, port, vid, 0);
-+	__vlan_del(v);
- 
--	return __vlan_del(v);
-+	return 0;
- }
- 
- void nbp_vlan_flush(struct net_bridge_port *port)
 
 -- 
 2.43.0
