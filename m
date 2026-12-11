@@ -1,10 +1,10 @@
 From: Anatoliy Oleinikov <admin@wizle.tech>
-Date: Fri, 11 Dec 2026 17:18:06 +0000
-Subject: [PATCH v2 1/2] dt-bindings: watchdog: gpio: Describe enable GPIOs
+Date: Fri, 11 Dec 2026 17:18:07 +0000
+Subject: [PATCH v2 2/2] watchdog: gpio: Support enable GPIOs
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261211-gpio-wdt-enable-gpios-v2-1-1062e1611115@wizle.tech>
+Message-Id: <20261211-gpio-wdt-enable-gpios-v2-2-1062e1611115@wizle.tech>
 References: <20261211-gpio-wdt-enable-gpios-v2-0-1062e1611115@wizle.tech>
 In-Reply-To: <20261211-gpio-wdt-enable-gpios-v2-0-1062e1611115@wizle.tech>
 To: Linus Walleij <linusw@kernel.org>, 
@@ -17,94 +17,105 @@ Cc: Bartosz Golaszewski <brgl@bgdev.pl>, linux-gpio@vger.kernel.org,
  devicetree@vger.kernel.org, linux-watchdog@vger.kernel.org, 
  Anatoliy Oleinikov <admin@wizle.tech>
 X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1797009487; l=2781;
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1797009487; l=2919;
  i=admin@wizle.tech; s=20261202; h=from:subject:message-id;
- bh=jBQ512czid3QjTRAq9aefRL+Qy2ow3Iea9igclMydYQ=;
- b=sdrBwZgYZ6d3OMTlwacEMNAy64Gjx+UhgpN1fd2rGPTlo031eZCivlkjgW4EG0/m6WWCm3MWO
- d49K+JMMpUVBX5AdTshOoqFixPXEz+/i21gb+e8Eul5Ix5DSNgT2098
+ bh=Owvu2fZhvXboItV8969NQqMQdMG+uNdWNLmYqSqoGps=;
+ b=jMzZfDfYxC/HRsfvzC3oeoGIxw4iNbfRV995TQ0/4PL4dM6gGJJnEb8BE7Zf0RpzlpJ2IAO3Y
+ 9UruBPuku2nCU02X/siPNbcZoMn18/XWu0gvrh3yXESgme2EqkiJs+L
 X-Developer-Key: i=admin@wizle.tech; a=ed25519;
  pk=hbyYTn3b70/Mc+SQK74Eisxf7NdLpEDQYKQqi8345mA=
 X-Endpoint-Received: by B4 Relay for admin@wizle.tech/20261202 with auth_id=1720
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-Some boards gate the reset output of a GPIO-fed watchdog with GPIOs: it
-resets the system only while those lines are asserted. The TPV706 on
-the TP-Link SG2218 switch needs two active-low lines.
+Assert the optional enable-gpios with the first ping, and deassert them
+before the watchdog is stopped or when its registration fails. A
+watchdog taken over from the bootloader is thus enabled once the core
+has pinged it.
 
-Describe them as enable-gpios. They have to stay deasserted until the
-watchdog is fed, so a gpio-hog cannot drive them.
+On the TP-Link SG2218 switch (RTL8382M), the GPIO controller registers
+seconds before gpio_wdt probes, after the switch and its PHYs. A
+gpio-hog would arm the TPV706 there long before its first ping.
 
-The common GPIO consumer schema allows a single enable GPIO; allow two
-for linux,wdt-gpio, as it allows more reset GPIOs for mmc-pwrseq-simple.
+Tested on the SG2218 with always-running: it boots normally, and both
+stopping the pings and a kernel panic with panic reboot disabled reset
+the board within 2 s.
 
 Assisted-by: Claude:claude-opus-5-5
 Signed-off-by: Anatoliy Oleinikov <admin@wizle.tech>
 ---
- .../devicetree/bindings/gpio/gpio-consumer-common.yaml | 18 +++++++++++++++++-
- .../devicetree/bindings/watchdog/linux,wdt-gpio.yaml   |  8 ++++++++
- 2 files changed, 25 insertions(+), 1 deletion(-)
+ drivers/watchdog/gpio_wdt.c | 29 ++++++++++++++++++++++++++++-
+ 1 file changed, 28 insertions(+), 1 deletion(-)
 
-diff --git a/Documentation/devicetree/bindings/gpio/gpio-consumer-common.yaml b/Documentation/devicetree/bindings/gpio/gpio-consumer-common.yaml
-index fa0148758b4b..3be0412ed230 100644
---- a/Documentation/devicetree/bindings/gpio/gpio-consumer-common.yaml
-+++ b/Documentation/devicetree/bindings/gpio/gpio-consumer-common.yaml
-@@ -18,7 +18,6 @@ select: true
+diff --git a/drivers/watchdog/gpio_wdt.c b/drivers/watchdog/gpio_wdt.c
+index 4f4f9e9a7031..cde4c3b754ad 100644
+--- a/drivers/watchdog/gpio_wdt.c
++++ b/drivers/watchdog/gpio_wdt.c
+@@ -30,6 +30,8 @@ enum {
  
- properties:
-   enable-gpios:
--    maxItems: 1
-     description:
-       GPIO connected to the enable control pin.
+ struct gpio_wdt_priv {
+ 	struct gpio_desc	*gpiod;
++	struct gpio_descs	*enable;
++	bool			enabled;
+ 	struct gpio_desc	*reset_from_wdt;
+ 	bool			state;
+ 	bool			always_running;
+@@ -37,8 +39,20 @@ struct gpio_wdt_priv {
+ 	struct watchdog_device	wdd;
+ };
  
-@@ -60,5 +59,22 @@ allOf:
-       properties:
-         reset-gpios:
-           maxItems: 1
-+  - if:
-+      properties:
-+        compatible:
-+          contains:
-+            enum:
-+              - linux,wdt-gpio
-+      required:
-+        - compatible
-+    then:
-+      properties:
-+        enable-gpios:
-+          minItems: 1
-+          maxItems: 2
-+    else:
-+      properties:
-+        enable-gpios:
-+          maxItems: 1
- 
- additionalProperties: true
-diff --git a/Documentation/devicetree/bindings/watchdog/linux,wdt-gpio.yaml b/Documentation/devicetree/bindings/watchdog/linux,wdt-gpio.yaml
-index ae85f1b39206..c56f2f32d2be 100644
---- a/Documentation/devicetree/bindings/watchdog/linux,wdt-gpio.yaml
-+++ b/Documentation/devicetree/bindings/watchdog/linux,wdt-gpio.yaml
-@@ -18,6 +18,13 @@ properties:
-     description: gpio connection to WDT reset pin
-     maxItems: 1
- 
-+  enable-gpios:
-+    description:
-+      GPIOs that gate the reset output of the watchdog. It resets the system
-+      only while all of them are asserted.
-+    minItems: 1
-+    maxItems: 2
++static void gpio_wdt_set_enable(struct gpio_wdt_priv *priv, bool enable)
++{
++	if (!priv->enable || priv->enabled == enable)
++		return;
 +
-   hw_algo:
-     description: The algorithm used by the driver.
-     oneOf:
-@@ -73,6 +80,7 @@ examples:
-     watchdog {
-         compatible = "linux,wdt-gpio";
-         gpios = <&gpio3 9 GPIO_ACTIVE_LOW>;
-+        enable-gpios = <&gpio3 10 GPIO_ACTIVE_LOW>, <&gpio3 11 GPIO_ACTIVE_LOW>;
-         hw_algo = "toggle";
-         hw_margin_ms = <100000>;
-         hw-min-interval-ms = <1600>;
++	for (unsigned int i = 0; i < priv->enable->ndescs; i++)
++		gpiod_set_value_cansleep(priv->enable->desc[i], enable);
++	priv->enabled = enable;
++}
++
+ static void gpio_wdt_disable(struct gpio_wdt_priv *priv)
+ {
++	gpio_wdt_set_enable(priv, false);
++
+ 	/* Eternal ping */
+ 	gpiod_set_value_cansleep(priv->gpiod, 1);
+ 
+@@ -64,6 +78,10 @@ static int gpio_wdt_ping(struct watchdog_device *wdd)
+ 		gpiod_set_value_cansleep(priv->gpiod, 0);
+ 		break;
+ 	}
++
++	/* Enable the watchdog only once it is fed */
++	gpio_wdt_set_enable(priv, true);
++
+ 	return 0;
+ }
+ 
+@@ -157,6 +175,11 @@ static int gpio_wdt_probe(struct platform_device *pdev)
+ 	if (IS_ERR(priv->gpiod))
+ 		return PTR_ERR(priv->gpiod);
+ 
++	priv->enable = devm_gpiod_get_array_optional(dev, "enable", GPIOD_OUT_LOW);
++	if (IS_ERR(priv->enable))
++		return dev_err_probe(dev, PTR_ERR(priv->enable),
++				     "failed to get enable-gpios\n");
++
+ 	priv->reset_from_wdt = devm_gpiod_get_optional(dev, "reset-from-wdt", GPIOD_IN);
+ 	if (IS_ERR(priv->reset_from_wdt))
+ 		return dev_err_probe(dev, PTR_ERR(priv->reset_from_wdt),
+@@ -210,7 +233,11 @@ static int gpio_wdt_probe(struct platform_device *pdev)
+ 		gpio_wdt_start(&priv->wdd);
+ 	}
+ 
+-	return devm_watchdog_register_device(dev, &priv->wdd);
++	ret = devm_watchdog_register_device(dev, &priv->wdd);
++	if (ret)
++		gpio_wdt_set_enable(priv, false);
++
++	return ret;
+ }
+ 
+ static const struct of_device_id gpio_wdt_dt_ids[] = {
 
 -- 
 2.39.5
