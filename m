@@ -1,11 +1,10 @@
 From: "Gregory Price (Meta)" <gourry@gourry.net>
-Date: Fri, 11 Dec 2026 02:05:31 -0500
-Subject: [PATCH v7 45/65] mm/page_alloc: fall back when a bind policy's
- nodes become private
+Date: Fri, 11 Dec 2026 02:05:32 -0500
+Subject: [PATCH v7 46/65] mm: add N_MEMORY_COMPACTION node state
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261211-private-numa-nodes-v7-45-1be29f58c80f@gourry.net>
+Message-Id: <20261211-private-numa-nodes-v7-46-1be29f58c80f@gourry.net>
 References: <20261211-private-numa-nodes-v7-0-1be29f58c80f@gourry.net>
 In-Reply-To: <20261211-private-numa-nodes-v7-0-1be29f58c80f@gourry.net>
 To: Yury Norov <yury.norov@gmail.com>, 
@@ -66,85 +65,145 @@ Cc: linux-kernel@vger.kernel.org, linux-mm@kvack.org,
  cgroups@vger.kernel.org, nvdimm@lists.linux.dev, 
  linux-kselftest@vger.kernel.org
 X-Mailer: b4 0.14.3
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1796972717; l=2717;
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1796972717; l=5165;
  i=gourry@gourry.net; s=20261120; h=from:subject:message-id;
- bh=mEITiHLB+F83aE6zb2Ns2lz8BAAOkekiS7FLB5xAH8E=;
- b=KacfUxTS/3+Gb45taM6UEeD+Y5TDH9gdd3Y56qec8pgss2Qho73LD8ltEX7NtQDueq4L23Fjm
- dl+R7N7UJRNAYJRWqydGklGHMgotHl0CBntQrcXN8Y+OHaSTWq/Y3De
+ bh=zx0PwdGKHscTHFyTdj1PgaTvSnSxpCjJmjVuNDBjbUY=;
+ b=WGUAcPygZ13Goc4yzQgVOlhVpVP92Ia/zkbi2H4GnzSCZBjNoiE6g4SewwHfNkJEOxAiRTjLF
+ ecPpV+nIzldC8UoQZHs4LpnnTa5kMRP2ufjh5lExxnRa7SXNp2P2ufx
 X-Developer-Key: i=gourry@gourry.net; a=ed25519;
  pk=BZWDlx4htkR5KcvGjGtSDfx1tM0E5dlyBR43FEhjWVc=
 X-Endpoint-Received: by B4 Relay for gourry@gourry.net/20261120 with auth_id=1586
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-Memory hotplug can make a node private after a bind policy naming it
-was created. A static bind policy, a shared memory policy, or any bind
-policy without cpusets is not rebound when the node's memory is
-removed, so it still names the node when the node returns as private
-memory.
+Add N_MEMORY_COMPACTION for the nodes compaction may operate on, and
+NODE_MEMORY_FEAT_COMPACTION for memory providers to select it.
 
-The common zonelists hold no private node, so a policy naming only such
-nodes leaves the allocation no zone to use. The nodemask still
-intersects the cpuset, so the ordinary cpuset retry check keeps it.
+Common memory carries every feature, so a mask with
+NODE_MEMORY_FEAT_COMMON must now include compaction.
 
-Result: The fault is retried infinitely without a usable zone.
-
-Let alloc_constraints_unreachable() treat a nodemask that names a private
-node like a private request: once no node in the zonelist is in the
-nodemask and allowed by the cpuset, drop the nodemask and allocate from
-common memory.
-
-(side note: this is a sashiko bug fix, if we decide that this
- kind of common<->private transition should WARN instead, then
- some of these corner conditions can be removed).
+The state is internal and has no sysfs file. Internal states follow
+N_GENERIC_INITIATOR, so check sysfs coverage only for the states up to
+it.
 
 Signed-off-by: Gregory Price (Meta) <gourry@gourry.net>
 ---
- mm/page_alloc.c | 13 ++++++++-----
- 1 file changed, 8 insertions(+), 5 deletions(-)
+ Documentation/mm/physical_memory.rst |  7 +++++++
+ drivers/base/node.c                  |  5 +++--
+ include/linux/nodemask.h             | 20 ++++++++++++++++----
+ mm/page_alloc.c                      |  4 ++++
+ 4 files changed, 30 insertions(+), 6 deletions(-)
 
-diff --git a/mm/page_alloc.c b/mm/page_alloc.c
-index 7d8ece0132ed..41d89028826d 100644
---- a/mm/page_alloc.c
-+++ b/mm/page_alloc.c
-@@ -4746,17 +4746,20 @@ should_reclaim_retry(gfp_t gfp_mask, unsigned order,
+diff --git a/Documentation/mm/physical_memory.rst b/Documentation/mm/physical_memory.rst
+index ddba7c890418..5d0a69f6c23c 100644
+--- a/Documentation/mm/physical_memory.rst
++++ b/Documentation/mm/physical_memory.rst
+@@ -182,6 +182,12 @@ nodes with particular properties as defined by ``enum node_states``:
+ ``N_GENERIC_INITIATOR``
+   The node has one or more Generic Initiators
+ 
++The following states are internal and not exported through sysfs:
++
++``N_MEMORY_COMPACTION``
++  The kernel compacts the node on its own initiative (kcompactd, proactive
++  and explicit compaction).
++
+ For each node that has a property described above, the bit corresponding to the
+ node ID in the ``node_states[<property>]`` bitmask is set.
+ 
+@@ -194,6 +200,7 @@ For example, for node 2 with normal memory and CPUs, bit 2 will be set in ::
+   node_states[N_MEMORY]
+   node_states[N_MEMORY_COMMON]
+   node_states[N_CPU]
++  node_states[N_MEMORY_COMPACTION]
+ 
+ For various operations possible with nodemasks please refer to
+ ``include/linux/nodemask.h``.
+diff --git a/drivers/base/node.c b/drivers/base/node.c
+index 56a1741a6a45..19f93cda90be 100644
+--- a/drivers/base/node.c
++++ b/drivers/base/node.c
+@@ -1000,8 +1000,9 @@ void __init node_dev_init(void)
+ {
+ 	int ret, i;
+ 
+- 	BUILD_BUG_ON(ARRAY_SIZE(node_state_attr) != NR_NODE_STATES);
+- 	BUILD_BUG_ON(ARRAY_SIZE(node_state_attrs)-1 != NR_NODE_STATES);
++	/* Node states after N_GENERIC_INITIATOR have no sysfs file. */
++	BUILD_BUG_ON(ARRAY_SIZE(node_state_attr) != N_GENERIC_INITIATOR + 1);
++	BUILD_BUG_ON(ARRAY_SIZE(node_state_attrs)-1 != N_GENERIC_INITIATOR + 1);
+ 
+ 	ret = subsys_system_register(&node_subsys, cpu_root_attr_groups);
+ 	if (ret)
+diff --git a/include/linux/nodemask.h b/include/linux/nodemask.h
+index 02908ef23a62..2757acffff2b 100644
+--- a/include/linux/nodemask.h
++++ b/include/linux/nodemask.h
+@@ -411,6 +411,8 @@ enum node_states {
+ 	N_MEMORY_PRIVATE,	/* memory outside the common pool */
+ 	N_CPU,		/* The node has one or more cpus */
+ 	N_GENERIC_INITIATOR,	/* The node has one or more Generic Initiators */
++	/* Internal states, not exported through sysfs */
++	N_MEMORY_COMPACTION,	/* mm compaction may operate on the node */
+ 	NR_NODE_STATES
+ };
+ 
+@@ -542,16 +544,26 @@ static __always_inline int node_random(const nodemask_t *maskp)
+ #define for_each_online_node(node) for_each_node_state(node, N_ONLINE)
+ #define for_each_node_with_cpus(node)	for_each_node_state(node, N_CPU)
+ 
+-/* Private nodes omit NODE_MEMORY_FEAT_COMMON. */
++/*
++ * Private nodes omit NODE_MEMORY_FEAT_COMMON. Their providers opt into
++ * individual MM services with the remaining bits.
++ */
+ #define NODE_MEMORY_FEAT_COMMON		BIT(0) /* add to fallback zonelist */
+-#define NODE_MEMORY_FEAT_ALL		NODE_MEMORY_FEAT_COMMON
++#define NODE_MEMORY_FEAT_COMPACTION	BIT(1) /* mm compaction */
++#define NODE_MEMORY_FEAT_ALL		(NODE_MEMORY_FEAT_COMMON | \
++					 NODE_MEMORY_FEAT_COMPACTION)
+ 
+-/* Private memory needs NUMA: node 0 holds all memory without it. */
++/*
++ * Common memory carries every feature. Private memory needs NUMA: node 0
++ * holds all memory without it.
++ */
+ static inline bool node_memory_features_valid(unsigned long features)
+ {
+ 	if (features & ~NODE_MEMORY_FEAT_ALL)
+ 		return false;
+-	return IS_ENABLED(CONFIG_NUMA) || (features & NODE_MEMORY_FEAT_COMMON);
++	if (features & NODE_MEMORY_FEAT_COMMON)
++		return features == NODE_MEMORY_FEAT_ALL;
++	return IS_ENABLED(CONFIG_NUMA);
+ }
  
  /*
-  * Whether the slowpath must drop its placement constraints to make progress.
-- * A private request is unreachable once no node in its zonelist is in its
-- * nodemask and allowed by the cpuset.
-+ * For a private zonelist or a nodemask that includes a private node, check
-+ * for a zone that the nodemask and cpuset both allow.
-  */
- static bool alloc_constraints_unreachable(gfp_t gfp,
- 					  const struct alloc_context *ac)
+diff --git a/mm/page_alloc.c b/mm/page_alloc.c
+index 41d89028826d..42059a257fef 100644
+--- a/mm/page_alloc.c
++++ b/mm/page_alloc.c
+@@ -204,6 +204,7 @@ nodemask_t node_states[NR_NODE_STATES] __read_mostly = {
+ #endif
+ 	[N_MEMORY] = { { [0] = 1UL } },
+ 	[N_MEMORY_COMMON] = { { [0] = 1UL } },
++	[N_MEMORY_COMPACTION] = { { [0] = 1UL } },
+ 	[N_CPU] = { { [0] = 1UL } },
+ #endif	/* NUMA */
+ };
+@@ -218,10 +219,13 @@ void __meminit node_set_memory_state(int nid, unsigned long features)
+ 		node_set_state(nid, N_MEMORY_COMMON);
+ 	else
+ 		node_set_state(nid, N_MEMORY_PRIVATE);
++	if (features & NODE_MEMORY_FEAT_COMPACTION)
++		node_set_state(nid, N_MEMORY_COMPACTION);
+ }
+ 
+ void __meminit node_clear_memory_state(int nid)
  {
--	bool private_zlist;
-+	bool private_zlist, private_node;
- 	struct zoneref *z;
- 	struct zone *zone;
- 
- 	private_zlist = ac->alloc_flags & ALLOC_ZONELIST_PRIVATE;
-+	private_node = ac->nodemask &&
-+		       nodes_intersects(*ac->nodemask,
-+					node_states[N_MEMORY_PRIVATE]);
- 
- 	/*
- 	 * It's possible that cpuset's mems_allowed and the nodemask from
-@@ -4769,12 +4772,12 @@ static bool alloc_constraints_unreachable(gfp_t gfp,
- 	 * when it does not intersect with the cpuset restrictions) or the
- 	 * caller can deal with a violated nodemask.
- 	 */
--	if (!private_zlist)
-+	if (!private_zlist && !private_node)
- 		return cpusets_enabled() && ac->nodemask &&
- 		       !cpuset_nodemask_valid_mems_allowed(ac->nodemask);
- 
- 	/* A strict local private request keeps its allocation domain. */
--	if (gfp & __GFP_THISNODE)
-+	if (private_zlist && (gfp & __GFP_THISNODE))
- 		return false;
- 
- 	/*
++	node_clear_state(nid, N_MEMORY_COMPACTION);
+ 	node_clear_state(nid, N_MEMORY_PRIVATE);
+ 	node_clear_state(nid, N_MEMORY_COMMON);
+ 	node_clear_state(nid, N_MEMORY);
 
 -- 
 2.56.1
