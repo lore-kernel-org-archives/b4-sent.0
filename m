@@ -1,85 +1,107 @@
-From: Valery Teslenko <teslenko.70@mail.ru>
-Date: Fri, 11 Dec 2026 21:33:43 +0400
-Subject: [PATCH] ASoC: amd: acp3x-es83xx: Add HP GPIO active-low quirk for
- Huawei BOM-WXX9
+From: Ernest Borowski <ernest.borowski.git@proton.me>
+Subject: [PATCH v2 0/6] ntfs: compressed write fixes
+Date: Fri, 11 Dec 2026 18:52:31 +0100
+Message-Id: <20261211-b4-ntfs-compress-fix-v2-0-58a968045aa7@proton.me>
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261211-for-next-v1-1-17a958c7598f@mail.ru>
-X-B4-Tracking: v=1; b=H4sIAAAAAAAC/yXMQQqAIBCF4avIrBMcFyFdJVqUjTUtNNQiCO+e1
- fKD/70bEkWmBJ24IdLJiYOvwEaAXUe/kOS5GrTSLWpE6UKUnq4slVbGoZoNEkLN90iOr++qH36
- nY9rI5ncPpTwe/GP3bAAAAA==
-X-Change-ID: 20261211-for-next-0208f10d81e1
-To: Vijendar Mukunda <Vijendar.Mukunda@amd.com>, 
- Venkata Prasad Potturu <venkataprasad.potturu@amd.com>, 
- Liam Girdwood <lgirdwood@gmail.com>, Mark Brown <broonie@kernel.org>, 
- Jaroslav Kysela <perex@perex.cz>, Takashi Iwai <tiwai@suse.com>
-Cc: linux-sound@vger.kernel.org, Valery Teslenko <teslenko.70@mail.ru>
-X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1797010431; l=2093;
- i=teslenko.70@mail.ru; s=20261211; h=from:subject:message-id;
- bh=VJkIaW5nXWP4sdODftttfPj2YO6JfcAxu43PeGqkEvs=;
- b=CbNB47jv2DLW6t1liqs+CwEvQkvLX0E3WZcHcKTipfiHizirDZxS66Bzcjc7I2okEIejE8wXV
- 8bw5ip+xroKCuI/vOyBJOhE/ZdtaApjds6ttznOD5QgOgsuq6DZyz5x
-X-Developer-Key: i=teslenko.70@mail.ru; a=ed25519;
- pk=FBrjmQ7YCgEgjHXYqVy9ZaVOH58+EL9HXhZXxN8FgXs=
-X-Endpoint-Received: by B4 Relay for teslenko.70@mail.ru/20261211 with auth_id=1843
+X-B4-Tracking: v=1; b=H4sIAAAAAAAC/22OQQ6DIBBFr2JYd1pAo7Gr3qNxAThWmgiGocbGe
+ PeCbrv8f/68vI0RBovE7sXGAi6WrHcpyEvBzKjcC8H2KTPJZS2EFKArcHEgMH6aAxLBYFeQWA+
+ iacqKy4al13RJ9YF9dmemj36jiZmVF1oRgg7KmTFXGXk7uA7XmAejpejD9xBbRAadDlLw/w6LA
+ A5YNabWLVdt2T/m4KN31wlZt+/7D/YNa/XrAAAA
+X-Change-ID: 20261121-b4-ntfs-compress-fix-2e6f17734027
+To: Namjae Jeon <linkinjeon@kernel.org>, Hyunchul Lee <hyc.lee@gmail.com>, 
+ Baolin Liu <liubaolin12138@163.com>
+Cc: ntfs@lists.linux.dev, stable@vger.kernel.org, 
+ Ernest Borowski <ernest.borowski.git@proton.me>
+X-Mailer: b4 0.15.2
+X-Developer-Signature: v=1; a=openpgp-sha256; l=3957;
+ i=ernest.borowski.git@proton.me; s=default; h=from:subject:message-id;
+ bh=NjTF1dX6l4y98/rqxU2FpJr8cuotcuJOB3HSR9P4E2E=;
+ b=owGbwMvMwCVWzJ65uCpJ5D/jabUkhmwZi4Q/QhmXwlfzTg4IZmM4tkroEK/2pTUGF2oVFsg8D
+ 2vdfd6po5SFQYyLQVZMkaXj/40Qn5Bvn5bFafXBzGFlAhnCwMUpABMResHIsPTErnPq09/kvzxz
+ UfjxlTkW7RsC9fz67j/1/nzmjUnr7zCG/4W1U2eVnAnU/7Wt+fV7l3OzHK+umL8mIHbd+985bD+
+ mlrICAA==
+X-Developer-Key: i=ernest.borowski.git@proton.me; a=openpgp;
+ fpr=88FFD8544C54F6F2A65E2A8E730769A37A6214FF
+X-Endpoint-Received: by B4 Relay for ernest.borowski.git@proton.me/default with auth_id=1589
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-On the Huawei BOM-WXX9 (M1010) the headphone amplifier enable GPIO
-(_CRS GpioIo entry 1) is active low, while the driver unconditionally
-configures it as active high. As a result the headphone amplifier is
-driven with inverted polarity and there is no sound from the headphone
-jack.
+Writing to a compressed file on a volume whose free space is fragmented
+overwrote other files, directory index blocks and MFT records.
+ntfs_write_cb() asked for one contiguous run, got a shorter one, and
+still wrote the whole compression block there (patch 1). Testing
+patch 1 found two more bugs. Files could not be created in a compressed
+directory (patch 2), and an extending write read the pages past
+the initialized size out of the compressed data and failed with -EIO
+(patch 3).
 
-Add an ES83XX_HP_ACTIVE_LOW quirk bit and enable it for this model.
-Speaker GPIO polarity is unchanged.
+Patches 4 to 6 fix the accounting and the error paths of ntfs_write_cb()
+and of hole punches. Compressed writes allocated as if they consumed
+a delayed allocation reservation, which dropped other files'
+reservations and let their writeback fail with -ENOSPC. A failure after
+the old compression block was punched lost the block. A hole punch whose
+mapping pairs could not be written left the hole in the in-memory
+runlist only, so the range read as zeroes until the inode was read from
+disk again. This hit fallocate(FALLOC_FL_PUNCH_HOLE) and compressed
+writes of zeroes alike.
 
-Tested on Huawei BOM-WXX9 (M1010) with kernel 7.3.8: with the quirk
-applied, headphone output works.
+The reproducers are in https://github.com/xerrni/linux-ntfs:
+tests/ntfs_compressed_frag_write.sh, tests/ntfs_compressed_dir.sh,
+tests/ntfs_compressed_stages.sh, tests/ntfs_compressed_write_errors.sh
+and tests/ntfs_punch_hole_errors.sh.
 
-Signed-off-by: Valery Teslenko <teslenko.70@mail.ru>
----
- sound/soc/amd/acp/acp3x-es83xx/acp3x-es83xx.c | 6 ++++--
- 1 file changed, 4 insertions(+), 2 deletions(-)
-
-diff --git a/sound/soc/amd/acp/acp3x-es83xx/acp3x-es83xx.c b/sound/soc/amd/acp/acp3x-es83xx/acp3x-es83xx.c
-index d0ba84182..e5a0205d5 100644
---- a/sound/soc/amd/acp/acp3x-es83xx/acp3x-es83xx.c
-+++ b/sound/soc/amd/acp/acp3x-es83xx/acp3x-es83xx.c
-@@ -30,6 +30,7 @@
- 
- #define ES83XX_ENABLE_DMIC	BIT(4)
- #define ES83XX_48_MHZ_MCLK	BIT(5)
-+#define ES83XX_HP_ACTIVE_LOW	BIT(6)
- 
- struct acp3x_es83xx_private {
- 	bool speaker_on;
-@@ -237,7 +238,7 @@ static int acp3x_es83xx_configure_gpios(struct acp3x_es83xx_private *priv)
- 	priv->enable_hp_gpio.crs_entry_index = 1;
- 
- 	priv->enable_spk_gpio.active_low = false;
--	priv->enable_hp_gpio.active_low = false;
-+	priv->enable_hp_gpio.active_low = !!(priv->quirk & ES83XX_HP_ACTIVE_LOW);
- 
- 	priv->gpio_mapping[0].name = "speakers-enable-gpios";
- 	priv->gpio_mapping[0].data = &priv->enable_spk_gpio;
-@@ -364,7 +365,8 @@ static const struct dmi_system_id acp3x_es83xx_dmi_table[] = {
- 			DMI_EXACT_MATCH(DMI_PRODUCT_NAME, "BOM-WXX9"),
- 			DMI_EXACT_MATCH(DMI_PRODUCT_VERSION, "M1010"),
- 		},
--		.driver_data = (void *)(ES83XX_ENABLE_DMIC|ES83XX_48_MHZ_MCLK),
-+		.driver_data = (void *)(ES83XX_ENABLE_DMIC | ES83XX_48_MHZ_MCLK |
-+					ES83XX_HP_ACTIVE_LOW),
- 	},
- 	{
- 		.matches = {
+They fail on ntfs-next. With this series all five pass on a kernel with
+KASAN, lockdep and UBSAN, with 512-byte and 4 KiB clusters, and the hole
+punch also with 16 KiB and 64 KiB clusters. They cover
+the fragmented-volume write (kernel driver alone, and appending
+to a file ntfs-3g created), operations in a compressed directory,
+a buffered write that holds the free space next to a compressed write,
+and allocation failures injected with fail-nth at every fault site
+of a compressed overwrite, a compressed write of zeroes and a hole
+punch. The files read back intact in ntfs, ntfs-3g and ntfs3, and ntfsck
+-n reports no errors.
 
 ---
-base-commit: 14dad104f01665a81d402cfb57179b36516b5271
-change-id: 20261211-for-next-0208f10d81e1
+Changes in v2:
+- Patch 3: check the sizes before the two GFP_NOFS allocations and
+  return zeroes when a read is entirely past the initialized size,
+  so that path cannot fail with -ENOMEM.
+- Patch 4: unchanged. Baolin Liu's large folio series has the same
+  change, and he will drop it from his v2.
+- Patch 5: the replacement is now a helper,
+  ntfs_attr_replace_clusters(), which punches with a new variant
+  of ntfs_rl_punch_hole() that keeps the old runlist intact
+  for the caller, so the runlist is no longer copied. It passes
+  ni->runlist.count instead of counting the runs (Hyunchul Lee).
+  It returns -EIO, as before, if the runlist is missing or the first vcn
+  of the range is not in it.
+- New patch 6: ntfs_non_resident_attr_punch_hole() uses the same helper
+  (Hyunchul Lee). New reproducer: tests/ntfs_punch_hole_errors.sh.
+- Not tested: the error path where the old mapping pairs cannot
+  be written back either.
+- Link to v1: https://patch.msgid.link/20261210-b4-ntfs-compress-fix-v1-0-e47c6b90a93d@proton.me
+
+---
+Ernest Borowski (6):
+      ntfs: allocate and write a compression block run by run
+      ntfs: allow index root resizes in compressed directories
+      ntfs: read pages past the initialized size of a compressed file as zeroes
+      ntfs: do not consume delalloc reservations for compressed writes
+      ntfs: keep the old compression block until the new one is in place
+      ntfs: restore the runlist when a hole punch cannot be written
+
+ fs/ntfs/attrib.c   | 145 +++++++++++++++++++++++++++++------------
+ fs/ntfs/attrib.h   |   2 +
+ fs/ntfs/compress.c | 184 ++++++++++++++++++++++++++++++++++-------------------
+ fs/ntfs/runlist.c  |  22 +++++--
+ fs/ntfs/runlist.h  |   6 +-
+ 5 files changed, 245 insertions(+), 114 deletions(-)
+---
+base-commit: 188f19c76d418eae9e2f6064ec24f91fbf9aa786
+change-id: 20261121-b4-ntfs-compress-fix-2e6f17734027
 
 Best regards,
 --  
-valery teslenko <teslenko.70@mail.ru>
+Ernest Borowski <ernest.borowski.git@proton.me>
 
