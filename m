@@ -1,286 +1,124 @@
-From: Gleb Pesin <dormancygrace@gmail.com>
-Date: Fri, 11 Dec 2026 22:28:41 +0000
-Subject: [PATCH RFC net-next v4 5/5] net: ethernet: mtk_eth_soc: report
- MT7620 CPU GDM1 statistics
+From: Ernest Borowski <ernest.borowski.git@proton.me>
+Subject: [PATCH v3 0/6] ntfs: compressed write fixes
+Date: Fri, 11 Dec 2026 23:31:18 +0100
+Message-Id: <20261211-b4-ntfs-compress-fix-v3-0-bb0a356aa6e2@proton.me>
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261211-mt7620-ethernet-rfc-20261208-v4-5-9c7c415f278f@gmail.com>
-References: <20261211-mt7620-ethernet-rfc-20261208-v4-0-9c7c415f278f@gmail.com>
-In-Reply-To: <20261211-mt7620-ethernet-rfc-20261208-v4-0-9c7c415f278f@gmail.com>
-To: Andrew Lunn <andrew+netdev@lunn.ch>, 
- "David S. Miller" <davem@davemloft.net>, Eric Dumazet <edumazet@kernel.org>, 
- Jakub Kicinski <kuba@kernel.org>, Paolo Abeni <pabeni@redhat.com>, 
- Rob Herring <robh@kernel.org>, Krzysztof Kozlowski <krzk+dt@kernel.org>, 
- Conor Dooley <conor+dt@kernel.org>, 
- Matthias Brugger <matthias.bgg@gmail.com>, 
- AngeloGioacchino Del Regno <angelogioacchino.delregno@collabora.com>, 
- Lorenzo Bianconi <lorenzo@kernel.org>, Felix Fietkau <nbd@nbd.name>, 
- Philipp Zabel <p.zabel@pengutronix.de>, 
- Russell King <linux@armlinux.org.uk>, Sean Wang <sean.wang@mediatek.com>
-Cc: netdev@vger.kernel.org, devicetree@vger.kernel.org, 
- linux-kernel@vger.kernel.org, linux-arm-kernel@lists.infradead.org, 
- linux-mediatek@lists.infradead.org, Ho Jie Feng <hjf3108@gmail.com>, 
- Alex Guo <alexguo1023@gmail.com>, Gleb Pesin <dormancygrace@gmail.com>
-X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1797028117; l=9551;
- i=dormancygrace@gmail.com; s=netdev; h=from:subject:message-id;
- bh=ipHumdS5KV0hpZKaJ0aVKwpXwmxIbX6wa/oHGFKEm9Y=;
- b=SXVmY+HtMEqQ2R1Ebr0tcmGQkvyydbZJz4q+ZU0umx4q+x1J3GO6CxYHTBg72jTeX3cZqcqPz
- a4jkle8vDIMAMrqsaVMjO5d0v+gZbgdiSYuzmgY0L6CK5pg/JBzPjMV
-X-Developer-Key: i=dormancygrace@gmail.com; a=ed25519;
- pk=A9dcnfxBrYDlj5dPQTucdRt6lwNSvfpq1s18faLUrSk=
-X-Endpoint-Received: by B4 Relay for dormancygrace@gmail.com/netdev with auth_id=1799
+X-B4-Tracking: v=1; b=H4sIAAAAAAAC/3WPQQ7CIBBFr2JYOwq0FuvKexgXgFOLiWAYJBrTu
+ wt140KXf+bPy5sXI4wOie0WLxYxO3LBl9AsF8yO2p8R3KlkJrnshJACTAs+DQQ2XG8RiWBwD5D
+ YDUKppuVSsXJaNmU8Yw/HT6a7uaBNlVUbRhOCidrbsY4qcj1zPT5SLYyOUojPWSyLCvo4SMF/O
+ 2QBHLBVtjM9131z2t9iSMGvrsiqQ5bfkD+PZFkgm63uuy1vN1qrb8g0TW/dAh33MAEAAA==
+X-Change-ID: 20261121-b4-ntfs-compress-fix-2e6f17734027
+To: Namjae Jeon <linkinjeon@kernel.org>, Hyunchul Lee <hyc.lee@gmail.com>, 
+ Baolin Liu <liubaolin12138@163.com>
+Cc: ntfs@lists.linux.dev, stable@vger.kernel.org, 
+ Ernest Borowski <ernest.borowski.git@proton.me>
+X-Mailer: b4 0.15.2
+X-Developer-Signature: v=1; a=openpgp-sha256; l=4927;
+ i=ernest.borowski.git@proton.me; s=default; h=from:subject:message-id;
+ bh=fOgj9WZ+LW3/KzGCVOf6a/9BEpomrphQI+uxHWdFOz4=;
+ b=owGbwMvMwCVWzJ65uCpJ5D/jabUkhmyZym1n/708vGCD1Kk2ToPV3RO+rDOb9elrcoMYj96P7
+ fUTrrR97ShlYRDjYpAVU2Tp+H8jxCfk26dlcVp9MHNYmUCGMHBxCsBExHUZ/udnSrPUffkl1ix7
+ xPn8iS+rnsz8Z/z25/Et7x7G9G53mLOWkeHSKS4BO30ejYXMf9YYa+h9meD1UXnL71t10YY75hY
+ dP8wEAA==
+X-Developer-Key: i=ernest.borowski.git@proton.me; a=openpgp;
+ fpr=88FFD8544C54F6F2A65E2A8E730769A37A6214FF
+X-Endpoint-Received: by B4 Relay for ernest.borowski.git@proton.me/default with auth_id=1589
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-Read the CPU GDM1 clear-on-read counters while the conduit is up.
-Accumulate the 32-bit samples in the existing 64-bit hardware stats.
-Drain the counters after stopping PDMA and before a forced reset.
-Readers use the cached totals, including while the interface is down.
+Writing to a compressed file on a volume whose free space is fragmented
+overwrote other files, directory index blocks and MFT records.
+ntfs_write_cb() asked for one contiguous run, got a shorter one, and
+still wrote the whole compression block there (patch 1). Testing
+patch 1 found two more bugs. Files could not be created in a compressed
+directory (patch 2), and an extending write read the pages past
+the initialized size out of the compressed data and failed with -EIO
+(patch 3).
 
-Report good frames and FCS errors through the ethtool MAC group. Add
-receive errors, collisions and aborts to the standard link statistics
-while keeping their software traffic and watchdog counts.
-Expose the IP/TCP/UDP checksum error count as a driver statistic.
+Patches 4 to 6 fix the accounting and the error paths of ntfs_write_cb()
+and of hole punches. Compressed writes allocated as if they consumed
+a delayed allocation reservation, which dropped other files'
+reservations and let their writeback fail with -ENOSPC. A failure after
+the old compression block was punched lost the block. A hole punch whose
+mapping pairs could not be written left the hole in the in-memory
+runlist only, so the range read as zeroes until the inode was read from
+disk again. This hit fallocate(FALLOC_FL_PUNCH_HOLE) and compressed
+writes of zeroes alike.
 
-The good-byte counter does not specify IEEE data-and-padding octets.
-The flow-control counter does not distinguish PAUSE from other control
-frames in the register description. Leave those counters unexported.
+The reproducers are in https://github.com/xerrni/linux-ntfs:
+tests/ntfs_compressed_frag_write.sh, tests/ntfs_compressed_dir.sh,
+tests/ntfs_compressed_stages.sh, tests/ntfs_compressed_write_errors.sh
+and tests/ntfs_punch_hole_errors.sh.
 
-Link: https://w.electrodragon.com/w/images/5/51/MT7620_ProgrammingGuide_20121101.pdf
-Signed-off-by: Gleb Pesin <dormancygrace@gmail.com>
+They fail on ntfs-next. With this series all five pass on a kernel with
+KASAN, lockdep and UBSAN, with 512-byte and 4 KiB clusters, and the hole
+punch also with 16 KiB and 64 KiB clusters. They cover
+the fragmented-volume write (kernel driver alone, and appending
+to a file ntfs-3g created), operations in a compressed directory,
+a buffered write that holds the free space next to a compressed write,
+and allocation failures injected with fail-nth at every fault site
+of a compressed overwrite, a compressed write of zeroes and a hole
+punch. The files read back intact in ntfs, ntfs-3g and ntfs3, and ntfsck
+-n reports no errors. The one check that still fails is the dmesg check
+in ntfs_compressed_frag_write.sh. Reading the files back in ntfs3 hits
+a double unlock in ntfs3's ntfs_readdir(). [1] fixes that bug and is now
+in vfs.fixes.
+
+This series and v9 of my delalloc series [2] each apply to ntfs-next and
+merge without conflicts, but the merged tree does not build.
+Patch 6 removes ntfs_rl_punch_hole(), which patch 8 of the delalloc
+series calls. I will rebase whichever of the two goes in second.
+
+[1] https://lore.kernel.org/all/tencent_DEBEA5691557400C67C2D73D54FA91054305@qq.com/
+[2] https://lore.kernel.org/all/20261211-b4-ntfs-delalloc-fixes-v9-0-989a44664d2d@proton.me/
+
 ---
- drivers/net/ethernet/mediatek/mtk_eth_soc.c | 112 ++++++++++++++++++++++++----
- drivers/net/ethernet/mediatek/mtk_eth_soc.h |   1 +
- 2 files changed, 97 insertions(+), 16 deletions(-)
+Changes in v3:
+- Patch 1: each run gets its own bio, and the bios are chained and
+  submitted before a single wait instead of a wait after each run. All
+  five reproducers give the same results as in v2.
+- Link to v2: https://patch.msgid.link/20261211-b4-ntfs-compress-fix-v2-0-58a968045aa7@proton.me
 
-diff --git a/drivers/net/ethernet/mediatek/mtk_eth_soc.c b/drivers/net/ethernet/mediatek/mtk_eth_soc.c
-index dc123447aac5..28873d398cbd 100644
---- a/drivers/net/ethernet/mediatek/mtk_eth_soc.c
-+++ b/drivers/net/ethernet/mediatek/mtk_eth_soc.c
-@@ -1164,15 +1164,21 @@ void mtk_stats_update_mac(struct mtk_mac *mac)
- 	struct mtk_hw_stats *hw_stats = mac->hw_stats;
- 	struct mtk_eth *eth = mac->hw;
- 
--	/* MT7620 uses a different MIB layout. The conduit keeps software
--	 * netdev counters.
--	 */
--	if (MTK_HAS_CAPS(eth->soc->caps, MTK_SOC_MT7620))
--		return;
--
- 	u64_stats_update_begin(&hw_stats->syncp);
- 
--	if (MTK_HAS_CAPS(eth->soc->caps, MTK_SOC_MT7628)) {
-+	if (MTK_HAS_CAPS(eth->soc->caps, MTK_SOC_MT7620)) {
-+		u32 base = eth->soc->reg_map->gdm1_cnt;
-+
-+		hw_stats->tx_packets += mtk_r32(eth, base + 0x04);
-+		hw_stats->tx_skip += mtk_r32(eth, base + 0x08);
-+		hw_stats->tx_collisions += mtk_r32(eth, base + 0x0c);
-+		hw_stats->rx_packets += mtk_r32(eth, base + 0x24);
-+		hw_stats->rx_overflow += mtk_r32(eth, base + 0x28);
-+		hw_stats->rx_fcs_errors += mtk_r32(eth, base + 0x2c);
-+		hw_stats->rx_short_errors += mtk_r32(eth, base + 0x30);
-+		hw_stats->rx_long_errors += mtk_r32(eth, base + 0x34);
-+		hw_stats->rx_checksum_errors += mtk_r32(eth, base + 0x38);
-+	} else if (MTK_HAS_CAPS(eth->soc->caps, MTK_SOC_MT7628)) {
- 		hw_stats->tx_packets += mtk_r32(mac->hw, MT7628_SDM_TPCNT);
- 		hw_stats->tx_bytes += mtk_r32(mac->hw, MT7628_SDM_TBCNT);
- 		hw_stats->rx_packets += mtk_r32(mac->hw, MT7628_SDM_RPCNT);
-@@ -1247,6 +1253,24 @@ static void mtk_stats_update(struct mtk_eth *eth)
- 	}
- }
- 
-+static void mt7620_stats_read(struct mtk_eth *eth)
-+{
-+	struct mtk_mac *mac = eth->mac[0];
-+
-+	spin_lock_bh(&mac->hw_stats->stats_lock);
-+	mtk_stats_update_mac(mac);
-+	spin_unlock_bh(&mac->hw_stats->stats_lock);
-+}
-+
-+static void mt7620_stats_poll(struct work_struct *work)
-+{
-+	struct mtk_eth *eth = container_of(to_delayed_work(work), struct mtk_eth,
-+					   mt7620_stats_work);
-+
-+	mt7620_stats_read(eth);
-+	schedule_delayed_work(&eth->mt7620_stats_work, HZ);
-+}
-+
- static void mtk_get_stats64(struct net_device *dev,
- 			    struct rtnl_link_stats64 *storage)
- {
-@@ -1255,7 +1279,22 @@ static void mtk_get_stats64(struct net_device *dev,
- 	unsigned int start;
- 
- 	if (MTK_HAS_CAPS(mac->hw->soc->caps, MTK_SOC_MT7620)) {
-+		u64 checksum_errors;
-+
- 		dev_get_tstats64(dev, storage);
-+		do {
-+			start = u64_stats_fetch_begin(&hw_stats->syncp);
-+			checksum_errors = hw_stats->rx_checksum_errors;
-+			storage->collisions = hw_stats->tx_collisions;
-+			storage->tx_aborted_errors = hw_stats->tx_skip;
-+			storage->rx_over_errors = hw_stats->rx_overflow;
-+			storage->rx_crc_errors = hw_stats->rx_fcs_errors;
-+			storage->rx_length_errors = hw_stats->rx_short_errors +
-+						    hw_stats->rx_long_errors;
-+		} while (u64_stats_fetch_retry(&hw_stats->syncp, start));
-+		storage->tx_errors += storage->tx_aborted_errors;
-+		storage->rx_errors += checksum_errors + storage->rx_over_errors +
-+				      storage->rx_crc_errors + storage->rx_length_errors;
- 		return;
- 	}
- 
-@@ -3815,8 +3854,12 @@ static int mtk_open(struct net_device *dev)
- 	phylink_start(mac->phylink);
- 	netif_tx_start_all_queues(dev);
- 
--	if (mtk_is_netsys_v2_or_greater(eth) ||
--	    MTK_HAS_CAPS(eth->soc->caps, MTK_SOC_MT7620))
-+	if (MTK_HAS_CAPS(eth->soc->caps, MTK_SOC_MT7620)) {
-+		schedule_delayed_work(&eth->mt7620_stats_work, HZ);
-+		return 0;
-+	}
-+
-+	if (mtk_is_netsys_v2_or_greater(eth))
- 		return 0;
- 
- 	if (mtk_uses_dsa(dev) && !eth->prog) {
-@@ -3871,7 +3914,10 @@ static bool mtk_stop_dma(struct mtk_eth *eth, u32 glo_cfg)
- 		break;
- 	}
- 	if (i == 10 && MTK_HAS_CAPS(eth->soc->caps, MTK_SOC_MT7620)) {
--		int err = mt7620_reset_fe(eth);
-+		int err;
-+
-+		mt7620_stats_read(eth);
-+		err = mt7620_reset_fe(eth);
- 
- 		if (err) {
- 			dev_err(eth->dev, "failed to reset busy PDMA: %d\n", err);
-@@ -3904,6 +3950,9 @@ static int mtk_stop(struct net_device *dev)
- 	if (!refcount_dec_and_test(&eth->dma_refcnt))
- 		return 0;
- 
-+	if (MTK_HAS_CAPS(eth->soc->caps, MTK_SOC_MT7620))
-+		cancel_delayed_work_sync(&eth->mt7620_stats_work);
-+
- 	for (i = 0; i < MTK_MAX_DEVS; i++)
- 		mtk_gdm_config(eth, i, MTK_GDMA_DROP_ALL);
- 
-@@ -3917,8 +3966,11 @@ static int mtk_stop(struct net_device *dev)
- 
- 	if (MTK_HAS_CAPS(eth->soc->caps, MTK_QDMA))
- 		mtk_stop_dma(eth, eth->soc->reg_map->qdma.glo_cfg);
--	if (mtk_stop_dma(eth, eth->soc->reg_map->pdma.glo_cfg))
-+	if (mtk_stop_dma(eth, eth->soc->reg_map->pdma.glo_cfg)) {
-+		if (MTK_HAS_CAPS(eth->soc->caps, MTK_SOC_MT7620))
-+			mt7620_stats_read(eth);
- 		mtk_dma_free(eth);
-+	}
- 
- 	for (i = 0; i < ARRAY_SIZE(eth->ppe); i++)
- 		mtk_ppe_stop(eth->ppe[i]);
-@@ -4765,7 +4817,7 @@ static void mtk_get_drvinfo(struct net_device *dev,
- 	strscpy(info->driver, mac->hw->dev->driver->name, sizeof(info->driver));
- 	strscpy(info->bus_info, dev_name(mac->hw->dev), sizeof(info->bus_info));
- 	info->n_stats = MTK_HAS_CAPS(mac->hw->soc->caps, MTK_SOC_MT7620) ?
--			0 : ARRAY_SIZE(mtk_ethtool_stats);
-+			1 : ARRAY_SIZE(mtk_ethtool_stats);
- }
- 
- static u32 mtk_get_msglevel(struct net_device *dev)
-@@ -4800,8 +4852,11 @@ static void mtk_get_strings(struct net_device *dev, u32 stringset, u8 *data)
- 	struct mtk_mac *mac = netdev_priv(dev);
- 	int i;
- 
--	if (MTK_HAS_CAPS(mac->hw->soc->caps, MTK_SOC_MT7620))
-+	if (MTK_HAS_CAPS(mac->hw->soc->caps, MTK_SOC_MT7620)) {
-+		if (stringset == ETH_SS_STATS)
-+			ethtool_puts(&data, "rx_checksum_errors");
- 		return;
-+	}
- 
- 	switch (stringset) {
- 	case ETH_SS_STATS: {
-@@ -4821,7 +4876,7 @@ static int mtk_get_sset_count(struct net_device *dev, int sset)
- 	struct mtk_mac *mac = netdev_priv(dev);
- 
- 	if (MTK_HAS_CAPS(mac->hw->soc->caps, MTK_SOC_MT7620))
--		return sset == ETH_SS_STATS ? 0 : -EOPNOTSUPP;
-+		return sset == ETH_SS_STATS ? 1 : -EOPNOTSUPP;
- 
- 	switch (sset) {
- 	case ETH_SS_STATS: {
-@@ -4861,9 +4916,13 @@ static void mtk_get_ethtool_stats(struct net_device *dev,
- 	unsigned int start;
- 	int i;
- 
--	/* MT7620 has no NETSYS MIB block; rtnetlink uses software counters. */
--	if (MTK_HAS_CAPS(mac->hw->soc->caps, MTK_SOC_MT7620))
-+	if (MTK_HAS_CAPS(mac->hw->soc->caps, MTK_SOC_MT7620)) {
-+		do {
-+			start = u64_stats_fetch_begin(&hwstats->syncp);
-+			data[0] = hwstats->rx_checksum_errors;
-+		} while (u64_stats_fetch_retry(&hwstats->syncp, start));
- 		return;
-+	}
- 
- 	if (unlikely(test_bit(MTK_RESETTING, &mac->hw->state)))
- 		return;
-@@ -4991,7 +5050,27 @@ static u16 mtk_select_queue(struct net_device *dev, struct sk_buff *skb,
- 	return queue;
- }
- 
-+static void mtk_get_eth_mac_stats(struct net_device *dev,
-+				  struct ethtool_eth_mac_stats *stats)
-+{
-+	struct mtk_mac *mac = netdev_priv(dev);
-+	struct mtk_hw_stats *hw = mac->hw_stats;
-+	unsigned int start;
-+
-+	if (!MTK_HAS_CAPS(mac->hw->soc->caps, MTK_SOC_MT7620) ||
-+	    stats->src == ETHTOOL_MAC_STATS_SRC_PMAC)
-+		return;
-+
-+	do {
-+		start = u64_stats_fetch_begin(&hw->syncp);
-+		stats->FramesTransmittedOK = hw->tx_packets;
-+		stats->FramesReceivedOK = hw->rx_packets;
-+		stats->FrameCheckSequenceErrors = hw->rx_fcs_errors;
-+	} while (u64_stats_fetch_retry(&hw->syncp, start));
-+}
-+
- static const struct ethtool_ops mtk_ethtool_ops = {
-+	.get_eth_mac_stats	= mtk_get_eth_mac_stats,
- 	.get_link_ksettings	= mtk_get_link_ksettings,
- 	.set_link_ksettings	= mtk_set_link_ksettings,
- 	.get_drvinfo		= mtk_get_drvinfo,
-@@ -5383,6 +5462,7 @@ static int mtk_probe(struct platform_device *pdev)
- 	eth->rx_dim.mode = DIM_CQ_PERIOD_MODE_START_FROM_EQE;
- 	INIT_WORK(&eth->rx_dim.work, mtk_dim_rx);
- 	INIT_DELAYED_WORK(&eth->reset.monitor_work, mtk_hw_reset_monitor_work);
-+	INIT_DELAYED_WORK(&eth->mt7620_stats_work, mt7620_stats_poll);
- 
- 	eth->tx_dim.mode = DIM_CQ_PERIOD_MODE_START_FROM_EQE;
- 	INIT_WORK(&eth->tx_dim.work, mtk_dim_tx);
-diff --git a/drivers/net/ethernet/mediatek/mtk_eth_soc.h b/drivers/net/ethernet/mediatek/mtk_eth_soc.h
-index ec1dfea10905..8b2c4b824c80 100644
---- a/drivers/net/ethernet/mediatek/mtk_eth_soc.h
-+++ b/drivers/net/ethernet/mediatek/mtk_eth_soc.h
-@@ -1328,6 +1328,7 @@ struct mtk_eth {
- 	struct clk			*clks[MTK_CLK_MAX];
- 	struct reset_control		*rst_fe;
- 	bool				fe_reset_pending;
-+	struct delayed_work		mt7620_stats_work;
- 
- 	struct mii_bus			*mii_bus;
- 	unsigned int			mdc_divider;
+Changes in v2:
+- Patch 3: check the sizes before the two GFP_NOFS allocations and
+  return zeroes when a read is entirely past the initialized size,
+  so that path cannot fail with -ENOMEM.
+- Patch 4: unchanged. Baolin Liu's large folio series has the same
+  change, and he will drop it from his v2.
+- Patch 5: the replacement is now a helper,
+  ntfs_attr_replace_clusters(), which punches with a new variant
+  of ntfs_rl_punch_hole() that keeps the old runlist intact
+  for the caller, so the runlist is no longer copied. It passes
+  ni->runlist.count instead of counting the runs (Hyunchul Lee).
+  It returns -EIO, as before, if the runlist is missing or the first vcn
+  of the range is not in it.
+- New patch 6: ntfs_non_resident_attr_punch_hole() uses the same helper
+  (Hyunchul Lee). New reproducer: tests/ntfs_punch_hole_errors.sh.
+- Not tested: the error path where the old mapping pairs cannot
+  be written back either.
+- Link to v1: https://patch.msgid.link/20261210-b4-ntfs-compress-fix-v1-0-e47c6b90a93d@proton.me
 
--- 
-2.53.0
+---
+Ernest Borowski (6):
+      ntfs: allocate and write a compression block run by run
+      ntfs: allow index root resizes in compressed directories
+      ntfs: read pages past the initialized size of a compressed file as zeroes
+      ntfs: do not consume delalloc reservations for compressed writes
+      ntfs: keep the old compression block until the new one is in place
+      ntfs: restore the runlist when a hole punch cannot be written
+
+ fs/ntfs/attrib.c   | 145 +++++++++++++++++++++++++++-----------
+ fs/ntfs/attrib.h   |   2 +
+ fs/ntfs/compress.c | 200 ++++++++++++++++++++++++++++++++++++-----------------
+ fs/ntfs/runlist.c  |  22 ++++--
+ fs/ntfs/runlist.h  |   6 +-
+ 5 files changed, 262 insertions(+), 113 deletions(-)
+---
+base-commit: 188f19c76d418eae9e2f6064ec24f91fbf9aa786
+change-id: 20261121-b4-ntfs-compress-fix-2e6f17734027
+
+Best regards,
+--  
+Ernest Borowski <ernest.borowski.git@proton.me>
 
