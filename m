@@ -1,11 +1,11 @@
 From: "Gregory Price (Meta)" <gourry@gourry.net>
-Date: Fri, 11 Dec 2026 02:05:39 -0500
-Subject: [PATCH v7 53/65] mm/vmscan: allow explicit reclaim of
- N_MEMORY_RECLAIM nodes
+Date: Fri, 11 Dec 2026 02:05:40 -0500
+Subject: [PATCH v7 54/65] mm/madvise: restrict reclaim advice to
+ reclaim-capable memory
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261211-private-numa-nodes-v7-53-1be29f58c80f@gourry.net>
+Message-Id: <20261211-private-numa-nodes-v7-54-1be29f58c80f@gourry.net>
 References: <20261211-private-numa-nodes-v7-0-1be29f58c80f@gourry.net>
 In-Reply-To: <20261211-private-numa-nodes-v7-0-1be29f58c80f@gourry.net>
 To: Yury Norov <yury.norov@gmail.com>, 
@@ -66,86 +66,95 @@ Cc: linux-kernel@vger.kernel.org, linux-mm@kvack.org,
  cgroups@vger.kernel.org, nvdimm@lists.linux.dev, 
  linux-kselftest@vger.kernel.org
 X-Mailer: b4 0.14.3
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1796972717; l=2444;
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1796972717; l=2521;
  i=gourry@gourry.net; s=20261120; h=from:subject:message-id;
- bh=q68yLL0ngi6K6IrrTtzIupVHLFeHj8J7ldPVaIN521g=;
- b=hy+q07DC4w9r8WXkTzOUMhaFzNJk9Q4B02zsGc0u3fDqbjFKdkBqJ36JekLkoTkW7JGEwSeCi
- 6QGz5QECsNLB28xYXso2DbBY0gGFTtJ8aOyOEbai25FtZCM7QWWcDYU
+ bh=Ng0xekhCJ0imRLuyF8zlZiX9fpnHQNBdb+o2dEYInu0=;
+ b=F3H/ZFnnhymadkXURsO7EXIKMIHy66nmj2I74Idawzwwbapao5giEU7kGoTYf/ClyWD1EvP/R
+ lVlTax3E9ykBaP7vXLR/97Lz474k6Yk5SJ24Hh5h71hHJ8ByL8MmT5A
 X-Developer-Key: i=gourry@gourry.net; a=ed25519;
  pk=BZWDlx4htkR5KcvGjGtSDfx1tM0E5dlyBR43FEhjWVc=
 X-Endpoint-Received: by B4 Relay for gourry@gourry.net/20261120 with auth_id=1586
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-nodeN/reclaim refuses private nodes, and MGLRU's debugfs interface
-walks and accepts only common nodes. A private node that opts into
-reclaim should be reachable through both.
+MADV_COLD, MADV_PAGEOUT and MADV_FREE reclaim or age folios directly,
+bypassing the node filter reclaim uses, so they act only on common
+memory.
 
-Use N_MEMORY_RECLAIM instead:
- - walk N_MEMORY_RECLAIM nodes in MGLRU's debugfs interface.
- - reject nodeN/reclaim for nodes with memory but without
-   N_MEMORY_RECLAIM. Memoryless nodes keep accepting the request.
+Add folio_allows_reclaim(), which requires the folio's node to permit
+reclaim, and use it instead for those advices, including their
+huge-page paths.
+
+No behavior change to common nodes.
 
 Signed-off-by: Gregory Price (Meta) <gourry@gourry.net>
 ---
- mm/vmscan.c | 12 ++++++------
- 1 file changed, 6 insertions(+), 6 deletions(-)
+ mm/huge_memory.c | 2 +-
+ mm/internal.h    | 7 +++++++
+ mm/madvise.c     | 6 +++---
+ 3 files changed, 11 insertions(+), 4 deletions(-)
 
-diff --git a/mm/vmscan.c b/mm/vmscan.c
-index 857d6a66a5d1..d244e51e4fdd 100644
---- a/mm/vmscan.c
-+++ b/mm/vmscan.c
-@@ -6101,7 +6101,7 @@ static void *lru_gen_seq_start(struct seq_file *m, loff_t *pos)
- 	do {
- 		int nid;
+diff --git a/mm/huge_memory.c b/mm/huge_memory.c
+index 6f58bd00de16..fbbe0543dbdb 100644
+--- a/mm/huge_memory.c
++++ b/mm/huge_memory.c
+@@ -2455,7 +2455,7 @@ bool madvise_free_huge_pmd(struct mmu_gather *tlb, struct vm_area_struct *vma,
  
--		for_each_node_state(nid, N_MEMORY_COMMON) {
-+		for_each_node_state(nid, N_MEMORY_RECLAIM) {
- 			if (!nr_to_skip--)
- 				return mem_cgroup_lruvec(memcg, NODE_DATA(nid));
+ 	folio = pmd_folio(orig_pmd);
+ 
+-	if (!folio_is_common_memory(folio))
++	if (!folio_allows_reclaim(folio))
+ 		goto out;
+ 
+ 	/*
+diff --git a/mm/internal.h b/mm/internal.h
+index ac7bc0873ff4..4904aa1e4f98 100644
+--- a/mm/internal.h
++++ b/mm/internal.h
+@@ -103,6 +103,13 @@ static inline bool page_is_common_memory(struct page *page)
+ 	return folio_is_common_memory(page_folio(page));
+ }
+ 
++/* May reclaim act on this folio's memory? */
++static inline bool folio_allows_reclaim(struct folio *folio)
++{
++	return !folio_is_zone_device(folio) &&
++	       node_state(folio_nid(folio), N_MEMORY_RECLAIM);
++}
++
+ /* mm/vmscan.c */
+ unsigned long zone_reclaimable_pages(struct zone *zone);
+ unsigned long try_to_free_pages(struct zonelist *zonelist, int order,
+diff --git a/mm/madvise.c b/mm/madvise.c
+index fca470f8467b..1d7f5f87eb2b 100644
+--- a/mm/madvise.c
++++ b/mm/madvise.c
+@@ -444,7 +444,7 @@ static int madvise_cold_or_pageout_pte_range(pmd_t *pmd,
+ 		if (!folio)
+ 			goto huge_unlock;
+ 
+-		if (!folio_is_common_memory(folio))
++		if (!folio_allows_reclaim(folio))
+ 			goto huge_unlock;
+ 
+ 		/* Do not interfere with other mappings of this folio */
+@@ -523,7 +523,7 @@ static int madvise_cold_or_pageout_pte_range(pmd_t *pmd,
+ 			continue;
+ 
+ 		folio = vm_normal_folio(vma, addr, ptent);
+-		if (!folio || !folio_is_common_memory(folio))
++		if (!folio || !folio_allows_reclaim(folio))
+ 			continue;
+ 
+ 		/*
+@@ -778,7 +778,7 @@ static int madvise_free_pte_range(pmd_t *pmd, unsigned long addr,
  		}
-@@ -6126,13 +6126,13 @@ static void *lru_gen_seq_next(struct seq_file *m, void *v, loff_t *pos)
  
- 	++*pos;
+ 		folio = vm_normal_folio(vma, addr, ptent);
+-		if (!folio || !folio_is_common_memory(folio))
++		if (!folio || !folio_allows_reclaim(folio))
+ 			continue;
  
--	nid = next_node_state(nid, N_MEMORY_COMMON);
-+	nid = next_node_state(nid, N_MEMORY_RECLAIM);
- 	if (nid == MAX_NUMNODES) {
- 		memcg = mem_cgroup_iter(NULL, memcg, NULL);
- 		if (!memcg)
- 			return NULL;
- 
--		nid = first_node_state(N_MEMORY_COMMON);
-+		nid = first_node_state(N_MEMORY_RECLAIM);
- 	}
- 
- 	return mem_cgroup_lruvec(memcg, NODE_DATA(nid));
-@@ -6204,7 +6204,7 @@ static int lru_gen_seq_show(struct seq_file *m, void *v)
- 	DEFINE_MAX_SEQ(lruvec);
- 	DEFINE_MIN_SEQ(lruvec);
- 
--	if (nid == first_node_state(N_MEMORY_COMMON)) {
-+	if (nid == first_node_state(N_MEMORY_RECLAIM)) {
- 		const char *path = memcg ? m->private : "";
- 
- #ifdef CONFIG_MEMCG
-@@ -6307,7 +6307,7 @@ static int run_cmd(char cmd, u64 memcg_id, int nid, unsigned long seq,
- 	int err = -EINVAL;
- 	struct mem_cgroup *memcg = NULL;
- 
--	if (nid < 0 || nid >= MAX_NUMNODES || !node_state(nid, N_MEMORY_COMMON))
-+	if (nid < 0 || nid >= MAX_NUMNODES || !node_state(nid, N_MEMORY_RECLAIM))
- 		return -EINVAL;
- 
- 	if (!mem_cgroup_disabled()) {
-@@ -8643,7 +8643,7 @@ static ssize_t reclaim_store(struct device *dev,
- {
- 	int ret, nid = dev->id;
- 
--	if (node_state(nid, N_MEMORY_PRIVATE))
-+	if (node_state(nid, N_MEMORY) && !node_state(nid, N_MEMORY_RECLAIM))
- 		return -EOPNOTSUPP;
- 
- 	ret = user_proactive_reclaim((char *)buf, NULL, NODE_DATA(nid));
+ 		/*
 
 -- 
 2.56.1
