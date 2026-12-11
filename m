@@ -1,85 +1,109 @@
-From: Vincent Jardin <vjardin@free.fr>
-Date: Fri, 11 Dec 2026 00:48:37 +0100
-Subject: [PATCH v9 2/2] arm64: dts: lx2160a: note that i2c6 and i2c7 share
- their pad mux
+From: Alexis Bouzigues <BouziguesAlexis@JohnDeere.com>
+Date: Thu, 10 Dec 2026 18:00:10 -0600
+Subject: [PATCH] gpio: tegra186: Disable unhandled interrupts instead of
+ warning forever
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261211-for-upstream-lx2160a-rcw-pinmux-v1-v9-2-9a25ae5b2aa0@free.fr>
-References: <20261211-for-upstream-lx2160a-rcw-pinmux-v1-v9-0-9a25ae5b2aa0@free.fr>
-In-Reply-To: <20261211-for-upstream-lx2160a-rcw-pinmux-v1-v9-0-9a25ae5b2aa0@free.fr>
-To: Frank Li <Frank.Li@nxp.com>, Sascha Hauer <s.hauer@pengutronix.de>, 
- Pengutronix Kernel Team <kernel@pengutronix.de>, 
- Fabio Estevam <festevam@gmail.com>, Rob Herring <robh@kernel.org>, 
- Krzysztof Kozlowski <krzk+dt@kernel.org>, 
- Conor Dooley <conor+dt@kernel.org>
-Cc: devicetree@vger.kernel.org, linux-kernel@vger.kernel.org, 
- linux-arm-kernel@lists.infradead.org, imx@lists.linux.dev, 
- Vladimir Oltean <vladimir.oltean@nxp.com>, 
- Ioana Ciornei <ioana.ciornei@nxp.com>, Linus Walleij <linusw@kernel.org>, 
- Vincent Jardin <vjardin@free.fr>
+Message-Id: <20261210-tegra186-gpio-unhandled-irq-v1-1-7447c3c964d5@JohnDeere.com>
+X-B4-Tracking: v=1; b=H4sIAAk9G2sC/x3MQQqDMBBG4avIrDvgBA22VyldqPkbByTaSSuCe
+ HdDlx883kEZpsj0qA4ybJp1SQVyq2ic+hTBGorJ1c6Lk5q/iNZL5zmuuvAvlSjMCKz2YRn8gHZ
+ s0N0bKofV8Nb9f3++zvMC8iJWX20AAAA=
+To: Linus Walleij <linusw@kernel.org>, 
+ Bartosz Golaszewski <brgl@kernel.org>, 
+ Thierry Reding <thierry.reding@kernel.org>, 
+ Jonathan Hunter <jonathanh@nvidia.com>
+Cc: Prathamesh Shete <pshete@nvidia.com>, linux-gpio@vger.kernel.org, 
+ linux-tegra@vger.kernel.org, linux-kernel@vger.kernel.org, 
+ stable@vger.kernel.org, Alexis Bouzigues <BouziguesAlexis@JohnDeere.com>
 X-Mailer: b4 0.13.0
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1796946520; l=1880;
- i=vjardin@free.fr; s=20260525; h=from:subject:message-id;
- bh=TVYdq7mpFFcDbhrUlByJNGOIwq8gKyLYOxXJie+uUuk=;
- b=l1L8p32wC8s60Wu0Odo/6eCqXrBB3JO25FJ+lTuueLH6oRO9ugIm6aI6EYWppaB+zu12l/s7M
- waEqCFLQpDrAv3fM6GYKTZ3Mok8OpNYTPP0/+XSkJKYTJcw64cPMXCg
-X-Developer-Key: i=vjardin@free.fr; a=ed25519;
- pk=hppgLeFpGpKOi7LNwGEZ4jOYofJCoGd4Jf1ltAabiLw=
-X-Endpoint-Received: by B4 Relay for vjardin@free.fr/20260525 with auth_id=871
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1796947209; l=3056;
+ i=BouziguesAlexis@JohnDeere.com; s=20260527; h=from:subject:message-id;
+ bh=n3GICX9B/PhBxhYIQo9FiJVkO5DS5yZelSVI/9DC8zU=;
+ b=HALTVeWo4FeXjdAAvIx+DPd/dxrm+SiuxbdPK+Og2IEYjx4l1JVI0tuIk70NHFhrwHVPYlzl9
+ JOMHnc/axqGDziKwHfV8nwnYmIPYj9Pu5IgMceWnc1yAW0WN4hKOMsT
+X-Developer-Key: i=BouziguesAlexis@JohnDeere.com; a=ed25519;
+ pk=5KJ7ArL00x5flpPhi9zRLC2p88V1rZXDQ5SXhpRvTDk=
+X-Endpoint-Received: by B4 Relay for BouziguesAlexis@JohnDeere.com/20260527 with auth_id=797
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-IIC7 and IIC8, the i2c6 and i2c7 nodes, exist only on the SDHC2_DAT[7:4]
-pads, and one RCW field, SDHC2_DAT74_PMUX, muxes all four of them:
- - 0b010 gives both buses
- - 0b001 gives GPIO2[18:15]
+If a level interrupt's status is set but linux has not mapped it,
+tegra186_gpio_irq currently prints warnings indefinitely and stalls the
+core in hardirq context. This was encountered on an Orin, where
+a ethernet phy interrupt left pending by the crashed kernel led to the
+kdump kernel's makedumpfile userspace making almost no progress to collect
+the dump.
 
-Both nodes point at the same two pin states of that field. A board that
-enables one of the two buses gets a working bus recovery from them, so
-they stay in the SoC dtsi.
+Disable and clear such a pin from the handler, similar to what
+pinctrl-amd does since commit 0cf9e48ff22e ("pinctrl: amd: Detect and mask
+spurious interrupts"). The alternate option to mask all pins at probe is
+more intrusive to pins not owned by linux. pinctrl-amd reverted that
+approach in commit 65f6c7c91cb2 ("pinctrl: amd: Revert "pinctrl: amd:
+disable and mask interrupts on probe"").
 
-A board that enables both cannot use them: the pinctrl core gives the
-field to the first controller and the second one fails to probe, and
-the bus recovery of one would switch the pads of the other one to GPIO
-too. Say so above each node.
+If a driver requests the interrupt later, it is enabled back.
 
-Suggested-by: Vladimir Oltean <vladimir.oltean@nxp.com>
-Link: https://lore.kernel.org/all/avzGrorxOg2GmYOl@lxl00025.wbi.nxp.com/
-Reviewed-by: Vladimir Oltean <vladimir.oltean@nxp.com>
-Signed-off-by: Vincent Jardin <vjardin@free.fr>
+Fixes: 5b2b135a87fc ("gpio: Add Tegra186 support")
+Cc: stable@vger.kernel.org
+Signed-off-by: Alexis Bouzigues <BouziguesAlexis@JohnDeere.com>
 ---
- arch/arm64/boot/dts/freescale/fsl-lx216x.dtsi | 10 ++++++++++
- 1 file changed, 10 insertions(+)
+- Tested on Orin (6.12.y kernel) by crashing with the phy
+  interrupt pending. Loading the ethernet driver afterwards worked,
+  with the link up interrupt delivered.
+- Compile tested on HEAD.
+- Clearing all interrupt enables at probe was considered, but this
+  is more intrusive in principle (see pinctrl-amd revert).
+---
+ drivers/gpio/gpio-tegra186.c | 23 +++++++++++++++++++++--
+ 1 file changed, 21 insertions(+), 2 deletions(-)
 
-diff --git a/arch/arm64/boot/dts/freescale/fsl-lx216x.dtsi b/arch/arm64/boot/dts/freescale/fsl-lx216x.dtsi
-index b0bb7bf94405..7bb593c01bd1 100644
---- a/arch/arm64/boot/dts/freescale/fsl-lx216x.dtsi
-+++ b/arch/arm64/boot/dts/freescale/fsl-lx216x.dtsi
-@@ -1029,6 +1029,11 @@ i2c5: i2c@2050000 {
- 			status = "disabled";
- 		};
+diff --git a/drivers/gpio/gpio-tegra186.c b/drivers/gpio/gpio-tegra186.c
+index 6ee18b150b5c..3e9e90881974 100644
+--- a/drivers/gpio/gpio-tegra186.c
++++ b/drivers/gpio/gpio-tegra186.c
+@@ -658,6 +658,25 @@ static const struct irq_chip tegra186_gpio_irq_chip = {
+ 	GPIOCHIP_IRQ_RESOURCE_HELPERS,
+ };
  
-+		/*
-+		 * i2c6 and i2c7 share the SDHC2_DAT74 pad mux: these pin
-+		 * states, and so the bus recovery, work only while i2c7 is
-+		 * disabled.
-+		 */
- 		i2c6: i2c@2060000 {
- 			compatible = "fsl,vf610-i2c";
- 			#address-cells = <1>;
-@@ -1046,6 +1051,11 @@ i2c6: i2c@2060000 {
- 			status = "disabled";
- 		};
++static void tegra186_gpio_disable_unhandled_irq(struct tegra_gpio *gpio,
++						unsigned int hwirq)
++{
++	void __iomem *base;
++	u32 value;
++
++	base = tegra186_gpio_get_base(gpio, hwirq);
++	if (WARN_ON(base == NULL))
++		return;
++
++	value = readl(base + TEGRA186_GPIO_ENABLE_CONFIG);
++	value &= ~TEGRA186_GPIO_ENABLE_CONFIG_INTERRUPT;
++	writel(value, base + TEGRA186_GPIO_ENABLE_CONFIG);
++	writel(1, base + TEGRA186_GPIO_INTERRUPT_CLEAR);
++
++	dev_warn_ratelimited(gpio->gpio.parent,
++			     "disabled unhandled interrupt, hwirq = %u\n", hwirq);
++}
++
+ static void tegra186_gpio_irq(struct irq_desc *desc)
+ {
+ 	struct tegra_gpio *gpio = irq_desc_get_handler_data(desc);
+@@ -688,8 +707,8 @@ static void tegra186_gpio_irq(struct irq_desc *desc)
+ 		value = readl(base + TEGRA186_GPIO_INTERRUPT_STATUS(1));
  
-+		/*
-+		 * i2c7 and i2c6 share the SDHC2_DAT74 pad mux: these pin
-+		 * states, and so the bus recovery, work only while i2c6 is
-+		 * disabled.
-+		 */
- 		i2c7: i2c@2070000 {
- 			compatible = "fsl,vf610-i2c";
- 			#address-cells = <1>;
+ 		for_each_set_bit(pin, &value, port->pins) {
+-			int ret = generic_handle_domain_irq(domain, offset + pin);
+-			WARN_RATELIMIT(ret, "hwirq = %d", offset + pin);
++			if (generic_handle_domain_irq(domain, offset + pin))
++				tegra186_gpio_disable_unhandled_irq(gpio, offset + pin);
+ 		}
+ 
+ skip:
 
+---
+base-commit: 17e6e84b2d0a9fe8d44fb3bf491cfea0729ebc19
+change-id: 20261210-tegra186-gpio-unhandled-irq-1b6be5c4e894
+
+Best regards,
 -- 
-2.43.0
+Alexis Bouzigues <BouziguesAlexis@JohnDeere.com>
 
