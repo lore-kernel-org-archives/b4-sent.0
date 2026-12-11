@@ -1,331 +1,133 @@
-From: sppmaster <sppmaster@proton.me>
-Date: Fri, 11 Dec 2026 15:09:00 +0200
-Subject: [PATCH nft 2/2] tests: shell: verify set element cache filtering
+From: Miguel Angel Nubla <miguelangel.nubla@gmail.com>
+Date: Fri, 11 Dec 2026 14:11:53 +0100
+Subject: [PATCH nf] netfilter: flowtable: do not transmit to an unresolved
+ neighbour
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261211-b4-setelem-cache-filter-v1-2-c0f3b49782e1@proton.me>
-References: <20261211-b4-setelem-cache-filter-v1-0-c0f3b49782e1@proton.me>
-In-Reply-To: <20261211-b4-setelem-cache-filter-v1-0-c0f3b49782e1@proton.me>
+Message-Id: <20261211-flowtable-neigh-zero-mac-v1-1-46bf5738021e@gmail.com>
+X-B4-Tracking: v=1; b=H4sIAJj2G2sC/yWM2wrCMBAFf6WcZxdMKiL+iviQy267UhNJ6gVL/
+ 92ojzMws6ByUa44dgsKP7RqTg3MpkMYXRqYNDaG3dq9scaQTPk5Oz8xJdZhpDeXTFcXyEp0h34
+ nvo8RLb8VFn391ickwfnv6t1fOMzfJ9b1A2V8E5mAAAAA
+X-Change-ID: 20261211-flowtable-neigh-zero-mac-2fda834fb3dd
 To: netfilter-devel@vger.kernel.org
-Cc: Phil Sutter <phil@nwl.cc>, Pablo Neira Ayuso <pablo@netfilter.org>, 
- Florian Westphal <fw@strlen.de>, sppmaster <sppmaster@proton.me>
+Cc: pablo@netfilter.org, fw@strlen.de, phil@nwl.cc, 
+ Miguel Angel Nubla <miguelangel.nubla@gmail.com>
 X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1796994547; l=7958;
- i=sppmaster@proton.me; s=20261211; h=from:subject:message-id;
- bh=lCbfGaGgZnpXzO7hmtfVlj4FsGwq/UY7yIRzGaTw/Ag=;
- b=URlcW4rHrwQlL2ze2kGDfTZlBHW0jy3xPeP3YCN+l55BQphFZRhZWtYq1L9wE1RFZzSP0DIu1
- qD9JfD7XXE+D1RLB3sbK6LobZdn7Lkko0/GYHPxJoiw/IQ0UH82Z4/N
-X-Developer-Key: i=sppmaster@proton.me; a=ed25519;
- pk=XVJ1Y0g274AUzpivO9JvYwMyZIK+PqrOOJQMZguIdn0=
-X-Endpoint-Received: by B4 Relay for sppmaster@proton.me/20261211 with auth_id=1838
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1796994728; l=4980;
+ i=miguelangel.nubla@gmail.com; s=20261211; h=from:subject:message-id;
+ bh=DSzxckDM6J4fsdrv7K3JXsnvrSdPMZk9dD9yyJLIL84=;
+ b=6EZ3n9MFJEX8SC4C10ZJh58ex6GCx6UMBTax3a2nD2p4bb14h1/NwuG4ZXAJF3CAeOZFji2fK
+ wQTXWpSsQOcBHwvhzCWTtqoTbdp4u+dGPsVMmNIp6XwAfZWKX+d0fpK
+X-Developer-Key: i=miguelangel.nubla@gmail.com; a=ed25519;
+ pk=jtRWwBGMuampfDZzeEAURpbT5CC+9FAdBC3orZ/C8YA=
+X-Endpoint-Received: by B4 Relay for miguelangel.nubla@gmail.com/20261211 with auth_id=1839
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-Add a cache test using --debug=netlink to verify that set element
-operations (single add on interval and non-interval sets, multi-set
-element batches, flush+add batches, table declarations with auto-merge
-sets, and persistent interactive contexts) only fetch elements for the
-required target set(s) and skip unrelated interval sets.
+Since commit b5964aac51e0 ("netfilter: flowtable: consolidate xmit
+path"), FLOW_OFFLOAD_XMIT_NEIGH no longer goes through neigh_xmit().
+nf_flow_queue_xmit4() and nf_flow_queue_xmit6() look the next hop up
+with ip_neigh_gw4() / ip_neigh_gw6(), which create a new entry when
+there is none, and build the link-layer header from neigh->ha without
+looking at the state of the entry. This has two effects:
 
-Closes: https://bugzilla.netfilter.org/show_bug.cgi?id=1735
-Signed-off-by: sppmaster <sppmaster@proton.me>
+ - If the next hop's entry is gone (removed by the periodic GC, or by
+   "ip neigh del" or "ip neigh flush"), the lookup creates a NUD_NONE
+   entry whose address is all zeroes. Every packet of the flow is then
+   sent to 00:00:00:00:00:00. Nothing starts resolution, so this lasts
+   until traffic on the classic path resolves the address, or until the
+   flow ends.
+
+ - The fast path never calls neigh_event_send(). neigh->used is not
+   updated and STALE entries are never probed again, so an entry used
+   only by offloaded flows looks idle to the periodic GC. Once the table
+   holds gc_thresh1 entries (128 by default), the GC removes it, and the
+   first effect follows while the flow is busy.
+
+Seen on a router with a software flowtable on 7.3.7. Its LAN hosts
+reach it through a VRRP macvlan, so their ARP requests refresh the
+entries on the macvlan, while the route back to them uses the entries of
+the lower device. Once the ARP table went over 128 entries, the GC
+removed 35 of the ~40 entries on the lower device in one pass, and the
+router then sent 282 frames to the all-zeroes address, for ~40 hosts,
+within 35 seconds. A WireGuard peer behind it lost every handshake
+response for minutes at a time, as its own sniffer showed them arrive
+for the all-zeroes address.
+
+Call neigh_event_send() before using the address, as
+neigh_resolve_output() does on the classic path. It marks the entry
+used, starts resolution or probing, and returns non-zero while the
+address is not valid, in which case the packet is dropped.
+
+Reproducer (veth namespaces cl - rt - sv, a UDP flow in both directions
+at 10 packets/s offloaded to a software flowtable on rt, then
+"ip -n rt neigh del" of cl's address, cl's veth captured for 5 s):
+
+  7.3.7:              48 frames to 00:00:00:00:00:00, entry never resolved
+  7.3.7 + this patch: 47 frames to cl's address, entry REACHABLE again
+  7.3.7, no flowtable: 57 frames to cl's address
+
+The bug was found, and this patch and its changelog were written, with
+the help of an AI coding assistant (Claude, Anthropic), working from
+packet captures and neighbour-table logs taken on the router, and from
+the kernel sources. The fix was tested as described above, in an
+emulated arm64 VM, with nf_flow_table rebuilt out of tree for 7.3.7.
+
+Fixes: b5964aac51e0 ("netfilter: flowtable: consolidate xmit path")
+Signed-off-by: Miguel Angel Nubla <miguelangel.nubla@gmail.com>
 ---
- tests/shell/testcases/cache/0012_setelem_filter_0  |  95 +++++++++++++++
- .../cache/dumps/0012_setelem_filter_0.json-nft     | 135 +++++++++++++++++++++
- .../cache/dumps/0012_setelem_filter_0.nft          |  42 +++++++
- 3 files changed, 272 insertions(+)
+Not done: the IPv6 path has the same change but was not exercised by the
+reproducer; no hardware offload setup was tested; the GC trigger was
+seen on the router but not reproduced in the VM (deleting the entry by
+hand stands in for it); no selftest is added (nft_flowtable.sh could
+grow one along the lines of the reproducer).
 
-diff --git a/tests/shell/testcases/cache/0012_setelem_filter_0 b/tests/shell/testcases/cache/0012_setelem_filter_0
-new file mode 100755
-index 0000000..5d0ff73
---- /dev/null
-+++ b/tests/shell/testcases/cache/0012_setelem_filter_0
-@@ -0,0 +1,95 @@
-+#!/bin/bash
-+
-+set -e
-+
-+fail() {
-+	echo "$*"
-+	exit 1
-+}
-+
-+$NFT -f - <<EOF
-+table inet t_other {
-+	set s_big {
-+		type ipv4_addr
-+		flags interval
-+		auto-merge
-+		elements = { 10.1.0.0/24, 10.2.0.0/24 }
-+	}
-+}
-+table inet t_work {
-+	set s_ival1 {
-+		type ipv4_addr
-+		flags interval
-+		auto-merge
-+		elements = { 198.51.100.1 }
-+	}
-+	set s_ival2 {
-+		type ipv4_addr
-+		flags interval
-+		auto-merge
-+		elements = { 198.51.100.2 }
-+	}
-+	set s_unrelated {
-+		type ipv4_addr
-+		flags interval
-+		auto-merge
-+		elements = { 192.0.2.99 }
-+	}
-+	set s_hash {
-+		type ipv4_addr
-+		elements = { 203.0.113.1 }
-+	}
-+}
-+EOF
-+
-+# 1. Single add element on interval set: fetch ONLY s_ival1, never s_unrelated or t_other
-+out=$($NFT --debug=netlink add element inet t_work s_ival1 '{ 198.51.100.10 }' 2>&1)
-+echo "$out" | grep -q 'c6336401' || fail "missing target set element in cache"
-+echo "$out" | grep -qE '0a010000|0a020000|c0000263' && fail "fetched unrelated interval set on single add"
-+
-+# 2. Single add element on non-interval hash set: fetch ZERO existing elements
-+out=$($NFT --debug=netlink add element inet t_work s_hash '{ 203.0.113.2 }' 2>&1)
-+echo "$out" | grep -qE '0a010000|0a020000|c0000263|c6336401|cb007101' && fail "fetched elements for non-interval hash set"
-+
-+# 3. Multi-set element batch in one table: fetch ONLY s_ival1 & s_ival2, never s_unrelated or t_other
-+out=$($NFT --debug=netlink -f - <<EOF 2>&1
-+add element inet t_work s_ival1 { 198.51.100.11 }
-+add element inet t_work s_ival2 { 198.51.100.20 }
-+EOF
-+)
-+echo "$out" | grep -q 'c6336401' || fail "missing s_ival1 in multi-set batch"
-+echo "$out" | grep -q 'c6336402' || fail "missing s_ival2 in multi-set batch"
-+echo "$out" | grep -qE '0a010000|0a020000|c0000263' && fail "fetched unrelated interval set in multi-set batch"
-+
-+# 4. flush set + add element in same batch: fetch ZERO elements
-+out=$($NFT --debug=netlink -f - <<EOF 2>&1
-+flush set inet t_work s_ival1
-+add element inet t_work s_ival1 { 198.51.100.55 }
-+EOF
-+)
-+echo "$out" | grep -qE '0a010000|0a020000|c0000263|c6336401' && fail "fetched elements on flush+add batch"
-+
-+# 5. Table block adding a new auto-merge set: must not dump t_other or unrelated sets
-+out=$($NFT --debug=netlink -f - <<EOF 2>&1
-+table inet t_work {
-+	set s_new {
-+		type ipv4_addr
-+		flags interval
-+		auto-merge
-+		elements = { 198.51.100.100 }
-+	}
-+}
-+EOF
-+)
-+echo "$out" | grep -qE '0a010000|0a020000|c0000263' && fail "fetched unrelated sets on table auto-merge add"
-+
-+# 6. Persistent context (-i): get -> add -> get must refresh cleanly across sets
-+out=$($NFT -i <<EOF
-+get element inet t_work s_ival1 { 198.51.100.55 }
-+add element inet t_work s_ival2 { 198.51.100.21 }
-+get element inet t_work s_ival2 { 198.51.100.21 }
-+EOF
-+)
-+echo "$out" | grep -q '198.51.100.20/31' || fail "persistent context auto-merge failed"
-+
-+exit 0
-diff --git a/tests/shell/testcases/cache/dumps/0012_setelem_filter_0.json-nft b/tests/shell/testcases/cache/dumps/0012_setelem_filter_0.json-nft
-new file mode 100644
-index 0000000..6a7433f
---- /dev/null
-+++ b/tests/shell/testcases/cache/dumps/0012_setelem_filter_0.json-nft
-@@ -0,0 +1,135 @@
-+{
-+  "nftables": [
-+    {
-+      "metainfo": {
-+        "version": "VERSION",
-+        "release_name": "RELEASE_NAME",
-+        "json_schema_version": 1
-+      }
-+    },
-+    {
-+      "table": {
-+        "family": "inet",
-+        "name": "t_other",
-+        "handle": 0
-+      }
-+    },
-+    {
-+      "set": {
-+        "family": "inet",
-+        "name": "s_big",
-+        "table": "t_other",
-+        "type": "ipv4_addr",
-+        "handle": 0,
-+        "flags": [
-+          "interval"
-+        ],
-+        "auto-merge": true,
-+        "elem": [
-+          {
-+            "prefix": {
-+              "addr": "10.1.0.0",
-+              "len": 24
-+            }
-+          },
-+          {
-+            "prefix": {
-+              "addr": "10.2.0.0",
-+              "len": 24
-+            }
-+          }
-+        ]
-+      }
-+    },
-+    {
-+      "table": {
-+        "family": "inet",
-+        "name": "t_work",
-+        "handle": 0
-+      }
-+    },
-+    {
-+      "set": {
-+        "family": "inet",
-+        "name": "s_ival1",
-+        "table": "t_work",
-+        "type": "ipv4_addr",
-+        "handle": 0,
-+        "flags": [
-+          "interval"
-+        ],
-+        "auto-merge": true,
-+        "elem": [
-+          "198.51.100.55"
-+        ]
-+      }
-+    },
-+    {
-+      "set": {
-+        "family": "inet",
-+        "name": "s_ival2",
-+        "table": "t_work",
-+        "type": "ipv4_addr",
-+        "handle": 0,
-+        "flags": [
-+          "interval"
-+        ],
-+        "auto-merge": true,
-+        "elem": [
-+          "198.51.100.2",
-+          {
-+            "prefix": {
-+              "addr": "198.51.100.20",
-+              "len": 31
-+            }
-+          }
-+        ]
-+      }
-+    },
-+    {
-+      "set": {
-+        "family": "inet",
-+        "name": "s_unrelated",
-+        "table": "t_work",
-+        "type": "ipv4_addr",
-+        "handle": 0,
-+        "flags": [
-+          "interval"
-+        ],
-+        "auto-merge": true,
-+        "elem": [
-+          "192.0.2.99"
-+        ]
-+      }
-+    },
-+    {
-+      "set": {
-+        "family": "inet",
-+        "name": "s_hash",
-+        "table": "t_work",
-+        "type": "ipv4_addr",
-+        "handle": 0,
-+        "elem": [
-+          "203.0.113.1",
-+          "203.0.113.2"
-+        ]
-+      }
-+    },
-+    {
-+      "set": {
-+        "family": "inet",
-+        "name": "s_new",
-+        "table": "t_work",
-+        "type": "ipv4_addr",
-+        "handle": 0,
-+        "flags": [
-+          "interval"
-+        ],
-+        "auto-merge": true,
-+        "elem": [
-+          "198.51.100.100"
-+        ]
-+      }
-+    }
-+  ]
-+}
-diff --git a/tests/shell/testcases/cache/dumps/0012_setelem_filter_0.nft b/tests/shell/testcases/cache/dumps/0012_setelem_filter_0.nft
-new file mode 100644
-index 0000000..a59c360
---- /dev/null
-+++ b/tests/shell/testcases/cache/dumps/0012_setelem_filter_0.nft
-@@ -0,0 +1,42 @@
-+table inet t_other {
-+	set s_big {
-+		type ipv4_addr
-+		flags interval
-+		auto-merge
-+		elements = { 10.1.0.0/24, 10.2.0.0/24 }
-+	}
-+}
-+table inet t_work {
-+	set s_ival1 {
-+		type ipv4_addr
-+		flags interval
-+		auto-merge
-+		elements = { 198.51.100.55 }
-+	}
-+
-+	set s_ival2 {
-+		type ipv4_addr
-+		flags interval
-+		auto-merge
-+		elements = { 198.51.100.2, 198.51.100.20/31 }
-+	}
-+
-+	set s_unrelated {
-+		type ipv4_addr
-+		flags interval
-+		auto-merge
-+		elements = { 192.0.2.99 }
-+	}
-+
-+	set s_hash {
-+		type ipv4_addr
-+		elements = { 203.0.113.1, 203.0.113.2 }
-+	}
-+
-+	set s_new {
-+		type ipv4_addr
-+		flags interval
-+		auto-merge
-+		elements = { 198.51.100.100 }
-+	}
-+}
+Built against nf (6902a2bb70) with W=1: no warnings. checkpatch
+--strict is clean.
 
--- 
-2.53.0
+Packets are dropped while an address is being resolved. Queuing them
+with neigh_event_send(neigh, skb), as the classic path does, did not
+look safe here: by this point the packet has been NATed, and the device
+it would be queued for is rt->dst.dev, not the real device in
+xmit.outdev that the inline vlan/pppoe encapsulation expects.
+---
+ net/netfilter/nf_flow_table_ip.c | 10 ++++++++++
+ 1 file changed, 10 insertions(+)
+
+diff --git a/net/netfilter/nf_flow_table_ip.c b/net/netfilter/nf_flow_table_ip.c
+index 19cafae748..c69feaf155 100644
+--- a/net/netfilter/nf_flow_table_ip.c
++++ b/net/netfilter/nf_flow_table_ip.c
+@@ -877,6 +877,11 @@ static int nf_flow_queue_xmit4(struct sk_buff *skb,
+ 			flow_offload_teardown(flow);
+ 			return NF_DROP;
+ 		}
++		/* Refresh the entry and resolve it, as neigh_resolve_output()
++		 * does: an entry the lookup has just created has no address.
++		 */
++		if (unlikely(neigh_event_send(neigh, NULL)))
++			return NF_DROP;
+ 		xmit.dest = neigh->ha;
+ 		skb_dst_drop(skb);
+ 		skb_dst_set_noref(skb, &rt->dst);
+@@ -1206,6 +1211,11 @@ static int nf_flow_queue_xmit6(struct sk_buff *skb,
+ 			flow_offload_teardown(flow);
+ 			return NF_DROP;
+ 		}
++		/* Refresh the entry and resolve it, as neigh_resolve_output()
++		 * does: an entry the lookup has just created has no address.
++		 */
++		if (unlikely(neigh_event_send(neigh, NULL)))
++			return NF_DROP;
+ 		xmit.dest = neigh->ha;
+ 		skb_dst_drop(skb);
+ 		skb_dst_set_noref(skb, &rt->dst);
+
+---
+base-commit: 6902a2bb708c4075d3de6ec18ab6a5864c4c1aa2
+change-id: 20261211-flowtable-neigh-zero-mac-2fda834fb3dd
+
+Best regards,
+--  
+Miguel Angel Nubla <miguelangel.nubla@gmail.com>
 
