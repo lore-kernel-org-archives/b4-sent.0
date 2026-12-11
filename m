@@ -1,85 +1,69 @@
-From: Dickson Wu <dickson.wu@certik.com>
-Date: Fri, 11 Dec 2026 05:42:21 +0000
-Subject: [PATCH 6.6.y] af_unix: Return immediately when manage_oob()
- returns NULL for 0-length buffer.
+From: Miao Tianzhong <3514767322@qq.com>
+Subject: [PATCH 0/2] iio: adc: add NXP PCF8591 driver
+Date: Fri, 11 Dec 2026 13:54:26 +0800
+Message-Id: <20261211-iio-pcf8591-v1-v1-0-916dc73e6190@qq.com>
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261211-unix-oob-66-v1-1-3cb8db9ca030@certik.com>
-X-B4-Tracking: v=1; b=H4sIADyNG2sC/02NwQ7CIBBEf6XZs1sLKlF/xXgAutg1Bgzbmpqm/
- y7oxeO8zLxZQCgzCZybBTK9WDjFEtSmAT/YeCPkvmTQnTZKK4VT5BlTcmgM7g+2cyHsTt3RQlk
- 8MwWev7YLmNa0b7j+sEzuTn6splp0VghdttEPFQnFfkzpgZVv/x5gXT/jKgyEogAAAA==
-X-Change-ID: 20261211-unix-oob-66-45a0bff3908a
-To: stable@vger.kernel.org
-Cc: Kuniyuki Iwashima <kuniyu@google.com>, Jakub Kicinski <kuba@kernel.org>, 
- netdev@vger.kernel.org
-X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1796967740; l=1963;
- i=dickson.wu@certik.com; s=dickson-b4; h=from:subject:message-id;
- bh=dkiJ1tuDdRr3uBU4FciJnWEppw+KS3S4Np2sCQiA/3g=;
- b=XA/1Gjcw9IsUZIxQ2eoJfnHzcFltRawT1sdkqSPCCt/yAb5RX061muJcip3T8yOOikwo7lQWL
- JJ+sVYuQOIWCFuw2GzBDPjoD/yZ/doV9515SrxjhUAHQ+Gsk5QVlrTv
-X-Developer-Key: i=dickson.wu@certik.com; a=ed25519;
- pk=fxH7FS4FdojeJSGLJzgKdfO51Rvr4EW30yinj2mc1vg=
-X-Endpoint-Received: by B4 Relay for dickson.wu@certik.com/dickson-b4 with auth_id=1647
+X-B4-Tracking: v=1; b=H4sIAAAAAAAC/yXMTQ5AQAxA4atI15po4/8qYsEoaoHMIBJxd4Plt
+ 3jvAidWxUEZXGDlUKfL7EFhAGZs5kFQO2/giFNiIlRdcDV9nhSEByG1nBexybhJBHy0Wun1/IZ
+ V/dvt7SRmey9w3w/h3LrkcgAAAA==
+X-Change-ID: 20261211-iio-pcf8591-v1-1b2894c72a5e
+To: Jonathan Cameron <jic23@kernel.org>
+Cc: linux-iio@vger.kernel.org, devicetree@vger.kernel.org, 
+ Guenter Roeck <linux@roeck-us.net>, Aurelien Jarno <aurelien@aurel32.net>, 
+ Maxwell Doose <maxwell@maxwelld.cc>, Miao Tianzhong <3514767322@qq.com>
+X-Mailer: b4 0.15.2
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1796968485; l=1757;
+ i=3514767322@qq.com; s=default; h=from:subject:message-id;
+ bh=LEhZL5EfPPUz1wrqrkIsTrNEaEcYDG2LkRBDFqfdHnQ=;
+ b=kxbd7tK8WWrIJtQjTIrXtQmX8wH4/j1Y8S80tggToAXX9xriV5xaUK9kJWB8Veego7XFxOAh/
+ 8/xIJgeIYKzBOm7Ji0F3S/S4toRFHPhHc1rGTfOaXvfXy7pQnI4g0Ln
+X-Developer-Key: i=3514767322@qq.com; a=ed25519;
+ pk=VaXiL+9MRiErF9XrJB+1t1IDrfFIVne11twJP7ImNgY=
+X-Endpoint-Received: by B4 Relay for 3514767322@qq.com/default with auth_id=1791
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-From: Kuniyuki Iwashima <kuniyu@google.com>
+The NXP PCF8591 is an 8-bit A/D and D/A converter that has so far only
+been supported by the hwmon subsystem. As Guenter pointed out, it is a
+pure A/D converter with a single D/A output and belongs in IIO, so this
+series adds an IIO driver and a devicetree binding for it. It replaces
+the earlier hwmon conversion series.
 
-commit 6e5ee08eb5858d175da6768d75d163817b6a9d4a upstream.
+The chip is still used on embedded boards to read simple analog sensors
+(thermistors, light sensors, potentiometers), and its DAC output is
+useful for setpoints and control signals.
 
-Fahad Alharbi reported that recv(0, MSG_PEEK) triggers busy-wait
-in unix_stream_read_generic() if recv() is blocking and the last
-skb in the queue is MSG_OOB skb.
+Patch 1 adds the binding, documenting the optional vdd-supply and
+vref-supply regulators.
 
-In such a situation, TCP returns 0 immediately regardless of
-blocking or non-blocking.
+Patch 2 adds the driver. It exposes the four single-ended inputs and the
+four differential input pairs as voltage channels, together with the DAC
+output, so the input mode does not need to be configured from
+devicetree. The scale is reported when a vref-supply is provided.
 
-Let's follow the behaviour.
+I tested the driver on an Orange Pi Zero 2 (Allwinner H616) with a
+PCF8591 on i2c3, including sysfs reads, DAC writes and a basic loopback
+check.
 
-Fixes: 314001f0bf92 ("af_unix: Add OOB support")
-Reported-by: Fahad Alharbi <fahad@codepure.com>
-Signed-off-by: Kuniyuki Iwashima <kuniyu@google.com>
-Link: https://patch.msgid.link/20260902202202.892676-3-kuniyu@google.com
-Signed-off-by: Jakub Kicinski <kuba@kernel.org>
-Signed-off-by: Dickson Wu <dickson.wu@certik.com>
----
-Clean cherry-pick. 6.12.y and 6.18.y already have this fix.
-
-Tested on v6.6.164:
-- x86_64 W=1 build of net/unix/af_unix.o, base vs patched, no new
-  warnings
-- base and patched kernels under QEMU/KVM: a zero-length MSG_OOB peek
-  hangs on the base kernel and returns 0 on the patched one. The
-  existing test_unix_oob selftest timed out on both kernels, so it
-  gives no result either way.
-
-The backport and the test runs were prepared with AI coding tools
-(OpenAI Codex agents, with review by Claude). I went over the result
-before signing off.
----
- net/unix/af_unix.c | 2 +-
- 1 file changed, 1 insertion(+), 1 deletion(-)
-
-diff --git a/net/unix/af_unix.c b/net/unix/af_unix.c
-index 8aa73ccdf67a..dad46d994bcf 100644
---- a/net/unix/af_unix.c
-+++ b/net/unix/af_unix.c
-@@ -2795,7 +2795,7 @@ static int unix_stream_read_generic(struct unix_stream_read_state *state,
- #if IS_ENABLED(CONFIG_AF_UNIX_OOB)
- 		if (skb) {
- 			skb = manage_oob(skb, &last, sk, flags, copied);
--			if (!skb && copied) {
-+			if (!skb && (copied || !state->size)) {
- 				unix_state_unlock(sk);
- 				break;
- 			}
+The existing hwmon driver should be marked as deprecated and removed; I
+can send that separately once this driver is accepted.
 
 ---
-base-commit: 5988c32aec6c8c13172e7cbec889a6f68e1baf6c
-change-id: 20261211-unix-oob-66-45a0bff3908a
+Miao Tianzhong (2):
+      dt-bindings: iio: adc: add NXP PCF8591
+      iio: adc: add NXP PCF8591 driver
+
+ .../devicetree/bindings/iio/adc/nxp,pcf8591.yaml   |  52 +++
+ drivers/iio/adc/Kconfig                            |  10 +
+ drivers/iio/adc/Makefile                           |   1 +
+ drivers/iio/adc/pcf8591-adc.c                      | 357 +++++++++++++++++++++
+ 4 files changed, 420 insertions(+)
+---
+base-commit: 36727e33dc6a7655d52370afb22696a0b418d70c
+change-id: 20261211-iio-pcf8591-v1-1b2894c72a5e
 
 Best regards,
 --  
-Dickson Wu <dickson.wu@certik.com>
+Miao Tianzhong <3514767322@qq.com>
 
