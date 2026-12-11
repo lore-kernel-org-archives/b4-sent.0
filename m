@@ -1,11 +1,10 @@
 From: "Gregory Price (Meta)" <gourry@gourry.net>
-Date: Fri, 11 Dec 2026 02:05:40 -0500
-Subject: [PATCH v7 54/65] mm/madvise: restrict reclaim advice to
- reclaim-capable memory
+Date: Fri, 11 Dec 2026 02:05:41 -0500
+Subject: [PATCH v7 55/65] mm/vmscan: reclaim private nodes for memcg
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261211-private-numa-nodes-v7-54-1be29f58c80f@gourry.net>
+Message-Id: <20261211-private-numa-nodes-v7-55-1be29f58c80f@gourry.net>
 References: <20261211-private-numa-nodes-v7-0-1be29f58c80f@gourry.net>
 In-Reply-To: <20261211-private-numa-nodes-v7-0-1be29f58c80f@gourry.net>
 To: Yury Norov <yury.norov@gmail.com>, 
@@ -66,95 +65,178 @@ Cc: linux-kernel@vger.kernel.org, linux-mm@kvack.org,
  cgroups@vger.kernel.org, nvdimm@lists.linux.dev, 
  linux-kselftest@vger.kernel.org
 X-Mailer: b4 0.14.3
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1796972717; l=2521;
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1796972717; l=5796;
  i=gourry@gourry.net; s=20261120; h=from:subject:message-id;
- bh=Ng0xekhCJ0imRLuyF8zlZiX9fpnHQNBdb+o2dEYInu0=;
- b=F3H/ZFnnhymadkXURsO7EXIKMIHy66nmj2I74Idawzwwbapao5giEU7kGoTYf/ClyWD1EvP/R
- lVlTax3E9ykBaP7vXLR/97Lz474k6Yk5SJ24Hh5h71hHJ8ByL8MmT5A
+ bh=P78KawiT+lQUWm8Dekm+ZyYc3zHOkd3cSZiVh1rXANQ=;
+ b=OD1TnyI/Li6LfDfEWG1jgjfrmEBnBDE+xA2vhBYmm/b5dyauSj14Y7YFLbjS6cD1kNcOSCEhU
+ JVMKLFa+wWMBA6s5Lia6QI9iF0zzSY6TJkAiQsJhoCxbCwmSsnHicsM
 X-Developer-Key: i=gourry@gourry.net; a=ed25519;
  pk=BZWDlx4htkR5KcvGjGtSDfx1tM0E5dlyBR43FEhjWVc=
 X-Endpoint-Received: by B4 Relay for gourry@gourry.net/20261120 with auth_id=1586
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-MADV_COLD, MADV_PAGEOUT and MADV_FREE reclaim or age folios directly,
-bypassing the node filter reclaim uses, so they act only on common
-memory.
+Memcg reclaim walks the fallback zonelist, which omits private nodes
+even when those nodes permit reclaim. A cgroup under pressure can
+therefore leave reclaimable pages untouched.
 
-Add folio_allows_reclaim(), which requires the folio's node to permit
-reclaim, and use it instead for those advices, including their
-huge-page paths.
+Build a reclaim zonelist from N_MEMORY_RECLAIM and use it for memcg
+reclaim. When both lists cover the same nodes, copy the fallback list
+rather than rebuilding it.
 
-No behavior change to common nodes.
+Without NUMA, ZONELIST_RECLAIM names the fallback zonelist.
+
+This costs one additional zonelist per pgdat. In exchange, memcg
+reclaim and its refault/congestion cleanup can keep a single walk,
+and direct reclaim still uses the requesting allocation's zonelist.
 
 Signed-off-by: Gregory Price (Meta) <gourry@gourry.net>
 ---
- mm/huge_memory.c | 2 +-
- mm/internal.h    | 7 +++++++
- mm/madvise.c     | 6 +++---
- 3 files changed, 11 insertions(+), 4 deletions(-)
+ include/linux/mmzone.h |  6 ++++++
+ mm/mm_init.c           |  1 +
+ mm/page_alloc.c        | 32 ++++++++++++++++++++++++++++----
+ mm/vmscan.c            | 13 +++++++++----
+ 4 files changed, 44 insertions(+), 8 deletions(-)
 
-diff --git a/mm/huge_memory.c b/mm/huge_memory.c
-index 6f58bd00de16..fbbe0543dbdb 100644
---- a/mm/huge_memory.c
-+++ b/mm/huge_memory.c
-@@ -2455,7 +2455,7 @@ bool madvise_free_huge_pmd(struct mmu_gather *tlb, struct vm_area_struct *vma,
+diff --git a/include/linux/mmzone.h b/include/linux/mmzone.h
+index 3b89227cb821..9f1bd38da2ad 100644
+--- a/include/linux/mmzone.h
++++ b/include/linux/mmzone.h
+@@ -1467,10 +1467,16 @@ enum {
+ 	 */
+ 	ZONELIST_NOFALLBACK,	/* zonelist without fallback (__GFP_THISNODE) */
+ 	ZONELIST_PRIVATE,	/* local private-node access, no fallback */
++	ZONELIST_RECLAIM,	/* all reclaim-capable nodes */
+ #endif
+ 	MAX_ZONELISTS
+ };
  
- 	folio = pmd_folio(orig_pmd);
++#ifndef CONFIG_NUMA
++/* Without NUMA, the fallback zonelist covers all reclaim-capable memory. */
++#define ZONELIST_RECLAIM	ZONELIST_FALLBACK
++#endif
++
+ /*
+  * This struct contains information about a zone in a zonelist. It is stored
+  * here to avoid dereferences into large structures and lookups of tables
+diff --git a/mm/mm_init.c b/mm/mm_init.c
+index 27e8251de95d..df9fcc214a80 100644
+--- a/mm/mm_init.c
++++ b/mm/mm_init.c
+@@ -77,6 +77,7 @@ static const char * const zonelist_names[] __initconst = {
+ #ifdef CONFIG_NUMA
+ 	[ZONELIST_NOFALLBACK] = "thisnode",
+ 	[ZONELIST_PRIVATE] = "private",
++	[ZONELIST_RECLAIM] = "reclaim",
+ #endif
+ };
+ static_assert(ARRAY_SIZE(zonelist_names) == MAX_ZONELISTS);
+diff --git a/mm/page_alloc.c b/mm/page_alloc.c
+index a092b719bb70..1db222367a41 100644
+--- a/mm/page_alloc.c
++++ b/mm/page_alloc.c
+@@ -6058,9 +6058,11 @@ static void build_node_zonelist(pg_data_t *pgdat, const nodemask_t *candidates,
+ 	nodemask_t used_mask = NODE_MASK_NONE;
+ 	int local_node = pgdat->node_id;
+ 	int prev_node = local_node;
++	bool fallback = zlidx == ZONELIST_FALLBACK;
+ 	int node;
  
--	if (!folio_is_common_memory(folio))
-+	if (!folio_allows_reclaim(folio))
- 		goto out;
+-	pr_info("Fallback order for Node %d: ", local_node);
++	if (fallback)
++		pr_info("Fallback order for Node %d: ", local_node);
  
- 	/*
-diff --git a/mm/internal.h b/mm/internal.h
-index ac7bc0873ff4..4904aa1e4f98 100644
---- a/mm/internal.h
-+++ b/mm/internal.h
-@@ -103,6 +103,13 @@ static inline bool page_is_common_memory(struct page *page)
- 	return folio_is_common_memory(page_folio(page));
+ 	while ((node = find_next_best_node_in(local_node, &used_mask,
+ 					      candidates)) >= 0) {
+@@ -6069,18 +6071,20 @@ static void build_node_zonelist(pg_data_t *pgdat, const nodemask_t *candidates,
+ 		 * So adding penalty to the first node in same
+ 		 * distance group to make it round-robin.
+ 		 */
+-		if (node_distance(local_node, node) !=
++		if (fallback && node_distance(local_node, node) !=
+ 		    node_distance(local_node, prev_node))
+ 			node_load[node] += 1;
+ 
+ 		zonerefs += build_zonerefs_node(NODE_DATA(node), zonerefs);
+-		pr_cont("%d ", node);
++		if (fallback)
++			pr_cont("%d ", node);
+ 		prev_node = node;
+ 	}
+ 
+ 	zonerefs->zone = NULL;
+ 	zonerefs->zone_idx = 0;
+-	pr_cont("\n");
++	if (fallback)
++		pr_cont("\n");
  }
  
-+/* May reclaim act on this folio's memory? */
-+static inline bool folio_allows_reclaim(struct folio *folio)
+ static void update_policy_zone(pg_data_t *pgdat)
+@@ -6093,6 +6097,24 @@ static void update_policy_zone(pg_data_t *pgdat)
+ 	}
+ }
+ 
++static void build_reclaim_zonelist(pg_data_t *pgdat)
 +{
-+	return !folio_is_zone_device(folio) &&
-+	       node_state(folio_nid(folio), N_MEMORY_RECLAIM);
++	struct zonelist *lists = pgdat->node_zonelists;
++
++	/*
++	 * Preserve the exact fallback order when the candidates match: a second
++	 * build reads the node_load penalties the fallback build just added.
++	 */
++	if (nodes_equal(node_states[N_MEMORY_RECLAIM],
++			node_states[N_MEMORY_COMMON])) {
++		lists[ZONELIST_RECLAIM] = lists[ZONELIST_FALLBACK];
++		return;
++	}
++
++	build_node_zonelist(pgdat, &node_states[N_MEMORY_RECLAIM],
++			    ZONELIST_RECLAIM);
 +}
 +
- /* mm/vmscan.c */
- unsigned long zone_reclaimable_pages(struct zone *zone);
- unsigned long try_to_free_pages(struct zonelist *zonelist, int order,
-diff --git a/mm/madvise.c b/mm/madvise.c
-index fca470f8467b..1d7f5f87eb2b 100644
---- a/mm/madvise.c
-+++ b/mm/madvise.c
-@@ -444,7 +444,7 @@ static int madvise_cold_or_pageout_pte_range(pmd_t *pmd,
- 		if (!folio)
- 			goto huge_unlock;
+ static void build_zonelists(pg_data_t *pgdat)
+ {
+ 	int nid = pgdat->node_id;
+@@ -6103,6 +6125,8 @@ static void build_zonelists(pg_data_t *pgdat)
+ 			     node_state(nid, N_MEMORY_COMMON));
+ 	build_local_zonelist(pgdat, ZONELIST_PRIVATE,
+ 			     node_state(nid, N_MEMORY_PRIVATE));
++	build_reclaim_zonelist(pgdat);
++
+ 	if (node_state(nid, N_MEMORY_COMMON))
+ 		update_policy_zone(pgdat);
+ }
+diff --git a/mm/vmscan.c b/mm/vmscan.c
+index d244e51e4fdd..5b2aa45d00e3 100644
+--- a/mm/vmscan.c
++++ b/mm/vmscan.c
+@@ -7389,6 +7389,11 @@ unsigned long try_to_free_pages(struct zonelist *zonelist, int order,
  
--		if (!folio_is_common_memory(folio))
-+		if (!folio_allows_reclaim(folio))
- 			goto huge_unlock;
+ #ifdef CONFIG_MEMCG
  
- 		/* Do not interfere with other mappings of this folio */
-@@ -523,7 +523,7 @@ static int madvise_cold_or_pageout_pte_range(pmd_t *pmd,
- 			continue;
++static struct zonelist *node_reclaim_zonelist(int nid)
++{
++	return &NODE_DATA(nid)->node_zonelists[ZONELIST_RECLAIM];
++}
++
+ unsigned long try_to_free_mem_cgroup_pages(struct mem_cgroup *memcg,
+ 					   unsigned long nr_pages,
+ 					   gfp_t gfp_mask,
+@@ -7411,11 +7416,11 @@ unsigned long try_to_free_mem_cgroup_pages(struct mem_cgroup *memcg,
+ 		.proactive = !!(reclaim_options & MEMCG_RECLAIM_PROACTIVE),
+ 	};
+ 	/*
+-	 * Traverse the ZONELIST_FALLBACK zonelist of the current node to put
+-	 * equal pressure on all the nodes. This is based on the assumption that
+-	 * the reclaim does not bail out early.
++	 * Traverse the ZONELIST_RECLAIM zonelist of the current node to put
++	 * equal pressure on all the reclaim-capable nodes. This is based on
++	 * the assumption that the reclaim does not bail out early.
+ 	 */
+-	struct zonelist *zonelist = node_zonelist(numa_node_id(), sc.gfp_mask);
++	struct zonelist *zonelist = node_reclaim_zonelist(numa_node_id());
  
- 		folio = vm_normal_folio(vma, addr, ptent);
--		if (!folio || !folio_is_common_memory(folio))
-+		if (!folio || !folio_allows_reclaim(folio))
- 			continue;
- 
- 		/*
-@@ -778,7 +778,7 @@ static int madvise_free_pte_range(pmd_t *pmd, unsigned long addr,
- 		}
- 
- 		folio = vm_normal_folio(vma, addr, ptent);
--		if (!folio || !folio_is_common_memory(folio))
-+		if (!folio || !folio_allows_reclaim(folio))
- 			continue;
- 
- 		/*
+ 	set_task_reclaim_state(current, &sc.reclaim_state);
+ 	trace_mm_vmscan_memcg_reclaim_begin(&sc, memcg);
 
 -- 
 2.56.1
