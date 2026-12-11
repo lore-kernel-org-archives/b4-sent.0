@@ -1,11 +1,11 @@
 From: "Gregory Price (Meta)" <gourry@gourry.net>
-Date: Fri, 11 Dec 2026 02:05:30 -0500
-Subject: [PATCH v7 44/65] mm/page_alloc: add an alloc_flags-aware folio
- allocator
+Date: Fri, 11 Dec 2026 02:05:31 -0500
+Subject: [PATCH v7 45/65] mm/page_alloc: fall back when a bind policy's
+ nodes become private
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261211-private-numa-nodes-v7-44-1be29f58c80f@gourry.net>
+Message-Id: <20261211-private-numa-nodes-v7-45-1be29f58c80f@gourry.net>
 References: <20261211-private-numa-nodes-v7-0-1be29f58c80f@gourry.net>
 In-Reply-To: <20261211-private-numa-nodes-v7-0-1be29f58c80f@gourry.net>
 To: Yury Norov <yury.norov@gmail.com>, 
@@ -64,82 +64,87 @@ Cc: linux-kernel@vger.kernel.org, linux-mm@kvack.org,
  driver-core@lists.linux.dev, damon@lists.linux.dev, 
  linux-pm@vger.kernel.org, linux-fsdevel@vger.kernel.org, 
  cgroups@vger.kernel.org, nvdimm@lists.linux.dev, 
- linux-kselftest@vger.kernel.org, 
- Brendan Jackman <brendan.jackman@google.com>
+ linux-kselftest@vger.kernel.org
 X-Mailer: b4 0.14.3
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1796972717; l=2353;
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1796972717; l=2717;
  i=gourry@gourry.net; s=20261120; h=from:subject:message-id;
- bh=BaCTAMqzNZpBActCglRN9bRwKA+E6RTKET2NkMMYyYE=;
- b=0VaHmVaQDZfIsF0A8ikGQA2eAo2t4+1QwUeGrmHvPxqEAryiJB28JEa0pW4yWWJWVQELDgmPg
- F4ZBCOh5YecAtzYo3ebQrXOlCEhFpireKf2p0364zh73704lWMRL7AY
+ bh=mEITiHLB+F83aE6zb2Ns2lz8BAAOkekiS7FLB5xAH8E=;
+ b=KacfUxTS/3+Gb45taM6UEeD+Y5TDH9gdd3Y56qec8pgss2Qho73LD8ltEX7NtQDueq4L23Fjm
+ dl+R7N7UJRNAYJRWqydGklGHMgotHl0CBntQrcXN8Y+OHaSTWq/Y3De
 X-Developer-Key: i=gourry@gourry.net; a=ed25519;
  pk=BZWDlx4htkR5KcvGjGtSDfx1tM0E5dlyBR43FEhjWVc=
 X-Endpoint-Received: by B4 Relay for gourry@gourry.net/20261120 with auth_id=1586
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-From: Brendan Jackman <brendan.jackman@google.com>
+Memory hotplug can make a node private after a bind policy naming it
+was created. A static bind policy, a shared memory policy, or any bind
+policy without cpusets is not rebound when the node's memory is
+removed, so it still names the node when the node returns as private
+memory.
 
-The low-level page allocator accepts explicit allocator behavior flags,
-but the folio helper hard-codes ALLOC_DEFAULT.
+The common zonelists hold no private node, so a policy naming only such
+nodes leaves the allocation no zone to use. The nodemask still
+intersects the cpuset, so the ordinary cpuset retry check keeps it.
 
-Add an MM-internal folio allocator that accepts alloc_flags. Keep the
-exported __folio_alloc_noprof() interface as an ALLOC_DEFAULT wrapper.
+Result: The fault is retried infinitely without a usable zone.
 
-No functional change intended.
+Let alloc_constraints_unreachable() treat a nodemask that names a private
+node like a private request: once no node in the zonelist is in the
+nodemask and allowed by the cpuset, drop the nodemask and allocate from
+common memory.
 
-Signed-off-by: Brendan Jackman <brendan.jackman@google.com>
-Signed-off-by: Gregory Price <gourry@gourry.net>
+(side note: this is a sashiko bug fix, if we decide that this
+ kind of common<->private transition should WARN instead, then
+ some of these corner conditions can be removed).
+
+Signed-off-by: Gregory Price (Meta) <gourry@gourry.net>
 ---
- mm/page_alloc.c | 14 +++++++++++---
- mm/page_alloc.h |  6 ++++++
- 2 files changed, 17 insertions(+), 3 deletions(-)
+ mm/page_alloc.c | 13 ++++++++-----
+ 1 file changed, 8 insertions(+), 5 deletions(-)
 
 diff --git a/mm/page_alloc.c b/mm/page_alloc.c
-index 927059cdcffc..7d8ece0132ed 100644
+index 7d8ece0132ed..41d89028826d 100644
 --- a/mm/page_alloc.c
 +++ b/mm/page_alloc.c
-@@ -5642,13 +5642,21 @@ struct page *alloc_pages_node_noprof(int nid, gfp_t gfp_mask, unsigned int order
- }
- EXPORT_SYMBOL(alloc_pages_node_noprof);
- 
--struct folio *__folio_alloc_noprof(gfp_t gfp, unsigned int order, int preferred_nid,
--		nodemask_t *nodemask)
-+struct folio *__folio_alloc_flags_noprof(gfp_t gfp, unsigned int order,
-+		int preferred_nid, nodemask_t *nodemask,
-+		unsigned int alloc_flags)
- {
- 	struct page *page = __alloc_pages_noprof(gfp | __GFP_COMP, order,
--					preferred_nid, nodemask, ALLOC_DEFAULT);
-+					preferred_nid, nodemask, alloc_flags);
- 	return page_rmappable_folio(page);
- }
-+
-+struct folio *__folio_alloc_noprof(gfp_t gfp, unsigned int order,
-+		int preferred_nid, nodemask_t *nodemask)
-+{
-+	return __folio_alloc_flags_noprof(gfp, order, preferred_nid, nodemask,
-+					 ALLOC_DEFAULT);
-+}
- EXPORT_SYMBOL(__folio_alloc_noprof);
+@@ -4746,17 +4746,20 @@ should_reclaim_retry(gfp_t gfp_mask, unsigned order,
  
  /*
-diff --git a/mm/page_alloc.h b/mm/page_alloc.h
-index 3dd73ce641b5..dd031f5f4b41 100644
---- a/mm/page_alloc.h
-+++ b/mm/page_alloc.h
-@@ -279,6 +279,12 @@ struct page *__alloc_pages_noprof(gfp_t gfp, unsigned int order, int preferred_n
- 		nodemask_t *nodemask, unsigned int alloc_flags);
- #define __alloc_pages(...)			alloc_hooks(__alloc_pages_noprof(__VA_ARGS__))
+  * Whether the slowpath must drop its placement constraints to make progress.
+- * A private request is unreachable once no node in its zonelist is in its
+- * nodemask and allowed by the cpuset.
++ * For a private zonelist or a nodemask that includes a private node, check
++ * for a zone that the nodemask and cpuset both allow.
+  */
+ static bool alloc_constraints_unreachable(gfp_t gfp,
+ 					  const struct alloc_context *ac)
+ {
+-	bool private_zlist;
++	bool private_zlist, private_node;
+ 	struct zoneref *z;
+ 	struct zone *zone;
  
-+struct folio *__folio_alloc_flags_noprof(gfp_t gfp, unsigned int order,
-+		int preferred_nid, nodemask_t *nodemask,
-+		unsigned int alloc_flags);
-+#define __folio_alloc_flags(...) \
-+	alloc_hooks(__folio_alloc_flags_noprof(__VA_ARGS__))
-+
- extern void zone_pcp_reset(struct zone *zone);
- extern void zone_pcp_disable(struct zone *zone);
- extern void zone_pcp_enable(struct zone *zone);
+ 	private_zlist = ac->alloc_flags & ALLOC_ZONELIST_PRIVATE;
++	private_node = ac->nodemask &&
++		       nodes_intersects(*ac->nodemask,
++					node_states[N_MEMORY_PRIVATE]);
+ 
+ 	/*
+ 	 * It's possible that cpuset's mems_allowed and the nodemask from
+@@ -4769,12 +4772,12 @@ static bool alloc_constraints_unreachable(gfp_t gfp,
+ 	 * when it does not intersect with the cpuset restrictions) or the
+ 	 * caller can deal with a violated nodemask.
+ 	 */
+-	if (!private_zlist)
++	if (!private_zlist && !private_node)
+ 		return cpusets_enabled() && ac->nodemask &&
+ 		       !cpuset_nodemask_valid_mems_allowed(ac->nodemask);
+ 
+ 	/* A strict local private request keeps its allocation domain. */
+-	if (gfp & __GFP_THISNODE)
++	if (private_zlist && (gfp & __GFP_THISNODE))
+ 		return false;
+ 
+ 	/*
 
 -- 
 2.56.1
