@@ -1,16 +1,13 @@
 From: Minhang Zhang <sesame_h@qq.com>
-Subject: [PATCH v4 0/3] KVM: arm64: Require RAS support and fix guest
- RAS/MTE state
-Date: Fri, 11 Dec 2026 14:32:26 +0800
-Message-Id: <20261211-kvmarm-resend-v2-20261208-v4-0-a0e7d79a6ac0@qq.com>
+Date: Fri, 11 Dec 2026 14:32:27 +0800
+Subject: [PATCH v4 1/3] KVM: arm64: Mandate CONFIG_ARM64_RAS_EXTN for KVM
+ support
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-X-B4-Tracking: v=1; b=H4sIAPqYG2sC/42OzQ7CIBCEX6XhLIbSQosn38N44GexxJRaMETT9
- N2FJvZovO3szn4zC4oQHER0qhYUILnoJp9Fe6iQHqS/AXYma0QJ5TUlPb6nUYYRB4jgDU4U7xc
- NghlliLSUofz/CGDda2NfrlkrGQGrIL0eCjG1uGyKc3DxOYX3ViLR4v/miR95eSbYMM57ZUTHR
- X2e56OeRlTCUvM3pskYaxmzndV1R8SOWdf1A+fRqMsgAQAA
-X-Change-ID: 20261208-kvmarm-resend-v2-20261208-ce95dbd0af25
+Message-Id: <20261211-kvmarm-resend-v2-20261208-v4-1-a0e7d79a6ac0@qq.com>
+References: <20261211-kvmarm-resend-v2-20261208-v4-0-a0e7d79a6ac0@qq.com>
+In-Reply-To: <20261211-kvmarm-resend-v2-20261208-v4-0-a0e7d79a6ac0@qq.com>
 To: Marc Zyngier <maz@kernel.org>, Oliver Upton <oupton@kernel.org>, 
  Cornelia Huck <cohuck@redhat.com>
 Cc: Fuad Tabba <fuad.tabba@linux.dev>, Joey Gouly <joey.gouly@arm.com>, 
@@ -23,71 +20,50 @@ Cc: Fuad Tabba <fuad.tabba@linux.dev>, Joey Gouly <joey.gouly@arm.com>,
  kvmarm@lists.linux.dev, stable@vger.kernel.org, 
  Minhang Zhang <zhangminhang@kylinos.cn>
 X-Mailer: b4 0.14.3
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1796970749; l=2599;
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1796970749; l=1276;
  i=sesame_h@qq.com; s=20261208-kvmarm-qq; h=from:subject:message-id;
- bh=2YHaT4Mi5YZRW//aDi+/Qy7glJp/o4ZvImCE1gaqZag=;
- b=EzDilHA7vzhnhLGvOxbLUUMWU9qR3BAMVLdeKkBe2QDbgAMT/W9KyDFGnfDTPe+9kBi+zoOwm
- S5HWc8rZc6OANtk8LkU4MANo35gdZjp+ECaZQZwIy0AsYXNnwRGn+I3
+ bh=r0vH21d9kL3/hX1isUlmCknwo2eDn35wSem7eJzs818=;
+ b=UPN28zH6pcRgycLTX+KPgUn36KCT2LcEOcaDAHZsaxmHwBI0kNdM939LJM39+kqkun+huj1mF
+ uHTHf+93ug+DVxl7jKgxBJywDFnzh8PXvcdGX/uZQ42DcAx8v1UbJSl
 X-Developer-Key: i=sesame_h@qq.com; a=ed25519;
  pk=3LJtvnpnyAoAfSPUlwnVpl5KvsgRTVX/LO+lD7i9MMU=
 X-Endpoint-Received: by B4 Relay for sesame_h@qq.com/20261208-kvmarm-qq with auth_id=1795
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-This revision retains Marc Zyngier's Kconfig replacement for the two
-RAS patches from v3, and adds a separate guest-only VDISR_EL2 discard
-fix. Marc's authorship and original commit message are preserved in
-patch 1.
+From: Marc Zyngier <maz@kernel.org>
 
-Patch 2 discards deferred error state when FEAT_RAS is hidden from the
-VM: it skips saving VDISR_EL2 on exit and explicitly writes zero on the
-next entry. The condition is limited to guest contexts because nVHE
-uses the same helpers for the host. The userspace register interface
-and vSError injection are unchanged.
+When running on HW that supports FEAT_RAS without in-kernel support for
+it, we end-up in the weird situation where some registers need to be
+trapped because the guest cannot be shown any of the FEAT_RAS registers,
+but the kernel doesn't know how to do that since CONFIG_ARM64_RAS_EXTN
+is not selected. Bad emulation and side channels follow.
 
-Patch 3 is the existing MTE_frac fix, unchanged, with Fuad Tabba's
-Reviewed-by retained. The three patches address separate changes.
+Rather than going after each and every register and complicate the code
+to deal with this nonsense, mandate CONFIG_ARM64_RAS_EXTN when KVM is
+enabled. Snowflakes that can't stomach the added kernel code can disable
+KVM altogether, and I get some peace of mind.
 
-Changes in v4:
-- Drop the v3 RAS trapping and host_has_ras() snapshot implementation.
-- Carry Marc's Kconfig fix requiring ARM64_RAS_EXTN for KVM.
-- Add a separate guest-only VDISR_EL2 discard fix; retain host handling.
-- Keep the MTE_frac fix unchanged, as patch 3.
-- v3: https://lore.kernel.org/r/20261209-kvmarm-resend-v2-20261208-v3-0-ff55f7fc1709@qq.com
-
-Validation on Linux 7.4-rc5 (fe6ff8d5d675):
-- CONFIG_KVM=y forces CONFIG_ARM64_RAS_EXTN=y; with CONFIG_KVM=n,
-  CONFIG_ARM64_RAS_EXTN can remain disabled.
-- Built arch/arm64/kvm/ with CONFIG_ARM64_MTE=y and =n, including
-  the VHE system-register object and nVHE aggregate.
-- Native tests using the source-extracted VDISR functions passed 2048
-  configuration combinations and 12288 original/candidate comparisons,
-  including a simulated two-VM alternation. This is a fake-register
-  branch test, not a real KVM or hardware test.
-- No full-kernel link, guest runtime, pKVM runtime, hardware SError,
-  ONE_REG ioctl or migration testing was performed.
-
-The VDISR work followed the review request to discard state for
-guests that do not expose RAS while preserving host state; its branch
-tests used source extraction and simulated register accesses.
-AI assistance was used for analysis, implementation.
-
+Reported-by: Minhang Zhang <zhangminhang@kylinos.cn>
+Signed-off-by: Marc Zyngier <maz@kernel.org>
+Signed-off-by: Minhang Zhang <zhangminhang@kylinos.cn>
+Cc: stable@vger.kernel.org
 ---
-Marc Zyngier (1):
-      KVM: arm64: Mandate CONFIG_ARM64_RAS_EXTN for KVM support
+ arch/arm64/kvm/Kconfig | 1 +
+ 1 file changed, 1 insertion(+)
 
-Minhang Zhang (2):
-      KVM: arm64: Discard guest deferred errors when RAS is hidden
-      KVM: arm64: Only clamp MTE_frac when the VM has MTE
+diff --git a/arch/arm64/kvm/Kconfig b/arch/arm64/kvm/Kconfig
+index cecea0820e52..ed574d42700d 100644
+--- a/arch/arm64/kvm/Kconfig
++++ b/arch/arm64/kvm/Kconfig
+@@ -34,6 +34,7 @@ menuconfig KVM
+ 	select GUEST_PERF_EVENTS if PERF_EVENTS
+ 	select KVM_GUEST_MEMFD
+ 	select KVM_GENERIC_PRE_FAULT_MEMORY
++	select ARM64_RAS_EXTN
+ 	help
+ 	  Support hosting virtualized guest machines.
+ 
 
- arch/arm64/kvm/Kconfig                     | 1 +
- arch/arm64/kvm/hyp/include/hyp/sysreg-sr.h | 8 +++++++-
- arch/arm64/kvm/sys_regs.c                  | 3 ++-
- 3 files changed, 10 insertions(+), 2 deletions(-)
----
-base-commit: fe6ff8d5d675c01793b9f051d16055dd4aa75244
-change-id: 20261208-kvmarm-resend-v2-20261208-ce95dbd0af25
-
-Best regards,
 -- 
-Minhang Zhang <sesame_h@qq.com>
+2.25.1
 
