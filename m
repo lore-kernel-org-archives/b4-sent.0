@@ -1,77 +1,78 @@
-From: =?utf-8?q?St=C3=A9phane_Grosjean?= <s.grosjean@peak-system.fr>
-Date: Fri, 11 Dec 2026 16:30:56 +0100
-Subject: [PATCH v10 15/15] can: peak_usb: don't send uninitialized heap
- bytes in restart commands
+From: =?utf-8?q?Jessica_H=C3=B6ck?= <thedirtypanda001@gmail.com>
+Date: Fri, 11 Dec 2026 16:44:45 +0100
+Subject: [PATCH] rust: sync: aref: document SAFETY comments in
+ ARef::into_raw doctest
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 8bit
-Message-Id: <20261211-canfd_check_channel_idx-v10-15-dae38e6429e4@peak-system.fr>
-References: <20261211-canfd_check_channel_idx-v10-0-dae38e6429e4@peak-system.fr>
-In-Reply-To: <20261211-canfd_check_channel_idx-v10-0-dae38e6429e4@peak-system.fr>
-To: Marc Kleine-Budde <mkl@pengutronix.de>, 
- Vincent Mailhol <mailhol@kernel.org>, 
- Wolfgang Grandegger <wg@grandegger.com>, 
- =?utf-8?q?St=C3=A9phane_Grosjean?= <s.grosjean@peak-system.fr>, 
- Dan Carpenter <error27@gmail.com>, Lukas Magel <lukas.magel@posteo.net>
-Cc: linux-can@vger.kernel.org, linux-kernel@vger.kernel.org, 
- Tristan Madani <tristmd@gmail.com>, 
- Tristan Madani <tristan@talencesecurity.com>, 
- =?utf-8?q?Stefan_G=C3=BCnther?= <stefangun@pm.me>, 
- Joas Antonio dos Santos <joasantonio108@gmail.com>, stable@vger.kernel.org
-X-Mailer: b4 0.14.3
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1797003072; l=1833;
- i=s.grosjean@peak-system.fr; s=20261020; h=from:subject:message-id;
- bh=Wg+E/3MR+WPZf2AOmrKxsAjmBJIU9woP8WtHX1HVtss=;
- b=0kt1+UbNCMEkYDP1JDHMD6Ls/qOa3VNBfui0ZpY8qPhBQ1VmQBOnlJ7K7Pkfz6KKRRggJHnDv
- C6BjF43lwXIC92jfDpGrhlMyrtzI5XB4xUjB7qimsAO8XmmxOjqVR5I
-X-Developer-Key: i=s.grosjean@peak-system.fr; a=ed25519;
- pk=bP7QV2zvvAKAfConZlUOGKGEcXL64SNUpVUm++Ai+/c=
-X-Endpoint-Received: by B4 Relay for s.grosjean@peak-system.fr/20261020 with auth_id=1250
+Message-Id: <20261211-my-rust-work-v1-1-7e4f5a6a0f6e@gmail.com>
+X-B4-Tracking: v=1; b=H4sIAGwaHGsC/6tWKk4tykwtVrJSqFYqSi3LLM7MzwNyDHUUlJIzE
+ vPSU3UzU4B8JSMDIzNDI0ND3dxK3aLS4hLd8vyibF0zi0Rjs5Rkc6NUE1MloJaCotS0zAqwcdG
+ xEH5xaVJWanIJyAyl2loAyS6M4HAAAAA=
+X-Change-ID: 20261211-my-rust-work-68a36dc72e45
+To: Boqun Feng <boqun@kernel.org>, Gary Guo <gary@garyguo.net>, 
+ Alice Ryhl <aliceryhl@google.com>, Lyude Paul <lyude@redhat.com>, 
+ Daniel Almeida <daniel.almeida@collabora.com>, 
+ =?utf-8?q?Onur_=C3=96zkan?= <work@onurozkan.dev>, 
+ Miguel Ojeda <ojeda@kernel.org>, 
+ =?utf-8?q?Bj=C3=B6rn_Roy_Baron?= <bjorn3_gh@protonmail.com>, 
+ Benno Lossin <lossin@kernel.org>, Andreas Hindborg <a.hindborg@kernel.org>, 
+ Trevor Gross <tmgross@umich.edu>, Danilo Krummrich <dakr@kernel.org>, 
+ Tamir Duberstein <tamird@kernel.org>, 
+ Alexandre Courbot <acourbot@nvidia.com>
+Cc: linux-kernel@vger.kernel.org, rust-for-linux@vger.kernel.org, 
+ =?utf-8?q?Jessica_H=C3=B6ck?= <thedirtypanda001@gmail.com>
+X-Mailer: b4 0.16.0
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1797004067; l=1710;
+ i=thedirtypanda001@gmail.com; h=from:subject:message-id;
+ bh=HJ40bGsuh+0Vs7XZbVJVEmFweZOVI8Rd4ATsA3SlX9Y=;
+ b=dAoJp4xy8KJ6xIpEEcoc9xvC8t2a7IfvkcCroUa9BPi1gfIu1vLrosObLE1opOQrioW4rmdge
+ 9uBqaTcdBF8BwN34w15bopwVV7VlNZzhS48XHsVfFjoWtr0BVJJET01
+X-Developer-Key: i=thedirtypanda001@gmail.com; a=ed25519;
+ pk=r3RWSQDcZ1ZPSZzOZaryoWMxxfJPBDViV6zfaRNeO6Q=
+X-Endpoint-Received: by B4 Relay for thedirtypanda001@gmail.com/default with auth_id=1840
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-peak_usb_restart() allocates the buffer of the asynchronous restart
-command with kmalloc(), and lets the dev_restart_async() callback of
-the adapter build the command in it. None of these callbacks fills the
-whole part of the buffer that it sends to the device:
+Replace the placeholder `// SAFETY: TODO.` comments in the
+`ARef::into_raw` doctest with explicit safety justifications explaining
+the zero-sized type and lifetime invariants of `Empty`.
 
-- pcan_usb_restart_async() sets 3 of the PCAN_USB_CMD_LEN (16) bytes
-  that it sends;
-- pcan_usb_pro_restart_async() builds an 8-byte message, but sends the
-  whole PCAN_USB_MAX_CMD_LEN (32) bytes buffer;
-- pcan_usb_fd_build_restart_cmd() leaves the unused field of
-  struct pucan_wr_err_cnt and the args of the final struct
-  pucan_command unset.
-
-Uninitialized heap bytes are thus sent to the device each time a
-channel is restarted after bus off.
-
-Allocate the buffer with kzalloc(), so that the unset bytes are zero,
-as for the other command buffers of the driver.
-
-Found while checking the other adapters for the uninitialized command
-bytes reported by Sashiko AI review.
-
-Fixes: bb4785551f64 ("can: usb: PEAK-System Technik USB adapters driver core")
-Cc: stable@vger.kernel.org
-Signed-off-by: Stéphane Grosjean <s.grosjean@peak-system.fr>
+Signed-off-by: Jessica Höck <thedirtypanda001@gmail.com>
 ---
- drivers/net/can/usb/peak_usb/pcan_usb_core.c | 2 +-
- 1 file changed, 1 insertion(+), 1 deletion(-)
+ rust/kernel/sync/aref.rs | 7 +++++--
+ 1 file changed, 5 insertions(+), 2 deletions(-)
 
-diff --git a/drivers/net/can/usb/peak_usb/pcan_usb_core.c b/drivers/net/can/usb/peak_usb/pcan_usb_core.c
-index 8767af1d048f..398dccb9f37e 100644
---- a/drivers/net/can/usb/peak_usb/pcan_usb_core.c
-+++ b/drivers/net/can/usb/peak_usb/pcan_usb_core.c
-@@ -728,7 +728,7 @@ static int peak_usb_restart(struct peak_usb_device *dev)
- 		return -ENOMEM;
- 
- 	/* also allocate enough space for the commands to send */
--	buf = kmalloc(PCAN_USB_MAX_CMD_LEN, GFP_ATOMIC);
-+	buf = kzalloc(PCAN_USB_MAX_CMD_LEN, GFP_ATOMIC);
- 	if (!buf) {
- 		usb_free_urb(urb);
- 		return -ENOMEM;
+diff --git a/rust/kernel/sync/aref.rs b/rust/kernel/sync/aref.rs
+index 9983ee085..7637fe721 100644
+--- a/rust/kernel/sync/aref.rs
++++ b/rust/kernel/sync/aref.rs
+@@ -129,7 +129,8 @@ pub unsafe fn from_raw(ptr: NonNull<T>) -> Self {
+     ///
+     /// struct Empty {}
+     ///
+-    /// # // SAFETY: TODO.
++    /// # // SAFETY: `Empty` is a zero-sized type with no destructor, and in this example the
++    /// # // instance outlives all `ARef<Empty>` references to it.
+     /// unsafe impl AlwaysRefCounted for Empty {
+     ///     fn inc_ref(&self) {}
+     ///     unsafe fn dec_ref(_obj: NonNull<Self>) {}
+@@ -137,7 +138,9 @@ pub unsafe fn from_raw(ptr: NonNull<T>) -> Self {
+     ///
+     /// let mut data = Empty {};
+     /// let ptr = NonNull::<Empty>::new(&mut data).unwrap();
+-    /// # // SAFETY: TODO.
++    /// # // SAFETY: `ptr` points to a valid `Empty` instance (whose refcount operations are
++    /// # // no-ops), and `data` is not accessed directly until ownership is reclaimed via
++    /// # // `into_raw`.
+     /// let data_ref: ARef<Empty> = unsafe { ARef::from_raw(ptr) };
+     /// let raw_ptr: NonNull<Empty> = ARef::into_raw(data_ref);
+     ///
 
--- 
-2.53.0
+---
+base-commit: 47af928073f8a29c20925e6a78beabc5b654724e
+change-id: 20261211-my-rust-work-68a36dc72e45
+
+Best regards,
+--  
+Jessica Höck <thedirtypanda001@gmail.com>
 
