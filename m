@@ -1,104 +1,131 @@
-From: Jonathan Bastari Thamrin <thamrinjonathan@gmail.com>
-Date: Fri, 11 Dec 2026 16:58:24 +0700
-Subject: =?utf-8?q?=5BPATCH_net=5D_vsock/virtio=3A_account_TX_skbs_to_the?=
- =?utf-8?q?_sender=E2=80=99s_memcg?=
+From: Daniel Turull <daniel.turull@ericsson.com>
+Date: Fri, 11 Dec 2026 11:19:17 +0100
+Subject: [PATCH v3] contributor-guide/submit-changes.rst: document sending
+ patches via B4 Relay
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
-Content-Transfer-Encoding: 8bit
-Message-Id: <20261211-vsock-l2-v1-1-762f8b038216@gmail.com>
-X-B4-Tracking: v=1; b=H4sIAAAAAAAC/x3MMQqAMAxA0atIZgtNlA5eRRwkRg1KK62IUHp3i
- +ODz8+QJKokGJoMUR5NGnwFtg3wPvtNjC7VQJYcEqJ5UuDDnGTYOlqxR+ZOoOZXlFXffzWClxu
- mUj5MMoZ9XwAAAA==
-X-Change-ID: 20261211-vsock-l2-c062f141cc3e
-To: Stefan Hajnoczi <stefanha@redhat.com>, 
- Stefano Garzarella <sgarzare@redhat.com>, 
- Bobby Eshleman <bobbyeshleman@meta.com>, 
- "Michael S. Tsirkin" <mst@redhat.com>, Jason Wang <jasowangio@gmail.com>, 
- =?utf-8?q?Eugenio_P=C3=A9rez?= <eperezma@redhat.com>, 
- Xuan Zhuo <xuanzhuo@linux.alibaba.com>, 
- "David S. Miller" <davem@davemloft.net>, Eric Dumazet <edumazet@kernel.org>, 
- Jakub Kicinski <kuba@kernel.org>, Paolo Abeni <pabeni@redhat.com>, 
- Willem de Bruijn <willemb@google.com>, Simon Horman <horms@kernel.org>
-Cc: virtualization@lists.linux.dev, kvm@vger.kernel.org, 
- netdev@vger.kernel.org, stable@vger.kernel.org, 
- Jonathan Bastari Thamrin <thamrinjonathan@gmail.com>
-X-Mailer: b4 0.14.3
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1796983106; l=2931;
- i=thamrinjonathan@gmail.com; s=20261102; h=from:subject:message-id;
- bh=5/vffhcO9PWjpYMlmfNqtPoZuRAVocpcFHWAGOFil6o=;
- b=bcdMCboiv0YVPAf8P/q1chyh8cfWYCc27jQBMddiIJI0512c5r4DjpKm2FDuVD8KQwstNutnd
- irMyHwiijNjC+AD0Vb9taDQ/iKByxKhwKfATCFENBj1TP1GtlhyzrBC
-X-Developer-Key: i=thamrinjonathan@gmail.com; a=ed25519;
- pk=mr0q5PZVaUIrv8WvTxIfK7QVcAiRSYI8hOByBQL1ZRo=
-X-Endpoint-Received: by B4 Relay for thamrinjonathan@gmail.com/20261102 with auth_id=1383
+Content-Transfer-Encoding: 7bit
+Message-Id: <20261211-b4-send-v3-1-324103733d2a@ericsson.com>
+X-B4-Tracking: v=1; b=H4sIACXOG2sC/3WOzQ7CIBAGX8VwFgNb3FZPvofxUH60mAiGrUTT9
+ N2FetN4/JKZ2Z0YueQdsf1qYsllTz6GMpr1ipmhDxfHvS2bgQCUIFquFScXLDeoeyWEgm0nWKH
+ vyZ39cykdT59ND311Zqx6JQZPY0yv5VSWlfutZsklV7qVnUELEnaH8p4himFj4o3VcIY/KhRVt
+ BYbUBZR4pc6z/MbbRiYfu4AAAA=
+X-Change-ID: 20261207-b4-send-c6ba40042580
+To: docs@lists.yoctoproject.org
+Cc: paul@pbarker.dev, Daniel Turull <daniel.turull@ericsson.com>
+X-Mailer: b4 0.16.0
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1796984359; l=6583;
+ i=daniel.turull@ericsson.com; s=20261207; h=from:subject:message-id;
+ bh=k9kdwRjcb5lnLwFsVu3WzEMcuZktXGyPZMm0pNhzwX8=;
+ b=RUgzC+VaylGMN9nfDMAi57b7z2/2MaoAs/eI8/uS2uynBersiwFPRw93lE4KXVI0msLqTN7nj
+ a8R+C6zgiSsAE0U8f3wRXb0yLpDiaYXI34gzqzQ5m0VP7tr/kILtp+W
+X-Developer-Key: i=daniel.turull@ericsson.com; a=ed25519;
+ pk=l8i3k/nkhhRRjA9MQqkvGuAzDX0l+jUmpNHcDq0yc1Q=
+X-Endpoint-Received: by B4 Relay for daniel.turull@ericsson.com/20261207 with auth_id=1774
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-virtio_transport_alloc_skb() allocates every packet with GFP_KERNEL, so
-the memory is not accounted to any memory cgroup. A socket's receive
-buffer can be raised to VIRTIO_VSOCK_MAX_BUF_SIZE (4 GiB - 1) with
-SO_VM_SOCKETS_BUFFER_SIZE, which needs no privilege, and the sender can
-keep sending until the buffer is full. If the receiver never reads, the
-queued skbs stay in kernel memory which the sender's cgroup never sees,
-so an unprivileged task can hold far more memory than its memory.max
-allows.
+Contributors who cannot use git send-email, for example because their
+corporate SMTP server is unavailable or alters messages, have no documented
+alternative. Add a section pointing to the b4 documentation and to Paul
+Barker's Yocto Project Summit presentation, and describing the Yocto Project
+specifics: the .b4-config files, and --set-presubject (or --set-prefixes for
+older b4 versions) for meta-openembedded.
 
-Allocate using GFP_KERNEL_ACCOUNT instead, so the memory is accounted to
-the sending task's cgroup and limited by it, as AF_UNIX and pipe buffers
-already do. This fix doesn't add a cap so a task without a memcg limit
-could still queue up to the buffer size per direction.
-
-This issue was found with the help of Claude Code and confirmed with a
-reproducer.
-
-Fixes: 06a8fc78367d ("VSOCK: Introduce virtio_vsock_common.ko")
-Cc: stable@vger.kernel.org
-Signed-off-by: Jonathan Bastari Thamrin <thamrinjonathan@gmail.com>
+AI-Generated: Uses Kiro CLI
+Signed-off-by: Daniel Turull <daniel.turull@ericsson.com>
 ---
-This was found with the help of Claude Code while reviewing the vsock
-buffer size and credit handling, and confirmed with a reproducer on
-v6.12.121 (KASAN build). The code is unchanged in current net.
+Changes in v3:
+- Make clear that the subject prefix is the name of the layer the patch is                                                                                                                                                                            
+    for, not always meta-oe: use layer-name as the general form, with                                                                                                                                                                                   
+    meta-python and meta-networking as examples, as suggested by Antonin.                                                                                                                                                                               
+- Link to v2: https://patch.msgid.link/20261207-b4-send-v2-1-07d6324d6616@ericsson.com
 
-Testing on net (7da4f133091d) and v6.12.121 with this patch:
-- the reproducer is now stopped by the memcg OOM killer at memory.max,
-  and memory.current follows the queued data
-- tools/testing/vsock/vsock_test over loopback: 44/44 on net (test 33
-  only prints a G2H transport notice) and 26/26 on v6.12.121, where all
-  26 also pass without the patch
-- checkpatch.pl --strict and a W=1 build are clean
-
-A reproducer is available. I am sending it to the vsock maintainers
-privately.
-
-Not covered: skbs allocated by the vhost worker for guest to host
-traffic, which take a different path.
-
-An alternative fix would be to cap SO_VM_SOCKETS_BUFFER_SIZE and
-SO_VM_SOCKETS_BUFFER_MAX_SIZE for callers without CAP_NET_ADMIN. That
-could break users who raise vsock buffers for throughput, so I went
-with accounting, but I can switch if you prefer the cap.
+Changes in v2:
+- Link to v1: https://patch.msgid.link/20261207-b4-send-v1-1-4b718c6d2129@ericsson.com
+- Replace the main workflow and the web relay setup with links to the b4                                                                                                                                                                              
+  documentation, as suggested by Antonin.                                                                                                                                                                                                             
+- Mention that the .b4-config files may already set the subject prefixes.                                                                                                                                                                             
+- Document --set-prefixes as the alternative to --set-presubject for b4                                                                                                                                                                               
+  older than 0.15.                                                                                                                                                                                                                                    
+- Note that format.subjectprefix does not work with b4 and link to the b4                                                                                                                                                                             
+  configuration documentation for send-presubject. put the changes in the correct place, so b4 sends it correctly.
 ---
- net/vmw_vsock/virtio_transport_common.c | 2 +-
- 1 file changed, 1 insertion(+), 1 deletion(-)
+ documentation/contributor-guide/submit-changes.rst | 56 ++++++++++++++++++++++
+ 1 file changed, 56 insertions(+)
 
-diff --git a/net/vmw_vsock/virtio_transport_common.c b/net/vmw_vsock/virtio_transport_common.c
-index 1e762a480df49..ab90046a038c7 100644
---- a/net/vmw_vsock/virtio_transport_common.c
-+++ b/net/vmw_vsock/virtio_transport_common.c
-@@ -227,7 +227,7 @@ static struct sk_buff *virtio_transport_alloc_skb(struct virtio_vsock_pkt_info *
- 	if (!zcopy)
- 		skb_len += payload_len;
+diff --git a/documentation/contributor-guide/submit-changes.rst b/documentation/contributor-guide/submit-changes.rst
+index 56e425043..4326317b6 100644
+--- a/documentation/contributor-guide/submit-changes.rst
++++ b/documentation/contributor-guide/submit-changes.rst
+@@ -538,6 +538,62 @@ with ``git send-email``, you can use Git configuration settings.
  
--	skb = virtio_vsock_alloc_skb(skb_len, GFP_KERNEL);
-+	skb = virtio_vsock_alloc_skb(skb_len, GFP_KERNEL_ACCOUNT);
- 	if (!skb)
- 		return NULL;
+       $ git config --local format.subjectprefix "meta-something][PATCH"
+ 
++Sending the Patches via B4 Relay
++================================
++
++If you cannot use ``git send-email`` because no SMTP server is available to
++you, or because your mail server alters outgoing messages (re-wrapping lines
++or adding disclaimer footers), you can use
++`b4 <https://b4.docs.kernel.org/>`__ instead. Besides managing cover letters,
++recipients, subject prefixes and series versions, ``b4`` can send patches over
++HTTPS through the `B4 Relay` web endpoint run by kernel.org.
++
++See the b4 documentation to
++`prepare your patch series
++<https://b4.docs.kernel.org/en/latest/contributor/prep.html>`__ and to
++`authenticate with the web submission endpoint
++<https://b4.docs.kernel.org/en/latest/contributor/send.html#authenticating-with-the-web-submission-endpoint>`__.
++Paul Barker's `Contributing with b4
++<https://pretalx.com/media/yocto-project-summit-2026-12/question_uploads/q8157-ABF_BDRQ83L.pdf>`__
++presentation at the Yocto Project Summit summarizes the workflow.
++
++Yocto Project Specifics
++-----------------------
++
++Repositories such as ``bitbake``, ``openembedded-core``, ``meta-yocto`` and
++``yocto-docs`` have a ``.b4-config`` file at their top level, which sets the
++mailing list for your patches, and possibly the subject prefixes. You do not
++need to pass the ``--to`` option or set the prefixes again for these
++repositories.
++
++For other layers, such as the ones in
++:oe_git:`meta-openembedded </meta-openembedded/>`, set the name of the layer
++you are patching as the subject prefix, and follow the contribution guidelines
++of that layer. The general form is::
++
++   $ b4 prep --set-presubject "[layer-name]"
++
++This gives subjects such as ``[layer-name][PATCH]``. For example, use
++``[meta-python]`` for a patch to ``meta-openembedded/meta-python``, or
++``[meta-networking]`` for a patch to ``meta-openembedded/meta-networking``::
++
++   $ b4 prep --set-presubject "[meta-python]"
++   $ b4 prep --set-presubject "[meta-networking]"
++
++The ``format.subjectprefix`` Git option mentioned above does not work with
++``b4``. See the `b4 configuration documentation
++<https://b4.docs.kernel.org/en/latest/config.html#term-b4.send-presubject>`__
++for the ``send-presubject`` setting, which you can add to a ``.b4-config`` file.
++
++.. note::
++
++   The ``--set-presubject`` option requires ``b4`` 0.15 or later. With an
++   older ``b4``, use ``b4 prep --set-prefixes layer-name`` instead, which gives
++   subjects such as ``[PATCH layer-name]``.
++
++Before sending to the mailing list for the first time, run ``b4 send --reflect``
++to check the result in your mailbox.
++
+ Using Scripts to Push a Change Upstream and Request a Pull
+ ==========================================================
  
 
 ---
-base-commit: 7da4f133091d83bfe59d83ba2f82a313e3713bfd
-change-id: 20261211-vsock-l2-c062f141cc3e
+base-commit: 4b719f8868b343ec7e65c6a35c1c3e2e49b6eccd
+change-id: 20261207-b4-send-c6ba40042580
 
 Best regards,
--- 
-Jonathan Bastari Thamrin <thamrinjonathan@gmail.com>
+--  
+Daniel Turull <daniel.turull@ericsson.com>
 
