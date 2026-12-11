@@ -1,129 +1,178 @@
-From: Dickson Wu <dickson.wu@certik.com>
-Date: Fri, 11 Dec 2026 21:26:34 +0000
-Subject: [PATCH 6.1.y] udmabuf: change folios array from kmalloc to
- kvmalloc
+From: Gleb Pesin <dormancygrace@gmail.com>
+Subject: [PATCH RFC net-next v3 0/8] net: dsa: mt7530: support the switch
+ integrated in MT7620A/N
+Date: Fri, 11 Dec 2026 21:37:00 +0000
+Message-Id: <20261211-mt7620-dsa-rfc-draft-20261208-v3-0-f01d00695875@gmail.com>
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 8bit
-Message-Id: <20261211-udmabuf-61-v1-1-b48743a6657b@certik.com>
-X-B4-Tracking: v=1; b=H4sIAIlqHGsC/0WNwQ7CIBBEf6XZs1tdNGj8FeNhga3FKBgoRtP03
- wU9eJyXmTczZEleMhy7GZI8ffYx1ECrDuzI4SLoXc2gNkqTIsLi7mzKgJqQt3vesTDJgaAOHkk
- G//rKTqB76t9w/uFczFXs1EStaDgLmsTBjg1lCW6K8YaNr/8HsCwfAMPwnKAAAAA=
-X-Change-ID: 20261211-udmabuf-61-a37a4aea1e81
-To: stable@vger.kernel.org
-Cc: Huan Yang <link@vivo.com>, Vivek Kasireddy <vivek.kasireddy@intel.com>, 
- Christian Koenig <christian.koenig@amd.com>, 
- Gerd Hoffmann <kraxel@redhat.com>, dri-devel@lists.freedesktop.org
+X-B4-Tracking: v=1; b=H4sIAAAAAAAC/42QTU7DMBBGrxJ5jZF/4sTOCgmJA7BFLBx7pjUiC
+ dhuVFT17jgpoqVCguV4xm/efAeSIAZIpKsOJMIcUpjGUsibiritHTdAgy81EUw0XDBNh9w2glG
+ fLI3oqI8WM/3u1kKg0lpKg0AK4y0Chv3KfyKPD/fL2wiZjrDP5Pk0kHb9C7i8bFna25DyFD9Wo
+ 5mvH/+5fOaUUWAWmBOtYby/2ww2vN66aVh3zeKCxtlfNFFoXKNjrjW9Z+qSdjypR3jflcjy14G
+ 9TUBLfwi5q3hT10IL6bRDlL5nbaOl0k4bz7Cue0SFAqxabh4gJbtm3VXXepC3EJfMFseznSx2a
+ KRQplXcMHth9yvwnF6aXBhxuuJxyilI6Z0WDWrz89rjJ/izBgUoAgAA
+X-Change-ID: 20261208-mt7620-dsa-rfc-draft-20261208-422f588339fe
+To: Andrew Lunn <andrew@lunn.ch>, Heiner Kallweit <hkallweit1@gmail.com>, 
+ Russell King <linux@armlinux.org.uk>, 
+ "David S. Miller" <davem@davemloft.net>, Eric Dumazet <edumazet@kernel.org>, 
+ Jakub Kicinski <kuba@kernel.org>, Paolo Abeni <pabeni@redhat.com>, 
+ Daniel Golle <daniel@makrotopia.org>, Qingfang Deng <dqfext@gmail.com>, 
+ SkyLake Huang <SkyLake.Huang@mediatek.com>, 
+ Matthias Brugger <matthias.bgg@gmail.com>, 
+ AngeloGioacchino Del Regno <angelogioacchino.delregno@collabora.com>, 
+ Vladimir Oltean <olteanv@gmail.com>, Willem de Bruijn <willemb@google.com>, 
+ Simon Horman <horms@kernel.org>, 
+ "Chester A. Unal" <chester.a.unal@arinc9.com>, Felix Fietkau <nbd@nbd.name>, 
+ Lorenzo Bianconi <lorenzo@kernel.org>, Andrew Lunn <andrew+netdev@lunn.ch>, 
+ Rob Herring <robh@kernel.org>, Krzysztof Kozlowski <krzk+dt@kernel.org>, 
+ Conor Dooley <conor+dt@kernel.org>, 
+ =?utf-8?q?Ar=C4=B1n=C3=A7_=C3=9CNAL?= <arinc.unal@arinc9.com>, 
+ Landen Chao <Landen.Chao@mediatek.com>, Sean Wang <sean.wang@mediatek.com>, 
+ Philipp Zabel <p.zabel@pengutronix.de>
+Cc: linux-kernel@vger.kernel.org, netdev@vger.kernel.org, 
+ linux-arm-kernel@lists.infradead.org, linux-mediatek@lists.infradead.org, 
+ devicetree@vger.kernel.org, Gleb Pesin <dormancygrace@gmail.com>
 X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1797024393; l=3703;
- i=dickson.wu@certik.com; s=dickson-b4; h=from:subject:message-id;
- bh=pLRme2JeJ0vKOZlP/Mjrl+XJTPe+vFvgyZuylhERxcg=;
- b=1UQaqnWoHzw7LiSeZiftqLbX0k6ZfIE47tNYkUGuD5JmnpfvxYS4dsj5r8pNUEyZfx41GGBrI
- 7Rmb/abbQ6jDFEO3J+dybVaLUQGu4yQ/uvAM4erWL9AYuKnQk5RYDqq
-X-Developer-Key: i=dickson.wu@certik.com; a=ed25519;
- pk=fxH7FS4FdojeJSGLJzgKdfO51Rvr4EW30yinj2mc1vg=
-X-Endpoint-Received: by B4 Relay for dickson.wu@certik.com/dickson-b4 with auth_id=1647
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1797025021; l=6863;
+ i=dormancygrace@gmail.com; s=netdev; h=from:subject:message-id;
+ bh=HRO7U1Grd87HLxXO1cZhLSmFt/jaaD+cjUFJsCwWSfI=;
+ b=jsqcLVkJdqg2jxdEdCvwJWsrGEntRy+xKif1cp9/+3KqVIOMduiTW08R5Y6iQqM9Uy1gkOtxS
+ 8CCxGtDhSX9BLlvVQ4LDA8GklaBekhbm3LnWBKcIeyWZyjAmsIeg1Fa
+X-Developer-Key: i=dormancygrace@gmail.com; a=ed25519;
+ pk=A9dcnfxBrYDlj5dPQTucdRt6lwNSvfpq1s18faLUrSk=
+X-Endpoint-Received: by B4 Relay for dormancygrace@gmail.com/netdev with auth_id=1799
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-From: Huan Yang <link@vivo.com>
+MT7620 carries the switch port in the DMA descriptor. The mtk-oob
+tagger and the single Ethernet conduit exchange the port number using
+METADATA_HW_PORT_MUX. The integrated switch registers as an MMIO member
+of the MT7530 family. It uses a 16-slot VID table and five embedded
+10/100 PHYs. The PHY driver uses the package identity to tune them.
 
-commit 1c0844c6184e658064e14c4335885785ad3bf84b upstream.
+This series applies on top of the MT7620 Ethernet RFC v3 [1] and the
+MT7620 SoC information patch [2], in that order. Both apply in sequence
+to the public mt7620/fe-prereqs-20261208 branch [3]. The cover lists
+the base commit and both prerequisite Message-IDs.
 
-When PAGE_SIZE 4096, MAX_PAGE_ORDER 10, 64bit machine,
-page_alloc only support 4MB.
-If above this, trigger this warn and return NULL.
+The shared MT7530 changes cover MAC/MDIO operations, register and frame
+format differences and per-chip counters. Feedback on this split and
+the boundary between the tagger and the conduit would be appreciated.
 
-udmabuf can change size limit, if change it to 3072(3GB), and then alloc
-3GB udmabuf, will fail create.
+The affected objects built with W=1 and KCFLAGS=-Werror on little-endian
+MIPS, arm64 and x86. The MT7530 binding and example passed
+dt_binding_check. A kernel with the platform patches and WE826-T2 board
+description booted on a WE826-T2 (MT7620A rev 2 ECO 6). All five
+embedded PHYs bound to the driver. WAN and LAN1 established 100 Mb/s
+full-duplex links and passed bidirectional IPv4 traffic. The switch
+forwarded within the same VLAN and isolated ports in different VLANs.
+Broadcast ARP requests sent by the standalone WAN and LAN1 interfaces
+were observed only on the corresponding external port. LAN1 recovered
+after a down/up cycle. In v2, immediately after moving LAN1 back to the
+common VLAN, 3/4 and 2/4 initial pings arrived in two runs. A subsequent
+100-packet run in each direction passed without loss.
+In v3 all four initial pings arrived, as did the following 100 pings in
+each direction.
 
-[ 4080.876581] ------------[ cut here ]------------
-[ 4080.876843] WARNING: CPU: 3 PID: 2015 at mm/page_alloc.c:4556 __alloc_pages+0x2c8/0x350
-[ 4080.878839] RIP: 0010:__alloc_pages+0x2c8/0x350
-[ 4080.879470] Call Trace:
-[ 4080.879473]  <TASK>
-[ 4080.879473]  ? __alloc_pages+0x2c8/0x350
-[ 4080.879475]  ? __warn.cold+0x8e/0xe8
-[ 4080.880647]  ? __alloc_pages+0x2c8/0x350
-[ 4080.880909]  ? report_bug+0xff/0x140
-[ 4080.881175]  ? handle_bug+0x3c/0x80
-[ 4080.881556]  ? exc_invalid_op+0x17/0x70
-[ 4080.881559]  ? asm_exc_invalid_op+0x1a/0x20
-[ 4080.882077]  ? udmabuf_create+0x131/0x400
+On the same board, uncached reads of SYSC RSTCTRL (0x34) showed that
+EPHY_RST (bit 24) was clear before assertion and set immediately after.
+It was still set 11.019 ms later and read clear after explicit deassertion.
+The delay was used only for this measurement.
 
-Because MAX_PAGE_ORDER, kmalloc can max alloc 4096 * (1 << 10), 4MB
-memory, each array entry is pointer(8byte), so can save 524288 pages(2GB).
+OpenAI Codex (GPT-6) assisted with the driver integration, series
+preparation and testing.
 
-Further more, costly order(order 3) may not be guaranteed that it can be
-applied for, due to fragmentation.
-
-This patch change udmabuf array use kvmalloc_array, this can fallback
-alloc into vmalloc, which can guarantee allocation for any size and does
-not affect the performance of kmalloc allocations.
-
-Signed-off-by: Huan Yang <link@vivo.com>
-Acked-by: Christian König <christian.koenig@amd.com>
-Acked-by: Vivek Kasireddy <vivek.kasireddy@intel.com>
-Signed-off-by: Vivek Kasireddy <vivek.kasireddy@intel.com>
-Link: https://patchwork.freedesktop.org/patch/msgid/20240918025238.2957823-3-link@vivo.com
-[ adapted to 6.1.y: use the page array as in the 6.6.y backport ]
-Signed-off-by: Dickson Wu <dickson.wu@certik.com>
----
-6.1.y still uses the struct page array, so only the pages allocation
-and its two kfree() calls change, as in the 6.6.y backport (same
-patch-id). The offsets and vmap hunks have no counterpart here.
-
-Tested on v6.1.194: x86_64 allmodconfig W=1 build of
-drivers/dma-buf/udmabuf.o, base vs patched, no new warnings. Both
-kernels boot under QEMU/KVM and pass the udmabuf selftest, plus a
-64 MiB memfd export and an invalid-memfd error path. The high-order
-allocation failure itself was not reproduced.
-
-The backport and the test runs were prepared with AI coding tools
-(OpenAI Codex agents, with review by Claude). I went over the result
-before signing off.
----
- drivers/dma-buf/udmabuf.c | 8 ++++----
- 1 file changed, 4 insertions(+), 4 deletions(-)
-
-diff --git a/drivers/dma-buf/udmabuf.c b/drivers/dma-buf/udmabuf.c
-index 3ba357451074..1342037420f1 100644
---- a/drivers/dma-buf/udmabuf.c
-+++ b/drivers/dma-buf/udmabuf.c
-@@ -118,7 +118,7 @@ static void release_udmabuf(struct dma_buf *buf)
- 
- 	for (pg = 0; pg < ubuf->pagecount; pg++)
- 		put_page(ubuf->pages[pg]);
--	kfree(ubuf->pages);
-+	kvfree(ubuf->pages);
- 	kfree(ubuf);
- }
- 
-@@ -205,8 +205,8 @@ static long udmabuf_create(struct miscdevice *device,
- 	if (!ubuf->pagecount)
- 		goto err;
- 
--	ubuf->pages = kmalloc_array(ubuf->pagecount, sizeof(*ubuf->pages),
--				    GFP_KERNEL);
-+	ubuf->pages = kvmalloc_array(ubuf->pagecount, sizeof(*ubuf->pages),
-+				     GFP_KERNEL);
- 	if (!ubuf->pages) {
- 		ret = -ENOMEM;
- 		goto err;
-@@ -305,7 +305,7 @@ static long udmabuf_create(struct miscdevice *device,
- 		put_page(ubuf->pages[--pgbuf]);
- 	if (memfd)
- 		fput(memfd);
--	kfree(ubuf->pages);
-+	kvfree(ubuf->pages);
- 	kfree(ubuf);
- 	return ret;
- }
+[1] https://lore.kernel.org/r/20261210-mt7620-ethernet-rfc-20261208-v3-0-f9325975190a@gmail.com
+[2] https://lore.kernel.org/r/20261208-mt7620-socinfo-rfc-20261208-v1-1-e33dc826f895@gmail.com
+[3] https://github.com/dormancygrace/net-next/tree/mt7620/fe-prereqs-20261208
 
 ---
-base-commit: 4560fa720c48d7341a248bbd0d722db71ba6b421
-change-id: 20261211-udmabuf-61-a37a4aea1e81
+Changes in v3:
+- Use the explicit exclusive reset getter in the MMIO probe. Keep the
+  embedded PHY reset handle local to mt7620_setup() and explicitly
+  assert and deassert the reset line, propagating each error.
+- Link to v2: https://patch.msgid.link/20261210-mt7620-dsa-rfc-draft-20261208-v2-0-18fc0c79bd05@gmail.com
+
+Changes in v2:
+- Move the PHY driver and its Kconfig entry into the MediaTek directory.
+  Use phy_package_init_once(), propagate the shared MDIO result, simplify
+  the package match data and keep calibration bounds local to config_init.
+- Move the tuning tables to file scope and sort Kconfig by prompt.
+- Document the port-number interface and switch-index limit of mtk-oob.
+- Rebase on Ethernet RFC v3 and write the MT7620 destination bitmap
+  directly to each physical PDMA descriptor, without reading it back.
+- Identify the Ethernet and SoC prerequisites for b4.
+- Link to v1: https://lore.kernel.org/r/20261208-mt7620-dsa-rfc-draft-20261208-v1-0-e0ae0c27901b@gmail.com
+
+To: Andrew Lunn <andrew@lunn.ch>
+To: Heiner Kallweit <hkallweit1@gmail.com>
+To: Russell King <linux@armlinux.org.uk>
+To: "David S. Miller" <davem@davemloft.net>
+To: Eric Dumazet <edumazet@kernel.org>
+To: Jakub Kicinski <kuba@kernel.org>
+To: Paolo Abeni <pabeni@redhat.com>
+To: Daniel Golle <daniel@makrotopia.org>
+To: Qingfang Deng <dqfext@gmail.com>
+To: SkyLake Huang <SkyLake.Huang@mediatek.com>
+To: Matthias Brugger <matthias.bgg@gmail.com>
+To: AngeloGioacchino Del Regno <angelogioacchino.delregno@collabora.com>
+To: Vladimir Oltean <olteanv@gmail.com>
+To: Willem de Bruijn <willemb@google.com>
+To: Simon Horman <horms@kernel.org>
+To: "Chester A. Unal" <chester.a.unal@arinc9.com>
+To: Felix Fietkau <nbd@nbd.name>
+To: Lorenzo Bianconi <lorenzo@kernel.org>
+To: Andrew Lunn <andrew+netdev@lunn.ch>
+To: Rob Herring <robh@kernel.org>
+To: Krzysztof Kozlowski <krzk+dt@kernel.org>
+To: Conor Dooley <conor+dt@kernel.org>
+To: Arınç ÜNAL <arinc.unal@arinc9.com>
+To: Landen Chao <Landen.Chao@mediatek.com>
+To: Sean Wang <sean.wang@mediatek.com>
+To: Philipp Zabel <p.zabel@pengutronix.de>
+Cc: linux-kernel@vger.kernel.org
+Cc: netdev@vger.kernel.org
+Cc: linux-arm-kernel@lists.infradead.org
+Cc: linux-mediatek@lists.infradead.org
+Cc: devicetree@vger.kernel.org
+
+---
+Gleb Pesin (8):
+      net: phy: add a driver for the MT7620 embedded PHYs
+      net: dsa: add a tagger for MediaTek DMA descriptor metadata
+      net: ethernet: mtk_eth_soc: carry MT7620 DSA ports in DMA descriptors
+      dt-bindings: net: dsa: mediatek,mt7530: add the MT7620 switch
+      net: dsa: mt7530: describe register and frame format differences in chip data
+      net: dsa: mt7530: select MAC, MDIO and TC operations from chip data
+      net: dsa: mt7530: separate counter layouts through statistics operations
+      net: dsa: mt7530: add the MT7620 integrated switch
+
+ .../bindings/net/dsa/mediatek,mt7530.yaml          |  50 +-
+ MAINTAINERS                                        |   2 +
+ drivers/net/dsa/Kconfig                            |   3 +-
+ drivers/net/dsa/mt7530-mmio.c                      |   5 +-
+ drivers/net/dsa/mt7530.c                           | 848 +++++++++++++++++++--
+ drivers/net/dsa/mt7530.h                           |  66 +-
+ drivers/net/ethernet/mediatek/mtk_eth_soc.c        |  95 ++-
+ drivers/net/phy/mediatek/Kconfig                   |  10 +
+ drivers/net/phy/mediatek/Makefile                  |   1 +
+ drivers/net/phy/mediatek/mt7620-ephy.c             | 171 +++++
+ include/net/dsa.h                                  |   2 +
+ net/dsa/Kconfig                                    |  11 +
+ net/dsa/Makefile                                   |   1 +
+ net/dsa/tag_mtk_oob.c                              |  96 +++
+ 14 files changed, 1275 insertions(+), 86 deletions(-)
+---
+base-commit: 16442823c8cff3db0768358c89d0f44bff5f2ea5
+change-id: 20261208-mt7620-dsa-rfc-draft-20261208-422f588339fe
+prerequisite-message-id: 20261210-mt7620-ethernet-rfc-20261208-v3-0-f9325975190a@gmail.com
+prerequisite-patch-id: a96d2f299753ed7629faedd63b37d3e91d418af0
+prerequisite-patch-id: 06529a380842f0e199b0779263f7d5068e6a077c
+prerequisite-patch-id: d598ca743611f59ff72046565d546239bbd9c4e4
+prerequisite-message-id: 20261208-mt7620-socinfo-rfc-20261208-v1-1-e33dc826f895@gmail.com
+prerequisite-patch-id: 5694f4399e0ea540495bbbf6ddd467fed2e8102a
 
 Best regards,
 --  
-Dickson Wu <dickson.wu@certik.com>
+Gleb Pesin <dormancygrace@gmail.com>
 
