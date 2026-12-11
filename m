@@ -1,10 +1,10 @@
 From: "Gregory Price (Meta)" <gourry@gourry.net>
-Date: Fri, 11 Dec 2026 02:05:41 -0500
-Subject: [PATCH v7 55/65] mm/vmscan: reclaim private nodes for memcg
+Date: Fri, 11 Dec 2026 02:05:42 -0500
+Subject: [PATCH v7 56/65] mm: add N_MEMORY_MEMPOLICY node state
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261211-private-numa-nodes-v7-55-1be29f58c80f@gourry.net>
+Message-Id: <20261211-private-numa-nodes-v7-56-1be29f58c80f@gourry.net>
 References: <20261211-private-numa-nodes-v7-0-1be29f58c80f@gourry.net>
 In-Reply-To: <20261211-private-numa-nodes-v7-0-1be29f58c80f@gourry.net>
 To: Yury Norov <yury.norov@gmail.com>, 
@@ -65,178 +65,120 @@ Cc: linux-kernel@vger.kernel.org, linux-mm@kvack.org,
  cgroups@vger.kernel.org, nvdimm@lists.linux.dev, 
  linux-kselftest@vger.kernel.org
 X-Mailer: b4 0.14.3
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1796972717; l=5796;
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1796972717; l=4477;
  i=gourry@gourry.net; s=20261120; h=from:subject:message-id;
- bh=P78KawiT+lQUWm8Dekm+ZyYc3zHOkd3cSZiVh1rXANQ=;
- b=OD1TnyI/Li6LfDfEWG1jgjfrmEBnBDE+xA2vhBYmm/b5dyauSj14Y7YFLbjS6cD1kNcOSCEhU
- JVMKLFa+wWMBA6s5Lia6QI9iF0zzSY6TJkAiQsJhoCxbCwmSsnHicsM
+ bh=OuDd0bCXNTsLX5MUURrWcVRc+uXa8LF6JhfUbRICvos=;
+ b=fRBsd9ZIdlu/0VClORwRxytKWRFHbEyPWJVB/MlaFSQafL3iIO8dLsLvdKjxwnhkjy56Isxs5
+ 9l+7X4RBc5eD2Asw4gQ+XZKdM4h5P95dBhQ+epd33FGmGttG6nMUMMq
 X-Developer-Key: i=gourry@gourry.net; a=ed25519;
  pk=BZWDlx4htkR5KcvGjGtSDfx1tM0E5dlyBR43FEhjWVc=
 X-Endpoint-Received: by B4 Relay for gourry@gourry.net/20261120 with auth_id=1586
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-Memcg reclaim walks the fallback zonelist, which omits private nodes
-even when those nodes permit reclaim. A cgroup under pressure can
-therefore leave reclaimable pages untouched.
+Add N_MEMORY_MEMPOLICY as an internal state for the nodes that memory
+policy interfaces and explicit migration may target, and
+NODE_MEMORY_FEAT_MEMPOLICY for memory providers to select it.
 
-Build a reclaim zonelist from N_MEMORY_RECLAIM and use it for memcg
-reclaim. When both lists cover the same nodes, copy the fallback list
-rather than rebuilding it.
-
-Without NUMA, ZONELIST_RECLAIM names the fallback zonelist.
-
-This costs one additional zonelist per pgdat. In exchange, memcg
-reclaim and its refault/congestion cleanup can keep a single walk,
-and direct reclaim still uses the requesting allocation's zonelist.
+Userspace placement lets ordinary processes use the node like any other
+memory. That assumes the node is reclaimed and compacted, so the feature
+requires both.
 
 Signed-off-by: Gregory Price (Meta) <gourry@gourry.net>
 ---
- include/linux/mmzone.h |  6 ++++++
- mm/mm_init.c           |  1 +
- mm/page_alloc.c        | 32 ++++++++++++++++++++++++++++----
- mm/vmscan.c            | 13 +++++++++----
- 4 files changed, 44 insertions(+), 8 deletions(-)
+ Documentation/mm/physical_memory.rst |  3 +++
+ include/linux/nodemask.h             | 11 +++++++++--
+ mm/page_alloc.c                      |  4 ++++
+ 3 files changed, 16 insertions(+), 2 deletions(-)
 
-diff --git a/include/linux/mmzone.h b/include/linux/mmzone.h
-index 3b89227cb821..9f1bd38da2ad 100644
---- a/include/linux/mmzone.h
-+++ b/include/linux/mmzone.h
-@@ -1467,10 +1467,16 @@ enum {
- 	 */
- 	ZONELIST_NOFALLBACK,	/* zonelist without fallback (__GFP_THISNODE) */
- 	ZONELIST_PRIVATE,	/* local private-node access, no fallback */
-+	ZONELIST_RECLAIM,	/* all reclaim-capable nodes */
- #endif
- 	MAX_ZONELISTS
+diff --git a/Documentation/mm/physical_memory.rst b/Documentation/mm/physical_memory.rst
+index 1bafe8c085a3..75752c3a5694 100644
+--- a/Documentation/mm/physical_memory.rst
++++ b/Documentation/mm/physical_memory.rst
+@@ -190,6 +190,8 @@ The following states are internal and not exported through sysfs:
+ ``N_MEMORY_RECLAIM``
+   The kernel reclaims the node on its own initiative (kswapd, memcg and
+   explicit reclaim).
++``N_MEMORY_MEMPOLICY``
++  Memory-policy interfaces and explicit migration may target the node.
+ 
+ For each node that has a property described above, the bit corresponding to the
+ node ID in the ``node_states[<property>]`` bitmask is set.
+@@ -205,6 +207,7 @@ For example, for node 2 with normal memory and CPUs, bit 2 will be set in ::
+   node_states[N_CPU]
+   node_states[N_MEMORY_COMPACTION]
+   node_states[N_MEMORY_RECLAIM]
++  node_states[N_MEMORY_MEMPOLICY]
+ 
+ For various operations possible with nodemasks please refer to
+ ``include/linux/nodemask.h``.
+diff --git a/include/linux/nodemask.h b/include/linux/nodemask.h
+index be5edbee2b22..c7a1800d9171 100644
+--- a/include/linux/nodemask.h
++++ b/include/linux/nodemask.h
+@@ -414,6 +414,7 @@ enum node_states {
+ 	/* Internal states, not exported through sysfs */
+ 	N_MEMORY_COMPACTION,	/* mm compaction may operate on the node */
+ 	N_MEMORY_RECLAIM,	/* mm reclaim may operate on the node */
++	N_MEMORY_MEMPOLICY,	/* memory policy may target the node */
+ 	NR_NODE_STATES
  };
  
-+#ifndef CONFIG_NUMA
-+/* Without NUMA, the fallback zonelist covers all reclaim-capable memory. */
-+#define ZONELIST_RECLAIM	ZONELIST_FALLBACK
-+#endif
-+
+@@ -552,14 +553,17 @@ static __always_inline int node_random(const nodemask_t *maskp)
+ #define NODE_MEMORY_FEAT_COMMON		BIT(0) /* add to fallback zonelist */
+ #define NODE_MEMORY_FEAT_COMPACTION	BIT(1) /* mm compaction */
+ #define NODE_MEMORY_FEAT_RECLAIM	BIT(2) /* mm reclaim */
++#define NODE_MEMORY_FEAT_MEMPOLICY	BIT(3) /* userspace NUMA controls */
+ #define NODE_MEMORY_FEAT_ALL		(NODE_MEMORY_FEAT_COMMON | \
+ 					 NODE_MEMORY_FEAT_COMPACTION | \
+-					 NODE_MEMORY_FEAT_RECLAIM)
++					 NODE_MEMORY_FEAT_RECLAIM | \
++					 NODE_MEMORY_FEAT_MEMPOLICY)
+ 
  /*
-  * This struct contains information about a zone in a zonelist. It is stored
-  * here to avoid dereferences into large structures and lookups of tables
-diff --git a/mm/mm_init.c b/mm/mm_init.c
-index 27e8251de95d..df9fcc214a80 100644
---- a/mm/mm_init.c
-+++ b/mm/mm_init.c
-@@ -77,6 +77,7 @@ static const char * const zonelist_names[] __initconst = {
- #ifdef CONFIG_NUMA
- 	[ZONELIST_NOFALLBACK] = "thisnode",
- 	[ZONELIST_PRIVATE] = "private",
-+	[ZONELIST_RECLAIM] = "reclaim",
- #endif
- };
- static_assert(ARRAY_SIZE(zonelist_names) == MAX_ZONELISTS);
+  * Common memory carries every feature. Private memory needs NUMA: node 0
+  * holds all memory without it. Reclaim leaves high-order requests to
+- * compaction, so it requires compaction.
++ * compaction, so it requires compaction. Userspace placement assumes the
++ * node is reclaimed and compacted like any other memory.
+  */
+ static inline bool node_memory_features_valid(unsigned long features)
+ {
+@@ -570,6 +574,9 @@ static inline bool node_memory_features_valid(unsigned long features)
+ 	if ((features & NODE_MEMORY_FEAT_RECLAIM) &&
+ 	    !(features & NODE_MEMORY_FEAT_COMPACTION))
+ 		return false;
++	if ((features & NODE_MEMORY_FEAT_MEMPOLICY) &&
++	    !(features & NODE_MEMORY_FEAT_RECLAIM))
++		return false;
+ 	return IS_ENABLED(CONFIG_NUMA);
+ }
+ 
 diff --git a/mm/page_alloc.c b/mm/page_alloc.c
-index a092b719bb70..1db222367a41 100644
+index 1db222367a41..010c08ed9caf 100644
 --- a/mm/page_alloc.c
 +++ b/mm/page_alloc.c
-@@ -6058,9 +6058,11 @@ static void build_node_zonelist(pg_data_t *pgdat, const nodemask_t *candidates,
- 	nodemask_t used_mask = NODE_MASK_NONE;
- 	int local_node = pgdat->node_id;
- 	int prev_node = local_node;
-+	bool fallback = zlidx == ZONELIST_FALLBACK;
- 	int node;
- 
--	pr_info("Fallback order for Node %d: ", local_node);
-+	if (fallback)
-+		pr_info("Fallback order for Node %d: ", local_node);
- 
- 	while ((node = find_next_best_node_in(local_node, &used_mask,
- 					      candidates)) >= 0) {
-@@ -6069,18 +6071,20 @@ static void build_node_zonelist(pg_data_t *pgdat, const nodemask_t *candidates,
- 		 * So adding penalty to the first node in same
- 		 * distance group to make it round-robin.
- 		 */
--		if (node_distance(local_node, node) !=
-+		if (fallback && node_distance(local_node, node) !=
- 		    node_distance(local_node, prev_node))
- 			node_load[node] += 1;
- 
- 		zonerefs += build_zonerefs_node(NODE_DATA(node), zonerefs);
--		pr_cont("%d ", node);
-+		if (fallback)
-+			pr_cont("%d ", node);
- 		prev_node = node;
- 	}
- 
- 	zonerefs->zone = NULL;
- 	zonerefs->zone_idx = 0;
--	pr_cont("\n");
-+	if (fallback)
-+		pr_cont("\n");
+@@ -206,6 +206,7 @@ nodemask_t node_states[NR_NODE_STATES] __read_mostly = {
+ 	[N_MEMORY_COMMON] = { { [0] = 1UL } },
+ 	[N_MEMORY_COMPACTION] = { { [0] = 1UL } },
+ 	[N_MEMORY_RECLAIM] = { { [0] = 1UL } },
++	[N_MEMORY_MEMPOLICY] = { { [0] = 1UL } },
+ 	[N_CPU] = { { [0] = 1UL } },
+ #endif	/* NUMA */
+ };
+@@ -224,10 +225,13 @@ void __meminit node_set_memory_state(int nid, unsigned long features)
+ 		node_set_state(nid, N_MEMORY_COMPACTION);
+ 	if (features & NODE_MEMORY_FEAT_RECLAIM)
+ 		node_set_state(nid, N_MEMORY_RECLAIM);
++	if (features & NODE_MEMORY_FEAT_MEMPOLICY)
++		node_set_state(nid, N_MEMORY_MEMPOLICY);
  }
  
- static void update_policy_zone(pg_data_t *pgdat)
-@@ -6093,6 +6097,24 @@ static void update_policy_zone(pg_data_t *pgdat)
- 	}
- }
- 
-+static void build_reclaim_zonelist(pg_data_t *pgdat)
-+{
-+	struct zonelist *lists = pgdat->node_zonelists;
-+
-+	/*
-+	 * Preserve the exact fallback order when the candidates match: a second
-+	 * build reads the node_load penalties the fallback build just added.
-+	 */
-+	if (nodes_equal(node_states[N_MEMORY_RECLAIM],
-+			node_states[N_MEMORY_COMMON])) {
-+		lists[ZONELIST_RECLAIM] = lists[ZONELIST_FALLBACK];
-+		return;
-+	}
-+
-+	build_node_zonelist(pgdat, &node_states[N_MEMORY_RECLAIM],
-+			    ZONELIST_RECLAIM);
-+}
-+
- static void build_zonelists(pg_data_t *pgdat)
+ void __meminit node_clear_memory_state(int nid)
  {
- 	int nid = pgdat->node_id;
-@@ -6103,6 +6125,8 @@ static void build_zonelists(pg_data_t *pgdat)
- 			     node_state(nid, N_MEMORY_COMMON));
- 	build_local_zonelist(pgdat, ZONELIST_PRIVATE,
- 			     node_state(nid, N_MEMORY_PRIVATE));
-+	build_reclaim_zonelist(pgdat);
-+
- 	if (node_state(nid, N_MEMORY_COMMON))
- 		update_policy_zone(pgdat);
- }
-diff --git a/mm/vmscan.c b/mm/vmscan.c
-index d244e51e4fdd..5b2aa45d00e3 100644
---- a/mm/vmscan.c
-+++ b/mm/vmscan.c
-@@ -7389,6 +7389,11 @@ unsigned long try_to_free_pages(struct zonelist *zonelist, int order,
- 
- #ifdef CONFIG_MEMCG
- 
-+static struct zonelist *node_reclaim_zonelist(int nid)
-+{
-+	return &NODE_DATA(nid)->node_zonelists[ZONELIST_RECLAIM];
-+}
-+
- unsigned long try_to_free_mem_cgroup_pages(struct mem_cgroup *memcg,
- 					   unsigned long nr_pages,
- 					   gfp_t gfp_mask,
-@@ -7411,11 +7416,11 @@ unsigned long try_to_free_mem_cgroup_pages(struct mem_cgroup *memcg,
- 		.proactive = !!(reclaim_options & MEMCG_RECLAIM_PROACTIVE),
- 	};
- 	/*
--	 * Traverse the ZONELIST_FALLBACK zonelist of the current node to put
--	 * equal pressure on all the nodes. This is based on the assumption that
--	 * the reclaim does not bail out early.
-+	 * Traverse the ZONELIST_RECLAIM zonelist of the current node to put
-+	 * equal pressure on all the reclaim-capable nodes. This is based on
-+	 * the assumption that the reclaim does not bail out early.
- 	 */
--	struct zonelist *zonelist = node_zonelist(numa_node_id(), sc.gfp_mask);
-+	struct zonelist *zonelist = node_reclaim_zonelist(numa_node_id());
- 
- 	set_task_reclaim_state(current, &sc.reclaim_state);
- 	trace_mm_vmscan_memcg_reclaim_begin(&sc, memcg);
++	node_clear_state(nid, N_MEMORY_MEMPOLICY);
+ 	node_clear_state(nid, N_MEMORY_RECLAIM);
+ 	node_clear_state(nid, N_MEMORY_COMPACTION);
+ 	node_clear_state(nid, N_MEMORY_PRIVATE);
 
 -- 
 2.56.1
