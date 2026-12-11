@@ -1,301 +1,368 @@
-From: Andrei Aleksandrov <aladex@gmail.com>
-Date: Fri, 11 Dec 2026 22:12:58 +0100
-Subject: [PATCH v5 2/2] ALSA: usb-audio: Handle the EPOS GSX 1000 v2 volume
- ring in the driver
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261211-gsx1000-v5-2-761e5f981bfc@gmail.com>
-References: <20261211-gsx1000-v5-0-761e5f981bfc@gmail.com>
-In-Reply-To: <20261211-gsx1000-v5-0-761e5f981bfc@gmail.com>
-To: Jaroslav Kysela <perex@perex.cz>, Takashi Iwai <tiwai@suse.com>
-Cc: Dmitry Torokhov <dmitry.torokhov@gmail.com>, 
- linux-input@vger.kernel.org, linux-sound@vger.kernel.org, 
- linux-kernel@vger.kernel.org, Andrei Aleksandrov <aladex@gmail.com>
-X-Mailer: b4 0.15.2
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1797023576; l=9645;
- i=aladex@gmail.com; s=20261127; h=from:subject:message-id;
- bh=EXxrbK7tCdFqHM3lm6FhRWKwLj9HznziDwArpHPe1Gc=;
- b=dVEMGxNj4iqauJpKFtOTEK/SVv0m+w6AVsJHqQUU0JDxwv4amfkGEnUPcOVBX4b1gGEHx1jzY
- lM6+gbonGpzCV8rAxM4a0JA8zhmhqO9+uW7NddjRPa2skh0OchVV+dH
-X-Developer-Key: i=aladex@gmail.com; a=ed25519;
- pk=BRFQEVGQ1X027TItMW+SIsAtbYscopzlk1EJT8Girkg=
-X-Endpoint-Received: by B4 Relay for aladex@gmail.com/20261127 with auth_id=1663
+Message-Id: <20261211-gro-tc-meta-v2-1-f658c62d6606@certik.com>
+X-B4-Tracking: v=1; b=H4sIAMhkHGsC/yWMQQrCMBBFr1Jm7UASikavIi6SdGxHNJGZKELp3
+ U10+R7/vxWUhEnhNKwg9Gblkhu43QBpCXkm5KkxOOP21lmLsxSsCR9UA3rj/cGPwYz+CO3xFLr
+ y51c7Q6YKl7/UV7xRqr3TZzEoYZSQ09KVUp5qKXfsHrbtC29sWtmUAAAA
+X-Change-ID: 20261211-gro-tc-meta-8088784a0489
+From: Dickson Wu <dickson.wu@certik.com>
+Date: Fri, 11 Dec 2026 20:46:00 +0000
+Subject: [PATCH net v2] net: gro: preserve TC CT and MRU metadata
+To: netdev@vger.kernel.org
+Cc: davem@davemloft.net, edumazet@kernel.org, kuba@kernel.org, 
+ pabeni@redhat.com, willemb@google.com, horms@kernel.org, jhs@mojatatu.com, 
+ jiri@resnulli.us
+X-Mailer: b4 0.16.0
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1797022920; l=13039;
+ i=dickson.wu@certik.com; s=dickson-b4; h=from:subject:message-id;
+ bh=oa1hTNo79W/U6WgWP6ps+XGuJI+TUqJ2hK4BnBnPpXQ=;
+ b=UQzeloWyLW8xyk2CQevWectZWY/fWjdKFKCLFErrxJM/42KInj89IO3dR+lauZRdXn+QSoKxP
+ kfo0VGKipm7CgYPERQhFg5V8AAv4xtRIyIcHSj4+KhUNOBmDrzakjYP
+X-Developer-Key: i=dickson.wu@certik.com; a=ed25519;
+ pk=fxH7FS4FdojeJSGLJzgKdfO51Rvr4EW30yinj2mc1vg=
+X-Endpoint-Received: by B4 Relay for dickson.wu@certik.com/dickson-b4 with auth_id=1647
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-The volume ring of the GSX 1000 v2 is an encoder that does not report
-its direction. The device sends HID Vol+/Vol- (consumer usages 0xe9 and
-0xea, report 2 on interface 5) until the volume the host writes to FU 12
-matches the ring position, one event per detent. Windows answers every
-event with a 2 % step on its volume scale; the device compares the
-written value with 1/256 dB precision and stops asking once it matches.
+GRO and traffic control share skb->cb. The change that added
+qdisc_skb_cb.pkt_segs placed tc_skb_cb.mru at bytes 38-39, where GRO
+stores inner_network_offset. It also moved the post_ct bits into byte
+30, where GRO stores flow and checksum flags. The CT bits already
+overlapped GRO state before that change; MRU also overlapped GRO's
+checksum at bytes 34-35 on the older layout.
 
-On Linux these events reach the desktop as global KEY_VOLUMEUP and
-KEY_VOLUMEDOWN, the desktop applies its own step size (5 % by default in
-KDE), the result does not match the ring, and the device keeps
-correcting: the volume oscillates or runs away. Existing workarounds
-remap the keys to "reserved" in hwdb, which disables the ring.
+An encapsulated packet can leave GRO with a nonzero inner offset. If
+it reaches a root qdisc without a TC miniq reset, a mirred redirect
+can treat that offset as a fragment MRU while act_ct is registered.
+This drops encapsulated traffic. A burst can emit skb_warn_bad_offload
+and panic with panic_on_warn=1. A chain miss after an earlier CT NAT
+pass can export inherited NAT bits even when its classifier runs no CT
+action. TCP's tx.delivered byte can also appear as post_ct at a root
+flower qdisc before a CT action.
 
-Register an input handler that filters KEY_VOLUMEUP/KEY_VOLUMEDOWN only
-from input devices whose parent is this USB device, so another keyboard
-or another GSX is not affected. Each press steps the control added in the
-previous patch by 2, as Windows does, and notifies user space; the
-device then sees the expected value, and the ring and the display stay
-in sync. The step runs in a work item because the filter is called in
-atomic context and the USB write sleeps. The work runs on the freezable
-workqueue, so it does not race with system suspend and resume, and keeps
-the device awake with a runtime PM reference on the control interface
-rather than through chip->active, which probe and resume raise without
-taking one. On disconnect the handler is unregistered right away, even
-if user space keeps the card open.
+Move GRO's network offsets into the old proto/pad space, its flags to
+bytes 40-43, and proto to bytes 44-45. Reserve bytes 28-31 and 36-39
+for TC metadata. Keep the leading GRO union 16 bytes on 32-bit builds
+and assert the offsets and TC non-overlap at build time. GRO normal,
+held and elided paths then leave valid TC status, zone and MRU
+untouched, without adding stores at the stack handoff.
 
-Tested with a GSX 1000 v2 (firmware 2.13) on PipeWire/KDE: slow and fast
-turns in both directions, 0 -> 100 % by the ring, slider changes,
-unplug/replug and suspend/resume (the desktop volume is restored on the
-device).
-usbmon shows one SET_CUR pair per detent and no reversals, as in the
-Windows captures.
+Preserving byte 30 also preserves NAT result bits across a redirect
+through another device's GRO. A later non-NAT ct action must not
+inherit NAT history from a previous classifier invocation. Clear the
+SNAT and DNAT results at the start of each miniq pass, alongside
+post_ct and MRU, and when ct clear discards conntrack state. Keep NAT
+results set earlier in the same classifier invocation, including
+across goto chains.
 
-Link: https://github.com/Aladex/epos-gsx
-Signed-off-by: Andrei Aleksandrov <aladex@gmail.com>
+A RED mark qevent can return its skb to a child qdisc. Mark the start
+of each classifier invocation without clearing incoming CT metadata,
+so a qevent with no CT action preserves that status for its child.
+The first CT action in the invocation clears inherited post_ct and
+NAT results; later CT actions retain results from the same invocation.
+Export CT fields on a chain miss only when that invocation executed CT,
+while preserving the existing MRU export.
+
+TCP-owned data may occupy post_ct's control-block byte even after GRO.
+Record whether CT produced the control-block status in a separate skb
+header bit. Flower and chain-miss exports require that bit before using
+post_ct, NAT results or zone. New packets start with it clear, skb copies
+retain it, and a new miniq pass or CT clear resets it.
+
+Kernels with the pre-b2a38f6df9da layout, including 6.12.y, need a
+separate fix for the MRU/checksum overlap introduced by 386f0cffae46.
+This GRO relocation applies to the post-b2a38f6df9da layout only.
+
+An unprivileged user with a user namespace can construct the veth and
+qdisc chain that triggers the packet loss when act_ct is registered.
+A reproducer is available on request.
+
+Fixes: b2a38f6df9da ("net_sched: make room for (struct qdisc_skb_cb)->pkt_segs")
+Signed-off-by: Dickson Wu <dickson.wu@certik.com>
 ---
- sound/usb/mixer_quirks.c | 192 +++++++++++++++++++++++++++++++++++++++++++++++
- 1 file changed, 192 insertions(+)
+Changes in v2:
+- Record that the older MRU/checksum alias needs a layout-specific fix.
+- Preserve CT status through RED mark qevents with no CT action, while
+  clearing inherited status at the first CT action in each classifier call.
+- Suppress inherited CT and NAT fields on a no-CT goto-chain miss without
+  changing the MRU export or the skb status seen by a RED child.
+- Validate CT status outside skb->cb so TCP's tx.delivered byte cannot
+  create a false root flower match.
+- Check every written GRO range directly against CT flags, zone and MRU.
+- The changes above follow the Sashiko AI review of v1.
 
-diff --git a/sound/usb/mixer_quirks.c b/sound/usb/mixer_quirks.c
-index 1fe3ef8ee2a2..acfeca586187 100644
---- a/sound/usb/mixer_quirks.c
-+++ b/sound/usb/mixer_quirks.c
-@@ -4704,11 +4704,18 @@ static const DECLARE_TLV_DB_RANGE(snd_gsx1000_vol_tlv,
- 	74, 100, TLV_DB_SCALE_ITEM(-442, 17, 0),
- );
- 
-+#define SND_GSX1000_RING_STEP	2	/* one ring detent, as on Windows */
+Tested on net 035e85510185 base and v2 x86_64 KVM images. The RED
+no-CT goto miss exported DNAT on base and zero CT/NAT fields on v2.
+The TCP root flower case counted 45 false tracked/invalid packets on
+base and zero on v2. The MRU panic control warned on base and completed
+without a warning on v2. MRU, CT, NAT, RED qevent and RED child
+reproducers passed on both images; v2 preserved same-pass SNAT. Both
+images passed 110 flower and nine RED TDC cases and rejected private
+root CT binding. W=1 touched-object builds passed on x86_64 and v2
+i386; compiled probes measured both historical GRO/TC layouts.
+
+v1: https://lore.kernel.org/r/20261209-gro-tc-meta-v1-1-06e53a77c4ae@certik.com
+
+This was found and the fix prepared with AI coding tools (OpenAI Codex
+agents, with review by Claude). I went over the analysis, the review
+and the patch before signing off.
+
+ include/linux/skbuff.h    |  1 +
+ include/net/gro.h         | 32 +++++++++++++++++++-------------
+ include/net/sch_generic.h |  9 ++++++---
+ net/core/dev.c            |  3 +++
+ net/core/gro.c            | 35 +++++++++++++++++++++++++++++++++++
+ net/sched/act_ct.c        | 12 ++++++++++++
+ net/sched/cls_api.c       | 13 +++++++++----
+ net/sched/cls_flower.c    |  4 ++--
+ 8 files changed, 87 insertions(+), 22 deletions(-)
+
+diff --git a/include/linux/skbuff.h b/include/linux/skbuff.h
+index cf6a8e64b..6083d4f96 100644
+--- a/include/linux/skbuff.h
++++ b/include/linux/skbuff.h
+@@ -1039,6 +1039,7 @@ struct sk_buff {
+ #endif
+ 	__u8			unreadable:1;
+ 	__u8			tc_depth:2;
++	__u8			tc_ct_valid:1;
+ #if defined(CONFIG_NET_SCHED) || defined(CONFIG_NET_XGRESS)
+ 	__u16			tc_index;	/* traffic control index */
+ #endif
+diff --git a/include/net/gro.h b/include/net/gro.h
+index 7a19d4486..89e971d41 100644
+--- a/include/net/gro.h
++++ b/include/net/gro.h
+@@ -31,6 +31,8 @@ struct napi_gro_cb {
+ 			/* jiffies when first packet was created/queued */
+ 			unsigned long age;
+ 		};
 +
- struct snd_gsx1000_vol {
- 	struct usb_mixer_elem_list list;	/* kctl private data */
- 	struct mutex lock;			/* serializes value and USB writes */
- 	unsigned int value;			/* 0..SND_GSX1000_VOL_STEPS */
- 	bool synced;				/* the device holds value */
-+	struct work_struct ring_work;
-+	atomic_t ring_delta;
-+	struct input_handler ih;
-+	struct input_device_id id_table[2];
-+	bool ih_registered;
++		u8 prefix[16];
+ 	};
+ 
+ 	/* This indicates where we are processing relative to skb->data. */
+@@ -42,10 +44,21 @@ struct napi_gro_cb {
+ 	/* Number of segments aggregated. */
+ 	u16	count;
+ 
+-	/* Used in ipv6_gro_receive() and foo-over-udp and esp-in-udp */
+-	u16	proto;
++	/* L3 offsets */
++	union {
++		struct {
++			u16 network_offset;
++			u16 inner_network_offset;
++		};
++		u16 network_offsets[2];
++	};
+ 
+-	u16	pad;
++	u32	pad0;
++
++	/* used to support CHECKSUM_COMPLETE for tunneling protocols */
++	__wsum	csum;
++
++	u32	pad1;
+ 
+ /* Used in napi_gro_cb::free */
+ #define NAPI_GRO_FREE             1
+@@ -84,17 +97,10 @@ struct napi_gro_cb {
+ 		u8	is_flist:1;
+ 	);
+ 
+-	/* used to support CHECKSUM_COMPLETE for tunneling protocols */
+-	__wsum	csum;
++	/* Used in ipv6_gro_receive() and foo-over-udp and esp-in-udp */
++	u16	proto;
+ 
+-	/* L3 offsets */
+-	union {
+-		struct {
+-			u16 network_offset;
+-			u16 inner_network_offset;
+-		};
+-		u16 network_offsets[2];
+-	};
++	u16	pad;
  };
  
- #define to_gsx1000_vol(l)	container_of(l, struct snd_gsx1000_vol, list)
-@@ -4828,10 +4835,189 @@ static const struct snd_kcontrol_new snd_gsx1000_vol_control = {
- 	.tlv = { .p = snd_gsx1000_vol_tlv },
+ #define NAPI_GRO_CB(skb) ((struct napi_gro_cb *)(skb)->cb)
+diff --git a/include/net/sch_generic.h b/include/net/sch_generic.h
+index 1acaadb3e..f5ff9684a 100644
+--- a/include/net/sch_generic.h
++++ b/include/net/sch_generic.h
+@@ -460,9 +460,12 @@ struct qdisc_skb_cb {
+ 	unsigned char		data[QDISC_CB_PRIV_LEN];
+ 
+ 	u16			slave_dev_queue_mapping;
+-	u8			post_ct:1;
+-	u8			post_ct_snat:1;
+-	u8			post_ct_dnat:1;
++	struct_group(ct_flags,
++		u8	post_ct:1;
++		u8	post_ct_snat:1;
++		u8	post_ct_dnat:1;
++		u8	post_ct_seen:1;
++	);
  };
  
-+/*
-+ * The ring keeps sending Vol+/Vol- until the host volume matches the ring
-+ * position, one detent per event.  Answer these requests here instead of
-+ * passing them on as global volume keys, so the desktop does not apply its
-+ * own step size to them and only this card is affected.
-+ */
-+static void snd_gsx1000_ring_work(struct work_struct *work)
-+{
-+	struct snd_gsx1000_vol *vol =
-+		container_of(work, struct snd_gsx1000_vol, ring_work);
-+	struct snd_usb_audio *chip = vol->list.mixer->chip;
-+	int delta = atomic_xchg(&vol->ring_delta, 0);
-+	struct usb_interface *intf;
-+	int value, changed, err;
-+
-+	if (!delta || atomic_read(&chip->shutdown))
-+		return;
-+
-+	/*
-+	 * Keep the device awake through its own control interface instead of
-+	 * snd_usb_lock: this work is not synchronized with probe and resume,
-+	 * which raise chip->active without taking runtime PM references, so
-+	 * snd_usb_autoresume() could pair with a put it never got.  Removal
-+	 * cancels the work before the mixer goes away.
-+	 */
-+	intf = usb_ifnum_to_if(chip->dev, SND_GSX1000_CTRL_IFNUM);
-+	if (!intf)
-+		return;
-+	err = usb_autopm_get_interface(intf);
-+	if (err < 0)
-+		return;
-+
-+	scoped_guard(mutex, &vol->lock) {
-+		value = clamp_t(int, vol->value + delta * SND_GSX1000_RING_STEP,
-+				0, SND_GSX1000_VOL_STEPS);
-+		changed = __snd_gsx1000_vol_set(vol, value);
+ typedef void tcf_chain_head_change_t(struct tcf_proto *tp_head, void *priv);
+diff --git a/net/core/dev.c b/net/core/dev.c
+index 4697b8197..262d09417 100644
+--- a/net/core/dev.c
++++ b/net/core/dev.c
+@@ -4630,6 +4630,9 @@ static int tc_run(struct tcx_entry *entry, struct sk_buff *skb,
+ 
+ 	tc_skb_cb(skb)->mru = 0;
+ 	qdisc_skb_cb(skb)->post_ct = false;
++	qdisc_skb_cb(skb)->post_ct_snat = false;
++	qdisc_skb_cb(skb)->post_ct_dnat = false;
++	skb->tc_ct_valid = false;
+ 	tcf_set_drop_reason(skb, *drop_reason);
+ 
+ 	mini_qdisc_bstats_cpu_update(miniq, skb);
+diff --git a/net/core/gro.c b/net/core/gro.c
+index 1241b23d6..1f9c5cb2b 100644
+--- a/net/core/gro.c
++++ b/net/core/gro.c
+@@ -1,12 +1,20 @@
+ // SPDX-License-Identifier: GPL-2.0-or-later
+ #include <net/psp.h>
+ #include <net/gro.h>
++#include <net/sch_generic.h>
+ #include <net/dst_metadata.h>
+ #include <net/busy_poll.h>
+ #include <trace/events/net.h>
+ #include <linux/skbuff_ref.h>
+ 
+ #define MAX_GRO_SKBS 8
++#define GRO_TC_OVERLAP(gro_field, tc_field) \
++	BUILD_BUG_ON(offsetof(struct napi_gro_cb, gro_field) < \
++		     offsetof(struct tc_skb_cb, tc_field) + \
++		     sizeof_field(struct tc_skb_cb, tc_field) && \
++		     offsetof(struct tc_skb_cb, tc_field) < \
++		     offsetof(struct napi_gro_cb, gro_field) + \
++		     sizeof_field(struct napi_gro_cb, gro_field))
+ 
+ static DEFINE_SPINLOCK(offload_lock);
+ 
+@@ -283,6 +291,33 @@ static void gro_complete(struct gro_node *gro, struct sk_buff *skb)
+ 	int err = -ENOENT;
+ 
+ 	BUILD_BUG_ON(sizeof(struct napi_gro_cb) > sizeof(skb->cb));
++	BUILD_BUG_ON(offsetof(struct napi_gro_cb, network_offsets) != 24);
++	BUILD_BUG_ON(offsetof(struct napi_gro_cb, zeroed) != 40);
++	BUILD_BUG_ON(offsetof(struct napi_gro_cb, proto) != 44);
++	GRO_TC_OVERLAP(prefix, qdisc_cb.ct_flags);
++	GRO_TC_OVERLAP(data_offset, qdisc_cb.ct_flags);
++	GRO_TC_OVERLAP(flush, qdisc_cb.ct_flags);
++	GRO_TC_OVERLAP(count, qdisc_cb.ct_flags);
++	GRO_TC_OVERLAP(network_offsets, qdisc_cb.ct_flags);
++	GRO_TC_OVERLAP(csum, qdisc_cb.ct_flags);
++	GRO_TC_OVERLAP(zeroed, qdisc_cb.ct_flags);
++	GRO_TC_OVERLAP(proto, qdisc_cb.ct_flags);
++	GRO_TC_OVERLAP(prefix, zone);
++	GRO_TC_OVERLAP(data_offset, zone);
++	GRO_TC_OVERLAP(flush, zone);
++	GRO_TC_OVERLAP(count, zone);
++	GRO_TC_OVERLAP(network_offsets, zone);
++	GRO_TC_OVERLAP(csum, zone);
++	GRO_TC_OVERLAP(zeroed, zone);
++	GRO_TC_OVERLAP(proto, zone);
++	GRO_TC_OVERLAP(prefix, mru);
++	GRO_TC_OVERLAP(data_offset, mru);
++	GRO_TC_OVERLAP(flush, mru);
++	GRO_TC_OVERLAP(count, mru);
++	GRO_TC_OVERLAP(network_offsets, mru);
++	GRO_TC_OVERLAP(csum, mru);
++	GRO_TC_OVERLAP(zeroed, mru);
++	GRO_TC_OVERLAP(proto, mru);
+ 
+ 	if (NAPI_GRO_CB(skb)->count == 1) {
+ 		skb_shinfo(skb)->gso_size = 0;
+diff --git a/net/sched/act_ct.c b/net/sched/act_ct.c
+index 7602733d7..e8cdad541 100644
+--- a/net/sched/act_ct.c
++++ b/net/sched/act_ct.c
+@@ -1003,8 +1003,19 @@ TC_INDIRECT_SCOPE int tcf_ct_act(struct sk_buff *skb, const struct tc_action *a,
+ 	tcf_lastuse_update(&c->tcf_tm);
+ 	tcf_action_update_bstats(&c->common, skb);
+ 
++	if (!qdisc_skb_cb(skb)->post_ct_seen) {
++		qdisc_skb_cb(skb)->post_ct = false;
++		qdisc_skb_cb(skb)->post_ct_snat = false;
++		qdisc_skb_cb(skb)->post_ct_dnat = false;
++		qdisc_skb_cb(skb)->post_ct_seen = true;
++		skb->tc_ct_valid = false;
 +	}
-+	usb_autopm_put_interface(intf);
 +
-+	if (changed > 0)
-+		snd_ctl_notify(chip->card, SNDRV_CTL_EVENT_MASK_VALUE,
-+			       &vol->list.kctl->id);
-+}
-+
-+#if IS_REACHABLE(CONFIG_INPUT)
-+static bool snd_gsx1000_ih_filter(struct input_handle *handle,
-+				  unsigned int type, unsigned int code,
-+				  int value)
-+{
-+	struct snd_gsx1000_vol *vol =
-+		container_of(handle->handler, struct snd_gsx1000_vol, ih);
-+
-+	if (type != EV_KEY ||
-+	    (code != KEY_VOLUMEUP && code != KEY_VOLUMEDOWN))
-+		return false;
-+
-+	/* Act on presses only; swallow releases and repeats as well */
-+	if (value == 1) {
-+		atomic_add(code == KEY_VOLUMEUP ? 1 : -1, &vol->ring_delta);
-+		/* Freezable, so it does not run across system suspend/resume */
-+		queue_work(system_freezable_wq, &vol->ring_work);
-+	}
-+	return true;
-+}
-+
-+static bool snd_gsx1000_ih_match(struct input_handler *handler,
-+				 struct input_dev *dev)
-+{
-+	struct snd_gsx1000_vol *vol =
-+		container_of(handler, struct snd_gsx1000_vol, ih);
-+	struct usb_device *snd_dev = vol->list.mixer->chip->dev;
-+	struct device *parent;
-+
-+	/* Only the HID interface of this very card, not an identical one */
-+	for (parent = dev->dev.parent; parent; parent = parent->parent) {
-+		if (parent == &snd_dev->dev)
-+			return true;
-+	}
-+	return false;
-+}
-+
-+static int snd_gsx1000_ih_connect(struct input_handler *handler,
-+				  struct input_dev *dev,
-+				  const struct input_device_id *id)
-+{
-+	struct input_handle *handle;
-+	int err;
-+
-+	handle = kzalloc_obj(*handle);
-+	if (!handle)
-+		return -ENOMEM;
-+
-+	handle->dev = dev;
-+	handle->handler = handler;
-+	handle->name = handler->name;
-+
-+	err = input_register_handle(handle);
-+	if (err)
-+		goto err_free;
-+
-+	err = input_open_device(handle);
-+	if (err)
-+		goto err_unregister;
-+
-+	return 0;
-+
-+err_unregister:
-+	input_unregister_handle(handle);
-+err_free:
-+	kfree(handle);
-+	return err;
-+}
-+
-+static void snd_gsx1000_ih_disconnect(struct input_handle *handle)
-+{
-+	input_close_device(handle);
-+	input_unregister_handle(handle);
-+	kfree(handle);
-+}
-+
-+static void snd_gsx1000_ih_register(struct snd_gsx1000_vol *vol)
-+{
-+	struct usb_mixer_interface *mixer = vol->list.mixer;
-+	struct input_device_id *id = &vol->id_table[0];
-+	int err;
-+
-+	id->flags = INPUT_DEVICE_ID_MATCH_VENDOR | INPUT_DEVICE_ID_MATCH_PRODUCT |
-+		    INPUT_DEVICE_ID_MATCH_EVBIT | INPUT_DEVICE_ID_MATCH_KEYBIT;
-+	id->vendor = USB_ID_VENDOR(mixer->chip->usb_id);
-+	id->product = USB_ID_PRODUCT(mixer->chip->usb_id);
-+	id->evbit[BIT_WORD(EV_KEY)] = BIT_MASK(EV_KEY);
-+	id->keybit[BIT_WORD(KEY_VOLUMEUP)] = BIT_MASK(KEY_VOLUMEUP);
-+
-+	vol->ih.filter = snd_gsx1000_ih_filter;
-+	vol->ih.match = snd_gsx1000_ih_match;
-+	vol->ih.connect = snd_gsx1000_ih_connect;
-+	vol->ih.disconnect = snd_gsx1000_ih_disconnect;
-+	vol->ih.name = "snd-usb-gsx1000-ring";
-+	vol->ih.id_table = vol->id_table;
-+
-+	err = input_register_handler(&vol->ih);
-+	if (err)
-+		usb_audio_warn(mixer->chip,
-+			       "GSX 1000: cannot register ring handler: %d\n", err);
-+	else
-+		vol->ih_registered = true;
-+}
-+#else
-+static void snd_gsx1000_ih_register(struct snd_gsx1000_vol *vol) {}
-+#endif /* IS_REACHABLE(CONFIG_INPUT) */
-+
-+/* Stop handling the ring; safe to call more than once */
-+static void snd_gsx1000_ring_stop(struct snd_gsx1000_vol *vol)
-+{
-+#if IS_REACHABLE(CONFIG_INPUT)
-+	if (vol->ih_registered) {
-+		input_unregister_handler(&vol->ih);
-+		vol->ih_registered = false;
-+	}
-+#endif
-+	cancel_work_sync(&vol->ring_work);
-+}
-+
-+/*
-+ * Called on disconnect.  The control, and vol with it, may live on while
-+ * user space keeps the card open; stop swallowing the ring keys now.
-+ */
-+static void snd_gsx1000_mixer_disconnect(struct usb_mixer_interface *mixer)
-+{
-+	snd_gsx1000_ring_stop(mixer->private_data);
-+}
-+
- static void snd_gsx1000_vol_free(struct snd_kcontrol *kctl)
+ 	if (clear) {
+ 		qdisc_skb_cb(skb)->post_ct = false;
++		qdisc_skb_cb(skb)->post_ct_snat = false;
++		qdisc_skb_cb(skb)->post_ct_dnat = false;
++		skb->tc_ct_valid = false;
+ 		ct = nf_ct_get(skb, &ctinfo);
+ 		if (ct) {
+ 			nf_reset_ct(skb);
+@@ -1144,6 +1155,7 @@ TC_INDIRECT_SCOPE int tcf_ct_act(struct sk_buff *skb, const struct tc_action *a,
+ 	skb_push_rcsum(skb, nh_ofs);
+ 
+ 	qdisc_skb_cb(skb)->post_ct = true;
++	skb->tc_ct_valid = true;
+ 	tc_skb_cb(skb)->zone = p->zone;
+ out_clear:
+ 	if (defrag)
+diff --git a/net/sched/cls_api.c b/net/sched/cls_api.c
+index bd0d635fe..50cfe746c 100644
+--- a/net/sched/cls_api.c
++++ b/net/sched/cls_api.c
+@@ -1825,6 +1825,7 @@ int tcf_classify(struct sk_buff *skb,
+ #if !IS_ENABLED(CONFIG_NET_TC_SKB_EXT)
+ 	u32 last_executed_chain = 0;
+ 
++	qdisc_skb_cb(skb)->post_ct_seen = false;
+ 	return __tcf_classify(skb, tp, tp, res, compat_mode, NULL, 0,
+ 			      &last_executed_chain);
+ #else
+@@ -1835,6 +1836,7 @@ int tcf_classify(struct sk_buff *skb,
+ 	int act_index = 0;
+ 	int ret;
+ 
++	qdisc_skb_cb(skb)->post_ct_seen = false;
+ 	if (block) {
+ 		ext = skb_ext_find(skb, TC_SKB_EXT);
+ 
+@@ -1887,10 +1889,13 @@ int tcf_classify(struct sk_buff *skb,
+ 			}
+ 			ext->chain = last_executed_chain;
+ 			ext->mru = cb->mru;
+-			ext->post_ct = qdisc_skb_cb(skb)->post_ct;
+-			ext->post_ct_snat = qdisc_skb_cb(skb)->post_ct_snat;
+-			ext->post_ct_dnat = qdisc_skb_cb(skb)->post_ct_dnat;
+-			ext->zone = cb->zone;
++			ext->post_ct = qdisc_skb_cb(skb)->post_ct_seen &&
++				skb->tc_ct_valid && qdisc_skb_cb(skb)->post_ct;
++			ext->post_ct_snat = ext->post_ct &&
++				qdisc_skb_cb(skb)->post_ct_snat;
++			ext->post_ct_dnat = ext->post_ct &&
++				qdisc_skb_cb(skb)->post_ct_dnat;
++			ext->zone = ext->post_ct ? cb->zone : 0;
+ 		}
+ 	}
+ 
+diff --git a/net/sched/cls_flower.c b/net/sched/cls_flower.c
+index 23eba4a00..f7a2eff75 100644
+--- a/net/sched/cls_flower.c
++++ b/net/sched/cls_flower.c
+@@ -322,8 +322,8 @@ TC_INDIRECT_SCOPE int fl_classify(struct sk_buff *skb,
+ 				  struct tcf_result *res)
  {
- 	struct snd_gsx1000_vol *vol = to_gsx1000_vol(snd_kcontrol_chip(kctl));
-+	struct usb_mixer_interface *mixer = vol->list.mixer;
- 
-+	/* The mixer outlives the control; do not let it call back into vol */
-+	if (mixer->private_data == vol) {
-+		mixer->private_free = NULL;
-+		mixer->private_data = NULL;
-+	}
-+	snd_gsx1000_ring_stop(vol);
- 	mutex_destroy(&vol->lock);
- 	kfree(vol);
- 	kctl->private_data = NULL;
-@@ -4855,6 +5041,8 @@ static int snd_gsx1000_controls_create(struct usb_mixer_interface *mixer)
- 	vol->list.resume = snd_gsx1000_vol_resume;
- 	vol->value = SND_GSX1000_VOL_DEFAULT;
- 	mutex_init(&vol->lock);
-+	INIT_WORK(&vol->ring_work, snd_gsx1000_ring_work);
-+	atomic_set(&vol->ring_delta, 0);
- 
- 	kctl = snd_ctl_new1(&snd_gsx1000_vol_control, &vol->list);
- 	if (!kctl) {
-@@ -4874,6 +5062,10 @@ static int snd_gsx1000_controls_create(struct usb_mixer_interface *mixer)
- 	if (err < 0)
- 		usb_audio_warn(mixer->chip,
- 			       "GSX 1000: cannot set initial volume: %d\n", err);
-+
-+	mixer->private_data = vol;
-+	mixer->private_free = snd_gsx1000_mixer_disconnect;
-+	snd_gsx1000_ih_register(vol);
- 	return 0;
- }
- 
-
--- 
-2.56.1
-
+ 	struct cls_fl_head *head = rcu_dereference_bh(tp->root);
+-	bool post_ct = qdisc_skb_cb(skb)->post_ct;
+-	u16 zone = tc_skb_cb(skb)->zone;
++	bool post_ct = skb->tc_ct_valid && qdisc_skb_cb(skb)->post_ct;
++	u16 zone = post_ct ? tc_skb_cb(skb)->zone : 0;
+ 	struct fl_flow_key skb_key;
+ 	struct fl_flow_mask *mask;
+ 	struct cls_fl_filter *f;
