@@ -1,11 +1,11 @@
 From: Ernest Borowski <ernest.borowski.git@proton.me>
-Date: Fri, 11 Dec 2026 23:02:51 +0100
-Subject: [PATCH v9 12/18] ntfs: do not subtract allocated delalloc clusters
- twice
+Date: Fri, 11 Dec 2026 23:02:52 +0100
+Subject: [PATCH v9 13/18] ntfs: zero a write fault's new cluster before the
+ runlist shows it
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261211-b4-ntfs-delalloc-fixes-v9-12-989a44664d2d@proton.me>
+Message-Id: <20261211-b4-ntfs-delalloc-fixes-v9-13-989a44664d2d@proton.me>
 References: <20261211-b4-ntfs-delalloc-fixes-v9-0-989a44664d2d@proton.me>
 In-Reply-To: <20261211-b4-ntfs-delalloc-fixes-v9-0-989a44664d2d@proton.me>
 To: Namjae Jeon <linkinjeon@kernel.org>, Hyunchul Lee <hyc.lee@gmail.com>, 
@@ -16,114 +16,167 @@ Cc: Christian Brauner <brauner@kernel.org>, Christoph Hellwig <hch@lst.de>,
  linux-kernel@vger.kernel.org, Zhan Xusheng <zhanxusheng1024@gmail.com>, 
  stable@vger.kernel.org, Ernest Borowski <ernest.borowski.git@proton.me>
 X-Mailer: b4 0.15.2
-X-Developer-Signature: v=1; a=openpgp-sha256; l=3800;
+X-Developer-Signature: v=1; a=openpgp-sha256; l=6741;
  i=ernest.borowski.git@proton.me; s=default; h=from:subject:message-id;
- bh=Bm1FRMU0OcAj2A67r5ihvILQi0LwBRnYgXc0jN4u/P8=;
- b=owGbwMvMwCVWzJ65uCpJ5D/jabUkhmyZYiYRIaON/cIzS66nLxf28RObUr1qyYPCpWvnvsxUl
- Jfct120o5SFQYyLQVZMkaXj/40Qn5Bvn5bFafXBzGFlAhnCwMUpABORy2dkuLp7Yt7edK9lSUdf
- bv4RnnV0dsr2mQkLPG9NOXLyY9rOB+8ZGR4knXWtZD/i3Hng+QqHVZYHag7otgrfDDja2bvhtrt
- TPAMA
+ bh=EzKyRODCAxbyZeqpKHMs1xWsJit7wb/Wfw4I5FeE8Hk=;
+ b=owGbwMvMwCVWzJ65uCpJ5D/jabUkhmyZYqa+izqPVux+ynyY8bCCIovwb8PZJ2vNF8sUfGWfc
+ 27+RpY/HaUsDGJcDLJiiiwd/2+E+IR8+7QsTqsPZg4rE8gQBi5OAZjI6peMDHv2Pph7yv534JE9
+ F53KTjdkq6x/W7X1/JMn3IuYEzWPs2xh+O9kMue/rOaf889mB5wr6H1Xo/3Kc3Ze3nL9UGX5TSY
+ m8lwA
 X-Developer-Key: i=ernest.borowski.git@proton.me; a=openpgp;
  fpr=88FFD8544C54F6F2A65E2A8E730769A37A6214FF
 X-Endpoint-Received: by B4 Relay for ernest.borowski.git@proton.me/default with auth_id=1589
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-i_dealloc_clusters counts the delalloc clusters of an inode, and getattr
-adds it to st_blocks. When writeback allocates a delalloc run,
-ntfs_write_da_iomap_begin_non_resident() calls ntfs_attr_map_cluster()
-and then subtracts the allocated clusters from i_dealloc_clusters. But
-when ntfs_attr_map_cluster() rewrites the mapping pairs right away,
-__ntfs_attr_update_mapping_pairs() has already recounted
-i_dealloc_clusters from the runlist. That happens for named streams,
-system files, and any file once the volume has 5% or less free space
-(update_mp). The run is then subtracted a second time, and st_blocks
-drops by the size of the run while the rest of the delayed data is still
-not allocated. Also, when the allocation fails,
-ntfs_write_da_iomap_begin_non_resident() sets i_dealloc_clusters to 0,
-although every delalloc run of the inode is still there.
+A write fault into a hole of a file mapped with mmap() allocates
+clusters in ntfs_write_da_iomap_begin_non_resident(). It calls
+ntfs_attr_map_cluster(), which puts the new cluster numbers into
+the runlist and drops the runlist lock and mrec_lock. Only after that
+does ntfs_write_da_iomap_begin_non_resident() zero the clusters on disk
+with ntfs_dio_zero_range(). The faulting folio is in the page cache, but
+when a cluster is larger than the folio, the rest of the cluster is not.
+Until the zeroing is done, a read of that rest through read(), another
+mapping or splice() finds the new cluster in the runlist and reads
+its old contents, such as data of a deleted file. The page cache keeps
+that stale copy after the zeroing, so the old data stays visible until
+those folios are dropped.
 
-Reproducer: on a volume with 3% free space, write 1 MiB at offset 0 and
-1 MiB at offset 2 MiB of a new file, then call sync_file_range()
-on the first MiB. st_blocks drops from 4096 to 2048. It is 4096 again
-once the second run is written, and stays 4096 after a remount.
+Reproducer: on a volume with 64 KiB clusters, fill the free space with a
+file of a marker pattern and delete it. Create a sparse file and store
+single bytes into its holes through a shared mapping. Meanwhile, other
+processes drop the range being faulted in from the page cache with
+fadvise(DONTNEED) and read it through new mappings and splice().
+The marker shows up within seconds.
 
-Move the subtraction into ntfs_attr_map_cluster(), on the path that does
-not recount, and leave i_dealloc_clusters unchanged when the allocation
-fails.
+When the faulting range does not cover whole clusters, zero the new
+clusters in ntfs_attr_map_cluster() before they are merged into
+the runlist. Only direct I/O still zeroes after the mapping.
 
 Fixes: b041ca562526 ("ntfs: update iomap and address space operations")
 Cc: stable@vger.kernel.org
 Signed-off-by: Ernest Borowski <ernest.borowski.git@proton.me>
 ---
- fs/ntfs/attrib.c | 18 ++++++++++++++++--
- fs/ntfs/iomap.c  |  9 +--------
- 2 files changed, 17 insertions(+), 10 deletions(-)
+ fs/ntfs/attrib.c | 28 +++++++++++++++++++++++++---
+ fs/ntfs/attrib.h |  3 ++-
+ fs/ntfs/iomap.c  | 14 ++++++++++----
+ 3 files changed, 37 insertions(+), 8 deletions(-)
 
 diff --git a/fs/ntfs/attrib.c b/fs/ntfs/attrib.c
-index 305e2f997ab..6bcb35c52b2 100644
+index 6bcb35c52b2..60fe4a7d4e8 100644
 --- a/fs/ntfs/attrib.c
 +++ b/fs/ntfs/attrib.c
-@@ -5788,9 +5788,16 @@ int ntfs_attr_map_cluster(struct ntfs_inode *ni, s64 vcn_start, s64 *lcn_start,
- 				ntfs_error(vol->sb,
- 					   "Failed to free cluster allocation. Leaving inconsistent metadata.\n");
- 				NVolSetErrors(vol);
--				/* The run keeps its clusters: drop the hold again. */
--				if (was_delalloc)
-+				/*
-+				 * The run keeps its clusters: drop the hold again,
-+				 * and they are no longer delalloc.
-+				 */
-+				if (was_delalloc) {
- 					ntfs_release_dirty_clusters(vol, clu_count);
-+					ni->i_dealloc_clusters -=
-+						min_t(s64, clu_count,
-+						      ni->i_dealloc_clusters);
-+				}
- 				goto out;
- 			}
+@@ -5630,7 +5630,7 @@ static void ntfs_map_cluster_rehold(struct ntfs_volume *vol, bool was_delalloc,
  
-@@ -5812,6 +5819,13 @@ int ntfs_attr_map_cluster(struct ntfs_inode *ni, s64 vcn_start, s64 *lcn_start,
- 		}
- 	} else {
- 		VFS_I(ni)->i_blocks += clu_count << (vol->cluster_size_bits - 9);
-+		/*
-+		 * Rewriting the mapping pairs above recounts
-+		 * i_dealloc_clusters, so only this path takes the run out.
-+		 */
-+		if (was_delalloc)
-+			ni->i_dealloc_clusters -= min_t(s64, clu_count,
-+							ni->i_dealloc_clusters);
- 		NInoSetRunlistDirty(ni);
- 		mark_mft_record_dirty(base_ni);
- 	}
+ int ntfs_attr_map_cluster(struct ntfs_inode *ni, s64 vcn_start, s64 *lcn_start,
+ 		s64 *lcn_count, s64 max_clu_count, bool *balloc, bool update_mp,
+-		bool skip_holes)
++		bool skip_holes, bool zero_new)
+ {
+ 	struct ntfs_inode *base_ni = ntfs_base_inode(ni);
+ 	struct ntfs_volume *vol = ni->vol;
+@@ -5738,6 +5738,26 @@ int ntfs_attr_map_cluster(struct ntfs_inode *ni, s64 vcn_start, s64 *lcn_start,
+ 	WARN_ON(rlc->vcn != vcn);
+ 	lcn = rlc->lcn;
+ 	clu_count = rlc->length;
++	/*
++	 * Zero the clusters before the runlist shows them: from then on
++	 * readers map them, and they must not see what the clusters held
++	 * before.
++	 */
++	if (zero_new) {
++		err = ntfs_dio_zero_range(VFS_I(ni),
++					  ntfs_cluster_to_bytes(vol, lcn),
++					  ntfs_cluster_to_bytes(vol, clu_count));
++		if (err) {
++			ntfs_map_cluster_rehold(vol, was_delalloc, clu_count);
++			if (ntfs_cluster_free_from_rl(vol, rlc)) {
++				ntfs_error(vol->sb,
++					   "Failed to free clusters that could not be zeroed.");
++				NVolSetErrors(vol);
++			}
++			kvfree(rlc);
++			goto out;
++		}
++	}
+ 	old_rl_count = ni->runlist.count;
+ 	old_rl = kmemdup(ni->runlist.rl,
+ 			 old_rl_count * sizeof(*old_rl), GFP_NOFS);
+@@ -6400,7 +6420,8 @@ int ntfs_attr_fallocate(struct ntfs_inode *ni, loff_t start, loff_t byte_len, bo
+ 						NTFS_INODE_MUTEX_NORMAL);
+ 				down_write(&ni->runlist.lock);
+ 				err = ntfs_attr_map_cluster(ni, vcn, &lcn, &alloc_cnt,
+-							    try_alloc_cnt, &balloc, false, false);
++							    try_alloc_cnt, &balloc, false, false,
++							    false);
+ 				up_write(&ni->runlist.lock);
+ 				mutex_unlock(&base_ni->mrec_lock);
+ 				if (err)
+@@ -6433,7 +6454,8 @@ int ntfs_attr_fallocate(struct ntfs_inode *ni, loff_t start, loff_t byte_len, bo
+ 		mutex_lock_nested(&base_ni->mrec_lock, NTFS_INODE_MUTEX_NORMAL);
+ 		down_write(&ni->runlist.lock);
+ 		err = ntfs_attr_map_cluster(ni, vcn, &lcn, &alloc_cnt,
+-					    try_alloc_cnt, &balloc, false, false);
++					    try_alloc_cnt, &balloc, false, false,
++					    false);
+ 		up_write(&ni->runlist.lock);
+ 		mutex_unlock(&base_ni->mrec_lock);
+ 		if (err || fatal_signal_pending(current))
+diff --git a/fs/ntfs/attrib.h b/fs/ntfs/attrib.h
+index f7bb397b5b1..acd8ac87b5e 100644
+--- a/fs/ntfs/attrib.h
++++ b/fs/ntfs/attrib.h
+@@ -94,7 +94,8 @@ int ntfs_attr_size_bounds_check(const struct ntfs_volume *vol,
+ int ntfs_attr_can_be_resident(const struct ntfs_volume *vol,
+ 		const __le32 type);
+ int ntfs_attr_map_cluster(struct ntfs_inode *ni, s64 vcn_start, s64 *lcn_start,
+-		s64 *lcn_count, s64 max_clu_count, bool *balloc, bool update_mp, bool skip_holes);
++		s64 *lcn_count, s64 max_clu_count, bool *balloc, bool update_mp,
++		bool skip_holes, bool zero_new);
+ int ntfs_attr_record_resize(struct mft_record *m, struct attr_record *a, u32 new_size);
+ int ntfs_resident_attr_value_resize(struct mft_record *m, struct attr_record *a,
+ 		const u32 new_size);
 diff --git a/fs/ntfs/iomap.c b/fs/ntfs/iomap.c
-index a299e617f4b..b89349ae33b 100644
+index b89349ae33b..9bfb0c1b182 100644
 --- a/fs/ntfs/iomap.c
 +++ b/fs/ntfs/iomap.c
-@@ -650,10 +650,8 @@ static int ntfs_write_da_iomap_begin_non_resident(struct inode *inode,
- 			ntfs_iomap_flags & NTFS_IOMAP_FLAGS_WRITEBACK);
+@@ -634,7 +634,7 @@ static int ntfs_write_da_iomap_begin_non_resident(struct inode *inode,
+ 	struct ntfs_volume *vol = ni->vol;
+ 	loff_t vcn_ofs, rl_length;
+ 	s64 vcn, start_lcn, lcn_count;
+-	bool balloc = false, update_mp;
++	bool balloc = false, update_mp, zero_new;
+ 	int err;
+ 	s64 max_clu_count =
+ 		ntfs_bytes_to_cluster(vol, round_up(length, vol->cluster_size));
+@@ -644,10 +644,17 @@ static int ntfs_write_da_iomap_begin_non_resident(struct inode *inode,
+ 
+ 	update_mp = ntfs_iomap_flags & (NTFS_IOMAP_FLAGS_DIO | NTFS_IOMAP_FLAGS_MKWRITE) ||
+ 			NInoAttr(ni) || ni->mft_no < FILE_first_user;
++	/*
++	 * A write fault into a hole dirties only the faulting folio: the rest
++	 * of a cluster that the folio does not cover has to be zeroed on disk
++	 * before other readers can map the cluster.
++	 */
++	zero_new = ntfs_iomap_flags & NTFS_IOMAP_FLAGS_MKWRITE &&
++		   (offset | length) & vol->cluster_size_mask;
+ 	down_write(&ni->runlist.lock);
+ 	err = ntfs_attr_map_cluster(ni, vcn, &start_lcn, &lcn_count,
+ 			max_clu_count, &balloc, update_mp,
+-			ntfs_iomap_flags & NTFS_IOMAP_FLAGS_WRITEBACK);
++			ntfs_iomap_flags & NTFS_IOMAP_FLAGS_WRITEBACK, zero_new);
  	up_write(&ni->runlist.lock);
  	mutex_unlock(&mrec_ni->mrec_lock);
--	if (err) {
--		ni->i_dealloc_clusters = 0;
-+	if (err)
- 		return err;
--	}
+ 	if (err)
+@@ -672,8 +679,7 @@ static int ntfs_write_da_iomap_begin_non_resident(struct inode *inode,
+ 	iomap->addr = ntfs_cluster_to_bytes(vol, start_lcn) + vcn_ofs;
  
- 	iomap->bdev = inode->i_sb->s_bdev;
- 	iomap->offset = offset;
-@@ -691,11 +689,6 @@ static int ntfs_write_da_iomap_begin_non_resident(struct inode *inode,
- 							  (start_lcn + lcn_count - 1) <<
- 							  vol->cluster_size_bits,
- 							  vol->cluster_size);
--		} else {
--			if (lcn_count > ni->i_dealloc_clusters)
--				ni->i_dealloc_clusters = 0;
--			else
--				ni->i_dealloc_clusters -= lcn_count;
- 		}
- 		if (err < 0)
- 			return err;
+ 	if (balloc == true) {
+-		if (flags & IOMAP_DIRECT ||
+-		    ntfs_iomap_flags & NTFS_IOMAP_FLAGS_MKWRITE) {
++		if (flags & IOMAP_DIRECT) {
+ 			loff_t end = offset + length;
+ 
+ 			if (vcn_ofs || ((vol->cluster_size > iomap->length) &&
 
 -- 
 2.56.1
