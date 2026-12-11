@@ -1,194 +1,160 @@
-From: Dickson Wu <dickson.wu@certik.com>
-Date: Fri, 11 Dec 2026 20:35:36 +0000
-Subject: [PATCH 6.6.y 2/2] nfs: use nfsi->rwsem to protect traversal of the
- file lock list
+From: Ronald Claveau <linux-kernel-dev@aliel.fr>
+Subject: [PATCH RFC/RFT 00/11] clk: meson: gxbb: let CCF drive the HDMI PLL
+ and the VPU VCLK tree
+Date: Fri, 11 Dec 2026 21:41:43 +0100
+Message-Id: <20261211-aml_pll_clock-v1-0-2c8087f6b0f1@aliel.fr>
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261211-nfs-lock-66-v1-2-2814bee51922@certik.com>
-References: <20261211-nfs-lock-66-v1-0-2814bee51922@certik.com>
-In-Reply-To: <20261211-nfs-lock-66-v1-0-2814bee51922@certik.com>
-To: stable@vger.kernel.org
-Cc: Yang Erkun <yangerkun@huawei.com>, 
- Trond Myklebust <trond.myklebust@hammerspace.com>, 
- Anna Schumaker <anna@kernel.org>, Jeff Layton <jlayton@kernel.org>, 
- linux-nfs@vger.kernel.org
+X-B4-Tracking: v=1; b=H4sIAAdgHGsC/y2O0W7CMAxFf6Xy87wlBdGuQmjSpH5AtTeEKtc1E
+ GgTSAJCQvz7QuHx2tfn+A5BvJEAVXYHL1cTjLMp6I8MeE92J2j6lCFX+UJrPUMah/Y0DC0Pjo/
+ Yl9QVqiSVF1tINycvW3ObeGto6t+vpv6DzWsRLt1BOD5p76qX8yUZ47s/Sgg0GatsOQlzrTBNn
+ W0Tlzg631q8zlEhf3Opym5OBfU/6Se3M/zJblw90R0FwRRGE6vMyi3ii6Y0bB6Pf92pGH70AAA
+ A
+X-Change-ID: 20261113-aml_pll_clock-d8ab708a027f
+To: Neil Armstrong <neil.armstrong@linaro.org>, 
+ Jerome Brunet <jbrunet@baylibre.com>, Stephen Boyd <sboyd@kernel.org>, 
+ Brian Masney <bmasney+clk@redhat.com>, Kevin Hilman <khilman@baylibre.com>, 
+ Martin Blumenstingl <martin.blumenstingl@googlemail.com>, 
+ Jian Hu <jian.hu@amlogic.com>
+Cc: linux-amlogic@lists.infradead.org, linux-clk@vger.kernel.org, 
+ Ronald Claveau <linux-kernel-dev@aliel.fr>
 X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1797021335; l=6854;
- i=dickson.wu@certik.com; s=dickson-b4; h=from:subject:message-id;
- bh=2aQtzZE0IL1WxjUTjYGLRt1zsI/uemBnBnAWPR0QF8A=;
- b=XuFbYIagsNyHNxgVqj5oMoD+b8GQ96zmdssWjfn7zAfc3gKV6R2zxng5aYLeHVOvm10RRtYUp
- rXzw0b9JA9zB1otuktzY0aQYg2CtlNplzryUEN9pEl9xvQMnY2FZk3j
-X-Developer-Key: i=dickson.wu@certik.com; a=ed25519;
- pk=fxH7FS4FdojeJSGLJzgKdfO51Rvr4EW30yinj2mc1vg=
-X-Endpoint-Received: by B4 Relay for dickson.wu@certik.com/dickson-b4 with auth_id=1647
+X-Developer-Signature: v=1; a=openpgp-sha256; l=6252;
+ i=linux-kernel-dev@aliel.fr; h=from:subject:message-id;
+ bh=OheR4YQiF6x0IJH91+mh+c8wLTA8n7m7F3X/YFuRqsg=;
+ b=owGbwMvMwCWm1SvKXP3cUInxtFoSQ7ZMgtla/pePD71aZqN9bs0SxtOH1j9pkFRSenui9VK+m
+ BWf+X77jlIWBjEuBlkxRZb+uZYn3l0+eubrHvUUmDmsTCBDGLg4BWAiKRsY/icVaoVrXI8N5th3
+ y2H6Ws0lx6YvttX2PnJBeEmUAkemWzMjw5p/KqlSR1bzMauacpSxr3mdpZk8a8b3Q/eSlm9dJLk
+ shR0A
+X-Developer-Key: i=linux-kernel-dev@aliel.fr; a=openpgp;
+ fpr=DFD863F61375BF917F0012173953305EF1D0EC3E
+X-Endpoint-Received: by B4 Relay for linux-kernel-dev@aliel.fr/default with auth_id=744
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-From: Yang Erkun <yangerkun@huawei.com>
+Hi,
 
-commit 4837fb36219e6c08b666bc31a86841bad8526358 upstream.
+The meson DRM driver currently programs the HDMI PLL, the vid_pll
+divider and most of the VCLK muxes/dividers/gates through direct HHI
+regmap writes, with per-SoC (GXBB/GXL/GXM/G12A) m/frac/od tables and
+PLL "magic" register sequences. The clock controller drivers already
+describe most of these clocks, but the HDMI PLL chain and vid_pll_div
+are registered read-only, so the CCF view of the tree is incomplete
+and the DRM driver bypass it.
 
-Lingfeng identified a bug and suggested two solutions, but both appear
-to have issues.
+This RFC makes those clocks writable in the GX clock controller, so the
+VPU driver can ask CCF for rates instead of open-coding register
+sequences. The goal is to simplify meson_vclk.c and to make it cheaper
+to add new SoCs to the VCLK code: describing the clocks is enough, no
+new register sequence is needed.
 
-Generally, we cannot release flc_lock while iterating over the file lock
-list to avoid use-after-free (UAF) problems with file locks. However,
-functions like nfs_delegation_claim_locks and nfs4_reclaim_locks cannot
-adhere to this rule because recover_lock or nfs4_lock_delegation_recall
-may take a long time. To resolve this, NFS switches to using nfsi->rwsem
-for the same protection, and nfs_reclaim_locks follows this approach.
-Although nfs_delegation_claim_locks uses so_delegreturn_mutex instead,
-this is inadequate since a single inode can have multiple nfs4_state
-instances. Therefore, the fix is to also use nfsi->rwsem in this case.
+Patches:
 
-Furthermore, after commit c69899a17ca4 ("NFSv4: Update of VFS byte range
-lock must be atomic with the stateid update"), the functions
-nfs4_locku_done and nfs4_lock_done also break this rule because they
-call locks_lock_inode_wait without holding nfsi->rwsem. Simply adding
-this protection could cause many deadlocks, so instead, the call to
-locks_lock_inode_wait is moved into _nfs4_proc_setlk. Regarding the bug
-fixed by commit c69899a17ca4 ("NFSv4: Update of VFS byte range
-lock must be atomic with the stateid update"), it has been resolved
-after commit 0460253913e5 ("NFSv4: nfs4_do_open() is incorrectly triggering
-state recovery") because all slots are drained before calling
-nfs4_do_reclaim, which prevents concurrent stateid changes along this path.
-Also, nfs_delegation_claim_locks does not cause this concurrency either
-since when _nfs4_proc_setlk is called with NFS_DELEGATED_STATE, no RPC is
-sent, so nfs4_lock_done is not called. Therefore,
-nfs4_lock_delegation_recall from nfs_delegation_claim_locks is the first
-time the stateid is set.
+ 01: g12a: fix hdmi_pll_dco fractional width (17 bits, not 16).
+ 02: pll: optional "fractional mode enable" bit, needed by the GXBB HDMI
+     PLL.
+ 03: vid-pll-div: add set_rate()/determine_rate(), reusing the existing
+     divider table, with the preset sequence of the DRM driver.
+ 04: gxbb: make the GXBB HDMI PLL rate-settable (mult range, init regs,
+     frac_mode, RW ops for DCO and OD dividers).
+ 05: gxbb: same for the GXL/GXM HDMI PLL.
+ 06: gxbb: make vid_pll_div rate-settable.
+ 07: pll: avoid infinite recursion when rolling back to the old rate
+     after a lock failure. Setting the rate is now reachable from the
+     display driver, so a lock failure is a realistic path.
+ 08: gxbb: only expose vid_pll input 4 for vclk2. vclk2_sel can only
+     select input 4 for vid_pll.
+ 09: pll: add a prepare_lock() callback invoked in set_rate.
+ 10: g12a: make the G12A rate-settable like GXs, and add a
+     prepare_lock() callback to adjust magic numbers according to mult
+     and frac values.
+ 11: [NOT FOR MERGE] drm/meson: VCLK to CCF, for illustration only.
 
-Reported-by: Li Lingfeng <lilingfeng3@huawei.com>
-Closes: https://lore.kernel.org/all/20250419085709.1452492-1-lilingfeng3@huawei.com/
-Closes: https://lore.kernel.org/all/20250715030559.2906634-1-lilingfeng3@huawei.com/
-Fixes: c69899a17ca4 ("NFSv4: Update of VFS byte range lock must be atomic with the stateid update")
-Signed-off-by: Yang Erkun <yangerkun@huawei.com>
-Reviewed-by: Jeff Layton <jlayton@kernel.org>
-Signed-off-by: Anna Schumaker <anna.schumaker@hammerspace.com>
-[ adapted to 6.6.y: use fl_flags, 6.6.y has no file_lock_core ]
-Signed-off-by: Dickson Wu <dickson.wu@certik.com>
+The OD dividers drop CLK_SET_RATE_PARENT: the OD1/OD2/OD3 split is
+chosen by the VPU driver (as the legacy code does), so each stage is
+set explicitly instead of propagating rates up to the DCO.
+
+Dependencies: the GXL HDMI PLL only locks reliably with n = 1. I rely
+on https://lore.kernel.org/r/20261210-meson_refactor_n-v4-0-c9c808b4a7ad@amlogic.com for that.
+
+Question for reviewers:
+
+PLL init registers shared by CVBS and HDMI
+
+The legacy CVBS and HDMI paths use different tuning values for the same
+PLL. Comparing them: on GXBB only the fields owned by CCF (m, n, frac,
+frac_mode, od) differ; on GXL/GXM HHI_HDMI_PLL_CNTL3/4 differ beyond
+the od fields; on G12A the values also depend on the DCO rate. Since
+init_regs are applied once at clock init, they cannot be per-use.
+This series uses one set (the HDMI one) for init and CVBS. Do you know a
+clean way to manage this situation ?
+
+Patch 11 (not for merge)
+
+It converts the VCLK/ENCI/ENCP/HDMI-TX programming to clk_set_rate() /
+clk_set_parent() / clk_prepare_enable(). It is here to show how the
+clocks are consumed, not to be merged as is.
+
+The clocks are currently fetched from the clock controller node by
+compatible and clock ID, which is a LEGACY path: the VPU node has no
+clocks property today. The intended end state is a clocks/clock-names
+description in the VPU binding, with the compatible lookup kept only as
+a fallback until updated DTs reach distributions and U-Boot. Debug
+dumps will be cleaned up for a non-RFC.
+
+Tested on GXL Khadas VIM1 HDMI.
+
+Signed-off-by: Ronald Claveau <linux-kernel-dev@aliel.fr>
 ---
-6.6.y still keeps the lock flags in file_lock::fl_flags; otherwise the
-same as upstream. Testing is described in the cover letter.
+Ronald Claveau (11):
+      clk: meson: g12a: fix hdmi_pll_dco fractional width
+      clk: meson: pll: add support for fractional mode enable bit
+      clk: meson: vid-pll-div: add set_rate and determine_rate support
+      clk: meson: gxbb: enable rate setting for HDMI PLL
+      clk: meson: gxbb: enable rate setting for GXL HDMI PLL
+      clk: meson: gxbb: enable rate setting for vid_pll_div
+      clk: meson: pll: avoid infinite recursion when rolling back rate
+      clk: meson: gxbb: only expose vid_pll input 4 for vclk2_sel
+      clk: meson: pll: add optional prepare_lock callback
+      clk: meson: g12a: enable rate setting for HDMI PLL
+      [NOT FOR MERGE] VCLK to CCF
 
-The backport and the test runs were prepared with AI coding tools
-(OpenAI Codex agents, with review by Claude). I went over the result
-before signing off.
+ drivers/clk/meson/clk-pll.c                |  40 +-
+ drivers/clk/meson/clk-pll.h                |   5 +
+ drivers/clk/meson/g12a.c                   |  57 ++-
+ drivers/clk/meson/gxbb.c                   |  95 +++-
+ drivers/clk/meson/vid-pll-div.c            |  79 ++++
+ drivers/clk/meson/vid-pll-div.h            |   2 +
+ drivers/gpu/drm/meson/Makefile             |   1 +
+ drivers/gpu/drm/meson/meson_drm_g12a.c     |  34 ++
+ drivers/gpu/drm/meson/meson_drm_gx.c       |  34 ++
+ drivers/gpu/drm/meson/meson_drv.c          |  58 +++
+ drivers/gpu/drm/meson/meson_drv.h          |  43 ++
+ drivers/gpu/drm/meson/meson_encoder_cvbs.c |   2 +
+ drivers/gpu/drm/meson/meson_encoder_hdmi.c |   2 +
+ drivers/gpu/drm/meson/meson_vclk.c         | 675 +++++++++--------------------
+ drivers/gpu/drm/meson/meson_vclk.h         |   2 +
+ 15 files changed, 608 insertions(+), 521 deletions(-)
+---
+base-commit: 7de7fb8ebb0c9ebc7ad6677974d715ee630496ea
+change-id: 20261113-aml_pll_clock-d8ab708a027f
+prerequisite-message-id: <20261210-meson_refactor_n-v4-0-c9c808b4a7ad@amlogic.com>
+prerequisite-patch-id: e57efd47f102c875c1352d2ab7f4bd41abaf5dc9
+prerequisite-patch-id: 4c7b6eda67e0586be7749f290843130a569470ce
+prerequisite-patch-id: 10457a93fc1d0697698a612e70c9b07e8e41abb8
+prerequisite-patch-id: ae0b6b910f2a9b4adbabbd557f1e4c5fb8cedcae
+prerequisite-patch-id: 0b9b30d61296fd0a1047374e5b66ce6ba96138e6
+prerequisite-patch-id: 124aa654c0709a75b6fc50a1f9eb90a7c1354b73
+prerequisite-patch-id: 7f372817cbf0f5d102cd9a82403bb05dbd8e5c6e
+prerequisite-patch-id: ea484ab10644ba2dd2f16399e844450b0719117a
+prerequisite-patch-id: feae7bf27ca4812891f3a182989a9f8213aa77d5
+prerequisite-patch-id: 056fa6c49de3d5c912458601951cb358ce3a02f4
+prerequisite-patch-id: e5d0dae078c94167be3811886c67293376fc7a1b
+prerequisite-patch-id: 0f7331fe5205cdb163dc20cdaccff4a027648139
+prerequisite-patch-id: 338a6cfcd47632de0c7e41fdf2df90527be36ad5
+prerequisite-patch-id: 1c25b6602fce7aa5e8ccaa4ca57510551ca775c6
 
- fs/nfs/delegation.c     |  9 ++++++++-
- fs/nfs/nfs4proc.c       | 22 +++++++++++-----------
- include/linux/nfs_xdr.h |  1 -
- 3 files changed, 19 insertions(+), 13 deletions(-)
-
-diff --git a/fs/nfs/delegation.c b/fs/nfs/delegation.c
-index 137d87808b1a..c112a9340f42 100644
---- a/fs/nfs/delegation.c
-+++ b/fs/nfs/delegation.c
-@@ -145,6 +145,7 @@ int nfs4_check_delegation(struct inode *inode, fmode_t flags)
- static int nfs_delegation_claim_locks(struct nfs4_state *state, const nfs4_stateid *stateid)
- {
- 	struct inode *inode = state->inode;
-+	struct nfs_inode *nfsi = NFS_I(inode);
- 	struct file_lock *fl;
- 	struct file_lock_context *flctx = locks_inode_context(inode);
- 	struct list_head *list;
-@@ -154,6 +155,9 @@ static int nfs_delegation_claim_locks(struct nfs4_state *state, const nfs4_state
- 		goto out;
- 
- 	list = &flctx->flc_posix;
-+
-+	/* Guard against reclaim and new lock/unlock calls */
-+	down_write(&nfsi->rwsem);
- 	spin_lock(&flctx->flc_lock);
- restart:
- 	for_each_file_lock(fl, list) {
-@@ -161,8 +165,10 @@ static int nfs_delegation_claim_locks(struct nfs4_state *state, const nfs4_state
- 			continue;
- 		spin_unlock(&flctx->flc_lock);
- 		status = nfs4_lock_delegation_recall(fl, state, stateid);
--		if (status < 0)
-+		if (status < 0) {
-+			up_write(&nfsi->rwsem);
- 			goto out;
-+		}
- 		spin_lock(&flctx->flc_lock);
- 	}
- 	if (list == &flctx->flc_posix) {
-@@ -170,6 +176,7 @@ static int nfs_delegation_claim_locks(struct nfs4_state *state, const nfs4_state
- 		goto restart;
- 	}
- 	spin_unlock(&flctx->flc_lock);
-+	up_write(&nfsi->rwsem);
- out:
- 	return status;
- }
-diff --git a/fs/nfs/nfs4proc.c b/fs/nfs/nfs4proc.c
-index 325bb88d1ee7..d3b90b225d02 100644
---- a/fs/nfs/nfs4proc.c
-+++ b/fs/nfs/nfs4proc.c
-@@ -6958,7 +6958,6 @@ static void nfs4_locku_done(struct rpc_task *task, void *data)
- 	switch (task->tk_status) {
- 		case 0:
- 			renew_lease(calldata->server, calldata->timestamp);
--			locks_lock_inode_wait(calldata->lsp->ls_state->inode, &calldata->fl);
- 			if (nfs4_update_lock_stateid(calldata->lsp,
- 					&calldata->res.stateid))
- 				break;
-@@ -7222,11 +7221,6 @@ static void nfs4_lock_done(struct rpc_task *task, void *calldata)
- 	case 0:
- 		renew_lease(NFS_SERVER(d_inode(data->ctx->dentry)),
- 				data->timestamp);
--		if (data->arg.new_lock && !data->cancelled) {
--			data->fl.fl_flags &= ~(FL_SLEEP | FL_ACCESS);
--			if (locks_lock_inode_wait(lsp->ls_state->inode, &data->fl) < 0)
--				goto out_restart;
--		}
- 		if (data->arg.new_lock_owner != 0) {
- 			nfs_confirm_seqid(&lsp->ls_seqid, 0);
- 			nfs4_stateid_copy(&lsp->ls_stateid, &data->res.stateid);
-@@ -7335,11 +7329,10 @@ static int _nfs4_do_setlk(struct nfs4_state *state, int cmd, struct file_lock *f
- 	msg.rpc_argp = &data->arg;
- 	msg.rpc_resp = &data->res;
- 	task_setup_data.callback_data = data;
--	if (recovery_type > NFS_LOCK_NEW) {
--		if (recovery_type == NFS_LOCK_RECLAIM)
--			data->arg.reclaim = NFS_LOCK_RECLAIM;
--	} else
--		data->arg.new_lock = 1;
-+
-+	if (recovery_type == NFS_LOCK_RECLAIM)
-+		data->arg.reclaim = NFS_LOCK_RECLAIM;
-+
- 	task = rpc_run_task(&task_setup_data);
- 	if (IS_ERR(task))
- 		return PTR_ERR(task);
-@@ -7451,6 +7444,13 @@ static int _nfs4_proc_setlk(struct nfs4_state *state, int cmd, struct file_lock
- 	up_read(&nfsi->rwsem);
- 	mutex_unlock(&sp->so_delegreturn_mutex);
- 	status = _nfs4_do_setlk(state, cmd, request, NFS_LOCK_NEW);
-+	if (status)
-+		goto out;
-+
-+	down_read(&nfsi->rwsem);
-+	request->fl_flags &= ~(FL_SLEEP | FL_ACCESS);
-+	status = locks_lock_inode_wait(state->inode, request);
-+	up_read(&nfsi->rwsem);
- out:
- 	request->fl_flags = flags;
- 	return status;
-diff --git a/include/linux/nfs_xdr.h b/include/linux/nfs_xdr.h
-index 4259917885c1..5b1acee6f4e4 100644
---- a/include/linux/nfs_xdr.h
-+++ b/include/linux/nfs_xdr.h
-@@ -563,7 +563,6 @@ struct nfs_lock_args {
- 	struct nfs_lowner	lock_owner;
- 	unsigned char		block : 1;
- 	unsigned char		reclaim : 1;
--	unsigned char		new_lock : 1;
- 	unsigned char		new_lock_owner : 1;
- };
- 
-
--- 
-2.43.0
+Best regards,
+--  
+Ronald Claveau <linux-kernel-dev@aliel.fr>
 
