@@ -1,139 +1,69 @@
-From: Ramon Nogueira <ramon@echophase.com>
-Date: Fri, 11 Dec 2026 07:26:51 -0500
-Subject: [PATCH v2] fs/dax: do not replace existing shared DAX entry on
- read faults
+From: sppmaster <sppmaster@proton.me>
+Subject: [PATCH nft 0/2] cache: filter set element fetching to target sets
+Date: Fri, 11 Dec 2026 15:08:58 +0200
+Message-Id: <20261211-b4-setelem-cache-filter-v1-0-c0f3b49782e1@proton.me>
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261211-dax-shared-read-v2-v2-1-8e41cba1deda@echophase.com>
-X-B4-Tracking: v=1; b=H4sIAAAAAAAC/yWNXQuCMBiF/0rsukXOtOwqiwoK7Qv6RGK5V11k1
- rbMEv97ajcHHjjnOTmSIDhI1G/kSEDKJU/uJZBmA/kRvYeAOSsZkTYxNaJpmNEMy4gKYFgAZTg
- lmPYYNfSupVsMUDl8CAh4VktP3p/l63IFX1WmqhFxqRLxqV9Treqhke04ljkjDtXDzftoqwnZk
- L27y5ad91C5xjY7rA/n+WqhB093+lVibA9iym+tsE4/iZFXFMUPH8YkatEAAAA=
-X-Change-ID: 20261211-dax-shared-read-v2-a8da537939de
-To: Dan Williams <djbw@kernel.org>, Matthew Wilcox <willy@infradead.org>, 
- Jan Kara <jack@suse.cz>, Alexander Viro <viro@zeniv.linux.org.uk>, 
- Christian Brauner <brauner@kernel.org>, 
- Alistair Popple <apopple@nvidia.com>
-Cc: Alison Schofield <alison.schofield@intel.com>, 
- Shiyang Ruan <ruansy.fnst@fujitsu.com>, 
- "Darrick J. Wong" <djwong@kernel.org>, linux-fsdevel@vger.kernel.org, 
- nvdimm@lists.linux.dev, linux-xfs@vger.kernel.org, 
- linux-kernel@vger.kernel.org, stable@vger.kernel.org, 
- Ramon Nogueira <ramon@echophase.com>
+X-B4-Tracking: v=1; b=H4sIAAAAAAAC/yWMwQrCMBAFf6Xs2QUTrFp/RTy02Re7UqNkoxRK/
+ 92oxxmYWciQFUanZqGMt5o+UgW3aSiMfbqCVSqT3/q9887xsGNDwYQ7hz6M4KhTQeb2IO4oIug
+ 6UK2fGVHn3/lMKRa6/KW9hhtC+T5pXT/sUvnZgAAAAA==
+X-Change-ID: 20261211-b4-setelem-cache-filter-57d18ddde99e
+To: netfilter-devel@vger.kernel.org
+Cc: Phil Sutter <phil@nwl.cc>, Pablo Neira Ayuso <pablo@netfilter.org>, 
+ Florian Westphal <fw@strlen.de>, sppmaster <sppmaster@proton.me>
 X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1796992010; l=4637;
- i=ramon@echophase.com; s=20261211; h=from:subject:message-id;
- bh=qgV1TCD7MBRuhk5Fy9NkUxEiAT3/YY9y0yG/tccRIuw=;
- b=auEiEej3739wIu1PV1fnlgIWN3SpawbsoYsIXfMVSfJKU1kkBlxTs+IHtbn71D5RTtbRKplJt
- hsX07Gp0FlsClih15O9b2S2S7zoEaBPGYUX+vshATioqjjcXJ6VkVEm
-X-Developer-Key: i=ramon@echophase.com; a=ed25519;
- pk=tmzoYO1G402Qps9rZlcG4vaSDp0y0tqBrj+iSsGq93s=
-X-Endpoint-Received: by B4 Relay for ramon@echophase.com/20261211 with auth_id=1837
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1796994547; l=1973;
+ i=sppmaster@proton.me; s=20261211; h=from:subject:message-id;
+ bh=yyGxFOqaHQpVTMOFB9d8wHCz5T4n2uSxQDNoGp/2rp4=;
+ b=uX46F3gHZNeDs1RaX3U698ax87kWi/M/Bmf1tMqY78tIOiPaIDd4ByyvwL0dD7JoPd4i6Sd4m
+ D24YlejycnkAFDsngtMLyzFxPSn/BOvtUoeZi2QOjKcNCwOpfJOVg3o
+X-Developer-Key: i=sppmaster@proton.me; a=ed25519;
+ pk=XVJ1Y0g274AUzpivO9JvYwMyZIK+PqrOOJQMZguIdn0=
+X-Endpoint-Received: by B4 Relay for sppmaster@proton.me/20261211 with auth_id=1838
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-Commit c6f0b395b211 ("fsdax,xfs: set the shared flag when file extent is
-shared") replaced the write-only cow check in dax_insert_entry() with
-shared = iter->iomap.flags & IOMAP_F_SHARED so that
-dax_associate_entry() receives shared=true on read faults of shared
-extents as well as CoW write faults.
+This series addresses Netfilter Bugzilla #1735 [1], where set element
+operations (and table declarations containing auto-merge interval sets)
+cause libnftables to dump every non-concat interval set across all tables
+in the kernel on each update.
 
-However, unmap_mapping_pages() and XArray entry replacement were also
-switched from cow to shared. As a result, whenever a filesystem sets
-IOMAP_F_SHARED on DAX read faults (such as XFS on reflinked extents via
-xfs_read_iomap_begin()), every read fault on an already-populated entry
-zaps all mappings of this file for that range and replaces the XArray
-entry with an identical one.
+In setups combining large blocklist interval sets (e.g. ~65k-240k elements
+in a separate table) with frequent single-IP or batched element updates
+(e.g. dnsmasq nftset or policy-based routing), every element insertion
+dumped, parsed, and freed the entire blocklist table from netlink.
 
-Two processes (or distinct VMAs) reading the same page of a reflinked
-DAX file then ping-pong: each read fault unmaps the other VMA's PTE,
-causing repeated page faults, XArray entry lock contention, and TLB
-shootdowns. Furthermore, a PTE read fault hitting an existing shared PMD
-entry unmaps and overwrites the PMD entry with a PTE-flagged entry.
+On an aarch64_cortex-a53 router with ~65k interval elements in an unrelated
+table, a single `nft add element` into a ~270-element interval set drops
+from 12,621 mmap / 116 recvmsg (448 ms syscall time) to 71 mmap / 10 recvmsg
+(2.85 ms syscall time, ~157x faster), and a multi-set element batch drops
+to 30 mmap / 12 recvmsg.
 
-Keep shared for dax_associate_entry(), and restore cow = write && shared
-to gate unmap_mapping_pages(), entry replacement of existing real
-entries, and PAGECACHE_TAG_TOWRITE. First read faults on empty or zero
-entries still enter the insertion branch and pass shared=true to
-dax_associate_entry(), while subsequent read faults leave the existing
-PTE or PMD entry and other mappings intact.
+Tested against the upstream nftables test suites on Linux 7.2:
+- tests/shell: all cache/, sets/, maps/, transactions/, listing/, nft-i/,
+  nft-f/, json/, and optimizations/ tests pass (including the new
+  cache/0012_setelem_filter_0 test)
+- tests/py: all sets/maps/vmaps tests pass
+- tests/json_echo: pass
 
-Fixes: c6f0b395b211 ("fsdax,xfs: set the shared flag when file extent is shared")
-Cc: stable@vger.kernel.org # v6.2+
-Signed-off-by: Ramon Nogueira <ramon@echophase.com>
-Reviewed-by: Jan Kara <jack@suse.cz>
----
-Changes in v2:
-- No code changes; resend uncorrupted via b4 (v1 was line-wrapped by Gmail's REST API).
-- Pick up Reviewed-by from Jan Kara.
-- Add Alistair Popple and Alison Schofield to recipients.
-- Link to v1: https://patch.msgid.link/CAMM96J2Ma3gSwZAtF2S2XNWxP4wBtN5VxYRY_KQO3fqNGztrEA@mail.gmail.com
----
- fs/dax.c | 20 +++++++++++---------
- 1 file changed, 11 insertions(+), 9 deletions(-)
-
-diff --git a/fs/dax.c b/fs/dax.c
-index 9d161d7ef..de3931788 100644
---- a/fs/dax.c
-+++ b/fs/dax.c
-@@ -1078,11 +1078,12 @@ static void *dax_insert_entry(struct xa_state *xas, struct vm_fault *vmf,
- 	bool write = iter->flags & IOMAP_WRITE;
- 	bool dirty = write && !dax_fault_is_synchronous(iter, vmf->vma);
- 	bool shared = iter->iomap.flags & IOMAP_F_SHARED;
-+	bool cow = write && shared;
- 
- 	if (dirty)
- 		__mark_inode_dirty(mapping->host, I_DIRTY_PAGES);
- 
--	if (shared || (dax_is_zero_entry(entry) && !(flags & DAX_ZERO_PAGE))) {
-+	if (cow || (dax_is_zero_entry(entry) && !(flags & DAX_ZERO_PAGE))) {
- 		unsigned long index = xas->xa_index;
- 		/* we are replacing a zero page with block mapping */
- 		if (dax_is_pmd_entry(entry))
-@@ -1094,7 +1095,7 @@ static void *dax_insert_entry(struct xa_state *xas, struct vm_fault *vmf,
- 
- 	xas_reset(xas);
- 	xas_lock_irq(xas);
--	if (shared || dax_is_zero_entry(entry) || dax_is_empty_entry(entry)) {
-+	if (cow || dax_is_zero_entry(entry) || dax_is_empty_entry(entry)) {
- 		void *old;
- 
- 		dax_disassociate_entry(entry, mapping, false);
-@@ -1102,12 +1103,13 @@ static void *dax_insert_entry(struct xa_state *xas, struct vm_fault *vmf,
- 					vmf->address, shared);
- 
- 		/*
--		 * Only swap our new entry into the page cache if the current
--		 * entry is a zero page or an empty entry.  If a normal PTE or
--		 * PMD entry is already in the cache, we leave it alone.  This
--		 * means that if we are trying to insert a PTE and the
--		 * existing entry is a PMD, we will just leave the PMD in the
--		 * tree and dirty it if necessary.
-+		 * Only swap our new entry into the page cache on a CoW write
-+		 * fault, or if the current entry is a zero page or an empty
-+		 * entry.  If a normal PTE or PMD entry is already in the cache
-+		 * on a read fault, we leave it alone.  This means that if we
-+		 * are trying to insert a PTE and the existing entry is a PMD,
-+		 * we will just leave the PMD in the tree and dirty it if
-+		 * necessary.
- 		 */
- 		old = dax_lock_entry(xas, new_entry);
- 		WARN_ON_ONCE(old != xa_mk_value(xa_to_value(entry) |
-@@ -1120,7 +1122,7 @@ static void *dax_insert_entry(struct xa_state *xas, struct vm_fault *vmf,
- 	if (dirty)
- 		xas_set_mark(xas, PAGECACHE_TAG_DIRTY);
- 
--	if (write && shared)
-+	if (cow)
- 		xas_set_mark(xas, PAGECACHE_TAG_TOWRITE);
- 
- 	xas_unlock_irq(xas);
+[1] https://bugzilla.netfilter.org/show_bug.cgi?id=1735
 
 ---
-base-commit: 9437ee8b6cf607e883b36e44bd755968daaebd48
-change-id: 20261211-dax-shared-read-v2-a8da537939de
+sppmaster (2):
+      cache: filter set element fetching to target sets
+      tests: shell: verify set element cache filtering
+
+ include/cache.h                                    |   8 ++
+ src/cache.c                                        | 148 +++++++++++++++++++--
+ tests/shell/testcases/cache/0012_setelem_filter_0  |  95 +++++++++++++
+ .../cache/dumps/0012_setelem_filter_0.json-nft     | 135 +++++++++++++++++++
+ .../cache/dumps/0012_setelem_filter_0.nft          |  42 ++++++
+ 5 files changed, 415 insertions(+), 13 deletions(-)
+---
+base-commit: 1e1bb3449af0f256eb006d5de242bb1f64632d68
+change-id: 20261211-b4-setelem-cache-filter-57d18ddde99e
 
 Best regards,
 --  
-Ramon Nogueira <ramon@echophase.com>
+sppmaster <sppmaster@proton.me>
 
