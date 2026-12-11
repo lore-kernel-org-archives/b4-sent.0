@@ -1,11 +1,11 @@
 From: Joseph Telaak <joseph@telaak.dev>
-Date: Thu, 10 Dec 2026 22:53:30 -0500
-Subject: [PATCH v7 1/6] clk: Allow handing out a clk_hw before registration
- is complete
+Date: Thu, 10 Dec 2026 22:53:31 -0500
+Subject: [PATCH v7 2/6] dt-bindings: clock: Add Siflower SF19A2890 clock
+ manager
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261210-sf19a2890-sysm-v7-1-5a360dda8091@telaak.dev>
+Message-Id: <20261210-sf19a2890-sysm-v7-2-5a360dda8091@telaak.dev>
 References: <20261210-sf19a2890-sysm-v7-0-5a360dda8091@telaak.dev>
 In-Reply-To: <20261210-sf19a2890-sysm-v7-0-5a360dda8091@telaak.dev>
 To: Stephen Boyd <sboyd@kernel.org>, Brian Masney <bmasney+clk@redhat.com>, 
@@ -17,132 +17,150 @@ Cc: Thomas Bogendoerfer <tsbogend@alpha.franken.de>,
  =?utf-8?q?Uwe_Kleine-K=C3=B6nig?= <u.kleine-koenig@baylibre.com>, 
  linux-mips@vger.kernel.org, linux-clk@vger.kernel.org, 
  devicetree@vger.kernel.org, linux-kernel@vger.kernel.org, 
- Brian Masney <masneyb@kernel.org>, Joseph Telaak <joseph@telaak.dev>
+ Conor Dooley <conor.dooley@microchip.com>, 
+ Joseph Telaak <joseph@telaak.dev>
 X-Mailer: b4 0.15.2
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1796961213; l=4022;
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1796961213; l=4233;
  i=joseph@telaak.dev; s=20261104; h=from:subject:message-id;
- bh=p60D3AUsJqegaiz+kRV/fdeRLpfyQMvhjy3+OpiN3xA=;
- b=ii2fukeSzShFyBXsKUGuECyYthCFvw4KT/g+WUfFSQBMFkewDiXagPObus909TDWCmpheXSS+
- kLVJFrwBSvFBGHEnamRmtuDe/uEfPvFA2YrxhFfqhwZxwuwl0/Cn4dK
+ bh=P+UbGiHgz0HCQ03MSo+o+CZrCwU6pMT+s7pwDfeyed8=;
+ b=/sJULJQm1zKna4mS5L9vrrGJtZLbBIisKU1kjAcsrBr6k4QR3Nghc3lC7SnIE22hBHZDWPCxa
+ wKgladNwyEXD9/mbEkPcBQA2KlF3hDSYrWkYn2QW4lVFCbUR+CGb6I4
 X-Developer-Key: i=joseph@telaak.dev; a=ed25519;
  pk=oQI+UfddlZ0wK2ac4WKOGNjUl1ZEN8j9ZVFSqEDoNP0=
 X-Endpoint-Received: by B4 Relay for joseph@telaak.dev/20261104 with auth_id=1404
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-From: Brian Masney <masneyb@kernel.org>
+The clock manager of the Siflower SF19A2890 holds the SoC's PLLs and
+the muxes and dividers that derive the bus, CPU and peripheral clocks
+from them. The peripherals' own gates and resets are in separate
+blocks.
 
-A clk provider can register one or more clocks early using
-CLK_OF_DECLARE_DRIVER() for clocks needed before the driver model is up,
-add its OF provider there, and register the remaining clocks later from a
-regular platform driver. Assigning those clk_hws into the already
-registered provider's table (e.g. clk_hw_onecell_data) before or after
-registering the clocks causes separate issues:
+The header is Chuanhong Guo's, from his SF19A2890 branch, and keeps his
+license. It drops the count at its end, and names the NPU clock
+CLK_MUXDIV_NPU_PE, without the _CLK suffix that no other clock has.
 
-  - If the clk_hw is assigned before the clock is registered, a consumer
-    can look it up before __clk_core_init() has set hw->core.
-    clk_hw_create_clk() reads hw->core without a lock and dereferences
-    core->owner, so the consumer oopses on a NULL pointer. If
-    __clk_core_init() then fails, the core can be freed while a consumer
-    is using it.
-
-  - If the clk_hw is assigned after the clock is registered, the orphans
-    waiting on it are not reparented until the next time that a new clk
-    is registered.
-
-Address the first issue by having clk_hw_create_clk() read hw->core
-under the clk prepare lock, where it is either NULL or fully
-initialized. If it's NULL, return -EPROBE_DEFER. Also move the
-kref_get() inside the prepare lock so that the clk_core is not freed
-prematurely.
-
-Since such a provider writes to its table without holding of_clk_mutex,
-add a READ_ONCE() to of_clk_hw_onecell_get() that providers can pair
-with a WRITE_ONCE().
-
-Providers that fill their table before adding their provider are not
-affected.
-
-Signed-off-by: Brian Masney <masneyb@kernel.org>
-[joseph: no longer set clk->dev, removed by commit fddc7c78e93f ("clk: Remove
- unused clk.dev")]
+Acked-by: Conor Dooley <conor.dooley@microchip.com>
 Signed-off-by: Joseph Telaak <joseph@telaak.dev>
 ---
- drivers/clk/clk.c | 27 +++++++++++++++++++++++----
- 1 file changed, 23 insertions(+), 4 deletions(-)
+ .../bindings/clock/siflower,sf19a2890-clk.yaml     | 57 ++++++++++++++++++++++
+ MAINTAINERS                                        |  7 +++
+ include/dt-bindings/clock/siflower,sf19a2890-clk.h | 27 ++++++++++
+ 3 files changed, 91 insertions(+)
 
-diff --git a/drivers/clk/clk.c b/drivers/clk/clk.c
-index 4f6396725057..76fdfb82175e 100644
---- a/drivers/clk/clk.c
-+++ b/drivers/clk/clk.c
-@@ -4245,6 +4245,8 @@ static void free_clk(struct clk *clk)
- 	kfree(clk);
- }
- 
-+static void __clk_release(struct kref *ref);
+diff --git a/Documentation/devicetree/bindings/clock/siflower,sf19a2890-clk.yaml b/Documentation/devicetree/bindings/clock/siflower,sf19a2890-clk.yaml
+new file mode 100644
+index 000000000000..9b72f14c2bd9
+--- /dev/null
++++ b/Documentation/devicetree/bindings/clock/siflower,sf19a2890-clk.yaml
+@@ -0,0 +1,57 @@
++# SPDX-License-Identifier: (GPL-2.0-only OR BSD-2-Clause)
++%YAML 1.2
++---
++$id: http://devicetree.org/schemas/clock/siflower,sf19a2890-clk.yaml#
++$schema: http://devicetree.org/meta-schemas/core.yaml#
 +
- /**
-  * clk_hw_create_clk: Allocate and link a clk consumer to a clk_core given
-  * a clk_hw
-@@ -4256,6 +4258,10 @@ static void free_clk(struct clk *clk)
-  * This is the main function used to create a clk pointer for use by clk
-  * consumers. It connects a consumer to the clk_core and clk_hw structures
-  * used by the framework and clk provider respectively.
-+ *
-+ * A provider may hand out a clk_hw before it has finished registering it, so
-+ * that clocks registering at the same time can find it as their parent. Such
-+ * a clk_hw has no clk_core yet, and the consumer gets -EPROBE_DEFER.
-  */
- struct clk *clk_hw_create_clk(struct clk_hw *hw, const char *dev_id,
- 			      const char *con_id, struct module *owner)
-@@ -4267,10 +4273,18 @@ struct clk *clk_hw_create_clk(struct clk_hw *hw, const char *dev_id,
- 	if (IS_ERR_OR_NULL(hw))
- 		return ERR_CAST(hw);
- 
-+	clk_prepare_lock();
- 	core = hw->core;
-+	if (!core) {
-+		clk_prepare_unlock();
-+		return ERR_PTR(-EPROBE_DEFER);
-+	}
-+	kref_get(&core->ref);
-+	clk_prepare_unlock();
++title: Siflower SF19A2890 clock manager
 +
- 	clk = alloc_clk(core, dev_id, con_id);
- 	if (IS_ERR(clk))
--		return clk;
-+		goto err_put_core;
- 
- 	/*
- 	 * Pin the provider module only when the consumer lives in a different
-@@ -4280,12 +4294,17 @@ struct clk *clk_hw_create_clk(struct clk_hw *hw, const char *dev_id,
- 	clk->pinning = owner != core->owner;
- 	if (clk->pinning && !try_module_get(core->owner)) {
- 		free_clk(clk);
--		return ERR_PTR(-ENOENT);
-+		clk = ERR_PTR(-ENOENT);
-+		goto err_put_core;
- 	}
- 
--	kref_get(&core->ref);
- 	clk_core_link_consumer(core, clk);
- 
-+	return clk;
++maintainers:
++  - Joseph Telaak <joseph@telaak.dev>
 +
-+err_put_core:
-+	kref_put(&core->ref, __clk_release);
++description: |
++  The clock manager of the Siflower SF19A2890 holds the SoC's three PLLs
++  (CPU, DDR and common) and the clock muxes with dividers that derive the
++  bus, CPU and peripheral clocks from them. The peripherals' own clock
++  gates and resets are in separate peripheral clock and reset managers.
 +
- 	return clk;
- }
++  The clocks are defined in include/dt-bindings/clock/siflower,sf19a2890-clk.h.
++
++properties:
++  compatible:
++    const: siflower,sf19a2890-clk
++
++  reg:
++    maxItems: 1
++
++  clocks:
++    items:
++      - description: 12 MHz oscillator
++      - description: 40 MHz oscillator
++
++  clock-names:
++    items:
++      - const: osc12m
++      - const: osc40m
++
++  "#clock-cells":
++    const: 1
++
++required:
++  - compatible
++  - reg
++  - clocks
++  - clock-names
++  - "#clock-cells"
++
++additionalProperties: false
++
++examples:
++  - |
++    clock-controller@19e01000 {
++        compatible = "siflower,sf19a2890-clk";
++        reg = <0x19e01000 0x800>;
++        clocks = <&osc12m>, <&osc40m>;
++        clock-names = "osc12m", "osc40m";
++        #clock-cells = <1>;
++    };
+diff --git a/MAINTAINERS b/MAINTAINERS
+index bd762641de1d..45e28b15355e 100644
+--- a/MAINTAINERS
++++ b/MAINTAINERS
+@@ -25818,6 +25818,13 @@ N:	sifive
+ K:	fu[57]40
+ K:	[^@]sifive
  
-@@ -5080,7 +5099,7 @@ of_clk_hw_onecell_get(struct of_phandle_args *clkspec, void *data)
- 		return ERR_PTR(-EINVAL);
- 	}
- 
--	return hw_data->hws[idx];
-+	return READ_ONCE(hw_data->hws[idx]);
- }
- EXPORT_SYMBOL_GPL(of_clk_hw_onecell_get);
- 
++SIFLOWER SF19A2890 CLOCK DRIVERS
++M:	Joseph Telaak <joseph@telaak.dev>
++L:	linux-clk@vger.kernel.org
++S:	Maintained
++F:	Documentation/devicetree/bindings/clock/siflower,sf19a2890-clk.yaml
++F:	include/dt-bindings/clock/siflower,sf19a2890-clk.h
++
+ SILEAD TOUCHSCREEN DRIVER
+ M:	Hans de Goede <hansg@kernel.org>
+ L:	linux-input@vger.kernel.org
+diff --git a/include/dt-bindings/clock/siflower,sf19a2890-clk.h b/include/dt-bindings/clock/siflower,sf19a2890-clk.h
+new file mode 100644
+index 000000000000..94bbebd0c1cc
+--- /dev/null
++++ b/include/dt-bindings/clock/siflower,sf19a2890-clk.h
+@@ -0,0 +1,27 @@
++/* SPDX-License-Identifier: (GPL-2.0-only OR MIT) */
++#ifndef __DT_BINDINGS_CLOCK_SIFLOWER_SF19A2890_CLK_H
++#define __DT_BINDINGS_CLOCK_SIFLOWER_SF19A2890_CLK_H
++
++#define CLK_PLL_CPU		0
++#define CLK_PLL_DDR		1
++#define CLK_PLL_CMN		2
++#define CLK_MUXDIV_BUS1		3
++#define CLK_MUXDIV_BUS2		4
++#define CLK_MUXDIV_BUS3		5
++#define CLK_MUXDIV_CPU		6
++#define CLK_MUXDIV_PBUS		7
++#define CLK_MUXDIV_MEM_PHY	8
++#define CLK_MUXDIV_UART		9
++#define CLK_MUXDIV_ETH_REF	10
++#define CLK_MUXDIV_ETH_BYP_REF	11
++#define CLK_MUXDIV_ETH_TSU	12
++#define CLK_MUXDIV_GMAC_BYP_REF	13
++#define CLK_MUXDIV_M6250_0	14
++#define CLK_MUXDIV_M6250_1	15
++#define CLK_MUXDIV_WLAN24_PLF	16
++#define CLK_MUXDIV_WLAN5_PLF	17
++#define CLK_MUXDIV_USBPHY_REF	18
++#define CLK_MUXDIV_TCLK		19
++#define CLK_MUXDIV_NPU_PE	20
++
++#endif /* __DT_BINDINGS_CLOCK_SIFLOWER_SF19A2890_CLK_H */
 
 -- 
 Git-155)
