@@ -1,94 +1,114 @@
-From: Dickson Wu <dickson.wu@certik.com>
-Date: Fri, 11 Dec 2026 16:37:34 +0000
-Subject: [PATCH 6.1.y] xfrm: xfrm_alloc_spi shouldn't use 0 as SPI
+From: Etienne Robert <etiennerobert33@gmail.com>
+Date: Fri, 11 Dec 2026 17:52:28 +0100
+Subject: [PATCH v2] ALSA: usb-audio: Add fixed input gain range for Audient
+ iD14 MkII
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261211-xfrm-spi-61-v1-1-5aa993f62c1c@certik.com>
-X-B4-Tracking: v=1; b=H4sIAM0mHGsC/02NwQ6CMBBEf4Xs2UVbTUV+xXhol0VqtCVdNBjCv
- 9vqxeO8zLxZQDh5FmirBRK/vPgYclCbCmiw4crou5xB77RRWimc+/RAGT0aheZwbE6GLNG+gbw
- YE/d+/trOYGpVv+Hyw/J0N6apmErRWWF0yQYaChIO3RTjHQvf/j3Aun4A+cjxsqIAAAA=
-X-Change-ID: 20261211-xfrm-spi-61-647896cacc38
-To: stable@vger.kernel.org
-Cc: Sabrina Dubroca <sd@queasysnail.net>, 
- Steffen Klassert <steffen.klassert@secunet.com>, 
- Herbert Xu <herbert@gondor.apana.org.au>, netdev@vger.kernel.org
-X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1797007053; l=2489;
- i=dickson.wu@certik.com; s=dickson-b4; h=from:subject:message-id;
- bh=tYKkNrqOyPLoh4Dy55os9IK3patlQhABzbj1KOthdQ8=;
- b=o5EzGgvSfsVFeBy4z/1JHpelugFmhCkVDfqyYJaCnUjQg/baf6AztGMxrvGyRGjsH6UcxNykh
- gVWKxK8vYXsAG9QNAjygCH/8lwzn4dnC/t0oFG0bBNXdNcD8OvV6Q23
-X-Developer-Key: i=dickson.wu@certik.com; a=ed25519;
- pk=fxH7FS4FdojeJSGLJzgKdfO51Rvr4EW30yinj2mc1vg=
-X-Endpoint-Received: by B4 Relay for dickson.wu@certik.com/dickson-b4 with auth_id=1647
+Message-Id: <20261211-id14-input-gain-v2-1-ff9cd7043a39@gmail.com>
+X-B4-Tracking: v=1; b=H4sIAAAAAAAC/2WNQQ6CMBBFr0JmbU2nFAKuuIdhUesAY6SQFoiGc
+ HcLunP5kvffXyGQZwpwSVbwtHDgwUVQpwRsZ1xLgu+RQUmVo5JlRNSC3ThPojXsRGoyLWVjJFk
+ NcTV6avh1FK/1l8N8e5Cd9sxudBymwb+PywV371dH/KsvKFAUhdQlZWXa5LZqe8PPsx16qLdt+
+ wCIxS7YwAAAAA==
+X-Change-ID: 20261209-id14-input-gain-3a5400fa0ec4
+To: Jaroslav Kysela <perex@perex.cz>, Takashi Iwai <tiwai@suse.com>
+Cc: linux-sound@vger.kernel.org, Etienne Robert <etiennerobert33@gmail.com>
+X-Mailer: b4 0.15.2
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1797007953; l=3076;
+ i=etiennerobert33@gmail.com; s=20261211; h=from:subject:message-id;
+ bh=9qtJ94D/bBs3O0HzkKN7JIRa60IqNtvjM5qe4659gAQ=;
+ b=V6e7M1N+LQD6r5Vpjq9D/qVV9nQfl4vAfyMO459hZRct9UakoFkHZrHBlAdZ++GobC5/j0l5M
+ ZPANJ92ZPMjB9zbNqNl0OXae+ITArlFQvz2IXpj7KhiNkIAmWVeLL9j
+X-Developer-Key: i=etiennerobert33@gmail.com; a=ed25519;
+ pk=jIhjlKrHtrU51cZvjkMkEkCn0hfL+dumguTcf653GOE=
+X-Endpoint-Received: by B4 Relay for etiennerobert33@gmail.com/20261211 with auth_id=1841
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-From: Sabrina Dubroca <sd@queasysnail.net>
+The Audient iD14 MkII (2708:0008) declares a UAC2 Input Gain control on
+feature unit 11 for its 10 input channels, but stalls every RANGE
+request for it, whatever the channel or wLength. The driver then logs
+"cannot get RANGE values for control 11 (id 11)" at probe and on
+every later mixer access ("cannot get min/max values" on 6.18), and
+leaves the control with the failsafe 0..1 range, which makes it
+useless.
 
-commit cd8ae32e4e4652db55bce6b9c79267d8946765a9 upstream.
+The control itself works: GET_CUR and SET_CUR are answered, the value
+survives re-enumeration, and it applies a digital gain to the input.
+Measured on the noise floor of an unused input, settings from -10 dB
+to +12 dB change the level by the set amount within 0.5 dB; above
++12 dB the gain no longer tracks. Audient documents this as a digital
+boost of up to +10 dB in its own software.
 
-x->id.spi == 0 means "no SPI assigned", but since commit
-94f39804d891 ("xfrm: Duplicate SPI Handling"), we now create states
-and add them to the byspi list with this value.
+Add a quirk that supplies the range 0..+10 dB in 1 dB steps for this
+control instead of querying the device.
 
-__xfrm_state_delete doesn't remove those states from the byspi list,
-since they shouldn't be there, and this shows up as a UAF the next
-time we go through the byspi list.
+Tested on 6.18.66 with an iD14 MkII: the error is gone, and setting the
+control to 5 and 10 with amixer raises the input level by 5.1 and
+10.1 dB. On for-next the change is only compile-tested.
 
-Reported-by: syzbot+a25ee9d20d31e483ba7b@syzkaller.appspotmail.com
-Closes: https://syzkaller.appspot.com/bug?extid=a25ee9d20d31e483ba7b
-Fixes: 94f39804d891 ("xfrm: Duplicate SPI Handling")
-Signed-off-by: Sabrina Dubroca <sd@queasysnail.net>
-Reviewed-by: Simon Horman <horms@kernel.org>
-Signed-off-by: Steffen Klassert <steffen.klassert@secunet.com>
-[ adapted to 6.1.y: retain the existing SPI random selection ]
-Signed-off-by: Dickson Wu <dickson.wu@certik.com>
+The investigation, the raw USB measurements, the patch and this
+changelog were produced with Claude Code (Claude Opus 5.5), driven and
+reviewed by the submitter.
+
+Signed-off-by: Etienne Robert <etiennerobert33@gmail.com>
 ---
-6.1.y still picks the candidate with prandom_u32_max(), so only the
-context around the new check differs; the added lines are upstream's.
-
-Tested on v6.1.194: x86_64 allmodconfig W=1 build of xfrm_state.o,
-base vs patched, no new warnings. Under QEMU/KVM an XFRM_MSG_ALLOCSPI
-request with min=max=0 returns SPI 0 on the base kernel and fails with
--ENOENT on the patched one; an IPsec regression suite passes 105/105
-on both.
-The PF_KEY caller was checked in the source, not exercised.
-
-The backport and the test runs were prepared with AI coding tools
-(OpenAI Codex agents, with review by Claude). I went over the result
-before signing off.
+The iD14 MkI (2708:0002) may stall the same request; I only have a MkII
+to test, so the quirk is limited to it.
 ---
- net/xfrm/xfrm_state.c | 3 +++
- 1 file changed, 3 insertions(+)
+Changes in v2:
+- Add the missing Signed-off-by.
+- Link to v1: https://patch.msgid.link/20261211-id14-input-gain-v1-1-88049e593f6c@gmail.com
+---
+ sound/usb/mixer.c | 23 +++++++++++++++++++++++
+ 1 file changed, 23 insertions(+)
 
-diff --git a/net/xfrm/xfrm_state.c b/net/xfrm/xfrm_state.c
-index 6b4fa60de6d8..86775f0c43d0 100644
---- a/net/xfrm/xfrm_state.c
-+++ b/net/xfrm/xfrm_state.c
-@@ -2126,6 +2126,8 @@ int xfrm_alloc_spi(struct xfrm_state *x, u32 low, u32 high)
+diff --git a/sound/usb/mixer.c b/sound/usb/mixer.c
+index 38227a0ff..570a36ca4 100644
+--- a/sound/usb/mixer.c
++++ b/sound/usb/mixer.c
+@@ -1409,6 +1409,26 @@ static void check_volume_control_res(struct usb_mixer_elem_info *cval,
+ 	}
+ }
  
- 	for (h = 0; h < range; h++) {
- 		u32 spi = (low == high) ? low : low + prandom_u32_max(high - low + 1);
-+		if (spi == 0)
-+			goto next;
- 		newspi = htonl(spi);
++/*
++ * Some devices stall the range query of a control that otherwise works.
++ * Returns true after filling in a known range for such a control.
++ */
++static bool get_fixed_range_quirk(struct usb_mixer_elem_info *cval)
++{
++	switch (cval->head.mixer->chip->usb_id) {
++	case USB_ID(0x2708, 0x0008): /* Audient iD14 MkII */
++		/* Digital input boost, documented as up to +10 dB */
++		if (cval->head.id == 11 && cval->control == UAC2_FU_INPUT_GAIN) {
++			cval->min = 0;
++			cval->max = 10 * 256;
++			cval->res = 256;
++			return true;
++		}
++		break;
++	}
++	return false;
++}
++
+ /*
+  * retrieve the minimum and maximum values for the specified control
+  */
+@@ -1436,6 +1456,9 @@ static int get_min_max_with_quirks(struct usb_mixer_elem_info *cval,
+ 				}
+ 		}
  
- 		spin_lock_bh(&net->xfrm.xfrm_state_lock);
-@@ -2141,6 +2143,7 @@ int xfrm_alloc_spi(struct xfrm_state *x, u32 low, u32 high)
- 		xfrm_state_put(x0);
- 		spin_unlock_bh(&net->xfrm.xfrm_state_lock);
- 
-+next:
- 		if (signal_pending(current)) {
- 			err = -ERESTARTSYS;
- 			goto unlock;
++		if (get_fixed_range_quirk(cval))
++			goto no_checks;
++
+ 		ret = get_ctl_range(cval, (cval->control << 8) | minchn);
+ 		if (ret < 0)
+ 			return ret;
 
 ---
-base-commit: 4560fa720c48d7341a248bbd0d722db71ba6b421
-change-id: 20261211-xfrm-spi-61-647896cacc38
+base-commit: ad0d75422cd55b023025d1ab30000c152a1848ea
+change-id: 20261209-id14-input-gain-3a5400fa0ec4
 
 Best regards,
 --  
-Dickson Wu <dickson.wu@certik.com>
+Etienne Robert <etiennerobert33@gmail.com>
 
