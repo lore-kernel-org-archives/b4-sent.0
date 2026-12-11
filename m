@@ -1,15 +1,13 @@
 From: Will Martindale <wmartindale@gmail.com>
-Subject: [PATCH 0/2] arm64: dts: broadcom: bcm2712: rpi-5: Pass the Wi-Fi
- and Bluetooth addresses
-Date: Fri, 11 Dec 2026 10:14:48 -0800
-Message-Id: <20261211-rpi5-wifi-bt-address-v1-0-63c92e781bb8@gmail.com>
+Date: Fri, 11 Dec 2026 10:14:49 -0800
+Subject: [PATCH 1/2] arm64: dts: broadcom: bcm2712: rpi-5: Add wifi0 alias
+ and local-mac-address
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-X-B4-Tracking: v=1; b=H4sIAAAAAAAC/yXMwQ6CMAyA4VchPdtkW+IkvorhwNZO6gFJi2hCe
- HcHHL/D/69grMIG92YF5UVM3mOFvzSQh358MgpVQ3Ah+uA96iRX/EoRTDP2RMpm6CJxdO0tUS5
- Q00m5yO/YPrrT9kkvzvP+gm37A0ZoNwV4AAAA
-X-Change-ID: 20261211-rpi5-wifi-bt-address-06de6087bdcf
+Message-Id: <20261211-rpi5-wifi-bt-address-v1-1-63c92e781bb8@gmail.com>
+References: <20261211-rpi5-wifi-bt-address-v1-0-63c92e781bb8@gmail.com>
+In-Reply-To: <20261211-rpi5-wifi-bt-address-v1-0-63c92e781bb8@gmail.com>
 To: Rob Herring <robh@kernel.org>, Krzysztof Kozlowski <krzk+dt@kernel.org>, 
  Conor Dooley <conor+dt@kernel.org>, 
  Florian Fainelli <florian.fainelli@broadcom.com>, 
@@ -23,103 +21,67 @@ Cc: devicetree@vger.kernel.org, linux-rpi-kernel@lists.infradead.org,
  Dave Stevenson <dave.stevenson@raspberrypi.com>, 
  linux-kernel@vger.kernel.org, Will Martindale <wmartindale@gmail.com>
 X-Mailer: b4 0.15.2
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1797012894; l=4153;
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1797012894; l=2128;
  i=wmartindale@gmail.com; s=20261211; h=from:subject:message-id;
- bh=1MoYuOq7Z6pZ2Yfa9g8oc7w2lYHhtN2sirRPJdLbNA8=;
- b=AQ2O1uelKf7hDMf6oQf8MFnSeCcA3b6oFnqC6KiLDNvRe4qU01fkZA7Ckz+qyLROFwmBRYhO+
- boeUxGRSrAQANOm1jDrsfTDJO4i7zKrBWDctSKBTIONcRFVqWkyGZqa
+ bh=W1FMSVD5iP1ekM7NSr+dYMwUOXPfqkIu//uimgUc5wM=;
+ b=PDgscJK9qZeiRQNx5jqa05V4BgVMEqVgy9wpXr28fzGXi+D6xRiiDp9d9OVjXe4IPma55tHxx
+ 7oeerSujZYiCzl3KktlRdgeTnV/9aLgFqyZFzGCnjencfvM6ikHXwjp
 X-Developer-Key: i=wmartindale@gmail.com; a=ed25519;
  pk=9AYVTFwIAYubaIQFzHClG/JF10FmJwR8KY7CJ9qkaFs=
 X-Endpoint-Received: by B4 Relay for wmartindale@gmail.com/20261211 with auth_id=1846
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-The Raspberry Pi bootloader passes the board's Wi-Fi and Bluetooth
-addresses to the kernel in the local-mac-address and local-bd-address
-properties of the nodes that the wifi0 and bluetooth aliases point to.
-It fills in a property that is already there and does not create one.
-The Raspberry Pi 5 device tree has neither the aliases nor the
-properties, so every board has the same Wi-Fi address
-(b8:27:eb:74:f2:6c, from the NVRAM file in linux-firmware) and the same
-Bluetooth address (43:45:C0:00:1F:AC, the BCM4345C0 default).
+The Raspberry Pi bootloader passes the board's Wi-Fi address to the
+kernel in the local-mac-address property of the node that the wifi0
+alias points to, as it does for ethernet0. It fills in a property that
+is already there and does not create one. The Raspberry Pi 5 device
+tree has neither the alias nor the property, so no address is passed.
 
-Patch 1 is the Wi-Fi half. It stands on its own, has an effect today
-and carries a Fixes tag.
+brcmfmac then falls back to the macaddr= line of the NVRAM file that
+linux-firmware provides for this board
+(brcmfmac43455-sdio.raspberrypi,4-model-b.txt), and every Raspberry
+Pi 5 comes up with the same Wi-Fi address, b8:27:eb:74:f2:6c.
 
-Patch 2 is the Bluetooth half. It depends on two changes that are in
-linux-next (ids as of next-20261210) and not yet in mainline, so it has
-no Fixes tag and is not meant for stable:
+Add the alias, and an all-zero local-mac-address for the bootloader to
+fill in, as rp1-common.dtsi already has for the Ethernet controller.
+The interface then comes up with the board's own address. An all-zero
+address is ignored, so nothing changes when the property is left as it
+is.
 
-  6154ee87a3e4 ("dt-bindings: bluetooth: brcm: Allow a platform BD
-  address"). Without it dtbs_check rejects local-bd-address in this
-  node.
+The all-zero property was part of the first posting of this node [1]
+and was dropped when a review comment asked to. It turns out to be
+needed: with the alias alone, the bootloader (2025-05-08) adds no
+address and the interface keeps b8:27:eb:74:f2:6c. The Raspberry Pi
+kernel tree (rpi-6.12.y) has both the alias and the property.
 
-  e0658261d1d2 ("Bluetooth: btbcm: Add default address for BCM4345C0").
-  It makes the kernel use the property on this board. With it and no
-  valid local-bd-address the controller is left unconfigured, as far as
-  I can tell from hci_bcm.c and hci_sync.c, so it may be worth having
-  patch 2 in the same release.
-
-Tested on a Raspberry Pi 5 Model B Rev 1.0 (8 GB, BCM2712 C1, bootloader
-2025-05-08) with v7.3.6, the DTB loaded by the Raspberry Pi bootloader
-and the kernel started through EDK2:
-
-  unpatched:     neither property; Wi-Fi address b8:27:eb:74:f2:6c
-  aliases only:  the same, the bootloader creates neither property
-  both patches:  the bootloader fills in both properties. The Wi-Fi
-                 interface has the address from local-mac-address (the
-                 Ethernet address + 1) and connects with it.
-                 local-bd-address holds the Ethernet address + 2, least
-                 significant byte first.
-
-Patch 1 was not booted on its own. The Bluetooth half is not tested
-beyond the property being filled in: v7.3.6 does not read
-local-bd-address on this board, and I have not booted linux-next. I
-have no D0 board to boot.
-
-dtbs_check (dtschema 2026.12) for bcm2712-rpi-5-b.dtb and
-bcm2712-d-rpi-5-b.dtb:
-
-  next-20261210: no warnings before the series, none after patch 1,
-                 none after patch 2
-  v7.3.6:        no new warning after patch 1. Patch 2 adds "Unevaluated
-                 properties are not allowed ('local-bd-address' was
-                 unexpected)" for both, as expected without
-                 6154ee87a3e4.
-
-With a wifi0 alias systemd (262 here) names the interface wld0 instead
-of wlan0.
-
-Both all-zero properties were in the first posting of these nodes [2]
-[3]. A review comment on each asked to drop them, dtbs_check rejected
-local-bd-address at the time, and the nodes were merged without them.
-They turn out to be needed: the "aliases only" result above shows that
-the bootloader does not create them. The Raspberry Pi kernel tree
-(rpi-6.12.y) has both aliases and both properties.
-
-This touches the aliases node that "arm64: dts: broadcom: reorganise the
-bcm2712 dts" [1] moves to bcm2712-rpi.dtsi. I am happy to rebase onto
-that series if it goes in first.
-
-An AI coding assistant (Claude) helped me find the cause and write these
-patches. The tests above were run on my own board.
-
-[1] https://lore.kernel.org/all/20261209153639.727669-1-pbrobinson@gmail.com/
-[2] https://lore.kernel.org/all/20240731062814.215833-7-iivanov@suse.de/
-[3] https://lore.kernel.org/all/20240731062814.215833-8-iivanov@suse.de/
-
+Link: https://lore.kernel.org/all/20240731062814.215833-7-iivanov@suse.de/ [1]
+Fixes: 55ec7b1b9726 ("arm64: dts: broadcom: bcm2712: Add second SDHCI controller node")
 Signed-off-by: Will Martindale <wmartindale@gmail.com>
 ---
-Will Martindale (2):
-      arm64: dts: broadcom: bcm2712: rpi-5: Add wifi0 alias and local-mac-address
-      arm64: dts: broadcom: bcm2712: rpi-5: Add bluetooth alias and local-bd-address
+ arch/arm64/boot/dts/broadcom/bcm2712-rpi-5-b-base.dtsi | 2 ++
+ 1 file changed, 2 insertions(+)
 
- arch/arm64/boot/dts/broadcom/bcm2712-rpi-5-b-base.dtsi | 4 ++++
- 1 file changed, 4 insertions(+)
----
-base-commit: b9e6e52465c9671bf006314041a9f8fd5277f9b1
-change-id: 20261211-rpi5-wifi-bt-address-06de6087bdcf
+diff --git a/arch/arm64/boot/dts/broadcom/bcm2712-rpi-5-b-base.dtsi b/arch/arm64/boot/dts/broadcom/bcm2712-rpi-5-b-base.dtsi
+index d81498fd5..14cbdaa89 100644
+--- a/arch/arm64/boot/dts/broadcom/bcm2712-rpi-5-b-base.dtsi
++++ b/arch/arm64/boot/dts/broadcom/bcm2712-rpi-5-b-base.dtsi
+@@ -12,6 +12,7 @@ / {
+ 
+ 	aliases {
+ 		serial10 = &uart10;
++		wifi0 = &wifi;
+ 	};
+ 
+ 	chosen: chosen {
+@@ -225,6 +226,7 @@ &sdio2 {
+ 	wifi: wifi@1 {
+ 		reg = <1>;
+ 		compatible = "brcm,bcm4329-fmac";
++		local-mac-address = [00 00 00 00 00 00];
+ 	};
+ };
+ 
 
-Best regards,
---  
-Will Martindale <wmartindale@gmail.com>
+-- 
+2.56.1
 
