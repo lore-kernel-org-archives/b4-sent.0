@@ -1,225 +1,59 @@
-From: Dickson Wu <dickson.wu@certik.com>
-Date: Sat, 12 Dec 2026 12:45:10 +0000
-Subject: [PATCH 6.12.y] blk-mq: set RQF_USE_SCHED when the operation is
- known
+From: Joe <joe@sudmix.de>
+Subject: [PATCH 0/3] Ask again for a changed WPA3 password
+Date: Sat, 12 Dec 2026 14:08:16 +0100
+Message-Id: <20261212-sae-ask-again-v2-v1-0-01ca4caf2610@sudmix.de>
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261212-blkrqf-612-v1-1-33b91ae6fa4f@certik.com>
-X-B4-Tracking: v=1; b=H4sIANZBHWsC/0WNTQ7CIBBGr9LM2qkMizZ6FeOCoYNFG1Bojabp3
- QVduHwv388KWZKXDMdmhSRPn30MBWjXgB1NuAj6oTBopTvSpJGnW3o4LIA9E/VOsdJygFK4J3H
- +9R07QdeSbt9w/vm88FXsXJdqkk0W5GSCHavKEoY5xgmr3/8fYNs+FUT4zaEAAAA=
-X-Change-ID: 20261212-blkrqf-612-7b117f0b02e9
-To: stable@vger.kernel.org
-Cc: Keith Busch <kbusch@kernel.org>, Jens Axboe <axboe@kernel.dk>, 
- linux-block@vger.kernel.org
-X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1797079510; l=7081;
- i=dickson.wu@certik.com; s=dickson-b4; h=from:subject:message-id;
- bh=JfHBjkiXjt0RrVkMfL7XjuCi4jxl7DKz2BJavew+2g0=;
- b=1myE4UZWBUqS5KN72FNxedV2OVaby/gmy8W4zqfKFXc4XZw/fxQCKIyUmRuyp4jKnM9Z8hLV0
- 60l3/BdKLAdCBvhDuKQZG6NggNhLcYd9EWAUPD17g12I2v+xjQYQgf6
-X-Developer-Key: i=dickson.wu@certik.com; a=ed25519;
- pk=fxH7FS4FdojeJSGLJzgKdfO51Rvr4EW30yinj2mc1vg=
-X-Endpoint-Received: by B4 Relay for dickson.wu@certik.com/dickson-b4 with auth_id=1647
+X-B4-Tracking: v=1; b=H4sIAAAAAAAC/x3MMQqAMAxA0atIZgNtsA5eRRxCjRqEKg0UoXh3i
+ +Mb/q9gklUMpq5ClqKmV2rwfQfx4LQL6toM5Gj05AmNBdlO5J01YSGMMvIaogthYGjZnWXT51/
+ Oy/t+S2teL2IAAAA=
+X-Change-ID: 20261212-sae-ask-again-v2-ce6ad5c0554a
+To: iwd@lists.linux.dev
+X-Mailer: b4 0.14.3
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1797080913; l=1520;
+ i=joe@sudmix.de; s=default; h=from:subject:message-id;
+ bh=6kePcDvqtBTcdTHk0k3U3eQnL11KHAg/whZgBmBxnMQ=;
+ b=4xyeXttpSUY5x6MWeXwtz9fe93ZEwj0otQfLiug/67tRzAGaCaFxQwRLBqq4udlSH2Qd3pQhj
+ 9JBWgIPIVtkDZRJNJRB4rFRuW8w9M63OdatoiElY303Mq7Cy8vI9DXR
+X-Developer-Key: i=joe@sudmix.de; a=ed25519;
+ pk=vaX11uVm57me/1N8otNmzMMnsE+f0U3/Hi9TCPbnvZM=
+X-Endpoint-Received: by B4 Relay for joe@sudmix.de/default with auth_id=1151
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-From: Keith Busch <kbusch@kernel.org>
+When the password of a known WPA3 network is changed on the AP, iwd
+keeps connecting with the saved passphrase and never asks the agent
+for the new one, unlike for WPA2-PSK. The only way to enter the new
+password is to forget the network first.
 
-commit ab6c756f28c741d704a7c3e04814bfc3adf6f818 upstream.
+Patch 1 treats the Challenge Failure that hostapd sends for a Confirm
+that does not verify as a wrong password, as Unspecified Failure
+already is. Patch 2 reports that as a handshake failure, so that
+station asks for the passphrase on the next Connect(). Patch 3 adds an
+autotest.
 
-The cached requests are allocated for one operation but can be handed
-out for another. A passthrough command has RQF_USE_SCHED cleared, so
-using those flags for a subsequent read/write bio will insert it into
-the scheduler without ->prepare_request() and frees it without
-->finish_request(). For kyber, this leaks the domain token acquired at
-dispatch and stalls the queue.
-
-Don't set RQF_USE_SCHED based on the first operation the batch happened
-to be allocated for. Instead, set it after the request is claimed by an
-operation. Introduce a helper function, blk_mq_rq_late_init() for this,
-and absorb blk_mq_rq_time_init() since the two run together.
-
-Fixes: 4b6a5d9cea91 ("block: enable batched allocation for blk_mq_alloc_request()")
-Link: https://lore.kernel.org/linux-block/20260916151655.2588-1-15815827059@163.com/
-Reported-by: Henry Hu <huhai@kylinos.cn>
-Signed-off-by: Keith Busch <kbusch@kernel.org>
-Reviewed-by: Christoph Hellwig <hch@lst.de>
-Link: https://patch.msgid.link/20260922172711.1573186-1-kbusch@meta.com
-Signed-off-by: Jens Axboe <axboe@kernel.dk>
-[ adapted to 6.12.y: keep inline depth handling and cached timestamps ]
-Signed-off-by: Dickson Wu <dickson.wu@certik.com>
----
-6.12.y keeps its inline depth handling and cached request timestamps
-next to the change; the change itself is upstream's. It applies with
-or without the two blk-mq patches sent for 6.12.y earlier today.
-
-Tested on v6.12.121: allmodconfig W=1 builds of block/blk-mq.o and
-block/mq-deadline.o, base vs patched, no new warnings. Under QEMU/KVM,
-virtio-blk write and readback pass on both kernels with mq-deadline
-and Kyber. The mixed passthrough cache-reuse case was not exercised.
-
-The backport and the test runs were prepared with AI coding tools
-(OpenAI Codex agents, with review by Claude). I went over the result
-before signing off.
----
- block/blk-mq.c      | 59 +++++++++++++++++++++++++++++++++--------------------
- block/mq-deadline.c |  2 +-
- 2 files changed, 38 insertions(+), 23 deletions(-)
-
-diff --git a/block/blk-mq.c b/block/blk-mq.c
-index ff05eb1050992..81eba8b116960 100644
---- a/block/blk-mq.c
-+++ b/block/blk-mq.c
-@@ -480,16 +480,6 @@ static struct request *blk_mq_rq_ctx_init(struct blk_mq_alloc_data *data,
- 	WRITE_ONCE(rq->deadline, 0);
- 	req_ref_set(rq, 1);
- 
--	if (rq->rq_flags & RQF_USE_SCHED) {
--		struct elevator_queue *e = data->q->elevator;
--
--		INIT_HLIST_NODE(&rq->hash);
--		RB_CLEAR_NODE(&rq->rb_node);
--
--		if (e->type->ops.prepare_request)
--			e->type->ops.prepare_request(rq);
--	}
--
- 	return rq;
- }
- 
-@@ -526,6 +516,35 @@ __blk_mq_alloc_requests_batch(struct blk_mq_alloc_data *data)
- 	return rq_list_pop(data->cached_rqs);
- }
- 
-+static bool blk_op_bypass_sched(blk_opf_t opf)
-+{
-+	return (opf & REQ_OP_MASK) == REQ_OP_FLUSH ||
-+	       blk_op_is_passthrough(opf);
-+}
-+
-+/*
-+ * Finish initializing a request once it has been claimed for an operation.
-+ * Cached requests are allocated before that operation is known.
-+ */
-+static void blk_mq_rq_late_init(struct request *rq, u64 alloc_time_ns)
-+{
-+	struct elevator_queue *e;
-+
-+	blk_mq_rq_time_init(rq, alloc_time_ns);
-+
-+	if (!(rq->rq_flags & RQF_SCHED_TAGS) || (rq->rq_flags & RQF_RESV) ||
-+	    blk_op_bypass_sched(rq->cmd_flags))
-+		return;
-+
-+	rq->rq_flags |= RQF_USE_SCHED;
-+	INIT_HLIST_NODE(&rq->hash);
-+	RB_CLEAR_NODE(&rq->rb_node);
-+
-+	e = rq->q->elevator;
-+	if (e->type->ops.prepare_request)
-+		e->type->ops.prepare_request(rq);
-+}
-+
- static struct request *__blk_mq_alloc_requests(struct blk_mq_alloc_data *data)
- {
- 	struct request_queue *q = data->q;
-@@ -555,13 +574,11 @@ static struct request *__blk_mq_alloc_requests(struct blk_mq_alloc_data *data)
- 		 * Flush/passthrough requests are special and go directly to the
- 		 * dispatch list.
- 		 */
--		if ((data->cmd_flags & REQ_OP_MASK) != REQ_OP_FLUSH &&
--		    !blk_op_is_passthrough(data->cmd_flags)) {
-+		if (!blk_op_bypass_sched(data->cmd_flags)) {
- 			struct elevator_mq_ops *ops = &q->elevator->type->ops;
- 
- 			WARN_ON_ONCE(data->flags & BLK_MQ_REQ_RESERVED);
- 
--			data->rq_flags |= RQF_USE_SCHED;
- 			if (ops->limit_depth)
- 				ops->limit_depth(data->cmd_flags, data);
- 		}
-@@ -578,7 +595,7 @@ static struct request *__blk_mq_alloc_requests(struct blk_mq_alloc_data *data)
- 	if (data->nr_tags > 1) {
- 		rq = __blk_mq_alloc_requests_batch(data);
- 		if (rq) {
--			blk_mq_rq_time_init(rq, alloc_time_ns);
-+			blk_mq_rq_late_init(rq, alloc_time_ns);
- 			return rq;
- 		}
- 		data->nr_tags = 1;
-@@ -606,7 +623,7 @@ static struct request *__blk_mq_alloc_requests(struct blk_mq_alloc_data *data)
- 	if (!(data->rq_flags & RQF_SCHED_TAGS))
- 		blk_mq_inc_active_requests(data->hctx);
- 	rq = blk_mq_rq_ctx_init(data, blk_mq_tags_from_data(data), tag);
--	blk_mq_rq_time_init(rq, alloc_time_ns);
-+	blk_mq_rq_late_init(rq, alloc_time_ns);
- 	return rq;
- }
- 
-@@ -649,8 +666,6 @@ static struct request *blk_mq_alloc_cached_request(struct request_queue *q,
- 		if (plug->nr_ios == 1)
- 			return NULL;
- 		rq = blk_mq_rq_cache_fill(q, plug, opf, flags);
--		if (!rq)
--			return NULL;
- 	} else {
- 		rq = rq_list_peek(&plug->cached_rqs);
- 		if (!rq || rq->q != q)
-@@ -662,11 +677,11 @@ static struct request *blk_mq_alloc_cached_request(struct request_queue *q,
- 			return NULL;
- 
- 		rq_list_pop(&plug->cached_rqs);
--		blk_mq_rq_time_init(rq, 0);
-+		rq->cmd_flags = opf;
-+		INIT_LIST_HEAD(&rq->queuelist);
-+		blk_mq_rq_late_init(rq, 0);
- 	}
- 
--	rq->cmd_flags = opf;
--	INIT_LIST_HEAD(&rq->queuelist);
- 	return rq;
- }
- 
-@@ -767,7 +782,7 @@ struct request *blk_mq_alloc_request_hctx(struct request_queue *q,
- 	if (!(data.rq_flags & RQF_SCHED_TAGS))
- 		blk_mq_inc_active_requests(data.hctx);
- 	rq = blk_mq_rq_ctx_init(&data, blk_mq_tags_from_data(&data), tag);
--	blk_mq_rq_time_init(rq, alloc_time_ns);
-+	blk_mq_rq_late_init(rq, alloc_time_ns);
- 	rq->__data_len = 0;
- 	rq->__sector = (sector_t) -1;
- 	rq->bio = rq->biotail = NULL;
-@@ -3117,9 +3132,9 @@ void blk_mq_submit_bio(struct bio *bio)
- new_request:
- 	if (rq) {
- 		rq_qos_throttle(rq->q, bio);
--		blk_mq_rq_time_init(rq, blk_time_get_ns());
- 		rq->cmd_flags = bio->bi_opf;
- 		INIT_LIST_HEAD(&rq->queuelist);
-+		blk_mq_rq_late_init(rq, blk_time_get_ns());
- 	} else {
- 		rq = blk_mq_get_new_requests(q, plug, bio, nr_segs);
- 		if (unlikely(!rq))
-diff --git a/block/mq-deadline.c b/block/mq-deadline.c
-index 74fdc795526ef..ede4d1f77d490 100644
---- a/block/mq-deadline.c
-+++ b/block/mq-deadline.c
-@@ -730,7 +730,7 @@ static void dd_insert_requests(struct blk_mq_hw_ctx *hctx,
- 	blk_mq_free_requests(&free);
- }
- 
--/* Callback from inside blk_mq_rq_ctx_init(). */
-+/* Callback from inside blk_mq_rq_late_init(). */
- static void dd_prepare_request(struct request *rq)
- {
- 	rq->elv.priv[0] = NULL;
+All testSAE autotests pass with the series; the new test fails without
+patches 1 and 2. Run on its own, timeout_test.py
+test_sta_confirm_not_acked fails here with and without the series
+(UML, Linux 7.3-rc6). To run on this kernel, tools/hwsim needed a local
+change, as it refuses radios with more than two addresses in sysfs.
 
 ---
-base-commit: 9d1a0a88d90ae4f45ec1a123b0a20ffd35ae54e4
-change-id: 20261212-blkrqf-612-7b117f0b02e9
+Joe (3):
+      sae: treat Challenge Failure on Confirm as -ENOKEY
+      netdev: handle SAE -ENOKEY as a handshake failure
+      autotests: add SAE test for a changed password
+
+ autotests/testSAE/password_changed_test.py     | 70 ++++++++++++++++++++++++++
+ autotests/testSAE/profiles/ssidSAE.psk.changed |  2 +
+ src/netdev.c                                   | 13 +++++
+ src/sae.c                                      |  9 +++-
+ 4 files changed, 92 insertions(+), 2 deletions(-)
+---
+base-commit: d003d0e593323b3de427f01284ede81ba61e9dcc
+change-id: 20261212-sae-ask-again-v2-ce6ad5c0554a
 
 Best regards,
---  
-Dickson Wu <dickson.wu@certik.com>
+-- 
+Joe <joe@sudmix.de>
 
