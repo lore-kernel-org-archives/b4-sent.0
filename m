@@ -1,85 +1,187 @@
-From: Marco Mattiolo <marco.mattiolo@runbox.com>
-Date: Sat, 12 Dec 2026 19:23:21 +0100
-Subject: [PATCH v2 5/5] arm64: dts: qcom: sdm845-google-crosshatch: Add
- touchscreen support
+From: Shashwath <shashwath.manjunath@gmail.com>
+Subject: [PATCH 0/4] EDITME: cover title for b4/n94ap-dts
+Date: Sat, 12 Dec 2026 10:39:04 -0800
+Message-Id: <20261212-b4-n94ap-dts-v1-0-4b9006995990@gmail.com>
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261212-crosshatch_touchscreen-v2-5-fddfb2c4ab62@runbox.com>
-References: <20261212-crosshatch_touchscreen-v2-0-fddfb2c4ab62@runbox.com>
-In-Reply-To: <20261212-crosshatch_touchscreen-v2-0-fddfb2c4ab62@runbox.com>
-To: Dmitry Torokhov <dmitry.torokhov@gmail.com>, 
- Rob Herring <robh@kernel.org>, Krzysztof Kozlowski <krzk+dt@kernel.org>, 
- Conor Dooley <conor+dt@kernel.org>, Andi Shyti <andi.shyti@kernel.org>, 
- Bjorn Andersson <andersson@kernel.org>, 
- Konrad Dybcio <konradybcio@kernel.org>, Abel Vesa <abelvesa@kernel.org>
-Cc: linux-input@vger.kernel.org, devicetree@vger.kernel.org, 
- linux-arm-msm@vger.kernel.org, David Heidelberg <david@ixit.cz>, 
- Marco Mattiolo <marco.mattiolo@runbox.com>
+X-B4-Tracking: v=1; b=H4sIAAAAAAAA/yXMMQ6DMAxA0asgz1hKDI0KV0EMEJzWHQKKASEh7
+ t7Qjm/4/wTlJKzQFick3kVljhm2LMC/h/hilCkbyJCzZAnHGmNTDwtOq2LwTxceRDaYCnKyJA5
+ y/HZd/7du44f9ej/gur6TbIARcAAAAA==
+X-Change-ID: 20261212-b4-n94ap-dts-fc86f5221f03
+To: conor+dt@kernel.org, robh@kernel.org, krzk+dt@kernel.org
+Cc: Shashwath <shashwath.manjunath@gmail.com>, linux-kernel@vger.kernel.org, 
+ devicetree@vger.kernel.org
 X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=openpgp-sha256; l=1246;
- i=marco.mattiolo@runbox.com; h=from:subject:message-id;
- bh=IMubtfzlEBNOSh105k0HdzxS7Wdj9cb1km99tTFMfL0=;
- b=owEBbQKS/ZANAwAKAXOPlyqe18XHAcsmYgBrHZEhxAUpMNJ9bLb6r9jSz56Hc6Fj6Bni6/SZA
- pIIVKURnnaJAjMEAAEKAB0WIQQa0L7o5CIZYebcNTFzj5cqntfFxwUCax2RIQAKCRBzj5cqntfF
- x8+5EACNXrgWNA2jwcycIR6eKeboF6PRq0dAw93UWgSNwjNwsJ54w4axk0CQDH671yQE63Q4Ble
- PMNn8DztQ/O1Mx3LqCTPXfa/9Uz1jIvClb54050GVppHT/6M1hU0OJd1N7ci53t7cpZxFE5NOjG
- jJGKNaOglUiuyWUrfxbQsAug2OVfBWiZ2cAX+XYSKdHgAC2xYefNDoSl1UrgHm3tdtndfhwdF+I
- StTLdAIYaesYSYuhdLnrMghU/lQOcirFOPHHjusgEdHlhEqbHvfxmAI97Jr3A1faZxmX3fAA2IE
- eOhz97e3d6VPqoGUSmTGls51/TI2MkVcgQXx5779AUuPpnQk70rz2SwyKWWjA41x2nazXei/CzL
- PajBavOyvIGmPv4FMRT1YAZ6oNl7r7HHH/594UxnleXwU5B1omVo3Yu8iGZyXqtHlarBMrYxqHj
- qcM1t1LmSI4r97rcPdk53FdQGZb9iBv3DlYiWHVr+qfaEYkKTcpZSutCbFb6FrLOfLSlhd74Vk1
- LZObMKCwROjIUpF+Idjgr5RboRHIo6Snpre+z84vG5iztoSh4Qv9HrLG0DX/1SbzY+W2UbDY5om
- n6oym7699XnfUekT++aaqx23vd5ZucDOReyRIRYz0bU971gIUEUQR4Mtm9a5R+Gw6wPlGERzjEK
- nIlQiSoV89S7B8g==
-X-Developer-Key: i=marco.mattiolo@runbox.com; a=openpgp;
- fpr=1AD0BEE8E4221961E6DC3531738F972A9ED7C5C7
-X-Endpoint-Received: by B4 Relay for marco.mattiolo@runbox.com/default with auth_id=1746
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1797100748; l=9784;
+ i=shashwath.manjunath@gmail.com; s=20261212; h=from:subject:message-id;
+ bh=PguWCVxVSFwt8fT2oQIrYjdbrI7QSq8NyvAicj4dUj4=;
+ b=kuiiBIYFC6G/9jzfmsN4T/HOz3mO3PPeqpnAEUabrPfUc5+TxJo/wRn0SXfqRVMaOOlCyar5C
+ TrZWtVN8DXaDhy9eBiX7zHl7H6IAoB46F9c09IeiBV3CXmcu+VndmZh
+X-Developer-Key: i=shashwath.manjunath@gmail.com; a=ed25519;
+ pk=OqQm/YEIYLuONoRtwHHf3VSE6Jg4wn21ww0OWzg6Wgg=
+X-Endpoint-Received: by B4 Relay for shashwath.manjunath@gmail.com/20261212 with auth_id=1852
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-Add support for the Samsung S6SY761X touchscreen controller connected
-on I2C bus.
-
-Suggested-by: David Heidelberg <david@ixit.cz>
-Signed-off-by: Marco Mattiolo <marco.mattiolo@runbox.com>
+Signed-off-by: Shashwath <shashwath.manjunath@gmail.com>
 ---
- .../boot/dts/qcom/sdm845-google-crosshatch.dts     | 22 ++++++++++++++++++++++
- 1 file changed, 22 insertions(+)
+Shashwath (4):
+      dt-bindings: apple: Add S5L8940X (A5) and iPhone 4S device bindings
+      ARM: dts: apple: Add Apple iPhone 4S (N94AP / S5L8940X) device tree
+      ARM: apple: Add S5L8940X (A5) SoC and driver support
+      ARM: dts: apple: Fix cpu-reset, uart0, gyro@68, and Makefile SPDX
 
-diff --git a/arch/arm64/boot/dts/qcom/sdm845-google-crosshatch.dts b/arch/arm64/boot/dts/qcom/sdm845-google-crosshatch.dts
-index 3b788757b7303..17b09df49998d 100644
---- a/arch/arm64/boot/dts/qcom/sdm845-google-crosshatch.dts
-+++ b/arch/arm64/boot/dts/qcom/sdm845-google-crosshatch.dts
-@@ -21,6 +21,28 @@ &framebuffer0 {
- 	stride = <(1440 * 4)>;
- };
- 
-+&i2c2 {
-+	clock-frequency = <400000>;
-+
-+	status = "okay";
-+
-+	touchscreen@48 {
-+		compatible = "samsung,s6sy761";
-+		reg = <0x48>;
-+
-+		interrupts-extended = <&tlmm 125 IRQ_TYPE_LEVEL_LOW>;
-+
-+		pinctrl-0 = <&touchscreen_default>;
-+		pinctrl-names = "default";
-+
-+		reset-gpios = <&tlmm 99 GPIO_ACTIVE_LOW>;
-+		mode-switch-gpios = <&tlmm 136 GPIO_ACTIVE_HIGH>;
-+
-+		avdd-supply = <&vreg_l19a_3p3>;
-+		vdd-supply = <&vreg_l14a_1p8>;
-+	};
-+};
-+
- &ibb {
- 	regulator-min-microvolt = <4600000>;
- 	regulator-max-microvolt = <6000000>;
+ .../devicetree/bindings/arm/apple,s5l8940x.yaml    |   23 +
+ .../clock/apple,s5l8940x-pmgr-clk-gate.yaml        |   20 +
+ .../bindings/display/apple,s5l8940x-clcd.yaml      |   20 +
+ .../bindings/gpu/apple,s5l8940x-sgx.yaml           |   20 +
+ .../bindings/i2c/apple,s5l8940x-i2c.yaml           |   20 +
+ .../input/touchscreen/apple,z2-multitouch.yaml     |   20 +
+ .../bindings/interrupt-controller/apple,aic1.yaml  |   57 +
+ .../devicetree/bindings/mfd/apple,pmu-d1881.yaml   |   22 +
+ .../bindings/mtd/apple,s5l8940x-fmi.yaml           |   20 +
+ .../bindings/phy/apple,s5l8940x-otgphy.yaml        |   20 +
+ .../bindings/pinctrl/apple,s5l8940x-gpio.yaml      |   20 +
+ .../power/supply/apple,s5l8940x-hdq-battery.yaml   |   20 +
+ .../bindings/soc/apple/apple,s5l8940x-pmgr.yaml    |   20 +
+ .../bindings/spi/apple,s5l8940x-spi.yaml           |   20 +
+ .../bindings/timer/apple,s5l8940x-wdt-timer.yaml   |   20 +
+ .../bindings/usb/apple,s5l8940x-dwc2.yaml          |   20 +
+ .../bindings/usb/apple,s5l8940x-ehci.yaml          |   20 +
+ arch/arm/Kconfig                                   |    2 +
+ arch/arm/Makefile                                  |    1 +
+ arch/arm/boot/dts/Makefile                         |    1 +
+ arch/arm/boot/dts/apple/Makefile                   |    2 +
+ arch/arm/boot/dts/apple/s5l8940x-iphone4s.dts      |  792 +++++++
+ arch/arm/include/asm/apple_boot.h                  |   50 +
+ arch/arm/kernel/entry-armv.S                       |   10 +
+ arch/arm/kernel/smp.c                              |    3 +-
+ arch/arm/mach-apple/Kconfig                        |   30 +
+ arch/arm/mach-apple/Makefile                       |    4 +
+ arch/arm/mach-apple/apple.c                        |  441 ++++
+ arch/arm/mach-apple/apple_pmu_clkevt.c             |  271 +++
+ arch/arm/mach-apple/apple_sof_clkevt.c             |  201 ++
+ arch/arm/mach-apple/apple_wdt_clkevt.c             |  243 ++
+ arch/arm/mach-apple/font8x8.h                      |  109 +
+ arch/arm/mach-apple/j1_earlyfb.c                   |  171 ++
+ arch/arm/mach-apple/p105_fb_dbg.c                  |  212 ++
+ arch/arm/mach-apple/p105_fb_dbg.h                  |   22 +
+ arch/arm/mach-apple/platsmp.c                      |  224 ++
+ arch/arm/mach-apple/pmccntr.c                      |  117 +
+ arch/arm/mm/alignment.c                            |    9 +-
+ drivers/bluetooth/btbcm.c                          |   15 +-
+ drivers/clk/Kconfig                                |    8 +
+ drivers/clk/Makefile                               |    1 +
+ drivers/clk/clk-s5l8940x-pmgr.c                    |  514 ++++
+ drivers/gpu/drm/Kconfig                            |    2 +
+ drivers/gpu/drm/Makefile                           |    1 +
+ drivers/gpu/drm/apple-sgx/Kconfig                  |   23 +
+ drivers/gpu/drm/apple-sgx/Makefile                 |    3 +
+ drivers/gpu/drm/apple-sgx/apple_sgx.h              |  249 ++
+ drivers/gpu/drm/apple-sgx/apple_sgx_drm.c          | 1378 +++++++++++
+ drivers/gpu/drm/apple-sgx/apple_sgx_hw.c           | 2497 ++++++++++++++++++++
+ drivers/gpu/drm/apple-sgx/apple_sgx_kms.c          |  756 ++++++
+ drivers/i2c/busses/Kconfig                         |    4 +
+ drivers/i2c/busses/Makefile                        |    1 +
+ drivers/i2c/busses/i2c-s3c2410.c                   |   23 +-
+ drivers/i2c/busses/i2c-s5l8940x.c                  |  557 +++++
+ drivers/iio/accel/Kconfig                          |    2 +-
+ drivers/iio/accel/st_accel.h                       |    1 +
+ drivers/iio/accel/st_accel_core.c                  |   91 +
+ drivers/iio/accel/st_accel_i2c.c                   |    5 +
+ drivers/iio/accel/st_accel_spi.c                   |    5 +
+ drivers/input/touchscreen/Kconfig                  |    5 +
+ drivers/input/touchscreen/Makefile                 |    1 +
+ drivers/input/touchscreen/apple-z2.c               |  808 +++++++
+ drivers/irqchip/Kconfig                            |   13 +
+ drivers/irqchip/Makefile                           |    1 +
+ drivers/irqchip/irq-apple-aic1.c                   | 1078 +++++++++
+ drivers/media/platform/Kconfig                     |    1 +
+ drivers/media/platform/Makefile                    |    1 +
+ drivers/media/platform/apple/Kconfig               |   18 +
+ drivers/media/platform/apple/Makefile              |    2 +
+ drivers/media/platform/apple/apple-h4isp.c         | 2315 ++++++++++++++++++
+ drivers/mfd/Kconfig                                |   15 +
+ drivers/mfd/Makefile                               |    1 +
+ drivers/mfd/apple-pmu-i2c.c                        |  388 +++
+ drivers/mmc/host/Kconfig                           |   11 +
+ drivers/mmc/host/Makefile                          |    1 +
+ drivers/mmc/host/sdhci-apple-s5l.c                 |  522 ++++
+ drivers/mtd/devices/Kconfig                        |   18 +
+ drivers/mtd/devices/Makefile                       |    1 +
+ drivers/mtd/devices/mtd-apple-h2fmi.c              |  656 +++++
+ drivers/mtd/nand/Kconfig                           |    1 +
+ drivers/mtd/nand/Makefile                          |    1 +
+ drivers/mtd/nand/apple/Kbuild                      |   25 +
+ drivers/mtd/nand/apple/Kconfig                     |   34 +
+ drivers/mtd/nand/apple/apple_ftl_main.c            |  553 +++++
+ drivers/mtd/nand/apple/apple_ppn.c                 | 1417 +++++++++++
+ drivers/mtd/nand/apple/apple_ppn.h                 |   45 +
+ drivers/mtd/nand/apple/sftl.h                      |  515 ++++
+ drivers/mtd/nand/apple/sftl_format.c               |  222 ++
+ drivers/mtd/nand/apple/sftl_lwvm.c                 |  152 ++
+ drivers/mtd/nand/apple/sftl_map.c                  |   63 +
+ drivers/mtd/nand/apple/sftl_mount.c                | 1231 ++++++++++
+ drivers/mtd/nand/apple/sftl_port.h                 |   34 +
+ drivers/mtd/nand/apple/sftl_write.c                | 1206 ++++++++++
+ .../broadcom/brcm80211/brcmfmac/cfg80211.c         |   58 +-
+ .../wireless/broadcom/brcm80211/brcmfmac/common.c  |   24 +-
+ .../wireless/broadcom/brcm80211/brcmfmac/fweh.c    |   20 +-
+ .../wireless/broadcom/brcm80211/brcmfmac/fwil.c    |   40 +
+ .../net/wireless/broadcom/brcm80211/brcmfmac/usb.c |  198 +-
+ drivers/phy/Kconfig                                |    8 +
+ drivers/phy/Makefile                               |    1 +
+ drivers/phy/phy-apple-s5l-usb.c                    |  674 ++++++
+ drivers/pinctrl/Kconfig                            |    7 +
+ drivers/pinctrl/Makefile                           |    1 +
+ .../pinctrl/pinctrl-new/pinctrl-s5l8940x-gpio.c    |  541 +++++
+ drivers/pinctrl/pinctrl-s5l8940x-gpio.c            |  629 +++++
+ drivers/power/supply/Kconfig                       |   16 +
+ drivers/power/supply/Makefile                      |    2 +
+ drivers/power/supply/apple-hdq-battery.c           |  287 +++
+ drivers/power/supply/apple-pmu-charger.c           |  416 ++++
+ drivers/regulator/Kconfig                          |    4 +
+ drivers/regulator/Makefile                         |    1 +
+ drivers/regulator/apple-pmu-pwrsw.c                |  168 ++
+ drivers/spi/Kconfig                                |   12 +
+ drivers/spi/Makefile                               |    1 +
+ drivers/spi/spi-s5l8940x.c                         |  476 ++++
+ drivers/tty/serial/Kconfig                         |    2 +-
+ drivers/tty/serial/samsung_tty.c                   |   44 +-
+ drivers/usb/dwc2/core.c                            |   15 +-
+ drivers/usb/dwc2/core_intr.c                       |   14 +
+ drivers/usb/dwc2/gadget.c                          |   75 +
+ drivers/usb/dwc2/params.c                          |   18 +
+ drivers/usb/host/ehci-hub.c                        |   11 +-
+ drivers/usb/host/ehci-platform.c                   |    2 +
+ drivers/usb/host/ehci.h                            |    3 +
+ drivers/video/backlight/Kconfig                    |    7 +
+ drivers/video/backlight/Makefile                   |    1 +
+ drivers/video/backlight/apple-pmu-wled.c           |  117 +
+ fs/hfsplus/Kconfig                                 |    1 +
+ fs/hfsplus/Makefile                                |    3 +-
+ fs/hfsplus/decmpfs.c                               |  366 +++
+ fs/hfsplus/hfsplus_fs.h                            |    7 +
+ fs/hfsplus/super.c                                 |    8 +-
+ include/linux/apple-pmu-i2c.h                      |   19 +
+ include/uapi/drm/apple_sgx_drm.h                   |  263 +++
+ init/main.c                                        |   93 +-
+ kernel/fork.c                                      |   24 +
+ net/bluetooth/hci_event.c                          |   10 +-
+ sound/soc/apple/Kconfig                            |   14 +
+ sound/soc/apple/Makefile                           |    3 +
+ sound/soc/apple/s5l-audio.c                        | 1046 ++++++++
+ sound/soc/codecs/Kconfig                           |   17 +
+ sound/soc/codecs/Makefile                          |    4 +
+ sound/soc/codecs/cs35l19.c                         |  408 ++++
+ sound/soc/codecs/cs42l63-seq.h                     |  394 +++
+ sound/soc/codecs/cs42l63.c                         | 1220 ++++++++++
+ 145 files changed, 28537 insertions(+), 44 deletions(-)
+---
+base-commit: adc218676eef25575469234709c2d87185ca223a
+change-id: 20261212-b4-n94ap-dts-fc86f5221f03
 
--- 
-2.53.0
+Best regards,
+--  
+Shashwath <shashwath.manjunath@gmail.com>
 
