@@ -1,156 +1,116 @@
-From: Dickson Wu <dickson.wu@certik.com>
-Date: Sat, 12 Dec 2026 02:19:48 +0000
-Subject: [PATCH 6.18.y 2/2] bpf: Hold map BTF for the memory allocator
- destructor record
+From: Shigeaki Asai <y-asai.0816@docomonet.jp>
+Date: Sat, 12 Dec 2026 11:38:45 +0900
+Subject: [PATCH] media: venus: vdec: clear the last buffer flag on START
+ after a seek
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261212-bpfjit-618-v1-2-7e65b6197763@certik.com>
-References: <20261212-bpfjit-618-v1-0-7e65b6197763@certik.com>
-In-Reply-To: <20261212-bpfjit-618-v1-0-7e65b6197763@certik.com>
-To: stable@vger.kernel.org
-Cc: Alexei Starovoitov <ast@kernel.org>, 
- Kumar Kartikeya Dwivedi <memxor@gmail.com>, 
- Daniel Borkmann <daniel@iogearbox.net>, Andrii Nakryiko <andrii@kernel.org>, 
- bpf@vger.kernel.org
+Message-Id: <20261212-venus-start-after-seek-v1-1-c41166fb89a5@docomonet.jp>
+X-B4-Tracking: v=1; b=H4sIALSzHGsC/yXMQQrCQAxG4auUrA04kanoVcTF2P7VKIySTEuh9
+ O6Odvkt3lvIYQqnc7OQYVLXd64Iu4a6R8p3sPbVJHtpgwThCXl09pKscBoKjB14cYzhGPt4Okg
+ rVOOPYdD5P75cN/t4e6Irvxut6xc+YVfMegAAAA==
+X-Change-ID: 20261212-venus-start-after-seek-55175d593262
+To: Vikash Garodia <vikash.garodia@oss.qualcomm.com>, 
+ Dikshita Agarwal <dikshita.agarwal@oss.qualcomm.com>, 
+ Bryan O'Donoghue <bod@kernel.org>, 
+ Mauro Carvalho Chehab <mchehab@kernel.org>, 
+ Stanimir Varbanov <stanimir.k.varbanov@gmail.com>, 
+ Hans Verkuil <hverkuil@kernel.org>, 
+ =?utf-8?q?Micha=C5=82_Krawczyk?= <mk@semihalf.com>
+Cc: linux-media@vger.kernel.org, linux-arm-msm@vger.kernel.org, 
+ linux-kernel@vger.kernel.org, Shigeaki Asai <y-asai.0816@docomonet.jp>
 X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1797041986; l=5269;
- i=dickson.wu@certik.com; s=dickson-b4; h=from:subject:message-id;
- bh=tT0svRUJL70AMcoNT/C8OeLyCcEa/VZ7PZSu3JqBLn0=;
- b=vfL/y47+3ZLzn2Q9E7stBBulTgEbkh4KUDx2u8Wl9OgHZi8JGFFHf2tWsp1QNimx7EiA3bK2p
- X6fz0+gC45+CDVtNd9LOXakDfQe2Pv5INTWL1XrJNl8D7qa9JLm6HA+
-X-Developer-Key: i=dickson.wu@certik.com; a=ed25519;
- pk=fxH7FS4FdojeJSGLJzgKdfO51Rvr4EW30yinj2mc1vg=
-X-Endpoint-Received: by B4 Relay for dickson.wu@certik.com/dickson-b4 with auth_id=1647
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1797043127; l=3782;
+ i=y-asai.0816@docomonet.jp; s=20261004; h=from:subject:message-id;
+ bh=btHspP6bSdPrrcufqOnS+RRzVprmaGWinxWX8FA+k8k=;
+ b=KpMCD1l6sq2JOd2UcKD3y9FxmHKQiaWTEDhNjA+0C68rnzpqBNod//wQmk1YbJ+y8Z2H5m4sG
+ b5FKP6rdBfaA9STyzd29fMS2fFxamMh/Aa1kaBrpJ/lk704lSNXF3cF
+X-Developer-Key: i=y-asai.0816@docomonet.jp; a=ed25519;
+ pk=jkd95ViSn8i/X3oPMHYG1A8mae8IOwOKGE64kzLqC5c=
+X-Endpoint-Received: by B4 Relay for y-asai.0816@docomonet.jp/20261004 with auth_id=1110
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-From: Kumar Kartikeya Dwivedi <memxor@gmail.com>
+If you perform a full drain (receiving the "LAST" buffer) via a STOP
+command, followed by a STREAMOFF/STREAMON cycle on the input (OUTPUT)
+side, and then issue a START command, the CAPTURE queue's DQBUF operation
+will continuously return -EPIPE, resulting in no video frames being
+output.
 
-commit ab39974240a0cff765f3bb9cce81d8001ffdb144 upstream.
+When the "LAST" buffer is received, a last_buffer_dequeued flag is set.
+While it is the responsibility of the START command to clear this flag,
+the driver only accepts a START command when its state is STOPPED. Since
+the STREAMOFF/STREAMON sequence on the OUTPUT side causes the state to
+transition from STOPPED to SEEK and then to DECODING, the START command
+is ignored, leaving the flag set.
 
-bpf_ma_set_dtor() duplicates map->record so that the bpf_mem_alloc
-destructor can release the special fields of hash and rhash map elements
-once the allocator frees them for good. btf_record_dup() only acquires
-references on kernel and module BTF. Fields whose types live in the map
-BTF keep pointing into it: a kptr to a local type refers to map->btf,
-and a list_head or rb_root field carries a value_rec owned by the struct
-meta table of map->btf.
+Ensure that the flag is cleared by the START command, provided the system
+is not currently in the middle of a drain (DRAIN state). The state
+transition logic remains unchanged - it only occurs when the system is in
+the STOPPED state.
 
-That borrowed state can outlive the map. When RCU callbacks are still in
-flight, bpf_mem_alloc_destroy() copies the allocator and defers the final
-drain, together with the destructor context, to a workqueue.
-bpf_map_free() then frees map->record and drops the map's BTF reference
-as soon as map_free() returns. Once the program that loaded the BTF is
-gone as well, the BTF is freed while the worker still uses the
-duplicate. The worker dereferences it through btf_is_kernel() and
-btf_find_struct_meta() in bpf_obj_free_fields() when destroying elements
-that were freed under RCU, and through btf_is_kernel() in
-btf_record_free() when releasing the context itself:
+Affected software is Kodi (which performs a full drain upon seeking,
+restarts only the OUTPUT side, and then resumes via a START command).
+This issue is not expected to occur with standalone FFmpeg or mpv, as
+they do not perform a full drain; GStreamer should follow a different
+path, as it stops both queues.
 
-  BUG: KASAN: slab-use-after-free in btf_is_kernel+0x19/0x30
-  Read of size 1 at addr ffff88811505dce8 by task kworker/u16:2/50
-  Workqueue: events_unbound free_mem_alloc_deferred
-  Call Trace:
-   btf_is_kernel+0x19/0x30
-   btf_record_free+0xc7/0xf0
-   htab_dtor_ctx_free+0x1a/0x30
-   free_mem_alloc_no_barrier+0x39/0x230
-   free_mem_alloc_deferred+0x2a/0x40
-   process_scheduled_works+0x5ce/0x9d0
-   worker_thread+0x42a/0x5e0
-   kthread+0x1f5/0x230
-   ret_from_fork+0x1dd/0x390
-   ret_from_fork_asm+0x1a/0x30
+Tested on a Radxa Dragon Q6A (QCS6490) with Kodi on a 7.4-rc6 kernel
+with David Heidelberg's following two commits (LibreELEC), playing H.264
+and HEVC Main10 content, including seeking and playback to the end.
+  commit 0cafce97b45d ("media: venus: vdec: signal EOS with a real buffer")
+  commit 0fe422727266 ("media: venus: vdec: Start capture after a seek that streams CAPTURE first")
 
-  Allocated by task 358:
-   __kmalloc_cache_noprof+0x287/0x510
-   btf_new_fd+0xf7/0x3d0
-   __sys_bpf+0x487/0x840
+The problem was investigated and this patch was prepared with the help
+of Claude (AI).
 
-  Freed by task 0:
-   kfree+0x186/0x560
-   rcu_core+0x6f6/0xd40
-
-Freeing a map that still holds more elements than the allocator's high
-watermark is enough to get there, because the bulk free during teardown
-queues the RCU callback that makes bpf_mem_alloc_destroy() defer.
-Non-preallocated hash maps and resizable hash maps both register the
-destructor and are affected alike.
-
-Keep one reference on the map BTF in the destructor context. Every
-non-kernel pointer in the duplicated record is either map->btf or memory
-owned by it, so a single reference covers kptrs, list heads, and rb
-roots, and mirrors what bpf_map_meta_alloc() does for the duplicated
-record of an inner map. Release it only after the duplicated record has
-been freed: the worker is preemptible and not in an RCU read-side
-critical section, so dropping the last reference first would let the
-BTF be freed while btf_record_free() still reads its fields.
-
-Fixes: 1df97a7453ee ("bpf: Register dtor for freeing special fields")
-Reported-by: Yuan Chen <chenyuan@kylinos.cn>
-Signed-off-by: Kumar Kartikeya Dwivedi <memxor@gmail.com>
-Signed-off-by: Alexei Starovoitov <ast@kernel.org>
-Link: https://lore.kernel.org/bpf/20260901062845.1379760-3-chenyuan_fl@163.com
-Link: https://patch.msgid.link/20260925064652.2261885-1-memxor@gmail.com
-[ adapted to 6.18.y: use htab_set_dtor() and htab->map.btf ]
-Signed-off-by: Dickson Wu <dickson.wu@certik.com>
+Fixes: 50248ad9f190 ("media: venus: dec: Fix handling of the start cmd")
+Signed-off-by: Shigeaki Asai <y-asai.0816@docomonet.jp>
 ---
-6.18.y names the helper htab_set_dtor() and reaches the BTF through
-htab->map; the change is otherwise upstream's.
+This fix addresses a different issue than the two patches from David
+Heidelberg (0cafce97b45d and 0fe422727266) that were merged into
+media/next.
+While it involves the same function as 0cafce97b45d
+(vdec_decoder_cmd()), it modifies a different part of it; as for
+0fe422727266, it affects a completely different function.
+This fix applies cleanly on top of the media/next branch that
+already includes both of those patches.
+---
+ drivers/media/platform/qcom/venus/vdec.c | 12 ++++++++++--
+ 1 file changed, 10 insertions(+), 2 deletions(-)
 
-Tested on v6.18.67 under QEMU/KVM with KASAN; see the cover letter.
-
-The backport and the test runs were prepared with AI coding tools
-(OpenAI Codex agents, with review by Claude). I went over the result
-before signing off.
-
- kernel/bpf/hashtab.c | 17 ++++++++++++++++-
- 1 file changed, 16 insertions(+), 1 deletion(-)
-
-diff --git a/kernel/bpf/hashtab.c b/kernel/bpf/hashtab.c
-index 95e9a760a7be3..a1fa95fa3e90d 100644
---- a/kernel/bpf/hashtab.c
-+++ b/kernel/bpf/hashtab.c
-@@ -130,6 +130,7 @@ struct htab_elem {
+diff --git a/drivers/media/platform/qcom/venus/vdec.c b/drivers/media/platform/qcom/venus/vdec.c
+index 4b8bd5cda2db..b645e51de5a3 100644
+--- a/drivers/media/platform/qcom/venus/vdec.c
++++ b/drivers/media/platform/qcom/venus/vdec.c
+@@ -608,12 +608,20 @@ vdec_decoder_cmd(struct file *file, void *fh, struct v4l2_decoder_cmd *cmd)
+ 			inst->drain_active = true;
+ 		}
+ 	} else if (cmd->cmd == V4L2_DEC_CMD_START &&
+-		   inst->codec_state == VENUS_DEC_STATE_STOPPED) {
++		   inst->codec_state != VENUS_DEC_STATE_DRAIN) {
++		/*
++		 * A completed drain leaves last_buffer_dequeued set on the
++		 * CAPTURE queue. If OUTPUT was streamed off and on in the
++		 * meantime (a seek), the state is no longer STOPPED, but the
++		 * flag still has to be cleared, or every later DQBUF on
++		 * CAPTURE fails with -EPIPE and no frame is ever returned.
++		 */
+ 		dst_vq = v4l2_m2m_get_vq(inst->fh.m2m_ctx,
+ 					 V4L2_BUF_TYPE_VIDEO_CAPTURE_MPLANE);
+ 		vb2_clear_last_buffer_dequeued(dst_vq);
  
- struct htab_btf_record {
- 	struct btf_record *record;
-+	struct btf *btf;
- 	u32 key_size;
- };
- 
-@@ -507,8 +508,13 @@ static void htab_dtor_ctx_free(void *ctx)
- {
- 	struct htab_btf_record *hrec = ctx;
- 
-+	/*
-+	 * The duplicated record still points into the map BTF, so free it
-+	 * before dropping the reference that keeps that BTF alive.
-+	 */
- 	btf_record_free(hrec->record);
--	kfree(ctx);
-+	btf_put(hrec->btf);
-+	kfree(hrec);
- }
- 
- static int htab_set_dtor(const struct bpf_htab *htab, void (*dtor)(void *, void *))
-@@ -532,6 +538,15 @@ static int htab_set_dtor(const struct bpf_htab *htab, void (*dtor)(void *, void
- 		kfree(hrec);
- 		return err;
+-		inst->codec_state = VENUS_DEC_STATE_DECODING;
++		if (inst->codec_state == VENUS_DEC_STATE_STOPPED)
++			inst->codec_state = VENUS_DEC_STATE_DECODING;
  	}
-+	/*
-+	 * btf_record_dup() only acquires kernel and module BTF. Fields whose
-+	 * types live in the map BTF keep pointing into it: kptrs to local
-+	 * types refer to map->btf, and graph roots carry a value record owned
-+	 * by its struct meta table. The context can outlive the map when the
-+	 * allocator defers its teardown, so hold a reference of our own.
-+	 */
-+	hrec->btf = htab->map.btf;
-+	btf_get(hrec->btf);
- 	ma = htab_is_percpu(htab) ? &htab->pcpu_ma : &htab->ma;
- 	/* Kinda sad, but cast away const-ness since we change ma->dtor. */
- 	bpf_mem_alloc_set_dtor((struct bpf_mem_alloc *)ma, dtor, htab_dtor_ctx_free, hrec);
+ 
+ unlock:
 
--- 
-2.43.0
+---
+base-commit: fe39b5f0500489dd8ee38ba4ad149ce3d081f4fa
+change-id: 20261212-venus-start-after-seek-55175d593262
+
+Best regards,
+--  
+Shigeaki Asai <y-asai.0816@docomonet.jp>
 
