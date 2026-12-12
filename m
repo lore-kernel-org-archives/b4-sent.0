@@ -1,11 +1,11 @@
 From: Dickson Wu <dickson.wu@certik.com>
-Date: Sat, 12 Dec 2026 02:19:47 +0000
-Subject: [PATCH 6.18.y 1/2] bpf: Fix overflow of jump offset in constant
- blinding
+Date: Sat, 12 Dec 2026 02:19:48 +0000
+Subject: [PATCH 6.18.y 2/2] bpf: Hold map BTF for the memory allocator
+ destructor record
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261212-bpfjit-618-v1-1-7e65b6197763@certik.com>
+Message-Id: <20261212-bpfjit-618-v1-2-7e65b6197763@certik.com>
 References: <20261212-bpfjit-618-v1-0-7e65b6197763@certik.com>
 In-Reply-To: <20261212-bpfjit-618-v1-0-7e65b6197763@certik.com>
 To: stable@vger.kernel.org
@@ -14,97 +14,142 @@ Cc: Alexei Starovoitov <ast@kernel.org>,
  Daniel Borkmann <daniel@iogearbox.net>, Andrii Nakryiko <andrii@kernel.org>, 
  bpf@vger.kernel.org
 X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1797041986; l=3092;
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1797041986; l=5269;
  i=dickson.wu@certik.com; s=dickson-b4; h=from:subject:message-id;
- bh=P9/m9fCJCRuhjT7GAmDygOBQz8Rg/MYEDhdGlfAYF5I=;
- b=ugRUsALQ86gSUG9Kds9eMTglktlWbaZYScGnVsYRfpDDHFYZywY70LMoXkJcd1+4cFYrIwd8K
- RxZdGBHlgo0AqZQpzUPuqvh9D+bL0x8rxItN66ybxKPzXEqfy4nRg8X
+ bh=tT0svRUJL70AMcoNT/C8OeLyCcEa/VZ7PZSu3JqBLn0=;
+ b=vfL/y47+3ZLzn2Q9E7stBBulTgEbkh4KUDx2u8Wl9OgHZi8JGFFHf2tWsp1QNimx7EiA3bK2p
+ X6fz0+gC45+CDVtNd9LOXakDfQe2Pv5INTWL1XrJNl8D7qa9JLm6HA+
 X-Developer-Key: i=dickson.wu@certik.com; a=ed25519;
  pk=fxH7FS4FdojeJSGLJzgKdfO51Rvr4EW30yinj2mc1vg=
 X-Endpoint-Received: by B4 Relay for dickson.wu@certik.com/dickson-b4 with auth_id=1647
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-From: Alexei Starovoitov <ast@kernel.org>
+From: Kumar Kartikeya Dwivedi <memxor@gmail.com>
 
-commit ad139384ecddb6f3e7e3c3c12765aafae0e39670 upstream.
+commit ab39974240a0cff765f3bb9cce81d8001ffdb144 upstream.
 
-bpf_jit_blind_insn() rewrites 'if rX op imm goto off' into:
+bpf_ma_set_dtor() duplicates map->record so that the bpf_mem_alloc
+destructor can release the special fields of hash and rhash map elements
+once the allocator frees them for good. btf_record_dup() only acquires
+references on kernel and module BTF. Fields whose types live in the map
+BTF keep pointing into it: a kptr to a local type refers to map->btf,
+and a list_head or rb_root field carries a value_rec owned by the struct
+meta table of map->btf.
 
-  AX = imm ^ rnd
-  AX ^= rnd
-  if rX op AX goto off
+That borrowed state can outlive the map. When RCU callbacks are still in
+flight, bpf_mem_alloc_destroy() copies the allocator and defers the final
+drain, together with the destructor context, to a workqueue.
+bpf_map_free() then frees map->record and drops the map's BTF reference
+as soon as map_free() returns. Once the program that loaded the BTF is
+gone as well, the BTF is freed while the worker still uses the
+duplicate. The worker dereferences it through btf_is_kernel() and
+btf_find_struct_meta() in bpf_obj_free_fields() when destroying elements
+that were freed under RCU, and through btf_is_kernel() in
+btf_record_free() when releasing the context itself:
 
-and subtracts 2 from off when the jump is backward. off is s16, so
--32767 and -32768 wrap and the jump goes 32767 insns forward, past the
-end of the prog. The jump is inside the patch, hence bpf_adj_branches()
-doesn't check it. The kernel crashes when such prog runs with
-bpf_jit_harden=2.
+  BUG: KASAN: slab-use-after-free in btf_is_kernel+0x19/0x30
+  Read of size 1 at addr ffff88811505dce8 by task kworker/u16:2/50
+  Workqueue: events_unbound free_mem_alloc_deferred
+  Call Trace:
+   btf_is_kernel+0x19/0x30
+   btf_record_free+0xc7/0xf0
+   htab_dtor_ctx_free+0x1a/0x30
+   free_mem_alloc_no_barrier+0x39/0x230
+   free_mem_alloc_deferred+0x2a/0x40
+   process_scheduled_works+0x5ce/0x9d0
+   worker_thread+0x42a/0x5e0
+   kthread+0x1f5/0x230
+   ret_from_fork+0x1dd/0x390
+   ret_from_fork_asm+0x1a/0x30
 
-Return -ERANGE in such case. bpf_jit_blind_constants() fails the same
-way when blinding of other insns moves a jump out of range.
+  Allocated by task 358:
+   __kmalloc_cache_noprof+0x287/0x510
+   btf_new_fd+0xf7/0x3d0
+   __sys_bpf+0x487/0x840
 
-Fixes: 4f3446bb809f ("bpf: add generic constant blinding for use in jits")
-Signed-off-by: Alexei Starovoitov <ast@kernel.org>
-Link: https://lore.kernel.org/bpf/20260924182353.277516-1-alexei.starovoitov@gmail.com
+  Freed by task 0:
+   kfree+0x186/0x560
+   rcu_core+0x6f6/0xd40
+
+Freeing a map that still holds more elements than the allocator's high
+watermark is enough to get there, because the bulk free during teardown
+queues the RCU callback that makes bpf_mem_alloc_destroy() defer.
+Non-preallocated hash maps and resizable hash maps both register the
+destructor and are affected alike.
+
+Keep one reference on the map BTF in the destructor context. Every
+non-kernel pointer in the duplicated record is either map->btf or memory
+owned by it, so a single reference covers kptrs, list heads, and rb
+roots, and mirrors what bpf_map_meta_alloc() does for the duplicated
+record of an inner map. Release it only after the duplicated record has
+been freed: the worker is preemptible and not in an RCU read-side
+critical section, so dropping the last reference first would let the
+BTF be freed while btf_record_free() still reads its fields.
+
+Fixes: 1df97a7453ee ("bpf: Register dtor for freeing special fields")
+Reported-by: Yuan Chen <chenyuan@kylinos.cn>
 Signed-off-by: Kumar Kartikeya Dwivedi <memxor@gmail.com>
-[ adapted to 6.18.y: propagate blinding errors without verifier env ]
+Signed-off-by: Alexei Starovoitov <ast@kernel.org>
+Link: https://lore.kernel.org/bpf/20260901062845.1379760-3-chenyuan_fl@163.com
+Link: https://patch.msgid.link/20260925064652.2261885-1-memxor@gmail.com
+[ adapted to 6.18.y: use htab_set_dtor() and htab->map.btf ]
 Signed-off-by: Dickson Wu <dickson.wu@certik.com>
 ---
-6.18.y has no verifier env argument in bpf_jit_blind_constants(), so
-the error goes straight to the existing IS_ERR() path.
+6.18.y names the helper htab_set_dtor() and reaches the BTF through
+htab->map; the change is otherwise upstream's.
 
-Tested on v6.18.67 under QEMU/KVM; see the cover letter.
+Tested on v6.18.67 under QEMU/KVM with KASAN; see the cover letter.
 
 The backport and the test runs were prepared with AI coding tools
 (OpenAI Codex agents, with review by Claude). I went over the result
 before signing off.
 
- kernel/bpf/core.c | 11 +++++++++--
- 1 file changed, 9 insertions(+), 2 deletions(-)
+ kernel/bpf/hashtab.c | 17 ++++++++++++++++-
+ 1 file changed, 16 insertions(+), 1 deletion(-)
 
-diff --git a/kernel/bpf/core.c b/kernel/bpf/core.c
-index f6caaa1014e3e..453839c17f119 100644
---- a/kernel/bpf/core.c
-+++ b/kernel/bpf/core.c
-@@ -1342,7 +1342,7 @@ static int bpf_jit_blind_insn(const struct bpf_insn *from,
+diff --git a/kernel/bpf/hashtab.c b/kernel/bpf/hashtab.c
+index 95e9a760a7be3..a1fa95fa3e90d 100644
+--- a/kernel/bpf/hashtab.c
++++ b/kernel/bpf/hashtab.c
+@@ -130,6 +130,7 @@ struct htab_elem {
+ 
+ struct htab_btf_record {
+ 	struct btf_record *record;
++	struct btf *btf;
+ 	u32 key_size;
+ };
+ 
+@@ -507,8 +508,13 @@ static void htab_dtor_ctx_free(void *ctx)
  {
- 	struct bpf_insn *to = to_buff;
- 	u32 imm_rnd = get_random_u32();
--	s16 off;
-+	int off;
+ 	struct htab_btf_record *hrec = ctx;
  
- 	BUILD_BUG_ON(BPF_REG_AX  + 1 != MAX_BPF_JIT_REG);
- 	BUILD_BUG_ON(MAX_BPF_REG + 1 != MAX_BPF_JIT_REG);
-@@ -1418,6 +1418,8 @@ static int bpf_jit_blind_insn(const struct bpf_insn *from,
- 		off = from->off;
- 		if (off < 0)
- 			off -= 2;
-+		if (off < S16_MIN)
-+			return -ERANGE;
- 		*to++ = BPF_ALU64_IMM(BPF_MOV, BPF_REG_AX, imm_rnd ^ from->imm);
- 		*to++ = BPF_ALU64_IMM(BPF_XOR, BPF_REG_AX, imm_rnd);
- 		*to++ = BPF_JMP_REG(from->code, from->dst_reg, BPF_REG_AX, off);
-@@ -1438,6 +1440,8 @@ static int bpf_jit_blind_insn(const struct bpf_insn *from,
- 		off = from->off;
- 		if (off < 0)
- 			off -= 2;
-+		if (off < S16_MIN)
-+			return -ERANGE;
- 		*to++ = BPF_ALU32_IMM(BPF_MOV, BPF_REG_AX, imm_rnd ^ from->imm);
- 		*to++ = BPF_ALU32_IMM(BPF_XOR, BPF_REG_AX, imm_rnd);
- 		*to++ = BPF_JMP32_REG(from->code, from->dst_reg, BPF_REG_AX,
-@@ -1577,7 +1581,10 @@ struct bpf_prog *bpf_jit_blind_constants(struct bpf_prog *prog)
- 		if (!rewritten)
- 			continue;
++	/*
++	 * The duplicated record still points into the map BTF, so free it
++	 * before dropping the reference that keeps that BTF alive.
++	 */
+ 	btf_record_free(hrec->record);
+-	kfree(ctx);
++	btf_put(hrec->btf);
++	kfree(hrec);
+ }
  
--		tmp = bpf_patch_insn_single(clone, i, insn_buff, rewritten);
-+		if (rewritten < 0)
-+			tmp = ERR_PTR(rewritten);
-+		else
-+			tmp = bpf_patch_insn_single(clone, i, insn_buff, rewritten);
- 		if (IS_ERR(tmp)) {
- 			/* Patching may have repointed aux->prog during
- 			 * realloc from the original one, so we need to
+ static int htab_set_dtor(const struct bpf_htab *htab, void (*dtor)(void *, void *))
+@@ -532,6 +538,15 @@ static int htab_set_dtor(const struct bpf_htab *htab, void (*dtor)(void *, void
+ 		kfree(hrec);
+ 		return err;
+ 	}
++	/*
++	 * btf_record_dup() only acquires kernel and module BTF. Fields whose
++	 * types live in the map BTF keep pointing into it: kptrs to local
++	 * types refer to map->btf, and graph roots carry a value record owned
++	 * by its struct meta table. The context can outlive the map when the
++	 * allocator defers its teardown, so hold a reference of our own.
++	 */
++	hrec->btf = htab->map.btf;
++	btf_get(hrec->btf);
+ 	ma = htab_is_percpu(htab) ? &htab->pcpu_ma : &htab->ma;
+ 	/* Kinda sad, but cast away const-ness since we change ma->dtor. */
+ 	bpf_mem_alloc_set_dtor((struct bpf_mem_alloc *)ma, dtor, htab_dtor_ctx_free, hrec);
 
 -- 
 2.43.0
