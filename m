@@ -1,96 +1,79 @@
-From: Suyuan Wang <shyckless@gmail.com>
-Date: Sat, 12 Dec 2026 10:58:02 +0000
-Subject: [PATCH] drm/tegra: output: Enable HPD interrupt only after CEC
- setup succeeded
+From: Devon Openheim <devopenm@proton.me>
+Subject: [PATCH v2 0/2] arm64: dts: qcom: Add Motorola Moto G5S (montana)
+Date: Sat, 12 Dec 2026 12:34:15 +0100
+Message-Id: <20261212-b4-montana-dts-v2-0-df7648bf1c51@proton.me>
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261212-tegra-output-v1-1-9d460925d7b1@gmail.com>
-X-B4-Tracking: v=1; b=H4sIALkoHWsC/yXMOw6AIBAA0auYrSUBVAqvYiwUFl0LNHyMieHuo
- pavmLkhoCcM0Fc3eDwp0O4KRF2BXie3ICNTDJJLJaSQLOLiJ7aneKTIbKu7RhvOrVFQksOjpev
- bDePvkOYNdXwfkPMDF+2dpnAAAAA=
-X-Change-ID: 20261212-tegra-output-f4c53cd00fd6
-To: airlied@gmail.com, tzimmermann@suse.de, mripard@kernel.org, 
- maarten.lankhorst@linux.intel.com, thierry.reding@kernel.org, 
- jonathanh@nvidia.com, mperttunen@nvidia.com, simona@ffwll.ch
-Cc: dri-devel@lists.freedesktop.org, linux-kernel@vger.kernel.org, 
- linux-tegra@vger.kernel.org
-X-Mailer: b4 0.15.2
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1797073082; l=2163;
- i=shyckless@gmail.com; s=default; h=from:subject:message-id;
- bh=Vx3ls4UmUpVgHYO9dmlT+v7NTGX+Dzb2owAqbBDiAQU=;
- b=BMLR1mtNdXfv7cP7DspC9LXqUJ2T1D2Wl3zyHllkV3y9Y/Uo+FzKhccV/x55LiZMK6B6w8qQZ
- FbXXWMsnq8VBe51hkLU61qss4sm8RUoEZ80RbGvyUguEuOgY9OEz94+
-X-Developer-Key: i=shyckless@gmail.com; a=ed25519;
- pk=pMtccVGiWES3bV+7YBFuBclkvq2n2HBHQ5azaBrK2lY=
-X-Endpoint-Received: by B4 Relay for shyckless@gmail.com/default with auth_id=1498
+X-B4-Tracking: v=1; b=H4sIAAAAAAAC/yXMwQrCMAyA4VcZORvogky3VxEP7ZJphHXSVBFK3
+ 91Oj9/h/wuYJBWDqSuQ5K2mW2ygQwfz3ceboHIzkKOhp95hOOK6xeyjR86Gp4X5PAb2Azlo0TP
+ Jop/f8HL9217hIXPeL1DrF/BIVEJyAAAA
+X-Change-ID: 20261210-b4-montana-dts-7fdd89bda620
+To: Bjorn Andersson <andersson@kernel.org>, 
+ Konrad Dybcio <konradybcio@kernel.org>, Rob Herring <robh@kernel.org>, 
+ Krzysztof Kozlowski <krzk+dt@kernel.org>, 
+ Conor Dooley <conor+dt@kernel.org>
+Cc: Abel Vesa <abelvesa@kernel.org>, linux-arm-msm@vger.kernel.org, 
+ devicetree@vger.kernel.org, Devon Openheim <devopenm@proton.me>
+X-Mailer: b4 0.16.0
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1797075255; l=2295;
+ i=devopenm@proton.me; s=20261208; h=from:subject:message-id;
+ bh=rrhvQMJGiNKK9MQDy1rTrGmbxr4KFhJOT5WhJTXc4dA=;
+ b=ab2GhfliWp4Av3bY3F6RDtykuN1KtJLpTUDas6F64katK1zOfaPBRSHTMruucK36HsNaN9zdL
+ g8fBM36lgIJDu5xkWtvUeR995PPspM4Laf7A7Jm1obQDSjOZ4IEXxLr
+X-Developer-Key: i=devopenm@proton.me; a=ed25519;
+ pk=5QN9wX/PLHcvwrRZJtOUPxIcu+sgtgwwMGDIbYnlbeM=
+X-Endpoint-Received: by B4 Relay for devopenm@proton.me/20261208 with auth_id=1792
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-From: Suyuan Wang <stevewong@hust.edu.cn>
+This series adds baseline Device Tree support for the Motorola
+Moto G5S (montana), based on the Qualcomm MSM8937 SoC.
 
-tegra_output_init() enables the hotplug interrupt first and then
-registers the CEC notifier for HDMI outputs:
+The first patch documents the motorola,montana compatible in
+qcom.yaml. The second patch adds a minimal board devicetree
+enabling the PM8937 regulators, eMMC and microSD storage, the
+USB peripheral controller, WCNSS WLAN, NFC, the Synaptics
+touchscreen, the Lite-On light/proximity sensor and the volume
+keys.
 
-	if (output->hpd_gpio)
-		enable_irq(output->hpd_irq);
-	...
-		output->cec = cec_notifier_conn_register(output->dev, NULL,
-							 &conn_info);
-		if (!output->cec)
-			return -ENOMEM;
+Panel, audio and modem support depend on drivers that are not
+mainline yet and are intentionally omitted for now.
 
-If the CEC notifier can't be registered, the function fails but leaves
-the interrupt enabled. The callers (hdmi, sor) just return the error and
-don't call tegra_output_exit(), so the enable_irq() is never balanced.
-The hotplug handler can then run although the init failed, and the next
-bind does a second enable_irq() on an already enabled interrupt.
+Thanks to Konrad Dybcio for the v1 review.
 
-Enable the interrupt only after the CEC notifier has been registered.
+Changes in v2:
+- Link to v1: https://lore.kernel.org/r/20261210-b4-montana-dts-v1-0-8a6069e1070b@proton.me
+- Replace reg on simple-framebuffer with memory-region = <&framebuffer_mem>,
+  drop the @90001000 unit address, and drop the invalid stdout-path =
+  "framebuffer0" (verified simpledrm binds to chosen:framebuffer on hardware).
+- Rename vph-pwr-regulator to regulator-vph-pwr.
+- Document gpio-reserved-ranges = <0 4> with a comment (FPC1020 fingerprint
+  sensor SPI on BLSP1).
+- Sort &tlmm subnodes by ascending pin index.
+- Replace linux,extcon-usb-gpio with gpio-usb-b-connector and usb-role-switch
+  OF graph endpoints. Testing on MSM8937 confirmed that dropping extcon
+  altogether prevents USB enumeration (ci_hdrc_msm skips
+  HS_PHY_SESS_VLD_CTRL_EN without vbus_extcon or role_switch), whereas
+  gpio-usb-b-connector + usb-role-switch enumerates cleanly and recovers
+  across USB unplug/replug on v7.4-rc6 with CONFIG_USB_CONN_GPIO=y and no
+  extcon devices present (note that CONFIG_USB_CONN_GPIO is currently not
+  enabled in arm64 defconfig).
 
-Found with a static analysis tool and checked by hand.
-
-Fixes: 004e822a6faa ("drm/tegra: Use cec_notifier_conn_(un)register()")
-Co-developed-by: Kaixuan Li <kaixuan.li@ntu.edu.sg>
-Signed-off-by: Kaixuan Li <kaixuan.li@ntu.edu.sg>
-Signed-off-by: Suyuan Wang <stevewong@hust.edu.cn>
+Signed-off-by: Devon Openheim <devopenm@proton.me>
 ---
-Compile tested on arm64 (W=1). I don't have the hardware.
+Devon Openheim (2):
+      dt-bindings: arm: qcom: Document Motorola Moto G5S (montana)
+      arm64: dts: qcom: Add Motorola Moto G5S (montana)
+
+ Documentation/devicetree/bindings/arm/qcom.yaml    |   1 +
+ arch/arm64/boot/dts/qcom/Makefile                  |   1 +
+ .../boot/dts/qcom/msm8937-motorola-montana.dts     | 421 +++++++++++++++++++++
+ 3 files changed, 423 insertions(+)
 ---
- drivers/gpu/drm/tegra/output.c | 14 +++++++-------
- 1 file changed, 7 insertions(+), 7 deletions(-)
+base-commit: 36727e33dc6a7655d52370afb22696a0b418d70c
+change-id: 20261210-b4-montana-dts-7fdd89bda620
 
-diff --git a/drivers/gpu/drm/tegra/output.c b/drivers/gpu/drm/tegra/output.c
-index eebf0ec0eea0..450a222a63e6 100644
---- a/drivers/gpu/drm/tegra/output.c
-+++ b/drivers/gpu/drm/tegra/output.c
-@@ -225,13 +225,6 @@ int tegra_output_init(struct drm_device *drm, struct tegra_output *output)
- {
- 	int connector_type;
- 
--	/*
--	 * The connector is now registered and ready to receive hotplug events
--	 * so the hotplug interrupt can be enabled.
--	 */
--	if (output->hpd_gpio)
--		enable_irq(output->hpd_irq);
--
- 	connector_type = output->connector.connector_type;
- 	/*
- 	 * Create a CEC notifier for HDMI connector.
-@@ -247,6 +240,13 @@ int tegra_output_init(struct drm_device *drm, struct tegra_output *output)
- 			return -ENOMEM;
- 	}
- 
-+	/*
-+	 * The connector is now registered and ready to receive hotplug events
-+	 * so the hotplug interrupt can be enabled.
-+	 */
-+	if (output->hpd_gpio)
-+		enable_irq(output->hpd_irq);
-+
- 	return 0;
- }
- 
-
-
+Best regards,
+--  
+Devon Openheim <devopenm@proton.me>
 
