@@ -1,105 +1,223 @@
 From: Dickson Wu <dickson.wu@certik.com>
-Date: Sat, 12 Dec 2026 12:35:52 +0000
-Subject: [PATCH 6.18.y] hwmon: (pmbus/core) honor vrm_version in
- pmbus_data2reg_vid()
+Date: Sat, 12 Dec 2026 12:45:10 +0000
+Subject: [PATCH 6.12.y] blk-mq: set RQF_USE_SCHED when the operation is
+ known
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261212-pmbus-618-v1-1-61745785de37@certik.com>
-X-B4-Tracking: v=1; b=H4sIAKg/HWsC/z2NSw7CMAwFr1J5jUvjRShcBbHIx6VBkFRxi0BV7
- 04CEssZPc1bQTgHFjg1K2R+BgkpFlC7Btxo4pUx+MJAHWlFinB62EVQqx65G5zXZLw7HqDsp8x
- DeH1bZ9Ct6ts3XH5eFntjN9dQXVojjDab6MaqhKOfU7pj9fv/AWzbB5/Ip3afAAAA
-X-Change-ID: 20261212-pmbus-618-e0fcd62adc97
+Message-Id: <20261212-blkrqf-612-v1-1-33b91ae6fa4f@certik.com>
+X-B4-Tracking: v=1; b=H4sIANZBHWsC/0WNTQ7CIBBGr9LM2qkMizZ6FeOCoYNFG1Bojabp3
+ QVduHwv388KWZKXDMdmhSRPn30MBWjXgB1NuAj6oTBopTvSpJGnW3o4LIA9E/VOsdJygFK4J3H
+ +9R07QdeSbt9w/vm88FXsXJdqkk0W5GSCHavKEoY5xgmr3/8fYNs+FUT4zaEAAAA=
+X-Change-ID: 20261212-blkrqf-612-7b117f0b02e9
 To: stable@vger.kernel.org
-Cc: Abdurrahman Hussain <abdurrahman@nexthop.ai>, 
- Guenter Roeck <linux@roeck-us.net>, linux-hwmon@vger.kernel.org
+Cc: Keith Busch <kbusch@kernel.org>, Jens Axboe <axboe@kernel.dk>, 
+ linux-block@vger.kernel.org
 X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1797078952; l=3209;
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1797079510; l=7081;
  i=dickson.wu@certik.com; s=dickson-b4; h=from:subject:message-id;
- bh=53FiTDcTtOR737F1zUGJBfABmfYLRY64urDO7Bv3hmQ=;
- b=asIhaB8xw2gnNFT4daE5Mnd+Rlnm7HJikWebtIl00ndeRNHw+KxqICw82OQl2Wv858U59ap3S
- e4sPW8yxA06BzoD+XmunhOZdg5Daqu8YcdlQsJSqzJl+9wyWOlILCE0
+ bh=JfHBjkiXjt0RrVkMfL7XjuCi4jxl7DKz2BJavew+2g0=;
+ b=1myE4UZWBUqS5KN72FNxedV2OVaby/gmy8W4zqfKFXc4XZw/fxQCKIyUmRuyp4jKnM9Z8hLV0
+ 60l3/BdKLAdCBvhDuKQZG6NggNhLcYd9EWAUPD17g12I2v+xjQYQgf6
 X-Developer-Key: i=dickson.wu@certik.com; a=ed25519;
  pk=fxH7FS4FdojeJSGLJzgKdfO51Rvr4EW30yinj2mc1vg=
 X-Endpoint-Received: by B4 Relay for dickson.wu@certik.com/dickson-b4 with auth_id=1647
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-From: Abdurrahman Hussain <abdurrahman@nexthop.ai>
+From: Keith Busch <kbusch@kernel.org>
 
-commit 828cd614e2af053ca5e1d6da767bbd8a1b5cabfb upstream.
+commit ab6c756f28c741d704a7c3e04814bfc3adf6f818 upstream.
 
-pmbus_data2reg_vid() hardcoded the VR11 encoding regardless of the
-vrm_version configured by the driver, while pmbus_reg2data_vid()
-already switched on it. Any driver that selects a non-VR11 VID mode
-and exposes a regulator (or hwmon vout setter) sent dangerously
-wrong codes to PMBUS_VOUT_COMMAND -- e.g. an nvidia195mv part asked
-for 200 mV got the VR11 clamp to 500 mV encoded as 0xB2, which the
-chip interprets as 1080 mV.
+The cached requests are allocated for one operation but can be handed
+out for another. A passthrough command has RQF_USE_SCHED cleared, so
+using those flags for a subsequent read/write bio will insert it into
+the scheduler without ->prepare_request() and frees it without
+->finish_request(). For kyber, this leaks the domain token acquired at
+dispatch and stalls the queue.
 
-Mirror pmbus_reg2data_vid() so writes round-trip with reads.
+Don't set RQF_USE_SCHED based on the first operation the batch happened
+to be allocated for. Instead, set it after the request is claimed by an
+operation. Introduce a helper function, blk_mq_rq_late_init() for this,
+and absorb blk_mq_rq_time_init() since the two run together.
 
-Signed-off-by: Abdurrahman Hussain <abdurrahman@nexthop.ai>
-Assisted-by: Claude:claude-opus-4-7 [Claude Code]
-Link: https://lore.kernel.org/r/20260620-pmbus-data2reg-vid-v1-1-5518030432c4@nexthop.ai
-Fixes: 068c227056b92 ("hwmon: (pmbus) Add support for VR12")
-Fixes: d4977c083aeb2 ("hwmon: (pmbus) Add support for Intel VID protocol VR13")
-Fixes: 9d72340b6ade9 ("hwmon: (pmbus/core) Add support for Intel IMVP9 and AMD 6.25mV modes")
-Fixes: 969a4ec86ca5f ("hwmon: (pmbus/core) Add support for NVIDIA nvidia195mv mode")
-Signed-off-by: Guenter Roeck <linux@roeck-us.net>
-[ adapted to 6.18.y: omit the unsupported nvidia195mv encoding ]
+Fixes: 4b6a5d9cea91 ("block: enable batched allocation for blk_mq_alloc_request()")
+Link: https://lore.kernel.org/linux-block/20260916151655.2588-1-15815827059@163.com/
+Reported-by: Henry Hu <huhai@kylinos.cn>
+Signed-off-by: Keith Busch <kbusch@kernel.org>
+Reviewed-by: Christoph Hellwig <hch@lst.de>
+Link: https://patch.msgid.link/20260922172711.1573186-1-kbusch@meta.com
+Signed-off-by: Jens Axboe <axboe@kernel.dk>
+[ adapted to 6.12.y: keep inline depth handling and cached timestamps ]
 Signed-off-by: Dickson Wu <dickson.wu@certik.com>
 ---
-6.18.y doesn't have the nvidia195mv VID mode, so that case is left
-out; the other encodings are upstream's.
+6.12.y keeps its inline depth handling and cached request timestamps
+next to the change; the change itself is upstream's. It applies with
+or without the two blk-mq patches sent for 6.12.y earlier today.
 
-Tested on v6.18.67: allmodconfig W=1 build of
-drivers/hwmon/pmbus/pmbus_core.o, base vs patched, no new warnings.
-Boots under QEMU/KVM; no PMBus device was present, so the VID
-conversion itself is build-only.
+Tested on v6.12.121: allmodconfig W=1 builds of block/blk-mq.o and
+block/mq-deadline.o, base vs patched, no new warnings. Under QEMU/KVM,
+virtio-blk write and readback pass on both kernels with mq-deadline
+and Kyber. The mixed passthrough cache-reuse case was not exercised.
 
 The backport and the test runs were prepared with AI coding tools
 (OpenAI Codex agents, with review by Claude). I went over the result
 before signing off.
 ---
- drivers/hwmon/pmbus/pmbus_core.c | 21 ++++++++++++++++++---
- 1 file changed, 18 insertions(+), 3 deletions(-)
+ block/blk-mq.c      | 59 +++++++++++++++++++++++++++++++++--------------------
+ block/mq-deadline.c |  2 +-
+ 2 files changed, 38 insertions(+), 23 deletions(-)
 
-diff --git a/drivers/hwmon/pmbus/pmbus_core.c b/drivers/hwmon/pmbus/pmbus_core.c
-index acab5fdf108e7..033742dce4740 100644
---- a/drivers/hwmon/pmbus/pmbus_core.c
-+++ b/drivers/hwmon/pmbus/pmbus_core.c
-@@ -1090,9 +1090,24 @@ static u16 pmbus_data2reg_direct(struct pmbus_data *data,
- static u16 pmbus_data2reg_vid(struct pmbus_data *data,
- 			      struct pmbus_sensor *sensor, s64 val)
- {
--	val = clamp_val(val, 500, 1600);
+diff --git a/block/blk-mq.c b/block/blk-mq.c
+index ff05eb1050992..81eba8b116960 100644
+--- a/block/blk-mq.c
++++ b/block/blk-mq.c
+@@ -480,16 +480,6 @@ static struct request *blk_mq_rq_ctx_init(struct blk_mq_alloc_data *data,
+ 	WRITE_ONCE(rq->deadline, 0);
+ 	req_ref_set(rq, 1);
+ 
+-	if (rq->rq_flags & RQF_USE_SCHED) {
+-		struct elevator_queue *e = data->q->elevator;
 -
--	return 2 + DIV_ROUND_CLOSEST_ULL((1600LL - val) * 100LL, 625);
-+	switch (data->info->vrm_version[sensor->page]) {
-+	case vr12:
-+		val = clamp_val(val, 250, 1520);
-+		return 1 + DIV_ROUND_CLOSEST_ULL(val - 250, 5);
-+	case vr13:
-+		val = clamp_val(val, 500, 3040);
-+		return 1 + DIV_ROUND_CLOSEST_ULL(val - 500, 10);
-+	case imvp9:
-+		val = clamp_val(val, 200, 2740);
-+		return 1 + DIV_ROUND_CLOSEST_ULL(val - 200, 10);
-+	case amd625mv:
-+		val = clamp_val(val, 200, 1550);
-+		return DIV_ROUND_CLOSEST_ULL((1550LL - val) * 100LL, 625);
-+	case vr11:
-+	default:
-+		val = clamp_val(val, 500, 1600);
-+		return 2 + DIV_ROUND_CLOSEST_ULL((1600LL - val) * 100LL, 625);
-+	}
+-		INIT_HLIST_NODE(&rq->hash);
+-		RB_CLEAR_NODE(&rq->rb_node);
+-
+-		if (e->type->ops.prepare_request)
+-			e->type->ops.prepare_request(rq);
+-	}
+-
+ 	return rq;
  }
  
- static u16 pmbus_data2reg(struct pmbus_data *data,
+@@ -526,6 +516,35 @@ __blk_mq_alloc_requests_batch(struct blk_mq_alloc_data *data)
+ 	return rq_list_pop(data->cached_rqs);
+ }
+ 
++static bool blk_op_bypass_sched(blk_opf_t opf)
++{
++	return (opf & REQ_OP_MASK) == REQ_OP_FLUSH ||
++	       blk_op_is_passthrough(opf);
++}
++
++/*
++ * Finish initializing a request once it has been claimed for an operation.
++ * Cached requests are allocated before that operation is known.
++ */
++static void blk_mq_rq_late_init(struct request *rq, u64 alloc_time_ns)
++{
++	struct elevator_queue *e;
++
++	blk_mq_rq_time_init(rq, alloc_time_ns);
++
++	if (!(rq->rq_flags & RQF_SCHED_TAGS) || (rq->rq_flags & RQF_RESV) ||
++	    blk_op_bypass_sched(rq->cmd_flags))
++		return;
++
++	rq->rq_flags |= RQF_USE_SCHED;
++	INIT_HLIST_NODE(&rq->hash);
++	RB_CLEAR_NODE(&rq->rb_node);
++
++	e = rq->q->elevator;
++	if (e->type->ops.prepare_request)
++		e->type->ops.prepare_request(rq);
++}
++
+ static struct request *__blk_mq_alloc_requests(struct blk_mq_alloc_data *data)
+ {
+ 	struct request_queue *q = data->q;
+@@ -555,13 +574,11 @@ static struct request *__blk_mq_alloc_requests(struct blk_mq_alloc_data *data)
+ 		 * Flush/passthrough requests are special and go directly to the
+ 		 * dispatch list.
+ 		 */
+-		if ((data->cmd_flags & REQ_OP_MASK) != REQ_OP_FLUSH &&
+-		    !blk_op_is_passthrough(data->cmd_flags)) {
++		if (!blk_op_bypass_sched(data->cmd_flags)) {
+ 			struct elevator_mq_ops *ops = &q->elevator->type->ops;
+ 
+ 			WARN_ON_ONCE(data->flags & BLK_MQ_REQ_RESERVED);
+ 
+-			data->rq_flags |= RQF_USE_SCHED;
+ 			if (ops->limit_depth)
+ 				ops->limit_depth(data->cmd_flags, data);
+ 		}
+@@ -578,7 +595,7 @@ static struct request *__blk_mq_alloc_requests(struct blk_mq_alloc_data *data)
+ 	if (data->nr_tags > 1) {
+ 		rq = __blk_mq_alloc_requests_batch(data);
+ 		if (rq) {
+-			blk_mq_rq_time_init(rq, alloc_time_ns);
++			blk_mq_rq_late_init(rq, alloc_time_ns);
+ 			return rq;
+ 		}
+ 		data->nr_tags = 1;
+@@ -606,7 +623,7 @@ static struct request *__blk_mq_alloc_requests(struct blk_mq_alloc_data *data)
+ 	if (!(data->rq_flags & RQF_SCHED_TAGS))
+ 		blk_mq_inc_active_requests(data->hctx);
+ 	rq = blk_mq_rq_ctx_init(data, blk_mq_tags_from_data(data), tag);
+-	blk_mq_rq_time_init(rq, alloc_time_ns);
++	blk_mq_rq_late_init(rq, alloc_time_ns);
+ 	return rq;
+ }
+ 
+@@ -649,8 +666,6 @@ static struct request *blk_mq_alloc_cached_request(struct request_queue *q,
+ 		if (plug->nr_ios == 1)
+ 			return NULL;
+ 		rq = blk_mq_rq_cache_fill(q, plug, opf, flags);
+-		if (!rq)
+-			return NULL;
+ 	} else {
+ 		rq = rq_list_peek(&plug->cached_rqs);
+ 		if (!rq || rq->q != q)
+@@ -662,11 +677,11 @@ static struct request *blk_mq_alloc_cached_request(struct request_queue *q,
+ 			return NULL;
+ 
+ 		rq_list_pop(&plug->cached_rqs);
+-		blk_mq_rq_time_init(rq, 0);
++		rq->cmd_flags = opf;
++		INIT_LIST_HEAD(&rq->queuelist);
++		blk_mq_rq_late_init(rq, 0);
+ 	}
+ 
+-	rq->cmd_flags = opf;
+-	INIT_LIST_HEAD(&rq->queuelist);
+ 	return rq;
+ }
+ 
+@@ -767,7 +782,7 @@ struct request *blk_mq_alloc_request_hctx(struct request_queue *q,
+ 	if (!(data.rq_flags & RQF_SCHED_TAGS))
+ 		blk_mq_inc_active_requests(data.hctx);
+ 	rq = blk_mq_rq_ctx_init(&data, blk_mq_tags_from_data(&data), tag);
+-	blk_mq_rq_time_init(rq, alloc_time_ns);
++	blk_mq_rq_late_init(rq, alloc_time_ns);
+ 	rq->__data_len = 0;
+ 	rq->__sector = (sector_t) -1;
+ 	rq->bio = rq->biotail = NULL;
+@@ -3117,9 +3132,9 @@ void blk_mq_submit_bio(struct bio *bio)
+ new_request:
+ 	if (rq) {
+ 		rq_qos_throttle(rq->q, bio);
+-		blk_mq_rq_time_init(rq, blk_time_get_ns());
+ 		rq->cmd_flags = bio->bi_opf;
+ 		INIT_LIST_HEAD(&rq->queuelist);
++		blk_mq_rq_late_init(rq, blk_time_get_ns());
+ 	} else {
+ 		rq = blk_mq_get_new_requests(q, plug, bio, nr_segs);
+ 		if (unlikely(!rq))
+diff --git a/block/mq-deadline.c b/block/mq-deadline.c
+index 74fdc795526ef..ede4d1f77d490 100644
+--- a/block/mq-deadline.c
++++ b/block/mq-deadline.c
+@@ -730,7 +730,7 @@ static void dd_insert_requests(struct blk_mq_hw_ctx *hctx,
+ 	blk_mq_free_requests(&free);
+ }
+ 
+-/* Callback from inside blk_mq_rq_ctx_init(). */
++/* Callback from inside blk_mq_rq_late_init(). */
+ static void dd_prepare_request(struct request *rq)
+ {
+ 	rq->elv.priv[0] = NULL;
 
 ---
-base-commit: 18432203ad73e7a43af5a25973d8c8f0746a8121
-change-id: 20261212-pmbus-618-e0fcd62adc97
+base-commit: 9d1a0a88d90ae4f45ec1a123b0a20ffd35ae54e4
+change-id: 20261212-blkrqf-612-7b117f0b02e9
 
 Best regards,
 --  
