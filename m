@@ -1,156 +1,62 @@
 From: Dickson Wu <dickson.wu@certik.com>
-Date: Sat, 12 Dec 2026 02:06:04 +0000
-Subject: [PATCH 6.12.y 3/3] wifi: cfg80211: get the wiphy out of a dying
- network namespace
+Subject: [PATCH 6.18.y 0/2] Two BPF fixes for 6.18.y
+Date: Sat, 12 Dec 2026 02:19:46 +0000
+Message-Id: <20261212-bpfjit-618-v1-0-7e65b6197763@certik.com>
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261212-wifi-612-v1-3-25650eef67bf@certik.com>
-References: <20261212-wifi-612-v1-0-25650eef67bf@certik.com>
-In-Reply-To: <20261212-wifi-612-v1-0-25650eef67bf@certik.com>
+X-B4-Tracking: v=1; b=H4sIAEKvHGsC/0WNzQ7CIBCEX6XZs1SXNIi+ivHAz9ZuY6ABNJqm7
+ y7oweN8mflmhUyJKcO5WyHRkzPHUAPuOnCTCTcS7GsGeZAKJUphl3HmIhRq4QjNiYajpsFDHSy
+ JRn59ZRdQPer+Ddcfzw87kyvN1JrWZBI2meCmhjIFX2K8i8b3/wfYtg/lO5XBoQAAAA==
+X-Change-ID: 20261212-bpfjit-618-ce1a9e478e4d
 To: stable@vger.kernel.org
-Cc: Johannes Berg <johannes.berg@intel.com>, 
- Yuchao Zhang <ndaugoing@gmail.com>, linux-wireless@vger.kernel.org
+Cc: Alexei Starovoitov <ast@kernel.org>, 
+ Kumar Kartikeya Dwivedi <memxor@gmail.com>, 
+ Daniel Borkmann <daniel@iogearbox.net>, Andrii Nakryiko <andrii@kernel.org>, 
+ bpf@vger.kernel.org
 X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1797041161; l=4587;
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1797041986; l=1374;
  i=dickson.wu@certik.com; s=dickson-b4; h=from:subject:message-id;
- bh=ZDHr0n8gNO0xthMLQCZxDIYZHI7fH+PMguOhydfE/Gs=;
- b=SeqIJI27Kdjhn11OMYDHFxNWMT6rldGXHZqmtRxAT9votWA96Jq7N7RKEu0fxXaYmlXk2mDJh
- l5dwS5etB3aArHpuvRvhcD5hSJuQukubA/Tpjctt+UvrLkjoD5p5ntf
+ bh=64ORYK0R5MKCTpeUAYm+ZZmlRhhcAzmSGRR+Oo8AyoY=;
+ b=wUivq+yLGehVXt0yYlcLy1owqWlBF3JaMoPL18Mll0RZ/I5THhJM8L1kjXKVxzB1FIA0EN/7k
+ zgZBuxYYAHODwZpNDLtrfAuXQvncDAlJ6TtEvYLjS6dVcleZ/AgKxQa
 X-Developer-Key: i=dickson.wu@certik.com; a=ed25519;
  pk=fxH7FS4FdojeJSGLJzgKdfO51Rvr4EW30yinj2mc1vg=
 X-Endpoint-Received: by B4 Relay for dickson.wu@certik.com/dickson-b4 with auth_id=1647
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-From: Johannes Berg <johannes.berg@intel.com>
+These fix CVE-2026-98816 and CVE-2026-98813. The first rejects a blinded
+jump whose offset no longer fits in s16 instead of truncating it. The
+second takes a reference on the map BTF for the hash map's allocator
+destructor context, since that context can outlive the map.
 
-commit 4635b1a1c1d693178a537446a6e09963f0fdae52 upstream.
+Tested on v6.18.67: allmodconfig W=1 builds of kernel/bpf/core.o and
+kernel/bpf/hashtab.o, base vs patched, no new warnings. Both kernels
+boot under QEMU/KVM with KASAN. A 32,772-instruction program with a long
+backward jump triggers a KASAN use-after-free in the x86 JIT on base;
+the patched kernel rejects it (ENOTSUPP). Hash maps with graph and timer
+BTF fields are created and freed without KASAN reports on the patched
+kernel.
 
-When a network namespace is destroyed, cfg80211_pernet_exit() moves any
-wiphy back to the initial namespace, and just warns if that fails. But
-moving an interface can fail (due to allocation failures), and then the
-wiphy is left behind with a garbage netns pointer:
+The backport and the test runs were prepared with AI coding tools
+(OpenAI Codex agents, with review by Claude). I went over the result
+before signing off.
 
-  Kernel mode fault at addr 0x30
-  genlmsg_multicast_netns.constprop.0+0x46/0xcf [cfg80211]
-  nl80211_notify_wiphy+0xcd/0xe8 [cfg80211]
-  wiphy_unregister+0x169/0x3fc [cfg80211]
-
-Note that commit debac3a20dec ("net: Remove conflicting altnames for
-dying netns in __dev_change_net_namespace().") fixed another path
-that could reach it without allocation failures.
-
-Remove interfaces that cannot be moved instead of failing the switch,
-so that the wiphy always ends up in the initial namespace. In this
-case the netdev core will unregister the interfaces anyway.
-
-Assisted-by: LLM
-Reported-by: syzbot+c5f8a81e794d4a4f2014@syzkaller.appspotmail.com
-Closes: https://syzkaller.appspot.com/bug?extid=c5f8a81e794d4a4f2014
-Fixes: 463d018323851 ("cfg80211: make aware of net namespaces")
-Link: https://patch.msgid.link/20260904170220.7f3edc6d9992.I5e57921011244d3d8ef14d89e738aa19a5d972a0@changeid
-Signed-off-by: Johannes Berg <johannes.berg@intel.com>
-Signed-off-by: Dickson Wu <dickson.wu@certik.com>
 ---
-Applies on top of the previous patch without changes.
+Alexei Starovoitov (1):
+      bpf: Fix overflow of jump offset in constant blinding
 
-Tested on v6.12.121: W=1 build, QEMU/KVM boot and cfg80211 KUnit
-suites. The namespace exit failure path was not triggered.
+Kumar Kartikeya Dwivedi (1):
+      bpf: Hold map BTF for the memory allocator destructor record
 
-The backport and the test runs were prepared with AI coding tools
-(OpenAI Codex agents, with review by Claude). I went over the result
-before signing off.
+ kernel/bpf/core.c    | 11 +++++++++--
+ kernel/bpf/hashtab.c | 17 ++++++++++++++++-
+ 2 files changed, 25 insertions(+), 3 deletions(-)
+---
+base-commit: 18432203ad73e7a43af5a25973d8c8f0746a8121
+change-id: 20261212-bpfjit-618-ce1a9e478e4d
 
-The backport and the test runs were prepared with AI coding tools
-(OpenAI Codex agents, with review by Claude). I went over the result
-before signing off.
-
- net/wireless/core.c | 37 +++++++++++++++++++++++++------------
- 1 file changed, 25 insertions(+), 12 deletions(-)
-
-diff --git a/net/wireless/core.c b/net/wireless/core.c
-index de6c3ef4d2e76..c49cc75ed70ed 100644
---- a/net/wireless/core.c
-+++ b/net/wireless/core.c
-@@ -168,20 +168,24 @@ static int cfg80211_switch_wdev_netns(struct wireless_dev *wdev,
- 	return err;
- }
- 
--int cfg80211_switch_netns(struct cfg80211_registered_device *rdev,
--			  struct net *net)
-+static int __cfg80211_switch_netns(struct cfg80211_registered_device *rdev,
-+				   struct net *net, bool force)
- {
- 	struct net *old_net = wiphy_net(&rdev->wiphy);
--	struct wireless_dev *wdev;
-+	struct wireless_dev *wdev, *tmp;
- 	int err = 0;
- 
--	if (!(rdev->wiphy.flags & WIPHY_FLAG_NETNS_OK))
--		return -EOPNOTSUPP;
--
--	list_for_each_entry(wdev, &rdev->wiphy.wdev_list, list) {
-+	list_for_each_entry_safe(wdev, tmp, &rdev->wiphy.wdev_list, list) {
- 		err = cfg80211_switch_wdev_netns(wdev, net);
--		if (err)
-+		if (!err)
-+			continue;
-+		if (!force)
- 			goto undo;
-+		/* remove interfaces that fail to allow wiphy switching */
-+		dev_close(wdev->netdev);
-+		scoped_guard(wiphy, &rdev->wiphy)
-+			cfg80211_unregister_wdev(wdev);
-+		err = 0;
- 	}
- 
- 	scoped_guard(wiphy, &rdev->wiphy) {
-@@ -199,7 +203,7 @@ int cfg80211_switch_netns(struct cfg80211_registered_device *rdev,
- 		/* this only fails on allocation failure */
- 		err = device_rename(&rdev->wiphy.dev,
- 				    dev_name(&rdev->wiphy.dev));
--		if (err)
-+		if (err && !force)
- 			wiphy_net_set(&rdev->wiphy, old_net);
- 
- 		nl80211_notify_wiphy(rdev, NL80211_CMD_NEW_WIPHY);
-@@ -212,8 +216,8 @@ int cfg80211_switch_netns(struct cfg80211_registered_device *rdev,
- 		}
- 	}
- 
--	if (!err)
--		return 0;
-+	if (!err || force)
-+		return err;
- 
- 	/* set to the last one to undo all of them */
- 	wdev = list_entry(&rdev->wiphy.wdev_list, typeof(*wdev), list);
-@@ -229,6 +233,15 @@ int cfg80211_switch_netns(struct cfg80211_registered_device *rdev,
- 	return err;
- }
- 
-+int cfg80211_switch_netns(struct cfg80211_registered_device *rdev,
-+			  struct net *net)
-+{
-+	if (!(rdev->wiphy.flags & WIPHY_FLAG_NETNS_OK))
-+		return -EOPNOTSUPP;
-+
-+	return __cfg80211_switch_netns(rdev, net, false);
-+}
-+
- static void cfg80211_rfkill_poll(struct rfkill *rfkill, void *data)
- {
- 	struct cfg80211_registered_device *rdev = data;
-@@ -1688,7 +1701,7 @@ static void __net_exit cfg80211_pernet_exit(struct net *net)
- 	rtnl_lock();
- 	for_each_rdev(rdev) {
- 		if (net_eq(wiphy_net(&rdev->wiphy), net))
--			WARN_ON(cfg80211_switch_netns(rdev, &init_net));
-+			WARN_ON(__cfg80211_switch_netns(rdev, &init_net, true));
- 	}
- 	rtnl_unlock();
- }
-
--- 
-2.43.0
+Best regards,
+--  
+Dickson Wu <dickson.wu@certik.com>
 
