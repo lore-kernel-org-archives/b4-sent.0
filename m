@@ -1,195 +1,110 @@
-From: Dickson Wu <dickson.wu@certik.com>
-Date: Sat, 12 Dec 2026 16:46:29 +0000
-Subject: [PATCH 6.6.y] net: usb: ipheth: fix carrier_work UAF on disconnect
+From: Ramon Nogueira <ramon@echophase.com>
+Subject: [PATCH v3 0/2] fs/dax: fix PMD downgrade on PTE CoW and shared
+ read fault replacement
+Date: Sat, 12 Dec 2026 11:57:47 -0500
+Message-Id: <20261212-dax-shared-read-v2-v3-0-16e3fcd7d492@echophase.com>
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261212-iphwq-66-v1-1-d9736d638845@certik.com>
-X-B4-Tracking: v=1; b=H4sIAGR6HWsC/zWMywrCMBAAf6Xs2VQTcSn+ivSQx8asSFKT+qL03
- 00UjzMMs0ChzFTg2C2Q6cGFU6wgNx3YoOOZBLvKoHYKpZJK8BSeN4Eo9n5QB6dJ+gGh5lMmz6/
- v6gTYY/+G8afL3VzIzm3TQqMLCZN1tKGpQtHNKV1F89v/Htb1Ayx6nPecAAAA
-X-Change-ID: 20261212-iphwq-66-3f825dae1f86
-To: stable@vger.kernel.org
-Cc: doruk@0sec.ai, kuba@kernel.org, netdev@vger.kernel.org, 
- linux-usb@vger.kernel.org
+X-B4-Tracking: v=1; b=H4sIAAAAAAAC/32OXWvCMBSG/4rkepElUWd31SoqONp9CHNuiByTY
+ xNR65KsVqX/3bbeDw4HHnjP854rcWgNOvLcuhKLuXEmO1QgHlpEajikSI2qmPBH3mOcMaqgoE6
+ DRUUtgqI5p9BX0BVPgQgUkurwaHFjikb6s7yz+1tvUfraVCe0cT6z56Y1Z3WODKM4DnpTHoNIZ
+ 6fvyI/5jH8l8+Ktcxr4pPtZLD4Wq5f3V7H5TSYXb0dRuAeza6fNltme1F05b2z/vVsNo33sMLk
+ GplBBiFJnRw0O75qyLG/KQ6QIGAEAAA==
+X-Change-ID: 20261211-dax-shared-read-v2-a8da537939de
+To: Dan Williams <djbw@kernel.org>, Matthew Wilcox <willy@infradead.org>, 
+ Jan Kara <jack@suse.cz>, Alexander Viro <viro@zeniv.linux.org.uk>, 
+ Christian Brauner <brauner@kernel.org>, 
+ Alistair Popple <apopple@nvidia.com>, 
+ Ritesh Harjani <riteshh@linux.ibm.com>, 
+ Goldwyn Rodrigues <rgoldwyn@suse.com>, 
+ Andrew Morton <akpm@linux-foundation.org>
+Cc: Alison Schofield <alison.schofield@intel.com>, 
+ Shiyang Ruan <ruansy.fnst@fujitsu.com>, 
+ "Darrick J. Wong" <djwong@kernel.org>, linux-fsdevel@vger.kernel.org, 
+ nvdimm@lists.linux.dev, linux-xfs@vger.kernel.org, 
+ linux-kernel@vger.kernel.org, stable@vger.kernel.org, 
+ Ramon Nogueira <ramon@echophase.com>
 X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1797093988; l=6621;
- i=dickson.wu@certik.com; s=dickson-b4; h=from:subject:message-id;
- bh=KdF79yo7OEPca487f61SZ2tb1RBwDFA4TP6pbvrwpN4=;
- b=sSEHjTRSblZeCaXkONLf3xkWF2bI5yDotqc1+QWq06CSH3mgaS4ALolig9MDqDfypQSZhB4hw
- ta9kGwxpKcbB/6DQW+36siAaXpJlaKO1cx/oxi4z3svgSYC0QXDSJuL
-X-Developer-Key: i=dickson.wu@certik.com; a=ed25519;
- pk=fxH7FS4FdojeJSGLJzgKdfO51Rvr4EW30yinj2mc1vg=
-X-Endpoint-Received: by B4 Relay for dickson.wu@certik.com/dickson-b4 with auth_id=1647
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1797094668; l=3606;
+ i=ramon@echophase.com; s=20261211; h=from:subject:message-id;
+ bh=9j5C43dKDLaes5gn2mtfc3+erBHSr6berNRSLmBBw9M=;
+ b=uHoybEWVdiLZ4T8bTnoGCdXZgFM2lSflv755Hj6UbZXPwiJ3CDSpG90LP57zPO0uDr7KWA+rx
+ 0YEa0TRsQhYDY0EpdmYWKBfBxRvKu0eweb+ADQb5xqG8+51tYtr5Av+
+X-Developer-Key: i=ramon@echophase.com; a=ed25519;
+ pk=tmzoYO1G402Qps9rZlcG4vaSDp0y0tqBrj+iSsGq93s=
+X-Endpoint-Received: by B4 Relay for ramon@echophase.com/20261211 with auth_id=1837
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-From: Doruk Tan Ozturk <doruk@0sec.ai>
+This two-patch series fixes a pre-existing PMD-to-PTE CoW XArray bug
+exposed by testing v2, followed by the original fix to stop replacing
+existing shared DAX entries on read faults.
 
-commit fde39b8a521780391fb4e5bda2c0aa4928947f12 upstream.
+1. Patch 1 ("fs/dax: downgrade PMD entry on PTE CoW write fault") fixes
+   a pre-existing bug introduced by commit e5d6df73302c ("fsdax: replace
+   mmap entry in case of CoW") and exposed by Alison Schofield's v2
+   testing. When a 4K PTE CoW write fault hits an existing real PMD
+   entry, dax_insert_entry() overwrote the canonical slot of the
+   multi-index PMD entry with an order-0 CoW entry without first
+   clearing its sibling slots or updating mapping->nrpages. Subsequent
+   reads of other pages in that PMD range then loaded the stale CoW
+   entry (hitting WARN_ON_ONCE in dax_folio_put() before Patch 2, or
+   VM_FAULT_SIGBUS with Patch 2), and eviction triggered
+   BUG_ON(inode->i_data.nrpages) in clear_inode(). Fix this by ending
+   the CoW iomap iteration under the still-locked PMD entry, downgrading
+   the PMD entry to an order-0 entry in dax_downgrade_pmd_entry(), and
+   restarting the fault iteration.
 
-ipheth_sndbulk_callback() re-arms the carrier-check work on any
-non-zero URB status:
+2. Patch 2 ("fs/dax: do not replace existing shared DAX entry on read
+   faults") is the original v2 fix: restore cow = write && shared in
+   dax_insert_entry() so shared read faults do not zap other VMAs or
+   overwrite existing entries, with a minor comment wording fix noted by
+   Sashiko.
 
-	else
-		schedule_delayed_work(&dev->carrier_work, 0);
+Testing:
+Tested on x86_64 (QEMU/KVM with 1 GiB E820 pmem via memmap=1G!4G) and
+arm64 (QEMU/HVF with 1 GiB nvdimm) on XFS (mkfs.xfs -d su=2m,sw=1 -m
+reflink=1 -b size=4096, mounted -o dax=always, CONFIG_FS_DAX_PMD=y).
+Verified 4K CoW writes at the start, middle, and end of a 2 MiB
+PMD-mapped reflinked file followed by reading all 512 pages and twin
+verification, multiple sequential 4K CoW writes, 4 concurrent reader
+threads racing with PMD downgrades, 2 concurrent 4K CoW writers racing
+on the same page under CONFIG_FAILSLAB=y injecting GFP_NOWAIT -ENOMEM
+into radix_tree_node (27 injections on x86_64, 24 on arm64), shared
+read-fault PMD preservation with zero ping-pong faults, and non-CoW PTE
+writes into PMDs. All cases pass with zero SIGBUS, zero kernel
+warnings/BUGs, and clean unmount. Also verified CONFIG_FS_DAX_PMD=n
+builds cleanly on x86_64.
 
-Nothing ties that to the interface being up, so the work can be armed
-again after ipheth_close() has already drained it, and stay armed
-until the netdev whose private area embeds it is freed.
-
-On unplug with a TX URB in flight, ipheth_disconnect() drains the work
-through unregister_netdev() -> ipheth_close() ->
-cancel_delayed_work_sync() and only then calls ipheth_kill_urbs().
-usb_kill_urb() completes the in-flight TX URB with -ENOENT, so
-ipheth_sndbulk_callback() runs after the drain and re-arms
-carrier_work.
-
-The same completion also re-arms the work if the interface is only
-brought down while a TX URB is in flight, and
-ipheth_carrier_check_work() then keeps re-queueing itself once a
-second. unregister_netdev() does not call ipheth_close() for an
-already-down interface, so nothing drains it on the later unplug
-either.
-
-In both cases free_netdev() frees the netdev while carrier_work is
-still pending, and ipheth_carrier_check_work() dereferences freed
-memory.
-
-Tie the work to the interface state instead of chasing the completion:
-disable it in ipheth_close() and enable it in ipheth_open(), so a
-schedule_delayed_work() from the URB completion is a no-op whenever
-the interface is not up. disable_delayed_work_sync() also waits for a
-running instance, so it fully replaces the cancel_delayed_work_sync()
-it takes the place of. The work starts out disabled in ipheth_probe()
-so the enable/disable counts balance from the first open.
-
-Reproduced under KASAN on linux-next (next-20260731) with dummy_hcd and
-raw-gadget standing in for the device, driving the second path above (the
-interface is already down, so unregister_netdev() does not call
-ipheth_close()): 15 of 15 unpatched boots report a slab-use-after-free in
-__run_timers(), freed by ipheth_disconnect() and re-armed from
-ipheth_sndbulk_callback() via queue_delayed_work_on(). The
-same trigger on a kernel differing only by this patch reports 0 of 15,
-and the carrier check still functions across open/close cycles.
-
-The reproducer needs an attached USB device that stops draining bulk OUT,
-plus a link down and unplug, driven as root. It is not a privilege
-boundary crossing and no exploit primitive was developed.
-
-Found by 0sec (https://0sec.ai).
-
-Fixes: bb1b40c7cb86 ("usbnet: ipheth: prevent TX queue timeouts when device not ready")
-Cc: stable@vger.kernel.org
-Signed-off-by: Doruk Tan Ozturk <doruk@0sec.ai>
-Link: https://patch.msgid.link/20260802120602.42595-1-doruk@0sec.ai
-Signed-off-by: Jakub Kicinski <kuba@kernel.org>
-[ adapted to 6.6.y: serialize TX rearming with close on old workqueues ]
-Signed-off-by: Dickson Wu <dickson.wu@certik.com>
+Signed-off-by: Ramon Nogueira <ramon@echophase.com>
 ---
-6.6.y has no disable_delayed_work()/enable_delayed_work(), so this
-keeps upstream's open/close gate with a flag under a spinlock instead:
-ipheth_close() clears it before cancel_delayed_work_sync(),
-ipheth_open() sets it before arming the work, and the TX error path
-only re-arms the work while it is set. The flag starts cleared in the
-zeroed netdev allocation.
+Changes in v3:
+- Add Patch 1 to downgrade existing PMD entries on PTE CoW write faults,
+  fixing the SIGBUS reported by Alison Schofield (and the accompanying
+  mapping->nrpages leak).
+- In Patch 2, update the dax_insert_entry() comment from "on a read
+  fault" to "on a non-CoW fault" (per Sashiko review) and note the
+  stable backport dependency on Patch 1.
+- Link to v2: https://patch.msgid.link/20261211-dax-shared-read-v2-v2-1-8e41cba1deda@echophase.com
 
-Tested on v6.6.164: W=1 builds of drivers/net/usb/ipheth.o with
-CONFIG_USB_IPHETH=y, base vs patched, no new warnings. Base and patched
-kernels boot under QEMU/KVM with the driver registered; no device was
-attached, so the disconnect race itself was not reproduced.
-
-The backport and the test runs were prepared with AI coding tools
-(OpenAI Codex agents, with review by Claude). I went over the result
-before signing off.
----
- drivers/net/usb/ipheth.c | 23 +++++++++++++++++++----
- 1 file changed, 19 insertions(+), 4 deletions(-)
-
-diff --git a/drivers/net/usb/ipheth.c b/drivers/net/usb/ipheth.c
-index a19789b571905..b181425acc9f2 100644
---- a/drivers/net/usb/ipheth.c
-+++ b/drivers/net/usb/ipheth.c
-@@ -113,6 +113,8 @@ struct ipheth_device {
- 	u8 bulk_in;
- 	u8 bulk_out;
- 	struct delayed_work carrier_work;
-+	spinlock_t carrier_lock; /* protects carrier_work_enabled */
-+	bool carrier_work_enabled;
- 	bool confirmed_pairing;
- 	int (*rcvbulk_callback)(struct urb *urb);
- 	size_t rx_buf_len;
-@@ -339,6 +341,7 @@ static void ipheth_rcvbulk_callback(struct urb *urb)
- static void ipheth_sndbulk_callback(struct urb *urb)
- {
- 	struct ipheth_device *dev;
-+	unsigned long flags;
- 	int status = urb->status;
- 
- 	dev = urb->context;
-@@ -352,11 +355,14 @@ static void ipheth_sndbulk_callback(struct urb *urb)
- 		dev_err(&dev->intf->dev, "%s: urb status: %d\n",
- 		__func__, status);
- 
--	if (status == 0)
-+	if (status == 0) {
- 		netif_wake_queue(dev->net);
--	else
--		// on URB error, trigger immediate poll
--		schedule_delayed_work(&dev->carrier_work, 0);
-+	} else {
-+		spin_lock_irqsave(&dev->carrier_lock, flags);
-+		if (dev->carrier_work_enabled)
-+			schedule_delayed_work(&dev->carrier_work, 0);
-+		spin_unlock_irqrestore(&dev->carrier_lock, flags);
-+	}
- }
- 
- static int ipheth_carrier_set(struct ipheth_device *dev)
-@@ -478,6 +484,7 @@ static int ipheth_open(struct net_device *net)
- {
- 	struct ipheth_device *dev = netdev_priv(net);
- 	struct usb_device *udev = dev->udev;
-+	unsigned long flags;
- 	int retval = 0;
- 
- 	usb_set_interface(udev, IPHETH_INTFNUM, IPHETH_ALT_INTFNUM);
-@@ -490,6 +497,9 @@ static int ipheth_open(struct net_device *net)
- 	if (retval)
- 		return retval;
- 
-+	spin_lock_irqsave(&dev->carrier_lock, flags);
-+	dev->carrier_work_enabled = true;
-+	spin_unlock_irqrestore(&dev->carrier_lock, flags);
- 	schedule_delayed_work(&dev->carrier_work, IPHETH_CARRIER_CHECK_TIMEOUT);
- 	return retval;
- }
-@@ -497,8 +507,12 @@ static int ipheth_open(struct net_device *net)
- static int ipheth_close(struct net_device *net)
- {
- 	struct ipheth_device *dev = netdev_priv(net);
-+	unsigned long flags;
- 
- 	netif_stop_queue(net);
-+	spin_lock_irqsave(&dev->carrier_lock, flags);
-+	dev->carrier_work_enabled = false;
-+	spin_unlock_irqrestore(&dev->carrier_lock, flags);
- 	cancel_delayed_work_sync(&dev->carrier_work);
- 	return 0;
- }
-@@ -632,6 +646,7 @@ static int ipheth_probe(struct usb_interface *intf,
- 		dev->rcvbulk_callback = ipheth_rcvbulk_callback_ncm;
- 	}
- 
-+	spin_lock_init(&dev->carrier_lock);
- 	INIT_DELAYED_WORK(&dev->carrier_work, ipheth_carrier_check_work);
- 
- 	retval = ipheth_alloc_urbs(dev);
+Changes in v2:
+- No code changes; resend uncorrupted via b4 (v1 was line-wrapped by Gmail's REST API).
+- Pick up Reviewed-by from Jan Kara.
+- Add Alistair Popple and Alison Schofield to recipients.
+- Link to v1: https://patch.msgid.link/CAMM96J2Ma3gSwZAtF2S2XNWxP4wBtN5VxYRY_KQO3fqNGztrEA@mail.gmail.com
 
 ---
-base-commit: 5988c32aec6c8c13172e7cbec889a6f68e1baf6c
-change-id: 20261212-iphwq-66-3f825dae1f86
+Ramon Nogueira (2):
+      fs/dax: downgrade PMD entry on PTE CoW write fault
+      fs/dax: do not replace existing shared DAX entry on read faults
+
+ fs/dax.c | 148 ++++++++++++++++++++++++++++++++++++++++++++++++++-------------
+ 1 file changed, 117 insertions(+), 31 deletions(-)
+---
+base-commit: 9437ee8b6cf607e883b36e44bd755968daaebd48
+change-id: 20261211-dax-shared-read-v2-a8da537939de
 
 Best regards,
 --  
-Dickson Wu <dickson.wu@certik.com>
+Ramon Nogueira <ramon@echophase.com>
 
