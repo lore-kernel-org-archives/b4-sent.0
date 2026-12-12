@@ -1,156 +1,77 @@
-From: Dickson Wu <dickson.wu@certik.com>
-Date: Sat, 12 Dec 2026 05:56:18 +0000
-Subject: [PATCH 6.18.y 2/2] bpf: Fix objects stuck in free_by_rcu_ttrace
+From: Fil Dunsky <filipp.dunsky@gmail.com>
+Subject: [PATCH RFC 0/2] mtd: Keep the owner pinned during device callbacks
+ and review unregister
+Date: Sat, 12 Dec 2026 09:30:03 +0300
+Message-Id: <20261212-mtd-callbacks-v1-0-66268d573fdc@gmail.com>
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261212-bpfmac-618-v1-2-d9ed5ce01370@certik.com>
-References: <20261212-bpfmac-618-v1-0-d9ed5ce01370@certik.com>
-In-Reply-To: <20261212-bpfmac-618-v1-0-d9ed5ce01370@certik.com>
-To: stable@vger.kernel.org
-Cc: Alexei Starovoitov <ast@kernel.org>, 
- Kumar Kartikeya Dwivedi <memxor@gmail.com>, 
- Daniel Borkmann <daniel@iogearbox.net>, Andrii Nakryiko <andrii@kernel.org>, 
- bpf@vger.kernel.org
+X-B4-Tracking: v=1; b=H4sIAAAAAAAC/6tWKk4tykwtVrJSqFYqSi3LLM7MzwNyDHUUlJIzE
+ vPSU3UzU4B8JSMDIzNDI0Mj3dySFN3kxJycpMTk7GJd47S01CRLo0TDpOQUJaCegqLUtMwKsHn
+ RSkFuzkqxEMHi0qSs1OQSkElKtbUAc2bdWnYAAAA=
+X-Change-ID: 20261212-mtd-callbacks-3ffeb92a1bcd
+To: Miquel Raynal <miquel.raynal@bootlin.com>, 
+ Richard Weinberger <richard@nod.at>, Vignesh Raghavendra <vigneshr@ti.com>
+Cc: James Hilliard <james.hilliard1@gmail.com>, 
+ linux-mtd@lists.infradead.org
 X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1797054977; l=5252;
- i=dickson.wu@certik.com; s=dickson-b4; h=from:subject:message-id;
- bh=bB0auhP7/PIJeew4lBE9QEGjdoURjGxlzCvMqC9U6Kw=;
- b=ubRmCkxt2tfOVyGfDN637A366u9zI8z+CC5qM+b0zKYGIAA4U5i0QnOaLklpwHJTzEMobOGiV
- pBoLZjcKwLaBPen2XpcxzCTxBtg6CZLijSQK9CdpivnxZp7fFvXsfcG
-X-Developer-Key: i=dickson.wu@certik.com; a=ed25519;
- pk=fxH7FS4FdojeJSGLJzgKdfO51Rvr4EW30yinj2mc1vg=
-X-Endpoint-Received: by B4 Relay for dickson.wu@certik.com/dickson-b4 with auth_id=1647
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1797057003; l=2284;
+ i=filipp.dunsky@gmail.com; s=20260930; h=from:subject:message-id;
+ bh=NyZDMUzdAW17vP4rbDOr4SSCMnfMI4zYwiQfqsimazY=;
+ b=b/hfOS7nMssmjR2Ay/I2TCot3KvlTOf40DiXiEKI3GxbZWEVT9phQTQ1HBNF74GJr4UtpwwWd
+ vjaUYHiXf9eAVh/9PokuI60TlZksEik12ibw1saFuBBWyvdDyoIsmpj
+X-Developer-Key: i=filipp.dunsky@gmail.com; a=ed25519;
+ pk=JAYP8e2rJ54DHOmhNtXud8rl1igAaAXoOHxtJmVXI1g=
+X-Endpoint-Received: by B4 Relay for filipp.dunsky@gmail.com/20260930 with auth_id=1085
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-From: Alexei Starovoitov <ast@kernel.org>
+This RFC grew out of the CS7542 NAND review [1] and the discussion
+about retaining an MTD object across unbind [2]. The controller has
+managed hardware resources. An open partition can keep a separate
+reference to the chip state until the last close.
 
-commit fbd97dd1d3ce32d32fb7be86acc3fdb7c04fa043 upstream.
+Patch 1 moves the existing module reference around both driver
+callbacks. This lets a driver drop its last private reference in
+_put_device() without having to manage a second module reference in
+the callback. The driver still has to stop I/O before its registers
+and clocks go away. Is this the right contract for these hooks?
 
-do_call_rcu_ttrace() returns early when call_rcu_ttrace_in_progress is set
-and leaves the objects in free_by_rcu_ttrace. __free_rcu() frees
-waiting_for_gp_ttrace only and clears the flag. Hence the objects that
-free_bulk() or __free_by_rcu() added while RCU tasks trace GP was in flight
-stay in free_by_rcu_ttrace until free_bulk() or alloc_bulk() is called for
-the same bpf_mem_cache again, which may never happen. The number of such
-objects is not bounded.
+Patch 2 is a separate question about error handling. When removing a
+partition returns -ENODEV, the partition walk continues, but the
+caller skips removal of the registered master. Should we finish that
+step and preserve the partition error, or treat a missing partition
+as an invariant violation? I have no reproducer for a missing entry
+in normal use. This path was tested with an injected return value.
 
-Turn call_rcu_ttrace_in_progress into three states:
-0 - idle
-1 - __free_rcu() is queued
-2 - __free_rcu() is queued and free_by_rcu_ttrace got more objects since
+Neither patch changes virtual concatenation or converts drivers away
+from managed resources.
 
-do_call_rcu_ttrace() sets 2. __free_rcu() does cmpxchg(1 -> 0) and starts
-the next GP when it fails. It cannot clear the flag first and check
-free_by_rcu_ttrace later, since bpf_mem_alloc_destroy() frees bpf_mem_cache
-without waiting for RCU callbacks when the flag is zero.
+Testing on v7.4-rc6 included ARM builds and a host harness compiled
+with GCC and Clang. It exercised the three MTD core functions with
+stubbed module, reference and unregister operations, including failed
+gets and the two partitioned-master settings. On a Securifi Almond+
+the combined RAM kernel with the local CS7542 driver removed and
+restored 16 read-only partitions. Samples from two partitions matched
+after rebind. All files were closed before unbind on the board.
 
-Now __free_rcu() queues itself, so the one that didn't see 'draining' may
-do call_rcu_tasks_trace() after rcu_barrier_tasks_trace() in
-free_mem_alloc(). Queue it under rcu_read_lock() and do synchronize_rcu()
-before the barriers. Calling rcu_barrier_tasks_trace() twice works too, but
-creating and destroying hash maps in a loop on many cpus slows down to one
-free_mem_alloc() per GP and kworkers pile up.
+OpenAI Codex helped review the lifetime rules, draft the changes and
+this message, and run the build, harness and board checks.
 
-Fixes: 8d5a8011b35d ("bpf: Batch call_rcu callbacks instead of SLAB_TYPESAFE_BY_RCU.")
-Signed-off-by: Alexei Starovoitov <ast@kernel.org>
-Link: https://lore.kernel.org/bpf/20260930095920.601738-3-alexei.starovoitov@gmail.com
-Signed-off-by: Kumar Kartikeya Dwivedi <memxor@gmail.com>
-Signed-off-by: Dickson Wu <dickson.wu@certik.com>
+[1] https://lore.kernel.org/all/sashiko-outbox-258556@kernel.org/
+[2] https://lore.kernel.org/all/878q26k5g0.fsf@bootlin.com/
+
 ---
-Applies to 6.18.y with context differences only.
+Fil Dunsky (2):
+      mtd: Hold the owner across the device callbacks
+      mtd: Finish removing the master if a partition was already absent
 
-Tested on v6.18.67 under QEMU/KVM; see the cover letter.
+ drivers/mtd/mtdcore.c | 35 ++++++++++++++++++++---------------
+ 1 file changed, 20 insertions(+), 15 deletions(-)
+---
+base-commit: 292ac9b693fa0ccb541abb54c60a8507507ce364
+change-id: 20261212-mtd-callbacks-3ffeb92a1bcd
 
-The backport and the test runs were prepared with AI coding tools
-(OpenAI Codex agents, with review by Claude). I went over the result
-before signing off.
-
- kernel/bpf/memalloc.c | 34 ++++++++++++++++++++++++++++++++--
- 1 file changed, 32 insertions(+), 2 deletions(-)
-
-diff --git a/kernel/bpf/memalloc.c b/kernel/bpf/memalloc.c
-index 2ae1cad68f8d2..1a34dbd2517fa 100644
---- a/kernel/bpf/memalloc.c
-+++ b/kernel/bpf/memalloc.c
-@@ -118,6 +118,11 @@ struct bpf_mem_cache {
- 	struct llist_head free_by_rcu_ttrace;
- 	struct llist_head waiting_for_gp_ttrace;
- 	struct rcu_head rcu_ttrace;
-+	/*
-+	 * 0 - idle
-+	 * 1 - __free_rcu() is queued
-+	 * 2 - __free_rcu() is queued and free_by_rcu_ttrace got more objects since
-+	 */
- 	atomic_t call_rcu_ttrace_in_progress;
- 	raw_spinlock_t lock;
- };
-@@ -276,6 +281,8 @@ static int free_all(struct bpf_mem_cache *c, struct llist_node *llnode, bool per
- 	return cnt;
- }
- 
-+static void __do_call_rcu_ttrace(struct bpf_mem_cache *c);
-+
- static void __free_rcu(struct rcu_head *head)
- {
- 	struct bpf_mem_cache *c = container_of(head, struct bpf_mem_cache, rcu_ttrace);
-@@ -285,7 +292,19 @@ static void __free_rcu(struct rcu_head *head)
- 		llnode = llist_del_all(&c->waiting_for_gp_ttrace);
- 
- 	free_all(c, llnode, !!c->percpu_size);
--	atomic_set(&c->call_rcu_ttrace_in_progress, 0);
-+
-+	/*
-+	 * do_call_rcu_ttrace() that ran while GP was in flight left its objects
-+	 * in free_by_rcu_ttrace. This cache may never free or alloc in bulk
-+	 * again, so start the next GP from here.
-+	 * 'c' can be freed as soon as call_rcu_ttrace_in_progress is zero.
-+	 */
-+	if (atomic_cmpxchg(&c->call_rcu_ttrace_in_progress, 1, 0) == 1)
-+		return;
-+
-+	/* Pairs with synchronize_rcu() in free_mem_alloc() */
-+	guard(rcu)();
-+	__do_call_rcu_ttrace(c);
- }
- 
- static void __free_rcu_tasks_trace(struct rcu_head *head)
-@@ -313,6 +332,12 @@ static void __do_call_rcu_ttrace(struct bpf_mem_cache *c)
- {
- 	struct llist_node *llnode, *t;
- 
-+	/*
-+	 * Must be done before llist_del_all(). Objects that it misses were
-+	 * added by do_call_rcu_ttrace() that will set 2 after this store.
-+	 */
-+	atomic_set(&c->call_rcu_ttrace_in_progress, 1);
-+
- 	WARN_ON_ONCE(!llist_empty(&c->waiting_for_gp_ttrace));
- 	llist_for_each_safe(llnode, t, llist_del_all(&c->free_by_rcu_ttrace))
- 		llist_add(llnode, &c->waiting_for_gp_ttrace);
-@@ -334,7 +359,7 @@ static void do_call_rcu_ttrace(struct bpf_mem_cache *c)
- {
- 	struct llist_node *llnode;
- 
--	if (atomic_xchg(&c->call_rcu_ttrace_in_progress, 1)) {
-+	if (atomic_xchg(&c->call_rcu_ttrace_in_progress, 2)) {
- 		if (unlikely(READ_ONCE(c->draining))) {
- 			scoped_guard(raw_spinlock_irqsave, &c->lock)
- 				llnode = llist_del_all(&c->free_by_rcu_ttrace);
-@@ -718,7 +743,12 @@ static void free_mem_alloc(struct bpf_mem_alloc *ma)
- 	 * so if call_rcu(head, __free_rcu) is skipped due to
- 	 * rcu_trace_implies_rcu_gp(), it will be OK to skip rcu_barrier() by
- 	 * using rcu_trace_implies_rcu_gp() as well.
-+	 *
-+	 * __free_rcu() queues itself again unless it sees 'draining'. After
-+	 * synchronize_rcu() it either did that already or will not do it, so
-+	 * rcu_barrier_tasks_trace() cannot miss it.
- 	 */
-+	synchronize_rcu();
- 	rcu_barrier(); /* wait for __free_by_rcu */
- 	rcu_barrier_tasks_trace(); /* wait for __free_rcu */
- 	if (!rcu_trace_implies_rcu_gp())
-
--- 
-2.43.0
+Best regards,
+--  
+Fil Dunsky <filipp.dunsky@gmail.com>
 
