@@ -1,59 +1,53 @@
 From: Joe <joe@sudmix.de>
-Subject: [PATCH 0/3] Ask again for a changed WPA3 password
-Date: Sat, 12 Dec 2026 14:08:16 +0100
-Message-Id: <20261212-sae-ask-again-v2-v1-0-01ca4caf2610@sudmix.de>
+Date: Sat, 12 Dec 2026 14:08:17 +0100
+Subject: [PATCH 1/3] sae: treat Challenge Failure on Confirm as -ENOKEY
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-X-B4-Tracking: v=1; b=H4sIAAAAAAAC/x3MMQqAMAxA0atIZgNtsA5eRRxCjRqEKg0UoXh3i
- +Mb/q9gklUMpq5ClqKmV2rwfQfx4LQL6toM5Gj05AmNBdlO5J01YSGMMvIaogthYGjZnWXT51/
- Oy/t+S2teL2IAAAA=
-X-Change-ID: 20261212-sae-ask-again-v2-ce6ad5c0554a
+Message-Id: <20261212-sae-ask-again-v2-v1-1-01ca4caf2610@sudmix.de>
+References: <20261212-sae-ask-again-v2-v1-0-01ca4caf2610@sudmix.de>
+In-Reply-To: <20261212-sae-ask-again-v2-v1-0-01ca4caf2610@sudmix.de>
 To: iwd@lists.linux.dev
 X-Mailer: b4 0.14.3
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1797080913; l=1520;
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1797080913; l=1154;
  i=joe@sudmix.de; s=default; h=from:subject:message-id;
- bh=6kePcDvqtBTcdTHk0k3U3eQnL11KHAg/whZgBmBxnMQ=;
- b=4xyeXttpSUY5x6MWeXwtz9fe93ZEwj0otQfLiug/67tRzAGaCaFxQwRLBqq4udlSH2Qd3pQhj
- 9JBWgIPIVtkDZRJNJRB4rFRuW8w9M63OdatoiElY303Mq7Cy8vI9DXR
+ bh=sXGxQpc2CL5loKV1/f+slJxEa6Ft3VQmOZd/Nscrt4c=;
+ b=eSr8pAvvq276lSmaMuB0E0Iw5d4o/p6brgs7/b+67GJRVFnilBGI5m/Yd0o+7otAnzeehG1eo
+ Jslf1Z6YxShBBJ0tBtEFduJfIra2bN0ht09A225vyeXt1nkPiHmr5nS
 X-Developer-Key: i=joe@sudmix.de; a=ed25519;
  pk=vaX11uVm57me/1N8otNmzMMnsE+f0U3/Hi9TCPbnvZM=
 X-Endpoint-Received: by B4 Relay for joe@sudmix.de/default with auth_id=1151
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-When the password of a known WPA3 network is changed on the AP, iwd
-keeps connecting with the saved passphrase and never asks the agent
-for the new one, unlike for WPA2-PSK. The only way to enter the new
-password is to forget the network first.
-
-Patch 1 treats the Challenge Failure that hostapd sends for a Confirm
-that does not verify as a wrong password, as Unspecified Failure
-already is. Patch 2 reports that as a handshake failure, so that
-station asks for the passphrase on the next Connect(). Patch 3 adds an
-autotest.
-
-All testSAE autotests pass with the series; the new test fails without
-patches 1 and 2. Run on its own, timeout_test.py
-test_sta_confirm_not_acked fails here with and without the series
-(UML, Linux 7.3-rc6). To run on this kernel, tools/hwsim needed a local
-change, as it refuses radios with more than two addresses in sysfs.
-
+hostapd rejects a Confirm that does not verify with status 15
+(Challenge Failure), and with status 1 (Unspecified Failure) only when
+it has more than one password to try. Both mean that the passwords do
+not match, but only the latter was mapped to -ENOKEY.
 ---
-Joe (3):
-      sae: treat Challenge Failure on Confirm as -ENOKEY
-      netdev: handle SAE -ENOKEY as a handshake failure
-      autotests: add SAE test for a changed password
+ src/sae.c | 9 +++++++--
+ 1 file changed, 7 insertions(+), 2 deletions(-)
 
- autotests/testSAE/password_changed_test.py     | 70 ++++++++++++++++++++++++++
- autotests/testSAE/profiles/ssidSAE.psk.changed |  2 +
- src/netdev.c                                   | 13 +++++
- src/sae.c                                      |  9 +++-
- 4 files changed, 92 insertions(+), 2 deletions(-)
----
-base-commit: d003d0e593323b3de427f01284ede81ba61e9dcc
-change-id: 20261212-sae-ask-again-v2-ce6ad5c0554a
+diff --git a/src/sae.c b/src/sae.c
+index 9ffdf64..c2c0a7e 100644
+--- a/src/sae.c
++++ b/src/sae.c
+@@ -1236,8 +1236,13 @@ static int sae_verify_confirmed(struct sae_sm *sm, uint16_t trans,
+ 				l_ecc_curve_get_scalar_bytes(sm->curve));
+ 		size_t hash_len = l_checksum_digest_length(hash);
+ 
+-		/* Most likely the password is wrong */
+-		if (status == MMPDU_STATUS_CODE_UNSPECIFIED && len == 0)
++		/*
++		 * Most likely the password is wrong.  hostapd rejects a
++		 * Confirm that does not verify with Challenge Failure, or
++		 * with Unspecified Failure when it has more passwords to try.
++		 */
++		if ((status == MMPDU_STATUS_CODE_UNSPECIFIED && len == 0) ||
++				status == MMPDU_STATUS_CODE_CHALLENGE_FAILURE)
+ 			return -ENOKEY;
+ 
+ 		if (status != MMPDU_STATUS_CODE_SUCCESS)
 
-Best regards,
 -- 
-Joe <joe@sudmix.de>
+2.53.0
 
