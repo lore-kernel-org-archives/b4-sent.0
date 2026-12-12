@@ -1,130 +1,189 @@
 From: Dickson Wu <dickson.wu@certik.com>
-Date: Sat, 12 Dec 2026 02:06:02 +0000
-Subject: [PATCH 6.12.y 1/3] wifi: mac80211: drop oversized fragments to
- avoid extra_len overflow
+Date: Sat, 12 Dec 2026 02:06:03 +0000
+Subject: [PATCH 6.12.y 2/3] wifi: cfg80211: undo netns switch if renaming
+ the wiphy fails
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261212-wifi-612-v1-1-25650eef67bf@certik.com>
+Message-Id: <20261212-wifi-612-v1-2-25650eef67bf@certik.com>
 References: <20261212-wifi-612-v1-0-25650eef67bf@certik.com>
 In-Reply-To: <20261212-wifi-612-v1-0-25650eef67bf@certik.com>
 To: stable@vger.kernel.org
 Cc: Johannes Berg <johannes.berg@intel.com>, 
  Yuchao Zhang <ndaugoing@gmail.com>, linux-wireless@vger.kernel.org
 X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1797041161; l=4292;
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1797041161; l=5242;
  i=dickson.wu@certik.com; s=dickson-b4; h=from:subject:message-id;
- bh=ZV9uTmHS7hjOuYhylIhe/ZxOUxTixs/CrnN1vB67gfQ=;
- b=h+8GqVEKCfaBzzxm4/YKCLJAOr21QGlraFU2AkKNEja13731/RwL53yFgUuGROUanqDXHxJVV
- xsHqBmD/OX8CYKJ/3Wmi4YB63S4PtZuIlLmhtuNiQYaLjxqvw9Pgjrx
+ bh=lWnfsFKekCzSPmzEfaKYk6/HvnRReMGfQ047I3U0iG0=;
+ b=3kE/xJRdCrUSclw3MIGwbSwAcrofvFtVTDkMKF7lEx7l3+F/t97+a+6IypNNtUAUlLoB5xQ9E
+ garDQejmxppAHoUJ1fvcvA9tLIPoEaalrr7rs0PgvBKMb5Mi+UROTxz
 X-Developer-Key: i=dickson.wu@certik.com; a=ed25519;
  pk=fxH7FS4FdojeJSGLJzgKdfO51Rvr4EW30yinj2mc1vg=
 X-Endpoint-Received: by B4 Relay for dickson.wu@certik.com/dickson-b4 with auth_id=1647
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-From: Yuchao Zhang <ndaugoing@gmail.com>
+From: Johannes Berg <johannes.berg@intel.com>
 
-commit 5e4f3509793b4db2c0835340224743db680e861f upstream.
+commit a41bd1938a9bfe226d444172a7e20e4bd5097960 upstream.
 
-In ieee80211_rx_h_defragment(), fragment payloads are accumulated into
-entry->extra_len as subsequent fragments arrive:
+Once all the interfaces have been moved, cfg80211_switch_netns()
+moves the wiphy itself by setting its network namespace and then
+renaming it, which makes sysfs move it. The rename can fail (but
+only on allocation failures), leaving things mixed up and hitting
+the warning there.
 
-        entry->extra_len += rx->skb->len;
+Ignoring it isn't great, undo the move and let the change fail
+in this case. If undo fails then WARN, then things would again
+be stuck in two different network namespaces.
 
-When the final fragment arrives, the head fragment is dequeued, and
-pskb_expand_head() is called with entry->extra_len to ensure sufficient
-tailroom for all queued fragments before copying:
-
-        if (skb_tailroom(rx->skb) < entry->extra_len) {
-                if (unlikely(pskb_expand_head(rx->skb, 0, entry->extra_len,
-                                              GFP_ATOMIC))) {
-                        ...
-                }
-        }
-        while ((skb = __skb_dequeue(&entry->skb_list))) {
-                skb_put_data(rx->skb, skb->data, skb->len);
-                dev_kfree_skb(skb);
-        }
-
-In commit 69f132236827 ("mac80211: shrink struct
-ieee80211_fragment_entry"), entry->extra_len was narrowed from unsigned
-int to u16 in order to reduce structure memory footprint.
-
-However, an IEEE 802.11 frame sequence can contain up to 16 fragments
-(frag numbers 0..15). If a sequence of large fragments arrives (e.g. from
-a malicious peer or rogue AP), the sum of fragment lengths can exceed
-65535 bytes (for example, 15 fragments of 4400 bytes total 66000 bytes).
-Because extra_len is a u16, this addition overflows and wraps around
-modulo 65536 (e.g. 66000 wraps to 464).
-
-Consequently, pskb_expand_head() allocates only the truncated amount of
-tailroom (or is skipped entirely if the head fragment already has >= 464
-bytes of tailroom). When skb_put_data() subsequently iterates through the
-queued skb list, it appends the full payload into the undersized buffer,
-causing skb_put() to trigger skb_over_panic() and crash the kernel in
-softirq context.
-
-A legitimate MSDU in IEEE 802.11 is at most 2304 bytes (or up to 7935/11454
-bytes for A-MSDU, which is not fragmented), well below U16_MAX.
-
-Fix this without increasing the size of struct ieee80211_fragment_entry by
-checking whether adding the incoming fragment length would exceed U16_MAX.
-If so, purge the queued fragments and drop the frame.
-
-Fixes: 69f132236827 ("mac80211: shrink struct ieee80211_fragment_entry")
-Signed-off-by: Yuchao Zhang <ndaugoing@gmail.com>
-Link: https://patch.msgid.link/20260918034004.85078-2-ndaugoing@gmail.com
-[assign a separate drop reason]
+Assisted-by: LLM
+Reported-by: syzbot+3515319a302224e081b4@syzkaller.appspotmail.com
+Closes: https://syzkaller.appspot.com/bug?extid=3515319a302224e081b4
+Fixes: 463d018323851 ("cfg80211: make aware of net namespaces")
+Link: https://patch.msgid.link/20260904170220.7966cc705e33.Ib398351113bbd3cab85302467060cab378564421@changeid
 Signed-off-by: Johannes Berg <johannes.berg@intel.com>
+[ adapted to 6.12.y: context in the interface move loop ]
 Signed-off-by: Dickson Wu <dickson.wu@certik.com>
 ---
-6.12.y keeps the drop reasons in an older enum layout; the new reason
-goes there. The rest is upstream's.
+Only the context in the interface move loop differs.
 
-Tested on v6.12.121: W=1 build and QEMU/KVM boot with hwsim. The
-overflow path itself was not triggered.
-
-The backport and the test runs were prepared with AI coding tools
-(OpenAI Codex agents, with review by Claude). I went over the result
-before signing off.
+Tested on v6.12.121: W=1 build, QEMU/KVM boot and cfg80211 KUnit
+suites. The rename failure path was not triggered.
 
 The backport and the test runs were prepared with AI coding tools
 (OpenAI Codex agents, with review by Claude). I went over the result
 before signing off.
 
- net/mac80211/drop.h | 1 +
- net/mac80211/rx.c   | 6 ++++++
- 2 files changed, 7 insertions(+)
+The backport and the test runs were prepared with AI coding tools
+(OpenAI Codex agents, with review by Claude). I went over the result
+before signing off.
 
-diff --git a/net/mac80211/drop.h b/net/mac80211/drop.h
-index 59e3ec4dc9607..77d18db4a5145 100644
---- a/net/mac80211/drop.h
-+++ b/net/mac80211/drop.h
-@@ -67,6 +67,7 @@ typedef unsigned int __bitwise ieee80211_rx_result;
- 	R(RX_DROP_U_UNEXPECTED_VLAN_MCAST)	\
- 	R(RX_DROP_U_NOT_PORT_CONTROL)		\
- 	R(RX_DROP_U_UNKNOWN_ACTION_REJECTED)	\
-+	R(RX_DROP_U_DEFRAG_OVERFLOW)		\
- /* this line for the trailing \ - add before this */
+ net/wireless/core.c | 88 ++++++++++++++++++++++++++++++-----------------------
+ 1 file changed, 50 insertions(+), 38 deletions(-)
+
+diff --git a/net/wireless/core.c b/net/wireless/core.c
+index a0c0de4948428..de6c3ef4d2e76 100644
+--- a/net/wireless/core.c
++++ b/net/wireless/core.c
+@@ -153,9 +153,25 @@ int cfg80211_dev_rename(struct cfg80211_registered_device *rdev,
+ 	return 0;
+ }
  
- /* having two enums allows for checking ieee80211_rx_result use with sparse */
-diff --git a/net/mac80211/rx.c b/net/mac80211/rx.c
-index 415d16ed08084..cd40f277eabf7 100644
---- a/net/mac80211/rx.c
-+++ b/net/mac80211/rx.c
-@@ -2379,6 +2379,12 @@ ieee80211_rx_h_defragment(struct ieee80211_rx_data *rx)
++static int cfg80211_switch_wdev_netns(struct wireless_dev *wdev,
++				      struct net *net)
++{
++	int err;
++
++	if (!wdev->netdev)
++		return 0;
++
++	wdev->netdev->netns_immutable = false;
++	err = dev_change_net_namespace(wdev->netdev, net, "wlan%d");
++	wdev->netdev->netns_immutable = true;
++
++	return err;
++}
++
+ int cfg80211_switch_netns(struct cfg80211_registered_device *rdev,
+ 			  struct net *net)
+ {
++	struct net *old_net = wiphy_net(&rdev->wiphy);
+ 	struct wireless_dev *wdev;
+ 	int err = 0;
+ 
+@@ -163,58 +179,54 @@ int cfg80211_switch_netns(struct cfg80211_registered_device *rdev,
+ 		return -EOPNOTSUPP;
+ 
+ 	list_for_each_entry(wdev, &rdev->wiphy.wdev_list, list) {
+-		if (!wdev->netdev)
+-			continue;
+-		wdev->netdev->netns_immutable = false;
+-		err = dev_change_net_namespace(wdev->netdev, net, "wlan%d");
++		err = cfg80211_switch_wdev_netns(wdev, net);
+ 		if (err)
+-			break;
+-		wdev->netdev->netns_immutable = true;
++			goto undo;
  	}
  
- 	skb_pull(rx->skb, ieee80211_hdrlen(fc));
-+	if (unlikely((u32)entry->extra_len + rx->skb->len > U16_MAX)) {
-+		I802_DEBUG_INC(rx->local->rx_handlers_drop_defrag);
-+		__skb_queue_purge(&entry->skb_list);
-+		return RX_DROP_U_DEFRAG_OVERFLOW;
+-	if (err) {
+-		/* failed -- clean up to old netns */
+-		net = wiphy_net(&rdev->wiphy);
+-
+-		list_for_each_entry_continue_reverse(wdev,
+-						     &rdev->wiphy.wdev_list,
+-						     list) {
++	scoped_guard(wiphy, &rdev->wiphy) {
++		list_for_each_entry(wdev, &rdev->wiphy.wdev_list, list) {
+ 			if (!wdev->netdev)
+ 				continue;
+-			wdev->netdev->netns_immutable = false;
+-			err = dev_change_net_namespace(wdev->netdev, net,
+-							"wlan%d");
+-			WARN_ON(err);
+-			wdev->netdev->netns_immutable = true;
++			nl80211_notify_iface(rdev, wdev,
++					     NL80211_CMD_DEL_INTERFACE);
+ 		}
+ 
+-		return err;
+-	}
++		nl80211_notify_wiphy(rdev, NL80211_CMD_DEL_WIPHY);
+ 
+-	guard(wiphy)(&rdev->wiphy);
++		wiphy_net_set(&rdev->wiphy, net);
+ 
+-	list_for_each_entry(wdev, &rdev->wiphy.wdev_list, list) {
+-		if (!wdev->netdev)
+-			continue;
+-		nl80211_notify_iface(rdev, wdev, NL80211_CMD_DEL_INTERFACE);
+-	}
+-
+-	nl80211_notify_wiphy(rdev, NL80211_CMD_DEL_WIPHY);
++		/* this only fails on allocation failure */
++		err = device_rename(&rdev->wiphy.dev,
++				    dev_name(&rdev->wiphy.dev));
++		if (err)
++			wiphy_net_set(&rdev->wiphy, old_net);
+ 
+-	wiphy_net_set(&rdev->wiphy, net);
++		nl80211_notify_wiphy(rdev, NL80211_CMD_NEW_WIPHY);
+ 
+-	err = device_rename(&rdev->wiphy.dev, dev_name(&rdev->wiphy.dev));
+-	WARN_ON(err);
++		list_for_each_entry(wdev, &rdev->wiphy.wdev_list, list) {
++			if (!wdev->netdev)
++				continue;
++			nl80211_notify_iface(rdev, wdev,
++					     NL80211_CMD_NEW_INTERFACE);
++		}
 +	}
-+
- 	__skb_queue_tail(&entry->skb_list, rx->skb);
- 	entry->last_frag = frag;
- 	entry->extra_len += rx->skb->len;
+ 
+-	nl80211_notify_wiphy(rdev, NL80211_CMD_NEW_WIPHY);
++	if (!err)
++		return 0;
+ 
+-	list_for_each_entry(wdev, &rdev->wiphy.wdev_list, list) {
+-		if (!wdev->netdev)
+-			continue;
+-		nl80211_notify_iface(rdev, wdev, NL80211_CMD_NEW_INTERFACE);
+-	}
++	/* set to the last one to undo all of them */
++	wdev = list_entry(&rdev->wiphy.wdev_list, typeof(*wdev), list);
++undo:
++	/*
++	 * Move back everything, if this fails again (allocation failures)
++	 * then things get stuck in different network namespaces.
++	 */
++	list_for_each_entry_continue_reverse(wdev, &rdev->wiphy.wdev_list,
++					     list)
++		WARN_ON(cfg80211_switch_wdev_netns(wdev, old_net));
+ 
+-	return 0;
++	return err;
+ }
+ 
+ static void cfg80211_rfkill_poll(struct rfkill *rfkill, void *data)
 
 -- 
 2.43.0
