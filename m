@@ -1,100 +1,75 @@
 From: Felix Marti <felixmarti@microsoft.com>
-Date: Sat, 12 Dec 2026 10:32:38 +0100
-Subject: [PATCH net 4/4] net: mctp: i3c: clean up bus resources when netdev
- register fails
+Subject: [PATCH net 0/3] net: mctp: i2c: fix active-flow rt_mutex unlock
+ and teardown hazards
+Date: Sat, 12 Dec 2026 10:33:09 +0100
+Message-Id: <20261212-net-mctp-i2c-v1-0-2519d7c1b93d@microsoft.com>
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261212-net-mctp-i3c-v1-4-f91e4d7962de@microsoft.com>
-References: <20261212-net-mctp-i3c-v1-0-f91e4d7962de@microsoft.com>
-In-Reply-To: <20261212-net-mctp-i3c-v1-0-f91e4d7962de@microsoft.com>
+X-B4-Tracking: v=1; b=H4sIAAAAAAAA/yWM0QqDMBAEf0X2uQfmhBD8ldKHJjntFZpKkoog/
+ ntT+zjLzuwoklUKxm5HllWLvlMDc+kQHvc0C2lsDO7ZGjZMSSq9Ql1IOdBgvYvR2ck4j6YsWSb
+ dztwV7Ynbfywf/5RQfyEcxxehiZG8dQAAAA==
+X-Change-ID: 20261212-net-mctp-i2c-36b8dd86f18b
 To: Jeremy Kerr <jk@codeconstruct.com.au>, 
  Matt Johnston <matt@codeconstruct.com.au>, 
  Andrew Lunn <andrew+netdev@lunn.ch>, 
  "David S. Miller" <davem@davemloft.net>, Eric Dumazet <edumazet@kernel.org>, 
  Jakub Kicinski <kuba@kernel.org>, Paolo Abeni <pabeni@redhat.com>
 Cc: netdev@vger.kernel.org, linux-kernel@vger.kernel.org, 
- Alexandre Belloni <alexandre.belloni@bootlin.com>, 
- Frank Li <Frank.Li@nxp.com>, Leo Yang <leo.yang.sy0@gmail.com>, 
- linux-i3c@lists.infradead.org, Felix Marti <felixmarti@microsoft.com>, 
- Simon Horman <horms@kernel.org>, stable@vger.kernel.org
+ Felix Marti <felixmarti@microsoft.com>, Simon Horman <horms@kernel.org>, 
+ stable@vger.kernel.org
 X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1797067957; l=2548;
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1797067992; l=2064;
  i=felixmarti@microsoft.com; s=20261211; h=from:subject:message-id;
- bh=QAdSgFO/9YY7ZkmVevDLTp8wfrUHaPuaUwmemHm3EzM=;
- b=mF7SRBQf5fi4eNLS8ZMv8isXcx5c/rjo6lx2LrJtMWlKOvS35f2cPE3BI/4DMUzGS9MIwQziM
- gGXHagl3wB9D22O5QW5/l8lERCNeYve9mTpUoODWlL04GQ3gDAhjfYI
+ bh=BE8q6nNcD7NGCPiq4X2mwhGqnRtUK69Q7LctEHdnCnw=;
+ b=NPafZmLWOBCpP1MCOnWkZypNyIP9Awzh7H3wMgY2eKyihCTgzwU5+0rWFKtJ2Yu+9Z0nrR8On
+ W32a6uycYQ6AgxexbTE+GVCsXmdAwCzhkEBQWUsqNC94myjOE7ADOwE
 X-Developer-Key: i=felixmarti@microsoft.com; a=ed25519;
  pk=hM3A8+GJsEIu770/9ZWbWxHKcxd9MHxxBWFymiHoSWg=
 X-Endpoint-Received: by B4 Relay for felixmarti@microsoft.com/20261211 with auth_id=1850
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-In mctp_i3c_bus_add(), if mctp_register_netdev() fails before
-register_netdevice() reaches ndo_uninit (for example in mctp_add_dev()
-or when register_netdevice() fails an early name collision check with
--EEXIST), jumping directly to err_free_netdev frees ndev while
-mbus->tx_thread is still running and mbus->list remains linked on the
-global busdevs list.
+This series fixes three teardown bugs in drivers/net/mctp/mctp-i2c.c:
 
-Make mctp_i3c_bus_free() idempotent (mbus->tx_thread is already cleared
-after kthread_stop(), clear mbus->tx_skb, and use list_del_init() on
-mbus->list) so err_free_uninit can safely clean up whether or not
-ndo_uninit already ran.
+1. Release any flow-held I2C adapter/mux lock from mctp_i2c_tx_thread()
+   before exiting rather than from mctp_i2c_midev_free(), preserving
+   rt_mutex owner semantics (i2c_lock_bus() / i2c_mux_lock_bus()).
+2. Gate enqueueing the embedded midev->unlock_marker skb on
+   !midev->tx_stopped under tx_queue.lock (with spin_lock_irqsave() for
+   consistency) and unlink unlock_marker before purging queued SKBs on
+   teardown.
+3. Make mctp_i2c_midev_free() idempotent so mctp_i2c_add_netdev() error
+   unwind does not double-unlink midev->list or double-put device
+   references when register_netdevice() already invoked ndo_uninit.
 
-Discovered by an AI code review agent and drafted with assistance from
-GitHub Copilot (Claude Opus 5.5). Compile-tested (W=1) and tested
-against net/mctp KUnit tests (CONFIG_MCTP_TEST=y) on net/main, and
-reproduced on an unpatched baseline and verified on an integration
-kernel under 2-SMP qemu-system-arm (-M ast2600-evb,
-CONFIG_PROVE_LOCKING=y; no physical I3C hardware attached) using a
-loadable mock i3c_master_controller module that pre-registers a dummy
-netdev named mctpi3c0 before i3c_master_register() and then calls
-i3c_master_unregister() (panicking in mctp_i3c_notifier_call() ->
-free_netdev() on the unpatched baseline).
+Tooling disclosure (Documentation/process/generated-content.rst):
+GitHub Copilot (Claude Opus 5.5) was prompted to audit MCTP-over-I2C flow
+locking and netdev teardown paths, draft fixes and a loadable QEMU test
+module, and perform iterative cold code reviews; all changes were
+reviewed and validated by the author.
 
-Fixes: c8755b29b58e ("mctp i3c: MCTP I3C driver")
-Cc: stable@vger.kernel.org
+Validation:
+- Compile-tested (GCC W=1 per-commit bisect and Clang W=1) and tested
+  against net/mctp KUnit tests (CONFIG_MCTP_TEST=y) on net/main.
+- Pre-fix lockdep and refcount_t failures for patches 1-2 reproduced (1
+  run) and post-fix verified across 5 rounds on an integration kernel
+  under 2-SMP qemu-system-arm (-M ast2600-evb, CONFIG_PROVE_LOCKING=y;
+  no physical MCTP-over-I2C endpoint hardware attached).
+
 Signed-off-by: Felix Marti <felixmarti@microsoft.com>
 ---
- drivers/net/mctp/mctp-i3c.c | 11 +++++------
- 1 file changed, 5 insertions(+), 6 deletions(-)
+Felix Marti (3):
+      net: mctp: i2c: release held bus lock from tx_thread on teardown
+      net: mctp: i2c: prevent freeing embedded unlock_marker skb
+      net: mctp: i2c: make mctp_i2c_midev_free() idempotent on register error
 
-diff --git a/drivers/net/mctp/mctp-i3c.c b/drivers/net/mctp/mctp-i3c.c
-index fe4100e4cf09..1beb018fa069 100644
---- a/drivers/net/mctp/mctp-i3c.c
-+++ b/drivers/net/mctp/mctp-i3c.c
-@@ -505,7 +505,8 @@ __must_hold(&busdevs_lock)
- 	mutex_unlock(&mbus->devs_lock);
- 
- 	kfree_skb(mbus->tx_skb);
--	list_del(&mbus->list);
-+	mbus->tx_skb = NULL;
-+	list_del_init(&mbus->list);
- }
- 
- static void mctp_i3c_ndo_uninit(struct net_device *ndev)
-@@ -638,17 +639,15 @@ __must_hold(&busdevs_lock)
- 	rc = mctp_register_netdev(ndev, NULL, MCTP_PHYS_BINDING_I3C);
- 	if (rc < 0) {
- 		dev_warn(&ndev->dev, "netdev register failed: %d\n", rc);
--		goto err_free_netdev;
-+		goto err_free_uninit;
- 	}
- 	return mbus;
- 
- err_free_uninit:
--	/* uninit will not get called if a netdev has not been registered,
--	 * so we perform the same mbus cleanup manually.
-+	/* uninit may not have run if registration failed early;
-+	 * mctp_i3c_bus_free() is idempotent.
- 	 */
- 	mctp_i3c_bus_free(mbus);
--
--err_free_netdev:
- 	free_netdev(ndev);
- 
- err:
+ drivers/net/mctp/mctp-i2c.c | 72 +++++++++++++++++++++++++++++++++------------
+ 1 file changed, 53 insertions(+), 19 deletions(-)
+---
+base-commit: 035e8551018552be3eb2fd78c886a0f09d24363e
+change-id: 20261212-net-mctp-i2c-36b8dd86f18b
 
--- 
-Git-157)
+Best regards,
+--  
+Felix Marti <felixmarti@microsoft.com>
 
