@@ -1,163 +1,162 @@
-From: Ronald Claveau <linux-kernel-dev@aliel.fr>
-Date: Sat, 12 Dec 2026 21:45:15 +0100
-Subject: [PATCH NOT FOR MERGE RFC/RFT v2 18/18] drm/meson: vclk: debug
- register dumps
+From: Gleb Pesin <dormancygrace@gmail.com>
+Subject: [PATCH RFC net-next v4 0/8] net: dsa: mt7530: support the switch
+ integrated in MT7620A/N
+Date: Sat, 12 Dec 2026 21:38:17 +0000
+Message-Id: <20261212-mt7620-dsa-rfc-draft-20261208-v4-0-a2e0513944e9@gmail.com>
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261212-aml_pll_clock-v2-18-e23b60e8a3d8@aliel.fr>
-References: <20261212-aml_pll_clock-v2-0-e23b60e8a3d8@aliel.fr>
-In-Reply-To: <20261212-aml_pll_clock-v2-0-e23b60e8a3d8@aliel.fr>
-To: Neil Armstrong <neil.armstrong@linaro.org>, 
- Jerome Brunet <jbrunet@baylibre.com>, Stephen Boyd <sboyd@kernel.org>, 
- Brian Masney <bmasney+clk@redhat.com>, Kevin Hilman <khilman@baylibre.com>, 
- Martin Blumenstingl <martin.blumenstingl@googlemail.com>, 
- Jian Hu <jian.hu@amlogic.com>, David Airlie <airlied@gmail.com>, 
- Simona Vetter <simona@ffwll.ch>, 
- Maarten Lankhorst <maarten.lankhorst@linux.intel.com>, 
- Maxime Ripard <mripard@kernel.org>, Thomas Zimmermann <tzimmermann@suse.de>, 
+X-B4-Tracking: v=1; b=H4sIAAAAAAAC/42S3WobMRCFX8XsdWU0o39TSqGQB8htyYVWGsUq3
+ d10pZiU4HePdpPUjltwL6UZfXPOGT13heZMpdttnruZDrnkaWwH+WnThb0f74nl2M4dctSA3LK
+ hGo2cxeLZnAKLs0+V/alKxKSsFcIl6hrjYaaUn1b+9+725ttyN1JlIz3V7u61oTz2PyjUZcpS3
+ udSp/n3qugA68P/HH4AxhlxTzygcRz6r/eDzz+3YRrWWQc8owG/RsNGA5sCD8b1katLmjinwTW
+ aaLTEIXKunbLmA+34GsRMvx7bAupbXL0vxFp9yHW3sag09yaQitEIz8Eq3QMASrKQotWWTJ+UX
+ BIcqBS/bm63+fymwL3re4iDZ8sKPhrtiVOUqbWYeJL2Zd2hr2G/wig5QRSBK+eTlsLGpZ2UsCo
+ moZGcNoqC/ksEGKedlsYolFtEgUaYLXALiM5JVAalNCj0xeR/GDkFTXVP82JkSftkRjYzLpggQ
+ SU0Nl1Hnv5VmUIe03RBBAaMhIjBok7WqXPi3fH4An6ncpVDAwAA
+X-Change-ID: 20261208-mt7620-dsa-rfc-draft-20261208-422f588339fe
+To: Andrew Lunn <andrew@lunn.ch>, Heiner Kallweit <hkallweit1@gmail.com>, 
+ Russell King <linux@armlinux.org.uk>, 
+ "David S. Miller" <davem@davemloft.net>, Eric Dumazet <edumazet@kernel.org>, 
+ Jakub Kicinski <kuba@kernel.org>, Paolo Abeni <pabeni@redhat.com>, 
+ Daniel Golle <daniel@makrotopia.org>, Qingfang Deng <dqfext@gmail.com>, 
+ SkyLake Huang <SkyLake.Huang@mediatek.com>, 
+ Matthias Brugger <matthias.bgg@gmail.com>, 
+ AngeloGioacchino Del Regno <angelogioacchino.delregno@collabora.com>, 
+ Vladimir Oltean <olteanv@gmail.com>, Willem de Bruijn <willemb@google.com>, 
+ Simon Horman <horms@kernel.org>, 
+ "Chester A. Unal" <chester.a.unal@arinc9.com>, Felix Fietkau <nbd@nbd.name>, 
+ Lorenzo Bianconi <lorenzo@kernel.org>, Andrew Lunn <andrew+netdev@lunn.ch>, 
  Rob Herring <robh@kernel.org>, Krzysztof Kozlowski <krzk+dt@kernel.org>, 
- Conor Dooley <conor+dt@kernel.org>
-Cc: linux-amlogic@lists.infradead.org, linux-clk@vger.kernel.org, 
- Ronald Claveau <linux-kernel-dev@aliel.fr>, 
- linux-arm-kernel@lists.infradead.org, linux-kernel@vger.kernel.org, 
- dri-devel@lists.freedesktop.org, devicetree@vger.kernel.org
+ Conor Dooley <conor+dt@kernel.org>, 
+ =?utf-8?q?Ar=C4=B1n=C3=A7_=C3=9CNAL?= <arinc.unal@arinc9.com>, 
+ Landen Chao <Landen.Chao@mediatek.com>, Sean Wang <sean.wang@mediatek.com>, 
+ Philipp Zabel <p.zabel@pengutronix.de>
+Cc: linux-kernel@vger.kernel.org, netdev@vger.kernel.org, 
+ linux-arm-kernel@lists.infradead.org, linux-mediatek@lists.infradead.org, 
+ devicetree@vger.kernel.org, Gleb Pesin <dormancygrace@gmail.com>
 X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=openpgp-sha256; l=4636;
- i=linux-kernel-dev@aliel.fr; h=from:subject:message-id;
- bh=BeX822S8eTR1kvoiN0xX64/KaFza1aVuAeRVBEQAgvQ=;
- b=owGbwMvMwCWm1SvKXP3cUInxtFoSQ7bsptrz3U97+eulUpfbRmxaMrf6km6E5W2lQ+e6en7/T
- dzC+PFQRykLgxgXg6yYIkv/XMsT7y4fPfN1j3oKzBxWJpAhDFycAjCReUwM/zOYvlrort21sSU2
- hfPAqq6PZ8UOBk2JPdYrOik97ci90EuMDOuWnsxLPT4xLnaxS3aT4gFbgw3fN0x+/aDS4Z9N1Gm
- 16zwA
-X-Developer-Key: i=linux-kernel-dev@aliel.fr; a=openpgp;
- fpr=DFD863F61375BF917F0012173953305EF1D0EC3E
-X-Endpoint-Received: by B4 Relay for linux-kernel-dev@aliel.fr/default with auth_id=744
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1797111502; l=6365;
+ i=dormancygrace@gmail.com; s=netdev; h=from:subject:message-id;
+ bh=tapliZxyBfYZddR6H4/c0raQHOeSCzSREOQ+y+/ULBw=;
+ b=9rOgdwFE4Q1XHEgo/U6bLLuRSHUT6BbKfdiEmMBOOzIANtEHOwDnmKPqT5ICOnBBo9mtQ0AZs
+ S4MtgcKxCwEBpw0dr3OyD48mcVcP4i8PmsuLrT4CyAhhoe+gAhxHN8M
+X-Developer-Key: i=dormancygrace@gmail.com; a=ed25519;
+ pk=A9dcnfxBrYDlj5dPQTucdRt6lwNSvfpq1s18faLUrSk=
+X-Endpoint-Received: by B4 Relay for dormancygrace@gmail.com/netdev with auth_id=1799
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-This commit is for quick debugging only.
+MT7620 carries the switch port in the DMA descriptor. The mtk-oob
+tagger and the single Ethernet conduit exchange the port number using
+METADATA_HW_PORT_MUX. The integrated switch registers as an MMIO member
+of the MT7530 family. It uses a 16-slot VID table and five embedded
+10/100 PHYs. The PHY driver uses the package identity to tune them.
 
-Signed-off-by: Ronald Claveau <linux-kernel-dev@aliel.fr>
+The shared MT7530 changes cover MAC and MDIO operations, register and
+frame format differences and per-chip counters. Feedback on the split
+and the interface between the tagger and the conduit would be welcome.
+
+Apply the PDMA fixes [1], the required clocks fix [2] and the probe
+cleanup fix [3] to net-next at 82560a7ce5dd. Then apply the MT7620
+Ethernet RFC v4 [4] and SoC information patch [5] before this series.
+
+I built the affected objects with W=1 and KCFLAGS=-Werror on
+little-endian MIPS, arm64 and x86. Both the MT7530 and Ethernet
+bindings and examples passed dt_binding_check. I also built a MIPS
+kernel with the platform and WE826-T2 board patches and checked the
+board DTB against both bindings.
+
+I booted this series from RAM on a WE826-T2 (MT7620A rev 2 ECO 6)
+with the platform and board patches. All five embedded PHYs bound
+to the driver. WAN and LAN1 negotiated 100 Mb/s full duplex and
+passed IPv4 traffic in both directions. Broadcast ARP requests from
+each standalone port appeared only on its own external link. LAN1
+recovered after a down/up cycle.
+
+With VLAN filtering enabled, the switch learned both peer addresses
+in VLAN 100. Moving LAN1 to VLAN 101 isolated the ports in both
+directions. After moving it back, the first four pings passed, then
+100 of 100 pings passed in each direction.
+
+OpenAI Codex (GPT-6) assisted with the driver integration, series
+preparation and testing.
+
+[1] https://lore.kernel.org/r/20261209-mt7620-pdma-net-20261208-v2-0-be0ed4f7627d@gmail.com
+[2] https://lore.kernel.org/r/20261205172152.3142989-8-hjf3108@gmail.com
+[3] https://lore.kernel.org/r/179696477524.2232737.1081229942572447236@gmail.com
+[4] https://lore.kernel.org/r/20261211-mt7620-ethernet-rfc-20261208-v4-0-9c7c415f278f@gmail.com
+[5] https://lore.kernel.org/r/20261208-mt7620-socinfo-rfc-20261208-v1-1-e33dc826f895@gmail.com
+
 ---
- drivers/gpu/drm/meson/meson_vclk.c | 62 ++++++++++++++++++++++++++++++++++++++
- 1 file changed, 62 insertions(+)
+Changes in v4:
+- Use tag protocol ID 39 in patch 2. Commit 96a7c38bfe06 assigned
+  ID 38 to Renesas RZ/T2H ETHSW before v3 was posted.
+- Rebase on net-next with Ethernet RFC v4 and list all prerequisites.
+- Link to v3: https://patch.msgid.link/20261211-mt7620-dsa-rfc-draft-20261208-v3-0-f01d00695875@gmail.com
 
-diff --git a/drivers/gpu/drm/meson/meson_vclk.c b/drivers/gpu/drm/meson/meson_vclk.c
-index 9eebe06dbf3d..0faecf211c3a 100644
---- a/drivers/gpu/drm/meson/meson_vclk.c
-+++ b/drivers/gpu/drm/meson/meson_vclk.c
-@@ -47,6 +47,23 @@
-  * 1.5, 3.5, 3.75... to generate special 2K and 4K 10bit clocks.
-  */
- 
-+/* HHI Registers */
-+#define HHI_VID_PLL_CLK_DIV	0x1a0 /* 0x68 offset in data sheet */
-+#define HHI_VIID_CLK_DIV	0x128 /* 0x4a offset in data sheet */
-+#define HHI_VIID_CLK_CNTL	0x12c /* 0x4b offset in data sheet */
-+#define HHI_VID_CLK_DIV		0x164 /* 0x59 offset in data sheet */
-+#define HHI_VID_CLK_CNTL	0x17c /* 0x5f offset in data sheet */
-+
-+#define HHI_HDMI_CLK_CNTL	0x1cc /* 0x73 offset in data sheet */
-+
-+#define HHI_HDMI_PLL_CNTL	0x320 /* 0xc8 offset in data sheet */
-+#define HHI_HDMI_PLL_CNTL2	0x324 /* 0xc9 offset in data sheet */
-+#define HHI_HDMI_PLL_CNTL3	0x328 /* 0xca offset in data sheet */
-+#define HHI_HDMI_PLL_CNTL4	0x32C /* 0xcb offset in data sheet */
-+#define HHI_HDMI_PLL_CNTL5	0x330 /* 0xcc offset in data sheet */
-+#define HHI_HDMI_PLL_CNTL6	0x334 /* 0xcd offset in data sheet */
-+#define HHI_HDMI_PLL_CNTL7	0x338 /* 0xce offset in data sheet */
-+
- #define FREQ_1000_1001(_freq)	DIV_ROUND_CLOSEST_ULL((_freq) * 1000ULL, 1001ULL)
- 
- #define MESON_CLK(priv, name)	((priv)->clks[MESON_CLK_##name].clk)
-@@ -139,6 +156,9 @@ static void meson_vid_pll_set(struct meson_drm *priv, unsigned int div)
- 	}
- 
- 	parent = clk_get_rate(MESON_CLK(priv, HDMI_PLL));
-+	dev_warn(priv->dev, "clk_hdmi_pll rate: %lu\n", parent);
-+	dev_warn(priv->dev, "mult: %d, divider: %d, final div: %llu\n", mult, divider,
-+		 DIV_ROUND_CLOSEST_ULL((u64)parent * mult, divider));
- 	ret = clk_set_parent(MESON_CLK(priv, VID_PLL_SEL),
- 			     MESON_CLK(priv, VID_PLL_DIV));
- 	if (ret)
-@@ -149,6 +169,40 @@ static void meson_vid_pll_set(struct meson_drm *priv, unsigned int div)
- 		dev_err(priv->dev, "Set rate vid_pll_div error: %d\n", ret);
- }
- 
-+static void dump_viid(struct meson_drm *priv, const char *tag)
-+{
-+	unsigned int v0, v1, v2;
-+
-+	regmap_read(priv->hhi, HHI_VIID_CLK_CNTL, &v0);
-+	regmap_read(priv->hhi, HHI_VIID_CLK_DIV, &v1);
-+	regmap_read(priv->hhi, HHI_VID_PLL_CLK_DIV, &v2);
-+	dev_warn(priv->dev,
-+		 "%s VIID_CNTL=%08x VIID_DIV=%08x VID_PLL_DIV=%08x\n",
-+		 tag, v0, v1, v2);
-+}
-+
-+static void dump_pll(struct meson_drm *priv, const char *tag)
-+{
-+	unsigned int v[10];
-+
-+	regmap_read(priv->hhi, HHI_HDMI_PLL_CNTL, &v[0]);
-+	regmap_read(priv->hhi, HHI_HDMI_PLL_CNTL2, &v[1]);
-+	regmap_read(priv->hhi, HHI_HDMI_PLL_CNTL3, &v[2]);
-+	regmap_read(priv->hhi, HHI_HDMI_PLL_CNTL4, &v[3]);
-+	regmap_read(priv->hhi, HHI_HDMI_PLL_CNTL5, &v[4]);
-+	regmap_read(priv->hhi, HHI_HDMI_PLL_CNTL6, &v[5]);
-+	regmap_read(priv->hhi, HHI_VID_PLL_CLK_DIV, &v[6]);
-+	regmap_read(priv->hhi, HHI_VID_CLK_DIV, &v[7]);
-+	regmap_read(priv->hhi, HHI_VID_CLK_CNTL, &v[8]);
-+	regmap_read(priv->hhi, HHI_HDMI_CLK_CNTL, &v[9]);
-+	dev_warn(priv->dev,
-+		 "%s CNTL=%08x CNTL2=%08x CNTL3=%08x CNTL4=%08x CNTL5=%08x CNTL6=%08X\n",
-+		 tag, v[0], v[1], v[2], v[3], v[4], v[5]);
-+	dev_warn(priv->dev,
-+		 "%s VID_PLL_DIV=%08x VID_DIV=%08x VID_CNTL=%08x HDMI_CNTL=%08x\n",
-+		 tag, v[6], v[7], v[8], v[9]);
-+}
-+
- /*
-  * Setup VCLK2 for 27MHz, and enable clocks for ENCI and VDAC
-  *
-@@ -158,6 +212,9 @@ static void meson_venci_cvbs_clock_config(struct meson_drm *priv)
- {
- 	unsigned long long rate;
- 
-+	dump_viid(priv, "before");
-+	dump_pll(priv, "before");
-+
- 	/* Setup PLL to output 1.485GHz */
- 	clk_set_rate(MESON_CLK(priv, HDMI_PLL_DCO), 2970000000);
- 
-@@ -190,6 +247,8 @@ static void meson_venci_cvbs_clock_config(struct meson_drm *priv)
- 	clk_prepare_enable(MESON_CLK(priv, CTS_ENCI));
- 	/* enable vdac_clk */
- 	clk_prepare_enable(MESON_CLK(priv, CTS_VDAC));
-+	dump_viid(priv, "after");
-+	dump_pll(priv, "after");
- }
- 
- enum {
-@@ -555,6 +614,8 @@ static void meson_vclk_set(struct meson_drm *priv,
- 	unsigned long long rate;
- 	int ret;
- 
-+	dump_pll(priv, "before");
-+
- 	/* Set HDMI PLL rate */
- 	if (!od1 && !od2 && !od3) {
- 		pll_params.freq = pll_base_freq;
-@@ -611,6 +672,7 @@ static void meson_vclk_set(struct meson_drm *priv,
- 
- 	/* Enable ENCI/ENCP clock gate */
- 	clk_prepare_enable(cts_enc);
-+	dump_pll(priv, "after");
- }
- 
- void meson_vclk_setup(struct meson_drm *priv, unsigned int target,
+Changes in v3:
+- Use the explicit exclusive reset getter in the MMIO probe. Keep the
+  embedded PHY reset handle local to mt7620_setup() and explicitly
+  assert and deassert the reset line, propagating each error.
+- Link to v2: https://patch.msgid.link/20261210-mt7620-dsa-rfc-draft-20261208-v2-0-18fc0c79bd05@gmail.com
 
--- 
-2.56.1
+Changes in v2:
+- Move the PHY driver and its Kconfig entry into the MediaTek directory.
+  Use phy_package_init_once(), propagate the shared MDIO result, simplify
+  the package match data and keep calibration bounds local to config_init.
+- Move the tuning tables to file scope and sort Kconfig by prompt.
+- Document the port-number interface and switch-index limit of mtk-oob.
+- Rebase on Ethernet RFC v3 and write the MT7620 destination bitmap
+  directly to each physical PDMA descriptor, without reading it back.
+- Identify the Ethernet and SoC prerequisites for b4.
+- Link to v1: https://lore.kernel.org/r/20261208-mt7620-dsa-rfc-draft-20261208-v1-0-e0ae0c27901b@gmail.com
+
+---
+Gleb Pesin (8):
+      net: phy: add a driver for the MT7620 embedded PHYs
+      net: dsa: add a tagger for MediaTek DMA descriptor metadata
+      net: ethernet: mtk_eth_soc: carry MT7620 DSA ports in DMA descriptors
+      dt-bindings: net: dsa: mediatek,mt7530: add the MT7620 switch
+      net: dsa: mt7530: describe register and frame format differences in chip data
+      net: dsa: mt7530: select MAC, MDIO and TC operations from chip data
+      net: dsa: mt7530: separate counter layouts through statistics operations
+      net: dsa: mt7530: add the MT7620 integrated switch
+
+ .../bindings/net/dsa/mediatek,mt7530.yaml          |  50 +-
+ MAINTAINERS                                        |   2 +
+ drivers/net/dsa/Kconfig                            |   3 +-
+ drivers/net/dsa/mt7530-mmio.c                      |   5 +-
+ drivers/net/dsa/mt7530.c                           | 848 +++++++++++++++++++--
+ drivers/net/dsa/mt7530.h                           |  66 +-
+ drivers/net/ethernet/mediatek/mtk_eth_soc.c        |  95 ++-
+ drivers/net/phy/mediatek/Kconfig                   |  10 +
+ drivers/net/phy/mediatek/Makefile                  |   1 +
+ drivers/net/phy/mediatek/mt7620-ephy.c             | 171 +++++
+ include/net/dsa.h                                  |   2 +
+ net/dsa/Kconfig                                    |  11 +
+ net/dsa/Makefile                                   |   1 +
+ net/dsa/tag_mtk_oob.c                              |  96 +++
+ 14 files changed, 1275 insertions(+), 86 deletions(-)
+---
+base-commit: 82560a7ce5dd73a01856b11124e81fd868e7bf54
+change-id: 20261208-mt7620-dsa-rfc-draft-20261208-422f588339fe
+prerequisite-message-id: <20261209-mt7620-pdma-net-20261208-v2-0-be0ed4f7627d@gmail.com>
+prerequisite-patch-id: efc6e57c5d10296fe37ff4a0e75e02fdd9f4fc1a
+prerequisite-patch-id: 8c2861e231267247e1c92facc4f5a886251e3fe4
+prerequisite-patch-id: 95d9279c2fca034932767eb14e44e09f005e6e98
+prerequisite-patch-id: ef93eed1059af6438d627de5385df362e9675ec6
+prerequisite-message-id: <179696477524.2232737.1081229942572447236@gmail.com>
+prerequisite-patch-id: 9cb3729316ed811c6025c3df5c192cab59912daf
+prerequisite-message-id: <20261211-mt7620-ethernet-rfc-20261208-v4-0-9c7c415f278f@gmail.com>
+prerequisite-patch-id: 79868d6aaa672a5a679ba31d6c9eb426e745df51
+prerequisite-patch-id: ceac8d631bbbf584e7c84d62b7a3ef553975c21d
+prerequisite-patch-id: a96d2f299753ed7629faedd63b37d3e91d418af0
+prerequisite-patch-id: 06529a380842f0e199b0779263f7d5068e6a077c
+prerequisite-patch-id: d598ca743611f59ff72046565d546239bbd9c4e4
+prerequisite-message-id: <20261208-mt7620-socinfo-rfc-20261208-v1-1-e33dc826f895@gmail.com>
+prerequisite-patch-id: 5694f4399e0ea540495bbbf6ddd467fed2e8102a
+
+Best regards,
+--  
+Gleb Pesin <dormancygrace@gmail.com>
 
