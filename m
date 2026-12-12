@@ -1,483 +1,56 @@
-From: Devon Openheim <devopenm@proton.me>
-Date: Sat, 12 Dec 2026 12:34:17 +0100
-Subject: [PATCH v2 2/2] arm64: dts: qcom: Add Motorola Moto G5S (montana)
+From: Suyuan Wang <shyckless@gmail.com>
+Subject: [PATCH 0/2] ASoC: Intel: sof_es8336: Fix GPIO handling on unbind
+ and probe errors
+Date: Sat, 12 Dec 2026 11:38:14 +0000
+Message-Id: <20261212-sof-es8336-v1-0-105a0c5eb72c@gmail.com>
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261212-b4-montana-dts-v2-2-df7648bf1c51@proton.me>
-References: <20261212-b4-montana-dts-v2-0-df7648bf1c51@proton.me>
-In-Reply-To: <20261212-b4-montana-dts-v2-0-df7648bf1c51@proton.me>
-To: Bjorn Andersson <andersson@kernel.org>, 
- Konrad Dybcio <konradybcio@kernel.org>, Rob Herring <robh@kernel.org>, 
- Krzysztof Kozlowski <krzk+dt@kernel.org>, 
- Conor Dooley <conor+dt@kernel.org>
-Cc: Abel Vesa <abelvesa@kernel.org>, linux-arm-msm@vger.kernel.org, 
- devicetree@vger.kernel.org, Devon Openheim <devopenm@proton.me>
-X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1797075255; l=10536;
- i=devopenm@proton.me; s=20261208; h=from:subject:message-id;
- bh=5ax7gSc9Yi2Tp9PBJlOzEadkHJx1y/TsM260QGyTMbU=;
- b=MctnK2KCIq6+CbMurePj2mxmowvBhz4H9/in9AuprzsxXEPNt+Ew32ZWRmRhnZ6x4SwES+jDF
- S0UMFVWskE5DLeii022ekNHZ43w8S4URhVbB3ydh1utb55Xr5aaxJH7
-X-Developer-Key: i=devopenm@proton.me; a=ed25519;
- pk=5QN9wX/PLHcvwrRZJtOUPxIcu+sgtgwwMGDIbYnlbeM=
-X-Endpoint-Received: by B4 Relay for devopenm@proton.me/20261208 with auth_id=1792
+X-B4-Tracking: v=1; b=H4sIACcyHWsC/yXMQQ5AMBBA0avIrDUxFSWuIhZtDcYC6SAScXfF8
+ i3+v0AoMAnUyQWBDhZe5ghME/CjnQdS3EWDzrRBjVrJ0iuSKs+NMtYVzmeIZUkQgzVQz+c3a9r
+ fsruJ/PYe4L4fOyqAIm4AAAA=
+X-Change-ID: 20261212-sof-es8336-6ab5bc01177e
+To: broonie@kernel.org, yung-chuan.liao@linux.intel.com, 
+ peter.ujfalusi@linux.intel.com, cezary.rojewski@intel.com, 
+ kai.vehmanen@linux.intel.com, liam.r.girdwood@linux.intel.com
+Cc: linux-kernel@vger.kernel.org, perex@perex.cz, tiwai@suse.com, 
+ tgaraev653@gmail.com, pierre-louis.bossart@linux.dev, 
+ linux-sound@vger.kernel.org, mchehab@kernel.org
+X-Mailer: b4 0.15.2
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1797075495; l=1108;
+ i=shyckless@gmail.com; s=default; h=from:subject:message-id;
+ bh=Fvuv/4OPVpW4Umd3qZ2koq5NY1cZH+IEEFbqJos3aGI=;
+ b=NxSy4LF2YQCSDMxYiXL9zTvdoL+f5OC2d4YX41wX4XDvAuFgil+QLSo7RzY8cTrERcIMWmJMn
+ BCX4VfLfJ/RAL9wFTyTEjK0MJ1nccYRkg8w5rGT6ZOmfwaU9Z51nqYX
+X-Developer-Key: i=shyckless@gmail.com; a=ed25519;
+ pk=pMtccVGiWES3bV+7YBFuBclkvq2n2HBHQ5azaBrK2lY=
+X-Endpoint-Received: by B4 Relay for shyckless@gmail.com/default with auth_id=1498
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-Add a minimal devicetree for the Moto G5S (montana), based on
-MSM8937. Enable the PM8937 regulators, eMMC and microSD, the
-USB peripheral controller, WLAN (WCNSS), NFC, the touch screen,
-the proximity/light sensor and volume keys.
+Two fixes for the GPIOs of the sof_es8336 machine driver.
 
-Panel, audio and modem support depend on drivers that are not
-mainline yet and are intentionally omitted.
+1/2 unregisters the card at the start of remove(). With
+devm_snd_soc_register_card() the card is unregistered only after
+remove() has cancelled pcm_pop_work and put the speakers GPIO, and the
+DAPM shutdown during the unregister can queue the work again.
 
-Signed-off-by: Devon Openheim <devopenm@proton.me>
+2/2 puts the headphone GPIO, which is never released, and the speakers
+GPIO when getting the headphone GPIO fails.
+
+Tagir Garaev's HWSP RFC [1] also adds the two missing headphone
+gpiod_put() calls as part of a larger change. 2/2 is a standalone fix
+and also covers the speakers GPIO on the headphone error path.
+
+Found with a static analysis tool and checked by hand. Compile tested
+on x86_64 (W=1); I don't have the hardware.
+
+[1] https://lore.kernel.org/all/20260614161028.10405-1-tgaraev653@gmail.com/
+
 ---
- arch/arm64/boot/dts/qcom/Makefile                  |   1 +
- .../boot/dts/qcom/msm8937-motorola-montana.dts     | 421 +++++++++++++++++++++
- 2 files changed, 422 insertions(+)
+Suyuan Wang (2):
+      ASoC: Intel: sof_es8336: Unregister the card before putting the GPIOs
+      ASoC: Intel: sof_es8336: Release the headphone GPIO
 
-diff --git a/arch/arm64/boot/dts/qcom/Makefile b/arch/arm64/boot/dts/qcom/Makefile
-index 88230c4e0..4876a0c04 100644
---- a/arch/arm64/boot/dts/qcom/Makefile
-+++ b/arch/arm64/boot/dts/qcom/Makefile
-@@ -122,6 +122,7 @@ dtb-$(CONFIG_ARCH_QCOM)	+= msm8917-xiaomi-riva.dtb
- dtb-$(CONFIG_ARCH_QCOM)	+= msm8917-xiaomi-rolex.dtb
- dtb-$(CONFIG_ARCH_QCOM)	+= msm8917-xiaomi-tiare.dtb
- dtb-$(CONFIG_ARCH_QCOM)	+= msm8929-wingtech-wt82918hd.dtb
-+dtb-$(CONFIG_ARCH_QCOM)	+= msm8937-motorola-montana.dtb
- dtb-$(CONFIG_ARCH_QCOM)	+= msm8937-xiaomi-land.dtb
- dtb-$(CONFIG_ARCH_QCOM)	+= msm8939-asus-z00t.dtb
- dtb-$(CONFIG_ARCH_QCOM)	+= msm8939-huawei-kiwi.dtb
-diff --git a/arch/arm64/boot/dts/qcom/msm8937-motorola-montana.dts b/arch/arm64/boot/dts/qcom/msm8937-motorola-montana.dts
-new file mode 100644
-index 000000000..654fa1714
---- /dev/null
-+++ b/arch/arm64/boot/dts/qcom/msm8937-motorola-montana.dts
-@@ -0,0 +1,421 @@
-+// SPDX-License-Identifier: BSD-3-Clause
-+/*
-+ * Copyright (c) 2026 Devon Openheim <devopenm@proton.me>
-+ */
-+
-+/dts-v1/;
-+
-+#include <dt-bindings/gpio/gpio.h>
-+#include <dt-bindings/input/input.h>
-+#include <dt-bindings/interrupt-controller/irq.h>
-+
-+#include "msm8937.dtsi"
-+#include "pm8937.dtsi"
-+#include "pmi8950.dtsi"
-+
-+/delete-node/ &qseecom_mem;
-+
-+/ {
-+	model = "Motorola Moto G5S (montana)";
-+	compatible = "motorola,montana", "qcom,msm8937";
-+	chassis-type = "handset";
-+
-+	aliases {
-+		mmc0 = &sdhc_1;
-+		mmc1 = &sdhc_2;
-+	};
-+
-+	chosen {
-+		#address-cells = <2>;
-+		#size-cells = <2>;
-+		ranges;
-+
-+		framebuffer {
-+			compatible = "simple-framebuffer";
-+			memory-region = <&framebuffer_mem>;
-+			width = <1080>;
-+			height = <1920>;
-+			stride = <(1080 * 3)>;
-+			format = "r8g8b8";
-+
-+			clocks = <&gcc GCC_MDSS_AHB_CLK>,
-+				 <&gcc GCC_MDSS_AXI_CLK>,
-+				 <&gcc GCC_MDSS_VSYNC_CLK>,
-+				 <&gcc GCC_MDSS_MDP_CLK>,
-+				 <&gcc GCC_MDSS_BYTE0_CLK>,
-+				 <&gcc GCC_MDSS_PCLK0_CLK>,
-+				 <&gcc GCC_MDSS_ESC0_CLK>;
-+			power-domains = <&gcc MDSS_GDSC>;
-+		};
-+	};
-+
-+	connector {
-+		compatible = "gpio-usb-b-connector", "usb-b-connector";
-+		label = "micro-USB";
-+		type = "micro";
-+		id-gpios = <&tlmm 97 GPIO_ACTIVE_HIGH>;
-+		pinctrl-0 = <&usb_id_default>;
-+		pinctrl-names = "default";
-+
-+		port {
-+			usb_con_hs: endpoint {
-+				remote-endpoint = <&usb_hs_drd_sw>;
-+			};
-+		};
-+	};
-+
-+	gpio-keys {
-+		compatible = "gpio-keys";
-+
-+		pinctrl-0 = <&gpio_keys_default>;
-+		pinctrl-names = "default";
-+
-+		key-volup {
-+			label = "Volume Up";
-+			linux,code = <KEY_VOLUMEUP>;
-+			gpios = <&tlmm 91 GPIO_ACTIVE_LOW>;
-+			debounce-interval = <15>;
-+		};
-+	};
-+
-+	vdda_touch_vreg: regulator-vdda-touch {
-+		compatible = "regulator-fixed";
-+		regulator-name = "vdda_touch";
-+		gpio = <&tlmm 59 GPIO_ACTIVE_HIGH>;
-+		startup-delay-us = <300>;
-+		enable-active-high;
-+	};
-+
-+	vph_pwr: regulator-vph-pwr {
-+		compatible = "regulator-fixed";
-+		regulator-name = "vph_pwr";
-+		regulator-min-microvolt = <3700000>;
-+		regulator-max-microvolt = <3700000>;
-+		regulator-always-on;
-+		regulator-boot-on;
-+	};
-+
-+	reserved-memory {
-+		qseecom_mem: qseecom@84300000 {
-+			reg = <0x0 0x84300000 0x0 0x2000000>;
-+			no-map;
-+		};
-+
-+		framebuffer_mem: memory@90001000 {
-+			reg = <0x0 0x90001000 0x0 (1080 * 1920 * 3)>;
-+			no-map;
-+		};
-+	};
-+
-+};
-+
-+&blsp1_i2c2 {
-+	status = "okay";
-+
-+	light-sensor@23 {
-+		compatible = "liteon,ltr559";
-+		reg = <0x23>;
-+
-+		interrupt-parent = <&tlmm>;
-+		interrupts = <46 IRQ_TYPE_EDGE_FALLING>;
-+
-+		pinctrl-0 = <&ltr559_int_default>;
-+		pinctrl-names = "default";
-+
-+		vdd-supply = <&pm8937_l10>;
-+		vddio-supply = <&pm8937_l6>;
-+
-+		proximity-near-level = <800>;
-+	};
-+};
-+
-+&blsp1_i2c3 {
-+	status = "okay";
-+
-+	touchscreen@20 {
-+		compatible = "syna,rmi4-i2c";
-+		reg = <0x20>;
-+
-+		interrupt-parent = <&tlmm>;
-+		interrupts = <65 IRQ_TYPE_EDGE_FALLING>;
-+
-+		pinctrl-0 = <&tsp_int_rst_default>;
-+		pinctrl-names = "default";
-+
-+		vdd-supply = <&vdda_touch_vreg>;
-+		vio-supply = <&pm8937_l6>;
-+
-+		syna,reset-delay-ms = <200>;
-+		syna,startup-delay-ms = <500>;
-+	};
-+};
-+
-+&blsp2_i2c1 {
-+	status = "okay";
-+
-+	nfc@28 {
-+		compatible = "nxp,pn547", "nxp,nxp-nci-i2c";
-+		reg = <0x28>;
-+
-+		interrupt-parent = <&tlmm>;
-+		interrupts = <9 IRQ_TYPE_LEVEL_HIGH>;
-+
-+		enable-gpios = <&tlmm 93 GPIO_ACTIVE_HIGH>;
-+		firmware-gpios = <&tlmm 130 GPIO_ACTIVE_HIGH>;
-+
-+		pinctrl-0 = <&nfc_default>;
-+		pinctrl-names = "default";
-+	};
-+};
-+
-+&pm8937_resin {
-+	linux,code = <KEY_VOLUMEDOWN>;
-+
-+	status = "okay";
-+};
-+
-+&pm8937_spmi_regulators {
-+	/* APC */
-+	pm8937_s5: s5 {
-+		regulator-min-microvolt = <1050000>;
-+		regulator-max-microvolt = <1350000>;
-+		regulator-always-on;
-+		regulator-boot-on;
-+	};
-+};
-+
-+&rpm_requests {
-+	regulators-0 {
-+		compatible = "qcom,rpm-pm8937-regulators";
-+
-+		vdd_s1-supply = <&vph_pwr>;
-+		vdd_s2-supply = <&vph_pwr>;
-+		vdd_s3-supply = <&vph_pwr>;
-+		vdd_s4-supply = <&vph_pwr>;
-+
-+		vdd_l1_l19-supply = <&pm8937_s3>;
-+		vdd_l2_l23-supply = <&pm8937_s3>;
-+		vdd_l3-supply = <&pm8937_s3>;
-+		vdd_l4_l5_l6_l7_l16-supply = <&pm8937_s4>;
-+		vdd_l8_l11_l12_l17_l22-supply = <&vph_pwr>;
-+		vdd_l9_l10_l13_l14_l15_l18-supply = <&vph_pwr>;
-+
-+		pm8937_s1: s1 {
-+			regulator-min-microvolt = <1000000>;
-+			regulator-max-microvolt = <1225000>;
-+		};
-+
-+		pm8937_s3: s3 {
-+			regulator-min-microvolt = <1300000>;
-+			regulator-max-microvolt = <1300000>;
-+		};
-+
-+		pm8937_s4: s4 {
-+			regulator-min-microvolt = <2050000>;
-+			regulator-max-microvolt = <2050000>;
-+		};
-+
-+		pm8937_l2: l2 {
-+			regulator-min-microvolt = <1200000>;
-+			regulator-max-microvolt = <1200000>;
-+		};
-+
-+		pm8937_l5: l5 {
-+			regulator-min-microvolt = <1800000>;
-+			regulator-max-microvolt = <1800000>;
-+		};
-+
-+		pm8937_l6: l6 {
-+			regulator-min-microvolt = <1800000>;
-+			regulator-max-microvolt = <1800000>;
-+		};
-+
-+		pm8937_l7: l7 {
-+			regulator-min-microvolt = <1800000>;
-+			regulator-max-microvolt = <1800000>;
-+		};
-+
-+		pm8937_l8: l8 {
-+			regulator-min-microvolt = <2850000>;
-+			regulator-max-microvolt = <2900000>;
-+		};
-+
-+		pm8937_l9: l9 {
-+			regulator-min-microvolt = <3000000>;
-+			regulator-max-microvolt = <3300000>;
-+		};
-+
-+		pm8937_l10: l10 {
-+			regulator-min-microvolt = <2800000>;
-+			regulator-max-microvolt = <3000000>;
-+		};
-+
-+		pm8937_l11: l11 {
-+			regulator-min-microvolt = <2950000>;
-+			regulator-max-microvolt = <2950000>;
-+			regulator-allow-set-load;
-+			regulator-system-load = <200000>;
-+		};
-+
-+		pm8937_l12: l12 {
-+			regulator-min-microvolt = <1800000>;
-+			regulator-max-microvolt = <2950000>;
-+		};
-+
-+		pm8937_l13: l13 {
-+			regulator-min-microvolt = <3075000>;
-+			regulator-max-microvolt = <3075000>;
-+		};
-+
-+		pm8937_l14: l14 {
-+			regulator-min-microvolt = <1800000>;
-+			regulator-max-microvolt = <3300000>;
-+		};
-+
-+		pm8937_l15: l15 {
-+			regulator-min-microvolt = <1800000>;
-+			regulator-max-microvolt = <3300000>;
-+		};
-+
-+		pm8937_l16: l16 {
-+			regulator-min-microvolt = <1800000>;
-+			regulator-max-microvolt = <1800000>;
-+		};
-+
-+		pm8937_l17: l17 {
-+			regulator-min-microvolt = <2800000>;
-+			regulator-max-microvolt = <2900000>;
-+		};
-+
-+		pm8937_l19: l19 {
-+			regulator-min-microvolt = <1225000>;
-+			regulator-max-microvolt = <1350000>;
-+		};
-+
-+		pm8937_l22: l22 {
-+			regulator-min-microvolt = <3300000>;
-+			regulator-max-microvolt = <3300000>;
-+		};
-+
-+		pm8937_l23: l23 {
-+			regulator-min-microvolt = <1200000>;
-+			regulator-max-microvolt = <1200000>;
-+		};
-+	};
-+};
-+
-+&sdhc_1 {
-+	vmmc-supply = <&pm8937_l8>;
-+	vqmmc-supply = <&pm8937_l5>;
-+
-+	status = "okay";
-+};
-+
-+&sdhc_2 {
-+	cd-gpios = <&tlmm 67 GPIO_ACTIVE_HIGH>;
-+	vmmc-supply = <&pm8937_l11>;
-+	vqmmc-supply = <&pm8937_l12>;
-+
-+	pinctrl-0 = <&sdc2_default &sdc2_cd_default>;
-+	pinctrl-1 = <&sdc2_sleep &sdc2_cd_default>;
-+	pinctrl-names = "default", "sleep";
-+
-+	status = "okay";
-+};
-+
-+&sleep_clk {
-+	clock-frequency = <32768>;
-+};
-+
-+&tlmm {
-+	/* Fingerprint sensor (FPC1020) SPI on BLSP1 */
-+	gpio-reserved-ranges = <0 4>;
-+
-+	nfc_default: nfc-default-state {
-+		pins = "gpio9", "gpio93", "gpio130";
-+		function = "gpio";
-+		drive-strength = <2>;
-+		bias-pull-down;
-+	};
-+
-+	ltr559_int_default: ltr559-int-default-state {
-+		pins = "gpio46";
-+		function = "gpio";
-+		drive-strength = <6>;
-+		bias-pull-up;
-+	};
-+
-+	tsp_int_rst_default: tsp-int-reset-default-state {
-+		pins = "gpio64", "gpio65";
-+		function = "gpio";
-+		drive-strength = <2>;
-+		bias-pull-up;
-+	};
-+
-+	sdc2_cd_default: sdc2-cd-default-state {
-+		pins = "gpio67";
-+		function = "gpio";
-+		drive-strength = <2>;
-+		bias-disable;
-+	};
-+
-+	gpio_keys_default: gpio-keys-default-state {
-+		pins = "gpio91";
-+		function = "gpio";
-+		drive-strength = <2>;
-+		bias-pull-up;
-+	};
-+
-+	usb_id_default: usb-id-default-state {
-+		pins = "gpio97";
-+		function = "gpio";
-+		drive-strength = <8>;
-+		bias-pull-up;
-+	};
-+};
-+
-+&usb {
-+	dr_mode = "peripheral";
-+	usb-role-switch;
-+	status = "okay";
-+
-+	port {
-+		usb_hs_drd_sw: endpoint {
-+			remote-endpoint = <&usb_con_hs>;
-+		};
-+	};
-+};
-+
-+&usb_hs_phy {
-+	vdd-supply = <&pm8937_l2>;
-+	vdda1p8-supply = <&pm8937_l7>;
-+	vdda3p3-supply = <&pm8937_l13>;
-+
-+	status = "okay";
-+};
-+
-+&wcnss {
-+	vddpx-supply = <&pm8937_l5>;
-+
-+	status = "okay";
-+};
-+
-+&wcnss_ctrl {
-+	firmware-name = "qcom/msm8937/motorola/montana/WCNSS_qcom_wlan_nv.bin";
-+};
-+
-+&wcnss_iris {
-+	compatible = "qcom,wcn3660b";
-+	vddxo-supply = <&pm8937_l7>;
-+	vddrfa-supply = <&pm8937_l19>;
-+	vddpa-supply = <&pm8937_l9>;
-+	vdddig-supply = <&pm8937_l5>;
-+};
-+
-+&wcnss_mem {
-+	status = "okay";
-+};
-+
-+&xo_board {
-+	clock-frequency = <19200000>;
-+};
-
--- 
-2.56.1
+ sound/soc/intel/boards/sof_es8336.c | 13 +++++++++----
+ 1 file changed, 9 insertions(+), 4 deletions(-)
 
