@@ -1,125 +1,119 @@
-From: Dickson Wu <dickson.wu@certik.com>
-Date: Sat, 12 Dec 2026 03:33:22 +0000
-Subject: [PATCH 6.12.y 2/2] blk-mq: set up a queue under tag_list_lock
+From: Anh Nguyen Hoang <anhnh.4work@gmail.com>
+Date: Sat, 12 Dec 2026 11:18:58 +0700
+Subject: [PATCH net] net: pktgen: fix overflow of pps and IMIX bps in
+ show_results()
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261212-blkmq-612-v1-2-331bc7ad0c1b@certik.com>
-References: <20261212-blkmq-612-v1-0-331bc7ad0c1b@certik.com>
-In-Reply-To: <20261212-blkmq-612-v1-0-331bc7ad0c1b@certik.com>
-To: stable@vger.kernel.org
-Cc: Ming Lei <ming.lei@redhat.com>, Jens Axboe <axboe@kernel.dk>, 
- Josef Bacik <josef@toxicpanda.com>, linux-block@vger.kernel.org
+Message-Id: <20261212-kbug-l1941-v1-1-95ef3442ce5e@gmail.com>
+X-B4-Tracking: v=1; b=H4sIADHLHGsC/yWMwQqDMBAFf0Xe2UB3iRb7K+Kh6sZulVQSLYL47
+ 8b2OAMzO6IElYhHtiPIV6N+fALKM3Svpx/EaJ8YfOOSmNiM7TqYiSpL5m5dYXtyXHGJFMxBnG6
+ /WQ0vC5q/jGv7lm65NjiOE6L+SdBzAAAA
+X-Change-ID: 20261212-kbug-l1941-74f54d1f2926
+To: "David S. Miller" <davem@davemloft.net>, 
+ Eric Dumazet <edumazet@kernel.org>, Jakub Kicinski <kuba@kernel.org>, 
+ Paolo Abeni <pabeni@redhat.com>
+Cc: Willem de Bruijn <willemb@google.com>, Simon Horman <horms@kernel.org>, 
+ Stephen Hemminger <stephen@networkplumber.org>, 
+ Nick Richardson <richardsonnick@google.com>, netdev@vger.kernel.org, 
+ Anh Nguyen Hoang <anhnh.4work@gmail.com>
 X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1797046400; l=3442;
- i=dickson.wu@certik.com; s=dickson-b4; h=from:subject:message-id;
- bh=x/NLCsz+IcI4Fh6+4rRzvOs47X5iLuuDeQkYs2F53mg=;
- b=fDrjERWFUnPY9huJLf51Zf/PeLqnYoW5ivVTwYV846F4soJ0GwtAqIjWkg4HoHUFfK70fz2Cq
- RTqn7gwUIa5BTGTOwz7Feg7/LDgihkJH46+Xn+h+rP2zNRPw9UmMYj9
-X-Developer-Key: i=dickson.wu@certik.com; a=ed25519;
- pk=fxH7FS4FdojeJSGLJzgKdfO51Rvr4EW30yinj2mc1vg=
-X-Endpoint-Received: by B4 Relay for dickson.wu@certik.com/dickson-b4 with auth_id=1647
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1797049137; l=3350;
+ i=anhnh.4work@gmail.com; s=20261210; h=from:subject:message-id;
+ bh=YveqjRBlNa3FswEh80VjRnskflhIEsTOJxWIAc8J114=;
+ b=/Ud1+2C6Hp/wFOHLI8T99nXKCi5xAuidedgU2EX1XHg02Ope+WJrSCNVlHHxF7zahI2TUDE2T
+ SEuciFvXr+xBLdEYSzw5CKusjWI9A9CN71Xb4REsgoS4SjOnMzGw5jO
+X-Developer-Key: i=anhnh.4work@gmail.com; a=ed25519;
+ pk=qep3A1lIz9kbrRbJzMKJBUqwrN9O7QoQUSno6aVko3g=
+X-Endpoint-Received: by B4 Relay for anhnh.4work@gmail.com/20261210 with auth_id=1820
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-From: Josef Bacik <josef@toxicpanda.com>
+show_results() multiplies by NSEC_PER_SEC in 64 bits before dividing by
+the elapsed time. The IMIX bps product wraps after about 2.3 GB, so
+nearly every IMIX run prints a wrong Mb/sec and bps. The pps product
+wraps after about 1.8e10 packets.
 
-commit 4fcc499ea9bc31b02393904a1903e794d146f5f7 upstream.
+Use mul_u64_u64_div_u64() for both. Also clear the IMIX packet counts
+with the other counters at start. They were never cleared, so the IMIX
+bps included bytes from earlier runs. On x86-64, mul_u64_u64_div_u64()
+raises a divide error when the quotient does not fit in 64 bits. Counts
+left from earlier runs divided by a short elapsed time could hit that.
+With the counts cleared, the quotient is bounded by the real rate of
+the run.
 
-blk_mq_init_allocated_queue() only takes tag_list_lock at the end, when
-it adds the queue to the set. Before that it sizes the queue by
-set->nr_hw_queues, hands out set->tags[], maps by set->map[], and
-blk_mq_map_swqueue() frees tags of the set. An update clearing the maps
-at that time makes the new queue free tags that all the other queues
-share. An NVMe controller reset during a namespace scan does exactly
-that.
+Confirmed and tested in an x86_64 KVM guest with pktgen on a dummy
+device, by comparing the printed rates with the packet count,
+imix_size_counts and elapsed time that pktgen prints. Before the
+patch, an IMIX run of 20000000 packets, 6986297640 bytes in 12.97 s,
+printed 42Mb/sec instead of about 4309. A count 0 run stopped after
+20018514599 packets in 2040.6 s printed 770261pps instead of
+about 9810275. With the patch, the same runs print matching rates and
+imix_size_counts resets to zero at each start.
 
-Take the lock before the first look at the set. An update can be part of
-error handling, so the allocations under the lock must not wait for IO:
-memalloc_noio_save(), as in add_disk_fwnode().
+Found by a static analysis tool.
 
-Fixes: 868f2f0b7206 ("blk-mq: dynamic h/w context count")
-Signed-off-by: Josef Bacik <josef@toxicpanda.com>
-Link: https://patch.msgid.link/20261028164415.1262013-39-axboe@kernel.dk
-Signed-off-by: Jens Axboe <axboe@kernel.dk>
-Signed-off-by: Dickson Wu <dickson.wu@certik.com>
+Fixes: fd29cf726210 ("pktgen: convert to use ktime_t")
+Fixes: 769afb3fda06 ("pktgen: Add output for imix results")
+Cc: Stephen Hemminger <stephen@networkplumber.org>
+Signed-off-by: Anh Nguyen Hoang <anhnh.4work@gmail.com>
 ---
-Only context differs: 6.12.y still calls xa_init() just before the
-new lock.
+This patch was drafted with AI assistance (Claude, claude-fable-5-2).
 
-Tested on v6.12.121: W=1 build and QEMU/KVM boot; the race was not
-reproduced.
+Testing:
+- Compile-tested on x86_64 (allmodconfig, W=1): net/core/pktgen.o; no
+  new warnings.
+- checkpatch.pl --strict: no errors or warnings.
+---
+ net/core/pktgen.c | 11 ++++++++---
+ 1 file changed, 8 insertions(+), 3 deletions(-)
 
-The backport and the test runs were prepared with AI coding tools
-(OpenAI Codex agents, with review by Claude). I went over the result
-before signing off.
-
- block/blk-mq.c | 21 ++++++++++++++++++---
- 1 file changed, 18 insertions(+), 3 deletions(-)
-
-diff --git a/block/blk-mq.c b/block/blk-mq.c
-index e4c14b08ceb7e..72ca10c1bb65e 100644
---- a/block/blk-mq.c
-+++ b/block/blk-mq.c
-@@ -4286,7 +4286,7 @@ static void blk_mq_add_queue_tag_set(struct blk_mq_tag_set *set,
+diff --git a/net/core/pktgen.c b/net/core/pktgen.c
+index d63eeadddfcc..58ed2b149045 100644
+--- a/net/core/pktgen.c
++++ b/net/core/pktgen.c
+@@ -3194,11 +3194,15 @@ static struct sk_buff *fill_packet(struct net_device *odev,
+ 
+ static void pktgen_clear_counters(struct pktgen_dev *pkt_dev)
  {
- 	unsigned int i;
- 
--	mutex_lock(&set->tag_list_lock);
-+	lockdep_assert_held(&set->tag_list_lock);
- 
- 	/*
- 	 * Check to see if we're transitioning to shared (from 1 to 2 queues).
-@@ -4311,8 +4311,6 @@ static void blk_mq_add_queue_tag_set(struct blk_mq_tag_set *set,
- 			blk_mq_quiesce_queue_nowait(q);
- 	}
- 	spin_unlock(&set->quiesce_lock);
--
--	mutex_unlock(&set->tag_list_lock);
++	int i;
++
+ 	pkt_dev->seq_num = 1;
+ 	pkt_dev->idle_acc = 0;
+ 	pkt_dev->sofar = 0;
+ 	pkt_dev->tx_bytes = 0;
+ 	pkt_dev->errors = 0;
++	for (i = 0; i < MAX_IMIX_ENTRIES; i++)
++		pkt_dev->imix_entries[i].count_so_far = 0;
  }
  
- /* All allocations will be freed in release handler of q->mq_kobj */
-@@ -4556,6 +4554,8 @@ static void blk_mq_realloc_hw_ctxs(struct blk_mq_tag_set *set,
- int blk_mq_init_allocated_queue(struct blk_mq_tag_set *set,
- 		struct request_queue *q)
- {
-+	unsigned int memflags;
-+
- 	/* mark the queue as mq asap */
- 	q->mq_ops = set->ops;
+ /* Set up structure for sending pkts, clear counters */
+@@ -3354,8 +3358,8 @@ static void show_results(struct pktgen_dev *pkt_dev, int nr_frags)
+ 		     (unsigned long long)pkt_dev->sofar,
+ 		     pkt_dev->cur_pkt_size, nr_frags);
  
-@@ -4576,6 +4576,16 @@ int blk_mq_init_allocated_queue(struct blk_mq_tag_set *set,
+-	pps = div64_u64(pkt_dev->sofar * NSEC_PER_SEC,
+-			ktime_to_ns(elapsed));
++	pps = mul_u64_u64_div_u64(pkt_dev->sofar, NSEC_PER_SEC,
++				  ktime_to_ns(elapsed));
  
- 	xa_init(&q->hctx_table);
- 
-+	/*
-+	 * Keep blk_mq_update_nr_hw_queues() away until the queue is on
-+	 * set->tag_list: it changes the number of hardware queues, the tags and
-+	 * the maps, and blk_mq_map_swqueue() allocates and frees tags of the set.
-+	 * An update can be part of the error handling of a driver, so it must
-+	 * not have to wait for somebody who waits for I/O.
-+	 */
-+	memflags = memalloc_noio_save();
-+	mutex_lock(&set->tag_list_lock);
-+
- 	blk_mq_realloc_hw_ctxs(set, q);
- 	if (!q->nr_hw_queues)
- 		goto err_hctxs;
-@@ -4595,9 +4605,14 @@ int blk_mq_init_allocated_queue(struct blk_mq_tag_set *set,
- 	blk_mq_init_cpu_queues(q, set->nr_hw_queues);
- 	blk_mq_map_swqueue(q);
- 	blk_mq_add_queue_tag_set(set, q);
-+
-+	mutex_unlock(&set->tag_list_lock);
-+	memalloc_noio_restore(memflags);
- 	return 0;
- 
- err_hctxs:
-+	mutex_unlock(&set->tag_list_lock);
-+	memalloc_noio_restore(memflags);
- 	blk_mq_release(q);
- err_exit:
- 	q->mq_ops = NULL;
+ 	if (pkt_dev->n_imix_entries > 0) {
+ 		int i;
+@@ -3366,7 +3370,8 @@ static void show_results(struct pktgen_dev *pkt_dev, int nr_frags)
+ 			entry = &pkt_dev->imix_entries[i];
+ 			bps += entry->size * entry->count_so_far;
+ 		}
+-		bps = div64_u64(bps * 8 * NSEC_PER_SEC, ktime_to_ns(elapsed));
++		bps = mul_u64_u64_div_u64(bps * 8, NSEC_PER_SEC,
++					  ktime_to_ns(elapsed));
+ 	} else {
+ 		bps = pps * 8 * pkt_dev->cur_pkt_size;
+ 	}
 
--- 
-2.43.0
+---
+base-commit: 035e8551018552be3eb2fd78c886a0f09d24363e
+change-id: 20261212-kbug-l1941-74f54d1f2926
+
+Best regards,
+--  
+Anh Nguyen Hoang <anhnh.4work@gmail.com>
 
