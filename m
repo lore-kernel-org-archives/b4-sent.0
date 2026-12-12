@@ -1,15 +1,13 @@
 From: Felix Marti <felixmarti@microsoft.com>
-Subject: [PATCH net 0/4] net: mctp: i3c: fix locking deadlocks and
- device/bus teardown races
-Date: Sat, 12 Dec 2026 10:32:34 +0100
-Message-Id: <20261212-net-mctp-i3c-v1-0-f91e4d7962de@microsoft.com>
+Date: Sat, 12 Dec 2026 10:32:35 +0100
+Subject: [PATCH net 1/4] net: mctp: i3c: protect per-bus device list with
+ dedicated mutex
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-X-B4-Tracking: v=1; b=H4sIAAAAAAAA/yWMwQrCMBBEf6XM2QU3Yi3+iniI66grGEuSilD67
- 0Y9vmHem1GYnQX7bkbmy4s/UwNddbBbTFeKnxsjrEOvQYMkVnlYHcU3JlQOOxu2vcaIpoyZF3/
- /cge0J47/sUynO61+Q1iWD65JwkJ1AAAA
-X-Change-ID: 20261212-net-mctp-i3c-e1e87c8561aa
+Message-Id: <20261212-net-mctp-i3c-v1-1-f91e4d7962de@microsoft.com>
+References: <20261212-net-mctp-i3c-v1-0-f91e4d7962de@microsoft.com>
+In-Reply-To: <20261212-net-mctp-i3c-v1-0-f91e4d7962de@microsoft.com>
 To: Jeremy Kerr <jk@codeconstruct.com.au>, 
  Matt Johnston <matt@codeconstruct.com.au>, 
  Andrew Lunn <andrew+netdev@lunn.ch>, 
@@ -21,74 +19,181 @@ Cc: netdev@vger.kernel.org, linux-kernel@vger.kernel.org,
  linux-i3c@lists.infradead.org, Felix Marti <felixmarti@microsoft.com>, 
  Simon Horman <horms@kernel.org>, stable@vger.kernel.org
 X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1797067956; l=3080;
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1797067956; l=5603;
  i=felixmarti@microsoft.com; s=20261211; h=from:subject:message-id;
- bh=TPOpKHscWKv7ZaXsP1ujc3A1dPJ8yKidqad9Y1tAPuk=;
- b=8N3rtSLWPLtBpO9fA+BIZx99aqkqcc4Vk0KVR2sMWwPdlD2X1XdqLxV/fl7whl5Vx/62XnlN4
- MNp9VUfUTOOAYlYzlKWYwctInc1qNISFXSt+KDQ9svbJuuoINcfp2SI
+ bh=Yap81T6gPCyM/iH+nGqDVSSSSwK7MG1bH6PNGD2bpUY=;
+ b=CBXjImjgBmFuOcamTI/4WkYTtfSBX7qFzN8o+RW07EKuZOID2xDukEQ3U1c4mXWzFw+amvlxq
+ 4/WSPDkjbPQCo6zqE4yYLz7++ZSl+HUCKw+Hqn9ga22ALVGs8+RqGr+
 X-Developer-Key: i=felixmarti@microsoft.com; a=ed25519;
  pk=hM3A8+GJsEIu770/9ZWbWxHKcxd9MHxxBWFymiHoSWg=
 X-Endpoint-Received: by B4 Relay for felixmarti@microsoft.com/20261211 with auth_id=1850
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-This series fixes two AB-BA deadlocks and two device/bus lifecycle bugs
-in drivers/net/mctp/mctp-i3c.c:
+mctp_i3c_bus_remove_all() and mctp_i3c_notifier_call() hold the global
+busdevs_lock across unregister_netdev(), which invokes
+mctp_i3c_bus_free() and kthread_stop(mbus->tx_thread). Meanwhile,
+mctp_i3c_tx_thread() acquires busdevs_lock in mctp_i3c_lookup() before
+checking kthread_should_stop() on its next iteration. If a transmit is
+queued on the next iteration when a bus is removed, kthread_stop() and
+mctp_i3c_lookup() can deadlock on busdevs_lock, and any bus removal
+stalls transmits on all other mctp-i3c buses while busdevs_lock is held.
 
-1. Protect mbus->devs with a per-bus devs_lock mutex (and publish mi
-   onto mbus->devs only after mctp_i3c_setup() succeeds) so
-   mctp_i3c_lookup() on tx_thread never contends on the global
-   busdevs_lock held across unregister_netdev() ->
-   kthread_stop(mbus->tx_thread).
-2. In mctp_i3c_remove_device(), unlink mi->list under mbus->devs_lock
-   and release mi->lock after synchronizing with any in-flight
-   tx_thread transfer before calling i3c_device_disable_ibi() and
-   i3c_device_free_ibi(), avoiding the mi->lock vs ibi->wq AB-BA
-   deadlock while keeping mi->lock serialization in mctp_i3c_read().
-3. Acquire busdevs_lock before reading i3cdev_get_drvdata(i3c) in
-   mctp_i3c_remove() so a concurrent I3C_NOTIFY_BUS_REMOVE cannot free
-   mi between the NULL check and mctp_i3c_remove_device().
-4. Make mctp_i3c_bus_free() idempotent and invoke it when
-   mctp_register_netdev() fails prior to ndo_uninit so tx_thread is
-   stopped and mbus->list is unlinked from busdevs.
+Protect mbus->devs with a per-bus devs_lock mutex (nested inside
+busdevs_lock during probe/remove) so mctp_i3c_lookup() never acquires
+busdevs_lock, and link mi onto mbus->devs only after mctp_i3c_setup()
+succeeds so mctp_i3c_lookup() under devs_lock never observes a partially
+initialized device during probe.
 
-Note on cross-tree interaction (I3C maintainers Cc'd):
-Patch 2 resolves the mctp-i3c mi->lock self-deadlock; a companion series
-submitted to linux-i3c ("i3c: fix IBI slot/workqueue locking, Runtime PM
-balance, and unregister races",
-https://lore.kernel.org/r/20261212-i3c-core-v1-0-3a2b9a91ae74@microsoft.com) moves IBI workqueue draining outside
-bus->lock and desc->ibi_lock in the I3C core so writer-fair rwsem
-contention during DAA cannot stall IBI drain either.
+Discovered by an AI code review agent and drafted with assistance from
+GitHub Copilot (Claude Opus 5.5) during OpenBMC AST2600 MCTP-over-I3C
+teardown debugging. Compile-tested (W=1) and tested against net/mctp
+KUnit tests (CONFIG_MCTP_TEST=y) on net/main; cross-bus transmit
+stalling during concurrent bus removal was reproduced on an unpatched
+baseline and verified resolved on an integration kernel under 2-SMP
+qemu-system-arm (-M ast2600-evb, CONFIG_PROVE_LOCKING=y; no physical I3C
+hardware attached) using a loadable mock i3c_master_controller module
+that blocks ->i3c_xfers on bus A during i3c_master_unregister(&bus_a)
+while transmitting on bus B (the single-bus kthread_stop() vs
+mctp_i3c_lookup() window was confirmed by lock-hierarchy inspection).
 
-Tooling disclosure (Documentation/process/generated-content.rst):
-GitHub Copilot (Claude Opus 5.5) was prompted to audit OpenBMC AST2600
-MCTP-over-I3C teardown paths, draft fixes and a loadable mock I3C
-controller stress harness, and perform iterative cold code reviews; all
-changes were reviewed and validated by the author.
-
-Validation:
-- Compile-tested (GCC W=1 per-commit bisect and Clang W=1) and tested
-  against net/mctp KUnit tests (CONFIG_MCTP_TEST=y) on net/main.
-- Pre-fix cross-bus transmit stall (patch 1) and bus register-rollback
-  panic (patch 4) reproduced on an unpatched baseline, and post-fix
-  verified across 5 rounds on an integration kernel combining our MCTP
-  and I3C series under 2-SMP qemu-system-arm (-M ast2600-evb,
-  CONFIG_PROVE_LOCKING=y; no physical I3C hardware attached).
-
+Fixes: c8755b29b58e ("mctp i3c: MCTP I3C driver")
+Cc: stable@vger.kernel.org
 Signed-off-by: Felix Marti <felixmarti@microsoft.com>
 ---
-Felix Marti (4):
-      net: mctp: i3c: protect per-bus device list with dedicated mutex
-      net: mctp: i3c: release mi->lock before draining IBIs on removal
-      net: mctp: i3c: serialize mctp_i3c_remove() against bus removal
-      net: mctp: i3c: clean up bus resources when netdev register fails
+ drivers/net/mctp/mctp-i3c.c | 39 +++++++++++++++++++++++++--------------
+ 1 file changed, 25 insertions(+), 14 deletions(-)
 
- drivers/net/mctp/mctp-i3c.c | 75 ++++++++++++++++++++++++++-------------------
- 1 file changed, 44 insertions(+), 31 deletions(-)
----
-base-commit: 035e8551018552be3eb2fd78c886a0f09d24363e
-change-id: 20261212-net-mctp-i3c-e1e87c8561aa
+diff --git a/drivers/net/mctp/mctp-i3c.c b/drivers/net/mctp/mctp-i3c.c
+index 5f225999d715..a82baa4315b6 100644
+--- a/drivers/net/mctp/mctp-i3c.c
++++ b/drivers/net/mctp/mctp-i3c.c
+@@ -41,9 +41,9 @@ static const int MCTP_I3C_IBI_SLOTS = 8;
+ 
+ static const char *MCTP_I3C_OF_PROP = "mctp-controller";
+ 
+-/* List of mctp_i3c_busdev */
++/* List of mctp_i3c_bus */
+ static LIST_HEAD(busdevs);
+-/* Protects busdevs, as well as mctp_i3c_bus.devs lists */
++/* Protects busdevs list and serializes bus add/remove against probe/remove */
+ static DEFINE_MUTEX(busdevs_lock);
+ 
+ struct mctp_i3c_bus {
+@@ -51,7 +51,7 @@ struct mctp_i3c_bus {
+ 
+ 	struct task_struct *tx_thread;
+ 	wait_queue_head_t tx_wq;
+-	/* tx_lock protects tx_skb and devs */
++	/* tx_lock protects tx_skb */
+ 	spinlock_t tx_lock;
+ 	/* Next skb to transmit */
+ 	struct sk_buff *tx_skb;
+@@ -65,7 +65,9 @@ struct mctp_i3c_bus {
+ 	u64 pid;
+ 
+ 	struct i3c_bus *bus;
+-	/* Head of mctp_i3c_device.list. Protected by busdevs_lock */
++	/* Protects devs list */
++	struct mutex devs_lock;
++	/* Head of mctp_i3c_device.list. Protected by devs_lock */
+ 	struct list_head devs;
+ };
+ 
+@@ -266,17 +268,19 @@ __must_hold(&busdevs_lock)
+ 	mi->mbus = mbus;
+ 	mi->i3c = i3c;
+ 	mutex_init(&mi->lock);
+-	list_add(&mi->list, &mbus->devs);
+ 
+ 	i3cdev_set_drvdata(i3c, mi);
+ 	rc = mctp_i3c_setup(mi);
+ 	if (rc < 0)
+ 		goto err_free;
+ 
++	mutex_lock(&mbus->devs_lock);
++	list_add(&mi->list, &mbus->devs);
++	mutex_unlock(&mbus->devs_lock);
++
+ 	return 0;
+ 
+ err_free:
+-	list_del(&mi->list);
+ 	kfree(mi);
+ 
+ err:
+@@ -308,8 +312,9 @@ static int mctp_i3c_probe(struct i3c_device *i3c)
+ 	return rc;
+ }
+ 
+-static void mctp_i3c_remove_device(struct mctp_i3c_device *mi)
+-__must_hold(&busdevs_lock)
++static void mctp_i3c_remove_device(struct mctp_i3c_bus *mbus,
++				   struct mctp_i3c_device *mi)
++__must_hold(&mbus->devs_lock)
+ {
+ 	/* Ensure the tx thread isn't using the device */
+ 	mutex_lock(&mi->lock);
+@@ -330,6 +335,7 @@ __must_hold(&busdevs_lock)
+ static void mctp_i3c_remove(struct i3c_device *i3c)
+ {
+ 	struct mctp_i3c_device *mi = i3cdev_get_drvdata(i3c);
++	struct mctp_i3c_bus *mbus;
+ 
+ 	/* We my have received a Bus Remove notify prior to device remove,
+ 	 * so mi will already be removed.
+@@ -337,8 +343,11 @@ static void mctp_i3c_remove(struct i3c_device *i3c)
+ 	if (!mi)
+ 		return;
+ 
++	mbus = mi->mbus;
+ 	mutex_lock(&busdevs_lock);
+-	mctp_i3c_remove_device(mi);
++	mutex_lock(&mbus->devs_lock);
++	mctp_i3c_remove_device(mbus, mi);
++	mutex_unlock(&mbus->devs_lock);
+ 	mutex_unlock(&busdevs_lock);
+ }
+ 
+@@ -348,14 +357,14 @@ mctp_i3c_lookup(struct mctp_i3c_bus *mbus, u64 pid)
+ {
+ 	struct mctp_i3c_device *mi = NULL, *ret = NULL;
+ 
+-	mutex_lock(&busdevs_lock);
++	mutex_lock(&mbus->devs_lock);
+ 	list_for_each_entry(mi, &mbus->devs, list)
+ 		if (mi->pid == pid) {
+ 			ret = mi;
+ 			mutex_lock(&mi->lock);
+ 			break;
+ 		}
+-	mutex_unlock(&busdevs_lock);
++	mutex_unlock(&mbus->devs_lock);
+ 	return ret;
+ }
+ 
+@@ -487,9 +496,10 @@ __must_hold(&busdevs_lock)
+ 	}
+ 
+ 	/* Remove any child devices */
+-	list_for_each_entry_safe(mi, tmp, &mbus->devs, list) {
+-		mctp_i3c_remove_device(mi);
+-	}
++	mutex_lock(&mbus->devs_lock);
++	list_for_each_entry_safe(mi, tmp, &mbus->devs, list)
++		mctp_i3c_remove_device(mbus, mi);
++	mutex_unlock(&mbus->devs_lock);
+ 
+ 	kfree_skb(mbus->tx_skb);
+ 	list_del(&mbus->list);
+@@ -598,6 +608,7 @@ __must_hold(&busdevs_lock)
+ 	mbus = netdev_priv(ndev);
+ 	mbus->ndev = ndev;
+ 	mbus->bus = bus;
++	mutex_init(&mbus->devs_lock);
+ 	INIT_LIST_HEAD(&mbus->devs);
+ 	list_add(&mbus->list, &busdevs);
+ 
 
-Best regards,
---  
-Felix Marti <felixmarti@microsoft.com>
+-- 
+Git-157)
 
