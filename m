@@ -1,104 +1,64 @@
 From: Dickson Wu <dickson.wu@certik.com>
-Date: Sat, 12 Dec 2026 01:32:56 +0000
-Subject: [PATCH 6.1.y] vduse: validate virtqueue alignment
+Subject: [PATCH 6.12.y 0/3] Three wireless fixes for 6.12.y
+Date: Sat, 12 Dec 2026 02:06:01 +0000
+Message-Id: <20261212-wifi-612-v1-0-25650eef67bf@certik.com>
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261212-vduse-61-v1-1-7512e82ca665@certik.com>
-X-B4-Tracking: v=1; b=H4sIAEekHGsC/zWMQQrCMBAAv1L27NYmSAx+RTxkk9VGJJFsW5TSv
- 5soHmcYZgXhElng1K1QeIkSc6qgdh340aUbYwyVQQ/aKK00LmEWRqNwsEey2lgKdICaPwtf4+u
- 7OoPpVf+Gy0/LTHf2U9u0kFwdUHHJj00JpzDl/MDm9/89bNsHuxTeP5wAAAA=
-X-Change-ID: 20261212-vduse-61-087b8268bdb4
+X-B4-Tracking: v=1; b=H4sIAAmsHGsC/zWMSw7CMAwFr1J5jUvjRQhcBbFIUpcaoRTF5aeqd
+ ycBsXtvNJoFlLOwwqFZIPNDVKZUjtk0EEefzozSlw/UkTVkCJ8yCJaJ1nE05Dq/c3so+i3zIK9
+ v6gi2NdS+4fTjeg8XjnPtVDN4ZQzZpzhWpJz6eZquWPn234d1/QBiQg24nQAAAA==
+X-Change-ID: 20261212-wifi-612-68ec1280a789
 To: stable@vger.kernel.org
-Cc: Jia Jia <physicalmtea@gmail.com>, mst@redhat.com, 
- Jason Wang <jasowang@redhat.com>, virtualization@lists.linux.dev
+Cc: Johannes Berg <johannes.berg@intel.com>, 
+ Yuchao Zhang <ndaugoing@gmail.com>, linux-wireless@vger.kernel.org
 X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1797039176; l=2966;
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1797041161; l=1620;
  i=dickson.wu@certik.com; s=dickson-b4; h=from:subject:message-id;
- bh=BBmLPLRae+V+Mf2EyKsjnm+i5jAhj0uvgd+GJpk3GtY=;
- b=wYvsymw3l1k8pkx7HfMdi0dr9W9RmmHrCJyw9+u/jUTPvEXTgv/PUhmwAnPcG7xOpcOFkEr7G
- sO2m6rO67paDPTklDaUQRBVyE+R16gn5jNsiEuGOIfWaBdaLoFpexGj
+ bh=XjBJXslwCB7T5sUYmrj7t3EHGayr7hJfdDbiMV139/Y=;
+ b=cB71Ga6qw+gx4dxeGfyjB9/U3MoLVf948Hi0VUBCJjxzOF/FVjMS/ir1mNqH1BcGU35Ov34pc
+ cWZ79F0gilhCm50Sor+U0+x2pKd83VZZf1IOxITZ+1SrBQZa78GG+FP
 X-Developer-Key: i=dickson.wu@certik.com; a=ed25519;
  pk=fxH7FS4FdojeJSGLJzgKdfO51Rvr4EW30yinj2mc1vg=
 X-Endpoint-Received: by B4 Relay for dickson.wu@certik.com/dickson-b4 with auth_id=1647
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-From: Jia Jia <physicalmtea@gmail.com>
+These fix CVE-2026-98829 and CVE-2026-98424. Patch 1 drops a reassembled
+fragment chain whose total length would overflow extra_len. Patches 2
+and 3 undo a wiphy network namespace switch when renaming fails, and
+move a wiphy out of a dying namespace even if one of its interfaces
+can't follow.
 
-commit fa2c25b4add57888acfa89e398389e267bff3dcf upstream.
-
-vduse_validate_config() only checks the upper bound of vq_align. Invalid
-values can therefore reach vring_create_virtqueue_map(). The split-ring
-helpers use align - 1 as a bit mask, so the alignment must be a non-zero
-power of two. A zero value makes vring_size() drop the descriptor and
-available-ring part and vring_init() leave the used ring pointer NULL.
-
-The VIRTIO spec requires the used ring to start at an address
-aligned to at least 4 bytes. Reject values below VRING_USED_ALIGN_SIZE as
-well as non-power-of-two values before they reach the virtio ring helpers.
-
-Opening a virtio-net device created with vq_align=0 triggered:
-
-BUG: KASAN: null-ptr-deref in virtqueue_kick_prepare_split+0xe3/0x100
-Read of size 2 at addr 0000000000000000 by task systemd-network/1062
-
-Call Trace (relevant frames):
- dump_stack_lvl
- print_report
- kasan_report
- __asan_load2
- virtqueue_kick_prepare_split+0xe3/0x100
- virtqueue_kick_prepare+0x40/0x60
- try_fill_recv+0x857/0x1250
- virtnet_open+0x189/0x460
- __dev_open+0x225/0x390
- __dev_change_flags+0x368/0x3b0
- netif_change_flags+0x56/0xc0
- do_setlink.isra.0+0x68c/0x1e30
-
-Validate the value before it reaches the virtio ring helpers.
-
-Fixes: c8a6153b6c59 ("vduse: Introduce VDUSE - vDPA Device in Userspace")
-Signed-off-by: Jia Jia <physicalmtea@gmail.com>
-Signed-off-by: Michael S. Tsirkin <mst@redhat.com>
-Message-ID: <20260830023354.115333-1-physicalmtea@gmail.com>
-Signed-off-by: Dickson Wu <dickson.wu@certik.com>
----
-6.1.y has the older vduse_validate_config(); the added checks are
-upstream's.
-
-Tested on v6.1.194: x86_64 allmodconfig W=1 build of
-drivers/vdpa/vdpa_user/vduse_dev.o, base vs patched, no new warnings.
-Under QEMU/KVM, VDUSE_CREATE_DEV with vq_align 0, 2 and 6 succeeds on
-the base kernel and fails with EINVAL on the patched one; 4 and 4096
-work on both, and 8192 is rejected on both.
+Tested on v6.12.121: allmodconfig W=1 builds of net/mac80211/rx.o and
+net/wireless/core.o, base vs patched, no new warnings. Both kernels
+boot under QEMU/KVM with mac80211_hwsim, register phy0 and phy1, and
+pass the cfg80211 KUnit suites. The overflow and the rename and
+namespace-exit failure paths were reviewed in the source only; they
+were not triggered at runtime.
 
 The backport and the test runs were prepared with AI coding tools
 (OpenAI Codex agents, with review by Claude). I went over the result
 before signing off.
----
- drivers/vdpa/vdpa_user/vduse_dev.c | 4 +++-
- 1 file changed, 3 insertions(+), 1 deletion(-)
 
-diff --git a/drivers/vdpa/vdpa_user/vduse_dev.c b/drivers/vdpa/vdpa_user/vduse_dev.c
-index 6f8b3fa69b7f4..565ba59e5f007 100644
---- a/drivers/vdpa/vdpa_user/vduse_dev.c
-+++ b/drivers/vdpa/vdpa_user/vduse_dev.c
-@@ -1462,7 +1462,9 @@ static bool vduse_validate_config(struct vduse_dev_config *config)
- 			 sizeof(config->reserved)))
- 		return false;
- 
--	if (config->vq_align > PAGE_SIZE)
-+	if (config->vq_align < VRING_USED_ALIGN_SIZE ||
-+	    !is_power_of_2(config->vq_align) ||
-+	    config->vq_align > PAGE_SIZE)
- 		return false;
- 
- 	if (config->config_size > PAGE_SIZE)
+The backport and the test runs were prepared with AI coding tools
+(OpenAI Codex agents, with review by Claude). I went over the result
+before signing off.
 
 ---
-base-commit: 4560fa720c48d7341a248bbd0d722db71ba6b421
-change-id: 20261212-vduse-61-087b8268bdb4
+Johannes Berg (2):
+      wifi: cfg80211: undo netns switch if renaming the wiphy fails
+      wifi: cfg80211: get the wiphy out of a dying network namespace
+
+Yuchao Zhang (1):
+      wifi: mac80211: drop oversized fragments to avoid extra_len overflow
+
+ net/mac80211/drop.h |   1 +
+ net/mac80211/rx.c   |   6 +++
+ net/wireless/core.c | 115 ++++++++++++++++++++++++++++++++--------------------
+ 3 files changed, 77 insertions(+), 45 deletions(-)
+---
+base-commit: 9d1a0a88d90ae4f45ec1a123b0a20ffd35ae54e4
+change-id: 20261212-wifi-612-68ec1280a789
 
 Best regards,
 --  
