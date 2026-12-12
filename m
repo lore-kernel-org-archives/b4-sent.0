@@ -1,171 +1,164 @@
 From: Devon Openheim <devopenm@proton.me>
-Date: Sat, 12 Dec 2026 08:06:01 +0100
-Subject: [PATCH v2 3/3] arm64: dts: qcom: msm8937: Add ADSP remoteproc and
- APR nodes
+Date: Sat, 12 Dec 2026 08:13:01 +0100
+Subject: [PATCH v2] arm64: dts: qcom: msm8937: Add MPSS remoteproc node
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261212-msm8937-adsp-v2-3-ea68e838b441@proton.me>
-References: <20261212-msm8937-adsp-v2-0-ea68e838b441@proton.me>
-In-Reply-To: <20261212-msm8937-adsp-v2-0-ea68e838b441@proton.me>
+Message-Id: <20261212-msm8937-mpss-v2-1-f9bff8b76f5f@proton.me>
+X-B4-Tracking: v=1; b=H4sIAAAAAAAC/yXMTQqEMAxA4atI1lOwEevPVQYXYxs1QlUalQHx7
+ lZdfov3DhAKTAJ1ckCgnYXnKQI/CdjhN/Wk2EUDpmg0aq28+LLKCuUXEWXQpK3LcmeLEmKyBOr
+ 4/+y+zWvZ2pHsej/gPC9Et7iVcAAAAA==
+X-Change-ID: 20261211-msm8937-mpss-6260bd35dc78
 To: Bjorn Andersson <andersson@kernel.org>, 
- Mathieu Poirier <mathieu.poirier@linaro.org>, Rob Herring <robh@kernel.org>, 
+ Konrad Dybcio <konradybcio@kernel.org>
+Cc: Abel Vesa <abelvesa@kernel.org>, Rob Herring <robh@kernel.org>, 
  Krzysztof Kozlowski <krzk+dt@kernel.org>, 
- Conor Dooley <conor+dt@kernel.org>, Konrad Dybcio <konradybcio@kernel.org>, 
- Abel Vesa <abelvesa@kernel.org>, Manivannan Sadhasivam <mani@kernel.org>
-Cc: linux-arm-msm@vger.kernel.org, linux-remoteproc@vger.kernel.org, 
- devicetree@vger.kernel.org, Devon Openheim <devopenm@proton.me>
+ Conor Dooley <conor+dt@kernel.org>, linux-arm-msm@vger.kernel.org, 
+ devicetree@vger.kernel.org, linux-kernel@vger.kernel.org, 
+ Devon Openheim <devopenm@proton.me>
 X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1797059159; l=3630;
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1797059580; l=3879;
  i=devopenm@proton.me; s=20261208; h=from:subject:message-id;
- bh=v/VGqUnkoFKZn+mjutctOxJ5iSnuDT8UI1KupP7qYe8=;
- b=nRDRtWRsPs6kpiQVb5j/K7/v7PKp33hD3tse5hgH/tAxjU4vGv6IQmidv0ffkWTe/Rs55I7YN
- hepBDp9XAFcCxbVcMue7hOjdMYg1uRKwcJqC2sssGhSX9kJ52kSvNcn
+ bh=3R2MmOEe3uCzyHLbuyn/Qd8uaMMV+tNHGWq6mjtkU8o=;
+ b=RYCgQLTUSob+5MW7f5XzkU3tm0JlBntXZ7zMg9X3VwwKShmXqk5lw7lVQG05IvMjkosP7xjDm
+ oAtWCJ8+WAsDZAHnJUwptPyWEVlx08hu9Fn+oG1Wf0E4DFIHdAIPuwz
 X-Developer-Key: i=devopenm@proton.me; a=ed25519;
  pk=5QN9wX/PLHcvwrRZJtOUPxIcu+sgtgwwMGDIbYnlbeM=
 X-Endpoint-Received: by B4 Relay for devopenm@proton.me/20261208 with auth_id=1792
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-Add the ADSP/LPASS remoteproc node with its SMD edge and APR
-services to msm8937.dtsi.
+Add the MPSS remoteproc node with its BAM-DMUX child, SMD edge, and
+reserved-memory placeholder to msm8937.dtsi.
 
 Signed-off-by: Devon Openheim <devopenm@proton.me>
 ---
- arch/arm64/boot/dts/qcom/msm8937.dtsi | 113 ++++++++++++++++++++++++++++++++++
- 1 file changed, 113 insertions(+)
+Changes in v2:
+- Put interrupt-names, clock-names, and power-domain-names one per line
+  (Konrad Dybcio)
+- Use RPMPD_VDDCX and RPMPD_VDDMX
+- Trim commit message
+- Note on supplies (Konrad Dybcio): qcom,msm8916-mss-pil.yaml and
+  qcom_q6v5_mss.c already define and require both pll-supply and
+  mss-supply for qcom,msm8937-mss-pil; since the PM8937 regulators are
+  included at board level, boards provide mss-supply and pll-supply
+  when enabling &mpss.
+---
+ arch/arm64/boot/dts/qcom/msm8937.dtsi | 89 +++++++++++++++++++++++++++++++++++
+ 1 file changed, 89 insertions(+)
 
 diff --git a/arch/arm64/boot/dts/qcom/msm8937.dtsi b/arch/arm64/boot/dts/qcom/msm8937.dtsi
-index 7de6447de..ff0a663a7 100644
+index 7de6447de..ba977b0b2 100644
 --- a/arch/arm64/boot/dts/qcom/msm8937.dtsi
 +++ b/arch/arm64/boot/dts/qcom/msm8937.dtsi
-@@ -8,6 +8,8 @@
- #include <dt-bindings/clock/qcom,rpmcc.h>
- #include <dt-bindings/interrupt-controller/arm-gic.h>
- #include <dt-bindings/power/qcom-rpmpd.h>
-+#include <dt-bindings/soc/qcom,apr.h>
-+#include <dt-bindings/sound/qcom,q6asm.h>
- #include <dt-bindings/thermal/thermal.h>
- 
- / {
-@@ -1840,6 +1842,117 @@ frame@b128000 {
- 				status = "disabled";
- 			};
+@@ -212,6 +212,19 @@ reserved@86400000 {
+ 			no-map;
  		};
+ 
++		mpss_mem: mpss@86800000 {
++			/*
++			 * The memory region for the mpss firmware is generally
++			 * relocatable and could be allocated dynamically.
++			 * However, many firmware versions tend to fail when
++			 * loaded to some special addresses, so it is hard to
++			 * define reliable alloc-ranges.
++			 */
++			reg = <0x0 0x86800000 0x0 0>; /* size is device-specific */
++			no-map;
++			status = "disabled";
++		};
 +
-+		lpass: remoteproc@c200000 {
-+			compatible = "qcom,msm8937-adsp-pil";
-+			reg = <0x0c200000 0x4040>;
+ 		rmtfs@92100000 {
+ 			compatible = "qcom,rmtfs-mem";
+ 			reg = <0x0 0x92100000 0x0 0x180000>;
+@@ -1436,6 +1449,82 @@ bam_dmux_dma: dma-controller@4044000 {
+ 			status = "disabled";
+ 		};
+ 
++		mpss: remoteproc@4080000 {
++			compatible = "qcom,msm8937-mss-pil";
++			reg = <0x04080000 0x100>,
++			      <0x04020000 0x040>;
++			reg-names = "qdsp6",
++				    "rmb";
 +
-+			interrupts-extended = <&intc GIC_SPI 293 IRQ_TYPE_EDGE_RISING>,
-+					      <&adsp_smp2p_in 0 IRQ_TYPE_EDGE_RISING>,
-+					      <&adsp_smp2p_in 1 IRQ_TYPE_EDGE_RISING>,
-+					      <&adsp_smp2p_in 2 IRQ_TYPE_EDGE_RISING>,
-+					      <&adsp_smp2p_in 3 IRQ_TYPE_EDGE_RISING>;
++			interrupts-extended = <&intc GIC_SPI 24 IRQ_TYPE_EDGE_RISING>,
++					      <&modem_smp2p_in 0 IRQ_TYPE_EDGE_RISING>,
++					      <&modem_smp2p_in 1 IRQ_TYPE_EDGE_RISING>,
++					      <&modem_smp2p_in 2 IRQ_TYPE_EDGE_RISING>,
++					      <&modem_smp2p_in 3 IRQ_TYPE_EDGE_RISING>;
 +			interrupt-names = "wdog",
 +					  "fatal",
 +					  "ready",
 +					  "handover",
 +					  "stop-ack";
 +
-+			clocks = <&rpmcc RPM_SMD_XO_CLK_SRC>;
-+			clock-names = "xo";
++			clocks = <&gcc GCC_MSS_CFG_AHB_CLK>,
++				 <&gcc GCC_MSS_Q6_BIMC_AXI_CLK>,
++				 <&gcc GCC_BOOT_ROM_AHB_CLK>,
++				 <&rpmcc RPM_SMD_XO_CLK_SRC>;
++			clock-names = "iface",
++				      "bus",
++				      "mem",
++				      "xo";
 +
-+			power-domains = <&rpmpd RPMPD_VDDCX>;
-+			power-domain-names = "cx";
++			power-domains = <&rpmpd RPMPD_VDDCX>,
++					<&rpmpd RPMPD_VDDMX>;
++			power-domain-names = "cx",
++					     "mx";
 +
-+			memory-region = <&adsp_mem>;
++			resets = <&gcc GCC_MSS_BCR>;
++			reset-names = "mss_restart";
 +
-+			qcom,smem-states = <&adsp_smp2p_out 0>;
++			qcom,halt-regs = <&tcsr 0x18000 0x19000 0x1a000>;
++
++			qcom,smem-states = <&modem_smp2p_out 0>;
 +			qcom,smem-state-names = "stop";
++
++			memory-region = <&mba_mem>, <&mpss_mem>;
 +
 +			status = "disabled";
 +
++			bam_dmux: bam-dmux {
++				compatible = "qcom,bam-dmux";
++
++				interrupt-parent = <&hexagon_smsm>;
++				interrupts = <1 IRQ_TYPE_EDGE_BOTH>,
++					     <11 IRQ_TYPE_EDGE_BOTH>;
++				interrupt-names = "pc",
++						  "pc-ack";
++
++				qcom,smem-states = <&apps_smsm 1>,
++						   <&apps_smsm 11>;
++				qcom,smem-state-names = "pc",
++							"pc-ack";
++
++				dmas = <&bam_dmux_dma 4>, <&bam_dmux_dma 5>;
++				dma-names = "tx",
++					    "rx";
++
++				status = "disabled";
++			};
++
 +			smd-edge {
-+				interrupts = <GIC_SPI 289 IRQ_TYPE_EDGE_RISING>;
++				interrupts = <GIC_SPI 25 IRQ_TYPE_EDGE_RISING>;
 +
-+				label = "lpass";
-+				mboxes = <&apcs1 8>;
-+				qcom,smd-edge = <1>;
-+				qcom,remote-pid = <2>;
++				mboxes = <&apcs1 12>;
++				qcom,smd-edge = <0>;
++				qcom,remote-pid = <1>;
 +
-+				apr {
-+					compatible = "qcom,apr-v2";
-+					qcom,smd-channels = "apr_audio_svc";
-+					qcom,domain = <APR_DOMAIN_ADSP>;
-+					#address-cells = <1>;
-+					#size-cells = <0>;
-+
-+					q6core: service@3 {
-+						compatible = "qcom,q6core";
-+						reg = <APR_SVC_ADSP_CORE>;
-+					};
-+
-+					q6afe: service@4 {
-+						compatible = "qcom,q6afe";
-+						reg = <APR_SVC_AFE>;
-+
-+						q6afedai: dais {
-+							compatible = "qcom,q6afe-dais";
-+							#address-cells = <1>;
-+							#size-cells = <0>;
-+							#sound-dai-cells = <1>;
-+						};
-+
-+						q6afecc: clock-controller {
-+							compatible = "qcom,q6afe-clocks";
-+							#clock-cells = <2>;
-+						};
-+					};
-+
-+					q6asm: service@7 {
-+						compatible = "qcom,q6asm";
-+						reg = <APR_SVC_ASM>;
-+
-+						q6asmdai: dais {
-+							compatible = "qcom,q6asm-dais";
-+							#address-cells = <1>;
-+							#size-cells = <0>;
-+							#sound-dai-cells = <1>;
-+
-+							dai@0 {
-+								reg = <MSM_FRONTEND_DAI_MULTIMEDIA1>;
-+								direction = <Q6ASM_DAI_RX>;
-+							};
-+
-+							dai@1 {
-+								reg = <MSM_FRONTEND_DAI_MULTIMEDIA2>;
-+								direction = <Q6ASM_DAI_TX>;
-+							};
-+
-+							dai@2 {
-+								reg = <MSM_FRONTEND_DAI_MULTIMEDIA3>;
-+								direction = <Q6ASM_DAI_RX>;
-+							};
-+
-+							dai@3 {
-+								reg = <MSM_FRONTEND_DAI_MULTIMEDIA4>;
-+								direction = <Q6ASM_DAI_RX>;
-+								is-compress-dai;
-+							};
-+						};
-+					};
-+
-+					q6adm: service@8 {
-+						compatible = "qcom,q6adm";
-+						reg = <APR_SVC_ADM>;
-+
-+						q6routing: routing {
-+							compatible = "qcom,q6adm-routing";
-+							#sound-dai-cells = <0>;
-+						};
-+					};
-+				};
++				label = "modem";
 +			};
 +		};
- 	};
- 
- 	thermal_zones: thermal-zones {
++
+ 		sdhc_1: mmc@7824900 {
+ 			compatible = "qcom,sdhci-msm-v4";
+ 			reg = <0x07824900 0x500>,
 
--- 
-2.56.1
+---
+base-commit: 36727e33dc6a7655d52370afb22696a0b418d70c
+change-id: 20261211-msm8937-mpss-6260bd35dc78
+
+Best regards,
+--  
+Devon Openheim <devopenm@proton.me>
 
