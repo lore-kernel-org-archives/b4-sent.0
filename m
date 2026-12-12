@@ -1,11 +1,10 @@
 From: Marco Mattiolo <marco.mattiolo@runbox.com>
-Date: Sat, 12 Dec 2026 19:23:17 +0100
-Subject: [PATCH v2 1/5] dt-bindings: input: touchscreen: samsung,s6sy761:
- Introduce reset and mode-switch GPIOs
+Date: Sat, 12 Dec 2026 19:23:18 +0100
+Subject: [PATCH v2 2/5] Input: s6sy761 - Add optional reset GPIO support
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261212-crosshatch_touchscreen-v2-1-fddfb2c4ab62@runbox.com>
+Message-Id: <20261212-crosshatch_touchscreen-v2-2-fddfb2c4ab62@runbox.com>
 References: <20261212-crosshatch_touchscreen-v2-0-fddfb2c4ab62@runbox.com>
 In-Reply-To: <20261212-crosshatch_touchscreen-v2-0-fddfb2c4ab62@runbox.com>
 To: Dmitry Torokhov <dmitry.torokhov@gmail.com>, 
@@ -17,55 +16,87 @@ Cc: linux-input@vger.kernel.org, devicetree@vger.kernel.org,
  linux-arm-msm@vger.kernel.org, David Heidelberg <david@ixit.cz>, 
  Marco Mattiolo <marco.mattiolo@runbox.com>
 X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=openpgp-sha256; l=1030;
+X-Developer-Signature: v=1; a=openpgp-sha256; l=2185;
  i=marco.mattiolo@runbox.com; h=from:subject:message-id;
- bh=IB/tagEcc1He8rJ2Ovhwgs7tnYIS5U+W/JEy8EFwIfo=;
- b=owEBbQKS/ZANAwAKAXOPlyqe18XHAcsmYgBrHZEf59kg6ulB7BPPN0fvEiu7s8Pn2Q6exSlQR
- zGHS4LM3pqJAjMEAAEKAB0WIQQa0L7o5CIZYebcNTFzj5cqntfFxwUCax2RHwAKCRBzj5cqntfF
- x+Y8EACU0/PXXfjJDXajA3Xc/UEE3+nf8s2BDjomfL06Sj3/WH0G5hWjJnFvSu6upqp6wOicxsQ
- eQOhlAxWzWMm6JBzKvfGRebvyfpx8TynQ3D0gg5NGV75dD2LC4hfIF++2KjUZBTe5NOHPtf+qGm
- qD+NBGJaQNWXvRVJ7FYQ0x2Rg9GqUtTaagD+OVle6lyYjGTHlgYSZcO1rFv7j0OdxdobW071LGg
- WLWTh4WJWfusEF/M+iJAdUiHgGOyHywxEHRf0Rab3JBiw13wBkEVlk0M2SBnYQ66N0R7l59RS2U
- WtN7qGKG6tOdh6KENla7WeijLX5Wbx0XG4PtX0xR92xhesWTzr1fu1PFzwYlLEvyS8hsgdtEnQv
- +c7bmHUtrXpH+MIYv4a4IaHukoHj7CKpp/3PQXvkf1PNIG2R8Tt139es9lylBFb5ifMTGNMTyF2
- bzjcM+YpQB2bzMU/QeJ/a6tDsVKrxeBY2LFXbBXZTkZFGBA4fL0MnfuS/uMqsDYVyEf1HwB0Umc
- DLHcqRbkwuu8uD2nVUyunOgF6PQp/1HN5qSPn2E4m14po+dzGpMIdgz+P6IxHoQwjN4mzdsuug5
- tnSqG/q8rmTpiYudZ7wmThwvl1N/YBMcfzz+wena+8gUNB3ULH6k9aRwJOGfxqLAyoaw3pSKWER
- M5QzZD/3IYpuumw==
+ bh=v8IL2Pfch7klV0BxDHtlrGQkhtvc4Xd8g7a/vZzzYOY=;
+ b=owEBbQKS/ZANAwAKAXOPlyqe18XHAcsmYgBrHZEg8DimIHNjVu+N+p2qQkTExwb99D5VazFUB
+ OIlnkIeaeiJAjMEAAEKAB0WIQQa0L7o5CIZYebcNTFzj5cqntfFxwUCax2RIAAKCRBzj5cqntfF
+ x/IiEACoDLbLYTy+ZeJdzLo4q6g1lBUMli7tvh+Znp1SDQBKFJ2J7nMivYU4XvdcTOXNF1U5s1q
+ 9rv1fSejMZPbWRSHwaWLv6uGTIrfVyk7Kdp7oC2CbYsdOTBpnC+MDaE9h4VWQGXbQFrjvwjzmgI
+ Tb5+jPT0a73OO940FR/YiZ3ux5JLfzXvh/+5x7s6ypQyiunVC/m0GfFlakiCG2WYFserF/VQwsi
+ dSz/E4dUtrgEv15Ypnd4Ws1LFUnuGcbOFpcL8QGy2QR7GyQofmA7uKnwRnW3wzqAZysKon8JZuP
+ wpSl1JSL/zkln4NHPuf3EkNfo95EcmkoeWWdWbVV8T+llfdXrnFknzlOGgti5L+oKlWMB1v8t/y
+ s66jyfpG93MeakzNoh8an0l+9AWITeBVeehWKa5BYTEF5SfEOTFFAOYCBuTpoLPBg2/J9PpcU/a
+ TMThe5oYWjGcPxT5e0X/RxTP7lhTEck5DrFQJ2Gra3uyvWS5+RmrZ9Az390YNLEpzKdyl1+9TZR
+ 1SKOmwkSCZstcC/InICPtDuqB3pT9vGHlQ33st8r+GxQd+S8b/UA+k971X0KqMzzNFyGWqOWRs8
+ rbrXQsT///AdAhg1XeHWRShQ3uTp47/N6hiHzHFokwBcpZsj3CvsC1YwUKNLT32DUOkjKemNt5Z
+ ICYo0ZxC4tKkx7Q==
 X-Developer-Key: i=marco.mattiolo@runbox.com; a=openpgp;
  fpr=1AD0BEE8E4221961E6DC3531738F972A9ED7C5C7
 X-Endpoint-Received: by B4 Relay for marco.mattiolo@runbox.com/default with auth_id=1746
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-Pixel 3 XL (google-crosshatch) features this touchscreen using reset and
-mode-switch GPIO pins.
+Add support for an optional "reset-gpios" property. If present, the
+controller is held in reset from probe until its supplies are enabled,
+released before the existing 140 ms boot wait, and put back into reset
+before the supplies are disabled.
 
 Suggested-by: David Heidelberg <david@ixit.cz>
 Signed-off-by: Marco Mattiolo <marco.mattiolo@runbox.com>
 ---
- .../devicetree/bindings/input/touchscreen/samsung,s6sy761.yaml   | 9 +++++++++
- 1 file changed, 9 insertions(+)
+ drivers/input/touchscreen/s6sy761.c | 11 +++++++++++
+ 1 file changed, 11 insertions(+)
 
-diff --git a/Documentation/devicetree/bindings/input/touchscreen/samsung,s6sy761.yaml b/Documentation/devicetree/bindings/input/touchscreen/samsung,s6sy761.yaml
-index 1ffd17af3c53f..0754195a1a7dd 100644
---- a/Documentation/devicetree/bindings/input/touchscreen/samsung,s6sy761.yaml
-+++ b/Documentation/devicetree/bindings/input/touchscreen/samsung,s6sy761.yaml
-@@ -25,6 +25,15 @@ properties:
-   avdd-supply: true
-   vdd-supply: true
+diff --git a/drivers/input/touchscreen/s6sy761.c b/drivers/input/touchscreen/s6sy761.c
+index c6cc5cba577a1..5972a3194a7dc 100644
+--- a/drivers/input/touchscreen/s6sy761.c
++++ b/drivers/input/touchscreen/s6sy761.c
+@@ -6,6 +6,7 @@
  
-+  reset-gpios:
-+    description: Reset GPIO (active-low)
-+    maxItems: 1
-+
-+  mode-switch-gpios:
-+    description:
-+      Switch between touchscreen SLPI and AP mode.
-+    maxItems: 1
-+
- unevaluatedProperties: false
+ #include <linux/unaligned.h>
+ #include <linux/delay.h>
++#include <linux/gpio/consumer.h>
+ #include <linux/i2c.h>
+ #include <linux/input/mt.h>
+ #include <linux/input/touchscreen.h>
+@@ -102,6 +103,7 @@ struct s6sy761_data {
+ 	struct i2c_client *client;
+ 	struct regulator_bulk_data regulators[2];
+ 	struct input_dev *input;
++	struct gpio_desc *reset_gpio;
+ 	struct touchscreen_properties prop;
  
- required:
+ 	u8 data[S6SY761_EVENT_SIZE * S6SY761_EVENT_COUNT];
+@@ -301,6 +303,8 @@ static int s6sy761_power_on(struct s6sy761_data *sdata)
+ 	if (ret)
+ 		return ret;
+ 
++	/* release the optional reset line, then wait for the boot */
++	gpiod_set_value_cansleep(sdata->reset_gpio, 0);
+ 	msleep(140);
+ 
+ 	/* double check whether the touch is functional */
+@@ -395,6 +399,7 @@ static void s6sy761_power_off(void *data)
+ 	if (!sdata->powered_up)
+ 		return;
+ 
++	gpiod_set_value_cansleep(sdata->reset_gpio, 1);
+ 	regulator_bulk_disable(ARRAY_SIZE(sdata->regulators), sdata->regulators);
+ 	sdata->powered_up = false;
+ }
+@@ -425,6 +430,12 @@ static int s6sy761_probe(struct i2c_client *client)
+ 	if (err)
+ 		return err;
+ 
++	sdata->reset_gpio = devm_gpiod_get_optional(&client->dev, "reset",
++						    GPIOD_OUT_HIGH);
++	if (IS_ERR(sdata->reset_gpio))
++		return dev_err_probe(&client->dev, PTR_ERR(sdata->reset_gpio),
++				     "Failed to get reset GPIO\n");
++
+ 	err = devm_add_action_or_reset(&client->dev, s6sy761_power_off, sdata);
+ 	if (err)
+ 		return err;
 
 -- 
 2.53.0
