@@ -1,107 +1,62 @@
-From: James Sawyer <james@jamessawyer.co.uk>
-Date: Sat, 12 Dec 2026 15:39:07 +0000
-Subject: [PATCH net-next] ipv6: do not confirm the neighbour on ICMPv6 PMTU
- updates
+From: Kaan ILGIN <kaanbusiness03@protonmail.com>
+Date: Sat, 12 Dec 2026 19:15:30 +0300
+Subject: [PATCH] ARM: xen: update devicetree binding reference to xen.yaml
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261212-ipv6-pmtu-no-neigh-confirm-v1-1-0f0806286b79@jamessawyer.co.uk>
-X-B4-Tracking: v=1; b=H4sIAAAAAAAC/yXMQQqDMBCF4avIrDvQDDZKr1K60DjqCE5CEkUQ7
- 960Xf68x3dC4iic4FmdEHmXJF5LmFsFbu50YpShNNCdrCFDKGG3GNa8oXpUlmlG53WUuGJr625
- 41K5vGoIChMijHD/8Bcq53I8M7/+Stn5hl782XNcH9TKLaYgAAAA=
-X-Change-ID: 20261212-ipv6-pmtu-no-neigh-confirm-864ad54cb772
-To: David Ahern <dsahern@kernel.org>, Ido Schimmel <idosch@nvidia.com>, 
- "David S. Miller" <davem@davemloft.net>, Eric Dumazet <edumazet@kernel.org>, 
- Jakub Kicinski <kuba@kernel.org>, Paolo Abeni <pabeni@redhat.com>, 
- Willem de Bruijn <willemb@google.com>, Simon Horman <horms@kernel.org>
-Cc: netdev@vger.kernel.org, James Sawyer <james@jamessawyer.co.uk>
-X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1797089948; l=3565;
- i=james@jamessawyer.co.uk; s=20261203; h=from:subject:message-id;
- bh=oIp5hDjwReB3+Hei0kTIZoPZzhH8odcj5oL6noVZeCY=;
- b=7ry4MhTQjEbw38YiwNq1MH1p6CUVQKyAZTay4kaAaxwqzjLeOiOcwcD+OfzQYCVvUV4d0HZM9
- UrK93d2YXRVCrNJj3hRDC68EAX6xQgAxbvlO9NmMuJ3LKzlLNmdNBbu
-X-Developer-Key: i=james@jamessawyer.co.uk; a=ed25519;
- pk=97d0xHacZOmlJXs5Pj8Vv8mVWW2CBNhqBLMVT3VQjis=
-X-Endpoint-Received: by B4 Relay for james@jamessawyer.co.uk/20261203 with auth_id=1733
+Message-Id: <20261212-fix-arm-xen-doc-ref-v1-1-9fc44ca5c012@protonmail.com>
+X-B4-Tracking: v=1; b=H4sIAAAAAAAC/x2MywqAIBAAfyX23IJu0utXooPZVnvIQiEE6d+Tj
+ jMwkyFyEI4wVhkCPxLl8gV0XYE7rN8ZZS0MpKjVpAk3SWjDiYk9rpfDwBs2hrgfnFHdoqGUd5G
+ S/us0v+8H67M7GWUAAAA=
+X-Change-ID: 20261212-fix-arm-xen-doc-ref-342e89c407b1
+To: Stefano Stabellini <sstabellini@kernel.org>, 
+ Russell King <linux@armlinux.org.uk>, "Rob Herring (Arm)" <robh@kernel.org>, 
+ Tejas Mutalikdesai <tejasmutalikdesai@gmail.com>
+Cc: xen-devel@lists.xenproject.org, linux-arm-kernel@lists.infradead.org, 
+ Kaan ILGIN <kaanbusiness03@protonmail.com>
+X-Mailer: b4 0.14.3
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1797092137; l=1220;
+ i=kaanbusiness03@protonmail.com; s=20261212; h=from:subject:message-id;
+ bh=AZGly1YlBTLWPZzLhtOjHsk0+y9dK8GYNrC3Ft5u/ec=;
+ b=7wXelexbsPbEYh0rxU537YEFzL5f7J7CSVFqxByYGRwHR2XZkvwSLuKwwcjZoDoA0PO5kA9xI
+ snRx4h3YByvCqP2JanNQe+dlcitJuWsEKH1s/cDl5BjCz8CpPmx2SFn
+X-Developer-Key: i=kaanbusiness03@protonmail.com; a=ed25519;
+ pk=NHMGNZtXSnIQvzAIImDOo6XPrVDzVfPJzAEqTXSSEt8=
+X-Endpoint-Received: by B4 Relay for kaanbusiness03@protonmail.com/20261212 with auth_id=1856
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-ip6_update_pmtu() passes confirm_neigh = true to __ip6_rt_update_pmtu(),
-which confirms the next hop for the quoted destination before it looks
-at the MTU. ip6_update_pmtu() serves ICMPv6 Packet Too Big messages,
-including the socket-less paths in icmpv6_err() and udpv6_err(), so a
-single forged PTB from anywhere refreshes the neighbour entry of the
-next hop towards any destination its sender chooses. The MTU value does
-not matter: an MTU of 0 confirms the neighbour and then returns.
+Commit 4dbfe5467485 ("dt-bindings: arm: xen: Convert to DT schema")
+converted Documentation/devicetree/bindings/arm/xen.txt to xen.yaml,
+leaving a stale comment reference in arch/arm/xen/enlighten.c.
 
-A genuine Packet Too Big from a router past the next hop does show
-that one of our packets got through it. Nothing here checks that the
-message is genuine or recent, though: its source is not verified and
-the quoted packet is whatever the sender wrote. So it is not the
-forward-progress evidence of RFC 4861 7.3.1, and treating it as such
-defeats Neighbor Unreachability Detection. With two default routers learned
-from Router Advertisements and the preferred one dead, a remote host
-that sends one PTB per second through the other router, quoting an
-ICMPv6 packet from the victim to any off-link address, keeps the dead
-router REACHABLE. The victim never probes it and never fails over.
+Update the comment to point to xen.yaml, fixing the warning reported
+by tools/docs/documentation-file-ref-check.
 
-Measured with r1 preferred and killed at t=10s, and PTBs with MTU 0
-at 1/s until t=100s. The time is when the victim's route moved to r2:
-
-                          no PTB   PTB, inner ICMPv6   PTB, inner nh 59
-  Ubuntu 7.0.0-48         t=36     t=132               t=45
-  net-next                t=45     t=104               t=44
-  net-next + this patch   t=40     t=43                t=43
-
-Without the patch, r1 stays REACHABLE with a confirmed age of 0 for as
-long as the PTBs arrive, and fails over only after they stop.
-
-Commit bd085ef678b2 ("net: add bool confirm_neigh parameter for
-dst_ops.update_pmtu") made the confirm optional because a PMTU update
-alone is no "evidence of successful two-way communication". It turned
-the confirm off for tunnels and kept it for TCP flows, and it set
-ip6_update_pmtu() to true only to keep the previous behaviour. A PTB
-that anyone can forge is no such evidence either. TCP keeps confirming
-through its own update_pmtu call, after its sequence number check, and
-IPv4 does not confirm here at all (ip_rt_update_pmtu() ignores
-confirm_neigh).
-
-Do not confirm the neighbour in ip6_update_pmtu().
-
-Signed-off-by: James Sawyer <james@jamessawyer.co.uk>
+Fixes: 4dbfe5467485 ("dt-bindings: arm: xen: Convert to DT schema")
+Signed-off-by: Kaan ILGIN <kaanbusiness03@protonmail.com>
 ---
-This applies on its own and on top of Vladimir Vdovin's "ipv6: Cache
-pmtu for all paths of a multipath route" v6, which changes the
-exception handling in __ip6_rt_update_pmtu() but not the neighbour
-confirm.
----
- net/ipv6/route.c | 6 +++++-
- 1 file changed, 5 insertions(+), 1 deletion(-)
+ arch/arm/xen/enlighten.c | 2 +-
+ 1 file changed, 1 insertion(+), 1 deletion(-)
 
-diff --git a/net/ipv6/route.c b/net/ipv6/route.c
-index 7abf78b62338..cbfa3dbe3d8e 100644
---- a/net/ipv6/route.c
-+++ b/net/ipv6/route.c
-@@ -3021,8 +3021,12 @@ void ip6_update_pmtu(struct sk_buff *skb, struct net *net, __be32 mtu,
- 	};
- 
- 	dst = ip6_route_output(net, NULL, &fl6);
-+	/* The ICMPv6 error that got us here is not proof that the next hop
-+	 * received anything: its source is not verified, so do not confirm
-+	 * the neighbour.
-+	 */
- 	if (!dst->error)
--		__ip6_rt_update_pmtu(dst, NULL, iph, ntohl(mtu), true);
-+		__ip6_rt_update_pmtu(dst, NULL, iph, ntohl(mtu), false);
- 	dst_release(dst);
+diff --git a/arch/arm/xen/enlighten.c b/arch/arm/xen/enlighten.c
+index 25a0ce3b4584..0b7b7e3417e3 100644
+--- a/arch/arm/xen/enlighten.c
++++ b/arch/arm/xen/enlighten.c
+@@ -251,7 +251,7 @@ static int __init fdt_find_hyper_node(unsigned long node, const char *uname,
  }
- EXPORT_SYMBOL_GPL(ip6_update_pmtu);
+ 
+ /*
+- * see Documentation/devicetree/bindings/arm/xen.txt for the
++ * see Documentation/devicetree/bindings/arm/xen.yaml for the
+  * documentation of the Xen Device Tree format.
+  */
+ void __init xen_early_init(void)
 
 ---
-base-commit: 82560a7ce5dd73a01856b11124e81fd868e7bf54
-change-id: 20261212-ipv6-pmtu-no-neigh-confirm-864ad54cb772
+base-commit: c7e6e95444f8ce006354c276220cbcf1948d086a
+change-id: 20261212-fix-arm-xen-doc-ref-342e89c407b1
 
 Best regards,
---  
-James Sawyer <james@jamessawyer.co.uk>
+-- 
+Kaan ILGIN <kaanbusiness03@protonmail.com>
 
