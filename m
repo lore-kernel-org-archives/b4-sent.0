@@ -1,158 +1,54 @@
 From: Dickson Wu <dickson.wu@certik.com>
-Date: Sat, 12 Dec 2026 05:15:05 +0000
-Subject: [PATCH 6.12.y] neighbour: Enforce min/max to
- NDTPA_INTERVAL_PROBE_TIME_MS.
+Subject: [PATCH 6.18.y 0/2] BPF memory allocator fix for 6.18.y
+Date: Sat, 12 Dec 2026 05:56:16 +0000
+Message-Id: <20261212-bpfmac-618-v1-0-d9ed5ce01370@certik.com>
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261212-neigh-612-v1-1-c49e601093b6@certik.com>
-X-B4-Tracking: v=1; b=H4sIAFjYHGsC/z2N2wrCMBBEf6Xss1vNIiH1V6QPuazNiqSSVFFK/
- 91EwbeZw2FmhcJZuMCpWyHzU4rMqRa168BHmyZGCbUDHUgrUoSJZYpYM5pBG63MEI6kofr3zBd
- 5fbfOoHtF/RvGHy8Pd2W/tKFmOlsYXbbJx4YKp7DM8w0b3/8PYNs+It9/Yp8AAAA=
-X-Change-ID: 20261212-neigh-612-89686189d426
+X-B4-Tracking: v=1; b=H4sIAADiHGsC/0WNwQ6CMBBEf4Xs2aJdSVP8FeKhXRap0UK6aDSEf
+ 7fVg8d5mXmzgnAKLHCqVkj8DBKmmIPeVUCjixdWoc8Z8IBGo0bl5+HuSBltFRK22FpqjtRAHsy
+ Jh/D6yjowtbb1G84/Lg9/ZVqKqTS9E1Y+uUhjQcKxX6bppgrf/x9g2z7w7uRNoQAAAA==
+X-Change-ID: 20261212-bpfmac-618-2c29298c43c4
 To: stable@vger.kernel.org
-Cc: Kuniyuki Iwashima <kuniyu@google.com>, Jakub Kicinski <kuba@kernel.org>, 
- netdev@vger.kernel.org
+Cc: Alexei Starovoitov <ast@kernel.org>, 
+ Kumar Kartikeya Dwivedi <memxor@gmail.com>, 
+ Daniel Borkmann <daniel@iogearbox.net>, Andrii Nakryiko <andrii@kernel.org>, 
+ bpf@vger.kernel.org
 X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1797052504; l=5022;
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1797054977; l=1131;
  i=dickson.wu@certik.com; s=dickson-b4; h=from:subject:message-id;
- bh=djEknda7fIyiR8aI4Dh+xXnhIoIK6nxDiwTJW5hxxxA=;
- b=g251M9iXs6Za72WubbFX79apqt5hVxQQndtS0ulqCEhfYXDRIwcUYnYij0uBiAKAEkqv6ZKqQ
- U4BBV0X+PfkBqO+pm3VzPOqSFZVvsM9k/VwpJw3xcc7Tz1VfpjjpK4R
+ bh=3cS4+rKJTAh/TKPojZFb7mkb8adSRrVpGrfaFsX9aM8=;
+ b=qHIYwGnTKkIqeEatjTauZu1Qe0IipL3h3z8ckv21BxM/uL7owmoIqjg9AKVkVV6EBBo3sWc/P
+ Y8M19xY3ew3DCCxj5QCqmMQ9Q9WBXlCDfCb3mwGsE/zQI3tXyAkR3+Y
 X-Developer-Key: i=dickson.wu@certik.com; a=ed25519;
  pk=fxH7FS4FdojeJSGLJzgKdfO51Rvr4EW30yinj2mc1vg=
 X-Endpoint-Received: by B4 Relay for dickson.wu@certik.com/dickson-b4 with auth_id=1647
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-From: Kuniyuki Iwashima <kuniyu@google.com>
+This backports the fix for CVE-2026-98789 with the upstream helper
+split it builds on. Without it, __free_rcu() can return the Tasks Trace
+callback state to idle while free_by_rcu_ttrace has been refilled, and
+those objects are never freed if the cache does no further bulk work.
 
-commit 6d79b223ec44ada58ad37db42f539b60985a7722 upstream.
-
-NDTPA_INTERVAL_PROBE_TIME_MS sets .type and .min but misses
-.validation_type, so no validation is applied:
-
-  # ynl --family rt-neigh --do setneightbl \
-  --json '{"name": "arp_cache", "parms": {"interval-probe-time-ms": 0}}'
-
-  # ynl --family rt-neigh --dump getneightbl --output-json | \
-  jq '.[] | select(.name == "arp_cache" and has("config"))
-          | .parms["interval-probe-time-ms"]'
-  0
-
-Moreover, nla_get_msecs() uses msecs_to_jiffies(), and u64 is
-silently cast to u32, so a larger value can bypass the min check:
-
-  e.g. 4294967296 == 0x100000000
-
-  # ynl --family rt-neigh --do setneightbl \
-  --json '{"name": "arp_cache", "parms": {"interval-probe-time-ms": 4294967296}}'
-
-  # ynl --family rt-neigh --dump getneightbl --output-json | \
-  jq '.[] | select(.name == "arp_cache" and has("config"))
-          | .parms["interval-probe-time-ms"]'
-  0
-
-msecs_to_jiffies() returns MAX_JIFFY_OFFSET if the value is
-larger than INT_MAX.  Also, INT_MAX ms overflows int NEIGH_VAR()
-when HZ > 1000 (Alpha, MIPS), and passing a negative integer to
-queue_delayed_work(unsigned long delay) causes sign extension,
-which wraps around the expiry time to the past, resulting in it
-being handled as 0 delay in the timer wheel.
-
-Let's use NLA_POLICY_FULL_RANGE() and limit the max to 1 day.
-
-The same max check is applied to sysctl as well.
-
-Note that this controls the probe interval for NTF_MANAGED
-entries, so the max of 1 day is unlikely to break any
-deployments.
-
-Fixes: 211da42eaa45 ("net, neigh: introduce interval_probe_time_ms for periodic probe")
-Signed-off-by: Kuniyuki Iwashima <kuniyu@google.com>
-Reviewed-by: Ido Schimmel <idosch@nvidia.com>
-Link: https://patch.msgid.link/20260909233143.2401847-3-kuniyu@google.com
-Signed-off-by: Jakub Kicinski <kuba@kernel.org>
-[ adapted to 6.12.y: omit absent rt-neigh YAML schema ]
-Signed-off-by: Dickson Wu <dickson.wu@certik.com>
----
-6.12.y has no Documentation/netlink/specs/rt-neigh.yaml, so that hunk
-is left out; the code changes are upstream's.
-
-Tested on v6.12.121: allmodconfig W=1 build of net/core/neighbour.o,
-base vs patched, no new warnings. Under QEMU/KVM, setting
-interval_probe_time_ms to 86400001 is accepted on the base kernel and
-rejected with this patch; 1 and 86400000 are accepted on both.
+Tested on v6.18.67: allmodconfig W=1 builds of kernel/bpf/memalloc.o,
+base vs patched, no new warnings. Under QEMU/KVM, the upstream
+bpf_ma_ttrace callback-progress test leaves an object pending on the
+base kernel and passes with both patches applied.
 
 The backport and the test runs were prepared with AI coding tools
 (OpenAI Codex agents, with review by Claude). I went over the result
 before signing off.
----
- Documentation/networking/ip-sysctl.rst |  2 +-
- net/core/neighbour.c                   | 17 +++++++++++++----
- 2 files changed, 14 insertions(+), 5 deletions(-)
-
-diff --git a/Documentation/networking/ip-sysctl.rst b/Documentation/networking/ip-sysctl.rst
-index bc41d23a3376a..0b0c771e95cdb 100644
---- a/Documentation/networking/ip-sysctl.rst
-+++ b/Documentation/networking/ip-sysctl.rst
-@@ -221,7 +221,7 @@ neigh/default/unres_qlen - INTEGER
- 
- neigh/default/interval_probe_time_ms - INTEGER
- 	The probe interval for neighbor entries with NTF_MANAGED flag,
--	the min value is 1.
-+	the min value is 1, and the max value is 86400000 (1 day).
- 
- 	Default: 5000
- 
-diff --git a/net/core/neighbour.c b/net/core/neighbour.c
-index 172974574f18f..d04266d30c378 100644
---- a/net/core/neighbour.c
-+++ b/net/core/neighbour.c
-@@ -2304,6 +2304,13 @@ static const struct nla_policy nl_neightbl_policy[NDTA_MAX+1] = {
- 	[NDTA_PARMS]		= { .type = NLA_NESTED },
- };
- 
-+#define NTBL_PARM_MS_MAX	(24 * 60 * 60 * MSEC_PER_SEC)
-+
-+static const struct netlink_range_validation nl_ntbl_parm_ms_range = {
-+	.min = 1,
-+	.max = NTBL_PARM_MS_MAX,
-+};
-+
- static const struct nla_policy nl_ntbl_parm_policy[NDTPA_MAX+1] = {
- 	[NDTPA_IFINDEX]			= { .type = NLA_U32 },
- 	[NDTPA_QUEUE_LEN]		= { .type = NLA_U32 },
-@@ -2320,7 +2327,8 @@ static const struct nla_policy nl_ntbl_parm_policy[NDTPA_MAX+1] = {
- 	[NDTPA_ANYCAST_DELAY]		= { .type = NLA_U64 },
- 	[NDTPA_PROXY_DELAY]		= { .type = NLA_U64 },
- 	[NDTPA_LOCKTIME]		= { .type = NLA_U64 },
--	[NDTPA_INTERVAL_PROBE_TIME_MS]	= { .type = NLA_U64, .min = 1 },
-+	[NDTPA_INTERVAL_PROBE_TIME_MS]	= NLA_POLICY_FULL_RANGE(NLA_U64,
-+								&nl_ntbl_parm_ms_range),
- };
- 
- static int neightbl_set(struct sk_buff *skb, struct nlmsghdr *nlh,
-@@ -3631,12 +3639,13 @@ static int neigh_proc_dointvec_ms_jiffies_positive(const struct ctl_table *ctl,
- 						   void *buffer, size_t *lenp, loff_t *ppos)
- {
- 	struct ctl_table tmp = *ctl;
--	int ret;
-+	int ret, min, max;
- 
--	int min = msecs_to_jiffies(1);
-+	min = msecs_to_jiffies(1);
-+	max = msecs_to_jiffies(NTBL_PARM_MS_MAX);
- 
- 	tmp.extra1 = &min;
--	tmp.extra2 = NULL;
-+	tmp.extra2 = &max;
- 
- 	ret = proc_dointvec_ms_jiffies_minmax(&tmp, write, buffer, lenp, ppos);
- 	neigh_proc_update(ctl, write);
 
 ---
-base-commit: 9d1a0a88d90ae4f45ec1a123b0a20ffd35ae54e4
-change-id: 20261212-neigh-612-89686189d426
+Alexei Starovoitov (2):
+      bpf: Factor out __do_call_rcu_ttrace()
+      bpf: Fix objects stuck in free_by_rcu_ttrace
+
+ kernel/bpf/memalloc.c | 57 ++++++++++++++++++++++++++++++++++++++++++---------
+ 1 file changed, 47 insertions(+), 10 deletions(-)
+---
+base-commit: 18432203ad73e7a43af5a25973d8c8f0746a8121
+change-id: 20261212-bpfmac-618-2c29298c43c4
 
 Best regards,
 --  
