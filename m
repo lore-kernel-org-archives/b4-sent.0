@@ -1,82 +1,106 @@
-From: Maoyi Xie <maoyixie.tju@gmail.com>
-Date: Sat, 12 Dec 2026 16:04:27 +0800
-Subject: [PATCH] HID: intel-ish-hid: ipc: Copy only buffer_length bytes in
- _ishtp_read()
+From: Fil Dunsky <filipp.dunsky@gmail.com>
+Subject: [PATCH v5 0/7] PCI: cortina: Add CS7542 PCIe host and PHY support
+Date: Sat, 12 Dec 2026 11:19:48 +0300
+Message-Id: <20261212-b4-cs7542-pcie-v5-0-896fa694d6f6@gmail.com>
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261212-ishtp-read-tail-v1-1-4429d7a746a6@gmail.com>
-X-B4-Tracking: v=1; b=H4sIAAoAHWsC/2WMTQoCMQxGrzJkbWBa1IJXERdpJmMjUoemijDM3
- W116fJ9P28Fk6JicBpWKPJS00du4HYDcKJ8FdSpMfjRH50fA6qlumARmrCS3jEeAgdHfmbZQ3s
- tRWZ9f43ny4/tGW/CtWv6IpIJxkKZU4/+hK2GbfsA+fRta5oAAAA=
-X-Change-ID: 20261207-ishtp-read-tail-b57c71a2fce4
-To: Jiri Kosina <jikos@kernel.org>, 
- Srinivas Pandruvada <srinivas.pandruvada@linux.intel.com>
-Cc: Benjamin Tissoires <bentiss@kernel.org>, 
- Maoyi Xie <maoyixie.tju@gmail.com>, linux-input@vger.kernel.org, 
- Zhang Lixu <lixu.zhang@intel.com>
-X-Mailer: b4 0.15.2
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1797062666; l=1845;
- i=maoyixie.tju@gmail.com; s=20261205; h=from:subject:message-id;
- bh=lOO4ozBvQax0bCH6aIA6E1O8zlhFWUrm0HdqxXkqj9Y=;
- b=Rzc2/hI2bTF0upTo4+CnKAKD5ZYTw1v07AeYskgTDSIbP/ggiPITm83JZt6xWDLlbqwyw5Yh7
- I0xx6/W0oX7BaZSqVd+juVscr5lQyerYn/1w4Y7LDrlz+Xkw9NSYlb+
-X-Developer-Key: i=maoyixie.tju@gmail.com; a=ed25519;
- pk=ydzJ0f1uQvj5L6EhJ06HNQgqdJc9AbK3VpVFt+TW8R8=
-X-Endpoint-Received: by B4 Relay for maoyixie.tju@gmail.com/20261205 with auth_id=1755
+X-B4-Tracking: v=1; b=H4sIAAAAAAAC/33QzW7CMAwA4FdBPpPJcZM05cR7TDs0jguZoEUNq
+ zahvvtSdoCBtqN/Psv2BbKMSTJsVhcYZUo5DX0J7HoFp1G69Hmtvb79xPkjvAufSwagZPYpn4f
+ x64onvfQBITmtqVLBKM61NaROnERNWqEyHMUS6mjQbHfHNh1eeDjCMnyi/zkV3lnftA1HDNI98
+ uqe10+8Kjygq31t2brYPnJz44T2iZvCXUSNOpDX4dfyc/G8b/udqBSXz/x1A5GRyjbsXeNhnr8
+ BIag+8XsBAAA=
+X-Change-ID: 20261123-b4-cs7542-pcie-224e359c8698
+To: Manivannan Sadhasivam <mani@kernel.org>, Vinod Koul <vkoul@kernel.org>, 
+ Rob Herring <robh@kernel.org>, Krzysztof Kozlowski <krzk+dt@kernel.org>, 
+ Conor Dooley <conor+dt@kernel.org>
+Cc: Jingoo Han <jingoohan1@gmail.com>, 
+ Lorenzo Pieralisi <lpieralisi@kernel.org>, 
+ Krzysztof Wilczynski <kwilczynski@kernel.org>, 
+ Bjorn Helgaas <bhelgaas@google.com>, 
+ Neil Armstrong <neil.armstrong@linaro.org>, Stephen Boyd <sboyd@kernel.org>, 
+ Philipp Zabel <p.zabel@pengutronix.de>, linux-pci@vger.kernel.org, 
+ linux-phy@lists.infradead.org, devicetree@vger.kernel.org, 
+ linux-arm-kernel@lists.infradead.org, linux-kernel@vger.kernel.org
+X-Mailer: b4 0.16.0
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1797063589; l=3476;
+ i=filipp.dunsky@gmail.com; s=20260930; h=from:subject:message-id;
+ bh=KwmdSAJDVvrsM8MVtugb5lRSTNbPmZ8H7rtaY9fQaUo=;
+ b=CVRW66iAc/kNNIiUtNQGPOuIeHZ4TFIxI9bkQC19vLx0wklrJBTDFw9o34qw3wrXnB2sJi8DU
+ JX0MxFQkxtoCVunv/vHRzr0Dd27NlnzuxLu+cSQP0uwAaOX4E3IsFpp
+X-Developer-Key: i=filipp.dunsky@gmail.com; a=ed25519;
+ pk=JAYP8e2rJ54DHOmhNtXud8rl1igAaAXoOHxtJmVXI1g=
+X-Endpoint-Received: by B4 Relay for filipp.dunsky@gmail.com/20260930 with auth_id=1085
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-_ishtp_read() copies a fragment from the IPC registers in 32-bit words.
-If the length is not a multiple of 4, the last store writes up to 3
-bytes past buffer_length.
+This series adds the Snow Bush SerDes PHY and the DesignWare PCIe
+host driver used on the Securifi Almond+. The first two patches
+export the common MSI dispatcher and let a host explicitly reuse a
+live link when registering a new Root Port bus.
 
-recv_ishtp_cl_msg() checks only that a client fragment fits in its
-receive buffer. A fragment that reaches the end of the buffer can then
-write past it. This only happens if the buffer size or an earlier
-fragment length is not a multiple of 4.
+On this board both Wi-Fi cards share PERST# with the USB controller
+on the third port. Retraining a Wi-Fi link on host rebind can leave
+the card inaccessible. Resetting all three endpoints also disrupts
+USB storage. The new host driver keeps the two Wi-Fi links active
+when their buses are removed. A rebind recreates the windows and
+interrupt domains and checks for a live link before scanning.
 
-Copy the last partial word with memcpy(), as mei_me_read_slots() does.
+Changes in v5
+- Limit the binding to one Root Port and reject extra properties.
+- Make the examples independent of local clock and reset headers.
+- Use the reset framework for the shared endpoint reset.
+- Mask the application sources before requesting the parent IRQ.
+  Synchronize dispatch before releasing the MSI domain and free the
+  parent IRQ before disposing of the INTx mappings.
+- Use level handling for INTx and leave disabled assertions latched
+  until the child can service them.
+- Reject nonzero Root Port devfn values and arm Link Down after
+  initial training.
 
-Found with a CodeQL-based static analysis tool that we are developing.
-Reproduced in a userspace harness under AddressSanitizer. Not tested on
-hardware.
+The series applies to v7.4-rc6 without board DTS changes. The test
+kernel also included local clock and reset providers. The reduced
+clock v7 series does not supply the three PCIe gates. Their parents
+are still under investigation, so board enablement remains separate.
 
-Fixes: ae02e5d40d5f ("HID: intel-ish-hid: ipc layer")
-Signed-off-by: Maoyi Xie <maoyixie.tju@gmail.com>
----
-I used an LLM to help write the harness and this patch.
----
- drivers/hid/intel-ish-hid/ipc/ipc.c | 9 ++++++++-
- 1 file changed, 8 insertions(+), 1 deletion(-)
+ARM builds and DT binding checks passed. In a RAM boot on Almond+
+I unbound and rebound the two Wi-Fi hosts individually and then
+removed both before binding them in turn. Both radios scanned again.
+All twelve passive scans on ath9k saw networks and INTx activity.
+The xHCI controller on PCIe2 stayed bound throughout 167 direct reads
+with matching checksums and continuing MSI activity.
 
-diff --git a/drivers/hid/intel-ish-hid/ipc/ipc.c b/drivers/hid/intel-ish-hid/ipc/ipc.c
-index 1b2b0e05f7b7..67e5802c7a84 100644
---- a/drivers/hid/intel-ish-hid/ipc/ipc.c
-+++ b/drivers/hid/intel-ish-hid/ipc/ipc.c
-@@ -252,9 +252,16 @@ static int _ishtp_read(struct ishtp_device *dev, unsigned char *buffer,
- 	uint32_t	msg_offs;
- 
- 	msg_offs = IPC_REG_ISH2HOST_MSG + sizeof(struct ishtp_msg_hdr);
--	for (i = 0; i < buffer_length; i += sizeof(uint32_t))
-+	for (i = 0; i + sizeof(uint32_t) <= buffer_length;
-+	     i += sizeof(uint32_t))
- 		*r_buf++ = ish_reg_read(dev, msg_offs + i);
- 
-+	if (i < buffer_length) {
-+		u32 tail = ish_reg_read(dev, msg_offs + i);
-+
-+		memcpy(r_buf, &tail, buffer_length - i);
-+	}
-+
- 	return 0;
- }
- 
+OpenAI Codex helped review the v4 feedback, draft the driver and
+binding changes, prepare this message and run the board tests.
+
+Link to v4: https://lore.kernel.org/all/20261205-b4-cs7542-pcie-v4-0-6d0101b281b4@gmail.com/
 
 ---
-base-commit: 47d0d5ce3cfca63a04eabcbeef7086d06240ff97
-change-id: 20261207-ishtp-read-tail-b57c71a2fce4
+Fil Dunsky (7):
+      PCI: dwc: Export the multiplexed MSI interrupt handler
+      PCI: dwc: Allow a host to reuse a configured link
+      dt-bindings: phy: Describe CS7542 Snow Bush SerDes
+      phy: Add CS7542 PCIe SerDes support
+      dt-bindings: PCI: Describe the CS7542 host controller
+      PCI: cs7542: Add CS7542 PCIe host support
+      MAINTAINERS: Add CS7542 PCIe support
+
+ .../bindings/pci/cortina,cs7542-pcie.yaml          |  165 +++
+ .../bindings/phy/cortina,cs7542-serdes.yaml        |   67 ++
+ MAINTAINERS                                        |   10 +
+ drivers/pci/controller/dwc/Kconfig                 |   12 +
+ drivers/pci/controller/dwc/Makefile                |    1 +
+ drivers/pci/controller/dwc/pcie-cs7542.c           | 1098 ++++++++++++++++++++
+ drivers/pci/controller/dwc/pcie-designware-host.c  |   27 +-
+ drivers/pci/controller/dwc/pcie-designware.h       |    2 +
+ drivers/phy/Kconfig                                |   11 +
+ drivers/phy/Makefile                               |    2 +
+ drivers/phy/phy-cs7542-pcie.c                      |  237 +++++
+ 11 files changed, 1624 insertions(+), 8 deletions(-)
+---
+base-commit: 292ac9b693fa0ccb541abb54c60a8507507ce364
+change-id: 20261123-b4-cs7542-pcie-224e359c8698
 
 Best regards,
--- 
-Maoyi Xie <maoyixie.tju@gmail.com>
+--  
+Fil Dunsky <filipp.dunsky@gmail.com>
 
