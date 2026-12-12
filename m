@@ -1,16 +1,13 @@
 From: Joonho Lee <mynameisjune111@gmail.com>
-Subject: [PATCH v35 00/16] ALSA: virtio: preserve PCM progress
-Date: Sat, 12 Dec 2026 22:42:09 +0900
-Message-Id: <20261212-fix-virtio-snd-recovery-final-v35-0-01f61ec0cdbd@gmail.com>
+Date: Sat, 12 Dec 2026 22:42:10 +0900
+Subject: [PATCH v35 01/16] ALSA: pcm: mark stop-threshold accesses for
+ capture policy sampling
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-X-B4-Tracking: v=1; b=H4sIAAAAAAAA/5XOwU4DIRQF0F9pWPsa4IEzdOV/GBfAvHYwLRiYk
- jbN/HuhLjRxoS7fzeVwb6xQDlTYbnNjmWooIcV2oH7aMD/beCAIUwuY5PJZCIGwDxeoIS8hQYk
- TZPKpUr62PNojKC6sGp3WOIysGR+Z2oPHB69vn3c5u3fyS0d7w9lC4LKNfu5RSeem7lOGSJelF
- +ZQlpSvj4kVZZf+uqbVgYMio81gCIX0L4eTDcetTyfW51TE/3nYPIHWoLKTJk8/PPXlST786qn
- mjcI47ZA7qc13b13XO/XX3g2gAQAA
-X-Change-ID: 20261113-fix-virtio-snd-recovery-final-401a48b55378
+Message-Id: <20261212-fix-virtio-snd-recovery-final-v35-1-01f61ec0cdbd@gmail.com>
+References: <20261212-fix-virtio-snd-recovery-final-v35-0-01f61ec0cdbd@gmail.com>
+In-Reply-To: <20261212-fix-virtio-snd-recovery-final-v35-0-01f61ec0cdbd@gmail.com>
 To: linux-sound@vger.kernel.org, 
  Anton Yakovlev <anton.yakovlev@opensynergy.com>, 
  Matias Ezequiel Vara Larsen <mvaralar@redhat.com>
@@ -20,104 +17,86 @@ Cc: tiwai@suse.com, perex@perex.cz, mst@redhat.com,
  linux-doc@vger.kernel.org, Takashi Iwai <tiwai@suse.de>, 
  Joonho Lee <mynameisjune111@gmail.com>
 X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1797082948; l=4887;
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1797082948; l=3320;
  i=mynameisjune111@gmail.com; s=default; h=from:subject:message-id;
- bh=T6S+kRj1GPeNSOqeXqwRzSWnQEcvCNFWBRN2TgHAd0g=;
- b=w7+OnSWvzgnJ5TkU7AUZ4ULYBFd4DmTwZB1MNCEgZybrAwAoLJjh/6AzChqYtQzssZJoL96IO
- Lq1jwrncrQcC1lVy1wJpKEDZKJkZok1HDhVP75KIPBTZDFKH1nLxsl5
+ bh=ROL0PxjCeVZJvH91pjqVNt0Y7BiRSO7cGeXGvabAiZg=;
+ b=RojGlqw7rjzW2XQt3tz6pUH7ATVqgXTk+CUG23GeCm5uUzWRWugZfMHkiloRdirjoViWSqTL+
+ VlqlZ08t22nBRi0DiBJnY9R5WTW2Q3Jf/B+cLSJRI/c3SKpx36+etKs
 X-Developer-Key: i=mynameisjune111@gmail.com; a=ed25519;
  pk=wqkZdvfcC8g8fDi6f0Y58LlaXIo+ubf6Y/9Lr9yhshc=
 X-Endpoint-Received: by B4 Relay for mynameisjune111@gmail.com/default with auth_id=1508
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-This revision rebases v34 on sound.git for-next at
-efcfa2959d6236d42e12f37349d456c92d97c15e, including Yuho Choi's
-reset-before-cancel change. It keeps the queue lifetime work around that
-ordering and folds the confirmed v34 review fixes into their introducing
-patches.
+The staged virtio-snd capture path needs to sample stop_threshold from
+completion context to distinguish free-running capture from bounded
+capture. Software parameters can update this field while capture runs.
 
-Patches 1-3 add the ALSA core helpers for partial progress and RESET.
-Patches 4-9 handle virtio-snd PCM and control request ownership. Patches
-10-12 implement staged capture and keep RELEASE/reprepare on PAUSE as an
-opt-in option. Patches 13-16 handle playback progress and late control
-replies. The period-work priority change is left out after loaded QEMU
-runs showed no stable benefit.
+Mark the runtime stop-threshold assignments with WRITE_ONCE and the proc
+sw_params read with READ_ONCE. This pairs the assignments with the driver's
+staged-capture policy sampling.
 
-The new capture path gives a stream with no RX request a turn on a small
-shared virtqueue and starts a new empty-completion window after native
-PAUSE. It uses request-owned DMA pages. Playback RESET returns -EBUSY
-while TX still owns buffer pages; userspace can retry when TX completes.
-The previous path returned success and the next write hit XRUN in the
-forced QEMU test.
+These annotations do not provide a transaction for the entire sw_params
+update. The driver serializes its cached policy and accounting with its
+own substream lock.
 
-All 16 patches apply and build in order on the stated base with ARM64
-W=1 for ALSA core, OSS and virtio-snd. The final-tree ARM64 QEMU Image
-passed 14 normal-IRQ cases covering 2/3 capture streams, RW/MMAP,
-late START, STOP/reopen and full-ring reads. After native PAUSE, the
-first new empty RX completion is accepted despite old in-flight audio;
-a later empty completion after new audio reports XRUN. KASAN and lockdep
-cover timeout, unbind/rebind and 60-second PM freeze/restore. A kprobe
-read a late PCM_INFO response SG after its caller returned -ETIMEDOUT;
-playback and capture recovered without a KASAN report.
-
-With VZ and the built-in microphone, 70-second RW and MMAP recordings
-and their three-second reopens contained nonzero audio in each of the
-73 measured seconds. Two earlier MMAP runs ended without a reopen result;
-five paired v34/v35 quick runs each passed, leaving the cause unclear.
-On VZ, native PAUSE resume failed in both v34 and this revision (MMAP
-stalled; RW returned -EIO). The opt-in PAUSE path passed its short test.
-In an AirPods run, macOS reported loss of the Bluetooth input route
-during recording.
-
-The QEMU tests use synthetic audio. Real NOMMU and noncoherent DMA
-hardware and 32-bit jiffies wrap remain untested. ALSA core's linked
-playback DRAIN START-error return/rollback policy is a separate issue.
-
-AI coding assistants helped with analysis, patch assembly and test
-harnesses.
-
+Signed-off-by: Joonho Lee <mynameisjune111@gmail.com>
 ---
-Joonho Lee (16):
-      ALSA: pcm: mark stop-threshold accesses for capture policy sampling
-      ALSA: pcm: report partial progress under the stream lock
-      ALSA: pcm: add an optional reset operation under the stream lock
-      ALSA: virtio: propagate playback send failures through ACK
-      ALSA: virtio: Recover PCM state after a failed start
-      ALSA: virtio: Retain queued messages through device reset
-      ALSA: virtio: bound PCM transfers and retain DMA buffers
-      ALSA: virtio: Keep control payloads alive through DMA completion
-      ALSA: virtio: bound control message timeouts
-      ALSA: virtio: use request-owned capture and serialize recovery
-      ALSA: virtio: add opt-in capture pause by release and reprepare
-      docs: describe virtio-sound capture options
-      ALSA: virtio: reject invalid playback completions
-      ALSA: pcm: add an explicit application pointer to indirect playback transfer
-      ALSA: virtio: preserve playback progress across pause and buffer access
-      ALSA: virtio: settle PCM control state from late replies
+ sound/core/oss/pcm_oss.c | 2 +-
+ sound/core/pcm.c         | 3 ++-
+ sound/core/pcm_native.c  | 5 +++--
+ 3 files changed, 6 insertions(+), 4 deletions(-)
 
- Documentation/admin-guide/kernel-parameters.txt |   14 +
- Documentation/sound/alsa-configuration.rst      |   37 +
- include/sound/pcm-indirect.h                    |   24 +-
- include/sound/pcm.h                             |   34 +-
- sound/core/oss/pcm_oss.c                        |    2 +-
- sound/core/pcm.c                                |    3 +-
- sound/core/pcm_lib.c                            |   74 +-
- sound/core/pcm_native.c                         |   68 +-
- sound/virtio/virtio_card.c                      |  173 +-
- sound/virtio/virtio_card.h                      |   16 +
- sound/virtio/virtio_ctl_msg.c                   |  461 ++++-
- sound/virtio/virtio_ctl_msg.h                   |   41 +-
- sound/virtio/virtio_kctl.c                      |  109 +-
- sound/virtio/virtio_pcm.c                       |  110 +-
- sound/virtio/virtio_pcm.h                       |  197 +-
- sound/virtio/virtio_pcm_msg.c                   | 1012 +++++++++-
- sound/virtio/virtio_pcm_ops.c                   | 2258 +++++++++++++++++++++--
- 17 files changed, 4268 insertions(+), 365 deletions(-)
----
-base-commit: efcfa2959d6236d42e12f37349d456c92d97c15e
-change-id: 20261113-fix-virtio-snd-recovery-final-401a48b55378
+diff --git a/sound/core/oss/pcm_oss.c b/sound/core/oss/pcm_oss.c
+index 5588d21d6..b31cac4ec 100644
+--- a/sound/core/oss/pcm_oss.c
++++ b/sound/core/oss/pcm_oss.c
+@@ -3009,7 +3009,7 @@ static int snd_pcm_oss_mmap(struct file *file, struct vm_area_struct *area)
+ 	       runtime->oss.mmap_bytes);
+ #endif
+ 	/* In mmap mode we never stop */
+-	runtime->stop_threshold = runtime->boundary;
++	WRITE_ONCE(runtime->stop_threshold, runtime->boundary);
+ 
+  unlock:
+ 	mutex_unlock(&runtime->oss.params_lock);
+diff --git a/sound/core/pcm.c b/sound/core/pcm.c
+index da285358e..b1722a75d 100644
+--- a/sound/core/pcm.c
++++ b/sound/core/pcm.c
+@@ -422,7 +422,8 @@ static void snd_pcm_substream_proc_sw_params_read(struct snd_info_entry *entry,
+ 	snd_iprintf(buffer, "period_step: %u\n", runtime->period_step);
+ 	snd_iprintf(buffer, "avail_min: %lu\n", runtime->control->avail_min);
+ 	snd_iprintf(buffer, "start_threshold: %lu\n", runtime->start_threshold);
+-	snd_iprintf(buffer, "stop_threshold: %lu\n", runtime->stop_threshold);
++	snd_iprintf(buffer, "stop_threshold: %lu\n",
++		    READ_ONCE(runtime->stop_threshold));
+ 	snd_iprintf(buffer, "silence_threshold: %lu\n", runtime->silence_threshold);
+ 	snd_iprintf(buffer, "silence_size: %lu\n", runtime->silence_size);
+ 	snd_iprintf(buffer, "boundary: %lu\n", runtime->boundary);
+diff --git a/sound/core/pcm_native.c b/sound/core/pcm_native.c
+index 4f7af9e2d..e84207e7d 100644
+--- a/sound/core/pcm_native.c
++++ b/sound/core/pcm_native.c
+@@ -884,7 +884,7 @@ static int snd_pcm_hw_params(struct snd_pcm_substream *substream,
+ 	runtime->period_step = 1;
+ 	runtime->control->avail_min = runtime->period_size;
+ 	runtime->start_threshold = 1;
+-	runtime->stop_threshold = runtime->buffer_size;
++	WRITE_ONCE(runtime->stop_threshold, runtime->buffer_size);
+ 	runtime->silence_threshold = 0;
+ 	runtime->silence_size = 0;
+ 	runtime->boundary = runtime->buffer_size;
+@@ -1076,7 +1076,8 @@ static int snd_pcm_sw_params(struct snd_pcm_substream *substream,
+ 		runtime->period_step = params->period_step;
+ 		runtime->control->avail_min = params->avail_min;
+ 		runtime->start_threshold = params->start_threshold;
+-		runtime->stop_threshold = params->stop_threshold;
++		/* Drivers may sample the stop policy from completion context. */
++		WRITE_ONCE(runtime->stop_threshold, params->stop_threshold);
+ 		runtime->silence_threshold = params->silence_threshold;
+ 		runtime->silence_size = params->silence_size;
+ 		params->boundary = runtime->boundary;
 
-Best regards,
---  
-Joonho Lee <mynameisjune111@gmail.com>
+-- 
+Git-157)
 
