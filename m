@@ -1,177 +1,105 @@
-From: Christopher Lusk <clusk@northecho.dev>
-Date: Sat, 12 Dec 2026 09:02:19 -0500
-Subject: [PATCH] generic: kill a truncate just before it zeroes the EOF
- block
+From: Joachim Eastwood <joachim.eastwood@gmail.com>
+Subject: [PATCH v5 0/3] arm64: dts: rockchip: fix hdmi on
+ rk3588-h96-max-v58
+Date: Sat, 12 Dec 2026 15:24:57 +0100
+Message-Id: <20261212-dw-hdmi-qp-bridge_attach-v5-0-7cd2428bc15c@gmail.com>
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261212-generic-kill-zeroing-v1-1-8d0a02d26aba@northecho.dev>
-X-B4-Tracking: v=1; b=H4sIAAAAAAAA/x3MQQqDMBAF0KsMf+2ACZImuUrpQnQaByWWCRRRv
- Huh7wDvQhNTach0weSrTfeKTK4jTMtYi7DOyATf++B8n7hIFdOJV902PsV2rYVDjDEN6SEuBnS
- Ej8lbj3/7fN33Dx3EZeFmAAAA
-X-Change-ID: 20261209-generic-kill-zeroing-68889497e186
-To: Zorro Lang <zlang@kernel.org>, fstests@vger.kernel.org
-Cc: linux-ext4@vger.kernel.org, linux-xfs@vger.kernel.org, 
- Christoph Hellwig <hch@infradead.org>, Zhang Yi <yi.zhang@huawei.com>, 
- Christopher Lusk <clusk@northecho.dev>
-X-Mailer: b4 0.14.3
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1797084140; l=4917;
- i=clusk@northecho.dev; s=20261128; h=from:subject:message-id;
- bh=tVWIOVA+q7Iejp/TDaATvW/+LBtwiyYL4PYnEexA8jg=;
- b=2yhD0iJbxC0Yx7QndahZcGEXbSzx6cLo+Wcaew1f18+VZWg/RH7Ec9iTpkIZxfskTm5MPoP6Z
- 66eaTUYyWRDD9exLR29TJdSa4ivCw22zV1zR8cx8H+XwqnCfJbzN8w2
-X-Developer-Key: i=clusk@northecho.dev; a=ed25519;
- pk=ZM3GLuxrIQN40dt+s1cLwHjpuFeiMfiEYnQ/qyYhVGo=
-X-Endpoint-Received: by B4 Relay for clusk@northecho.dev/20261128 with auth_id=1681
+X-B4-Tracking: v=1; b=H4sIAAAAAAAC/33N3UrEMBCG4VtZcmxkkulPukfeh4hMkmkbsds1q
+ VVZeu+mK2JZsIcfzDzvRSSOgZM4Hi4i8hxSGE95lHcH4Xo6dSyDz1to0JVSqpT+Q/Z+CPLtLG0
+ MvuNnmiZyvSR0TYFUkEMU+f0cuQ2fV/rx6Wend/vCblq99aIPaRrj17U9q/XuN2P+z8xKgmSso
+ dFgXd3iQzdQeL134yDWzKz/IA1qB9IZIgCHrBFMY24h3EL1DoQZAmO8J92UnttbqNhACnagIkN
+ tZSyZ2lYItIWWZfkGaKxl260BAAA=
+X-Change-ID: 20261115-dw-hdmi-qp-bridge_attach-a3c943a4ac33
+To: Heiko Stuebner <heiko@sntech.de>, Linus Walleij <linusw@kernel.org>, 
+ Rob Herring <robh@kernel.org>, Krzysztof Kozlowski <krzk+dt@kernel.org>, 
+ Conor Dooley <conor+dt@kernel.org>, Alexey Charkov <alchark@gmail.com>, 
+ Viktor Oreshkin <imselfish@stek29.rocks>
+Cc: devicetree@vger.kernel.org, linux-arm-kernel@lists.infradead.org, 
+ linux-rockchip@lists.infradead.org, linux-gpio@vger.kernel.org, 
+ devicetree@vger.kernel.org, linux-arm-kernel@lists.infradead.org, 
+ linux-rockchip@lists.infradead.org, 
+ Joachim Eastwood <joachim.eastwood@gmail.com>
+X-Mailer: b4 0.15.2
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1797085526; l=3098;
+ i=joachim.eastwood@gmail.com; s=20260701; h=from:subject:message-id;
+ bh=+9Y/52QCDU1W3nj9wPgKwFdhCmkK7p/xkKXZhfIFdVU=;
+ b=yywzHmYclb+llIAFNwNnM/20KkcBGjuFMX3356z+wdRPPq2uxVtOqowqyE9oh25FOX8uIkCgf
+ IrfVoT0hOkKCroKv3NE3zO9X6ZpW/s0mZoPuxSVplcnGlFtl70BpmZX
+X-Developer-Key: i=joachim.eastwood@gmail.com; a=ed25519;
+ pk=ZN/8xWtdYaSd5oEfloYSZ1a+/ri0n0VZqjlEeHlbXFU=
+X-Endpoint-Received: by B4 Relay for joachim.eastwood@gmail.com/20260701 with auth_id=846
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-With -o buffered_iomap, ext4 zeroes the tail of the EOF block through
-iomap_zero_range(), which fails with -EINTR when a fatal signal is
-pending, and ext4_setattr() reports that as a filesystem error.
+This patch series is an attempt to fix the broken HDMI out on the H96
+MAX V58 board. On this board the on-chip DDC controller doesn't manage
+to read the EDID with the default pinctrl settings on the scl pin. The
+root cause of this is not known.
 
-Suspend the dm-delay device so the EOF block's writeback stays in
-flight, start a truncate into that block, and SIGKILL it while ext4
-waits for the writeback in truncate_pagecache(), just before it zeroes.
-The filesystem must stay writable, the data below the new size must be
-intact, and fsck must pass.
+It was noted in the original submission of H96 MAX V58 [1] that HDMI was
+untested but was assumed to be working. This is not the case.
 
-Without the fix, ext4 with buffered_iomap fails every run ("EXT4-fs
-error ... in ext4_setattr: error 4"); with it, it passes. ext4 without
-buffered_iomap and xfs pass either way.
+Patch 1: Document input-schmitt-disable property in rockchip,pinctrl.yaml
+Patch 2: Fix HDMI by disable Schmitt trigger input on scl DDC bus to
+         make EDID read work.
+Patch 3: Enable HDMI sound on the board.
 
-Signed-off-by: Christopher Lusk <clusk@northecho.dev>
+Tested on both an old Samsung TV and a more recent LG.
+
+Also note that there is no schematics for H96 MAX V58 so it's not
+possible to see where they screwed up the design. No other board in
+mainline require this type of workaround.
+
+Based on linux-rockchip v7.5-armsoc/dts64 branch.
+
+[1]: https://lore.kernel.org/all/20250108-rk3588-h96-max-v58-v2-0-522301b905d6@gmail.com/
+
+Signed-off-by: Joachim Eastwood <joachim.eastwood@gmail.com>
 ---
-Reproducer for "iomap: don't stop zeroing for a fatal signal" (v4):
-https://lore.kernel.org/r/20261212-b4-ext4-eintr-v4-0-08bf52277046@northecho.dev
+Changes in v5:
+- Explicitly disable Schmitt trigger (Sashiko)
+  This is done to guard against boot loaders that may have turn it on.
+- Add tested-by to patch 2 and 3 (Viktor)
+  Note that I have kept Viktors tested-by on patch 2 even though the
+  patch is changed since the end result is the same.
+- Link to v4: https://patch.msgid.link/20261210-dw-hdmi-qp-bridge_attach-v4-0-f68ba87b630a@gmail.com
 
-The test and this message were drafted with LLM assistance; I reviewed,
-tested and edited them.
----
- tests/generic/816     | 101 ++++++++++++++++++++++++++++++++++++++++++++++++++
- tests/generic/816.out |   2 +
- 2 files changed, 103 insertions(+)
+Changes in v4:
+- Use label override on scl pin (Heiko and Sashiko)
+- Turns out that pull-up is not what makes the DDC bus work. Just
+  removing Schmitt trigger input makes it possible to read the EDID.
+  There is obviously something wrong with the signal integrity on the
+  DDC bus on this board.
+- Link to v3: https://patch.msgid.link/20261207-dw-hdmi-qp-bridge_attach-v3-0-088dda295def@gmail.com
 
-diff --git a/tests/generic/816 b/tests/generic/816
-new file mode 100755
-index 0000000..4f8a1d1
---- /dev/null
-+++ b/tests/generic/816
-@@ -0,0 +1,101 @@
-+#! /bin/bash
-+# SPDX-License-Identifier: GPL-2.0
-+# Copyright (c) 2026 Christopher Lusk.  All Rights Reserved.
-+#
-+# FS QA Test 816
-+#
-+# Kill a shrinking truncate while it waits for the writeback of the EOF
-+# block. ext4 waits there (in truncate_pagecache()) before it zeroes the
-+# tail of that block, so the fatal signal is pending when it zeroes. The
-+# truncate may fail or complete, but the filesystem must stay writable, the
-+# data below the new size must be intact, and fsck must pass.
-+#
-+# ext4 mounted with -o buffered_iomap reported the -EINTR that
-+# iomap_zero_range() returned for a pending fatal signal as a filesystem
-+# error; other configurations are controls.
-+#
-+. ./common/preamble
-+_begin_fstest auto quick rw
-+
-+_fixed_by_kernel_commit xxxxxxxxxxxx \
-+	"iomap: don't stop zeroing for a fatal signal"
-+
-+_cleanup()
-+{
-+	# Only wait for the truncate if its writeback can complete.
-+	if $DMSETUP_PROG resume $DELAY_NAME > /dev/null 2>&1 &&
-+	   [ -n "$pid" ]; then
-+		kill -KILL $pid > /dev/null 2>&1
-+		wait > /dev/null 2>&1
-+	fi
-+	cd /
-+	rm -f $tmp.*
-+	_cleanup_delay > /dev/null 2>&1
-+}
-+
-+. ./common/dmdelay
-+
-+_require_scratch
-+_require_dm_target delay
-+_require_xfs_io_command "sync_range"
-+
-+echo "Silence is golden"
-+
-+_scratch_mkfs >> $seqres.full 2>&1
-+_init_delay
-+_mount_delay
-+
-+file=$SCRATCH_MNT/file
-+$XFS_IO_PROG -f -c "pwrite -S 0x58 0 8192" -c fsync $file >> $seqres.full
-+
-+# Dirty the file again and start its writeback with the device suspended, so
-+# that the writeback stays in flight until the device is resumed.
-+$XFS_IO_PROG -c "pwrite -S 0x59 0 8192" $file >> $seqres.full
-+$DMSETUP_PROG suspend --nolockfs $DELAY_NAME || _fail "suspend failed"
-+$XFS_IO_PROG -c "sync_range -w 0 8192" $file || _fail "sync_range failed"
-+
-+# Shrink the file to a size inside the first block. The truncate waits for
-+# that block's writeback; kill it while it waits.
-+$XFS_IO_PROG -c "truncate 100" $file &
-+pid=$!
-+for ((i = 0; i < 100; i++)); do
-+	state=$($AWK_PROG '{ print $3 }' /proc/$pid/stat 2> /dev/null)
-+	[ "$state" = D ] && break
-+	sleep 0.1
-+done
-+echo "truncate state after $i polls: $state" >> $seqres.full
-+[ "$state" = D ] || _fail "the truncate did not block on the writeback"
-+# bash reports the killed job when it reaps it, so keep that in $seqres.full.
-+{
-+	kill -KILL $pid
-+	killed=$?
-+	$DMSETUP_PROG resume $DELAY_NAME
-+	resumed=$?
-+	[ $resumed = 0 ] && wait $pid
-+} >> $seqres.full 2>&1
-+[ $resumed = 0 ] || _fail "resume failed"
-+pid=
-+[ $killed = 0 ] || _fail "kill failed"
-+
-+size=$(stat -c %s $file)
-+echo "size after the killed truncate: $size" >> $seqres.full
-+case $size in
-+100|8192) ;;
-+*) echo "unexpected size $size" ;;
-+esac
-+
-+# The filesystem must still take writes.
-+$XFS_IO_PROG -f -c "pwrite -S 0x5a 0 4096" -c fsync $SCRATCH_MNT/after \
-+	>> $seqres.full || echo "write after the killed truncate failed"
-+
-+# The data below the new size must be intact.
-+_unmount_delay
-+_mount_delay
-+[ "$(head -c 100 $file | tr -d Y | wc -c)" = 0 ] || \
-+	echo "data below EOF changed"
-+
-+_unmount_delay
-+_cleanup_delay
-+
-+status=0
-+exit
-diff --git a/tests/generic/816.out b/tests/generic/816.out
-new file mode 100644
-index 0000000..a9d8f94
---- /dev/null
-+++ b/tests/generic/816.out
-@@ -0,0 +1,2 @@
-+QA output created by 816
-+Silence is golden
+Changes in v3:
+- Drop DRM patches since its possible to use dw-hdmi-qp internal i2c.
+  Thanks to Viktor Oreshkin for figuring out this.
+- Add patch to enable pull-ups on scl/sda.
+- Link to v2: https://patch.msgid.link/20261201-dw-hdmi-qp-bridge_attach-v2-0-a00c3e230898@gmail.com
+
+Changes in v2:
+- Select DRM_DISPLAY_CONNECTOR in Kconfig to prevent a possible eternal
+  probe defer (Sashiko).
+- Rebased on drm misc next
+- Link to v1: https://patch.msgid.link/20261118-dw-hdmi-qp-bridge_attach-v1-0-e370920bc7f3@gmail.com
 
 ---
-base-commit: 51346b3cce8c5a8b60b1ad890fa8773b558d0369
-change-id: 20261209-generic-kill-zeroing-68889497e186
+Joachim Eastwood (3):
+      dt-bindings: pinctrl: rockchip: Add input-schmitt-disable property
+      arm64: dts: rockchip: fix hdmi ddc on rk3588-h96-max-v58
+      arm64: dts: rockchip: enable hdmi sound on rk3588-h96-max-v58
+
+ .../devicetree/bindings/pinctrl/rockchip,pinctrl.yaml       |  2 ++
+ arch/arm64/boot/dts/rockchip/rk3588-h96-max-v58.dts         | 13 +++++++++++++
+ arch/arm64/boot/dts/rockchip/rockchip-pinconf.dtsi          |  7 +++++++
+ 3 files changed, 22 insertions(+)
+---
+base-commit: 3130811628a9e030116ea98c9802da48f3a0ba19
+change-id: 20261115-dw-hdmi-qp-bridge_attach-a3c943a4ac33
 
 Best regards,
--- 
-Christopher Lusk <clusk@northecho.dev>
+--  
+Joachim Eastwood <joachim.eastwood@gmail.com>
 
