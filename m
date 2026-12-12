@@ -1,153 +1,195 @@
 From: Dickson Wu <dickson.wu@certik.com>
-Date: Sat, 12 Dec 2026 16:27:46 +0000
-Subject: [PATCH 6.12.y 2/2] drm/v3d: Serialize the scheduler timeout
- handlers
+Date: Sat, 12 Dec 2026 16:46:29 +0000
+Subject: [PATCH 6.6.y] net: usb: ipheth: fix carrier_work UAF on disconnect
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
-Content-Transfer-Encoding: 8bit
-Message-Id: <20261212-v3d-612-v1-2-7c9ae84142aa@certik.com>
-References: <20261212-v3d-612-v1-0-7c9ae84142aa@certik.com>
-In-Reply-To: <20261212-v3d-612-v1-0-7c9ae84142aa@certik.com>
+Content-Transfer-Encoding: 7bit
+Message-Id: <20261212-iphwq-66-v1-1-d9736d638845@certik.com>
+X-B4-Tracking: v=1; b=H4sIAGR6HWsC/zWMywrCMBAAf6Xs2VQTcSn+ivSQx8asSFKT+qL03
+ 00UjzMMs0ChzFTg2C2Q6cGFU6wgNx3YoOOZBLvKoHYKpZJK8BSeN4Eo9n5QB6dJ+gGh5lMmz6/
+ v6gTYY/+G8afL3VzIzm3TQqMLCZN1tKGpQtHNKV1F89v/Htb1Ayx6nPecAAAA
+X-Change-ID: 20261212-iphwq-66-3f825dae1f86
 To: stable@vger.kernel.org
-Cc: mcanal@igalia.com, mwen@igalia.com, itoral@igalia.com, 
- dri-devel@lists.freedesktop.org
+Cc: doruk@0sec.ai, kuba@kernel.org, netdev@vger.kernel.org, 
+ linux-usb@vger.kernel.org
 X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1797092864; l=5388;
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1797093988; l=6621;
  i=dickson.wu@certik.com; s=dickson-b4; h=from:subject:message-id;
- bh=hDcdFN21DLT2kWaAqlRq90Ig+PDMGJAkWPh54exZVZE=;
- b=wR6HNfXcpPREM+JZ9lx2lkUQLFbbGC74kZWap8H0CNRmNaUx8/etyW4A9wTFN3fvVC/PvYc1s
- FkaTCldjwR6AiUoJ48kVYtwZz4R5/95qQj4bqpl6mHcRV7Zmj+qjdfe
+ bh=KdF79yo7OEPca487f61SZ2tb1RBwDFA4TP6pbvrwpN4=;
+ b=sSEHjTRSblZeCaXkONLf3xkWF2bI5yDotqc1+QWq06CSH3mgaS4ALolig9MDqDfypQSZhB4hw
+ ta9kGwxpKcbB/6DQW+36siAaXpJlaKO1cx/oxi4z3svgSYC0QXDSJuL
 X-Developer-Key: i=dickson.wu@certik.com; a=ed25519;
  pk=fxH7FS4FdojeJSGLJzgKdfO51Rvr4EW30yinj2mc1vg=
 X-Endpoint-Received: by B4 Relay for dickson.wu@certik.com/dickson-b4 with auth_id=1647
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-From: Maíra Canal <mcanal@igalia.com>
+From: Doruk Tan Ozturk <doruk@0sec.ai>
 
-commit 4da94744707b27a3ae1197bdd7127da4505dc5b1 upstream.
+commit fde39b8a521780391fb4e5bda2c0aa4928947f12 upstream.
 
-V3D exposes several independent hardware queues (BIN, RENDER, TFU and
-CSD) but has only a single, global reset. A timeout on any one queue
-therefore has to stop, reset and restart the schedulers of every other
-queue as well. That makes concurrent timeout handlers unsafe.
+ipheth_sndbulk_callback() re-arms the carrier-check work on any
+non-zero URB status:
 
-`reset_lock` was never able to make them safe, as a driver-side lock can
-only cover the driver's &drm_sched_backend_ops.timedout_job callback.
-The scheduler handles the timed out job and its pending list around that
-callback, outside of the driver's control, so a global reset triggered
-by one queue can still interfere with another queue that is in the
-middle of handling a timeout of its own.
+	else
+		schedule_delayed_work(&dev->carrier_work, 0);
 
-Consequently, if a reset happens in the CSD queue while a CL-intensive
-application is running, the global reset stops and restarts the CL
-queue's scheduler while that queue is handling a timeout of its own. As
-drm_sched_stop() and drm_sched_start() subtract and add the credits of
-every job sitting on the pending list of the scheduler they are called
-on, and as the CL queue's handler concurrently takes its job off that
-same list and puts it back, the stop and the start no longer see the
-same set of jobs. The CL queue is left with more credits in flight than
-its limit:
+Nothing ties that to the interface being up, so the work can be armed
+again after ipheth_close() has already drained it, and stay armed
+until the netdev whose private area embeds it is freed.
 
-[  327.302739] ------------[ cut here ]------------
-[  327.302744] WARNING: CPU: 2 PID: 43 at drivers/gpu/drm/scheduler/sched_main.c:102 drm_sched_run_job_work+0x238/0x4d0 [gpu_sched]
-[  327.302884] CPU: 2 UID: 0 PID: 43 Comm: kworker/u16:1 Not tainted 6.18.39-v8-16k+ #3 PREEMPT
-[  327.302889] Hardware name: Raspberry Pi 5 Model B Rev 1.0 (DT)
-[  327.302893] Workqueue: v3d_bin drm_sched_run_job_work [gpu_sched]
-[  327.302984] Call trace:
-[  327.302987]  drm_sched_run_job_work+0x238/0x4d0 [gpu_sched] (P)
-[  327.302997]  process_scheduled_works+0x180/0x3d0
-[  327.303010]  worker_thread+0x268/0x3e8
-[  327.303016]  kthread+0x140/0x250
-[  327.303022]  ret_from_fork+0x10/0x20
-[  327.303031] ---[ end trace 0000000000000000 ]---
+On unplug with a TX URB in flight, ipheth_disconnect() drains the work
+through unregister_netdev() -> ipheth_close() ->
+cancel_delayed_work_sync() and only then calls ipheth_kill_urbs().
+usb_kill_urb() completes the in-flight TX URB with -ENOENT, so
+ipheth_sndbulk_callback() runs after the drain and re-arms
+carrier_work.
 
-From that point on, the credit count of the CL queue is broken, causing
-a complete GPU hang and UI freeze.
+The same completion also re-arms the work if the interface is only
+brought down while a TX URB is in flight, and
+ipheth_carrier_check_work() then keeps re-queueing itself once a
+second. unregister_netdev() does not call ipheth_close() for an
+already-down interface, so nothing drains it on the later unplug
+either.
 
-The DRM scheduler already provides a mechanism to serialize the timeout
-handlers of different schedulers: an ordered workqueue passed as
-drm_sched_init()'s @timeout_wq parameter. By default, each scheduler
-queues its timeout work on the system workqueue, which runs the handlers
-concurrently. Give all of the queues a shared ordered workqueue instead,
-as recommended by the DRM scheduler documentation for hardware that has
-distinct queues but resets globally.
+In both cases free_netdev() frees the netdev while carrier_work is
+still pending, and ipheth_carrier_check_work() dereferences freed
+memory.
 
-Cc: stable@vger.kernel.org # 6.15
-Reviewed-by: Iago Toral Quiroga <itoral@igalia.com>
-Link: https://patch.msgid.link/20260728-v3d-order-global-reset-v1-1-e47be838158d@igalia.com
-Signed-off-by: Maíra Canal <mcanal@igalia.com>
+Tie the work to the interface state instead of chasing the completion:
+disable it in ipheth_close() and enable it in ipheth_open(), so a
+schedule_delayed_work() from the URB completion is a no-op whenever
+the interface is not up. disable_delayed_work_sync() also waits for a
+running instance, so it fully replaces the cancel_delayed_work_sync()
+it takes the place of. The work starts out disabled in ipheth_probe()
+so the enable/disable counts balance from the first open.
+
+Reproduced under KASAN on linux-next (next-20260731) with dummy_hcd and
+raw-gadget standing in for the device, driving the second path above (the
+interface is already down, so unregister_netdev() does not call
+ipheth_close()): 15 of 15 unpatched boots report a slab-use-after-free in
+__run_timers(), freed by ipheth_disconnect() and re-armed from
+ipheth_sndbulk_callback() via queue_delayed_work_on(). The
+same trigger on a kernel differing only by this patch reports 0 of 15,
+and the carrier check still functions across open/close cycles.
+
+The reproducer needs an attached USB device that stops draining bulk OUT,
+plus a link down and unplug, driven as root. It is not a privilege
+boundary crossing and no exploit primitive was developed.
+
+Found by 0sec (https://0sec.ai).
+
+Fixes: bb1b40c7cb86 ("usbnet: ipheth: prevent TX queue timeouts when device not ready")
+Cc: stable@vger.kernel.org
+Signed-off-by: Doruk Tan Ozturk <doruk@0sec.ai>
+Link: https://patch.msgid.link/20260802120602.42595-1-doruk@0sec.ai
+Signed-off-by: Jakub Kicinski <kuba@kernel.org>
+[ adapted to 6.6.y: serialize TX rearming with close on old workqueues ]
 Signed-off-by: Dickson Wu <dickson.wu@certik.com>
 ---
-Upstream tagged this for 6.15, where 35e4079bf1a2 ("drm/v3d: Add job
-to pending list if the reset was skipped") brought in the race. 6.12.y
-has had that change since 6.12.29 as a5f162727b91, so it is affected
-too. Applies cleanly.
+6.6.y has no disable_delayed_work()/enable_delayed_work(), so this
+keeps upstream's open/close gate with a flag under a spinlock instead:
+ipheth_close() clears it before cancel_delayed_work_sync(),
+ipheth_open() sets it before arming the work, and the TX error path
+only re-arms the work while it is set. The flag starts cleared in the
+zeroed netdev allocation.
 
-Tested on v6.12.121: allmodconfig W=1 build (COMPILE_TEST, DRM_V3D=m)
-of drivers/gpu/drm/v3d, base vs patched, no new warnings. Boots under
-QEMU/KVM; the guest has no V3D device, so the timeout path itself is
-build-only.
+Tested on v6.6.164: W=1 builds of drivers/net/usb/ipheth.o with
+CONFIG_USB_IPHETH=y, base vs patched, no new warnings. Base and patched
+kernels boot under QEMU/KVM with the driver registered; no device was
+attached, so the disconnect race itself was not reproduced.
 
 The backport and the test runs were prepared with AI coding tools
 (OpenAI Codex agents, with review by Claude). I went over the result
 before signing off.
+---
+ drivers/net/usb/ipheth.c | 23 +++++++++++++++++++----
+ 1 file changed, 19 insertions(+), 4 deletions(-)
 
- drivers/gpu/drm/v3d/v3d_drv.h   | 6 ++++++
- drivers/gpu/drm/v3d/v3d_sched.c | 9 ++++++++-
- 2 files changed, 14 insertions(+), 1 deletion(-)
-
-diff --git a/drivers/gpu/drm/v3d/v3d_drv.h b/drivers/gpu/drm/v3d/v3d_drv.h
-index a15a17a4dbc6e..cf2b8f24b96cc 100644
---- a/drivers/gpu/drm/v3d/v3d_drv.h
-+++ b/drivers/gpu/drm/v3d/v3d_drv.h
-@@ -167,6 +167,12 @@ struct v3d_dev {
- 	 */
- 	struct mutex reset_lock;
- 
-+	/* Ordered workqueue shared by every queue's scheduler timeout work.
-+	 * V3D reset is global to all queues, so the timeout handlers must not
-+	 * run concurrently.
-+	 */
-+	struct workqueue_struct *reset_wq;
-+
- 	/* Lock taken when creating and pushing the GPU scheduler
- 	 * jobs, to keep the sched-fence seqnos in order.
- 	 */
-diff --git a/drivers/gpu/drm/v3d/v3d_sched.c b/drivers/gpu/drm/v3d/v3d_sched.c
-index 2dd678fd86071..d5e48ad63f159 100644
---- a/drivers/gpu/drm/v3d/v3d_sched.c
-+++ b/drivers/gpu/drm/v3d/v3d_sched.c
-@@ -875,6 +875,7 @@ v3d_queue_sched_init(struct v3d_dev *v3d, const struct drm_sched_backend_ops *op
- 		.num_rqs = DRM_SCHED_PRIORITY_COUNT,
- 		.credit_limit = 1,
- 		.timeout = msecs_to_jiffies(500),
-+		.timeout_wq = v3d->reset_wq,
- 		.dev = v3d->drm.dev,
- 	};
- 
-@@ -889,9 +890,13 @@ v3d_sched_init(struct v3d_dev *v3d)
+diff --git a/drivers/net/usb/ipheth.c b/drivers/net/usb/ipheth.c
+index a19789b571905..b181425acc9f2 100644
+--- a/drivers/net/usb/ipheth.c
++++ b/drivers/net/usb/ipheth.c
+@@ -113,6 +113,8 @@ struct ipheth_device {
+ 	u8 bulk_in;
+ 	u8 bulk_out;
+ 	struct delayed_work carrier_work;
++	spinlock_t carrier_lock; /* protects carrier_work_enabled */
++	bool carrier_work_enabled;
+ 	bool confirmed_pairing;
+ 	int (*rcvbulk_callback)(struct urb *urb);
+ 	size_t rx_buf_len;
+@@ -339,6 +341,7 @@ static void ipheth_rcvbulk_callback(struct urb *urb)
+ static void ipheth_sndbulk_callback(struct urb *urb)
  {
- 	int ret;
+ 	struct ipheth_device *dev;
++	unsigned long flags;
+ 	int status = urb->status;
  
-+	v3d->reset_wq = alloc_ordered_workqueue("v3d_reset", 0);
-+	if (!v3d->reset_wq)
-+		return -ENOMEM;
-+
- 	ret = v3d_queue_sched_init(v3d, &v3d_bin_sched_ops, V3D_BIN, "v3d_bin");
- 	if (ret)
--		return ret;
-+		goto fail;
+ 	dev = urb->context;
+@@ -352,11 +355,14 @@ static void ipheth_sndbulk_callback(struct urb *urb)
+ 		dev_err(&dev->intf->dev, "%s: urb status: %d\n",
+ 		__func__, status);
  
- 	ret = v3d_queue_sched_init(v3d, &v3d_render_sched_ops, V3D_RENDER,
- 				   "v3d_render");
-@@ -934,4 +939,6 @@ v3d_sched_fini(struct v3d_dev *v3d)
- 		if (v3d->queue[q].sched.ready)
- 			drm_sched_fini(&v3d->queue[q].sched);
- 	}
-+
-+	destroy_workqueue(v3d->reset_wq);
+-	if (status == 0)
++	if (status == 0) {
+ 		netif_wake_queue(dev->net);
+-	else
+-		// on URB error, trigger immediate poll
+-		schedule_delayed_work(&dev->carrier_work, 0);
++	} else {
++		spin_lock_irqsave(&dev->carrier_lock, flags);
++		if (dev->carrier_work_enabled)
++			schedule_delayed_work(&dev->carrier_work, 0);
++		spin_unlock_irqrestore(&dev->carrier_lock, flags);
++	}
  }
+ 
+ static int ipheth_carrier_set(struct ipheth_device *dev)
+@@ -478,6 +484,7 @@ static int ipheth_open(struct net_device *net)
+ {
+ 	struct ipheth_device *dev = netdev_priv(net);
+ 	struct usb_device *udev = dev->udev;
++	unsigned long flags;
+ 	int retval = 0;
+ 
+ 	usb_set_interface(udev, IPHETH_INTFNUM, IPHETH_ALT_INTFNUM);
+@@ -490,6 +497,9 @@ static int ipheth_open(struct net_device *net)
+ 	if (retval)
+ 		return retval;
+ 
++	spin_lock_irqsave(&dev->carrier_lock, flags);
++	dev->carrier_work_enabled = true;
++	spin_unlock_irqrestore(&dev->carrier_lock, flags);
+ 	schedule_delayed_work(&dev->carrier_work, IPHETH_CARRIER_CHECK_TIMEOUT);
+ 	return retval;
+ }
+@@ -497,8 +507,12 @@ static int ipheth_open(struct net_device *net)
+ static int ipheth_close(struct net_device *net)
+ {
+ 	struct ipheth_device *dev = netdev_priv(net);
++	unsigned long flags;
+ 
+ 	netif_stop_queue(net);
++	spin_lock_irqsave(&dev->carrier_lock, flags);
++	dev->carrier_work_enabled = false;
++	spin_unlock_irqrestore(&dev->carrier_lock, flags);
+ 	cancel_delayed_work_sync(&dev->carrier_work);
+ 	return 0;
+ }
+@@ -632,6 +646,7 @@ static int ipheth_probe(struct usb_interface *intf,
+ 		dev->rcvbulk_callback = ipheth_rcvbulk_callback_ncm;
+ 	}
+ 
++	spin_lock_init(&dev->carrier_lock);
+ 	INIT_DELAYED_WORK(&dev->carrier_work, ipheth_carrier_check_work);
+ 
+ 	retval = ipheth_alloc_urbs(dev);
 
--- 
-2.43.0
+---
+base-commit: 5988c32aec6c8c13172e7cbec889a6f68e1baf6c
+change-id: 20261212-iphwq-66-3f825dae1f86
+
+Best regards,
+--  
+Dickson Wu <dickson.wu@certik.com>
 
