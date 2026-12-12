@@ -1,77 +1,93 @@
 From: Fil Dunsky <filipp.dunsky@gmail.com>
-Subject: [PATCH RFC 0/2] mtd: Keep the owner pinned during device callbacks
- and review unregister
-Date: Sat, 12 Dec 2026 09:30:03 +0300
-Message-Id: <20261212-mtd-callbacks-v1-0-66268d573fdc@gmail.com>
+Date: Sat, 12 Dec 2026 09:30:04 +0300
+Subject: [PATCH RFC 1/2] mtd: Hold the owner across the device callbacks
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-X-B4-Tracking: v=1; b=H4sIAAAAAAAC/6tWKk4tykwtVrJSqFYqSi3LLM7MzwNyDHUUlJIzE
- vPSU3UzU4B8JSMDIzNDI0Mj3dySFN3kxJycpMTk7GJd47S01CRLo0TDpOQUJaCegqLUtMwKsHn
- RSkFuzkqxEMHi0qSs1OQSkElKtbUAc2bdWnYAAAA=
-X-Change-ID: 20261212-mtd-callbacks-3ffeb92a1bcd
+Message-Id: <20261212-mtd-callbacks-v1-1-66268d573fdc@gmail.com>
+References: <20261212-mtd-callbacks-v1-0-66268d573fdc@gmail.com>
+In-Reply-To: <20261212-mtd-callbacks-v1-0-66268d573fdc@gmail.com>
 To: Miquel Raynal <miquel.raynal@bootlin.com>, 
  Richard Weinberger <richard@nod.at>, Vignesh Raghavendra <vigneshr@ti.com>
 Cc: James Hilliard <james.hilliard1@gmail.com>, 
  linux-mtd@lists.infradead.org
 X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1797057003; l=2284;
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1797057003; l=1998;
  i=filipp.dunsky@gmail.com; s=20260930; h=from:subject:message-id;
- bh=NyZDMUzdAW17vP4rbDOr4SSCMnfMI4zYwiQfqsimazY=;
- b=b/hfOS7nMssmjR2Ay/I2TCot3KvlTOf40DiXiEKI3GxbZWEVT9phQTQ1HBNF74GJr4UtpwwWd
- vjaUYHiXf9eAVh/9PokuI60TlZksEik12ibw1saFuBBWyvdDyoIsmpj
+ bh=ijXDVSvRF1/rmQPpA5yPOVKkCYFsfVMs3ry8g7VpQXs=;
+ b=f6hZbR1TilsZ+f4069nxvVIXD7YreBxQ+3IIiU946U/6UtQHgaKd9Y2MMxEd2zP9EqRIsra8H
+ 7r7bdvKpTHzBLBgTL407U8t/vkGg1AUwRT1GUIXsy1rsFLU/gxykRCi
 X-Developer-Key: i=filipp.dunsky@gmail.com; a=ed25519;
  pk=JAYP8e2rJ54DHOmhNtXud8rl1igAaAXoOHxtJmVXI1g=
 X-Endpoint-Received: by B4 Relay for filipp.dunsky@gmail.com/20260930 with auth_id=1085
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-This RFC grew out of the CS7542 NAND review [1] and the discussion
-about retaining an MTD object across unbind [2]. The controller has
-managed hardware resources. An open partition can keep a separate
-reference to the chip state until the last close.
+An MTD driver may release its last private reference in _put_device().
+Pin its module before invoking _get_device() and save the owner for the
+matching put after _put_device() returns. This keeps both callbacks in
+live code and avoids reading master after the driver can free it.
 
-Patch 1 moves the existing module reference around both driver
-callbacks. This lets a driver drop its last private reference in
-_put_device() without having to manage a second module reference in
-the callback. The driver still has to stop I/O before its registers
-and clocks go away. Is this the right contract for these hooks?
+Link: https://lore.kernel.org/all/sashiko-outbox-258556@kernel.org/
 
-Patch 2 is a separate question about error handling. When removing a
-partition returns -ENODEV, the partition walk continues, but the
-caller skips removal of the registered master. Should we finish that
-step and preserve the partition error, or treat a missing partition
-as an invariant violation? I have no reproducer for a missing entry
-in normal use. This path was tested with an injected return value.
-
-Neither patch changes virtual concatenation or converts drivers away
-from managed resources.
-
-Testing on v7.4-rc6 included ARM builds and a host harness compiled
-with GCC and Clang. It exercised the three MTD core functions with
-stubbed module, reference and unregister operations, including failed
-gets and the two partitioned-master settings. On a Securifi Almond+
-the combined RAM kernel with the local CS7542 driver removed and
-restored 16 read-only partitions. Samples from two partitions matched
-after rebind. All files were closed before unbind on the board.
-
-OpenAI Codex helped review the lifetime rules, draft the changes and
-this message, and run the build, harness and board checks.
-
-[1] https://lore.kernel.org/all/sashiko-outbox-258556@kernel.org/
-[2] https://lore.kernel.org/all/878q26k5g0.fsf@bootlin.com/
-
+Signed-off-by: Fil Dunsky <filipp.dunsky@gmail.com>
 ---
-Fil Dunsky (2):
-      mtd: Hold the owner across the device callbacks
-      mtd: Finish removing the master if a partition was already absent
+ drivers/mtd/mtdcore.c | 21 +++++++++++----------
+ 1 file changed, 11 insertions(+), 10 deletions(-)
 
- drivers/mtd/mtdcore.c | 35 ++++++++++++++++++++---------------
- 1 file changed, 20 insertions(+), 15 deletions(-)
----
-base-commit: 292ac9b693fa0ccb541abb54c60a8507507ce364
-change-id: 20261212-mtd-callbacks-3ffeb92a1bcd
+diff --git a/drivers/mtd/mtdcore.c b/drivers/mtd/mtdcore.c
+index b170c3144ca8..9140898bf2c0 100644
+--- a/drivers/mtd/mtdcore.c
++++ b/drivers/mtd/mtdcore.c
+@@ -1330,18 +1330,18 @@ EXPORT_SYMBOL_GPL(get_mtd_device);
+ int __get_mtd_device(struct mtd_info *mtd)
+ {
+ 	struct mtd_info *master = mtd_get_master(mtd);
++	struct module *owner = master->owner;
+ 	int err;
+ 
++	if (!try_module_get(owner))
++		return -ENODEV;
++
+ 	if (master->_get_device) {
+ 		err = master->_get_device(master);
+-		if (err)
++		if (err) {
++			module_put(owner);
+ 			return err;
+-	}
+-
+-	if (!try_module_get(master->owner)) {
+-		if (master->_put_device)
+-			master->_put_device(master);
+-		return -ENODEV;
++		}
+ 	}
+ 
+ 	while (mtd) {
+@@ -1435,6 +1435,7 @@ EXPORT_SYMBOL_GPL(put_mtd_device);
+ void __put_mtd_device(struct mtd_info *mtd)
+ {
+ 	struct mtd_info *master = mtd_get_master(mtd);
++	struct module *owner = master->owner;
+ 
+ 	while (mtd) {
+ 		/* kref_put() can relese mtd, so keep a reference mtd->parent */
+@@ -1448,11 +1449,11 @@ void __put_mtd_device(struct mtd_info *mtd)
+ 	if (IS_ENABLED(CONFIG_MTD_PARTITIONED_MASTER))
+ 		kref_put(&master->refcnt, mtd_device_release);
+ 
+-	module_put(master->owner);
+-
+-	/* must be the last as master can be freed in the _put_device */
++	/* _put_device() can free master. */
+ 	if (master->_put_device)
+ 		master->_put_device(master);
++
++	module_put(owner);
+ }
+ EXPORT_SYMBOL_GPL(__put_mtd_device);
+ 
 
-Best regards,
---  
-Fil Dunsky <filipp.dunsky@gmail.com>
+-- 
+2.53.0
 
