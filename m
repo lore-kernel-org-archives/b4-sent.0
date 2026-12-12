@@ -1,10 +1,11 @@
 From: Christopher Lusk <clusk@northecho.dev>
-Date: Sat, 12 Dec 2026 08:58:03 -0500
-Subject: [PATCH RFC v4 1/3] iomap: add iomap_zero_range_killable()
+Date: Sat, 12 Dec 2026 08:58:04 -0500
+Subject: [PATCH RFC v4 2/3] ntfs3, ntfs: extend the initialized size with
+ iomap_zero_range_killable()
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261212-b4-ext4-eintr-v4-1-08bf52277046@northecho.dev>
+Message-Id: <20261212-b4-ext4-eintr-v4-2-08bf52277046@northecho.dev>
 References: <20261212-b4-ext4-eintr-v4-0-08bf52277046@northecho.dev>
 In-Reply-To: <20261212-b4-ext4-eintr-v4-0-08bf52277046@northecho.dev>
 To: Christian Brauner <brauner@kernel.org>, Theodore Ts'o <tytso@mit.edu>, 
@@ -22,129 +23,70 @@ Cc: Christoph Hellwig <hch@infradead.org>, Michal Hocko <mhocko@suse.com>,
  linux-xfs@vger.kernel.org, linux-fsdevel@vger.kernel.org, 
  linux-mm@kvack.org, gfs2@lists.linux.dev, ntfs3@lists.linux.dev, 
  ntfs@lists.linux.dev, exfat@lists.linux.dev, 
- Christopher Lusk <clusk@northecho.dev>
+ Sashiko <sashiko-bot@kernel.org>, Christopher Lusk <clusk@northecho.dev>
 X-Mailer: b4 0.14.3
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1797083892; l=4148;
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1797083892; l=2023;
  i=clusk@northecho.dev; s=20261128; h=from:subject:message-id;
- bh=HpxsiFQnLfUnj/JFlvqWVy5Ol/U4QP4yIYaBAZ8cQbM=;
- b=k3HbQPkcAnDO8M5Xhkf0U485LpjOelyCcGi7GlAiAkOIZKRK6n+bxMrqNWeWHjt2b+SWvvzKH
- YLHxnupsarlCcbm3ldl5cke4R40EJ7X0sthxQlW/N2DzAVDC7VY8slB
+ bh=FzELzQKBDZsOY5b5AQRY9NfJmo0lI19eTh6BvNlNgNQ=;
+ b=B9rErLeS8SPhiG4wCP4Glyej2jpRCytEQ1O4VEb26rTYBxG0vNBa2XlGkowFvNuuZUw7XmSIQ
+ 8XwW0enWhbCD4sg/5CV7VpVl+DEK28qnwN+sfVAlPVCrV6UhWPxpLRH
 X-Developer-Key: i=clusk@northecho.dev; a=ed25519;
  pk=ZM3GLuxrIQN40dt+s1cLwHjpuFeiMfiEYnQ/qyYhVGo=
 X-Endpoint-Received: by B4 Relay for clusk@northecho.dev/20261128 with auth_id=1681
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-Add a variant of iomap_zero_range() whose zeroing stops with -EINTR
-when a fatal signal is pending. It sets a new iter flag,
-IOMAP_KILLABLE.
+ntfs3's ntfs_extend_initialized_size() and ntfs's
+__ntfs_extend_initialized_size() zero from the initialized size up to
+a write or mmap past it. Where the blocks are allocated, iomap zeroes
+all of them, and the range is as large as the user makes it; from mmap
+this runs under mmap_write_lock.
 
-No change yet: iomap_write_begin() already stops zeroing for a fatal
-signal.
+Use the killable variant so that this zeroing still stops for a fatal
+signal after the next patch. No functional change on its own.
 
-Suggested-by: Christoph Hellwig <hch@infradead.org>
+Reported-by: Sashiko <sashiko-bot@kernel.org>
+Closes: https://sashiko.dev/#/patchset/20261209-b4-ext4-eintr-v3-1-9257e6d3c8ef@northecho.dev?part=1
 Signed-off-by: Christopher Lusk <clusk@northecho.dev>
 ---
- fs/iomap/buffered-io.c | 34 +++++++++++++++++++++++++++++-----
- fs/iomap/trace.h       |  3 ++-
- include/linux/iomap.h  |  4 ++++
- 3 files changed, 35 insertions(+), 6 deletions(-)
+ fs/ntfs/inode.c | 8 ++++----
+ fs/ntfs3/file.c | 5 +++--
+ 2 files changed, 7 insertions(+), 6 deletions(-)
 
-diff --git a/fs/iomap/buffered-io.c b/fs/iomap/buffered-io.c
-index 25915c0f5e1c..9bf7eed9b2b8 100644
---- a/fs/iomap/buffered-io.c
-+++ b/fs/iomap/buffered-io.c
-@@ -1767,17 +1767,17 @@ iomap_fill_dirty_folios(
- }
- EXPORT_SYMBOL_GPL(iomap_fill_dirty_folios);
+diff --git a/fs/ntfs/inode.c b/fs/ntfs/inode.c
+index b799e6668a69..9a66b22882c7 100644
+--- a/fs/ntfs/inode.c
++++ b/fs/ntfs/inode.c
+@@ -2594,10 +2594,10 @@ static int __ntfs_extend_initialized_size(struct inode *vi,
+ 		truncate_pagecache_range(vi, old_init_size, clear_size - 1);
  
--int
--iomap_zero_range(struct inode *inode, loff_t pos, loff_t len, bool *did_zero,
--		iomap_iter_next_fn next,
--		const struct iomap_write_ops *write_ops, void *private)
-+static int
-+__iomap_zero_range(struct inode *inode, loff_t pos, loff_t len, bool *did_zero,
-+		iomap_iter_next_fn next, const struct iomap_write_ops *write_ops,
-+		void *private, unsigned int flags)
- {
- 	struct folio_batch fbatch;
- 	struct iomap_iter iter = {
- 		.inode		= inode,
- 		.pos		= pos,
- 		.len		= len,
--		.flags		= IOMAP_ZERO,
-+		.flags		= IOMAP_ZERO | flags,
- 		.private	= private,
- 		.fbatch		= &fbatch,
- 	};
-@@ -1816,8 +1816,32 @@ iomap_zero_range(struct inode *inode, loff_t pos, loff_t len, bool *did_zero,
+ 		if (old_init_size < offset) {
+-			err = iomap_zero_range(vi, old_init_size,
+-					       offset - old_init_size,
+-					       NULL, ntfs_seek_iomap_next,
+-					       &ntfs_iomap_folio_ops, NULL);
++			err = iomap_zero_range_killable(vi, old_init_size,
++					offset - old_init_size,
++					NULL, ntfs_seek_iomap_next,
++					&ntfs_iomap_folio_ops, NULL);
+ 			if (err)
+ 				goto out;
+ 		}
+diff --git a/fs/ntfs3/file.c b/fs/ntfs3/file.c
+index 6c84a3e1c7fe..9866c2e1b055 100644
+--- a/fs/ntfs3/file.c
++++ b/fs/ntfs3/file.c
+@@ -318,8 +318,9 @@ static int ntfs_extend_initialized_size(struct file *file,
+ 		return 0;
  	}
- 	return ret;
- }
-+
-+int
-+iomap_zero_range(struct inode *inode, loff_t pos, loff_t len, bool *did_zero,
-+		iomap_iter_next_fn next,
-+		const struct iomap_write_ops *write_ops, void *private)
-+{
-+	return __iomap_zero_range(inode, pos, len, did_zero, next, write_ops,
-+			private, 0);
-+}
- EXPORT_SYMBOL_GPL(iomap_zero_range);
  
-+/*
-+ * Like iomap_zero_range(), but a fatal signal stops the zeroing with -EINTR.
-+ * For callers that zero a range as large as the user makes it, such as up to
-+ * an initialized size, and that can back out when the zeroing fails.
-+ */
-+int
-+iomap_zero_range_killable(struct inode *inode, loff_t pos, loff_t len,
-+		bool *did_zero, iomap_iter_next_fn next,
-+		const struct iomap_write_ops *write_ops, void *private)
-+{
-+	return __iomap_zero_range(inode, pos, len, did_zero, next, write_ops,
-+			private, IOMAP_KILLABLE);
-+}
-+EXPORT_SYMBOL_GPL(iomap_zero_range_killable);
-+
- int
- iomap_truncate_page(struct inode *inode, loff_t pos, bool *did_zero,
- 		iomap_iter_next_fn next,
-diff --git a/fs/iomap/trace.h b/fs/iomap/trace.h
-index d36a77b854aa..9b7f8a8255bb 100644
---- a/fs/iomap/trace.h
-+++ b/fs/iomap/trace.h
-@@ -104,7 +104,8 @@ DEFINE_RANGE_EVENT(iomap_zero_iter);
- 	{ IOMAP_UNSHARE,	"UNSHARE" }, \
- 	{ IOMAP_DAX,		"DAX" }, \
- 	{ IOMAP_ATOMIC,		"ATOMIC" }, \
--	{ IOMAP_DONTCACHE,	"DONTCACHE" }
-+	{ IOMAP_DONTCACHE,	"DONTCACHE" }, \
-+	{ IOMAP_KILLABLE,	"KILLABLE" }
- 
- #define IOMAP_F_FLAGS_STRINGS \
- 	{ IOMAP_F_NEW,		"NEW" }, \
-diff --git a/include/linux/iomap.h b/include/linux/iomap.h
-index 78a1b7603a4f..59b76b3a5481 100644
---- a/include/linux/iomap.h
-+++ b/include/linux/iomap.h
-@@ -212,6 +212,7 @@ struct iomap_write_ops {
- #endif /* CONFIG_FS_DAX */
- #define IOMAP_ATOMIC		(1 << 9) /* torn-write protection */
- #define IOMAP_DONTCACHE		(1 << 10)
-+#define IOMAP_KILLABLE		(1 << 11) /* zeroing stops for a fatal signal */
- 
- /*
-  * Return the existing mapping at pos, or reserve space starting at pos for up
-@@ -454,6 +455,9 @@ unsigned int iomap_fill_dirty_folios(struct iomap_iter *iter, loff_t *start,
- int iomap_zero_range(struct inode *inode, loff_t pos, loff_t len,
- 		bool *did_zero, iomap_iter_next_fn next,
- 		const struct iomap_write_ops *write_ops, void *private);
-+int iomap_zero_range_killable(struct inode *inode, loff_t pos, loff_t len,
-+		bool *did_zero, iomap_iter_next_fn next,
-+		const struct iomap_write_ops *write_ops, void *private);
- int iomap_truncate_page(struct inode *inode, loff_t pos, bool *did_zero,
- 		iomap_iter_next_fn next,
- 		const struct iomap_write_ops *write_ops, void *private);
+-	err = iomap_zero_range(inode, valid, new_valid - valid, NULL,
+-			       ntfs_iomap_next, &ntfs_iomap_folio_ops, NULL);
++	err = iomap_zero_range_killable(inode, valid, new_valid - valid, NULL,
++					ntfs_iomap_next, &ntfs_iomap_folio_ops,
++					NULL);
+ 	if (err) {
+ 		ni->i_valid = valid;
+ 		ntfs_inode_warn(inode,
 
 -- 
 2.56.1
