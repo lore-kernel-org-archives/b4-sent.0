@@ -1,15 +1,13 @@
 From: Felix Marti <felixmarti@microsoft.com>
-Subject: [PATCH net 0/4] net: mctp: fix bound-socket lookup race and netdev
- register rollback
-Date: Sat, 12 Dec 2026 10:32:25 +0100
-Message-Id: <20261212-net-mctp-core-v1-0-3c9878fbb4fd@microsoft.com>
+Date: Sat, 12 Dec 2026 10:32:26 +0100
+Subject: [PATCH net 1/4] net: mctp: pin bound socket with
+ refcount_inc_not_zero() in lookup
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-X-B4-Tracking: v=1; b=H4sIAAAAAAAA/yWM0QqCQBBFf0XucwPOgGv1K9GDrpON0Cq7awTiv
- 7vV47ncczYkjaYJ12pD1Lclm0MBPlXwzy6MSjYUhtTiWFgoaKaXzwv5OSrJxZ25bTrH/YDiLFE
- f9vn1bihX3P9jWvtJff6WsO8Ht9InKXYAAAA=
-X-Change-ID: 20261212-net-mctp-core-2968175a61bd
+Message-Id: <20261212-net-mctp-core-v1-1-3c9878fbb4fd@microsoft.com>
+References: <20261212-net-mctp-core-v1-0-3c9878fbb4fd@microsoft.com>
+In-Reply-To: <20261212-net-mctp-core-v1-0-3c9878fbb4fd@microsoft.com>
 To: Jeremy Kerr <jk@codeconstruct.com.au>, 
  Matt Johnston <matt@codeconstruct.com.au>, 
  "David S. Miller" <davem@davemloft.net>, Eric Dumazet <edumazet@kernel.org>, 
@@ -18,64 +16,107 @@ To: Jeremy Kerr <jk@codeconstruct.com.au>,
 Cc: netdev@vger.kernel.org, linux-kernel@vger.kernel.org, 
  Felix Marti <felixmarti@microsoft.com>, stable@vger.kernel.org
 X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1797067948; l=2447;
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1797067948; l=3496;
  i=felixmarti@microsoft.com; s=20261211; h=from:subject:message-id;
- bh=0Kln+cOFmKtOSiVRSrQVIQj+vE7OBbgZVFziWJ9vhug=;
- b=z2GGYZNJqJE9CBAOvEbeQ/CuZ/tZPFIRYiWNTweop8wInhtk/K+ccLxBMOAvZazVkT+wjWV4V
- VU07ai5YcyZAZ+c7Sa2j66XPQxheknUnsFr6bFgMk9/i3mrTfmg3q1/
+ bh=J8KNr3NX/umnzr9hhfg8iKuL644Hf3Kua+EOR+ov6oo=;
+ b=/surAix/ZEeR8sPcnnmQREIbnaPeyuj3fAqw6wc2Iw/5xqhtU+lVwj2zYeRbUt7wj7ql4eT93
+ qq9IrL1YgS+CVn6G+QTaVpJZJVhrX91osJOFrWx+Y/qyvg5+83aW30D
 X-Developer-Key: i=felixmarti@microsoft.com; a=ed25519;
  pk=hM3A8+GJsEIu770/9ZWbWxHKcxd9MHxxBWFymiHoSWg=
 X-Endpoint-Received: by B4 Relay for felixmarti@microsoft.com/20261211 with auth_id=1850
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-This series fixes two lifetime bugs in the core AF_MCTP stack and adds
-KUnit regression tests for both:
+mctp_bind() sets SOCK_RCU_FREE so mctp_lookup_bind() can traverse
+net->mctp.binds[] under rcu_read_lock(). When a bound socket closes, an
+RCU reader in mctp_lookup_bind_details() can load sk from
+net->mctp.binds[] just before mctp_sk_unhash() removes it and observe
+sk->sk_refcnt == 0 after sk_common_release() drops the final socket
+reference prior to RCU grace-period destruction.
 
-1. mctp_lookup_bind_details() returns a SOCK_RCU_FREE socket under
-   rcu_read_lock() without checking or pinning sk_refcnt, allowing
-   single-packet delivery onto a dying socket or triggering refcount_t
-   addition-on-zero and underflow warnings in mctp_key_alloc() /
-   mctp_key_unref(). Pin the matched socket with refcount_inc_not_zero()
-   and release it in mctp_dst_input().
-2. Add KUnit coverage (mctp_test_bind_lookup_dying_sk) exercising
-   single-packet and multi-fragment delivery against zero-refcount bound
-   sockets with and without wildcard fallbacks.
-3. mctp_register_netdevice() leaks struct mctp_dev (and its netdev
-   reference) when register_netdevice() fails before NETDEV_REGISTER
-   notifiers run (such as -EEXIST in dev_get_valid_name()). Unwind via
-   mctp_unregister(dev).
-4. Add KUnit coverage (mctp_test_register_netdev_duplicate_name)
-   verifying dev->mctp_ptr and netdev_refcnt_read(dev) on -EEXIST.
+mctp_lookup_bind_details() currently returns a matching mctp_sock
+without checking or incrementing sk->sk_refcnt. A single-packet message
+can then queue onto a dying socket instead of falling back to a wider
+live bind, while a multi-fragment SOM message passes the zero-refcount
+socket to mctp_key_alloc() -> sock_hold() (and subsequently
+mctp_key_unref() when mctp_key_add() rejects SOCK_DEAD), triggering
+refcount_t addition-on-zero and underflow warnings (and panicking under
+panic_on_warn).
 
-Tooling disclosure (Documentation/process/generated-content.rst):
-GitHub Copilot (Claude Opus 5.5) was prompted to audit OpenBMC MCTP
-socket and netdev teardown paths for concurrency/lifetime bugs, draft
-fixes and KUnit regression tests, and perform iterative cold code
-reviews; all changes were reviewed and validated by the author.
+Acquire a reference on the matched socket via refcount_inc_not_zero()
+inside mctp_lookup_bind_details() (continuing the widening-scope lookup
+if sk_refcnt is already zero), and release that reference in
+mctp_dst_input() once sock_queue_rcv_skb() or mctp_key_alloc() has
+completed.
 
-Validation on net/main:
-- Compile-tested (GCC W=1 per-commit bisect and Clang W=1).
-- KUnit mctp* suite: all tests passing under ARCH=um (CONFIG_KASAN=y)
-  and ARCH=arm (CONFIG_PROVE_LOCKING=y), with revert-falsifiability
-  verified for patches 1 and 3 under ARCH=um (CONFIG_KASAN=y).
+Discovered by an AI code review agent and drafted with assistance from
+GitHub Copilot (Claude Opus 5.5) while auditing OpenBMC MCTP socket
+teardown; the live RCU unhash race window was not triggered directly,
+and the fix was validated on net/main with the in-tree KUnit test in the
+next commit, which forces sk_refcnt to 0 on hashed sockets (all net/mctp
+KUnit tests passing under ARCH=um CONFIG_KASAN=y and ARCH=arm
+CONFIG_PROVE_LOCKING=y; reverting this fix under ARCH=um triggers the
+refcount_t addition-on-zero and underflow warnings).
 
+Fixes: 833ef3b91de6 ("mctp: Populate socket implementation")
+Fixes: 52024cd6ec71 ("net: mctp: Set SOCK_RCU_FREE")
+Cc: stable@vger.kernel.org
 Signed-off-by: Felix Marti <felixmarti@microsoft.com>
 ---
-Felix Marti (4):
-      net: mctp: pin bound socket with refcount_inc_not_zero() in lookup
-      net: mctp: test: add KUnit test for dying bound socket lookup
-      net: mctp: clean up mctp_dev when register_netdevice() fails
-      net: mctp: test: add KUnit test for failed mctp_register_netdev() rollback
+ net/mctp/route.c | 12 +++++++++++-
+ 1 file changed, 11 insertions(+), 1 deletion(-)
 
- net/mctp/device.c          |   7 +-
- net/mctp/route.c           |  12 +++-
- net/mctp/test/route-test.c | 157 +++++++++++++++++++++++++++++++++++++++++++++
- 3 files changed, 174 insertions(+), 2 deletions(-)
----
-base-commit: 035e8551018552be3eb2fd78c886a0f09d24363e
-change-id: 20261212-net-mctp-core-2968175a61bd
+diff --git a/net/mctp/route.c b/net/mctp/route.c
+index 96fd75ea791b..1a3c8f6fa488 100644
+--- a/net/mctp/route.c
++++ b/net/mctp/route.c
+@@ -72,12 +72,16 @@ static struct mctp_sock *mctp_lookup_bind_details(struct net *net,
+ 		if (!mctp_address_matches(msk->bind_local_addr, dest))
+ 			continue;
+ 
++		if (!refcount_inc_not_zero(&sk->sk_refcnt))
++			continue;
++
+ 		return msk;
+ 	}
+ 
+ 	return NULL;
+ }
+ 
++/* Returns a socket with an incremented refcount; caller must sock_put(). */
+ static struct mctp_sock *mctp_lookup_bind(struct net *net, struct sk_buff *skb)
+ {
+ 	struct mctp_sock *msk;
+@@ -436,6 +440,7 @@ static int mctp_dst_input(struct mctp_dst *dst, struct sk_buff *skb)
+ 	struct mctp_sk_key *key, *any_key = NULL;
+ 	struct net *net = dev_net(skb->dev);
+ 	struct mctp_sock *msk;
++	bool msk_held = false;
+ 	struct mctp_hdr *mh;
+ 	unsigned int netid;
+ 	unsigned long f;
+@@ -503,8 +508,11 @@ static int mctp_dst_input(struct mctp_dst *dst, struct sk_buff *skb)
+ 			}
+ 		}
+ 
+-		if (!key && !msk && (tag & MCTP_HDR_FLAG_TO))
++		if (!key && !msk && (tag & MCTP_HDR_FLAG_TO)) {
+ 			msk = mctp_lookup_bind(net, skb);
++			if (msk)
++				msk_held = true;
++		}
+ 
+ 		if (!msk) {
+ 			rc = -ENOENT;
+@@ -623,6 +631,8 @@ static int mctp_dst_input(struct mctp_dst *dst, struct sk_buff *skb)
+ 	}
+ 	if (any_key)
+ 		mctp_key_unref(any_key);
++	if (msk_held)
++		sock_put(&msk->sk);
+ out:
+ 	kfree_skb(skb);
+ 	return rc;
 
-Best regards,
---  
-Felix Marti <felixmarti@microsoft.com>
+-- 
+Git-157)
 
