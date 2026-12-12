@@ -1,22 +1,22 @@
 From: Dickson Wu <dickson.wu@certik.com>
-Date: Sat, 12 Dec 2026 02:06:03 +0000
-Subject: [PATCH 6.12.y 2/3] wifi: cfg80211: undo netns switch if renaming
- the wiphy fails
+Date: Sat, 12 Dec 2026 02:06:04 +0000
+Subject: [PATCH 6.12.y 3/3] wifi: cfg80211: get the wiphy out of a dying
+ network namespace
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261212-wifi-612-v1-2-25650eef67bf@certik.com>
+Message-Id: <20261212-wifi-612-v1-3-25650eef67bf@certik.com>
 References: <20261212-wifi-612-v1-0-25650eef67bf@certik.com>
 In-Reply-To: <20261212-wifi-612-v1-0-25650eef67bf@certik.com>
 To: stable@vger.kernel.org
 Cc: Johannes Berg <johannes.berg@intel.com>, 
  Yuchao Zhang <ndaugoing@gmail.com>, linux-wireless@vger.kernel.org
 X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1797041161; l=5242;
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1797041161; l=4587;
  i=dickson.wu@certik.com; s=dickson-b4; h=from:subject:message-id;
- bh=lWnfsFKekCzSPmzEfaKYk6/HvnRReMGfQ047I3U0iG0=;
- b=3kE/xJRdCrUSclw3MIGwbSwAcrofvFtVTDkMKF7lEx7l3+F/t97+a+6IypNNtUAUlLoB5xQ9E
- garDQejmxppAHoUJ1fvcvA9tLIPoEaalrr7rs0PgvBKMb5Mi+UROTxz
+ bh=ZDHr0n8gNO0xthMLQCZxDIYZHI7fH+PMguOhydfE/Gs=;
+ b=SeqIJI27Kdjhn11OMYDHFxNWMT6rldGXHZqmtRxAT9votWA96Jq7N7RKEu0fxXaYmlXk2mDJh
+ l5dwS5etB3aArHpuvRvhcD5hSJuQukubA/Tpjctt+UvrLkjoD5p5ntf
 X-Developer-Key: i=dickson.wu@certik.com; a=ed25519;
  pk=fxH7FS4FdojeJSGLJzgKdfO51Rvr4EW30yinj2mc1vg=
 X-Endpoint-Received: by B4 Relay for dickson.wu@certik.com/dickson-b4 with auth_id=1647
@@ -24,31 +24,38 @@ List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
 From: Johannes Berg <johannes.berg@intel.com>
 
-commit a41bd1938a9bfe226d444172a7e20e4bd5097960 upstream.
+commit 4635b1a1c1d693178a537446a6e09963f0fdae52 upstream.
 
-Once all the interfaces have been moved, cfg80211_switch_netns()
-moves the wiphy itself by setting its network namespace and then
-renaming it, which makes sysfs move it. The rename can fail (but
-only on allocation failures), leaving things mixed up and hitting
-the warning there.
+When a network namespace is destroyed, cfg80211_pernet_exit() moves any
+wiphy back to the initial namespace, and just warns if that fails. But
+moving an interface can fail (due to allocation failures), and then the
+wiphy is left behind with a garbage netns pointer:
 
-Ignoring it isn't great, undo the move and let the change fail
-in this case. If undo fails then WARN, then things would again
-be stuck in two different network namespaces.
+  Kernel mode fault at addr 0x30
+  genlmsg_multicast_netns.constprop.0+0x46/0xcf [cfg80211]
+  nl80211_notify_wiphy+0xcd/0xe8 [cfg80211]
+  wiphy_unregister+0x169/0x3fc [cfg80211]
+
+Note that commit debac3a20dec ("net: Remove conflicting altnames for
+dying netns in __dev_change_net_namespace().") fixed another path
+that could reach it without allocation failures.
+
+Remove interfaces that cannot be moved instead of failing the switch,
+so that the wiphy always ends up in the initial namespace. In this
+case the netdev core will unregister the interfaces anyway.
 
 Assisted-by: LLM
-Reported-by: syzbot+3515319a302224e081b4@syzkaller.appspotmail.com
-Closes: https://syzkaller.appspot.com/bug?extid=3515319a302224e081b4
+Reported-by: syzbot+c5f8a81e794d4a4f2014@syzkaller.appspotmail.com
+Closes: https://syzkaller.appspot.com/bug?extid=c5f8a81e794d4a4f2014
 Fixes: 463d018323851 ("cfg80211: make aware of net namespaces")
-Link: https://patch.msgid.link/20260904170220.7966cc705e33.Ib398351113bbd3cab85302467060cab378564421@changeid
+Link: https://patch.msgid.link/20260904170220.7f3edc6d9992.I5e57921011244d3d8ef14d89e738aa19a5d972a0@changeid
 Signed-off-by: Johannes Berg <johannes.berg@intel.com>
-[ adapted to 6.12.y: context in the interface move loop ]
 Signed-off-by: Dickson Wu <dickson.wu@certik.com>
 ---
-Only the context in the interface move loop differs.
+Applies on top of the previous patch without changes.
 
 Tested on v6.12.121: W=1 build, QEMU/KVM boot and cfg80211 KUnit
-suites. The rename failure path was not triggered.
+suites. The namespace exit failure path was not triggered.
 
 The backport and the test runs were prepared with AI coding tools
 (OpenAI Codex agents, with review by Claude). I went over the result
@@ -58,132 +65,91 @@ The backport and the test runs were prepared with AI coding tools
 (OpenAI Codex agents, with review by Claude). I went over the result
 before signing off.
 
- net/wireless/core.c | 88 ++++++++++++++++++++++++++++++-----------------------
- 1 file changed, 50 insertions(+), 38 deletions(-)
+ net/wireless/core.c | 37 +++++++++++++++++++++++++------------
+ 1 file changed, 25 insertions(+), 12 deletions(-)
 
 diff --git a/net/wireless/core.c b/net/wireless/core.c
-index a0c0de4948428..de6c3ef4d2e76 100644
+index de6c3ef4d2e76..c49cc75ed70ed 100644
 --- a/net/wireless/core.c
 +++ b/net/wireless/core.c
-@@ -153,9 +153,25 @@ int cfg80211_dev_rename(struct cfg80211_registered_device *rdev,
- 	return 0;
+@@ -168,20 +168,24 @@ static int cfg80211_switch_wdev_netns(struct wireless_dev *wdev,
+ 	return err;
  }
  
-+static int cfg80211_switch_wdev_netns(struct wireless_dev *wdev,
-+				      struct net *net)
-+{
-+	int err;
-+
-+	if (!wdev->netdev)
-+		return 0;
-+
-+	wdev->netdev->netns_immutable = false;
-+	err = dev_change_net_namespace(wdev->netdev, net, "wlan%d");
-+	wdev->netdev->netns_immutable = true;
-+
-+	return err;
-+}
-+
- int cfg80211_switch_netns(struct cfg80211_registered_device *rdev,
- 			  struct net *net)
+-int cfg80211_switch_netns(struct cfg80211_registered_device *rdev,
+-			  struct net *net)
++static int __cfg80211_switch_netns(struct cfg80211_registered_device *rdev,
++				   struct net *net, bool force)
  {
-+	struct net *old_net = wiphy_net(&rdev->wiphy);
- 	struct wireless_dev *wdev;
+ 	struct net *old_net = wiphy_net(&rdev->wiphy);
+-	struct wireless_dev *wdev;
++	struct wireless_dev *wdev, *tmp;
  	int err = 0;
  
-@@ -163,58 +179,54 @@ int cfg80211_switch_netns(struct cfg80211_registered_device *rdev,
- 		return -EOPNOTSUPP;
- 
- 	list_for_each_entry(wdev, &rdev->wiphy.wdev_list, list) {
--		if (!wdev->netdev)
--			continue;
--		wdev->netdev->netns_immutable = false;
--		err = dev_change_net_namespace(wdev->netdev, net, "wlan%d");
-+		err = cfg80211_switch_wdev_netns(wdev, net);
- 		if (err)
--			break;
--		wdev->netdev->netns_immutable = true;
-+			goto undo;
+-	if (!(rdev->wiphy.flags & WIPHY_FLAG_NETNS_OK))
+-		return -EOPNOTSUPP;
+-
+-	list_for_each_entry(wdev, &rdev->wiphy.wdev_list, list) {
++	list_for_each_entry_safe(wdev, tmp, &rdev->wiphy.wdev_list, list) {
+ 		err = cfg80211_switch_wdev_netns(wdev, net);
+-		if (err)
++		if (!err)
++			continue;
++		if (!force)
+ 			goto undo;
++		/* remove interfaces that fail to allow wiphy switching */
++		dev_close(wdev->netdev);
++		scoped_guard(wiphy, &rdev->wiphy)
++			cfg80211_unregister_wdev(wdev);
++		err = 0;
  	}
  
--	if (err) {
--		/* failed -- clean up to old netns */
--		net = wiphy_net(&rdev->wiphy);
--
--		list_for_each_entry_continue_reverse(wdev,
--						     &rdev->wiphy.wdev_list,
--						     list) {
-+	scoped_guard(wiphy, &rdev->wiphy) {
-+		list_for_each_entry(wdev, &rdev->wiphy.wdev_list, list) {
- 			if (!wdev->netdev)
- 				continue;
--			wdev->netdev->netns_immutable = false;
--			err = dev_change_net_namespace(wdev->netdev, net,
--							"wlan%d");
--			WARN_ON(err);
--			wdev->netdev->netns_immutable = true;
-+			nl80211_notify_iface(rdev, wdev,
-+					     NL80211_CMD_DEL_INTERFACE);
+ 	scoped_guard(wiphy, &rdev->wiphy) {
+@@ -199,7 +203,7 @@ int cfg80211_switch_netns(struct cfg80211_registered_device *rdev,
+ 		/* this only fails on allocation failure */
+ 		err = device_rename(&rdev->wiphy.dev,
+ 				    dev_name(&rdev->wiphy.dev));
+-		if (err)
++		if (err && !force)
+ 			wiphy_net_set(&rdev->wiphy, old_net);
+ 
+ 		nl80211_notify_wiphy(rdev, NL80211_CMD_NEW_WIPHY);
+@@ -212,8 +216,8 @@ int cfg80211_switch_netns(struct cfg80211_registered_device *rdev,
  		}
+ 	}
  
--		return err;
--	}
-+		nl80211_notify_wiphy(rdev, NL80211_CMD_DEL_WIPHY);
+-	if (!err)
+-		return 0;
++	if (!err || force)
++		return err;
  
--	guard(wiphy)(&rdev->wiphy);
-+		wiphy_net_set(&rdev->wiphy, net);
- 
--	list_for_each_entry(wdev, &rdev->wiphy.wdev_list, list) {
--		if (!wdev->netdev)
--			continue;
--		nl80211_notify_iface(rdev, wdev, NL80211_CMD_DEL_INTERFACE);
--	}
--
--	nl80211_notify_wiphy(rdev, NL80211_CMD_DEL_WIPHY);
-+		/* this only fails on allocation failure */
-+		err = device_rename(&rdev->wiphy.dev,
-+				    dev_name(&rdev->wiphy.dev));
-+		if (err)
-+			wiphy_net_set(&rdev->wiphy, old_net);
- 
--	wiphy_net_set(&rdev->wiphy, net);
-+		nl80211_notify_wiphy(rdev, NL80211_CMD_NEW_WIPHY);
- 
--	err = device_rename(&rdev->wiphy.dev, dev_name(&rdev->wiphy.dev));
--	WARN_ON(err);
-+		list_for_each_entry(wdev, &rdev->wiphy.wdev_list, list) {
-+			if (!wdev->netdev)
-+				continue;
-+			nl80211_notify_iface(rdev, wdev,
-+					     NL80211_CMD_NEW_INTERFACE);
-+		}
-+	}
- 
--	nl80211_notify_wiphy(rdev, NL80211_CMD_NEW_WIPHY);
-+	if (!err)
-+		return 0;
- 
--	list_for_each_entry(wdev, &rdev->wiphy.wdev_list, list) {
--		if (!wdev->netdev)
--			continue;
--		nl80211_notify_iface(rdev, wdev, NL80211_CMD_NEW_INTERFACE);
--	}
-+	/* set to the last one to undo all of them */
-+	wdev = list_entry(&rdev->wiphy.wdev_list, typeof(*wdev), list);
-+undo:
-+	/*
-+	 * Move back everything, if this fails again (allocation failures)
-+	 * then things get stuck in different network namespaces.
-+	 */
-+	list_for_each_entry_continue_reverse(wdev, &rdev->wiphy.wdev_list,
-+					     list)
-+		WARN_ON(cfg80211_switch_wdev_netns(wdev, old_net));
- 
--	return 0;
-+	return err;
+ 	/* set to the last one to undo all of them */
+ 	wdev = list_entry(&rdev->wiphy.wdev_list, typeof(*wdev), list);
+@@ -229,6 +233,15 @@ int cfg80211_switch_netns(struct cfg80211_registered_device *rdev,
+ 	return err;
  }
  
++int cfg80211_switch_netns(struct cfg80211_registered_device *rdev,
++			  struct net *net)
++{
++	if (!(rdev->wiphy.flags & WIPHY_FLAG_NETNS_OK))
++		return -EOPNOTSUPP;
++
++	return __cfg80211_switch_netns(rdev, net, false);
++}
++
  static void cfg80211_rfkill_poll(struct rfkill *rfkill, void *data)
+ {
+ 	struct cfg80211_registered_device *rdev = data;
+@@ -1688,7 +1701,7 @@ static void __net_exit cfg80211_pernet_exit(struct net *net)
+ 	rtnl_lock();
+ 	for_each_rdev(rdev) {
+ 		if (net_eq(wiphy_net(&rdev->wiphy), net))
+-			WARN_ON(cfg80211_switch_netns(rdev, &init_net));
++			WARN_ON(__cfg80211_switch_netns(rdev, &init_net, true));
+ 	}
+ 	rtnl_unlock();
+ }
 
 -- 
 2.43.0
