@@ -1,11 +1,11 @@
 From: Marco Mattiolo <marco.mattiolo@runbox.com>
-Date: Sat, 12 Dec 2026 19:23:20 +0100
-Subject: [PATCH v2 4/5] arm64: dts: qcom: sdm845-google: Group touchscreen
- pins, add mode-switch pin
+Date: Sat, 12 Dec 2026 19:23:21 +0100
+Subject: [PATCH v2 5/5] arm64: dts: qcom: sdm845-google-crosshatch: Add
+ touchscreen support
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261212-crosshatch_touchscreen-v2-4-fddfb2c4ab62@runbox.com>
+Message-Id: <20261212-crosshatch_touchscreen-v2-5-fddfb2c4ab62@runbox.com>
 References: <20261212-crosshatch_touchscreen-v2-0-fddfb2c4ab62@runbox.com>
 In-Reply-To: <20261212-crosshatch_touchscreen-v2-0-fddfb2c4ab62@runbox.com>
 To: Dmitry Torokhov <dmitry.torokhov@gmail.com>, 
@@ -15,84 +15,70 @@ To: Dmitry Torokhov <dmitry.torokhov@gmail.com>,
  Konrad Dybcio <konradybcio@kernel.org>, Abel Vesa <abelvesa@kernel.org>
 Cc: linux-input@vger.kernel.org, devicetree@vger.kernel.org, 
  linux-arm-msm@vger.kernel.org, David Heidelberg <david@ixit.cz>, 
- Marco Mattiolo <marco.mattiolo@runbox.com>, 
- Konrad Dybcio <konrad.dybcio@oss.qualcomm.com>
+ Marco Mattiolo <marco.mattiolo@runbox.com>
 X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=openpgp-sha256; l=1686;
+X-Developer-Signature: v=1; a=openpgp-sha256; l=1246;
  i=marco.mattiolo@runbox.com; h=from:subject:message-id;
- bh=ICX8jy1Jmx8CNSg591QpnbW3HjVA0cNbqKOpOROjI+4=;
- b=owEBbQKS/ZANAwAKAXOPlyqe18XHAcsmYgBrHZEhVv+fk8D60FH1AtWB6zpjjLvQdUP3MMhpC
- Ul7LtuSMjeJAjMEAAEKAB0WIQQa0L7o5CIZYebcNTFzj5cqntfFxwUCax2RIQAKCRBzj5cqntfF
- x5KcD/9vS61nDsbCIUnGiiI4DNE0mxoUc04SmqA3Zd9KCixld8kBTKqz1E+CA0InmMsogqPn4Y7
- 2WM820KcxdwjpDcRPR9PBZJLoNffWWhv2si7Yk0+O32S5whidUWptqec8Sz2XZ/vSTcdzd+ls4P
- Th2HuC+z2BKdydu7ulJ5v1hndv+nBJKoIzXID0Vw239bGmQ91enZw9DVrlL2E466tGP0+gIBX6Y
- YNzG+e6ulwNaok0etesSqGqKzMW86OlW7ikbALiwVEmuHpuYHA3f6gLKNCjGqPYdD8YRItBvtdr
- 9VuMcYhrtZRlNp8tHFw41Cj1TljEmSS7vIlFp0SvWsqGQUBSif0toibHsLYpYbNhRuhtWj2by20
- GxtlMA7CgMWEr3krw0RMKq9qsIn4WOo70Vuu4i8Me5qz7W8UDi0il6lZxhxxo+vQrmo5La37bjX
- 91EqG1FFARubHwSdrMC0zsXncfZYkPhIuTBXIxDCeLz5BN9x8OrF8jfVr/2sXAq8UKmnRsfw3Pz
- G8z8n1vEqiwv+u0SNrcs6xX1gCkOvjmnMY7boYzFAS4gwjqKGoVEeKiv0KjHXI3obJshP7YL37a
- 7ZmrqMWSrZt49/nVCFK12i+NXNsbD94BEMhcJryGsVsq9Gyq3zZbfS6xyi0cGnuNEVbO+0v0A28
- HDSpb8+jCjxM7YQ==
+ bh=IMubtfzlEBNOSh105k0HdzxS7Wdj9cb1km99tTFMfL0=;
+ b=owEBbQKS/ZANAwAKAXOPlyqe18XHAcsmYgBrHZEhxAUpMNJ9bLb6r9jSz56Hc6Fj6Bni6/SZA
+ pIIVKURnnaJAjMEAAEKAB0WIQQa0L7o5CIZYebcNTFzj5cqntfFxwUCax2RIQAKCRBzj5cqntfF
+ x8+5EACNXrgWNA2jwcycIR6eKeboF6PRq0dAw93UWgSNwjNwsJ54w4axk0CQDH671yQE63Q4Ble
+ PMNn8DztQ/O1Mx3LqCTPXfa/9Uz1jIvClb54050GVppHT/6M1hU0OJd1N7ci53t7cpZxFE5NOjG
+ jJGKNaOglUiuyWUrfxbQsAug2OVfBWiZ2cAX+XYSKdHgAC2xYefNDoSl1UrgHm3tdtndfhwdF+I
+ StTLdAIYaesYSYuhdLnrMghU/lQOcirFOPHHjusgEdHlhEqbHvfxmAI97Jr3A1faZxmX3fAA2IE
+ eOhz97e3d6VPqoGUSmTGls51/TI2MkVcgQXx5779AUuPpnQk70rz2SwyKWWjA41x2nazXei/CzL
+ PajBavOyvIGmPv4FMRT1YAZ6oNl7r7HHH/594UxnleXwU5B1omVo3Yu8iGZyXqtHlarBMrYxqHj
+ qcM1t1LmSI4r97rcPdk53FdQGZb9iBv3DlYiWHVr+qfaEYkKTcpZSutCbFb6FrLOfLSlhd74Vk1
+ LZObMKCwROjIUpF+Idjgr5RboRHIo6Snpre+z84vG5iztoSh4Qv9HrLG0DX/1SbzY+W2UbDY5om
+ n6oym7699XnfUekT++aaqx23vd5ZucDOReyRIRYz0bU971gIUEUQR4Mtm9a5R+Gw6wPlGERzjEK
+ nIlQiSoV89S7B8g==
 X-Developer-Key: i=marco.mattiolo@runbox.com; a=openpgp;
  fpr=1AD0BEE8E4221961E6DC3531738F972A9ED7C5C7
 X-Endpoint-Received: by B4 Relay for marco.mattiolo@runbox.com/default with auth_id=1746
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-Pixel 3 and Pixel 3 XL use different touchscreen controllers on the same
-pins: reset on gpio99, interrupt on gpio125, and the AP/SLPI I2C bus
-switch on gpio136. Move the reset and interrupt pin configuration into a
-single touchscreen-default-state, including also the switch pin into it.
+Add support for the Samsung S6SY761X touchscreen controller connected
+on I2C bus.
 
 Suggested-by: David Heidelberg <david@ixit.cz>
 Signed-off-by: Marco Mattiolo <marco.mattiolo@runbox.com>
-Reviewed-by: Konrad Dybcio <konrad.dybcio@oss.qualcomm.com>
 ---
- arch/arm64/boot/dts/qcom/sdm845-google-common.dtsi | 31 ++++++++++++++--------
- 1 file changed, 20 insertions(+), 11 deletions(-)
+ .../boot/dts/qcom/sdm845-google-crosshatch.dts     | 22 ++++++++++++++++++++++
+ 1 file changed, 22 insertions(+)
 
-diff --git a/arch/arm64/boot/dts/qcom/sdm845-google-common.dtsi b/arch/arm64/boot/dts/qcom/sdm845-google-common.dtsi
-index d811f7cf35e48..9a5ff3babc6e4 100644
---- a/arch/arm64/boot/dts/qcom/sdm845-google-common.dtsi
-+++ b/arch/arm64/boot/dts/qcom/sdm845-google-common.dtsi
-@@ -727,18 +727,27 @@ cam_front_reset_default: cam-front-reset-default-state {
- 		bias-disable;
- 	};
- 
--	touchscreen_reset: ts-reset-state {
--		pins = "gpio99";
--		function = "gpio";
--		drive-strength = <8>;
--		bias-pull-up;
--	};
-+	touchscreen_default: touchscreen-default-state {
-+		reset-pins {
-+			pins = "gpio99";
-+			function = "gpio";
-+			drive-strength = <8>;
-+			bias-pull-up;
-+		};
- 
--	touchscreen_pins: ts-pins-gpio-state {
--		pins = "gpio125";
--		function = "gpio";
--		drive-strength = <2>;
--		bias-disable;
-+		irq-pins {
-+			pins = "gpio125";
-+			function = "gpio";
-+			drive-strength = <2>;
-+			bias-disable;
-+		};
-+
-+		switch-pins {
-+			pins = "gpio136";
-+			function = "gpio";
-+			drive-strength = <2>;
-+			bias-disable;
-+		};
- 	};
+diff --git a/arch/arm64/boot/dts/qcom/sdm845-google-crosshatch.dts b/arch/arm64/boot/dts/qcom/sdm845-google-crosshatch.dts
+index 3b788757b7303..17b09df49998d 100644
+--- a/arch/arm64/boot/dts/qcom/sdm845-google-crosshatch.dts
++++ b/arch/arm64/boot/dts/qcom/sdm845-google-crosshatch.dts
+@@ -21,6 +21,28 @@ &framebuffer0 {
+ 	stride = <(1440 * 4)>;
  };
  
++&i2c2 {
++	clock-frequency = <400000>;
++
++	status = "okay";
++
++	touchscreen@48 {
++		compatible = "samsung,s6sy761";
++		reg = <0x48>;
++
++		interrupts-extended = <&tlmm 125 IRQ_TYPE_LEVEL_LOW>;
++
++		pinctrl-0 = <&touchscreen_default>;
++		pinctrl-names = "default";
++
++		reset-gpios = <&tlmm 99 GPIO_ACTIVE_LOW>;
++		mode-switch-gpios = <&tlmm 136 GPIO_ACTIVE_HIGH>;
++
++		avdd-supply = <&vreg_l19a_3p3>;
++		vdd-supply = <&vreg_l14a_1p8>;
++	};
++};
++
+ &ibb {
+ 	regulator-min-microvolt = <4600000>;
+ 	regulator-max-microvolt = <6000000>;
 
 -- 
 2.53.0
