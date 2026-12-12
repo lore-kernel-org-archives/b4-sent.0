@@ -1,156 +1,123 @@
-From: Ramon Nogueira <ramon@echophase.com>
-Date: Sat, 12 Dec 2026 14:27:58 -0500
-Subject: [PATCH v4 2/2] fs/dax: do not replace existing shared DAX entry on
- read faults
+From: Etienne Tomiak <etienne.tomiak@etk-conseil.fr>
+Date: Sat, 12 Dec 2026 19:36:37 +0000
+Subject: [PATCH v2] of: address: Use pr_debug() for bad cell counts in
+ address translation
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261212-dax-shared-read-v2-v4-2-3de41170dc3a@echophase.com>
-References: <20261212-dax-shared-read-v2-v4-0-3de41170dc3a@echophase.com>
-In-Reply-To: <20261212-dax-shared-read-v2-v4-0-3de41170dc3a@echophase.com>
-To: Dan Williams <djbw@kernel.org>, Matthew Wilcox <willy@infradead.org>, 
- Jan Kara <jack@suse.cz>, Alexander Viro <viro@zeniv.linux.org.uk>, 
- Christian Brauner <brauner@kernel.org>, 
- Alistair Popple <apopple@nvidia.com>, 
- Ritesh Harjani <ritesh.list@gmail.com>, 
- Goldwyn Rodrigues <rgoldwyn@suse.com>, 
- Andrew Morton <akpm@linux-foundation.org>
-Cc: Alison Schofield <alison.schofield@intel.com>, 
- Shiyang Ruan <ruansy.fnst@fujitsu.com>, 
- "Darrick J. Wong" <djwong@kernel.org>, Zi Yan <ziy@nvidia.com>, 
- linux-fsdevel@vger.kernel.org, nvdimm@lists.linux.dev, 
- linux-xfs@vger.kernel.org, linux-kernel@vger.kernel.org, 
- stable@vger.kernel.org, Ramon Nogueira <ramon@echophase.com>
+Message-Id: <20261212-of-address-size-cells-0-v2-1-2aea4f96976a@etk-conseil.fr>
+X-B4-Tracking: v=1; b=H4sIAAAAAAAC/3WNyw6CMBBFf4V07Zi28pKV/2FY0HYqo4SaDhKV8
+ O8CunV5knvPmQRjJGRRJZOIOBJT6BfQu0TYtukvCOQWFlrqXGl5hOChcS4iMzC9ESx2HYMEowt
+ VutShdwexvO8RPT0387n+Mj/MFe2w6tZFSzyE+NrSo1p3v4qSfyujAgW6zE2ms8KZVJ5wuIENP
+ SN1ex9FPc/zB2HZYz7VAAAA
+X-Change-ID: 20261209-of-address-size-cells-0-b2718d4defd3
+To: Rob Herring <robh@kernel.org>, Saravana Kannan <saravanak@kernel.org>, 
+ Marek Szyprowski <m.szyprowski@samsung.com>
+Cc: devicetree@vger.kernel.org, linux-kernel@vger.kernel.org, 
+ Etienne Tomiak <etienne.tomiak@etk-conseil.fr>
 X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1797103692; l=5804;
- i=ramon@echophase.com; s=20261211; h=from:subject:message-id;
- bh=QUbKCJZ1xwrYebxKvo3T4dBprcQeevdSz492GRccAeQ=;
- b=Yc1bxS/EIS76DvfwM5xezC9uHyrqBQj/a48Jyt/1FWZLrqbGcQ4n6Emv0RU+4ToI6nFAVcSTa
- Dbl0da6hMrHAv4BDRnY2iE87qD5Lksof08uUeKYOyO30GU5XvSIBQQT
-X-Developer-Key: i=ramon@echophase.com; a=ed25519;
- pk=tmzoYO1G402Qps9rZlcG4vaSDp0y0tqBrj+iSsGq93s=
-X-Endpoint-Received: by B4 Relay for ramon@echophase.com/20261211 with auth_id=1837
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1797104196; l=4326;
+ i=etienne.tomiak@etk-conseil.fr; s=20261209; h=from:subject:message-id;
+ bh=ojCkfXHpFAnXJHKm5PirV7OeyqzMXlg7f2oWUnmz4m4=;
+ b=s57LCpVlhj3ESj+kDmEI0vCHEvSVL1MRMjMXGPm1Vf/EGCAshw+L18EuHPuMWWT003QSKxmtO
+ T8tLzdJYlefC2zt8M1wsYUDE0NoiV3dOGuhPK+vDij+I/qTDq3arNZ+
+X-Developer-Key: i=etienne.tomiak@etk-conseil.fr; a=ed25519;
+ pk=vYV2VVS7RQ0y0K/HmcwUJEhXKIHmz0OzsB1AAMifFmk=
+X-Endpoint-Received: by B4 Relay for etienne.tomiak@etk-conseil.fr/20261209 with auth_id=1812
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-Commit c6f0b395b211 ("fsdax,xfs: set the shared flag when file extent is
-shared") replaced the write-only cow check in dax_insert_entry() with
-shared = iter->iomap.flags & IOMAP_F_SHARED so that
-dax_associate_entry() receives shared=true on read faults of shared
-extents as well as CoW write faults.
+Devices created by of_platform_populate() below a node that sits on a
+bus with #size-cells = <0> have "reg" values local to that node: the
+functions of an MFD on I2C, SPI or SPMI that describe register windows,
+or MTD partitions below a NAND chip select. of_device_alloc() (through
+of_address_count()) and of_device_make_bus_id() still try to translate
+them to CPU addresses. The translation fails as expected, but the walk
+up the tree reaches the #size-cells = <0> level and logs an error. For
+example, on the ASUS GT-AC5300 (bcm4908-asus-gt-ac5300.dts):
 
-However, unmap_mapping_pages() and XArray entry replacement were also
-switched from cow to shared. As a result, whenever a filesystem sets
-IOMAP_F_SHARED on DAX read faults (such as XFS on reflinked extents via
-xfs_read_iomap_begin()), every read fault on an already-populated entry
-zaps all mappings of this file for that range and replaces the XArray
-entry with an identical one.
+  OF: Bad cell count for /bus@ff800000/nand-controller@1800/nand@0/partitions
 
-Two processes (or distinct VMAs) reading the same page of a reflinked
-DAX file then ping-pong: each read fault unmaps the other VMA's PTE,
-causing repeated page faults, XArray entry lock contention, and TLB
-shootdowns. Furthermore, a PTE read fault hitting an existing shared PMD
-entry unmaps and overwrites the PMD entry with a PTE-flagged entry.
+This is printed twice for each device created from a
+"brcm,bcm4908-firmware" partition, and once more when the NVMEM layout
+device of partition@0 is named with of_device_make_bus_id(). Out of
+tree, the Apple iPad mini 2 prints it nine times at boot for the
+children of its Dialog D2089 PMIC, an I2C device.
 
-Keep shared for dax_associate_entry(), and restore cow = write && shared
-to gate unmap_mapping_pages(), entry replacement of existing real
-entries, and PAGECACHE_TAG_TOWRITE. First read faults on empty or zero
-entries still enter the insertion branch and pass shared=true to
-dax_associate_entry(), while subsequent read faults leave the existing
-PTE or PMD entry and other mappings intact.
+The DT is valid. As the comment above __of_translate_address() says,
+crossing a level with #size-cells = 0 means that the address cannot be
+translated. When the node itself sits on such a bus, this is already
+logged at debug level since commit d9c6866be8a1 ("of: kill off
+of_can_translate_address"). Only the check in the upward walk still
+uses pr_err().
 
-Note for stable backports: this patch depends on the preceding patch
-("fs/dax: downgrade PMD entry on PTE CoW write fault"), because without
-it a 4K CoW write into a PMD-mapped range leaves a stale order-0 entry
-across the PMD's sibling slots, causing subsequent reads of other pages
-in that PMD to fail with SIGBUS once read faults stop overwriting the
-entry. Do not backport this patch alone to <= 6.14 without an adapted
-backport of the preceding patch.
+Use pr_debug() there too. A bus with a non-zero #size-cells can also
+be non-translatable, so do not single out #size-cells = <0>. The
+translation still returns OF_BAD_ADDR, so device names and resources
+do not change.
 
-Fixes: c6f0b395b211 ("fsdax,xfs: set the shared flag when file extent is shared")
-Cc: <stable@vger.kernel.org> # see patch description, needs adjustments for <= 6.14
-Signed-off-by: Ramon Nogueira <ramon@echophase.com>
-Reviewed-by: Jan Kara <jack@suse.cz>
+Link: https://lore.kernel.org/all/f4d9a3e1-bb7f-353f-44e1-501fd7985b37@gmail.com/
+Suggested-by: Rob Herring <robh@kernel.org>
+Signed-off-by: Etienne Tomiak <etienne.tomiak@etk-conseil.fr>
 ---
-Changes in v4:
-- Update stable tag to note dependency on Patch 1 for <= 6.14 backports;
-  no code changes since v3.
+Testing, on top of robh/for-next:
+- A local OF unittest case (not part of this patch) populates two
+  children of a node on a #size-cells = <0> bus, on QEMU arm64 virt.
+  Without this patch the boot log has 4 "OF: Bad cell count" errors,
+  with v2 none. The device names and resource counts are the same, and
+  the unittest results are the same (438 passed, 0 failed).
+- drivers/of/ builds with W=1 for arm64 and x86_64 without new warnings.
+- The BCM4908 numbers above come from the code and the compiled DTB.
+  They are not tested on hardware.
 
-Changes in v3:
-- Comment wording only since v2 ("on a read fault" -> "on a non-CoW
-  fault", per Sashiko review); Jan Kara's Reviewed-by retained.
-- Note dependency on Patch 1 for stable backports.
+v1 was also tested on an Apple iPad mini 2, with the OrchardLinux
+kernel (7.3-rc1 based, out of tree), booted from RAM. v2 takes the same
+path for these nodes; it was not run again on that device:
+- The 9 "OF: Bad cell count for .../pmic@3c" errors are gone, and
+  the boot log has no other message at error level or above.
+- The same 11 platform devices are created below the PMIC, with the
+  same names and drivers. Lockdep reports nothing.
+- With dyndbg="file drivers/of/address.c +p", the 9 messages are
+  back at debug level, while translating the 4 child nodes.
+
+The analysis, this patch and its changelog were prepared with the help
+of AI coding assistants: OpenAI Codex (gpt-6.2) for the first analysis,
+and Claude Code (claude-opus-5-5) for this patch, the test case and the
+changelog.
 ---
- fs/dax.c | 24 +++++++++++++-----------
- 1 file changed, 13 insertions(+), 11 deletions(-)
+Changes in v2:
+- Use pr_debug() for every bad cell count in the upward walk, not only
+  for #size-cells = <0> (Rob Herring).
+- Reword the commit message accordingly.
+- Link to v1: https://patch.msgid.link/20261210-of-address-size-cells-0-v1-1-286b5257db40@etk-conseil.fr
 
-diff --git a/fs/dax.c b/fs/dax.c
-index 954828311376..2ee47832a4aa 100644
---- a/fs/dax.c
-+++ b/fs/dax.c
-@@ -1197,8 +1197,8 @@ static bool dax_fault_is_synchronous(const struct iomap_iter *iter,
-  * By this point grab_mapping_entry() (and dax_downgrade_pmd_entry() for PTE
-  * CoW faults) has ensured that we have a locked entry of the appropriate size
-  * so we don't have to worry about downgrading PMDs to PTEs.  If we happen to
-- * be trying to insert a PTE and there is a PMD already in the tree, we will
-- * skip the insertion and just dirty the PMD as appropriate.
-+ * be trying to insert a PTE on a non-CoW fault and there is a PMD already in
-+ * the tree, we will skip the insertion and just dirty the PMD as appropriate.
-  */
- static void *dax_insert_entry(struct xa_state *xas, struct vm_fault *vmf,
- 		const struct iomap_iter *iter, void *entry, unsigned long pfn,
-@@ -1209,11 +1209,12 @@ static void *dax_insert_entry(struct xa_state *xas, struct vm_fault *vmf,
- 	bool write = iter->flags & IOMAP_WRITE;
- 	bool dirty = write && !dax_fault_is_synchronous(iter, vmf->vma);
- 	bool shared = iter->iomap.flags & IOMAP_F_SHARED;
-+	bool cow = write && shared;
- 
- 	if (dirty)
- 		__mark_inode_dirty(mapping->host, I_DIRTY_PAGES);
- 
--	if (shared || (dax_is_zero_entry(entry) && !(flags & DAX_ZERO_PAGE))) {
-+	if (cow || (dax_is_zero_entry(entry) && !(flags & DAX_ZERO_PAGE))) {
- 		unsigned long index = xas->xa_index;
- 		/* we are replacing a zero page with block mapping */
- 		if (dax_is_pmd_entry(entry))
-@@ -1225,7 +1226,7 @@ static void *dax_insert_entry(struct xa_state *xas, struct vm_fault *vmf,
- 
- 	xas_reset(xas);
- 	xas_lock_irq(xas);
--	if (shared || dax_is_zero_entry(entry) || dax_is_empty_entry(entry)) {
-+	if (cow || dax_is_zero_entry(entry) || dax_is_empty_entry(entry)) {
- 		void *old;
- 
- 		dax_disassociate_entry(entry, mapping, false);
-@@ -1233,12 +1234,13 @@ static void *dax_insert_entry(struct xa_state *xas, struct vm_fault *vmf,
- 					vmf->address, shared);
- 
- 		/*
--		 * Only swap our new entry into the page cache if the current
--		 * entry is a zero page or an empty entry.  If a normal PTE or
--		 * PMD entry is already in the cache, we leave it alone.  This
--		 * means that if we are trying to insert a PTE and the
--		 * existing entry is a PMD, we will just leave the PMD in the
--		 * tree and dirty it if necessary.
-+		 * Only swap our new entry into the page cache on a CoW write
-+		 * fault, or if the current entry is a zero page or an empty
-+		 * entry.  If a normal PTE or PMD entry is already in the cache
-+		 * on a non-CoW fault, we leave it alone.  This means that if
-+		 * we are trying to insert a PTE and the existing entry is a
-+		 * PMD, we will just leave the PMD in the tree and dirty it if
-+		 * necessary.
- 		 */
- 		old = dax_lock_entry(xas, new_entry);
- 		WARN_ON_ONCE(old != xa_mk_value(xa_to_value(entry) |
-@@ -1251,7 +1253,7 @@ static void *dax_insert_entry(struct xa_state *xas, struct vm_fault *vmf,
- 	if (dirty)
- 		xas_set_mark(xas, PAGECACHE_TAG_DIRTY);
- 
--	if (write && shared)
-+	if (cow)
- 		xas_set_mark(xas, PAGECACHE_TAG_TOWRITE);
- 
- 	xas_unlock_irq(xas);
+To: Rob Herring <robh@kernel.org>
+To: Saravana Kannan <saravanak@kernel.org>
+To: Marek Szyprowski <m.szyprowski@samsung.com>
+Cc: devicetree@vger.kernel.org
+Cc: linux-kernel@vger.kernel.org
+---
+ drivers/of/address.c | 2 +-
+ 1 file changed, 1 insertion(+), 1 deletion(-)
 
--- 
-Git-157)
+diff --git a/drivers/of/address.c b/drivers/of/address.c
+index 499d37cea..f6aceaea4 100644
+--- a/drivers/of/address.c
++++ b/drivers/of/address.c
+@@ -560,7 +560,7 @@ static u64 __of_translate_address(struct device_node *node,
+ 			return OF_BAD_ADDR;
+ 		pbus->count_cells(dev, &pna, &pns);
+ 		if (!OF_CHECK_COUNTS(pna, pns)) {
+-			pr_err("Bad cell count for %pOF\n", dev);
++			pr_debug("Bad cell count for %pOF\n", dev);
+ 			return OF_BAD_ADDR;
+ 		}
+ 
+
+---
+base-commit: 630003ff92cf170953cbdfa40408eb9b5f24363c
+change-id: 20261209-of-address-size-cells-0-b2718d4defd3
+
+Best regards,
+--  
+Etienne Tomiak <etienne.tomiak@etk-conseil.fr>
 
