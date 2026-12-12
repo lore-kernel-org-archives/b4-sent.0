@@ -1,84 +1,85 @@
-From: Arun Iyengar <aiyengar1990@gmail.com>
-Date: Sat, 12 Dec 2026 19:57:50 +0000
-Subject: [PATCH] clk: sunxi-ng: h616: Lower the GPU bypass clock to 300 MHz
+From: Vasiliy Doylov <neko@altlinux.org>
+Subject: [PATCH 0/2] media: i2c: Add ON Semiconductor LC89821x VCM driver
+Date: Sat, 12 Dec 2026 23:04:05 +0300
+Message-Id: <20261212-lc89821x-v1-0-6cf5f1e1f5e0@altlinux.org>
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261212-h616-gpu1-clk1-300mhz-v1-1-782d4541f7a7@gmail.com>
-X-B4-Tracking: v=1; b=H4sIAAAAAAAC/yXMQQqDMBBA0avIrDuQiRCxVyldmDia0WolUZGKd
- 2/U5Vv8v0PkIBzhme0QeJUo3zGBHhk4X40to9TJoJU2pEmjN2SwnRZC9+kJc6UG/0Nb5o01xEV
- VE6R2CtzIdn1f79txsR27+ZzBcfwBwe/m+HkAAAA=
-X-Change-ID: 20261212-h616-gpu1-clk1-300mhz-b93fb61e7ad1
-To: Stephen Boyd <sboyd@kernel.org>, Brian Masney <bmasney+clk@redhat.com>, 
- Jerome Brunet <jbrunet+clk@baylibre.com>, Chen-Yu Tsai <wens@kernel.org>, 
- Jernej Skrabec <jernej.skrabec@gmail.com>, 
- Samuel Holland <samuel@sholland.org>
-Cc: linux-clk@vger.kernel.org, linux-arm-kernel@lists.infradead.org, 
- linux-sunxi@lists.linux.dev, linux-kernel@vger.kernel.org, 
- Arun Iyengar <aiyengar1990@gmail.com>
-X-Mailer: b4 0.15.2
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1797105470; l=2104;
- i=aiyengar1990@gmail.com; s=20261110; h=from:subject:message-id;
- bh=DbPtpNikmUw1deo4oqx3plT3CMf+6s/2ZSkll7arnq0=;
- b=CILkSYiAchi8r03vPccQIjZ6W2DaOODZ6NWlXVyRIMrjgPRqLA1P453RuqxFMZjCxtcYpqFRL
- VkwiTGYpD0NCRg6H+uSltR9CKSIhmnc1iIZ5rKl57405d/r4uJr0ROp
-X-Developer-Key: i=aiyengar1990@gmail.com; a=ed25519;
- pk=zXpRgUTrhaFe6jLyPqbBy3ccfkj04w0g2690Wv3mg+0=
-X-Endpoint-Received: by B4 Relay for aiyengar1990@gmail.com/20261110 with auth_id=1480
+X-B4-Tracking: v=1; b=H4sIAAAAAAAC/yXMUQ5AMBAE0KvIfmuybUTKVcQHa7EiSItIGndXf
+ L7JzATw7IQ9lEkAx6d4WZcInSZAY7MMrKSLBoMm19rkaiZbWKMvRYhFTDKyiBDrm+Neru+qqn/
+ 7o52Y9ncP9/0AY4SeJmwAAAA=
+X-Change-ID: 20261126-lc89821x-c0091124c800
+To: Frieder Hannenheim <git@fhannenheim.net>, 
+ Mauro Carvalho Chehab <mchehab@kernel.org>, Rob Herring <robh@kernel.org>, 
+ Krzysztof Kozlowski <krzk+dt@kernel.org>, 
+ Conor Dooley <conor+dt@kernel.org>, 
+ Sakari Ailus <sakari.ailus@linux.intel.com>
+Cc: Dave Stevenson <dave.stevenson@raspberrypi.com>, 
+ David Heidelberg <david@ixit.cz>, David Sultaniiazov <x1z53@altlinux.org>, 
+ linux-media@vger.kernel.org, devicetree@vger.kernel.org, 
+ linux-kernel@vger.kernel.org, phone-devel@vger.kernel.org, 
+ ~postmarketos/upstreaming@lists.sr.ht, Vasiliy Doylov <neko@altlinux.org>, 
+ Vasiliy Doylov <nekocwd@mainlining.org>
+X-Mailer: b4 0.16.0
+X-Developer-Signature: v=1; a=openpgp-sha256; l=1928; i=neko@altlinux.org;
+ h=from:subject:message-id; bh=JVQpdth3jonoXzdnZBfkR+huft3542dxkOrZSLeZvQY=;
+ b=owEBiQJ2/ZANAwAIARqnoh2z/c/oAcsmYgBrHajCdTgLjIClA0wF8+h/8JqafRCISZovX1m0x
+ 8EKIxCXATyJAk8EAAEIADkWIQSoUhUyqEiYsiHywZ4ap6Ids/3P6AUCax2owhsUgAAAAAAEAA5t
+ YW51MiwyLjUrMS4xMiwyLDIACgkQGqeiHbP9z+hpnxAAmkM2MGQWwHFKc12KaE2H/DA60OhsSME
+ NOFStRxhoVL/GmBLFsZ6aRfOIHlhUkwqX093zQ42caBUyBd2WiUMaVQs6Mc4i/lOZN/YMohgTi2
+ zPnenUkDUYV4GRfOswZHl8KxK9NYNwMJ6ul8fuQcUS2OhUqBc5ImzJoWbZMmTBEgC0najgzzw9z
+ OgvQQB/TGXGHg+Gbmp9kyUI3d0p5W/HPwdJPngAoeq89NlbwJkyyGIw9rOQwYXSZyKkFRHeB9th
+ 9kKtRi58G9XEo6Olh+FpDXJlreBGe3ChPwv6TeVKrB9NBN+fV+oLwjsTr3Nn9K2HmUrFDF1Ue3V
+ 60SEOelwKYCDSlIokQLhxZgL0TUAcjkH5/EBaRQQ2BbldUYUL2tR9DmV7JcpVWqi/Nbz3DCWN4i
+ 3kfw1C0yif1rGuNu6iE8jyH5m2+y0txE0tlVYjcxmCD4sLTjRGm2u7ThqWvTWXHFI1hIG5QKQgJ
+ pwBvlXaxNpm1NNy8x1vnSZKkRc4n0gHtOONUW+0UBcoo4fOgzaJQ3xbbUz5ht2NvHZUZHDCnVeg
+ 193sXG935nnboldRplIzA2tjhPydeLdiQ3CPmUwgHK/XgiQXTmHIiLQkJgsF3kluBsG7tADNMFi
+ pCN0/FMcFzkfhITYb4U38ft9d1r3BwuIlz37q2EYXXhpuRXIPi5o=
+X-Developer-Key: i=neko@altlinux.org; a=openpgp;
+ fpr=A8521532A84898B221F2C19E1AA7A21DB3FDCFE8
+X-Endpoint-Received: by B4 Relay for neko@altlinux.org/default with auth_id=966
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-Chen-Yu Tsai pointed out that the GPU runs from GPU_CLK1 while the GPU
-PLL changes rate. GPU_CLK1 is 400 MHz, so on a switch between the 306
-and 336 MHz operating points queued in sunxi/dt-for-7.5 the GPU briefly
-runs at 400 MHz on 0.81 V, where that table allows at most 336 MHz.
-No failure from this was seen in testing.
+Add devicetree bindings and a V4L2 subdevice driver for the ON
+Semiconductor LC89821x family of closed-loop autofocus voice coil motor
+controllers, supporting the LC898217XC (OnePlus 6 / 6T) and LC898219XI
+(Google Pixel 3 / 3 XL / 3a / 3a XL).
 
-Set the GPU_CLK1 divider to 4, for 300 MHz, below the lowest point.
+Both chips use Hall-effect feedback with factory calibration stored in
+on-chip EEPROM and share the same core register interface, with the
+LC898219XI differing in chip ID, standby release sequence, and 12-bit
+signed target position range.
 
-Suggested-by: Chen-Yu Tsai <wens@kernel.org>
-Signed-off-by: Arun Iyengar <aiyengar1990@gmail.com>
+This series combines and builds on:
+ - LC898217XC v5 submission by Vasiliy Doylov:
+   https://lore.kernel.org/all/20260411-media-i2c-lc898217xc-initial-driver-v5-0-c71ddcf40bad@mainlining.org/
+ - LC898219XI driver work by Frieder Hannenheim:
+   https://gitlab.com/sdm670-mainline/linux/-/merge_requests/13
+
+All review comments from the LC898217XC v5 thread (including squashing
+the MAINTAINERS additions into their respective patches) have been
+addressed. Krzysztof Kozlowski's earlier Reviewed-by tag on the
+LC898217XC-only binding was intentionally dropped because the binding
+now adds onnn,lc898219xi and updates the supply and hardware description.
+
+Signed-off-by: David Heidelberg <david@ixit.cz>
+Signed-off-by: Vasiliy Doylov <neko@altlinux.org>
 ---
-Tested on an Orange Pi Zero2: with the GPU held on GPU_CLK1 at 810 mV
-hot, 400 MHz for 1936 s and 300 MHz for 1924 s under dEQP-GLES3 gave
-no failures in either arm. The patch is OPP conformance only.
-Developed with Claude (Anthropic) as a coding assistant; I reviewed and tested it.
----
- drivers/clk/sunxi-ng/ccu-sun50i-h616.c | 6 +++---
- 1 file changed, 3 insertions(+), 3 deletions(-)
+Vasiliy Doylov (2):
+      dt-bindings: media: i2c: Add ON Semiconductor LC89821x VCM
+      media: i2c: Add driver for LC89821x VCM
 
-diff --git a/drivers/clk/sunxi-ng/ccu-sun50i-h616.c b/drivers/clk/sunxi-ng/ccu-sun50i-h616.c
-index 8f53605eaafa..8a6d3ee52ce4 100644
---- a/drivers/clk/sunxi-ng/ccu-sun50i-h616.c
-+++ b/drivers/clk/sunxi-ng/ccu-sun50i-h616.c
-@@ -1164,7 +1164,7 @@ static struct ccu_mux_nb sun50i_h616_gpu_nb = {
- 	.common		= &gpu0_clk.common,
- 	.cm		= &gpu0_clk.mux,
- 	.delay_us	= 1, /* manual doesn't really say */
--	.bypass_index	= 1, /* GPU_CLK1@400MHz */
-+	.bypass_index	= 1, /* GPU_CLK1@300MHz */
- };
- 
- static struct ccu_pll_nb sun50i_h616_pll_gpu_nb = {
-@@ -1224,11 +1224,11 @@ static int sun50i_h616_ccu_probe(struct platform_device *pdev)
- 	writel(val, reg + SUN50I_H616_PLL_AUDIO_REG);
- 
- 	/*
--	 * Set the input-divider for the gpu1 clock to 3, to reach a safe 400 MHz.
-+	 * Set the input-divider for the gpu1 clock to 4, to reach a safe 300 MHz.
- 	 */
- 	val = readl(reg + SUN50I_H616_GPU_CLK1_REG);
- 	val &= ~GENMASK(1, 0);
--	val |= 2;
-+	val |= 3;
- 	writel(val, reg + SUN50I_H616_GPU_CLK1_REG);
- 
- 	/*
-
+ .../bindings/media/i2c/onnn,lc898217xc.yaml        |  59 +++
+ MAINTAINERS                                        |   8 +
+ drivers/media/i2c/Kconfig                          |  10 +
+ drivers/media/i2c/Makefile                         |   1 +
+ drivers/media/i2c/lc89821x.c                       | 411 +++++++++++++++++++++
+ 5 files changed, 489 insertions(+)
 ---
-base-commit: b5bf2acdefc53631921a0877243bc2c9bf18143e
-change-id: 20261212-h616-gpu1-clk1-300mhz-b93fb61e7ad1
+base-commit: b9e6e52465c9671bf006314041a9f8fd5277f9b1
+change-id: 20261126-lc89821x-c0091124c800
 
 Best regards,
 --  
-Arun Iyengar <aiyengar1990@gmail.com>
+Vasiliy Doylov <neko@altlinux.org>
 
