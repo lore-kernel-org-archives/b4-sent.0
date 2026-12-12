@@ -1,219 +1,152 @@
-From: Jim Cromie <jim.cromie@gmail.com>
-Date: Sat, 12 Dec 2026 15:47:31 -0700
-Subject: [PATCH v6 5/5] dyndbg: Batch classmap param bit-changes
+From: Bryam Vargas <hexlabsecurity@proton.me>
+Date: Sat, 12 Dec 2026 17:51:36 -0500
+Subject: [PATCH net] net/smc: bound the wire-controlled producer cursor to
+ the RMB
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261212-jump-batch-261128-v6-5-3c6a1664e80e@gmail.com>
-References: <20261212-jump-batch-261128-v6-0-3c6a1664e80e@gmail.com>
-In-Reply-To: <20261212-jump-batch-261128-v6-0-3c6a1664e80e@gmail.com>
-To: Thomas Gleixner <tglx@kernel.org>, Ingo Molnar <mingo@redhat.com>, 
- Borislav Petkov <bp@alien8.de>, Dave Hansen <dave.hansen@linux.intel.com>, 
- x86@kernel.org, "H. Peter Anvin" <hpa@zytor.com>, 
- Peter Zijlstra <peterz@infradead.org>, Josh Poimboeuf <jpoimboe@kernel.org>, 
- Jason Baron <jbaron@akamai.com>, Alice Ryhl <aliceryhl@google.com>, 
- Steven Rostedt <rostedt@goodmis.org>, Ard Biesheuvel <ardb@kernel.org>, 
- Andrew Morton <akpm@linux-foundation.org>, 
- Jim Cromie <jim.cromie@gmail.com>
-Cc: linux-kernel@vger.kernel.org
-X-Mailer: b4 0.14.3
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1797115651; l=6595;
- i=jim.cromie@gmail.com; s=20260203; h=from:subject:message-id;
- bh=IrjVJ/vvaeQDQjlvGIsg/szudAV5dlsFTFv9GjyuKmU=;
- b=EleMhMRc73NNEr4YC0wV/Xew4t/T2W29c86YfJ5mnnofljKtJDq2pwqKbFsHh6fqZMZh1Cvvn
- FZNI5TCxFDfA6Xcx9fVjQiKUqxebMrBc/w4RVzrZxGvac4pQjhebiAV
-X-Developer-Key: i=jim.cromie@gmail.com; a=ed25519;
- pk=C6E5ODlPQo7ZBynATXH9wg7K6HxP0pIXyf4s38Qw0XE=
-X-Endpoint-Received: by B4 Relay for jim.cromie@gmail.com/20260203 with auth_id=958
+Message-Id: <20261212-b4-disp-a52c9954-v1-1-b71830deda05@proton.me>
+X-B4-Tracking: v=1; b=H4sIAAAAAAAC/yWMywqDMBAAf0X23AWzPiD9ldLDmqx1PUTJ2lIQ/
+ 73RHmdgZgeTrGJwr3bI8lHTJRVwtwrCxOklqLEwUE29I0c4tBjVVuSOgvddiyOz66WJjbCHkq1
+ ZRv1eywck2eD5l/YeZgnbOYPj+AEHaXzjeQAAAA==
+X-Change-ID: 20261212-b4-disp-a52c9954-faa16e3d3ea9
+To: Eric Dumazet <edumazet@kernel.org>, 
+ "David S. Miller" <davem@davemloft.net>, 
+ Dust Li <dust.li@linux.alibaba.com>, Willem de Bruijn <willemb@google.com>, 
+ Paolo Abeni <pabeni@redhat.com>, "D. Wythe" <alibuda@linux.alibaba.com>, 
+ Mahanta Jambigi <mjambigi@linux.ibm.com>, Jakub Kicinski <kuba@kernel.org>, 
+ Sidraya Jayagond <sidraya@linux.ibm.com>
+Cc: Ursula Braun <ubraun@linux.ibm.com>, Tony Lu <tonylu@linux.alibaba.com>, 
+ Hidayath Khan <hidayath@linux.ibm.com>, 
+ Guangguan Wang <guangguan.wang@linux.alibaba.com>, 
+ Stefan Raspl <raspl@linux.ibm.com>, netdev@vger.kernel.org, 
+ Wen Gu <guwen@linux.alibaba.com>, Simon Horman <horms@kernel.org>, 
+ linux-rdma@vger.kernel.org, linux-kernel@vger.kernel.org, 
+ Wenjia Zhang <wenjia@linux.ibm.com>, linux-s390@vger.kernel.org
+X-Mailer: b4 0.15.2
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1797115895; l=5018;
+ i=hexlabsecurity@proton.me; s=default; h=from:subject:message-id;
+ bh=E9bdWMGY/rQpc+l9pEcKCU/gxJygsbMnvWCXZYac47Q=;
+ b=jomZ81Rs+wqAz+GZ7uXYCqjm4Q7gJExrV901YTM6O2fou3yyaXE8Xicye328bv1pssmy+sdwX
+ a5C+V5R3pSTCHmP8Zv3NrrykS/RTLx14XFCiPlzS+S8YJ+ngpRSEVXq
+X-Developer-Key: i=hexlabsecurity@proton.me; a=ed25519;
+ pk=xw1AhCtQdvuoQc+bOQIYy9o8G++cp4/VniI2G/tc3G8=
+X-Endpoint-Received: by B4 Relay for hexlabsecurity@proton.me/default with auth_id=893
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-ddebug_apply_class_bitmap() currently calls ddebug_exec_queries() for
-each changed bit in a classmap parameter, and latter takes ddebug_lock
-and static_key_batch.
+smcr_cdc_msg_to_host() and smcd_cdc_msg_to_host() import the peer's
+producer cursor from the wire into conn->local_rx_ctrl.prod without
+bounding it to the RMB. smc_cdc_handle_urg_data_arrival() then uses its
+count as a raw index into the RMB, so a producer cursor past
+rmb_desc->len makes the receive tasklet read past the RMB, and
+recv(MSG_OOB) hands that byte to the application.
 
-Instead, call ddebug_exec_query(), and take the lock and guard ourself.
-This allows us to combine all the bits into a single batch.
+Bound the producer cursor count to rmb_desc->len when it comes off the
+wire, for SMC-R and SMC-D. Leave the consumer cursor alone: it indexes
+the peer's RMB, which can be larger than ours, so clamping it to our
+RMB would under-credit peer_rmbe_space and could stall sending to that
+peer. Conforming peers are unaffected.
 
-1. Acquire ddebug_lock and scoped_guard(static_key_batch) directly in
-   ddebug_apply_class_bitmap(), invoking ddebug_exec_query() per
-   changed bit with the stack query buffer and propagating errors.
-
-2. Accumulate the final bitmap or level across the comma-separated
-   token loop in param_set_dyndbg_classnames() and invoke
-   ddebug_apply_class_bitmap() once afterward.
-
-3. Bail out on negative returns from ddebug_apply_class_bitmap() in
-   param_set_dyndbg_classnames() and param_set_dyndbg_classes() without
-   updating *dcp->bits or *dcp->lvl.
-
-Signed-off-by: Jim Cromie <jim.cromie@gmail.com>
+Fixes: de8474eb9d50 ("net/smc: urgent data support")
+Cc: stable@vger.kernel.org
+Signed-off-by: Bryam Vargas <hexlabsecurity@proton.me>
+Reviewed-by: Dust Li <dust.li@linux.alibaba.com>
+Reviewed-by: Sidraya Jayagond <sidraya@linux.ibm.com>
 ---
- lib/dynamic_debug.c | 98 ++++++++++++++++++++++++++++++++++++++---------------
- 1 file changed, 71 insertions(+), 27 deletions(-)
+This is v9 1/6 [1] on its own, as Dust Li asked [2]: same diff (same
+patch-id) and same commit message, rebased on the current net, so I
+kept the two Reviewed-by tags. It needs none of the other five
+patches.
 
-diff --git a/lib/dynamic_debug.c b/lib/dynamic_debug.c
-index 1659c0604b18..be29aacd275b 100644
---- a/lib/dynamic_debug.c
-+++ b/lib/dynamic_debug.c
-@@ -613,25 +613,36 @@ static int ddebug_apply_class_bitmap(const struct ddebug_class_param *dcp,
- #define QUERY_SIZE 128
- 	char query[QUERY_SIZE];
- 	const struct ddebug_class_map *map = dcp->map;
--	int matches = 0;
--	int bi, ct;
-+	int bi, ct, exitcode = 0, matches = 0;
-+
-+	if (*new_bits == *old_bits)
-+		return 0;
+Retested alone on the base-commit below (v7.4-rc5 KASAN kernel, smc.ko
+from that commit's net/smc plus test code, with and without the
+patch). A test knob in the sender adds the RMB size + 4096 to the
+producer count of the CDC message that carries the urgent byte. The
+receiver records the count that smc_cdc_handle_urg_data_arrival()
+uses as the index:
+
+  SMC-D, loopback, 65504-byte RMB: 69602 unpatched, with a KASAN
+  use-after-free read in smc_cdc_msg_recv_action(); 65504 patched (the
+  read lands on the last byte of the RMB), no splat.
+  SMC-R, rxe, 65536-byte RMB: 69634 unpatched, with a KASAN
+  slab-use-after-free read in the same function; 65536 patched, no
+  splat.
+
+With one transport's bound taken out of the patch, the run over that
+transport gives the unpatched count again. Conforming peers over SMC-R
+see no change. With and without the patch, 32 MiB streams between
+equal (64 KiB) and unequal (16 KiB and 1 MiB) RMBs arrive intact, and
+so do 8 messages of 600 KiB. Bounding the consumer cursor too (a test
+variant, not this patch) stalls the 600 KiB transfer after 1 of the 8
+messages.
+
+The other 23 arms of the SMC-D run give the same result with and
+without the patch. That includes the arms where producer cursors
+forged one wrap ahead push bytes_to_rcv past the RMB and recv() or
+splice() reads past it. This patch alone does not close those reads;
+v9 2/6 is the patch for them.
+
+[1] https://lore.kernel.org/all/20261112-b4-disp-0287c16e-v9-1-e5e8fa688177@proton.me/
+[2] https://lore.kernel.org/all/axjXfPBLPy2U_grG@linux.alibaba.com/
+---
+ net/smc/smc_cdc.h | 17 ++++++++++++++---
+ 1 file changed, 14 insertions(+), 3 deletions(-)
+
+diff --git a/net/smc/smc_cdc.h b/net/smc/smc_cdc.h
+index 696cc11f2303..4d630a305118 100644
+--- a/net/smc/smc_cdc.h
++++ b/net/smc/smc_cdc.h
+@@ -221,7 +221,8 @@ static inline void smc_host_msg_to_cdc(struct smc_cdc_msg *peer,
  
- 	v2pr_info("apply: 0x%lx to: 0x%lx\n", *new_bits, *old_bits);
- 
--	for (bi = 0; bi < map->length; bi++) {
--		if (test_bit(bi, new_bits) == test_bit(bi, old_bits))
--			continue;
-+	mutex_lock(&ddebug_lock);
-+	scoped_guard(static_key_batch) {
-+		for (bi = 0; bi < map->length; bi++) {
-+			if (test_bit(bi, new_bits) == test_bit(bi, old_bits))
-+				continue;
- 
--		snprintf(query, QUERY_SIZE, "class %s %c%s", map->class_names[bi],
--			 test_bit(bi, new_bits) ? '+' : '-', dcp->flags);
-+			snprintf(query, QUERY_SIZE, "class %s %c%s",
-+				 map->class_names[bi],
-+				 test_bit(bi, new_bits) ? '+' : '-', dcp->flags);
- 
--		ct = ddebug_exec_queries(query, NULL);
--		matches += ct;
-+			ct = ddebug_exec_query(query, NULL);
-+			if (ct < 0)
-+				exitcode = ct;
-+			else
-+				matches += ct;
- 
--		v2pr_info("bit_%d: %d matches on class: %s -> 0x%lx\n", bi,
--			  ct, map->class_names[bi], *new_bits);
-+			v2pr_info("bit_%d: %d matches on class: %s -> 0x%lx\n",
-+				  bi, ct, map->class_names[bi], *new_bits);
-+		}
- 	}
--	return matches;
-+	mutex_unlock(&ddebug_lock);
-+
-+	return exitcode ?: matches;
+ static inline void smc_cdc_cursor_to_host(union smc_host_cursor *local,
+ 					  union smc_cdc_cursor *peer,
+-					  struct smc_connection *conn)
++					  struct smc_connection *conn,
++					  int max_count)
+ {
+ 	union smc_host_cursor temp, old;
+ 	union smc_cdc_cursor net;
+@@ -235,6 +236,12 @@ static inline void smc_cdc_cursor_to_host(union smc_host_cursor *local,
+ 	if ((old.wrap == temp.wrap) &&
+ 	    (old.count > temp.count))
+ 		return;
++	/* The urgent path uses the producer count as a raw index into our
++	 * RMB, so bound it. max_count == 0 leaves the consumer cursor alone:
++	 * it indexes the peer's RMB, which can be larger than ours.
++	 */
++	if (max_count && temp.count > max_count)
++		temp.count = max_count;
+ 	smc_curs_copy(local, &temp, conn);
  }
  
- /* stub to later conditionally add "$module." prefix where not already done */
-@@ -644,9 +655,10 @@ static int param_set_dyndbg_classnames(const char *instr, const struct kernel_pa
- {
- 	const struct ddebug_class_param *dcp = kp->arg;
- 	const struct ddebug_class_map *map = dcp->map;
--	unsigned long curr_bits, old_bits;
-+	unsigned long curr_bits = 0, old_bits = 0;
-+	unsigned int new_lvl = 0;
- 	char *cl_str, *p, *tmp;
--	int cls_id, totct = 0;
-+	int cls_id, rc, totct = 0;
- 	bool wanted;
+@@ -246,8 +253,9 @@ static inline void smcr_cdc_msg_to_host(struct smc_host_cdc_msg *local,
+ 	local->len = peer->len;
+ 	local->seqno = ntohs(peer->seqno);
+ 	local->token = ntohl(peer->token);
+-	smc_cdc_cursor_to_host(&local->prod, &peer->prod, conn);
+-	smc_cdc_cursor_to_host(&local->cons, &peer->cons, conn);
++	smc_cdc_cursor_to_host(&local->prod, &peer->prod, conn,
++			       conn->rmb_desc->len);
++	smc_cdc_cursor_to_host(&local->cons, &peer->cons, conn, 0);
+ 	local->prod_flags = peer->prod_flags;
+ 	local->conn_state_flags = peer->conn_state_flags;
+ }
+@@ -260,6 +268,9 @@ static inline void smcd_cdc_msg_to_host(struct smc_host_cdc_msg *local,
  
- 	cl_str = tmp = kstrdup_and_replace(instr, '\n', '\0', GFP_KERNEL);
-@@ -654,8 +666,13 @@ static int param_set_dyndbg_classnames(const char *instr, const struct kernel_pa
- 		return -ENOMEM;
+ 	temp.wrap = peer->prod.wrap;
+ 	temp.count = peer->prod.count;
++	/* as in smc_cdc_cursor_to_host(): bound prod, not cons */
++	if (temp.count > conn->rmb_desc->len)
++		temp.count = conn->rmb_desc->len;
+ 	smc_curs_copy(&local->prod, &temp, conn);
  
- 	/* start with previously set state-bits, then modify */
--	curr_bits = old_bits = *dcp->bits;
--	vpr_info("\"%s\" > %s:0x%lx\n", cl_str, KP_NAME(kp), curr_bits);
-+	if (map->map_type == DD_CLASS_TYPE_LEVEL_NAMES) {
-+		new_lvl = *dcp->lvl;
-+		vpr_info("\"%s\" > %s:%u\n", cl_str, KP_NAME(kp), new_lvl);
-+	} else {
-+		curr_bits = *dcp->bits;
-+		vpr_info("\"%s\" > %s:0x%lx\n", cl_str, KP_NAME(kp), curr_bits);
-+	}
- 
- 	for (; cl_str; cl_str = p) {
- 		p = strchr(cl_str, ',');
-@@ -685,25 +702,46 @@ static int param_set_dyndbg_classnames(const char *instr, const struct kernel_pa
- 				continue;
- 			}
- 			curr_bits ^= BIT(cls_id);
--			totct += ddebug_apply_class_bitmap(dcp, &curr_bits, dcp->bits);
--			*dcp->bits = curr_bits;
- 			v2pr_info("%s: changed bit %d:%s\n", KP_NAME(kp), cls_id,
- 				  map->class_names[cls_id]);
- 			break;
- 		case DD_CLASS_TYPE_LEVEL_NAMES:
- 			/* cls_id = N in 0..max. wanted +/- determines N or N-1 */
--			old_bits = CLASSMAP_BITMASK(*dcp->lvl);
--			curr_bits = CLASSMAP_BITMASK(cls_id + (wanted ? 1 : 0 ));
--
--			totct += ddebug_apply_class_bitmap(dcp, &curr_bits, &old_bits);
--			*dcp->lvl = (cls_id + (wanted ? 1 : 0));
--			v2pr_info("%s: changed bit-%d: \"%s\" %lx->%lx\n", KP_NAME(kp), cls_id,
--				  map->class_names[cls_id], old_bits, curr_bits);
-+			new_lvl = cls_id + (wanted ? 1 : 0);
- 			break;
- 		default:
- 			pr_err("illegal map-type value %d\n", map->map_type);
- 		}
- 	}
-+
-+	switch (map->map_type) {
-+	case DD_CLASS_TYPE_DISJOINT_NAMES:
-+		rc = ddebug_apply_class_bitmap(dcp, &curr_bits, dcp->bits);
-+		if (rc < 0) {
-+			kfree(tmp);
-+			return rc;
-+		}
-+		totct = rc;
-+		*dcp->bits = curr_bits;
-+		break;
-+	case DD_CLASS_TYPE_LEVEL_NAMES:
-+		old_bits = CLASSMAP_BITMASK(*dcp->lvl);
-+		curr_bits = CLASSMAP_BITMASK(new_lvl);
-+		rc = ddebug_apply_class_bitmap(dcp, &curr_bits, &old_bits);
-+		if (rc < 0) {
-+			kfree(tmp);
-+			return rc;
-+		}
-+		totct = rc;
-+		*dcp->lvl = new_lvl;
-+		if (old_bits != curr_bits)
-+			v2pr_info("%s: changed lvl-%u: \"%s\" %lx->%lx\n", KP_NAME(kp),
-+				  new_lvl, new_lvl ? map->class_names[new_lvl - 1] : "-",
-+				  old_bits, curr_bits);
-+		break;
-+	default:
-+		break;
-+	}
- 	kfree(tmp);
- 	vpr_info("total matches: %d\n", totct);
- 	return 0;
-@@ -758,7 +796,10 @@ int param_set_dyndbg_classes(const char *instr, const struct kernel_param *kp)
- 			inrep &= CLASSMAP_BITMASK(map->length);
- 		}
- 		v2pr_info("bits:%lx > %s\n", inrep, KP_NAME(kp));
--		totct += ddebug_apply_class_bitmap(dcp, &inrep, dcp->bits);
-+		rc = ddebug_apply_class_bitmap(dcp, &inrep, dcp->bits);
-+		if (rc < 0)
-+			return rc;
-+		totct += rc;
- 		*dcp->bits = inrep;
- 		break;
- 	case DD_CLASS_TYPE_LEVEL_NUM:
-@@ -771,7 +812,10 @@ int param_set_dyndbg_classes(const char *instr, const struct kernel_param *kp)
- 		old_bits = CLASSMAP_BITMASK(*dcp->lvl);
- 		new_bits = CLASSMAP_BITMASK(inrep);
- 		v2pr_info("lvl:%ld bits:0x%lx > %s\n", inrep, new_bits, KP_NAME(kp));
--		totct += ddebug_apply_class_bitmap(dcp, &new_bits, &old_bits);
-+		rc = ddebug_apply_class_bitmap(dcp, &new_bits, &old_bits);
-+		if (rc < 0)
-+			return rc;
-+		totct += rc;
- 		*dcp->lvl = inrep;
- 		break;
- 	default:
+ 	temp.wrap = peer->cons.wrap;
 
--- 
-2.56.1
+---
+base-commit: 035e8551018552be3eb2fd78c886a0f09d24363e
+change-id: 20261212-b4-disp-a52c9954-faa16e3d3ea9
+
+Best regards,
+--  
+Bryam Vargas <hexlabsecurity@proton.me>
 
