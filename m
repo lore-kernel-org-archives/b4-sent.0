@@ -1,226 +1,115 @@
-From: Dickson Wu <dickson.wu@certik.com>
-Date: Sat, 12 Dec 2026 09:19:42 +0000
-Subject: [PATCH 6.12.y] ext4: use fsdata to track inline data write state
- and fix race
+From: Anh Nguyen Hoang <anhnh.4work@gmail.com>
+Date: Sat, 12 Dec 2026 16:57:58 +0700
+Subject: [PATCH] dm cache: fix discard limits on large origins
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261212-ext4inl-612-v1-1-c55d228e6886@certik.com>
-X-B4-Tracking: v=1; b=H4sIAK0RHWsC/02NywrCMBBFf6XM2tRm0Cj+irjIY7QjJZFMlErpv
- 5voxuU53McCQplJ4NQtkOnFwilW0JsO/GjjjRSHyoADGo0aFc1lx3FSlVQ4GI97Og4maKiNR6Y
- rz9+1M5heY/+Gy8/L093JlzbVks4KKZdt9GNTQjGUlCbV/PbvAtb1A9bqTkmjAAAA
-X-Change-ID: 20261212-ext4inl-612-d76c25e806d1
-To: stable@vger.kernel.org
-Cc: Aditya Prakash Srivastava <aditya.ansh182@gmail.com>, 
- Theodore Ts'o <tytso@mit.edu>, Andreas Dilger <adilger.kernel@dilger.ca>, 
- linux-ext4@vger.kernel.org
+Message-Id: <20261212-kbug-l2324-v1-1-1ee8f0815474@gmail.com>
+X-B4-Tracking: v=1; b=H4sIAKUaHWsC/yXMQQ5AMBBA0avIrDVpR9PgKmKhDAZBWkQi7q5Yv
+ sX/F3hyTB7y6AJHB3te5gAVR1D31dyR4CYYUKJRqFCMdu/EhAlqYTBrMqlTMlpCCFZHLZ/frCh
+ /+90OVG/vAe77AQGa5cVuAAAA
+X-Change-ID: 20261212-kbug-l2324-629d9048e640
+To: Alasdair Kergon <agk@redhat.com>, Mike Snitzer <snitzer@kernel.org>, 
+ Mikulas Patocka <mpatocka@redhat.com>, 
+ Benjamin Marzinski <bmarzins@redhat.com>
+Cc: Joe Thornber <ejt@redhat.com>, dm-devel@lists.linux.dev, 
+ linux-kernel@vger.kernel.org, Anh Nguyen Hoang <anhnh.4work@gmail.com>
 X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1797067181; l=7655;
- i=dickson.wu@certik.com; s=dickson-b4; h=from:subject:message-id;
- bh=651E6pBAlMlDXNBNRVb4h62DP5PEGHLJcSBQus38VDc=;
- b=cszOZ9rdRar5yUeKRLCwJ4jeiSvy1GzfXM3xI++bfxLH8Uo+TZwj3Xxfp3sHxjZBccwVUaARA
- 6qLv6++Rd5MD50YzwhJFyJhdaDD8WulBgssJGO1hKF5V6NeUwkU1174
-X-Developer-Key: i=dickson.wu@certik.com; a=ed25519;
- pk=fxH7FS4FdojeJSGLJzgKdfO51Rvr4EW30yinj2mc1vg=
-X-Endpoint-Received: by B4 Relay for dickson.wu@certik.com/dickson-b4 with auth_id=1647
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1797069478; l=3806;
+ i=anhnh.4work@gmail.com; s=20261210; h=from:subject:message-id;
+ bh=qTYzE5PtiPJhSIA+juGYv1b9wUZg4i/WKi6d4WPYfXA=;
+ b=x9XU4HQvE0SAYIPBkiBNGp/yHdEDtxumbhuvqWZSKfMCiXZOwiG0keHQqLaLAn9xbXLl2Hcdl
+ ISA/Rtv2IkjBA1167WVICxJQleF49nbKRGzliTe30l+I+X7EZmoVMQB
+X-Developer-Key: i=anhnh.4work@gmail.com; a=ed25519;
+ pk=qep3A1lIz9kbrRbJzMKJBUqwrN9O7QoQUSno6aVko3g=
+X-Endpoint-Received: by B4 Relay for anhnh.4work@gmail.com/20261210 with auth_id=1820
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-From: Aditya Prakash Srivastava <aditya.ansh182@gmail.com>
+When discards are not passed down, set_discard_limits() multiplies the
+32-bit discard_block_size by 1024 before widening it, which overflows
+on large origins. With 256KiB cache blocks and a 32TiB origin
+max_hw_discard_sectors becomes 0 and blkdiscard fails with EOPNOTSUPP.
+On bigger origins the discard block reaches 4GiB, which fits neither
+discard_granularity nor a bio, so discard cannot work there.
 
-commit 7edbb323bab2b2a609016014caafdb651c898249 upstream.
+Multiply in 64 bits and cap the result at UINT_MAX. Keep the discard
+block below 4GiB. Large origins then have more than 2^14 discard blocks.
+Refuse a table that needs more than INT_MAX of them, in place of the
+discard block size check that can no longer trigger.
 
-Instead of checking the live inode state (ext4_has_inline_data(inode)
-and ext4_test_inode_state(inode, EXT4_STATE_MAY_INLINE_DATA)) in the
-write_end handlers, use the fsdata parameter of the address space
-operations to explicitly pass down the state in which write_begin
-prepared the write.
+Tested in a KVM guest with no_discard_passdown, 256KiB cache blocks and
+dm-zero origins from 1TiB to 16PiB. Above 16TiB discard_max_bytes was 0
+and is now 2199023255040, and a whole-device blkdiscard marks every
+discard block. A discard bitset saved with the old block size loads
+correctly.
 
-A concurrent thread (such as ext4_page_mkwrite()) can convert the
-inline data to an extent between write_begin and write_end. If this
-happens, the write_end handlers would previously miss the inline
-write_end path and fall through to extent-based write_end logic.
-However, since block buffers were never allocated in write_begin,
-this resulted in NULL pointer dereferences or data loss because
-folio_buffers(folio) was NULL.
+Found by a static analysis tool.
 
-Define EXT4_WRITE_DATA_INLINE (4) as a bit flag (Bit 2), treating
-fsdata as bitwise flags rather than mutually exclusive enums to keep
-states of the write path independent. Communicate this state via
-fsdata:
-1) ext4_write_begin() and ext4_da_write_begin() set the
-   EXT4_WRITE_DATA_INLINE bit in *fsdata via bitwise OR when an inline
-   write is successfully prepared.
-2) On entry, ext4_write_begin() clears the EXT4_WRITE_DATA_INLINE bit
-   to safely handle VFS retries (where generic_perform_write() bypasses
-   the fsdata initialization on its retry jump).
-3) The write_end handlers perform a bitwise AND to check if the
-   EXT4_WRITE_DATA_INLINE bit is set and invoke the inline write_end
-   helper accordingly.
-
-Furthermore, during a buffered write, ext4_write_inline_data_end()
-acquires the xattr lock after preparing the write. If a concurrent
-page fault (ext4_page_mkwrite()) converts the inline data to an extent
-after the write_end handlers check the state but before
-ext4_write_inline_data_end() acquires the xattr write lock, the
-subsequent check will trigger a kernel panic via
-BUG_ON(!ext4_has_inline_data(inode)).
-
-To keep git history working and bisectability clean, replace the
-BUG_ON check in ext4_write_inline_data_end() with a graceful error-
-handling retry path in this same commit. If the inline data is cleared
-after locking the xattr, we safely release all resources (releasing
-iloc.bh, unlocking/putting the folio, stopping the active journal
-transaction handle) and return 0 (VFS retry) to let the generic write
-path retry the operation safely.
-
-Reported-by: syzbot+0c89d865531d053abb2d@syzkaller.appspotmail.com
-Closes: https://syzkaller.appspot.com/bug?extid=0c89d865531d053abb2d
-Fixes: 3fdcfb668fd7 ("ext4: add journalled write support for inline data")
-Suggested-by: Jan Kara <jack@suse.cz>
-Signed-off-by: Aditya Prakash Srivastava <aditya.ansh182@gmail.com>
-Reviewed-by: Jan Kara <jack@suse.cz>
-Link: https://patch.msgid.link/20260703045414.1768-1-aditya.ansh182@gmail.com
-Signed-off-by: Theodore Ts'o <tytso@mit.edu>
-Signed-off-by: Dickson Wu <dickson.wu@certik.com>
+Fixes: 08b184514f65 ("dm cache: revert "prevent corruption caused by discard_block_size > cache_block_size"")
+Signed-off-by: Anh Nguyen Hoang <anhnh.4work@gmail.com>
 ---
-Applies to 6.12.y with context differences only.
+This patch was drafted with AI assistance (Claude, claude-fable-5-2).
 
-Tested on v6.12.121: allmodconfig W=1 builds of fs/ext4/inline.o and
-fs/ext4/inode.o, base vs patched, no new warnings. Both kernels boot
-under QEMU/KVM, mount an ext4 image with inline_data, and write and
-read back a small file. The race with ext4_page_mkwrite() itself was
-not reproduced.
-
-The backport and the test runs were prepared with AI coding tools
-(OpenAI Codex agents, with review by Claude). I went over the result
-before signing off.
+Testing:
+- Compile-tested on x86_64 (allmodconfig, W=1):
+  drivers/md/dm-cache-target.o; no new warnings.
+- checkpatch.pl --strict: no errors or warnings.
 ---
- fs/ext4/ext4.h   |  1 +
- fs/ext4/inline.c | 14 +++++++++++++-
- fs/ext4/inode.c  | 24 +++++++++++++-----------
- 3 files changed, 27 insertions(+), 12 deletions(-)
+ drivers/md/dm-cache-target.c | 14 ++++++++------
+ 1 file changed, 8 insertions(+), 6 deletions(-)
 
-diff --git a/fs/ext4/ext4.h b/fs/ext4/ext4.h
-index e61d5b514e8a1..2296534d5e3de 100644
---- a/fs/ext4/ext4.h
-+++ b/fs/ext4/ext4.h
-@@ -2980,6 +2980,7 @@ int do_journal_get_write_access(handle_t *handle, struct inode *inode,
- 				struct buffer_head *bh);
- #define FALL_BACK_TO_NONDELALLOC 1
- #define CONVERT_INLINE_DATA	 2
-+#define EXT4_WRITE_DATA_INLINE	 4
+diff --git a/drivers/md/dm-cache-target.c b/drivers/md/dm-cache-target.c
+index 969d60cf653e..0cd572ae4ddc 100644
+--- a/drivers/md/dm-cache-target.c
++++ b/drivers/md/dm-cache-target.c
+@@ -2377,7 +2377,8 @@ static int create_cache_policy(struct cache *cache, struct cache_args *ca,
  
- typedef enum {
- 	EXT4_IGET_NORMAL =	0,
-diff --git a/fs/ext4/inline.c b/fs/ext4/inline.c
-index cc6f79a4af8a6..e9adb7b6a5e82 100644
---- a/fs/ext4/inline.c
-+++ b/fs/ext4/inline.c
-@@ -794,7 +794,19 @@ int ext4_write_inline_data_end(struct inode *inode, loff_t pos, unsigned len,
- 			goto out;
- 		}
- 		ext4_write_lock_xattr(inode, &no_expand);
--		BUG_ON(!ext4_has_inline_data(inode));
-+		/*
-+		 * We could have raced with ext4_page_mkwrite() converting
-+		 * the inode and clearing the inline data flag, so we just
-+		 * release resources and retry the whole write.
-+		 */
-+		if (unlikely(!ext4_has_inline_data(inode))) {
-+			ext4_write_unlock_xattr(inode, &no_expand);
-+			brelse(iloc.bh);
-+			folio_unlock(folio);
-+			folio_put(folio);
-+			ext4_journal_stop(handle);
-+			return 0;
-+		}
+ /*
+  * We want the discard block size to be at least the size of the cache
+- * block size and have no more than 2^14 discard blocks across the origin.
++ * block size and have no more than 2^14 discard blocks across the origin,
++ * unless that needs a discard block too big for the discard granularity.
+  */
+ #define MAX_DISCARD_BLOCKS (1 << 14)
  
- 		/*
- 		 * ei->i_inline_off may have changed since
-diff --git a/fs/ext4/inode.c b/fs/ext4/inode.c
-index 5d64c221ca5dd..e8d112c85feb1 100644
---- a/fs/ext4/inode.c
-+++ b/fs/ext4/inode.c
-@@ -1155,6 +1155,8 @@ static int ext4_write_begin(struct file *file, struct address_space *mapping,
- 	if (unlikely(ext4_forced_shutdown(inode->i_sb)))
- 		return -EIO;
+@@ -2393,7 +2394,8 @@ static sector_t calculate_discard_block_size(sector_t cache_block_size,
+ 	sector_t discard_block_size = cache_block_size;
  
-+	*fsdata = (void *)((unsigned long)*fsdata & ~EXT4_WRITE_DATA_INLINE);
-+
- 	trace_ext4_write_begin(inode, pos, len);
- 	/*
- 	 * Reserve one block more for addition to orphan list in case
-@@ -1170,8 +1172,10 @@ static int ext4_write_begin(struct file *file, struct address_space *mapping,
- 						    foliop);
- 		if (ret < 0)
- 			return ret;
--		if (ret == 1)
-+		if (ret == 1) {
-+			*fsdata = (void *)((unsigned long)*fsdata | EXT4_WRITE_DATA_INLINE);
- 			return 0;
-+		}
+ 	if (origin_size)
+-		while (too_many_discard_blocks(discard_block_size, origin_size))
++		while (too_many_discard_blocks(discard_block_size, origin_size) &&
++		       discard_block_size * 2 <= UINT_MAX >> SECTOR_SHIFT)
+ 			discard_block_size *= 2;
+ 
+ 	return discard_block_size;
+@@ -2524,8 +2526,8 @@ static int cache_create(struct cache_args *ca, struct cache **result)
+ 	discard_block_size =
+ 		calculate_discard_block_size(cache->sectors_per_block,
+ 					     cache->origin_sectors);
+-	if (discard_block_size > U32_MAX) {
+-		*error = "Discard block size exceeds 32 bits";
++	if (dm_sector_div_up(cache->origin_sectors, discard_block_size) > INT_MAX) {
++		*error = "Too many discard blocks";
+ 		r = -EOVERFLOW;
+ 		goto bad;
  	}
+@@ -3524,8 +3526,8 @@ static void set_discard_limits(struct cache *cache, struct queue_limits *limits)
  
- 	/*
-@@ -1300,8 +1304,7 @@ static int ext4_write_end(struct file *file,
- 
- 	trace_ext4_write_end(inode, pos, len, copied);
- 
--	if (ext4_has_inline_data(inode) &&
--	    ext4_test_inode_state(inode, EXT4_STATE_MAY_INLINE_DATA))
-+	if ((unsigned long)fsdata & EXT4_WRITE_DATA_INLINE)
- 		return ext4_write_inline_data_end(inode, pos, len, copied,
- 						  folio);
- 
-@@ -1411,8 +1414,7 @@ static int ext4_journalled_write_end(struct file *file,
- 
- 	BUG_ON(!ext4_handle_valid(handle));
- 
--	if (ext4_has_inline_data(inode) &&
--	    ext4_test_inode_state(inode, EXT4_STATE_MAY_INLINE_DATA))
-+	if ((unsigned long)fsdata & EXT4_WRITE_DATA_INLINE)
- 		return ext4_write_inline_data_end(inode, pos, len, copied,
- 						  folio);
- 
-@@ -2950,8 +2952,10 @@ static int ext4_da_write_begin(struct file *file, struct address_space *mapping,
- 						      foliop, fsdata);
- 		if (ret < 0)
- 			return ret;
--		if (ret == 1)
-+		if (ret == 1) {
-+			*fsdata = (void *)((unsigned long)*fsdata | EXT4_WRITE_DATA_INLINE);
- 			return 0;
-+		}
+ 	if (!cache->features.discard_passdown) {
+ 		/* No passdown is done so setting own virtual limits */
+-		limits->max_hw_discard_sectors = min_t(sector_t, cache->discard_block_size * 1024,
+-						       cache->origin_sectors);
++		limits->max_hw_discard_sectors = min3((sector_t)cache->discard_block_size * 1024,
++						      cache->origin_sectors, UINT_MAX);
+ 		limits->discard_granularity = cache->discard_block_size << SECTOR_SHIFT;
+ 		return;
  	}
- 
- retry:
-@@ -3083,17 +3087,15 @@ static int ext4_da_write_end(struct file *file,
- 			     struct folio *folio, void *fsdata)
- {
- 	struct inode *inode = mapping->host;
--	int write_mode = (int)(unsigned long)fsdata;
-+	unsigned long write_mode = (unsigned long)fsdata;
- 
--	if (write_mode == FALL_BACK_TO_NONDELALLOC)
-+	if (write_mode & FALL_BACK_TO_NONDELALLOC)
- 		return ext4_write_end(file, mapping, pos,
- 				      len, copied, folio, fsdata);
- 
- 	trace_ext4_da_write_end(inode, pos, len, copied);
- 
--	if (write_mode != CONVERT_INLINE_DATA &&
--	    ext4_test_inode_state(inode, EXT4_STATE_MAY_INLINE_DATA) &&
--	    ext4_has_inline_data(inode))
-+	if (write_mode & EXT4_WRITE_DATA_INLINE)
- 		return ext4_write_inline_data_end(inode, pos, len, copied,
- 						  folio);
- 
 
 ---
-base-commit: 9d1a0a88d90ae4f45ec1a123b0a20ffd35ae54e4
-change-id: 20261212-ext4inl-612-d76c25e806d1
+base-commit: ddbc383fddf8bd27e9e49401ce775f5ec80b8fbe
+change-id: 20261212-kbug-l2324-629d9048e640
 
 Best regards,
 --  
-Dickson Wu <dickson.wu@certik.com>
+Anh Nguyen Hoang <anhnh.4work@gmail.com>
 
