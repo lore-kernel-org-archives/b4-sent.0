@@ -1,10 +1,10 @@
 From: Marco Mattiolo <marco.mattiolo@runbox.com>
-Date: Sat, 12 Dec 2026 19:23:18 +0100
-Subject: [PATCH v2 2/5] Input: s6sy761 - Add optional reset GPIO support
+Date: Sat, 12 Dec 2026 19:23:19 +0100
+Subject: [PATCH v2 3/5] Input: s6sy761 - Add mode-switch support
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261212-crosshatch_touchscreen-v2-2-fddfb2c4ab62@runbox.com>
+Message-Id: <20261212-crosshatch_touchscreen-v2-3-fddfb2c4ab62@runbox.com>
 References: <20261212-crosshatch_touchscreen-v2-0-fddfb2c4ab62@runbox.com>
 In-Reply-To: <20261212-crosshatch_touchscreen-v2-0-fddfb2c4ab62@runbox.com>
 To: Dmitry Torokhov <dmitry.torokhov@gmail.com>, 
@@ -16,30 +16,31 @@ Cc: linux-input@vger.kernel.org, devicetree@vger.kernel.org,
  linux-arm-msm@vger.kernel.org, David Heidelberg <david@ixit.cz>, 
  Marco Mattiolo <marco.mattiolo@runbox.com>
 X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=openpgp-sha256; l=2185;
+X-Developer-Signature: v=1; a=openpgp-sha256; l=1634;
  i=marco.mattiolo@runbox.com; h=from:subject:message-id;
- bh=v8IL2Pfch7klV0BxDHtlrGQkhtvc4Xd8g7a/vZzzYOY=;
- b=owEBbQKS/ZANAwAKAXOPlyqe18XHAcsmYgBrHZEg8DimIHNjVu+N+p2qQkTExwb99D5VazFUB
- OIlnkIeaeiJAjMEAAEKAB0WIQQa0L7o5CIZYebcNTFzj5cqntfFxwUCax2RIAAKCRBzj5cqntfF
- x/IiEACoDLbLYTy+ZeJdzLo4q6g1lBUMli7tvh+Znp1SDQBKFJ2J7nMivYU4XvdcTOXNF1U5s1q
- 9rv1fSejMZPbWRSHwaWLv6uGTIrfVyk7Kdp7oC2CbYsdOTBpnC+MDaE9h4VWQGXbQFrjvwjzmgI
- Tb5+jPT0a73OO940FR/YiZ3ux5JLfzXvh/+5x7s6ypQyiunVC/m0GfFlakiCG2WYFserF/VQwsi
- dSz/E4dUtrgEv15Ypnd4Ws1LFUnuGcbOFpcL8QGy2QR7GyQofmA7uKnwRnW3wzqAZysKon8JZuP
- wpSl1JSL/zkln4NHPuf3EkNfo95EcmkoeWWdWbVV8T+llfdXrnFknzlOGgti5L+oKlWMB1v8t/y
- s66jyfpG93MeakzNoh8an0l+9AWITeBVeehWKa5BYTEF5SfEOTFFAOYCBuTpoLPBg2/J9PpcU/a
- TMThe5oYWjGcPxT5e0X/RxTP7lhTEck5DrFQJ2Gra3uyvWS5+RmrZ9Az390YNLEpzKdyl1+9TZR
- 1SKOmwkSCZstcC/InICPtDuqB3pT9vGHlQ33st8r+GxQd+S8b/UA+k971X0KqMzzNFyGWqOWRs8
- rbrXQsT///AdAhg1XeHWRShQ3uTp47/N6hiHzHFokwBcpZsj3CvsC1YwUKNLT32DUOkjKemNt5Z
- ICYo0ZxC4tKkx7Q==
+ bh=UXQW47q91HuojzmHcLtOaT5usWsZ3KybwEwpwCGk2TI=;
+ b=owEBbQKS/ZANAwAKAXOPlyqe18XHAcsmYgBrHZEg38hlklltfOmuETnHkaLVjplzf5LubbLDb
+ cLbDmDCW6KJAjMEAAEKAB0WIQQa0L7o5CIZYebcNTFzj5cqntfFxwUCax2RIAAKCRBzj5cqntfF
+ x7RJD/9+HDmhSex6dEtlHF7r9f/iD8HhbnDcIp+VXuG/SDweidx8o6Up/TU0FkevmgL1z9XIdXO
+ SfYi8kwKGEVGYBpUZghnnW0DFDD8lNVkibjB37cGH6Z0TxqT6JXvenSBFc9AFwgY2h0Pbu8Q+LF
+ Sj4Mj7lNm0binwFcCLzi0aV86OCH4Mp+DKwaMREDVFP3f7Of2ci1HDd/V5APn1vasewuIgKB5c1
+ P/pvCdwcXEKS2sDK0yMlqLjd5uWWXI9JDwun/MbwDe+Yjn8yMqC746LwDMWS/WXIkRjUWWnEdI5
+ HOLHLQYX20W1YR0UjQl+fSmiqYlP2hz7dKQ4xC3ShozTy1UrmPLL3P/pQHyvgXbNqysaDHbEWqA
+ 7SUNdOJV68WVrHE2Ch5ErTW1TbDX0F3YYUewCkK6BPcdNar5gHZGy1JwGxH1D+esSNcZY2Qgpff
+ p8YbntRebaKH7foQpgnPgjFzv8+vgTpVOGhuem15twMEU/EP2PyufuqjjUYycXee8btQfRS28a7
+ P9DAhQsGh4O21Z96bxOWoMc4ZLpUeTqeULFQnVqpqtu2NcNtucknoHXjDCcirR+5hY7vV9XkpqU
+ IbFATmwzYfAkEG4fYD4M8JTXt0YSQ/cdk9CSRv/JuGff/ijt95levLvcQi5CAR9LGrhAsNjKJhw
+ /sh1WVdP/xZj4CQ==
 X-Developer-Key: i=marco.mattiolo@runbox.com; a=openpgp;
  fpr=1AD0BEE8E4221961E6DC3531738F972A9ED7C5C7
 X-Endpoint-Received: by B4 Relay for marco.mattiolo@runbox.com/default with auth_id=1746
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-Add support for an optional "reset-gpios" property. If present, the
-controller is held in reset from probe until its supplies are enabled,
-released before the existing 140 ms boot wait, and put back into reset
-before the supplies are disabled.
+On the Pixel 3 XL the touch I2C bus can be driven either by the AP or
+by the SLPI sensor DSP, selected by a GPIO. Take the optional
+"mode-switch-gpios" line and assert it at probe, before the first I2C
+access, so the AP owns the bus. Handing the bus back to the SLPI for
+low-power touch is not supported.
 
 Suggested-by: David Heidelberg <david@ixit.cz>
 Signed-off-by: Marco Mattiolo <marco.mattiolo@runbox.com>
@@ -48,51 +49,30 @@ Signed-off-by: Marco Mattiolo <marco.mattiolo@runbox.com>
  1 file changed, 11 insertions(+)
 
 diff --git a/drivers/input/touchscreen/s6sy761.c b/drivers/input/touchscreen/s6sy761.c
-index c6cc5cba577a1..5972a3194a7dc 100644
+index 5972a3194a7dc..7f2730e306999 100644
 --- a/drivers/input/touchscreen/s6sy761.c
 +++ b/drivers/input/touchscreen/s6sy761.c
-@@ -6,6 +6,7 @@
+@@ -407,6 +407,7 @@ static void s6sy761_power_off(void *data)
+ static int s6sy761_probe(struct i2c_client *client)
+ {
+ 	struct s6sy761_data *sdata;
++	struct gpio_desc *gpiod;
+ 	unsigned int max_x, max_y;
+ 	int err;
  
- #include <linux/unaligned.h>
- #include <linux/delay.h>
-+#include <linux/gpio/consumer.h>
- #include <linux/i2c.h>
- #include <linux/input/mt.h>
- #include <linux/input/touchscreen.h>
-@@ -102,6 +103,7 @@ struct s6sy761_data {
- 	struct i2c_client *client;
- 	struct regulator_bulk_data regulators[2];
- 	struct input_dev *input;
-+	struct gpio_desc *reset_gpio;
- 	struct touchscreen_properties prop;
+@@ -436,6 +437,16 @@ static int s6sy761_probe(struct i2c_client *client)
+ 		return dev_err_probe(&client->dev, PTR_ERR(sdata->reset_gpio),
+ 				     "Failed to get reset GPIO\n");
  
- 	u8 data[S6SY761_EVENT_SIZE * S6SY761_EVENT_COUNT];
-@@ -301,6 +303,8 @@ static int s6sy761_power_on(struct s6sy761_data *sdata)
- 	if (ret)
- 		return ret;
- 
-+	/* release the optional reset line, then wait for the boot */
-+	gpiod_set_value_cansleep(sdata->reset_gpio, 0);
- 	msleep(140);
- 
- 	/* double check whether the touch is functional */
-@@ -395,6 +399,7 @@ static void s6sy761_power_off(void *data)
- 	if (!sdata->powered_up)
- 		return;
- 
-+	gpiod_set_value_cansleep(sdata->reset_gpio, 1);
- 	regulator_bulk_disable(ARRAY_SIZE(sdata->regulators), sdata->regulators);
- 	sdata->powered_up = false;
- }
-@@ -425,6 +430,12 @@ static int s6sy761_probe(struct i2c_client *client)
- 	if (err)
- 		return err;
- 
-+	sdata->reset_gpio = devm_gpiod_get_optional(&client->dev, "reset",
-+						    GPIOD_OUT_HIGH);
-+	if (IS_ERR(sdata->reset_gpio))
-+		return dev_err_probe(&client->dev, PTR_ERR(sdata->reset_gpio),
-+				     "Failed to get reset GPIO\n");
++	/*
++	 * Some boards share the touch I2C bus between the AP and the SLPI
++	 * sensor DSP; make the AP the bus master before talking to the chip.
++	 */
++	gpiod = devm_gpiod_get_optional(&client->dev, "mode-switch",
++					GPIOD_OUT_HIGH);
++	if (IS_ERR(gpiod))
++		return dev_err_probe(&client->dev, PTR_ERR(gpiod),
++				     "Failed to get mode-switch GPIO\n");
 +
  	err = devm_add_action_or_reset(&client->dev, s6sy761_power_off, sdata);
  	if (err)
