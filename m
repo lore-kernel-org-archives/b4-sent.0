@@ -1,123 +1,84 @@
-From: Etienne Tomiak <etienne.tomiak@etk-conseil.fr>
-Date: Sat, 12 Dec 2026 19:36:37 +0000
-Subject: [PATCH v2] of: address: Use pr_debug() for bad cell counts in
- address translation
+From: Arun Iyengar <aiyengar1990@gmail.com>
+Date: Sat, 12 Dec 2026 19:57:50 +0000
+Subject: [PATCH] clk: sunxi-ng: h616: Lower the GPU bypass clock to 300 MHz
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261212-of-address-size-cells-0-v2-1-2aea4f96976a@etk-conseil.fr>
-X-B4-Tracking: v=1; b=H4sIAAAAAAAC/3WNyw6CMBBFf4V07Zi28pKV/2FY0HYqo4SaDhKV8
- O8CunV5knvPmQRjJGRRJZOIOBJT6BfQu0TYtukvCOQWFlrqXGl5hOChcS4iMzC9ESx2HYMEowt
- VutShdwexvO8RPT0387n+Mj/MFe2w6tZFSzyE+NrSo1p3v4qSfyujAgW6zE2ms8KZVJ5wuIENP
- SN1ex9FPc/zB2HZYz7VAAAA
-X-Change-ID: 20261209-of-address-size-cells-0-b2718d4defd3
-To: Rob Herring <robh@kernel.org>, Saravana Kannan <saravanak@kernel.org>, 
- Marek Szyprowski <m.szyprowski@samsung.com>
-Cc: devicetree@vger.kernel.org, linux-kernel@vger.kernel.org, 
- Etienne Tomiak <etienne.tomiak@etk-conseil.fr>
-X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1797104196; l=4326;
- i=etienne.tomiak@etk-conseil.fr; s=20261209; h=from:subject:message-id;
- bh=ojCkfXHpFAnXJHKm5PirV7OeyqzMXlg7f2oWUnmz4m4=;
- b=s57LCpVlhj3ESj+kDmEI0vCHEvSVL1MRMjMXGPm1Vf/EGCAshw+L18EuHPuMWWT003QSKxmtO
- T8tLzdJYlefC2zt8M1wsYUDE0NoiV3dOGuhPK+vDij+I/qTDq3arNZ+
-X-Developer-Key: i=etienne.tomiak@etk-conseil.fr; a=ed25519;
- pk=vYV2VVS7RQ0y0K/HmcwUJEhXKIHmz0OzsB1AAMifFmk=
-X-Endpoint-Received: by B4 Relay for etienne.tomiak@etk-conseil.fr/20261209 with auth_id=1812
+Message-Id: <20261212-h616-gpu1-clk1-300mhz-v1-1-782d4541f7a7@gmail.com>
+X-B4-Tracking: v=1; b=H4sIAAAAAAAC/yXMQQqDMBBA0avIrDuQiRCxVyldmDia0WolUZGKd
+ 2/U5Vv8v0PkIBzhme0QeJUo3zGBHhk4X40to9TJoJU2pEmjN2SwnRZC9+kJc6UG/0Nb5o01xEV
+ VE6R2CtzIdn1f79txsR27+ZzBcfwBwe/m+HkAAAA=
+X-Change-ID: 20261212-h616-gpu1-clk1-300mhz-b93fb61e7ad1
+To: Stephen Boyd <sboyd@kernel.org>, Brian Masney <bmasney+clk@redhat.com>, 
+ Jerome Brunet <jbrunet+clk@baylibre.com>, Chen-Yu Tsai <wens@kernel.org>, 
+ Jernej Skrabec <jernej.skrabec@gmail.com>, 
+ Samuel Holland <samuel@sholland.org>
+Cc: linux-clk@vger.kernel.org, linux-arm-kernel@lists.infradead.org, 
+ linux-sunxi@lists.linux.dev, linux-kernel@vger.kernel.org, 
+ Arun Iyengar <aiyengar1990@gmail.com>
+X-Mailer: b4 0.15.2
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1797105470; l=2104;
+ i=aiyengar1990@gmail.com; s=20261110; h=from:subject:message-id;
+ bh=DbPtpNikmUw1deo4oqx3plT3CMf+6s/2ZSkll7arnq0=;
+ b=CILkSYiAchi8r03vPccQIjZ6W2DaOODZ6NWlXVyRIMrjgPRqLA1P453RuqxFMZjCxtcYpqFRL
+ VkwiTGYpD0NCRg6H+uSltR9CKSIhmnc1iIZ5rKl57405d/r4uJr0ROp
+X-Developer-Key: i=aiyengar1990@gmail.com; a=ed25519;
+ pk=zXpRgUTrhaFe6jLyPqbBy3ccfkj04w0g2690Wv3mg+0=
+X-Endpoint-Received: by B4 Relay for aiyengar1990@gmail.com/20261110 with auth_id=1480
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-Devices created by of_platform_populate() below a node that sits on a
-bus with #size-cells = <0> have "reg" values local to that node: the
-functions of an MFD on I2C, SPI or SPMI that describe register windows,
-or MTD partitions below a NAND chip select. of_device_alloc() (through
-of_address_count()) and of_device_make_bus_id() still try to translate
-them to CPU addresses. The translation fails as expected, but the walk
-up the tree reaches the #size-cells = <0> level and logs an error. For
-example, on the ASUS GT-AC5300 (bcm4908-asus-gt-ac5300.dts):
+Chen-Yu Tsai pointed out that the GPU runs from GPU_CLK1 while the GPU
+PLL changes rate. GPU_CLK1 is 400 MHz, so on a switch between the 306
+and 336 MHz operating points queued in sunxi/dt-for-7.5 the GPU briefly
+runs at 400 MHz on 0.81 V, where that table allows at most 336 MHz.
+No failure from this was seen in testing.
 
-  OF: Bad cell count for /bus@ff800000/nand-controller@1800/nand@0/partitions
+Set the GPU_CLK1 divider to 4, for 300 MHz, below the lowest point.
 
-This is printed twice for each device created from a
-"brcm,bcm4908-firmware" partition, and once more when the NVMEM layout
-device of partition@0 is named with of_device_make_bus_id(). Out of
-tree, the Apple iPad mini 2 prints it nine times at boot for the
-children of its Dialog D2089 PMIC, an I2C device.
-
-The DT is valid. As the comment above __of_translate_address() says,
-crossing a level with #size-cells = 0 means that the address cannot be
-translated. When the node itself sits on such a bus, this is already
-logged at debug level since commit d9c6866be8a1 ("of: kill off
-of_can_translate_address"). Only the check in the upward walk still
-uses pr_err().
-
-Use pr_debug() there too. A bus with a non-zero #size-cells can also
-be non-translatable, so do not single out #size-cells = <0>. The
-translation still returns OF_BAD_ADDR, so device names and resources
-do not change.
-
-Link: https://lore.kernel.org/all/f4d9a3e1-bb7f-353f-44e1-501fd7985b37@gmail.com/
-Suggested-by: Rob Herring <robh@kernel.org>
-Signed-off-by: Etienne Tomiak <etienne.tomiak@etk-conseil.fr>
+Suggested-by: Chen-Yu Tsai <wens@kernel.org>
+Signed-off-by: Arun Iyengar <aiyengar1990@gmail.com>
 ---
-Testing, on top of robh/for-next:
-- A local OF unittest case (not part of this patch) populates two
-  children of a node on a #size-cells = <0> bus, on QEMU arm64 virt.
-  Without this patch the boot log has 4 "OF: Bad cell count" errors,
-  with v2 none. The device names and resource counts are the same, and
-  the unittest results are the same (438 passed, 0 failed).
-- drivers/of/ builds with W=1 for arm64 and x86_64 without new warnings.
-- The BCM4908 numbers above come from the code and the compiled DTB.
-  They are not tested on hardware.
-
-v1 was also tested on an Apple iPad mini 2, with the OrchardLinux
-kernel (7.3-rc1 based, out of tree), booted from RAM. v2 takes the same
-path for these nodes; it was not run again on that device:
-- The 9 "OF: Bad cell count for .../pmic@3c" errors are gone, and
-  the boot log has no other message at error level or above.
-- The same 11 platform devices are created below the PMIC, with the
-  same names and drivers. Lockdep reports nothing.
-- With dyndbg="file drivers/of/address.c +p", the 9 messages are
-  back at debug level, while translating the 4 child nodes.
-
-The analysis, this patch and its changelog were prepared with the help
-of AI coding assistants: OpenAI Codex (gpt-6.2) for the first analysis,
-and Claude Code (claude-opus-5-5) for this patch, the test case and the
-changelog.
+Tested on an Orange Pi Zero2: with the GPU held on GPU_CLK1 at 810 mV
+hot, 400 MHz for 1936 s and 300 MHz for 1924 s under dEQP-GLES3 gave
+no failures in either arm. The patch is OPP conformance only.
+Developed with Claude (Anthropic) as a coding assistant; I reviewed and tested it.
 ---
-Changes in v2:
-- Use pr_debug() for every bad cell count in the upward walk, not only
-  for #size-cells = <0> (Rob Herring).
-- Reword the commit message accordingly.
-- Link to v1: https://patch.msgid.link/20261210-of-address-size-cells-0-v1-1-286b5257db40@etk-conseil.fr
+ drivers/clk/sunxi-ng/ccu-sun50i-h616.c | 6 +++---
+ 1 file changed, 3 insertions(+), 3 deletions(-)
 
-To: Rob Herring <robh@kernel.org>
-To: Saravana Kannan <saravanak@kernel.org>
-To: Marek Szyprowski <m.szyprowski@samsung.com>
-Cc: devicetree@vger.kernel.org
-Cc: linux-kernel@vger.kernel.org
----
- drivers/of/address.c | 2 +-
- 1 file changed, 1 insertion(+), 1 deletion(-)
-
-diff --git a/drivers/of/address.c b/drivers/of/address.c
-index 499d37cea..f6aceaea4 100644
---- a/drivers/of/address.c
-+++ b/drivers/of/address.c
-@@ -560,7 +560,7 @@ static u64 __of_translate_address(struct device_node *node,
- 			return OF_BAD_ADDR;
- 		pbus->count_cells(dev, &pna, &pns);
- 		if (!OF_CHECK_COUNTS(pna, pns)) {
--			pr_err("Bad cell count for %pOF\n", dev);
-+			pr_debug("Bad cell count for %pOF\n", dev);
- 			return OF_BAD_ADDR;
- 		}
+diff --git a/drivers/clk/sunxi-ng/ccu-sun50i-h616.c b/drivers/clk/sunxi-ng/ccu-sun50i-h616.c
+index 8f53605eaafa..8a6d3ee52ce4 100644
+--- a/drivers/clk/sunxi-ng/ccu-sun50i-h616.c
++++ b/drivers/clk/sunxi-ng/ccu-sun50i-h616.c
+@@ -1164,7 +1164,7 @@ static struct ccu_mux_nb sun50i_h616_gpu_nb = {
+ 	.common		= &gpu0_clk.common,
+ 	.cm		= &gpu0_clk.mux,
+ 	.delay_us	= 1, /* manual doesn't really say */
+-	.bypass_index	= 1, /* GPU_CLK1@400MHz */
++	.bypass_index	= 1, /* GPU_CLK1@300MHz */
+ };
  
+ static struct ccu_pll_nb sun50i_h616_pll_gpu_nb = {
+@@ -1224,11 +1224,11 @@ static int sun50i_h616_ccu_probe(struct platform_device *pdev)
+ 	writel(val, reg + SUN50I_H616_PLL_AUDIO_REG);
+ 
+ 	/*
+-	 * Set the input-divider for the gpu1 clock to 3, to reach a safe 400 MHz.
++	 * Set the input-divider for the gpu1 clock to 4, to reach a safe 300 MHz.
+ 	 */
+ 	val = readl(reg + SUN50I_H616_GPU_CLK1_REG);
+ 	val &= ~GENMASK(1, 0);
+-	val |= 2;
++	val |= 3;
+ 	writel(val, reg + SUN50I_H616_GPU_CLK1_REG);
+ 
+ 	/*
 
 ---
-base-commit: 630003ff92cf170953cbdfa40408eb9b5f24363c
-change-id: 20261209-of-address-size-cells-0-b2718d4defd3
+base-commit: b5bf2acdefc53631921a0877243bc2c9bf18143e
+change-id: 20261212-h616-gpu1-clk1-300mhz-b93fb61e7ad1
 
 Best regards,
 --  
-Etienne Tomiak <etienne.tomiak@etk-conseil.fr>
+Arun Iyengar <aiyengar1990@gmail.com>
 
