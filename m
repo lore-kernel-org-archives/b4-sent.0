@@ -1,111 +1,94 @@
 From: Felix Marti <felixmarti@microsoft.com>
-Date: Sat, 12 Dec 2026 10:32:29 +0100
-Subject: [PATCH net 4/4] net: mctp: test: add KUnit test for failed
- mctp_register_netdev() rollback
+Subject: [PATCH net 0/4] net: mctp: i3c: fix locking deadlocks and
+ device/bus teardown races
+Date: Sat, 12 Dec 2026 10:32:34 +0100
+Message-Id: <20261212-net-mctp-i3c-v1-0-f91e4d7962de@microsoft.com>
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261212-net-mctp-core-v1-4-3c9878fbb4fd@microsoft.com>
-References: <20261212-net-mctp-core-v1-0-3c9878fbb4fd@microsoft.com>
-In-Reply-To: <20261212-net-mctp-core-v1-0-3c9878fbb4fd@microsoft.com>
+X-B4-Tracking: v=1; b=H4sIAAAAAAAA/yWMwQrCMBBEf6XM2QU3Yi3+iniI66grGEuSilD67
+ 0Y9vmHem1GYnQX7bkbmy4s/UwNddbBbTFeKnxsjrEOvQYMkVnlYHcU3JlQOOxu2vcaIpoyZF3/
+ /cge0J47/sUynO61+Q1iWD65JwkJ1AAAA
+X-Change-ID: 20261212-net-mctp-i3c-e1e87c8561aa
 To: Jeremy Kerr <jk@codeconstruct.com.au>, 
  Matt Johnston <matt@codeconstruct.com.au>, 
+ Andrew Lunn <andrew+netdev@lunn.ch>, 
  "David S. Miller" <davem@davemloft.net>, Eric Dumazet <edumazet@kernel.org>, 
- Jakub Kicinski <kuba@kernel.org>, Paolo Abeni <pabeni@redhat.com>, 
- Willem de Bruijn <willemb@google.com>, Simon Horman <horms@kernel.org>
+ Jakub Kicinski <kuba@kernel.org>, Paolo Abeni <pabeni@redhat.com>
 Cc: netdev@vger.kernel.org, linux-kernel@vger.kernel.org, 
- Felix Marti <felixmarti@microsoft.com>
+ Alexandre Belloni <alexandre.belloni@bootlin.com>, 
+ Frank Li <Frank.Li@nxp.com>, Leo Yang <leo.yang.sy0@gmail.com>, 
+ linux-i3c@lists.infradead.org, Felix Marti <felixmarti@microsoft.com>, 
+ Simon Horman <horms@kernel.org>, stable@vger.kernel.org
 X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1797067948; l=2789;
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1797067956; l=3080;
  i=felixmarti@microsoft.com; s=20261211; h=from:subject:message-id;
- bh=3ZN+fgSQTl1Vd+BvXGm01EZSTZn2FA2oq7SQJsZS+qg=;
- b=T37gVKeg66+Wtgc3gG7FAiMZYtP0f2rpxgTXktQ2OnXhNagC1i2YS3rcsi/gmiCMkNNtXs5Ko
- SEfpA7A/JfjCN9+jOQXFEpjETfFvcus2P9wn3Uyt5a0xixMmS+m70Fs
+ bh=TPOpKHscWKv7ZaXsP1ujc3A1dPJ8yKidqad9Y1tAPuk=;
+ b=8N3rtSLWPLtBpO9fA+BIZx99aqkqcc4Vk0KVR2sMWwPdlD2X1XdqLxV/fl7whl5Vx/62XnlN4
+ MNp9VUfUTOOAYlYzlKWYwctInc1qNISFXSt+KDQ9svbJuuoINcfp2SI
 X-Developer-Key: i=felixmarti@microsoft.com; a=ed25519;
  pk=hM3A8+GJsEIu770/9ZWbWxHKcxd9MHxxBWFymiHoSWg=
 X-Endpoint-Received: by B4 Relay for felixmarti@microsoft.com/20261211 with auth_id=1850
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-Add mctp_test_register_netdev_duplicate_name to verify that when
-mctp_register_netdev() fails with -EEXIST on a colliding interface name
-before NETDEV_REGISTER notifiers run, dev->mctp_ptr is cleared and the
-netdev reference acquired by mctp_add_dev() is released back to its
-post-alloc_netdev() baseline.
+This series fixes two AB-BA deadlocks and two device/bus lifecycle bugs
+in drivers/net/mctp/mctp-i3c.c:
 
-Drafted with assistance from GitHub Copilot (Claude Opus 5.5) and
-verified on net/main under ARCH=um (CONFIG_KASAN=y) and ARCH=arm
-(CONFIG_PROVE_LOCKING=y), with revert-falsifiability verified under
-ARCH=um (CONFIG_KASAN=y).
+1. Protect mbus->devs with a per-bus devs_lock mutex (and publish mi
+   onto mbus->devs only after mctp_i3c_setup() succeeds) so
+   mctp_i3c_lookup() on tx_thread never contends on the global
+   busdevs_lock held across unregister_netdev() ->
+   kthread_stop(mbus->tx_thread).
+2. In mctp_i3c_remove_device(), unlink mi->list under mbus->devs_lock
+   and release mi->lock after synchronizing with any in-flight
+   tx_thread transfer before calling i3c_device_disable_ibi() and
+   i3c_device_free_ibi(), avoiding the mi->lock vs ibi->wq AB-BA
+   deadlock while keeping mi->lock serialization in mctp_i3c_read().
+3. Acquire busdevs_lock before reading i3cdev_get_drvdata(i3c) in
+   mctp_i3c_remove() so a concurrent I3C_NOTIFY_BUS_REMOVE cannot free
+   mi between the NULL check and mctp_i3c_remove_device().
+4. Make mctp_i3c_bus_free() idempotent and invoke it when
+   mctp_register_netdev() fails prior to ndo_uninit so tx_thread is
+   stopped and mbus->list is unlinked from busdevs.
+
+Note on cross-tree interaction (I3C maintainers Cc'd):
+Patch 2 resolves the mctp-i3c mi->lock self-deadlock; a companion series
+submitted to linux-i3c ("i3c: fix IBI slot/workqueue locking, Runtime PM
+balance, and unregister races",
+https://lore.kernel.org/r/20261212-i3c-core-v1-0-3a2b9a91ae74@microsoft.com) moves IBI workqueue draining outside
+bus->lock and desc->ibi_lock in the I3C core so writer-fair rwsem
+contention during DAA cannot stall IBI drain either.
+
+Tooling disclosure (Documentation/process/generated-content.rst):
+GitHub Copilot (Claude Opus 5.5) was prompted to audit OpenBMC AST2600
+MCTP-over-I3C teardown paths, draft fixes and a loadable mock I3C
+controller stress harness, and perform iterative cold code reviews; all
+changes were reviewed and validated by the author.
+
+Validation:
+- Compile-tested (GCC W=1 per-commit bisect and Clang W=1) and tested
+  against net/mctp KUnit tests (CONFIG_MCTP_TEST=y) on net/main.
+- Pre-fix cross-bus transmit stall (patch 1) and bus register-rollback
+  panic (patch 4) reproduced on an unpatched baseline, and post-fix
+  verified across 5 rounds on an integration kernel combining our MCTP
+  and I3C series under 2-SMP qemu-system-arm (-M ast2600-evb,
+  CONFIG_PROVE_LOCKING=y; no physical I3C hardware attached).
 
 Signed-off-by: Felix Marti <felixmarti@microsoft.com>
 ---
- net/mctp/test/route-test.c | 45 +++++++++++++++++++++++++++++++++++++++++++++
- 1 file changed, 45 insertions(+)
+Felix Marti (4):
+      net: mctp: i3c: protect per-bus device list with dedicated mutex
+      net: mctp: i3c: release mi->lock before draining IBIs on removal
+      net: mctp: i3c: serialize mctp_i3c_remove() against bus removal
+      net: mctp: i3c: clean up bus resources when netdev register fails
 
-diff --git a/net/mctp/test/route-test.c b/net/mctp/test/route-test.c
-index c81726d8afa1..b215613bf5a8 100644
---- a/net/mctp/test/route-test.c
-+++ b/net/mctp/test/route-test.c
-@@ -1828,6 +1828,50 @@ static void mctp_test_route_output_extaddr_no_eids(struct kunit *test)
- 	mctp_test_destroy_dev(dev);
- }
- 
-+static netdev_tx_t mctp_test_dup_start_xmit(struct sk_buff *skb,
-+					    struct net_device *ndev)
-+{
-+	kfree_skb(skb);
-+	return NETDEV_TX_OK;
-+}
-+
-+static const struct net_device_ops mctp_test_dup_netdev_ops = {
-+	.ndo_start_xmit = mctp_test_dup_start_xmit,
-+};
-+
-+static void mctp_test_dup_setup(struct net_device *ndev)
-+{
-+	ndev->type = ARPHRD_MCTP;
-+	ndev->mtu = MCTP_DEV_TEST_MTU;
-+	ndev->netdev_ops = &mctp_test_dup_netdev_ops;
-+}
-+
-+static void mctp_test_register_netdev_duplicate_name(struct kunit *test)
-+{
-+	struct mctp_test_dev *existing;
-+	struct net_device *dup;
-+	int init_refs, rc;
-+
-+	existing = mctp_test_create_dev();
-+	KUNIT_ASSERT_NOT_NULL(test, existing);
-+
-+	dup = alloc_netdev(0, existing->ndev->name, NET_NAME_PREDICTABLE,
-+			   mctp_test_dup_setup);
-+	if (!dup) {
-+		mctp_test_destroy_dev(existing);
-+		KUNIT_FAIL_AND_ABORT(test, "alloc_netdev failed");
-+	}
-+
-+	init_refs = netdev_refcnt_read(dup);
-+	rc = mctp_register_netdev(dup, NULL, MCTP_PHYS_BINDING_SMBUS);
-+	KUNIT_EXPECT_EQ(test, rc, -EEXIST);
-+	KUNIT_EXPECT_NULL(test, rcu_access_pointer(dup->mctp_ptr));
-+	KUNIT_EXPECT_EQ(test, netdev_refcnt_read(dup), init_refs);
-+
-+	free_netdev(dup);
-+	mctp_test_destroy_dev(existing);
-+}
-+
- static struct kunit_case mctp_test_cases[] = {
- 	KUNIT_CASE_PARAM(mctp_test_fragment, mctp_frag_gen_params),
- 	KUNIT_CASE_PARAM(mctp_test_rx_input, mctp_rx_input_gen_params),
-@@ -1855,6 +1899,7 @@ static struct kunit_case mctp_test_cases[] = {
- 	KUNIT_CASE(mctp_test_route_output_direct_no_eids),
- 	KUNIT_CASE(mctp_test_route_output_gw_no_eids),
- 	KUNIT_CASE(mctp_test_route_output_extaddr_no_eids),
-+	KUNIT_CASE(mctp_test_register_netdev_duplicate_name),
- 	{}
- };
- 
+ drivers/net/mctp/mctp-i3c.c | 75 ++++++++++++++++++++++++++-------------------
+ 1 file changed, 44 insertions(+), 31 deletions(-)
+---
+base-commit: 035e8551018552be3eb2fd78c886a0f09d24363e
+change-id: 20261212-net-mctp-i3c-e1e87c8561aa
 
--- 
-Git-157)
+Best regards,
+--  
+Felix Marti <felixmarti@microsoft.com>
 
