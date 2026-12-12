@@ -1,116 +1,168 @@
-From: Shigeaki Asai <y-asai.0816@docomonet.jp>
-Date: Sat, 12 Dec 2026 11:38:45 +0900
-Subject: [PATCH] media: venus: vdec: clear the last buffer flag on START
- after a seek
+From: Dickson Wu <dickson.wu@certik.com>
+Date: Sat, 12 Dec 2026 02:45:51 +0000
+Subject: [PATCH 6.12.y] af_unix: Unify scc_index when finalising SCC in
+ __unix_walk_scc().
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261212-venus-start-after-seek-v1-1-c41166fb89a5@docomonet.jp>
-X-B4-Tracking: v=1; b=H4sIALSzHGsC/yXMQQrCQAxG4auUrA04kanoVcTF2P7VKIySTEuh9
- O6Odvkt3lvIYQqnc7OQYVLXd64Iu4a6R8p3sPbVJHtpgwThCXl09pKscBoKjB14cYzhGPt4Okg
- rVOOPYdD5P75cN/t4e6Irvxut6xc+YVfMegAAAA==
-X-Change-ID: 20261212-venus-start-after-seek-55175d593262
-To: Vikash Garodia <vikash.garodia@oss.qualcomm.com>, 
- Dikshita Agarwal <dikshita.agarwal@oss.qualcomm.com>, 
- Bryan O'Donoghue <bod@kernel.org>, 
- Mauro Carvalho Chehab <mchehab@kernel.org>, 
- Stanimir Varbanov <stanimir.k.varbanov@gmail.com>, 
- Hans Verkuil <hverkuil@kernel.org>, 
- =?utf-8?q?Micha=C5=82_Krawczyk?= <mk@semihalf.com>
-Cc: linux-media@vger.kernel.org, linux-arm-msm@vger.kernel.org, 
- linux-kernel@vger.kernel.org, Shigeaki Asai <y-asai.0816@docomonet.jp>
+Message-Id: <20261212-afunix-scc-612-v1-1-cca91c1386d9@certik.com>
+X-B4-Tracking: v=1; b=H4sIAF61HGsC/1WNzQ7CIBCEX6XZs1sLGKK+ivHAz2IxBgzbmpqm7
+ y7oyeN8mflmBaYSieHcrVDoFTnmVIPYdeBGk26E0dcMcpBaSCHRhDnFBdk5rAA9HdRJq2MYFEE
+ dPQuFuHyFF9C9kP0brj/Os72Tm5qtNa1hQltMcmNDTMlPOT+w8f3/C2zbByq5+v6pAAAA
+X-Change-ID: 20261212-afunix-scc-612-de439638f03e
+To: stable@vger.kernel.org
+Cc: Kuniyuki Iwashima <kuniyu@google.com>, Jakub Kicinski <kuba@kernel.org>, 
+ netdev@vger.kernel.org
 X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1797043127; l=3782;
- i=y-asai.0816@docomonet.jp; s=20261004; h=from:subject:message-id;
- bh=btHspP6bSdPrrcufqOnS+RRzVprmaGWinxWX8FA+k8k=;
- b=KpMCD1l6sq2JOd2UcKD3y9FxmHKQiaWTEDhNjA+0C68rnzpqBNod//wQmk1YbJ+y8Z2H5m4sG
- b5FKP6rdBfaA9STyzd29fMS2fFxamMh/Aa1kaBrpJ/lk704lSNXF3cF
-X-Developer-Key: i=y-asai.0816@docomonet.jp; a=ed25519;
- pk=jkd95ViSn8i/X3oPMHYG1A8mae8IOwOKGE64kzLqC5c=
-X-Endpoint-Received: by B4 Relay for y-asai.0816@docomonet.jp/20261004 with auth_id=1110
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1797043551; l=5002;
+ i=dickson.wu@certik.com; s=dickson-b4; h=from:subject:message-id;
+ bh=Mu/dZwkZyqRLqLff7mKk+whcENUV0zNzIDk9NWE0omo=;
+ b=ybVfWF6Br90pDYwSOIiV4HBN6Y7owMYUZqH2k2mt9/DZOyXE7YaxA9AD11YbOs0kh8gO0CW4M
+ RVN0Uf/mLuGBkTZADVJmFhhgE3X77NKvDWzi8er9AKYi4tg3g9411l5
+X-Developer-Key: i=dickson.wu@certik.com; a=ed25519;
+ pk=fxH7FS4FdojeJSGLJzgKdfO51Rvr4EW30yinj2mc1vg=
+X-Endpoint-Received: by B4 Relay for dickson.wu@certik.com/dickson-b4 with auth_id=1647
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-If you perform a full drain (receiving the "LAST" buffer) via a STOP
-command, followed by a STREAMOFF/STREAMON cycle on the input (OUTPUT)
-side, and then issue a START command, the CAPTURE queue's DQBUF operation
-will continuously return -EPIPE, resulting in no video frames being
-output.
+From: Kuniyuki Iwashima <kuniyu@google.com>
 
-When the "LAST" buffer is received, a last_buffer_dequeued flag is set.
-While it is the responsibility of the START command to clear this flag,
-the driver only accepts a START command when its state is STOPPED. Since
-the STREAMOFF/STREAMON sequence on the OUTPUT side causes the state to
-transition from STOPPED to SEEK and then to DECODING, the START command
-is ignored, leaving the flag set.
+commit 4a4263dfeabad72f95e8ab6e15146861fa4144dd upstream.
 
-Ensure that the flag is cleared by the START command, provided the system
-is not currently in the middle of a drain (DRAIN state). The state
-transition logic remains unchanged - it only occurs when the system is in
-the STOPPED state.
+Commit bfdb01283ee8 ("af_unix: Assign a unique index to SCC.")
+changed Tarjan's algorithm to update lowlink with lowlink,
+which is called lowpoint (unix_vertex.scc_index).
 
-Affected software is Kodi (which performs a full drain upon seeking,
-restarts only the OUTPUT side, and then resumes via a START command).
-This issue is not expected to occur with standalone FFmpeg or mpv, as
-they do not perform a full drain; GStreamer should follow a different
-path, as it stops both queues.
+unix_vertex_dead() assumes all vertices in an SCC share the same
+lowpoint, but this is not always true if an SCC has two or more
+back edges, depending on the order of DFS.
 
-Tested on a Radxa Dragon Q6A (QCS6490) with Kodi on a 7.4-rc6 kernel
-with David Heidelberg's following two commits (LibreELEC), playing H.264
-and HEVC Main10 content, including seeking and playback to the end.
-  commit 0cafce97b45d ("media: venus: vdec: signal EOS with a real buffer")
-  commit 0fe422727266 ("media: venus: vdec: Start capture after a seek that streams CAPTURE first")
+For example, the graph below has two back edges from B to A
+and from C to B.
 
-The problem was investigated and this patch was prepared with the help
-of Claude (AI).
+  A --> B --> C
+  ^    | ^    |
+  `----' `----'
 
-Fixes: 50248ad9f190 ("media: venus: dec: Fix handling of the start cmd")
-Signed-off-by: Shigeaki Asai <y-asai.0816@docomonet.jp>
+If DFS walks through A -> B -> C -> B (-> C -> B) -> A (-> B -> A),
+each index and scc_index will be updated as follows.
+
+  A --> B --> C    C = (3, 3)  (index, scc_index)
+                   B = (2, 2)
+                   A = (1, 1)
+
+  A ... B ... C    C = (3, 2)<-.
+         ^    |    B = (2, 2) -'
+         `----'    A = (1, 1)
+
+  A ... B ... C    C = (3, 2)
+  ^    | .    .    B = (2, 1)<-.
+  `----'  ....     A = (1, 1) -'
+
+Then, unix_vertex_dead() thinks that B is passed to another
+SCC with scc_index 2, and the SCC is not garbage-collected.
+
+This does not happen if DFS walks in a different order below
+or starts from B.
+
+    1      3
+  A --> B --> C
+  ^    | ^    |
+  `----' `----'
+     2      4
+
+Let's unify scc_index across the SCC when finalising it.
+
+Note that updating v->index was previously done in unix_scc_dead(),
+when called from __unix_walk_scc(), just to save one loop.  Since
+__unix_walk_scc() now iterates over the SCC anyway, the update is
+moved back to __unix_walk_scc() and 'fast' argument is dropped.
+
+Fixes: 4090fa373f0e ("af_unix: Replace garbage collection algorithm.")
+Reported-by: James Burton <jamesburton@meta.com>
+Signed-off-by: Kuniyuki Iwashima <kuniyu@google.com>
+Reviewed-by: Simon Horman <horms@kernel.org>
+Link: https://patch.msgid.link/20260912030852.1467872-2-kuniyu@google.com
+Signed-off-by: Jakub Kicinski <kuba@kernel.org>
+[ adapted to 6.12.y: retain unix_graph_maybe_cyclic fast path ]
+Signed-off-by: Dickson Wu <dickson.wu@certik.com>
 ---
-This fix addresses a different issue than the two patches from David
-Heidelberg (0cafce97b45d and 0fe422727266) that were merged into
-media/next.
-While it involves the same function as 0cafce97b45d
-(vdec_decoder_cmd()), it modifies a different part of it; as for
-0fe422727266, it affects a completely different function.
-This fix applies cleanly on top of the media/next branch that
-already includes both of those patches.
----
- drivers/media/platform/qcom/venus/vdec.c | 12 ++++++++++--
- 1 file changed, 10 insertions(+), 2 deletions(-)
+Only context differs from upstream: in 6.12.y the unix_scc_dead() call
+in unix_walk_scc_fast() has no braces around its branch.
 
-diff --git a/drivers/media/platform/qcom/venus/vdec.c b/drivers/media/platform/qcom/venus/vdec.c
-index 4b8bd5cda2db..b645e51de5a3 100644
---- a/drivers/media/platform/qcom/venus/vdec.c
-+++ b/drivers/media/platform/qcom/venus/vdec.c
-@@ -608,12 +608,20 @@ vdec_decoder_cmd(struct file *file, void *fh, struct v4l2_decoder_cmd *cmd)
- 			inst->drain_active = true;
- 		}
- 	} else if (cmd->cmd == V4L2_DEC_CMD_START &&
--		   inst->codec_state == VENUS_DEC_STATE_STOPPED) {
-+		   inst->codec_state != VENUS_DEC_STATE_DRAIN) {
-+		/*
-+		 * A completed drain leaves last_buffer_dequeued set on the
-+		 * CAPTURE queue. If OUTPUT was streamed off and on in the
-+		 * meantime (a seek), the state is no longer STOPPED, but the
-+		 * flag still has to be cleared, or every later DQBUF on
-+		 * CAPTURE fails with -EPIPE and no frame is ever returned.
-+		 */
- 		dst_vq = v4l2_m2m_get_vq(inst->fh.m2m_ctx,
- 					 V4L2_BUF_TYPE_VIDEO_CAPTURE_MPLANE);
- 		vb2_clear_last_buffer_dequeued(dst_vq);
+Tested on v6.12.121: allmodconfig W=1 build of net/unix/garbage.o, base
+vs patched, no new warnings. Under QEMU/KVM, five mixed_lowpoint
+variants of the af_unix GC selftest fail on the base kernel and pass
+with this patch; the other 20 selftests pass on both.
+
+The backport and the test runs were prepared with AI coding tools
+(OpenAI Codex agents, with review by Claude). I went over the result
+before signing off.
+---
+ net/unix/garbage.c | 17 ++++++++++-------
+ 1 file changed, 10 insertions(+), 7 deletions(-)
+
+diff --git a/net/unix/garbage.c b/net/unix/garbage.c
+index 9c1afd8507c57..65fed8e470de2 100644
+--- a/net/unix/garbage.c
++++ b/net/unix/garbage.c
+@@ -359,7 +359,7 @@ static bool unix_vertex_dead(struct unix_vertex *vertex)
+ static LIST_HEAD(unix_visited_vertices);
+ static unsigned long unix_vertex_grouped_index = UNIX_VERTEX_INDEX_MARK2;
  
--		inst->codec_state = VENUS_DEC_STATE_DECODING;
-+		if (inst->codec_state == VENUS_DEC_STATE_STOPPED)
-+			inst->codec_state = VENUS_DEC_STATE_DECODING;
+-static bool unix_scc_dead(struct list_head *scc, bool fast)
++static bool unix_scc_dead(struct list_head *scc)
+ {
+ 	struct unix_vertex *vertex;
+ 	bool scc_dead = true;
+@@ -371,10 +371,6 @@ static bool unix_scc_dead(struct list_head *scc, bool fast)
+ 		/* Don't restart DFS from this vertex. */
+ 		list_move_tail(&vertex->entry, &unix_visited_vertices);
+ 
+-		/* Mark vertex as off-stack for __unix_walk_scc(). */
+-		if (!fast)
+-			vertex->index = unix_vertex_grouped_index;
+-
+ 		if (scc_dead)
+ 			scc_dead = unix_vertex_dead(vertex);
+ 	}
+@@ -504,6 +500,7 @@ static void __unix_walk_scc(struct unix_vertex *vertex, unsigned long *last_inde
  	}
  
- unlock:
+ 	if (vertex->index == vertex->scc_index) {
++		struct unix_vertex *v;
+ 		struct list_head scc;
+ 
+ 		/* SCC finalised.
+@@ -513,7 +510,13 @@ static void __unix_walk_scc(struct unix_vertex *vertex, unsigned long *last_inde
+ 		 */
+ 		__list_cut_position(&scc, &vertex_stack, &vertex->scc_entry);
+ 
+-		if (unix_scc_dead(&scc, false)) {
++		list_for_each_entry_reverse(v, &scc, scc_entry) {
++			/* Mark vertex as off-stack and assign a unique ID. */
++			v->index = unix_vertex_grouped_index;
++			v->scc_index = vertex->scc_index;
++		}
++
++		if (unix_scc_dead(&scc)) {
+ 			unix_collect_skb(&scc, hitlist);
+ 		} else {
+ 			if (unix_vertex_max_scc_index < vertex->scc_index)
+@@ -565,7 +568,7 @@ static void unix_walk_scc_fast(struct sk_buff_head *hitlist)
+ 		vertex = list_first_entry(&unix_unvisited_vertices, typeof(*vertex), entry);
+ 		list_add(&scc, &vertex->scc_entry);
+ 
+-		if (unix_scc_dead(&scc, true))
++		if (unix_scc_dead(&scc))
+ 			unix_collect_skb(&scc, hitlist);
+ 		else if (!unix_graph_maybe_cyclic)
+ 			unix_graph_maybe_cyclic = unix_scc_cyclic(&scc);
 
 ---
-base-commit: fe39b5f0500489dd8ee38ba4ad149ce3d081f4fa
-change-id: 20261212-venus-start-after-seek-55175d593262
+base-commit: 9d1a0a88d90ae4f45ec1a123b0a20ffd35ae54e4
+change-id: 20261212-afunix-scc-612-de439638f03e
 
 Best regards,
 --  
-Shigeaki Asai <y-asai.0816@docomonet.jp>
+Dickson Wu <dickson.wu@certik.com>
 
