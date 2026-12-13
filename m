@@ -1,411 +1,204 @@
-From: tsubaki39 <tsubakui39@gmail.com>
-Date: Sun, 13 Dec 2026 19:30:40 +0800
-Subject: [PATCH 4/4] platform/x86: Add Huaqin HQWI platform profile driver
+From: Ramon Nogueira <ramon@echophase.com>
+Subject: [PATCH v5 0/3] fs/dax: fix PMD CoW downgrade, CoW fault rollback,
+ and shared read faults
+Date: Sun, 13 Dec 2026 07:04:03 -0500
+Message-Id: <20261213-dax-shared-read-v2-v5-0-07b735608522@echophase.com>
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261213-huaqin-hqwi-tm2127-v1-4-1b315d8dd4db@gmail.com>
-References: <20261213-huaqin-hqwi-tm2127-v1-0-1b315d8dd4db@gmail.com>
-In-Reply-To: <20261213-huaqin-hqwi-tm2127-v1-0-1b315d8dd4db@gmail.com>
-To: Mingyou Chen <qby140326@gmail.com>, 
- Ilya Gladyshev <ilya.gladyshev@linux.dev>, Hans de Goede <hansg@kernel.org>, 
- =?utf-8?q?Ilpo_J=C3=A4rvinen?= <ilpo.jarvinen@linux.intel.com>, 
- Guenter Roeck <linux@roeck-us.net>, Jonathan Corbet <corbet@lwn.net>, 
- Shuah Khan <skhan@linuxfoundation.org>, 
- Randy Dunlap <rdunlap@infradead.org>
-Cc: Armin Wolf <W_Armin@gmx.de>, platform-driver-x86@vger.kernel.org, 
- linux-kernel@vger.kernel.org, linux-hwmon@vger.kernel.org, 
- linux-doc@vger.kernel.org, tsubaki39 <tsubakui39@gmail.com>
-X-Mailer: b4 0.15.2
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1797161464; l=13249;
- i=tsubakui39@gmail.com; s=20261212; h=from:subject:message-id;
- bh=dWWiGxJ7h7SsYarNT0XFNXsVNz3iRwb9GqjIJXRAtYo=;
- b=UIBE0J+ESPD9cdEDgDxfeg3M2KxHwuNgtEdryPZE28b2fbdltoqaSeLiq3E6R1Gj5ikwLYq7i
- DpFCdtSt1ZVAu4w2DJeui+5rg47cwRQfpcb+WoBFhHrYoMW8VfW42xo
-X-Developer-Key: i=tsubakui39@gmail.com; a=ed25519;
- pk=7zM5m4NvzHr0rwn6qxLwkStlbQSHVjPH3QS34kFPSQ4=
-X-Endpoint-Received: by B4 Relay for tsubakui39@gmail.com/20261212 with auth_id=1857
+X-B4-Tracking: v=1; b=H4sIAAAAAAAC/4XOXUvDMBQG4L8ycm2kSfqxerUqKiitHwPdFJEs5
+ 7SNuHUmtauO/nfTejHBoRACL5zznHdLLBqNlhyNtsRgo62uVi4EByOiSrkqkGpwmXCPh4wzRkG
+ 21JbSIFCDEmjDqRyDDEQUixiQuMW1wVy3A/r49J3t++IFVd1L/USpbV2Zj+Fqw/o5cpKkaRxe8
+ FSKYrp5SOozPuWz7L699jfHdRbctfPb+fPlzZXI37Lzz9qcJpOl1K+HxfCrakn6Ww0ftL/qusf
+ oGH2mFpIBgpygKqt1KS3uGPGT4XsZQT3KQhS5ggj8mO9j/P8Z3zECXB0WeaDErzZd130B1278u
+ qYBAAA=
+X-Change-ID: 20261211-dax-shared-read-v2-a8da537939de
+To: Dan Williams <djbw@kernel.org>, Matthew Wilcox <willy@infradead.org>, 
+ Jan Kara <jack@suse.cz>, Alexander Viro <viro@zeniv.linux.org.uk>, 
+ Christian Brauner <brauner@kernel.org>, 
+ Alistair Popple <apopple@nvidia.com>, 
+ Ritesh Harjani <ritesh.list@gmail.com>, 
+ Goldwyn Rodrigues <rgoldwyn@suse.com>, 
+ Andrew Morton <akpm@linux-foundation.org>
+Cc: Alison Schofield <alison.schofield@intel.com>, 
+ Shiyang Ruan <ruansy.fnst@fujitsu.com>, 
+ "Darrick J. Wong" <djwong@kernel.org>, Zi Yan <ziy@nvidia.com>, 
+ linux-fsdevel@vger.kernel.org, nvdimm@lists.linux.dev, 
+ linux-xfs@vger.kernel.org, linux-kernel@vger.kernel.org, 
+ stable@vger.kernel.org, Ramon Nogueira <ramon@echophase.com>
+X-Mailer: b4 0.16.0
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1797163444; l=9442;
+ i=ramon@echophase.com; s=20261211; h=from:subject:message-id;
+ bh=1fRrzaAlM0H/uE1LsUrkig9dUOMKYMBFlXZnN0QTbFU=;
+ b=oazjVr8SZE2z3sgmhnvfWUhJxdXaER1awaddznvjsprumODX4NM19aqtOtLOJqxDq2TvnDRxY
+ K+UwvGBx4YuBvXhLGeBV/ogY+qL40XyyaLETbR191uBU085YJJdVZcy
+X-Developer-Key: i=ramon@echophase.com; a=ed25519;
+ pk=tmzoYO1G402Qps9rZlcG4vaSDp0y0tqBrj+iSsGq93s=
+X-Endpoint-Received: by B4 Relay for ramon@echophase.com/20261211 with auth_id=1837
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-On the TIMI A29R (TM2127, BIOS RMATG5B2P0606), platform profiles are
-controlled through the Huaqin HQWI WMI interface
-(657B6048-310C-4A90-A211-10A17922A0AF) instead of Bitland MIFS.
-Method 9 (SetPerformanceMode) accepts an ASCII digit string ("0" for
-performance, "1" for balanced, "2" for low-power), writes STNM in the
-EC, and calls NTDP. There is no WMI getter, so the current mode is
-read via EC method FUNR(0x16), and Fn+K changes arrive on the shared
-MIFS WMI event GUID (event ID 0x16).
+This three-patch series fixes two pre-existing CoW XArray bugs exposed
+by testing and review of earlier revisions, followed by the original fix
+to stop replacing existing shared DAX entries on read faults.
 
-Add a platform_profile driver for this interface along with WMI device
-documentation, gated on a DMI match and the presence of EC methods
-ECRD, ECWT, FUNR, and NTDP since the HQWI GUID alone does not identify
-method 9 or mode values. Read back FUNR(0x16) after setting a mode
-because WM01 returns the same success string even when it skips the EC
-write, and subscribe to MIFS_WMI_PROFILE_CHANGED via mifs-wmi-events
-for Fn+K notifications.
+1. Patch 1 ("fs/dax: downgrade PMD entry on PTE CoW write fault") fixes
+   a pre-existing bug introduced by commit e5d6df73302c ("fsdax: replace
+   mmap entry in case of CoW") and exposed by Alison Schofield's v2
+   testing. When a 4K PTE CoW write fault hits an existing real PMD
+   entry, dax_insert_entry() overwrote the canonical slot of the
+   multi-index PMD entry with an order-0 CoW entry without first
+   clearing its sibling slots or updating mapping->nrpages. Subsequent
+   reads of other pages in that PMD range then loaded the stale CoW
+   entry (hitting WARN_ON_ONCE in dax_folio_put() before Patch 3, or
+   VM_FAULT_SIGBUS with Patch 3), and eviction triggered
+   BUG_ON(inode->i_data.nrpages) in clear_inode(). Fix this in
+   dax_downgrade_pmd_entry() by splitting the locked PMD entry in place
+   with xas_try_split() down to a shift-0 leaf slot under
+   dax_read_lock()/dax_alive(), installing a locked order-0 DAX_EMPTY
+   entry before clearing sibling slots and waking PMD waiters.
 
-Signed-off-by: tsubaki39 <tsubakui39@gmail.com>
+2. Patch 2 ("fs/dax: revert CoW entry on fault failure") fixes a
+   pre-existing bug flagged by Sashiko review of v4: dax_fault_iter()
+   installs the newly allocated CoW PFN into mapping->i_pages via
+   dax_insert_entry() before dax_iomap_copy_around() and
+   vmf_insert_page_mkwrite() / vmf_insert_folio_pmd() run. If those
+   steps fail (for example -EIO during copy-around or VM_FAULT_OOM in
+   get_locked_pte()), XFS cancels and frees the CoW block when
+   written == 0 while mapping->i_pages still holds the freed CoW PFN,
+   risking folio metadata corruption and causing persistent
+   VM_FAULT_SIGBUS on subsequent shared reads once Patch 3 stops read
+   faults from overwriting existing entries. Fix this by reverting the
+   locked CoW entry to a locked DAX_EMPTY entry of the same order in
+   dax_revert_cow_entry() (flushing a replaced dirty entry first so
+   unflushed stores on the original block are preserved before dirty
+   marks are cleared), and tighten dax_iomap_pmd_fault() to check
+   !(ret & VM_FAULT_ERROR) before calling iomap_iter_advance().
+
+3. Patch 3 ("fs/dax: do not replace existing shared DAX entry on read
+   faults") is the original v2 fix: restore cow = write && shared in
+   dax_insert_entry() so shared read faults do not zap other VMAs or
+   overwrite existing entries, with Jan Kara's Reviewed-by retained.
+
+Testing:
+- Tested on arm64 and x86_64 QEMU VMs with XFS (-m reflink=1
+  -d su=2m,sw=1, mounted -o dax=always), CONFIG_FS_DAX_PMD=y,
+  CONFIG_PROVE_LOCKING=y, CONFIG_DEBUG_VM=y,
+  CONFIG_DEBUG_ATOMIC_SLEEP=y, CONFIG_XFS_DEBUG=y, CONFIG_FAILSLAB=y,
+  and CONFIG_FAIL_PAGE_ALLOC=y.
+- Reproduced the v4 failed-CoW stale-entry VM_FAULT_SIGBUS on x86_64 via
+  fail_page_alloc (failing pte_alloc_one() inside
+  vmf_insert_page_mkwrite() -> get_locked_pte()) and verified v5 passes
+  on both arm64 and x86_64 across existing shared PTE and downgraded PMD
+  paths, as well as dirty-entry rollback under always_cow=1.
+- Verified concurrent CoW pwrite(2) + MAP_SHARED write faults during
+  invalidate_inode_pages2_range() produce zero SIGBUS and zero
+  insert_page_into_pte_locked() warnings on both arm64 and x86_64.
+- Exercised 4K CoW writes into PMD-mapped reflinked files across XArray
+  boundary offsets (0, 1, 31, 32, 63, 64, 65, 511), multi-page writes,
+  4 MiB files downgrading the second PMD [512..1023] with the first PMD
+  intact, concurrent readers, concurrent 4K CoW writers and concurrent
+  PMD contenders under radix_tree_node failslab (GFP_NOWAIT retries),
+  concurrent pwrite(2) + 4K CoW mmap writes, fatal-OOM rollback
+  (failslab with ignore-gfp-wait=0 verifying intact PMD rollback and
+  successful retry), dirty-PMD dax_flush()/mark clearing under XFS
+  always_cow=1 with concurrent fsync(), shared read ping-pong (0 extra
+  minor faults, PMD preserved), non-CoW PMD writes, and clean umount
+  with zero LOCKDEP/VM/XFS/dmesg warnings.
+- Compile-tested fs/dax.o with W=1 on arm64 and x86_64 for both
+  CONFIG_FS_DAX_PMD=y and CONFIG_FS_DAX_PMD=n (including per-patch
+  bisect builds on x86_64).
+- Model-checked the XArray split/clear/rollback sequence against
+  lib/xarray.c (tools/testing/radix-tree with ASan, UBSan, and
+  XA_DEBUG) across orders 1..13 and XA_CHUNK_SHIFT 6/4/3 (~167k
+  scenarios, 0 failures, 0 leaked nodes).
+
+Known pre-existing limitations:
+- If two reflinked files map the same shared extent at mixed PMD and
+  PTE orders (whether a peer still holds a compound PMD folio when the
+  downgraded file re-faults neighboring pages as PTEs, or a peer later
+  PMD-faults over an extent already mapped as PTEs), dax_associate_entry()
+  and dax_folio_init() trigger WARN_ON_ONCE due to pre-existing
+  shared-folio order-mismatch handling (reproducible on base-commit
+  below as well, as with any mixed PMD/PTE mapping of a shared extent).
+- Other pre-existing stale-entry edge cases outside the scope of this
+  series are no longer silently masked by shared read faults replacing
+  existing entries: an xfs_reflink_end_cow() failure after a successful
+  fault where iomap_iter_continue() discards the end error (typically
+  during filesystem shutdown), a concurrent CoW write(2) and mmap fault
+  sharing a CoW-fork extent where cancellation uses cancel_real=true,
+  and dax_insert_pfn_mkwrite() not re-validating an entry against its
+  PFN.
+
+Signed-off-by: Ramon Nogueira <ramon@echophase.com>
 ---
- Documentation/wmi/devices/huaqin-hqwi-wmi.rst |  76 ++++++++++
- MAINTAINERS                                   |   7 +
- drivers/platform/x86/Kconfig                  |  15 ++
- drivers/platform/x86/Makefile                 |   1 +
- drivers/platform/x86/huaqin-hqwi-wmi.c        | 208 ++++++++++++++++++++++++++
- 5 files changed, 307 insertions(+)
+Changes in v5:
+- Add Patch 2 ("fs/dax: revert CoW entry on fault failure") to fix the
+  failed-CoW-fault stale-entry bug flagged by Sashiko review of v4:
+  revert the locked CoW entry to a locked DAX_EMPTY entry of the same
+  order on VM_FAULT_ERROR after dax_insert_entry() (flushing a replaced
+  dirty entry first), and check !(ret & VM_FAULT_ERROR) before
+  iomap_iter_advance() in dax_iomap_pmd_fault().
+- Patch 1: no code changes since v4. Evaluated Sashiko's v4 suggestion
+  to skip unmap_mapping_pages() in dax_insert_entry() when the existing
+  entry is DAX_EMPTY, but kept it unconditional: during CoW write(2),
+  invalidate_inode_pages2_range() removes DAX entries before unmapping
+  page tables, so a concurrent write fault can observe DAX_EMPTY while
+  a read-only PTE to the old shared block is still installed; skipping
+  the unmap triggers WARN_ON_ONCE(!is_zero_pfn()) in
+  insert_page_into_pte_locked() and fails with VM_FAULT_SIGBUS.
+- Patch 3: no functional changes since v2 (stable backport note updated
+  to reference both preceding patches; Jan Kara's Reviewed-by retained).
+- Link to v4: https://patch.msgid.link/20261212-dax-shared-read-v2-v4-0-3de41170dc3a@echophase.com
 
-diff --git a/Documentation/wmi/devices/huaqin-hqwi-wmi.rst b/Documentation/wmi/devices/huaqin-hqwi-wmi.rst
-new file mode 100644
-index 00000000000..a46928cc422
---- /dev/null
-+++ b/Documentation/wmi/devices/huaqin-hqwi-wmi.rst
-@@ -0,0 +1,76 @@
-+.. SPDX-License-Identifier: GPL-2.0-or-later
-+
-+=====================================================
-+Huaqin HQWI platform profile driver (huaqin-hqwi-wmi)
-+=====================================================
-+
-+Introduction
-+============
-+
-+Some Huaqin-built laptops (such as the TIMI A29R / TM2127) control
-+platform profiles through the Huaqin HQWI WMI interface together with EC
-+control methods. Because the HQWI GUID does not indicate which methods
-+or mode encodings a model supports, the driver matches supported systems
-+via DMI.
-+
-+WMI interface description
-+=========================
-+
-+The WMI interface description can be decoded from the embedded binary MOF (bmof)
-+data using the `bmfdec <https://github.com/pali/bmfdec>`_ utility:
-+
-+::
-+
-+  [WMI, Dynamic, Provider("WmiProv"), Locale("MS\\0x409"), Description("Class used to send HQ wmi request"), guid("657B6048-310C-4a90-A211-10A17922A0AF")]
-+  class HQWmiCommonInterface {
-+    [key, read] string InstanceName;
-+    [read] boolean Active;
-+
-+    [WmiMethodId(1), Implemented, Description("Method used to send HQ wmi request")] void ChangeBootOption([in] string req, [out] string ret);
-+    [WmiMethodId(2), Implemented, Description("Method used to send HQ wmi request")] void LoadDefault([in] string req, [out] string ret);
-+    [WmiMethodId(3), Implemented, Description("Method used to send HQ wmi request")] void S5RTCWakeEnable([in] string req, [out] string ret);
-+    [WmiMethodId(4), Implemented, Description("Method used to send HQ wmi request")] void EnablePXEBoot([in] string req, [out] string ret);
-+    [WmiMethodId(5), Implemented, Description("Method used to send HQ wmi request")] void LoadDefaultKey([in] string req, [out] string ret);
-+    [WmiMethodId(6), Implemented, Description("Method used to send HQ wmi request")] void ClearKey([in] string req, [out] string ret);
-+    [WmiMethodId(7), Implemented, Description("Method used to send HQ wmi request")] void SetOOBTestMode([in] string req, [out] string ret);
-+    [WmiMethodId(8), Implemented, Description("Method used to send HQ wmi request")] void ClearOOBTestMode([in] string req, [out] string ret);
-+    [WmiMethodId(9), Implemented, Description("Method used to set performance mode")] void SetPerformanceMode([in] string req, [out] string ret);
-+    [WmiMethodId(10), Implemented, Description("Method used to set wifi country code")] void WifiCountryCode([in] string req, [out] string ret);
-+    [WmiMethodId(11), Implemented, Description("Method used to set shipping country code")] void ShippingCountryCode([in] string req, [out] string ret);
-+  };
-+
-+WMI method SetPerformanceMode()
-+-------------------------------
-+
-+Takes an ASCII digit string for the target profile, writes ``STNM`` in
-+the EC via ``ECWT``, and calls ``NTDP``:
-+
-++-------+------------------+
-+| Input | Platform profile |
-++=======+==================+
-+| ``0`` | ``performance``  |
-++-------+------------------+
-+| ``1`` | ``balanced``     |
-++-------+------------------+
-+| ``2`` | ``low-power``    |
-++-------+------------------+
-+
-+The method returns the same success string even if it skips the EC
-+write, so callers must read back the EC state to verify the change.
-+
-+EC state and notifications
-+==========================
-+
-+HQWI provides no getter; the active mode is read from EC method
-+``FUNR(0x16)`` (which reads ``STNM`` via ``ECRD``). Profile changes made
-+with ``Fn+K`` are reported through ``mifs-wmi-events`` (``HID_EVENT20``,
-+event ID ``0x16``).
-+
-+Reverse-Engineering
-+===================
-+
-+.. warning:: Invoking undocumented HQWI or EC methods may modify BIOS
-+             settings or cause unwanted side effects.
-+
-+Method behavior, EC dependencies, and mode values were determined by
-+disassembling the ACPI DSDT and SSDT tables with ACPICA (``iasl``).
-diff --git a/MAINTAINERS b/MAINTAINERS
-index 4aa6e8e2114..5bfc782656e 100644
---- a/MAINTAINERS
-+++ b/MAINTAINERS
-@@ -12349,6 +12349,13 @@ L:	linux-hwmon@vger.kernel.org
- S:	Maintained
- F:	drivers/hwmon/htu31.c
- 
-+HUAQIN HQWI PLATFORM PROFILE DRIVER
-+M:	tsubaki39 <tsubakui39@gmail.com>
-+L:	platform-driver-x86@vger.kernel.org
-+S:	Maintained
-+F:	Documentation/wmi/devices/huaqin-hqwi-wmi.rst
-+F:	drivers/platform/x86/huaqin-hqwi-wmi.c
-+
- HUAWEI ETHERNET DRIVER
- M:	Cai Huoqing <cai.huoqing@linux.dev>
- L:	netdev@vger.kernel.org
-diff --git a/drivers/platform/x86/Kconfig b/drivers/platform/x86/Kconfig
-index c65f7f448b1..b5e5dc00c95 100644
---- a/drivers/platform/x86/Kconfig
-+++ b/drivers/platform/x86/Kconfig
-@@ -135,6 +135,21 @@ config BITLAND_MIFS_WMI
- 	  To compile this driver as a module, choose M here: the module will
-           be called bitland-mifs-wmi.
- 
-+config HUAQIN_HQWI_WMI
-+	tristate "Huaqin HQWI platform profile driver"
-+	depends on ACPI_EC
-+	depends on ACPI_WMI
-+	depends on DMI
-+	depends on INPUT
-+	select ACPI_PLATFORM_PROFILE
-+	select MIFS_WMI_EVENTS
-+	help
-+	  Say Y here to control the platform profile on supported laptops
-+	  with the Huaqin HQWI interface and report changes made with Fn+K.
-+
-+	  To compile this driver as a module, choose M here: the module
-+	  will be called huaqin-hqwi-wmi.
-+
- config ACERHDF
- 	tristate "Acer Aspire One temperature and fan driver"
- 	depends on ACPI_EC && THERMAL
-diff --git a/drivers/platform/x86/Makefile b/drivers/platform/x86/Makefile
-index 072a35c55e0..77db691ea8a 100644
---- a/drivers/platform/x86/Makefile
-+++ b/drivers/platform/x86/Makefile
-@@ -13,6 +13,7 @@ obj-$(CONFIG_XIAOMI_WMI_KEYS)		+= xiaomi-wmi-keys.o
- obj-$(CONFIG_GIGABYTE_WMI)		+= gigabyte-wmi.o
- obj-$(CONFIG_MIFS_WMI_EVENTS)		+= mifs-wmi-events.o
- obj-$(CONFIG_BITLAND_MIFS_WMI)		+= bitland-mifs-wmi.o
-+obj-$(CONFIG_HUAQIN_HQWI_WMI)		+= huaqin-hqwi-wmi.o
- 
- # Acer
- obj-$(CONFIG_ACERHDF)		+= acerhdf.o
-diff --git a/drivers/platform/x86/huaqin-hqwi-wmi.c b/drivers/platform/x86/huaqin-hqwi-wmi.c
-new file mode 100644
-index 00000000000..ffcf89d0d11
---- /dev/null
-+++ b/drivers/platform/x86/huaqin-hqwi-wmi.c
-@@ -0,0 +1,208 @@
-+// SPDX-License-Identifier: GPL-2.0-or-later
-+/*
-+ * Huaqin HQWI platform profile driver
-+ *
-+ * Copyright (C) 2026 tsubaki39 <tsubakui39@gmail.com>
-+ */
-+
-+#include <linux/acpi.h>
-+#include <linux/array_size.h>
-+#include <linux/bitops.h>
-+#include <linux/container_of.h>
-+#include <linux/device.h>
-+#include <linux/device/devres.h>
-+#include <linux/dmi.h>
-+#include <linux/err.h>
-+#include <linux/errno.h>
-+#include <linux/module.h>
-+#include <linux/notifier.h>
-+#include <linux/overflow.h>
-+#include <linux/platform_profile.h>
-+#include <linux/slab.h>
-+#include <linux/types.h>
-+#include <linux/wmi.h>
-+
-+#include "mifs-wmi-events.h"
-+
-+#define DRV_NAME			"huaqin-hqwi-wmi"
-+#define HQWI_GUID			"657B6048-310C-4A90-A211-10A17922A0AF"
-+#define HQWI_SET_PERFORMANCE_MODE	0x09
-+#define EC_FUNR_PERFORMANCE_MODE	0x16
-+
-+struct hqwi_data {
-+	struct wmi_device *wdev;
-+	acpi_handle ec;
-+	struct device *pp_dev;
-+	struct notifier_block notifier;
-+};
-+
-+/* The HQWI GUID alone does not identify the supported methods or mode values. */
-+static const struct dmi_system_id hqwi_dmi_table[] = {
-+	{
-+		.matches = {
-+			DMI_EXACT_MATCH(DMI_SYS_VENDOR, "TIMI"),
-+			DMI_EXACT_MATCH(DMI_PRODUCT_NAME, "A29R"),
-+			DMI_EXACT_MATCH(DMI_BOARD_NAME, "TM2127"),
-+		},
-+	},
-+	{}
-+};
-+
-+static const enum platform_profile_option hqwi_profiles[] = {
-+	PLATFORM_PROFILE_PERFORMANCE,
-+	PLATFORM_PROFILE_BALANCED,
-+	PLATFORM_PROFILE_LOW_POWER,
-+};
-+
-+/*
-+ * HQWI has no getter. Read the mode from the EC as the Fn+K handler does.
-+ * The event reports performance as 3, but the EC stores it as 0.
-+ */
-+static int hqwi_get_mode(struct hqwi_data *data)
-+{
-+	union acpi_object arg = {
-+		.integer.type = ACPI_TYPE_INTEGER,
-+		.integer.value = EC_FUNR_PERFORMANCE_MODE,
-+	};
-+	struct acpi_object_list args = { .count = 1, .pointer = &arg };
-+	unsigned long long mode;
-+	acpi_status status;
-+
-+	status = acpi_evaluate_integer(data->ec, "FUNR", &args, &mode);
-+	if (ACPI_FAILURE(status))
-+		return -EIO;
-+	if (mode >= ARRAY_SIZE(hqwi_profiles))
-+		return -EPROTO;
-+
-+	return mode;
-+}
-+
-+static int hqwi_set_mode(struct hqwi_data *data, int mode)
-+{
-+	DEFINE_RAW_FLEX(struct wmi_string, str, chars, 2);
-+	struct wmi_buffer in = { .data = str, .length = __struct_size(str) };
-+	struct wmi_buffer out;
-+	u8 digit = '0' + mode;
-+	int ret;
-+
-+	ret = wmi_string_from_utf8s(str, 2, &digit, 1);
-+	if (ret < 0)
-+		return ret;
-+
-+	ret = wmidev_invoke_method(data->wdev, 0, HQWI_SET_PERFORMANCE_MODE,
-+				   &in, &out, sizeof(struct wmi_string));
-+	if (ret)
-+		return ret;
-+	kfree(out.data);
-+
-+	/* WM01 returns the same success string even if it skips the EC write. */
-+	ret = hqwi_get_mode(data);
-+	if (ret < 0)
-+		return ret;
-+
-+	return ret == mode ? 0 : -EIO;
-+}
-+
-+static int hqwi_profile_get(struct device *dev, enum platform_profile_option *profile)
-+{
-+	int mode = hqwi_get_mode(dev_get_drvdata(dev));
-+
-+	if (mode < 0)
-+		return mode;
-+
-+	*profile = hqwi_profiles[mode];
-+	return 0;
-+}
-+
-+static int hqwi_profile_set(struct device *dev, enum platform_profile_option profile)
-+{
-+	int mode;
-+
-+	for (mode = 0; mode < ARRAY_SIZE(hqwi_profiles); mode++) {
-+		if (hqwi_profiles[mode] == profile)
-+			return hqwi_set_mode(dev_get_drvdata(dev), mode);
-+	}
-+
-+	return -EOPNOTSUPP;
-+}
-+
-+static int hqwi_profile_probe(void *drvdata, unsigned long *choices)
-+{
-+	int i, ret;
-+
-+	ret = hqwi_get_mode(drvdata);
-+	if (ret < 0)
-+		return ret;
-+
-+	for (i = 0; i < ARRAY_SIZE(hqwi_profiles); i++)
-+		set_bit(hqwi_profiles[i], choices);
-+
-+	return 0;
-+}
-+
-+static const struct platform_profile_ops hqwi_profile_ops = {
-+	.probe = hqwi_profile_probe,
-+	.profile_get = hqwi_profile_get,
-+	.profile_set = hqwi_profile_set,
-+};
-+
-+static int hqwi_profile_notify(struct notifier_block *nb, unsigned long action, void *unused)
-+{
-+	struct hqwi_data *data = container_of(nb, struct hqwi_data, notifier);
-+
-+	if (action != MIFS_WMI_PROFILE_CHANGED)
-+		return NOTIFY_DONE;
-+
-+	platform_profile_notify(data->pp_dev);
-+	return NOTIFY_OK;
-+}
-+
-+static int hqwi_probe(struct wmi_device *wdev, const void *context)
-+{
-+	struct device *dev = &wdev->dev;
-+	struct hqwi_data *data;
-+	acpi_handle ec;
-+
-+	if (!dmi_first_match(hqwi_dmi_table))
-+		return -ENODEV;
-+
-+	ec = ec_get_handle();
-+	if (!ec || !acpi_has_method(ec, "ECRD") || !acpi_has_method(ec, "ECWT") ||
-+	    !acpi_has_method(ec, "FUNR") || !acpi_has_method(ec, "NTDP"))
-+		return -ENODEV;
-+
-+	data = devm_kzalloc_obj(dev, *data);
-+	if (!data)
-+		return -ENOMEM;
-+
-+	data->wdev = wdev;
-+	data->ec = ec;
-+	data->pp_dev = devm_platform_profile_register(dev, DRV_NAME, data, &hqwi_profile_ops);
-+	if (IS_ERR(data->pp_dev))
-+		return PTR_ERR(data->pp_dev);
-+
-+	data->notifier.notifier_call = hqwi_profile_notify;
-+	return devm_mifs_wmi_register_notifier(dev, &data->notifier);
-+}
-+
-+static const struct wmi_device_id hqwi_id_table[] = {
-+	{ HQWI_GUID },
-+	{}
-+};
-+MODULE_DEVICE_TABLE(wmi, hqwi_id_table);
-+
-+static struct wmi_driver hqwi_driver = {
-+	.no_singleton = true,
-+	.driver = {
-+		.name = DRV_NAME,
-+		.probe_type = PROBE_PREFER_ASYNCHRONOUS,
-+	},
-+	.id_table = hqwi_id_table,
-+	.probe = hqwi_probe,
-+};
-+module_wmi_driver(hqwi_driver);
-+
-+MODULE_AUTHOR("tsubaki39 <tsubakui39@gmail.com>");
-+MODULE_DESCRIPTION("Huaqin HQWI platform profile driver");
-+MODULE_LICENSE("GPL");
-+MODULE_IMPORT_NS("MIFS_WMI_EVENTS");
+Changes in v4:
+- Patch 1: rewrite dax_downgrade_pmd_entry() to split the locked PMD
+  entry in place with xas_try_split() inside dax_fault_iter(), resolving
+  the issues flagged by Sashiko on v3:
+  * No longer aborts a live CoW iomap with written == 0 on the normal
+    or allocation-retry path (fatal OOM or a dead DAX device still
+    fails the fault like every other dax_fault_iter() error).
+  * Never drops i_pages.xa_lock with the PMD range empty before waking
+    PMD waiters (avoiding PMD fault livelock and tearing down a newly
+    installed private PMD), while keeping all split slots locked across
+    xas_nomem() retries and restoring the original PMD on fatal OOM.
+  * Hold dax_read_lock() and check dax_alive(dax_dev) across the
+    downgrade's unmap, dax_flush(), and dax_disassociate_entry() calls
+    to serialize the downgrade itself against concurrent kill_dax() /
+    memunmap_pages().
+- Both patches: update Cc: stable tags to note that Patch 1 uses
+  xas_try_split() (v6.15+) and both patches need adjustments for <= 6.14
+  so Patch 2 is not backported alone.
+- Patch 2: no code changes since v3 (stable tag note only).
+- Link to v3: https://patch.msgid.link/20261212-dax-shared-read-v2-v3-0-16e3fcd7d492@echophase.com
 
--- 
-2.56.1
+Changes in v3:
+- Add Patch 1 to downgrade existing PMD entries on PTE CoW write faults,
+  fixing the SIGBUS reported by Alison Schofield (and the accompanying
+  mapping->nrpages leak).
+- In Patch 2, update the dax_insert_entry() comment from "on a read
+  fault" to "on a non-CoW fault" (per Sashiko review) and note the
+  stable backport dependency on Patch 1.
+- Link to v2: https://patch.msgid.link/20261211-dax-shared-read-v2-v2-1-8e41cba1deda@echophase.com
+
+Changes in v2:
+- No code changes; resend uncorrupted via b4 (v1 was line-wrapped by Gmail's REST API).
+- Pick up Reviewed-by from Jan Kara.
+- Add Alistair Popple and Alison Schofield to recipients.
+- Link to v1: https://patch.msgid.link/CAMM96J2Ma3gSwZAtF2S2XNWxP4wBtN5VxYRY_KQO3fqNGztrEA@mail.gmail.com
+
+---
+Ramon Nogueira (3):
+      fs/dax: downgrade PMD entry on PTE CoW write fault
+      fs/dax: revert CoW entry on fault failure
+      fs/dax: do not replace existing shared DAX entry on read faults
+
+ fs/dax.c | 256 +++++++++++++++++++++++++++++++++++++++++++++++++++++++++------
+ 1 file changed, 234 insertions(+), 22 deletions(-)
+---
+base-commit: 9437ee8b6cf607e883b36e44bd755968daaebd48
+change-id: 20261211-dax-shared-read-v2-a8da537939de
+
+Best regards,
+--  
+Ramon Nogueira <ramon@echophase.com>
 
