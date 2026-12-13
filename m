@@ -1,114 +1,102 @@
 From: Venkat Yadlapati <venkat.yadlapati@yahoo.com>
-Date: Sun, 13 Dec 2026 14:04:21 +0530
-Subject: [PATCH 3/3] Input: mtk-pmic-keys - Add MT6363
+Subject: [PATCH 00/11] Add the MediaTek MT6375 subPMIC
+Date: Sun, 13 Dec 2026 14:04:23 +0530
+Message-Id: <20261213-aries-mt6375-v1-0-ec9d2d66f980@yahoo.com>
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261213-aries-keys-v1-3-1ba26a95e838@yahoo.com>
-References: <20261213-aries-keys-v1-0-1ba26a95e838@yahoo.com>
-In-Reply-To: <20261213-aries-keys-v1-0-1ba26a95e838@yahoo.com>
-To: Dmitry Torokhov <dmitry.torokhov@gmail.com>, 
- Rob Herring <robh@kernel.org>, Krzysztof Kozlowski <krzk+dt@kernel.org>, 
+X-B4-Tracking: v=1; b=H4sIAAAAAAAC/yXMywqAIBCF4VeJWSc0Vga9SrQwnWqCLmhFIL17V
+ ssPzvkDeHJMHuokgKOTPa9LBKYJmFEvAwm20SAzqVBiLvQ7F/Ou8qoUplJYoLSGeoR42Rz1fH2
+ 5pv3tj24is78NuO8Hd48SPHAAAAA=
+X-Change-ID: 20261213-aries-mt6375-c761412dcef1
+To: Sebastian Reichel <sre@kernel.org>, Rob Herring <robh@kernel.org>, 
+ Krzysztof Kozlowski <krzk+dt@kernel.org>, 
  Conor Dooley <conor+dt@kernel.org>, 
  Matthias Brugger <matthias.bgg@gmail.com>, 
  AngeloGioacchino Del Regno <angelogioacchino.delregno@collabora.com>, 
- Chen Zhong <chen.zhong@mediatek.com>
-Cc: linux-input@vger.kernel.org, devicetree@vger.kernel.org, 
+ Chunfeng Yun <chunfeng.yun@mediatek.com>, 
+ Greg Kroah-Hartman <gregkh@linuxfoundation.org>, Lee Jones <lee@kernel.org>, 
+ Jonathan Cameron <jic23@kernel.org>, David Lechner <dlechner@baylibre.com>, 
+ =?utf-8?q?Nuno_S=C3=A1?= <nuno.sa@analog.com>, 
+ Andy Shevchenko <andy@kernel.org>, 
+ Badhri Jagan Sridharan <badhri@google.com>, 
+ Heikki Krogerus <heikki.krogerus@linux.intel.com>, 
+ Liam Girdwood <lgirdwood@gmail.com>, Mark Brown <broonie@kernel.org>
+Cc: linux-pm@vger.kernel.org, devicetree@vger.kernel.org, 
  linux-kernel@vger.kernel.org, linux-arm-kernel@lists.infradead.org, 
- linux-mediatek@lists.infradead.org, phone-devel@vger.kernel.org, 
+ linux-mediatek@lists.infradead.org, linux-usb@vger.kernel.org, 
+ mfd@lists.linux.dev, linux-iio@vger.kernel.org, phone-devel@vger.kernel.org, 
  Venkat Yadlapati <venkat.yadlapati@yahoo.com>
 X-Mailer: b4 0.15.2
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1797150858; l=2711;
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1797150863; l=3125;
  i=venkat.yadlapati@yahoo.com; s=20261023; h=from:subject:message-id;
- bh=3JToCrNhfU7y8Uqz4e95JVke784i86SBmuf369Hdx9E=;
- b=dkzRBa6DHVaM6/8IPpG0Iz1TjSPh6LlHRRTfw4wkjZEL0amppAz/zvDalsRq9ui+tJ5vOU4jL
- xzureQL6xnBD8FfZVh+fM1GCbQTX2SBSqFuObbcRe5KICLBLkO8FTTY
+ bh=hxzhcqh7+7k1jO698GMZ9sOY3AsixWDwWU0r48bQhFM=;
+ b=5ybvixGCmc6LWvRYkF6vtOmirUElfmMlqdWl6elx5yLoBFacfiOn0L/6z4j34keS6Fu0hR9Gc
+ llbOPvzhb2ZBK4Q3/xB5FBK0p2shOSgYC/yVvRe7veWDESIIjfGzv/H
 X-Developer-Key: i=venkat.yadlapati@yahoo.com; a=ed25519;
  pk=e8KStCtEMvUP1Se/riB/KVnDAQFEVR2Dw2PcuA8/eME=
 X-Endpoint-Received: by B4 Relay for venkat.yadlapati@yahoo.com/20261023 with auth_id=1303
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-Add the keys of the MT6363 SPMI PMIC. Its parent is a plain regmap
-device rather than an MT6397 MFD. The long press reset is configured by
-the bootloader and left alone.
+The MT6375 is the charger and USB Type-C companion PMIC of MediaTek
+MT6983 boards such as the OnePlus Pad: buck charger, fuel gauge, ADC and
+TCPC with BC1.2 detection. Add bindings and drivers for them, and let
+TCPM run BC1.2 detection through the port controller.
+
+The Type-C driver (last patch) uses PHY_USB_DEVICE_BC12, added by
+"phy: mediatek: xsphy: Add a BC1.2 detection submode" in the MT6983 USB
+series sent at the same time. The other patches don't depend on it.
+
+Tested on the OnePlus Pad: charging, the battery level and the Type-C
+port in gadget mode.
+
+I used an LLM-based coding assistant to help write and split these
+patches. I reviewed every change and tested them on the OnePlus Pad.
 
 Signed-off-by: Venkat Yadlapati <venkat.yadlapati@yahoo.com>
 ---
- drivers/input/keyboard/mtk-pmic-keys.c | 31 ++++++++++++++++++++++++++++++-
- 1 file changed, 30 insertions(+), 1 deletion(-)
+Venkat Yadlapati (11):
+      dt-bindings: power: supply: Add MediaTek MT6375 charger
+      dt-bindings: power: supply: Add MediaTek MT6375 fuel gauge
+      dt-bindings: usb: Add MediaTek MT6375 Type-C port controller
+      dt-bindings: mfd: Add MediaTek MT6375 SubPMIC
+      mfd: Add MediaTek MT6375 SubPMIC
+      iio: adc: Add MediaTek MT6375 ADC
+      power: supply: Add MediaTek MT6375 charger
+      power: supply: Add MediaTek MT6375 fuel gauge
+      usb: typec: tcpm: Support BC1.2 charger detection
+      usb: typec: tcpci: Pass the BC1.2 operations through
+      usb: typec: tcpci: Add MediaTek MT6375 driver
 
-diff --git a/drivers/input/keyboard/mtk-pmic-keys.c b/drivers/input/keyboard/mtk-pmic-keys.c
-index 401e7143185e..a2541851cb19 100644
---- a/drivers/input/keyboard/mtk-pmic-keys.c
-+++ b/drivers/input/keyboard/mtk-pmic-keys.c
-@@ -56,6 +56,7 @@ struct mtk_pmic_regs {
- 	u32 pmic_rst_reg;
- 	u32 rst_lprst_mask; /* Long-press reset timeout bitmask */
- 	bool key_release_irq;
-+	bool parent_regmap; /* the parent is a plain regmap device, not an MT6397 MFD */
- };
- 
- static const struct mtk_pmic_regs mt6397_regs = {
-@@ -134,6 +135,23 @@ static const struct mtk_pmic_regs mt6359_regs = {
- 	.key_release_irq = true,
- };
- 
-+/*
-+ * MT6363 (SPMI): long-press reset is configured by the bootloader in
-+ * STRUP_CON11/12 and left alone (pmic_rst_reg = 0).
-+ */
-+#define MT6363_TOPSTATUS		0x1e
-+
-+static const struct mtk_pmic_regs mt6363_regs = {
-+	.keys_regs[MTK_PMIC_PWRKEY_INDEX] =
-+		MTK_PMIC_KEYS_REGS(MT6363_TOPSTATUS,
-+				   0x2, 0, 0, 0),
-+	.keys_regs[MTK_PMIC_HOMEKEY_INDEX] =
-+		MTK_PMIC_KEYS_REGS(MT6363_TOPSTATUS,
-+				   0x8, 0, 0, 0),
-+	.key_release_irq = true,
-+	.parent_regmap = true,
-+};
-+
- struct mtk_pmic_keys_info {
- 	struct mtk_pmic_keys *keys;
- 	const struct mtk_pmic_keys_regs *regs;
-@@ -164,6 +182,9 @@ static void mtk_pmic_keys_lp_reset_setup(struct mtk_pmic_keys *keys,
- 	u32 value, mask;
- 	int error;
- 
-+	if (!regs->pmic_rst_reg)
-+		return;
-+
- 	kregs_home = &regs->keys_regs[MTK_PMIC_HOMEKEY_INDEX];
- 	kregs_pwr = &regs->keys_regs[MTK_PMIC_PWRKEY_INDEX];
- 
-@@ -306,6 +327,9 @@ static DEFINE_SIMPLE_DEV_PM_OPS(mtk_pmic_keys_pm_ops, mtk_pmic_keys_suspend,
- 
- static const struct of_device_id of_mtk_pmic_keys_match_tbl[] = {
- 	{
-+		.compatible = "mediatek,mt6363-keys",
-+		.data = &mt6363_regs,
-+	}, {
- 		.compatible = "mediatek,mt6397-keys",
- 		.data = &mt6397_regs,
- 	}, {
-@@ -348,8 +372,13 @@ static int mtk_pmic_keys_probe(struct platform_device *pdev)
- 		return -ENOMEM;
- 
- 	keys->dev = &pdev->dev;
--	keys->regmap = pmic_chip->regmap;
- 	mtk_pmic_regs = of_id->data;
-+	if (mtk_pmic_regs->parent_regmap)
-+		keys->regmap = dev_get_regmap(pdev->dev.parent, NULL);
-+	else
-+		keys->regmap = pmic_chip->regmap;
-+	if (!keys->regmap)
-+		return -ENODEV;
- 
- 	keys->input_dev = input_dev = devm_input_allocate_device(keys->dev);
- 	if (!input_dev) {
+ .../devicetree/bindings/mfd/mediatek,mt6375.yaml   | 152 ++++++
+ .../power/supply/mediatek,mt6375-charger.yaml      |  47 ++
+ .../power/supply/mediatek,mt6375-gauge.yaml        |  93 ++++
+ .../bindings/usb/mediatek,mt6375-tcpc.yaml         |  58 ++
+ MAINTAINERS                                        |  13 +
+ drivers/iio/adc/Kconfig                            |   9 +
+ drivers/iio/adc/Makefile                           |   1 +
+ drivers/iio/adc/mt6375-adc.c                       | 272 ++++++++++
+ drivers/mfd/Kconfig                                |  12 +
+ drivers/mfd/Makefile                               |   1 +
+ drivers/mfd/mt6375.c                               | 259 +++++++++
+ drivers/power/supply/Kconfig                       |  18 +
+ drivers/power/supply/Makefile                      |   2 +
+ drivers/power/supply/mt6375-charger.c              | 466 ++++++++++++++++
+ drivers/power/supply/mt6375-gauge.c                | 604 +++++++++++++++++++++
+ drivers/usb/typec/tcpm/Kconfig                     |   9 +
+ drivers/usb/typec/tcpm/Makefile                    |   1 +
+ drivers/usb/typec/tcpm/tcpci.c                     |  19 +
+ drivers/usb/typec/tcpm/tcpci_mt6375.c              | 356 ++++++++++++
+ drivers/usb/typec/tcpm/tcpm.c                      | 104 +++-
+ include/dt-bindings/iio/adc/mediatek,mt6375-adc.h  |  26 +
+ include/linux/usb/tcpci.h                          |   6 +
+ include/linux/usb/tcpm.h                           |  10 +
+ 23 files changed, 2535 insertions(+), 3 deletions(-)
+---
+base-commit: b9e6e52465c9671bf006314041a9f8fd5277f9b1
+change-id: 20261213-aries-mt6375-c761412dcef1
 
--- 
-2.56.1
+Best regards,
+--  
+Venkat Yadlapati <venkat.yadlapati@yahoo.com>
 
