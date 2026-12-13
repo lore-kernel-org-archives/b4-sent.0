@@ -1,73 +1,57 @@
 From: Venkat Yadlapati <venkat.yadlapati@yahoo.com>
-Date: Sun, 13 Dec 2026 14:03:51 +0530
-Subject: [PATCH 3/3] spmi: mtk-pmif: Add MT6983 support
+Subject: [PATCH 0/2] i2c: mt65xx: Add MT6983
+Date: Sun, 13 Dec 2026 14:03:53 +0530
+Message-Id: <20261213-aries-i2c-v1-0-2fb1592c46cc@yahoo.com>
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261213-aries-spmi-v1-3-1a034162f18d@yahoo.com>
-References: <20261213-aries-spmi-v1-0-1a034162f18d@yahoo.com>
-In-Reply-To: <20261213-aries-spmi-v1-0-1a034162f18d@yahoo.com>
-To: Stephen Boyd <sboyd@kernel.org>, Abel Vesa <abelvesa@kernel.org>, 
- Matthias Brugger <matthias.bgg@gmail.com>, 
- AngeloGioacchino Del Regno <angelogioacchino.delregno@collabora.com>, 
- Greg Kroah-Hartman <gregkh@linuxfoundation.org>, 
- =?utf-8?q?N=C3=ADcolas_F=2E_R=2E_A=2E_Prado?= <nfraprado@collabora.com>, 
+X-B4-Tracking: v=1; b=H4sIAAAAAAAC/yXMQQqAIBBA0avErBN0JImuEi3MxpoWFloRRHfPa
+ vng8y9IFJkSNMUFkQ5OvIQMVRbgJhtGEjxkA0o0CpUW9s0FoxMetTVVLaXXPeR+jeT5/F5t9zv
+ t/Uxuewdw3w/FyY4fbQAAAA==
+X-Change-ID: 20261213-aries-i2c-f23a65800f3b
+To: Qii Wang <qii.wang@mediatek.com>, Andi Shyti <andi.shyti@kernel.org>, 
  Rob Herring <robh@kernel.org>, Krzysztof Kozlowski <krzk+dt@kernel.org>, 
  Conor Dooley <conor+dt@kernel.org>, 
- Hsin-Hsiung Wang <hsin-hsiung.wang@mediatek.com>
-Cc: linux-kernel@vger.kernel.org, linux-arm-kernel@lists.infradead.org, 
- linux-mediatek@lists.infradead.org, devicetree@vger.kernel.org, 
- phone-devel@vger.kernel.org, Venkat Yadlapati <venkat.yadlapati@yahoo.com>
+ Matthias Brugger <matthias.bgg@gmail.com>, 
+ AngeloGioacchino Del Regno <angelogioacchino.delregno@collabora.com>
+Cc: linux-i2c@vger.kernel.org, devicetree@vger.kernel.org, 
+ linux-kernel@vger.kernel.org, linux-arm-kernel@lists.infradead.org, 
+ linux-mediatek@lists.infradead.org, phone-devel@vger.kernel.org, 
+ Venkat Yadlapati <venkat.yadlapati@yahoo.com>
 X-Mailer: b4 0.15.2
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1797150829; l=1326;
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1797150833; l=1048;
  i=venkat.yadlapati@yahoo.com; s=20261023; h=from:subject:message-id;
- bh=0RNf5p+og8BnxFITFNaRHqIeiBfg2fzsVUtBiMckJvE=;
- b=Bw95VRwhH9W5DN7obXGb2wqOiQPSjlthX31Tr3ixkOqJ9AnN2yYqjjA8CgphGmvJICNJbPK7Z
- uUGhCJ6hF2mC8Zl72mO+e2t3hLgmKvZ0XWYsmPizD4MvQJywkmWEw3S
+ bh=CZKnuEwHPOnuATKh8T26LJFFkeyu3HeNrxH1IF6o0rs=;
+ b=qoxOqb/xbh/JlrKBA1YeWms/w0ox6bngzwQKTP6cp+sveCIsk59LGHms03iCVhkE3IDiQuQSx
+ 3XxmRA/tHuFAgkXoItbJUKgMPMFlHHsjliE7lyNrCJ1IAhpR1Az9il0
 X-Developer-Key: i=venkat.yadlapati@yahoo.com; a=ed25519;
  pk=e8KStCtEMvUP1Se/riB/KVnDAQFEVR2Dw2PcuA8/eME=
 X-Endpoint-Received: by B4 Relay for venkat.yadlapati@yahoo.com/20261023 with auth_id=1303
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-The MT6983 SPMI controller uses the MT8195 register layout, with the
-SoC channel 2 for the application processor like the MT6873. It is a
-SPMI 2.0 controller with the Request Capable Slave interrupt, which the
-PMICs on the bus (MT6363, MT6373 and MT6685) use for their interrupts.
+Add the I2C controllers of the MediaTek MT6983 (Dimensity 9000), and the
+controllers of its SCP subsystem, which the AP shares with the SCP: they
+have no DMA engine, and the AP has to route their interrupt to itself
+and resume the arbitration with the SCP after errors. The MT6338 audio
+codec of the OnePlus Pad is on one of them.
+
+I used an LLM-based coding assistant to help write and split these
+patches. I reviewed every change and tested them on the OnePlus Pad.
 
 Signed-off-by: Venkat Yadlapati <venkat.yadlapati@yahoo.com>
 ---
- drivers/spmi/spmi-mtk-pmif.c | 10 ++++++++++
- 1 file changed, 10 insertions(+)
+Venkat Yadlapati (2):
+      dt-bindings: i2c: i2c-mt65xx: Add MT6983
+      i2c: mt65xx: Add MT6983 SCP I2C controller support
 
-diff --git a/drivers/spmi/spmi-mtk-pmif.c b/drivers/spmi/spmi-mtk-pmif.c
-index 067dd468f8b5..697f505aaead 100644
---- a/drivers/spmi/spmi-mtk-pmif.c
-+++ b/drivers/spmi/spmi-mtk-pmif.c
-@@ -640,6 +640,13 @@ static const struct pmif_data mt6873_pmif_arb = {
- 	.soc_chan = 2,
- };
- 
-+static const struct pmif_data mt6983_pmif_arb = {
-+	.regs = mt8195_regs,
-+	.spmimst_regs = mt8195_spmi_regs,
-+	.soc_chan = 2,
-+	.spmi_ver = 2,
-+};
-+
- static const struct pmif_data mt8195_pmif_arb = {
- 	.regs = mt8195_regs,
- 	.spmimst_regs = mt8195_spmi_regs,
-@@ -859,6 +866,9 @@ static const struct of_device_id mtk_spmi_match_table[] = {
- 	{
- 		.compatible = "mediatek,mt6873-spmi",
- 		.data = &mt6873_pmif_arb,
-+	}, {
-+		.compatible = "mediatek,mt6983-spmi",
-+		.data = &mt6983_pmif_arb,
- 	}, {
- 		.compatible = "mediatek,mt8195-spmi",
- 		.data = &mt8195_pmif_arb,
+ .../devicetree/bindings/i2c/i2c-mt65xx.yaml        |  15 +++
+ drivers/i2c/busses/i2c-mt65xx.c                    | 142 +++++++++++++++++++--
+ 2 files changed, 145 insertions(+), 12 deletions(-)
+---
+base-commit: b9e6e52465c9671bf006314041a9f8fd5277f9b1
+change-id: 20261213-aries-i2c-f23a65800f3b
 
--- 
-2.56.1
+Best regards,
+--  
+Venkat Yadlapati <venkat.yadlapati@yahoo.com>
 
