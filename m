@@ -1,254 +1,147 @@
-From: Enzo Venturi <rx@enzoventuri.com>
-Date: Sun, 13 Dec 2026 17:59:51 -0500
-Subject: [PATCH 4/4] selftests/bpf: test arenas with shared KASAN shadow
+From: Colton Pawielski <colton.pawielski@gmail.com>
+Date: Sun, 13 Dec 2026 23:25:05 +0000
+Subject: [PATCH] io_uring/memmap: give ring mappings the kernel's cache
+ colour
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261213-kasan-sparse-shadow-v1-4-9d0de5194925@enzoventuri.com>
-References: <20261213-kasan-sparse-shadow-v1-0-9d0de5194925@enzoventuri.com>
-In-Reply-To: <20261213-kasan-sparse-shadow-v1-0-9d0de5194925@enzoventuri.com>
-To: Andrey Ryabinin <ryabinin.a.a@gmail.com>, 
- Alexander Potapenko <glider@google.com>, 
- Andrey Konovalov <andreyknvl@gmail.com>, Dmitry Vyukov <dvyukov@google.com>, 
- Vincenzo Frascino <vincenzo.frascino@arm.com>, 
- Andrew Morton <akpm@linux-foundation.org>, Jonathan Corbet <corbet@lwn.net>, 
- Randy Dunlap <rdunlap@infradead.org>, Uladzislau Rezki <urezki@gmail.com>, 
- Alexei Starovoitov <ast@kernel.org>, Daniel Borkmann <daniel@iogearbox.net>, 
- Andrii Nakryiko <andrii@kernel.org>, Eduard Zingerman <eddyz87@gmail.com>, 
- Kumar Kartikeya Dwivedi <memxor@gmail.com>, 
- Martin KaFai Lau <martin.lau@linux.dev>, Song Liu <song@kernel.org>, 
- Yonghong Song <yonghong.song@linux.dev>, Jiri Olsa <jolsa@kernel.org>, 
- Emil Tsalapatis <emil@etsalapatis.com>, 
- Ihor Solodrai <ihor.solodrai@linux.dev>, Shuah Khan <shuah@kernel.org>
-Cc: kasan-dev@googlegroups.com, linux-mm@kvack.org, 
- linux-doc@vger.kernel.org, linux-kernel@vger.kernel.org, 
- bpf@vger.kernel.org, linux-kselftest@vger.kernel.org, 
- Enzo Venturi <rx@enzoventuri.com>
-X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=openpgp-sha256; l=5879; i=rx@enzoventuri.com;
- h=from:subject:message-id; bh=XDYnk3ToQVdXNMs7xPXv0ulvf3gWthJODB+fiIDEeTU=;
- b=owGbwMvMwCUWa2A3rdeuehnjabUkhmx55Sme2qFGu+4FalolT7VnW2oe7jzvPB/vqw1VN7+xS
- hbsM6zqmMjCIMbFYCmmyPL5+yK32X/yJ/W2PFKCmcPKBDJEWqSBAQhYGPhyE/NKjXSM9Ey1DfUM
- gQwdIwYuTgGYapXdjAwfZzfe28udKfpLLtyYZ+3nLYG8XztyV8+Z77LHyFozYmoKwz/FohWn+04
- sP5DKKNSnWs6sPPObfbDTNl6GG0fXXUlYwMcAAA==
-X-Developer-Key: i=rx@enzoventuri.com; a=openpgp;
- fpr=6610CDB0C745DECA18C5BECAD65DC95183336518
-X-Endpoint-Received: by B4 Relay for rx@enzoventuri.com/default with auth_id=1866
+Message-Id: <20261213-upstream-io_uring-mmap-colour-v1-1-6411733081b5@gmail.com>
+X-B4-Tracking: v=1; b=H4sIAFApH2sC/x3MSwqEMAwA0KtI1gbaCg7MVUSk1ugE7IfUiiDe3
+ TLLt3k3ZBKmDN/mBqGTM8dQodsG3M+GjZCXajDK9NroDkvKh5D1yHEqwmFD721CF/dYBJe10/O
+ HVD8rB/VIQitf/38Yn+cFmXeBzG8AAAA=
+X-Change-ID: 20261213-upstream-io_uring-mmap-colour-df31b7e06b0c
+To: Jens Axboe <axboe@kernel.dk>
+Cc: io-uring@vger.kernel.org, Helge Deller <deller@gmx.de>, 
+ linux-sh@vger.kernel.org, stable@vger.kernel.org, 
+ Colton Pawielski <colton.pawielski@gmail.com>
+X-Mailer: b4 0.14.2
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1797204304; l=5069;
+ i=colton.pawielski@gmail.com; s=20261021; h=from:subject:message-id;
+ bh=IHv5PqAAczHtDz4wUhd0w3jwjWbhspuPRvoFz/mqaBg=;
+ b=i/sn30igqzkO1PI03Plr5iJOIHT1y5DvKGkwLhkQ+VC8JuKJsf2lygssigVePaKIrT4v6kCzE
+ uoTscZO3fOHBhnw2Y50cqfPtkBJvk/YSSzlMffV3jFlizGDMcsq4Irl
+X-Developer-Key: i=colton.pawielski@gmail.com; a=ed25519;
+ pk=QFoKkkRiV70QY509+evUr/DtmgPqjU3fLV0TaScMuE4=
+X-Endpoint-Received: by B4 Relay for colton.pawielski@gmail.com/20261021 with auth_id=1266
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-Add a serial BPF selftest covering two concurrent arenas with user mmap
-accesses across boundary and interior shadow buckets, kfunc reads and
-writes on allocated pages, scratch-page recovery on an unpopulated
-interior offset (64 pages past allocation), and page free/reallocation
-reuse under shared KASAN shadow backing.
+io_uring_get_unmapped_area() gives the architecture a NULL file and
+MAP_SHARED so that, on CPUs with aliasing data caches, the user
+mapping of the rings gets the same cache colour as the kernel's
+mapping of the same pages. The colour comes from pgoff, but pgoff is
+only set to the kernel address on parisc (SHM_COLOUR). Everywhere else
+it is 0, so architectures that colour shared mappings by pgoff (sh,
+mips, sparc64, arm with a VIPT aliasing cache, ...) always place the
+mapping at colour 0, whatever the colour of the kernel address. This
+affects every region mapped through this path: the SQ/CQ rings, the
+SQ entries, provided buffer rings and zcrx regions.
 
-Keep the test serial and limited to two concurrent arenas so it stays
-within memory limits when shared shadow is unavailable, and skip when
-BPF arenas are unsupported.
+On an SH7751R (32 KiB 2-way D-cache, 16 KiB per way, 4 KiB pages),
+whenever the colours differ, the kernel and the application use
+different cache lines for the same memory: io_uring_enter() does not
+see the SQ tail the application wrote and submits nothing, and the
+application does not see the CQEs.
 
-Signed-off-by: Enzo Venturi <rx@enzoventuri.com>
+Pass the kernel address as pgoff on every architecture, as the comment
+above it already describes. Nothing changes on parisc, which already
+got this pgoff. Architectures that do not colour shared anonymous
+mappings ignore pgoff when there is no file.
+
+Tested on an SH7751R (I-O DATA LANDISK). Before, NOPs on rings of 4
+and 64 entries did not complete in most runs, while rings of 256
+entries and more happened to work, presumably because their memory
+comes from higher-order allocations, which are 16 KiB aligned and so
+have colour 0. With this patch, rings of 4 to 4096 entries complete
+batches of NOPs and an IORING_OP_READ with the expected user_data and
+results.
+
+Fixes: 32832a407a71 ("io_uring: Fix io_uring mmap() by using architecture-provided get_unmapped_area()")
+Cc: stable@vger.kernel.org
+Signed-off-by: Colton Pawielski <colton.pawielski@gmail.com>
 ---
- .../selftests/bpf/prog_tests/arena_shadow.c        | 118 +++++++++++++++++++++
- tools/testing/selftests/bpf/progs/arena_shadow.c   |  66 ++++++++++++
- 2 files changed, 184 insertions(+)
+Reproducer: before this patch it failed in 3 of 5 runs on the SH7751R
+(it passes when the kernel's ring page happens to have colour 0);
+after it, every run gives "io_uring_enter() = 1, CQ tail 1, user_data 42".
 
-diff --git a/tools/testing/selftests/bpf/prog_tests/arena_shadow.c b/tools/testing/selftests/bpf/prog_tests/arena_shadow.c
-new file mode 100644
-index 000000000..0f526ebf4
---- /dev/null
-+++ b/tools/testing/selftests/bpf/prog_tests/arena_shadow.c
-@@ -0,0 +1,118 @@
-+// SPDX-License-Identifier: GPL-2.0
-+
-+#include <sys/mman.h>
-+#include <test_progs.h>
-+#ifndef PAGE_SIZE /* on some archs it comes in sys/user.h */
-+#include <unistd.h>
-+#define PAGE_SIZE getpagesize()
-+#endif
-+
-+#include "arena_shadow.skel.h"
-+
-+/*
-+ * Verify two concurrent BPF arenas with user mmap and page accesses spanning
-+ * both boundary pages and multiple shared-shadow interior buckets.
-+ */
-+static void test_basic_lifecycle(void)
-+{
-+	const int nr_arenas = 2;
-+	const size_t nr_pages = 128;
-+	const size_t offsets[] = { 0, 1, 16, 64, 127 };
-+	int fds[2] = { -1, -1 };
-+	void *maps[2] = { MAP_FAILED, MAP_FAILED };
-+	size_t map_sz = nr_pages * PAGE_SIZE;
-+	int i, j;
-+
-+	for (i = 0; i < nr_arenas; i++) {
-+		LIBBPF_OPTS(bpf_map_create_opts, opts,
-+			    .map_flags = BPF_F_MMAPABLE,
-+		);
-+
-+		fds[i] = bpf_map_create(BPF_MAP_TYPE_ARENA, NULL, 0, 0,
-+					nr_pages, &opts);
-+		if (fds[i] == -EOPNOTSUPP) {
-+			test__skip();
-+			goto cleanup;
-+		}
-+		if (!ASSERT_GE(fds[i], 0, "arena_create"))
-+			goto cleanup;
-+
-+		maps[i] = mmap(NULL, map_sz, PROT_READ | PROT_WRITE,
-+			       MAP_SHARED, fds[i], 0);
-+		if (!ASSERT_NEQ(maps[i], MAP_FAILED, "arena_mmap"))
-+			goto cleanup;
-+
-+		for (j = 0; j < ARRAY_SIZE(offsets); j++) {
-+			__u64 *p = (__u64 *)((char *)maps[i] +
-+					     offsets[j] * PAGE_SIZE);
-+			__u64 val = 0x1000ULL + ((__u64)i << 16) + offsets[j];
-+
-+			WRITE_ONCE(*p, val);
-+			ASSERT_EQ(READ_ONCE(*p), val, "arena_rw");
-+		}
-+	}
-+
-+cleanup:
-+	for (i = 0; i < nr_arenas; i++) {
-+		if (maps[i] != MAP_FAILED)
-+			munmap(maps[i], map_sz);
-+		if (fds[i] >= 0)
-+			close(fds[i]);
-+	}
-+}
-+
-+/*
-+ * Verify kfunc reads/writes on allocated arena pages, scratch-page recovery on
-+ * an unpopulated interior offset, and page allocation/free reuse.
-+ */
-+static void test_kfunc_shared_shadow(void)
-+{
-+	struct bpf_test_run_opts opts = { .sz = sizeof(opts) };
-+	struct arena_shadow *skel;
-+	int err;
-+
-+#if !defined(__x86_64__) && !defined(__aarch64__)
-+	test__skip();
-+	return;
-+#endif
-+	if (!env.has_testmod) {
-+		test__skip();
-+		return;
-+	}
-+
-+	skel = arena_shadow__open();
-+	if (!ASSERT_OK_PTR(skel, "open"))
-+		return;
-+
-+	err = bpf_program__set_autoload(skel->progs.kfunc_shared_shadow, true);
-+	if (!ASSERT_OK(err, "autoload"))
-+		goto out;
-+
-+	err = arena_shadow__load(skel);
-+	if (err == -EOPNOTSUPP) {
-+		test__skip();
-+		goto out;
-+	}
-+	if (!ASSERT_OK(err, "load"))
-+		goto out;
-+
-+	err = bpf_prog_test_run_opts(bpf_program__fd(skel->progs.kfunc_shared_shadow),
-+				     &opts);
-+	if (!ASSERT_OK(err, "kfunc_run"))
-+		goto out;
-+	if (skel->bss->skip)
-+		test__skip();
-+	else
-+		ASSERT_OK(opts.retval, "kfunc_ret");
-+
-+out:
-+	arena_shadow__destroy(skel);
-+}
-+
-+void serial_test_arena_shadow(void)
-+{
-+	if (test__start_subtest("basic_lifecycle"))
-+		test_basic_lifecycle();
-+	if (test__start_subtest("kfunc_shared_shadow"))
-+		test_kfunc_shared_shadow();
-+}
-diff --git a/tools/testing/selftests/bpf/progs/arena_shadow.c b/tools/testing/selftests/bpf/progs/arena_shadow.c
-new file mode 100644
-index 000000000..bb0da7f3f
---- /dev/null
-+++ b/tools/testing/selftests/bpf/progs/arena_shadow.c
-@@ -0,0 +1,66 @@
-+// SPDX-License-Identifier: GPL-2.0
-+
-+#define BPF_NO_KFUNC_PROTOTYPES
-+#include <vmlinux.h>
-+#include <bpf/bpf_helpers.h>
-+#include "bpf_experimental.h"
-+#include <bpf_arena_common.h>
-+
-+extern __u64 bpf_kfunc_arena_arg_test(__u64 *val__arena) __weak __ksym;
-+
-+struct {
-+	__uint(type, BPF_MAP_TYPE_ARENA);
-+	__uint(map_flags, BPF_F_MMAPABLE);
-+	__uint(max_entries, 128);
-+#ifdef __TARGET_ARCH_arm64
-+	__ulong(map_extra, 0x1ull << 32);
-+#else
-+	__ulong(map_extra, 0x1ull << 44);
-+#endif
-+} arena SEC(".maps");
-+
-+bool skip;
-+volatile u64 stash;
-+
-+SEC("?syscall")
-+int kfunc_shared_shadow(void *ctx)
-+{
-+#ifdef __BPF_FEATURE_ADDR_SPACE_CAST
-+	u64 __arena *val;
-+	u64 old;
-+
-+	val = bpf_arena_alloc_pages(&arena, NULL, 1, NUMA_NO_NODE, 0);
-+	if (!val)
-+		return 1;
-+
-+	*val = 0x55;
-+	old = bpf_kfunc_arena_arg_test((u64 *)val);
-+	if (old != 0x55 || *val != 0x56) {
-+		bpf_arena_free_pages(&arena, val, 1);
-+		return 2;
-+	}
-+
-+	/* Unpopulated interior offset must pass KASAN and recover via scratch. */
-+	stash = (u64)val + 64ULL * PAGE_SIZE;
-+	bpf_kfunc_arena_arg_test((u64 *)stash);
-+
-+	/* Release and reallocate to verify allocation/free lifecycle. */
-+	bpf_arena_free_pages(&arena, val, 1);
-+
-+	val = bpf_arena_alloc_pages(&arena, NULL, 1, NUMA_NO_NODE, 0);
-+	if (!val)
-+		return 3;
-+	*val = 0xaa;
-+	old = bpf_kfunc_arena_arg_test((u64 *)val);
-+	bpf_arena_free_pages(&arena, val, 1);
-+	if (old != 0xaa)
-+		return 4;
-+
-+	return 0;
-+#else
-+	skip = true;
-+	return 0;
-+#endif
-+}
-+
-+char _license[] SEC("license") = "GPL";
+  /* Submit one IORING_OP_NOP and check that it completes. */
+  #include <linux/io_uring.h>
+  #include <stdio.h>
+  #include <string.h>
+  #include <sys/mman.h>
+  #include <sys/syscall.h>
+  #include <unistd.h>
 
+  int main(void)
+  {
+  	struct io_uring_params p;
+  	struct io_uring_sqe *sqe;
+  	struct io_uring_cqe *cqe;
+  	char *sq, *cq;
+  	int fd, ret;
+
+  	memset(&p, 0, sizeof(p));
+  	fd = syscall(__NR_io_uring_setup, 4, &p);
+  	if (fd < 0)
+  		return perror("io_uring_setup"), 1;
+  	sq = mmap(NULL, p.sq_off.array + p.sq_entries * 4, PROT_READ | PROT_WRITE,
+  		  MAP_SHARED, fd, IORING_OFF_SQ_RING);
+  	cq = mmap(NULL, p.cq_off.cqes + p.cq_entries * sizeof(*cqe),
+  		  PROT_READ | PROT_WRITE, MAP_SHARED, fd, IORING_OFF_CQ_RING);
+  	sqe = mmap(NULL, p.sq_entries * sizeof(*sqe), PROT_READ | PROT_WRITE,
+  		   MAP_SHARED, fd, IORING_OFF_SQES);
+  	if (sq == MAP_FAILED || cq == MAP_FAILED || sqe == MAP_FAILED)
+  		return perror("mmap"), 1;
+
+  	memset(sqe, 0, sizeof(*sqe));
+  	sqe->opcode = IORING_OP_NOP;
+  	sqe->user_data = 42;
+  	((unsigned int *)(sq + p.sq_off.array))[0] = 0;
+  	__atomic_store_n((unsigned int *)(sq + p.sq_off.tail), 1, __ATOMIC_RELEASE);
+
+  	ret = syscall(__NR_io_uring_enter, fd, 1, 1, IORING_ENTER_GETEVENTS, NULL, 0);
+  	cqe = (struct io_uring_cqe *)(cq + p.cq_off.cqes);
+  	printf("io_uring_enter() = %d, CQ tail %u, user_data %llu\n", ret,
+  	       __atomic_load_n((unsigned int *)(cq + p.cq_off.tail), __ATOMIC_ACQUIRE),
+  	       (unsigned long long)cqe->user_data);
+  	return ret != 1 || cqe->user_data != 42;
+  }
+
+IORING_SETUP_NO_MMAP rings are still incoherent on aliasing caches:
+the kernel vmap()s the user pages at an unrelated colour, and on the
+SH7751R the rings only work when the user memory starts at a 16 KiB
+boundary. This patch does not change that; one option would be to
+refuse NO_MMAP (and user-provided buffer rings) when
+cpu_dcache_is_aliasing() is true. I can send that if it is wanted.
+
+The bug was reproduced and the fix written with the help of an AI
+coding assistant (Claude). I have reviewed the change and run the
+tests above on the hardware.
+---
+ io_uring/memmap.c | 3 +--
+ 1 file changed, 1 insertion(+), 2 deletions(-)
+
+diff --git a/io_uring/memmap.c b/io_uring/memmap.c
+index 8d88fc7221afa98af4379240b637ed16719ba660..630eb60acf1fff6783f000b403c90d702ce4d598 100644
+--- a/io_uring/memmap.c
++++ b/io_uring/memmap.c
+@@ -385,10 +385,9 @@ unsigned long io_uring_get_unmapped_area(struct file *filp, unsigned long addr,
+ 	 */
+ 	filp = NULL;
+ 	flags |= MAP_SHARED;
+-	pgoff = 0;	/* has been translated to ptr above */
++	pgoff = (uintptr_t)ptr >> PAGE_SHIFT;
+ #ifdef SHM_COLOUR
+ 	addr = (uintptr_t) ptr;
+-	pgoff = addr >> PAGE_SHIFT;
+ #else
+ 	addr = 0UL;
+ #endif
+
+---
+base-commit: e1a93c1918306748a44cba93fdb3acc0cbfc2c68
+change-id: 20261213-upstream-io_uring-mmap-colour-df31b7e06b0c
+
+Best regards,
 -- 
-2.56.1
+Colton Pawielski <colton.pawielski@gmail.com>
 
