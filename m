@@ -1,11 +1,11 @@
 From: Venkat Yadlapati <venkat.yadlapati@yahoo.com>
-Date: Sun, 13 Dec 2026 22:20:53 +0530
-Subject: [PATCH v2 02/12] dt-bindings: power: supply: Add MediaTek MT6375
- fuel gauge
+Date: Sun, 13 Dec 2026 22:20:54 +0530
+Subject: [PATCH v2 03/12] dt-bindings: usb: Add MediaTek MT6375 Type-C port
+ controller
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261213-aries-mt6375-v2-2-622da5156ad6@yahoo.com>
+Message-Id: <20261213-aries-mt6375-v2-3-622da5156ad6@yahoo.com>
 References: <20261213-aries-mt6375-v2-0-622da5156ad6@yahoo.com>
 In-Reply-To: <20261213-aries-mt6375-v2-0-622da5156ad6@yahoo.com>
 To: Sebastian Reichel <sre@kernel.org>, Rob Herring <robh@kernel.org>, 
@@ -27,143 +27,100 @@ Cc: linux-pm@vger.kernel.org, devicetree@vger.kernel.org,
  mfd@lists.linux.dev, linux-iio@vger.kernel.org, phone-devel@vger.kernel.org, 
  Venkat Yadlapati <venkat.yadlapati@yahoo.com>
 X-Mailer: b4 0.15.2
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1797180652; l=4154;
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1797180652; l=2244;
  i=venkat.yadlapati@yahoo.com; s=20261023; h=from:subject:message-id;
- bh=up5BJvftLAm5nRIdlRQc3eZK0VdggovVyms096Ko2y8=;
- b=RpzJp1kXJbcOF00WRL70uVFd6ENRHZuOfaznw9eA0a71ZcaVXT3gTf8xP4Y1FcjsYZ1Zi66ar
- P2UEXlQZyRiBGkuTtEMpUq9busl1UB5lTa7z+kR0bvcUFt0gtL1RBmQ
+ bh=GssE/gNRULLqLzsxE/ekZ0QCUEU70wib+Ins0H/qs1M=;
+ b=zo5CmcZxxLsFL1nrxjbcmmnLEPM4pNq3c4gK9v35dFCxyDN8ntV1U5w8yPHYHxCaoSgE4kpNc
+ H6AJ1Tmla/rAS/I8hGsUax6CFkxR8i03pdeW2zDq+2bI40mlZ9UvyTy
 X-Developer-Key: i=venkat.yadlapati@yahoo.com; a=ed25519;
  pk=e8KStCtEMvUP1Se/riB/KVnDAQFEVR2Dw2PcuA8/eME=
 X-Endpoint-Received: by B4 Relay for venkat.yadlapati@yahoo.com/20261023 with auth_id=1303
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-Add the binding of the fuel gauge of the MediaTek MT6375 SubPMIC.
+Add the binding of the USB Type-C and Power Delivery port controller of
+the MediaTek MT6375 SubPMIC.
 
-It counts the battery charge through a shunt resistor, and reads the
-battery voltage and NTC thermistor with the MT6375 ADC. Boards can
-calibrate the current measurement, and describe the NTC with its bias
-resistors and its resistance curve, as the vendor does.
-
-The state of charge can be kept in an NVMEM cell across reboots, as the
-gauge only knows the charge that flowed since it was last cleared.
+Its BC1.2 charger detector shares the USB2 data lines with the USB PHY,
+which has to hand them over during the detection, so the PHY is
+referenced from the port controller.
 
 Signed-off-by: Venkat Yadlapati <venkat.yadlapati@yahoo.com>
 ---
- .../power/supply/mediatek,mt6375-gauge.yaml        | 106 +++++++++++++++++++++
- 1 file changed, 106 insertions(+)
+ .../bindings/usb/mediatek,mt6375-tcpc.yaml         | 66 ++++++++++++++++++++++
+ 1 file changed, 66 insertions(+)
 
-diff --git a/Documentation/devicetree/bindings/power/supply/mediatek,mt6375-gauge.yaml b/Documentation/devicetree/bindings/power/supply/mediatek,mt6375-gauge.yaml
+diff --git a/Documentation/devicetree/bindings/usb/mediatek,mt6375-tcpc.yaml b/Documentation/devicetree/bindings/usb/mediatek,mt6375-tcpc.yaml
 new file mode 100644
-index 000000000000..b7f2f1adea7a
+index 000000000000..94a3acb35e7d
 --- /dev/null
-+++ b/Documentation/devicetree/bindings/power/supply/mediatek,mt6375-gauge.yaml
-@@ -0,0 +1,106 @@
++++ b/Documentation/devicetree/bindings/usb/mediatek,mt6375-tcpc.yaml
+@@ -0,0 +1,66 @@
 +# SPDX-License-Identifier: (GPL-2.0-only OR BSD-2-Clause)
 +%YAML 1.2
 +---
-+$id: http://devicetree.org/schemas/power/supply/mediatek,mt6375-gauge.yaml#
++$id: http://devicetree.org/schemas/usb/mediatek,mt6375-tcpc.yaml#
 +$schema: http://devicetree.org/meta-schemas/core.yaml#
 +
-+title: MediaTek MT6375 fuel gauge
++title: MediaTek MT6375 USB Type-C port controller
 +
 +maintainers:
 +  - Venkat Yadlapati <venkat.yadlapati@yahoo.com>
 +
 +description:
-+  Coulomb counter fuel gauge of the MediaTek MT6375 SubPMIC. It measures
-+  the battery current through a shunt resistor, and the battery voltage and
-+  NTC thermistor with the MT6375 ADC.
-+
-+allOf:
-+  - $ref: power-supply.yaml#
++  TCPCI compliant USB Type-C and Power Delivery port controller of the
++  MediaTek MT6375 SubPMIC, with a BC1.2 charger detector on the USB2 data
++  lines.
 +
 +properties:
 +  compatible:
-+    const: mediatek,mt6375-gauge
++    const: mediatek,mt6375-tcpc
 +
-+  io-channels:
++  interrupts:
++    minItems: 1
 +    items:
-+      - description: battery voltage
-+      - description: battery NTC thermistor voltage
-+      - description: reference voltage of the battery NTC thermistor
++      - description: Type-C and Power Delivery events
++      - description: BC1.2 charger detection done
 +
-+  io-channel-names:
++  interrupt-names:
++    minItems: 1
 +    items:
-+      - const: vbat
-+      - const: baton
-+      - const: bif-vref
++      - const: pd
++      - const: bc12-done
 +
-+  monitored-battery: true
-+
-+  shunt-resistor-micro-ohms:
-+    description:
-+      Resistance of the battery current sense resistor, when it differs from
-+      the one the bootloader set the gauge gain for.
-+    maximum: 100000
-+
-+  mediatek,current-calibration-permille:
-+    $ref: /schemas/types.yaml#/definitions/uint32
-+    description:
-+      Board specific scaling of the measured battery current, in units of
-+      1/1000.
-+    minimum: 500
-+    maximum: 1500
-+    default: 1000
-+
-+  nvmem-cells:
++  phys:
 +    maxItems: 1
 +    description:
-+      Battery state of charge in percent, kept across reboots in memory that
-+      survives them.
++      USB2 PHY, which hands the data lines over to the BC1.2 detector
++      during charger detection.
 +
-+  nvmem-cell-names:
-+    const: state-of-charge
++  phy-names:
++    const: usb2
 +
-+  mediatek,thermistor-pullup-ohms:
-+    description: Pull-up resistor from the reference voltage to the NTC.
-+    minimum: 1
++  connector:
++    type: object
++    $ref: /schemas/connector/usb-connector.yaml#
++    unevaluatedProperties: false
 +
-+  mediatek,thermistor-parallel-ohms:
-+    description: Resistor in parallel with the NTC.
-+    minimum: 1
-+
-+  mediatek,thermistor-ground-micro-ohms:
-+    description:
-+      Resistance of the ground return between the NTC and the gauge, which
-+      the gauge subtracts from the measured NTC resistance.
-+
-+  mediatek,thermistor-resistance-table:
-+    $ref: /schemas/types.yaml#/definitions/int32-matrix
-+    description:
-+      Battery NTC resistance curve, as pairs of a temperature in 1/10 degree
-+      Celsius and the NTC resistance in ohms at that temperature, in
-+      ascending order of temperature.
-+    minItems: 2
-+    items:
-+      items:
-+        - description: temperature in 1/10 degree Celsius
-+        - description: resistance in ohms
-+          minimum: 1
++dependentRequired:
++  phys: [ phy-names ]
 +
 +required:
 +  - compatible
-+  - io-channels
-+  - io-channel-names
-+  - monitored-battery
++  - interrupts
++  - interrupt-names
++  - connector
 +
-+dependentRequired:
-+  nvmem-cells:
-+    - nvmem-cell-names
-+  mediatek,thermistor-resistance-table:
-+    - mediatek,thermistor-pullup-ohms
-+  mediatek,thermistor-pullup-ohms:
-+    - mediatek,thermistor-resistance-table
-+  mediatek,thermistor-parallel-ohms:
-+    - mediatek,thermistor-resistance-table
-+  mediatek,thermistor-ground-micro-ohms:
-+    - mediatek,thermistor-resistance-table
++if:
++  required:
++    - phys
++then:
++  properties:
++    interrupts:
++      minItems: 2
++    interrupt-names:
++      minItems: 2
 +
-+unevaluatedProperties: false
++additionalProperties: false
 
 -- 
 2.56.1
