@@ -1,286 +1,76 @@
 From: Venkat Yadlapati <venkat.yadlapati@yahoo.com>
-Date: Sun, 13 Dec 2026 14:04:55 +0530
-Subject: [PATCH 11/11] ASoC: mediatek: Add MT6983 sound card
+Subject: [PATCH 0/6] Add the MediaTek MT6983 SCP and its sensor hub
+Date: Sun, 13 Dec 2026 14:04:52 +0530
+Message-Id: <20261213-aries-scp-v1-0-c971ecd4f07f@yahoo.com>
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261213-aries-audio-v1-11-686258d9d0d8@yahoo.com>
-References: <20261213-aries-audio-v1-0-686258d9d0d8@yahoo.com>
-In-Reply-To: <20261213-aries-audio-v1-0-686258d9d0d8@yahoo.com>
-To: Liam Girdwood <lgirdwood@gmail.com>, Mark Brown <broonie@kernel.org>, 
- Rob Herring <robh@kernel.org>, Krzysztof Kozlowski <krzk+dt@kernel.org>, 
+X-B4-Tracking: v=1; b=H4sIAAAAAAAC/yXMQQ5AMBBA0avIrDXREdK4ilhUO2UskA4iEXdXL
+ F/y8y8QikwCTXZBpIOFlzlB5xm40c4DKfbJgAXWGnWp7JsrcasKPQaD3lZkakj9Ginw+b3a7rf
+ s/URuewdw3w/CIGhpbQAAAA==
+X-Change-ID: 20261213-aries-scp-fb2f82da5e86
+To: Jassi Brar <jassisinghbrar@gmail.com>, Rob Herring <robh@kernel.org>, 
+ Krzysztof Kozlowski <krzk+dt@kernel.org>, 
  Conor Dooley <conor+dt@kernel.org>, 
  Matthias Brugger <matthias.bgg@gmail.com>, 
  AngeloGioacchino Del Regno <angelogioacchino.delregno@collabora.com>, 
- Jiaxin Yu <jiaxin.yu@mediatek.com>, Shane Chien <shane.chien@mediatek.com>, 
- Jaroslav Kysela <perex@perex.cz>, Takashi Iwai <tiwai@suse.com>, 
- Philipp Zabel <p.zabel@pengutronix.de>
-Cc: linux-sound@vger.kernel.org, devicetree@vger.kernel.org, 
- linux-kernel@vger.kernel.org, linux-arm-kernel@lists.infradead.org, 
- linux-mediatek@lists.infradead.org, phone-devel@vger.kernel.org, 
+ Jjian Zhou <Jjian.Zhou@mediatek.com>, Jonathan Cameron <jic23@kernel.org>, 
+ David Lechner <dlechner@baylibre.com>, 
+ =?utf-8?q?Nuno_S=C3=A1?= <nuno.sa@analog.com>, 
+ Andy Shevchenko <andy@kernel.org>
+Cc: linux-kernel@vger.kernel.org, devicetree@vger.kernel.org, 
+ linux-arm-kernel@lists.infradead.org, linux-mediatek@lists.infradead.org, 
+ linux-iio@vger.kernel.org, phone-devel@vger.kernel.org, 
  Venkat Yadlapati <venkat.yadlapati@yahoo.com>
 X-Mailer: b4 0.15.2
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1797150884; l=7985;
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1797150893; l=1944;
  i=venkat.yadlapati@yahoo.com; s=20261023; h=from:subject:message-id;
- bh=eTRAQnMYo+SHqHxbn1O0FEZKLL90YCVEla8xpR5/EK0=;
- b=ZqvlZ9XHE0FBkhHSoV/QI/lSNcqCaENe30F2E5tzbr5/rVxRZRPJb7UPYrAbHw7M6gMrTvIwZ
- AkvcbiRKu28B84iPr6ke1fgPN52KVIb3AFXf52sl7t8p+gqOgOvzQ14
+ bh=wDtfvQqulKvLcnJ47KHaobdnmrF6wdWo0Xs2jIEYqb8=;
+ b=vqTK2gLSnU/t8ux1w66yhsbM7obZizxAdpO86dBOdK3Sr0bkAUTJhwCDb6Pd+wr/UpNMFjHet
+ ZQYJIZHlRWAAMQSNWNVfFhFfzBvgvDll0RzT4cpMtv6tC935oFq3c5y
 X-Developer-Key: i=venkat.yadlapati@yahoo.com; a=ed25519;
  pk=e8KStCtEMvUP1Se/riB/KVnDAQFEVR2Dw2PcuA8/eME=
 X-Endpoint-Received: by B4 Relay for venkat.yadlapati@yahoo.com/20261023 with auth_id=1303
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-Add a machine driver for MT6983 (Dimensity 9000) boards with speaker
-amplifiers on the enhanced TDM output, which expect four 32 bit slots at
-48 kHz, and analog microphones on an MT6338 codec.
+The sensors of MediaTek phone SoCs are read by the firmware of the System
+Companion Processor. Add the MT6983 SCP (tinysys firmware), the MCUPM
+timer synchronization its CPU idle needs, and an IIO driver for the
+sensor hub.
 
-The capture links are only added when the board describes the ADDA_IN_BE
-link.
+I used an LLM-based coding assistant to help write and split these
+patches. I reviewed every change and tested them on the OnePlus Pad.
 
 Signed-off-by: Venkat Yadlapati <venkat.yadlapati@yahoo.com>
 ---
- sound/soc/mediatek/Kconfig               |  11 ++
- sound/soc/mediatek/mt8192/Makefile       |   1 +
- sound/soc/mediatek/mt8192/mt6983-sound.c | 199 +++++++++++++++++++++++++++++++
- 3 files changed, 211 insertions(+)
+Venkat Yadlapati (6):
+      dt-bindings: mailbox: mediatek,mt8196-vcp-mbox: Add MT6983
+      dt-bindings: soc: mediatek: Add the MT6983 tinysys SCP
+      soc: mediatek: Add the MT6983 tinysys SCP driver
+      dt-bindings: soc: mediatek: Add the MT6983 MCUPM timesync
+      soc: mediatek: Add the MT6983 MCUPM timesync
+      iio: common: Add the MediaTek SCP sensor hub
 
-diff --git a/sound/soc/mediatek/Kconfig b/sound/soc/mediatek/Kconfig
-index ff2869641a35..1d9310f6a9f3 100644
---- a/sound/soc/mediatek/Kconfig
-+++ b/sound/soc/mediatek/Kconfig
-@@ -322,6 +322,17 @@ config SND_SOC_MT8192
- 	  Select Y if you have such device.
- 	  If unsure select "N".
- 
-+config SND_SOC_MT6983_SOUND
-+	tristate "ASoC Audio driver for MT6983 boards with TDM speaker amplifiers"
-+	depends on SND_SOC_MT8192 && I2C
-+	select SND_SOC_MT6338
-+	select SND_SOC_TFA9873
-+	help
-+	  This adds the ASoC machine driver for MediaTek MT6983 boards
-+	  with speaker amplifiers on the enhanced TDM output.
-+	  Select Y if you have such device.
-+	  If unsure select "N".
-+
- config SND_SOC_MT8192_MT6359_RT1015_RT5682
- 	tristate "ASoC Audio driver for MT8192 with MT6359 RT1015 RT5682 codec"
- 	depends on I2C && GPIOLIB
-diff --git a/sound/soc/mediatek/mt8192/Makefile b/sound/soc/mediatek/mt8192/Makefile
-index 242fd7e5b580..98bb887433e4 100644
---- a/sound/soc/mediatek/mt8192/Makefile
-+++ b/sound/soc/mediatek/mt8192/Makefile
-@@ -15,3 +15,4 @@ snd-soc-mt8192-afe-y := \
- obj-$(CONFIG_SND_SOC_MT8192) += snd-soc-mt8192-afe.o
- obj-$(CONFIG_SND_SOC_MT8192_MT6359_RT1015_RT5682) += \
- 	mt8192-mt6359-rt1015-rt5682.o
-+obj-$(CONFIG_SND_SOC_MT6983_SOUND) += mt6983-sound.o
-diff --git a/sound/soc/mediatek/mt8192/mt6983-sound.c b/sound/soc/mediatek/mt8192/mt6983-sound.c
-new file mode 100644
-index 000000000000..acd01b209c33
---- /dev/null
-+++ b/sound/soc/mediatek/mt8192/mt6983-sound.c
-@@ -0,0 +1,199 @@
-+// SPDX-License-Identifier: GPL-2.0
-+/*
-+ * MediaTek MT6983 ALSA SoC machine driver for ETDM speaker amplifiers
-+ * and MTKAIF microphone capture.
-+ */
-+
-+#include <linux/module.h>
-+#include <linux/of.h>
-+#include <linux/platform_device.h>
-+#include <linux/sizes.h>
-+#include <sound/pcm_params.h>
-+#include <sound/soc.h>
-+
-+#include "../common/mtk-soc-card.h"
-+#include "../common/mtk-soundcard-driver.h"
-+
-+static int mt6983_etdm_hw_params_fixup(struct snd_soc_pcm_runtime *rtd,
-+				       struct snd_pcm_hw_params *params)
-+{
-+	/* the amplifiers expect four 32 bit slots at 48 kHz */
-+	hw_param_interval(params, SNDRV_PCM_HW_PARAM_RATE)->min = 48000;
-+	hw_param_interval(params, SNDRV_PCM_HW_PARAM_RATE)->max = 48000;
-+	hw_param_interval(params, SNDRV_PCM_HW_PARAM_CHANNELS)->min = 4;
-+	hw_param_interval(params, SNDRV_PCM_HW_PARAM_CHANNELS)->max = 4;
-+	snd_mask_reset_range(hw_param_mask(params, SNDRV_PCM_HW_PARAM_FORMAT),
-+			     0, (__force unsigned int)SNDRV_PCM_FORMAT_LAST);
-+	params_set_format(params, SNDRV_PCM_FORMAT_S32_LE);
-+
-+	return 0;
-+}
-+
-+static int mt6983_capture_startup(struct snd_pcm_substream *substream)
-+{
-+	int ret;
-+
-+	ret = snd_pcm_hw_constraint_single(substream->runtime, SNDRV_PCM_HW_PARAM_RATE, 48000);
-+	if (ret)
-+		return ret;
-+
-+	ret = snd_pcm_hw_constraint_single(substream->runtime, SNDRV_PCM_HW_PARAM_CHANNELS, 1);
-+	if (ret)
-+		return ret;
-+
-+	return snd_pcm_hw_constraint_minmax(substream->runtime, SNDRV_PCM_HW_PARAM_BUFFER_BYTES,
-+					    0, SZ_64K);
-+}
-+
-+static const struct snd_soc_ops mt6983_capture_ops = {
-+	.startup = mt6983_capture_startup,
-+};
-+
-+/* FE */
-+SND_SOC_DAILINK_DEFS(playback1,
-+		     DAILINK_COMP_ARRAY(COMP_CPU("DL1")),
-+		     DAILINK_COMP_ARRAY(COMP_DUMMY()),
-+		     DAILINK_COMP_ARRAY(COMP_EMPTY()));
-+
-+SND_SOC_DAILINK_DEFS(playback12,
-+		     DAILINK_COMP_ARRAY(COMP_CPU("DL12")),
-+		     DAILINK_COMP_ARRAY(COMP_DUMMY()),
-+		     DAILINK_COMP_ARRAY(COMP_EMPTY()));
-+
-+SND_SOC_DAILINK_DEFS(capture1,
-+		     DAILINK_COMP_ARRAY(COMP_CPU("UL1")),
-+		     DAILINK_COMP_ARRAY(COMP_DUMMY()),
-+		     DAILINK_COMP_ARRAY(COMP_EMPTY()));
-+
-+/* BE */
-+SND_SOC_DAILINK_DEFS(etdm_out,
-+		     DAILINK_COMP_ARRAY(COMP_CPU("ETDMOUT")),
-+		     DAILINK_COMP_ARRAY(COMP_DUMMY()),
-+		     DAILINK_COMP_ARRAY(COMP_EMPTY()));
-+
-+SND_SOC_DAILINK_DEFS(adda_in,
-+		     DAILINK_COMP_ARRAY(COMP_CPU("ADDA")),
-+		     DAILINK_COMP_ARRAY(COMP_DUMMY()),
-+		     DAILINK_COMP_ARRAY(COMP_EMPTY()));
-+
-+enum {
-+	MT6983_PLAYBACK1,
-+	MT6983_PLAYBACK12,
-+	MT6983_ETDM_OUT,
-+	MT6983_CAPTURE1,
-+	MT6983_ADDA_IN,
-+};
-+
-+static struct snd_soc_dai_link mt6983_dai_links[] = {
-+	[MT6983_PLAYBACK1] = {
-+		.name = "Playback_1",
-+		.stream_name = "Playback_1",
-+		.trigger = {SND_SOC_DPCM_TRIGGER_PRE,
-+			    SND_SOC_DPCM_TRIGGER_PRE},
-+		.dynamic = 1,
-+		.playback_only = 1,
-+		SND_SOC_DAILINK_REG(playback1),
-+	},
-+	[MT6983_PLAYBACK12] = {
-+		.name = "Playback_12",
-+		.stream_name = "Playback_12",
-+		.trigger = {SND_SOC_DPCM_TRIGGER_PRE,
-+			    SND_SOC_DPCM_TRIGGER_PRE},
-+		.dynamic = 1,
-+		.playback_only = 1,
-+		SND_SOC_DAILINK_REG(playback12),
-+	},
-+	[MT6983_ETDM_OUT] = {
-+		.name = "ETDM_OUT_BE",
-+		.no_pcm = 1,
-+		.playback_only = 1,
-+		.ignore_suspend = 1,
-+		.be_hw_params_fixup = mt6983_etdm_hw_params_fixup,
-+		SND_SOC_DAILINK_REG(etdm_out),
-+	},
-+	[MT6983_CAPTURE1] = {
-+		.name = "Capture_1",
-+		.stream_name = "Capture_1",
-+		.trigger = {SND_SOC_DPCM_TRIGGER_PRE, SND_SOC_DPCM_TRIGGER_PRE},
-+		.dynamic = 1,
-+		.capture_only = 1,
-+		.ops = &mt6983_capture_ops,
-+		SND_SOC_DAILINK_REG(capture1),
-+	},
-+	[MT6983_ADDA_IN] = {
-+		.name = "ADDA_IN_BE",
-+		.no_pcm = 1,
-+		.capture_only = 1,
-+		SND_SOC_DAILINK_REG(adda_in),
-+	},
-+};
-+
-+static const struct snd_soc_dapm_widget mt6983_widgets[] = {
-+	SND_SOC_DAPM_SPK("Speakers", NULL),
-+	SND_SOC_DAPM_MIC("Internal Mic", NULL),
-+};
-+
-+static const struct snd_kcontrol_new mt6983_controls[] = {
-+	SOC_DAPM_PIN_SWITCH("Speakers"),
-+	SOC_DAPM_PIN_SWITCH("Internal Mic"),
-+};
-+
-+static struct snd_soc_card mt6983_card = {
-+	.driver_name = "mt6983",
-+	.owner = THIS_MODULE,
-+	.dai_link = mt6983_dai_links,
-+	.num_links = ARRAY_SIZE(mt6983_dai_links),
-+	.dapm_widgets = mt6983_widgets,
-+	.num_dapm_widgets = ARRAY_SIZE(mt6983_widgets),
-+	.controls = mt6983_controls,
-+	.num_controls = ARRAY_SIZE(mt6983_controls),
-+};
-+
-+static struct mtk_platform_card_data mt6983_card_data = {
-+	.card = &mt6983_card,
-+};
-+
-+static const struct mtk_soundcard_pdata mt6983_pdata = {
-+	.card_name = "mt6983-sound",
-+	.card_data = &mt6983_card_data,
-+};
-+
-+static const struct of_device_id mt6983_sound_dt_match[] = {
-+	{ .compatible = "mediatek,mt6983-sound", .data = &mt6983_pdata },
-+	{ }
-+};
-+MODULE_DEVICE_TABLE(of, mt6983_sound_dt_match);
-+
-+static bool mt6983_has_link(struct device_node *np, const char *name)
-+{
-+	const char *link;
-+
-+	for_each_child_of_node_scoped(np, child)
-+		if (!of_property_read_string(child, "link-name", &link) &&
-+		    !strcmp(link, name))
-+			return true;
-+
-+	return false;
-+}
-+
-+static int mt6983_sound_probe(struct platform_device *pdev)
-+{
-+	bool capture = mt6983_has_link(pdev->dev.of_node, "ADDA_IN_BE");
-+
-+	mt6983_card.num_links = capture ? ARRAY_SIZE(mt6983_dai_links) : MT6983_CAPTURE1;
-+	mt6983_card.num_controls = capture ? ARRAY_SIZE(mt6983_controls) : 1;
-+	return mtk_soundcard_common_probe(pdev);
-+}
-+
-+static struct platform_driver mt6983_sound_driver = {
-+	.driver = {
-+		.name = "mt6983-sound",
-+		.of_match_table = mt6983_sound_dt_match,
-+		.pm = &snd_soc_pm_ops,
-+	},
-+	.probe = mt6983_sound_probe,
-+};
-+module_platform_driver(mt6983_sound_driver);
-+
-+MODULE_DESCRIPTION("MediaTek MT6983 ALSA SoC machine driver");
-+MODULE_LICENSE("GPL");
+ .../bindings/mailbox/mediatek,mt8196-vcp-mbox.yaml |   11 +-
+ .../mediatek/mediatek,mt6983-mcupm-timesync.yaml   |   36 +
+ .../soc/mediatek/mediatek,tinysys-scp.yaml         |   87 ++
+ MAINTAINERS                                        |   16 +
+ drivers/iio/common/Kconfig                         |    1 +
+ drivers/iio/common/Makefile                        |    1 +
+ drivers/iio/common/mtk_scp_sensorhub/Kconfig       |   15 +
+ drivers/iio/common/mtk_scp_sensorhub/Makefile      |    1 +
+ .../common/mtk_scp_sensorhub/mtk_scp_sensorhub.c   | 1048 ++++++++++++++++++++
+ drivers/soc/mediatek/Kconfig                       |   20 +
+ drivers/soc/mediatek/Makefile                      |    2 +
+ drivers/soc/mediatek/mtk-mcupm-timesync.c          |  132 +++
+ drivers/soc/mediatek/mtk-tinysys-scp.c             |  502 ++++++++++
+ include/linux/soc/mediatek/mtk-tinysys-scp.h       |   49 +
+ 14 files changed, 1918 insertions(+), 3 deletions(-)
+---
+base-commit: b9e6e52465c9671bf006314041a9f8fd5277f9b1
+change-id: 20261213-aries-scp-fb2f82da5e86
 
--- 
-2.56.1
+Best regards,
+--  
+Venkat Yadlapati <venkat.yadlapati@yahoo.com>
 
