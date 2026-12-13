@@ -1,138 +1,208 @@
-From: Bryam Vargas <hexlabsecurity@proton.me>
-Date: Sun, 13 Dec 2026 08:52:07 -0500
-Subject: [PATCH wireless-next] wifi: mt76: mt792x: tear down the device
- when disconnect cancels the init work
+From: Vincent Jardin <vjardin@free.fr>
+Subject: [PATCH net-next v5 0/5] lisp: add a LISP (RFC 9300) tunnel device
+Date: Sun, 13 Dec 2026 15:46:49 +0100
+Message-Id: <20261213-for-upstream-lisp-v1-v5-0-901b187a1d18@free.fr>
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261213-b4-disp-265a8e92-v1-1-c1b4b8ad2039@proton.me>
-X-B4-Tracking: v=1; b=H4sIAAAAAAAC/z2Nyw7CIBBFf6WZtWOAvhtj/A/jAuigGPsQqJqY/
- rtUG5d3JuecN3hyljw0yRscPay3Qx8H3ySgL7I/E9o2bhBMFFzwFFWGrfUjiiKXFdUiHkrOTG0
- qpQVEbHRk7OurPMLTOrqR99jTK8Dp9/aTupIOi3YFHN2nmA4r1UVCftNNslvL7F+uTCEMyxg+O
- DIsq1KmheGSt/owuiEM/baj/SJW0hPqoetsaJK8VoLlmcmJt3Ca5w8yqvmx+gAAAA==
-X-Change-ID: 20261213-b4-disp-265a8e92-b4710f9f8bc2
-To: Felix Fietkau <nbd@nbd.name>, Ryder Lee <ryder.lee@mediatek.com>, 
- Lorenzo Bianconi <lorenzo@kernel.org>
-Cc: Hao Zhang <hao.zhang@mediatek.com>, 
- linux-arm-kernel@lists.infradead.org, linux-mediatek@lists.infradead.org, 
- Mingyen Hsieh <mingyen.hsieh@mediatek.com>, 
- Sean Wang <sean.wang@mediatek.com>, Deren Wu <deren.wu@mediatek.com>, 
- Shayne Chen <shayne.chen@mediatek.com>, 
- Matthias Brugger <matthias.bgg@gmail.com>, linux-wireless@vger.kernel.org, 
- Viktor Pashaiev <w.paszajew@gmail.com>, linux-kernel@vger.kernel.org, 
- Quan Zhou <quan.zhou@mediatek.com>, 
- AngeloGioacchino Del Regno <angelogioacchino.delregno@collabora.com>
-X-Mailer: b4 0.15.2
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1797169926; l=5151;
- i=hexlabsecurity@proton.me; s=default; h=from:subject:message-id;
- bh=Lsf7H6WN0o+JkwWjleEIAMoP883X+ao0ujqoTlINm1Y=;
- b=D4sToBP/Dvqz5UUhB19JkajSaSXjNcDWvC1iucuYX2+15r7f9q97VBAa6PvY0cQnBEU3eUdZX
- 1JyDlygndaRDLZABkQUjhnIUa0Va6xU+iJg/o7e9krmznGtyYTthFCm
-X-Developer-Key: i=hexlabsecurity@proton.me; a=ed25519;
- pk=xw1AhCtQdvuoQc+bOQIYy9o8G++cp4/VniI2G/tc3G8=
-X-Endpoint-Received: by B4 Relay for hexlabsecurity@proton.me/default with auth_id=893
+X-B4-Tracking: v=1; b=H4sIANmvHmsC/33NwQrCMAwG4FeRnq0sbdd1nnwP8dC1qRZ0G+0ci
+ uzdDbtsHiaEQPiTLx+WMUXM7Lj7sIRjzLFraSj3O+Zutr0ij55mJgqhAYTmoUv82echoX3we8w
+ 9H4E3qrJO18bTFqPTPmGIr5k9sxYH3uJrYBdKbjEPXXrP/0aY8/80VcEraYRVjQu+bk4hIR5Cm
+ rlRrAmzQQgitEGjVe0kevFLyIWgtkFIIkooNFpfgwz+l1ArAmCDUEQocFVZCMBgcSGmafoC1kK
+ S+YkBAAA=
+To: Andrew Lunn <andrew+netdev@lunn.ch>, 
+ "David S. Miller" <davem@davemloft.net>, Eric Dumazet <edumazet@kernel.org>, 
+ Jakub Kicinski <kuba@kernel.org>, Paolo Abeni <pabeni@redhat.com>, 
+ Vincent Jardin <vjardin@free.fr>, Donald Hunter <donald.hunter@gmail.com>, 
+ Nicolas Dichtel <nicolas.dichtel@6wind.com>, 
+ Simon Horman <horms@kernel.org>, Jonathan Corbet <corbet@lwn.net>, 
+ Shuah Khan <skhan@linuxfoundation.org>, 
+ Randy Dunlap <rdunlap@infradead.org>, Shuah Khan <shuah@kernel.org>
+Cc: linux-kernel@vger.kernel.org, netdev@vger.kernel.org, 
+ linux-doc@vger.kernel.org, linux-kselftest@vger.kernel.org, 
+ =?utf-8?q?Asbj=C3=B8rn_Sloth_T=C3=B8nnesen?= <ast@fiberby.net>, 
+ Danielle Ratson <danieller@nvidia.com>, 
+ Willem de Bruijn <willemb@google.com>
+X-Mailer: b4 0.13.0
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1797173219; l=8143;
+ i=vjardin@free.fr; s=20260525; h=from:subject:message-id;
+ bh=a38lH49xDkOHhqSPRfACeogNiaW0nejviwGiVy+6EMA=;
+ b=y6i1XNQP7kqAFGk93L3E4eu+uHw97v6x220s3YkxlUhl1i5nWW17hK+1B+RWdj/9i0YIp53hb
+ nXWN0j6kT8bDGGpYIG+QW/Yu9CnT5sQHKURacggNL7WWMbMMJ4O1lKH
+X-Developer-Key: i=vjardin@free.fr; a=ed25519;
+ pk=hppgLeFpGpKOi7LNwGEZ4jOYofJCoGd4Jf1ltAabiLw=
+X-Endpoint-Received: by B4 Relay for vjardin@free.fr/20260525 with auth_id=871
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-mt792xu_disconnect() returns early when MT76_STATE_INITIALIZED is clear,
-which means it cancelled the init work before the work ran: an unbind
-or a driver unload right after probe. Probe has already submitted the
-RX URBs, and with soft_unbind the USB core does not kill them while
-the device is attached. The early return leaves them live and leaks the
-device. devres then frees the RX queue entries, so mt76u_complete_rx()
-reads freed memory when the device sends data, and after a module
-unload, the next giveback of those URBs calls into the unloaded module.
+LISP (Locator/ID Separation Protocol, RFC 9300) carries the packets sent
+to an endpoint identifier (EID) over UDP, to a routing locator (RLOC) of
+the site of that EID. An EID prefix and its RLOCs are a mapping, which
+the LISP control plane (RFC 9301) provides.
 
-Drop the early return. mt76_unregister_device() does nothing for a
-device that was not registered, and the rest of the teardown only
-touches what probe set up. The PCIe and SDIO remove paths have no such
-check.
+This series adds the data plane of a LISP router (xTR): a tunnel device,
+link kind "lisp", for IPv4 and IPv6 EIDs over IPv4 and IPv6 RLOCs.
 
-Fixes: 1c71e03afe4b ("mt76: mt7921: move mt7921_init_hw in a dedicated work")
-Fixes: c948b5da6bbe ("wifi: mt76: mt7925: add Mediatek Wi-Fi7 driver for mt7925 chips")
-Signed-off-by: Bryam Vargas <hexlabsecurity@proton.me>
----
-This goes on top of "wifi: mt76: mt792x: stop deferred work before a
-USB device is freed":
-https://lore.kernel.org/linux-wireless/20261210-b4-disp-8f62f040-v1-0-787a36f1a1dc@proton.me/
-It needs 1/5 of that series to apply. It also needs 4/5: the teardown
-that now runs does register I/O, and without 4/5 a control request that
-times out there can queue the USB reset work after it was cancelled.
+A mapping is a route. The device takes the RLOC of a packet from its
+tunnel metadata, which the lwtunnel encapsulation of the route
+or of its nexthop provides. A remote site is a nexthop, shared by its
+EID prefixes:
 
-Seen on a software model of the MT7921U (raw_gadget on dummy_hcd)
-under KASAN, with the window between probe and the init work forced
-open: a work item that does not sleep holds a CPU's worker pool
-(workqueue.cpu_intensive_thresh_us=0), the driver is loaded by a task
-pinned to that CPU, and the interface is unbound through sysfs as soon
-as the load returns.
+  ip link add link wan name lisp101 type lisp id 101 local 192.0.2.1
+  ip link set lisp101 master site up
+  ip -6 nexthop add id 1 encap ip dst 198.51.100.1 dev lisp101
+  ip route add 10.2.0.0/24 vrf site nhid 1
+  ip -6 route add 2001:db8:2::/48 vrf site nhid 1
 
-  before: the unbind returns in 8 ms and the queues stay up. The first
-          event the device writes gives "BUG: KASAN:
-          slab-use-after-free in mt76u_complete_rx", an 8-byte read
-          of memory freed under devres_release_all(). The series above
-          alone gives the same report.
-  before, the modules then unloaded and the device unplugged: rmmod
-          works, and the unplug gives "Oops: int3" with the instruction
-          pointer one byte past the old address of mt76u_complete_rx(),
-          called from __usb_hcd_giveback_urb(). Freed module text is
-          filled with INT3 here.
-  after:  no report in either case. mt76u_queues_deinit() and
-          mt76_free_device() run once, the device's writes are not
-          picked up, the modules unload, and a second load probes the
-          device and registers wlan0 again.
+Design:
 
-An unbind after the init work has run takes the full teardown path
-before and after the patch.
+- The kernel has no map-cache and it does not resolve anything: no
+  upcall, no state that the packets of a host create. Its tables are the
+  routes and the nexthops, which a control plane in user space writes,
+  as it does for any other routing protocol. A packet without RLOC ends
+  up dropped.
 
-I have not seen the window open by itself. A CPU that is busy with
-another work item is not enough: a per-CPU pool starts the pending work
-once the running one has used workqueue.cpu_intensive_thresh_us of CPU
-time. That is 10 ms on the x86 machine I ran this on, and the kernel
-scales it up to 1 s on slower CPUs. What is left is an unbind that
-comes between probe queuing the work and the worker starting it. The
-ways I found to cause that unbind: by root (sysfs, rmmod), by a usbfs
-user with write access to the device node, or by a USB reset of the
-device that happens to come at that moment. By reading, a real unplug
-in that window only leaks: the core kills the URBs first.
+- A remote site is a nexthop object, not a device: it has been designed
+  to scale.
 
-mt7925u goes through the same function. It was read, not run.
----
- drivers/net/wireless/mediatek/mt76/mt792x_usb.c | 10 +++-------
- 1 file changed, 3 insertions(+), 7 deletions(-)
+- The common UDP tunnel code is used: its sockets, GRO cells, GSO, the
+  dst cache of the encapsulation, and a zero UDP checksum unless the
+  encapsulation asks for one.
 
-diff --git a/drivers/net/wireless/mediatek/mt76/mt792x_usb.c b/drivers/net/wireless/mediatek/mt76/mt792x_usb.c
-index a897d9f4807f..4d4933601655 100644
---- a/drivers/net/wireless/mediatek/mt76/mt792x_usb.c
-+++ b/drivers/net/wireless/mediatek/mt76/mt792x_usb.c
-@@ -523,14 +523,10 @@ void mt792xu_disconnect(struct usb_interface *usb_intf)
- 	cancel_work_sync(&dev->init_work);
- 	mt76_worker_disable(&dev->mt76.tx_worker);
- 	mt792xu_reset_work_cleanup(dev);
--	if (!test_bit(MT76_STATE_INITIALIZED, &dev->mphy.state)) {
--		set_bit(MT76_MCU_RESET, &dev->mphy.state);
--		wake_up(&dev->mt76.mcu.wait);
--		skb_queue_purge(&dev->mt76.mcu.res_q);
--		set_bit(MT76_REMOVED, &dev->mphy.state);
--		return;
--	}
- 
-+	/* Even if the init work did not run, probe has submitted the RX
-+	 * URBs, so the queues have to be torn down.
-+	 */
- 	mt76_unregister_device(&dev->mt76);
- 
- 	set_bit(MT76_MCU_RESET, &dev->mphy.state);
+Note: a LISP driver was posted to netdev back to 2014 and was not
+merged. It had a device per remote RLOC and IPv4 RLOCs only, and a
+map-cache that traffic fills was not accepted.
+lwtunnels is an alternative.
+
+This design shall allow routing daemons like FRRouting to support LISP.
+
+Patches:
+- patch 1 adds the driver, drivers/net/lisp.c, and its link attributes
+- patch 2 describes them in the rt-link netlink spec
+- patch 3 adds Documentation/networking/lisp.rst
+- patch 4 adds a selftest, lisp.sh
+- patch 5 adds a scale selftest, lisp_scale.sh
+
+The series only adds: no existing code path is changed.
+
+The lisp support of iproute2 is a separate series, for
+iproute2-next. The tests are skipped without it:
+
+  https://lore.kernel.org/all/20261208-iproute2-lisp-v2-0-2351d992fa39@free.fr/
 
 ---
-base-commit: 59b2054f5e1d7f845a07df1504977a05a0c34e8a
-change-id: 20261213-b4-disp-265a8e92-b4710f9f8bc2
-prerequisite-message-id: <20261210-b4-disp-8f62f040-v1-0-787a36f1a1dc@proton.me>
-prerequisite-patch-id: 808b910b83bb755139b72f309acc5f57eb97002d
-prerequisite-patch-id: 5907f704d8989994d25362e4abf85b32a8e9d946
-prerequisite-patch-id: c7eaabe384a9290d85c7f08338e3b296f47ff65b
-prerequisite-patch-id: e23f09b09a723f527def802347efd7f966e0778e
-prerequisite-patch-id: f6a2a2334e5ba243286bbc63c8f1d2ffc6b385f9
+Changes in v5, mainly Sashiko's comments, some my own tests:
+- 1/5: 1 table of instance IDs per netns: the table of a socket was
+  freed while the receive path could still read it (Sashiko)
+- 1/5: LISP device is stacked on its link, unless that one is a VRF,
+  so that the kernel bounds the nesting (Sashiko)
+- 1/5: the NETDEV_UNREGISTER sent again for an unregistered link is
+  ignored (Sashiko)
+- 1/5: the sockets take the UDP GSO packets, not the fraglists, whose
+  next packets missed the outer DSCP, ECN and TTL (Sashiko)
+- 1/5: the IPv4 floor of the path MTU is net.ipv4.route.min_pmtu:
+  up to it, a packet goes in an outer packet that may be fragmented
+- 2/5: lisp entries are before the ovpn ones, a series that appends
+  its own does not conflict
+- 4/5: test the stacking and the min_pmtu path
+- 4/5: TCP test files are in their own directory, nstat and tc are
+  required, no namespaces is a skip (Sashiko)
+- 5/5: churn_test() checks its batches and ends its loops, down_test()
+  waits for a packet, tc is required, no namespaces is a skip (Sashiko)
+- Sashiko's review of v4:
+  https://sashiko.dev/#/patchset/20261211-for-upstream-lisp-v1-v4-0-41c75021efae%40free.fr
+- Link to v4: https://lore.kernel.org/r/20261211-for-upstream-lisp-v1-v4-0-41c75021efae@free.fr
+
+Changes in v4:
+- 1/5: a packet with the metadata of tc or of BPF gets no ICMP error:
+  icmp_ndo_send() needs a route (Willem de Bruijn)
+- 1/5: skb_copy_bits() reads the version of the inner header, a LISP
+  header without payload is counted (Paolo Abeni)
+- 1/5: lisp_newlink() checks the other devices and links the new one
+  with one lock, before register_netdevice(): after it, udev would see
+  a device that is then refused (Paolo Abeni)
+- 1/5: rhashtable of the instance IDs of a socket (Paolo Abeni)
+- 1/5: a local IPv4 RLOC cannot be a loopback nor a link-local address,
+  as an IPv6 one (Sashiko)
+- 1/5: for the instance IDs that are taken, the VRF of a device that is
+  up is the one that it was set up with (Sashiko)
+- 2/5, 3/5: document these rules
+- 4/5: test them; a device that is created by mistake does not fail the
+  next checks (Sashiko)
+- 5/5: setup() installs the sites, a test runs without the others
+  (Sashiko)
+- 5/5: run time on the CI of netdev (Paolo Abeni)
+- rebase on net-next, link to the v2 of the iproute2 series
+- Sashiko's review of v3:
+  https://netdev-ai.bots.linux.dev/sashiko/#/patchset/20261202-for-upstream-lisp-v1-v3-0-5106ead913fd%40free.fr
+- Link to v3: https://lore.kernel.org/r/20261202-for-upstream-lisp-v1-v3-0-5106ead913fd@free.fr
+
+Some of the following are based on
+  https://netdev-ai.bots.linux.dev/sashiko/#/patchset/20261128-for-upstream-lisp-v1-v2-0-68e8649c3ed2%40free.fr
+reviews.
+
+Changes in v3:
+- 1/5: a local IPv6 RLOC is refused when IPv6 is not enabled
+- 2/5: checks of id and of local6, either id or collect-metadata
+- 3/5: the VRF of the RLOCs is read when the device is set up
+- 3/5: udp_l3mdev_accept with the RLOCs in the main table
+- 3/5: the remote RLOC of the examples is not the local one, only the
+  IPv4 routes are compared with each other
+- 3/5: rp_filter of a device without IPv4 address: 2 is the same check,
+  "all" is left as it is (Sashiko)
+- 3/5: the checks of the sources do not see the instance ID of a device
+  that collects metadata (Sashiko)
+- 3/5: the device that collects metadata sends with the id of the
+  encapsulation, the RLOC of a packet is not authenticated (Sashiko)
+- 4/5: the change of a local RLOC is refused by the kernel, not by ip
+- 4/5: flush the path MTU of x1 in the VRF of its RLOCs (Sashiko)
+- 5/5: withdraw_test() checks IPv4 and IPv6 apart (Sashiko)
+- Cc Willem de Bruijn
+- Link to v2: https://lore.kernel.org/r/20261128-for-upstream-lisp-v1-v2-0-68e8649c3ed2@free.fr
+
+Changes in v2, based on CI's checks:
+- 1/5: fix to 80 columns
+- 4/5, 5/5: fix shellcheck report
+- 4/5, 5/5: wrap the lines to 80 columns
+- Cc recent contributors of rt-link.yaml
+
+Changes in v2, based on Sashiko's review:
+- 1/5: link an instance device again only after an RCU grace period
+  since it left its chain (lisp_stop(), lisp_open())
+- 1/5: fix build without CONFIG_IPV6
+- 3/5: device with an instance ID that is down leaves its packets to
+  the device that collects metadata
+- 3/5: rp_filter is the larger of the value of "all" and of the device,
+  ip6tables rpfilter or the nftables fib expression for IPv6
+- 4/5: flush the path MTU of the host on each pass of mtu_test()
+- 5/5: churn_test() improvements
+- Link to v1: https://lore.kernel.org/r/20261126-for-upstream-lisp-v1-v1-0-7382a4bcfd9b@free.fr
+
+---
+Vincent Jardin (5):
+      lisp: add LISP (Locator/ID Separation Protocol)
+      netlink: specs: rt-link: add the lisp link type
+      docs: net: document the LISP devices
+      selftests: net: add a test of the LISP devices
+      selftests: net: add a scale test for LISP
+
+ Documentation/netlink/specs/rt-link.yaml  |   43 +
+ Documentation/networking/index.rst        |    1 +
+ Documentation/networking/lisp.rst         |  189 +++++
+ MAINTAINERS                               |    8 +
+ drivers/net/Kconfig                       |   20 +
+ drivers/net/Makefile                      |    1 +
+ drivers/net/lisp.c                        | 1138 ++++++++++++++++++++++++++
+ include/uapi/linux/if_link.h              |   12 +
+ tools/testing/selftests/net/Makefile      |    2 +
+ tools/testing/selftests/net/config        |    4 +
+ tools/testing/selftests/net/lisp.sh       | 1271 +++++++++++++++++++++++++++++
+ tools/testing/selftests/net/lisp_scale.sh |  573 +++++++++++++
+ 12 files changed, 3262 insertions(+)
+---
+base-commit: 5d3c93171e62a9892679b0c19d591533521a24bc
+change-id: 20261126-for-upstream-lisp-v1-b47ac698d026
 
 Best regards,
---  
-Bryam Vargas <hexlabsecurity@proton.me>
+-- 
+Vincent Jardin <vjardin@free.fr>
 
