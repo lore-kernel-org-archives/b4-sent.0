@@ -1,11 +1,11 @@
 From: Venkat Yadlapati <venkat.yadlapati@yahoo.com>
-Date: Sun, 13 Dec 2026 14:03:45 +0530
-Subject: [PATCH 3/6] pmdomain: mediatek: Undo the bus protection of a
- failed power off
+Date: Sun, 13 Dec 2026 14:03:46 +0530
+Subject: [PATCH 4/6] pmdomain: mediatek: Allow optional bus protection
+ blocks
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261213-aries-pmdomain-v1-3-325880e0685d@yahoo.com>
+Message-Id: <20261213-aries-pmdomain-v1-4-325880e0685d@yahoo.com>
 References: <20261213-aries-pmdomain-v1-0-325880e0685d@yahoo.com>
 In-Reply-To: <20261213-aries-pmdomain-v1-0-325880e0685d@yahoo.com>
 To: Lee Jones <lee@kernel.org>, Rob Herring <robh@kernel.org>, 
@@ -19,122 +19,116 @@ Cc: mfd@lists.linux.dev, devicetree@vger.kernel.org,
  linux-mediatek@lists.infradead.org, linux-pm@vger.kernel.org, 
  phone-devel@vger.kernel.org, Venkat Yadlapati <venkat.yadlapati@yahoo.com>
 X-Mailer: b4 0.15.2
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1797150822; l=4313;
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1797150822; l=4024;
  i=venkat.yadlapati@yahoo.com; s=20261023; h=from:subject:message-id;
- bh=PSlxfrskfLNu/IGUEY/0QMLPe2Fwk1GPhEgGwtw9sZM=;
- b=FWvRm1MQP/P4g6m01+0fWu4A3L8AM4u1ohJVfpXKgKZyuSdLA8DXg8wJJ92GuVsVPVWegozIk
- iHAuFeHIfwKBF5wyfEtowoIic8BFlzR2h9PqU0xf8zBxwxSV75QNNLw
+ bh=cJQpehd2GAUO1H6dACwhmxlPjGbcbbrhKolKjpbRhBQ=;
+ b=NBqpzarkBBsU5qyiZ5FJcBbX6sQ6fvQKnbgudh87SLd35Yp08TKr6mtTG1iSsOh8G1fjT/uBz
+ UsS4hePIpXMC8Ho3B1KLJbe5NFLN4V7s03suvIs3ggKf+SNBpaKvt5D
 X-Developer-Key: i=venkat.yadlapati@yahoo.com; a=ed25519;
  pk=e8KStCtEMvUP1Se/riB/KVnDAQFEVR2Dw2PcuA8/eME=
 X-Endpoint-Received: by B4 Relay for venkat.yadlapati@yahoo.com/20261023 with auth_id=1303
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-When enabling one of the bus protection steps of a domain times out
-during power off, scpsys_power_off_internal() returns the error and
-genpd keeps the domain on, but the bus protection steps that were already
-enabled stay so. The domain is then on, but with part of its bus
-isolated from the rest of the system.
+On MT6983 the bus protection registers of the VCP domain are in VLPCFG,
+which is taken through the mediatek,vlpcfg phandle rather than
+access-controllers (see the binding).
 
-That happens on MT6983 when the VDE1 video decoder domain is powered off
-while its SMI arbiter can't acknowledge the protection request:
-
-  vdec1: bus protection 0x100000 at 0xc1c failed: -110 (rollback 0)
-
-Disable the protection steps already enabled when a later one fails,
-in reverse order, so the domain stays usable.
+Let the SoC data declare a number of trailing bus protection blocks as
+optional in access-controllers, fill a missing VLP block from the
+mediatek,vlpcfg phandle, and check at domain creation that every block
+a domain uses was found, instead of failing at its first power on.
 
 Signed-off-by: Venkat Yadlapati <venkat.yadlapati@yahoo.com>
 ---
- drivers/pmdomain/mediatek/mtk-pm-domains.c | 27 +++++++++++++++++++--------
- 1 file changed, 19 insertions(+), 8 deletions(-)
+ drivers/pmdomain/mediatek/mtk-pm-domains.c | 38 +++++++++++++++++++++++-------
+ drivers/pmdomain/mediatek/mtk-pm-domains.h |  1 +
+ 2 files changed, 31 insertions(+), 8 deletions(-)
 
 diff --git a/drivers/pmdomain/mediatek/mtk-pm-domains.c b/drivers/pmdomain/mediatek/mtk-pm-domains.c
-index 29759aee5107..ae2119949e1d 100644
+index ae2119949e1d..663490a58b4d 100644
 --- a/drivers/pmdomain/mediatek/mtk-pm-domains.c
 +++ b/drivers/pmdomain/mediatek/mtk-pm-domains.c
-@@ -271,7 +271,9 @@ static int scpsys_bus_protect_set(struct scpsys_domain *pd,
- 					MTK_POLL_DELAY_US, MTK_POLL_TIMEOUT);
- }
+@@ -926,6 +926,20 @@ generic_pm_domain *scpsys_add_one_domain(struct scpsys *scpsys, struct device_no
+ 	pd->hwv_data = hwv_domain_data;
+ 	pd->scpsys = scpsys;
  
--static int scpsys_bus_protect_enable(struct scpsys_domain *pd, u8 flags)
-+static int scpsys_bus_protect_disable(struct scpsys_domain *pd, u8 flags, int last);
++	if (domain_data && scpsys->soc_data->num_optional_bus_prot_blocks) {
++		for (i = 0; i < SPM_MAX_BUS_PROT_DATA; i++) {
++			const struct scpsys_bus_prot_data *bpd = &domain_data->bp_cfg[i];
 +
-+static int scpsys_bus_protect_enable(struct scpsys_domain *pd, u8 flags, bool rollback)
- {
- 	for (int i = 0; i < SPM_MAX_BUS_PROT_DATA; i++) {
- 		const struct scpsys_bus_prot_data *bpd = &pd->data->bp_cfg[i];
-@@ -288,6 +290,14 @@ static int scpsys_bus_protect_enable(struct scpsys_domain *pd, u8 flags)
- 			ret = scpsys_bus_protect_clear(pd, bpd);
- 		else
- 			ret = scpsys_bus_protect_set(pd, bpd);
-+		if (ret && rollback) {
-+			int undo = scpsys_bus_protect_disable(pd, flags, i);
-+
-+			dev_warn_ratelimited(pd->scpsys->dev,
-+					     "%s: bus protection %#x at %#x failed: %d (rollback %d)\n",
-+					     pd->genpd.name, bpd->bus_prot_set_clr_mask,
-+					     bpd->bus_prot_sta, ret, undo);
++			if (!bpd->bus_prot_set_clr_mask)
++				break;
++			if (!scpsys_bus_protect_get_regmap(pd, bpd) ||
++			    !scpsys_bus_protect_get_sta_regmap(pd, bpd))
++				return dev_err_ptr_probe(scpsys->dev, -EINVAL,
++							 "%pOF: missing bus protection controller\n",
++							 node);
 +		}
- 		if (ret)
- 			return ret;
- 	}
-@@ -295,9 +305,9 @@ static int scpsys_bus_protect_enable(struct scpsys_domain *pd, u8 flags)
- 	return 0;
- }
++	}
++
+ 	if (MTK_SCPD_CAPS(pd, MTK_SCPD_DOMAIN_SUPPLY)) {
+ 		pd->supply = devm_of_regulator_get_optional(scpsys->dev, node, "domain");
+ 		if (IS_ERR(pd->supply))
+@@ -1269,32 +1283,40 @@ static int scpsys_get_bus_protection(struct device *dev, struct scpsys *scpsys)
+ 	int i, num_handles;
  
--static int scpsys_bus_protect_disable(struct scpsys_domain *pd, u8 flags)
-+static int scpsys_bus_protect_disable(struct scpsys_domain *pd, u8 flags, int last)
- {
--	for (int i = SPM_MAX_BUS_PROT_DATA - 1; i >= 0; i--) {
-+	for (int i = last; i >= 0; i--) {
- 		const struct scpsys_bus_prot_data *bpd = &pd->data->bp_cfg[i];
- 		int ret;
+ 	num_handles = of_count_phandle_with_args(np, "access-controllers", NULL);
+-	if (num_handles < 0 || num_handles != soc->num_bus_prot_blocks)
++	if (num_handles < 0 ||
++	    num_handles < soc->num_bus_prot_blocks - soc->num_optional_bus_prot_blocks ||
++	    num_handles > soc->num_bus_prot_blocks)
+ 		return dev_err_probe(dev, -EINVAL,
+ 				     "Cannot get access controllers: expected %u, got %d\n",
+ 				     soc->num_bus_prot_blocks, num_handles);
  
-@@ -743,7 +753,7 @@ static int scpsys_power_on(struct generic_pm_domain *genpd)
- 	 * into two parts, one is set before subsys clocks enabled, and another
- 	 * need to enable after subsys clocks enable.
- 	 */
--	ret = scpsys_bus_protect_disable(pd, BUS_PROT_IGNORE_SUBCLK);
-+	ret = scpsys_bus_protect_disable(pd, BUS_PROT_IGNORE_SUBCLK, SPM_MAX_BUS_PROT_DATA - 1);
- 	if (ret < 0)
- 		goto err_pwr_ack;
+-	scpsys->bus_prot = devm_kmalloc_objs(dev, *scpsys->bus_prot,
++	scpsys->bus_prot = devm_kzalloc_objs(dev, *scpsys->bus_prot,
+ 					     soc->num_bus_prot_blocks);
+ 	if (!scpsys->bus_prot)
+ 		return -ENOMEM;
  
-@@ -766,7 +776,7 @@ static int scpsys_power_on(struct generic_pm_domain *genpd)
- 			goto err_disable_subsys_clks;
- 	}
+ 	for (i = 0; i < soc->num_bus_prot_blocks; i++) {
+-		enum scpsys_bus_prot_block bp_type;
++		enum scpsys_bus_prot_block bp_type = soc->bus_prot_blocks[i];
+ 		struct device_node *node;
  
--	ret = scpsys_bus_protect_disable(pd, 0);
-+	ret = scpsys_bus_protect_disable(pd, 0, SPM_MAX_BUS_PROT_DATA - 1);
- 	if (ret < 0)
- 		goto err_disable_sram;
+-		node = of_parse_phandle(np, "access-controllers", i);
+-		if (!node)
+-			return -EINVAL;
+-
+ 		/*
+ 		 * Index the bus protection regmaps so that we don't have to
+ 		 * find the right one by type with a loop at every execution
+ 		 * of power sequence(s).
+ 		 */
+-		bp_type = soc->bus_prot_blocks[i];
+ 		scpsys->bus_prot_index[bp_type] = i;
++		if (i < num_handles)
++			node = of_parse_phandle(np, "access-controllers", i);
++		else if (bp_type == BUS_PROT_BLOCK_VLP)
++			node = of_parse_phandle(np, "mediatek,vlpcfg", 0);
++		else
++			continue;
  
-@@ -780,7 +790,7 @@ static int scpsys_power_on(struct generic_pm_domain *genpd)
- 	return 0;
- 
- err_enable_bus_protect:
--	scpsys_bus_protect_enable(pd, 0);
-+	scpsys_bus_protect_enable(pd, 0, false);
- err_disable_sram:
- 	if (!MTK_SCPD_CAPS(pd, MTK_SCPD_SIMPLE_PWRSEQ) &&
- 	    !MTK_SCPD_CAPS(pd, MTK_SCPD_MODEM_SECURE_PWRSEQ))
-@@ -801,7 +811,8 @@ static int scpsys_power_off_internal(struct scpsys_domain *pd)
- 	struct scpsys *scpsys = pd->scpsys;
- 	int ret;
- 
--	ret = scpsys_bus_protect_enable(pd, 0);
-+	/* genpd leaves an unsuccessful power-off domain on. Restore its bus. */
-+	ret = scpsys_bus_protect_enable(pd, 0, true);
- 	if (ret < 0)
- 		return ret;
- 
-@@ -821,7 +832,7 @@ static int scpsys_power_off_internal(struct scpsys_domain *pd)
- 
- 	clk_bulk_disable_unprepare(pd->num_subsys_clks, pd->subsys_clks);
- 
--	ret = scpsys_bus_protect_enable(pd, BUS_PROT_IGNORE_SUBCLK);
-+	ret = scpsys_bus_protect_enable(pd, BUS_PROT_IGNORE_SUBCLK, false);
- 	if (ret < 0)
- 		return ret;
++		if (!node) {
++			if (i < num_handles)
++				return -EINVAL;
++			continue;
++		}
+ 		scpsys->bus_prot[i] = device_node_to_regmap(node);
+ 		of_node_put(node);
+ 		if (IS_ERR_OR_NULL(scpsys->bus_prot[i]))
+diff --git a/drivers/pmdomain/mediatek/mtk-pm-domains.h b/drivers/pmdomain/mediatek/mtk-pm-domains.h
+index a6ea5b343bf7..1abc49a9bab5 100644
+--- a/drivers/pmdomain/mediatek/mtk-pm-domains.h
++++ b/drivers/pmdomain/mediatek/mtk-pm-domains.h
+@@ -219,6 +219,7 @@ struct scpsys_soc_data {
+ 	int num_hwv_domains;
+ 	enum scpsys_bus_prot_block *bus_prot_blocks;
+ 	int num_bus_prot_blocks;
++	int num_optional_bus_prot_blocks;
+ 	enum scpsys_mtcmos_type type;
+ };
  
 
 -- 
