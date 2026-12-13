@@ -1,147 +1,125 @@
-From: Vincent Jardin <vjardin@free.fr>
-Date: Sun, 13 Dec 2026 21:32:29 +0100
-Subject: [PATCH net 2/2] selftests: net: test tunnel metadata after the
- link netns of a device
+From: David Heidelberg <david@ixit.cz>
+Date: Sun, 13 Dec 2026 21:33:34 +0100
+Subject: [PATCH] arm64: dts: qcom: sdm845-oneplus: Align battery design
+ values with BQ27411 OTP
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261213-vj_udp_tunnel6_md_cache_netns_v1-v1-2-99ce1c07e215@free.fr>
-References: <20261213-vj_udp_tunnel6_md_cache_netns_v1-v1-0-99ce1c07e215@free.fr>
-In-Reply-To: <20261213-vj_udp_tunnel6_md_cache_netns_v1-v1-0-99ce1c07e215@free.fr>
-To: David Ahern <dsahern@kernel.org>, Ido Schimmel <idosch@nvidia.com>, 
- "David S. Miller" <davem@davemloft.net>, Eric Dumazet <edumazet@kernel.org>, 
- Jakub Kicinski <kuba@kernel.org>, Paolo Abeni <pabeni@redhat.com>, 
- Willem de Bruijn <willemb@google.com>, Simon Horman <horms@kernel.org>, 
- Shuah Khan <shuah@kernel.org>
-Cc: linux-kernel@vger.kernel.org, netdev@vger.kernel.org, 
- linux-kselftest@vger.kernel.org, Vincent Jardin <vjardin@free.fr>
-X-Mailer: b4 0.13.0
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1797193949; l=3526;
- i=vjardin@free.fr; s=20260525; h=from:subject:message-id;
- bh=jdFbd7W1sO96Kf5TxOxx0PDExqJ9AVntp89fq5m8ZfE=;
- b=nQCPHka9lVi33NiV9jEDkewucWaheQZbEzt/ro+osC0XZpgnG7b4vaV5cM03TbBFkJaRJRW29
- 9uHkEzXV2VsBClEZQgIpitujlKP9E5dl6NQh5xqPmwawB457RGb9/Cz
-X-Developer-Key: i=vjardin@free.fr; a=ed25519;
- pk=hppgLeFpGpKOi7LNwGEZ4jOYofJCoGd4Jf1ltAabiLw=
-X-Endpoint-Received: by B4 Relay for vjardin@free.fr/20260525 with auth_id=871
+Message-Id: <20261213-oneplus-battery-energy-v1-1-bf04c78ccf78@ixit.cz>
+X-B4-Tracking: v=1; b=H4sIAAAAAAAC/yXMQQ6CMBBG4auQWTsJraRGr2JclPKDNaaQmUIkh
+ LtTdfkt3ttIIRFKt2ojwRI1jqnAnCoKT58GcOyKydbWGWvOPCZM71m59TlDVkaCDCsHoLnWl85
+ 511OJJ0EfP7/x/fG3zu0LIX9vtO8HuXkW/noAAAA=
+X-Change-ID: 20261213-oneplus-battery-energy-cee4907d6a6f
+To: Bjorn Andersson <andersson@kernel.org>, 
+ Konrad Dybcio <konradybcio@kernel.org>, Abel Vesa <abelvesa@kernel.org>, 
+ Rob Herring <robh@kernel.org>, Krzysztof Kozlowski <krzk+dt@kernel.org>, 
+ Conor Dooley <conor+dt@kernel.org>, 
+ Casey Connolly <casey.connolly@linaro.org>
+Cc: linux-arm-msm@vger.kernel.org, devicetree@vger.kernel.org, 
+ phone-devel@vger.kernel.org, David Heidelberg <david@ixit.cz>
+X-Mailer: b4 0.16.0
+X-Developer-Signature: v=1; a=openpgp-sha256; l=3491; i=david@ixit.cz;
+ h=from:subject:message-id; bh=b0HfgECitlViCK8p6g8O/LAq6ETcdAJfJdcxrHUCMV0=;
+ b=owEBbQKS/ZANAwAIAWACP8TTSSByAcsmYgBrHwElDX3VI4SZsuJKKZj7Ega9h/GlTjQUy0La3
+ hyxDnQB9CuJAjMEAAEIAB0WIQTXegnP7twrvVOnBHRgAj/E00kgcgUCax8BJQAKCRBgAj/E00kg
+ chsbD/9fF6rNXm8QmokO+0LXDfTbaIp8qv8P3Knt6duz3khrKlazXqxEo17Ya2aeQbEsx6RUCwQ
+ wscPNMzK9pkEGPDgNQ9py7PJLPvJPeQL3zoC2IVjg6AzVA7rXElcG2Xx5Gookq/xVCDsALMpJzz
+ 9IMeCqf7PKrPZdiGqZHzRvUSKRygIu1qsye+2df9MuoXHOyqGjhBmd07rwFIwJqpv+3acj/P8OW
+ VD0IqxdI4hBeFDJ0VkM/MjpPuASG4HpfGnRT3JeBdB/pwNy5MieH4glii7mId3K6x6Vi21p0C5b
+ /v8MOyS0q4mMI9Q7xegDsXEbsT6XFnuAUjCh46/m1K8CJC7tkU+sOK3cxf45Q/gNXqZE9M/eI0s
+ aSr+60EXm4DCkZOSviyAlriTTX9pyIsMtgfszEZSr1apBS/9CtaKxEga/6BymNpg0R9GrQcV+cr
+ Y6OAYmLv/0D6gQgCNsDT5FsYVTDgEWtdJO+Wzj+DaWNQrYkCJi4pCbuNPcZUyRLh3zi8Iy9QdF/
+ VliR5WqEUcBfn2jXXHt/wB8o/Cy8Js3tto7rrqt1xbLQVWahoZldSxGX2mwW/X6HXDxEKDKEZsD
+ 1OQRQanwrF/LtjYejOYPKVDs18QWeMIJw0y5m+SXUuCs87BQxBQX3VtKi7KIV5CcP/DRxk1SDwk
+ 3fvUDg4EbNY3P6w==
+X-Developer-Key: i=david@ixit.cz; a=openpgp;
+ fpr=D77A09CFEEDC2BBD53A7047460023FC4D3492072
+X-Endpoint-Received: by B4 Relay for david@ixit.cz/default with auth_id=355
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-A bareudp device, made in a netns and moved to another, sends from the
-first one; a tc tunnel_key action of the second gives it an IPv6 remote.
-The first netns is deleted, more netns come and go until its struct net
-is freed, then the action is deleted: only KASAN can report the bug.
+The TI bq27411 fuel gauge driver expects both
+charge-full-design-microamp-hours and energy-full-design-microwatt-hours
+on the monitored simple-battery node, warning on boot when design energy
+is missing and otherwise reprogramming the RAM-backed data memory
+(Class 82 Block 0) and soft-resetting the gauge whenever DT values
+differ from the chip's factory OTP configuration.
 
-Signed-off-by: Vincent Jardin <vjardin@free.fr>
+Dumping BQ27411 Data Memory Class 82 Block 0 (DeviceType 0x0421,
+CHEM_ID 0x3859) over I2C on both devices shows the factory-calibrated
+OTP values:
+- OnePlus 6 (enchilada):  3240 mAh, 12474 mWh (3.85 V), 3200 mV terminate
+- OnePlus 6T (fajita):    3640 mAh, 14014 mWh (3.85 V), 3200 mV terminate
+
+Add energy-full-design-microwatt-hours and align
+charge-full-design-microamp-hours and voltage-min-design-microvolt with
+the fuel gauge's factory OTP values so bq27xxx_battery_settings()
+validates cleanly without warning or overwriting the gauge RAM.
+
+Fixes: 12dfb002ca01 ("arm64: dts: qcom: sdm845-oneplus-*: add fuel gauge")
+Signed-off-by: David Heidelberg <david@ixit.cz>
 ---
- tools/testing/selftests/net/Makefile               |  1 +
- tools/testing/selftests/net/udp_tunnel_md_netns.sh | 86 ++++++++++++++++++++++
- 2 files changed, 87 insertions(+)
+ arch/arm64/boot/dts/qcom/sdm845-oneplus-enchilada.dts | 5 +++--
+ arch/arm64/boot/dts/qcom/sdm845-oneplus-fajita.dts    | 5 +++--
+ 2 files changed, 6 insertions(+), 4 deletions(-)
 
-diff --git a/tools/testing/selftests/net/Makefile b/tools/testing/selftests/net/Makefile
-index 875ce0443814..57abc7182b4d 100644
---- a/tools/testing/selftests/net/Makefile
-+++ b/tools/testing/selftests/net/Makefile
-@@ -125,6 +125,7 @@ TEST_PROGS := \
- 	tfo_passive.sh \
- 	traceroute.sh \
- 	txtimestamp.sh \
-+	udp_tunnel_md_netns.sh \
- 	udpgro.sh \
- 	udpgro_bench.sh \
- 	udpgro_frglist.sh \
-diff --git a/tools/testing/selftests/net/udp_tunnel_md_netns.sh b/tools/testing/selftests/net/udp_tunnel_md_netns.sh
-new file mode 100755
-index 000000000000..f896df71afb9
---- /dev/null
-+++ b/tools/testing/selftests/net/udp_tunnel_md_netns.sh
-@@ -0,0 +1,86 @@
-+#!/bin/bash
-+# SPDX-License-Identifier: GPL-2.0
-+# Copyright (c) 2026 Vincent Jardin <vjardin@free.fr>, Free Mobile
-+#
-+# A bareudp device that is made in the netns "under" and lives in the netns
-+# "over" sends from "under". In "over", a tc tunnel_key action gives its
-+# packets an IPv6 remote. "under" goes first, then the action: the tunnel
-+# metadata of the action must not have kept a route of "under".
-+
-+# shellcheck disable=SC2154
-+source lib.sh
-+
-+PORT=6635
-+PACKETS=3
-+ROUNDS=3
-+
-+tx_packets()
-+{
-+	ip netns exec "$over" cat /sys/class/net/bareudp0/statistics/tx_packets
-+}
-+
-+setup()
-+{
-+	setup_ns under over || return
-+
-+	ip -n "$under" link add d0 type dummy
-+	ip -n "$under" link set d0 up
-+	ip -n "$under" addr add 2001:db8:1::1/64 dev d0 nodad
-+
-+	if ! ip -n "$under" link add bareudp0 type bareudp dstport "$PORT" \
-+			ethertype ip; then
-+		echo "SKIP: no bareudp device (kernel or iproute2)"
-+		return "$ksft_skip"
-+	fi
-+	ip -n "$under" link set bareudp0 netns "$over" || return
-+	ip -n "$over" link set bareudp0 up
-+
-+	ip -n "$over" link add t0 type dummy
-+	ip -n "$over" link set t0 up
-+	ip -n "$over" addr add 10.1.0.1/24 dev t0
-+	tc -n "$over" qdisc add dev t0 clsact
-+	tc -n "$over" filter add dev t0 egress protocol ip flower \
-+		action tunnel_key set src_ip 2001:db8:1::1 \
-+			dst_ip 2001:db8:1::2 id 1 \
-+		action mirred egress redirect dev bareudp0
-+}
-+
-+## Main
-+
-+require_command tc
-+
-+trap cleanup_all_ns EXIT
-+
-+setup
-+ret=$?
-+if (( ret == ksft_skip )); then
-+	exit "$ksft_skip"
-+elif (( ret )); then
-+	echo "FAIL: the setup of the test failed"
-+	exit "$ksft_fail"
-+fi
-+
-+RET=0
-+
-+ip netns exec "$over" ping -q -c "$PACKETS" -i 0.2 -W 1 10.1.0.2 > /dev/null
-+(( $(tx_packets) >= PACKETS ))
-+check_err $? "the tunnel does not send"
-+
-+cleanup_ns "$under"
-+busywait "$BUSYWAIT_TIMEOUT" bash -c \
-+	"! ip -n $over link show dev bareudp0 > /dev/null 2>&1"
-+check_err $? "the device outlives its link netns"
-+
-+for ((i = 0; i < ROUNDS; i++)); do
-+	setup_ns tmp || break
-+	cleanup_ns "$tmp"
-+	sleep 2
-+done
-+
-+tc -n "$over" filter del dev t0 egress
-+check_err $? "the action is not deleted"
-+sleep 2
-+
-+log_test "Tunnel metadata of a tc action after the link netns of its device"
-+
-+exit "$EXIT_STATUS"
+diff --git a/arch/arm64/boot/dts/qcom/sdm845-oneplus-enchilada.dts b/arch/arm64/boot/dts/qcom/sdm845-oneplus-enchilada.dts
+index 276217f7216b5..31f06267e914d 100644
+--- a/arch/arm64/boot/dts/qcom/sdm845-oneplus-enchilada.dts
++++ b/arch/arm64/boot/dts/qcom/sdm845-oneplus-enchilada.dts
+@@ -11,18 +11,19 @@
+ / {
+ 	model = "OnePlus 6";
+ 	compatible = "oneplus,enchilada", "qcom,sdm845";
+ 	qcom,board-id = <8 0 17819 22>;
+ 
+ 	battery: battery {
+ 		compatible = "simple-battery";
+ 
+-		charge-full-design-microamp-hours = <3300000>;
+-		voltage-min-design-microvolt = <3400000>;
++		charge-full-design-microamp-hours = <3240000>;
++		energy-full-design-microwatt-hours = <12474000>;
++		voltage-min-design-microvolt = <3200000>;
+ 		voltage-max-design-microvolt = <4400000>;
+ 
+ 		/*
+ 		 * Typical designs have multiple charger ICs which can handle more
+ 		 * current but the OnePlus 6/T do not, hence the lower limit. This
+ 		 * does not apply when using the Dash Charger, however this is not
+ 		 * yet supported.
+ 		 */
+diff --git a/arch/arm64/boot/dts/qcom/sdm845-oneplus-fajita.dts b/arch/arm64/boot/dts/qcom/sdm845-oneplus-fajita.dts
+index e9d1a1c6ac596..c586ea838b42d 100644
+--- a/arch/arm64/boot/dts/qcom/sdm845-oneplus-fajita.dts
++++ b/arch/arm64/boot/dts/qcom/sdm845-oneplus-fajita.dts
+@@ -10,18 +10,19 @@
+ / {
+ 	model = "OnePlus 6T";
+ 	compatible = "oneplus,fajita", "qcom,sdm845";
+ 	qcom,board-id = <8 0 18801 41>;
+ 
+ 	battery: battery {
+ 		compatible = "simple-battery";
+ 
+-		charge-full-design-microamp-hours = <3700000>;
+-		voltage-min-design-microvolt = <3400000>;
++		charge-full-design-microamp-hours = <3640000>;
++		energy-full-design-microwatt-hours = <14014000>;
++		voltage-min-design-microvolt = <3200000>;
+ 		voltage-max-design-microvolt = <4400000>;
+ 
+ 		/*
+ 		 * Typical designs have multiple charger ICs which can handle more
+ 		 * current but the OnePlus 6/T do not, hence the lower limit. This
+ 		 * does not apply when using the Dash Charger, however this is not
+ 		 * yet supported.
+ 		 */
 
--- 
-2.43.0
+---
+base-commit: b9e6e52465c9671bf006314041a9f8fd5277f9b1
+change-id: 20261213-oneplus-battery-energy-cee4907d6a6f
+
+Best regards,
+--  
+David Heidelberg <david@ixit.cz>
 
