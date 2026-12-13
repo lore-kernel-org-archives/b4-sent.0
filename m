@@ -1,214 +1,145 @@
 From: Venkat Yadlapati <venkat.yadlapati@yahoo.com>
+Subject: [PATCH v2 00/12] Add the MediaTek MT6375 subPMIC
 Date: Sun, 13 Dec 2026 22:20:51 +0530
-Subject: [PATCH v2 5/5] usb: mtu3: Set the USB2 PHY mode with the role on
- MT6983
+Message-Id: <20261213-aries-mt6375-v2-0-622da5156ad6@yahoo.com>
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261213-aries-usb-v2-5-0ed499698d2f@yahoo.com>
-References: <20261213-aries-usb-v2-0-0ed499698d2f@yahoo.com>
-In-Reply-To: <20261213-aries-usb-v2-0-0ed499698d2f@yahoo.com>
-To: Chunfeng Yun <chunfeng.yun@mediatek.com>, 
- Greg Kroah-Hartman <gregkh@linuxfoundation.org>, 
- Rob Herring <robh@kernel.org>, Krzysztof Kozlowski <krzk+dt@kernel.org>, 
+X-B4-Tracking: v=1; b=H4sIAAAAAAAC/3WNQQ6CMBBFr0JmbU2naBFX3sOwwHawYwIlLRIJ6
+ d2luHb5kvffXyFSYIpwLVYINHNkP2ygDgUY1w5PEmw3BiWVRoWlaLMu+kmX1VmYSuMJlTXUIWy
+ TMVDHnz13b34c348XmSk3suE4Tj4s+9+M2fuTnlFIQaa2ymrd1Rd5W1rn/dH4HpqU0hdTEfRqu
+ gAAAA==
+X-Change-ID: 20261213-aries-mt6375-c761412dcef1
+To: Sebastian Reichel <sre@kernel.org>, Rob Herring <robh@kernel.org>, 
+ Krzysztof Kozlowski <krzk+dt@kernel.org>, 
  Conor Dooley <conor+dt@kernel.org>, 
  Matthias Brugger <matthias.bgg@gmail.com>, 
  AngeloGioacchino Del Regno <angelogioacchino.delregno@collabora.com>, 
- Vinod Koul <vkoul@kernel.org>, Neil Armstrong <neil.armstrong@linaro.org>, 
- Manivannan Sadhasivam <mani@kernel.org>, Neill Kapron <nkapron@google.com>
-Cc: linux-usb@vger.kernel.org, linux-arm-kernel@lists.infradead.org, 
- linux-mediatek@lists.infradead.org, devicetree@vger.kernel.org, 
- linux-kernel@vger.kernel.org, linux-phy@lists.infradead.org, 
- phone-devel@vger.kernel.org, Venkat Yadlapati <venkat.yadlapati@yahoo.com>
+ Chunfeng Yun <chunfeng.yun@mediatek.com>, 
+ Greg Kroah-Hartman <gregkh@linuxfoundation.org>, Lee Jones <lee@kernel.org>, 
+ Jonathan Cameron <jic23@kernel.org>, David Lechner <dlechner@baylibre.com>, 
+ =?utf-8?q?Nuno_S=C3=A1?= <nuno.sa@analog.com>, 
+ Andy Shevchenko <andy@kernel.org>, 
+ Badhri Jagan Sridharan <badhri@google.com>, 
+ Heikki Krogerus <heikki.krogerus@linux.intel.com>, 
+ Liam Girdwood <lgirdwood@gmail.com>, Mark Brown <broonie@kernel.org>
+Cc: linux-pm@vger.kernel.org, devicetree@vger.kernel.org, 
+ linux-kernel@vger.kernel.org, linux-arm-kernel@lists.infradead.org, 
+ linux-mediatek@lists.infradead.org, linux-usb@vger.kernel.org, 
+ mfd@lists.linux.dev, linux-iio@vger.kernel.org, phone-devel@vger.kernel.org, 
+ Venkat Yadlapati <venkat.yadlapati@yahoo.com>
 X-Mailer: b4 0.15.2
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1797180646; l=6515;
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1797180652; l=5614;
  i=venkat.yadlapati@yahoo.com; s=20261023; h=from:subject:message-id;
- bh=Bp5iZCxDbV575CdmG1cBR8lkHnebsic0Wg0hj36QuR4=;
- b=jAw+BK5DzClQ3sCLLpsd9KLSHT9XDgmcAjsQUHqJq3vsVxz7JLK5ftGNT88CDQryL6iY/DVth
- zawCIvdUNSpC9VhuUN6IjJgK52Ara0g6ccoly79Ch/HMzjYoCZamaPL
+ bh=s8AyPq5Uzbtdjcxhm52brZSSwDmOwjFCN33pySH35D8=;
+ b=iKnt5Y2PbEc4ucWZ2DeXnYQ6bp91wRh9dlEAeBk5Lrmyw20zbApRec57pdS/REw529mUjE+S+
+ YZ0QNJS/wDoCRYwSlFb56MeLPkX2JwQxc7eem9e6ny6ohI2s/9nbphW
 X-Developer-Key: i=venkat.yadlapati@yahoo.com; a=ed25519;
  pk=e8KStCtEMvUP1Se/riB/KVnDAQFEVR2Dw2PcuA8/eME=
 X-Endpoint-Received: by B4 Relay for venkat.yadlapati@yahoo.com/20261023 with auth_id=1303
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-The MT6983 XS-PHY needs its ID signal forced to match the role, and
-with mediatek,force-vbus its session signals as well, which its
-.set_mode() callback does.
+The MT6375 is the charger and USB Type-C companion PMIC of MediaTek
+MT6983 boards such as the OnePlus Pad: buck charger, fuel gauge, ADC and
+TCPC with BC1.2 detection. Add bindings and drivers for them, the BC1.2
+detection submode of the MediaTek XS-PHY that the TCPC uses, and let
+TCPM run BC1.2 detection through the port controller.
 
-On MT6983, set the PHY mode on each role switch request, including the
-ones that don't change the controller role: OTG mode without a role, so
-that the device MAC sees the end of the session, and host or device
-mode otherwise. Also set it at probe when the controller has a single
-role.
+On the OnePlus Pad the TCPC sits on an I2C bus whose controller has a
+vbus-supply child property for the connector. It needs Roman's patch
+"i2c: mediatek: fix probe when vbus supply exists in subnode":
+https://lore.kernel.org/r/20261121-6768-i2c-v1-1-98d51691fd8d@protonmail.com
+
+Tested on the OnePlus Pad: charging from a PC (SDP, 500 mA) and from a
+wall charger (DCP, 1.5 A), the battery level and status, OTG host and
+gadget mode.
+
+I used an LLM-based coding assistant to help write and split these
+patches. I reviewed every change and tested them on the OnePlus Pad.
 
 Signed-off-by: Venkat Yadlapati <venkat.yadlapati@yahoo.com>
 ---
- drivers/usb/mtu3/mtu3.h      |  5 +++++
- drivers/usb/mtu3/mtu3_dr.c   | 19 +++++++++++++++++--
- drivers/usb/mtu3/mtu3_plat.c | 25 +++++++++++++++++++++++++
- 3 files changed, 47 insertions(+), 2 deletions(-)
+Changes in v2:
+- mfd: drop the OF dependency, only the of_device_id table is needed;
+  mod_devicetable.h instead of of.h, and include what is used (Andy).
+- mfd: terminator, wrapping and error message fixes in the read and
+  write paths, irq_base 0, interrupts acked before they are unmasked
+  (Andy, Sashiko).
+- mfd: no regmap cache, with a comment why: most registers the function
+  drivers use are volatile (Type-C alert and status, ADC results, gauge
+  counters, interrupt status), and the few control registers are rarely
+  written, so a cache would mostly be a long volatile list over the six
+  banks (Andy). I can switch to a maple cache with a volatile table if
+  that is preferred.
+- adc: includes fixed (array_size.h, device.h, dev_printk.h, errno.h,
+  mod_devicetable.h, types.h; fwnode.h instead of the unused
+  property.h), MILLI, Kconfig text (Andy).
+- adc: the VBAT monitor is read through its own enable bit and report
+  register instead of a one-shot conversion, and timeouts are returned
+  for all other channels. The ignored timeout came from the downstream
+  driver, where it returned stale results after a real timeout (Andy).
+- charger: OTG boost and online state under a lock, limits from the
+  monitored battery at registration, AICR updates from TCPM (Sashiko).
+- gauge: battery data set before registration, optional shunt resistor
+  with a 1.0 default, thermistor properties renamed
+  mediatek,thermistor-*-ohms, status refreshed when the charger input
+  changes (Sashiko, testing).
+- tcpci: VBUS from the connector vbus-supply; the workaround for the I2C
+  controller taking that regulator is dropped in favour of Roman's I2C
+  fix (see the dependency above) (Roman).
+- tcpci: ALERT_MASK cleared until the interrupt is requested and on
+  remove (Sashiko).
+- tcpm: BC1.2 result applied once PD is done or found absent.
+- New 9/12: "phy: mediatek: xsphy: Add a BC1.2 detection submode",
+  moved here from the MT6983 USB series (Sashiko).
+- Link to v1: https://patch.msgid.link/20261213-aries-mt6375-v1-0-ec9d2d66f980@yahoo.com
 
-diff --git a/drivers/usb/mtu3/mtu3.h b/drivers/usb/mtu3/mtu3.h
-index afb4822b211b..bf2b6ad00351 100644
---- a/drivers/usb/mtu3/mtu3.h
-+++ b/drivers/usb/mtu3/mtu3.h
-@@ -241,6 +241,7 @@ struct otg_switch_mtk {
-  *		but when use dual-role mode, can't disable u2port0
-  * @u3p_dis_msk: mask of disabling usb3 ports, for example, bit0==1 to
-  *		disable u3port0, bit1==1 to disable u3port1,... etc
-+ * @set_phy_mode: set the USB2 PHY mode with the role
-  * @dbgfs_root: only used when supports manual dual-role switch via debugfs
-  * @uwk_en: it's true when supports remote wakeup in host mode
-  * @uwk: syscon including usb wakeup glue layer between SSUSB IP and SPM
-@@ -266,6 +267,7 @@ struct ssusb_mtk {
- 	int u3_ports;
- 	int u2p_dis_msk;
- 	int u3p_dis_msk;
-+	bool set_phy_mode;
- 	struct dentry *dbgfs_root;
- 	/* usb wakeup for host mode */
- 	bool uwk_en;
-@@ -318,9 +320,11 @@ static inline struct ssusb_mtk *dev_to_ssusb(struct device *dev)
- /**
-  * struct mtu3_platform_data - platform data for the driver.
-  * @fifo_single_slot: the IP can handle only one buffer for bulk transfers
-+ * @set_phy_mode: the USB2 PHY needs its mode set with the role
-  */
- struct mtu3_platform_data {
- 	bool fifo_single_slot;
-+	bool set_phy_mode;
- };
- 
- /**
-@@ -433,6 +437,7 @@ static inline void mtu3_clrbits(void __iomem *base, u32 offset, u32 bits)
- }
- 
- int ssusb_check_clocks(struct ssusb_mtk *ssusb, u32 ex_clks);
-+void ssusb_set_phy_mode(struct ssusb_mtk *ssusb, enum phy_mode mode);
- struct usb_request *mtu3_alloc_request(struct usb_ep *ep, gfp_t gfp_flags);
- void mtu3_free_request(struct usb_ep *ep, struct usb_request *req);
- void mtu3_req_complete(struct mtu3_ep *mep,
-diff --git a/drivers/usb/mtu3/mtu3_dr.c b/drivers/usb/mtu3/mtu3_dr.c
-index 262922057b13..4b6b1a1a7139 100644
---- a/drivers/usb/mtu3/mtu3_dr.c
-+++ b/drivers/usb/mtu3/mtu3_dr.c
-@@ -136,6 +136,21 @@ static void ssusb_mode_sw_work(struct work_struct *work)
- 
- 	current_role = ssusb->is_host ? USB_ROLE_HOST : USB_ROLE_DEVICE;
- 
-+	if (pm_runtime_resume_and_get(ssusb->dev) < 0)
-+		return;
-+
-+	/*
-+	 * Without a role, put the PHY back in OTG mode. A PHY whose VBUS input
-+	 * isn't wired then reports the end of the session, which the device MAC
-+	 * sees as VBUS dropping.
-+	 */
-+	if (desired_role == USB_ROLE_NONE)
-+		ssusb_set_phy_mode(ssusb, PHY_MODE_USB_OTG);
-+	else if (desired_role == USB_ROLE_HOST)
-+		ssusb_set_phy_mode(ssusb, PHY_MODE_USB_HOST);
-+	else
-+		ssusb_set_phy_mode(ssusb, PHY_MODE_USB_DEVICE);
-+
- 	if (desired_role == USB_ROLE_NONE) {
- 		/* the default mode is host as probe does */
- 		desired_role = USB_ROLE_HOST;
-@@ -144,11 +159,10 @@ static void ssusb_mode_sw_work(struct work_struct *work)
- 	}
- 
- 	if (current_role == desired_role)
--		return;
-+		goto out;
- 
- 	dev_dbg(ssusb->dev, "set role : %s\n", usb_role_string(desired_role));
- 	mtu3_dbg_trace(ssusb->dev, "set role : %s", usb_role_string(desired_role));
--	pm_runtime_get_sync(ssusb->dev);
- 
- 	switch (desired_role) {
- 	case USB_ROLE_HOST:
-@@ -169,6 +183,7 @@ static void ssusb_mode_sw_work(struct work_struct *work)
- 	default:
- 		dev_err(ssusb->dev, "invalid role\n");
- 	}
-+out:
- 	pm_runtime_put(ssusb->dev);
- }
- 
-diff --git a/drivers/usb/mtu3/mtu3_plat.c b/drivers/usb/mtu3/mtu3_plat.c
-index 3e8fc6064610..22d95e32c565 100644
---- a/drivers/usb/mtu3/mtu3_plat.c
-+++ b/drivers/usb/mtu3/mtu3_plat.c
-@@ -128,6 +128,19 @@ static void ssusb_phy_power_off(struct ssusb_mtk *ssusb)
- 		phy_power_off(ssusb->phys[i]);
- }
- 
-+/* Set the mode of the USB2 PHY, on SoCs where it needs it */
-+void ssusb_set_phy_mode(struct ssusb_mtk *ssusb, enum phy_mode mode)
-+{
-+	int ret;
-+
-+	if (!ssusb->set_phy_mode || !ssusb->num_phys)
-+		return;
-+
-+	ret = phy_set_mode(ssusb->phys[0], mode);
-+	if (ret)
-+		dev_warn(ssusb->dev, "failed to set USB2 PHY mode: %d\n", ret);
-+}
-+
- static int ssusb_rscs_init(struct ssusb_mtk *ssusb)
- {
- 	int ret = 0;
-@@ -326,6 +339,7 @@ static int get_ssusb_rscs(struct platform_device *pdev, struct ssusb_mtk *ssusb)
- 
- static int mtu3_probe(struct platform_device *pdev)
- {
-+	const struct mtu3_platform_data *pdata;
- 	struct device_node *node = pdev->dev.of_node;
- 	struct device *dev = &pdev->dev;
- 	struct ssusb_mtk *ssusb;
-@@ -345,6 +359,9 @@ static int mtu3_probe(struct platform_device *pdev)
- 	platform_set_drvdata(pdev, ssusb);
- 	ssusb->dev = dev;
- 
-+	pdata = device_get_match_data(dev);
-+	ssusb->set_phy_mode = pdata && pdata->set_phy_mode;
-+
- 	ret = get_ssusb_rscs(pdev, ssusb);
- 	if (ret)
- 		return ret;
-@@ -392,6 +409,7 @@ static int mtu3_probe(struct platform_device *pdev)
- 
- 	switch (ssusb->dr_mode) {
- 	case USB_DR_MODE_PERIPHERAL:
-+		ssusb_set_phy_mode(ssusb, PHY_MODE_USB_DEVICE);
- 		ret = ssusb_gadget_init(ssusb);
- 		if (ret) {
- 			dev_err(dev, "failed to initialize gadget\n");
-@@ -399,6 +417,7 @@ static int mtu3_probe(struct platform_device *pdev)
- 		}
- 		break;
- 	case USB_DR_MODE_HOST:
-+		ssusb_set_phy_mode(ssusb, PHY_MODE_USB_HOST);
- 		ret = ssusb_host_init(ssusb, node);
- 		if (ret) {
- 			dev_err(dev, "failed to initialize host\n");
-@@ -620,8 +639,14 @@ static const struct mtu3_platform_data mt8173_platform_data = {
- 	.fifo_single_slot = false,
- };
- 
-+static const struct mtu3_platform_data mt6983_platform_data = {
-+	.fifo_single_slot = false,
-+	.set_phy_mode = true,
-+};
-+
- static const struct of_device_id mtu3_of_match[] = {
- 	{ .compatible = "mediatek,mt6595-mtu3", .data = &mt6595_platform_data },
-+	{ .compatible = "mediatek,mt6983-mtu3", .data = &mt6983_platform_data },
- 	{ .compatible = "mediatek,mt8173-mtu3", .data = &mt8173_platform_data },
- 	{ .compatible = "mediatek,mtu3", .data = &mt8173_platform_data },
- 	{},
+---
+Venkat Yadlapati (12):
+      dt-bindings: power: supply: Add MediaTek MT6375 charger
+      dt-bindings: power: supply: Add MediaTek MT6375 fuel gauge
+      dt-bindings: usb: Add MediaTek MT6375 Type-C port controller
+      dt-bindings: mfd: Add MediaTek MT6375 SubPMIC
+      mfd: mt6375: Add MediaTek MT6375 SubPMIC
+      iio: adc: Add MediaTek MT6375 ADC
+      power: supply: Add MediaTek MT6375 charger
+      power: supply: Add MediaTek MT6375 fuel gauge
+      phy: mediatek: xsphy: Add a BC1.2 detection submode
+      usb: typec: tcpm: Support BC1.2 charger detection
+      usb: typec: tcpci: Pass the BC1.2 operations through
+      usb: typec: tcpci: Add MediaTek MT6375 driver
 
--- 
-2.56.1
+ .../devicetree/bindings/mfd/mediatek,mt6375.yaml   | 148 +++++
+ .../power/supply/mediatek,mt6375-charger.yaml      |  47 ++
+ .../power/supply/mediatek,mt6375-gauge.yaml        | 106 ++++
+ .../bindings/usb/mediatek,mt6375-tcpc.yaml         |  66 ++
+ MAINTAINERS                                        |  13 +
+ drivers/iio/adc/Kconfig                            |   9 +
+ drivers/iio/adc/Makefile                           |   1 +
+ drivers/iio/adc/mt6375-adc.c                       | 313 +++++++++
+ drivers/mfd/Kconfig                                |  12 +
+ drivers/mfd/Makefile                               |   1 +
+ drivers/mfd/mt6375.c                               | 279 ++++++++
+ drivers/phy/mediatek/phy-mtk-xsphy.c               |  16 +
+ drivers/power/supply/Kconfig                       |  18 +
+ drivers/power/supply/Makefile                      |   2 +
+ drivers/power/supply/mt6375-charger.c              | 503 +++++++++++++++
+ drivers/power/supply/mt6375-gauge.c                | 702 +++++++++++++++++++++
+ drivers/usb/typec/tcpm/Kconfig                     |   9 +
+ drivers/usb/typec/tcpm/Makefile                    |   1 +
+ drivers/usb/typec/tcpm/tcpci.c                     |  19 +
+ drivers/usb/typec/tcpm/tcpci_mt6375.c              | 394 ++++++++++++
+ drivers/usb/typec/tcpm/tcpm.c                      | 126 +++-
+ include/dt-bindings/iio/adc/mediatek,mt6375-adc.h  |  25 +
+ include/linux/phy/phy.h                            |   3 +
+ include/linux/usb/tcpci.h                          |   6 +
+ include/linux/usb/tcpm.h                           |  11 +
+ 25 files changed, 2827 insertions(+), 3 deletions(-)
+---
+base-commit: b9e6e52465c9671bf006314041a9f8fd5277f9b1
+change-id: 20261213-aries-mt6375-c761412dcef1
+
+Best regards,
+--  
+Venkat Yadlapati <venkat.yadlapati@yahoo.com>
 
