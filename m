@@ -1,283 +1,141 @@
-From: Gleb Pesin <dormancygrace@gmail.com>
-Date: Sun, 13 Dec 2026 00:18:02 +0000
-Subject: [PATCH RFC net-next v5 6/6] net: ethernet: mtk_eth_soc: report
- MT7620 CPU GDM1 statistics
+From: Joshua Horne <hornejd@etsu.edu>
+Date: Sat, 12 Dec 2026 19:34:03 -0500
+Subject: [PATCH] drm/amd/display: fix XRGB16161616F scanout on DCE
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261213-mt7620-ethernet-rfc-20261208-v5-6-a301d5ab45d2@gmail.com>
-References: <20261213-mt7620-ethernet-rfc-20261208-v5-0-a301d5ab45d2@gmail.com>
-In-Reply-To: <20261213-mt7620-ethernet-rfc-20261208-v5-0-a301d5ab45d2@gmail.com>
-To: Andrew Lunn <andrew+netdev@lunn.ch>, 
- "David S. Miller" <davem@davemloft.net>, Eric Dumazet <edumazet@kernel.org>, 
- Jakub Kicinski <kuba@kernel.org>, Paolo Abeni <pabeni@redhat.com>, 
- Rob Herring <robh@kernel.org>, Krzysztof Kozlowski <krzk+dt@kernel.org>, 
- Conor Dooley <conor+dt@kernel.org>, 
- Matthias Brugger <matthias.bgg@gmail.com>, 
- AngeloGioacchino Del Regno <angelogioacchino.delregno@collabora.com>, 
- Lorenzo Bianconi <lorenzo@kernel.org>, Felix Fietkau <nbd@nbd.name>, 
- Philipp Zabel <p.zabel@pengutronix.de>, 
- Russell King <linux@armlinux.org.uk>, Sean Wang <sean.wang@mediatek.com>
-Cc: netdev@vger.kernel.org, devicetree@vger.kernel.org, 
- linux-kernel@vger.kernel.org, linux-arm-kernel@lists.infradead.org, 
- linux-mediatek@lists.infradead.org, 
- Nelson Chang <nelson.chang@mediatek.com>, Ho Jie Feng <hjf3108@gmail.com>, 
- Alex Guo <alexguo1023@gmail.com>, Gleb Pesin <dormancygrace@gmail.com>
+Message-Id: <20261212-dce-argb16161616f-v1-1-f52667a5f09c@etsu.edu>
+X-B4-Tracking: v=1; b=H4sIAAAAAAAC/yXMQQ5AMBCF4avIrDXRQROuIhbVDsYCaRFJ07sr8
+ lbf4v0BPDkmD20WwNHFnrc1QeYZmFmvEwm2yYAFKokShTUktJsGqf6NQpWNNnWDVUka0m93NPL
+ 9Nbv+tz+HhczxhiDGB55AlcN1AAAA
+X-Change-ID: 20261212-dce-argb16161616f-639ac59243ea
+To: Harry Wentland <harry.wentland@amd.com>, Leo Li <sunpeng.li@amd.com>, 
+ Rodrigo Siqueira <siqueira@igalia.com>, 
+ Alex Deucher <alexander.deucher@amd.com>, 
+ =?utf-8?q?Christian_K=C3=B6nig?= <christian.koenig@amd.com>, 
+ David Airlie <airlied@gmail.com>, Simona Vetter <simona@ffwll.ch>, 
+ Nicholas Kazlauskas <nicholas.kazlauskas@amd.com>, 
+ Mario Kleiner <mario.kleiner.de@gmail.com>
+Cc: amd-gfx@lists.freedesktop.org, dri-devel@lists.freedesktop.org, 
+ linux-kernel@vger.kernel.org, Joshua Horne <hornejd@etsu.edu>
 X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1797121085; l=9187;
- i=dormancygrace@gmail.com; s=netdev; h=from:subject:message-id;
- bh=/raCTAFuty55G4v1bblXhrDRk/TIWR2T2H+ThPoa4vk=;
- b=vY0pKoz6HlJ05obsIby+Y/WmQpWSpGDLCI1rzZaHbbDgI/B1jvfRvRX+CtXagEg2fw1yaursT
- H7rO/3taKy0AJ2C9Wz8d+a80Hd7SnEsqRYwkjb9axfwLKYuihEM9AaV
-X-Developer-Key: i=dormancygrace@gmail.com; a=ed25519;
- pk=A9dcnfxBrYDlj5dPQTucdRt6lwNSvfpq1s18faLUrSk=
-X-Endpoint-Received: by B4 Relay for dormancygrace@gmail.com/netdev with auth_id=1799
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1797122050; l=5244;
+ i=hornejd@etsu.edu; s=20261109; h=from:subject:message-id;
+ bh=bV8RF6+eW+tTrbKCgne0xckPMd7xvKCk/zH+H059zFA=;
+ b=yfG6kltVhAS26PHXbMWN3XTMtlsZaKuKD6erGn8PJBErXsNo+h6SdN5Z2oBkS/eWl/QbPuBfx
+ 9CxiDaPyGCOBn7AxHoGHHrB0e2dFJi6QYM0NQyX/siJGHVEvo1UzOfb
+X-Developer-Key: i=hornejd@etsu.edu; a=ed25519;
+ pk=HNOtiwerBbrJhfhzLHLxj3GDsUH9udRXflqnaI8sQmQ=
+X-Endpoint-Received: by B4 Relay for hornejd@etsu.edu/20261109 with auth_id=1469
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-Read the CPU GDM1 clear-on-read counters while the conduit is up.
-Accumulate the 32-bit samples in the existing 64-bit hardware stats.
-Drain the counters after stopping PDMA and before a forced reset.
-Readers use the cached totals, including while the interface is down.
+DRM_FORMAT_XRGB16161616F and DRM_FORMAT_ARGB16161616F map to
+SURFACE_PIXEL_FORMAT_GRPH_ARGB16161616F, which the DCE code handles only
+in part:
 
-Report good frames and FCS errors through the ethtool MAC group. Add
-receive errors, collisions and aborts to the standard link statistics
-while keeping their software traffic and watchdog counts.
+- dce110_prescale_params() has no case for it, so the prescale scale
+  stays 0 while prescale is enabled, and every channel is multiplied by
+  0. On Carrizo (DCE 11.0) the screen stays black and the per-channel
+  CRTC CRCs are 0.
+- program_grph_pixel_format() selects float prescale and signed channels
+  only for ABGR16161616F, so ARGB16161616F is prescaled as unsigned
+  fixed point.
+- populate_initial_data() counts 4 bytes per pixel for it instead of 8,
+  so the bandwidth calculation of DCE 11 and 12 assumes half the memory
+  traffic of the plane.
 
-GDM1 counts packets with a bad IP, TCP or UDP checksum and forwards
-them to the stack. Report that device-wide count as rx-csum-bad via
-the netdev family. There is no per-queue breakdown.
+Handle ARGB16161616F as ABGR16161616F in all three places. The two
+formats differ only in channel order, which program_grph_pixel_format()
+sets through the crossbar.
 
-The good-byte counter does not specify IEEE data-and-padding octets.
-The flow-control counter does not distinguish PAUSE from other control
-frames in the register description. Leave those counters unexported.
+DC advertises the fp16 formats on every DCE version except DCE 6.
 
-Link: https://w.electrodragon.com/w/images/5/51/MT7620_ProgrammingGuide_20121101.pdf
-Signed-off-by: Gleb Pesin <dormancygrace@gmail.com>
+Fixes: 4562236b3bc0 ("drm/amd/dc: Add dc display driver (v2)")
+Fixes: 492548dcb045 ("drm/amd/display: Support FP16 pixel format")
+Signed-off-by: Joshua Horne <hornejd@etsu.edu>
 ---
- drivers/net/ethernet/mediatek/mtk_eth_soc.c | 120 +++++++++++++++++++++++++---
- drivers/net/ethernet/mediatek/mtk_eth_soc.h |   1 +
- 2 files changed, 109 insertions(+), 12 deletions(-)
+Sashiko pointed out the missing prescale case [2] in its review of the
+DCE 11.0 64 bpp series [1]; the other two places came up while checking
+where DC handles ABGR16161616F but not ARGB16161616F.
 
-diff --git a/drivers/net/ethernet/mediatek/mtk_eth_soc.c b/drivers/net/ethernet/mediatek/mtk_eth_soc.c
-index 1218fdfcd66e..02061c9cee73 100644
---- a/drivers/net/ethernet/mediatek/mtk_eth_soc.c
-+++ b/drivers/net/ethernet/mediatek/mtk_eth_soc.c
-@@ -27,6 +27,7 @@
- #include <net/dsa.h>
- #include <net/dst_metadata.h>
- #include <net/netdev_lock.h>
-+#include <net/netdev_queues.h>
- #include <net/page_pool/helpers.h>
- #include <linux/genalloc.h>
- 
-@@ -1164,15 +1165,21 @@ void mtk_stats_update_mac(struct mtk_mac *mac)
- 	struct mtk_hw_stats *hw_stats = mac->hw_stats;
- 	struct mtk_eth *eth = mac->hw;
- 
--	/* MT7620 uses a different MIB layout. The conduit keeps software
--	 * netdev counters.
--	 */
--	if (MTK_HAS_CAPS(eth->soc->caps, MTK_SOC_MT7620))
--		return;
--
- 	u64_stats_update_begin(&hw_stats->syncp);
- 
--	if (MTK_HAS_CAPS(eth->soc->caps, MTK_SOC_MT7628)) {
-+	if (MTK_HAS_CAPS(eth->soc->caps, MTK_SOC_MT7620)) {
-+		u32 base = eth->soc->reg_map->gdm1_cnt;
-+
-+		hw_stats->tx_packets += mtk_r32(eth, base + 0x04);
-+		hw_stats->tx_skip += mtk_r32(eth, base + 0x08);
-+		hw_stats->tx_collisions += mtk_r32(eth, base + 0x0c);
-+		hw_stats->rx_packets += mtk_r32(eth, base + 0x24);
-+		hw_stats->rx_overflow += mtk_r32(eth, base + 0x28);
-+		hw_stats->rx_fcs_errors += mtk_r32(eth, base + 0x2c);
-+		hw_stats->rx_short_errors += mtk_r32(eth, base + 0x30);
-+		hw_stats->rx_long_errors += mtk_r32(eth, base + 0x34);
-+		hw_stats->rx_checksum_errors += mtk_r32(eth, base + 0x38);
-+	} else if (MTK_HAS_CAPS(eth->soc->caps, MTK_SOC_MT7628)) {
- 		hw_stats->tx_packets += mtk_r32(mac->hw, MT7628_SDM_TPCNT);
- 		hw_stats->tx_bytes += mtk_r32(mac->hw, MT7628_SDM_TBCNT);
- 		hw_stats->rx_packets += mtk_r32(mac->hw, MT7628_SDM_RPCNT);
-@@ -1247,6 +1254,25 @@ static void mtk_stats_update(struct mtk_eth *eth)
- 	}
- }
- 
-+static void mt7620_stats_read(struct mtk_eth *eth)
-+{
-+	struct mtk_mac *mac = eth->mac[0];
-+
-+	spin_lock_bh(&mac->hw_stats->stats_lock);
-+	mtk_stats_update_mac(mac);
-+	spin_unlock_bh(&mac->hw_stats->stats_lock);
-+}
-+
-+static void mt7620_stats_poll(struct work_struct *work)
-+{
-+	struct delayed_work *dw = to_delayed_work(work);
-+	struct mtk_eth *eth = container_of(dw, struct mtk_eth,
-+					   mt7620_stats_work);
-+
-+	mt7620_stats_read(eth);
-+	schedule_delayed_work(&eth->mt7620_stats_work, HZ);
-+}
-+
- static void mtk_get_stats64(struct net_device *dev,
- 			    struct rtnl_link_stats64 *storage)
- {
-@@ -1255,7 +1281,24 @@ static void mtk_get_stats64(struct net_device *dev,
- 	unsigned int start;
- 
- 	if (MTK_HAS_CAPS(mac->hw->soc->caps, MTK_SOC_MT7620)) {
-+		u64 checksum_errors;
-+
- 		dev_get_tstats64(dev, storage);
-+		do {
-+			start = u64_stats_fetch_begin(&hw_stats->syncp);
-+			checksum_errors = hw_stats->rx_checksum_errors;
-+			storage->collisions = hw_stats->tx_collisions;
-+			storage->tx_aborted_errors = hw_stats->tx_skip;
-+			storage->rx_over_errors = hw_stats->rx_overflow;
-+			storage->rx_crc_errors = hw_stats->rx_fcs_errors;
-+			storage->rx_length_errors = hw_stats->rx_short_errors +
-+						    hw_stats->rx_long_errors;
-+		} while (u64_stats_fetch_retry(&hw_stats->syncp, start));
-+		storage->tx_errors += storage->tx_aborted_errors;
-+		storage->rx_errors += checksum_errors +
-+				      storage->rx_over_errors +
-+				      storage->rx_crc_errors +
-+				      storage->rx_length_errors;
- 		return;
- 	}
- 
-@@ -3813,8 +3856,12 @@ static int mtk_open(struct net_device *dev)
- 	phylink_start(mac->phylink);
- 	netif_tx_start_all_queues(dev);
- 
--	if (mtk_is_netsys_v2_or_greater(eth) ||
--	    MTK_HAS_CAPS(eth->soc->caps, MTK_SOC_MT7620))
-+	if (MTK_HAS_CAPS(eth->soc->caps, MTK_SOC_MT7620)) {
-+		schedule_delayed_work(&eth->mt7620_stats_work, HZ);
-+		return 0;
-+	}
-+
-+	if (mtk_is_netsys_v2_or_greater(eth))
- 		return 0;
- 
- 	if (mtk_uses_dsa(dev) && !eth->prog) {
-@@ -3869,7 +3916,10 @@ static bool mtk_stop_dma(struct mtk_eth *eth, u32 glo_cfg)
+I could only test on Carrizo (DCE 11.0), where fp16 does not scan out
+correctly for any channel order, so the series in [1] stops advertising
+it there. On an A10-8700P (ASUS X555DA) with an eDP panel, on v7.4-rc3
+with only this patch applied, XRGB16161616F and ARGB16161616F now show
+the same kind of wrong colors as XBGR16161616F instead of a black
+screen (their per-channel CRTC CRCs go from 0 to the R and B values of
+XBGR16161616F), on display pipes 0 and 1, and XBGR16161616F and
+XRGB8888 give the same CRCs as before. The run had KASAN and lockdep
+enabled and showed no reports.
+
+fp16 scanout is reported to work on DCE 8 and DCE 11.2 (4b6b7437b19d,
+fa63ed81705a). I have no DCE 8, 10, 11.2 or 12 hardware, so a test of
+XRGB16161616F on one of them would be welcome.
+
+I used an AI coding assistant (Claude Code) for this patch. It wrote
+the code, the commit message and a draft of these notes, and wrote and
+ran the test scripts on my hardware. I reviewed the patch and the test
+results, and I am responsible for it.
+
+[1] https://lore.kernel.org/amd-gfx/20261212-dce11-64bpp-v1-0-ffb9ccb42dd4@etsu.edu/
+[2] https://lore.kernel.org/amd-gfx/sashiko-outbox-265804@kernel.org/
+---
+ drivers/gpu/drm/amd/display/dc/basics/dce_calcs.c         | 2 ++
+ drivers/gpu/drm/amd/display/dc/dce/dce_mem_input.c        | 2 +-
+ drivers/gpu/drm/amd/display/dc/hwss/dce110/dce110_hwseq.c | 1 +
+ 3 files changed, 4 insertions(+), 1 deletion(-)
+
+diff --git a/drivers/gpu/drm/amd/display/dc/basics/dce_calcs.c b/drivers/gpu/drm/amd/display/dc/basics/dce_calcs.c
+index 1ff1a6c23c65..0ae2a471eb5c 100644
+--- a/drivers/gpu/drm/amd/display/dc/basics/dce_calcs.c
++++ b/drivers/gpu/drm/amd/display/dc/basics/dce_calcs.c
+@@ -2863,6 +2863,7 @@ static void populate_initial_data(
+ 			break;
+ 		case SURFACE_PIXEL_FORMAT_GRPH_ARGB16161616:
+ 		case SURFACE_PIXEL_FORMAT_GRPH_ABGR16161616:
++		case SURFACE_PIXEL_FORMAT_GRPH_ARGB16161616F:
+ 		case SURFACE_PIXEL_FORMAT_GRPH_ABGR16161616F:
+ 			data->bytes_per_pixel[num_displays + 4] = 8;
+ 			break;
+@@ -2968,6 +2969,7 @@ static void populate_initial_data(
+ 				break;
+ 			case SURFACE_PIXEL_FORMAT_GRPH_ARGB16161616:
+ 			case SURFACE_PIXEL_FORMAT_GRPH_ABGR16161616:
++			case SURFACE_PIXEL_FORMAT_GRPH_ARGB16161616F:
+ 			case SURFACE_PIXEL_FORMAT_GRPH_ABGR16161616F:
+ 				data->bytes_per_pixel[num_displays + 4] = 8;
+ 				break;
+diff --git a/drivers/gpu/drm/amd/display/dc/dce/dce_mem_input.c b/drivers/gpu/drm/amd/display/dc/dce/dce_mem_input.c
+index 4f1b8b2750d9..290ffc8f0d37 100644
+--- a/drivers/gpu/drm/amd/display/dc/dce/dce_mem_input.c
++++ b/drivers/gpu/drm/amd/display/dc/dce/dce_mem_input.c
+@@ -618,11 +618,11 @@ static void program_grph_pixel_format(
+ 		grph_depth = 2;
+ 		grph_format = 1;
  		break;
- 	}
- 	if (i == 10 && MTK_HAS_CAPS(eth->soc->caps, MTK_SOC_MT7620)) {
--		int err = mt7620_reset_fe(eth);
-+		int err;
-+
-+		mt7620_stats_read(eth);
-+		err = mt7620_reset_fe(eth);
- 
- 		if (err) {
- 			dev_err(eth->dev, "PDMA reset failed: %d\n", err);
-@@ -3902,6 +3952,9 @@ static int mtk_stop(struct net_device *dev)
- 	if (!refcount_dec_and_test(&eth->dma_refcnt))
- 		return 0;
- 
-+	if (MTK_HAS_CAPS(eth->soc->caps, MTK_SOC_MT7620))
-+		cancel_delayed_work_sync(&eth->mt7620_stats_work);
-+
- 	for (i = 0; i < MTK_MAX_DEVS; i++)
- 		mtk_gdm_config(eth, i, MTK_GDMA_DROP_ALL);
- 
-@@ -3915,8 +3968,11 @@ static int mtk_stop(struct net_device *dev)
- 
- 	if (MTK_HAS_CAPS(eth->soc->caps, MTK_QDMA))
- 		mtk_stop_dma(eth, eth->soc->reg_map->qdma.glo_cfg);
--	if (mtk_stop_dma(eth, eth->soc->reg_map->pdma.glo_cfg))
-+	if (mtk_stop_dma(eth, eth->soc->reg_map->pdma.glo_cfg)) {
-+		if (MTK_HAS_CAPS(eth->soc->caps, MTK_SOC_MT7620))
-+			mt7620_stats_read(eth);
- 		mtk_dma_free(eth);
-+	}
- 
- 	for (i = 0; i < ARRAY_SIZE(eth->ppe); i++)
- 		mtk_ppe_stop(eth->ppe[i]);
-@@ -4995,7 +5051,44 @@ static u16 mtk_select_queue(struct net_device *dev, struct sk_buff *skb,
- 	return queue;
- }
- 
-+static void mt7620_get_base_stats(struct net_device *dev,
-+				  struct netdev_queue_stats_rx *rx,
-+				  struct netdev_queue_stats_tx *tx)
-+{
-+	struct mtk_mac *mac = netdev_priv(dev);
-+	struct mtk_hw_stats *hw = mac->hw_stats;
-+	unsigned int start;
-+
-+	do {
-+		start = u64_stats_fetch_begin(&hw->syncp);
-+		rx->csum_bad = hw->rx_checksum_errors;
-+	} while (u64_stats_fetch_retry(&hw->syncp, start));
-+}
-+
-+static const struct netdev_stat_ops mt7620_stat_ops = {
-+	.get_base_stats	= mt7620_get_base_stats,
-+};
-+
-+static void mt7620_get_eth_mac_stats(struct net_device *dev,
-+				     struct ethtool_eth_mac_stats *stats)
-+{
-+	struct mtk_mac *mac = netdev_priv(dev);
-+	struct mtk_hw_stats *hw = mac->hw_stats;
-+	unsigned int start;
-+
-+	if (stats->src == ETHTOOL_MAC_STATS_SRC_PMAC)
-+		return;
-+
-+	do {
-+		start = u64_stats_fetch_begin(&hw->syncp);
-+		stats->FramesTransmittedOK = hw->tx_packets;
-+		stats->FramesReceivedOK = hw->rx_packets;
-+		stats->FrameCheckSequenceErrors = hw->rx_fcs_errors;
-+	} while (u64_stats_fetch_retry(&hw->syncp, start));
-+}
-+
- static const struct ethtool_ops mt7620_ethtool_ops = {
-+	.get_eth_mac_stats	= mt7620_get_eth_mac_stats,
- 	.get_link_ksettings	= mtk_get_link_ksettings,
- 	.get_drvinfo		= mtk_get_drvinfo,
- 	.get_msglevel		= mtk_get_msglevel,
-@@ -5223,8 +5316,10 @@ static int mtk_add_mac(struct mtk_eth *eth, struct device_node *np)
- 	mac->phylink = phylink;
- 
- 	SET_NETDEV_DEV(eth->netdev[id], eth->dev);
--	if (MTK_HAS_CAPS(eth->soc->caps, MTK_SOC_MT7620))
-+	if (MTK_HAS_CAPS(eth->soc->caps, MTK_SOC_MT7620)) {
- 		eth->netdev[id]->pcpu_stat_type = NETDEV_PCPU_STAT_TSTATS;
-+		eth->netdev[id]->stat_ops = &mt7620_stat_ops;
-+	}
- 	eth->netdev[id]->watchdog_timeo = 5 * HZ;
- 	eth->netdev[id]->netdev_ops = &mtk_netdev_ops;
- 	eth->netdev[id]->base_addr = (unsigned long)eth->base;
-@@ -5399,6 +5494,7 @@ static int mtk_probe(struct platform_device *pdev)
- 	eth->rx_dim.mode = DIM_CQ_PERIOD_MODE_START_FROM_EQE;
- 	INIT_WORK(&eth->rx_dim.work, mtk_dim_rx);
- 	INIT_DELAYED_WORK(&eth->reset.monitor_work, mtk_hw_reset_monitor_work);
-+	INIT_DELAYED_WORK(&eth->mt7620_stats_work, mt7620_stats_poll);
- 
- 	eth->tx_dim.mode = DIM_CQ_PERIOD_MODE_START_FROM_EQE;
- 	INIT_WORK(&eth->tx_dim.work, mtk_dim_tx);
-diff --git a/drivers/net/ethernet/mediatek/mtk_eth_soc.h b/drivers/net/ethernet/mediatek/mtk_eth_soc.h
-index ec1dfea10905..8b2c4b824c80 100644
---- a/drivers/net/ethernet/mediatek/mtk_eth_soc.h
-+++ b/drivers/net/ethernet/mediatek/mtk_eth_soc.h
-@@ -1328,6 +1328,7 @@ struct mtk_eth {
- 	struct clk			*clks[MTK_CLK_MAX];
- 	struct reset_control		*rst_fe;
- 	bool				fe_reset_pending;
-+	struct delayed_work		mt7620_stats_work;
- 
- 	struct mii_bus			*mii_bus;
- 	unsigned int			mdc_divider;
++	case SURFACE_PIXEL_FORMAT_GRPH_ARGB16161616F:
+ 	case SURFACE_PIXEL_FORMAT_GRPH_ABGR16161616F:
+ 		sign = 1;
+ 		floating = 1;
+ 		fallthrough;
+-	case SURFACE_PIXEL_FORMAT_GRPH_ARGB16161616F: /* shouldn't this get float too? */
+ 	case SURFACE_PIXEL_FORMAT_GRPH_ARGB16161616:
+ 	case SURFACE_PIXEL_FORMAT_GRPH_ABGR16161616:
+ 		grph_depth = 3;
+diff --git a/drivers/gpu/drm/amd/display/dc/hwss/dce110/dce110_hwseq.c b/drivers/gpu/drm/amd/display/dc/hwss/dce110/dce110_hwseq.c
+index 3db6a408129d..9d88aad44f81 100644
+--- a/drivers/gpu/drm/amd/display/dc/hwss/dce110/dce110_hwseq.c
++++ b/drivers/gpu/drm/amd/display/dc/hwss/dce110/dce110_hwseq.c
+@@ -280,6 +280,7 @@ static void dce110_prescale_params(struct ipp_prescale_params *prescale_params,
+ 		break;
+ 	case SURFACE_PIXEL_FORMAT_GRPH_ARGB16161616:
+ 	case SURFACE_PIXEL_FORMAT_GRPH_ABGR16161616:
++	case SURFACE_PIXEL_FORMAT_GRPH_ARGB16161616F:
+ 	case SURFACE_PIXEL_FORMAT_GRPH_ABGR16161616F:
+ 		prescale_params->scale = 0x2000;
+ 		break;
 
--- 
-2.53.0
+---
+base-commit: 64181d5f84b51a3f80b7667ae468891de18a5eb9
+change-id: 20261212-dce-argb16161616f-639ac59243ea
 
