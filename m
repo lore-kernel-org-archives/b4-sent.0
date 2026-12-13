@@ -1,64 +1,99 @@
 From: Slava Birin <slavabirin1@yandex.ru>
-Subject: [PATCH v2 0/2] platform/asus: asus-wmi: Rename PM callbacks and
- restore battery charge threshold
-Date: Sun, 13 Dec 2026 17:49:15 +0100
-Message-Id: <20261213-asus-wmi-restore-charge-threshold-v2-0-0d87da032862@yandex.ru>
+Date: Sun, 13 Dec 2026 17:49:16 +0100
+Subject: [PATCH v2 1/2] platform/asus: asus-wmi: Rename asus_hotk_* PM
+ callbacks to asus_wmi_*
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-X-B4-Tracking: v=1; b=H4sIAAAAAAAC/5WOTQ6CMBBGr0Jm7RhaiYIr72FY9Ge0Y5SaFhBCu
- LstnsDlm7y8bxaIFJginIsFAo0c2XcJ5K4A41R3J2SbGGQpj0KKA6o4RPy8GAPF3gfCpIWk9S4
- dnH9aVNKW2pha2EZD6rwD3XjaNq7tj+OgH2T6HM6G45yatydGkb1/9kaBApuTqjRJVdumusyqs
- zTtwwDtuq5fW+pGK+QAAAA=
-X-Change-ID: 20261213-asus-wmi-restore-charge-threshold-a2d0bcc81d9b
+Message-Id: <20261213-asus-wmi-restore-charge-threshold-v2-1-0d87da032862@yandex.ru>
+References: <20261213-asus-wmi-restore-charge-threshold-v2-0-0d87da032862@yandex.ru>
+In-Reply-To: <20261213-asus-wmi-restore-charge-threshold-v2-0-0d87da032862@yandex.ru>
 To: Corentin Chary <corentin.chary@gmail.com>, 
  "Luke D. Jones" <luke@ljones.dev>, Denis Benato <denis.benato@linux.dev>
 Cc: platform-driver-x86@vger.kernel.org, linux-kernel@vger.kernel.org, 
  Slava Birin <slavabirin1@yandex.ru>
 X-Mailer: b4 0.15.2
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1797180555; l=1488;
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1797180555; l=2599;
  i=slavabirin1@yandex.ru; s=20261208; h=from:subject:message-id;
- bh=THEE014nAZgpNGoDbe/TkXjvFizltNun8rcQJ395wF8=;
- b=3jFpArm3BNtzdP5qCQGswfglfZDju5eUofRvX7soDz9IEApMgJ9gF1pAwtCc209XDMJIKAmnL
- fN34WmnsejjB6pyN3r+VjJmYWEk6AFLqWYFoIf1q56zHtZZxHf+qZHD
+ bh=0/GpA9Nxpq2Ejac8J7kjBOk+FbRFnRIDkMfwrgtf0kM=;
+ b=sphERhAlUWPG9+gI2KbQQ4tAcpx6+MQDLQ4LO/Cuu9rQSeXoCNFsHQOUbQSq+ENtGZCFFEydA
+ 2VbpyJmb+w7DlNZLzL7nIpkJ0/cXJ4fEgorLNntcz6tToO/YlyDcHnL
 X-Developer-Key: i=slavabirin1@yandex.ru; a=ed25519;
  pk=lCMJTKIqpFN0JekBqI0LyzjdOZEYZxVJ4VIx403ESMA=
 X-Endpoint-Received: by B4 Relay for slavabirin1@yandex.ru/20261208 with auth_id=1794
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-Rename the legacy asus_hotk_* dev_pm_ops callbacks in asus-wmi to
-asus_wmi_* (as they manage power management for the entire driver, not
-just hotkeys), and restore the cached battery charge control threshold
-(ASUS_WMI_DEVID_RSOC) in asus_wmi_restore() after hibernation.
+The dev_pm_ops callbacks in asus-wmi (asus_hotk_thaw(), asus_hotk_resume(),
+asus_hotk_restore(), and asus_hotk_prepare()) still carry the legacy
+"hotk" prefix, even though they manage power management for the entire
+asus-wmi platform driver (rfkill devices, keyboard backlight, OOBE state,
+tablet mode, Ally MCU hack, etc.) and have little to do with hotkeys.
 
+Rename them to asus_wmi_{thaw,resume,restore,prepare}() to match the rest
+of the driver. No functional change intended.
+
+Suggested-by: Denis Benato <denis.benato@linux.dev>
 Signed-off-by: Slava Birin <slavabirin1@yandex.ru>
 ---
-Changes in v2:
-- Add patch 1/2 renaming asus_hotk_{thaw,resume,restore,prepare}() to
-  asus_wmi_{thaw,resume,restore,prepare}() (suggested by Denis Benato).
-- Update patch 2/2 to apply on top of asus_wmi_restore() and clarify in
-  the commit message that normal suspend and poweroff retain the
-  threshold while hibernation (S4) resets it.
-- Link to v1: https://patch.msgid.link/20261213-asus-wmi-restore-charge-threshold-v1-1-97a4be2a8d94@yandex.ru
+ drivers/platform/asus/asus-wmi.c | 16 ++++++++--------
+ 1 file changed, 8 insertions(+), 8 deletions(-)
 
-To: Corentin Chary <corentin.chary@gmail.com>
-To: "Luke D. Jones" <luke@ljones.dev>
-To: Denis Benato <denis.benato@linux.dev>
-Cc: platform-driver-x86@vger.kernel.org
-Cc: linux-kernel@vger.kernel.org
+diff --git a/drivers/platform/asus/asus-wmi.c b/drivers/platform/asus/asus-wmi.c
+index c57908e6c..f5b6d4927 100644
+--- a/drivers/platform/asus/asus-wmi.c
++++ b/drivers/platform/asus/asus-wmi.c
+@@ -5405,7 +5405,7 @@ static void asus_wmi_remove(struct platform_device *device)
+ 
+ /* Platform driver - hibernate/resume callbacks *******************************/
+ 
+-static int asus_hotk_thaw(struct device *device)
++static int asus_wmi_thaw(struct device *device)
+ {
+ 	struct asus_wmi *asus = dev_get_drvdata(device);
+ 
+@@ -5424,7 +5424,7 @@ static int asus_hotk_thaw(struct device *device)
+ 	return 0;
+ }
+ 
+-static int asus_hotk_resume(struct device *device)
++static int asus_wmi_resume(struct device *device)
+ {
+ 	struct asus_wmi *asus = dev_get_drvdata(device);
+ 
+@@ -5439,7 +5439,7 @@ static int asus_hotk_resume(struct device *device)
+ 	return 0;
+ }
+ 
+-static int asus_hotk_restore(struct device *device)
++static int asus_wmi_restore(struct device *device)
+ {
+ 	struct asus_wmi *asus = dev_get_drvdata(device);
+ 	int bl;
+@@ -5486,7 +5486,7 @@ static int asus_hotk_restore(struct device *device)
+ 	return 0;
+ }
+ 
+-static int asus_hotk_prepare(struct device *device)
++static int asus_wmi_prepare(struct device *device)
+ {
+ 	if (use_ally_mcu_hack == ASUS_WMI_ALLY_MCU_HACK_ENABLED) {
+ 		acpi_execute_simple_method(NULL, ASUS_USB0_PWR_EC0_CSEE,
+@@ -5530,10 +5530,10 @@ static void asus_s2idle_check_unregister(void) {}
+ #endif /* CONFIG_SUSPEND */
+ 
+ static const struct dev_pm_ops asus_pm_ops = {
+-	.thaw = asus_hotk_thaw,
+-	.restore = asus_hotk_restore,
+-	.resume = asus_hotk_resume,
+-	.prepare = asus_hotk_prepare,
++	.thaw = asus_wmi_thaw,
++	.restore = asus_wmi_restore,
++	.resume = asus_wmi_resume,
++	.prepare = asus_wmi_prepare,
+ };
+ 
+ /* Registration ***************************************************************/
 
----
-Slava Birin (2):
-      platform/asus: asus-wmi: Rename asus_hotk_* PM callbacks to asus_wmi_*
-      platform/asus: asus-wmi: Restore battery charge threshold after hibernation
-
- drivers/platform/asus/asus-wmi.c | 23 ++++++++++++++---------
- 1 file changed, 14 insertions(+), 9 deletions(-)
----
-base-commit: efc310878106a5fa976603093814b63d6ac26fb9
-change-id: 20261213-asus-wmi-restore-charge-threshold-a2d0bcc81d9b
-
-Best regards,
---  
-Slava Birin <slavabirin1@yandex.ru>
+-- 
+2.56.1
 
