@@ -1,108 +1,99 @@
-From: Jonathan Bastari Thamrin <thamrinjonathan@gmail.com>
-Date: Sun, 13 Dec 2026 16:51:27 +0700
-Subject: [PATCH 6.12.y] mm/mmap: fix VMA iterator range after a failed
- retry merge in __mmap_region()
+From: Maoyi Xie <maoyixie.tju@gmail.com>
+Date: Sun, 13 Dec 2026 18:40:25 +0800
+Subject: [PATCH] ALSA: usx2y: Check the playback descriptors from the
+ shared memory
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261213-m1-mmap-retry-v1-1-9ed164569106@gmail.com>
-X-B4-Tracking: v=1; b=H4sIAAAAAAAC/x3MQQqDMBBG4avIrJ3gREhNryJdiP62s4iVSZGKe
- HeDy2/x3kEZpsj0rA4ybJr1uxRIXdH4GZY3WKdi8o0P4qXlJJzSsLLhZztjarrYxTjiASrNapj
- 1f/96Ck682+l1nhdqWwlDZwAAAA==
-X-Change-ID: 20261213-m1-mmap-retry-ed089899ce7e
-To: stable@vger.kernel.org
-Cc: Lorenzo Stoakes <ljs@kernel.org>, 
- "Liam R. Howlett" <liam@infradead.org>, Vlastimil Babka <vbabka@kernel.org>, 
- Pedro Falcato <pfalcato@suse.de>, Jann Horn <jannh@google.com>, 
- Andrew Morton <akpm@linux-foundation.org>, Sasha Levin <sashal@kernel.org>, 
- Greg Kroah-Hartman <gregkh@linuxfoundation.org>, linux-mm@kvack.org, 
- Jonathan Bastari Thamrin <thamrinjonathan@gmail.com>
-X-Mailer: b4 0.14.3
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1797155500; l=3449;
- i=thamrinjonathan@gmail.com; s=20261102; h=from:subject:message-id;
- bh=Uhk5gbG7V8dC2ROCQAgu5qPBGGZ76c63dbsE+u+W/sY=;
- b=29JSJJtQSr57H7czqlARZDSRSDS5Dct7eleWS8jLQK2MnPldLTSJkyWABVSom8iCcm1DY5AhQ
- kuJqNeGeiwDCMZEdS4ZfwOXcg7g79LiDVw5rAzFdLcuUNoja5f0sVGk
-X-Developer-Key: i=thamrinjonathan@gmail.com; a=ed25519;
- pk=mr0q5PZVaUIrv8WvTxIfK7QVcAiRSYI8hOByBQL1ZRo=
-X-Endpoint-Received: by B4 Relay for thamrinjonathan@gmail.com/20261102 with auth_id=1383
+Message-Id: <20261213-usx2y-play-desc-v1-1-1882a972a517@gmail.com>
+X-B4-Tracking: v=1; b=H4sIABh2HmsC/12Myw6CMBBFf4XM2knsQxb+inExLaMMIZV0hEAI/
+ 26rO5fnPs4OyllY4drskHkRlVcqYE4NxJ7Sk1G6wmDPtjXWOJx1tRtOI23YsUa8+JaIvQvsPJT
+ XlPkh69d4u/9Y5zBwfFdNXQRSxpApxb5G/8Jaw3F8AJ8w2sWaAAAA
+X-Change-ID: 20261213-usx2y-play-desc-546aae43be34
+To: Takashi Iwai <tiwai@suse.com>, Jaroslav Kysela <perex@perex.cz>
+Cc: linux-sound@vger.kernel.org, Maoyi Xie <maoyixie.tju@gmail.com>
+X-Mailer: b4 0.15.2
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1797158424; l=3017;
+ i=maoyixie.tju@gmail.com; s=20261205; h=from:subject:message-id;
+ bh=dKQ0Ff+z+4jA/h2iZ8ZvfxBw5ITapf3kUBMvONbKazs=;
+ b=Ix9LPSRdri+1zKHx/7Oli1WtWYokPYEFFEU3QEMLN0wWnpPwBCc8OnX4unIisifW1IAkYwRt7
+ vhHGpwrXmraAn9u6g5lhfKlwYN7LUgoKClGFOglql3c5kx1K7cKHWTE
+X-Developer-Key: i=maoyixie.tju@gmail.com; a=ed25519;
+ pk=ydzJ0f1uQvj5L6EhJ06HNQgqdJc9AbK3VpVFt+TW8R8=
+X-Endpoint-Received: by B4 Relay for maoyixie.tju@gmail.com/20261205 with auth_id=1755
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-When ->mmap() changes the VMA flags, __mmap_region() retries the merge.
-If that merge fails with -ENOMEM, it falls back to a __GFP_NOFAIL
-mas_preallocate() so that the following vma_iter_store() cannot fail.
-That preallocation relies on the iterator still describing [addr, end),
-since commit 3cb721578ad9 ("mm/mmap: fix __mmap_region() error handling
-in rare merge failure case") dropped the explicit vma_iter_config()
-there.
+usx2y_hwdep_urb_play_prepare() fills the iso frame descriptors of a
+playback URB from the hwdep PCM shared memory, which user space maps
+writable. It indexes captured_iso[] with playback_iso_head without a
+range check. It checks the length but reads it again for the
+descriptor, and it does not check the offset. A process that can open
+the hwdep device can make the kernel read past captured_iso[] and
+clear memory past the playback buffer.
 
-Since commit 97f295d2d436 ("mm/vma: update VMA iterator state on error
-in new VMA merge") in 6.12.119, a failed merge that moved back to the
-previous VMA restores the iterator with vma_iter_next_range(). This
-leaves the iterator on the range after the previous VMA. That is the
-gap, which can extend past end, or, for a MAP_FIXED mapping over
-existing VMAs, the first old VMA, which is still in the tree at this
-point. Before that commit, the iterator was left on the previous VMA,
-which is not [addr, end) either.
+Read the head, offset and length once, check them, and return -EPIPE
+as for a bad length.
 
-The NOFAIL preallocation is then done for the wrong range, and
-vma_iter_store() writes the new VMA with a store type computed for that
-range. In the MAP_FIXED case, old VMAs that should have been overwritten
-stay in the tree after vms_complete_munmap_vmas() frees them. This leads
-to a use-after-free of a vm_area_struct (for example in acct_collect()
-at exit) and to bad page map reports.
+Noticed during an LLM-assisted review of a report from a CodeQL-based
+static analysis tool. Reproduced in a userspace harness under
+AddressSanitizer. Not tested on hardware.
 
-Set the iterator back to the new VMA's range before the NOFAIL
-preallocation. This also covers a failed merge that did not move back,
-where commit_merge() left the iterator on the merged range.
-
-This needs an allocation failure in the retry merge, so it is hard to
-hit outside fault injection, which is how syzkaller found it. On
-6.12.121 with KASAN, the reproducer crashes the unpatched kernel and
-runs clean with this patch while the injected failure still hits the
-retry merge. The mm selftests map_fixed_noreplace, mremap_test,
-mremap_dontunmap, mlock2-tests and madv_populate give the same results
-before and after.
-
-This is a stable-only fix. The retry merge in __mmap_region() was
-reworked upstream after v6.12 and mainline no longer has it there;
-__mmap_new_vma() sets the iterator range right before preallocating. So
-there is no upstream commit to backport.
-
-Fixes: 3cb721578ad9 ("mm/mmap: fix __mmap_region() error handling in rare merge failure case")
-Fixes: 97f295d2d436 ("mm/vma: update VMA iterator state on error in new VMA merge")
-Cc: stable@vger.kernel.org # 6.12.y
-Signed-off-by: Jonathan Bastari Thamrin <thamrinjonathan@gmail.com>
+Fixes: 1da177e4c3f4 ("Linux-2.6.12-rc2")
+Cc: stable@vger.kernel.org
+Signed-off-by: Maoyi Xie <maoyixie.tju@gmail.com>
 ---
-Stable-only fix for a 6.12.y regression; mainline does not have this
-code path.
+I used an LLM to help write the harness and this patch.
 ---
- mm/mmap.c | 6 ++++++
- 1 file changed, 6 insertions(+)
+ sound/usb/usx2y/usx2yhwdeppcm.c | 23 ++++++++++++++++-------
+ 1 file changed, 16 insertions(+), 7 deletions(-)
 
-diff --git a/mm/mmap.c b/mm/mmap.c
-index e2c51c6ed8..a62c130ffd 100644
---- a/mm/mmap.c
-+++ b/mm/mmap.c
-@@ -1515,6 +1515,12 @@ static unsigned long __mmap_region(struct file *file, unsigned long addr,
- 			 * ensure the allocation for the store succeeds.
- 			 */
- 			if (vmg_nomem(&vmg)) {
-+				/*
-+				 * The failed merge can leave the iterator on
-+				 * another range, so point it back at the new
-+				 * VMA's range before preallocating.
-+				 */
-+				vma_iter_config(&vmi, addr, end);
- 				mas_preallocate(&vmi.mas, vma,
- 						GFP_KERNEL|__GFP_NOFAIL);
- 			}
+diff --git a/sound/usb/usx2y/usx2yhwdeppcm.c b/sound/usb/usx2y/usx2yhwdeppcm.c
+index 6bdb578eae0f..d6f688377951 100644
+--- a/sound/usb/usx2y/usx2yhwdeppcm.c
++++ b/sound/usb/usx2y/usx2yhwdeppcm.c
+@@ -117,20 +117,29 @@ static int usx2y_hwdep_urb_play_prepare(struct snd_usx2y_substream *subs,
+ 
+ 	count = 0;
+ 	for (pack = 0; pack < nr_of_packs(); pack++) {
++		int head = READ_ONCE(shm->playback_iso_head);
++		int offset, length;
++
++		if (head < 0 || head >= ARRAY_SIZE(shm->captured_iso))
++			return -EPIPE;
++		offset = READ_ONCE(shm->captured_iso[head].offset);
++		length = READ_ONCE(shm->captured_iso[head].length);
+ 		/* calculate the size of a packet */
+-		counts = shm->captured_iso[shm->playback_iso_head].length / usx2y->stride;
++		counts = length / usx2y->stride;
+ 		if (counts < 43 || counts > 50) {
+ 			dev_err(&usx2y->dev->dev, "should not be here with counts=%i\n", counts);
+ 			return -EPIPE;
+ 		}
++		if (offset < 0 || offset > SSS - length)
++			return -EPIPE;
+ 		/* set up descriptor */
+-		urb->iso_frame_desc[pack].offset = shm->captured_iso[shm->playback_iso_head].offset;
+-		urb->iso_frame_desc[pack].length = shm->captured_iso[shm->playback_iso_head].length;
++		urb->iso_frame_desc[pack].offset = offset;
++		urb->iso_frame_desc[pack].length = length;
+ 		if (atomic_read(&subs->state) != STATE_RUNNING)
+-			memset((char *)urb->transfer_buffer + urb->iso_frame_desc[pack].offset, 0,
+-			       urb->iso_frame_desc[pack].length);
+-		if (++shm->playback_iso_head >= ARRAY_SIZE(shm->captured_iso))
+-			shm->playback_iso_head = 0;
++			memset((char *)urb->transfer_buffer + offset, 0, length);
++		if (++head >= ARRAY_SIZE(shm->captured_iso))
++			head = 0;
++		shm->playback_iso_head = head;
+ 		count += counts;
+ 	}
+ 	urb->transfer_buffer_length = count * usx2y->stride;
 
 ---
-base-commit: 9d1a0a88d90ae4f45ec1a123b0a20ffd35ae54e4
-change-id: 20261213-m1-mmap-retry-ed089899ce7e
+base-commit: 443056e0eb0c52be46f7a54fc0e436d6cbbde09a
+change-id: 20261213-usx2y-play-desc-546aae43be34
 
 Best regards,
 -- 
-Jonathan Bastari Thamrin <thamrinjonathan@gmail.com>
+Maoyi Xie <maoyixie.tju@gmail.com>
 
