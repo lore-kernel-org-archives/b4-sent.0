@@ -1,22 +1,13 @@
 From: Fil Dunsky <filipp.dunsky@gmail.com>
-Subject: [PATCH net-next v16 0/3] Add Cortina Systems CS7542 network engine
- support
-Date: Sun, 13 Dec 2026 20:51:59 +0300
-Message-Id: <20261213-b4-cs7542-ethernet-v16-0-0cf059deb94b@gmail.com>
+Date: Sun, 13 Dec 2026 20:52:00 +0300
+Subject: [PATCH net-next v16 1/3] dt-bindings: net: Add Cortina CS7542
+ network engine
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-X-B4-Tracking: v=1; b=H4sIAAAAAAAC/33TS27bMBAG4KsYWlcFh+8xiqD3KLogh8NYRWw3k
- mIkCHz3UmqKshLRpfj4OOT8eu8mHgeeuuPhvRv5NkzD9VI+wH46dHQKl0fuh1QGOimkBZCqj7q
- nyRkte55PPF547g0SmBTJseOubPw5ch5eV/Vbtyy48Ovcff89M73EH0zzYn6sHfn5pRw8f2yIY
- eKerufzMB8PwajISRhwUepApDShkFqzB7LOZAw5WGHsQp15msJa8PHwZa1XCv+n2Oltouulv7l
- e9KgjqWi8Reu/Pp7D8PS5nPewVngapvk6vq0PcoO1oP9d/QbFyyka9iSTEZW3cjdZE6ZJyEIkw
- UGR5aic2RKqJmyTUIUoHTBJOckQ05bQNeGahC4EB508JcsZdhcxfwkpoEmYQggSDjOSjxC3hK0
- J2SRsIYInQGE4B8xbwtVEuyNufQsMNmcXCe2W8DWhm4QvhI5WGmLM7OWWwJpoNxUL4XPMjpUCH
- XZNBVEb7a6CWJLhfEDSWMKBOwRqpN1XWBJKgbPnFDQGtUNkjWAbWTKqfMm4RC1BwA6pQlrm28i
- SUiFNzBlt+aP3iK6RdsZgyalEI5VXJala7JA6qNBOGSxJRRdy8iJnGf95k/v9/guDNhxuFwUAA
- A==
-X-Change-ID: 20261123-b4-cs7542-ethernet-59c15dbc7e7e
+Message-Id: <20261213-b4-cs7542-ethernet-v16-1-0cf059deb94b@gmail.com>
+References: <20261213-b4-cs7542-ethernet-v16-0-0cf059deb94b@gmail.com>
+In-Reply-To: <20261213-b4-cs7542-ethernet-v16-0-0cf059deb94b@gmail.com>
 To: Andrew Lunn <andrew+netdev@lunn.ch>, 
  "David S. Miller" <davem@davemloft.net>, Eric Dumazet <edumazet@kernel.org>, 
  Jakub Kicinski <kuba@kernel.org>, Paolo Abeni <pabeni@redhat.com>, 
@@ -28,107 +19,253 @@ Cc: Philipp Zabel <p.zabel@pengutronix.de>,
  linux-arm-kernel@lists.infradead.org, Willem de Bruijn <willemb@google.com>, 
  netdev@vger.kernel.org, linux-kernel@vger.kernel.org
 X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1797184319; l=5048;
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1797184319; l=7708;
  i=filipp.dunsky@gmail.com; s=20260930; h=from:subject:message-id;
- bh=IgiV1Y/B1ZMMXTDsbuE3uMPrneVaE309bYqHbwbqDy0=;
- b=O65koX+xgvmz2j71nmtJ7nlgf2xwn3++BdLaZxqiCIJ/sPBUdFq3Hh6Hfl+5bykV04TXSS/lq
- FhJAoRZdOG7BKzWXIhJlyEN9SfNkQz6OvZC2idOWs9Tzvu4PeWFwABD
+ bh=+7haRLA21pwk+4BiDJ3uT3KufYUiM8ZNPGet3odDfKQ=;
+ b=65nITJQs13kiT5gPOCj4bIL6mfnEXido8EFABXTaKgEbT/krmneu2OAeKYIs1q5cCg6Dg6ib9
+ EIZKsmilnOPBPd0VhAyf0ZC7hY8GwXEk79UHEZRu9/nWsrnlXPirVj4
 X-Developer-Key: i=filipp.dunsky@gmail.com; a=ed25519;
  pk=JAYP8e2rJ54DHOmhNtXud8rl1igAaAXoOHxtJmVXI1g=
 X-Endpoint-Received: by B4 Relay for filipp.dunsky@gmail.com/20260930 with auth_id=1085
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-This series adds support for the three GMACs in the Cortina CS7542
-network engine. It depends on the reset IDs and provider in CS7542
-global-controls v7.
+Describe the register windows, interrupts, resets, GMACs and reserved
+queue-manager memory. LSO and SSP share the DMA register window and
+reset line. The global syscon contains the interrupt mask for the
+network engine.
 
-On Almond+ I got 128 out of 128 TCP replies over LAN1 at 1 Gbit/s
-before unbinding the switch and network engine and another 128 out
-of 128 after rebinding both. The sampled TX pointers matched and the
-queue manager reported an empty address FIFO and no pending flush.
-The test did not cover a stuck DMA engine. Both fixed links reported
-RX pause and the MAC settings agreed. I did not inject pause frames.
+Describe all nine CPU receive queues, the network engine
+and DMA aggregate interrupts and the three wake interrupts. Also
+accept the existing three-interrupt layout used on Almond+.
 
-Changes in v16:
-- Describe all 14 interrupts and retain the three-interrupt layout.
-  Limit port numbers to 0 through 2 and clarify the shared reset.
-- Preserve GMAC drive strength and wait for FE memory initialization.
-- Disable TX skb sharing, clear RX pages before their first mapping
-  and give each RX pool lock its own cache line.
-- Wait once per RX producer snapshot and keep the same boundary
-  across NAPI polls so later arrivals cannot shorten the wait.
-- Drain TX before stopping the last MAC. Check the queues and queue
-  manager before reset. Retain mappings if shutdown fails.
-- Let phylink resolve RX pause on full-duplex fixed links with an
-  asymmetric-only partner. Keep TX pause disabled.
-- Reviews:
-  https://lore.kernel.org/netdev/sashiko-outbox-266875@kernel.org/
-  https://lore.kernel.org/netdev/179717527748.3136.17904285689990900818@kernel.org/
-  https://lore.kernel.org/netdev/179717527587.3136.4918588885641847150@kernel.org/
-- Link to v15: https://patch.msgid.link/20261212-b4-cs7542-ethernet-v15-0-97afd80ff2b3@gmail.com
-
-Changes in v15:
-- Use one lock per RX pool to claim buffers and hand them back to
-  the queue manager. Keep a shared lock for the FIFO and refill lists.
-- Defer RX tail and ownership retries with a per-port timer. Preserve
-  the settling time for DMA and report the actual NAPI work done.
-- Add MODULE_AUTHOR() and keep review links in the cover letter.
-- Review: https://lore.kernel.org/netdev/sashiko-outbox-265579@kernel.org/
-- Link to v14: https://patch.msgid.link/20261211-b4-cs7542-ethernet-v14-0-2952383cd640@gmail.com
-
-Changes in v14:
-- Drop the RESET_CONTROLLER Kconfig dependency following Philipp
-  Zabel's review. Probe continues to require the seven exclusive reset
-  controls. The ARM module also builds with reset support disabled.
-- Follow DT property order in the binding and example, and separate
-  the fixed-link node from the preceding property.
-- Expedite an already pending RX refill when the batch budget is
-  exhausted. Keep the existing retry when the hardware FIFO is full.
-- Preserve the DDR tail settle delay and limit it to once per NAPI
-  poll. Repoll before waiting on a second tail.
-- Link to v13: https://patch.msgid.link/20261210-b4-cs7542-ethernet-v13-0-025bff965171@gmail.com
-
-Changes in v13:
-- Refer to global-controls v7 in the binding and describe hardware.
-- Gate the driver on CS7542 or COMPILE_TEST.
-- Verify RX buffer ownership before claiming an RX descriptor and
-  require rebinding if ownership cannot be established.
-- Let phylink handle carrier and fixed-link GPIO. Apply RX-only PAUSE
-  to full-duplex asymmetric fixed links in the MAC.
-- Preserve the unused QM MTU field and document the XRAM and VOQ setup.
-- Recheck the XRAM tail before completing NAPI, batch QM FIFO refills
-  and keep RX interrupt coalescing disabled.
-
-Series dependencies: https://patch.msgid.link/20261208-cs7542-syscon-v7-0-94bc3b586968@gmail.com
-Review: https://lore.kernel.org/netdev/c6ff9d655a384d2d8d0a1932fbf45306656f4f8f.camel@pengutronix.de/
-
+Signed-off-by: Fil Dunsky <filipp.dunsky@gmail.com>
 ---
-Fil Dunsky (3):
-      dt-bindings: net: Add Cortina CS7542 network engine
-      net: cortina: Add CS7542 CPU network datapath
-      MAINTAINERS: Add CS7542 network engine support
-
- .../bindings/net/cortina,cs7542-ethernet.yaml      |  212 ++
- MAINTAINERS                                        |    7 +
- drivers/net/ethernet/cortina/Kconfig               |   14 +
- drivers/net/ethernet/cortina/Makefile              |    3 +
- drivers/net/ethernet/cortina/cs752x_fe.c           |  477 +++++
- drivers/net/ethernet/cortina/cs752x_ne.c           | 2225 ++++++++++++++++++++
- drivers/net/ethernet/cortina/cs752x_ne.h           |   13 +
- drivers/net/ethernet/cortina/cs752x_sch_tm.c       |  690 ++++++
- 8 files changed, 3641 insertions(+)
+The reset IDs in the example are defined by the Cortina CS7542
+global-controls series v7.
+Link: https://patch.msgid.link/20261208-cs7542-syscon-v7-0-94bc3b586968@gmail.com
 ---
-base-commit: a53bed0517b24acc34c90244e81c675f9afa6056
-change-id: 20261123-b4-cs7542-ethernet-59c15dbc7e7e
-prerequisite-message-id: <20261208-cs7542-syscon-v7-0-94bc3b586968@gmail.com>
-prerequisite-patch-id: 27fe25055bcadb3c3fbc8b6788f31c2fb791df38
-prerequisite-patch-id: 3a72bfb97a8b8d54a532e67116fac24ef8e4cddf
-prerequisite-patch-id: ba09f70c0f7c0acf2fe012c5ef8e06a05710657a
-prerequisite-patch-id: 66fccae72a8f951ac0ee182490e98543af29bd89
-prerequisite-patch-id: 7fbe9405265ef3d1ec62811415a46c0061afd7c8
-prerequisite-patch-id: dc663ae1878ed0321a83eb8062ecf4fc379f122b
+ .../bindings/net/cortina,cs7542-ethernet.yaml      | 212 +++++++++++++++++++++
+ 1 file changed, 212 insertions(+)
 
-Best regards,
---  
-Fil Dunsky <filipp.dunsky@gmail.com>
+diff --git a/Documentation/devicetree/bindings/net/cortina,cs7542-ethernet.yaml b/Documentation/devicetree/bindings/net/cortina,cs7542-ethernet.yaml
+new file mode 100644
+index 000000000000..d7f78cfeb84c
+--- /dev/null
++++ b/Documentation/devicetree/bindings/net/cortina,cs7542-ethernet.yaml
+@@ -0,0 +1,212 @@
++# SPDX-License-Identifier: (GPL-2.0-only OR BSD-2-Clause)
++%YAML 1.2
++---
++$id: http://devicetree.org/schemas/net/cortina,cs7542-ethernet.yaml#
++$schema: http://devicetree.org/meta-schemas/core.yaml#
++
++title: Cortina Systems CS7542 network engine
++
++maintainers:
++  - Fil Dunsky <filipp.dunsky@gmail.com>
++
++description: |
++  The CS7542 network engine contains three GMACs, the network interface (NI),
++  forwarding engine (FE), queue manager (QM), traffic manager (TM), scheduler,
++  CPU XRAM interface and packet DMA. The DMA-LSO and DMA-SSP functions
++  share a register block and reset line.
++
++  The three GMAC station addresses share their first five bytes in NI
++  registers; only the last byte is independent for each port.
++
++properties:
++  compatible:
++    const: cortina,cs7542-ethernet
++
++  reg:
++    items:
++      - description: NI registers
++      - description: Complete DMA-LSO and DMA-SSP registers
++      - description: FE registers and indirect table interfaces
++      - description: QM registers
++      - description: TM registers
++      - description: Scheduler registers
++      - description: CPU XRAM
++
++  reg-names:
++    items:
++      - const: ni
++      - const: dma
++      - const: fe
++      - const: qm
++      - const: tm
++      - const: sch
++      - const: xram
++
++  interrupts:
++    minItems: 3
++    items:
++      - description: GMAC0 CPU receive queue interrupt
++      - description: GMAC1 CPU receive queue interrupt
++      - description: GMAC2 CPU receive queue interrupt
++      - description: CPU receive queue 3 interrupt
++      - description: CPU receive queue 4 interrupt
++      - description: CPU receive queue 5 interrupt
++      - description: CPU receive queue 6 interrupt
++      - description: CPU receive queue 7 interrupt
++      - description: CPU receive queue 8 interrupt
++      - description: Network engine aggregate interrupt
++      - description: DMA aggregate interrupt
++      - description: GMAC0 Wake-on-LAN interrupt
++      - description: GMAC1 Wake-on-LAN interrupt
++      - description: GMAC2 Wake-on-LAN interrupt
++
++  interrupt-names:
++    minItems: 3
++    items:
++      - const: eth0
++      - const: eth1
++      - const: eth2
++      - const: xram3
++      - const: xram4
++      - const: xram5
++      - const: xram6
++      - const: xram7
++      - const: xram8
++      - const: global
++      - const: dma
++      - const: wol0
++      - const: wol1
++      - const: wol2
++
++  resets:
++    items:
++      - description: Network interface reset.
++      - description: Forwarding engine reset.
++      - description: Traffic manager reset.
++      - description: Scheduler reset.
++      - description: Queue manager reset.
++      - description: Shared reset for DMA-LSO and DMA-SSP.
++      - description: Network interface XRAM reset.
++
++  reset-names:
++    items:
++      - const: ni
++      - const: fe
++      - const: tm
++      - const: sch
++      - const: qm
++      - const: dma
++      - const: xram
++
++  memory-region:
++    maxItems: 1
++    description: Reserved no-map DDR region used by the packet queue manager.
++
++  "#address-cells":
++    const: 1
++
++  "#size-cells":
++    const: 0
++
++  cortina,global-syscon:
++    $ref: /schemas/types.yaml#/definitions/phandle
++    description: Global syscon for the network interrupt enable register.
++
++patternProperties:
++  "^ethernet-port@[0-2]$":
++    type: object
++    $ref: ethernet-controller.yaml#
++    unevaluatedProperties: false
++
++    properties:
++      reg:
++        maximum: 2
++
++      phy-mode:
++        enum: [rgmii, rgmii-id, rgmii-rxid, rgmii-txid]
++
++    required:
++      - reg
++      - phy-mode
++
++required:
++  - compatible
++  - reg
++  - reg-names
++  - interrupts
++  - interrupt-names
++  - resets
++  - reset-names
++  - memory-region
++  - "#address-cells"
++  - "#size-cells"
++  - cortina,global-syscon
++
++# Earlier descriptions list only the three GMAC receive interrupts.
++oneOf:
++  - properties:
++      interrupts:
++        maxItems: 3
++      interrupt-names:
++        maxItems: 3
++  - properties:
++      interrupts:
++        minItems: 14
++      interrupt-names:
++        minItems: 14
++
++additionalProperties: false
++
++examples:
++  - |
++    #include <dt-bindings/interrupt-controller/arm-gic.h>
++    #include <dt-bindings/reset/cortina,cs7542-reset.h>
++
++    ethernet@f0010000 {
++        compatible = "cortina,cs7542-ethernet";
++        reg = <0xf0010000 0x500>, <0xf0090000 0x800>,
++              <0xf0020000 0x4000>, <0xf0030000 0x400>,
++              <0xf0040000 0x800>, <0xf0060000 0x100>,
++              <0xf0400000 0x100000>;
++        reg-names = "ni", "dma", "fe", "qm", "tm", "sch", "xram";
++        interrupts = <GIC_SPI 37 IRQ_TYPE_LEVEL_HIGH>,
++                     <GIC_SPI 38 IRQ_TYPE_LEVEL_HIGH>,
++                     <GIC_SPI 39 IRQ_TYPE_LEVEL_HIGH>,
++                     <GIC_SPI 40 IRQ_TYPE_LEVEL_HIGH>,
++                     <GIC_SPI 41 IRQ_TYPE_LEVEL_HIGH>,
++                     <GIC_SPI 42 IRQ_TYPE_LEVEL_HIGH>,
++                     <GIC_SPI 43 IRQ_TYPE_LEVEL_HIGH>,
++                     <GIC_SPI 44 IRQ_TYPE_LEVEL_HIGH>,
++                     <GIC_SPI 45 IRQ_TYPE_LEVEL_HIGH>,
++                     <GIC_SPI 1 IRQ_TYPE_LEVEL_HIGH>,
++                     <GIC_SPI 15 IRQ_TYPE_LEVEL_HIGH>,
++                     <GIC_SPI 12 IRQ_TYPE_LEVEL_HIGH>,
++                     <GIC_SPI 13 IRQ_TYPE_LEVEL_HIGH>,
++                     <GIC_SPI 14 IRQ_TYPE_LEVEL_HIGH>;
++        interrupt-names = "eth0", "eth1", "eth2", "xram3", "xram4",
++                          "xram5", "xram6", "xram7", "xram8", "global",
++                          "dma", "wol0", "wol1", "wol2";
++        resets = <&global CS7542_RESET_NI>,
++                 <&global CS7542_RESET_FE>,
++                 <&global CS7542_RESET_TM>,
++                 <&global CS7542_RESET_SCH>,
++                 <&global CS7542_RESET_QM>,
++                 <&global CS7542_RESET_DMA>,
++                 <&global CS7542_RESET_NI_XRAM>;
++        reset-names = "ni", "fe", "tm", "sch", "qm", "dma", "xram";
++        memory-region = <&qm_reserved>;
++        #address-cells = <1>;
++        #size-cells = <0>;
++        cortina,global-syscon = <&global>;
++
++        ethernet-port@1 {
++            reg = <1>;
++            /* The PCB adds no RGMII clock delays. */
++            phy-mode = "rgmii-id";
++
++            fixed-link {
++                speed = <1000>;
++                full-duplex;
++            };
++        };
++    };
+
+-- 
+2.53.0
 
