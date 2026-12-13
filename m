@@ -1,294 +1,98 @@
-From: Joseph Telaak <joseph@telaak.dev>
-Date: Sun, 13 Dec 2026 17:21:24 -0500
-Subject: [PATCH v8 7/7] reset: Add Siflower SF19A2890 peripheral reset
- driver
+From: Igor Velkov <iav@iav.lv>
+Date: Sun, 13 Dec 2026 22:25:26 +0000
+Subject: [PATCH net] net: phy: realtek: restore the RTL8211F interrupt
+ enable on resume
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261213-sf19a2890-sysm-v8-7-7a111a28557f@telaak.dev>
-References: <20261213-sf19a2890-sysm-v8-0-7a111a28557f@telaak.dev>
-In-Reply-To: <20261213-sf19a2890-sysm-v8-0-7a111a28557f@telaak.dev>
-To: Stephen Boyd <sboyd@kernel.org>, Brian Masney <bmasney+clk@redhat.com>, 
- Jerome Brunet <jbrunet+clk@baylibre.com>, Rob Herring <robh@kernel.org>, 
- Krzysztof Kozlowski <krzk+dt@kernel.org>, 
- Conor Dooley <conor+dt@kernel.org>, Philipp Zabel <p.zabel@pengutronix.de>
-Cc: Thomas Bogendoerfer <tsbogend@alpha.franken.de>, 
- Chuanhong Guo <gch981213@gmail.com>, Yao Zi <me@ziyao.cc>, 
- =?utf-8?q?Uwe_Kleine-K=C3=B6nig?= <u.kleine-koenig@baylibre.com>, 
- linux-mips@vger.kernel.org, linux-clk@vger.kernel.org, 
- devicetree@vger.kernel.org, linux-kernel@vger.kernel.org, 
- Joseph Telaak <joseph@telaak.dev>
-X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1797200481; l=9639;
- i=joseph@telaak.dev; s=20261104; h=from:subject:message-id;
- bh=wZOMt1tohUxt418f+jJI11Y5uelwGcLOynDdqTYbqEY=;
- b=qRtk5O2Yb1k8tqmbtqkTqNnRNcBK6l+Ht0jL35XrVqTAfvNgIibXz6xhn9v2OVlsoOAqSOf4Y
- u/2S7MCf4jtC8SiE2dVu9IMcdk6n/MzNqlCd69ub/FvIywhRq16exRv
-X-Developer-Key: i=joseph@telaak.dev; a=ed25519;
- pk=oQI+UfddlZ0wK2ac4WKOGNjUl1ZEN8j9ZVFSqEDoNP0=
-X-Endpoint-Received: by B4 Relay for joseph@telaak.dev/20261104 with auth_id=1404
+Message-Id: <20261213-b4-rtl8211f-iner-v1-1-43b0b9e619ac@iav.lv>
+X-B4-Tracking: v=1; b=H4sIAAAAAAAC/x3MQQqDQAxG4atI1g2YqEW8inTh6K8NlKlkRATx7
+ g4uv8V7JyW4IVFXnOTYLdk/ZsiroPE7xAVsUzZpqW9RqTjU7NuvVZGZLcK5DhoaBRRtSTlbHbM
+ dz7KniI0+13UDXamgTGcAAAA=
+X-Change-ID: 20261213-b4-rtl8211f-iner-4b2b52ee2e80
+To: Andrew Lunn <andrew@lunn.ch>, Heiner Kallweit <hkallweit1@gmail.com>
+Cc: Russell King <linux@armlinux.org.uk>, 
+ "David S. Miller" <davem@davemloft.net>, Eric Dumazet <edumazet@kernel.org>, 
+ Jakub Kicinski <kuba@kernel.org>, Paolo Abeni <pabeni@redhat.com>, 
+ Shenwei Wang <shenwei.wang@nxp.com>, 
+ Florian Fainelli <f.fainelli@gmail.com>, 
+ Karl Mehltretter <kmehltretter@gmail.com>, 
+ Clark Wang <xiaoning.wang@nxp.com>, netdev@vger.kernel.org, 
+ stable@vger.kernel.org, Igor Velkov <iav@iav.lv>
+X-Mailer: b4 0.14.3
+X-Developer-Signature: v=1; a=openpgp-sha256; l=2737; i=iav@iav.lv;
+ h=from:subject:message-id; bh=okDQhpouCbzQkpwNNZ5nMlSh6bBriHBjBQOGixpQIzQ=;
+ b=owGbwMvMwCVmNH1q96v4SmbG02pJDNny0uGTX4qfUMtMfZQtliKSIKARWvppg9jUaZzCF8LTD
+ 2lNe+HcUcrCIMbFICumyDLhkMatjCVX//p7mD+AmcPKBDKEgYtTACaSnMHwhyPh8+7fmb/Z/b56
+ R0yvSU1cyPugwDv0WmjaRPW48kzpEEaGfQ8iozzDfM7PSPSaqRvC9unPW/6tUmH8fTf9dklFJYZ
+ zAgA=
+X-Developer-Key: i=iav@iav.lv; a=openpgp;
+ fpr=90C228DA68A4D5FD4F4837E03297958BEA5F7903
+X-Endpoint-Received: by B4 Relay for iav@iav.lv/default with auth_id=1060
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-Add a driver for the resets of the Siflower SF19A2890 peripheral clock
-and reset managers. It binds to the auxiliary device that their clock
-driver creates and uses the registers that driver has mapped. Where an
-IP has a reset line for each of its clock domains, as the PL011 UARTs
-and the PL022 SPI controller do, one reset drives all of them, since
-they have to be asserted together.
+rtl8211f_resume() writes the saved interrupt enable back only when the
+PHY may wake the system, to undo the PME-only setting of
+rtl8211f_suspend(). A reset of the PHY during sleep clears the register
+as well. With MAC-managed PM phylib does not program it again:
+mdio_bus_phy_resume() returns before phy_init_hw(), and phy_start()
+does not call config_intr(). stmmac does not call phy_init_hw() on
+resume either. The link interrupt stays off, and phylib, which does not
+poll a PHY with an interrupt, never sees the link come up.
 
-Based on the reset part of the driver in Chuanhong Guo's SF19A2890
-branch.
+On ODROID-HC4 (stmmac, RTL8211F with an interrupt line) this happens on
+every resume from hibernation: INER read with SIOCGMIIREG is 0 after the
+restore, and the interface stays without carrier.
 
-Link: https://github.com/981213/linux/commit/37c81bebaf54
-Co-developed-by: Chuanhong Guo <gch981213@gmail.com>
-Signed-off-by: Chuanhong Guo <gch981213@gmail.com>
-Signed-off-by: Joseph Telaak <joseph@telaak.dev>
+Write the saved interrupt enable on every resume. As with the RGMII
+delays in rtl821x_resume(), only this setting is restored here.
+
+Kernels before 6.18 do not save the interrupt enable: priv->iner came
+with commit b826bf795564 ("net: phy: realtek: fix RTL8211F wake-on-lan
+support").
+
+Tested on ODROID-HC4: the link comes back after 3 of 3 hibernation
+cycles, 0 of 4 before. s2idle and deep pass, 2 of 2 each.
+
+Fixes: f151c147b3af ("net: stmmac: Enable mac_managed_pm phylink config")
+Cc: stable@vger.kernel.org # 6.18.x
+Signed-off-by: Igor Velkov <iav@iav.lv>
 ---
- MAINTAINERS                               |   1 +
- drivers/reset/Kconfig                     |  13 +++
- drivers/reset/Makefile                    |   1 +
- drivers/reset/reset-sf19a2890-periphcrm.c | 184 ++++++++++++++++++++++++++++++
- 4 files changed, 199 insertions(+)
+RTL8211F-VD resumes through rtl821x_resume() with the same config_intr(),
+so it likely loses INER the same way. I have no VD board to test; Karl,
+Clark, if you want the same for VD, the write can move into
+rtl821x_resume() like the RGMII delays.
+---
+ drivers/net/phy/realtek/realtek_main.c | 9 +++------
+ 1 file changed, 3 insertions(+), 6 deletions(-)
 
-diff --git a/MAINTAINERS b/MAINTAINERS
-index b48723db1451..0b8ec8b87fdb 100644
---- a/MAINTAINERS
-+++ b/MAINTAINERS
-@@ -25826,6 +25826,7 @@ F:	Documentation/devicetree/bindings/clock/siflower,sf19a2890-clk.yaml
- F:	Documentation/devicetree/bindings/clock/siflower,sf19a2890-periph-crm.yaml
- F:	drivers/clk/siflower/clk-sf19a2890-periphcrm.c
- F:	drivers/clk/siflower/clk-sf19a2890.c
-+F:	drivers/reset/reset-sf19a2890-periphcrm.c
- F:	include/dt-bindings/clock/siflower,sf19a2890-clk.h
- F:	include/dt-bindings/clock/siflower,sf19a2890-periph-crm.h
+diff --git a/drivers/net/phy/realtek/realtek_main.c b/drivers/net/phy/realtek/realtek_main.c
+index a39ad18382f2..b7863b682fcb 100644
+--- a/drivers/net/phy/realtek/realtek_main.c
++++ b/drivers/net/phy/realtek/realtek_main.c
+@@ -1411,13 +1411,10 @@ static int rtl8211f_resume(struct phy_device *phydev)
+ 	if (ret < 0)
+ 		return ret;
  
-diff --git a/drivers/reset/Kconfig b/drivers/reset/Kconfig
-index eda9c698a95f..672fa4a934b8 100644
---- a/drivers/reset/Kconfig
-+++ b/drivers/reset/Kconfig
-@@ -295,6 +295,19 @@ config RESET_SCMI
- 	  This driver uses SCMI Message Protocol to interact with the
- 	  firmware controlling all the reset signals.
+-	/* If the device was programmed for a PME event, restore the interrupt
+-	 * enable so phylib can receive link state interrupts.
++	/* rtl8211f_suspend() may have left only the PME event enabled, and a
++	 * reset of the PHY during sleep clears the register.
+ 	 */
+-	if (device_may_wakeup(&phydev->mdio.dev))
+-		ret = phy_write_paged(phydev, 0xa42, RTL821x_INER, priv->iner);
+-
+-	return ret;
++	return phy_write_paged(phydev, 0xa42, RTL821x_INER, priv->iner);
+ }
  
-+config RESET_SF19A2890_PERIPHCRM
-+	tristate "Siflower SF19A2890 peripheral reset controller"
-+	depends on MACH_SIFLOWER_MIPS || COMPILE_TEST
-+	depends on OF
-+	select AUXILIARY_BUS
-+	select REGMAP
-+	default CLK_SF19A2890_PERIPHCRM
-+	help
-+	  Supports the resets of the peripheral clock and reset managers of
-+	  the Siflower SF19A2890, one manager for each peripheral block.
-+	  The driver binds to the auxiliary device that their clock driver
-+	  creates, so it needs CLK_SF19A2890_PERIPHCRM to do anything.
-+
- config RESET_SIMPLE
- 	bool "Simple Reset Controller Driver" if COMPILE_TEST || EXPERT
- 	default ARCH_ASPEED || ARCH_BCMBCA || ARCH_BITMAIN || ARCH_REALTEK || ARCH_SOPHGO || ARCH_STM32 || (ARCH_INTEL_SOCFPGA && ARM64) || ARCH_SUNXI || ARC
-diff --git a/drivers/reset/Makefile b/drivers/reset/Makefile
-index 489fafd6bbe3..d4b707505c3d 100644
---- a/drivers/reset/Makefile
-+++ b/drivers/reset/Makefile
-@@ -39,6 +39,7 @@ obj-$(CONFIG_RESET_RASPBERRYPI) += reset-raspberrypi.o
- obj-$(CONFIG_RESET_RZG2L_USBPHY_CTRL) += reset-rzg2l-usbphy-ctrl.o
- obj-$(CONFIG_RESET_RZV2H_USB2PHY) += reset-rzv2h-usb2phy.o
- obj-$(CONFIG_RESET_SCMI) += reset-scmi.o
-+obj-$(CONFIG_RESET_SF19A2890_PERIPHCRM) += reset-sf19a2890-periphcrm.o
- obj-$(CONFIG_RESET_SIMPLE) += reset-simple.o
- obj-$(CONFIG_RESET_SKY1) += reset-sky1.o
- obj-$(CONFIG_RESET_SKY1_AUDSS) += reset-sky1-audss.o
-diff --git a/drivers/reset/reset-sf19a2890-periphcrm.c b/drivers/reset/reset-sf19a2890-periphcrm.c
-new file mode 100644
-index 000000000000..cbaae1b6c164
---- /dev/null
-+++ b/drivers/reset/reset-sf19a2890-periphcrm.c
-@@ -0,0 +1,184 @@
-+// SPDX-License-Identifier: GPL-2.0-only
-+/*
-+ * Siflower SF19A2890 peripheral reset driver
-+ *
-+ * The peripheral clock and reset managers keep their resets in the first
-+ * register of the block. Their clock driver creates an auxiliary device for
-+ * them, and this driver uses the clock driver's regmap.
-+ */
-+
-+#include <linux/auxiliary_bus.h>
-+#include <linux/bits.h>
-+#include <linux/device.h>
-+#include <linux/module.h>
-+#include <linux/of.h>
-+#include <linux/regmap.h>
-+#include <linux/reset-controller.h>
-+
-+#include <dt-bindings/clock/siflower,sf19a2890-periph-crm.h>
-+
-+#define REG_RESET	0x0
-+
-+struct sf19a2890_periphrst_data {
-+	/*
-+	 * A reset mask that covers several bits drives the reset lines of all
-+	 * the clock domains of one IP, which have to be asserted together.
-+	 */
-+	const u32 *masks;
-+	unsigned int num_resets;
-+};
-+
-+struct sf19a2890_periphrst {
-+	struct reset_controller_dev rcdev;
-+	struct regmap *regmap;
-+	const u32 *masks;
-+};
-+
-+static inline struct sf19a2890_periphrst *
-+rcdev_to_periphrst(struct reset_controller_dev *rcdev)
-+{
-+	return container_of(rcdev, struct sf19a2890_periphrst, rcdev);
-+}
-+
-+static int sf19a2890_periphrst_update(struct reset_controller_dev *rcdev,
-+				      unsigned long id, bool assert)
-+{
-+	struct sf19a2890_periphrst *rst = rcdev_to_periphrst(rcdev);
-+
-+	return regmap_assign_bits(rst->regmap, REG_RESET, rst->masks[id], assert);
-+}
-+
-+static int sf19a2890_periphrst_assert(struct reset_controller_dev *rcdev,
-+				      unsigned long id)
-+{
-+	return sf19a2890_periphrst_update(rcdev, id, true);
-+}
-+
-+static int sf19a2890_periphrst_deassert(struct reset_controller_dev *rcdev,
-+					unsigned long id)
-+{
-+	return sf19a2890_periphrst_update(rcdev, id, false);
-+}
-+
-+static int sf19a2890_periphrst_status(struct reset_controller_dev *rcdev,
-+				      unsigned long id)
-+{
-+	struct sf19a2890_periphrst *rst = rcdev_to_periphrst(rcdev);
-+
-+	/* The bits of a reset are always set and cleared together */
-+	return regmap_test_bits(rst->regmap, REG_RESET, rst->masks[id]);
-+}
-+
-+static const struct reset_control_ops sf19a2890_periphrst_ops = {
-+	.assert = sf19a2890_periphrst_assert,
-+	.deassert = sf19a2890_periphrst_deassert,
-+	.status = sf19a2890_periphrst_status,
-+};
-+
-+#define RST_DATA(_name)							\
-+	static const struct sf19a2890_periphrst_data sf19a2890_##_name##_rst = { \
-+		.masks = sf19a2890_##_name##_masks,			\
-+		.num_resets = ARRAY_SIZE(sf19a2890_##_name##_masks),	\
-+	}
-+
-+static const u32 sf19a2890_single_masks[] = { BIT(0) };
-+
-+RST_DATA(single);
-+
-+/* The two sides of an asynchronous AXI bridge */
-+static const u32 sf19a2890_gmac_masks[] = { [RST_GMAC] = GENMASK(1, 0) };
-+
-+RST_DATA(gmac);
-+
-+/* The AXI slave, AXI master and platform domains */
-+static const u32 sf19a2890_wlan_masks[] = { GENMASK(2, 0) };
-+
-+RST_DATA(wlan);
-+
-+/* The DWC2 controller's clock domains, then the PHY's */
-+static const u32 sf19a2890_usb_masks[] = {
-+	[RST_USB] = GENMASK(2, 0),
-+	[RST_USB_PHY_POR] = BIT(3),
-+	[RST_USB_PHY] = BIT(4),
-+};
-+
-+RST_DATA(usb);
-+
-+/* The PL022's PRESETn and nSSPRST */
-+static const u32 sf19a2890_spi_masks[] = { [RST_SPI] = GENMASK(5, 4) };
-+
-+RST_DATA(spi);
-+
-+/* Each PL011's PRESETn and nUARTRST */
-+static const u32 sf19a2890_uart_masks[] = {
-+	[RST_UART0] = BIT(0) | BIT(4),
-+	[RST_UART1] = BIT(1) | BIT(5),
-+	[RST_UART2] = BIT(2) | BIT(6),
-+};
-+
-+RST_DATA(uart);
-+
-+static const struct of_device_id sf19a2890_periphrst_ids[] = {
-+	{ .compatible = "siflower,sf19a2890-gmac-crm", .data = &sf19a2890_gmac_rst },
-+	{ .compatible = "siflower,sf19a2890-gpio-crm", .data = &sf19a2890_single_rst },
-+	{ .compatible = "siflower,sf19a2890-i2c-crm", .data = &sf19a2890_single_rst },
-+	{ .compatible = "siflower,sf19a2890-pwm-crm", .data = &sf19a2890_single_rst },
-+	{ .compatible = "siflower,sf19a2890-rf-crm", .data = &sf19a2890_wlan_rst },
-+	{ .compatible = "siflower,sf19a2890-spi-crm", .data = &sf19a2890_spi_rst },
-+	{ .compatible = "siflower,sf19a2890-timer-crm", .data = &sf19a2890_single_rst },
-+	{ .compatible = "siflower,sf19a2890-uart-crm", .data = &sf19a2890_uart_rst },
-+	{ .compatible = "siflower,sf19a2890-usb-crm", .data = &sf19a2890_usb_rst },
-+	{ .compatible = "siflower,sf19a2890-wdt-crm", .data = &sf19a2890_single_rst },
-+	{ .compatible = "siflower,sf19a2890-wlan24-crm", .data = &sf19a2890_wlan_rst },
-+	{ .compatible = "siflower,sf19a2890-wlan5-crm", .data = &sf19a2890_wlan_rst },
-+	{ /* sentinel */ }
-+};
-+
-+static int sf19a2890_periphrst_probe(struct auxiliary_device *adev,
-+				     const struct auxiliary_device_id *id)
-+{
-+	const struct sf19a2890_periphrst_data *data;
-+	const struct of_device_id *match;
-+	struct sf19a2890_periphrst *rst;
-+	struct device *dev = &adev->dev;
-+
-+	/* The OF node is the parent's, so device_get_match_data() cannot be used */
-+	match = of_match_node(sf19a2890_periphrst_ids, dev->of_node);
-+	if (!match)
-+		return -ENODEV;
-+	data = match->data;
-+
-+	rst = devm_kzalloc_obj(dev, *rst);
-+	if (!rst)
-+		return -ENOMEM;
-+
-+	rst->regmap = dev_get_regmap(dev->parent, NULL);
-+	if (!rst->regmap)
-+		return -ENODEV;
-+
-+	rst->masks = data->masks;
-+	rst->rcdev.owner = THIS_MODULE;
-+	rst->rcdev.nr_resets = data->num_resets;
-+	rst->rcdev.ops = &sf19a2890_periphrst_ops;
-+	rst->rcdev.of_node = dev->of_node;
-+	rst->rcdev.dev = dev;
-+
-+	return devm_reset_controller_register(dev, &rst->rcdev);
-+}
-+
-+static const struct auxiliary_device_id sf19a2890_periphrst_aux_ids[] = {
-+	{ .name = "clk_sf19a2890_periphcrm.reset" },
-+	{ /* sentinel */ }
-+};
-+MODULE_DEVICE_TABLE(auxiliary, sf19a2890_periphrst_aux_ids);
-+
-+static struct auxiliary_driver sf19a2890_periphrst_driver = {
-+	.probe = sf19a2890_periphrst_probe,
-+	.id_table = sf19a2890_periphrst_aux_ids,
-+};
-+module_auxiliary_driver(sf19a2890_periphrst_driver);
-+
-+MODULE_AUTHOR("Chuanhong Guo <gch981213@gmail.com>");
-+MODULE_AUTHOR("Joseph Telaak <joseph@telaak.dev>");
-+MODULE_DESCRIPTION("Siflower SF19A2890 peripheral reset driver");
-+MODULE_LICENSE("GPL");
+ static int rtl8211x_led_hw_is_supported(struct phy_device *phydev, u8 index,
 
+---
+base-commit: 3caa9b7e43fc622e8edefb207a69941472b46570
+change-id: 20261213-b4-rtl8211f-iner-4b2b52ee2e80
+
+Best regards,
 -- 
-Git-155)
+Igor Velkov <iav@iav.lv>
 
