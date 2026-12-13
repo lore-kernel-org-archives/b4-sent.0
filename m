@@ -1,15 +1,13 @@
 From: Suyuan Wang <shyckless@gmail.com>
-Subject: [PATCH v2 0/2] ASoC: Intel: sof_es8336: Fix GPIO handling on
- unbind and probe errors
-Date: Sun, 13 Dec 2026 16:33:56 +0000
-Message-Id: <20261213-sof-es8336-v2-0-fb49e8b15276@gmail.com>
+Date: Sun, 13 Dec 2026 16:33:57 +0000
+Subject: [PATCH v2 1/2] ASoC: Intel: sof_es8336: Unregister the card before
+ putting the GPIOs
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-X-B4-Tracking: v=1; b=H4sIAPTIHmsC/6tWKk4tykwtVrJSqFYqSi3LLM7MzwNyjHQUlJIzE
- vPSU3UzU4B8JSMDIzNDI0Nj3eL8NN3UYgtjYzPdRCNzU2NLM2MTU4skJaCGgqLUtMwKsGHRsRB
- +cWlSVmpyCcgEpdpaAM57wehuAAAA
-X-Change-ID: 20261213-sof-es8336-a2753963458b
+Message-Id: <20261213-sof-es8336-v2-1-fb49e8b15276@gmail.com>
+References: <20261213-sof-es8336-v2-0-fb49e8b15276@gmail.com>
+In-Reply-To: <20261213-sof-es8336-v2-0-fb49e8b15276@gmail.com>
 To: broonie@kernel.org, kai.vehmanen@linux.intel.com, 
  peter.ujfalusi@linux.intel.com, yung-chuan.liao@linux.intel.com, 
  cezary.rojewski@intel.com, liam.r.girdwood@linux.intel.com
@@ -17,48 +15,68 @@ Cc: pierre-louis.bossart@linux.dev, mchehab@kernel.org, perex@perex.cz,
  linux-sound@vger.kernel.org, tgaraev653@gmail.com, 
  linux-kernel@vger.kernel.org, tiwai@suse.com
 X-Mailer: b4 0.15.2
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1797179637; l=1491;
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1797179637; l=2229;
  i=shyckless@gmail.com; s=default; h=from:subject:message-id;
- bh=9H4nH3mWVN9Xgxe462aC0b/EMDmzNiZ/0O1+nHHniVw=;
- b=isvUjtRcJuB/eXLPj+zH/2Arm9nBts9+5kjirZ+viniLPfQ//jFthjXuM4a/m+SfDTsNoDxhW
- 5Cc5Kw5hAiKBF/1tB+FgymvsRKF9nuH5EG5+xDG1Sr0y1enH/gD0abL
+ bh=hFD/wfS963anRfdjrZkNMoHuttzaPcI1CCnrhk6GoqM=;
+ b=7aBoeVdndLyAsIlo4FInHjr3WxhZ9BNXp60uifA+J9tG27301LYDpy0zNiUUypbkvSi7UNmHN
+ 5GfuOHX9IxLCP+iUeErrsWa0MyMSF+LFQRmsfn+vn2m6GkE3J20oarm
 X-Developer-Key: i=shyckless@gmail.com; a=ed25519;
  pk=pMtccVGiWES3bV+7YBFuBclkvq2n2HBHQ5azaBrK2lY=
 X-Endpoint-Received: by B4 Relay for shyckless@gmail.com/default with auth_id=1498
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-Two fixes for the GPIOs of the sof_es8336 machine driver.
+From: Suyuan Wang <stevewong@hust.edu.cn>
 
-1/2 unregisters the card at the start of remove(). With
-devm_snd_soc_register_card() the card is unregistered only after
-remove() has cancelled pcm_pop_work and put the speakers GPIO, and the
-DAPM shutdown during the unregister can queue the work again. remove()
-now flushes that work, so the speakers are still switched off.
+The card is registered with devm_snd_soc_register_card(), so on unbind
+it is only unregistered after sof_es8336_remove() has returned.
+remove() cancels pcm_pop_work and puts the speakers GPIO before that.
 
-2/2 puts the headphone GPIO, which is never released, and the speakers
-GPIO when getting the headphone GPIO fails.
+Unregistering the card runs snd_soc_dapm_shutdown(). If the speakers
+were on, the PRE_PMD event of the "Speaker Power" widget calls
+sof_es8316_speaker_power_event(), which queues pcm_pop_work again.
+The work runs 70 ms later and sets the GPIOs that were already put.
+By then devres may also have freed priv, which the work uses.
 
-Tagir Garaev's HWSP RFC [1] also adds the two missing headphone
-gpiod_put() calls as part of a larger change. 2/2 is a standalone fix
-and also covers the speakers GPIO on the headphone error path.
+Register the card with snd_soc_register_card() and unregister it at
+the start of remove(). Then flush pcm_pop_work instead of cancelling
+it, so that the work queued by the DAPM shutdown still switches the
+speakers off, and put the GPIOs after that.
 
-Found with a static analysis tool and checked by hand. Compile tested
-on x86_64 (W=1); I don't have the hardware.
+Found with a static analysis tool and checked by hand.
 
-[1] https://lore.kernel.org/all/20260614161028.10405-1-tgaraev653@gmail.com/
-
-Changes in v2:
-- 1/2: flush pcm_pop_work instead of cancelling it after the card is
-  unregistered, so that the work queued by the DAPM shutdown still
-  switches the speakers off (Sashiko).
-- 2/2: unchanged.
-- Link to v1: https://lore.kernel.org/all/20261212-sof-es8336-v1-0-105a0c5eb72c@gmail.com/
-
+Fixes: a164137ce91a ("ASoC: Intel: add machine driver for SOF+ES8336")
+Cc: stable@vger.kernel.org
+Co-developed-by: Kaixuan Li <kaixuan.li@ntu.edu.sg>
+Signed-off-by: Kaixuan Li <kaixuan.li@ntu.edu.sg>
+Signed-off-by: Suyuan Wang <stevewong@hust.edu.cn>
 ---
-Suyuan Wang (2):
-      ASoC: Intel: sof_es8336: Unregister the card before putting the GPIOs
-      ASoC: Intel: sof_es8336: Release the headphone GPIO
+ sound/soc/intel/boards/sof_es8336.c | 5 +++--
+ 1 file changed, 3 insertions(+), 2 deletions(-)
 
- sound/soc/intel/boards/sof_es8336.c | 15 ++++++++++-----
- 1 file changed, 10 insertions(+), 5 deletions(-)
+diff --git a/sound/soc/intel/boards/sof_es8336.c b/sound/soc/intel/boards/sof_es8336.c
+index d86e4aa940ec..5b580e0eb304 100644
+--- a/sound/soc/intel/boards/sof_es8336.c
++++ b/sound/soc/intel/boards/sof_es8336.c
+@@ -775,7 +775,7 @@ static int sof_es8336_probe(struct platform_device *pdev)
+ 		card->components = soc_components;
+ 	}
+ 
+-	ret = devm_snd_soc_register_card(dev, card);
++	ret = snd_soc_register_card(card);
+ 	if (ret) {
+ 		gpiod_put(priv->gpio_speakers);
+ 		dev_err(dev, "snd_soc_register_card failed: %d\n", ret);
+@@ -795,7 +795,8 @@ static void sof_es8336_remove(struct platform_device *pdev)
+ 	struct snd_soc_card *card = platform_get_drvdata(pdev);
+ 	struct sof_es8336_private *priv = snd_soc_card_get_drvdata(card);
+ 
+-	cancel_delayed_work_sync(&priv->pcm_pop_work);
++	snd_soc_unregister_card(card);
++	flush_delayed_work(&priv->pcm_pop_work);
+ 	gpiod_put(priv->gpio_speakers);
+ 	device_remove_software_node(priv->codec_dev);
+ 	put_device(priv->codec_dev);
+
+-- 
+2.34.1
 
