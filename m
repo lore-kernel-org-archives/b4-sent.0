@@ -1,11 +1,11 @@
 From: Slava Birin <slavabirin1@yandex.ru>
-Date: Sun, 13 Dec 2026 17:49:16 +0100
-Subject: [PATCH v2 1/2] platform/asus: asus-wmi: Rename asus_hotk_* PM
- callbacks to asus_wmi_*
+Date: Sun, 13 Dec 2026 17:49:17 +0100
+Subject: [PATCH v2 2/2] platform/asus: asus-wmi: Restore battery charge
+ threshold after hibernation
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261213-asus-wmi-restore-charge-threshold-v2-1-0d87da032862@yandex.ru>
+Message-Id: <20261213-asus-wmi-restore-charge-threshold-v2-2-0d87da032862@yandex.ru>
 References: <20261213-asus-wmi-restore-charge-threshold-v2-0-0d87da032862@yandex.ru>
 In-Reply-To: <20261213-asus-wmi-restore-charge-threshold-v2-0-0d87da032862@yandex.ru>
 To: Corentin Chary <corentin.chary@gmail.com>, 
@@ -13,86 +13,63 @@ To: Corentin Chary <corentin.chary@gmail.com>,
 Cc: platform-driver-x86@vger.kernel.org, linux-kernel@vger.kernel.org, 
  Slava Birin <slavabirin1@yandex.ru>
 X-Mailer: b4 0.15.2
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1797180555; l=2599;
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1797180555; l=2042;
  i=slavabirin1@yandex.ru; s=20261208; h=from:subject:message-id;
- bh=0/GpA9Nxpq2Ejac8J7kjBOk+FbRFnRIDkMfwrgtf0kM=;
- b=sphERhAlUWPG9+gI2KbQQ4tAcpx6+MQDLQ4LO/Cuu9rQSeXoCNFsHQOUbQSq+ENtGZCFFEydA
- 2VbpyJmb+w7DlNZLzL7nIpkJ0/cXJ4fEgorLNntcz6tToO/YlyDcHnL
+ bh=HtUhIT5mRGMCLSVSz0tYsCH7s4jfBAHa3iF6qX2ehFY=;
+ b=4UWGZOIWU5qqT2KcbeMBBsVOuOOJ7R6dSZjsgXRv859eCNzNC6saAHEPHf5b4qWcJ0YmRR7j0
+ Sf+LeVwA3PrDs/w8o5T86VEv7SHXfuE3c3/b9C+rodqi3t1Qh0kSdFP
 X-Developer-Key: i=slavabirin1@yandex.ru; a=ed25519;
  pk=lCMJTKIqpFN0JekBqI0LyzjdOZEYZxVJ4VIx403ESMA=
 X-Endpoint-Received: by B4 Relay for slavabirin1@yandex.ru/20261208 with auth_id=1794
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-The dev_pm_ops callbacks in asus-wmi (asus_hotk_thaw(), asus_hotk_resume(),
-asus_hotk_restore(), and asus_hotk_prepare()) still carry the legacy
-"hotk" prefix, even though they manage power management for the entire
-asus-wmi platform driver (rfkill devices, keyboard backlight, OOBE state,
-tablet mode, Ally MCU hack, etc.) and have little to do with hotkeys.
+On the ASUS Vivobook 15 M1502YA, the firmware resets the battery charge
+control threshold (ASUS_WMI_DEVID_RSOC) across a hibernation (S4) cycle
+(normal suspend and poweroff retain it). After resuming from hibernation,
+the sysfs attribute charge_control_end_threshold still reports the cached
+value, but the battery resumes charging past that threshold until
+userspace writes the value again.
 
-Rename them to asus_wmi_{thaw,resume,restore,prepare}() to match the rest
-of the driver. No functional change intended.
+Initialize charge_end_threshold to -1 (matching the existing >= 0 check
+in charge_control_end_threshold_show()) and re-apply it to
+ASUS_WMI_DEVID_RSOC in asus_wmi_restore() when battery_rsoc_available
+is set and a valid threshold has been configured.
 
-Suggested-by: Denis Benato <denis.benato@linux.dev>
+Tested on an ASUS Vivobook 15 M1502YA: with charge_control_end_threshold
+set to 60 at 68% battery on AC power, the battery now remains
+"Not charging" after resuming from hibernation instead of switching back
+to "Charging".
+
 Signed-off-by: Slava Birin <slavabirin1@yandex.ru>
 ---
- drivers/platform/asus/asus-wmi.c | 16 ++++++++--------
- 1 file changed, 8 insertions(+), 8 deletions(-)
+ drivers/platform/asus/asus-wmi.c | 7 ++++++-
+ 1 file changed, 6 insertions(+), 1 deletion(-)
 
 diff --git a/drivers/platform/asus/asus-wmi.c b/drivers/platform/asus/asus-wmi.c
-index c57908e6c..f5b6d4927 100644
+index f5b6d4927..5b7f3e54d 100644
 --- a/drivers/platform/asus/asus-wmi.c
 +++ b/drivers/platform/asus/asus-wmi.c
-@@ -5405,7 +5405,7 @@ static void asus_wmi_remove(struct platform_device *device)
+@@ -1596,7 +1596,7 @@ static DEVICE_ATTR_RW(mcu_powersave);
+ /* Battery ********************************************************************/
  
- /* Platform driver - hibernate/resume callbacks *******************************/
+ /* The battery maximum charging percentage */
+-static int charge_end_threshold;
++static int charge_end_threshold = -1;
  
--static int asus_hotk_thaw(struct device *device)
-+static int asus_wmi_thaw(struct device *device)
- {
- 	struct asus_wmi *asus = dev_get_drvdata(device);
+ static ssize_t charge_control_end_threshold_store(struct device *dev,
+ 						  struct device_attribute *attr,
+@@ -5482,6 +5482,11 @@ static int asus_wmi_restore(struct device *device)
+ 	if (asus_wmi_has_fnlock_key(asus))
+ 		asus_wmi_fnlock_update(asus);
  
-@@ -5424,7 +5424,7 @@ static int asus_hotk_thaw(struct device *device)
++	if (asus->battery_rsoc_available &&
++	    charge_end_threshold >= 0 && charge_end_threshold <= 100)
++		asus_wmi_set_devstate(ASUS_WMI_DEVID_RSOC,
++				      charge_end_threshold, NULL);
++
+ 	asus_wmi_tablet_mode_get_state(asus);
  	return 0;
  }
- 
--static int asus_hotk_resume(struct device *device)
-+static int asus_wmi_resume(struct device *device)
- {
- 	struct asus_wmi *asus = dev_get_drvdata(device);
- 
-@@ -5439,7 +5439,7 @@ static int asus_hotk_resume(struct device *device)
- 	return 0;
- }
- 
--static int asus_hotk_restore(struct device *device)
-+static int asus_wmi_restore(struct device *device)
- {
- 	struct asus_wmi *asus = dev_get_drvdata(device);
- 	int bl;
-@@ -5486,7 +5486,7 @@ static int asus_hotk_restore(struct device *device)
- 	return 0;
- }
- 
--static int asus_hotk_prepare(struct device *device)
-+static int asus_wmi_prepare(struct device *device)
- {
- 	if (use_ally_mcu_hack == ASUS_WMI_ALLY_MCU_HACK_ENABLED) {
- 		acpi_execute_simple_method(NULL, ASUS_USB0_PWR_EC0_CSEE,
-@@ -5530,10 +5530,10 @@ static void asus_s2idle_check_unregister(void) {}
- #endif /* CONFIG_SUSPEND */
- 
- static const struct dev_pm_ops asus_pm_ops = {
--	.thaw = asus_hotk_thaw,
--	.restore = asus_hotk_restore,
--	.resume = asus_hotk_resume,
--	.prepare = asus_hotk_prepare,
-+	.thaw = asus_wmi_thaw,
-+	.restore = asus_wmi_restore,
-+	.resume = asus_wmi_resume,
-+	.prepare = asus_wmi_prepare,
- };
- 
- /* Registration ***************************************************************/
 
 -- 
 2.56.1
