@@ -1,68 +1,73 @@
-From: Maoyi Xie <maoyixie.tju@gmail.com>
-Date: Sun, 13 Dec 2026 14:45:58 +0800
-Subject: [PATCH rtw-next] wifi: rtlwifi: rtl8821ae: fix the thermal delta
- clamp
+From: Venkat Yadlapati <venkat.yadlapati@yahoo.com>
+Date: Sun, 13 Dec 2026 14:02:48 +0530
+Subject: [PATCH] pmdomain: mediatek: mtk-mfg: Fix the size of the nvmem
+ device
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261213-rtl8821ae-thermal-delta-v1-1-e5c11bce8f87@gmail.com>
-X-B4-Tracking: v=1; b=H4sIACU/HmsC/3WNzQ7CIBCEX6XZs5sINoq+iumBn0UwiGZBbdL03
- QU9e5yZb2YWKMSRCpyGBZhescR7bkJsBrBB5wthdE2D3Mq9kGKHXJNSUmjCGohvOqGjVDU6ab3
- xo1OH4wit/WDycf4un4HrGzPNFaZfUp7mSrb24c4aXQgN62xDt/5ddAzW9QNQ0zCQtAAAAA==
-X-Change-ID: 20261213-rtl8821ae-thermal-delta-d2cfbf4d8794
-To: Ping-Ke Shih <pkshih@realtek.com>
-Cc: Maoyi Xie <maoyixie.tju@gmail.com>, linux-wireless@vger.kernel.org
+Message-Id: <20261213-aries-mfg-nvmem-v1-1-9d0f6072312f@yahoo.com>
+X-B4-Tracking: v=1; b=H4sIAAAAAAAC/yXM0QpAMBTG8VfRuXZqG5O8ilwYB0dttCEl7264/
+ NX3/S8I5JkCVMkFng4OvLgImSbQTa0bCbmPBiVUIZXMsH3naIcR3WHJopFaCy1MKfoc4mv1NPD
+ 5Fevmd9jNTN32ZuC+H53BtVFzAAAA
+X-Change-ID: 20261213-aries-mfg-nvmem-b155050b80d4
+To: Ulf Hansson <ulfh@kernel.org>, 
+ Matthias Brugger <matthias.bgg@gmail.com>, 
+ AngeloGioacchino Del Regno <angelogioacchino.delregno@collabora.com>, 
+ Nicolas Frattaroli <nicolas.frattaroli@collabora.com>
+Cc: linux-pm@vger.kernel.org, linux-kernel@vger.kernel.org, 
+ linux-arm-kernel@lists.infradead.org, linux-mediatek@lists.infradead.org, 
+ phone-devel@vger.kernel.org, Venkat Yadlapati <venkat.yadlapati@yahoo.com>
 X-Mailer: b4 0.15.2
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1797144357; l=1654;
- i=maoyixie.tju@gmail.com; s=20261205; h=from:subject:message-id;
- bh=RLkL9Jz3E0vgSn5TxKAeFO75bQsoAG5aAxh2B1HLZAw=;
- b=g1ZmvAzdC81neodHbkaqqyAqt8Mq3nZklktvgCuP+UjKSiQ84Mt1uYUG75DXX0+E4F0drnkNy
- cmaqfaZTE5wADYJirs+WiyGLygvA1ZTXlhKy0Qyl9WWcHp27160/4hW
-X-Developer-Key: i=maoyixie.tju@gmail.com; a=ed25519;
- pk=ydzJ0f1uQvj5L6EhJ06HNQgqdJc9AbK3VpVFt+TW8R8=
-X-Endpoint-Received: by B4 Relay for maoyixie.tju@gmail.com/20261205 with auth_id=1755
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1797150767; l=1605;
+ i=venkat.yadlapati@yahoo.com; s=20261023; h=from:subject:message-id;
+ bh=yTFVyAgwDqf1IiMSwgKACLt8KvhMYXQJDOHnSIqc+38=;
+ b=h+r1s1/8nyg8DY5+DFuE2eQ3Jfvtyr/RrTnqcyh8cT8XSs5/QVqtF0tyo29AzNQxUlrTG5Sct
+ 3EVn+hvMjeHCHYmnbsEdGV9THZ4S8rbsMv9ZK0iRt6G92CHI9eByc0a
+X-Developer-Key: i=venkat.yadlapati@yahoo.com; a=ed25519;
+ pk=e8KStCtEMvUP1Se/riB/KVnDAQFEVR2Dw2PcuA8/eME=
+X-Endpoint-Received: by B4 Relay for venkat.yadlapati@yahoo.com/20261023 with auth_id=1303
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-rtl8821ae_dm_txpower_tracking_callback_thermalmeter() limits the
-thermal delta to TXSCALE_TABLE_SIZE - 1 (36). The delta swing tables
-it indexes have only TXPWR_TRACK_TABLE_SIZE (30) entries. A delta of
-30 to 36 reads past the tables.
+The nvmem device is registered with a size of 4 bytes, but its only cell,
+the shader present mask, is at offset 0xd8 of the shared memory. The
+nvmem core then refuses to read the cell with -ERANGE.
 
-Use TXPWR_TRACK_TABLE_SIZE, as the RTL8812AE path does.
+Make the nvmem device cover the shared memory, as its read callback
+already expects.
 
-Found with a CodeQL-based static analysis tool that we are developing.
-Reproduced in a userspace harness under AddressSanitizer. Not tested on
-hardware.
-
-Fixes: 21e4b0726dc6 ("rtlwifi: rtl8821ae: Move driver from staging to regular tree")
-Signed-off-by: Maoyi Xie <maoyixie.tju@gmail.com>
+Fixes: aeb6d7c676f9 ("pmdomain: mediatek: mtk-mfg: Expose shader_present as nvmem cell")
+Signed-off-by: Venkat Yadlapati <venkat.yadlapati@yahoo.com>
 ---
-I used an LLM to help write the harness and this patch.
----
- drivers/net/wireless/realtek/rtlwifi/rtl8821ae/dm.c | 4 ++--
- 1 file changed, 2 insertions(+), 2 deletions(-)
+The shader-present nvmem cell is at offset 0xd8 of a 4 byte nvmem device,
+so panthor's read of it fails with -ERANGE.
 
-diff --git a/drivers/net/wireless/realtek/rtlwifi/rtl8821ae/dm.c b/drivers/net/wireless/realtek/rtlwifi/rtl8821ae/dm.c
-index 0e8547a29f0a..a2471b7e7450 100644
---- a/drivers/net/wireless/realtek/rtlwifi/rtl8821ae/dm.c
-+++ b/drivers/net/wireless/realtek/rtlwifi/rtl8821ae/dm.c
-@@ -2117,8 +2117,8 @@ void rtl8821ae_dm_txpower_tracking_callback_thermalmeter(
- 			(thermal_value - rtlefuse->eeprom_thermalmeter) :
- 			(rtlefuse->eeprom_thermalmeter - thermal_value);
+Found while adding the MT6983 (Dimensity 9000) GPU of the OnePlus Pad.
+
+I used an LLM-based coding assistant to help write and split this patch.
+I reviewed every change and tested it on the OnePlus Pad.
+---
+ drivers/pmdomain/mediatek/mtk-mfg-pmdomain.c | 2 +-
+ 1 file changed, 1 insertion(+), 1 deletion(-)
+
+diff --git a/drivers/pmdomain/mediatek/mtk-mfg-pmdomain.c b/drivers/pmdomain/mediatek/mtk-mfg-pmdomain.c
+index a52e71b3912a..e6e4be81016c 100644
+--- a/drivers/pmdomain/mediatek/mtk-mfg-pmdomain.c
++++ b/drivers/pmdomain/mediatek/mtk-mfg-pmdomain.c
+@@ -888,7 +888,7 @@ static int mtk_mfg_init_nvmem_provider(struct mtk_mfg *mfg)
+ 	config.dev = dev;
+ 	config.read_only = true;
+ 	config.priv = mfg;
+-	config.size = 4;
++	config.size = mfg->shared_mem_size;
+ 	config.word_size = 4;
  
--		if (delta >= TXSCALE_TABLE_SIZE)
--			delta = TXSCALE_TABLE_SIZE - 1;
-+		if (delta >= TXPWR_TRACK_TABLE_SIZE)
-+			delta = TXPWR_TRACK_TABLE_SIZE - 1;
- 
- 		/*7.1 The Final Power Index = BaseIndex + PowerIndexOffset*/
- 
+ 	nvdev = devm_nvmem_register(dev, &config);
 
 ---
-base-commit: b866fd20c9077c979a6269594f9cf7f77df09119
-change-id: 20261213-rtl8821ae-thermal-delta-d2cfbf4d8794
+base-commit: b9e6e52465c9671bf006314041a9f8fd5277f9b1
+change-id: 20261213-aries-mfg-nvmem-b155050b80d4
 
 Best regards,
--- 
-Maoyi Xie <maoyixie.tju@gmail.com>
+--  
+Venkat Yadlapati <venkat.yadlapati@yahoo.com>
 
