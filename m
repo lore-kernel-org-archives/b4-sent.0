@@ -1,71 +1,68 @@
 From: Maoyi Xie <maoyixie.tju@gmail.com>
-Date: Sun, 13 Dec 2026 14:45:35 +0800
-Subject: [PATCH 3/3] media: venus: pm_helpers: bound the payload loop by
- the array size
+Date: Sun, 13 Dec 2026 14:45:58 +0800
+Subject: [PATCH rtw-next] wifi: rtlwifi: rtl8821ae: fix the thermal delta
+ clamp
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261213-venus-bounds-v1-3-3e2c1921ffad@gmail.com>
-References: <20261213-venus-bounds-v1-0-3e2c1921ffad@gmail.com>
-In-Reply-To: <20261213-venus-bounds-v1-0-3e2c1921ffad@gmail.com>
-To: Vikash Garodia <vikash.garodia@oss.qualcomm.com>, 
- Dikshita Agarwal <dikshita.agarwal@oss.qualcomm.com>, 
- Bryan O'Donoghue <bod@kernel.org>
-Cc: Maoyi Xie <maoyixie.tju@gmail.com>, 
- Dmitry Baryshkov <dmitry.baryshkov@oss.qualcomm.com>, 
- Stanimir Varbanov <stanimir.k.varbanov@gmail.com>, 
- Praveen Kakkolangara <praveen.kakkolangara@aumovio.com>, 
- Mauro Carvalho Chehab <mchehab@kernel.org>, linux-arm-msm@vger.kernel.org, 
- linux-media@vger.kernel.org
+Message-Id: <20261213-rtl8821ae-thermal-delta-v1-1-e5c11bce8f87@gmail.com>
+X-B4-Tracking: v=1; b=H4sIACU/HmsC/3WNzQ7CIBCEX6XZs5sINoq+iumBn0UwiGZBbdL03
+ QU9e5yZb2YWKMSRCpyGBZhescR7bkJsBrBB5wthdE2D3Mq9kGKHXJNSUmjCGohvOqGjVDU6ab3
+ xo1OH4wit/WDycf4un4HrGzPNFaZfUp7mSrb24c4aXQgN62xDt/5ddAzW9QNQ0zCQtAAAAA==
+X-Change-ID: 20261213-rtl8821ae-thermal-delta-d2cfbf4d8794
+To: Ping-Ke Shih <pkshih@realtek.com>
+Cc: Maoyi Xie <maoyixie.tju@gmail.com>, linux-wireless@vger.kernel.org
 X-Mailer: b4 0.15.2
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1797144332; l=1668;
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1797144357; l=1654;
  i=maoyixie.tju@gmail.com; s=20261205; h=from:subject:message-id;
- bh=1QUir+RzOoaQT0qVOBuHQpHy6hVl+ds1Lg2WgpXS4hk=;
- b=tfeHHRN+OjQxuB4vvCznosMUZkIZizmeIg9CHT0d+SDOa0y/LJa/EUFryWioIfN+YSpm1mnoi
- ah3Au0RiC/MB8Liqy8J769W/f99hNC8Osus/sarQxvLYRysaJXXdLnq
+ bh=RLkL9Jz3E0vgSn5TxKAeFO75bQsoAG5aAxh2B1HLZAw=;
+ b=g1ZmvAzdC81neodHbkaqqyAqt8Mq3nZklktvgCuP+UjKSiQ84Mt1uYUG75DXX0+E4F0drnkNy
+ cmaqfaZTE5wADYJirs+WiyGLygvA1ZTXlhKy0Qyl9WWcHp27160/4hW
 X-Developer-Key: i=maoyixie.tju@gmail.com; a=ed25519;
  pk=ydzJ0f1uQvj5L6EhJ06HNQgqdJc9AbK3VpVFt+TW8R8=
 X-Endpoint-Received: by B4 Relay for maoyixie.tju@gmail.com/20261205 with auth_id=1755
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-load_scale_v4() reads inst->payloads[], which has 32 entries, up to
-inst->num_input_bufs. On HFI v4, when the firmware asks for more than
-32 input buffers, VIDIOC_REQBUFS fails, but num_input_bufs keeps that
-count. Freeing the buffers of the failed request releases the session,
-and the loop then reads past the array.
+rtl8821ae_dm_txpower_tracking_callback_thermalmeter() limits the
+thermal delta to TXSCALE_TABLE_SIZE - 1 (36). The delta swing tables
+it indexes have only TXPWR_TRACK_TABLE_SIZE (30) entries. A delta of
+30 to 36 reads past the tables.
 
-Stop the loop at the end of the array.
+Use TXPWR_TRACK_TABLE_SIZE, as the RTL8812AE path does.
 
-Found with a CodeQL-based static analysis tool. Reproduced in a
-userspace harness under UBSan and AddressSanitizer. Not tested on
+Found with a CodeQL-based static analysis tool that we are developing.
+Reproduced in a userspace harness under AddressSanitizer. Not tested on
 hardware.
 
-Fixes: fd1ee315dcd4 ("media: venus: cache vb payload to be used by clock scaling")
-Cc: stable@vger.kernel.org
-Co-developed-by: Praveen Kakkolangara <praveen.kakkolangara@aumovio.com>
-Signed-off-by: Praveen Kakkolangara <praveen.kakkolangara@aumovio.com>
+Fixes: 21e4b0726dc6 ("rtlwifi: rtl8821ae: Move driver from staging to regular tree")
 Signed-off-by: Maoyi Xie <maoyixie.tju@gmail.com>
 ---
 I used an LLM to help write the harness and this patch.
 ---
- drivers/media/platform/qcom/venus/pm_helpers.c | 3 ++-
- 1 file changed, 2 insertions(+), 1 deletion(-)
+ drivers/net/wireless/realtek/rtlwifi/rtl8821ae/dm.c | 4 ++--
+ 1 file changed, 2 insertions(+), 2 deletions(-)
 
-diff --git a/drivers/media/platform/qcom/venus/pm_helpers.c b/drivers/media/platform/qcom/venus/pm_helpers.c
-index e88e66be4f6d..bcd199f94907 100644
---- a/drivers/media/platform/qcom/venus/pm_helpers.c
-+++ b/drivers/media/platform/qcom/venus/pm_helpers.c
-@@ -1243,7 +1243,8 @@ static int load_scale_v4(struct venus_inst *inst)
- 	struct dev_pm_opp *opp;
- 	int i, ret = 0;
+diff --git a/drivers/net/wireless/realtek/rtlwifi/rtl8821ae/dm.c b/drivers/net/wireless/realtek/rtlwifi/rtl8821ae/dm.c
+index 0e8547a29f0a..a2471b7e7450 100644
+--- a/drivers/net/wireless/realtek/rtlwifi/rtl8821ae/dm.c
++++ b/drivers/net/wireless/realtek/rtlwifi/rtl8821ae/dm.c
+@@ -2117,8 +2117,8 @@ void rtl8821ae_dm_txpower_tracking_callback_thermalmeter(
+ 			(thermal_value - rtlefuse->eeprom_thermalmeter) :
+ 			(rtlefuse->eeprom_thermalmeter - thermal_value);
  
--	for (i = 0; i < inst->num_input_bufs; i++)
-+	for (i = 0; i < min_t(unsigned int, inst->num_input_bufs,
-+			      ARRAY_SIZE(inst->payloads)); i++)
- 		filled_len = max(filled_len, inst->payloads[i]);
+-		if (delta >= TXSCALE_TABLE_SIZE)
+-			delta = TXSCALE_TABLE_SIZE - 1;
++		if (delta >= TXPWR_TRACK_TABLE_SIZE)
++			delta = TXPWR_TRACK_TABLE_SIZE - 1;
  
- 	if (inst->session_type == VIDC_SESSION_TYPE_DEC && !filled_len)
+ 		/*7.1 The Final Power Index = BaseIndex + PowerIndexOffset*/
+ 
 
+---
+base-commit: b866fd20c9077c979a6269594f9cf7f77df09119
+change-id: 20261213-rtl8821ae-thermal-delta-d2cfbf4d8794
+
+Best regards,
 -- 
-2.34.1
+Maoyi Xie <maoyixie.tju@gmail.com>
 
