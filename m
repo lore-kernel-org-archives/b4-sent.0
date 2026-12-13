@@ -1,97 +1,64 @@
-From: Suyuan Wang <shyckless@gmail.com>
-Date: Sun, 13 Dec 2026 16:33:58 +0000
-Subject: [PATCH v2 2/2] ASoC: Intel: sof_es8336: Release the headphone GPIO
+From: Slava Birin <slavabirin1@yandex.ru>
+Subject: [PATCH v2 0/2] platform/asus: asus-wmi: Rename PM callbacks and
+ restore battery charge threshold
+Date: Sun, 13 Dec 2026 17:49:15 +0100
+Message-Id: <20261213-asus-wmi-restore-charge-threshold-v2-0-0d87da032862@yandex.ru>
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261213-sof-es8336-v2-2-fb49e8b15276@gmail.com>
-References: <20261213-sof-es8336-v2-0-fb49e8b15276@gmail.com>
-In-Reply-To: <20261213-sof-es8336-v2-0-fb49e8b15276@gmail.com>
-To: broonie@kernel.org, kai.vehmanen@linux.intel.com, 
- peter.ujfalusi@linux.intel.com, yung-chuan.liao@linux.intel.com, 
- cezary.rojewski@intel.com, liam.r.girdwood@linux.intel.com
-Cc: pierre-louis.bossart@linux.dev, mchehab@kernel.org, perex@perex.cz, 
- linux-sound@vger.kernel.org, tgaraev653@gmail.com, 
- linux-kernel@vger.kernel.org, tiwai@suse.com
+X-B4-Tracking: v=1; b=H4sIAAAAAAAC/5WOTQ6CMBBGr0Jm7RhaiYIr72FY9Ge0Y5SaFhBCu
+ LstnsDlm7y8bxaIFJginIsFAo0c2XcJ5K4A41R3J2SbGGQpj0KKA6o4RPy8GAPF3gfCpIWk9S4
+ dnH9aVNKW2pha2EZD6rwD3XjaNq7tj+OgH2T6HM6G45yatydGkb1/9kaBApuTqjRJVdumusyqs
+ zTtwwDtuq5fW+pGK+QAAAA=
+X-Change-ID: 20261213-asus-wmi-restore-charge-threshold-a2d0bcc81d9b
+To: Corentin Chary <corentin.chary@gmail.com>, 
+ "Luke D. Jones" <luke@ljones.dev>, Denis Benato <denis.benato@linux.dev>
+Cc: platform-driver-x86@vger.kernel.org, linux-kernel@vger.kernel.org, 
+ Slava Birin <slavabirin1@yandex.ru>
 X-Mailer: b4 0.15.2
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1797179637; l=2396;
- i=shyckless@gmail.com; s=default; h=from:subject:message-id;
- bh=sKfVIoPh3GD0i7Sp+e49nVY9IDgNc3q42wireU9umeI=;
- b=tCEr9ySFjDqin+0mUri1u7vl1HjcUK1W6jWl/PGyeub53ArMb+Sl05z0yoQl5D7auChHXlszr
- VDLyOudJnsaADYbYJsD5ChCd+Wkd+bK5RvUxvdCx5DxeoZbihpex7p5
-X-Developer-Key: i=shyckless@gmail.com; a=ed25519;
- pk=pMtccVGiWES3bV+7YBFuBclkvq2n2HBHQ5azaBrK2lY=
-X-Endpoint-Received: by B4 Relay for shyckless@gmail.com/default with auth_id=1498
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1797180555; l=1488;
+ i=slavabirin1@yandex.ru; s=20261208; h=from:subject:message-id;
+ bh=THEE014nAZgpNGoDbe/TkXjvFizltNun8rcQJ395wF8=;
+ b=3jFpArm3BNtzdP5qCQGswfglfZDju5eUofRvX7soDz9IEApMgJ9gF1pAwtCc209XDMJIKAmnL
+ fN34WmnsejjB6pyN3r+VjJmYWEk6AFLqWYFoIf1q56zHtZZxHf+qZHD
+X-Developer-Key: i=slavabirin1@yandex.ru; a=ed25519;
+ pk=lCMJTKIqpFN0JekBqI0LyzjdOZEYZxVJ4VIx403ESMA=
+X-Endpoint-Received: by B4 Relay for slavabirin1@yandex.ru/20261208 with auth_id=1794
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-From: Suyuan Wang <stevewong@hust.edu.cn>
+Rename the legacy asus_hotk_* dev_pm_ops callbacks in asus-wmi to
+asus_wmi_* (as they manage power management for the entire driver, not
+just hotkeys), and restore the cached battery charge control threshold
+(ASUS_WMI_DEVID_RSOC) in asus_wmi_restore() after hibernation.
 
-sof_es8336_probe() gets two GPIOs with gpiod_get_optional(), one for
-the speakers and one for the headphone. Only the speakers GPIO is
-released again:
-
- - if getting the headphone GPIO fails, the speakers GPIO is not put,
- - if snd_soc_register_card() fails, the headphone GPIO is not
-   put,
- - sof_es8336_remove() puts the speakers GPIO but not the headphone
-   GPIO.
-
-Since the headphone GPIO stays requested after an unbind, a later probe
-cannot request it again.
-
-Put both GPIOs on the probe error paths and in remove().
-
-Found with a static analysis tool and checked by hand.
-
-Fixes: 6e1ff1459e00 ("ASoC: Intel: sof_es8336: support a separate gpio to control headphone")
-Co-developed-by: Kaixuan Li <kaixuan.li@ntu.edu.sg>
-Signed-off-by: Kaixuan Li <kaixuan.li@ntu.edu.sg>
-Signed-off-by: Suyuan Wang <stevewong@hust.edu.cn>
+Signed-off-by: Slava Birin <slavabirin1@yandex.ru>
 ---
- sound/soc/intel/boards/sof_es8336.c | 10 +++++++---
- 1 file changed, 7 insertions(+), 3 deletions(-)
+Changes in v2:
+- Add patch 1/2 renaming asus_hotk_{thaw,resume,restore,prepare}() to
+  asus_wmi_{thaw,resume,restore,prepare}() (suggested by Denis Benato).
+- Update patch 2/2 to apply on top of asus_wmi_restore() and clarify in
+  the commit message that normal suspend and poweroff retain the
+  threshold while hibernation (S4) resets it.
+- Link to v1: https://patch.msgid.link/20261213-asus-wmi-restore-charge-threshold-v1-1-97a4be2a8d94@yandex.ru
 
-diff --git a/sound/soc/intel/boards/sof_es8336.c b/sound/soc/intel/boards/sof_es8336.c
-index 5b580e0eb304..26919c2dc745 100644
---- a/sound/soc/intel/boards/sof_es8336.c
-+++ b/sound/soc/intel/boards/sof_es8336.c
-@@ -761,7 +761,7 @@ static int sof_es8336_probe(struct platform_device *pdev)
- 	if (IS_ERR(priv->gpio_headphone)) {
- 		ret = dev_err_probe(dev, PTR_ERR(priv->gpio_headphone),
- 				    "could not get headphone-enable GPIO\n");
--		goto err_put_codec;
-+		goto err_put_speakers;
- 	}
- 
- 	INIT_LIST_HEAD(&priv->hdmi_pcm_list);
-@@ -777,13 +777,16 @@ static int sof_es8336_probe(struct platform_device *pdev)
- 
- 	ret = snd_soc_register_card(card);
- 	if (ret) {
--		gpiod_put(priv->gpio_speakers);
- 		dev_err(dev, "snd_soc_register_card failed: %d\n", ret);
--		goto err_put_codec;
-+		goto err_put_headphone;
- 	}
- 	platform_set_drvdata(pdev, &sof_es8336_card);
- 	return 0;
- 
-+err_put_headphone:
-+	gpiod_put(priv->gpio_headphone);
-+err_put_speakers:
-+	gpiod_put(priv->gpio_speakers);
- err_put_codec:
- 	device_remove_software_node(priv->codec_dev);
- 	put_device(codec_dev);
-@@ -798,6 +801,7 @@ static void sof_es8336_remove(struct platform_device *pdev)
- 	snd_soc_unregister_card(card);
- 	flush_delayed_work(&priv->pcm_pop_work);
- 	gpiod_put(priv->gpio_speakers);
-+	gpiod_put(priv->gpio_headphone);
- 	device_remove_software_node(priv->codec_dev);
- 	put_device(priv->codec_dev);
- }
+To: Corentin Chary <corentin.chary@gmail.com>
+To: "Luke D. Jones" <luke@ljones.dev>
+To: Denis Benato <denis.benato@linux.dev>
+Cc: platform-driver-x86@vger.kernel.org
+Cc: linux-kernel@vger.kernel.org
 
--- 
-2.34.1
+---
+Slava Birin (2):
+      platform/asus: asus-wmi: Rename asus_hotk_* PM callbacks to asus_wmi_*
+      platform/asus: asus-wmi: Restore battery charge threshold after hibernation
+
+ drivers/platform/asus/asus-wmi.c | 23 ++++++++++++++---------
+ 1 file changed, 14 insertions(+), 9 deletions(-)
+---
+base-commit: efc310878106a5fa976603093814b63d6ac26fb9
+change-id: 20261213-asus-wmi-restore-charge-threshold-a2d0bcc81d9b
+
+Best regards,
+--  
+Slava Birin <slavabirin1@yandex.ru>
 
