@@ -1,93 +1,90 @@
-From: Slava Birin <slavabirin1@yandex.ru>
-Date: Sun, 13 Dec 2026 01:59:20 +0100
-Subject: [PATCH] KVM: x86/xen: Use HRTIMER_MODE_ABS for Xen timer
+From: Lorenzo Golluscio <gollusciolorenzo@gmail.com>
+Subject: [PATCH v4 0/2] clk: Migrate orphan counts directly when
+ reparenting
+Date: Sun, 13 Dec 2026 02:13:45 +0100
+Message-Id: <20261213-clk-orphan-reparent-unprepared-v4-0-da71f7f604e7@gmail.com>
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261213-kvm-xen-use-soft-hrtimer-mode-v1-1-365020da8258@yandex.ru>
-X-B4-Tracking: v=1; b=H4sIAAAAAAAC/yXMSw6CMBAA0KuQWTuJLQE/VzEsKkxlNG3NTCEkh
- LtbcPk2bwUlYVK4VysIzaycYoE5VdCPLr4IeSgGe7atsabGzxxwoYiTEmryGUfJHEgwpIHwcmu
- v3tumdq6BcnyFPC/H/+j+1un5pj7vKWzbDyvhCBKBAAAA
-X-Change-ID: 20261213-kvm-xen-use-soft-hrtimer-mode-7968ff253aa5
-To: David Woodhouse <dwmw2@infradead.org>, Paul Durrant <paul@xen.org>, 
- Sean Christopherson <seanjc@google.com>, 
- Paolo Bonzini <pbonzini@redhat.com>, Thomas Gleixner <tglx@kernel.org>, 
- Ingo Molnar <mingo@redhat.com>, Borislav Petkov <bp@alien8.de>, 
- Dave Hansen <dave.hansen@linux.intel.com>, x86@kernel.org, 
- "H. Peter Anvin" <hpa@zytor.com>, 
- Sebastian Andrzej Siewior <bigeasy@linutronix.de>, 
- Clark Williams <clrkwllms@kernel.org>, Steven Rostedt <rostedt@goodmis.org>
-Cc: kvm@vger.kernel.org, linux-kernel@vger.kernel.org, 
- linux-rt-devel@lists.linux.dev, 
- syzbot+e42793f1299e53beb2ee@syzkaller.appspotmail.com, 
- Slava Birin <slavabirin1@yandex.ru>
-X-Mailer: b4 0.15.2
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1797123560; l=2220;
- i=slavabirin1@yandex.ru; s=20261208; h=from:subject:message-id;
- bh=U3bGnd7AuiF6M/N1NCOl/wMEKAPQDgRbbRlBA8ot3bE=;
- b=Oq+ZglEb+8U4L3+LiApfLI5vVBhpEpY7EvFosnr8pf65Gu2wz2K+Ce3ZkaS+7D1RwT1QQq+By
- RJYZ22s7s2pCmKwDTIOnvuEILmmvka7IC8ModedIUUmmQhnEyWoOvBl
-X-Developer-Key: i=slavabirin1@yandex.ru; a=ed25519;
- pk=lCMJTKIqpFN0JekBqI0LyzjdOZEYZxVJ4VIx403ESMA=
-X-Endpoint-Received: by B4 Relay for slavabirin1@yandex.ru/20261208 with auth_id=1794
+X-B4-Tracking: v=1; b=H4sIAEnxHWsC/43Ou27DMAwF0F8JNIeFSLnKY+p/FBkkik6Uh21Ij
+ pEi8L9XjhejS7rxgsS5fKosKUpW+9VTJRlijm1TQrVeKT655igQQ8mKNFkkbYGvF2hTV3aQpHN
+ Jmh7uTTfPAYxHCsbYauONKkhZ1PHxKvg+zDnf/Vm4n9Tp4hRz36af1wcDTnf/LhsQEGr/WYmgO
+ GL9dby5eP3g9qamsoGW3PYtR6Ah7Cwy7tgyu7+cWXCo33KmcBR4I16TIcIlN47jL270+Id8AQA
+ A
+X-Change-ID: 20261206-clk-orphan-reparent-unprepared-3b12d33647b3
+To: Stephen Boyd <sboyd@kernel.org>, Brian Masney <bmasney+clk@redhat.com>, 
+ Jerome Brunet <jbrunet+clk@baylibre.com>
+Cc: Brian Masney <masneyb@kernel.org>, Jerome Brunet <jbrunet@baylibre.com>, 
+ linux-clk@vger.kernel.org, Lorenzo Golluscio <gollusciolorenzo@gmail.com>
+X-Mailer: b4 0.16.0
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1797124425; l=2859;
+ i=gollusciolorenzo@gmail.com; s=default; h=from:subject:message-id;
+ bh=8iP5XdunraJRwbgf+P8tTSiYKe7e4QMmLNSi78TstCM=;
+ b=c/13ngld2WLR7Hfzf+OkgeVZKYNnQ40x8gRcM9m1WGUvXqpF2RqMexAnmzzoW0HC1R6ryf8f2
+ nDR7/JbmBNiBYlLCVjNEJcMK4ULB6K4dC0keiQRRT5P7V7RXu7FjOAv
+X-Developer-Key: i=gollusciolorenzo@gmail.com; a=ed25519;
+ pk=vjvEHm9EM/iCs/65F4jmg3XrFaZZvYGvZQRkjy5izFE=
+X-Endpoint-Received: by B4 Relay for gollusciolorenzo@gmail.com/default with auth_id=1767
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-xen_timer_callback() calls kvm_xen_set_evtchn_fast(), which acquires
-gpc->lock via read_lock_irqsave(). Under PREEMPT_RT, rwlock_t is a
-sleeping lock and cannot be acquired from hardirq context, triggering:
+clk_core_reparent_orphans_nolock() currently uses __clk_set_parent_before()
+and __clk_set_parent_after(), which are built for hardware parent switches
+(keeping an old parent running, holding the clock across ops->set_parent(),
+and handling CLK_OPS_PARENT_ENABLE). None of that applies when reparenting
+an orphan whose old_parent is NULL and where no clk_ops run on the orphan;
+calling those helpers needlessly prepares and enables the newly registered
+parent for unprepared CLK_OPS_PARENT_ENABLE orphans and transiently enables
+it for prepared-only orphans.
 
-  BUG: sleeping function called from invalid context at kernel/locking/spinlock_rt.c:248
+Patch 1/2 replaces the __clk_set_parent_before()/_after() calls with direct
+prepare/enable count migration and clk_reparent() under clk_enable_lock().
+Patch 2/2 adds KUnit tests in drivers/clk/clk_test.c covering unprepared,
+prepared-only, and prepared+enabled CLK_OPS_PARENT_ENABLE orphans.
 
-Use HRTIMER_MODE_ABS instead of HRTIMER_MODE_ABS_HARD so that the timer
-callback runs in softirq context on PREEMPT_RT (matching the Hyper-V
-stimer and PIT timers), while preserving hardirq execution on non-RT
-kernels.
+Verified on Qualcomm SM8750 (OnePlus Pad 3) and with
+./tools/testing/kunit/kunit.py run --kunitconfig=drivers/clk/.kunitconfig
+(154 tests: 150 passed, 4 skipped, 0 failed).
 
-Reported-by: syzbot+e42793f1299e53beb2ee@syzkaller.appspotmail.com
-Closes: https://syzkaller.appspot.com/bug?extid=e42793f1299e53beb2ee
-Fixes: 77c9b9dea4fb ("KVM: x86/xen: Use fast path for Xen timer delivery")
-Signed-off-by: Slava Birin <slavabirin1@yandex.ru>
----
- arch/x86/kvm/xen.c | 6 +++---
- 1 file changed, 3 insertions(+), 3 deletions(-)
-
-diff --git a/arch/x86/kvm/xen.c b/arch/x86/kvm/xen.c
-index 6aa00f746..952e9cc2c 100644
---- a/arch/x86/kvm/xen.c
-+++ b/arch/x86/kvm/xen.c
-@@ -307,7 +307,7 @@ static void kvm_xen_start_timer(struct kvm_vcpu *vcpu, u64 guest_abs,
- 	else
- 		hrtimer_start(&vcpu->arch.xen.timer,
- 			      ktime_add_ns(kernel_now, delta),
--			      HRTIMER_MODE_ABS_HARD);
-+			      HRTIMER_MODE_ABS);
- }
- 
- static void kvm_xen_stop_timer(struct kvm_vcpu *vcpu)
-@@ -1294,7 +1294,7 @@ int kvm_xen_vcpu_get_attr(struct kvm_vcpu *vcpu, struct kvm_xen_vcpu_attr *data)
- 		 */
- 		if (vcpu->arch.xen.timer_expires)
- 			hrtimer_start_expires(&vcpu->arch.xen.timer,
--					      HRTIMER_MODE_ABS_HARD);
-+					      HRTIMER_MODE_ABS);
- 
- 		r = 0;
- 		break;
-@@ -2371,7 +2371,7 @@ void kvm_xen_init_vcpu(struct kvm_vcpu *vcpu)
- 
- 	timer_setup(&vcpu->arch.xen.poll_timer, cancel_evtchn_poll, 0);
- 	hrtimer_setup(&vcpu->arch.xen.timer, xen_timer_callback, CLOCK_MONOTONIC,
--		      HRTIMER_MODE_ABS_HARD);
-+		      HRTIMER_MODE_ABS);
- 
- 	kvm_gpc_init(&vcpu->arch.xen.runstate_cache, vcpu->kvm);
- 	kvm_gpc_init(&vcpu->arch.xen.runstate2_cache, vcpu->kvm);
+Tooling note: patch formatting, KUnit test drafting, and upstream linux-next
+verification were assisted by Antigravity (Gemini 4 Neon).
 
 ---
-base-commit: 651456dcd86b1c066076ab895490e8557e2dcf9e
-change-id: 20261213-kvm-xen-use-soft-hrtimer-mode-7968ff253aa5
+Changes in v4:
+- Drop __clk_set_parent_before()/_after() from
+  clk_core_reparent_orphans_nolock() and migrate prepare/enable counts
+  directly with clk_core_prepare(), clk_core_enable(), and clk_reparent().
+  (Jerome Brunet)
+- Drop Brian Masney's Reviewed-by on patch 1/2 due to the rework.
+- Update the prepared-only KUnit test to expect zero parent enable/disable
+  calls, and use a KUnit cleanup action for clk_disable_unprepare().
+- Link to v3: https://patch.msgid.link/20261210-clk-orphan-reparent-unprepared-v3-0-2dc7eb023221@gmail.com
+
+Changes in v3:
+- Rename the callback counters to *_calls, use a KUnit cleanup action
+  for clk_unprepare(), and expect one enable and one disable call.
+  (Brian Masney)
+- Link to v2: https://patch.msgid.link/20261208-clk-orphan-reparent-unprepared-v2-0-d961c19c6cca@gmail.com
+
+Changes in v2:
+- Add a comment on the if/else in clk_core_reparent_orphans_nolock().
+  (Brian Masney)
+- Add a separate KUnit test patch (clk-orphan-parent-enable-test).
+  (Brian Masney)
+- Link to v1: https://patch.msgid.link/20261206-clk-orphan-reparent-unprepared-v1-1-fb54ee1ea2c0@gmail.com
+
+---
+Lorenzo Golluscio (2):
+      clk: Migrate orphan counts directly when reparenting
+      clk: tests: Add orphan reparenting tests for CLK_OPS_PARENT_ENABLE
+
+ drivers/clk/clk.c      |  25 +++--
+ drivers/clk/clk_test.c | 242 +++++++++++++++++++++++++++++++++++++++++++++++++
+ 2 files changed, 258 insertions(+), 9 deletions(-)
+---
+base-commit: 29beb21c21ada7207692b2d69fc58dcd15dab6e9
+change-id: 20261206-clk-orphan-reparent-unprepared-3b12d33647b3
 
 Best regards,
 --  
-Slava Birin <slavabirin1@yandex.ru>
+Lorenzo Golluscio <gollusciolorenzo@gmail.com>
 
