@@ -1,11 +1,10 @@
 From: tsubaki39 <tsubakui39@gmail.com>
-Date: Sun, 13 Dec 2026 19:30:39 +0800
-Subject: [PATCH 3/4] platform/x86: bitland-mifs-wmi: Split out MIFS WMI
- events driver
+Date: Sun, 13 Dec 2026 19:30:40 +0800
+Subject: [PATCH 4/4] platform/x86: Add Huaqin HQWI platform profile driver
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261213-huaqin-hqwi-tm2127-v1-3-1b315d8dd4db@gmail.com>
+Message-Id: <20261213-huaqin-hqwi-tm2127-v1-4-1b315d8dd4db@gmail.com>
 References: <20261213-huaqin-hqwi-tm2127-v1-0-1b315d8dd4db@gmail.com>
 In-Reply-To: <20261213-huaqin-hqwi-tm2127-v1-0-1b315d8dd4db@gmail.com>
 To: Mingyou Chen <qby140326@gmail.com>, 
@@ -18,849 +17,394 @@ Cc: Armin Wolf <W_Armin@gmx.de>, platform-driver-x86@vger.kernel.org,
  linux-kernel@vger.kernel.org, linux-hwmon@vger.kernel.org, 
  linux-doc@vger.kernel.org, tsubaki39 <tsubakui39@gmail.com>
 X-Mailer: b4 0.15.2
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1797161464; l=28316;
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1797161464; l=13249;
  i=tsubakui39@gmail.com; s=20261212; h=from:subject:message-id;
- bh=mGfTkBcKKDAXBRMAPjiJiICzN8T2b7q56k1HFKg9za0=;
- b=pAsvJXyk8A6y+TGLnvNEHZ1gs/cqIAF4J5IcpmiEHzZSnb2GFWMaYvjE3o16uQLVdj/TS8o3f
- Rj5GZmlnHLhBbSROaJEYxN5ZlrmtKbgLV8Jn/HYEp1odB1xBLAFdzIU
+ bh=dWWiGxJ7h7SsYarNT0XFNXsVNz3iRwb9GqjIJXRAtYo=;
+ b=UIBE0J+ESPD9cdEDgDxfeg3M2KxHwuNgtEdryPZE28b2fbdltoqaSeLiq3E6R1Gj5ikwLYq7i
+ DpFCdtSt1ZVAu4w2DJeui+5rg47cwRQfpcb+WoBFhHrYoMW8VfW42xo
 X-Developer-Key: i=tsubakui39@gmail.com; a=ed25519;
  pk=7zM5m4NvzHr0rwn6qxLwkStlbQSHVjPH3QS34kFPSQ4=
 X-Endpoint-Received: by B4 Relay for tsubakui39@gmail.com/20261212 with auth_id=1857
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-The MIFS WMI event GUID (46C93E13-EE9B-4262-8488-563BCA757FEF) is also
-present on laptops that control platform profiles through a different
-WMI interface.
+On the TIMI A29R (TM2127, BIOS RMATG5B2P0606), platform profiles are
+controlled through the Huaqin HQWI WMI interface
+(657B6048-310C-4A90-A211-10A17922A0AF) instead of Bitland MIFS.
+Method 9 (SetPerformanceMode) accepts an ASCII digit string ("0" for
+performance, "1" for balanced, "2" for low-power), writes STNM in the
+EC, and calls NTDP. There is no WMI getter, so the current mode is
+read via EC method FUNR(0x16), and Fn+K changes arrive on the shared
+MIFS WMI event GUID (event ID 0x16).
 
-Move the event device, sparse keymap, and notifier chain out of
-bitland-mifs-wmi into a shared mifs-wmi-events module exporting
-devm_mifs_wmi_register_notifier() under the MIFS_WMI_EVENTS namespace.
-Keep the "Bitland MIFS WMI hotkeys" input device name to avoid
-breaking existing userspace rules, and update the WMI device
-documentation accordingly.
+Add a platform_profile driver for this interface along with WMI device
+documentation, gated on a DMI match and the presence of EC methods
+ECRD, ECWT, FUNR, and NTDP since the HQWI GUID alone does not identify
+method 9 or mode values. Read back FUNR(0x16) after setting a mode
+because WM01 returns the same success string even when it skips the EC
+write, and subscribe to MIFS_WMI_PROFILE_CHANGED via mifs-wmi-events
+for Fn+K notifications.
 
 Signed-off-by: tsubaki39 <tsubakui39@gmail.com>
 ---
- Documentation/wmi/devices/bitland-mifs-wmi.rst |   7 +-
- MAINTAINERS                                    |   1 +
- drivers/platform/x86/Kconfig                   |   8 +-
- drivers/platform/x86/Makefile                  |   1 +
- drivers/platform/x86/bitland-mifs-wmi.c        | 276 +---------------------
- drivers/platform/x86/mifs-wmi-events.c         | 303 +++++++++++++++++++++++++
- drivers/platform/x86/mifs-wmi-events.h         |  24 ++
- 7 files changed, 349 insertions(+), 271 deletions(-)
+ Documentation/wmi/devices/huaqin-hqwi-wmi.rst |  76 ++++++++++
+ MAINTAINERS                                   |   7 +
+ drivers/platform/x86/Kconfig                  |  15 ++
+ drivers/platform/x86/Makefile                 |   1 +
+ drivers/platform/x86/huaqin-hqwi-wmi.c        | 208 ++++++++++++++++++++++++++
+ 5 files changed, 307 insertions(+)
 
-diff --git a/Documentation/wmi/devices/bitland-mifs-wmi.rst b/Documentation/wmi/devices/bitland-mifs-wmi.rst
-index 27c3fd24827..39b4e98d0e6 100644
---- a/Documentation/wmi/devices/bitland-mifs-wmi.rst
-+++ b/Documentation/wmi/devices/bitland-mifs-wmi.rst
-@@ -154,9 +154,10 @@ The following Command IDs know to be used on some models:
- WMI Events (HID_EVENT20)
- ========================
- 
--The driver listens for events from the ``HID_EVENT20`` class
--(GUID: ``{46c93e13-ee9b-4262-8488-563bca757fef}``). These events are triggered
--by hotkeys or system state changes (e.g., plugging in AC power).
-+The ``mifs-wmi-events`` driver listens for events from the ``HID_EVENT20`` class
-+(GUID: ``{46c93e13-ee9b-4262-8488-563bca757fef}``) and forwards notifications to
-+subscribed control drivers such as ``bitland-mifs-wmi``. These events are
-+triggered by hotkeys or system state changes (e.g., plugging in AC power).
- 
- Event Structure
- ---------------
+diff --git a/Documentation/wmi/devices/huaqin-hqwi-wmi.rst b/Documentation/wmi/devices/huaqin-hqwi-wmi.rst
+new file mode 100644
+index 00000000000..a46928cc422
+--- /dev/null
++++ b/Documentation/wmi/devices/huaqin-hqwi-wmi.rst
+@@ -0,0 +1,76 @@
++.. SPDX-License-Identifier: GPL-2.0-or-later
++
++=====================================================
++Huaqin HQWI platform profile driver (huaqin-hqwi-wmi)
++=====================================================
++
++Introduction
++============
++
++Some Huaqin-built laptops (such as the TIMI A29R / TM2127) control
++platform profiles through the Huaqin HQWI WMI interface together with EC
++control methods. Because the HQWI GUID does not indicate which methods
++or mode encodings a model supports, the driver matches supported systems
++via DMI.
++
++WMI interface description
++=========================
++
++The WMI interface description can be decoded from the embedded binary MOF (bmof)
++data using the `bmfdec <https://github.com/pali/bmfdec>`_ utility:
++
++::
++
++  [WMI, Dynamic, Provider("WmiProv"), Locale("MS\\0x409"), Description("Class used to send HQ wmi request"), guid("657B6048-310C-4a90-A211-10A17922A0AF")]
++  class HQWmiCommonInterface {
++    [key, read] string InstanceName;
++    [read] boolean Active;
++
++    [WmiMethodId(1), Implemented, Description("Method used to send HQ wmi request")] void ChangeBootOption([in] string req, [out] string ret);
++    [WmiMethodId(2), Implemented, Description("Method used to send HQ wmi request")] void LoadDefault([in] string req, [out] string ret);
++    [WmiMethodId(3), Implemented, Description("Method used to send HQ wmi request")] void S5RTCWakeEnable([in] string req, [out] string ret);
++    [WmiMethodId(4), Implemented, Description("Method used to send HQ wmi request")] void EnablePXEBoot([in] string req, [out] string ret);
++    [WmiMethodId(5), Implemented, Description("Method used to send HQ wmi request")] void LoadDefaultKey([in] string req, [out] string ret);
++    [WmiMethodId(6), Implemented, Description("Method used to send HQ wmi request")] void ClearKey([in] string req, [out] string ret);
++    [WmiMethodId(7), Implemented, Description("Method used to send HQ wmi request")] void SetOOBTestMode([in] string req, [out] string ret);
++    [WmiMethodId(8), Implemented, Description("Method used to send HQ wmi request")] void ClearOOBTestMode([in] string req, [out] string ret);
++    [WmiMethodId(9), Implemented, Description("Method used to set performance mode")] void SetPerformanceMode([in] string req, [out] string ret);
++    [WmiMethodId(10), Implemented, Description("Method used to set wifi country code")] void WifiCountryCode([in] string req, [out] string ret);
++    [WmiMethodId(11), Implemented, Description("Method used to set shipping country code")] void ShippingCountryCode([in] string req, [out] string ret);
++  };
++
++WMI method SetPerformanceMode()
++-------------------------------
++
++Takes an ASCII digit string for the target profile, writes ``STNM`` in
++the EC via ``ECWT``, and calls ``NTDP``:
++
+++-------+------------------+
++| Input | Platform profile |
+++=======+==================+
++| ``0`` | ``performance``  |
+++-------+------------------+
++| ``1`` | ``balanced``     |
+++-------+------------------+
++| ``2`` | ``low-power``    |
+++-------+------------------+
++
++The method returns the same success string even if it skips the EC
++write, so callers must read back the EC state to verify the change.
++
++EC state and notifications
++==========================
++
++HQWI provides no getter; the active mode is read from EC method
++``FUNR(0x16)`` (which reads ``STNM`` via ``ECRD``). Profile changes made
++with ``Fn+K`` are reported through ``mifs-wmi-events`` (``HID_EVENT20``,
++event ID ``0x16``).
++
++Reverse-Engineering
++===================
++
++.. warning:: Invoking undocumented HQWI or EC methods may modify BIOS
++             settings or cause unwanted side effects.
++
++Method behavior, EC dependencies, and mode values were determined by
++disassembling the ACPI DSDT and SSDT tables with ACPICA (``iasl``).
 diff --git a/MAINTAINERS b/MAINTAINERS
-index ba7650cb86b..4aa6e8e2114 100644
+index 4aa6e8e2114..5bfc782656e 100644
 --- a/MAINTAINERS
 +++ b/MAINTAINERS
-@@ -23698,6 +23698,7 @@ M:	Ilya Gladyshev <ilya.gladyshev@linux.dev>
- L:	platform-driver-x86@vger.kernel.org
+@@ -12349,6 +12349,13 @@ L:	linux-hwmon@vger.kernel.org
  S:	Maintained
- F:	drivers/platform/x86/bitland-mifs-wmi.c
-+F:	drivers/platform/x86/mifs-wmi-events.[ch]
+ F:	drivers/hwmon/htu31.c
  
- REDPINE WIRELESS DRIVER
- L:	linux-wireless@vger.kernel.org
++HUAQIN HQWI PLATFORM PROFILE DRIVER
++M:	tsubaki39 <tsubakui39@gmail.com>
++L:	platform-driver-x86@vger.kernel.org
++S:	Maintained
++F:	Documentation/wmi/devices/huaqin-hqwi-wmi.rst
++F:	drivers/platform/x86/huaqin-hqwi-wmi.c
++
+ HUAWEI ETHERNET DRIVER
+ M:	Cai Huoqing <cai.huoqing@linux.dev>
+ L:	netdev@vger.kernel.org
 diff --git a/drivers/platform/x86/Kconfig b/drivers/platform/x86/Kconfig
-index 78e39cafea9..c65f7f448b1 100644
+index c65f7f448b1..b5e5dc00c95 100644
 --- a/drivers/platform/x86/Kconfig
 +++ b/drivers/platform/x86/Kconfig
-@@ -109,6 +109,12 @@ config GIGABYTE_WMI
+@@ -135,6 +135,21 @@ config BITLAND_MIFS_WMI
  	  To compile this driver as a module, choose M here: the module will
- 	  be called gigabyte-wmi.
+           be called bitland-mifs-wmi.
  
-+config MIFS_WMI_EVENTS
-+	tristate
++config HUAQIN_HQWI_WMI
++	tristate "Huaqin HQWI platform profile driver"
++	depends on ACPI_EC
 +	depends on ACPI_WMI
++	depends on DMI
 +	depends on INPUT
-+	select INPUT_SPARSEKMAP
-+
- config BITLAND_MIFS_WMI
- 	tristate "Bitland MIFS (MiInterface) WMI driver"
- 	depends on ACPI_WMI
-@@ -118,7 +124,7 @@ config BITLAND_MIFS_WMI
- 	depends on POWER_SUPPLY
- 	default REDMI_WMI if REDMI_WMI
- 	select ACPI_PLATFORM_PROFILE
--	select INPUT_SPARSEKMAP
++	select ACPI_PLATFORM_PROFILE
 +	select MIFS_WMI_EVENTS
- 	help
- 	  This is a driver for Bitland MiInterface based laptops.
- 
++	help
++	  Say Y here to control the platform profile on supported laptops
++	  with the Huaqin HQWI interface and report changes made with Fn+K.
++
++	  To compile this driver as a module, choose M here: the module
++	  will be called huaqin-hqwi-wmi.
++
+ config ACERHDF
+ 	tristate "Acer Aspire One temperature and fan driver"
+ 	depends on ACPI_EC && THERMAL
 diff --git a/drivers/platform/x86/Makefile b/drivers/platform/x86/Makefile
-index 405e487a458..072a35c55e0 100644
+index 072a35c55e0..77db691ea8a 100644
 --- a/drivers/platform/x86/Makefile
 +++ b/drivers/platform/x86/Makefile
-@@ -11,6 +11,7 @@ obj-$(CONFIG_NVIDIA_WMI_EC_BACKLIGHT)	+= nvidia-wmi-ec-backlight.o
- obj-$(CONFIG_XIAOMI_WMI)		+= xiaomi-wmi.o
- obj-$(CONFIG_XIAOMI_WMI_KEYS)		+= xiaomi-wmi-keys.o
+@@ -13,6 +13,7 @@ obj-$(CONFIG_XIAOMI_WMI_KEYS)		+= xiaomi-wmi-keys.o
  obj-$(CONFIG_GIGABYTE_WMI)		+= gigabyte-wmi.o
-+obj-$(CONFIG_MIFS_WMI_EVENTS)		+= mifs-wmi-events.o
+ obj-$(CONFIG_MIFS_WMI_EVENTS)		+= mifs-wmi-events.o
  obj-$(CONFIG_BITLAND_MIFS_WMI)		+= bitland-mifs-wmi.o
++obj-$(CONFIG_HUAQIN_HQWI_WMI)		+= huaqin-hqwi-wmi.o
  
  # Acer
-diff --git a/drivers/platform/x86/bitland-mifs-wmi.c b/drivers/platform/x86/bitland-mifs-wmi.c
-index 4aa05b8b45b..182df866031 100644
---- a/drivers/platform/x86/bitland-mifs-wmi.c
-+++ b/drivers/platform/x86/bitland-mifs-wmi.c
-@@ -9,7 +9,6 @@
- 
- #include <linux/acpi.h>
- #include <linux/array_size.h>
--#include <linux/bits.h>
- #include <linux/cleanup.h>
- #include <linux/container_of.h>
- #include <linux/dev_printk.h>
-@@ -19,9 +18,6 @@
- #include <linux/err.h>
- #include <linux/hwmon.h>
- #include <linux/init.h>
--#include <linux/input-event-codes.h>
--#include <linux/input.h>
--#include <linux/input/sparse-keymap.h>
- #include <linux/kernel.h>
- #include <linux/leds.h>
- #include <linux/module.h>
-@@ -39,14 +35,10 @@
- #include <linux/units.h>
- #include <linux/wmi.h>
- 
--#define BI_HOTKEY_CODE(id, low, high) \
--	(((u32)(high) << 24) | ((u32)(low) << 16) | ((u32)(id) << 8) | WMI_EVENT_TYPE_HOTKEY)
--
--#define AI_KEY_VALUE_MASK    BIT(8)
-+#include "mifs-wmi-events.h"
- 
- #define DRV_NAME		"bitland-mifs-wmi"
- #define BITLAND_MIFS_GUID	"B60BFB48-3E5B-49E4-A0E9-8CFFE1B3434B"
--#define BITLAND_EVENT_GUID	"46C93E13-EE9B-4262-8488-563BCA757FEF"
- 
- enum bitland_mifs_operation {
- 	WMI_METHOD_GET	= 0xFA00,
-@@ -205,48 +197,6 @@ static const struct dmi_system_id bitland_mifs_dmi_table[] = {
- 	{}
- };
- 
--enum bitland_mifs_event_id {
--	WMI_EVENT_SWITCHVIDEOMODE	= 1,
--	WMI_EVENT_SELECTIVE_SCREENSHOT	= 2,
--	WMI_EVENT_ALL_APPLICATIONS	= 3,
--	WMI_EVENT_AIRPLANE_MODE		= 4,
--	WMI_EVENT_KBD_BRIGHTNESS	= 5,
--	WMI_EVENT_TOUCHPAD_STATE	= 6,
--	WMI_EVENT_FNLOCK_STATE		= 7,
--	WMI_EVENT_KBD_MODE		= 8,
--	WMI_EVENT_CAPSLOCK_STATE	= 9,
--	WMI_EVENT_CALCULATOR_START	= 11,
--	WMI_EVENT_BROWSER_START		= 12,
--	WMI_EVENT_NUMLOCK_STATE		= 13,
--	WMI_EVENT_SCROLLLOCK_STATE	= 14,
--	WMI_EVENT_PERFORMANCE_PLAN	= 15,
--	WMI_EVENT_FN_J			= 16,
--	WMI_EVENT_FN_F			= 17,
--	WMI_EVENT_FN_0			= 18,
--	WMI_EVENT_FN_1			= 19,
--	WMI_EVENT_FN_2			= 20,
--	WMI_EVENT_FN_3			= 21,
--	WMI_EVENT_PERFORMANCE_PLAN_ALT	= 22,
--	WMI_EVENT_FN_5			= 24,
--	WMI_EVENT_REFRESH_RATE		= 25,
--	WMI_EVENT_CPU_FAN_SPEED		= 26,
--	WMI_EVENT_CONFIG		= 27,
--	WMI_EVENT_GPU_FAN_SPEED		= 32,
--	WMI_EVENT_MIC_MUTE		= 33,
--	WMI_EVENT_RESERVED_23		= 34,
--	WMI_EVENT_OPEN_APP		= 35,
--	WMI_EVENT_PERFORMANCE_CYCLE	= 40,
--};
--
--enum bitland_mifs_event_type {
--	WMI_EVENT_TYPE_HOTKEY	= 1,
--};
--
--enum bitland_wmi_device_type {
--	BITLAND_WMI_CONTROL	= 0,
--	BITLAND_WMI_EVENT	= 1,
--};
--
- struct bitland_mifs_input {
- 	__le16 operation;
- 	__le16 function;
-@@ -271,28 +221,6 @@ union bitland_mifs_output_buf {
- 	u8 raw[32];
- };
- 
--struct bitland_mifs_event {
--	u8 event_type;
--	u8 event_id;
--	u8 value_low;	/* For most events, this is the value */
--	u8 value_high;	/* For fan speed events, combined with value_low */
--	u8 reserved[4];
--} __packed;
--
--static BLOCKING_NOTIFIER_HEAD(bitland_notifier_list);
--
--enum bitland_notifier_actions {
--	BITLAND_NOTIFY_KBD_BRIGHTNESS,
--	BITLAND_NOTIFY_PLATFORM_PROFILE,
--	BITLAND_NOTIFY_PLATFORM_PROFILE_CYCLE,
--	BITLAND_NOTIFY_HWMON,
--};
--
--struct bitland_fan_notify_data {
--	int channel; /* 0 = CPU, 1 = GPU */
--	u16 speed;
--};
--
- struct bitland_mifs_wmi_data {
- 	struct wmi_device *wdev;
- 	struct mutex lock;		/* Protects WMI calls */
-@@ -300,7 +228,6 @@ struct bitland_mifs_wmi_data {
- 	struct led_classdev kbd_led;
- 	struct notifier_block notifier;
- 	struct notifier_block ac_notifier;
--	struct input_dev *input_dev;
- 	struct device *hwmon_dev;
- 	struct device *pp_dev;
- 	const struct bitland_mifs_quirks *quirks;
-@@ -572,7 +499,6 @@ static int bitland_mifs_wmi_suspend(struct device *dev)
- 	enum platform_profile_option profile;
- 	int ret;
- 
--	/* Skip event device */
- 	if (!data->pp_dev)
- 		return 0;
- 
-@@ -593,7 +519,6 @@ static int bitland_mifs_wmi_resume(struct device *dev)
- 	struct bitland_mifs_wmi_data *data = dev_get_drvdata(dev);
- 	int ret;
- 
--	/* Skip event device, or nothing was saved on suspend */
- 	if (!data->pp_dev || !data->profile_saved)
- 		return 0;
- 
-@@ -914,88 +839,33 @@ static const struct attribute *const laptop_attrs[] = {
- };
- ATTRIBUTE_GROUPS(laptop);
- 
--static const struct key_entry bitland_mifs_wmi_keymap[] = {
--	{ KE_KEY, BI_HOTKEY_CODE(WMI_EVENT_OPEN_APP, 1, 0), { KEY_PROG1 } },
--
--	{ KE_KEY, BI_HOTKEY_CODE(WMI_EVENT_CALCULATOR_START, 1, 0), { KEY_CALC } },
--
--	{ KE_KEY, BI_HOTKEY_CODE(WMI_EVENT_BROWSER_START, 1, 0), { KEY_WWW } },
--
--	{ KE_IGNORE, BI_HOTKEY_CODE(WMI_EVENT_FN_J, 0, 0), {} },
--	{ KE_IGNORE, BI_HOTKEY_CODE(WMI_EVENT_FN_F, 0, 0), {} },
--	{ KE_IGNORE, BI_HOTKEY_CODE(WMI_EVENT_FN_0, 0, 0), {} },
--	{ KE_IGNORE, BI_HOTKEY_CODE(WMI_EVENT_FN_1, 0, 0), {} },
--	{ KE_IGNORE, BI_HOTKEY_CODE(WMI_EVENT_FN_2, 0, 0), {} },
--	{ KE_IGNORE, BI_HOTKEY_CODE(WMI_EVENT_FN_3, 0, 0), {} },
--	{ KE_IGNORE, BI_HOTKEY_CODE(WMI_EVENT_FN_5, 0, 0), {} },
--
--	{ KE_KEY, BI_HOTKEY_CODE(WMI_EVENT_SELECTIVE_SCREENSHOT, 0, 0),
--		{ KEY_SELECTIVE_SCREENSHOT } },
--	{ KE_KEY, BI_HOTKEY_CODE(WMI_EVENT_ALL_APPLICATIONS, 0, 0), { KEY_ALL_APPLICATIONS } },
--	{ KE_KEY, BI_HOTKEY_CODE(WMI_EVENT_CONFIG, 0, 0), { KEY_CONFIG } },
--	{ KE_KEY, BI_HOTKEY_CODE(WMI_EVENT_CONFIG, 1, 0), { KEY_CONFIG } },
--	{ KE_KEY, BI_HOTKEY_CODE(WMI_EVENT_SWITCHVIDEOMODE, 1, 0), { KEY_SWITCHVIDEOMODE } },
--	{ KE_KEY, BI_HOTKEY_CODE(WMI_EVENT_SWITCHVIDEOMODE, 0, 0), { KEY_SWITCHVIDEOMODE } },
--	{ KE_KEY, BI_HOTKEY_CODE(WMI_EVENT_REFRESH_RATE, 0, 0), { KEY_REFRESH_RATE_TOGGLE } },
--
--	/* Mic-mute key */
--	{ KE_KEY,    BI_HOTKEY_CODE(WMI_EVENT_MIC_MUTE, 0, 0), { KEY_MICMUTE } },
--	{ KE_KEY,    BI_HOTKEY_CODE(WMI_EVENT_MIC_MUTE, 1, 0), { KEY_MICMUTE } },
--
--	/* AI button has code for each position */
--	{ KE_KEY, BI_HOTKEY_CODE(WMI_EVENT_FN_5, 1, 0), { KEY_ASSISTANT } },
--
--	{ KE_KEY, BI_HOTKEY_CODE(0x19, 1, 0), { KEY_ASSISTANT } },
--
--	{ KE_KEY, BI_HOTKEY_CODE(WMI_EVENT_KBD_BRIGHTNESS, 0, 0), {KEY_KBDILLUMTOGGLE} },
--	{ KE_KEY, BI_HOTKEY_CODE(WMI_EVENT_KBD_BRIGHTNESS, 0x80, 0), {KEY_KBDILLUMTOGGLE} },
--	{ KE_KEY, BI_HOTKEY_CODE(WMI_EVENT_KBD_BRIGHTNESS, 5, 0), {KEY_KBDILLUMTOGGLE} },
--	{ KE_KEY, BI_HOTKEY_CODE(WMI_EVENT_KBD_BRIGHTNESS, 0x0a, 0), {KEY_KBDILLUMTOGGLE} },
--
--	/* Xiaomi G Command Center */
--	{ KE_KEY, BI_HOTKEY_CODE(0x0a, 1, 0), { KEY_VENDOR } },
--
--	/* Fn Lock state */
--	{ KE_KEY, BI_HOTKEY_CODE(WMI_EVENT_FNLOCK_STATE, 0, 0), { KEY_FN_ESC } },
--	{ KE_KEY, BI_HOTKEY_CODE(WMI_EVENT_FNLOCK_STATE, 1, 0), { KEY_FN_ESC } },
--
--	/* Fn+`/1/2/3/4 */
--	{ KE_KEY, BI_HOTKEY_CODE(WMI_EVENT_FN_F, 1, 0), { KEY_F13 } },
--	{ KE_KEY, BI_HOTKEY_CODE(WMI_EVENT_FN_0, 1, 0), { KEY_F14 } },
--	{ KE_KEY, BI_HOTKEY_CODE(WMI_EVENT_FN_1, 1, 0), { KEY_F15 } },
--	{ KE_KEY, BI_HOTKEY_CODE(WMI_EVENT_FN_2, 1, 0), { KEY_F16 } },
--	{ KE_KEY, BI_HOTKEY_CODE(WMI_EVENT_FN_3, 1, 0), { KEY_F17 } },
--
--	{ KE_END }
--};
--
- static int bitland_notifier_callback(struct notifier_block *nb,
- 				     unsigned long action, void *data)
- {
- 	struct bitland_mifs_wmi_data *data_ctx =
- 		container_of(nb, struct bitland_mifs_wmi_data, notifier);
--	struct bitland_fan_notify_data *fan_info;
-+	struct mifs_wmi_fan_data *fan_info;
- 	u8 *brightness;
- 
- 	switch (action) {
--	case BITLAND_NOTIFY_KBD_BRIGHTNESS:
-+	case MIFS_WMI_KBD_BRIGHTNESS:
- 		brightness = data;
- 		led_classdev_notify_brightness_hw_changed(&data_ctx->kbd_led,
- 							  *brightness);
- 		return NOTIFY_OK;
--	case BITLAND_NOTIFY_PLATFORM_PROFILE:
-+	case MIFS_WMI_PROFILE_CHANGED:
- 		if (!data_ctx->pp_dev)
- 			return NOTIFY_DONE;
- 
- 		platform_profile_notify(data_ctx->pp_dev);
- 		return NOTIFY_OK;
--	case BITLAND_NOTIFY_PLATFORM_PROFILE_CYCLE:
-+	case MIFS_WMI_PROFILE_CYCLE:
- 		if (!data_ctx->pp_dev)
- 			return NOTIFY_DONE;
- 
- 		platform_profile_cycle();
- 		return NOTIFY_OK;
--	case BITLAND_NOTIFY_HWMON:
-+	case MIFS_WMI_FAN_SPEED:
- 		if (!data_ctx->has_fans)
- 			return NOTIFY_DONE;
- 
-@@ -1035,8 +905,6 @@ static int bitland_mifs_register_profile(struct bitland_mifs_wmi_data *data)
- static int bitland_mifs_wmi_probe(struct wmi_device *wdev, const void *context)
- {
- 	struct bitland_mifs_wmi_data *drv_data;
--	enum bitland_wmi_device_type dev_type =
--		(enum bitland_wmi_device_type)(unsigned long)context;
- 	struct led_init_data init_data = {
- 		.devicename = DRV_NAME,
- 		.default_label = ":" LED_FUNCTION_KBD_BACKLIGHT,
-@@ -1066,25 +934,6 @@ static int bitland_mifs_wmi_probe(struct wmi_device *wdev, const void *context)
- 	if (dmi_id)
- 		drv_data->quirks = dmi_id->driver_data;
- 
--	if (dev_type == BITLAND_WMI_EVENT) {
--		/* Register input device for hotkeys */
--		drv_data->input_dev = devm_input_allocate_device(&wdev->dev);
--		if (!drv_data->input_dev)
--			return -ENOMEM;
--
--		drv_data->input_dev->name = "Bitland MIFS WMI hotkeys";
--		drv_data->input_dev->phys = "wmi/input0";
--		drv_data->input_dev->id.bustype = BUS_HOST;
--		drv_data->input_dev->dev.parent = &wdev->dev;
--
--		ret = sparse_keymap_setup(drv_data->input_dev,
--					  bitland_mifs_wmi_keymap, NULL);
--		if (ret)
--			return ret;
--
--		return input_register_device(drv_data->input_dev);
--	}
--
- 	/* Register platform profile */
- 	ret = bitland_mifs_register_profile(drv_data);
- 	if (ret)
-@@ -1108,117 +957,11 @@ static int bitland_mifs_wmi_probe(struct wmi_device *wdev, const void *context)
- 		return ret;
- 
- 	drv_data->notifier.notifier_call = bitland_notifier_callback;
--	return devm_blocking_notifier_chain_register(&wdev->dev,
--						     &bitland_notifier_list,
--						     &drv_data->notifier);
--}
--
--static bool bitland_is_ai_key_scancode(unsigned int code)
--{
--	return code == BI_HOTKEY_CODE(WMI_EVENT_FN_5, 1, 0) ||
--		code == BI_HOTKEY_CODE(0x19, 1, 0);
--}
--
--static void bitland_mifs_wmi_report_key(struct wmi_device *wdev, u32 payload)
--{
--	struct bitland_mifs_wmi_data *data = dev_get_drvdata(&wdev->dev);
--	struct key_entry *entry;
--	bool autorelease = true;
--	int value = 1;
--
--	entry = sparse_keymap_entry_from_scancode(data->input_dev, payload);
--	if (!entry) {
--		dev_dbg(&wdev->dev, "Unknown WMI hotkey with payload 0x%08x\n", payload);
--		return;
--	}
--
--	/* AI key quirk */
--	if (bitland_is_ai_key_scancode(entry->code)) {
--		value = !(payload & AI_KEY_VALUE_MASK);
--		autorelease = false;
--	}
--
--	guard(mutex)(&data->lock);
--	sparse_keymap_report_entry(data->input_dev, entry, value, autorelease);
--}
--
--static void bitland_mifs_wmi_notify(struct wmi_device *wdev,
--				    const struct wmi_buffer *buffer)
--{
--	const struct bitland_mifs_event *event = buffer->data;
--	struct bitland_fan_notify_data fan_data;
--	u8 brightness;
--	u32 payload;
--
--	/* Validate event type */
--	if (event->event_type != WMI_EVENT_TYPE_HOTKEY)
--		return;
--
--	dev_dbg(&wdev->dev,
--		"WMI event: id=0x%02x value_low=0x%02x value_high=0x%02x\n",
--		event->event_id, event->value_low, event->value_high);
--
--	switch (event->event_id) {
--	case WMI_EVENT_KBD_BRIGHTNESS:
--		brightness = event->value_low;
--		blocking_notifier_call_chain(&bitland_notifier_list,
--					     BITLAND_NOTIFY_KBD_BRIGHTNESS,
--					     &brightness);
--		return;
--
--	case WMI_EVENT_PERFORMANCE_PLAN:
--	case WMI_EVENT_PERFORMANCE_PLAN_ALT:
--		blocking_notifier_call_chain(&bitland_notifier_list,
--					     BITLAND_NOTIFY_PLATFORM_PROFILE,
--					     NULL);
--		return;
--
--	case WMI_EVENT_PERFORMANCE_CYCLE:
--		blocking_notifier_call_chain(&bitland_notifier_list,
--					     BITLAND_NOTIFY_PLATFORM_PROFILE_CYCLE,
--					     NULL);
--		return;
--
--	/*
--	 * The device has 3 fans (CPU, GPU, SYS),
--	 * but there are only the CPU and GPU fan has events
--	 */
--	case WMI_EVENT_CPU_FAN_SPEED:
--	case WMI_EVENT_GPU_FAN_SPEED:
--		/* Redmi refresh rate toggle quirk */
--		if (event->event_id == WMI_EVENT_CPU_FAN_SPEED &&
--		    event->value_low == 0 && event->value_high == 0) {
--			payload = BI_HOTKEY_CODE(WMI_EVENT_REFRESH_RATE, 0, 0);
--			bitland_mifs_wmi_report_key(wdev, payload);
--			return;
--		}
--
--		if (event->event_id == WMI_EVENT_CPU_FAN_SPEED)
--			fan_data.channel = 0;
--		else
--			fan_data.channel = 1;
--
--		/* Fan speed is 16-bit value (value_low is LSB, value_high is MSB) */
--		fan_data.speed = (event->value_high << 8) | event->value_low;
--		blocking_notifier_call_chain(&bitland_notifier_list,
--					     BITLAND_NOTIFY_HWMON,
--					     &fan_data);
--		return;
--
--	default:
--		dev_dbg(&wdev->dev,
--			"Unknown WMI event: id=0x%02x value_low=0x%02x value_high=0x%02x\n",
--			event->event_id, event->value_low, event->value_high);
--		break;
--	}
--
--	payload = get_unaligned_le32(buffer->data);
--	bitland_mifs_wmi_report_key(wdev, payload);
-+	return devm_mifs_wmi_register_notifier(&wdev->dev, &drv_data->notifier);
- }
- 
- static const struct wmi_device_id bitland_mifs_wmi_id_table[] = {
--	{ BITLAND_MIFS_GUID, (void *)BITLAND_WMI_CONTROL },
--	{ BITLAND_EVENT_GUID, (void *)BITLAND_WMI_EVENT },
-+	{ BITLAND_MIFS_GUID },
- 	{}
- };
- MODULE_DEVICE_TABLE(wmi, bitland_mifs_wmi_id_table);
-@@ -1231,9 +974,7 @@ static struct wmi_driver bitland_mifs_wmi_driver = {
- 		.pm = pm_sleep_ptr(&bitland_mifs_wmi_pm_ops),
- 	},
- 	.id_table = bitland_mifs_wmi_id_table,
--	.min_event_size = sizeof(struct bitland_mifs_event),
- 	.probe = bitland_mifs_wmi_probe,
--	.notify_new = bitland_mifs_wmi_notify,
- };
- 
- module_wmi_driver(bitland_mifs_wmi_driver);
-@@ -1241,3 +982,4 @@ module_wmi_driver(bitland_mifs_wmi_driver);
- MODULE_AUTHOR("Mingyou Chen <qby140326@gmail.com>");
- MODULE_DESCRIPTION("Bitland MIFS (MiInterface) WMI driver");
- MODULE_LICENSE("GPL");
-+MODULE_IMPORT_NS("MIFS_WMI_EVENTS");
-diff --git a/drivers/platform/x86/mifs-wmi-events.c b/drivers/platform/x86/mifs-wmi-events.c
+ obj-$(CONFIG_ACERHDF)		+= acerhdf.o
+diff --git a/drivers/platform/x86/huaqin-hqwi-wmi.c b/drivers/platform/x86/huaqin-hqwi-wmi.c
 new file mode 100644
-index 00000000000..bd416abfa1d
+index 00000000000..ffcf89d0d11
 --- /dev/null
-+++ b/drivers/platform/x86/mifs-wmi-events.c
-@@ -0,0 +1,303 @@
++++ b/drivers/platform/x86/huaqin-hqwi-wmi.c
+@@ -0,0 +1,208 @@
 +// SPDX-License-Identifier: GPL-2.0-or-later
 +/*
-+ * MIFS WMI events
++ * Huaqin HQWI platform profile driver
 + *
-+ * Copyright (C) 2026 Mingyou Chen <qby140326@gmail.com>
++ * Copyright (C) 2026 tsubaki39 <tsubakui39@gmail.com>
 + */
 +
-+#include <linux/bits.h>
-+#include <linux/cleanup.h>
-+#include <linux/dev_printk.h>
++#include <linux/acpi.h>
++#include <linux/array_size.h>
++#include <linux/bitops.h>
++#include <linux/container_of.h>
 +#include <linux/device.h>
 +#include <linux/device/devres.h>
++#include <linux/dmi.h>
++#include <linux/err.h>
 +#include <linux/errno.h>
-+#include <linux/export.h>
-+#include <linux/input-event-codes.h>
-+#include <linux/input.h>
-+#include <linux/input/sparse-keymap.h>
 +#include <linux/module.h>
-+#include <linux/mutex.h>
 +#include <linux/notifier.h>
++#include <linux/overflow.h>
++#include <linux/platform_profile.h>
++#include <linux/slab.h>
 +#include <linux/types.h>
-+#include <linux/unaligned.h>
 +#include <linux/wmi.h>
 +
 +#include "mifs-wmi-events.h"
 +
-+#define MIFS_WMI_EVENT_GUID	"46C93E13-EE9B-4262-8488-563BCA757FEF"
-+#define AI_KEY_VALUE_MASK	BIT(8)
++#define DRV_NAME			"huaqin-hqwi-wmi"
++#define HQWI_GUID			"657B6048-310C-4A90-A211-10A17922A0AF"
++#define HQWI_SET_PERFORMANCE_MODE	0x09
++#define EC_FUNR_PERFORMANCE_MODE	0x16
 +
-+enum mifs_wmi_event_id {
-+	WMI_EVENT_SWITCHVIDEOMODE	= 1,
-+	WMI_EVENT_SELECTIVE_SCREENSHOT	= 2,
-+	WMI_EVENT_ALL_APPLICATIONS	= 3,
-+	WMI_EVENT_AIRPLANE_MODE		= 4,
-+	WMI_EVENT_KBD_BRIGHTNESS	= 5,
-+	WMI_EVENT_TOUCHPAD_STATE	= 6,
-+	WMI_EVENT_FNLOCK_STATE		= 7,
-+	WMI_EVENT_KBD_MODE		= 8,
-+	WMI_EVENT_CAPSLOCK_STATE	= 9,
-+	WMI_EVENT_CALCULATOR_START	= 11,
-+	WMI_EVENT_BROWSER_START		= 12,
-+	WMI_EVENT_NUMLOCK_STATE		= 13,
-+	WMI_EVENT_SCROLLLOCK_STATE	= 14,
-+	WMI_EVENT_PERFORMANCE_PLAN	= 15,
-+	WMI_EVENT_FN_J			= 16,
-+	WMI_EVENT_FN_F			= 17,
-+	WMI_EVENT_FN_0			= 18,
-+	WMI_EVENT_FN_1			= 19,
-+	WMI_EVENT_FN_2			= 20,
-+	WMI_EVENT_FN_3			= 21,
-+	WMI_EVENT_PERFORMANCE_PLAN_ALT	= 22,
-+	WMI_EVENT_FN_5			= 24,
-+	WMI_EVENT_REFRESH_RATE		= 25,
-+	WMI_EVENT_CPU_FAN_SPEED		= 26,
-+	WMI_EVENT_CONFIG		= 27,
-+	WMI_EVENT_GPU_FAN_SPEED		= 32,
-+	WMI_EVENT_MIC_MUTE		= 33,
-+	WMI_EVENT_RESERVED_23		= 34,
-+	WMI_EVENT_OPEN_APP		= 35,
-+	WMI_EVENT_PERFORMANCE_CYCLE	= 40,
++struct hqwi_data {
++	struct wmi_device *wdev;
++	acpi_handle ec;
++	struct device *pp_dev;
++	struct notifier_block notifier;
 +};
 +
-+enum mifs_wmi_event_type {
-+	WMI_EVENT_TYPE_HOTKEY	= 1,
++/* The HQWI GUID alone does not identify the supported methods or mode values. */
++static const struct dmi_system_id hqwi_dmi_table[] = {
++	{
++		.matches = {
++			DMI_EXACT_MATCH(DMI_SYS_VENDOR, "TIMI"),
++			DMI_EXACT_MATCH(DMI_PRODUCT_NAME, "A29R"),
++			DMI_EXACT_MATCH(DMI_BOARD_NAME, "TM2127"),
++		},
++	},
++	{}
 +};
 +
-+#define MIFS_HOTKEY_CODE(id, low, high) \
-+	(((u32)(high) << 24) | ((u32)(low) << 16) | ((u32)(id) << 8) | WMI_EVENT_TYPE_HOTKEY)
-+
-+struct mifs_wmi_data {
-+	struct input_dev *input_dev;
-+	struct mutex lock;	/* Serializes key reports */
++static const enum platform_profile_option hqwi_profiles[] = {
++	PLATFORM_PROFILE_PERFORMANCE,
++	PLATFORM_PROFILE_BALANCED,
++	PLATFORM_PROFILE_LOW_POWER,
 +};
 +
-+struct mifs_wmi_event {
-+	u8 event_type;
-+	u8 event_id;
-+	u8 value_low;	/* For most events, this is the value */
-+	u8 value_high;	/* For fan speed events, combined with value_low */
-+	u8 reserved[4];
-+} __packed;
-+
-+static BLOCKING_NOTIFIER_HEAD(mifs_wmi_chain);
-+
-+/**
-+ * devm_mifs_wmi_register_notifier() - Subscribe to MIFS WMI events
-+ * @dev: Device whose lifetime bounds the subscription
-+ * @nb: Notifier block for the events
-+ *
-+ * Return: 0 on success or a negative error code on failure.
++/*
++ * HQWI has no getter. Read the mode from the EC as the Fn+K handler does.
++ * The event reports performance as 3, but the EC stores it as 0.
 + */
-+int devm_mifs_wmi_register_notifier(struct device *dev, struct notifier_block *nb)
++static int hqwi_get_mode(struct hqwi_data *data)
 +{
-+	return devm_blocking_notifier_chain_register(dev, &mifs_wmi_chain, nb);
++	union acpi_object arg = {
++		.integer.type = ACPI_TYPE_INTEGER,
++		.integer.value = EC_FUNR_PERFORMANCE_MODE,
++	};
++	struct acpi_object_list args = { .count = 1, .pointer = &arg };
++	unsigned long long mode;
++	acpi_status status;
++
++	status = acpi_evaluate_integer(data->ec, "FUNR", &args, &mode);
++	if (ACPI_FAILURE(status))
++		return -EIO;
++	if (mode >= ARRAY_SIZE(hqwi_profiles))
++		return -EPROTO;
++
++	return mode;
 +}
-+EXPORT_SYMBOL_NS_GPL(devm_mifs_wmi_register_notifier, "MIFS_WMI_EVENTS");
 +
-+static const struct key_entry mifs_wmi_keymap[] = {
-+	{ KE_KEY, MIFS_HOTKEY_CODE(WMI_EVENT_OPEN_APP, 1, 0), { KEY_PROG1 } },
++static int hqwi_set_mode(struct hqwi_data *data, int mode)
++{
++	DEFINE_RAW_FLEX(struct wmi_string, str, chars, 2);
++	struct wmi_buffer in = { .data = str, .length = __struct_size(str) };
++	struct wmi_buffer out;
++	u8 digit = '0' + mode;
++	int ret;
 +
-+	{ KE_KEY, MIFS_HOTKEY_CODE(WMI_EVENT_CALCULATOR_START, 1, 0), { KEY_CALC } },
++	ret = wmi_string_from_utf8s(str, 2, &digit, 1);
++	if (ret < 0)
++		return ret;
 +
-+	{ KE_KEY, MIFS_HOTKEY_CODE(WMI_EVENT_BROWSER_START, 1, 0), { KEY_WWW } },
++	ret = wmidev_invoke_method(data->wdev, 0, HQWI_SET_PERFORMANCE_MODE,
++				   &in, &out, sizeof(struct wmi_string));
++	if (ret)
++		return ret;
++	kfree(out.data);
 +
-+	{ KE_IGNORE, MIFS_HOTKEY_CODE(WMI_EVENT_FN_J, 0, 0), {} },
-+	{ KE_IGNORE, MIFS_HOTKEY_CODE(WMI_EVENT_FN_F, 0, 0), {} },
-+	{ KE_IGNORE, MIFS_HOTKEY_CODE(WMI_EVENT_FN_0, 0, 0), {} },
-+	{ KE_IGNORE, MIFS_HOTKEY_CODE(WMI_EVENT_FN_1, 0, 0), {} },
-+	{ KE_IGNORE, MIFS_HOTKEY_CODE(WMI_EVENT_FN_2, 0, 0), {} },
-+	{ KE_IGNORE, MIFS_HOTKEY_CODE(WMI_EVENT_FN_3, 0, 0), {} },
-+	{ KE_IGNORE, MIFS_HOTKEY_CODE(WMI_EVENT_FN_5, 0, 0), {} },
++	/* WM01 returns the same success string even if it skips the EC write. */
++	ret = hqwi_get_mode(data);
++	if (ret < 0)
++		return ret;
 +
-+	{ KE_KEY, MIFS_HOTKEY_CODE(WMI_EVENT_SELECTIVE_SCREENSHOT, 0, 0),
-+		{ KEY_SELECTIVE_SCREENSHOT } },
-+	{ KE_KEY, MIFS_HOTKEY_CODE(WMI_EVENT_ALL_APPLICATIONS, 0, 0), { KEY_ALL_APPLICATIONS } },
-+	{ KE_KEY, MIFS_HOTKEY_CODE(WMI_EVENT_CONFIG, 0, 0), { KEY_CONFIG } },
-+	{ KE_KEY, MIFS_HOTKEY_CODE(WMI_EVENT_CONFIG, 1, 0), { KEY_CONFIG } },
-+	{ KE_KEY, MIFS_HOTKEY_CODE(WMI_EVENT_SWITCHVIDEOMODE, 1, 0), { KEY_SWITCHVIDEOMODE } },
-+	{ KE_KEY, MIFS_HOTKEY_CODE(WMI_EVENT_SWITCHVIDEOMODE, 0, 0), { KEY_SWITCHVIDEOMODE } },
-+	{ KE_KEY, MIFS_HOTKEY_CODE(WMI_EVENT_REFRESH_RATE, 0, 0), { KEY_REFRESH_RATE_TOGGLE } },
++	return ret == mode ? 0 : -EIO;
++}
 +
-+	/* Mic-mute key */
-+	{ KE_KEY,    MIFS_HOTKEY_CODE(WMI_EVENT_MIC_MUTE, 0, 0), { KEY_MICMUTE } },
-+	{ KE_KEY,    MIFS_HOTKEY_CODE(WMI_EVENT_MIC_MUTE, 1, 0), { KEY_MICMUTE } },
++static int hqwi_profile_get(struct device *dev, enum platform_profile_option *profile)
++{
++	int mode = hqwi_get_mode(dev_get_drvdata(dev));
 +
-+	/* AI button has code for each position */
-+	{ KE_KEY, MIFS_HOTKEY_CODE(WMI_EVENT_FN_5, 1, 0), { KEY_ASSISTANT } },
++	if (mode < 0)
++		return mode;
 +
-+	{ KE_KEY, MIFS_HOTKEY_CODE(0x19, 1, 0), { KEY_ASSISTANT } },
++	*profile = hqwi_profiles[mode];
++	return 0;
++}
 +
-+	{ KE_KEY, MIFS_HOTKEY_CODE(WMI_EVENT_KBD_BRIGHTNESS, 0, 0), { KEY_KBDILLUMTOGGLE } },
-+	{ KE_KEY, MIFS_HOTKEY_CODE(WMI_EVENT_KBD_BRIGHTNESS, 0x80, 0), { KEY_KBDILLUMTOGGLE } },
-+	{ KE_KEY, MIFS_HOTKEY_CODE(WMI_EVENT_KBD_BRIGHTNESS, 5, 0), { KEY_KBDILLUMTOGGLE } },
-+	{ KE_KEY, MIFS_HOTKEY_CODE(WMI_EVENT_KBD_BRIGHTNESS, 0x0a, 0), { KEY_KBDILLUMTOGGLE } },
++static int hqwi_profile_set(struct device *dev, enum platform_profile_option profile)
++{
++	int mode;
 +
-+	/* Xiaomi G Command Center */
-+	{ KE_KEY, MIFS_HOTKEY_CODE(0x0a, 1, 0), { KEY_VENDOR } },
++	for (mode = 0; mode < ARRAY_SIZE(hqwi_profiles); mode++) {
++		if (hqwi_profiles[mode] == profile)
++			return hqwi_set_mode(dev_get_drvdata(dev), mode);
++	}
 +
-+	/* Fn Lock state */
-+	{ KE_KEY, MIFS_HOTKEY_CODE(WMI_EVENT_FNLOCK_STATE, 0, 0), { KEY_FN_ESC } },
-+	{ KE_KEY, MIFS_HOTKEY_CODE(WMI_EVENT_FNLOCK_STATE, 1, 0), { KEY_FN_ESC } },
++	return -EOPNOTSUPP;
++}
 +
-+	/* Fn+`/1/2/3/4 */
-+	{ KE_KEY, MIFS_HOTKEY_CODE(WMI_EVENT_FN_F, 1, 0), { KEY_F13 } },
-+	{ KE_KEY, MIFS_HOTKEY_CODE(WMI_EVENT_FN_0, 1, 0), { KEY_F14 } },
-+	{ KE_KEY, MIFS_HOTKEY_CODE(WMI_EVENT_FN_1, 1, 0), { KEY_F15 } },
-+	{ KE_KEY, MIFS_HOTKEY_CODE(WMI_EVENT_FN_2, 1, 0), { KEY_F16 } },
-+	{ KE_KEY, MIFS_HOTKEY_CODE(WMI_EVENT_FN_3, 1, 0), { KEY_F17 } },
++static int hqwi_profile_probe(void *drvdata, unsigned long *choices)
++{
++	int i, ret;
 +
-+	{ KE_END }
++	ret = hqwi_get_mode(drvdata);
++	if (ret < 0)
++		return ret;
++
++	for (i = 0; i < ARRAY_SIZE(hqwi_profiles); i++)
++		set_bit(hqwi_profiles[i], choices);
++
++	return 0;
++}
++
++static const struct platform_profile_ops hqwi_profile_ops = {
++	.probe = hqwi_profile_probe,
++	.profile_get = hqwi_profile_get,
++	.profile_set = hqwi_profile_set,
 +};
 +
-+static bool mifs_wmi_is_ai_key_scancode(unsigned int code)
++static int hqwi_profile_notify(struct notifier_block *nb, unsigned long action, void *unused)
 +{
-+	return code == MIFS_HOTKEY_CODE(WMI_EVENT_FN_5, 1, 0) ||
-+		code == MIFS_HOTKEY_CODE(0x19, 1, 0);
++	struct hqwi_data *data = container_of(nb, struct hqwi_data, notifier);
++
++	if (action != MIFS_WMI_PROFILE_CHANGED)
++		return NOTIFY_DONE;
++
++	platform_profile_notify(data->pp_dev);
++	return NOTIFY_OK;
 +}
 +
-+static void mifs_wmi_report_key(struct wmi_device *wdev, u32 payload)
-+{
-+	struct mifs_wmi_data *data = dev_get_drvdata(&wdev->dev);
-+	struct key_entry *entry;
-+	bool autorelease = true;
-+	int value = 1;
-+
-+	entry = sparse_keymap_entry_from_scancode(data->input_dev, payload);
-+	if (!entry) {
-+		dev_dbg(&wdev->dev, "Unknown WMI hotkey with payload 0x%08x\n", payload);
-+		return;
-+	}
-+
-+	/* AI key quirk */
-+	if (mifs_wmi_is_ai_key_scancode(entry->code)) {
-+		value = !(payload & AI_KEY_VALUE_MASK);
-+		autorelease = false;
-+	}
-+
-+	guard(mutex)(&data->lock);
-+	sparse_keymap_report_entry(data->input_dev, entry, value, autorelease);
-+}
-+
-+static void mifs_wmi_notify(struct wmi_device *wdev, const struct wmi_buffer *buffer)
-+{
-+	const struct mifs_wmi_event *event = buffer->data;
-+	struct mifs_wmi_fan_data fan_data;
-+	u8 brightness;
-+	u32 payload;
-+
-+	/* Validate event type */
-+	if (event->event_type != WMI_EVENT_TYPE_HOTKEY)
-+		return;
-+
-+	dev_dbg(&wdev->dev,
-+		"WMI event: id=0x%02x value_low=0x%02x value_high=0x%02x\n",
-+		event->event_id, event->value_low, event->value_high);
-+
-+	switch (event->event_id) {
-+	case WMI_EVENT_KBD_BRIGHTNESS:
-+		brightness = event->value_low;
-+		blocking_notifier_call_chain(&mifs_wmi_chain,
-+					     MIFS_WMI_KBD_BRIGHTNESS,
-+					     &brightness);
-+		return;
-+
-+	case WMI_EVENT_PERFORMANCE_PLAN:
-+	case WMI_EVENT_PERFORMANCE_PLAN_ALT:
-+		blocking_notifier_call_chain(&mifs_wmi_chain,
-+					     MIFS_WMI_PROFILE_CHANGED,
-+					     NULL);
-+		return;
-+
-+	case WMI_EVENT_PERFORMANCE_CYCLE:
-+		blocking_notifier_call_chain(&mifs_wmi_chain,
-+					     MIFS_WMI_PROFILE_CYCLE,
-+					     NULL);
-+		return;
-+
-+	/*
-+	 * The device has 3 fans (CPU, GPU, SYS),
-+	 * but there are only the CPU and GPU fan has events
-+	 */
-+	case WMI_EVENT_CPU_FAN_SPEED:
-+	case WMI_EVENT_GPU_FAN_SPEED:
-+		/* Redmi refresh rate toggle quirk */
-+		if (event->event_id == WMI_EVENT_CPU_FAN_SPEED &&
-+		    event->value_low == 0 && event->value_high == 0) {
-+			payload = MIFS_HOTKEY_CODE(WMI_EVENT_REFRESH_RATE, 0, 0);
-+			break;
-+		}
-+
-+		if (event->event_id == WMI_EVENT_CPU_FAN_SPEED)
-+			fan_data.channel = 0;
-+		else
-+			fan_data.channel = 1;
-+
-+		/* Fan speed is 16-bit value (value_low is LSB, value_high is MSB) */
-+		fan_data.speed = (event->value_high << 8) | event->value_low;
-+		blocking_notifier_call_chain(&mifs_wmi_chain,
-+					     MIFS_WMI_FAN_SPEED,
-+					     &fan_data);
-+		return;
-+
-+	default:
-+		payload = get_unaligned_le32(buffer->data);
-+		break;
-+	}
-+
-+	mifs_wmi_report_key(wdev, payload);
-+}
-+
-+static int mifs_wmi_events_probe(struct wmi_device *wdev, const void *context)
++static int hqwi_probe(struct wmi_device *wdev, const void *context)
 +{
 +	struct device *dev = &wdev->dev;
-+	struct mifs_wmi_data *data;
-+	int ret;
++	struct hqwi_data *data;
++	acpi_handle ec;
++
++	if (!dmi_first_match(hqwi_dmi_table))
++		return -ENODEV;
++
++	ec = ec_get_handle();
++	if (!ec || !acpi_has_method(ec, "ECRD") || !acpi_has_method(ec, "ECWT") ||
++	    !acpi_has_method(ec, "FUNR") || !acpi_has_method(ec, "NTDP"))
++		return -ENODEV;
 +
 +	data = devm_kzalloc_obj(dev, *data);
 +	if (!data)
 +		return -ENOMEM;
 +
-+	ret = devm_mutex_init(dev, &data->lock);
-+	if (ret)
-+		return ret;
++	data->wdev = wdev;
++	data->ec = ec;
++	data->pp_dev = devm_platform_profile_register(dev, DRV_NAME, data, &hqwi_profile_ops);
++	if (IS_ERR(data->pp_dev))
++		return PTR_ERR(data->pp_dev);
 +
-+	/* Register input device for hotkeys */
-+	data->input_dev = devm_input_allocate_device(dev);
-+	if (!data->input_dev)
-+		return -ENOMEM;
-+
-+	data->input_dev->name = "Bitland MIFS WMI hotkeys";
-+	data->input_dev->phys = "wmi/input0";
-+	data->input_dev->id.bustype = BUS_HOST;
-+
-+	ret = sparse_keymap_setup(data->input_dev, mifs_wmi_keymap, NULL);
-+	if (ret)
-+		return ret;
-+
-+	dev_set_drvdata(dev, data);
-+	return input_register_device(data->input_dev);
++	data->notifier.notifier_call = hqwi_profile_notify;
++	return devm_mifs_wmi_register_notifier(dev, &data->notifier);
 +}
 +
-+static const struct wmi_device_id mifs_wmi_events_id_table[] = {
-+	{ MIFS_WMI_EVENT_GUID },
++static const struct wmi_device_id hqwi_id_table[] = {
++	{ HQWI_GUID },
 +	{}
 +};
-+MODULE_DEVICE_TABLE(wmi, mifs_wmi_events_id_table);
++MODULE_DEVICE_TABLE(wmi, hqwi_id_table);
 +
-+static struct wmi_driver mifs_wmi_events_driver = {
++static struct wmi_driver hqwi_driver = {
 +	.no_singleton = true,
 +	.driver = {
-+		.name = "mifs-wmi-events",
++		.name = DRV_NAME,
 +		.probe_type = PROBE_PREFER_ASYNCHRONOUS,
 +	},
-+	.id_table = mifs_wmi_events_id_table,
-+	.min_event_size = sizeof(struct mifs_wmi_event),
-+	.probe = mifs_wmi_events_probe,
-+	.notify_new = mifs_wmi_notify,
++	.id_table = hqwi_id_table,
++	.probe = hqwi_probe,
 +};
-+module_wmi_driver(mifs_wmi_events_driver);
++module_wmi_driver(hqwi_driver);
 +
-+MODULE_AUTHOR("Mingyou Chen <qby140326@gmail.com>");
-+MODULE_DESCRIPTION("MIFS WMI events and hotkeys");
++MODULE_AUTHOR("tsubaki39 <tsubakui39@gmail.com>");
++MODULE_DESCRIPTION("Huaqin HQWI platform profile driver");
 +MODULE_LICENSE("GPL");
-diff --git a/drivers/platform/x86/mifs-wmi-events.h b/drivers/platform/x86/mifs-wmi-events.h
-new file mode 100644
-index 00000000000..b5a50c74795
---- /dev/null
-+++ b/drivers/platform/x86/mifs-wmi-events.h
-@@ -0,0 +1,24 @@
-+/* SPDX-License-Identifier: GPL-2.0-or-later */
-+#ifndef _MIFS_WMI_EVENTS_H_
-+#define _MIFS_WMI_EVENTS_H_
-+
-+#include <linux/types.h>
-+
-+struct device;
-+struct notifier_block;
-+
-+enum mifs_wmi_action {
-+	MIFS_WMI_KBD_BRIGHTNESS,
-+	MIFS_WMI_PROFILE_CHANGED,
-+	MIFS_WMI_PROFILE_CYCLE,
-+	MIFS_WMI_FAN_SPEED,
-+};
-+
-+struct mifs_wmi_fan_data {
-+	int channel; /* 0 = CPU, 1 = GPU */
-+	u16 speed;
-+};
-+
-+int devm_mifs_wmi_register_notifier(struct device *dev, struct notifier_block *nb);
-+
-+#endif
++MODULE_IMPORT_NS("MIFS_WMI_EVENTS");
 
 -- 
 2.56.1
