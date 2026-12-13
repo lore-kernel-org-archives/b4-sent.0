@@ -1,10 +1,10 @@
 From: Venkat Yadlapati <venkat.yadlapati@yahoo.com>
-Date: Sun, 13 Dec 2026 14:04:52 +0530
-Subject: [PATCH 08/11] ASoC: mediatek: mt8192: Add MT6983
+Date: Sun, 13 Dec 2026 14:04:53 +0530
+Subject: [PATCH 09/11] ASoC: codecs: Add MediaTek MT6338
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261213-aries-audio-v1-8-686258d9d0d8@yahoo.com>
+Message-Id: <20261213-aries-audio-v1-9-686258d9d0d8@yahoo.com>
 References: <20261213-aries-audio-v1-0-686258d9d0d8@yahoo.com>
 In-Reply-To: <20261213-aries-audio-v1-0-686258d9d0d8@yahoo.com>
 To: Liam Girdwood <lgirdwood@gmail.com>, Mark Brown <broonie@kernel.org>, 
@@ -20,239 +20,343 @@ Cc: linux-sound@vger.kernel.org, devicetree@vger.kernel.org,
  linux-mediatek@lists.infradead.org, phone-devel@vger.kernel.org, 
  Venkat Yadlapati <venkat.yadlapati@yahoo.com>
 X-Mailer: b4 0.15.2
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1797150884; l=8559;
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1797150884; l=10935;
  i=venkat.yadlapati@yahoo.com; s=20261023; h=from:subject:message-id;
- bh=7R1l59nyFTYZt42Jg0+7Fq1DAIlOPhW60/gvd2lJGQQ=;
- b=HjXuo+vnRp7oeBmaDq5wT0H8xSV1F6IjUhLPpxXVMgTUPQWxfkinBJCfGmeSGdmyTbcsur3AV
- wvEAi/82U+wA4fY6TRuil4DuREGhaZ4yZw2RAzxUGtSbIlmfxMs/sOL
+ bh=WQ0gjJkZs67yLSfnnfxbQzXbuRVuFF19vRAJDV+8YW4=;
+ b=z81XUHvvm6R4voZpXt70Cufx/e9GRnxtzbmQBVjKoH6e/GkBWDMPR26fGcRbL3D3vESYFAM7t
+ czNjdHPwpiqAeIrobJeAXER1bJvIsMIFbUqA/LcJXK0cafYo21uovYN
 X-Developer-Key: i=venkat.yadlapati@yahoo.com; a=ed25519;
  pk=e8KStCtEMvUP1Se/riB/KVnDAQFEVR2Dw2PcuA8/eME=
 X-Endpoint-Received: by B4 Relay for venkat.yadlapati@yahoo.com/20261023 with auth_id=1303
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-Add the AFE of the MT6983 (Dimensity 9000), with its own regmap and its
-enhanced TDM output.
+Add a driver for the MT6338 audio codec found on MT6983 (Dimensity 9000)
+boards, controlled over I2C. Only analog microphone capture on AIN0 is
+supported: the codec returns it to the AFE of the SoC over MTKAIF.
 
-The ADDA uplink of the MT6983 takes the MTKAIF v4 receiver rather than
-the MT8192 one: configure it for protocol 3, 48 kHz and four channels,
-and don't sync on the second data line, which boards may not connect.
-
-DDR capture doesn't work yet on this SoC: give VUL12 its buffer from the
-audio SRAM when the board provides one.
+The power sequence and MTKAIF setup are based on the MediaTek downstream
+driver.
 
 Signed-off-by: Venkat Yadlapati <venkat.yadlapati@yahoo.com>
 ---
- sound/soc/mediatek/mt8192/mt8192-afe-common.h |  2 ++
- sound/soc/mediatek/mt8192/mt8192-afe-pcm.c    | 44 ++++++++++++++++++++++++++-
- sound/soc/mediatek/mt8192/mt8192-dai-adda.c   | 34 +++++++++++++++++++++
- sound/soc/mediatek/mt8192/mt8192-reg.h        |  4 +++
- 4 files changed, 83 insertions(+), 1 deletion(-)
+ MAINTAINERS               |   7 ++
+ sound/soc/codecs/Kconfig  |  10 ++
+ sound/soc/codecs/Makefile |   2 +
+ sound/soc/codecs/mt6338.c | 247 ++++++++++++++++++++++++++++++++++++++++++++++
+ 4 files changed, 266 insertions(+)
 
-diff --git a/sound/soc/mediatek/mt8192/mt8192-afe-common.h b/sound/soc/mediatek/mt8192/mt8192-afe-common.h
-index 5d1fdba2f776..5ba28048bee7 100644
---- a/sound/soc/mediatek/mt8192/mt8192-afe-common.h
-+++ b/sound/soc/mediatek/mt8192/mt8192-afe-common.h
-@@ -135,6 +135,7 @@ struct clk;
-  * @has_audiosys_reset: the AFE has an "audiosys" reset
-  * @has_infra_dcm: the bus DCM of the AFE is controlled in infracfg
-  * @has_etdm: the AFE has the enhanced TDM interfaces (MT6983)
-+ * @mtkaif_v4: the ADDA uplink takes the MTKAIF v4 receiver (MT6983)
-  * @own_regmap: the AFE has its own MMIO regmap, not the one of its parent
-  */
- struct mt8192_afe_data {
-@@ -143,6 +144,7 @@ struct mt8192_afe_data {
- 	bool has_audiosys_reset;
- 	bool has_infra_dcm;
- 	bool has_etdm;
-+	bool mtkaif_v4;
- 	bool own_regmap;
- };
+diff --git a/MAINTAINERS b/MAINTAINERS
+index a6474e59d1e5..4d22c73e7e7e 100644
+--- a/MAINTAINERS
++++ b/MAINTAINERS
+@@ -17361,6 +17361,13 @@ M:	Roman Vivchar <rva333@protonmail.com>
+ S:	Maintained
+ F:	drivers/nvmem/mt6323-efuse.c
  
-diff --git a/sound/soc/mediatek/mt8192/mt8192-afe-pcm.c b/sound/soc/mediatek/mt8192/mt8192-afe-pcm.c
-index 98805beeae74..08f9d1e03fda 100644
---- a/sound/soc/mediatek/mt8192/mt8192-afe-pcm.c
-+++ b/sound/soc/mediatek/mt8192/mt8192-afe-pcm.c
-@@ -8,6 +8,7 @@
++MEDIATEK MT6338 AUDIO CODEC DRIVER
++M:	Venkat Yadlapati <venkat.yadlapati@yahoo.com>
++L:	linux-sound@vger.kernel.org
++S:	Maintained
++F:	Documentation/devicetree/bindings/sound/mediatek,mt6338.yaml
++F:	sound/soc/codecs/mt6338.c
++
+ MEDIATEK MT6397 PMIC AUXADC DRIVER
+ M:	Ryan Brue <ryanbrue.dev@gmail.com>
+ L:	linux-iio@vger.kernel.org
+diff --git a/sound/soc/codecs/Kconfig b/sound/soc/codecs/Kconfig
+index f4f21560e5a3..e09d8c5d03f7 100644
+--- a/sound/soc/codecs/Kconfig
++++ b/sound/soc/codecs/Kconfig
+@@ -2959,6 +2959,16 @@ config SND_SOC_MT6358
+ 	  Enable support for the platform which uses MT6358 as
+ 	  external codec device.
  
- #include <linux/delay.h>
- #include <linux/dma-mapping.h>
-+#include <linux/genalloc.h>
- #include <linux/module.h>
- #include <linux/mfd/syscon.h>
- #include <linux/of.h>
-@@ -16,6 +17,7 @@
- #include <linux/pm_runtime.h>
- #include <linux/property.h>
- #include <linux/reset.h>
-+#include <linux/sizes.h>
- #include <sound/soc.h>
- 
- #include "../common/mtk-afe-fe-dai.h"
-@@ -1984,6 +1986,9 @@ static bool mt8192_is_volatile_reg(struct device *dev, unsigned int reg)
- 	case AFE_APLL1_TUNER_CFG:	/* [20:31] is monitor */
- 	case AFE_APLL2_TUNER_CFG:	/* [20:31] is monitor */
- 	case AFE_DAC_CON0:
-+	case AFE_AGENT_ON:
-+	case AFE_AGENT_ON_SET:
-+	case AFE_AGENT_ON_CLR:
- 	case AFE_IRQ_MCU_CON0:
- 	case AFE_IRQ_MCU_EN:
- 		return true;
-@@ -2161,6 +2166,14 @@ static const dai_register_cb dai_register_cbs[] = {
- 	mt8192_dai_memif_register,
- };
- 
-+static const struct mt8192_afe_data mt6983_afe_data = {
-+	.memif_enable_reg = AFE_AGENT_ON,
-+	.max_register = AFE_AGENT_ON_CLR,
-+	.has_etdm = true,
-+	.mtkaif_v4 = true,
-+	.own_regmap = true,
++config SND_SOC_MT6338
++	tristate "MediaTek MT6338 analog microphone codec"
++	depends on I2C
++	select REGMAP_I2C
++	help
++	  Enable support for the MediaTek MT6338 audio codec, found on
++	  boards with the MediaTek Dimensity 9000 (MT6983). Only analog
++	  microphone capture is supported: the codec returns it to the AFE
++	  of the SoC over the MTKAIF interface.
++
+ config SND_SOC_MT6359
+ 	tristate "MediaTek MT6359 Codec"
+ 	depends on MTK_PMIC_WRAP
+diff --git a/sound/soc/codecs/Makefile b/sound/soc/codecs/Makefile
+index a8a7fd6598c6..4959c70a67ff 100644
+--- a/sound/soc/codecs/Makefile
++++ b/sound/soc/codecs/Makefile
+@@ -198,6 +198,7 @@ snd-soc-msm8916-digital-y := msm8916-wcd-digital.o
+ snd-soc-mt6351-y := mt6351.o
+ snd-soc-mt6357-y := mt6357.o
+ snd-soc-mt6358-y := mt6358.o
++snd-soc-mt6338-y := mt6338.o
+ snd-soc-mt6359-y := mt6359.o
+ snd-soc-mt6359-accdet-y := mt6359-accdet.o
+ snd-soc-mt6660-y := mt6660.o
+@@ -648,6 +649,7 @@ obj-$(CONFIG_SND_SOC_MSM8916_WCD_DIGITAL) +=snd-soc-msm8916-digital.o
+ obj-$(CONFIG_SND_SOC_MT6351)	+= snd-soc-mt6351.o
+ obj-$(CONFIG_SND_SOC_MT6357)	+= snd-soc-mt6357.o
+ obj-$(CONFIG_SND_SOC_MT6358)	+= snd-soc-mt6358.o
++obj-$(CONFIG_SND_SOC_MT6338)	+= snd-soc-mt6338.o
+ obj-$(CONFIG_SND_SOC_MT6359)	+= snd-soc-mt6359.o
+ obj-$(CONFIG_SND_SOC_MT6359_ACCDET) += mt6359-accdet.o
+ obj-$(CONFIG_SND_SOC_MT6660)	+= snd-soc-mt6660.o
+diff --git a/sound/soc/codecs/mt6338.c b/sound/soc/codecs/mt6338.c
+new file mode 100644
+index 000000000000..296920e39748
+--- /dev/null
++++ b/sound/soc/codecs/mt6338.c
+@@ -0,0 +1,247 @@
++// SPDX-License-Identifier: GPL-2.0-only
++/*
++ * MediaTek MT6338 analog microphone capture.
++ *
++ * The AIN0 power sequence and MTKAIF setup are based on the MediaTek
++ * downstream codec driver, Copyright (c) 2020 MediaTek Inc.
++ */
++
++#include <linux/bits.h>
++#include <linux/clk.h>
++#include <linux/delay.h>
++#include <linux/i2c.h>
++#include <linux/module.h>
++#include <linux/regmap.h>
++#include <sound/soc.h>
++
++#define MT6338_SWCID_H		0x000b
++#define MT6338_SWCID		0x38
++#define MT6338_GPIO_MODE3	0x00b2
++#define MT6338_CLKSQ_CON0	0x098f
++#define MT6338_AUD_CKPDN	0x230b
++#define MT6338_AUD_PAD_TOP	0x232b
++#define MT6338_AUD_SRAM		0x2331
++#define MT6338_DCCLK1_CFG0	0x2332
++#define MT6338_DCCLK1_CFG1	0x2333
++#define MT6338_DCCLK1_CFG2	0x2334
++#define MT6338_AUDIO_TOP_CON0	0x2387
++#define MT6338_AFE_TOP_CON0	0x238b
++#define MT6338_MTKAIF_MUX	0x238f
++#define MT6338_AFE_UL_DL_CON0	0x2509
++#define MT6338_UL_SRC_CON2	0x250b
++#define MT6338_UL_SRC_CON1	0x250c
++#define MT6338_UL_SRC_CON0	0x250d
++#define MT6338_MTKAIF_TX0	0x2c87
++#define MT6338_MTKAIF_TX1	0x2c88
++#define MT6338_MTKAIF_TX_CFG	0x2c89
++#define MT6338_LEFT_PGA		0x2e88
++#define MT6338_LEFT_ADC		0x2e89
++#define MT6338_AUDENC_MODE	0x2e94
++#define MT6338_AUDADC_MODE	0x2e96
++#define MT6338_ADC_L_CLK	0x2e9a
++#define MT6338_MICBIAS0_CFG	0x2ebd
++#define MT6338_MICBIAS0		0x2ec3
++#define MT6338_MICBIAS_PULL	0x2ecc
++#define MT6338_ADC_CLKMODE	0x2ed9
++#define MT6338_AUD_GLOBAL_BIAS	0x2f2a
++
++#define MT6338_PGA_ENABLE	BIT(0)
++#define MT6338_PGA_DCC		BIT(1)
++#define MT6338_PGA_PRECHARGE	BIT(2)
++#define MT6338_ADC_ENABLE	BIT(4)
++#define MT6338_LEFT_ADC_CLKMODE	BIT(0)
++#define MT6338_MTKAIF_48K	(5 << 3)
++#define MT6338_MTKAIF_4CH	BIT(1)
++#define MT6338_MTKAIF_ENABLE	BIT(0)
++
++struct mt6338_setting {
++	u16 reg;
++	u8 mask;
++	u8 value;
++	u16 delay_us;
 +};
 +
- static const struct mt8192_afe_data mt8192_afe_data = {
- 	.memif_enable_reg = AFE_DAC_CON0,
- 	.max_register = AFE_MAX_REGISTER,
-@@ -2173,11 +2186,26 @@ static void mt8192_afe_iounmap(void *base)
- 	iounmap(base);
- }
- 
-+static int mt6983_afe_pcm_new(struct snd_soc_component *component,
-+			      struct snd_soc_pcm_runtime *rtd)
++static const struct mt6338_setting mt6338_ain0_settings[] = {
++	/* MISO0 and MOSI clock pins, 26 MHz audio clock and ADC gates. */
++	{ MT6338_GPIO_MODE3, 0x7f, 0x11 },
++	{ MT6338_AUD_GLOBAL_BIAS, BIT(4), 0 },
++	{ MT6338_CLKSQ_CON0, 0x0e, 0x0e, 250 },
++	{ MT6338_AUD_CKPDN, BIT(1) | BIT(2), 0 },
++	{ MT6338_AUD_SRAM, 0x06, 0 },
++	{ MT6338_AUDIO_TOP_CON0, BIT(7) | BIT(5) | BIT(4) | BIT(2), 0 },
++	{ MT6338_AFE_TOP_CON0, BIT(0), BIT(0) },
++
++	/* 50 kHz DCC clock and the board's 2.7 V microphone bias. */
++	{ MT6338_DCCLK1_CFG1, 0xff, 0x20 },
++	{ MT6338_DCCLK1_CFG0, 0xef, 0x61 },
++	{ MT6338_DCCLK1_CFG2, BIT(4), BIT(4) },
++	{ MT6338_MICBIAS_PULL, BIT(0), BIT(0) },
++	{ MT6338_MICBIAS0_CFG, 0xff, 0x10 },
++	{ MT6338_MICBIAS0, 0x7d, 0x71, 1000 },
++
++	/* AIN0 to left PGA, 12 dB gain, then left ADC. */
++	{ MT6338_LEFT_PGA, 0xc7, MT6338_PGA_ENABLE | MT6338_PGA_DCC |
++				 MT6338_PGA_PRECHARGE, 1000 },
++	{ MT6338_AUDENC_MODE, 0x07, 0x02 },
++	{ MT6338_ADC_L_CLK, 0x7e, 0x2e },
++	{ MT6338_ADC_CLKMODE, MT6338_LEFT_ADC_CLKMODE, MT6338_LEFT_ADC_CLKMODE },
++	{ MT6338_AUDADC_MODE, 0x07, 0x02 },
++	{ MT6338_LEFT_ADC, 0x7f, 0x46 | MT6338_ADC_ENABLE, 500 },
++	{ MT6338_LEFT_PGA, MT6338_PGA_PRECHARGE, 0 },
++
++	/* Send UL1 CH1 over both slots of MTKAIF v4 at 48 kHz. */
++	{ MT6338_MTKAIF_MUX, 0x0f, 0 },
++	{ MT6338_AFE_UL_DL_CON0, BIT(0), BIT(0) },
++	{ MT6338_UL_SRC_CON2, 0x07, 0x03 },
++	{ MT6338_UL_SRC_CON1, 0x0f, 0x08 },
++	{ MT6338_UL_SRC_CON0, BIT(0) | BIT(1), BIT(0) },
++	{ MT6338_AUD_PAD_TOP, 0xff, 0x39 },
++	{ MT6338_MTKAIF_TX_CFG, BIT(2), BIT(2) },
++	{ MT6338_MTKAIF_TX0, 0xff, MT6338_MTKAIF_48K | MT6338_MTKAIF_4CH |
++				  MT6338_MTKAIF_ENABLE },
++	{ MT6338_MTKAIF_TX1, 0xff, MT6338_MTKAIF_48K | MT6338_MTKAIF_4CH |
++				  MT6338_MTKAIF_ENABLE },
++};
++
++struct mt6338 {
++	struct regmap *regmap;
++	struct clk *clock;
++	unsigned int saved[ARRAY_SIZE(mt6338_ain0_settings)];
++	unsigned int applied;
++};
++
++static int mt6338_capture_power(struct snd_soc_dapm_widget *widget,
++				struct snd_kcontrol *control, int event)
 +{
-+	struct mtk_base_afe *afe = snd_soc_component_get_drvdata(component);
-+	struct snd_pcm_substream *capture = rtd->pcm->streams[SNDRV_PCM_STREAM_CAPTURE].substream;
++	struct snd_soc_component *component = snd_soc_dapm_to_component(widget->dapm);
++	struct mt6338 *codec = snd_soc_component_get_drvdata(component);
++	int ret = 0;
 +
-+	/* VUL12 needs audio SRAM until DDR capture is available. */
-+	if (capture && snd_soc_rtd_to_cpu(rtd, 0)->id == MT8192_MEMIF_VUL12)
-+		return snd_pcm_set_managed_buffer(capture, SNDRV_DMA_TYPE_DEV_IRAM,
-+						  afe->dev, SZ_32K, SZ_64K);
++	if (event == SND_SOC_DAPM_PRE_PMU) {
++		if (codec->applied)
++			return 0;
 +
-+	return mtk_afe_pcm_new(component, rtd);
-+}
++		ret = clk_prepare_enable(codec->clock);
++		if (ret)
++			return ret;
 +
- static int mt8192_afe_pcm_dev_probe(struct platform_device *pdev)
- {
- 	struct mtk_base_afe *afe;
- 	struct mt8192_afe_private *afe_priv;
- 	struct mtk_base_memif_data *memifs;
-+	const struct snd_soc_component_driver *platform = &mtk_afe_pcm_platform;
- 	struct regmap_config regmap_config;
- 	struct device *dev = &pdev->dev;
- 	struct reset_control *rstc;
-@@ -2357,9 +2385,22 @@ static int mt8192_afe_pcm_dev_probe(struct platform_device *pdev)
- 	afe->runtime_resume = mt8192_afe_runtime_resume;
- 	afe->runtime_suspend = mt8192_afe_runtime_suspend;
- 
-+	if (afe_priv->data->has_etdm && of_property_present(dev->of_node, "iram")) {
-+		struct snd_soc_component_driver *iram_platform;
++		while (codec->applied < ARRAY_SIZE(mt6338_ain0_settings)) {
++			unsigned int index = codec->applied;
++			const struct mt6338_setting *setting = &mt6338_ain0_settings[index];
 +
-+		if (!of_gen_pool_get(dev->of_node, "iram", 0))
-+			return -EPROBE_DEFER;
-+
-+		iram_platform = devm_kmemdup(dev, platform, sizeof(*platform), GFP_KERNEL);
-+		if (!iram_platform)
-+			return -ENOMEM;
-+		iram_platform->pcm_new = mt6983_afe_pcm_new;
-+		platform = iram_platform;
-+	}
-+
- 	/* register platform */
- 	ret = devm_snd_soc_register_component(dev,
--					      &mtk_afe_pcm_platform,
-+					      platform,
- 					      afe->dai_drivers,
- 					      afe->num_dai_drivers);
- 	if (ret)
-@@ -2381,6 +2422,7 @@ static void mt8192_afe_pcm_dev_remove(struct platform_device *pdev)
- }
- 
- static const struct of_device_id mt8192_afe_pcm_dt_match[] = {
-+	{ .compatible = "mediatek,mt6983-audio", .data = &mt6983_afe_data },
- 	{ .compatible = "mediatek,mt8192-audio", .data = &mt8192_afe_data },
- 	{},
- };
-diff --git a/sound/soc/mediatek/mt8192/mt8192-dai-adda.c b/sound/soc/mediatek/mt8192/mt8192-dai-adda.c
-index d4074e9142b5..12dd531eb99a 100644
---- a/sound/soc/mediatek/mt8192/mt8192-dai-adda.c
-+++ b/sound/soc/mediatek/mt8192/mt8192-dai-adda.c
-@@ -38,6 +38,15 @@ enum {
- 
- #define SDM_AUTO_RESET_THRESHOLD 0x190000
- 
-+#define MT6983_AFE_ADDA_MTKAIFV4_RX_CFG0		0x07c4
-+#define MT6983_AFE_ADDA_MTKAIF_SYNCWORD_CFG	0x0e14
-+#define MT6983_MTKAIF_RX_ADDA_EN			BIT(9)
-+#define MT6983_MTKAIF_RX_PROTOCOL3		BIT(11)
-+#define MT6983_MTKAIF_RX_48KHZ			(5 << 4)
-+#define MT6983_MTKAIF_RX_FOUR_CHANNELS		BIT(1)
-+#define MT6983_MTKAIF_RX_EN			BIT(0)
-+#define MT6983_MTKAIF_MISO1_SYNC_DISABLE		BIT(15)
-+
- /* dai component */
- static const struct snd_kcontrol_new mtk_adda_dl_ch1_mix[] = {
- 	SOC_DAPM_SINGLE_AUTODISABLE("DL1_CH1", AFE_CONN3, I_DL1_CH1, 1, 0),
-@@ -220,6 +229,14 @@ static int mtk_adda_ul_event(struct snd_soc_dapm_widget *w,
- 	int mtkaif_dmic = afe_priv->mtkaif_dmic;
- 	int ret;
- 
-+	if (afe_priv->data->mtkaif_v4) {
-+		if (event == SND_SOC_DAPM_POST_PMD)
-+			return regmap_clear_bits(afe->regmap,
-+						 MT6983_AFE_ADDA_MTKAIFV4_RX_CFG0,
-+						 MT6983_MTKAIF_RX_EN);
++			ret = regmap_read(codec->regmap, setting->reg, &codec->saved[index]);
++			if (ret)
++				break;
++			++codec->applied;
++			ret = regmap_update_bits(codec->regmap, setting->reg,
++						 setting->mask, setting->value);
++			if (ret)
++				break;
++			if (setting->delay_us)
++				fsleep(setting->delay_us);
++		}
++		if (!ret)
++			return 0;
++	} else if (!codec->applied) {
 +		return 0;
 +	}
 +
- 	switch (event) {
- 	case SND_SOC_DAPM_PRE_PMU:
- 		ret = mt8192_afe_gpio_request(afe->dev, true, MT8192_DAI_ADDA, 1);
-@@ -330,6 +347,8 @@ static int mtk_adda_pad_top_event(struct snd_soc_dapm_widget *w,
- 
- 	switch (event) {
- 	case SND_SOC_DAPM_PRE_PMU:
-+		if (afe_priv->data->mtkaif_v4)
-+			return regmap_write(afe->regmap, AFE_AUD_PAD_TOP, 0xb8);
- 		if (afe_priv->mtkaif_protocol == MTKAIF_PROTOCOL_2_CLK_P2)
- 			regmap_write(afe->regmap, AFE_AUD_PAD_TOP, 0x38);
- 		else
-@@ -352,6 +371,21 @@ static int mtk_adda_mtkaif_cfg_event(struct snd_soc_dapm_widget *w,
- 	int delay_data;
- 	int delay_cycle;
- 
-+	if (event == SND_SOC_DAPM_PRE_PMU &&
-+	    afe_priv->data->mtkaif_v4) {
-+		unsigned int rx = MT6983_MTKAIF_RX_ADDA_EN | MT6983_MTKAIF_RX_PROTOCOL3 |
-+				  MT6983_MTKAIF_RX_48KHZ | MT6983_MTKAIF_RX_FOUR_CHANNELS |
-+				  MT6983_MTKAIF_RX_EN;
-+		int ret;
++	while (codec->applied) {
++		unsigned int index = --codec->applied;
++		const struct mt6338_setting *setting = &mt6338_ain0_settings[index];
++		int restore;
 +
-+		/* Only the first MTKAIF data line is used: don't sync on the second */
-+		ret = regmap_set_bits(afe->regmap, MT6983_AFE_ADDA_MTKAIF_SYNCWORD_CFG,
-+				      MT6983_MTKAIF_MISO1_SYNC_DISABLE);
-+		if (ret)
-+			return ret;
-+		return regmap_write(afe->regmap, MT6983_AFE_ADDA_MTKAIFV4_RX_CFG0, rx);
++		restore = regmap_update_bits(codec->regmap, setting->reg,
++					     setting->mask, codec->saved[index]);
++		if (!ret)
++			ret = restore;
 +	}
 +
- 	switch (event) {
- 	case SND_SOC_DAPM_PRE_PMU:
- 		if (afe_priv->mtkaif_protocol == MTKAIF_PROTOCOL_2_CLK_P2) {
-diff --git a/sound/soc/mediatek/mt8192/mt8192-reg.h b/sound/soc/mediatek/mt8192/mt8192-reg.h
-index f01fcbb4fd7e..56ffd5cfe065 100644
---- a/sound/soc/mediatek/mt8192/mt8192-reg.h
-+++ b/sound/soc/mediatek/mt8192/mt8192-reg.h
-@@ -3127,6 +3127,10 @@ enum {
- #define AFE_MAX_REGISTER AFE_SECURE_MASK_TINY_CONN7
- 
- /* MT6983 */
-+#define AFE_AGENT_ON                                   0x1b00
-+#define AFE_AGENT_ON_SET                               0x1b04
-+#define AFE_AGENT_ON_CLR                               0x1b08
++	clk_disable_unprepare(codec->clock);
++	return ret;
++}
 +
- #define AFE_CONN62                                     0x1410
- #define AFE_CONN63                                     0x1414
- #define AFE_CONN64                                     0x1418
++static const struct snd_soc_dapm_widget mt6338_widgets[] = {
++	SND_SOC_DAPM_INPUT("AIN0"),
++	SND_SOC_DAPM_AIF_OUT("AIF1TX", "MT6338 Capture", 0, SND_SOC_NOPM, 0, 0),
++	SND_SOC_DAPM_SUPPLY("Microphone Power", SND_SOC_NOPM, 0, 0,
++			    mt6338_capture_power, SND_SOC_DAPM_PRE_PMU | SND_SOC_DAPM_POST_PMD),
++};
++
++static const struct snd_soc_dapm_route mt6338_routes[] = {
++	{ "AIF1TX", NULL, "AIN0" },
++	{ "AIF1TX", NULL, "Microphone Power" },
++};
++
++static const struct snd_soc_component_driver mt6338_component = {
++	.dapm_widgets = mt6338_widgets,
++	.num_dapm_widgets = ARRAY_SIZE(mt6338_widgets),
++	.dapm_routes = mt6338_routes,
++	.num_dapm_routes = ARRAY_SIZE(mt6338_routes),
++};
++
++static struct snd_soc_dai_driver mt6338_dai = {
++	.name = "mt6338-mtkaif",
++	.capture = {
++		.stream_name = "MT6338 Capture",
++		.channels_min = 1,
++		.channels_max = 2,
++		.rates = SNDRV_PCM_RATE_48000,
++		.formats = SNDRV_PCM_FMTBIT_S16_LE | SNDRV_PCM_FMTBIT_S24_LE |
++			   SNDRV_PCM_FMTBIT_S32_LE,
++	},
++};
++
++static const struct regmap_config mt6338_regmap = {
++	.reg_bits = 16,
++	.val_bits = 8,
++	.reg_format_endian = REGMAP_ENDIAN_BIG,
++	.max_register = MT6338_AUD_GLOBAL_BIAS,
++};
++
++static int mt6338_probe(struct i2c_client *client)
++{
++	struct device *dev = &client->dev;
++	struct mt6338 *codec;
++	unsigned int id;
++	int ret;
++
++	codec = devm_kzalloc_obj(dev, *codec);
++	if (!codec)
++		return -ENOMEM;
++
++	codec->regmap = devm_regmap_init_i2c(client, &mt6338_regmap);
++	if (IS_ERR(codec->regmap))
++		return dev_err_probe(dev, PTR_ERR(codec->regmap), "regmap setup failed\n");
++
++	ret = regmap_read(codec->regmap, MT6338_SWCID_H, &id);
++	if (ret)
++		return dev_err_probe(dev, ret, "cannot read chip ID\n");
++	if (id != MT6338_SWCID)
++		return dev_err_probe(dev, -ENODEV, "unexpected chip ID %#x\n", id);
++
++	codec->clock = devm_clk_get(dev, NULL);
++	if (IS_ERR(codec->clock))
++		return dev_err_probe(dev, PTR_ERR(codec->clock), "cannot get audio oscillator\n");
++
++	i2c_set_clientdata(client, codec);
++	return devm_snd_soc_register_component(dev, &mt6338_component, &mt6338_dai, 1);
++}
++
++static const struct of_device_id mt6338_of_match[] = {
++	{ .compatible = "mediatek,mt6338" },
++	{ }
++};
++MODULE_DEVICE_TABLE(of, mt6338_of_match);
++
++static struct i2c_driver mt6338_driver = {
++	.driver = {
++		.name = "mt6338",
++		.of_match_table = mt6338_of_match,
++	},
++	.probe = mt6338_probe,
++};
++module_i2c_driver(mt6338_driver);
++
++MODULE_DESCRIPTION("MediaTek MT6338 analog microphone codec");
++MODULE_LICENSE("GPL");
 
 -- 
 2.56.1
