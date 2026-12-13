@@ -1,93 +1,57 @@
-From: Fil Dunsky <filipp.dunsky@gmail.com>
-Date: Sun, 13 Dec 2026 22:42:10 +0300
-Subject: [PATCH RFC 2/2] gpio: cs75xx: Request the bank interrupt through
- gpiolib
+From: Han Gao <gaohan@iscas.ac.cn>
+Subject: [PATCH 0/2] PCI: sg2042: Disable the Completion Timeout on Sophgo
+ SG2042 Root Ports
+Date: Mon, 14 Dec 2026 04:06:18 +0800
+Message-Id: <20261214-b4-sg2042-pcie-cto-v1-0-2135fb251015@iscas.ac.cn>
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261213-cs75xx-gpio-parent-irq-v1-2-3df4e9476594@gmail.com>
-References: <20261213-cs75xx-gpio-parent-irq-v1-0-3df4e9476594@gmail.com>
-In-Reply-To: <20261213-cs75xx-gpio-parent-irq-v1-0-3df4e9476594@gmail.com>
-To: Linus Walleij <linusw@kernel.org>, 
- Bartosz Golaszewski <brgl@kernel.org>, linux-gpio@vger.kernel.org
-Cc: Thomas Gleixner <tglx@kernel.org>, Jonathan Corbet <corbet@lwn.net>, 
- Shuah Khan <skhan@linuxfoundation.org>, 
- Randy Dunlap <rdunlap@infradead.org>, linux-doc@vger.kernel.org, 
- linux-kernel@vger.kernel.org
-X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1797190928; l=2401;
- i=filipp.dunsky@gmail.com; s=20260930; h=from:subject:message-id;
- bh=R2ETKsWxbKFHG1y8VWscea2TGItZb7C+Wm/8KTyFGro=;
- b=xDB+lAPaIv1vY8ZyxNH9m7SbT+n9v33Ya4a2bvkmTXDs6ig++xohBpVOWlLwNGNUiwgonTY3/
- NLitw7MOcAZA8yuO84aEffaKaCJQGTiIh5fI48GE3UFeLiPVFe4fuoG
-X-Developer-Key: i=filipp.dunsky@gmail.com; a=ed25519;
- pk=JAYP8e2rJ54DHOmhNtXud8rl1igAaAXoOHxtJmVXI1g=
-X-Endpoint-Received: by B4 Relay for filipp.dunsky@gmail.com/20260930 with auth_id=1085
+X-B4-Tracking: v=1; b=H4sIALr6HmsC/x3MPQqAMAxA4atIZgNtrD/1KuKgNWoWlVZEKL27x
+ fEb3osQ2AsH6IsInh8Jch4ZuizA7dOxMcqSDaSo0aQNzgbDRsoQXk4Y3X1ia5euUk1trO0gh5f
+ nVd5/OowpfalQvOdkAAAA
+X-Change-ID: 20261214-b4-sg2042-pcie-cto-79d830654998
+To: Aksh Garg <a-garg7@ti.com>, Lorenzo Pieralisi <lpieralisi@kernel.org>, 
+ =?utf-8?q?Krzysztof_Wilczy=C5=84ski?= <kwilczynski@kernel.org>, 
+ Manivannan Sadhasivam <mani@kernel.org>, Rob Herring <robh@kernel.org>, 
+ Bjorn Helgaas <bhelgaas@google.com>, Chen Wang <unicorn_wang@outlook.com>
+Cc: Chen Wang <chen.wang@linux.dev>, Inochi Amaoto <inochiama@gmail.com>, 
+ Han Gao <rabenda.cn@gmail.com>, linux-pci@vger.kernel.org, 
+ sophgo@lists.linux.dev, stable@vger.kernel.org, 
+ Han Gao <gaohan@iscas.ac.cn>, Jingkun Zheng <zhengjingkun@iscas.ac.cn>
+X-Mailer: b4 0.14.2
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1797192389; l=966;
+ i=gaohan@iscas.ac.cn; s=20261021; h=from:subject:message-id;
+ bh=WeeklDyTcvzwER2fEsa3jAYrtwSKZNV8LrNaNjk0t+w=;
+ b=6EuVGFR6LPNUFBoE9xLAHFGpL/1Jhv3i/3ihHIRY4H+7iaGoj9hdpApwkgWEi4LL9pQGF9elG
+ KbKnpKTEOB7BXkSABEKDJ+inYKZIVc0mJcaJWlIofcxzjwymkB8r5mr
+X-Developer-Key: i=gaohan@iscas.ac.cn; a=ed25519;
+ pk=J8WHEK3filS86QaCaIHDGafqhxKyQ4K7+vFgRirTIiY=
+X-Endpoint-Received: by B4 Relay for gaohan@iscas.ac.cn/20261021 with auth_id=1262
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-Each CS75xx bank has its own level interrupt and masks all sources
-before registering the GPIO chip. Use the dedicated parent action
-so the IRQ core can wait for a running handler on driver removal.
+On Milk-V Pioneer v1.3 with an AMD Radeon RX 6400, the SG2042 Root Port
+records Completion Timeout and Unexpected Completion errors during every
+amdgpu PSP memory training, and some boots hang. Patch 2 has the details.
 
-Take the IRQ domain directly from the action data, dispatch enabled
-sources and leave parent masking and acknowledgment to the IRQ
-core. Keep the existing edge and level handling on the child IRQs.
+Patch 1 adds a Cadence host flag to disable the Completion Timeout on
+the Root Port. Patch 2 sets it for SG2042.
 
-Signed-off-by: Fil Dunsky <filipp.dunsky@gmail.com>
+Tested on Milk-V Pioneer v1.3 with an AMD Radeon RX 6400.
+
 ---
- drivers/gpio/gpio-cs75xx.c | 15 +++++++--------
- 1 file changed, 7 insertions(+), 8 deletions(-)
+Han Gao (2):
+      PCI: cadence: Add flag to disable the Completion Timeout on Root Ports
+      PCI: sg2042: Disable the Completion Timeout on Sophgo SG2042 Root Ports
 
-diff --git a/drivers/gpio/gpio-cs75xx.c b/drivers/gpio/gpio-cs75xx.c
-index 7332844448e5..3515bb9cdd77 100644
---- a/drivers/gpio/gpio-cs75xx.c
-+++ b/drivers/gpio/gpio-cs75xx.c
-@@ -190,23 +190,21 @@ static const struct irq_chip cs75xx_gpio_irq_chip = {
- 	.flags			= IRQCHIP_IMMUTABLE | IRQCHIP_MASK_ON_SUSPEND,
- };
- 
--static void cs75xx_gpio_irq_handler(struct irq_desc *desc)
-+static irqreturn_t cs75xx_gpio_irq_handler(int irq, void *data)
- {
--	struct gpio_chip *gc = irq_desc_get_handler_data(desc);
-+	struct irq_domain *domain = data;
-+	struct gpio_chip *gc = domain->host_data;
- 	struct cs75xx_gpio *g = gpiochip_get_data(gc);
--	struct irq_chip *chip = irq_desc_get_chip(desc);
- 	unsigned long pending;
- 	unsigned int offset;
- 
--	chained_irq_enter(chip, desc);
--
- 	pending = readl(g->base + CS75XX_GPIO_INT) &
- 		  readl(g->base + CS75XX_GPIO_IE);
- 
- 	for_each_set_bit(offset, &pending, gc->ngpio)
--		generic_handle_domain_irq(gc->irq.domain, offset);
-+		generic_handle_domain_irq(domain, offset);
- 
--	chained_irq_exit(chip, desc);
-+	return IRQ_RETVAL(pending);
- }
- 
- static int cs75xx_gpio_probe(struct platform_device *pdev)
-@@ -251,7 +249,7 @@ static int cs75xx_gpio_probe(struct platform_device *pdev)
- 
- 	girq = &g->chip.gc.irq;
- 	gpio_irq_chip_set_chip(girq, &cs75xx_gpio_irq_chip);
--	girq->parent_handler = cs75xx_gpio_irq_handler;
-+	girq->parent_irq_handler = cs75xx_gpio_irq_handler;
- 	girq->num_parents = 1;
- 	girq->parents = devm_kcalloc(dev, 1, sizeof(*girq->parents),
- 				     GFP_KERNEL);
-@@ -279,5 +277,6 @@ static struct platform_driver cs75xx_gpio_driver = {
- };
- module_platform_driver(cs75xx_gpio_driver);
- 
-+MODULE_AUTHOR("Fil Dunsky <filipp.dunsky@gmail.com>");
- MODULE_DESCRIPTION("Cortina Systems CS75xx GPIO driver");
- MODULE_LICENSE("GPL");
+ drivers/pci/controller/cadence/pcie-cadence-host.c | 8 ++++++++
+ drivers/pci/controller/cadence/pcie-cadence.h      | 2 ++
+ drivers/pci/controller/cadence/pcie-sg2042.c       | 1 +
+ 3 files changed, 11 insertions(+)
+---
+base-commit: 292ac9b693fa0ccb541abb54c60a8507507ce364
+change-id: 20261214-b4-sg2042-pcie-cto-79d830654998
 
+Best regards,
 -- 
-2.53.0
+Han Gao <gaohan@iscas.ac.cn>
 
