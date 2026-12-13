@@ -1,411 +1,141 @@
-From: Miqi Zhang <tsubakui39@gmail.com>
-Date: Mon, 14 Dec 2026 01:31:58 +0800
-Subject: [PATCH v2 4/4] platform/x86: Add Huaqin HQWI platform profile
- driver
+From: Dickson Wu <dickson.wu@certik.com>
+Date: Sun, 13 Dec 2026 17:47:38 +0000
+Subject: [PATCH 6.18.y] block: unpin all pages of a bvec in
+ bio_iov_iter_align_down()
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261214-huaqin-hqwi-tm2127-v2-4-54b6dd89a830@gmail.com>
-References: <20261214-huaqin-hqwi-tm2127-v2-0-54b6dd89a830@gmail.com>
-In-Reply-To: <20261214-huaqin-hqwi-tm2127-v2-0-54b6dd89a830@gmail.com>
-To: Mingyou Chen <qby140326@gmail.com>, 
- Ilya Gladyshev <ilya.gladyshev@linux.dev>, Hans de Goede <hansg@kernel.org>, 
- =?utf-8?q?Ilpo_J=C3=A4rvinen?= <ilpo.jarvinen@linux.intel.com>, 
- Guenter Roeck <linux@roeck-us.net>, Armin Wolf <W_Armin@gmx.de>, 
- Jonathan Corbet <corbet@lwn.net>, Shuah Khan <skhan@linuxfoundation.org>, 
- Randy Dunlap <rdunlap@infradead.org>
-Cc: platform-driver-x86@vger.kernel.org, linux-kernel@vger.kernel.org, 
- linux-hwmon@vger.kernel.org, linux-doc@vger.kernel.org, 
- Miqi Zhang <tsubakui39@gmail.com>
-X-Mailer: b4 0.15.2
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1797183126; l=13260;
- i=tsubakui39@gmail.com; s=20261212; h=from:subject:message-id;
- bh=lbBcl/roaEAdDWkqME58KDyEQX0dvdlLtrn5hcsUQFs=;
- b=D/Fgv/VJtV1lKiMThRD0kyRBWgTcVxT+eQKFVoUKL9dgvM+m9vFeymKObxqS6Z9G9Zi/XVwZq
- /Y4WTMjhu+8AuaG0qNvEYFp3eF768wFvK1WVoQu+RqqmeqH4DUDttaG
-X-Developer-Key: i=tsubakui39@gmail.com; a=ed25519;
- pk=7zM5m4NvzHr0rwn6qxLwkStlbQSHVjPH3QS34kFPSQ4=
-X-Endpoint-Received: by B4 Relay for tsubakui39@gmail.com/20261212 with auth_id=1857
+Message-Id: <20261213-bvecpin-618-v1-1-a0a59e3054de@certik.com>
+X-B4-Tracking: v=1; b=H4sIADnaHmsC/02NSw7CMAxEr1J5jQsOJYq4SsUiH0ODUFrFpQJVv
+ TsJbFjO08ybFYRzZIFzs0LmJUocUwm0a8APNt0YYygZ1EFpUnREt7CfYkJNBrkL2tCp0yo4KIs
+ p8zW+vrYedEumfcPlx+Xp7uznqqpNZ4XRZZv8UJFwCvM4PrDy/d8FbNsHCfLZEqMAAAA=
+X-Change-ID: 20261213-bvecpin-618-e4d6815462db
+To: stable@vger.kernel.org
+Cc: tz2294@columbia.edu, axboe@kernel.dk, hare@kernel.org, 
+ shinichiro.kawasaki@wdc.com, hch@lst.de, linux-block@vger.kernel.org
+X-Mailer: b4 0.16.0
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1797184057; l=4466;
+ i=dickson.wu@certik.com; s=dickson-b4; h=from:subject:message-id;
+ bh=mPXnHUwLye4V741B6/0dssSxj0CEgbXAMS8O8tMhOCM=;
+ b=7xdonpAWJjPN4vpTiCAwef8aF+80ZcmTjjvNyTk/32JSaHKVZI/RA2Of67LnDGgULtlBVt4V9
+ Tt6fkZk/O5LBFefOY0qzvO+n+BlrOkKp50s0RqB8Qdyru0Z2vk5pOO1
+X-Developer-Key: i=dickson.wu@certik.com; a=ed25519;
+ pk=fxH7FS4FdojeJSGLJzgKdfO51Rvr4EW30yinj2mc1vg=
+X-Endpoint-Received: by B4 Relay for dickson.wu@certik.com/dickson-b4 with auth_id=1647
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-On the TIMI A29R (TM2127, BIOS RMATG5B2P0606), platform profiles are
-controlled through the Huaqin HQWI WMI interface
-(657B6048-310C-4A90-A211-10A17922A0AF) instead of Bitland MIFS.
-Method 9 (SetPerformanceMode) accepts an ASCII digit string ("0" for
-performance, "1" for balanced, "2" for low-power), writes STNM in the
-EC, and calls NTDP. There is no WMI getter, so the current mode is
-read via EC method FUNR(0x16), and Fn+K changes arrive on the shared
-MIFS WMI event GUID (event ID 0x16).
+From: Tal Zussman <tz2294@columbia.edu>
 
-Add a platform_profile driver for this interface along with WMI device
-documentation. Because the HQWI GUID alone does not identify method 9
-or mode values, gate binding on a DMI match and the presence of EC
-methods ECRD, ECWT, FUNR, and NTDP. Read back FUNR(0x16) after setting
-a mode because WM01 returns the same success string even when it skips
-the EC write, and subscribe to BITLAND_NOTIFY_PLATFORM_PROFILE via
-bitland-mifs-wmi for Fn+K notifications.
+commit b91a661514f3a3ce5add42fc1f2eb17b61eacaca upstream.
 
-Signed-off-by: Miqi Zhang <tsubakui39@gmail.com>
+bio_iov_iter_align_down() drops trailing bvecs with unpin_user_page(),
+but a bvec built by iov_iter_extract_bvecs() can span several pages of
+one folio, each with its own pin. All but the first pin leak.
+
+The partially trimmed bvec has the same problem. Shrinking bv_len does
+not release the pins for the pages cut off by the trim, and
+__bio_release_pages() only unpins the pages bv_len still covers at
+completion.
+
+Both issues occur only with a logical block size above PAGE_SIZE and a
+large folio backing the user buffer. On a device with a 64K logical
+block size, an O_DIRECT pwritev() from a hugetlb mapping that ends 16K
+past a block boundary leaks one huge page per call, whether the
+remainder is its own bvec or the tail of a larger one.
+
+Unpin all pages of a dropped bvec with bvec_unpin(), and unpin the
+pages trimmed off the last bvec as well. Move bvec_unpin() up and split
+its page count into a helper so both sites share it.
+
+Fixes: 20a0e6276edb ("block: align the bio after building it")
+Assisted-by: Claude:claude-fable-5
+Reviewed-by: Hannes Reinecke <hare@kernel.org>
+Tested-by: Shin'ichiro Kawasaki <shinichiro.kawasaki@wdc.com>
+Reviewed-by: Christoph Hellwig <hch@lst.de>
+Signed-off-by: Tal Zussman <tz2294@columbia.edu>
+Link: https://patch.msgid.link/20261009-blkdev-fixes-v6-8-307939c387df@columbia.edu
+Signed-off-by: Jens Axboe <axboe@kernel.dk>
+[ adapted to 6.18.y: use range unpin for bvecs spanning several folios ]
+Signed-off-by: Dickson Wu <dickson.wu@certik.com>
 ---
- Documentation/wmi/devices/huaqin-hqwi-wmi.rst |  76 ++++++++++
- MAINTAINERS                                   |   7 +
- drivers/platform/x86/Kconfig                  |  14 ++
- drivers/platform/x86/Makefile                 |   1 +
- drivers/platform/x86/huaqin-hqwi-wmi.c        | 208 ++++++++++++++++++++++++++
- 5 files changed, 306 insertions(+)
+6.18.y has no bvec_unpin() and its bio_add_folio() can merge
+contiguous pages from different folios into one bvec, so the helper
+unpins by page range with unpin_user_page_range_dirty_lock() instead
+of unpin_user_folio() on the first folio. Page arithmetic replaces
+nth_page(), which this branch lacks. The fix is already in 7.3.y as
+2bfdba4243ac.
 
-diff --git a/Documentation/wmi/devices/huaqin-hqwi-wmi.rst b/Documentation/wmi/devices/huaqin-hqwi-wmi.rst
-new file mode 100644
-index 00000000000..fd4658bd83c
---- /dev/null
-+++ b/Documentation/wmi/devices/huaqin-hqwi-wmi.rst
-@@ -0,0 +1,76 @@
-+.. SPDX-License-Identifier: GPL-2.0-or-later
-+
-+=====================================================
-+Huaqin HQWI platform profile driver (huaqin-hqwi-wmi)
-+=====================================================
-+
-+Introduction
-+============
-+
-+Some Huaqin-built laptops (such as the TIMI A29R / TM2127) control
-+platform profiles through the Huaqin HQWI WMI interface together with EC
-+control methods. Because the HQWI GUID does not indicate which methods
-+or mode encodings a model supports, the driver matches supported systems
-+via DMI.
-+
-+WMI interface description
-+=========================
-+
-+The WMI interface description can be decoded from the embedded binary MOF (bmof)
-+data using the `bmfdec <https://github.com/pali/bmfdec>`_ utility:
-+
-+::
-+
-+  [WMI, Dynamic, Provider("WmiProv"), Locale("MS\\0x409"), Description("Class used to send HQ wmi request"), guid("657B6048-310C-4a90-A211-10A17922A0AF")]
-+  class HQWmiCommonInterface {
-+    [key, read] string InstanceName;
-+    [read] boolean Active;
-+
-+    [WmiMethodId(1), Implemented, Description("Method used to send HQ wmi request")] void ChangeBootOption([in] string req, [out] string ret);
-+    [WmiMethodId(2), Implemented, Description("Method used to send HQ wmi request")] void LoadDefault([in] string req, [out] string ret);
-+    [WmiMethodId(3), Implemented, Description("Method used to send HQ wmi request")] void S5RTCWakeEnable([in] string req, [out] string ret);
-+    [WmiMethodId(4), Implemented, Description("Method used to send HQ wmi request")] void EnablePXEBoot([in] string req, [out] string ret);
-+    [WmiMethodId(5), Implemented, Description("Method used to send HQ wmi request")] void LoadDefaultKey([in] string req, [out] string ret);
-+    [WmiMethodId(6), Implemented, Description("Method used to send HQ wmi request")] void ClearKey([in] string req, [out] string ret);
-+    [WmiMethodId(7), Implemented, Description("Method used to send HQ wmi request")] void SetOOBTestMode([in] string req, [out] string ret);
-+    [WmiMethodId(8), Implemented, Description("Method used to send HQ wmi request")] void ClearOOBTestMode([in] string req, [out] string ret);
-+    [WmiMethodId(9), Implemented, Description("Method used to set performance mode")] void SetPerformanceMode([in] string req, [out] string ret);
-+    [WmiMethodId(10), Implemented, Description("Method used to set wifi country code")] void WifiCountryCode([in] string req, [out] string ret);
-+    [WmiMethodId(11), Implemented, Description("Method used to set shipping country code")] void ShippingCountryCode([in] string req, [out] string ret);
-+  };
-+
-+WMI method SetPerformanceMode()
-+-------------------------------
-+
-+Takes an ASCII digit string for the target profile, writes ``STNM`` in
-+the EC via ``ECWT``, and calls ``NTDP``:
-+
-++-------+------------------+
-+| Input | Platform profile |
-++=======+==================+
-+| ``0`` | ``performance``  |
-++-------+------------------+
-+| ``1`` | ``balanced``     |
-++-------+------------------+
-+| ``2`` | ``low-power``    |
-++-------+------------------+
-+
-+The method returns the same success string even if it skips the EC
-+write, so callers must read back the EC state to verify the change.
-+
-+EC state and notifications
-+==========================
-+
-+HQWI provides no getter; the active mode is read from EC method
-+``FUNR(0x16)`` (which reads ``STNM`` via ``ECRD``). Profile changes made
-+with ``Fn+K`` are reported through ``bitland-mifs-wmi`` (``HID_EVENT20``,
-+event ID ``0x16``).
-+
-+Reverse-Engineering
-+===================
-+
-+.. warning:: Invoking undocumented HQWI or EC methods may modify BIOS
-+             settings or cause unwanted side effects.
-+
-+Method behavior, EC dependencies, and mode values were determined by
-+disassembling the ACPI DSDT and SSDT tables with ACPICA (``iasl``).
-diff --git a/MAINTAINERS b/MAINTAINERS
-index 87a84141d7f..24717e88d1f 100644
---- a/MAINTAINERS
-+++ b/MAINTAINERS
-@@ -12349,6 +12349,13 @@ L:	linux-hwmon@vger.kernel.org
- S:	Maintained
- F:	drivers/hwmon/htu31.c
- 
-+HUAQIN HQWI PLATFORM PROFILE DRIVER
-+M:	Miqi Zhang <tsubakui39@gmail.com>
-+L:	platform-driver-x86@vger.kernel.org
-+S:	Maintained
-+F:	Documentation/wmi/devices/huaqin-hqwi-wmi.rst
-+F:	drivers/platform/x86/huaqin-hqwi-wmi.c
-+
- HUAWEI ETHERNET DRIVER
- M:	Cai Huoqing <cai.huoqing@linux.dev>
- L:	netdev@vger.kernel.org
-diff --git a/drivers/platform/x86/Kconfig b/drivers/platform/x86/Kconfig
-index 78e39cafea9..1155c484f89 100644
---- a/drivers/platform/x86/Kconfig
-+++ b/drivers/platform/x86/Kconfig
-@@ -129,6 +129,20 @@ config BITLAND_MIFS_WMI
- 	  To compile this driver as a module, choose M here: the module will
-           be called bitland-mifs-wmi.
- 
-+config HUAQIN_HQWI_WMI
-+	tristate "Huaqin HQWI platform profile driver"
-+	depends on ACPI_EC
-+	depends on ACPI_WMI
-+	depends on BITLAND_MIFS_WMI
-+	depends on DMI
-+	select ACPI_PLATFORM_PROFILE
-+	help
-+	  Say Y here to control the platform profile on supported laptops
-+	  with the Huaqin HQWI interface and report changes made with Fn+K.
-+
-+	  To compile this driver as a module, choose M here: the module
-+	  will be called huaqin-hqwi-wmi.
-+
- config ACERHDF
- 	tristate "Acer Aspire One temperature and fan driver"
- 	depends on ACPI_EC && THERMAL
-diff --git a/drivers/platform/x86/Makefile b/drivers/platform/x86/Makefile
-index 405e487a458..44569607a4c 100644
---- a/drivers/platform/x86/Makefile
-+++ b/drivers/platform/x86/Makefile
-@@ -12,6 +12,7 @@ obj-$(CONFIG_XIAOMI_WMI)		+= xiaomi-wmi.o
- obj-$(CONFIG_XIAOMI_WMI_KEYS)		+= xiaomi-wmi-keys.o
- obj-$(CONFIG_GIGABYTE_WMI)		+= gigabyte-wmi.o
- obj-$(CONFIG_BITLAND_MIFS_WMI)		+= bitland-mifs-wmi.o
-+obj-$(CONFIG_HUAQIN_HQWI_WMI)		+= huaqin-hqwi-wmi.o
- 
- # Acer
- obj-$(CONFIG_ACERHDF)		+= acerhdf.o
-diff --git a/drivers/platform/x86/huaqin-hqwi-wmi.c b/drivers/platform/x86/huaqin-hqwi-wmi.c
-new file mode 100644
-index 00000000000..66d76870f0a
---- /dev/null
-+++ b/drivers/platform/x86/huaqin-hqwi-wmi.c
-@@ -0,0 +1,208 @@
-+// SPDX-License-Identifier: GPL-2.0-or-later
-+/*
-+ * Huaqin HQWI platform profile driver
-+ *
-+ * Copyright (C) 2026 Miqi Zhang <tsubakui39@gmail.com>
-+ */
-+
-+#include <linux/acpi.h>
-+#include <linux/array_size.h>
-+#include <linux/bitops.h>
-+#include <linux/container_of.h>
-+#include <linux/device.h>
-+#include <linux/device/devres.h>
-+#include <linux/dmi.h>
-+#include <linux/err.h>
-+#include <linux/errno.h>
-+#include <linux/module.h>
-+#include <linux/notifier.h>
-+#include <linux/overflow.h>
-+#include <linux/platform_profile.h>
-+#include <linux/slab.h>
-+#include <linux/types.h>
-+#include <linux/wmi.h>
-+
-+#include "bitland-mifs-wmi.h"
-+
-+#define DRV_NAME			"huaqin-hqwi-wmi"
-+#define HQWI_GUID			"657B6048-310C-4A90-A211-10A17922A0AF"
-+#define HQWI_SET_PERFORMANCE_MODE	0x09
-+#define EC_FUNR_PERFORMANCE_MODE	0x16
-+
-+struct hqwi_data {
-+	struct wmi_device *wdev;
-+	acpi_handle ec;
-+	struct device *pp_dev;
-+	struct notifier_block notifier;
-+};
-+
-+/* The HQWI GUID alone does not identify the supported methods or mode values. */
-+static const struct dmi_system_id hqwi_dmi_table[] = {
-+	{
-+		.matches = {
-+			DMI_EXACT_MATCH(DMI_SYS_VENDOR, "TIMI"),
-+			DMI_EXACT_MATCH(DMI_PRODUCT_NAME, "A29R"),
-+			DMI_EXACT_MATCH(DMI_BOARD_NAME, "TM2127"),
-+		},
-+	},
-+	{}
-+};
-+
-+static const enum platform_profile_option hqwi_profiles[] = {
-+	PLATFORM_PROFILE_PERFORMANCE,
-+	PLATFORM_PROFILE_BALANCED,
-+	PLATFORM_PROFILE_LOW_POWER,
-+};
-+
-+/*
-+ * HQWI has no getter. Read the mode from the EC as the Fn+K handler does.
-+ * The event reports performance as 3, but the EC stores it as 0.
-+ */
-+static int hqwi_get_mode(struct hqwi_data *data)
-+{
-+	union acpi_object arg = {
-+		.integer.type = ACPI_TYPE_INTEGER,
-+		.integer.value = EC_FUNR_PERFORMANCE_MODE,
-+	};
-+	struct acpi_object_list args = { .count = 1, .pointer = &arg };
-+	unsigned long long mode;
-+	acpi_status status;
-+
-+	status = acpi_evaluate_integer(data->ec, "FUNR", &args, &mode);
-+	if (ACPI_FAILURE(status))
-+		return -EIO;
-+	if (mode >= ARRAY_SIZE(hqwi_profiles))
-+		return -EPROTO;
-+
-+	return mode;
-+}
-+
-+static int hqwi_set_mode(struct hqwi_data *data, int mode)
-+{
-+	DEFINE_RAW_FLEX(struct wmi_string, str, chars, 2);
-+	struct wmi_buffer in = { .data = str, .length = __struct_size(str) };
-+	struct wmi_buffer out;
-+	u8 digit = '0' + mode;
-+	int ret;
-+
-+	ret = wmi_string_from_utf8s(str, 2, &digit, 1);
-+	if (ret < 0)
-+		return ret;
-+
-+	ret = wmidev_invoke_method(data->wdev, 0, HQWI_SET_PERFORMANCE_MODE,
-+				   &in, &out, sizeof(struct wmi_string));
-+	if (ret)
-+		return ret;
-+	kfree(out.data);
-+
-+	/* WM01 returns the same success string even if it skips the EC write. */
-+	ret = hqwi_get_mode(data);
-+	if (ret < 0)
-+		return ret;
-+
-+	return ret == mode ? 0 : -EIO;
-+}
-+
-+static int hqwi_profile_get(struct device *dev, enum platform_profile_option *profile)
-+{
-+	int mode = hqwi_get_mode(dev_get_drvdata(dev));
-+
-+	if (mode < 0)
-+		return mode;
-+
-+	*profile = hqwi_profiles[mode];
-+	return 0;
-+}
-+
-+static int hqwi_profile_set(struct device *dev, enum platform_profile_option profile)
-+{
-+	int mode;
-+
-+	for (mode = 0; mode < ARRAY_SIZE(hqwi_profiles); mode++) {
-+		if (hqwi_profiles[mode] == profile)
-+			return hqwi_set_mode(dev_get_drvdata(dev), mode);
-+	}
-+
-+	return -EOPNOTSUPP;
-+}
-+
-+static int hqwi_profile_probe(void *drvdata, unsigned long *choices)
-+{
-+	int i, ret;
-+
-+	ret = hqwi_get_mode(drvdata);
-+	if (ret < 0)
-+		return ret;
-+
-+	for (i = 0; i < ARRAY_SIZE(hqwi_profiles); i++)
-+		set_bit(hqwi_profiles[i], choices);
-+
-+	return 0;
-+}
-+
-+static const struct platform_profile_ops hqwi_profile_ops = {
-+	.probe = hqwi_profile_probe,
-+	.profile_get = hqwi_profile_get,
-+	.profile_set = hqwi_profile_set,
-+};
-+
-+static int hqwi_profile_notify(struct notifier_block *nb, unsigned long action, void *unused)
-+{
-+	struct hqwi_data *data = container_of(nb, struct hqwi_data, notifier);
-+
-+	if (action != BITLAND_NOTIFY_PLATFORM_PROFILE)
-+		return NOTIFY_DONE;
-+
-+	platform_profile_notify(data->pp_dev);
-+	return NOTIFY_OK;
-+}
-+
-+static int hqwi_probe(struct wmi_device *wdev, const void *context)
-+{
-+	struct device *dev = &wdev->dev;
-+	struct hqwi_data *data;
-+	acpi_handle ec;
-+
-+	if (!dmi_first_match(hqwi_dmi_table))
-+		return -ENODEV;
-+
-+	ec = ec_get_handle();
-+	if (!ec || !acpi_has_method(ec, "ECRD") || !acpi_has_method(ec, "ECWT") ||
-+	    !acpi_has_method(ec, "FUNR") || !acpi_has_method(ec, "NTDP"))
-+		return -ENODEV;
-+
-+	data = devm_kzalloc_obj(dev, *data);
-+	if (!data)
-+		return -ENOMEM;
-+
-+	data->wdev = wdev;
-+	data->ec = ec;
-+	data->pp_dev = devm_platform_profile_register(dev, DRV_NAME, data, &hqwi_profile_ops);
-+	if (IS_ERR(data->pp_dev))
-+		return PTR_ERR(data->pp_dev);
-+
-+	data->notifier.notifier_call = hqwi_profile_notify;
-+	return devm_bitland_mifs_register_notifier(dev, &data->notifier);
-+}
-+
-+static const struct wmi_device_id hqwi_id_table[] = {
-+	{ HQWI_GUID },
-+	{}
-+};
-+MODULE_DEVICE_TABLE(wmi, hqwi_id_table);
-+
-+static struct wmi_driver hqwi_driver = {
-+	.no_singleton = true,
-+	.driver = {
-+		.name = DRV_NAME,
-+		.probe_type = PROBE_PREFER_ASYNCHRONOUS,
-+	},
-+	.id_table = hqwi_id_table,
-+	.probe = hqwi_probe,
-+};
-+module_wmi_driver(hqwi_driver);
-+
-+MODULE_AUTHOR("Miqi Zhang <tsubakui39@gmail.com>");
-+MODULE_DESCRIPTION("Huaqin HQWI platform profile driver");
-+MODULE_LICENSE("GPL");
-+MODULE_IMPORT_NS("BITLAND_MIFS_WMI");
+Tested on v6.18.67: allmodconfig W=1 builds of block/bio.o, base vs
+patched, no new warnings. Under QEMU/KVM with a virtio-blk disk
+reporting 64K logical sectors, O_DIRECT write/read round trips at
+64K, 256K and 1M pass on both kernels with balanced GUP pin counters,
+and the gup_test PIN_BASIC_TEST and PIN_FAST_BENCHMARK cases pass.
+The hugetlb tail-trim leak itself was not reproduced.
 
--- 
-2.56.1
+The backport and the test runs were prepared with AI coding tools
+(OpenAI Codex agents, with review by Claude). I went over the result
+before signing off.
+---
+ block/bio.c | 29 ++++++++++++++++++++++++++++-
+ 1 file changed, 28 insertions(+), 1 deletion(-)
+
+diff --git a/block/bio.c b/block/bio.c
+index 63994b8cd8e1f..e3e3ac04877be 100644
+--- a/block/bio.c
++++ b/block/bio.c
+@@ -1284,6 +1284,20 @@ static int __bio_iov_iter_get_pages(struct bio *bio, struct iov_iter *iter)
+ 	return ret;
+ }
+ 
++static unsigned int bvec_nr_pages(const struct bio_vec *bv)
++{
++	return ((u64)bv->bv_offset + bv->bv_len - 1) / PAGE_SIZE -
++		bv->bv_offset / PAGE_SIZE + 1;
++}
++
++static void bvec_unpin(const struct bio_vec *bv, unsigned int first,
++		       unsigned int nr_pages)
++{
++	struct page *page = bv->bv_page + bv->bv_offset / PAGE_SIZE + first;
++
++	unpin_user_page_range_dirty_lock(page, nr_pages, false);
++}
++
+ /*
+  * Aligns the bio size to the len_align_mask, releasing excessive bio vecs that
+  * __bio_iov_iter_get_pages may have inserted, and reverts the trimmed length
+@@ -1303,11 +1317,24 @@ static int bio_iov_iter_align_down(struct bio *bio, struct iov_iter *iter,
+ 		struct bio_vec *bv = &bio->bi_io_vec[bio->bi_vcnt - 1];
+ 
+ 		if (nbytes < bv->bv_len) {
++			unsigned int npages, kept_pages;
++
++			/*
++			 * __bio_release_pages() only unpins the pages still covered by
++			 * the trimmed bv_len. Count the pages spanned before and after
++			 * the trim and unpin the difference.
++			 */
++			npages = bvec_nr_pages(bv);
+ 			bv->bv_len -= nbytes;
++			kept_pages = bvec_nr_pages(bv);
++			npages -= kept_pages;
++			if (npages && bio_flagged(bio, BIO_PAGE_PINNED))
++				bvec_unpin(bv, kept_pages, npages);
+ 			break;
+ 		}
+ 
+-		bio_release_page(bio, bv->bv_page);
++		if (bio_flagged(bio, BIO_PAGE_PINNED))
++			bvec_unpin(bv, 0, bvec_nr_pages(bv));
+ 		bio->bi_vcnt--;
+ 		nbytes -= bv->bv_len;
+ 	} while (nbytes);
+
+---
+base-commit: 18432203ad73e7a43af5a25973d8c8f0746a8121
+change-id: 20261213-bvecpin-618-e4d6815462db
+
+Best regards,
+--  
+Dickson Wu <dickson.wu@certik.com>
 
