@@ -1,79 +1,64 @@
-From: Jens Glathe <jens.glathe@oldschoolsolutions.biz>
-Date: Sun, 13 Dec 2026 17:06:00 +0100
-Subject: [PATCH 2/2] usb: typec: mux: ps883x: Fix unbalanced regulator
- disable on cleanup
+From: Suyuan Wang <shyckless@gmail.com>
+Subject: [PATCH v2 0/2] ASoC: Intel: sof_es8336: Fix GPIO handling on
+ unbind and probe errors
+Date: Sun, 13 Dec 2026 16:33:56 +0000
+Message-Id: <20261213-sof-es8336-v2-0-fb49e8b15276@gmail.com>
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261213-ps883x_probe_cleanup-v1-2-83df7f615fa8@oldschoolsolutions.biz>
-References: <20261213-ps883x_probe_cleanup-v1-0-83df7f615fa8@oldschoolsolutions.biz>
-In-Reply-To: <20261213-ps883x_probe_cleanup-v1-0-83df7f615fa8@oldschoolsolutions.biz>
-To: Heikki Krogerus <heikki.krogerus@linux.intel.com>, 
- Greg Kroah-Hartman <gregkh@linuxfoundation.org>, 
- Konrad Dybcio <konrad.dybcio@oss.qualcomm.com>
-Cc: linux-usb@vger.kernel.org, 
- =?utf-8?q?Ram=C3=B3n_Jes=C3=BAs_Miranda_Hern=C3=A1ndez?= <ramonjesusmiranda@gmail.com>, 
- Jens Glathe <jens.glathe@oldschoolsolutions.biz>
-X-Mailer: b4 0.14.3
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1797177974; l=2004;
- i=jens.glathe@oldschoolsolutions.biz; s=20240919; h=from:subject:message-id;
- bh=2rtipYvttlczeixeoh7auP/tC2nmlJfRlatrLWG4Txg=;
- b=cap43KusS6xguY3RtxC/7QyEJa85GG1VKCHT58Rv2iSiiMkNsbui3ph50126bfD2dbgOyAnNR
- qJXIvCS23EaDDYZBon/TP0iZkRfuEnO9q3Vl7GHLz2Vhz6j7BJFy1Jh
-X-Developer-Key: i=jens.glathe@oldschoolsolutions.biz; a=ed25519;
- pk=JcRJqJc/y8LsxOlPakALD3juGfOKmFBWtO+GfELMJVg=
-X-Endpoint-Received: by B4 Relay for jens.glathe@oldschoolsolutions.biz/20240919 with auth_id=216
+X-B4-Tracking: v=1; b=H4sIAPTIHmsC/6tWKk4tykwtVrJSqFYqSi3LLM7MzwNyjHQUlJIzE
+ vPSU3UzU4B8JSMDIzNDI0Nj3eL8NN3UYgtjYzPdRCNzU2NLM2MTU4skJaCGgqLUtMwKsGHRsRB
+ +cWlSVmpyCcgEpdpaAM57wehuAAAA
+X-Change-ID: 20261213-sof-es8336-a2753963458b
+To: broonie@kernel.org, kai.vehmanen@linux.intel.com, 
+ peter.ujfalusi@linux.intel.com, yung-chuan.liao@linux.intel.com, 
+ cezary.rojewski@intel.com, liam.r.girdwood@linux.intel.com
+Cc: pierre-louis.bossart@linux.dev, mchehab@kernel.org, perex@perex.cz, 
+ linux-sound@vger.kernel.org, tgaraev653@gmail.com, 
+ linux-kernel@vger.kernel.org, tiwai@suse.com
+X-Mailer: b4 0.15.2
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1797179637; l=1491;
+ i=shyckless@gmail.com; s=default; h=from:subject:message-id;
+ bh=9H4nH3mWVN9Xgxe462aC0b/EMDmzNiZ/0O1+nHHniVw=;
+ b=isvUjtRcJuB/eXLPj+zH/2Arm9nBts9+5kjirZ+viniLPfQ//jFthjXuM4a/m+SfDTsNoDxhW
+ 5Cc5Kw5hAiKBF/1tB+FgymvsRKF9nuH5EG5+xDG1Sr0y1enH/gD0abL
+X-Developer-Key: i=shyckless@gmail.com; a=ed25519;
+ pk=pMtccVGiWES3bV+7YBFuBclkvq2n2HBHQ5azaBrK2lY=
+X-Endpoint-Received: by B4 Relay for shyckless@gmail.com/default with auth_id=1498
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-Since commit b38fa168a848 ("usb: typec: mux: ps883x: Power the retimer
-off when not in use"), the retimer is put in reset and its supplies are
-disabled at the end of probe, and again whenever it is not in use. The
-probe error path and ps883x_retimer_remove(), however, still disable the
-supplies unconditionally.
+Two fixes for the GPIOs of the sof_es8336 machine driver.
 
-If probe fails after the retimer was powered off, or the driver is
-unbound while the retimer is powered off, the supplies are disabled a
-second time. The regulator core detects this and warns:
+1/2 unregisters the card at the start of remove(). With
+devm_snd_soc_register_card() the card is unregistered only after
+remove() has cancelled pcm_pop_work and put the speakers GPIO, and the
+DAPM shutdown during the unregister can queue the work again. remove()
+now flushes that work, so the speakers are still switched off.
 
-  unbalanced disables for ...
+2/2 puts the headphone GPIO, which is never released, and the speakers
+GPIO when getting the headphone GPIO fails.
 
-Use ps883x_reset() in the probe error path, which already does nothing
-if the retimer is in reset. In remove(), keep the existing order of
-asserting reset before disabling the clock, and only disable the
-supplies if the retimer is not already powered off.
+Tagir Garaev's HWSP RFC [1] also adds the two missing headphone
+gpiod_put() calls as part of a larger change. 2/2 is a standalone fix
+and also covers the speakers GPIO on the headphone error path.
 
-Fixes: b38fa168a848 ("usb: typec: mux: ps883x: Power the retimer off when not in use")
-Signed-off-by: Jens Glathe <jens.glathe@oldschoolsolutions.biz>
+Found with a static analysis tool and checked by hand. Compile tested
+on x86_64 (W=1); I don't have the hardware.
+
+[1] https://lore.kernel.org/all/20260614161028.10405-1-tgaraev653@gmail.com/
+
+Changes in v2:
+- 1/2: flush pcm_pop_work instead of cancelling it after the card is
+  unregistered, so that the work queued by the DAPM shutdown still
+  switches the speakers off (Sashiko).
+- 2/2: unchanged.
+- Link to v1: https://lore.kernel.org/all/20261212-sof-es8336-v1-0-105a0c5eb72c@gmail.com/
+
 ---
- drivers/usb/typec/mux/ps883x.c | 7 ++++---
- 1 file changed, 4 insertions(+), 3 deletions(-)
+Suyuan Wang (2):
+      ASoC: Intel: sof_es8336: Unregister the card before putting the GPIOs
+      ASoC: Intel: sof_es8336: Release the headphone GPIO
 
-diff --git a/drivers/usb/typec/mux/ps883x.c b/drivers/usb/typec/mux/ps883x.c
-index 5c5ab3b26b80c..94e57eb4b208f 100644
---- a/drivers/usb/typec/mux/ps883x.c
-+++ b/drivers/usb/typec/mux/ps883x.c
-@@ -532,8 +532,7 @@ static int ps883x_retimer_probe(struct i2c_client *client)
- err_clk_disable:
- 	clk_disable_unprepare(retimer->xo_clk);
- err_vregs_disable:
--	gpiod_set_value(retimer->reset_gpio, 1);
--	ps883x_disable_vregs(retimer);
-+	ps883x_reset(retimer);
- err_mux_put:
- 	typec_mux_put(retimer->typec_mux);
- err_switch_put:
-@@ -553,7 +552,9 @@ static void ps883x_retimer_remove(struct i2c_client *client)
- 
- 	clk_disable_unprepare(retimer->xo_clk);
- 
--	ps883x_disable_vregs(retimer);
-+	/* Already disabled by ps883x_reset() if the retimer is powered off */
-+	if (!retimer->in_reset)
-+		ps883x_disable_vregs(retimer);
- 
- 	typec_mux_put(retimer->typec_mux);
- 	typec_switch_put(retimer->typec_switch);
-
--- 
-2.53.0
+ sound/soc/intel/boards/sof_es8336.c | 15 ++++++++++-----
+ 1 file changed, 10 insertions(+), 5 deletions(-)
 
