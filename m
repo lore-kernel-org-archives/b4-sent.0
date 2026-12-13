@@ -1,127 +1,65 @@
-From: Igor Velkov <iav@iav.lv>
-Date: Sun, 13 Dec 2026 20:08:00 +0000
-Subject: [PATCH] serial: meson: Restore the port after hibernation
+From: Vincent Jardin <vjardin@free.fr>
+Subject: [PATCH net-next 0/2] ip_tunnel: add a dst cache to the ip6
+ lwtunnel state
+Date: Sun, 13 Dec 2026 21:20:02 +0100
+Message-Id: <20261213-vj_ip6_tun_dst_cache_v1-v1-0-46cc060776f6@free.fr>
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261213-b4-meson-uart-pm-v1-1-af88955dc669@iav.lv>
-X-B4-Tracking: v=1; b=H4sIAAAAAAAC/x3MTQqAIBBA4avErBtI7f8q0SJrqlmooRWBdPek5
- bd4L0IgzxSgzyJ4ujmwswkiz2DeJ7sR8pIMspC1kEKhLtFQcBavyZ94GNRtJTu1lFo0NaTs8LT
- y8y+H8X0/DVjCjGIAAAA=
-X-Change-ID: 20261213-b4-meson-uart-pm-b85293d4b176
-To: Greg Kroah-Hartman <gregkh@linuxfoundation.org>, 
- Jiri Slaby <jirislaby@kernel.org>
-Cc: Neil Armstrong <neil.armstrong@linaro.org>, 
- Kevin Hilman <khilman@baylibre.com>, Jerome Brunet <jbrunet@baylibre.com>, 
- Martin Blumenstingl <martin.blumenstingl@googlemail.com>, 
- linux-serial@vger.kernel.org, linux-amlogic@lists.infradead.org, 
- linux-arm-kernel@lists.infradead.org, linux-kernel@vger.kernel.org, 
- Igor Velkov <iav@iav.lv>
-X-Mailer: b4 0.14.3
-X-Developer-Signature: v=1; a=openpgp-sha256; l=3282; i=iav@iav.lv;
- h=from:subject:message-id; bh=f3k/Sp+/7McplGhM5HUwts8YZ5e1nez6+fDbfN9ORxY=;
- b=owGbwMvMwCVmNH1q96v4SmbG02pJDNlyv5UNv/nYnkz6IJWUtbnAgvGmsuR1nn+WL4yV9UKrt
- MtWM+Z2lLIwiHExyIopskw4pHErY8nVv/4e5g9g5rAygQxh4OIUgIl0+DAy9NzfOj+5suhZX2fS
- /D1rIiI+eKpH9uZkvM3vNV3GnHJiOiPDlJJnTz7wvWapqyyqLVW6eGyffoO2pr6R1IFEwWLZ/QF
- sAA==
-X-Developer-Key: i=iav@iav.lv; a=openpgp;
- fpr=90C228DA68A4D5FD4F4837E03297958BEA5F7903
-X-Endpoint-Received: by B4 Relay for iav@iav.lv/default with auth_id=1060
+X-B4-Tracking: v=1; b=H4sIAPL9HmsC/x3MQQrCMBBG4auUWRswI5TqVUSGmPy142IsSQyF0
+ rsbXH6L93YqyIpCt2GnjKZFP9bhTwPFJdgLTlM38ZlHz/7i2lt0HaV+TVKpEkNcIM2758Rx4pA
+ S5iv1es2Ydfuf72SozrBVehzHD/Q1Z75zAAAA
+To: David Ahern <dsahern@kernel.org>, Ido Schimmel <idosch@nvidia.com>, 
+ "David S. Miller" <davem@davemloft.net>, Eric Dumazet <edumazet@kernel.org>, 
+ Jakub Kicinski <kuba@kernel.org>, Paolo Abeni <pabeni@redhat.com>, 
+ Willem de Bruijn <willemb@google.com>, Simon Horman <horms@kernel.org>, 
+ Shuah Khan <shuah@kernel.org>
+Cc: linux-kernel@vger.kernel.org, netdev@vger.kernel.org, 
+ linux-kselftest@vger.kernel.org, Vincent Jardin <vjardin@free.fr>
+X-Mailer: b4 0.13.0
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1797193208; l=1538;
+ i=vjardin@free.fr; s=20260525; h=from:subject:message-id;
+ bh=Ty+BTT+ZDcddDMpBceZcoqwCp+mrskpiAJ7UZvkWnZU=;
+ b=SrOsVePdo6aT3V1w4b6peRONH8Ua32RlyeEVK0c6DNPCpLVO5XkJcrL0Jy37XdIrj6NX2H0Ke
+ Ce+mM3VJUVgBr2kuUwlNLMcXUHmY1M0KEQ4WWxw7HhrWtjHOuoAqReE
+X-Developer-Key: i=vjardin@free.fr; a=ed25519;
+ pk=hppgLeFpGpKOi7LNwGEZ4jOYofJCoGd4Jf1ltAabiLw=
+X-Endpoint-Received: by B4 Relay for vjardin@free.fr/20260525 with auth_id=871
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-meson_uart has no system sleep callbacks, so after resume from
-hibernation the UART registers stay as the kernel that loaded the
-image left them. On ODROID-HC4 that kernel does not open ttyAML0:
-AML_UART_CONTROL has RX_INT_EN and TX_INT_EN cleared, and
-AML_UART_MISC keeps an RX interrupt threshold of 15 bytes, which the
-driver never sets. The console prints, but input, SysRq included, is
-lost.
+The "encap ip6" lwtunnel state gets the dst cache that "encap ip" has:
+a metadata UDP tunnel no longer looks up its IPv6 route per packet.
 
-Suspend and resume the ports with uart_suspend_port() and
-uart_resume_port(). With no_console_suspend the serial core resumes
-the console with set_termios() and start_rx() only, so add a
-start_rx() that writes AML_UART_MISC as startup() does and enables
-the receiver and its interrupt.
+The selftest lwt_ip_dst_cache.sh counts the FIB lookups of a bareudp
+tunnel for "encap ip" and "encap ip6", checks that a device that sends
+from another netns fills no cache, that the tunnel follows a change of
+its route, and that states with a filled cache are replaced and deleted.
 
-Tested on the ODROID-HC4 console: input works after 5 of 5
-hibernation cycles with no_console_suspend and 3 of 3 without it,
-0 of 4 before. s2idle and deep pass, 3 of 3 each.
+Benchmarks:
+                                      FIB lookups      time
+  1000 pings, before                         2000     21 ms
+  1000 pings, after                             2     16 ms
+  20000 pings, 500 more IPv6 addresses
+  on the path, before                       40000   1491 ms
+  the same, after                               4    212 ms
 
-Signed-off-by: Igor Velkov <iav@iav.lv>
+Signed-off-by: Vincent Jardin <vjardin@free.fr>
 ---
- drivers/tty/serial/meson_uart.c | 32 ++++++++++++++++++++++++++++++++
- 1 file changed, 32 insertions(+)
+Vincent Jardin (2):
+      ip_tunnel: add a dst cache to the ip6 lwtunnel state
+      selftests: net: test the dst cache of the ip lwtunnel states
 
-diff --git a/drivers/tty/serial/meson_uart.c b/drivers/tty/serial/meson_uart.c
-index 03faa39de51a..7cfe8acbbbe2 100644
---- a/drivers/tty/serial/meson_uart.c
-+++ b/drivers/tty/serial/meson_uart.c
-@@ -122,6 +122,19 @@ static void meson_uart_stop_rx(struct uart_port *port)
- 	writel(val, port->membase + AML_UART_CONTROL);
- }
- 
-+static void meson_uart_start_rx(struct uart_port *port)
-+{
-+	u32 val;
-+
-+	/* A hibernation restore leaves these as the boot stages set them */
-+	writel(AML_UART_RECV_IRQ(1) | AML_UART_XMIT_IRQ(port->fifosize / 2),
-+	       port->membase + AML_UART_MISC);
-+
-+	val = readl(port->membase + AML_UART_CONTROL);
-+	val |= AML_UART_RX_EN | AML_UART_RX_INT_EN;
-+	writel(val, port->membase + AML_UART_CONTROL);
-+}
-+
- static void meson_uart_shutdown(struct uart_port *port)
- {
- 	unsigned long flags;
-@@ -516,6 +529,7 @@ static const struct uart_ops meson_uart_ops = {
- 	.start_tx	= meson_uart_start_tx,
- 	.stop_tx	= meson_uart_stop_tx,
- 	.stop_rx	= meson_uart_stop_rx,
-+	.start_rx	= meson_uart_start_rx,
- 	.startup	= meson_uart_startup,
- 	.shutdown	= meson_uart_shutdown,
- 	.set_termios	= meson_uart_set_termios,
-@@ -805,6 +819,23 @@ static void meson_uart_remove(struct platform_device *pdev)
- 	uart_unregister_driver(uart_driver);
- }
- 
-+static int meson_uart_suspend(struct device *dev)
-+{
-+	struct uart_port *port = dev_get_drvdata(dev);
-+
-+	return uart_suspend_port(meson_uart_current(port->private_data), port);
-+}
-+
-+static int meson_uart_resume(struct device *dev)
-+{
-+	struct uart_port *port = dev_get_drvdata(dev);
-+
-+	return uart_resume_port(meson_uart_current(port->private_data), port);
-+}
-+
-+static DEFINE_SIMPLE_DEV_PM_OPS(meson_uart_pm_ops, meson_uart_suspend,
-+				meson_uart_resume);
-+
- static struct meson_uart_data meson_g12a_uart_data = {
- 	.has_xtal_div2 = true,
- };
-@@ -846,6 +877,7 @@ static  struct platform_driver meson_uart_platform_driver = {
- 	.driver		= {
- 		.name		= "meson_uart",
- 		.of_match_table	= meson_uart_dt_match,
-+		.pm		= pm_sleep_ptr(&meson_uart_pm_ops),
- 	},
- };
- 
-
+ net/ipv4/ip_tunnel_core.c                       |   9 +
+ net/ipv6/ip6_udp_tunnel.c                       |  28 +-
+ tools/testing/selftests/net/Makefile            |   1 +
+ tools/testing/selftests/net/config              |   2 +
+ tools/testing/selftests/net/lwt_ip_dst_cache.sh | 425 ++++++++++++++++++++++++
+ 5 files changed, 464 insertions(+), 1 deletion(-)
 ---
-base-commit: 9fad79584d4dfea535eb3c43a83d2ed639a6537f
-change-id: 20261213-b4-meson-uart-pm-b85293d4b176
+base-commit: 5d3c93171e62a9892679b0c19d591533521a24bc
+change-id: 20261213-vj_ip6_tun_dst_cache_v1-b82c82addef9
 
 Best regards,
 -- 
-Igor Velkov <iav@iav.lv>
+Vincent Jardin <vjardin@free.fr>
 
