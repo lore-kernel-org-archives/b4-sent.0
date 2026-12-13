@@ -1,11 +1,10 @@
 From: Joseph Telaak <joseph@telaak.dev>
-Date: Sun, 13 Dec 2026 17:21:18 -0500
-Subject: [PATCH v8 1/7] clk: Allow handing out a clk_hw before registration
- is complete
+Date: Sun, 13 Dec 2026 17:21:19 -0500
+Subject: [PATCH v8 2/7] clk: Forget the clk_core of an unregistered clk_hw
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261213-sf19a2890-sysm-v8-1-7a111a28557f@telaak.dev>
+Message-Id: <20261213-sf19a2890-sysm-v8-2-7a111a28557f@telaak.dev>
 References: <20261213-sf19a2890-sysm-v8-0-7a111a28557f@telaak.dev>
 In-Reply-To: <20261213-sf19a2890-sysm-v8-0-7a111a28557f@telaak.dev>
 To: Stephen Boyd <sboyd@kernel.org>, Brian Masney <bmasney+clk@redhat.com>, 
@@ -17,132 +16,54 @@ Cc: Thomas Bogendoerfer <tsbogend@alpha.franken.de>,
  =?utf-8?q?Uwe_Kleine-K=C3=B6nig?= <u.kleine-koenig@baylibre.com>, 
  linux-mips@vger.kernel.org, linux-clk@vger.kernel.org, 
  devicetree@vger.kernel.org, linux-kernel@vger.kernel.org, 
- Brian Masney <masneyb@kernel.org>, Joseph Telaak <joseph@telaak.dev>
+ Joseph Telaak <joseph@telaak.dev>
 X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1797200481; l=4022;
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1797200481; l=1461;
  i=joseph@telaak.dev; s=20261104; h=from:subject:message-id;
- bh=p60D3AUsJqegaiz+kRV/fdeRLpfyQMvhjy3+OpiN3xA=;
- b=A+Aezi45HDpj8VKNjg0Qe82wsK4EqjsZCPZn7s2Bg7kheVlMvJcKOSf56gHe8DTtEBQlYTiYd
- BwOjGWbPeN1C78f4q6B/np5XkKR/CeeLBG4XmyonlQgDo6cTbSJ1kN7
+ bh=usrK2JM4tWcZ29lI21tSP10Xn+vvi/lFUhambEFfzkQ=;
+ b=Ri/AB7C8h/O2JFDZAdZJUvnAVBttRvuaqdRkwCubo1BqSZDoHtv+z5Co9tRyhQzYxr6zzQKqR
+ 65WB73ibkvqCJeziey6WK+pDLy+t763mvzaXJ2GfpsBWMRJlgHEWiMd
 X-Developer-Key: i=joseph@telaak.dev; a=ed25519;
  pk=oQI+UfddlZ0wK2ac4WKOGNjUl1ZEN8j9ZVFSqEDoNP0=
 X-Endpoint-Received: by B4 Relay for joseph@telaak.dev/20261104 with auth_id=1404
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-From: Brian Masney <masneyb@kernel.org>
+clk_unregister() frees the clk_core once its last reference goes, but
+leaves the clk_hw pointing at it. A lookup that got the clk_hw from a
+provider before the clock went away then reaches clk_hw_create_clk(),
+which takes a reference on the freed clk_core.
 
-A clk provider can register one or more clocks early using
-CLK_OF_DECLARE_DRIVER() for clocks needed before the driver model is up,
-add its OF provider there, and register the remaining clocks later from a
-regular platform driver. Assigning those clk_hws into the already
-registered provider's table (e.g. clk_hw_onecell_data) before or after
-registering the clocks causes separate issues:
+Now that clk_hw_create_clk() reads hw->core under clk_prepare_lock(),
+clear it under the same lock when the clock is unregistered. Such a
+lookup then gets -EPROBE_DEFER, as for a clk_hw not registered yet.
 
-  - If the clk_hw is assigned before the clock is registered, a consumer
-    can look it up before __clk_core_init() has set hw->core.
-    clk_hw_create_clk() reads hw->core without a lock and dereferences
-    core->owner, so the consumer oopses on a NULL pointer. If
-    __clk_core_init() then fails, the core can be freed while a consumer
-    is using it.
+The window has always been there for a consumer racing the removal of
+a provider. A provider that hands out its clk_hws before registering
+them and unregisters them when its probe fails opens it wider.
 
-  - If the clk_hw is assigned after the clock is registered, the orphans
-    waiting on it are not reparented until the next time that a new clk
-    is registered.
-
-Address the first issue by having clk_hw_create_clk() read hw->core
-under the clk prepare lock, where it is either NULL or fully
-initialized. If it's NULL, return -EPROBE_DEFER. Also move the
-kref_get() inside the prepare lock so that the clk_core is not freed
-prematurely.
-
-Since such a provider writes to its table without holding of_clk_mutex,
-add a READ_ONCE() to of_clk_hw_onecell_get() that providers can pair
-with a WRITE_ONCE().
-
-Providers that fill their table before adding their provider are not
-affected.
-
-Signed-off-by: Brian Masney <masneyb@kernel.org>
-[joseph: no longer set clk->dev, removed by commit fddc7c78e93f ("clk: Remove
- unused clk.dev")]
 Signed-off-by: Joseph Telaak <joseph@telaak.dev>
 ---
- drivers/clk/clk.c | 27 +++++++++++++++++++++++----
- 1 file changed, 23 insertions(+), 4 deletions(-)
+ drivers/clk/clk.c | 7 +++++++
+ 1 file changed, 7 insertions(+)
 
 diff --git a/drivers/clk/clk.c b/drivers/clk/clk.c
-index 4f6396725057..76fdfb82175e 100644
+index 76fdfb82175e..b65dcfd2e653 100644
 --- a/drivers/clk/clk.c
 +++ b/drivers/clk/clk.c
-@@ -4245,6 +4245,8 @@ static void free_clk(struct clk *clk)
- 	kfree(clk);
- }
+@@ -4710,6 +4710,13 @@ void clk_unregister(struct clk *clk)
+ 	hash_del(&clk->core->hashtable_node);
+ 	hlist_del_init(&clk->core->child_node);
  
-+static void __clk_release(struct kref *ref);
++	/*
++	 * A lookup may still hold the clk_hw. Let clk_hw_create_clk() see that
++	 * it has no clk_core any more, instead of taking a reference on one
++	 * that is about to be freed.
++	 */
++	clk->core->hw->core = NULL;
 +
- /**
-  * clk_hw_create_clk: Allocate and link a clk consumer to a clk_core given
-  * a clk_hw
-@@ -4256,6 +4258,10 @@ static void free_clk(struct clk *clk)
-  * This is the main function used to create a clk pointer for use by clk
-  * consumers. It connects a consumer to the clk_core and clk_hw structures
-  * used by the framework and clk provider respectively.
-+ *
-+ * A provider may hand out a clk_hw before it has finished registering it, so
-+ * that clocks registering at the same time can find it as their parent. Such
-+ * a clk_hw has no clk_core yet, and the consumer gets -EPROBE_DEFER.
-  */
- struct clk *clk_hw_create_clk(struct clk_hw *hw, const char *dev_id,
- 			      const char *con_id, struct module *owner)
-@@ -4267,10 +4273,18 @@ struct clk *clk_hw_create_clk(struct clk_hw *hw, const char *dev_id,
- 	if (IS_ERR_OR_NULL(hw))
- 		return ERR_CAST(hw);
- 
-+	clk_prepare_lock();
- 	core = hw->core;
-+	if (!core) {
-+		clk_prepare_unlock();
-+		return ERR_PTR(-EPROBE_DEFER);
-+	}
-+	kref_get(&core->ref);
-+	clk_prepare_unlock();
-+
- 	clk = alloc_clk(core, dev_id, con_id);
- 	if (IS_ERR(clk))
--		return clk;
-+		goto err_put_core;
- 
- 	/*
- 	 * Pin the provider module only when the consumer lives in a different
-@@ -4280,12 +4294,17 @@ struct clk *clk_hw_create_clk(struct clk_hw *hw, const char *dev_id,
- 	clk->pinning = owner != core->owner;
- 	if (clk->pinning && !try_module_get(core->owner)) {
- 		free_clk(clk);
--		return ERR_PTR(-ENOENT);
-+		clk = ERR_PTR(-ENOENT);
-+		goto err_put_core;
- 	}
- 
--	kref_get(&core->ref);
- 	clk_core_link_consumer(core, clk);
- 
-+	return clk;
-+
-+err_put_core:
-+	kref_put(&core->ref, __clk_release);
-+
- 	return clk;
- }
- 
-@@ -5080,7 +5099,7 @@ of_clk_hw_onecell_get(struct of_phandle_args *clkspec, void *data)
- 		return ERR_PTR(-EINVAL);
- 	}
- 
--	return hw_data->hws[idx];
-+	return READ_ONCE(hw_data->hws[idx]);
- }
- EXPORT_SYMBOL_GPL(of_clk_hw_onecell_get);
- 
+ 	if (clk->core->prepare_count)
+ 		pr_warn("%s: unregistering prepared clock: %s\n",
+ 					__func__, clk->core->name);
 
 -- 
 Git-155)
