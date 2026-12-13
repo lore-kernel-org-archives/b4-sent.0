@@ -1,11 +1,11 @@
 From: Han Gao <gaohan@iscas.ac.cn>
-Date: Mon, 14 Dec 2026 04:06:19 +0800
-Subject: [PATCH 1/2] PCI: cadence: Add flag to disable the Completion
- Timeout on Root Ports
+Date: Mon, 14 Dec 2026 04:06:20 +0800
+Subject: [PATCH 2/2] PCI: sg2042: Disable the Completion Timeout on Sophgo
+ SG2042 Root Ports
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261214-b4-sg2042-pcie-cto-v1-1-2135fb251015@iscas.ac.cn>
+Message-Id: <20261214-b4-sg2042-pcie-cto-v1-2-2135fb251015@iscas.ac.cn>
 References: <20261214-b4-sg2042-pcie-cto-v1-0-2135fb251015@iscas.ac.cn>
 In-Reply-To: <20261214-b4-sg2042-pcie-cto-v1-0-2135fb251015@iscas.ac.cn>
 To: Aksh Garg <a-garg7@ti.com>, Lorenzo Pieralisi <lpieralisi@kernel.org>, 
@@ -14,70 +14,52 @@ To: Aksh Garg <a-garg7@ti.com>, Lorenzo Pieralisi <lpieralisi@kernel.org>,
  Bjorn Helgaas <bhelgaas@google.com>, Chen Wang <unicorn_wang@outlook.com>
 Cc: Chen Wang <chen.wang@linux.dev>, Inochi Amaoto <inochiama@gmail.com>, 
  Han Gao <rabenda.cn@gmail.com>, linux-pci@vger.kernel.org, 
- sophgo@lists.linux.dev, stable@vger.kernel.org, 
- Han Gao <gaohan@iscas.ac.cn>
+ sophgo@lists.linux.dev, Jingkun Zheng <zhengjingkun@iscas.ac.cn>, 
+ stable@vger.kernel.org, Han Gao <gaohan@iscas.ac.cn>
 X-Mailer: b4 0.14.2
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1797192389; l=2242;
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1797192389; l=1548;
  i=gaohan@iscas.ac.cn; s=20261021; h=from:subject:message-id;
- bh=nPHod7Cm3735FjRraPkNWOBlYsas+AxMQpDClsTOeAA=;
- b=Z/cRt7gebQDRZ19OUkDCsEnhwpxl/wfVywx+ethSOVc93ExukonwF7wkW/M18S/8YRpaHFaDt
- qz+nBw+C4m8CMXp91uHU4RB8RHaZLD90Lu2VnvHZFW3mtIBClo1dTgo
+ bh=K2Tvn206zz5y49W51xIjaJJxjmeFRWScxQ5k7XmN+kM=;
+ b=bD8ja5ZBIw8L3U5DyOL5HE1UGJ3tPnj1jDQjQ0WTSPAcziNlwgJ8771mSqMiYmzGTHO//SByw
+ h0Z9bb83YNJBGHvkCaZOCtPRZTD9Ek65EBIMwPxCJDux0R4xEZWmyEa
 X-Developer-Key: i=gaohan@iscas.ac.cn; a=ed25519;
  pk=J8WHEK3filS86QaCaIHDGafqhxKyQ4K7+vFgRirTIiY=
 X-Endpoint-Received: by B4 Relay for gaohan@iscas.ac.cn/20261021 with auth_id=1262
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-Add a flag that sets the Completion Timeout Disable bit in the Device
-Control 2 Register of the Root Port through the local management bus.
-This allows platforms to disable the Completion Timeout on their Root
-Ports.
+On Milk-V Pioneer v1.3 with an AMD Radeon RX 6400, the Root Port records
+Completion Timeout and Unexpected Completion errors during every amdgpu
+PSP memory training. Some boots hang during the training.
 
+During the training, a single register read can take more than 400 ms.
+The SG2042 Root Ports support only Completion Timeout range B, which
+ends at 210 ms, so no supported timeout value is long enough.
+
+Disable the Completion Timeout on the SG2042 Root Ports, as pcie-qcom
+does for some Qualcomm controllers. With this change, the Root Port
+recorded neither error in 40 consecutive cold boots, and amdgpu
+initialization completed in all of them.
+
+Reported-by: Jingkun Zheng <zhengjingkun@iscas.ac.cn>
+Fixes: 1c72774df028 ("PCI: sg2042: Add Sophgo SG2042 PCIe driver")
 Cc: stable@vger.kernel.org # 7.1.x
 Signed-off-by: Han Gao <gaohan@iscas.ac.cn>
 ---
- drivers/pci/controller/cadence/pcie-cadence-host.c | 8 ++++++++
- drivers/pci/controller/cadence/pcie-cadence.h      | 2 ++
- 2 files changed, 10 insertions(+)
+ drivers/pci/controller/cadence/pcie-sg2042.c | 1 +
+ 1 file changed, 1 insertion(+)
 
-diff --git a/drivers/pci/controller/cadence/pcie-cadence-host.c b/drivers/pci/controller/cadence/pcie-cadence-host.c
-index 15aabaac3dcd7b3373fbfb0d802ff489945b854c..8621c7c227bdeb78917b16d46898ce24020359f5 100644
---- a/drivers/pci/controller/cadence/pcie-cadence-host.c
-+++ b/drivers/pci/controller/cadence/pcie-cadence-host.c
-@@ -155,6 +155,14 @@ static int cdns_pcie_host_init_root_port(struct cdns_pcie_rc *rc)
- 		value &= ~PCI_EXP_LNKCAP_ASPM_L1;
- 	cdns_pcie_rp_writel(pcie, CDNS_PCIE_RP_CAP_OFFSET + PCI_EXP_LNKCAP, value);
+diff --git a/drivers/pci/controller/cadence/pcie-sg2042.c b/drivers/pci/controller/cadence/pcie-sg2042.c
+index 265246aa18fdee98c09ccc28671138e04a77d31f..d226afdd303ac695e08122a8eb3607d7a154e046 100644
+--- a/drivers/pci/controller/cadence/pcie-sg2042.c
++++ b/drivers/pci/controller/cadence/pcie-sg2042.c
+@@ -49,6 +49,7 @@ static int sg2042_pcie_probe(struct platform_device *pdev)
+ 	rc = pci_host_bridge_priv(bridge);
+ 	rc->quirk_broken_aspm_l0s = 1;
+ 	rc->quirk_broken_aspm_l1 = 1;
++	rc->quirk_disable_cpl_timeout = 1;
+ 	pcie = &rc->pcie;
+ 	pcie->dev = dev;
  
-+	if (rc->quirk_disable_cpl_timeout) {
-+		value = cdns_pcie_rp_readl(pcie, CDNS_PCIE_RP_CAP_OFFSET +
-+					   PCI_EXP_DEVCTL2);
-+		value |= PCI_EXP_DEVCTL2_COMP_TMOUT_DIS;
-+		cdns_pcie_rp_writel(pcie, CDNS_PCIE_RP_CAP_OFFSET +
-+				    PCI_EXP_DEVCTL2, value);
-+	}
-+
- 	return 0;
- }
- 
-diff --git a/drivers/pci/controller/cadence/pcie-cadence.h b/drivers/pci/controller/cadence/pcie-cadence.h
-index 4a96e1869e53596e246c252c2fe073d31d74ae8d..ccb238bb782220d01b0dd116a00c9d5b70fac257 100644
---- a/drivers/pci/controller/cadence/pcie-cadence.h
-+++ b/drivers/pci/controller/cadence/pcie-cadence.h
-@@ -298,6 +298,7 @@ struct cdns_pcie {
-  * @no_inbound_map: Whether inbound mapping is supported
-  * @quirk_broken_aspm_l0s: Disable ASPM L0s support as quirk
-  * @quirk_broken_aspm_l1: Disable ASPM L1 support as quirk
-+ * @quirk_disable_cpl_timeout: Disable Completion Timeout as quirk
-  */
- struct cdns_pcie_rc {
- 	struct cdns_pcie	pcie;
-@@ -312,6 +313,7 @@ struct cdns_pcie_rc {
- 	unsigned int            no_inbound_map:1;
- 	unsigned int            quirk_broken_aspm_l0s:1;
- 	unsigned int            quirk_broken_aspm_l1:1;
-+	unsigned int            quirk_disable_cpl_timeout:1;
- };
- 
- /**
 
 -- 
 2.47.3
