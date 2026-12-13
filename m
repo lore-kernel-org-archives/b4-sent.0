@@ -1,90 +1,93 @@
 From: Lorenzo Golluscio <gollusciolorenzo@gmail.com>
-Subject: [PATCH v4 0/2] clk: Migrate orphan counts directly when
+Date: Sun, 13 Dec 2026 02:13:46 +0100
+Subject: [PATCH v4 1/2] clk: Migrate orphan counts directly when
  reparenting
-Date: Sun, 13 Dec 2026 02:13:45 +0100
-Message-Id: <20261213-clk-orphan-reparent-unprepared-v4-0-da71f7f604e7@gmail.com>
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-X-B4-Tracking: v=1; b=H4sIAEnxHWsC/43Ou27DMAwF0F8JNIeFSLnKY+p/FBkkik6Uh21Ij
- pEi8L9XjhejS7rxgsS5fKosKUpW+9VTJRlijm1TQrVeKT655igQQ8mKNFkkbYGvF2hTV3aQpHN
- Jmh7uTTfPAYxHCsbYauONKkhZ1PHxKvg+zDnf/Vm4n9Tp4hRz36af1wcDTnf/LhsQEGr/WYmgO
- GL9dby5eP3g9qamsoGW3PYtR6Ah7Cwy7tgyu7+cWXCo33KmcBR4I16TIcIlN47jL270+Id8AQA
- A
-X-Change-ID: 20261206-clk-orphan-reparent-unprepared-3b12d33647b3
+Message-Id: <20261213-clk-orphan-reparent-unprepared-v4-1-da71f7f604e7@gmail.com>
+References: <20261213-clk-orphan-reparent-unprepared-v4-0-da71f7f604e7@gmail.com>
+In-Reply-To: <20261213-clk-orphan-reparent-unprepared-v4-0-da71f7f604e7@gmail.com>
 To: Stephen Boyd <sboyd@kernel.org>, Brian Masney <bmasney+clk@redhat.com>, 
  Jerome Brunet <jbrunet+clk@baylibre.com>
 Cc: Brian Masney <masneyb@kernel.org>, Jerome Brunet <jbrunet@baylibre.com>, 
  linux-clk@vger.kernel.org, Lorenzo Golluscio <gollusciolorenzo@gmail.com>
 X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1797124425; l=2859;
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1797124425; l=2825;
  i=gollusciolorenzo@gmail.com; s=default; h=from:subject:message-id;
- bh=8iP5XdunraJRwbgf+P8tTSiYKe7e4QMmLNSi78TstCM=;
- b=c/13ngld2WLR7Hfzf+OkgeVZKYNnQ40x8gRcM9m1WGUvXqpF2RqMexAnmzzoW0HC1R6ryf8f2
- nDR7/JbmBNiBYlLCVjNEJcMK4ULB6K4dC0keiQRRT5P7V7RXu7FjOAv
+ bh=9qr8xb1dMFWuaPrvwarGKDqITxwvwyMGHD1qN/Kioec=;
+ b=j+UxawZBw8YQkzZ0o06Sm/wqqFlyGHcW1ThQQkNEQRei2Es+0HuqceGWJbUZfSh0lnOd0SW0m
+ XYpWDolR1pSC0RMMTOMUI1/cvAkJastjWTuSO01RAJtYMaST5fPLHfe
 X-Developer-Key: i=gollusciolorenzo@gmail.com; a=ed25519;
  pk=vjvEHm9EM/iCs/65F4jmg3XrFaZZvYGvZQRkjy5izFE=
 X-Endpoint-Received: by B4 Relay for gollusciolorenzo@gmail.com/default with auth_id=1767
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-clk_core_reparent_orphans_nolock() currently uses __clk_set_parent_before()
-and __clk_set_parent_after(), which are built for hardware parent switches
-(keeping an old parent running, holding the clock across ops->set_parent(),
-and handling CLK_OPS_PARENT_ENABLE). None of that applies when reparenting
-an orphan whose old_parent is NULL and where no clk_ops run on the orphan;
-calling those helpers needlessly prepares and enables the newly registered
-parent for unprepared CLK_OPS_PARENT_ENABLE orphans and transiently enables
-it for prepared-only orphans.
+Commit 99652a469df1 ("clk: migrate the count of orphaned clocks at init")
+reverted commit f8f8f1d04494 ("clk: Don't touch hardware when reparenting
+during registration") so prepared or critical orphans migrate their
+prepare and enable counts to newly registered parents via
+__clk_set_parent_before() and __clk_set_parent_after().
 
-Patch 1/2 replaces the __clk_set_parent_before()/_after() calls with direct
-prepare/enable count migration and clk_reparent() under clk_enable_lock().
-Patch 2/2 adds KUnit tests in drivers/clk/clk_test.c covering unprepared,
-prepared-only, and prepared+enabled CLK_OPS_PARENT_ENABLE orphans.
+Those helpers are designed for hardware parent switches: keeping an old
+parent running, holding the clock across ops->set_parent(), and handling
+CLK_OPS_PARENT_ENABLE. None of that applies in
+clk_core_reparent_orphans_nolock(), where old_parent is NULL and no
+clk_ops are called on the orphan. Calling them needlessly prepares and
+enables the newly registered parent for unprepared CLK_OPS_PARENT_ENABLE
+orphans (and transiently enables it for prepared-only orphans), toggling
+hardware state on bootloader-active or unpowered parents during probe.
 
-Verified on Qualcomm SM8750 (OnePlus Pad 3) and with
-./tools/testing/kunit/kunit.py run --kunitconfig=drivers/clk/.kunitconfig
-(154 tests: 150 passed, 4 skipped, 0 failed).
+Stop calling __clk_set_parent_before() and __clk_set_parent_after() when
+reparenting orphans. Prepare the new parent if orphan->prepare_count is
+non-zero, then enable it if orphan->enable_count is non-zero and call
+clk_reparent() under clk_enable_lock().
 
-Tooling note: patch formatting, KUnit test drafting, and upstream linux-next
-verification were assisted by Antigravity (Gemini 4 Neon).
-
+Fixes: 99652a469df1 ("clk: migrate the count of orphaned clocks at init")
+Suggested-by: Jerome Brunet <jbrunet@baylibre.com>
+Signed-off-by: Lorenzo Golluscio <gollusciolorenzo@gmail.com>
 ---
-Changes in v4:
-- Drop __clk_set_parent_before()/_after() from
-  clk_core_reparent_orphans_nolock() and migrate prepare/enable counts
-  directly with clk_core_prepare(), clk_core_enable(), and clk_reparent().
-  (Jerome Brunet)
-- Drop Brian Masney's Reviewed-by on patch 1/2 due to the rework.
-- Update the prepared-only KUnit test to expect zero parent enable/disable
-  calls, and use a KUnit cleanup action for clk_disable_unprepare().
-- Link to v3: https://patch.msgid.link/20261210-clk-orphan-reparent-unprepared-v3-0-2dc7eb023221@gmail.com
+ drivers/clk/clk.c | 25 ++++++++++++++++---------
+ 1 file changed, 16 insertions(+), 9 deletions(-)
 
-Changes in v3:
-- Rename the callback counters to *_calls, use a KUnit cleanup action
-  for clk_unprepare(), and expect one enable and one disable call.
-  (Brian Masney)
-- Link to v2: https://patch.msgid.link/20261208-clk-orphan-reparent-unprepared-v2-0-d961c19c6cca@gmail.com
+diff --git a/drivers/clk/clk.c b/drivers/clk/clk.c
+index 4f6396725..da3f72588 100644
+--- a/drivers/clk/clk.c
++++ b/drivers/clk/clk.c
+@@ -3949,16 +3949,23 @@ static void clk_core_reparent_orphans_nolock(void)
+ 	hlist_for_each_entry_safe(orphan, tmp2, &clk_orphan_list, child_node) {
+ 		struct clk_core *parent = __clk_init_parent(orphan);
+ 
+-		/*
+-		 * We need to use __clk_set_parent_before() and _after() to
+-		 * properly migrate any prepare/enable count of the orphan
+-		 * clock. This is important for CLK_IS_CRITICAL clocks, which
+-		 * are enabled during init but might not have a parent yet.
+-		 */
+ 		if (parent) {
+-			/* update the clk tree topology */
+-			__clk_set_parent_before(orphan, parent);
+-			__clk_set_parent_after(orphan, parent, NULL);
++			unsigned long flags;
++
++			/*
++			 * No hardware parent switch happens here (old_parent
++			 * is NULL and ops->set_parent() is not called), so
++			 * migrate prepare/enable counts directly instead of
++			 * using __clk_set_parent_before()/_after().
++			 */
++			if (orphan->prepare_count)
++				clk_core_prepare(parent);
++
++			flags = clk_enable_lock();
++			if (orphan->enable_count)
++				clk_core_enable(parent);
++			clk_reparent(orphan, parent);
++			clk_enable_unlock(flags);
+ 			__clk_recalc_accuracies(orphan);
+ 			__clk_recalc_rates(orphan, true, 0);
+ 
 
-Changes in v2:
-- Add a comment on the if/else in clk_core_reparent_orphans_nolock().
-  (Brian Masney)
-- Add a separate KUnit test patch (clk-orphan-parent-enable-test).
-  (Brian Masney)
-- Link to v1: https://patch.msgid.link/20261206-clk-orphan-reparent-unprepared-v1-1-fb54ee1ea2c0@gmail.com
-
----
-Lorenzo Golluscio (2):
-      clk: Migrate orphan counts directly when reparenting
-      clk: tests: Add orphan reparenting tests for CLK_OPS_PARENT_ENABLE
-
- drivers/clk/clk.c      |  25 +++--
- drivers/clk/clk_test.c | 242 +++++++++++++++++++++++++++++++++++++++++++++++++
- 2 files changed, 258 insertions(+), 9 deletions(-)
----
-base-commit: 29beb21c21ada7207692b2d69fc58dcd15dab6e9
-change-id: 20261206-clk-orphan-reparent-unprepared-3b12d33647b3
-
-Best regards,
---  
-Lorenzo Golluscio <gollusciolorenzo@gmail.com>
+-- 
+2.56.1
 
