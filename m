@@ -1,121 +1,75 @@
-From: Dickson Wu <dickson.wu@certik.com>
-Date: Sun, 13 Dec 2026 23:44:24 +0000
-Subject: [PATCH 6.1.y] net/mlx5e: Avoid WARN_ON when configuring MQPRIO
- with HTB offload enabled
+From: Weidong Wang <weidongw@illinois.edu>
+Date: Sun, 13 Dec 2026 17:49:38 -0600
+Subject: [PATCH] iio: temperature: mlx90632: Reject zero emissivity
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261213-mlx5mqprio-61-v1-1-935496393079@certik.com>
-X-B4-Tracking: v=1; b=H4sIANctH2sC/1WNzQ7CIBCEX6XZs1uFBmJ8FeOBn9ViWqhsNTVN3
- 13Qk8f5MvPNCkw5EMOpWSHTK3BIsQSxa8D1Jt4Igy8Z5EFqIUWH47Co8THlkFALVE51Xkl7VKS
- hbKZM17B8fWfQrWjfcPlhfto7ubm6atEaJrTZRNdXxBT9nNKAle//PmDbPhi6JL+mAAAA
-X-Change-ID: 20261213-mlx5mqprio-61-5c53d52b85e6
-To: stable@vger.kernel.org
-Cc: cjubran@nvidia.com, tariqt@nvidia.com, pabeni@redhat.com, 
- netdev@vger.kernel.org
+Message-Id: <20261213-kbug-l2491-v1-1-142eceb8bbe1@illinois.edu>
+X-B4-Tracking: v=1; b=H4sIABEvH2sC/yXMwQ5EMBCA4VeROW+TzhDCq2wc2hoMwqZFJOLdl
+ T1+h/8/IbAXDlAlJ3jeJcgyR+AnAdebuWMlTTSQphwJUzXarVMTZSUqYm0xM4V2WEIMfp5bOd7
+ Zt/47bHZgtz4HuK4bchWrhG4AAAA=
+X-Change-ID: 20261213-kbug-l2491-2e0b14a70c19
+To: Jonathan Cameron <jic23@kernel.org>
+Cc: Crt Mori <cmo@melexis.com>, David Lechner <dlechner@baylibre.com>, 
+ =?utf-8?q?Nuno_S=C3=A1?= <nuno.sa@analog.com>, 
+ Andy Shevchenko <andy@kernel.org>, linux-iio@vger.kernel.org, 
+ Weidong Wang <weidongw@illinois.edu>
 X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1797205463; l=3682;
- i=dickson.wu@certik.com; s=dickson-b4; h=from:subject:message-id;
- bh=RNQ/sTUcEWPDc/1VMWDQCdPLG6IdG2DA+iRVjLXXgnA=;
- b=qqGCjjQNorjZPu9CtgZPlqB0WzwEU8r/u2ctobdK2KANyS9jGm9JnCbbpZRagfKo7quaBeWDB
- 4meaBdGwFG1D8EZbjWBLpNVtbGoZCev0bJaeuI01EwQOsF5stO9fhey
-X-Developer-Key: i=dickson.wu@certik.com; a=ed25519;
- pk=fxH7FS4FdojeJSGLJzgKdfO51Rvr4EW30yinj2mc1vg=
-X-Endpoint-Received: by B4 Relay for dickson.wu@certik.com/dickson-b4 with auth_id=1647
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1797205777; l=1744;
+ i=weidongw@illinois.edu; s=20261108; h=from:subject:message-id;
+ bh=2KIU64IVSSubm3fX18eGEkeVjd+ohIkJJZVLDRdugiY=;
+ b=WQ20AU7V0BfTzNf3AJqYtnG6236Ip0G351U3VCfKB0gXb324+SeU8Dab+nzfY/TCJ1o8GSOrI
+ 0542v7D8TxGC2E56gUc3D0gktokcddysX7pYKWQWjfbN3k+Hd+NOuxX
+X-Developer-Key: i=weidongw@illinois.edu; a=ed25519;
+ pk=DR2S1xPEa5sELrWPfOpvUphJQ2VHC+MDc/wJavE/ifg=
+X-Endpoint-Received: by B4 Relay for weidongw@illinois.edu/20261108 with auth_id=1449
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-From: Carolina Jubran <cjubran@nvidia.com>
+mlx90632_write_raw() accepts emissivity values below 0.001, which are
+stored as 0. The object temperature calculation then divides by a
+value proportional to the emissivity, so the next object temperature
+read triggers a divide by zero and an oops.
 
-commit 689805dcc474c2accb5cffbbcea1c06ee4a54570 upstream.
+Reject emissivity values that would be stored as 0.
 
-When attempting to enable MQPRIO while HTB offload is already
-configured, the driver currently returns `-EINVAL` and triggers a
-`WARN_ON`, leading to an unnecessary call trace.
+Found by a static analysis tool.
 
-Update the code to handle this case more gracefully by returning
-`-EOPNOTSUPP` instead, while also providing a helpful user message.
-
-Signed-off-by: Carolina Jubran <cjubran@nvidia.com>
-Reviewed-by: Yael Chemla <ychemla@nvidia.com>
-Reviewed-by: Cosmin Ratiu <cratiu@nvidia.com>
-Signed-off-by: Tariq Toukan <tariqt@nvidia.com>
-Reviewed-by: Kalesh AP <kalesh-anakkur.purayil@broadcom.com>
-Signed-off-by: Paolo Abeni <pabeni@redhat.com>
-[ adapted to 6.1.y: pass extack from mqprio_init through the offload ]
-Signed-off-by: Dickson Wu <dickson.wu@certik.com>
+Fixes: c87742abfc80 ("iio: temperature: Adding support for MLX90632")
+Signed-off-by: Weidong Wang <weidongw@illinois.edu>
 ---
-6.1.y has no extack in struct tc_mqprio_qopt_offload, so this carries
-the mqprio half of c54876cd5961 ("net/sched: pass netlink extack to
-mqprio and taprio offload"): the new field and its init in
-mqprio_init(). The mlx5 hunk is the upstream diff. 6.6.y took the fix
-as 090c0ba179ea.
+The fix and the changelog were drafted with AI assistance (Claude Code,
+with a second review by OpenAI Codex), then reviewed by the submitter.
 
-Tested on v6.1.194: allmodconfig W=1 builds of en_main.o and
-sch_mqprio.o, base vs patched, no new warnings. x86 QEMU/KVM guests on
-both kernels passed 17 software mqprio and htb qdisc cases. There was
-no mlx5 hardware, so the HTB conflict path itself was not exercised.
-
-The backport and the test runs were prepared with AI coding tools
-(OpenAI Codex agents, with review by Claude). I went over the result
-before signing off.
+Testing:
+- Compile-tested on x86_64 (allmodconfig, W=1):
+  drivers/iio/temperature/mlx90632.o; no new warnings.
+- checkpatch.pl --strict: no errors or warnings.
 ---
- drivers/net/ethernet/mellanox/mlx5/core/en_main.c | 7 +++++--
- include/net/pkt_cls.h                             | 1 +
- net/sched/sch_mqprio.c                            | 5 ++++-
- 3 files changed, 10 insertions(+), 3 deletions(-)
+ drivers/iio/temperature/mlx90632.c | 4 ++--
+ 1 file changed, 2 insertions(+), 2 deletions(-)
 
-diff --git a/drivers/net/ethernet/mellanox/mlx5/core/en_main.c b/drivers/net/ethernet/mellanox/mlx5/core/en_main.c
-index fb126c7e40c56..9bedad2cf4900 100644
---- a/drivers/net/ethernet/mellanox/mlx5/core/en_main.c
-+++ b/drivers/net/ethernet/mellanox/mlx5/core/en_main.c
-@@ -3539,8 +3539,11 @@ static int mlx5e_setup_tc_mqprio(struct mlx5e_priv *priv,
- 	/* MQPRIO is another toplevel qdisc that can't be attached
- 	 * simultaneously with the offloaded HTB.
- 	 */
--	if (WARN_ON(mlx5e_selq_is_htb_enabled(&priv->selq)))
--		return -EINVAL;
-+	if (mlx5e_selq_is_htb_enabled(&priv->selq)) {
-+		NL_SET_ERR_MSG_MOD(mqprio->extack,
-+				   "MQPRIO cannot be configured when HTB offload is enabled.");
-+		return -EOPNOTSUPP;
-+	}
+diff --git a/drivers/iio/temperature/mlx90632.c b/drivers/iio/temperature/mlx90632.c
+index 74ae36f74e8b..4ddce22046bf 100644
+--- a/drivers/iio/temperature/mlx90632.c
++++ b/drivers/iio/temperature/mlx90632.c
+@@ -1058,9 +1058,9 @@ static int mlx90632_write_raw(struct iio_dev *indio_dev,
  
- 	switch (mqprio->mode) {
- 	case TC_MQPRIO_MODE_DCB:
-diff --git a/include/net/pkt_cls.h b/include/net/pkt_cls.h
-index 7ab833b41d05f..cda1cb775e2a5 100644
---- a/include/net/pkt_cls.h
-+++ b/include/net/pkt_cls.h
-@@ -834,6 +834,7 @@ struct tc_cls_bpf_offload {
- struct tc_mqprio_qopt_offload {
- 	/* struct tc_mqprio_qopt must always be the first element */
- 	struct tc_mqprio_qopt qopt;
-+	struct netlink_ext_ack *extack;
- 	u16 mode;
- 	u16 shaper;
- 	u32 flags;
-diff --git a/net/sched/sch_mqprio.c b/net/sched/sch_mqprio.c
-index b99e0fe0229cf..97be58109027b 100644
---- a/net/sched/sch_mqprio.c
-+++ b/net/sched/sch_mqprio.c
-@@ -283,7 +283,10 @@ static int mqprio_init(struct Qdisc *sch, struct nlattr *opt,
- 	 * supplied and verified mapping
- 	 */
- 	if (qopt->hw) {
--		struct tc_mqprio_qopt_offload mqprio = {.qopt = *qopt};
-+		struct tc_mqprio_qopt_offload mqprio = {
-+			.qopt = *qopt,
-+			.extack = extack,
-+		};
- 
- 		switch (priv->mode) {
- 		case TC_MQPRIO_MODE_DCB:
+ 	switch (mask) {
+ 	case IIO_CHAN_INFO_CALIBEMISSIVITY:
+-		/* Confirm we are within 0 and 1.0 */
++		/* Confirm we are within 0.001 and 1.0, zero is used as divisor */
+ 		if (val < 0 || val2 < 0 || val > 1 ||
+-		    (val == 1 && val2 != 0))
++		    (val == 1 && val2 != 0) || (val == 0 && val2 < 1000))
+ 			return -EINVAL;
+ 		data->emissivity = val * 1000 + val2 / 1000;
+ 		return 0;
 
 ---
-base-commit: 4560fa720c48d7341a248bbd0d722db71ba6b421
-change-id: 20261213-mlx5mqprio-61-5c53d52b85e6
+base-commit: 440601bacbd62b066707d2ed517be311be9874d0
+change-id: 20261213-kbug-l2491-2e0b14a70c19
 
 Best regards,
 --  
-Dickson Wu <dickson.wu@certik.com>
+Weidong Wang <weidongw@illinois.edu>
 
