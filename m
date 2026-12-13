@@ -1,11 +1,11 @@
 From: Hugo Sales <hugo@hsal.es>
-Date: Sun, 13 Dec 2026 20:45:39 +0000
-Subject: [PATCH 5/9] drm/modes: Use drm_connector_for_each_mode() in
- drm_connector_list_update()
+Date: Sun, 13 Dec 2026 20:45:40 +0000
+Subject: [PATCH 6/9] drm/tests: Hold mode_config.mutex for
+ drm_connector_pick_cmdline_mode()
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261213-drm-connector-modes-lockdep-v1-5-3d30b2915dfa@hsal.es>
+Message-Id: <20261213-drm-connector-modes-lockdep-v1-6-3d30b2915dfa@hsal.es>
 References: <20261213-drm-connector-modes-lockdep-v1-0-3d30b2915dfa@hsal.es>
 In-Reply-To: <20261213-drm-connector-modes-lockdep-v1-0-3d30b2915dfa@hsal.es>
 To: Maarten Lankhorst <maarten.lankhorst@linux.intel.com>, 
@@ -29,39 +29,57 @@ Cc: dri-devel@lists.freedesktop.org, linux-kernel@vger.kernel.org,
  Alex Deucher <alexander.deucher@amd.com>, amd-gfx@lists.freedesktop.org, 
  Hugo Sales <hugo@hsal.es>
 X-Mailer: b4 0.15.2
-X-Developer-Signature: v=1; a=openpgp-sha256; l=826; i=hugo@hsal.es;
- h=from:subject:message-id; bh=NtkBoHPhuxDAY2caKAkG42KbMBefQbB5IjT2pES1Veg=;
- b=owJ4nJvAy8zAJVbLU7f+5A3TBYyn1ZIYsuWZ37uxV8ZdW/G/tixVt2Xauedr9jYvebX2b7rGL
- Mejp8sTnxZ0lLIwiHExyIopsuje8GRgmTh5Zk7R8yUwc1iZQIYwcHEKwEROmzMyHEmtsfhbqRSx
- Q6yXfW/4K4HWlT4WSlpnL9zYoioSU7mljOGf6jfGVsnv9ztdHut3FqV7LQtb/zJ00/ENeQfMpJ5
- OUnLjBADsbUsc
+X-Developer-Signature: v=1; a=openpgp-sha256; l=1739; i=hugo@hsal.es;
+ h=from:subject:message-id; bh=Ut58d+JFx/v/0e313cngVToZRdQtNh5IG1vISQpyZc8=;
+ b=owJ4nJvAy8zAJVbLU7f+5A3TBYyn1ZIYsuWZ3y/v4J/yyIj7Gotvpe2inI6tlblGE87fF1/wt
+ nTXDN8PR853lLIwiHExyIopsuje8GRgmTh5Zk7R8yUwc1iZQIYwcHEKwESqKxn+57EFM0fNX117
+ nPeRhf7Z5lDbdxV6CaJeKVN37NQL5J03i5Fhq8T+RZLya/95+a7ryCtL+1N0YVmfftwLNhXd90o
+ zbl5nBQDc/kh5
 X-Developer-Key: i=hugo@hsal.es; a=openpgp;
  fpr=193D095149CF7E8737B39064D912B0DB205A91C1
 X-Endpoint-Received: by B4 Relay for hugo@hsal.es/default with auth_id=1417
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-drm_connector_list_update() runs under mode_config.mutex. Walk
-connector->modes with drm_connector_for_each_mode() so the loop
-asserts it
+The cmdline tests drop mode_config.mutex before
+drm_connector_pick_cmdline_mode() reads connector->modes. Hold the lock
+until it picks the mode, so the assert a later patch adds doesn't fire
 
 Signed-off-by: Hugo Sales <hugo@hsal.es>
 ---
- drivers/gpu/drm/drm_modes.c | 2 +-
- 1 file changed, 1 insertion(+), 1 deletion(-)
+Without this, drm_test_pick_cmdline_res_1920_1080_60 and the four
+drm_test_pick_cmdline_named cases warn under CONFIG_PROVE_LOCKING
+---
+ drivers/gpu/drm/tests/drm_client_modeset_test.c | 6 ++----
+ 1 file changed, 2 insertions(+), 4 deletions(-)
 
-diff --git a/drivers/gpu/drm/drm_modes.c b/drivers/gpu/drm/drm_modes.c
-index e1eed13a8e94..365d52539d5c 100644
---- a/drivers/gpu/drm/drm_modes.c
-+++ b/drivers/gpu/drm/drm_modes.c
-@@ -1918,7 +1918,7 @@ void drm_connector_list_update(struct drm_connector *connector)
- 		bool found_it = false;
+diff --git a/drivers/gpu/drm/tests/drm_client_modeset_test.c b/drivers/gpu/drm/tests/drm_client_modeset_test.c
+index ec58fe064d86..63fbcc6b9af7 100644
+--- a/drivers/gpu/drm/tests/drm_client_modeset_test.c
++++ b/drivers/gpu/drm/tests/drm_client_modeset_test.c
+@@ -109,10 +109,9 @@ static void drm_test_pick_cmdline_res_1920_1080_60(struct kunit *test)
  
- 		/* go through current modes checking for the new probed mode */
--		list_for_each_entry(mode, &connector->modes, head) {
-+		drm_connector_for_each_mode(mode, connector) {
- 			if (!drm_mode_equal(pmode, mode))
- 				continue;
+ 	mutex_lock(&drm->mode_config.mutex);
+ 	ret = drm_helper_probe_single_connector_modes(connector, 1920, 1080);
++	mode = drm_connector_pick_cmdline_mode(connector);
+ 	mutex_unlock(&drm->mode_config.mutex);
+ 	KUNIT_ASSERT_GT(test, ret, 0);
+-
+-	mode = drm_connector_pick_cmdline_mode(connector);
+ 	KUNIT_ASSERT_NOT_NULL(test, mode);
  
+ 	KUNIT_EXPECT_TRUE(test, drm_mode_equal(expected_mode, mode));
+@@ -148,10 +147,9 @@ static void drm_test_pick_cmdline_named(struct kunit *test)
+ 
+ 	mutex_lock(&drm->mode_config.mutex);
+ 	ret = drm_helper_probe_single_connector_modes(connector, 1920, 1080);
++	mode = drm_connector_pick_cmdline_mode(connector);
+ 	mutex_unlock(&drm->mode_config.mutex);
+ 	KUNIT_ASSERT_GT(test, ret, 0);
+-
+-	mode = drm_connector_pick_cmdline_mode(connector);
+ 	KUNIT_ASSERT_NOT_NULL(test, mode);
+ 
+ 	expected_mode = params->func(drm);
 
 -- 
 2.56.0
