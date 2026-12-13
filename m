@@ -1,11 +1,11 @@
 From: Venkat Yadlapati <venkat.yadlapati@yahoo.com>
-Date: Sun, 13 Dec 2026 14:04:39 +0530
-Subject: [PATCH 2/6] dt-bindings: mailbox: mediatek,mt8196-gpueb-mbox: Add
+Date: Sun, 13 Dec 2026 14:04:40 +0530
+Subject: [PATCH 3/6] dt-bindings: power: mediatek,mt8196-gpufreq: Add
  MT6983
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261213-aries-gpu-v1-2-dce6149d3a96@yahoo.com>
+Message-Id: <20261213-aries-gpu-v1-3-dce6149d3a96@yahoo.com>
 References: <20261213-aries-gpu-v1-0-dce6149d3a96@yahoo.com>
 In-Reply-To: <20261213-aries-gpu-v1-0-dce6149d3a96@yahoo.com>
 To: Daniel Almeida <daniel.almeida@collabora.com>, 
@@ -31,57 +31,150 @@ Cc: dri-devel@lists.freedesktop.org, rust-for-linux@vger.kernel.org,
  linux-pm@vger.kernel.org, phone-devel@vger.kernel.org, 
  Venkat Yadlapati <venkat.yadlapati@yahoo.com>
 X-Mailer: b4 0.15.2
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1797150878; l=1331;
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1797150878; l=3853;
  i=venkat.yadlapati@yahoo.com; s=20261023; h=from:subject:message-id;
- bh=5ASExfkyyU9+oyiq0PyO6dBVKP6iorWII4vND0Jpe9g=;
- b=iqYa90i8GjzUwenFK/s2JPY4vw0VGh+zV8drvy7ViuOeVsnQ1SxMlfHOnHrl/4i5zgsz+i5xj
- R0pbMP0oqlDB5hjQTvHXprOQbMG918N48LuwTnxFB5xSoTsaFsciRAu
+ bh=FeJQ53tQV68NmWX92P0YrArZASba1JVeUb7lj4rtCpI=;
+ b=+DaDwcrRKObgyszlvSB6APqkufQRUp/itHOCcqPfBgpEFlISmnaVBW9s0OURualxWHRZDdgZB
+ KuqBNiwD4ZiAg0m2T8yiwSqKwvZVP1AfNBa8yeKEWlm/unz8U4EK+DX
 X-Developer-Key: i=venkat.yadlapati@yahoo.com; a=ed25519;
  pk=e8KStCtEMvUP1Se/riB/KVnDAQFEVR2Dw2PcuA8/eME=
 X-Endpoint-Received: by B4 Relay for venkat.yadlapati@yahoo.com/20261023 with auth_id=1303
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-Add the GPUEB mailbox of the MT6983 (Dimensity 9000). The GPUEB is
-never powered down on this SoC, and its mailbox has no clock to manage: only
-require the clock on MT8196.
+The MT6983 (Dimensity 9000) runs an older GPUEB firmware: the GPUEB is
+always on and manages its own clocks, there is no SoC variant register,
+and only the frequency and sleep control mailbox channels are used.
+
+Add its compatible, and move the MT8196 specific constraints under a
+condition.
 
 Signed-off-by: Venkat Yadlapati <venkat.yadlapati@yahoo.com>
 ---
- .../bindings/mailbox/mediatek,mt8196-gpueb-mbox.yaml      | 15 ++++++++++++++-
- 1 file changed, 14 insertions(+), 1 deletion(-)
+ .../bindings/power/mediatek,mt8196-gpufreq.yaml    | 84 +++++++++++++++++-----
+ 1 file changed, 66 insertions(+), 18 deletions(-)
 
-diff --git a/Documentation/devicetree/bindings/mailbox/mediatek,mt8196-gpueb-mbox.yaml b/Documentation/devicetree/bindings/mailbox/mediatek,mt8196-gpueb-mbox.yaml
-index ab5b780cb83a..a36780a769d8 100644
---- a/Documentation/devicetree/bindings/mailbox/mediatek,mt8196-gpueb-mbox.yaml
-+++ b/Documentation/devicetree/bindings/mailbox/mediatek,mt8196-gpueb-mbox.yaml
-@@ -12,6 +12,7 @@ maintainers:
- properties:
+diff --git a/Documentation/devicetree/bindings/power/mediatek,mt8196-gpufreq.yaml b/Documentation/devicetree/bindings/power/mediatek,mt8196-gpufreq.yaml
+index 66fc59b3c8b4..0d53e8e41061 100644
+--- a/Documentation/devicetree/bindings/power/mediatek,mt8196-gpufreq.yaml
++++ b/Documentation/devicetree/bindings/power/mediatek,mt8196-gpufreq.yaml
+@@ -19,15 +19,18 @@ properties:
+ 
    compatible:
      enum:
-+      - mediatek,mt6983-gpueb-mbox
-       - mediatek,mt8196-gpueb-mbox
++      - mediatek,mt6983-gpufreq
+       - mediatek,mt8196-gpufreq
  
    reg:
-@@ -41,10 +42,22 @@ required:
++    minItems: 2
+     items:
+       - description: GPR memory area
+       - description: RPC memory area
+       - description: SoC variant ID register
+ 
+   reg-names:
++    minItems: 2
+     items:
+       - const: gpr
+       - const: rpc
+@@ -48,24 +51,12 @@ properties:
+       - const: stack1
+ 
+   mboxes:
+-    items:
+-      - description: FastDVFS events
+-      - description: frequency control
+-      - description: sleep control
+-      - description: timer control
+-      - description: frequency hopping control
+-      - description: hardware voter control
+-      - description: FastDVFS control
++    minItems: 2
++    maxItems: 7
+ 
+   mbox-names:
+-    items:
+-      - const: fast-dvfs-event
+-      - const: gpufreq
+-      - const: sleep
+-      - const: timer
+-      - const: fhctl
+-      - const: ccf
+-      - const: fast-dvfs
++    minItems: 2
++    maxItems: 7
+ 
+   memory-region:
+     items:
+@@ -90,14 +81,71 @@ required:
    - compatible
    - reg
    - reg-names
 -  - clocks
-   - interrupts
-   - "#mbox-cells"
+-  - clock-names
+   - mboxes
+   - mbox-names
+   - memory-region
+   - "#clock-cells"
+   - "#power-domain-cells"
  
 +allOf:
 +  - if:
 +      properties:
 +        compatible:
 +          contains:
-+            const: mediatek,mt8196-gpueb-mbox
++            const: mediatek,mt6983-gpufreq
 +    then:
++      description:
++        The MT6983 GPUEB is always on and manages its own clocks; it runs an
++        older gpufreq firmware that only uses the frequency and sleep control
++        mailbox channels.
++      properties:
++        reg:
++          maxItems: 2
++        reg-names:
++          maxItems: 2
++        clocks: false
++        clock-names: false
++        mboxes:
++          items:
++            - description: frequency control
++            - description: sleep control
++        mbox-names:
++          items:
++            - const: gpufreq
++            - const: sleep
++  - if:
++      properties:
++        compatible:
++          contains:
++            const: mediatek,mt8196-gpufreq
++    then:
++      properties:
++        reg:
++          minItems: 3
++        reg-names:
++          minItems: 3
++        mboxes:
++          items:
++            - description: FastDVFS events
++            - description: frequency control
++            - description: sleep control
++            - description: timer control
++            - description: frequency hopping control
++            - description: hardware voter control
++            - description: FastDVFS control
++        mbox-names:
++          items:
++            - const: fast-dvfs-event
++            - const: gpufreq
++            - const: sleep
++            - const: timer
++            - const: fhctl
++            - const: ccf
++            - const: fast-dvfs
 +      required:
 +        - clocks
-+    else:
-+      properties:
-+        clocks: false
++        - clock-names
 +
  additionalProperties: false
  
