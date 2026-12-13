@@ -1,108 +1,53 @@
 From: Venkat Yadlapati <venkat.yadlapati@yahoo.com>
+Subject: [PATCH 0/2] media: i2c: hi846: Runtime PM fix and 24 MHz clock
 Date: Sun, 13 Dec 2026 14:03:05 +0530
-Subject: [PATCH 4/4] mailbox: mtk-vcp-mailbox: Enable the interrupt with
- the channel
+Message-Id: <20261213-aries-hi846-v1-0-77c9ee8d1cca@yahoo.com>
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261213-aries-vcp-mbox-fixes-v1-4-1718fed60012@yahoo.com>
-References: <20261213-aries-vcp-mbox-fixes-v1-0-1718fed60012@yahoo.com>
-In-Reply-To: <20261213-aries-vcp-mbox-fixes-v1-0-1718fed60012@yahoo.com>
-To: Jassi Brar <jassisinghbrar@gmail.com>, 
- Matthias Brugger <matthias.bgg@gmail.com>, 
- AngeloGioacchino Del Regno <angelogioacchino.delregno@collabora.com>, 
- Jjian Zhou <jjian.zhou@mediatek.com>, Chen-Yu Tsai <wenst@chromium.org>
-Cc: linux-kernel@vger.kernel.org, linux-arm-kernel@lists.infradead.org, 
- linux-mediatek@lists.infradead.org, phone-devel@vger.kernel.org, 
- Venkat Yadlapati <venkat.yadlapati@yahoo.com>
+X-B4-Tracking: v=1; b=H4sIAAAAAAAC/yXMyw5AMBCF4VdpZq2JKRq8ili4DMYCaRFJ03fXs
+ vySc34HlgyThVo4MHSz5X0LwETAsHTbTJLHYFCp0qgwk12cy4XLXMsKMdd9RmVVpBAeh6GJn6/
+ WtL/t1a80nDEB3r8wRTSubwAAAA==
+X-Change-ID: 20261213-aries-hi846-91146b3e8950
+To: Martin Kepplinger-Novakovic <martink@posteo.de>, 
+ Sakari Ailus <sakari.ailus@linux.intel.com>, 
+ Mauro Carvalho Chehab <mchehab@kernel.org>, 
+ Hans Verkuil <hverkuil@kernel.org>, 
+ Martin Kepplinger <martin.kepplinger@puri.sm>
+Cc: linux-media@vger.kernel.org, linux-kernel@vger.kernel.org, 
+ phone-devel@vger.kernel.org, Venkat Yadlapati <venkat.yadlapati@yahoo.com>
 X-Mailer: b4 0.15.2
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1797150781; l=2384;
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1797150785; l=924;
  i=venkat.yadlapati@yahoo.com; s=20261023; h=from:subject:message-id;
- bh=QAECQpiqdXmNVtL2ucAnDfoMQoaSjOoYZn8eGPvOUhY=;
- b=btL0MYlovLC3lug4AA4MarrsT60firMQ8fc8SXaQLmXS4svZgi4TcbDVNCQNRb3EtYFAYLxFI
- E5gVDC/N9+2BY9XppvWg4cZEi/VkBUsEA1S+N/84T4qxoou8qhpzfRG
+ bh=G4lmUgwYhBEMHw1ccWOkQA3kbXcyLNbW73GXfl0qgTE=;
+ b=/2RsUYdTt1t6NVr//nXrxBKAYPhdCBugX9hFF2JRHzYEZhoeVrj9GhSbIvs37siUTsMqN1Y7r
+ tUQow7nrVAOAqAErSbLC4vFAQRSjSGcgpTfLsC0UP/BGZVwwEYEZ900
 X-Developer-Key: i=venkat.yadlapati@yahoo.com; a=ed25519;
  pk=e8KStCtEMvUP1Se/riB/KVnDAQFEVR2Dw2PcuA8/eME=
 X-Endpoint-Received: by B4 Relay for venkat.yadlapati@yahoo.com/20261023 with auth_id=1303
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-The firmware may send a message before any client has requested the
-channel, which the mailbox core then delivers to no one. Only enable the
-interrupt while the channel is in use.
+The OnePlus Pad clocks its Hi-846 front camera with 24 MHz, which the
+driver doesn't support. Add the vendor register settings for it, after a
+fix for the runtime PM error path of the control handler.
+
+I used an LLM-based coding assistant to help write and split these
+patches. I reviewed every change and tested them on the OnePlus Pad.
 
 Signed-off-by: Venkat Yadlapati <venkat.yadlapati@yahoo.com>
 ---
- drivers/mailbox/mtk-vcp-mailbox.c | 31 +++++++++++++++++++++++++------
- 1 file changed, 25 insertions(+), 6 deletions(-)
+Venkat Yadlapati (2):
+      media: i2c: hi846: Don't write controls when runtime PM fails
+      media: i2c: hi846: Support a 24 MHz input clock
 
-diff --git a/drivers/mailbox/mtk-vcp-mailbox.c b/drivers/mailbox/mtk-vcp-mailbox.c
-index 8c04b36aba98..10f815f62ba3 100644
---- a/drivers/mailbox/mtk-vcp-mailbox.c
-+++ b/drivers/mailbox/mtk-vcp-mailbox.c
-@@ -21,6 +21,7 @@ struct mtk_vcp_mbox {
- 	const struct mtk_vcp_mbox_cfg *cfg;
- 	struct mtk_ipi_info ipi_recv;
- 	struct mbox_chan chans;
-+	int irq;
- };
- 
- struct mtk_vcp_mbox_cfg {
-@@ -95,9 +96,26 @@ static bool mtk_vcp_mbox_last_tx_done(struct mbox_chan *chan)
- 	return !(readl(priv->base + priv->cfg->set_in) & BIT(ipi_info->index));
- }
- 
-+static int mtk_vcp_mbox_startup(struct mbox_chan *chan)
-+{
-+	struct mtk_vcp_mbox *priv = chan->con_priv;
-+
-+	enable_irq(priv->irq);
-+	return 0;
-+}
-+
-+static void mtk_vcp_mbox_shutdown(struct mbox_chan *chan)
-+{
-+	struct mtk_vcp_mbox *priv = chan->con_priv;
-+
-+	disable_irq(priv->irq);
-+}
-+
- static const struct mbox_chan_ops mtk_vcp_mbox_chan_ops = {
- 	.send_data	= mtk_vcp_mbox_send_data,
- 	.last_tx_done	= mtk_vcp_mbox_last_tx_done,
-+	.startup	= mtk_vcp_mbox_startup,
-+	.shutdown	= mtk_vcp_mbox_shutdown,
- };
- 
- static int mtk_vcp_mbox_probe(struct platform_device *pdev)
-@@ -105,7 +123,7 @@ static int mtk_vcp_mbox_probe(struct platform_device *pdev)
- 	struct device *dev = &pdev->dev;
- 	struct mtk_vcp_mbox *priv;
- 	struct mbox_controller *mbox;
--	int ret, irq;
-+	int ret;
- 
- 	priv = devm_kzalloc_obj(dev, *priv);
- 	if (!priv)
-@@ -138,12 +156,13 @@ static int mtk_vcp_mbox_probe(struct platform_device *pdev)
- 
- 	platform_set_drvdata(pdev, priv);
- 
--	irq = platform_get_irq(pdev, 0);
--	if (irq < 0)
--		return irq;
-+	priv->irq = platform_get_irq(pdev, 0);
-+	if (priv->irq < 0)
-+		return priv->irq;
- 
--	ret = devm_request_threaded_irq(dev, irq, NULL,
--					mtk_vcp_mbox_irq_thread, IRQF_ONESHOT,
-+	ret = devm_request_threaded_irq(dev, priv->irq, NULL,
-+					mtk_vcp_mbox_irq_thread,
-+					IRQF_ONESHOT | IRQF_NO_AUTOEN,
- 					dev_name(dev), priv);
- 	if (ret < 0)
- 		return ret;
+ drivers/media/i2c/hi846-24mhz.h | 623 ++++++++++++++++++++++++++++++++++++++++
+ drivers/media/i2c/hi846.c       | 156 +++++++---
+ 2 files changed, 733 insertions(+), 46 deletions(-)
+---
+base-commit: b9e6e52465c9671bf006314041a9f8fd5277f9b1
+change-id: 20261213-aries-hi846-91146b3e8950
 
--- 
-2.56.1
+Best regards,
+--  
+Venkat Yadlapati <venkat.yadlapati@yahoo.com>
 
