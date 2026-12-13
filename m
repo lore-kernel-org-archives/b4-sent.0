@@ -1,10 +1,11 @@
 From: Venkat Yadlapati <venkat.yadlapati@yahoo.com>
-Date: Sun, 13 Dec 2026 14:05:06 +0530
-Subject: [PATCH 1/7] media: v4l2: Add the MediaTek MT21S tiled NV12 format
+Date: Sun, 13 Dec 2026 14:05:07 +0530
+Subject: [PATCH 2/7] dt-bindings: media: Add the MediaTek MT6983 video
+ decoder engines
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261213-aries-vcp-v1-1-29d691be3039@yahoo.com>
+Message-Id: <20261213-aries-vcp-v1-2-29d691be3039@yahoo.com>
 References: <20261213-aries-vcp-v1-0-29d691be3039@yahoo.com>
 In-Reply-To: <20261213-aries-vcp-v1-0-29d691be3039@yahoo.com>
 To: Mauro Carvalho Chehab <mchehab@kernel.org>, 
@@ -23,74 +24,132 @@ Cc: linux-media@vger.kernel.org, devicetree@vger.kernel.org,
  linaro-mm-sig@lists.linaro.org, phone-devel@vger.kernel.org, 
  Venkat Yadlapati <venkat.yadlapati@yahoo.com>
 X-Mailer: b4 0.15.2
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1797150905; l=3333;
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1797150905; l=2946;
  i=venkat.yadlapati@yahoo.com; s=20261023; h=from:subject:message-id;
- bh=2dQ7SJU3W8XllBMWt196lwlj4rOa0+zbpkE61bsaaZY=;
- b=1wI8gSypynDZ+eF9QGyn+SvU9CND47v7rSWHzmWstVCwKgCGodgFc/FAjijMWziHrtW9czWG/
- LfJiI1JyGexC6nssmiyt6dq+AyM0lJHqsYH6+YInDet4elQ1XUCzhVp
+ bh=/0R3K5Qf7ywVJzO9bVHC4TU3RPGk0KR5exdsMJ4ZPXg=;
+ b=0LVjGVwr+Dk0dmB6J1veA8HQ4e9loNwRAjVFHAblMvl5Oyc3aLLOzhrqnyWT7xLPOA42ON4KE
+ tmOXDGUAf/yC2eKJSlQrDnIRJe5ywBymY4t02uXk739VZ8W4p9mde6o
 X-Developer-Key: i=venkat.yadlapati@yahoo.com; a=ed25519;
  pk=e8KStCtEMvUP1Se/riB/KVnDAQFEVR2Dw2PcuA8/eME=
 X-Endpoint-Received: by B4 Relay for venkat.yadlapati@yahoo.com/20261023 with auth_id=1303
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-The video decoder of the MT6983 writes the tiles of V4L2_PIX_FMT_MM21
-in a single memory plane, with the chroma tiles after the luma ones.
-Add a format for it.
+The video decoder of the MT6983 (Dimensity 9000) has a latency engine
+and a core, programmed by the VCP firmware.
 
 Signed-off-by: Venkat Yadlapati <venkat.yadlapati@yahoo.com>
 ---
- Documentation/userspace-api/media/v4l/pixfmt-yuv-planar.rst | 5 +++++
- drivers/media/v4l2-core/v4l2-ioctl.c                        | 1 +
- include/uapi/linux/videodev2.h                              | 1 +
- 3 files changed, 7 insertions(+)
+ .../bindings/media/mediatek,mt6983-vdec.yaml       | 102 +++++++++++++++++++++
+ 1 file changed, 102 insertions(+)
 
-diff --git a/Documentation/userspace-api/media/v4l/pixfmt-yuv-planar.rst b/Documentation/userspace-api/media/v4l/pixfmt-yuv-planar.rst
-index 0631919bd667..5a38f4683ac8 100644
---- a/Documentation/userspace-api/media/v4l/pixfmt-yuv-planar.rst
-+++ b/Documentation/userspace-api/media/v4l/pixfmt-yuv-planar.rst
-@@ -376,6 +376,7 @@ with no padding between each component. A group of 4 components are stored over
- .. _V4L2-PIX-FMT-NV12M-8L128:
- .. _V4L2-PIX-FMT-NV12-8L128:
- .. _V4L2-PIX-FMT-MM21:
-+.. _V4L2-PIX-FMT-MT21S:
- 
- Tiled NV12
- ----------
-@@ -445,6 +446,10 @@ image height must be aligned to a multiple of 32. The number of luma and chroma
- tiles are identical, even though the tile size differ. The image is formed of
- two non-contiguous planes.
- 
-+``V4L2_PIX_FMT_MT21S`` stores the same tiles as ``V4L2_PIX_FMT_MM21`` in
-+one memory plane. The chroma tiles start at ``bytesperline * height``,
-+where ``height`` is the aligned capture height from the format ioctl.
-+The compose rectangle gives the visible portion of the frame.
- 
- .. _V4L2-PIX-FMT-NV15-4L4:
- .. _V4L2-PIX-FMT-NV12M-10BE-8L128:
-diff --git a/drivers/media/v4l2-core/v4l2-ioctl.c b/drivers/media/v4l2-core/v4l2-ioctl.c
-index b7d248ab7db2..6f86572020e3 100644
---- a/drivers/media/v4l2-core/v4l2-ioctl.c
-+++ b/drivers/media/v4l2-core/v4l2-ioctl.c
-@@ -1444,6 +1444,7 @@ static void v4l_fill_fmtdesc(struct v4l2_fmtdesc *fmt)
- 	case V4L2_PIX_FMT_CIT_YYVYUY:	descr = "GSPCA CIT YYVYUY"; break;
- 	case V4L2_PIX_FMT_KONICA420:	descr = "GSPCA KONICA420"; break;
- 	case V4L2_PIX_FMT_MM21:		descr = "Mediatek 8-bit Block Format"; break;
-+	case V4L2_PIX_FMT_MT21S:	descr = "MediaTek Tiled NV12"; break;
- 	case V4L2_PIX_FMT_HSV24:	descr = "24-bit HSV 8-8-8"; break;
- 	case V4L2_PIX_FMT_HSV32:	descr = "32-bit XHSV 8-8-8-8"; break;
- 	case V4L2_SDR_FMT_CU8:		descr = "Complex U8"; break;
-diff --git a/include/uapi/linux/videodev2.h b/include/uapi/linux/videodev2.h
-index 5373dba640fa..e974d08b00d9 100644
---- a/include/uapi/linux/videodev2.h
-+++ b/include/uapi/linux/videodev2.h
-@@ -813,6 +813,7 @@ struct v4l2_pix_format {
- #define V4L2_PIX_FMT_Z16      v4l2_fourcc('Z', '1', '6', ' ') /* Depth data 16-bit */
- #define V4L2_PIX_FMT_MT21C    v4l2_fourcc('M', 'T', '2', '1') /* Mediatek compressed block mode  */
- #define V4L2_PIX_FMT_MM21     v4l2_fourcc('M', 'M', '2', '1') /* Mediatek 8-bit block mode, two non-contiguous planes */
-+#define V4L2_PIX_FMT_MT21S    v4l2_fourcc('M', '2', '1', 'S') /* MM21, one plane */
- #define V4L2_PIX_FMT_MT2110T  v4l2_fourcc('M', 'T', '2', 'T') /* Mediatek 10-bit block tile mode */
- #define V4L2_PIX_FMT_MT2110R  v4l2_fourcc('M', 'T', '2', 'R') /* Mediatek 10-bit block raster mode */
- #define V4L2_PIX_FMT_INZI     v4l2_fourcc('I', 'N', 'Z', 'I') /* Intel Planar Greyscale 10-bit and Depth 16-bit */
+diff --git a/Documentation/devicetree/bindings/media/mediatek,mt6983-vdec.yaml b/Documentation/devicetree/bindings/media/mediatek,mt6983-vdec.yaml
+new file mode 100644
+index 000000000000..b421a24b65fd
+--- /dev/null
++++ b/Documentation/devicetree/bindings/media/mediatek,mt6983-vdec.yaml
+@@ -0,0 +1,102 @@
++# SPDX-License-Identifier: (GPL-2.0-only OR BSD-2-Clause)
++%YAML 1.2
++---
++$id: http://devicetree.org/schemas/media/mediatek,mt6983-vdec.yaml#
++$schema: http://devicetree.org/meta-schemas/core.yaml#
++
++title: MediaTek MT6983 video decoder engines
++
++maintainers:
++  - Venkat Yadlapati <venkat.yadlapati@yahoo.com>
++
++description:
++  The video decoder splits decoding between a latency engine and a core.
++  The Video Control Processor firmware programs the engines and the host
++  handles their completion interrupts.
++
++properties:
++  compatible:
++    enum:
++      - mediatek,mt6983-vdec-core
++      - mediatek,mt6983-vdec-lat
++
++  reg:
++    minItems: 1
++    items:
++      - description: Decoder engine miscellaneous registers
++      - description: Latency-to-core racing controller registers
++
++  reg-names:
++    minItems: 1
++    items:
++      - const: misc
++      - const: racing
++
++  interrupts:
++    maxItems: 1
++
++  clocks:
++    minItems: 3
++    maxItems: 3
++
++  assigned-clocks:
++    maxItems: 1
++
++  assigned-clock-parents:
++    maxItems: 1
++
++  power-domains:
++    maxItems: 1
++
++  iommus:
++    minItems: 9
++    maxItems: 11
++
++  mediatek,larb:
++    $ref: /schemas/types.yaml#/definitions/phandle
++    description: SMI local arbiter that supplies the decoder core.
++
++required:
++  - compatible
++  - reg
++  - reg-names
++  - interrupts
++  - clocks
++  - power-domains
++  - iommus
++
++allOf:
++  - if:
++      properties:
++        compatible:
++          const: mediatek,mt6983-vdec-core
++    then:
++      required:
++        - mediatek,larb
++      properties:
++        reg:
++          maxItems: 1
++        reg-names:
++          maxItems: 1
++        clocks:
++          items:
++            - description: Decoder clock
++            - description: Active decoder clock
++            - description: Core engine clock
++        iommus:
++          minItems: 11
++    else:
++      properties:
++        reg:
++          minItems: 2
++        reg-names:
++          minItems: 2
++        clocks:
++          items:
++            - description: Decoder clock
++            - description: Latency subsystem clock
++            - description: Latency engine clock
++        iommus:
++          maxItems: 9
++
++additionalProperties: false
 
 -- 
 2.56.1
