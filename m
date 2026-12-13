@@ -1,529 +1,107 @@
-From: Dickson Wu <dickson.wu@certik.com>
-Date: Sun, 13 Dec 2026 20:46:37 +0000
-Subject: [PATCH 6.18.y] netfs: Fix readahead synchronisation issues by
- loading all folios upfront
+From: Fernando Victor Oliveira de Araujo <fernando.araujo.057@ufrn.edu.br>
+Date: Sun, 13 Dec 2026 18:04:49 -0300
+Subject: [PATCH] Bluetooth: btusb: Add URB_ZERO_PACKET quirk for AICSemi
+ AIC8800D80
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261213-netfs-618-v1-1-81ea2f7c2a09@certik.com>
-X-B4-Tracking: v=1; b=H4sIACwEH2sC/z2NywrCMBBFf6XM2qkmJTH6K+Iij6mNSCqZKErpv
- 5souDyHy7kLMOVIDMdugUzPyHFOFcSmAz/ZdCGMoTLIndRCigETlZFRC4NWqqDcXg0HZaDu75n
- G+Pq2TqB7Yfo3nH+eH+5KvrRQWzrLhC7b5KemmFIo83zD5rf/A1jXDwXm0X2fAAAA
-X-Change-ID: 20261213-netfs-618-a25d5b753958
-To: stable@vger.kernel.org
-Cc: dhowells@redhat.com, pc@manguebit.org, brauner@kernel.org, 
- netfs@lists.linux.dev
-X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1797194796; l=19180;
- i=dickson.wu@certik.com; s=dickson-b4; h=from:subject:message-id;
- bh=XFaHd3MomVnrRlhSxqnwbgNjO7thR02bDbh6LZ5wwEs=;
- b=PnVSL6pX8+VhkiJa7RCJXw/R3q+xvxPqQDQBLNnf/CWSjHe1FoBDNnOiLhP+4Em0+NTg3JMXX
- HkjKXwBe+ckDVBVZWC1dwBiZfVOjpUIzqjQCbvRcy/oEp8GKEAXDmem
-X-Developer-Key: i=dickson.wu@certik.com; a=ed25519;
- pk=fxH7FS4FdojeJSGLJzgKdfO51Rvr4EW30yinj2mc1vg=
-X-Endpoint-Received: by B4 Relay for dickson.wu@certik.com/dickson-b4 with auth_id=1647
+Message-Id: <20261213-aic8800-zlp-v1-1-0069d8d1fbb3@ufrn.edu.br>
+X-B4-Tracking: v=1; b=H4sIAAAAAAAC/yXMTQ5AMBBA4avIrDXpT0i5ili0NRgRpEWEuLti+
+ S3euyCgJwxQJhd43CnQPEWINAHXm6lDRk00SC5zIYVihpzWnLNzXJjWhcpUlhtpLcRi8djS8d2
+ q+nfY7IBufRdw3w/zj/lPbwAAAA==
+X-Change-ID: 20261213-aic8800-zlp-88935356a2bb
+To: Marcel Holtmann <marcel@holtmann.org>, 
+ Luiz Augusto von Dentz <luiz.dentz@gmail.com>
+Cc: linux-bluetooth@vger.kernel.org, linux-kernel@vger.kernel.org, 
+ Fernando Victor Oliveira de Araujo <fernando.araujo.057@ufrn.edu.br>
+X-Mailer: b4 0.15.2
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1797195888; l=3181;
+ i=fernando.araujo.057@ufrn.edu.br; s=20261213; h=from:subject:message-id;
+ bh=1N3KGxVRliomvarQl2xepL+QsesQa1KSQPmg0ynSqn0=;
+ b=mG9yTlBv8PgrJfZ+Iv4/59DF+wU+5lokX1wOvAMeuhkVW0B+0sXoVTiKumWph1XiejJwDLw2t
+ L38lNBfG43hDFXoIVG6mmf9CbG8j/WQYui+3Eob4Uwxr74iSqQB3j7Z
+X-Developer-Key: i=fernando.araujo.057@ufrn.edu.br; a=ed25519;
+ pk=qMRb1km0b/WU6BH1mubObNpzaZEn/RfSTfV1pPW8MbM=
+X-Endpoint-Received: by B4 Relay for fernando.araujo.057@ufrn.edu.br/20261213 with auth_id=1863
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-From: David Howells <dhowells@redhat.com>
+The AICSemi AIC8800D80 USB Bluetooth controller (0xa69c:0x8d85, exposed
+after the PCIe Wi-Fi driver loads firmware) uses generic class
+0xe0/0x01/0x01 with a 512-byte High-Speed bulk OUT endpoint (0x04).
 
-commit fed0b33e6c584986ba70018ec9f9787a98216e64 upstream.
+The controller requires a USB Zero Length Packet (ZLP) to terminate
+bulk OUT ACL transfers whose length is an exact multiple of the 512-byte
+wMaxPacketSize. Without URB_ZERO_PACKET, sustained variable-length ACL
+traffic (such as A2DP AAC playback concurrent with a BR/EDR HID
+controller) leaks ACL TX credits until the link stalls and drops:
 
-There are some synchronisation issues that derive from the app thread
-adding more folios to the rolling buffer whilst the collector thread is
-looking at them or trying to clear them, such as determining the setting of
-front_folio_order when the next folio hasn't been added yet,
+  Bluetooth: hci0: link tx timeout
+  Bluetooth: hci0: killing stalled connection 99:c4:fc:4a:56:55
+  Bluetooth: hci0: hardware error 0x00
 
-The reason for the rolling buffer approach is that loading the buffer
-upfront and then dropping all the refs just acquired is quite a slow
-operation, and loading progressively allows some of the cost to be deferred
-until after at least some of the I/O is started.
+Add BTUSB_AICSEMI for 0xa69c:0x8d85 and set URB_ZERO_PACKET in
+alloc_bulk_urb(), which eliminates the TX timeouts, stalled
+connections, and hardware errors under concurrent A2DP AAC and HID
+traffic.
 
-Instead, a better way is to load all the folios into the rolling buffer
-upfront - and then drop the refs later, once the I/O is in progress.  (Even
-better would be for the refs not to be there at all.)
+T:  Bus=01 Lev=01 Prnt=01 Port=06 Cnt=04 Dev#=  6 Spd=480  MxCh= 0
+D:  Ver= 2.00 Cls=e0(wlcon) Sub=01 Prot=01 MxPS=64 #Cfgs=  1
+P:  Vendor=a69c ProdID=8d85 Rev=01.00
+S:  Manufacturer=AICSemi
+S:  Product=AIC 8800D80
+S:  SerialNumber=20220103
+C:  #Ifs= 2 Cfg#= 1 Atr=80 MxPwr=500mA
+I:  If#= 0 Alt= 0 #EPs= 3 Cls=e0(wlcon) Sub=01 Prot=01 Driver=btusb
+E:  Ad=04(O) Atr=02(Bulk) MxPS= 512 Ivl=0ms
+E:  Ad=83(I) Atr=03(Int.) MxPS=  64 Ivl=125us
+E:  Ad=84(I) Atr=02(Bulk) MxPS= 512 Ivl=0ms
+I:  If#= 1 Alt= 0 #EPs= 2 Cls=e0(wlcon) Sub=01 Prot=01 Driver=btusb
+E:  Ad=05(O) Atr=01(Isoc) MxPS=   0 Ivl=1ms
+E:  Ad=85(I) Atr=01(Isoc) MxPS=   0 Ivl=1ms
 
-Fix this by changing the rolling buffer loader to load all the folios
-selected by the VM for readahead upfront into the folio queue.  The folio
-queue is allocated a batch worth at a time as we don't know how many folios
-are involved (the readahead_control struct, alas, has a page count, not a
-folio count).
-
-The folio refs acquired from readahead are then dropped in bulk once the
-first subrequest is dispatched as it's quite a slow operation.  The
-collector waits for NETFS_RREQ_NEED_PUT_RA_REFS to be cleared so that it
-doesn't unlock folios before the xarray has been scanned for them.
-
-This simplifies the buffer handling later and isn't noticeably slower as
-the xarray doesn't need to be modified and the folios are all already
-pre-locked.
-
-Fixes: ee4cdf7ba857 ("netfs: Speed up buffered reading")
-Link: https://sashiko.dev/#/patchset/20260824120224.504575-1-dhowells%40redhat.com
-Signed-off-by: David Howells <dhowells@redhat.com>
-Link: https://patch.msgid.link/20260827134304.2075713-8-dhowells@redhat.com
-Acked-by: Paulo Alcantara <pc@manguebit.org>
-cc: Paulo Alcantara (Red Hat) <pc@manguebit.org>
-cc: Matthew Wilcox <willy@infradead.org>
-cc: netfs@lists.linux.dev
-cc: linux-mm@kvack.org
-cc: linux-fsdevel@vger.kernel.org
-Signed-off-by: Christian Brauner (Amutable) <brauner@kernel.org>
-[ adapted to 6.18.y: keep unsigned long long start, no uoff_t here ]
-Signed-off-by: Dickson Wu <dickson.wu@certik.com>
+Signed-off-by: Fernando Victor Oliveira de Araujo <fernando.araujo.057@ufrn.edu.br>
 ---
-6.18.y has no uoff_t, so the readahead start keeps its unsigned long
-long type. Everything else is the upstream diff. It is over the usual
-size because the bulk loader, the ref release and both collector waits
-have to change together; 7.2.y took the same patch as 8c9b33945712.
+ drivers/bluetooth/btusb_main.c | 7 +++++++
+ 1 file changed, 7 insertions(+)
 
-Tested on v6.18.67: allmodconfig W=1 builds of fs/netfs/buffered_read.o,
-misc.o, read_collect.o, read_retry.o and rolling_buffer.o, base vs
-patched, no new warnings. Defconfig QEMU/KVM guests on both kernels
-ran two concurrent 9p reads with matching hashes, going through
-readahead. The cache, retry and allocation failure paths were not
-exercised.
-
-The backport and the test runs were prepared with AI coding tools
-(OpenAI Codex agents, with review by Claude). I went over the result
-before signing off.
----
- fs/netfs/buffered_read.c       | 99 +++++++++++++++++++++++++-----------------
- fs/netfs/internal.h            |  1 +
- fs/netfs/misc.c                | 19 ++++++++
- fs/netfs/read_collect.c        |  7 +++
- fs/netfs/read_retry.c          |  7 +++
- fs/netfs/rolling_buffer.c      | 81 +++++++++++++++++++++-------------
- include/linux/netfs.h          |  1 +
- include/linux/rolling_buffer.h |  6 +--
- include/trace/events/netfs.h   |  3 ++
- 9 files changed, 153 insertions(+), 71 deletions(-)
-
-diff --git a/fs/netfs/buffered_read.c b/fs/netfs/buffered_read.c
-index 42afe367d0e09..fb2fb448b5de0 100644
---- a/fs/netfs/buffered_read.c
-+++ b/fs/netfs/buffered_read.c
-@@ -54,6 +54,42 @@ static void netfs_rreq_expand(struct netfs_io_request *rreq,
- 	}
- }
+diff --git a/drivers/bluetooth/btusb_main.c b/drivers/bluetooth/btusb_main.c
+index c18844e3c..64e33961b 100644
+--- a/drivers/bluetooth/btusb_main.c
++++ b/drivers/bluetooth/btusb_main.c
+@@ -70,6 +70,7 @@ static struct usb_driver btusb_driver;
+ #define BTUSB_INTEL_NO_WBS_SUPPORT	BIT(26)
+ #define BTUSB_ACTIONS_SEMI		BIT(27)
+ #define BTUSB_BARROT			BIT(28)
++#define BTUSB_AICSEMI			BIT(29)
+ #define BTUSB_QUALCOMM			BIT(30)
  
-+/*
-+ * Drop the folio refs acquired from the readahead API.
-+ */
-+static void netfs_bulk_drop_ra_refs(struct netfs_io_request *rreq)
-+{
-+	struct folio_batch fbatch;
-+	struct folio *folio;
-+	pgoff_t nr_pages = DIV_ROUND_UP(rreq->len, PAGE_SIZE);
-+	pgoff_t first = rreq->start / PAGE_SIZE;
-+	XA_STATE(xas, &rreq->mapping->i_pages, first);
+ static const struct usb_device_id btusb_table[] = {
+@@ -947,6 +948,9 @@ static const struct usb_device_id quirks_table[] = {
+ 	/* Actions Semiconductor ATS2851 based devices */
+ 	{ USB_DEVICE(0x10d7, 0xb012), .driver_info = BTUSB_ACTIONS_SEMI },
+ 
++	/* AICSemi AIC8800D80 Bluetooth devices */
++	{ USB_DEVICE(0xa69c, 0x8d85), .driver_info = BTUSB_AICSEMI },
 +
-+	folio_batch_init(&fbatch);
+ 	/* Silicon Wave based devices */
+ 	{ USB_DEVICE(0x0c10, 0x0000), .driver_info = BTUSB_SWAVE },
+ 
+@@ -2300,6 +2304,9 @@ static struct urb *alloc_bulk_urb(struct hci_dev *hdev, struct sk_buff *skb)
+ 	usb_fill_bulk_urb(urb, data->udev, pipe,
+ 			  skb->data, skb->len, btusb_tx_complete, skb);
+ 
++	if (data->match_id->driver_info & BTUSB_AICSEMI)
++		urb->transfer_flags |= URB_ZERO_PACKET;
 +
-+	rcu_read_lock();
-+
-+	xas_for_each(&xas, folio,  first + nr_pages - 1) {
-+		if (xas_retry(&xas, folio))
-+			continue;
-+
-+		if (!folio_batch_add(&fbatch, folio))
-+			folio_batch_release(&fbatch);
-+	}
-+
-+	rcu_read_unlock();
-+	folio_batch_release(&fbatch);
-+	trace_netfs_rreq(rreq, netfs_rreq_trace_ra_put_ref);
-+	clear_bit_unlock(NETFS_RREQ_NEED_PUT_RA_REFS, &rreq->flags);
-+	wake_up(&rreq->waitq);
-+}
-+
-+static void netfs_maybe_bulk_drop_ra_refs(struct netfs_io_request *rreq)
-+{
-+	if (test_bit(NETFS_RREQ_NEED_PUT_RA_REFS, &rreq->flags))
-+		netfs_bulk_drop_ra_refs(rreq);
-+}
-+
- /*
-  * Begin an operation, and fetch the stored zero point value from the cookie if
-  * available.
-@@ -74,12 +110,8 @@ static int netfs_begin_cache_read(struct netfs_io_request *rreq, struct netfs_in
-  *
-  * Returns the limited size if successful and -ENOMEM if insufficient memory
-  * available.
-- *
-- * [!] NOTE: This must be run in the same thread as ->issue_read() was called
-- * in as we access the readahead_control struct.
-  */
--static ssize_t netfs_prepare_read_iterator(struct netfs_io_subrequest *subreq,
--					   struct readahead_control *ractl)
-+static ssize_t netfs_prepare_read_iterator(struct netfs_io_subrequest *subreq)
- {
- 	struct netfs_io_request *rreq = subreq->rreq;
- 	size_t rsize = subreq->len;
-@@ -87,30 +119,6 @@ static ssize_t netfs_prepare_read_iterator(struct netfs_io_subrequest *subreq,
- 	if (subreq->source == NETFS_DOWNLOAD_FROM_SERVER)
- 		rsize = umin(rsize, rreq->io_streams[0].sreq_max_len);
+ 	skb->dev = (void *)hdev;
  
--	if (ractl) {
--		/* If we don't have sufficient folios in the rolling buffer,
--		 * extract a folioq's worth from the readahead region at a time
--		 * into the buffer.  Note that this acquires a ref on each page
--		 * that we will need to release later - but we don't want to do
--		 * that until after we've started the I/O.
--		 */
--		struct folio_batch put_batch;
--
--		folio_batch_init(&put_batch);
--		while (rreq->submitted < subreq->start + rsize) {
--			ssize_t added;
--
--			added = rolling_buffer_load_from_ra(&rreq->buffer, ractl,
--							    &put_batch);
--			if (added < 0) {
--				folio_batch_release(&put_batch);
--				return added;
--			}
--			rreq->submitted += added;
--		}
--		folio_batch_release(&put_batch);
--	}
--
- 	subreq->len = rsize;
- 	if (unlikely(rreq->io_streams[0].sreq_max_segs)) {
- 		size_t limit = netfs_limit_iter(&rreq->buffer.iter, 0, rsize,
-@@ -208,8 +216,7 @@ static void netfs_issue_read(struct netfs_io_request *rreq,
-  * slicing up the region to be read according to available cache blocks and
-  * network rsize.
-  */
--static void netfs_read_to_pagecache(struct netfs_io_request *rreq,
--				    struct readahead_control *ractl)
-+static void netfs_read_to_pagecache(struct netfs_io_request *rreq)
- {
- 	struct netfs_inode *ictx = netfs_inode(rreq->inode);
- 	unsigned long long start = rreq->start;
-@@ -288,7 +295,7 @@ static void netfs_read_to_pagecache(struct netfs_io_request *rreq,
- 		break;
- 
- 	issue:
--		slice = netfs_prepare_read_iterator(subreq, ractl);
-+		slice = netfs_prepare_read_iterator(subreq);
- 		if (slice < 0) {
- 			ret = slice;
- 			netfs_cancel_read(subreq, ret);
-@@ -302,6 +309,7 @@ static void netfs_read_to_pagecache(struct netfs_io_request *rreq,
- 		}
- 
- 		netfs_issue_read(rreq, subreq);
-+		netfs_maybe_bulk_drop_ra_refs(rreq);
- 
- 		if (test_bit(NETFS_RREQ_PAUSE, &rreq->flags))
- 			netfs_wait_for_paused_read(rreq);
-@@ -339,6 +347,7 @@ void netfs_readahead(struct readahead_control *ractl)
- {
- 	struct netfs_io_request *rreq;
- 	struct netfs_inode *ictx = netfs_inode(ractl->mapping->host);
-+	ssize_t added;
- 	unsigned long long start = readahead_pos(ractl);
- 	size_t size = readahead_length(ractl);
- 	int ret;
-@@ -360,11 +369,23 @@ void netfs_readahead(struct readahead_control *ractl)
- 
- 	netfs_rreq_expand(rreq, ractl);
- 
--	rreq->submitted = rreq->start;
--	if (rolling_buffer_init(&rreq->buffer, rreq->debug_id, ITER_DEST, rreq->gfp) < 0)
-+	/* Load the folios to be read into a bvecq chain.  Note that this
-+	 * acquires a ref on each folio that we will need to release later -
-+	 * but we don't want to do that until after we've started the I/O.
-+	 */
-+	added = rolling_buffer_bulk_load_from_ra(&rreq->buffer, ractl,
-+						 rreq->debug_id, rreq->gfp);
-+	if (added < 0) {
-+		ret = added;
- 		goto cleanup_free;
--	netfs_read_to_pagecache(rreq, ractl);
-+	}
-+	__set_bit(NETFS_RREQ_NEED_PUT_RA_REFS, &rreq->flags);
-+
-+	rreq->submitted = rreq->start + added;
-+	rreq->cleaned_to = rreq->start;
- 
-+	netfs_read_to_pagecache(rreq);
-+	netfs_maybe_bulk_drop_ra_refs(rreq);
- 	return netfs_put_request(rreq, netfs_rreq_trace_put_return);
- 
- cleanup_free:
-@@ -457,7 +478,7 @@ static int netfs_read_gaps(struct file *file, struct folio *folio)
- 	iov_iter_bvec(&rreq->buffer.iter, ITER_DEST, bvec, i, rreq->len);
- 	rreq->submitted = rreq->start + flen;
- 
--	netfs_read_to_pagecache(rreq, NULL);
-+	netfs_read_to_pagecache(rreq);
- 
- 	ret = netfs_wait_for_read(rreq);
- 	if (ret >= 0) {
-@@ -539,7 +560,7 @@ int netfs_read_folio(struct file *file, struct folio *folio)
- 	if (ret < 0)
- 		goto discard;
- 
--	netfs_read_to_pagecache(rreq, NULL);
-+	netfs_read_to_pagecache(rreq);
- 	ret = netfs_wait_for_read(rreq);
- 	netfs_put_request(rreq, netfs_rreq_trace_put_return);
- 	return ret < 0 ? ret : 0;
-@@ -696,7 +717,7 @@ int netfs_write_begin(struct netfs_inode *ctx,
- 	if (ret < 0)
- 		goto error_put;
- 
--	netfs_read_to_pagecache(rreq, NULL);
-+	netfs_read_to_pagecache(rreq);
- 	ret = netfs_wait_for_read(rreq);
- 	netfs_put_request(rreq, netfs_rreq_trace_put_return);
- 	if (ret < 0)
-@@ -761,7 +782,7 @@ int netfs_prefetch_for_write(struct file *file, struct folio *folio,
- 	if (ret < 0)
- 		goto error_put;
- 
--	netfs_read_to_pagecache(rreq, NULL);
-+	netfs_read_to_pagecache(rreq);
- 	ret = netfs_wait_for_read(rreq);
- 	netfs_put_request(rreq, netfs_rreq_trace_put_return);
- 	return ret < 0 ? ret : 0;
-diff --git a/fs/netfs/internal.h b/fs/netfs/internal.h
-index 4c175eff62e40..451893270fcb0 100644
---- a/fs/netfs/internal.h
-+++ b/fs/netfs/internal.h
-@@ -79,6 +79,7 @@ ssize_t netfs_wait_for_read(struct netfs_io_request *rreq);
- ssize_t netfs_wait_for_write(struct netfs_io_request *rreq);
- void netfs_wait_for_paused_read(struct netfs_io_request *rreq);
- void netfs_wait_for_paused_write(struct netfs_io_request *rreq);
-+void netfs_wait_for_put_ra_refs(struct netfs_io_request *rreq);
- int netfs_clear_stale_pre_isize(struct inode *inode, unsigned long long from,
- 				unsigned long long to, bool nowait);
- 
-diff --git a/fs/netfs/misc.c b/fs/netfs/misc.c
-index d8a67ea348f7f..aeb447e077f61 100644
---- a/fs/netfs/misc.c
-+++ b/fs/netfs/misc.c
-@@ -551,6 +551,25 @@ void netfs_wait_for_paused_write(struct netfs_io_request *rreq)
- 	return netfs_wait_for_pause(rreq, netfs_write_collection);
- }
- 
-+/*
-+ * Wait for the readahead-acquired refs to be put.
-+ */
-+void netfs_wait_for_put_ra_refs(struct netfs_io_request *rreq)
-+{
-+	DEFINE_WAIT(myself);
-+
-+	for (;;) {
-+		trace_netfs_rreq(rreq, netfs_rreq_trace_wait_put_ra_refs);
-+		prepare_to_wait(&rreq->waitq, &myself, TASK_UNINTERRUPTIBLE);
-+		if (!test_bit(NETFS_RREQ_NEED_PUT_RA_REFS, &rreq->flags))
-+			break;
-+		schedule();
-+	}
-+
-+	trace_netfs_rreq(rreq, netfs_rreq_trace_waited_put_ra_refs);
-+	finish_wait(&rreq->waitq, &myself);
-+}
-+
- /**
-  * netfs_clear_stale_isize - Clear stale pagecache in a to-be-created hole
-  * @inode: The inode to act upon.
-diff --git a/fs/netfs/read_collect.c b/fs/netfs/read_collect.c
-index a2f3f31eb9797..de589299f2100 100644
---- a/fs/netfs/read_collect.c
-+++ b/fs/netfs/read_collect.c
-@@ -134,6 +134,13 @@ static void netfs_read_unlock_folios(struct netfs_io_request *rreq,
- 		slot = 0;
- 	}
- 
-+	/* We have to wait for readahead refs to have been released before we
-+	 * can unlock any folios as the ref-dropper walks i_pages and the only
-+	 * thing preventing these folios from being removed is the folio lock.
-+	 */
-+	if (test_bit(NETFS_RREQ_NEED_PUT_RA_REFS, &rreq->flags))
-+		netfs_wait_for_put_ra_refs(rreq);
-+
- 	for (;;) {
- 		struct folio *folio;
- 		unsigned long long fpos, fend;
-diff --git a/fs/netfs/read_retry.c b/fs/netfs/read_retry.c
-index a2150676bd981..980f78820d0e1 100644
---- a/fs/netfs/read_retry.c
-+++ b/fs/netfs/read_retry.c
-@@ -301,6 +301,13 @@ void netfs_unlock_abandoned_read_pages(struct netfs_io_request *rreq)
- {
- 	struct folio_queue *p;
- 
-+	/* We have to wait for readahead refs to have been released before we
-+	 * can unlock any folios as the ref-dropper walks i_pages and the only
-+	 * thing preventing these folios from being removed is the folio lock.
-+	 */
-+	if (test_bit(NETFS_RREQ_NEED_PUT_RA_REFS, &rreq->flags))
-+		netfs_wait_for_put_ra_refs(rreq);
-+
- 	for (p = rreq->buffer.tail; p; p = p->next) {
- 		for (int slot = 0; slot < folioq_count(p); slot++) {
- 			struct folio *folio = folioq_folio(p, slot);
-diff --git a/fs/netfs/rolling_buffer.c b/fs/netfs/rolling_buffer.c
-index e1342312a2c7f..d30d5ef6d86ec 100644
---- a/fs/netfs/rolling_buffer.c
-+++ b/fs/netfs/rolling_buffer.c
-@@ -115,42 +115,65 @@ int rolling_buffer_make_space(struct rolling_buffer *roll, gfp_t gfp)
- }
- 
- /*
-- * Decant the list of folios to read into a rolling buffer.
-+ * Decant the entire list of folios to read into a rolling buffer.
-  */
--ssize_t rolling_buffer_load_from_ra(struct rolling_buffer *roll,
--				    struct readahead_control *ractl,
--				    struct folio_batch *put_batch)
-+ssize_t rolling_buffer_bulk_load_from_ra(struct rolling_buffer *roll,
-+					 struct readahead_control *ractl,
-+					 unsigned int rreq_id, gfp_t gfp)
- {
- 	struct folio_queue *fq;
--	struct page **vec;
--	int nr, ix, to;
--	ssize_t size = 0;
-+	ssize_t loaded = 0;
- 
--	if (rolling_buffer_make_space(roll, GFP_KERNEL) < 0)
--		return -ENOMEM;
-+	while (ractl->_nr_pages - ractl->_batch_count > 0) {
-+		unsigned int nr;
- 
--	fq = roll->head;
--	vec = (struct page **)fq->vec.folios;
--	nr = __readahead_batch(ractl, vec + folio_batch_count(&fq->vec),
--			       folio_batch_space(&fq->vec));
--	ix = fq->vec.nr;
--	to = ix + nr;
--	fq->vec.nr = to;
--	for (; ix < to; ix++) {
--		struct folio *folio = folioq_folio(fq, ix);
--		unsigned int order = folio_order(folio);
--
--		fq->orders[ix] = order;
--		size += PAGE_SIZE << order;
--		trace_netfs_folio(folio, netfs_folio_trace_read);
--		if (!folio_batch_add(put_batch, folio))
--			folio_batch_release(put_batch);
-+		/* Allocate a folioq to put some folios into and attach it to
-+		 * the rolling buffer.
-+		 */
-+		fq = netfs_folioq_alloc(rreq_id, gfp,
-+					netfs_trace_folioq_make_space);
-+		if (!fq)
-+			goto nomem_unlock;
-+		fq->prev = roll->head;
-+		if (!roll->tail)
-+			roll->tail = fq;
-+		else
-+			roll->head->next = fq;
-+		roll->head = fq;
-+
-+		/* Get a batch of folios and note their orders. */
-+		nr = __readahead_batch(ractl, (struct page **)fq->vec.folios,
-+				       folioq_nr_slots(fq));
-+		if (WARN_ON_ONCE(!nr))
-+			break;
-+		fq->vec.nr = nr;
-+
-+		for (int slot = 0; slot < nr; slot++) {
-+			struct folio *folio = folioq_folio(fq, slot);
-+			unsigned int order;
-+
-+			order = folio_order(folio);
-+			fq->orders[slot] = order;
-+			loaded += PAGE_SIZE << order;
-+			trace_netfs_folio(folio, netfs_folio_trace_read);
-+		}
- 	}
--	WRITE_ONCE(roll->iter.count, roll->iter.count + size);
- 
--	/* Store the counter after setting the slot. */
--	smp_store_release(&roll->next_head_slot, to);
--	return size;
-+	WRITE_ONCE(roll->iter.count, loaded);
-+	iov_iter_folio_queue(&roll->iter, ITER_DEST, roll->tail, 0, 0, loaded);
-+	return loaded;
-+
-+nomem_unlock:
-+	for (fq = roll->tail; fq; fq = fq->next) {
-+		for (int slot = 0; slot < folioq_count(fq); slot++) {
-+			folio_unlock(fq->vec.folios[slot]);
-+			folioq_mark(fq, slot);
-+		}
-+	}
-+	rolling_buffer_clear(roll);
-+	roll->head = NULL;
-+	roll->tail = NULL;
-+	return -ENOMEM;
- }
- 
- /*
-diff --git a/include/linux/netfs.h b/include/linux/netfs.h
-index fff3d4fc69ebf..7fb6f62610ce7 100644
---- a/include/linux/netfs.h
-+++ b/include/linux/netfs.h
-@@ -277,6 +277,7 @@ struct netfs_io_request {
- #define NETFS_RREQ_FOLIO_COPY_TO_CACHE	10	/* Copy current folio to cache from read */
- #define NETFS_RREQ_UPLOAD_TO_SERVER	11	/* Need to write to the server */
- #define NETFS_RREQ_USE_IO_ITER		12	/* Use ->io_iter rather than ->i_pages */
-+#define NETFS_RREQ_NEED_PUT_RA_REFS	17	/* Need to put the folio refs RA gave us */
- #define NETFS_RREQ_USE_PGPRIV2		31	/* [DEPRECATED] Use PG_private_2 to mark
- 						 * write to cache on read */
- 	const struct netfs_request_ops *netfs_ops;
-diff --git a/include/linux/rolling_buffer.h b/include/linux/rolling_buffer.h
-index 9e5dad29669cf..a97f7cfaacaad 100644
---- a/include/linux/rolling_buffer.h
-+++ b/include/linux/rolling_buffer.h
-@@ -45,9 +45,9 @@ struct rolling_buffer_snapshot {
- int rolling_buffer_init(struct rolling_buffer *roll, unsigned int rreq_id,
- 			unsigned int direction, gfp_t gfp);
- int rolling_buffer_make_space(struct rolling_buffer *roll, gfp_t gfp);
--ssize_t rolling_buffer_load_from_ra(struct rolling_buffer *roll,
--				    struct readahead_control *ractl,
--				    struct folio_batch *put_batch);
-+ssize_t rolling_buffer_bulk_load_from_ra(struct rolling_buffer *roll,
-+					 struct readahead_control *ractl,
-+					 unsigned int rreq_id, gfp_t gfp);
- ssize_t rolling_buffer_append(struct rolling_buffer *roll, struct folio *folio,
- 			      unsigned int flags, gfp_t gfp);
- struct folio_queue *rolling_buffer_delete_spent(struct rolling_buffer *roll);
-diff --git a/include/trace/events/netfs.h b/include/trace/events/netfs.h
-index 3fe3980902c24..610cf1e70b6a0 100644
---- a/include/trace/events/netfs.h
-+++ b/include/trace/events/netfs.h
-@@ -59,6 +59,7 @@
- 	EM(netfs_rreq_trace_free,		"FREE   ")	\
- 	EM(netfs_rreq_trace_intr,		"INTR   ")	\
- 	EM(netfs_rreq_trace_ki_complete,	"KI-CMPL")	\
-+	EM(netfs_rreq_trace_ra_put_ref,		"RA-PUT ")	\
- 	EM(netfs_rreq_trace_recollect,		"RECLLCT")	\
- 	EM(netfs_rreq_trace_redirty,		"REDIRTY")	\
- 	EM(netfs_rreq_trace_resubmit,		"RESUBMT")	\
-@@ -70,9 +71,11 @@
- 	EM(netfs_rreq_trace_unpause,		"UNPAUSE")	\
- 	EM(netfs_rreq_trace_wait_ip,		"WAIT-IP")	\
- 	EM(netfs_rreq_trace_wait_pause,		"--PAUSED--")	\
-+	EM(netfs_rreq_trace_wait_put_ra_refs,	"WAIT-P-RA")	\
- 	EM(netfs_rreq_trace_wait_quiesce,	"WAIT-QUIESCE")	\
- 	EM(netfs_rreq_trace_waited_ip,		"DONE-IP")	\
- 	EM(netfs_rreq_trace_waited_pause,	"--UNPAUSED--")	\
-+	EM(netfs_rreq_trace_waited_put_ra_refs,	"DONE-P-RA")	\
- 	EM(netfs_rreq_trace_waited_quiesce,	"DONE-QUIESCE")	\
- 	EM(netfs_rreq_trace_wake_ip,		"WAKE-IP")	\
- 	EM(netfs_rreq_trace_wake_queue,		"WAKE-Q ")	\
+ 	return urb;
 
 ---
-base-commit: 18432203ad73e7a43af5a25973d8c8f0746a8121
-change-id: 20261213-netfs-618-a25d5b753958
+base-commit: 683a8aa7362c3f582dae07ffc7ffe2cfe8c6c845
+change-id: 20261213-aic8800-zlp-88935356a2bb
 
 Best regards,
 --  
-Dickson Wu <dickson.wu@certik.com>
+Fernando Victor Oliveira de Araujo <fernando.araujo.057@ufrn.edu.br>
 
