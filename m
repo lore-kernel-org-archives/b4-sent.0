@@ -1,108 +1,120 @@
 From: Joe <joe@sudmix.de>
-Date: Sun, 13 Dec 2026 15:50:55 +0100
-Subject: [PATCH v2 4/6] unit: check SAE results for a wrong password
+Date: Sun, 13 Dec 2026 15:50:56 +0100
+Subject: [PATCH v2 5/6] auto-t: add SAE test for a changed password
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261213-sae-ask-again-v2-v2-4-0867ff984377@sudmix.de>
+Message-Id: <20261213-sae-ask-again-v2-v2-5-0867ff984377@sudmix.de>
 References: <20261213-sae-ask-again-v2-v2-0-0867ff984377@sudmix.de>
 In-Reply-To: <20261213-sae-ask-again-v2-v2-0-0867ff984377@sudmix.de>
 To: iwd@lists.linux.dev
 X-Mailer: b4 0.14.3
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1797173485; l=2913;
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1797173485; l=3077;
  i=joe@sudmix.de; s=default; h=from:subject:message-id;
- bh=T/XzNI/srdIhwZ0YU4SinzhyDZzScqt8kdp6/rwcPw4=;
- b=EMvNYDGx1n8lYCZsSHhmAUNxpncQ1WJDvpCk9vjZFcEi+TmZy5bNC9H64cJk5JO4QVjqogpjp
- vD3DczLqqlmB+ozvkIAWL0BHzb9yjSusrk0CS9I13od2QarDeV9nwu0
+ bh=BojeVYoYqYtSE7aLJIEQjxAn2wzqSbou02gF2OPlEU8=;
+ b=Sq7w3Z37czQKV8fg8oP2qtTje9lhWiMyfzP9Vqxm3s0obSndZ03UrY/M4xoENFsoXhif16Egr
+ pa6Wmw9KyWHDFBjJrT+DFlQoz53b06hhsqFUxpPvgFVwkQXnHTM0gPI
 X-Developer-Key: i=joe@sudmix.de; a=ed25519;
  pk=vaX11uVm57me/1N8otNmzMMnsE+f0U3/Hi9TCPbnvZM=
 X-Endpoint-Received: by B4 Relay for joe@sudmix.de/default with auth_id=1151
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-test_bad_confirm ignored what the station returned for a Confirm that
-does not verify; it is -ENOKEY now. Its check of td2->status was
-always true (the status is never written) and is replaced by checking
-that no association followed. Add a test for a Confirm the AP rejects
-with Challenge Failure or Unspecified Failure.
+A known WPA3 network whose password was changed on the AP: the first
+Connect() fails with the saved passphrase, the next one asks the
+agent and connects. The AP rejects our Confirm here.
 ---
- unit/test-sae.c | 44 +++++++++++++++++++++++++++++++++++++++++---
- 1 file changed, 41 insertions(+), 3 deletions(-)
+ autotests/testSAE/password_changed_test.py     | 74 ++++++++++++++++++++++++++
+ autotests/testSAE/profiles/ssidSAE.psk.changed |  2 +
+ 2 files changed, 76 insertions(+)
 
-diff --git a/unit/test-sae.c b/unit/test-sae.c
-index 00ac5b3..fe525dd 100644
---- a/unit/test-sae.c
-+++ b/unit/test-sae.c
-@@ -456,10 +456,13 @@ static void test_bad_confirm(const void *arg)
- 	td1->tx_packet[10] = ~td1->tx_packet[10];
- 	frame_len = setup_auth_frame(frame, spa, 2, 0, td1->tx_packet + 4,
- 					td1->tx_packet_len - 4);
--	ap2->rx_authenticate(ap2, (uint8_t *)frame, frame_len);
+diff --git a/autotests/testSAE/password_changed_test.py b/autotests/testSAE/password_changed_test.py
+new file mode 100755
+index 0000000..346fccb
+--- /dev/null
++++ b/autotests/testSAE/password_changed_test.py
+@@ -0,0 +1,74 @@
++#!/usr/bin/python3
 +
-+	/* a station takes a Confirm that does not verify as a wrong key */
-+	assert(ap2->rx_authenticate(ap2, (uint8_t *)frame, frame_len) ==
-+					-ENOKEY);
- 
- 	assert(td1->tx_assoc_called);
--	assert(td2->status != 0);
-+	assert(!td2->tx_assoc_called);
- 
- 	handshake_state_unref(hs1);
- 	handshake_state_unref(hs2);
-@@ -467,11 +470,45 @@ static void test_bad_confirm(const void *arg)
- 	ap1->free(ap1);
- 	ap2->free(ap2);
- 
--	/* sm2 gets freed by sae since it failed */
- 	l_free(td1);
- 	l_free(td2);
- }
- 
-+static void test_confirm_rejected(const void *arg)
-+{
-+	static const uint16_t statuses[] = {
-+		MMPDU_STATUS_CODE_CHALLENGE_FAILURE,
-+		MMPDU_STATUS_CODE_UNSPECIFIED,
-+	};
-+	struct authenticate_frame *frame = alloca(
-+					sizeof(struct authenticate_frame) +
-+					sizeof(aa_commit));
-+	unsigned int i;
++import unittest
++import sys
 +
-+	for (i = 0; i < L_ARRAY_SIZE(statuses); i++) {
-+		struct test_data *td = l_new(struct test_data, 1);
-+		struct auth_proto *ap = test_initialize(td);
-+		size_t len;
++sys.path.append('../util')
++import iwd
++from iwd import IWD
++from iwd import PSKAgent
++from iwd import NetworkType
++from hostapd import HostapdCLI
 +
-+		len = setup_auth_frame(frame, aa, 1, 0, aa_commit,
-+					sizeof(aa_commit));
++class Test(unittest.TestCase):
 +
-+		assert(auth_proto_rx_authenticate(ap, (uint8_t *)frame,
-+							len) == 0);
-+		assert(td->confirm_success);
++    def validate_ask_again(self):
++        # A known network whose password was changed on the AP
++        IWD.copy_to_storage("profiles/ssidSAE.psk.changed", name="ssidSAE.psk")
++        self.hostapd.wait_for_event("AP-ENABLED")
 +
-+		/* the AP rejects our Confirm: most likely a wrong password */
-+		len = setup_auth_frame(frame, aa, 2, statuses[i], NULL, 0);
++        wd = IWD(True)
++        psk_agent = PSKAgent("secret123")
++        wd.register_psk_agent(psk_agent)
 +
-+		assert(auth_proto_rx_authenticate(ap, (uint8_t *)frame,
-+							len) == -ENOKEY);
-+		assert(!td->tx_assoc_called);
++        devices = wd.list_devices(1)
++        self.assertIsNotNone(devices)
++        device = devices[0]
 +
-+		test_destruct(td);
-+		auth_proto_free(ap);
-+	}
-+}
++        network = device.get_ordered_network('ssidSAE')
++        self.assertEqual(network.type, NetworkType.psk)
 +
- static void test_confirm_after_accept(const void *arg)
- {
- 	struct auth_proto *ap1;
-@@ -892,6 +929,7 @@ int main(int argc, char *argv[])
- 	add_test("SAE malformed confirm", test_malformed_confirm);
- 	add_test("SAE bad group", test_bad_group);
- 	add_test("SAE bad confirm", test_bad_confirm);
-+	add_test("SAE confirm rejected", test_confirm_rejected);
- 	add_test("SAE confirm after accept", test_confirm_after_accept);
- 	add_test("SAE end-to-end", test_end_to_end);
- 	add_test("SAE pt-pwe", test_pt_pwe);
++        condition = 'not obj.connected'
++        wd.wait_for_object_condition(network.network_object, condition)
++
++        # The saved passphrase is used and fails
++        with self.assertRaises(iwd.FailedEx):
++            network.network_object.connect()
++
++        self.assertEqual(psk_agent.passphrases, ["secret123"])
++
++        # The next Connect asks the agent instead of retrying the saved one
++        network.network_object.connect()
++
++        self.assertEqual(psk_agent.passphrases, [])
++
++        condition = 'obj.state == DeviceState.connected'
++        wd.wait_for_object_condition(device, condition)
++
++        device.disconnect()
++
++        condition = 'not obj.connected'
++        wd.wait_for_object_condition(network.network_object, condition)
++
++        wd.unregister_psk_agent(psk_agent)
++
++    def test_ask_again_after_rejected_confirm(self):
++        # The AP rejects our Confirm
++        self.validate_ask_again()
++
++    def setUp(self):
++        self.hostapd.default()
++
++    def tearDown(self):
++        IWD.clear_storage()
++
++    @classmethod
++    def setUpClass(cls):
++        cls.hostapd = HostapdCLI(config='ssidSAE.conf')
++
++    @classmethod
++    def tearDownClass(cls):
++        IWD.clear_storage()
++
++if __name__ == '__main__':
++    unittest.main(exit=True)
+diff --git a/autotests/testSAE/profiles/ssidSAE.psk.changed b/autotests/testSAE/profiles/ssidSAE.psk.changed
+new file mode 100644
+index 0000000..ae5caf4
+--- /dev/null
++++ b/autotests/testSAE/profiles/ssidSAE.psk.changed
+@@ -0,0 +1,2 @@
++[Security]
++Passphrase=secret-before-change
 
 -- 
 2.53.0
