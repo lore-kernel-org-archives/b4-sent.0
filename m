@@ -1,15 +1,12 @@
 From: Anatoliy Oleinikov <admin@wizle.tech>
-Subject: [PATCH v3 0/2] (no cover subject)
-Date: Sun, 13 Dec 2026 09:19:11 +0000
-Message-Id: <20261213-gpio-wdt-enable-gpios-v3-0-bed05f98a94c@wizle.tech>
+Date: Sun, 13 Dec 2026 09:19:12 +0000
+Subject: [PATCH v3 1/2] dt-bindings: watchdog: gpio: Describe enable GPIOs
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-X-B4-Tracking: v=1; b=H4sIAA9jHmsC/42OTQ7CIBBGr2JYO4ZBaRpX3sO4ADq0mIYawLZqe
- nehrlzp7N78vPleLFJwFNlx82KBRhfd4DPstxtmOuVbAtdkZoKLCgUitDc3wNQkIK90TytHsJz
- jQRis6wNn+fYWyLp59Z4vH453fSWTiqxsaBUJdFDedKU1qWS6ZmjB05zKvHMxDeGxBhuxeH5lG
- BE4VFpaK6WVmjenyT172iXKL0qIUfylEVmDvBKEFeaSX5plWd54qvpbNAEAAA==
-X-Change-ID: 20261211-gpio-wdt-enable-gpios-f00142c18840
+Message-Id: <20261213-gpio-wdt-enable-gpios-v3-1-bed05f98a94c@wizle.tech>
+References: <20261213-gpio-wdt-enable-gpios-v3-0-bed05f98a94c@wizle.tech>
+In-Reply-To: <20261213-gpio-wdt-enable-gpios-v3-0-bed05f98a94c@wizle.tech>
 To: Linus Walleij <linusw@kernel.org>, 
  Bartosz Golaszewski <brgl@kernel.org>, Rob Herring <robh@kernel.org>, 
  Krzysztof Kozlowski <krzk+dt@kernel.org>, 
@@ -20,67 +17,95 @@ Cc: Bartosz Golaszewski <brgl@bgdev.pl>, linux-gpio@vger.kernel.org,
  devicetree@vger.kernel.org, linux-watchdog@vger.kernel.org, 
  Anatoliy Oleinikov <admin@wizle.tech>
 X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1797153553; l=2353;
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1797153553; l=2781;
  i=admin@wizle.tech; s=20261202; h=from:subject:message-id;
- bh=tY4mSgpT/fJRmY9Ot3SyuFKVO0akV+jNMFJNQlO0wg0=;
- b=iOmHAG+JrxQ0OUN+O9OTT+JRxOvgziHrD5aDN76qKs7mlRZz30sjVbyGRrMgLFEGX6w9tOuoX
- DnxBRpdbt9YASS6OXFZbE0Atcag4LtIH6+ds7Y45ngg6bFguyuuDlHc
+ bh=jBQ512czid3QjTRAq9aefRL+Qy2ow3Iea9igclMydYQ=;
+ b=ikUzhVAOTno9118/bFQpgEVgr0ojcHocfg0nk3XjPHakeRTrLclvsgIuu4WDCf3TOExwABY3t
+ OC/EYXHLsQeDV/Geap/0PU1xqwUjHOVIUyWgn6DNraEAoR+e6nLWyxg
 X-Developer-Key: i=admin@wizle.tech; a=ed25519;
  pk=hbyYTn3b70/Mc+SQK74Eisxf7NdLpEDQYKQqi8345mA=
 X-Endpoint-Received: by B4 Relay for admin@wizle.tech/20261202 with auth_id=1720
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-Changes in v3:
-- gpio_wdt: enable the watchdog from the pings of the core only, so not
-  before the core feeds it, e.g. ahead of a deferred registration
-- gpio_wdt: serialise the operations with a lock, and neither feed nor
-  enable the watchdog after a stop, which the reboot notifier runs
-  without the lock of the core
-- gpio_wdt: keep the enable state of a watchdog taken over from the
-  bootloader
-- gpio_wdt: fail stop() if the enable lines cannot be deasserted
-- Tested on a 6.18 backport on the SG2218, with and without
-  always-running; taking over a running watchdog is build-tested only,
-  6.18 has no such path
-- Link to v2: https://patch.msgid.link/20261211-gpio-wdt-enable-gpios-v2-0-1062e1611115@wizle.tech
+Some boards gate the reset output of a GPIO-fed watchdog with GPIOs: it
+resets the system only while those lines are asserted. The TPV706 on
+the TP-Link SG2218 switch needs two active-low lines.
 
-watchdog: gpio: Support enable GPIOs
+Describe them as enable-gpios. They have to stay deasserted until the
+watchdog is fed, so a gpio-hog cannot drive them.
 
-Some boards gate a GPIO-fed watchdog with enable lines: the watchdog
-resets the system only while they are asserted. They must stay
-deasserted until the watchdog is fed, which rules out a gpio-hog.
+The common GPIO consumer schema allows a single enable GPIO; allow two
+for linux,wdt-gpio, as it allows more reset GPIOs for mmc-pwrseq-simple.
 
-This series adds enable-gpios to linux,wdt-gpio. The driver asserts them
-from the pings of the watchdog core and deasserts them before the
-watchdog stops. An enable GPIO was proposed for this binding in 2015
-[1], without a follow-up.
-
-The board that needs it is the TP-Link SG2218 switch (RTL8382M): its
-TPV706 resets the board only with two active-low lines asserted. The
-OpenWrt support for the board carries these patches [2].
-
-[1] https://patchwork.ozlabs.org/patch/501465/
-[2] https://github.com/openwrt/openwrt/pull/27401
-
-Changes in v2:
-- dt-bindings: allow two enable-gpios for linux,wdt-gpio in the common
-  GPIO consumer schema, which allows one, and use them in the example
-- Link to v1: https://patch.msgid.link/20261211-gpio-wdt-enable-gpios-v1-0-6b5ff55f5b0d@wizle.tech
-
+Assisted-by: Claude:claude-opus-5-5
+Signed-off-by: Anatoliy Oleinikov <admin@wizle.tech>
 ---
-Anatoliy Oleinikov (2):
-      dt-bindings: watchdog: gpio: Describe enable GPIOs
-      watchdog: gpio: Support enable GPIOs
+ .../devicetree/bindings/gpio/gpio-consumer-common.yaml | 18 +++++++++++++++++-
+ .../devicetree/bindings/watchdog/linux,wdt-gpio.yaml   |  8 ++++++++
+ 2 files changed, 25 insertions(+), 1 deletion(-)
 
- .../bindings/gpio/gpio-consumer-common.yaml        | 18 ++++-
- .../bindings/watchdog/linux,wdt-gpio.yaml          |  8 +++
- drivers/watchdog/gpio_wdt.c                        | 76 +++++++++++++++++++---
- 3 files changed, 93 insertions(+), 9 deletions(-)
----
-base-commit: e8e939d275bacdb14e0e6e4928aff8eecd782fee
-change-id: 20261211-gpio-wdt-enable-gpios-f00142c18840
+diff --git a/Documentation/devicetree/bindings/gpio/gpio-consumer-common.yaml b/Documentation/devicetree/bindings/gpio/gpio-consumer-common.yaml
+index fa0148758b4b..3be0412ed230 100644
+--- a/Documentation/devicetree/bindings/gpio/gpio-consumer-common.yaml
++++ b/Documentation/devicetree/bindings/gpio/gpio-consumer-common.yaml
+@@ -18,7 +18,6 @@ select: true
+ 
+ properties:
+   enable-gpios:
+-    maxItems: 1
+     description:
+       GPIO connected to the enable control pin.
+ 
+@@ -60,5 +59,22 @@ allOf:
+       properties:
+         reset-gpios:
+           maxItems: 1
++  - if:
++      properties:
++        compatible:
++          contains:
++            enum:
++              - linux,wdt-gpio
++      required:
++        - compatible
++    then:
++      properties:
++        enable-gpios:
++          minItems: 1
++          maxItems: 2
++    else:
++      properties:
++        enable-gpios:
++          maxItems: 1
+ 
+ additionalProperties: true
+diff --git a/Documentation/devicetree/bindings/watchdog/linux,wdt-gpio.yaml b/Documentation/devicetree/bindings/watchdog/linux,wdt-gpio.yaml
+index ae85f1b39206..c56f2f32d2be 100644
+--- a/Documentation/devicetree/bindings/watchdog/linux,wdt-gpio.yaml
++++ b/Documentation/devicetree/bindings/watchdog/linux,wdt-gpio.yaml
+@@ -18,6 +18,13 @@ properties:
+     description: gpio connection to WDT reset pin
+     maxItems: 1
+ 
++  enable-gpios:
++    description:
++      GPIOs that gate the reset output of the watchdog. It resets the system
++      only while all of them are asserted.
++    minItems: 1
++    maxItems: 2
++
+   hw_algo:
+     description: The algorithm used by the driver.
+     oneOf:
+@@ -73,6 +80,7 @@ examples:
+     watchdog {
+         compatible = "linux,wdt-gpio";
+         gpios = <&gpio3 9 GPIO_ACTIVE_LOW>;
++        enable-gpios = <&gpio3 10 GPIO_ACTIVE_LOW>, <&gpio3 11 GPIO_ACTIVE_LOW>;
+         hw_algo = "toggle";
+         hw_margin_ms = <100000>;
+         hw-min-interval-ms = <1600>;
 
-Best regards,
---  
-Anatoliy Oleinikov <admin@wizle.tech>
+-- 
+2.39.5
 
