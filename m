@@ -1,155 +1,138 @@
 From: Bryam Vargas <hexlabsecurity@proton.me>
-Date: Sun, 13 Dec 2026 08:48:57 -0500
-Subject: [PATCH wireless 6/6] wifi: mt76: usb: do not limit the RX buffers
- to ZONE_DMA32
+Date: Sun, 13 Dec 2026 08:52:07 -0500
+Subject: [PATCH wireless-next] wifi: mt76: mt792x: tear down the device
+ when disconnect cancels the init work
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261213-b4-disp-dc649372-v1-6-3dd14fffb92b@proton.me>
-References: <20261213-b4-disp-dc649372-v1-0-3dd14fffb92b@proton.me>
-In-Reply-To: <20261213-b4-disp-dc649372-v1-0-3dd14fffb92b@proton.me>
-To: Ryder Lee <ryder.lee@mediatek.com>, Felix Fietkau <nbd@nbd.name>, 
+Message-Id: <20261213-b4-disp-265a8e92-v1-1-c1b4b8ad2039@proton.me>
+X-B4-Tracking: v=1; b=H4sIAAAAAAAC/z2Nyw7CIBBFf6WZtWOAvhtj/A/jAuigGPsQqJqY/
+ rtUG5d3JuecN3hyljw0yRscPay3Qx8H3ySgL7I/E9o2bhBMFFzwFFWGrfUjiiKXFdUiHkrOTG0
+ qpQVEbHRk7OurPMLTOrqR99jTK8Dp9/aTupIOi3YFHN2nmA4r1UVCftNNslvL7F+uTCEMyxg+O
+ DIsq1KmheGSt/owuiEM/baj/SJW0hPqoetsaJK8VoLlmcmJt3Ca5w8yqvmx+gAAAA==
+X-Change-ID: 20261213-b4-disp-265a8e92-b4710f9f8bc2
+To: Felix Fietkau <nbd@nbd.name>, Ryder Lee <ryder.lee@mediatek.com>, 
  Lorenzo Bianconi <lorenzo@kernel.org>
-Cc: Peter Chiu <chui-hao.chiu@mediatek.com>, 
- YuanZhe Liu <25031212351@stu.xidian.edu.cn>, 
- Matthias Brugger <matthias.bgg@gmail.com>, 
- Sean Wang <sean.wang@mediatek.com>, linux-kernel@vger.kernel.org, 
- linux-wireless@vger.kernel.org, Shayne Chen <shayne.chen@mediatek.com>, 
+Cc: Hao Zhang <hao.zhang@mediatek.com>, 
  linux-arm-kernel@lists.infradead.org, linux-mediatek@lists.infradead.org, 
+ Mingyen Hsieh <mingyen.hsieh@mediatek.com>, 
+ Sean Wang <sean.wang@mediatek.com>, Deren Wu <deren.wu@mediatek.com>, 
+ Shayne Chen <shayne.chen@mediatek.com>, 
+ Matthias Brugger <matthias.bgg@gmail.com>, linux-wireless@vger.kernel.org, 
+ Viktor Pashaiev <w.paszajew@gmail.com>, linux-kernel@vger.kernel.org, 
+ Quan Zhou <quan.zhou@mediatek.com>, 
  AngeloGioacchino Del Regno <angelogioacchino.delregno@collabora.com>
 X-Mailer: b4 0.15.2
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1797169731; l=4802;
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1797169926; l=5151;
  i=hexlabsecurity@proton.me; s=default; h=from:subject:message-id;
- bh=gAAuQOuk9oUJu4xQHNiFix/LkwmeR1EtMxMvqNeZivg=;
- b=LBe9et4XbtlKXmI6vyZucIqbvfpOQu0bk5fxe0RSld/58vaezfy19EH1GoXcPCftMvE6qbXE+
- 6EAbCHu7PBvCV9WL9V5L5ZQ7uoRp4FU9LubqwJZO3Eqm7J+Gmfc2ylJ
+ bh=Lsf7H6WN0o+JkwWjleEIAMoP883X+ao0ujqoTlINm1Y=;
+ b=D4sToBP/Dvqz5UUhB19JkajSaSXjNcDWvC1iucuYX2+15r7f9q97VBAa6PvY0cQnBEU3eUdZX
+ 1JyDlygndaRDLZABkQUjhnIUa0Va6xU+iJg/o7e9krmznGtyYTthFCm
 X-Developer-Key: i=hexlabsecurity@proton.me; a=ed25519;
  pk=xw1AhCtQdvuoQc+bOQIYy9o8G++cp4/VniI2G/tc3G8=
 X-Endpoint-Received: by B4 Relay for hexlabsecurity@proton.me/default with auth_id=893
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-Since commit a9730354ca26 ("wifi: mt76: use GFP_DMA32 for page_pool
-buffer allocation"), mt76_get_page_pool_buf() asks for GFP_DMA32 for
-every caller, USB included. The flag was added for WED offloading,
-which is mmio only. The USB page pools do no DMA mapping: the USB core
-maps the buffers for the host controller, through the IOMMU, or through
-swiotlb when the controller cannot reach them, as it does for the TX
-skbs. With the flag the RX buffers can only come from ZONE_DMA32 and
-ZONE_DMA, so on a machine with memory above 4 GiB the atomic allocation
-fails when those two are low, however much is free in the other zones.
+mt792xu_disconnect() returns early when MT76_STATE_INITIALIZED is clear,
+which means it cancelled the init work before the work ran: an unbind
+or a driver unload right after probe. Probe has already submitted the
+RX URBs, and with soft_unbind the USB core does not kill them while
+the device is attached. The early return leaves them live and leaks the
+device. devres then frees the RX queue entries, so mt76u_complete_rx()
+reads freed memory when the device sends data, and after a module
+unload, the next giveback of those URBs calls into the unloaded module.
 
-Allocate the USB RX buffers with page_pool_dev_alloc_frag(), as before
-that commit. mt76_get_page_pool_buf() and its other callers are not
-changed.
+Drop the early return. mt76_unregister_device() does nothing for a
+device that was not registered, and the rest of the teardown only
+touches what probe set up. The PCIe and SDIO remove paths have no such
+check.
 
-Fixes: a9730354ca26 ("wifi: mt76: use GFP_DMA32 for page_pool buffer allocation")
-Cc: stable@vger.kernel.org
+Fixes: 1c71e03afe4b ("mt76: mt7921: move mt7921_init_hw in a dedicated work")
+Fixes: c948b5da6bbe ("wifi: mt76: mt7925: add Mediatek Wi-Fi7 driver for mt7925 chips")
 Signed-off-by: Bryam Vargas <hexlabsecurity@proton.me>
 ---
-Test setup as in the cover letter, on a VM with memory above 4 GiB.
+This goes on top of "wifi: mt76: mt792x: stop deferred work before a
+USB device is freed":
+https://lore.kernel.org/linux-wireless/20261210-b4-disp-8f62f040-v1-0-787a36f1a1dc@proton.me/
+It needs 1/5 of that series to apply. It also needs 4/5: the teardown
+that now runs does register I/O, and without 4/5 a control request that
+times out there can queue the USB reset work after it was cancelled.
 
-Where the buffers are, with scatter-gather: with 1/6 and 2/6 alone, all
-640 buffers of the two RX queues are in ZONE_DMA32; with the series,
-all in ZONE_NORMAL.
+Seen on a software model of the MT7921U (raw_gadget on dummy_hcd)
+under KASAN, with the window between probe and the init work forced
+open: a work item that does not sleep holds a CPU's worker pool
+(workqueue.cpu_intensive_thresh_us=0), the driver is loaded by a task
+pinned to that CPU, and the interface is unbound through sysfs as soon
+as the load returns.
 
-With ZONE_DMA32 and ZONE_DMA used up by a test module, and ZONE_NORMAL
-left alone:
+  before: the unbind returns in 8 ms and the queues stay up. The first
+          event the device writes gives "BUG: KASAN:
+          slab-use-after-free in mt76u_complete_rx", an 8-byte read
+          of memory freed under devres_release_all(). The series above
+          alone gives the same report.
+  before, the modules then unloaded and the device unplugged: rmmod
+          works, and the unplug gives "Oops: int3" with the instruction
+          pointer one byte past the old address of mt76u_complete_rx(),
+          called from __usb_hcd_giveback_urb(). Freed module text is
+          filled with INT3 here.
+  after:  no report in either case. mt76u_queues_deinit() and
+          mt76_free_device() run once, the device's writes are not
+          picked up, the modules unload, and a second load probes the
+          device and registers wlan0 again.
 
-  probe, with scatter-gather:
-    with 1/6 and 2/6 alone:  -ENOMEM
-    with the series:         it works
-  1000 frames whose pages a test hook keeps (as full socket queues
-  would), while the zones are held, without scatter-gather:
-    without the series:      all 128 buffers of the main RX queue are
-                             lost, the MCU command times out, and
-                             after the chip reset KASAN reports a
-                             null-ptr-deref in dummy_timer(), where
-                             the host controller copies into the
-                             URB's buffer
-    with 1/6 and 2/6 alone:  935 are dropped and no URB is lost
-    with the series:         none is dropped
+An unbind after the init work has run takes the full teardown path
+before and after the patch.
 
-The cost falls on a host controller that cannot reach a page
-above 4 GiB. With an IOMMU the USB core maps the buffer; with swiotlb
-the buffer is bounced, which copies it twice for each transfer on such
-a controller. With neither (on x86: iommu=off, memory above 4 GiB and
-a 32-bit controller), usb_hcd_map_urb_for_dma() fails and the submit
-is refused with -EAGAIN: probe fails at the first RX submit, or RX
-stops later at the first buffer from above 4 GiB. This was also true
-before a9730354ca26, and it is true for the TX skbs today. dummy_hcd
-maps nothing, so this side was read, not run.
+I have not seen the window open by itself. A CPU that is busy with
+another work item is not enough: a per-CPU pool starts the pending work
+once the running one has used workqueue.cpu_intensive_thresh_us of CPU
+time. That is 10 ms on the x86 machine I ran this on, and the kernel
+scales it up to 1 s on slower CPUs. What is left is an unbind that
+comes between probe queuing the work and the worker starting it. The
+ways I found to cause that unbind: by root (sysfs, rmmod), by a usbfs
+user with write access to the device node, or by a USB reset of the
+device that happens to come at that moment. By reading, a real unplug
+in that window only leaks: the core kills the URBs first.
 
-This patch does not apply without 2/6.
+mt7925u goes through the same function. It was read, not run.
 ---
- drivers/net/wireless/mediatek/mt76/usb.c | 25 +++++++++++++++++++------
- 1 file changed, 19 insertions(+), 6 deletions(-)
+ drivers/net/wireless/mediatek/mt76/mt792x_usb.c | 10 +++-------
+ 1 file changed, 3 insertions(+), 7 deletions(-)
 
-diff --git a/drivers/net/wireless/mediatek/mt76/usb.c b/drivers/net/wireless/mediatek/mt76/usb.c
-index 95b7ce493f2a..32c75ce830e3 100644
---- a/drivers/net/wireless/mediatek/mt76/usb.c
-+++ b/drivers/net/wireless/mediatek/mt76/usb.c
-@@ -333,6 +333,18 @@ mt76u_set_endpoints(struct usb_interface *intf,
- 	return 0;
- }
+diff --git a/drivers/net/wireless/mediatek/mt76/mt792x_usb.c b/drivers/net/wireless/mediatek/mt76/mt792x_usb.c
+index a897d9f4807f..4d4933601655 100644
+--- a/drivers/net/wireless/mediatek/mt76/mt792x_usb.c
++++ b/drivers/net/wireless/mediatek/mt76/mt792x_usb.c
+@@ -523,14 +523,10 @@ void mt792xu_disconnect(struct usb_interface *usb_intf)
+ 	cancel_work_sync(&dev->init_work);
+ 	mt76_worker_disable(&dev->mt76.tx_worker);
+ 	mt792xu_reset_work_cleanup(dev);
+-	if (!test_bit(MT76_STATE_INITIALIZED, &dev->mphy.state)) {
+-		set_bit(MT76_MCU_RESET, &dev->mphy.state);
+-		wake_up(&dev->mt76.mcu.wait);
+-		skb_queue_purge(&dev->mt76.mcu.res_q);
+-		set_bit(MT76_REMOVED, &dev->mphy.state);
+-		return;
+-	}
  
-+/* The USB core maps the buffers for the host controller: no zone limit */
-+static void *mt76u_rx_get_buf(struct mt76_queue *q, u32 *offset)
-+{
-+	struct page *page;
-+
-+	page = page_pool_dev_alloc_frag(q->page_pool, offset, q->buf_size);
-+	if (!page)
-+		return NULL;
-+
-+	return page_address(page) + *offset;
-+}
-+
- static int
- mt76u_fill_rx_sg(struct mt76_dev *dev, struct mt76_queue *q, struct urb *urb,
- 		 int nsgs)
-@@ -341,9 +353,9 @@ mt76u_fill_rx_sg(struct mt76_dev *dev, struct mt76_queue *q, struct urb *urb,
++	/* Even if the init work did not run, probe has submitted the RX
++	 * URBs, so the queues have to be torn down.
++	 */
+ 	mt76_unregister_device(&dev->mt76);
  
- 	for (i = 0; i < nsgs; i++) {
- 		void *data;
--		int offset;
-+		u32 offset;
- 
--		data = mt76_get_page_pool_buf(q, &offset, q->buf_size);
-+		data = mt76u_rx_get_buf(q, &offset);
- 		if (!data)
- 			break;
- 
-@@ -372,13 +384,13 @@ mt76u_refill_rx(struct mt76_dev *dev, struct mt76_queue *q,
- 		struct urb *urb, int nsgs)
- {
- 	enum mt76_rxq_id qid = q - &dev->q_rx[MT_RXQ_MAIN];
--	int offset;
-+	u32 offset;
- 
- 	if (qid == MT_RXQ_MAIN && dev->usb.sg_en)
- 		return mt76u_fill_rx_sg(dev, q, urb, nsgs);
- 
- 	urb->transfer_buffer_length = q->buf_size;
--	urb->transfer_buffer = mt76_get_page_pool_buf(q, &offset, q->buf_size);
-+	urb->transfer_buffer = mt76u_rx_get_buf(q, &offset);
- 
- 	return urb->transfer_buffer ? 0 : -ENOMEM;
- }
-@@ -530,10 +542,11 @@ mt76u_build_rx_skb(struct mt76_dev *dev, void *data,
- static int
- mt76u_rx_get_bufs(struct mt76_queue *q, void **bufs, int nbufs)
- {
--	int i, offset;
-+	u32 offset;
-+	int i;
- 
- 	for (i = 0; i < nbufs; i++) {
--		bufs[i] = mt76_get_page_pool_buf(q, &offset, q->buf_size);
-+		bufs[i] = mt76u_rx_get_buf(q, &offset);
- 		if (!bufs[i])
- 			goto error;
- 	}
+ 	set_bit(MT76_MCU_RESET, &dev->mphy.state);
 
--- 
-2.56.1
+---
+base-commit: 59b2054f5e1d7f845a07df1504977a05a0c34e8a
+change-id: 20261213-b4-disp-265a8e92-b4710f9f8bc2
+prerequisite-message-id: <20261210-b4-disp-8f62f040-v1-0-787a36f1a1dc@proton.me>
+prerequisite-patch-id: 808b910b83bb755139b72f309acc5f57eb97002d
+prerequisite-patch-id: 5907f704d8989994d25362e4abf85b32a8e9d946
+prerequisite-patch-id: c7eaabe384a9290d85c7f08338e3b296f47ff65b
+prerequisite-patch-id: e23f09b09a723f527def802347efd7f966e0778e
+prerequisite-patch-id: f6a2a2334e5ba243286bbc63c8f1d2ffc6b385f9
+
+Best regards,
+--  
+Bryam Vargas <hexlabsecurity@proton.me>
 
