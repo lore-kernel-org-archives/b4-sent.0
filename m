@@ -1,10 +1,11 @@
 From: Hugo Sales <hugo@hsal.es>
-Date: Sun, 13 Dec 2026 20:45:38 +0000
-Subject: [PATCH 4/9] drm/probe-helper: Use drm_connector_for_each_mode()
+Date: Sun, 13 Dec 2026 20:45:39 +0000
+Subject: [PATCH 5/9] drm/modes: Use drm_connector_for_each_mode() in
+ drm_connector_list_update()
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261213-drm-connector-modes-lockdep-v1-4-3d30b2915dfa@hsal.es>
+Message-Id: <20261213-drm-connector-modes-lockdep-v1-5-3d30b2915dfa@hsal.es>
 References: <20261213-drm-connector-modes-lockdep-v1-0-3d30b2915dfa@hsal.es>
 In-Reply-To: <20261213-drm-connector-modes-lockdep-v1-0-3d30b2915dfa@hsal.es>
 To: Maarten Lankhorst <maarten.lankhorst@linux.intel.com>, 
@@ -28,58 +29,39 @@ Cc: dri-devel@lists.freedesktop.org, linux-kernel@vger.kernel.org,
  Alex Deucher <alexander.deucher@amd.com>, amd-gfx@lists.freedesktop.org, 
  Hugo Sales <hugo@hsal.es>
 X-Mailer: b4 0.15.2
-X-Developer-Signature: v=1; a=openpgp-sha256; l=1743; i=hugo@hsal.es;
- h=from:subject:message-id; bh=t87GylkbAqZlesZHPdVGzZILaXlsLS6brSOEdkKxOqM=;
- b=owJ4nJvAy8zAJVbLU7f+5A3TBYyn1ZIYsuWZ30vuqNf92nNQ+/NqpsM2zK0HbIs1kiq//2Btj
- rHMuVrAdqejlIVBjItBVkyRRfeGJwPLxMkzc4qeL4GZw8oEMoSBi1MAJhKsw/A/hvnJ8iO+JW79
- PmIPElnVjKs0pGqMD+jOX+xVG1Vt/H8Cw/9UvcawGxNLAq4meHj9+HEy9ZWcaPBTzxuveyt3Cc+
- uK+QGACz8R84=
+X-Developer-Signature: v=1; a=openpgp-sha256; l=826; i=hugo@hsal.es;
+ h=from:subject:message-id; bh=NtkBoHPhuxDAY2caKAkG42KbMBefQbB5IjT2pES1Veg=;
+ b=owJ4nJvAy8zAJVbLU7f+5A3TBYyn1ZIYsuWZ37uxV8ZdW/G/tixVt2Xauedr9jYvebX2b7rGL
+ Mejp8sTnxZ0lLIwiHExyIopsuje8GRgmTh5Zk7R8yUwc1iZQIYwcHEKwEROmzMyHEmtsfhbqRSx
+ Q6yXfW/4K4HWlT4WSlpnL9zYoioSU7mljOGf6jfGVsnv9ztdHut3FqV7LQtb/zJ00/ENeQfMpJ5
+ OUnLjBADsbUsc
 X-Developer-Key: i=hugo@hsal.es; a=openpgp;
  fpr=193D095149CF7E8737B39064D912B0DB205A91C1
 X-Endpoint-Received: by B4 Relay for hugo@hsal.es/default with auth_id=1417
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-drm_helper_probe_single_connector_modes() and
-__drm_helper_update_and_validate() run under mode_config.mutex. Walk
-connector->modes with drm_connector_for_each_mode() so lockdep checks
-it, not only the WARN_ON() at the start of the probe
+drm_connector_list_update() runs under mode_config.mutex. Walk
+connector->modes with drm_connector_for_each_mode() so the loop
+asserts it
 
 Signed-off-by: Hugo Sales <hugo@hsal.es>
 ---
- drivers/gpu/drm/drm_probe_helper.c | 6 +++---
- 1 file changed, 3 insertions(+), 3 deletions(-)
+ drivers/gpu/drm/drm_modes.c | 2 +-
+ 1 file changed, 1 insertion(+), 1 deletion(-)
 
-diff --git a/drivers/gpu/drm/drm_probe_helper.c b/drivers/gpu/drm/drm_probe_helper.c
-index 856b40fdaac4..65c8b1db9dcc 100644
---- a/drivers/gpu/drm/drm_probe_helper.c
-+++ b/drivers/gpu/drm/drm_probe_helper.c
-@@ -460,7 +460,7 @@ static int __drm_helper_update_and_validate(struct drm_connector *connector,
- 	if (connector->stereo_allowed)
- 		mode_flags |= DRM_MODE_FLAG_3D_MASK;
+diff --git a/drivers/gpu/drm/drm_modes.c b/drivers/gpu/drm/drm_modes.c
+index e1eed13a8e94..365d52539d5c 100644
+--- a/drivers/gpu/drm/drm_modes.c
++++ b/drivers/gpu/drm/drm_modes.c
+@@ -1918,7 +1918,7 @@ void drm_connector_list_update(struct drm_connector *connector)
+ 		bool found_it = false;
  
--	list_for_each_entry(mode, &connector->modes, head) {
-+	drm_connector_for_each_mode(mode, connector) {
- 		if (mode->status != MODE_OK)
- 			continue;
+ 		/* go through current modes checking for the new probed mode */
+-		list_for_each_entry(mode, &connector->modes, head) {
++		drm_connector_for_each_mode(mode, connector) {
+ 			if (!drm_mode_equal(pmode, mode))
+ 				continue;
  
-@@ -582,7 +582,7 @@ int drm_helper_probe_single_connector_modes(struct drm_connector *connector,
- 		WARN_ON(ret < 0);
- 
- 	/* set all old modes to the stale state */
--	list_for_each_entry(mode, &connector->modes, head)
-+	drm_connector_for_each_mode(mode, connector)
- 		mode->status = MODE_STALE;
- 
- 	old_status = connector->status;
-@@ -714,7 +714,7 @@ int drm_helper_probe_single_connector_modes(struct drm_connector *connector,
- 	drm_dbg_kms(dev, "[CONNECTOR:%d:%s] probed modes:\n",
- 		    connector->base.id, connector->name);
- 
--	list_for_each_entry(mode, &connector->modes, head) {
-+	drm_connector_for_each_mode(mode, connector) {
- 		drm_mode_set_crtcinfo(mode, CRTC_INTERLACE_HALVE_V);
- 		drm_dbg_kms(dev, "Probed mode: " DRM_MODE_FMT "\n",
- 			    DRM_MODE_ARG(mode));
 
 -- 
 2.56.0
