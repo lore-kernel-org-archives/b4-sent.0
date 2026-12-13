@@ -1,11 +1,11 @@
 From: Venkat Yadlapati <venkat.yadlapati@yahoo.com>
-Date: Sun, 13 Dec 2026 14:02:59 +0530
-Subject: [PATCH 3/4] iio: adc: mt6359-auxadc: Fix the MT6373 buck
- temperature registers
+Date: Sun, 13 Dec 2026 14:03:00 +0530
+Subject: [PATCH 4/4] iio: adc: mt6359-auxadc: Disconnect the VIN pull-up on
+ errors
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261213-aries-auxadc-fixes-v1-3-36cddec191d3@yahoo.com>
+Message-Id: <20261213-aries-auxadc-fixes-v1-4-36cddec191d3@yahoo.com>
 References: <20261213-aries-auxadc-fixes-v1-0-36cddec191d3@yahoo.com>
 In-Reply-To: <20261213-aries-auxadc-fixes-v1-0-36cddec191d3@yahoo.com>
 To: Jonathan Cameron <jic23@kernel.org>, 
@@ -20,42 +20,57 @@ Cc: linux-iio@vger.kernel.org, linux-kernel@vger.kernel.org,
  phone-devel@vger.kernel.org, Venkat Yadlapati <venkat.yadlapati@yahoo.com>, 
  Jonathan Cameron <jic23@kernel.org>
 X-Mailer: b4 0.15.2
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1797150777; l=1376;
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1797150777; l=1473;
  i=venkat.yadlapati@yahoo.com; s=20261023; h=from:subject:message-id;
- bh=ehImO+vRU5jgc5NRGPcJqYymLKcrG2VytCNuOGWFrgI=;
- b=F4rDF8UdAZdr8s8IS3Pp7S4VAmqS2njelkTia5or1C8TO5F/6XDjEhOYuWicjr9nDob81A37i
- A+NMtURWE/0CdJQXFpVv+GCk/gs9pAr0QxLYmNVZHZpanT8c3HLHRuW
+ bh=uc1r29oMJa7S6pvEygI9rD+cGD4RcE4td4eXWAnsLro=;
+ b=/+c1XRev05YafpQC5snMS5nO2zh5IyLaZoJVLkuxD0GwfqPobCKZv4axN+sczsrMVf/DV4MZd
+ 06SJ8diNz2pDm+GE8jFytPZ9RKyyIxPd48C1NAwXUVQ/apt341L8owT
 X-Developer-Key: i=venkat.yadlapati@yahoo.com; a=ed25519;
  pk=e8KStCtEMvUP1Se/riB/KVnDAQFEVR2Dw2PcuA8/eME=
 X-Endpoint-Received: by B4 Relay for venkat.yadlapati@yahoo.com/20261023 with auth_id=1303
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-The VCORE, VPROC and VGPU temperatures of the MT6373 are 30 to 32
-registers past ADC0, not at the MT6363 offsets.
+When a VIN conversion fails, the pull-up stays connected to the input,
+loading what is connected to it. Disconnect it in all cases.
 
-Fixes: 1a4deda6c68f ("iio: adc: mt6359: Add support for MediaTek MT6373 PMIC AUXADC")
 Signed-off-by: Venkat Yadlapati <venkat.yadlapati@yahoo.com>
 ---
- drivers/iio/adc/mt6359-auxadc.c | 6 +++---
- 1 file changed, 3 insertions(+), 3 deletions(-)
+ drivers/iio/adc/mt6359-auxadc.c | 17 ++++++++---------
+ 1 file changed, 8 insertions(+), 9 deletions(-)
 
 diff --git a/drivers/iio/adc/mt6359-auxadc.c b/drivers/iio/adc/mt6359-auxadc.c
-index f9286038dc6f..ed78cde4d087 100644
+index ed78cde4d087..c83ca68d37b1 100644
 --- a/drivers/iio/adc/mt6359-auxadc.c
 +++ b/drivers/iio/adc/mt6359-auxadc.c
-@@ -416,9 +416,9 @@ static const u16 mt6363_auxadc_regs[] = {
+@@ -736,20 +736,19 @@ static int mt6359_auxadc_read_adc(struct mt6359_auxadc *adc_dev,
+ 		adc_dev->timed_out = true;
+ 	}
  
- static const struct iio_chan_spec mt6373_auxadc_channels[] = {
- 	MTK_PMIC_IIO_CHAN(MT6363, chip_temp, CHIP_TEMP, 4, 12, IIO_TEMP),
--	MTK_PMIC_IIO_CHAN(MT6363, vcore_temp, VCORE_TEMP, 38, 12, IIO_TEMP),
--	MTK_PMIC_IIO_CHAN(MT6363, vproc_temp, VPROC_TEMP, 39, 12, IIO_TEMP),
--	MTK_PMIC_IIO_CHAN(MT6363, vgpu_temp, VGPU_TEMP, 40, 12, IIO_TEMP),
-+	MTK_PMIC_IIO_CHAN(MT6363, vcore_temp, VCORE_TEMP, 30, 12, IIO_TEMP),
-+	MTK_PMIC_IIO_CHAN(MT6363, vproc_temp, VPROC_TEMP, 31, 12, IIO_TEMP),
-+	MTK_PMIC_IIO_CHAN(MT6363, vgpu_temp, VGPU_TEMP, 32, 12, IIO_TEMP),
+-	/* If any sampling error occurred, the retrieved value is invalid */
+-	if (ret)
+-		return ret;
+-
+-	/* ...and deactivate the ADC GPIO if previously done */
++	/* Disconnect the pull-up even if the ADC did not complete. */
+ 	if (desc->ext_sel_idx >= 0) {
+ 		ext_sel = FIELD_PREP(MT6363_EXT_PURES_MASK, MT6363_PULLUP_RES_OPEN);
  
- 	/* For VIN, ADC12 holds the result depending on which GPIO was activated */
- 	MTK_PMIC_IIO_CHAN(MT6363, in1_v, VIN1, MT6363_VIN_ADC_OFFSET, 15, IIO_VOLTAGE),
+-		ret = regmap_update_bits(regmap, cinfo->regs[desc->ext_sel_idx],
+-					 MT6363_EXT_PURES_MASK, ext_sel);
+-		if (ret)
+-			return ret;
++		adc_stop_err = regmap_update_bits(regmap, cinfo->regs[desc->ext_sel_idx],
++						  MT6363_EXT_PURES_MASK, ext_sel);
++		if (adc_stop_err)
++			return ret ?: adc_stop_err;
+ 	}
+ 
++	if (ret)
++		return ret;
++
+ 	/* Everything went fine, give back the ADC reading */
+ 	*out = val & GENMASK(chan->scan_type.realbits - 1, 0);
+ 	return 0;
 
 -- 
 2.56.1
