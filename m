@@ -1,10 +1,10 @@
 From: Enzo Venturi <rx@enzoventuri.com>
-Date: Sun, 13 Dec 2026 17:59:49 -0500
-Subject: [PATCH 2/4] mm/vmalloc: use shared shadow for sparse areas
+Date: Sun, 13 Dec 2026 17:59:50 -0500
+Subject: [PATCH 3/4] kasan: test shared vmalloc shadow
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261213-kasan-sparse-shadow-v1-2-9d0de5194925@enzoventuri.com>
+Message-Id: <20261213-kasan-sparse-shadow-v1-3-9d0de5194925@enzoventuri.com>
 References: <20261213-kasan-sparse-shadow-v1-0-9d0de5194925@enzoventuri.com>
 In-Reply-To: <20261213-kasan-sparse-shadow-v1-0-9d0de5194925@enzoventuri.com>
 To: Andrey Ryabinin <ryabinin.a.a@gmail.com>, 
@@ -25,221 +25,492 @@ Cc: kasan-dev@googlegroups.com, linux-mm@kvack.org,
  bpf@vger.kernel.org, linux-kselftest@vger.kernel.org, 
  Enzo Venturi <rx@enzoventuri.com>
 X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=openpgp-sha256; l=8262; i=rx@enzoventuri.com;
- h=from:subject:message-id; bh=vfXY42GFHN44+67mzQ0uuj+4t4eljjs41T6B/RawwBo=;
- b=owGbwMvMwCUWa2A3rdeuehnjabUkhmx55SlyF45fUBMybbJZ7HI0YrdP9H4d/SulYdNr2s4f0
- Uzgqn/UMZGFQYyLwVJMkeXz90Vus//kT+pteaQEM4eVCWSItEgDAxCwMPDlJuaVGukY6ZlqG+oZ
- Ahk6RgxcnAIw1TFVDP9DG3kyN+7be/DZ0mXxCg3sEbsf/H2qOEPFcPIqdpXSfDERhn/WKsJ3f53
- e+2G7xP/9OwJME4MuH6jy+PvmYJUk70ab6B3MAA==
+X-Developer-Signature: v=1; a=openpgp-sha256; l=17080; i=rx@enzoventuri.com;
+ h=from:subject:message-id; bh=7BcMdXGFM0rGIWWVi+ju709aVrwYugY7PFQtM5rjSa0=;
+ b=owGbwMvMwCUWa2A3rdeuehnjabUkhmx55SmfY327mPIyf+e1NIpXePmzbP29jWGCxJLpZ5Z95
+ eMPb77fMZGFQYyLwVJMkeXz90Vus//kT+pteaQEM4eVCWSItEgDAxCwMPDlJuaVGukY6ZlqG+oZ
+ Ahk6RgxcnAIw1ZFMDH94oj8dub3zc/ndzvDfUTMyWhb4T3W/cbXK6eS5N4oeqxffZvifX75mSsR
+ 6UYOg752x8mdM17YtO7yvsMvvxCJbBUOpoBVcAA==
 X-Developer-Key: i=rx@enzoventuri.com; a=openpgp;
  fpr=6610CDB0C745DECA18C5BECAD65DC95183336518
 X-Endpoint-Received: by B4 Relay for rx@enzoventuri.com/default with auth_id=1866
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-Use reservation-private shared KASAN shadow pages for externally backed
-VM_SPARSE reservations without adding a public vmalloc flag or modifying
-existing sparse callers (BPF arenas and s390 ultravisor variable
-storage).
-
-Restrict eligibility to VM_SPARSE reservations that exclude VM_ALLOC,
-VM_MAP, VM_IOREMAP, VM_DMA_COHERENT, VM_KASAN, VM_FLUSH_RESET_PERMS, and
-VM_MAP_PUT_PAGES. Reservations that require per-subrange shadow updates
-(such as VM_SPARSE | VM_ALLOC) retain ordinary writable shadow.
-
-Track installed shared backing with an internal VMAP_KASAN_SHARED bit
-(0x4) in vmap_area->flags, outside VMAP_FLAGS_MASK and below the encoded
-vmap_node ID, published under vn->busy.lock so fallback to ordinary
-shadow remains unambiguous across activation, removal, and purge. Reuse
-struct vmap_area's state-dependent union without growing the object
-(72 B object_size, 104 B slab_size, 39 objs_per_slab): subtree_max_size
-in the free tree, vm in the busy tree, and kasan_shared_shadow on the
-lazy and purge lists.
-
-In remove_vm_area(), after unlinking va from the busy tree, store the
-page returned by kasan_poison_vmalloc_shared() in
-va->kasan_shared_shadow. In purge_vmap_node(), release that owner
-reference inside the existing purge_list loop after
-kasan_release_vmalloc_node() clears the alias PTEs and flushes shadow
-TLBs.
-
-On x86-64 Generic KASAN (page_owner=on), private leaf shadow per 4 GiB
-BPF arena drops from 131,106 pages (512.1 MiB) to 2 pages (8 KiB).
+Add KUnit tests under Generic KASAN with CONFIG_KASAN_VMALLOC covering
+shared shadow backing for eligible VM_SPARSE reservations: layout and
+fallbacks (VM_SPARSE | VM_ALLOC retaining distinct writable shadow,
+empty-interior fallback, partial-granule tail redzones, guard pages, and
+VM_NO_GUARD), cross-reservation isolation and local/remote CPU poisoning
+while reservations remain live, neighbor survival across teardown and
+purge, and mapping/owner reference release verified via explicit page
+pins after vm_unmap_aliases() without post-free shadow accesses or VA
+reuse assumptions.
 
 Signed-off-by: Enzo Venturi <rx@enzoventuri.com>
 ---
- Documentation/dev-tools/kasan.rst | 19 ++++++++++++
- include/linux/vmalloc.h           | 15 +++++++---
- mm/vmalloc.c                      | 61 +++++++++++++++++++++++++++++++++++----
- 3 files changed, 86 insertions(+), 9 deletions(-)
+ mm/kasan/kasan_test_c.c | 424 ++++++++++++++++++++++++++++++++++++++++++++++++
+ 1 file changed, 424 insertions(+)
 
-diff --git a/Documentation/dev-tools/kasan.rst b/Documentation/dev-tools/kasan.rst
-index 4968b2aa6..d0d6dbbb6 100644
---- a/Documentation/dev-tools/kasan.rst
-+++ b/Documentation/dev-tools/kasan.rst
-@@ -461,6 +461,25 @@ This will require changes in arch-specific code.
- This allows ``VMAP_STACK`` support on x86 and can simplify support of
- architectures that do not have a fixed module region.
+diff --git a/mm/kasan/kasan_test_c.c b/mm/kasan/kasan_test_c.c
+index 3c9ffee80..71cf59cb4 100644
+--- a/mm/kasan/kasan_test_c.c
++++ b/mm/kasan/kasan_test_c.c
+@@ -9,6 +9,8 @@
  
-+Under Generic KASAN with ``CONFIG_KASAN_VMALLOC`` on architectures without
-+aliasing data caches (``!cpu_dcache_is_aliasing()``), externally backed
-+``VM_SPARSE`` reservations (excluding ``VM_ALLOC``, ``VM_MAP``, ``VM_IOREMAP``,
-+``VM_DMA_COHERENT``, ``VM_KASAN``, ``VM_FLUSH_RESET_PERMS``, and
-+``VM_MAP_PUT_PAGES``) may back the shadow-page-aligned interior of their
-+requested range with a single reservation-private, reference-counted shadow
-+page mapped read-only across all interior shadow PTEs. Unaligned boundaries,
-+partial-granule tail redzones, and guard pages keep ordinary writable shadow
-+and neighbor sharing.
-+
-+Because interior shadow PTEs alias one backing page, eligible ``VM_SPARSE``
-+reservations must not perform independent per-subrange interior KASAN shadow
-+updates; callers requiring mutable interior shadow (such as
-+``VM_SPARSE | VM_ALLOC``) retain ordinary writable shadow. Activation and
-+removal update the reservation-private page in place through its direct
-+mapping without replacing shadow PTEs, and lazy vmap purge releases the
-+reservation-owned reference after clearing the alias PTEs and flushing shadow
-+TLBs.
-+
- For developers
- --------------
+ #include <kunit/test.h>
+ #include <linux/bitops.h>
++#include <linux/cacheinfo.h>
++#include <linux/cpumask.h>
+ #include <linux/delay.h>
+ #include <linux/io.h>
+ #include <linux/kasan.h>
+@@ -21,10 +23,12 @@
+ #include <linux/random.h>
+ #include <linux/set_memory.h>
+ #include <linux/slab.h>
++#include <linux/smp.h>
+ #include <linux/string.h>
+ #include <linux/tracepoint.h>
+ #include <linux/uaccess.h>
+ #include <linux/vmalloc.h>
++#include <linux/workqueue.h>
+ #include <trace/events/printk.h>
  
-diff --git a/include/linux/vmalloc.h b/include/linux/vmalloc.h
-index 034a69377..5cd963c10 100644
---- a/include/linux/vmalloc.h
-+++ b/include/linux/vmalloc.h
-@@ -38,7 +38,12 @@ struct iov_iter;		/* in uio.h */
- #else
- #define VM_DEFER_KMEMLEAK	0
- #endif
--#define VM_SPARSE		0x00001000	/* sparse vm_area. not all pages are present. */
-+/*
-+ * sparse vm_area. not all pages are present. Externally backed VM_SPARSE
-+ * reservations without VM_ALLOC may share one interior KASAN shadow page and
-+ * must not perform per-subrange interior KASAN shadow updates.
-+ */
-+#define VM_SPARSE		0x00001000
- #define VM_REQUIRE_HUGE_VMAP	0x00002000	/* huge page mapping or nothing */
- 
- /* bits [20..32] reserved for arch specific ioremap internals */
-@@ -78,14 +83,16 @@ struct vmap_area {
- 	struct list_head list;          /* address sorted list */
- 
- 	/*
--	 * The following two variables can be packed, because
--	 * a vmap_area object can be either:
-+	 * The following variables can be packed, because a vmap_area object
-+	 * can be in only one state at a time:
- 	 *    1) in "free" tree (root is free_vmap_area_root)
--	 *    2) or "busy" tree (root is vmap_area_root)
-+	 *    2) in "busy" tree (root is vn->busy.root)
-+	 *    3) in "lazy" / "purge" list (vn->lazy / vn->purge_list)
+ #include <asm/page.h>
+@@ -2054,6 +2058,419 @@ static void vmalloc_oob(struct kunit *test)
  	 */
- 	union {
- 		unsigned long subtree_max_size; /* in "free" tree */
- 		struct vm_struct *vm;           /* in "busy" tree */
-+		struct page *kasan_shared_shadow; /* in "lazy" / "purge" list */
- 	};
- 	unsigned long flags; /* mark type of vm_map_ram area */
- };
-diff --git a/mm/vmalloc.c b/mm/vmalloc.c
-index a4c22c569..aef9cc992 100644
---- a/mm/vmalloc.c
-+++ b/mm/vmalloc.c
-@@ -1080,6 +1080,25 @@ va_size(struct vmap_area *va)
- 	return (va->va_end - va->va_start);
  }
  
-+#if defined(CONFIG_KASAN_GENERIC) && defined(CONFIG_KASAN_VMALLOC) && \
-+	!defined(CONFIG_UML)
-+/*
-+ * Stored in the low byte of vmap_area->flags outside VMAP_FLAGS_MASK (0x3)
-+ * and below the node ID encoded at bit BITS_PER_BYTE.
-+ */
-+#define VMAP_KASAN_SHARED	0x4
-+#else
-+#define VMAP_KASAN_SHARED	0
-+#endif
-+
-+static inline bool vm_eligible_kasan_shared(const struct vm_struct *vm)
++#if !defined(MODULE) && defined(CONFIG_KASAN_GENERIC) && \
++	defined(CONFIG_KASAN_VMALLOC) && !defined(CONFIG_UML)
++static bool shadow_pte_info(unsigned long addr, bool *is_ro, unsigned long *pfn)
 +{
-+	return VMAP_KASAN_SHARED && vm && (vm->flags & VM_SPARSE) &&
-+	       !(vm->flags & (VM_ALLOC | VM_MAP | VM_IOREMAP |
-+			      VM_DMA_COHERENT | VM_KASAN |
-+			      VM_FLUSH_RESET_PERMS | VM_MAP_PUT_PAGES));
++	unsigned long shadow = (unsigned long)kasan_mem_to_shadow((void *)addr);
++	pgd_t *pgdp = pgd_offset_k(shadow);
++	p4d_t *p4dp;
++	pud_t *pudp;
++	pmd_t *pmdp;
++	pte_t *ptep, pte;
++
++	if (pgd_none(*pgdp))
++		return false;
++	p4dp = p4d_offset(pgdp, shadow);
++	if (p4d_none(*p4dp))
++		return false;
++	pudp = pud_offset(p4dp, shadow);
++	if (pud_none(*pudp) || pud_leaf(*pudp))
++		return false;
++	pmdp = pmd_offset(pudp, shadow);
++	if (pmd_none(*pmdp) || pmd_leaf(*pmdp))
++		return false;
++	ptep = pte_offset_kernel(pmdp, shadow);
++	pte = ptep_get(ptep);
++	if (pte_none(pte))
++		return false;
++	if (is_ro)
++		*is_ro = !pte_write(pte);
++	if (pfn)
++		*pfn = pte_pfn(pte);
++	return true;
 +}
 +
- static __always_inline unsigned long
- get_subtree_max_size(struct rb_node *node)
++static void expect_shadow_ro(struct kunit *test, unsigned long addr,
++			     bool expect_ro, unsigned long *pfn)
++{
++	bool is_ro = !expect_ro;
++
++	KUNIT_ASSERT_TRUE(test, shadow_pte_info(addr, &is_ro, pfn));
++	KUNIT_ASSERT_EQ(test, is_ro, expect_ro);
++}
++
++static void expect_kasan_read_fail(struct kunit *test, unsigned long addr)
++{
++	KUNIT_EXPECT_KASAN_FAIL(test,
++				kasan_int_result = kasan_check_read((void *)addr, 1));
++	KUNIT_EXPECT_FALSE(test, kasan_int_result);
++}
++
++static void vmalloc_kasan_shared_shadow_layout(struct kunit *test)
++{
++	const unsigned long gran = KASAN_MEMORY_PER_SHADOW_PAGE;
++	unsigned long addr, req, u_start, u_end, nr_interior;
++	unsigned long pfn0, pfn1;
++	struct vm_struct *area;
++	struct page *page;
++
++	if (cpu_dcache_is_aliasing())
++		kunit_skip(test, "Shared shadow disabled on aliasing D-cache");
++
++	/* VM_SPARSE | VM_ALLOC retains ordinary writable shadow with distinct pages. */
++	area = get_vm_area(3 * gran, VM_SPARSE | VM_ALLOC);
++	KUNIT_ASSERT_NOT_ERR_OR_NULL(test, area);
++	u_start = ALIGN((unsigned long)area->addr, gran);
++	expect_shadow_ro(test, u_start, false, &pfn0);
++	expect_shadow_ro(test, u_start + gran, false, &pfn1);
++	KUNIT_EXPECT_NE(test, pfn0, pfn1);
++	free_vm_area(area);
++
++	/* Small VM_SPARSE (empty interior) falls back to ordinary writable shadow. */
++	area = get_vm_area(PAGE_SIZE, VM_SPARSE);
++	KUNIT_ASSERT_NOT_ERR_OR_NULL(test, area);
++	addr = (unsigned long)area->addr;
++	expect_shadow_ro(test, addr, false, NULL);
++	expect_shadow_ro(test, addr + PAGE_SIZE, false, NULL);
++	KUNIT_EXPECT_TRUE(test, kasan_check_read((void *)addr, 1));
++	expect_kasan_read_fail(test, addr + PAGE_SIZE);
++	free_vm_area(area);
++
++	/* Partial-granule tail redzone and guard page diagnostics. */
++	req = 3 * gran + PAGE_SIZE / 2 - 5;
++	area = get_vm_area(req, VM_SPARSE);
++	KUNIT_ASSERT_NOT_ERR_OR_NULL(test, area);
++	addr = (unsigned long)area->addr;
++	u_start = ALIGN(addr, gran);
++	u_end = ALIGN_DOWN(addr + req, gran);
++	KUNIT_ASSERT_GE(test, u_end - u_start, 2 * gran);
++	if (u_start > addr)
++		expect_shadow_ro(test, addr, false, NULL);
++	expect_shadow_ro(test, u_start, true, &pfn0);
++	expect_shadow_ro(test, u_end - gran, true, &pfn1);
++	KUNIT_EXPECT_EQ(test, pfn0, pfn1);
++	expect_shadow_ro(test, u_end, false, NULL);
++	expect_shadow_ro(test, addr + PAGE_ALIGN(req), false, NULL);
++
++	page = alloc_page(GFP_KERNEL);
++	KUNIT_ASSERT_NOT_ERR_OR_NULL(test, page);
++	{
++		unsigned long tail_page = addr + ALIGN_DOWN(req, PAGE_SIZE);
++		char *buf = area->addr;
++
++		KUNIT_ASSERT_EQ(test,
++				vm_area_map_pages(area, tail_page,
++						  tail_page + PAGE_SIZE, &page),
++				0);
++		OPTIMIZER_HIDE_VAR(buf);
++		buf[req - 1] = 0x5a;
++		KUNIT_EXPECT_EQ(test, buf[req - 1], (char)0x5a);
++		KUNIT_EXPECT_KASAN_FAIL(test,
++					kasan_int_result = ((volatile char *)buf)[req]);
++		expect_kasan_read_fail(test, addr + PAGE_ALIGN(req));
++		vm_area_unmap_pages(area, tail_page, tail_page + PAGE_SIZE);
++	}
++	__free_page(page);
++	free_vm_area(area);
++
++	/* VM_NO_GUARD preserves requested size and backs interior with one RO page. */
++	area = get_vm_area(4 * gran, VM_SPARSE | VM_NO_GUARD);
++	KUNIT_ASSERT_NOT_ERR_OR_NULL(test, area);
++	addr = (unsigned long)area->addr;
++	KUNIT_EXPECT_EQ(test, area->size, 4 * gran);
++	u_start = ALIGN(addr, gran);
++	u_end = ALIGN_DOWN(addr + 4 * gran, gran);
++	nr_interior = (u_end - u_start) / gran;
++	KUNIT_ASSERT_GE(test, nr_interior, 3UL);
++	expect_shadow_ro(test, u_start, true, &pfn0);
++	expect_shadow_ro(test, u_end - gran, true, &pfn1);
++	KUNIT_EXPECT_EQ(test, pfn0, pfn1);
++	KUNIT_EXPECT_GE(test, page_ref_count(pfn_to_page(pfn0)),
++			(int)(nr_interior + 1));
++	KUNIT_EXPECT_EQ(test, READ_ONCE(*(u8 *)kasan_mem_to_shadow((void *)u_start)), 0);
++	free_vm_area(area);
++	vm_unmap_aliases();
++}
++
++struct shared_remote_check {
++	struct work_struct work;
++	unsigned long poison_a1;
++	unsigned long poison_a2;
++	unsigned long live_b;
++	u8 shadow_a1;
++	u8 shadow_a2;
++	bool check_a1;
++	bool check_b;
++};
++
++static void shared_remote_check_work(struct work_struct *work)
++{
++	struct shared_remote_check *c =
++		container_of(work, struct shared_remote_check, work);
++
++	c->shadow_a1 = READ_ONCE(*(u8 *)kasan_mem_to_shadow((void *)c->poison_a1));
++	c->shadow_a2 = READ_ONCE(*(u8 *)kasan_mem_to_shadow((void *)c->poison_a2));
++	c->check_b = kasan_check_read((void *)c->live_b, 1);
++	c->check_a1 = kasan_check_read((void *)c->poison_a1, 1);
++}
++
++static void run_shared_remote_check(int cpu, struct shared_remote_check *rc)
++{
++	schedule_work_on(cpu, &rc->work);
++	flush_work(&rc->work);
++}
++
++static void vmalloc_kasan_shared_shadow_poisoning(struct kunit *test)
++{
++	const unsigned long gran = KASAN_MEMORY_PER_SHADOW_PAGE;
++	const unsigned long early_pfn = PFN_DOWN(__pa_symbol(kasan_early_shadow_page));
++	unsigned long a_start, a_end, b_start, b_end;
++	unsigned long a_first, a_last, b_first, b_last;
++	unsigned long pfn_a1, pfn_a2, pfn_b1, pfn_b2;
++	struct vm_struct *area_a, *area_b;
++	struct page *page_a, *poisoned, *data_page;
++	unsigned long nr_a, nr_b;
++	int cur_cpu, remote_cpu;
++
++	if (cpu_dcache_is_aliasing())
++		kunit_skip(test, "Shared shadow disabled on aliasing D-cache");
++
++	area_a = get_vm_area(4 * gran, VM_SPARSE);
++	KUNIT_ASSERT_NOT_ERR_OR_NULL(test, area_a);
++	area_b = get_vm_area(4 * gran, VM_SPARSE);
++	KUNIT_ASSERT_NOT_ERR_OR_NULL(test, area_b);
++
++	a_start = ALIGN((unsigned long)area_a->addr, gran);
++	a_end = ALIGN_DOWN((unsigned long)area_a->addr + 4 * gran, gran);
++	b_start = ALIGN((unsigned long)area_b->addr, gran);
++	b_end = ALIGN_DOWN((unsigned long)area_b->addr + 4 * gran, gran);
++	nr_a = (a_end - a_start) / gran;
++	nr_b = (b_end - b_start) / gran;
++	KUNIT_ASSERT_GE(test, nr_a, 3UL);
++	KUNIT_ASSERT_GE(test, nr_b, 3UL);
++
++	a_first = a_start;
++	a_last = a_end - gran;
++	b_first = b_start;
++	b_last = b_end - gran;
++
++	/* Each reservation shares one private RO page; A and B never share. */
++	expect_shadow_ro(test, a_first, true, &pfn_a1);
++	expect_shadow_ro(test, a_last, true, &pfn_a2);
++	KUNIT_EXPECT_EQ(test, pfn_a1, pfn_a2);
++	KUNIT_EXPECT_NE(test, pfn_a1, early_pfn);
++
++	expect_shadow_ro(test, b_first, true, &pfn_b1);
++	expect_shadow_ro(test, b_last, true, &pfn_b2);
++	KUNIT_EXPECT_EQ(test, pfn_b1, pfn_b2);
++	KUNIT_EXPECT_NE(test, pfn_b1, early_pfn);
++	KUNIT_EXPECT_NE(test, pfn_a1, pfn_b1);
++
++	/* Pin A's backing page so reclamation can be verified safely after purge. */
++	page_a = pfn_to_page(pfn_a1);
++	get_page(page_a);
++	KUNIT_EXPECT_GE(test, page_ref_count(page_a), (int)(nr_a + 2));
++	KUNIT_EXPECT_GE(test, page_ref_count(pfn_to_page(pfn_b1)),
++			(int)(nr_b + 1));
++
++	/* Active interior allows instrumented access. */
++	data_page = alloc_page(GFP_KERNEL);
++	KUNIT_ASSERT_NOT_ERR_OR_NULL(test, data_page);
++	KUNIT_ASSERT_EQ(test,
++			vm_area_map_pages(area_a, a_first, a_first + PAGE_SIZE,
++					  &data_page),
++			0);
++	WRITE_ONCE(*(char *)a_first, 0x3c);
++	KUNIT_EXPECT_EQ(test, READ_ONCE(*(char *)a_first), (char)0x3c);
++	KUNIT_EXPECT_TRUE(test, kasan_check_read((void *)b_first, 1));
++	vm_area_unmap_pages(area_a, a_first, a_first + PAGE_SIZE);
++	__free_page(data_page);
++
++	/*
++	 * Poison A while it is still live so its shadow mappings have a
++	 * guaranteed lifetime and cannot race with asynchronous lazy purge.
++	 */
++	poisoned = kasan_poison_vmalloc_shared(area_a->addr,
++					       get_vm_area_size(area_a),
++					       area_a->requested_size);
++	KUNIT_EXPECT_PTR_EQ(test, poisoned, page_a);
++	KUNIT_EXPECT_EQ(test,
++			READ_ONCE(*(u8 *)kasan_mem_to_shadow((void *)a_first)),
++			(u8)KASAN_VMALLOC_INVALID);
++	KUNIT_EXPECT_EQ(test,
++			READ_ONCE(*(u8 *)kasan_mem_to_shadow((void *)a_last)),
++			(u8)KASAN_VMALLOC_INVALID);
++
++	expect_kasan_read_fail(test, a_first);
++	expect_kasan_read_fail(test, a_last);
++	KUNIT_EXPECT_KASAN_FAIL(test,
++				kasan_int_result = kasan_check_write((void *)a_first, 1));
++	KUNIT_EXPECT_FALSE(test, kasan_int_result);
++
++	/* Reservation B remains completely unpoisoned. */
++	KUNIT_EXPECT_EQ(test,
++			READ_ONCE(*(u8 *)kasan_mem_to_shadow((void *)b_first)), 0);
++	KUNIT_EXPECT_EQ(test,
++			READ_ONCE(*(u8 *)kasan_mem_to_shadow((void *)b_last)), 0);
++	KUNIT_EXPECT_TRUE(test, kasan_check_read((void *)b_first, 1));
++	KUNIT_EXPECT_TRUE(test, kasan_check_read((void *)b_last, 1));
++
++	/* Remote CPU must observe A poisoned and B live. */
++	cur_cpu = get_cpu();
++	remote_cpu = cpumask_any_but(cpu_online_mask, cur_cpu);
++	put_cpu();
++	if (remote_cpu < nr_cpu_ids) {
++		struct shared_remote_check rc = {
++			.poison_a1 = a_first,
++			.poison_a2 = a_last,
++			.live_b = b_first,
++		};
++
++		INIT_WORK_ONSTACK(&rc.work, shared_remote_check_work);
++		KUNIT_EXPECT_KASAN_FAIL(test,
++					run_shared_remote_check(remote_cpu, &rc));
++		destroy_work_on_stack(&rc.work);
++		KUNIT_EXPECT_EQ(test, rc.shadow_a1, (u8)KASAN_VMALLOC_INVALID);
++		KUNIT_EXPECT_EQ(test, rc.shadow_a2, (u8)KASAN_VMALLOC_INVALID);
++		KUNIT_EXPECT_TRUE(test, rc.check_b);
++		KUNIT_EXPECT_FALSE(test, rc.check_a1);
++	}
++
++	/* Freeing and purging A drops all mapping refs and the owner ref. */
++	free_vm_area(area_a);
++	vm_unmap_aliases();
++	KUNIT_EXPECT_EQ(test, page_ref_count(page_a), 1);
++	put_page(page_a);
++
++	/* Reservation B remains intact after A is purged. */
++	expect_shadow_ro(test, b_first, true, &pfn_b2);
++	KUNIT_EXPECT_EQ(test, pfn_b1, pfn_b2);
++	KUNIT_EXPECT_TRUE(test, kasan_check_read((void *)b_first, 1));
++
++	free_vm_area(area_b);
++	vm_unmap_aliases();
++}
++
++static void vmalloc_kasan_shared_shadow_neighbors(struct kunit *test)
++{
++	const unsigned long gran = KASAN_MEMORY_PER_SHADOW_PAGE;
++	unsigned long pfn1, pfn2, surv_pfn;
++	struct vm_struct *first, *second;
++	size_t ord_req = PAGE_SIZE / 2 - 5;
++	char *ord;
++
++	if (cpu_dcache_is_aliasing())
++		kunit_skip(test, "Shared shadow disabled on aliasing D-cache");
++
++	/* Ordinary vmalloc redzone survives sparse shared-shadow teardown and purge. */
++	ord = vmalloc(ord_req);
++	KUNIT_ASSERT_NOT_ERR_OR_NULL(test, ord);
++	OPTIMIZER_HIDE_VAR(ord);
++
++	first = get_vm_area(3 * gran, VM_SPARSE);
++	KUNIT_ASSERT_NOT_ERR_OR_NULL(test, first);
++	expect_shadow_ro(test, (unsigned long)ord, false, NULL);
++	expect_shadow_ro(test, ALIGN((unsigned long)first->addr, gran), true, NULL);
++
++	KUNIT_EXPECT_KASAN_FAIL(test, ((volatile char *)ord)[ord_req]);
++	free_vm_area(first);
++	vm_unmap_aliases();
++	KUNIT_EXPECT_KASAN_FAIL(test, ((volatile char *)ord)[ord_req]);
++	vfree(ord);
++	vm_unmap_aliases();
++
++	/* Two sparse shared-shadow reservations survive teardown in either order. */
++	for (int free_first = 0; free_first < 2; free_first++) {
++		unsigned long u1, u2;
++
++		first = get_vm_area(3 * gran + PAGE_SIZE, VM_SPARSE);
++		KUNIT_ASSERT_NOT_ERR_OR_NULL(test, first);
++		second = get_vm_area(3 * gran + PAGE_SIZE, VM_SPARSE);
++		KUNIT_ASSERT_NOT_ERR_OR_NULL(test, second);
++
++		u1 = ALIGN((unsigned long)first->addr, gran);
++		u2 = ALIGN((unsigned long)second->addr, gran);
++		expect_shadow_ro(test, u1, true, &pfn1);
++		expect_shadow_ro(test, u2, true, &pfn2);
++		KUNIT_EXPECT_NE(test, pfn1, pfn2);
++
++		if (free_first) {
++			free_vm_area(first);
++			vm_unmap_aliases();
++			expect_shadow_ro(test, u2, true, &surv_pfn);
++			KUNIT_EXPECT_EQ(test, surv_pfn, pfn2);
++			KUNIT_EXPECT_TRUE(test, kasan_check_read(second->addr, 1));
++			KUNIT_EXPECT_TRUE(test, kasan_check_read((void *)u2, 1));
++			free_vm_area(second);
++		} else {
++			free_vm_area(second);
++			vm_unmap_aliases();
++			expect_shadow_ro(test, u1, true, &surv_pfn);
++			KUNIT_EXPECT_EQ(test, surv_pfn, pfn1);
++			KUNIT_EXPECT_TRUE(test, kasan_check_read(first->addr, 1));
++			KUNIT_EXPECT_TRUE(test, kasan_check_read((void *)u1, 1));
++			free_vm_area(first);
++		}
++		vm_unmap_aliases();
++	}
++}
++
++static void vmalloc_kasan_shared_shadow_lifecycle(struct kunit *test)
++{
++	const unsigned long gran = KASAN_MEMORY_PER_SHADOW_PAGE;
++	struct vm_struct *areas[4];
++	struct page *pages[4];
++	unsigned long pfns[4];
++	int i, j;
++
++	if (cpu_dcache_is_aliasing())
++		kunit_skip(test, "Shared shadow disabled on aliasing D-cache");
++
++	/* Batched multi-reservation purge releases every owner and mapping ref. */
++	for (i = 0; i < ARRAY_SIZE(areas); i++) {
++		unsigned long interior;
++
++		areas[i] = get_vm_area(3 * gran, VM_SPARSE);
++		KUNIT_ASSERT_NOT_ERR_OR_NULL(test, areas[i]);
++		interior = ALIGN((unsigned long)areas[i]->addr, gran);
++		expect_shadow_ro(test, interior, true, &pfns[i]);
++		for (j = 0; j < i; j++)
++			KUNIT_EXPECT_NE(test, pfns[i], pfns[j]);
++		pages[i] = pfn_to_page(pfns[i]);
++		get_page(pages[i]);
++	}
++	for (i = 0; i < ARRAY_SIZE(areas); i++)
++		free_vm_area(areas[i]);
++	vm_unmap_aliases();
++	for (i = 0; i < ARRAY_SIZE(areas); i++) {
++		KUNIT_EXPECT_EQ(test, page_ref_count(pages[i]), 1);
++		put_page(pages[i]);
++	}
++
++	/* Repeated create/remove/purge cycles release backing pages cleanly. */
++	for (i = 0; i < 8; i++) {
++		struct vm_struct *area;
++		unsigned long u_start, u_end, nr, pfn;
++		struct page *page;
++
++		area = get_vm_area(3 * gran, VM_SPARSE);
++		KUNIT_ASSERT_NOT_ERR_OR_NULL(test, area);
++		u_start = ALIGN((unsigned long)area->addr, gran);
++		u_end = ALIGN_DOWN((unsigned long)area->addr + 3 * gran, gran);
++		nr = (u_end - u_start) / gran;
++		expect_shadow_ro(test, u_start, true, &pfn);
++		page = pfn_to_page(pfn);
++		get_page(page);
++		KUNIT_EXPECT_GE(test, page_ref_count(page), (int)(nr + 2));
++		free_vm_area(area);
++		vm_unmap_aliases();
++		KUNIT_EXPECT_EQ(test, page_ref_count(page), 1);
++		put_page(page);
++	}
++}
++#endif /* !MODULE && CONFIG_KASAN_GENERIC && CONFIG_KASAN_VMALLOC && !CONFIG_UML */
++
+ static void vmap_tags(struct kunit *test)
  {
-@@ -2148,7 +2167,20 @@ static struct vmap_area *alloc_vmap_area(unsigned long size,
- 	BUG_ON(va->va_start < vstart);
- 	BUG_ON(va->va_end > vend);
- 
--	ret = kasan_populate_vmalloc(addr, size, gfp_mask);
-+	if (vm_eligible_kasan_shared(vm)) {
-+		bool shared = false;
-+
-+		ret = kasan_populate_vmalloc_shared(addr, size,
-+						    vm->requested_size,
-+						    gfp_mask, &shared);
-+		if (!ret && shared) {
-+			spin_lock(&vn->busy.lock);
-+			va->flags |= VMAP_KASAN_SHARED;
-+			spin_unlock(&vn->busy.lock);
-+		}
-+	} else {
-+		ret = kasan_populate_vmalloc(addr, size, gfp_mask);
-+	}
- 	if (ret) {
- 		free_vmap_area(va);
- 		return ERR_PTR(ret);
-@@ -2339,6 +2371,13 @@ static void purge_vmap_node(struct work_struct *work)
- 		unsigned long nr = va_size(va) >> PAGE_SHIFT;
- 		unsigned int vn_id = decode_vn_id(va->flags);
- 
-+		if (va->flags & VMAP_KASAN_SHARED) {
-+			if (va->kasan_shared_shadow)
-+				__free_page(va->kasan_shared_shadow);
-+			va->kasan_shared_shadow = NULL;
-+			va->flags &= ~VMAP_KASAN_SHARED;
-+		}
-+
- 		list_del_init(&va->list);
- 
- 		nr_purged_pages += nr;
-@@ -3292,9 +3331,15 @@ struct vm_struct *__get_vm_area_node(unsigned long size,
- 	 * With hardware tag-based KASAN, marking is skipped for
- 	 * non-VM_ALLOC mappings, see __kasan_unpoison_vmalloc().
- 	 */
--	if (!(flags & VM_ALLOC))
--		area->addr = kasan_unpoison_vmalloc(area->addr, requested_size,
--						    KASAN_VMALLOC_PROT_NORMAL);
-+	if (!(flags & VM_ALLOC)) {
-+		if (va->flags & VMAP_KASAN_SHARED)
-+			kasan_unpoison_vmalloc_shared(area->addr,
-+						      requested_size);
-+		else
-+			area->addr = kasan_unpoison_vmalloc(area->addr,
-+							    requested_size,
-+							    KASAN_VMALLOC_PROT_NORMAL);
-+	}
- 
- 	return area;
- }
-@@ -3384,7 +3429,13 @@ struct vm_struct *remove_vm_area(const void *addr)
- 	debug_check_no_locks_freed(vm->addr, get_vm_area_size(vm));
- 	debug_check_no_obj_freed(vm->addr, get_vm_area_size(vm));
- 	kasan_free_module_shadow(vm);
--	kasan_poison_vmalloc(vm->addr, get_vm_area_size(vm));
-+	if (va->flags & VMAP_KASAN_SHARED)
-+		va->kasan_shared_shadow =
-+			kasan_poison_vmalloc_shared(vm->addr,
-+						    get_vm_area_size(vm),
-+						    vm->requested_size);
-+	else
-+		kasan_poison_vmalloc(vm->addr, get_vm_area_size(vm));
- 
- 	free_unmap_vmap_area(va);
- 	return vm;
+ 	char *p_ptr, *v_ptr;
+@@ -2409,6 +2826,13 @@ static struct kunit_case kasan_kunit_test_cases[] = {
+ 	KUNIT_CASE_SLOW(kasan_atomics),
+ 	KUNIT_CASE(vmalloc_helpers_tags),
+ 	KUNIT_CASE(vmalloc_oob),
++#if !defined(MODULE) && defined(CONFIG_KASAN_GENERIC) && \
++	defined(CONFIG_KASAN_VMALLOC) && !defined(CONFIG_UML)
++	KUNIT_CASE(vmalloc_kasan_shared_shadow_layout),
++	KUNIT_CASE(vmalloc_kasan_shared_shadow_poisoning),
++	KUNIT_CASE(vmalloc_kasan_shared_shadow_neighbors),
++	KUNIT_CASE(vmalloc_kasan_shared_shadow_lifecycle),
++#endif
+ 	KUNIT_CASE(vmap_tags),
+ 	KUNIT_CASE(vm_map_ram_tags),
+ 	KUNIT_CASE(match_all_not_assigned),
 
 -- 
 2.56.1
