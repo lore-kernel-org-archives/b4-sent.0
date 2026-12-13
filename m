@@ -1,10 +1,10 @@
 From: Venkat Yadlapati <venkat.yadlapati@yahoo.com>
-Date: Sun, 13 Dec 2026 14:04:53 +0530
-Subject: [PATCH 09/11] ASoC: codecs: Add MediaTek MT6338
+Date: Sun, 13 Dec 2026 14:04:54 +0530
+Subject: [PATCH 10/11] ASoC: codecs: Add NXP TFA9873 and TFA9874
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261213-aries-audio-v1-9-686258d9d0d8@yahoo.com>
+Message-Id: <20261213-aries-audio-v1-10-686258d9d0d8@yahoo.com>
 References: <20261213-aries-audio-v1-0-686258d9d0d8@yahoo.com>
 In-Reply-To: <20261213-aries-audio-v1-0-686258d9d0d8@yahoo.com>
 To: Liam Girdwood <lgirdwood@gmail.com>, Mark Brown <broonie@kernel.org>, 
@@ -20,342 +20,545 @@ Cc: linux-sound@vger.kernel.org, devicetree@vger.kernel.org,
  linux-mediatek@lists.infradead.org, phone-devel@vger.kernel.org, 
  Venkat Yadlapati <venkat.yadlapati@yahoo.com>
 X-Mailer: b4 0.15.2
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1797150884; l=10935;
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1797150884; l=16649;
  i=venkat.yadlapati@yahoo.com; s=20261023; h=from:subject:message-id;
- bh=WQ0gjJkZs67yLSfnnfxbQzXbuRVuFF19vRAJDV+8YW4=;
- b=z81XUHvvm6R4voZpXt70Cufx/e9GRnxtzbmQBVjKoH6e/GkBWDMPR26fGcRbL3D3vESYFAM7t
- czNjdHPwpiqAeIrobJeAXER1bJvIsMIFbUqA/LcJXK0cafYo21uovYN
+ bh=SVpFjcxXGTFoQhwW1FEnepCSn/FkGM13XAc2tAydoYU=;
+ b=GAepd+BIS87eG+PrL8Sjkfhxe9PJLV6BbeGQWmLRSifLlXvqbXsHmEKTdIkZt8wrjFnWR5ADw
+ bmXTmLAJYKFAjSUyyaq536lV7Kt8xfeoPXb/hKdl5X1hqj99yHAfsWi
 X-Developer-Key: i=venkat.yadlapati@yahoo.com; a=ed25519;
  pk=e8KStCtEMvUP1Se/riB/KVnDAQFEVR2Dw2PcuA8/eME=
 X-Endpoint-Received: by B4 Relay for venkat.yadlapati@yahoo.com/20261023 with auth_id=1303
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-Add a driver for the MT6338 audio codec found on MT6983 (Dimensity 9000)
-boards, controlled over I2C. Only analog microphone capture on AIN0 is
-supported: the codec returns it to the AFE of the SoC over MTKAIF.
+Add a driver for the NXP TFA9873 and TFA9874 mono class-D speaker
+amplifiers. They have no on-chip DSP: speaker protection runs on a DSP
+outside of the amplifier, and isn't supported.
 
-The power sequence and MTKAIF setup are based on the MediaTek downstream
-driver.
+The board settings come from the NXP container file (tfa98xx.cnt) that
+also configures the vendor driver. The settings of the device matching
+the I2C address and of its "speaker" profile are written each time the
+amplifier powers up.
 
 Signed-off-by: Venkat Yadlapati <venkat.yadlapati@yahoo.com>
 ---
- MAINTAINERS               |   7 ++
- sound/soc/codecs/Kconfig  |  10 ++
- sound/soc/codecs/Makefile |   2 +
- sound/soc/codecs/mt6338.c | 247 ++++++++++++++++++++++++++++++++++++++++++++++
- 4 files changed, 266 insertions(+)
+ MAINTAINERS                |   7 +
+ sound/soc/codecs/Kconfig   |  11 ++
+ sound/soc/codecs/Makefile  |   2 +
+ sound/soc/codecs/tfa9873.c | 440 +++++++++++++++++++++++++++++++++++++++++++++
+ 4 files changed, 460 insertions(+)
 
 diff --git a/MAINTAINERS b/MAINTAINERS
-index a6474e59d1e5..4d22c73e7e7e 100644
+index 4d22c73e7e7e..ad12801a9843 100644
 --- a/MAINTAINERS
 +++ b/MAINTAINERS
-@@ -17361,6 +17361,13 @@ M:	Roman Vivchar <rva333@protonmail.com>
- S:	Maintained
- F:	drivers/nvmem/mt6323-efuse.c
+@@ -20723,6 +20723,13 @@ S:	Maintained
+ F:	Documentation/devicetree/bindings/sound/nxp,tfa9865.yaml
+ F:	sound/soc/codecs/tfa9865.c
  
-+MEDIATEK MT6338 AUDIO CODEC DRIVER
++NXP TFA9873 AMPLIFIER DRIVER
 +M:	Venkat Yadlapati <venkat.yadlapati@yahoo.com>
 +L:	linux-sound@vger.kernel.org
 +S:	Maintained
-+F:	Documentation/devicetree/bindings/sound/mediatek,mt6338.yaml
-+F:	sound/soc/codecs/mt6338.c
++F:	Documentation/devicetree/bindings/sound/nxp,tfa9873.yaml
++F:	sound/soc/codecs/tfa9873.c
 +
- MEDIATEK MT6397 PMIC AUXADC DRIVER
- M:	Ryan Brue <ryanbrue.dev@gmail.com>
- L:	linux-iio@vger.kernel.org
+ NXP TFA9879 DRIVER
+ M:	Peter Rosin <peda@lysator.liu.se>
+ L:	linux-sound@vger.kernel.org
 diff --git a/sound/soc/codecs/Kconfig b/sound/soc/codecs/Kconfig
-index f4f21560e5a3..e09d8c5d03f7 100644
+index e09d8c5d03f7..21d241d377f8 100644
 --- a/sound/soc/codecs/Kconfig
 +++ b/sound/soc/codecs/Kconfig
-@@ -2959,6 +2959,16 @@ config SND_SOC_MT6358
- 	  Enable support for the platform which uses MT6358 as
- 	  external codec device.
+@@ -292,6 +292,7 @@ config SND_SOC_ALL_CODECS
+ 	imply SND_SOC_TDA7419
+ 	imply SND_SOC_TFA9865
+ 	imply SND_SOC_TFA9879
++	imply SND_SOC_TFA9873
+ 	imply SND_SOC_TFA989X
+ 	imply SND_SOC_TLV320ADC3XXX
+ 	imply SND_SOC_TLV320ADCX140
+@@ -2397,6 +2398,16 @@ config SND_SOC_TFA9879
+ 	tristate "NXP Semiconductors TFA9879 amplifier"
+ 	depends on I2C
  
-+config SND_SOC_MT6338
-+	tristate "MediaTek MT6338 analog microphone codec"
++config SND_SOC_TFA9873
++	tristate "NXP TFA9873/TFA9874 speaker amplifiers"
 +	depends on I2C
 +	select REGMAP_I2C
 +	help
-+	  Enable support for the MediaTek MT6338 audio codec, found on
-+	  boards with the MediaTek Dimensity 9000 (MT6983). Only analog
-+	  microphone capture is supported: the codec returns it to the AFE
-+	  of the SoC over the MTKAIF interface.
++	  Enable support for the NXP TFA9873 and TFA9874 class-D speaker
++	  amplifiers. The board settings are loaded from an NXP container
++	  file (tfa98xx.cnt by default). Speaker protection, which runs on a
++	  DSP outside of the amplifier, is not supported.
 +
- config SND_SOC_MT6359
- 	tristate "MediaTek MT6359 Codec"
- 	depends on MTK_PMIC_WRAP
+ config SND_SOC_TFA989X
+ 	tristate "NXP/Goodix TFA989X (TFA1) amplifiers"
+ 	depends on I2C
 diff --git a/sound/soc/codecs/Makefile b/sound/soc/codecs/Makefile
-index a8a7fd6598c6..4959c70a67ff 100644
+index 4959c70a67ff..37a11d2197d4 100644
 --- a/sound/soc/codecs/Makefile
 +++ b/sound/soc/codecs/Makefile
-@@ -198,6 +198,7 @@ snd-soc-msm8916-digital-y := msm8916-wcd-digital.o
- snd-soc-mt6351-y := mt6351.o
- snd-soc-mt6357-y := mt6357.o
- snd-soc-mt6358-y := mt6358.o
-+snd-soc-mt6338-y := mt6338.o
- snd-soc-mt6359-y := mt6359.o
- snd-soc-mt6359-accdet-y := mt6359-accdet.o
- snd-soc-mt6660-y := mt6660.o
-@@ -648,6 +649,7 @@ obj-$(CONFIG_SND_SOC_MSM8916_WCD_DIGITAL) +=snd-soc-msm8916-digital.o
- obj-$(CONFIG_SND_SOC_MT6351)	+= snd-soc-mt6351.o
- obj-$(CONFIG_SND_SOC_MT6357)	+= snd-soc-mt6357.o
- obj-$(CONFIG_SND_SOC_MT6358)	+= snd-soc-mt6358.o
-+obj-$(CONFIG_SND_SOC_MT6338)	+= snd-soc-mt6338.o
- obj-$(CONFIG_SND_SOC_MT6359)	+= snd-soc-mt6359.o
- obj-$(CONFIG_SND_SOC_MT6359_ACCDET) += mt6359-accdet.o
- obj-$(CONFIG_SND_SOC_MT6660)	+= snd-soc-mt6660.o
-diff --git a/sound/soc/codecs/mt6338.c b/sound/soc/codecs/mt6338.c
+@@ -342,6 +342,7 @@ snd-soc-tas2781-i2c-y := tas2781-i2c.o
+ snd-soc-tas2783-sdw-y := tas2783-sdw.o
+ snd-soc-tfa9865-y := tfa9865.o
+ snd-soc-tfa9879-y := tfa9879.o
++snd-soc-tfa9873-y := tfa9873.o
+ snd-soc-tfa989x-y := tfa989x.o
+ snd-soc-tlv320adc3xxx-y := tlv320adc3xxx.o
+ snd-soc-tlv320aic23-y := tlv320aic23.o
+@@ -799,6 +800,7 @@ obj-$(CONFIG_SND_SOC_TDA7419)	+= snd-soc-tda7419.o
+ obj-$(CONFIG_SND_SOC_TAS2770) += snd-soc-tas2770.o
+ obj-$(CONFIG_SND_SOC_TFA9865)	+= snd-soc-tfa9865.o
+ obj-$(CONFIG_SND_SOC_TFA9879)	+= snd-soc-tfa9879.o
++obj-$(CONFIG_SND_SOC_TFA9873)	+= snd-soc-tfa9873.o
+ obj-$(CONFIG_SND_SOC_TFA989X)	+= snd-soc-tfa989x.o
+ obj-$(CONFIG_SND_SOC_TLV320ADC3XXX)	+= snd-soc-tlv320adc3xxx.o
+ obj-$(CONFIG_SND_SOC_TLV320AIC23)	+= snd-soc-tlv320aic23.o
+diff --git a/sound/soc/codecs/tfa9873.c b/sound/soc/codecs/tfa9873.c
 new file mode 100644
-index 000000000000..296920e39748
+index 000000000000..0924ad181406
 --- /dev/null
-+++ b/sound/soc/codecs/mt6338.c
-@@ -0,0 +1,247 @@
++++ b/sound/soc/codecs/tfa9873.c
+@@ -0,0 +1,440 @@
 +// SPDX-License-Identifier: GPL-2.0-only
 +/*
-+ * MediaTek MT6338 analog microphone capture.
++ * NXP TFA9873 class-D speaker amplifier (no on-chip DSP).
 + *
-+ * The AIN0 power sequence and MTKAIF setup are based on the MediaTek
-+ * downstream codec driver, Copyright (c) 2020 MediaTek Inc.
++ * The board settings come from the NXP "container" file (tfa98xx.cnt) that
++ * also drives the vendor driver: the device list matching our I2C address
++ * holds bitfield writes (TDM slot setup, boost and protection settings) and
++ * each profile holds bitfield writes applied when entering it (up to the
++ * "default" marker).  Speaker protection runs on a DSP outside the amplifier
++ * and is not supported here.
 + */
 +
-+#include <linux/bits.h>
-+#include <linux/clk.h>
 +#include <linux/delay.h>
++#include <linux/firmware.h>
++#include <linux/gpio/consumer.h>
 +#include <linux/i2c.h>
 +#include <linux/module.h>
++#include <linux/of.h>
 +#include <linux/regmap.h>
++#include <linux/regulator/consumer.h>
++#include <linux/unaligned.h>
++#include <sound/pcm_params.h>
 +#include <sound/soc.h>
 +
-+#define MT6338_SWCID_H		0x000b
-+#define MT6338_SWCID		0x38
-+#define MT6338_GPIO_MODE3	0x00b2
-+#define MT6338_CLKSQ_CON0	0x098f
-+#define MT6338_AUD_CKPDN	0x230b
-+#define MT6338_AUD_PAD_TOP	0x232b
-+#define MT6338_AUD_SRAM		0x2331
-+#define MT6338_DCCLK1_CFG0	0x2332
-+#define MT6338_DCCLK1_CFG1	0x2333
-+#define MT6338_DCCLK1_CFG2	0x2334
-+#define MT6338_AUDIO_TOP_CON0	0x2387
-+#define MT6338_AFE_TOP_CON0	0x238b
-+#define MT6338_MTKAIF_MUX	0x238f
-+#define MT6338_AFE_UL_DL_CON0	0x2509
-+#define MT6338_UL_SRC_CON2	0x250b
-+#define MT6338_UL_SRC_CON1	0x250c
-+#define MT6338_UL_SRC_CON0	0x250d
-+#define MT6338_MTKAIF_TX0	0x2c87
-+#define MT6338_MTKAIF_TX1	0x2c88
-+#define MT6338_MTKAIF_TX_CFG	0x2c89
-+#define MT6338_LEFT_PGA		0x2e88
-+#define MT6338_LEFT_ADC		0x2e89
-+#define MT6338_AUDENC_MODE	0x2e94
-+#define MT6338_AUDADC_MODE	0x2e96
-+#define MT6338_ADC_L_CLK	0x2e9a
-+#define MT6338_MICBIAS0_CFG	0x2ebd
-+#define MT6338_MICBIAS0		0x2ec3
-+#define MT6338_MICBIAS_PULL	0x2ecc
-+#define MT6338_ADC_CLKMODE	0x2ed9
-+#define MT6338_AUD_GLOBAL_BIAS	0x2f2a
++#define TFA9873_SYS_CTRL0	0x00
++#define  TFA9873_PWDN		BIT(0)
++#define  TFA9873_I2CR		BIT(1)
++#define  TFA9873_AMPE		BIT(3)
++#define TFA9873_SYS_CTRL1	0x01
++#define  TFA9873_MANSCONF	BIT(2)
++#define TFA9873_REVISIONNUMBER	0x03
++#define TFA9873_STATUS0		0x10
++#define TFA9873_STATUS1		0x11
++#define TFA9873_STATUS3		0x13
++#define TFA9873_STATE		0x14
 +
-+#define MT6338_PGA_ENABLE	BIT(0)
-+#define MT6338_PGA_DCC		BIT(1)
-+#define MT6338_PGA_PRECHARGE	BIT(2)
-+#define MT6338_ADC_ENABLE	BIT(4)
-+#define MT6338_LEFT_ADC_CLKMODE	BIT(0)
-+#define MT6338_MTKAIF_48K	(5 << 3)
-+#define MT6338_MTKAIF_4CH	BIT(1)
-+#define MT6338_MTKAIF_ENABLE	BIT(0)
++#define TFA9873_REV		0x73
++#define TFA9874_REV		0x74
 +
-+struct mt6338_setting {
-+	u16 reg;
-+	u8 mask;
-+	u8 value;
-+	u16 delay_us;
++struct tfa_reg_val {
++	u8 reg;
++	u16 val;
 +};
 +
-+static const struct mt6338_setting mt6338_ain0_settings[] = {
-+	/* MISO0 and MOSI clock pins, 26 MHz audio clock and ADC gates. */
-+	{ MT6338_GPIO_MODE3, 0x7f, 0x11 },
-+	{ MT6338_AUD_GLOBAL_BIAS, BIT(4), 0 },
-+	{ MT6338_CLKSQ_CON0, 0x0e, 0x0e, 250 },
-+	{ MT6338_AUD_CKPDN, BIT(1) | BIT(2), 0 },
-+	{ MT6338_AUD_SRAM, 0x06, 0 },
-+	{ MT6338_AUDIO_TOP_CON0, BIT(7) | BIT(5) | BIT(4) | BIT(2), 0 },
-+	{ MT6338_AFE_TOP_CON0, BIT(0), BIT(0) },
-+
-+	/* 50 kHz DCC clock and the board's 2.7 V microphone bias. */
-+	{ MT6338_DCCLK1_CFG1, 0xff, 0x20 },
-+	{ MT6338_DCCLK1_CFG0, 0xef, 0x61 },
-+	{ MT6338_DCCLK1_CFG2, BIT(4), BIT(4) },
-+	{ MT6338_MICBIAS_PULL, BIT(0), BIT(0) },
-+	{ MT6338_MICBIAS0_CFG, 0xff, 0x10 },
-+	{ MT6338_MICBIAS0, 0x7d, 0x71, 1000 },
-+
-+	/* AIN0 to left PGA, 12 dB gain, then left ADC. */
-+	{ MT6338_LEFT_PGA, 0xc7, MT6338_PGA_ENABLE | MT6338_PGA_DCC |
-+				 MT6338_PGA_PRECHARGE, 1000 },
-+	{ MT6338_AUDENC_MODE, 0x07, 0x02 },
-+	{ MT6338_ADC_L_CLK, 0x7e, 0x2e },
-+	{ MT6338_ADC_CLKMODE, MT6338_LEFT_ADC_CLKMODE, MT6338_LEFT_ADC_CLKMODE },
-+	{ MT6338_AUDADC_MODE, 0x07, 0x02 },
-+	{ MT6338_LEFT_ADC, 0x7f, 0x46 | MT6338_ADC_ENABLE, 500 },
-+	{ MT6338_LEFT_PGA, MT6338_PGA_PRECHARGE, 0 },
-+
-+	/* Send UL1 CH1 over both slots of MTKAIF v4 at 48 kHz. */
-+	{ MT6338_MTKAIF_MUX, 0x0f, 0 },
-+	{ MT6338_AFE_UL_DL_CON0, BIT(0), BIT(0) },
-+	{ MT6338_UL_SRC_CON2, 0x07, 0x03 },
-+	{ MT6338_UL_SRC_CON1, 0x0f, 0x08 },
-+	{ MT6338_UL_SRC_CON0, BIT(0) | BIT(1), BIT(0) },
-+	{ MT6338_AUD_PAD_TOP, 0xff, 0x39 },
-+	{ MT6338_MTKAIF_TX_CFG, BIT(2), BIT(2) },
-+	{ MT6338_MTKAIF_TX0, 0xff, MT6338_MTKAIF_48K | MT6338_MTKAIF_4CH |
-+				  MT6338_MTKAIF_ENABLE },
-+	{ MT6338_MTKAIF_TX1, 0xff, MT6338_MTKAIF_48K | MT6338_MTKAIF_4CH |
-+				  MT6338_MTKAIF_ENABLE },
++/* "optimal settings" of the NXP reference driver, per full revision */
++static const struct tfa_reg_val tfa9874_a0[] = {
++	{ 0x02, 0x22a8 }, { 0x51, 0x0020 }, { 0x52, 0x57dc }, { 0x58, 0x16a4 },
++	{ 0x61, 0x0110 }, { 0x66, 0x0701 }, { 0x6f, 0x00a3 }, { 0x70, 0x07f8 },
++	{ 0x73, 0x0007 }, { 0x74, 0x5068 }, { 0x75, 0x0d28 }, { 0x83, 0x0594 },
++	{ 0x84, 0x0001 }, { 0x85, 0x0001 }, { 0x88, 0x0000 }, { 0xc4, 0x2001 },
 +};
 +
-+struct mt6338 {
++static const struct tfa_reg_val tfa9874_b0[] = {
++	{ 0x02, 0x22a8 }, { 0x51, 0x0020 }, { 0x52, 0x57dc }, { 0x58, 0x16a4 },
++	{ 0x61, 0x0110 }, { 0x66, 0x0701 }, { 0x6f, 0x00a3 }, { 0x70, 0x07f8 },
++	{ 0x73, 0x0047 }, { 0x74, 0x5068 }, { 0x75, 0x0d28 }, { 0x83, 0x0595 },
++	{ 0x84, 0x0001 }, { 0x85, 0x0001 }, { 0x88, 0x0000 }, { 0xc4, 0x2001 },
++};
++
++static const struct tfa_reg_val tfa9874_c0[] = {
++	{ 0x02, 0x22c8 }, { 0x52, 0x57dc }, { 0x53, 0x003e }, { 0x56, 0x0400 },
++	{ 0x61, 0x0110 }, { 0x6f, 0x00a5 }, { 0x70, 0x07f8 }, { 0x73, 0x0047 },
++	{ 0x74, 0x5098 }, { 0x75, 0x8d28 }, { 0x80, 0x0000 }, { 0x83, 0x0799 },
++	{ 0x84, 0x0081 },
++};
++
++/* container descriptor types */
++#define DSC_PROFILE		1
++#define DSC_DEFAULT		17
++#define DSC_BITFIELD		16
++
++struct tfa_bf {
++	u16 value;
++	u16 field;	/* reg << 8 | pos << 4 | (len - 1) */
++};
++
++struct tfa9873 {
++	struct device *dev;
 +	struct regmap *regmap;
-+	struct clk *clock;
-+	unsigned int saved[ARRAY_SIZE(mt6338_ain0_settings)];
-+	unsigned int applied;
++	struct gpio_desc *reset;
++	unsigned int rev;
++	const struct tfa_reg_val *opt;
++	unsigned int num_opt;
++	struct tfa_bf *init;
++	unsigned int num_init;
++	struct tfa_bf *prof;
++	unsigned int num_prof;
 +};
 +
-+static int mt6338_capture_power(struct snd_soc_dapm_widget *widget,
-+				struct snd_kcontrol *control, int event)
++static int tfa9873_write_bf(struct tfa9873 *tfa, const struct tfa_bf *bf)
 +{
-+	struct snd_soc_component *component = snd_soc_dapm_to_component(widget->dapm);
-+	struct mt6338 *codec = snd_soc_component_get_drvdata(component);
-+	int ret = 0;
++	unsigned int reg = bf->field >> 8;
++	unsigned int pos = (bf->field >> 4) & 0xf;
++	unsigned int len = (bf->field & 0xf) + 1;
++	unsigned int mask = GENMASK(pos + len - 1, pos);
 +
-+	if (event == SND_SOC_DAPM_PRE_PMU) {
-+		if (codec->applied)
-+			return 0;
++	return regmap_update_bits(tfa->regmap, reg, mask, bf->value << pos);
++}
 +
-+		ret = clk_prepare_enable(codec->clock);
-+		if (ret)
-+			return ret;
++static void tfa9873_write_list(struct tfa9873 *tfa, const struct tfa_bf *l,
++			       unsigned int n)
++{
++	unsigned int i;
 +
-+		while (codec->applied < ARRAY_SIZE(mt6338_ain0_settings)) {
-+			unsigned int index = codec->applied;
-+			const struct mt6338_setting *setting = &mt6338_ain0_settings[index];
++	for (i = 0; i < n; i++)
++		tfa9873_write_bf(tfa, &l[i]);
++}
 +
-+			ret = regmap_read(codec->regmap, setting->reg, &codec->saved[index]);
-+			if (ret)
-+				break;
-+			++codec->applied;
-+			ret = regmap_update_bits(codec->regmap, setting->reg,
-+						 setting->mask, setting->value);
-+			if (ret)
-+				break;
-+			if (setting->delay_us)
-+				fsleep(setting->delay_us);
-+		}
-+		if (!ret)
-+			return 0;
-+	} else if (!codec->applied) {
-+		return 0;
-+	}
++/* Unlock the hidden registers and apply the revision specific settings. */
++static void tfa9873_apply_optimal(struct tfa9873 *tfa)
++{
++	unsigned int val, i;
 +
-+	while (codec->applied) {
-+		unsigned int index = --codec->applied;
-+		const struct mt6338_setting *setting = &mt6338_ain0_settings[index];
-+		int restore;
++	if (!tfa->num_opt)
++		return;
 +
-+		restore = regmap_update_bits(codec->regmap, setting->reg,
-+					     setting->mask, codec->saved[index]);
-+		if (!ret)
-+			ret = restore;
-+	}
++	regmap_write(tfa->regmap, 0x0f, 0x5a6b);
++	regmap_read(tfa->regmap, 0xfb, &val);
++	regmap_write(tfa->regmap, 0xa0, val ^ 0x005a);
++	/* key2 */
++	regmap_write(tfa->regmap, 0x0f, 0x5a6b);
++	regmap_write(tfa->regmap, 0xa1, 0x5a);
++	regmap_write(tfa->regmap, 0x0f, 0);
 +
-+	clk_disable_unprepare(codec->clock);
++	for (i = 0; i < tfa->num_opt; i++)
++		regmap_write(tfa->regmap, tfa->opt[i].reg, tfa->opt[i].val);
++}
++
++static int tfa9873_power_on(struct tfa9873 *tfa)
++{
++	unsigned int st[4];
++	int ret;
++
++	tfa9873_apply_optimal(tfa);
++
++	/*
++	 * (Re)apply the board settings. No I2CR soft reset here: the chip
++	 * drops I2C writes for a while after it, losing part of the setup.
++	 */
++	tfa9873_write_list(tfa, tfa->init, tfa->num_init);
++	tfa9873_write_list(tfa, tfa->prof, tfa->num_prof);
++
++	regmap_set_bits(tfa->regmap, TFA9873_SYS_CTRL1, TFA9873_MANSCONF);
++	regmap_set_bits(tfa->regmap, TFA9873_SYS_CTRL0, TFA9873_AMPE);
++	/* leaves power-down once the I2S clocks run */
++	ret = regmap_clear_bits(tfa->regmap, TFA9873_SYS_CTRL0, TFA9873_PWDN);
++
++	regmap_read(tfa->regmap, TFA9873_STATUS0, &st[0]);
++	regmap_read(tfa->regmap, TFA9873_STATUS1, &st[1]);
++	regmap_read(tfa->regmap, TFA9873_STATUS3, &st[2]);
++	regmap_read(tfa->regmap, TFA9873_STATE, &st[3]);
++	dev_dbg(tfa->dev, "on: status %04x %04x %04x state %04x\n",
++		st[0], st[1], st[2], st[3]);
 +	return ret;
 +}
 +
-+static const struct snd_soc_dapm_widget mt6338_widgets[] = {
-+	SND_SOC_DAPM_INPUT("AIN0"),
-+	SND_SOC_DAPM_AIF_OUT("AIF1TX", "MT6338 Capture", 0, SND_SOC_NOPM, 0, 0),
-+	SND_SOC_DAPM_SUPPLY("Microphone Power", SND_SOC_NOPM, 0, 0,
-+			    mt6338_capture_power, SND_SOC_DAPM_PRE_PMU | SND_SOC_DAPM_POST_PMD),
++static int tfa9873_spk_event(struct snd_soc_dapm_widget *w,
++			     struct snd_kcontrol *kcontrol, int event)
++{
++	struct snd_soc_component *c = snd_soc_dapm_to_component(w->dapm);
++	struct tfa9873 *tfa = snd_soc_component_get_drvdata(c);
++
++	dev_dbg(tfa->dev, "amp event %#x\n", event);
++	if (SND_SOC_DAPM_EVENT_ON(event))
++		return tfa9873_power_on(tfa);
++
++	regmap_clear_bits(tfa->regmap, TFA9873_SYS_CTRL0, TFA9873_AMPE);
++	return regmap_set_bits(tfa->regmap, TFA9873_SYS_CTRL0, TFA9873_PWDN);
++}
++
++static const struct snd_soc_dapm_widget tfa9873_dapm_widgets[] = {
++	SND_SOC_DAPM_SPK("Speaker", NULL),
++	SND_SOC_DAPM_OUT_DRV_E("Amp", SND_SOC_NOPM, 0, 0, NULL, 0,
++			       tfa9873_spk_event,
++			       SND_SOC_DAPM_POST_PMU | SND_SOC_DAPM_PRE_PMD),
++	SND_SOC_DAPM_AIF_IN("AIFINL", "Playback", 0, SND_SOC_NOPM, 0, 0),
 +};
 +
-+static const struct snd_soc_dapm_route mt6338_routes[] = {
-+	{ "AIF1TX", NULL, "AIN0" },
-+	{ "AIF1TX", NULL, "Microphone Power" },
++static const struct snd_soc_dapm_route tfa9873_dapm_routes[] = {
++	{ "Amp", NULL, "AIFINL" },
++	{ "Speaker", NULL, "Amp" },
 +};
 +
-+static const struct snd_soc_component_driver mt6338_component = {
-+	.dapm_widgets = mt6338_widgets,
-+	.num_dapm_widgets = ARRAY_SIZE(mt6338_widgets),
-+	.dapm_routes = mt6338_routes,
-+	.num_dapm_routes = ARRAY_SIZE(mt6338_routes),
++static int tfa9873_mute(struct snd_soc_dai *dai, int mute, int stream)
++{
++	struct tfa9873 *tfa = snd_soc_component_get_drvdata(dai->component);
++	unsigned int st[4];
++
++	if (mute)
++		return 0;
++
++	/* the clocks run now: report where the state machine got */
++	msleep(20);
++	regmap_read(tfa->regmap, TFA9873_STATUS0, &st[0]);
++	regmap_read(tfa->regmap, TFA9873_STATUS1, &st[1]);
++	regmap_read(tfa->regmap, TFA9873_STATUS3, &st[2]);
++	regmap_read(tfa->regmap, TFA9873_STATE, &st[3]);
++	dev_dbg(tfa->dev, "running: status %04x %04x %04x state %04x\n",
++		st[0], st[1], st[2], st[3]);
++	return 0;
++}
++
++static int tfa9873_set_fmt(struct snd_soc_dai *dai, unsigned int fmt)
++{
++	if ((fmt & SND_SOC_DAIFMT_CLOCK_PROVIDER_MASK) != SND_SOC_DAIFMT_CBC_CFC)
++		return -EINVAL;
++	return 0;
++}
++
++static const struct snd_soc_dai_ops tfa9873_dai_ops = {
++	.set_fmt = tfa9873_set_fmt,
++	.mute_stream = tfa9873_mute,
++	.no_capture_mute = 1,
 +};
 +
-+static struct snd_soc_dai_driver mt6338_dai = {
-+	.name = "mt6338-mtkaif",
-+	.capture = {
-+		.stream_name = "MT6338 Capture",
++static struct snd_soc_dai_driver tfa9873_dai = {
++	.name = "tfa9873-hifi",
++	.playback = {
++		.stream_name = "Playback",
 +		.channels_min = 1,
 +		.channels_max = 2,
 +		.rates = SNDRV_PCM_RATE_48000,
 +		.formats = SNDRV_PCM_FMTBIT_S16_LE | SNDRV_PCM_FMTBIT_S24_LE |
 +			   SNDRV_PCM_FMTBIT_S32_LE,
 +	},
++	.ops = &tfa9873_dai_ops,
 +};
 +
-+static const struct regmap_config mt6338_regmap = {
-+	.reg_bits = 16,
-+	.val_bits = 8,
-+	.reg_format_endian = REGMAP_ENDIAN_BIG,
-+	.max_register = MT6338_AUD_GLOBAL_BIAS,
++static const struct snd_soc_component_driver tfa9873_component = {
++	.dapm_widgets = tfa9873_dapm_widgets,
++	.num_dapm_widgets = ARRAY_SIZE(tfa9873_dapm_widgets),
++	.dapm_routes = tfa9873_dapm_routes,
++	.num_dapm_routes = ARRAY_SIZE(tfa9873_dapm_routes),
++	.use_pmdown_time = 1,
++	.endianness = 1,
 +};
 +
-+static int mt6338_probe(struct i2c_client *client)
++static const struct regmap_config tfa9873_regmap = {
++	.reg_bits = 8,
++	.val_bits = 16,
++	.max_register = 0xff,
++	.val_format_endian = REGMAP_ENDIAN_BIG,
++	.cache_type = REGCACHE_NONE,
++};
++
++/* ---- container parsing ---- */
++
++static const void *cnt_ptr(const struct firmware *fw, u32 desc, u32 len)
 +{
-+	struct device *dev = &client->dev;
-+	struct mt6338 *codec;
-+	unsigned int id;
-+	int ret;
++	u32 ofs = desc & 0xffffff;
 +
-+	codec = devm_kzalloc_obj(dev, *codec);
-+	if (!codec)
-+		return -ENOMEM;
-+
-+	codec->regmap = devm_regmap_init_i2c(client, &mt6338_regmap);
-+	if (IS_ERR(codec->regmap))
-+		return dev_err_probe(dev, PTR_ERR(codec->regmap), "regmap setup failed\n");
-+
-+	ret = regmap_read(codec->regmap, MT6338_SWCID_H, &id);
-+	if (ret)
-+		return dev_err_probe(dev, ret, "cannot read chip ID\n");
-+	if (id != MT6338_SWCID)
-+		return dev_err_probe(dev, -ENODEV, "unexpected chip ID %#x\n", id);
-+
-+	codec->clock = devm_clk_get(dev, NULL);
-+	if (IS_ERR(codec->clock))
-+		return dev_err_probe(dev, PTR_ERR(codec->clock), "cannot get audio oscillator\n");
-+
-+	i2c_set_clientdata(client, codec);
-+	return devm_snd_soc_register_component(dev, &mt6338_component, &mt6338_dai, 1);
++	if (ofs + len > fw->size)
++		return NULL;
++	return fw->data + ofs;
 +}
 +
-+static const struct of_device_id mt6338_of_match[] = {
-+	{ .compatible = "mediatek,mt6338" },
++static const char *cnt_str(const struct firmware *fw, u32 desc)
++{
++	const char *s = cnt_ptr(fw, desc, 1);
++
++	if (!s || !strnlen(s, fw->size - (desc & 0xffffff)))
++		return "";
++	return s;
++}
++
++/* Collect bitfield items of a list, stopping at a "default" marker. */
++static int cnt_collect(struct tfa9873 *tfa, const struct firmware *fw,
++		       const __le32 *items, unsigned int n,
++		       struct tfa_bf **out, unsigned int *num)
++{
++	struct tfa_bf *l;
++	unsigned int i, k = 0;
++
++	l = devm_kcalloc(tfa->dev, n, sizeof(*l), GFP_KERNEL);
++	if (!l)
++		return -ENOMEM;
++
++	for (i = 0; i < n; i++) {
++		u32 d = le32_to_cpu(items[i]);
++		const __le16 *bf;
++
++		if (d >> 24 == DSC_DEFAULT)
++			break;
++		if (d >> 24 != DSC_BITFIELD)
++			continue;
++		bf = cnt_ptr(fw, d, 4);
++		if (!bf)
++			return -EINVAL;
++		l[k].value = le16_to_cpu(bf[0]);
++		l[k].field = le16_to_cpu(bf[1]);
++		k++;
++	}
++	*out = l;
++	*num = k;
++	return 0;
++}
++
++static int tfa9873_parse_container(struct tfa9873 *tfa,
++				   const struct firmware *fw, u8 addr,
++				   const char *profile)
++{
++	const u8 *d = fw->data;
++	unsigned int ndev, i, j;
++
++	/* header: id[2] ver[2] sub[2] size rev... ndev @40, index @46 */
++	if (fw->size < 46 || memcmp(d, "PM", 2))
++		return -EINVAL;
++	ndev = get_unaligned_le16(d + 40);
++
++	for (i = 0; i < ndev; i++) {
++		u32 desc = get_unaligned_le32(d + 46 + 4 * i);
++		const u8 *dev = cnt_ptr(fw, desc, 12);
++		const __le32 *items;
++		unsigned int n;
++		int ret;
++
++		if (!dev || dev[2] != addr)
++			continue;
++		n = dev[0];
++		items = cnt_ptr(fw, desc + 12, 4 * n);
++		if (!items)
++			return -EINVAL;
++
++		ret = cnt_collect(tfa, fw, items, n, &tfa->init,
++				  &tfa->num_init);
++		if (ret)
++			return ret;
++
++		for (j = 0; j < n; j++) {
++			u32 p = le32_to_cpu(items[j]);
++			const u8 *pl = cnt_ptr(fw, p, 8);
++			unsigned int pn;
++
++			if (p >> 24 != DSC_PROFILE || !pl)
++				continue;
++			if (strcmp(cnt_str(fw, get_unaligned_le32(pl + 4)),
++				   profile))
++				continue;
++			pn = pl[0] - 1;
++			if (!cnt_ptr(fw, p + 8, 4 * pn))
++				return -EINVAL;
++			return cnt_collect(tfa, fw, (const __le32 *)(pl + 8),
++					   pn, &tfa->prof, &tfa->num_prof);
++		}
++		dev_warn(tfa->dev, "no profile '%s'\n", profile);
++		return 0;
++	}
++	return -ENODEV;
++}
++
++static int tfa9873_i2c_probe(struct i2c_client *i2c)
++{
++	struct device *dev = &i2c->dev;
++	const char *fw_name = "tfa98xx.cnt", *profile = "speaker";
++	const struct firmware *fw;
++	struct tfa9873 *tfa;
++	unsigned int rev;
++	int ret;
++
++	tfa = devm_kzalloc(dev, sizeof(*tfa), GFP_KERNEL);
++	if (!tfa)
++		return -ENOMEM;
++	tfa->dev = dev;
++	i2c_set_clientdata(i2c, tfa);
++
++	ret = devm_regulator_get_enable_optional(dev, "vddd");
++	if (ret && ret != -ENODEV)
++		return ret;
++
++	tfa->reset = devm_gpiod_get_optional(dev, "reset", GPIOD_OUT_HIGH);
++	if (IS_ERR(tfa->reset))
++		return PTR_ERR(tfa->reset);
++	usleep_range(1000, 2000);
++	gpiod_set_value_cansleep(tfa->reset, 0);
++	usleep_range(5000, 6000);
++
++	tfa->regmap = devm_regmap_init_i2c(i2c, &tfa9873_regmap);
++	if (IS_ERR(tfa->regmap))
++		return PTR_ERR(tfa->regmap);
++
++	ret = regmap_read(tfa->regmap, TFA9873_REVISIONNUMBER, &rev);
++	if (ret)
++		return dev_err_probe(dev, ret, "no response\n");
++	if ((rev & 0xff) != (uintptr_t)of_device_get_match_data(dev))
++		return dev_err_probe(dev, -ENODEV, "unknown revision %#x\n", rev);
++	tfa->rev = rev;
++
++	switch (rev) {
++	case 0x0a74:
++		tfa->opt = tfa9874_a0;
++		tfa->num_opt = ARRAY_SIZE(tfa9874_a0);
++		break;
++	case 0x0b74:
++		tfa->opt = tfa9874_b0;
++		tfa->num_opt = ARRAY_SIZE(tfa9874_b0);
++		break;
++	case 0x0c74:
++		tfa->opt = tfa9874_c0;
++		tfa->num_opt = ARRAY_SIZE(tfa9874_c0);
++		break;
++	}
++
++	of_property_read_string(dev->of_node, "firmware-name", &fw_name);
++	ret = request_firmware(&fw, fw_name, dev);
++	if (ret)
++		return dev_err_probe(dev, ret, "container %s\n", fw_name);
++	ret = tfa9873_parse_container(tfa, fw, i2c->addr, profile);
++	release_firmware(fw);
++	if (ret)
++		return dev_err_probe(dev, ret, "no settings for %#x in %s\n",
++				     i2c->addr, fw_name);
++
++	dev_dbg(dev, "TFA98%02x rev %#x, %u init + %u '%s' settings\n",
++		rev & 0xff, rev,
++		tfa->num_init, tfa->num_prof, profile);
++
++	regmap_write(tfa->regmap, TFA9873_SYS_CTRL0, TFA9873_PWDN);
++
++	return devm_snd_soc_register_component(dev, &tfa9873_component,
++					       &tfa9873_dai, 1);
++}
++
++static const struct of_device_id tfa9873_of_match[] = {
++	{ .compatible = "nxp,tfa9873", .data = (void *)TFA9873_REV },
++	{ .compatible = "nxp,tfa9874", .data = (void *)TFA9874_REV },
 +	{ }
 +};
-+MODULE_DEVICE_TABLE(of, mt6338_of_match);
++MODULE_DEVICE_TABLE(of, tfa9873_of_match);
 +
-+static struct i2c_driver mt6338_driver = {
++static struct i2c_driver tfa9873_i2c_driver = {
 +	.driver = {
-+		.name = "mt6338",
-+		.of_match_table = mt6338_of_match,
++		.name = "tfa9873",
++		.of_match_table = tfa9873_of_match,
 +	},
-+	.probe = mt6338_probe,
++	.probe = tfa9873_i2c_probe,
 +};
-+module_i2c_driver(mt6338_driver);
++module_i2c_driver(tfa9873_i2c_driver);
 +
-+MODULE_DESCRIPTION("MediaTek MT6338 analog microphone codec");
++MODULE_DESCRIPTION("NXP TFA9873 speaker amplifier driver");
 +MODULE_LICENSE("GPL");
 
 -- 
