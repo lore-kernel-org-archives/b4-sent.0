@@ -1,10 +1,10 @@
 From: Enzo Venturi <rx@enzoventuri.com>
-Date: Sun, 13 Dec 2026 17:59:50 -0500
-Subject: [PATCH 3/4] kasan: test shared vmalloc shadow
+Date: Sun, 13 Dec 2026 17:59:51 -0500
+Subject: [PATCH 4/4] selftests/bpf: test arenas with shared KASAN shadow
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261213-kasan-sparse-shadow-v1-3-9d0de5194925@enzoventuri.com>
+Message-Id: <20261213-kasan-sparse-shadow-v1-4-9d0de5194925@enzoventuri.com>
 References: <20261213-kasan-sparse-shadow-v1-0-9d0de5194925@enzoventuri.com>
 In-Reply-To: <20261213-kasan-sparse-shadow-v1-0-9d0de5194925@enzoventuri.com>
 To: Andrey Ryabinin <ryabinin.a.a@gmail.com>, 
@@ -25,492 +25,229 @@ Cc: kasan-dev@googlegroups.com, linux-mm@kvack.org,
  bpf@vger.kernel.org, linux-kselftest@vger.kernel.org, 
  Enzo Venturi <rx@enzoventuri.com>
 X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=openpgp-sha256; l=17080; i=rx@enzoventuri.com;
- h=from:subject:message-id; bh=7BcMdXGFM0rGIWWVi+ju709aVrwYugY7PFQtM5rjSa0=;
- b=owGbwMvMwCUWa2A3rdeuehnjabUkhmx55SmfY327mPIyf+e1NIpXePmzbP29jWGCxJLpZ5Z95
- eMPb77fMZGFQYyLwVJMkeXz90Vus//kT+pteaQEM4eVCWSItEgDAxCwMPDlJuaVGukY6ZlqG+oZ
- Ahk6RgxcnAIw1ZFMDH94oj8dub3zc/ndzvDfUTMyWhb4T3W/cbXK6eS5N4oeqxffZvifX75mSsR
- 6UYOg752x8mdM17YtO7yvsMvvxCJbBUOpoBVcAA==
+X-Developer-Signature: v=1; a=openpgp-sha256; l=5879; i=rx@enzoventuri.com;
+ h=from:subject:message-id; bh=XDYnk3ToQVdXNMs7xPXv0ulvf3gWthJODB+fiIDEeTU=;
+ b=owGbwMvMwCUWa2A3rdeuehnjabUkhmx55Sme2qFGu+4FalolT7VnW2oe7jzvPB/vqw1VN7+xS
+ hbsM6zqmMjCIMbFYCmmyPL5+yK32X/yJ/W2PFKCmcPKBDJEWqSBAQhYGPhyE/NKjXSM9Ey1DfUM
+ gQwdIwYuTgGYapXdjAwfZzfe28udKfpLLtyYZ+3nLYG8XztyV8+Z77LHyFozYmoKwz/FohWn+04
+ sP5DKKNSnWs6sPPObfbDTNl6GG0fXXUlYwMcAAA==
 X-Developer-Key: i=rx@enzoventuri.com; a=openpgp;
  fpr=6610CDB0C745DECA18C5BECAD65DC95183336518
 X-Endpoint-Received: by B4 Relay for rx@enzoventuri.com/default with auth_id=1866
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-Add KUnit tests under Generic KASAN with CONFIG_KASAN_VMALLOC covering
-shared shadow backing for eligible VM_SPARSE reservations: layout and
-fallbacks (VM_SPARSE | VM_ALLOC retaining distinct writable shadow,
-empty-interior fallback, partial-granule tail redzones, guard pages, and
-VM_NO_GUARD), cross-reservation isolation and local/remote CPU poisoning
-while reservations remain live, neighbor survival across teardown and
-purge, and mapping/owner reference release verified via explicit page
-pins after vm_unmap_aliases() without post-free shadow accesses or VA
-reuse assumptions.
+Add a serial BPF selftest covering two concurrent arenas with user mmap
+accesses across boundary and interior shadow buckets, kfunc reads and
+writes on allocated pages, scratch-page recovery on an unpopulated
+interior offset (64 pages past allocation), and page free/reallocation
+reuse under shared KASAN shadow backing.
+
+Keep the test serial and limited to two concurrent arenas so it stays
+within memory limits when shared shadow is unavailable, and skip when
+BPF arenas are unsupported.
 
 Signed-off-by: Enzo Venturi <rx@enzoventuri.com>
 ---
- mm/kasan/kasan_test_c.c | 424 ++++++++++++++++++++++++++++++++++++++++++++++++
- 1 file changed, 424 insertions(+)
+ .../selftests/bpf/prog_tests/arena_shadow.c        | 118 +++++++++++++++++++++
+ tools/testing/selftests/bpf/progs/arena_shadow.c   |  66 ++++++++++++
+ 2 files changed, 184 insertions(+)
 
-diff --git a/mm/kasan/kasan_test_c.c b/mm/kasan/kasan_test_c.c
-index 3c9ffee80..71cf59cb4 100644
---- a/mm/kasan/kasan_test_c.c
-+++ b/mm/kasan/kasan_test_c.c
-@@ -9,6 +9,8 @@
- 
- #include <kunit/test.h>
- #include <linux/bitops.h>
-+#include <linux/cacheinfo.h>
-+#include <linux/cpumask.h>
- #include <linux/delay.h>
- #include <linux/io.h>
- #include <linux/kasan.h>
-@@ -21,10 +23,12 @@
- #include <linux/random.h>
- #include <linux/set_memory.h>
- #include <linux/slab.h>
-+#include <linux/smp.h>
- #include <linux/string.h>
- #include <linux/tracepoint.h>
- #include <linux/uaccess.h>
- #include <linux/vmalloc.h>
-+#include <linux/workqueue.h>
- #include <trace/events/printk.h>
- 
- #include <asm/page.h>
-@@ -2054,6 +2058,419 @@ static void vmalloc_oob(struct kunit *test)
- 	 */
- }
- 
-+#if !defined(MODULE) && defined(CONFIG_KASAN_GENERIC) && \
-+	defined(CONFIG_KASAN_VMALLOC) && !defined(CONFIG_UML)
-+static bool shadow_pte_info(unsigned long addr, bool *is_ro, unsigned long *pfn)
+diff --git a/tools/testing/selftests/bpf/prog_tests/arena_shadow.c b/tools/testing/selftests/bpf/prog_tests/arena_shadow.c
+new file mode 100644
+index 000000000..0f526ebf4
+--- /dev/null
++++ b/tools/testing/selftests/bpf/prog_tests/arena_shadow.c
+@@ -0,0 +1,118 @@
++// SPDX-License-Identifier: GPL-2.0
++
++#include <sys/mman.h>
++#include <test_progs.h>
++#ifndef PAGE_SIZE /* on some archs it comes in sys/user.h */
++#include <unistd.h>
++#define PAGE_SIZE getpagesize()
++#endif
++
++#include "arena_shadow.skel.h"
++
++/*
++ * Verify two concurrent BPF arenas with user mmap and page accesses spanning
++ * both boundary pages and multiple shared-shadow interior buckets.
++ */
++static void test_basic_lifecycle(void)
 +{
-+	unsigned long shadow = (unsigned long)kasan_mem_to_shadow((void *)addr);
-+	pgd_t *pgdp = pgd_offset_k(shadow);
-+	p4d_t *p4dp;
-+	pud_t *pudp;
-+	pmd_t *pmdp;
-+	pte_t *ptep, pte;
-+
-+	if (pgd_none(*pgdp))
-+		return false;
-+	p4dp = p4d_offset(pgdp, shadow);
-+	if (p4d_none(*p4dp))
-+		return false;
-+	pudp = pud_offset(p4dp, shadow);
-+	if (pud_none(*pudp) || pud_leaf(*pudp))
-+		return false;
-+	pmdp = pmd_offset(pudp, shadow);
-+	if (pmd_none(*pmdp) || pmd_leaf(*pmdp))
-+		return false;
-+	ptep = pte_offset_kernel(pmdp, shadow);
-+	pte = ptep_get(ptep);
-+	if (pte_none(pte))
-+		return false;
-+	if (is_ro)
-+		*is_ro = !pte_write(pte);
-+	if (pfn)
-+		*pfn = pte_pfn(pte);
-+	return true;
-+}
-+
-+static void expect_shadow_ro(struct kunit *test, unsigned long addr,
-+			     bool expect_ro, unsigned long *pfn)
-+{
-+	bool is_ro = !expect_ro;
-+
-+	KUNIT_ASSERT_TRUE(test, shadow_pte_info(addr, &is_ro, pfn));
-+	KUNIT_ASSERT_EQ(test, is_ro, expect_ro);
-+}
-+
-+static void expect_kasan_read_fail(struct kunit *test, unsigned long addr)
-+{
-+	KUNIT_EXPECT_KASAN_FAIL(test,
-+				kasan_int_result = kasan_check_read((void *)addr, 1));
-+	KUNIT_EXPECT_FALSE(test, kasan_int_result);
-+}
-+
-+static void vmalloc_kasan_shared_shadow_layout(struct kunit *test)
-+{
-+	const unsigned long gran = KASAN_MEMORY_PER_SHADOW_PAGE;
-+	unsigned long addr, req, u_start, u_end, nr_interior;
-+	unsigned long pfn0, pfn1;
-+	struct vm_struct *area;
-+	struct page *page;
-+
-+	if (cpu_dcache_is_aliasing())
-+		kunit_skip(test, "Shared shadow disabled on aliasing D-cache");
-+
-+	/* VM_SPARSE | VM_ALLOC retains ordinary writable shadow with distinct pages. */
-+	area = get_vm_area(3 * gran, VM_SPARSE | VM_ALLOC);
-+	KUNIT_ASSERT_NOT_ERR_OR_NULL(test, area);
-+	u_start = ALIGN((unsigned long)area->addr, gran);
-+	expect_shadow_ro(test, u_start, false, &pfn0);
-+	expect_shadow_ro(test, u_start + gran, false, &pfn1);
-+	KUNIT_EXPECT_NE(test, pfn0, pfn1);
-+	free_vm_area(area);
-+
-+	/* Small VM_SPARSE (empty interior) falls back to ordinary writable shadow. */
-+	area = get_vm_area(PAGE_SIZE, VM_SPARSE);
-+	KUNIT_ASSERT_NOT_ERR_OR_NULL(test, area);
-+	addr = (unsigned long)area->addr;
-+	expect_shadow_ro(test, addr, false, NULL);
-+	expect_shadow_ro(test, addr + PAGE_SIZE, false, NULL);
-+	KUNIT_EXPECT_TRUE(test, kasan_check_read((void *)addr, 1));
-+	expect_kasan_read_fail(test, addr + PAGE_SIZE);
-+	free_vm_area(area);
-+
-+	/* Partial-granule tail redzone and guard page diagnostics. */
-+	req = 3 * gran + PAGE_SIZE / 2 - 5;
-+	area = get_vm_area(req, VM_SPARSE);
-+	KUNIT_ASSERT_NOT_ERR_OR_NULL(test, area);
-+	addr = (unsigned long)area->addr;
-+	u_start = ALIGN(addr, gran);
-+	u_end = ALIGN_DOWN(addr + req, gran);
-+	KUNIT_ASSERT_GE(test, u_end - u_start, 2 * gran);
-+	if (u_start > addr)
-+		expect_shadow_ro(test, addr, false, NULL);
-+	expect_shadow_ro(test, u_start, true, &pfn0);
-+	expect_shadow_ro(test, u_end - gran, true, &pfn1);
-+	KUNIT_EXPECT_EQ(test, pfn0, pfn1);
-+	expect_shadow_ro(test, u_end, false, NULL);
-+	expect_shadow_ro(test, addr + PAGE_ALIGN(req), false, NULL);
-+
-+	page = alloc_page(GFP_KERNEL);
-+	KUNIT_ASSERT_NOT_ERR_OR_NULL(test, page);
-+	{
-+		unsigned long tail_page = addr + ALIGN_DOWN(req, PAGE_SIZE);
-+		char *buf = area->addr;
-+
-+		KUNIT_ASSERT_EQ(test,
-+				vm_area_map_pages(area, tail_page,
-+						  tail_page + PAGE_SIZE, &page),
-+				0);
-+		OPTIMIZER_HIDE_VAR(buf);
-+		buf[req - 1] = 0x5a;
-+		KUNIT_EXPECT_EQ(test, buf[req - 1], (char)0x5a);
-+		KUNIT_EXPECT_KASAN_FAIL(test,
-+					kasan_int_result = ((volatile char *)buf)[req]);
-+		expect_kasan_read_fail(test, addr + PAGE_ALIGN(req));
-+		vm_area_unmap_pages(area, tail_page, tail_page + PAGE_SIZE);
-+	}
-+	__free_page(page);
-+	free_vm_area(area);
-+
-+	/* VM_NO_GUARD preserves requested size and backs interior with one RO page. */
-+	area = get_vm_area(4 * gran, VM_SPARSE | VM_NO_GUARD);
-+	KUNIT_ASSERT_NOT_ERR_OR_NULL(test, area);
-+	addr = (unsigned long)area->addr;
-+	KUNIT_EXPECT_EQ(test, area->size, 4 * gran);
-+	u_start = ALIGN(addr, gran);
-+	u_end = ALIGN_DOWN(addr + 4 * gran, gran);
-+	nr_interior = (u_end - u_start) / gran;
-+	KUNIT_ASSERT_GE(test, nr_interior, 3UL);
-+	expect_shadow_ro(test, u_start, true, &pfn0);
-+	expect_shadow_ro(test, u_end - gran, true, &pfn1);
-+	KUNIT_EXPECT_EQ(test, pfn0, pfn1);
-+	KUNIT_EXPECT_GE(test, page_ref_count(pfn_to_page(pfn0)),
-+			(int)(nr_interior + 1));
-+	KUNIT_EXPECT_EQ(test, READ_ONCE(*(u8 *)kasan_mem_to_shadow((void *)u_start)), 0);
-+	free_vm_area(area);
-+	vm_unmap_aliases();
-+}
-+
-+struct shared_remote_check {
-+	struct work_struct work;
-+	unsigned long poison_a1;
-+	unsigned long poison_a2;
-+	unsigned long live_b;
-+	u8 shadow_a1;
-+	u8 shadow_a2;
-+	bool check_a1;
-+	bool check_b;
-+};
-+
-+static void shared_remote_check_work(struct work_struct *work)
-+{
-+	struct shared_remote_check *c =
-+		container_of(work, struct shared_remote_check, work);
-+
-+	c->shadow_a1 = READ_ONCE(*(u8 *)kasan_mem_to_shadow((void *)c->poison_a1));
-+	c->shadow_a2 = READ_ONCE(*(u8 *)kasan_mem_to_shadow((void *)c->poison_a2));
-+	c->check_b = kasan_check_read((void *)c->live_b, 1);
-+	c->check_a1 = kasan_check_read((void *)c->poison_a1, 1);
-+}
-+
-+static void run_shared_remote_check(int cpu, struct shared_remote_check *rc)
-+{
-+	schedule_work_on(cpu, &rc->work);
-+	flush_work(&rc->work);
-+}
-+
-+static void vmalloc_kasan_shared_shadow_poisoning(struct kunit *test)
-+{
-+	const unsigned long gran = KASAN_MEMORY_PER_SHADOW_PAGE;
-+	const unsigned long early_pfn = PFN_DOWN(__pa_symbol(kasan_early_shadow_page));
-+	unsigned long a_start, a_end, b_start, b_end;
-+	unsigned long a_first, a_last, b_first, b_last;
-+	unsigned long pfn_a1, pfn_a2, pfn_b1, pfn_b2;
-+	struct vm_struct *area_a, *area_b;
-+	struct page *page_a, *poisoned, *data_page;
-+	unsigned long nr_a, nr_b;
-+	int cur_cpu, remote_cpu;
-+
-+	if (cpu_dcache_is_aliasing())
-+		kunit_skip(test, "Shared shadow disabled on aliasing D-cache");
-+
-+	area_a = get_vm_area(4 * gran, VM_SPARSE);
-+	KUNIT_ASSERT_NOT_ERR_OR_NULL(test, area_a);
-+	area_b = get_vm_area(4 * gran, VM_SPARSE);
-+	KUNIT_ASSERT_NOT_ERR_OR_NULL(test, area_b);
-+
-+	a_start = ALIGN((unsigned long)area_a->addr, gran);
-+	a_end = ALIGN_DOWN((unsigned long)area_a->addr + 4 * gran, gran);
-+	b_start = ALIGN((unsigned long)area_b->addr, gran);
-+	b_end = ALIGN_DOWN((unsigned long)area_b->addr + 4 * gran, gran);
-+	nr_a = (a_end - a_start) / gran;
-+	nr_b = (b_end - b_start) / gran;
-+	KUNIT_ASSERT_GE(test, nr_a, 3UL);
-+	KUNIT_ASSERT_GE(test, nr_b, 3UL);
-+
-+	a_first = a_start;
-+	a_last = a_end - gran;
-+	b_first = b_start;
-+	b_last = b_end - gran;
-+
-+	/* Each reservation shares one private RO page; A and B never share. */
-+	expect_shadow_ro(test, a_first, true, &pfn_a1);
-+	expect_shadow_ro(test, a_last, true, &pfn_a2);
-+	KUNIT_EXPECT_EQ(test, pfn_a1, pfn_a2);
-+	KUNIT_EXPECT_NE(test, pfn_a1, early_pfn);
-+
-+	expect_shadow_ro(test, b_first, true, &pfn_b1);
-+	expect_shadow_ro(test, b_last, true, &pfn_b2);
-+	KUNIT_EXPECT_EQ(test, pfn_b1, pfn_b2);
-+	KUNIT_EXPECT_NE(test, pfn_b1, early_pfn);
-+	KUNIT_EXPECT_NE(test, pfn_a1, pfn_b1);
-+
-+	/* Pin A's backing page so reclamation can be verified safely after purge. */
-+	page_a = pfn_to_page(pfn_a1);
-+	get_page(page_a);
-+	KUNIT_EXPECT_GE(test, page_ref_count(page_a), (int)(nr_a + 2));
-+	KUNIT_EXPECT_GE(test, page_ref_count(pfn_to_page(pfn_b1)),
-+			(int)(nr_b + 1));
-+
-+	/* Active interior allows instrumented access. */
-+	data_page = alloc_page(GFP_KERNEL);
-+	KUNIT_ASSERT_NOT_ERR_OR_NULL(test, data_page);
-+	KUNIT_ASSERT_EQ(test,
-+			vm_area_map_pages(area_a, a_first, a_first + PAGE_SIZE,
-+					  &data_page),
-+			0);
-+	WRITE_ONCE(*(char *)a_first, 0x3c);
-+	KUNIT_EXPECT_EQ(test, READ_ONCE(*(char *)a_first), (char)0x3c);
-+	KUNIT_EXPECT_TRUE(test, kasan_check_read((void *)b_first, 1));
-+	vm_area_unmap_pages(area_a, a_first, a_first + PAGE_SIZE);
-+	__free_page(data_page);
-+
-+	/*
-+	 * Poison A while it is still live so its shadow mappings have a
-+	 * guaranteed lifetime and cannot race with asynchronous lazy purge.
-+	 */
-+	poisoned = kasan_poison_vmalloc_shared(area_a->addr,
-+					       get_vm_area_size(area_a),
-+					       area_a->requested_size);
-+	KUNIT_EXPECT_PTR_EQ(test, poisoned, page_a);
-+	KUNIT_EXPECT_EQ(test,
-+			READ_ONCE(*(u8 *)kasan_mem_to_shadow((void *)a_first)),
-+			(u8)KASAN_VMALLOC_INVALID);
-+	KUNIT_EXPECT_EQ(test,
-+			READ_ONCE(*(u8 *)kasan_mem_to_shadow((void *)a_last)),
-+			(u8)KASAN_VMALLOC_INVALID);
-+
-+	expect_kasan_read_fail(test, a_first);
-+	expect_kasan_read_fail(test, a_last);
-+	KUNIT_EXPECT_KASAN_FAIL(test,
-+				kasan_int_result = kasan_check_write((void *)a_first, 1));
-+	KUNIT_EXPECT_FALSE(test, kasan_int_result);
-+
-+	/* Reservation B remains completely unpoisoned. */
-+	KUNIT_EXPECT_EQ(test,
-+			READ_ONCE(*(u8 *)kasan_mem_to_shadow((void *)b_first)), 0);
-+	KUNIT_EXPECT_EQ(test,
-+			READ_ONCE(*(u8 *)kasan_mem_to_shadow((void *)b_last)), 0);
-+	KUNIT_EXPECT_TRUE(test, kasan_check_read((void *)b_first, 1));
-+	KUNIT_EXPECT_TRUE(test, kasan_check_read((void *)b_last, 1));
-+
-+	/* Remote CPU must observe A poisoned and B live. */
-+	cur_cpu = get_cpu();
-+	remote_cpu = cpumask_any_but(cpu_online_mask, cur_cpu);
-+	put_cpu();
-+	if (remote_cpu < nr_cpu_ids) {
-+		struct shared_remote_check rc = {
-+			.poison_a1 = a_first,
-+			.poison_a2 = a_last,
-+			.live_b = b_first,
-+		};
-+
-+		INIT_WORK_ONSTACK(&rc.work, shared_remote_check_work);
-+		KUNIT_EXPECT_KASAN_FAIL(test,
-+					run_shared_remote_check(remote_cpu, &rc));
-+		destroy_work_on_stack(&rc.work);
-+		KUNIT_EXPECT_EQ(test, rc.shadow_a1, (u8)KASAN_VMALLOC_INVALID);
-+		KUNIT_EXPECT_EQ(test, rc.shadow_a2, (u8)KASAN_VMALLOC_INVALID);
-+		KUNIT_EXPECT_TRUE(test, rc.check_b);
-+		KUNIT_EXPECT_FALSE(test, rc.check_a1);
-+	}
-+
-+	/* Freeing and purging A drops all mapping refs and the owner ref. */
-+	free_vm_area(area_a);
-+	vm_unmap_aliases();
-+	KUNIT_EXPECT_EQ(test, page_ref_count(page_a), 1);
-+	put_page(page_a);
-+
-+	/* Reservation B remains intact after A is purged. */
-+	expect_shadow_ro(test, b_first, true, &pfn_b2);
-+	KUNIT_EXPECT_EQ(test, pfn_b1, pfn_b2);
-+	KUNIT_EXPECT_TRUE(test, kasan_check_read((void *)b_first, 1));
-+
-+	free_vm_area(area_b);
-+	vm_unmap_aliases();
-+}
-+
-+static void vmalloc_kasan_shared_shadow_neighbors(struct kunit *test)
-+{
-+	const unsigned long gran = KASAN_MEMORY_PER_SHADOW_PAGE;
-+	unsigned long pfn1, pfn2, surv_pfn;
-+	struct vm_struct *first, *second;
-+	size_t ord_req = PAGE_SIZE / 2 - 5;
-+	char *ord;
-+
-+	if (cpu_dcache_is_aliasing())
-+		kunit_skip(test, "Shared shadow disabled on aliasing D-cache");
-+
-+	/* Ordinary vmalloc redzone survives sparse shared-shadow teardown and purge. */
-+	ord = vmalloc(ord_req);
-+	KUNIT_ASSERT_NOT_ERR_OR_NULL(test, ord);
-+	OPTIMIZER_HIDE_VAR(ord);
-+
-+	first = get_vm_area(3 * gran, VM_SPARSE);
-+	KUNIT_ASSERT_NOT_ERR_OR_NULL(test, first);
-+	expect_shadow_ro(test, (unsigned long)ord, false, NULL);
-+	expect_shadow_ro(test, ALIGN((unsigned long)first->addr, gran), true, NULL);
-+
-+	KUNIT_EXPECT_KASAN_FAIL(test, ((volatile char *)ord)[ord_req]);
-+	free_vm_area(first);
-+	vm_unmap_aliases();
-+	KUNIT_EXPECT_KASAN_FAIL(test, ((volatile char *)ord)[ord_req]);
-+	vfree(ord);
-+	vm_unmap_aliases();
-+
-+	/* Two sparse shared-shadow reservations survive teardown in either order. */
-+	for (int free_first = 0; free_first < 2; free_first++) {
-+		unsigned long u1, u2;
-+
-+		first = get_vm_area(3 * gran + PAGE_SIZE, VM_SPARSE);
-+		KUNIT_ASSERT_NOT_ERR_OR_NULL(test, first);
-+		second = get_vm_area(3 * gran + PAGE_SIZE, VM_SPARSE);
-+		KUNIT_ASSERT_NOT_ERR_OR_NULL(test, second);
-+
-+		u1 = ALIGN((unsigned long)first->addr, gran);
-+		u2 = ALIGN((unsigned long)second->addr, gran);
-+		expect_shadow_ro(test, u1, true, &pfn1);
-+		expect_shadow_ro(test, u2, true, &pfn2);
-+		KUNIT_EXPECT_NE(test, pfn1, pfn2);
-+
-+		if (free_first) {
-+			free_vm_area(first);
-+			vm_unmap_aliases();
-+			expect_shadow_ro(test, u2, true, &surv_pfn);
-+			KUNIT_EXPECT_EQ(test, surv_pfn, pfn2);
-+			KUNIT_EXPECT_TRUE(test, kasan_check_read(second->addr, 1));
-+			KUNIT_EXPECT_TRUE(test, kasan_check_read((void *)u2, 1));
-+			free_vm_area(second);
-+		} else {
-+			free_vm_area(second);
-+			vm_unmap_aliases();
-+			expect_shadow_ro(test, u1, true, &surv_pfn);
-+			KUNIT_EXPECT_EQ(test, surv_pfn, pfn1);
-+			KUNIT_EXPECT_TRUE(test, kasan_check_read(first->addr, 1));
-+			KUNIT_EXPECT_TRUE(test, kasan_check_read((void *)u1, 1));
-+			free_vm_area(first);
-+		}
-+		vm_unmap_aliases();
-+	}
-+}
-+
-+static void vmalloc_kasan_shared_shadow_lifecycle(struct kunit *test)
-+{
-+	const unsigned long gran = KASAN_MEMORY_PER_SHADOW_PAGE;
-+	struct vm_struct *areas[4];
-+	struct page *pages[4];
-+	unsigned long pfns[4];
++	const int nr_arenas = 2;
++	const size_t nr_pages = 128;
++	const size_t offsets[] = { 0, 1, 16, 64, 127 };
++	int fds[2] = { -1, -1 };
++	void *maps[2] = { MAP_FAILED, MAP_FAILED };
++	size_t map_sz = nr_pages * PAGE_SIZE;
 +	int i, j;
 +
-+	if (cpu_dcache_is_aliasing())
-+		kunit_skip(test, "Shared shadow disabled on aliasing D-cache");
++	for (i = 0; i < nr_arenas; i++) {
++		LIBBPF_OPTS(bpf_map_create_opts, opts,
++			    .map_flags = BPF_F_MMAPABLE,
++		);
 +
-+	/* Batched multi-reservation purge releases every owner and mapping ref. */
-+	for (i = 0; i < ARRAY_SIZE(areas); i++) {
-+		unsigned long interior;
++		fds[i] = bpf_map_create(BPF_MAP_TYPE_ARENA, NULL, 0, 0,
++					nr_pages, &opts);
++		if (fds[i] == -EOPNOTSUPP) {
++			test__skip();
++			goto cleanup;
++		}
++		if (!ASSERT_GE(fds[i], 0, "arena_create"))
++			goto cleanup;
 +
-+		areas[i] = get_vm_area(3 * gran, VM_SPARSE);
-+		KUNIT_ASSERT_NOT_ERR_OR_NULL(test, areas[i]);
-+		interior = ALIGN((unsigned long)areas[i]->addr, gran);
-+		expect_shadow_ro(test, interior, true, &pfns[i]);
-+		for (j = 0; j < i; j++)
-+			KUNIT_EXPECT_NE(test, pfns[i], pfns[j]);
-+		pages[i] = pfn_to_page(pfns[i]);
-+		get_page(pages[i]);
++		maps[i] = mmap(NULL, map_sz, PROT_READ | PROT_WRITE,
++			       MAP_SHARED, fds[i], 0);
++		if (!ASSERT_NEQ(maps[i], MAP_FAILED, "arena_mmap"))
++			goto cleanup;
++
++		for (j = 0; j < ARRAY_SIZE(offsets); j++) {
++			__u64 *p = (__u64 *)((char *)maps[i] +
++					     offsets[j] * PAGE_SIZE);
++			__u64 val = 0x1000ULL + ((__u64)i << 16) + offsets[j];
++
++			WRITE_ONCE(*p, val);
++			ASSERT_EQ(READ_ONCE(*p), val, "arena_rw");
++		}
 +	}
-+	for (i = 0; i < ARRAY_SIZE(areas); i++)
-+		free_vm_area(areas[i]);
-+	vm_unmap_aliases();
-+	for (i = 0; i < ARRAY_SIZE(areas); i++) {
-+		KUNIT_EXPECT_EQ(test, page_ref_count(pages[i]), 1);
-+		put_page(pages[i]);
-+	}
 +
-+	/* Repeated create/remove/purge cycles release backing pages cleanly. */
-+	for (i = 0; i < 8; i++) {
-+		struct vm_struct *area;
-+		unsigned long u_start, u_end, nr, pfn;
-+		struct page *page;
-+
-+		area = get_vm_area(3 * gran, VM_SPARSE);
-+		KUNIT_ASSERT_NOT_ERR_OR_NULL(test, area);
-+		u_start = ALIGN((unsigned long)area->addr, gran);
-+		u_end = ALIGN_DOWN((unsigned long)area->addr + 3 * gran, gran);
-+		nr = (u_end - u_start) / gran;
-+		expect_shadow_ro(test, u_start, true, &pfn);
-+		page = pfn_to_page(pfn);
-+		get_page(page);
-+		KUNIT_EXPECT_GE(test, page_ref_count(page), (int)(nr + 2));
-+		free_vm_area(area);
-+		vm_unmap_aliases();
-+		KUNIT_EXPECT_EQ(test, page_ref_count(page), 1);
-+		put_page(page);
++cleanup:
++	for (i = 0; i < nr_arenas; i++) {
++		if (maps[i] != MAP_FAILED)
++			munmap(maps[i], map_sz);
++		if (fds[i] >= 0)
++			close(fds[i]);
 +	}
 +}
-+#endif /* !MODULE && CONFIG_KASAN_GENERIC && CONFIG_KASAN_VMALLOC && !CONFIG_UML */
 +
- static void vmap_tags(struct kunit *test)
- {
- 	char *p_ptr, *v_ptr;
-@@ -2409,6 +2826,13 @@ static struct kunit_case kasan_kunit_test_cases[] = {
- 	KUNIT_CASE_SLOW(kasan_atomics),
- 	KUNIT_CASE(vmalloc_helpers_tags),
- 	KUNIT_CASE(vmalloc_oob),
-+#if !defined(MODULE) && defined(CONFIG_KASAN_GENERIC) && \
-+	defined(CONFIG_KASAN_VMALLOC) && !defined(CONFIG_UML)
-+	KUNIT_CASE(vmalloc_kasan_shared_shadow_layout),
-+	KUNIT_CASE(vmalloc_kasan_shared_shadow_poisoning),
-+	KUNIT_CASE(vmalloc_kasan_shared_shadow_neighbors),
-+	KUNIT_CASE(vmalloc_kasan_shared_shadow_lifecycle),
++/*
++ * Verify kfunc reads/writes on allocated arena pages, scratch-page recovery on
++ * an unpopulated interior offset, and page allocation/free reuse.
++ */
++static void test_kfunc_shared_shadow(void)
++{
++	struct bpf_test_run_opts opts = { .sz = sizeof(opts) };
++	struct arena_shadow *skel;
++	int err;
++
++#if !defined(__x86_64__) && !defined(__aarch64__)
++	test__skip();
++	return;
 +#endif
- 	KUNIT_CASE(vmap_tags),
- 	KUNIT_CASE(vm_map_ram_tags),
- 	KUNIT_CASE(match_all_not_assigned),
++	if (!env.has_testmod) {
++		test__skip();
++		return;
++	}
++
++	skel = arena_shadow__open();
++	if (!ASSERT_OK_PTR(skel, "open"))
++		return;
++
++	err = bpf_program__set_autoload(skel->progs.kfunc_shared_shadow, true);
++	if (!ASSERT_OK(err, "autoload"))
++		goto out;
++
++	err = arena_shadow__load(skel);
++	if (err == -EOPNOTSUPP) {
++		test__skip();
++		goto out;
++	}
++	if (!ASSERT_OK(err, "load"))
++		goto out;
++
++	err = bpf_prog_test_run_opts(bpf_program__fd(skel->progs.kfunc_shared_shadow),
++				     &opts);
++	if (!ASSERT_OK(err, "kfunc_run"))
++		goto out;
++	if (skel->bss->skip)
++		test__skip();
++	else
++		ASSERT_OK(opts.retval, "kfunc_ret");
++
++out:
++	arena_shadow__destroy(skel);
++}
++
++void serial_test_arena_shadow(void)
++{
++	if (test__start_subtest("basic_lifecycle"))
++		test_basic_lifecycle();
++	if (test__start_subtest("kfunc_shared_shadow"))
++		test_kfunc_shared_shadow();
++}
+diff --git a/tools/testing/selftests/bpf/progs/arena_shadow.c b/tools/testing/selftests/bpf/progs/arena_shadow.c
+new file mode 100644
+index 000000000..bb0da7f3f
+--- /dev/null
++++ b/tools/testing/selftests/bpf/progs/arena_shadow.c
+@@ -0,0 +1,66 @@
++// SPDX-License-Identifier: GPL-2.0
++
++#define BPF_NO_KFUNC_PROTOTYPES
++#include <vmlinux.h>
++#include <bpf/bpf_helpers.h>
++#include "bpf_experimental.h"
++#include <bpf_arena_common.h>
++
++extern __u64 bpf_kfunc_arena_arg_test(__u64 *val__arena) __weak __ksym;
++
++struct {
++	__uint(type, BPF_MAP_TYPE_ARENA);
++	__uint(map_flags, BPF_F_MMAPABLE);
++	__uint(max_entries, 128);
++#ifdef __TARGET_ARCH_arm64
++	__ulong(map_extra, 0x1ull << 32);
++#else
++	__ulong(map_extra, 0x1ull << 44);
++#endif
++} arena SEC(".maps");
++
++bool skip;
++volatile u64 stash;
++
++SEC("?syscall")
++int kfunc_shared_shadow(void *ctx)
++{
++#ifdef __BPF_FEATURE_ADDR_SPACE_CAST
++	u64 __arena *val;
++	u64 old;
++
++	val = bpf_arena_alloc_pages(&arena, NULL, 1, NUMA_NO_NODE, 0);
++	if (!val)
++		return 1;
++
++	*val = 0x55;
++	old = bpf_kfunc_arena_arg_test((u64 *)val);
++	if (old != 0x55 || *val != 0x56) {
++		bpf_arena_free_pages(&arena, val, 1);
++		return 2;
++	}
++
++	/* Unpopulated interior offset must pass KASAN and recover via scratch. */
++	stash = (u64)val + 64ULL * PAGE_SIZE;
++	bpf_kfunc_arena_arg_test((u64 *)stash);
++
++	/* Release and reallocate to verify allocation/free lifecycle. */
++	bpf_arena_free_pages(&arena, val, 1);
++
++	val = bpf_arena_alloc_pages(&arena, NULL, 1, NUMA_NO_NODE, 0);
++	if (!val)
++		return 3;
++	*val = 0xaa;
++	old = bpf_kfunc_arena_arg_test((u64 *)val);
++	bpf_arena_free_pages(&arena, val, 1);
++	if (old != 0xaa)
++		return 4;
++
++	return 0;
++#else
++	skip = true;
++	return 0;
++#endif
++}
++
++char _license[] SEC("license") = "GPL";
 
 -- 
 2.56.1
