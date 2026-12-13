@@ -1,14 +1,13 @@
 From: Venkat Yadlapati <venkat.yadlapati@yahoo.com>
-Subject: [PATCH 0/2] media: mediatek: vcodec: Encoder fixes
-Date: Sun, 13 Dec 2026 14:03:09 +0530
-Message-Id: <20261213-aries-vcodec-fixes-v1-0-912e71c0e397@yahoo.com>
+Date: Sun, 13 Dec 2026 14:03:10 +0530
+Subject: [PATCH 1/2] media: mediatek: vcodec: Fix the default encoder frame
+ rate
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-X-B4-Tracking: v=1; b=H4sIAAAAAAAC/yXMTQqAIBAG0KvErBNSwUVXiRY6TjUtKrQikO7eV
- MvH91MgU2LK0FYFEp2ceV0Euq4AJ7+MpDiKwTTGaaOt8m9dnbhGQjXwJQhuCGTRRu8syHBL9AW
- y6/rf+Qgz4f4+wX0/2us3B3YAAAA=
-X-Change-ID: 20261213-aries-vcodec-fixes-b6fbe3c3da63
+Message-Id: <20261213-aries-vcodec-fixes-v1-1-912e71c0e397@yahoo.com>
+References: <20261213-aries-vcodec-fixes-v1-0-912e71c0e397@yahoo.com>
+In-Reply-To: <20261213-aries-vcodec-fixes-v1-0-912e71c0e397@yahoo.com>
 To: Tiffany Lin <tiffany.lin@mediatek.com>, 
  Andrew-CT Chen <andrew-ct.chen@mediatek.com>, 
  Yunfei Dong <yunfei.dong@mediatek.com>, 
@@ -22,41 +21,42 @@ Cc: Mauro Carvalho Chehab <mchehab+huawei@kernel.org>,
  linux-arm-kernel@lists.infradead.org, linux-mediatek@lists.infradead.org, 
  phone-devel@vger.kernel.org, Venkat Yadlapati <venkat.yadlapati@yahoo.com>
 X-Mailer: b4 0.15.2
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1797150789; l=1079;
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1797150789; l=1324;
  i=venkat.yadlapati@yahoo.com; s=20261023; h=from:subject:message-id;
- bh=sgDXqbab+DR2Mrd+G0XAxzbr17ksR0zHOpc6upbWF7U=;
- b=XSJezSg0QcGqNAnf5EpAR2ntUJFo66z5jEiD0usTmKxCMiyeSrUUyR1dKjKy2zlAdBXP+jA/9
- gJkaGf5+JVGCSV1pfgXPur3Kjf7NV2H9CyTih4iGyX1qSBVD7aWp9gG
+ bh=TlM9Wos7pLdbX2on898HgpMhKgPGKK2TF7Zdbsjm1G0=;
+ b=4XLyiZ4DIShpqkwPvsyAKSSW0cT6ObE9eyv0yTDYkiWava50TE/sWUC7OL1RjpjAzKUuLZJ6i
+ 7zlZvp68wqFAoOzr/3+6HjCAZC50wRJ0EqVpflVZj82HO7sHVqYojmF
 X-Developer-Key: i=venkat.yadlapati@yahoo.com; a=ed25519;
  pk=e8KStCtEMvUP1Se/riB/KVnDAQFEVR2Dw2PcuA8/eME=
 X-Endpoint-Received: by B4 Relay for venkat.yadlapati@yahoo.com/20261023 with auth_id=1303
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-Two encoder fixes found while adding the MT6983 VCP encoder: the default
-frame rate is inverted, and the first job after the H.264 header skips
-the parameter changes of its buffer, and is queued even when the header
-fails.
+The default frame rate is set from the default time per frame without
+inverting it: the encoder starts at 1001/30000 frames per second
+instead of 30000/1001, until userspace sets a frame rate.
 
-The second patch also changes the behaviour of the MT81xx encoders. I
-could only test it on MT6983 (OnePlus Pad), so testing on a Chromebook
-would be welcome.
-
-I used an LLM-based coding assistant to help write and split these
-patches. I reviewed every change and tested them on the OnePlus Pad.
-
+Fixes: 7ee20328e470 ("media: mtk-vcodec: venc: set default time per frame")
 Signed-off-by: Venkat Yadlapati <venkat.yadlapati@yahoo.com>
 ---
-Venkat Yadlapati (2):
-      media: mediatek: vcodec: Fix the default encoder frame rate
-      media: mediatek: vcodec: Fix the first job after the H.264 header
+ drivers/media/platform/mediatek/vcodec/encoder/mtk_vcodec_enc.c | 4 ++--
+ 1 file changed, 2 insertions(+), 2 deletions(-)
 
- .../media/platform/mediatek/vcodec/encoder/mtk_vcodec_enc.c  | 12 +++++-------
- 1 file changed, 5 insertions(+), 7 deletions(-)
----
-base-commit: b9e6e52465c9671bf006314041a9f8fd5277f9b1
-change-id: 20261213-aries-vcodec-fixes-b6fbe3c3da63
+diff --git a/drivers/media/platform/mediatek/vcodec/encoder/mtk_vcodec_enc.c b/drivers/media/platform/mediatek/vcodec/encoder/mtk_vcodec_enc.c
+index 0d4e94463685..f7e3fbe875d5 100644
+--- a/drivers/media/platform/mediatek/vcodec/encoder/mtk_vcodec_enc.c
++++ b/drivers/media/platform/mediatek/vcodec/encoder/mtk_vcodec_enc.c
+@@ -1294,8 +1294,8 @@ void mtk_vcodec_enc_set_default_params(struct mtk_vcodec_enc_ctx *ctx)
+ 		DFT_CFG_WIDTH * DFT_CFG_HEIGHT;
+ 	ctx->q_data[MTK_Q_DATA_DST].bytesperline[0] = 0;
+ 
+-	ctx->enc_params.framerate_num = MTK_DEFAULT_FRAMERATE_NUM;
+-	ctx->enc_params.framerate_denom = MTK_DEFAULT_FRAMERATE_DENOM;
++	ctx->enc_params.framerate_num = MTK_DEFAULT_FRAMERATE_DENOM;
++	ctx->enc_params.framerate_denom = MTK_DEFAULT_FRAMERATE_NUM;
+ }
+ 
+ int mtk_vcodec_enc_ctrls_setup(struct mtk_vcodec_enc_ctx *ctx)
 
-Best regards,
---  
-Venkat Yadlapati <venkat.yadlapati@yahoo.com>
+-- 
+2.56.1
 
