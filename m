@@ -1,11 +1,11 @@
 From: Bryam Vargas <hexlabsecurity@proton.me>
-Date: Sun, 13 Dec 2026 08:48:54 -0500
-Subject: [PATCH wireless 3/6] wifi: mt76: usb: do not go past an RX URB
- that was not submitted
+Date: Sun, 13 Dec 2026 08:48:55 -0500
+Subject: [PATCH wireless 4/6] wifi: mt76: usb: retry a refused RX submit
+ from a timer
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261213-b4-disp-dc649372-v1-3-3dd14fffb92b@proton.me>
+Message-Id: <20261213-b4-disp-dc649372-v1-4-3dd14fffb92b@proton.me>
 References: <20261213-b4-disp-dc649372-v1-0-3dd14fffb92b@proton.me>
 In-Reply-To: <20261213-b4-disp-dc649372-v1-0-3dd14fffb92b@proton.me>
 To: Ryder Lee <ryder.lee@mediatek.com>, Felix Fietkau <nbd@nbd.name>, 
@@ -18,131 +18,147 @@ Cc: Peter Chiu <chui-hao.chiu@mediatek.com>,
  linux-arm-kernel@lists.infradead.org, linux-mediatek@lists.infradead.org, 
  AngeloGioacchino Del Regno <angelogioacchino.delregno@collabora.com>
 X-Mailer: b4 0.15.2
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1797169731; l=4808;
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1797169731; l=5669;
  i=hexlabsecurity@proton.me; s=default; h=from:subject:message-id;
- bh=q7uvEVCreiIaXVFr3jhdBtg7oUqES50tYuSyCb9VqIY=;
- b=cL+sSVjwPPPwL+H1aIjOz5SjPXHrHCrhkq+h0ODyy8LLyfk10zFtT8SA+l9miVoed0ce461H1
- QA9zMvc6jGrBUWOd6+bhBT1/7bA2aIZac8IGCUtgMd6WDc1DpwH7GvX
+ bh=jh/auE67zyNIRtG60uFf3CvD1AifxNeZo5Yzxiv1W0Y=;
+ b=mMwJ9Tuoc5pQ73QGNza1UoSWaWOd9BH1dRiBusCaRd3Kq8+akObWMh6snAqy++NBJ+zFaUKPj
+ WyMaJK7lAWDDObiOXLZZz3xpbo01Zxrij3Q1AWMZGMDZVNn8Xwz4ZFb
 X-Developer-Key: i=hexlabsecurity@proton.me; a=ed25519;
  pk=xw1AhCtQdvuoQc+bOQIYy9o8G++cp4/VniI2G/tc3G8=
 X-Endpoint-Received: by B4 Relay for hexlabsecurity@proton.me/default with auth_id=893
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-mt76u_process_rx_queue() ignores the result of mt76u_submit_rx_buf().
-When usb_submit_urb() refuses the URB, for example because the host
-controller has no memory for it, the URB is off the queue and not in
-flight. The next completion that reaches its slot triggers the warning
-"rx urb mismatch", and that URB and every later one are dropped. RX is
-dead until mt76u_resume_rx() runs, on a chip reset or a resume.
+An RX URB that usb_submit_urb() refused waits at the tail of its queue
+for the next completion, and so do the completed URBs behind it. On a
+quiet link that can be long. On a busy one the error may outlast the
+URBs in flight: there is then no next completion, and RX stops until
+mt76u_resume_rx() runs, on a chip reset or a resume. A queue has 128
+URBs with one frame each: at 20000 frames per second the other 127 have
+all completed after about 6 ms.
 
-Put the URB back at the tail of the queue and stop, so the URBs behind
-it are not submitted before it. Log the error, unless mt76u_stop_rx()
-poisoned the URB or the device is gone. A later completion tries that
-submit first. The URB is marked as holding no data, and a URB with no
-data is not parsed. That also skips a zero-length transfer, which the
-drivers with MT_DRV_RX_DMA_HDR parsed from what the buffer held before.
+After -ENOMEM or -EAGAIN, which can go away, arm a timer for the next
+tick to run the RX queues again. mt76u_stop_rx() shuts the timer down
+before waiting for the poll, so a poll that is still running cannot
+arm it again, and mt76u_resume_rx() sets it up again.
 
 Fixes: b40b15e1521f ("mt76: add usb support to mt76 layer")
-Cc: stable@vger.kernel.org
+Cc: stable@vger.kernel.org # 7.3.x
 Signed-off-by: Bryam Vargas <hexlabsecurity@proton.me>
 ---
-Test setup as in the cover letter, with a hook that returns an error
-in place of usb_submit_urb() for chosen RX URBs, and once with failslab
-on the host controller's own allocation in dummy_urb_enqueue().
+Test setup as in the cover letter, HZ=1000.
 
-Before (1/6 and 2/6 applied), one refused submit: 127 URBs in flight,
-"rx urb mismatch" once after 127 more completions, 128 frames delivered
-and then none, the next MCU command times out and the chip is reset.
+One submit refused with -ENOMEM and no traffic after it: with 1/6 to
+3/6, the URB is still waiting 200 ms later (127 in flight); with this
+patch, it is in flight again (128). Five -EAGAIN in a row: five
+retries, 128 in flight 200 ms later. On the MCU queue the timer wakes
+the rx worker, with the same result. 300 submits refused during 300
+frames: with 1/6 to 3/6, RX stops and the chip is reset; with this
+patch, 300 of 300 are delivered and there is no reset. -EPERM and
+-ENODEV arm nothing.
 
-After, one refused submit: one "rx urb submit failed: -12" line, the
-URB goes out at the next completion, 600 of 600 frames delivered, 128
-URBs in flight afterwards, no "rx urb mismatch", no reset. The same
-with 50 refused submits in a row (ten log lines, then the ratelimit),
-with scatter-gather (300 two-buffer frames, each with its full length)
-and on the MCU queue. The failslab refusal was run with 1/6 and 2/6
-(the dead queue above) and with 1/6 to 4/6 (one log line, 600 of 600
-delivered, no reset).
+Stop and resume while the error lasts: after mt76u_stop_rx() returns,
+the queue is not run again (the count of refused submits is the same
+300 ms later), and after mt76u_resume_rx() the timer works again. With
+the timer_shutdown_sync() taken out, the count keeps rising after the
+stop. With the timer_setup() in mt76u_resume_rx() taken out, the timer
+is dead after the first stop. An unbind while every submit is refused
+returns at once.
 
-After, every submit refused: 128 URBs waiting, none in flight, no
-"rx urb mismatch". If the error lasts until every other URB of the
-queue has completed, nothing runs the queue again and RX stops until
-mt76u_resume_rx(). Before this patch, a single refused submit did
-that. 4/6 is for that case.
+An error that does not go away, held for 10 s: 4866 retries (about one
+every two ticks), 21 "rx urb submit failed: -11" lines and 2 "callbacks
+suppressed" lines, 20 ms of CPU for the NAPI thread (0.20%), no stall
+warning, mt76u_stop_rx() in that state takes 20 ms, and when the error
+ends, every frame the device had sent is delivered. So the patch adds
+no backoff.
 
-With the check for "no data" taken out, the refused URB is parsed a
-second time: 301 frames handed up for 300 sent. With only the mark
-taken out, the same happens, but only because the hook does not call
-usb_submit_urb(), which clears actual_length itself before a host
-controller can refuse. The mark is for the error returns in
-usb_submit_urb() that come before that point.
-
--EPERM and -ENODEV put the URB back the same way and print nothing.
+The stable tag names 7.3.x because the timer schedules the USB NAPI,
+which is new in v7.3 (5323d3e50c20). Before that the rx worker runs
+both queues and usb.c has no NAPI to schedule.
 ---
- drivers/net/wireless/mediatek/mt76/usb.c | 34 ++++++++++++++++++++++++++++++--
- 1 file changed, 32 insertions(+), 2 deletions(-)
+ drivers/net/wireless/mediatek/mt76/mt76.h |  1 +
+ drivers/net/wireless/mediatek/mt76/usb.c  | 26 +++++++++++++++++++++++---
+ 2 files changed, 24 insertions(+), 3 deletions(-)
 
+diff --git a/drivers/net/wireless/mediatek/mt76/mt76.h b/drivers/net/wireless/mediatek/mt76/mt76.h
+index 9e851dea71d9..9e7a1a583c91 100644
+--- a/drivers/net/wireless/mediatek/mt76/mt76.h
++++ b/drivers/net/wireless/mediatek/mt76/mt76.h
+@@ -668,6 +668,7 @@ struct mt76_usb {
+ 
+ 	struct mt76_worker status_worker;
+ 	struct mt76_worker rx_worker;
++	struct timer_list rx_retry;
+ 
+ 	struct work_struct stat_work;
+ 
 diff --git a/drivers/net/wireless/mediatek/mt76/usb.c b/drivers/net/wireless/mediatek/mt76/usb.c
-index 670f525be5f2..7dda45ed5cbc 100644
+index 7dda45ed5cbc..007e804c8292 100644
 --- a/drivers/net/wireless/mediatek/mt76/usb.c
 +++ b/drivers/net/wireless/mediatek/mt76/usb.c
-@@ -580,6 +580,9 @@ mt76u_process_rx_entry(struct mt76_dev *dev, struct mt76_queue *q,
- 	if (!test_bit(MT76_STATE_INITIALIZED, &dev->phy.state))
- 		return;
- 
-+	if (!urb->actual_length)
-+		return;
-+
- 	len = mt76u_get_rx_entry_len(dev, data, urb->actual_length);
- 	if (len < 0)
- 		return;
-@@ -672,10 +675,33 @@ mt76u_submit_rx_buf(struct mt76_dev *dev, enum mt76_rxq_id qid,
+@@ -675,9 +675,19 @@ mt76u_submit_rx_buf(struct mt76_dev *dev, enum mt76_rxq_id qid,
  	return usb_submit_urb(urb, GFP_ATOMIC);
  }
  
-+/* q->head waits for a URB that was not submitted, so it has to go out before
-+ * the ones behind it. Put it back at the tail with nothing left to parse; the
-+ * next completion runs the queue again.
-+ */
-+static void
-+mt76u_requeue_rx_entry(struct mt76_dev *dev, struct mt76_queue *q,
-+		       struct urb *urb, int err)
++static void mt76u_rx_retry(struct timer_list *t)
 +{
-+	unsigned long flags;
++	struct mt76_usb *usb = timer_container_of(usb, t, rx_retry);
++	struct mt76_dev *dev = container_of(usb, struct mt76_dev, usb);
 +
-+	/* -EPERM: poisoned by mt76u_stop_rx(); -ENODEV: the device is gone */
-+	if (err != -EPERM && err != -ENODEV)
-+		dev_err_ratelimited(dev->dev, "rx urb submit failed: %d\n",
-+				    err);
-+
-+	urb->actual_length = 0;
-+
-+	spin_lock_irqsave(&q->lock, flags);
-+	q->tail = (q->tail + q->ndesc - 1) % q->ndesc;
-+	q->queued++;
-+	spin_unlock_irqrestore(&q->lock, flags);
++	napi_schedule(&dev->napi[MT_RXQ_MAIN]);
++	mt76_worker_schedule(&usb->rx_worker);
 +}
 +
+ /* q->head waits for a URB that was not submitted, so it has to go out before
+  * the ones behind it. Put it back at the tail with nothing left to parse; the
+- * next completion runs the queue again.
++ * next completion runs the queue again, or the timer when the error is one
++ * that can go away.
+  */
  static void
- mt76u_process_rx_queue(struct mt76_dev *dev, struct mt76_queue *q)
- {
--	int qid = q - &dev->q_rx[MT_RXQ_MAIN];
-+	int err, qid = q - &dev->q_rx[MT_RXQ_MAIN];
- 	struct urb *urb;
- 
- 	while (true) {
-@@ -684,7 +710,11 @@ mt76u_process_rx_queue(struct mt76_dev *dev, struct mt76_queue *q)
- 			break;
- 
- 		mt76u_process_rx_entry(dev, q, urb);
--		mt76u_submit_rx_buf(dev, qid, urb);
-+		err = mt76u_submit_rx_buf(dev, qid, urb);
-+		if (err) {
-+			mt76u_requeue_rx_entry(dev, q, urb, err);
-+			break;
-+		}
- 	}
+ mt76u_requeue_rx_entry(struct mt76_dev *dev, struct mt76_queue *q,
+@@ -696,6 +706,9 @@ mt76u_requeue_rx_entry(struct mt76_dev *dev, struct mt76_queue *q,
+ 	q->tail = (q->tail + q->ndesc - 1) % q->ndesc;
+ 	q->queued++;
+ 	spin_unlock_irqrestore(&q->lock, flags);
++
++	if (err == -ENOMEM || err == -EAGAIN)
++		mod_timer(&dev->usb.rx_retry, jiffies + 1);
  }
  
+ static void
+@@ -846,9 +859,12 @@ void mt76u_stop_rx(struct mt76_dev *dev)
+ 	}
+ 
+ 	/* The MAIN queue napi stays enabled for the device lifetime. The URBs
+-	 * are now poisoned, so mt76u_complete_rx() can no longer reschedule it;
+-	 * just drain any in-flight poll before the caller frees or resets.
++	 * are now poisoned, so mt76u_complete_rx() can no longer reschedule it,
++	 * and after the shutdown the retry timer cannot either, nor can a poll
++	 * arm the timer again; just drain any in-flight poll before the caller
++	 * frees or resets.
+ 	 */
++	timer_shutdown_sync(&dev->usb.rx_retry);
+ 	if (dev->napi_dev)
+ 		napi_synchronize(&dev->napi[MT_RXQ_MAIN]);
+ }
+@@ -858,6 +874,9 @@ int mt76u_resume_rx(struct mt76_dev *dev)
+ {
+ 	int i;
+ 
++	/* mt76u_stop_rx() shut the timer down */
++	timer_setup(&dev->usb.rx_retry, mt76u_rx_retry, 0);
++
+ 	mt76_for_each_q_rx(dev, i) {
+ 		struct mt76_queue *q = &dev->q_rx[i];
+ 		int err, j;
+@@ -1229,6 +1248,7 @@ int __mt76u_init(struct mt76_dev *dev, struct usb_interface *intf,
+ 	int err;
+ 
+ 	INIT_WORK(&usb->stat_work, mt76u_tx_status_data);
++	timer_setup(&usb->rx_retry, mt76u_rx_retry, 0);
+ 
+ 	usb->data_len = usb_maxpacket(udev, usb_sndctrlpipe(udev, 0));
+ 	if (usb->data_len < 32)
 
 -- 
 2.56.1
