@@ -1,234 +1,127 @@
 From: Dickson Wu <dickson.wu@certik.com>
-Date: Sun, 13 Dec 2026 15:05:57 +0000
-Subject: [PATCH 6.12.y v2] blk-mq: set RQF_USE_SCHED when the operation is
- known
+Date: Sun, 13 Dec 2026 15:11:14 +0000
+Subject: [PATCH 6.12.y] vfio: Reject a second cdev open before mutating
+ shared device state
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261213-blkrqf2-612-v2-1-77bef79cb63d@certik.com>
-X-B4-Tracking: v=1; b=H4sIAFS0HmsC/02NTQ7CIBBGr9LM2qkyJF14FeMC6GDRBpRpjU3Tu
- xd04/K9fD8rCOfAAudmhczvICHFAnRowA0m3hhDXxjoRJ0ipdGOj/zyhIXQs9ZGK63IE5TGM7M
- Pn+/aBbpWUbvA9edltnd2U52qSWuE0WYT3VCVcOynlEas/vh3Adu2A0cArLGjAAAA
-X-Change-ID: 20261213-blkrqf2-612-fe33a31312f2
+Message-Id: <20261213-vfiocdev-612-v1-1-6136eb503fd4@certik.com>
+X-B4-Tracking: v=1; b=H4sIAJG1HmsC/02NTQ7CIBBGr9LMWmqhpBqvYlzAMNgxBgxUoml6d
+ 0E3Lt/L97NCpsSU4dStkKhw5hgqyF0HOJtwJcGuMqhBTVLJURTPER0VUVFoqQ/HwaPSI0KtPBJ
+ 5fn3nzjD1UvVvuPx8ftob4dK2WtKaTMImE3BuKlNwS4x30fz+/wO27QOj5LiPpQAAAA==
+X-Change-ID: 20261213-vfiocdev-612-414780fc243c
 To: stable@vger.kernel.org
-Cc: kbusch@kernel.org, axboe@kernel.dk, sashal@kernel.org, 
- linux-block@vger.kernel.org
+Cc: alex.williamson@nvidia.com, alex@shazbot.org, kvm@vger.kernel.org
 X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1797174356; l=7680;
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1797174673; l=4265;
  i=dickson.wu@certik.com; s=dickson-b4; h=from:subject:message-id;
- bh=cFKzV4UHbu1u3PDR0e8PBbvpwnukSUFOjwH8dbnuBgI=;
- b=xY7dZpd+sWWueFZC+cdlAJcUFmP7wFu49fPK8AciXkfA2hwIjRr/AhfNuj8/5SbQaqBku8u2t
- lfY7qTgzzWOBBOrVuTYf2DQbsou9tKmOIMKw2a80jwXlDjE3RMxxv8J
+ bh=zD81fWpaHjop0kC+3z9957Rna7TZUePvTIY8HIBonKM=;
+ b=0QZWFZnNub+ck0D1afLmqdXiJ0xrHeuzP5N6NYmT0EnAtl1AZj8qzExdxaD1+jsgMjz1GE2HL
+ hU6PTROVpHrD3btW5gXTvoTwGIt71QsxwwD8o6+WQNtDzPVdfAgd/SR
 X-Developer-Key: i=dickson.wu@certik.com; a=ed25519;
  pk=fxH7FS4FdojeJSGLJzgKdfO51Rvr4EW30yinj2mc1vg=
 X-Endpoint-Received: by B4 Relay for dickson.wu@certik.com/dickson-b4 with auth_id=1647
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-From: Keith Busch <kbusch@kernel.org>
+From: Alex Williamson <alex.williamson@nvidia.com>
 
-commit ab6c756f28c741d704a7c3e04814bfc3adf6f818 upstream.
+commit 258ba46543abdd36844f04bba8b4022a5731d873 upstream.
 
-The cached requests are allocated for one operation but can be handed
-out for another. A passthrough command has RQF_USE_SCHED cleared, so
-using those flags for a subsequent read/write bio will insert it into
-the scheduler without ->prepare_request() and frees it without
-->finish_request(). For kyber, this leaks the domain token acquired at
-dispatch and stalls the queue.
+The cdev single-open check lives in vfio_df_open(), which runs at the
+end of the bind ioctl, after vfio_df_ioctl_bind_iommufd() has already
+updated state shared across all opens: vfio_df_check_token() can set
+the PF vf_token and vfio_df_get_kvm_safe() records the caller's KVM
+pointer in device->kvm and takes a reference.
 
-Don't set RQF_USE_SCHED based on the first operation the batch happened
-to be allocated for. Instead, set it after the request is claimed by an
-operation. Introduce a helper function, blk_mq_rq_late_init() for this,
-and absorb blk_mq_rq_time_init() since the two run together.
+A second cdev bind of an already-open device runs both, only to be
+rejected in vfio_df_open().  The error path clears device->kvm and
+drops the reference, tearing down the current opener's KVM association
+and potentially resulting in an unbalanced reference on close or
+premature release, while the vf_token remains clobbered.
 
-Fixes: 4b6a5d9cea91 ("block: enable batched allocation for blk_mq_alloc_request()")
-Link: https://lore.kernel.org/linux-block/20260916151655.2588-1-15815827059@163.com/
-Reported-by: Henry Hu <huhai@kylinos.cn>
-Signed-off-by: Keith Busch <kbusch@kernel.org>
-Reviewed-by: Christoph Hellwig <hch@lst.de>
-Link: https://patch.msgid.link/20260922172711.1573186-1-kbusch@meta.com
-Signed-off-by: Jens Axboe <axboe@kernel.dk>
-[ adapted to 6.12.y: keep inline depth; stamp after RQF_USE_SCHED ]
+Move the single-open check into vfio_df_ioctl_bind_iommufd() ahead of
+both mutations, so a bind that cannot complete leaves the current
+opener's state untouched.  df->group is NULL on this path, so a
+non-zero open_count is exactly what vfio_df_open() rejected.  The test
+in vfio_df_open() becomes redundant and is removed.
+
+Return -EBUSY rather than -EINVAL here.  The arguments are not invalid,
+the device is in use, which could be a transient condition due to a
+delayed fput if the prior user is terminated.  This provides
+compatibility with the group path, where a group open returns -EBUSY,
+and users may choose bounded polling to detect such a transient
+condition.
+
+Fixes: 839e692fa4eb ("vfio: Make vfio_df_open() single open for device cdev path")
+Fixes: 5fcc26969a16 ("vfio: Add VFIO_DEVICE_BIND_IOMMUFD")
+Fixes: 86624ba3b522 ("vfio/pci: Do vf_token checks for VFIO_DEVICE_BIND_IOMMUFD")
+Assisted-by: LLM
+Reviewed-by: Jason Gunthorpe <jgg@nvidia.com>
+Signed-off-by: Alex Williamson <alex.williamson@nvidia.com>
+Reviewed-by: Kevin Tian <kevin.tian@intel.com>
+Link: https://lore.kernel.org/r/20260911170429.1642480-2-alex.williamson@nvidia.com
+Signed-off-by: Alex Williamson <alex@shazbot.org>
+[ adapted to 6.12.y: place the guard before iommufd lookup ]
 Signed-off-by: Dickson Wu <dickson.wu@certik.com>
 ---
-Changes in v2:
-- Call blk_mq_rq_time_init() at the end of blk_mq_rq_late_init(),
-  after RQF_USE_SCHED is decided. On 6.12 blk_mq_need_time_stamp()
-  reads RQF_USE_SCHED, so v1 left start_time_ns at 0 on scheduler
-  queues with iostats=0 (Sasha Levin).
-- Link to v1: https://lore.kernel.org/r/20261212-blkrqf-612-v1-1-33b91ae6fa4f@certik.com
+6.12.y has no VF token check in the cdev bind path, so the guard goes
+right before the iommufd lookup, still under dev_set->lock, and
+upstream's comment, which describes that token update, is left out.
+The later check in vfio_df_open() is removed as upstream does.
 
-6.12.y keeps its inline depth handling, and it still decides
-timestamping from RQF_USE_SCHED (6.13 moved that in 148e6968f678 and
-746fc7e9d459), so blk_mq_rq_time_init() runs after RQF_USE_SCHED is
-set. It applies with or without the two blk-mq patches already queued
-for 6.12.y.
-
-Tested on v6.12.121: allmodconfig W=1 builds of block/blk-mq.o and
-block/kyber-iosched.o, base vs patched, no new warnings. Under
-QEMU/KVM, a kprobe on blk_mq_end_request() shows a non-zero
-start_time_ns on every completed request with kyber and mq-deadline,
-iostats=0 and 1, as on the unpatched kernel (v1 showed 0 with
-iostats=0). virtio-blk write and readback pass in all four setups.
-The mixed passthrough cache-reuse case was not exercised.
+Tested on v6.12.121: allmodconfig W=1 builds of
+drivers/vfio/device_cdev.o and drivers/vfio/vfio_main.o, base vs
+patched, no new warnings. Base and patched kernels boot under QEMU/KVM
+and create a VFIO cdev, and the iommufd selftests give the same
+per-case results on both; the guest has no assignable device, so the
+second-open rejection itself was not exercised.
 
 The backport and the test runs were prepared with AI coding tools
 (OpenAI Codex agents, with review by Claude). I went over the result
 before signing off.
 ---
- block/blk-mq.c      | 58 +++++++++++++++++++++++++++++++++--------------------
- block/mq-deadline.c |  2 +-
- 2 files changed, 37 insertions(+), 23 deletions(-)
+ drivers/vfio/device_cdev.c | 5 +++++
+ drivers/vfio/vfio_main.c   | 7 -------
+ 2 files changed, 5 insertions(+), 7 deletions(-)
 
-diff --git a/block/blk-mq.c b/block/blk-mq.c
-index ff05eb1050992..391abe4242d55 100644
---- a/block/blk-mq.c
-+++ b/block/blk-mq.c
-@@ -480,16 +480,6 @@ static struct request *blk_mq_rq_ctx_init(struct blk_mq_alloc_data *data,
- 	WRITE_ONCE(rq->deadline, 0);
- 	req_ref_set(rq, 1);
- 
--	if (rq->rq_flags & RQF_USE_SCHED) {
--		struct elevator_queue *e = data->q->elevator;
--
--		INIT_HLIST_NODE(&rq->hash);
--		RB_CLEAR_NODE(&rq->rb_node);
--
--		if (e->type->ops.prepare_request)
--			e->type->ops.prepare_request(rq);
--	}
--
- 	return rq;
- }
- 
-@@ -526,6 +516,34 @@ __blk_mq_alloc_requests_batch(struct blk_mq_alloc_data *data)
- 	return rq_list_pop(data->cached_rqs);
- }
- 
-+static bool blk_op_bypass_sched(blk_opf_t opf)
-+{
-+	return (opf & REQ_OP_MASK) == REQ_OP_FLUSH ||
-+	       blk_op_is_passthrough(opf);
-+}
-+
-+/*
-+ * Finish initializing a request once it has been claimed for an operation.
-+ * Cached requests are allocated before that operation is known.
-+ */
-+static void blk_mq_rq_late_init(struct request *rq, u64 alloc_time_ns)
-+{
-+	struct elevator_queue *e;
-+
-+	if ((rq->rq_flags & RQF_SCHED_TAGS) && !(rq->rq_flags & RQF_RESV) &&
-+	    !blk_op_bypass_sched(rq->cmd_flags)) {
-+		rq->rq_flags |= RQF_USE_SCHED;
-+		INIT_HLIST_NODE(&rq->hash);
-+		RB_CLEAR_NODE(&rq->rb_node);
-+
-+		e = rq->q->elevator;
-+		if (e->type->ops.prepare_request)
-+			e->type->ops.prepare_request(rq);
-+	}
-+
-+	blk_mq_rq_time_init(rq, alloc_time_ns);
-+}
-+
- static struct request *__blk_mq_alloc_requests(struct blk_mq_alloc_data *data)
- {
- 	struct request_queue *q = data->q;
-@@ -555,13 +573,11 @@ static struct request *__blk_mq_alloc_requests(struct blk_mq_alloc_data *data)
- 		 * Flush/passthrough requests are special and go directly to the
- 		 * dispatch list.
- 		 */
--		if ((data->cmd_flags & REQ_OP_MASK) != REQ_OP_FLUSH &&
--		    !blk_op_is_passthrough(data->cmd_flags)) {
-+		if (!blk_op_bypass_sched(data->cmd_flags)) {
- 			struct elevator_mq_ops *ops = &q->elevator->type->ops;
- 
- 			WARN_ON_ONCE(data->flags & BLK_MQ_REQ_RESERVED);
- 
--			data->rq_flags |= RQF_USE_SCHED;
- 			if (ops->limit_depth)
- 				ops->limit_depth(data->cmd_flags, data);
- 		}
-@@ -578,7 +594,7 @@ static struct request *__blk_mq_alloc_requests(struct blk_mq_alloc_data *data)
- 	if (data->nr_tags > 1) {
- 		rq = __blk_mq_alloc_requests_batch(data);
- 		if (rq) {
--			blk_mq_rq_time_init(rq, alloc_time_ns);
-+			blk_mq_rq_late_init(rq, alloc_time_ns);
- 			return rq;
- 		}
- 		data->nr_tags = 1;
-@@ -606,7 +622,7 @@ static struct request *__blk_mq_alloc_requests(struct blk_mq_alloc_data *data)
- 	if (!(data->rq_flags & RQF_SCHED_TAGS))
- 		blk_mq_inc_active_requests(data->hctx);
- 	rq = blk_mq_rq_ctx_init(data, blk_mq_tags_from_data(data), tag);
--	blk_mq_rq_time_init(rq, alloc_time_ns);
-+	blk_mq_rq_late_init(rq, alloc_time_ns);
- 	return rq;
- }
- 
-@@ -649,8 +665,6 @@ static struct request *blk_mq_alloc_cached_request(struct request_queue *q,
- 		if (plug->nr_ios == 1)
- 			return NULL;
- 		rq = blk_mq_rq_cache_fill(q, plug, opf, flags);
--		if (!rq)
--			return NULL;
- 	} else {
- 		rq = rq_list_peek(&plug->cached_rqs);
- 		if (!rq || rq->q != q)
-@@ -662,11 +676,11 @@ static struct request *blk_mq_alloc_cached_request(struct request_queue *q,
- 			return NULL;
- 
- 		rq_list_pop(&plug->cached_rqs);
--		blk_mq_rq_time_init(rq, 0);
-+		rq->cmd_flags = opf;
-+		INIT_LIST_HEAD(&rq->queuelist);
-+		blk_mq_rq_late_init(rq, 0);
+diff --git a/drivers/vfio/device_cdev.c b/drivers/vfio/device_cdev.c
+index bb1817bd4ff31..e6bd6fa332801 100644
+--- a/drivers/vfio/device_cdev.c
++++ b/drivers/vfio/device_cdev.c
+@@ -93,6 +93,11 @@ long vfio_df_ioctl_bind_iommufd(struct vfio_device_file *df,
+ 		goto out_unlock;
  	}
  
--	rq->cmd_flags = opf;
--	INIT_LIST_HEAD(&rq->queuelist);
- 	return rq;
- }
++	if (device->open_count) {
++		ret = -EBUSY;
++		goto out_unlock;
++	}
++
+ 	df->iommufd = iommufd_ctx_from_fd(bind.iommufd);
+ 	if (IS_ERR(df->iommufd)) {
+ 		ret = PTR_ERR(df->iommufd);
+diff --git a/drivers/vfio/vfio_main.c b/drivers/vfio/vfio_main.c
+index 5dd0d6cea86c1..686e3ba14cfc7 100644
+--- a/drivers/vfio/vfio_main.c
++++ b/drivers/vfio/vfio_main.c
+@@ -566,13 +566,6 @@ int vfio_df_open(struct vfio_device_file *df)
  
-@@ -767,7 +781,7 @@ struct request *blk_mq_alloc_request_hctx(struct request_queue *q,
- 	if (!(data.rq_flags & RQF_SCHED_TAGS))
- 		blk_mq_inc_active_requests(data.hctx);
- 	rq = blk_mq_rq_ctx_init(&data, blk_mq_tags_from_data(&data), tag);
--	blk_mq_rq_time_init(rq, alloc_time_ns);
-+	blk_mq_rq_late_init(rq, alloc_time_ns);
- 	rq->__data_len = 0;
- 	rq->__sector = (sector_t) -1;
- 	rq->bio = rq->biotail = NULL;
-@@ -3117,9 +3131,9 @@ void blk_mq_submit_bio(struct bio *bio)
- new_request:
- 	if (rq) {
- 		rq_qos_throttle(rq->q, bio);
--		blk_mq_rq_time_init(rq, blk_time_get_ns());
- 		rq->cmd_flags = bio->bi_opf;
- 		INIT_LIST_HEAD(&rq->queuelist);
-+		blk_mq_rq_late_init(rq, blk_time_get_ns());
- 	} else {
- 		rq = blk_mq_get_new_requests(q, plug, bio, nr_segs);
- 		if (unlikely(!rq))
-diff --git a/block/mq-deadline.c b/block/mq-deadline.c
-index 74fdc795526ef..ede4d1f77d490 100644
---- a/block/mq-deadline.c
-+++ b/block/mq-deadline.c
-@@ -730,7 +730,7 @@ static void dd_insert_requests(struct blk_mq_hw_ctx *hctx,
- 	blk_mq_free_requests(&free);
- }
+ 	lockdep_assert_held(&device->dev_set->lock);
  
--/* Callback from inside blk_mq_rq_ctx_init(). */
-+/* Callback from inside blk_mq_rq_late_init(). */
- static void dd_prepare_request(struct request *rq)
- {
- 	rq->elv.priv[0] = NULL;
+-	/*
+-	 * Only the group path allows the device to be opened multiple
+-	 * times.  The device cdev path doesn't have a secure way for it.
+-	 */
+-	if (device->open_count != 0 && !df->group)
+-		return -EINVAL;
+-
+ 	device->open_count++;
+ 	if (device->open_count == 1) {
+ 		ret = vfio_df_device_first_open(df);
 
 ---
 base-commit: 9d1a0a88d90ae4f45ec1a123b0a20ffd35ae54e4
-change-id: 20261213-blkrqf2-612-fe33a31312f2
+change-id: 20261213-vfiocdev-612-414780fc243c
 
 Best regards,
 --  
