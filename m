@@ -1,10 +1,10 @@
 From: Venkat Yadlapati <venkat.yadlapati@yahoo.com>
-Date: Sun, 13 Dec 2026 14:04:27 +0530
-Subject: [PATCH 04/11] dt-bindings: mfd: Add MediaTek MT6375 SubPMIC
+Date: Sun, 13 Dec 2026 14:04:28 +0530
+Subject: [PATCH 05/11] mfd: Add MediaTek MT6375 SubPMIC
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261213-aries-mt6375-v1-4-ec9d2d66f980@yahoo.com>
+Message-Id: <20261213-aries-mt6375-v1-5-ec9d2d66f980@yahoo.com>
 References: <20261213-aries-mt6375-v1-0-ec9d2d66f980@yahoo.com>
 In-Reply-To: <20261213-aries-mt6375-v1-0-ec9d2d66f980@yahoo.com>
 To: Sebastian Reichel <sre@kernel.org>, Rob Herring <robh@kernel.org>, 
@@ -26,219 +26,354 @@ Cc: linux-pm@vger.kernel.org, devicetree@vger.kernel.org,
  mfd@lists.linux.dev, linux-iio@vger.kernel.org, phone-devel@vger.kernel.org, 
  Venkat Yadlapati <venkat.yadlapati@yahoo.com>
 X-Mailer: b4 0.15.2
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1797150863; l=6582;
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1797150863; l=10939;
  i=venkat.yadlapati@yahoo.com; s=20261023; h=from:subject:message-id;
- bh=poAlIJlKmkfk5wP9xRYPpixpHjPpLj+5HiIdvnpktFc=;
- b=tS4/e2mnyZ2Dj0A+5d29L+0kp1ukgtxSuxI/WkKQ5MrU3HpyJtkjfvVUqk5WhnbE356ea4uyY
- cNhKKjnKDSqD2b7LpuOSziDL0ovv8FxJp76sa948G0wsR1ju9jNuwO0
+ bh=j1dz/wYmz9pbyyQlIwSDhL9LI9m0UK23mNJDUM9VUFs=;
+ b=Ina/Yptl/M0S6k8sL+3K0qN12c7gdIKkmiH8M/ivZlv0Ze1zzfBTCfSQNjnVI6a2jiKCXtG7K
+ YzXlke64dWpDbiaAISlonnB7yTkehPEEBF/j8YBToQb0cFWXIIscqnn
 X-Developer-Key: i=venkat.yadlapati@yahoo.com; a=ed25519;
  pk=e8KStCtEMvUP1Se/riB/KVnDAQFEVR2Dw2PcuA8/eME=
 X-Endpoint-Received: by B4 Relay for venkat.yadlapati@yahoo.com/20261023 with auth_id=1303
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-The MediaTek MT6375 is an I2C power management IC for single cell
-battery devices, with a battery charger, a fuel gauge, a USB Type-C port
-controller and an ADC, found e.g. on the OnePlus Pad (MT6983).
+The MediaTek MT6375 SubPMIC answers on six I2C addresses, one per
+register bank. Register addresses are 16 bit for its function drivers:
+the high byte selects the bank and the low byte the register in it, and
+bank 0xf2 is the second page of the Type-C controller registers, which
+take a 16 bit address on the Type-C client.
 
-Add its binding, with the ADC described inline as it has no properties
-of its own, and the header with the ADC channel numbers.
+Add the core driver, which provides that regmap, and the interrupt
+controller for the charger, ADC and Type-C interrupts, and registers the
+ADC, charger, fuel gauge and Type-C functions.
 
 Signed-off-by: Venkat Yadlapati <venkat.yadlapati@yahoo.com>
 ---
- .../devicetree/bindings/mfd/mediatek,mt6375.yaml   | 152 +++++++++++++++++++++
- include/dt-bindings/iio/adc/mediatek,mt6375-adc.h  |  26 ++++
- 2 files changed, 178 insertions(+)
+ MAINTAINERS          |   9 ++
+ drivers/mfd/Kconfig  |  12 +++
+ drivers/mfd/Makefile |   1 +
+ drivers/mfd/mt6375.c | 259 +++++++++++++++++++++++++++++++++++++++++++++++++++
+ 4 files changed, 281 insertions(+)
 
-diff --git a/Documentation/devicetree/bindings/mfd/mediatek,mt6375.yaml b/Documentation/devicetree/bindings/mfd/mediatek,mt6375.yaml
+diff --git a/MAINTAINERS b/MAINTAINERS
+index a6474e59d1e5..5b682bcd2b94 100644
+--- a/MAINTAINERS
++++ b/MAINTAINERS
+@@ -17361,6 +17361,15 @@ M:	Roman Vivchar <rva333@protonmail.com>
+ S:	Maintained
+ F:	drivers/nvmem/mt6323-efuse.c
+ 
++MEDIATEK MT6375 SUBPMIC DRIVERS
++M:	Venkat Yadlapati <venkat.yadlapati@yahoo.com>
++S:	Maintained
++F:	Documentation/devicetree/bindings/mfd/mediatek,mt6375.yaml
++F:	Documentation/devicetree/bindings/power/supply/mediatek,mt6375-*.yaml
++F:	Documentation/devicetree/bindings/usb/mediatek,mt6375-tcpc.yaml
++F:	drivers/mfd/mt6375.c
++F:	include/dt-bindings/iio/adc/mediatek,mt6375-adc.h
++
+ MEDIATEK MT6397 PMIC AUXADC DRIVER
+ M:	Ryan Brue <ryanbrue.dev@gmail.com>
+ L:	linux-iio@vger.kernel.org
+diff --git a/drivers/mfd/Kconfig b/drivers/mfd/Kconfig
+index 86da51203dc1..483bee985734 100644
+--- a/drivers/mfd/Kconfig
++++ b/drivers/mfd/Kconfig
+@@ -1179,6 +1179,18 @@ config MFD_MT6360
+ 	  PMIC part includes 2-channel BUCKs and 2-channel LDOs
+ 	  LDO part includes 4-channel LDOs
+ 
++config MFD_MT6375
++	tristate "MediaTek MT6375 SubPMIC"
++	select MFD_CORE
++	select REGMAP
++	select REGMAP_IRQ
++	depends on I2C && OF
++	help
++	  Say Y or M here to support the MediaTek MT6375 SubPMIC, an I2C power
++	  management IC with a battery charger, a fuel gauge, a USB Type-C
++	  port controller and an ADC. This driver provides the register
++	  access and the interrupt controller shared by its function drivers.
++
+ config MFD_MT6370
+ 	tristate "MediaTek MT6370 SubPMIC"
+ 	select MFD_CORE
+diff --git a/drivers/mfd/Makefile b/drivers/mfd/Makefile
+index 75c337797125..c2400245ee56 100644
+--- a/drivers/mfd/Makefile
++++ b/drivers/mfd/Makefile
+@@ -191,6 +191,7 @@ obj-$(CONFIG_MFD_MP2629)	+= mp2629.o
+ 
+ obj-$(CONFIG_MFD_MT6360)	+= mt6360-core.o
+ obj-$(CONFIG_MFD_MT6370)	+= mt6370.o
++obj-$(CONFIG_MFD_MT6375)	+= mt6375.o
+ mt6397-objs			:= mt6397-core.o mt6397-irq.o mt6358-irq.o
+ obj-$(CONFIG_MFD_MT6397)	+= mt6397.o
+ 
+diff --git a/drivers/mfd/mt6375.c b/drivers/mfd/mt6375.c
 new file mode 100644
-index 000000000000..cdc0e4ed5a33
+index 000000000000..067a65f67c36
 --- /dev/null
-+++ b/Documentation/devicetree/bindings/mfd/mediatek,mt6375.yaml
-@@ -0,0 +1,152 @@
-+# SPDX-License-Identifier: (GPL-2.0-only OR BSD-2-Clause)
-+%YAML 1.2
-+---
-+$id: http://devicetree.org/schemas/mfd/mediatek,mt6375.yaml#
-+$schema: http://devicetree.org/meta-schemas/core.yaml#
++++ b/drivers/mfd/mt6375.c
+@@ -0,0 +1,259 @@
++// SPDX-License-Identifier: GPL-2.0-only
++/*
++ * MediaTek MT6375 SubPMIC: charger, Type-C port controller, ADC, fuel gauge
++ *
++ * The chip answers on several I2C addresses, one per register bank. Register
++ * addresses are 16 bit: the high byte selects the bank (I2C client), the low
++ * byte is the register in that bank. Bank 0xf2 is the second (16 bit
++ * addressed) page of the Type-C controller.
++ */
 +
-+title: MediaTek MT6375 SubPMIC
++#include <linux/bitfield.h>
++#include <linux/i2c.h>
++#include <linux/interrupt.h>
++#include <linux/mfd/core.h>
++#include <linux/module.h>
++#include <linux/of.h>
++#include <linux/regmap.h>
 +
-+maintainers:
-+  - Venkat Yadlapati <venkat.yadlapati@yahoo.com>
++#define MT6375_REG_DEV_INFO	0x100
++#define MT6375_VENID_MASK	GENMASK(7, 4)
++#define MT6375_VENID		0x7
++#define MT6375_REG_CHG_IRQ0	0x1d0
++#define MT6375_REG_CHG_MSK0	0x1f0
++#define MT6375_NUM_IRQ_REGS	16
++#define MT6375_BANK_TCPC_RT2	0xf2
++#define MT6375_REG_MAX		0xf2ff
 +
-+description:
-+  The MT6375 is an I2C power management IC for single cell battery devices,
-+  with a switching battery charger and its USB OTG boost, a coulomb counter
-+  fuel gauge, a USB Type-C and Power Delivery port controller with BC1.2
-+  charger detection, and an ADC monitoring the system.
++enum {
++	MT6375_BANK_TCPC,
++	MT6375_BANK_PMU,
++	MT6375_BANK_BM,
++	MT6375_BANK_HK1,
++	MT6375_BANK_HK2,
++	MT6375_BANK_TM,
++	MT6375_NUM_BANKS,
++};
 +
-+properties:
-+  compatible:
-+    const: mediatek,mt6375
++static const u8 mt6375_bank_addr[MT6375_NUM_BANKS] = {
++	[MT6375_BANK_TCPC] = 0x4e,
++	[MT6375_BANK_PMU]  = 0x34,
++	[MT6375_BANK_BM]   = 0x1a,
++	[MT6375_BANK_HK1]  = 0x4a,
++	[MT6375_BANK_HK2]  = 0x64,
++	[MT6375_BANK_TM]   = 0x3f,
++};
 +
-+  reg:
-+    maxItems: 1
++struct mt6375_info {
++	struct i2c_client *i2c[MT6375_NUM_BANKS];
++	struct regmap_irq_chip_data *irq_data;
++};
 +
-+  interrupts:
-+    maxItems: 1
++static struct i2c_client *mt6375_bank_client(struct mt6375_info *info, u8 bank)
++{
++	if (bank == MT6375_BANK_TCPC_RT2)
++		return info->i2c[MT6375_BANK_TCPC];
++	if (bank >= MT6375_NUM_BANKS)
++		return NULL;
++	return info->i2c[bank];
++}
 +
-+  interrupt-controller: true
++static int mt6375_regmap_read(void *context, const void *reg_buf,
++			      size_t reg_size, void *val_buf, size_t val_size)
++{
++	struct mt6375_info *info = context;
++	const u8 *reg = reg_buf;
++	struct i2c_client *client = mt6375_bank_client(info, reg[0]);
++	struct i2c_msg msgs[2];
++	int ret;
 +
-+  "#interrupt-cells":
-+    const: 1
++	if (!client)
++		return -EINVAL;
 +
-+  wakeup-source: true
++	if (reg[0] != MT6375_BANK_TCPC_RT2) {
++		ret = i2c_smbus_read_i2c_block_data(client, reg[1], val_size,
++						    val_buf);
++		if (ret < 0)
++			return ret;
++		return ret == val_size ? 0 : -EIO;
++	}
 +
-+  adc:
-+    type: object
-+    additionalProperties: false
-+    description:
-+      ADC monitoring the battery, charger input, system and USB Type-C
-+      voltages and currents, and the battery and die temperatures. The
-+      channel numbers are in dt-bindings/iio/adc/mediatek,mt6375-adc.h.
++	/* The second Type-C page takes the full 16 bit address */
++	msgs[0].addr = client->addr;
++	msgs[0].flags = 0;
++	msgs[0].len = 2;
++	msgs[0].buf = (u8 *)reg;
++	msgs[1].addr = client->addr;
++	msgs[1].flags = I2C_M_RD;
++	msgs[1].len = val_size;
++	msgs[1].buf = val_buf;
 +
-+    properties:
-+      compatible:
-+        const: mediatek,mt6375-adc
++	ret = i2c_transfer(client->adapter, msgs, ARRAY_SIZE(msgs));
++	if (ret < 0)
++		return ret;
++	return ret == ARRAY_SIZE(msgs) ? 0 : -EIO;
++}
 +
-+      "#io-channel-cells":
-+        const: 1
++static int mt6375_regmap_write(void *context, const void *data, size_t count)
++{
++	struct mt6375_info *info = context;
++	const u8 *buf = data;
++	struct i2c_client *client = mt6375_bank_client(info, buf[0]);
++	int ret;
 +
-+    required:
-+      - compatible
-+      - "#io-channel-cells"
++	if (!client)
++		return -EINVAL;
 +
-+  charger:
-+    type: object
-+    $ref: /schemas/power/supply/mediatek,mt6375-charger.yaml#
++	if (buf[0] == MT6375_BANK_TCPC_RT2) {
++		ret = i2c_master_send(client, data, count);
++		if (ret < 0)
++			return ret;
++		return ret == count ? 0 : -EIO;
++	}
 +
-+  gauge:
-+    type: object
-+    $ref: /schemas/power/supply/mediatek,mt6375-gauge.yaml#
++	return i2c_smbus_write_i2c_block_data(client, buf[1], count - 2, buf + 2);
++}
 +
-+  tcpc:
-+    type: object
-+    $ref: /schemas/usb/mediatek,mt6375-tcpc.yaml#
++static const struct regmap_bus mt6375_regmap_bus = {
++	.read = mt6375_regmap_read,
++	.write = mt6375_regmap_write,
++};
 +
-+required:
-+  - compatible
-+  - reg
-+  - interrupts
-+  - interrupt-controller
-+  - "#interrupt-cells"
-+  - adc
-+  - charger
-+  - gauge
-+  - tcpc
++static const struct regmap_config mt6375_regmap_config = {
++	.reg_bits = 16,
++	.val_bits = 8,
++	.reg_format_endian = REGMAP_ENDIAN_BIG,
++	.max_register = MT6375_REG_MAX,
++};
 +
-+additionalProperties: false
++#define MT6375_IRQ(_n)	REGMAP_IRQ_REG_LINE(_n, 8)
 +
-+examples:
-+  - |
-+    #include <dt-bindings/iio/adc/mediatek,mt6375-adc.h>
-+    #include <dt-bindings/interrupt-controller/irq.h>
-+    #include <dt-bindings/phy/phy.h>
-+    #include <dt-bindings/usb/pd.h>
++/* hwirq = 8 * (register - 0x1d0) + bit */
++static const struct regmap_irq mt6375_irqs[MT6375_NUM_IRQ_REGS * 8] = {
++	MT6375_IRQ(0),   /* fl_pwr_rdy */
++	MT6375_IRQ(1),   /* fl_detach */
++	MT6375_IRQ(2),   /* fl_rechg */
++	MT6375_IRQ(3),   /* fl_chg_done */
++	MT6375_IRQ(4),   /* fl_bk_chg */
++	MT6375_IRQ(5),   /* fl_ieoc */
++	MT6375_IRQ(6),   /* fl_chg_rdy */
++	MT6375_IRQ(7),   /* fl_vbus_gd */
++	MT6375_IRQ(8),   /* fl_vbus_ov */
++	MT6375_IRQ(9),   /* fl_chg_batov */
++	MT6375_IRQ(10),  /* fl_chg_sysov */
++	MT6375_IRQ(11),  /* fl_chg_tout */
++	MT6375_IRQ(12),  /* fl_chg_busuv */
++	MT6375_IRQ(13),  /* fl_chg_threg */
++	MT6375_IRQ(14),  /* fl_chg_aicr */
++	MT6375_IRQ(15),  /* fl_chg_mivr */
++	MT6375_IRQ(16),  /* fl_sys_short */
++	MT6375_IRQ(17),  /* fl_sys_min */
++	MT6375_IRQ(18),  /* fl_aicc_done */
++	MT6375_IRQ(19),  /* fl_pe_done */
++	MT6375_IRQ(21),  /* pp_pgb_evt */
++	MT6375_IRQ(22),  /* ft_dig_thr */
++	MT6375_IRQ(23),  /* fl_wdt */
++	MT6375_IRQ(24),  /* fl_otg_fault */
++	MT6375_IRQ(25),  /* fl_otg_bat_lbp */
++	MT6375_IRQ(26),  /* fl_otg_cc */
++	MT6375_IRQ(27),  /* fl_batpro_done */
++	MT6375_IRQ(29),  /* fl_dcd_done */
++	MT6375_IRQ(30),  /* fl_bc12_hvdcp */
++	MT6375_IRQ(31),  /* fl_bc12_dn */
++	MT6375_IRQ(32),  /* int_chrdet_uv */
++	MT6375_IRQ(33),  /* int_chrdet_ov */
++	MT6375_IRQ(34),  /* int_chrdet_ext */
++	MT6375_IRQ(43),  /* adc_vbat_mon_ov */
++	MT6375_IRQ(44),  /* adc_donei */
++	MT6375_IRQ(64),  /* otp0 */
++	MT6375_IRQ(65),  /* otp1 */
++	MT6375_IRQ(67),  /* qonb_rst */
++	MT6375_IRQ(68),  /* mrstb */
++	MT6375_IRQ(70),  /* vddaov */
++	MT6375_IRQ(104), /* gm30 (fuel gauge) */
++	MT6375_IRQ(112), /* usbid */
++	MT6375_IRQ(120), /* pd (Type-C controller) */
++};
 +
-+    i2c {
-+        #address-cells = <1>;
-+        #size-cells = <0>;
++static const struct regmap_irq_chip mt6375_irq_chip = {
++	.name = "mt6375-irqs",
++	.status_base = MT6375_REG_CHG_IRQ0,
++	.ack_base = MT6375_REG_CHG_IRQ0,
++	.mask_base = MT6375_REG_CHG_MSK0,
++	.num_regs = MT6375_NUM_IRQ_REGS,
++	.irqs = mt6375_irqs,
++	.num_irqs = MT6375_NUM_IRQ_REGS * 8,
++};
 +
-+        pmic@34 {
-+            compatible = "mediatek,mt6375";
-+            reg = <0x34>;
-+            interrupts-extended = <&pio 66 IRQ_TYPE_LEVEL_LOW>;
-+            interrupt-controller;
-+            #interrupt-cells = <1>;
-+            wakeup-source;
++static const struct mfd_cell mt6375_devices[] = {
++	MFD_CELL_OF("mt6375-adc", NULL, NULL, 0, 0, "mediatek,mt6375-adc"),
++	MFD_CELL_OF("mt6375-charger", NULL, NULL, 0, 0, "mediatek,mt6375-charger"),
++	MFD_CELL_OF("mt6375-tcpc", NULL, NULL, 0, 0, "mediatek,mt6375-tcpc"),
++	MFD_CELL_OF("mt6375-gauge", NULL, NULL, 0, 0, "mediatek,mt6375-gauge"),
++};
 +
-+            mt6375_adc: adc {
-+                compatible = "mediatek,mt6375-adc";
-+                #io-channel-cells = <1>;
-+            };
++static int mt6375_probe(struct i2c_client *i2c)
++{
++	struct device *dev = &i2c->dev;
++	struct mt6375_info *info;
++	struct regmap *regmap;
++	unsigned int devinfo;
++	int i, ret;
 +
-+            charger {
-+                compatible = "mediatek,mt6375-charger";
-+                interrupts = <0>, <1>;
-+                interrupt-names = "pwr-rdy", "detach";
-+                monitored-battery = <&battery>;
++	info = devm_kzalloc(dev, sizeof(*info), GFP_KERNEL);
++	if (!info)
++		return -ENOMEM;
 +
-+                mt6375_otg_vbus: usb-otg-vbus-regulator {
-+                    regulator-name = "usb-otg-vbus";
-+                    regulator-min-microvolt = <5000000>;
-+                    regulator-max-microvolt = <5000000>;
-+                    regulator-min-microamp = <500000>;
-+                    regulator-max-microamp = <500000>;
-+                };
-+            };
++	for (i = 0; i < MT6375_NUM_BANKS; i++) {
++		if (i == MT6375_BANK_PMU) {
++			info->i2c[i] = i2c;
++			continue;
++		}
++		info->i2c[i] = devm_i2c_new_dummy_device(dev, i2c->adapter,
++							 mt6375_bank_addr[i]);
++		if (IS_ERR(info->i2c[i]))
++			return dev_err_probe(dev, PTR_ERR(info->i2c[i]),
++					     "Failed to add I2C client 0x%02x\n",
++					     mt6375_bank_addr[i]);
++	}
 +
-+            gauge {
-+                compatible = "mediatek,mt6375-gauge";
-+                io-channels = <&mt6375_adc MT6375_ADC_VBAT>,
-+                              <&mt6375_adc MT6375_ADC_BATON>,
-+                              <&mt6375_adc MT6375_ADC_BIF_VREF>;
-+                io-channel-names = "vbat", "baton", "bif-vref";
-+                monitored-battery = <&battery>;
-+                shunt-resistor-micro-ohms = <2000>;
-+                pullup-ohm = <12000>;
-+                pulldown-ohm = <24000>;
-+                mediatek,thermistor-resistance-table =
-+                    <(-200) 68237>, <0 27219>, <250 10000>, <500 4161>;
-+            };
++	regmap = devm_regmap_init(dev, &mt6375_regmap_bus, info,
++				  &mt6375_regmap_config);
++	if (IS_ERR(regmap))
++		return dev_err_probe(dev, PTR_ERR(regmap), "Failed to init regmap\n");
 +
-+            tcpc {
-+                compatible = "mediatek,mt6375-tcpc";
-+                interrupts = <120>, <31>;
-+                interrupt-names = "pd", "bc12-done";
-+                otg-vbus-supply = <&mt6375_otg_vbus>;
-+                phys = <&u2port0 PHY_TYPE_USB2>;
-+                phy-names = "usb2";
++	ret = regmap_read(regmap, MT6375_REG_DEV_INFO, &devinfo);
++	if (ret)
++		return dev_err_probe(dev, ret, "Failed to read device info\n");
++	if (FIELD_GET(MT6375_VENID_MASK, devinfo) != MT6375_VENID)
++		return dev_err_probe(dev, -ENODEV, "Unknown device 0x%02x\n", devinfo);
 +
-+                connector {
-+                    compatible = "usb-c-connector";
-+                    label = "USB-C";
-+                    data-role = "dual";
-+                    power-role = "dual";
-+                    try-power-role = "sink";
-+                    source-pdos = <PDO_FIXED(5000, 500, PDO_FIXED_USB_COMM)>;
-+                    sink-pdos = <PDO_FIXED(5000, 2000, PDO_FIXED_USB_COMM)>;
-+                    op-sink-microwatt = <10000000>;
-+                };
-+            };
-+        };
-+    };
-diff --git a/include/dt-bindings/iio/adc/mediatek,mt6375-adc.h b/include/dt-bindings/iio/adc/mediatek,mt6375-adc.h
-new file mode 100644
-index 000000000000..cffa485456be
---- /dev/null
-+++ b/include/dt-bindings/iio/adc/mediatek,mt6375-adc.h
-@@ -0,0 +1,26 @@
-+/* SPDX-License-Identifier: (GPL-2.0-only OR BSD-2-Clause) */
++	dev_info(dev, "MT6375 rev %u\n", devinfo & 0xf);
 +
-+#ifndef _DT_BINDINGS_IIO_ADC_MEDIATEK_MT6375_ADC_H
-+#define _DT_BINDINGS_IIO_ADC_MEDIATEK_MT6375_ADC_H
++	ret = devm_regmap_add_irq_chip(dev, regmap, i2c->irq, IRQF_ONESHOT, -1,
++				       &mt6375_irq_chip, &info->irq_data);
++	if (ret)
++		return dev_err_probe(dev, ret, "Failed to add IRQ chip\n");
 +
-+#define MT6375_ADC_VBATMON	0
-+#define MT6375_ADC_CHGVIN	1
-+#define MT6375_ADC_USBDP	2
-+#define MT6375_ADC_VSYS		3
-+#define MT6375_ADC_VBAT		4
-+#define MT6375_ADC_IBUS		5
-+#define MT6375_ADC_IBAT		6
-+#define MT6375_ADC_USBDM	7
-+#define MT6375_ADC_TEMPJC	8
-+#define MT6375_ADC_VREFTS	9
-+#define MT6375_ADC_TS		10
-+#define MT6375_ADC_PDVBUS	11
-+#define MT6375_ADC_CC1		12
-+#define MT6375_ADC_CC2		13
-+#define MT6375_ADC_SBU1		14
-+#define MT6375_ADC_SBU2		15
-+#define MT6375_ADC_FGCIC1	16
-+#define MT6375_ADC_BATON		17
-+#define MT6375_ADC_BIF_VREF	18
++	return devm_mfd_add_devices(dev, PLATFORM_DEVID_AUTO, mt6375_devices,
++				    ARRAY_SIZE(mt6375_devices), NULL, 0,
++				    regmap_irq_get_domain(info->irq_data));
++}
 +
-+#endif
++static const struct of_device_id mt6375_of_match[] = {
++	{ .compatible = "mediatek,mt6375" },
++	{ }
++};
++MODULE_DEVICE_TABLE(of, mt6375_of_match);
++
++static struct i2c_driver mt6375_driver = {
++	.driver = {
++		.name = "mt6375",
++		.of_match_table = mt6375_of_match,
++	},
++	.probe = mt6375_probe,
++};
++module_i2c_driver(mt6375_driver);
++
++MODULE_DESCRIPTION("MediaTek MT6375 SubPMIC driver");
++MODULE_LICENSE("GPL");
 
 -- 
 2.56.1
