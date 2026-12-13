@@ -1,10 +1,11 @@
 From: Venkat Yadlapati <venkat.yadlapati@yahoo.com>
-Date: Sun, 13 Dec 2026 14:04:41 +0530
-Subject: [PATCH 4/6] mailbox: mtk-gpueb: Add MT6983
+Date: Sun, 13 Dec 2026 14:04:42 +0530
+Subject: [PATCH 5/6] pmdomain: mediatek: mtk-mfg: Move the firmware ABI to
+ the variant
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261213-aries-gpu-v1-4-dce6149d3a96@yahoo.com>
+Message-Id: <20261213-aries-gpu-v1-5-dce6149d3a96@yahoo.com>
 References: <20261213-aries-gpu-v1-0-dce6149d3a96@yahoo.com>
 In-Reply-To: <20261213-aries-gpu-v1-0-dce6149d3a96@yahoo.com>
 To: Daniel Almeida <daniel.almeida@collabora.com>, 
@@ -30,95 +31,189 @@ Cc: dri-devel@lists.freedesktop.org, rust-for-linux@vger.kernel.org,
  linux-pm@vger.kernel.org, phone-devel@vger.kernel.org, 
  Venkat Yadlapati <venkat.yadlapati@yahoo.com>
 X-Mailer: b4 0.15.2
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1797150878; l=3168;
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1797150878; l=6373;
  i=venkat.yadlapati@yahoo.com; s=20261023; h=from:subject:message-id;
- bh=iDmisQeiXWLifq/jrq6m39QoUlzNlyvPAJjbTthlDho=;
- b=MJcxmqJXduKTk0nYkMEr5MSZDTtSBBHLuVOdUjln3q23WVG3Il1ZT8jH9UmaHVqtuUHXjNmc+
- L8O/K1UXtVbB/eI3muzRzWA3aynB8gIxL16/SrCOYKDl0UM7unuI7qD
+ bh=V03GPXKV98FeMt5/6pnTU7iJGMZvZ6TKsSmCZ+LvwUw=;
+ b=2B72ytGLcJlieIUVIZGHPwvfwcgj/ZwB1Jdc5XUg2DlzLXDhjhTGJL/2Hgg6Ggue2D0r6TXtk
+ Z7o6xYc8b3nAfVAzZKoU7M/kawwhZjLexALk48akWxsmETvpQp1hRle
 X-Developer-Key: i=venkat.yadlapati@yahoo.com; a=ed25519;
  pk=e8KStCtEMvUP1Se/riB/KVnDAQFEVR2Dw2PcuA8/eME=
 X-Endpoint-Received: by B4 Relay for venkat.yadlapati@yahoo.com/20261023 with auth_id=1303
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-Add the GPUEB mailbox of the MT6983 (Dimensity 9000), with the channel
-layout of its firmware. Its clock isn't controlled by the kernel, so make
-the clock optional.
+Older GPUEB firmware, as on the MT6983, has a different IPI message
+format and command set, and a different shared memory layout.
 
-The GPU power domain waits for GPUEB replies in the noirq suspend and
-resume phases: keep the interrupt enabled during suspend on MT6983.
+Move the IPI commands and the shared memory offsets to the variant data,
+and factor out sending an IPI and waiting for its reply. Also clear a
+reply that arrived after its request timed out before sending the next
+request, so that it isn't taken for the reply to that one.
+
+No functional change otherwise.
 
 Signed-off-by: Venkat Yadlapati <venkat.yadlapati@yahoo.com>
 ---
- drivers/mailbox/mtk-gpueb-mailbox.c | 26 ++++++++++++++++++++++++--
- 1 file changed, 24 insertions(+), 2 deletions(-)
+ drivers/pmdomain/mediatek/mtk-mfg-pmdomain.c | 72 +++++++++++++++++++++-------
+ 1 file changed, 56 insertions(+), 16 deletions(-)
 
-diff --git a/drivers/mailbox/mtk-gpueb-mailbox.c b/drivers/mailbox/mtk-gpueb-mailbox.c
-index cb5d830f760a..34d229ef5746 100644
---- a/drivers/mailbox/mtk-gpueb-mailbox.c
-+++ b/drivers/mailbox/mtk-gpueb-mailbox.c
-@@ -75,6 +75,7 @@ struct mtk_gpueb_mbox_chan_desc {
+diff --git a/drivers/pmdomain/mediatek/mtk-mfg-pmdomain.c b/drivers/pmdomain/mediatek/mtk-mfg-pmdomain.c
+index a52e71b3912a..8607da69caf4 100644
+--- a/drivers/pmdomain/mediatek/mtk-mfg-pmdomain.c
++++ b/drivers/pmdomain/mediatek/mtk-mfg-pmdomain.c
+@@ -284,7 +284,19 @@ struct mtk_mfg_variant {
+ 	unsigned int num_regulators;
+ 	/** @turbo_below: opp indices below this value are considered turbo */
+ 	unsigned int turbo_below;
++	/** @ipi_timeout_ms: how long to wait for a GPUEB reply */
++	unsigned int ipi_timeout_ms;
++	/** @reg_freq_gpu: shared memory offset of current GPU freq in kHz */
++	u16 reg_freq_gpu;
++	/** @reg_freq_stack: shared memory offset of current stack freq in kHz */
++	u16 reg_freq_stack;
++	/** @reg_shader_present: shared memory offset of the shader core mask */
++	u16 reg_shader_present;
+ 	int (*init)(struct mtk_mfg *mfg);
++	int (*init_shared_mem)(struct mtk_mfg *mfg);
++	int (*read_opp_tables)(struct mtk_mfg *mfg);
++	int (*power_control)(struct mtk_mfg *mfg, bool enabled);
++	int (*set_oppidx)(struct mtk_mfg *mfg, unsigned int opp_idx);
  };
  
- struct mtk_gpueb_mbox_variant {
-+	bool irq_no_suspend;
- 	const u8 num_channels;
- 	const struct mtk_gpueb_mbox_chan_desc channels[] __counted_by(num_channels);
- };
-@@ -150,6 +151,7 @@ static int mtk_gpueb_mbox_send_data(struct mbox_chan *chan, void *data)
- static int mtk_gpueb_mbox_startup(struct mbox_chan *chan)
+ static inline struct mtk_mfg *mtk_mfg_from_genpd(struct generic_pm_domain *pd)
+@@ -307,7 +319,7 @@ static unsigned long mtk_mfg_recalc_rate_gpu(struct clk_hw *hw,
  {
- 	struct mtk_gpueb_mbox_chan *ch = chan->con_priv;
-+	unsigned long irq_flags = IRQF_SHARED | IRQF_ONESHOT;
+ 	struct mtk_mfg *mfg = container_of(hw, struct mtk_mfg, clk_core_hw);
+ 
+-	return readl(mfg->shared_mem + GF_REG_FREQ_OUT_GPU) * HZ_PER_KHZ;
++	return readl(mfg->shared_mem + mfg->variant->reg_freq_gpu) * HZ_PER_KHZ;
+ }
+ 
+ static unsigned long mtk_mfg_recalc_rate_stack(struct clk_hw *hw,
+@@ -315,7 +327,7 @@ static unsigned long mtk_mfg_recalc_rate_stack(struct clk_hw *hw,
+ {
+ 	struct mtk_mfg *mfg = container_of(hw, struct mtk_mfg, clk_stack_hw);
+ 
+-	return readl(mfg->shared_mem + GF_REG_FREQ_OUT_STK) * HZ_PER_KHZ;
++	return readl(mfg->shared_mem + mfg->variant->reg_freq_stack) * HZ_PER_KHZ;
+ }
+ 
+ static const struct clk_ops mtk_mfg_clk_gpu_ops = {
+@@ -420,6 +432,33 @@ static int mtk_mfg_eb_off(struct mtk_mfg *mfg)
+ 	return 0;
+ }
+ 
++/* Send @msg on the gpufreq channel and wait for the reply to land in rx_data */
++static int mtk_mfg_ipi_xfer(struct mtk_mfg *mfg, void *msg)
++{
++	struct device *dev = &mfg->pdev->dev;
++	unsigned long wait;
++	int ret;
++
++	/*
++	 * A reply that arrived after a previous request timed out has already
++	 * completed rx_done: don't take it for the reply to this one.
++	 */
++	reinit_completion(&mfg->gf_mbox->rx_done);
++
++	ret = mbox_send_message(mfg->gf_mbox->ch, msg);
++	if (ret < 0) {
++		dev_err(dev, "Cannot send GPUFreq IPI command: %pe\n", ERR_PTR(ret));
++		return ret;
++	}
++
++	wait = wait_for_completion_timeout(&mfg->gf_mbox->rx_done,
++					   msecs_to_jiffies(mfg->variant->ipi_timeout_ms));
++	if (!wait)
++		return -ETIMEDOUT;
++
++	return 0;
++}
++
+ /**
+  * mtk_mfg_send_ipi - synchronously send an IPI message on the gpufreq channel
+  * @mfg: pointer to this driver instance's private &struct mtk_mfg
+@@ -434,20 +473,13 @@ static int mtk_mfg_eb_off(struct mtk_mfg *mfg)
+ static int mtk_mfg_send_ipi(struct mtk_mfg *mfg, struct mtk_mfg_ipi_msg *msg)
+ {
+ 	struct device *dev = &mfg->pdev->dev;
+-	unsigned long wait;
  	int ret;
  
- 	atomic_set(&ch->rx_status, 0);
-@@ -163,8 +165,12 @@ static int mtk_gpueb_mbox_startup(struct mbox_chan *chan)
+ 	msg->magic = mfg->ipi_magic;
  
- 	writel(BIT(ch->num), ch->ebm->mbox_ctl + GPUEB_MBOX_CTL_IRQ_CLR);
+-	ret = mbox_send_message(mfg->gf_mbox->ch, msg);
+-	if (ret < 0) {
+-		dev_err(dev, "Cannot send GPUFreq IPI command: %pe\n", ERR_PTR(ret));
++	ret = mtk_mfg_ipi_xfer(mfg, msg);
++	if (ret)
+ 		return ret;
+-	}
+-
+-	wait = wait_for_completion_timeout(&mfg->gf_mbox->rx_done, msecs_to_jiffies(500));
+-	if (!wait)
+-		return -ETIMEDOUT;
  
-+	/* The GPU power domain waits for GPUEB replies in the noirq phases. */
-+	if (ch->ebm->v->irq_no_suspend)
-+		irq_flags |= IRQF_NO_SUSPEND;
-+
- 	ret = devm_request_threaded_irq(ch->ebm->dev, ch->ebm->irq, mtk_gpueb_mbox_isr,
--					mtk_gpueb_mbox_thread, IRQF_SHARED | IRQF_ONESHOT,
-+					mtk_gpueb_mbox_thread, irq_flags,
- 					ch->full_name, ch);
+ 	msg = mfg->gf_mbox->rx_data;
+ 
+@@ -624,7 +656,15 @@ static const struct mtk_mfg_variant mtk_mfg_mt8196_variant = {
+ 	.regulator_names = mtk_mfg_mt8196_regulators,
+ 	.num_regulators = ARRAY_SIZE(mtk_mfg_mt8196_regulators),
+ 	.turbo_below = 7,
++	.ipi_timeout_ms = 500,
++	.reg_freq_gpu = GF_REG_FREQ_OUT_GPU,
++	.reg_freq_stack = GF_REG_FREQ_OUT_STK,
++	.reg_shader_present = GF_REG_SHADER_PRESENT,
+ 	.init = mtk_mfg_mt8196_init,
++	.init_shared_mem = mtk_mfg_init_shared_mem,
++	.read_opp_tables = mtk_mfg_read_opp_tables,
++	.power_control = mtk_mfg_power_control,
++	.set_oppidx = mtk_mfg_set_oppidx,
+ };
+ 
+ static void mtk_mfg_mbox_rx_callback(struct mbox_client *cl, void *mssg)
+@@ -724,7 +764,7 @@ static int mtk_mfg_power_on(struct generic_pm_domain *pd)
+ 
+ 	mfg->ipi_magic = readl(mfg->gpr + GPR_IPI_MAGIC);
+ 
+-	ret = mtk_mfg_power_control(mfg, true);
++	ret = mfg->variant->power_control(mfg, true);
+ 	if (ret)
+ 		goto err_eb_off;
+ 
+@@ -756,7 +796,7 @@ static int mtk_mfg_power_off(struct generic_pm_domain *pd)
+ 	struct device *dev = &mfg->pdev->dev;
+ 	int ret;
+ 
+-	ret = mtk_mfg_power_control(mfg, false);
++	ret = mfg->variant->power_control(mfg, false);
  	if (ret) {
- 		dev_err(ch->ebm->dev, "Failed to request IRQ: %pe\n",
-@@ -224,7 +230,7 @@ static int mtk_gpueb_mbox_probe(struct platform_device *pdev)
- 	if (ebm->irq < 0)
- 		return ebm->irq;
+ 		dev_err(dev, "power_control failed: %pe\n", ERR_PTR(ret));
+ 		return ret;
+@@ -896,7 +936,7 @@ static int mtk_mfg_init_nvmem_provider(struct mtk_mfg *mfg)
+ 		return dev_err_probe(dev, PTR_ERR(nvdev), "Couldn't register nvmem provider\n");
  
--	ebm->clk = devm_clk_get_prepared(ebm->dev, NULL);
-+	ebm->clk = devm_clk_get_optional_prepared(ebm->dev, NULL);
- 	if (IS_ERR(ebm->clk))
- 		return dev_err_probe(ebm->dev, PTR_ERR(ebm->clk),
- 				     "Failed to get 'eb' clock\n");
-@@ -298,7 +304,23 @@ static const struct mtk_gpueb_mbox_variant mtk_gpueb_mbox_mt8196 = {
- 	},
- };
+ 	cell.name = "shader-present";
+-	cell.offset = GF_REG_SHADER_PRESENT;
++	cell.offset = mfg->variant->reg_shader_present;
+ 	cell.bytes = 4;
+ 	cell.np = of_get_child_by_name(dev->of_node, cell.name);
  
-+static const struct mtk_gpueb_mbox_variant mtk_gpueb_mbox_mt6983 = {
-+	.irq_no_suspend = true,
-+	.num_channels = 8,
-+	.channels = {
-+		{ "fast-dvfs-event", 0, 0x0000, 16, 0x00ac, 16 },
-+		{ "gpufreq",         1, 0x0010, 32, 0x00bc, 32 },
-+		{ "sleep",           2, 0x0030, 12, 0x00dc,  4 },
-+		{ "timer",           3, 0x003c, 12, 0x00e0,  4 },
-+		{ "fhctl",           4, 0x0048, 36, 0x00e4,  4 },
-+		{ "ccf",             5, 0x006c, 16, 0x00e8, 16 },
-+		{ "gpumpu",          6, 0x007c, 24, 0x00f8,  4 },
-+		{ "fast-dvfs",       7, 0x0094, 24, 0x00fc, 24 },
-+	},
-+};
-+
- static const struct of_device_id mtk_gpueb_mbox_of_ids[] = {
-+	{ .compatible = "mediatek,mt6983-gpueb-mbox", .data = &mtk_gpueb_mbox_mt6983 },
- 	{ .compatible = "mediatek,mt8196-gpueb-mbox", .data = &mtk_gpueb_mbox_mt8196 },
- 	{ /* Sentinel */ }
- };
+@@ -1006,13 +1046,13 @@ static int mtk_mfg_probe(struct platform_device *pdev)
+ 		goto err_free_mbox;
+ 	}
+ 
+-	ret = mtk_mfg_init_shared_mem(mfg);
++	ret = data->init_shared_mem(mfg);
+ 	if (ret) {
+ 		dev_err_probe(dev, ret, "Couldn't initialize EB shared memory\n");
+ 		goto err_power_off;
+ 	}
+ 
+-	ret = mtk_mfg_read_opp_tables(mfg);
++	ret = data->read_opp_tables(mfg);
+ 	if (ret) {
+ 		dev_err_probe(dev, ret, "Error reading OPP tables from EB\n");
+ 		goto err_power_off;
 
 -- 
 2.56.1
