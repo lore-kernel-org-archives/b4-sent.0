@@ -1,15 +1,12 @@
 From: Hugo Sales <hugo@hsal.es>
-Subject: [PATCH 0/9] drm: Assert mode_config.mutex when walking
- connector->modes
-Date: Sun, 13 Dec 2026 20:45:34 +0000
-Message-Id: <20261213-drm-connector-modes-lockdep-v1-0-3d30b2915dfa@hsal.es>
+Date: Sun, 13 Dec 2026 20:45:35 +0000
+Subject: [PATCH 1/9] drm/connector: Add drm_connector_for_each_mode()
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
-Content-Transfer-Encoding: 7bit
-X-B4-Tracking: v=1; b=H4sIAAAAAAAC/yXMQQ6CQAxA0auQrm3CEB3QqxgX2KlalSlp1ZgQ7
- s6gy7f4fwJnE3Y4VBMYf8RFc0HYVEC3Pl8ZJRVDUzcxhHqLyQYkzZnppYaDJnZ8Kj0Sj0gd7WP
- f7qjtIpTDaHyR7+9+PP3t7/O9pOsS5nkBdoxVmX8AAAA=
-X-Change-ID: 20261104-drm-connector-modes-lockdep-c8c96a75c786
+Content-Transfer-Encoding: 8bit
+Message-Id: <20261213-drm-connector-modes-lockdep-v1-1-3d30b2915dfa@hsal.es>
+References: <20261213-drm-connector-modes-lockdep-v1-0-3d30b2915dfa@hsal.es>
+In-Reply-To: <20261213-drm-connector-modes-lockdep-v1-0-3d30b2915dfa@hsal.es>
 To: Maarten Lankhorst <maarten.lankhorst@linux.intel.com>, 
  Maxime Ripard <mripard@kernel.org>, Thomas Zimmermann <tzimmermann@suse.de>, 
  David Airlie <airlied@gmail.com>, Simona Vetter <simona@ffwll.ch>, 
@@ -31,76 +28,74 @@ Cc: dri-devel@lists.freedesktop.org, linux-kernel@vger.kernel.org,
  Alex Deucher <alexander.deucher@amd.com>, amd-gfx@lists.freedesktop.org, 
  Hugo Sales <hugo@hsal.es>
 X-Mailer: b4 0.15.2
-X-Developer-Signature: v=1; a=openpgp-sha256; l=3100; i=hugo@hsal.es;
- h=from:subject:message-id; bh=I6kpu/iKW7AhUHeD4gdeZuk2JRA1lpjU5k9dtx9wUwc=;
- b=owJ4nJvAy8zAJVbLU7f+5A3TBYyn1ZIYsuWZ3/+IzHgiPqs7/M+KYzIB9k8LV5XOeHq97u/qf
- 8m1K8/Wiq3rKGVhEONikBVTZNG94cnAMnHyzJyi50tg5rAygQxh4OIUgImssWFk2G3wVCa9+3B8
- WmL/2RP/uTKLk78K/vC+cW+2f2Jkg5DZV0aGSccm3E7coP9uS8bj+rIzvvqy5V9LE9i4Y1KO5H2
- 47/iIFQCRYE13
+X-Developer-Signature: v=1; a=openpgp-sha256; l=2298; i=hugo@hsal.es;
+ h=from:subject:message-id; bh=JKHqg5OMNipcN3YDMNUICGXlNgXAZhU0v5utbzB8BIw=;
+ b=owJ4nJvAy8zAJVbLU7f+5A3TBYyn1ZIYsuWZ3ye6rUoVN+ZSst/07ODOqc/E/i58nDyh19Ts0
+ jcZuTu+QnM7SlkYxLgYZMUUWXRveDKwTJw8M6fo+RKYOaxMIEMYuDgFYCKHrRkZVsiJh+9POxkY
+ tvHT0cAL1bKuDMrTXzF1nxc1T54bUXfiLsN/D/knS03ObrbZff9wNrdiT/jEkElBD1w6wvTn9Z1
+ 7b5zKDABmKEgp
 X-Developer-Key: i=hugo@hsal.es; a=openpgp;
  fpr=193D095149CF7E8737B39064D912B0DB205A91C1
 X-Endpoint-Received: by B4 Relay for hugo@hsal.es/default with auth_id=1417
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-mode_config.mutex protects connector->modes, but nothing checks that
-readers hold it. amdgpu_dm walked the list from atomic_check without the
-lock, and nothing warned. Ville suggested lockdep asserts where
-connector->modes is read, through list iterators that include the assert:
-https://lore.kernel.org/r/auh8pUx_kXUYSdZ8@intel.com
+Add drm_connector_for_each_mode(), which asserts mode_config.mutex
+with lockdep like drm_client_for_each_modeset(), and
+drm_connector_assert_modes_held() for callers that use
+list_empty() or list_first_entry()
 
-Patch 1 adds drm_connector_for_each_mode(), which asserts the lock the
-way drm_client_for_each_modeset() does, and
-drm_connector_assert_modes_held() for list_empty() and list_first_entry()
-users. Patches 2 to 5 and 7 convert the core and helper readers, which
-already hold the lock. Patch 6 makes the drm_client_modeset tests take
-the lock, so the assert patch 7 adds doesn't fire in them. Patch 8
-converts i915's debugfs, and patch 9 the HDMI state helper tests, which
-already take the lock
-
-Readers that run under the modeset locks without mode_config.mutex, and
-can't take it there, are left alone. Each one needs its own fix:
-
-- exynos: hdmi_mode_fixup()
-- shmobile: shmob_drm_encoder_mode_fixup()
-- stm/lvds: lvds_connector_atomic_check(), lvds_config_mode() from
-  atomic_enable, and lvds_pixel_clk_determine_rate()
-- amdgpu_dm: create_stream_for_sink() and
-  amdgpu_dm_get_highest_refresh_rate_mode() from atomic_check. My amdgpu
-  series [1] copies the two modes they need at probe time
-
-None of them use the new iterator, so they don't warn yet, and this
-series doesn't depend on [1]. I'll convert the amdgpu_dm readers that
-do hold the lock once [1] lands
-
-[1] https://lore.kernel.org/r/20261114-amdgpu-modes-four-v1-0-f11e2a6cd407@hsal.es
-
+Suggested-by: Ville Syrjälä <ville.syrjala@linux.intel.com>
+Link: https://lore.kernel.org/r/auh8pUx_kXUYSdZ8@intel.com
+Signed-off-by: Hugo Sales <hugo@hsal.es>
 ---
-Hugo Sales (9):
-      drm/connector: Add drm_connector_for_each_mode()
-      drm/connector: Use drm_connector_for_each_mode() in GETCONNECTOR
-      drm/sysfs: Use drm_connector_for_each_mode() in modes_show()
-      drm/probe-helper: Use drm_connector_for_each_mode()
-      drm/modes: Use drm_connector_for_each_mode() in drm_connector_list_update()
-      drm/tests: Hold mode_config.mutex for drm_connector_pick_cmdline_mode()
-      drm/client: Assert mode_config.mutex when reading connector->modes
-      drm/i915/display: Use drm_connector_for_each_mode() in debugfs
-      drm/tests: Use drm_connector_for_each_mode() in the HDMI state helper tests
+ include/drm/drm_connector.h | 28 +++++++++++++++++++++++++++-
+ 1 file changed, 27 insertions(+), 1 deletion(-)
 
- drivers/gpu/drm/drm_client_modeset.c               | 14 ++++++-----
- drivers/gpu/drm/drm_connector.c                    |  6 ++---
- drivers/gpu/drm/drm_modes.c                        |  2 +-
- drivers/gpu/drm/drm_probe_helper.c                 |  6 ++---
- drivers/gpu/drm/drm_sysfs.c                        |  2 +-
- .../gpu/drm/i915/display/intel_display_debugfs.c   |  2 +-
- drivers/gpu/drm/tests/drm_client_modeset_test.c    |  6 ++---
- drivers/gpu/drm/tests/drm_hdmi_state_helper_test.c |  6 ++---
- include/drm/drm_connector.h                        | 28 +++++++++++++++++++++-
- 9 files changed, 49 insertions(+), 23 deletions(-)
----
-base-commit: a2ed11ba63f14b369c5d52b524e83a796338218f
-change-id: 20261104-drm-connector-modes-lockdep-c8c96a75c786
+diff --git a/include/drm/drm_connector.h b/include/drm/drm_connector.h
+index 2f9dd780809f..c5d20bc830c7 100644
+--- a/include/drm/drm_connector.h
++++ b/include/drm/drm_connector.h
+@@ -2433,7 +2433,8 @@ struct drm_connector {
+ 	/**
+ 	 * @modes:
+ 	 * Modes available on this connector (from fill_modes() + user).
+-	 * Protected by &drm_mode_config.mutex.
++	 * Protected by &drm_mode_config.mutex. Walk it with
++	 * drm_connector_for_each_mode(), which asserts the lock.
+ 	 */
+ 	struct list_head modes;
+ 
+@@ -3062,4 +3063,29 @@ int drm_connector_attach_color_format_property(struct drm_connector *connector,
+ 	drm_for_each_encoder_mask(encoder, (connector)->dev, \
+ 				  (connector)->possible_encoders)
+ 
++/**
++ * drm_connector_assert_modes_held - check that the mode list of a connector is locked
++ * @connector: &struct drm_connector pointer
++ *
++ * Asserts with lockdep that the caller holds &drm_mode_config.mutex, which
++ * protects &drm_connector.modes
++ */
++#define drm_connector_assert_modes_held(connector) \
++	lockdep_assert_held(&(connector)->dev->mode_config.mutex)
++
++/**
++ * drm_connector_for_each_mode - iterate over the modes of a connector
++ * @mode: &struct drm_display_mode pointer used as cursor
++ * @connector: &struct drm_connector pointer
++ *
++ * Iterates over &drm_connector.modes. The caller must hold
++ * &drm_mode_config.mutex. The loop body must not remove @mode from the list
++ */
++#define drm_connector_for_each_mode(mode, connector) \
++	for (({ drm_connector_assert_modes_held(connector); }), \
++	     mode = list_first_entry(&(connector)->modes, \
++				     struct drm_display_mode, head); \
++	     !list_entry_is_head(mode, &(connector)->modes, head); \
++	     mode = list_next_entry(mode, head))
++
+ #endif
 
-Best regards,
---  
-Hugo Sales <hugo@hsal.es>
+-- 
+2.56.0
 
