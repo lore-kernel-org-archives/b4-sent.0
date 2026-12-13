@@ -1,11 +1,11 @@
 From: Felix Marti <felixmarti@microsoft.com>
-Date: Sun, 13 Dec 2026 13:20:55 +0100
-Subject: [PATCH net-next v2 1/2] net: mctp: clean up mctp_dev when
- register_netdevice() fails
+Date: Sun, 13 Dec 2026 13:20:56 +0100
+Subject: [PATCH net-next v2 2/2] net: mctp: test: add KUnit test for
+ mctp_register_netdevice() rollback
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261213-net-mctp-core-v2-1-227981335444@microsoft.com>
+Message-Id: <20261213-net-mctp-core-v2-2-227981335444@microsoft.com>
 References: <20261213-net-mctp-core-v2-0-227981335444@microsoft.com>
 In-Reply-To: <20261213-net-mctp-core-v2-0-227981335444@microsoft.com>
 To: Jeremy Kerr <jk@codeconstruct.com.au>, 
@@ -16,73 +16,126 @@ Cc: Willem de Bruijn <willemb@google.com>, Simon Horman <horms@kernel.org>,
  Andrew Stellman <bugs@stellman-greene.com>, netdev@vger.kernel.org, 
  linux-kernel@vger.kernel.org, Felix Marti <felixmarti@microsoft.com>
 X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1797164456; l=2251;
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1797164456; l=3609;
  i=felixmarti@microsoft.com; s=20261211; h=from:subject:message-id;
- bh=djCNpimGfEVwdV9tBctIiVcVvFxiqlgQVLVq0F8n1/Y=;
- b=QHF2xUX/VwJqMzfK/wFAO1BpsZu5+uSoChJ46WJtpx2xwBdSLEqM4+ElG273kUJBSrkXEppI0
- DrkIHvjublsBSoCtBN17fsmMtObBg4bA326H5ccM6I1PePWTFL1DYI4
+ bh=4YPfzkJO11MvAn750XW+RZNBJGpQBDpTLbJ98eKl9q4=;
+ b=t5ahDf0JIfX2krgXaC97Gozem1gRBeGrDmpxoboTxcWb6J0Lnlha9k3k368g4e5S0Q1V021OC
+ IVm9K5YzVIhB+9cFi5TWm1UjuFNAt9NQ+WKXh1OsiZVbwQV3RIge5kh
 X-Developer-Key: i=felixmarti@microsoft.com; a=ed25519;
  pk=hM3A8+GJsEIu770/9ZWbWxHKcxd9MHxxBWFymiHoSWg=
 X-Endpoint-Received: by B4 Relay for felixmarti@microsoft.com/20261211 with auth_id=1850
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-mctp_register_netdevice() calls mctp_add_dev() before
-register_netdevice(). mctp_add_dev() allocates the struct mctp_dev,
-takes a reference on the netdev and publishes dev->mctp_ptr. That state
-is normally released by mctp_unregister() from the NETDEV_UNREGISTER
-notifier.
+Add an mctp-device KUnit suite, built into device.c in the same way as
+the route and socket tests, so that it can call
+mctp_register_netdevice() and mctp_unregister() directly.
 
-register_netdevice() only sends NETDEV_UNREGISTER on failure when a
-NETDEV_REGISTER notifier fails. Earlier failures, such as -EEXIST from
-dev_get_valid_name(), return without it. The caller then frees the
-netdev, leaking the mctp_dev and its netdev reference.
+The test gives a new MCTP netdev the name of the init_net loopback
+device. register_netdevice() then fails with -EEXIST before the
+NETDEV_REGISTER notifiers run, and the test checks that dev->mctp_ptr
+has been cleared and that the netdev reference taken by mctp_add_dev()
+has been dropped. RTNL is held from copying the name through to
+registration, so the name cannot change in between, and loopback
+cannot move to another namespace.
 
-The I2C, I3C and serial drivers pass a fixed name: the I2C and I3C
-drivers format it from the adapter or bus number, and the serial driver
-from an allocated index. Registration therefore fails with -EEXIST when
-another netdev already has that name, for example after a rename.
+After the checks the test calls mctp_unregister(). That does nothing if
+the rollback worked; otherwise it releases the leftover state so that
+free_netdev() is safe. If registration unexpectedly succeeds, the test
+unregisters the device before freeing it.
 
-Call mctp_unregister() when register_netdevice() fails. It does
-nothing if the notifier path has already cleared dev->mctp_ptr.
+The test was drafted with GitHub Copilot and reviewed by me.
 
-Found by an AI-assisted code audit (GitHub Copilot), which also drafted
-the fix; Sashiko had already reported the same leak (Link below). The
-KUnit test in the next patch passes with this change. Without it, the
-test finds dev->mctp_ptr still set and the netdev refcount at 2 instead
-of 1.
-
-Fixes: 67737c457281 ("mctp: Pass flow data & flow release events to drivers")
-Link: https://lore.kernel.org/r/179542769062.3135.9147379725438179456@kernel.org/
 Signed-off-by: Felix Marti <felixmarti@microsoft.com>
 ---
- net/mctp/device.c | 7 ++++++-
- 1 file changed, 6 insertions(+), 1 deletion(-)
+ net/mctp/device.c           |  4 +++
+ net/mctp/test/device-test.c | 67 +++++++++++++++++++++++++++++++++++++++++++++
+ 2 files changed, 71 insertions(+)
 
 diff --git a/net/mctp/device.c b/net/mctp/device.c
-index 9f76ff092559..27067c490a56 100644
+index 27067c490a56..9e45621e1a55 100644
 --- a/net/mctp/device.c
 +++ b/net/mctp/device.c
-@@ -480,6 +480,7 @@ static int mctp_register_netdevice(struct net_device *dev,
- 				   enum mctp_phys_binding binding)
- {
- 	struct mctp_dev *mdev;
-+	int rc;
- 
- 	mdev = mctp_add_dev(dev);
- 	if (IS_ERR(mdev))
-@@ -488,7 +489,11 @@ static int mctp_register_netdevice(struct net_device *dev,
- 	mdev->ops = ops;
- 	mdev->binding = binding;
- 
--	return register_netdevice(dev);
-+	rc = register_netdevice(dev);
-+	if (rc)
-+		mctp_unregister(dev);
-+
-+	return rc;
+@@ -567,3 +567,7 @@ void __exit mctp_device_exit(void)
+ 	rtnl_af_unregister(&mctp_af_ops);
+ 	unregister_netdevice_notifier(&mctp_dev_nb);
  }
- 
- int mctp_register_netdev(struct net_device *dev,
++
++#if IS_ENABLED(CONFIG_MCTP_TEST)
++#include "test/device-test.c"
++#endif
+diff --git a/net/mctp/test/device-test.c b/net/mctp/test/device-test.c
+new file mode 100644
+index 000000000000..48d5b50afe56
+--- /dev/null
++++ b/net/mctp/test/device-test.c
+@@ -0,0 +1,67 @@
++// SPDX-License-Identifier: GPL-2.0
++
++#include <kunit/test.h>
++
++#include "utils.h"
++
++static netdev_tx_t mctp_test_dup_start_xmit(struct sk_buff *skb,
++					    struct net_device *ndev)
++{
++	kfree_skb(skb);
++	return NETDEV_TX_OK;
++}
++
++static const struct net_device_ops mctp_test_dup_netdev_ops = {
++	.ndo_start_xmit = mctp_test_dup_start_xmit,
++};
++
++static void mctp_test_dup_setup(struct net_device *ndev)
++{
++	ndev->type = ARPHRD_MCTP;
++	ndev->mtu = MCTP_DEV_TEST_MTU;
++	ndev->netdev_ops = &mctp_test_dup_netdev_ops;
++}
++
++/* Registering a duplicate name fails in register_netdevice() before the
++ * NETDEV_REGISTER notifiers run, so mctp_register_netdevice() has to undo
++ * mctp_add_dev() itself.
++ */
++static void mctp_test_register_dup_name(struct kunit *test)
++{
++	struct net_device *dup;
++	int init_refs, rc;
++
++	dup = alloc_netdev(0, "mctpdup", NET_NAME_PREDICTABLE,
++			   mctp_test_dup_setup);
++	KUNIT_ASSERT_NOT_NULL(test, dup);
++	init_refs = netdev_refcnt_read(dup);
++
++	/* RTNL stops a rename, and loopback cannot leave init_net */
++	rtnl_lock();
++	netdev_copy_name(init_net.loopback_dev, dup->name);
++	rc = mctp_register_netdevice(dup, NULL, MCTP_PHYS_BINDING_SMBUS);
++	KUNIT_EXPECT_EQ(test, rc, -EEXIST);
++	if (rc) {
++		KUNIT_EXPECT_NULL(test, rcu_access_pointer(dup->mctp_ptr));
++		KUNIT_EXPECT_EQ(test, netdev_refcnt_read(dup), init_refs);
++		/* Releases anything left behind if the rollback is missing */
++		mctp_unregister(dup);
++	} else {
++		unregister_netdevice(dup);
++	}
++	rtnl_unlock();
++
++	free_netdev(dup);
++}
++
++static struct kunit_case mctp_test_cases[] = {
++	KUNIT_CASE(mctp_test_register_dup_name),
++	{}
++};
++
++static struct kunit_suite mctp_test_suite = {
++	.name = "mctp-device",
++	.test_cases = mctp_test_cases,
++};
++
++kunit_test_suite(mctp_test_suite);
 
 -- 
 Git-157)
