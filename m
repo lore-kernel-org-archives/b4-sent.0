@@ -1,11 +1,11 @@
 From: Venkat Yadlapati <venkat.yadlapati@yahoo.com>
-Date: Sun, 13 Dec 2026 22:20:43 +0530
-Subject: [PATCH v2 1/5] iio: adc: mt6359-auxadc: Reject channels without a
- descriptor
+Date: Sun, 13 Dec 2026 22:20:44 +0530
+Subject: [PATCH v2 2/5] iio: adc: mt6359-auxadc: Fix the MT6363 VIN input
+ select register
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261213-aries-auxadc-fixes-v2-1-ff69f02bb14d@yahoo.com>
+Message-Id: <20261213-aries-auxadc-fixes-v2-2-ff69f02bb14d@yahoo.com>
 References: <20261213-aries-auxadc-fixes-v2-0-ff69f02bb14d@yahoo.com>
 In-Reply-To: <20261213-aries-auxadc-fixes-v2-0-ff69f02bb14d@yahoo.com>
 To: Jonathan Cameron <jic23@kernel.org>, 
@@ -20,45 +20,42 @@ Cc: linux-iio@vger.kernel.org, linux-kernel@vger.kernel.org,
  phone-devel@vger.kernel.org, Venkat Yadlapati <venkat.yadlapati@yahoo.com>, 
  Jonathan Cameron <jic23@kernel.org>
 X-Mailer: b4 0.15.2
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1797180642; l=1299;
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1797180642; l=1070;
  i=venkat.yadlapati@yahoo.com; s=20261023; h=from:subject:message-id;
- bh=UD4e7detmPNyp63zzJAEIJ2Th+FegpTdCvFLtqr2VgY=;
- b=NDtCKtQlufHWlaQ3/sRFPGfWh1HS0nmXQunY3XnrO3NNpt02VTIA3lAR85PIA4BWSiIRBiWu9
- ppn6b+Lr3wvBVQCjncm65CfxM80RhCLGJB64JilB0MiNBbuttCGnfGe
+ bh=hU2bb3Jie1LzibKyokjCdJWCYKMwA8U2GLo02Zo3lDs=;
+ b=Oy3qqdrOBBdnTxZe3EgZy3zX2P+48y5Pl9fEnSLVAMzzZmruIYGhSNPcKX3s42U/ZzM0h9OCH
+ 4kKuMg5PMYvBeFGvVvtecClDeJJCBI2aIfNo6HfhS64myKuuA2EfWzC
 X-Developer-Key: i=venkat.yadlapati@yahoo.com; a=ed25519;
  pk=e8KStCtEMvUP1Se/riB/KVnDAQFEVR2Dw2PcuA8/eME=
 X-Endpoint-Received: by B4 Relay for venkat.yadlapati@yahoo.com/20261023 with auth_id=1303
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-The MT6357 channel table has a dcxo_v channel, but the descriptor table
-has no VDCXO entry; the MT6357 has no such ADC channel. The zeroed
-descriptor makes a raw read write the request bit to register index 0,
-which resets the AUXADC, and a scale read divide by zero.
+The VIN channels select their input in PMIC_AUXADC_SDMADC_CON0, which is
+missing from the register table of the MT6363 and MT6373. The table ends
+before that index, so reading a VIN channel reads the register address
+from past the end of the array, and writes the input select and pull-up
+to whatever register that happens to be.
 
-The channel numbers are the DT ABI, so the channel can't be removed from
-the table. Reject reads of channels without a descriptor instead.
+Add the register.
 
-Fixes: 3587914bf61d ("iio: adc: Add support for MediaTek MT6357/8/9 Auxiliary ADC")
+Fixes: d6f49313272b ("iio: adc: mt6359: Add support for MediaTek MT6363 PMIC AUXADC")
 Signed-off-by: Venkat Yadlapati <venkat.yadlapati@yahoo.com>
 ---
- drivers/iio/adc/mt6359-auxadc.c | 4 ++++
- 1 file changed, 4 insertions(+)
+ drivers/iio/adc/mt6359-auxadc.c | 1 +
+ 1 file changed, 1 insertion(+)
 
 diff --git a/drivers/iio/adc/mt6359-auxadc.c b/drivers/iio/adc/mt6359-auxadc.c
-index 433af32a9381..180159f3ce52 100644
+index 180159f3ce52..d15f78d7645f 100644
 --- a/drivers/iio/adc/mt6359-auxadc.c
 +++ b/drivers/iio/adc/mt6359-auxadc.c
-@@ -768,6 +768,10 @@ static int mt6359_auxadc_read_raw(struct iio_dev *indio_dev,
- 	const struct mtk_pmic_auxadc_chan *desc = &cinfo->desc[chan->scan_index];
- 	int ret;
- 
-+	/* A channel the PMIC does not have */
-+	if (!desc->r_ratio.denominator)
-+		return -EOPNOTSUPP;
-+
- 	if (mask == IIO_CHAN_INFO_SCALE) {
- 		*val = desc->r_ratio.numerator * cinfo->vref_mV;
- 		*val2 = desc->r_ratio.denominator << chan->scan_type.realbits;
+@@ -408,6 +408,7 @@ static const u16 mt6363_auxadc_regs[] = {
+ 	[PMIC_AUXADC_RQST1]	= 0x1109,
+ 	[PMIC_AUXADC_RQST3]	= 0x110c,
+ 	[PMIC_AUXADC_ADC0]	= 0x1088,
++	[PMIC_AUXADC_SDMADC_CON0] = 0x11c4,
+ 	[PMIC_AUXADC_IMP0]	= 0x1208,
+ 	[PMIC_AUXADC_IMP1]	= 0x1209,
+ };
 
 -- 
 2.56.1
