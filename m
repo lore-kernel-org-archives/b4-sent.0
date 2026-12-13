@@ -1,11 +1,11 @@
 From: Hugo Sales <hugo@hsal.es>
-Date: Sun, 13 Dec 2026 20:45:36 +0000
-Subject: [PATCH 2/9] drm/connector: Use drm_connector_for_each_mode() in
- GETCONNECTOR
+Date: Sun, 13 Dec 2026 20:45:37 +0000
+Subject: [PATCH 3/9] drm/sysfs: Use drm_connector_for_each_mode() in
+ modes_show()
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261213-drm-connector-modes-lockdep-v1-2-3d30b2915dfa@hsal.es>
+Message-Id: <20261213-drm-connector-modes-lockdep-v1-3-3d30b2915dfa@hsal.es>
 References: <20261213-drm-connector-modes-lockdep-v1-0-3d30b2915dfa@hsal.es>
 In-Reply-To: <20261213-drm-connector-modes-lockdep-v1-0-3d30b2915dfa@hsal.es>
 To: Maarten Lankhorst <maarten.lankhorst@linux.intel.com>, 
@@ -29,56 +29,38 @@ Cc: dri-devel@lists.freedesktop.org, linux-kernel@vger.kernel.org,
  Alex Deucher <alexander.deucher@amd.com>, amd-gfx@lists.freedesktop.org, 
  Hugo Sales <hugo@hsal.es>
 X-Mailer: b4 0.15.2
-X-Developer-Signature: v=1; a=openpgp-sha256; l=1620; i=hugo@hsal.es;
- h=from:subject:message-id; bh=1jjIZKzoQlaFVVVNpUnYeTn4YcfWxXntx5XAifwQArw=;
- b=owJ4nJvAy8zAJVbLU7f+5A3TBYyn1ZIYsuWZ38fxtez4mhL5d8/sQt2i6BmnJEuq9ATiy0Ved
- O95ZLb3bH1HKQuDGBeDrJgii+4NTwaWiZNn5hQ9XwIzh5UJZAgDF6cATGT9eUaGFf2LPupW+Cwr
- 9HByOP0mYxvLY76KzVGLNp5KvN5j+/gHFyPDu5TWeE4HgUL5Myv7lq78eqdh08S4bgeZZU/2ZcX
- n3JDhBgArxUrZ
+X-Developer-Signature: v=1; a=openpgp-sha256; l=801; i=hugo@hsal.es;
+ h=from:subject:message-id; bh=pGmosldRbM8qHJx4Qn2njbKm5tVO0WKvYmy/q5p66Wc=;
+ b=owJ4nJvAy8zAJVbLU7f+5A3TBYyn1ZIYsuWZ319YU752y54H0zedmTUh7Uvq88Q/L9Uuxd4Ke
+ rM3st6jrFu8o5SFQYyLQVZMkUX3hicDy8TJM3OKni+BmcPKBDKEgYtTACZyOobhn5Hrpf3zu66H
+ T+gN59k6Y+KcNaaHPrf/mtUV+OXbh0XmSqcZGXY3PxBw3lUrU7/DxfdNbsn5Re+V38f17VpwbdH
+ Dw4tEPvMDALF5Urk=
 X-Developer-Key: i=hugo@hsal.es; a=openpgp;
  fpr=193D095149CF7E8737B39064D912B0DB205A91C1
 X-Endpoint-Received: by B4 Relay for hugo@hsal.es/default with auth_id=1417
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-drm_mode_getconnector() holds mode_config.mutex. Walk connector->modes
-with drm_connector_for_each_mode() so the loops assert it
+modes_show() holds mode_config.mutex. Walk connector->modes with
+drm_connector_for_each_mode() so the loop asserts it
 
 Signed-off-by: Hugo Sales <hugo@hsal.es>
 ---
- drivers/gpu/drm/drm_connector.c | 6 +++---
- 1 file changed, 3 insertions(+), 3 deletions(-)
+ drivers/gpu/drm/drm_sysfs.c | 2 +-
+ 1 file changed, 1 insertion(+), 1 deletion(-)
 
-diff --git a/drivers/gpu/drm/drm_connector.c b/drivers/gpu/drm/drm_connector.c
-index da0b16f25ac4..75e64d5fbbd7 100644
---- a/drivers/gpu/drm/drm_connector.c
-+++ b/drivers/gpu/drm/drm_connector.c
-@@ -3701,7 +3701,7 @@ int drm_mode_getconnector(struct drm_device *dev, void *data,
- 	out_resp->connection = connector->status;
+diff --git a/drivers/gpu/drm/drm_sysfs.c b/drivers/gpu/drm/drm_sysfs.c
+index 7b16d32b6ff6..8b962b32fd82 100644
+--- a/drivers/gpu/drm/drm_sysfs.c
++++ b/drivers/gpu/drm/drm_sysfs.c
+@@ -285,7 +285,7 @@ static ssize_t modes_show(struct device *device,
+ 	int written = 0;
  
- 	/* delayed so we get modes regardless of pre-fill_modes state */
+ 	mutex_lock(&connector->dev->mode_config.mutex);
 -	list_for_each_entry(mode, &connector->modes, head) {
 +	drm_connector_for_each_mode(mode, connector) {
- 		WARN_ON(mode->expose_to_userspace);
- 
- 		if (drm_mode_expose_to_userspace(mode, &connector->modes,
-@@ -3718,7 +3718,7 @@ int drm_mode_getconnector(struct drm_device *dev, void *data,
- 	if ((out_resp->count_modes >= mode_count) && mode_count) {
- 		copied = 0;
- 		mode_ptr = (struct drm_mode_modeinfo __user *)(unsigned long)out_resp->modes_ptr;
--		list_for_each_entry(mode, &connector->modes, head) {
-+		drm_connector_for_each_mode(mode, connector) {
- 			if (!mode->expose_to_userspace)
- 				continue;
- 
-@@ -3751,7 +3751,7 @@ int drm_mode_getconnector(struct drm_device *dev, void *data,
- 		}
- 	} else {
- 		/* Clear the tag for the next time around */
--		list_for_each_entry(mode, &connector->modes, head)
-+		drm_connector_for_each_mode(mode, connector)
- 			mode->expose_to_userspace = false;
+ 		written += scnprintf(buf + written, PAGE_SIZE - written, "%s\n",
+ 				    mode->name);
  	}
- 
 
 -- 
 2.56.0
