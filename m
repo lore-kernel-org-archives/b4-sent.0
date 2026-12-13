@@ -1,15 +1,13 @@
 From: Venkat Yadlapati <venkat.yadlapati@yahoo.com>
-Subject: [PATCH 0/4] mailbox: mtk-vcp-mailbox: Fixes for the SCP and VCP
- mailbox
-Date: Sun, 13 Dec 2026 14:03:01 +0530
-Message-Id: <20261213-aries-vcp-mbox-fixes-v1-0-1718fed60012@yahoo.com>
+Date: Sun, 13 Dec 2026 14:03:02 +0530
+Subject: [PATCH 1/4] mailbox: mtk-vcp-mailbox: Clear the interrupt before
+ delivering the message
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-X-B4-Tracking: v=1; b=H4sIAAAAAAAC/yXMSQqDQBAF0KtIrVOQ6kYRryIutP1qBRzoTkQQ7
- 54yWT7+cFJCVCSqspMidk26LgZ5ZBSmdhnB2pvJPV0hTjy3d533sPHcrQcPehgLj7yXElJ6kE2
- 3iF9gy7r5O326F8L7/qLr+gLx58hgeAAAAA==
-X-Change-ID: 20261213-aries-vcp-mbox-fixes-63e5d18e183e
+Message-Id: <20261213-aries-vcp-mbox-fixes-v1-1-1718fed60012@yahoo.com>
+References: <20261213-aries-vcp-mbox-fixes-v1-0-1718fed60012@yahoo.com>
+In-Reply-To: <20261213-aries-vcp-mbox-fixes-v1-0-1718fed60012@yahoo.com>
 To: Jassi Brar <jassisinghbrar@gmail.com>, 
  Matthias Brugger <matthias.bgg@gmail.com>, 
  AngeloGioacchino Del Regno <angelogioacchino.delregno@collabora.com>, 
@@ -18,40 +16,57 @@ Cc: linux-kernel@vger.kernel.org, linux-arm-kernel@lists.infradead.org,
  linux-mediatek@lists.infradead.org, phone-devel@vger.kernel.org, 
  Venkat Yadlapati <venkat.yadlapati@yahoo.com>
 X-Mailer: b4 0.15.2
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1797150781; l=1147;
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1797150781; l=1573;
  i=venkat.yadlapati@yahoo.com; s=20261023; h=from:subject:message-id;
- bh=6jA/Uq1BoYwsyksWLZGBCRRnmxVMuXt8+1cVIC0W8Qo=;
- b=jkuW8/SKXfE6UxUDbreuZBZ6AxMD29vReNq0tl+TspzUEWeCMDGTAed5Lsedfw1O/BgM3Zvaj
- dbsRNy6K9TeCxdLhoam/a+1vNehUmtuZ87D81lu0GNWbPNptXlaZNIc
+ bh=htCOc2+yAX30Gsv9MiFZFqenAeZvAE1aJJhuOG6qPh8=;
+ b=9KT4+F/5vHNHPEg8yt62Rl59JwGyvqoG1C8rBsfjMz1K104fc5x7a8O+2OYlvEgZXGNpmak70
+ EEkFuyjJSnwDFUGPglzQdMcBb8RkVBhfMxiXWnIVNW4MF1f53tdqjkP
 X-Developer-Key: i=venkat.yadlapati@yahoo.com; a=ed25519;
  pk=e8KStCtEMvUP1Se/riB/KVnDAQFEVR2Dw2PcuA8/eME=
 X-Endpoint-Received: by B4 Relay for venkat.yadlapati@yahoo.com/20261023 with auth_id=1303
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-Fixes found while using this mailbox for the SCP and VCP of the MediaTek
-MT6983 (Dimensity 9000), on the OnePlus Pad: a lost interrupt race, a
-bounds check mixing words and bytes, a TX done poll that spins, and an
-interrupt delivered before any client is bound.
+The interrupt is cleared after the client callback returns. A client may
+reply from the callback, and the firmware may then answer on the same
+bit before it is cleared: that interrupt is then lost.
 
-I used an LLM-based coding assistant to help write and split these
-patches. I reviewed every change and tested them on the OnePlus Pad.
+Clear the interrupt once the message is copied, before delivering it,
+and don't deliver anything when no interrupt is pending.
 
+Fixes: b562abd95672 ("mailbox: mediatek: Add mtk-vcp-mailbox driver")
 Signed-off-by: Venkat Yadlapati <venkat.yadlapati@yahoo.com>
 ---
-Venkat Yadlapati (4):
-      mailbox: mtk-vcp-mailbox: Clear the interrupt before delivering the message
-      mailbox: mtk-vcp-mailbox: Fix the message bounds check
-      mailbox: mtk-vcp-mailbox: Set the TX done poll period
-      mailbox: mtk-vcp-mailbox: Enable the interrupt with the channel
+ drivers/mailbox/mtk-vcp-mailbox.c | 11 ++++++++---
+ 1 file changed, 8 insertions(+), 3 deletions(-)
 
- drivers/mailbox/mtk-vcp-mailbox.c       | 53 ++++++++++++++++++++++++---------
- include/linux/mailbox/mtk-vcp-mailbox.h |  4 +--
- 2 files changed, 41 insertions(+), 16 deletions(-)
----
-base-commit: b9e6e52465c9671bf006314041a9f8fd5277f9b1
-change-id: 20261213-aries-vcp-mbox-fixes-63e5d18e183e
+diff --git a/drivers/mailbox/mtk-vcp-mailbox.c b/drivers/mailbox/mtk-vcp-mailbox.c
+index fa1f7117393b..0732767b906b 100644
+--- a/drivers/mailbox/mtk-vcp-mailbox.c
++++ b/drivers/mailbox/mtk-vcp-mailbox.c
+@@ -34,14 +34,19 @@ static irqreturn_t mtk_vcp_mbox_irq_thread(int irq, void *data)
+ 
+ 	/* get irq status */
+ 	priv->ipi_recv.irq_status = readl(priv->base + priv->cfg->clr_out);
++	if (!priv->ipi_recv.irq_status)
++		return IRQ_NONE;
+ 
+ 	__ioread32_copy(priv->ipi_recv.msg, priv->base,
+ 			MTK_VCP_MBOX_SLOT_MAX_SIZE / 4);
+ 
+-	mbox_chan_received_data(&priv->chans, &priv->ipi_recv);
+-
+-	/* clear irq status */
++	/*
++	 * A client can reply as soon as it gets the message: clear the
++	 * interrupt before the firmware can send the next message on it.
++	 */
+ 	writel(priv->ipi_recv.irq_status, priv->base + priv->cfg->clr_out);
++	readl(priv->base + priv->cfg->clr_out);
++	mbox_chan_received_data(&priv->chans, &priv->ipi_recv);
+ 
+ 	return IRQ_HANDLED;
+ }
 
-Best regards,
---  
-Venkat Yadlapati <venkat.yadlapati@yahoo.com>
+-- 
+2.56.1
 
