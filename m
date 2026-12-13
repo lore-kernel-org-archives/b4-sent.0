@@ -1,10 +1,11 @@
 From: Hugo Sales <hugo@hsal.es>
-Date: Sun, 13 Dec 2026 20:45:35 +0000
-Subject: [PATCH 1/9] drm/connector: Add drm_connector_for_each_mode()
+Date: Sun, 13 Dec 2026 20:45:36 +0000
+Subject: [PATCH 2/9] drm/connector: Use drm_connector_for_each_mode() in
+ GETCONNECTOR
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
-Content-Transfer-Encoding: 8bit
-Message-Id: <20261213-drm-connector-modes-lockdep-v1-1-3d30b2915dfa@hsal.es>
+Content-Transfer-Encoding: 7bit
+Message-Id: <20261213-drm-connector-modes-lockdep-v1-2-3d30b2915dfa@hsal.es>
 References: <20261213-drm-connector-modes-lockdep-v1-0-3d30b2915dfa@hsal.es>
 In-Reply-To: <20261213-drm-connector-modes-lockdep-v1-0-3d30b2915dfa@hsal.es>
 To: Maarten Lankhorst <maarten.lankhorst@linux.intel.com>, 
@@ -28,73 +29,56 @@ Cc: dri-devel@lists.freedesktop.org, linux-kernel@vger.kernel.org,
  Alex Deucher <alexander.deucher@amd.com>, amd-gfx@lists.freedesktop.org, 
  Hugo Sales <hugo@hsal.es>
 X-Mailer: b4 0.15.2
-X-Developer-Signature: v=1; a=openpgp-sha256; l=2298; i=hugo@hsal.es;
- h=from:subject:message-id; bh=JKHqg5OMNipcN3YDMNUICGXlNgXAZhU0v5utbzB8BIw=;
- b=owJ4nJvAy8zAJVbLU7f+5A3TBYyn1ZIYsuWZ3ye6rUoVN+ZSst/07ODOqc/E/i58nDyh19Ts0
- jcZuTu+QnM7SlkYxLgYZMUUWXRveDKwTJw8M6fo+RKYOaxMIEMYuDgFYCKHrRkZVsiJh+9POxkY
- tvHT0cAL1bKuDMrTXzF1nxc1T54bUXfiLsN/D/knS03ObrbZff9wNrdiT/jEkElBD1w6wvTn9Z1
- 7b5zKDABmKEgp
+X-Developer-Signature: v=1; a=openpgp-sha256; l=1620; i=hugo@hsal.es;
+ h=from:subject:message-id; bh=1jjIZKzoQlaFVVVNpUnYeTn4YcfWxXntx5XAifwQArw=;
+ b=owJ4nJvAy8zAJVbLU7f+5A3TBYyn1ZIYsuWZ38fxtez4mhL5d8/sQt2i6BmnJEuq9ATiy0Ved
+ O95ZLb3bH1HKQuDGBeDrJgii+4NTwaWiZNn5hQ9XwIzh5UJZAgDF6cATGT9eUaGFf2LPupW+Cwr
+ 9HByOP0mYxvLY76KzVGLNp5KvN5j+/gHFyPDu5TWeE4HgUL5Myv7lq78eqdh08S4bgeZZU/2ZcX
+ n3JDhBgArxUrZ
 X-Developer-Key: i=hugo@hsal.es; a=openpgp;
  fpr=193D095149CF7E8737B39064D912B0DB205A91C1
 X-Endpoint-Received: by B4 Relay for hugo@hsal.es/default with auth_id=1417
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-Add drm_connector_for_each_mode(), which asserts mode_config.mutex
-with lockdep like drm_client_for_each_modeset(), and
-drm_connector_assert_modes_held() for callers that use
-list_empty() or list_first_entry()
+drm_mode_getconnector() holds mode_config.mutex. Walk connector->modes
+with drm_connector_for_each_mode() so the loops assert it
 
-Suggested-by: Ville Syrjälä <ville.syrjala@linux.intel.com>
-Link: https://lore.kernel.org/r/auh8pUx_kXUYSdZ8@intel.com
 Signed-off-by: Hugo Sales <hugo@hsal.es>
 ---
- include/drm/drm_connector.h | 28 +++++++++++++++++++++++++++-
- 1 file changed, 27 insertions(+), 1 deletion(-)
+ drivers/gpu/drm/drm_connector.c | 6 +++---
+ 1 file changed, 3 insertions(+), 3 deletions(-)
 
-diff --git a/include/drm/drm_connector.h b/include/drm/drm_connector.h
-index 2f9dd780809f..c5d20bc830c7 100644
---- a/include/drm/drm_connector.h
-+++ b/include/drm/drm_connector.h
-@@ -2433,7 +2433,8 @@ struct drm_connector {
- 	/**
- 	 * @modes:
- 	 * Modes available on this connector (from fill_modes() + user).
--	 * Protected by &drm_mode_config.mutex.
-+	 * Protected by &drm_mode_config.mutex. Walk it with
-+	 * drm_connector_for_each_mode(), which asserts the lock.
- 	 */
- 	struct list_head modes;
+diff --git a/drivers/gpu/drm/drm_connector.c b/drivers/gpu/drm/drm_connector.c
+index da0b16f25ac4..75e64d5fbbd7 100644
+--- a/drivers/gpu/drm/drm_connector.c
++++ b/drivers/gpu/drm/drm_connector.c
+@@ -3701,7 +3701,7 @@ int drm_mode_getconnector(struct drm_device *dev, void *data,
+ 	out_resp->connection = connector->status;
  
-@@ -3062,4 +3063,29 @@ int drm_connector_attach_color_format_property(struct drm_connector *connector,
- 	drm_for_each_encoder_mask(encoder, (connector)->dev, \
- 				  (connector)->possible_encoders)
+ 	/* delayed so we get modes regardless of pre-fill_modes state */
+-	list_for_each_entry(mode, &connector->modes, head) {
++	drm_connector_for_each_mode(mode, connector) {
+ 		WARN_ON(mode->expose_to_userspace);
  
-+/**
-+ * drm_connector_assert_modes_held - check that the mode list of a connector is locked
-+ * @connector: &struct drm_connector pointer
-+ *
-+ * Asserts with lockdep that the caller holds &drm_mode_config.mutex, which
-+ * protects &drm_connector.modes
-+ */
-+#define drm_connector_assert_modes_held(connector) \
-+	lockdep_assert_held(&(connector)->dev->mode_config.mutex)
-+
-+/**
-+ * drm_connector_for_each_mode - iterate over the modes of a connector
-+ * @mode: &struct drm_display_mode pointer used as cursor
-+ * @connector: &struct drm_connector pointer
-+ *
-+ * Iterates over &drm_connector.modes. The caller must hold
-+ * &drm_mode_config.mutex. The loop body must not remove @mode from the list
-+ */
-+#define drm_connector_for_each_mode(mode, connector) \
-+	for (({ drm_connector_assert_modes_held(connector); }), \
-+	     mode = list_first_entry(&(connector)->modes, \
-+				     struct drm_display_mode, head); \
-+	     !list_entry_is_head(mode, &(connector)->modes, head); \
-+	     mode = list_next_entry(mode, head))
-+
- #endif
+ 		if (drm_mode_expose_to_userspace(mode, &connector->modes,
+@@ -3718,7 +3718,7 @@ int drm_mode_getconnector(struct drm_device *dev, void *data,
+ 	if ((out_resp->count_modes >= mode_count) && mode_count) {
+ 		copied = 0;
+ 		mode_ptr = (struct drm_mode_modeinfo __user *)(unsigned long)out_resp->modes_ptr;
+-		list_for_each_entry(mode, &connector->modes, head) {
++		drm_connector_for_each_mode(mode, connector) {
+ 			if (!mode->expose_to_userspace)
+ 				continue;
+ 
+@@ -3751,7 +3751,7 @@ int drm_mode_getconnector(struct drm_device *dev, void *data,
+ 		}
+ 	} else {
+ 		/* Clear the tag for the next time around */
+-		list_for_each_entry(mode, &connector->modes, head)
++		drm_connector_for_each_mode(mode, connector)
+ 			mode->expose_to_userspace = false;
+ 	}
+ 
 
 -- 
 2.56.0
