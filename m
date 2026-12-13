@@ -1,155 +1,78 @@
 From: Felix Marti <felixmarti@microsoft.com>
-Date: Sun, 13 Dec 2026 13:21:27 +0100
-Subject: [PATCH net-next v2 3/3] net: mctp: i3c: don't free mi while the TX
- thread is still unlocking it
+Subject: [PATCH net 0/2] net: mctp: test: fix RCU usage and gateway test
+ teardown
+Date: Sun, 13 Dec 2026 13:21:52 +0100
+Message-Id: <20261213-net-mctp-test-fixes-v1-0-7e1c1cc87e23@microsoft.com>
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261213-net-mctp-i3c-v2-3-f9e8ad8b04b0@microsoft.com>
-References: <20261213-net-mctp-i3c-v2-0-f9e8ad8b04b0@microsoft.com>
-In-Reply-To: <20261213-net-mctp-i3c-v2-0-f9e8ad8b04b0@microsoft.com>
+X-B4-Tracking: v=1; b=H4sIAAAAAAAA/yWMQQ6CQAxFr0K6tgkzggavYlho6WBNHMm0EBPC3
+ am6fO/n/RWUi7DCpVqh8CIq7+wQDhXQ45ZHRhmcIdbxFGI4YmbDF9mExmqY5MOKIRF1Q1Onc9u
+ Bl1Ph3+DhFTyA/i91vj+Z7PsH27YDHSokvXwAAAA=
+X-Change-ID: 20261213-net-mctp-test-fixes-1fcc9d40f759
 To: Jeremy Kerr <jk@codeconstruct.com.au>, 
  Matt Johnston <matt@codeconstruct.com.au>, 
- Andrew Lunn <andrew+netdev@lunn.ch>, 
  "David S. Miller" <davem@davemloft.net>, Eric Dumazet <edumazet@kernel.org>, 
  Jakub Kicinski <kuba@kernel.org>, Paolo Abeni <pabeni@redhat.com>
-Cc: Simon Horman <horms@kernel.org>, 
- Sam Agazaryan <samagazaryan@google.com>, Frank Li <Frank.Li@nxp.com>, 
- Alexandre Belloni <alexandre.belloni@bootlin.com>, 
- linux-i3c@lists.infradead.org, netdev@vger.kernel.org, 
- linux-kernel@vger.kernel.org, Felix Marti <felixmarti@microsoft.com>
+Cc: Willem de Bruijn <willemb@google.com>, Simon Horman <horms@kernel.org>, 
+ netdev@vger.kernel.org, Felix Marti <felixmarti@microsoft.com>
 X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1797164486; l=4483;
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1797164514; l=2073;
  i=felixmarti@microsoft.com; s=20261211; h=from:subject:message-id;
- bh=NKIX6tF18XUclyPqxamFmTwYQcripZSs2l56uByaSRA=;
- b=m3X9nKS7r1HTxBXxa0AIsVoZrFlICved5FWwQndHtylT+mkS84YEXWGq8lL82bLCi7yP35Hds
- SfIZ8vkSxnKCUbCvwQCvMhUPo8As2Cr79uIa6tGKPHPm9vQqxcufEo4
+ bh=JHOJh7ZBlUYOwcuiYEcgftpFA0cwHxeRk6ThFcuAizA=;
+ b=KsHB8/NOir5u75D4CGNyUc3XksHBccAs5Df8ncRJynIRqFGJl1xBYlU0HvgDZzRM3vHFxMFms
+ iGvKG6XZib2C3ktKG9+bPn2FtKJidiOR11WZ7Sh2u3/qOPrf07mp26P
 X-Developer-Key: i=felixmarti@microsoft.com; a=ed25519;
  pk=hM3A8+GJsEIu770/9ZWbWxHKcxd9MHxxBWFymiHoSWg=
 X-Endpoint-Received: by B4 Relay for felixmarti@microsoft.com/20261211 with auth_id=1850
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-mctp_i3c_remove_device() waits for the TX thread by taking and
-releasing mi->lock, and then frees mi. That is not enough. In the
-contended, non-handoff case, the unlocking TX thread clears the owner
-and then still uses the mutex: it takes lock->wait_lock to wake the
-waiter. Disabling preemption on the unlocking CPU does not stop a
-remover on another CPU from acquiring the mutex and freeing mi in that
-window. Documentation/locking/mutex-design.rst says that callers of
-mutex_unlock() must keep the mutex alive until mutex_unlock() has
-returned.
+Two fixes for the MCTP KUnit tests.
 
-Bus removal is not affected, since mctp_i3c_bus_free() stops the TX
-thread before it removes the devices. Driver unbind is affected:
-mctp_i3c_remove() runs while the TX thread is still active, both for
-an unbind of one device and for module unload, which unregisters the
-driver before it removes the buses.
+Patch 1 fixes a "suspicious RCU usage" warning seen when the route
+tests first run with PROVE_LOCKING. Two test paths call
+__mctp_dev_get() without rcu_read_lock(), only to take a reference on an
+mctp_dev that the test already owns; they now use mctp_dev_hold().
 
-Give mctp_i3c_device a reference count. The bus device list owns one
-reference. mctp_i3c_lookup() takes another under busdevs_lock, and
-mctp_i3c_xmit() drops it after mutex_unlock() has returned.
-mctp_i3c_remove_device() keeps the lock handshake that waits for an
-in-flight transfer, but drops the list reference instead of freeing mi
-directly.
+Patch 2 fixes teardown of the gateway output test. The test never
+destroyed its device, which kept header_ops pointing at the test's
+stack after it returned. It also listed a stack-allocated neighbour on
+the global list without neigh_lock, where a concurrent neighbour
+removal could free it, and did not wait for an RCU grace period before
+returning.
 
-Sashiko pointed this out on v1 of this series. The fix was drafted with
-GitHub Copilot and reviewed by me. I tested it in QEMU (ast2600-evb, not
-physical hardware) with an out-of-tree module that starts an endpoint
-unbind after a TX transfer has reached a mock I3C controller. Across
-five boots, 100 unbinds and 25 bus removals completed with KASAN and
-lockdep enabled and no errors reported. The test did not determine
-which thread dropped the last reference, and the original
-use-after-free was not reproduced.
+The test helpers that insert routes, mctp_test_create_route_direct()
+and mctp_test_create_route_gw(), also add to the route list without
+RTNL. This series does not change them.
 
-Fixes: c8755b29b58e ("mctp i3c: MCTP I3C driver")
-Signed-off-by: Felix Marti <felixmarti@microsoft.com>
+Testing, on net (035e85510185):
+- MCTP KUnit: 94/94 on ARM with PROVE_LOCKING and on UML with KASAN and
+  PROVE_LOCKING, both with NET_DEV_REFCNT_TRACKER. Neither run reported
+  an RCU warning, lockdep splat or KASAN error.
+- Without the series, the ARM run reports the RCU warning from
+  mctp_test_dst_setup(). Reverting either half of patch 1 alone brings
+  the warning back at that caller.
+- A temporary probe at the end of the gateway test counted the
+  registered mctptest netdevs: 1 without patch 2, 0 with it.
+- GCC and Clang W=1 builds of net/mctp after each patch, and sparse
+  (C=2) on net/mctp: no diagnostics.
+
+GitHub Copilot helped draft both patches and this cover letter, and I
+reviewed them.
+
 ---
- drivers/net/mctp/mctp-i3c.c | 21 ++++++++++++++++++---
- 1 file changed, 18 insertions(+), 3 deletions(-)
+Felix Marti (2):
+      net: mctp: test: take mctp_dev references with mctp_dev_hold()
+      net: mctp: test: fix gateway output test teardown
 
-diff --git a/drivers/net/mctp/mctp-i3c.c b/drivers/net/mctp/mctp-i3c.c
-index f2ba4217c877..ee05117d51f2 100644
---- a/drivers/net/mctp/mctp-i3c.c
-+++ b/drivers/net/mctp/mctp-i3c.c
-@@ -10,6 +10,7 @@
- 
- #include <linux/module.h>
- #include <linux/netdevice.h>
-+#include <linux/refcount.h>
- #include <linux/i3c/device.h>
- #include <linux/i3c/master.h>
- #include <linux/if_arp.h>
-@@ -76,6 +77,8 @@ struct mctp_i3c_device {
- 
- 	/* Held while tx_thread is using this device */
- 	struct mutex lock;
-+	/* One ref for the list, one held by TX until mutex_unlock() returns */
-+	refcount_t refs;
- 
- 	/* Whether BCR indicates MDB is present in IBI */
- 	bool have_mdb;
-@@ -266,6 +269,7 @@ __must_hold(&busdevs_lock)
- 	mi->mbus = mbus;
- 	mi->i3c = i3c;
- 	mutex_init(&mi->lock);
-+	refcount_set(&mi->refs, 1);
- 	list_add(&mi->list, &mbus->devs);
- 
- 	i3cdev_set_drvdata(i3c, mi);
-@@ -308,6 +312,12 @@ static int mctp_i3c_probe(struct i3c_device *i3c)
- 	return rc;
- }
- 
-+static void mctp_i3c_device_put(struct mctp_i3c_device *mi)
-+{
-+	if (refcount_dec_and_test(&mi->refs))
-+		kfree(mi);
-+}
-+
- static void mctp_i3c_remove_device(struct mctp_i3c_device *mi)
- __must_hold(&busdevs_lock)
- {
-@@ -327,7 +337,8 @@ __must_hold(&busdevs_lock)
- 
- 	/* Safe to unlock after removing from the list */
- 	mutex_unlock(&mi->lock);
--	kfree(mi);
-+	/* tx_thread may still be returning from mutex_unlock(&mi->lock) */
-+	mctp_i3c_device_put(mi);
- }
- 
- static void mctp_i3c_remove(struct i3c_device *i3c)
-@@ -344,7 +355,8 @@ static void mctp_i3c_remove(struct i3c_device *i3c)
- 	mutex_unlock(&busdevs_lock);
- }
- 
--/* Returns the device for an address, with mi->lock held.
-+/* Returns the device for an address, with mi->lock held and a reference
-+ * that the caller drops with mctp_i3c_device_put() after unlocking.
-  * Returns NULL if no device matches, or if kthread_stop() interrupts the
-  * wait for busdevs_lock. The bus removal path holds busdevs_lock while it
-  * stops this thread.
-@@ -359,6 +371,7 @@ mctp_i3c_lookup(struct mctp_i3c_bus *mbus, u64 pid)
- 	list_for_each_entry(mi, &mbus->devs, list)
- 		if (mi->pid == pid) {
- 			ret = mi;
-+			refcount_inc(&mi->refs);
- 			mutex_lock(&mi->lock);
- 			break;
- 		}
-@@ -427,8 +440,10 @@ static void mctp_i3c_xmit(struct mctp_i3c_bus *mbus, struct sk_buff *skb)
- 	}
- 
- out:
--	if (mi)
-+	if (mi) {
- 		mutex_unlock(&mi->lock);
-+		mctp_i3c_device_put(mi);
-+	}
- }
- 
- static int mctp_i3c_tx_thread(void *data)
+ net/mctp/test/route-test.c | 58 ++++++++++++++++++++++++++++++++--------------
+ net/mctp/test/utils.c      |  2 +-
+ 2 files changed, 42 insertions(+), 18 deletions(-)
+---
+base-commit: 035e8551018552be3eb2fd78c886a0f09d24363e
+change-id: 20261213-net-mctp-test-fixes-1fcc9d40f759
 
--- 
-Git-157)
+Best regards,
+--  
+Felix Marti <felixmarti@microsoft.com>
 
