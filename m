@@ -1,10 +1,10 @@
 From: Enzo Venturi <rx@enzoventuri.com>
-Date: Sun, 13 Dec 2026 17:59:48 -0500
-Subject: [PATCH 1/4] kasan: support shared vmalloc shadow pages
+Date: Sun, 13 Dec 2026 17:59:49 -0500
+Subject: [PATCH 2/4] mm/vmalloc: use shared shadow for sparse areas
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261213-kasan-sparse-shadow-v1-1-9d0de5194925@enzoventuri.com>
+Message-Id: <20261213-kasan-sparse-shadow-v1-2-9d0de5194925@enzoventuri.com>
 References: <20261213-kasan-sparse-shadow-v1-0-9d0de5194925@enzoventuri.com>
 In-Reply-To: <20261213-kasan-sparse-shadow-v1-0-9d0de5194925@enzoventuri.com>
 To: Andrey Ryabinin <ryabinin.a.a@gmail.com>, 
@@ -25,437 +25,221 @@ Cc: kasan-dev@googlegroups.com, linux-mm@kvack.org,
  bpf@vger.kernel.org, linux-kselftest@vger.kernel.org, 
  Enzo Venturi <rx@enzoventuri.com>
 X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=openpgp-sha256; l=13182; i=rx@enzoventuri.com;
- h=from:subject:message-id; bh=zwaBxE3z+Ymr/7c09JJj+5VEtGdcpiimM+Klaprcy5Y=;
- b=owGbwMvMwCUWa2A3rdeuehnjabUkhmx55SlNd52Mam7uvZr/5GZNdcv/35P9UyS+L2g5orD61
- LTt9s6BHRNZGMS4GCzFFFk+f1/kNvtP/qTelkdKMHNYmUCGSIs0MAABCwNfbmJeqZGOkZ6ptqGe
- IZChY8TAxSkAU626leGfQnL2L/1drnvYZ85zduDs6H/5yzPsiaTeN5UD904mPUkVZ2S4otQ88ff
- d38vE6sPeCAVNZhMOPPb70a8u26VBG+TaFwfzAwA=
+X-Developer-Signature: v=1; a=openpgp-sha256; l=8262; i=rx@enzoventuri.com;
+ h=from:subject:message-id; bh=vfXY42GFHN44+67mzQ0uuj+4t4eljjs41T6B/RawwBo=;
+ b=owGbwMvMwCUWa2A3rdeuehnjabUkhmx55SlyF45fUBMybbJZ7HI0YrdP9H4d/SulYdNr2s4f0
+ Uzgqn/UMZGFQYyLwVJMkeXz90Vus//kT+pteaQEM4eVCWSItEgDAxCwMPDlJuaVGukY6ZlqG+oZ
+ Ahk6RgxcnAIw1TFVDP9DG3kyN+7be/DZ0mXxCg3sEbsf/H2qOEPFcPIqdpXSfDERhn/WKsJ3f53
+ e+2G7xP/9OwJME4MuH6jy+PvmYJUk70ab6B3MAA==
 X-Developer-Key: i=rx@enzoventuri.com; a=openpgp;
  fpr=6610CDB0C745DECA18C5BECAD65DC95183336518
 X-Endpoint-Received: by B4 Relay for rx@enzoventuri.com/default with auth_id=1866
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-Under Generic KASAN with CONFIG_KASAN_VMALLOC, kasan_populate_vmalloc()
-allocates one physical shadow page for every 8 data pages across the
-entire reserved virtual range. When a sparse reservation's interior
-shadow contents remain uniform across its lifecycle (poisoned on
-allocation, unpoisoned on activation, poisoned on removal, and cleared
-on lazy purge), those shadow pages hold identical bytes.
+Use reservation-private shared KASAN shadow pages for externally backed
+VM_SPARSE reservations without adding a public vmalloc flag or modifying
+existing sparse callers (BPF arenas and s390 ultravisor variable
+storage).
 
-Add Generic KASAN helpers to back the shadow-page-aligned interior
-[ALIGN(addr, KASAN_MEMORY_PER_SHADOW_PAGE),
-ALIGN_DOWN(addr + requested_size, KASAN_MEMORY_PER_SHADOW_PAGE)) with a
-single reservation-private, reference-counted order-0 page mapped
-read-only across all interior shadow PTEs. Unaligned boundaries,
-partial-granule tail redzones, and guard pages keep ordinary writable
-shadow and neighbor sharing.
+Restrict eligibility to VM_SPARSE reservations that exclude VM_ALLOC,
+VM_MAP, VM_IOREMAP, VM_DMA_COHERENT, VM_KASAN, VM_FLUSH_RESET_PERMS, and
+VM_MAP_PUT_PAGES. Reservations that require per-subrange shadow updates
+(such as VM_SPARSE | VM_ALLOC) retain ordinary writable shadow.
 
-Each installed interior PTE acquires a mapping reference via
-try_get_page(), while the reservation retains one owner reference.
-Before installing read-only aliases, any stale writable shadow pages
-left by earlier unpurged boundaries inside the exclusively owned
-interior are cleared and TLB-flushed before being freed. Activation and
-removal resolve the backing page via __vmalloc_to_page() and update it
-in place through the direct map without replacing shadow PTEs;
-__kasan_poison_vmalloc_shared() returns the page so vmalloc can release
-the owner reference after the batched shadow TLB flush completes.
+Track installed shared backing with an internal VMAP_KASAN_SHARED bit
+(0x4) in vmap_area->flags, outside VMAP_FLAGS_MASK and below the encoded
+vmap_node ID, published under vn->busy.lock so fallback to ordinary
+shadow remains unambiguous across activation, removal, and purge. Reuse
+struct vmap_area's state-dependent union without growing the object
+(72 B object_size, 104 B slab_size, 39 objs_per_slab): subtree_max_size
+in the free tree, vm in the busy tree, and kasan_shared_shadow on the
+lazy and purge lists.
 
-Reservations with empty interiors, aliasing data caches
-(cpu_dcache_is_aliasing()), or interior alias counts approaching
-FOLIO_REF_COUNT_LIMIT fall back to ordinary writable shadow.
+In remove_vm_area(), after unlinking va from the busy tree, store the
+page returned by kasan_poison_vmalloc_shared() in
+va->kasan_shared_shadow. In purge_vmap_node(), release that owner
+reference inside the existing purge_list loop after
+kasan_release_vmalloc_node() clears the alias PTEs and flushes shadow
+TLBs.
+
+On x86-64 Generic KASAN (page_owner=on), private leaf shadow per 4 GiB
+BPF arena drops from 131,106 pages (512.1 MiB) to 2 pages (8 KiB).
 
 Signed-off-by: Enzo Venturi <rx@enzoventuri.com>
 ---
- include/linux/kasan.h |  66 +++++++++++++
- mm/kasan/shadow.c     | 262 +++++++++++++++++++++++++++++++++++++++++++++++++-
- 2 files changed, 325 insertions(+), 3 deletions(-)
+ Documentation/dev-tools/kasan.rst | 19 ++++++++++++
+ include/linux/vmalloc.h           | 15 +++++++---
+ mm/vmalloc.c                      | 61 +++++++++++++++++++++++++++++++++++----
+ 3 files changed, 86 insertions(+), 9 deletions(-)
 
-diff --git a/include/linux/kasan.h b/include/linux/kasan.h
-index c1ac79716..25aa8986a 100644
---- a/include/linux/kasan.h
-+++ b/include/linux/kasan.h
-@@ -693,6 +693,72 @@ static inline void kasan_vrealloc(const void *start, unsigned long old_size,
+diff --git a/Documentation/dev-tools/kasan.rst b/Documentation/dev-tools/kasan.rst
+index 4968b2aa6..d0d6dbbb6 100644
+--- a/Documentation/dev-tools/kasan.rst
++++ b/Documentation/dev-tools/kasan.rst
+@@ -461,6 +461,25 @@ This will require changes in arch-specific code.
+ This allows ``VMAP_STACK`` support on x86 and can simplify support of
+ architectures that do not have a fixed module region.
  
- #endif /* CONFIG_KASAN_VMALLOC */
++Under Generic KASAN with ``CONFIG_KASAN_VMALLOC`` on architectures without
++aliasing data caches (``!cpu_dcache_is_aliasing()``), externally backed
++``VM_SPARSE`` reservations (excluding ``VM_ALLOC``, ``VM_MAP``, ``VM_IOREMAP``,
++``VM_DMA_COHERENT``, ``VM_KASAN``, ``VM_FLUSH_RESET_PERMS``, and
++``VM_MAP_PUT_PAGES``) may back the shadow-page-aligned interior of their
++requested range with a single reservation-private, reference-counted shadow
++page mapped read-only across all interior shadow PTEs. Unaligned boundaries,
++partial-granule tail redzones, and guard pages keep ordinary writable shadow
++and neighbor sharing.
++
++Because interior shadow PTEs alias one backing page, eligible ``VM_SPARSE``
++reservations must not perform independent per-subrange interior KASAN shadow
++updates; callers requiring mutable interior shadow (such as
++``VM_SPARSE | VM_ALLOC``) retain ordinary writable shadow. Activation and
++removal update the reservation-private page in place through its direct
++mapping without replacing shadow PTEs, and lazy vmap purge releases the
++reservation-owned reference after clearing the alias PTEs and flushing shadow
++TLBs.
++
+ For developers
+ --------------
  
-+#if defined(CONFIG_KASAN_VMALLOC) && defined(CONFIG_KASAN_GENERIC) && \
+diff --git a/include/linux/vmalloc.h b/include/linux/vmalloc.h
+index 034a69377..5cd963c10 100644
+--- a/include/linux/vmalloc.h
++++ b/include/linux/vmalloc.h
+@@ -38,7 +38,12 @@ struct iov_iter;		/* in uio.h */
+ #else
+ #define VM_DEFER_KMEMLEAK	0
+ #endif
+-#define VM_SPARSE		0x00001000	/* sparse vm_area. not all pages are present. */
++/*
++ * sparse vm_area. not all pages are present. Externally backed VM_SPARSE
++ * reservations without VM_ALLOC may share one interior KASAN shadow page and
++ * must not perform per-subrange interior KASAN shadow updates.
++ */
++#define VM_SPARSE		0x00001000
+ #define VM_REQUIRE_HUGE_VMAP	0x00002000	/* huge page mapping or nothing */
+ 
+ /* bits [20..32] reserved for arch specific ioremap internals */
+@@ -78,14 +83,16 @@ struct vmap_area {
+ 	struct list_head list;          /* address sorted list */
+ 
+ 	/*
+-	 * The following two variables can be packed, because
+-	 * a vmap_area object can be either:
++	 * The following variables can be packed, because a vmap_area object
++	 * can be in only one state at a time:
+ 	 *    1) in "free" tree (root is free_vmap_area_root)
+-	 *    2) or "busy" tree (root is vmap_area_root)
++	 *    2) in "busy" tree (root is vn->busy.root)
++	 *    3) in "lazy" / "purge" list (vn->lazy / vn->purge_list)
+ 	 */
+ 	union {
+ 		unsigned long subtree_max_size; /* in "free" tree */
+ 		struct vm_struct *vm;           /* in "busy" tree */
++		struct page *kasan_shared_shadow; /* in "lazy" / "purge" list */
+ 	};
+ 	unsigned long flags; /* mark type of vm_map_ram area */
+ };
+diff --git a/mm/vmalloc.c b/mm/vmalloc.c
+index a4c22c569..aef9cc992 100644
+--- a/mm/vmalloc.c
++++ b/mm/vmalloc.c
+@@ -1080,6 +1080,25 @@ va_size(struct vmap_area *va)
+ 	return (va->va_end - va->va_start);
+ }
+ 
++#if defined(CONFIG_KASAN_GENERIC) && defined(CONFIG_KASAN_VMALLOC) && \
 +	!defined(CONFIG_UML)
++/*
++ * Stored in the low byte of vmap_area->flags outside VMAP_FLAGS_MASK (0x3)
++ * and below the node ID encoded at bit BITS_PER_BYTE.
++ */
++#define VMAP_KASAN_SHARED	0x4
++#else
++#define VMAP_KASAN_SHARED	0
++#endif
 +
-+int __kasan_populate_vmalloc_shared(unsigned long addr, unsigned long size,
-+				    unsigned long requested_size,
-+				    gfp_t gfp_mask, bool *shared);
-+void __kasan_unpoison_vmalloc_shared(const void *start,
-+				     unsigned long requested_size);
-+struct page *__kasan_poison_vmalloc_shared(const void *start,
-+					   unsigned long size,
-+					   unsigned long requested_size);
-+
-+static inline int kasan_populate_vmalloc_shared(unsigned long addr,
-+						unsigned long size,
-+						unsigned long requested_size,
-+						gfp_t gfp_mask, bool *shared)
++static inline bool vm_eligible_kasan_shared(const struct vm_struct *vm)
 +{
-+	*shared = false;
-+	if (kasan_enabled())
-+		return __kasan_populate_vmalloc_shared(addr, size,
-+						       requested_size,
-+						       gfp_mask, shared);
-+	return 0;
++	return VMAP_KASAN_SHARED && vm && (vm->flags & VM_SPARSE) &&
++	       !(vm->flags & (VM_ALLOC | VM_MAP | VM_IOREMAP |
++			      VM_DMA_COHERENT | VM_KASAN |
++			      VM_FLUSH_RESET_PERMS | VM_MAP_PUT_PAGES));
 +}
 +
-+static inline void kasan_unpoison_vmalloc_shared(const void *start,
-+						 unsigned long requested_size)
-+{
-+	if (kasan_enabled())
-+		__kasan_unpoison_vmalloc_shared(start, requested_size);
-+}
-+
-+static inline struct page *
-+kasan_poison_vmalloc_shared(const void *start, unsigned long size,
-+			    unsigned long requested_size)
-+{
-+	if (kasan_enabled())
-+		return __kasan_poison_vmalloc_shared(start, size,
-+						     requested_size);
-+	return NULL;
-+}
-+
-+#else /* CONFIG_KASAN_VMALLOC && CONFIG_KASAN_GENERIC && !CONFIG_UML */
-+
-+static inline int kasan_populate_vmalloc_shared(unsigned long addr,
-+						unsigned long size,
-+						unsigned long requested_size,
-+						gfp_t gfp_mask, bool *shared)
-+{
-+	*shared = false;
-+	return kasan_populate_vmalloc(addr, size, gfp_mask);
-+}
-+
-+static inline void kasan_unpoison_vmalloc_shared(const void *start,
-+						 unsigned long requested_size)
-+{ }
-+
-+static inline struct page *
-+kasan_poison_vmalloc_shared(const void *start, unsigned long size,
-+			    unsigned long requested_size)
-+{
-+	return NULL;
-+}
-+
-+#endif /* CONFIG_KASAN_VMALLOC && CONFIG_KASAN_GENERIC && !CONFIG_UML */
-+
- #if (defined(CONFIG_KASAN_GENERIC) || defined(CONFIG_KASAN_SW_TAGS)) && \
- 		!defined(CONFIG_KASAN_VMALLOC)
- 
-diff --git a/mm/kasan/shadow.c b/mm/kasan/shadow.c
-index d286e0a04..d2781e540 100644
---- a/mm/kasan/shadow.c
-+++ b/mm/kasan/shadow.c
-@@ -10,6 +10,7 @@
-  *        Andrey Konovalov <andreyknvl@gmail.com>
-  */
- 
-+#include <linux/cacheinfo.h>
- #include <linux/init.h>
- #include <linux/kasan.h>
- #include <linux/kernel.h>
-@@ -25,6 +26,7 @@
- #include <asm/tlbflush.h>
- 
- #include "kasan.h"
-+#include "../vmalloc.h"
- 
- bool __kasan_check_read(const volatile void *p, unsigned int size)
+ static __always_inline unsigned long
+ get_subtree_max_size(struct rb_node *node)
  {
-@@ -465,8 +467,13 @@ int __kasan_populate_vmalloc(unsigned long addr, unsigned long size, gfp_t gfp_m
- 	return 0;
- }
+@@ -2148,7 +2167,20 @@ static struct vmap_area *alloc_vmap_area(unsigned long size,
+ 	BUG_ON(va->va_start < vstart);
+ 	BUG_ON(va->va_end > vend);
  
-+struct vmalloc_reap_data {
-+	struct list_head pages;
-+	bool cleared;
-+};
+-	ret = kasan_populate_vmalloc(addr, size, gfp_mask);
++	if (vm_eligible_kasan_shared(vm)) {
++		bool shared = false;
 +
- static int kasan_depopulate_vmalloc_pte(pte_t *ptep, unsigned long addr,
--					void *unused)
-+					void *data)
- {
- 	pte_t pte;
- 	int none;
-@@ -480,14 +487,198 @@ static int kasan_depopulate_vmalloc_pte(pte_t *ptep, unsigned long addr,
- 		pte_clear(&init_mm, addr, ptep);
- 	spin_unlock(&init_mm.page_table_lock);
- 
--	if (likely(!none))
--		__free_page(pfn_to_page(pte_pfn(pte)));
-+	if (likely(!none)) {
-+		struct page *page = pfn_to_page(pte_pfn(pte));
-+
-+		if (IS_ENABLED(CONFIG_KASAN_GENERIC) &&
-+		    !IS_ENABLED(CONFIG_UML) && data) {
-+			struct vmalloc_reap_data *reap = data;
-+
-+			reap->cleared = true;
-+			list_add(&page->lru, &reap->pages);
-+		} else {
-+			__free_page(page);
++		ret = kasan_populate_vmalloc_shared(addr, size,
++						    vm->requested_size,
++						    gfp_mask, &shared);
++		if (!ret && shared) {
++			spin_lock(&vn->busy.lock);
++			va->flags |= VMAP_KASAN_SHARED;
++			spin_unlock(&vn->busy.lock);
 +		}
++	} else {
++		ret = kasan_populate_vmalloc(addr, size, gfp_mask);
 +	}
+ 	if (ret) {
+ 		free_vmap_area(va);
+ 		return ERR_PTR(ret);
+@@ -2339,6 +2371,13 @@ static void purge_vmap_node(struct work_struct *work)
+ 		unsigned long nr = va_size(va) >> PAGE_SHIFT;
+ 		unsigned int vn_id = decode_vn_id(va->flags);
  
- 	lazy_mmu_mode_resume();
- 
- 	return 0;
- }
- 
-+#if defined(CONFIG_KASAN_GENERIC) && !defined(CONFIG_UML)
-+struct vmalloc_shared_data {
-+	struct page *page;
-+	pte_t pte;
-+	unsigned long mapped_end;
-+};
-+
-+static bool kasan_vmalloc_shared_interior(unsigned long addr,
-+					  unsigned long size,
-+					  unsigned long requested_size,
-+					  unsigned long *shared_start,
-+					  unsigned long *shared_end)
-+{
-+	unsigned long end, req_end, start;
-+
-+	if (!requested_size || requested_size > size)
-+		return false;
-+
-+	if (check_add_overflow(addr, size, &end))
-+		return false;
-+
-+	req_end = addr + requested_size;
-+	start = ALIGN(addr, KASAN_MEMORY_PER_SHADOW_PAGE);
-+	if (start < addr)
-+		return false;
-+
-+	*shared_start = start;
-+	*shared_end = ALIGN_DOWN(req_end, KASAN_MEMORY_PER_SHADOW_PAGE);
-+
-+	return *shared_start < *shared_end;
-+}
-+
-+static void kasan_reap_stale_vmalloc_shadow(unsigned long shadow_start,
-+					    unsigned long shadow_end)
-+{
-+	struct vmalloc_reap_data reap = {
-+		.pages = LIST_HEAD_INIT(reap.pages),
-+	};
-+	struct page *page, *next;
-+
-+	apply_to_existing_page_range(&init_mm, shadow_start,
-+				     shadow_end - shadow_start,
-+				     kasan_depopulate_vmalloc_pte, &reap);
-+	if (!reap.cleared)
-+		return;
-+
-+	flush_tlb_kernel_range(shadow_start, shadow_end);
-+	list_for_each_entry_safe(page, next, &reap.pages, lru) {
-+		list_del(&page->lru);
-+		__free_page(page);
-+	}
-+}
-+
-+static int kasan_populate_vmalloc_shared_pte(pte_t *ptep, unsigned long addr,
-+					     void *_data)
-+{
-+	struct vmalloc_shared_data *data = _data;
-+	bool installed = false;
-+	int ret = 0;
-+
-+	lazy_mmu_mode_pause();
-+
-+	if (WARN_ON_ONCE(!try_get_page(data->page))) {
-+		lazy_mmu_mode_resume();
-+		return -EOVERFLOW;
-+	}
-+
-+	spin_lock(&init_mm.page_table_lock);
-+	if (likely(pte_none(ptep_get(ptep)))) {
-+		set_pte_at(&init_mm, addr, ptep, data->pte);
-+		data->mapped_end = addr + PAGE_SIZE;
-+		installed = true;
-+	}
-+	spin_unlock(&init_mm.page_table_lock);
-+
-+	if (unlikely(!installed)) {
-+		WARN_ON_ONCE(1);
-+		__free_page(data->page);
-+		ret = -EBUSY;
-+	}
-+
-+	lazy_mmu_mode_resume();
-+
-+	return ret;
-+}
-+
-+int __kasan_populate_vmalloc_shared(unsigned long addr, unsigned long size,
-+				    unsigned long requested_size,
-+				    gfp_t gfp_mask, bool *shared)
-+{
-+	unsigned long shared_start, shared_end;
-+	unsigned long shadow_start, shadow_end;
-+	unsigned long sh_shared_start, sh_shared_end;
-+	struct vmalloc_shared_data data;
-+	struct page *page;
-+	unsigned int flags;
-+	int ret;
-+
-+	*shared = false;
-+
-+	if (!is_vmalloc_or_module_addr((void *)addr))
-+		return 0;
-+
-+	if (cpu_dcache_is_aliasing() ||
-+	    !kasan_vmalloc_shared_interior(addr, size, requested_size,
-+					   &shared_start, &shared_end))
-+		return __kasan_populate_vmalloc(addr, size, gfp_mask);
-+
-+	sh_shared_start = (unsigned long)kasan_mem_to_shadow((void *)shared_start);
-+	sh_shared_end = (unsigned long)kasan_mem_to_shadow((void *)shared_end);
-+	if (PFN_DOWN(sh_shared_end - sh_shared_start) >= FOLIO_REF_COUNT_LIMIT - 1)
-+		return __kasan_populate_vmalloc(addr, size, gfp_mask);
-+
-+	shadow_start = PAGE_ALIGN_DOWN((unsigned long)kasan_mem_to_shadow((void *)addr));
-+	shadow_end = PAGE_ALIGN((unsigned long)kasan_mem_to_shadow((void *)addr + size));
-+
-+	if (sh_shared_start > shadow_start) {
-+		ret = __kasan_populate_vmalloc_do(shadow_start, sh_shared_start,
-+						  gfp_mask);
-+		if (ret)
-+			return ret;
-+	}
-+
-+	if (shadow_end > sh_shared_end) {
-+		ret = __kasan_populate_vmalloc_do(sh_shared_end, shadow_end,
-+						  gfp_mask);
-+		if (ret)
-+			return ret;
-+	}
-+
-+	page = alloc_page(gfp_mask);
-+	if (!page)
-+		return -ENOMEM;
-+
-+	__memset(page_to_virt(page), KASAN_VMALLOC_INVALID, PAGE_SIZE);
-+
-+	/*
-+	 * [sh_shared_start, sh_shared_end) covers whole shadow pages strictly
-+	 * inside [addr, addr + requested_size). Clear any residual writable
-+	 * shadow left behind by an earlier unpurged boundary before installing
-+	 * read-only aliases of the reservation-private page.
-+	 */
-+	kasan_reap_stale_vmalloc_shadow(sh_shared_start, sh_shared_end);
-+
-+	data.page = page;
-+	data.pte = pte_wrprotect(pfn_pte(page_to_pfn(page), PAGE_KERNEL));
-+	data.mapped_end = sh_shared_start;
-+
-+	flags = memalloc_apply_gfp_scope(gfp_mask);
-+	ret = apply_to_page_range(&init_mm, sh_shared_start,
-+				  sh_shared_end - sh_shared_start,
-+				  kasan_populate_vmalloc_shared_pte, &data);
-+	memalloc_restore_scope(flags);
-+	if (ret) {
-+		if (data.mapped_end > sh_shared_start) {
-+			apply_to_existing_page_range(&init_mm, sh_shared_start,
-+						     data.mapped_end - sh_shared_start,
-+						     kasan_depopulate_vmalloc_pte,
-+						     NULL);
-+			flush_tlb_kernel_range(sh_shared_start,
-+					       data.mapped_end);
++		if (va->flags & VMAP_KASAN_SHARED) {
++			if (va->kasan_shared_shadow)
++				__free_page(va->kasan_shared_shadow);
++			va->kasan_shared_shadow = NULL;
++			va->flags &= ~VMAP_KASAN_SHARED;
 +		}
-+		__free_page(page);
-+		return ret;
++
+ 		list_del_init(&va->list);
+ 
+ 		nr_purged_pages += nr;
+@@ -3292,9 +3331,15 @@ struct vm_struct *__get_vm_area_node(unsigned long size,
+ 	 * With hardware tag-based KASAN, marking is skipped for
+ 	 * non-VM_ALLOC mappings, see __kasan_unpoison_vmalloc().
+ 	 */
+-	if (!(flags & VM_ALLOC))
+-		area->addr = kasan_unpoison_vmalloc(area->addr, requested_size,
+-						    KASAN_VMALLOC_PROT_NORMAL);
++	if (!(flags & VM_ALLOC)) {
++		if (va->flags & VMAP_KASAN_SHARED)
++			kasan_unpoison_vmalloc_shared(area->addr,
++						      requested_size);
++		else
++			area->addr = kasan_unpoison_vmalloc(area->addr,
++							    requested_size,
++							    KASAN_VMALLOC_PROT_NORMAL);
 +	}
-+
-+	flush_cache_vmap(shadow_start, shadow_end);
-+	*shared = true;
-+
-+	return 0;
-+}
-+#endif /* CONFIG_KASAN_GENERIC && !CONFIG_UML */
-+
- /*
-  * Release the backing for the vmalloc region [start, end), which
-  * lies within the free region [free_region_start, free_region_end).
-@@ -651,6 +842,71 @@ void __kasan_poison_vmalloc(const void *start, unsigned long size)
- 	kasan_poison(start, size, KASAN_VMALLOC_INVALID, false);
+ 
+ 	return area;
  }
+@@ -3384,7 +3429,13 @@ struct vm_struct *remove_vm_area(const void *addr)
+ 	debug_check_no_locks_freed(vm->addr, get_vm_area_size(vm));
+ 	debug_check_no_obj_freed(vm->addr, get_vm_area_size(vm));
+ 	kasan_free_module_shadow(vm);
+-	kasan_poison_vmalloc(vm->addr, get_vm_area_size(vm));
++	if (va->flags & VMAP_KASAN_SHARED)
++		va->kasan_shared_shadow =
++			kasan_poison_vmalloc_shared(vm->addr,
++						    get_vm_area_size(vm),
++						    vm->requested_size);
++	else
++		kasan_poison_vmalloc(vm->addr, get_vm_area_size(vm));
  
-+#if defined(CONFIG_KASAN_GENERIC) && !defined(CONFIG_UML)
-+void __kasan_unpoison_vmalloc_shared(const void *start,
-+				     unsigned long requested_size)
-+{
-+	unsigned long addr = (unsigned long)start;
-+	unsigned long shared_start, shared_end;
-+	unsigned long req_end;
-+	struct page *shared_page;
-+
-+	if (!is_vmalloc_or_module_addr(start))
-+		return;
-+
-+	if (!kasan_vmalloc_shared_interior(addr, requested_size, requested_size,
-+					   &shared_start, &shared_end)) {
-+		kasan_unpoison(start, requested_size, false);
-+		return;
-+	}
-+
-+	if (shared_start > addr)
-+		kasan_unpoison(start, shared_start - addr, false);
-+
-+	shared_page = __vmalloc_to_page(kasan_mem_to_shadow((void *)shared_start));
-+	if (!WARN_ON_ONCE(!shared_page))
-+		__memset(page_to_virt(shared_page), 0, PAGE_SIZE);
-+
-+	req_end = addr + requested_size;
-+	if (req_end > shared_end)
-+		kasan_unpoison((void *)shared_end, req_end - shared_end,
-+			       false);
-+}
-+
-+struct page *__kasan_poison_vmalloc_shared(const void *start,
-+					   unsigned long size,
-+					   unsigned long requested_size)
-+{
-+	unsigned long addr = (unsigned long)start;
-+	unsigned long shared_start, shared_end;
-+	unsigned long end;
-+	struct page *shared_page;
-+
-+	if (!is_vmalloc_or_module_addr(start))
-+		return NULL;
-+
-+	if (!kasan_vmalloc_shared_interior(addr, size, requested_size,
-+					   &shared_start, &shared_end)) {
-+		__kasan_poison_vmalloc(start, size);
-+		return NULL;
-+	}
-+
-+	if (shared_start > addr)
-+		__kasan_poison_vmalloc(start, shared_start - addr);
-+
-+	shared_page = __vmalloc_to_page(kasan_mem_to_shadow((void *)shared_start));
-+	if (!WARN_ON_ONCE(!shared_page))
-+		__memset(page_to_virt(shared_page), KASAN_VMALLOC_INVALID,
-+			 PAGE_SIZE);
-+
-+	end = addr + size;
-+	if (end > shared_end)
-+		__kasan_poison_vmalloc((void *)shared_end, end - shared_end);
-+
-+	return shared_page;
-+}
-+#endif /* CONFIG_KASAN_GENERIC && !CONFIG_UML */
-+
- #else /* CONFIG_KASAN_VMALLOC */
- 
- int kasan_alloc_module_shadow(void *addr, size_t size, gfp_t gfp_mask)
+ 	free_unmap_vmap_area(va);
+ 	return vm;
 
 -- 
 2.56.1
