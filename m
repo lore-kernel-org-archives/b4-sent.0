@@ -1,118 +1,96 @@
 From: Slava Birin <slavabirin1@yandex.ru>
-Date: Sun, 13 Dec 2026 01:42:33 +0100
-Subject: [PATCH net] ppp: prevent reconnecting channel during unregister
+Date: Sun, 13 Dec 2026 01:54:49 +0100
+Subject: [PATCH] jfs: validate nextindex and stbl[0] bounds for internal
+ dtree nodes
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261213-ppp-fix-unregister-connect-race-v1-1-448e1738143b@yandex.ru>
-X-B4-Tracking: v=1; b=H4sIAAAAAAAC/yWNSw7CMAxEr1J5jaUkIH5XQSySMBSzcCMnRUhV7
- 06A5RvNvFmowgSVzsNChpdUmbSD3wyUH1FHsNw6U3Bh74PfcimF7/LmWQ2j1AbjPKkiN7aYwS7
- FncMxp8MpULcUQ6//Hi6kaHT9h3VOzz76umldP4L/+RaIAAAA
-X-Change-ID: 20261213-ppp-fix-unregister-connect-race-0ba40e8cb792
-To: Andrew Lunn <andrew+netdev@lunn.ch>, 
- "David S. Miller" <davem@davemloft.net>, Eric Dumazet <edumazet@kernel.org>, 
- Jakub Kicinski <kuba@kernel.org>, Paolo Abeni <pabeni@redhat.com>
-Cc: linux-ppp@vger.kernel.org, netdev@vger.kernel.org, 
- linux-kernel@vger.kernel.org, Qingfang Deng <dqfext@gmail.com>, 
- syzbot+3b775de8f788645b9a61@syzkaller.appspotmail.com, 
+Message-Id: <20261213-jfs-check-internal-node-nextindex-v1-1-d79662f1961e@yandex.ru>
+X-B4-Tracking: v=1; b=H4sIAAAAAAAC/yXNQQ7CIBBG4as0s3aSUtSFVzEuKPzYqWZqgBqSp
+ ncXdflt3tsoIwkyXbqNEt6SZdEGc+jIT07vYAnNNPTD2QzG8hwz+wn+waIFSd2TdQlgRS2iAZW
+ t70/ROTvGeKTWeSVEqb/H9fZ3XscZvnzDtO8fE2yLJIUAAAA=
+X-Change-ID: 20261213-jfs-check-internal-node-nextindex-3c05faa3bff4
+To: Dave Kleikamp <shaggy@kernel.org>
+Cc: jfs-discussion@lists.sourceforge.net, linux-kernel@vger.kernel.org, 
+ syzbot+2de68371153f0da8af8c@syzkaller.appspotmail.com, 
  Slava Birin <slavabirin1@yandex.ru>
 X-Mailer: b4 0.15.2
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1797122553; l=3279;
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1797123289; l=2526;
  i=slavabirin1@yandex.ru; s=20261208; h=from:subject:message-id;
- bh=vS1BgNmUWitliTf80+cdwbVBzRlHV5t24qwPtyc+T4A=;
- b=P3x3sERhKqGNVy8O0iYK3CKdagQNfIXycKGiH5zDRWaWqcyvdAsRGZL4JYDtxWQXh1IGbcur1
- /3URLpK6ZsCCsBh8PRuPTZ40so4XTTr0Ji9RwptqBHDzhC3hvwbAWGg
+ bh=zZvGJ0EfYwEemGr0lqFWD0hfZlOb/HRFLrxiQ2Comuo=;
+ b=KxiotWwc3xC6nNbcI/s+HePk+yLnoC5GyC5T867OFgotKZPhOdods02CEnjWsVB9qjqW+trm6
+ +EiQS7OTlJKAZ3wd2xbABbatASpxv7JKWSmAPN2jt8w9oDkL+QDP3cV
 X-Developer-Key: i=slavabirin1@yandex.ru; a=ed25519;
  pk=lCMJTKIqpFN0JekBqI0LyzjdOZEYZxVJ4VIx403ESMA=
 X-Endpoint-Received: by B4 Relay for slavabirin1@yandex.ru/20261208 with auth_id=1794
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-After commit 6a196e83a1a7 ("ppp: disconnect channel before nullifying
-pch->chan"), ppp_unregister_channel() calls ppp_disconnect_channel()
-before clearing pch->chan. Between those steps, a concurrent
-PPPIOCCONNECT can still re-attach pch to a ppp unit because pch->file.dead
-is not set yet and pch->chan is still non-NULL. Clearing pch->chan then
-causes a NULL pointer dereference in ppp_push(). Similarly, dropping
-pch->upl before list_del_rcu() in ppp_disconnect_channel() allows a
-concurrent disconnect to race with unregister before synchronize_net()
-completes.
+check_dtroot() and check_dtpage() only validate stbl[0..nextindex-1].
+When a corrupted non-leaf directory node has nextindex == 0, stbl[0] is
+never checked. dtReadFirst() then checks only stbl[0] < 0 and indexes
+p->slot[stbl[0]] out of bounds (e.g. past the 9-slot dtroot_t in
+jfs_inode_info), triggering a KASAN slab-out-of-bounds read.
 
-Mark pch->file.dead under pch->upl at the start of
-ppp_unregister_channel() and reject dead channels in ppp_connect_channel()
-with -ENOTCONN. Keep pch->upl held across ppp_lock(ppp) and
-list_del_rcu() in ppp_disconnect_channel(), and ensure synchronize_net()
-runs in ppp_unregister_channel() before clearing pch->chan.
+Reject non-leaf directory nodes with nextindex == 0 in check_dtroot()
+and check_dtpage(), and check both nextindex and the upper bound of
+stbl[0] in dtReadFirst().
 
-Reported-by: syzbot+3b775de8f788645b9a61@syzkaller.appspotmail.com
-Closes: https://syzkaller.appspot.com/bug?extid=3b775de8f788645b9a61
-Fixes: 6a196e83a1a7 ("ppp: disconnect channel before nullifying pch->chan")
+Reported-by: syzbot+2de68371153f0da8af8c@syzkaller.appspotmail.com
+Closes: https://syzkaller.appspot.com/bug?extid=2de68371153f0da8af8c
 Signed-off-by: Slava Birin <slavabirin1@yandex.ru>
 ---
- drivers/net/ppp/ppp_generic.c | 15 ++++++++++++---
- 1 file changed, 12 insertions(+), 3 deletions(-)
+ fs/jfs/jfs_dtree.c | 12 +++++++++++-
+ 1 file changed, 11 insertions(+), 1 deletion(-)
 
-diff --git a/drivers/net/ppp/ppp_generic.c b/drivers/net/ppp/ppp_generic.c
-index 29847dc4b..d722f0442 100644
---- a/drivers/net/ppp/ppp_generic.c
-+++ b/drivers/net/ppp/ppp_generic.c
-@@ -3092,11 +3092,16 @@ ppp_unregister_channel(struct ppp_channel *chan)
+diff --git a/fs/jfs/jfs_dtree.c b/fs/jfs/jfs_dtree.c
+index 8ce6e4458..7dc6a2e82 100644
+--- a/fs/jfs/jfs_dtree.c
++++ b/fs/jfs/jfs_dtree.c
+@@ -3061,6 +3061,7 @@ static int dtReadFirst(struct inode *ip, struct btstack * btstack)
+ 	int psize = 288;	/* initial in-line directory */
+ 	struct metapage *mp;
+ 	dtpage_t *p;
++	int maxslot;
+ 	s8 *stbl;
+ 	struct btframe *btsp;
+ 	pxd_t *xd;
+@@ -3104,8 +3105,9 @@ static int dtReadFirst(struct inode *ip, struct btstack * btstack)
  
- 	chan->ppp = NULL;
+ 		/* get the leftmost entry */
+ 		stbl = DT_GETSTBL(p);
++		maxslot = bn ? DTPAGEMAXSLOT : DTROOTMAXSLOT;
  
-+	spin_lock(&pch->upl);
-+	pch->file.dead = 1;
-+	spin_unlock(&pch->upl);
-+
- 	/*
- 	 * This ensures that we have returned from any calls into
- 	 * the channel's start_xmit or ioctl routine before we proceed.
- 	 */
--	ppp_disconnect_channel(pch);
-+	if (ppp_disconnect_channel(pch))
-+		synchronize_net();
- 	mutex_lock(&pch->chan_sem);
- 	spin_lock_bh(&pch->downl);
- 	pch->chan = NULL;
-@@ -3110,7 +3115,6 @@ ppp_unregister_channel(struct ppp_channel *chan)
- 
- 	ppp_unbridge_channels(pch);
- 
--	pch->file.dead = 1;
- 	wake_up_interruptible(&pch->file.rwait);
- 
- 	ppp_release_channel(pch);
-@@ -3603,6 +3607,9 @@ ppp_connect_channel(struct channel *pch, int unit)
- 		goto out;
- 	dev = netdev_from_priv(ppp);
- 	spin_lock(&pch->upl);
-+	ret = -ENOTCONN;
-+	if (pch->file.dead)
-+		goto outl;
- 	ret = -EINVAL;
- 	if (rcu_dereference_protected(pch->ppp, lockdep_is_held(&pch->upl)) ||
- 	    rcu_dereference_protected(pch->bridge, lockdep_is_held(&pch->upl)))
-@@ -3652,7 +3659,6 @@ ppp_disconnect_channel(struct channel *pch)
- 
- 	spin_lock(&pch->upl);
- 	ppp = rcu_replace_pointer(pch->ppp, NULL, lockdep_is_held(&pch->upl));
--	spin_unlock(&pch->upl);
- 	if (ppp) {
- 		/* remove it from the ppp unit's list */
- 		ppp_lock(ppp);
-@@ -3660,6 +3666,9 @@ ppp_disconnect_channel(struct channel *pch)
- 		if (--ppp->n_channels == 0)
- 			wake_up_interruptible(&ppp->file.rwait);
- 		ppp_unlock(ppp);
+-		if (stbl[0] < 0) {
++		if (!p->header.nextindex || stbl[0] < 0 || stbl[0] >= maxslot) {
+ 			DT_PUTPAGE(mp);
+ 			jfs_error(ip->i_sb, "stbl[0] out of bound\n");
+ 			return -EIO;
+@@ -4358,6 +4360,10 @@ bool check_dtroot(dtroot_t *p)
+ 		jfs_err("Bad nextindex:%d in dtroot\n", p->header.nextindex);
+ 		return false;
+ 	}
++	if (unlikely(!(p->header.flag & BT_LEAF) && !p->header.nextindex)) {
++		jfs_err("Empty internal dtroot\n");
++		return false;
 +	}
-+	spin_unlock(&pch->upl);
-+	if (ppp) {
- 		synchronize_net();
- 		ppp_release_interface(ppp);
- 		err = 0;
+ 
+ 	/* Validate index validity of stbl array (8 elements)
+ 	 * Each entry in stbl is a slot index, with valid range: -1 (invalid)
+@@ -4456,6 +4462,10 @@ bool check_dtpage(dtpage_t *p)
+ 				p->header.nextindex, stblsize);
+ 		return false;
+ 	}
++	if (unlikely(!(p->header.flag & BT_LEAF) && !p->header.nextindex)) {
++		jfs_err("Empty internal dtpage\n");
++		return false;
++	}
+ 
+ 	/* Validate stbl entries
+ 	 * Each entry is a slot index, valid range: -1 (invalid) or
 
 ---
 base-commit: 651456dcd86b1c066076ab895490e8557e2dcf9e
-change-id: 20261213-ppp-fix-unregister-connect-race-0ba40e8cb792
+change-id: 20261213-jfs-check-internal-node-nextindex-3c05faa3bff4
 
 Best regards,
 --  
