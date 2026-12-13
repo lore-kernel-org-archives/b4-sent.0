@@ -1,163 +1,78 @@
-From: Ben Grisdale <bengris32@protonmail.ch>
-Date: Sun, 13 Dec 2026 15:26:13 +0000
-Subject: [PATCH 5/5] arm64: dts: mediatek: mt6797: Switch to the new power
- domain binding
+From: Jens Glathe <jens.glathe@oldschoolsolutions.biz>
+Subject: [PATCH 0/2] usb: typec: mux: ps883x: Fix firmware-configured probe
+ and cleanup
+Date: Sun, 13 Dec 2026 17:05:58 +0100
+Message-Id: <20261213-ps883x_probe_cleanup-v1-0-83df7f615fa8@oldschoolsolutions.biz>
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261213-mt6797-power-domains-v1-5-2bb5854f6ed2@protonmail.ch>
-References: <20261213-mt6797-power-domains-v1-0-2bb5854f6ed2@protonmail.ch>
-In-Reply-To: <20261213-mt6797-power-domains-v1-0-2bb5854f6ed2@protonmail.ch>
-To: Rob Herring <robh@kernel.org>, Krzysztof Kozlowski <krzk+dt@kernel.org>, 
- Conor Dooley <conor+dt@kernel.org>, 
- Matthias Brugger <matthias.bgg@gmail.com>, 
- AngeloGioacchino Del Regno <angelogioacchino.delregno@collabora.com>, 
- Lee Jones <lee@kernel.org>, Ulf Hansson <ulfh@kernel.org>
-Cc: Matthias Brugger <mbrugger@suse.com>, devicetree@vger.kernel.org, 
- linux-kernel@vger.kernel.org, linux-arm-kernel@lists.infradead.org, 
- linux-mediatek@lists.infradead.org, mfd@lists.linux.dev, 
- linux-pm@vger.kernel.org, Ben Grisdale <bengris32@protonmail.ch>
-X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1797175583; l=4080;
- i=bengris32@protonmail.ch; s=20261018; h=from:subject:message-id;
- bh=xNndn/x6E37PxQTq+1gBzxRpWTCPhoXQQ834T4F6xa0=;
- b=D7edZHKk0Ln6YHlNAgrA+ux9SpQEtNg/S829GcJY1300bb8Cl9SDBvtoWD+g7cTicu9xlEiuj
- eFck0porSOqClDYM8LM34YawEZ7eR4bG8W8rlKbFTStJ/5yvKYy/1j2
-X-Developer-Key: i=bengris32@protonmail.ch; a=ed25519;
- pk=4ewFRC2yNph/tXokHVzIDlgOA9Hxecf1AlBuD4eOnaU=
-X-Endpoint-Received: by B4 Relay for bengris32@protonmail.ch/20261018 with auth_id=1233
+X-B4-Tracking: v=1; b=H4sIAAAAAAAC/x3MTQqAIBBA4avErBP8oZSuEiFmYw2EiVIE0d2Tl
+ t/ivQcKZsICQ/NAxosKHbFCtA34zcUVGS3VILnshRSKpWKMum3Kx4zW7+jimZhTZuZca9mFADV
+ NGQPd/3ac3vcD7zNS0GYAAAA=
+X-Change-ID: 20261213-ps883x_probe_cleanup-a38b007725ff
+To: Heikki Krogerus <heikki.krogerus@linux.intel.com>, 
+ Greg Kroah-Hartman <gregkh@linuxfoundation.org>, 
+ Konrad Dybcio <konrad.dybcio@oss.qualcomm.com>
+Cc: linux-usb@vger.kernel.org, 
+ =?utf-8?q?Ram=C3=B3n_Jes=C3=BAs_Miranda_Hern=C3=A1ndez?= <ramonjesusmiranda@gmail.com>, 
+ Jens Glathe <jens.glathe@oldschoolsolutions.biz>
+X-Mailer: b4 0.14.3
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1797177974; l=2232;
+ i=jens.glathe@oldschoolsolutions.biz; s=20240919; h=from:subject:message-id;
+ bh=2o0voGAhYtyus6XICNilCA4AOJMTZv5wfGoMK+4VdMw=;
+ b=ZGSZW7kr3jdccFCOse2ArSF9XYSC2raUj0/UIxVmf6xk/1u3sZXY+f33SR+DfS8W3WgQEd86q
+ yAOAYDuSrotD1sdT92ULxsH+3zNb+cOQmrvhGHppzdpdK119fiOKHjh
+X-Developer-Key: i=jens.glathe@oldschoolsolutions.biz; a=ed25519;
+ pk=JcRJqJc/y8LsxOlPakALD3juGfOKmFBWtO+GfELMJVg=
+X-Endpoint-Received: by B4 Relay for jens.glathe@oldschoolsolutions.biz/20240919 with auth_id=216
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-Describe SCPSYS as a syscon with the SPM power controller as a child
-node, so that the power domains are handled by the new mtk-pm-domains
-driver. MM is the parent of the VDEC, VENC, ISP and MJC domains, as in
-the legacy driver, and MFG_ASYNC is the parent of MFG, which is in turn
-the parent of the four MFG cores.
+Two fixes for ps883x regressions introduced by the change that powers
+the retimer off when not in use:
 
-Signed-off-by: Ben Grisdale <bengris32@protonmail.ch>
+commit b38fa168a848 ("usb: typec: mux: ps883x: Power the retimer off when not in use")
+
+Patch 1: ps883x_retimer_probe() skips the reset sequence when the
+firmware has already configured the retimer, but that change added an
+unconditional ps883x_reset() right after that check. When ps883x is
+loaded as a module after booting from a USB device on a Type-C port,
+this powers the retimer off and drops the link. Dmitry Baryshkov raised
+this concern on Ramon Jesus Miranda's "Clear the connection status after
+power-up" patch [1]. Only power the retimer off at the end of probe if
+it was not already configured.
+
+Ramon Jesus Miranda verified patch 1 on a Surface Pro 11 with ps883x
+built as a module and a 10 Gbps USB 3 SSD attached from firmware:
+without the patch the SSD disconnects when ps883x probes; with it the
+retimer stays powered and the SSD stays connected in either orientation.
+
+Patch 2: since that change, the probe error path and remove() still
+disable the supplies unconditionally, so they disable them a second time
+if the retimer is already powered off, which triggers "unbalanced
+disables" warnings from the regulator core.
+
+It has been tested by unbinding the driver on an unused type-c port
+on the Lenovo T14s Gen6.
+
+Both patches are independent of the pending "add VDDIO stabilizing delay
+on power-up" fix [2] and apply cleanly on top of it.
+
+[1]: https://lore.kernel.org/all/apgwxjb3l3wx6uxuk5srr3bvhtw4or5x6jjdxqz4neelf5yv27@p2gpmlbvat3q/
+[2]: https://lore.kernel.org/all/20261212-ps883x_vddio_delay-v1-1-95b2f8c7814f@oldschoolsolutions.biz/
+
+Signed-off-by: Jens Glathe <jens.glathe@oldschoolsolutions.biz>
 ---
- arch/arm64/boot/dts/mediatek/mt6797.dtsi | 99 +++++++++++++++++++++++++++++---
- 1 file changed, 91 insertions(+), 8 deletions(-)
+Jens Glathe (2):
+      usb: typec: mux: ps883x: Don't reset a retimer configured by firmware
+      usb: typec: mux: ps883x: Fix unbalanced regulator disable on cleanup
 
-diff --git a/arch/arm64/boot/dts/mediatek/mt6797.dtsi b/arch/arm64/boot/dts/mediatek/mt6797.dtsi
-index 28fbd4654a80..142c520d955a 100644
---- a/arch/arm64/boot/dts/mediatek/mt6797.dtsi
-+++ b/arch/arm64/boot/dts/mediatek/mt6797.dtsi
-@@ -8,6 +8,7 @@
- #include <dt-bindings/interrupt-controller/irq.h>
- #include <dt-bindings/interrupt-controller/arm-gic.h>
- #include <dt-bindings/pinctrl/mt6797-pinfunc.h>
-+#include <dt-bindings/power/mt6797-power.h>
- 
- / {
- 	compatible = "mediatek,mt6797";
-@@ -206,15 +207,97 @@ pins-bus {
- 		};
- 	};
- 
--	scpsys: power-controller@10006000 {
--		compatible = "mediatek,mt6797-scpsys";
--		#power-domain-cells = <1>;
-+	scpsys: syscon@10006000 {
-+		compatible = "mediatek,mt6797-scpsys", "syscon", "simple-mfd";
- 		reg = <0 0x10006000 0 0x1000>;
--		clocks = <&topckgen CLK_TOP_MUX_MFG>,
--			 <&topckgen CLK_TOP_MUX_MM>,
--			 <&topckgen CLK_TOP_MUX_VDEC>;
--		clock-names = "mfg", "mm", "vdec";
--		infracfg = <&infrasys>;
-+
-+		/* System Power Manager */
-+		spm: power-controller {
-+			compatible = "mediatek,mt6797-power-controller";
-+			#address-cells = <1>;
-+			#size-cells = <0>;
-+			#power-domain-cells = <1>;
-+			access-controllers = <&infrasys>;
-+
-+			/* power domains of the SoC */
-+			power-domain@MT6797_POWER_DOMAIN_MM {
-+				reg = <MT6797_POWER_DOMAIN_MM>;
-+				clocks = <&topckgen CLK_TOP_MUX_MM>;
-+				clock-names = "mm";
-+				#address-cells = <1>;
-+				#size-cells = <0>;
-+				#power-domain-cells = <1>;
-+
-+				power-domain@MT6797_POWER_DOMAIN_VDEC {
-+					reg = <MT6797_POWER_DOMAIN_VDEC>;
-+					clocks = <&topckgen CLK_TOP_MUX_VDEC>;
-+					clock-names = "vdec";
-+					#power-domain-cells = <0>;
-+				};
-+
-+				power-domain@MT6797_POWER_DOMAIN_VENC {
-+					reg = <MT6797_POWER_DOMAIN_VENC>;
-+					clocks = <&topckgen CLK_TOP_MUX_VENC>;
-+					clock-names = "venc";
-+					#power-domain-cells = <0>;
-+				};
-+
-+				power-domain@MT6797_POWER_DOMAIN_ISP {
-+					reg = <MT6797_POWER_DOMAIN_ISP>;
-+					#power-domain-cells = <0>;
-+				};
-+
-+				power-domain@MT6797_POWER_DOMAIN_MJC {
-+					reg = <MT6797_POWER_DOMAIN_MJC>;
-+					clocks = <&topckgen CLK_TOP_MUX_MJC>;
-+					clock-names = "mjc";
-+					#power-domain-cells = <0>;
-+				};
-+			};
-+
-+			power-domain@MT6797_POWER_DOMAIN_AUDIO {
-+				reg = <MT6797_POWER_DOMAIN_AUDIO>;
-+				clocks = <&infrasys CLK_INFRA_AUDIO_26M>;
-+				clock-names = "audio";
-+				#power-domain-cells = <0>;
-+			};
-+
-+			power-domain@MT6797_POWER_DOMAIN_MFG_ASYNC {
-+				reg = <MT6797_POWER_DOMAIN_MFG_ASYNC>;
-+				clocks = <&topckgen CLK_TOP_MUX_MFG_52M>;
-+				clock-names = "mfg";
-+				#address-cells = <1>;
-+				#size-cells = <0>;
-+				#power-domain-cells = <1>;
-+
-+				mfg: power-domain@MT6797_POWER_DOMAIN_MFG {
-+					reg = <MT6797_POWER_DOMAIN_MFG>;
-+					#address-cells = <1>;
-+					#size-cells = <0>;
-+					#power-domain-cells = <1>;
-+
-+					power-domain@MT6797_POWER_DOMAIN_MFG_CORE0 {
-+						reg = <MT6797_POWER_DOMAIN_MFG_CORE0>;
-+						#power-domain-cells = <0>;
-+					};
-+
-+					power-domain@MT6797_POWER_DOMAIN_MFG_CORE1 {
-+						reg = <MT6797_POWER_DOMAIN_MFG_CORE1>;
-+						#power-domain-cells = <0>;
-+					};
-+
-+					power-domain@MT6797_POWER_DOMAIN_MFG_CORE2 {
-+						reg = <MT6797_POWER_DOMAIN_MFG_CORE2>;
-+						#power-domain-cells = <0>;
-+					};
-+
-+					power-domain@MT6797_POWER_DOMAIN_MFG_CORE3 {
-+						reg = <MT6797_POWER_DOMAIN_MFG_CORE3>;
-+						#power-domain-cells = <0>;
-+					};
-+				};
-+			};
-+		};
- 	};
- 
- 	watchdog: watchdog@10007000 {
+ drivers/usb/typec/mux/ps883x.c | 13 +++++++------
+ 1 file changed, 7 insertions(+), 6 deletions(-)
+---
+base-commit: b9e6e52465c9671bf006314041a9f8fd5277f9b1
+change-id: 20261213-ps883x_probe_cleanup-a38b007725ff
 
+Best regards,
 -- 
-2.56.0
+Jens Glathe <jens.glathe@oldschoolsolutions.biz>
 
