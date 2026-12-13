@@ -1,40 +1,42 @@
 From: Weidong Wang <weidongw@illinois.edu>
-Date: Sun, 13 Dec 2026 17:49:44 -0600
-Subject: [PATCH] iio: temperature: mlx90635: Reject zero emissivity
+Date: Sun, 13 Dec 2026 17:49:50 -0600
+Subject: [PATCH] efi: pstore: Skip variable names that do not fit the read
+ buffer
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261213-kbug-l2491b-v1-1-648cc6fcc0c0@illinois.edu>
-X-B4-Tracking: v=1; b=H4sIABcvH2sC/yXMQQ5AMBBA0avIrDXREglXEQvtDAYpaRFJ4+6K5
- Vv8H8CTY/JQJwEcnex5tREyTcCMnR1IMEaDylQplczFrI9BLKqopBY9YoeYFwa1gVhsjnq+vlv
- T/vaHnsjs7wLu+wGvtVpGbwAAAA==
-X-Change-ID: 20261213-kbug-l2491b-fddadd34cdbc
-To: Crt Mori <cmo@melexis.com>, Jonathan Cameron <jic23@kernel.org>
-Cc: David Lechner <dlechner@baylibre.com>, 
- =?utf-8?q?Nuno_S=C3=A1?= <nuno.sa@analog.com>, 
- Andy Shevchenko <andy@kernel.org>, linux-iio@vger.kernel.org, 
- Weidong Wang <weidongw@illinois.edu>
+Message-Id: <20261213-kbug-l2405-v1-1-fc211ffdaace@illinois.edu>
+X-B4-Tracking: v=1; b=H4sIAB0vH2sC/yXMTQ5AMBBA4avIrDVp6yfiKmKhYzAI0qpIxN0Vy
+ 2/x3gWOLJODMrrA0sGO1yVAxRHg0Cw9CW6DQUudK60SMRnfi1mnMhNdkZEsMEdjEEKwWer4/GZ
+ V/dt5MxLu7wHu+wF9bYFcbgAAAA==
+X-Change-ID: 20261213-kbug-l2405-f85e08c6cbbc
+To: Ard Biesheuvel <ardb@kernel.org>
+Cc: Kees Cook <kees@kernel.org>, Tony Luck <tony.luck@intel.com>, 
+ "Guilherme G. Piccoli" <gpiccoli@igalia.com>, 
+ Ilias Apalodimas <ilias.apalodimas@linaro.org>, linux-efi@vger.kernel.org, 
+ linux-kernel@vger.kernel.org, Weidong Wang <weidongw@illinois.edu>
 X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1797205783; l=1755;
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1797205789; l=2062;
  i=weidongw@illinois.edu; s=20261108; h=from:subject:message-id;
- bh=m2zrz4Eytyp5tn4toFKDDCd11no8n5/UBEGwNID6SAU=;
- b=DjFj/6t4hyvL5umyr1SIUUthWoL3qoThiD+sPsaCD5jy/S1UsI1MLBITjIu1ILnqP3HEpTgq6
- ZrAwsymGO3jDPYOuGHN6dVugRc25EQjto0xCdV1bZnwUsbkSCx8by6G
+ bh=11gs5L2sfmlop7/0zL7yvKngb9Kc4cbU8NsGipxCUKY=;
+ b=qNvnOz5L61Djl1vT1IpuvSGEaBGWoNigheFW5is3wg9KGJPu2Vvvhb740FvU9wJ3O9wroJkgP
+ 076qyavVpiGDxtG7kz8H3h3ciRjwwQe25Xvbr2tLAf5ZvqsqOag2QHm
 X-Developer-Key: i=weidongw@illinois.edu; a=ed25519;
  pk=DR2S1xPEa5sELrWPfOpvUphJQ2VHC+MDc/wJavE/ifg=
 X-Endpoint-Received: by B4 Relay for weidongw@illinois.edu/20261108 with auth_id=1449
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-mlx90635_write_raw() accepts emissivity values below 0.001, which are
-stored as 0. The object temperature calculation then divides by a value
-proportional to the emissivity, so the next object temperature read
-triggers a divide by zero and an oops.
-
-Reject emissivity values that would be stored as 0.
+efi_pstore_read_func() converts an EFI variable name into a 66 byte
+stack buffer with ucs2_as_utf8(). For names that fill the buffer the
+result has no NUL terminator, so the sscanf() calls read past the
+buffer for names with a long numeric tail, and record->priv is left
+unterminated. Skip names that do not fit with their NUL. pstore never
+writes such names, so only variables created outside pstore are
+affected.
 
 Found by a static analysis tool.
 
-Fixes: a1d1ba5e1c28 ("iio: temperature: mlx90635 MLX90635 IR Temperature sensor")
+Fixes: 5ee9c198a420 ("efi: Add support for using efivars as a pstore backend")
 Signed-off-by: Weidong Wang <weidongw@illinois.edu>
 ---
 The fix and the changelog were drafted with AI assistance (Claude Code,
@@ -42,32 +44,38 @@ with a second review by OpenAI Codex), then reviewed by the submitter.
 
 Testing:
 - Compile-tested on x86_64 (allmodconfig, W=1):
-  drivers/iio/temperature/mlx90635.o; no new warnings.
+  drivers/firmware/efi/efi-pstore.o; no new warnings.
 - checkpatch.pl --strict: no errors or warnings.
 ---
- drivers/iio/temperature/mlx90635.c | 4 ++--
- 1 file changed, 2 insertions(+), 2 deletions(-)
+ drivers/firmware/efi/efi-pstore.c | 11 +++++++++++
+ 1 file changed, 11 insertions(+)
 
-diff --git a/drivers/iio/temperature/mlx90635.c b/drivers/iio/temperature/mlx90635.c
-index 48c760c980f3..1d693bea2cf3 100644
---- a/drivers/iio/temperature/mlx90635.c
-+++ b/drivers/iio/temperature/mlx90635.c
-@@ -765,9 +765,9 @@ static int mlx90635_write_raw(struct iio_dev *indio_dev,
+diff --git a/drivers/firmware/efi/efi-pstore.c b/drivers/firmware/efi/efi-pstore.c
+index a5db3534f0a6..4928effc6b65 100644
+--- a/drivers/firmware/efi/efi-pstore.c
++++ b/drivers/firmware/efi/efi-pstore.c
+@@ -197,6 +197,17 @@ static ssize_t efi_pstore_read(struct pstore_record *record)
+ 		if (efi_guidcmp(guid, LINUX_EFI_CRASH_GUID))
+ 			continue;
  
- 	switch (mask) {
- 	case IIO_CHAN_INFO_CALIBEMISSIVITY:
--		/* Confirm we are within 0 and 1.0 */
-+		/* Confirm we are within 0.001 and 1.0, zero is used as divisor */
- 		if (val < 0 || val2 < 0 || val > 1 ||
--		    (val == 1 && val2 != 0))
-+		    (val == 1 && val2 != 0) || (val == 0 && val2 < 1000))
- 			return -EINVAL;
- 		data->emissivity = val * 1000 + val2 / 1000;
- 		return 0;
++		/*
++		 * efi_pstore_read_func() parses the name as a C string from a
++		 * DUMP_NAME_LEN byte buffer. Skip names that do not fit there
++		 * with their terminating NUL; efi_pstore_write() never creates
++		 * such names. The ucs2_strnlen() check bounds the walk of
++		 * ucs2_utf8size() to the first DUMP_NAME_LEN characters.
++		 */
++		if (ucs2_strnlen(varname, DUMP_NAME_LEN) == DUMP_NAME_LEN ||
++		    ucs2_utf8size(varname) >= DUMP_NAME_LEN)
++			continue;
++
+ 		return efi_pstore_read_func(record, varname);
+ 	}
+ }
 
 ---
-base-commit: 440601bacbd62b066707d2ed517be311be9874d0
-change-id: 20261213-kbug-l2491b-fddadd34cdbc
+base-commit: 7c756181175d50200be487affa905e973f6cbaf5
+change-id: 20261213-kbug-l2405-f85e08c6cbbc
 
 Best regards,
 --  
