@@ -1,11 +1,10 @@
 From: Ben Grisdale <bengris32@protonmail.ch>
-Date: Sun, 13 Dec 2026 15:26:11 +0000
-Subject: [PATCH 3/5] pmdomain: mediatek: Support separate SRAM control
- registers
+Date: Sun, 13 Dec 2026 15:26:12 +0000
+Subject: [PATCH 4/5] pmdomain: mediatek: Add support for MT6797
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261213-mt6797-power-domains-v1-3-2bb5854f6ed2@protonmail.ch>
+Message-Id: <20261213-mt6797-power-domains-v1-4-2bb5854f6ed2@protonmail.ch>
 References: <20261213-mt6797-power-domains-v1-0-2bb5854f6ed2@protonmail.ch>
 In-Reply-To: <20261213-mt6797-power-domains-v1-0-2bb5854f6ed2@protonmail.ch>
 To: Rob Herring <robh@kernel.org>, Krzysztof Kozlowski <krzk+dt@kernel.org>, 
@@ -18,115 +17,235 @@ Cc: Matthias Brugger <mbrugger@suse.com>, devicetree@vger.kernel.org,
  linux-mediatek@lists.infradead.org, mfd@lists.linux.dev, 
  linux-pm@vger.kernel.org, Ben Grisdale <bengris32@protonmail.ch>
 X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1797175583; l=4462;
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1797175583; l=7824;
  i=bengris32@protonmail.ch; s=20261018; h=from:subject:message-id;
- bh=evnXeu7f81KSK/ba5vak3pGxIz4IPglR4csgUZSceOc=;
- b=YWWMsFIJhQrQ7ZfT15HBbMQe2T+/wOCHRaCkG+V29zt66foQb/2ixtw0wLhvwAkWG0ngrUu7B
- BalAbHlKm4iAgm5hUwZ2tBxW1ZMCMjDcbm3qfK+LK9gSO86qUOrJiqd
+ bh=huKEWqPSANBGTPsi6Q2AbcFqZ+fgmzpo9TDqsj76S0A=;
+ b=5jit8VXCLkrXS0fBr5Z57kt+8q1mI8UFpVWdhM9vlay8/L23xr9rNcqtV9KCjgtAj1eE5/oDB
+ h9b8rQkS9n9AlPyL864b3QpzAhzIqWSEmwV7tNLIPeJ/gpEPwfj8KOv
 X-Developer-Key: i=bengris32@protonmail.ch; a=ed25519;
  pk=4ewFRC2yNph/tXokHVzIDlgOA9Hxecf1AlBuD4eOnaU=
 X-Endpoint-Received: by B4 Relay for bengris32@protonmail.ch/20261018 with auth_id=1233
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-On some SoCs, a power domain's SRAM power-down and ACK bits are not
-located in the main power control register.
+Define the MT6797 power domains for the mtk-pm-domains driver.
 
-For example, on MT6797, each MFG_COREx domain has its SRAM power-down
-bits in its own control register, while the ACK bits, along with the SRAM
-power-down bit for the main MFG domain reside in a shared MFG_SRAM_CON
-register.
+Compared to the legacy mtk-scpsys driver, this also adds the MFG and
+MFG_COREx domains. The MFG_COREx domains have their SRAM power-down
+bits in their own control registers, while their ACK bits, along with
+the SRAM power-down and ACK bits for the main MFG domain, reside in a
+shared MFG_SRAM_CON register.
 
-Add optional register offsets for SRAM power-down and acknowledgment,
-falling back to the main power control register when unset.
+The MFG domains are kept off by default because MFG and MFG_ASYNC
+require the VGPU and GPU SRAM supplies, which are not yet supported
+in the tree. Later patches will add MTK_SCPD_DOMAIN_SUPPLY to these
+domains together with their regulators, but for now they are left
+without it so that the driver can still probe on existing boards.
 
 Signed-off-by: Ben Grisdale <bengris32@protonmail.ch>
 ---
- drivers/pmdomain/mediatek/mtk-pm-domains.c | 16 ++++++++++------
- drivers/pmdomain/mediatek/mtk-pm-domains.h |  6 ++++++
- 2 files changed, 16 insertions(+), 6 deletions(-)
+ drivers/pmdomain/mediatek/mt6797-pm-domains.h | 170 ++++++++++++++++++++++++++
+ drivers/pmdomain/mediatek/mtk-pm-domains.c    |   5 +
+ 2 files changed, 175 insertions(+)
 
+diff --git a/drivers/pmdomain/mediatek/mt6797-pm-domains.h b/drivers/pmdomain/mediatek/mt6797-pm-domains.h
+new file mode 100644
+index 000000000000..8062a444d77a
+--- /dev/null
++++ b/drivers/pmdomain/mediatek/mt6797-pm-domains.h
+@@ -0,0 +1,170 @@
++/* SPDX-License-Identifier: GPL-2.0-only */
++/*
++ * Copyright (c) 2026 Ben Grisdale <bengris32@protonmail.ch>
++ */
++
++#ifndef __SOC_MEDIATEK_MT6797_PM_DOMAINS_H
++#define __SOC_MEDIATEK_MT6797_PM_DOMAINS_H
++
++#include "mtk-pm-domains.h"
++#include <dt-bindings/power/mt6797-power.h>
++
++#define MT6797_SPM_PWR_STATUS		0x0180
++#define MT6797_SPM_PWR_STATUS_2ND	0x0184
++
++#define MT6797_SPM_VDE_PWR_CON		0x0300
++#define MT6797_SPM_VEN_PWR_CON		0x0304
++#define MT6797_SPM_ISP_PWR_CON		0x0308
++#define MT6797_SPM_DIS_PWR_CON		0x030c
++#define MT6797_SPM_MJC_PWR_CON		0x0310
++#define MT6797_SPM_AUDIO_PWR_CON	0x0314
++#define MT6797_SPM_MFG_ASYNC_PWR_CON	0x0334
++#define MT6797_SPM_MFG_PWR_CON		0x0338
++#define MT6797_SPM_MFG_SRAM_CON		0x033c
++#define MT6797_SPM_MFG_CORE0_PWR_CON	0x0340
++#define MT6797_SPM_MFG_CORE1_PWR_CON	0x0344
++#define MT6797_SPM_MFG_CORE2_PWR_CON	0x0348
++#define MT6797_SPM_MFG_CORE3_PWR_CON	0x034c
++
++/*
++ * MT6797 power domain support
++ */
++static enum scpsys_bus_prot_block scpsys_bus_prot_blocks_mt6797[] = {
++	BUS_PROT_BLOCK_INFRA
++};
++
++static const struct scpsys_domain_data scpsys_domain_data_mt6797[] = {
++	[MT6797_POWER_DOMAIN_VDEC] = {
++		.name = "vdec",
++		.sta_mask = BIT(7),
++		.ctl_offs = MT6797_SPM_VDE_PWR_CON,
++		.pwr_sta_offs = MT6797_SPM_PWR_STATUS,
++		.pwr_sta2nd_offs = MT6797_SPM_PWR_STATUS_2ND,
++		.sram_pdn_bits = GENMASK(8, 8),
++		.sram_pdn_ack_bits = GENMASK(12, 12),
++	},
++	[MT6797_POWER_DOMAIN_VENC] = {
++		.name = "venc",
++		.sta_mask = BIT(21),
++		.ctl_offs = MT6797_SPM_VEN_PWR_CON,
++		.pwr_sta_offs = MT6797_SPM_PWR_STATUS,
++		.pwr_sta2nd_offs = MT6797_SPM_PWR_STATUS_2ND,
++		.sram_pdn_bits = GENMASK(11, 8),
++		.sram_pdn_ack_bits = GENMASK(15, 12),
++	},
++	[MT6797_POWER_DOMAIN_ISP] = {
++		.name = "isp",
++		.sta_mask = BIT(5),
++		.ctl_offs = MT6797_SPM_ISP_PWR_CON,
++		.pwr_sta_offs = MT6797_SPM_PWR_STATUS,
++		.pwr_sta2nd_offs = MT6797_SPM_PWR_STATUS_2ND,
++		.sram_pdn_bits = GENMASK(9, 8),
++		.sram_pdn_ack_bits = GENMASK(13, 12),
++	},
++	[MT6797_POWER_DOMAIN_MM] = {
++		.name = "mm",
++		.sta_mask = BIT(3),
++		.ctl_offs = MT6797_SPM_DIS_PWR_CON,
++		.pwr_sta_offs = MT6797_SPM_PWR_STATUS,
++		.pwr_sta2nd_offs = MT6797_SPM_PWR_STATUS_2ND,
++		.sram_pdn_bits = GENMASK(8, 8),
++		.sram_pdn_ack_bits = GENMASK(12, 12),
++		.bp_cfg = {
++			BUS_PROT_INFRA_UPDATE_TOPAXI(MT8173_TOP_AXI_PROT_EN_MM_M0 |
++						     MT8173_TOP_AXI_PROT_EN_MM_M1),
++		},
++	},
++	[MT6797_POWER_DOMAIN_AUDIO] = {
++		.name = "audio",
++		.sta_mask = BIT(24),
++		.ctl_offs = MT6797_SPM_AUDIO_PWR_CON,
++		.pwr_sta_offs = MT6797_SPM_PWR_STATUS,
++		.pwr_sta2nd_offs = MT6797_SPM_PWR_STATUS_2ND,
++		.sram_pdn_bits = GENMASK(11, 8),
++		.sram_pdn_ack_bits = GENMASK(15, 12),
++	},
++	[MT6797_POWER_DOMAIN_MFG_ASYNC] = {
++		.name = "mfg_async",
++		.sta_mask = BIT(13),
++		.ctl_offs = MT6797_SPM_MFG_ASYNC_PWR_CON,
++		.pwr_sta_offs = MT6797_SPM_PWR_STATUS,
++		.pwr_sta2nd_offs = MT6797_SPM_PWR_STATUS_2ND,
++		.sram_pdn_bits = 0,
++		.sram_pdn_ack_bits = 0,
++		.caps = MTK_SCPD_KEEP_DEFAULT_OFF,
++	},
++	[MT6797_POWER_DOMAIN_MFG] = {
++		.name = "mfg",
++		.sta_mask = BIT(12),
++		.ctl_offs = MT6797_SPM_MFG_PWR_CON,
++		.pwr_sta_offs = MT6797_SPM_PWR_STATUS,
++		.pwr_sta2nd_offs = MT6797_SPM_PWR_STATUS_2ND,
++		.sram_pdn_bits = GENMASK(1, 0),
++		.sram_pdn_ack_bits = GENMASK(17, 16),
++		.sram_pdn_offs = MT6797_SPM_MFG_SRAM_CON,
++		.sram_pdn_ack_offs = MT6797_SPM_MFG_SRAM_CON,
++		.caps = MTK_SCPD_KEEP_DEFAULT_OFF,
++	},
++	[MT6797_POWER_DOMAIN_MFG_CORE0] = {
++		.name = "mfg_core0",
++		.sta_mask = BIT(11),
++		.ctl_offs = MT6797_SPM_MFG_CORE0_PWR_CON,
++		.pwr_sta_offs = MT6797_SPM_PWR_STATUS,
++		.pwr_sta2nd_offs = MT6797_SPM_PWR_STATUS_2ND,
++		.sram_pdn_bits = GENMASK(8, 8),
++		.sram_pdn_ack_bits = GENMASK(20, 20),
++		.sram_pdn_ack_offs = MT6797_SPM_MFG_SRAM_CON,
++		.caps = MTK_SCPD_KEEP_DEFAULT_OFF,
++	},
++	[MT6797_POWER_DOMAIN_MFG_CORE1] = {
++		.name = "mfg_core1",
++		.sta_mask = BIT(10),
++		.ctl_offs = MT6797_SPM_MFG_CORE1_PWR_CON,
++		.pwr_sta_offs = MT6797_SPM_PWR_STATUS,
++		.pwr_sta2nd_offs = MT6797_SPM_PWR_STATUS_2ND,
++		.sram_pdn_bits = GENMASK(8, 8),
++		.sram_pdn_ack_bits = GENMASK(21, 21),
++		.sram_pdn_ack_offs = MT6797_SPM_MFG_SRAM_CON,
++		.caps = MTK_SCPD_KEEP_DEFAULT_OFF,
++	},
++	[MT6797_POWER_DOMAIN_MFG_CORE2] = {
++		.name = "mfg_core2",
++		.sta_mask = BIT(9),
++		.ctl_offs = MT6797_SPM_MFG_CORE2_PWR_CON,
++		.pwr_sta_offs = MT6797_SPM_PWR_STATUS,
++		.pwr_sta2nd_offs = MT6797_SPM_PWR_STATUS_2ND,
++		.sram_pdn_bits = GENMASK(8, 8),
++		.sram_pdn_ack_bits = GENMASK(22, 22),
++		.sram_pdn_ack_offs = MT6797_SPM_MFG_SRAM_CON,
++		.caps = MTK_SCPD_KEEP_DEFAULT_OFF,
++	},
++	[MT6797_POWER_DOMAIN_MFG_CORE3] = {
++		.name = "mfg_core3",
++		.sta_mask = BIT(8),
++		.ctl_offs = MT6797_SPM_MFG_CORE3_PWR_CON,
++		.pwr_sta_offs = MT6797_SPM_PWR_STATUS,
++		.pwr_sta2nd_offs = MT6797_SPM_PWR_STATUS_2ND,
++		.sram_pdn_bits = GENMASK(8, 8),
++		.sram_pdn_ack_bits = GENMASK(23, 23),
++		.sram_pdn_ack_offs = MT6797_SPM_MFG_SRAM_CON,
++		.caps = MTK_SCPD_KEEP_DEFAULT_OFF,
++	},
++	[MT6797_POWER_DOMAIN_MJC] = {
++		.name = "mjc",
++		.sta_mask = BIT(20),
++		.ctl_offs = MT6797_SPM_MJC_PWR_CON,
++		.pwr_sta_offs = MT6797_SPM_PWR_STATUS,
++		.pwr_sta2nd_offs = MT6797_SPM_PWR_STATUS_2ND,
++		.sram_pdn_bits = GENMASK(8, 8),
++		.sram_pdn_ack_bits = GENMASK(12, 12),
++	},
++};
++
++static const struct scpsys_soc_data mt6797_scpsys_data = {
++	.domains_data = scpsys_domain_data_mt6797,
++	.num_domains = ARRAY_SIZE(scpsys_domain_data_mt6797),
++	.bus_prot_blocks = scpsys_bus_prot_blocks_mt6797,
++	.num_bus_prot_blocks = ARRAY_SIZE(scpsys_bus_prot_blocks_mt6797),
++};
++
++#endif /* __SOC_MEDIATEK_MT6797_PM_DOMAINS_H */
 diff --git a/drivers/pmdomain/mediatek/mtk-pm-domains.c b/drivers/pmdomain/mediatek/mtk-pm-domains.c
-index 6ec77ed0dd66..034c9c2e99c9 100644
+index 034c9c2e99c9..11c858167b91 100644
 --- a/drivers/pmdomain/mediatek/mtk-pm-domains.c
 +++ b/drivers/pmdomain/mediatek/mtk-pm-domains.c
-@@ -142,20 +142,22 @@ static int scpsys_sec_infra_power_on(bool on)
- static int scpsys_sram_enable(struct scpsys_domain *pd)
- {
- 	u32 expected_ack, pdn_ack = pd->data->sram_pdn_ack_bits;
-+	u32 pdn_offs = pd->data->sram_pdn_offs ?: pd->data->ctl_offs;
-+	u32 pdn_ack_offs = pd->data->sram_pdn_ack_offs ?: pd->data->ctl_offs;
- 	struct scpsys *scpsys = pd->scpsys;
- 	unsigned int tmp;
- 	int ret;
+@@ -20,6 +20,7 @@
  
- 	if (MTK_SCPD_CAPS(pd, MTK_SCPD_SRAM_PDN_INVERTED)) {
--		regmap_set_bits(scpsys->base, pd->data->ctl_offs, pd->data->sram_pdn_bits);
-+		regmap_set_bits(scpsys->base, pdn_offs, pd->data->sram_pdn_bits);
- 		expected_ack = pdn_ack;
- 	} else {
--		regmap_clear_bits(scpsys->base, pd->data->ctl_offs, pd->data->sram_pdn_bits);
-+		regmap_clear_bits(scpsys->base, pdn_offs, pd->data->sram_pdn_bits);
- 		expected_ack = 0;
- 	}
- 
- 	/* Either wait until SRAM_PDN_ACK all 1 or 0 */
--	ret = regmap_read_poll_timeout(scpsys->base, pd->data->ctl_offs, tmp,
-+	ret = regmap_read_poll_timeout(scpsys->base, pdn_ack_offs, tmp,
- 				       (tmp & pdn_ack) == expected_ack,
- 				       MTK_POLL_DELAY_US, MTK_POLL_TIMEOUT);
- 	if (ret < 0)
-@@ -173,6 +175,8 @@ static int scpsys_sram_enable(struct scpsys_domain *pd)
- static int scpsys_sram_disable(struct scpsys_domain *pd)
- {
- 	u32 expected_ack, pdn_ack = pd->data->sram_pdn_ack_bits;
-+	u32 pdn_offs = pd->data->sram_pdn_offs ?: pd->data->ctl_offs;
-+	u32 pdn_ack_offs = pd->data->sram_pdn_ack_offs ?: pd->data->ctl_offs;
- 	struct scpsys *scpsys = pd->scpsys;
- 	unsigned int tmp;
- 
-@@ -183,15 +187,15 @@ static int scpsys_sram_disable(struct scpsys_domain *pd)
- 	}
- 
- 	if (MTK_SCPD_CAPS(pd, MTK_SCPD_SRAM_PDN_INVERTED)) {
--		regmap_clear_bits(scpsys->base, pd->data->ctl_offs, pd->data->sram_pdn_bits);
-+		regmap_clear_bits(scpsys->base, pdn_offs, pd->data->sram_pdn_bits);
- 		expected_ack = 0;
- 	} else {
--		regmap_set_bits(scpsys->base, pd->data->ctl_offs, pd->data->sram_pdn_bits);
-+		regmap_set_bits(scpsys->base, pdn_offs, pd->data->sram_pdn_bits);
- 		expected_ack = pdn_ack;
- 	}
- 
- 	/* Either wait until SRAM_PDN_ACK all 1 or 0 */
--	return regmap_read_poll_timeout(scpsys->base, pd->data->ctl_offs, tmp,
-+	return regmap_read_poll_timeout(scpsys->base, pdn_ack_offs, tmp,
- 					(tmp & pdn_ack) == expected_ack,
- 					MTK_POLL_DELAY_US, MTK_POLL_TIMEOUT);
- }
-diff --git a/drivers/pmdomain/mediatek/mtk-pm-domains.h b/drivers/pmdomain/mediatek/mtk-pm-domains.h
-index 45da83e9d649..5a384996138a 100644
---- a/drivers/pmdomain/mediatek/mtk-pm-domains.h
-+++ b/drivers/pmdomain/mediatek/mtk-pm-domains.h
-@@ -160,6 +160,10 @@ enum scpsys_mtcmos_type {
-  * @ctl_offs: The offset for main power control register.
-  * @sram_pdn_bits: The mask for sram power control bits.
-  * @sram_pdn_ack_bits: The mask for sram power control acked bits.
-+ * @sram_pdn_offs: The offset for the sram power control bits, if they are
-+ *		   not in the main power control register.
-+ * @sram_pdn_ack_offs: The offset for the sram power control acked bits, if
-+ *		       they are not in the main power control register.
-  * @ext_buck_iso_offs: The offset for external buck isolation
-  * @ext_buck_iso_mask: The mask for external buck isolation
-  * @caps: The flag for active wake-up action.
-@@ -173,6 +177,8 @@ struct scpsys_domain_data {
- 	int ctl_offs;
- 	u32 sram_pdn_bits;
- 	u32 sram_pdn_ack_bits;
-+	int sram_pdn_offs;
-+	int sram_pdn_ack_offs;
- 	int ext_buck_iso_offs;
- 	u32 ext_buck_iso_mask;
- 	u16 caps;
+ #include "mt6735-pm-domains.h"
+ #include "mt6795-pm-domains.h"
++#include "mt6797-pm-domains.h"
+ #include "mt6858-pm-domains.h"
+ #include "mt6893-pm-domains.h"
+ #include "mt8167-pm-domains.h"
+@@ -1293,6 +1294,10 @@ static const struct of_device_id scpsys_of_match[] = {
+ 		.compatible = "mediatek,mt6795-power-controller",
+ 		.data = &mt6795_scpsys_data,
+ 	},
++	{
++		.compatible = "mediatek,mt6797-power-controller",
++		.data = &mt6797_scpsys_data,
++	},
+ 	{
+ 		.compatible = "mediatek,mt6858-power-controller",
+ 		.data = &mt6858_scpsys_data,
 
 -- 
 2.56.0
