@@ -1,10 +1,10 @@
 From: Ramon Nogueira <ramon@echophase.com>
-Date: Sun, 13 Dec 2026 07:04:04 -0500
-Subject: [PATCH v5 1/3] fs/dax: downgrade PMD entry on PTE CoW write fault
+Date: Sun, 13 Dec 2026 07:04:05 -0500
+Subject: [PATCH v5 2/3] fs/dax: revert CoW entry on fault failure
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261213-dax-shared-read-v2-v5-1-07b735608522@echophase.com>
+Message-Id: <20261213-dax-shared-read-v2-v5-2-07b735608522@echophase.com>
 References: <20261213-dax-shared-read-v2-v5-0-07b735608522@echophase.com>
 In-Reply-To: <20261213-dax-shared-read-v2-v5-0-07b735608522@echophase.com>
 To: Dan Williams <djbw@kernel.org>, Matthew Wilcox <willy@infradead.org>, 
@@ -21,297 +21,223 @@ Cc: Alison Schofield <alison.schofield@intel.com>,
  linux-xfs@vger.kernel.org, linux-kernel@vger.kernel.org, 
  stable@vger.kernel.org, Ramon Nogueira <ramon@echophase.com>
 X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1797163444; l=12178;
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1797163444; l=8403;
  i=ramon@echophase.com; s=20261211; h=from:subject:message-id;
- bh=kiDizaBr2hpBN6TXfqRf7Flzq46fuqY5+fjHSS6wQCQ=;
- b=QfRXAs2EbKSrAa5HDklcNKDl4ldit1oq0MQ28knt0WfPOE+ul2yvHBappgLWMh/vGDHwEqebR
- RNrjRE/QAP9CM0b7n4hD8Zb9IPdv0Gfy9EwfHCjfRthIlEq1i1JpYkj
+ bh=/ZRdgcFAD4wirOAcTUTWqK8JVJ1UyApW/lBANeo9M7Y=;
+ b=leJi3MOuC6EIQw0hNBztn+ycbkywRqha4v2XLfnwUNmXP/YIAlHq7hGnotSRVJvtiLAXC+lJ0
+ xSBJAFQXhsIA9K3Dv2mri4TyclAe7fIw5Cxq1nXZXdYZMUsvTn/vERe
 X-Developer-Key: i=ramon@echophase.com; a=ed25519;
  pk=tmzoYO1G402Qps9rZlcG4vaSDp0y0tqBrj+iSsGq93s=
 X-Endpoint-Received: by B4 Relay for ramon@echophase.com/20261211 with auth_id=1837
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-Commit e5d6df73302c ("fsdax: replace mmap entry in case of CoW") taught
-dax_insert_entry() to replace an existing XArray entry on a CoW write
-fault. However, grab_mapping_entry(&xas, mapping, 0) only downgrades PMD
-zero and empty entries; a real PMD entry (multi-index order PMD_ORDER
-spanning PG_PMD_NR indices) is returned intact.
+In dax_fault_iter(), dax_insert_entry() installs the newly allocated CoW
+PFN into mapping->i_pages (associating its folio and marking it
+PAGECACHE_TAG_DIRTY / PAGECACHE_TAG_TOWRITE) before
+dax_iomap_copy_around(), dax_fault_synchronous_pfnp(), and
+vmf_insert_page_mkwrite() / vmf_insert_folio_pmd() run.
 
-When a PTE CoW write fault hits an existing PMD entry (for example after
-dax_iomap_pmd_fault() falls back to PTEs, or through a non-PMD-aligned
-VMA), dax_insert_entry() calls dax_lock_entry(xas, new_entry) with an
-order-0 xas and an order-0 new_entry without first removing the
-multi-index PMD entry via xas_store(xas, NULL). In xas_store(), this
-overwrites the canonical slot of the multi-index PMD entry while leaving
-its sibling slots pointing at it, so all PG_PMD_NR indices in the PMD
-range resolve to the order-0 CoW entry:
+If any of those steps fail on a PTE CoW write fault (for example
+dax_iomap_copy_around() returning -EIO, or vmf_insert_page_mkwrite() ->
+insert_page() -> get_locked_pte() returning NULL, yielding -ENOMEM /
+VM_FAULT_OOM), dax_iomap_pte_fault() skips iomap_iter_advance(), so on
+the next iomap_iter() call xfs_dax_write_iomap_end() sees written == 0
+and calls xfs_reflink_cancel_cow_range(), freeing the CoW block before
+dax_iomap_pte_fault() unlocks the stale CoW entry in mapping->i_pages.
 
-- mapping->nrpages remains inflated by PG_PMD_NR - 1, triggering
-  BUG_ON(inode->i_data.nrpages) in clear_inode() on eviction/unmount.
-- Waiters sleeping on the PMD waitqueue hash key are missed when the
-  replaced entry (now lacking DAX_PMD) is unlocked at a non-zero offset.
-- Subsequent read faults on other pages in the same PMD range load the
-  stale CoW entry via its sibling pointer instead of their own PFN.
-  Previously, because dax_insert_entry() replaced entries on shared read
-  faults too, reading another page triggered WARN_ON_ONCE(folio_ref_count)
-  in dax_folio_put() or SIGBUS depending on the CoW offset. Once shared
-  read faults stop replacing existing entries (later in this series), any
-  read of another page in the PMD fails with VM_FAULT_SIGBUS because
-  dax_fault_iter() increments the wrong folio's refcount and
-  vmf_insert_page_mkwrite() rejects the unreferenced target page.
+Similarly, in dax_iomap_pmd_fault(), advancing the iterator only checked
+ret != VM_FAULT_FALLBACK rather than !(ret & VM_FAULT_ERROR). When
+dax_iomap_copy_around() fails with -EIO (VM_FAULT_SIGBUS) or
+vmf_insert_folio_pmd() returns VM_FAULT_OOM, dax_iomap_pmd_fault() still
+called iomap_iter_advance(&iter, PMD_SIZE), causing
+xfs_dax_write_iomap_end() to commit an uncopied or failed CoW PMD extent.
 
-Note that the shared read-fault variant of the same PMD-to-PTE overwrite,
-introduced by commit c6f0b395b211 ("fsdax,xfs: set the shared flag when
-file extent is shared"), remains until shared read faults stop replacing
-existing entries later in this series.
+Leaving a freed CoW PFN in mapping->i_pages risks corrupting folio
+metadata if the filesystem reallocates the block to another file, and
+once shared read faults stop replacing existing entries (in the next
+patch), subsequent shared read faults on that offset fail persistently
+with VM_FAULT_SIGBUS because dax_fault_iter() increments the stale CoW
+folio's refcount while passing the data-fork page to
+vmf_insert_page_mkwrite().
 
-Add dax_downgrade_pmd_entry() and call it from dax_fault_iter() before
-dax_insert_entry() when a PTE CoW write fault encounters a real PMD
-entry:
+Add dax_revert_cow_entry() and call it from dax_fault_iter() whenever a
+CoW write fault returns VM_FAULT_ERROR after dax_insert_entry(). If the
+replaced pre-insert entry was a real entry marked PAGECACHE_TAG_DIRTY or
+PAGECACHE_TAG_TOWRITE (for example under cowextsize preallocation or
+always_cow), flush it with dax_flush() under dax_read_lock() (if
+dax_alive(dax_dev)) before clearing dirty marks so unflushed stores on
+the original block (which remains the file's data after CoW
+cancellation) are not lost; clean entries are not flushed so an -EIO
+from a poisoned source block does not touch an unmapped direct-map page.
+Then under the i_pages lock, disassociate the CoW folio (if
+dax_alive(dax_dev)), replace the locked entry in place with a locked
+DAX_EMPTY entry of the same order (requiring no allocations), and clear
+PAGECACHE_TAG_DIRTY and PAGECACHE_TAG_TOWRITE, leaving mapping->nrpages
+balanced and letting the caller's dax_unlock_entry() unlock a clean
+empty entry.
 
-- Hold dax_read_lock() and verify dax_alive(dax_dev) across the
-  downgrade's unmap, flush (if marked PAGECACHE_TAG_DIRTY or
-  PAGECACHE_TAG_TOWRITE), and dax_disassociate_entry() calls, serializing
-  the downgrade itself against concurrent kill_dax() and memunmap_pages().
-- Split the locked PMD entry in place down to order-0 using
-  xas_try_split() + xas_try_split_min_order(), keeping every split slot
-  locked with the original DAX_PMD entry until the shift-0 leaf slot for
-  xas->xa_index exists. xas_try_split() is used rather than
-  xas_split_alloc()/xas_split() because xas_split_alloc() cannot split
-  orders >= 2 * XA_CHUNK_SHIFT (such as arm64 64K-page PMDs of order 13
-  when XA_CHUNK_SHIFT is 6) and allocates leaf nodes for all chunks in
-  the PMD range rather than only the path to xas->xa_index.
-  If GFP_NOWAIT allocation hits -ENOMEM, all indices in the PMD range
-  remain locked while xas_nomem() allocates a node; on fatal OOM,
-  xas_store() restores the original order-PMD_ORDER locked entry with
-  zero allocations.
-- Under the final i_pages lock section, disassociate the old PMD folio,
-  install a locked order-0 DAX_EMPTY entry at xas->xa_index, clear all
-  other split slots in the PMD range, update mapping->nrpages, and wake
-  all PMD waiters.
+Also tighten the advance check in dax_iomap_pmd_fault() to
+!(ret & VM_FAULT_ERROR) (which already includes VM_FAULT_FALLBACK),
+matching dax_iomap_pte_fault(), and change ret in dax_fault_iter() from
+int to vm_fault_t to match its return type and callers.
 
-Doing the split in place avoids aborting a live CoW iomap on the normal
-or allocation-retry path (fatal OOM or a dead DAX device still fails the
-fault like every other dax_fault_iter() error), and avoids dropping
-i_pages.xa_lock with the PMD range empty (which would let waiting PMD
-faults re-install a PMD and livelock).
-
-Note for stable backports: this patch uses xas_try_split() (introduced
-in v6.15) and needs adjustments for <= 6.14.
+Note for stable backports: this patch touches iomap_iter_advance()
+(introduced in v6.15) and needs adjustments for <= 6.14.
 
 Fixes: e5d6df73302c ("fsdax: replace mmap entry in case of CoW")
 Cc: <stable@vger.kernel.org> # see patch description, needs adjustments for <= 6.14
-Reported-by: Alison Schofield <alison.schofield@intel.com>
-Closes: https://lore.kernel.org/all/axyBOB8STos-bqxS@aschofie-mobl2.lan/
 Signed-off-by: Ramon Nogueira <ramon@echophase.com>
 ---
 Changes in v5:
-- No code changes since v4; update patch-ordering references in the
-  commit message now that the CoW fault-failure rollback patch sits
-  between this patch and the shared read-fault patch.
-- Evaluated Sashiko's v4 suggestion to guard unmap_mapping_pages() in
-  dax_insert_entry() with !dax_is_empty_entry(entry), but kept it
-  unconditional: invalidate_inode_pages2_range() during CoW write(2)
-  removes DAX entries before unmapping page tables, so a concurrent
-  write fault can observe DAX_EMPTY while a read-only PTE to the old
-  shared block is still present. Skipping the unmap causes
-  insert_page_into_pte_locked() to hit WARN_ON_ONCE(!is_zero_pfn()) and
-  fail with VM_FAULT_SIGBUS.
-
-Changes in v4:
-- Replace the v3 cancel-and-restart downgrade with an in-place
-  xas_try_split() split under the entry lock, preserving the entry lock
-  across -ENOMEM retries and rolling back atomically on fatal OOM.
-- Hold dax_read_lock() and check dax_alive(dax_dev) across unmap, flush,
-  and dax_disassociate_entry().
+- New patch addressing the failed-CoW-fault stale entry bug reported by
+  Sashiko review of v4.
 ---
- fs/dax.c | 152 ++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++---
- 1 file changed, 146 insertions(+), 6 deletions(-)
+ fs/dax.c | 88 +++++++++++++++++++++++++++++++++++++++++++++++++++++++++-------
+ 1 file changed, 79 insertions(+), 9 deletions(-)
 
 diff --git a/fs/dax.c b/fs/dax.c
-index 9d161d7ef3ef..954828311376 100644
+index 954828311376..a7c4ab097ede 100644
 --- a/fs/dax.c
 +++ b/fs/dax.c
-@@ -675,7 +675,9 @@ void dax_unlock_mapping_entry(struct address_space *mapping, pgoff_t index,
-  *
-  * The exception to this downgrade path is for PMD entries that have
-  * real storage backing them.  We will leave these real PMD entries in
-- * the tree, and PTE writes will simply dirty the entire PMD entry.
-+ * the tree for non-CoW faults, and non-CoW PTE writes will simply dirty
-+ * the entire PMD entry.  PTE CoW write faults downgrade real PMD entries
-+ * via dax_downgrade_pmd_entry().
-  *
-  * Note: Unlike filemap_fault() we don't honor FAULT_FLAG_RETRY flags. For
-  * persistent memory the benefit is doubtful. We can add that later if we can
-@@ -771,6 +773,135 @@ static void *grab_mapping_entry(struct xa_state *xas,
- 	return xa_mk_internal(VM_FAULT_FALLBACK);
+@@ -1258,6 +1258,55 @@ static void *dax_insert_entry(struct xa_state *xas, struct vm_fault *vmf,
+ 	return entry;
  }
  
 +/*
-+ * Downgrade an existing locked real PMD entry to a locked order-0 DAX_EMPTY
-+ * entry at xas->xa_index before inserting a PTE CoW entry, so xas_store()
-+ * does not overwrite a multi-index PMD entry with an order-0 entry while
-+ * leaving sibling slots and mapping->nrpages stale.  grab_mapping_entry(xas,
-+ * mapping, 0) already downgrades zero and empty PMD entries, so *@entryp
-+ * always refers to a real PFN.
++ * Roll back a newly inserted locked CoW entry to a locked DAX_EMPTY entry
++ * of the same order when the fault fails before advancing the iomap
++ * iterator.  Because the filesystem's iomap_end callback may cancel and
++ * free the CoW block when written == 0, leaving the CoW PFN in
++ * mapping->i_pages would expose a freed PFN to subsequent faults,
++ * writeback, or eviction.
 + *
-+ * Split the entry in place with xas_try_split() while keeping all split
-+ * slots locked with the original DAX_PMD entry until the shift-0 leaf slot
-+ * for xas->xa_index exists.  That way neither an -ENOMEM retry in
-+ * xas_nomem() nor fatal OOM ever drops the entry lock while a CoW iomap is
-+ * active, and the order-0 DAX_EMPTY entry is installed under the same
-+ * i_pages lock section that wakes PMD waiters so concurrent PMD faults hit
-+ * dax_is_conflict() instead of livelocking.
++ * If @dirty_entry is non-NULL, it is the real pre-insert entry that carried
++ * PAGECACHE_TAG_DIRTY or PAGECACHE_TAG_TOWRITE; flush its cache lines before
++ * clearing dirty marks so unflushed stores on the original block (which
++ * remains the file's data after CoW cancellation) are not lost.
 + *
-+ * On success, updates *@entryp to the locked order-0 DAX_EMPTY entry and
-+ * returns 0.  On failure (-ENOMEM or -ENXIO), leaves *@entryp as the
-+ * original locked PMD entry.
++ * The caller holds the DAX entry lock on *@entryp and still holds the
++ * entry lock (now on the replacement DAX_EMPTY entry) on return, so it
++ * must still call dax_unlock_entry().
 + */
-+static int dax_downgrade_pmd_entry(struct xa_state *xas,
-+				   struct address_space *mapping,
-+				   struct dax_device *dax_dev, void **entryp)
++static void dax_revert_cow_entry(struct xa_state *xas,
++				 struct address_space *mapping,
++				 struct dax_device *dax_dev, void **entryp,
++				 void *dirty_entry)
 +{
 +	void *entry = *entryp;
-+	void *locked = xa_mk_value(xa_to_value(entry) | DAX_LOCKED);
-+	unsigned long index = xas->xa_index;
-+	unsigned long pmd_start = index & ~PG_PMD_COLOUR;
-+	unsigned long pmd_end = index | PG_PMD_COLOUR;
-+	gfp_t gfp = mapping_gfp_mask(mapping) & ~__GFP_HIGHMEM;
-+	XA_STATE(split_xas, &mapping->i_pages, index);
-+	XA_STATE(clear_xas, &mapping->i_pages, pmd_start);
-+	void *new_entry, *tmp;
++	bool pmd = dax_is_pmd_entry(entry);
++	void *empty = dax_make_entry(0, DAX_EMPTY | (pmd ? DAX_PMD : 0));
++	bool alive;
++	void *old;
 +	int id;
 +
 +	id = dax_read_lock();
-+	if (!dax_alive(dax_dev)) {
-+		dax_read_unlock(id);
-+		return -ENXIO;
-+	}
-+
-+	unmap_mapping_pages(mapping, pmd_start, PG_PMD_NR, false);
-+
++	alive = dax_alive(dax_dev);
++	if (alive && dirty_entry)
++		dax_flush(dax_dev,
++			  page_address(pfn_to_page(dax_to_pfn(dirty_entry))),
++			  pmd ? PMD_SIZE : PAGE_SIZE);
 +	xas_reset(xas);
 +	xas_lock_irq(xas);
-+	xas_load(xas);	/* Walk the xa_state */
-+	if (xas_get_mark(xas, PAGECACHE_TAG_DIRTY) ||
-+	    xas_get_mark(xas, PAGECACHE_TAG_TOWRITE)) {
-+		xas_unlock_irq(xas);
-+		dax_flush(dax_dev,
-+			  page_address(pfn_to_page(dax_to_pfn(entry))),
-+			  PMD_SIZE);
-+		xas_reset(xas);
-+		xas_lock_irq(xas);
-+		xas_load(xas);	/* Walk the xa_state */
-+		xas_clear_mark(xas, PAGECACHE_TAG_DIRTY);
-+		xas_clear_mark(xas, PAGECACHE_TAG_TOWRITE);
-+	}
-+
-+	for (;;) {
-+		unsigned int cur_order;
-+
-+		xas_set_order(&split_xas, index, 0);
-+		xas_load(&split_xas);
-+		cur_order = xas_get_order(&split_xas);
-+
-+		while (cur_order > 0) {
-+			unsigned int split_order =
-+				xas_try_split_min_order(cur_order);
-+
-+			xas_set_order(&split_xas, index, split_order);
-+			xas_try_split(&split_xas, locked, cur_order);
-+			if (xas_error(&split_xas))
-+				break;
-+			cur_order = split_order;
-+		}
-+
-+		if (!xas_error(&split_xas))
-+			break;
-+
-+		xas_unlock_irq(xas);
-+		if (!xas_nomem(&split_xas, gfp)) {
-+			int err = xas_error(&split_xas);
-+
-+			/*
-+			 * Fatal OOM: restore the original locked PMD entry
-+			 * (requires no allocations; frees any split subnodes).
-+			 */
-+			WARN_ON_ONCE(err != -ENOMEM);
-+			xas_set_order(&split_xas, pmd_start, PMD_ORDER);
-+			xas_lock_irq(xas);
-+			xas_store(&split_xas, locked);
-+			WARN_ON_ONCE(xas_error(&split_xas));
-+			xas_unlock_irq(xas);
-+			xas_reset(xas);
-+			dax_read_unlock(id);
-+			return err;
-+		}
-+		xas_lock_irq(xas);
-+	}
-+
-+	/*
-+	 * index now sits in a shift-0 leaf slot, so installing DAX_EMPTY and
-+	 * clearing the remaining split slots in [pmd_start, pmd_end] cannot
-+	 * allocate or fail.
-+	 */
-+	dax_disassociate_entry(entry, mapping, false);
-+
-+	new_entry = dax_make_entry(0, DAX_EMPTY);
-+	xas_reset(xas);
-+	dax_lock_entry(xas, new_entry);
-+
-+	xas_for_each(&clear_xas, tmp, pmd_end) {
-+		if (clear_xas.xa_index == index)
-+			continue;
-+		xas_store(&clear_xas, NULL);
-+	}
-+
-+	mapping->nrpages -= PG_PMD_NR - 1;
-+	dax_wake_entry(xas, entry, WAKE_ALL);
++	if (alive)
++		dax_disassociate_entry(entry, mapping, false);
++	old = dax_lock_entry(xas, empty);
++	WARN_ON_ONCE(old != xa_mk_value(xa_to_value(entry) | DAX_LOCKED));
++	xas_clear_mark(xas, PAGECACHE_TAG_DIRTY);
++	xas_clear_mark(xas, PAGECACHE_TAG_TOWRITE);
 +	xas_unlock_irq(xas);
-+	xas_destroy(&split_xas);
-+	xas_reset(xas);
 +	dax_read_unlock(id);
 +
-+	*entryp = new_entry;
-+	return 0;
++	*entryp = empty;
 +}
 +
- /**
-  * dax_layout_busy_page_range - find first pinned page in @mapping
-  * @mapping: address space to scan for a pinned page
-@@ -1063,11 +1194,11 @@ static bool dax_fault_is_synchronous(const struct iomap_iter *iter,
- }
+ static int dax_writeback_one(struct xa_state *xas, struct dax_device *dax_dev,
+ 		struct address_space *mapping, void *entry)
+ {
+@@ -1973,10 +2022,13 @@ static vm_fault_t dax_fault_iter(struct vm_fault *vmf,
+ 	size_t size = pmd ? PMD_SIZE : PAGE_SIZE;
+ 	loff_t pos = (loff_t)xas->xa_index << PAGE_SHIFT;
+ 	bool write = iter->flags & IOMAP_WRITE;
++	bool cow = write && (iomap->flags & IOMAP_F_SHARED);
+ 	unsigned long entry_flags = pmd ? DAX_PMD : 0;
+ 	struct folio *folio;
+-	int ret, err = 0;
++	vm_fault_t ret;
++	int err = 0;
+ 	unsigned long pfn;
++	void *dirty_entry = NULL;
+ 	void *kaddr;
  
- /*
-- * By this point grab_mapping_entry() has ensured that we have a locked entry
-- * of the appropriate size so we don't have to worry about downgrading PMDs to
-- * PTEs.  If we happen to be trying to insert a PTE and there is a PMD
-- * already in the tree, we will skip the insertion and just dirty the PMD as
-- * appropriate.
-+ * By this point grab_mapping_entry() (and dax_downgrade_pmd_entry() for PTE
-+ * CoW faults) has ensured that we have a locked entry of the appropriate size
-+ * so we don't have to worry about downgrading PMDs to PTEs.  If we happen to
-+ * be trying to insert a PTE and there is a PMD already in the tree, we will
-+ * skip the insertion and just dirty the PMD as appropriate.
-  */
- static void *dax_insert_entry(struct xa_state *xas, struct vm_fault *vmf,
- 		const struct iomap_iter *iter, void *entry, unsigned long pfn,
-@@ -1868,6 +1999,15 @@ static vm_fault_t dax_fault_iter(struct vm_fault *vmf,
+ 	if (!pmd && vmf->cow_page)
+@@ -1999,8 +2051,7 @@ static vm_fault_t dax_fault_iter(struct vm_fault *vmf,
  	if (err)
  		return pmd ? VM_FAULT_FALLBACK : dax_fault_return(err);
  
-+	if (!pmd && write && (iomap->flags & IOMAP_F_SHARED) &&
-+	    dax_is_pmd_entry(*entry)) {
-+		err = dax_downgrade_pmd_entry(xas,
-+					      vmf->vma->vm_file->f_mapping,
-+					      iomap->dax_dev, entry);
-+		if (err)
-+			return dax_fault_return(err);
+-	if (!pmd && write && (iomap->flags & IOMAP_F_SHARED) &&
+-	    dax_is_pmd_entry(*entry)) {
++	if (!pmd && cow && dax_is_pmd_entry(*entry)) {
+ 		err = dax_downgrade_pmd_entry(xas,
+ 					      vmf->vma->vm_file->f_mapping,
+ 					      iomap->dax_dev, entry);
+@@ -2008,17 +2059,31 @@ static vm_fault_t dax_fault_iter(struct vm_fault *vmf,
+ 			return dax_fault_return(err);
+ 	}
+ 
++	if (cow && !dax_is_empty_entry(*entry) && !dax_is_zero_entry(*entry)) {
++		xas_reset(xas);
++		xas_lock_irq(xas);
++		xas_load(xas);	/* Walk the xa_state */
++		if (xas_get_mark(xas, PAGECACHE_TAG_DIRTY) ||
++		    xas_get_mark(xas, PAGECACHE_TAG_TOWRITE))
++			dirty_entry = *entry;
++		xas_unlock_irq(xas);
 +	}
 +
  	*entry = dax_insert_entry(xas, vmf, iter, *entry, pfn, entry_flags);
  
- 	if (write && iomap->flags & IOMAP_F_SHARED) {
+-	if (write && iomap->flags & IOMAP_F_SHARED) {
++	if (cow) {
+ 		err = dax_iomap_copy_around(pos, size, size, srcmap, kaddr);
+-		if (err)
+-			return dax_fault_return(err);
++		if (err) {
++			ret = dax_fault_return(err);
++			goto out;
++		}
+ 	}
+ 
+ 	folio = dax_to_folio(*entry);
+-	if (dax_fault_is_synchronous(iter, vmf->vma))
+-		return dax_fault_synchronous_pfnp(pfnp, pfn);
++	if (dax_fault_is_synchronous(iter, vmf->vma)) {
++		ret = dax_fault_synchronous_pfnp(pfnp, pfn);
++		goto out;
++	}
+ 
+ 	folio_ref_inc(folio);
+ 	if (pmd)
+@@ -2027,6 +2092,11 @@ static vm_fault_t dax_fault_iter(struct vm_fault *vmf,
+ 		ret = vmf_insert_page_mkwrite(vmf, pfn_to_page(pfn), write);
+ 	folio_put(folio);
+ 
++out:
++	if (cow && (ret & VM_FAULT_ERROR))
++		dax_revert_cow_entry(xas, vmf->vma->vm_file->f_mapping,
++				     iomap->dax_dev, entry, dirty_entry);
++
+ 	return ret;
+ }
+ 
+@@ -2203,7 +2273,7 @@ static vm_fault_t dax_iomap_pmd_fault(struct vm_fault *vmf, unsigned long *pfnp,
+ 			continue; /* actually breaks out of the loop */
+ 
+ 		ret = dax_fault_iter(vmf, &iter, pfnp, &xas, &entry, true);
+-		if (ret != VM_FAULT_FALLBACK)
++		if (!(ret & VM_FAULT_ERROR))
+ 			iter.status = iomap_iter_advance(&iter, PMD_SIZE);
+ 	}
+ 
 
 -- 
 Git-157)
