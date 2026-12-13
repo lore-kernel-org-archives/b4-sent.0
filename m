@@ -1,14 +1,13 @@
 From: Jonathan Bastari Thamrin <thamrinjonathan@gmail.com>
-Subject: [PATCH net v2 0/2] vsock: account queued skbs to a memory cgroup
-Date: Sun, 13 Dec 2026 10:06:21 +0700
-Message-Id: <20261213-vsock-l2-v2-0-90822a0ee463@gmail.com>
+Date: Sun, 13 Dec 2026 10:06:22 +0700
+Subject: =?utf-8?q?=5BPATCH_net_v2_1/2=5D_vsock/virtio=3A_account_TX_skbs?=
+ =?utf-8?q?_to_the_sender=E2=80=99s_memcg?=
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 8bit
-X-B4-Tracking: v=1; b=H4sIAAAAAAAC/2XMSw6CMBAG4KuQWVvTGUwlrryHYYF1gInQkpY0G
- tK723Tr8n/kOyByEI5waw4InCSKdyXQqQE7D25iJa+SgTQZJESVordvtZCy2tCIF7S2ZSj3LfA
- on0o9wPEOfSlnibsP38onrNO/lFChuhate+q2IzT3aR1kOVu/Qp9z/gGI/NOwpQAAAA==
-X-Change-ID: 20261211-vsock-l2-c062f141cc3e
+Message-Id: <20261213-vsock-l2-v2-1-90822a0ee463@gmail.com>
+References: <20261213-vsock-l2-v2-0-90822a0ee463@gmail.com>
+In-Reply-To: <20261213-vsock-l2-v2-0-90822a0ee463@gmail.com>
 To: Stefan Hajnoczi <stefanha@redhat.com>, 
  Stefano Garzarella <sgarzare@redhat.com>, 
  Bobby Eshleman <bobbyeshleman@meta.com>, 
@@ -23,83 +22,63 @@ Cc: virtualization@lists.linux.dev, kvm@vger.kernel.org,
  Jonathan Bastari Thamrin <thamrinjonathan@gmail.com>, 
  stable@vger.kernel.org
 X-Mailer: b4 0.14.3
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1797131191; l=3230;
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1797131191; l=2110;
  i=thamrinjonathan@gmail.com; s=20261102; h=from:subject:message-id;
- bh=XcGSdgzE8Gt6MJRrrZVWAwYeQqBhfH3z1EKErKmRPxA=;
- b=IH0PetBus6bZxqiXFpDd8+kXIugOdHQ1CcWlpx06WkxOn/MJEf5HuUnBnXlPqLa7YgloJJojU
- hLEseEzjlu7CvLrbwzEwSPUCiSPcefGH85Kq/U83BZUNpkZPaUaJjvu
+ bh=apePrzES6aFfHFw/AvNfA89T+ITR119pyE2YYicI5YI=;
+ b=HMuj6Ejh0mNGy+zFsH0janW2R4+b6ZirXfJ3O1lwxfKSZ7CPGldeYftjD/zo0qxmV99ZYmkC7
+ e5d03U4gDVxCc0apQzXXzzv50h8Ib5l+jg8bL/6GHqkrOSqpI57Dwu7
 X-Developer-Key: i=thamrinjonathan@gmail.com; a=ed25519;
  pk=mr0q5PZVaUIrv8WvTxIfK7QVcAiRSYI8hOByBQL1ZRo=
 X-Endpoint-Received: by B4 Relay for thamrinjonathan@gmail.com/20261102 with auth_id=1383
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-vsock skbs built by the virtio transports and by vhost are allocated
-with GFP_KERNEL, so data queued on a socket whose reader isn't reading
-is not accounted to any memory cgroup. A socket's buffer can be raised
-to 4 GiB - 1 without privilege, so a task can hold far more memory than
-its memory.max allows.
+virtio_transport_alloc_skb() allocates every packet with GFP_KERNEL, so
+the memory is not accounted to any memory cgroup. A socket's receive
+buffer can be raised to VIRTIO_VSOCK_MAX_BUF_SIZE (4 GiB - 1) with
+SO_VM_SOCKETS_BUFFER_SIZE, which needs no privilege, and the sender can
+keep sending until the buffer is full. If the receiver never reads, the
+queued skbs stay in kernel memory which the sender's cgroup never sees,
+so an unprivileged task can hold far more memory than its memory.max
+allows.
 
-Patch 1 accounts skbs built by virtio_transport_alloc_skb() to the
-sending task's memcg. Patch 2, following Bobby's review of v1, does the
-same for the skbs vhost_vsock_alloc_skb() builds for guest to host
-traffic, which charges them to the vhost device owner, normally the
-VMM. Both only charge skbs that carry payload, so control packets
-(credit update, shutdown, reset, response) never fail because a memcg
-is full. Charging the receiving socket's memcg instead would need
-sk_memcg support in vsock, so I left that as future work.
+Allocate using GFP_KERNEL_ACCOUNT instead, so the memory is accounted to
+the sending task's cgroup and limited by it, as AF_UNIX and pipe buffers
+already do. This fix doesn't add a cap so a task without a memcg limit
+could still queue up to the buffer size per direction.
 
-This was found with the help of Claude Code while reviewing the vsock
-buffer size and credit handling, and confirmed with a reproducer on
-v6.12.121 (KASAN build). The code is unchanged in current net.
+Only packets that carry payload are charged. Control packets (credit
+update, shutdown, reset, response) have none, and failing them at the
+memcg limit could stall a sender waiting for credit or leave a
+connection half-open.
 
-Testing on net (7da4f133091d), KASAN build (v1 of patch 1 was also
-tested on v6.12.121):
-- patch 1: the loopback reproducer is stopped by the memcg OOM killer
-  at memory.max, and memory.current follows the queued data
-- patch 2: a test program that drives /dev/vhost-vsock as the guest
-  shows the same before the patch and is stopped by the memcg OOM
-  killer at memory.max after it
-- tools/testing/vsock/vsock_test over loopback on net with both
-  patches: 44/44 (test 33 only prints a G2H transport notice), no
-  KASAN or WARN
-- checkpatch.pl --strict is clean
+This issue was found with the help of Claude Code and confirmed with a
+reproducer.
 
-The reproducers are available. I'm sending them to the vsock
-maintainers privately.
-
-Not covered: rx buffers the virtio guest driver posts from its refill
-worker, where there is no task to charge. Also not covered:
-virtio_transport_collapse_rx_queue() copies queued data into new skbs
-allocated with GFP_KERNEL. The uncharged part is bounded by what stays
-charged in the queue, so it is an undercount rather than a way around
-the limit. I left it for a follow-up.
-
-An alternative fix would be to cap SO_VM_SOCKETS_BUFFER_SIZE and
-SO_VM_SOCKETS_BUFFER_MAX_SIZE for callers without CAP_NET_ADMIN. That
-could break users who raise vsock buffers for throughput, so I went
-with accounting, but I can switch if you prefer the cap.
-
+Fixes: 06a8fc78367d ("VSOCK: Introduce virtio_vsock_common.ko")
+Cc: stable@vger.kernel.org
 Signed-off-by: Jonathan Bastari Thamrin <thamrinjonathan@gmail.com>
 ---
-Changes in v2:
-- Add patch 2, accounting vhost guest to host skbs (Bobby)
-- Only charge skbs that carry payload, so control packets can't fail
-  at the memcg limit (Sashiko)
-- Link to v1: https://lore.kernel.org/r/20261211-vsock-l2-v1-1-762f8b038216@gmail.com
-
----
-Jonathan Bastari Thamrin (2):
-      vsock/virtio: account TX skbs to the sender’s memcg
-      vhost/vsock: account guest TX skbs to the device owner's memcg
-
- drivers/vhost/vsock.c                   | 7 +++++--
  net/vmw_vsock/virtio_transport_common.c | 6 +++++-
- 2 files changed, 10 insertions(+), 3 deletions(-)
----
-base-commit: 7da4f133091d83bfe59d83ba2f82a313e3713bfd
-change-id: 20261211-vsock-l2-c062f141cc3e
+ 1 file changed, 5 insertions(+), 1 deletion(-)
 
-Best regards,
+diff --git a/net/vmw_vsock/virtio_transport_common.c b/net/vmw_vsock/virtio_transport_common.c
+index 1e762a480df49..3c844ebf31db4 100644
+--- a/net/vmw_vsock/virtio_transport_common.c
++++ b/net/vmw_vsock/virtio_transport_common.c
+@@ -227,7 +227,11 @@ static struct sk_buff *virtio_transport_alloc_skb(struct virtio_vsock_pkt_info *
+ 	if (!zcopy)
+ 		skb_len += payload_len;
+ 
+-	skb = virtio_vsock_alloc_skb(skb_len, GFP_KERNEL);
++	/* Only charge packets that carry payload. Control packets (credit
++	 * update, shutdown, reset) must not fail because the memcg is full.
++	 */
++	skb = virtio_vsock_alloc_skb(skb_len,
++				     payload_len ? GFP_KERNEL_ACCOUNT : GFP_KERNEL);
+ 	if (!skb)
+ 		return NULL;
+ 
+
 -- 
-Jonathan Bastari Thamrin <thamrinjonathan@gmail.com>
+2.56.0
 
