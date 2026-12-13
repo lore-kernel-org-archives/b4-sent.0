@@ -1,11 +1,11 @@
 From: Gleb Pesin <dormancygrace@gmail.com>
-Date: Sun, 13 Dec 2026 23:44:52 +0000
-Subject: [PATCH RFC net-next v5 3/8] net: ethernet: mtk_eth_soc: carry
- MT7620 DSA ports in DMA descriptors
+Date: Sun, 13 Dec 2026 23:44:53 +0000
+Subject: [PATCH RFC net-next v5 4/8] dt-bindings: net: dsa:
+ mediatek,mt7530: add the MT7620 switch
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261213-mt7620-dsa-rfc-draft-20261208-v5-3-04f79bebed10@gmail.com>
+Message-Id: <20261213-mt7620-dsa-rfc-draft-20261208-v5-4-04f79bebed10@gmail.com>
 References: <20261213-mt7620-dsa-rfc-draft-20261208-v5-0-04f79bebed10@gmail.com>
 In-Reply-To: <20261213-mt7620-dsa-rfc-draft-20261208-v5-0-04f79bebed10@gmail.com>
 To: Andrew Lunn <andrew@lunn.ch>, Heiner Kallweit <hkallweit1@gmail.com>, 
@@ -29,198 +29,131 @@ Cc: linux-kernel@vger.kernel.org, netdev@vger.kernel.org,
  linux-arm-kernel@lists.infradead.org, linux-mediatek@lists.infradead.org, 
  devicetree@vger.kernel.org, Gleb Pesin <dormancygrace@gmail.com>
 X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1797205491; l=6180;
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1797205491; l=3813;
  i=dormancygrace@gmail.com; s=netdev; h=from:subject:message-id;
- bh=A1DGNbol7BBwWnLxh7wHGK2icuRPxCkkytKTX8Q1lyI=;
- b=4O5T5G18rVedMYpY3GQykfeMDg2PuImtR/Sb/e5EIQOTBq1jHKbmDL6QVhN3n/Rf+zGo+wBPL
- UXwKyN5+jgHB0gaHIBLfxhIvdO0N/jwaYZraqIalbBhCmrQOxOXC7Tl
+ bh=aOc2tC+GTSFIiQtFIne6Zz5TK6QUrYQsQJ/uPHBzdhI=;
+ b=Xv7zmlrBagXcpwRzH78ur4DmLtgrrU5KdvuFkDkvprq2urEEBlgCxT8TsQel4Q6wHCFybeEFw
+ sYuNfRgzWovBowwN53FuV+GTP54mrwc8RbHJXLFtNMBERkdW+5weY4M
 X-Developer-Key: i=dormancygrace@gmail.com; a=ed25519;
  pk=A9dcnfxBrYDlj5dPQTucdRt6lwNSvfpq1s18faLUrSk=
 X-Endpoint-Received: by B4 Relay for dormancygrace@gmail.com/netdev with auth_id=1799
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-Use the port and fixed conduit stored in METADATA_HW_PORT_MUX to
-build the destination bitmap in TXD4. Attach the source port from
-RXD4 when eth_type_trans() identifies a DSA packet. This avoids
-walking the DSA port or its tag operations in the data path.
-
-The conduit can already be up when the switch binds. Allocate the
-receive metadata and preserve TX destinations before registering
-the MT7620 netdev when the OOB tagger is enabled. Keep the existing
-NETSYS v1 allocation in the open path.
+Describe the switch integrated in MT7620A/N: memory mapped, five 10/100
+PHYs on an internal MDIO bus, a link interrupt, separate switch and PHY
+resets, and a system controller phandle for the pin and PHY mode
+registers. The other compatibles keep their single "mcm" reset.
+Reject GPIO resets and GPIO or interrupt provider cells on the
+integrated switch.
 
 OpenAI Codex (GPT-6) assisted with the implementation, tests and
 changelog in response to Sashiko review.
 
 Signed-off-by: Gleb Pesin <dormancygrace@gmail.com>
 ---
- drivers/net/ethernet/mediatek/mtk_eth_soc.c | 88 +++++++++++++++++++++++------
- 1 file changed, 71 insertions(+), 17 deletions(-)
+ .../bindings/net/dsa/mediatek,mt7530.yaml          | 58 ++++++++++++++++++++--
+ 1 file changed, 53 insertions(+), 5 deletions(-)
 
-diff --git a/drivers/net/ethernet/mediatek/mtk_eth_soc.c b/drivers/net/ethernet/mediatek/mtk_eth_soc.c
-index 02061c9cee73..5387471d74d3 100644
---- a/drivers/net/ethernet/mediatek/mtk_eth_soc.c
-+++ b/drivers/net/ethernet/mediatek/mtk_eth_soc.c
-@@ -138,7 +138,10 @@ static const struct mtk_reg_map mt7620_reg_map = {
- #define MT7620_GDMA_STRPCRC	BIT(16)
- #define MT7620_GDMA_CSUM_EN	GENMASK(22, 20)
- #define MT7620_PDMA_BT_16DWORDS	(2 << 4)
-+#define MT7620_TX_DMA_FP_BMAP	GENMASK(27, 20)
-+#define MT7620_TX_DMA_LAST_PORT	4
- #define MT7620_RX_DMA_L4_VALID	BIT(23)
-+#define MT7620_RX_DMA_SP		GENMASK(21, 19)
+diff --git a/Documentation/devicetree/bindings/net/dsa/mediatek,mt7530.yaml b/Documentation/devicetree/bindings/net/dsa/mediatek,mt7530.yaml
+index 80cda7ec5cb6..43f2c9aa8376 100644
+--- a/Documentation/devicetree/bindings/net/dsa/mediatek,mt7530.yaml
++++ b/Documentation/devicetree/bindings/net/dsa/mediatek,mt7530.yaml
+@@ -27,7 +27,8 @@ description: |
  
- static const struct mtk_reg_map mt7986_reg_map = {
- 	.tx_irq_mask		= 0x461c,
-@@ -1698,6 +1701,18 @@ static int mtk_tx_map(struct sk_buff *skb, struct net_device *dev,
- 	int i, n_desc = 1;
- 	int queue = skb_get_queue_mapping(skb);
- 	int k = 0;
-+	u32 pdma_txd4 = 0;
+   The MT7530 in MT7620AN, MT7620DA, MT7620DAN and MT7620NN SoCs has 10/100 PHYs
+   and the switch registers are directly mapped into SoC's memory map rather than
+-  using MDIO. The DSA driver currently doesn't support MT7620 variants.
++  using MDIO. They use DMA descriptor metadata for CPU port tagging and have
++  sixteen VLAN table slots, one reserved for VLAN-unaware bridging.
+ 
+   There is only the standalone version of MT7531.
+ 
+@@ -76,6 +77,9 @@ description: |
+ properties:
+   compatible:
+     oneOf:
++      - description: Integrated MT7620 switch with five 10/100 PHYs
++        const: mediatek,mt7620-switch
 +
-+	if (IS_ENABLED(CONFIG_NET_DSA_TAG_MTK_OOB) &&
-+	    MTK_HAS_CAPS(soc->caps, MTK_SOC_MT7620)) {
-+		struct metadata_dst *md_dst = skb_metadata_dst(skb);
+       - description:
+           Standalone MT7530 and multi-chip module MT7530 in MT7623AI SoC
+         const: mediatek,mt7530
+@@ -156,6 +160,12 @@ properties:
+       Used for MT7621AT, MT7621DAT, MT7621ST and MT7623AI SoCs which the MT7530
+       switch is a part of the multi-chip module.
+ 
++  mediatek,sysc:
++    $ref: /schemas/types.yaml#/definitions/phandle
++    description:
++      MT7620 system controller containing the integrated PHY and Ethernet
++      pin configuration registers.
 +
-+		if (md_dst && md_dst->type == METADATA_HW_PORT_MUX &&
-+		    md_dst->u.port_info.lower_dev == dev &&
-+		    md_dst->u.port_info.port_id <= MT7620_TX_DMA_LAST_PORT)
-+			pdma_txd4 = FIELD_PREP(MT7620_TX_DMA_FP_BMAP,
-+					       BIT(md_dst->u.port_info.port_id));
-+	}
+   reset-gpios:
+     description: |
+       GPIO to reset the switch. Use this if mediatek,mcm is not used.
+@@ -165,13 +175,17 @@ properties:
+     maxItems: 1
  
- 	txq = netdev_get_tx_queue(dev, queue);
- 	itxd = ring->next_free;
-@@ -1714,6 +1729,8 @@ static int mtk_tx_map(struct sk_buff *skb, struct net_device *dev,
- 		return -ENOMEM;
+   reset-names:
+-    const: mcm
++    oneOf:
++      - const: mcm
++      - items:
++          - const: esw
++          - const: ephy
  
- 	mtk_tx_set_dma_desc(dev, itxd, &txd_info);
-+	if (MTK_HAS_CAPS(soc->caps, MTK_SOC_MT7620))
-+		WRITE_ONCE(itxd_pdma->txd4, pdma_txd4);
+   resets:
+     description:
+-      Phandle pointing to the system reset controller with line index for the
+-      ethsys.
+-    maxItems: 1
++      Reset lines for the switch and its integrated PHYs.
++    minItems: 1
++    maxItems: 2
  
- 	itx_buf->flags |= MTK_TX_FLAGS_SINGLE0;
- 	itx_buf->mac_id = mac->id;
-@@ -1758,6 +1775,8 @@ static int mtk_tx_map(struct sk_buff *skb, struct net_device *dev,
- 				goto err_dma;
+ patternProperties:
+   "^(ethernet-)?ports$":
+@@ -273,6 +287,40 @@ $defs:
  
- 			mtk_tx_set_dma_desc(dev, txd, &txd_info);
-+			if (MTK_HAS_CAPS(soc->caps, MTK_SOC_MT7620) && new_desc)
-+				WRITE_ONCE(txd_pdma->txd4, pdma_txd4);
- 
- 			tx_buf = mtk_desc_to_tx_buf(ring, txd,
- 						    soc->tx.desc_size);
-@@ -2490,6 +2509,17 @@ static int mtk_poll_rx(struct napi_struct *napi, int budget,
- 			dev_sw_netstats_rx_add(netdev, skb->len);
- 		skb->protocol = eth_type_trans(skb, netdev);
- 
-+		if (MTK_HAS_CAPS(eth->soc->caps, MTK_SOC_MT7620) &&
-+		    skb->protocol == htons(ETH_P_XDSA)) {
-+			unsigned int port;
-+
-+			port = FIELD_GET(MT7620_RX_DMA_SP, trxd.rxd4);
-+			if (port < ARRAY_SIZE(eth->dsa_meta) &&
-+			    eth->dsa_meta[port])
-+				skb_dst_set_noref(skb,
-+						  &eth->dsa_meta[port]->dst);
-+		}
-+
- 		/* When using VLAN untagging in combination with DSA, the
- 		 * hardware treats the MTK special tag as a VLAN and untags it.
- 		 */
-@@ -3788,15 +3818,44 @@ static int mtk_max_gmac_mtu(struct mtk_eth *eth)
- 	return max_mtu;
- }
- 
-+static int mtk_dsa_metadata_init(struct mtk_eth *eth)
-+{
-+	int i;
-+
-+	for (i = 0; i < ARRAY_SIZE(eth->dsa_meta); i++) {
-+		struct metadata_dst *md_dst = eth->dsa_meta[i];
-+
-+		if (md_dst)
-+			continue;
-+
-+		md_dst = metadata_dst_alloc(0, METADATA_HW_PORT_MUX,
-+					    GFP_KERNEL);
-+		if (!md_dst)
-+			return -ENOMEM;
-+
-+		md_dst->u.port_info.port_id = i;
-+		eth->dsa_meta[i] = md_dst;
-+	}
-+
-+	return 0;
-+}
-+
- static int mtk_open(struct net_device *dev)
- {
- 	struct mtk_mac *mac = netdev_priv(dev);
- 	struct mtk_eth *eth = mac->hw;
- 	struct mtk_mac *target_mac;
--	int i, err, ppe_num, mtu;
-+	int err, ppe_num, mtu;
- 
- 	ppe_num = eth->soc->ppe_num;
- 
-+	if (!mtk_is_netsys_v2_or_greater(eth) &&
-+	    mtk_uses_dsa(dev) && !eth->prog) {
-+		err = mtk_dsa_metadata_init(eth);
-+		if (err)
-+			return err;
-+	}
-+
- 	err = phylink_of_phy_connect(mac->phylink, mac->of_node, 0);
- 	if (err) {
- 		netdev_err(dev, "%s: could not attach PHY: %d\n", __func__,
-@@ -3864,22 +3923,7 @@ static int mtk_open(struct net_device *dev)
- 	if (mtk_is_netsys_v2_or_greater(eth))
- 		return 0;
- 
--	if (mtk_uses_dsa(dev) && !eth->prog) {
--		for (i = 0; i < ARRAY_SIZE(eth->dsa_meta); i++) {
--			struct metadata_dst *md_dst = eth->dsa_meta[i];
--
--			if (md_dst)
--				continue;
--
--			md_dst = metadata_dst_alloc(0, METADATA_HW_PORT_MUX,
--						    GFP_KERNEL);
--			if (!md_dst)
--				return -ENOMEM;
--
--			md_dst->u.port_info.port_id = i;
--			eth->dsa_meta[i] = md_dst;
--		}
--	} else {
-+	if (!mtk_uses_dsa(dev) || eth->prog) {
- 		/* Hardware DSA untagging and VLAN RX offloading need to be
- 		 * disabled if at least one MAC does not use DSA.
- 		 */
-@@ -5324,6 +5368,11 @@ static int mtk_add_mac(struct mtk_eth *eth, struct device_node *np)
- 	eth->netdev[id]->netdev_ops = &mtk_netdev_ops;
- 	eth->netdev[id]->base_addr = (unsigned long)eth->base;
- 
-+	/* The conduit can be opened before the switch binds. */
-+	if (IS_ENABLED(CONFIG_NET_DSA_TAG_MTK_OOB) &&
-+	    MTK_HAS_CAPS(eth->soc->caps, MTK_SOC_MT7620))
-+		netif_keep_dst(eth->netdev[id]);
-+
- 	eth->netdev[id]->hw_features = eth->soc->hw_features;
- 	if (eth->hwlro)
- 		eth->netdev[id]->hw_features |= NETIF_F_LRO;
-@@ -5686,6 +5735,11 @@ static int mtk_probe(struct platform_device *pdev)
- 			err = -EINVAL;
- 			goto err_unreg_netdev;
- 		}
-+		if (IS_ENABLED(CONFIG_NET_DSA_TAG_MTK_OOB)) {
-+			err = mtk_dsa_metadata_init(eth);
-+			if (err)
-+				goto err_unreg_netdev;
-+		}
- 	}
- 
- 	for (i = 0; i < MTK_MAX_DEVS; i++) {
+ allOf:
+   - $ref: dsa.yaml#/$defs/ethernet-ports
++  - if:
++      properties:
++        compatible:
++          const: mediatek,mt7620-switch
++    then:
++      $ref: "#/$defs/builtin-dsa-port"
++      properties:
++        resets:
++          items:
++            - description: Integrated Ethernet switch reset
++            - description: Embedded Ethernet PHY reset
++        reset-names:
++          items:
++            - const: esw
++            - const: ephy
++        "#gpio-cells": false
++        gpio-controller: false
++        "#interrupt-cells": false
++        interrupt-controller: false
++        reset-gpios: false
++        mediatek,mcm: false
++      required:
++        - interrupts
++        - resets
++        - reset-names
++        - mediatek,sysc
++        - mdio
++    else:
++      properties:
++        mediatek,sysc: false
++        resets:
++          maxItems: 1
++        reset-names:
++          const: mcm
+   - if:
+       required:
+         - mediatek,mcm
 
 -- 
 2.53.0
