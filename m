@@ -1,11 +1,11 @@
 From: tsubaki39 <tsubakui39@gmail.com>
-Date: Sun, 13 Dec 2026 19:30:37 +0800
-Subject: [PATCH 1/4] platform/x86: bitland-mifs-wmi: Skip platform profile
- on echoed GET
+Date: Sun, 13 Dec 2026 19:30:38 +0800
+Subject: [PATCH 2/4] platform/x86: bitland-mifs-wmi: Skip echoed hwmon
+ queries
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261213-huaqin-hqwi-tm2127-v1-1-1b315d8dd4db@gmail.com>
+Message-Id: <20261213-huaqin-hqwi-tm2127-v1-2-1b315d8dd4db@gmail.com>
 References: <20261213-huaqin-hqwi-tm2127-v1-0-1b315d8dd4db@gmail.com>
 In-Reply-To: <20261213-huaqin-hqwi-tm2127-v1-0-1b315d8dd4db@gmail.com>
 To: Mingyou Chen <qby140326@gmail.com>, 
@@ -18,205 +18,122 @@ Cc: Armin Wolf <W_Armin@gmx.de>, platform-driver-x86@vger.kernel.org,
  linux-kernel@vger.kernel.org, linux-hwmon@vger.kernel.org, 
  linux-doc@vger.kernel.org, tsubaki39 <tsubakui39@gmail.com>
 X-Mailer: b4 0.15.2
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1797161464; l=6200;
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1797161464; l=3598;
  i=tsubakui39@gmail.com; s=20261212; h=from:subject:message-id;
- bh=R9o6HxxgKHnc9Hc/+krIjuqpLSQCbRVQuZnaq73mWjI=;
- b=/sPHqffPSgAlLmNHNH9z2Kcm9hLAWF0QUUkPXgGGTtvlBb/pXA129pPUTRqHSDM9tJBZ2HeVz
- Mzi0amSKX4QAR14sM4dYHXdVPsagQXe1eRb34H95FTF8Hza4XGX9sFF
+ bh=VWTbbpaGgF6lKD794VpO+q5h31JpsBEXvIjkmMhUcCI=;
+ b=eTnXHL8KvUiROdusQ1mMxKZt5FFgLjnjXvYbD3znKxvOhLUK4YL8rtcqyAVhb4spPFGq9Pn9k
+ Wr5fR1dp0eRBvnUvsyPu94h+UdGwcFRvLG2TDY59mil3lV9qgQd7IaZ
 X-Developer-Key: i=tsubakui39@gmail.com; a=ed25519;
  pk=7zM5m4NvzHr0rwn6qxLwkStlbQSHVjPH3QS34kFPSQ4=
 X-Endpoint-Received: by B4 Relay for tsubakui39@gmail.com/20261212 with auth_id=1857
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-On some laptops exposing the Bitland MIFS control GUID, such as the
-TIMI A29R (TM2127), GET for WMI_FN_SYSTEM_PER_MODE (0x0800) is not
-implemented and WMAA returns the 32-byte request buffer untouched.
-Because bitland-mifs-wmi registers a platform_profile handler anyway,
-reading the profile returns -EIO and gets in the way of another driver
-providing platform profiles.
+The same firmware also echoes GET requests for WMI_FN_FAN_SPEEDS
+(0x0d00) and WMI_FN_CPU_THERMOMETER (0x1600), leaving all hwmon
+attributes returning -EIO.
 
-Factor out bitland_mifs_wmi_invoke() and check at probe time whether
-GET 0x0800 is echoed back verbatim. If so, skip registering the
-platform_profile device and AC notifier, and guard the profile
-notifier callbacks when pp_dev is NULL. Also return NOTIFY_DONE from
-bitland_notifier_callback() for events it does not handle.
+Check both functions during probe with bitland_mifs_query_echoed(),
+only expose supported sensor types in laptop_hwmon_is_visible(), and
+skip registering the hwmon device when neither is supported. Guard
+hwmon_notify_event() when fan sensors are absent.
 
 Signed-off-by: tsubaki39 <tsubakui39@gmail.com>
 ---
- drivers/platform/x86/bitland-mifs-wmi.c | 102 ++++++++++++++++++++++----------
- 1 file changed, 72 insertions(+), 30 deletions(-)
+ drivers/platform/x86/bitland-mifs-wmi.c | 46 +++++++++++++++++++++++++++------
+ 1 file changed, 38 insertions(+), 8 deletions(-)
 
 diff --git a/drivers/platform/x86/bitland-mifs-wmi.c b/drivers/platform/x86/bitland-mifs-wmi.c
-index e0f7911faad..a7d79925741 100644
+index a7d79925741..4aa05b8b45b 100644
 --- a/drivers/platform/x86/bitland-mifs-wmi.c
 +++ b/drivers/platform/x86/bitland-mifs-wmi.c
-@@ -10,6 +10,7 @@
- #include <linux/acpi.h>
- #include <linux/array_size.h>
- #include <linux/bits.h>
-+#include <linux/cleanup.h>
- #include <linux/container_of.h>
- #include <linux/dev_printk.h>
- #include <linux/dmi.h>
-@@ -24,10 +25,12 @@
- #include <linux/kernel.h>
- #include <linux/leds.h>
- #include <linux/module.h>
-+#include <linux/mutex.h>
- #include <linux/notifier.h>
- #include <linux/platform_profile.h>
- #include <linux/pm.h>
- #include <linux/power_supply.h>
-+#include <linux/slab.h>
- #include <linux/stddef.h>
- #include <linux/string.h>
- #include <linux/sysfs.h>
-@@ -305,21 +308,28 @@ struct bitland_mifs_wmi_data {
+@@ -306,6 +306,8 @@ struct bitland_mifs_wmi_data {
+ 	const struct bitland_mifs_quirks *quirks;
+ 	enum platform_profile_option saved_profile;
  	bool profile_saved;
++	bool has_fans;
++	bool has_temp;
  };
  
-+static int bitland_mifs_wmi_invoke(struct bitland_mifs_wmi_data *data,
-+				   const struct bitland_mifs_input *input,
-+				   struct wmi_buffer *out)
+ static int bitland_mifs_wmi_invoke(struct bitland_mifs_wmi_data *data,
+@@ -630,6 +632,21 @@ static const char *const fan_labels[] = {
+ 	"SYS", /* 2 */
+ };
+ 
++static umode_t laptop_hwmon_is_visible(const void *drvdata, enum hwmon_sensor_types type,
++				       u32 attr, int channel)
 +{
-+	struct wmi_buffer in_buf = { .length = sizeof(*input), .data = (void *)input };
++	const struct bitland_mifs_wmi_data *data = drvdata;
 +
-+	guard(mutex)(&data->lock);
-+	return wmidev_invoke_method(data->wdev, 0, 1, &in_buf, out,
-+				    sizeof(union bitland_mifs_output_buf));
++	switch (type) {
++	case hwmon_temp:
++		return data->has_temp ? 0444 : 0;
++	case hwmon_fan:
++		return data->has_fans ? 0444 : 0;
++	default:
++		return 0;
++	}
 +}
 +
- static int bitland_mifs_wmi_call(struct bitland_mifs_wmi_data *data,
- 				 const struct bitland_mifs_input *input,
- 				 struct bitland_mifs_output_head_rc *output)
+ static int laptop_hwmon_read(struct device *dev, enum hwmon_sensor_types type,
+ 			     u32 attr, int channel, long *val)
  {
--	struct wmi_buffer in_buf = { .length = sizeof(*input), .data = (void *)input };
--	struct wmi_buffer out_buf = { 0 };
-+	struct wmi_buffer out_buf;
- 	const u8 *payload_data;
- 	__le16 return_code;
- 	__le16 function;
- 	int ret;
+@@ -693,7 +710,7 @@ static const struct hwmon_channel_info *laptop_hwmon_info[] = {
+ };
  
--	guard(mutex)(&data->lock);
--
--	ret = wmidev_invoke_method(data->wdev, 0, 1, &in_buf, &out_buf,
--				   sizeof(union bitland_mifs_output_buf));
-+	ret = bitland_mifs_wmi_invoke(data, input, &out_buf);
- 	if (ret)
- 		return ret;
+ static const struct hwmon_ops laptop_hwmon_ops = {
+-	.visible = 0444,
++	.is_visible = laptop_hwmon_is_visible,
+ 	.read = laptop_hwmon_read,
+ 	.read_string = laptop_hwmon_read_string,
+ };
+@@ -703,6 +720,20 @@ static const struct hwmon_chip_info laptop_chip_info = {
+ 	.info = laptop_hwmon_info,
+ };
  
-@@ -361,6 +371,24 @@ static int bitland_mifs_wmi_call(struct bitland_mifs_wmi_data *data,
- 	return 0;
- }
- 
-+/* Some firmware leaves the request buffer unchanged for unsupported queries. */
-+static bool bitland_mifs_query_echoed(struct bitland_mifs_wmi_data *data,
-+				      enum bitland_mifs_function function)
++static int bitland_mifs_register_hwmon(struct bitland_mifs_wmi_data *data)
 +{
-+	struct bitland_mifs_input input = {
-+		.operation = cpu_to_le16(WMI_METHOD_GET),
-+		.function = cpu_to_le16(function),
-+	};
-+	struct wmi_buffer out;
++	struct device *dev = &data->wdev->dev;
 +
-+	if (bitland_mifs_wmi_invoke(data, &input, &out))
-+		return false;
++	data->has_fans = !bitland_mifs_query_echoed(data, WMI_FN_FAN_SPEEDS);
++	data->has_temp = !bitland_mifs_query_echoed(data, WMI_FN_CPU_THERMOMETER);
++	if (!data->has_fans && !data->has_temp)
++		return 0;
 +
-+	void *reply __free(kfree) = out.data;
-+
-+	return out.length == sizeof(input) && !memcmp(reply, &input, sizeof(input));
++	data->hwmon_dev = devm_hwmon_device_register_with_info(dev, "bitland_mifs", data,
++							       &laptop_chip_info, NULL);
++	return PTR_ERR_OR_ZERO(data->hwmon_dev);
 +}
 +
- static int laptop_profile_get(struct device *dev,
- 			      enum platform_profile_option *profile)
+ static int laptop_kbd_led_set(struct led_classdev *led_cdev,
+ 			      enum led_brightness value)
  {
-@@ -923,23 +951,51 @@ static int bitland_notifier_callback(struct notifier_block *nb,
- 		brightness = data;
- 		led_classdev_notify_brightness_hw_changed(&data_ctx->kbd_led,
- 							  *brightness);
--		break;
-+		return NOTIFY_OK;
- 	case BITLAND_NOTIFY_PLATFORM_PROFILE:
-+		if (!data_ctx->pp_dev)
-+			return NOTIFY_DONE;
-+
- 		platform_profile_notify(data_ctx->pp_dev);
--		break;
-+		return NOTIFY_OK;
- 	case BITLAND_NOTIFY_PLATFORM_PROFILE_CYCLE:
--		if (data_ctx->pp_dev)
--			platform_profile_cycle();
--		break;
-+		if (!data_ctx->pp_dev)
-+			return NOTIFY_DONE;
-+
-+		platform_profile_cycle();
-+		return NOTIFY_OK;
+@@ -965,6 +996,9 @@ static int bitland_notifier_callback(struct notifier_block *nb,
+ 		platform_profile_cycle();
+ 		return NOTIFY_OK;
  	case BITLAND_NOTIFY_HWMON:
++		if (!data_ctx->has_fans)
++			return NOTIFY_DONE;
++
  		fan_info = data;
  
  		hwmon_notify_event(data_ctx->hwmon_dev, hwmon_fan,
- 				   hwmon_fan_input, fan_info->channel);
--		break;
-+		return NOTIFY_OK;
-+	default:
-+		return NOTIFY_DONE;
- 	}
-+}
-+
-+static int bitland_mifs_register_profile(struct bitland_mifs_wmi_data *data)
-+{
-+	struct device *dev = &data->wdev->dev;
-+	int ret;
-+
-+	if (bitland_mifs_query_echoed(data, WMI_FN_SYSTEM_PER_MODE))
-+		return 0;
-+
-+	data->pp_dev = devm_platform_profile_register(dev, DRV_NAME, data, &laptop_profile_ops);
-+	if (IS_ERR(data->pp_dev))
-+		return PTR_ERR(data->pp_dev);
-+
-+	if (!bitland_has_battery_entries(data->quirks))
-+		return 0;
- 
--	return NOTIFY_OK;
-+	data->ac_notifier.notifier_call = bitland_ac_notify;
-+	ret = register_acpi_notifier(&data->ac_notifier);
-+	if (ret)
-+		return ret;
-+
-+	return devm_add_action_or_reset(dev, bitland_ac_notifier_unregister, &data->ac_notifier);
- }
- 
- static int bitland_mifs_wmi_probe(struct wmi_device *wdev, const void *context)
-@@ -996,23 +1052,9 @@ static int bitland_mifs_wmi_probe(struct wmi_device *wdev, const void *context)
- 	}
- 
- 	/* Register platform profile */
--	drv_data->pp_dev = devm_platform_profile_register(&wdev->dev, DRV_NAME, drv_data,
--							  &laptop_profile_ops);
--	if (IS_ERR(drv_data->pp_dev))
--		return PTR_ERR(drv_data->pp_dev);
--
--	if (bitland_has_battery_entries(drv_data->quirks)) {
--		drv_data->ac_notifier.notifier_call = bitland_ac_notify;
--		ret = register_acpi_notifier(&drv_data->ac_notifier);
--		if (ret)
--			return ret;
--
--		ret = devm_add_action_or_reset(&wdev->dev,
--					       bitland_ac_notifier_unregister,
--					       &drv_data->ac_notifier);
--		if (ret)
--			return ret;
--	}
-+	ret = bitland_mifs_register_profile(drv_data);
-+	if (ret)
-+		return ret;
+@@ -1057,13 +1091,9 @@ static int bitland_mifs_wmi_probe(struct wmi_device *wdev, const void *context)
+ 		return ret;
  
  	/* Register hwmon */
- 	drv_data->hwmon_dev = devm_hwmon_device_register_with_info(&wdev->dev,
+-	drv_data->hwmon_dev = devm_hwmon_device_register_with_info(&wdev->dev,
+-								   "bitland_mifs",
+-								   drv_data,
+-								   &laptop_chip_info,
+-								   NULL);
+-	if (IS_ERR(drv_data->hwmon_dev))
+-		return PTR_ERR(drv_data->hwmon_dev);
++	ret = bitland_mifs_register_hwmon(drv_data);
++	if (ret)
++		return ret;
+ 
+ 	/* Register keyboard LED */
+ 	drv_data->kbd_led.max_brightness = 3;
 
 -- 
 2.56.1
