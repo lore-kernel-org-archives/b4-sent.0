@@ -1,11 +1,11 @@
 From: David Heidelberg <david@ixit.cz>
-Date: Sun, 13 Dec 2026 19:38:14 +0100
-Subject: [PATCH 3/4] ASoC: qcom: sdm845: Extract sdm845_slim_port_setup()
- helper
+Date: Sun, 13 Dec 2026 19:38:15 +0100
+Subject: [PATCH 4/4] ASoC: qcom: sdm845: Only attach headset jack on RX DAI
+ links
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261213-wcd-mbhc-no-jack-v1-3-40a3cda068d0@ixit.cz>
+Message-Id: <20261213-wcd-mbhc-no-jack-v1-4-40a3cda068d0@ixit.cz>
 References: <20261213-wcd-mbhc-no-jack-v1-0-40a3cda068d0@ixit.cz>
 In-Reply-To: <20261213-wcd-mbhc-no-jack-v1-0-40a3cda068d0@ixit.cz>
 To: Srinivas Kandagatla <srini@kernel.org>, 
@@ -15,158 +15,133 @@ Cc: linux-sound@vger.kernel.org, linux-arm-msm@vger.kernel.org,
  phone-devel@vger.kernel.org, David Heidelberg <david@ixit.cz>, 
  stable@vger.kernel.org
 X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=openpgp-sha256; l=4297; i=david@ixit.cz;
- h=from:subject:message-id; bh=4qXaDjxfaKC96zVqMfgXNIMKrJ7C7VPvxH/UYP83muU=;
- b=owEBbQKS/ZANAwAIAWACP8TTSSByAcsmYgBrHuYZ6xjWBGVtNTrudSF79AiDl6qf1hvssIMyD
- 6i6rtLBPiiJAjMEAAEIAB0WIQTXegnP7twrvVOnBHRgAj/E00kgcgUCax7mGQAKCRBgAj/E00kg
- cmjZD/9Gq2qEE1cceJN9EwQNHFJZxYA14qoLnWicVsg74zGBO67quz52W2pMKir7PJcvmecIwIa
- /1Lb3CdweqTAwb6AtdbFcpSDvbaIS1G6tchUhVZ5YzFCXC1e1wo8oVC+iarzn6EnA1vRG63TEEh
- 3ciJfB+AyuVEyg3ilod6z2awc905Npma9QJKdwwbSZ/QlPt4PGEDoaqmsx2XgmKLaKYaBtind1W
- vUEyMxVnXbDw5a1zrGDBQOp5MPXozcrx84jikV+UDWfBryVRvbUKMJWWsKeGvCLKf0+bLVmzJ+q
- OFkBNAUHurQR2jbdNcmVn9Tk4LkyIjKgksYzzfSgAifVDDDH0ij7nhY5XIEhoK0bxS/sFPKKBOc
- xnupIBujgXZfH1zzVsAvZfxPyJr8ASSbVZKA7izP2l7aXZPjasZCYpqxeX+5XKXUV2RsJ7eCb7m
- NT8xMHh6BqdvVqjQ4DRDbEAVwhujg/2M82yVh/nDW9dhBI8vqT5GAwWe+23mXofxGCu94arMFCH
- O4GTLwfWigGM0zzkMz2UeAebayBPsJSWPBEmFLr9vFLXzrIvkCdY4socZYz9kFlQcTjQKZaGpPH
- om6vQc1zy0/+yYm1QVfGSpCSrZC3r+fMsrtOdwzGvSnXWOCVzJaXCoqvPdtMm1IKaN+7jJ3OIBJ
- qU35MmHzO0NtIxQ==
+X-Developer-Signature: v=1; a=openpgp-sha256; l=3511; i=david@ixit.cz;
+ h=from:subject:message-id; bh=QlLFfAuKWn++DPwZ6xFvDXy4KevEkHh3ibX+pF5J+sM=;
+ b=owEBbQKS/ZANAwAIAWACP8TTSSByAcsmYgBrHuYZLHKEKDR5PrLrFDljy3KsYbNyyF15f1LHI
+ D6470r9VumJAjMEAAEIAB0WIQTXegnP7twrvVOnBHRgAj/E00kgcgUCax7mGQAKCRBgAj/E00kg
+ cq8dEACYAH7wEFRw3dH+X11YhpvBI9jW4yYnYhvqTAsaxHfSQ/9MhDF7IxSmgtdgEhCTH2hl7mv
+ 7KXorB5oAY1+zgU3fQI2Bv7nqhpdmYUejauWzG+GzC5kwczm9JPrjlYZcNNX6299mjxl4Pcf27c
+ oaynMaidQaSUx+dnZPOSIzuxgR8t/nBhArtGVSPjRzpO1cTL8RZouvtS7kjvz8xB8oUNsl9n+4m
+ AcIiZbU1MloeTW9xs7xa7Q/GgDkWPwSx1sALcg4MXrf3Z65ZhXq6EWejSD+A9JKZ5WHdrTJRRE+
+ C13uO7iQnltwB+bSyf3PEOvTGBFSj8yeeuk+cvfkPR1ncX7VMC0zkWbszNQJKfpfSNDn3SkFehX
+ cWzWGt4shSWAyIVQWDq6lWbBDrmF+F2xiFPgEELSVN9NJWGh82H7D3Sp0JjfQ5pF8HqRdfW200z
+ VEurlEBdDHfSbS3nTKNDFNSZLe9gTfvXgWqDwPW5N4uhVRTUtCQc/owj+2AdQOfQzZE1/DDBaKj
+ opuVrGJbbMnPUSWGxxjoKQ8fkMc9J+FSXh+M2cy48sf2mOt3lKfAcPj3jV4jDzzxCmcY6C/nYfr
+ wIRbmhlML4gqZ5d4GvaMBPDyJc1Ug/Hv1LRkMPKFCbG4TbCTiCP37649bLIzZFeOsoY5ABqh9ms
+ 1YR+5xl+Cmi76vg==
 X-Developer-Key: i=david@ixit.cz; a=openpgp;
  fpr=D77A09CFEEDC2BBD53A7047460023FC4D3492072
 X-Endpoint-Received: by B4 Relay for david@ixit.cz/default with auth_id=355
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-Extract the one-time SLIMbus channel map and sysclk setup from
-sdm845_dai_init() into a dedicated sdm845_slim_port_setup() helper in
-preparation for detaching SLIMbus port configuration from headset jack
-attachment.
+The "Headset Jack" is currently created unconditionally and
+snd_soc_component_set_jack() is invoked on any SLIMBUS_[0-6]_[RX|TX]
+backend link, including capture-only TX links.
 
-No functional change, thou this is a prerequisite for a follow-up fix.
+On boards without a 3.5mm headset jack that wire WCD934x only for DMIC
+capture (such as Google Pixel 3 using only SLIMBUS_0_TX), attaching the
+jack starts WCD934x MBHC on unconnected headphone/MBHC pins, causing
+impedance detection errors, false MONO plug detection, and spurious
+button press interrupts.
 
+Create the "Headset Jack" lazily and attach it only on playback RX links
+(PRIMARY_MI2S_RX and SLIMBUS_{0..6}_RX), while keeping SLIMbus channel
+map and sysclk configuration independent of jack setup so boards listing
+a SLIMBUS TX link before a SLIMBUS RX link (such as SHIFT6mq) still
+initialize both properly.
+
+Fixes: c15d4b72098c ("ASoC: qcom: sdm845: add jack support for WCD934x")
 Cc: stable@vger.kernel.org
 Signed-off-by: David Heidelberg <david@ixit.cz>
 ---
- sound/soc/qcom/sdm845.c | 61 +++++++++++++++++++++++++++++++------------------
- 1 file changed, 39 insertions(+), 22 deletions(-)
+ sound/soc/qcom/sdm845.c | 42 ++++++++++++++++++++++++++++++------------
+ 1 file changed, 30 insertions(+), 12 deletions(-)
 
 diff --git a/sound/soc/qcom/sdm845.c b/sound/soc/qcom/sdm845.c
-index d5f417566f68f..1da049a4a9486 100644
+index 1da049a4a9486..49cea9085f85e 100644
 --- a/sound/soc/qcom/sdm845.c
 +++ b/sound/soc/qcom/sdm845.c
-@@ -262,36 +262,63 @@ static int sdm845_jack_init(struct snd_soc_card *card,
- 	snd_jack_set_key(jack, SND_JACK_BTN_1, KEY_VOICECOMMAND);
- 	snd_jack_set_key(jack, SND_JACK_BTN_2, KEY_VOLUMEUP);
- 	snd_jack_set_key(jack, SND_JACK_BTN_3, KEY_VOLUMEDOWN);
- 	pdata->jack_setup = true;
- 
- 	return 0;
- }
- 
--static int sdm845_dai_init(struct snd_soc_pcm_runtime *rtd)
-+static int sdm845_slim_port_setup(struct snd_soc_pcm_runtime *rtd,
-+				  struct sdm845_snd_data *pdata)
- {
--	struct snd_soc_component *component;
--	struct snd_soc_card *card = rtd->card;
--	struct snd_soc_dai *codec_dai = snd_soc_rtd_to_codec(rtd, 0);
--	struct snd_soc_dai *cpu_dai = snd_soc_rtd_to_cpu(rtd, 0);
--	struct sdm845_snd_data *pdata = snd_soc_card_get_drvdata(card);
--	struct snd_soc_dai_link *link = rtd->dai_link;
--	struct snd_jack *jack;
- 	/*
- 	 * Codec SLIMBUS configuration
- 	 * RX1, RX2, RX3, RX4, RX5, RX6, RX7, RX8, RX9, RX10, RX11, RX12, RX13
- 	 * TX1, TX2, TX3, TX4, TX5, TX6, TX7, TX8, TX9, TX10, TX11, TX12, TX13
- 	 * TX14, TX15, TX16
- 	 */
- 	unsigned int rx_ch[SLIM_MAX_RX_PORTS] = {144, 145, 146, 147, 148, 149,
- 					150, 151, 152, 153, 154, 155, 156};
- 	unsigned int tx_ch[SLIM_MAX_TX_PORTS] = {128, 129, 130, 131, 132, 133,
- 					    134, 135, 136, 137, 138, 139,
- 					    140, 141, 142, 143};
-+	struct snd_soc_dai *codec_dai;
-+	int rval, i;
-+
-+	/* setting up wcd multiple times for slim port is redundant */
-+	if (pdata->slim_port_setup)
-+		return 0;
-+
-+	for_each_rtd_codec_dais(rtd, i, codec_dai) {
-+		rval = snd_soc_dai_set_channel_map(codec_dai,
-+						   ARRAY_SIZE(tx_ch), tx_ch,
-+						   ARRAY_SIZE(rx_ch), rx_ch);
-+		if (rval != 0 && rval != -ENOTSUPP)
-+			return rval;
-+
-+		snd_soc_dai_set_sysclk(codec_dai, 0,
-+				       WCD934X_DEFAULT_MCLK_RATE,
-+				       SNDRV_PCM_STREAM_PLAYBACK);
-+	}
-+
-+	pdata->slim_port_setup = true;
-+
-+	return 0;
-+}
-+
-+static int sdm845_dai_init(struct snd_soc_pcm_runtime *rtd)
-+{
-+	struct snd_soc_component *component;
-+	struct snd_soc_card *card = rtd->card;
-+	struct snd_soc_dai *codec_dai = snd_soc_rtd_to_codec(rtd, 0);
-+	struct snd_soc_dai *cpu_dai = snd_soc_rtd_to_cpu(rtd, 0);
-+	struct sdm845_snd_data *pdata = snd_soc_card_get_drvdata(card);
-+	struct snd_soc_dai_link *link = rtd->dai_link;
-+	struct snd_jack *jack;
+@@ -311,50 +311,68 @@ static int sdm845_dai_init(struct snd_soc_pcm_runtime *rtd)
+ 	struct snd_soc_card *card = rtd->card;
+ 	struct snd_soc_dai *codec_dai = snd_soc_rtd_to_codec(rtd, 0);
+ 	struct snd_soc_dai *cpu_dai = snd_soc_rtd_to_cpu(rtd, 0);
+ 	struct sdm845_snd_data *pdata = snd_soc_card_get_drvdata(card);
+ 	struct snd_soc_dai_link *link = rtd->dai_link;
+ 	struct snd_jack *jack;
  	int rval, i;
  
- 	rval = sdm845_jack_init(card, pdata);
- 	if (rval)
- 		return rval;
- 
+-	rval = sdm845_jack_init(card, pdata);
+-	if (rval)
+-		return rval;
+-
  	switch (cpu_dai->id) {
  	case PRIMARY_MI2S_RX:
-@@ -307,39 +334,29 @@ static int sdm845_dai_init(struct snd_soc_pcm_runtime *rtd)
+-		jack  = pdata->jack.jack;
++		rval = sdm845_jack_init(card, pdata);
++		if (rval)
++			return rval;
++
++		jack = pdata->jack.jack;
+ 		component = codec_dai->component;
+ 
+ 		jack->private_data = component;
+ 		jack->private_free = sdm845_jack_free;
+ 		rval = snd_soc_component_set_jack(component,
+ 						  &pdata->jack, NULL);
+ 		if (rval != 0 && rval != -ENOTSUPP) {
+ 			dev_warn(card->dev, "Failed to set jack: %d\n", rval);
  			return rval;
  		}
  		break;
  	case SLIMBUS_0_RX...SLIMBUS_6_TX:
- 		/* setting up wcd multiple times for slim port is redundant */
- 		if (pdata->slim_port_setup || !link->no_pcm)
+-		/* setting up wcd multiple times for slim port is redundant */
+-		if (pdata->slim_port_setup || !link->no_pcm)
++		if (!link->no_pcm)
  			return 0;
  
--		for_each_rtd_codec_dais(rtd, i, codec_dai) {
--			rval = snd_soc_dai_set_channel_map(codec_dai,
--							  ARRAY_SIZE(tx_ch),
--							  tx_ch,
--							  ARRAY_SIZE(rx_ch),
--							  rx_ch);
--			if (rval != 0 && rval != -ENOTSUPP)
--				return rval;
--
--			snd_soc_dai_set_sysclk(codec_dai, 0,
--					       WCD934X_DEFAULT_MCLK_RATE,
--					       SNDRV_PCM_STREAM_PLAYBACK);
-+		rval = sdm845_slim_port_setup(rtd, pdata);
-+		if (rval)
-+			return rval;
+ 		rval = sdm845_slim_port_setup(rtd, pdata);
+ 		if (rval)
+ 			return rval;
  
-+		for_each_rtd_codec_dais(rtd, i, codec_dai) {
- 			rval = snd_soc_component_set_jack(codec_dai->component,
- 							  &pdata->jack, NULL);
- 			if (rval != 0 && rval != -ENOTSUPP) {
- 				dev_warn(card->dev, "Failed to set jack: %d\n", rval);
+-		for_each_rtd_codec_dais(rtd, i, codec_dai) {
+-			rval = snd_soc_component_set_jack(codec_dai->component,
+-							  &pdata->jack, NULL);
+-			if (rval != 0 && rval != -ENOTSUPP) {
+-				dev_warn(card->dev, "Failed to set jack: %d\n", rval);
++		switch (cpu_dai->id) {
++		case SLIMBUS_0_RX:
++		case SLIMBUS_1_RX:
++		case SLIMBUS_2_RX:
++		case SLIMBUS_3_RX:
++		case SLIMBUS_4_RX:
++		case SLIMBUS_5_RX:
++		case SLIMBUS_6_RX:
++			if (pdata->jack_setup)
++				break;
++
++			rval = sdm845_jack_init(card, pdata);
++			if (rval)
  				return rval;
++
++			for_each_rtd_codec_dais(rtd, i, codec_dai) {
++				rval = snd_soc_component_set_jack(codec_dai->component,
++								  &pdata->jack, NULL);
++				if (rval != 0 && rval != -ENOTSUPP) {
++					dev_warn(card->dev, "Failed to set jack: %d\n", rval);
++					return rval;
++				}
  			}
++			break;
++		default:
++			break;
  		}
  
--		pdata->slim_port_setup = true;
--
  		break;
  	default:
  		break;
  	}
  
  	return 0;
- }
- 
 
 -- 
 2.55.0
