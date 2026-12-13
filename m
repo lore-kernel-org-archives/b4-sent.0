@@ -1,11 +1,11 @@
 From: Venkat Yadlapati <venkat.yadlapati@yahoo.com>
-Date: Sun, 13 Dec 2026 22:20:50 +0530
-Subject: [PATCH v2 4/5] phy: mediatek: xsphy: Force the session on ports
- without VBUS and ID
+Date: Sun, 13 Dec 2026 22:20:51 +0530
+Subject: [PATCH v2 5/5] usb: mtu3: Set the USB2 PHY mode with the role on
+ MT6983
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261213-aries-usb-v2-4-0ed499698d2f@yahoo.com>
+Message-Id: <20261213-aries-usb-v2-5-0ed499698d2f@yahoo.com>
 References: <20261213-aries-usb-v2-0-0ed499698d2f@yahoo.com>
 In-Reply-To: <20261213-aries-usb-v2-0-0ed499698d2f@yahoo.com>
 To: Chunfeng Yun <chunfeng.yun@mediatek.com>, 
@@ -21,182 +21,193 @@ Cc: linux-usb@vger.kernel.org, linux-arm-kernel@lists.infradead.org,
  linux-kernel@vger.kernel.org, linux-phy@lists.infradead.org, 
  phone-devel@vger.kernel.org, Venkat Yadlapati <venkat.yadlapati@yahoo.com>
 X-Mailer: b4 0.15.2
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1797180646; l=5759;
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1797180646; l=6515;
  i=venkat.yadlapati@yahoo.com; s=20261023; h=from:subject:message-id;
- bh=KOe8VWqbano9afR0m3JoGwebvil5/wyBqMRud5CZiis=;
- b=3aU7lMFhjjkeSagRKxlDyJWfmMesfLXvisd+aB/WKTdxYzT4mho9lDLkqDY+IGgwBAbb5w7rC
- tP33xlYwhu4C9UwcXmnIfqY9wYjMopgrfyUM13hCL1PzRy+jG3fKfhQ
+ bh=Bp5iZCxDbV575CdmG1cBR8lkHnebsic0Wg0hj36QuR4=;
+ b=jAw+BK5DzClQ3sCLLpsd9KLSHT9XDgmcAjsQUHqJq3vsVxz7JLK5ftGNT88CDQryL6iY/DVth
+ zawCIvdUNSpC9VhuUN6IjJgK52Ara0g6ccoly79Ch/HMzjYoCZamaPL
 X-Developer-Key: i=venkat.yadlapati@yahoo.com; a=ed25519;
  pk=e8KStCtEMvUP1Se/riB/KVnDAQFEVR2Dw2PcuA8/eME=
 X-Endpoint-Received: by B4 Relay for venkat.yadlapati@yahoo.com/20261023 with auth_id=1303
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-When the VBUS and ID inputs of a USB2 port aren't wired, the controller
-never sees a session: the device MAC waits for VBUS, and the OTG logic
-for an ID change.
+The MT6983 XS-PHY needs its ID signal forced to match the role, and
+with mediatek,force-vbus its session signals as well, which its
+.set_mode() callback does.
 
-For ports with mediatek,force-vbus, force all session signals of the
-port from the PHY mode: a valid session in host and device modes, and
-an ended one in OTG mode, which the device MAC sees as VBUS going away.
-Apply them again on power on instead of the default VBUS and session
-values, so that they follow the mode rather than the power state.
-Until the controller gives the port a role, it starts in OTG mode, with
-no session.
+On MT6983, set the PHY mode on each role switch request, including the
+ones that don't change the controller role: OTG mode without a role, so
+that the device MAC sees the end of the session, and host or device
+mode otherwise. Also set it at probe when the controller has a single
+role.
 
 Signed-off-by: Venkat Yadlapati <venkat.yadlapati@yahoo.com>
 ---
- drivers/phy/mediatek/phy-mtk-xsphy.c | 102 ++++++++++++++++++++++++-----------
- 1 file changed, 72 insertions(+), 30 deletions(-)
+ drivers/usb/mtu3/mtu3.h      |  5 +++++
+ drivers/usb/mtu3/mtu3_dr.c   | 19 +++++++++++++++++--
+ drivers/usb/mtu3/mtu3_plat.c | 25 +++++++++++++++++++++++++
+ 3 files changed, 47 insertions(+), 2 deletions(-)
 
-diff --git a/drivers/phy/mediatek/phy-mtk-xsphy.c b/drivers/phy/mediatek/phy-mtk-xsphy.c
-index 4c2db497a8f8..09d5c8df2072 100644
---- a/drivers/phy/mediatek/phy-mtk-xsphy.c
-+++ b/drivers/phy/mediatek/phy-mtk-xsphy.c
-@@ -71,11 +71,24 @@
- #define P2D_FORCE_TERMSEL	BIT(17)
- 
- #define XSP_U2PHYDTM1		((SSUSB_SIFSLV_U2PHY_COM) + 0x06C)
-+#define P2D_FORCE_VBUSVALID	BIT(13)
-+#define P2D_FORCE_SESSEND	BIT(12)
-+#define P2D_FORCE_BVALID	BIT(11)
-+#define P2D_FORCE_AVALID	BIT(10)
- #define P2D_FORCE_IDDIG		BIT(9)
-+#define P2D_FORCE_IDPULLUP	BIT(8)
- #define P2D_RG_VBUSVALID	BIT(5)
- #define P2D_RG_SESSEND		BIT(4)
-+#define P2D_RG_BVALID		BIT(3)
- #define P2D_RG_AVALID		BIT(2)
- #define P2D_RG_IDDIG		BIT(1)
-+#define P2D_RG_IDPULLUP		BIT(0)
-+#define P2D_FORCE_SESSION	(P2D_FORCE_VBUSVALID | P2D_FORCE_SESSEND | \
-+				 P2D_FORCE_BVALID | P2D_FORCE_AVALID | \
-+				 P2D_FORCE_IDPULLUP)
-+#define P2D_RG_SESSION		(P2D_RG_VBUSVALID | P2D_RG_SESSEND | \
-+				 P2D_RG_BVALID | P2D_RG_AVALID | \
-+				 P2D_RG_IDPULLUP)
- 
- #define SSPXTP_PHYA_GLB_00		((SSPXTP_SIFSLV_PHYA_GLB) + 0x00)
- #define RG_XTP_GLB_BIAS_INTR_CTRL		GENMASK(21, 16)
-@@ -116,6 +129,9 @@ struct xsphy_instance {
- 	int eye_src;
- 	int eye_vrt;
- 	int eye_term;
-+	/* VBUS and ID aren't wired to the port */
-+	bool force_vbus;
-+	enum phy_mode mode;
+diff --git a/drivers/usb/mtu3/mtu3.h b/drivers/usb/mtu3/mtu3.h
+index afb4822b211b..bf2b6ad00351 100644
+--- a/drivers/usb/mtu3/mtu3.h
++++ b/drivers/usb/mtu3/mtu3.h
+@@ -241,6 +241,7 @@ struct otg_switch_mtk {
+  *		but when use dual-role mode, can't disable u2port0
+  * @u3p_dis_msk: mask of disabling usb3 ports, for example, bit0==1 to
+  *		disable u3port0, bit1==1 to disable u3port1,... etc
++ * @set_phy_mode: set the USB2 PHY mode with the role
+  * @dbgfs_root: only used when supports manual dual-role switch via debugfs
+  * @uwk_en: it's true when supports remote wakeup in host mode
+  * @uwk: syscon including usb wakeup glue layer between SSUSB IP and SPM
+@@ -266,6 +267,7 @@ struct ssusb_mtk {
+ 	int u3_ports;
+ 	int u2p_dis_msk;
+ 	int u3p_dis_msk;
++	bool set_phy_mode;
+ 	struct dentry *dbgfs_root;
+ 	/* usb wakeup for host mode */
+ 	bool uwk_en;
+@@ -318,9 +320,11 @@ static inline struct ssusb_mtk *dev_to_ssusb(struct device *dev)
+ /**
+  * struct mtu3_platform_data - platform data for the driver.
+  * @fifo_single_slot: the IP can handle only one buffer for bulk transfers
++ * @set_phy_mode: the USB2 PHY needs its mode set with the role
+  */
+ struct mtu3_platform_data {
+ 	bool fifo_single_slot;
++	bool set_phy_mode;
  };
  
- struct mtk_xsphy {
-@@ -201,36 +217,6 @@ static void u2_phy_instance_init(struct mtk_xsphy *xsphy,
- 	mtk_phy_set_bits(pbase + XSP_USBPHYACR0, P2A0_RG_INTR_EN);
+ /**
+@@ -433,6 +437,7 @@ static inline void mtu3_clrbits(void __iomem *base, u32 offset, u32 bits)
  }
  
--static void u2_phy_instance_power_on(struct mtk_xsphy *xsphy,
--				     struct xsphy_instance *inst)
--{
--	void __iomem *pbase = inst->port_base;
--	u32 index = inst->index;
--
--	mtk_phy_set_bits(pbase + XSP_USBPHYACR6, P2A6_RG_OTG_VBUSCMP_EN);
--
--	mtk_phy_update_bits(pbase + XSP_U2PHYDTM1,
--			    P2D_RG_VBUSVALID | P2D_RG_AVALID | P2D_RG_SESSEND,
--			    P2D_RG_VBUSVALID | P2D_RG_AVALID);
--
--	dev_dbg(xsphy->dev, "%s(%d)\n", __func__, index);
--}
--
--static void u2_phy_instance_power_off(struct mtk_xsphy *xsphy,
--				      struct xsphy_instance *inst)
--{
--	void __iomem *pbase = inst->port_base;
--	u32 index = inst->index;
--
--	mtk_phy_clear_bits(pbase + XSP_USBPHYACR6, P2A6_RG_OTG_VBUSCMP_EN);
--
--	mtk_phy_update_bits(pbase + XSP_U2PHYDTM1,
--			    P2D_RG_VBUSVALID | P2D_RG_AVALID | P2D_RG_SESSEND,
--			    P2D_RG_SESSEND);
--
--	dev_dbg(xsphy->dev, "%s(%d)\n", __func__, index);
--}
--
- static void u2_phy_instance_set_mode(struct mtk_xsphy *xsphy,
- 				     struct xsphy_instance *inst,
- 				     enum phy_mode mode)
-@@ -252,9 +238,61 @@ static void u2_phy_instance_set_mode(struct mtk_xsphy *xsphy,
- 	default:
- 		return;
- 	}
-+	inst->mode = mode;
+ int ssusb_check_clocks(struct ssusb_mtk *ssusb, u32 ex_clks);
++void ssusb_set_phy_mode(struct ssusb_mtk *ssusb, enum phy_mode mode);
+ struct usb_request *mtu3_alloc_request(struct usb_ep *ep, gfp_t gfp_flags);
+ void mtu3_free_request(struct usb_ep *ep, struct usb_request *req);
+ void mtu3_req_complete(struct mtu3_ep *mep,
+diff --git a/drivers/usb/mtu3/mtu3_dr.c b/drivers/usb/mtu3/mtu3_dr.c
+index 262922057b13..4b6b1a1a7139 100644
+--- a/drivers/usb/mtu3/mtu3_dr.c
++++ b/drivers/usb/mtu3/mtu3_dr.c
+@@ -136,6 +136,21 @@ static void ssusb_mode_sw_work(struct work_struct *work)
+ 
+ 	current_role = ssusb->is_host ? USB_ROLE_HOST : USB_ROLE_DEVICE;
+ 
++	if (pm_runtime_resume_and_get(ssusb->dev) < 0)
++		return;
 +
 +	/*
-+	 * Without VBUS and ID inputs, the mode is the only source of a session:
-+	 * report a valid one in host and device modes, and an ended one in OTG
-+	 * mode, which the controller sees as VBUS going away.
++	 * Without a role, put the PHY back in OTG mode. A PHY whose VBUS input
++	 * isn't wired then reports the end of the session, which the device MAC
++	 * sees as VBUS dropping.
 +	 */
-+	if (inst->force_vbus) {
-+		tmp &= ~P2D_RG_SESSION;
-+		tmp |= P2D_FORCE_SESSION | P2D_RG_IDPULLUP;
-+		if (mode == PHY_MODE_USB_OTG)
-+			tmp |= P2D_RG_SESSEND;
-+		else
-+			tmp |= P2D_RG_VBUSVALID | P2D_RG_BVALID | P2D_RG_AVALID;
-+	}
- 	writel(tmp, inst->port_base + XSP_U2PHYDTM1);
++	if (desired_role == USB_ROLE_NONE)
++		ssusb_set_phy_mode(ssusb, PHY_MODE_USB_OTG);
++	else if (desired_role == USB_ROLE_HOST)
++		ssusb_set_phy_mode(ssusb, PHY_MODE_USB_HOST);
++	else
++		ssusb_set_phy_mode(ssusb, PHY_MODE_USB_DEVICE);
++
+ 	if (desired_role == USB_ROLE_NONE) {
+ 		/* the default mode is host as probe does */
+ 		desired_role = USB_ROLE_HOST;
+@@ -144,11 +159,10 @@ static void ssusb_mode_sw_work(struct work_struct *work)
+ 	}
+ 
+ 	if (current_role == desired_role)
+-		return;
++		goto out;
+ 
+ 	dev_dbg(ssusb->dev, "set role : %s\n", usb_role_string(desired_role));
+ 	mtu3_dbg_trace(ssusb->dev, "set role : %s", usb_role_string(desired_role));
+-	pm_runtime_get_sync(ssusb->dev);
+ 
+ 	switch (desired_role) {
+ 	case USB_ROLE_HOST:
+@@ -169,6 +183,7 @@ static void ssusb_mode_sw_work(struct work_struct *work)
+ 	default:
+ 		dev_err(ssusb->dev, "invalid role\n");
+ 	}
++out:
+ 	pm_runtime_put(ssusb->dev);
  }
  
-+static void u2_phy_instance_power_on(struct mtk_xsphy *xsphy,
-+				     struct xsphy_instance *inst)
+diff --git a/drivers/usb/mtu3/mtu3_plat.c b/drivers/usb/mtu3/mtu3_plat.c
+index 3e8fc6064610..22d95e32c565 100644
+--- a/drivers/usb/mtu3/mtu3_plat.c
++++ b/drivers/usb/mtu3/mtu3_plat.c
+@@ -128,6 +128,19 @@ static void ssusb_phy_power_off(struct ssusb_mtk *ssusb)
+ 		phy_power_off(ssusb->phys[i]);
+ }
+ 
++/* Set the mode of the USB2 PHY, on SoCs where it needs it */
++void ssusb_set_phy_mode(struct ssusb_mtk *ssusb, enum phy_mode mode)
 +{
-+	void __iomem *pbase = inst->port_base;
-+	u32 index = inst->index;
++	int ret;
 +
-+	mtk_phy_set_bits(pbase + XSP_USBPHYACR6, P2A6_RG_OTG_VBUSCMP_EN);
++	if (!ssusb->set_phy_mode || !ssusb->num_phys)
++		return;
 +
-+	/* Forced session signals follow the mode, not the power state */
-+	if (inst->force_vbus)
-+		u2_phy_instance_set_mode(xsphy, inst, inst->mode);
-+	else
-+		mtk_phy_update_bits(pbase + XSP_U2PHYDTM1,
-+				    P2D_RG_VBUSVALID | P2D_RG_AVALID |
-+				    P2D_RG_SESSEND,
-+				    P2D_RG_VBUSVALID | P2D_RG_AVALID);
-+
-+	dev_dbg(xsphy->dev, "%s(%d)\n", __func__, index);
++	ret = phy_set_mode(ssusb->phys[0], mode);
++	if (ret)
++		dev_warn(ssusb->dev, "failed to set USB2 PHY mode: %d\n", ret);
 +}
 +
-+static void u2_phy_instance_power_off(struct mtk_xsphy *xsphy,
-+				      struct xsphy_instance *inst)
-+{
-+	void __iomem *pbase = inst->port_base;
-+	u32 index = inst->index;
-+
-+	mtk_phy_clear_bits(pbase + XSP_USBPHYACR6, P2A6_RG_OTG_VBUSCMP_EN);
-+
-+	if (!inst->force_vbus)
-+		mtk_phy_update_bits(pbase + XSP_U2PHYDTM1,
-+				    P2D_RG_VBUSVALID | P2D_RG_AVALID |
-+				    P2D_RG_SESSEND,
-+				    P2D_RG_SESSEND);
-+
-+	dev_dbg(xsphy->dev, "%s(%d)\n", __func__, index);
-+}
-+
- static void phy_parse_property(struct mtk_xsphy *xsphy,
- 				struct xsphy_instance *inst)
+ static int ssusb_rscs_init(struct ssusb_mtk *ssusb)
  {
-@@ -270,6 +308,10 @@ static void phy_parse_property(struct mtk_xsphy *xsphy,
- 					 &inst->eye_vrt);
- 		device_property_read_u32(dev, "mediatek,eye-term",
- 					 &inst->eye_term);
-+		inst->force_vbus =
-+			device_property_read_bool(dev, "mediatek,force-vbus");
-+		/* No session until the controller gives the port a role */
-+		inst->mode = PHY_MODE_USB_OTG;
- 		dev_dbg(dev, "intr:%d, src:%d, vrt:%d, term:%d\n",
- 			inst->efuse_intr, inst->eye_src,
- 			inst->eye_vrt, inst->eye_term);
+ 	int ret = 0;
+@@ -326,6 +339,7 @@ static int get_ssusb_rscs(struct platform_device *pdev, struct ssusb_mtk *ssusb)
+ 
+ static int mtu3_probe(struct platform_device *pdev)
+ {
++	const struct mtu3_platform_data *pdata;
+ 	struct device_node *node = pdev->dev.of_node;
+ 	struct device *dev = &pdev->dev;
+ 	struct ssusb_mtk *ssusb;
+@@ -345,6 +359,9 @@ static int mtu3_probe(struct platform_device *pdev)
+ 	platform_set_drvdata(pdev, ssusb);
+ 	ssusb->dev = dev;
+ 
++	pdata = device_get_match_data(dev);
++	ssusb->set_phy_mode = pdata && pdata->set_phy_mode;
++
+ 	ret = get_ssusb_rscs(pdev, ssusb);
+ 	if (ret)
+ 		return ret;
+@@ -392,6 +409,7 @@ static int mtu3_probe(struct platform_device *pdev)
+ 
+ 	switch (ssusb->dr_mode) {
+ 	case USB_DR_MODE_PERIPHERAL:
++		ssusb_set_phy_mode(ssusb, PHY_MODE_USB_DEVICE);
+ 		ret = ssusb_gadget_init(ssusb);
+ 		if (ret) {
+ 			dev_err(dev, "failed to initialize gadget\n");
+@@ -399,6 +417,7 @@ static int mtu3_probe(struct platform_device *pdev)
+ 		}
+ 		break;
+ 	case USB_DR_MODE_HOST:
++		ssusb_set_phy_mode(ssusb, PHY_MODE_USB_HOST);
+ 		ret = ssusb_host_init(ssusb, node);
+ 		if (ret) {
+ 			dev_err(dev, "failed to initialize host\n");
+@@ -620,8 +639,14 @@ static const struct mtu3_platform_data mt8173_platform_data = {
+ 	.fifo_single_slot = false,
+ };
+ 
++static const struct mtu3_platform_data mt6983_platform_data = {
++	.fifo_single_slot = false,
++	.set_phy_mode = true,
++};
++
+ static const struct of_device_id mtu3_of_match[] = {
+ 	{ .compatible = "mediatek,mt6595-mtu3", .data = &mt6595_platform_data },
++	{ .compatible = "mediatek,mt6983-mtu3", .data = &mt6983_platform_data },
+ 	{ .compatible = "mediatek,mt8173-mtu3", .data = &mt8173_platform_data },
+ 	{ .compatible = "mediatek,mtu3", .data = &mt8173_platform_data },
+ 	{},
 
 -- 
 2.56.1
