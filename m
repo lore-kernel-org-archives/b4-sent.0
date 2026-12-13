@@ -1,11 +1,10 @@
 From: Venkat Yadlapati <venkat.yadlapati@yahoo.com>
-Date: Sun, 13 Dec 2026 14:04:40 +0530
-Subject: [PATCH 3/6] dt-bindings: power: mediatek,mt8196-gpufreq: Add
- MT6983
+Date: Sun, 13 Dec 2026 14:04:41 +0530
+Subject: [PATCH 4/6] mailbox: mtk-gpueb: Add MT6983
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261213-aries-gpu-v1-3-dce6149d3a96@yahoo.com>
+Message-Id: <20261213-aries-gpu-v1-4-dce6149d3a96@yahoo.com>
 References: <20261213-aries-gpu-v1-0-dce6149d3a96@yahoo.com>
 In-Reply-To: <20261213-aries-gpu-v1-0-dce6149d3a96@yahoo.com>
 To: Daniel Almeida <daniel.almeida@collabora.com>, 
@@ -31,154 +30,95 @@ Cc: dri-devel@lists.freedesktop.org, rust-for-linux@vger.kernel.org,
  linux-pm@vger.kernel.org, phone-devel@vger.kernel.org, 
  Venkat Yadlapati <venkat.yadlapati@yahoo.com>
 X-Mailer: b4 0.15.2
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1797150878; l=3853;
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1797150878; l=3168;
  i=venkat.yadlapati@yahoo.com; s=20261023; h=from:subject:message-id;
- bh=FeJQ53tQV68NmWX92P0YrArZASba1JVeUb7lj4rtCpI=;
- b=+DaDwcrRKObgyszlvSB6APqkufQRUp/itHOCcqPfBgpEFlISmnaVBW9s0OURualxWHRZDdgZB
- KuqBNiwD4ZiAg0m2T8yiwSqKwvZVP1AfNBa8yeKEWlm/unz8U4EK+DX
+ bh=iDmisQeiXWLifq/jrq6m39QoUlzNlyvPAJjbTthlDho=;
+ b=MJcxmqJXduKTk0nYkMEr5MSZDTtSBBHLuVOdUjln3q23WVG3Il1ZT8jH9UmaHVqtuUHXjNmc+
+ L8O/K1UXtVbB/eI3muzRzWA3aynB8gIxL16/SrCOYKDl0UM7unuI7qD
 X-Developer-Key: i=venkat.yadlapati@yahoo.com; a=ed25519;
  pk=e8KStCtEMvUP1Se/riB/KVnDAQFEVR2Dw2PcuA8/eME=
 X-Endpoint-Received: by B4 Relay for venkat.yadlapati@yahoo.com/20261023 with auth_id=1303
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-The MT6983 (Dimensity 9000) runs an older GPUEB firmware: the GPUEB is
-always on and manages its own clocks, there is no SoC variant register,
-and only the frequency and sleep control mailbox channels are used.
+Add the GPUEB mailbox of the MT6983 (Dimensity 9000), with the channel
+layout of its firmware. Its clock isn't controlled by the kernel, so make
+the clock optional.
 
-Add its compatible, and move the MT8196 specific constraints under a
-condition.
+The GPU power domain waits for GPUEB replies in the noirq suspend and
+resume phases: keep the interrupt enabled during suspend on MT6983.
 
 Signed-off-by: Venkat Yadlapati <venkat.yadlapati@yahoo.com>
 ---
- .../bindings/power/mediatek,mt8196-gpufreq.yaml    | 84 +++++++++++++++++-----
- 1 file changed, 66 insertions(+), 18 deletions(-)
+ drivers/mailbox/mtk-gpueb-mailbox.c | 26 ++++++++++++++++++++++++--
+ 1 file changed, 24 insertions(+), 2 deletions(-)
 
-diff --git a/Documentation/devicetree/bindings/power/mediatek,mt8196-gpufreq.yaml b/Documentation/devicetree/bindings/power/mediatek,mt8196-gpufreq.yaml
-index 66fc59b3c8b4..0d53e8e41061 100644
---- a/Documentation/devicetree/bindings/power/mediatek,mt8196-gpufreq.yaml
-+++ b/Documentation/devicetree/bindings/power/mediatek,mt8196-gpufreq.yaml
-@@ -19,15 +19,18 @@ properties:
+diff --git a/drivers/mailbox/mtk-gpueb-mailbox.c b/drivers/mailbox/mtk-gpueb-mailbox.c
+index cb5d830f760a..34d229ef5746 100644
+--- a/drivers/mailbox/mtk-gpueb-mailbox.c
++++ b/drivers/mailbox/mtk-gpueb-mailbox.c
+@@ -75,6 +75,7 @@ struct mtk_gpueb_mbox_chan_desc {
+ };
  
-   compatible:
-     enum:
-+      - mediatek,mt6983-gpufreq
-       - mediatek,mt8196-gpufreq
+ struct mtk_gpueb_mbox_variant {
++	bool irq_no_suspend;
+ 	const u8 num_channels;
+ 	const struct mtk_gpueb_mbox_chan_desc channels[] __counted_by(num_channels);
+ };
+@@ -150,6 +151,7 @@ static int mtk_gpueb_mbox_send_data(struct mbox_chan *chan, void *data)
+ static int mtk_gpueb_mbox_startup(struct mbox_chan *chan)
+ {
+ 	struct mtk_gpueb_mbox_chan *ch = chan->con_priv;
++	unsigned long irq_flags = IRQF_SHARED | IRQF_ONESHOT;
+ 	int ret;
  
-   reg:
-+    minItems: 2
-     items:
-       - description: GPR memory area
-       - description: RPC memory area
-       - description: SoC variant ID register
+ 	atomic_set(&ch->rx_status, 0);
+@@ -163,8 +165,12 @@ static int mtk_gpueb_mbox_startup(struct mbox_chan *chan)
  
-   reg-names:
-+    minItems: 2
-     items:
-       - const: gpr
-       - const: rpc
-@@ -48,24 +51,12 @@ properties:
-       - const: stack1
+ 	writel(BIT(ch->num), ch->ebm->mbox_ctl + GPUEB_MBOX_CTL_IRQ_CLR);
  
-   mboxes:
--    items:
--      - description: FastDVFS events
--      - description: frequency control
--      - description: sleep control
--      - description: timer control
--      - description: frequency hopping control
--      - description: hardware voter control
--      - description: FastDVFS control
-+    minItems: 2
-+    maxItems: 7
- 
-   mbox-names:
--    items:
--      - const: fast-dvfs-event
--      - const: gpufreq
--      - const: sleep
--      - const: timer
--      - const: fhctl
--      - const: ccf
--      - const: fast-dvfs
-+    minItems: 2
-+    maxItems: 7
- 
-   memory-region:
-     items:
-@@ -90,14 +81,71 @@ required:
-   - compatible
-   - reg
-   - reg-names
--  - clocks
--  - clock-names
-   - mboxes
-   - mbox-names
-   - memory-region
-   - "#clock-cells"
-   - "#power-domain-cells"
- 
-+allOf:
-+  - if:
-+      properties:
-+        compatible:
-+          contains:
-+            const: mediatek,mt6983-gpufreq
-+    then:
-+      description:
-+        The MT6983 GPUEB is always on and manages its own clocks; it runs an
-+        older gpufreq firmware that only uses the frequency and sleep control
-+        mailbox channels.
-+      properties:
-+        reg:
-+          maxItems: 2
-+        reg-names:
-+          maxItems: 2
-+        clocks: false
-+        clock-names: false
-+        mboxes:
-+          items:
-+            - description: frequency control
-+            - description: sleep control
-+        mbox-names:
-+          items:
-+            - const: gpufreq
-+            - const: sleep
-+  - if:
-+      properties:
-+        compatible:
-+          contains:
-+            const: mediatek,mt8196-gpufreq
-+    then:
-+      properties:
-+        reg:
-+          minItems: 3
-+        reg-names:
-+          minItems: 3
-+        mboxes:
-+          items:
-+            - description: FastDVFS events
-+            - description: frequency control
-+            - description: sleep control
-+            - description: timer control
-+            - description: frequency hopping control
-+            - description: hardware voter control
-+            - description: FastDVFS control
-+        mbox-names:
-+          items:
-+            - const: fast-dvfs-event
-+            - const: gpufreq
-+            - const: sleep
-+            - const: timer
-+            - const: fhctl
-+            - const: ccf
-+            - const: fast-dvfs
-+      required:
-+        - clocks
-+        - clock-names
++	/* The GPU power domain waits for GPUEB replies in the noirq phases. */
++	if (ch->ebm->v->irq_no_suspend)
++		irq_flags |= IRQF_NO_SUSPEND;
 +
- additionalProperties: false
+ 	ret = devm_request_threaded_irq(ch->ebm->dev, ch->ebm->irq, mtk_gpueb_mbox_isr,
+-					mtk_gpueb_mbox_thread, IRQF_SHARED | IRQF_ONESHOT,
++					mtk_gpueb_mbox_thread, irq_flags,
+ 					ch->full_name, ch);
+ 	if (ret) {
+ 		dev_err(ch->ebm->dev, "Failed to request IRQ: %pe\n",
+@@ -224,7 +230,7 @@ static int mtk_gpueb_mbox_probe(struct platform_device *pdev)
+ 	if (ebm->irq < 0)
+ 		return ebm->irq;
  
- examples:
+-	ebm->clk = devm_clk_get_prepared(ebm->dev, NULL);
++	ebm->clk = devm_clk_get_optional_prepared(ebm->dev, NULL);
+ 	if (IS_ERR(ebm->clk))
+ 		return dev_err_probe(ebm->dev, PTR_ERR(ebm->clk),
+ 				     "Failed to get 'eb' clock\n");
+@@ -298,7 +304,23 @@ static const struct mtk_gpueb_mbox_variant mtk_gpueb_mbox_mt8196 = {
+ 	},
+ };
+ 
++static const struct mtk_gpueb_mbox_variant mtk_gpueb_mbox_mt6983 = {
++	.irq_no_suspend = true,
++	.num_channels = 8,
++	.channels = {
++		{ "fast-dvfs-event", 0, 0x0000, 16, 0x00ac, 16 },
++		{ "gpufreq",         1, 0x0010, 32, 0x00bc, 32 },
++		{ "sleep",           2, 0x0030, 12, 0x00dc,  4 },
++		{ "timer",           3, 0x003c, 12, 0x00e0,  4 },
++		{ "fhctl",           4, 0x0048, 36, 0x00e4,  4 },
++		{ "ccf",             5, 0x006c, 16, 0x00e8, 16 },
++		{ "gpumpu",          6, 0x007c, 24, 0x00f8,  4 },
++		{ "fast-dvfs",       7, 0x0094, 24, 0x00fc, 24 },
++	},
++};
++
+ static const struct of_device_id mtk_gpueb_mbox_of_ids[] = {
++	{ .compatible = "mediatek,mt6983-gpueb-mbox", .data = &mtk_gpueb_mbox_mt6983 },
+ 	{ .compatible = "mediatek,mt8196-gpueb-mbox", .data = &mtk_gpueb_mbox_mt8196 },
+ 	{ /* Sentinel */ }
+ };
 
 -- 
 2.56.1
