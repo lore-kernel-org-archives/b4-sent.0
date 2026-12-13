@@ -1,120 +1,115 @@
-From: Oscar Smith <oscar.smith@juliahub.com>
-Date: Sun, 13 Dec 2026 14:22:24 -0700
-Subject: [PATCH] platform/x86: int3472: Fix probe failure after unbind or
- module reload
+From: Rajan Yadav <rajanyadav0307@gmail.com>
+Subject: [PATCH v4 0/4] arm64: dts: allwinner: Add KickPi K5C
+Date: Sun, 13 Dec 2026 15:44:25 -0600
+Message-Id: <20261213-k5c-dt-v1-v4-0-9405dbdd8940@gmail.com>
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261213-os-int3472-reprobe-v1-1-324646831521@juliahub.com>
-X-B4-Tracking: v=1; b=H4sIAAAAAAAC/x3MMQqAMAxA0atIZgNtahW8ijhUjZqllVREEO9uc
- XzD/w9kVuEMffWA8iVZUiywdQXzHuLGKEsxkKHWknWYMko8XdMRKh+aJkZPwXlDa7A8QQkP5VX
- ufzqM7/sBk1Uj2GQAAAA=
-X-Change-ID: 20261213-os-int3472-reprobe-52a3502fa1eb
-To: Daniel Scally <dan.scally@ideasonboard.com>, 
- Sakari Ailus <sakari.ailus@linux.intel.com>, 
- Hans de Goede <hansg@kernel.org>, 
- =?utf-8?q?Ilpo_J=C3=A4rvinen?= <ilpo.jarvinen@linux.intel.com>
-Cc: linux-media@vger.kernel.org, platform-driver-x86@vger.kernel.org, 
- linux-kernel@vger.kernel.org, Oscar Smith <oscar.smith@juliahub.com>
-X-Mailer: b4 0.14.3
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1797196945; l=3631;
- i=oscar.smith@juliahub.com; s=20261213; h=from:subject:message-id;
- bh=EgwwgAlg+xdac0GzUmeu2k07APSiczjITMJkqKBm8z8=;
- b=gteSYU10DJ2/GWwijSOk2KwrXiirWWcTI2PVfYfgmWRK863aC+zKpGRxG8H5CoGpJSM3zIoEu
- KF2iUOti+T2Cnz32r1uPFmbWE/cn8a0OB/DlPuZ/X9phA2BbASTYmwX
-X-Developer-Key: i=oscar.smith@juliahub.com; a=ed25519;
- pk=JogIqI8quZIakpCx2B3xaXB9p2IA9is1mnENqZxpegk=
-X-Endpoint-Received: by B4 Relay for oscar.smith@juliahub.com/20261213 with auth_id=1864
+X-B4-Tracking: v=1; b=H4sIALkRH2sC/23NTQ6CMBAF4KuQrq3pH21x5T2MC5gWqAoYikRDu
+ LstLmyMyWxe8r43C/J2dNajQ7ag0c7Ou6EPQewyBG3ZNxY7EzJihElKGcHXHLCZ8Ewx18rKvNS
+ CgkChfx9t7Z7b1un8yf5RXSxMcSA2WuenYXxtz2Yae/92wxFsCqmpqaWqgBybrnS3PQwdirszS
+ 6VOJQvSlsCkUEQUYH4l/0pGVCp5lJTzGpSiSuhUruv6Bj2TRnMoAQAA
+X-Change-ID: 20261120-k5c-dt-v1-387e65a841c4
+To: Rob Herring <robh@kernel.org>, Krzysztof Kozlowski <krzk+dt@kernel.org>, 
+ Conor Dooley <conor+dt@kernel.org>, Chen-Yu Tsai <wens@kernel.org>, 
+ Jernej Skrabec <jernej.skrabec@gmail.com>, 
+ Samuel Holland <samuel@sholland.org>, Maxime Ripard <mripard@kernel.org>
+Cc: devicetree@vger.kernel.org, linux-kernel@vger.kernel.org, 
+ linux-arm-kernel@lists.infradead.org, linux-sunxi@lists.linux.dev, 
+ Andre Przywara <andre.przywara@arm.com>, 
+ Paul Kocialkowski <paulk@sys-base.io>, 
+ Rajan Yadav <rajanyadav0307@gmail.com>
+X-Mailer: b4 0.15.2
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1797198265; l=3117;
+ i=rajanyadav0307@gmail.com; s=20261103; h=from:subject:message-id;
+ bh=ugaW/zxHHgsjHDWziuWC5nNpK0Fg1f74ML1u0QyoHDo=;
+ b=RQZbdFzVzoKCg70k8QAXjlVpNhl297bhzQwrdQKNH8kWeisi04YGs7d8gWHEX9CwW9zERi29O
+ q57MRT/HnMpBXIu/dvBHbXcvnE/Y88HtDeitbpwSo3hjQZ1jX+P3KSo
+X-Developer-Key: i=rajanyadav0307@gmail.com; a=ed25519;
+ pk=4ZPeiP5qrv2b44q/Obxi2koUS70Q6npbttJnpUoTlgg=
+X-Endpoint-Received: by B4 Relay for rajanyadav0307@gmail.com/20261103 with auth_id=1391
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-skl_int3472_get_sensor_adev_and_name() finds the sensor with
-acpi_dev_get_next_consumer_dev(), which only searches acpi_dep_list.
-int3472-discrete's first probe calls acpi_dev_clear_dependencies(),
-which frees the sensor's acpi_dep_list entry. Every later probe of the
-same INT3472 device therefore fails with "INT3472 seems to have no
-dependents." until the next reboot.
+The KickPi K5C is an SBC based on Allwinner A133 SoC.
+4 patches add:
+- KickPi vendor prefix
+- board compatible
+- I2C3 pin group on PH12/PH13 (for RTC)
+- board device tree
 
-Besides unbind/bind and module reload, this breaks the camera on the
-Dell XPS 14 DA14260 (Panther Lake). The sensor's power GPIO is on a USB
-bridge (usbio) that sometimes re-enumerates, and INT3472 then has to be
-probed again to pick up the new GPIO chip.
-
-Instead, find the sensor by walking the namespace for the first device
-whose _DEP lists the INT3472, which is the same device the first probe
-used to get from acpi_dep_list.
-
-Tested on that laptop with this change applied to 7.2.15. Reloading the
-unpatched int3472-discrete module leaves INT3472:00 and INT3472:01
-unbound with "seems to have no dependents." With this change both bind,
-and the ov08x40 sensor binds and powers up again. Recovering the camera
-after a usbio re-enumeration also needs ipu-bridge's software nodes to
-be restored, which is a separate issue.
-
-The patch was written with the help of an AI coding assistant (Claude,
-claude-opus-5-5) and reviewed and tested by me.
-
-Signed-off-by: Oscar Smith <oscar.smith@juliahub.com>
----
-skl_int3472_fill_clk_pdata() in tps68470.c also uses
-for_each_acpi_consumer_dev() and has the same problem when probing
-again. I have no TPS68470 hardware to test a fix on, so this patch
-leaves it alone.
----
- drivers/platform/x86/intel/int3472/common.c | 26 +++++++++++++++++++++++++-
- 1 file changed, 25 insertions(+), 1 deletion(-)
-
-diff --git a/drivers/platform/x86/intel/int3472/common.c b/drivers/platform/x86/intel/int3472/common.c
-index 6dc38d5cbd0b..aa664938a1c4 100644
---- a/drivers/platform/x86/intel/int3472/common.c
-+++ b/drivers/platform/x86/intel/int3472/common.c
-@@ -54,16 +54,40 @@ int skl_int3472_fill_cldb(struct acpi_device *adev, struct int3472_cldb *cldb)
- }
- EXPORT_SYMBOL_NS_GPL(skl_int3472_fill_cldb, "INTEL_INT3472");
- 
-+struct skl_int3472_dep_ctx {
-+	acpi_handle supplier;
-+	struct acpi_device *consumer;
-+};
-+
-+static acpi_status skl_int3472_find_consumer(acpi_handle handle, u32 level,
-+					     void *data, void **ret)
-+{
-+	struct skl_int3472_dep_ctx *ctx = data;
-+
-+	if (!acpi_device_dep(handle, ctx->supplier))
-+		return AE_OK;
-+
-+	ctx->consumer = acpi_get_acpi_dev(handle);
-+	return ctx->consumer ? AE_CTRL_TERMINATE : AE_OK;
-+}
-+
- /* sensor_adev_ret may be NULL, name_ret must not be NULL */
- int skl_int3472_get_sensor_adev_and_name(struct device *dev,
- 					 struct acpi_device **sensor_adev_ret,
- 					 const char **name_ret)
- {
- 	struct acpi_device *adev = ACPI_COMPANION(dev);
-+	struct skl_int3472_dep_ctx ctx = { .supplier = adev->handle };
- 	struct acpi_device *sensor;
- 	int ret = 0;
- 
--	sensor = acpi_dev_get_next_consumer_dev(adev, NULL);
-+	/*
-+	 * acpi_dev_get_next_consumer_dev() would find nothing when probing again,
-+	 * because our first probe meets the dependency and the entry is freed.
-+	 */
-+	acpi_walk_namespace(ACPI_TYPE_DEVICE, ACPI_ROOT_OBJECT, ACPI_UINT32_MAX,
-+			    skl_int3472_find_consumer, NULL, &ctx, NULL);
-+	sensor = ctx.consumer;
- 	if (!sensor) {
- 		dev_err(dev, "INT3472 seems to have no dependents.\n");
- 		return -ENODEV;
+Testing (KickPi K5C, PCB V1.3):
+The v4 DTB was tested with:
+2 cold boots; eMMC, SD, USB hub, LED
+and cpufreq work, no errors. Kernel now
+switches off the unused DCDC6.
+30 warm reboots, 3 cold boots, soaks of 1 hour and 3 hours
+under full load with no errors (with the v1 DTB).
+dtbs_check with W=1 adds no warning;
+dt_binding_check and checkpatch are clean.
 
 ---
-base-commit: 651456dcd86b1c066076ab895490e8557e2dcf9e
-change-id: 20261213-os-int3472-reprobe-52a3502fa1eb
+Changes in v4:
+- 1/4, 2/4, 3/4: no change
+- 4/4: dropped redundant DCDC6 node,
+  comment kept (Jernej)
+- Link to v3: https://patch.msgid.link/20261207-k5c-dt-v1-v3-0-e133fc771748@gmail.com
+
+Anthropic's Claude Code (Opus 5.5) dropped DCDC6 node,
+re-ran dtbs_check, a W=1 build and checkpatch.
+I reviewed the code line by line, ensuring correctness
+and purpose of change. I tested it on my K5C board.
+
+Changes in v3:
+- 1/4, 2/4: added Rob's Reviewed-by
+- 3/4: no changes
+- 4/4: empty lines before status were removed (Andre);
+  added Andre's Reviewed-by;
+  ALDO3 comment dropped;
+  PL supply shown as comment in &r_pio (Andre)
+- based on v7.4-rc1
+- Link to v2: https://patch.msgid.link/20261128-k5c-dt-v1-v2-0-eac2647049cd@gmail.com
+
+Anthropic's Claude Code (Opus 5.5) rebased the series onto v7.4-rc1,
+removed the empty lines, ALDO3 comment moved into &r_pio,
+re-ran dtbs_check, a W=1 build and checkpatch.
+I reviewed the code line by line, ensuring correctness
+and purpose of change. I tested it on my K5C board.
+
+Changes in v2:
+- rebased on next-20261127 (v1 failed to apply for the DT bot)
+- AI notes moved below --- (Krzysztof)
+- commit messages rewritten
+- 1/4: subject shortened, trademark sentence dropped
+- 3/4: added Andre's Reviewed-by
+- 4/4: dropped the AXP707/AXP803 paragraph;
+  Ethernet note now says the schematic shows an RTL8211F
+  and the board has a Maxio PHY (Andre); DTS unchanged.
+- Link to v1: https://patch.msgid.link/20261120-k5c-dt-v1-v1-0-d9681df67bc0@gmail.com
+
+Anthropic's Claude Code (Opus 5.5) drafted v1 patches and their messages.
+For v2, I wrote all messages. The AI tool helped rebase the series
+and ran the checks.
+I reviewed the code line by line, ensuring correctness and purpose
+of change. I tested it on my K5C board.
+
+---
+Rajan Yadav (4):
+      dt-bindings: vendor-prefixes: Add KickPi
+      dt-bindings: arm: sunxi: Add KickPi K5C
+      arm64: dts: allwinner: a100: Add I2C3 pins on PH12/PH13
+      arm64: dts: allwinner: a133: Add KickPi K5C
+
+ Documentation/devicetree/bindings/arm/sunxi.yaml   |   5 +
+ .../devicetree/bindings/vendor-prefixes.yaml       |   2 +
+ arch/arm64/boot/dts/allwinner/Makefile             |   1 +
+ arch/arm64/boot/dts/allwinner/sun50i-a100.dtsi     |   6 +
+ .../boot/dts/allwinner/sun50i-a133-kickpi-k5c.dts  | 223 +++++++++++++++++++++
+ 5 files changed, 237 insertions(+)
+---
+base-commit: 6628e7d4c6b25c8d18f1345e3a20d21829aae7e4
+change-id: 20261120-k5c-dt-v1-387e65a841c4
 
 Best regards,
--- 
-Oscar Smith <oscar.smith@juliahub.com>
+--  
+Rajan Yadav <rajanyadav0307@gmail.com>
 
