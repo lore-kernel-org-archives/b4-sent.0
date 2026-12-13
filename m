@@ -1,141 +1,120 @@
-From: Joshua Horne <hornejd@etsu.edu>
-Date: Sat, 12 Dec 2026 19:34:03 -0500
-Subject: [PATCH] drm/amd/display: fix XRGB16161616F scanout on DCE
+From: Slava Birin <slavabirin1@yandex.ru>
+Date: Sun, 13 Dec 2026 01:42:33 +0100
+Subject: [PATCH net] ppp: prevent reconnecting channel during unregister
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261212-dce-argb16161616f-v1-1-f52667a5f09c@etsu.edu>
-X-B4-Tracking: v=1; b=H4sIAAAAAAAC/yXMQQ5AMBCF4avIrDXRQROuIhbVDsYCaRFJ07sr8
- lbf4v0BPDkmD20WwNHFnrc1QeYZmFmvEwm2yYAFKokShTUktJsGqf6NQpWNNnWDVUka0m93NPL
- 9Nbv+tz+HhczxhiDGB55AlcN1AAAA
-X-Change-ID: 20261212-dce-argb16161616f-639ac59243ea
-To: Harry Wentland <harry.wentland@amd.com>, Leo Li <sunpeng.li@amd.com>, 
- Rodrigo Siqueira <siqueira@igalia.com>, 
- Alex Deucher <alexander.deucher@amd.com>, 
- =?utf-8?q?Christian_K=C3=B6nig?= <christian.koenig@amd.com>, 
- David Airlie <airlied@gmail.com>, Simona Vetter <simona@ffwll.ch>, 
- Nicholas Kazlauskas <nicholas.kazlauskas@amd.com>, 
- Mario Kleiner <mario.kleiner.de@gmail.com>
-Cc: amd-gfx@lists.freedesktop.org, dri-devel@lists.freedesktop.org, 
- linux-kernel@vger.kernel.org, Joshua Horne <hornejd@etsu.edu>
-X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1797122050; l=5244;
- i=hornejd@etsu.edu; s=20261109; h=from:subject:message-id;
- bh=bV8RF6+eW+tTrbKCgne0xckPMd7xvKCk/zH+H059zFA=;
- b=yfG6kltVhAS26PHXbMWN3XTMtlsZaKuKD6erGn8PJBErXsNo+h6SdN5Z2oBkS/eWl/QbPuBfx
- 9CxiDaPyGCOBn7AxHoGHHrB0e2dFJi6QYM0NQyX/siJGHVEvo1UzOfb
-X-Developer-Key: i=hornejd@etsu.edu; a=ed25519;
- pk=HNOtiwerBbrJhfhzLHLxj3GDsUH9udRXflqnaI8sQmQ=
-X-Endpoint-Received: by B4 Relay for hornejd@etsu.edu/20261109 with auth_id=1469
+Message-Id: <20261213-ppp-fix-unregister-connect-race-v1-1-448e1738143b@yandex.ru>
+X-B4-Tracking: v=1; b=H4sIAAAAAAAC/yWNSw7CMAxEr1J5jaUkIH5XQSySMBSzcCMnRUhV7
+ 06A5RvNvFmowgSVzsNChpdUmbSD3wyUH1FHsNw6U3Bh74PfcimF7/LmWQ2j1AbjPKkiN7aYwS7
+ FncMxp8MpULcUQ6//Hi6kaHT9h3VOzz76umldP4L/+RaIAAAA
+X-Change-ID: 20261213-ppp-fix-unregister-connect-race-0ba40e8cb792
+To: Andrew Lunn <andrew+netdev@lunn.ch>, 
+ "David S. Miller" <davem@davemloft.net>, Eric Dumazet <edumazet@kernel.org>, 
+ Jakub Kicinski <kuba@kernel.org>, Paolo Abeni <pabeni@redhat.com>
+Cc: linux-ppp@vger.kernel.org, netdev@vger.kernel.org, 
+ linux-kernel@vger.kernel.org, Qingfang Deng <dqfext@gmail.com>, 
+ syzbot+3b775de8f788645b9a61@syzkaller.appspotmail.com, 
+ Slava Birin <slavabirin1@yandex.ru>
+X-Mailer: b4 0.15.2
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1797122553; l=3279;
+ i=slavabirin1@yandex.ru; s=20261208; h=from:subject:message-id;
+ bh=vS1BgNmUWitliTf80+cdwbVBzRlHV5t24qwPtyc+T4A=;
+ b=P3x3sERhKqGNVy8O0iYK3CKdagQNfIXycKGiH5zDRWaWqcyvdAsRGZL4JYDtxWQXh1IGbcur1
+ /3URLpK6ZsCCsBh8PRuPTZ40so4XTTr0Ji9RwptqBHDzhC3hvwbAWGg
+X-Developer-Key: i=slavabirin1@yandex.ru; a=ed25519;
+ pk=lCMJTKIqpFN0JekBqI0LyzjdOZEYZxVJ4VIx403ESMA=
+X-Endpoint-Received: by B4 Relay for slavabirin1@yandex.ru/20261208 with auth_id=1794
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-DRM_FORMAT_XRGB16161616F and DRM_FORMAT_ARGB16161616F map to
-SURFACE_PIXEL_FORMAT_GRPH_ARGB16161616F, which the DCE code handles only
-in part:
+After commit 6a196e83a1a7 ("ppp: disconnect channel before nullifying
+pch->chan"), ppp_unregister_channel() calls ppp_disconnect_channel()
+before clearing pch->chan. Between those steps, a concurrent
+PPPIOCCONNECT can still re-attach pch to a ppp unit because pch->file.dead
+is not set yet and pch->chan is still non-NULL. Clearing pch->chan then
+causes a NULL pointer dereference in ppp_push(). Similarly, dropping
+pch->upl before list_del_rcu() in ppp_disconnect_channel() allows a
+concurrent disconnect to race with unregister before synchronize_net()
+completes.
 
-- dce110_prescale_params() has no case for it, so the prescale scale
-  stays 0 while prescale is enabled, and every channel is multiplied by
-  0. On Carrizo (DCE 11.0) the screen stays black and the per-channel
-  CRTC CRCs are 0.
-- program_grph_pixel_format() selects float prescale and signed channels
-  only for ABGR16161616F, so ARGB16161616F is prescaled as unsigned
-  fixed point.
-- populate_initial_data() counts 4 bytes per pixel for it instead of 8,
-  so the bandwidth calculation of DCE 11 and 12 assumes half the memory
-  traffic of the plane.
+Mark pch->file.dead under pch->upl at the start of
+ppp_unregister_channel() and reject dead channels in ppp_connect_channel()
+with -ENOTCONN. Keep pch->upl held across ppp_lock(ppp) and
+list_del_rcu() in ppp_disconnect_channel(), and ensure synchronize_net()
+runs in ppp_unregister_channel() before clearing pch->chan.
 
-Handle ARGB16161616F as ABGR16161616F in all three places. The two
-formats differ only in channel order, which program_grph_pixel_format()
-sets through the crossbar.
-
-DC advertises the fp16 formats on every DCE version except DCE 6.
-
-Fixes: 4562236b3bc0 ("drm/amd/dc: Add dc display driver (v2)")
-Fixes: 492548dcb045 ("drm/amd/display: Support FP16 pixel format")
-Signed-off-by: Joshua Horne <hornejd@etsu.edu>
+Reported-by: syzbot+3b775de8f788645b9a61@syzkaller.appspotmail.com
+Closes: https://syzkaller.appspot.com/bug?extid=3b775de8f788645b9a61
+Fixes: 6a196e83a1a7 ("ppp: disconnect channel before nullifying pch->chan")
+Signed-off-by: Slava Birin <slavabirin1@yandex.ru>
 ---
-Sashiko pointed out the missing prescale case [2] in its review of the
-DCE 11.0 64 bpp series [1]; the other two places came up while checking
-where DC handles ABGR16161616F but not ARGB16161616F.
+ drivers/net/ppp/ppp_generic.c | 15 ++++++++++++---
+ 1 file changed, 12 insertions(+), 3 deletions(-)
 
-I could only test on Carrizo (DCE 11.0), where fp16 does not scan out
-correctly for any channel order, so the series in [1] stops advertising
-it there. On an A10-8700P (ASUS X555DA) with an eDP panel, on v7.4-rc3
-with only this patch applied, XRGB16161616F and ARGB16161616F now show
-the same kind of wrong colors as XBGR16161616F instead of a black
-screen (their per-channel CRTC CRCs go from 0 to the R and B values of
-XBGR16161616F), on display pipes 0 and 1, and XBGR16161616F and
-XRGB8888 give the same CRCs as before. The run had KASAN and lockdep
-enabled and showed no reports.
-
-fp16 scanout is reported to work on DCE 8 and DCE 11.2 (4b6b7437b19d,
-fa63ed81705a). I have no DCE 8, 10, 11.2 or 12 hardware, so a test of
-XRGB16161616F on one of them would be welcome.
-
-I used an AI coding assistant (Claude Code) for this patch. It wrote
-the code, the commit message and a draft of these notes, and wrote and
-ran the test scripts on my hardware. I reviewed the patch and the test
-results, and I am responsible for it.
-
-[1] https://lore.kernel.org/amd-gfx/20261212-dce11-64bpp-v1-0-ffb9ccb42dd4@etsu.edu/
-[2] https://lore.kernel.org/amd-gfx/sashiko-outbox-265804@kernel.org/
----
- drivers/gpu/drm/amd/display/dc/basics/dce_calcs.c         | 2 ++
- drivers/gpu/drm/amd/display/dc/dce/dce_mem_input.c        | 2 +-
- drivers/gpu/drm/amd/display/dc/hwss/dce110/dce110_hwseq.c | 1 +
- 3 files changed, 4 insertions(+), 1 deletion(-)
-
-diff --git a/drivers/gpu/drm/amd/display/dc/basics/dce_calcs.c b/drivers/gpu/drm/amd/display/dc/basics/dce_calcs.c
-index 1ff1a6c23c65..0ae2a471eb5c 100644
---- a/drivers/gpu/drm/amd/display/dc/basics/dce_calcs.c
-+++ b/drivers/gpu/drm/amd/display/dc/basics/dce_calcs.c
-@@ -2863,6 +2863,7 @@ static void populate_initial_data(
- 			break;
- 		case SURFACE_PIXEL_FORMAT_GRPH_ARGB16161616:
- 		case SURFACE_PIXEL_FORMAT_GRPH_ABGR16161616:
-+		case SURFACE_PIXEL_FORMAT_GRPH_ARGB16161616F:
- 		case SURFACE_PIXEL_FORMAT_GRPH_ABGR16161616F:
- 			data->bytes_per_pixel[num_displays + 4] = 8;
- 			break;
-@@ -2968,6 +2969,7 @@ static void populate_initial_data(
- 				break;
- 			case SURFACE_PIXEL_FORMAT_GRPH_ARGB16161616:
- 			case SURFACE_PIXEL_FORMAT_GRPH_ABGR16161616:
-+			case SURFACE_PIXEL_FORMAT_GRPH_ARGB16161616F:
- 			case SURFACE_PIXEL_FORMAT_GRPH_ABGR16161616F:
- 				data->bytes_per_pixel[num_displays + 4] = 8;
- 				break;
-diff --git a/drivers/gpu/drm/amd/display/dc/dce/dce_mem_input.c b/drivers/gpu/drm/amd/display/dc/dce/dce_mem_input.c
-index 4f1b8b2750d9..290ffc8f0d37 100644
---- a/drivers/gpu/drm/amd/display/dc/dce/dce_mem_input.c
-+++ b/drivers/gpu/drm/amd/display/dc/dce/dce_mem_input.c
-@@ -618,11 +618,11 @@ static void program_grph_pixel_format(
- 		grph_depth = 2;
- 		grph_format = 1;
- 		break;
-+	case SURFACE_PIXEL_FORMAT_GRPH_ARGB16161616F:
- 	case SURFACE_PIXEL_FORMAT_GRPH_ABGR16161616F:
- 		sign = 1;
- 		floating = 1;
- 		fallthrough;
--	case SURFACE_PIXEL_FORMAT_GRPH_ARGB16161616F: /* shouldn't this get float too? */
- 	case SURFACE_PIXEL_FORMAT_GRPH_ARGB16161616:
- 	case SURFACE_PIXEL_FORMAT_GRPH_ABGR16161616:
- 		grph_depth = 3;
-diff --git a/drivers/gpu/drm/amd/display/dc/hwss/dce110/dce110_hwseq.c b/drivers/gpu/drm/amd/display/dc/hwss/dce110/dce110_hwseq.c
-index 3db6a408129d..9d88aad44f81 100644
---- a/drivers/gpu/drm/amd/display/dc/hwss/dce110/dce110_hwseq.c
-+++ b/drivers/gpu/drm/amd/display/dc/hwss/dce110/dce110_hwseq.c
-@@ -280,6 +280,7 @@ static void dce110_prescale_params(struct ipp_prescale_params *prescale_params,
- 		break;
- 	case SURFACE_PIXEL_FORMAT_GRPH_ARGB16161616:
- 	case SURFACE_PIXEL_FORMAT_GRPH_ABGR16161616:
-+	case SURFACE_PIXEL_FORMAT_GRPH_ARGB16161616F:
- 	case SURFACE_PIXEL_FORMAT_GRPH_ABGR16161616F:
- 		prescale_params->scale = 0x2000;
- 		break;
+diff --git a/drivers/net/ppp/ppp_generic.c b/drivers/net/ppp/ppp_generic.c
+index 29847dc4b..d722f0442 100644
+--- a/drivers/net/ppp/ppp_generic.c
++++ b/drivers/net/ppp/ppp_generic.c
+@@ -3092,11 +3092,16 @@ ppp_unregister_channel(struct ppp_channel *chan)
+ 
+ 	chan->ppp = NULL;
+ 
++	spin_lock(&pch->upl);
++	pch->file.dead = 1;
++	spin_unlock(&pch->upl);
++
+ 	/*
+ 	 * This ensures that we have returned from any calls into
+ 	 * the channel's start_xmit or ioctl routine before we proceed.
+ 	 */
+-	ppp_disconnect_channel(pch);
++	if (ppp_disconnect_channel(pch))
++		synchronize_net();
+ 	mutex_lock(&pch->chan_sem);
+ 	spin_lock_bh(&pch->downl);
+ 	pch->chan = NULL;
+@@ -3110,7 +3115,6 @@ ppp_unregister_channel(struct ppp_channel *chan)
+ 
+ 	ppp_unbridge_channels(pch);
+ 
+-	pch->file.dead = 1;
+ 	wake_up_interruptible(&pch->file.rwait);
+ 
+ 	ppp_release_channel(pch);
+@@ -3603,6 +3607,9 @@ ppp_connect_channel(struct channel *pch, int unit)
+ 		goto out;
+ 	dev = netdev_from_priv(ppp);
+ 	spin_lock(&pch->upl);
++	ret = -ENOTCONN;
++	if (pch->file.dead)
++		goto outl;
+ 	ret = -EINVAL;
+ 	if (rcu_dereference_protected(pch->ppp, lockdep_is_held(&pch->upl)) ||
+ 	    rcu_dereference_protected(pch->bridge, lockdep_is_held(&pch->upl)))
+@@ -3652,7 +3659,6 @@ ppp_disconnect_channel(struct channel *pch)
+ 
+ 	spin_lock(&pch->upl);
+ 	ppp = rcu_replace_pointer(pch->ppp, NULL, lockdep_is_held(&pch->upl));
+-	spin_unlock(&pch->upl);
+ 	if (ppp) {
+ 		/* remove it from the ppp unit's list */
+ 		ppp_lock(ppp);
+@@ -3660,6 +3666,9 @@ ppp_disconnect_channel(struct channel *pch)
+ 		if (--ppp->n_channels == 0)
+ 			wake_up_interruptible(&ppp->file.rwait);
+ 		ppp_unlock(ppp);
++	}
++	spin_unlock(&pch->upl);
++	if (ppp) {
+ 		synchronize_net();
+ 		ppp_release_interface(ppp);
+ 		err = 0;
 
 ---
-base-commit: 64181d5f84b51a3f80b7667ae468891de18a5eb9
-change-id: 20261212-dce-argb16161616f-639ac59243ea
+base-commit: 651456dcd86b1c066076ab895490e8557e2dcf9e
+change-id: 20261213-ppp-fix-unregister-connect-race-0ba40e8cb792
+
+Best regards,
+--  
+Slava Birin <slavabirin1@yandex.ru>
 
