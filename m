@@ -1,69 +1,70 @@
 From: Venkat Yadlapati <venkat.yadlapati@yahoo.com>
-Date: Sun, 13 Dec 2026 14:03:11 +0530
-Subject: [PATCH 2/2] media: mediatek: vcodec: Fix the first job after the
- H.264 header
+Date: Sun, 13 Dec 2026 14:03:13 +0530
+Subject: [PATCH] Bluetooth: hci_sync: Check the command support of Read
+ Sync Train Params
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261213-aries-vcodec-fixes-v1-2-912e71c0e397@yahoo.com>
-References: <20261213-aries-vcodec-fixes-v1-0-912e71c0e397@yahoo.com>
-In-Reply-To: <20261213-aries-vcodec-fixes-v1-0-912e71c0e397@yahoo.com>
-To: Tiffany Lin <tiffany.lin@mediatek.com>, 
- Andrew-CT Chen <andrew-ct.chen@mediatek.com>, 
- Yunfei Dong <yunfei.dong@mediatek.com>, 
- Mauro Carvalho Chehab <mchehab@kernel.org>, 
- Matthias Brugger <matthias.bgg@gmail.com>, 
- AngeloGioacchino Del Regno <angelogioacchino.delregno@collabora.com>, 
- Hans Verkuil <hverkuil@kernel.org>, 
- Alexandre Courbot <acourbot@chromium.org>
-Cc: Mauro Carvalho Chehab <mchehab+huawei@kernel.org>, 
- linux-media@vger.kernel.org, linux-kernel@vger.kernel.org, 
- linux-arm-kernel@lists.infradead.org, linux-mediatek@lists.infradead.org, 
- phone-devel@vger.kernel.org, Venkat Yadlapati <venkat.yadlapati@yahoo.com>
+Message-Id: <20261213-aries-hci-sync-v1-1-1f5db1ab4b48@yahoo.com>
+X-B4-Tracking: v=1; b=H4sIAAAAAAAC/6tWKk4tykwtVrJSqFYqSi3LLM7MzwNyDHUUlJIzE
+ vPSU3UzU4B8JSMDIzNDI0Nj3USQct2M5Ezd4sq8ZF2TFPPENItEUyMjA2MloKaCotS0zAqwgdG
+ xEH5xaVJWanIJyBSl2loAQ9KiW3IAAAA=
+X-Change-ID: 20261213-aries-hci-sync-4d7af8a52203
+To: Marcel Holtmann <marcel@holtmann.org>, 
+ Luiz Augusto von Dentz <luiz.dentz@gmail.com>
+Cc: linux-bluetooth@vger.kernel.org, phone-devel@vger.kernel.org, 
+ Venkat Yadlapati <venkat.yadlapati@yahoo.com>
 X-Mailer: b4 0.15.2
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1797150789; l=1542;
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1797150792; l=1660;
  i=venkat.yadlapati@yahoo.com; s=20261023; h=from:subject:message-id;
- bh=6/dEoFfXkIkgPfSg3eax0VAM6UuYZ79lyu8cB21kIeY=;
- b=Hrt/hCD4kmlmVxaVBI5qYG0rq61PTILoqul57GkSvHXzIApLKs3qqGUS1xW/zByUT7goOyWCZ
- VGRLUJdWMqbBFovRyBSB59hJd3XeuQkhtZm2/Ep1F68b2EAJoPMbVDx
+ bh=K1UMCOJIdDsmIIKc66l73DiK2nEw8zsffPqysX4q4IY=;
+ b=UhYzR0l4JDDIgC6Tm4zKs0S+0EomZkhuy6tKSdR6qjgmwqW7HSA6fmt6OXFZeHCcq86jbCwzX
+ OP6FDe4kOLVAkVkJtDOdxRfDBuc1TzlmRpi49pmLcjZB8Yblfsj0xtK
 X-Developer-Key: i=venkat.yadlapati@yahoo.com; a=ed25519;
  pk=e8KStCtEMvUP1Se/riB/KVnDAQFEVR2Dw2PcuA8/eME=
 X-Endpoint-Received: by B4 Relay for venkat.yadlapati@yahoo.com/20261023 with auth_id=1303
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-When the H.264 header is encoded at the start of the first job, the job
-is queued without applying the parameter changes of its source buffer,
-and it is queued even when encoding the header failed.
+HCI_OP_READ_SYNC_TRAIN_PARAMS is sent whenever the controller reports
+the Synchronization Train LMP feature. Some controllers, such as the
+one of the MediaTek MT6983 connectivity subsystem, report the feature
+but not the command, and fail it: the initialization then fails and the
+controller can't be used.
 
-Finish the job when the header fails, and otherwise continue with the
-parameter changes as for the other jobs.
+Also check the Supported Commands bit of the command (octet 31, bit 7),
+as done for the other optional commands.
 
-Fixes: 4e855a6efa54 ("[media] vcodec: mediatek: Add Mediatek V4L2 Video Encoder Driver")
 Signed-off-by: Venkat Yadlapati <venkat.yadlapati@yahoo.com>
 ---
- drivers/media/platform/mediatek/vcodec/encoder/mtk_vcodec_enc.c | 8 +++-----
- 1 file changed, 3 insertions(+), 5 deletions(-)
+The Bluetooth controller of the MediaTek MT6983 connectivity subsystem
+reports the Synchronization Train feature but not the command, and fails
+it, which fails the initialization.
 
-diff --git a/drivers/media/platform/mediatek/vcodec/encoder/mtk_vcodec_enc.c b/drivers/media/platform/mediatek/vcodec/encoder/mtk_vcodec_enc.c
-index f7e3fbe875d5..52ffd5a85f55 100644
---- a/drivers/media/platform/mediatek/vcodec/encoder/mtk_vcodec_enc.c
-+++ b/drivers/media/platform/mediatek/vcodec/encoder/mtk_vcodec_enc.c
-@@ -1200,11 +1200,9 @@ static void m2mops_venc_device_run(void *priv)
+I used an LLM-based coding assistant to help write and split this patch.
+I reviewed every change and tested it on the OnePlus Pad.
+---
+ net/bluetooth/hci_sync.c | 2 +-
+ 1 file changed, 1 insertion(+), 1 deletion(-)
+
+diff --git a/net/bluetooth/hci_sync.c b/net/bluetooth/hci_sync.c
+index ece4d8e44713..56eb51032f3f 100644
+--- a/net/bluetooth/hci_sync.c
++++ b/net/bluetooth/hci_sync.c
+@@ -5554,7 +5554,7 @@ static int hci_get_mws_transport_config_sync(struct hci_dev *hdev)
+ /* Check for Synchronization Train support */
+ static int hci_read_sync_train_params_sync(struct hci_dev *hdev)
  {
- 	struct mtk_vcodec_enc_ctx *ctx = priv;
+-	if (!lmp_sync_train_capable(hdev))
++	if (!lmp_sync_train_capable(hdev) || !(hdev->commands[31] & 0x80))
+ 		return 0;
  
--	if ((ctx->q_data[MTK_Q_DATA_DST].fmt->fourcc == V4L2_PIX_FMT_H264) &&
--	    (ctx->state != MTK_STATE_HEADER)) {
--		/* encode h264 sps/pps header */
--		mtk_venc_encode_header(ctx);
--		queue_work(ctx->dev->encode_workqueue, &ctx->encode_work);
-+	if (ctx->q_data[MTK_Q_DATA_DST].fmt->fourcc == V4L2_PIX_FMT_H264 &&
-+	    ctx->state != MTK_STATE_HEADER && mtk_venc_encode_header(ctx)) {
-+		v4l2_m2m_job_finish(ctx->dev->m2m_dev_enc, ctx->m2m_ctx);
- 		return;
- 	}
- 
+ 	return __hci_cmd_sync_status(hdev, HCI_OP_READ_SYNC_TRAIN_PARAMS,
 
--- 
-2.56.1
+---
+base-commit: b9e6e52465c9671bf006314041a9f8fd5277f9b1
+change-id: 20261213-aries-hci-sync-4d7af8a52203
+
+Best regards,
+--  
+Venkat Yadlapati <venkat.yadlapati@yahoo.com>
 
