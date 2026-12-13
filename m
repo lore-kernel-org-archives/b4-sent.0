@@ -1,15 +1,13 @@
 From: Felix Marti <felixmarti@microsoft.com>
-Subject: [PATCH net 0/2] net: mctp: test: fix RCU usage and gateway test
- teardown
-Date: Sun, 13 Dec 2026 13:21:52 +0100
-Message-Id: <20261213-net-mctp-test-fixes-v1-0-7e1c1cc87e23@microsoft.com>
+Date: Sun, 13 Dec 2026 13:21:53 +0100
+Subject: [PATCH net 1/2] net: mctp: test: take mctp_dev references with
+ mctp_dev_hold()
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-X-B4-Tracking: v=1; b=H4sIAAAAAAAA/yWMQQ6CQAxFr0K6tgkzggavYlho6WBNHMm0EBPC3
- am6fO/n/RWUi7DCpVqh8CIq7+wQDhXQ45ZHRhmcIdbxFGI4YmbDF9mExmqY5MOKIRF1Q1Onc9u
- Bl1Ph3+DhFTyA/i91vj+Z7PsH27YDHSokvXwAAAA=
-X-Change-ID: 20261213-net-mctp-test-fixes-1fcc9d40f759
+Message-Id: <20261213-net-mctp-test-fixes-v1-1-7e1c1cc87e23@microsoft.com>
+References: <20261213-net-mctp-test-fixes-v1-0-7e1c1cc87e23@microsoft.com>
+In-Reply-To: <20261213-net-mctp-test-fixes-v1-0-7e1c1cc87e23@microsoft.com>
 To: Jeremy Kerr <jk@codeconstruct.com.au>, 
  Matt Johnston <matt@codeconstruct.com.au>, 
  "David S. Miller" <davem@davemloft.net>, Eric Dumazet <edumazet@kernel.org>, 
@@ -17,62 +15,77 @@ To: Jeremy Kerr <jk@codeconstruct.com.au>,
 Cc: Willem de Bruijn <willemb@google.com>, Simon Horman <horms@kernel.org>, 
  netdev@vger.kernel.org, Felix Marti <felixmarti@microsoft.com>
 X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1797164514; l=2073;
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1797164514; l=2498;
  i=felixmarti@microsoft.com; s=20261211; h=from:subject:message-id;
- bh=JHOJh7ZBlUYOwcuiYEcgftpFA0cwHxeRk6ThFcuAizA=;
- b=KsHB8/NOir5u75D4CGNyUc3XksHBccAs5Df8ncRJynIRqFGJl1xBYlU0HvgDZzRM3vHFxMFms
- iGvKG6XZib2C3ktKG9+bPn2FtKJidiOR11WZ7Sh2u3/qOPrf07mp26P
+ bh=AlRvC90TVceTeZKFMg+UijKaBU6v1fvDJxEuojWugik=;
+ b=mn3Q7yXAMPE69pGOtDVgC8GTyR8GBa99U9S9sVCgu0ynqVaQhyuHKuD1AsWMlO5Sky/2u9Ja/
+ txtQkwwBsIlAZ4DHDAeAB4o9wBVJvCx/RzfoA1VxZQ+57vs9Orqo9wb
 X-Developer-Key: i=felixmarti@microsoft.com; a=ed25519;
  pk=hM3A8+GJsEIu770/9ZWbWxHKcxd9MHxxBWFymiHoSWg=
 X-Endpoint-Received: by B4 Relay for felixmarti@microsoft.com/20261211 with auth_id=1850
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-Two fixes for the MCTP KUnit tests.
+mctp_test_dst_setup() and mctp_test_route_gw_output() take a reference
+on a test device's mctp_dev by calling __mctp_dev_get(). They do this
+without holding rcu_read_lock(), which __mctp_dev_get() requires. With
+CONFIG_PROVE_LOCKING, the first test that uses the helper triggers:
 
-Patch 1 fixes a "suspicious RCU usage" warning seen when the route
-tests first run with PROVE_LOCKING. Two test paths call
-__mctp_dev_get() without rcu_read_lock(), only to take a reference on an
-mctp_dev that the test already owns; they now use mctp_dev_hold().
+  WARNING: suspicious RCU usage
+  net/mctp/device.c:32 suspicious rcu_dereference_check() usage!
+  ...
+   __mctp_dev_get from mctp_test_dst_setup+0x64/0x110
+   mctp_test_dst_setup from mctp_test_fragment+0xb4/0x6a0
 
-Patch 2 fixes teardown of the gateway output test. The test never
-destroyed its device, which kept header_ops pointing at the test's
-stack after it returned. It also listed a stack-allocated neighbour on
-the global list without neigh_lock, where a concurrent neighbour
-removal could free it, and did not wait for an RCU grace period before
-returning.
+Both callers reach the same rcu_dereference() in __mctp_dev_get(). Once
+the first caller triggers the warning, that site does not report the
+gateway caller separately.
 
-The test helpers that insert routes, mctp_test_create_route_direct()
-and mctp_test_create_route_gw(), also add to the route list without
-RTNL. This series does not change them.
+The test fixture already owns a reference to dev->mdev, so no lookup is
+needed. Take the destination's reference directly with
+mctp_dev_hold(); mctp_dst_release() is unchanged.
 
-Testing, on net (035e85510185):
-- MCTP KUnit: 94/94 on ARM with PROVE_LOCKING and on UML with KASAN and
-  PROVE_LOCKING, both with NET_DEV_REFCNT_TRACKER. Neither run reported
-  an RCU warning, lockdep splat or KASAN error.
-- Without the series, the ARM run reports the RCU warning from
-  mctp_test_dst_setup(). Reverting either half of patch 1 alone brings
-  the warning back at that caller.
-- A temporary probe at the end of the gateway test counted the
-  registered mctptest netdevs: 1 without patch 2, 0 with it.
-- GCC and Clang W=1 builds of net/mctp after each patch, and sparse
-  (C=2) on net/mctp: no diagnostics.
+Found while running the MCTP KUnit tests with PROVE_LOCKING for an
+unrelated series. On net, all 94 MCTP KUnit tests passed without an RCU
+warning on ARM with PROVE_LOCKING and on UML with KASAN and
+PROVE_LOCKING. Reverting either change alone on ARM restored the
+warning at that caller; all 94 tests still passed. GitHub Copilot
+helped draft the code and changelog, and I reviewed them.
 
-GitHub Copilot helped draft both patches and this cover letter, and I
-reviewed them.
-
+Fixes: 269936db5eb3 ("net: mctp: separate routing database from routing operations")
+Fixes: 48e1736e5dc1 ("net: mctp: test: Add tests for gateway routes")
+Signed-off-by: Felix Marti <felixmarti@microsoft.com>
 ---
-Felix Marti (2):
-      net: mctp: test: take mctp_dev references with mctp_dev_hold()
-      net: mctp: test: fix gateway output test teardown
+ net/mctp/test/route-test.c | 2 +-
+ net/mctp/test/utils.c      | 2 +-
+ 2 files changed, 2 insertions(+), 2 deletions(-)
 
- net/mctp/test/route-test.c | 58 ++++++++++++++++++++++++++++++++--------------
- net/mctp/test/utils.c      |  2 +-
- 2 files changed, 42 insertions(+), 18 deletions(-)
----
-base-commit: 035e8551018552be3eb2fd78c886a0f09d24363e
-change-id: 20261213-net-mctp-test-fixes-1fcc9d40f759
+diff --git a/net/mctp/test/route-test.c b/net/mctp/test/route-test.c
+index f05f75bf93e0..105ff847547a 100644
+--- a/net/mctp/test/route-test.c
++++ b/net/mctp/test/route-test.c
+@@ -1372,7 +1372,7 @@ static void mctp_test_route_gw_output(struct kunit *test)
+ 	dev->ndev->header_ops = &ops;
+ 
+ 	dst.dev = dev->mdev;
+-	__mctp_dev_get(dst.dev->dev);
++	mctp_dev_hold(dst.dev);
+ 	dst.mtu = 68;
+ 	dst.nexthop = 9;
+ 
+diff --git a/net/mctp/test/utils.c b/net/mctp/test/utils.c
+index 6b131084a249..9c05660646d4 100644
+--- a/net/mctp/test/utils.c
++++ b/net/mctp/test/utils.c
+@@ -198,7 +198,7 @@ void mctp_test_dst_setup(struct kunit *test, struct mctp_dst *dst,
+ 	memset(dst, 0, sizeof(*dst));
+ 
+ 	dst->dev = dev->mdev;
+-	__mctp_dev_get(dst->dev->dev);
++	mctp_dev_hold(dst->dev);
+ 	dst->mtu = mtu;
+ 	dst->output = mctp_test_dst_output;
+ 	dst->saddr = MCTP_ADDR_NULL;
 
-Best regards,
---  
-Felix Marti <felixmarti@microsoft.com>
+-- 
+Git-157)
 
