@@ -1,11 +1,11 @@
 From: Jonathan Bastari Thamrin <thamrinjonathan@gmail.com>
-Date: Sun, 13 Dec 2026 10:06:22 +0700
-Subject: =?utf-8?q?=5BPATCH_net_v2_1/2=5D_vsock/virtio=3A_account_TX_skbs?=
- =?utf-8?q?_to_the_sender=E2=80=99s_memcg?=
+Date: Sun, 13 Dec 2026 10:06:23 +0700
+Subject: [PATCH net v2 2/2] vhost/vsock: account guest TX skbs to the
+ device owner's memcg
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
-Content-Transfer-Encoding: 8bit
-Message-Id: <20261213-vsock-l2-v2-1-90822a0ee463@gmail.com>
+Content-Transfer-Encoding: 7bit
+Message-Id: <20261213-vsock-l2-v2-2-90822a0ee463@gmail.com>
 References: <20261213-vsock-l2-v2-0-90822a0ee463@gmail.com>
 In-Reply-To: <20261213-vsock-l2-v2-0-90822a0ee463@gmail.com>
 To: Stefan Hajnoczi <stefanha@redhat.com>, 
@@ -22,58 +22,53 @@ Cc: virtualization@lists.linux.dev, kvm@vger.kernel.org,
  Jonathan Bastari Thamrin <thamrinjonathan@gmail.com>, 
  stable@vger.kernel.org
 X-Mailer: b4 0.14.3
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1797131191; l=2110;
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1797131191; l=1769;
  i=thamrinjonathan@gmail.com; s=20261102; h=from:subject:message-id;
- bh=apePrzES6aFfHFw/AvNfA89T+ITR119pyE2YYicI5YI=;
- b=HMuj6Ejh0mNGy+zFsH0janW2R4+b6ZirXfJ3O1lwxfKSZ7CPGldeYftjD/zo0qxmV99ZYmkC7
- e5d03U4gDVxCc0apQzXXzzv50h8Ib5l+jg8bL/6GHqkrOSqpI57Dwu7
+ bh=sxG8kuD+Ir9sZ6NcCa60zUcQ4rR/6Z8k5i2Ey5SPWQ4=;
+ b=IaHCSu8OJJuno/33dwNNESyyheje4CpmuICX5A12sdoaYYB6zAnrwJK9BolGeuJ+JzZ5+Fcvu
+ Lvf5xfNDaa1A8DjhhviQ+H9Q47X03wmg3e8G8KvUQFNmzFnP3OZ+qoW
 X-Developer-Key: i=thamrinjonathan@gmail.com; a=ed25519;
  pk=mr0q5PZVaUIrv8WvTxIfK7QVcAiRSYI8hOByBQL1ZRo=
 X-Endpoint-Received: by B4 Relay for thamrinjonathan@gmail.com/20261102 with auth_id=1383
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-virtio_transport_alloc_skb() allocates every packet with GFP_KERNEL, so
-the memory is not accounted to any memory cgroup. A socket's receive
-buffer can be raised to VIRTIO_VSOCK_MAX_BUF_SIZE (4 GiB - 1) with
-SO_VM_SOCKETS_BUFFER_SIZE, which needs no privilege, and the sender can
-keep sending until the buffer is full. If the receiver never reads, the
-queued skbs stay in kernel memory which the sender's cgroup never sees,
-so an unprivileged task can hold far more memory than its memory.max
-allows.
+vhost_vsock_alloc_skb() allocates the skb for every packet the guest
+sends with GFP_KERNEL. These skbs stay on the host socket's rx_queue
+until the host application reads them, limited only by the receiver's
+buf_alloc, and are not charged to any memcg.
 
-Allocate using GFP_KERNEL_ACCOUNT instead, so the memory is accounted to
-the sending task's cgroup and limited by it, as AF_UNIX and pipe buffers
-already do. This fix doesn't add a cap so a task without a memcg limit
-could still queue up to the buffer size per direction.
+Allocate them with GFP_KERNEL_ACCOUNT. The allocation runs in the vhost
+worker, which belongs to the device owner, so the memory is charged to
+the owner's memcg (usually the VMM), matching the TX side change in the
+previous patch.
 
-Only packets that carry payload are charged. Control packets (credit
-update, shutdown, reset, response) have none, and failing them at the
-memcg limit could stall a sender waiting for credit or leave a
-connection half-open.
+As in the previous patch, only packets that carry payload are charged,
+so a guest's control packets are never dropped because the owner's
+memcg is full.
 
-This issue was found with the help of Claude Code and confirmed with a
-reproducer.
-
-Fixes: 06a8fc78367d ("VSOCK: Introduce virtio_vsock_common.ko")
+Fixes: 433fc58e6bf2 ("VSOCK: Introduce vhost_vsock.ko")
 Cc: stable@vger.kernel.org
+Reported-by: Bobby Eshleman <bobbyeshleman@meta.com>
+Closes: https://lore.kernel.org/all/axyPnjL3LdXPtPBz@devvm29614.prn0.facebook.com/
 Signed-off-by: Jonathan Bastari Thamrin <thamrinjonathan@gmail.com>
 ---
- net/vmw_vsock/virtio_transport_common.c | 6 +++++-
- 1 file changed, 5 insertions(+), 1 deletion(-)
+ drivers/vhost/vsock.c | 7 +++++--
+ 1 file changed, 5 insertions(+), 2 deletions(-)
 
-diff --git a/net/vmw_vsock/virtio_transport_common.c b/net/vmw_vsock/virtio_transport_common.c
-index 1e762a480df49..3c844ebf31db4 100644
---- a/net/vmw_vsock/virtio_transport_common.c
-+++ b/net/vmw_vsock/virtio_transport_common.c
-@@ -227,7 +227,11 @@ static struct sk_buff *virtio_transport_alloc_skb(struct virtio_vsock_pkt_info *
- 	if (!zcopy)
- 		skb_len += payload_len;
+diff --git a/drivers/vhost/vsock.c b/drivers/vhost/vsock.c
+index 88a310390eb0a..9e6a960fb1924 100644
+--- a/drivers/vhost/vsock.c
++++ b/drivers/vhost/vsock.c
+@@ -393,8 +393,11 @@ vhost_vsock_alloc_skb(struct vhost_virtqueue *vq,
+ 	if (payload_len > len - sizeof(hdr))
+ 		return NULL;
  
--	skb = virtio_vsock_alloc_skb(skb_len, GFP_KERNEL);
-+	/* Only charge packets that carry payload. Control packets (credit
-+	 * update, shutdown, reset) must not fail because the memcg is full.
+-	/* Allocate only for the payload declared in the header. */
+-	skb = virtio_vsock_alloc_skb(payload_len + sizeof(hdr), GFP_KERNEL);
++	/* Allocate only for the payload declared in the header, and only
++	 * charge packets that carry payload, as on the TX side.
 +	 */
-+	skb = virtio_vsock_alloc_skb(skb_len,
++	skb = virtio_vsock_alloc_skb(payload_len + sizeof(hdr),
 +				     payload_len ? GFP_KERNEL_ACCOUNT : GFP_KERNEL);
  	if (!skb)
  		return NULL;
