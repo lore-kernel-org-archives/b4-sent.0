@@ -1,11 +1,11 @@
 From: Jonathan Bastari Thamrin <thamrinjonathan@gmail.com>
-Date: Tue, 15 Dec 2026 00:36:01 +0700
-Subject: [PATCH net v3 2/4] vsock/virtio: charge the skb built by receive
- queue collapse
+Date: Tue, 15 Dec 2026 00:36:02 +0700
+Subject: [PATCH net v3 3/4] vhost/vsock: charge the TX worker's allocations
+ to the owner in kthread mode
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261215-vsock-l2-v3-2-5baf349c006b@gmail.com>
+Message-Id: <20261215-vsock-l2-v3-3-5baf349c006b@gmail.com>
 References: <20261215-vsock-l2-v3-0-5baf349c006b@gmail.com>
 In-Reply-To: <20261215-vsock-l2-v3-0-5baf349c006b@gmail.com>
 To: Stefan Hajnoczi <stefanha@redhat.com>, 
@@ -22,67 +22,89 @@ Cc: Claudio Imbrenda <imbrenda@linux.ibm.com>, Cindy Lu <lulu@redhat.com>,
  Jonathan Bastari Thamrin <thamrinjonathan@gmail.com>, 
  stable@vger.kernel.org
 X-Mailer: b4 0.14.3
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1797269778; l=2516;
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1797269778; l=2753;
  i=thamrinjonathan@gmail.com; s=20261102; h=from:subject:message-id;
- bh=tWGsn+GVzoj5eA8rdhVcX58j5Aq86Kgs+biu1gyLHmk=;
- b=7WPkEwYv4RbylfGJFkJU87deFlxUZVDsWofrXdthbMFfjf7HQswGJhFMT+8fn1P03ZiL+xYYn
- Z4oyXrq4WQBAyss+KGMQZbf5v9LNNHL2840i66pzay36c+JLM/oCmzM
+ bh=M6lkfqi83e8ANIb15voVDXiAr7qMBOCY7BwS+nw9Abk=;
+ b=AaG7EdL+t17XaXDgTcwyspejasrCokY6q3p8MlqlLLOlI6UDtW2nWWYA+PqbrFCLqdaSuPTiv
+ 2q/PghplPfvD4b199a0kv4oH9Q8n6o378rntfEu1AexntxC8387N9VK
 X-Developer-Key: i=thamrinjonathan@gmail.com; a=ed25519;
  pk=mr0q5PZVaUIrv8WvTxIfK7QVcAiRSYI8hOByBQL1ZRo=
 X-Endpoint-Received: by B4 Relay for thamrinjonathan@gmail.com/20261102 with auth_id=1383
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-virtio_transport_collapse_rx_queue() runs when a socket's receive queue
-reaches buf_alloc / SKB_TRUESIZE(0) skbs. It copies the data of small
-queued skbs into a new linear skb, allocated with GFP_KERNEL, and frees
-the originals. Now that queued data skbs are charged to a memcg, freeing
-them uncharges that memcg while the copy stays in memory uncharged.
+When the vhost device owner disables fork_owner with
+VHOST_SET_FORK_FROM_OWNER (CONFIG_VHOST_ENABLE_FORK_OWNER_CONTROL), the
+worker is a kthread that only borrows the owner's mm. Kernel threads
+have no objcg, so __GFP_ACCOUNT allocations made by the worker are not
+charged to any memcg. In the default vhost_task mode the worker is a
+thread of the owner and is charged like the owner.
 
-Allocate the copy with GFP_KERNEL_ACCOUNT, so it is charged to the
-context delivering the packet. For vhost that is the device owner, the
-same memcg the queued skbs from the guest are charged to. Loopback and
-the virtio guest driver deliver from a kworker, which has no memcg, so
-there the copy stays uncharged as before. That undercounts but doesn't
-get around the limit: collapse frees little more than room for the next
-packet, so the queue stays near its cap, mostly small charged skbs of at
-least SKB_TRUESIZE(0) each, while the copies hold at most the queued
-data, which credit limits to buf_alloc. So they can't grow past roughly
-what the same socket keeps charged.
+In vhost_vsock_handle_tx_kick(), when running in a kthread, take the
+owner's memcg from its mm and make it the active memcg for the duration
+of the handler, so allocations made while delivering guest packets
+(the skbs charged by the next patch, and receive queue collapse) are
+charged the same way in both modes.
 
-The allocation shouldn't reclaim hard or invoke the memcg OOM killer
-while holding the socket lock (and, for vhost, the vq mutex), so add
-__GFP_NORETRY and __GFP_NOWARN. If the allocation or the charge fails,
-collapse stops and the queue is left as it is, as when there is nothing
-to merge: the new packet is queued if it fits, or refused as before.
+Tested with a program that drives /dev/vhost-vsock as the guest, with
+fork_owner disabled: without this patch, 512 MB stayed queued on a host
+socket while memory.current of the owner's memcg stayed at 2 MB. With
+the series applied, memory.current follows the queue up to memory.max,
+as in vhost_task mode.
 
-Fixes: 2a12c05aef213 ("vsock/virtio: collapse receive queue under memory pressure")
+Fixes: 7d9896e9f6d0 ("vhost: Reintroduce kthread API and add mode selection")
 Cc: stable@vger.kernel.org
 Signed-off-by: Jonathan Bastari Thamrin <thamrinjonathan@gmail.com>
 ---
- net/vmw_vsock/virtio_transport_common.c | 9 ++++++++-
- 1 file changed, 8 insertions(+), 1 deletion(-)
+ drivers/vhost/vsock.c | 19 +++++++++++++++++++
+ 1 file changed, 19 insertions(+)
 
-diff --git a/net/vmw_vsock/virtio_transport_common.c b/net/vmw_vsock/virtio_transport_common.c
-index 198ddf6765dd1..cbd69fb8bf4fa 100644
---- a/net/vmw_vsock/virtio_transport_common.c
-+++ b/net/vmw_vsock/virtio_transport_common.c
-@@ -541,8 +541,15 @@ virtio_transport_collapse_rx_queue(struct virtio_vsock_sock *vvs,
- 				goto next;
- 			}
+diff --git a/drivers/vhost/vsock.c b/drivers/vhost/vsock.c
+index 88a310390eb0a..9948cd2314c7a 100644
+--- a/drivers/vhost/vsock.c
++++ b/drivers/vhost/vsock.c
+@@ -15,6 +15,8 @@
+ #include <linux/virtio_vsock.h>
+ #include <linux/vhost.h>
+ #include <linux/hashtable.h>
++#include <linux/memcontrol.h>
++#include <linux/sched/mm.h>
  
-+			/* The merged skb replaces charged ones, so charge it
-+			 * too, to the context delivering the packet (for vhost,
-+			 * the device owner). Failing is fine: the queue is
-+			 * just left as it is.
-+			 */
- 			new_skb = virtio_vsock_alloc_linear_skb(alloc_size +
--					VIRTIO_VSOCK_SKB_HEADROOM, GFP_KERNEL);
-+					VIRTIO_VSOCK_SKB_HEADROOM,
-+					GFP_KERNEL_ACCOUNT | __GFP_NORETRY |
-+					__GFP_NOWARN);
- 			if (!new_skb)
- 				break;
+ #include <net/af_vsock.h>
+ #include "vhost.h"
+@@ -522,9 +524,21 @@ static void vhost_vsock_handle_tx_kick(struct vhost_work *work)
+ 						 dev);
+ 	int head, pkts = 0, total_len = 0;
+ 	unsigned int out, in;
++	struct mem_cgroup *memcg = NULL, *old_memcg = NULL;
++	bool kthread = current->flags & PF_KTHREAD;
+ 	struct sk_buff *skb;
+ 	bool added = false;
  
++	/* A kthread worker (fork_owner disabled) has no memcg of its own, so
++	 * charge the device owner explicitly, as the vhost_task worker is
++	 * charged implicitly. This covers the skbs allocated here and any
++	 * receive-queue collapse done while delivering them.
++	 */
++	if (kthread) {
++		memcg = get_mem_cgroup_from_mm(vsock->dev.mm);
++		old_memcg = set_active_memcg(memcg);
++	}
++
+ 	mutex_lock(&vq->mutex);
+ 
+ 	if (!vhost_vq_get_backend(vq))
+@@ -590,6 +604,11 @@ static void vhost_vsock_handle_tx_kick(struct vhost_work *work)
+ 
+ out:
+ 	mutex_unlock(&vq->mutex);
++
++	if (kthread) {
++		set_active_memcg(old_memcg);
++		mem_cgroup_put(memcg);
++	}
+ }
+ 
+ static void vhost_vsock_handle_rx_kick(struct vhost_work *work)
 
 -- 
 2.56.0
