@@ -1,251 +1,83 @@
-From: Yong Zhang <zy349931@163.com>
-Date: Mon, 14 Dec 2026 15:30:04 +0800
-Subject: [PATCH v10] ASoC: qcom: q6apm: keep the SPF readiness wait but do
- not log it
+From: Weidong Wang <weidongw@illinois.edu>
+Date: Mon, 14 Dec 2026 02:01:09 -0600
+Subject: [PATCH] fbdev: ssd1307fb: Free video memory with free_pages()
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261214-q6apm-silent-v10-1-e789227d7b18@163.com>
-X-B4-Tracking: v=1; b=H4sIAAAAAAAA/33Ny2rDMBCF4VcRs/YUjaWRLK/6HqULXcaNoLETO
- 5iW4Hcvyaou1NsD33/usMhcZYFe3WGWtS51GqFXpBsF+RTHD8FaoFfQ6tZRSxavLl7OuNRPGW8
- Yi03MHA0zQaPgMstQv569t/dGwakut2n+fuZX81j/Ca0GCZN0hXNMKbnulZx5ydMZHpnVHlGLh
- Jmti60JWtuwp3xEGQnbHEvSrrBks6f+iHokZC0lZC/ehz+v3RHtkLAMUjrvjBdr9zQc0YCERBR
- DcTkO/Itu2/YDNodQos4BAAA=
-X-Change-ID: 20261214-q6apm-silent-ad4b555a3551
-To: srini@kernel.org, broonie@kernel.org, andersson@kernel.org
-Cc: linux-kernel@vger.kernel.org, Yong Zhang <zy349931@163.com>
-X-Mailer: b4 0.14.3
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1797233404; l=9047;
- i=zy349931@163.com; s=20261214; h=from:subject:message-id;
- bh=Zb/jVbEa1B9l6oBRYAxy8GiLP8+w+L0RHdEfYIYSAGE=;
- b=r1M2BVyUSwjapDwA9kbJXeAjHFTdFNn7o+A97k8+bFeUDKeb9HzrygRmF0cRyzJI9qmPW/2qk
- Wr1tdUeqJ00Cv7TahC29xwe3+3fB08uIwKQtigm2FHxGaHg336A7X0t
-X-Developer-Key: i=zy349931@163.com; a=ed25519;
- pk=hK76ZUNMQCDoS1asHLzFDYD4z4nK3TOXKcb30dSPTVI=
-X-Endpoint-Received: by B4 Relay for zy349931@163.com/20261214 with auth_id=1867
+Message-Id: <20261214-kbug-l945-v1-1-28afbc3bc707@illinois.edu>
+X-B4-Tracking: v=1; b=H4sIAESiH2sC/yXM0QpAMBSA4VfRubayNTSvIhc2BweNNpOSdzdcf
+ vX3X+DREXqokgscHuRptRE8TcCMrR2QURcNIhMFF1yyWYeBLUrmrMi5RNV3WMoMYr857On8XnX
+ z2wc9odnfAdz3AzxqovltAAAA
+X-Change-ID: 20261214-kbug-l945-6514e9fde740
+To: Helge Deller <deller@gmx.de>
+Cc: Abdun Nihaal <nihaal@cse.iitm.ac.in>, 
+ Maxime Ripard <mripard@kernel.org>, linux-fbdev@vger.kernel.org, 
+ dri-devel@lists.freedesktop.org, Weidong Wang <weidongw@illinois.edu>
+X-Mailer: b4 0.16.0
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1797235268; l=2131;
+ i=weidongw@illinois.edu; s=20261108; h=from:subject:message-id;
+ bh=JPW+mvinzsFI4nQ7UTElvrmpf/g6rc5sa0WrwQDJSPo=;
+ b=uzYK6MPAs21KVTWis4TTGjhqxFVQ/i9dwKf7vUXVZkwF8c2kZ1gWG0biL2y2VM+NkGHuBD3/r
+ ewSBGqm/8VcA9ED27IPWAq4wTeMCOp8DBjL4556b90d2UYcXVf87QUR
+X-Developer-Key: i=weidongw@illinois.edu; a=ed25519;
+ pk=DR2S1xPEa5sELrWPfOpvUphJQ2VHC+MDc/wJavE/ifg=
+X-Endpoint-Received: by B4 Relay for weidongw@illinois.edu/20261108 with auth_id=1449
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-apm_probe() sends APM_CMD_GET_SPF_STATE and ignores the result.  That
-query is not dead code: it waits for the DSP's SPF service before the
-component and its DAIs are registered.  Boards that do not use q6prm,
-such as lemans-evk and monaco-evk, have no other readiness gate, and
-registering the DAIs early makes q6apm_dai_memory_map() fail with
--ETIMEDOUT or -EINVAL, which snd_soc_bind_card() does not retry.
+The video memory is allocated with __get_free_pages(), which returns a
+kernel virtual address, but the probe error path and ssd1307fb_remove()
+pass that address to __free_pages(), which expects a struct page. The
+page allocator then operates on framebuffer data as if it were a struct
+page, so the buffer is leaked or unrelated memory is corrupted.
 
-While the DSP is still booting, the wait can time out, and the timeout is
-logged as an error on every such boot.  Keep the wait, but log the
-timeout of this one boot-time query at debug level.  The query from
-q6apm_is_adsp_ready() still logs timeouts as errors, so a DSP that stops
-responding after boot is still reported.
+Use free_pages() with the virtual address instead.
 
-The reply to the probe-time query used to be dropped because the APR bus
-installed the service callback only after the probe returned.  That is
-fixed by "soc: qcom: apr: let drivers install their callback when
-ready"; with it, the query returns as soon as SPF answers and only the
-slow-boot case remains.
+Found by a static analysis tool.
 
-Fixes: 5477518b8a0e ("ASoC: qdsp6: audioreach: add q6apm support")
-Signed-off-by: Yong Zhang <zy349931@163.com>
+Fixes: facd94bc458a ("fbdev: ssd1307fb: Allocate page aligned video memory.")
+Fixes: 164312662ae9 ("fbdev: ssd1307fb: fix potential page leak in ssd1307fb_probe()")
+Signed-off-by: Weidong Wang <weidongw@illinois.edu>
 ---
-The probe-time query is not dead code: boards that do not use q6prm
-rely on it as the SPF readiness wait before the DAIs are registered.  Its
-reply is delivered once the APR bus installs the service callback during
-probe, which is the companion change "soc: qcom: apr: let drivers install
-their callback when ready".  Without that change the query times out, so
-the timeout of this one boot-time query is logged at debug level; the
-query from q6apm_is_adsp_ready() still reports timeouts as errors.
+The fix and the changelog were drafted with AI assistance (Claude Code,
+with a second review by OpenAI Codex), then reviewed by the submitter.
 
-The earlier polling variant was dropped: it stalls the boot when the
-callback is not installed and can exit before SPF is ready.
-
-This is the final revision unless a new code-level issue is found.
+Testing:
+- Compile-tested on x86_64 (allmodconfig, W=1):
+  drivers/video/fbdev/ssd1307fb.o; no new warnings.
+- checkpatch.pl --strict: no errors or warnings.
 ---
-Changes in v10:
-- EDITME: describe what is new in this series revision.
-- EDITME: use bulletpoints and terse descriptions.
-- Link to v9: https://lore.kernel.org/r/20261214-q6apm-silent-v9-1-111a9d6caf54@163.com
+ drivers/video/fbdev/ssd1307fb.c | 5 +++--
+ 1 file changed, 3 insertions(+), 2 deletions(-)
 
-Changes in v9:
-- EDITME: describe what is new in this series revision.
-- EDITME: use bulletpoints and terse descriptions.
-- Link to v8: https://lore.kernel.org/r/20261214-q6apm-silent-v8-1-dfed87637e44@163.com
-
-Changes in v8:
-- EDITME: describe what is new in this series revision.
-- EDITME: use bulletpoints and terse descriptions.
-- Link to v7: https://lore.kernel.org/r/20261214-q6apm-silent-v7-1-50ed9c7e7799@163.com
-
-Changes in v6:
-- EDITME: describe what is new in this series revision.
-- EDITME: use bulletpoints and terse descriptions.
-- Link to v5: https://lore.kernel.org/r/20261214-q6apm-silent-v5-1-2cadb06d5ec3@163.com
-
-Changes in v5:
-- EDITME: describe what is new in this series revision.
-- EDITME: use bulletpoints and terse descriptions.
-- Link to v4: https://lore.kernel.org/r/20261214-q6apm-silent-v4-1-c546a2390049@163.com
-
-Changes in v4:
-- EDITME: describe what is new in this series revision.
-- EDITME: use bulletpoints and terse descriptions.
-- Link to v3: https://lore.kernel.org/r/20261214-q6apm-silent-v3-1-be8d5cabbb68@163.com
----
- sound/soc/qcom/qdsp6/audioreach.c | 23 ++++++++++++++++++-----
- sound/soc/qcom/qdsp6/audioreach.h |  6 ++++++
- sound/soc/qcom/qdsp6/q6apm.c      | 39 +++++++++++++++++++++++++++------------
- 3 files changed, 51 insertions(+), 17 deletions(-)
-
-diff --git a/sound/soc/qcom/qdsp6/audioreach.c b/sound/soc/qcom/qdsp6/audioreach.c
-index b682a6a7e..078adef7f 100644
---- a/sound/soc/qcom/qdsp6/audioreach.c
-+++ b/sound/soc/qcom/qdsp6/audioreach.c
-@@ -590,10 +590,12 @@ void *audioreach_alloc_graph_pkt(struct q6apm *apm,
- }
- EXPORT_SYMBOL_GPL(audioreach_alloc_graph_pkt);
- 
--int audioreach_send_cmd_sync(struct device *dev, gpr_device_t *gdev,
--			     struct gpr_ibasic_rsp_result_t *result, struct mutex *cmd_lock,
--			     gpr_port_t *port, wait_queue_head_t *cmd_wait,
--			     struct gpr_pkt *pkt, uint32_t rsp_opcode)
-+int audioreach_send_cmd_sync_common(struct device *dev, gpr_device_t *gdev,
-+					   struct gpr_ibasic_rsp_result_t *result,
-+					   struct mutex *cmd_lock, gpr_port_t *port,
-+					   wait_queue_head_t *cmd_wait,
-+					   struct gpr_pkt *pkt, uint32_t rsp_opcode,
-+					   bool silent_timeout)
- {
- 
- 	struct gpr_hdr *hdr = &pkt->hdr;
-@@ -620,7 +622,10 @@ int audioreach_send_cmd_sync(struct device *dev, gpr_device_t *gdev,
- 		rc = wait_event_timeout(*cmd_wait, (result->opcode == hdr->opcode), 5 * HZ);
- 
- 	if (!rc) {
--		dev_err(dev, "CMD timeout for [%x] opcode\n", hdr->opcode);
-+		if (silent_timeout)
-+			dev_dbg(dev, "CMD timeout for [%x] opcode\n", hdr->opcode);
-+		else
-+			dev_err(dev, "CMD timeout for [%x] opcode\n", hdr->opcode);
- 		rc = -ETIMEDOUT;
- 	} else if (result->status > 0) {
- 		dev_err(dev, "DSP returned error[%x] %x\n", hdr->opcode, result->status);
-@@ -634,6 +639,14 @@ int audioreach_send_cmd_sync(struct device *dev, gpr_device_t *gdev,
- 	mutex_unlock(cmd_lock);
- 	return rc;
- }
-+int audioreach_send_cmd_sync(struct device *dev, gpr_device_t *gdev,
-+			     struct gpr_ibasic_rsp_result_t *result, struct mutex *cmd_lock,
-+			     gpr_port_t *port, wait_queue_head_t *cmd_wait,
-+			     struct gpr_pkt *pkt, uint32_t rsp_opcode)
-+{
-+	return audioreach_send_cmd_sync_common(dev, gdev, result, cmd_lock, port,
-+					       cmd_wait, pkt, rsp_opcode, false);
-+}
- EXPORT_SYMBOL_GPL(audioreach_send_cmd_sync);
- 
- int audioreach_graph_send_cmd_sync(struct q6apm_graph *graph, struct gpr_pkt *pkt,
-diff --git a/sound/soc/qcom/qdsp6/audioreach.h b/sound/soc/qcom/qdsp6/audioreach.h
-index 587f14ce7..fac562f43 100644
---- a/sound/soc/qcom/qdsp6/audioreach.h
-+++ b/sound/soc/qcom/qdsp6/audioreach.h
-@@ -1030,6 +1030,12 @@ int audioreach_send_cmd_sync(struct device *dev, gpr_device_t *gdev,
- 			     struct mutex *cmd_lock, gpr_port_t *port,
- 			     wait_queue_head_t *cmd_wait,
- 			     struct gpr_pkt *pkt, uint32_t rsp_opcode);
-+int audioreach_send_cmd_sync_common(struct device *dev, gpr_device_t *gdev,
-+				    struct gpr_ibasic_rsp_result_t *result,
-+				    struct mutex *cmd_lock, gpr_port_t *port,
-+				    wait_queue_head_t *cmd_wait,
-+				    struct gpr_pkt *pkt, uint32_t rsp_opcode,
-+				    bool silent_timeout);
- int audioreach_graph_send_cmd_sync(struct q6apm_graph *graph,
- 				   struct gpr_pkt *pkt,
- 				   uint32_t rsp_opcode);
-diff --git a/sound/soc/qcom/qdsp6/q6apm.c b/sound/soc/qcom/qdsp6/q6apm.c
-index 4cb597d73..b726af1b8 100644
---- a/sound/soc/qcom/qdsp6/q6apm.c
-+++ b/sound/soc/qcom/qdsp6/q6apm.c
-@@ -29,15 +29,22 @@ struct apm_graph_mgmt_cmd {
- 
- static struct q6apm *g_apm;
- 
--int q6apm_send_cmd_sync(struct q6apm *apm, struct gpr_pkt *pkt,
--			uint32_t rsp_opcode)
-+static int q6apm_send_cmd_sync_common(struct q6apm *apm, struct gpr_pkt *pkt,
-+				      uint32_t rsp_opcode, bool may_timeout)
- {
- 	gpr_device_t *gdev = apm->gdev;
- 
- 	pkt->hdr.dest_domain = audioreach_gpr_dest_domain(gdev);
- 
--	return audioreach_send_cmd_sync(&gdev->dev, gdev, &apm->result, &apm->lock,
--					NULL, &apm->wait, pkt, rsp_opcode);
-+	return audioreach_send_cmd_sync_common(&gdev->dev, gdev, &apm->result,
-+					      &apm->lock, NULL, &apm->wait, pkt,
-+					      rsp_opcode, may_timeout);
-+}
-+
-+int q6apm_send_cmd_sync(struct q6apm *apm, struct gpr_pkt *pkt,
-+			uint32_t rsp_opcode)
-+{
-+	return q6apm_send_cmd_sync_common(apm, pkt, rsp_opcode, false);
+diff --git a/drivers/video/fbdev/ssd1307fb.c b/drivers/video/fbdev/ssd1307fb.c
+index dbe5dc67e044..60068d9eb228 100644
+--- a/drivers/video/fbdev/ssd1307fb.c
++++ b/drivers/video/fbdev/ssd1307fb.c
+@@ -830,7 +830,7 @@ static int ssd1307fb_probe(struct i2c_client *client)
+ reset_oled_error:
+ 	fb_deferred_io_cleanup(info);
+ fb_defio_error:
+-	__free_pages(vmem, get_order(vmem_size));
++	free_pages((unsigned long)vmem, get_order(vmem_size));
+ fb_alloc_error:
+ 	framebuffer_release(info);
+ 	return ret;
+@@ -851,7 +851,8 @@ static void ssd1307fb_remove(struct i2c_client *client)
+ 	if (par->vbat_reg)
+ 		regulator_disable(par->vbat_reg);
+ 	fb_deferred_io_cleanup(info);
+-	__free_pages(__va(info->fix.smem_start), get_order(info->fix.smem_len));
++	free_pages((unsigned long)info->screen_buffer,
++		   get_order(info->fix.smem_len));
+ 	framebuffer_release(info);
  }
  
- static struct audioreach_graph *q6apm_get_audioreach_graph(struct q6apm *apm, uint32_t graph_id)
-@@ -142,24 +149,32 @@ static void q6apm_put_audioreach_graph(struct kref *ref)
- }
- 
- 
--static int q6apm_get_apm_state(struct q6apm *apm)
-+static int q6apm_get_apm_state(struct q6apm *apm, bool quiet)
- {
- 	struct gpr_pkt *pkt __free(kfree) = audioreach_alloc_apm_cmd_pkt(0,
- 								APM_CMD_GET_SPF_STATE, 0);
- 	if (IS_ERR(pkt))
- 		return PTR_ERR(pkt);
- 
--	q6apm_send_cmd_sync(apm, pkt, APM_CMD_RSP_GET_SPF_STATE);
--
--	return apm->state;
-+	/*
-+	 * This query also serves as a DSP readiness check, and the DSP may
-+	 * still be booting when it is sent; a timeout here is expected.
-+	 */
-+	return q6apm_send_cmd_sync_common(apm, pkt, APM_CMD_RSP_GET_SPF_STATE,
-+					  quiet);
- }
- 
- bool q6apm_is_adsp_ready(void)
- {
--	if (g_apm)
--		return q6apm_get_apm_state(g_apm);
-+	struct q6apm *apm = g_apm;
-+
-+	if (!apm)
-+		return false;
-+
-+	if (q6apm_get_apm_state(apm, false))
-+		return false;
- 
--	return false;
-+	return apm->state > 0;
- }
- EXPORT_SYMBOL_GPL(q6apm_is_adsp_ready);
- 
-@@ -906,7 +921,7 @@ static int apm_probe(gpr_device_t *gdev)
- 	dev_set_drvdata(dev, apm);
- 	g_apm = apm;
- 
--	q6apm_get_apm_state(apm);
-+	q6apm_get_apm_state(apm, true);
- 
- 	ret = snd_soc_register_component(dev, &q6apm_audio_component, NULL, 0);
- 	if (ret < 0) {
 
 ---
-base-commit: 09a36f3815fa2b8b490d085bd52abe1817fe9b25
-change-id: 20261214-q6apm-silent-ad4b555a3551
+base-commit: c9890c55ad375fc03b0ac54aa4b7b238fdc1c306
+change-id: 20261214-kbug-l945-6514e9fde740
 
 Best regards,
--- 
-Yong Zhang <zy349931@163.com>
+--  
+Weidong Wang <weidongw@illinois.edu>
 
