@@ -1,618 +1,152 @@
-From: Liu Yufei <lyf98405@gmail.com>
-Date: Mon, 14 Dec 2026 19:20:16 +0800
-Subject: [PATCH 2/2] clk: hisilicon: Add Hi3516CV610 CRG driver
+From: Jaroslav Hejtmanek <hejtmanek.jaroslav@gmail.com>
+Date: Mon, 14 Dec 2026 11:20:36 +0000
+Subject: [PATCH v2] ACPI: battery: Report discharging when state is 0 with
+ nonzero rate on battery
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261214-b4-hi3516cv610-clk-v1-2-037f7a57bbb3@gmail.com>
-References: <20261214-b4-hi3516cv610-clk-v1-0-037f7a57bbb3@gmail.com>
-In-Reply-To: <20261214-b4-hi3516cv610-clk-v1-0-037f7a57bbb3@gmail.com>
-To: Stephen Boyd <sboyd@kernel.org>, Brian Masney <bmasney+clk@redhat.com>, 
- Jerome Brunet <jbrunet+clk@baylibre.com>, Rob Herring <robh@kernel.org>, 
- Krzysztof Kozlowski <krzk+dt@kernel.org>, 
- Conor Dooley <conor+dt@kernel.org>, Philipp Zabel <p.zabel@pengutronix.de>
-Cc: linux-clk@vger.kernel.org, devicetree@vger.kernel.org, 
- linux-kernel@vger.kernel.org, Liu Yufei <lyf98405@gmail.com>
-X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1797247214; l=19097;
- i=lyf98405@gmail.com; s=20261028; h=from:subject:message-id;
- bh=+ebrH/KDHCQTEqkbfao+MQ9krTfJh9QNGADw5lnUC1Y=;
- b=jqU9GGEOiY++G49FmxdKPatU1sWVYMhqTefWngvsFs9IWPi9PLuPrvCJrcQVFvS86ibEQtyUv
- /ZUCJfJu0DWBv1u4/42n/4IUjMvlrsJCcplmoXAbgOwI9KWUPxpbmW6
-X-Developer-Key: i=lyf98405@gmail.com; a=ed25519;
- pk=lc+pS6pGKgsSIrWd9Plh5gs4dnZRQT6qkyv+hvAy7hs=
-X-Endpoint-Received: by B4 Relay for lyf98405@gmail.com/20261028 with auth_id=1873
+Message-Id: <20261214-acpi-battery-discharging-v2-1-92388f82a7cd@gmail.com>
+X-B4-Tracking: v=1; b=H4sIAAAAAAAC/42NWw6CMBREt0LutzX0oiT65T4IH33clmvkkbYSC
+ WHvFtyAma+TnJlZIVJginAvVgg0c+RxyICnAkynBk+CbWbAEmuJshTKTCy0SonCIizHbAXPgxf
+ V1VntnEWnLeT6FMjx55hu2h/Ht36SSfvebnQc0xiW43uWu/fHzSxFjiFZ4u2Crqofvlf8Opuxh
+ 3bbti8BOan40gAAAA==
+X-Change-ID: 20261210-acpi-battery-discharging-35fdbffd2fbd
+To: "Rafael J. Wysocki" <rafael@kernel.org>, Len Brown <lenb@kernel.org>
+Cc: linux-acpi@vger.kernel.org, 
+ Jaroslav Hejtmanek <hejtmanek.jaroslav@gmail.com>
+X-Mailer: b4 0.15.2
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1797247239; l=4998;
+ i=hejtmanek.jaroslav@gmail.com; s=20261210; h=from:subject:message-id;
+ bh=Nb+Q6hr2rGZ7+76q9Dtr8VRxSn/Um9+qeGspRGxgBRg=;
+ b=nr6t1MtI8Nqzcf9qBZ7XLYICW4KhBjdZI/99YFdmRlkCbvmaKLLsNZJuL3bzza63GNW6tjMUB
+ xz9L+7VT+NxDsSQyXEtTKl+k5lPNWxuRH2TeGF0smcm6sIBI3lGSZ1j
+X-Developer-Key: i=hejtmanek.jaroslav@gmail.com; a=ed25519;
+ pk=p5rgPvgeYNAAuw2frvX16o5zGFzK0FTdr5b0dpzabxs=
+X-Endpoint-Received: by B4 Relay for hejtmanek.jaroslav@gmail.com/20261210 with auth_id=1819
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-Add clock and reset controller driver for the HiSilicon Hi3516CV610 SoC
-CRG, supporting fixed-rate PLL outputs, clock muxes, clock gates, and
-peripheral software resets.
+Some ASUS Vivobook systems (such as Vivobook 18 M1807HA and Vivobook 16
+M1607KA) have EC firmware that intermittently clears the discharging flag
+in _BST (returning battery->state == 0) every 1-2 seconds while running on
+battery and actively discharging (rate_now > 0, AC adapter offline).
 
-Signed-off-by: Liu Yufei <lyf98405@gmail.com>
+Because acpi_battery_get_property() falls through to FULL (at 100% charge)
+or NOT_CHARGING (below 100%) when battery->state == 0, sysfs and UPower
+flap between discharging and fully-charged/not-charging while unplugged.
+
+Mirror the existing power_supply_is_system_supplied() cross-check used for
+the inverse case (DISCHARGING with rate_now == 0 on AC): when _BST reports
+no discharging/charging/charge-limiting state, !battery_ac_is_broken, and
+rate_now is valid and nonzero, check power_supply_is_system_supplied()
+after releasing battery->property_lock. If the system is on battery,
+report POWER_SUPPLY_STATUS_DISCHARGING (and
+POWER_SUPPLY_CAPACITY_LEVEL_NORMAL instead of FULL).
+
+Closes: https://bugzilla.kernel.org/show_bug.cgi?id=222304
+Signed-off-by: Jaroslav Hejtmanek <hejtmanek.jaroslav@gmail.com>
 ---
- drivers/clk/hisilicon/Kconfig           |  11 +
- drivers/clk/hisilicon/Makefile          |   1 +
- drivers/clk/hisilicon/clk-hi3516cv610.c | 537 ++++++++++++++++++++++++++++++++
- 3 files changed, 549 insertions(+)
+Changes in v2:
+- Use acpi_battery_has_nonzero_rate() in the ACPI_BATTERY_STATE_CHARGING
+  branch as well (suggested by Sashiko / Rafael).
+- Link to v1: https://patch.msgid.link/20261210-acpi-battery-discharging-v1-1-1ce102942f36@gmail.com
 
-diff --git a/drivers/clk/hisilicon/Kconfig b/drivers/clk/hisilicon/Kconfig
-index e70bcfa91..5e9c4235d 100644
---- a/drivers/clk/hisilicon/Kconfig
-+++ b/drivers/clk/hisilicon/Kconfig
-@@ -12,6 +12,17 @@ config COMMON_CLK_HI3516CV300
- 	help
- 	  Build the clock driver for hi3516cv300.
+To: "Rafael J. Wysocki" <rafael@kernel.org>
+To: Len Brown <lenb@kernel.org>
+Cc: linux-acpi@vger.kernel.org
+---
+ drivers/acpi/battery.c | 38 +++++++++++++++++++++++++++++---------
+ 1 file changed, 29 insertions(+), 9 deletions(-)
+
+diff --git a/drivers/acpi/battery.c b/drivers/acpi/battery.c
+index 1db23627a..8e569b386 100644
+--- a/drivers/acpi/battery.c
++++ b/drivers/acpi/battery.c
+@@ -192,12 +192,19 @@ static bool acpi_battery_is_degraded(struct acpi_battery *battery)
+ 		battery->full_charge_capacity < battery->design_capacity;
+ }
  
-+config COMMON_CLK_HI3516CV610
-+	tristate "HiSilicon Hi3516CV610 Clock and Reset Driver"
-+	depends on ARCH_HISI || COMPILE_TEST
-+	select RESET_CONTROLLER
-+	default ARCH_HISI
-+	help
-+	  Build the clock and reset generator (CRG) driver for the HiSilicon
-+	  Hi3516CV610 SoC. It provides fixed-rate PLL outputs, clock muxes,
-+	  clock gates, and peripheral software reset controls. If unsure,
-+	  say N.
-+
- config COMMON_CLK_HI3519
- 	tristate "Hi3519 Clock Driver"
- 	depends on ARCH_HISI || COMPILE_TEST
-diff --git a/drivers/clk/hisilicon/Makefile b/drivers/clk/hisilicon/Makefile
-index 2978e56cb..f215fe800 100644
---- a/drivers/clk/hisilicon/Makefile
-+++ b/drivers/clk/hisilicon/Makefile
-@@ -9,6 +9,7 @@ obj-$(CONFIG_ARCH_HI3xxx)	+= clk-hi3620.o
- obj-$(CONFIG_ARCH_HIP04)	+= clk-hip04.o
- obj-$(CONFIG_ARCH_HIX5HD2)	+= clk-hix5hd2.o
- obj-$(CONFIG_COMMON_CLK_HI3516CV300)	+= crg-hi3516cv300.o
-+obj-$(CONFIG_COMMON_CLK_HI3516CV610)	+= clk-hi3516cv610.o
- obj-$(CONFIG_COMMON_CLK_HI3519)	+= clk-hi3519.o
- obj-$(CONFIG_COMMON_CLK_HI3559A)	+= clk-hi3559a.o
- obj-$(CONFIG_COMMON_CLK_HI3660) += clk-hi3660.o
-diff --git a/drivers/clk/hisilicon/clk-hi3516cv610.c b/drivers/clk/hisilicon/clk-hi3516cv610.c
-new file mode 100644
-index 000000000..f1905f08c
---- /dev/null
-+++ b/drivers/clk/hisilicon/clk-hi3516cv610.c
-@@ -0,0 +1,537 @@
-+// SPDX-License-Identifier: GPL-2.0-only
-+/*
-+ * HiSilicon Hi3516CV610 Clock and Reset Generator (CRG) Driver
-+ *
-+ * Copyright (c) 2026 Liu Yufei <lyf98405@gmail.com>
-+ */
-+
-+#include <dt-bindings/clock/hi3516cv610-clock.h>
-+#include <linux/cleanup.h>
-+#include <linux/clk-provider.h>
-+#include <linux/delay.h>
-+#include <linux/device.h>
-+#include <linux/io.h>
-+#include <linux/module.h>
-+#include <linux/platform_device.h>
-+#include <linux/reset-controller.h>
-+#include <linux/spinlock.h>
-+
-+#define HI3516CV610_NR_CLKS		(HI3516CV610_TIMER1_CLK + 1)
-+
-+struct hi3516cv610_clk_mux {
-+	u32 reg_off;
-+	struct clk_mux clk;
-+	int id;
-+};
-+
-+struct hi3516cv610_clk_gate {
-+	u32 reg_off;
-+	struct clk_gate clk;
-+	int id;
-+};
-+
-+struct hi3516cv610_rst {
-+	struct reset_controller_dev rcdev;
-+	void __iomem *base;
-+	/* Protects concurrent read-modify-write access to CRG registers */
-+	spinlock_t *lock;
-+};
-+
-+struct hi3516cv610_rst_map {
-+	u32 offset;
-+	u32 mask;
-+};
-+
-+static const struct hi3516cv610_rst_map hi3516cv610_resets[] = {
-+	[HI3516CV610_RST_CPU0_CORE]	= { 0x204c, BIT(4) },
-+	[HI3516CV610_RST_CPU1_CORE]	= { 0x204c, BIT(8) },
-+	[HI3516CV610_RST_EDMAC]		= { 0x2a80, BIT(0) },
-+	[HI3516CV610_RST_MMC0_CRG]	= { 0x35c0, BIT(16) },
-+	[HI3516CV610_RST_MMC0_DLL]	= { 0x35c0, BIT(17) },
-+	[HI3516CV610_RST_MMC0_SAMPLE]	= { 0x35c0, BIT(18) },
-+	[HI3516CV610_RST_MMC0_CARD]	= { 0x35c4, BIT(1) },
-+	[HI3516CV610_RST_MMC1_CRG]	= { 0x36c0, BIT(16) },
-+	[HI3516CV610_RST_MMC1_DLL]	= { 0x36c0, BIT(17) },
-+	[HI3516CV610_RST_MMC1_SAMPLE]	= { 0x36c0, BIT(18) },
-+	[HI3516CV610_RST_MMC1_CARD]	= { 0x36c4, BIT(1) },
-+	[HI3516CV610_RST_ETH0]		= { 0x37cc, BIT(0) },
-+	[HI3516CV610_RST_FEPHY]		= { 0x37cc, BIT(3) },
-+	[HI3516CV610_RST_UART0]		= { 0x4180, BIT(0) },
-+	[HI3516CV610_RST_UART1]		= { 0x4188, BIT(0) },
-+	[HI3516CV610_RST_UART2]		= { 0x4190, BIT(0) },
-+	[HI3516CV610_RST_I2C0]		= { 0x4280, BIT(0) },
-+	[HI3516CV610_RST_I2C1]		= { 0x4288, BIT(0) },
-+	[HI3516CV610_RST_I2C2]		= { 0x4290, BIT(0) },
-+	[HI3516CV610_RST_SPI0]		= { 0x4480, BIT(0) },
-+	[HI3516CV610_RST_SPI1]		= { 0x4488, BIT(0) },
-+	[HI3516CV610_RST_PWM1]		= { 0x4598, BIT(0) },
-+	[HI3516CV610_RST_LSADC]		= { 0x46c0, BIT(0) },
-+};
-+
-+#define HI3516CV610_FIXED_CLK(_name, _rate)				\
-+	static struct clk_fixed_rate fixed_##_name = {			\
-+		.fixed_rate = _rate,					\
-+		.hw.init = CLK_HW_INIT_NO_PARENT("fixed_" #_name,	\
-+						 &clk_fixed_rate_ops, 0), \
-+	}
-+
-+HI3516CV610_FIXED_CLK(950m, 950000000);
-+HI3516CV610_FIXED_CLK(792m, 792000000);
-+HI3516CV610_FIXED_CLK(634m, 634000000);
-+HI3516CV610_FIXED_CLK(594m, 594000000);
-+HI3516CV610_FIXED_CLK(475m, 475000000);
-+HI3516CV610_FIXED_CLK(396m, 396000000);
-+HI3516CV610_FIXED_CLK(297m, 297000000);
-+HI3516CV610_FIXED_CLK(264m, 264000000);
-+HI3516CV610_FIXED_CLK(237p5m, 237500000);
-+HI3516CV610_FIXED_CLK(200m, 200000000);
-+HI3516CV610_FIXED_CLK(198m, 198000000);
-+HI3516CV610_FIXED_CLK(150m, 150000000);
-+HI3516CV610_FIXED_CLK(148p5m, 148500000);
-+HI3516CV610_FIXED_CLK(100m, 100000000);
-+HI3516CV610_FIXED_CLK(61m, 61000000);
-+HI3516CV610_FIXED_CLK(50m, 50000000);
-+HI3516CV610_FIXED_CLK(25m, 25000000);
-+HI3516CV610_FIXED_CLK(24m, 24000000);
-+HI3516CV610_FIXED_CLK(3m, 3000000);
-+HI3516CV610_FIXED_CLK(1m, 1000000);
-+HI3516CV610_FIXED_CLK(400k, 400000);
-+
-+static struct clk_hw * const hi3516cv610_fixed_clks[] = {
-+	&fixed_950m.hw,
-+	&fixed_792m.hw,
-+	&fixed_634m.hw,
-+	&fixed_594m.hw,
-+	&fixed_475m.hw,
-+	&fixed_396m.hw,
-+	&fixed_297m.hw,
-+	&fixed_264m.hw,
-+	&fixed_237p5m.hw,
-+	&fixed_200m.hw,
-+	&fixed_198m.hw,
-+	&fixed_150m.hw,
-+	&fixed_148p5m.hw,
-+	&fixed_100m.hw,
-+	&fixed_61m.hw,
-+	&fixed_50m.hw,
-+	&fixed_25m.hw,
-+	&fixed_24m.hw,
-+	&fixed_3m.hw,
-+	&fixed_1m.hw,
-+	&fixed_400k.hw,
-+};
-+
-+static const struct clk_parent_data cpu_mux_pdata[] = {
-+	{ .hw = &fixed_24m.hw },
-+	{ .hw = &fixed_396m.hw },
-+	{ .hw = &fixed_475m.hw },
-+	{ .hw = &fixed_594m.hw },
-+	{ .hw = &fixed_634m.hw },
-+	{ .hw = &fixed_792m.hw },
-+	{ .hw = &fixed_950m.hw },
-+};
-+
-+static const struct clk_parent_data fmc_mux_pdata[] = {
-+	{ .hw = &fixed_24m.hw },
-+	{ .hw = &fixed_100m.hw },
-+	{ .hw = &fixed_148p5m.hw },
-+	{ .hw = &fixed_198m.hw },
-+	{ .hw = &fixed_237p5m.hw },
-+	{ .hw = &fixed_264m.hw },
-+	{ .hw = &fixed_297m.hw },
-+	{ .hw = &fixed_396m.hw },
-+};
-+
-+static const struct clk_parent_data mmc_mux_pdata[] = {
-+	{ .hw = &fixed_400k.hw },
-+	{ .hw = &fixed_25m.hw },
-+	{ .hw = &fixed_50m.hw },
-+	{ .hw = &fixed_100m.hw },
-+	{ .hw = &fixed_150m.hw },
-+	{ .hw = &fixed_200m.hw },
-+};
-+
-+static const struct clk_parent_data uart_mux_pdata[] = {
-+	{ .hw = &fixed_100m.hw },
-+	{ .hw = &fixed_50m.hw },
-+	{ .hw = &fixed_24m.hw },
-+	{ .hw = &fixed_3m.hw },
-+};
-+
-+static const struct clk_parent_data i2c_mux_pdata[] = {
-+	{ .hw = &fixed_50m.hw },
-+	{ .hw = &fixed_100m.hw },
-+};
-+
-+static const struct clk_parent_data eth_mux_pdata[] = {
-+	{ .hw = &fixed_61m.hw },
-+	{ .hw = &fixed_100m.hw },
-+};
-+
-+static const struct clk_parent_data pwm1_mux_pdata[] = {
-+	{ .hw = &fixed_1m.hw },
-+	{ .hw = &fixed_24m.hw },
-+	{ .hw = &fixed_198m.hw },
-+};
-+
-+#define HI3516CV610_CLK_MUX(_var, _id, _reg, _shift, _mask, _flags, _pdata) \
-+	static struct hi3516cv610_clk_mux _var = {			\
-+		.reg_off = _reg,					\
-+		.id = _id,						\
-+		.clk = {						\
-+			.shift = _shift,				\
-+			.mask = _mask,					\
-+			.hw.init = CLK_HW_INIT_PARENTS_DATA(#_var,	\
-+				   _pdata, &clk_mux_ops, _flags),	\
-+		},							\
-+	}
-+
-+#define HI3516CV610_CLK_GATE(_var, _id, _reg, _bit, _flags, _phw)	\
-+	static struct hi3516cv610_clk_gate _var = {			\
-+		.reg_off = _reg,					\
-+		.id = _id,						\
-+		.clk = {						\
-+			.bit_idx = _bit,				\
-+			.hw.init = CLK_HW_INIT_HW(#_var,		\
-+				   _phw, &clk_gate_ops, _flags),	\
-+		},							\
-+	}
-+
-+#define HI3516CV610_CLK_GATE_NO_PARENT(_var, _id, _reg, _bit, _flags)	\
-+	static struct hi3516cv610_clk_gate _var = {			\
-+		.reg_off = _reg,					\
-+		.id = _id,						\
-+		.clk = {						\
-+			.bit_idx = _bit,				\
-+			.hw.init = CLK_HW_INIT_NO_PARENT(#_var,		\
-+				   &clk_gate_ops, _flags),		\
-+		},							\
-+	}
-+
-+/* Muxes */
-+HI3516CV610_CLK_MUX(cpu_mux, HI3516CV610_CPU_MUX,
-+		    0x2040, 18, 0x7, CLK_IS_CRITICAL, cpu_mux_pdata);
-+HI3516CV610_CLK_MUX(fmc_mux, HI3516CV610_FMC_MUX,
-+		    0x3f40, 12, 0x7, CLK_SET_RATE_PARENT, fmc_mux_pdata);
-+HI3516CV610_CLK_MUX(mmc0_mux, HI3516CV610_MMC0_MUX,
-+		    0x35c0, 24, 0x7, CLK_SET_RATE_PARENT, mmc_mux_pdata);
-+HI3516CV610_CLK_MUX(mmc1_mux, HI3516CV610_MMC1_MUX,
-+		    0x36c0, 24, 0x7, CLK_SET_RATE_PARENT, mmc_mux_pdata);
-+HI3516CV610_CLK_MUX(uart0_mux, HI3516CV610_UART0_MUX,
-+		    0x4180, 12, 0x3, CLK_SET_RATE_PARENT, uart_mux_pdata);
-+HI3516CV610_CLK_MUX(uart1_mux, HI3516CV610_UART1_MUX,
-+		    0x4188, 12, 0x3, CLK_SET_RATE_PARENT, uart_mux_pdata);
-+HI3516CV610_CLK_MUX(uart2_mux, HI3516CV610_UART2_MUX,
-+		    0x4190, 12, 0x3, CLK_SET_RATE_PARENT, uart_mux_pdata);
-+HI3516CV610_CLK_MUX(i2c0_mux, HI3516CV610_I2C0_MUX,
-+		    0x4280, 12, 0x1, CLK_SET_RATE_PARENT, i2c_mux_pdata);
-+HI3516CV610_CLK_MUX(i2c1_mux, HI3516CV610_I2C1_MUX,
-+		    0x4288, 12, 0x1, CLK_SET_RATE_PARENT, i2c_mux_pdata);
-+HI3516CV610_CLK_MUX(i2c2_mux, HI3516CV610_I2C2_MUX,
-+		    0x4290, 12, 0x1, CLK_SET_RATE_PARENT, i2c_mux_pdata);
-+HI3516CV610_CLK_MUX(eth_mux, HI3516CV610_ETH_MUX,
-+		    0x37cc, 7, 0x1, CLK_SET_RATE_PARENT, eth_mux_pdata);
-+HI3516CV610_CLK_MUX(pwm1_mux, HI3516CV610_PWM1_MUX,
-+		    0x4598, 12, 0x3, CLK_SET_RATE_PARENT, pwm1_mux_pdata);
-+
-+/* Gates */
-+HI3516CV610_CLK_GATE(fmc_clk, HI3516CV610_FMC_CLK,
-+		     0x3f40, 4, CLK_SET_RATE_PARENT, &fmc_mux.clk.hw);
-+HI3516CV610_CLK_GATE(mmc0_clk, HI3516CV610_MMC0_CLK,
-+		     0x35c0, 0, CLK_SET_RATE_PARENT, &mmc0_mux.clk.hw);
-+HI3516CV610_CLK_GATE(mmc0_hclk, HI3516CV610_MMC0_HCLK,
-+		     0x35c0, 1, CLK_SET_RATE_PARENT, &mmc0_mux.clk.hw);
-+HI3516CV610_CLK_GATE(mmc1_clk, HI3516CV610_MMC1_CLK,
-+		     0x36c0, 0, CLK_SET_RATE_PARENT, &mmc1_mux.clk.hw);
-+HI3516CV610_CLK_GATE(mmc1_hclk, HI3516CV610_MMC1_HCLK,
-+		     0x36c0, 1, CLK_SET_RATE_PARENT, &mmc1_mux.clk.hw);
-+HI3516CV610_CLK_GATE(uart0_clk, HI3516CV610_UART0_CLK,
-+		     0x4180, 4, CLK_SET_RATE_PARENT, &uart0_mux.clk.hw);
-+HI3516CV610_CLK_GATE(uart1_clk, HI3516CV610_UART1_CLK,
-+		     0x4188, 4, CLK_SET_RATE_PARENT, &uart1_mux.clk.hw);
-+HI3516CV610_CLK_GATE(uart2_clk, HI3516CV610_UART2_CLK,
-+		     0x4190, 4, CLK_SET_RATE_PARENT, &uart2_mux.clk.hw);
-+HI3516CV610_CLK_GATE(spi0_clk, HI3516CV610_SPI0_CLK,
-+		     0x4480, 4, CLK_SET_RATE_PARENT, &fixed_100m.hw);
-+HI3516CV610_CLK_GATE(spi1_clk, HI3516CV610_SPI1_CLK,
-+		     0x4488, 4, CLK_SET_RATE_PARENT, &fixed_100m.hw);
-+HI3516CV610_CLK_GATE(i2c0_clk, HI3516CV610_I2C0_CLK,
-+		     0x4280, 4, CLK_SET_RATE_PARENT, &i2c0_mux.clk.hw);
-+HI3516CV610_CLK_GATE(i2c1_clk, HI3516CV610_I2C1_CLK,
-+		     0x4288, 4, CLK_SET_RATE_PARENT, &i2c1_mux.clk.hw);
-+HI3516CV610_CLK_GATE(i2c2_clk, HI3516CV610_I2C2_CLK,
-+		     0x4290, 4, CLK_SET_RATE_PARENT, &i2c2_mux.clk.hw);
-+HI3516CV610_CLK_GATE(eth0_clk, HI3516CV610_ETH0_CLK,
-+		     0x37cc, 1, CLK_SET_RATE_PARENT, &eth_mux.clk.hw);
-+HI3516CV610_CLK_GATE(fephy_clk, HI3516CV610_FEPHY_CLK,
-+		     0x37cc, 2, CLK_SET_RATE_PARENT, &eth_mux.clk.hw);
-+HI3516CV610_CLK_GATE(pwm1_clk, HI3516CV610_PWM1_CLK,
-+		     0x4598, 4, CLK_SET_RATE_PARENT, &pwm1_mux.clk.hw);
-+
-+HI3516CV610_CLK_GATE_NO_PARENT(edmac_axi_clk, HI3516CV610_EDMAC_AXICLK,
-+			       0x2a80, 5, 0);
-+HI3516CV610_CLK_GATE_NO_PARENT(edmac_apb_clk, HI3516CV610_EDMAC_APBCLK,
-+			       0x2a80, 4, 0);
-+HI3516CV610_CLK_GATE_NO_PARENT(gpio0_clk, HI3516CV610_GPIO0_CLK,
-+			       0x4768, 0, 0);
-+HI3516CV610_CLK_GATE_NO_PARENT(gpio1_clk, HI3516CV610_GPIO1_CLK,
-+			       0x4768, 1, 0);
-+HI3516CV610_CLK_GATE_NO_PARENT(gpio2_clk, HI3516CV610_GPIO2_CLK,
-+			       0x4768, 2, 0);
-+HI3516CV610_CLK_GATE_NO_PARENT(gpio3_clk, HI3516CV610_GPIO3_CLK,
-+			       0x4768, 3, 0);
-+HI3516CV610_CLK_GATE_NO_PARENT(gpio4_clk, HI3516CV610_GPIO4_CLK,
-+			       0x4768, 4, 0);
-+HI3516CV610_CLK_GATE_NO_PARENT(gpio5_clk, HI3516CV610_GPIO5_CLK,
-+			       0x4768, 5, 0);
-+HI3516CV610_CLK_GATE_NO_PARENT(gpio6_clk, HI3516CV610_GPIO6_CLK,
-+			       0x4768, 6, 0);
-+HI3516CV610_CLK_GATE_NO_PARENT(gpio7_clk, HI3516CV610_GPIO7_CLK,
-+			       0x4768, 7, 0);
-+HI3516CV610_CLK_GATE_NO_PARENT(gpio8_clk, HI3516CV610_GPIO8_CLK,
-+			       0x4768, 8, 0);
-+HI3516CV610_CLK_GATE_NO_PARENT(gpio9_clk, HI3516CV610_GPIO9_CLK,
-+			       0x4768, 9, 0);
-+HI3516CV610_CLK_GATE_NO_PARENT(gpio10_clk, HI3516CV610_GPIO10_CLK,
-+			       0x4768, 10, 0);
-+HI3516CV610_CLK_GATE_NO_PARENT(lsadc_clk, HI3516CV610_LSADC_CLK,
-+			       0x46c0, 4, 0);
-+HI3516CV610_CLK_GATE_NO_PARENT(timer0_apb_clk, HI3516CV610_TIMER0_APBCLK,
-+			       0x4750, 0, 0);
-+HI3516CV610_CLK_GATE_NO_PARENT(timer0_clk, HI3516CV610_TIMER0_CLK,
-+			       0x4750, 4, 0);
-+HI3516CV610_CLK_GATE_NO_PARENT(timer1_apb_clk, HI3516CV610_TIMER1_APBCLK,
-+			       0x4754, 0, 0);
-+HI3516CV610_CLK_GATE_NO_PARENT(timer1_clk, HI3516CV610_TIMER1_CLK,
-+			       0x4754, 4, 0);
-+
-+static struct hi3516cv610_clk_mux * const hi3516cv610_clk_muxs[] = {
-+	&cpu_mux,
-+	&fmc_mux,
-+	&mmc0_mux,
-+	&mmc1_mux,
-+	&uart0_mux,
-+	&uart1_mux,
-+	&uart2_mux,
-+	&i2c0_mux,
-+	&i2c1_mux,
-+	&i2c2_mux,
-+	&eth_mux,
-+	&pwm1_mux,
-+};
-+
-+static struct hi3516cv610_clk_gate * const hi3516cv610_clk_gates[] = {
-+	&fmc_clk,
-+	&mmc0_clk,
-+	&mmc0_hclk,
-+	&mmc1_clk,
-+	&mmc1_hclk,
-+	&uart0_clk,
-+	&uart1_clk,
-+	&uart2_clk,
-+	&spi0_clk,
-+	&spi1_clk,
-+	&i2c0_clk,
-+	&i2c1_clk,
-+	&i2c2_clk,
-+	&eth0_clk,
-+	&fephy_clk,
-+	&pwm1_clk,
-+	&edmac_axi_clk,
-+	&edmac_apb_clk,
-+	&gpio0_clk,
-+	&gpio1_clk,
-+	&gpio2_clk,
-+	&gpio3_clk,
-+	&gpio4_clk,
-+	&gpio5_clk,
-+	&gpio6_clk,
-+	&gpio7_clk,
-+	&gpio8_clk,
-+	&gpio9_clk,
-+	&gpio10_clk,
-+	&lsadc_clk,
-+	&timer0_apb_clk,
-+	&timer0_clk,
-+	&timer1_apb_clk,
-+	&timer1_clk,
-+};
-+
-+static int hi3516cv610_clk_init_plls(struct platform_device *pdev)
++static bool acpi_battery_has_nonzero_rate(struct acpi_battery *battery)
 +{
-+	int i, ret;
-+
-+	for (i = 0; i < ARRAY_SIZE(hi3516cv610_fixed_clks); i++) {
-+		ret = devm_clk_hw_register(&pdev->dev, hi3516cv610_fixed_clks[i]);
-+		if (ret)
-+			return ret;
-+	}
-+
-+	return 0;
++	return battery->rate_now != ACPI_BATTERY_VALUE_UNKNOWN &&
++	       battery->rate_now > 0;
 +}
 +
-+static int hi3516cv610_clk_init_clks(struct platform_device *pdev,
-+				     struct clk_hw_onecell_data *hw_data,
-+				     spinlock_t *lock, void __iomem *base)
-+{
-+	int i, ret;
+ static int acpi_battery_get_property(struct power_supply *psy,
+ 				     enum power_supply_property psp,
+ 				     union power_supply_propval *val)
+ {
+ 	int full_capacity = ACPI_BATTERY_VALUE_UNKNOWN, ret = 0;
+ 	struct acpi_battery *battery = to_acpi_battery(psy);
++	bool check_on_battery = false;
+ 
+ 	/* run battery update only if it is present */
+ 	if (!acpi_battery_present(battery)) {
+@@ -237,19 +244,21 @@ static int acpi_battery_get_property(struct power_supply *psy,
+ 		else if (battery->state & ACPI_BATTERY_STATE_CHARGING)
+ 			/* Check the rate and capacity to validate the status. */
+ 			if (!acpi_battery_is_full(battery) ||
+-			    (battery->rate_now != ACPI_BATTERY_VALUE_UNKNOWN &&
+-			     battery->rate_now > 0)) {
++			    acpi_battery_has_nonzero_rate(battery)) {
+ 				val->intval = POWER_SUPPLY_STATUS_CHARGING;
+ 			} else {
+ 				/* Full and zero rate. */
+ 				val->intval = POWER_SUPPLY_STATUS_NOT_CHARGING;
+ 			}
+-		else if (battery->state & ACPI_BATTERY_STATE_CHARGE_LIMITING)
+-			val->intval = POWER_SUPPLY_STATUS_NOT_CHARGING;
+-		else if (acpi_battery_is_charged(battery))
+-			val->intval = POWER_SUPPLY_STATUS_FULL;
+-		else
++		else if (battery->state & ACPI_BATTERY_STATE_CHARGE_LIMITING) {
+ 			val->intval = POWER_SUPPLY_STATUS_NOT_CHARGING;
++		} else {
++			val->intval = acpi_battery_is_charged(battery)
++				? POWER_SUPPLY_STATUS_FULL
++				: POWER_SUPPLY_STATUS_NOT_CHARGING;
++			check_on_battery = !battery_ac_is_broken &&
++					   acpi_battery_has_nonzero_rate(battery);
++		}
+ 		break;
+ 	case POWER_SUPPLY_PROP_PRESENT:
+ 		val->intval = acpi_battery_present(battery);
+@@ -319,10 +328,13 @@ static int acpi_battery_get_property(struct power_supply *psy,
+ 		else if (test_bit(ACPI_BATTERY_ALARM_PRESENT, &battery->flags) &&
+ 			(battery->capacity_now <= battery->alarm))
+ 			val->intval = POWER_SUPPLY_CAPACITY_LEVEL_LOW;
+-		else if (acpi_battery_is_charged(battery))
++		else if (acpi_battery_is_charged(battery)) {
+ 			val->intval = POWER_SUPPLY_CAPACITY_LEVEL_FULL;
+-		else
++			check_on_battery = !battery_ac_is_broken &&
++					   acpi_battery_has_nonzero_rate(battery);
++		} else {
+ 			val->intval = POWER_SUPPLY_CAPACITY_LEVEL_NORMAL;
++		}
+ 		break;
+ 	case POWER_SUPPLY_PROP_MODEL_NAME:
+ 		val->strval = battery->model_number;
+@@ -338,6 +350,14 @@ static int acpi_battery_get_property(struct power_supply *psy,
+ 	}
+ 
+ 	mutex_unlock(&battery->property_lock);
 +
-+	for (i = 0; i < ARRAY_SIZE(hi3516cv610_clk_muxs); i++) {
-+		struct hi3516cv610_clk_mux *mux = hi3516cv610_clk_muxs[i];
-+
-+		mux->clk.reg = base + mux->reg_off;
-+		mux->clk.lock = lock;
-+
-+		ret = devm_clk_hw_register(&pdev->dev, &mux->clk.hw);
-+		if (ret)
-+			return ret;
-+
-+		hw_data->hws[mux->id] = &mux->clk.hw;
++	if (check_on_battery && !power_supply_is_system_supplied()) {
++		if (psp == POWER_SUPPLY_PROP_STATUS)
++			val->intval = POWER_SUPPLY_STATUS_DISCHARGING;
++		else
++			val->intval = POWER_SUPPLY_CAPACITY_LEVEL_NORMAL;
 +	}
 +
-+	for (i = 0; i < ARRAY_SIZE(hi3516cv610_clk_gates); i++) {
-+		struct hi3516cv610_clk_gate *gate = hi3516cv610_clk_gates[i];
-+
-+		gate->clk.reg = base + gate->reg_off;
-+		gate->clk.lock = lock;
-+
-+		ret = devm_clk_hw_register(&pdev->dev, &gate->clk.hw);
-+		if (ret)
-+			return ret;
-+
-+		hw_data->hws[gate->id] = &gate->clk.hw;
-+	}
-+
-+	return 0;
-+}
-+
-+static int hi3516cv610_rst_assert(struct reset_controller_dev *rcdev,
-+				  unsigned long id)
-+{
-+	struct hi3516cv610_rst *rstc = container_of(rcdev, struct hi3516cv610_rst, rcdev);
-+	u32 val;
-+
-+	guard(spinlock_irqsave)(rstc->lock);
-+	val = readl(rstc->base + hi3516cv610_resets[id].offset);
-+	val |= hi3516cv610_resets[id].mask;
-+	writel(val, rstc->base + hi3516cv610_resets[id].offset);
-+
-+	return 0;
-+}
-+
-+static int hi3516cv610_rst_deassert(struct reset_controller_dev *rcdev,
-+				    unsigned long id)
-+{
-+	struct hi3516cv610_rst *rstc = container_of(rcdev, struct hi3516cv610_rst, rcdev);
-+	u32 val;
-+
-+	guard(spinlock_irqsave)(rstc->lock);
-+	val = readl(rstc->base + hi3516cv610_resets[id].offset);
-+	val &= ~hi3516cv610_resets[id].mask;
-+	writel(val, rstc->base + hi3516cv610_resets[id].offset);
-+
-+	return 0;
-+}
-+
-+static int hi3516cv610_rst_reset(struct reset_controller_dev *rcdev,
-+				 unsigned long id)
-+{
-+	int ret;
-+
-+	ret = hi3516cv610_rst_assert(rcdev, id);
-+	if (ret)
-+		return ret;
-+
-+	usleep_range(10, 20);
-+
-+	return hi3516cv610_rst_deassert(rcdev, id);
-+}
-+
-+static const struct reset_control_ops hi3516cv610_rst_ops = {
-+	.reset		= hi3516cv610_rst_reset,
-+	.assert		= hi3516cv610_rst_assert,
-+	.deassert	= hi3516cv610_rst_deassert,
-+};
-+
-+static int hi3516cv610_clk_init_reset(struct platform_device *pdev,
-+				      spinlock_t *lock, void __iomem *base)
-+{
-+	struct device *dev = &pdev->dev;
-+	struct hi3516cv610_rst *rstc;
-+
-+	rstc = devm_kzalloc(dev, sizeof(*rstc), GFP_KERNEL);
-+	if (!rstc)
-+		return -ENOMEM;
-+
-+	rstc->rcdev.dev		= dev;
-+	rstc->rcdev.owner	= THIS_MODULE;
-+	rstc->rcdev.ops		= &hi3516cv610_rst_ops;
-+	rstc->rcdev.nr_resets	= ARRAY_SIZE(hi3516cv610_resets);
-+	rstc->rcdev.of_node	= dev->of_node;
-+	rstc->lock		= lock;
-+	rstc->base		= base;
-+
-+	return devm_reset_controller_register(dev, &rstc->rcdev);
-+}
-+
-+static int hi3516cv610_clk_probe(struct platform_device *pdev)
-+{
-+	struct clk_hw_onecell_data *hw_data;
-+	/* Shared lock for clock and reset CRG register access */
-+	spinlock_t *lock;
-+	void __iomem *base;
-+	int i, ret;
-+
-+	hw_data = devm_kzalloc(&pdev->dev,
-+			       struct_size(hw_data, hws, HI3516CV610_NR_CLKS),
-+			       GFP_KERNEL);
-+	if (!hw_data)
-+		return -ENOMEM;
-+
-+	hw_data->num = HI3516CV610_NR_CLKS;
-+	for (i = 0; i < HI3516CV610_NR_CLKS; i++)
-+		hw_data->hws[i] = ERR_PTR(-ENOENT);
-+
-+	lock = devm_kzalloc(&pdev->dev, sizeof(*lock), GFP_KERNEL);
-+	if (!lock)
-+		return -ENOMEM;
-+
-+	spin_lock_init(lock);
-+
-+	base = devm_platform_ioremap_resource(pdev, 0);
-+	if (IS_ERR(base))
-+		return PTR_ERR(base);
-+
-+	ret = hi3516cv610_clk_init_plls(pdev);
-+	if (ret)
-+		return dev_err_probe(&pdev->dev, ret, "init plls failed\n");
-+
-+	ret = hi3516cv610_clk_init_clks(pdev, hw_data, lock, base);
-+	if (ret)
-+		return dev_err_probe(&pdev->dev, ret, "init clks failed\n");
-+
-+	ret = hi3516cv610_clk_init_reset(pdev, lock, base);
-+	if (ret)
-+		return dev_err_probe(&pdev->dev, ret, "init resets failed\n");
-+
-+	return devm_of_clk_add_hw_provider(&pdev->dev, of_clk_hw_onecell_get, hw_data);
-+}
-+
-+static const struct of_device_id hi3516cv610_clk_match[] = {
-+	{ .compatible = "hisilicon,hi3516cv610-clock" },
-+	{ }
-+};
-+MODULE_DEVICE_TABLE(of, hi3516cv610_clk_match);
-+
-+static struct platform_driver hi3516cv610_clk_driver = {
-+	.probe		= hi3516cv610_clk_probe,
-+	.driver		= {
-+		.name		= "hi3516cv610-clock",
-+		.of_match_table	= hi3516cv610_clk_match,
-+	},
-+};
-+module_platform_driver(hi3516cv610_clk_driver);
-+
-+MODULE_DESCRIPTION("HiSilicon Hi3516CV610 CRG Driver");
-+MODULE_AUTHOR("Liu Yufei <lyf98405@gmail.com>");
-+MODULE_LICENSE("GPL");
+ 	return ret;
+ }
+ 
 
--- 
-2.53.0
+---
+base-commit: 292ac9b693fa0ccb541abb54c60a8507507ce364
+change-id: 20261210-acpi-battery-discharging-35fdbffd2fbd
+
+Best regards,
+--  
+Jaroslav Hejtmanek <hejtmanek.jaroslav@gmail.com>
 
