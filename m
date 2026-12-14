@@ -1,11 +1,11 @@
 From: Robert Ijtsma <robertijtsma@gmail.com>
-Date: Mon, 14 Dec 2026 23:05:20 +0100
-Subject: [PATCH v5 2/4] drm/msm/dp: manage HPD_REFTIMER across AUX enable
- and disable
+Date: Mon, 14 Dec 2026 23:05:21 +0100
+Subject: [PATCH v5 3/4] drm/msm/dp: allow AUX reset when internal HPD is
+ not used
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261214-drm-msm-dp-aux-resume-v5-2-335e447a02e4@gmail.com>
+Message-Id: <20261214-drm-msm-dp-aux-resume-v5-3-335e447a02e4@gmail.com>
 References: <20261214-drm-msm-dp-aux-resume-v5-0-335e447a02e4@gmail.com>
 In-Reply-To: <20261214-drm-msm-dp-aux-resume-v5-0-335e447a02e4@gmail.com>
 To: Rob Clark <robin.clark@oss.qualcomm.com>, 
@@ -19,97 +19,82 @@ Cc: linux-arm-msm@vger.kernel.org, dri-devel@lists.freedesktop.org,
  freedreno@lists.freedesktop.org, linux-kernel@vger.kernel.org, 
  Robert Ijtsma <robertijtsma@gmail.com>
 X-Mailer: b4 0.15.2
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1797286058; l=3215;
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1797286058; l=2724;
  i=robertijtsma@gmail.com; s=20261122; h=from:subject:message-id;
- bh=myWyk6Rmz5/4/jP+ZvkEpROWl+I8ZPZujnZJbxN/Dyw=;
- b=W+9s+DpcdNydmUf+g5V4lXKPwfT8UZPv0LCcFKH8i6lTzSweZkdIRN/WNJ68E2Hk5HBX/3wVG
- gCpnzBIhOM0DNtxVoebThlBG/GlOR1bmede93nphRN50pZ2J+1P7cBg
+ bh=h3UrH4HyiORW0YZpowRs5Wmyx5j8n6mcSQdv7kS6OTc=;
+ b=K6jnwSyVyafj+7mPKj+IBFaDR0gWVG9LjjBh0Z4D1sZ8D/O8GbSyxTlqJ1mA4eIR/IPx79y2i
+ bfbFZaD5YNRBAIeTgkceJeHmVm1kpdr1phQeOF8gkB58SFaOAmMV/vB
 X-Developer-Key: i=robertijtsma@gmail.com; a=ed25519;
  pk=qiDyKVqFicxFIR5sB5m+p9SWPKL2/+mMoiQnUx0C9P0=
 X-Endpoint-Received: by B4 Relay for robertijtsma@gmail.com/20261122 with auth_id=1604
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-DP_DP_HPD_REFTIMER_ENABLE clocks the 1us reference timer used by hardware
-AUX transaction timeouts as well as internal HPD debounce. Currently it is
-only enabled in msm_dp_aux_hpd_enable() and cleared in
-msm_dp_aux_hpd_disable().
+msm_dp_aux_transfer() only resets the AUX controller after a failed
+transfer when msm_dp_aux_is_link_connected() returns true. However,
+msm_dp_aux_is_link_connected() inspects REG_DP_DP_HPD_INT_STATUS, which
+always reports disconnected on eDP panels without internal HPD wired and on
+DP ports driven via an external HPD bridge (drm_bridge_hpd_notify()).
 
-On platforms using an external HPD bridge (such as Microsoft Surface Pro X
-/ SC8180X), msm_dp_aux_hpd_enable() is never called, leaving the reference
-timer disabled after runtime PM or s2idle power collapse. Conversely,
-msm_dp_aux_hpd_disable() runs before AUX host teardown and stops the timer
-while AUX transactions may still be issued.
+Introduce msm_dp_aux_should_reset() to allow resetting the AUX controller
+on eDP unconditionally, check msm_dp_aux_is_link_connected() when internal
+HPD_CTRL is enabled, and otherwise fall back to aux->enable_xfers.
 
-Since msm_dp_aux_init() always precedes msm_dp_aux_hpd_enable() and
-msm_dp_aux_deinit() always follows msm_dp_aux_hpd_disable(), move
-DP_DP_HPD_REFTIMER_ENABLE management into msm_dp_aux_enable() and
-msm_dp_aux_disable().
-
-Fixes: a8e981ac2d0e ("drm/msm/dp: enable HDP plugin/unplugged interrupts at hpd_enable/disable")
+Fixes: 0b324564ff74 ("drm/msm/dp: reset aux controller after dp_aux_cmd_fifo_tx() failed.")
+Fixes: 542b37efc20e ("drm/msm/dp: Implement hpd_notify()")
 Signed-off-by: Robert Ijtsma <robertijtsma@gmail.com>
 ---
- drivers/gpu/drm/msm/dp/dp_aux.c | 23 ++++++++++-------------
- 1 file changed, 10 insertions(+), 13 deletions(-)
+ drivers/gpu/drm/msm/dp/dp_aux.c | 17 ++++++++++++++---
+ 1 file changed, 14 insertions(+), 3 deletions(-)
 
 diff --git a/drivers/gpu/drm/msm/dp/dp_aux.c b/drivers/gpu/drm/msm/dp/dp_aux.c
-index c48e19f0b632..f16717fb328c 100644
+index f16717fb328c..41586c634b82 100644
 --- a/drivers/gpu/drm/msm/dp/dp_aux.c
 +++ b/drivers/gpu/drm/msm/dp/dp_aux.c
-@@ -90,7 +90,11 @@ static void msm_dp_aux_reset(struct msm_dp_aux_private *aux)
- 
- static void msm_dp_aux_enable(struct msm_dp_aux_private *aux)
- {
--	u32 aux_ctrl;
-+	u32 aux_ctrl, reftimer;
-+
-+	reftimer = msm_dp_read_aux(aux, REG_DP_DP_HPD_REFTIMER);
-+	reftimer |= DP_DP_HPD_REFTIMER_ENABLE;
-+	msm_dp_write_aux(aux, REG_DP_DP_HPD_REFTIMER, reftimer);
- 
- 	aux_ctrl = msm_dp_read_aux(aux, REG_DP_AUX_CTRL);
- 
-@@ -103,11 +107,15 @@ static void msm_dp_aux_enable(struct msm_dp_aux_private *aux)
- 
- static void msm_dp_aux_disable(struct msm_dp_aux_private *aux)
- {
--	u32 aux_ctrl;
-+	u32 aux_ctrl, reftimer;
- 
- 	aux_ctrl = msm_dp_read_aux(aux, REG_DP_AUX_CTRL);
- 	aux_ctrl &= ~DP_AUX_CTRL_ENABLE;
- 	msm_dp_write_aux(aux, REG_DP_AUX_CTRL, aux_ctrl);
-+
-+	reftimer = msm_dp_read_aux(aux, REG_DP_DP_HPD_REFTIMER);
-+	reftimer &= ~DP_DP_HPD_REFTIMER_ENABLE;
-+	msm_dp_write_aux(aux, REG_DP_DP_HPD_REFTIMER, reftimer);
+@@ -118,6 +118,17 @@ static void msm_dp_aux_disable(struct msm_dp_aux_private *aux)
+ 	msm_dp_write_aux(aux, REG_DP_DP_HPD_REFTIMER, reftimer);
  }
  
++static bool msm_dp_aux_should_reset(struct msm_dp_aux_private *aux)
++{
++	if (aux->is_edp)
++		return true;
++
++	if (msm_dp_read_aux(aux, REG_DP_DP_HPD_CTRL) & DP_DP_HPD_CTRL_HPD_EN)
++		return msm_dp_aux_is_link_connected(&aux->msm_dp_aux);
++
++	return READ_ONCE(aux->enable_xfers);
++}
++
  static int msm_dp_aux_wait_for_hpd_connect_state(struct msm_dp_aux_private *aux,
-@@ -599,12 +607,6 @@ void msm_dp_aux_hpd_enable(struct drm_dp_aux *msm_dp_aux)
+ 					     unsigned long wait_us)
  {
- 	struct msm_dp_aux_private *aux =
- 		container_of(msm_dp_aux, struct msm_dp_aux_private, msm_dp_aux);
--	u32 reg;
--
--	/* Configure REFTIMER and enable it */
--	reg = msm_dp_read_aux(aux, REG_DP_DP_HPD_REFTIMER);
--	reg |= DP_DP_HPD_REFTIMER_ENABLE;
--	msm_dp_write_aux(aux, REG_DP_DP_HPD_REFTIMER, reg);
+@@ -395,7 +406,7 @@ static ssize_t msm_dp_aux_transfer(struct drm_dp_aux *msm_dp_aux,
+ 	 * can end up with long timeouts if someone tries to access the DP AUX
+ 	 * character device when no DP device is connected.
+ 	 */
+-	if (!aux->is_edp && !aux->enable_xfers) {
++	if (!aux->is_edp && !READ_ONCE(aux->enable_xfers)) {
+ 		ret = -ENXIO;
+ 		goto exit;
+ 	}
+@@ -422,7 +433,7 @@ static ssize_t msm_dp_aux_transfer(struct drm_dp_aux *msm_dp_aux,
+ 				phy_calibrate(aux->phy);
+ 		}
+ 		/* reset aux if link is in connected state */
+-		if (msm_dp_aux_is_link_connected(msm_dp_aux))
++		if (msm_dp_aux_should_reset(aux))
+ 			msm_dp_aux_reset(aux);
+ 	} else {
+ 		aux->retry_cnt = 0;
+@@ -514,7 +525,7 @@ void msm_dp_aux_enable_xfers(struct drm_dp_aux *msm_dp_aux, bool enabled)
+ 	struct msm_dp_aux_private *aux;
  
- 	/* Enable HPD */
- 	msm_dp_write_aux(aux, REG_DP_DP_HPD_CTRL, DP_DP_HPD_CTRL_HPD_EN);
-@@ -614,11 +616,6 @@ void msm_dp_aux_hpd_disable(struct drm_dp_aux *msm_dp_aux)
- {
- 	struct msm_dp_aux_private *aux =
- 		container_of(msm_dp_aux, struct msm_dp_aux_private, msm_dp_aux);
--	u32 reg;
--
--	reg = msm_dp_read_aux(aux, REG_DP_DP_HPD_REFTIMER);
--	reg &= ~DP_DP_HPD_REFTIMER_ENABLE;
--	msm_dp_write_aux(aux, REG_DP_DP_HPD_REFTIMER, reg);
- 
- 	msm_dp_write_aux(aux, REG_DP_DP_HPD_CTRL, 0);
+ 	aux = container_of(msm_dp_aux, struct msm_dp_aux_private, msm_dp_aux);
+-	aux->enable_xfers = enabled;
++	WRITE_ONCE(aux->enable_xfers, enabled);
  }
+ 
+ void msm_dp_aux_reconfig(struct drm_dp_aux *msm_dp_aux)
 
 -- 
 2.56.1
