@@ -1,70 +1,89 @@
-From: xbtom <cucumber@salad.best>
-Date: Mon, 14 Dec 2026 17:36:03 +0800
-Subject: [PATCH] Input: i8042 - add quirks for MECHREVO Yilong15Pro GM5HG7A
+From: Devon Openheim <devopenm@proton.me>
+Date: Mon, 14 Dec 2026 10:39:31 +0100
+Subject: [PATCH] drm/msm/mdp5: clear stale CTL layer staging on CRTC enable
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261214-mechrevo-gm5hg7a-v1-1-edd2b6b1a1a2@salad.best>
-X-B4-Tracking: v=1; b=H4sIAAAAAAAC/6tWKk4tykwtVrJSqFYqSi3LLM7MzwNyDHUUlJIzE
- vPSU3UzU4B8JSMDIzNDI0MT3dzU5Aygwnzd9FzTjHTzRF3LxDSDZCPT5KQkcyMloLaCotS0zAq
- wkdGxEH5xaVJWanIJyByl2loALlkWjXQAAAA=
-X-Change-ID: 20261214-mechrevo-gm5hg7a-9af0c25cbb72
-To: Dmitry Torokhov <dmitry.torokhov@gmail.com>
-Cc: linux-input@vger.kernel.org, stable@vger.kernel.org, 
- xbtom <cucumber@salad.best>
-X-Mailer: b4 0.15.2
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1797240982; l=1624;
- i=cucumber@salad.best; s=20261214; h=from:subject:message-id;
- bh=tL1t+/VWWRj44xwzOBiya4eLc6Bl/kEi2EV+ANt1SxA=;
- b=jnPqbLpNxNAN8YBJSG0cqne/jWvh1x9+xV88nbdbyd0paeOELRpxAGe4DUyk/pABL0r4qS4HU
- AEB6xbAhzzEBBe+gLFKHLChTf3fQt6MTYSkxgE8/uTDJT1v/nVka6Dw
-X-Developer-Key: i=cucumber@salad.best; a=ed25519;
- pk=wmL+1yTeHzEssrS8V/vcw2BjIcXQd2bphy2nHlK8c6I=
-X-Endpoint-Received: by B4 Relay for cucumber@salad.best/20261214 with auth_id=1872
+Message-Id: <20261214-b4-mdp5-ctl-clear-v1-1-d1732790854b@proton.me>
+X-B4-Tracking: v=1; b=H4sIAAAAAAAC/yWMQQ6CMBBFr0Jm7Rg6Fkm8imHRTkepwUqmSEwId
+ 7fV5Xv5/22QRaNkuDQbqKwxx1cqYA4N8OjSXTCGwkAtnQ0Zi97iM8wd8jIhT+IUXXvqQjBsiDy
+ U36xyi59f8zr8Ob/9Q3ipobrwLgt6dYnHqtb+aFG5x+ph379Z+98PlQAAAA==
+X-Change-ID: 20261214-b4-mdp5-ctl-clear-a035dd1c122b
+To: Rob Clark <robin.clark@oss.qualcomm.com>, 
+ Dmitry Baryshkov <lumag@kernel.org>, 
+ Abhinav Kumar <abhinav.kumar@linux.dev>, 
+ Jessica Zhang <jesszhan0024@gmail.com>, Sean Paul <sean@poorly.run>, 
+ Marijn Suijten <marijn.suijten@somainline.org>, 
+ David Airlie <airlied@gmail.com>, Simona Vetter <simona@ffwll.ch>
+Cc: linux-arm-msm@vger.kernel.org, dri-devel@lists.freedesktop.org, 
+ freedreno@lists.freedesktop.org, Devon Openheim <devopenm@proton.me>
+X-Mailer: b4 0.16.0
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1797241170; l=2442;
+ i=devopenm@proton.me; s=20261208; h=from:subject:message-id;
+ bh=/ystsr1Nd5dr/HHUFtceriBYARlImzfXo81iL/rH7nE=;
+ b=LCDVMbBX4isIzxEC2g1iklGbOqYmXaA988nat0Hi4FFo5NX1RPOFsuFL/UU3uEMbofXuwjd3k
+ o5mBC8mv8krD1aqpjExu38eZz9XTFhzt2CKQYmxvMiQD2dwrnAOINjX
+X-Developer-Key: i=devopenm@proton.me; a=ed25519;
+ pk=5QN9wX/PLHcvwrRZJtOUPxIcu+sgtgwwMGDIbYnlbeM=
+X-Endpoint-Received: by B4 Relay for devopenm@proton.me/20261208 with auth_id=1792
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-The MECHREVO Yilong15Pro Series GM5HG7A laptop (Tongfang GM5HGxx
-chassis) experiences an unresponsive internal PS/2 keyboard after
-resuming from s2idle suspend, reporting:
+When waking a video-mode CRTC from DPMS off, mdp5_encoder_enable()
+starts the interface timing engine before drm_atomic_helper_commit_planes()
+updates the SSPP source address and flushes the new framebuffer. If the
+CTL layer staging registers still reference the previous SSPP whose
+framebuffer IOVA was unpinned while blanked, Frame 0 triggers a burst of
+SMMU context faults followed by an interface underrun (0x04000000).
 
-  atkbd serio0: Failed to deactivate keyboard on isa0060/serio0
-  atkbd serio0: Failed to enable keyboard on isa0060/serio0
+Reset CTL layer staging to border-out in mdp5_crtc_atomic_enable() and
+queue the LM/CTL flush bits so mdp5_encoder_enable() latches a clean
+border frame before the timing engine begins scanning out, then let
+mdp5_crtc_atomic_flush() re-stage the active planes with valid IOVAs.
 
-It is not matched by the existing "GMxHGxx" entry because its BIOS
-reports "GM5HG7A" as DMI_BOARD_NAME. Testing showed that i8042.reset=1
-alone is insufficient; all four quirks (NOMUX, RESET_ALWAYS, NOLOOP,
-and NOPNP) are required to keep the keyboard working after resume.
+Before this change, DPMS wake on motorola-montana (MSM8937, MDP5 v1.14)
+produced qcom-iommu-ctx cb=21 faults and 0x04000000 underrun errors; with
+this change, repeated DPMS On -> Off -> On cycles complete with zero SMMU
+faults and zero underrun errors.
 
-Cc: stable@vger.kernel.org
-Signed-off-by: xbtom <cucumber@salad.best>
+Signed-off-by: Devon Openheim <devopenm@proton.me>
 ---
- drivers/input/serio/i8042-acpipnpio.h | 7 +++++++
- 1 file changed, 7 insertions(+)
+ drivers/gpu/drm/msm/disp/mdp5/mdp5_crtc.c | 17 +++++++++++++++++
+ 1 file changed, 17 insertions(+)
 
-diff --git a/drivers/input/serio/i8042-acpipnpio.h b/drivers/input/serio/i8042-acpipnpio.h
-index 1b1c5d4ac..6ac9e19bc 100644
---- a/drivers/input/serio/i8042-acpipnpio.h
-+++ b/drivers/input/serio/i8042-acpipnpio.h
-@@ -1183,6 +1183,13 @@ static const struct dmi_system_id i8042_dmi_quirk_table[] __initconst = {
- 		.driver_data = (void *)(SERIO_QUIRK_NOMUX | SERIO_QUIRK_RESET_ALWAYS |
- 					SERIO_QUIRK_NOLOOP | SERIO_QUIRK_NOPNP)
- 	},
-+	{
-+		.matches = {
-+			DMI_MATCH(DMI_BOARD_NAME, "GM5HG7A"),
-+		},
-+		.driver_data = (void *)(SERIO_QUIRK_NOMUX | SERIO_QUIRK_RESET_ALWAYS |
-+					SERIO_QUIRK_NOLOOP | SERIO_QUIRK_NOPNP)
-+	},
- 	{
- 		.matches = {
- 			DMI_MATCH(DMI_BOARD_NAME, "XxHP4NAx"),
+diff --git a/drivers/gpu/drm/msm/disp/mdp5/mdp5_crtc.c b/drivers/gpu/drm/msm/disp/mdp5/mdp5_crtc.c
+index 1e1fff373..4d081167f 100644
+--- a/drivers/gpu/drm/msm/disp/mdp5/mdp5_crtc.c
++++ b/drivers/gpu/drm/msm/disp/mdp5/mdp5_crtc.c
+@@ -570,6 +570,23 @@ static void mdp5_crtc_atomic_enable(struct drm_crtc *crtc,
+ 
+ 	mdp5_crtc_mode_set_nofb(crtc);
+ 
++	/*
++	 * Clear stale CTL layer staging before the encoder enables video
++	 * timing so Frame 0 on DPMS wake scans out border color instead of
++	 * fetching from a previously unpinned framebuffer IOVA.
++	 */
++	if (mdp5_cstate->ctl && mdp5_cstate->pipeline.mixer) {
++		u32 flush_mask = mdp_ctl_flush_mask_lm(mdp5_cstate->pipeline.mixer->lm);
++
++		if (mdp5_cstate->pipeline.r_mixer)
++			flush_mask |= mdp_ctl_flush_mask_lm(mdp5_cstate->pipeline.r_mixer->lm);
++
++		mdp5_ctl_blend(mdp5_cstate->ctl, &mdp5_cstate->pipeline,
++			       NULL, NULL, 0, MDP5_CTL_BLEND_OP_FLAG_BORDER_OUT);
++		mdp5_ctl_commit(mdp5_cstate->ctl, &mdp5_cstate->pipeline,
++				flush_mask, false);
++	}
++
+ 	mdp_irq_register(&mdp5_kms->base, &mdp5_crtc->err);
+ 
+ 	if (mdp5_cstate->cmd_mode)
 
 ---
-base-commit: b9e6e52465c9671bf006314041a9f8fd5277f9b1
-change-id: 20261214-mechrevo-gm5hg7a-9af0c25cbb72
+base-commit: c7e6e95444f8ce006354c276220cbcf1948d086a
+change-id: 20261214-b4-mdp5-ctl-clear-a035dd1c122b
 
 Best regards,
 --  
-xbtom <cucumber@salad.best>
+Devon Openheim <devopenm@proton.me>
 
