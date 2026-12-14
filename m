@@ -1,72 +1,72 @@
-From: Han Gao <gaohan@iscas.ac.cn>
-Date: Mon, 14 Dec 2026 19:43:20 +0800
-Subject: [PATCH v5 12/12] MAINTAINERS: add Zhihe A210
+From: Ishu Brar <patches@brar.si>
+Date: Mon, 14 Dec 2026 17:15:03 +0530
+Subject: [PATCH v2] dt-bindings: nvmem: qfprom: Add SM7250 compatible
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261214-a210-scmi-v5-12-11697f355c38@iscas.ac.cn>
-References: <20261214-a210-scmi-v5-0-11697f355c38@iscas.ac.cn>
-In-Reply-To: <20261214-a210-scmi-v5-0-11697f355c38@iscas.ac.cn>
-To: Paul Walmsley <pjw@kernel.org>, Palmer Dabbelt <palmer@dabbelt.com>, 
- Albert Ou <aou@eecs.berkeley.edu>, Alexandre Ghiti <alex@ghiti.fr>, 
- Zhiguo Zhu <zhiguo.zhu@linux.alibaba.com>, 
- Jassi Brar <jassisinghbrar@gmail.com>, Rob Herring <robh@kernel.org>, 
+Message-Id: <20261214-qfprom-sm7250-v2-1-012810710ca3@brar.si>
+X-B4-Tracking: v=1; b=H4sIAAAAAAAC/3WNSw6CQBAFr0J67ZjpYQaNK+9hWAzQSJvwsRuJh
+ nB3AdcuK6lXbwYlYVK4JDMITazcdyu4QwJlE7s7Ga5WBmddhhaDedaD9K3R9uSCNWefZojWEsY
+ K1s0gVPN7793yH+ureFA5bpHNaFjHXj774YSb9689oUHjvEUK3oU0VtdCohyVIV+W5QurAmIiu
+ gAAAA==
+X-Change-ID: 20261015-qfprom-sm7250-84361100e1ad
+To: Srinivas Kandagatla <srini@kernel.org>, Rob Herring <robh@kernel.org>, 
  Krzysztof Kozlowski <krzk+dt@kernel.org>, 
- Conor Dooley <conor+dt@kernel.org>, Thomas Gleixner <tglx@kernel.org>, 
- Radu Rendec <radu@rendec.net>, Samuel Holland <samuel.holland@sifive.com>, 
- Daniel Lezcano <daniel.lezcano@kernel.org>, 
- Anup Patel <anup@brainfault.org>, 
- Greg Kroah-Hartman <gregkh@linuxfoundation.org>, 
- Jiri Slaby <jirislaby@kernel.org>, Michal Simek <michal.simek@amd.com>, 
- Drew Fustini <fustini@kernel.org>, Guo Ren <guoren@kernel.org>, 
- Fu Wei <wefu@redhat.com>, Michal Wilczynski <m.wilczynski@samsung.com>, 
- Icenowy Zheng <uwu@icenowy.me>, Inochi Amaoto <inochiama@gmail.com>, 
- Yao Zi <me@ziyao.cc>, Jiaxun Yang <jiaxun.yang@flygoat.com>, 
- Vivian Wang <dram+linux@dram.page>
-Cc: linux-riscv@lists.infradead.org, linux-kernel@vger.kernel.org, 
- devicetree@vger.kernel.org, Paul Walmsley <paul.walmsley@sifive.com>, 
- linux-serial@vger.kernel.org, Han Gao <rabenda.cn@gmail.com>, 
- Han Gao <gaohan@iscas.ac.cn>
-X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1797248598; l=886;
- i=gaohan@iscas.ac.cn; s=20261021; h=from:subject:message-id;
- bh=m+pWoA44YGXjADSfqBD8rsIh/FHF9lxW1mKFZFony+0=;
- b=UB8XopYMZqK4nX4WlocCntmbeN4Lo8x11i4V5ynlCV11OV8/p8ZIqA2WBmojZAj6HJCyxlhlo
- ngvkOHeN6piDca9d7t8QOqZJONtTuy1ZbIytBjzlm0/yFdFOFkIIJBG
-X-Developer-Key: i=gaohan@iscas.ac.cn; a=ed25519;
- pk=J8WHEK3filS86QaCaIHDGafqhxKyQ4K7+vFgRirTIiY=
-X-Endpoint-Received: by B4 Relay for gaohan@iscas.ac.cn/20261021 with auth_id=1262
+ Conor Dooley <conor+dt@kernel.org>
+Cc: linux-arm-msm@vger.kernel.org, devicetree@vger.kernel.org, 
+ linux-kernel@vger.kernel.org, 
+ Krzysztof Kozlowski <krzysztof.kozlowski@oss.qualcomm.com>, 
+ Ishu Brar <patches@brar.si>
+X-Mailer: b4 0.15.2
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1797248703; l=1534;
+ i=patches@brar.si; h=from:subject:message-id;
+ bh=o0EcYgpV9xGdUpWQETEN97VNXTKZoJ1/bzk4wTCxGO4=;
+ b=C4CEjf63JxZWtDlqd9m5tsdDPfHZUbMYWjyRJNLIOiT+nqrnpfv+E+Go/G3DnUUBvnETgKKY4
+ f3cgAFdKfQJCnFOtb9mNdQQe2EsOB1F3/MzJFgp5QoGEhia8dj0kVa6
+X-Developer-Key: i=patches@brar.si; a=ed25519;
+ pk=Ds+E23E3ntzjPzuBDyVRkOouclcNI5k75R+N42yJtCk=
+X-Endpoint-Received: by B4 Relay for patches@brar.si/default with auth_id=1189
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-Add Zhiguo Zhu and Han Gao as A210 maintainers.
+Document the qcom,sm7250-qfprom compatible for the fuse block on the
+Qualcomm SM7250 SoC. The Adreno 620 GPU speed bin is read from it, so
+the DT needs this compatible to describe the fuses.
 
-Signed-off-by: Han Gao <gaohan@iscas.ac.cn>
+Acked-by: Krzysztof Kozlowski <krzysztof.kozlowski@oss.qualcomm.com>
+Signed-off-by: Ishu Brar <patches@brar.si>
 ---
- MAINTAINERS | 10 ++++++++++
- 1 file changed, 10 insertions(+)
+Changes in v2:
+- Rebase, Added Acked-by from Krzysztof Kozlowski.
+- Link to v1: https://patch.msgid.link/20261015-qfprom-sm7250-v1-1-2401e54253ad@brar.si
 
-diff --git a/MAINTAINERS b/MAINTAINERS
-index 38fdab4554c6..7472f7c9dd27 100644
---- a/MAINTAINERS
-+++ b/MAINTAINERS
-@@ -30897,6 +30897,16 @@ L:	linux-kernel@vger.kernel.org
- S:	Maintained
- F:	arch/x86/kernel/cpu/zhaoxin.c
- 
-+ZHIHE A210 SOC SUPPORT
-+M:	Zhiguo Zhu <zhiguo.zhu@linux.alibaba.com>
-+M:	Han Gao <gaohan@iscas.ac.cn>
-+L:	linux-riscv@lists.infradead.org
-+S:	Maintained
-+F:	Documentation/devicetree/bindings/pinctrl/zhihe,a210-pinctrl.yaml
-+F:	Documentation/devicetree/bindings/riscv/zhihe.yaml
-+F:	arch/riscv/boot/dts/zhihe/
-+F:	drivers/pinctrl/pinctrl-zhihe-a210.c
-+
- ZONED BLOCK DEVICE (BLOCK LAYER)
- M:	Damien Le Moal <dlemoal@kernel.org>
- L:	linux-block@vger.kernel.org
+To: Srinivas Kandagatla <srini@kernel.org>
+To: Rob Herring <robh@kernel.org>
+To: Krzysztof Kozlowski <krzk+dt@kernel.org>
+To: Conor Dooley <conor+dt@kernel.org>
+Cc: linux-arm-msm@vger.kernel.org
+Cc: devicetree@vger.kernel.org
+---
+ Documentation/devicetree/bindings/nvmem/qcom,qfprom.yaml | 1 +
+ 1 file changed, 1 insertion(+)
 
--- 
-2.55.0
+diff --git a/Documentation/devicetree/bindings/nvmem/qcom,qfprom.yaml b/Documentation/devicetree/bindings/nvmem/qcom,qfprom.yaml
+index 864291025564..1a31979b6a26 100644
+--- a/Documentation/devicetree/bindings/nvmem/qcom,qfprom.yaml
++++ b/Documentation/devicetree/bindings/nvmem/qcom,qfprom.yaml
+@@ -59,6 +59,7 @@ properties:
+           - qcom,sm6115-qfprom
+           - qcom,sm6350-qfprom
+           - qcom,sm6375-qfprom
++          - qcom,sm7250-qfprom
+           - qcom,sm8150-qfprom
+           - qcom,sm8250-qfprom
+           - qcom,sm8350-qfprom
+
+---
+base-commit: b9e6e52465c9671bf006314041a9f8fd5277f9b1
+change-id: 20261015-qfprom-sm7250-84361100e1ad
+
+Best regards,
+--  
+Ishu Brar <patches@brar.si>
 
