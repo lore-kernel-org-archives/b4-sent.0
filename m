@@ -1,123 +1,91 @@
-From: Rajan Yadav <rajanyadav0307@gmail.com>
-Date: Mon, 14 Dec 2026 10:47:08 -0600
-Subject: [PATCH v2 2/2] usb: musb: sunxi: Unregister the extcon notifier in
- sunxi_musb_exit()
+From: Felix Marti <felixmarti@microsoft.com>
+Subject: [PATCH net-next v3 0/2] net: mctp: undo mctp_add_dev() when netdev
+ registration fails
+Date: Mon, 14 Dec 2026 17:53:09 +0100
+Message-Id: <20261214-net-mctp-core-v3-0-377c7b0b4c54@microsoft.com>
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261214-musb-sunxi-unbind-v2-2-a763be8ed68b@gmail.com>
-References: <20261214-musb-sunxi-unbind-v2-0-a763be8ed68b@gmail.com>
-In-Reply-To: <20261214-musb-sunxi-unbind-v2-0-a763be8ed68b@gmail.com>
-To: Bin Liu <b-liu@ti.com>, Greg Kroah-Hartman <gregkh@linuxfoundation.org>, 
- Chen-Yu Tsai <wens@kernel.org>, Jernej Skrabec <jernej.skrabec@gmail.com>, 
- Samuel Holland <samuel@sholland.org>
-Cc: regressions@lists.linux.dev, Zijun Hu <zijun.hu@oss.qualcomm.com>, 
- Chanwoo Choi <cw00.choi@samsung.com>, Maxime Ripard <mripard@kernel.org>, 
- linux-usb@vger.kernel.org, linux-arm-kernel@lists.infradead.org, 
- linux-sunxi@lists.linux.dev, linux-kernel@vger.kernel.org, 
- Rajan Yadav <rajanyadav0307@gmail.com>, stable@vger.kernel.org
-X-Mailer: b4 0.15.2
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1797266827; l=3447;
- i=rajanyadav0307@gmail.com; s=20261103; h=from:subject:message-id;
- bh=nLFlkUmfX1mFCGE1rMH6Wqh+aZyYq8Us+RYkjSnrtTQ=;
- b=iowPo/XoldL1+JAkDKHg3u8cZJCM+2lDv7+4KyoJiIGF6Hs2ytuUwCJs09piTzwl0dFa1UgVy
- F4G6F9N1GTMATJpK+WEVZaDKRJRXDYOXjbwKytyXvfsz91kRB6XQoRX
-X-Developer-Key: i=rajanyadav0307@gmail.com; a=ed25519;
- pk=4ZPeiP5qrv2b44q/Obxi2koUS70Q6npbttJnpUoTlgg=
-X-Endpoint-Received: by B4 Relay for rajanyadav0307@gmail.com/20261103 with auth_id=1391
+X-B4-Tracking: v=1; b=H4sIAAAAAAAA/3XNTQ6CMBAF4KuQWVtDp/y68h7GBZRBagIlbW0wh
+ Ltb6saQuHyZ975ZwZJRZOGSrGDIK6v0FII4JSCHZnoQU13IgCkWHDmyiRwbpZuZ1IYY1kXFy7w
+ peNtB2MyGerVE7wZ7daLFwf17sa/2SdLt3N4dlHXavONrz+PizxfPWcqErKuy6ts267vrqKTRV
+ vfuLPUYfY+/gjgKGATEsq64EHmWZUdh27YPmtaedAwBAAA=
+X-Change-ID: 20261212-net-mctp-core-2968175a61bd
+To: Jeremy Kerr <jk@codeconstruct.com.au>, 
+ Matt Johnston <matt@codeconstruct.com.au>, 
+ "David S. Miller" <davem@davemloft.net>, Eric Dumazet <edumazet@kernel.org>, 
+ Jakub Kicinski <kuba@kernel.org>, Paolo Abeni <pabeni@redhat.com>
+Cc: Willem de Bruijn <willemb@google.com>, Simon Horman <horms@kernel.org>, 
+ Andrew Stellman <bugs@stellman-greene.com>, netdev@vger.kernel.org, 
+ linux-kernel@vger.kernel.org, Felix Marti <felixmarti@microsoft.com>
+X-Mailer: b4 0.16.0
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1797267191; l=2669;
+ i=felixmarti@microsoft.com; s=20261211; h=from:subject:message-id;
+ bh=AU0PEnWOdFtSChYW7vBYxlda/KFOO9ShCKjxaAfMqeI=;
+ b=A7sL4HUM9OXduJZu3rwEb3+3T0BhwgmpULj1h9NUWHKUhVXryuCTnbk1WDSMz7iUU9iPJ9pkD
+ quuJj6Zx/PECui35Cb7OPZhxUcb+F7vKif1E76KIv+rLj597+XM03fM
+X-Developer-Key: i=felixmarti@microsoft.com; a=ed25519;
+ pk=hM3A8+GJsEIu770/9ZWbWxHKcxd9MHxxBWFymiHoSWg=
+X-Endpoint-Received: by B4 Relay for felixmarti@microsoft.com/20261211 with auth_id=1850
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-Binding the musb-hdrc child again after an unbind fails (v7.4-rc1,
-KickPi K5C):
+If register_netdevice() fails before the NETDEV_REGISTER notifiers run,
+mctp_register_netdevice() leaves behind the mctp_dev and the netdev
+reference that mctp_add_dev() took. Patch 1 releases them. Patch 2 adds
+an mctp-device KUnit suite with a test that registers a duplicate name
+to trigger the failure.
 
-  notifier callback sunxi_musb_host_notifier already registered
-  musb-hdrc musb-hdrc.1.auto: error -EEXIST: musb_init_controller failed
+The leak was found by an AI-assisted code audit (GitHub Copilot), which
+also drafted both patches. Sashiko had already reported the same leak
+while reviewing an unrelated patch; patch 1 links to that report.
 
-sunxi_musb_init() runs on every child bind, but it registers the extcon
-notifier with devm on the glue device, so the notifier is never
-unregistered when the child unbinds. While it stays registered, an event
-can also queue glue->work after sunxi_musb_exit() has cancelled it.
+Testing, on net-next:
+- MCTP KUnit on ARCH=um (KASAN) and on ARCH=arm (PROVE_LOCKING), both
+  with NET_DEV_REFCNT_TRACKER: 96/96 pass.
+- With patch 1 reverted, the new test fails on both architectures, with
+  dev->mctp_ptr still set and a netdev refcount of 2 instead of 1.
+  free_netdev() then also triggers a reference-tracker warning on both
+  architectures.
+- Both ARM runs report the existing RCU warning from
+  mctp_test_dst_setup(), which is fixed separately.
+- W=1 builds with GCC and Clang after each patch, plus x86_64
+  allyesconfig and allmodconfig W=1 builds of net/mctp and
+  drivers/net/mctp, and sparse on net/mctp: no diagnostics.
 
-Unregister the notifier in sunxi_musb_exit() and on the init error path,
-before cancel_work_sync(). The error path also cancels the work, because
-an event before a failing phy_init() can queue it, and glue may be freed
-before it runs.
-
-Tested with KASAN on the K5C, on top of the previous patch: three child
-unbind/bind cycles, no warning and no report. With a test-only hook that
-forces the error path, KASAN reports a use-after-free in sunxi_musb_work
-without the cancel, and nothing with it. This patch was not tested
-without the previous patch.
-
-Fixes: bb1d1ce8c74e ("usb: musb: sunxi: Uses the resource-managed extcon API when registering extcon notifier")
-Cc: stable@vger.kernel.org
-Signed-off-by: Rajan Yadav <rajanyadav0307@gmail.com>
 ---
+Changes in v3:
+- Drop the test-side mctp_unregister() call for a missing rollback
+  (Jeremy).
+- Added Jeremy's Reviewed-by to patch 1.
+- Rebased on current net-next.
+
 Changes in v2:
-- Cancel glue->work on the sunxi_musb_init() error path too (Sashiko).
-- Reworded the comment in sunxi_musb_exit().
-- Rewrote the message and moved the AI note here.
+- Rebased on net-next and retargeted there.
+- Dropped v1 patches 1 and 2 (bound socket lookup). Andrew Stellman's
+  46b964bceeb4 ("net: mctp: don't hold a zero-refcount socket in
+  mctp_key_alloc()") fixes the refcount problem, and e03681c922da
+  ("net: mctp: test route input with a zero-refcount socket") tests it.
+- Test: moved to an mctp-device suite built into device.c; uses the
+  init_net loopback name under RTNL; unregisters the duplicate if
+  registration succeeds (Sashiko).
+- Reworded the commit message, linked the earlier Sashiko report, and
+  dropped Cc: stable.
+- v2: https://lore.kernel.org/r/20261213-net-mctp-core-v2-0-227981335444@microsoft.com/
+- v1: https://lore.kernel.org/r/20261212-net-mctp-core-v1-0-3c9878fbb4fd@microsoft.com/
 
-I used Claude Code (Anthropic, Opus 5.5) on this patch.
-It found the cause, wrote the fix and the tests.
-I reviewed the code and ran the tests on my K5C.
 ---
- drivers/usb/musb/sunxi.c | 22 ++++++++++++++++++----
- 1 file changed, 18 insertions(+), 4 deletions(-)
+Felix Marti (2):
+      net: mctp: clean up mctp_dev when register_netdevice() fails
+      net: mctp: test: add KUnit test for mctp_register_netdevice() rollback
 
-diff --git a/drivers/usb/musb/sunxi.c b/drivers/usb/musb/sunxi.c
-index 285bb7d510a7..0f6eac9a159c 100644
---- a/drivers/usb/musb/sunxi.c
-+++ b/drivers/usb/musb/sunxi.c
-@@ -246,15 +246,19 @@ static int sunxi_musb_init(struct musb *musb)
- 
- 	writeb(SUNXI_MUSB_VEND0_PIO_MODE, musb->mregs + SUNXI_MUSB_VEND0);
- 
--	/* Register notifier before calling phy_init() */
--	ret = devm_extcon_register_notifier(glue->dev, glue->extcon,
--					EXTCON_USB_HOST, &glue->host_nb);
-+	/*
-+	 * Register notifier before calling phy_init(). It is unregistered in
-+	 * sunxi_musb_exit(), as this runs again each time the musb-hdrc child
-+	 * is bound.
-+	 */
-+	ret = extcon_register_notifier(glue->extcon, EXTCON_USB_HOST,
-+				       &glue->host_nb);
- 	if (ret)
- 		goto error_reset_assert;
- 
- 	ret = phy_init(glue->phy);
- 	if (ret)
--		goto error_reset_assert;
-+		goto error_unregister_notifier;
- 
- 	musb->isr = sunxi_musb_interrupt;
- 
-@@ -263,6 +267,10 @@ static int sunxi_musb_init(struct musb *musb)
- 
- 	return 0;
- 
-+error_unregister_notifier:
-+	extcon_unregister_notifier(glue->extcon, EXTCON_USB_HOST,
-+				   &glue->host_nb);
-+	cancel_work_sync(&glue->work);
- error_reset_assert:
- 	if (test_bit(SUNXI_MUSB_FL_HAS_RESET, &glue->flags))
- 		reset_control_assert(glue->rst);
-@@ -280,6 +288,12 @@ static int sunxi_musb_exit(struct musb *musb)
- 
- 	pm_runtime_put(musb->controller);
- 
-+	/*
-+	 * Before cancel_work_sync(), so new extcon events no longer queue
-+	 * the work.
-+	 */
-+	extcon_unregister_notifier(glue->extcon, EXTCON_USB_HOST,
-+				   &glue->host_nb);
- 	cancel_work_sync(&glue->work);
- 	if (test_bit(SUNXI_MUSB_FL_PHY_ON, &glue->flags))
- 		phy_power_off(glue->phy);
+ net/mctp/device.c           | 11 +++++++-
+ net/mctp/test/device-test.c | 65 +++++++++++++++++++++++++++++++++++++++++++++
+ 2 files changed, 75 insertions(+), 1 deletion(-)
+---
+base-commit: 5522001ea087422dccd05018e1b7ec9dc1060cd7
+change-id: 20261212-net-mctp-core-2968175a61bd
 
--- 
-2.34.1
+Best regards,
+--  
+Felix Marti <felixmarti@microsoft.com>
 
