@@ -1,16 +1,13 @@
 From: Felix Marti <felixmarti@microsoft.com>
-Subject: [PATCH net-next v3 0/3] net: mctp: i3c: fix bus removal and driver
- unbind races
-Date: Mon, 14 Dec 2026 22:56:20 +0100
-Message-Id: <20261214-net-mctp-i3c-v3-0-1a2e037c7a35@microsoft.com>
+Date: Mon, 14 Dec 2026 22:56:21 +0100
+Subject: [PATCH net-next v3 1/3] net: mctp: i3c: read drvdata under
+ busdevs_lock in mctp_i3c_remove()
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-X-B4-Tracking: v=1; b=H4sIAAAAAAAA/23NQQ6CMBAF0KuYrq1pC0Jx5T2Mi9IOMia0pK0Nh
- nB3oW4Mcfkz/7+ZSQCPEMjlMBMPCQM6u4bieCC6V/YBFM2aiWCi4oILaiHSQceRYqEpcJC1lue
- KK0XWyeihwylzN7I1LUyR3L+X8GqfoOOmbd0eQ3T+nT8nnhf/nyROGe0aDqWpm0oYuA6ovQuui
- yfthswn8QsUO0BkAKQysmVly/bAsiwfF20c0AkBAAA=
-X-Change-ID: 20261212-net-mctp-i3c-e1e87c8561aa
+Message-Id: <20261214-net-mctp-i3c-v3-1-1a2e037c7a35@microsoft.com>
+References: <20261214-net-mctp-i3c-v3-0-1a2e037c7a35@microsoft.com>
+In-Reply-To: <20261214-net-mctp-i3c-v3-0-1a2e037c7a35@microsoft.com>
 To: Jeremy Kerr <jk@codeconstruct.com.au>, 
  Matt Johnston <matt@codeconstruct.com.au>, 
  Andrew Lunn <andrew+netdev@lunn.ch>, 
@@ -22,98 +19,75 @@ Cc: Simon Horman <horms@kernel.org>,
  linux-i3c@lists.infradead.org, netdev@vger.kernel.org, 
  linux-kernel@vger.kernel.org, Felix Marti <felixmarti@microsoft.com>
 X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1797285383; l=4010;
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1797285383; l=2338;
  i=felixmarti@microsoft.com; s=20261211; h=from:subject:message-id;
- bh=TD8HsLXAfCIGog9oiWPU4xBS5OX6jB31YfYBvfmuSSg=;
- b=Xn3eDkDizVBh4lzxFptsX2tWjZyErekMNAZD4xXv5pTq12vEW6O9/H4jpvEZOoBlt/W22H4k4
- KfZ0C/ZXFH1BhdgnYG/3NB022NEYcgZLSL5SBohrL8A38Hazs6ueuIS
+ bh=7jvEV3/aDd7Cn9AX3tHd1jsGfwnw961RwDB0e94v6yE=;
+ b=4jK5t54IjRGK2XTVidygZQNhlEi5o88rP4QQ6Rxx5IJJHEZp1NDDUy/DB8bNGGLplcgIkQFEp
+ OuVXW7PWtOcAwDHWeetyE+zw4X4vygA+gBTyVyZjIhLU7RdNdkX6EEN
 X-Developer-Key: i=felixmarti@microsoft.com; a=ed25519;
  pk=hM3A8+GJsEIu770/9ZWbWxHKcxd9MHxxBWFymiHoSWg=
 X-Endpoint-Received: by B4 Relay for felixmarti@microsoft.com/20261211 with auth_id=1850
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-Three fixes for mctp-i3c device and bus removal, on top of Sam
-Agazaryan's 9e50f59f80d8 ("net: mctp: i3c: fix deadlock on device
-removal") and Guangshuo Li's 5a3f240e32b2 ("mctp: i3c: Fix potential
-thread leak on registration failure") in net-next.
+mctp_i3c_remove() reads the drvdata before taking busdevs_lock. An
+I3C_NOTIFY_BUS_REMOVE for the same bus also removes the device, under
+busdevs_lock: mctp_i3c_remove_device() clears the drvdata and frees mi.
+If that runs between the read and mutex_lock(), mctp_i3c_remove() uses
+the freed mi.
 
-Patch 1 reads the i3c drvdata in mctp_i3c_remove() under busdevs_lock,
-so a concurrent bus remove notify cannot free mi between the check and
-its use.
+The I3C core sends the bus remove notify before it unregisters the
+devices, from the same thread, so the two only overlap when the driver
+is unbound from the device at the same time. One example is unloading
+mctp-i3c: i3c_driver_unregister() runs mctp_i3c_remove() while the bus
+notifier is still registered, so the controller can be removed
+concurrently.
 
-Patch 2 fixes a hang between bus removal and the TX thread. Bus removal
-holds busdevs_lock while kthread_stop() waits for the TX thread, and
-the TX thread may be waiting for busdevs_lock in mctp_i3c_lookup(). The
-lookup now uses mutex_lock_interruptible(), which kthread_stop()
-interrupts.
+Read the drvdata after taking busdevs_lock. The notify path clears it
+under the same lock, so it is either still valid or already NULL.
 
-Patch 3 fixes the mutex_unlock() lifetime issue Sashiko raised on v1.
-On driver unbind, mctp_i3c_remove_device() waits for the TX thread by
-taking mi->lock and then frees mi, but the TX thread's mutex_unlock()
-may still be using the mutex. mi now has a reference count, and the TX
-thread drops its reference only after mutex_unlock() returns.
+A GitHub Copilot audit identified the race. The locking was checked by
+inspection and the fix was compile-tested with W=1; the concurrent
+unbind was not reproduced or tested on hardware.
 
-A GitHub Copilot-assisted audit found the first two issues. Sashiko
-identified the third while reviewing v1. Copilot helped draft the
-patches and the mock-controller test module.
-
-Testing, on net-next:
-- QEMU (ast2600-evb, 2 CPUs, PROVE_LOCKING, DETECT_HUNG_TASK) with an
-  out-of-tree module that registers a mock I3C controller and binds
-  mctp-i3c to a mock endpoint.
-  - Patch 2: without the patch, the hung task dump shows the TX thread
-    waiting for busdevs_lock and the remover waiting in kthread_stop()
-    while holding that mutex and RTNL. With the patch, all removals
-    completed. The module does not count interrupted lookups.
-  - Patch 3: the module starts an endpoint unbind after a TX transfer
-    reaches the mock controller. With the full series and KASAN, across
-    five boots, 100 unbinds and 25 bus removals completed with no
-    hangs and no KASAN, lockdep or refcount reports. The test did not
-    determine which thread dropped the last reference and did not
-    reproduce the original use-after-free.
-  - Patch 1: not reproduced; checked by reading the code.
-- W=1 builds with GCC and Clang after each patch, plus x86_64
-  allyesconfig and allmodconfig W=1 builds of drivers/net/mctp and
-  net/mctp, and sparse on drivers/net/mctp: no diagnostics.
-
+Fixes: c8755b29b58e ("mctp i3c: MCTP I3C driver")
+Reviewed-by: Matt Johnston <matt@codeconstruct.com.au>
+Signed-off-by: Felix Marti <felixmarti@microsoft.com>
 ---
-Changes in v3:
-- Shortened the discovery and testing notes in patch 1 and moved the
-  detailed audit note below --- (Frank).
-- Patch 2: describe the problem without the audit narrative, and show
-  the key part of the QEMU test module as abridged C (Frank).
-- Patch 3: add mctp_i3c_device_get() to pair with
-  mctp_i3c_device_put() (Frank).
-- Added Matt's Reviewed-by to all three patches; the only code change
-  is the new helper in patch 3.
-- Rebased on current net-next.
-
-Changes in v2:
-- Rebased on net-next and retargeted there.
-- Dropped v1 patch 2, superseded by 9e50f59f80d8, and v1 patch 4,
-  superseded by 5a3f240e32b2.
-- Replaced v1 patch 1 (a per-bus device list lock) with the smaller
-  interruptible lookup in patch 2.
-- Patch 1 (v1 patch 3) no longer depends on the per-bus lock.
-- New patch 3, for the mutex_unlock() lifetime issue Sashiko raised on
-  v1.
-- Dropped Cc: stable.
-- v2: https://lore.kernel.org/r/20261213-net-mctp-i3c-v2-0-f9e8ad8b04b0@microsoft.com/
-- v1: https://lore.kernel.org/r/20261212-net-mctp-i3c-v1-0-f91e4d7962de@microsoft.com/
-
+Notes: the audit that found this was AI-assisted (GitHub Copilot),
+and Copilot also drafted the fix. I checked the ordering by reading the
+code and compile-tested the change with W=1 using GCC and Clang.
 ---
-Felix Marti (3):
-      net: mctp: i3c: read drvdata under busdevs_lock in mctp_i3c_remove()
-      net: mctp: i3c: don't deadlock bus removal against a pending TX
-      net: mctp: i3c: don't free mi while the TX thread is still unlocking it
+ drivers/net/mctp/mctp-i3c.c | 13 ++++++-------
+ 1 file changed, 6 insertions(+), 7 deletions(-)
 
- drivers/net/mctp/mctp-i3c.c | 46 ++++++++++++++++++++++++++++++++++-----------
- 1 file changed, 35 insertions(+), 11 deletions(-)
----
-base-commit: 5522001ea087422dccd05018e1b7ec9dc1060cd7
-change-id: 20261212-net-mctp-i3c-e1e87c8561aa
+diff --git a/drivers/net/mctp/mctp-i3c.c b/drivers/net/mctp/mctp-i3c.c
+index 978238434c0d..f21ef8d82c30 100644
+--- a/drivers/net/mctp/mctp-i3c.c
++++ b/drivers/net/mctp/mctp-i3c.c
+@@ -332,16 +332,15 @@ __must_hold(&busdevs_lock)
+ 
+ static void mctp_i3c_remove(struct i3c_device *i3c)
+ {
+-	struct mctp_i3c_device *mi = i3cdev_get_drvdata(i3c);
++	struct mctp_i3c_device *mi;
+ 
+-	/* We my have received a Bus Remove notify prior to device remove,
+-	 * so mi will already be removed.
++	/* A Bus Remove notify may have already removed and freed mi. Read
++	 * drvdata under busdevs_lock so that cannot happen after the check.
+ 	 */
+-	if (!mi)
+-		return;
+-
+ 	mutex_lock(&busdevs_lock);
+-	mctp_i3c_remove_device(mi);
++	mi = i3cdev_get_drvdata(i3c);
++	if (mi)
++		mctp_i3c_remove_device(mi);
+ 	mutex_unlock(&busdevs_lock);
+ }
+ 
 
-Best regards,
---  
-Felix Marti <felixmarti@microsoft.com>
+-- 
+Git-157)
 
