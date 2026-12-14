@@ -1,11 +1,11 @@
 From: Tobias Wiesing <tobias@hueske.digital>
-Date: Mon, 14 Dec 2026 19:45:14 +0100
-Subject: [PATCH net 1/2] tcp: record the TSval of ACKs sent by a request
- socket
+Date: Mon, 14 Dec 2026 19:45:15 +0100
+Subject: [PATCH net 2/2] selftests/net: packetdrill: add a TSecr test for
+ ACKs of a request socket
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261214-tsecr-reqsk-ack-v1-1-de83533e284d@hueske.digital>
+Message-Id: <20261214-tsecr-reqsk-ack-v1-2-de83533e284d@hueske.digital>
 References: <20261214-tsecr-reqsk-ack-v1-0-de83533e284d@hueske.digital>
 In-Reply-To: <20261214-tsecr-reqsk-ack-v1-0-de83533e284d@hueske.digital>
 To: Eric Dumazet <edumazet@kernel.org>, 
@@ -14,123 +14,66 @@ To: Eric Dumazet <edumazet@kernel.org>,
  Paolo Abeni <pabeni@redhat.com>, Willem de Bruijn <willemb@google.com>, 
  Simon Horman <horms@kernel.org>, Shuah Khan <shuah@kernel.org>
 Cc: netdev@vger.kernel.org, linux-kernel@vger.kernel.org, 
- linux-kselftest@vger.kernel.org, stable@vger.kernel.org, 
- Tobias Wiesing <tobias@hueske.digital>
+ linux-kselftest@vger.kernel.org, Tobias Wiesing <tobias@hueske.digital>
 X-Mailer: b4 0.15.2
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1797273916; l=4471;
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1797273916; l=2015;
  i=tobias@hueske.digital; s=20261214; h=from:subject:message-id;
- bh=ZEjtQFL30I3nFIQJNj3f5ffItEm2fcpDEg1X97sv7zs=;
- b=bXwU/7wrNsMqTCoJI+VcfaJcQo0sqvKuPrF6g3HPEdAq14+LiDq5L5yVJdxo4je0JRkAPcTPn
- 8GDuHUrmKUFCC4YchXrlhXz9PoCLUDumJVFBoljHUftvHXMRWmgRXlX
+ bh=G4+oik5+1Chbcp9op0R+elRWKp0RwdMwg9maJLRqHdw=;
+ b=zsiOd5bpUI2RF3JAZVixW/15WaKaNLP1+MD3cxstX8U/o4Iuin4mKGjaKgHkH+w+BBIU2pzLp
+ VTV5hovgwovCHO6EDv81EiSE6JSekNkuFSIQv4TKFKd3DKy0Q7CFZXe
 X-Developer-Key: i=tobias@hueske.digital; a=ed25519;
  pk=lB2Y4ypQoRXtPVaWuTqeApFTGBeNRUtOBOkAd6ysrGE=
 X-Endpoint-Received: by B4 Relay for tobias@hueske.digital/20261214 with auth_id=1877
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-Since commit 3ba075278c11 ("tcp: be less liberal in TSEcr received
-while in SYN_RECV state"), tcp_check_req() drops a segment whose TSecr
-is not between snt_tsval_first and snt_tsval_last, the TSvals of the
-SYNACKs sent. A request socket also sends ACKs: for an out-of-window or
-PAWS-rejected segment, and as the challenge ACK on such a drop. These
-carry the current TSval, which is not recorded. A peer that echoes it
-is then dropped (TcpExtTSEcrRejected) until it retransmits with an
-older TSecr after the next SYNACK.
+A request socket held in SYN_RECV by TCP_DEFER_ACCEPT answers a
+keepalive probe with an ACK that carries a new TSval. Data that echoes
+it must complete the connection.
 
-Without TCP_DEFER_ACCEPT the request rarely outlives the third ACK, and
-the next SYNACK retransmit follows soon. With it, the bare third ACK is
-dropped, the request stays in SYN_RECV and no SYNACK is retransmitted
-before the defer period ends. A client that sends a keepalive probe on
-the idle connection gets such an ACK, and its first request is not
-taken before its first retransmit after that SYNACK, which comes 31 s
-after the connect for TCP_DEFER_ACCEPT of 30 s, Apache's default on
-Linux.
+Without the previous patch the data is dropped and accept() returns
+EAGAIN, for ipv4, ipv4-mapped-ipv6 and ipv6.
 
-A listener with TCP_DEFER_ACCEPT of 30 s, a client with SO_KEEPALIVE
-and TCP_KEEPIDLE of 2 s that sends its request after 4 s idle, on
-7.4-rc7:
-
-  before: request read after 52.75 s, TcpExtTSEcrRejected +9
-  after:  request read after  0.02 s, TcpExtTSEcrRejected +0
-
-Record the TSval of these ACKs in snt_tsval_last. The accepted range
-stays between the first SYNACK and now, which SYNACK retransmits reach
-as well. A reqsk ACK that races a SYNACK retransmit may store the older
-of two TSvals; the echo of the newer one is then dropped once, as with
-two racing SYNACKs today.
-
-Fixes: 3ba075278c11 ("tcp: be less liberal in TSEcr received while in SYN_RECV state")
-Cc: stable@vger.kernel.org
 Signed-off-by: Tobias Wiesing <tobias@hueske.digital>
 ---
- net/ipv4/tcp_ipv4.c | 9 ++++++++-
- net/ipv6/tcp_ipv6.c | 9 ++++++++-
- 2 files changed, 16 insertions(+), 2 deletions(-)
+ .../net/packetdrill/tcp_ts_tsecr_reqsk_ack.pkt     | 30 ++++++++++++++++++++++
+ 1 file changed, 30 insertions(+)
 
-diff --git a/net/ipv4/tcp_ipv4.c b/net/ipv4/tcp_ipv4.c
-index c817120aa14..5367d9dc34c 100644
---- a/net/ipv4/tcp_ipv4.c
-+++ b/net/ipv4/tcp_ipv4.c
-@@ -1087,6 +1087,7 @@ static void tcp_v4_timewait_ack(struct sock *sk, struct sk_buff *skb,
- static void tcp_v4_reqsk_send_ack(const struct sock *sk, struct sk_buff *skb,
- 				  struct request_sock *req)
- {
-+	u32 tsval = tcp_rsk_tsval(tcp_rsk(req));
- 	struct tcp_key key = {};
- 
- 	/* sk->sk_state == TCP_LISTEN -> for regular TCP_SYN_RECV
-@@ -1148,11 +1149,17 @@ static void tcp_v4_reqsk_send_ack(const struct sock *sk, struct sk_buff *skb,
- 			key.type = TCP_KEY_MD5;
- 	}
- 
-+	/* tcp_check_req() accepts a TSecr between the first and the last TSval
-+	 * the request socket sent: record the one of this ACK.
-+	 */
-+	if (inet_rsk(req)->tstamp_ok)
-+		WRITE_ONCE(tcp_rsk(req)->snt_tsval_last, tsval);
+diff --git a/tools/testing/selftests/net/packetdrill/tcp_ts_tsecr_reqsk_ack.pkt b/tools/testing/selftests/net/packetdrill/tcp_ts_tsecr_reqsk_ack.pkt
+new file mode 100644
+index 00000000000..0910fdf367d
+--- /dev/null
++++ b/tools/testing/selftests/net/packetdrill/tcp_ts_tsecr_reqsk_ack.pkt
+@@ -0,0 +1,30 @@
++// SPDX-License-Identifier: GPL-2.0
++//
++// A request socket answers an out-of-window segment, such as a keepalive
++// probe, with an ACK that carries a new TSval. A segment that echoes it
++// must pass the TSecr check of the request socket.
 +
- 	/* Cleaning ECN bits of TW ACKs of oow data or is paws_reject */
- 	tcp_v4_send_ack(sk, skb, seq,
- 			tcp_rsk(req)->rcv_nxt,
- 			tcp_synack_window(req) >> inet_rsk(req)->rcv_wscale,
--			tcp_rsk_tsval(tcp_rsk(req)),
-+			tsval,
- 			req->ts_recent,
- 			0, &key,
- 			inet_rsk(req)->no_srccheck ? IP_REPLY_ARG_NOSRCCHECK : 0,
-diff --git a/net/ipv6/tcp_ipv6.c b/net/ipv6/tcp_ipv6.c
-index 4ffb91952f6..fb13f404ecd 100644
---- a/net/ipv6/tcp_ipv6.c
-+++ b/net/ipv6/tcp_ipv6.c
-@@ -1221,6 +1221,7 @@ static void tcp_v6_timewait_ack(struct sock *sk, struct sk_buff *skb,
- static void tcp_v6_reqsk_send_ack(const struct sock *sk, struct sk_buff *skb,
- 				  struct request_sock *req)
- {
-+	u32 tsval = tcp_rsk_tsval(tcp_rsk(req));
- 	struct tcp_key key = {};
- 
- #ifdef CONFIG_TCP_AO
-@@ -1277,6 +1278,12 @@ static void tcp_v6_reqsk_send_ack(const struct sock *sk, struct sk_buff *skb,
- #endif
- 	}
- 
-+	/* tcp_check_req() accepts a TSecr between the first and the last TSval
-+	 * the request socket sent: record the one of this ACK.
-+	 */
-+	if (inet_rsk(req)->tstamp_ok)
-+		WRITE_ONCE(tcp_rsk(req)->snt_tsval_last, tsval);
++`./defaults.sh`
 +
- 	/* sk->sk_state == TCP_LISTEN -> for regular TCP_SYN_RECV
- 	 * sk->sk_state == TCP_SYN_RECV -> for Fast Open.
- 	 */
-@@ -1284,7 +1291,7 @@ static void tcp_v6_reqsk_send_ack(const struct sock *sk, struct sk_buff *skb,
- 			tcp_rsk(req)->snt_isn + 1 : tcp_sk(sk)->snd_nxt,
- 			tcp_rsk(req)->rcv_nxt,
- 			tcp_synack_window(req) >> inet_rsk(req)->rcv_wscale,
--			tcp_rsk_tsval(tcp_rsk(req)),
-+			tsval,
- 			req->ts_recent, sk->sk_bound_dev_if,
- 			&key, ipv6_get_dsfield(ipv6_hdr(skb)) & ~INET_ECN_MASK,
- 			0,
++    0 socket(..., SOCK_STREAM|SOCK_NONBLOCK, IPPROTO_TCP) = 3
++   +0 setsockopt(3, SOL_SOCKET, SO_REUSEADDR, [1], 4) = 0
++   +0 setsockopt(3, SOL_TCP, TCP_DEFER_ACCEPT, [5], 4) = 0
++   +0 bind(3, ..., ...) = 0
++   +0 listen(3, 1) = 0
++
++   +0 < S 0:0(0) win 20000 <mss 1000,sackOK,TS val 100 ecr 0>
++   +0 > S. 0:0(0) ack 1 <mss 1460,sackOK,TS val 100 ecr 100>
++
++// TCP_DEFER_ACCEPT drops the bare ACK: the request stays in SYN_RECV.
++  +.1 < . 1:1(0) ack 1 win 20000 <nop,nop,TS val 200 ecr 100>
++
++// A keepalive probe, one byte below the window, gets an ACK with a newer TSval.
++  +.1 < . 0:0(0) ack 1 win 20000 <nop,nop,TS val 300 ecr 100>
++   +0 > . 1:1(0) ack 1 <nop,nop,TS val 300 ecr 100>
++
++// Data that echoes that TSval completes the connection.
++  +.1 < P. 1:11(10) ack 1 win 20000 <nop,nop,TS val 400 ecr 300>
++   +0 accept(3, ..., ...) = 4
++   +0 read(4, ..., 10) = 10
++   +0 close(4) = 0
++   +0 close(3) = 0
 
 -- 
 Git-157)
