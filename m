@@ -1,11 +1,11 @@
 From: Maoyi Xie <maoyixie.tju@gmail.com>
-Date: Mon, 14 Dec 2026 14:44:02 +0800
-Subject: [PATCH 2/8] iio: temperature: mlx90614: fix the IIR code written
- on the MLX90615
+Date: Mon, 14 Dec 2026 14:44:03 +0800
+Subject: [PATCH 3/8] iio: temperature: mlx90614: check the IIR code in
+ mlx90614_read_raw()
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261214-iio-register-value-checks-v1-2-2b1df35ea10b@gmail.com>
+Message-Id: <20261214-iio-register-value-checks-v1-3-2b1df35ea10b@gmail.com>
 References: <20261214-iio-register-value-checks-v1-0-2b1df35ea10b@gmail.com>
 In-Reply-To: <20261214-iio-register-value-checks-v1-0-2b1df35ea10b@gmail.com>
 To: Jonathan Cameron <jic23@kernel.org>
@@ -21,54 +21,52 @@ Cc: =?utf-8?q?Nuno_S=C3=A1?= <nuno.sa@analog.com>,
  Jean-Baptiste Maneyrol <jean-baptiste.maneyrol@tdk.com>, linux@analog.com, 
  linux-iio@vger.kernel.org
 X-Mailer: b4 0.15.2
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1797230640; l=1598;
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1797230640; l=1521;
  i=maoyixie.tju@gmail.com; s=20261205; h=from:subject:message-id;
- bh=T9gPfP7onTfIY+RiwzttYu26xyMGl5LSVsC4tbGUdw0=;
- b=AUEPMdiZ+06huDyJfgYek7l0Rf4pzwq3HaQouu9GyEtaLXUfRFazhB9Mac+/99d8SgLlkDBpM
- 2ZIRQMjAZy+D8u2zO9Os/YlKy9on/D/+nR2tnzL4H5NHEV3EHHn+cOE
+ bh=MvKcviUEVwvgo6rOihJP00RNKMLC1JlDbfrRovqq0Yo=;
+ b=/gc0T9IpXG+9xsGoHIQRZVij+2B3BqIkR/n/tRffTHYSMsXt+uNdE2OGRazoPUTrFMCk+boxq
+ h/oD+KX0zqdC8jEYFD9LO56LRlvq5axvT5+Qb/FSoBfEVxt4fm44zol
 X-Developer-Key: i=maoyixie.tju@gmail.com; a=ed25519;
  pk=ydzJ0f1uQvj5L6EhJ06HNQgqdJc9AbK3VpVFt+TW8R8=
 X-Endpoint-Received: by B4 Relay for maoyixie.tju@gmail.com/20261205 with auth_id=1755
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-On the MLX90615, iir_values[0] holds the rate of IIR code 1, since code
-0 is forbidden. mlx90614_read_raw() reads code c from iir_values[c - 1].
-mlx90614_iir_search() starts its search at index 1 and writes the index
-itself as the code.
+mlx90614_read_raw() reads the IIR code from the EEPROM config register
+and subtracts iir_valid_offset to index iir_values[]. On the MLX90615
+the offset is 1, since code 0 is forbidden. A code of 0 wraps the u8
+index to 255 and reads past the end of iir_values[]. The driver only
+writes codes 1 to 7 in mlx90614_iir_search(), so this needs a chip or
+bus that returns a value it should not.
 
-Writing 0.5 Hz stores code 1, which is 5 Hz. Writing 5 Hz fails with
--EINVAL, although read_avail lists it. Writing 0 matches the unused
-last element and stores code 7.
+Check the code against iir_valid_offset and return -ERANGE.
 
-Compare the value with iir_values[i - iir_valid_offset], as the read
-path does. A write of 0 then fails with -EINVAL, as on the MLX90614.
-The MLX90614 has an offset of 0 and does not change.
-
-Fixes: 7699e975e54a ("iio: mlx90614: Add MLX90615 support")
-Cc: stable@vger.kernel.org
 Signed-off-by: Maoyi Xie <maoyixie.tju@gmail.com>
 ---
-Noticed during an LLM-assisted review of mlx90614_iir_search().
-Reproduced in a userspace harness. Not tested on hardware.
+Found with a CodeQL-based static analysis tool that we are developing.
+Reproduced in a userspace harness under UBSan. Not tested on hardware.
 
 I used an LLM to help write the harness and this patch.
 ---
- drivers/iio/temperature/mlx90614.c | 2 +-
- 1 file changed, 1 insertion(+), 1 deletion(-)
+ drivers/iio/temperature/mlx90614.c | 6 ++++--
+ 1 file changed, 4 insertions(+), 2 deletions(-)
 
 diff --git a/drivers/iio/temperature/mlx90614.c b/drivers/iio/temperature/mlx90614.c
-index 4f79da1f905e..df7dacc59fde 100644
+index df7dacc59fde..866e2748949d 100644
 --- a/drivers/iio/temperature/mlx90614.c
 +++ b/drivers/iio/temperature/mlx90614.c
-@@ -154,7 +154,7 @@ static inline s32 mlx90614_iir_search(const struct i2c_client *client,
- 	for (i = chip_info->iir_valid_offset;
- 	     i < ARRAY_SIZE(chip_info->iir_values);
- 	     i++) {
--		if (value == chip_info->iir_values[i])
-+		if (value == chip_info->iir_values[i - chip_info->iir_valid_offset])
- 			break;
- 	}
+@@ -327,8 +327,10 @@ static int mlx90614_read_raw(struct iio_dev *indio_dev,
+ 		if (ret < 0)
+ 			return ret;
  
+-		idx = field_get(chip_info->iir_config_mask, ret) -
+-		      chip_info->iir_valid_offset;
++		idx = field_get(chip_info->iir_config_mask, ret);
++		if (idx < chip_info->iir_valid_offset)
++			return -ERANGE;
++		idx -= chip_info->iir_valid_offset;
+ 
+ 		*val = chip_info->iir_values[idx] / 100;
+ 		*val2 = (chip_info->iir_values[idx] % 100) * 10000;
 
 -- 
 2.34.1
