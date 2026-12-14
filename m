@@ -1,104 +1,58 @@
-From: Anubhav Gupta <anubhav.gupta@rubrik.com>
-Date: Mon, 14 Dec 2026 18:33:33 +0000
-Subject: [PATCH v3] serial: 8250: always disable IRQ during UART_BUG_TXEN
- startup test
+From: Tobias Wiesing <tobias@hueske.digital>
+Subject: [PATCH net 0/2] tcp: TSecr of ACKs sent by a request socket
+Date: Mon, 14 Dec 2026 19:45:13 +0100
+Message-Id: <20261214-tsecr-reqsk-ack-v1-0-de83533e284d@hueske.digital>
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261214-fix-uart-bug-txen-race-v3-1-0817ab67779c@rubrik.com>
-X-B4-Tracking: v=1; b=H4sIAHw2IGsC/3WNyw6CMBQFf4V07TV9EBRX/odx0ZZbqEYwbWkwh
- H+3xZjoguVJ5szMxKOz6MmpmInDaL0d+jTEriC6k32LYJu0Cae8YpwKMHaCUboAamwhTNiDkxq
- Bqdo0pjxyrhVJ56fDRK7iy/Wz/ahuqEO2ZaKzPgzutZYjy9w3Um9FIgMGpawpFaVoDlSe3aicv
- e/18CC5EvmPh7FND08eRE21kYyiqf48y7K8AVZU0kUXAQAA
-X-Change-ID: 20261203-fix-uart-bug-txen-race-1b9fdf4822cb
-To: Greg Kroah-Hartman <gregkh@linuxfoundation.org>, 
- Jiri Slaby <jirislaby@kernel.org>
-Cc: linux-kernel@vger.kernel.org, linux-serial@vger.kernel.org, 
- Peng Zhang <zhangpeng.00@bytedance.com>, stable@vger.kernel.org, 
- Anubhav Gupta <anubhav.gupta@rubrik.com>
-X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1797273212; l=2999;
- i=anubhav.gupta@rubrik.com; s=20261203; h=from:subject:message-id;
- bh=vnDs5dzhz2cBZeoMZK4/VVpo3dkSWanDOn8wP82lIq8=;
- b=6ffUGQ0QNH7A6yzlUitaeS5s87MmiRxAMccgU6of51TM+46fCl3pheowA8cEALhVuaMeJ1lfa
- w2f/FCPYOvDDsVb2TpeehOC9Gp2fSVQ9vH0fNy/TyNwl8kzPiyEk1QS
-X-Developer-Key: i=anubhav.gupta@rubrik.com; a=ed25519;
- pk=SrvaJv28vz+1w046msUeF6SgDLZ6dshk9u9HNx0hy6g=
-X-Endpoint-Received: by B4 Relay for anubhav.gupta@rubrik.com/20261203 with auth_id=1730
+X-B4-Tracking: v=1; b=H4sIADk5IGsC/yWMwQrCQAwFf6XkbKAbtaC/Ih5qfNVYWDXZilD67
+ 656nIGZmQJuCNo3MzleFnbPFdKqIb32+QK2c2WSVrokacMloM6OZ4zc68itDCrrpFvtdlSrh2O
+ w9+94oIxCx7+M6XSDlu+LluUDaJNWRHgAAAA=
+X-Change-ID: 20261214-tsecr-reqsk-ack-02fc231c5c69
+To: Eric Dumazet <edumazet@kernel.org>, 
+ Neal Cardwell <ncardwell@google.com>, Kuniyuki Iwashima <kuniyu@google.com>, 
+ "David S. Miller" <davem@davemloft.net>, Jakub Kicinski <kuba@kernel.org>, 
+ Paolo Abeni <pabeni@redhat.com>, Willem de Bruijn <willemb@google.com>, 
+ Simon Horman <horms@kernel.org>, Shuah Khan <shuah@kernel.org>
+Cc: netdev@vger.kernel.org, linux-kernel@vger.kernel.org, 
+ linux-kselftest@vger.kernel.org, stable@vger.kernel.org, 
+ Tobias Wiesing <tobias@hueske.digital>
+X-Mailer: b4 0.15.2
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1797273916; l=1155;
+ i=tobias@hueske.digital; s=20261214; h=from:subject:message-id;
+ bh=kxCLGfjC7QtPWz3nlbcBswZaAB4caE1Y15AjWLdNL8M=;
+ b=BdvEAr++FUd9kt82X+SjvFB/0ccM0VAfUy2OyoNZSzHytmYGg8YTHhlFtEohHiAZeIVPbXLbx
+ gShrx83v2h5CVA9bFFCcr16A28jGXtKD3cIbz8FblviL8FBOw1JjgNQ
+X-Developer-Key: i=tobias@hueske.digital; a=ed25519;
+ pk=lB2Y4ypQoRXtPVaWuTqeApFTGBeNRUtOBOkAd6ysrGE=
+X-Endpoint-Received: by B4 Relay for tobias@hueske.digital/20261214 with auth_id=1877
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-serial8250_initialize() runs serial8250_iir_txen_test() while port->irq
-is already enabled. Because uart_port_lock_irqsave() only disables
-interrupts on the local CPU, enabling UART_IER_THRI during the test can
-fire port->irq on another CPU, where serial8250_default_handle_irq()
-reads UART_IIR before taking port->lock and clears the pending interrupt.
-The test then sees UART_IIR_NO_INT and falsely sets UART_BUG_TXEN.
+A request socket answers an out-of-window segment, a keepalive probe
+for example, with an ACK whose TSval tcp_check_req() does not know, and
+drops the peer's echo of it since 3ba075278c11. With TCP_DEFER_ACCEPT,
+Apache's default on Linux, the request then waits for the end of the
+defer period, 31 s or more, whenever a keepalive probe reaches the idle
+connection first.
 
-On an Aspeed AST2500 eSPI virtual UART, falsely enabling UART_BUG_TXEN
-causes writes to UART_TX before UART_IIR is read, which can leave the
-edge-triggered IRQ stuck high and hang the serial console at boot.
-
-Disable port->irq around the critical section in serial8250_initialize()
-when port->irq is non-zero, matching commit 24b98e8664e1 ("serial: 8250:
-always disable IRQ during THRE test") in serial8250_THRE_test().
-
-Tested on a Supermicro X11DPT-B (Aspeed AST2500):
-- Before fix: 146/10,000 false UART_BUG_TXEN flags in cross-CPU probe
-  trials; 21/6,047 boots hit the race (14 hangs, vs. 0/6,026 normal
-  boots).
-- After fix: 0/30,000 false flags in probe trials; 0/10,118 hangs or
-  false flags across warm and cold reboots (7,107 warm, 3,011 cold).
-
-Fixes: 55d3b282b906 ("[PATCH] Serial: Mobility's 16550A ports need a helping hand")
-Cc: stable@vger.kernel.org
-Signed-off-by: Anubhav Gupta <anubhav.gupta@rubrik.com>
----
-Changes in v3:
-- Rewrite the commit message to be concise and readable.
-- Link to v2: https://patch.msgid.link/20261211-fix-uart-bug-txen-race-v2-1-eec0cfa10ef6@rubrik.com
-
-Changes in v2:
-- Update Fixes: tag to 55d3b282b906 ("[PATCH] Serial: Mobility's 16550A
-  ports need a helping hand") so affected pre-6.1 stable kernels (such
-  as 5.15) are covered.
-- Link to v1: https://patch.msgid.link/20261209-fix-uart-bug-txen-race-v1-1-4a900343d70a@rubrik.com
----
- drivers/tty/serial/8250/8250_port.c | 15 +++++++++++----
- 1 file changed, 11 insertions(+), 4 deletions(-)
-
-diff --git a/drivers/tty/serial/8250/8250_port.c b/drivers/tty/serial/8250/8250_port.c
-index 36b2b0a2c0..7a5b5fd92a 100644
---- a/drivers/tty/serial/8250/8250_port.c
-+++ b/drivers/tty/serial/8250/8250_port.c
-@@ -2319,11 +2319,18 @@ static void serial8250_iir_txen_test(struct uart_port *port)
- 
- static void serial8250_initialize(struct uart_port *port)
- {
--	guard(uart_port_lock_irqsave)(port);
--	serial_port_out(port, UART_LCR, UART_LCR_WLEN8);
-+	if (port->irq)
-+		disable_irq(port->irq);
-+
-+	scoped_guard(uart_port_lock_irqsave, port) {
-+		serial_port_out(port, UART_LCR, UART_LCR_WLEN8);
-+
-+		serial8250_init_mctrl(port);
-+		serial8250_iir_txen_test(port);
-+	}
- 
--	serial8250_init_mctrl(port);
--	serial8250_iir_txen_test(port);
-+	if (port->irq)
-+		enable_irq(port->irq);
- }
- 
- int serial8250_do_startup(struct uart_port *port)
+Patch 1 records that TSval, patch 2 adds a packetdrill test that fails
+without it (ipv4, ipv4-mapped-ipv6, ipv6) and passes with it, run in
+virtme-ng on 7.4-rc7.
 
 ---
-base-commit: fe6ff8d5d675c01793b9f051d16055dd4aa75244
-change-id: 20261203-fix-uart-bug-txen-race-1b9fdf4822cb
+Tobias Wiesing (2):
+      tcp: record the TSval of ACKs sent by a request socket
+      selftests/net: packetdrill: add a TSecr test for ACKs of a request socket
+
+ net/ipv4/tcp_ipv4.c                                |  9 ++++++-
+ net/ipv6/tcp_ipv6.c                                |  9 ++++++-
+ .../net/packetdrill/tcp_ts_tsecr_reqsk_ack.pkt     | 30 ++++++++++++++++++++++
+ 3 files changed, 46 insertions(+), 2 deletions(-)
+---
+base-commit: 548a0565220f0d095aa203f03f0c84dd33f5cebc
+change-id: 20261214-tsecr-reqsk-ack-02fc231c5c69
 
 Best regards,
 --  
-Anubhav Gupta <anubhav.gupta@rubrik.com>
+Tobias Wiesing <tobias@hueske.digital>
 
