@@ -1,80 +1,71 @@
-From: Maoyi Xie <maoyixie.tju@gmail.com>
-Date: Mon, 14 Dec 2026 14:44:25 +0800
-Subject: [PATCH iwlwifi-next 4/4] wifi: iwlwifi: dvm: validate REPLY_TX
- response length
+From: Xiubo Li <xiubo.li@clyso.com>
+Subject: [PATCH 0/2] ceph: fix reconnecting snapshot file handles
+Date: Mon, 14 Dec 2026 08:24:43 +0100
+Message-Id: <20261214-ceph-snapdir-reconnect-v1-0-963eef9d7855@clyso.com>
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261214-iwlwifi-dvm-fw-checks-v1-4-b84e12bb9750@gmail.com>
-References: <20261214-iwlwifi-dvm-fw-checks-v1-0-b84e12bb9750@gmail.com>
-In-Reply-To: <20261214-iwlwifi-dvm-fw-checks-v1-0-b84e12bb9750@gmail.com>
-To: Miri Korenblit <miriam.rachel.korenblit@intel.com>
-Cc: Maoyi Xie <maoyixie.tju@gmail.com>, linux-wireless@vger.kernel.org
+X-B4-Tracking: v=1; b=H4sIAAAAAAAC/yXMwQrCMBCE4VcpezZgghTxVcRDupna9bANuyqF0
+ nc3rccPZv6VHCZwunUrGb7iMmtDPHXEU9YngpRmSufUxxQvgVGn4JprEQsGnlXB75CGnnHNBWM
+ EtXM1jLIc4fvjb/8Mrzbda7RtP0RV/gB6AAAA
+X-Change-ID: 20261214-ceph-snapdir-reconnect-2b6ce8adef1e
+To: Ilya Dryomov <idryomov@gmail.com>, Alex Markuze <amarkuze@redhat.com>, 
+ Viacheslav Dubeyko <slava@dubeyko.com>
+Cc: ceph-devel@vger.kernel.org, linux-kernel@vger.kernel.org, 
+ Xiubo Li <xiubo.li@clyso.com>, stable@vger.kernel.org
 X-Mailer: b4 0.15.2
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1797230661; l=2107;
- i=maoyixie.tju@gmail.com; s=20261205; h=from:subject:message-id;
- bh=+49vqG4vcREVdjO3/3Gdk7io4d1546ZcJvtqdFNX03A=;
- b=A0LnhfEgi9xm/m9l0L5YgilXr+g6lx/3gTFdhR9p5X1q2Pii9RvCDbtbfqdQvUxfa8w18vYbs
- 1qOX8cRt99oCOD+IngKS+EuH4b3vZ8xNqHxDq0onVaXKHomfAWv98Ox
-X-Developer-Key: i=maoyixie.tju@gmail.com; a=ed25519;
- pk=ydzJ0f1uQvj5L6EhJ06HNQgqdJc9AbK3VpVFt+TW8R8=
-X-Endpoint-Received: by B4 Relay for maoyixie.tju@gmail.com/20261205 with auth_id=1755
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1797233087; l=2046;
+ i=xiubo.li@clyso.com; s=20260625; h=from:subject:message-id;
+ bh=h8kAbGTbXbVWATnofVeetQ6cFOCOxi+LyYyWLuw/1vM=;
+ b=mGwU6NdB8yS4Cj1715xve7UAxtOVzMAbCgwREvtVwEsH/UClCnZK2Vi6AjJUroVnuQG9vRs8/
+ eyVzLPEfcC3Dwpj+Vs/owFJAWF8qv0bGkh+BoCSO4l7aN+8qvpaSWwk
+X-Developer-Key: i=xiubo.li@clyso.com; a=ed25519;
+ pk=V3NGr0AgAopiUhaLY51ipBkLN5LlcLhjOEfLEq1RoZ8=
+X-Endpoint-Received: by B4 Relay for xiubo.li@clyso.com/20260625 with auth_id=840
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-iwlagn_rx_reply_tx() reads frame_count status entries and the SSN word
-after them. A short response with a large frame_count makes it read
-about 1 KB past the response, which can be past the end of the receive
-buffer.
+Decoding a CephFS snapshot file handle with open_by_handle_at(), or
+through nfsd re-exporting CephFS, goes through exportfs reconnect:
+ceph_get_parent() hands back the snapdir as a disconnected dentry and
+the names are then looked up under it.  Two bugs on that path crash
+the kernel.
 
-Add the length check that iwl_mvm_rx_tx_cmd() has.
+Patch 1: when the snapdir inode already has an alias, ceph_lookup()
+and ceph_atomic_open() drop the alias d_splice_alias() returned and
+leak its reference.  The decode of a dir/.snap handle on a fresh
+mount fails with ESTALE, a stat() of dir/.snap racing with it gets
+ENOENT, and umount hits "Dentry ... {n=.snap} still in use" and the
+BUG in generic_shutdown_super().  An NFS client that keeps the handle
+across a server remount triggers it through nfsd.
 
-Found with a CodeQL-based static analysis tool.
-Reproduced in a userspace harness under AddressSanitizer. Not tested
-on hardware.
+Patch 2: ceph_mdsc_build_path() drops the empty snapdir component
+when the walk ends at a disconnected snapdir, so the MDS looks the
+snapshot name up in the head directory.  The decode of a
+dir/.snap/<snap> handle then fails with ESTALE or, when the reply
+carries a dentry trace, hits BUG_ON(ceph_snap(dir) != dvino.snap) in
+ceph_fill_trace() from the reply worker.
 
-Signed-off-by: Maoyi Xie <maoyixie.tju@gmail.com>
+Both were found while testing "ceph: do not copy unset bytes into
+snapshot file handles" and are independent of it.  Tested on a KASAN
+build of the testing branch with a vstart cluster: each failure was
+reproduced before and is gone after, with fanotify, NFSv3/v4.2
+re-export and open_by_handle_at() cases all clean at umount.
+
+Signed-off-by: Xiubo Li <xiubo.li@clyso.com>
 ---
-I used an LLM to help write the harness and this patch.
+Xiubo Li (2):
+      ceph: return the existing snapdir alias from lookup and atomic_open
+      ceph: keep the snapdir component when building a path from a disconnected snapdir
+
+ fs/ceph/dir.c        | 10 +++++++++-
+ fs/ceph/file.c       | 13 ++++++++++---
+ fs/ceph/mds_client.c | 16 +++++++++++++++-
+ 3 files changed, 34 insertions(+), 5 deletions(-)
 ---
- drivers/net/wireless/intel/iwlwifi/dvm/tx.c | 16 ++++++++++++++--
- 1 file changed, 14 insertions(+), 2 deletions(-)
+base-commit: 27102e1331bc102fb241ecd79091024b605a566d
+change-id: 20261214-ceph-snapdir-reconnect-2b6ce8adef1e
 
-diff --git a/drivers/net/wireless/intel/iwlwifi/dvm/tx.c b/drivers/net/wireless/intel/iwlwifi/dvm/tx.c
-index 177783cdc7e1..9894a1e84e97 100644
---- a/drivers/net/wireless/intel/iwlwifi/dvm/tx.c
-+++ b/drivers/net/wireless/intel/iwlwifi/dvm/tx.c
-@@ -1116,9 +1116,10 @@ void iwlagn_rx_reply_tx(struct iwl_priv *priv, struct iwl_rx_cmd_buffer *rxb)
- 	int txq_id = SEQ_TO_QUEUE(sequence);
- 	int cmd_index __maybe_unused = SEQ_TO_INDEX(sequence);
- 	struct iwlagn_tx_resp *tx_resp = (void *)pkt->data;
-+	u32 len = iwl_rx_packet_payload_len(pkt);
- 	struct ieee80211_hdr *hdr;
--	u32 status = le16_to_cpu(tx_resp->status.status);
--	u16 ssn = iwlagn_get_scd_ssn(tx_resp);
-+	u32 status;
-+	u16 ssn;
- 	int tid;
- 	int sta_id;
- 	int freed;
-@@ -1128,6 +1129,17 @@ void iwlagn_rx_reply_tx(struct iwl_priv *priv, struct iwl_rx_cmd_buffer *rxb)
- 	struct iwl_rxon_context *ctx;
- 	bool is_agg = (txq_id >= IWLAGN_FIRST_AMPDU_QUEUE);
- 
-+	/* the SCD SSN word follows the frame_count status entries */
-+	if (len < sizeof(*tx_resp) ||
-+	    len < offsetof(struct iwlagn_tx_resp, status) +
-+		  (tx_resp->frame_count + 1) * sizeof(__le32)) {
-+		IWL_ERR(priv, "Invalid REPLY_TX size %u\n", len);
-+		return;
-+	}
-+
-+	status = le16_to_cpu(tx_resp->status.status);
-+	ssn = iwlagn_get_scd_ssn(tx_resp);
-+
- 	tid = (tx_resp->ra_tid & IWLAGN_TX_RES_TID_MSK) >>
- 		IWLAGN_TX_RES_TID_POS;
- 	sta_id = (tx_resp->ra_tid & IWLAGN_TX_RES_RA_MSK) >>
-
--- 
-2.34.1
+Best regards,
+--  
+Xiubo Li <xiubo.li@clyso.com>
 
