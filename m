@@ -1,11 +1,11 @@
 From: Han Gao <gaohan@iscas.ac.cn>
-Date: Mon, 14 Dec 2026 17:58:58 +0800
-Subject: [PATCH 1/6] riscv: dts: sophgo: sg2042: Fix the size of the ACLINT
- MTIMER registers
+Date: Mon, 14 Dec 2026 17:58:59 +0800
+Subject: [PATCH 2/6] dt-bindings: timer: Add T-HEAD C900 ACLINT supervisor
+ timer compare registers
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261214-b4-sg2042-stimer-v1-1-1b6fd4be939c@iscas.ac.cn>
+Message-Id: <20261214-b4-sg2042-stimer-v1-2-1b6fd4be939c@iscas.ac.cn>
 References: <20261214-b4-sg2042-stimer-v1-0-1b6fd4be939c@iscas.ac.cn>
 In-Reply-To: <20261214-b4-sg2042-stimer-v1-0-1b6fd4be939c@iscas.ac.cn>
 To: Rob Herring <robh@kernel.org>, Krzysztof Kozlowski <krzk+dt@kernel.org>, 
@@ -22,174 +22,88 @@ Cc: Chen Wang <unicorn_wang@outlook.com>,
  linux-kernel@vger.kernel.org, Icenowy Zheng <uwu@icenowy.me>, 
  Yao Zi <me@ziyao.cc>, Han Gao <rabenda.cn@gmail.com>
 X-Mailer: b4 0.14.2
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1797242344; l=7118;
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1797242344; l=2442;
  i=gaohan@iscas.ac.cn; s=20261021; h=from:subject:message-id;
- bh=yaVmqSmNCjIRT4Yi+Bk+PH7cQ1gHKxie+ZATK6yiIq0=;
- b=17jqKtLvCJx78rqUWePRWMAdtXxOogJO5p+AeUnbmOSUsyJsGQq2PEMTkHXk/QivvNxCmkNp1
- /DEQxHLVTiLA2mAAuJCta5fVETeeydAKVe7E55Az/DhwvcY0tskl+vk
+ bh=h92qdaCfFwfvUUMY0uUNxlv0DJhY2h9kY0xwBMSkjQE=;
+ b=4RD58/ljyu8F/npJ3bffTvm8zofAUu8DR9tyBdAMSAwayEfq8784sabcjSKGe92GpRMHLPsdA
+ TRx1ztN7vpPBBC7/iBhyBslIc1kw/3KCJxp9Vc4COV8oWhKL/FWHiZD
 X-Developer-Key: i=gaohan@iscas.ac.cn; a=ed25519;
  pk=J8WHEK3filS86QaCaIHDGafqhxKyQ4K7+vFgRirTIiY=
 X-Endpoint-Received: by B4 Relay for gaohan@iscas.ac.cn/20261021 with auth_id=1262
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-The MTIMER registers of each SG2042 CLINT timer bank end at offset
-0xbfff, but the nodes extend to 0xffff and include the supervisor
-interrupt and timer registers. Set the size to 0x8000.
+Add a binding for the per-hart supervisor timer compare registers of
+the T-HEAD C900 CLINT.
 
-Fixes: 1f4a994be2c3 ("riscv: dts: sophgo: separate sg2042 mtime and mtimecmp to fit aclint format")
 Signed-off-by: Han Gao <gaohan@iscas.ac.cn>
 ---
- arch/riscv/boot/dts/sophgo/sg2042-cpus.dtsi | 32 ++++++++++++++---------------
- 1 file changed, 16 insertions(+), 16 deletions(-)
+ .../bindings/timer/thead,c900-aclint-stimer.yaml   | 58 ++++++++++++++++++++++
+ 1 file changed, 58 insertions(+)
 
-diff --git a/arch/riscv/boot/dts/sophgo/sg2042-cpus.dtsi b/arch/riscv/boot/dts/sophgo/sg2042-cpus.dtsi
-index fd8906b313d2eb94376efc083d9655a97fdb89a3..d084f0a424fe234877943cf9e3dd6a04ebd25e7d 100644
---- a/arch/riscv/boot/dts/sophgo/sg2042-cpus.dtsi
-+++ b/arch/riscv/boot/dts/sophgo/sg2042-cpus.dtsi
-@@ -2336,7 +2336,7 @@ clint_mswi: interrupt-controller@7094000000 {
- 
- 		clint_mtimer0: timer@70ac004000 {
- 			compatible = "sophgo,sg2042-aclint-mtimer", "thead,c900-aclint-mtimer";
--			reg = <0x00000070 0xac004000 0x00000000 0x0000c000>;
-+			reg = <0x00000070 0xac004000 0x00000000 0x00008000>;
- 			reg-names = "mtimecmp";
- 			interrupts-extended = <&cpu0_intc 7>,
- 					      <&cpu1_intc 7>,
-@@ -2346,7 +2346,7 @@ clint_mtimer0: timer@70ac004000 {
- 
- 		clint_mtimer1: timer@70ac014000 {
- 			compatible = "sophgo,sg2042-aclint-mtimer", "thead,c900-aclint-mtimer";
--			reg = <0x00000070 0xac014000 0x00000000 0x0000c000>;
-+			reg = <0x00000070 0xac014000 0x00000000 0x00008000>;
- 			reg-names = "mtimecmp";
- 			interrupts-extended = <&cpu4_intc 7>,
- 					      <&cpu5_intc 7>,
-@@ -2356,7 +2356,7 @@ clint_mtimer1: timer@70ac014000 {
- 
- 		clint_mtimer2: timer@70ac024000 {
- 			compatible = "sophgo,sg2042-aclint-mtimer", "thead,c900-aclint-mtimer";
--			reg = <0x00000070 0xac024000 0x00000000 0x0000c000>;
-+			reg = <0x00000070 0xac024000 0x00000000 0x00008000>;
- 			reg-names = "mtimecmp";
- 			interrupts-extended = <&cpu8_intc 7>,
- 					      <&cpu9_intc 7>,
-@@ -2366,7 +2366,7 @@ clint_mtimer2: timer@70ac024000 {
- 
- 		clint_mtimer3: timer@70ac034000 {
- 			compatible = "sophgo,sg2042-aclint-mtimer", "thead,c900-aclint-mtimer";
--			reg = <0x00000070 0xac034000 0x00000000 0x0000c000>;
-+			reg = <0x00000070 0xac034000 0x00000000 0x00008000>;
- 			reg-names = "mtimecmp";
- 			interrupts-extended = <&cpu12_intc 7>,
- 					      <&cpu13_intc 7>,
-@@ -2376,7 +2376,7 @@ clint_mtimer3: timer@70ac034000 {
- 
- 		clint_mtimer4: timer@70ac044000 {
- 			compatible = "sophgo,sg2042-aclint-mtimer", "thead,c900-aclint-mtimer";
--			reg = <0x00000070 0xac044000 0x00000000 0x0000c000>;
-+			reg = <0x00000070 0xac044000 0x00000000 0x00008000>;
- 			reg-names = "mtimecmp";
- 			interrupts-extended = <&cpu16_intc 7>,
- 					      <&cpu17_intc 7>,
-@@ -2386,7 +2386,7 @@ clint_mtimer4: timer@70ac044000 {
- 
- 		clint_mtimer5: timer@70ac054000 {
- 			compatible = "sophgo,sg2042-aclint-mtimer", "thead,c900-aclint-mtimer";
--			reg = <0x00000070 0xac054000 0x00000000 0x0000c000>;
-+			reg = <0x00000070 0xac054000 0x00000000 0x00008000>;
- 			reg-names = "mtimecmp";
- 			interrupts-extended = <&cpu20_intc 7>,
- 					      <&cpu21_intc 7>,
-@@ -2396,7 +2396,7 @@ clint_mtimer5: timer@70ac054000 {
- 
- 		clint_mtimer6: timer@70ac064000 {
- 			compatible = "sophgo,sg2042-aclint-mtimer", "thead,c900-aclint-mtimer";
--			reg = <0x00000070 0xac064000 0x00000000 0x0000c000>;
-+			reg = <0x00000070 0xac064000 0x00000000 0x00008000>;
- 			reg-names = "mtimecmp";
- 			interrupts-extended = <&cpu24_intc 7>,
- 					      <&cpu25_intc 7>,
-@@ -2406,7 +2406,7 @@ clint_mtimer6: timer@70ac064000 {
- 
- 		clint_mtimer7: timer@70ac074000 {
- 			compatible = "sophgo,sg2042-aclint-mtimer", "thead,c900-aclint-mtimer";
--			reg = <0x00000070 0xac074000 0x00000000 0x0000c000>;
-+			reg = <0x00000070 0xac074000 0x00000000 0x00008000>;
- 			reg-names = "mtimecmp";
- 			interrupts-extended = <&cpu28_intc 7>,
- 					      <&cpu29_intc 7>,
-@@ -2416,7 +2416,7 @@ clint_mtimer7: timer@70ac074000 {
- 
- 		clint_mtimer8: timer@70ac084000 {
- 			compatible = "sophgo,sg2042-aclint-mtimer", "thead,c900-aclint-mtimer";
--			reg = <0x00000070 0xac084000 0x00000000 0x0000c000>;
-+			reg = <0x00000070 0xac084000 0x00000000 0x00008000>;
- 			reg-names = "mtimecmp";
- 			interrupts-extended = <&cpu32_intc 7>,
- 					      <&cpu33_intc 7>,
-@@ -2426,7 +2426,7 @@ clint_mtimer8: timer@70ac084000 {
- 
- 		clint_mtimer9: timer@70ac094000 {
- 			compatible = "sophgo,sg2042-aclint-mtimer", "thead,c900-aclint-mtimer";
--			reg = <0x00000070 0xac094000 0x00000000 0x0000c000>;
-+			reg = <0x00000070 0xac094000 0x00000000 0x00008000>;
- 			reg-names = "mtimecmp";
- 			interrupts-extended = <&cpu36_intc 7>,
- 					      <&cpu37_intc 7>,
-@@ -2436,7 +2436,7 @@ clint_mtimer9: timer@70ac094000 {
- 
- 		clint_mtimer10: timer@70ac0a4000 {
- 			compatible = "sophgo,sg2042-aclint-mtimer", "thead,c900-aclint-mtimer";
--			reg = <0x00000070 0xac0a4000 0x00000000 0x0000c000>;
-+			reg = <0x00000070 0xac0a4000 0x00000000 0x00008000>;
- 			reg-names = "mtimecmp";
- 			interrupts-extended = <&cpu40_intc 7>,
- 					      <&cpu41_intc 7>,
-@@ -2446,7 +2446,7 @@ clint_mtimer10: timer@70ac0a4000 {
- 
- 		clint_mtimer11: timer@70ac0b4000 {
- 			compatible = "sophgo,sg2042-aclint-mtimer", "thead,c900-aclint-mtimer";
--			reg = <0x00000070 0xac0b4000 0x00000000 0x0000c000>;
-+			reg = <0x00000070 0xac0b4000 0x00000000 0x00008000>;
- 			reg-names = "mtimecmp";
- 			interrupts-extended = <&cpu44_intc 7>,
- 					      <&cpu45_intc 7>,
-@@ -2456,7 +2456,7 @@ clint_mtimer11: timer@70ac0b4000 {
- 
- 		clint_mtimer12: timer@70ac0c4000 {
- 			compatible = "sophgo,sg2042-aclint-mtimer", "thead,c900-aclint-mtimer";
--			reg = <0x00000070 0xac0c4000 0x00000000 0x0000c000>;
-+			reg = <0x00000070 0xac0c4000 0x00000000 0x00008000>;
- 			reg-names = "mtimecmp";
- 			interrupts-extended = <&cpu48_intc 7>,
- 					      <&cpu49_intc 7>,
-@@ -2466,7 +2466,7 @@ clint_mtimer12: timer@70ac0c4000 {
- 
- 		clint_mtimer13: timer@70ac0d4000 {
- 			compatible = "sophgo,sg2042-aclint-mtimer", "thead,c900-aclint-mtimer";
--			reg = <0x00000070 0xac0d4000 0x00000000 0x0000c000>;
-+			reg = <0x00000070 0xac0d4000 0x00000000 0x00008000>;
- 			reg-names = "mtimecmp";
- 			interrupts-extended = <&cpu52_intc 7>,
- 					      <&cpu53_intc 7>,
-@@ -2476,7 +2476,7 @@ clint_mtimer13: timer@70ac0d4000 {
- 
- 		clint_mtimer14: timer@70ac0e4000 {
- 			compatible = "sophgo,sg2042-aclint-mtimer", "thead,c900-aclint-mtimer";
--			reg = <0x00000070 0xac0e4000 0x00000000 0x0000c000>;
-+			reg = <0x00000070 0xac0e4000 0x00000000 0x00008000>;
- 			reg-names = "mtimecmp";
- 			interrupts-extended = <&cpu56_intc 7>,
- 					      <&cpu57_intc 7>,
-@@ -2486,7 +2486,7 @@ clint_mtimer14: timer@70ac0e4000 {
- 
- 		clint_mtimer15: timer@70ac0f4000 {
- 			compatible = "sophgo,sg2042-aclint-mtimer", "thead,c900-aclint-mtimer";
--			reg = <0x00000070 0xac0f4000 0x00000000 0x0000c000>;
-+			reg = <0x00000070 0xac0f4000 0x00000000 0x00008000>;
- 			reg-names = "mtimecmp";
- 			interrupts-extended = <&cpu60_intc 7>,
- 					      <&cpu61_intc 7>,
+diff --git a/Documentation/devicetree/bindings/timer/thead,c900-aclint-stimer.yaml b/Documentation/devicetree/bindings/timer/thead,c900-aclint-stimer.yaml
+new file mode 100644
+index 0000000000000000000000000000000000000000..42937897f15f2728082eb1af81de63aa812d2d5e
+--- /dev/null
++++ b/Documentation/devicetree/bindings/timer/thead,c900-aclint-stimer.yaml
+@@ -0,0 +1,58 @@
++# SPDX-License-Identifier: (GPL-2.0-only OR BSD-2-Clause)
++%YAML 1.2
++---
++$id: http://devicetree.org/schemas/timer/thead,c900-aclint-stimer.yaml#
++$schema: http://devicetree.org/meta-schemas/core.yaml#
++
++title: T-HEAD C900 ACLINT Supervisor Timer Compare Registers
++
++maintainers:
++  - Han Gao <gaohan@iscas.ac.cn>
++
++description:
++  The T-HEAD C900 CLINT has a 64-bit supervisor timer compare register for
++  each hart. When the MTIME value reaches the value of a compare register,
++  the register raises the supervisor timer interrupt of its hart. The
++  ACLINT specification does not define these registers.
++
++  The registers raise interrupts only when firmware enables them, and
++  supervisor software can access them only when firmware allows it. A node
++  describes registers that firmware has made usable in this way.
++
++properties:
++  compatible:
++    items:
++      - enum:
++          - sophgo,sg2042-aclint-stimer
++      - const: thead,c900-aclint-stimer
++
++  reg:
++    items:
++      - description: Supervisor timer compare registers, one 64-bit
++          register for each hart
++
++  interrupts-extended:
++    description:
++      Entry N is the supervisor timer interrupt of the hart whose compare
++      register is at offset N * 8.
++    minItems: 1
++    maxItems: 4095
++
++additionalProperties: false
++
++required:
++  - compatible
++  - reg
++  - interrupts-extended
++
++examples:
++  - |
++    timer@ac00d000 {
++      compatible = "sophgo,sg2042-aclint-stimer", "thead,c900-aclint-stimer";
++      reg = <0xac00d000 0x00001000>;
++      interrupts-extended = <&cpu1intc 5>,
++                            <&cpu2intc 5>,
++                            <&cpu3intc 5>,
++                            <&cpu4intc 5>;
++    };
++...
 
 -- 
 2.47.3
