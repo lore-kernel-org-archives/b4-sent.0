@@ -1,98 +1,99 @@
-From: Sourajyoti Basak <wiz28@protonmail.com>
-Date: Mon, 14 Dec 2026 10:46:46 +0530
-Subject: [PATCH] hwmon: (yogafan) Drop nonexistent second fan on IdeaPad 3
- 15ALC6 Ub
+From: Dickson Wu <dickson.wu@certik.com>
+Date: Mon, 14 Dec 2026 05:44:59 +0000
+Subject: [PATCH 6.12.y] drm/xe/oa: Zero OA buffer at allocation
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261214-yogafan-single-fan-v1-1-d2d40702b7b1@protonmail.com>
-X-B4-Tracking: v=1; b=H4sIAAAAAAAC/yXMywqDMBCF4VeRWTdg4g18ldJFNDNxRKJkWlHEd
- zfW3fkW5z9AMDIKtNkBEVcWnkOCfmXQDzZ4VOySweSm1kaXap+9JRuUcPATqnsWjiqipukcFpC
- OS0Ti7R99fx7Lrxux/94lOM8L/c5ZvHYAAAA=
-X-Change-ID: 20261214-yogafan-single-fan-3df5ff77bde3
-To: Sergio Melas <sergiomelas@gmail.com>, 
- Guenter Roeck <linux@roeck-us.net>, Jonathan Corbet <corbet@lwn.net>, 
- Shuah Khan <skhan@linuxfoundation.org>, 
- Randy Dunlap <rdunlap@infradead.org>
-Cc: linux-hwmon@vger.kernel.org, linux-doc@vger.kernel.org, 
- Sourajyoti Basak <wiz28@protonmail.com>
-X-Mailer: b4 0.15.2
-X-Developer-Signature: v=1; a=openpgp-sha256; l=2730; i=wiz28@protonmail.com;
- h=from:subject:message-id; bh=h932/Wk6mCzRD9kXrzdDEVvyPYz8M3t3pP2XCYtAxM4=;
- b=owEBbQKS/ZANAwAKAVFIHiywO/RaAcsmYgBrH3u/RSBpdWK7llcWwDjHsNuxR1JGjj2o/znCJ
- CprYJ3Hmi2JAjMEAAEKAB0WIQQgHAwNVCJBw6uKChlRSB4ssDv0WgUCax97vwAKCRBRSB4ssDv0
- Wrj+EACVZdei7I6w0x1lyA4LP+txzjf/w1zFNxIbM5e75ut0sBCeuKKayT3KmLovce7byPBalG1
- ANdD97EU2klonpHtqecVeH40Kz65MAji0SkJQam5iK/Os0vF1400omON6eKYX9es5AAAfJ3l9Nw
- Qckrf6GbW2+wk3cqmAEJ39oXNLb3BwFptKYtHqw4ovwOvFtM4ZxpXYKDgTGzXlrrhQTg/JeHOOe
- BBcOiC+4OFEKY2fF4lSH5To3GcIYlQnKmV6hgVfcOK/IfdmnbRD7HDPD/Nl1qVXkqZfeGOUKV0d
- sEzQpaUUrO73AheMvQm3YBmnUYJnqhJhqOEJP9rkL5gYSc0Dp6JWA1FUnpA3lMAEpKcipQqvCW8
- FEhVLS52wm3FdYtt+e0heDph0/qyrv/0Xr+vjMMe6IT3/FMpoPJgsb1FVxhALkCBJ5m/+UaoerC
- AbGjBnSCXwc7PDFjnbE3UI9snh/ed2PvfnkxP2L7HGS97w6R/3GYzi1JQ00Ap+gN0PdzBdJ8itF
- NRrhoAjkCHOAvC4Y5hH6zMTTYToWyv7xcM10hU+6NeR21yM8feH+3/xzbcmMkJog/0UNexa3D80
- bToCyYmMnNtiBuGO135mZ6gd7fJTrKB6A5t4DcQebw0Y9oV9fVtPItKidRxQ27oQEHubGgzNbZv
- MqOxaKND0EOLPng==
-X-Developer-Key: i=wiz28@protonmail.com; a=openpgp;
- fpr=201C0C0D542241C3AB8A0A1951481E2CB03BF45A
-X-Endpoint-Received: by B4 Relay for wiz28@protonmail.com/default with auth_id=1862
+Message-Id: <20261214-xeoa-612-v1-1-11b5fe7b3906@certik.com>
+X-B4-Tracking: v=1; b=H4sIAFqCH2sC/zWMQQrCMBBFr1Jm7dQmlCJeRVxMkqmNSCKZKpXSu
+ zuxuPv/8XgrCJfIAudmhcLvKDEnPebQgJ8o3Rhj0A+2s4OxpseFM6FOpBNTUBT6zoHqz8JjXH6
+ pCwytse0HrjuXl7uzn2unmo6E0RVKfqpIOIU55wdWfvz3Ydu+qoI5kp0AAAA=
+X-Change-ID: 20261214-xeoa-612-a8ead121d40b
+To: stable@vger.kernel.org
+Cc: krishnaiah.bommu@intel.com, tejas.upadhyay@intel.com, 
+ rodrigo.vivi@intel.com, intel-xe@lists.freedesktop.org, 
+ dri-devel@lists.freedesktop.org
+X-Mailer: b4 0.16.0
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1797227099; l=3050;
+ i=dickson.wu@certik.com; s=dickson-b4; h=from:subject:message-id;
+ bh=gKTT4urwPjG1Cz3ysL31Z7pbbxmd9vmD3vM3QQ33IVA=;
+ b=Xxki5YkfQapmszNDF0TywKcZXgkPwWQ3FNN/CarBVQyYRu3Zh7WOn7zrnFcFo3AdmizdKKkMN
+ AizKQyKQxCdBhm7Ve3s05uc40f/LRErLxRY+9s2xlELD9DM5ZBTypii
+X-Developer-Key: i=dickson.wu@certik.com; a=ed25519;
+ pk=fxH7FS4FdojeJSGLJzgKdfO51Rvr4EW30yinj2mc1vg=
+X-Endpoint-Received: by B4 Relay for dickson.wu@certik.com/dickson-b4 with auth_id=1647
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-The Lenovo IdeaPad 3 15ALC6 Ub (82KU) entry is configured with two fans,
-read from the FANS and FA2S EC fields. The machine has only one, so the
-driver exposes a fan2_input that always reads 0.
+From: Bommu Krishnaiah <krishnaiah.bommu@intel.com>
 
-Lenovo's part replacement guide for type 82KU lists a single system fan.
-Under CPU load, fan1 rose from 1900 to 3200 RPM while fan2 stayed at 0.
+commit fd8662823caa114a63f07222d2aa448f6ac5e864 upstream.
 
-Use the single fan configuration, which reads only FANS, and update the
-documentation table to match.
+ttm_bo_type_kernel BOs are not guaranteed to be zeroed on allocation and
+may contain data from previously freed pages. Since the OA buffer is
+mmap'able by userspace, this can expose stale kernel memory contents.
 
-Tested on my IdeaPad 3 15ALC6 Ub with hwmon-next (7.4-rc6): only fan1 is
-exposed.
+Streams opened with DRM_XE_OA_PROPERTY_OA_DISABLED allocate the OA
+buffer without calling xe_oa_init_oa_buffer(). Zero the buffer at
+allocation to prevent information disclosure through mmap.
 
-An AI assistant (Claude) helped draft this commit message.
+The existing zeroing in xe_oa_init_oa_buffer() remains necessary for
+zero report-id/timestamp detection on enable/re-enable.
 
-Fixes: b1c986faa7a9 ("hwmon: (yogafan) Add support for new Lenovo models")
-Signed-off-by: Sourajyoti Basak <wiz28@protonmail.com>
+Fixes: 392bf22238ff ("drm/xe/oa/uapi: OA buffer mmap")
+Assisted-by: LLM
+Cc: Umesh Nerlige Ramappa <umesh.nerlige.ramappa@intel.com>
+Cc: Ghimiray, Himal Prasad <himal.prasad.ghimiray@intel.com>
+Signed-off-by: Bommu Krishnaiah <krishnaiah.bommu@intel.com>
+Reviewed-by: Himal Prasad Ghimiray <himal.prasad.ghimiray@intel.com>
+Reviewed-by: Umesh Nerlige Ramappa <umesh.nerlige.ramappa@intel.com>
+Reviewed-by: Tejas Upadhyay <tejas.upadhyay@intel.com>
+Link: https://patch.msgid.link/20261006020314.2711762-1-krishnaiah.bommu@intel.com
+Signed-off-by: Tejas Upadhyay <tejas.upadhyay@intel.com>
+(cherry picked from commit 126c4c5388f9311a390b9b254a835b0cf0f55331)
+Signed-off-by: Rodrigo Vivi <rodrigo.vivi@intel.com>
+[ adapted to 6.12.y: use bo->size ]
+Signed-off-by: Dickson Wu <dickson.wu@certik.com>
 ---
-Earlier report, with the DSDT dump:
-https://github.com/sergiomelas/lenovo-linux-drivers/issues/11
----
- Documentation/hwmon/yogafan.rst | 2 +-
- drivers/hwmon/yogafan.c         | 2 +-
- 2 files changed, 2 insertions(+), 2 deletions(-)
+6.12.y has no xe_bo_size() helper, so the size comes from bo->size,
+which holds the allocation size of this fixed, page-aligned buffer.
+6.18.y took the fix as 21f41b6daf0d.
 
-diff --git a/Documentation/hwmon/yogafan.rst b/Documentation/hwmon/yogafan.rst
-index 4cbcd1258..b49dbb3ad 100644
---- a/Documentation/hwmon/yogafan.rst
-+++ b/Documentation/hwmon/yogafan.rst
-@@ -89,7 +89,7 @@ immediately to ensure the user knows the fan has stopped.
-  -------------------------------------------------------------------------------------------------------
-  82N7           | Yoga 14cACN 2021    | 0x06      | \_SB.PCI0.LPC0.EC0.FANS        |  8-bit | 100
-  81TD           | Yoga 740-15IML      | 0x06      | \_SB.PCI0.LPCB.EC0.FANS        |  8-bit | 100
-- 82KU           | IdeaPad 3 15ALC6 Ub | 0x06      | \_SB.PCI0.LPC0.EC0.FANS/FA2S   |  8-bit | 100
-+ 82KU           | IdeaPad 3 15ALC6 Ub | 0x06      | \_SB.PCI0.LPC0.EC0.FANS        |  8-bit | 100
-  80V2 / 81C3    | Yoga 710/720        | 0x06      | \_SB.PCI0.LPC0.EC0.FAN0        |  8-bit | 100
-  83E2           | Yoga Pro 7          | 0xFE      | \_SB.PCI0.LPC0.EC0.FANS        |  8-bit | 100
-  83DN           | Yoga Pro 9 16IMH9   | 0x06/0xFE | \_SB.PC00.LPCB.EC0.FANS/FA2S   |  8-bit | 100
-diff --git a/drivers/hwmon/yogafan.c b/drivers/hwmon/yogafan.c
-index c54102028..6fb7960dd 100644
---- a/drivers/hwmon/yogafan.c
-+++ b/drivers/hwmon/yogafan.c
-@@ -249,7 +249,7 @@ static const struct dmi_system_id yogafan_quirks[] = {
- 			DMI_MATCH(DMI_SYS_VENDOR, "LENOVO"),
- 			DMI_MATCH(DMI_PRODUCT_FAMILY, "IdeaPad 3 15ALC6 Ub"),
- 		},
--		.driver_data = (void *)&xiaoxin_8bit_dual_cfg,
-+		.driver_data = (void *)&yoga_8bit_fans_cfg,
- 	},
- 	{
- 		.ident = "Lenovo IdeaPad 3 15ADA6",
+Tested on v6.12.121: allmodconfig W=1 build of drivers/gpu/drm/xe/,
+base vs patched, no new warnings. x86 QEMU/KVM guests booted with
+CONFIG_DRM_XE_KUNIT_TEST=y; 111 xe KUnit cases passed, 0 failed. There
+was no Xe GPU, so the OA allocation and mmap path was not exercised.
+
+The backport and the test runs were prepared with AI coding tools
+(OpenAI Codex agents, with review by Claude). I went over the result
+before signing off.
+---
+ drivers/gpu/drm/xe/xe_oa.c | 7 +++++++
+ 1 file changed, 7 insertions(+)
+
+diff --git a/drivers/gpu/drm/xe/xe_oa.c b/drivers/gpu/drm/xe/xe_oa.c
+index 58af9556bf2cb..f55cbb52f6dee 100644
+--- a/drivers/gpu/drm/xe/xe_oa.c
++++ b/drivers/gpu/drm/xe/xe_oa.c
+@@ -869,6 +869,13 @@ static int xe_oa_alloc_oa_buffer(struct xe_oa_stream *stream)
+ 	if (IS_ERR(bo))
+ 		return PTR_ERR(bo);
+ 
++	/*
++	 * ttm_bo_type_kernel BOs are not zeroed on allocation, so the buffer can
++	 * hold stale data from previously freed pages. Since the OA buffer is
++	 * mmap'able by userspace, clear it here to avoid leaking kernel memory.
++	 */
++	xe_map_memset(stream->oa->xe, &bo->vmap, 0, 0, bo->size);
++
+ 	stream->oa_buffer.bo = bo;
+ 	/* mmap implementation requires OA buffer to be in system memory */
+ 	xe_assert(stream->oa->xe, bo->vmap.is_iomem == 0);
 
 ---
-base-commit: d68da30432cbe77e9daf2f95e84d9aa3900e0cf0
-change-id: 20261214-yogafan-single-fan-3df5ff77bde3
+base-commit: 9d1a0a88d90ae4f45ec1a123b0a20ffd35ae54e4
+change-id: 20261214-xeoa-612-a8ead121d40b
 
 Best regards,
 --  
-Sourajyoti Basak <wiz28@protonmail.com>
+Dickson Wu <dickson.wu@certik.com>
 
