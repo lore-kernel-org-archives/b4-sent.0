@@ -1,201 +1,135 @@
-From: Xiubo Li <xiubo.li@clyso.com>
-Date: Mon, 14 Dec 2026 04:29:36 +0100
-Subject: [PATCH] netfs: Mark copy-to-cache folios from the subrequest's
- iterator
-MIME-Version: 1.0
+From: Bin Luo <luob87709@gmail.com>
+To: Josef Bacik <josef@toxicpanda.com>, Jens Axboe <axboe@kernel.dk>
+Cc: Ming Lei <ming.lei@redhat.com>, linux-block@vger.kernel.org, 
+ nbd@other.debian.org, linux-kernel@vger.kernel.org
+Subject: [PATCH v2] nbd: serialize nbd_start_device() across config_lock
+ unlock
+Date: Mon, 14 Dec 2026 11:33:53 +0800
+Message-ID: <20261214033353.481-1-luob87709@gmail.com>
 Content-Type: text/plain; charset="utf-8"
-Content-Transfer-Encoding: 7bit
-Message-Id: <20261214-netfs-copy-to-cache-cursor-v1-1-7787f28ca470@clyso.com>
-X-B4-Tracking: v=1; b=H4sIAAAAAAAC/yXMOw7CMAwA0KtUnrHUhI9UroIYgutQMySVnVSgq
- ncnhfEtbwVjFTa4disoL2KSU4M7dEBTSE9GGZvB9/7ivDth4hINKc8fLBkp0MRIVS0rUk8UhhC
- Poz9DC2blKO9ffrv/bfXxYir7CNv2Be7OYwB+AAAA
-X-Change-ID: 20261214-netfs-copy-to-cache-cursor-c0cca9af3d25
-To: David Howells <dhowells@redhat.com>, Paulo Alcantara <pc@manguebit.org>, 
- "Christian Brauner (Amutable)" <brauner@kernel.org>
-Cc: netfs@lists.linux.dev, linux-fsdevel@vger.kernel.org, 
- linux-kernel@vger.kernel.org, Xiubo Li <xiubo.li@clyso.com>
-X-Mailer: b4 0.15.2
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1797218996; l=6504;
- i=xiubo.li@clyso.com; s=20260625; h=from:subject:message-id;
- bh=im4hB8Sm1kmor+A/Hlyq/SFWXYfWTudB3En3U3+goTc=;
- b=A7vPdtEj8TADn72+MWwtom96WyD1oxyfPdklDAKAwg+cGtFsFbzKOvoHVi6WTlOMznWB4wuBx
- VUXlPLkTu8vAgoEdwdAWJlbXwPdfNERO0fVot/zWhFYOh9a11MYMjgr
-X-Developer-Key: i=xiubo.li@clyso.com; a=ed25519;
- pk=V3NGr0AgAopiUhaLY51ipBkLN5LlcLhjOEfLEq1RoZ8=
-X-Endpoint-Received: by B4 Relay for xiubo.li@clyso.com/20260625 with auth_id=840
+Content-Transfer-Encoding: 8bit
+MIME-Version: 1.0
+X-Mailer: b4 0.16.0
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1797219233; l=4435;
+ i=luob87709@gmail.com; h=from:subject:message-id;
+ bh=iAoFXfTxtUJT+9f6Dk3oszta5/JYRlvV+4puKpLVlos=;
+ b=muRpj+aFBSp+s6YDGmcqnlqHI3a/dIr4zX9rQMNvr7ZgCBnnPvkQm23HcU+35w8rc1yA0DIcu
+ uHyclNnhlBpCd+tocP72XWitlp5Aqj6Vj4jUqobLU82gqfbJqrQzyJe
+X-Developer-Key: i=luob87709@gmail.com; a=ed25519;
+ pk=qac/JyfPpjPD91IsbcZY5AvHG2LdM5meIPeVzh4kuN0=
+X-Endpoint-Received: by B4 Relay for luob87709@gmail.com/default with auth_id=1739
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-netfs_read_to_pagecache() walks the rolling buffer with its own
-folio_queue cursor to mark the folios that are to be copied to the
-cache.  The cursor starts at rreq->buffer.tail and is only moved on to
-the next segment lazily, at the next call: when a subrequest ends at
-the end of a full segment, the cursor stays on that segment with slot ==
-folioq_count().
+From: Bin Luo <luob87709@gmail.com>
 
-That subrequest is then issued.  Once it and the earlier ones complete,
-the segment is spent, and as soon as the next segment has been linked
-in, the collector is free to delete it (see rolling_buffer_make_space()).
-The next call then reads ->next and the folio count from the freed
-segment.  With KASAN, under fsstress on CephFS (no fscache, so nothing
-is even marked; the walk runs anyway):
+Commit 8b428f42f3ed ("nbd: fix lockdep deadlock warning") started
+releasing nbd->config_lock around blk_mq_update_nr_hw_queues() inside
+nbd_start_device() to avoid a lockdep dependency with disk->open_mutex.
+However, none of the preconditions validated before dropping config_lock
+are protected or re-checked once config_lock is re-acquired:
 
-  BUG: KASAN: slab-use-after-free in netfs_read_to_pagecache+0x17ef/0x1dd0
-  Read of size 1 at addr ffff8881264f8400 by task fsstress/327337
-  ...
-  Allocated by task 327337:
-   netfs_folioq_alloc+0x78/0x4b0
-   rolling_buffer_bulk_load_from_ra+0xee/0x8a0
-   netfs_readahead+0x4d7/0xb90
-  Freed by task 328813:
-   kfree+0x272/0x6e0
-   rolling_buffer_delete_spent+0xff/0x2b0
-   netfs_read_unlock_folios+0x535/0xae0
-   netfs_collect_read_results+0x458/0x2310
-  ...
-  UBSAN: array-index-out-of-bounds in include/linux/folio_queue.h:250:23
-  UBSAN: shift-out-of-bounds in include/linux/folio_queue.h:264:19
+1. Two concurrent NBD_DO_IT ioctls both observe nbd->pid == 0 before
+   dropping config_lock.  After the first caller sets nbd->pid, creates
+   the sysfs pid attribute, and spawns recv_work, the second caller
+   re-acquires config_lock, overwrites nbd->pid with its own PID, and
+   calls device_create_file(&pid_attr), triggering a sysfs_warn_dup()
+   warning ("sysfs: cannot create duplicate filename '.../nbd0/pid'")
+   and returning -EEXIST with nbd->pid corrupted (or spawning duplicate
+   recv_work workers when CONFIG_SYSFS=n).
 
-The read at offset 0 of the freed segment is folioq_count(); the UBSAN
-reports follow from the garbage count and slot.
+2. While config_lock is dropped, a concurrent NBD_SET_SOCK (after
+   NBD_CLEAR_SOCK resets task_setup) can change num_connections,
+   bypassing the multi-connection validation check.
 
-Walk from the subrequest's own io_iter instead, which
-netfs_prepare_read_iterator() has just set to the start of the slice
-and which never points at a segment that can be deleted, and only when
-the subrequest is to be copied to the cache.  No cursor is kept across
-the issue of a subrequest.
+3. For netlink-created devices (nbd_genl_connect()), a concurrent
+   disconnect while config_lock is dropped can clear NBD_RT_BOUND and
+   shut down the sockets, yet nbd_start_device() still succeeds and
+   nbd_genl_connect() sets NBD_RT_HAS_CONFIG_REF and leaks a config
+   reference.
 
-Fixes: 533203c41831 ("netfs: Mark folios with COPY_TO_CACHE whilst issuing subreqs")
-Signed-off-by: Xiubo Li <xiubo.li@clyso.com>
+Introduce NBD_RT_STARTING in config->runtime_flags and set it while
+config_lock is released in nbd_start_device().  Reject concurrent
+nbd_start_device() and nbd_add_socket() calls with -EBUSY while
+NBD_RT_STARTING is set, so num_connections cannot change across the
+unlock window and the retry loop is no longer needed.  After
+re-acquiring config_lock, abort with -ESHUTDOWN if a netlink-bound
+device was disconnected in the meantime.  Also clear nbd->pid on
+device_create_file() failure.
+
+Fixes: 8b428f42f3ed ("nbd: fix lockdep deadlock warning")
+Signed-off-by: Bin Luo <luob87709@gmail.com>
 ---
-netfs_read_to_pagecache() keeps a folio_queue cursor across the issue
-of a subrequest and can read a segment that the collector has already
-freed.  KASAN catches it under fsstress on CephFS.
+Changes in v2:
+- Drop the redundant post-unlock NBD_FLAG_CAN_MULTI_CONN re-check and
+  leave the existing multi-connection dev_err() line untouched, as
+  suggested by Josef Bacik.
+ drivers/block/nbd.c | 18 ++++++++++--------
+ 1 file changed, 10 insertions(+), 8 deletions(-)
 
-To check the fix, a test-only delay after netfs_issue_read() (not part
-of this patch) widens the window; 8 x 512 MiB files are read in a loop
-with drop_caches on a CephFS kernel mount, 10 minutes per variant:
-
-  +-----------------------+--------+-------+-------+
-  | netfs.ko              | rounds | KASAN | UBSAN |
-  +-----------------------+--------+-------+-------+
-  | v7.4-rc2 + delay      |     20 |     0 |     2 |
-  | patched + delay       |     47 |     0 |     0 |
-  | patched, no delay     |    101 |     0 |     0 |
-  +-----------------------+--------+-------+-------+
-
-The UBSAN reports on the base are the ones in the commit message
-(folio_queue.h:250 and :264), from the same call site.
----
- fs/netfs/buffered_read.c | 54 +++++++++++++++++++++++++-----------------------
- 1 file changed, 28 insertions(+), 26 deletions(-)
-
-diff --git a/fs/netfs/buffered_read.c b/fs/netfs/buffered_read.c
-index 69e68ef0652a..6ee944472867 100644
---- a/fs/netfs/buffered_read.c
-+++ b/fs/netfs/buffered_read.c
-@@ -213,33 +213,39 @@ static void netfs_issue_read(struct netfs_io_request *rreq,
-  * Mark folios that we want to copy to the cache.  For filesystems that use
-  * netfslib fully, we set folio->private to NETFS_FOLIO_COPY_TO_CACHE;
-  * otherwise we set the deprecated PG_private_2.
-+ *
-+ * Walk the folios from the subrequest's own iterator, before the subrequest
-+ * is issued: nothing can free its folio_queue segments yet.  A cursor kept
-+ * across the issue of earlier subrequests may point at a segment that the
-+ * collector has already freed.
-  */
- static void netfs_mark_copy_to_cache(struct netfs_io_request *rreq,
--				     struct folio_queue **fq,
--				     unsigned int *offset,
--				     int *slot,
--				     size_t len,
--				     bool copy)
-+				     const struct iov_iter *iter,
-+				     size_t len)
+diff --git a/drivers/block/nbd.c b/drivers/block/nbd.c
+index f213ccd69463..b391b4c15822 100644
+--- a/drivers/block/nbd.c
++++ b/drivers/block/nbd.c
+@@ -85,6 +85,7 @@ struct link_dead_args {
+ #define NBD_RT_BOUND			5
+ #define NBD_RT_DISCONNECT_ON_CLOSE	6
+ #define NBD_RT_HAS_BACKEND_FILE		7
++#define NBD_RT_STARTING			8
+ 
+ #define NBD_DESTROY_ON_DISCONNECT	0
+ #define NBD_DISCONNECT_REQUESTED	1
+@@ -1287,7 +1288,7 @@ static int nbd_add_socket(struct nbd_device *nbd, unsigned long arg,
+ 	if (arg > INT_MAX)
+ 		return -EINVAL;
+ 
+-	if (nbd->pid) {
++	if (nbd->pid || test_bit(NBD_RT_STARTING, &config->runtime_flags)) {
+ 		dev_err(disk_to_dev(nbd->disk),
+ 			"Cannot add socket to a running device\n");
+ 		return -EBUSY;
+@@ -1514,9 +1515,10 @@ static int nbd_start_device(struct nbd_device *nbd)
  {
-+	struct folio_queue *fq = (struct folio_queue *)iter->folioq;
-+	unsigned int slot = iter->folioq_slot;
-+	size_t offset = iter->iov_offset;
-+
- 	while (len > 0) {
- 		struct folio *folio;
- 		size_t fsize, overlap;
+ 	struct nbd_config *config = nbd->config;
+ 	int num_connections = config->num_connections;
++	bool bound = test_bit(NBD_RT_BOUND, &config->runtime_flags);
+ 	int error = 0, i;
  
--		if (!*fq)
-+		if (!fq)
- 			break;
--		if (*slot >= folioq_count(*fq)) {
--			*fq = (*fq)->next;
--			*slot = 0;
--			*offset = 0;
-+		if (slot >= folioq_count(fq)) {
-+			fq = fq->next;
-+			slot = 0;
-+			offset = 0;
- 			continue;
- 		}
- 
- 		/* Determine how much the subreq overlaps the folio, if at all. */
--		fsize = folioq_folio_size(*fq, *slot);
--		overlap = min(len, fsize - *offset);
-+		fsize = folioq_folio_size(fq, slot);
-+		overlap = min(len, fsize - offset);
- 
--		if (overlap > 0 && copy) {
--			folio = folioq_folio(*fq, *slot);
-+		if (overlap > 0) {
-+			folio = folioq_folio(fq, slot);
- 			if (netfs_using_pgpriv2(rreq)) {
- 				if (!folio_test_private_2(folio))
- 					folio_start_private_2(folio);
-@@ -251,10 +257,10 @@ static void netfs_mark_copy_to_cache(struct netfs_io_request *rreq,
- 		}
- 
- 		len -= overlap;
--		*offset += overlap;
--		if (*offset >= fsize) {
--			*slot += 1;
--			*offset = 0;
-+		offset += overlap;
-+		if (offset >= fsize) {
-+			slot++;
-+			offset = 0;
- 		}
+-	if (nbd->pid)
++	if (nbd->pid || test_bit(NBD_RT_STARTING, &config->runtime_flags))
+ 		return -EBUSY;
+ 	if (!config->socks)
+ 		return -EINVAL;
+@@ -1526,16 +1528,15 @@ static int nbd_start_device(struct nbd_device *nbd)
+ 		return -EINVAL;
  	}
- }
-@@ -275,11 +281,9 @@ static void netfs_read_to_pagecache(struct netfs_io_request *rreq)
- 		.cached_to[1]	= ULLONG_MAX,
- 	};
- 	struct fscache_occupancy *occ = &_occ;
--	struct folio_queue *fq = rreq->buffer.tail;
--	unsigned int offset = 0;
- 	ssize_t size = rreq->len;
- 	uoff_t start = rreq->start;
--	int ret = 0, slot = 0;
-+	int ret = 0;
  
- 	do {
- 		int (*prepare_read)(struct netfs_io_subrequest *subreq) = NULL;
-@@ -408,11 +412,9 @@ static void netfs_read_to_pagecache(struct netfs_io_request *rreq)
- 		if (size <= 0)
- 			netfs_all_subreqs_queued(rreq);
+-retry:
++	set_bit(NBD_RT_STARTING, &config->runtime_flags);
+ 	mutex_unlock(&nbd->config_lock);
+ 	blk_mq_update_nr_hw_queues(&nbd->tag_set, num_connections);
+ 	mutex_lock(&nbd->config_lock);
++	clear_bit(NBD_RT_STARTING, &config->runtime_flags);
  
--		if (fq) {
--			/* See if the cache indicated this should be cached. */
--			copy = test_bit(NETFS_SREQ_COPY_TO_CACHE, &subreq->flags);
--			netfs_mark_copy_to_cache(rreq, &fq, &slot, &offset, slice, copy);
--		}
-+		/* See if the cache indicated this should be cached. */
-+		if (test_bit(NETFS_SREQ_COPY_TO_CACHE, &subreq->flags))
-+			netfs_mark_copy_to_cache(rreq, &subreq->io_iter, slice);
+-	/* if another code path updated nr_hw_queues, retry until succeed */
+-	if (num_connections != config->num_connections) {
+-		num_connections = config->num_connections;
+-		goto retry;
+-	}
++	if (bound && (!test_bit(NBD_RT_BOUND, &config->runtime_flags) ||
++		      nbd_disconnected(config)))
++		return -ESHUTDOWN;
  
- 		trace_netfs_sreq(subreq, netfs_sreq_trace_submit);
- 		netfs_issue_read(rreq, subreq);
+ 	nbd->pid = task_pid_nr(current);
+ 
+@@ -1544,6 +1545,7 @@ retry:
+ 	error = device_create_file(disk_to_dev(nbd->disk), &pid_attr);
+ 	if (error) {
+ 		dev_err(disk_to_dev(nbd->disk), "device_create_file failed for pid!\n");
++		nbd->pid = 0;
+ 		return error;
+ 	}
+ 	set_bit(NBD_RT_HAS_PID_FILE, &config->runtime_flags);
+-- 
+2.43.0
 
----
-base-commit: 7475ea8b58616b33c04afb976cf0fbaad9dd63fb
-change-id: 20261214-netfs-copy-to-cache-cursor-c0cca9af3d25
-
-Best regards,
---  
-Xiubo Li <xiubo.li@clyso.com>
 
