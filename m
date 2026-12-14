@@ -1,58 +1,125 @@
-From: Fil Dunsky <filipp.dunsky@gmail.com>
-Date: Mon, 14 Dec 2026 08:06:06 +0300
-Subject: [PATCH v4 3/3] MAINTAINERS: Add Cortina Systems CS7542 TRNG
- support
-MIME-Version: 1.0
+From: Bin Luo <luob87709@gmail.com>
+To: mkp@kernel.org
+Cc: linux-scsi@vger.kernel.org, target-devel@vger.kernel.org, 
+ linux-kernel@vger.kernel.org, stable@vger.kernel.org
+Subject: [PATCH] scsi: target: core: fix use-after-free when disabling dev
+ entries
+Date: Mon, 14 Dec 2026 13:08:30 +0800
+Message-ID: <20261214050830.386-1-luob87709@gmail.com>
 Content-Type: text/plain; charset="utf-8"
-Content-Transfer-Encoding: 7bit
-Message-Id: <20261214-b4-cs7542-trng-v4-3-c713bc231b9d@gmail.com>
-References: <20261214-b4-cs7542-trng-v4-0-c713bc231b9d@gmail.com>
-In-Reply-To: <20261214-b4-cs7542-trng-v4-0-c713bc231b9d@gmail.com>
-To: Olivia Mackall <olivia@selenic.com>, 
- Herbert Xu <herbert@gondor.apana.org.au>, Rob Herring <robh@kernel.org>, 
- Krzysztof Kozlowski <krzk+dt@kernel.org>, 
- Conor Dooley <conor+dt@kernel.org>
-Cc: =?utf-8?q?Uwe_Kleine-K=C3=B6nig?= <u.kleine-koenig@baylibre.com>, 
- linux-crypto@vger.kernel.org, devicetree@vger.kernel.org, 
- linux-arm-kernel@lists.infradead.org, linux-kernel@vger.kernel.org
+Content-Transfer-Encoding: 8bit
+MIME-Version: 1.0
 X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1797224764; l=855;
- i=filipp.dunsky@gmail.com; s=20260930; h=from:subject:message-id;
- bh=EjSop3EU11ozksP7HFUUBwR7o6iSG6mV6UfR/zgMJpk=;
- b=ZrDDjEKTMQ/G9q5I85tcX0Cf/ei39ekLFKNmCDYR5rD4qIxvflAhoi+wYrH/zWtnQegwtUq4Y
- oSzsY/mMNqcAxwBi7hrj9Fs4Cv9wToosZTPhfVPEbNPupSeSrRKXl+1
-X-Developer-Key: i=filipp.dunsky@gmail.com; a=ed25519;
- pk=JAYP8e2rJ54DHOmhNtXud8rl1igAaAXoOHxtJmVXI1g=
-X-Endpoint-Received: by B4 Relay for filipp.dunsky@gmail.com/20260930 with auth_id=1085
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1797224910; l=3900;
+ i=luob87709@gmail.com; h=from:subject:message-id;
+ bh=JRDi0hVTNIqFMQb5ROXavtIp8lr/hpwzZFXUlxtJBT8=;
+ b=/ZDANPkkQbo2g6FhBwf4orDf1vnmm+QusiPiIyDzS+EvK5tTKivkPL/id5ySqHM65yN6JffdS
+ WGwLr3eBEuaDmESfUrGjZVULcpcFl2vOAdGDpZ4eI/oMJeoL1Td05kR
+X-Developer-Key: i=luob87709@gmail.com; a=ed25519;
+ pk=qac/JyfPpjPD91IsbcZY5AvHG2LdM5meIPeVzh4kuN0=
+X-Endpoint-Received: by B4 Relay for luob87709@gmail.com/default with auth_id=1739
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-Route changes to the CS7542 random number generator driver and binding
-to their subsystem mailing list and the platform maintainer.
+From: Bin Luo <luob87709@gmail.com>
 
-Signed-off-by: Fil Dunsky <filipp.dunsky@gmail.com>
+Both core_free_device_list_for_node() and core_clear_lun_from_tpg() hold
+nacl->lun_entry_mutex without rcu_read_lock() and walk
+nacl->lun_entry_hlist with hlist_for_each_entry_rcu(). Inside the loop
+body, core_disable_device_list_for_node() unlinks the entry with
+hlist_del_rcu(), waits for PR references, schedules
+call_rcu(&orig->rcu_head, target_free_dev_entry) to kfree() the entry,
+and then calls core_scsi3_free_pr_reg_from_nacl() and
+target_luns_data_has_changed().
+
+Because no RCU read-side critical section is held across the outer loop,
+an RCU grace period can elapse and target_free_dev_entry() can free deve
+before core_disable_device_list_for_node() returns. Advancing the loop
+cursor via hlist_next_rcu(&deve->link) then reads freed memory, causing
+a KASAN slab-use-after-free:
+
+  BUG: KASAN: slab-use-after-free in core_clear_lun_from_tpg+0x166/0x190
+  Read of size 8 at addr ffff88800f2db510 by task test_target_tea/114
+  Call Trace:
+   core_clear_lun_from_tpg+0x166/0x190
+   core_tpg_remove_lun+0x74/0x420
+   target_fabric_port_unlink+0xee/0x1a0
+   configfs_unlink+0x30d/0x6d0
+
+  Freed by task 114:
+   kfree+0x303/0x530
+   rcu_core+0x68c/0x1de0
+
+  Last potentially related work creation:
+   __call_rcu_common.constprop.0+0x7b/0x270
+   core_disable_device_list_for_node+0x2c6/0x3c0
+   core_clear_lun_from_tpg+0x10c/0x190
+
+Since all mutations to nacl->lun_entry_hlist are serialized by
+nacl->lun_entry_mutex, use hlist_for_each_entry_safe() in both
+core_free_device_list_for_node() and core_clear_lun_from_tpg() so the
+next pointer is saved before calling core_disable_device_list_for_node().
+
+Also pass lockdep_is_held(&nacl->lun_entry_mutex) to
+hlist_for_each_entry_rcu() in target_nacl_find_deve(), which is called
+under either rcu_read_lock() or nacl->lun_entry_mutex, and update its
+stale comment accordingly.
+
+Fixes: 29a05deebf6c ("target: Convert se_node_acl->device_list[] to RCU hlist")
+Cc: stable@vger.kernel.org
+Signed-off-by: Bin Luo <luob87709@gmail.com>
 ---
- MAINTAINERS | 7 +++++++
- 1 file changed, 7 insertions(+)
+ drivers/target/target_core_device.c | 11 +++++++----
+ 1 file changed, 7 insertions(+), 4 deletions(-)
 
-diff --git a/MAINTAINERS b/MAINTAINERS
-index 38fdab4554c6..ff17c8e65cdd 100644
---- a/MAINTAINERS
-+++ b/MAINTAINERS
-@@ -6909,6 +6909,13 @@ S:	Maintained
- F:	Documentation/hwmon/corsair-psu.rst
- F:	drivers/hwmon/corsair-psu.c
+diff --git a/drivers/target/target_core_device.c b/drivers/target/target_core_device.c
+index c5d5d6a91fee..7278f4c89a98 100644
+--- a/drivers/target/target_core_device.c
++++ b/drivers/target/target_core_device.c
+@@ -235,9 +235,10 @@ void core_free_device_list_for_node(
+ 	struct se_portal_group *tpg)
+ {
+ 	struct se_dev_entry *deve;
++	struct hlist_node *tmp;
  
-+CORTINA SYSTEMS CS7542 RANDOM NUMBER GENERATOR
-+M:	Fil Dunsky <filipp.dunsky@gmail.com>
-+L:	linux-crypto@vger.kernel.org
-+S:	Maintained
-+F:	Documentation/devicetree/bindings/rng/cortina,cs7542-trng.yaml
-+F:	drivers/char/hw_random/cs75xx-trng.c
-+
- COUNTER SUBSYSTEM
- M:	William Breathitt Gray <wbg@kernel.org>
- L:	linux-iio@vger.kernel.org
-
+ 	mutex_lock(&nacl->lun_entry_mutex);
+-	hlist_for_each_entry_rcu(deve, &nacl->lun_entry_hlist, link)
++	hlist_for_each_entry_safe(deve, tmp, &nacl->lun_entry_hlist, link)
+ 		core_disable_device_list_for_node(deve->se_lun, deve, nacl, tpg);
+ 	mutex_unlock(&nacl->lun_entry_mutex);
+ }
+@@ -257,13 +258,14 @@ void core_update_device_list_access(
+ }
+ 
+ /*
+- * Called with rcu_read_lock or nacl->device_list_lock held.
++ * Called with rcu_read_lock or nacl->lun_entry_mutex held.
+  */
+ struct se_dev_entry *target_nacl_find_deve(struct se_node_acl *nacl, u64 mapped_lun)
+ {
+ 	struct se_dev_entry *deve;
+ 
+-	hlist_for_each_entry_rcu(deve, &nacl->lun_entry_hlist, link)
++	hlist_for_each_entry_rcu(deve, &nacl->lun_entry_hlist, link,
++				 lockdep_is_held(&nacl->lun_entry_mutex))
+ 		if (deve->mapped_lun == mapped_lun)
+ 			return deve;
+ 
+@@ -490,12 +492,13 @@ void core_clear_lun_from_tpg(struct se_lun *lun, struct se_portal_group *tpg)
+ {
+ 	struct se_node_acl *nacl;
+ 	struct se_dev_entry *deve;
++	struct hlist_node *tmp;
+ 
+ 	mutex_lock(&tpg->acl_node_mutex);
+ 	list_for_each_entry(nacl, &tpg->acl_node_list, acl_list) {
+ 
+ 		mutex_lock(&nacl->lun_entry_mutex);
+-		hlist_for_each_entry_rcu(deve, &nacl->lun_entry_hlist, link) {
++		hlist_for_each_entry_safe(deve, tmp, &nacl->lun_entry_hlist, link) {
+ 			if (lun != deve->se_lun)
+ 				continue;
+ 
 -- 
-2.53.0
+2.43.0
+
 
