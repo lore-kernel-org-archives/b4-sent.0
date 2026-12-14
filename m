@@ -1,274 +1,201 @@
 From: Yong Zhang <zy349931@163.com>
-Date: Mon, 14 Dec 2026 09:21:07 +0800
-Subject: [PATCH v8 6/6] arm64: dts: qcom: reparent the DSI link clocks at
- runtime
+Date: Mon, 14 Dec 2026 09:21:15 +0800
+Subject: [PATCH v4] ASoC: qcom: q6apm: don't log an expected SPF state
+ timeout
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261214-rcg-v7-v8-6-a404ce074255@163.com>
-References: <20261214-rcg-v7-v8-0-a404ce074255@163.com>
-In-Reply-To: <20261214-rcg-v7-v8-0-a404ce074255@163.com>
-To: konradybcio@kernel.org
-Cc: Yong Zhang <zy349931@163.com>, linux-kernel@vger.kernel.org
+Message-Id: <20261214-q6apm-silent-v4-1-c546a2390049@163.com>
+X-B4-Tracking: v=1; b=H4sIAAAAAAAA/3XMSwrCMBAA0KuEWTdivpSuvId0kc9oB2zTJiUoJ
+ XcXu3f7Fu+AgpmwwMAOyFipUFpgYLpjECa3PJFThIGBvEorpNB8s26deaEXLjt3UXtjjFPGCOg
+ YrBkf9D67+9gxmKjsKX/Ovaqf/omq4oJ77KMJzntv+5uw6hLSDGNr7QtovkUupgAAAA==
+X-Change-ID: 20261214-q6apm-silent-ad4b555a3551
+To: andersson@kernel.org, broonie@kernel.org, srini@kernel.org
+Cc: linux-kernel@vger.kernel.org, Yong Zhang <zy349931@163.com>
 X-Mailer: b4 0.14.3
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1797211264; l=9036;
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1797211275; l=7043;
  i=zy349931@163.com; s=20261214; h=from:subject:message-id;
- bh=LYPWWKbn2mFxx8UUI55J6FVYh6DQCMDDjYCXZXkta5M=;
- b=U6SWssgLWaD1/Ye0yLe4M0qmtrZ/F2sVT0KIAmSByxQe5nFwK3/CtXsK8cH393d5PhGcg1qsP
- cBIIfi/DvCGDsYzKh3yz7bak2Nyz4QvKhflEqc1gkbgg49p/VB+qpln
+ bh=xXLFrDiu7FnGbhRM/2sAD9WqeTFEgWuGT84VcdC04fc=;
+ b=+s3wB3bcOtov5m4epKyzhpzZ+ah/OyngS/1yjSab7JL+OmmgCBct7hVSx6igmXhfkUs8aW0HM
+ GsWg5hsyWo6AHrNMJdDtR/SJxrxzqV3t1/Lcg047/0frIhTDEVlIhJ3
 X-Developer-Key: i=zy349931@163.com; a=ed25519;
  pk=hK76ZUNMQCDoS1asHLzFDYD4z4nK3TOXKcb30dSPTVI=
 X-Endpoint-Received: by B4 Relay for zy349931@163.com/20261214 with auth_id=1867
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-The DISPCC byte and pixel RCGs are reparented at runtime now, after the
-DSI PHY PLLs have been enabled, because the mux update cannot complete
-while the PLLs are off.  Drop the assigned-clock-parents from the DSI
-nodes of sm8550, sm8650 and sar2130p and pass the PHY PLL clocks and the
-RCG clocks to the DSI host instead.
+APM_CMD_GET_SPF_STATE is also used as a DSP readiness check.  apm_probe()
+sends it before the DSP has finished booting, and q6apm_is_adsp_ready()
+sends it again when q6prm probes.  A timeout during the boot-time check is
+expected and not actionable, but it is logged as an error on every boot:
 
-The bonded dual-DSI board that pointed the slave's link clocks at the
-master PHY (sm8650-ayaneo-pocket-s2) provides the master PHY PLL clocks
-for its slave host now, which the DSI driver picks up through the
-per-host clocks.
+  qcom-apm gprsvc:service:2:1: CMD timeout for [1001021] opcode
 
-The new device trees need a kernel with the runtime reparenting: an older
-kernel ignores the additional clocks and, without the
-assigned-clock-parents, leaves the RCGs on their reset parent.  The DTB
-and the kernel are built and shipped together.
+Add audioreach_send_cmd_sync_common() with a flag that logs the timeout at
+debug level, and use it only for the query in apm_probe().  The query from
+q6apm_is_adsp_ready() keeps logging timeouts as errors, so real post-probe
+DSP failures are still reported.
 
-Tested on the Xiaomi Pad 6S Pro (sm8550): the display and its clocks
-work as before.
+The five second wait is kept; a delay before the query was tried and did
+not help.  The dropped reply that the callback ordering used to cause is
+fixed by "soc: qcom: apr: let drivers install their callback when ready";
+this change only avoids the noisy log for the boot-time check.
+
+Tested on the Xiaomi Pad 6S Pro (sm8550): the message is gone and audio
+playback and capture still work.
 
 Signed-off-by: Yong Zhang <zy349931@163.com>
 ---
- arch/arm64/boot/dts/qcom/sar2130p.dtsi             | 32 ++++++++++++++--------
- arch/arm64/boot/dts/qcom/sm8550.dtsi               | 32 ++++++++++++++--------
- .../boot/dts/qcom/sm8650-ayaneo-pocket-s2.dts      | 15 ++++++++--
- arch/arm64/boot/dts/qcom/sm8650.dtsi               | 32 ++++++++++++++--------
- 4 files changed, 73 insertions(+), 38 deletions(-)
+Changes in v4:
+- EDITME: describe what is new in this series revision.
+- EDITME: use bulletpoints and terse descriptions.
+- Link to v3: https://lore.kernel.org/r/20261214-q6apm-silent-v3-1-be8d5cabbb68@163.com
+---
+ sound/soc/qcom/qdsp6/audioreach.c | 23 ++++++++++++++++++-----
+ sound/soc/qcom/qdsp6/audioreach.h |  6 ++++++
+ sound/soc/qcom/qdsp6/q6apm.c      | 27 +++++++++++++++++++--------
+ 3 files changed, 43 insertions(+), 13 deletions(-)
 
-diff --git a/arch/arm64/boot/dts/qcom/sar2130p.dtsi b/arch/arm64/boot/dts/qcom/sar2130p.dtsi
-index cc4077005..60f99ae21 100644
---- a/arch/arm64/boot/dts/qcom/sar2130p.dtsi
-+++ b/arch/arm64/boot/dts/qcom/sar2130p.dtsi
-@@ -2228,20 +2228,24 @@ mdss_dsi0: dsi@ae94000 {
- 					 <&dispcc DISP_CC_MDSS_PCLK0_CLK>,
- 					 <&dispcc DISP_CC_MDSS_ESC0_CLK>,
- 					 <&dispcc DISP_CC_MDSS_AHB_CLK>,
--					 <&gcc GCC_DISP_HF_AXI_CLK>;
-+					 <&gcc GCC_DISP_HF_AXI_CLK>,
-+					 <&mdss_dsi0_phy DSI_PIXEL_PLL_CLK>,
-+					 <&mdss_dsi0_phy DSI_BYTE_PLL_CLK>,
-+					 <&dispcc DISP_CC_MDSS_BYTE0_CLK_SRC>,
-+					 <&dispcc DISP_CC_MDSS_PCLK0_CLK_SRC>;
- 				clock-names = "byte",
- 					      "byte_intf",
- 					      "pixel",
- 					      "core",
- 					      "iface",
--					      "bus";
-+					      "bus",
-+					      "dsi_pll_pixel",
-+					      "dsi_pll_byte",
-+					      "byte_src",
-+					      "pixel_src";
+diff --git a/sound/soc/qcom/qdsp6/audioreach.c b/sound/soc/qcom/qdsp6/audioreach.c
+index b682a6a7e..078adef7f 100644
+--- a/sound/soc/qcom/qdsp6/audioreach.c
++++ b/sound/soc/qcom/qdsp6/audioreach.c
+@@ -590,10 +590,12 @@ void *audioreach_alloc_graph_pkt(struct q6apm *apm,
+ }
+ EXPORT_SYMBOL_GPL(audioreach_alloc_graph_pkt);
  
- 				power-domains = <&rpmhpd RPMHPD_MMCX>;
+-int audioreach_send_cmd_sync(struct device *dev, gpr_device_t *gdev,
+-			     struct gpr_ibasic_rsp_result_t *result, struct mutex *cmd_lock,
+-			     gpr_port_t *port, wait_queue_head_t *cmd_wait,
+-			     struct gpr_pkt *pkt, uint32_t rsp_opcode)
++int audioreach_send_cmd_sync_common(struct device *dev, gpr_device_t *gdev,
++					   struct gpr_ibasic_rsp_result_t *result,
++					   struct mutex *cmd_lock, gpr_port_t *port,
++					   wait_queue_head_t *cmd_wait,
++					   struct gpr_pkt *pkt, uint32_t rsp_opcode,
++					   bool silent_timeout)
+ {
  
--				assigned-clocks = <&dispcc DISP_CC_MDSS_BYTE0_CLK_SRC>,
--						  <&dispcc DISP_CC_MDSS_PCLK0_CLK_SRC>;
--				assigned-clock-parents = <&mdss_dsi0_phy DSI_BYTE_PLL_CLK>,
--							 <&mdss_dsi0_phy DSI_PIXEL_PLL_CLK>;
+ 	struct gpr_hdr *hdr = &pkt->hdr;
+@@ -620,7 +622,10 @@ int audioreach_send_cmd_sync(struct device *dev, gpr_device_t *gdev,
+ 		rc = wait_event_timeout(*cmd_wait, (result->opcode == hdr->opcode), 5 * HZ);
  
- 				operating-points-v2 = <&mdss_dsi_opp_table>;
+ 	if (!rc) {
+-		dev_err(dev, "CMD timeout for [%x] opcode\n", hdr->opcode);
++		if (silent_timeout)
++			dev_dbg(dev, "CMD timeout for [%x] opcode\n", hdr->opcode);
++		else
++			dev_err(dev, "CMD timeout for [%x] opcode\n", hdr->opcode);
+ 		rc = -ETIMEDOUT;
+ 	} else if (result->status > 0) {
+ 		dev_err(dev, "DSP returned error[%x] %x\n", hdr->opcode, result->status);
+@@ -634,6 +639,14 @@ int audioreach_send_cmd_sync(struct device *dev, gpr_device_t *gdev,
+ 	mutex_unlock(cmd_lock);
+ 	return rc;
+ }
++int audioreach_send_cmd_sync(struct device *dev, gpr_device_t *gdev,
++			     struct gpr_ibasic_rsp_result_t *result, struct mutex *cmd_lock,
++			     gpr_port_t *port, wait_queue_head_t *cmd_wait,
++			     struct gpr_pkt *pkt, uint32_t rsp_opcode)
++{
++	return audioreach_send_cmd_sync_common(dev, gdev, result, cmd_lock, port,
++					       cmd_wait, pkt, rsp_opcode, false);
++}
+ EXPORT_SYMBOL_GPL(audioreach_send_cmd_sync);
  
-@@ -2324,20 +2328,24 @@ mdss_dsi1: dsi@ae96000 {
- 					 <&dispcc DISP_CC_MDSS_PCLK1_CLK>,
- 					 <&dispcc DISP_CC_MDSS_ESC1_CLK>,
- 					 <&dispcc DISP_CC_MDSS_AHB_CLK>,
--					 <&gcc GCC_DISP_HF_AXI_CLK>;
-+					 <&gcc GCC_DISP_HF_AXI_CLK>,
-+					 <&mdss_dsi1_phy DSI_PIXEL_PLL_CLK>,
-+					 <&mdss_dsi1_phy DSI_BYTE_PLL_CLK>,
-+					 <&dispcc DISP_CC_MDSS_BYTE1_CLK_SRC>,
-+					 <&dispcc DISP_CC_MDSS_PCLK1_CLK_SRC>;
- 				clock-names = "byte",
- 					      "byte_intf",
- 					      "pixel",
- 					      "core",
- 					      "iface",
--					      "bus";
-+					      "bus",
-+					      "dsi_pll_pixel",
-+					      "dsi_pll_byte",
-+					      "byte_src",
-+					      "pixel_src";
+ int audioreach_graph_send_cmd_sync(struct q6apm_graph *graph, struct gpr_pkt *pkt,
+diff --git a/sound/soc/qcom/qdsp6/audioreach.h b/sound/soc/qcom/qdsp6/audioreach.h
+index 587f14ce7..fac562f43 100644
+--- a/sound/soc/qcom/qdsp6/audioreach.h
++++ b/sound/soc/qcom/qdsp6/audioreach.h
+@@ -1030,6 +1030,12 @@ int audioreach_send_cmd_sync(struct device *dev, gpr_device_t *gdev,
+ 			     struct mutex *cmd_lock, gpr_port_t *port,
+ 			     wait_queue_head_t *cmd_wait,
+ 			     struct gpr_pkt *pkt, uint32_t rsp_opcode);
++int audioreach_send_cmd_sync_common(struct device *dev, gpr_device_t *gdev,
++				    struct gpr_ibasic_rsp_result_t *result,
++				    struct mutex *cmd_lock, gpr_port_t *port,
++				    wait_queue_head_t *cmd_wait,
++				    struct gpr_pkt *pkt, uint32_t rsp_opcode,
++				    bool silent_timeout);
+ int audioreach_graph_send_cmd_sync(struct q6apm_graph *graph,
+ 				   struct gpr_pkt *pkt,
+ 				   uint32_t rsp_opcode);
+diff --git a/sound/soc/qcom/qdsp6/q6apm.c b/sound/soc/qcom/qdsp6/q6apm.c
+index 4cb597d73..bdd628512 100644
+--- a/sound/soc/qcom/qdsp6/q6apm.c
++++ b/sound/soc/qcom/qdsp6/q6apm.c
+@@ -29,15 +29,22 @@ struct apm_graph_mgmt_cmd {
  
- 				power-domains = <&rpmhpd RPMHPD_MMCX>;
+ static struct q6apm *g_apm;
  
--				assigned-clocks = <&dispcc DISP_CC_MDSS_BYTE1_CLK_SRC>,
--						  <&dispcc DISP_CC_MDSS_PCLK1_CLK_SRC>;
--				assigned-clock-parents = <&mdss_dsi1_phy DSI_BYTE_PLL_CLK>,
--							 <&mdss_dsi1_phy DSI_PIXEL_PLL_CLK>;
+-int q6apm_send_cmd_sync(struct q6apm *apm, struct gpr_pkt *pkt,
+-			uint32_t rsp_opcode)
++static int q6apm_send_cmd_sync_common(struct q6apm *apm, struct gpr_pkt *pkt,
++				      uint32_t rsp_opcode, bool may_timeout)
+ {
+ 	gpr_device_t *gdev = apm->gdev;
  
- 				operating-points-v2 = <&mdss_dsi_opp_table>;
+ 	pkt->hdr.dest_domain = audioreach_gpr_dest_domain(gdev);
  
-diff --git a/arch/arm64/boot/dts/qcom/sm8550.dtsi b/arch/arm64/boot/dts/qcom/sm8550.dtsi
-index 03f6d40ed..0b4d3abd6 100644
---- a/arch/arm64/boot/dts/qcom/sm8550.dtsi
-+++ b/arch/arm64/boot/dts/qcom/sm8550.dtsi
-@@ -4294,20 +4294,24 @@ mdss_dsi0: dsi@ae94000 {
- 					 <&dispcc DISP_CC_MDSS_PCLK0_CLK>,
- 					 <&dispcc DISP_CC_MDSS_ESC0_CLK>,
- 					 <&dispcc DISP_CC_MDSS_AHB_CLK>,
--					 <&gcc GCC_DISP_HF_AXI_CLK>;
-+					 <&gcc GCC_DISP_HF_AXI_CLK>,
-+					 <&mdss_dsi0_phy DSI_PIXEL_PLL_CLK>,
-+					 <&mdss_dsi0_phy DSI_BYTE_PLL_CLK>,
-+					 <&dispcc DISP_CC_MDSS_BYTE0_CLK_SRC>,
-+					 <&dispcc DISP_CC_MDSS_PCLK0_CLK_SRC>;
- 				clock-names = "byte",
- 					      "byte_intf",
- 					      "pixel",
- 					      "core",
- 					      "iface",
--					      "bus";
-+					      "bus",
-+					      "dsi_pll_pixel",
-+					      "dsi_pll_byte",
-+					      "byte_src",
-+					      "pixel_src";
+-	return audioreach_send_cmd_sync(&gdev->dev, gdev, &apm->result, &apm->lock,
+-					NULL, &apm->wait, pkt, rsp_opcode);
++	return audioreach_send_cmd_sync_common(&gdev->dev, gdev, &apm->result,
++					      &apm->lock, NULL, &apm->wait, pkt,
++					      rsp_opcode, may_timeout);
++}
++
++int q6apm_send_cmd_sync(struct q6apm *apm, struct gpr_pkt *pkt,
++			uint32_t rsp_opcode)
++{
++	return q6apm_send_cmd_sync_common(apm, pkt, rsp_opcode, false);
+ }
  
- 				power-domains = <&rpmhpd RPMHPD_MMCX>;
+ static struct audioreach_graph *q6apm_get_audioreach_graph(struct q6apm *apm, uint32_t graph_id)
+@@ -142,14 +149,18 @@ static void q6apm_put_audioreach_graph(struct kref *ref)
+ }
  
--				assigned-clocks = <&dispcc DISP_CC_MDSS_BYTE0_CLK_SRC>,
--						  <&dispcc DISP_CC_MDSS_PCLK0_CLK_SRC>;
--				assigned-clock-parents = <&mdss_dsi0_phy DSI_BYTE_PLL_CLK>,
--							 <&mdss_dsi0_phy DSI_PIXEL_PLL_CLK>;
  
- 				operating-points-v2 = <&mdss_dsi_opp_table>;
+-static int q6apm_get_apm_state(struct q6apm *apm)
++static int q6apm_get_apm_state(struct q6apm *apm, bool quiet)
+ {
+ 	struct gpr_pkt *pkt __free(kfree) = audioreach_alloc_apm_cmd_pkt(0,
+ 								APM_CMD_GET_SPF_STATE, 0);
+ 	if (IS_ERR(pkt))
+ 		return PTR_ERR(pkt);
  
-@@ -4389,20 +4393,24 @@ mdss_dsi1: dsi@ae96000 {
- 					 <&dispcc DISP_CC_MDSS_PCLK1_CLK>,
- 					 <&dispcc DISP_CC_MDSS_ESC1_CLK>,
- 					 <&dispcc DISP_CC_MDSS_AHB_CLK>,
--					 <&gcc GCC_DISP_HF_AXI_CLK>;
-+					 <&gcc GCC_DISP_HF_AXI_CLK>,
-+					 <&mdss_dsi1_phy DSI_PIXEL_PLL_CLK>,
-+					 <&mdss_dsi1_phy DSI_BYTE_PLL_CLK>,
-+					 <&dispcc DISP_CC_MDSS_BYTE1_CLK_SRC>,
-+					 <&dispcc DISP_CC_MDSS_PCLK1_CLK_SRC>;
- 				clock-names = "byte",
- 					      "byte_intf",
- 					      "pixel",
- 					      "core",
- 					      "iface",
--					      "bus";
-+					      "bus",
-+					      "dsi_pll_pixel",
-+					      "dsi_pll_byte",
-+					      "byte_src",
-+					      "pixel_src";
- 
- 				power-domains = <&rpmhpd RPMHPD_MMCX>;
- 
--				assigned-clocks = <&dispcc DISP_CC_MDSS_BYTE1_CLK_SRC>,
--						  <&dispcc DISP_CC_MDSS_PCLK1_CLK_SRC>;
--				assigned-clock-parents = <&mdss_dsi1_phy DSI_BYTE_PLL_CLK>,
--							 <&mdss_dsi1_phy DSI_PIXEL_PLL_CLK>;
- 
- 				operating-points-v2 = <&mdss_dsi_opp_table>;
- 
-diff --git a/arch/arm64/boot/dts/qcom/sm8650-ayaneo-pocket-s2.dts b/arch/arm64/boot/dts/qcom/sm8650-ayaneo-pocket-s2.dts
-index 48fbf0650..cb4de399d 100644
---- a/arch/arm64/boot/dts/qcom/sm8650-ayaneo-pocket-s2.dts
-+++ b/arch/arm64/boot/dts/qcom/sm8650-ayaneo-pocket-s2.dts
-@@ -1229,8 +1229,19 @@ &mdss_dsi0_phy {
- &mdss_dsi1 {
- 	vdda-supply = <&vreg_l3i_1p2>;
- 
--	assigned-clock-parents = <&mdss_dsi0_phy DSI_BYTE_PLL_CLK>,
--				 <&mdss_dsi0_phy DSI_PIXEL_PLL_CLK>;
+-	q6apm_send_cmd_sync(apm, pkt, APM_CMD_RSP_GET_SPF_STATE);
 +	/*
-+	 * DSI1 is the slave, its link is clocked by the PHY PLLs of DSI0.
++	 * This query also serves as a DSP readiness check, and the DSP may
++	 * still be booting when it is sent; a timeout here is expected.
 +	 */
-+	clocks = <&dispcc DISP_CC_MDSS_BYTE1_CLK>,
-+		 <&dispcc DISP_CC_MDSS_BYTE1_INTF_CLK>,
-+		 <&dispcc DISP_CC_MDSS_PCLK1_CLK>,
-+		 <&dispcc DISP_CC_MDSS_ESC1_CLK>,
-+		 <&dispcc DISP_CC_MDSS_AHB_CLK>,
-+		 <&gcc GCC_DISP_HF_AXI_CLK>,
-+		 <&mdss_dsi0_phy DSI_PIXEL_PLL_CLK>,
-+		 <&mdss_dsi0_phy DSI_BYTE_PLL_CLK>,
-+		 <&dispcc DISP_CC_MDSS_BYTE1_CLK_SRC>,
-+		 <&dispcc DISP_CC_MDSS_PCLK1_CLK_SRC>;
++	q6apm_send_cmd_sync_common(apm, pkt, APM_CMD_RSP_GET_SPF_STATE, quiet);
  
- 	qcom,dual-dsi-mode;
- 	qcom,sync-dual-dsi;
-diff --git a/arch/arm64/boot/dts/qcom/sm8650.dtsi b/arch/arm64/boot/dts/qcom/sm8650.dtsi
-index 86fbb0fd6..c3af670d3 100644
---- a/arch/arm64/boot/dts/qcom/sm8650.dtsi
-+++ b/arch/arm64/boot/dts/qcom/sm8650.dtsi
-@@ -5771,18 +5771,22 @@ mdss_dsi0: dsi@ae94000 {
- 					 <&dispcc DISP_CC_MDSS_PCLK0_CLK>,
- 					 <&dispcc DISP_CC_MDSS_ESC0_CLK>,
- 					 <&dispcc DISP_CC_MDSS_AHB_CLK>,
--					 <&gcc GCC_DISP_HF_AXI_CLK>;
-+					 <&gcc GCC_DISP_HF_AXI_CLK>,
-+					 <&mdss_dsi0_phy DSI_PIXEL_PLL_CLK>,
-+					 <&mdss_dsi0_phy DSI_BYTE_PLL_CLK>,
-+					 <&dispcc DISP_CC_MDSS_BYTE0_CLK_SRC>,
-+					 <&dispcc DISP_CC_MDSS_PCLK0_CLK_SRC>;
- 				clock-names = "byte",
- 					      "byte_intf",
- 					      "pixel",
- 					      "core",
- 					      "iface",
--					      "bus";
-+					      "bus",
-+					      "dsi_pll_pixel",
-+					      "dsi_pll_byte",
-+					      "byte_src",
-+					      "pixel_src";
+ 	return apm->state;
+ }
+@@ -157,7 +168,7 @@ static int q6apm_get_apm_state(struct q6apm *apm)
+ bool q6apm_is_adsp_ready(void)
+ {
+ 	if (g_apm)
+-		return q6apm_get_apm_state(g_apm);
++		return q6apm_get_apm_state(g_apm, false);
  
--				assigned-clocks = <&dispcc DISP_CC_MDSS_BYTE0_CLK_SRC>,
--						  <&dispcc DISP_CC_MDSS_PCLK0_CLK_SRC>;
--				assigned-clock-parents = <&mdss_dsi0_phy DSI_BYTE_PLL_CLK>,
--							 <&mdss_dsi0_phy DSI_PIXEL_PLL_CLK>;
+ 	return false;
+ }
+@@ -906,7 +917,7 @@ static int apm_probe(gpr_device_t *gdev)
+ 	dev_set_drvdata(dev, apm);
+ 	g_apm = apm;
  
- 				operating-points-v2 = <&mdss_dsi_opp_table>;
+-	q6apm_get_apm_state(apm);
++	q6apm_get_apm_state(apm, true);
  
-@@ -5868,18 +5872,22 @@ mdss_dsi1: dsi@ae96000 {
- 					 <&dispcc DISP_CC_MDSS_PCLK1_CLK>,
- 					 <&dispcc DISP_CC_MDSS_ESC1_CLK>,
- 					 <&dispcc DISP_CC_MDSS_AHB_CLK>,
--					 <&gcc GCC_DISP_HF_AXI_CLK>;
-+					 <&gcc GCC_DISP_HF_AXI_CLK>,
-+					 <&mdss_dsi1_phy DSI_PIXEL_PLL_CLK>,
-+					 <&mdss_dsi1_phy DSI_BYTE_PLL_CLK>,
-+					 <&dispcc DISP_CC_MDSS_BYTE1_CLK_SRC>,
-+					 <&dispcc DISP_CC_MDSS_PCLK1_CLK_SRC>;
- 				clock-names = "byte",
- 					      "byte_intf",
- 					      "pixel",
- 					      "core",
- 					      "iface",
--					      "bus";
-+					      "bus",
-+					      "dsi_pll_pixel",
-+					      "dsi_pll_byte",
-+					      "byte_src",
-+					      "pixel_src";
- 
--				assigned-clocks = <&dispcc DISP_CC_MDSS_BYTE1_CLK_SRC>,
--						  <&dispcc DISP_CC_MDSS_PCLK1_CLK_SRC>;
--				assigned-clock-parents = <&mdss_dsi1_phy DSI_BYTE_PLL_CLK>,
--							 <&mdss_dsi1_phy DSI_PIXEL_PLL_CLK>;
- 
- 				operating-points-v2 = <&mdss_dsi_opp_table>;
- 
+ 	ret = snd_soc_register_component(dev, &q6apm_audio_component, NULL, 0);
+ 	if (ret < 0) {
 
+---
+base-commit: 09a36f3815fa2b8b490d085bd52abe1817fe9b25
+change-id: 20261214-q6apm-silent-ad4b555a3551
+
+Best regards,
 -- 
-2.56.1
+Yong Zhang <zy349931@163.com>
 
