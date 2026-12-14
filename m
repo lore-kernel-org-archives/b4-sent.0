@@ -1,82 +1,111 @@
-From: Alexandru Marc Serdeliuc <serdeliuk@yahoo.com>
-Date: Mon, 14 Dec 2026 20:08:12 +0100
-Subject: [PATCH] arm64: dts: qcom: x1-asus-zenbook-a14: Enable the IR flash
- LED
+From: Ronald Claveau <linux-kernel-dev@aliel.fr>
+Subject: [PATCH v5 0/3] Add T7 PWM bus clock support
+Date: Mon, 14 Dec 2026 20:59:13 +0100
+Message-Id: <20261214-add-t7-sys-pwm-clk-v5-0-72108de3dd4e@aliel.fr>
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261214-b4-a14-ir-led-v1-1-4ad85c24edcb@yahoo.com>
-X-B4-Tracking: v=1; b=H4sIAJs+IGsC/x2MywqAIBAAfyX23IKKJfUr0cHHVgthoRCB+O9Jp
- 2EOMwUyJaYMc1cg0cOZr9hE9h34w8adkENzUEKNUkmNTqNt4IQnBTTCeTJqGkyQ0Jo70cbv/1v
- WWj+yAAcCXwAAAA==
-X-Change-ID: 20261214-b4-a14-ir-led-70bce72957d1
-To: Bjorn Andersson <andersson@kernel.org>, 
- Konrad Dybcio <konradybcio@kernel.org>, Abel Vesa <abelvesa@kernel.org>, 
+X-B4-Tracking: v=1; b=H4sIAJFKIGsC/33NTQrCMBCG4atI1o7MTP9deQ9xkTQTDdYqiVRFe
+ nejCylSXL4fzDNPFSV4iWq9eKogg4/+3KcolgvVHnS/F/A2tWLkEhvOQVsL1wriI8LldoK2O4J
+ Dca4mI8Kk0uEliPP3D7rdpT74eD2Hx+fHQO/1LzcQIGBhGpK6cqibje68dCsX1FsbeCoUswInw
+ XGmmU1Fumh/hGwqVLNClgSqbVlqIzq39CPkX4EQaVbIk1CLZUOCrXUyEcZxfAGtoPgYeQEAAA=
+ =
+X-Change-ID: 20260924-add-t7-sys-pwm-clk-f0eff81bee21
+To: =?utf-8?q?Uwe_Kleine-K=C3=B6nig?= <ukleinek@kernel.org>, 
  Rob Herring <robh@kernel.org>, Krzysztof Kozlowski <krzk+dt@kernel.org>, 
- Conor Dooley <conor+dt@kernel.org>
-Cc: linux-arm-msm@vger.kernel.org, devicetree@vger.kernel.org, 
- Alexandru Marc Serdeliuc <serdeliuk@yahoo.com>
-X-Mailer: b4 0.14.2
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1797275291; l=1671;
- i=serdeliuk@yahoo.com; s=20240326; h=from:subject:message-id;
- bh=dfDiK0Umz1W3yp21hgAAt4pGLc+XTfbtEaonAftyNOw=;
- b=QM30XZqNGVskTqt10A567FWEZ0cXbXHMm98+kw7fDr9SS6U9vgqO72IvRXteaIIP61ccpTZCy
- cYEg/v6oOEaCOjEAqXssuQK5dlXwqHUmSTAnRNcGczlGS7o/MvQogsE
-X-Developer-Key: i=serdeliuk@yahoo.com; a=ed25519;
- pk=aWyveUE11qfDOOlRIFayXukrNn39BvZ9k9uq94dAsgY=
-X-Endpoint-Received: by B4 Relay for serdeliuk@yahoo.com/20240326 with auth_id=147
+ Conor Dooley <conor+dt@kernel.org>, Heiner Kallweit <hkallweit1@gmail.com>, 
+ Neil Armstrong <neil.armstrong@linaro.org>, 
+ Kevin Hilman <khilman@baylibre.com>, Jerome Brunet <jbrunet@baylibre.com>, 
+ Martin Blumenstingl <martin.blumenstingl@googlemail.com>
+Cc: linux-pwm@vger.kernel.org, devicetree@vger.kernel.org, 
+ linux-arm-kernel@lists.infradead.org, linux-amlogic@lists.infradead.org, 
+ Ronald Claveau <linux-kernel-dev@aliel.fr>, 
+ Conor Dooley <conor.dooley@microchip.com>
+X-Mailer: b4 0.16.0
+X-Developer-Signature: v=1; a=openpgp-sha256; l=3419;
+ i=linux-kernel-dev@aliel.fr; h=from:subject:message-id;
+ bh=KGwWJrCmYADMqVO0hZMRbbV5m33notU5r1CbA0x1CQk=;
+ b=owGbwMvMwCWm1SvKXP3cUInxtFoSQ7aC19QnO6Md5XLlQ12nJ3TyvU25cO/1FL2NkkdkQ74uP
+ nX3xCOtjlIWBjEuBlkxRZb+uZYn3l0+eubrHvUUmDmsTCBDGLg4BWAiZ8UYGT5eZ5DxiJoinNsX
+ GBrmn6HH/P/dKdVt7x/oGj2Yv2udozQjwx3jaRFRs7cc+7fKpneFHnPSW/YF/86afJO1nf17oVv
+ OeWYA
+X-Developer-Key: i=linux-kernel-dev@aliel.fr; a=openpgp;
+ fpr=DFD863F61375BF917F0012173953305EF1D0EC3E
+X-Endpoint-Received: by B4 Relay for linux-kernel-dev@aliel.fr/default with auth_id=744
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-The Zenbook A14 has an IR LED next to the IR camera. It is connected to
-the flash controller of the PM8550. Enable it.
+The PWM controllers on the Amlogic S4 SoC have a system clock that
+controls access to the controller, in addition to the two input
+clocks of channels A and B. The A1,C3,T7 which fallback to S4 have
+this third clock too.
 
-The LED needs channels 1 and 4 together. With only one of them it does
-not light.
+It is currently not described in the device tree, so it is neither
+referenced nor enabled by the driver.
 
-The flash current limit is 700 mA, same as in Windows.
+This series adds support for it:
 
-Signed-off-by: Alexandru Marc Serdeliuc <serdeliuk@yahoo.com>
----
-Tested on my UX3407QA (x1p42100). With the LED at 250 mA the image from
-the IR camera is much brighter. I did not test the flash at 700 mA,
-which is the value Windows uses.
+  - patch 1 extends the binding with a third "bus" clock for
+    amlogic,meson-s4-pwm, and makes clock-names required for it;
+  - patch 2 makes the driver get and enable the optional "bus"
+    clock, leaving existing DTS' unaffected;
+  - patch 3 describes the system clock in the A1-C3-S4-T7
+    device tree for all the PWM controllers.
 
-The UX3407RA uses the same dtsi, but I do not have one, so it is not
-tested there.
----
- arch/arm64/boot/dts/qcom/x1-asus-zenbook-a14.dtsi | 13 +++++++++++++
- 1 file changed, 13 insertions(+)
+`dt_binding_check DT_SCHEMA_FILES=pwm-amlogic.yaml` test is ok
 
-diff --git a/arch/arm64/boot/dts/qcom/x1-asus-zenbook-a14.dtsi b/arch/arm64/boot/dts/qcom/x1-asus-zenbook-a14.dtsi
-index ceda30b1f2545f652e1625b6128d2fff6aa19545..93376a08934a3175bcbfea8f325d30f062be7469 100644
---- a/arch/arm64/boot/dts/qcom/x1-asus-zenbook-a14.dtsi
-+++ b/arch/arm64/boot/dts/qcom/x1-asus-zenbook-a14.dtsi
-@@ -1118,6 +1118,19 @@ &pcie6a_port0 {
- 	wake-gpios = <&tlmm 154 GPIO_ACTIVE_LOW>;
- };
- 
-+&pm8550_flash {
-+	status = "okay";
-+
-+	ir_led: led-0 {
-+		function = LED_FUNCTION_FLASH;
-+		color = <LED_COLOR_ID_IR>;
-+		led-sources = <1>, <4>;
-+		led-max-microamp = <250000>;
-+		flash-max-microamp = <700000>;
-+		flash-max-timeout-us = <1280000>;
-+	};
-+};
-+
- &pm8550_gpios {
- 	rtmr0_default: rtmr0-reset-n-active-state {
- 		pins = "gpio10";
+W=1 dt_binding_check DT_SCHEMA_FILES=pwm-amlogic.yaml
+  SCHEMA  Documentation/devicetree/bindings/processed-schema.json
+  CHKDT   /home/rony/CLionProjects/linux-khadas/Documentation/devicetree/bindings
+  LINT    /home/rony/CLionProjects/linux-khadas/Documentation/devicetree/bindings
+  STYLE   /home/rony/CLionProjects/linux-khadas/Documentation/devicetree/bindings
+  DTEX    Documentation/devicetree/bindings/pwm/pwm-amlogic.example.dts
+  DTC [C] Documentation/devicetree/bindings/pwm/pwm-amlogic.example.dtb
+
+Process finished with exit code 0
+
+Signed-off-by: Ronald Claveau <linux-kernel-dev@aliel.fr>
 
 ---
-base-commit: 292ac9b693fa0ccb541abb54c60a8507507ce364
-change-id: 20261214-b4-a14-ir-led-70bce72957d1
+Changes in v5:
+- Rebase onto next-20261201
+- Patch 2: Manage "bus" clk retrieval with recently added
+  devm_clk_bulk_get_all(). Uwe's feedback.
+- Link to v4: https://patch.msgid.link/20261001-add-t7-sys-pwm-clk-v4-0-8ed2b1e0cdfe@aliel.fr
+
+Changes in v4:
+- PATCH 1-2-3: Replace clock name "core" to "bus". Thanks to Chuan's feedback.
+- PATCH 1: Remove unnecessary duplicated example. Thanks to Conor's feedback.
+- Link to v3: https://lore.kernel.org/r/20260927-add-t7-sys-pwm-clk-v3-0-18d66abea4d1@aliel.fr
+
+Changes in v3:
+- PATCH 1: Require the third clock for S4 and all SoC which fallback to it.
+- PATCH 3: Add the third clock to A1, C3 and S4.
+- Link to v2: https://lore.kernel.org/r/20260925-add-t7-sys-pwm-clk-v2-0-f23a22b71a5c@aliel.fr
+
+Changes in v2:
+- PATCH 1: Permits to use "core" clock on S4 SoC and all the ones that fallback to it.
+           Rename "clk_a" and "clk_b" to "channel-a" and "channel-b". Thx to Conor's feedback.
+- PATCH 3: Rename channel clock-names as done on patch 1.
+- Link to v1: https://lore.kernel.org/r/20260924-add-t7-sys-pwm-clk-v1-0-05b91e87f0a9@aliel.fr
+
+---
+Ronald Claveau (3):
+      dt-bindings: pwm: amlogic: Add bus clock for S4 like
+      pwm: meson: Add optional bus clock for S4 PWM
+      arm64: dts: amlogic: a1-c3-s4-t7: Add bus clock to PWM controller nodes
+
+ .../devicetree/bindings/pwm/pwm-amlogic.yaml       | 13 +++++++---
+ arch/arm64/boot/dts/amlogic/amlogic-c3.dtsi        | 28 ++++++++++++++++------
+ arch/arm64/boot/dts/amlogic/amlogic-t7.dtsi        | 28 ++++++++++++++++------
+ arch/arm64/boot/dts/amlogic/meson-a1.dtsi          | 12 +++++++---
+ arch/arm64/boot/dts/amlogic/meson-s4.dtsi          | 20 ++++++++++++----
+ drivers/pwm/pwm-meson.c                            | 15 +++++++++---
+ 6 files changed, 88 insertions(+), 28 deletions(-)
+---
+base-commit: d138596e9f822033490b2e577ec2ea64f2aa246c
+change-id: 20260924-add-t7-sys-pwm-clk-f0eff81bee21
 
 Best regards,
--- 
-Alexandru Marc Serdeliuc <serdeliuk@yahoo.com>
+--  
+Ronald Claveau <linux-kernel-dev@aliel.fr>
 
