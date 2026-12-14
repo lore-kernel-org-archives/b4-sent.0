@@ -1,258 +1,98 @@
-From: Yong Zhang <zy349931@163.com>
-Date: Mon, 14 Dec 2026 16:04:01 +0800
-Subject: [PATCH v11] ASoC: qcom: q6apm: keep the SPF readiness wait but do
- not log it
+From: Long Zhao <longzhao@ambarella.com>
+Subject: [PATCH v3 0/3] spi: dw: add Ambarella CV75 quirks
+Date: Mon, 14 Dec 2026 16:11:23 +0800
+Message-Id: <20261214-cv75-spi-v3-0-388f32ffb61e@ambarella.com>
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261214-q6apm-silent-v11-1-b6c35643a3e1@163.com>
-X-B4-Tracking: v=1; b=H4sIAAAAAAAA/33QTWrDMBCG4asIrT1FI2kky6veo3Shn3EjaOzUD
- qYl+O4lWdWBajvwvB/MTa68VF7lIG5y4a2udZ7kIBA7IfMpTh8MtchBSK20Q40Wvly8nGGtnzx
- dIRabiCgaIpSdkJeFx/r96L29d0Ke6nqdl59HfjP36z+hzQBC4r5Qjikl17+iMy95Pst7ZrMta
- gEhk3VRm6CUDUdKLUqAoHMsSblCnM2R+hb1gECKS8ievQ9Pq32L9oBQRi69d8aztUcaWjQAAiL
- GUFyOIz1RVC2LChDY90FrX3zCPz/e9/0XnS1/+gsCAAA=
-X-Change-ID: 20261214-q6apm-silent-ad4b555a3551
-To: andersson@kernel.org, srini@kernel.org, broonie@kernel.org
-Cc: linux-kernel@vger.kernel.org, Yong Zhang <zy349931@163.com>
-X-Mailer: b4 0.14.3
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1797235442; l=9389;
- i=zy349931@163.com; s=20261214; h=from:subject:message-id;
- bh=4PQFWmomFVF+rAPl2ilqYaPwvA2iZPTzldBtb6FIcjk=;
- b=zTPHRYg4dN4dp2HstjLtLfxe+Rf3dABxgCoBIjL30o6YFer6GbS3Uz4a2jlhSSdwO+d4LYM6A
- ZYWgnBbdav6CIzQ24pZr244PbPzoMlQBUa7wW/RP37qmHfTbf7OEjTP
-X-Developer-Key: i=zy349931@163.com; a=ed25519;
- pk=hK76ZUNMQCDoS1asHLzFDYD4z4nK3TOXKcb30dSPTVI=
-X-Endpoint-Received: by B4 Relay for zy349931@163.com/20261214 with auth_id=1867
+X-B4-Tracking: v=1; b=H4sIAKukH2sC/12NTQ7CIBgFr2JYi4EPqNSV9zAuKAWL6V+gEk3Tu
+ wvtwsblJG/mzSgY70xAl8OMvIkuuKFPwI4HpBvVPwx2dWIEBApKgWMdzwKH0WFbGFFzzSpQFKX
+ 56I117zV1u28cXtXT6Cn7edG4MA3+s35FmndbFoj8ZSPFBFvOhZWkJLoQV9VVypu2VSc9dCinI
+ +xkSnYyJFkqqMtSSQaU/cvLsnwBCR7WO/MAAAA=
+X-Change-ID: 20261124-cv75-spi-f6e5d4c3b2a1
+To: Mark Brown <broonie@kernel.org>, linux-spi@vger.kernel.org
+Cc: Serge Semin <fancer.lancer@gmail.com>, 
+ Conor Dooley <conor+dt@kernel.org>, Long Zhao <zl020895@163.com>, 
+ linux-kernel@vger.kernel.org, Long Zhao <longzhao@ambarella.com>, 
+ Conor Dooley <conor.dooley@microchip.com>, Rob Herring <robh@kernel.org>, 
+ Krzysztof Kozlowski <krzk+dt@kernel.org>, devicetree@vger.kernel.org
+X-Mailer: b4 0.15.2
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1797235885; l=2851;
+ i=longzhao@ambarella.com; s=20260730; h=from:subject:message-id;
+ bh=gkZdUVjExzB4Q5y8jpLzD0sfry8WdLNG2TOK5xfSxEE=;
+ b=hnwG0I4pqqSSA8WpjjGfWyWy3z2rnMBBq6o9ddfFhmA6XFOz4OzfCTKFxxs1Q7vYlWNV84Unb
+ oHkskRt5jbsB095y/BIpBW+wQfEWtwe3bwdsLLuipPqQHiFcSV5AdDM
+X-Developer-Key: i=longzhao@ambarella.com; a=ed25519;
+ pk=/xGhPTOX0/eYsyTWzyjjgAIW1Z/YD+IlnOnvcdRozow=
+X-Endpoint-Received: by B4 Relay for longzhao@ambarella.com/20260730 with auth_id=903
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-apm_probe() sends APM_CMD_GET_SPF_STATE and ignores the result.  That
-query is not dead code: it waits for the DSP's SPF service before the
-component and its DAIs are registered.  Boards that do not use q6prm,
-such as lemans-evk and monaco-evk, have no other readiness gate, and
-registering the DAIs early makes q6apm_dai_memory_map() fail with
--ETIMEDOUT or -EINVAL, which snd_soc_bind_card() does not retry.
+The Ambarella CV75 SPI controller is Ambarella IP, not a Synopsys
+DesignWare licensed block, but close enough at the register level to
+reuse spi-dw with a small platform hook in spi-dw-mmio.c.
 
-While the DSP is still booting, the wait can time out, and the timeout is
-logged as an error on every such boot.  Keep the wait, but log the
-timeout of this boot-time query at debug level.  q6apm_is_adsp_ready()
-is also a boot-time deferral in its only in-tree caller, so its query is
-quiet as well; the helper now returns the command status, and
-q6apm_is_adsp_ready() returns false on a failed query instead of
-coercing an error or a stale state.
+Where it differs from DW APB SSI:
 
-The reply to the probe-time query used to be dropped because the APR bus
-installed the service callback only after the probe returned.  That is
-fixed by "soc: qcom: apr: let drivers install their callback when
-ready"; with it, the query returns as soon as SPF answers and only the
-slow-boot case remains.
+- IMR[10:8] are Ambarella-only and reset unmasked. Bit 9
+  (transfer_done) is master only and has no handler in spi-dw; if
+  left at its reset value the IRQ line stays asserted.
+- TXFTLR does not support the generic FIFO-depth probe; the FIFO is
+  32 entries.
+- 0x50/0x54 are not DMATDLR/DMARDLR.
+- CTRLR0[17] is a residue-flush bit: it asserts the RX DMA request
+  when a transfer ends below the RX threshold, and is inert without
+  DMA.
 
-Fixes: 5477518b8a0e ("ASoC: qdsp6: audioreach: add q6apm support")
-Signed-off-by: Yong Zhang <zy349931@163.com>
+This series handles PIO only: write IMR to 0 in dw_spi_reset_chip()
+so those bits cannot assert the IRQ line, and set fifo_len=32 in
+->init(). DMA, and with it CTRLR0[17], is left for a later change
+once an Ambarella DMA engine is available.
+
+The spi0 DT node and CV75_GCLK_SSI clock stay out of this series.
+
+Tested on the CV75 EVK with CONFIG_SPI_DESIGNWARE=y,
+CONFIG_SPI_DW_MMIO=y and spidev, MOSI shorted to MISO
+(linux-next 20261204).
+
+Changes in v3:
+- write IMR to 0 in dw_spi_reset_chip() instead of a CV75 hook. (Mark)
+- drop the Ambarella resume hook; the quirk only sets fifo_len.
+- drop Conor's Acked-by: it was for the v1 fallback binding, and v2
+  made the compatible standalone. Please re-ack if it looks right.
+- Link to v2: https://lore.kernel.org/all/20261210-cv75-spi-v2-0-8a2d99a83213@ambarella.com/
+
+Changes in v2:
+- binding: make ambarella,cv75-spi a standalone compatible; the
+  generic snps,dw-apb-ssi path cannot operate CV75. (Sashiko)
+- rebase onto current linux-next (20261204); v1 did not apply. (Mark)
+- mask IMR[10:8] from ->init() and on resume instead of touching
+  the shared IRQ paths.
+- drop the CTRLR0[17] residue-flush bit; DMA is not in this series.
+- Link to v1: https://lore.kernel.org/r/20261208-cv75-spi-v1-0-f445f8090c65@ambarella.com
+
+To: Mark Brown <broonie@kernel.org>
+To: linux-spi@vger.kernel.org
+Cc: Serge Semin <fancer.lancer@gmail.com>
+Cc: Conor Dooley <conor+dt@kernel.org>
+Cc: Long Zhao <zl020895@163.com>
+Cc: linux-kernel@vger.kernel.org
+
+Signed-off-by: Long Zhao <longzhao@ambarella.com>
 ---
-The probe-time query is not dead code: boards that do not use q6prm
-rely on it as the SPF readiness wait before the DAIs are registered.  Its
-reply is delivered once the APR bus installs the service callback during
-probe, which is the companion change "soc: qcom: apr: let drivers install
-their callback when ready".  Without that change the query times out, so
-the timeout of this boot-time query is logged at debug level, and
-q6apm_is_adsp_ready() (also a boot-time deferral) is quiet as well.
+Long Zhao (3):
+      dt-bindings: spi: add ambarella,cv75-spi
+      spi: dw: mask the whole IMR on reset
+      spi: dw: add Ambarella CV75 quirks
 
-The earlier polling variant was dropped: it stalls the boot when the
-callback is not installed and can exit before SPF is ready.
-
-This is the final revision unless a new code-level issue is found.
+ Documentation/devicetree/bindings/spi/snps,dw-apb-ssi.yaml |  2 ++
+ drivers/spi/spi-dw-mmio.c                                  | 13 +++++++++++++
+ drivers/spi/spi-dw.h                                       |  2 +-
+ 3 files changed, 16 insertions(+), 1 deletion(-)
 ---
-Changes in v11:
-- EDITME: describe what is new in this series revision.
-- EDITME: use bulletpoints and terse descriptions.
-- Link to v10: https://lore.kernel.org/r/20261214-q6apm-silent-v10-1-e789227d7b18@163.com
-
-Changes in v10:
-- EDITME: describe what is new in this series revision.
-- EDITME: use bulletpoints and terse descriptions.
-- Link to v9: https://lore.kernel.org/r/20261214-q6apm-silent-v9-1-111a9d6caf54@163.com
-
-Changes in v9:
-- EDITME: describe what is new in this series revision.
-- EDITME: use bulletpoints and terse descriptions.
-- Link to v8: https://lore.kernel.org/r/20261214-q6apm-silent-v8-1-dfed87637e44@163.com
-
-Changes in v8:
-- EDITME: describe what is new in this series revision.
-- EDITME: use bulletpoints and terse descriptions.
-- Link to v7: https://lore.kernel.org/r/20261214-q6apm-silent-v7-1-50ed9c7e7799@163.com
-
-Changes in v6:
-- EDITME: describe what is new in this series revision.
-- EDITME: use bulletpoints and terse descriptions.
-- Link to v5: https://lore.kernel.org/r/20261214-q6apm-silent-v5-1-2cadb06d5ec3@163.com
-
-Changes in v5:
-- EDITME: describe what is new in this series revision.
-- EDITME: use bulletpoints and terse descriptions.
-- Link to v4: https://lore.kernel.org/r/20261214-q6apm-silent-v4-1-c546a2390049@163.com
-
-Changes in v4:
-- EDITME: describe what is new in this series revision.
-- EDITME: use bulletpoints and terse descriptions.
-- Link to v3: https://lore.kernel.org/r/20261214-q6apm-silent-v3-1-be8d5cabbb68@163.com
----
- sound/soc/qcom/qdsp6/audioreach.c | 23 ++++++++++++++++++-----
- sound/soc/qcom/qdsp6/audioreach.h |  6 ++++++
- sound/soc/qcom/qdsp6/q6apm.c      | 39 +++++++++++++++++++++++++++------------
- 3 files changed, 51 insertions(+), 17 deletions(-)
-
-diff --git a/sound/soc/qcom/qdsp6/audioreach.c b/sound/soc/qcom/qdsp6/audioreach.c
-index b682a6a7e..078adef7f 100644
---- a/sound/soc/qcom/qdsp6/audioreach.c
-+++ b/sound/soc/qcom/qdsp6/audioreach.c
-@@ -590,10 +590,12 @@ void *audioreach_alloc_graph_pkt(struct q6apm *apm,
- }
- EXPORT_SYMBOL_GPL(audioreach_alloc_graph_pkt);
- 
--int audioreach_send_cmd_sync(struct device *dev, gpr_device_t *gdev,
--			     struct gpr_ibasic_rsp_result_t *result, struct mutex *cmd_lock,
--			     gpr_port_t *port, wait_queue_head_t *cmd_wait,
--			     struct gpr_pkt *pkt, uint32_t rsp_opcode)
-+int audioreach_send_cmd_sync_common(struct device *dev, gpr_device_t *gdev,
-+					   struct gpr_ibasic_rsp_result_t *result,
-+					   struct mutex *cmd_lock, gpr_port_t *port,
-+					   wait_queue_head_t *cmd_wait,
-+					   struct gpr_pkt *pkt, uint32_t rsp_opcode,
-+					   bool silent_timeout)
- {
- 
- 	struct gpr_hdr *hdr = &pkt->hdr;
-@@ -620,7 +622,10 @@ int audioreach_send_cmd_sync(struct device *dev, gpr_device_t *gdev,
- 		rc = wait_event_timeout(*cmd_wait, (result->opcode == hdr->opcode), 5 * HZ);
- 
- 	if (!rc) {
--		dev_err(dev, "CMD timeout for [%x] opcode\n", hdr->opcode);
-+		if (silent_timeout)
-+			dev_dbg(dev, "CMD timeout for [%x] opcode\n", hdr->opcode);
-+		else
-+			dev_err(dev, "CMD timeout for [%x] opcode\n", hdr->opcode);
- 		rc = -ETIMEDOUT;
- 	} else if (result->status > 0) {
- 		dev_err(dev, "DSP returned error[%x] %x\n", hdr->opcode, result->status);
-@@ -634,6 +639,14 @@ int audioreach_send_cmd_sync(struct device *dev, gpr_device_t *gdev,
- 	mutex_unlock(cmd_lock);
- 	return rc;
- }
-+int audioreach_send_cmd_sync(struct device *dev, gpr_device_t *gdev,
-+			     struct gpr_ibasic_rsp_result_t *result, struct mutex *cmd_lock,
-+			     gpr_port_t *port, wait_queue_head_t *cmd_wait,
-+			     struct gpr_pkt *pkt, uint32_t rsp_opcode)
-+{
-+	return audioreach_send_cmd_sync_common(dev, gdev, result, cmd_lock, port,
-+					       cmd_wait, pkt, rsp_opcode, false);
-+}
- EXPORT_SYMBOL_GPL(audioreach_send_cmd_sync);
- 
- int audioreach_graph_send_cmd_sync(struct q6apm_graph *graph, struct gpr_pkt *pkt,
-diff --git a/sound/soc/qcom/qdsp6/audioreach.h b/sound/soc/qcom/qdsp6/audioreach.h
-index 587f14ce7..fac562f43 100644
---- a/sound/soc/qcom/qdsp6/audioreach.h
-+++ b/sound/soc/qcom/qdsp6/audioreach.h
-@@ -1030,6 +1030,12 @@ int audioreach_send_cmd_sync(struct device *dev, gpr_device_t *gdev,
- 			     struct mutex *cmd_lock, gpr_port_t *port,
- 			     wait_queue_head_t *cmd_wait,
- 			     struct gpr_pkt *pkt, uint32_t rsp_opcode);
-+int audioreach_send_cmd_sync_common(struct device *dev, gpr_device_t *gdev,
-+				    struct gpr_ibasic_rsp_result_t *result,
-+				    struct mutex *cmd_lock, gpr_port_t *port,
-+				    wait_queue_head_t *cmd_wait,
-+				    struct gpr_pkt *pkt, uint32_t rsp_opcode,
-+				    bool silent_timeout);
- int audioreach_graph_send_cmd_sync(struct q6apm_graph *graph,
- 				   struct gpr_pkt *pkt,
- 				   uint32_t rsp_opcode);
-diff --git a/sound/soc/qcom/qdsp6/q6apm.c b/sound/soc/qcom/qdsp6/q6apm.c
-index 4cb597d73..9f812ee1a 100644
---- a/sound/soc/qcom/qdsp6/q6apm.c
-+++ b/sound/soc/qcom/qdsp6/q6apm.c
-@@ -29,15 +29,22 @@ struct apm_graph_mgmt_cmd {
- 
- static struct q6apm *g_apm;
- 
--int q6apm_send_cmd_sync(struct q6apm *apm, struct gpr_pkt *pkt,
--			uint32_t rsp_opcode)
-+static int q6apm_send_cmd_sync_common(struct q6apm *apm, struct gpr_pkt *pkt,
-+				      uint32_t rsp_opcode, bool may_timeout)
- {
- 	gpr_device_t *gdev = apm->gdev;
- 
- 	pkt->hdr.dest_domain = audioreach_gpr_dest_domain(gdev);
- 
--	return audioreach_send_cmd_sync(&gdev->dev, gdev, &apm->result, &apm->lock,
--					NULL, &apm->wait, pkt, rsp_opcode);
-+	return audioreach_send_cmd_sync_common(&gdev->dev, gdev, &apm->result,
-+					      &apm->lock, NULL, &apm->wait, pkt,
-+					      rsp_opcode, may_timeout);
-+}
-+
-+int q6apm_send_cmd_sync(struct q6apm *apm, struct gpr_pkt *pkt,
-+			uint32_t rsp_opcode)
-+{
-+	return q6apm_send_cmd_sync_common(apm, pkt, rsp_opcode, false);
- }
- 
- static struct audioreach_graph *q6apm_get_audioreach_graph(struct q6apm *apm, uint32_t graph_id)
-@@ -142,24 +149,32 @@ static void q6apm_put_audioreach_graph(struct kref *ref)
- }
- 
- 
--static int q6apm_get_apm_state(struct q6apm *apm)
-+static int q6apm_get_apm_state(struct q6apm *apm, bool quiet)
- {
- 	struct gpr_pkt *pkt __free(kfree) = audioreach_alloc_apm_cmd_pkt(0,
- 								APM_CMD_GET_SPF_STATE, 0);
- 	if (IS_ERR(pkt))
- 		return PTR_ERR(pkt);
- 
--	q6apm_send_cmd_sync(apm, pkt, APM_CMD_RSP_GET_SPF_STATE);
--
--	return apm->state;
-+	/*
-+	 * This query also serves as a DSP readiness check, and the DSP may
-+	 * still be booting when it is sent; a timeout here is expected.
-+	 */
-+	return q6apm_send_cmd_sync_common(apm, pkt, APM_CMD_RSP_GET_SPF_STATE,
-+					  quiet);
- }
- 
- bool q6apm_is_adsp_ready(void)
- {
--	if (g_apm)
--		return q6apm_get_apm_state(g_apm);
-+	struct q6apm *apm = g_apm;
-+
-+	if (!apm)
-+		return false;
-+
-+	if (q6apm_get_apm_state(apm, true))
-+		return false;
- 
--	return false;
-+	return apm->state > 0;
- }
- EXPORT_SYMBOL_GPL(q6apm_is_adsp_ready);
- 
-@@ -906,7 +921,7 @@ static int apm_probe(gpr_device_t *gdev)
- 	dev_set_drvdata(dev, apm);
- 	g_apm = apm;
- 
--	q6apm_get_apm_state(apm);
-+	q6apm_get_apm_state(apm, true);
- 
- 	ret = snd_soc_register_component(dev, &q6apm_audio_component, NULL, 0);
- 	if (ret < 0) {
-
----
-base-commit: 09a36f3815fa2b8b490d085bd52abe1817fe9b25
-change-id: 20261214-q6apm-silent-ad4b555a3551
+base-commit: 29beb21c21ada7207692b2d69fc58dcd15dab6e9
+change-id: 20261124-cv75-spi-f6e5d4c3b2a1
 
 Best regards,
--- 
-Yong Zhang <zy349931@163.com>
+--  
+Long Zhao <longzhao@ambarella.com>
 
