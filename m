@@ -1,232 +1,271 @@
-From: Yong Zhang <zy349931@163.com>
-Date: Mon, 14 Dec 2026 14:34:24 +0800
-Subject: [PATCH v9] ASoC: qcom: q6apm: keep the SPF readiness wait but do
- not log it
+From: Lorenzo Golluscio <gollusciolorenzo@gmail.com>
+Date: Mon, 14 Dec 2026 07:35:34 +0100
+Subject: [PATCH] ASoC: qcom: audioreach: Support legacy TDM playback
+To: Mark Brown <broonie@kernel.org>, Srinivas Kandagatla <srini@kernel.org>
+Cc: Liam Girdwood <lgirdwood@gmail.com>, Jaroslav Kysela <perex@perex.cz>, 
+ Takashi Iwai <tiwai@suse.com>, linux-sound@vger.kernel.org, 
+ linux-arm-msm@vger.kernel.org
+Message-Id: <179723013410.3394987.1771092584212065307.audioreach-legacy-tdm@b4>
+X-Mailer: b4 0.16.0
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261214-q6apm-silent-v9-1-111a9d6caf54@163.com>
-X-B4-Tracking: v=1; b=H4sIAAAAAAAA/33NSWrDQBCF4as0tVaFnqoHrXKPkEUP5bghlmy1E
- QlGdw/2JjgQbR98/7tB56Vxh1HcYOG19TZPMIo4CCjHNH0wtgqjAC21U1pZvLh0PmFvnzxdMVW
- biSgZIgWDgPPCh/b1yL29DwKOrV/n5ftRX819/Se0GlSYOVQqKefswqty5qXMJ7hnVrtHLSosZ
- F3SJkpp4zOlPUqoUJdUs3SVuJhn6veoR4Ukucbi2fv45zXs0YAK64Fr8M54tvaXbtv2AyKt7Ei
- SAQAA
-X-Change-ID: 20261214-q6apm-silent-ad4b555a3551
-To: andersson@kernel.org, srini@kernel.org, broonie@kernel.org
-Cc: linux-kernel@vger.kernel.org, Yong Zhang <zy349931@163.com>
-X-Mailer: b4 0.14.3
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1797230066; l=8097;
- i=zy349931@163.com; s=20261214; h=from:subject:message-id;
- bh=0qJ+I2UiyfKv1kE+Ano/m7urduEQFCXRxvionXHXeLA=;
- b=gGJBigvogB0UOaMAsSu48hbfyhLw5qhD0TRNZ5imHcHkyBVaz0dnQPMA8g73sta6QtXnoVoUt
- qLIvvushtxNDY4dMsJK8iM5MeuUrUUQPs9FiV4jb5hGofCx6TNU4SDC
-X-Developer-Key: i=zy349931@163.com; a=ed25519;
- pk=hK76ZUNMQCDoS1asHLzFDYD4z4nK3TOXKcb30dSPTVI=
-X-Endpoint-Received: by B4 Relay for zy349931@163.com/20261214 with auth_id=1867
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1797230138; l=9266;
+ i=gollusciolorenzo@gmail.com; h=from:subject:message-id;
+ bh=AHyeQYf6WvFbBifk3mrhZK+Lxd1PYL03N8rPOG3cUv8=;
+ b=KgViwd5mD8OODGVN1PXmiMbDVysE5IG4T+Lr8cyE/vQV3GnbjMwl2hxAGBJOA47xf1maq/2QR
+ 2uPecExPtuDDxs0+T/VfiO0FV7vQtZZbfMWgWAtNhWIkZeUdyTZ4r9O
+X-Developer-Key: i=gollusciolorenzo@gmail.com; a=ed25519;
+ pk=vjvEHm9EM/iCs/65F4jmg3XrFaZZvYGvZQRkjy5izFE=
+X-Endpoint-Received: by B4 Relay for gollusciolorenzo@gmail.com/default with auth_id=1767
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-apm_probe() sends APM_CMD_GET_SPF_STATE and ignores the result.  That
-query is not dead code: it waits for the DSP's SPF service before the
-component and its DAIs are registered.  Boards that do not use q6prm,
-such as lemans-evk and monaco-evk, have no other readiness gate, and
-registering the DAIs early makes q6apm_dai_memory_map() fail with
--ETIMEDOUT or -EINVAL, which snd_soc_bind_card() does not retry.
+The OnePlus Pad 3 speaker topology uses MODULE_ID_TDM_SINK for
+SECONDARY_TDM_RX_0. AudioReach skips the interface tokens for this
+module and leaves the sink unconfigured when preparing the playback
+graph.
 
-While the DSP is still booting, the wait can time out, and the timeout is
-logged as an error on every such boot.  Keep the wait, but log the
-timeout of this one boot-time query at debug level.  The query from
-q6apm_is_adsp_ready() still logs timeouts as errors, so a DSP that stops
-responding after boot is still reported.
+Reuse the Audio IF parser and read AR_TKN_U32_MODULE_HW_IF_TYPE
+to select the legacy sink's LPAIF block. Use the topology's slot
+layout and sync source unless the DAI supplies them.
 
-The reply to the probe-time query used to be dropped because the APR bus
-installed the service callback only after the probe returned.  That is
-fixed by "soc: qcom: apr: let drivers install their callback when
-ready"; with it, the query returns as soon as SPF answers and only the
-slow-boot case remains.
+Send the legacy TDM interface configuration, hardware endpoint media
+format and frame size factor before preparing the graph.
 
-Fixes: 5477518b8a0e ("ASoC: qdsp6: audioreach: add q6apm support")
-Signed-off-by: Yong Zhang <zy349931@163.com>
+Link: https://github.com/AudioReach/audioreach-graphservices/blob/95230938e3bd32abb401ad54dd0d8f893d4210b6/spf/api/modules/pcm_tdm_api.h
+Signed-off-by: Lorenzo Golluscio <gollusciolorenzo@gmail.com>
 ---
-Changes in v9:
-- EDITME: describe what is new in this series revision.
-- EDITME: use bulletpoints and terse descriptions.
-- Link to v8: https://lore.kernel.org/r/20261214-q6apm-silent-v8-1-dfed87637e44@163.com
+Tested playback on a OnePlus Pad 3 (SM8750, 8ch/48 kHz) with an
+out-of-tree S32_LE PCM frontend patch. Also ran host tests
+covering 16-bit and 24-bit samples in 32-bit slots and
+compile-tested on arm64 and arm.
 
-Changes in v8:
-- EDITME: describe what is new in this series revision.
-- EDITME: use bulletpoints and terse descriptions.
-- Link to v7: https://lore.kernel.org/r/20261214-q6apm-silent-v7-1-50ed9c7e7799@163.com
-
-Changes in v6:
-- EDITME: describe what is new in this series revision.
-- EDITME: use bulletpoints and terse descriptions.
-- Link to v5: https://lore.kernel.org/r/20261214-q6apm-silent-v5-1-2cadb06d5ec3@163.com
-
-Changes in v5:
-- EDITME: describe what is new in this series revision.
-- EDITME: use bulletpoints and terse descriptions.
-- Link to v4: https://lore.kernel.org/r/20261214-q6apm-silent-v4-1-c546a2390049@163.com
-
-Changes in v4:
-- EDITME: describe what is new in this series revision.
-- EDITME: use bulletpoints and terse descriptions.
-- Link to v3: https://lore.kernel.org/r/20261214-q6apm-silent-v3-1-be8d5cabbb68@163.com
----
- sound/soc/qcom/qdsp6/audioreach.c | 23 ++++++++++++++++++-----
- sound/soc/qcom/qdsp6/audioreach.h |  6 ++++++
- sound/soc/qcom/qdsp6/q6apm.c      | 36 ++++++++++++++++++++++++++----------
- 3 files changed, 50 insertions(+), 15 deletions(-)
+ sound/soc/qcom/qdsp6/audioreach.c | 125 ++++++++++++++++++++++++++++++
+ sound/soc/qcom/qdsp6/audioreach.h |  20 +++++
+ sound/soc/qcom/qdsp6/topology.c   |   4 +
+ 3 files changed, 149 insertions(+)
 
 diff --git a/sound/soc/qcom/qdsp6/audioreach.c b/sound/soc/qcom/qdsp6/audioreach.c
-index b682a6a7e..078adef7f 100644
+index d439e2ba3..1d5d232e7 100644
 --- a/sound/soc/qcom/qdsp6/audioreach.c
 +++ b/sound/soc/qcom/qdsp6/audioreach.c
-@@ -590,10 +590,12 @@ void *audioreach_alloc_graph_pkt(struct q6apm *apm,
+@@ -1,7 +1,10 @@
+ // SPDX-License-Identifier: GPL-2.0
+ // Copyright (c) 2020, Linaro Limited
+ 
++#include <linux/bitops.h>
++#include <linux/bits.h>
+ #include <linux/kernel.h>
++#include <linux/limits.h>
+ #include <linux/slab.h>
+ #include <linux/soc/qcom/apr.h>
+ #include <sound/soc.h>
+@@ -152,6 +155,13 @@ struct apm_i2s_module_intf_cfg {
+ 
+ #define APM_I2S_INTF_CFG_PSIZE ALIGN(sizeof(struct apm_i2s_module_intf_cfg), 8)
+ 
++struct apm_tdm_module_intf_cfg {
++	struct apm_module_param_data param_data;
++	struct param_id_tdm_intf_cfg cfg;
++} __packed;
++
++#define APM_TDM_INTF_CFG_PSIZE ALIGN(sizeof(struct apm_tdm_module_intf_cfg), 8)
++
+ struct apm_audio_if_module_intf_cfg {
+ 	struct apm_module_param_data param_data;
+ 	struct param_id_audio_if_intf_cfg cfg;
+@@ -1054,6 +1064,118 @@ static int audioreach_i2s_set_media_format(struct q6apm_graph *graph,
+ 	return q6apm_send_cmd_sync(graph->apm, pkt, 0);
  }
- EXPORT_SYMBOL_GPL(audioreach_alloc_graph_pkt);
  
--int audioreach_send_cmd_sync(struct device *dev, gpr_device_t *gdev,
--			     struct gpr_ibasic_rsp_result_t *result, struct mutex *cmd_lock,
--			     gpr_port_t *port, wait_queue_head_t *cmd_wait,
--			     struct gpr_pkt *pkt, uint32_t rsp_opcode)
-+int audioreach_send_cmd_sync_common(struct device *dev, gpr_device_t *gdev,
-+					   struct gpr_ibasic_rsp_result_t *result,
-+					   struct mutex *cmd_lock, gpr_port_t *port,
-+					   wait_queue_head_t *cmd_wait,
-+					   struct gpr_pkt *pkt, uint32_t rsp_opcode,
-+					   bool silent_timeout)
- {
- 
- 	struct gpr_hdr *hdr = &pkt->hdr;
-@@ -620,7 +622,10 @@ int audioreach_send_cmd_sync(struct device *dev, gpr_device_t *gdev,
- 		rc = wait_event_timeout(*cmd_wait, (result->opcode == hdr->opcode), 5 * HZ);
- 
- 	if (!rc) {
--		dev_err(dev, "CMD timeout for [%x] opcode\n", hdr->opcode);
-+		if (silent_timeout)
-+			dev_dbg(dev, "CMD timeout for [%x] opcode\n", hdr->opcode);
-+		else
-+			dev_err(dev, "CMD timeout for [%x] opcode\n", hdr->opcode);
- 		rc = -ETIMEDOUT;
- 	} else if (result->status > 0) {
- 		dev_err(dev, "DSP returned error[%x] %x\n", hdr->opcode, result->status);
-@@ -634,6 +639,14 @@ int audioreach_send_cmd_sync(struct device *dev, gpr_device_t *gdev,
- 	mutex_unlock(cmd_lock);
- 	return rc;
- }
-+int audioreach_send_cmd_sync(struct device *dev, gpr_device_t *gdev,
-+			     struct gpr_ibasic_rsp_result_t *result, struct mutex *cmd_lock,
-+			     gpr_port_t *port, wait_queue_head_t *cmd_wait,
-+			     struct gpr_pkt *pkt, uint32_t rsp_opcode)
++static bool audioreach_tdm_valid_width(u32 width)
 +{
-+	return audioreach_send_cmd_sync_common(dev, gdev, result, cmd_lock, port,
-+					       cmd_wait, pkt, rsp_opcode, false);
++	return width == 16 || width == 24 || width == 32;
 +}
- EXPORT_SYMBOL_GPL(audioreach_send_cmd_sync);
- 
- int audioreach_graph_send_cmd_sync(struct q6apm_graph *graph, struct gpr_pkt *pkt,
++
++static int audioreach_tdm_set_media_format(struct q6apm_graph *graph,
++					   const struct audioreach_module *module,
++					   const struct audioreach_module_config *cfg)
++{
++	struct apm_module_frame_size_factor_cfg *fs_cfg;
++	struct apm_tdm_module_intf_cfg *intf_cfg;
++	struct apm_module_hw_ep_mf_cfg *hw_cfg;
++	struct apm_module_param_data *param_data;
++	int ic_sz = APM_TDM_INTF_CFG_PSIZE;
++	int ep_sz = APM_HW_EP_CFG_PSIZE;
++	int fs_sz = APM_FS_CFG_PSIZE;
++	int size = ic_sz + ep_sz + fs_sz;
++	u32 slot_mask = cfg->slot_mask ?: module->slot_mask;
++	u32 slots = cfg->nslots_per_frame ?: module->nslots_per_frame;
++	u32 slot_width = cfg->slot_width ?: module->slot_width;
++	u16 sync_src = module->sync_src;
++	void *p;
++
++	if (cfg->direction != SNDRV_PCM_STREAM_PLAYBACK ||
++	    module->data_format != DATA_FORMAT_FIXED_POINT) {
++		dev_err(graph->dev, "Unsupported TDM sink direction %d or data format %u\n",
++			cfg->direction, module->data_format);
++		return -EINVAL;
++	}
++
++	switch (cfg->fmt & SND_SOC_DAIFMT_CLOCK_PROVIDER_MASK) {
++	case 0:
++		break;
++	case SND_SOC_DAIFMT_BP_FP:
++		sync_src = TDM_SYNC_SRC_INTERNAL;
++		break;
++	case SND_SOC_DAIFMT_BC_FC:
++		sync_src = TDM_SYNC_SRC_EXTERNAL;
++		break;
++	default:
++		dev_err(graph->dev, "Unsupported TDM clock provider in DAI format %#x\n",
++			cfg->fmt);
++		return -EINVAL;
++	}
++
++	/* The legacy interface accepts a 16-bit active mask in a 32-bit field. */
++	if (!slots || slots > TDM_MAX_SLOTS_PER_FRAME || !slot_mask ||
++	    slot_mask > U16_MAX || (slot_mask & ~GENMASK(slots - 1, 0)) ||
++	    hweight32(slot_mask) != cfg->num_channels) {
++		dev_err(graph->dev, "Invalid TDM slot mask %#x for %u slots and %u channels\n",
++			slot_mask, slots, cfg->num_channels);
++		return -EINVAL;
++	}
++
++	if (!audioreach_tdm_valid_width(slot_width) ||
++	    !audioreach_tdm_valid_width(cfg->bit_width) ||
++	    cfg->bit_width > slot_width) {
++		dev_err(graph->dev, "Invalid TDM sample width %u or slot width %u\n",
++			cfg->bit_width, slot_width);
++		return -EINVAL;
++	}
++
++	struct gpr_pkt *pkt __free(kfree) = audioreach_alloc_apm_cmd_pkt(size, APM_CMD_SET_CFG, 0);
++	if (IS_ERR(pkt))
++		return PTR_ERR(pkt);
++
++	p = (void *)pkt + GPR_HDR_SIZE + APM_CMD_HDR_SIZE;
++	intf_cfg = p;
++
++	param_data = &intf_cfg->param_data;
++	param_data->module_instance_id = module->instance_id;
++	param_data->error_code = 0;
++	param_data->param_id = PARAM_ID_TDM_INTF_CFG;
++	param_data->param_size = sizeof(intf_cfg->cfg);
++
++	intf_cfg->cfg.lpaif_type = cpu_to_le32(module->hw_interface_type);
++	intf_cfg->cfg.intf_idx = cpu_to_le32(module->hw_interface_idx);
++	intf_cfg->cfg.sync_src = cpu_to_le16(sync_src);
++	intf_cfg->cfg.ctrl_data_out_enable = cpu_to_le16(module->ctrl_data_out_enable);
++	intf_cfg->cfg.slot_mask = cpu_to_le32(slot_mask);
++	intf_cfg->cfg.nslots_per_frame = cpu_to_le16(slots);
++	intf_cfg->cfg.slot_width = cpu_to_le16(slot_width);
++	intf_cfg->cfg.sync_mode = cpu_to_le16(module->sync_mode);
++	intf_cfg->cfg.ctrl_invert_sync_pulse = cpu_to_le16(module->ctrl_invert_sync_pulse);
++	intf_cfg->cfg.ctrl_sync_data_delay = cpu_to_le16(module->ctrl_sync_data_delay);
++	intf_cfg->cfg.reserved = 0;
++
++	p += ic_sz;
++	hw_cfg = p;
++	param_data = &hw_cfg->param_data;
++	param_data->module_instance_id = module->instance_id;
++	param_data->error_code = 0;
++	param_data->param_id = PARAM_ID_HW_EP_MF_CFG;
++	param_data->param_size = sizeof(hw_cfg->mf);
++
++	hw_cfg->mf.sample_rate = cfg->sample_rate;
++	hw_cfg->mf.bit_width = cfg->bit_width;
++	hw_cfg->mf.num_channels = cfg->num_channels;
++	hw_cfg->mf.data_format = module->data_format;
++
++	p += ep_sz;
++	fs_cfg = p;
++	param_data = &fs_cfg->param_data;
++	param_data->module_instance_id = module->instance_id;
++	param_data->error_code = 0;
++	param_data->param_id = PARAM_ID_HW_EP_FRAME_SIZE_FACTOR;
++	param_data->param_size = sizeof(fs_cfg->frame_size_factor);
++	fs_cfg->frame_size_factor = 1;
++
++	return q6apm_send_cmd_sync(graph->apm, pkt, 0);
++}
++
+ static int audioreach_audio_if_set_media_format(struct q6apm_graph *graph,
+ 						const struct audioreach_module *module,
+ 						const struct audioreach_module_config *cfg)
+@@ -1477,6 +1599,9 @@ int audioreach_set_media_format(struct q6apm_graph *graph,
+ 	case MODULE_ID_I2S_SINK:
+ 		rc = audioreach_i2s_set_media_format(graph, module, cfg);
+ 		break;
++	case MODULE_ID_TDM_SINK:
++		rc = audioreach_tdm_set_media_format(graph, module, cfg);
++		break;
+ 	case MODULE_ID_WR_SHARED_MEM_EP:
+ 	case MODULE_ID_SH_MEM_PULL_MODE:
+ 		rc = audioreach_shmem_set_media_format(graph, module, cfg);
 diff --git a/sound/soc/qcom/qdsp6/audioreach.h b/sound/soc/qcom/qdsp6/audioreach.h
-index 587f14ce7..fac562f43 100644
+index 542775f49..8554898d7 100644
 --- a/sound/soc/qcom/qdsp6/audioreach.h
 +++ b/sound/soc/qcom/qdsp6/audioreach.h
-@@ -1030,6 +1030,12 @@ int audioreach_send_cmd_sync(struct device *dev, gpr_device_t *gdev,
- 			     struct mutex *cmd_lock, gpr_port_t *port,
- 			     wait_queue_head_t *cmd_wait,
- 			     struct gpr_pkt *pkt, uint32_t rsp_opcode);
-+int audioreach_send_cmd_sync_common(struct device *dev, gpr_device_t *gdev,
-+				    struct gpr_ibasic_rsp_result_t *result,
-+				    struct mutex *cmd_lock, gpr_port_t *port,
-+				    wait_queue_head_t *cmd_wait,
-+				    struct gpr_pkt *pkt, uint32_t rsp_opcode,
-+				    bool silent_timeout);
- int audioreach_graph_send_cmd_sync(struct q6apm_graph *graph,
- 				   struct gpr_pkt *pkt,
- 				   uint32_t rsp_opcode);
-diff --git a/sound/soc/qcom/qdsp6/q6apm.c b/sound/soc/qcom/qdsp6/q6apm.c
-index 4cb597d73..38992a8ce 100644
---- a/sound/soc/qcom/qdsp6/q6apm.c
-+++ b/sound/soc/qcom/qdsp6/q6apm.c
-@@ -29,15 +29,22 @@ struct apm_graph_mgmt_cmd {
+@@ -23,6 +23,7 @@ struct q6apm_graph;
+ #define MODULE_ID_PLACEHOLDER_DECODER	0x07001009
+ #define MODULE_ID_I2S_SINK		0x0700100A
+ #define MODULE_ID_I2S_SOURCE		0x0700100B
++#define MODULE_ID_TDM_SINK		0x0700100E
+ #define MODULE_ID_SAL			0x07001010
+ #define MODULE_ID_MFC			0x07001015
+ #define MODULE_ID_DATA_LOGGING		0x0700101A
+@@ -547,6 +548,25 @@ struct param_id_i2s_intf_cfg {
+ #define PORT_ID_I2S_OUPUT		1
+ #define I2S_STACK_SIZE			2048
  
- static struct q6apm *g_apm;
- 
--int q6apm_send_cmd_sync(struct q6apm *apm, struct gpr_pkt *pkt,
--			uint32_t rsp_opcode)
-+static int q6apm_send_cmd_sync_common(struct q6apm *apm, struct gpr_pkt *pkt,
-+				      uint32_t rsp_opcode, bool may_timeout)
- {
- 	gpr_device_t *gdev = apm->gdev;
- 
- 	pkt->hdr.dest_domain = audioreach_gpr_dest_domain(gdev);
- 
--	return audioreach_send_cmd_sync(&gdev->dev, gdev, &apm->result, &apm->lock,
--					NULL, &apm->wait, pkt, rsp_opcode);
-+	return audioreach_send_cmd_sync_common(&gdev->dev, gdev, &apm->result,
-+					      &apm->lock, NULL, &apm->wait, pkt,
-+					      rsp_opcode, may_timeout);
-+}
++#define PARAM_ID_TDM_INTF_CFG		0x0800101B
++#define TDM_SYNC_SRC_EXTERNAL		0
++#define TDM_SYNC_SRC_INTERNAL		1
++#define TDM_MAX_SLOTS_PER_FRAME		32
 +
-+int q6apm_send_cmd_sync(struct q6apm *apm, struct gpr_pkt *pkt,
-+			uint32_t rsp_opcode)
-+{
-+	return q6apm_send_cmd_sync_common(apm, pkt, rsp_opcode, false);
- }
- 
- static struct audioreach_graph *q6apm_get_audioreach_graph(struct q6apm *apm, uint32_t graph_id)
-@@ -142,24 +149,33 @@ static void q6apm_put_audioreach_graph(struct kref *ref)
- }
- 
- 
--static int q6apm_get_apm_state(struct q6apm *apm)
-+static int q6apm_get_apm_state(struct q6apm *apm, bool quiet)
- {
- 	struct gpr_pkt *pkt __free(kfree) = audioreach_alloc_apm_cmd_pkt(0,
- 								APM_CMD_GET_SPF_STATE, 0);
- 	if (IS_ERR(pkt))
- 		return PTR_ERR(pkt);
- 
--	q6apm_send_cmd_sync(apm, pkt, APM_CMD_RSP_GET_SPF_STATE);
-+	/*
-+	 * This query also serves as a DSP readiness check, and the DSP may
-+	 * still be booting when it is sent; a timeout here is expected.
-+	 */
-+	q6apm_send_cmd_sync_common(apm, pkt, APM_CMD_RSP_GET_SPF_STATE, quiet);
- 
- 	return apm->state;
- }
- 
- bool q6apm_is_adsp_ready(void)
- {
--	if (g_apm)
--		return q6apm_get_apm_state(g_apm);
-+	struct q6apm *apm = g_apm;
++struct param_id_tdm_intf_cfg {
++	__le32 lpaif_type;
++	__le32 intf_idx;
++	__le16 sync_src;
++	__le16 ctrl_data_out_enable;
++	__le32 slot_mask;
++	__le16 nslots_per_frame;
++	__le16 slot_width;
++	__le16 sync_mode;
++	__le16 ctrl_invert_sync_pulse;
++	__le16 ctrl_sync_data_delay;
++	__le16 reserved;
++} __packed;
 +
-+	if (!apm)
-+		return false;
-+
-+	if (q6apm_get_apm_state(apm, false))
-+		return false;
+ #define PARAM_ID_AUDIO_IF_INTF_CFG	0x08001B11
  
--	return false;
-+	return apm->state > 0;
- }
- EXPORT_SYMBOL_GPL(q6apm_is_adsp_ready);
- 
-@@ -906,7 +922,7 @@ static int apm_probe(gpr_device_t *gdev)
- 	dev_set_drvdata(dev, apm);
- 	g_apm = apm;
- 
--	q6apm_get_apm_state(apm);
-+	q6apm_get_apm_state(apm, true);
- 
- 	ret = snd_soc_register_component(dev, &q6apm_audio_component, NULL, 0);
- 	if (ret < 0) {
+ /*
+diff --git a/sound/soc/qcom/qdsp6/topology.c b/sound/soc/qcom/qdsp6/topology.c
+index aa2ab2b05..644dc75bc 100644
+--- a/sound/soc/qcom/qdsp6/topology.c
++++ b/sound/soc/qcom/qdsp6/topology.c
+@@ -786,6 +786,9 @@ static int audioreach_widget_audio_if_module_load(struct audioreach_module *mod,
+ 	while (tkn_count < le32_to_cpu(mod_array->num_elems)) {
+ 		val = le32_to_cpu(mod_elem->value);
+ 		switch (le32_to_cpu(mod_elem->token)) {
++		case AR_TKN_U32_MODULE_HW_IF_TYPE:
++			mod->hw_interface_type = val;
++			break;
+ 		case AR_TKN_U32_MODULE_HW_IF_IDX:
+ 			mod->hw_interface_idx = val;
+ 			break;
+@@ -924,6 +927,7 @@ static int audioreach_widget_load_buffer(struct snd_soc_component *component,
+ 	case MODULE_ID_I2S_SOURCE:
+ 		audioreach_widget_i2s_module_load(mod, mod_array);
+ 		break;
++	case MODULE_ID_TDM_SINK:
+ 	case MODULE_ID_AUDIO_IF_SINK:
+ 	case MODULE_ID_AUDIO_IF_SOURCE:
+ 		ret = audioreach_widget_audio_if_module_load(mod, mod_array);
 
----
-base-commit: 09a36f3815fa2b8b490d085bd52abe1817fe9b25
-change-id: 20261214-q6apm-silent-ad4b555a3551
-
-Best regards,
+base-commit: 3a35055cac29d053ada801c143acba816d07791d
 -- 
-Yong Zhang <zy349931@163.com>
+2.56.1
+
 
