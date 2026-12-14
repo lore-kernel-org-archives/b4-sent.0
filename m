@@ -1,11 +1,11 @@
 From: Ackerley Tng <ackerleytng@google.com>
-Date: Sun, 13 Dec 2026 18:56:12 -0800
-Subject: [PATCH RFC 11/21] selftests/mm: add unreserved allocation above
- floor HugeTLB test
+Date: Sun, 13 Dec 2026 18:56:13 -0800
+Subject: [PATCH RFC 12/21] selftests/mm: add partial free of unreserved
+ HugeTLB allocation test
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261213-hugetlb-accounting-v1-11-643564f4f9c6@google.com>
+Message-Id: <20261213-hugetlb-accounting-v1-12-643564f4f9c6@google.com>
 References: <20261213-hugetlb-accounting-v1-0-643564f4f9c6@google.com>
 In-Reply-To: <20261213-hugetlb-accounting-v1-0-643564f4f9c6@google.com>
 To: Andrew Morton <akpm@linux-foundation.org>, 
@@ -28,41 +28,47 @@ Cc: linux-mm@kvack.org, linux-kselftest@vger.kernel.org,
  Usama Arif <usama.arif@linux.dev>, Wupeng Ma <mawupeng1@huawei.com>, 
  Zhao Li <enderaoelyther@gmail.com>, Ackerley Tng <ackerleytng@google.com>
 X-Mailer: b4 0.17-dev
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1797216969; l=2575;
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1797216969; l=2951;
  i=ackerleytng@google.com; s=20260225; h=from:subject:message-id;
- bh=OeZB0M4+sJ0Vh4uGu1s10ASo3dNnDyc6w3g2XGplXkk=;
- b=JPxrf0uhxLYYWvXoa9n7N19L6TL9HZ+DF7301EZ8o0na7kYBPZIqxPL9e5UpnKWYmdp8vbfZ1
- cwrUiGzQwvKCIw4mjky8KEr7mCh4qBuZ65OLk8b1q0RvxijWxPt/sUT
+ bh=VNLObEhAvSwWnHd+qglVJ5Lb0ACzgREnOs515C5m68g=;
+ b=aTbWRko/ZCEwY3nUv/X8qhKSCxJcq2Qq9TM0nxN2SEduZbv/CD4N2Q02s8IK5fQvWw4STDu2G
+ PUQQa5sUL96BEofLSh8cT9hAM+LJsUIry6OOfwPIArzYYrRIFh3cfri
 X-Developer-Key: i=ackerleytng@google.com; a=ed25519;
  pk=sAZDYXdm6Iz8FHitpHeFlCMXwabodTm7p8/3/8xUxuU=
 X-Endpoint-Received: by B4 Relay for ackerleytng@google.com/20260225 with auth_id=649
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-Verify unreserved allocation that crosses above a partially depleted
-subpool minimum-size floor and restores the full floor when freed.
+Verify partial freeing of unreservedly allocated folios while another
+folio still satisfies part of the subpool minimum-size floor.
 
-When a subpool reserve is only partially consumed, a subsequent unreserved
-allocation must drain the remaining subpool reserve before charging
-global availability, and freeing all pages must refill the floor.
+When pages are freed while another folio remains allocated, the subpool
+reserve refill must be capped to the remaining deficit below the minimum
+size so over-refill leaks in single-folio free paths are caught.
 
+Suggested-by: Jinmeng Zhou <zhoujinmeng@bytedance.com>
 Signed-off-by: Ackerley Tng <ackerleytng@google.com>
+Cc: Joshua Hahn <joshua.hahnjy@gmail.com>
+Cc: Karl Mehltretter <kmehltretter@gmail.com>
+Link: https://lore.kernel.org/all/20260907132055.26696-1-zhoujinmeng@bytedance.com/
+Link: https://lore.kernel.org/all/20260916-hugetlb-subpool-always-track-used-v3-0-38aae9b5ccdd@google.com/
 ---
- .../testing/selftests/mm/hugetlb_accounting_test.c | 40 ++++++++++++++++++++++
- 1 file changed, 40 insertions(+)
+ .../testing/selftests/mm/hugetlb_accounting_test.c | 41 ++++++++++++++++++++++
+ 1 file changed, 41 insertions(+)
 
 diff --git a/tools/testing/selftests/mm/hugetlb_accounting_test.c b/tools/testing/selftests/mm/hugetlb_accounting_test.c
-index dda0f9104d750..fd9b29389ed79 100644
+index fd9b29389ed79..eeb4dac428d77 100644
 --- a/tools/testing/selftests/mm/hugetlb_accounting_test.c
 +++ b/tools/testing/selftests/mm/hugetlb_accounting_test.c
-@@ -536,4 +536,44 @@ TEST_F(accounting, unreserved_alloc_and_free)
+@@ -576,4 +576,45 @@ TEST_F(accounting, unreserved_alloc_above_floor_and_free)
  	ASSERT_KERNEL_MATCHES_MODEL();
  }
  
 +/*
-+ * Test unreserved allocation crossing above a partially depleted subpool
-+ * minimum-size floor and restoring the full floor when freed.
++ * Test partial freeing of unreservedly allocated folios while another folio
++ * still satisfies part of the minimum-size floor. Subpool floor refill must
++ * be capped to the remaining deficit below min_size.
 + */
-+TEST_F(accounting, unreserved_alloc_above_floor_and_free)
++TEST_F(accounting, unreserved_partial_free)
 +{
 +	ASSERT_EQ(kernel_mount_subpool(&self->ksys, variant->min_hpages,
 +				       variant->max_hpages), 0);
@@ -74,19 +80,19 @@ index dda0f9104d750..fd9b29389ed79 100644
 +	ASSERT_EQ(action_create_resv_map(&self->sys), 0);
 +	ASSERT_KERNEL_MATCHES_MODEL();
 +
-+	/* Allocate 1 page unreserved (within floor when min_hpages == 2). */
-+	ASSERT_EQ(kernel_allocate_unreserved_pages(&self->ksys, 1), 0);
-+	ASSERT_EQ(action_allocate_unreserved_pages(&self->sys, 1), 0);
++	/* Allocate 3 pages unreserved (draws above min_hpages == 2 floor). */
++	ASSERT_EQ(kernel_allocate_unreserved_pages(&self->ksys, 3), 0);
++	ASSERT_EQ(action_allocate_unreserved_pages(&self->sys, 3), 0);
 +	ASSERT_KERNEL_MATCHES_MODEL();
 +
-+	/* Allocate 2 more pages unreserved (3 total: crosses above floor). */
-+	ASSERT_EQ(kernel_allocate_unreserved_pages(&self->ksys, 2), 0);
-+	ASSERT_EQ(action_allocate_unreserved_pages(&self->sys, 2), 0);
++	/* Free 2 pages while 1 remains allocated: floor refill is capped. */
++	ASSERT_EQ(kernel_free_pages(&self->ksys, 2), 0);
++	ASSERT_EQ(action_free_pages(&self->sys, 2), 0);
 +	ASSERT_KERNEL_MATCHES_MODEL();
 +
-+	/* Free all 3 allocated pages: restores the full subpool floor. */
-+	ASSERT_EQ(kernel_free_pages(&self->ksys, 3), 0);
-+	ASSERT_EQ(action_free_pages(&self->sys, 3), 0);
++	/* Free the remaining 1 page: restores the full subpool floor. */
++	ASSERT_EQ(kernel_free_pages(&self->ksys, 1), 0);
++	ASSERT_EQ(action_free_pages(&self->sys, 1), 0);
 +	ASSERT_KERNEL_MATCHES_MODEL();
 +
 +	ASSERT_EQ(kernel_destroy_resv_map(&self->ksys), 0);
