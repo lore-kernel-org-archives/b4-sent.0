@@ -1,11 +1,11 @@
 From: Dave Airlie <airlied@redhat.com>
-Date: Mon, 14 Dec 2026 13:34:27 +1000
-Subject: [PATCH v3 1/2] drm/nouveau: fix fence handling in the pre-Tesla
- tiling code
+Date: Mon, 14 Dec 2026 13:34:28 +1000
+Subject: [PATCH v3 2/2] drm/nouveau: don't wait for buffer idle on every
+ move
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261214-nouveau-bo-wait-v3-1-39e8b98f0272@redhat.com>
+Message-Id: <20261214-nouveau-bo-wait-v3-2-39e8b98f0272@redhat.com>
 References: <20261214-nouveau-bo-wait-v3-0-39e8b98f0272@redhat.com>
 In-Reply-To: <20261214-nouveau-bo-wait-v3-0-39e8b98f0272@redhat.com>
 To: Lyude Paul <lyude.paul@maintainer.cc>, 
@@ -13,117 +13,85 @@ To: Lyude Paul <lyude.paul@maintainer.cc>,
 Cc: dri-devel@lists.freedesktop.org, nouveau@lists.freedesktop.org, 
  Dave Airlie <airlied@redhat.com>
 X-Mailer: b4 0.14.3
-X-Developer-Signature: v=1; a=openpgp-sha256; l=2981; i=airlied@redhat.com;
- h=from:subject:message-id; bh=VSwGnKz7UV5glhM6LYGmCJG33DCd+NYEVbQw9A3HFj8=;
- b=owEBbQKS/ZANAwAKAQx081l5xIa+AcsmYgBrH2PKP273TWO2aDfSJskdmIsZ8G/ljVtRK2F5B
- YBuAn5e9euJAjMEAAEKAB0WIQQQptkdobBb0p9t66wMdPNZecSGvgUCax9jygAKCRAMdPNZecSG
- vntTD/sGBxL9t+FXSF3hJXnOQyGVp04tzgzzdUTmyZR9+AG0Q6AndTNpDSYEuSGKg8KAxTzj2oi
- s8raA4sGJCaF63SS8L66jbpvP0j3iKIG53l4tKearh7SpQ3ZADb/TnXft5hun3EXPbqofaY2yro
- OMzrkdxR2K+sFFWTxt1QC5U/FVrlNtoL1WnciuLsIcibykY1YSbOx5LQSY/rHDTyJjm+zUNp0Q+
- dQBQjSO1XqM+oD4IKvBIMeVGvXyEfAh+q+ZR2JMW4OW7LSaaRI5ME0B8L9bDq3XZjlD20JNwlMg
- ElzjSEbmDPEIcI8GV7lTLDohCQcol3e8TA76aXN6AD8ZghyQ740wI/FEYm2I2Hi3hfCgSBN4QyU
- t5Dd1VfNe2nBTQD3PV/0uepknaxwITPz6l+V30z7RIFcWsphZAGsgX5IgEDjagoZHWzuqXZHkhK
- ZK/eiOMiKJatYenDCSInmXnIgyarxRvVkmTwwmvEdsaxx4C4Oxix7ImKgZsh3bHKc7NgJBpCI82
- mlRZ6u23qmV8sx8l0kKSszDQP5E9zqeE5xbiYn1z8m9nTJdHjaIhot5oLu2rCMK7mMresVc1KFo
- paa1vPcmSsGzy8QIzuH3rObwiU/MwJC+OJBIqcg1Vx5FFg8PJ6LkFNXM7sbpEnPYbcwW9Ii26EJ
- CgjJbgTOB1OtkZQ==
+X-Developer-Signature: v=1; a=openpgp-sha256; l=2272; i=airlied@redhat.com;
+ h=from:subject:message-id; bh=n44+svs7lMpFJJWzLtCo8smvgYMjz8QVGs0RW+dl7lE=;
+ b=owEBbQKS/ZANAwAKAQx081l5xIa+AcsmYgBrH2PLJPz3nWKc2A8saGx/G0lHp2sB7wi2WDqnT
+ 8MXbOQ7lGGJAjMEAAEKAB0WIQQQptkdobBb0p9t66wMdPNZecSGvgUCax9jywAKCRAMdPNZecSG
+ vmc4D/4iFcN4VXsSVOXxVzcv3chq5s1BUMfNZw6bL4ovGUtrjbqh2QIkF7mRZegPhk/+pk54+i4
+ SBwxakK/Dj9B4Gvx5M3ZORne9Tup7GTc2cE+4k9nU7IyPfRJhtq+q0+UrhTPvOKsbuGezPpCfxq
+ /rUh7SOATU4Fa20QytJKpN69apaOGrBqLSaIjI8brmtYxbUPQ9wjuCGGt41TBUax0J2hLgxa54O
+ Z17aXkWttiTeHdVjkAMQIxNFdVQgIpB/4ZoZFnUJbM0u6bso5qoMHlDpB/sPPXONQHVixCzbMdA
+ AhKaXpRlrgT5+/EfSbbaz9gbqYAwIrVZur5VJcfEKHLTJg3u3yy/l+ACVcH5/cRy95dIhiC6U2O
+ Y2igTSyNHXNfA8DJqAt9VQ5LQOg+zvX/SN+NwAZGFJ1TJRCjM+xrCWbv9fi8ewxOtLYDmcMn6Ml
+ HO29lsgflsNn+v4OwrAII4LaBArXjbDPPipXi7SVO62ooVANYFX4CAkWrjNBAWgKMOFMkIeQurg
+ VpE4B/tSoq8CSZMKIMBOJblucyitKp2lGTaF6JwVRnnMFtYR/Unus16+EUVtYxLZ/s4Jbj1+t5M
+ BUdWDoxNP3pRKYQEpUHgxdXF4sLltgXWlcSHXUVGNIKpmuQtkAv4OdYZYPoEra33q6lUPwOylzk
+ woagSjB2u1CGNKA==
 X-Developer-Key: i=airlied@redhat.com; a=openpgp;
  fpr=10A6D91DA1B05BD29F6DEBAC0C74F35979C486BE
 X-Endpoint-Received: by B4 Relay for airlied@redhat.com/default with auth_id=1321
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-The nv10-40 code that tracks fences uses struct nouveau_fence,
-but
-a) nothing stops non-nouveau fences from getting into the code
-b) there is a reference leak in the fence code
+When bo waits were moved into drivers, nouveau took the big hammer
+approach and waited on every move.
 
-Fix both by converting the legacy fence tracking code to use
-dma_fences.
+Null moves and moves from system placement need no wait: they don't
+access the buffer contents, and can't race an async VM_BIND map job,
+which validates the buffer out of system placement first.
 
-Fixes: 756cc94d15fa ("drm/nouveau: stop using dma_resv_excl_fence")
+This keeps waits in the software copy paths, and also other moves
+still need them for bookkeeping reservations due to async VM_BIND.
+
 Signed-off-by: Dave Airlie <airlied@redhat.com>
 ---
- drivers/gpu/drm/nouveau/nouveau_bo.c  | 25 ++++++++++++++++---------
- drivers/gpu/drm/nouveau/nouveau_drv.h |  2 +-
- 2 files changed, 17 insertions(+), 10 deletions(-)
+ drivers/gpu/drm/nouveau/nouveau_bo.c | 21 +++++++++++++++++----
+ 1 file changed, 17 insertions(+), 4 deletions(-)
 
 diff --git a/drivers/gpu/drm/nouveau/nouveau_bo.c b/drivers/gpu/drm/nouveau/nouveau_bo.c
-index 6dcb92575eb4..e34c7ad1d629 100644
+index e34c7ad1d629..11f197c655ed 100644
 --- a/drivers/gpu/drm/nouveau/nouveau_bo.c
 +++ b/drivers/gpu/drm/nouveau/nouveau_bo.c
-@@ -61,7 +61,8 @@ nv10_bo_update_tile_region(struct drm_device *dev, struct nouveau_drm_tile *reg,
- 	struct nvkm_fb *fb = nvxx_fb(drm);
- 	struct nvkm_fb_tile *tile = &fb->tile.region[i];
+@@ -1161,6 +1161,17 @@ nouveau_bo_move(struct ttm_buffer_object *bo, bool evict,
+ 	struct nouveau_drm_tile *new_tile = NULL;
+ 	int ret = 0;
  
--	nouveau_fence_unref(&reg->fence);
-+	dma_fence_put(reg->fence);
-+	reg->fence = NULL;
- 
- 	if (tile->pitch)
- 		nvkm_fb_tile_fini(fb, i, tile);
-@@ -81,7 +82,7 @@ nv10_bo_get_tile_region(struct drm_device *dev, int i)
- 	spin_lock(&drm->tile.lock);
- 
- 	if (!tile->used &&
--	    (!tile->fence || nouveau_fence_done(tile->fence)))
-+	    (!tile->fence || dma_fence_is_signaled(tile->fence)))
- 		tile->used = true;
- 	else
- 		tile = NULL;
-@@ -95,13 +96,18 @@ nv10_bo_put_tile_region(struct drm_device *dev, struct nouveau_drm_tile *tile,
- 			struct dma_fence *fence)
- {
- 	struct nouveau_drm *drm = nouveau_drm(dev);
-+	struct dma_fence *old;
- 
--	if (tile) {
--		spin_lock(&drm->tile.lock);
--		tile->fence = (struct nouveau_fence *)dma_fence_get(fence);
--		tile->used = false;
--		spin_unlock(&drm->tile.lock);
--	}
-+	if (!tile)
-+		return;
++	/* Null moves and moves from system placement need no idle wait:
++	 * they don't access the buffer contents (the software copy fallback
++	 * waits for that) and can't race a VM_BIND map job, which always
++	 * validates the buffer out of system placement first.
++	 */
++	if (old_reg && old_reg->mem_type != TTM_PL_SYSTEM) {
++		ret = ttm_bo_wait_ctx(bo, ctx);
++		if (ret)
++			return ret;
++	}
 +
-+	spin_lock(&drm->tile.lock);
-+	old = tile->fence;
-+	tile->fence = dma_fence_get(fence);
-+	tile->used = false;
-+	spin_unlock(&drm->tile.lock);
-+
-+	dma_fence_put(old);
- }
+ 	if (new_reg->mem_type == TTM_PL_TT) {
+ 		ret = nouveau_ttm_tt_bind(bo->bdev, bo->ttm, new_reg);
+ 		if (ret)
+@@ -1169,9 +1180,6 @@ nouveau_bo_move(struct ttm_buffer_object *bo, bool evict,
  
- static struct nouveau_drm_tile *
-@@ -1128,7 +1134,7 @@ nouveau_bo_vm_cleanup(struct ttm_buffer_object *bo,
- {
- 	struct nouveau_drm *drm = nouveau_bdev(bo->bdev);
- 	struct drm_device *dev = drm->dev;
--	struct dma_fence *fence;
-+	struct dma_fence *fence = NULL;
- 	int ret;
+ 	drm_gpuvm_bo_gem_evict(obj, evict);
+ 	nouveau_bo_move_ntfy(bo, new_reg);
+-	ret = ttm_bo_wait_ctx(bo, ctx);
+-	if (ret)
+-		goto out_ntfy;
  
- 	ret = dma_resv_get_singleton(bo->base.resv, DMA_RESV_USAGE_WRITE,
-@@ -1139,6 +1145,7 @@ nouveau_bo_vm_cleanup(struct ttm_buffer_object *bo,
+ 	if (drm->client.device.info.family < NV_DEVICE_INFO_V0_TESLA) {
+ 		ret = nouveau_bo_vm_bind(bo, new_reg, &new_tile);
+@@ -1218,7 +1226,12 @@ nouveau_bo_move(struct ttm_buffer_object *bo, bool evict,
+ 		ret = -ENODEV;
  
- 	nv10_bo_put_tile_region(dev, *old_tile, fence);
- 	*old_tile = new_tile;
-+	dma_fence_put(fence);
- }
- 
- static int
-diff --git a/drivers/gpu/drm/nouveau/nouveau_drv.h b/drivers/gpu/drm/nouveau/nouveau_drv.h
-index 5fc75dc750ed..b9b2a583231a 100644
---- a/drivers/gpu/drm/nouveau/nouveau_drv.h
-+++ b/drivers/gpu/drm/nouveau/nouveau_drv.h
-@@ -74,7 +74,7 @@ struct platform_device;
- #include "nouveau_uvmm.h"
- 
- struct nouveau_drm_tile {
--	struct nouveau_fence *fence;
-+	struct dma_fence *fence;
- 	bool used;
- };
+ 	if (ret) {
+-		/* Fallback to software copy. */
++		/* Fallback to software copy, which requires the bo idle;
++		 * the wait above is skipped for moves from system memory.
++		 */
++		ret = ttm_bo_wait_ctx(bo, ctx);
++		if (ret)
++			goto out;
+ 		ret = ttm_bo_move_memcpy(bo, ctx, new_reg);
+ 	}
  
 
 -- 
