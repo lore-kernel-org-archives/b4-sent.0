@@ -1,99 +1,76 @@
 From: Yong Zhang <zy349931@163.com>
-Date: Mon, 14 Dec 2026 07:57:20 +0800
-Subject: [PATCH v6 2/2] ASoC: qcom: q6apm: install the callback once the
- driver data is ready
+Subject: [PATCH v6 0/2] drm/msm/dsi: reparent the DISPCC link clocks at
+ runtime
+Date: Mon, 14 Dec 2026 08:03:31 +0800
+Message-Id: <20261214-rcg-v6-v6-0-7e9915cdddea@163.com>
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261214-apr-v6-v6-2-6c5aa5104206@163.com>
-References: <20261214-apr-v6-v6-0-6c5aa5104206@163.com>
-In-Reply-To: <20261214-apr-v6-v6-0-6c5aa5104206@163.com>
-To: broonie@kernel.org, srini@kernel.org, andersson@kernel.org
+X-B4-Tracking: v=1; b=H4sIAAAAAAAA/x3MQQqAIBAF0KsMf52QYiN5lWgRNdpsKhQiCO8e9
+ A7wXlQpKhWRXhS5tep5IBJ3hHVfjixGN0SC6x1bZ70pazY3mzEMdrTsU1gYHeEqkvT5o2lu7QO
+ 4eXrVWAAAAA==
+X-Change-ID: 20261214-rcg-v6-97519164f7a6
+To: konradybcio@kernel.org
 Cc: Yong Zhang <zy349931@163.com>, linux-kernel@vger.kernel.org
 X-Mailer: b4 0.14.3
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1797206504; l=2512;
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1797206614; l=2276;
  i=zy349931@163.com; s=20261214; h=from:subject:message-id;
- bh=xYWXVzzF8xJ5JEt++Us8FWo9WiB8KzSnr/TQJvM7s68=;
- b=+u+uOJ/EL4rXJ+vMIZpgZzqGUqlGowTAyZLqju2Ho1QqbsJvWGrnt/YAUHEZbTfzozniYdlo/
- z/UgFHzScN8AoWapNSfGCKZnjlHqKD4YB4/WSOak/aBx5JEmfy4V582
+ bh=ENxCvFObwvrMOHXJQiTF+cs/PDLXANBZ+UBnyhTKOG8=;
+ b=wVnYiVAQCV8aVEpsqONV0XhEw6ONMiqhH16i+3xJc1CyoBdLm8D/oomYHii+AGk4cWVzzK3fa
+ K+MrCNJlYWUAZzwjzSFHKoTad5hdN6IF5NiDZBXY5IiSQn/8/uzmIbJ
 X-Developer-Key: i=zy349931@163.com; a=ed25519;
  pk=hK76ZUNMQCDoS1asHLzFDYD4z4nK3TOXKcb30dSPTVI=
 X-Endpoint-Received: by B4 Relay for zy349931@163.com/20261214 with auth_id=1867
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-q6apm sends APM_CMD_GET_SPF_STATE from its probe and waits for the reply.
-Install the service callback once the driver data is in place, so that
-the reply is handled instead of being dropped.
+This series makes the DISPCC byte and pixel RCGs reparent to the DSI PHY
+PLLs at runtime instead of through assigned-clock-parents, which are
+applied at probe time while the PLLs are not running.
 
-The callback is published with release semantics through
-gpr_set_callback(), which pairs with the acquire load in the GPR receive
-path.  Publish the q6apm pointer only after that, also with release
-semantics, so a concurrent q6apm_is_adsp_ready() cannot observe the
-driver before its callback is installed.
+Patch 1 moves the reparenting into the DSI driver, after the PHY has been
+enabled.  The link clocks are not enabled yet at that point, so the
+driver prepares the PLLs around the mux update and the rate changes and
+drops the reference afterwards; the link clock enable takes its own
+reference.  Patch 2 drops assigned-clock-parents from the DTS and passes
+the PLL and RCG clocks to the DSI hosts; a bonded slave takes the master
+PHY PLL clocks.
 
-Fixes: 5477518b8a0e ("ASoC: qdsp6: audioreach: add q6apm support")
+The clocks are fetched optionally, so platforms that still assign the
+parents in DT are not affected.  The new DT requires a kernel with the
+runtime reparenting; the DTB and the kernel are shipped together.
+
+The dsi-controller binding update that allows the additional clocks was
+posted separately.
+
+Tested on the Xiaomi Pad 6S Pro (sm8550): the display and its clock tree
+work, and no RCG update or PLL lock failure is logged.
+
+Changes in v6:
+  - The DISPCC RCG flag changes from v4 are dropped: the DSI driver now
+    prepares the PLLs itself, so CLK_OPS_PARENT_ENABLE is not needed.
+  - The v5 cover was posted, but the follow-up patches could not be
+    delivered by the mail provider; this series is sent via the web
+    endpoint.
+
 Signed-off-by: Yong Zhang <zy349931@163.com>
 ---
- sound/soc/qcom/qdsp6/q6apm.c | 24 ++++++++++++++++++++----
- 1 file changed, 20 insertions(+), 4 deletions(-)
+Yong Zhang (2):
+      drm/msm/dsi: reparent the DISPCC link clocks at runtime
+      arm64: dts: qcom: reparent the DSI link clocks at runtime
 
-diff --git a/sound/soc/qcom/qdsp6/q6apm.c b/sound/soc/qcom/qdsp6/q6apm.c
-index 4cb597d73..64b03f595 100644
---- a/sound/soc/qcom/qdsp6/q6apm.c
-+++ b/sound/soc/qcom/qdsp6/q6apm.c
-@@ -29,6 +29,8 @@ struct apm_graph_mgmt_cmd {
- 
- static struct q6apm *g_apm;
- 
-+static int apm_callback(const struct gpr_resp_pkt *data, void *priv, int op);
-+
- int q6apm_send_cmd_sync(struct q6apm *apm, struct gpr_pkt *pkt,
- 			uint32_t rsp_opcode)
- {
-@@ -156,8 +158,11 @@ static int q6apm_get_apm_state(struct q6apm *apm)
- 
- bool q6apm_is_adsp_ready(void)
- {
--	if (g_apm)
--		return q6apm_get_apm_state(g_apm);
-+	/* Pairs with the release store in apm_probe(). */
-+	struct q6apm *apm = smp_load_acquire(&g_apm);
-+
-+	if (apm)
-+		return q6apm_get_apm_state(apm);
- 
- 	return false;
- }
-@@ -904,7 +909,17 @@ static int apm_probe(gpr_device_t *gdev)
- 	idr_init(&apm->modules_idr);
- 
- 	dev_set_drvdata(dev, apm);
--	g_apm = apm;
-+
-+	/*
-+	 * Install the callback once the driver data is in place: the state
-+	 * query below is answered asynchronously and the reply is handled by
-+	 * apm_callback().  Publish the driver with release semantics, so a
-+	 * concurrent q6apm_is_adsp_ready() cannot observe it before the
-+	 * callback is installed.
-+	 */
-+	gpr_set_callback(gdev, apm_callback);
-+	/* Publish the driver only once its callback is installed. */
-+	smp_store_release(&g_apm, apm);
- 
- 	q6apm_get_apm_state(apm);
- 
-@@ -923,7 +938,8 @@ static int apm_probe(gpr_device_t *gdev)
- 
- static void apm_remove(gpr_device_t *gdev)
- {
--	g_apm = NULL;
-+	/* Pairs with the acquire load in q6apm_is_adsp_ready(). */
-+	smp_store_release(&g_apm, NULL);
- 	of_platform_depopulate(&gdev->dev);
- 	snd_soc_unregister_component(&gdev->dev);
- }
+ arch/arm64/boot/dts/qcom/sar2130p.dtsi             |  32 +++--
+ arch/arm64/boot/dts/qcom/sm8550.dtsi               |  32 +++--
+ .../boot/dts/qcom/sm8650-ayaneo-pocket-s2.dts      |  15 ++-
+ arch/arm64/boot/dts/qcom/sm8650.dtsi               |  32 +++--
+ drivers/gpu/drm/msm/dsi/dsi.h                      |   1 -
+ drivers/gpu/drm/msm/dsi/dsi_cfg.c                  |   2 +-
+ drivers/gpu/drm/msm/dsi/dsi_host.c                 | 134 ++++++++++++++-------
+ 7 files changed, 163 insertions(+), 85 deletions(-)
+---
+base-commit: 09a36f3815fa2b8b490d085bd52abe1817fe9b25
+change-id: 20261214-rcg-v6-97519164f7a6
 
+Best regards,
 -- 
-2.56.1
+Yong Zhang <zy349931@163.com>
 
