@@ -1,68 +1,155 @@
 From: Yong Zhang <zy349931@163.com>
-Subject: [PATCH v7 0/2] soc: qcom: apr: let drivers install their callback
- when ready
-Date: Mon, 14 Dec 2026 08:20:00 +0800
-Message-Id: <20261214-apr-v6-v7-0-c107a68a654d@163.com>
+Date: Mon, 14 Dec 2026 08:20:01 +0800
+Subject: [PATCH v7 1/2] soc: qcom: apr: add a helper to publish the service
+ callback
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-X-B4-Tracking: v=1; b=H4sIAAAAAAAA/2XMsQ6DIBAA0F+53Mw1gHikTv2PxgERK0PFQEPaG
- P69qWvXN7wDS8gxFBzgwBxqLDFtOIAVgH512yNQnHEA1FKz0sqQ2zNVJs3TdZnsbGRnUQDuOSz
- xfUb3UQCusbxS/pxv5Z/+FZVJEvveuV5JoyXfFHcXn544tta+tJUsKpoAAAA=
-X-Change-ID: 20261214-apr-v6-26b9fb7d4037
+Message-Id: <20261214-apr-v6-v7-1-c107a68a654d@163.com>
+References: <20261214-apr-v6-v7-0-c107a68a654d@163.com>
+In-Reply-To: <20261214-apr-v6-v7-0-c107a68a654d@163.com>
 To: andersson@kernel.org, broonie@kernel.org, srini@kernel.org
 Cc: Yong Zhang <zy349931@163.com>, linux-kernel@vger.kernel.org
 X-Mailer: b4 0.14.3
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1797207603; l=1738;
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1797207603; l=4818;
  i=zy349931@163.com; s=20261214; h=from:subject:message-id;
- bh=DywjqX8dAjmvX3votDmK4/ze/IE3jsNwrto7bNgvPZk=;
- b=hOWVIFPcwwtxMcIppK3EOoYV44cFcfstK7tmJ+HjSWUZw2zv6TvsmHsZD+JChbz4hcCtn70or
- NjeXs9acMJlDbSyOOmfqTftT+TMsEn1tjUArmDivKZx58uFtxf5o6df
+ bh=9DnmQhNd/kw1ndJV5bW7ETXyNQ4drBV/wKPS+5K4lyo=;
+ b=glpiXtA7c2Zcw0rYJRI3xwZk3w0Kk9XlMaY5uB8ASkP2wf4Kfz9E99U1R5f5BL+DM7hFStqXg
+ g0MgEvTIpq6DW2A1fUIyVAZw0Ps7EtVM7BTlmI1p+hrMsD68DfoC1U8
 X-Developer-Key: i=zy349931@163.com; a=ed25519;
  pk=hK76ZUNMQCDoS1asHLzFDYD4z4nK3TOXKcb30dSPTVI=
 X-Endpoint-Received: by B4 Relay for zy349931@163.com/20261214 with auth_id=1867
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-The APR bus installs a driver's service callback only after its probe
-returns, so a reply to a command sent from probe is dropped.  q6apm sends
-APM_CMD_GET_SPF_STATE from apm_probe() and waits five seconds for the
-reply on every boot.
+The service callback is installed only after the driver's probe returns,
+so a driver that sends a command from its probe and waits for the reply
+never gets it: the reply is dropped while the service has no callback.
+q6apm does exactly that with APM_CMD_GET_SPF_STATE at every boot and
+waits for the full five second timeout.
 
-Patch 1 adds gpr_set_callback(), which publishes the callback with release
-semantics and drains the receive workqueue only when an installed callback
-is removed.  The core uses it for the probe failure, remove and fallback
-paths.  Patch 2 makes q6apm install its callback once its driver data is in
-place, before sending the query, and publish the q6apm pointer to
-q6apm_is_adsp_ready() only afterwards.
+Let drivers install their callback once their data is in place.  Add
+gpr_set_callback(), which publishes the callback with release semantics,
+and pair it with an acquire load in gpr_do_rx_callback().
 
-Tested on the Xiaomi Pad 6S Pro (sm8550): the query is answered while the
-driver is probing and the boot no longer waits for the timeout.
+Drivers that do not need an early callback keep the existing behaviour:
+after a successful probe the core installs the driver's callback if the
+driver has not done so already.  On probe failure and on remove the core
+removes the callback, and gpr_set_callback() drains the receive workqueue
+when an installed callback is removed, so a reply cannot run after the
+driver data is gone and no workqueue stall is added for drivers that never
+installed one.  The driver core clears the driver data itself once devres has
+been released.
 
+Tested on the Xiaomi Pad 6S Pro (sm8550): the reply is delivered while
+the driver is probing, so most boots no longer wait for the timeout.
+
+Fixes: ec1471a898cc ("soc: qcom: apr: Add GPR support")
 Signed-off-by: Yong Zhang <zy349931@163.com>
 ---
-Changes in v7:
-- Document that gpr_set_callback() callers must serialize with other
-  users of the same device.
-- Link to v6: https://lore.kernel.org/r/20261214-apr-v6-v6-0-6c5aa5104206@163.com
-
-Changes in v6:
-- Clear the callback with xchg_release() and drain the receive workqueue
-  only when an installed callback is removed.
-
----
-Yong Zhang (2):
-      soc: qcom: apr: add a helper to publish the service callback
-      ASoC: qcom: q6apm: install the callback once the driver data is ready
-
  drivers/soc/qcom/apr.c       | 50 ++++++++++++++++++++++++++++++++++++++++----
  include/linux/soc/qcom/apr.h |  2 ++
- sound/soc/qcom/qdsp6/q6apm.c | 24 +++++++++++++++++----
- 3 files changed, 68 insertions(+), 8 deletions(-)
----
-base-commit: 09a36f3815fa2b8b490d085bd52abe1817fe9b25
-change-id: 20261214-apr-v6-26b9fb7d4037
+ 2 files changed, 48 insertions(+), 4 deletions(-)
 
-Best regards,
+diff --git a/drivers/soc/qcom/apr.c b/drivers/soc/qcom/apr.c
+index 028e57bfa..74a9bf5a2 100644
+--- a/drivers/soc/qcom/apr.c
++++ b/drivers/soc/qcom/apr.c
+@@ -259,10 +259,36 @@ static int apr_do_rx_callback(struct packet_router *apr, struct apr_rx_buf *abuf
+ 	return 0;
+ }
+ 
++/**
++ * gpr_set_callback() - install or remove the service callback
++ * @gdev: the GPR device
++ * @cb: the callback, or NULL to remove it
++ *
++ * The callback is published with release semantics, so everything the
++ * driver set up before this call is visible to it.  Clearing a callback
++ * drains the receive workqueue, so no callback is in flight when the
++ * function returns.  Callers must serialize with other users of the same
++ * device, as the driver core does for probe and remove, and must not call
++ * this from the callback itself.
++ */
++void gpr_set_callback(gpr_device_t *gdev, gpr_port_cb cb)
++{
++	struct packet_router *pr = dev_get_drvdata(gdev->dev.parent);
++	gpr_port_cb old;
++
++	/* Pairs with the acquire load in gpr_do_rx_callback(). */
++	old = xchg_release(&gdev->svc.callback, cb);
++
++	if (!cb && old)
++		flush_workqueue(pr->rxwq);
++}
++EXPORT_SYMBOL_GPL(gpr_set_callback);
++
+ static int gpr_do_rx_callback(struct packet_router *gpr, struct apr_rx_buf *abuf)
+ {
+ 	uint16_t hdr_size, ver;
+ 	struct pkt_router_svc *svc = NULL;
++	gpr_port_cb callback;
+ 	struct gpr_resp_pkt resp;
+ 	struct gpr_hdr *hdr;
+ 	unsigned long flags;
+@@ -306,8 +332,10 @@ static int gpr_do_rx_callback(struct packet_router *gpr, struct apr_rx_buf *abuf
+ 		return -EINVAL;
+ 	}
+ 
+-	if (svc->callback)
+-		svc->callback(&resp, svc->priv, 0);
++	/* Pairs with the release store in gpr_set_callback(). */
++	callback = smp_load_acquire(&svc->callback);
++	if (callback)
++		callback(&resp, svc->priv, 0);
+ 
+ 	return 0;
+ }
+@@ -345,8 +373,18 @@ static int apr_device_probe(struct device *dev)
+ 	int ret;
+ 
+ 	ret = adrv->probe(adev);
+-	if (!ret)
+-		adev->svc.callback = adrv->gpr_callback;
++	if (ret) {
++		/*
++		 * The driver may have installed its callback before it failed.
++		 * Remove it and drain the receive workqueue before devres
++		 * frees the driver data.  The driver core clears the driver
++		 * data after devres_release_all().
++		 */
++		gpr_set_callback(adev, NULL);
++	} else if (!READ_ONCE(adev->svc.callback)) {
++		/* Drivers that need replies while probing install it earlier. */
++		gpr_set_callback(adev, adrv->gpr_callback);
++	}
+ 
+ 	return ret;
+ }
+@@ -359,6 +397,10 @@ static void apr_device_remove(struct device *dev)
+ 
+ 	if (adrv->remove)
+ 		adrv->remove(adev);
++
++	/* No callback may run after the driver data is gone. */
++	gpr_set_callback(adev, NULL);
++
+ 	spin_lock(&apr->svcs_lock);
+ 	idr_remove(&apr->svcs_idr, adev->svc.id);
+ 	spin_unlock(&apr->svcs_lock);
+diff --git a/include/linux/soc/qcom/apr.h b/include/linux/soc/qcom/apr.h
+index 2e4231092..d956bb31e 100644
+--- a/include/linux/soc/qcom/apr.h
++++ b/include/linux/soc/qcom/apr.h
+@@ -149,6 +149,8 @@ struct apr_device {
+ 
+ typedef struct apr_device gpr_device_t;
+ 
++void gpr_set_callback(gpr_device_t *gdev, gpr_port_cb cb);
++
+ #define to_apr_device(d) container_of(d, struct apr_device, dev)
+ #define svc_to_apr_device(d) container_of(d, struct apr_device, svc)
+ 
+
 -- 
-Yong Zhang <zy349931@163.com>
+2.56.1
 
