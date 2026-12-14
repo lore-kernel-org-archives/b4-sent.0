@@ -1,168 +1,136 @@
-From: =?utf-8?q?Tom=C3=A1s_Senart?= <ts@perfloop.ai>
-Date: Mon, 14 Dec 2026 17:05:38 +0100
-Subject: [PATCH v2] io_uring/waitid: don't copy siginfo on cancellation
+From: Ziqiang Xia <xiazq123666@gmail.com>
+Subject: [PATCH v4 0/2] platform/x86: Add Emdoor Intel EWMI platform driver
+Date: Mon, 14 Dec 2026 08:29:08 -0800
+Message-Id: <20261214-emdoor-intel-wmi-rfc-v4-0-220a659792f9@gmail.com>
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 8bit
-Message-Id: <20261214-byhh-waitid-cancel-siginfo-v2-1-37fe34ef9997@perfloop.ai>
-X-B4-Tracking: v=1; b=H4sIAAAAAAAA/42OQQ6DIBREr2JY9zcFsTZd9R6NC8CP/MaAAWs1x
- rtX7AW6fDOTl1lZwkiY2L1YWcSJEgW/gzgVzDjlOwRqd2biIq5ccAl6cQ4+ikZqwShvsIdEHXk
- boK65QSGVvJUV2wVDREvzIX82P05v/UIzZmNeaJUQdNw1Lkc2RPA4j7lylMYQl+PYxLPirw8TB
- w4aVYWiLQWifAwYbR/CcFbEmm3bvpWDqs3zAAAA
-X-Change-ID: 20261214-byhh-waitid-cancel-siginfo-771ce24a4835
-To: Jens Axboe <axboe@kernel.dk>
-Cc: io-uring@vger.kernel.org, linux-kernel@vger.kernel.org, 
- stable@vger.kernel.org, =?utf-8?q?Tom=C3=A1s_Senart?= <ts@perfloop.ai>
+X-B4-Tracking: v=1; b=H4sIAAAAAAAC/4XNQQrCMBQE0KtI1kaS/NpQV95DXDTJT/1iG0lqV
+ aR3N62bIojLgZk3L5YwEia2W71YxIEShS6HYr1i9lR3DXJyOTMlVCmlBI6tCyFy6nq88HtLPHr
+ LldSwBWHA+ZLl6TWip8fMHo6fnG7mjLafrKlxotSH+Jx/Bzn1/lwMkgvutEbrFZQVmH3T1nTZ2
+ NCy6WJQC0T9QlRGwBe1AFFtvcJvBJZI+QOBjGjnjdHCi6Kulsg4jm//U45cVAEAAA==
+X-Change-ID: 20261113-emdoor-intel-wmi-rfc-2173530b3df6
+To: Armin Wolf <W_Armin@gmx.de>, Hans de Goede <hansg@kernel.org>, 
+ =?utf-8?q?Ilpo_J=C3=A4rvinen?= <ilpo.jarvinen@linux.intel.com>, 
+ Guenter Roeck <linux@roeck-us.net>
+Cc: platform-driver-x86@vger.kernel.org, linux-kernel@vger.kernel.org, 
+ linux-hwmon@vger.kernel.org, Ziqiang Xia <xiazq123666@gmail.com>
 X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1797264338; l=5314;
- i=ts@perfloop.ai; s=linux-zswap-send; h=from:subject:message-id;
- bh=v9O4lCRHdGwQ/51CTHm9zFw1cvMv9yKcWlSknhLO5ys=;
- b=f1gT7rcrACiwCFVRWhlWXVCtzRNvaKDzOOu42dLharpbbJbyOshJVdGkp94EX1BZSbzxTt19w
- +6EtiRCHTAPBx1iKU5qb/NSXXqCssay9RbP4EAGLmaZlEUgnxLYNeeH
-X-Developer-Key: i=ts@perfloop.ai; a=ed25519;
- pk=b+DBayzsW8pO9vRMlsrjlegfP4eogiqFEXM4mEKusH8=
-X-Endpoint-Received: by B4 Relay for ts@perfloop.ai/linux-zswap-send with auth_id=1492
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1797265749; l=5673;
+ i=xiazq123666@gmail.com; s=20261113; h=from:subject:message-id;
+ bh=LuYfc09eaoBx772Fi1i7HPmZhNXbLJ2PS9OtKFZPxS0=;
+ b=eONQ7FsLMvo6vNyewO+14tSUAEn/9GtavntMKN/YNaQehhc1oeGl9BPsmLkUdD9//1wc9s01R
+ wrkuDFBi5flC8PfF7n9QPabFX4jDK87qmblZsE5G6wsAveQ1C3JJy0Q
+X-Developer-Key: i=xiazq123666@gmail.com; a=ed25519;
+ pk=mrJQOUoyemvqamFAwqXZF59Z8eZnI11ZI+BEtDNxq7Q=
+X-Endpoint-Received: by B4 Relay for xiazq123666@gmail.com/20261113 with auth_id=1513
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-When an io_uring fd is shared across processes with separate address
-spaces (for example via fork(), SCM_RIGHTS, or pidfd_getfd()), canceling
-another process's armed IORING_OP_WAITID request with a non-NULL infop
-pointer via IORING_OP_ASYNC_CANCEL or IORING_REGISTER_SYNC_CANCEL writes
-24 zero bytes to the submitter's infop virtual address inside the
-canceling process's own address space.
+This series adds a pure-WMI Linux platform driver for the Intel EWMI
+(\_SB.EWMI) interface found on Emdoor-based Intel laptops, verified on
+the MECHREVO Wujie 14 2026 (WUJIE Series-Lark4-LNL, Intel Core Ultra 5
+226V Lunar Lake, BIOS EM_LNL326_V1.0.19).
 
-io_waitid_cancel() calls io_cancel_remove() with io_waitid_cancel_cb(),
-which invokes __io_waitid_cancel(req, true) -> io_waitid_complete(req,
--ECANCELED, true) -> io_waitid_finish() -> io_waitid_copy_si(). That
-writes six zeroed 32-bit siginfo fields to iw->infop in current->mm (the
-canceling process, not req->tctx->task), and __io_waitid_cancel() then
-immediately queues -ECANCELED via io_req_queue_tw_complete(), discarding
-even any -EFAULT.
+In response to review feedback on RFC v1 regarding direct EC register
+access, v2 removes every ec_read() call and every board/BIOS-specific EC
+offset so the driver operates strictly through standard ACPI WMI methods
+(WMCD and _WED(0xD0)) using wmi_driver / wmidev_invoke_method(), gated
+by WMI GUID and WMCD GVER protocol version 1.0.1.0:
+- Dual fan tachometers (fan1_input, fan2_input) via hwmon (WMCD GFNS)
+- Platform profile (balanced / performance) via WMCD GPFM / SPFM,
+  synced with Fn+X hardware profile-switch events
+- Read-only touchpad_enabled sysfs attribute via WMCD GTPS (0x03/0x07)
+- Sparse keymap input reporting for _WED(0xD0) hotkey events
 
-Skip io_waitid_finish() in io_waitid_complete() whenever ret ==
--ECANCELED and free the request state via io_waitid_free() instead. This
-matches the existing no-copy cancellation paths in io_waitid_cb()
-(tw.cancel) and ring teardown (NULL tctx), removes the now-redundant
-copy_si parameter and cancel callback wrappers, and leaves normal
-completions unchanged since __do_wait() never returns -ECANCELED.
+Notes on firmware quirks and dropped RFC v1 features:
+- Legacy WMAA-WMCB methods on this DSDT allocate an 8-byte Local0 inside
+  AML and define CreateField(Local0, 0x20, 0x3F, RES3), aborting with
+  AE_AML_BUFFER_LIMIT regardless of input buffer size; they are unused.
+- EC temperature sensors (TSR1..TSR4) are dropped because TSR2..TSR4 are
+  already exposed via int3403_thermal (SEN2..SEN4 under \_SB.IETM) and
+  CPU temperature is already covered by coretemp / x86_pkg_temp / TCPU.
+- fn_lock / win_lock (EC5D 20 ms mailbox race) and auto_power_on (WMCC
+  write-only with EC 0xF5 readback) are dropped so v2 has zero direct EC
+  access and zero per-BIOS DMI tables.
+- SPFM (0x03/0x0a) arms ZZTT/TIZZ before Notify(IETM, 0x88) and before
+  writing EC5F, so an EC scan during the notify can consume a stale EC5F
+  and return RTNC=0 without updating PPMD (or return RTNC=1). The driver
+  verifies WMCD 0x03/0x09 readback and reissues the absolute mode up to
+  3 times using pure WMI calls.
+- Sanitized ACPI tables (DSDT + SSDT1..SSDT28, Windows licensing table
+  omitted) and decoded ewmi.mof are available at:
+  https://gist.github.com/winddd666/8f739d1cab5beb503f606093ade10d65
 
-Verified with scripts/checkpatch.pl --strict, W=1 builds on x86_64 SMP
-and UP configs, and a paired QEMU test covering cross-process
-SYNC_CANCEL and ASYNC_CANCEL cases alongside normal waitid controls (a
-reproducer is available privately to maintainers on request).
-
-Fixes: f31ecf671ddc ("io_uring: add IORING_OP_WAITID support")
-Cc: stable@vger.kernel.org
-Assisted-by: Perfloop
-Signed-off-by: Tomás Senart <ts@perfloop.ai>
+Signed-off-by: Ziqiang Xia <xiazq123666@gmail.com>
 ---
+Changes in v4 (thanks to Ilpo Järvinen for the review):
+- Add explicit <linux/build_bug.h> include for static_assert().
+- Return -EIO instead of -EPROTO on unexpected firmware values in
+  touchpad_enabled_show() and ewmi_profile_get().
+- Return -EINVAL instead of -EOPNOTSUPP for out-of-range hwmon channels
+  in ewmi_hwmon_read() and ewmi_hwmon_read_string().
+- Deduplicate the profile readback check in ewmi_profile_set() with a
+  bounded loop (EWMI_PROFILE_READBACKS).
+- Move devm_work_autocancel() after devm_platform_profile_register() in
+  ewmi_method_probe() to avoid a teardown use-after-free.
+- Rename struct ewmi_event *priv to ev in ewmi_event_probe() and
+  ewmi_event_notify() to differentiate it from struct ewmi_method *priv.
+- Link to v3: https://patch.msgid.link/20261126-emdoor-intel-wmi-rfc-v3-0-7dfbb70f04a9@gmail.com
+
+Changes in v3 (thanks to Ilpo Järvinen for the detailed review):
+- ABI doc: update KernelVersion from 7.4 to 7.5.
+- Replace EWMI_FAN_COUNT with ARRAY_SIZE(ewmi_fan_labels) and add explicit
+  headers (<linux/array_size.h>, <linux/dev_printk.h>,
+  <linux/devm-helpers.h>, <linux/stddef.h>).
+- Use __free(kfree) with in-place declaration for the WMCD reply buffer.
+- Replace magic numbers (WMCD groups/commands, profile modes, event codes)
+  with named defines.
+- Switch mutex_init() to devm_mutex_init() and INIT_WORK() to
+  devm_work_autocancel() with proper error handling.
+- Move version-query error handling inside scoped_guard(mutex, ...).
+- Use 1-based retry counter in ewmi_profile_set() to drop + 1 adjustments,
+  align ewmi_hwmon_read_string() early-return flow with ewmi_hwmon_read(),
+  relocate the profile skip comment, and add blank lines / braces for
+  multiline blocks.
+- Populate semantic keycodes (KEY_RESERVED, KEY_KBDILLUMTOGGLE, KEY_FN_ESC)
+  on KE_IGNORE entries in ewmi_keymap[].
+- Link to v2: https://patch.msgid.link/20261123-emdoor-intel-wmi-rfc-v2-0-3f4a03095f2e@gmail.com
+
 Changes in v2:
-- Fix author and Signed-off-by email address to ts@perfloop.ai (no code changes).
-- Link to v1: https://lore.kernel.org/io-uring/20261214-byhh-waitid-cancel-siginfo-v1-1-bea5e2d32ee4@perfloop.ai/
----
- io_uring/waitid.c | 28 +++++++++-------------------
- 1 file changed, 9 insertions(+), 19 deletions(-)
+- Drop RFC prefix.
+- Remove all direct ec_read() calls, ACPI_EC dependency, and per-BIOS
+  DMI/EC offset tables (drop temp_regs, fn_lock, win_lock, and
+  auto_power_on / WMCC driver).
+- Keep the driver strictly pure WMI (WMCD + _WED(0xD0)) using WMI GUID
+  matching and WMCD GVER (1.0.1.0) protocol version validation.
+- Update ABI documentation, Kconfig, and commit descriptions accordingly.
+- Link to v1: https://patch.msgid.link/20261113-emdoor-intel-wmi-rfc-v1-0-d77ecf23693b@gmail.com
 
-diff --git a/io_uring/waitid.c b/io_uring/waitid.c
-index 6e3c39729..7ebf73053 100644
---- a/io_uring/waitid.c
-+++ b/io_uring/waitid.c
-@@ -126,7 +126,7 @@ static void io_waitid_remove_wq(struct io_kiocb *req)
- 	}
- }
- 
--static void io_waitid_complete(struct io_kiocb *req, int ret, bool copy_si)
-+static void io_waitid_complete(struct io_kiocb *req, int ret)
- {
- 	struct io_waitid *iw = io_kiocb_to_cmd(req, struct io_waitid);
- 
-@@ -138,7 +138,7 @@ static void io_waitid_complete(struct io_kiocb *req, int ret, bool copy_si)
- 	hlist_del_init(&req->hash_node);
- 	io_waitid_remove_wq(req);
- 
--	if (copy_si)
-+	if (ret != -ECANCELED)
- 		ret = io_waitid_finish(req, ret);
- 	else
- 		io_waitid_free(req);
-@@ -147,7 +147,7 @@ static void io_waitid_complete(struct io_kiocb *req, int ret, bool copy_si)
- 	io_req_set_res(req, ret, 0);
- }
- 
--static bool __io_waitid_cancel(struct io_kiocb *req, bool copy_si)
-+static bool __io_waitid_cancel(struct io_kiocb *req)
- {
- 	struct io_waitid *iw = io_kiocb_to_cmd(req, struct io_waitid);
- 
-@@ -166,32 +166,22 @@ static bool __io_waitid_cancel(struct io_kiocb *req, bool copy_si)
- 	if (atomic_fetch_inc(&iw->refs) & IO_WAITID_REF_MASK)
- 		return false;
- 
--	io_waitid_complete(req, -ECANCELED, copy_si);
-+	io_waitid_complete(req, -ECANCELED);
- 	io_req_queue_tw_complete(req, -ECANCELED);
- 	return true;
- }
- 
--static bool io_waitid_cancel_cb(struct io_kiocb *req)
--{
--	return __io_waitid_cancel(req, true);
--}
--
--static bool io_waitid_cancel_nocopy_cb(struct io_kiocb *req)
--{
--	return __io_waitid_cancel(req, false);
--}
--
- int io_waitid_cancel(struct io_ring_ctx *ctx, struct io_cancel_data *cd,
- 		     unsigned int issue_flags)
- {
--	return io_cancel_remove(ctx, cd, issue_flags, &ctx->waitid_list, io_waitid_cancel_cb);
-+	return io_cancel_remove(ctx, cd, issue_flags, &ctx->waitid_list, __io_waitid_cancel);
- }
- 
- bool io_waitid_remove_all(struct io_ring_ctx *ctx, struct io_uring_task *tctx,
- 			  bool cancel_all)
- {
- 	return io_cancel_remove_all(ctx, tctx, &ctx->waitid_list, cancel_all,
--				       tctx ? io_waitid_cancel_cb : io_waitid_cancel_nocopy_cb);
-+				    __io_waitid_cancel);
- }
- 
- static inline bool io_waitid_drop_issue_ref(struct io_kiocb *req)
-@@ -221,7 +211,7 @@ static void io_waitid_cb(struct io_tw_req tw_req, io_tw_token_t tw)
- 
- 	io_tw_lock(ctx, tw);
- 	if (unlikely(tw.cancel)) {
--		io_waitid_complete(req, -ECANCELED, false);
-+		io_waitid_complete(req, -ECANCELED);
- 		io_req_task_complete(tw_req, tw);
- 		return;
- 	}
-@@ -252,7 +242,7 @@ static void io_waitid_cb(struct io_tw_req tw_req, io_tw_token_t tw)
- 		}
- 	}
- 
--	io_waitid_complete(req, ret, true);
-+	io_waitid_complete(req, ret);
- 	io_req_task_complete(tw_req, tw);
- }
- 
-@@ -354,7 +344,7 @@ int io_waitid(struct io_kiocb *req, unsigned int issue_flags)
- 		 */
- 		if (!io_waitid_drop_issue_ref(req)) {
- 			if (io_wq_cancel_seen(req, issue_flags))
--				__io_waitid_cancel(req, true);
-+				__io_waitid_cancel(req);
- 			io_ring_submit_unlock(ctx, issue_flags);
- 			return IOU_ISSUE_SKIP_COMPLETE;
- 		}
+To: Armin Wolf <W_Armin@gmx.de>
+To: Ziqiang Xia <xiazq123666@gmail.com>
+To: Hans de Goede <hansg@kernel.org>
+To: Ilpo Järvinen <ilpo.jarvinen@linux.intel.com>
+To: Guenter Roeck <linux@roeck-us.net>
+Cc: platform-driver-x86@vger.kernel.org
+Cc: linux-kernel@vger.kernel.org
+Cc: linux-hwmon@vger.kernel.org
 
 ---
-base-commit: c75841263e0cb922c363806750f22f962f2aa123
-change-id: 20261214-byhh-waitid-cancel-siginfo-771ce24a4835
+Ziqiang Xia (2):
+      Documentation: ABI: testing: Add emdoor-intel-wmi sysfs ABI
+      platform/x86: Add Emdoor Intel EWMI platform driver
+
+ .../ABI/testing/sysfs-bus-wmi-devices-emdoor-ewmi  |   7 +
+ MAINTAINERS                                        |   7 +
+ drivers/platform/x86/Kconfig                       |  16 +
+ drivers/platform/x86/Makefile                      |   1 +
+ drivers/platform/x86/emdoor-intel-wmi.c            | 562 +++++++++++++++++++++
+ 5 files changed, 593 insertions(+)
+---
+base-commit: 5680519168f65666d2c03cc6ed8fe2b7052aee12
+change-id: 20261113-emdoor-intel-wmi-rfc-2173530b3df6
 
 Best regards,
 --  
-Tomás Senart <ts@perfloop.ai>
+Ziqiang Xia <xiazq123666@gmail.com>
 
