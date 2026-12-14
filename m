@@ -1,89 +1,69 @@
-From: Devon Openheim <devopenm@proton.me>
-Date: Mon, 14 Dec 2026 10:39:31 +0100
-Subject: [PATCH] drm/msm/mdp5: clear stale CTL layer staging on CRTC enable
+From: Han Gao <gaohan@iscas.ac.cn>
+Subject: [PATCH 0/6] clocksource: Add a T-HEAD C900 ACLINT supervisor timer
+ compare driver
+Date: Mon, 14 Dec 2026 17:58:57 +0800
+Message-Id: <20261214-b4-sg2042-stimer-v1-0-1b6fd4be939c@iscas.ac.cn>
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261214-b4-mdp5-ctl-clear-v1-1-d1732790854b@proton.me>
-X-B4-Tracking: v=1; b=H4sIAAAAAAAC/yWMQQ6CMBBFr0Jm7Rg6Fkm8imHRTkepwUqmSEwId
- 7fV5Xv5/22QRaNkuDQbqKwxx1cqYA4N8OjSXTCGwkAtnQ0Zi97iM8wd8jIhT+IUXXvqQjBsiDy
- U36xyi59f8zr8Ob/9Q3ipobrwLgt6dYnHqtb+aFG5x+ph379Z+98PlQAAAA==
-X-Change-ID: 20261214-b4-mdp5-ctl-clear-a035dd1c122b
-To: Rob Clark <robin.clark@oss.qualcomm.com>, 
- Dmitry Baryshkov <lumag@kernel.org>, 
- Abhinav Kumar <abhinav.kumar@linux.dev>, 
- Jessica Zhang <jesszhan0024@gmail.com>, Sean Paul <sean@poorly.run>, 
- Marijn Suijten <marijn.suijten@somainline.org>, 
- David Airlie <airlied@gmail.com>, Simona Vetter <simona@ffwll.ch>
-Cc: linux-arm-msm@vger.kernel.org, dri-devel@lists.freedesktop.org, 
- freedreno@lists.freedesktop.org, Devon Openheim <devopenm@proton.me>
-X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1797241170; l=2442;
- i=devopenm@proton.me; s=20261208; h=from:subject:message-id;
- bh=/ystsr1Nd5dr/HHUFtceriBYARlImzfXo81iL/rH7nE=;
- b=LCDVMbBX4isIzxEC2g1iklGbOqYmXaA988nat0Hi4FFo5NX1RPOFsuFL/UU3uEMbofXuwjd3k
- o5mBC8mv8krD1aqpjExu38eZz9XTFhzt2CKQYmxvMiQD2dwrnAOINjX
-X-Developer-Key: i=devopenm@proton.me; a=ed25519;
- pk=5QN9wX/PLHcvwrRZJtOUPxIcu+sgtgwwMGDIbYnlbeM=
-X-Endpoint-Received: by B4 Relay for devopenm@proton.me/20261208 with auth_id=1792
+X-B4-Tracking: v=1; b=H4sIAOG9H2sC/x3MPQqAMAxA4atIZgNtWkS8ijj4k2oGqzQigvTuF
+ sdveO8F5SSs0FUvJL5F5YgFtq5g3sa4MspSDGSosWQ9Th51JeMJ9ZKdExIHP7nWGWcNlOxMHOT
+ 5l/2Q8wdaYFlfYgAAAA==
+X-Change-ID: 20261214-b4-sg2042-stimer-2ef4b3830310
+To: Rob Herring <robh@kernel.org>, Krzysztof Kozlowski <krzk+dt@kernel.org>, 
+ Conor Dooley <conor+dt@kernel.org>, Chen Wang <chen.wang@linux.dev>, 
+ Inochi Amaoto <inochiama@gmail.com>, Paul Walmsley <pjw@kernel.org>, 
+ Palmer Dabbelt <palmer@dabbelt.com>, Albert Ou <aou@eecs.berkeley.edu>, 
+ Alexandre Ghiti <alex@ghiti.fr>, Arnd Bergmann <arnd@arndb.de>, 
+ Guo Ren <guoren@kernel.org>, Daniel Lezcano <daniel.lezcano@kernel.org>, 
+ Thomas Gleixner <tglx@kernel.org>, Han Gao <gaohan@iscas.ac.cn>, 
+ Peter Zijlstra <peterz@infradead.org>
+Cc: Chen Wang <unicorn_wang@outlook.com>, 
+ Inochi Amaoto <inochiama@outlook.com>, devicetree@vger.kernel.org, 
+ linux-riscv@lists.infradead.org, sophgo@lists.linux.dev, 
+ linux-kernel@vger.kernel.org, Icenowy Zheng <uwu@icenowy.me>, 
+ Yao Zi <me@ziyao.cc>, Han Gao <rabenda.cn@gmail.com>
+X-Mailer: b4 0.14.2
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1797242344; l=1582;
+ i=gaohan@iscas.ac.cn; s=20261021; h=from:subject:message-id;
+ bh=WC+Dwx4GCZLQS1riuprVwVnHe4VVWo38i6+5bsaM0Kk=;
+ b=F9MSubeIEwViZMzPo0aQZhIJgmsz3Sbs8Mt7TWQip7Lc6lEcI0Q9q/V6Anj5upukb6SvboJFv
+ AlsIlPgbVzYAugxLSgnvxskEPr57J+Udcmo74SQjlc4HLmH1ecD97kO
+X-Developer-Key: i=gaohan@iscas.ac.cn; a=ed25519;
+ pk=J8WHEK3filS86QaCaIHDGafqhxKyQ4K7+vFgRirTIiY=
+X-Endpoint-Received: by B4 Relay for gaohan@iscas.ac.cn/20261021 with auth_id=1262
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-When waking a video-mode CRTC from DPMS off, mdp5_encoder_enable()
-starts the interface timing engine before drm_atomic_helper_commit_planes()
-updates the SSPP source address and flushes the new framebuffer. If the
-CTL layer staging registers still reference the previous SSPP whose
-framebuffer IOVA was unpinned while blanked, Frame 0 triggers a burst of
-SMMU context faults followed by an interface underrun (0x04000000).
+The T-HEAD C900 CLINT has a memory-mapped supervisor timer compare
+register for each hart. Add a clock event driver for it, so that SG2042,
+which has no Sstc, can program timer events without an SBI call.
+Firmware must set CLINTEE and allow supervisor access to the registers.
 
-Reset CTL layer staging to border-out in mdp5_crtc_atomic_enable() and
-queue the LM/CTL flush bits so mdp5_encoder_enable() latches a clean
-border frame before the timing engine begins scanning out, then let
-mdp5_crtc_atomic_flush() re-stage the active planes with valid IOVAs.
-
-Before this change, DPMS wake on motorola-montana (MSM8937, MDP5 v1.14)
-produced qcom-iommu-ctx cb=21 faults and 0x04000000 underrun errors; with
-this change, repeated DPMS On -> Off -> On cycles complete with zero SMMU
-faults and zero underrun errors.
-
-Signed-off-by: Devon Openheim <devopenm@proton.me>
----
- drivers/gpu/drm/msm/disp/mdp5/mdp5_crtc.c | 17 +++++++++++++++++
- 1 file changed, 17 insertions(+)
-
-diff --git a/drivers/gpu/drm/msm/disp/mdp5/mdp5_crtc.c b/drivers/gpu/drm/msm/disp/mdp5/mdp5_crtc.c
-index 1e1fff373..4d081167f 100644
---- a/drivers/gpu/drm/msm/disp/mdp5/mdp5_crtc.c
-+++ b/drivers/gpu/drm/msm/disp/mdp5/mdp5_crtc.c
-@@ -570,6 +570,23 @@ static void mdp5_crtc_atomic_enable(struct drm_crtc *crtc,
- 
- 	mdp5_crtc_mode_set_nofb(crtc);
- 
-+	/*
-+	 * Clear stale CTL layer staging before the encoder enables video
-+	 * timing so Frame 0 on DPMS wake scans out border color instead of
-+	 * fetching from a previously unpinned framebuffer IOVA.
-+	 */
-+	if (mdp5_cstate->ctl && mdp5_cstate->pipeline.mixer) {
-+		u32 flush_mask = mdp_ctl_flush_mask_lm(mdp5_cstate->pipeline.mixer->lm);
-+
-+		if (mdp5_cstate->pipeline.r_mixer)
-+			flush_mask |= mdp_ctl_flush_mask_lm(mdp5_cstate->pipeline.r_mixer->lm);
-+
-+		mdp5_ctl_blend(mdp5_cstate->ctl, &mdp5_cstate->pipeline,
-+			       NULL, NULL, 0, MDP5_CTL_BLEND_OP_FLAG_BORDER_OUT);
-+		mdp5_ctl_commit(mdp5_cstate->ctl, &mdp5_cstate->pipeline,
-+				flush_mask, false);
-+	}
-+
- 	mdp_irq_register(&mdp5_kms->base, &mdp5_crtc->err);
- 
- 	if (mdp5_cstate->cmd_mode)
+Tested on Milk-V Pioneer v1.3.
 
 ---
-base-commit: c7e6e95444f8ce006354c276220cbcf1948d086a
-change-id: 20261214-b4-mdp5-ctl-clear-a035dd1c122b
+Han Gao (6):
+      riscv: dts: sophgo: sg2042: Fix the size of the ACLINT MTIMER registers
+      dt-bindings: timer: Add T-HEAD C900 ACLINT supervisor timer compare registers
+      clocksource/drivers/timer-riscv: Mark the clock event device as per-CPU
+      clocksource/drivers/timer-riscv: Let another driver handle the timer interrupt
+      clocksource/drivers/thead-c900-stimer: Add the supervisor timer compare driver
+      riscv: dts: sophgo: sg2042: Add ACLINT supervisor timer compare registers
+
+ .../bindings/timer/thead,c900-aclint-stimer.yaml   |  58 ++++++
+ arch/riscv/boot/dts/sophgo/sg2042-cpus.dtsi        | 176 ++++++++++++++--
+ drivers/clocksource/Kconfig                        |  10 +
+ drivers/clocksource/Makefile                       |   1 +
+ drivers/clocksource/timer-riscv.c                  |  35 +++-
+ drivers/clocksource/timer-thead-c900-stimer.c      | 221 +++++++++++++++++++++
+ include/clocksource/timer-riscv.h                  |   1 +
+ include/linux/cpuhotplug.h                         |   1 +
+ 8 files changed, 485 insertions(+), 18 deletions(-)
+---
+base-commit: 0c2bc7e77f8a46125d6da37a048612fe7dd4be24
+change-id: 20261214-b4-sg2042-stimer-2ef4b3830310
 
 Best regards,
---  
-Devon Openheim <devopenm@proton.me>
+-- 
+Han Gao <gaohan@iscas.ac.cn>
 
