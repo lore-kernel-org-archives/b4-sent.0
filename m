@@ -1,11 +1,11 @@
 From: Gleb Pesin <dormancygrace@gmail.com>
-Date: Mon, 14 Dec 2026 20:22:22 +0200
-Subject: [PATCH v2 1/2] riscv: Make the vendor extension headers usable
- from assembly
+Date: Mon, 14 Dec 2026 20:22:23 +0200
+Subject: [PATCH v2 2/2] riscv: Disable the xtheadvector unit on kernel
+ entry
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261214-riscv-xtheadvector-vs-v2-1-c40e59b94766@gmail.com>
+Message-Id: <20261214-riscv-xtheadvector-vs-v2-2-c40e59b94766@gmail.com>
 References: <20261214-riscv-xtheadvector-vs-v2-0-c40e59b94766@gmail.com>
 In-Reply-To: <20261214-riscv-xtheadvector-vs-v2-0-c40e59b94766@gmail.com>
 To: Paul Walmsley <pjw@kernel.org>, Palmer Dabbelt <palmer@dabbelt.com>, 
@@ -15,123 +15,67 @@ Cc: linux-riscv@lists.infradead.org, linux-kernel@vger.kernel.org,
  Charlie Jenkins <thecharlesjenkins@gmail.com>, stable@vger.kernel.org, 
  Gleb Pesin <dormancygrace@gmail.com>
 X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1797272542; l=3508;
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1797272542; l=2157;
  i=dormancygrace@gmail.com; s=20261006; h=from:subject:message-id;
- bh=cDWH6RtQliqTCO4YqY6jzuYLfldShLKulM6yoYrdeAE=;
- b=bNynhCXh5QQlqfA9x9dk/8QGzK+G4imooImjP0UfsxSVtBkrVYVTJqZ6MvrlgS1/5l/XPZb9l
- WKbP4qtE7GjAZV5Yl09VqwDdatDce3IcXbrWG6i0DM52NKInH9fbgnP
+ bh=hAvFfePOGjb9QCMHB/79ALgyHmKQipKKf9OCXH3w8dU=;
+ b=RihTXCKcrHQlDUuNkAiKSYzJwNiyXoLlA3GLtxnSIuspxhkiNmk1pr7+Fa8xlDPugW89ueRCL
+ SrUg8QeeYYdCFQqdxLgbMJXG3RGs+eH81qta+FLac3J63dryGBUY39f
 X-Developer-Key: i=dormancygrace@gmail.com; a=ed25519;
  pk=Ha8pk6XE0bhPh/mNtu1MKWgYqiX+CxZdhLyDR1rgD/M=
 X-Endpoint-Received: by B4 Relay for dormancygrace@gmail.com/20261006 with auth_id=1121
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-<asm/vendor_extensions.h> and <asm/vendor_extensions/thead.h> provide
-the constants that ALTERNATIVE() needs for a vendor extension
-(RISCV_VENDOR_EXT_ALTERNATIVES_BASE and RISCV_ISA_VENDOR_EXT_*), but
-they also pull in C headers and declarations, so assembly files cannot
-include them.
+handle_exception clears SR_FS_VS on entry so that stray floating-point
+or vector instructions in the kernel raise an illegal-instruction
+exception. xtheadvector keeps its vector status in SR_VS_THEAD
+(sstatus bits 24:23), which that mask does not cover. On 64-bit kernels
+bit 23 happens to be cleared as SR_SPELP, so the T-Head field is only
+partly reset: DIRTY becomes CLEAN, and the vector unit stays enabled in
+the kernel after a trap from a context that used it.
 
-Keep the constants visible to assembly and guard the rest with
-__ASSEMBLY__. No functional change.
+Clear the whole SR_VS_THEAD field on cores with xtheadvector. The status
+saved in pt_regs still holds the interrupted value, so the vector state
+is restored on return exactly as before. Other cores keep the current
+mask, because bit 24 is not part of the vector status there.
 
-This is needed by the next patch, which uses the xtheadvector
-alternative in entry.S.
-
-Cc: stable@vger.kernel.org # 6.14+: needed by the next patch
+Fixes: d863910eabaf ("riscv: vector: Support xtheadvector save/restore")
+Cc: stable@vger.kernel.org
 Assisted-by: LLM
 Signed-off-by: Gleb Pesin <dormancygrace@gmail.com>
 ---
- arch/riscv/include/asm/vendor_extensions.h       | 28 ++++++++++++++----------
- arch/riscv/include/asm/vendor_extensions/thead.h |  8 +++++--
- 2 files changed, 22 insertions(+), 14 deletions(-)
+ arch/riscv/kernel/entry.S | 11 +++++++++--
+ 1 file changed, 9 insertions(+), 2 deletions(-)
 
-diff --git a/arch/riscv/include/asm/vendor_extensions.h b/arch/riscv/include/asm/vendor_extensions.h
-index b00149b..794989c 100644
---- a/arch/riscv/include/asm/vendor_extensions.h
-+++ b/arch/riscv/include/asm/vendor_extensions.h
-@@ -6,16 +6,25 @@
- #ifndef _ASM_VENDOR_EXTENSIONS_H
- #define _ASM_VENDOR_EXTENSIONS_H
+diff --git a/arch/riscv/kernel/entry.S b/arch/riscv/kernel/entry.S
+index 628b85e..4828dc1 100644
+--- a/arch/riscv/kernel/entry.S
++++ b/arch/riscv/kernel/entry.S
+@@ -16,6 +16,8 @@
+ #include <asm/thread_info.h>
+ #include <asm/asm-offsets.h>
+ #include <asm/errata_list.h>
++#include <asm/vendor_extensions.h>
++#include <asm/vendor_extensions/thead.h>
+ #include <linux/sizes.h>
  
--#include <asm/cpufeature.h>
--
--#include <linux/array_size.h>
--#include <linux/types.h>
--
- /*
-  * The extension keys of each vendor must be strictly less than this value.
-  */
- #define RISCV_ISA_VENDOR_EXT_MAX 32
- 
-+/*
-+ * The alternatives need some way of distinguishing between vendor extensions
-+ * and errata. Incrementing all of the vendor extension keys so they are at
-+ * least 0x8000 accomplishes that.
-+ */
-+#define RISCV_VENDOR_EXT_ALTERNATIVES_BASE	0x8000
-+
-+#ifndef __ASSEMBLY__
-+
-+#include <asm/cpufeature.h>
-+
-+#include <linux/array_size.h>
-+#include <linux/types.h>
-+
- struct riscv_isavendorinfo {
- 	DECLARE_BITMAP(isa, RISCV_ISA_VENDOR_EXT_MAX);
- };
-@@ -32,13 +41,6 @@ extern struct riscv_isa_vendor_ext_data_list *riscv_isa_vendor_ext_list[];
- 
- extern const size_t riscv_isa_vendor_ext_list_size;
- 
--/*
-- * The alternatives need some way of distinguishing between vendor extensions
-- * and errata. Incrementing all of the vendor extension keys so they are at
-- * least 0x8000 accomplishes that.
-- */
--#define RISCV_VENDOR_EXT_ALTERNATIVES_BASE	0x8000
--
- #define VENDOR_EXT_ALL_CPUS			-1
- 
- bool __riscv_isa_vendor_extension_available(int cpu, unsigned long vendor, unsigned int bit);
-@@ -95,4 +97,6 @@ static __always_inline bool riscv_cpu_has_vendor_extension_unlikely(const unsign
- 	return __riscv_isa_vendor_extension_available(cpu, vendor, ext);
- }
- 
-+#endif /* __ASSEMBLY__ */
-+
- #endif /* _ASM_VENDOR_EXTENSIONS_H */
-diff --git a/arch/riscv/include/asm/vendor_extensions/thead.h b/arch/riscv/include/asm/vendor_extensions/thead.h
-index e85c75b..625f441 100644
---- a/arch/riscv/include/asm/vendor_extensions/thead.h
-+++ b/arch/riscv/include/asm/vendor_extensions/thead.h
-@@ -4,13 +4,15 @@
- 
- #include <asm/vendor_extensions.h>
- 
--#include <linux/types.h>
--
- /*
-  * Extension keys must be strictly less than RISCV_ISA_VENDOR_EXT_MAX.
-  */
- #define RISCV_ISA_VENDOR_EXT_XTHEADVECTOR		0
- 
-+#ifndef __ASSEMBLY__
-+
-+#include <linux/types.h>
-+
- extern struct riscv_isa_vendor_ext_data_list riscv_isa_vendor_ext_list_thead;
- 
- #ifdef CONFIG_RISCV_ISA_VENDOR_EXT_THEAD
-@@ -19,6 +21,8 @@ void disable_xtheadvector(void);
- static inline void disable_xtheadvector(void) { }
- #endif
- 
-+#endif /* __ASSEMBLY__ */
-+
- /* Extension specific helpers */
- 
- /*
+ 	.section .irqentry.text, "ax"
+@@ -176,9 +178,14 @@ SYM_CODE_START(handle_exception)
+ 	 * actual user copy routines.
+ 	 *
+ 	 * Disable the FPU/Vector to detect illegal usage of floating point
+-	 * or vector in kernel space.
++	 * or vector in kernel space. xtheadvector keeps its vector status in
++	 * a different sstatus field; those bits are reserved elsewhere.
+ 	 */
+-	li t0, SR_SUM | SR_FS_VS
++	ALTERNATIVE(__stringify(li t0, SR_SUM | SR_FS_VS),
++		    __stringify(li t0, SR_SUM | SR_FS_VS | SR_VS_THEAD),
++		    THEAD_VENDOR_ID,
++		    RISCV_VENDOR_EXT_ALTERNATIVES_BASE + RISCV_ISA_VENDOR_EXT_XTHEADVECTOR,
++		    CONFIG_RISCV_ISA_XTHEADVECTOR)
+ #ifdef CONFIG_64BIT
+ 	li t1, SR_ELP
+ 	or t0, t0, t1
 
 -- 
 2.53.0
