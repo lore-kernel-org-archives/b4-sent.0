@@ -1,129 +1,212 @@
-From: Samridh <samridh@modal.com>
-Date: Sun, 13 Dec 2026 22:57:36 -0500
-Subject: [PATCH] fuse: advance the file position of async direct I/O
+From: Adam Elkerkouri <adamelkerkouri@protonmail.com>
+Date: Sun, 13 Dec 2026 23:28:53 -0500
+Subject: [PATCH] gpu: nova-core: fwsec: use zerocopy instead of
+ transmute::FromBytes
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261213-samridh-fuse-async-dio-pos-v1-1-290d1ea29082@modal.com>
-X-B4-Tracking: v=1; b=H4sIADBpH2sC/yXMwQqDMAwA0F+RnA2YKrL5K+Kha9OZwVpp5piI/
- 263Hd/l7aCchRWGaofMb1FJsYDqCtxs451RfDGYxvRkqEW1zyx+xrAqo9UtOvSScEmKPVFjLlf
- bBRegBEvmIJ9fPk5/63p7sHt9RziOE92uYYV+AAAA
-X-Change-ID: 20261213-samridh-fuse-async-dio-pos-6110289a4fcf
-To: Miklos Szeredi <miklos@szeredi.hu>
-Cc: fuse-devel@lists.linux.dev, linux-fsdevel@vger.kernel.org, 
- linux-kernel@vger.kernel.org, Hang Zhengyang <hang.zhengyang1010@gmail.com>, 
- Jens Axboe <axboe@kernel.dk>, io-uring@vger.kernel.org, 
- stable@vger.kernel.org, Samridh <samridh@modal.com>
-X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1797220669; l=3755;
- i=samridh@modal.com; s=20261208; h=from:subject:message-id;
- bh=0Plj/gQtCEuIqQQz5I68KF5p4Iv7BFDMqUmBF501g0Y=;
- b=reQrQ2Oej4Pz6UpHSQb7soAKHOmt1hhbgfAgHPlr/4OpmMujaw6i6RL1kTVAgT6LVcQIy5Eb3
- 9PVErzJnKtCC+vC9uRyQv/fGvBmwuoip/XSwj0/y0wmcPNSxSdFSTYO
-X-Developer-Key: i=samridh@modal.com; a=ed25519;
- pk=I3ItLRmIPxYynrapgTe5NRG+jJC28D50c6S+4At2r4I=
-X-Endpoint-Received: by B4 Relay for samridh@modal.com/20261208 with auth_id=1789
+Message-Id: <20261213-nova-fwsec-zerocopy-v1-1-f0ec32ca3506@protonmail.com>
+X-B4-Tracking: v=1; b=H4sIAAAAAAAC/yXMQQ6CMBBA0auQWTOJLQHBqxAXME5lWLSkA6gQ7
+ m6V5Vv8v4NyFFa4ZTtEXkUl+ASTZ0BD55+M8kgGe7GVsaZAH9YO3UuZcOMYKEwfdL0prw2RLWq
+ CVE6Rnbz/1/Z+Wpd+ZJp/KziOL0hZdFp3AAAA
+X-Change-ID: 20261213-nova-fwsec-zerocopy-fb1579cc238c
+To: Danilo Krummrich <dakr@kernel.org>, 
+ Alexandre Courbot <acourbot@nvidia.com>, Alice Ryhl <aliceryhl@google.com>, 
+ David Airlie <airlied@gmail.com>, Simona Vetter <simona@ffwll.ch>, 
+ Miguel Ojeda <ojeda@kernel.org>, Boqun Feng <boqun@kernel.org>, 
+ Gary Guo <gary@garyguo.net>, 
+ =?utf-8?q?Bj=C3=B6rn_Roy_Baron?= <bjorn3_gh@protonmail.com>, 
+ Benno Lossin <lossin@kernel.org>, Andreas Hindborg <a.hindborg@kernel.org>, 
+ Trevor Gross <tmgross@umich.edu>, 
+ Daniel Almeida <daniel.almeida@collabora.com>, 
+ Tamir Duberstein <tamird@kernel.org>, 
+ =?utf-8?q?Onur_=C3=96zkan?= <work@onurozkan.dev>
+Cc: nova-gpu@lists.linux.dev, dri-devel@lists.freedesktop.org, 
+ linux-kernel@vger.kernel.org, rust-for-linux@vger.kernel.org, 
+ Adam Elkerkouri <adamelkerkouri@protonmail.com>
+X-Mailer: b4 0.15.2
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1797222538; l=5901;
+ i=adamelkerkouri@protonmail.com; s=20261214; h=from:subject:message-id;
+ bh=RfS+Aulnz0W2h+ykcFPVD+j6bQI3DQXS+uAJvDYx3Vw=;
+ b=uG9wm14YW985MZaYlzOcuJucvReu0publM6kZhTiV5xB9zsSXjhddWUN+BoMHLzZUi3WX6OUS
+ cPk9r9apJ8vBFcTueB4orQLLjIU3p7y6b6VjuDf/pVEYpGnHHyqZJ36
+X-Developer-Key: i=adamelkerkouri@protonmail.com; a=ed25519;
+ pk=JJcwQpNXHVp0TYchOFfkloRHN1eYa1dhGinoWza9tjs=
+X-Endpoint-Received: by B4 Relay for adamelkerkouri@protonmail.com/20261214 with auth_id=1868
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-fuse_direct_read_iter() and fuse_direct_write_iter() don't advance
-iocb->ki_pos for an async kiocb. fuse_aio_complete() also calls
-->ki_complete() without updating it. The block layer and iomap advance
-ki_pos before completing a request.
+Replace the manual `unsafe impl`s of `transmute::{FromBytes, AsBytes}`
+with `zerocopy` derives, and switch callers to `ref_from_prefix()` and
+`mut_from_prefix()`. This lets the compiler check the layout instead of
+relying on `SAFETY` comments. No functional change intended.
 
-io_uring reads and writes at offset -1 take the new file position from
-ki_pos. On virtiofs with cache=never, two 4 KiB io_uring writes at the
-end of a 64 KiB file leave it at 68 KiB instead of 72 KiB. The second
-write lands on top of the first.
+Converted using Claude. I have reviewed and compiled, I have not
+runtime-tested.
 
-Advance ki_pos by the number of bytes transferred in both paths.
-
-I wrote this patch with help from an AI coding assistant (Claude Code),
-then reviewed and tested it.
-
-Fixes: bcba24ccdc82 ("fuse: enable asynchronous processing direct IO")
-Fixes: 23c94e1cdcbf ("fuse: Switch to using async direct IO for FOPEN_DIRECT_IO")
-Cc: stable@vger.kernel.org
-Signed-off-by: Samridh <samridh@modal.com>
+Suggested-by: Miguel Ojeda <ojeda@kernel.org>
+Link: https://github.com/Rust-for-Linux/linux/issues/1241
+Signed-off-by: Adam Elkerkouri <adamelkerkouri@protonmail.com>
 ---
-Hang Zhengyang's patch [1] fixes the io_uring side. Each patch applies
-without the other. This one alone fixes extending writes and the
-async_dio=0 path. Queued requests also need [1].
+ drivers/gpu/nova-core/firmware/fwsec.rs | 52 ++++++++++-----------------------
+ 1 file changed, 16 insertions(+), 36 deletions(-)
 
-I tested with a program that compares io_uring reads and writes at
-offset -1 with read(2) and write(2). On a libfuse passthrough with
-direct_io, 30 of 34 cases fail on mainline. With this patch alone none
-fail when async_dio is off and 22 fail when it is on. With this patch
-and [1] none fail, and the same holds on virtiofs.
-
-[1] https://lore.kernel.org/io-uring/20261206093438.2059689-1-hang.zhengyang1010@gmail.com/
----
- fs/fuse/file.c | 19 +++++++++++++++++--
- 1 file changed, 17 insertions(+), 2 deletions(-)
-
-diff --git a/fs/fuse/file.c b/fs/fuse/file.c
-index c64b2a8b5e04..7d55413b8bca 100644
---- a/fs/fuse/file.c
-+++ b/fs/fuse/file.c
-@@ -659,6 +659,17 @@ static ssize_t fuse_get_res_by_io(struct fuse_io_priv *io)
- 	return io->bytes < 0 ? io->size : io->bytes;
- }
- 
-+/*
-+ * The submitter doesn't advance ki_pos for a queued request, so do it here,
-+ * like the other direct I/O implementations do before ->ki_complete().
-+ */
-+static void fuse_aio_ki_complete(struct fuse_io_priv *io, ssize_t res)
-+{
-+	if (res > 0)
-+		io->iocb->ki_pos = io->offset + res;
-+	io->iocb->ki_complete(io->iocb, res);
-+}
+diff --git a/drivers/gpu/nova-core/firmware/fwsec.rs b/drivers/gpu/nova-core/firmware/fwsec.rs
+index db6aa0a70370..3c541aa2e427 100644
+--- a/drivers/gpu/nova-core/firmware/fwsec.rs
++++ b/drivers/gpu/nova-core/firmware/fwsec.rs
+@@ -21,10 +21,11 @@
+     },
+     num::casts::FromSafeCast,
+     prelude::*,
+-    transmute::{
+-        AsBytes,
+-        FromBytes, //
+-    },
++};
 +
- static void fuse_aio_invalidate_worker(struct work_struct *work)
- {
- 	struct fuse_io_priv *io = container_of(work, struct fuse_io_priv, work);
-@@ -668,7 +679,7 @@ static void fuse_aio_invalidate_worker(struct work_struct *work)
- 	pgoff_t end = (io->offset + res - 1) >> PAGE_SHIFT;
++use zerocopy_derive::{
++    Immutable,
++    KnownLayout, //
+ };
  
- 	invalidate_inode_pages2_range(mapping, start, end);
--	io->iocb->ki_complete(io->iocb, res);
-+	fuse_aio_ki_complete(io, res);
- 	kref_put(&io->refcnt, fuse_io_release);
+ use crate::{
+@@ -51,26 +52,22 @@
+ const NVFW_FALCON_APPIF_ID_DMEMMAPPER: u32 = 0x4;
+ 
+ #[repr(C)]
+-#[derive(Debug)]
++#[derive(Debug, FromBytes, KnownLayout, Immutable)]
+ struct FalconAppifHdrV1 {
+     version: u8,
+     header_size: u8,
+     entry_size: u8,
+     entry_count: u8,
  }
+-// SAFETY: Any byte sequence is valid for this struct.
+-unsafe impl FromBytes for FalconAppifHdrV1 {}
  
-@@ -728,7 +739,7 @@ static void fuse_aio_complete(struct fuse_io_priv *io, int err, ssize_t pos)
- 			return;
- 		}
+ #[repr(C, packed)]
+-#[derive(Debug)]
++#[derive(Debug, FromBytes, KnownLayout, Immutable)]
+ struct FalconAppifV1 {
+     id: u32,
+     dmem_base: u32,
+ }
+-// SAFETY: Any byte sequence is valid for this struct.
+-unsafe impl FromBytes for FalconAppifV1 {}
  
--		io->iocb->ki_complete(io->iocb, res);
-+		fuse_aio_ki_complete(io, res);
- 	}
+-#[derive(Debug)]
++#[derive(Debug, FromBytes, IntoBytes, KnownLayout)]
+ #[repr(C, packed)]
+ struct FalconAppifDmemmapperV3 {
+     signature: u32,
+@@ -91,12 +88,8 @@ struct FalconAppifDmemmapperV3 {
+     ucode_cmd_mask1: u32,
+     multi_tgt_tbl: u32,
+ }
+-// SAFETY: Any byte sequence is valid for this struct.
+-unsafe impl FromBytes for FalconAppifDmemmapperV3 {}
+-// SAFETY: This struct doesn't contain uninitialized bytes and doesn't have interior mutability.
+-unsafe impl AsBytes for FalconAppifDmemmapperV3 {}
  
- 	kref_put(&io->refcnt, fuse_io_release);
-@@ -1834,6 +1845,8 @@ static ssize_t fuse_direct_read_iter(struct kiocb *iocb, struct iov_iter *to)
+-#[derive(Debug)]
++#[derive(Debug, FromBytes, IntoBytes, KnownLayout)]
+ #[repr(C, packed)]
+ struct ReadVbios {
+     ver: u32,
+@@ -105,12 +98,8 @@ struct ReadVbios {
+     size: u32,
+     flags: u32,
+ }
+-// SAFETY: Any byte sequence is valid for this struct.
+-unsafe impl FromBytes for ReadVbios {}
+-// SAFETY: This struct doesn't contain uninitialized bytes and doesn't have interior mutability.
+-unsafe impl AsBytes for ReadVbios {}
  
- 	if (!is_sync_kiocb(iocb)) {
- 		res = __fuse_direct_IO(iocb, to, true);
-+		if (res > 0)
-+			iocb->ki_pos += res;
- 	} else {
- 		struct fuse_io_priv io = FUSE_IO_PRIV_SYNC(iocb);
+-#[derive(Debug)]
++#[derive(Debug, FromBytes, IntoBytes, KnownLayout)]
+ #[repr(C, packed)]
+ struct FrtsRegion {
+     ver: u32,
+@@ -119,22 +108,15 @@ struct FrtsRegion {
+     size: u32,
+     ftype: u32,
+ }
+-// SAFETY: Any byte sequence is valid for this struct.
+-unsafe impl FromBytes for FrtsRegion {}
+-// SAFETY: This struct doesn't contain uninitialized bytes and doesn't have interior mutability.
+-unsafe impl AsBytes for FrtsRegion {}
  
-@@ -1858,6 +1871,8 @@ static ssize_t fuse_direct_write_iter(struct kiocb *iocb, struct iov_iter *from)
- 		task_io_account_write(res);
- 		if (!is_sync_kiocb(iocb)) {
- 			res = __fuse_direct_IO(iocb, from, exclusive);
-+			if (res > 0)
-+				iocb->ki_pos = pos + res;
- 		} else {
- 			struct fuse_io_priv io = FUSE_IO_PRIV_SYNC(iocb);
+ const NVFW_FRTS_CMD_REGION_TYPE_FB: u32 = 2;
+ 
++#[derive(FromBytes, IntoBytes, KnownLayout)]
+ #[repr(C, packed)]
+ struct FrtsCmd {
+     read_vbios: ReadVbios,
+     frts_region: FrtsRegion,
+ }
+-// SAFETY: Any byte sequence is valid for this struct.
+-unsafe impl FromBytes for FrtsCmd {}
+-// SAFETY: This struct doesn't contain uninitialized bytes and doesn't have interior mutability.
+-unsafe impl AsBytes for FrtsCmd {}
+ 
+ const NVFW_FALCON_APPIF_DMEMMAPPER_CMD_FRTS: u32 = 0x15;
+ const NVFW_FALCON_APPIF_DMEMMAPPER_CMD_SB: u32 = 0x19;
+@@ -153,11 +135,9 @@ pub(crate) enum FwsecCommand {
+ 
+ /// A single signature that can be patched into a FWSEC image.
+ #[repr(transparent)]
++#[derive(FromBytes)]
+ pub(crate) struct Bcrt30Rsa3kSignature([u8; BCRT30_RSA3K_SIG_SIZE]);
+ 
+-/// SAFETY: A signature is just an array of bytes.
+-unsafe impl FromBytes for Bcrt30Rsa3kSignature {}
+-
+ impl From<[u8; BCRT30_RSA3K_SIG_SIZE]> for Bcrt30Rsa3kSignature {
+     fn from(sig: [u8; BCRT30_RSA3K_SIG_SIZE]) -> Self {
+         Self(sig)
+@@ -238,7 +218,7 @@ fn new_fwsec(bios: &Vbios, cmd: FwsecCommand) -> Result<Self> {
+ 
+         let hdr = ucode
+             .get(hdr_offset..)
+-            .and_then(FalconAppifHdrV1::from_bytes_prefix)
++            .and_then(|b| FalconAppifHdrV1::ref_from_prefix(b).ok())
+             .ok_or(EINVAL)?
+             .0;
+ 
+@@ -256,7 +236,7 @@ fn new_fwsec(bios: &Vbios, cmd: FwsecCommand) -> Result<Self> {
+ 
+             let app = ucode
+                 .get(entry_offset..)
+-                .and_then(FalconAppifV1::from_bytes_prefix)
++                .and_then(|b| FalconAppifV1::ref_from_prefix(b).ok())
+                 .ok_or(EINVAL)?
+                 .0;
+ 
+@@ -273,7 +253,7 @@ fn new_fwsec(bios: &Vbios, cmd: FwsecCommand) -> Result<Self> {
+ 
+             let dmem_mapper = ucode
+                 .get_mut(dmem_mapper_offset..)
+-                .and_then(FalconAppifDmemmapperV3::from_bytes_mut_prefix)
++                .and_then(|b| FalconAppifDmemmapperV3::mut_from_prefix(b).ok())
+                 .ok_or(EINVAL)?
+                 .0;
+ 
+@@ -291,7 +271,7 @@ fn new_fwsec(bios: &Vbios, cmd: FwsecCommand) -> Result<Self> {
+ 
+             let frts_cmd = ucode
+                 .get_mut(frts_cmd_offset..)
+-                .and_then(FrtsCmd::from_bytes_mut_prefix)
++                .and_then(|b| FrtsCmd::mut_from_prefix(b).ok())
+                 .ok_or(EINVAL)?
+                 .0;
  
 
 ---
-base-commit: a316cba8eb36442d3a7a9d077cae2ff0d23d5942
-change-id: 20261213-samridh-fuse-async-dio-pos-6110289a4fcf
+base-commit: dafa9218c3bfdef1d86111e4d2c298cb37a1aea3
+change-id: 20261213-nova-fwsec-zerocopy-fb1579cc238c
 
 Best regards,
 --  
-Samridh <samridh@modal.com>
+Adam Elkerkouri <adamelkerkouri@protonmail.com>
 
