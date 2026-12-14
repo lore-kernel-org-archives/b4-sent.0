@@ -1,112 +1,82 @@
-From: Bin Luo <luob87709@gmail.com>
-To: Alexander Aring <alex.aring@gmail.com>, 
- Stefan Schmidt <stefan@datenfreihafen.org>, 
- Miquel Raynal <miquel.raynal@bootlin.com>, 
- "David S. Miller" <davem@davemloft.net>, Eric Dumazet <edumazet@kernel.org>, 
- Jakub Kicinski <kuba@kernel.org>, Paolo Abeni <pabeni@redhat.com>
-Cc: Simon Horman <horms@kernel.org>, linux-wpan@vger.kernel.org, 
- netdev@vger.kernel.org, linux-kernel@vger.kernel.org
-Subject: [PATCH net] mac802154: disable beacon and scan work synchronously
- during teardown
-Date: Mon, 14 Dec 2026 17:17:00 +0800
-Message-ID: <20261214091700.500-1-luob87709@gmail.com>
-Content-Type: text/plain; charset="utf-8"
-Content-Transfer-Encoding: 8bit
+From: Minhang Zhang <sesame_h@qq.com>
+Subject: [PATCH v5 0/3] KVM: arm64: Require RAS support and fix guest
+ RAS/MTE state
+Date: Mon, 14 Dec 2026 17:22:35 +0800
+Message-Id: <20261214-kvmarm-resend-v2-20261208-v5-0-1c651d25174b@qq.com>
 MIME-Version: 1.0
-X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1797239820; l=3523;
- i=luob87709@gmail.com; h=from:subject:message-id;
- bh=/wFL8XZP8MwzKUD1SnqxigOJfJYcnuzSGn+TBJazg7M=;
- b=SUtJtKTwnYUCPzJzKSxLbay/flpgodoEEnn/VXK+Z6KDLnJjKhCp+uBL6FLkFvQ47gvC4+wHP
- wqKCL6BeHyyB25CUBS/D1sSG5wsI2JHBN8MduUrLnpVIlQS0PHY/9E4
-X-Developer-Key: i=luob87709@gmail.com; a=ed25519;
- pk=qac/JyfPpjPD91IsbcZY5AvHG2LdM5meIPeVzh4kuN0=
-X-Endpoint-Received: by B4 Relay for luob87709@gmail.com/default with auth_id=1739
+Content-Type: text/plain; charset="utf-8"
+Content-Transfer-Encoding: 7bit
+X-B4-Tracking: v=1; b=H4sIAFy1H2sC/43OQQ7CIBAF0KsY1mIACxRX3sO4oDBYYtoqGKJpe
+ nehiY1uGnd8GN6fEUUIHiI6bEYUIPnohz4Hvt0g0+r+AtjbnBEjTFBGanxNnQ4dDhChtzgxvLw
+ YUNw2lmjHOMr/bwGcf8726ZxzoyPgJujetEVMHJebMtn6+BjCa14isTL/6VMrfflMsOVC1I1VU
+ ih6vN93ZuhQKUv7v5l9Zpzj3ElnqCTqh6m+GErXmCozmoC0UmmhDVmYaZre5pPqQGcBAAA=
+X-Change-ID: 20261208-kvmarm-resend-v2-20261208-ce95dbd0af25
+To: Marc Zyngier <maz@kernel.org>, Oliver Upton <oupton@kernel.org>, 
+ Cornelia Huck <cohuck@redhat.com>
+Cc: Fuad Tabba <fuad.tabba@linux.dev>, Joey Gouly <joey.gouly@arm.com>, 
+ Steffen Eiden <seiden@linux.ibm.com>, 
+ Suzuki K Poulose <suzuki.poulose@arm.com>, 
+ Zenghui Yu <yuzenghui@huawei.com>, 
+ Catalin Marinas <catalin.marinas@arm.com>, Will Deacon <will@kernel.org>, 
+ Mark Rutland <mark.rutland@arm.com>, James Morse <james.morse@arm.com>, 
+ Ben Horgan <ben.horgan@arm.com>, linux-arm-kernel@lists.infradead.org, 
+ kvmarm@lists.linux.dev, stable@vger.kernel.org, 
+ Minhang Zhang <zhangminhang@kylinos.cn>
+X-Mailer: b4 0.14.3
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1797240159; l=2133;
+ i=sesame_h@qq.com; s=20261208-kvmarm-qq; h=from:subject:message-id;
+ bh=W123xVHuxngvkUszRWkFULosIq/qFXaVwucMSV5/71M=;
+ b=ac0XQYcO0G8OPnLo8vbcrxSCIZfhsGz9Q/hBb5ZPcgpHVbSlRfD3PQFwafFaPdA2xNIK764AF
+ n0ShiF52IqeCXOUr77VxYorqQFkTmqjcEzNK5zBPLUfTIksKbtuzWUC
+X-Developer-Key: i=sesame_h@qq.com; a=ed25519;
+ pk=3LJtvnpnyAoAfSPUlwnVpl5KvsgRTVX/LO+lD7i9MMU=
+X-Endpoint-Received: by B4 Relay for sesame_h@qq.com/20261208-kvmarm-qq with auth_id=1795
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-From: Bin Luo <luob87709@gmail.com>
+This series makes KVM select ARM64_RAS_EXTN, clears the guest's view
+of DISR_EL1 when RAS is hidden, and fixes ID_AA64PFR1_EL1 restore for
+VMs without MTE on hosts that lack asynchronous tag check faults.
 
-mac802154_stop_beacons_locked() uses cancel_delayed_work(), which does
-not wait for a currently running mac802154_beacon_worker().  While
-ieee802154_unregister_hw() holds RTNL in ieee802154_remove_interfaces(),
-an in-flight mac802154_beacon_worker() can be blocked waiting on RTNL
-inside mac802154_transmit_beacon().  Once ieee802154_unregister_hw()
-releases RTNL, the worker resumes and unconditionally re-arms
-local->beacon_work for local->beacon_interval.
+Changes since v4
+- Patch 1 adds a Fixes tag for the commit that gated the TEA and TERR
+  traps on ARM64_HAS_RAS_EXTN and links to the original report. Marc's
+  code and description are unchanged.
+- Patch 2 follows Marc's suggestion to skip VDISR_EL2 accesses for the
+  nVHE host and simplify the nested vSError checks. The Fixes tag now
+  points to 18fbc24707db, which introduced the state selection logic.
+- Patch 3 is unchanged apart from the Tested-by tag.
+- v4: https://lore.kernel.org/r/20261211-kvmarm-resend-v2-20261208-v4-0-a0e7d79a6ac0@qq.com
 
-Commit f89a03c1e1db ("mac802154: Cancel scan work synchronously during
-hardware teardown") added cancel_delayed_work_sync(&local->scan_work) to
-ieee802154_unregister_hw(), but missed local->beacon_work.  Because
-destroy_workqueue(local->mac_wq) does not cancel pending delayed-work
-timers, ieee802154_free_hw() then frees struct ieee802154_local while
-local->beacon_work.timer is still active, triggering:
+Thanks to Fuad for testing and reviewing v4. His tags are retained on
+patches 1 and 3. They are not carried over to patch 2 because its host
+path has changed. Guest runtime testing of the revised patch remains
+pending.
 
-  ODEBUG: free active (active state 0) object: ... object type: timer_list
-          hint: mac802154_beacon_worker+0x0/0x990
-  WARNING: lib/debugobjects.c:629 at debug_print_object+0x189/0x2a0
-  Call Trace:
-   debug_check_no_obj_freed+0x4b7/0x600
-   kfree+0x2db/0x530
-   device_release+0xc8/0x240
-   kobject_put+0x14d/0x280
-   hwsim_del_radio_nl+0x136/0x1d0
+The series was built for arch/arm64/kvm/ with ARM64_MTE enabled and
+disabled. Configuration checks confirmed that ARM64_RAS_EXTN is forced
+on when KVM is enabled and can remain disabled when KVM is disabled.
+Local tests using the extracted save and restore helpers with mock
+registers covered 2048 combinations, including host and guest contexts.
+v5 has not yet been run in a guest, and migration has not been tested.
+AI assistance was used for analysis and implementation.
 
-Use disable_delayed_work_sync() for both local->scan_work and
-local->beacon_work in ieee802154_unregister_hw() before destroying
-local->mac_wq, so neither delayed work can remain armed or be re-queued
-(including by a concurrently running mac802154_rx_mac_cmd_worker()).
-Also check mac802154_is_beaconing(local) before re-queueing in
-mac802154_beacon_worker() so stopping beacons does not schedule an extra
-delayed tick.
-
-Fixes: 3accf4762734 ("mac802154: Handle basic beaconing")
-Signed-off-by: Bin Luo <luob87709@gmail.com>
 ---
- net/mac802154/main.c | 3 ++-
- net/mac802154/scan.c | 8 +++++---
- 2 files changed, 7 insertions(+), 4 deletions(-)
+Marc Zyngier (1):
+      KVM: arm64: Mandate CONFIG_ARM64_RAS_EXTN for KVM support
 
-diff --git a/net/mac802154/main.c b/net/mac802154/main.c
-index ba6311e98c8b..4a065171aa96 100644
---- a/net/mac802154/main.c
-+++ b/net/mac802154/main.c
-@@ -285,7 +285,8 @@ void ieee802154_unregister_hw(struct ieee802154_hw *hw)
- 
- 	rtnl_unlock();
- 
--	cancel_delayed_work_sync(&local->scan_work);
-+	disable_delayed_work_sync(&local->scan_work);
-+	disable_delayed_work_sync(&local->beacon_work);
- 
- 	destroy_workqueue(local->mac_wq);
- 	destroy_workqueue(local->workqueue);
-diff --git a/net/mac802154/scan.c b/net/mac802154/scan.c
-index b590cfb70dac..63825abd19c4 100644
---- a/net/mac802154/scan.c
-+++ b/net/mac802154/scan.c
-@@ -434,8 +434,9 @@ void mac802154_beacon_worker(struct work_struct *work)
- 	/* Wait an arbitrary amount of time in case we cannot use the device */
- 	if (local->suspended || !ieee802154_sdata_running(sdata)) {
- 		rcu_read_unlock();
--		queue_delayed_work(local->mac_wq, &local->beacon_work,
--				   msecs_to_jiffies(1000));
-+		if (mac802154_is_beaconing(local))
-+			queue_delayed_work(local->mac_wq, &local->beacon_work,
-+					   msecs_to_jiffies(1000));
- 		netdev_put(sdata->dev, &dev_tracker);
- 		return;
- 	}
-@@ -451,7 +452,8 @@ void mac802154_beacon_worker(struct work_struct *work)
- 		dev_err(&sdata->dev->dev,
- 			"Beacon could not be transmitted (%d)\n", ret);
- 
--	if (interval < IEEE802154_ACTIVE_SCAN_DURATION)
-+	if (interval < IEEE802154_ACTIVE_SCAN_DURATION &&
-+	    mac802154_is_beaconing(local))
- 		queue_delayed_work(local->mac_wq, &local->beacon_work,
- 				   local->beacon_interval);
- 	netdev_put(sdata->dev, &dev_tracker);
+Minhang Zhang (2):
+      KVM: arm64: Clear the guest's view of DISR_EL1 when RAS is hidden
+      KVM: arm64: Only clamp MTE_frac when the VM has MTE
+
+ arch/arm64/kvm/Kconfig                     |  1 +
+ arch/arm64/kvm/hyp/include/hyp/sysreg-sr.h | 15 ++++++++-------
+ arch/arm64/kvm/sys_regs.c                  |  3 ++-
+ 3 files changed, 11 insertions(+), 8 deletions(-)
+---
+base-commit: fe6ff8d5d675c01793b9f051d16055dd4aa75244
+change-id: 20261208-kvmarm-resend-v2-20261208-ce95dbd0af25
+
+Best regards,
 -- 
-2.43.0
-
+Minhang Zhang <zhangminhang@kylinos.cn>
 
