@@ -1,10 +1,10 @@
 From: Han Gao <gaohan@iscas.ac.cn>
-Date: Mon, 14 Dec 2026 19:43:19 +0800
-Subject: [PATCH v5 11/12] riscv: defconfig: enable A210 support
+Date: Mon, 14 Dec 2026 19:43:20 +0800
+Subject: [PATCH v5 12/12] MAINTAINERS: add Zhihe A210
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261214-a210-scmi-v5-11-11697f355c38@iscas.ac.cn>
+Message-Id: <20261214-a210-scmi-v5-12-11697f355c38@iscas.ac.cn>
 References: <20261214-a210-scmi-v5-0-11697f355c38@iscas.ac.cn>
 In-Reply-To: <20261214-a210-scmi-v5-0-11697f355c38@iscas.ac.cn>
 To: Paul Walmsley <pjw@kernel.org>, Palmer Dabbelt <palmer@dabbelt.com>, 
@@ -28,83 +28,44 @@ Cc: linux-riscv@lists.infradead.org, linux-kernel@vger.kernel.org,
  linux-serial@vger.kernel.org, Han Gao <rabenda.cn@gmail.com>, 
  Han Gao <gaohan@iscas.ac.cn>
 X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1797248598; l=2127;
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1797248598; l=886;
  i=gaohan@iscas.ac.cn; s=20261021; h=from:subject:message-id;
- bh=WaVlv+/XxU+r5Hh46lmPVEE/dzLzvuuydE6IvD4gFl4=;
- b=FMLmQPUXXL3KtOD+AfxOpeHJDCpaNMSui6u6B/7SE01BXQ5BROOH9nSngLj7q0+jU4aaOGvl/
- pX6VycPUpowDNsdP/TvCJ1LurSP2pqT//R2A9fjPuAD4GmAdobUwH1f
+ bh=m+pWoA44YGXjADSfqBD8rsIh/FHF9lxW1mKFZFony+0=;
+ b=UB8XopYMZqK4nX4WlocCntmbeN4Lo8x11i4V5ynlCV11OV8/p8ZIqA2WBmojZAj6HJCyxlhlo
+ ngvkOHeN6piDca9d7t8QOqZJONtTuy1ZbIytBjzlm0/yFdFOFkIIJBG
 X-Developer-Key: i=gaohan@iscas.ac.cn; a=ed25519;
  pk=J8WHEK3filS86QaCaIHDGafqhxKyQ4K7+vFgRirTIiY=
 X-Endpoint-Received: by B4 Relay for gaohan@iscas.ac.cn/20261021 with auth_id=1262
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-Enable the A210 pinctrl and mailbox drivers, SCMI and the SCMI clock
-driver. The SCMI mailbox transport and reset driver follow SCMI by
-default.
-
-The A210 has 10 UARTs. With the default of 4, UARTs beyond the 4th
-don't get a fixed ttyS index and end up in whatever slot is free. Set
-SERIAL_8250_NR_UARTS and SERIAL_8250_RUNTIME_UARTS to 10 to keep the
-index stable.
+Add Zhiguo Zhu and Han Gao as A210 maintainers.
 
 Signed-off-by: Han Gao <gaohan@iscas.ac.cn>
 ---
- arch/riscv/configs/defconfig | 7 +++++++
- 1 file changed, 7 insertions(+)
+ MAINTAINERS | 10 ++++++++++
+ 1 file changed, 10 insertions(+)
 
-diff --git a/arch/riscv/configs/defconfig b/arch/riscv/configs/defconfig
-index 383fdd07a99f..05c7e64bfd38 100644
---- a/arch/riscv/configs/defconfig
-+++ b/arch/riscv/configs/defconfig
-@@ -34,6 +34,7 @@ CONFIG_ARCH_SUNXI=y
- CONFIG_ARCH_TENSTORRENT=y
- CONFIG_ARCH_THEAD=y
- CONFIG_ARCH_ULTRARISC=y
-+CONFIG_ARCH_ZHIHE=y
- CONFIG_ARCH_VIRT=y
- CONFIG_ARCH_CANAAN=y
- CONFIG_SMP=y
-@@ -112,6 +113,7 @@ CONFIG_PCIE_STARFIVE_HOST=m
- CONFIG_DEVTMPFS=y
- CONFIG_DEVTMPFS_MOUNT=y
- CONFIG_SIFIVE_CCACHE=y
-+CONFIG_ARM_SCMI_PROTOCOL=y
- CONFIG_MTD=y
- CONFIG_MTD_BLOCK=y
- CONFIG_MTD_CFI=y
-@@ -150,6 +152,8 @@ CONFIG_KEYBOARD_GPIO=y
- CONFIG_KEYBOARD_SUN4I_LRADC=m
- CONFIG_SERIAL_8250=y
- CONFIG_SERIAL_8250_CONSOLE=y
-+CONFIG_SERIAL_8250_NR_UARTS=10
-+CONFIG_SERIAL_8250_RUNTIME_UARTS=10
- CONFIG_SERIAL_8250_DW=y
- CONFIG_SERIAL_OF_PLATFORM=y
- CONFIG_SERIAL_EARLYCON_RISCV_SBI=y
-@@ -169,6 +173,7 @@ CONFIG_SPI_SIFIVE=y
- CONFIG_SPI_SUN6I=y
- # CONFIG_PTP_1588_CLOCK is not set
- CONFIG_PINCTRL_TH1520=y
-+CONFIG_PINCTRL_ZHIHE_A210=y
- CONFIG_PINCTRL_SOPHGO_CV1800B=y
- CONFIG_PINCTRL_SOPHGO_CV1812H=y
- CONFIG_PINCTRL_SOPHGO_SG2000=y
-@@ -257,6 +262,7 @@ CONFIG_VIRTIO_PCI=y
- CONFIG_VIRTIO_BALLOON=y
- CONFIG_VIRTIO_INPUT=y
- CONFIG_VIRTIO_MMIO=y
-+CONFIG_COMMON_CLK_SCMI=y
- CONFIG_CLK_SOPHGO_CV1800=y
- CONFIG_CLK_SOPHGO_SG2042_PLL=y
- CONFIG_CLK_SOPHGO_SG2042_CLKGEN=y
-@@ -264,6 +270,7 @@ CONFIG_CLK_SOPHGO_SG2042_RPGATE=y
- CONFIG_SPACEMIT_K1_CCU=y
- CONFIG_SPACEMIT_K3_CCU=y
- CONFIG_SUN8I_DE2_CCU=m
-+CONFIG_THEAD_TH1520_MBOX=y
- CONFIG_SUN50I_IOMMU=y
- CONFIG_RPMSG_CHAR=y
- CONFIG_RPMSG_CTRL=y
+diff --git a/MAINTAINERS b/MAINTAINERS
+index 38fdab4554c6..7472f7c9dd27 100644
+--- a/MAINTAINERS
++++ b/MAINTAINERS
+@@ -30897,6 +30897,16 @@ L:	linux-kernel@vger.kernel.org
+ S:	Maintained
+ F:	arch/x86/kernel/cpu/zhaoxin.c
+ 
++ZHIHE A210 SOC SUPPORT
++M:	Zhiguo Zhu <zhiguo.zhu@linux.alibaba.com>
++M:	Han Gao <gaohan@iscas.ac.cn>
++L:	linux-riscv@lists.infradead.org
++S:	Maintained
++F:	Documentation/devicetree/bindings/pinctrl/zhihe,a210-pinctrl.yaml
++F:	Documentation/devicetree/bindings/riscv/zhihe.yaml
++F:	arch/riscv/boot/dts/zhihe/
++F:	drivers/pinctrl/pinctrl-zhihe-a210.c
++
+ ZONED BLOCK DEVICE (BLOCK LAYER)
+ M:	Damien Le Moal <dlemoal@kernel.org>
+ L:	linux-block@vger.kernel.org
 
 -- 
 2.55.0
