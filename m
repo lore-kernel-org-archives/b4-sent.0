@@ -1,127 +1,165 @@
-From: Devon Openheim <devopenm@proton.me>
-Date: Mon, 14 Dec 2026 14:51:24 +0100
-Subject: [PATCH v2] drm/msm/mdp5: clear stale CTL staging on disable and
- flush before enable
+From: =?utf-8?q?Tom=C3=A1s_Senart?= <ts@perfloop.ai>
+Date: Mon, 14 Dec 2026 16:55:50 +0100
+Subject: [PATCH] io_uring/waitid: don't copy siginfo on cancellation
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
-Content-Transfer-Encoding: 7bit
-Message-Id: <20261214-b4-mdp5-ctl-clear-v2-1-315aafa80a13@proton.me>
-X-B4-Tracking: v=1; b=H4sIAAAAAAAC/32Oyw6CMBBFf4V07RBailVX/odh0ccoNdCStjYaw
- r9Lce/y3LlzZhYSMViM5FItJGC20Xq3ATtURA/SPRCs2Ziwhh0poxwUh8nMHeg0gh5RBpBN2xl
- DNWVMkW1vDni37915638cX+qJOhVRaSgZEVSQTg8lyqLmELSAkpf5YGPy4bM/lWnx/LufKVAwV
- LRMnJtTx9V1Dj55V09I+nVdv2NAIxjkAAAA
-X-Change-ID: 20261214-b4-mdp5-ctl-clear-a035dd1c122b
-To: Rob Clark <robin.clark@oss.qualcomm.com>, 
- Dmitry Baryshkov <lumag@kernel.org>, 
- Abhinav Kumar <abhinav.kumar@linux.dev>, 
- Jessica Zhang <jesszhan0024@gmail.com>, Sean Paul <sean@poorly.run>, 
- Marijn Suijten <marijn.suijten@somainline.org>, 
- David Airlie <airlied@gmail.com>, Simona Vetter <simona@ffwll.ch>
-Cc: linux-arm-msm@vger.kernel.org, dri-devel@lists.freedesktop.org, 
- freedreno@lists.freedesktop.org, Devon Openheim <devopenm@proton.me>
+Content-Transfer-Encoding: 8bit
+Message-Id: <20261214-byhh-waitid-cancel-siginfo-v1-1-bea5e2d32ee4@perfloop.ai>
+X-B4-Tracking: v=1; b=H4sIAAAAAAAA/yXMQQ7CIBCF4as0s3YSQbTGq5gugE7LGAOGQa1pe
+ ndBl//Ly7eCUGYSuHQrZHqxcIo11K4DH2ycCXmsDXqvT0org+4TAr4tFx7R2+jpjsIzxylh3yt
+ P2lhzPhyhAo9MEy8//Dr8W57uRr40sT2cFUKXKxPaNKWMkZYC2/YFPqmnd5kAAAA=
+X-Change-ID: 20261214-byhh-waitid-cancel-siginfo-771ce24a4835
+To: Jens Axboe <axboe@kernel.dk>
+Cc: io-uring@vger.kernel.org, linux-kernel@vger.kernel.org, 
+ stable@vger.kernel.org, =?utf-8?q?Tom=C3=A1s_Senart?= <tsenart@gmail.com>
 X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1797256283; l=4202;
- i=devopenm@proton.me; s=20261208; h=from:subject:message-id;
- bh=23NnND6O4y4jxf5e3bceZJdE7cVdX4acaJ3qzleStVM=;
- b=Jch4PIw5hLxmiq7ip7RgtLd4eiD4AUSc3hx4hpUMQEyln5a43ZmWAQUuRbD05EZnyJyIRgDN8
- jwXR2QwfXejCj5fobLdAXhZK0MA1J6hz4DVOV4PlWYZ0M/qdC2xrIP+
-X-Developer-Key: i=devopenm@proton.me; a=ed25519;
- pk=5QN9wX/PLHcvwrRZJtOUPxIcu+sgtgwwMGDIbYnlbeM=
-X-Endpoint-Received: by B4 Relay for devopenm@proton.me/20261208 with auth_id=1792
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1797263749; l=5098;
+ i=ts@perfloop.ai; s=linux-zswap-send; h=from:subject:message-id;
+ bh=iu4u6NJJGecpgvJfXJdNmOXHQvUGYM0pLip1KrbYlkY=;
+ b=UtrmGdpQbqxc8trjKFa/oAhnYGOObeUxRXCKTXHsAQLuq6Nsjpzg1o9U2IjiLqpS/FvVM2mP2
+ C8JhDy5pRwVD/GXRZSBJmvn8hrH2PSw+mll/tllql728PU45Ar4JQh9
+X-Developer-Key: i=ts@perfloop.ai; a=ed25519;
+ pk=b+DBayzsW8pO9vRMlsrjlegfP4eogiqFEXM4mEKusH8=
+X-Endpoint-Received: by B4 Relay for ts@perfloop.ai/linux-zswap-send with auth_id=1492
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-When waking a video-mode CRTC from DPMS off, mdp5_vid_encoder_enable()
-starts the interface timing engine before drm_atomic_helper_commit_planes()
-updates the SSPP source address and flushes the new framebuffer. If the
-CTL layer staging registers still reference the previous SSPP whose
-framebuffer IOVA was unpinned while blanked, Frame 0 triggers a burst of
-SMMU context faults followed by an interface underrun (0x04000000).
+From: Tomás Senart <tsenart@gmail.com>
 
-Clear CTL layer staging to border-out in mdp5_crtc_atomic_disable()
-before pm_runtime_put_sync() so stale SSPP references are cleared when
-disabling the CRTC rather than overwriting freshly staged planes in
-mdp5_crtc_atomic_enable(). Also call mdp5_ctl_commit(..., true) before
-enabling REG_MDP5_INTF_TIMING_ENGINE_EN in mdp5_vid_encoder_enable() so
-the flushed pipeline state takes effect before Frame 0 scanout begins.
+When an io_uring fd is shared across processes with separate address
+spaces (for example via fork(), SCM_RIGHTS, or pidfd_getfd()), canceling
+another process's armed IORING_OP_WAITID request with a non-NULL infop
+pointer via IORING_OP_ASYNC_CANCEL or IORING_REGISTER_SYNC_CANCEL writes
+24 zero bytes to the submitter's infop virtual address inside the
+canceling process's own address space.
 
-Signed-off-by: Devon Openheim <devopenm@proton.me>
+io_waitid_cancel() calls io_cancel_remove() with io_waitid_cancel_cb(),
+which invokes __io_waitid_cancel(req, true) -> io_waitid_complete(req,
+-ECANCELED, true) -> io_waitid_finish() -> io_waitid_copy_si(). That
+writes six zeroed 32-bit siginfo fields to iw->infop in current->mm (the
+canceling process, not req->tctx->task), and __io_waitid_cancel() then
+immediately queues -ECANCELED via io_req_queue_tw_complete(), discarding
+even any -EFAULT.
+
+Skip io_waitid_finish() in io_waitid_complete() whenever ret ==
+-ECANCELED and free the request state via io_waitid_free() instead. This
+matches the existing no-copy cancellation paths in io_waitid_cb()
+(tw.cancel) and ring teardown (NULL tctx), removes the now-redundant
+copy_si parameter and cancel callback wrappers, and leaves normal
+completions unchanged since __do_wait() never returns -ECANCELED.
+
+Verified with scripts/checkpatch.pl --strict, W=1 builds on x86_64 SMP
+and UP configs, and a paired QEMU test covering cross-process
+SYNC_CANCEL and ASYNC_CANCEL cases alongside normal waitid controls (a
+reproducer is available privately to maintainers on request).
+
+Fixes: f31ecf671ddc ("io_uring: add IORING_OP_WAITID support")
+Cc: stable@vger.kernel.org
+Assisted-by: Perfloop
+Signed-off-by: Tomás Senart <tsenart@gmail.com>
 ---
-Changes in v2:
-- Move CTL border-out staging clear and flush from mdp5_crtc_atomic_enable()
-  to mdp5_crtc_atomic_disable() before pm_runtime_put_sync() so modeset+plane
-  commits do not have freshly staged planes overwritten.
-- Flush mdp5_ctl_commit(..., true) in mdp5_vid_encoder_enable() before
-  enabling REG_MDP5_INTF_TIMING_ENGINE_EN so Frame 0 sees the flushed
-  pipeline state.
-- Link to v1: https://patch.msgid.link/20261214-b4-mdp5-ctl-clear-v1-1-d1732790854b@proton.me
+ io_uring/waitid.c | 28 +++++++++-------------------
+ 1 file changed, 9 insertions(+), 19 deletions(-)
 
-To: Rob Clark <robin.clark@oss.qualcomm.com>
-To: Dmitry Baryshkov <lumag@kernel.org>
-To: Abhinav Kumar <abhinav.kumar@linux.dev>
-To: Jessica Zhang <jesszhan0024@gmail.com>
-To: Sean Paul <sean@poorly.run>
-To: Marijn Suijten <marijn.suijten@somainline.org>
-To: David Airlie <airlied@gmail.com>
-To: Simona Vetter <simona@ffwll.ch>
-Cc: linux-arm-msm@vger.kernel.org
-Cc: dri-devel@lists.freedesktop.org
-Cc: freedreno@lists.freedesktop.org
----
- drivers/gpu/drm/msm/disp/mdp5/mdp5_crtc.c    | 18 ++++++++++++++++++
- drivers/gpu/drm/msm/disp/mdp5/mdp5_encoder.c |  2 +-
- 2 files changed, 19 insertions(+), 1 deletion(-)
-
-diff --git a/drivers/gpu/drm/msm/disp/mdp5/mdp5_crtc.c b/drivers/gpu/drm/msm/disp/mdp5/mdp5_crtc.c
-index 1e1fff373..a5c6b7547 100644
---- a/drivers/gpu/drm/msm/disp/mdp5/mdp5_crtc.c
-+++ b/drivers/gpu/drm/msm/disp/mdp5/mdp5_crtc.c
-@@ -505,6 +505,24 @@ static void mdp5_crtc_atomic_disable(struct drm_crtc *crtc,
- 		mdp_irq_unregister(&mdp5_kms->base, &mdp5_crtc->pp_done);
+diff --git a/io_uring/waitid.c b/io_uring/waitid.c
+index 6e3c39729..7ebf73053 100644
+--- a/io_uring/waitid.c
++++ b/io_uring/waitid.c
+@@ -126,7 +126,7 @@ static void io_waitid_remove_wq(struct io_kiocb *req)
+ 	}
+ }
  
- 	mdp_irq_unregister(&mdp5_kms->base, &mdp5_crtc->err);
-+
-+	/*
-+	 * Clear CTL layer staging to border-out while the CRTC is disabled
-+	 * so a subsequent DPMS wake cannot fetch from a previously unpinned
-+	 * framebuffer IOVA before new planes are staged.
-+	 */
-+	if (mdp5_cstate->ctl && mdp5_cstate->pipeline.mixer) {
-+		u32 flush_mask = mdp_ctl_flush_mask_lm(mdp5_cstate->pipeline.mixer->lm);
-+
-+		if (mdp5_cstate->pipeline.r_mixer)
-+			flush_mask |= mdp_ctl_flush_mask_lm(mdp5_cstate->pipeline.r_mixer->lm);
-+
-+		mdp5_ctl_blend(mdp5_cstate->ctl, &mdp5_cstate->pipeline,
-+			       NULL, NULL, 0, MDP5_CTL_BLEND_OP_FLAG_BORDER_OUT);
-+		mdp5_ctl_commit(mdp5_cstate->ctl, &mdp5_cstate->pipeline,
-+				flush_mask, true);
-+	}
-+
- 	pm_runtime_put_sync(dev);
+-static void io_waitid_complete(struct io_kiocb *req, int ret, bool copy_si)
++static void io_waitid_complete(struct io_kiocb *req, int ret)
+ {
+ 	struct io_waitid *iw = io_kiocb_to_cmd(req, struct io_waitid);
  
- 	if (crtc->state->event && !crtc->state->active) {
-diff --git a/drivers/gpu/drm/msm/disp/mdp5/mdp5_encoder.c b/drivers/gpu/drm/msm/disp/mdp5/mdp5_encoder.c
-index eaba3b2d7..1a93c5400 100644
---- a/drivers/gpu/drm/msm/disp/mdp5/mdp5_encoder.c
-+++ b/drivers/gpu/drm/msm/disp/mdp5/mdp5_encoder.c
-@@ -164,10 +164,10 @@ static void mdp5_vid_encoder_enable(struct drm_encoder *encoder)
- 	if (WARN_ON(mdp5_encoder->enabled))
+@@ -138,7 +138,7 @@ static void io_waitid_complete(struct io_kiocb *req, int ret, bool copy_si)
+ 	hlist_del_init(&req->hash_node);
+ 	io_waitid_remove_wq(req);
+ 
+-	if (copy_si)
++	if (ret != -ECANCELED)
+ 		ret = io_waitid_finish(req, ret);
+ 	else
+ 		io_waitid_free(req);
+@@ -147,7 +147,7 @@ static void io_waitid_complete(struct io_kiocb *req, int ret, bool copy_si)
+ 	io_req_set_res(req, ret, 0);
+ }
+ 
+-static bool __io_waitid_cancel(struct io_kiocb *req, bool copy_si)
++static bool __io_waitid_cancel(struct io_kiocb *req)
+ {
+ 	struct io_waitid *iw = io_kiocb_to_cmd(req, struct io_waitid);
+ 
+@@ -166,32 +166,22 @@ static bool __io_waitid_cancel(struct io_kiocb *req, bool copy_si)
+ 	if (atomic_fetch_inc(&iw->refs) & IO_WAITID_REF_MASK)
+ 		return false;
+ 
+-	io_waitid_complete(req, -ECANCELED, copy_si);
++	io_waitid_complete(req, -ECANCELED);
+ 	io_req_queue_tw_complete(req, -ECANCELED);
+ 	return true;
+ }
+ 
+-static bool io_waitid_cancel_cb(struct io_kiocb *req)
+-{
+-	return __io_waitid_cancel(req, true);
+-}
+-
+-static bool io_waitid_cancel_nocopy_cb(struct io_kiocb *req)
+-{
+-	return __io_waitid_cancel(req, false);
+-}
+-
+ int io_waitid_cancel(struct io_ring_ctx *ctx, struct io_cancel_data *cd,
+ 		     unsigned int issue_flags)
+ {
+-	return io_cancel_remove(ctx, cd, issue_flags, &ctx->waitid_list, io_waitid_cancel_cb);
++	return io_cancel_remove(ctx, cd, issue_flags, &ctx->waitid_list, __io_waitid_cancel);
+ }
+ 
+ bool io_waitid_remove_all(struct io_ring_ctx *ctx, struct io_uring_task *tctx,
+ 			  bool cancel_all)
+ {
+ 	return io_cancel_remove_all(ctx, tctx, &ctx->waitid_list, cancel_all,
+-				       tctx ? io_waitid_cancel_cb : io_waitid_cancel_nocopy_cb);
++				    __io_waitid_cancel);
+ }
+ 
+ static inline bool io_waitid_drop_issue_ref(struct io_kiocb *req)
+@@ -221,7 +211,7 @@ static void io_waitid_cb(struct io_tw_req tw_req, io_tw_token_t tw)
+ 
+ 	io_tw_lock(ctx, tw);
+ 	if (unlikely(tw.cancel)) {
+-		io_waitid_complete(req, -ECANCELED, false);
++		io_waitid_complete(req, -ECANCELED);
+ 		io_req_task_complete(tw_req, tw);
  		return;
+ 	}
+@@ -252,7 +242,7 @@ static void io_waitid_cb(struct io_tw_req tw_req, io_tw_token_t tw)
+ 		}
+ 	}
  
-+	mdp5_ctl_commit(ctl, pipeline, mdp_ctl_flush_mask_encoder(intf), true);
- 	spin_lock_irqsave(&mdp5_encoder->intf_lock, flags);
- 	mdp5_write(mdp5_kms, REG_MDP5_INTF_TIMING_ENGINE_EN(intfn), 1);
- 	spin_unlock_irqrestore(&mdp5_encoder->intf_lock, flags);
--	mdp5_ctl_commit(ctl, pipeline, mdp_ctl_flush_mask_encoder(intf), true);
+-	io_waitid_complete(req, ret, true);
++	io_waitid_complete(req, ret);
+ 	io_req_task_complete(tw_req, tw);
+ }
  
- 	mdp5_ctl_set_encoder_state(ctl, pipeline, true);
- 
+@@ -354,7 +344,7 @@ int io_waitid(struct io_kiocb *req, unsigned int issue_flags)
+ 		 */
+ 		if (!io_waitid_drop_issue_ref(req)) {
+ 			if (io_wq_cancel_seen(req, issue_flags))
+-				__io_waitid_cancel(req, true);
++				__io_waitid_cancel(req);
+ 			io_ring_submit_unlock(ctx, issue_flags);
+ 			return IOU_ISSUE_SKIP_COMPLETE;
+ 		}
 
 ---
-base-commit: c7e6e95444f8ce006354c276220cbcf1948d086a
-change-id: 20261214-b4-mdp5-ctl-clear-a035dd1c122b
+base-commit: c75841263e0cb922c363806750f22f962f2aa123
+change-id: 20261214-byhh-waitid-cancel-siginfo-771ce24a4835
 
 Best regards,
 --  
-Devon Openheim <devopenm@proton.me>
+Tomás Senart <ts@perfloop.ai>
 
