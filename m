@@ -1,11 +1,11 @@
 From: Rajan Yadav <rajanyadav0307@gmail.com>
-Date: Mon, 14 Dec 2026 10:47:07 -0600
-Subject: [PATCH v2 1/2] usb: musb: sunxi: Unregister the generic PHY after
- dropping its reference
+Date: Mon, 14 Dec 2026 10:47:08 -0600
+Subject: [PATCH v2 2/2] usb: musb: sunxi: Unregister the extcon notifier in
+ sunxi_musb_exit()
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261214-musb-sunxi-unbind-v2-1-a763be8ed68b@gmail.com>
+Message-Id: <20261214-musb-sunxi-unbind-v2-2-a763be8ed68b@gmail.com>
 References: <20261214-musb-sunxi-unbind-v2-0-a763be8ed68b@gmail.com>
 In-Reply-To: <20261214-musb-sunxi-unbind-v2-0-a763be8ed68b@gmail.com>
 To: Bin Liu <b-liu@ti.com>, Greg Kroah-Hartman <gregkh@linuxfoundation.org>, 
@@ -17,113 +17,106 @@ Cc: regressions@lists.linux.dev, Zijun Hu <zijun.hu@oss.qualcomm.com>,
  linux-sunxi@lists.linux.dev, linux-kernel@vger.kernel.org, 
  Rajan Yadav <rajanyadav0307@gmail.com>, stable@vger.kernel.org
 X-Mailer: b4 0.15.2
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1797266827; l=3359;
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1797266827; l=3447;
  i=rajanyadav0307@gmail.com; s=20261103; h=from:subject:message-id;
- bh=uN4O6mxA8VsX8VjBquiAGvrEEkO9tyzr9ao2TZSzS10=;
- b=3m7JNarSNxMxON67LXTQHt4nl561trQ80Cv+VG+kN4/XAWeAHucy+uctYCIJbCxSwqer7I5Pm
- rjKRXdLs0tSBhIQsgJxgFtV9QUhGe/pmOv7CLQSXgdk9IwUHJCqhENP
+ bh=nLFlkUmfX1mFCGE1rMH6Wqh+aZyYq8Us+RYkjSnrtTQ=;
+ b=iowPo/XoldL1+JAkDKHg3u8cZJCM+2lDv7+4KyoJiIGF6Hs2ytuUwCJs09piTzwl0dFa1UgVy
+ F4G6F9N1GTMATJpK+WEVZaDKRJRXDYOXjbwKytyXvfsz91kRB6XQoRX
 X-Developer-Key: i=rajanyadav0307@gmail.com; a=ed25519;
  pk=4ZPeiP5qrv2b44q/Obxi2koUS70Q6npbttJnpUoTlgg=
 X-Endpoint-Received: by B4 Relay for rajanyadav0307@gmail.com/20261103 with auth_id=1391
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-Unbinding musb-sunxi gives a use-after-free (v7.4-rc1, KickPi K5C):
+Binding the musb-hdrc child again after an unbind fails (v7.4-rc1,
+KickPi K5C):
 
-  BUG: KASAN: slab-use-after-free in devm_usb_phy_release+0x2c/0x68
-  Freed by task 329: ... usb_phy_generic_unregister+0x10/0x1c
-                         sunxi_musb_remove+0x44/0x54
-  Unable to handle kernel NULL pointer dereference at virtual address 0000000000000010
+  notifier callback sunxi_musb_host_notifier already registered
+  musb-hdrc musb-hdrc.1.auto: error -EEXIST: musb_init_controller failed
 
-remove() unregisters the generic PHY before devres drops the
-devm_usb_get_phy() reference, so usb_put_phy() reads freed memory. The
-probe error paths do the same. The reference can't be dropped in exit()
-instead; see commit 498dbd9aea20 ("usb: musb: sunxi: Fix accessing an
-released usb phy").
+sunxi_musb_init() runs on every child bind, but it registers the extcon
+notifier with devm on the glue device, so the notifier is never
+unregistered when the child unbinds. While it stays registered, an event
+can also queue glue->work after sunxi_musb_exit() has cancelled it.
 
-Let devres unregister the PHY, and add that action before
-devm_usb_get_phy(), so the reference is dropped first.
+Unregister the notifier in sunxi_musb_exit() and on the init error path,
+before cancel_work_sync(). The error path also cancels the work, because
+an event before a failing phy_init() can queue it, and glue may be freed
+before it runs.
 
-Tested with KASAN on the K5C: 11 unbind/bind cycles, no report. The
-probe error paths were not tested.
+Tested with KASAN on the K5C, on top of the previous patch: three child
+unbind/bind cycles, no warning and no report. With a test-only hook that
+forces the error path, KASAN reports a use-after-free in sunxi_musb_work
+without the cancel, and nothing with it. This patch was not tested
+without the previous patch.
 
-Fixes: 498dbd9aea20 ("usb: musb: sunxi: Fix accessing an released usb phy")
+Fixes: bb1d1ce8c74e ("usb: musb: sunxi: Uses the resource-managed extcon API when registering extcon notifier")
 Cc: stable@vger.kernel.org
 Signed-off-by: Rajan Yadav <rajanyadav0307@gmail.com>
 ---
 Changes in v2:
-- Rewrote the message and moved the AI note here; the code is unchanged.
+- Cancel glue->work on the sunxi_musb_init() error path too (Sashiko).
+- Reworded the comment in sunxi_musb_exit().
+- Rewrote the message and moved the AI note here.
 
 I used Claude Code (Anthropic, Opus 5.5) on this patch.
 It found the cause, wrote the fix and the tests.
 I reviewed the code and ran the tests on my K5C.
 ---
- drivers/usb/musb/sunxi.c | 25 +++++++++++++++++--------
- 1 file changed, 17 insertions(+), 8 deletions(-)
+ drivers/usb/musb/sunxi.c | 22 ++++++++++++++++++----
+ 1 file changed, 18 insertions(+), 4 deletions(-)
 
 diff --git a/drivers/usb/musb/sunxi.c b/drivers/usb/musb/sunxi.c
-index a17b1c150626..285bb7d510a7 100644
+index 285bb7d510a7..0f6eac9a159c 100644
 --- a/drivers/usb/musb/sunxi.c
 +++ b/drivers/usb/musb/sunxi.c
-@@ -674,6 +674,11 @@ static const struct musb_hdrc_config sunxi_musb_hdrc_config_4eps = {
- 	.ram_bits	= SUNXI_MUSB_RAM_BITS,
- };
+@@ -246,15 +246,19 @@ static int sunxi_musb_init(struct musb *musb)
  
-+static void sunxi_musb_unregister_usb_phy(void *usb_phy)
-+{
-+	usb_phy_generic_unregister(usb_phy);
-+}
-+
- static int sunxi_musb_probe(struct platform_device *pdev)
- {
- 	struct musb_hdrc_platform_data	pdata;
-@@ -768,11 +773,21 @@ static int sunxi_musb_probe(struct platform_device *pdev)
- 		return PTR_ERR(glue->usb_phy);
- 	}
+ 	writeb(SUNXI_MUSB_VEND0_PIO_MODE, musb->mregs + SUNXI_MUSB_VEND0);
  
+-	/* Register notifier before calling phy_init() */
+-	ret = devm_extcon_register_notifier(glue->dev, glue->extcon,
+-					EXTCON_USB_HOST, &glue->host_nb);
 +	/*
-+	 * Registered before devm_usb_get_phy(), so that devres drops the
-+	 * reference to the PHY before the PHY device is unregistered.
++	 * Register notifier before calling phy_init(). It is unregistered in
++	 * sunxi_musb_exit(), as this runs again each time the musb-hdrc child
++	 * is bound.
 +	 */
-+	ret = devm_add_action_or_reset(&pdev->dev,
-+				       sunxi_musb_unregister_usb_phy,
-+				       glue->usb_phy);
-+	if (ret)
-+		return ret;
-+
- 	glue->xceiv = devm_usb_get_phy(&pdev->dev, USB_PHY_TYPE_USB2);
- 	if (IS_ERR(glue->xceiv)) {
- 		ret = PTR_ERR(glue->xceiv);
- 		dev_err(&pdev->dev, "Error getting usb-phy %d\n", ret);
--		goto err_unregister_usb_phy;
-+		return ret;
- 	}
++	ret = extcon_register_notifier(glue->extcon, EXTCON_USB_HOST,
++				       &glue->host_nb);
+ 	if (ret)
+ 		goto error_reset_assert;
  
- 	platform_set_drvdata(pdev, glue);
-@@ -792,23 +807,17 @@ static int sunxi_musb_probe(struct platform_device *pdev)
- 	if (IS_ERR(glue->musb_pdev)) {
- 		ret = PTR_ERR(glue->musb_pdev);
- 		dev_err(&pdev->dev, "Error registering musb dev: %d\n", ret);
--		goto err_unregister_usb_phy;
-+		return ret;
- 	}
+ 	ret = phy_init(glue->phy);
+ 	if (ret)
+-		goto error_reset_assert;
++		goto error_unregister_notifier;
+ 
+ 	musb->isr = sunxi_musb_interrupt;
+ 
+@@ -263,6 +267,10 @@ static int sunxi_musb_init(struct musb *musb)
  
  	return 0;
--
--err_unregister_usb_phy:
--	usb_phy_generic_unregister(glue->usb_phy);
--	return ret;
- }
  
- static void sunxi_musb_remove(struct platform_device *pdev)
- {
- 	struct sunxi_glue *glue = platform_get_drvdata(pdev);
--	struct platform_device *usb_phy = glue->usb_phy;
++error_unregister_notifier:
++	extcon_unregister_notifier(glue->extcon, EXTCON_USB_HOST,
++				   &glue->host_nb);
++	cancel_work_sync(&glue->work);
+ error_reset_assert:
+ 	if (test_bit(SUNXI_MUSB_FL_HAS_RESET, &glue->flags))
+ 		reset_control_assert(glue->rst);
+@@ -280,6 +288,12 @@ static int sunxi_musb_exit(struct musb *musb)
  
- 	platform_device_unregister(glue->musb_pdev);
--	usb_phy_generic_unregister(usb_phy);
- }
+ 	pm_runtime_put(musb->controller);
  
- static const struct sunxi_musb_cfg sun4i_a10_musb_cfg = {
++	/*
++	 * Before cancel_work_sync(), so new extcon events no longer queue
++	 * the work.
++	 */
++	extcon_unregister_notifier(glue->extcon, EXTCON_USB_HOST,
++				   &glue->host_nb);
+ 	cancel_work_sync(&glue->work);
+ 	if (test_bit(SUNXI_MUSB_FL_PHY_ON, &glue->flags))
+ 		phy_power_off(glue->phy);
 
 -- 
 2.34.1
