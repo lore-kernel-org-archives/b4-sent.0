@@ -1,14 +1,13 @@
 From: Liu Yufei <lyf98405@gmail.com>
-Subject: [PATCH 0/2] clk: hisilicon: Add Hi3516CV610 CRG driver
-Date: Mon, 14 Dec 2026 19:20:14 +0800
-Message-Id: <20261214-b4-hi3516cv610-clk-v1-0-037f7a57bbb3@gmail.com>
+Date: Mon, 14 Dec 2026 19:20:15 +0800
+Subject: [PATCH 1/2] dt-bindings: clock: hisilicon: Add Hi3516CV610 CRG
+ bindings
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-X-B4-Tracking: v=1; b=H4sIAO7QH2sC/yXMQQqDMBBA0avIrB1wYhqsV5Eu4jjWqUUlaaUg3
- t1ol2/x/wZRgkqEOtsgyKpR5ymB8gx48NNTULtkMIVxZMhia3HQ8kaOV0cF8ntEtv7uqRLTVyW
- kcAnS6++aNo+/47d9CX/OE+z7ASkO99V2AAAA
-X-Change-ID: 20261214-b4-hi3516cv610-clk-c4a9a18e2f83
+Message-Id: <20261214-b4-hi3516cv610-clk-v1-1-037f7a57bbb3@gmail.com>
+References: <20261214-b4-hi3516cv610-clk-v1-0-037f7a57bbb3@gmail.com>
+In-Reply-To: <20261214-b4-hi3516cv610-clk-v1-0-037f7a57bbb3@gmail.com>
 To: Stephen Boyd <sboyd@kernel.org>, Brian Masney <bmasney+clk@redhat.com>, 
  Jerome Brunet <jbrunet+clk@baylibre.com>, Rob Herring <robh@kernel.org>, 
  Krzysztof Kozlowski <krzk+dt@kernel.org>, 
@@ -16,44 +15,175 @@ To: Stephen Boyd <sboyd@kernel.org>, Brian Masney <bmasney+clk@redhat.com>,
 Cc: linux-clk@vger.kernel.org, devicetree@vger.kernel.org, 
  linux-kernel@vger.kernel.org, Liu Yufei <lyf98405@gmail.com>
 X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1797247214; l=1227;
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1797247214; l=4962;
  i=lyf98405@gmail.com; s=20261028; h=from:subject:message-id;
- bh=6wBw8pABhlt7FGQ6ATMOw2Ie7YZsJmHu2TCuhqWUBt0=;
- b=n0PF3adLNdl2SPKQj7O5lsSG/1u5P0KFhMnbOZHIczRaRkozurv9ptXfLi7IcbOJM2gpmBYyS
- GfWa/3V+x/yBtmnEfTT2ryOk+0PY9yvcSXrz7h/IWenecXYfYhjKooT
+ bh=Hs+9mLJ8acUl8iOJysalHaLtbUJYiw7aOjai8IgVs1s=;
+ b=yXBcys4H2eLDk4TbKmTFfc+/gcm8Z7aFM0XZ3GY+t/1gIsUzejx7ziex1tOBtGuLtlsOAnxfu
+ 0ocPUT72mPID9flbT3sqzuur+r0dWawR1mIw/+NQM4MDDAsNbI6Spnu
 X-Developer-Key: i=lyf98405@gmail.com; a=ed25519;
  pk=lc+pS6pGKgsSIrWd9Plh5gs4dnZRQT6qkyv+hvAy7hs=
 X-Endpoint-Received: by B4 Relay for lyf98405@gmail.com/20261028 with auth_id=1873
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-This series adds the Devicetree bindings and Clock and Reset Generator
-(CRG) driver for the HiSilicon Hi3516CV610 SoC.
-
-Patch 1 adds the CRG Devicetree binding schema and clock/reset IDs.
-Patch 2 implements the Hi3516CV610 CRG clock and reset controller driver.
-
-Tested on a HiSilicon Hi3516CV610 DEMB board: booted Linux 7.3 into an
-initramfs shell over PL011 ttyAMA0 wired to the CRG clock, and verified
-the clock tree via /sys/kernel/debug/clk/clk_summary (CPU at 950 MHz,
-UART0 at 24 MHz).
+Add Devicetree binding schema and clock/reset ID definitions for the
+HiSilicon Hi3516CV610 Clock and Reset Generator (CRG).
 
 Signed-off-by: Liu Yufei <lyf98405@gmail.com>
 ---
-Liu Yufei (2):
-      dt-bindings: clock: hisilicon: Add Hi3516CV610 CRG bindings
-      clk: hisilicon: Add Hi3516CV610 CRG driver
+ .../clock/hisilicon,hi3516cv610-clock.yaml         | 53 ++++++++++++++
+ include/dt-bindings/clock/hi3516cv610-clock.h      | 84 ++++++++++++++++++++++
+ 2 files changed, 137 insertions(+)
 
- .../clock/hisilicon,hi3516cv610-clock.yaml         |  53 ++
- drivers/clk/hisilicon/Kconfig                      |  11 +
- drivers/clk/hisilicon/Makefile                     |   1 +
- drivers/clk/hisilicon/clk-hi3516cv610.c            | 537 +++++++++++++++++++++
- include/dt-bindings/clock/hi3516cv610-clock.h      |  84 ++++
- 5 files changed, 686 insertions(+)
----
-base-commit: c03c1a14507dfaf8b856c2608f9ac216021fc222
-change-id: 20261214-b4-hi3516cv610-clk-c4a9a18e2f83
+diff --git a/Documentation/devicetree/bindings/clock/hisilicon,hi3516cv610-clock.yaml b/Documentation/devicetree/bindings/clock/hisilicon,hi3516cv610-clock.yaml
+new file mode 100644
+index 000000000..0201f15d2
+--- /dev/null
++++ b/Documentation/devicetree/bindings/clock/hisilicon,hi3516cv610-clock.yaml
+@@ -0,0 +1,53 @@
++# SPDX-License-Identifier: (GPL-2.0-only OR BSD-2-Clause)
++%YAML 1.2
++---
++$id: http://devicetree.org/schemas/clock/hisilicon,hi3516cv610-clock.yaml#
++$schema: http://devicetree.org/meta-schemas/core.yaml#
++
++title: HiSilicon Hi3516CV610 Clock and Reset Generator (CRG)
++
++maintainers:
++  - Liu Yufei <lyf98405@gmail.com>
++
++description: |
++  The HiSilicon Hi3516CV610 Clock and Reset Generator (CRG) provides clock
++  muxing, gating, and software reset control for the SoC peripherals.
++
++  See also:
++    dt-bindings/clock/hi3516cv610-clock.h
++
++properties:
++  compatible:
++    const: hisilicon,hi3516cv610-clock
++
++  reg:
++    maxItems: 1
++
++  '#clock-cells':
++    const: 1
++
++  '#reset-cells':
++    const: 1
++
++required:
++  - compatible
++  - reg
++  - '#clock-cells'
++  - '#reset-cells'
++
++additionalProperties: false
++
++examples:
++  - |
++    soc {
++        #address-cells = <1>;
++        #size-cells = <1>;
++
++        clock-controller@11010000 {
++            compatible = "hisilicon,hi3516cv610-clock";
++            reg = <0x11010000 0x5000>;
++            #clock-cells = <1>;
++            #reset-cells = <1>;
++        };
++    };
++...
+diff --git a/include/dt-bindings/clock/hi3516cv610-clock.h b/include/dt-bindings/clock/hi3516cv610-clock.h
+new file mode 100644
+index 000000000..23601f020
+--- /dev/null
++++ b/include/dt-bindings/clock/hi3516cv610-clock.h
+@@ -0,0 +1,84 @@
++/* SPDX-License-Identifier: (GPL-2.0-only OR BSD-2-Clause) */
++/*
++ * Copyright (c) 2026 Liu Yufei <lyf98405@gmail.com>
++ */
++
++#ifndef __DT_BINDINGS_CLOCK_HI3516CV610_H
++#define __DT_BINDINGS_CLOCK_HI3516CV610_H
++
++/* Mux clocks */
++#define HI3516CV610_CPU_MUX		0
++#define HI3516CV610_FMC_MUX		1
++#define HI3516CV610_MMC0_MUX		2
++#define HI3516CV610_MMC1_MUX		3
++#define HI3516CV610_UART0_MUX		4
++#define HI3516CV610_UART1_MUX		5
++#define HI3516CV610_UART2_MUX		6
++#define HI3516CV610_I2C0_MUX		7
++#define HI3516CV610_I2C1_MUX		8
++#define HI3516CV610_I2C2_MUX		9
++#define HI3516CV610_ETH_MUX		10
++#define HI3516CV610_PWM1_MUX		11
++
++/* Gate clocks */
++#define HI3516CV610_FMC_CLK		12
++#define HI3516CV610_MMC0_CLK		13
++#define HI3516CV610_MMC0_HCLK		14
++#define HI3516CV610_MMC1_CLK		15
++#define HI3516CV610_MMC1_HCLK		16
++#define HI3516CV610_UART0_CLK		17
++#define HI3516CV610_UART1_CLK		18
++#define HI3516CV610_UART2_CLK		19
++#define HI3516CV610_SPI0_CLK		20
++#define HI3516CV610_SPI1_CLK		21
++#define HI3516CV610_I2C0_CLK		22
++#define HI3516CV610_I2C1_CLK		23
++#define HI3516CV610_I2C2_CLK		24
++#define HI3516CV610_ETH0_CLK		25
++#define HI3516CV610_FEPHY_CLK		26
++#define HI3516CV610_EDMAC_AXICLK	27
++#define HI3516CV610_EDMAC_APBCLK	28
++#define HI3516CV610_GPIO0_CLK		29
++#define HI3516CV610_GPIO1_CLK		30
++#define HI3516CV610_GPIO2_CLK		31
++#define HI3516CV610_GPIO3_CLK		32
++#define HI3516CV610_GPIO4_CLK		33
++#define HI3516CV610_GPIO5_CLK		34
++#define HI3516CV610_GPIO6_CLK		35
++#define HI3516CV610_GPIO7_CLK		36
++#define HI3516CV610_GPIO8_CLK		37
++#define HI3516CV610_GPIO9_CLK		38
++#define HI3516CV610_GPIO10_CLK		39
++#define HI3516CV610_LSADC_CLK		40
++#define HI3516CV610_PWM1_CLK		41
++#define HI3516CV610_TIMER0_APBCLK	42
++#define HI3516CV610_TIMER0_CLK		43
++#define HI3516CV610_TIMER1_APBCLK	44
++#define HI3516CV610_TIMER1_CLK		45
++
++/* Resets */
++#define HI3516CV610_RST_CPU0_CORE	0
++#define HI3516CV610_RST_CPU1_CORE	1
++#define HI3516CV610_RST_EDMAC		2
++#define HI3516CV610_RST_MMC0_CRG	3
++#define HI3516CV610_RST_MMC0_DLL	4
++#define HI3516CV610_RST_MMC0_SAMPLE	5
++#define HI3516CV610_RST_MMC0_CARD	6
++#define HI3516CV610_RST_MMC1_CRG	7
++#define HI3516CV610_RST_MMC1_DLL	8
++#define HI3516CV610_RST_MMC1_SAMPLE	9
++#define HI3516CV610_RST_MMC1_CARD	10
++#define HI3516CV610_RST_ETH0		11
++#define HI3516CV610_RST_FEPHY		12
++#define HI3516CV610_RST_UART0		13
++#define HI3516CV610_RST_UART1		14
++#define HI3516CV610_RST_UART2		15
++#define HI3516CV610_RST_I2C0		16
++#define HI3516CV610_RST_I2C1		17
++#define HI3516CV610_RST_I2C2		18
++#define HI3516CV610_RST_SPI0		19
++#define HI3516CV610_RST_SPI1		20
++#define HI3516CV610_RST_PWM1		21
++#define HI3516CV610_RST_LSADC		22
++
++#endif /* __DT_BINDINGS_CLOCK_HI3516CV610_H */
 
-Best regards,
---  
-Liu Yufei <lyf98405@gmail.com>
+-- 
+2.53.0
 
