@@ -1,11 +1,11 @@
 From: Han Gao <gaohan@iscas.ac.cn>
-Date: Mon, 14 Dec 2026 17:58:59 +0800
-Subject: [PATCH 2/6] dt-bindings: timer: Add T-HEAD C900 ACLINT supervisor
- timer compare registers
+Date: Mon, 14 Dec 2026 17:59:00 +0800
+Subject: [PATCH 3/6] clocksource/drivers/timer-riscv: Mark the clock event
+ device as per-CPU
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261214-b4-sg2042-stimer-v1-2-1b6fd4be939c@iscas.ac.cn>
+Message-Id: <20261214-b4-sg2042-stimer-v1-3-1b6fd4be939c@iscas.ac.cn>
 References: <20261214-b4-sg2042-stimer-v1-0-1b6fd4be939c@iscas.ac.cn>
 In-Reply-To: <20261214-b4-sg2042-stimer-v1-0-1b6fd4be939c@iscas.ac.cn>
 To: Rob Herring <robh@kernel.org>, Krzysztof Kozlowski <krzk+dt@kernel.org>, 
@@ -22,88 +22,38 @@ Cc: Chen Wang <unicorn_wang@outlook.com>,
  linux-kernel@vger.kernel.org, Icenowy Zheng <uwu@icenowy.me>, 
  Yao Zi <me@ziyao.cc>, Han Gao <rabenda.cn@gmail.com>
 X-Mailer: b4 0.14.2
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1797242344; l=2442;
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1797242344; l=1054;
  i=gaohan@iscas.ac.cn; s=20261021; h=from:subject:message-id;
- bh=h92qdaCfFwfvUUMY0uUNxlv0DJhY2h9kY0xwBMSkjQE=;
- b=4RD58/ljyu8F/npJ3bffTvm8zofAUu8DR9tyBdAMSAwayEfq8784sabcjSKGe92GpRMHLPsdA
- TRx1ztN7vpPBBC7/iBhyBslIc1kw/3KCJxp9Vc4COV8oWhKL/FWHiZD
+ bh=DRkEc+ZN8zuMQKpphOP4Sx1Km3Qharay1x0eBhLL++s=;
+ b=/KWNUd2tCXkOOgNHfZmx68mTJ1OBT5eqYWClflm8BM/+ajq7fDrEk4RbyOEbUpJxm41UPaBfZ
+ O+XX2XqOFwxDXgrJeQREiD68dFXawDiCMGYZIiufGZzrb12ScDOiWF5
 X-Developer-Key: i=gaohan@iscas.ac.cn; a=ed25519;
  pk=J8WHEK3filS86QaCaIHDGafqhxKyQ4K7+vFgRirTIiY=
 X-Endpoint-Received: by B4 Relay for gaohan@iscas.ac.cn/20261021 with auth_id=1262
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-Add a binding for the per-hart supervisor timer compare registers of
-the T-HEAD C900 CLINT.
+The clock event device only programs the timer of its own CPU. Set
+CLOCK_EVT_FEAT_PERCPU so that it does not become the broadcast device
+when another device replaces it.
 
 Signed-off-by: Han Gao <gaohan@iscas.ac.cn>
 ---
- .../bindings/timer/thead,c900-aclint-stimer.yaml   | 58 ++++++++++++++++++++++
- 1 file changed, 58 insertions(+)
+ drivers/clocksource/timer-riscv.c | 2 +-
+ 1 file changed, 1 insertion(+), 1 deletion(-)
 
-diff --git a/Documentation/devicetree/bindings/timer/thead,c900-aclint-stimer.yaml b/Documentation/devicetree/bindings/timer/thead,c900-aclint-stimer.yaml
-new file mode 100644
-index 0000000000000000000000000000000000000000..42937897f15f2728082eb1af81de63aa812d2d5e
---- /dev/null
-+++ b/Documentation/devicetree/bindings/timer/thead,c900-aclint-stimer.yaml
-@@ -0,0 +1,58 @@
-+# SPDX-License-Identifier: (GPL-2.0-only OR BSD-2-Clause)
-+%YAML 1.2
-+---
-+$id: http://devicetree.org/schemas/timer/thead,c900-aclint-stimer.yaml#
-+$schema: http://devicetree.org/meta-schemas/core.yaml#
-+
-+title: T-HEAD C900 ACLINT Supervisor Timer Compare Registers
-+
-+maintainers:
-+  - Han Gao <gaohan@iscas.ac.cn>
-+
-+description:
-+  The T-HEAD C900 CLINT has a 64-bit supervisor timer compare register for
-+  each hart. When the MTIME value reaches the value of a compare register,
-+  the register raises the supervisor timer interrupt of its hart. The
-+  ACLINT specification does not define these registers.
-+
-+  The registers raise interrupts only when firmware enables them, and
-+  supervisor software can access them only when firmware allows it. A node
-+  describes registers that firmware has made usable in this way.
-+
-+properties:
-+  compatible:
-+    items:
-+      - enum:
-+          - sophgo,sg2042-aclint-stimer
-+      - const: thead,c900-aclint-stimer
-+
-+  reg:
-+    items:
-+      - description: Supervisor timer compare registers, one 64-bit
-+          register for each hart
-+
-+  interrupts-extended:
-+    description:
-+      Entry N is the supervisor timer interrupt of the hart whose compare
-+      register is at offset N * 8.
-+    minItems: 1
-+    maxItems: 4095
-+
-+additionalProperties: false
-+
-+required:
-+  - compatible
-+  - reg
-+  - interrupts-extended
-+
-+examples:
-+  - |
-+    timer@ac00d000 {
-+      compatible = "sophgo,sg2042-aclint-stimer", "thead,c900-aclint-stimer";
-+      reg = <0xac00d000 0x00001000>;
-+      interrupts-extended = <&cpu1intc 5>,
-+                            <&cpu2intc 5>,
-+                            <&cpu3intc 5>,
-+                            <&cpu4intc 5>;
-+    };
-+...
+diff --git a/drivers/clocksource/timer-riscv.c b/drivers/clocksource/timer-riscv.c
+index b310e6721fac774adf45f6e1aee00e490e66fb7a..c1e1b38f67c24f16b731d15b569e4b392e65c9ec 100644
+--- a/drivers/clocksource/timer-riscv.c
++++ b/drivers/clocksource/timer-riscv.c
+@@ -71,7 +71,7 @@ static int riscv_clock_shutdown(struct clock_event_device *evt)
+ static unsigned int riscv_clock_event_irq;
+ static DEFINE_PER_CPU(struct clock_event_device, riscv_clock_event) = {
+ 	.name			= "riscv_timer_clockevent",
+-	.features		= CLOCK_EVT_FEAT_ONESHOT,
++	.features		= CLOCK_EVT_FEAT_ONESHOT | CLOCK_EVT_FEAT_PERCPU,
+ 	.rating			= 100,
+ 	.set_next_event		= riscv_clock_next_event,
+ 	.set_state_shutdown	= riscv_clock_shutdown,
 
 -- 
 2.47.3
