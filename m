@@ -1,145 +1,115 @@
 From: Karp Arabachyan <karpacho8@gmail.com>
-Date: Tue, 15 Dec 2026 01:53:04 +0300
-Subject: [PATCH] iio: magnetometer: ak8975: Fix the scale of the AK09918
+Date: Tue, 15 Dec 2026 02:15:01 +0300
+Subject: [PATCH] spi: gpio: Move SCK to its idle level before chip select
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261215-ak8975-ak09918-asa-v1-1-5232d95399cc@gmail.com>
-X-B4-Tracking: v=1; b=H4sIAAAAAAAC/yXMQQqDMBCF4avIrA04CUbjVaSLUaftVFDJWBHEu
- xvb1eNbvP8A5Sis0GQHRN5EZZ4SMM+gf9P0YiNDMtjCerRYGhrrUN1ThIC1ISXDDh11vnSeK0j
- HJfJT9l+0ffyt3+7D/XqX4DwvVm/6hnYAAAA=
-X-Change-ID: 20261215-ak8975-ak09918-asa-e313ab6536e7
-To: Jonathan Cameron <jic23@kernel.org>, 
- David Lechner <dlechner@baylibre.com>, 
- =?utf-8?q?Nuno_S=C3=A1?= <nuno.sa@analog.com>, 
- Andy Shevchenko <andy@kernel.org>
-Cc: =?utf-8?q?Barnab=C3=A1s_Cz=C3=A9m=C3=A1n?= <barnabas.czeman@mainlining.org>, 
- linux-iio@vger.kernel.org, Danila Tikhonov <danila@mainlining.org>, 
- stable@vger.kernel.org, Karp Arabachyan <karpacho8@gmail.com>
+Message-Id: <20261215-spi-gpio-sck-idle-v1-1-6183fda950ef@gmail.com>
+X-B4-Tracking: v=1; b=H4sIAAAAAAAC/yXMQQqDMBCF4auEWXcgCaaVXqV0oclop5YkZGwRx
+ Lsb6/Lj8f4VhAqTwF2tUOjHwilWmIsC/+riSMihGqy2V2ONQ8mMY+aE4qe6fQj1zQ2uCTa0voP
+ 6y4UGXv7Nx/O0fPs3+fkIwbbt8L0Fh3UAAAA=
+X-Change-ID: 20261215-spi-gpio-sck-idle-075f54d2d8ca
+To: Mark Brown <broonie@kernel.org>
+Cc: linux-spi@vger.kernel.org, stable@vger.kernel.org, 
+ Karp Arabachyan <karpacho8@gmail.com>
 X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1797288785; l=4175;
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1797290102; l=3875;
  i=karpacho8@gmail.com; s=20261214; h=from:subject:message-id;
- bh=6o+aDC6fnxMIBwihB2O/tEqa1/ZTwUNw9lInb2O5Zho=;
- b=NS/T7XJHLuu2nNNxg/HaUG3C9gJaOzv5pYMGHYFYN58NIesi091qXZb+nFALJJd/yD3yUeJGt
- iJEaR6E3TekCCJrYjlJujAgmg4Qhfn/LAc5K6OcHx7jdeF+UCDLcKek
+ bh=2ONscS6l84ENC3zxx5HFDCKxlXEZ8Z338Ssh78H9dlk=;
+ b=67zmbYCVoVj7l/srBrHpuWj9cJ0ydvk8tZe1fw6F/bs9/bV5AAHhvbxgtkveSMOfrrCZl0+aT
+ POqvTFsk8RjCCn9dBvoncJnFsREB43UBbaII6Nq6jypq3SwoMmWimMZ
 X-Developer-Key: i=karpacho8@gmail.com; a=ed25519;
  pk=isAeDsLzAggQuxLMx36bYb1MGG32Hqe0nigmU/noZRY=
 X-Endpoint-Received: by B4 Relay for karpacho8@gmail.com/20261214 with auth_id=1881
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-The AK09918 is handled like the AK09912, so at probe the driver writes
-the AK09912's fuse ROM access mode (0x1f) to CNTL2 and reads the
-sensitivity adjustment values (ASA) from registers 0x60-0x62. The
-AK09918 datasheet lists neither that mode nor those registers: the
-chip has no fuse ROM, and its sensitivity is fixed at 0.15 uT/LSB. On
-a Samsung Galaxy A13 those registers read 0xff, so the reported scale
-is (255 + 128) / 256 = 1.5 times the true one.
+With a GPIO chip select, spi_set_cs() drives the CS line first and only
+then calls ->set_cs(), which SPI_CONTROLLER_GPIO_SS makes call
+spi_gpio_chipselect(). That is where SCK goes to the idle level of the
+mode, so it moves while the device is already selected. SCK starts low,
+as it is requested low, so the first transfer to a CPOL=1 device starts
+with a rising edge on a selected device, and the device shifts in one
+bit too many. The same happens on every switch from a CPOL=0 device to
+a CPOL=1 one on a shared bus.
 
-Mark the AK09918 as having no fuse ROM, skip the fuse ROM access for
-it and use an ASA of 128, which means no adjustment.
+The SCK setup used to come before CS in spi_gpio_chipselect(). It was
+lost when the SPI core took over the CS GPIO in the DT case, and commit
+2922d1cc1696 ("spi: gpio: Add SPI_MASTER_GPIO_SS flag") brought it back,
+but after CS.
 
-Fixes: 89cf93bfb3be ("iio: magnetometer: ak8975: Add AK09118 support")
+Set SCK in ->prepare_message(), which the core calls before it asserts
+CS for the message.
+
+Fixes: 249e2632dcd0 ("spi: gpio: Don't request CS GPIO in DT use-case")
 Cc: stable@vger.kernel.org
 Signed-off-by: Karp Arabachyan <karpacho8@gmail.com>
 ---
-Datasheet: https://www.akm.com/content/dam/documents/products/electronic-compass/ak09918c/ak09918c-en-datasheet.pdf
-(register map in 11.2, CNTL2 modes in 11.3.8)
+Found on a Samsung Galaxy A13 (SM-A137F), which has an ST LIS2DS12
+accelerometer in mode 3 on spi-gpio with a GPIO chip select. Its first
+read at probe, WHO_AM_I (0x8f), reached the chip one bit late: the chip
+took it as a write of 0x80 to register 0x47 and left MISO undriven, so
+the driver logged "WhoAmI mismatch (0xff)" at every boot, while every
+later transfer, starting with SCK already high, was fine. The
+st_accel fixes for this chip are a separate series on linux-iio.
 
-The AK09916 may be in the same position, but I have neither the chip
-nor its datasheet, so this patch leaves it alone.
-
-Tested on v7.3 on the phone with an earlier version of this change,
-which skipped the fuse ROM by chip type; this version keeps that
-behaviour in a field of ak_def. Rebased onto next-20261214, where it
-builds without new warnings with W=1 (arm64) and passes checkpatch
---strict.
+What ran on the phone (v7.3) set SCK in ->setup() instead; with it the
+mismatch was gone at boot. That covers a bus whose devices all use one
+mode, but not a switch between CPOL=0 and CPOL=1 devices, so the
+version posted here sets SCK in ->prepare_message(). It is rebased onto
+next-20261214, builds without new warnings with W=1 (arm64) and passes
+checkpatch --strict, but has not run on the phone.
 
 How this patch was made: the fix comes from my port of Linux to this
 phone, whose code Claude (an AI coding assistant by Anthropic) and I
 write together. I decided what to fix and how, and tested the fix on
 the phone. The version posted here is Claude's work: Claude brought it
-to upstream standards, rebased it onto linux-next, checked the facts
-against the AK09918 datasheet and wrote this message. I have read the
-code and I am responsible for it.
+to upstream standards, rebased it onto linux-next, checked the order
+of the chip select and the SCK setup in the SPI core and wrote this
+message. I have read the code and I am responsible for it.
 ---
- drivers/iio/magnetometer/ak8975.c | 31 ++++++++++++++++++++++++++++---
- 1 file changed, 28 insertions(+), 3 deletions(-)
+ drivers/spi/spi-gpio.c | 18 ++++++++++++++++++
+ 1 file changed, 18 insertions(+)
 
-diff --git a/drivers/iio/magnetometer/ak8975.c b/drivers/iio/magnetometer/ak8975.c
-index 5e32a61ae..144933eaa 100644
---- a/drivers/iio/magnetometer/ak8975.c
-+++ b/drivers/iio/magnetometer/ak8975.c
-@@ -23,6 +23,7 @@
- #include <linux/pm_runtime.h>
- #include <linux/property.h>
- #include <linux/regulator/consumer.h>
-+#include <linux/string.h>
- #include <linux/time.h>
- #include <linux/types.h>
- #include <linux/wait.h>
-@@ -245,6 +246,7 @@ struct ak_def {
- 	u8 ctrl_masks[MASK_END];
- 	u8 ctrl_modes[MODE_END];
- 	u8 data_regs[3];
-+	bool no_fuse_rom;
- };
- 
- static const struct ak_def ak_def_array[] = {
-@@ -400,6 +402,8 @@ static const struct ak_def ak_def_array[] = {
- 			AK09912_REG_HXL,
- 			AK09912_REG_HYL,
- 			AK09912_REG_HZL},
-+		/* Sensitivity is fixed at 0.15 uT/LSB, there is no ASA */
-+		.no_fuse_rom = true,
- 	}
- };
- 
-@@ -602,10 +606,9 @@ static int ak8975_setup_irq(struct ak8975_data *data)
+diff --git a/drivers/spi/spi-gpio.c b/drivers/spi/spi-gpio.c
+index 1b18b623a..32928afbe 100644
+--- a/drivers/spi/spi-gpio.c
++++ b/drivers/spi/spi-gpio.c
+@@ -215,6 +215,23 @@ static void spi_gpio_set_mosi_idle(struct spi_device *spi)
+ 				 !!(spi->mode & SPI_MOSI_IDLE_HIGH));
  }
  
- /*
-- * Perform some start-of-day setup, including reading the asa calibration
-- * values and caching them.
-+ * Read the sensitivity adjustment values from the fuse ROM.
-  */
--static int ak8975_setup(struct ak8975_data *data)
-+static int ak8975_read_asa(struct ak8975_data *data)
- {
- 	struct i2c_client *client = data->client;
- 	struct device *dev = &client->dev;
-@@ -631,6 +634,28 @@ static int ak8975_setup(struct ak8975_data *data)
- 	if (ret < 0)
- 		return dev_err_probe(dev, ret, "Error in setting power-down mode\n");
- 
++static int spi_gpio_prepare_message(struct spi_controller *host,
++				    struct spi_message *msg)
++{
++	struct spi_gpio *spi_gpio = spi_to_spi_gpio(msg->spi);
++
++	/*
++	 * The core asserts a GPIO chip select before it calls
++	 * spi_gpio_chipselect(), which moves SCK to the idle level of the
++	 * mode. Do it here instead, before the device is selected: with
++	 * SCK low, a CPOL=1 device sees a rising edge while selected and
++	 * shifts in one bit too many.
++	 */
++	gpiod_set_value_cansleep(spi_gpio->sck, !!(msg->spi->mode & SPI_CPOL));
++
 +	return 0;
 +}
 +
-+/*
-+ * Perform some start-of-day setup, including reading the asa calibration
-+ * values and caching them.
-+ */
-+static int ak8975_setup(struct ak8975_data *data)
-+{
-+	struct i2c_client *client = data->client;
-+	struct device *dev = &client->dev;
-+	int ret;
-+
-+	if (data->def->no_fuse_rom) {
-+		/* ASA = 128 means no adjustment in raw_to_gauss() */
-+		memset(data->asa, 128, sizeof(data->asa));
-+	} else {
-+		ret = ak8975_read_asa(data);
-+		if (ret)
-+			return ret;
-+	}
-+
- 	if (data->eoc_gpiod || client->irq > 0) {
- 		ret = ak8975_setup_irq(data);
- 		if (ret < 0)
+ static int spi_gpio_setup(struct spi_device *spi)
+ {
+ 	struct gpio_desc	*cs;
+@@ -378,6 +395,7 @@ static int spi_gpio_probe(struct platform_device *pdev)
+ 
+ 	host->bus_num = pdev->id;
+ 	host->setup = spi_gpio_setup;
++	host->prepare_message = spi_gpio_prepare_message;
+ 	host->cleanup = spi_gpio_cleanup;
+ 
+ 	bb = &spi_gpio->bitbang;
 
 ---
 base-commit: 18bc3012f24ca15c0650f707cbaf55e49d3d64f8
-change-id: 20261215-ak8975-ak09918-asa-e313ab6536e7
+change-id: 20261215-spi-gpio-sck-idle-075f54d2d8ca
 
 Best regards,
 --  
