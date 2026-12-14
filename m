@@ -1,200 +1,150 @@
 From: Bryam Vargas <hexlabsecurity@proton.me>
-Date: Mon, 14 Dec 2026 11:56:22 -0500
-Subject: [PATCH mt76 2/2] wifi: mt76: usb: back off the RX retry timer and
- run only the refused queue
+Date: Mon, 14 Dec 2026 11:57:24 -0500
+Subject: [PATCH mt76] wifi: mt76: usb: keep MCU queue frames off the main
+ RX list
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261214-b4-disp-1d84e865-v1-2-268c582a7712@proton.me>
-References: <20261214-b4-disp-1d84e865-v1-0-268c582a7712@proton.me>
-In-Reply-To: <20261214-b4-disp-1d84e865-v1-0-268c582a7712@proton.me>
-To: Felix Fietkau <nbd@nbd.name>, Lorenzo Bianconi <lorenzo@kernel.org>, 
- Ryder Lee <ryder.lee@mediatek.com>
-Cc: AngeloGioacchino Del Regno <angelogioacchino.delregno@collabora.com>, 
- Quan Zhou <quan.zhou@mediatek.com>, Shayne Chen <shayne.chen@mediatek.com>, 
+Message-Id: <20261214-b4-disp-c4227468-v1-1-f1c97e5d19e4@proton.me>
+X-B4-Tracking: v=1; b=H4sIAAAAAAAC/yWMQQ6CQAwAv0J6tglbyiJ+xXhglwI1EckWDQnh7
+ 656nElmdjBJKgaXYockbzV9zhncqYA4dfMoqH1moJK8I8cYGHu1BSMTNezPGOq6kthWLG2AnC1
+ JBt1+yys81sbD7W/tFe4S1+8NjuMD2LaKknoAAAA=
+X-Change-ID: 20261214-b4-disp-c4227468-b553ec934e9b
+To: Ryder Lee <ryder.lee@mediatek.com>, Felix Fietkau <nbd@nbd.name>, 
+ Lorenzo Bianconi <lorenzo@kernel.org>
+Cc: linux-mediatek@lists.infradead.org, Filip Bakreski <phial@phiality.com>, 
+ linux-kernel@vger.kernel.org, linux-arm-kernel@lists.infradead.org, 
+ Shayne Chen <shayne.chen@mediatek.com>, 
+ Matthias Brugger <matthias.bgg@gmail.com>, linux-wireless@vger.kernel.org, 
  Sean Wang <sean.wang@mediatek.com>, 
- Matthias Brugger <matthias.bgg@gmail.com>, 
- Mingyen Hsieh <mingyen.hsieh@mediatek.com>, 
- Leon Yen <leon.yen@mediatek.com>, Cheng Wen <wencheng@xidian.edu.cn>, 
- linux-wireless@vger.kernel.org, linux-arm-kernel@lists.infradead.org, 
- Peter Chiu <chui-hao.chiu@mediatek.com>, Hao Zhang <hao.zhang@mediatek.com>, 
- Bin Yu <byu@xidian.edu.cn>, linux-mediatek@lists.infradead.org, 
- YuanZhe Liu <25031212351@stu.xidian.edu.cn>, 
- Deren Wu <deren.wu@mediatek.com>, linux-kernel@vger.kernel.org
+ AngeloGioacchino Del Regno <angelogioacchino.delregno@collabora.com>
 X-Mailer: b4 0.15.2
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1797267381; l=7117;
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1797267443; l=5706;
  i=hexlabsecurity@proton.me; s=default; h=from:subject:message-id;
- bh=DWC8guIYQD4D6nVa3+/b8EDPpsUjXZe30+JuhAQeHXs=;
- b=QoVptpxhC1HPuoAAv2HDmmU4ZnOcQVNiQ8PiYKypoksEj/zB1vWjWVo/3aNi1cXccOqIpR85a
- zaqqWT4HpuKD1ONp+dFrcL4dVYOgtrSLQnVVjVUJrg9znqrz5pXcBhD
+ bh=kHdBEGPZddLepQ54Vs0R022bSBf3DVMPjRSJdzJHdKc=;
+ b=CNGIoejb9j5u/BIoZEfOmx+eZA+ynZc7Eh5nhQJJQvqfA7oG9nhE+OikoQrqGNP/Q0E2ZKzig
+ sXE3ueGfpBMBOGFagNDwjnw/p37KoM7sZsLuKXbYbPPYVCpfoElLIav
 X-Developer-Key: i=hexlabsecurity@proton.me; a=ed25519;
  pk=xw1AhCtQdvuoQc+bOQIYy9o8G++cp4/VniI2G/tc3G8=
 X-Endpoint-Received: by B4 Relay for hexlabsecurity@proton.me/default with auth_id=893
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-The RX retry timer runs both RX queues each time it fires, and it is
-armed again for the next tick as long as the submit is refused. A
-submit can be refused on the MCU queue before the main queue is set up,
-and the timer then polls the main queue before its lock is initialized.
-While the error lasts, the timer causes a refused submit and a wake-up
-of the rx worker every other tick.
+The main RX queue is now run by a threaded NAPI and the MCU RX queue
+by the rx worker, but mt76u_process_rx_entry() still hands every frame
+to the driver as a main-queue frame. When the driver passes a frame
+from the MCU endpoint on to mt76_rx(), the rx worker adds it to
+rx_skb[MT_RXQ_MAIN] while the NAPI thread takes frames off that list
+in mt76_rx_poll_complete(). The two share no lock. The frame also
+stays on that list until the next poll of the main queue, past the end
+of the RCU section in which its wcid was looked up. Before the
+threaded NAPI, it stayed there until the next run of the rx worker.
 
-Keep a bit per queue and run only the queue that had the refused
-submit. Double the delay each time the queue's first submit after a run
-of the timer is refused, up to HZ / 8. A submit refused while that
-queue's retry is still pending does not make the wait longer. Start
-over from the next tick when a submit goes through and when
-mt76u_resume_rx() sets the timer up again. Once the error is gone, a
-queue with no URB in flight waits at most about an eighth of a second
-for its retry.
+Hand each frame to the driver with the id of its own queue, and deliver
+the frames on the MCU queue's list from the rx worker.
 
-Fixes: 9812070fea25 ("wifi: mt76: usb: retry a refused RX submit from a timer")
+Fixes: 5323d3e50c20 ("wifi: mt76: mt76u: use a threaded NAPI for the RX path")
 Cc: stable@vger.kernel.org # 7.3.x
 Signed-off-by: Bryam Vargas <hexlabsecurity@proton.me>
 ---
-Test setup as in the cover letter, HZ=1000. "Before" is mt76
-0519add28b3a, "after" is 1/2 and this patch.
+Tested on mt76 0519add28b3a, with a software model of the MT7921U
+(raw_gadget on dummy_hcd) under KASAN. The model sends data frames
+(PKT_TYPE_NORMAL) on the data endpoint, on the MCU endpoint, or on
+both at once. A test-only counter wraps the append in
+mt76_rx_release_amsdu() and the dequeue loop in
+mt76_rx_poll_complete(). It counts each time a task enters one of the
+two while another task is inside one of them for the same list (an
+"overlap" below). The counter takes a spinlock of its own at each
+entry. "Delivered" below means taken off the list in
+mt76_rx_poll_complete(); mac80211 drops these frames after that.
 
-An error that does not go away (-EAGAIN), held for 10 s. Frames arrive
-at 100 a second, so the first refusals come from completions, until no
-URB is left in flight; after that only the timer retries:
+  10 frames on the MCU endpoint while the main queue is idle, then one
+  frame on the data endpoint:
+      before:  300 ms later, none of the 10 is delivered and the main
+               queue's NAPI has not polled. After the data frame, all
+               11 are delivered
+      after:   300 ms later, the 10 are delivered, from the MCU
+               queue's list
+  20000 frames on each endpoint at once, three runs:
+      before:  462 overlaps, and 5719 of the 40000 frames delivered;
+               644 overlaps, and 12718 delivered; in the third run,
+               45 ms after sending starts, "BUG: KASAN:
+               slab-out-of-bounds in mt76_rx_complete" in the NAPI
+               thread, with the first line of a general protection
+               fault printed inside that report
+      after:   no overlap, 40000 of 40000 delivered and no kernel
+               report, in each of the three runs
 
-                             before    after
-  refused submits            4702      210
-  wake-ups of the rx worker  4572      0
-  NAPI thread CPU time       18.1 ms   2.8 ms
+Two test builds each undo one half of the patch. With MT_RXQ_MAIN
+passed to the driver again, the overlaps come back: 611 with 2000
+frames on each endpoint and a 200 us delay in the append. Under that
+load, "before" has 478 and "after" none. With the delivery taken out
+of the rx worker, the 10 frames from the first case stay on the MCU
+queue's list.
 
-Before, the timer runs every other tick: a timer armed for the next
-tick runs one tick after that. Neither gives a stall warning. In both,
-every frame the device had sent is delivered when the error ends. With
-the backoff taken out, the count of refused submits is 5171. With the
-bit per queue taken out, the rx worker is woken 87 times.
+With the model's MCU responses on the MCU endpoint, probe and an MCU
+command work as before.
 
-Early in such a run (the error here is -ENOMEM), the poll of each
-completion still has its submit refused. 60 ms after the first
-refusal, there were 11 refusals and the delay was 32 ticks. A test
-build that doubles the delay on every refusal has it at HZ / 8 after
-52 ms and 10 refusals. When the error ends, all 128 URBs are in flight
-again and every frame sent is delivered, in both.
+The tests ran before the mt76 tree moved to b46b0a6506b6. The patch is
+rebased on it with no change, and the cases were run again there,
+without the two test builds. After: the same results, with three runs
+of the 20000-frame case, one of them stacked with six other mt76
+fixes. Before: the 10 frames wait as above. Of two 20000-frame runs,
+one had 498 overlaps and 19455 of the 40000 frames delivered. The
+other ended with "BUG: KASAN: use-after-free in mt76_rx_complete" in
+the NAPI thread, 0.58 s after sending started.
 
-A submit refused on the MCU queue before the main queue is set up:
-before, the timer schedules the main queue's NAPI at that point;
-after, it does not, and the MCU queue has its 128 URBs in flight 200 ms
-after probe.
+The wcid part of the commit message comes from reading the code: the
+test frames have no station.
 
-Stop and resume while every submit is refused: there are 9 refusals in
-the first 0.27 s, as the delay goes from 1 tick to HZ / 8. The queue is
-not run again after mt76u_stop_rx() returns; the count is the same
-about 300 ms later. After mt76u_resume_rx(), the timer works again.
-The backoff starts over at the resume: after 1 s of refusals, a stop
-and a resume, a frame arrives and the next three submits are refused.
-Within about 50 ms of that frame, all 128 URBs are in flight again.
-
-What the backoff costs: with 300 submits refused in a row, the model's
-300 frames take 22 s from the first send to the end of the last one.
-With no URB in flight, each run of the timer tries one submit, and by
-then the runs are about HZ / 8 apart. All 300 frames are delivered and
-there is no chip reset. Only the "after" kernel ran this case.
-
-The Fixes: tag names the commit as it is in the mt76 tree, and the
-stable tag is copied from that commit.
+Not tested: a real adapter. I worked out which adapters send such
+frames by reading the code, plus one read of a register and of debugfs
+on one adapter. The three USB drivers with an MCU RX queue (mt7663u,
+mt7921u, mt7925u) pass a normal frame, and an RX event that carries a
+frame, on to mt76_rx() from either queue. mt7921u and mt7925u set
+MT_WFDMA_HOST_CONFIG_USB_RXEVT_EP4_EN at probe and in the chip reset,
+which moves the events to the data endpoint. It is not set again after
+a failed init attempt (mt792xu_init_reset()) or in the resume
+callback; I do not know whether the chip keeps it then. On the one
+MT7921AU I could read, the bit was set and no URB on the MCU queue had
+completed since the queue was last started. mt7663u has no
+such setting: the MCU RX queue was added for it (94e1cfa890b7), and
+the rule that turns an RX event with flag 1 into a frame came in
+with mt7663 support (f40ac0f3d3c0). I have no mt7663u to test.
 ---
- drivers/net/wireless/mediatek/mt76/mt76.h |  2 ++
- drivers/net/wireless/mediatek/mt76/usb.c  | 34 ++++++++++++++++++++++++++-----
- 2 files changed, 31 insertions(+), 5 deletions(-)
+ drivers/net/wireless/mediatek/mt76/usb.c | 7 ++++++-
+ 1 file changed, 6 insertions(+), 1 deletion(-)
 
-diff --git a/drivers/net/wireless/mediatek/mt76/mt76.h b/drivers/net/wireless/mediatek/mt76/mt76.h
-index 117149052371..d373b12f1262 100644
---- a/drivers/net/wireless/mediatek/mt76/mt76.h
-+++ b/drivers/net/wireless/mediatek/mt76/mt76.h
-@@ -713,6 +713,8 @@ struct mt76_usb {
- 	struct mt76_worker status_worker;
- 	struct mt76_worker rx_worker;
- 	struct timer_list rx_retry;
-+	unsigned long rx_retry_mask;	/* the queues the timer has to run */
-+	unsigned long rx_retry_delay[__MT_RXQ_MAX];	/* in jiffies */
- 	struct mutex rx_mutex;	/* RX stop and resume; protects rx_stopped */
- 	bool rx_stopped;
- 
 diff --git a/drivers/net/wireless/mediatek/mt76/usb.c b/drivers/net/wireless/mediatek/mt76/usb.c
-index 8701433196ef..273596263954 100644
+index a8e4fcdf893c..9e32bd0c0723 100644
 --- a/drivers/net/wireless/mediatek/mt76/usb.c
 +++ b/drivers/net/wireless/mediatek/mt76/usb.c
-@@ -10,6 +10,7 @@
+@@ -641,7 +641,7 @@ mt76u_process_rx_entry(struct mt76_dev *dev, struct mt76_queue *q,
+ 	mt76u_rx_set_bufs(q, urb, bufs, nsgs);
  
- #define MT_VEND_REQ_MAX_RETRY	10
- #define MT_VEND_REQ_TOUT_MS	300
-+#define MT76U_RX_RETRY_MAX	(HZ / 8)
- 
- static bool disable_usb_sg;
- module_param_named(disable_usb_sg, disable_usb_sg, bool, 0644);
-@@ -694,13 +695,18 @@ mt76u_submit_rx_buf(struct mt76_dev *dev, enum mt76_rxq_id qid,
- 	return usb_submit_urb(urb, GFP_ATOMIC);
+ 	skb_mark_for_recycle(skb);
+-	dev->drv->rx_skb(dev, MT_RXQ_MAIN, skb, NULL);
++	dev->drv->rx_skb(dev, q - dev->q_rx, skb, NULL);
  }
  
-+/* Run only the queue that had a submit refused: the other one may not be set
-+ * up yet, and it has nothing to do.
-+ */
- static void mt76u_rx_retry(struct timer_list *t)
- {
- 	struct mt76_usb *usb = timer_container_of(usb, t, rx_retry);
- 	struct mt76_dev *dev = container_of(usb, struct mt76_dev, usb);
+ static void mt76u_complete_rx(struct urb *urb)
+@@ -780,6 +780,11 @@ static void mt76u_rx_worker(struct mt76_worker *w)
+ 			continue;
  
--	napi_schedule(&dev->napi[MT_RXQ_MAIN]);
--	mt76_worker_schedule(&usb->rx_worker);
-+	if (test_and_clear_bit(MT_RXQ_MAIN, &usb->rx_retry_mask))
-+		napi_schedule(&dev->napi[MT_RXQ_MAIN]);
-+	if (test_and_clear_bit(MT_RXQ_MCU, &usb->rx_retry_mask))
-+		mt76_worker_schedule(&usb->rx_worker);
- }
- 
- /* q->head waits for a URB that was not submitted, so it has to go out before
-@@ -726,8 +732,23 @@ mt76u_requeue_rx_entry(struct mt76_dev *dev, struct mt76_queue *q,
- 	q->queued++;
- 	spin_unlock_irqrestore(&q->lock, flags);
- 
--	if (err == -ENOMEM || err == -EAGAIN)
--		mod_timer(&dev->usb.rx_retry, jiffies + 1);
-+	if (err == -ENOMEM || err == -EAGAIN) {
-+		int qid = q - &dev->q_rx[MT_RXQ_MAIN];
-+		unsigned long delay = dev->usb.rx_retry_delay[qid];
+ 		mt76u_process_rx_queue(dev, &dev->q_rx[i]);
 +
-+		/* The next tick, then twice as long each time the first submit
-+		 * after a run of the timer is refused. A submit refused while
-+		 * the timer is still pending for this queue does not make the
-+		 * wait longer.
-+		 */
-+		if (!test_and_set_bit(qid, &dev->usb.rx_retry_mask) || !delay) {
-+			delay = clamp_t(unsigned long, 2 * delay, 1,
-+					MT76U_RX_RETRY_MAX);
-+			dev->usb.rx_retry_delay[qid] = delay;
-+		}
-+
-+		timer_reduce(&dev->usb.rx_retry, jiffies + delay);
-+	}
- }
- 
- static void
-@@ -747,6 +768,7 @@ mt76u_process_rx_queue(struct mt76_dev *dev, struct mt76_queue *q)
- 			mt76u_requeue_rx_entry(dev, q, urb, err);
- 			break;
- 		}
-+		dev->usb.rx_retry_delay[qid] = 0;
++		/* The NAPI poll takes frames off the main queue's list only */
++		local_bh_disable();
++		mt76_rx_poll_complete(dev, i, NULL);
++		local_bh_enable();
  	}
+ 	rcu_read_unlock();
  }
- 
-@@ -922,7 +944,9 @@ int mt76u_resume_rx(struct mt76_dev *dev)
- 	 */
- 	__mt76u_stop_rx(dev);
- 
--	/* The timer is shut down here */
-+	/* The timer is shut down here; the backoff starts over too */
-+	dev->usb.rx_retry_mask = 0;
-+	memset(dev->usb.rx_retry_delay, 0, sizeof(dev->usb.rx_retry_delay));
- 	timer_setup(&dev->usb.rx_retry, mt76u_rx_retry, 0);
- 
- 	/* Unpoison every queue first, so that a failed submit leaves the
 
--- 
-2.56.1
+---
+base-commit: b46b0a6506b6880c791b38c115ee236fcba2d65d
+change-id: 20261214-b4-disp-c4227468-b553ec934e9b
+
+Best regards,
+--  
+Bryam Vargas <hexlabsecurity@proton.me>
 
