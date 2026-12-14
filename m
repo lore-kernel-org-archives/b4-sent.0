@@ -1,122 +1,221 @@
 From: Yong Zhang <zy349931@163.com>
-Date: Mon, 14 Dec 2026 14:34:08 +0800
-Subject: [PATCH v11 1/7] clk: skip used clocks before enabling their
- parents
+Date: Mon, 14 Dec 2026 14:34:09 +0800
+Subject: [PATCH v11 2/7] clk: don't enable parents when reparenting an
+ orphan clock
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261214-rcg-v7-v11-1-dde6d57773d9@163.com>
+Message-Id: <20261214-rcg-v7-v11-2-dde6d57773d9@163.com>
 References: <20261214-rcg-v7-v11-0-dde6d57773d9@163.com>
 In-Reply-To: <20261214-rcg-v7-v11-0-dde6d57773d9@163.com>
 To: konradybcio@kernel.org
 Cc: Yong Zhang <zy349931@163.com>, linux-kernel@vger.kernel.org
 X-Mailer: b4 0.14.3
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1797230050; l=3281;
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1797230050; l=7244;
  i=zy349931@163.com; s=20261214; h=from:subject:message-id;
- bh=5v5GR+T9DGOj8xgzpGoiw6l1ip86m0zGFkWJMoiiyKY=;
- b=d0xezr9A6O0p7+0E7Dje8X3GaJLltl0GdT+OiSakKveOGPhhBww3hwRbdK9T54FzIVDpV9HJ/
- aDmBFlz0n6nAHvScHZc1l6+dOmfr4cO++GRMwP0n00aJbepaI5YaFdU
+ bh=h+Ce6Sjk3dNWrBBtn2nxnGF4P2GGq917kJcS5qxTJ9k=;
+ b=t9YY5iCZCLJQQnKf7+Wci4Ia7LRWGuuKPvYxdipyEITAjtJquaZ/26fOs7CzGmKKOJP2EKYGj
+ itoyc5icOdSBqzI33e5yH7KRphGKUa+lAEGSPrj3e1DBvq/v5Afi+fP
 X-Developer-Key: i=zy349931@163.com; a=ed25519;
  pk=hK76ZUNMQCDoS1asHLzFDYD4z4nK3TOXKcb30dSPTVI=
 X-Endpoint-Received: by B4 Relay for zy349931@163.com/20261214 with auth_id=1867
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-clk_disable_unused_subtree() enables the parent of every clock with
-CLK_OPS_PARENT_ENABLE before it looks at the clock itself, and disables
-it again afterwards.  That is wasted work for clocks that are in use, for
-clocks marked CLK_IGNORE_UNUSED, and for clocks that cannot report their
-state or cannot be gated at all, and it can fail for parents that are not
-available yet: a DSI PHY PLL that has not been powered up cannot be
-prepared, which leaves an unbalanced disable/unprepare behind.
+clk_core_reparent_orphans_nolock() uses __clk_set_parent_before() and
+__clk_set_parent_after() to migrate the prepare and enable counts of an
+orphan clock to its newly found parent.  No clock op runs there, the
+hardware mux is not touched, yet the helpers enable and disable the old
+and the new parent when CLK_OPS_PARENT_ENABLE is set.
 
-Move the software checks before the parent handling so that only clocks
-that are really looked at bring their parents up, and leave a clock alone
-when its parent cannot be prepared.
+That is unnecessary and can fail: the parent may be a PHY PLL that has
+not been initialised yet, so clk_core_prepare_enable() returns an error
+and the matching disable then warns about an unbalanced refcount.
 
-Fixes: a4b3518d146f ("clk: core: support clocks which requires parents enable (part 1)")
+Only enable the parents when the mux is really changed and leave the
+orphan path to the prepare and enable count migration.  The same applies
+when clk_core_set_parent_nolock() orphans a clock by passing a NULL
+parent during clk_unregister(): no clock op runs, and the old parent may
+be the clock that is being torn down.
+
+If a parent cannot be prepared or enabled, clk_set_parent() aborts
+before changing the topology: no clock op runs, and the hardware mux
+cannot be left out of sync with the software tree.  The reference that
+was taken is dropped again, and __clk_set_parent_after() only disables
+the parents when the matching enable succeeded.
+
+clk_change_rate() cannot abort at that point: the PRE_RATE_CHANGE
+notifications are already out for the subtree, so it keeps the rate walk
+and the POST_RATE_CHANGE notifications paired and only leaves the parent
+references alone.
+
+Tested on the Xiaomi Pad 6S Pro (sm8550): the DSI PHY PLL is no longer
+prepared during the orphan reparent.
+
+Fixes: 99652a469df1 ("clk: migrate the count of orphaned clocks at init")
 Signed-off-by: Yong Zhang <zy349931@163.com>
 ---
- drivers/clk/clk.c | 48 +++++++++++++++++++++++++++++++++++-------------
- 1 file changed, 35 insertions(+), 13 deletions(-)
+ drivers/clk/clk.c | 81 +++++++++++++++++++++++++++++++++++++++++++------------
+ 1 file changed, 64 insertions(+), 17 deletions(-)
 
 diff --git a/drivers/clk/clk.c b/drivers/clk/clk.c
-index 4d2cc86bf..65b554882 100644
+index 65b554882..373ad402e 100644
 --- a/drivers/clk/clk.c
 +++ b/drivers/clk/clk.c
-@@ -1542,29 +1542,51 @@ static void __init clk_disable_unused_subtree(struct clk_core *core)
+@@ -2185,11 +2185,17 @@ static void clk_reparent(struct clk_core *core, struct clk_core *new_parent)
+ 	core->parent = new_parent;
+ }
+ 
+-static struct clk_core *__clk_set_parent_before(struct clk_core *core,
+-					   struct clk_core *parent)
++static int __clk_set_parent_before(struct clk_core *core,
++				   struct clk_core *parent,
++				   bool enable_parents, bool can_fail,
++				   struct clk_core **old_parent,
++				   bool *parents_enabled)
  {
- 	struct clk_core *child;
  	unsigned long flags;
-+	bool parent_on = false;
- 
- 	lockdep_assert_held(&prepare_lock);
- 
- 	hlist_for_each_entry(child, &core->children, child_node)
- 		clk_disable_unused_subtree(child);
- 
--	if (core->flags & CLK_OPS_PARENT_ENABLE)
--		clk_core_prepare_enable(core->parent);
--
- 	flags = clk_enable_lock();
- 
--	if (core->enable_count)
--		goto unlock_out;
-+	/*
-+	 * The parents are only needed for the gate operation below, so a
-+	 * clock that is still in use, or that is explicitly ignored, must
-+	 * not wake them up.
-+	 */
-+	if (core->enable_count || (core->flags & CLK_IGNORE_UNUSED)) {
-+		clk_enable_unlock(flags);
-+		return;
-+	}
- 
--	if (core->flags & CLK_IGNORE_UNUSED)
--		goto unlock_out;
-+	clk_enable_unlock(flags);
+-	struct clk_core *old_parent = core->parent;
++	int ret;
++
++	*old_parent = core->parent;
++	*parents_enabled = false;
  
  	/*
--	 * some gate clocks have special needs during the disable-unused
--	 * sequence.  call .disable_unused if available, otherwise fall
--	 * back to .disable
-+	 * A clock that cannot report whether it is enabled, or that cannot be
-+	 * gated at all, has nothing to do in this pass; do not wake its
-+	 * parent up for it.
+ 	 * 1. enable parents for CLK_OPS_PARENT_ENABLE clock
+@@ -2211,10 +2217,26 @@ static struct clk_core *__clk_set_parent_before(struct clk_core *core,
+ 	 * See also: Comment for clk_set_parent() below.
  	 */
--	if (clk_core_is_enabled(core)) {
-+	if (!core->ops->is_enabled ||
-+	    (!core->ops->disable_unused && !core->ops->disable))
-+		return;
-+
-+	if (core->flags & CLK_OPS_PARENT_ENABLE) {
-+		if (clk_core_prepare_enable(core->parent))
-+			return;
-+
-+		parent_on = true;
-+	}
-+
-+	flags = clk_enable_lock();
-+
-+	if (!core->enable_count && clk_core_is_enabled(core)) {
-+		/*
-+		 * some gate clocks have special needs during the
-+		 * disable-unused sequence.  call .disable_unused if
-+		 * available, otherwise fall back to .disable
-+		 */
- 		trace_clk_disable(core);
- 		if (core->ops->disable_unused)
- 			core->ops->disable_unused(core->hw);
-@@ -1573,9 +1595,9 @@ static void __init clk_disable_unused_subtree(struct clk_core *core)
- 		trace_clk_disable_complete(core);
+ 
+-	/* enable old_parent & parent if CLK_OPS_PARENT_ENABLE is set */
+-	if (core->flags & CLK_OPS_PARENT_ENABLE) {
+-		clk_core_prepare_enable(old_parent);
+-		clk_core_prepare_enable(parent);
++	/*
++	 * Enable old_parent & parent if CLK_OPS_PARENT_ENABLE is set, unless
++	 * only the software topology is updated: no clock op runs in that
++	 * case, and the parents may not be initialised yet.
++	 */
++	if ((core->flags & CLK_OPS_PARENT_ENABLE) && enable_parents) {
++		ret = clk_core_prepare_enable(*old_parent);
++		if (ret) {
++			if (can_fail)
++				return ret;
++		} else {
++			ret = clk_core_prepare_enable(parent);
++			if (ret) {
++				clk_core_disable_unprepare(*old_parent);
++				if (can_fail)
++					return ret;
++			} else {
++				*parents_enabled = true;
++			}
++		}
  	}
  
--unlock_out:
+ 	/* migrate prepare count if > 0 */
+@@ -2228,12 +2250,13 @@ static struct clk_core *__clk_set_parent_before(struct clk_core *core,
+ 	clk_reparent(core, parent);
  	clk_enable_unlock(flags);
--	if (core->flags & CLK_OPS_PARENT_ENABLE)
-+
-+	if (parent_on)
- 		clk_core_disable_unprepare(core->parent);
+ 
+-	return old_parent;
++	return 0;
  }
+ 
+ static void __clk_set_parent_after(struct clk_core *core,
+ 				   struct clk_core *parent,
+-				   struct clk_core *old_parent)
++				   struct clk_core *old_parent,
++				   bool parents_enabled)
+ {
+ 	/*
+ 	 * Finish the migration of prepare state and undo the changes done
+@@ -2245,7 +2268,7 @@ static void __clk_set_parent_after(struct clk_core *core,
+ 	}
+ 
+ 	/* re-balance ref counting if CLK_OPS_PARENT_ENABLE is set */
+-	if (core->flags & CLK_OPS_PARENT_ENABLE) {
++	if ((core->flags & CLK_OPS_PARENT_ENABLE) && parents_enabled) {
+ 		clk_core_disable_unprepare(parent);
+ 		clk_core_disable_unprepare(old_parent);
+ 	}
+@@ -2257,8 +2280,13 @@ static int __clk_set_parent(struct clk_core *core, struct clk_core *parent,
+ 	unsigned long flags;
+ 	int ret = 0;
+ 	struct clk_core *old_parent;
++	bool parents_enabled;
+ 
+-	old_parent = __clk_set_parent_before(core, parent);
++	ret = __clk_set_parent_before(core, parent,
++				      parent && core->ops->set_parent, true,
++				      &old_parent, &parents_enabled);
++	if (ret)
++		return ret;
+ 
+ 	trace_clk_set_parent(core, parent);
+ 
+@@ -2273,12 +2301,13 @@ static int __clk_set_parent(struct clk_core *core, struct clk_core *parent,
+ 		clk_reparent(core, old_parent);
+ 		clk_enable_unlock(flags);
+ 
+-		__clk_set_parent_after(core, old_parent, parent);
++		__clk_set_parent_after(core, old_parent, parent,
++				       parents_enabled);
+ 
+ 		return ret;
+ 	}
+ 
+-	__clk_set_parent_after(core, parent, old_parent);
++	__clk_set_parent_after(core, parent, old_parent, parents_enabled);
+ 
+ 	return 0;
+ }
+@@ -2505,7 +2534,19 @@ static void clk_change_rate(struct clk_core *core)
+ 	}
+ 
+ 	if (core->new_parent && core->new_parent != core->parent) {
+-		old_parent = __clk_set_parent_before(core, core->new_parent);
++		bool parents_enabled;
++
++		/*
++		 * PRE_RATE_CHANGE notifications are already out for the
++		 * subtree, so the rate walk cannot be aborted here.  Keep
++		 * the topology migration and let the POST_RATE_CHANGE
++		 * notifications stay paired; only clk_set_parent() can
++		 * return the enable error to its caller.
++		 */
++		(void)__clk_set_parent_before(core, core->new_parent,
++					      core->ops->set_rate_and_parent ||
++					      core->ops->set_parent, false,
++					      &old_parent, &parents_enabled);
+ 		trace_clk_set_parent(core, core->new_parent);
+ 
+ 		if (core->ops->set_rate_and_parent) {
+@@ -2518,7 +2559,8 @@ static void clk_change_rate(struct clk_core *core)
+ 		}
+ 
+ 		trace_clk_set_parent_complete(core, core->new_parent);
+-		__clk_set_parent_after(core, core->new_parent, old_parent);
++		__clk_set_parent_after(core, core->new_parent, old_parent,
++				       parents_enabled);
+ 	}
+ 
+ 	if (core->flags & CLK_OPS_PARENT_ENABLE)
+@@ -3979,9 +4021,14 @@ static void clk_core_reparent_orphans_nolock(void)
+ 		 * are enabled during init but might not have a parent yet.
+ 		 */
+ 		if (parent) {
++			struct clk_core *old_parent;
++			bool parents_enabled;
++
+ 			/* update the clk tree topology */
+-			__clk_set_parent_before(orphan, parent);
+-			__clk_set_parent_after(orphan, parent, NULL);
++			__clk_set_parent_before(orphan, parent, false, false,
++						&old_parent, &parents_enabled);
++			__clk_set_parent_after(orphan, parent, NULL,
++					       parents_enabled);
+ 			__clk_recalc_accuracies(orphan);
+ 			__clk_recalc_rates(orphan, true, 0);
  
 
 -- 
