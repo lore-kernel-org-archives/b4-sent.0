@@ -1,161 +1,119 @@
-From: Felix Marti <felixmarti@microsoft.com>
-Date: Mon, 14 Dec 2026 22:56:23 +0100
-Subject: [PATCH net-next v3 3/3] net: mctp: i3c: don't free mi while the TX
- thread is still unlocking it
+From: Robert Ijtsma <robertijtsma@gmail.com>
+Subject: [PATCH v5 0/4] drm/msm/dp: fix AUX reset and HPD_REFTIMER handling
+ without internal HPD
+Date: Mon, 14 Dec 2026 23:05:18 +0100
+Message-Id: <20261214-drm-msm-dp-aux-resume-v5-0-335e447a02e4@gmail.com>
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261214-net-mctp-i3c-v3-3-1a2e037c7a35@microsoft.com>
-References: <20261214-net-mctp-i3c-v3-0-1a2e037c7a35@microsoft.com>
-In-Reply-To: <20261214-net-mctp-i3c-v3-0-1a2e037c7a35@microsoft.com>
-To: Jeremy Kerr <jk@codeconstruct.com.au>, 
- Matt Johnston <matt@codeconstruct.com.au>, 
- Andrew Lunn <andrew+netdev@lunn.ch>, 
- "David S. Miller" <davem@davemloft.net>, Eric Dumazet <edumazet@kernel.org>, 
- Jakub Kicinski <kuba@kernel.org>, Paolo Abeni <pabeni@redhat.com>
-Cc: Simon Horman <horms@kernel.org>, 
- Sam Agazaryan <samagazaryan@google.com>, Frank Li <Frank.Li@nxp.com>, 
- Alexandre Belloni <alexandre.belloni@bootlin.com>, 
- linux-i3c@lists.infradead.org, netdev@vger.kernel.org, 
- linux-kernel@vger.kernel.org, Felix Marti <felixmarti@microsoft.com>
-X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1797285383; l=4645;
- i=felixmarti@microsoft.com; s=20261211; h=from:subject:message-id;
- bh=Gebn6HnwdsR7EryQbF8alQK47H3VUjSqH7C5UM4ufQc=;
- b=ATc4KbnVBNXFhilJCAcKpVmSQZF+lB0KFYjy8MA49YYiTy9jNAZEnHu6Iy0UC4J6J1MfUGfL5
- qKpxOthI8JjDHP8t5DdZncRFcg3gkoOlkjY2QtP2+fCDwRD4TwkHO5H
-X-Developer-Key: i=felixmarti@microsoft.com; a=ed25519;
- pk=hM3A8+GJsEIu770/9ZWbWxHKcxd9MHxxBWFymiHoSWg=
-X-Endpoint-Received: by B4 Relay for felixmarti@microsoft.com/20261211 with auth_id=1850
+X-B4-Tracking: v=1; b=H4sIAAAAAAAC/4XOzarCMBAF4FeRrB1Jpvmxru57XFwkzVQjxkpii
+ yJ9d1Pv4hahyKwOzHxnnixTCpTZbvVkiYaQQ3cpQa1XrDnay4Eg+JIZctRCoAKfIsQcwV/B9nd
+ IlPtIUG/r1qGrjdeKldtrojbc3+7v/i/n3p2ouU3YtHEM+dalx7t4ENPet45BQBnTKiu5q60WP
+ 4dow3nTdJFNHQPOFb2kYFGqCqVE7rQx/FOp5opZUqqioHdCCU+Nte5Tkf8K8sVfJHDwypORkrY
+ k1VwZx/EFjfkY4p4BAAA=
+X-Change-ID: 20261125-drm-msm-dp-aux-resume-989fb2b97d65
+To: Rob Clark <robin.clark@oss.qualcomm.com>, 
+ Dmitry Baryshkov <lumag@kernel.org>, 
+ Dmitry Baryshkov <dmitry.baryshkov@oss.qualcomm.com>, 
+ Abhinav Kumar <abhinav.kumar@linux.dev>, 
+ Jessica Zhang <jesszhan0024@gmail.com>, Sean Paul <sean@poorly.run>, 
+ Marijn Suijten <marijn.suijten@somainline.org>, 
+ David Airlie <airlied@gmail.com>, Simona Vetter <simona@ffwll.ch>
+Cc: linux-arm-msm@vger.kernel.org, dri-devel@lists.freedesktop.org, 
+ freedreno@lists.freedesktop.org, linux-kernel@vger.kernel.org, 
+ Robert Ijtsma <robertijtsma@gmail.com>
+X-Mailer: b4 0.15.2
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1797286058; l=4167;
+ i=robertijtsma@gmail.com; s=20261122; h=from:subject:message-id;
+ bh=jdKIBwuy8oUuEgEBiqPjkQqgCWlNgQB+x0WB4cL+jX0=;
+ b=PgVsM6xFGaRN49MFZ2Kv+NyBFk7m1k3+9PYl+5zLeU0Yw0S/8vBlJoBAU2q1iBNG04sc2YnQc
+ LgOrvciUnfeAhWcm3sWnnsEuUA4gb+B797Ad9THa5yLbKDSaZMljocW
+X-Developer-Key: i=robertijtsma@gmail.com; a=ed25519;
+ pk=qiDyKVqFicxFIR5sB5m+p9SWPKL2/+mMoiQnUx0C9P0=
+X-Endpoint-Received: by B4 Relay for robertijtsma@gmail.com/20261122 with auth_id=1604
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-mctp_i3c_remove_device() waits for the TX thread by taking and
-releasing mi->lock, and then frees mi. That is not enough. In the
-contended, non-handoff case, the unlocking TX thread clears the owner
-and then still uses the mutex: it takes lock->wait_lock to wake the
-waiter. Disabling preemption on the unlocking CPU does not stop a
-remover on another CPU from acquiring the mutex and freeing mi in that
-window. Documentation/locking/mutex-design.rst says that callers of
-mutex_unlock() must keep the mutex alive until mutex_unlock() has
-returned.
+On boards using an external HPD bridge (such as Microsoft Surface Pro X /
+SC8180X) or eDP without internal HPD wired, internal HPD_CTRL is never
+enabled via msm_dp_aux_hpd_enable(). Across runtime PM or s2idle
+suspend/resume power collapse, four distinct AUX controller issues prevent
+clean timeout recovery and link re-training:
 
-Bus removal is not affected, since mctp_i3c_bus_free() stops the TX
-thread before it removes the devices. Driver unbind is affected:
-mctp_i3c_remove() runs while the TX thread is still active, both for
-an unbind of one device and for module unload, which unregisters the
-driver before it removes the buses.
+1. msm_dp_aux_reset() pulses DP_AUX_CTRL_RESET without clearing
+   REG_DP_AUX_TRANS_CTRL first, leaving stale transaction control state
+   latched across controller reset.
+2. DP_DP_HPD_REFTIMER_ENABLE (the 1us reference timer used by AUX
+   transaction timeouts as well as HPD) is tied to
+   msm_dp_aux_hpd_enable()/disable() instead of
+   msm_dp_aux_enable()/disable(), leaving the timer disabled when internal
+   HPD is unused and turning it off prematurely during HPD teardown while
+   AUX is still active.
+3. msm_dp_aux_transfer() gates msm_dp_aux_reset() on
+   msm_dp_aux_is_link_connected(), which reads internal HPD status and
+   always returns false when internal HPD_CTRL is not enabled.
+4. Hardware-reported DP_AUX_ERR_TOUT completions return 0 from
+   msm_dp_aux_cmd_fifo_tx() and bypass the error path in
+   msm_dp_aux_transfer(), so the AUX controller is never reset after a
+   hardware timeout.
 
-Give mctp_i3c_device a reference count. The bus device list owns one
-reference. mctp_i3c_lookup() takes another under busdevs_lock, and
-mctp_i3c_xmit() drops it after mutex_unlock() has returned.
-mctp_i3c_remove_device() keeps the lock handshake that waits for an
-in-flight transfer, but drops the list reference instead of freeing mi
-directly.
+Split the fixes into four single-issue patches with exact Fixes tags.
 
-Sashiko pointed this out on v1 of this series. The fix was drafted with
-GitHub Copilot and reviewed by me. I tested it in QEMU (ast2600-evb, not
-physical hardware) with an out-of-tree module that starts an endpoint
-unbind after a TX transfer has reached a mock I3C controller. Across
-five boots, 100 unbinds and 25 bus removals completed with KASAN and
-lockdep enabled and no errors reported. The test did not determine
-which thread dropped the last reference, and the original
-use-after-free was not reproduced.
+Fixes 1-3 have been in daily use on a Microsoft Surface Pro X SQ2
+(SC8180X) across s2idle suspend and resume; fix 4 comes from code
+inspection.
 
-Fixes: c8755b29b58e ("mctp i3c: MCTP I3C driver")
-Reviewed-by: Matt Johnston <matt@codeconstruct.com.au>
-Signed-off-by: Felix Marti <felixmarti@microsoft.com>
 ---
- drivers/net/mctp/mctp-i3c.c | 26 +++++++++++++++++++++++---
- 1 file changed, 23 insertions(+), 3 deletions(-)
+Changes in v5:
+- Patch 2/4: drop the Fixes tag for cd198caddea7; dp_display_config_hpd()
+  and dp_pm_resume() still enabled the reference timer unconditionally
+  there, a8e981ac2d0e introduced the regression (Sashiko).
+- Patch 3/4: use READ_ONCE()/WRITE_ONCE() for aux->enable_xfers, which is
+  written under dp->plugged_lock and read under aux->mutex (Sashiko).
+- Patch 4/4: reset the AUX controller from the DP_AUX_ERR_TOUT case
+  instead of routing hardware timeouts through the phy_calibrate() path,
+  which could calibrate an already exited PHY; this also removes the
+  unreachable switch case. Retitled and Fixes trimmed to 0b324564ff74
+  (Sashiko).
+- Link to v4: https://patch.msgid.link/20261206-drm-msm-dp-aux-resume-v4-0-d5de744e8e45@gmail.com
 
-diff --git a/drivers/net/mctp/mctp-i3c.c b/drivers/net/mctp/mctp-i3c.c
-index f2ba4217c877..37e5d2213e85 100644
---- a/drivers/net/mctp/mctp-i3c.c
-+++ b/drivers/net/mctp/mctp-i3c.c
-@@ -10,6 +10,7 @@
- 
- #include <linux/module.h>
- #include <linux/netdevice.h>
-+#include <linux/refcount.h>
- #include <linux/i3c/device.h>
- #include <linux/i3c/master.h>
- #include <linux/if_arp.h>
-@@ -76,6 +77,8 @@ struct mctp_i3c_device {
- 
- 	/* Held while tx_thread is using this device */
- 	struct mutex lock;
-+	/* One ref for the list, one held by TX until mutex_unlock() returns */
-+	refcount_t refs;
- 
- 	/* Whether BCR indicates MDB is present in IBI */
- 	bool have_mdb;
-@@ -266,6 +269,7 @@ __must_hold(&busdevs_lock)
- 	mi->mbus = mbus;
- 	mi->i3c = i3c;
- 	mutex_init(&mi->lock);
-+	refcount_set(&mi->refs, 1);
- 	list_add(&mi->list, &mbus->devs);
- 
- 	i3cdev_set_drvdata(i3c, mi);
-@@ -308,6 +312,17 @@ static int mctp_i3c_probe(struct i3c_device *i3c)
- 	return rc;
- }
- 
-+static void mctp_i3c_device_get(struct mctp_i3c_device *mi)
-+{
-+	refcount_inc(&mi->refs);
-+}
-+
-+static void mctp_i3c_device_put(struct mctp_i3c_device *mi)
-+{
-+	if (refcount_dec_and_test(&mi->refs))
-+		kfree(mi);
-+}
-+
- static void mctp_i3c_remove_device(struct mctp_i3c_device *mi)
- __must_hold(&busdevs_lock)
- {
-@@ -327,7 +342,8 @@ __must_hold(&busdevs_lock)
- 
- 	/* Safe to unlock after removing from the list */
- 	mutex_unlock(&mi->lock);
--	kfree(mi);
-+	/* tx_thread may still be returning from mutex_unlock(&mi->lock) */
-+	mctp_i3c_device_put(mi);
- }
- 
- static void mctp_i3c_remove(struct i3c_device *i3c)
-@@ -344,7 +360,8 @@ static void mctp_i3c_remove(struct i3c_device *i3c)
- 	mutex_unlock(&busdevs_lock);
- }
- 
--/* Returns the device for an address, with mi->lock held.
-+/* Returns the device for an address, with mi->lock held and a reference
-+ * that the caller drops with mctp_i3c_device_put() after unlocking.
-  * Returns NULL if no device matches, or if kthread_stop() interrupts the
-  * wait for busdevs_lock. The bus removal path holds busdevs_lock while it
-  * stops this thread.
-@@ -359,6 +376,7 @@ mctp_i3c_lookup(struct mctp_i3c_bus *mbus, u64 pid)
- 	list_for_each_entry(mi, &mbus->devs, list)
- 		if (mi->pid == pid) {
- 			ret = mi;
-+			mctp_i3c_device_get(mi);
- 			mutex_lock(&mi->lock);
- 			break;
- 		}
-@@ -427,8 +445,10 @@ static void mctp_i3c_xmit(struct mctp_i3c_bus *mbus, struct sk_buff *skb)
- 	}
- 
- out:
--	if (mi)
-+	if (mi) {
- 		mutex_unlock(&mi->lock);
-+		mctp_i3c_device_put(mi);
-+	}
- }
- 
- static int mctp_i3c_tx_thread(void *data)
+Changes in v4:
+- Split the single patch into four single-issue patches with exact
+  individual Fixes tags (Dmitry Baryshkov).
+- Move DP_DP_HPD_REFTIMER_ENABLE setup from msm_dp_aux_hpd_enable() into
+  msm_dp_aux_enable() as well so REFTIMER is managed solely across
+  msm_dp_aux_enable()/disable().
+- Link to v3: https://lore.kernel.org/r/20261127-drm-msm-dp-aux-resume-v3-1-2db151decaab@gmail.com
 
--- 
-Git-157)
+Changes in v3:
+- Check aux->is_edp before DP_DP_HPD_CTRL_HPD_EN in msm_dp_aux_should_reset()
+  so eDP boards without internal HPD wired still reset AUX on errors.
+- Route hardware DP_AUX_ERR_TOUT timeouts through the ret < 0 retry and
+  phy_calibrate() path alongside msm_dp_aux_reset().
+- Link to v2: https://lore.kernel.org/r/20261126-drm-msm-dp-aux-resume-v2-1-3324420b6770@gmail.com
+
+Changes in v2:
+- Move DP_DP_HPD_REFTIMER_ENABLE teardown from msm_dp_aux_hpd_disable() to
+  msm_dp_aux_disable() so HPD teardown during suspend does not disable the
+  1us timer while AUX transfers are still active.
+- Reset the AUX controller on both transfer failures and DP_AUX_ERR_TOUT
+  timeouts, falling back to aux->is_edp || aux->enable_xfers when internal
+  HPD_CTRL is disabled.
+- Link to v1: https://lore.kernel.org/r/20261125-drm-msm-dp-aux-resume-v1-1-17f5a40b9a61@gmail.com
+
+---
+Robert Ijtsma (4):
+      drm/msm/dp: clear REG_DP_AUX_TRANS_CTRL in msm_dp_aux_reset()
+      drm/msm/dp: manage HPD_REFTIMER across AUX enable and disable
+      drm/msm/dp: allow AUX reset when internal HPD is not used
+      drm/msm/dp: reset AUX controller on hardware DP_AUX_ERR_TOUT
+
+ drivers/gpu/drm/msm/dp/dp_aux.c | 45 ++++++++++++++++++++++++++---------------
+ 1 file changed, 29 insertions(+), 16 deletions(-)
+---
+base-commit: 4843f6873f7c4835e62f2c73ba0fd538e57a2f22
+change-id: 20261125-drm-msm-dp-aux-resume-989fb2b97d65
+
+Best regards,
+--  
+Robert Ijtsma <robertijtsma@gmail.com>
 
