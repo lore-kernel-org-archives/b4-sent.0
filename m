@@ -1,232 +1,99 @@
 From: Yong Zhang <zy349931@163.com>
-Date: Mon, 14 Dec 2026 09:02:05 +0800
-Subject: [PATCH v3] ASoC: qcom: q6apm: don't log an expected SPF state
- timeout
+Subject: [PATCH v8 0/6] drm/msm/dsi: reparent the DISPCC link clocks at
+ runtime
+Date: Mon, 14 Dec 2026 09:21:01 +0800
+Message-Id: <20261214-rcg-v7-v8-0-a404ce074255@163.com>
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
-Content-Transfer-Encoding: 8bit
-Message-Id: <20261214-q6apm-silent-v3-1-be8d5cabbb68@163.com>
-X-B4-Tracking: v=1; b=H4sIAAAAAAAA/x3MwQmEMBAF0FaGfzawiY6HtCJ7iGZ0BzS6iYgg9
- i74CngXimSVAk8XshxadE3wVFeE4RfSJEYjPMF9XGudbcy/Ddtiis6SdhNi0zNzqJktKsKWZdT
- z7brvfT/lBkxfXgAAAA==
-X-Change-ID: 20261214-q6apm-silent-ad4b555a3551
-To: broonie@kernel.org, andersson@kernel.org, srini@kernel.org
-Cc: linux-kernel@vger.kernel.org, Yong Zhang <zy349931@163.com>
+Content-Transfer-Encoding: 7bit
+X-B4-Tracking: v=1; b=H4sIAAAAAAAA/2XMuw6DIBQA0F8hd+Y2PIw8Jv+jcQBBZag00JA2h
+ n9v6tr1DOeEGkuKFSw5ocSWasoHWKIpgWV3xxYxBbAEBBMjF3zAsmzYFAbBpedKGzU4oASeJa7
+ pfUX3mRLYU33l8rnepn76VzSFDL2JzEntgl/NxEd5W/ID5t77FwxWEQOaAAAA
+X-Change-ID: 20261214-rcg-v7-d213b178974a
+To: konradybcio@kernel.org
+Cc: Yong Zhang <zy349931@163.com>, linux-kernel@vger.kernel.org
 X-Mailer: b4 0.14.3
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1797210126; l=8729;
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1797211264; l=3805;
  i=zy349931@163.com; s=20261214; h=from:subject:message-id;
- bh=peDTjJnyeQ40kse6GHEDDt6OJ3+609w0WscFDqd6agI=;
- b=crxr4aXcPF2Ck59Tt385ve9PbJ1RnoyK3nL84z64ljxWyqNrWbEwfVTttJu8Cw6jQ5R8CKCX4
- QqhWKcV79nwDVyGKVDrNwnC/E0Y4GttmCmHs+sXw9+pssh2v6aZMEYk
+ bh=aVn97eMw1YxYn2G9/HVNF5waG6N+dHxupWI4G1+mzJ4=;
+ b=pwiTOn94OPllYKTmtetwHPUSxJpMpgozSHckzwewIMrC0VJW0uxNcOVasc4NK81JHaLNsPy7z
+ UHRRa9uaQibD13Sxr+BNK9TxLTTrSLD+XKOTQ45Nym7sAKBOgT7phG/
 X-Developer-Key: i=zy349931@163.com; a=ed25519;
  pk=hK76ZUNMQCDoS1asHLzFDYD4z4nK3TOXKcb30dSPTVI=
 X-Endpoint-Received: by B4 Relay for zy349931@163.com/20261214 with auth_id=1867
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-APM_CMD_GET_SPF_STATE is also used as a DSP readiness check.  prm_probe()
-sends it and defers when the DSP is not ready; apm_probe() calls it as
-well but ignores the result.  While the DSP is still booting the query
-times out, which is expected and not actionable, but it is logged as an
-error on every boot:
+The DISPCC byte and pixel RCGs are reparented to the DSI PHY PLLs at
+runtime instead of through assigned-clock-parents, which are applied at
+probe time while the PLLs are not running.
 
-  qcom-apm gprsvc:service:2:1: CMD timeout for [1001021] opcode
+Patches 1 and 2 fix the clock core so that the reparenting code and the
+late init pass do not touch a PLL that has not been powered up.  Patch 3
+allows the additional clocks in the dsi-controller binding.  Patch 4
+marks the RCGs with CLK_OPS_PARENT_ENABLE, so the clock framework changes
+the PLL rate while the PLL is stopped and enables it only around the RCG
+update.  Patch 5 moves the reparenting into the DSI driver, after the PHY
+has been enabled.  Patch 6 drops assigned-clock-parents from the DTS and
+passes the PLL and RCG clocks to the DSI hosts; a bonded slave takes the
+master PHY PLL clocks.
 
-Add audioreach_send_cmd_sync_may_timeout(), which logs the timeout at
-debug level, and use it for the SPF state query.  The existing helper and
-all other call sites are unchanged.  The five second wait is kept; a
-delay before the query was tried and did not help.
+The series has to be applied together: the DTS change needs the driver
+and the clock flags, and the flags need the clock core fixes.  The new DT
+also needs a kernel with the runtime reparenting; the DTB and the kernel
+are shipped together.
 
-Tested on the Xiaomi Pad 6S Pro (sm8550): the message is gone and audio
-playback and capture still work.
+With the new device trees the RCGs are reparented and reprogrammed only
+from dsi_link_clk_set_rate_6g(), after the PHY has been enabled, so the
+parent prepare runs against an already active PHY.  Orphaning the clocks
+during clk_unregister() no longer prepares the old parent either.
+
+Tested on the Xiaomi Pad 6S Pro (sm8550): the display and its clock tree
+work, and no RCG update or PLL lock failure is logged.
 
 Signed-off-by: Yong Zhang <zy349931@163.com>
 ---
- ...asoc-qcom-q6apm-silent-spf-state-timeout.msg.en | 17 +++++++++++
- send-rcg-v7.sh                                     | 20 +++++++++++++
- sound/soc/qcom/qdsp6/audioreach.c                  | 34 ++++++++++++++++++----
- sound/soc/qcom/qdsp6/audioreach.h                  |  5 ++++
- sound/soc/qcom/qdsp6/q6apm.c                       | 22 ++++++++++++--
- 5 files changed, 90 insertions(+), 8 deletions(-)
+Changes in v8:
+- Drop the local patch-management files that were accidentally included
+  in the first patch of v7.
+- Drop CLK_IGNORE_UNUSED from the four RCGs; it has no effect after the
+  clock core change and does not protect the parent PLLs.
+- Do not enable the parents when clk_core_set_parent_nolock() orphans a
+  clock with a NULL parent, as happens during clk_unregister().
+- Link to v7: https://lore.kernel.org/r/20261214-rcg-v7-v7-0-b9e0a38adbf9@163.com
 
-diff --git a/q6apm/0009-asoc-qcom-q6apm-silent-spf-state-timeout.msg.en b/q6apm/0009-asoc-qcom-q6apm-silent-spf-state-timeout.msg.en
-new file mode 100644
-index 000000000..28f7bdbe3
---- /dev/null
-+++ b/q6apm/0009-asoc-qcom-q6apm-silent-spf-state-timeout.msg.en
-@@ -0,0 +1,17 @@
-+ASoC: qcom: q6apm: don't log an expected SPF state timeout
-+
-+APM_CMD_GET_SPF_STATE is also used as a DSP readiness check.  prm_probe()
-+sends it and defers when the DSP is not ready; apm_probe() calls it as
-+well but ignores the result.  While the DSP is still booting the query
-+times out, which is expected and not actionable, but it is logged as an
-+error on every boot:
-+
-+  qcom-apm gprsvc:service:2:1: CMD timeout for [1001021] opcode
-+
-+Add audioreach_send_cmd_sync_may_timeout(), which logs the timeout at
-+debug level, and use it for the SPF state query.  The existing helper and
-+all other call sites are unchanged.  The five second wait is kept; a
-+delay before the query was tried and did not help.
-+
-+Tested on the Xiaomi Pad 6S Pro (sm8550): the message is gone and audio
-+playback and capture still work.
-diff --git a/send-rcg-v7.sh b/send-rcg-v7.sh
-new file mode 100755
-index 000000000..507e7175f
---- /dev/null
-+++ b/send-rcg-v7.sh
-@@ -0,0 +1,20 @@
-+#!/bin/sh
-+# 通过 kernel.org web endpoint 发送 rcg v7（6 补丁系列）
-+set -e
-+cd "$HOME/kb4" || exit 1
-+git checkout b4/rcg-v7
-+
-+echo "== sending rcg v7 =="
-+b4 send --use-web-endpoint \
-+  --to robin.clark@oss.qualcomm.com lumag@kernel.org \
-+  --to andersson@kernel.org --to konradybcio@kernel.org \
-+  --cc dmitry.baryshkov@oss.qualcomm.com \
-+  --cc abhinav.kumar@linux.dev --cc jesszhan0024@gmail.com \
-+  --cc sean@poorly.run --cc marijn.suijten@somainline.org \
-+  --cc airlied@gmail.com --cc simona@ffwll.ch \
-+  --cc sboyd@kernel.org --cc bmasney+clk@redhat.com \
-+  --cc jbrunet+clk@baylibre.com \
-+  --cc robh@kernel.org --cc krzk+dt@kernel.org --cc conor+dt@kernel.org \
-+  --cc linux-arm-msm@vger.kernel.org --cc dri-devel@lists.freedesktop.org \
-+  --cc freedreno@lists.freedesktop.org --cc devicetree@vger.kernel.org \
-+  --cc linux-clk@vger.kernel.org --cc linux-kernel@vger.kernel.org
-diff --git a/sound/soc/qcom/qdsp6/audioreach.c b/sound/soc/qcom/qdsp6/audioreach.c
-index b682a6a7e..76e6e1824 100644
---- a/sound/soc/qcom/qdsp6/audioreach.c
-+++ b/sound/soc/qcom/qdsp6/audioreach.c
-@@ -590,10 +590,12 @@ void *audioreach_alloc_graph_pkt(struct q6apm *apm,
- }
- EXPORT_SYMBOL_GPL(audioreach_alloc_graph_pkt);
- 
--int audioreach_send_cmd_sync(struct device *dev, gpr_device_t *gdev,
--			     struct gpr_ibasic_rsp_result_t *result, struct mutex *cmd_lock,
--			     gpr_port_t *port, wait_queue_head_t *cmd_wait,
--			     struct gpr_pkt *pkt, uint32_t rsp_opcode)
-+static int audioreach_send_cmd_sync_common(struct device *dev, gpr_device_t *gdev,
-+					   struct gpr_ibasic_rsp_result_t *result,
-+					   struct mutex *cmd_lock, gpr_port_t *port,
-+					   wait_queue_head_t *cmd_wait,
-+					   struct gpr_pkt *pkt, uint32_t rsp_opcode,
-+					   bool silent_timeout)
- {
- 
- 	struct gpr_hdr *hdr = &pkt->hdr;
-@@ -620,7 +622,10 @@ int audioreach_send_cmd_sync(struct device *dev, gpr_device_t *gdev,
- 		rc = wait_event_timeout(*cmd_wait, (result->opcode == hdr->opcode), 5 * HZ);
- 
- 	if (!rc) {
--		dev_err(dev, "CMD timeout for [%x] opcode\n", hdr->opcode);
-+		if (silent_timeout)
-+			dev_dbg(dev, "CMD timeout for [%x] opcode\n", hdr->opcode);
-+		else
-+			dev_err(dev, "CMD timeout for [%x] opcode\n", hdr->opcode);
- 		rc = -ETIMEDOUT;
- 	} else if (result->status > 0) {
- 		dev_err(dev, "DSP returned error[%x] %x\n", hdr->opcode, result->status);
-@@ -634,8 +639,27 @@ int audioreach_send_cmd_sync(struct device *dev, gpr_device_t *gdev,
- 	mutex_unlock(cmd_lock);
- 	return rc;
- }
-+int audioreach_send_cmd_sync(struct device *dev, gpr_device_t *gdev,
-+			     struct gpr_ibasic_rsp_result_t *result, struct mutex *cmd_lock,
-+			     gpr_port_t *port, wait_queue_head_t *cmd_wait,
-+			     struct gpr_pkt *pkt, uint32_t rsp_opcode)
-+{
-+	return audioreach_send_cmd_sync_common(dev, gdev, result, cmd_lock, port,
-+					       cmd_wait, pkt, rsp_opcode, false);
-+}
- EXPORT_SYMBOL_GPL(audioreach_send_cmd_sync);
- 
-+int audioreach_send_cmd_sync_may_timeout(struct device *dev, gpr_device_t *gdev,
-+					 struct gpr_ibasic_rsp_result_t *result,
-+					 struct mutex *cmd_lock, gpr_port_t *port,
-+					 wait_queue_head_t *cmd_wait,
-+					 struct gpr_pkt *pkt, uint32_t rsp_opcode)
-+{
-+	return audioreach_send_cmd_sync_common(dev, gdev, result, cmd_lock, port,
-+					       cmd_wait, pkt, rsp_opcode, true);
-+}
-+EXPORT_SYMBOL_GPL(audioreach_send_cmd_sync_may_timeout);
-+
- int audioreach_graph_send_cmd_sync(struct q6apm_graph *graph, struct gpr_pkt *pkt,
- 				   uint32_t rsp_opcode)
- {
-diff --git a/sound/soc/qcom/qdsp6/audioreach.h b/sound/soc/qcom/qdsp6/audioreach.h
-index 587f14ce7..4e3415d0b 100644
---- a/sound/soc/qcom/qdsp6/audioreach.h
-+++ b/sound/soc/qcom/qdsp6/audioreach.h
-@@ -1030,6 +1030,11 @@ int audioreach_send_cmd_sync(struct device *dev, gpr_device_t *gdev,
- 			     struct mutex *cmd_lock, gpr_port_t *port,
- 			     wait_queue_head_t *cmd_wait,
- 			     struct gpr_pkt *pkt, uint32_t rsp_opcode);
-+int audioreach_send_cmd_sync_may_timeout(struct device *dev, gpr_device_t *gdev,
-+					 struct gpr_ibasic_rsp_result_t *result,
-+					 struct mutex *cmd_lock, gpr_port_t *port,
-+					 wait_queue_head_t *cmd_wait,
-+					 struct gpr_pkt *pkt, uint32_t rsp_opcode);
- int audioreach_graph_send_cmd_sync(struct q6apm_graph *graph,
- 				   struct gpr_pkt *pkt,
- 				   uint32_t rsp_opcode);
-diff --git a/sound/soc/qcom/qdsp6/q6apm.c b/sound/soc/qcom/qdsp6/q6apm.c
-index 4cb597d73..67dd7d34a 100644
---- a/sound/soc/qcom/qdsp6/q6apm.c
-+++ b/sound/soc/qcom/qdsp6/q6apm.c
-@@ -29,17 +29,29 @@ struct apm_graph_mgmt_cmd {
- 
- static struct q6apm *g_apm;
- 
--int q6apm_send_cmd_sync(struct q6apm *apm, struct gpr_pkt *pkt,
--			uint32_t rsp_opcode)
-+static int q6apm_send_cmd_sync_common(struct q6apm *apm, struct gpr_pkt *pkt,
-+				      uint32_t rsp_opcode, bool may_timeout)
- {
- 	gpr_device_t *gdev = apm->gdev;
- 
- 	pkt->hdr.dest_domain = audioreach_gpr_dest_domain(gdev);
- 
-+	if (may_timeout)
-+		return audioreach_send_cmd_sync_may_timeout(&gdev->dev, gdev,
-+							   &apm->result, &apm->lock,
-+							   NULL, &apm->wait, pkt,
-+							   rsp_opcode);
-+
- 	return audioreach_send_cmd_sync(&gdev->dev, gdev, &apm->result, &apm->lock,
- 					NULL, &apm->wait, pkt, rsp_opcode);
- }
- 
-+int q6apm_send_cmd_sync(struct q6apm *apm, struct gpr_pkt *pkt,
-+			uint32_t rsp_opcode)
-+{
-+	return q6apm_send_cmd_sync_common(apm, pkt, rsp_opcode, false);
-+}
-+
- static struct audioreach_graph *q6apm_get_audioreach_graph(struct q6apm *apm, uint32_t graph_id)
- {
- 	struct audioreach_graph_info *info;
-@@ -149,7 +161,11 @@ static int q6apm_get_apm_state(struct q6apm *apm)
- 	if (IS_ERR(pkt))
- 		return PTR_ERR(pkt);
- 
--	q6apm_send_cmd_sync(apm, pkt, APM_CMD_RSP_GET_SPF_STATE);
-+	/*
-+	 * This query also serves as a DSP readiness check, and the DSP may
-+	 * still be booting when it is sent; a timeout here is expected.
-+	 */
-+	q6apm_send_cmd_sync_common(apm, pkt, APM_CMD_RSP_GET_SPF_STATE, true);
- 
- 	return apm->state;
- }
+Changes in v7:
+- Restore CLK_OPS_PARENT_ENABLE on the four DISPCC RCGs and drop the
+  explicit PLL prepare from the DSI driver.  Keeping the PLLs enabled
+  across the rate updates reprogrammed a running VCO; the clock
+  framework now changes the parent rate while the PLL is stopped and
+  enables it only around the RCG update.
+- Fold the dsi-controller binding update and the two clock core fixes
+  into the series.
+- Link to v6: https://lore.kernel.org/r/20261214-rcg-v6-v6-0-7e9915cdddea@163.com
 
 ---
+Yong Zhang (6):
+      clk: skip used clocks before enabling their parents
+      clk: don't enable parents when reparenting an orphan clock
+      dt-bindings: display/msm: dsi-controller: allow runtime reparenting
+      clk: qcom: dispcc-sm8550: enable byte/pixel RCG parents
+      drm/msm/dsi: reparent the DISPCC link clocks at runtime
+      arm64: dts: qcom: reparent the DSI link clocks at runtime
+
+ .../bindings/display/msm/dsi-controller-main.yaml  |  45 ++++++++-
+ arch/arm64/boot/dts/qcom/sar2130p.dtsi             |  32 ++++---
+ arch/arm64/boot/dts/qcom/sm8550.dtsi               |  32 ++++---
+ .../boot/dts/qcom/sm8650-ayaneo-pocket-s2.dts      |  15 ++-
+ arch/arm64/boot/dts/qcom/sm8650.dtsi               |  32 ++++---
+ drivers/clk/clk.c                                  |  80 +++++++++++-----
+ drivers/clk/qcom/dispcc-sm8550.c                   |   8 +-
+ drivers/gpu/drm/msm/dsi/dsi.h                      |   1 -
+ drivers/gpu/drm/msm/dsi/dsi_cfg.c                  |   2 +-
+ drivers/gpu/drm/msm/dsi/dsi_host.c                 | 101 +++++++++++++--------
+ 10 files changed, 237 insertions(+), 111 deletions(-)
+---
 base-commit: 09a36f3815fa2b8b490d085bd52abe1817fe9b25
-change-id: 20261214-q6apm-silent-ad4b555a3551
+change-id: 20261214-rcg-v7-d213b178974a
 
 Best regards,
 -- 
