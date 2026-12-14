@@ -1,11 +1,11 @@
 From: Robert Ijtsma <robertijtsma@gmail.com>
-Date: Mon, 14 Dec 2026 22:35:44 +0100
-Subject: [PATCH net-next v2 1/5] net: ipa: preserve DDR QSB_MAX_READS
- fields when configuring PCIe
+Date: Mon, 14 Dec 2026 22:35:45 +0100
+Subject: [PATCH net-next v2 2/5] net: ipa: set DDR max_reads_beats to 120
+ for IPA v4.1
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261214-qcom-ipa-sc8180x-qsb-v2-1-7d2f24402a73@gmail.com>
+Message-Id: <20261214-qcom-ipa-sc8180x-qsb-v2-2-7d2f24402a73@gmail.com>
 References: <20261214-qcom-ipa-sc8180x-qsb-v2-0-7d2f24402a73@gmail.com>
 In-Reply-To: <20261214-qcom-ipa-sc8180x-qsb-v2-0-7d2f24402a73@gmail.com>
 To: Alex Elder <elder@kernel.org>, Andrew Lunn <andrew+netdev@lunn.ch>, 
@@ -16,56 +16,53 @@ Cc: Willem de Bruijn <willemb@google.com>, Simon Horman <horms@kernel.org>,
  linux-arm-msm@vger.kernel.org, linux-kernel@vger.kernel.org, 
  Robert Ijtsma <robertijtsma@gmail.com>
 X-Mailer: b4 0.15.2
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1797284145; l=1934;
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1797284145; l=1305;
  i=robertijtsma@gmail.com; s=20261122; h=from:subject:message-id;
- bh=4mMPY/Z1rHXqT9/opzBnMAc1wqqp8Q6QobzEzZ9J0nM=;
- b=mh/XF8j3NR/5J3K09HttF4AxmYINBVS24UxalNrkWTZHicv3NwDW9GAFmKVReSzsi7W4k0Gn9
- kBa8yiRmt3DCqdSJJ/wiGTn+bCzgOrRWwEULZtoZE0gs9yGYM9gknnJ
+ bh=EpCIJbpO/mpdyUQ1E6aRwyTnsn+siroBG/r1z7i+I6U=;
+ b=iRQBE4FJL4ajuhDH5izUGg1nvcrXbVsH4EDemiizfP4I/1MkX49MxFqesAvwaJHCkpD+IVkHX
+ /+m+EkwIpG/CpAQD0HxjWkCuRoZ6+KuZxqEWDin+p4r8fGkDYPlZIBx
 X-Developer-Key: i=robertijtsma@gmail.com; a=ed25519;
  pk=qiDyKVqFicxFIR5sB5m+p9SWPKL2/+mMoiQnUx0C9P0=
 X-Endpoint-Received: by B4 Relay for robertijtsma@gmail.com/20261122 with auth_id=1604
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-In ipa_hardware_config_qsb(), GEN_QMB_0_MAX_READS and (on IPA v4.0+)
-GEN_QMB_0_MAX_READS_BEATS are encoded into val for the DDR QSB master
-before the data->qsb_count > 1 branch encodes the PCIe QSB master
-fields. However, commit 62b9c009a862 ("net: ipa: define some more IPA
-register fields") replaced '|=' with '=' when encoding
-GEN_QMB_1_MAX_READS, overwriting the DDR master's max_reads and
-max_reads_beats fields in QSB_MAX_READS back to 0 on every SoC that
-defines both DDR and PCIe QSB masters.
+IPA v4.0 and newer program GEN_QMB_0_MAX_READS_BEATS in QSB_MAX_READS
+from ipa_qsb_data[IPA_QSB_MASTER_DDR].max_reads_beats. Leaving
+max_reads_beats unset in ipa_data-v4.1.c leaves the DDR read beat limit
+disabled (0) instead of programming the 120-beat limit used on
+SC8180X / SM8150 (IPA v4.1).
 
-Use '|=' when encoding GEN_QMB_1_MAX_READS, matching QSB_MAX_WRITES
-immediately above.
+Set .max_reads_beats = 120 on IPA_QSB_MASTER_DDR in ipa_data-v4.1.c.
 
-In QSB_MAX_READS, a field value of 0 means no limit (hardware max), so
-leaving the DDR fields at 0 has not caused a runtime failure in the
-wild; target net-next without a Fixes tag alongside the IPA v4.1 QSB
-configuration update that depends on it.
-
-This issue was discovered by the Sashiko AI code review agent while
-reviewing the IPA v4.1 QSB configuration patch, and confirmed by manual
-code inspection of ipa_hardware_config_qsb() against the QSB_MAX_READS
-register field definitions. Compile-tested only.
-
+Suggested-by: Alex Elder <elder@kernel.org>
 Signed-off-by: Robert Ijtsma <robertijtsma@gmail.com>
 ---
- drivers/net/ipa/ipa_main.c | 2 +-
- 1 file changed, 1 insertion(+), 1 deletion(-)
+ drivers/net/ipa/data/ipa_data-v4.1.c | 10 ++++++----
+ 1 file changed, 6 insertions(+), 4 deletions(-)
 
-diff --git a/drivers/net/ipa/ipa_main.c b/drivers/net/ipa/ipa_main.c
-index fa26f36f64e5..fd1c2dae1c55 100644
---- a/drivers/net/ipa/ipa_main.c
-+++ b/drivers/net/ipa/ipa_main.c
-@@ -317,7 +317,7 @@ ipa_hardware_config_qsb(struct ipa *ipa, const struct ipa_data *data)
- 		val |= reg_encode(reg, GEN_QMB_0_MAX_READS_BEATS,
- 				  data0->max_reads_beats);
- 	if (data->qsb_count > 1) {
--		val = reg_encode(reg, GEN_QMB_1_MAX_READS, data1->max_reads);
-+		val |= reg_encode(reg, GEN_QMB_1_MAX_READS, data1->max_reads);
- 		if (ipa->version >= IPA_VERSION_4_0)
- 			val |= reg_encode(reg, GEN_QMB_1_MAX_READS_BEATS,
- 					  data1->max_reads_beats);
+diff --git a/drivers/net/ipa/data/ipa_data-v4.1.c b/drivers/net/ipa/data/ipa_data-v4.1.c
+index 9e12419684d7..bc10d29a39c8 100644
+--- a/drivers/net/ipa/data/ipa_data-v4.1.c
++++ b/drivers/net/ipa/data/ipa_data-v4.1.c
+@@ -48,12 +48,14 @@ enum ipa_rsrc_group_id {
+ /* QSB configuration data for an SoC having IPA v4.1 */
+ static const struct ipa_qsb_data ipa_qsb_data[] = {
+ 	[IPA_QSB_MASTER_DDR] = {
+-		.max_writes	= 8,
+-		.max_reads	= 12,
++		.max_writes		= 8,
++		.max_reads		= 12,
++		.max_reads_beats	= 120,
+ 	},
+ 	[IPA_QSB_MASTER_PCIE] = {
+-		.max_writes	= 4,
+-		.max_reads	= 12,
++		.max_writes		= 4,
++		.max_reads		= 12,
++		/* no outstanding read byte (beat) limit */
+ 	},
+ };
+ 
 
 -- 
 2.56.1
