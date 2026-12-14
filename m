@@ -1,14 +1,13 @@
 From: Ackerley Tng <ackerleytng@google.com>
-Subject: [PATCH RFC 00/21] HugeTLB Accounting Selftests
-Date: Sun, 13 Dec 2026 18:56:01 -0800
-Message-Id: <20261213-hugetlb-accounting-v1-0-643564f4f9c6@google.com>
+Date: Sun, 13 Dec 2026 18:56:02 -0800
+Subject: [PATCH RFC 01/21] selftests/mm: add tools/include to CFLAGS and
+ clean up pkey u64 types
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-X-B4-Tracking: v=1; b=H4sIAMFaH2sC/yWMzQrCMBAGX6V8ZwMmUhGvgg/gtXjIrmu6IqnkR
- 4TSd2/U4wzMzMiSVDKO3Ywkb806xQZ204FHH4MYvTWG27q9dXZnxhqkPMl45qnGojEYPjCReLL
- ierTwleSun990wOV8wvUvc6WHcPnusCwrbp6+KnsAAAA=
-X-Change-ID: 20261213-hugetlb-accounting-c8cbbeab1e25
+Message-Id: <20261213-hugetlb-accounting-v1-1-643564f4f9c6@google.com>
+References: <20261213-hugetlb-accounting-v1-0-643564f4f9c6@google.com>
+In-Reply-To: <20261213-hugetlb-accounting-v1-0-643564f4f9c6@google.com>
 To: Andrew Morton <akpm@linux-foundation.org>, 
  David Hildenbrand <david@kernel.org>, 
  "Liam R. Howlett" <liam@infradead.org>, Vlastimil Babka <vbabka@kernel.org>, 
@@ -29,165 +28,374 @@ Cc: linux-mm@kvack.org, linux-kselftest@vger.kernel.org,
  Usama Arif <usama.arif@linux.dev>, Wupeng Ma <mawupeng1@huawei.com>, 
  Zhao Li <enderaoelyther@gmail.com>, Ackerley Tng <ackerleytng@google.com>
 X-Mailer: b4 0.17-dev
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1797216969; l=8136;
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1797216969; l=14173;
  i=ackerleytng@google.com; s=20260225; h=from:subject:message-id;
- bh=X4kickVjhNWiIib5dvuygtirwIe1sByoI2QNKDEcwXQ=;
- b=+vS7fUOofAuGqaOJJmt0nws/3gBDjGNJWQSmmBWnHunwtO1DZR0aEVsWuYiX3UCW+iAjY2Lri
- RTnVkult7fnCWWOPqK9TSeiLWEkZmfn4X5y+GmHmhiKwYcCQ9SQ2wWE
+ bh=n7TW+U63hHsEZ9Nu60YvoeRWWOqsDqBUKWTs4cvPvew=;
+ b=9KgkrSfWorRJu4Qk7MkSH1/0TsRS4CRvwAyncXFfqKhXSCRnxwfY1PzEWHQ0Ao8U4tEKLNdIe
+ /53bbBOqbzKDXa5SwR+R5pzlLzt+cErnASMaFtMcvDR8lPqWLweZLWL
 X-Developer-Key: i=ackerleytng@google.com; a=ed25519;
  pk=sAZDYXdm6Iz8FHitpHeFlCMXwabodTm7p8/3/8xUxuU=
 X-Endpoint-Received: by B4 Relay for ackerleytng@google.com/20260225 with auth_id=649
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-Hi!
+From: Lisa Wang <wyihan@google.com>
 
-There is so much patching going on right now in HugeTLB accounting, and also a
-lot of patching stuff others have already patched and is on-list. :)
+Include the shared tools header directory when building memory
+management selftests so tests can reuse standard kernel-style helpers
+such as min, max, and error-pointer macros instead of redefining them
+locally.
 
-Not going to add on to the many patches, instead I think we need a bunch of
-tests, because:
+Because the shared types header defines 64-bit unsigned integers as
+uint64_t, remove the duplicate local integer typedefs from the
+protection key helpers and switch their 64-bit hexadecimal format
+specifiers to PRIx64 so both 32-bit and 64-bit builds compile cleanly.
 
-1. I'm concerned that the whack-a-mole patching might introduce regressions like
-   I did in [1], so it's better to have a nice test suite to cover what we
-   know. Thanks Karl Mehltretter for pointing out on [1] that there were
-   regressions!
-2. I think HugeTLB accounting might need some cleanup/refactoring (so it's more
-   understandable), and we should capture current use cases so the refactoring
-   going to come won't introduce regressions. The refactoring has to be done in
-   a way that would be bisectable anyway, so it's good to have a bunch of tests
-   to check that.
-
-This RFC is a proposal to collect use cases/code paths, and have them tested
-against all the variants of how subpools can be set up (no subpool, min_only,
-max_only, both, etc).
-
-In the patches, I've added Suggested-by:s, Link:s and CC:s to recent patches
-that inspired the tests.
-
-== Why introduce a userspace model for testing?
-
-A userspace model acts as an independent source of truth across all subpool
-variants so each test doesn't have to hand-calculate expected counters at every
-step.
-
-The model allows us to compute accounting based on the state (mounts, mappings,
-allocations, pins), and issues with racing/retries/rollbacks. We can let a race
-happen in the kernel and assert against the model once it settles, without
-needing the model itself to simulate the race.
-
-This series does not test HugeTLB accounting races yet though, so [6] from
-Aveline looks as if it doesn't patch anything. This series already ~20
-patches, I'm taking long enough and I would rather get feedback earlier and
-let this start being used to test patches so we could add the race tests
-later?
-
-The model also reframes reservations as availability buckets in different places
-(system, subpool, resv_map). It's kind of the mathematical complement but it is
-imo more understandable, and perhaps later during the kernel-side refactoring we
-could move to this?
-
-I can't promise I fully understand all of HugeTLB accounting, so please do
-challenge the model. :)
-
-== Test results
-
-Here's the current state of HugeTLB accounting and recent patches:
-
-* Good news: recent patching didn't introduce regressions.
-* Bad news: failing tests == bugs
-
-| Patch                                      | passes | failures | splats [8] | regressions |
-|--------------------------------------------|--------|----------|------------|-------------|
-| baseline                                   | 85     | 14       | 1          | -           |
-| + [2] (Chris: min_size= resv leak)         | 87 (1) | 12       | 1          | 0           |
-| + [3] (David: restore resv on race)        | 87 (2) | 12       | 1          | 0           |
-| + [4] (David: return resv to subpool)      | 88 (3) | 11       | 1          | 0           |
-| + [5] (Aveline: serialize subpool release) | 88 (2) | 11       | 1          | 0           |
-| + [6] (Aveline: exclude pending charges)   | 88 (2) | 11       | 1          | 0           |
-| + [7] (Aveline: fix alloc failure leak)    | 90 (4) | 9        | 1          | 0           |
-
-(1) Fixed min_only and min_and_max private_unreserved_alloc_rollback.
-(2) No tests fixed yet: these target race conditions (and atomic-context
-    folio_put() in [5]). If people like this testing approach, I can add race
-    tests in a follow-up.
-(3) Fixed min_and_max shared_unreserved_alloc_rollback.
-(4) Fixed max_only and min_and_max unreserved_alloc_global_oom.
-
-To run the tests quickly, boot with hugepagesz=2M hugepages=6 so the default
-hugepage pool matches the 6 hugepages used by the tests and avoids shrinking and
-regrowing the pool on every test. Enable CONFIG_USERFAULTFD=y to run
-shared_unreserved_alloc_rollback (it skips otherwise). Running this on an
-unpatched kernel hits the known subpool use-after-free splat/hang described at
-[8] and leaves leaked HugeTLB state on some failures, so run tests individually
-and reboot the test machine when state is dirty. :)
-
-== Going forward/asks
-
-Given that we're in a patching frenzy now, to make backporting to stable easier,
-I think we should go ahead with any fixes and smaller fixes first. My series [9]
-will fix some more failures and the splat, but that does involve some
-refactoring so if others get to it first, we should probably just patch whatever
-we can?
-
-What do people think of this testing setup (userspace model)? Keep going, or in
-some other direction?
-
-Patch 1 in this series is a cleanup to allow mm selftests to use min() and
-max(), and I think that can merge first.
-
-[1] https://lore.kernel.org/all/20260916-hugetlb-subpool-always-track-used-v3-0-38aae9b5ccdd@google.com/
-[2] https://lore.kernel.org/all/20261116-fixes_hugetlb-v2-13-4dd9e94ea9ac@kernel.org/
-[3] https://lore.kernel.org/all/20261208-hugetlb_fixes_2-v3-3-c58829b0625c@kernel.org/
-[4] https://lore.kernel.org/all/20261208-hugetlb_fixes_2-v3-4-c58829b0625c@kernel.org/
-[5] https://lore.kernel.org/all/20261125-hugetlb-subpool-release-v1-1-7398c24d09b0@gmail.com/
-[6] https://lore.kernel.org/all/20261214-mm-hugetlb-subpool-pending-v3-1-a44500af0852@gmail.com/
-[7] https://lore.kernel.org/all/20261214-mm-hugetlb-subpool-pending-v3-2-a44500af0852@gmail.com/
-[8] https://lore.kernel.org/all/566ddeb4.2ad04.1a202302fe1.Coremail.xuhx@hust.edu.cn/
-
+Signed-off-by: Lisa Wang <wyihan@google.com>
+Co-developed-by: Ackerley Tng <ackerleytng@google.com>
 Signed-off-by: Ackerley Tng <ackerleytng@google.com>
 ---
-Ackerley Tng (20):
-      selftests/mm: add basic HugeTLB reservation accounting test
-      selftests/mm: add HugeTLB reservation extension and teardown test
-      selftests/mm: add partial unreserve HugeTLB accounting test
-      selftests/mm: add subpool reservation OOM HugeTLB accounting test
-      selftests/mm: add basic reserved allocation and free HugeTLB test
-      selftests/mm: add reserved allocation above floor HugeTLB test
-      selftests/mm: add mixed allocated and reserved teardown HugeTLB test
-      selftests/mm: add partial truncate with allocated pages HugeTLB test
-      selftests/mm: add basic unreserved allocation and free HugeTLB test
-      selftests/mm: add unreserved allocation above floor HugeTLB test
-      selftests/mm: add partial free of unreserved HugeTLB allocation test
-      selftests/mm: add unreserved allocation OOM HugeTLB test
-      selftests/mm: add global-OOM unreserved allocation HugeTLB test
-      selftests/mm: add basic HugeTLB page pin and unpin test
-      selftests/mm: add HugeTLB page pin outliving file close test
-      selftests/mm: add page pinning outliving unmount HugeTLB test
-      selftests/mm: add unallocate-to-reserve HugeTLB test
-      selftests/mm: add pinned unallocate-to-reserve HugeTLB test
-      selftests/mm: add private unreserved allocation rollback HugeTLB test
-      selftests/mm: add shared unreserved allocation rollback HugeTLB test
+ tools/testing/selftests/mm/Makefile          |  2 +-
+ tools/testing/selftests/mm/pkey-arm64.h      |  4 +-
+ tools/testing/selftests/mm/pkey-helpers.h    | 15 +++----
+ tools/testing/selftests/mm/pkey-powerpc.h    |  4 +-
+ tools/testing/selftests/mm/pkey-x86.h        |  2 +-
+ tools/testing/selftests/mm/protection_keys.c | 64 ++++++++++++++--------------
+ 6 files changed, 43 insertions(+), 48 deletions(-)
 
-Lisa Wang (1):
-      selftests/mm: add tools/include to CFLAGS and clean up pkey u64 types
+diff --git a/tools/testing/selftests/mm/Makefile b/tools/testing/selftests/mm/Makefile
+index 0ea72e9979347..4caa8f85f94aa 100644
+--- a/tools/testing/selftests/mm/Makefile
++++ b/tools/testing/selftests/mm/Makefile
+@@ -37,7 +37,7 @@ endif
+ # LDLIBS.
+ MAKEFLAGS += --no-builtin-rules
+ 
+-CFLAGS = -Wall -O2 -I $(top_srcdir) -I $(top_srcdir)/tools/lib
++CFLAGS = -Wall -O2 -I $(top_srcdir) -I $(top_srcdir)/tools/lib -I $(top_srcdir)/tools/include
+ CFLAGS += $(EXTRA_CFLAGS) $(KHDR_INCLUDES) $(TOOLS_INCLUDES)
+ CFLAGS += -Wunreachable-code
+ LDLIBS = -lrt -lpthread -lm
+diff --git a/tools/testing/selftests/mm/pkey-arm64.h b/tools/testing/selftests/mm/pkey-arm64.h
+index c5a78a2f211d5..d875ed901c859 100644
+--- a/tools/testing/selftests/mm/pkey-arm64.h
++++ b/tools/testing/selftests/mm/pkey-arm64.h
+@@ -55,13 +55,13 @@ static inline void __write_pkey_reg(u64 pkey_reg)
+ {
+ 	u64 por = pkey_reg;
+ 
+-	dprintf4("%s() changing %016llx to %016llx\n",
++	dprintf4("%s() changing %016" PRIx64 " to %016" PRIx64 "\n",
+ 			 __func__, __read_pkey_reg(), pkey_reg);
+ 
+ 	// POR_EL0
+ 	asm volatile("msr S3_3_c10_c2_4, %0\nisb" :: "r" (por) :);
+ 
+-	dprintf4("%s() pkey register after changing %016llx to %016llx\n",
++	dprintf4("%s() pkey register after changing %016" PRIx64 " to %016" PRIx64 "\n",
+ 			__func__, __read_pkey_reg(), pkey_reg);
+ }
+ 
+diff --git a/tools/testing/selftests/mm/pkey-helpers.h b/tools/testing/selftests/mm/pkey-helpers.h
+index 9b949951743dd..25909e3b9f7d5 100644
+--- a/tools/testing/selftests/mm/pkey-helpers.h
++++ b/tools/testing/selftests/mm/pkey-helpers.h
+@@ -5,6 +5,7 @@
+ #include <string.h>
+ #include <stdarg.h>
+ #include <stdio.h>
++#include <inttypes.h>
+ #include <stdint.h>
+ #include <stdbool.h>
+ #include <signal.h>
+@@ -18,12 +19,6 @@
+ 
+ #include "kselftest.h"
+ 
+-/* Define some kernel-like types */
+-typedef __u8	u8;
+-typedef __u16	u16;
+-typedef __u32	u32;
+-typedef __u64	u64;
+-
+ #define PTR_ERR_ENOTSUP ((void *)-ENOTSUP)
+ 
+ #ifndef DEBUG_LEVEL
+@@ -144,8 +139,8 @@ static inline u64 _read_pkey_reg(int line)
+ {
+ 	u64 pkey_reg = __read_pkey_reg();
+ 
+-	dprintf4("read_pkey_reg(line=%d) pkey_reg: %016llx"
+-			" shadow: %016llx\n",
++	dprintf4("read_pkey_reg(line=%d) pkey_reg: %016" PRIx64 ""
++			" shadow: %016" PRIx64 "\n",
+ 			line, pkey_reg, shadow_pkey_reg);
+ 	assert(pkey_reg == shadow_pkey_reg);
+ 
+@@ -156,13 +151,13 @@ static inline u64 _read_pkey_reg(int line)
+ 
+ static inline void write_pkey_reg(u64 pkey_reg)
+ {
+-	dprintf4("%s() changing %016llx to %016llx\n", __func__,
++	dprintf4("%s() changing %016" PRIx64 " to %016" PRIx64 "\n", __func__,
+ 			__read_pkey_reg(), pkey_reg);
+ 	/* will do the shadow check for us: */
+ 	read_pkey_reg();
+ 	__write_pkey_reg(pkey_reg);
+ 	shadow_pkey_reg = pkey_reg;
+-	dprintf4("%s(%016llx) pkey_reg: %016llx\n", __func__,
++	dprintf4("%s(%016" PRIx64 ") pkey_reg: %016" PRIx64 "\n", __func__,
+ 			pkey_reg, __read_pkey_reg());
+ }
+ 
+diff --git a/tools/testing/selftests/mm/pkey-powerpc.h b/tools/testing/selftests/mm/pkey-powerpc.h
+index 2ce85580b4048..7711cc95ad59c 100644
+--- a/tools/testing/selftests/mm/pkey-powerpc.h
++++ b/tools/testing/selftests/mm/pkey-powerpc.h
+@@ -54,13 +54,13 @@ static inline void __write_pkey_reg(u64 pkey_reg)
+ {
+ 	u64 amr = pkey_reg;
+ 
+-	dprintf4("%s() changing %016llx to %016llx\n",
++	dprintf4("%s() changing %016" PRIx64 " to %016" PRIx64 "\n",
+ 			 __func__, __read_pkey_reg(), pkey_reg);
+ 
+ 	asm volatile("isync; mtspr 0xd, %0; isync"
+ 		     : : "r" ((unsigned long)(amr)) : "memory");
+ 
+-	dprintf4("%s() pkey register after changing %016llx to %016llx\n",
++	dprintf4("%s() pkey register after changing %016" PRIx64 " to %016" PRIx64 "\n",
+ 			__func__, __read_pkey_reg(), pkey_reg);
+ }
+ 
+diff --git a/tools/testing/selftests/mm/pkey-x86.h b/tools/testing/selftests/mm/pkey-x86.h
+index f7ecd335df1e6..bc5d1878515b3 100644
+--- a/tools/testing/selftests/mm/pkey-x86.h
++++ b/tools/testing/selftests/mm/pkey-x86.h
+@@ -61,7 +61,7 @@ static inline void __write_pkey_reg(u64 pkey_reg)
+ 	unsigned int ecx = 0;
+ 	unsigned int edx = 0;
+ 
+-	dprintf4("%s() changing %016llx to %016llx\n", __func__,
++	dprintf4("%s() changing %016" PRIx64 " to %016" PRIx64 "\n", __func__,
+ 			__read_pkey_reg(), pkey_reg);
+ 	asm volatile(".byte 0x0f,0x01,0xef\n\t"
+ 		     : : "a" (eax), "c" (ecx), "d" (edx));
+diff --git a/tools/testing/selftests/mm/protection_keys.c b/tools/testing/selftests/mm/protection_keys.c
+index b7882ab97683f..42675ab6f4ea0 100644
+--- a/tools/testing/selftests/mm/protection_keys.c
++++ b/tools/testing/selftests/mm/protection_keys.c
+@@ -92,7 +92,7 @@ static void dump_mem(void *dumpme, int len_bytes)
+ 
+ 	for (i = 0; i < len_bytes; i += sizeof(u64)) {
+ 		u64 *ptr = (u64 *)(c + i);
+-		dprintf1("dump[%03d][@%p]: %016llx\n", i, ptr, *ptr);
++		dprintf1("dump[%03d][@%p]: %016" PRIx64 "\n", i, ptr, *ptr);
+ 	}
+ }
+ 
+@@ -102,7 +102,7 @@ static u32 hw_pkey_get(int pkey, unsigned long flags)
+ 
+ 	dprintf1("%s(pkey=%d, flags=%lx) = %x / %d\n",
+ 			__func__, pkey, flags, 0, 0);
+-	dprintf2("%s() raw pkey_reg: %016llx\n", __func__, pkey_reg);
++	dprintf2("%s() raw pkey_reg: %016" PRIx64 "\n", __func__, pkey_reg);
+ 
+ 	return (u32) get_pkey_bits(pkey_reg, pkey);
+ }
+@@ -122,7 +122,7 @@ static int hw_pkey_set(int pkey, unsigned long rights, unsigned long flags)
+ 	__write_pkey_reg(new_pkey_reg);
+ 
+ 	dprintf3("%s(pkey=%d, rights=%lx, flags=%lx) = %x"
+-		" pkey_reg now: %016llx old_pkey_reg: %016llx\n",
++		" pkey_reg now: %016" PRIx64 " old_pkey_reg: %016" PRIx64 "\n",
+ 		__func__, pkey, rights, flags, 0, __read_pkey_reg(),
+ 		old_pkey_reg);
+ 	return 0;
+@@ -151,7 +151,7 @@ static void pkey_disable_set(int pkey, int flags)
+ 	assert(!ret);
+ 	/* pkey_reg and flags have the same format */
+ 	shadow_pkey_reg = set_pkey_bits(shadow_pkey_reg, pkey, pkey_rights);
+-	dprintf1("%s(%d) shadow: 0x%016llx\n",
++	dprintf1("%s(%d) shadow: 0x%016" PRIx64 "\n",
+ 		__func__, pkey, shadow_pkey_reg);
+ 
+ 	pkey_assert(ret >= 0);
+@@ -160,7 +160,7 @@ static void pkey_disable_set(int pkey, int flags)
+ 	dprintf1("%s(%d) hw_pkey_get(%d): %x\n", __func__,
+ 			pkey, pkey, pkey_rights);
+ 
+-	dprintf1("%s(%d) pkey_reg: 0x%016llx\n",
++	dprintf1("%s(%d) pkey_reg: 0x%016" PRIx64 "\n",
+ 		__func__, pkey, read_pkey_reg());
+ 	dprintf1("END<---%s(%d, 0x%x)\n", __func__,
+ 		pkey, flags);
+@@ -188,7 +188,7 @@ static void pkey_disable_clear(int pkey, int flags)
+ 	dprintf1("%s(%d) hw_pkey_get(%d): %x\n", __func__,
+ 			pkey, pkey, pkey_rights);
+ 
+-	dprintf1("%s(%d) pkey_reg: 0x%016llx\n", __func__,
++	dprintf1("%s(%d) pkey_reg: 0x%016" PRIx64 "\n", __func__,
+ 			pkey, read_pkey_reg());
+ }
+ 
+@@ -241,7 +241,7 @@ static void signal_handler(int signum, siginfo_t *si, void *vucontext)
+ 
+ 	dprint_in_signal = 1;
+ 	dprintf1(">>>>===============SIGSEGV============================\n");
+-	dprintf1("%s()::%d, pkey_reg: 0x%016llx shadow: %016llx\n",
++	dprintf1("%s()::%d, pkey_reg: 0x%016" PRIx64 " shadow: %016" PRIx64 "\n",
+ 			__func__, __LINE__,
+ 			__read_pkey_reg(), shadow_pkey_reg);
+ 
+@@ -300,9 +300,9 @@ static void signal_handler(int signum, siginfo_t *si, void *vucontext)
+ 	 * need __read_pkey_reg() version so we do not do shadow_pkey_reg
+ 	 * checking
+ 	 */
+-	dprintf1("signal pkey_reg from  pkey_reg: %016llx\n",
++	dprintf1("signal pkey_reg from  pkey_reg: %016" PRIx64 "\n",
+ 			__read_pkey_reg());
+-	dprintf1("pkey from siginfo: %016llx\n", siginfo_pkey);
++	dprintf1("pkey from siginfo: %016" PRIx64 "\n", siginfo_pkey);
+ #if defined(__i386__) || defined(__x86_64__) /* arch */
+ 	dprintf1("signal pkey_reg from xsave: %08x\n", *pkey_reg_ptr);
+ 	*(u64 *)pkey_reg_ptr = 0x00000000;
+@@ -380,23 +380,23 @@ static int alloc_pkey(void)
+ 	int ret;
+ 	unsigned long init_val = PKEY_UNRESTRICTED;
+ 
+-	dprintf1("%s()::%d, pkey_reg: 0x%016llx shadow: %016llx\n",
++	dprintf1("%s()::%d, pkey_reg: 0x%016" PRIx64 " shadow: %016" PRIx64 "\n",
+ 			__func__, __LINE__, __read_pkey_reg(), shadow_pkey_reg);
+ 	ret = sys_pkey_alloc(0, init_val);
+ 	/*
+ 	 * pkey_alloc() sets PKEY register, so we need to reflect it in
+ 	 * shadow_pkey_reg:
+ 	 */
+-	dprintf4("%s()::%d, ret: %d pkey_reg: 0x%016llx"
+-			" shadow: 0x%016llx\n",
++	dprintf4("%s()::%d, ret: %d pkey_reg: 0x%016" PRIx64 ""
++			" shadow: 0x%016" PRIx64 "\n",
+ 			__func__, __LINE__, ret, __read_pkey_reg(),
+ 			shadow_pkey_reg);
+ 	if (ret > 0) {
+ 		/* clear both the bits: */
+ 		shadow_pkey_reg = set_pkey_bits(shadow_pkey_reg, ret,
+ 						~PKEY_MASK);
+-		dprintf4("%s()::%d, ret: %d pkey_reg: 0x%016llx"
+-				" shadow: 0x%016llx\n",
++		dprintf4("%s()::%d, ret: %d pkey_reg: 0x%016" PRIx64 ""
++				" shadow: 0x%016" PRIx64 "\n",
+ 				__func__,
+ 				__LINE__, ret, __read_pkey_reg(),
+ 				shadow_pkey_reg);
+@@ -407,15 +407,15 @@ static int alloc_pkey(void)
+ 		shadow_pkey_reg = set_pkey_bits(shadow_pkey_reg, ret,
+ 						init_val);
+ 	}
+-	dprintf4("%s()::%d, ret: %d pkey_reg: 0x%016llx"
+-			" shadow: 0x%016llx\n",
++	dprintf4("%s()::%d, ret: %d pkey_reg: 0x%016" PRIx64 ""
++			" shadow: 0x%016" PRIx64 "\n",
+ 			__func__, __LINE__, ret, __read_pkey_reg(),
+ 			shadow_pkey_reg);
+ 	dprintf1("%s()::%d errno: %d\n", __func__, __LINE__, errno);
+ 	/* for shadow checking: */
+ 	read_pkey_reg();
+-	dprintf4("%s()::%d, ret: %d pkey_reg: 0x%016llx"
+-		 " shadow: 0x%016llx\n",
++	dprintf4("%s()::%d, ret: %d pkey_reg: 0x%016" PRIx64 ""
++		 " shadow: 0x%016" PRIx64 "\n",
+ 		__func__, __LINE__, ret, __read_pkey_reg(),
+ 		shadow_pkey_reg);
+ 	return ret;
+@@ -460,8 +460,8 @@ static int alloc_random_pkey(void)
+ 		free_ret = sys_pkey_free(alloced_pkeys[i]);
+ 		pkey_assert(!free_ret);
+ 	}
+-	dprintf1("%s()::%d, ret: %d pkey_reg: 0x%016llx"
+-			 " shadow: 0x%016llx\n", __func__,
++	dprintf1("%s()::%d, ret: %d pkey_reg: 0x%016" PRIx64 ""
++			 " shadow: 0x%016" PRIx64 "\n", __func__,
+ 			__LINE__, ret, __read_pkey_reg(), shadow_pkey_reg);
+ 	return ret;
+ }
+@@ -478,13 +478,13 @@ int mprotect_pkey(void *ptr, size_t size, unsigned long orig_prot,
+ 		dprintf1("sys_mprotect_pkey(%p, %zx, prot=0x%lx, pkey=%ld) ret: %d\n",
+ 				ptr, size, orig_prot, pkey, ret);
+ 
+-		dprintf1("%s()::%d, ret: %d pkey_reg: 0x%016llx"
+-			" shadow: 0x%016llx\n",
++		dprintf1("%s()::%d, ret: %d pkey_reg: 0x%016" PRIx64 ""
++			" shadow: 0x%016" PRIx64 "\n",
+ 			__func__, __LINE__, ret, __read_pkey_reg(),
+ 			shadow_pkey_reg);
+ 		sys_pkey_free(rpkey);
+-		dprintf1("%s()::%d, ret: %d pkey_reg: 0x%016llx"
+-			" shadow: 0x%016llx\n",
++		dprintf1("%s()::%d, ret: %d pkey_reg: 0x%016" PRIx64 ""
++			" shadow: 0x%016" PRIx64 "\n",
+ 			__func__, __LINE__, ret, __read_pkey_reg(),
+ 			shadow_pkey_reg);
+ 	}
+@@ -494,8 +494,8 @@ int mprotect_pkey(void *ptr, size_t size, unsigned long orig_prot,
+ 	dprintf1("mprotect_pkey(%p, %zx, prot=0x%lx, pkey=%ld) ret: %d\n",
+ 			ptr, size, orig_prot, pkey, ret);
+ 	pkey_assert(!ret);
+-	dprintf1("%s()::%d, ret: %d pkey_reg: 0x%016llx"
+-			" shadow: 0x%016llx\n", __func__,
++	dprintf1("%s()::%d, ret: %d pkey_reg: 0x%016" PRIx64 ""
++			" shadow: 0x%016" PRIx64 "\n", __func__,
+ 			__LINE__, ret, __read_pkey_reg(), shadow_pkey_reg);
+ 	return ret;
+ }
+@@ -740,7 +740,7 @@ void expected_pkey_fault(int pkey)
+ 		pkey_assert(0);
+ 
+ 	__write_pkey_reg(shadow_pkey_reg);
+-	dprintf1("%s() set pkey_reg=%016llx to restore state after signal "
++	dprintf1("%s() set pkey_reg=%016" PRIx64 " to restore state after signal "
+ 		       "nuked it\n", __func__, shadow_pkey_reg);
+ 	last_pkey_faults = pkey_faults;
+ 	last_si_pkey = -1;
+@@ -1036,8 +1036,8 @@ static void test_pkey_alloc_exhaust(int *ptr, u16 pkey)
+ 		int new_pkey;
+ 		dprintf1("%s() alloc loop: %d\n", __func__, i);
+ 		new_pkey = alloc_pkey();
+-		dprintf4("%s()::%d, err: %d pkey_reg: 0x%016llx"
+-				" shadow: 0x%016llx\n",
++		dprintf4("%s()::%d, err: %d pkey_reg: 0x%016" PRIx64 ""
++				" shadow: 0x%016" PRIx64 "\n",
+ 				__func__, __LINE__, err, __read_pkey_reg(),
+ 				shadow_pkey_reg);
+ 		read_pkey_reg(); /* for shadow checking */
+@@ -1307,7 +1307,7 @@ static void test_executing_on_unreadable_memory(int *ptr, u16 pkey)
+ 	pkey_assert(!ret);
+ 	pkey_access_deny(pkey);
+ 
+-	dprintf2("pkey_reg: %016llx\n", read_pkey_reg());
++	dprintf2("pkey_reg: %016" PRIx64 "\n", read_pkey_reg());
+ 
+ 	/*
+ 	 * Make sure this is an *instruction* fault
+@@ -1348,7 +1348,7 @@ static void test_implicit_mprotect_exec_only_memory(int *ptr, u16 pkey)
+ 	 */
+ 	shadow_pkey_reg = __read_pkey_reg();
+ 
+-	dprintf2("pkey_reg: %016llx\n", read_pkey_reg());
++	dprintf2("pkey_reg: %016" PRIx64 "\n", read_pkey_reg());
+ 
+ 	/* Make sure this is an *instruction* fault */
+ 	madvise(p1, PAGE_SIZE, MADV_DONTNEED);
+@@ -1687,7 +1687,7 @@ int main(void)
+ 	ksft_set_plan(ARRAY_SIZE(pkey_tests) * nr_iterations);
+ 
+ 	pkey_setup_shadow();
+-	ksft_print_msg("startup pkey_reg: %016llx\n", read_pkey_reg());
++	ksft_print_msg("startup pkey_reg: %016" PRIx64 "\n", read_pkey_reg());
+ 	setup_hugetlbfs();
+ 
+ 	while (nr_iterations-- > 0)
 
- tools/testing/selftests/mm/Makefile                |    6 +-
- .../selftests/mm/hugetlb_accounting_kernel.c       |  539 ++++++++++
- .../selftests/mm/hugetlb_accounting_kernel.h       |   72 ++
- .../selftests/mm/hugetlb_accounting_model.h        |  593 +++++++++++
- .../testing/selftests/mm/hugetlb_accounting_test.c | 1111 ++++++++++++++++++++
- tools/testing/selftests/mm/pkey-arm64.h            |    4 +-
- tools/testing/selftests/mm/pkey-helpers.h          |   15 +-
- tools/testing/selftests/mm/pkey-powerpc.h          |    4 +-
- tools/testing/selftests/mm/pkey-x86.h              |    2 +-
- tools/testing/selftests/mm/protection_keys.c       |   64 +-
- tools/testing/selftests/mm/run_vmtests.sh          |    1 +
- 11 files changed, 2363 insertions(+), 48 deletions(-)
----
-base-commit: c7e6e95444f8ce006354c276220cbcf1948d086a
-change-id: 20261213-hugetlb-accounting-c8cbbeab1e25
-
-Best regards,
---  
-Ackerley Tng <ackerleytng@google.com>
+-- 
+2.56.1.987.g2ec0ab4260-goog
 
