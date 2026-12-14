@@ -1,107 +1,70 @@
-From: Bryam Vargas <hexlabsecurity@proton.me>
-Date: Mon, 14 Dec 2026 11:57:55 -0500
-Subject: [PATCH mt76 4/4] wifi: mt76: do not send MCU commands on a hung
- USB bus
+From: Devon Openheim <devopenm@proton.me>
+Date: Mon, 14 Dec 2026 18:18:08 +0100
+Subject: [PATCH] backlight: qcom-wled: apply CABC config when strings match
+ bootloader
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261214-b4-disp-5716648d-v1-4-1a1f97cb997e@proton.me>
-References: <20261214-b4-disp-5716648d-v1-0-1a1f97cb997e@proton.me>
-In-Reply-To: <20261214-b4-disp-5716648d-v1-0-1a1f97cb997e@proton.me>
-To: Lorenzo Bianconi <lorenzo@kernel.org>, 
- Ryder Lee <ryder.lee@mediatek.com>, Felix Fietkau <nbd@nbd.name>
-Cc: linux-arm-kernel@lists.infradead.org, 
- AngeloGioacchino Del Regno <angelogioacchino.delregno@collabora.com>, 
- linux-kernel@vger.kernel.org, Rosen Penev <rosenp@gmail.com>, 
- linux-mediatek@lists.infradead.org, linux-wireless@vger.kernel.org, 
- Shayne Chen <shayne.chen@mediatek.com>, 
- Matthias Brugger <matthias.bgg@gmail.com>, 
- Sean Wang <sean.wang@mediatek.com>
-X-Mailer: b4 0.15.2
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1797267471; l=3407;
- i=hexlabsecurity@proton.me; s=default; h=from:subject:message-id;
- bh=CDEt5+iKCudRP7OEpLo4WATgW7iFCoyUO+c183zD1BU=;
- b=wO8oYq6wyMWvUAtB71LfSCs2TNPb7tJFsxskI+M6ZyndU7WsAcU/7lyjPAX939XsiJXsjtIG4
- qy0k0pz08uoDE8rXMHUhVRdGl5IBwIbh5zca4+91YL80+lLSsalrVzm
-X-Developer-Key: i=hexlabsecurity@proton.me; a=ed25519;
- pk=xw1AhCtQdvuoQc+bOQIYy9o8G++cp4/VniI2G/tc3G8=
-X-Endpoint-Received: by B4 Relay for hexlabsecurity@proton.me/default with auth_id=893
+Message-Id: <20261214-b4-wled4-cabc-fix-v1-1-5ba88a2fd006@proton.me>
+X-B4-Tracking: v=1; b=H4sIAAAAAAAC/yWMQQ7CMAwEv1L5jBEJIRF8peLguC4NQgHFUJCq/
+ p0EjjPanQVUShKFU7dAkTlpuucKZtMBT5QvgmmoDHZnvbHGYXT4vsngkCkyjumDx0D70XsndDB
+ Qf48iVf+a/fnP+opX4WcLtUUkFYyFMk9NzWHrsHDA5mFdv5hgn8WVAAAA
+X-Change-ID: 20261214-b4-wled4-cabc-fix-97a3f664ea51
+To: Lee Jones <lee@kernel.org>, Daniel Thompson <danielt@kernel.org>, 
+ Jingoo Han <jingoohan1@gmail.com>, Helge Deller <deller@gmx.de>
+Cc: linux-arm-msm@vger.kernel.org, dri-devel@lists.freedesktop.org, 
+ linux-fbdev@vger.kernel.org, Devon Openheim <devopenm@proton.me>
+X-Mailer: b4 0.16.0
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1797268687; l=1295;
+ i=devopenm@proton.me; s=20261208; h=from:subject:message-id;
+ bh=Bk2U9bL/vIOaYIBGFt/oRforyId2NMaM2RhOsYXju78=;
+ b=XBoVoSNyxql5WVCSCXl8aRpoZQWmqDhYEwHmkrfe+7KKK9rEGFjB9ca9rjhhp5EmHSv+zmFHK
+ MeBZPnzFzLpC+cY6RvEnqZKntw8CEEoank2OA9LgtTMXuOFPvmojawM
+X-Developer-Key: i=devopenm@proton.me; a=ed25519;
+ pk=5QN9wX/PLHcvwrRZJtOUPxIcu+sgtgwwMGDIbYnlbeM=
+X-Endpoint-Received: by B4 Relay for devopenm@proton.me/20261208 with auth_id=1792
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-When a control request keeps failing, mt792x USB marks the bus hung,
-turns register access into no-ops and queues a USB device reset.
-mt76_mcu_skb_send_and_get_msg() fails a command at once on a hung bus
-for mmio, and for SDIO during a reset, but not for USB. On USB, each
-command is still sent and can wait 3 s for its answer, and the init
-work goes through all its tries. The reset starts by unbinding the
-driver, so it waits for all of that.
+In wled4_setup(), when sink_cfg == sink_en (because the bootloader
+already enabled the same LED strings), the function returns early after
+wled_auto_detection_at_init() without calling wled4_cabc_config() or
+toggling the sync bit.
 
-Fail the command with -EIO on a hung USB bus too.
+Call wled4_cabc_config(wled, wled->cfg.cabc) and
+wled->wled_sync_toggle(wled) before the early return so DT CABC
+configuration takes effect even when the bootloader pre-configured the
+same strings.
 
-Fixes: e137e5fd245c ("wifi: mt76: mt792x: stop USB register access after bus hang")
-Signed-off-by: Bryam Vargas <hexlabsecurity@proton.me>
+Signed-off-by: Devon Openheim <devopenm@proton.me>
 ---
-Test setup as in the cover letter. "Before" is mt76 0519add28b3a with
-3/4, "after" has this patch too. Times are from "queueing device
-reset" to the port reset.
+ drivers/video/backlight/qcom-wled.c | 8 ++++++++
+ 1 file changed, 8 insertions(+)
 
-  at probe: the first register read fails all 10 tries, and the model
-  answers after that:
-      before:  19 s. The init work makes its 10 tries: in each the
-               model reads 9 MCU commands and answers them, and the
-               try ends with "Timeout for initializing firmware"
-      after:   0.5 s, and the model reads no command
-  with the interface up: the model stops answering vendor requests and
-  MCU commands until a bus reset:
-      before:  6.2 s, with two "Message ... timeout" lines
-      after:   0.2 s, with none
+diff --git a/drivers/video/backlight/qcom-wled.c b/drivers/video/backlight/qcom-wled.c
+index a95eb6736..e41102d56 100644
+--- a/drivers/video/backlight/qcom-wled.c
++++ b/drivers/video/backlight/qcom-wled.c
+@@ -1063,6 +1063,14 @@ static int wled4_setup(struct wled *wled)
+ 	}
+ 
+ 	if (sink_cfg == sink_en) {
++		rc = wled4_cabc_config(wled, wled->cfg.cabc);
++		if (rc < 0)
++			return rc;
++
++		rc = wled->wled_sync_toggle(wled);
++		if (rc < 0)
++			return rc;
++
+ 		rc = wled_auto_detection_at_init(wled);
+ 		return rc;
+ 	}
 
-In both cases, the port is then reset and the driver probes again,
-before and after. A test build where the new check also needs
-MT76_REMOVED gives the "before" result (20.4 and 6.2 s). Without 3/4,
-the numbers are close to these (19.3 and 6.3 s before, 0.5 and 0.2 s
-after).
-
-On a hung bus, a command now fails before it can time out, so it no
-longer queues the chip reset. Nothing is lost (by reading, not run):
-that reset does no I/O on a hung bus; it returns at its first check of
-bus_hung.
-
-Why this goes after 3/4: in 3/4's system sleep cases, with this patch
-and without 3/4:
-
-  the resume callback no longer waits 3 s for the HIF resume command,
-  so the reset work gets the device lock and unbinds the driver while
-  the system is still resuming (10 of 10 runs). In 6 of the 10, the
-  unbind came first, and the PM core then waited for it and found the
-  wiphy device gone; in 4, the PM core's thread came first. None of
-  the 10 deadlocked, but this is the race that 3/4 closes
-
-  after a failed suspend callback, an MCU command fails at once with
-  -EIO, and no port reset comes in the 67 s after the resume, the same
-  as without this patch
-
-With 3/4, both cases end with the port reset after the sleep and a new
-interface.
 ---
- drivers/net/wireless/mediatek/mt76/mcu.c | 3 ++-
- 1 file changed, 2 insertions(+), 1 deletion(-)
+base-commit: c7e6e95444f8ce006354c276220cbcf1948d086a
+change-id: 20261214-b4-wled4-cabc-fix-97a3f664ea51
 
-diff --git a/drivers/net/wireless/mediatek/mt76/mcu.c b/drivers/net/wireless/mediatek/mt76/mcu.c
-index 4dc287e4e56a..51d6593c308c 100644
---- a/drivers/net/wireless/mediatek/mt76/mcu.c
-+++ b/drivers/net/wireless/mediatek/mt76/mcu.c
-@@ -88,7 +88,8 @@ int mt76_mcu_skb_send_and_get_msg(struct mt76_dev *dev, struct sk_buff *skb,
- 
- 	mutex_lock(&dev->mcu.mutex);
- 
--	if ((mt76_is_mmio(dev) && atomic_read(&dev->bus_hung)) ||
-+	if (((mt76_is_mmio(dev) || mt76_is_usb(dev)) &&
-+	     atomic_read(&dev->bus_hung)) ||
- 	    (mt76_is_sdio(dev) && test_bit(MT76_RESET, &dev->phy.state) &&
- 	    atomic_read(&dev->bus_hung))) {
- 		orig_skb = skb;
-
--- 
-2.56.1
+Best regards,
+--  
+Devon Openheim <devopenm@proton.me>
 
