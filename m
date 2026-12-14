@@ -1,136 +1,106 @@
-From: Suyuan Wang <shyckless@gmail.com>
-Date: Mon, 14 Dec 2026 17:26:03 +0000
-Subject: [PATCH wpan v2 3/3] mac802154: Hold the RTNL while the scan worker
- restarts the device
+From: Devon Openheim <devopenm@proton.me>
+Date: Mon, 14 Dec 2026 18:33:14 +0100
+Subject: [PATCH] arm64: dts: qcom: msm8937: add interconnect nodes and wire
+ MDP5 bandwidth
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261214-wpan-v2-3-c4688fefa57a@gmail.com>
-References: <20261214-wpan-v2-0-c4688fefa57a@gmail.com>
-In-Reply-To: <20261214-wpan-v2-0-c4688fefa57a@gmail.com>
-To: alex.aring@gmail.com, miquel.raynal@bootlin.com
-Cc: linux-wpan@vger.kernel.org, pabeni@redhat.com, edumazet@kernel.org, 
- andrew+netdev@lunn.ch, davem@davemloft.net, linux-kernel@vger.kernel.org, 
- michael.hennerich@analog.com, horms@kernel.org, netdev@vger.kernel.org, 
- kuba@kernel.org
-X-Mailer: b4 0.15.2
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1797269161; l=3834;
- i=shyckless@gmail.com; s=default; h=from:subject:message-id;
- bh=deo33XrQwZSzMc+mjbvspEBBsgGxoG2lU4H7QSxfQxg=;
- b=XCRs+R6pGjoTvvYhy8IfWvucnigktcAoKAP8kcW+aNsxnItkhcPsKrRatT/tkg0HkdS2tdvQL
- /R6MGnPmdM5C4SKue0WaHnnmOSdBqQbSMTEINEbY8Z0FuK+c/GaBzll
-X-Developer-Key: i=shyckless@gmail.com; a=ed25519;
- pk=pMtccVGiWES3bV+7YBFuBclkvq2n2HBHQ5azaBrK2lY=
-X-Endpoint-Received: by B4 Relay for shyckless@gmail.com/default with auth_id=1498
+Message-Id: <20261214-msm8937-interconnect-v1-1-dddef293b601@proton.me>
+X-B4-Tracking: v=1; b=H4sIAAAAAAAC/yWMQQ6CMBBFr0Jm7ZhSaqtexbhoyyg1YSAdJCaEu
+ 9vq8r38/zYQyokErs0GmdYkaeIC7aGBOHh+Eqa+MGilbatbg6OM50vnMPFCOU7MFBdUJxOMdbb
+ vrIJynTM90ueXvd3/LO/wKtPaqovghTBkz3GoanVHgzk6rB72/Qtn2OvDmAAAAA==
+X-Change-ID: 20261214-msm8937-interconnect-054b4676d360
+To: Bjorn Andersson <andersson@kernel.org>, 
+ Konrad Dybcio <konradybcio@kernel.org>, Abel Vesa <abelvesa@kernel.org>, 
+ Rob Herring <robh@kernel.org>, Krzysztof Kozlowski <krzk+dt@kernel.org>, 
+ Conor Dooley <conor+dt@kernel.org>
+Cc: linux-arm-msm@vger.kernel.org, devicetree@vger.kernel.org, 
+ Devon Openheim <devopenm@proton.me>
+X-Mailer: b4 0.16.0
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1797269594; l=2326;
+ i=devopenm@proton.me; s=20261208; h=from:subject:message-id;
+ bh=/R5apBnvvK5JIL/c9rB9nDb2P7FI2T+ENSrxVuoB4pM=;
+ b=9+RKcDI063y5mOc8sRkUzvFo505i6WcMnJr5WL7qecK8ljkogWRy2PtHZM6MH8WESg+IfeFCt
+ JO5iNMpAB5MD/3gSwpwHeyS7gSFvUs2C4AXbajt1svHDyoTqzvhKYYe
+X-Developer-Key: i=devopenm@proton.me; a=ed25519;
+ pk=5QN9wX/PLHcvwrRZJtOUPxIcu+sgtgwwMGDIbYnlbeM=
+X-Endpoint-Received: by B4 Relay for devopenm@proton.me/20261208 with auth_id=1792
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-From: Suyuan Wang <stevewong@hust.edu.cn>
+Add the MSM8937 BIMC, PCNOC, and SNOC (including snoc_mm) interconnect
+provider nodes and wire the MDP5 display controller mdp0-mem
+interconnect path so display bandwidth voting can scale BIMC/SNOC.
 
-mac802154_scan_worker() stops the device without the RTNL, and then
-takes the RTNL separately to set the channel and to start the device.
-Aborting a scan runs mac802154_scan_cleanup_locked() under the RTNL.
-That function does not wait for a running worker, and it also stops and
-starts the device. The two can mix in several ways:
-
- - Both call drv_stop() at the same time, so a driver that disables its
-   interrupt in stop() disables it twice.
-
- - The cleanup starts the device after the worker has stopped it, and
-   the worker then starts it again.
-
- - The worker runs once more after the cleanup has started the device.
-   It stops the device, finds that there is no scan request and
-   returns. The interface is up, but the device stays stopped.
-
-Take the RTNL before stopping the device and release it after starting
-it again. Return before drv_stop() if the scan was aborted in the
-meantime.
-
-The only place that waits for this work is ieee802154_unregister_hw(),
-which does not hold the RTNL at that point.
-
-Fixes: 57588c71177f ("mac802154: Handle passive scanning")
-Cc: stable@vger.kernel.org
-Co-developed-by: Kaixuan Li <kaixuan.li@ntu.edu.sg>
-Signed-off-by: Kaixuan Li <kaixuan.li@ntu.edu.sg>
-Signed-off-by: Suyuan Wang <stevewong@hust.edu.cn>
+Signed-off-by: Devon Openheim <devopenm@proton.me>
 ---
- net/mac802154/scan.c | 19 ++++++++++++++-----
- 1 file changed, 14 insertions(+), 5 deletions(-)
+ arch/arm64/boot/dts/qcom/msm8937.dtsi | 27 +++++++++++++++++++++++++++
+ 1 file changed, 27 insertions(+)
 
-diff --git a/net/mac802154/scan.c b/net/mac802154/scan.c
-index b590cfb70dac..12a2e96304e5 100644
---- a/net/mac802154/scan.c
-+++ b/net/mac802154/scan.c
-@@ -181,6 +181,17 @@ void mac802154_scan_worker(struct work_struct *work)
- 	u8 page, channel;
- 	int ret;
+diff --git a/arch/arm64/boot/dts/qcom/msm8937.dtsi b/arch/arm64/boot/dts/qcom/msm8937.dtsi
+index 7de6447de..7d8339d4a 100644
+--- a/arch/arm64/boot/dts/qcom/msm8937.dtsi
++++ b/arch/arm64/boot/dts/qcom/msm8937.dtsi
+@@ -6,6 +6,7 @@
+ #include <dt-bindings/clock/qcom,dsi-phy-28nm.h>
+ #include <dt-bindings/clock/qcom,gcc-msm8917.h>
+ #include <dt-bindings/clock/qcom,rpmcc.h>
++#include <dt-bindings/interconnect/qcom,msm8937.h>
+ #include <dt-bindings/interrupt-controller/arm-gic.h>
+ #include <dt-bindings/power/qcom-rpmpd.h>
+ #include <dt-bindings/thermal/thermal.h>
+@@ -659,6 +660,12 @@ rng@e3000 {
+ 			clock-names = "core";
+ 		};
  
-+	/* Keep the rtnl until the device is started again, so that aborting the
-+	 * scan cannot stop and start the device in between.
-+	 */
-+	rtnl_lock();
++		bimc: interconnect@400000 {
++			compatible = "qcom,msm8937-bimc";
++			reg = <0x00400000 0x62000>;
++			#interconnect-cells = <1>;
++		};
 +
-+	/* The scan was aborted and the device is already restarted */
-+	if (!mac802154_is_scanning(local)) {
-+		rtnl_unlock();
-+		return;
-+	}
+ 		tsens: thermal-sensor@4a9000 {
+ 			compatible = "qcom,msm8937-tsens", "qcom,tsens-v1";
+ 			reg = <0x004a9000 0x1000>,
+@@ -700,6 +707,23 @@ restart@4ab000 {
+ 			reg = <0x004ab000 0x4>;
+ 		};
+ 
++		pcnoc: interconnect@500000 {
++			compatible = "qcom,msm8937-pcnoc";
++			reg = <0x00500000 0x14000>;
++			#interconnect-cells = <1>;
++		};
 +
- 	/* Ensure the device receiver is turned off when changing channels
- 	 * because there is no atomic way to change the channel and know on
- 	 * which one a beacon might have been received.
-@@ -193,6 +204,7 @@ void mac802154_scan_worker(struct work_struct *work)
- 	scan_req = rcu_dereference(local->scan_req);
- 	if (unlikely(!scan_req)) {
- 		rcu_read_unlock();
-+		rtnl_unlock();
- 		return;
- 	}
++		snoc: interconnect@580000 {
++			compatible = "qcom,msm8937-snoc";
++			reg = <0x00580000 0x17000>;
++			#interconnect-cells = <1>;
++
++			snoc_mm: interconnect-snoc {
++				compatible = "qcom,msm8937-snoc-mm";
++				#interconnect-cells = <1>;
++			};
++		};
++
+ 		tlmm: pinctrl@1000000 {
+ 			compatible = "qcom,msm8917-pinctrl";
+ 			reg = <0x01000000 0x300000>;
+@@ -1074,6 +1098,9 @@ mdp: display-controller@1a01000 {
  
-@@ -201,6 +213,7 @@ void mac802154_scan_worker(struct work_struct *work)
- 	/* Wait an arbitrary amount of time in case we cannot use the device */
- 	if (local->suspended || !ieee802154_sdata_running(sdata)) {
- 		rcu_read_unlock();
-+		rtnl_unlock();
- 		queue_delayed_work(local->mac_wq, &local->scan_work,
- 				   msecs_to_jiffies(1000));
- 		return;
-@@ -232,9 +245,7 @@ void mac802154_scan_worker(struct work_struct *work)
- 	rcu_read_unlock();
+ 				iommus = <&apps_iommu 0x15>;
  
- 	/* Bypass the stack on purpose when changing the channel */
--	rtnl_lock();
- 	ret = drv_set_channel(local, page, channel);
--	rtnl_unlock();
- 	if (ret) {
- 		dev_err(&sdata->dev->dev,
- 			"Channel change failure during scan, aborting (%d)\n", ret);
-@@ -244,14 +255,13 @@ void mac802154_scan_worker(struct work_struct *work)
- 	local->scan_page = page;
- 	local->scan_channel = channel;
- 
--	rtnl_lock();
- 	ret = drv_start(local, IEEE802154_FILTERING_3_SCAN, &local->addr_filt);
--	rtnl_unlock();
- 	if (ret) {
- 		dev_err(&sdata->dev->dev,
- 			"Restarting failure after channel change, aborting (%d)\n", ret);
- 		goto end_scan;
- 	}
-+	rtnl_unlock();
- 
- 	if (scan_req_type == NL802154_SCAN_ACTIVE) {
- 		ret = mac802154_transmit_beacon_req(local, sdata);
-@@ -271,7 +281,6 @@ void mac802154_scan_worker(struct work_struct *work)
- 	return;
- 
- end_scan:
--	rtnl_lock();
- 	mac802154_scan_cleanup_locked(local, sdata, false);
- 	rtnl_unlock();
- 	netdev_put(sdata->dev, &dev_tracker);
++				interconnects = <&snoc_mm MAS_MDP &bimc SLV_EBI>;
++				interconnect-names = "mdp0-mem";
++
+ 				ports {
+ 					#address-cells = <1>;
+ 					#size-cells = <0>;
 
--- 
-2.34.1
+---
+base-commit: c7e6e95444f8ce006354c276220cbcf1948d086a
+change-id: 20261214-msm8937-interconnect-054b4676d360
+
+Best regards,
+--  
+Devon Openheim <devopenm@proton.me>
 
