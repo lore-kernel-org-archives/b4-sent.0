@@ -1,99 +1,123 @@
-From: Dickson Wu <dickson.wu@certik.com>
-Date: Mon, 14 Dec 2026 05:44:59 +0000
-Subject: [PATCH 6.12.y] drm/xe/oa: Zero OA buffer at allocation
+From: Yong Zhang <zy349931@163.com>
+Subject: [PATCH v10 0/7] drm/msm/dsi: reparent the DISPCC link clocks at
+ runtime
+Date: Mon, 14 Dec 2026 13:59:06 +0800
+Message-Id: <20261214-rcg-v7-v10-0-72ee59d0d5c1@163.com>
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261214-xeoa-612-v1-1-11b5fe7b3906@certik.com>
-X-B4-Tracking: v=1; b=H4sIAFqCH2sC/zWMQQrCMBBFr1Jm7dQmlCJeRVxMkqmNSCKZKpXSu
- zuxuPv/8XgrCJfIAudmhcLvKDEnPebQgJ8o3Rhj0A+2s4OxpseFM6FOpBNTUBT6zoHqz8JjXH6
- pCwytse0HrjuXl7uzn2unmo6E0RVKfqpIOIU55wdWfvz3Ydu+qoI5kp0AAAA=
-X-Change-ID: 20261214-xeoa-612-a8ead121d40b
-To: stable@vger.kernel.org
-Cc: krishnaiah.bommu@intel.com, tejas.upadhyay@intel.com, 
- rodrigo.vivi@intel.com, intel-xe@lists.freedesktop.org, 
- dri-devel@lists.freedesktop.org
-X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1797227099; l=3050;
- i=dickson.wu@certik.com; s=dickson-b4; h=from:subject:message-id;
- bh=gKTT4urwPjG1Cz3ysL31Z7pbbxmd9vmD3vM3QQ33IVA=;
- b=Xxki5YkfQapmszNDF0TywKcZXgkPwWQ3FNN/CarBVQyYRu3Zh7WOn7zrnFcFo3AdmizdKKkMN
- AizKQyKQxCdBhm7Ve3s05uc40f/LRErLxRY+9s2xlELD9DM5ZBTypii
-X-Developer-Key: i=dickson.wu@certik.com; a=ed25519;
- pk=fxH7FS4FdojeJSGLJzgKdfO51Rvr4EW30yinj2mc1vg=
-X-Endpoint-Received: by B4 Relay for dickson.wu@certik.com/dickson-b4 with auth_id=1647
+X-B4-Tracking: v=1; b=H4sIAAAAAAAA/23MQQ6DIBBA0auQWTvNgCjgqvdoukBAZdHaQEPaG
+ O/e6KZp6vYn7y+QQ4ohQ8cWSKHEHOc7dIxTxcBN9j4GjB46BoJEywWXmNyIRaEXvO650kZJCxW
+ DRwpDfO2ny7ViMMX8nNN7Hxe11b9FUUjYm0C21tb3gznztj65+QbboOhjpJHQSpIukJKiaX6RO
+ UYGCWVtSQavnOb8i9Z1/QC6oXcdBQEAAA==
+X-Change-ID: 20261214-rcg-v7-d213b178974a
+To: konradybcio@kernel.org
+Cc: Yong Zhang <zy349931@163.com>, linux-kernel@vger.kernel.org
+X-Mailer: b4 0.14.3
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1797227956; l=4843;
+ i=zy349931@163.com; s=20261214; h=from:subject:message-id;
+ bh=L7frSGp9L2RPbcyEBHlOfFvLdXLs0ARH2MHzbiVw4OE=;
+ b=GbdwuiLlrEU7gcJzfGcV2DLNiHIe2erq880sa3VBFqXQHB/iwqVHX9dGAwVilSo6gCM1VdL3a
+ SS8YlwxDTQcBE7Y6N95kmLfkG7/NlnlXuqydGeUEMH4cqEvcTZGFNI6
+X-Developer-Key: i=zy349931@163.com; a=ed25519;
+ pk=hK76ZUNMQCDoS1asHLzFDYD4z4nK3TOXKcb30dSPTVI=
+X-Endpoint-Received: by B4 Relay for zy349931@163.com/20261214 with auth_id=1867
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-From: Bommu Krishnaiah <krishnaiah.bommu@intel.com>
+The DISPCC byte and pixel RCGs are reparented to the DSI PHY PLLs at
+runtime instead of through assigned-clock-parents, which are applied at
+probe time while the PLLs are not running.
 
-commit fd8662823caa114a63f07222d2aa448f6ac5e864 upstream.
+Patches 1 and 2 fix the clock core so that the reparenting code and the
+late init pass do not touch a PLL that has not been powered up, and so
+that a parent that failed to enable is not disabled again.  Patch 3
+cleans up the PLL when its lock fails.  Patch 4 allows the additional
+clocks in the dsi-controller binding.  Patch 5 marks the RCGs with
+CLK_OPS_PARENT_ENABLE, so the clock framework changes the PLL rate while
+the PLL is stopped and enables it only around the RCG update.  Patch 6
+moves the reparenting into the DSI driver, after the PHY has been
+enabled.  Patch 7 drops assigned-clock-parents from the DTS and passes
+the PLL and RCG clocks to the DSI hosts; a bonded slave takes the master
+PHY PLL clocks.
 
-ttm_bo_type_kernel BOs are not guaranteed to be zeroed on allocation and
-may contain data from previously freed pages. Since the OA buffer is
-mmap'able by userspace, this can expose stale kernel memory contents.
+The series has to be applied together: the DTS change needs the driver
+and the clock flags, and the flags need the clock core fixes.  The new DT
+also needs a kernel with the runtime reparenting; the DTB and the kernel
+are shipped together.
 
-Streams opened with DRM_XE_OA_PROPERTY_OA_DISABLED allocate the OA
-buffer without calling xe_oa_init_oa_buffer(). Zero the buffer at
-allocation to prevent information disclosure through mmap.
+With the new device trees the RCGs are reparented and reprogrammed only
+from dsi_link_clk_set_rate_6g(), after the PHY has been enabled, so the
+parent prepare runs against an already active PHY.  Orphaning the clocks
+during clk_unregister() no longer prepares the old parent either.
 
-The existing zeroing in xe_oa_init_oa_buffer() remains necessary for
-zero report-id/timestamp detection on enable/re-enable.
+Tested on the Xiaomi Pad 6S Pro (sm8550): the display and its clock tree
+work, and no RCG update or PLL lock failure is logged.
 
-Fixes: 392bf22238ff ("drm/xe/oa/uapi: OA buffer mmap")
-Assisted-by: LLM
-Cc: Umesh Nerlige Ramappa <umesh.nerlige.ramappa@intel.com>
-Cc: Ghimiray, Himal Prasad <himal.prasad.ghimiray@intel.com>
-Signed-off-by: Bommu Krishnaiah <krishnaiah.bommu@intel.com>
-Reviewed-by: Himal Prasad Ghimiray <himal.prasad.ghimiray@intel.com>
-Reviewed-by: Umesh Nerlige Ramappa <umesh.nerlige.ramappa@intel.com>
-Reviewed-by: Tejas Upadhyay <tejas.upadhyay@intel.com>
-Link: https://patch.msgid.link/20261006020314.2711762-1-krishnaiah.bommu@intel.com
-Signed-off-by: Tejas Upadhyay <tejas.upadhyay@intel.com>
-(cherry picked from commit 126c4c5388f9311a390b9b254a835b0cf0f55331)
-Signed-off-by: Rodrigo Vivi <rodrigo.vivi@intel.com>
-[ adapted to 6.12.y: use bo->size ]
-Signed-off-by: Dickson Wu <dickson.wu@certik.com>
+Signed-off-by: Yong Zhang <zy349931@163.com>
 ---
-6.12.y has no xe_bo_size() helper, so the size comes from bo->size,
-which holds the allocation size of this fixed, page-aligned buffer.
-6.18.y took the fix as 21f41b6daf0d.
+Changes in v10:
+- Propagate a parent prepare failure from __clk_set_parent_before() and
+  abort before changing the topology, instead of running the mux op with
+  the parents disabled.
+- Simplify the parents_enabled handling and only enable parents when a
+  hardware op will run.
+- Add Fixes tags to the PHY cleanup.
+- Link to v9: https://lore.kernel.org/r/20261214-rcg-v7-v9-0-43a04ed7c811@163.com
 
-Tested on v6.12.121: allmodconfig W=1 build of drivers/gpu/drm/xe/,
-base vs patched, no new warnings. x86 QEMU/KVM guests booted with
-CONFIG_DRM_XE_KUNIT_TEST=y; 111 xe KUnit cases passed, 0 failed. There
-was no Xe GPU, so the OA allocation and mmap path was not exercised.
+Changes in v9:
+- Balance the parent enable and disable in clk_set_parent() when a
+  parent cannot be prepared, so the failure does not warn about an
+  unbalanced refcount.
+- Clean up the DSI PHY PLL when vco_prepare() fails to lock, instead of
+  leaving the bias reference and the PLL control bit behind.
+- Link to v8: https://lore.kernel.org/r/20261214-rcg-v7-v8-0-a404ce074255@163.com
 
-The backport and the test runs were prepared with AI coding tools
-(OpenAI Codex agents, with review by Claude). I went over the result
-before signing off.
+Changes in v8:
+- Drop the local patch-management files that were accidentally included
+  in the first patch of v7.
+- Drop CLK_IGNORE_UNUSED from the four RCGs; it has no effect after the
+  clock core change and does not protect the parent PLLs.
+- Do not enable the parents when clk_core_set_parent_nolock() orphans a
+  clock with a NULL parent, as happens during clk_unregister().
+- Link to v7: https://lore.kernel.org/r/20261214-rcg-v7-v7-0-b9e0a38adbf9@163.com
+
+Changes in v7:
+- Restore CLK_OPS_PARENT_ENABLE on the four DISPCC RCGs and drop the
+  explicit PLL prepare from the DSI driver.  Keeping the PLLs enabled
+  across the rate updates reprogrammed a running VCO; the clock
+  framework now changes the parent rate while the PLL is stopped and
+  enables it only around the RCG update.
+- Fold the dsi-controller binding update and the two clock core fixes
+  into the series.
+- Link to v6: https://lore.kernel.org/r/20261214-rcg-v6-v6-0-7e9915cdddea@163.com
+
 ---
- drivers/gpu/drm/xe/xe_oa.c | 7 +++++++
- 1 file changed, 7 insertions(+)
+Yong Zhang (7):
+      clk: skip used clocks before enabling their parents
+      clk: don't enable parents when reparenting an orphan clock
+      drm/msm/dsi/phy: clean up the PLL when vco_prepare fails
+      dt-bindings: display/msm: dsi-controller: allow runtime reparenting
+      clk: qcom: dispcc-sm8550: enable byte/pixel RCG parents
+      drm/msm/dsi: reparent the DISPCC link clocks at runtime
+      arm64: dts: qcom: reparent the DSI link clocks at runtime
 
-diff --git a/drivers/gpu/drm/xe/xe_oa.c b/drivers/gpu/drm/xe/xe_oa.c
-index 58af9556bf2cb..f55cbb52f6dee 100644
---- a/drivers/gpu/drm/xe/xe_oa.c
-+++ b/drivers/gpu/drm/xe/xe_oa.c
-@@ -869,6 +869,13 @@ static int xe_oa_alloc_oa_buffer(struct xe_oa_stream *stream)
- 	if (IS_ERR(bo))
- 		return PTR_ERR(bo);
- 
-+	/*
-+	 * ttm_bo_type_kernel BOs are not zeroed on allocation, so the buffer can
-+	 * hold stale data from previously freed pages. Since the OA buffer is
-+	 * mmap'able by userspace, clear it here to avoid leaking kernel memory.
-+	 */
-+	xe_map_memset(stream->oa->xe, &bo->vmap, 0, 0, bo->size);
-+
- 	stream->oa_buffer.bo = bo;
- 	/* mmap implementation requires OA buffer to be in system memory */
- 	xe_assert(stream->oa->xe, bo->vmap.is_iomem == 0);
-
+ .../bindings/display/msm/dsi-controller-main.yaml  |  45 ++++++-
+ arch/arm64/boot/dts/qcom/sar2130p.dtsi             |  32 +++--
+ arch/arm64/boot/dts/qcom/sm8550.dtsi               |  32 +++--
+ .../boot/dts/qcom/sm8650-ayaneo-pocket-s2.dts      |  15 ++-
+ arch/arm64/boot/dts/qcom/sm8650.dtsi               |  32 +++--
+ drivers/clk/clk.c                                  | 129 ++++++++++++++++-----
+ drivers/clk/qcom/dispcc-sm8550.c                   |   8 +-
+ drivers/gpu/drm/msm/dsi/dsi.h                      |   1 -
+ drivers/gpu/drm/msm/dsi/dsi_cfg.c                  |   2 +-
+ drivers/gpu/drm/msm/dsi/dsi_host.c                 | 101 +++++++++-------
+ drivers/gpu/drm/msm/dsi/phy/dsi_phy_7nm.c          |   4 +
+ 11 files changed, 285 insertions(+), 116 deletions(-)
 ---
-base-commit: 9d1a0a88d90ae4f45ec1a123b0a20ffd35ae54e4
-change-id: 20261214-xeoa-612-a8ead121d40b
+base-commit: 09a36f3815fa2b8b490d085bd52abe1817fe9b25
+change-id: 20261214-rcg-v7-d213b178974a
 
 Best regards,
---  
-Dickson Wu <dickson.wu@certik.com>
+-- 
+Yong Zhang <zy349931@163.com>
 
