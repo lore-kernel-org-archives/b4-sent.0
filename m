@@ -1,195 +1,104 @@
-From: Gleb Pesin <dormancygrace@gmail.com>
-Date: Mon, 14 Dec 2026 20:22:32 +0200
-Subject: [PATCH] riscv: vector: Preserve VXRM and VXSAT across XTheadVector
- switches
+From: Anubhav Gupta <anubhav.gupta@rubrik.com>
+Date: Mon, 14 Dec 2026 18:33:33 +0000
+Subject: [PATCH v3] serial: 8250: always disable IRQ during UART_BUG_TXEN
+ startup test
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261214-riscv-xtheadvector-vcsr-v1-1-cdf8431d8c52@gmail.com>
-X-B4-Tracking: v=1; b=H4sIAAAAAAAC/yWMQQ7CIBBFr9LMWqIg7cKrGBcwjIILMDMtIWl6d
- 0GX7+W/v4MQJxK4TTsw1SSp5A76NAFGl1+kUugM5mIWbbRVnASramskFyrhWlhVFFbWXmdtbJj
- RL9DrD9Mztd/z/fFn2fy7F+NuLLwTUp5dxjgUlkDtPCQcxxdc4lS7mAAAAA==
-X-Change-ID: 20261214-riscv-xtheadvector-vcsr-4435124d5cb6
-To: Paul Walmsley <pjw@kernel.org>, Palmer Dabbelt <palmer@dabbelt.com>, 
- Albert Ou <aou@eecs.berkeley.edu>, Alexandre Ghiti <alex@ghiti.fr>
-Cc: linux-riscv@lists.infradead.org, linux-kernel@vger.kernel.org, 
- Andy Chiu <tchiu@tenstorrent.com>, 
- Charlie Jenkins <thecharlesjenkins@gmail.com>, stable@vger.kernel.org, 
- Gleb Pesin <dormancygrace@gmail.com>
+Message-Id: <20261214-fix-uart-bug-txen-race-v3-1-0817ab67779c@rubrik.com>
+X-B4-Tracking: v=1; b=H4sIAHw2IGsC/3WNyw6CMBQFf4V07TV9EBRX/odx0ZZbqEYwbWkwh
+ H+3xZjoguVJ5szMxKOz6MmpmInDaL0d+jTEriC6k32LYJu0Cae8YpwKMHaCUboAamwhTNiDkxq
+ Bqdo0pjxyrhVJ56fDRK7iy/Wz/ahuqEO2ZaKzPgzutZYjy9w3Um9FIgMGpawpFaVoDlSe3aicv
+ e/18CC5EvmPh7FND08eRE21kYyiqf48y7K8AVZU0kUXAQAA
+X-Change-ID: 20261203-fix-uart-bug-txen-race-1b9fdf4822cb
+To: Greg Kroah-Hartman <gregkh@linuxfoundation.org>, 
+ Jiri Slaby <jirislaby@kernel.org>
+Cc: linux-kernel@vger.kernel.org, linux-serial@vger.kernel.org, 
+ Peng Zhang <zhangpeng.00@bytedance.com>, stable@vger.kernel.org, 
+ Anubhav Gupta <anubhav.gupta@rubrik.com>
 X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1797272553; l=6897;
- i=dormancygrace@gmail.com; s=20261006; h=from:subject:message-id;
- bh=Z1paUxEzQoqqK98RPZ9nd2/w1g/e0hc+ytFgjE3iz5U=;
- b=gIThXmFXUH0QrcVQnCHADwnH5vTCt6qqaFjRzWu6G4/0xLkWV6QuAC/evSC5mK1yX0Rafqvdb
- ujUPFuUMO+8CWzjIHEEHFUyeimzgZlAZlBf8a0EnFBhyvtDtvaqz1KS
-X-Developer-Key: i=dormancygrace@gmail.com; a=ed25519;
- pk=Ha8pk6XE0bhPh/mNtu1MKWgYqiX+CxZdhLyDR1rgD/M=
-X-Endpoint-Received: by B4 Relay for dormancygrace@gmail.com/20261006 with auth_id=1121
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1797273212; l=2999;
+ i=anubhav.gupta@rubrik.com; s=20261203; h=from:subject:message-id;
+ bh=vnDs5dzhz2cBZeoMZK4/VVpo3dkSWanDOn8wP82lIq8=;
+ b=6ffUGQ0QNH7A6yzlUitaeS5s87MmiRxAMccgU6of51TM+46fCl3pheowA8cEALhVuaMeJ1lfa
+ w2f/FCPYOvDDsVb2TpeehOC9Gp2fSVQ9vH0fNy/TyNwl8kzPiyEk1QS
+X-Developer-Key: i=anubhav.gupta@rubrik.com; a=ed25519;
+ pk=SrvaJv28vz+1w046msUeF6SgDLZ6dshk9u9HNx0hy6g=
+X-Endpoint-Received: by B4 Relay for anubhav.gupta@rubrik.com/20261203 with auth_id=1730
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-On the T-Head C906 in the SG2002, VXRM and VXSAT alias bits 10:9
-and 8 of FCSR. Writing these CSRs can leave the vector state clean.
-This breaks two assumptions in the context switch code.
+serial8250_initialize() runs serial8250_iir_txen_test() while port->irq
+is already enabled. Because uart_port_lock_irqsave() only disables
+interrupts on the local CPU, enabling UART_IER_THRI during the test can
+fire port->irq on another CPU, where serial8250_default_handle_irq()
+reads UART_IIR before taking port->lock and clears the pending interrupt.
+The test then sees UART_IIR_NO_INT and falsely sets UART_BUG_TXEN.
 
-First, switching the FPU restores the incoming FCSR before saving
-the outgoing vector state. A vector save can therefore sample the
-incoming task's rounding mode and saturation flag. Switch the vector
-state first on XTheadVector systems.
+On an Aspeed AST2500 eSPI virtual UART, falsely enabling UART_BUG_TXEN
+causes writes to UART_TX before UART_IIR is read, which can leave the
+edge-triggered IRQ stuck high and hang the serial console at boot.
 
-Second, a task can change just these fields after a vector restore.
-If VS stays clean, the save skips the vector state entirely. The
-deferred vector restore then overwrites the correct FCSR fields with
-the old values in thread.vstate.vcsr.
+Disable port->irq around the critical section in serial8250_initialize()
+when port->irq is non-zero, matching commit 24b98e8664e1 ("serial: 8250:
+always disable IRQ during THRE test") in serial8250_THRE_test().
 
-For example, prime the vector state with vsetvli, set VXRM to 1 and
-VXSAT to 0, and let another task run on the same CPU. On resuming,
-set VXRM to 2 and VXSAT to 1 and spin until preempted again. A
-stopped task can have 5 in FCSR[10:8] but still have 2 in the vector
-regset's vcsr. On return to userspace it reads back 2. A system call
-in the spin loop can hide the problem by dirtying the vector state.
+Tested on a Supermicro X11DPT-B (Aspeed AST2500):
+- Before fix: 146/10,000 false UART_BUG_TXEN flags in cross-CPU probe
+  trials; 21/6,047 boots hit the race (14 hangs, vs. 0/6,026 normal
+  boots).
+- After fix: 0/30,000 false flags in probe trials; 0/10,118 hangs or
+  false flags across warm and cold reboots (7,107 warm, 3,011 cold).
 
-Refresh only the two shared fields for a clean XTheadVector context.
-Enable FS and the T-Head vector unit for the reads and restore the
-previous status afterwards. Leave VS=Initial alone as it can mean
-that a deferred restore is pending and the hardware state does not
-belong to this task.
-
-Tested on a single-core SG2002 running Linux 7.3.8 with downstream
-patches. Both kernels already switched the vector state first. With
-only that ordering fix, all 128 CSR-only handoffs lost the new value.
-Refreshing the shared fields reduced the failures to zero. A separate
-test of vnclipu after preemption went from 176 incorrect results out
-of 512 elements to none.
-
-OpenAI Codex helped diagnose the failure, write the fix and this
-changelog, and run the tests on the board.
-
-Fixes: d863910eabaf ("riscv: vector: Support xtheadvector save/restore")
+Fixes: 55d3b282b906 ("[PATCH] Serial: Mobility's 16550A ports need a helping hand")
 Cc: stable@vger.kernel.org
-Signed-off-by: Gleb Pesin <dormancygrace@gmail.com>
+Signed-off-by: Anubhav Gupta <anubhav.gupta@rubrik.com>
 ---
-Additional test details for the Sipeed NanoKVM PCIe (SG2002, C906,
-VLEN 128). Two tasks on one CPU passed control through shared memory.
-The task under test issued no system calls between writing the CSRs
-and being preempted. The same GCC-built binaries ran on both kernels.
+Changes in v3:
+- Rewrite the commit message to be concise and readable.
+- Link to v2: https://patch.msgid.link/20261211-fix-uart-bug-txen-race-v2-1-eec0cfa10ef6@rubrik.com
 
-Failures on downstream Linux 7.3.8:
-
-                                      Ordering only    Both fixes
-CSR-only handoffs                         128/128          0/128
-Stopped child, vector regset stale          64/64           0/64
-Handoffs with vsetvli before CSR writes      0/128          0/128
-Incorrect vnclipu output elements          176/512          0/512
-Busy-loop runs with a CSR mismatch          50/50           0/50
-
-Both kernels included the switch ordering change. This comparison
-isolates the clean-state fix. The stopped-child test read the FP and
-vector regsets without modifying either one.
-
-I also built the affected objects on v7.4-rc7 with XTheadVector,
-with standard V only, and with vector support disabled. Hardware
-testing used the downstream kernels only.
+Changes in v2:
+- Update Fixes: tag to 55d3b282b906 ("[PATCH] Serial: Mobility's 16550A
+  ports need a helping hand") so affected pre-6.1 stable kernels (such
+  as 5.15) are covered.
+- Link to v1: https://patch.msgid.link/20261209-fix-uart-bug-txen-race-v1-1-4a900343d70a@rubrik.com
 ---
- arch/riscv/include/asm/switch_to.h |  5 ++++-
- arch/riscv/include/asm/vector.h    | 46 +++++++++++++++++++++-----------------
- 2 files changed, 29 insertions(+), 22 deletions(-)
+ drivers/tty/serial/8250/8250_port.c | 15 +++++++++++----
+ 1 file changed, 11 insertions(+), 4 deletions(-)
 
-diff --git a/arch/riscv/include/asm/switch_to.h b/arch/riscv/include/asm/switch_to.h
-index 970f899..822dd19 100644
---- a/arch/riscv/include/asm/switch_to.h
-+++ b/arch/riscv/include/asm/switch_to.h
-@@ -134,9 +134,12 @@ do {							\
- 	struct task_struct *__prev = (prev);		\
- 	struct task_struct *__next = (next);		\
- 	__set_prev_cpu(__prev->thread);			\
-+	/* C906 FCSR aliases VXRM/VXSAT: save V before restoring next FCSR. */ \
-+	if (has_xtheadvector())				\
-+		__switch_to_vector(__prev, __next);	\
- 	if (has_fpu())					\
- 		__switch_to_fpu(__prev, __next);	\
--	if (has_vector() || has_xtheadvector())		\
-+	if (has_vector() && !has_xtheadvector())		\
- 		__switch_to_vector(__prev, __next);	\
- 	if (has_srmcfg())				\
- 		__switch_to_srmcfg(__next);		\
-diff --git a/arch/riscv/include/asm/vector.h b/arch/riscv/include/asm/vector.h
-index 3381a53..08268f8 100644
---- a/arch/riscv/include/asm/vector.h
-+++ b/arch/riscv/include/asm/vector.h
-@@ -131,6 +131,20 @@ static __always_inline bool riscv_v_is_on(void)
- 	return !!(csr_read(CSR_SSTATUS) & SR_VS);
- }
+diff --git a/drivers/tty/serial/8250/8250_port.c b/drivers/tty/serial/8250/8250_port.c
+index 36b2b0a2c0..7a5b5fd92a 100644
+--- a/drivers/tty/serial/8250/8250_port.c
++++ b/drivers/tty/serial/8250/8250_port.c
+@@ -2319,11 +2319,18 @@ static void serial8250_iir_txen_test(struct uart_port *port)
  
-+/*
-+ * XTheadVector uses separate CSRs. The C906 requires FS for both.
-+ * A clean vector context can also reach here with the vector unit off.
-+ */
-+static __always_inline unsigned long __xthead_vcsr_read(void)
-+{
-+	unsigned long status, vcsr;
-+
-+	status = csr_read_set(CSR_STATUS, SR_FS_DIRTY | SR_VS_THEAD);
-+	vcsr = csr_read(CSR_VXSAT) | (csr_read(CSR_VXRM) << CSR_VXRM_SHIFT);
-+	csr_write(CSR_STATUS, status);
-+	return vcsr;
-+}
-+
- static __always_inline void __vstate_csr_save(struct __riscv_v_ext_state *dest)
+ static void serial8250_initialize(struct uart_port *port)
  {
- 	asm volatile (
-@@ -141,28 +155,8 @@ static __always_inline void __vstate_csr_save(struct __riscv_v_ext_state *dest)
- 		: :);
+-	guard(uart_port_lock_irqsave)(port);
+-	serial_port_out(port, UART_LCR, UART_LCR_WLEN8);
++	if (port->irq)
++		disable_irq(port->irq);
++
++	scoped_guard(uart_port_lock_irqsave, port) {
++		serial_port_out(port, UART_LCR, UART_LCR_WLEN8);
++
++		serial8250_init_mctrl(port);
++		serial8250_iir_txen_test(port);
++	}
  
- 	if (has_xtheadvector()) {
--		unsigned long status;
--
--		/*
--		 * CSR_VCSR is defined as
--		 * [2:1] - vxrm[1:0]
--		 * [0] - vxsat
--		 * The earlier vector spec implemented by T-Head uses separate
--		 * registers for the same bit-elements, so just combine those
--		 * into the existing output field.
--		 *
--		 * Additionally T-Head cores need FS to be enabled when accessing
--		 * the VXRM and VXSAT CSRs, otherwise ending in illegal instructions.
--		 * Though the cores do not implement the VXRM and VXSAT fields in the
--		 * FCSR CSR that vector-0.7.1 specifies.
--		 */
--		status = csr_read_set(CSR_STATUS, SR_FS_DIRTY);
--		dest->vcsr = csr_read(CSR_VXSAT) | csr_read(CSR_VXRM) << CSR_VXRM_SHIFT;
--
-+		dest->vcsr = __xthead_vcsr_read();
- 		dest->vlenb = riscv_v_vsize / 32;
--
--		if ((status & SR_FS) != SR_FS_DIRTY)
--			csr_write(CSR_STATUS, status);
- 	} else {
- 		dest->vcsr = csr_read(CSR_VCSR);
- 		dest->vlenb = csr_read(CSR_VLENB);
-@@ -314,6 +308,16 @@ static inline void riscv_v_vstate_save(struct __riscv_v_ext_state *vstate,
- 	if (__riscv_v_vstate_check(regs->status, DIRTY)) {
- 		__riscv_v_vstate_save(vstate, vstate->datap);
- 		__riscv_v_vstate_clean(regs);
-+	} else if (has_xtheadvector() &&
-+		   __riscv_v_vstate_check(regs->status, CLEAN)) {
-+		/*
-+		 * C906 aliases VXRM/VXSAT in FCSR. Writing these CSRs can
-+		 * leave VS clean, yet the deferred vector restore writes
-+		 * them back after FCSR. Refresh only the shared fields.
-+		 * INITIAL can mean a restore is pending, so hardware need
-+		 * not belong to this task in that state.
-+		 */
-+		vstate->vcsr = __xthead_vcsr_read();
- 	}
+-	serial8250_init_mctrl(port);
+-	serial8250_iir_txen_test(port);
++	if (port->irq)
++		enable_irq(port->irq);
  }
  
+ int serial8250_do_startup(struct uart_port *port)
 
 ---
-base-commit: 0c2bc7e77f8a46125d6da37a048612fe7dd4be24
-change-id: 20261214-riscv-xtheadvector-vcsr-4435124d5cb6
+base-commit: fe6ff8d5d675c01793b9f051d16055dd4aa75244
+change-id: 20261203-fix-uart-bug-txen-race-1b9fdf4822cb
 
 Best regards,
 --  
-Gleb Pesin <dormancygrace@gmail.com>
+Anubhav Gupta <anubhav.gupta@rubrik.com>
 
