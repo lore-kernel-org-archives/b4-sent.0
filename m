@@ -1,14 +1,13 @@
 From: Tobias Wiesing <tobias@hueske.digital>
-Subject: [PATCH net 0/2] tcp: TSecr of ACKs sent by a request socket
-Date: Mon, 14 Dec 2026 19:45:13 +0100
-Message-Id: <20261214-tsecr-reqsk-ack-v1-0-de83533e284d@hueske.digital>
+Date: Mon, 14 Dec 2026 19:45:14 +0100
+Subject: [PATCH net 1/2] tcp: record the TSval of ACKs sent by a request
+ socket
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-X-B4-Tracking: v=1; b=H4sIADk5IGsC/yWMwQrCQAwFf6XkbKAbtaC/Ih5qfNVYWDXZilD67
- 656nIGZmQJuCNo3MzleFnbPFdKqIb32+QK2c2WSVrokacMloM6OZ4zc68itDCrrpFvtdlSrh2O
- w9+94oIxCx7+M6XSDlu+LluUDaJNWRHgAAAA=
-X-Change-ID: 20261214-tsecr-reqsk-ack-02fc231c5c69
+Message-Id: <20261214-tsecr-reqsk-ack-v1-1-de83533e284d@hueske.digital>
+References: <20261214-tsecr-reqsk-ack-v1-0-de83533e284d@hueske.digital>
+In-Reply-To: <20261214-tsecr-reqsk-ack-v1-0-de83533e284d@hueske.digital>
 To: Eric Dumazet <edumazet@kernel.org>, 
  Neal Cardwell <ncardwell@google.com>, Kuniyuki Iwashima <kuniyu@google.com>, 
  "David S. Miller" <davem@davemloft.net>, Jakub Kicinski <kuba@kernel.org>, 
@@ -18,41 +17,121 @@ Cc: netdev@vger.kernel.org, linux-kernel@vger.kernel.org,
  linux-kselftest@vger.kernel.org, stable@vger.kernel.org, 
  Tobias Wiesing <tobias@hueske.digital>
 X-Mailer: b4 0.15.2
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1797273916; l=1155;
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1797273916; l=4471;
  i=tobias@hueske.digital; s=20261214; h=from:subject:message-id;
- bh=kxCLGfjC7QtPWz3nlbcBswZaAB4caE1Y15AjWLdNL8M=;
- b=BdvEAr++FUd9kt82X+SjvFB/0ccM0VAfUy2OyoNZSzHytmYGg8YTHhlFtEohHiAZeIVPbXLbx
- gShrx83v2h5CVA9bFFCcr16A28jGXtKD3cIbz8FblviL8FBOw1JjgNQ
+ bh=ZEjtQFL30I3nFIQJNj3f5ffItEm2fcpDEg1X97sv7zs=;
+ b=bXwU/7wrNsMqTCoJI+VcfaJcQo0sqvKuPrF6g3HPEdAq14+LiDq5L5yVJdxo4je0JRkAPcTPn
+ 8GDuHUrmKUFCC4YchXrlhXz9PoCLUDumJVFBoljHUftvHXMRWmgRXlX
 X-Developer-Key: i=tobias@hueske.digital; a=ed25519;
  pk=lB2Y4ypQoRXtPVaWuTqeApFTGBeNRUtOBOkAd6ysrGE=
 X-Endpoint-Received: by B4 Relay for tobias@hueske.digital/20261214 with auth_id=1877
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-A request socket answers an out-of-window segment, a keepalive probe
-for example, with an ACK whose TSval tcp_check_req() does not know, and
-drops the peer's echo of it since 3ba075278c11. With TCP_DEFER_ACCEPT,
-Apache's default on Linux, the request then waits for the end of the
-defer period, 31 s or more, whenever a keepalive probe reaches the idle
-connection first.
+Since commit 3ba075278c11 ("tcp: be less liberal in TSEcr received
+while in SYN_RECV state"), tcp_check_req() drops a segment whose TSecr
+is not between snt_tsval_first and snt_tsval_last, the TSvals of the
+SYNACKs sent. A request socket also sends ACKs: for an out-of-window or
+PAWS-rejected segment, and as the challenge ACK on such a drop. These
+carry the current TSval, which is not recorded. A peer that echoes it
+is then dropped (TcpExtTSEcrRejected) until it retransmits with an
+older TSecr after the next SYNACK.
 
-Patch 1 records that TSval, patch 2 adds a packetdrill test that fails
-without it (ipv4, ipv4-mapped-ipv6, ipv6) and passes with it, run in
-virtme-ng on 7.4-rc7.
+Without TCP_DEFER_ACCEPT the request rarely outlives the third ACK, and
+the next SYNACK retransmit follows soon. With it, the bare third ACK is
+dropped, the request stays in SYN_RECV and no SYNACK is retransmitted
+before the defer period ends. A client that sends a keepalive probe on
+the idle connection gets such an ACK, and its first request is not
+taken before its first retransmit after that SYNACK, which comes 31 s
+after the connect for TCP_DEFER_ACCEPT of 30 s, Apache's default on
+Linux.
 
+A listener with TCP_DEFER_ACCEPT of 30 s, a client with SO_KEEPALIVE
+and TCP_KEEPIDLE of 2 s that sends its request after 4 s idle, on
+7.4-rc7:
+
+  before: request read after 52.75 s, TcpExtTSEcrRejected +9
+  after:  request read after  0.02 s, TcpExtTSEcrRejected +0
+
+Record the TSval of these ACKs in snt_tsval_last. The accepted range
+stays between the first SYNACK and now, which SYNACK retransmits reach
+as well. A reqsk ACK that races a SYNACK retransmit may store the older
+of two TSvals; the echo of the newer one is then dropped once, as with
+two racing SYNACKs today.
+
+Fixes: 3ba075278c11 ("tcp: be less liberal in TSEcr received while in SYN_RECV state")
+Cc: stable@vger.kernel.org
+Signed-off-by: Tobias Wiesing <tobias@hueske.digital>
 ---
-Tobias Wiesing (2):
-      tcp: record the TSval of ACKs sent by a request socket
-      selftests/net: packetdrill: add a TSecr test for ACKs of a request socket
+ net/ipv4/tcp_ipv4.c | 9 ++++++++-
+ net/ipv6/tcp_ipv6.c | 9 ++++++++-
+ 2 files changed, 16 insertions(+), 2 deletions(-)
 
- net/ipv4/tcp_ipv4.c                                |  9 ++++++-
- net/ipv6/tcp_ipv6.c                                |  9 ++++++-
- .../net/packetdrill/tcp_ts_tsecr_reqsk_ack.pkt     | 30 ++++++++++++++++++++++
- 3 files changed, 46 insertions(+), 2 deletions(-)
----
-base-commit: 548a0565220f0d095aa203f03f0c84dd33f5cebc
-change-id: 20261214-tsecr-reqsk-ack-02fc231c5c69
+diff --git a/net/ipv4/tcp_ipv4.c b/net/ipv4/tcp_ipv4.c
+index c817120aa14..5367d9dc34c 100644
+--- a/net/ipv4/tcp_ipv4.c
++++ b/net/ipv4/tcp_ipv4.c
+@@ -1087,6 +1087,7 @@ static void tcp_v4_timewait_ack(struct sock *sk, struct sk_buff *skb,
+ static void tcp_v4_reqsk_send_ack(const struct sock *sk, struct sk_buff *skb,
+ 				  struct request_sock *req)
+ {
++	u32 tsval = tcp_rsk_tsval(tcp_rsk(req));
+ 	struct tcp_key key = {};
+ 
+ 	/* sk->sk_state == TCP_LISTEN -> for regular TCP_SYN_RECV
+@@ -1148,11 +1149,17 @@ static void tcp_v4_reqsk_send_ack(const struct sock *sk, struct sk_buff *skb,
+ 			key.type = TCP_KEY_MD5;
+ 	}
+ 
++	/* tcp_check_req() accepts a TSecr between the first and the last TSval
++	 * the request socket sent: record the one of this ACK.
++	 */
++	if (inet_rsk(req)->tstamp_ok)
++		WRITE_ONCE(tcp_rsk(req)->snt_tsval_last, tsval);
++
+ 	/* Cleaning ECN bits of TW ACKs of oow data or is paws_reject */
+ 	tcp_v4_send_ack(sk, skb, seq,
+ 			tcp_rsk(req)->rcv_nxt,
+ 			tcp_synack_window(req) >> inet_rsk(req)->rcv_wscale,
+-			tcp_rsk_tsval(tcp_rsk(req)),
++			tsval,
+ 			req->ts_recent,
+ 			0, &key,
+ 			inet_rsk(req)->no_srccheck ? IP_REPLY_ARG_NOSRCCHECK : 0,
+diff --git a/net/ipv6/tcp_ipv6.c b/net/ipv6/tcp_ipv6.c
+index 4ffb91952f6..fb13f404ecd 100644
+--- a/net/ipv6/tcp_ipv6.c
++++ b/net/ipv6/tcp_ipv6.c
+@@ -1221,6 +1221,7 @@ static void tcp_v6_timewait_ack(struct sock *sk, struct sk_buff *skb,
+ static void tcp_v6_reqsk_send_ack(const struct sock *sk, struct sk_buff *skb,
+ 				  struct request_sock *req)
+ {
++	u32 tsval = tcp_rsk_tsval(tcp_rsk(req));
+ 	struct tcp_key key = {};
+ 
+ #ifdef CONFIG_TCP_AO
+@@ -1277,6 +1278,12 @@ static void tcp_v6_reqsk_send_ack(const struct sock *sk, struct sk_buff *skb,
+ #endif
+ 	}
+ 
++	/* tcp_check_req() accepts a TSecr between the first and the last TSval
++	 * the request socket sent: record the one of this ACK.
++	 */
++	if (inet_rsk(req)->tstamp_ok)
++		WRITE_ONCE(tcp_rsk(req)->snt_tsval_last, tsval);
++
+ 	/* sk->sk_state == TCP_LISTEN -> for regular TCP_SYN_RECV
+ 	 * sk->sk_state == TCP_SYN_RECV -> for Fast Open.
+ 	 */
+@@ -1284,7 +1291,7 @@ static void tcp_v6_reqsk_send_ack(const struct sock *sk, struct sk_buff *skb,
+ 			tcp_rsk(req)->snt_isn + 1 : tcp_sk(sk)->snd_nxt,
+ 			tcp_rsk(req)->rcv_nxt,
+ 			tcp_synack_window(req) >> inet_rsk(req)->rcv_wscale,
+-			tcp_rsk_tsval(tcp_rsk(req)),
++			tsval,
+ 			req->ts_recent, sk->sk_bound_dev_if,
+ 			&key, ipv6_get_dsfield(ipv6_hdr(skb)) & ~INET_ECN_MASK,
+ 			0,
 
-Best regards,
---  
-Tobias Wiesing <tobias@hueske.digital>
+-- 
+Git-157)
 
