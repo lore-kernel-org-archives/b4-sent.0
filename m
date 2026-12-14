@@ -1,11 +1,11 @@
 From: Maoyi Xie <maoyixie.tju@gmail.com>
-Date: Mon, 14 Dec 2026 14:44:01 +0800
-Subject: [PATCH 1/8] iio: imu: bmi323: check the sensor type in
- bmi323_read_raw()
+Date: Mon, 14 Dec 2026 14:44:02 +0800
+Subject: [PATCH 2/8] iio: temperature: mlx90614: fix the IIR code written
+ on the MLX90615
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261214-iio-register-value-checks-v1-1-2b1df35ea10b@gmail.com>
+Message-Id: <20261214-iio-register-value-checks-v1-2-2b1df35ea10b@gmail.com>
 References: <20261214-iio-register-value-checks-v1-0-2b1df35ea10b@gmail.com>
 In-Reply-To: <20261214-iio-register-value-checks-v1-0-2b1df35ea10b@gmail.com>
 To: Jonathan Cameron <jic23@kernel.org>
@@ -21,78 +21,54 @@ Cc: =?utf-8?q?Nuno_S=C3=A1?= <nuno.sa@analog.com>,
  Jean-Baptiste Maneyrol <jean-baptiste.maneyrol@tdk.com>, linux@analog.com, 
  linux-iio@vger.kernel.org
 X-Mailer: b4 0.15.2
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1797230640; l=2514;
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1797230640; l=1598;
  i=maoyixie.tju@gmail.com; s=20261205; h=from:subject:message-id;
- bh=GftMd7e7ulSh1PKAJEVGNcufe7bj0vttZO2nBKHnXvU=;
- b=J0V0KxbkGraMtQM+XjDJHfYCG35vBSRmsi77OVaaA/xQl1DoPs8mWed4UFoVANXiSjh8SV/K6
- Ob5MrAZqriBCxvPUs3B1i0FDw1MaTR+tuZXm++LmV1K6t8APBFMsb+Q
+ bh=T9gPfP7onTfIY+RiwzttYu26xyMGl5LSVsC4tbGUdw0=;
+ b=AUEPMdiZ+06huDyJfgYek7l0Rf4pzwq3HaQouu9GyEtaLXUfRFazhB9Mac+/99d8SgLlkDBpM
+ 2ZIRQMjAZy+D8u2zO9Os/YlKy9on/D/+nR2tnzL4H5NHEV3EHHn+cOE
 X-Developer-Key: i=maoyixie.tju@gmail.com; a=ed25519;
  pk=ydzJ0f1uQvj5L6EhJ06HNQgqdJc9AbK3VpVFt+TW8R8=
 X-Endpoint-Received: by B4 Relay for maoyixie.tju@gmail.com/20261205 with auth_id=1755
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-bmi323_iio_to_sensor() returns -EINVAL for a channel type other than
-IIO_ACCEL and IIO_ANGL_VEL. In the IIO_CHAN_INFO_SCALE case,
-bmi323_read_raw() passes the result to bmi323_get_scale() without a
-check, and bmi323_get_scale() uses it as an index into bmi323_hw[]. The
-call sits under the IIO_ACCEL and IIO_ANGL_VEL cases of a switch on
-chan->type, so the index is valid at run time.
+On the MLX90615, iir_values[0] holds the rate of IIR code 1, since code
+0 is forbidden. mlx90614_read_raw() reads code c from iir_values[c - 1].
+mlx90614_iir_search() starts its search at index 1 and writes the index
+itself as the code.
 
-Clang still compiles a path for the -EINVAL index. Since the commit
-below added a check of scale_table_len, clang ends that path at the
-out-of-bounds read of scale_table_len, and objtool reports an
-unexpected end of section.
+Writing 0.5 Hz stores code 1, which is 5 Hz. Writing 5 Hz fails with
+-EINVAL, although read_avail lists it. Writing 0 matches the unused
+last element and stores code 7.
 
-Check the result before use and return the error.
+Compare the value with iir_values[i - iir_valid_offset], as the read
+path does. A write of 0 then fails with -EINVAL, as on the MLX90614.
+The MLX90614 has an offset of 0 and does not change.
 
-Fixes: 2eacc75d7040 ("iio: imu: bmi323: check the config fields used as table indices")
-Reported-by: kernel test robot <lkp@intel.com>
-Closes: https://lore.kernel.org/oe-kbuild-all/20261212053950.k0iqQdgu-lkp@intel.com/
+Fixes: 7699e975e54a ("iio: mlx90614: Add MLX90615 support")
+Cc: stable@vger.kernel.org
 Signed-off-by: Maoyi Xie <maoyixie.tju@gmail.com>
 ---
-Reproduced with the robot's config and clang 18.1.8 for LoongArch. The
-warning is gone with this patch. Not tested on hardware.
+Noticed during an LLM-assisted review of mlx90614_iir_search().
+Reproduced in a userspace harness. Not tested on hardware.
 
-Denis Rastyogin's patch [1] checks the result of the same helper in
-bmi323_read_avail(), bmi323_write_raw() and two other cases of
-bmi323_read_raw(). This patch adds the check in the scale case, where
-the warning comes from.
-
-[1] https://lore.kernel.org/linux-iio/20260504111946.28315-1-gerben@altlinux.org/
-
-I used an LLM to help with the reproduction and this patch.
+I used an LLM to help write the harness and this patch.
 ---
- drivers/iio/imu/bmi323/bmi323_core.c | 9 ++++++---
- 1 file changed, 6 insertions(+), 3 deletions(-)
+ drivers/iio/temperature/mlx90614.c | 2 +-
+ 1 file changed, 1 insertion(+), 1 deletion(-)
 
-diff --git a/drivers/iio/imu/bmi323/bmi323_core.c b/drivers/iio/imu/bmi323/bmi323_core.c
-index 17f1d7e354aa..ad198da1874e 100644
---- a/drivers/iio/imu/bmi323/bmi323_core.c
-+++ b/drivers/iio/imu/bmi323/bmi323_core.c
-@@ -1757,6 +1757,7 @@ static int bmi323_read_raw(struct iio_dev *indio_dev,
- 			   int *val2, long mask)
- {
- 	struct bmi323_data *data = iio_priv(indio_dev);
-+	int sensor;
- 	int ret;
+diff --git a/drivers/iio/temperature/mlx90614.c b/drivers/iio/temperature/mlx90614.c
+index 4f79da1f905e..df7dacc59fde 100644
+--- a/drivers/iio/temperature/mlx90614.c
++++ b/drivers/iio/temperature/mlx90614.c
+@@ -154,7 +154,7 @@ static inline s32 mlx90614_iir_search(const struct i2c_client *client,
+ 	for (i = chip_info->iir_valid_offset;
+ 	     i < ARRAY_SIZE(chip_info->iir_values);
+ 	     i++) {
+-		if (value == chip_info->iir_values[i])
++		if (value == chip_info->iir_values[i - chip_info->iir_valid_offset])
+ 			break;
+ 	}
  
- 	switch (mask) {
-@@ -1783,10 +1784,12 @@ static int bmi323_read_raw(struct iio_dev *indio_dev,
- 		switch (chan->type) {
- 		case IIO_ACCEL:
- 		case IIO_ANGL_VEL:
-+			sensor = bmi323_iio_to_sensor(chan->type);
-+			if (sensor < 0)
-+				return sensor;
-+
- 			*val = 0;
--			return bmi323_get_scale(data,
--						bmi323_iio_to_sensor(chan->type),
--						val2);
-+			return bmi323_get_scale(data, sensor, val2);
- 		case IIO_TEMP:
- 			*val = BMI323_TEMP_SCALE / MEGA;
- 			*val2 = BMI323_TEMP_SCALE % MEGA;
 
 -- 
 2.34.1
