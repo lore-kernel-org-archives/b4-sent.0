@@ -1,10 +1,10 @@
 From: Alvin Sun <alvin.sun@linux.dev>
-Date: Tue, 15 Dec 2026 07:47:49 +0800
-Subject: [PATCH v8 6/9] drm/tyr: add BO creation and lookup helpers
+Date: Tue, 15 Dec 2026 07:47:50 +0800
+Subject: [PATCH v8 7/9] drm/tyr: honor the WB_MMAP BO flag
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261215-tyr-ioctls-v8-6-d37cfdea70e6@linux.dev>
+Message-Id: <20261215-tyr-ioctls-v8-7-d37cfdea70e6@linux.dev>
 References: <20261215-tyr-ioctls-v8-0-d37cfdea70e6@linux.dev>
 In-Reply-To: <20261215-tyr-ioctls-v8-0-d37cfdea70e6@linux.dev>
 To: Miguel Ojeda <ojeda@kernel.org>, Boqun Feng <boqun@kernel.org>, 
@@ -23,126 +23,61 @@ Cc: Sami Tolvanen <samitolvanen@google.com>, rust-for-linux@vger.kernel.org,
  dri-devel@lists.freedesktop.org, Ke Sun <sunke@kylinos.cn>, 
  Alvin Sun <alvin.sun@linux.dev>
 X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1797292802; l=3238;
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1797292803; l=1528;
  i=alvin.sun@linux.dev; s=20260317; h=from:subject:message-id;
- bh=vERolSI35kgVm1BoRnQzBcGEtyg8Bnqv/sP14bgE8eY=;
- b=HKjLb3ciWGfur07Lc4IC9KkGu268v91RI4TRUkl4X2PAaywBsooPFftdtvca4++rYVPHuFmWt
- 9lUVVn1g4imAsjrjRY0T2DNoUGaCv5CEGwdyHL86tdpYwLwx3g0yiMf
+ bh=KFWi6UFvFTvg8boV+bPQZMec85rbLI2ZO2Xd1E8L8oI=;
+ b=WSb0zUrGk8XzLSqhMRb3AcWbsJ0n9awA18QN0RS87UbCfYas6cvf4BWcSyTQiHKu63Ms1vsoa
+ pE3bCF3MpQfCMogwM0LiRIWXX80oMjjk1gFskdkjbsVSfKMd0KqfQK+
 X-Developer-Key: i=alvin.sun@linux.dev; a=ed25519;
  pk=CHcwQp8GSoj25V/L1ZWNSQjWp9eSIb0s9LKr0Nm3WuE=
 X-Endpoint-Received: by B4 Relay for alvin.sun@linux.dev/20260317 with auth_id=684
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-Add helpers for the BO ioctls: new_object() creates a GEM object with
-the size aligned up to PAGE_SIZE, and lookup_handle() resolves a handle
-for a DRM file.
+Tyr maps every BO write-combine, which only helps sequential
+writes; reads and non-sequential writes are slow. Honor
+DRM_PANTHOR_BO_WB_MMAP so userspace can choose write-back caching
+for CPU-heavy buffers, as Panthor does.
 
-new_object() fetches the sg_table immediately after allocation, which
-makes the DMA API flush the stale zero lines left by page zeroing
-before they can clobber write-combine data on eviction. Add a getter
-for the creation flags, which BO_MMAP_OFFSET uses.
+Userspace is responsible for cache maintenance of WB_MMAP mappings.
 
 Signed-off-by: Alvin Sun <alvin.sun@linux.dev>
 ---
- drivers/gpu/drm/tyr/gem.rs | 57 ++++++++++++++++++++++++++++++++++++++++++++--
- 1 file changed, 55 insertions(+), 2 deletions(-)
+ drivers/gpu/drm/tyr/gem.rs | 8 +++++++-
+ 1 file changed, 7 insertions(+), 1 deletion(-)
 
 diff --git a/drivers/gpu/drm/tyr/gem.rs b/drivers/gpu/drm/tyr/gem.rs
-index a1840ae810946..a4ee354cf3945 100644
+index a4ee354cf3945..a89dd85fbc266 100644
 --- a/drivers/gpu/drm/tyr/gem.rs
 +++ b/drivers/gpu/drm/tyr/gem.rs
-@@ -7,10 +7,16 @@
- use core::ops::Range;
- 
- use kernel::{
-+    device::{
-+        Bound,
-+        Device, //
-+    },
-     drm::gem::{
-         self,
--        shmem, //
-+        shmem,
-+        BaseObject, //
-     },
-+    page::PAGE_SIZE,
+@@ -19,6 +19,7 @@
+     page::PAGE_SIZE,
      prelude::*,
      sync::aref::ARef, //
++    uapi,             //
  };
-@@ -20,6 +26,7 @@
-         TyrDrmDevice,
-         TyrDrmDriver, //
-     },
-+    file::TyrDrmFile,
-     vm::{
-         Vm,
-         VmMapFlags, //
-@@ -32,6 +39,14 @@ pub(crate) struct BoData {
-     flags: u32,
- }
  
-+impl BoData {
-+    /// Returns the flags the BO was created with.
-+    #[expect(dead_code)]
-+    pub(crate) fn flags(&self) -> u32 {
-+        self.flags
-+    }
-+}
-+
- /// Provides a way to pass arguments when creating BoData
- /// as required by the gem::DriverObject trait.
- pub(crate) struct BoCreateArgs {
-@@ -54,11 +69,49 @@ fn create_imported(_dev: &TyrDrmDevice, _size: usize) -> impl PinInit<Self, Erro
+ use crate::{
+@@ -69,6 +70,11 @@ fn create_imported(_dev: &TyrDrmDevice, _size: usize) -> impl PinInit<Self, Erro
  /// Type alias for Tyr GEM buffer objects.
  pub(crate) type Bo = gem::shmem::Object<BoData>;
  
-+/// Create a new GEM buffer object.
-+#[expect(dead_code)]
-+pub(crate) fn new_object(
-+    ddev: &TyrDrmDevice,
-+    pdev: &Device<Bound>,
-+    size: usize,
-+    flags: u32,
-+) -> Result<ARef<Bo>> {
-+    if size == 0 {
-+        return Err(EINVAL);
-+    }
-+
-+    let aligned_size = size.checked_next_multiple_of(PAGE_SIZE).ok_or(EINVAL)?;
-+
-+    let bo = Bo::new(
-+        ddev,
-+        aligned_size,
-+        shmem::ObjectConfig {
-+            map_wc: true,
-+            parent_resv_obj: None,
-+        },
-+        BoCreateArgs { flags },
-+    )?;
-+
-+    // The pages are zeroed through write-back mappings, leaving stale zero
-+    // lines in the CPU caches; a later eviction would clobber write-combine
-+    // data. sg_table() lets the DMA API clean them on non-coherent devices.
-+    bo.sg_table(pdev)?;
-+
-+    Ok(bo)
++/// Returns whether a BO should be mapped write-combine.
++pub(crate) fn should_map_wc(flags: u32) -> bool {
++    flags & uapi::drm_panthor_bo_flags_DRM_PANTHOR_BO_WB_MMAP == 0
 +}
 +
-+/// Look up a GEM object by handle for a DRM file.
-+#[expect(dead_code)]
-+pub(crate) fn lookup_handle(file: &TyrDrmFile, handle: u32) -> Result<ARef<Bo>> {
-+    Bo::lookup_handle(file, handle)
-+}
-+
- /// Creates a dummy GEM object to serve as the root of a GPUVM.
- pub(crate) fn new_dummy_object(ddev: &TyrDrmDevice) -> Result<ARef<Bo>> {
-     let bo = Bo::new(
+ /// Create a new GEM buffer object.
+ #[expect(dead_code)]
+ pub(crate) fn new_object(
+@@ -87,7 +93,7 @@ pub(crate) fn new_object(
          ddev,
--        4096,
-+        PAGE_SIZE,
+         aligned_size,
          shmem::ObjectConfig {
-             map_wc: true,
+-            map_wc: true,
++            map_wc: should_map_wc(flags),
              parent_resv_obj: None,
+         },
+         BoCreateArgs { flags },
 
 -- 
 2.43.0
