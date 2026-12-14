@@ -1,73 +1,70 @@
-From: Petr Hodina <petr.hodina@protonmail.com>
-Date: Tue, 15 Dec 2026 00:31:46 +0100
-Subject: [PATCH v2 2/2] arm: snapdragon: export kernel_addr_r_size
+From: Weidong Wang <weidongw@illinois.edu>
+Date: Mon, 14 Dec 2026 17:35:25 -0600
+Subject: [PATCH] udf: Use the parent's generation in connectable file
+ handles
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261215-b4-dfu-alt-info-env-expand-v2-2-c3dd6447f5cd@protonmail.com>
-References: <20261215-b4-dfu-alt-info-env-expand-v2-0-c3dd6447f5cd@protonmail.com>
-In-Reply-To: <20261215-b4-dfu-alt-info-env-expand-v2-0-c3dd6447f5cd@protonmail.com>
-To: u-boot@lists.u-boot-project.org, Sumit Garg <sumit.garg@kernel.org>, 
- u-boot-qcom@groups.io
-Cc: Mattijs Korpershoek <mkorpershoek@kernel.org>, 
- Tom Rini <trini@konsulko.com>, Sean Anderson <sean.anderson@linux.dev>, 
- Casey Connolly <casey.connolly@linaro.org>, 
- Neil Armstrong <neil.armstrong@linaro.org>, 
- Antony Kurniawan Soemardi <linux@smankusors.com>, 
- Petr Pavlata <petr@acrux.cz>, David Heidelberg <david@ixit.cz>, 
- Petr Hodina <petr.hodina@protonmail.com>, 
- Lukasz Majewski <lukma@nabladev.com>, 
- Ilias Apalodimas <ilias.apalodimas@linaro.org>, 
- Balaji Selvanathan <balaji.selvanathan@oss.qualcomm.com>, 
- Michael Srba <Michael.Srba@seznam.cz>, Lukasz Majewski <lukma@nabladev.com>
-X-Mailer: b4 0.15.2
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1797291126; l=1384;
- i=petr.hodina@protonmail.com; s=20260107; h=from:subject:message-id;
- bh=S7LtB67lALOV4x6qj/HYLgEhmIgYAV7MkF27YJbTtP8=;
- b=xB+Rd1AirUW9stMO1rj6KBvaVqeVhtJYlD3+1x6nchA2ms07tksQksfXF67aXIP0E7SMqnl3v
- +MvsCYO8vsaAqQl3YsgPKpZvGDO+xxDEv0c1n/VXNgGW4+f/C7EPuUu
-X-Developer-Key: i=petr.hodina@protonmail.com; a=ed25519;
- pk=3QaVc6AaAu1IsyyH86+LIOOFhD7kCws8Xhe+wwyE7Bg=
-X-Endpoint-Received: by B4 Relay for petr.hodina@protonmail.com/20260107 with auth_id=594
+Message-Id: <20261214-kbug-l3197-v1-1-abe41dea0759@illinois.edu>
+X-B4-Tracking: v=1; b=H4sIADx9IGsC/yXMSw5AMBRA0a3IG2vSj/htRQy0Hh6CtCoSsXfF8
+ AzuvcChJXRQRhdYPMjRugSIOAIzNEuPjNpgkFymQoqETdr3bFaiyJjkRc6NVoqnGkKwWezo/GZ
+ V/dt5PaLZ3wPc9wNqhNFgbgAAAA==
+X-Change-ID: 20261214-kbug-l3197-20980cb3306b
+To: Jan Kara <jack@suse.cz>
+Cc: Al Viro <viro@zeniv.linux.org.uk>, linux-kernel@vger.kernel.org, 
+ Weidong Wang <weidongw@illinois.edu>
+X-Mailer: b4 0.16.0
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1797291324; l=1565;
+ i=weidongw@illinois.edu; s=20261108; h=from:subject:message-id;
+ bh=goWWqXZ1o2KXgRGRf9iaCCfR7G/A6lCRtSfFItgQc8k=;
+ b=WNDIhhg60bCzuvwCmX2XruXHrsFRqKc7SZwspuq4ezgu6W9r3BE5FqvMwGlQu4kR92H5JEMLA
+ VMVJ3IA10imB+X6GhjyE+cgZqC02lxKpMFk5vXFNX5LT4kgqFt/xy2p
+X-Developer-Key: i=weidongw@illinois.edu; a=ed25519;
+ pk=DR2S1xPEa5sELrWPfOpvUphJQ2VHC+MDc/wJavE/ifg=
+X-Endpoint-Received: by B4 Relay for weidongw@illinois.edu/20261108 with auth_id=1449
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-board_late_init() allocates SZ_128M for kernel_addr_r but never
-exported the size, only the address.
+udf_encode_fh() stores the child inode's i_generation in
+parent_generation. udf_fh_to_parent() checks that field against the
+parent inode's i_generation, which is the per-inode i_unique, so the
+check fails with -ESTALE whenever the two differ and the parent of a
+connectable handle cannot be resolved. Store the parent's generation.
 
-kernel_addr_r_size mirrors the existing kernel_comp_addr_r /
-kernel_comp_size pairing already done for the compressed-kernel
-buffer.
+Found by a static analysis tool.
 
-Signed-off-by: Petr Hodina <petr.hodina@protonmail.com>
+Fixes: b0b0382bb490 ("->encode_fh() API change")
+Signed-off-by: Weidong Wang <weidongw@illinois.edu>
 ---
- arch/arm/mach-snapdragon/board.c | 4 +++-
- 1 file changed, 3 insertions(+), 1 deletion(-)
+The fix and the changelog were drafted with AI assistance (Claude Code,
+with a second review by OpenAI Codex), then reviewed by the submitter.
 
-diff --git a/arch/arm/mach-snapdragon/board.c b/arch/arm/mach-snapdragon/board.c
-index d100315387a..942907fb536 100644
---- a/arch/arm/mach-snapdragon/board.c
-+++ b/arch/arm/mach-snapdragon/board.c
-@@ -386,6 +386,7 @@ void __weak qcom_late_init(void)
- }
- 
- #define KERNEL_COMP_SIZE	SZ_64M
-+#define KERNEL_ADDR_SIZE	SZ_128M
- #ifdef CONFIG_FASTBOOT_BUF_SIZE
- #define FASTBOOT_BUF_SIZE CONFIG_FASTBOOT_BUF_SIZE
- #else
-@@ -403,9 +404,10 @@ int board_late_init(void)
- 	int ret;
- 
- 	/* We need to be fairly conservative here as we support boards with just 1G of TOTAL RAM */
--	status |= !lmb_alloc(SZ_128M, &addr) ?
-+	status |= !lmb_alloc(KERNEL_ADDR_SIZE, &addr) ?
- 		env_set_hex("loadaddr", addr) : 1;
- 	status |= env_set_hex("kernel_addr_r", addr);
-+	status |= env_set_hex("kernel_addr_r_size", KERNEL_ADDR_SIZE);
- 	status |= !lmb_alloc(SZ_128M, &addr) ?
- 		env_set_hex("ramdisk_addr_r", addr) : 1;
- 	status |= !lmb_alloc(KERNEL_COMP_SIZE, &addr) ?
+Testing:
+- Compile-tested on x86_64 (allmodconfig, W=1): fs/udf/namei.o; no new
+  warnings.
+- checkpatch.pl --strict: no errors or warnings.
+---
+ fs/udf/namei.c | 2 +-
+ 1 file changed, 1 insertion(+), 1 deletion(-)
 
--- 
-2.56.1
+diff --git a/fs/udf/namei.c b/fs/udf/namei.c
+index 42d000fe9d6b..c6c0f1c55daf 100644
+--- a/fs/udf/namei.c
++++ b/fs/udf/namei.c
+@@ -999,7 +999,7 @@ static int udf_encode_fh(struct inode *inode, __u32 *fh, int *lenp,
+ 		location = UDF_I(parent)->i_location;
+ 		fid->udf.parent_block = location.logicalBlockNum;
+ 		fid->udf.parent_partref = location.partitionReferenceNum;
+-		fid->udf.parent_generation = inode->i_generation;
++		fid->udf.parent_generation = parent->i_generation;
+ 		*lenp = 5;
+ 		type = FILEID_UDF_WITH_PARENT;
+ 	}
+
+---
+base-commit: 741be8d29b7ed4f9410ff8e70589e93b816f150a
+change-id: 20261214-kbug-l3197-20980cb3306b
+
+Best regards,
+--  
+Weidong Wang <weidongw@illinois.edu>
 
