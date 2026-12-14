@@ -1,10 +1,11 @@
 From: Han Gao <gaohan@iscas.ac.cn>
-Date: Mon, 14 Dec 2026 19:43:10 +0800
-Subject: [PATCH v5 02/12] mailbox: th1520: allow building on Zhihe A210
+Date: Mon, 14 Dec 2026 19:43:11 +0800
+Subject: [PATCH v5 03/12] dt-bindings: interrupt-controller: add Zhihe A210
+ PLIC
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261214-a210-scmi-v5-2-11697f355c38@iscas.ac.cn>
+Message-Id: <20261214-a210-scmi-v5-3-11697f355c38@iscas.ac.cn>
 References: <20261214-a210-scmi-v5-0-11697f355c38@iscas.ac.cn>
 In-Reply-To: <20261214-a210-scmi-v5-0-11697f355c38@iscas.ac.cn>
 To: Paul Walmsley <pjw@kernel.org>, Palmer Dabbelt <palmer@dabbelt.com>, 
@@ -26,52 +27,41 @@ To: Paul Walmsley <pjw@kernel.org>, Palmer Dabbelt <palmer@dabbelt.com>,
 Cc: linux-riscv@lists.infradead.org, linux-kernel@vger.kernel.org, 
  devicetree@vger.kernel.org, Paul Walmsley <paul.walmsley@sifive.com>, 
  linux-serial@vger.kernel.org, Han Gao <rabenda.cn@gmail.com>, 
- Han Gao <gaohan@iscas.ac.cn>
+ Han Gao <gaohan@iscas.ac.cn>, Conor Dooley <conor.dooley@microchip.com>
 X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1797248597; l=1421;
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1797248597; l=1014;
  i=gaohan@iscas.ac.cn; s=20261021; h=from:subject:message-id;
- bh=qfk8MQIbYYV9qHyr3Rxc9ys1kSjkSMmsHPCP0NdJr8k=;
- b=hnTi7bBDFpEbas0jhOpKR7gPiZIPCw4+H1NXdqoUmjcOCLm6LNSVG05jANVuC1WeiwGHztZQn
- m6WRGZeM5kXChtU0SXalIkmtYRJLhz1RX+YgcZ4ceWKFiW5xE5ysUPW
+ bh=AEoDt8k53w5dy3iSBlDwYkPfz+bxGBpVIveGLfYHoNA=;
+ b=E8kkZYW+AbmXjad3mDZ65v9dD16X09sA42oqH/lpO8D6pSHxZDo9DpFbjTcFZXkrfZhbaXaej
+ mzNWBhnytNFAObyFtV38mP/xyjlX60s/o9KYAOFNPKidnDw0Zg372Jv
 X-Developer-Key: i=gaohan@iscas.ac.cn; a=ed25519;
  pk=J8WHEK3filS86QaCaIHDGafqhxKyQ4K7+vFgRirTIiY=
 X-Endpoint-Received: by B4 Relay for gaohan@iscas.ac.cn/20261021 with auth_id=1262
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-The Zhihe A210 application processors use the TH1520 mailbox driver.
-The driver depends on ARCH_THEAD, which A210 kernels do not need.
+From: Zhiguo Zhu <zhiguo.zhu@linux.alibaba.com>
 
-Allow the driver on ARCH_ZHIHE.
+Add the A210 PLIC compatible with the thead,c900-plic fallback.
 
+Signed-off-by: Zhiguo Zhu <zhiguo.zhu@linux.alibaba.com>
+Acked-by: Conor Dooley <conor.dooley@microchip.com>
 Signed-off-by: Han Gao <gaohan@iscas.ac.cn>
 ---
- drivers/mailbox/Kconfig | 12 ++++++------
- 1 file changed, 6 insertions(+), 6 deletions(-)
+ .../devicetree/bindings/interrupt-controller/sifive,plic-1.0.0.yaml      | 1 +
+ 1 file changed, 1 insertion(+)
 
-diff --git a/drivers/mailbox/Kconfig b/drivers/mailbox/Kconfig
-index ab869769e278..68d93ae26d4a 100644
---- a/drivers/mailbox/Kconfig
-+++ b/drivers/mailbox/Kconfig
-@@ -360,13 +360,13 @@ config QCOM_IPCC
- 
- config THEAD_TH1520_MBOX
- 	tristate "T-head TH1520 Mailbox"
--	depends on ARCH_THEAD || COMPILE_TEST
-+	depends on ARCH_THEAD || ARCH_ZHIHE || COMPILE_TEST
- 	help
--	  Mailbox driver implementation for the Thead TH-1520 platform. Enables
--	  two cores within the SoC to communicate and coordinate by passing
--	  messages. Could be used to communicate between E910 core, on which the
--	  kernel is running, and E902 core used for power management among other
--	  things.
-+	  Mailbox driver implementation for the Thead TH-1520 and Zhihe A210
-+	  platforms. Enables two cores within the SoC to communicate and
-+	  coordinate by passing messages. Could be used to communicate between
-+	  the application processors, on which the kernel is running, and E902
-+	  core used for power management among other things.
- 
- config CIX_MBOX
-         tristate "CIX Mailbox"
+diff --git a/Documentation/devicetree/bindings/interrupt-controller/sifive,plic-1.0.0.yaml b/Documentation/devicetree/bindings/interrupt-controller/sifive,plic-1.0.0.yaml
+index cde4bb691897..fd5b61db3f5f 100644
+--- a/Documentation/devicetree/bindings/interrupt-controller/sifive,plic-1.0.0.yaml
++++ b/Documentation/devicetree/bindings/interrupt-controller/sifive,plic-1.0.0.yaml
+@@ -80,6 +80,7 @@ properties:
+               - sophgo,sg2042-plic
+               - sophgo,sg2044-plic
+               - thead,th1520-plic
++              - zhihe,a210-plic
+           - const: thead,c900-plic
+       - items:
+           - const: ultrarisc,dp1000-plic
 
 -- 
 2.55.0
