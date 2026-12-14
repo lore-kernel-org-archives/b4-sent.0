@@ -1,11 +1,11 @@
 From: Keno Fischer <keno@chroniton.ai>
-Date: Mon, 14 Dec 2026 14:12:51 +0100
-Subject: [PATCH 2/5] arm64: hw_breakpoint: Don't report the breakpoint
- step-over as a single-step
+Date: Mon, 14 Dec 2026 14:12:52 +0100
+Subject: [PATCH 3/5] arm64: hw_breakpoint: Factor out
+ finish_user_step_over()
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261214-arm64-hwbp-stepover-v1-2-2f2edb5d42d7@chroniton.ai>
+Message-Id: <20261214-arm64-hwbp-stepover-v1-3-2f2edb5d42d7@chroniton.ai>
 References: <20261214-arm64-hwbp-stepover-v1-0-2f2edb5d42d7@chroniton.ai>
 In-Reply-To: <20261214-arm64-hwbp-stepover-v1-0-2f2edb5d42d7@chroniton.ai>
 To: Oleg Nesterov <oleg@redhat.com>, 
@@ -17,109 +17,107 @@ Cc: linux-arm-kernel@lists.infradead.org, linux-perf-users@vger.kernel.org,
  =?utf-8?q?=E6=AF=9B=E5=87=A1?= <tybb1992@gmail.com>, 
  Keno Fischer <keno@chroniton.ai>, stable@vger.kernel.org
 X-Mailer: b4 0.14.3
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1797253992; l=3686;
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1797253992; l=2968;
  i=keno@chroniton.ai; s=20261214; h=from:subject:message-id;
- bh=kzfHQTkZlBCIrU8X9cF62U94zkbxAWmMxbnJxCtWWbw=;
- b=lnByUlcXdnIpcdqb/Yge+0C+idCTPhoTu2BZH2z5vz+Wz0nRoz8BQdxqp6yEWwDbgRV2sb/il
- XbVwKU9I38RDB8+cO9t7NiQ1CVBrjQ297kYEPfIRhe+Cw+E7klWw2Pk
+ bh=ZEr6yWfuEX3t57gH8Sb1SNXsDoCHe1nGNmHVgt9EVKQ=;
+ b=Ey1fvjUCBHDCnq1/0d2K2xTMiMaRqc6/9+gwxj5ucoLtFq7+qkcs0WDp9YaegemZ2WTWCwNwD
+ 9vmWtnGPzGwB5bHURvHZLotlsjC5ycA1Nau7/Trj42KPeMf+5h8GLOE
 X-Developer-Key: i=keno@chroniton.ai; a=ed25519;
  pk=KjEiwaNJgeWLS1gEXqQYLmnszRyj3qni2eUBY9tlSNo=
 X-Endpoint-Received: by B4 Relay for keno@chroniton.ai/20261214 with auth_id=1871
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-Several places in the kernel assume that TIF_SINGLESTEP means a ptrace
-singlestep. However, this is not true. The perf subsystem single-steps
-over instructions that triggered break- and watchpoints. The result
-is unexpected behavior.
-For example, a perf breakpoint on an svc instruction would trigger
-an unexpected ptrace stop (for traced children) or potentially
-kill the process with an unhandled SIGTRAP (for untraced children).
-Guard the appropriate conditions to only trigger when the single
-stepping is done for ptrace reasons.
+Preparatory commit. Move the end of a step over a breakpoint or
+watchpoint out of try_step_suspended_breakpoints(), so that the next
+commit can also end it outside the single-step exception handler. It
+takes a task so that user_fastforward_single_step() can pass its own.
+No functional change.
 
-Fixes: ac2081cdc4d9 ("arm64: ptrace: Consistently use pseudo-singlestep exceptions")
 Cc: stable@vger.kernel.org
 Signed-off-by: Keno Fischer <keno@chroniton.ai>
 ---
- arch/arm64/include/asm/debug-monitors.h |  6 ++++++
- arch/arm64/kernel/hw_breakpoint.c       | 12 ++++++++++++
- arch/arm64/kernel/ptrace.c              |  2 +-
- arch/arm64/kernel/signal.c              |  4 +++-
- 4 files changed, 22 insertions(+), 2 deletions(-)
+ arch/arm64/kernel/hw_breakpoint.c | 61 +++++++++++++++++++++++++--------------
+ 1 file changed, 40 insertions(+), 21 deletions(-)
 
-diff --git a/arch/arm64/include/asm/debug-monitors.h b/arch/arm64/include/asm/debug-monitors.h
-index 8d5f92418838..64c6a1d4f20c 100644
---- a/arch/arm64/include/asm/debug-monitors.h
-+++ b/arch/arm64/include/asm/debug-monitors.h
-@@ -79,11 +79,17 @@ void kernel_fastforward_single_step(struct pt_regs *regs);
- 
- #ifdef CONFIG_HAVE_HW_BREAKPOINT
- bool try_step_suspended_breakpoints(struct pt_regs *regs);
-+bool hw_breakpoint_step_only(struct task_struct *tsk);
- #else
- static inline bool try_step_suspended_breakpoints(struct pt_regs *regs)
- {
- 	return false;
- }
-+
-+static inline bool hw_breakpoint_step_only(struct task_struct *tsk)
-+{
-+	return false;
-+}
- #endif
- 
- bool try_handle_aarch32_break(struct pt_regs *regs);
 diff --git a/arch/arm64/kernel/hw_breakpoint.c b/arch/arm64/kernel/hw_breakpoint.c
-index 32b38967433e..6b4891efd8f3 100644
+index 6b4891efd8f3..91b2967c71e0 100644
 --- a/arch/arm64/kernel/hw_breakpoint.c
 +++ b/arch/arm64/kernel/hw_breakpoint.c
-@@ -926,6 +926,18 @@ bool try_step_suspended_breakpoints(struct pt_regs *regs)
+@@ -869,6 +869,45 @@ void do_watchpoint(unsigned long addr, unsigned long esr, struct pt_regs *regs)
  }
- NOKPROBE_SYMBOL(try_step_suspended_breakpoints);
+ NOKPROBE_SYMBOL(do_watchpoint);
  
 +/*
-+ * Is @tsk single-stepping only to step over a breakpoint or watchpoint that
-+ * do_breakpoint() or do_watchpoint() suspended?
++ * Called whenever @task has finished stepping over an instruction for which
++ * we disabled break- and/or watchpoints.
++ * Returns true if the step was only to step over a breakpoint or watchpoint.
 + */
-+bool hw_breakpoint_step_only(struct task_struct *tsk)
++static bool finish_user_step_over(struct task_struct *task)
 +{
-+	struct debug_info *debug_info = &tsk->thread.debug;
++	struct debug_info *debug_info = &task->thread.debug;
++	bool stepping_over = false;
 +
-+	return (debug_info->bps_disabled || debug_info->wps_disabled) &&
-+	       !debug_info->suspended_step;
++	if (debug_info->bps_disabled) {
++		debug_info->bps_disabled = 0;
++		if (task == current)
++			toggle_bp_registers(AARCH64_DBG_REG_BCR,
++					    DBG_ACTIVE_EL0, 1);
++		stepping_over = true;
++	}
++
++	if (debug_info->wps_disabled) {
++		debug_info->wps_disabled = 0;
++		if (task == current)
++			toggle_bp_registers(AARCH64_DBG_REG_WCR,
++					    DBG_ACTIVE_EL0, 1);
++		stepping_over = true;
++	}
++
++	if (!stepping_over)
++		return false;
++
++	if (debug_info->suspended_step) {
++		debug_info->suspended_step = 0;
++		return false;
++	}
++
++	user_disable_single_step(task);
++	return true;
 +}
++NOKPROBE_SYMBOL(finish_user_step_over);
 +
  /*
-  * Context-switcher for restoring suspended CPU-bound breakpoints.
-  *
-diff --git a/arch/arm64/kernel/ptrace.c b/arch/arm64/kernel/ptrace.c
-index 673db7aa0141..5951b87ec19e 100644
---- a/arch/arm64/kernel/ptrace.c
-+++ b/arch/arm64/kernel/ptrace.c
-@@ -2494,7 +2494,7 @@ void syscall_trace_exit(struct pt_regs *regs)
- 	if (flags & _TIF_SYSCALL_TRACEPOINT)
- 		trace_sys_exit(regs, syscall_get_return_value(current, regs));
- 
--	if (flags & _TIF_SINGLESTEP)
-+	if ((flags & _TIF_SINGLESTEP) && !hw_breakpoint_step_only(current))
- 		report_syscall_exit_step(regs);
- 	else if (flags & _TIF_SYSCALL_TRACE)
- 		report_syscall_exit(regs);
-diff --git a/arch/arm64/kernel/signal.c b/arch/arm64/kernel/signal.c
-index 80398ac83c3b..b8f736cb39d1 100644
---- a/arch/arm64/kernel/signal.c
-+++ b/arch/arm64/kernel/signal.c
-@@ -1597,7 +1597,9 @@ static void handle_signal(struct ksignal *ksig, struct pt_regs *regs)
- 	ret |= !valid_user_regs(&regs->user_regs, current);
- 
- 	/* Step into the signal handler if we are stepping */
--	signal_setup_done(ret, ksig, test_thread_flag(TIF_SINGLESTEP));
-+	signal_setup_done(ret, ksig,
-+			  test_thread_flag(TIF_SINGLESTEP) &&
-+			  !hw_breakpoint_step_only(current));
- }
- 
- /*
+  * Handle single-step exception.
+  */
+@@ -884,27 +923,7 @@ bool try_step_suspended_breakpoints(struct pt_regs *regs)
+ 	 * false if we need to handle a single-step.
+ 	 */
+ 	if (user_mode(regs)) {
+-		if (debug_info->bps_disabled) {
+-			debug_info->bps_disabled = 0;
+-			toggle_bp_registers(AARCH64_DBG_REG_BCR, DBG_ACTIVE_EL0, 1);
+-			handled_exception = true;
+-		}
+-
+-		if (debug_info->wps_disabled) {
+-			debug_info->wps_disabled = 0;
+-			toggle_bp_registers(AARCH64_DBG_REG_WCR, DBG_ACTIVE_EL0, 1);
+-			handled_exception = true;
+-		}
+-
+-		if (handled_exception) {
+-			if (debug_info->suspended_step) {
+-				debug_info->suspended_step = 0;
+-				/* Allow exception handling to fall-through. */
+-				handled_exception = false;
+-			} else {
+-				user_disable_single_step(current);
+-			}
+-		}
++		handled_exception = finish_user_step_over(current);
+ 	} else if (*kernel_step != ARM_KERNEL_STEP_NONE) {
+ 		toggle_bp_registers(AARCH64_DBG_REG_BCR, DBG_ACTIVE_EL1, 1);
+ 		toggle_bp_registers(AARCH64_DBG_REG_WCR, DBG_ACTIVE_EL1, 1);
 
 -- 
 2.53.0
