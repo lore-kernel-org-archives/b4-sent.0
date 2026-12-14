@@ -1,123 +1,126 @@
-From: Zijie Zhao <zzjas98@gmail.com>
-Date: Mon, 14 Dec 2026 15:02:45 -0600
-Subject: [PATCH] media: meson-ge2d: Limit bytesperline to avoid sizeimage
- overflow
+From: Igor Velkov <iav@iav.lv>
+Subject: [PATCH net-next v12 0/5] net: phy: postpone PHY interrupts during
+ sleep with MAC-managed PM
+Date: Mon, 14 Dec 2026 21:06:46 +0000
+Message-Id: <20261214-b4-phylib-mac-pm-irq-v3-v12-0-8fef3c4163a2@iav.lv>
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261214-kbug-l2265-v1-1-0f12a5c627a2@gmail.com>
-X-B4-Tracking: v=1; b=H4sIAHRZIGsC/6tWKk4tykwtVrJSqFYqSi3LLM7MzwNyDHUUlJIzE
- vPSU3UzU4B8JSMDIzNDI0MT3eyk0nTdHCMjM1PdlNRkQ2NzQwtLI6NEJaCGgqLUtMwKsGHRsRB
- +cWlSVmpyCcgEpdpaAAtwpaxuAAAA
-X-Change-ID: 20261214-kbug-l2265-dec13718922a
-To: Neil Armstrong <neil.armstrong@linaro.org>, 
- Mauro Carvalho Chehab <mchehab@kernel.org>
-Cc: Hans Verkuil <hverkuil@kernel.org>, Kevin Hilman <khilman@baylibre.com>, 
- Jerome Brunet <jbrunet@baylibre.com>, 
- Martin Blumenstingl <martin.blumenstingl@googlemail.com>, 
- linux-media@vger.kernel.org, linux-amlogic@lists.infradead.org, 
- linux-arm-kernel@lists.infradead.org, linux-kernel@vger.kernel.org, 
- stable@vger.kernel.org, Zijie Zhao <zzjas98@gmail.com>
-X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1797282165; l=3518;
- i=zzjas98@gmail.com; s=20261209; h=from:subject:message-id;
- bh=B1IqG7sCcuZZA7IueEe7054uNJEqlK+3R1+cR5pi90k=;
- b=r3WN+iUuXCT/QVmtpxSU7QBVCpzgCesFBrgeypia9vQeqhFdvUNnYOTpcsE/LXpFVn4u3DBqJ
- E/lu0LBYoDNB2V7OkXzu05DZ6ykEd5tvX2fjfgx2qQPA7g3BAm0HOxP
-X-Developer-Key: i=zzjas98@gmail.com; a=ed25519;
- pk=HjBxYGLAafapgD/ZkFAPuZPQft4Em3KsG+24pbfhdm4=
-X-Endpoint-Received: by B4 Relay for zzjas98@gmail.com/20261209 with auth_id=1816
+X-B4-Tracking: v=1; b=H4sIAAAAAAAC/4XS22rEIBAG4FdZvK5FHQ+xV32P0guPXWE3myZBd
+ lny7p3mJkkhqYigg5/Dj08ypL6kgbydnqRPtQzl1uKGi5cTCWfXfiVaIh4QwYTmTFjqJe3Oj0v
+ x9OoC7a609N+0As1a6SgTD1pmgre7PuVyn+kP0qaRtuk+kk+snMsw3vrH/GaFuf6vjpNRZZlhU
+ mUQnL0XV18vdQarXCHA9xH5i3gnwEPO1skNohYExz6iEPE+R69c9ibCBtFrBPYRjQhDQCgGwYs
+ tYtbIQSYGkdj4JkvAZrTYIM0KEQedNIgkmw3TyVjNt5nYFQJsH7GIGG8DBOsCYhuEs0XBZV/hm
+ AkV2UITpYHM/zB8zZgDhs9/xaZGRTDMLrlM0/QDRpen7vICAAA=
+X-Change-ID: 20261029-b4-phylib-mac-pm-irq-v3-f656d4e1c64f
+To: Andrew Lunn <andrew@lunn.ch>, Heiner Kallweit <hkallweit1@gmail.com>, 
+ Russell King <linux@armlinux.org.uk>, 
+ "David S. Miller" <davem@davemloft.net>, Eric Dumazet <edumazet@kernel.org>, 
+ Jakub Kicinski <kuba@kernel.org>, Paolo Abeni <pabeni@redhat.com>
+Cc: Thomas Gleixner <tglx@kernel.org>, linux-pm@vger.kernel.org, 
+ Maxime Chevallier <maxime.chevallier@bootlin.com>, 
+ Lukas Wunner <lukas@wunner.de>, 
+ "Rafael J. Wysocki" <rafael.j.wysocki@intel.com>, 
+ Wei Fang <wei.fang@nxp.com>, 
+ =?utf-8?q?Niklas_S=C3=B6derlund?= <niklas.soderlund@ragnatech.se>, 
+ Paul Barker <paul@pbarker.dev>, 
+ Florian Fainelli <florian.fainelli@broadcom.com>, 
+ Doug Berger <opendmb@gmail.com>, 
+ Thangaraj Samynathan <Thangaraj.S@microchip.com>, 
+ Shenwei Wang <shenwei.wang@nxp.com>, 
+ Haoning Cheng <Haoning.CHENG@cn.bosch.com>, 
+ Willem de Bruijn <willemb@google.com>, netdev@vger.kernel.org, 
+ linux-arm-kernel@lists.infradead.org, linux-rockchip@lists.infradead.org, 
+ linux-kernel@vger.kernel.org, Igor Velkov <iav@iav.lv>
+X-Mailer: b4 0.14.3
+X-Developer-Signature: v=1; a=openpgp-sha256; l=4004; i=iav@iav.lv;
+ h=from:subject:message-id; bh=5T8+nf89wPlx18SCHTKFaJAQ28VTkZRNTfECV2EJ0qI=;
+ b=owGbwMvMwCVmNH1q96v4SmbG02pJDNkKUVnrTPVTSzw/Hw+4rXI7pJeZxSd5fv5ducpF9eeOz
+ oisbPzUUcrCIMbFICumyDLhkMatjCVX//p7mD+AmcPKBDKEgYtTACYyL4+R4e3TOoGql6YuwQHq
+ PM49nbZPNEy/ejU9zlT6uPOBsXr8LYb/vqGsRZ5ruKxiX2yzvV2VoXoheOv56yVz32Xf1Dhe+52
+ bBQA=
+X-Developer-Key: i=iav@iav.lv; a=openpgp;
+ fpr=90C228DA68A4D5FD4F4837E03297958BEA5F7903
+X-Endpoint-Received: by B4 Relay for iav@iav.lv/default with auth_id=1060
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-TRY_FMT/S_FMT accept any bytesperline from user space and compute
-sizeimage as height * bytesperline in 32 bits. With a large stride the
-product wraps, so the vb2 plane is allocated much smaller than the area
-described by the stride and height programmed into the GE2D, which then
-reads or writes past the end of the buffer.
+When the MAC driver manages PHY PM, phylib does not postpone PHY
+interrupts during a sleep transition, and the PHY driver's handler can
+read the MDIO bus while the MAC has it powered down. On Helios64
+(dwmac-rk, RTL8211F) s2idle without Wake-on-LAN hung or reset the board
+10 of 10 times:
 
-Limit bytesperline on both queues to what the stride register can hold
-and to the largest value whose product with the height fits sizeimage,
-and round it up to the 8 byte unit the stride is programmed in.
+  watchdog: CPU0: Watchdog detected hard LOCKUP on cpu 1
 
-Found by a static analysis tool.
+Patches 1-4 fix the existing postponing: a lost flag update, three
+paths that unbalance the line, a failed phy_suspend(), and a lost rerun
+behind a nested threaded irqchip. They come from code inspection and
+Sashiko review; none was reproduced. Patch 5 postpones the interrupts
+of MAC-managed PHYs and keeps a wake line that a postponed interrupt
+disabled usable in the noirq phase.
 
-Fixes: 59a635327ca7 ("media: meson: Add M2M driver for the Amlogic GE2D Accelerator Unit")
-Cc: stable@vger.kernel.org
-Signed-off-by: Zijie Zhao <zzjas98@gmail.com>
----
-The fix and the changelog were drafted with AI assistance (Claude Code,
-with a second review by OpenAI Codex), then reviewed by the submitter.
+Thomas, patch 5 reads irqd_irq_disabled() and irqd_is_wakeup_armed()
+from phylib. Would you rather have a helper in the irq core?
 
-Testing:
-- Compile-tested on x86_64 (allmodconfig, W=1):
-  drivers/media/platform/amlogic/meson-ge2d/ge2d.o; no new warnings.
-- checkpatch.pl --strict: no errors or warnings.
----
- drivers/media/platform/amlogic/meson-ge2d/ge2d.c | 24 ++++++++++++++++++++----
- 1 file changed, 20 insertions(+), 4 deletions(-)
+Tested with v11 on net-next d61ae230f2f0; v10 on 7.4-rc5 gave the same
+results in longer series:
+- Helios64: without Wake-on-LAN, 5 of 5 s2idle cycles suspended and
+  resumed; with it, a magic packet woke the board 2 of 2, and under a
+  flood of magic packets a postponed packet aborted the suspend 5 of 5,
+  2 of them after the interface went down and up.
+- ODROID-HC4 (dwmac-meson8b, RTL8211F behind mdio-mux-meson-g12a):
+  under the flood a postponed packet aborted the suspend and was
+  replayed after stmmac_resume() 5 of 5, 2 of them after down and up;
+  without packets 2 of 2 slept until the RTC alarm. Hibernation: under
+  the flood 1 of 1 aborted, without it 1 of 1 restored.
+- Without the series, Helios64 hung or reset 10 of 10, and ODROID-HC4
+  slept through the packets 5 of 5.
+Haoning Cheng tested v5 on i.MX6 (fec).
 
-diff --git a/drivers/media/platform/amlogic/meson-ge2d/ge2d.c b/drivers/media/platform/amlogic/meson-ge2d/ge2d.c
-index c5dc03905ce0..efbfbf3d00f9 100644
---- a/drivers/media/platform/amlogic/meson-ge2d/ge2d.c
-+++ b/drivers/media/platform/amlogic/meson-ge2d/ge2d.c
-@@ -35,6 +35,7 @@
- 
- #define MAX_WIDTH	8191
- #define MAX_HEIGHT	8191
-+#define MAX_STRIDE	(FIELD_MAX(GE2D_STRIDE_SIZE) * 8)
- 
- /*
-  * Missing features:
-@@ -560,6 +561,20 @@ static int vidioc_s_selection(struct file *file, void *priv,
- 	return ret;
- }
- 
-+/*
-+ * The stride is programmed in units of 8 bytes and sizeimage must be able to
-+ * hold height lines of it.
-+ */
-+static u32 ge2d_stride(u32 stride, const struct ge2d_fmt *fmt, u32 width,
-+		       u32 height)
-+{
-+	u32 min_stride = ALIGN((width * fmt->depth) >> 3, 8);
-+	u32 max_stride = round_down(min(MAX_STRIDE, U32_MAX / max(height, 1U)),
-+				    8);
-+
-+	return ALIGN(clamp(stride, min_stride, max_stride), 8);
-+}
-+
- static void vidioc_setup_cap_fmt(struct ge2d_ctx *ctx, struct v4l2_pix_format *f)
- {
- 	struct ge2d_frame *frm_out = get_frame(ctx, V4L2_BUF_TYPE_VIDEO_OUTPUT);
-@@ -582,8 +597,8 @@ static int vidioc_try_fmt_cap(struct file *file, void *priv, struct v4l2_format
- 
- 	fmt_cap.pixelformat = fmt->fourcc;
- 
--	fmt_cap.bytesperline = max(f->fmt.pix.bytesperline,
--				   ALIGN((fmt_cap.width * fmt->depth) >> 3, 8));
-+	fmt_cap.bytesperline = ge2d_stride(f->fmt.pix.bytesperline, fmt,
-+					   fmt_cap.width, fmt_cap.height);
- 
- 	fmt_cap.sizeimage = max(f->fmt.pix.sizeimage,
- 				fmt_cap.height * fmt_cap.bytesperline);
-@@ -654,8 +669,9 @@ static int vidioc_try_fmt_out(struct file *file, void *priv, struct v4l2_format
- 	if (f->fmt.pix.height > MAX_HEIGHT)
- 		f->fmt.pix.height = MAX_HEIGHT;
- 
--	f->fmt.pix.bytesperline = max(f->fmt.pix.bytesperline,
--				      ALIGN((f->fmt.pix.width * fmt->depth) >> 3, 8));
-+	f->fmt.pix.bytesperline = ge2d_stride(f->fmt.pix.bytesperline, fmt,
-+					      f->fmt.pix.width,
-+					      f->fmt.pix.height);
- 
- 	f->fmt.pix.sizeimage = max(f->fmt.pix.sizeimage,
- 				   f->fmt.pix.height * f->fmt.pix.bytesperline);
+Not covered: closing or opening the interface while the MDIO bus is
+powered down; races with other users requesting or freeing a shared
+line; a MAC-managed PHY behind a nested threaded irqchip cannot wake
+the system after a postponed interrupt. On a level-triggered wake line,
+a PHY that keeps a link interrupt asserted aborts every suspend unless
+its driver masks it in its suspend callback; on an edge-triggered line,
+a magic packet during the transition does not abort it.
+
+Changes in v12:
+- patch 5 commit message: phy_interrupt() reports no wakeup only while
+  it postpones; a level-triggered wake line still asserted wakes the
+  system, an edge consumed during the transition may not; a shared line
+  gives its other users no interrupts until the complete callback
+  (Sashiko on v11)
+- patch 5 comments: the noirq wake line "can" wake the system
+- rebased on net-next 5522001ea087: PM ops in the style of
+  f1c42c4dd54f ("net: phy: convert mdio_bus_phy_pm_ops to
+  DEFINE_SIMPLE_DEV_PM_OPS()"), without __maybe_unused (patches 2, 5)
+- Link to v11: https://lore.kernel.org/r/20261207-b4-phylib-mac-pm-irq-v3-v11-0-599e85d37092@iav.lv
+
+Changes in v11:
+- net-next instead of net (Maxime)
+- shorter commit messages, with how each bug was found and tested
+- comments on irq_pm_lock, the direct handler call and MAC-managed
+  postponing (Sashiko on v10)
+- Link to v10: https://lore.kernel.org/r/20261202-b4-phylib-mac-pm-irq-v3-v10-0-2f938d473f17@iav.lv
 
 ---
-base-commit: 8fd1cd28e9f96e85d2381a046ba2519dbd46c606
-change-id: 20261214-kbug-l2265-dec13718922a
+Igor Velkov (5):
+      net: phy: move irq_suspended and irq_rerun out of the bitfield
+      net: phy: fix three paths that unbalance a postponed PHY interrupt line
+      net: phy: stop postponing PHY interrupts when phy_suspend() fails
+      net: phy: run a postponed PHY interrupt handler directly on resume
+      net: phy: postpone PHY interrupts during sleep with MAC-managed PM
+
+ drivers/net/phy/phy.c        |  38 +++++++++--
+ drivers/net/phy/phy_device.c | 150 ++++++++++++++++++++++++++++++++++++-------
+ include/linux/phy.h          |  33 ++++++++--
+ 3 files changed, 187 insertions(+), 34 deletions(-)
+---
+base-commit: 5522001ea087422dccd05018e1b7ec9dc1060cd7
+change-id: 20261029-b4-phylib-mac-pm-irq-v3-f656d4e1c64f
 
 Best regards,
---  
-Zijie Zhao <zzjas98@gmail.com>
+-- 
+Igor Velkov <iav@iav.lv>
 
