@@ -1,58 +1,50 @@
 From: Xiubo Li <xiubo.li@clyso.com>
-Date: Mon, 14 Dec 2026 01:54:05 +0100
-Subject: [PATCH 1/2] common/ceph: don't fail _ceph_remove_snapshot on a
- missing directory
+Date: Mon, 14 Dec 2026 01:54:06 +0100
+Subject: [PATCH 2/2] ceph/006: update the kernel fix commit
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261214-ceph-snapshot-cleanup-v1-1-1fff327629b2@clyso.com>
+Message-Id: <20261214-ceph-snapshot-cleanup-v1-2-1fff327629b2@clyso.com>
 References: <20261214-ceph-snapshot-cleanup-v1-0-1fff327629b2@clyso.com>
 In-Reply-To: <20261214-ceph-snapshot-cleanup-v1-0-1fff327629b2@clyso.com>
 To: fstests@vger.kernel.org
 Cc: Zorro Lang <zlang@kernel.org>, ceph-devel@vger.kernel.org, 
  ethanwu <ethanwu@synology.com>, Xiubo Li <xiubo.li@clyso.com>
 X-Mailer: b4 0.15.2
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1797209644; l=1011;
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1797209644; l=891;
  i=xiubo.li@clyso.com; s=20260625; h=from:subject:message-id;
- bh=Udy8t2SGSxrZC+zp18CZO2rHTf4Li3ppM824uurFCHE=;
- b=xYGYFG/9IhQwTGd/5e+etZwgmIfBuvcERZN2Isc6H65OOJnFImd1xb0x4MyCkByoggspnquwk
- 35zYXDbK/WSDiyn+UyxzMwbEyxWWt92L0xJu1W27tfVm2yFvxcBvViR
+ bh=f+ndFa+LOjA9xSDpbHERKYceoozxmec3Maciv6CfVqE=;
+ b=Rckwbw6+QG/s95gRNJl6wNw+eFp4EJWSjGdSKRVHlBZM+rLEPkh3v11HZ3cmcmhJD5uElTjnI
+ N90/xPe/RAsCj4xg5EZSM/30YBj0rkC2Q3SG9tLuBEY9vkJZI1gcrrY
 X-Developer-Key: i=xiubo.li@clyso.com; a=ed25519;
  pk=V3NGr0AgAopiUhaLY51ipBkLN5LlcLhjOEfLEq1RoZ8=
 X-Endpoint-Received: by B4 Relay for xiubo.li@clyso.com/20260625 with auth_id=840
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-ceph/006 removes a leftover snapshot from a previous run before it
-creates its work directory.  On the first run that directory does not
-exist yet, so the df call in _ceph_remove_snapshot prints
-
-  df: /mnt/xfs-test/test-006: No such file or directory
-
-to stderr, and the test fails with an output mismatch although the
-snapshot data is fine.
-
-There can be no snapshot under a directory that does not exist, so
-return early in that case.
+The kernel fix was merged in v7.0-rc1 as commit f16bd3fa74a2 with a
+different subject.  Replace the placeholder with it.
 
 Signed-off-by: Xiubo Li <xiubo.li@clyso.com>
 ---
- common/ceph | 3 +++
- 1 file changed, 3 insertions(+)
+ tests/ceph/006 | 5 ++---
+ 1 file changed, 2 insertions(+), 3 deletions(-)
 
-diff --git a/common/ceph b/common/ceph
-index ff707bb0..79bcde73 100644
---- a/common/ceph
-+++ b/common/ceph
-@@ -98,6 +98,9 @@ _ceph_remove_snapshot()
- 		return 1
- 	fi
+diff --git a/tests/ceph/006 b/tests/ceph/006
+index 35e9123b..982f7e16 100755
+--- a/tests/ceph/006
++++ b/tests/ceph/006
+@@ -25,9 +25,8 @@ _require_xfs_io_command "fpunch"
+ _require_ceph_snapshot
+ _exclude_test_mount_option "test_dummy_encryption"
  
-+	# Nothing to remove if the directory does not exist (yet)
-+	[ -d "$dir_path" ] || return 0
-+
- 	# Find the mount point for this directory
- 	mnt_point=$(df -P "$dir_path" | tail -1 | awk '{print $NF}')
- 	snapdirname=$(_ceph_get_snapdirname "$mnt_point")
+-# TODO: commit is not merged yet. Update with final commit SHA once merged.
+-_fixed_by_kernel_commit xxxxxxxxxxxx \
+-	"ceph: fix snapshot context missing in ceph_zero_partial_object"
++_fixed_by_kernel_commit f16bd3fa74a2 \
++	"ceph: supply snapshot context in ceph_zero_partial_object()"
+ 
+ workdir=$TEST_DIR/test-$seq
+ _ceph_remove_snapshot $workdir snap1
 
 -- 
 2.53.0
