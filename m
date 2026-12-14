@@ -1,11 +1,11 @@
 From: Suyuan Wang <shyckless@gmail.com>
-Date: Mon, 14 Dec 2026 17:26:02 +0000
-Subject: [PATCH wpan v2 2/3] mac802154: Fix the cleanup after a failed
- start
+Date: Mon, 14 Dec 2026 17:26:03 +0000
+Subject: [PATCH wpan v2 3/3] mac802154: Hold the RTNL while the scan worker
+ restarts the device
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261214-wpan-v2-2-c4688fefa57a@gmail.com>
+Message-Id: <20261214-wpan-v2-3-c4688fefa57a@gmail.com>
 References: <20261214-wpan-v2-0-c4688fefa57a@gmail.com>
 In-Reply-To: <20261214-wpan-v2-0-c4688fefa57a@gmail.com>
 To: alex.aring@gmail.com, miquel.raynal@bootlin.com
@@ -14,11 +14,11 @@ Cc: linux-wpan@vger.kernel.org, pabeni@redhat.com, edumazet@kernel.org,
  michael.hennerich@analog.com, horms@kernel.org, netdev@vger.kernel.org, 
  kuba@kernel.org
 X-Mailer: b4 0.15.2
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1797269161; l=5337;
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1797269161; l=3834;
  i=shyckless@gmail.com; s=default; h=from:subject:message-id;
- bh=u3Llc0IA+RENhw3NogjyTgLgftmFtnlwI40UH2W1QcQ=;
- b=5C6LM3XLRTtWNeUtvcoZNUeS4ZpoVWhRH3S2UFnaEkxcV64T6n4Rrnpi8rdSu6ihaRdoWC2Tf
- yjvkju8XWE4Az2SnBgHhlCeymatq4Z//9gctBoVP1sessVOcA/oAsPv
+ bh=deo33XrQwZSzMc+mjbvspEBBsgGxoG2lU4H7QSxfQxg=;
+ b=XCRs+R6pGjoTvvYhy8IfWvucnigktcAoKAP8kcW+aNsxnItkhcPsKrRatT/tkg0HkdS2tdvQL
+ /R6MGnPmdM5C4SKue0WaHnnmOSdBqQbSMTEINEbY8Z0FuK+c/GaBzll
 X-Developer-Key: i=shyckless@gmail.com; a=ed25519;
  pk=pMtccVGiWES3bV+7YBFuBclkvq2n2HBHQ5azaBrK2lY=
 X-Endpoint-Received: by B4 Relay for shyckless@gmail.com/default with auth_id=1498
@@ -26,154 +26,110 @@ List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
 From: Suyuan Wang <stevewong@hust.edu.cn>
 
-at86rf230_start(), adf7242_start() and mcr20a_start() enable the
-interrupt and then do more work that can fail. They return the error
-with the interrupt still enabled. adf7242 also leaves its RX calibration
-work queued.
+mac802154_scan_worker() stops the device without the RTNL, and then
+takes the RTNL separately to set the channel and to start the device.
+Aborting a scan runs mac802154_scan_cleanup_locked() under the RTNL.
+That function does not wait for a running worker, and it also stops and
+starts the device. The two can mix in several ways:
 
-mac802154 does not handle a failed start() the same way everywhere. When
-the interface is opened, it returns the error and does not call stop().
-The interrupt stays enabled, and the next start() enables it again. When
-the scan worker restarts the device, the scan cleanup calls stop() after
-the failed start().
+ - Both call drv_stop() at the same time, so a driver that disables its
+   interrupt in stop() disables it twice.
 
-Let start() clean up after itself when it fails, as atusb_start()
-already does, and do not call stop() for it:
+ - The cleanup starts the device after the worker has stopped it, and
+   the worker then starts it again.
 
- - Clear local->started in drv_start() if start() fails, so that
-   drv_stop() returns early.
- - Disable the interrupt on the error paths of the three drivers, and
-   cancel the calibration work in adf7242.
+ - The worker runs once more after the cleanup has started the device.
+   It stops the device, finds that there is no scan request and
+   returns. The interface is up, but the device stays stopped.
 
-Both parts are in one patch, because each of them alone would leave the
-interrupt unbalanced when a restart fails during a scan.
+Take the RTNL before stopping the device and release it after starting
+it again. Return before drv_stop() if the scan was aborted in the
+meantime.
 
-Calling stop() from drv_start() instead would not be safe for at86rf230.
-When its state change times out, at86rf230_start() returns while an
-asynchronous recovery still uses lp->state, and at86rf230_stop() would
-use the same object again right away.
+The only place that waits for this work is ieee802154_unregister_hw(),
+which does not hold the RTNL at that point.
 
-Found with a static analysis tool and checked by hand.
-
-Fixes: e6f7ed9dc116 ("at86rf230: add support for sleep state")
-Fixes: 7302b9d90117 ("ieee802154/adf7242: Driver for ADF7242 MAC IEEE802154")
-Fixes: 22e8860cf8f7 ("net: ieee802154: fix missing checks for regmap_update_bits")
+Fixes: 57588c71177f ("mac802154: Handle passive scanning")
 Cc: stable@vger.kernel.org
 Co-developed-by: Kaixuan Li <kaixuan.li@ntu.edu.sg>
 Signed-off-by: Kaixuan Li <kaixuan.li@ntu.edu.sg>
 Signed-off-by: Suyuan Wang <stevewong@hust.edu.cn>
 ---
- drivers/net/ieee802154/adf7242.c   | 10 +++++++++-
- drivers/net/ieee802154/at86rf230.c |  7 ++++++-
- drivers/net/ieee802154/mcr20a.c    |  8 ++++++--
- include/net/mac802154.h            |  2 ++
- net/mac802154/driver-ops.h         |  4 ++++
- 5 files changed, 27 insertions(+), 4 deletions(-)
+ net/mac802154/scan.c | 19 ++++++++++++++-----
+ 1 file changed, 14 insertions(+), 5 deletions(-)
 
-diff --git a/drivers/net/ieee802154/adf7242.c b/drivers/net/ieee802154/adf7242.c
-index cc7ddc40020f..47e71788b1ed 100644
---- a/drivers/net/ieee802154/adf7242.c
-+++ b/drivers/net/ieee802154/adf7242.c
-@@ -697,13 +697,21 @@ static int adf7242_ed(struct ieee802154_hw *hw, u8 *level)
- static int adf7242_start(struct ieee802154_hw *hw)
- {
- 	struct adf7242_local *lp = hw->priv;
-+	int ret;
+diff --git a/net/mac802154/scan.c b/net/mac802154/scan.c
+index b590cfb70dac..12a2e96304e5 100644
+--- a/net/mac802154/scan.c
++++ b/net/mac802154/scan.c
+@@ -181,6 +181,17 @@ void mac802154_scan_worker(struct work_struct *work)
+ 	u8 page, channel;
+ 	int ret;
  
- 	adf7242_cmd(lp, CMD_RC_PHY_RDY);
- 	adf7242_clear_irqstat(lp);
- 	enable_irq(lp->spi->irq);
- 	set_bit(FLAG_START, &lp->flags);
- 
--	return adf7242_cmd_rx(lp);
-+	ret = adf7242_cmd_rx(lp);
-+	if (ret) {
-+		disable_irq(lp->spi->irq);
-+		cancel_delayed_work_sync(&lp->work);
-+		clear_bit(FLAG_START, &lp->flags);
++	/* Keep the rtnl until the device is started again, so that aborting the
++	 * scan cannot stop and start the device in between.
++	 */
++	rtnl_lock();
++
++	/* The scan was aborted and the device is already restarted */
++	if (!mac802154_is_scanning(local)) {
++		rtnl_unlock();
++		return;
 +	}
 +
-+	return ret;
- }
+ 	/* Ensure the device receiver is turned off when changing channels
+ 	 * because there is no atomic way to change the channel and know on
+ 	 * which one a beacon might have been received.
+@@ -193,6 +204,7 @@ void mac802154_scan_worker(struct work_struct *work)
+ 	scan_req = rcu_dereference(local->scan_req);
+ 	if (unlikely(!scan_req)) {
+ 		rcu_read_unlock();
++		rtnl_unlock();
+ 		return;
+ 	}
  
- static void adf7242_stop(struct ieee802154_hw *hw)
-diff --git a/drivers/net/ieee802154/at86rf230.c b/drivers/net/ieee802154/at86rf230.c
-index f1adca942e3d..416ed8e210d8 100644
---- a/drivers/net/ieee802154/at86rf230.c
-+++ b/drivers/net/ieee802154/at86rf230.c
-@@ -913,11 +913,16 @@ static int
- at86rf230_start(struct ieee802154_hw *hw)
- {
- 	struct at86rf230_local *lp = hw->priv;
-+	int ret;
+@@ -201,6 +213,7 @@ void mac802154_scan_worker(struct work_struct *work)
+ 	/* Wait an arbitrary amount of time in case we cannot use the device */
+ 	if (local->suspended || !ieee802154_sdata_running(sdata)) {
+ 		rcu_read_unlock();
++		rtnl_unlock();
+ 		queue_delayed_work(local->mac_wq, &local->scan_work,
+ 				   msecs_to_jiffies(1000));
+ 		return;
+@@ -232,9 +245,7 @@ void mac802154_scan_worker(struct work_struct *work)
+ 	rcu_read_unlock();
  
- 	at86rf230_awake(lp);
- 	enable_irq(lp->spi->irq);
+ 	/* Bypass the stack on purpose when changing the channel */
+-	rtnl_lock();
+ 	ret = drv_set_channel(local, page, channel);
+-	rtnl_unlock();
+ 	if (ret) {
+ 		dev_err(&sdata->dev->dev,
+ 			"Channel change failure during scan, aborting (%d)\n", ret);
+@@ -244,14 +255,13 @@ void mac802154_scan_worker(struct work_struct *work)
+ 	local->scan_page = page;
+ 	local->scan_channel = channel;
  
--	return at86rf230_sync_state_change(lp, STATE_RX_AACK_ON);
-+	ret = at86rf230_sync_state_change(lp, STATE_RX_AACK_ON);
-+	if (ret)
-+		disable_irq(lp->spi->irq);
-+
-+	return ret;
- }
+-	rtnl_lock();
+ 	ret = drv_start(local, IEEE802154_FILTERING_3_SCAN, &local->addr_filt);
+-	rtnl_unlock();
+ 	if (ret) {
+ 		dev_err(&sdata->dev->dev,
+ 			"Restarting failure after channel change, aborting (%d)\n", ret);
+ 		goto end_scan;
+ 	}
++	rtnl_unlock();
  
- static void
-diff --git a/drivers/net/ieee802154/mcr20a.c b/drivers/net/ieee802154/mcr20a.c
-index d7e076397550..7d4a7f8f6e07 100644
---- a/drivers/net/ieee802154/mcr20a.c
-+++ b/drivers/net/ieee802154/mcr20a.c
-@@ -533,16 +533,20 @@ mcr20a_start(struct ieee802154_hw *hw)
- 	ret = regmap_update_bits(lp->regmap_dar, DAR_PHY_CTRL2,
- 				 DAR_PHY_CTRL2_SEQMSK, 0x0);
- 	if (ret < 0)
--		return ret;
-+		goto err_disable_irq;
+ 	if (scan_req_type == NL802154_SCAN_ACTIVE) {
+ 		ret = mac802154_transmit_beacon_req(local, sdata);
+@@ -271,7 +281,6 @@ void mac802154_scan_worker(struct work_struct *work)
+ 	return;
  
- 	/* Start the RX sequence */
- 	dev_dbg(printdev(lp), "start the RX sequence\n");
- 	ret = regmap_update_bits(lp->regmap_dar, DAR_PHY_CTRL1,
- 				 DAR_PHY_CTRL1_XCVSEQ_MASK, MCR20A_XCVSEQ_RX);
- 	if (ret < 0)
--		return ret;
-+		goto err_disable_irq;
- 
- 	return 0;
-+
-+err_disable_irq:
-+	disable_irq(lp->spi->irq);
-+	return ret;
- }
- 
- static void
-diff --git a/include/net/mac802154.h b/include/net/mac802154.h
-index d72006a85f02..5aa5de396ebc 100644
---- a/include/net/mac802154.h
-+++ b/include/net/mac802154.h
-@@ -134,6 +134,8 @@ enum ieee802154_hw_flags {
-  *
-  * start: Handler that 802.15.4 module calls for device initialization.
-  *	  This function is called before the first interface is attached.
-+ *	  If it fails, it must undo what it did, because stop is
-+ *	  not called after a failed start.
-  *
-  * stop:  Handler that 802.15.4 module calls for device cleanup.
-  *	  This function is called after the last interface is removed.
-diff --git a/net/mac802154/driver-ops.h b/net/mac802154/driver-ops.h
-index 1f5fe1df3e10..4e6c5c6d920e 100644
---- a/net/mac802154/driver-ops.h
-+++ b/net/mac802154/driver-ops.h
-@@ -209,6 +209,10 @@ static inline int drv_start(struct ieee802154_local *local,
- 	smp_mb();
- 	ret = local->ops->start(&local->hw);
- 	trace_802154_drv_return_int(local, ret);
-+	/* A failed start() cleans up after itself, do not call stop() for it */
-+	if (ret)
-+		local->started = false;
-+
- 	return ret;
- }
- 
+ end_scan:
+-	rtnl_lock();
+ 	mac802154_scan_cleanup_locked(local, sdata, false);
+ 	rtnl_unlock();
+ 	netdev_put(sdata->dev, &dev_tracker);
 
 -- 
 2.34.1
