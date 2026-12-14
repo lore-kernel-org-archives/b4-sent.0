@@ -1,136 +1,89 @@
 From: Felix Marti <felixmarti@microsoft.com>
-Date: Mon, 14 Dec 2026 17:53:11 +0100
-Subject: [PATCH net-next v3 2/2] net: mctp: test: add KUnit test for
- mctp_register_netdevice() rollback
+Subject: [PATCH net-next v2 0/2] net: mctp: test: fix RCU usage and gateway
+ test teardown
+Date: Mon, 14 Dec 2026 17:53:17 +0100
+Message-Id: <20261214-net-mctp-test-fixes-v2-0-68d602869395@microsoft.com>
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261214-net-mctp-core-v3-2-377c7b0b4c54@microsoft.com>
-References: <20261214-net-mctp-core-v3-0-377c7b0b4c54@microsoft.com>
-In-Reply-To: <20261214-net-mctp-core-v3-0-377c7b0b4c54@microsoft.com>
+X-B4-Tracking: v=1; b=H4sIAAAAAAAA/32OwQ6CMBBEf4Xs2TW0qIgn/8Nw0GUrNYGS7kowh
+ H+34N3jZObNzAzC0bPAJZsh8ujFhz4Ju8uA2nv/ZPRN0mBzezLWFNizYkc6oLIoOj+xoHFEVXP
+ IXXmsIJFD5M1I4A1WoOdJof458n68mHQtXbOtFw3xsx0YzUb83RoN5liyIUN0LtkW185TDBKc7
+ il0UC/L8gXlYk5C1gAAAA==
+X-Change-ID: 20261213-net-mctp-test-fixes-1fcc9d40f759
 To: Jeremy Kerr <jk@codeconstruct.com.au>, 
  Matt Johnston <matt@codeconstruct.com.au>, 
  "David S. Miller" <davem@davemloft.net>, Eric Dumazet <edumazet@kernel.org>, 
  Jakub Kicinski <kuba@kernel.org>, Paolo Abeni <pabeni@redhat.com>
 Cc: Willem de Bruijn <willemb@google.com>, Simon Horman <horms@kernel.org>, 
- Andrew Stellman <bugs@stellman-greene.com>, netdev@vger.kernel.org, 
- linux-kernel@vger.kernel.org, Felix Marti <felixmarti@microsoft.com>
+ netdev@vger.kernel.org, Felix Marti <felixmarti@microsoft.com>
 X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1797267191; l=3324;
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1797267199; l=2529;
  i=felixmarti@microsoft.com; s=20261211; h=from:subject:message-id;
- bh=xN+J+eQK6v81MSi/JHRtfhi5ZfpwGcACfX4xlbJUEbw=;
- b=nk0xtMg+8HjvFtbP30Ed6dV+DmwZM/l+j7UuV3NBJLEnpyVlBqlZE8p/KUSQOSCtva4H1nLNX
- 8y/YPKSv4J3DL4lOrHdxaY5hqZcUzQsxtlK4EQFxlPqrtJxl/iKSmCJ
+ bh=CVVHSdl7ld6tV4Q0ZoKCObSTpHUuWwebVW+xRMcwWhc=;
+ b=s3XQsc+K6U0HX9NaqrWMZ154kXvTptlcj8Lvh5pK+iXm94dM2IVByDU+s1mva0WT425cP1Qku
+ owTRranCEQfBroKk+vhJiX5G++5hoG/j19IVv+T6T122pS1AHXwhY81
 X-Developer-Key: i=felixmarti@microsoft.com; a=ed25519;
  pk=hM3A8+GJsEIu770/9ZWbWxHKcxd9MHxxBWFymiHoSWg=
 X-Endpoint-Received: by B4 Relay for felixmarti@microsoft.com/20261211 with auth_id=1850
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-Add an mctp-device KUnit suite, built into device.c in the same way as
-the route and socket tests, so that it can call
-mctp_register_netdevice() directly.
+Two fixes for the MCTP KUnit tests.
 
-The test gives a new MCTP netdev the name of the init_net loopback
-device. register_netdevice() then fails with -EEXIST before the
-NETDEV_REGISTER notifiers run, and the test checks that dev->mctp_ptr
-has been cleared and that the netdev reference taken by mctp_add_dev()
-has been dropped. RTNL is held from copying the name through to
-registration, so the name cannot change in between, and loopback
-cannot move to another namespace. If registration unexpectedly
-succeeds, the test unregisters the device before freeing it.
+Patch 1 fixes a "suspicious RCU usage" warning seen when the route
+tests first run with PROVE_LOCKING. Two test paths call
+__mctp_dev_get() without rcu_read_lock(), only to take a reference on an
+mctp_dev that the test already owns; they now use mctp_dev_hold().
 
-The test was drafted with GitHub Copilot and reviewed by me.
+Patch 2 fixes teardown of the gateway output test. The test never
+destroyed its device, which kept header_ops pointing at the test's
+stack after it returned. It also listed a stack-allocated neighbour on
+the global list without neigh_lock.
 
-Signed-off-by: Felix Marti <felixmarti@microsoft.com>
+Testing, on net-next:
+- MCTP KUnit: 95/95 on ARM with PROVE_LOCKING and on UML with KASAN and
+  PROVE_LOCKING, both with NET_DEV_REFCNT_TRACKER. Neither run reported
+  an RCU warning, lockdep splat or KASAN error.
+- Without the series, the ARM run reports the RCU warning from
+  mctp_test_dst_setup(). Reverting either half of patch 1 alone brings
+  the warning back at that caller.
+- A temporary KUnit case run after the gateway test counted the
+  registered mctptest netdevs: 1 without patch 2, 0 with it.
+- GCC and Clang W=1 builds of net/mctp after each patch, and sparse
+  (C=2) on net/mctp: no diagnostics.
+
+GitHub Copilot helped draft both patches and this cover letter, and I
+reviewed them.
+
 ---
- net/mctp/device.c           |  4 +++
- net/mctp/test/device-test.c | 65 +++++++++++++++++++++++++++++++++++++++++++++
- 2 files changed, 69 insertions(+)
+Changes in v2:
+- Retargeted to net-next (Jeremy).
+- Added Jeremy's Reviewed-by to patch 1.
+- Patch 2, reworked following Jeremy's review:
+  - Destroy the device through a KUnit action, so the skb allocation
+    check is a plain KUNIT_ASSERT_NOT_NULL().
+  - Allocate the neighbour from the heap and add it under neigh_lock;
+    device unregister removes and frees it. neigh_lock is no longer
+    held across mctp_dst_output().
+  - Keep KUNIT_EXPECT_EQ() next to the mctp_dst_output() call it checks.
+  - Keep the skb_push() assertion in the header_ops callback.
+  - Make the header_ops static, and drop the comment about the stack
+    header_ops.
+- v1: https://lore.kernel.org/r/20261213-net-mctp-test-fixes-v1-0-7e1c1cc87e23@microsoft.com
 
-diff --git a/net/mctp/device.c b/net/mctp/device.c
-index 27067c490a56..9e45621e1a55 100644
---- a/net/mctp/device.c
-+++ b/net/mctp/device.c
-@@ -567,3 +567,7 @@ void __exit mctp_device_exit(void)
- 	rtnl_af_unregister(&mctp_af_ops);
- 	unregister_netdevice_notifier(&mctp_dev_nb);
- }
-+
-+#if IS_ENABLED(CONFIG_MCTP_TEST)
-+#include "test/device-test.c"
-+#endif
-diff --git a/net/mctp/test/device-test.c b/net/mctp/test/device-test.c
-new file mode 100644
-index 000000000000..d085a15d3398
---- /dev/null
-+++ b/net/mctp/test/device-test.c
-@@ -0,0 +1,65 @@
-+// SPDX-License-Identifier: GPL-2.0
-+
-+#include <kunit/test.h>
-+
-+#include "utils.h"
-+
-+static netdev_tx_t mctp_test_dup_start_xmit(struct sk_buff *skb,
-+					    struct net_device *ndev)
-+{
-+	kfree_skb(skb);
-+	return NETDEV_TX_OK;
-+}
-+
-+static const struct net_device_ops mctp_test_dup_netdev_ops = {
-+	.ndo_start_xmit = mctp_test_dup_start_xmit,
-+};
-+
-+static void mctp_test_dup_setup(struct net_device *ndev)
-+{
-+	ndev->type = ARPHRD_MCTP;
-+	ndev->mtu = MCTP_DEV_TEST_MTU;
-+	ndev->netdev_ops = &mctp_test_dup_netdev_ops;
-+}
-+
-+/* Registering a duplicate name fails in register_netdevice() before the
-+ * NETDEV_REGISTER notifiers run, so mctp_register_netdevice() has to undo
-+ * mctp_add_dev() itself.
-+ */
-+static void mctp_test_register_dup_name(struct kunit *test)
-+{
-+	struct net_device *dup;
-+	int init_refs, rc;
-+
-+	dup = alloc_netdev(0, "mctpdup", NET_NAME_PREDICTABLE,
-+			   mctp_test_dup_setup);
-+	KUNIT_ASSERT_NOT_NULL(test, dup);
-+	init_refs = netdev_refcnt_read(dup);
-+
-+	/* RTNL stops a rename, and loopback cannot leave init_net */
-+	rtnl_lock();
-+	netdev_copy_name(init_net.loopback_dev, dup->name);
-+	rc = mctp_register_netdevice(dup, NULL, MCTP_PHYS_BINDING_SMBUS);
-+	KUNIT_EXPECT_EQ(test, rc, -EEXIST);
-+	if (rc) {
-+		KUNIT_EXPECT_NULL(test, rcu_access_pointer(dup->mctp_ptr));
-+		KUNIT_EXPECT_EQ(test, netdev_refcnt_read(dup), init_refs);
-+	} else {
-+		unregister_netdevice(dup);
-+	}
-+	rtnl_unlock();
-+
-+	free_netdev(dup);
-+}
-+
-+static struct kunit_case mctp_test_cases[] = {
-+	KUNIT_CASE(mctp_test_register_dup_name),
-+	{}
-+};
-+
-+static struct kunit_suite mctp_test_suite = {
-+	.name = "mctp-device",
-+	.test_cases = mctp_test_cases,
-+};
-+
-+kunit_test_suite(mctp_test_suite);
+---
+Felix Marti (2):
+      net: mctp: test: take mctp_dev references with mctp_dev_hold()
+      net: mctp: test: fix gateway output test teardown
 
--- 
-Git-157)
+ net/mctp/test/route-test.c | 65 ++++++++++++++++++++++++++++++----------------
+ net/mctp/test/utils.c      |  2 +-
+ 2 files changed, 44 insertions(+), 23 deletions(-)
+---
+base-commit: 5522001ea087422dccd05018e1b7ec9dc1060cd7
+change-id: 20261213-net-mctp-test-fixes-1fcc9d40f759
+
+Best regards,
+--  
+Felix Marti <felixmarti@microsoft.com>
 
