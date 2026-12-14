@@ -1,29 +1,28 @@
 From: =?utf-8?q?Tom=C3=A1s_Senart?= <ts@perfloop.ai>
-Date: Mon, 14 Dec 2026 16:55:50 +0100
-Subject: [PATCH] io_uring/waitid: don't copy siginfo on cancellation
+Date: Mon, 14 Dec 2026 17:05:38 +0100
+Subject: [PATCH v2] io_uring/waitid: don't copy siginfo on cancellation
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 8bit
-Message-Id: <20261214-byhh-waitid-cancel-siginfo-v1-1-bea5e2d32ee4@perfloop.ai>
-X-B4-Tracking: v=1; b=H4sIAAAAAAAA/yXMQQ7CIBCF4as0s3YSQbTGq5gugE7LGAOGQa1pe
- ndBl//Ly7eCUGYSuHQrZHqxcIo11K4DH2ycCXmsDXqvT0org+4TAr4tFx7R2+jpjsIzxylh3yt
- P2lhzPhyhAo9MEy8//Dr8W57uRr40sT2cFUKXKxPaNKWMkZYC2/YFPqmnd5kAAAA=
+Message-Id: <20261214-byhh-waitid-cancel-siginfo-v2-1-37fe34ef9997@perfloop.ai>
+X-B4-Tracking: v=1; b=H4sIAAAAAAAA/42OQQ6DIBREr2JY9zcFsTZd9R6NC8CP/MaAAWs1x
+ rtX7AW6fDOTl1lZwkiY2L1YWcSJEgW/gzgVzDjlOwRqd2biIq5ccAl6cQ4+ikZqwShvsIdEHXk
+ boK65QSGVvJUV2wVDREvzIX82P05v/UIzZmNeaJUQdNw1Lkc2RPA4j7lylMYQl+PYxLPirw8TB
+ w4aVYWiLQWifAwYbR/CcFbEmm3bvpWDqs3zAAAA
 X-Change-ID: 20261214-byhh-waitid-cancel-siginfo-771ce24a4835
 To: Jens Axboe <axboe@kernel.dk>
 Cc: io-uring@vger.kernel.org, linux-kernel@vger.kernel.org, 
- stable@vger.kernel.org, =?utf-8?q?Tom=C3=A1s_Senart?= <tsenart@gmail.com>
+ stable@vger.kernel.org, =?utf-8?q?Tom=C3=A1s_Senart?= <ts@perfloop.ai>
 X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1797263749; l=5098;
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1797264338; l=5314;
  i=ts@perfloop.ai; s=linux-zswap-send; h=from:subject:message-id;
- bh=iu4u6NJJGecpgvJfXJdNmOXHQvUGYM0pLip1KrbYlkY=;
- b=UtrmGdpQbqxc8trjKFa/oAhnYGOObeUxRXCKTXHsAQLuq6Nsjpzg1o9U2IjiLqpS/FvVM2mP2
- C8JhDy5pRwVD/GXRZSBJmvn8hrH2PSw+mll/tllql728PU45Ar4JQh9
+ bh=v9O4lCRHdGwQ/51CTHm9zFw1cvMv9yKcWlSknhLO5ys=;
+ b=f1gT7rcrACiwCFVRWhlWXVCtzRNvaKDzOOu42dLharpbbJbyOshJVdGkp94EX1BZSbzxTt19w
+ +6EtiRCHTAPBx1iKU5qb/NSXXqCssay9RbP4EAGLmaZlEUgnxLYNeeH
 X-Developer-Key: i=ts@perfloop.ai; a=ed25519;
  pk=b+DBayzsW8pO9vRMlsrjlegfP4eogiqFEXM4mEKusH8=
 X-Endpoint-Received: by B4 Relay for ts@perfloop.ai/linux-zswap-send with auth_id=1492
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
-
-From: Tomás Senart <tsenart@gmail.com>
 
 When an io_uring fd is shared across processes with separate address
 spaces (for example via fork(), SCM_RIGHTS, or pidfd_getfd()), canceling
@@ -55,7 +54,11 @@ reproducer is available privately to maintainers on request).
 Fixes: f31ecf671ddc ("io_uring: add IORING_OP_WAITID support")
 Cc: stable@vger.kernel.org
 Assisted-by: Perfloop
-Signed-off-by: Tomás Senart <tsenart@gmail.com>
+Signed-off-by: Tomás Senart <ts@perfloop.ai>
+---
+Changes in v2:
+- Fix author and Signed-off-by email address to ts@perfloop.ai (no code changes).
+- Link to v1: https://lore.kernel.org/io-uring/20261214-byhh-waitid-cancel-siginfo-v1-1-bea5e2d32ee4@perfloop.ai/
 ---
  io_uring/waitid.c | 28 +++++++++-------------------
  1 file changed, 9 insertions(+), 19 deletions(-)
