@@ -1,10 +1,10 @@
 From: Han Gao <gaohan@iscas.ac.cn>
-Date: Mon, 14 Dec 2026 19:43:09 +0800
-Subject: [PATCH v5 01/12] riscv: add Zhihe A210 support
+Date: Mon, 14 Dec 2026 19:43:10 +0800
+Subject: [PATCH v5 02/12] mailbox: th1520: allow building on Zhihe A210
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261214-a210-scmi-v5-1-11697f355c38@iscas.ac.cn>
+Message-Id: <20261214-a210-scmi-v5-2-11697f355c38@iscas.ac.cn>
 References: <20261214-a210-scmi-v5-0-11697f355c38@iscas.ac.cn>
 In-Reply-To: <20261214-a210-scmi-v5-0-11697f355c38@iscas.ac.cn>
 To: Paul Walmsley <pjw@kernel.org>, Palmer Dabbelt <palmer@dabbelt.com>, 
@@ -28,48 +28,50 @@ Cc: linux-riscv@lists.infradead.org, linux-kernel@vger.kernel.org,
  linux-serial@vger.kernel.org, Han Gao <rabenda.cn@gmail.com>, 
  Han Gao <gaohan@iscas.ac.cn>
 X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1797248597; l=1016;
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1797248597; l=1421;
  i=gaohan@iscas.ac.cn; s=20261021; h=from:subject:message-id;
- bh=Xvkj+SoMFEM0aCTapUCLJM3XOLxV9bGDyfr9qshYbdY=;
- b=FwmZjqzhvcfAUU2VWmGCjm5kCWMTmH/ZfmN9TxP41XlQriqb61MnrFR87hanBz0FqeKJvAhEm
- 9zeqLfd13qJAOxQTuAImXHxlXbv87xWYQ263jhSei/nT5RZUF+8g71R
+ bh=qfk8MQIbYYV9qHyr3Rxc9ys1kSjkSMmsHPCP0NdJr8k=;
+ b=hnTi7bBDFpEbas0jhOpKR7gPiZIPCw4+H1NXdqoUmjcOCLm6LNSVG05jANVuC1WeiwGHztZQn
+ m6WRGZeM5kXChtU0SXalIkmtYRJLhz1RX+YgcZ4ceWKFiW5xE5ysUPW
 X-Developer-Key: i=gaohan@iscas.ac.cn; a=ed25519;
  pk=J8WHEK3filS86QaCaIHDGafqhxKyQ4K7+vFgRirTIiY=
 X-Endpoint-Received: by B4 Relay for gaohan@iscas.ac.cn/20261021 with auth_id=1262
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-From: Zhiguo Zhu <zhiguo.zhu@linux.alibaba.com>
+The Zhihe A210 application processors use the TH1520 mailbox driver.
+The driver depends on ARCH_THEAD, which A210 kernels do not need.
 
-Add the ARCH_ZHIHE option for the Zhihe A210 SoC.
+Allow the driver on ARCH_ZHIHE.
 
-Signed-off-by: Zhiguo Zhu <zhiguo.zhu@linux.alibaba.com>
-Co-developed-by: Han Gao <gaohan@iscas.ac.cn>
 Signed-off-by: Han Gao <gaohan@iscas.ac.cn>
 ---
- arch/riscv/Kconfig.socs | 10 ++++++++++
- 1 file changed, 10 insertions(+)
+ drivers/mailbox/Kconfig | 12 ++++++------
+ 1 file changed, 6 insertions(+), 6 deletions(-)
 
-diff --git a/arch/riscv/Kconfig.socs b/arch/riscv/Kconfig.socs
-index cecbce0c4983..9e096feb79b9 100644
---- a/arch/riscv/Kconfig.socs
-+++ b/arch/riscv/Kconfig.socs
-@@ -91,6 +91,16 @@ config ARCH_ULTRARISC
- 	  This enables support for UltraRISC SoC platform hardware,
- 	  including boards based on the UR-DP1000.
+diff --git a/drivers/mailbox/Kconfig b/drivers/mailbox/Kconfig
+index ab869769e278..68d93ae26d4a 100644
+--- a/drivers/mailbox/Kconfig
++++ b/drivers/mailbox/Kconfig
+@@ -360,13 +360,13 @@ config QCOM_IPCC
  
-+config ARCH_ZHIHE
-+	bool "Zhihe SoCs"
-+	depends on 64BIT && MMU
-+	select ARCH_HAS_RESET_CONTROLLER
-+	help
-+	  Enable support for the Zhihe A210 SoC.
-+	  A210 has four C908V and four C920V2 RISC-V CPU cores.
-+	  Supported boards include the Melon Pi V1 and V2.
-+	  Say Y here to build a kernel for these boards.
-+
- config ARCH_VIRT
- 	bool "QEMU Virt Machine"
- 	select POWER_RESET
+ config THEAD_TH1520_MBOX
+ 	tristate "T-head TH1520 Mailbox"
+-	depends on ARCH_THEAD || COMPILE_TEST
++	depends on ARCH_THEAD || ARCH_ZHIHE || COMPILE_TEST
+ 	help
+-	  Mailbox driver implementation for the Thead TH-1520 platform. Enables
+-	  two cores within the SoC to communicate and coordinate by passing
+-	  messages. Could be used to communicate between E910 core, on which the
+-	  kernel is running, and E902 core used for power management among other
+-	  things.
++	  Mailbox driver implementation for the Thead TH-1520 and Zhihe A210
++	  platforms. Enables two cores within the SoC to communicate and
++	  coordinate by passing messages. Could be used to communicate between
++	  the application processors, on which the kernel is running, and E902
++	  core used for power management among other things.
+ 
+ config CIX_MBOX
+         tristate "CIX Mailbox"
 
 -- 
 2.55.0
