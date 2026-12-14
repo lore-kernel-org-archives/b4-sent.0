@@ -1,125 +1,98 @@
-From: Bin Luo <luob87709@gmail.com>
-To: mkp@kernel.org
-Cc: linux-scsi@vger.kernel.org, target-devel@vger.kernel.org, 
- linux-kernel@vger.kernel.org, stable@vger.kernel.org
-Subject: [PATCH] scsi: target: core: fix use-after-free when disabling dev
- entries
-Date: Mon, 14 Dec 2026 13:08:30 +0800
-Message-ID: <20261214050830.386-1-luob87709@gmail.com>
-Content-Type: text/plain; charset="utf-8"
-Content-Transfer-Encoding: 8bit
+From: Sourajyoti Basak <wiz28@protonmail.com>
+Date: Mon, 14 Dec 2026 10:46:46 +0530
+Subject: [PATCH] hwmon: (yogafan) Drop nonexistent second fan on IdeaPad 3
+ 15ALC6 Ub
 MIME-Version: 1.0
-X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1797224910; l=3900;
- i=luob87709@gmail.com; h=from:subject:message-id;
- bh=JRDi0hVTNIqFMQb5ROXavtIp8lr/hpwzZFXUlxtJBT8=;
- b=/ZDANPkkQbo2g6FhBwf4orDf1vnmm+QusiPiIyDzS+EvK5tTKivkPL/id5ySqHM65yN6JffdS
- WGwLr3eBEuaDmESfUrGjZVULcpcFl2vOAdGDpZ4eI/oMJeoL1Td05kR
-X-Developer-Key: i=luob87709@gmail.com; a=ed25519;
- pk=qac/JyfPpjPD91IsbcZY5AvHG2LdM5meIPeVzh4kuN0=
-X-Endpoint-Received: by B4 Relay for luob87709@gmail.com/default with auth_id=1739
+Content-Type: text/plain; charset="utf-8"
+Content-Transfer-Encoding: 7bit
+Message-Id: <20261214-yogafan-single-fan-v1-1-d2d40702b7b1@protonmail.com>
+X-B4-Tracking: v=1; b=H4sIAAAAAAAC/yXMywqDMBCF4VeRWTdg4g18ldJFNDNxRKJkWlHEd
+ zfW3fkW5z9AMDIKtNkBEVcWnkOCfmXQDzZ4VOySweSm1kaXap+9JRuUcPATqnsWjiqipukcFpC
+ OS0Ti7R99fx7Lrxux/94lOM8L/c5ZvHYAAAA=
+X-Change-ID: 20261214-yogafan-single-fan-3df5ff77bde3
+To: Sergio Melas <sergiomelas@gmail.com>, 
+ Guenter Roeck <linux@roeck-us.net>, Jonathan Corbet <corbet@lwn.net>, 
+ Shuah Khan <skhan@linuxfoundation.org>, 
+ Randy Dunlap <rdunlap@infradead.org>
+Cc: linux-hwmon@vger.kernel.org, linux-doc@vger.kernel.org, 
+ Sourajyoti Basak <wiz28@protonmail.com>
+X-Mailer: b4 0.15.2
+X-Developer-Signature: v=1; a=openpgp-sha256; l=2730; i=wiz28@protonmail.com;
+ h=from:subject:message-id; bh=h932/Wk6mCzRD9kXrzdDEVvyPYz8M3t3pP2XCYtAxM4=;
+ b=owEBbQKS/ZANAwAKAVFIHiywO/RaAcsmYgBrH3u/RSBpdWK7llcWwDjHsNuxR1JGjj2o/znCJ
+ CprYJ3Hmi2JAjMEAAEKAB0WIQQgHAwNVCJBw6uKChlRSB4ssDv0WgUCax97vwAKCRBRSB4ssDv0
+ Wrj+EACVZdei7I6w0x1lyA4LP+txzjf/w1zFNxIbM5e75ut0sBCeuKKayT3KmLovce7byPBalG1
+ ANdD97EU2klonpHtqecVeH40Kz65MAji0SkJQam5iK/Os0vF1400omON6eKYX9es5AAAfJ3l9Nw
+ Qckrf6GbW2+wk3cqmAEJ39oXNLb3BwFptKYtHqw4ovwOvFtM4ZxpXYKDgTGzXlrrhQTg/JeHOOe
+ BBcOiC+4OFEKY2fF4lSH5To3GcIYlQnKmV6hgVfcOK/IfdmnbRD7HDPD/Nl1qVXkqZfeGOUKV0d
+ sEzQpaUUrO73AheMvQm3YBmnUYJnqhJhqOEJP9rkL5gYSc0Dp6JWA1FUnpA3lMAEpKcipQqvCW8
+ FEhVLS52wm3FdYtt+e0heDph0/qyrv/0Xr+vjMMe6IT3/FMpoPJgsb1FVxhALkCBJ5m/+UaoerC
+ AbGjBnSCXwc7PDFjnbE3UI9snh/ed2PvfnkxP2L7HGS97w6R/3GYzi1JQ00Ap+gN0PdzBdJ8itF
+ NRrhoAjkCHOAvC4Y5hH6zMTTYToWyv7xcM10hU+6NeR21yM8feH+3/xzbcmMkJog/0UNexa3D80
+ bToCyYmMnNtiBuGO135mZ6gd7fJTrKB6A5t4DcQebw0Y9oV9fVtPItKidRxQ27oQEHubGgzNbZv
+ MqOxaKND0EOLPng==
+X-Developer-Key: i=wiz28@protonmail.com; a=openpgp;
+ fpr=201C0C0D542241C3AB8A0A1951481E2CB03BF45A
+X-Endpoint-Received: by B4 Relay for wiz28@protonmail.com/default with auth_id=1862
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-From: Bin Luo <luob87709@gmail.com>
+The Lenovo IdeaPad 3 15ALC6 Ub (82KU) entry is configured with two fans,
+read from the FANS and FA2S EC fields. The machine has only one, so the
+driver exposes a fan2_input that always reads 0.
 
-Both core_free_device_list_for_node() and core_clear_lun_from_tpg() hold
-nacl->lun_entry_mutex without rcu_read_lock() and walk
-nacl->lun_entry_hlist with hlist_for_each_entry_rcu(). Inside the loop
-body, core_disable_device_list_for_node() unlinks the entry with
-hlist_del_rcu(), waits for PR references, schedules
-call_rcu(&orig->rcu_head, target_free_dev_entry) to kfree() the entry,
-and then calls core_scsi3_free_pr_reg_from_nacl() and
-target_luns_data_has_changed().
+Lenovo's part replacement guide for type 82KU lists a single system fan.
+Under CPU load, fan1 rose from 1900 to 3200 RPM while fan2 stayed at 0.
 
-Because no RCU read-side critical section is held across the outer loop,
-an RCU grace period can elapse and target_free_dev_entry() can free deve
-before core_disable_device_list_for_node() returns. Advancing the loop
-cursor via hlist_next_rcu(&deve->link) then reads freed memory, causing
-a KASAN slab-use-after-free:
+Use the single fan configuration, which reads only FANS, and update the
+documentation table to match.
 
-  BUG: KASAN: slab-use-after-free in core_clear_lun_from_tpg+0x166/0x190
-  Read of size 8 at addr ffff88800f2db510 by task test_target_tea/114
-  Call Trace:
-   core_clear_lun_from_tpg+0x166/0x190
-   core_tpg_remove_lun+0x74/0x420
-   target_fabric_port_unlink+0xee/0x1a0
-   configfs_unlink+0x30d/0x6d0
+Tested on my IdeaPad 3 15ALC6 Ub with hwmon-next (7.4-rc6): only fan1 is
+exposed.
 
-  Freed by task 114:
-   kfree+0x303/0x530
-   rcu_core+0x68c/0x1de0
+An AI assistant (Claude) helped draft this commit message.
 
-  Last potentially related work creation:
-   __call_rcu_common.constprop.0+0x7b/0x270
-   core_disable_device_list_for_node+0x2c6/0x3c0
-   core_clear_lun_from_tpg+0x10c/0x190
-
-Since all mutations to nacl->lun_entry_hlist are serialized by
-nacl->lun_entry_mutex, use hlist_for_each_entry_safe() in both
-core_free_device_list_for_node() and core_clear_lun_from_tpg() so the
-next pointer is saved before calling core_disable_device_list_for_node().
-
-Also pass lockdep_is_held(&nacl->lun_entry_mutex) to
-hlist_for_each_entry_rcu() in target_nacl_find_deve(), which is called
-under either rcu_read_lock() or nacl->lun_entry_mutex, and update its
-stale comment accordingly.
-
-Fixes: 29a05deebf6c ("target: Convert se_node_acl->device_list[] to RCU hlist")
-Cc: stable@vger.kernel.org
-Signed-off-by: Bin Luo <luob87709@gmail.com>
+Fixes: b1c986faa7a9 ("hwmon: (yogafan) Add support for new Lenovo models")
+Signed-off-by: Sourajyoti Basak <wiz28@protonmail.com>
 ---
- drivers/target/target_core_device.c | 11 +++++++----
- 1 file changed, 7 insertions(+), 4 deletions(-)
+Earlier report, with the DSDT dump:
+https://github.com/sergiomelas/lenovo-linux-drivers/issues/11
+---
+ Documentation/hwmon/yogafan.rst | 2 +-
+ drivers/hwmon/yogafan.c         | 2 +-
+ 2 files changed, 2 insertions(+), 2 deletions(-)
 
-diff --git a/drivers/target/target_core_device.c b/drivers/target/target_core_device.c
-index c5d5d6a91fee..7278f4c89a98 100644
---- a/drivers/target/target_core_device.c
-+++ b/drivers/target/target_core_device.c
-@@ -235,9 +235,10 @@ void core_free_device_list_for_node(
- 	struct se_portal_group *tpg)
- {
- 	struct se_dev_entry *deve;
-+	struct hlist_node *tmp;
- 
- 	mutex_lock(&nacl->lun_entry_mutex);
--	hlist_for_each_entry_rcu(deve, &nacl->lun_entry_hlist, link)
-+	hlist_for_each_entry_safe(deve, tmp, &nacl->lun_entry_hlist, link)
- 		core_disable_device_list_for_node(deve->se_lun, deve, nacl, tpg);
- 	mutex_unlock(&nacl->lun_entry_mutex);
- }
-@@ -257,13 +258,14 @@ void core_update_device_list_access(
- }
- 
- /*
-- * Called with rcu_read_lock or nacl->device_list_lock held.
-+ * Called with rcu_read_lock or nacl->lun_entry_mutex held.
-  */
- struct se_dev_entry *target_nacl_find_deve(struct se_node_acl *nacl, u64 mapped_lun)
- {
- 	struct se_dev_entry *deve;
- 
--	hlist_for_each_entry_rcu(deve, &nacl->lun_entry_hlist, link)
-+	hlist_for_each_entry_rcu(deve, &nacl->lun_entry_hlist, link,
-+				 lockdep_is_held(&nacl->lun_entry_mutex))
- 		if (deve->mapped_lun == mapped_lun)
- 			return deve;
- 
-@@ -490,12 +492,13 @@ void core_clear_lun_from_tpg(struct se_lun *lun, struct se_portal_group *tpg)
- {
- 	struct se_node_acl *nacl;
- 	struct se_dev_entry *deve;
-+	struct hlist_node *tmp;
- 
- 	mutex_lock(&tpg->acl_node_mutex);
- 	list_for_each_entry(nacl, &tpg->acl_node_list, acl_list) {
- 
- 		mutex_lock(&nacl->lun_entry_mutex);
--		hlist_for_each_entry_rcu(deve, &nacl->lun_entry_hlist, link) {
-+		hlist_for_each_entry_safe(deve, tmp, &nacl->lun_entry_hlist, link) {
- 			if (lun != deve->se_lun)
- 				continue;
- 
--- 
-2.43.0
+diff --git a/Documentation/hwmon/yogafan.rst b/Documentation/hwmon/yogafan.rst
+index 4cbcd1258..b49dbb3ad 100644
+--- a/Documentation/hwmon/yogafan.rst
++++ b/Documentation/hwmon/yogafan.rst
+@@ -89,7 +89,7 @@ immediately to ensure the user knows the fan has stopped.
+  -------------------------------------------------------------------------------------------------------
+  82N7           | Yoga 14cACN 2021    | 0x06      | \_SB.PCI0.LPC0.EC0.FANS        |  8-bit | 100
+  81TD           | Yoga 740-15IML      | 0x06      | \_SB.PCI0.LPCB.EC0.FANS        |  8-bit | 100
+- 82KU           | IdeaPad 3 15ALC6 Ub | 0x06      | \_SB.PCI0.LPC0.EC0.FANS/FA2S   |  8-bit | 100
++ 82KU           | IdeaPad 3 15ALC6 Ub | 0x06      | \_SB.PCI0.LPC0.EC0.FANS        |  8-bit | 100
+  80V2 / 81C3    | Yoga 710/720        | 0x06      | \_SB.PCI0.LPC0.EC0.FAN0        |  8-bit | 100
+  83E2           | Yoga Pro 7          | 0xFE      | \_SB.PCI0.LPC0.EC0.FANS        |  8-bit | 100
+  83DN           | Yoga Pro 9 16IMH9   | 0x06/0xFE | \_SB.PC00.LPCB.EC0.FANS/FA2S   |  8-bit | 100
+diff --git a/drivers/hwmon/yogafan.c b/drivers/hwmon/yogafan.c
+index c54102028..6fb7960dd 100644
+--- a/drivers/hwmon/yogafan.c
++++ b/drivers/hwmon/yogafan.c
+@@ -249,7 +249,7 @@ static const struct dmi_system_id yogafan_quirks[] = {
+ 			DMI_MATCH(DMI_SYS_VENDOR, "LENOVO"),
+ 			DMI_MATCH(DMI_PRODUCT_FAMILY, "IdeaPad 3 15ALC6 Ub"),
+ 		},
+-		.driver_data = (void *)&xiaoxin_8bit_dual_cfg,
++		.driver_data = (void *)&yoga_8bit_fans_cfg,
+ 	},
+ 	{
+ 		.ident = "Lenovo IdeaPad 3 15ADA6",
 
+---
+base-commit: d68da30432cbe77e9daf2f95e84d9aa3900e0cf0
+change-id: 20261214-yogafan-single-fan-3df5ff77bde3
+
+Best regards,
+--  
+Sourajyoti Basak <wiz28@protonmail.com>
 
