@@ -1,85 +1,59 @@
-From: Devon Openheim <devopenm@proton.me>
-Date: Mon, 14 Dec 2026 12:15:50 +0100
-Subject: [PATCH] drm/msm/adreno: skip duplicate debugfs_init on unified
- debugfs root
+From: Liu Yufei <lyf98405@gmail.com>
+Subject: [PATCH 0/2] clk: hisilicon: Add Hi3516CV610 CRG driver
+Date: Mon, 14 Dec 2026 19:20:14 +0800
+Message-Id: <20261214-b4-hi3516cv610-clk-v1-0-037f7a57bbb3@gmail.com>
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261214-b4-adreno-debugfs-dup-v1-1-0884deeac6b1@proton.me>
-X-B4-Tracking: v=1; b=H4sIAAAAAAAC/yWMQQ7CIBBFr9LM2jEWSQlexbhgYNrigjZMaUya3
- l3Q5Xv5/x0gnCMLPLoDMu9R4pIq9JcO/OzSxBhDZVA3NfSq10gaXcicFgxMZRoFQ1nRKKvu1g+
- GLEH9rpnH+Pl1n68/S6E3+63F2oKcMFJ2yc9N7eaqMXuDzcN5fgE+94shmQAAAA==
-X-Change-ID: 20261214-b4-adreno-debugfs-dup-729239c67b9b
-To: Rob Clark <robin.clark@oss.qualcomm.com>, Sean Paul <sean@poorly.run>, 
- Konrad Dybcio <konradybcio@kernel.org>, 
- Akhil P Oommen <akhilpo@oss.qualcomm.com>, 
- Dmitry Baryshkov <lumag@kernel.org>, 
- Abhinav Kumar <abhinav.kumar@linux.dev>, 
- Jessica Zhang <jesszhan0024@gmail.com>, 
- Marijn Suijten <marijn.suijten@somainline.org>, 
- David Airlie <airlied@gmail.com>, Simona Vetter <simona@ffwll.ch>
-Cc: linux-arm-msm@vger.kernel.org, dri-devel@lists.freedesktop.org, 
- freedreno@lists.freedesktop.org, Devon Openheim <devopenm@proton.me>
+X-B4-Tracking: v=1; b=H4sIAO7QH2sC/yXMQQqDMBBA0avIrB1wYhqsV5Eu4jjWqUUlaaUg3
+ t1ol2/x/wZRgkqEOtsgyKpR5ymB8gx48NNTULtkMIVxZMhia3HQ8kaOV0cF8ntEtv7uqRLTVyW
+ kcAnS6++aNo+/47d9CX/OE+z7ASkO99V2AAAA
+X-Change-ID: 20261214-b4-hi3516cv610-clk-c4a9a18e2f83
+To: Stephen Boyd <sboyd@kernel.org>, Brian Masney <bmasney+clk@redhat.com>, 
+ Jerome Brunet <jbrunet+clk@baylibre.com>, Rob Herring <robh@kernel.org>, 
+ Krzysztof Kozlowski <krzk+dt@kernel.org>, 
+ Conor Dooley <conor+dt@kernel.org>, Philipp Zabel <p.zabel@pengutronix.de>
+Cc: linux-clk@vger.kernel.org, devicetree@vger.kernel.org, 
+ linux-kernel@vger.kernel.org, Liu Yufei <lyf98405@gmail.com>
 X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1797246949; l=1733;
- i=devopenm@proton.me; s=20261208; h=from:subject:message-id;
- bh=bQQ7UOqL2Ht2DqnQkUtA65JcXeWoJ5VWPck7WOfpW9Q=;
- b=lgNdhTyIhesP8HRs/jRzmGgLysbkjpQy/HTcOVniDJohh2T9N72zlKYVzcliQEHDnhOKXlw/p
- 9PyUEOYswHuDtmQ9mEsJb8xuY2tVTJiisfDOC5oi3c5EW27AsnBpEIH
-X-Developer-Key: i=devopenm@proton.me; a=ed25519;
- pk=5QN9wX/PLHcvwrRZJtOUPxIcu+sgtgwwMGDIbYnlbeM=
-X-Endpoint-Received: by B4 Relay for devopenm@proton.me/20261208 with auth_id=1792
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1797247214; l=1227;
+ i=lyf98405@gmail.com; s=20261028; h=from:subject:message-id;
+ bh=6wBw8pABhlt7FGQ6ATMOw2Ie7YZsJmHu2TCuhqWUBt0=;
+ b=n0PF3adLNdl2SPKQj7O5lsSG/1u5P0KFhMnbOZHIczRaRkozurv9ptXfLi7IcbOJM2gpmBYyS
+ GfWa/3V+x/yBtmnEfTT2ryOk+0PY9yvcSXrz7h/IWenecXYfYhjKooT
+X-Developer-Key: i=lyf98405@gmail.com; a=ed25519;
+ pk=lc+pS6pGKgsSIrWd9Plh5gs4dnZRQT6qkyv+hvAy7hs=
+X-Endpoint-Received: by B4 Relay for lyf98405@gmail.com/20261028 with auth_id=1873
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-Since DRM unified minor->debugfs_root to point to dev->debugfs_root,
-dev->primary->debugfs_root and dev->render->debugfs_root reference the
-same dentry.
+This series adds the Devicetree bindings and Clock and Reset Generator
+(CRG) driver for the HiSilicon Hi3516CV610 SoC.
 
-Calling gpu->funcs->debugfs_init() unconditionally for both
-dev->primary and dev->render causes duplicate debugfs file creation
-warnings (e.g. pfp, me, meq, roq, reset) during probe on Adreno GPUs.
+Patch 1 adds the CRG Devicetree binding schema and clock/reset IDs.
+Patch 2 implements the Hi3516CV610 CRG clock and reset controller driver.
 
-Skip the dev->render debugfs_init() call when dev->render is NULL or
-shares the same debugfs_root as dev->primary.
+Tested on a HiSilicon Hi3516CV610 DEMB board: booted Linux 7.3 into an
+initramfs shell over PL011 ttyAMA0 wired to the CRG clock, and verified
+the clock tree via /sys/kernel/debug/clk/clk_summary (CPU at 950 MHz,
+UART0 at 24 MHz).
 
-Signed-off-by: Devon Openheim <devopenm@proton.me>
+Signed-off-by: Liu Yufei <lyf98405@gmail.com>
 ---
- drivers/gpu/drm/msm/adreno/adreno_device.c | 9 +++++++--
- 1 file changed, 7 insertions(+), 2 deletions(-)
+Liu Yufei (2):
+      dt-bindings: clock: hisilicon: Add Hi3516CV610 CRG bindings
+      clk: hisilicon: Add Hi3516CV610 CRG driver
 
-diff --git a/drivers/gpu/drm/msm/adreno/adreno_device.c b/drivers/gpu/drm/msm/adreno/adreno_device.c
-index 7108d4aa5..d3677aad6 100644
---- a/drivers/gpu/drm/msm/adreno/adreno_device.c
-+++ b/drivers/gpu/drm/msm/adreno/adreno_device.c
-@@ -6,6 +6,8 @@
-  * Copyright (c) 2014,2017 The Linux Foundation. All rights reserved.
-  */
- 
-+#include <drm/drm_file.h>
-+
- #include "adreno_gpu.h"
- 
- bool hang_debug = false;
-@@ -124,8 +126,11 @@ struct msm_gpu *adreno_load_gpu(struct drm_device *dev)
- 
- #ifdef CONFIG_DEBUG_FS
- 	if (gpu->funcs->debugfs_init) {
--		gpu->funcs->debugfs_init(gpu, dev->primary);
--		gpu->funcs->debugfs_init(gpu, dev->render);
-+		if (dev->primary)
-+			gpu->funcs->debugfs_init(gpu, dev->primary);
-+		if (dev->render && (!dev->primary ||
-+				    dev->render->debugfs_root != dev->primary->debugfs_root))
-+			gpu->funcs->debugfs_init(gpu, dev->render);
- 	}
- #endif
- 
-
+ .../clock/hisilicon,hi3516cv610-clock.yaml         |  53 ++
+ drivers/clk/hisilicon/Kconfig                      |  11 +
+ drivers/clk/hisilicon/Makefile                     |   1 +
+ drivers/clk/hisilicon/clk-hi3516cv610.c            | 537 +++++++++++++++++++++
+ include/dt-bindings/clock/hi3516cv610-clock.h      |  84 ++++
+ 5 files changed, 686 insertions(+)
 ---
-base-commit: c7e6e95444f8ce006354c276220cbcf1948d086a
-change-id: 20261214-b4-adreno-debugfs-dup-729239c67b9b
+base-commit: c03c1a14507dfaf8b856c2608f9ac216021fc222
+change-id: 20261214-b4-hi3516cv610-clk-c4a9a18e2f83
 
 Best regards,
 --  
-Devon Openheim <devopenm@proton.me>
+Liu Yufei <lyf98405@gmail.com>
 
