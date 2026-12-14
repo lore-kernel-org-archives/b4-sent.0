@@ -1,72 +1,61 @@
-From: Weidong Wang <weidongw@illinois.edu>
-Date: Sun, 13 Dec 2026 18:51:43 -0600
-Subject: [PATCH] NFS: Bound the hostname copy in legacy binary mount data
+From: Xiubo Li <xiubo.li@clyso.com>
+Subject: [PATCH 0/2] ceph: fix a spurious ceph/006 failure
+Date: Mon, 14 Dec 2026 01:54:04 +0100
+Message-Id: <20261214-ceph-snapshot-cleanup-v1-0-1fff327629b2@clyso.com>
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261213-kbug-l2572-v1-1-d87fe8af78ab@illinois.edu>
-X-B4-Tracking: v=1; b=H4sIAJ49H2sC/yXMQQ5AMBBA0avIrDXRESquIhZag0GQVkUi7q5Yv
- sX/FziyTA7K6AJLBztelwAZR2CGZulJcBsMmGAuUaZi0r4XM2YKhaIWpdEFqURDCDZLHZ/frKp
- /O69HMvt7gPt+AJvhvvhuAAAA
-X-Change-ID: 20261213-kbug-l2572-7ed21cb8e70b
-To: Trond Myklebust <trondmy@kernel.org>, Anna Schumaker <anna@kernel.org>
-Cc: Benjamin Coddington <bcodding@hammerspace.com>, 
- Chuck Lever <cel@kernel.org>, Tom Talpey <tom@talpey.com>, 
- linux-nfs@vger.kernel.org, Weidong Wang <weidongw@illinois.edu>
-X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1797209502; l=1686;
- i=weidongw@illinois.edu; s=20261108; h=from:subject:message-id;
- bh=z6z8ECwDUx8EU4+CAq30hMxC/062pZ9GqsQs8ODwHLg=;
- b=GJerJRJVIMgaU/AT1YDhPx5nxGNvUGes9ZD6eXO3qx3vfMeZGzpN2+di1DjfbDGIZ7ItuPsX2
- ZO2oOnFtM4cC5I68aZMLHegvfKQMM4Dx/SMvefV2FtT2BSgieuHePO7
-X-Developer-Key: i=weidongw@illinois.edu; a=ed25519;
- pk=DR2S1xPEa5sELrWPfOpvUphJQ2VHC+MDc/wJavE/ifg=
-X-Endpoint-Received: by B4 Relay for weidongw@illinois.edu/20261108 with auth_id=1449
+X-B4-Tracking: v=1; b=H4sIAAAAAAAC/yXMQQ6CMBBA0auQWTsJLYroVQiLMg50jClNBwgJ4
+ e5WWb7F/zsoJ2GFZ7FD4lVUppBhLgWQd2FklFc22NLWxporEkePGlxUP81IH3ZhiXh72OruGqK
+ mGiC3MfEg2//bdqd16d9M828Gx/EFS5jonXkAAAA=
+X-Change-ID: 20261214-ceph-snapshot-cleanup-59237a8cc83f
+To: fstests@vger.kernel.org
+Cc: Zorro Lang <zlang@kernel.org>, ceph-devel@vger.kernel.org, 
+ ethanwu <ethanwu@synology.com>, Xiubo Li <xiubo.li@clyso.com>
+X-Mailer: b4 0.15.2
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1797209644; l=1272;
+ i=xiubo.li@clyso.com; s=20260625; h=from:subject:message-id;
+ bh=y5d9kheG/SRG52Q3he6Aj93i+U9VWyCUQT7ueUPZT34=;
+ b=E13XiOC4QH6GQglUj+EfjJflO9EbPOlxBzUWorHot+M6xjOtKS2fGJ3A8vp3g+IIWOM6yvLc4
+ 1X+MC8OW0PaCL1y2uWwaMyxZXeAvltbAUw2MX9aBQ9Da2Tzx6Woszqy
+X-Developer-Key: i=xiubo.li@clyso.com; a=ed25519;
+ pk=V3NGr0AgAopiUhaLY51ipBkLN5LlcLhjOEfLEq1RoZ8=
+X-Endpoint-Received: by B4 Relay for xiubo.li@clyso.com/20260625 with auth_id=840
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-nfs23_parse_monolithic() calls kstrdup() on the fixed-size hostname
-field of the binary mount data supplied by user space. The field is
-not guaranteed to be NUL-terminated, so strlen() can run past the end
-of the 4 KiB mount data copy and read adjacent slab memory. Use
-kstrndup() bounded by the field size.
+ceph/006 fails on the first run against a fresh TEST_DIR:
 
-Found by a static analysis tool.
+  -Silence is golden
+  +df: /mnt/xfs-test/test-006: No such file or directory
+  +Silence is golden
 
-Fixes: 2283f8d6ed21 ("NFS: use in-kernel mount argument structure for nfsv[23] mounts")
-Signed-off-by: Weidong Wang <weidongw@illinois.edu>
+The test removes a leftover snapshot from a previous run before it
+creates its work directory, and _ceph_remove_snapshot calls df on that
+directory even when it does not exist.  The snapshot data itself is
+fine; a second run passes because the directory is then left behind.
+
+Patch 1 makes _ceph_remove_snapshot return early when the directory is
+missing.  Patch 2 replaces the placeholder kernel commit in ceph/006
+with the merged fix.
+
+Tested with a v7.4-rc2 kernel client against a vstart cluster: before,
+ceph/006 fails on the first run and passes on the second; after, both
+runs pass, and so does the rest of the ceph group.
+
+Signed-off-by: Xiubo Li <xiubo.li@clyso.com>
 ---
-The fix and the changelog were drafted with AI assistance (Claude Code,
-with a second review by OpenAI Codex), then reviewed by the submitter.
+Xiubo Li (2):
+      common/ceph: don't fail _ceph_remove_snapshot on a missing directory
+      ceph/006: update the kernel fix commit
 
-Testing:
-- Compile-tested on x86_64 (allmodconfig, W=1): fs/nfs/fs_context.o; no
-  new warnings.
-- checkpatch.pl --strict: no errors or warnings.
+ common/ceph    | 3 +++
+ tests/ceph/006 | 5 ++---
+ 2 files changed, 5 insertions(+), 3 deletions(-)
 ---
- fs/nfs/fs_context.c | 4 +++-
- 1 file changed, 3 insertions(+), 1 deletion(-)
-
-diff --git a/fs/nfs/fs_context.c b/fs/nfs/fs_context.c
-index 0f65cd4aa591..04dbe877eb2d 100644
---- a/fs/nfs/fs_context.c
-+++ b/fs/nfs/fs_context.c
-@@ -1239,7 +1239,9 @@ static int nfs23_parse_monolithic(struct fs_context *fc,
- 		if (!(data->flags & NFS_MOUNT_TCP))
- 			ctx->nfs_server.protocol = XPRT_TRANSPORT_UDP;
- 		/* N.B. caller will free nfs_server.hostname in all cases */
--		ctx->nfs_server.hostname = kstrdup(data->hostname, GFP_KERNEL);
-+		ctx->nfs_server.hostname = kstrndup(data->hostname,
-+						    sizeof(data->hostname) - 1,
-+						    GFP_KERNEL);
- 		if (!ctx->nfs_server.hostname)
- 			goto out_nomem;
- 
-
----
-base-commit: ba92c8e1771d5abde20da68570e7a5b1a2c63f1f
-change-id: 20261213-kbug-l2572-7ed21cb8e70b
+base-commit: 51346b3cce8c5a8b60b1ad890fa8773b558d0369
+change-id: 20261214-ceph-snapshot-cleanup-59237a8cc83f
 
 Best regards,
 --  
-Weidong Wang <weidongw@illinois.edu>
+Xiubo Li <xiubo.li@clyso.com>
 
