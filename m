@@ -1,11 +1,10 @@
 From: Petr Hodina <petr.hodina@protonmail.com>
-Date: Tue, 15 Dec 2026 00:31:45 +0100
-Subject: [PATCH v2 1/2] dfu: expand ${...} env references in dfu_alt_info
- before parsing
+Date: Tue, 15 Dec 2026 00:31:46 +0100
+Subject: [PATCH v2 2/2] arm: snapdragon: export kernel_addr_r_size
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261215-b4-dfu-alt-info-env-expand-v2-1-c3dd6447f5cd@protonmail.com>
+Message-Id: <20261215-b4-dfu-alt-info-env-expand-v2-2-c3dd6447f5cd@protonmail.com>
 References: <20261215-b4-dfu-alt-info-env-expand-v2-0-c3dd6447f5cd@protonmail.com>
 In-Reply-To: <20261215-b4-dfu-alt-info-env-expand-v2-0-c3dd6447f5cd@protonmail.com>
 To: u-boot@lists.u-boot-project.org, Sumit Garg <sumit.garg@kernel.org>, 
@@ -22,79 +21,52 @@ Cc: Mattijs Korpershoek <mkorpershoek@kernel.org>,
  Balaji Selvanathan <balaji.selvanathan@oss.qualcomm.com>, 
  Michael Srba <Michael.Srba@seznam.cz>, Lukasz Majewski <lukma@nabladev.com>
 X-Mailer: b4 0.15.2
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1797291126; l=1726;
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1797291126; l=1384;
  i=petr.hodina@protonmail.com; s=20260107; h=from:subject:message-id;
- bh=AaeD0RclJtZe2xskvX+vRk2bpEMrkRvjwiUWR94nLZU=;
- b=hEDQNm+P3CRCxNhDjFFzFNrhvM1NUzdqtMuY7uswAUiHpyMywUSAMFEoUUARxU1z0DiTHtEnp
- NrMmv6DiiQ9DOMLJGkDuAfX+y7cyRxAmaCxi58A+xcapKZGj1FmTloi
+ bh=S7LtB67lALOV4x6qj/HYLgEhmIgYAV7MkF27YJbTtP8=;
+ b=xB+Rd1AirUW9stMO1rj6KBvaVqeVhtJYlD3+1x6nchA2ms07tksQksfXF67aXIP0E7SMqnl3v
+ +MvsCYO8vsaAqQl3YsgPKpZvGDO+xxDEv0c1n/VXNgGW4+f/C7EPuUu
 X-Developer-Key: i=petr.hodina@protonmail.com; a=ed25519;
  pk=3QaVc6AaAu1IsyyH86+LIOOFhD7kCws8Xhe+wwyE7Bg=
 X-Endpoint-Received: by B4 Relay for petr.hodina@protonmail.com/20260107 with auth_id=594
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-As dfu_alt_info is read via env_get() it needs to expand the ${var}
-references using cli_simple_process_macros.
+board_late_init() allocates SZ_128M for kernel_addr_r but never
+exported the size, only the address.
 
-Pick the buffer size of DFU_ALT_BUF_LEN (1K) or the length of the string if
-that is longer. Fail with -ENOSPC rather than parse a truncated string.
+kernel_addr_r_size mirrors the existing kernel_comp_addr_r /
+kernel_comp_size pairing already done for the compressed-kernel
+buffer.
 
 Signed-off-by: Petr Hodina <petr.hodina@protonmail.com>
 ---
- drivers/dfu/dfu.c | 17 ++++++++++++++++-
- 1 file changed, 16 insertions(+), 1 deletion(-)
+ arch/arm/mach-snapdragon/board.c | 4 +++-
+ 1 file changed, 3 insertions(+), 1 deletion(-)
 
-diff --git a/drivers/dfu/dfu.c b/drivers/dfu/dfu.c
-index 90d8b45ce8a..233e7a14844 100644
---- a/drivers/dfu/dfu.c
-+++ b/drivers/dfu/dfu.c
-@@ -6,6 +6,7 @@
-  * author: Lukasz Majewski <l.majewski@samsung.com>
-  */
+diff --git a/arch/arm/mach-snapdragon/board.c b/arch/arm/mach-snapdragon/board.c
+index d100315387a..942907fb536 100644
+--- a/arch/arm/mach-snapdragon/board.c
++++ b/arch/arm/mach-snapdragon/board.c
+@@ -386,6 +386,7 @@ void __weak qcom_late_init(void)
+ }
  
-+#include <cli.h>
- #include <env.h>
- #include <errno.h>
- #include <log.h>
-@@ -15,9 +16,12 @@
- #include <dfu.h>
- #include <hash.h>
- #include <linux/list.h>
-+#include <linux/sizes.h>
- #include <linux/compiler.h>
- #include <linux/printk.h>
+ #define KERNEL_COMP_SIZE	SZ_64M
++#define KERNEL_ADDR_SIZE	SZ_128M
+ #ifdef CONFIG_FASTBOOT_BUF_SIZE
+ #define FASTBOOT_BUF_SIZE CONFIG_FASTBOOT_BUF_SIZE
+ #else
+@@ -403,9 +404,10 @@ int board_late_init(void)
+ 	int ret;
  
-+#define DFU_ALT_BUF_LEN		SZ_1K
-+
- LIST_HEAD(dfu_list);
- static int dfu_alt_num;
- static int alt_num_cnt;
-@@ -164,6 +168,7 @@ int dfu_init_env_entities(char *interface, char *devstr)
- {
- 	const char *str_env;
- 	char *env_bkp;
-+	size_t size;
- 	int ret = 0;
- 
- 	dfu_reinit_needed = false;
-@@ -178,7 +183,17 @@ int dfu_init_env_entities(char *interface, char *devstr)
- 		return -EINVAL;
- 	}
- 
--	env_bkp = strdup(str_env);
-+	size = max((size_t)DFU_ALT_BUF_LEN, strlen(str_env) + 1);
-+	env_bkp = malloc(size);
-+	if (!env_bkp)
-+		return -ENOMEM;
-+
-+	if (cli_simple_process_macros(str_env, env_bkp, size)) {
-+		pr_err("\"dfu_alt_info\" is too long after expansion\n");
-+		free(env_bkp);
-+		return -ENOSPC;
-+	}
-+
- 	if (!interface && !devstr)
- 		ret = dfu_config_interfaces(env_bkp);
- 	else
+ 	/* We need to be fairly conservative here as we support boards with just 1G of TOTAL RAM */
+-	status |= !lmb_alloc(SZ_128M, &addr) ?
++	status |= !lmb_alloc(KERNEL_ADDR_SIZE, &addr) ?
+ 		env_set_hex("loadaddr", addr) : 1;
+ 	status |= env_set_hex("kernel_addr_r", addr);
++	status |= env_set_hex("kernel_addr_r_size", KERNEL_ADDR_SIZE);
+ 	status |= !lmb_alloc(SZ_128M, &addr) ?
+ 		env_set_hex("ramdisk_addr_r", addr) : 1;
+ 	status |= !lmb_alloc(KERNEL_COMP_SIZE, &addr) ?
 
 -- 
 2.56.1
