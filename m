@@ -1,148 +1,107 @@
 From: Bryam Vargas <hexlabsecurity@proton.me>
-Date: Mon, 14 Dec 2026 11:57:24 -0500
-Subject: [PATCH mt76] wifi: mt76: usb: keep MCU queue frames off the main
- RX list
+Subject: [PATCH mt76 0/4] wifi: mt76: LED, page pool and USB reset fixes
+Date: Mon, 14 Dec 2026 11:57:51 -0500
+Message-Id: <20261214-b4-disp-5716648d-v1-0-1a1f97cb997e@proton.me>
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261214-b4-disp-c4227468-v1-1-f1c97e5d19e4@proton.me>
-X-B4-Tracking: v=1; b=H4sIAAAAAAAC/yWMQQ6CQAwAv0J6tglbyiJ+xXhglwI1EckWDQnh7
- 656nElmdjBJKgaXYockbzV9zhncqYA4dfMoqH1moJK8I8cYGHu1BSMTNezPGOq6kthWLG2AnC1
- JBt1+yys81sbD7W/tFe4S1+8NjuMD2LaKknoAAAA=
-X-Change-ID: 20261214-b4-disp-c4227468-b553ec934e9b
-To: Ryder Lee <ryder.lee@mediatek.com>, Felix Fietkau <nbd@nbd.name>, 
- Lorenzo Bianconi <lorenzo@kernel.org>
-Cc: linux-mediatek@lists.infradead.org, Filip Bakreski <phial@phiality.com>, 
- linux-kernel@vger.kernel.org, linux-arm-kernel@lists.infradead.org, 
+X-B4-Tracking: v=1; b=H4sIAAAAAAAC/yWMwQ6CMBAFf4W8s5vYUhf0V4yHQlddE5F00ZAQ/
+ p2qx5lkZoFJVjGcqgVZPmr6Ggq4XYX+HoebkKbC8HvPzrtAXaCkNtKhccyhTSRHDlFaqevIKNm
+ Y5arzb3nGc2oYl7+1d/eQfvresK4bTNKYtXoAAAA=
+X-Change-ID: 20261214-b4-disp-5716648d-e964ae8e33a6
+To: Lorenzo Bianconi <lorenzo@kernel.org>, 
+ Ryder Lee <ryder.lee@mediatek.com>, Felix Fietkau <nbd@nbd.name>
+Cc: linux-arm-kernel@lists.infradead.org, 
+ AngeloGioacchino Del Regno <angelogioacchino.delregno@collabora.com>, 
+ linux-kernel@vger.kernel.org, Rosen Penev <rosenp@gmail.com>, 
+ linux-mediatek@lists.infradead.org, linux-wireless@vger.kernel.org, 
  Shayne Chen <shayne.chen@mediatek.com>, 
- Matthias Brugger <matthias.bgg@gmail.com>, linux-wireless@vger.kernel.org, 
- Sean Wang <sean.wang@mediatek.com>, 
- AngeloGioacchino Del Regno <angelogioacchino.delregno@collabora.com>
+ Matthias Brugger <matthias.bgg@gmail.com>, 
+ Sean Wang <sean.wang@mediatek.com>
 X-Mailer: b4 0.15.2
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1797267443; l=5706;
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1797267471; l=4076;
  i=hexlabsecurity@proton.me; s=default; h=from:subject:message-id;
- bh=kHdBEGPZddLepQ54Vs0R022bSBf3DVMPjRSJdzJHdKc=;
- b=CNGIoejb9j5u/BIoZEfOmx+eZA+ynZc7Eh5nhQJJQvqfA7oG9nhE+OikoQrqGNP/Q0E2ZKzig
- sXE3ueGfpBMBOGFagNDwjnw/p37KoM7sZsLuKXbYbPPYVCpfoElLIav
+ bh=C68qKcQEEOBUrf4WrsKt20fU0eZP6Ew3HBSFUT7jG8A=;
+ b=2eNpBb5Gr+cNuLVTL/9hwE6r5pIeyeSVim6cqhjr1TyIViTzDrF2z6YBUcBXg4uUfce22g5Rm
+ q07SiDwpojnAIbgP8gm31AO4nkLO0QhKoDd2/rcCafUK7fy1M8V3xDZ
 X-Developer-Key: i=hexlabsecurity@proton.me; a=ed25519;
  pk=xw1AhCtQdvuoQc+bOQIYy9o8G++cp4/VniI2G/tc3G8=
 X-Endpoint-Received: by B4 Relay for hexlabsecurity@proton.me/default with auth_id=893
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-The main RX queue is now run by a threaded NAPI and the MCU RX queue
-by the rx worker, but mt76u_process_rx_entry() still hands every frame
-to the driver as a main-queue frame. When the driver passes a frame
-from the MCU endpoint on to mt76_rx(), the rx worker adds it to
-rx_skb[MT_RXQ_MAIN] while the NAPI thread takes frames off that list
-in mt76_rx_poll_complete(). The two share no lock. The frame also
-stays on that list until the next poll of the main queue, past the end
-of the RCU section in which its wcid was looked up. Before the
-threaded NAPI, it stayed there until the next run of the rx worker.
+Four fixes on the mt76 tree (b46b0a6506b6). They came out of reviewing
+and testing the USB RX series [1] and the USB teardown series [2]:
 
-Hand each frame to the driver with the id of its own queue, and deliver
-the frames on the MCU queue's list from the rx worker.
+  1/4  when ieee80211_register_hw() fails, the LED class device is
+       freed while it is still registered
+  2/4  a USB RX queue's page pool leaks when the entry array cannot be
+       allocated
+  3/4  mt792x USB: a device reset queued during a system sleep can be
+       lost, and then the device does not come back
+  4/4  on a hung USB bus, MCU commands are still sent, each can wait
+       3 s for an answer, and the init work goes through all its tries
 
-Fixes: 5323d3e50c20 ("wifi: mt76: mt76u: use a threaded NAPI for the RX path")
-Cc: stable@vger.kernel.org # 7.3.x
-Signed-off-by: Bryam Vargas <hexlabsecurity@proton.me>
----
+1/4 and 2/4 stand alone. 4/4 should go in only after 3/4. With 4/4,
+the resume callback returns at once on a hung bus. The reset that the
+callback queued then gets the device lock and unbinds the driver while
+the system is still resuming. With 3/4, that reset waits for the end
+of the sleep.
+
+For mt76x2u and mt76x0u, the tree keeps a reset out of the resume in
+another way: a failed resume sets needs_binding, and their control
+request timeout handler queues no reset while the resume callback runs
+("wifi: mt76: mt76x2u, mt76x0u: rebind the driver when resume fails").
+3/4 keeps the USB device reset that mt792x uses and makes it wait for
+the end of the sleep.
+
 Tested on mt76 0519add28b3a, with a software model of the MT7921U
-(raw_gadget on dummy_hcd) under KASAN. The model sends data frames
-(PKT_TYPE_NORMAL) on the data endpoint, on the MCU endpoint, or on
-both at once. A test-only counter wraps the append in
-mt76_rx_release_amsdu() and the dequeue loop in
-mt76_rx_poll_complete(). It counts each time a task enters one of the
-two while another task is inside one of them for the same list (an
-"overlap" below). The counter takes a spinlock of its own at each
-entry. "Delivered" below means taken off the list in
-mt76_rx_poll_complete(); mac80211 drops these frames after that.
+(raw_gadget on dummy_hcd) under KASAN. Each patch was run alone, and
+the four were run together, stacked with the two RX follow-ups ("wifi:
+mt76: usb: two fixes on top of the RX series"). For each patch, a test
+build that undoes or narrows the fix with one edit was also run, to
+see the test fail. The allocation failures in 1/4 and 2/4 come from
+failslab with its stack filter. For the system sleep tests, the VM is
+suspended with pm_test set to "devices". A modified copy of dummy_hcd
+keeps the port connected through the sleep, the model's process is not
+frozen, and the model stops answering at a chosen point. Each patch's
+notes, below its --- line, give the before and after results. With
+every mt76 driver built as a module (139 objects, x86_64), the mt76
+directory compiles with W=1 and passes sparse (C=2) without a warning,
+before and after the series.
 
-  10 frames on the MCU endpoint while the main queue is idle, then one
-  frame on the data endpoint:
-      before:  300 ms later, none of the 10 is delivered and the main
-               queue's NAPI has not polled. After the data frame, all
-               11 are delivered
-      after:   300 ms later, the 10 are delivered, from the MCU
-               queue's list
-  20000 frames on each endpoint at once, three runs:
-      before:  462 overlaps, and 5719 of the 40000 frames delivered;
-               644 overlaps, and 12718 delivered; in the third run,
-               45 ms after sending starts, "BUG: KASAN:
-               slab-out-of-bounds in mt76_rx_complete" in the NAPI
-               thread, with the first line of a general protection
-               fault printed inside that report
-      after:   no overlap, 40000 of 40000 delivered and no kernel
-               report, in each of the three runs
+The tests ran before the mt76 tree moved to b46b0a6506b6. The four
+patches are rebased on it with no change. The main cases in the four
+notes were run again there: the LED after a failed
+ieee80211_register_hw(), the allocation sweep, the three system sleep
+cases and the two hung-bus cases. "After" in these runs is the four
+stacked with the two RX follow-ups and with "wifi: mt76: usb: keep MCU
+queue frames off the main RX list"; no patch was run alone there. The
+results are the same. The W=1 and sparse check was run again there on
+that stack, also without a warning.
 
-Two test builds each undo one half of the patch. With MT_RXQ_MAIN
-passed to the driver again, the overlaps come back: 611 with 2000
-frames on each endpoint and a 200 us delay in the append. Under that
-load, "before" has 478 and "after" none. With the delivery taken out
-of the rx worker, the 10 frames from the first case stay on the MCU
-queue's list.
+Not tested: a real adapter under these failures. mt7921u sets no LED
+callback, so 1/4 was run with a test-only one set in mt7921u_probe();
+the drivers that do register an LED were checked by reading only. For
+3/4 and 4/4, mt7925u shares the code and was checked by reading only.
 
-With the model's MCU responses on the MCU endpoint, probe and an MCU
-command work as before.
+[1] https://lore.kernel.org/all/20261213-b4-disp-dc649372-v1-0-3dd14fffb92b@proton.me/
+[2] https://lore.kernel.org/all/20261210-b4-disp-8f62f040-v1-0-787a36f1a1dc@proton.me/
 
-The tests ran before the mt76 tree moved to b46b0a6506b6. The patch is
-rebased on it with no change, and the cases were run again there,
-without the two test builds. After: the same results, with three runs
-of the 20000-frame case, one of them stacked with six other mt76
-fixes. Before: the 10 frames wait as above. Of two 20000-frame runs,
-one had 498 overlaps and 19455 of the 40000 frames delivered. The
-other ended with "BUG: KASAN: use-after-free in mt76_rx_complete" in
-the NAPI thread, 0.58 s after sending started.
-
-The wcid part of the commit message comes from reading the code: the
-test frames have no station.
-
-Not tested: a real adapter. I worked out which adapters send such
-frames by reading the code, plus one read of a register and of debugfs
-on one adapter. The three USB drivers with an MCU RX queue (mt7663u,
-mt7921u, mt7925u) pass a normal frame, and an RX event that carries a
-frame, on to mt76_rx() from either queue. mt7921u and mt7925u set
-MT_WFDMA_HOST_CONFIG_USB_RXEVT_EP4_EN at probe and in the chip reset,
-which moves the events to the data endpoint. It is not set again after
-a failed init attempt (mt792xu_init_reset()) or in the resume
-callback; I do not know whether the chip keeps it then. On the one
-MT7921AU I could read, the bit was set and no URB on the MCU queue had
-completed since the queue was last started. mt7663u has no
-such setting: the MCU RX queue was added for it (94e1cfa890b7), and
-the rule that turns an RX event with flag 1 into a frame came in
-with mt7663 support (f40ac0f3d3c0). I have no mt7663u to test.
 ---
- drivers/net/wireless/mediatek/mt76/usb.c | 7 ++++++-
- 1 file changed, 6 insertions(+), 1 deletion(-)
+Bryam Vargas (4):
+      wifi: mt76: unregister the LED when ieee80211_register_hw() fails
+      wifi: mt76: usb: destroy the page pool when the RX entry allocation fails
+      wifi: mt76: mt792x: do not reset the USB device during a system sleep
+      wifi: mt76: do not send MCU commands on a hung USB bus
 
-diff --git a/drivers/net/wireless/mediatek/mt76/usb.c b/drivers/net/wireless/mediatek/mt76/usb.c
-index a8e4fcdf893c..9e32bd0c0723 100644
---- a/drivers/net/wireless/mediatek/mt76/usb.c
-+++ b/drivers/net/wireless/mediatek/mt76/usb.c
-@@ -641,7 +641,7 @@ mt76u_process_rx_entry(struct mt76_dev *dev, struct mt76_queue *q,
- 	mt76u_rx_set_bufs(q, urb, bufs, nsgs);
- 
- 	skb_mark_for_recycle(skb);
--	dev->drv->rx_skb(dev, MT_RXQ_MAIN, skb, NULL);
-+	dev->drv->rx_skb(dev, q - dev->q_rx, skb, NULL);
- }
- 
- static void mt76u_complete_rx(struct urb *urb)
-@@ -780,6 +780,11 @@ static void mt76u_rx_worker(struct mt76_worker *w)
- 			continue;
- 
- 		mt76u_process_rx_queue(dev, &dev->q_rx[i]);
-+
-+		/* The NAPI poll takes frames off the main queue's list only */
-+		local_bh_disable();
-+		mt76_rx_poll_complete(dev, i, NULL);
-+		local_bh_enable();
- 	}
- 	rcu_read_unlock();
- }
-
+ drivers/net/wireless/mediatek/mt76/mac80211.c   | 10 ++++++++--
+ drivers/net/wireless/mediatek/mt76/mcu.c        |  3 ++-
+ drivers/net/wireless/mediatek/mt76/mt792x_usb.c |  9 +++++++--
+ drivers/net/wireless/mediatek/mt76/usb.c        |  5 ++++-
+ 4 files changed, 21 insertions(+), 6 deletions(-)
 ---
 base-commit: b46b0a6506b6880c791b38c115ee236fcba2d65d
-change-id: 20261214-b4-disp-c4227468-b553ec934e9b
+change-id: 20261214-b4-disp-5716648d-e964ae8e33a6
 
 Best regards,
 --  
