@@ -1,11 +1,11 @@
 From: Ackerley Tng <ackerleytng@google.com>
-Date: Sun, 13 Dec 2026 18:56:05 -0800
-Subject: [PATCH RFC 04/21] selftests/mm: add partial unreserve HugeTLB
- accounting test
+Date: Sun, 13 Dec 2026 18:56:06 -0800
+Subject: [PATCH RFC 05/21] selftests/mm: add subpool reservation OOM
+ HugeTLB accounting test
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261213-hugetlb-accounting-v1-4-643564f4f9c6@google.com>
+Message-Id: <20261213-hugetlb-accounting-v1-5-643564f4f9c6@google.com>
 References: <20261213-hugetlb-accounting-v1-0-643564f4f9c6@google.com>
 In-Reply-To: <20261213-hugetlb-accounting-v1-0-643564f4f9c6@google.com>
 To: Andrew Morton <akpm@linux-foundation.org>, 
@@ -28,49 +28,58 @@ Cc: linux-mm@kvack.org, linux-kselftest@vger.kernel.org,
  Usama Arif <usama.arif@linux.dev>, Wupeng Ma <mawupeng1@huawei.com>, 
  Zhao Li <enderaoelyther@gmail.com>, Ackerley Tng <ackerleytng@google.com>
 X-Mailer: b4 0.17-dev
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1797216969; l=2932;
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1797216969; l=3044;
  i=ackerleytng@google.com; s=20260225; h=from:subject:message-id;
- bh=PnJ3T7zU4neiwNF6j1ZP+opxmg+IvSUzxvVN79uSFdM=;
- b=s/rIK9EC5uDRwxljuSpMpA2e2mWstZLRWQ+5lTZV6ggB0mZdkZFTG0+kzKqHsHVi+9x5pXwiP
- epJAKTLDMV/Dj2ak+0fVPjbRmNVexv5mme5VBN1xEAJT5E8hrkndxXT
+ bh=DavCTMH67FYa4Qg2B4rHE1aSVAo3QfRHbVYcVD/PFn4=;
+ b=lymqxinZWHmSdamyKuMBiwQE5BNkQ68nomgDDpJKozhRTJTLt98wDECVWmNu39S/8LzOmNg98
+ 2bLd/jccFgkCGzyT6slLUqF/Iw89+AHumjULsuK4AgsjKdzHWYOZ7+O
 X-Developer-Key: i=ackerleytng@google.com; a=ed25519;
  pk=sAZDYXdm6Iz8FHitpHeFlCMXwabodTm7p8/3/8xUxuU=
 X-Endpoint-Received: by B4 Relay for ackerleytng@google.com/20260225 with auth_id=649
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-Add a test covering partial unreservation across all five subpool mount
-configurations: reserving above the minimum-size floor and then dropping
-part of the reservation while some pages remain reserved.
+Enforce the configured subpool maximum ceiling during reservation
+requests in the reference model and add a test covering reservation
+failures against both the subpool ceiling and global availability across
+all five subpool variants.
 
-When a subpool has a non-zero minimum size, partially unreserving pages
-while other reservations remain must cap the subpool reserve refill to
-the remaining deficit below the floor instead of refilling up to the full
-minimum size and leaking global reservations.
+Failed reservation requests must leave global availability, subpool
+reserves, and subpool usage unchanged.
 
-Suggested-by: Jinmeng Zhou <zhoujinmeng@bytedance.com>
 Signed-off-by: Ackerley Tng <ackerleytng@google.com>
-Cc: Joshua Hahn <joshua.hahnjy@gmail.com>
-Cc: Karl Mehltretter <kmehltretter@gmail.com>
-Link: https://lore.kernel.org/all/20260907132055.26696-1-zhoujinmeng@bytedance.com/
-Link: https://lore.kernel.org/all/20260916-hugetlb-subpool-always-track-used-v3-0-38aae9b5ccdd@google.com/
 ---
- .../testing/selftests/mm/hugetlb_accounting_test.c | 37 ++++++++++++++++++++++
- 1 file changed, 37 insertions(+)
+ .../selftests/mm/hugetlb_accounting_model.h        |  4 +++
+ .../testing/selftests/mm/hugetlb_accounting_test.c | 39 ++++++++++++++++++++++
+ 2 files changed, 43 insertions(+)
 
+diff --git a/tools/testing/selftests/mm/hugetlb_accounting_model.h b/tools/testing/selftests/mm/hugetlb_accounting_model.h
+index 8cf8c72d7bac4..6efdb598b2992 100644
+--- a/tools/testing/selftests/mm/hugetlb_accounting_model.h
++++ b/tools/testing/selftests/mm/hugetlb_accounting_model.h
+@@ -293,6 +293,10 @@ static inline int action_reserve_pages(struct model_system_state *sys,
+ 	if (nr_pages == 0)
+ 		return 0;
+ 
++	if (spool && spool->max_hpages != -1 &&
++	    nr_pages > spool->max_hpages - spool->used)
++		return -ENOMEM;
++
+ 	if (spool)
+ 		from_spool = min(nr_pages, spool->available);
+ 	from_system = nr_pages - from_spool;
 diff --git a/tools/testing/selftests/mm/hugetlb_accounting_test.c b/tools/testing/selftests/mm/hugetlb_accounting_test.c
-index 415ee4ccc4002..678b500788d90 100644
+index 678b500788d90..51ffdbf02cd6e 100644
 --- a/tools/testing/selftests/mm/hugetlb_accounting_test.c
 +++ b/tools/testing/selftests/mm/hugetlb_accounting_test.c
-@@ -258,4 +258,41 @@ TEST_F(accounting, reserve_extend_and_destroy)
+@@ -295,4 +295,43 @@ TEST_F(accounting, partial_unreserve)
  	ASSERT_KERNEL_MATCHES_MODEL();
  }
  
 +/*
-+ * Test partial unreservation across all subpool variants. Dropping part of a
-+ * reservation while pages remain reserved must cap subpool minimum-size
-+ * refills to the remaining deficit rather than leaking global reservations.
++ * Test reservation OOM. Rollback failing against either the subpool
++ * maximum ceiling or global availability should leave all counters intact.
 + */
-+TEST_F(accounting, partial_unreserve)
++TEST_F(accounting, reserve_oom_preserves_state)
 +{
 +	ASSERT_EQ(kernel_mount_subpool(&self->ksys, variant->min_hpages,
 +				       variant->max_hpages), 0);
@@ -82,17 +91,20 @@ index 415ee4ccc4002..678b500788d90 100644
 +	ASSERT_EQ(action_create_resv_map(&self->sys), 0);
 +	ASSERT_KERNEL_MATCHES_MODEL();
 +
-+	/* Reserve 3 pages (draws above min_size floor when min_hpages == 2). */
-+	ASSERT_EQ(kernel_reserve_pages(&self->ksys, 3), 0);
-+	ASSERT_EQ(action_reserve_pages(&self->sys, 3), 0);
++	if (variant->max_hpages != -1) {
++		long over_max = variant->max_hpages + 1;
++
++		ASSERT_EQ(kernel_reserve_pages(&self->ksys, over_max), -ENOMEM);
++		ASSERT_EQ(action_reserve_pages(&self->sys, over_max), -ENOMEM);
++		ASSERT_KERNEL_MATCHES_MODEL();
++	}
++
++	ASSERT_EQ(kernel_reserve_pages(&self->ksys, TEST_NR_HUGEPAGES + 1),
++		  -ENOMEM);
++	ASSERT_EQ(action_reserve_pages(&self->sys, TEST_NR_HUGEPAGES + 1),
++		  -ENOMEM);
 +	ASSERT_KERNEL_MATCHES_MODEL();
 +
-+	/* Partial unreserve of 2 pages leaves 1 reserved and refills floor. */
-+	ASSERT_EQ(kernel_unreserve_pages(&self->ksys, 2), 0);
-+	ASSERT_EQ(action_unreserve_pages(&self->sys, 2), 0);
-+	ASSERT_KERNEL_MATCHES_MODEL();
-+
-+	/* Destroying the resv_map releases the remaining reserved page. */
 +	ASSERT_EQ(kernel_destroy_resv_map(&self->ksys), 0);
 +	ASSERT_EQ(action_destroy_resv_map(&self->sys), 0);
 +	ASSERT_KERNEL_MATCHES_MODEL();
