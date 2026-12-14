@@ -1,55 +1,114 @@
 From: Yong Zhang <zy349931@163.com>
-Date: Mon, 14 Dec 2026 10:47:28 +0800
-Subject: [PATCH v9 3/7] drm/msm/dsi/phy: clean up the PLL when vco_prepare
- fails
+Date: Mon, 14 Dec 2026 10:47:29 +0800
+Subject: [PATCH v9 4/7] dt-bindings: display/msm: dsi-controller: allow
+ runtime reparenting
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261214-rcg-v7-v9-3-43a04ed7c811@163.com>
+Message-Id: <20261214-rcg-v7-v9-4-43a04ed7c811@163.com>
 References: <20261214-rcg-v7-v9-0-43a04ed7c811@163.com>
 In-Reply-To: <20261214-rcg-v7-v9-0-43a04ed7c811@163.com>
 To: konradybcio@kernel.org
 Cc: Yong Zhang <zy349931@163.com>, linux-kernel@vger.kernel.org
 X-Mailer: b4 0.14.3
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1797216448; l=1187;
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1797216448; l=3036;
  i=zy349931@163.com; s=20261214; h=from:subject:message-id;
- bh=A0pmqTEtL0EgkTx6fcP1U5MQrKScnu/r9/WME8TOaNA=;
- b=PneopaWIlegDrFc+d08G+BR7w4udEluZv4inc+k90amZ7mqKlIJwgyLWlgBrEuZJMq0PQBS9S
- w/oXM3XJLiPDxkt8PLopQqfQnyda8gTwh5dUJc19yz/M0CHwbBYnPG6
+ bh=osEsljddmLZVOafRj+KaQGwxCEDU6+kUndRGIuEA2Sw=;
+ b=hBPX80/3BQ5OFSEi84bmAQI2UvSbUyjifyLHTIo2GCFfSCj9iOT16+pUlwFB5gUUKz8T04qSI
+ 0KLnWjXh94bDXIES7N+xTY3FbKawnLcx6Sgu1cjilu6Mb2dZW8CM56M
 X-Developer-Key: i=zy349931@163.com; a=ed25519;
  pk=hK76ZUNMQCDoS1asHLzFDYD4z4nK3TOXKcb30dSPTVI=
 X-Endpoint-Received: by B4 Relay for zy349931@163.com/20261214 with auth_id=1867
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-dsi_pll_7nm_vco_prepare() takes a PLL bias reference before checking that
-the VCO locked.  When the lock fails, for example because the PHY has not
-been powered yet, it returns with the bias reference held and the PLL
-control bit still asserted, so the next prepare sees a leaked reference
-and a stale control bit.
+The DSI hosts on sm8550, sm8650 and sar2130p can take the DISPCC byte and
+pixel source clocks plus the PHY PLL clocks, and reparent the source
+clocks once the PHY has been enabled.  Add those clocks as optional
+clocks for these compatibles.
 
-Clear REG_DSI_7nm_PHY_CMN_PLL_CNTRL and drop the bias references on the
-failure path.
+Both forms stay valid: the legacy six-clock form with
+assigned-clock-parents, and the new ten-clock form which does not need
+them.  The clocks property accepts exactly one of the two counts, so a
+partial list is rejected.
+
+The assigned-clocks description still applies to the legacy form, so it
+is left unchanged.
 
 Signed-off-by: Yong Zhang <zy349931@163.com>
 ---
- drivers/gpu/drm/msm/dsi/phy/dsi_phy_7nm.c | 4 ++++
- 1 file changed, 4 insertions(+)
+ .../bindings/display/msm/dsi-controller-main.yaml  | 45 ++++++++++++++++++++--
+ 1 file changed, 42 insertions(+), 3 deletions(-)
 
-diff --git a/drivers/gpu/drm/msm/dsi/phy/dsi_phy_7nm.c b/drivers/gpu/drm/msm/dsi/phy/dsi_phy_7nm.c
-index ce86dbf61..25f7c2570 100644
---- a/drivers/gpu/drm/msm/dsi/phy/dsi_phy_7nm.c
-+++ b/drivers/gpu/drm/msm/dsi/phy/dsi_phy_7nm.c
-@@ -513,6 +513,10 @@ static int dsi_pll_7nm_vco_prepare(struct clk_hw *hw)
- 	rc = dsi_pll_7nm_lock_status(pll_7nm);
- 	if (rc) {
- 		pr_err("PLL(%d) lock failed\n", pll_7nm->phy->id);
-+		writel(0, pll_7nm->phy->base + REG_DSI_7nm_PHY_CMN_PLL_CNTRL);
-+		dsi_pll_disable_pll_bias(pll_7nm);
-+		if (pll_7nm->slave)
-+			dsi_pll_disable_pll_bias(pll_7nm->slave);
- 		goto error;
- 	}
+diff --git a/Documentation/devicetree/bindings/display/msm/dsi-controller-main.yaml b/Documentation/devicetree/bindings/display/msm/dsi-controller-main.yaml
+index e4fd1cbbd..ab39e4c51 100644
+--- a/Documentation/devicetree/bindings/display/msm/dsi-controller-main.yaml
++++ b/Documentation/devicetree/bindings/display/msm/dsi-controller-main.yaml
+@@ -347,7 +347,6 @@ allOf:
+               - qcom,milos-dsi-ctrl
+               - qcom,msm8998-dsi-ctrl
+               - qcom,sa8775p-dsi-ctrl
+-              - qcom,sar2130p-dsi-ctrl
+               - qcom,sc7180-dsi-ctrl
+               - qcom,sc7280-dsi-ctrl
+               - qcom,sc8180x-dsi-ctrl
+@@ -362,8 +361,6 @@ allOf:
+               - qcom,sm8250-dsi-ctrl
+               - qcom,sm8350-dsi-ctrl
+               - qcom,sm8450-dsi-ctrl
+-              - qcom,sm8550-dsi-ctrl
+-              - qcom,sm8650-dsi-ctrl
+     then:
+       properties:
+         clocks:
+@@ -381,6 +378,48 @@ allOf:
+         - assigned-clocks
+         - assigned-clock-parents
  
++  - if:
++      properties:
++        compatible:
++          contains:
++            enum:
++              - qcom,sar2130p-dsi-ctrl
++              - qcom,sm8550-dsi-ctrl
++              - qcom,sm8650-dsi-ctrl
++    then:
++      oneOf:
++        - properties:
++            clocks:
++              minItems: 6
++              maxItems: 6
++            clock-names:
++              items:
++                - const: byte
++                - const: byte_intf
++                - const: pixel
++                - const: core
++                - const: iface
++                - const: bus
++          required:
++            - assigned-clocks
++            - assigned-clock-parents
++        - properties:
++            clocks:
++              minItems: 10
++              maxItems: 10
++            clock-names:
++              items:
++                - const: byte
++                - const: byte_intf
++                - const: pixel
++                - const: core
++                - const: iface
++                - const: bus
++                - const: dsi_pll_pixel
++                - const: dsi_pll_byte
++                - const: byte_src
++                - const: pixel_src
++
+   - if:
+       properties:
+         compatible:
 
 -- 
 2.56.1
