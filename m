@@ -1,134 +1,155 @@
-From: Brandon Busacker <bbusacker@micron.com>
-Date: Tue, 15 Dec 2026 16:19:34 -0700
-Subject: [PATCH] nvme: allow Host Behavior Support Set Features passthrough
- again
+From: Colton Pawielski <colton.pawielski@gmail.com>
+Subject: [PATCH 0/6] sh: fpu: Fix SH-4 FPU error emulation
+Date: Tue, 15 Dec 2026 23:30:55 +0000
+Message-Id: <20261215-upstream-sh-fpu-emu-v1-0-1700e70bfe12@gmail.com>
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261215-nvme-hbs-passthru-v1-1-31c798fbf08e@micron.com>
-X-B4-Tracking: v=1; b=H4sIAAXLIWsC/yXMTQqEMAxA4atI1hMwxYrOVcSFP9FGmCqNiiDe3
- eosv8V7JygHYYVvckLgXVRmH0GfBDrX+JFR+mgwqcnJkEW//xhdq7g0qqsLG1pbUkbWUNEzxG4
- JPMjxPqv6b93aibv1GcF13fMwpsp1AAAA
-X-Change-ID: 20261215-nvme-hbs-passthru-5591415218de
-To: Keith Busch <kbusch@kernel.org>, Jens Axboe <axboe@kernel.dk>, 
- Christoph Hellwig <hch@lst.de>, Sagi Grimberg <sagi@grimberg.me>, 
- Weidong Zhu <weizhu@fiu.edu>, Chao Shi <coshi036@gmail.com>, 
- Sungwoo Kim <iam@sung-woo.kim>, Dave Tian <daveti@purdue.edu>
-Cc: linux-nvme@lists.infradead.org, stable@vger.kernel.org, 
- Brandon Busacker <bbusacker@micron.com>
-X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1797376782; l=4855;
- i=bbusacker@micron.com; s=20261215; h=from:subject:message-id;
- bh=YdDFkMLCbcDthvsJwQWEqKEKijcV/hW3sPBJ2OI8vCY=;
- b=gQopBKUYsja78Tc9WW8B94WtKKat9eh/YihGG0koKq1lxJV0Fdkzk+KbY4sxsxHdR5LG2obC2
- 20o+RRWgBG9D/zKLr0r7Cctfhr30x1KByN7cjZ99gVa08Bv9DY6tcFg
-X-Developer-Key: i=bbusacker@micron.com; a=ed25519;
- pk=v7PRSmvZA2+7wVZTe1/fso05ON3zlwcHVXvjM3xvwpI=
-X-Endpoint-Received: by B4 Relay for bbusacker@micron.com/20261215 with auth_id=1892
+X-B4-Tracking: v=1; b=H4sIAK/NIWsC/x3MQQ5AMBBG4avIrE3SVpC4ilg0/JgFmo6KRNxdY
+ /kt3ntIEQVKXfFQxCUqx55hy4LG1e8LWKZscsY11tmaU9Azwm+sK88hMbbElWkN4NsGVU25DBG
+ z3P+1H973AxAUbixlAAAA
+X-Change-ID: 20261215-upstream-sh-fpu-emu-3070eea76e35
+To: linux-sh@vger.kernel.org
+Cc: Yoshinori Sato <ysato@users.sourceforge.jp>, 
+ Rich Felker <dalias@libc.org>, 
+ John Paul Adrian Glaubitz <glaubitz@physik.fu-berlin.de>, 
+ Colton Pawielski <colton.pawielski@gmail.com>, stable@vger.kernel.org
+X-Mailer: b4 0.14.2
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1797377455; l=5967;
+ i=colton.pawielski@gmail.com; s=20261021; h=from:subject:message-id;
+ bh=RAlnYnnWj1nSJ9xBc1auYgUKVUECnT0wrTOAYswJbjM=;
+ b=PBh2Gr2PryFIK1nUWaFHPkg6gm7hpoUDFElTdB6E3Lc563aoWhlAi6+hFCEv4ro2J03KxTxIO
+ 4fSeFggx4iyCGwKeUabXvBkAl6TnGIUBWhMNC3PncrHXNcaeCMov7kl
+X-Developer-Key: i=colton.pawielski@gmail.com; a=ed25519;
+ pk=QFoKkkRiV70QY509+evUr/DtmgPqjU3fLV0TaScMuE4=
+X-Endpoint-Received: by B4 Relay for colton.pawielski@gmail.com/20261021 with auth_id=1266
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-Commit 1161be71d1ec ("nvme: reject passthrough of driver-managed Set
-Features") rejects admin passthrough of Set Features for Host Behavior
-Support (FID 16h) unconditionally, before the CAP_SYS_ADMIN check, so
-even root now gets -EACCES.
+With FPSCR.DN = 0, as glibc runs the FPU, an SH-4 FPU instruction with
+a subnormal operand raises the FPU error exception, and
+ieee_fpe_handler() emulates the instruction. This series fixes what
+goes wrong there:
 
-That breaks existing userspace. The Extended Telemetry Data Area 4
-Supported (ETDAS) field lives in the Host Behavior Support data
-structure, and a host must set it before a controller will report
-Telemetry Data Area 4. libnvme's libnvme_set_etdas() and
-libnvme_clear_etdas() do a Get Features, flip only the ETDAS byte and
-issue Set Features, and nvme-cli uses them to bracket Data Area 4
-retrieval in "nvme telemetry-log --data-area=4" and in the ocp,
-samsung and sandisk plugins. Since that commit the Set Features
-fails with -EACCES even as root: nvme-cli 3.x then aborts Data Area 4
-retrieval with "Failed to set ETDAS bit", and nvme-cli 2.x ignores the
-error and reads the log without ETDAS set.
+1. fcnvds DRm,FPUL decodes DRm with a 3-bit mask, so for DR8..DR14 the
+   handler looks at DR0..DR6. Depending on what that register holds,
+   the task gets SIGFPE, or FPUL and the flags come out wrong.
 
-The driver does not track ETDAS, and nothing in the driver depends on
-it. The fields the driver does set in this feature, ACRE and LBAFEE,
-are written again by nvme_configure_host_options() on every controller
-init and reset, and libnvme preserves them via read-modify-write. A
-privileged user who clears them deliberately is in no different a
-position than with the other state-changing admin commands that
-CAP_SYS_ADMIN already permits.
+2. fmul of a subnormal and an infinity raises overflow and inexact,
+   and would return the largest finite number in round-to-zero mode
+   once patch 3 is applied, instead of an exact infinity.
 
-Drop NVME_FEAT_HOST_BEHAVIOR from the reject list so that it goes back
-to the CAP_SYS_ADMIN check, and note why in the comment. The other
-features that commit rejects (KATO on non-fabrics, Host Memory
-Buffer, Number of Queues, APST) are unchanged.
+3. The emulation reads the rounding mode from FPSCR bits 21:20 (FR and
+   SZ) instead of RM in bits 1:0, so it always rounds to nearest. In
+   round-to-zero mode, inexact emulated results are often one ulp too
+   large.
 
-Tested in QEMU 8.2.2 (emulated nvme controller, which implements Host
-Behavior Support and sets CTRATT.ELBAS) by running, as root, the same
-Get/modify/Set sequence libnvme uses:
+4. The handler clears the sticky FPSCR flags after emulating, losing
+   every exception raised earlier.
 
-                                  base           patched
-  Set HBS etdas=1                 -EACCES        ok, Get: etdas=1 lbafee=1
-  Set HBS etdas=0                 -EACCES        ok, Get: etdas=0 lbafee=1
-  Set APST (still rejected)       -EACCES        -EACCES
-  etdas=1, then NVME_IOCTL_RESET  n/a            Get: etdas=0 lbafee=1
+5. The check for enabled exceptions compares the enable bits with the
+   wrong cause bits, so an exception raised by the emulation never
+   delivers SIGFPE, even when the task enabled its trap.
 
-Also tested on hardware: a Micron 7500 PRO (MTFDKCC3T8TGP, LPA bit 6
-set) passed through to an Amazon Linux 2023 guest. As root, with
-"nvme set-feature -f 0x16" and "nvme telemetry-log -d 4" (nvme-cli
-2.13):
+6. fsqrt is not emulated at all, so fsqrt of a subnormal kills the
+   task with SIGFPE, in single and double precision.
 
-  AL2023 kernel 6.1.190 (no backport)     Set HBS ok, DA4 pulled
-  AL2023 kernel6.12 6.12.114              Set HBS -EACCES
-  amazon-6.12.y 6.12.116 built as-is      Set HBS -EACCES
-  same tree + this patch                  Set HBS ok, Get: etdas=1,
-                                          restore ok, DA4 pulled
+None of this shows up under QEMU: its SH-4 model never raises the FPU
+error exception and computes subnormal results directly, so this code
+only runs on real hardware. That also makes QEMU a useful reference:
+for every case below that the FPU handles itself (no emulation), the
+hardware and QEMU agree.
 
-The Set HBS column is from a direct "nvme set-feature". nvme-cli 2.13
-"telemetry-log -d 4" exits 0 on all four kernels, because it ignores a
-failed ETDAS set.
+Patches 1-5 are fixes for stable; patch 6 adds emulation that never
+existed. Single-precision fmac with a subnormal operand is not emulated
+either and still raises SIGFPE; this series does not address it. The
+emulation also leaves the FPU error cause bit set in FPSCR after an
+emulated instruction; that is unchanged.
 
-This patch, its changelog and the tests were drafted with an AI
-coding assistant (Claude Opus 5.5) and reviewed by the submitter.
+Testing, on an SH7751R (I-O DATA LANDISK) with v7.4-rc6+
+(e1a93c191830) plus this series:
 
-Fixes: 1161be71d1ec ("nvme: reject passthrough of driver-managed Set Features")
-Cc: stable@vger.kernel.org
-Cc: Chao Shi <coshi036@gmail.com>
-Signed-off-by: Brandon Busacker <bbusacker@micron.com>
+- The reproducers below raise SIGFPE before the series and give the
+  expected results after it.
+- fcnvds of a subnormal from each of DR0..DR14 gives +0.0 in FPUL with
+  the inexact and underflow flags set.
+- fsqrt was compared bit for bit with the hardware fsqrt of the same
+  operand scaled exactly into the normal range, for all 2^23-1 single
+  precision subnormals and 1,000,000 random double precision
+  subnormals: no mismatches.
+- The same static binaries were run on the board and under qemu-sh4
+  (QEMU 10.0.13), and the results, IEEE flags and signals compared:
+  - 2000 random subnormal operands each of fadd, fsub, fmul, fdiv
+    (single and double), fcnvds, fcnvsd and fsqrt, in both rounding
+    modes: 56000 cases, no mismatches (5814 before patch 3);
+  - fadd, fsub, fmul and fdiv of subnormals with 0, -0, +-inf, NaNs,
+    the largest and smallest normals and other subnormals, both
+    orders, both rounding modes, with the flags clear and all set
+    beforehand: 5120 cases, no mismatches (2280 before the series).
+- With feenableexcept(), emulated instructions raising inexact,
+  underflow, overflow, invalid and divide-by-zero deliver SIGFPE (the
+  first three did not before patch 5), and one raising no enabled
+  exception does not.
+- An emulated fsqrt or fcnvds in the delay slot of bra, bsr, jmp, jsr,
+  rts, braf, bsrf, bt/s and bf/s (taken and not taken) gives the right
+  result and continues at the right place.
+
+The bugs were reproduced and the fixes written with the help of an AI
+coding assistant (Claude). I have reviewed the changes, and the testing
+above was run on the hardware.
+
+fcnvds reproducer (gcc -O2), "./a.out 0 3ff0000000000000":
+before: Floating point exception
+after:  other in dr0=3ff0000000000000: ok 0 fpscr 000a300c
+
+  #include <stdio.h>
+  #include <stdlib.h>
+  #include <string.h>
+  static unsigned fpscr(void) { unsigned v; __asm__ volatile("sts fpscr, %0" : "=r"(v)); return v; }
+  static double mk(unsigned long long b) { double d; memcpy(&d, &b, 8); return d; }
+  int main(int argc, char** argv) {
+    double sub = mk(1), other = mk(strtoull(argv[2], 0, 16));
+    float f;
+    int k = atoi(argv[1]);
+    register double r8 __asm__("dr8") = sub;
+    if (k == 0) { register double o __asm__("dr0") = other; __asm__ volatile("fcnvds dr8, fpul\n\tfsts fpul, %0" : "=f"(f) : "d"(r8), "d"(o) : "fpul"); }
+    if (k == 2) { register double o __asm__("dr2") = other; __asm__ volatile("fcnvds dr8, fpul\n\tfsts fpul, %0" : "=f"(f) : "d"(r8), "d"(o) : "fpul"); }
+    printf("other in dr%d=%s: ok %g fpscr %08x\n", k, argv[2], f, fpscr());
+    return 0;
+  }
+
+fsqrt reproducer (gcc -O2):
+before: Floating point exception
+after:  fsqrt ok 2.22276e-162
+
+  #include <stdio.h>
+  #include <string.h>
+  int main(void) {
+    volatile double d; unsigned long long b = 1; memcpy((void*)&d, &b, 8);
+    double x = d, r;
+    __asm__ volatile("fsqrt %0" : "=d"(r) : "0"(x));   /* PR=1: fsqrt DRn */
+    printf("fsqrt ok %g\n", r);
+    return 0;
+  }
+
+Signed-off-by: Colton Pawielski <colton.pawielski@gmail.com>
 ---
-Found while helping a customer pull Telemetry Data Area 4 on an Amazon
-Linux 2023 kernel6.12 host: nvme-cli 3.x fails with "Failed to set
-ETDAS bit" on kernels carrying 1161be71d1ec (stable 6.6.157+,
-6.12.110+, 6.18.52+, 7.2.6+, mainline 7.3+). Test details are in the
-changelog. The hunk applies unchanged to linux-next 20261215 and to
-amazon-6.12.y.
----
- drivers/nvme/host/ioctl.c | 6 +++++-
- 1 file changed, 5 insertions(+), 1 deletion(-)
+Colton Pawielski (6):
+      sh: fpu: Decode the source register of fcnvds correctly
+      sh: fpu: Return an exact infinity from float32_mul() and float64_mul()
+      sh: fpu: Take the rounding mode from FPSCR.RM
+      sh: fpu: Keep the sticky FPSCR flags across an emulated instruction
+      sh: fpu: Signal enabled exceptions raised by an emulated instruction
+      sh: fpu: Emulate fsqrt with a subnormal operand
 
-diff --git a/drivers/nvme/host/ioctl.c b/drivers/nvme/host/ioctl.c
-index a87c9ca9d..022e7947e 100644
---- a/drivers/nvme/host/ioctl.c
-+++ b/drivers/nvme/host/ioctl.c
-@@ -41,13 +41,17 @@ static bool nvme_admin_cmd_allowed(struct nvme_ctrl *ctrl,
- 		 * userspace leaves it unable to react correctly. Keep Alive is
- 		 * only armed for fabrics - on other transports it has no
- 		 * reserved tag and harms idle power states.
-+		 *
-+		 * Host Behavior Support is intentionally not rejected: userspace
-+		 * toggles its ETDAS field around Telemetry Data Area 4 retrieval,
-+		 * which the driver does not manage. The fields the driver does
-+		 * set (ACRE, LBAFEE) are written again on every controller init.
- 		 */
- 		switch (le32_to_cpu(c->features.fid) & 0xff) {
- 		case NVME_FEAT_KATO:
- 			if (ctrl->ops->flags & NVME_F_FABRICS)
- 				break;
- 			fallthrough;
--		case NVME_FEAT_HOST_BEHAVIOR:
- 		case NVME_FEAT_HOST_MEM_BUF:
- 		case NVME_FEAT_NUM_QUEUES:
- 		case NVME_FEAT_AUTO_PST:
-
+ arch/sh/include/cpu-sh4/cpu/fpu.h  |   2 +-
+ arch/sh/kernel/cpu/sh4/fpu.c       |  46 ++++++++--
+ arch/sh/kernel/cpu/sh4/softfloat.c | 169 ++++++++++++++++++++++++++++++++++++-
+ 3 files changed, 205 insertions(+), 12 deletions(-)
 ---
-base-commit: 741be8d29b7ed4f9410ff8e70589e93b816f150a
-change-id: 20261215-nvme-hbs-passthru-5591415218de
+base-commit: e1a93c1918306748a44cba93fdb3acc0cbfc2c68
+change-id: 20261215-upstream-sh-fpu-emu-3070eea76e35
 
 Best regards,
---  
-Brandon Busacker <bbusacker@micron.com>
+-- 
+Colton Pawielski <colton.pawielski@gmail.com>
 
