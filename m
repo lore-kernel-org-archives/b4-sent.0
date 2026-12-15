@@ -1,17 +1,13 @@
 From: Jim Cromie <jim.cromie@gmail.com>
-Subject: [PATCH RFC v2 0/6] static_call, tracepoint, tracing: Batch
- multi-event tracepoint updates
-Date: Tue, 15 Dec 2026 11:33:59 -0700
-Message-Id: <20261215-tracepoint-batch-v2-0-16398b5669ca@gmail.com>
+Date: Tue, 15 Dec 2026 11:34:00 -0700
+Subject: [PATCH RFC v2 1/6] x86/static_call: Add
+ arch_static_call_transform_queue() and apply()
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-X-B4-Tracking: v=1; b=H4sIAAAAAAAA/2XOy2rDMBCF4VcRs46CLrZseVUo5AG6DVnoMo4Ha
- iuVFNMQ/O4Bp7tuz4Gf7wkFM2GBgT0h40qF0gIDUwcGYXLLFTlFGBgooYxUouE1u4C3REvl3tU
- wcdHotkHR2TH0cGBwyzjS7548w9fpEy7vMePPnQrVv8e7gjykeaY6MNv7Jlon0VnU1qPvjI+98
- WPX2YBeajQitlHvrYlKTfmxk1e5x9462f7XrZIL7p1plTAi6NF8XGdH38eQZrhs2/YCZWRRzwE
- BAAA=
-X-Change-ID: 20261204-tracepoint-batch-04354e079fc8
+Message-Id: <20261215-tracepoint-batch-v2-1-16398b5669ca@gmail.com>
+References: <20261215-tracepoint-batch-v2-0-16398b5669ca@gmail.com>
+In-Reply-To: <20261215-tracepoint-batch-v2-0-16398b5669ca@gmail.com>
 To: Peter Zijlstra <peterz@infradead.org>, 
  Josh Poimboeuf <jpoimboe@kernel.org>, Jason Baron <jbaron@akamai.com>, 
  Alice Ryhl <aliceryhl@google.com>, Steven Rostedt <rostedt@goodmis.org>, 
@@ -24,145 +20,380 @@ To: Peter Zijlstra <peterz@infradead.org>,
 Cc: linux-kernel@vger.kernel.org, linux-trace-kernel@vger.kernel.org, 
  linux-kselftest@vger.kernel.org, Jim Cromie <jim.cromie@gmail.com>
 X-Mailer: b4 0.14.3
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1797359651; l=7038;
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1797359651; l=12420;
  i=jim.cromie@gmail.com; s=20260203; h=from:subject:message-id;
- bh=3BZjAeWjn4+yxXVlqDRhVDrm605EZzl5c32AVjJ1rVs=;
- b=LaWGwFHUS9fFHyyGRszaXexFTclTDPUQgWMT8RHVRVWlrwShRKj2vPi5Kq8IFDrKiTtn3IUDj
- Ktd/LPnX0VoB1qlvUhO7GGK2YBfUxBqLbJMT5QuvVg9FYWGkWDmu8Ek
+ bh=hSWDu9/W9u6+NQU8vBDy8jXz33xGaSPl6Ci28CTg8Vs=;
+ b=/yNwRIH7tVq4LNjnxwy3n8uBqw1ihknSYxlnRFhXgG+eHH2ANred5CXqUnpJJdYpD+M9VNW18
+ cYu7h7Z/r3DCMsaIQ31lncYQjTqUWbx1N0a8B2GiNvrZNWFOlncBlTa
 X-Developer-Key: i=jim.cromie@gmail.com; a=ed25519;
  pk=C6E5ODlPQo7ZBynATXH9wg7K6HxP0pIXyf4s38Qw0XE=
 X-Endpoint-Received: by B4 Relay for jim.cromie@gmail.com/20260203 with auth_id=958
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-Enabling or disabling many tracepoints at once -- via events/enable,
-set_event, or tracefs instance teardown -- currently sends separate
-static_call and static_key text-poke IPIs for every tracepoint.
+arch_static_call_transform() on x86 patches each trampoline and inline
+callsite through smp_text_poke_single(), sending a full set of
+cross-CPU text-poke IPIs for every individual site even within a
+single static_call_update().
 
-On a bare-metal 24-CPU Ryzen 9 3900X (vs v7.4-rc6 master, LOCKDEP=n,
-5-iter medians, idle), batching cuts mass-event text-poke IPIs by ~142x
-and wallclock by 2.6-6.1x:
+Expose queued static_call patching hooks mirroring jump_label, while
+isolating static_call from jump_label's global text_poke_array:
 
-  Workload              master              tp-batch            Gain
-  ------------------------------------------------------------------
-  events/enable=1    447,456 / 158.75 ms   3,155 / 56.75 ms   141.8x CAL, 2.80x ms
-  events/enable=0    447,435 / 114.17 ms   3,141 / 18.95 ms   142.4x CAL, 6.02x ms
-  set_event=*:*      447,459 / 164.15 ms   3,157 / 60.53 ms   141.7x CAL, 2.71x ms
-  set_event=trunc    447,453 / 114.24 ms   3,144 / 18.84 ms   142.3x CAL, 6.06x ms
-  inst events=1      447,454 / 246.57 ms   3,148 / 62.72 ms   142.1x CAL, 3.93x ms
-  inst rmdir         447,505 / 154.17 ms   3,169 / 58.85 ms   141.2x CAL, 2.62x ms
-  events/sched=1       6,938 /  48.46 ms     172 / 28.57 ms    40.3x CAL, 1.70x ms
-  events/sched=0       6,914 /   2.39 ms     154 /  1.28 ms    44.9x CAL, 1.87x ms
-  events/kmem=1        5,690 /  42.77 ms     170 / 35.50 ms    33.5x CAL, 1.20x ms
-  events/kmem=0        5,671 /   2.24 ms     154 /  1.29 ms    36.8x CAL, 1.74x ms
-  record-cmd=1           771 /   1.22 ms     152 /  1.06 ms     5.1x CAL, 1.15x ms
-  record-cmd=0           773 /   1.22 ms     153 /  1.02 ms     5.1x CAL, 1.20x ms
+1. Define HAVE_STATIC_CALL_BATCH in arch/x86/include/asm/static_call.h
+   and declare arch_static_call_transform_queue() and
+   arch_static_call_transform_apply() in include/linux/static_call.h.
 
-Also verified on a 16-CPU Ryzen 9 6900HX (2,698 events, CONFIG_LOCKDEP=y)
-with similar ~141-143x CAL reductions, 3.1-5.6x mass-event speedups, and
-zero lockdep splats across idle and loaded runs.
+2. Factor smp_text_poke_array_try_add() and smp_text_poke_array_finish()
+   out of text_poke_array in arch/x86/kernel/alternative.c so callers
+   can stage entries in a private struct smp_text_poke_array without
+   holding text_mutex between queue and apply, then flush atomically
+   under text_mutex.
 
-In 4-vCPU virtme-ng ftracetests (1,533 events):
-- toplevel-enable.tc: 239,592 -> 6,556 CAL (36.5x), 1,654.6 -> 1,309.5 ms
-- event-mod.tc:       133,173 -> 9,779 CAL (13.6x), 2,268.4 -> 2,112.2 ms
-- event-no-pid.tc:     43,499 -> 8,490 CAL ( 5.1x), 1,679.6 -> 1,654.0 ms
+3. Add a batch flag to __static_call_transform() that skips live-text
+   memcmp() short-circuiting and queues pokes into sc_poke_array via
+   smp_text_poke_array_try_add().
 
-Based on tip/master (98b4d9a1ea9e, which carries the v6 jump_label
-batching series [1]), reusing x86's sorted smp_text_poke_batch_finish()
-and static_key_batch, this series adds batching across all three layers
-of the tracepoint stack:
-
-1. x86/static_call (1/6): Define HAVE_STATIC_CALL_BATCH and add
-   arch_static_call_transform_queue() / _apply() backed by a private
-   sc_poke_array and smp_text_poke_array_{try_add,finish}(), falling
-   back to synchronous updates during SYSTEM_BOOTING.
-
-2. static_call (2/6): Add non-nesting static_call_batch_begin/end(),
-   DEFINE_LOCK_GUARD_0(static_call_batch, ...), and internal
-   static_call_batch_lock/unlock() under cpus_read_lock() and
-   static_call_mutex. Flush early on same-key revisits (A -> B -> A) and
-   convert __static_call_update(), static_call_init(), and
-   static_call_module_notify() to batching.
-
-3. tracepoint (3/6): Add non-nesting tracepoint_batch_begin/end() and
-   DEFINE_LOCK_GUARD_0(tracepoint_batch, ...) under tracepoints_mutex.
-   Stage up to 256 TP_FUNC_{0,1,2} transitions, flushing early on
-   direction change, duplicate tracepoint revisit, or queue full, and
-   run one tp_rcu_cond_sync() plus ordered static_call_batch and
-   static_key_batch phases per flush.
-
-4. tracing (4/6): Wrap tracing_sched_{register,unregister}() in
-   guard(tracepoint_batch)() and collect matching trace_event_reg()
-   files in 256-entry chunks inside __ftrace_set_clr_event_nolock(),
-   keeping cmdline/tgid refcounts and non-tracepoint callbacks outside
-   tracepoints_mutex to preserve existing lock ordering.
-
-5. tracing (5/6): Extract ftrace_event_batch_add() (filtering no-ops
-   and soft_mode entries before queueing) and batch
-   ftrace_clear_events() (triggered on O_TRUNC of set_event, e.g.
-   "echo > set_event").
-
-6. selftests/ftrace (6/6): Add event-batch-race.tc stressing concurrent
-   static_call (function_graph) and jump_label (dynamic_debug) batching.
-
-Verification & Tooling Disclosure:
-
-1. Tested bare-metal on 24-CPU Ryzen 9 3900X (LOCKDEP=n) and 16-CPU
-   Ryzen 9 6900HX (CONFIG_LOCKDEP=y), plus 4-vCPU virtme-ng ftracetests
-   (130/145 PASS, 0 FAIL, 0 lockdep/WARN/BUG messages in dmesg) and
-   CONFIG_STATIC_CALL_SELFTEST=y + event-batch-race.tc on RFC v2.
-
-2. AI coding assistants (Gemini CLI / Antigravity) assisted with
-   implementing the static_call_batch and tracepoint_batch plumbing,
-   commit splitting, and verification; all code and commit messages
-   were reviewed and tested by the author.
-
-[1] https://lore.kernel.org/r/20261212-jump-batch-261128-v6-0-3c6a1664e80e@gmail.com
+4. Implement arch_static_call_transform_queue() (falling back to
+   arch_static_call_transform() while SYSTEM_BOOTING) and
+   arch_static_call_transform_apply() via smp_text_poke_array_finish()
+   under text_mutex.
 
 Signed-off-by: Jim Cromie <jim.cromie@gmail.com>
 ---
-Changes in v2:
-- x86/static_call: skip live-text memcmp() in batch mode and isolate
-  static_call into its own sc_poke_array via
-  smp_text_poke_array_{try_add,finish}() to avoid text_poke_array races
-  with jump_label and kgdb.
-- static_call: move static_call_queue_key() after all
-  static_call_transform_queue() calls to prevent mid-key overflow from
-  evicting key; drop batch_depth in favor of non-nesting
-  static_call_batch_begin/end() and static_call_batch_lock/unlock();
-  add test_static_call_batch_late() under CONFIG_STATIC_CALL_SELFTEST.
-- tracepoint: drop tp_batch_depth for non-nesting semantics matching
-  static_key_batch, and add kernel-doc to tracepoint_batch_begin/end().
-- tracing: filter no-ops/soft_mode in ftrace_event_batch_add() before
-  queueing, and initialize __free(kfree) batch at declaration.
-- selftests/ftrace: add event-batch-race.tc.
-- Link to v1: https://lore.kernel.org/r/20261215-tracepoint-batch-v1-0-ba652060c3f6@gmail.com
+ arch/x86/include/asm/static_call.h   |  2 +
+ arch/x86/include/asm/text-patching.h | 21 +++++++++
+ arch/x86/kernel/alternative.c        | 87 +++++++++++++++++++++---------------
+ arch/x86/kernel/static_call.c        | 58 ++++++++++++++++++++----
+ include/linux/static_call.h          |  5 +++
+ 5 files changed, 128 insertions(+), 45 deletions(-)
 
----
-Jim Cromie (6):
-      x86/static_call: Add arch_static_call_transform_queue() and apply()
-      static_call: Add static_call_batch API
-      tracepoint: Add tracepoint_batch API
-      tracing: Batch tracepoint updates across mass event enable/disable
-      tracing: Batch tracepoint updates in ftrace_clear_events()
-      selftests/ftrace: Add concurrent static_call and jump_label batch test
+diff --git a/arch/x86/include/asm/static_call.h b/arch/x86/include/asm/static_call.h
+index 4cd725a8fe91..905ae5eeca04 100644
+--- a/arch/x86/include/asm/static_call.h
++++ b/arch/x86/include/asm/static_call.h
+@@ -4,6 +4,8 @@
+ 
+ #include <asm/text-patching.h>
+ 
++#define HAVE_STATIC_CALL_BATCH
++
+ /*
+  * For CONFIG_HAVE_STATIC_CALL_INLINE, this is a temporary trampoline which
+  * uses the current value of the key->func pointer to do an indirect jump to
+diff --git a/arch/x86/include/asm/text-patching.h b/arch/x86/include/asm/text-patching.h
+index de43b5266867..23dcc16d6051 100644
+--- a/arch/x86/include/asm/text-patching.h
++++ b/arch/x86/include/asm/text-patching.h
+@@ -13,6 +13,24 @@
+  */
+ #define TEXT_POKE_MAX_OPCODE_SIZE	5
+ 
++struct smp_text_poke_loc {
++	/* addr := _stext + rel_addr */
++	s32 rel_addr;
++	s32 disp;
++	u8 len;
++	u8 opcode;
++	const u8 text[TEXT_POKE_MAX_OPCODE_SIZE];
++	/* see smp_text_poke_batch_finish() */
++	u8 old;
++};
++
++#define TEXT_POKE_ARRAY_MAX (PAGE_SIZE / sizeof(struct smp_text_poke_loc))
++
++struct smp_text_poke_array {
++	struct smp_text_poke_loc vec[TEXT_POKE_ARRAY_MAX];
++	int nr_entries;
++};
++
+ extern void text_poke_early(void *addr, const void *opcode, size_t len);
+ 
+ extern void text_poke_apply_relocation(u8 *buf, const u8 * const instr, size_t instrlen, u8 *repl, size_t repl_len);
+@@ -42,6 +60,9 @@ extern int smp_text_poke_int3_handler(struct pt_regs *regs);
+ extern void smp_text_poke_single(void *addr, const void *opcode, size_t len, const void *emulate);
+ 
+ bool smp_text_poke_batch_try_add(void *addr, const void *opcode, size_t len, const void *emulate);
++bool smp_text_poke_array_try_add(struct smp_text_poke_array *arr, void *addr,
++				 const void *opcode, size_t len, const void *emulate);
++void smp_text_poke_array_finish(struct smp_text_poke_array *arr);
+ extern void smp_text_poke_batch_add(void *addr, const void *opcode, size_t len, const void *emulate);
+ extern void smp_text_poke_batch_finish(void);
+ 
+diff --git a/arch/x86/kernel/alternative.c b/arch/x86/kernel/alternative.c
+index 37bda9cadb69..62e7c5f0ab69 100644
+--- a/arch/x86/kernel/alternative.c
++++ b/arch/x86/kernel/alternative.c
+@@ -2647,23 +2647,7 @@ void smp_text_poke_sync_each_cpu(void)
+  * this thing. When len == 6 everything is prefixed with 0x0f and we map
+  * opcode to Jcc.d8, using len to distinguish.
+  */
+-struct smp_text_poke_loc {
+-	/* addr := _stext + rel_addr */
+-	s32 rel_addr;
+-	s32 disp;
+-	u8 len;
+-	u8 opcode;
+-	const u8 text[TEXT_POKE_MAX_OPCODE_SIZE];
+-	/* see smp_text_poke_batch_finish() */
+-	u8 old;
+-};
+-
+-#define TEXT_POKE_ARRAY_MAX (PAGE_SIZE / sizeof(struct smp_text_poke_loc))
+-
+-static struct smp_text_poke_array {
+-	struct smp_text_poke_loc vec[TEXT_POKE_ARRAY_MAX];
+-	int nr_entries;
+-} text_poke_array;
++static struct smp_text_poke_array text_poke_array;
+ 
+ static DEFINE_PER_CPU(atomic_t, text_poke_array_refs);
+ 
+@@ -2955,17 +2939,19 @@ void smp_text_poke_batch_finish(void)
+ 	text_poke_array.nr_entries = 0;
+ }
+ 
+-static void __smp_text_poke_batch_add(void *addr, const void *opcode, size_t len, const void *emulate, int pos)
++static void __smp_text_poke_batch_add(struct smp_text_poke_array *arr,
++				      void *addr, const void *opcode,
++				      size_t len, const void *emulate, int pos)
+ {
+ 	struct smp_text_poke_loc *tpl;
+ 	struct insn insn;
+ 	int ret, i = 0;
+ 
+-	tpl = &text_poke_array.vec[pos];
+-	if (pos < text_poke_array.nr_entries)
++	tpl = &arr->vec[pos];
++	if (pos < arr->nr_entries)
+ 		memmove(tpl + 1, tpl,
+-			(text_poke_array.nr_entries - pos) * sizeof(*tpl));
+-	text_poke_array.nr_entries++;
++			(arr->nr_entries - pos) * sizeof(*tpl));
++	arr->nr_entries++;
+ 
+ 	if (len == 6)
+ 		i = 1;
+@@ -3048,33 +3034,67 @@ static void __smp_text_poke_batch_add(void *addr, const void *opcode, size_t len
+  * Return: true with *@pos set if @addr is not yet queued, or false if @addr
+  * is already in vec[] (caller must finish() the current batch first).
+  */
+-static bool text_poke_find_slot(void *addr, int *pos)
++static bool text_poke_find_slot(struct smp_text_poke_array *arr,
++				void *addr, int *pos)
+ {
+-	int nr = text_poke_array.nr_entries;
++	int nr = arr->nr_entries;
+ 	int lo = 0, hi = nr;
+ 
+ 	WARN_ON_ONCE(!addr);
+ 
+ 	*pos = nr;
+-	if (!nr || addr > text_poke_addr(&text_poke_array.vec[nr - 1]))
++	if (!nr || addr > text_poke_addr(&arr->vec[nr - 1]))
+ 		return true;
+ 
+ 	while (lo < hi) {
+ 		int mid = (lo + hi) >> 1;
+ 
+-		if (addr > text_poke_addr(&text_poke_array.vec[mid]))
++		if (addr > text_poke_addr(&arr->vec[mid]))
+ 			lo = mid + 1;
+ 		else
+ 			hi = mid;
+ 	}
+ 
+-	if (addr == text_poke_addr(&text_poke_array.vec[lo]))
++	if (addr == text_poke_addr(&arr->vec[lo]))
+ 		return false;
+ 
+ 	*pos = lo;
+ 	return true;
+ }
+ 
++bool __ref smp_text_poke_array_try_add(struct smp_text_poke_array *arr,
++				       void *addr, const void *opcode,
++				       size_t len, const void *emulate)
++{
++	int pos;
++
++	if (arr->nr_entries == TEXT_POKE_ARRAY_MAX ||
++	    !text_poke_find_slot(arr, addr, &pos))
++		return false;
++
++	__smp_text_poke_batch_add(arr, addr, opcode, len, emulate, pos);
++	return true;
++}
++
++void smp_text_poke_array_finish(struct smp_text_poke_array *arr)
++{
++	lockdep_assert_held(&text_mutex);
++
++	if (!arr->nr_entries)
++		return;
++
++	/* Flush any pending global queue entries before reusing text_poke_array. */
++	if (text_poke_array.nr_entries)
++		smp_text_poke_batch_finish();
++
++	memcpy(text_poke_array.vec, arr->vec,
++	       arr->nr_entries * sizeof(arr->vec[0]));
++	text_poke_array.nr_entries = arr->nr_entries;
++	arr->nr_entries = 0;
++
++	smp_text_poke_batch_finish();
++}
++
+ /**
+  * smp_text_poke_batch_try_add() -- queue a batched live-kernel text poke
+  * @addr:	address to patch
+@@ -3092,16 +3112,10 @@ static bool text_poke_find_slot(void *addr, int *pos)
+ bool __ref smp_text_poke_batch_try_add(void *addr, const void *opcode,
+ 				       size_t len, const void *emulate)
+ {
+-	int pos;
+-
+ 	lockdep_assert_held(&text_mutex);
+ 
+-	if (text_poke_array.nr_entries == TEXT_POKE_ARRAY_MAX ||
+-	    !text_poke_find_slot(addr, &pos))
+-		return false;
+-
+-	__smp_text_poke_batch_add(addr, opcode, len, emulate, pos);
+-	return true;
++	return smp_text_poke_array_try_add(&text_poke_array, addr, opcode,
++					   len, emulate);
+ }
+ 
+ /**
+@@ -3121,7 +3135,8 @@ void __ref smp_text_poke_batch_add(void *addr, const void *opcode, size_t len, c
+ {
+ 	if (!smp_text_poke_batch_try_add(addr, opcode, len, emulate)) {
+ 		smp_text_poke_batch_finish();
+-		__smp_text_poke_batch_add(addr, opcode, len, emulate, 0);
++		__smp_text_poke_batch_add(&text_poke_array, addr, opcode,
++					  len, emulate, 0);
+ 	}
+ }
+ 
+diff --git a/arch/x86/kernel/static_call.c b/arch/x86/kernel/static_call.c
+index bab9406e6d6a..b3419ea2f3c6 100644
+--- a/arch/x86/kernel/static_call.c
++++ b/arch/x86/kernel/static_call.c
+@@ -72,8 +72,10 @@ asm (".global __static_call_return\n\t"
+      "ret; int3\n\t"
+      ".size __static_call_return, . - __static_call_return \n\t");
+ 
+-static void __ref __static_call_transform(void *insn, enum insn_type type,
+-					  void *func, bool modinit)
++static struct smp_text_poke_array sc_poke_array;
++
++static bool __ref __static_call_transform(void *insn, enum insn_type type,
++					  void *func, bool modinit, bool batch)
+ {
+ 	const void *emulate = NULL;
+ 	int size = CALL_INSN_SIZE;
+@@ -133,13 +135,20 @@ static void __ref __static_call_transform(void *insn, enum insn_type type,
+ 		break;
+ 	}
+ 
+-	if (memcmp(insn, code, size) == 0)
+-		return;
++	if (!batch && memcmp(insn, code, size) == 0)
++		return true;
++
++	if (system_state == SYSTEM_BOOTING || modinit) {
++		text_poke_early(insn, code, size);
++		return true;
++	}
+ 
+-	if (system_state == SYSTEM_BOOTING || modinit)
+-		return text_poke_early(insn, code, size);
++	if (batch)
++		return smp_text_poke_array_try_add(&sc_poke_array, insn, code,
++						   size, emulate);
+ 
+ 	smp_text_poke_single(insn, code, size, emulate);
++	return true;
+ }
+ 
+ static void __static_call_validate(u8 *insn, bool tail, bool tramp)
+@@ -196,18 +205,49 @@ void arch_static_call_transform(void *site, void *tramp, void *func, bool tail)
+ 
+ 	if (tramp && !site) {
+ 		__static_call_validate(tramp, true, true);
+-		__static_call_transform(tramp, __sc_insn(!func, true), func, false);
++		__static_call_transform(tramp, __sc_insn(!func, true), func, false, false);
+ 	}
+ 
+ 	if (IS_ENABLED(CONFIG_HAVE_STATIC_CALL_INLINE) && site) {
+ 		__static_call_validate(site, tail, false);
+-		__static_call_transform(site, __sc_insn(!func, tail), func, false);
++		__static_call_transform(site, __sc_insn(!func, tail), func, false, false);
+ 	}
+ 
+ 	mutex_unlock(&text_mutex);
+ }
+ EXPORT_SYMBOL_GPL(arch_static_call_transform);
+ 
++bool arch_static_call_transform_queue(void *site, void *tramp, void *func, bool tail)
++{
++	bool queued = true;
++
++	if (system_state == SYSTEM_BOOTING) {
++		arch_static_call_transform(site, tramp, func, tail);
++		return true;
++	}
++
++	if (tramp && !site) {
++		__static_call_validate(tramp, true, true);
++		queued = __static_call_transform(tramp, __sc_insn(!func, true),
++						 func, false, true);
++	}
++
++	if (queued && IS_ENABLED(CONFIG_HAVE_STATIC_CALL_INLINE) && site) {
++		__static_call_validate(site, tail, false);
++		queued = __static_call_transform(site, __sc_insn(!func, tail),
++						 func, false, true);
++	}
++
++	return queued;
++}
++
++void arch_static_call_transform_apply(void)
++{
++	mutex_lock(&text_mutex);
++	smp_text_poke_array_finish(&sc_poke_array);
++	mutex_unlock(&text_mutex);
++}
++
+ noinstr void __static_call_update_early(void *tramp, void *func)
+ {
+ 	BUG_ON(system_state != SYSTEM_BOOTING);
+@@ -250,7 +290,7 @@ bool __static_call_fixup(void *tramp, u8 op, void *dest)
+ 
+ 	mutex_lock(&text_mutex);
+ 	if (op == RET_INSN_OPCODE || dest == &__x86_return_thunk)
+-		__static_call_transform(tramp, RET, NULL, true);
++		__static_call_transform(tramp, RET, NULL, true, false);
+ 	mutex_unlock(&text_mutex);
+ 
+ 	return true;
+diff --git a/include/linux/static_call.h b/include/linux/static_call.h
+index 78a77a4ae0ea..fc140a71c7af 100644
+--- a/include/linux/static_call.h
++++ b/include/linux/static_call.h
+@@ -143,6 +143,11 @@
+  */
+ extern void arch_static_call_transform(void *site, void *tramp, void *func, bool tail);
+ 
++#ifdef HAVE_STATIC_CALL_BATCH
++bool arch_static_call_transform_queue(void *site, void *tramp, void *func, bool tail);
++void arch_static_call_transform_apply(void);
++#endif
++
+ #define STATIC_CALL_TRAMP_ADDR(name) &STATIC_CALL_TRAMP(name)
+ 
+ #else
 
- arch/x86/include/asm/static_call.h                 |   2 +
- arch/x86/include/asm/text-patching.h               |  21 ++
- arch/x86/kernel/alternative.c                      |  87 ++++---
- arch/x86/kernel/static_call.c                      |  58 ++++-
- include/linux/static_call.h                        |  16 ++
- include/linux/tracepoint.h                         |   8 +
- kernel/static_call_inline.c                        | 240 ++++++++++++++++--
- kernel/trace/trace_events.c                        | 181 +++++++++++++-
- kernel/trace/trace_sched_switch.c                  |   4 +
- kernel/tracepoint.c                                | 267 +++++++++++++++++++--
- .../ftrace/test.d/event/event-batch-race.tc        |  78 ++++++
- 11 files changed, 872 insertions(+), 90 deletions(-)
----
-base-commit: 98b4d9a1ea9e39beb76bd86bf779ceb13e60d5d3
-change-id: 20261204-tracepoint-batch-04354e079fc8
-
-Best regards,
 -- 
-Jim Cromie <jim.cromie@gmail.com>
+2.56.1
 
