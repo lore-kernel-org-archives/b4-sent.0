@@ -1,119 +1,155 @@
-From: Paul Evans <pevans@redhat.com>
-Date: Tue, 15 Dec 2026 15:21:37 +0000
-Subject: [PATCH] scsi: scsi_debug: Check the device type for
- single-definition opcodes
+From: Jim Cromie <jim.cromie@gmail.com>
+Subject: [PATCH RFC 0/5] static_call, tracepoint, tracing: Batch
+ multi-event tracepoint updates
+Date: Tue, 15 Dec 2026 08:21:57 -0700
+Message-Id: <20261215-tracepoint-batch-v1-0-ba652060c3f6@gmail.com>
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261215-scsi-debug-devsel-v1-1-fa6c49022506@redhat.com>
-X-B4-Tracking: v=1; b=H4sIAAAAAAAC/x2MQQqAIBAAvxJ7TmjNgvpKdDBbbSEsXIpA+nvSZ
- WAOMxmEEpPAWGVIdLPwEYtgXYHbbAykeC0OutE9auyUOGG10nKFwltoV9Q6gx5ba9wApTsTeX7
- +5zS/7wc8CIECYwAAAA==
-X-Change-ID: 20261215-scsi-debug-devsel-e3c41f13a4c9
-To: "James E.J. Bottomley" <James.Bottomley@HansenPartnership.com>, 
- "Martin K. Petersen" <mkp@kernel.org>, 
- =?utf-8?q?Kai_M=C3=A4kisara?= <Kai.Makisara@kolumbus.fi>
-Cc: linux-scsi@vger.kernel.org, linux-kernel@vger.kernel.org, 
- Paul Evans <pevans@redhat.com>
+X-B4-Tracking: v=1; b=H4sIAAAAAAAA/y3MTQrCMBBA4auEWTeQNGnSdCt4ALfSRX6mdha2N
+ YkilN5dULfvg7dDwUxYYGA7ZHxRoXWBgcmGQZz9ckNOCQYGrWiNbIXmNfuI20pL5cHXOHOhVad
+ RWDfFHhoGW8aJ3t/lFS7nE4y/mPHxpEL1L8EX5HG936kOzPVBJ+cleofKBQzWhNSbMFnrIgap0
+ IjUJQXjcXwAclcYzrMAAAA=
+X-Change-ID: 20261204-tracepoint-batch-04354e079fc8
+To: Peter Zijlstra <peterz@infradead.org>, 
+ Josh Poimboeuf <jpoimboe@kernel.org>, Jason Baron <jbaron@akamai.com>, 
+ Alice Ryhl <aliceryhl@google.com>, Steven Rostedt <rostedt@goodmis.org>, 
+ Ard Biesheuvel <ardb@kernel.org>, Thomas Gleixner <tglx@kernel.org>, 
+ Ingo Molnar <mingo@redhat.com>, Borislav Petkov <bp@alien8.de>, 
+ Dave Hansen <dave.hansen@linux.intel.com>, x86@kernel.org, 
+ "H. Peter Anvin" <hpa@zytor.com>, Masami Hiramatsu <mhiramat@kernel.org>, 
+ Mathieu Desnoyers <mathieu.desnoyers@efficios.com>
+Cc: linux-kernel@vger.kernel.org, linux-trace-kernel@vger.kernel.org, 
+ Jim Cromie <jim.cromie@gmail.com>
 X-Mailer: b4 0.14.3
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1797348108; l=3769;
- i=pevans@redhat.com; s=20261215; h=from:subject:message-id;
- bh=wikaaLo2zimgEuPudvDEklGBx1sEPBtaXZlCgV9cIqw=;
- b=AsaVdj3LAjWV2ui8Hxh+K9/2/yv21bhyHV50kfQaQcnjQJtmKjdvAVI979whXYZgxwRi9+elt
- SXzgNtkFqeIDxD9RgI+HDgrsjZ8NCHN09uUHoADlSo2XeIo949/MCag
-X-Developer-Key: i=pevans@redhat.com; a=ed25519;
- pk=FiEGOtG+ZP84uBk/jMiZw5VIXkFNf2kYXBz4Uh5pYTo=
-X-Endpoint-Received: by B4 Relay for pevans@redhat.com/20261215 with auth_id=1889
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1797348121; l=5980;
+ i=jim.cromie@gmail.com; s=20260203; h=from:subject:message-id;
+ bh=Zj2zq5xIzNHZ2bk8pplcLjQbxmrx6lyf1LPiTdBreL8=;
+ b=dB9XKmdZ4DxSJJWapDJ/pcaW7JN0OEst1SnMJTKrjlK7FmOv/jsp53MrMNjkkxtzupDBycVAi
+ TmaT4sk9SJOBq9Ttw4GDwbupor5wByZB6kkAswUQmrH7WyZNdeDTXVw
+X-Developer-Key: i=jim.cromie@gmail.com; a=ed25519;
+ pk=C6E5ODlPQo7ZBynATXH9wg7K6HxP0pIXyf4s38Qw0XE=
+X-Endpoint-Received: by B4 Relay for jim.cromie@gmail.com/20260203 with auth_id=958
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-Commit eaa326f5a8e8 ("scsi: scsi_debug: Enable different command
-definitions for different device types") added a device type mask to
-each command definition, but scsi_debug_queuecommand() only checks it
-while searching the attached definitions of an opcode. An opcode with a
-single definition is assumed to match whatever the device type is.
+Enabling or disabling many tracepoints at once -- via events/enable,
+set_event, or tracefs instance teardown -- currently sends separate
+static_call and static_key text-poke IPIs for every tracepoint.
 
-The tape-only commands ERASE(6), WRITE FILEMARKS(6) and SPACE(6) have a
-single DS_SSC definition, so their handlers also run on a disk
-(ptype=0). There devip->tape_blocks[] is NULL, and resp_erase(),
-resp_write_filemarks() and resp_space() dereference it:
+On a bare-metal 24-CPU Ryzen 9 3900X (vs v7.4-rc6 master, LOCKDEP=n,
+5-iter medians, idle), batching cuts mass-event text-poke IPIs by ~142x
+and wallclock by 2.6-6.1x:
 
-  # modprobe scsi_debug dev_size_mb=8
-  # sg_raw /dev/sgN 19 00 00 00 00 00
+  Workload              master              tp-batch            Gain
+  ------------------------------------------------------------------
+  events/enable=1    447,456 / 158.75 ms   3,155 / 56.75 ms   141.8x CAL, 2.80x ms
+  events/enable=0    447,435 / 114.17 ms   3,141 / 18.95 ms   142.4x CAL, 6.02x ms
+  set_event=*:*      447,459 / 164.15 ms   3,157 / 60.53 ms   141.7x CAL, 2.71x ms
+  set_event=trunc    447,453 / 114.24 ms   3,144 / 18.84 ms   142.3x CAL, 6.06x ms
+  inst events=1      447,454 / 246.57 ms   3,148 / 62.72 ms   142.1x CAL, 3.93x ms
+  inst rmdir         447,505 / 154.17 ms   3,169 / 58.85 ms   141.2x CAL, 2.62x ms
+  events/sched=1       6,938 /  48.46 ms     172 / 28.57 ms    40.3x CAL, 1.70x ms
+  events/sched=0       6,914 /   2.39 ms     154 /  1.28 ms    44.9x CAL, 1.87x ms
+  events/kmem=1        5,690 /  42.77 ms     170 / 35.50 ms    33.5x CAL, 1.20x ms
+  events/kmem=0        5,671 /   2.24 ms     154 /  1.29 ms    36.8x CAL, 1.74x ms
+  record-cmd=1           771 /   1.22 ms     152 /  1.06 ms     5.1x CAL, 1.15x ms
+  record-cmd=0           773 /   1.22 ms     153 /  1.02 ms     5.1x CAL, 1.20x ms
 
-  BUG: kernel NULL pointer dereference, address: 0000000000000000
-  #PF: supervisor write access in kernel mode
-  #PF: error_code(0x0002) - not-present page
-  Oops: Oops: 0002 [#1] SMP NOPTI
-  CPU: 4 UID: 0 PID: 2817 Comm: sg_raw Not tainted 7.4.0-0.rc7.53.fc46.x86_64 #1 PREEMPT(lazy)
-  RIP: 0010:resp_erase+0x33/0xa0 [scsi_debug]
-  Call Trace:
-   <TASK>
-   schedule_resp.isra.0+0x1d5/0x530 [scsi_debug]
-   scsi_debug_queuecommand+0x3da/0xc96 [scsi_debug]
-   scsi_dispatch_cmd+0x8a/0x220
-   scsi_queue_rq+0x4d5/0x750
-   blk_mq_dispatch_rq_list+0x241/0x530
-   __blk_mq_sched_dispatch_requests+0xa4/0x180
-   blk_mq_sched_dispatch_requests+0x2d/0x70
-   blk_mq_run_hw_queue+0x2ab/0x330
-   sg_common_write.isra.0+0xe1/0x200
-   sg_new_write.isra.0+0x1f0/0x310
-   sg_ioctl_common+0x194/0xd00
-   sg_ioctl+0x4b/0xc0
-   __x64_sys_ioctl+0xb9/0x100
-   do_syscall_64+0xc2/0x4a0
-   entry_SYSCALL_64_after_hwframe+0x76/0x7e
-   </TASK>
+Also verified on a 16-CPU Ryzen 9 6900HX (2,698 events, CONFIG_LOCKDEP=y)
+with similar ~141-143x CAL reductions, 3.1-5.6x mass-event speedups, and
+zero lockdep splats across idle and loaded runs.
 
-WRITE FILEMARKS(6) and SPACE(6) with a count of 1 crash the same way.
+In 4-vCPU virtme-ng ftracetests (1,533 events):
+- toplevel-enable.tc: 239,592 -> 6,556 CAL (36.5x), 1,654.6 -> 1,309.5 ms
+- event-mod.tc:       133,173 -> 9,779 CAL (13.6x), 2,268.4 -> 2,112.2 ms
+- event-no-pid.tc:     43,499 -> 8,490 CAL ( 5.1x), 1,679.6 -> 1,654.0 ms
 
-Check the mask for single-definition opcodes too, and report INVALID
-COMMAND OPERATION CODE, as is already done when no attached definition
-matches. Command dispatch then agrees with REPORT SUPPORTED OPERATION
-CODES, which already leaves these definitions out. The other
-single-definition opcodes limited to some device types are now rejected
-on the other types as well: LOG SENSE, READ CAPACITY(10), UNMAP, WRITE
-BUFFER and COMPARE AND WRITE on tapes, and REWIND, READ BLOCK LIMITS,
-LOCATE(10) and FORMAT MEDIUM on other devices.
+Based on tip/master (98b4d9a1ea9e, which carries the v6 jump_label
+batching series [1]), reusing x86's sorted text_poke_array /
+smp_text_poke_batch_try_add() and static_key_batch, this series adds
+batching across all three layers of the tracepoint stack:
 
-Tested on 7.4.0-rc7 with the patched module built out of tree: on a
-disk, all three commands now fail with ILLEGAL REQUEST, INVALID COMMAND
-OPERATION CODE, and on a ptype=1 tape, mt erase, weof, fsf, eod and
-rewind still succeed.
+1. x86/static_call (1/5): Define HAVE_STATIC_CALL_BATCH and add
+   arch_static_call_transform_queue() / _apply() backed by
+   smp_text_poke_batch_try_add(), falling back to synchronous updates
+   during SYSTEM_BOOTING.
 
-The crash was found while running the mtx and scsitape tools against a
-scsi_debug disk. The cause was located and this fix written with the
-help of an AI coding assistant (Claude).
+2. static_call (2/5): Add static_call_batch_begin/end() and
+   DEFINE_LOCK_GUARD_0(static_call_batch, ...) with batch_owner and
+   batch_depth under cpus_read_lock() and static_call_mutex. Flush early
+   on same-key revisits (A -> B -> A) and convert __static_call_update(),
+   static_call_init(), and static_call_module_notify() to the guard.
 
-Fixes: eaa326f5a8e8 ("scsi: scsi_debug: Enable different command definitions for different device types")
-Signed-off-by: Paul Evans <pevans@redhat.com>
+3. tracepoint (3/5): Add tracepoint_batch_begin/end() and
+   DEFINE_LOCK_GUARD_0(tracepoint_batch, ...) under tracepoints_mutex.
+   Stage up to 256 TP_FUNC_{0,1,2} transitions, flushing early on
+   direction change, duplicate tracepoint revisit, or queue full, and
+   run one tp_rcu_cond_sync() plus ordered static_call_batch and
+   static_key_batch phases per flush.
+
+4. tracing (4/5): Wrap tracing_sched_{register,unregister}() in
+   guard(tracepoint_batch)() and collect matching trace_event_reg()
+   files in 256-entry chunks inside __ftrace_set_clr_event_nolock(),
+   keeping cmdline/tgid refcounts and non-tracepoint callbacks outside
+   tracepoints_mutex to preserve existing lock ordering.
+
+5. tracing (5/5): Extract ftrace_event_batch_add() and batch
+   ftrace_clear_events() (triggered on O_TRUNC of set_event, e.g.
+   "echo > set_event").
+
+Verification & Tooling Disclosure:
+
+1. Tested bare-metal on 24-CPU Ryzen 9 3900X (LOCKDEP=n) and 16-CPU
+   Ryzen 9 6900HX (CONFIG_LOCKDEP=y), plus 4-vCPU virtme-ng ftracetests
+   (130/145 PASS, 0 FAIL, 0 lockdep/WARN/BUG messages in dmesg).
+
+2. AI coding assistants (Gemini CLI / Antigravity) assisted with
+   implementing the static_call_batch and tracepoint_batch plumbing,
+   commit splitting, and verification; all code and commit messages
+   were reviewed and tested by the author.
+
+[1] https://lore.kernel.org/r/20261212-jump-batch-261128-v6-0-3c6a1664e80e@gmail.com
+
+To: Peter Zijlstra <peterz@infradead.org>
+To: Josh Poimboeuf <jpoimboe@kernel.org>
+To: Jason Baron <jbaron@akamai.com>
+To: Alice Ryhl <aliceryhl@google.com>
+To: Steven Rostedt <rostedt@goodmis.org>
+To: Ard Biesheuvel <ardb@kernel.org>
+To: Thomas Gleixner <tglx@kernel.org>
+To: Ingo Molnar <mingo@redhat.com>
+To: Borislav Petkov <bp@alien8.de>
+To: Dave Hansen <dave.hansen@linux.intel.com>
+To: x86@kernel.org
+To: H. Peter Anvin <hpa@zytor.com>
+To: Masami Hiramatsu <mhiramat@kernel.org>
+To: Mathieu Desnoyers <mathieu.desnoyers@efficios.com>
+Cc: linux-kernel@vger.kernel.org
+Cc: linux-trace-kernel@vger.kernel.org
+
+Signed-off-by: Jim Cromie <jim.cromie@gmail.com>
 ---
- drivers/scsi/scsi_debug.c | 6 +++++-
- 1 file changed, 5 insertions(+), 1 deletion(-)
+Jim Cromie (5):
+      x86/static_call: Add arch_static_call_transform_queue() and apply()
+      static_call: Add static_call_batch API
+      tracepoint: Add tracepoint_batch API
+      tracing: Batch tracepoint updates across mass event enable/disable
+      tracing: Batch tracepoint updates in ftrace_clear_events()
 
-diff --git a/drivers/scsi/scsi_debug.c b/drivers/scsi/scsi_debug.c
-index 8fe37cc0be4e..0039988a4a0e 100644
---- a/drivers/scsi/scsi_debug.c
-+++ b/drivers/scsi/scsi_debug.c
-@@ -9816,7 +9816,11 @@ static enum scsi_qc_status scsi_debug_queuecommand(struct Scsi_Host *shost,
- 				mk_sense_invalid_opcode(scp);
- 			goto check_cond;
- 		}
--	}	/* else (when na==0) we assume the oip is a match */
-+	} else if (unlikely((devsel & oip->devsel) == 0)) {
-+		/* the only definition of this opcode is for other device types */
-+		mk_sense_invalid_opcode(scp);
-+		goto check_cond;
-+	}
- 	flags = oip->flags;
- 	if (unlikely(F_INV_OP & flags)) {
- 		mk_sense_invalid_opcode(scp);
-
+ arch/x86/include/asm/static_call.h |   2 +
+ arch/x86/kernel/static_call.c      |  56 ++++++--
+ include/linux/static_call.h        |  16 +++
+ include/linux/tracepoint.h         |   8 ++
+ kernel/static_call_inline.c        | 150 ++++++++++++++++++----
+ kernel/trace/trace_events.c        | 167 +++++++++++++++++++++++-
+ kernel/trace/trace_sched_switch.c  |   4 +
+ kernel/tracepoint.c                | 256 ++++++++++++++++++++++++++++++++++---
+ 8 files changed, 605 insertions(+), 54 deletions(-)
 ---
-base-commit: e9eeb9739955a406775a13bea042ef1c34a7815c
-change-id: 20261215-scsi-debug-devsel-e3c41f13a4c9
+base-commit: 98b4d9a1ea9e39beb76bd86bf779ceb13e60d5d3
+change-id: 20261204-tracepoint-batch-04354e079fc8
 
 Best regards,
 -- 
-Paul Evans <pevans@redhat.com>
+Jim Cromie <jim.cromie@gmail.com>
 
