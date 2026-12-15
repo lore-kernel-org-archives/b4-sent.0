@@ -1,80 +1,104 @@
 From: Charlie Jenkins <charjenkins@tesla.com>
-Date: Mon, 14 Dec 2026 19:44:09 -0800
-Subject: [PATCH] arm64: traps: release die_lock before oops_exit()
+Date: Mon, 14 Dec 2026 19:44:56 -0800
+Subject: [PATCH RESEND] scsi: ufs: exynos: Access HCI regs only while
+ core_clk is enabled
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261214-die_locks-v1-1-c73dc4f83c0c@tesla.com>
-X-B4-Tracking: v=1; b=H4sIAIi3IGsC/6tWKk4tykwtVrJSqFYqSi3LLM7MzwNyDHUUlJIzE
- vPSU3UzU4B8JSMDIzNDQ2MD3ZTM1Pic/OTsYt1UI0tLQ0PDlGSDRBMloPqCotS0zAqwWdGxEH5
- xaVJWanIJyACl2loAnlVi6W0AAAA=
-X-Change-ID: 20261130-die_locks-e299111dc0a4
-To: Catalin Marinas <catalin.marinas@arm.com>, 
- Will Deacon <will@kernel.org>, Mark Rutland <mark.rutland@arm.com>, 
- Qiao Zhou <qiaozhou@asrmicro.com>
-Cc: linux-arm-kernel@lists.infradead.org, 
+Message-Id: <20261214-ufs_exynos_hci_order-v1-1-d9459b524f5b@tesla.com>
+To: Alim Akhtar <alim.akhtar@samsung.com>, 
+ Peter Griffin <peter.griffin@linaro.org>, 
+ "James E.J. Bottomley" <James.Bottomley@HansenPartnership.com>, 
+ "Martin K. Petersen" <mkp@kernel.org>, 
+ Krzysztof Kozlowski <krzk@kernel.org>, 
+ Chanho Park <chanho61.park@samsung.com>
+Cc: linux-samsung-soc@vger.kernel.org, linux-scsi@vger.kernel.org, 
+ linux-arm-kernel@lists.infradead.org, linux-kernel@vger.kernel.org, 
  Charlie Jenkins <charjenkins@tesla.com>
 X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1797306254; l=1791;
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1797306301; l=2685;
  i=charjenkins@tesla.com; s=20261111; h=from:subject:message-id;
- bh=bC+w0ogkdz6HQMzuSAk/iDwJgR/VINeo84MBV7RfJe4=;
- b=2YHRIxAgfh8PpBzYoI/QyA3Uk2y7X0X8kgfaQNvH6TBNPOHMXeN8vZDg3Guy3VtJX3cSt/5GO
- sXiJBBIwp75ADugiZoggm02XENBnjpNk4d2k1YbhXP6+izhLAD2RjBO
+ bh=QvmwO43ndmC0c1TPuln6iY123lLWMUlLyrirV9hb/mY=;
+ b=qlDg5z+qFm5RdLp/uOM1wIdh7AecNwzamkY5T7z8teMfF07bjWbU/+/nRjDguNiR49qhKvA07
+ +Rb2292xzSnBwvduX0G8dwIj/5N+f1KDWlZNpMJASvn69WTSUOsDCrk
 X-Developer-Key: i=charjenkins@tesla.com; a=ed25519;
  pk=UcHY2MxMlGrG4OWEpbHAPZ2iB7xhVAktL8U7+7y1MhU=
 X-Endpoint-Received: by B4 Relay for charjenkins@tesla.com/20261111 with auth_id=1484
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-die_lock serializes oops reporting so that concurrent oopses on
-different CPUs do not interleave their __die() output. Commit
-6f44a0bacb79 ("arm64: traps: disable irq in die()") extended the locked,
-IRQs-off region to cover the panic() calls, which also moved oops_exit()
-under die_lock.
+The current clock setup attempts to program the HCI clock-stop registers
+after the core clock has already been brought down. With this ordering
+on a reboot, the HCI bus clock is stopped before the clock-stop
+accesses, triggering an SError on the power-down path.
 
-oops_exit() runs the kmsg dumpers. If one of them takes a synchronous
-exception, die() is re-entered on the same CPU and deadlocks on the
-die_lock it already holds, with IRQs disabled. The original oops is
-never dumped in this case.
+SError Interrupt on CPU5, code 0x00000000bf000002 -- SError
+pc : readl+0x4/0x18
+lr : hci_readl.isra.0+0x14/0x20
+Kernel panic - not syncing: Asynchronous SError Interrupt
+Call trace:
+ readl+0x4/0x18
+ exynos_ufs_ctrl_clkstop+0x30/0xac
+ exynos_ufs_setup_clocks+0x8c/0xa4
+ ufshcd_setup_clocks+0x1c8/0x2a0
+ ufshcd_suspend+0x4c/0xa8
+ ufshcd_wl_shutdown+0x88/0xd4
+ device_shutdown+0x158/0x1d8
+ kernel_restart_prepare+0x40/0x4c
+ kernel_restart+0x20/0x88
+ __do_sys_reboot+0x198/0x218
 
-Nothing in oops_exit() needs die_lock.
+This is visible on FSD, where the CMU gates are in manual mode so
+disabling core_clk really stops the clock.
 
-Drop die_lock after add_taint() and before oops_exit(), but keep IRQs
-disabled until the end of die() so that panic() is still called with
-IRQs off.
+Ungate in POST_CHANGE when turning clocks on and gate in PRE_CHANGE
+when turning them off, so the HCI registers are only accessed while
+core_clk is running.
 
-Fixes: 6f44a0bacb79 ("arm64: traps: disable irq in die()")
+Fixes: 91c49e7e82d7 ("scsi: ufs: ufs-exynos: Add setup_clocks callback")
 Signed-off-by: Charlie Jenkins <charjenkins@tesla.com>
 ---
- arch/arm64/kernel/traps.c | 3 ++-
- 1 file changed, 2 insertions(+), 1 deletion(-)
+Found on a Tesla FSD board.
+---
+ drivers/ufs/host/ufs-exynos.c | 8 +++++---
+ 1 file changed, 5 insertions(+), 3 deletions(-)
 
-diff --git a/arch/arm64/kernel/traps.c b/arch/arm64/kernel/traps.c
-index d6391ab20db38..409c99331e9c0 100644
---- a/arch/arm64/kernel/traps.c
-+++ b/arch/arm64/kernel/traps.c
-@@ -221,6 +221,7 @@ void die(const char *str, struct pt_regs *regs, long err)
+diff --git a/drivers/ufs/host/ufs-exynos.c b/drivers/ufs/host/ufs-exynos.c
+index 3bcbc9ebbb283..d2a79ebf193e3 100644
+--- a/drivers/ufs/host/ufs-exynos.c
++++ b/drivers/ufs/host/ufs-exynos.c
+@@ -1116,11 +1116,11 @@ static int exynos_ufs_setup_clocks(struct ufs_hba *hba, bool on,
+ 	if (!ufs)
+ 		return 0;
  
- 	bust_spinlocks(0);
- 	add_taint(TAINT_DIE, LOCKDEP_NOW_UNRELIABLE);
-+	raw_spin_unlock(&die_lock);
- 	oops_exit();
+-	if (on && status == PRE_CHANGE) {
++	if (on && status == POST_CHANGE) {
+ 		if (ufs->opts & EXYNOS_UFS_OPT_BROKEN_AUTO_CLK_CTRL)
+ 			exynos_ufs_disable_auto_ctrl_hcc(ufs);
+ 		exynos_ufs_ungate_clks(ufs);
+-	} else if (!on && status == POST_CHANGE) {
++	} else if (!on && status == PRE_CHANGE) {
+ 		exynos_ufs_gate_clks(ufs);
+ 		if (ufs->opts & EXYNOS_UFS_OPT_BROKEN_AUTO_CLK_CTRL)
+ 			exynos_ufs_enable_auto_ctrl_hcc(ufs);
+@@ -1139,7 +1139,9 @@ static int exynos_ufs_pre_link(struct ufs_hba *hba)
+ 	exynos_ufs_config_intr(ufs, DFES_DEF_L4_ERRS, UNIPRO_L4);
+ 	exynos_ufs_set_unipro_pclk_div(ufs);
  
- 	if (in_interrupt())
-@@ -228,7 +229,7 @@ void die(const char *str, struct pt_regs *regs, long err)
- 	if (panic_on_oops)
- 		panic("%s: Fatal exception", str);
+-	exynos_ufs_setup_clocks(hba, true, PRE_CHANGE);
++	if (ufs->opts & EXYNOS_UFS_OPT_BROKEN_AUTO_CLK_CTRL)
++		exynos_ufs_disable_auto_ctrl_hcc(ufs);
++	exynos_ufs_ungate_clks(ufs);
  
--	raw_spin_unlock_irqrestore(&die_lock, flags);
-+	local_irq_restore(flags);
- 
- 	if (ret != NOTIFY_STOP)
- 		make_task_dead(SIGSEGV);
+ 	/* unipro */
+ 	exynos_ufs_config_unipro(ufs);
 
 ---
-base-commit: fe6ff8d5d675c01793b9f051d16055dd4aa75244
-change-id: 20261130-die_locks-e299111dc0a4
+base-commit: e550f2b2b4aab4c5f12db89d04d8978ce4ed7b4e
+change-id: 20261110-ufs_exynos_hci_order-0ea9b8035f47
 
 Best regards,
---  
+--
+Charlie Jenkins <charjenkins@tesla.com>
+-- 
 Charlie Jenkins <charjenkins@tesla.com>
 
