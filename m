@@ -1,93 +1,71 @@
 From: Maoyi Xie <maoyixie.tju@gmail.com>
-Date: Tue, 15 Dec 2026 13:10:30 +0800
-Subject: [PATCH] Input: silead - read the whole touch report
+Date: Tue, 15 Dec 2026 13:10:32 +0800
+Subject: [PATCH] memstick: ms_block: check pages_in_block against the cache
+ bitmap size
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261215-silead-touch-report-v1-1-dda48792bd47@gmail.com>
-X-B4-Tracking: v=1; b=H4sIAMXLIGsC/22MQQrCMBBFr1Jm7YCp1VCvIi6SdDQjkpSZVITSu
- 5vo1uX7vP9WUBImhXO3gtCLlXOqYHYdhOjSnZCnytDv+5PpzQGVn+QmLHkJEYXmLAWHoxmcHY2
- 3o4X6nIVu/P5WL9cf6+IfFEpLNcM7JfTiUoht+hdtCmzbB7YDtruiAAAA
-X-Change-ID: 20261213-silead-touch-report-4514a791b797
-To: Hans de Goede <hansg@kernel.org>, 
- Dmitry Torokhov <dmitry.torokhov@gmail.com>
-Cc: platform-driver-x86@vger.kernel.org, linux-input@vger.kernel.org, 
- Maoyi Xie <maoyixie.tju@gmail.com>
+Message-Id: <20261215-ms-block-pages-in-block-v1-1-44e23ee574ee@gmail.com>
+X-B4-Tracking: v=1; b=H4sIAMfLIGsC/3WMSw7CMAwFr1J5jaUmUgviKoiF47qt+aRVXBBS1
+ buTAFuW8zRvVjBJKgbHaoUkTzWdYga3q4BHioOgdpnB17513jV4Nwy3ia840yCGGn9YH9p+z9m
+ groH8npP0+vqUT+cv2yNchJeSK0YgEwyJIo9l+hcuGmzbGzRtUymqAAAA
+X-Change-ID: 20261215-ms-block-pages-in-block-086f7c215ad5
+To: Maxim Levitsky <maximlevitsky@gmail.com>
+Cc: Maoyi Xie <maoyixie.tju@gmail.com>, Alex Dubov <oakad@yahoo.com>, 
+ Ulf Hansson <ulfh@kernel.org>, linux-mmc@vger.kernel.org
 X-Mailer: b4 0.15.2
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1797311429; l=2364;
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1797311431; l=1657;
  i=maoyixie.tju@gmail.com; s=20261205; h=from:subject:message-id;
- bh=TNTw1lKzogC9ycINYXpGgIqw5ZJHMr+pLHPTuxuBJXo=;
- b=nYBezKoUv2pE0M10nBhizGsHeqGXMHm78Y94ap3I9fyR6N+Azdtt9vbhBUZrMovloEFXd3M3T
- Lj9mksnLYJcCqSZtxYAbWoPrdi7uunCspN6Eccx3YV0XCjymtWMsZ6i
+ bh=KrserLVVq1ZeINVzYhuoxXhxecjexMC0g9Jav1RLoR0=;
+ b=zHfxt6658LxMkKQg/32u6Ygz1YFIQafB9B9K5OO6GtettFGm/6tuDIsYMjcS30SUBu6m8heWK
+ lUKt97J/LRUCclM/qFTTdXdzGLFIZujLXfgPTq9U1W0W5X0aiSJjBgJ
 X-Developer-Key: i=maoyixie.tju@gmail.com; a=ed25519;
  pk=ydzJ0f1uQvj5L6EhJ06HNQgqdJc9AbK3VpVFt+TW8R8=
 X-Endpoint-Received: by B4 Relay for maoyixie.tju@gmail.com/20261205 with auth_id=1755
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-A touch with eight or more fingers makes the driver report touches 8
-to 10 from stack bytes that the I2C read never filled. With
-CONFIG_INIT_STACK_ALL_ZERO they appear at one corner of the screen
-instead of the real fingers.
+The write cache keeps one bit per page in valid_cache_bitmap, a single
+unsigned long. pages_in_block comes from the card boot page, and
+msb_init_card() does not check it against BITS_PER_LONG. For a card with
+more pages per block, bitmap_zero() in msb_cache_discard() writes past
+the field at probe time.
 
-i2c_smbus_read_i2c_block_data() reads at most I2C_SMBUS_BLOCK_MAX (32)
-bytes of the 44-byte report, and the driver ignores the returned
-count. Touch 8 starts at byte 32.
+Reject such a card. Real cards have 16 or 32 pages per block.
 
-Read the whole report with i2c_transfer(). The bus transfer is the
-same but 12 bytes longer. The vendor gslx680 driver also reads all 44
-bytes at once. The probe already requires I2C_FUNC_I2C.
+Noticed during an LLM-assisted review of msb_init_card(). Reproduced in
+a userspace harness under AddressSanitizer. Not tested on hardware.
 
-Found with a CodeQL-based static analysis tool that we are developing.
-Reproduced in a userspace harness under MemorySanitizer. Not tested on
-hardware.
-
-Fixes: 3197704cae5e ("Input: add driver for Silead touchscreens")
+Fixes: 0ab30494bc4f ("memstick: add support for legacy memorysticks")
+Cc: stable@vger.kernel.org
+Co-developed-by: Kaixuan Li <kaixuan.li@ntu.edu.sg>
+Signed-off-by: Kaixuan Li <kaixuan.li@ntu.edu.sg>
 Signed-off-by: Maoyi Xie <maoyixie.tju@gmail.com>
 ---
 I used an LLM to help write the harness and this patch.
 ---
- drivers/input/touchscreen/silead.c | 21 ++++++++++++++++++---
- 1 file changed, 18 insertions(+), 3 deletions(-)
+ drivers/memstick/core/ms_block.c | 5 +++++
+ 1 file changed, 5 insertions(+)
 
-diff --git a/drivers/input/touchscreen/silead.c b/drivers/input/touchscreen/silead.c
-index bf3e42be49e7..ea9da3fc3ed3 100644
---- a/drivers/input/touchscreen/silead.c
-+++ b/drivers/input/touchscreen/silead.c
-@@ -245,12 +245,27 @@ static void silead_ts_read_data(struct i2c_client *client)
- 	struct input_dev *input = data->input;
- 	struct device *dev = &client->dev;
- 	u8 *bufp, buf[SILEAD_TS_DATA_LEN];
-+	u8 reg = SILEAD_REG_DATA;
-+	struct i2c_msg msgs[] = {
-+		{
-+			.addr = client->addr,
-+			.len = 1,
-+			.buf = &reg,
-+		},
-+		{
-+			.addr = client->addr,
-+			.flags = I2C_M_RD,
-+			.len = SILEAD_TS_DATA_LEN,
-+			.buf = buf,
-+		},
-+	};
- 	int touch_nr, softbutton, error, i;
- 	bool softbutton_pressed = false;
- 
--	error = i2c_smbus_read_i2c_block_data(client, SILEAD_REG_DATA,
--					      SILEAD_TS_DATA_LEN, buf);
--	if (error < 0) {
-+	/* An SMBus block read stops at 32 of the 44 bytes */
-+	error = i2c_transfer(client->adapter, msgs, ARRAY_SIZE(msgs));
-+	if (error != ARRAY_SIZE(msgs)) {
-+		error = error < 0 ? error : -EIO;
- 		dev_err(dev, "Data read error %d\n", error);
- 		return;
+diff --git a/drivers/memstick/core/ms_block.c b/drivers/memstick/core/ms_block.c
+index 5cc57a3eb870..334cc9e5577b 100644
+--- a/drivers/memstick/core/ms_block.c
++++ b/drivers/memstick/core/ms_block.c
+@@ -1748,6 +1748,11 @@ static int msb_init_card(struct memstick_dev *card)
+ 		return -EINVAL;
  	}
+ 
++	if (msb->pages_in_block > BITS_PER_LONG) {
++		pr_err("Too many pages per block: %d\n", msb->pages_in_block);
++		return -EINVAL;
++	}
++
+ 	msb->block_buffer = kzalloc(msb->block_size, GFP_KERNEL);
+ 	if (!msb->block_buffer)
+ 		return -ENOMEM;
 
 ---
-base-commit: 4d9765c05ced135d791044b37822c17e99acfc69
-change-id: 20261213-silead-touch-report-4514a791b797
+base-commit: 2923819d61f8c81e924bf3ed73a5a136a5df5e22
+change-id: 20261215-ms-block-pages-in-block-086f7c215ad5
 
 Best regards,
 -- 
