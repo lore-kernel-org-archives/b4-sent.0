@@ -1,10 +1,11 @@
 From: Dave Airlie <airlied@redhat.com>
-Date: Tue, 15 Dec 2026 16:13:56 +1000
-Subject: [PATCH 1/4] drm/nouveau/fifo: add nvkm_fifo_engine_sclass_get()
+Date: Tue, 15 Dec 2026 16:13:57 +1000
+Subject: [PATCH 2/4] drm/nouveau/abi16: return engine classes from the
+ device sclass query
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261215-nouveau-no-wake-v1-1-f498cc90a688@redhat.com>
+Message-Id: <20261215-nouveau-no-wake-v1-2-f498cc90a688@redhat.com>
 References: <20261215-nouveau-no-wake-v1-0-f498cc90a688@redhat.com>
 In-Reply-To: <20261215-nouveau-no-wake-v1-0-f498cc90a688@redhat.com>
 To: Lyude Paul <lyude.paul@maintainer.cc>, 
@@ -12,161 +13,138 @@ To: Lyude Paul <lyude.paul@maintainer.cc>,
 Cc: dri-devel@lists.freedesktop.org, nouveau@lists.freedesktop.org, 
  Dave Airlie <airlied@redhat.com>
 X-Mailer: b4 0.14.3
-X-Developer-Signature: v=1; a=openpgp-sha256; l=4491; i=airlied@redhat.com;
- h=from:subject:message-id; bh=/KgJNfkjYZHXSOf9FypBrbcB57LW0Pds8tDqgvuhga4=;
- b=owEBbQKS/ZANAwAKAQx081l5xIa+AcsmYgBrINqsbHojcl0Ptt4LVYg7NDX5t4+PgiJLmqFma
- HIeFT+nkZSJAjMEAAEKAB0WIQQQptkdobBb0p9t66wMdPNZecSGvgUCayDarAAKCRAMdPNZecSG
- vimLD/9T/T6nFsVG21lN/sq0pogdq2N8FfSnvJGQVK6fplyiOOXVf2cYCEnCxxVWRPNi34zqtni
- jmZrKmB3wSkWfJ7NBkqmV/dLg+sxMxJXRVb7WL/zDm+hOlXyYwFUL/KtTU1b9AJPEJG6O182xGq
- reEIMAVKNs9hRisMe+ROb1vMpl2V3q33m+Ocp/4aMA9ZyFiC0Ltp37jAxLHkwEEBscJXgu22GnV
- bFRdCY7aZ05Il7oaJ+6/FGxH1+uuCtfSdqVuWWabaEBR6pS4+dPJHKylUh0D4yHEcLOUW2nRLP0
- C5GCALmJy+3dbL9nxsDtWqIo0EJeQiPwosfi+9hJZTBdh6zlAJ5anJ13a7ygW6hO90NHXblrmpA
- J0UcRfdAun6YOMm7XyNVEjLVsA5g6uIkQF2FL3MhTPneap+TIoHmktOWcBYWPhKXsc3kPw54xwO
- suC7Q2mHURAdlAhDx5urAWeaExZ5R8anQ6Ni1C7SGtzYfVqhtWtwqTgVNBIF2Za1SCH4cR7JHk0
- kBzovEQqSd6BCO91FbzNCWqdG/sxQes/NhS5psx8I0qYsYT7QnyLN+wSyvmJrUm5WyIhnzROmjC
- TzESdG39Xcm74X9GGoCF/bv6eK1UCZ/zPUAlBz2lKCsyyElPe0iU+WXPD7YjCOz5ZDelspi3rPA
- o4PMqYwvoEDD1uQ==
+X-Developer-Signature: v=1; a=openpgp-sha256; l=3764; i=airlied@redhat.com;
+ h=from:subject:message-id; bh=ka3ygziyRuhVMXRhA0K76hyc4sYu3fFbU19MvP1iWxA=;
+ b=owEBbQKS/ZANAwAKAQx081l5xIa+AcsmYgBrINqsFKH4eVd2AZ2nDO1rctuhDrbCncTRX4ESo
+ B88ckUxYP6JAjMEAAEKAB0WIQQQptkdobBb0p9t66wMdPNZecSGvgUCayDarAAKCRAMdPNZecSG
+ vkfnD/9Mt7mDA644c2/EJQ1h57tKUuX1EszznbbfoYsAoQMbHx3Eok56QXjuCJO2fyXfqKrF8UH
+ ACja9BRhaxx5iyliqaGZDIg0/33r6RcY2Hyuk8EW5ECu2vNxSP6cabSTwgXOY8y3h3i+px9AEP9
+ L7POJxubpo5c68a8yiM6X5/q6X72LMp6W4gwKQPG3LzPQwMzIeSCSbEpZt2Nb/F+TPn0ESvRBLB
+ qeE+WubSXfAzYbyozJPdCC2LCv5mPiexL86bFfGw7TwwvlTNnvzo83YeyIZ4R0C9vLUWRi4wlcz
+ ZL3F18S1Uqx0mJTWYv4NzRB4bt0SqSi3zzwyvFlOspLycSL16oGtTpmx1xyOwnnPKZCwMszj9cV
+ 9MHw9ymYq66X9Lh5CLVFqs6qUIiF/FnN4WuavSPwm0cW6Y9zua1VyvabYwtv/UwgcLF23a8VJi/
+ NCf28pAB0qkecyxvEaUb4cKho0yjM+Rvz/UJeaDMxdTkdJqpnB+iKCr4lTVYKw2cXqhy92spdoS
+ ew86hnDiQQWGUT/NUghSutGcNxLrDSrehaxwkwC/qmm8Uo4y1SASTN/TSOG2TVtDM5VvozzUHQ3
+ RFVG+BERKJzeAcs6kVHSUW3LrWd3DLfdPSOFVESBgwwvsVhuxA5ubGC7Q1TfjAOiJWCVCk1yaPu
+ zSy7AjFKnRGX0og==
 X-Developer-Key: i=airlied@redhat.com; a=openpgp;
  fpr=10A6D91DA1B05BD29F6DEBAC0C74F35979C486BE
 X-Endpoint-Received: by B4 Relay for airlied@redhat.com/default with auth_id=1321
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-This adds a helper to wake over every runlist of the device,
-and return a combined list of engine classes. This is all
-static data from engine construction so doesn't require
-waking up the GPU or having an active channel.
+This adds a new interface to the sclass handling NVIF ioctl,
+where passing in NVIF_IOCTL_V0_SCLASS_TOKEN_DEVICE (-1) will
+not use an active channel and will probe all classes available
+on the device.
 
-This lets us build a total list of classes to give to userspace
-at probe time to avoid powering up a channel.
+This will enumerate all classes available (including video),
+and return them to userspace without waking up the GPU.
 
 Signed-off-by: Dave Airlie <airlied@redhat.com>
 ---
- drivers/gpu/drm/nouveau/include/nvkm/engine/fifo.h |  4 +
- drivers/gpu/drm/nouveau/nvkm/engine/fifo/base.c    | 86 ++++++++++++++++++++++
- 2 files changed, 90 insertions(+)
+ drivers/gpu/drm/nouveau/include/nvif/ioctl.h |  3 ++
+ drivers/gpu/drm/nouveau/nouveau_abi16.c      | 55 +++++++++++++++++++++-------
+ 2 files changed, 44 insertions(+), 14 deletions(-)
 
-diff --git a/drivers/gpu/drm/nouveau/include/nvkm/engine/fifo.h b/drivers/gpu/drm/nouveau/include/nvkm/engine/fifo.h
-index 96c16cfccf16..5107803367db 100644
---- a/drivers/gpu/drm/nouveau/include/nvkm/engine/fifo.h
-+++ b/drivers/gpu/drm/nouveau/include/nvkm/engine/fifo.h
-@@ -93,6 +93,10 @@ void nvkm_fifo_pause(struct nvkm_fifo *, unsigned long *);
- void nvkm_fifo_start(struct nvkm_fifo *, unsigned long *);
- bool nvkm_fifo_ctxsw_in_progress(struct nvkm_engine *);
+diff --git a/drivers/gpu/drm/nouveau/include/nvif/ioctl.h b/drivers/gpu/drm/nouveau/include/nvif/ioctl.h
+index 00015412cb3e..cb8191661d6c 100644
+--- a/drivers/gpu/drm/nouveau/include/nvif/ioctl.h
++++ b/drivers/gpu/drm/nouveau/include/nvif/ioctl.h
+@@ -40,6 +40,9 @@ struct nvif_ioctl_sclass_v0 {
+ 	} oclass[];
+ };
  
-+struct nvif_sclass;
++/* nvif_ioctl_v0::token value for NVIF_IOCTL_V0_SCLASS */
++#define NVIF_IOCTL_V0_SCLASS_TOKEN_DEVICE         (~0ULL)         /* device-wide object classes, plus all runlist engine classes */
 +
-+int nvkm_fifo_engine_sclass_get(struct nvkm_device *, struct nvif_sclass **);
-+
- int nv04_fifo_new(struct nvkm_device *, enum nvkm_subdev_type, int inst, struct nvkm_fifo **);
- int nv10_fifo_new(struct nvkm_device *, enum nvkm_subdev_type, int inst, struct nvkm_fifo **);
- int nv17_fifo_new(struct nvkm_device *, enum nvkm_subdev_type, int inst, struct nvkm_fifo **);
-diff --git a/drivers/gpu/drm/nouveau/nvkm/engine/fifo/base.c b/drivers/gpu/drm/nouveau/nvkm/engine/fifo/base.c
-index 9dd924694306..63e2913117ae 100644
---- a/drivers/gpu/drm/nouveau/nvkm/engine/fifo/base.c
-+++ b/drivers/gpu/drm/nouveau/nvkm/engine/fifo/base.c
-@@ -27,12 +27,15 @@
- #include "runl.h"
- #include "runq.h"
- 
-+#include <core/device.h>
- #include <core/gpuobj.h>
-+#include <core/oclass.h>
- #include <subdev/bar.h>
- #include <subdev/mc.h>
- #include <subdev/mmu.h>
- 
- #include <nvif/cl0080.h>
-+#include <nvif/object.h>
+ struct nvif_ioctl_new_v0 {
+ 	/* nvif_ioctl ... */
+ 	__u8  version;
+diff --git a/drivers/gpu/drm/nouveau/nouveau_abi16.c b/drivers/gpu/drm/nouveau/nouveau_abi16.c
+index edf867c1fdcb..e56ffcf9878a 100644
+--- a/drivers/gpu/drm/nouveau/nouveau_abi16.c
++++ b/drivers/gpu/drm/nouveau/nouveau_abi16.c
+@@ -29,6 +29,8 @@
+ #include <nvif/cl0002.h>
  #include <nvif/unpack.h>
  
- bool
-@@ -393,3 +396,86 @@ nvkm_fifo_new_(const struct nvkm_fifo_func *func, struct nvkm_device *device,
++#include <engine/fifo.h>
++
+ #include "nouveau_drv.h"
+ #include "nouveau_dma.h"
+ #include "nouveau_exec.h"
+@@ -843,9 +845,10 @@ static int
+ nouveau_abi16_ioctl_sclass(struct nouveau_abi16 *abi16, struct nvif_ioctl_v0 *ioctl, u32 argc)
+ {
+ 	struct nvif_ioctl_sclass_v0 *args;
+-	struct nouveau_abi16_chan *chan;
+-	struct nvif_sclass *sclass;
+-	int ret;
++	struct nouveau_abi16_chan *chan = NULL;
++	struct nouveau_drm *drm = abi16->cli->drm;
++	struct nvif_sclass *sclass, *esclass = NULL;
++	int ret, eret = 0;
  
- 	return nvkm_engine_ctor(&nvkm_fifo, device, type, inst, true, &fifo->engine);
- }
+ 	if (!ioctl->route || argc < sizeof(*args))
+ 		return -EINVAL;
+@@ -855,22 +858,46 @@ nouveau_abi16_ioctl_sclass(struct nouveau_abi16 *abi16, struct nvif_ioctl_v0 *io
+ 	if (argc != args->count * sizeof(args->oclass[0]))
+ 		return -EINVAL;
+ 
+-	chan = nouveau_abi16_chan(abi16, ioctl->token);
+-	if (!chan)
+-		return -EINVAL;
++	if (ioctl->token != NVIF_IOCTL_V0_SCLASS_TOKEN_DEVICE) {
++		chan = nouveau_abi16_chan(abi16, ioctl->token);
++		if (!chan)
++			return -EINVAL;
+ 
+-	ret = nvif_object_sclass_get(&chan->chan->user, &sclass);
+-	if (ret < 0)
+-		return ret;
++		ret = nvif_object_sclass_get(&chan->chan->user, &sclass);
++		if (ret < 0)
++			return ret;
++	} else {
++		ret = nvif_object_sclass_get(&drm->client.device.object, &sclass);
++		if (ret < 0)
++			return ret;
 +
-+static int
-+nvkm_fifo_engine_sclass_add(struct nvif_sclass **psclass, int *pcount,
-+			    const struct nvkm_sclass *sclass)
-+{
-+	struct nvif_sclass *ret;
-+
-+	ret = krealloc(*psclass, sizeof(**psclass) * (*pcount + 1), GFP_KERNEL);
-+	if (!ret)
-+		return -ENOMEM;
-+
-+	ret[*pcount].oclass = sclass->oclass;
-+	ret[*pcount].minver = sclass->minver;
-+	ret[*pcount].maxver = sclass->maxver;
-+
-+	*psclass = ret;
-+	(*pcount)++;
-+	return 0;
-+}
-+
-+/* Enumerate the object classes that can be instantiated on a channel,
-+ * across every runlist, without requiring a channel to exist.
-+ *
-+ * Everything walked here is static data (engine class tables are built
-+ * during engine construction, including on RM from static info), so it
-+ * is safe to call with the device runtime-suspended.
-+ *
-+ * The returned kmalloc()ed array (owned by the caller) may contain
-+ * duplicates, eg. one entry per CE instance for the copy class.
-+ */
-+int
-+nvkm_fifo_engine_sclass_get(struct nvkm_device *device, struct nvif_sclass **psclass)
-+{
-+	struct nvkm_engine *engine = nvkm_device_engine(device, NVKM_ENGINE_FIFO, 0);
-+	struct nvif_sclass *sclass = NULL;
-+	struct nvkm_fifo *fifo;
-+	struct nvkm_runl *runl;
-+	struct nvkm_engn *engn;
-+	int ret = 0, count = 0;
-+
-+	*psclass = NULL;
-+	if (!engine)
-+		return 0;
-+	fifo = nvkm_fifo(engine);
-+
-+	list_for_each_entry(runl, &fifo->runls, head) {
-+		nvkm_runl_foreach_engn(engn, runl) {
-+			const struct nvkm_engine_func *func = engn->engine->func;
-+
-+			if (func->fifo.sclass) {
-+				struct nvkm_oclass oclass;
-+
-+				for (int index = 0; ; index++) {
-+					memset(&oclass, 0x00, sizeof(oclass));
-+					oclass.engine = engn->engine;
-+
-+					func->fifo.sclass(&oclass, index);
-+					if (!oclass.base.oclass)
-+						break;
-+
-+					ret = nvkm_fifo_engine_sclass_add(&sclass, &count, &oclass.base);
-+					if (ret)
-+						break;
-+				}
-+			} else {
-+				for (int index = 0; func->sclass[index].oclass; index++) {
-+					ret = nvkm_fifo_engine_sclass_add(&sclass, &count,
-+									  &func->sclass[index]);
-+					if (ret)
-+						break;
-+				}
-+			}
-+
-+			if (ret) {
-+				kfree(sclass);
-+				return ret;
-+			}
++		/* The engine classes are served from static kernel data
++		 * (also on RM), so this is safe while suspended and with
++		 * an uninitialised client.
++		 */
++		eret = nvkm_fifo_engine_sclass_get(nvxx_device(drm), &esclass);
++		if (eret < 0) {
++			nvif_object_sclass_put(&sclass);
++			return eret;
 +		}
 +	}
 +
-+	*psclass = sclass;
-+	return count;
-+}
++	for (int i = 0; i < min_t(int, args->count, ret + eret); i++) {
++		const struct nvif_sclass *sc;
++
++		if (i < ret)
++			sc = &sclass[i];
++		else
++			sc = &esclass[i - ret];
+ 
+-	for (int i = 0; i < min_t(u8, args->count, ret); i++) {
+-		args->oclass[i].oclass = sclass[i].oclass;
+-		args->oclass[i].minver = sclass[i].minver;
+-		args->oclass[i].maxver = sclass[i].maxver;
++		args->oclass[i].oclass = sc->oclass;
++		args->oclass[i].minver = sc->minver;
++		args->oclass[i].maxver = sc->maxver;
+ 	}
+-	args->count = ret;
++	args->count = ret + eret;
+ 
+ 	nvif_object_sclass_put(&sclass);
++	kfree(esclass);
+ 	return 0;
+ }
+ 
 
 -- 
 2.56.1
