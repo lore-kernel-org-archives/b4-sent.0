@@ -1,91 +1,118 @@
-From: Suyuan Wang <shyckless@gmail.com>
-Date: Tue, 15 Dec 2026 15:23:09 +0000
-Subject: [PATCH v3] drm/amdgpu: unmap GART dma pages before free
+From: Serafin Leschke <serafin.leschke@hexagon.com>
+Date: Tue, 15 Dec 2026 17:01:32 +0100
+Subject: [PATCH wireless] wifi: iwlwifi: mvm: fall back to non-A-MSDU TSO
+ when no subframe fits
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261215-amdgpu-gart-unmap-v3-1-91da7fd2c7a0@gmail.com>
-X-B4-Tracking: v=1; b=H4sIAFxbIWsC/yXMQQ6DIBBA0auYWTsJYLXRqxgXKCMdE5GANE2Id
- 5e2y7f4P0OkwBRhqDIEenPkwxU0dQXLSztLyKYYlFCdVLJFvRvrE1odTkxu1x5X0XQ9PYV5tBJ
- K5wOt/Pk9x+nvmOaNlvM7guu6AQDmwwR1AAAA
-X-Change-ID: 20261215-amdgpu-gart-unmap-f0369e70d451
-To: alexander.deucher@amd.com, christian.koenig@amd.com
-Cc: airlied@gmail.com, dri-devel@lists.freedesktop.org, 
- linux-kernel@vger.kernel.org, michail.tatas@gmail.com, simona@ffwll.ch, 
- amd-gfx@lists.freedesktop.org
+Message-Id: <20261215-mvm-tso-zero-subframes-v1-1-4b472c8792f8@hexagon.com>
+X-B4-Tracking: v=1; b=H4sIAAAAAAAC/yWMwQrCMBAFf6Xs2QUTSUF/RTzE9kVXTCO7bRVL/
+ 92ox2GYWcigAqNDs5BiFpMyVHCbhrprHC5g6SuT3/rWeRc4z5lHK/yGFrbpnDRmGEff7vsQI3Y
+ hUY0fiiSv3/hIT1HcYUanv6nZDd34/dK6fgC+rRlIhAAAAA==
+X-Change-ID: 20261215-mvm-tso-zero-subframes-a269d5aae35f
+To: Miri Korenblit <miriam.rachel.korenblit@intel.com>
+Cc: linux-wireless@vger.kernel.org, stable@vger.kernel.org, 
+ Oliver Facklam <oliver.facklam@hexagon.com>, 
+ Markus Staeuble <markus.staeuble@hexagon.com>, 
+ Serafin Leschke <serafin.leschke@hexagon.com>
 X-Mailer: b4 0.15.2
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1797348189; l=2294;
- i=shyckless@gmail.com; s=default; h=from:subject:message-id;
- bh=0jln8F+jG3dOKkn2PvpC1x4As6vwZrm5zyM3QydEA30=;
- b=fiS8jgPulQmwch6FQ4AJWksE/q0GuohJh63VnCWXx9xJfJKYV9/QVL4x4h9jasLoBRNFH28sU
- KRDK/k0Eyr1DgXql1nzhd5xDTgy9ejsyiRLYICDgbgwj0mkpBNj3tN8
-X-Developer-Key: i=shyckless@gmail.com; a=ed25519;
- pk=pMtccVGiWES3bV+7YBFuBclkvq2n2HBHQ5azaBrK2lY=
-X-Endpoint-Received: by B4 Relay for shyckless@gmail.com/default with auth_id=1498
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1797350542; l=3992;
+ i=serafin.leschke@hexagon.com; s=default; h=from:subject:message-id;
+ bh=vt31vurqPrVUf/EagS/9Cc9bK3Xn3JnhP/DnF32giJw=;
+ b=MvE8f8VcWCd7O5mjY8gslqXCF/7wg0S2Q6hL5KNyrg1OhSYHqMgyhmfuKvw7cb5CvN5CKLvPg
+ EoNc1Mca7x/CHSSH4+vWCZz3ukSUg52JFauIahOWg70jQpBVQmxOXaR
+X-Developer-Key: i=serafin.leschke@hexagon.com; a=ed25519;
+ pk=VUhpFzaCzKoLmKI05mS/7hTnJQ1MvWRS12QCwPOpIxA=
+X-Endpoint-Received: by B4 Relay for serafin.leschke@hexagon.com/default with auth_id=1891
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-From: Michail Tatas <michail.tatas@gmail.com>
+iwl_mvm_tx_tso() computes how many TCP segments fit into one A-MSDU:
 
-amdgpu_gart_table_ram_alloc() maps the GART dma pages
-and neither the error path nor amdgpu_gart_table_ram_free()
-unmaps those pages before freeing them, which could leave
-the device writing to freed memory.
+	num_subframes = (max_amsdu_len + pad) / (subf_len + pad);
 
-Fix by unmapping the GART dma pages before freeing them.
+and iwl_tx_tso_segment() then segments the skb with a gso_size of
+num_subframes * mss.
 
-Fixes: c9a502e981a9 ("drm/amdgpu: Allocate GART table in RAM for AMD APU")
-Signed-off-by: Michail Tatas <michail.tatas@gmail.com>
-[Suyuan Wang: rebased, added the Fixes tag]
-Signed-off-by: Suyuan Wang <stevewong@hust.edu.cn>
+mvmsta->max_amsdu_len is checked for zero at the top of
+iwl_mvm_tx_tso() and read again in iwl_mvm_max_amsdu_size(). The TLC
+notification handler updates mvmsta->amsdu_enabled and
+mvmsta->max_amsdu_len without synchronisation against the TX path. If
+the firmware disables A-MSDU between the two reads, max_amsdu_len is 0
+and so is num_subframes.
+
+skb_gso_segment() is then called with a gso_size of 0. On a 6.8-based
+PREEMPT_RT kernel, skb_segment() never advanced and allocated segments
+until it failed with -ENOMEM, stalling the whole system for 40 to 70
+seconds with RCU stall reports.
+
+Send plain MPDUs in that case, through the same path used for TIDs
+without A-MSDU, as commit 92cee08dc4f0 ("wifi: iwlwifi: mld: fix TSO
+segmentation explosion when AMSDU is disabled") does for the mld
+driver.
+
+Fixes: 08f7d8b69aaf ("iwlwifi: mvm: bring back mvm GSO code")
+Cc: stable@vger.kernel.org
+Reported-by: Oliver Facklam <oliver.facklam@hexagon.com>
+Suggested-by: Markus Staeuble <markus.staeuble@hexagon.com>
+Signed-off-by: Serafin Leschke <serafin.leschke@hexagon.com>
 ---
-v2 was sent on 24 September and has had no reply. I am resending it
-rebased on the GART fix below, with a Fixes tag. Michail is still the
-author.
+Seen on Jetson AGX Thor and Orin systems with Intel AX210 (firmware
+86.fb5c9aeb.0) in station mode, running NVIDIA's 6.8.12-based
+PREEMPT_RT kernel. With the rate-control debug log and a kprobe trace
+enabled, one system froze 17 times in under four hours. Each freeze
+followed a TLC notification that set the A-MSDU size to 0 (395 such
+notifications that night). The trace shows iwl_mvm_max_amsdu_size()
+returning 0, and about 2 us later on the same thread
+iwl_mvm_tx_tso_segment() entered with num_subframes == 0. On 6.8 the
+WARN_ON_ONCE() on the skb_gso_segment() result then fired with
+-ENOMEM once the allocations failed; current trees return -ENOMEM
+without a warning.
 
-This applies on top of "drm/amdgpu: Unreserve the GART BO before
-freeing it on bind failure", which Alex has applied. That patch changes
-the code just before the error labels here.
+The double read is unchanged in current mvm, so wireless/main has the
+same window.
 
-Changes in v3:
-- Rebase on next-20261211 plus the patch above.
-- Add a Fixes tag.
+Unlike the mld fix, no WARN_ON_ONCE() is added: in mvm a zero result
+is reachable whenever the firmware disables A-MSDU while a TSO skb is
+being prepared, so it does not indicate a driver bug.
 
-Changes in v2:
-- Fixed a null dereference possibility based on review
-  from sashiko
+Reading mvmsta->max_amsdu_len only once would close the race, but
+would still rely on no non-zero limit ever being smaller than one
+subframe. The check covers both cases and leaves
+iwl_mvm_max_amsdu_size(), which rate control also calls, unchanged.
 
-v2: https://lore.kernel.org/all/arVDZbkfZbzfvKO4@michalis-linux/
-v1: https://lore.kernel.org/all/arKhDFCSoPDNYaxX@michalis-linux/
+Testing: compile-tested on wireless/main (arm64, W=1). The same change
+on the 6.8-based kernel has run on eight of our systems for one to seven
+days without an RCU stall. Four of them had logged RCU stalls in the
+weeks before. It has not been runtime-tested on wireless/main.
 
-Compile tested on x86_64 (W=1). This code is only used when the GART
-table is in system memory (gmc_v9_0 with real_vram_size == 0), and I
-don't have such a system.
+The analysis, the patch and this changelog were prepared with an AI
+coding assistant (Claude) working from our traces and the driver
+source; I reviewed the result and can answer for it.
 ---
- drivers/gpu/drm/amd/amdgpu/amdgpu_gart.c | 4 ++++
+ drivers/net/wireless/intel/iwlwifi/mvm/tx.c | 4 ++++
  1 file changed, 4 insertions(+)
 
-diff --git a/drivers/gpu/drm/amd/amdgpu/amdgpu_gart.c b/drivers/gpu/drm/amd/amdgpu/amdgpu_gart.c
-index c4c21dbbbdbf..116c646b86a8 100644
---- a/drivers/gpu/drm/amd/amdgpu/amdgpu_gart.c
-+++ b/drivers/gpu/drm/amd/amdgpu/amdgpu_gart.c
-@@ -209,6 +209,8 @@ int amdgpu_gart_table_ram_alloc(struct amdgpu_device *adev)
- error_resv:
- 	amdgpu_bo_unreserve(bo);
- error:
-+	dma_unmap_page(&adev->pdev->dev, dma_addr, adev->gart.table_size,
-+		       DMA_BIDIRECTIONAL);
- 	amdgpu_bo_unref(&bo);
- 	if (sg) {
- 		sg_free_table(sg);
-@@ -240,6 +242,8 @@ void amdgpu_gart_table_ram_free(struct amdgpu_device *adev)
- 		amdgpu_bo_unreserve(adev->gart.bo);
- 	}
- 	amdgpu_bo_unref(&adev->gart.bo);
-+	dma_unmap_page(&adev->pdev->dev, sg_dma_address(sg->sgl), adev->gart.table_size,
-+		       DMA_BIDIRECTIONAL);
- 	sg_free_table(sg);
- 	kfree(sg);
- 	p = virt_to_page(adev->gart.ptr);
+diff --git a/drivers/net/wireless/intel/iwlwifi/mvm/tx.c b/drivers/net/wireless/intel/iwlwifi/mvm/tx.c
+index d3c2fe830477..2f19d62d431f 100644
+--- a/drivers/net/wireless/intel/iwlwifi/mvm/tx.c
++++ b/drivers/net/wireless/intel/iwlwifi/mvm/tx.c
+@@ -962,6 +962,10 @@ static int iwl_mvm_tx_tso(struct iwl_mvm *mvm, struct sk_buff *skb,
+ 	 */
+ 	num_subframes = (max_amsdu_len + pad) / (subf_len + pad);
+ 
++	/* Limit smaller than one subframe, send without A-MSDU */
++	if (!num_subframes)
++		return iwl_tx_tso_segment(skb, 1, netdev_flags, mpdus_skb);
++
+ 	if (sta->max_amsdu_subframes &&
+ 	    num_subframes > sta->max_amsdu_subframes)
+ 		num_subframes = sta->max_amsdu_subframes;
 
+---
+base-commit: 08d0d57c8b4e3bb880f959d2ef94c67d4cce8a40
+change-id: 20261215-mvm-tso-zero-subframes-a269d5aae35f
 
+Best regards,
+--  
+Serafin Leschke <serafin.leschke@hexagon.com>
 
