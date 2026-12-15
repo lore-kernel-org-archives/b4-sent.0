@@ -1,96 +1,96 @@
-From: Zijie Zhao <zzjas98@gmail.com>
-Date: Mon, 14 Dec 2026 20:34:39 -0600
-Subject: [PATCH] leds: lp55xx: NUL-terminate the firmware before parsing it
+From: Miqi Zhang <tsubakui39@gmail.com>
+Subject: [PATCH v3 0/4] platform/x86: Support platform profiles on TIMI
+ A29R (TM2127)
+Date: Tue, 15 Dec 2026 10:37:49 +0800
+Message-Id: <20261215-huaqin-hqwi-tm2127-v3-0-f24c0525c877@gmail.com>
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
-Content-Transfer-Encoding: 7bit
-Message-Id: <20261214-kbug-l2421-v1-1-5f129dda9bdc@gmail.com>
-X-B4-Tracking: v=1; b=H4sIAD6nIGsC/6tWKk4tykwtVrJSqFYqSi3LLM7MzwNyDHUUlJIzE
- vPSU3UzU4B8JSMDIzNDI0MT3eyk0nTdHCMTI0PdtCRTY7NUMwtTMzNTJaCGgqLUtMwKsGHRsRB
- +cWlSVmpyCcgEpdpaACvMMhBuAAAA
-X-Change-ID: 20261214-kbug-l2421-fb536e685665
-To: Lee Jones <lee@kernel.org>, Pavel Machek <pavel@kernel.org>
-Cc: Griffin Kroah-Hartman <griffin@kroah.com>, 
- Bryan Wu <cooloney@gmail.com>, "Milo(Woogyom) Kim" <milo.kim@ti.com>, 
- linux-leds@vger.kernel.org, linux-kernel@vger.kernel.org, 
- Zijie Zhao <zzjas98@gmail.com>
-X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1797302079; l=2342;
- i=zzjas98@gmail.com; s=20261209; h=from:subject:message-id;
- bh=vZ1LzSDc1PXVYqcJ03EmIYMPSqyscCvP5+nXlC61F+E=;
- b=PUAQIPC2e94lOAkvRVZn1DsRS2G/lX5dMvLGHn9ZOnbHzVnfl/PgHRDQKlEiFoVaAygLHUUZT
- a9wW/2FqNBUD/8Kk6Q5sVJaxlNx3zMH6dwKoMsaCMYvVlKI+ps4wQvS
-X-Developer-Key: i=zzjas98@gmail.com; a=ed25519;
- pk=HjBxYGLAafapgD/ZkFAPuZPQft4Em3KsG+24pbfhdm4=
-X-Endpoint-Received: by B4 Relay for zzjas98@gmail.com/20261209 with auth_id=1816
+Content-Transfer-Encoding: 8bit
+X-B4-Tracking: v=1; b=H4sIAAAAAAAC/32Nyw6CMBQFf4V0bU0fgMWV/2FclN5KrxGQFlBD+
+ HcLblgYl5OcMzORYD3aQI7JRLwdMWDbRJC7hBinm8pShMhEMJFzwSV1g+6woa57Iu1rwcWBZml
+ hWAZWGW1JPD68veJrlZ4vXw5DebOmX0zLwmHoW/9eqyNfdn8DI6eM8lLyDBRACuWpqjXe96aty
+ RIYxVaR/lSIqMjSMgdQhVaSbRXzPH8APwZauQkBAAA=
+X-Change-ID: 20261213-huaqin-hqwi-tm2127-549c05de8cae
+To: Mingyou Chen <qby140326@gmail.com>, 
+ Ilya Gladyshev <ilya.gladyshev@linux.dev>, Hans de Goede <hansg@kernel.org>, 
+ =?utf-8?q?Ilpo_J=C3=A4rvinen?= <ilpo.jarvinen@linux.intel.com>, 
+ Guenter Roeck <linux@roeck-us.net>, Armin Wolf <W_Armin@gmx.de>, 
+ Jonathan Corbet <corbet@lwn.net>, Shuah Khan <skhan@linuxfoundation.org>, 
+ Randy Dunlap <rdunlap@infradead.org>
+Cc: platform-driver-x86@vger.kernel.org, linux-kernel@vger.kernel.org, 
+ linux-hwmon@vger.kernel.org, linux-doc@vger.kernel.org, 
+ Miqi Zhang <tsubakui39@gmail.com>
+X-Mailer: b4 0.15.2
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1797302377; l=2880;
+ i=tsubakui39@gmail.com; s=20261212; h=from:subject:message-id;
+ bh=Y8IGWb49mouo1wFjbImBndyP3tWNO+DUTKv5vU7WyB4=;
+ b=znz8dUhP1xbpA4YlD8ra6Bu3i5RVbEfV7I2rzVFUMST4voltZ//fHoMUaf7gZiN77j2wMlh4V
+ iUj0KDgdo+TDWdnMc4oyrRhju95dHIzAwDCuRjPl7E2mrGogJw2URAq
+X-Developer-Key: i=tsubakui39@gmail.com; a=ed25519;
+ pk=7zM5m4NvzHr0rwn6qxLwkStlbQSHVjPH3QS34kFPSQ4=
+X-Endpoint-Received: by B4 Relay for tsubakui39@gmail.com/20261212 with auth_id=1857
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-lp55xx_firmware_loaded_cb() passes fw->data to
-lp55xx_update_program_memory(), which parses it with sscanf(). The
-firmware buffer is fw->size bytes with no terminating NUL, so parsing
-the last byte of the program reads past the end of the buffer.
+On the TIMI A29R (board TM2127, BIOS RMATG5B2P0606), bitland-mifs-wmi
+registers a broken platform_profile provider and non-working hwmon
+sensors because the firmware echoes unsupported MIFS GET queries back
+unchanged. Profile switching is handled instead by the Huaqin HQWI WMI
+interface (method 9) and EC method FUNR(0x16), while Fn+K notifications
+still come through the shared MIFS event device.
 
-Parse a NUL-terminated copy of the firmware instead.
+This series skips echoed profile and hwmon queries in bitland-mifs-wmi,
+exports its event notifier chain, and adds a huaqin-hqwi-wmi driver for
+the platform profile interface.
 
-Found by a static analysis tool.
+Tested on this laptop on both AC and battery, including profile reads
+and writes, Fn+K notifications, Fn+Esc hotkeys, and s2idle
+suspend/resume (the EC keeps the selected profile across suspend, so no
+PM callbacks are needed).
 
-Fixes: 9ce7cb170f97 ("leds-lp5521: use generic firmware interface")
-Fixes: db6eaf8388a4 ("leds-lp5523: use generic firmware interface")
-Fixes: ff45262a85db ("leds: add new LP5562 LED driver")
-Fixes: 33b3a561f417 ("leds: support new LP8501 device - another LP55xx common")
-Signed-off-by: Zijie Zhao <zzjas98@gmail.com>
----
-The fix and the changelog were drafted with AI assistance (Claude Code),
-then reviewed by the submitter.
-
-Testing:
-- Compile-tested on x86_64 (allmodconfig, W=1):
-  drivers/leds/leds-lp55xx-common.o; no new warnings.
-- checkpatch.pl --strict: no errors or warnings.
----
- drivers/leds/leds-lp55xx-common.c | 9 ++++++++-
- 1 file changed, 8 insertions(+), 1 deletion(-)
-
-diff --git a/drivers/leds/leds-lp55xx-common.c b/drivers/leds/leds-lp55xx-common.c
-index e2c55ce5d92b..a3be76318681 100644
---- a/drivers/leds/leds-lp55xx-common.c
-+++ b/drivers/leds/leds-lp55xx-common.c
-@@ -244,6 +244,7 @@ void lp55xx_firmware_loaded_cb(struct lp55xx_chip *chip)
- 	const struct lp55xx_device_config *cfg = chip->cfg;
- 	const struct firmware *fw = chip->fw;
- 	int program_length;
-+	char *prog;
- 
- 	program_length = LP55xx_BYTES_PER_PAGE;
- 	if (cfg->pages_per_engine)
-@@ -259,6 +260,11 @@ void lp55xx_firmware_loaded_cb(struct lp55xx_chip *chip)
- 		return;
- 	}
- 
-+	/* The firmware data is not NUL-terminated, the parser needs a string */
-+	prog = kmemdup_nul(fw->data, fw->size, GFP_KERNEL);
-+	if (!prog)
-+		return;
-+
- 	/*
- 	 * Program memory sequence
- 	 *  1) set engine mode to "LOAD"
-@@ -266,7 +272,8 @@ void lp55xx_firmware_loaded_cb(struct lp55xx_chip *chip)
- 	 */
- 
- 	lp55xx_load_engine(chip);
--	lp55xx_update_program_memory(chip, fw->data, fw->size);
-+	lp55xx_update_program_memory(chip, prog, fw->size);
-+	kfree(prog);
- }
- EXPORT_SYMBOL_GPL(lp55xx_firmware_loaded_cb);
- 
+Parts of the initial analysis and drafting were done with AI tools;
+everything was reviewed and tested on hardware.
 
 ---
-base-commit: b59f5b4ad729d93bdee9fb7fdad39427241c7e92
-change-id: 20261214-kbug-l2421-fb536e685665
+Changes in v3:
+- Split the length check and memcmp() in bitland_mifs_query_echoed()
+  (Ilpo Järvinen).
+- Add an IS_REACHABLE(CONFIG_BITLAND_MIFS_WMI) stub for
+  devm_bitland_mifs_register_notifier() in bitland-mifs-wmi.h
+  (Mingyou Chen).
+- Move the hqwi_get_mode() call out of the declaration in
+  hqwi_profile_get() (Ilpo Järvinen).
+- Store dev_get_drvdata() in a local variable in hqwi_profile_get() and
+  hqwi_profile_set() (Ilpo Järvinen).
+- Link to v2: https://patch.msgid.link/20261214-huaqin-hqwi-tm2127-v2-0-54b6dd89a830@gmail.com
+
+Changes in v2:
+- Use real name for author, MAINTAINERS, and Signed-off-by tags.
+- Drop the separate mifs-wmi-events module and export
+  devm_bitland_mifs_register_notifier() directly from bitland-mifs-wmi
+  instead, as suggested by Mingyou Chen.
+- Add Mingyou Chen's Reviewed-by tags to patches 1 and 2.
+- Link to v1: https://patch.msgid.link/20261213-huaqin-hqwi-tm2127-v1-0-1b315d8dd4db@gmail.com
+
+---
+Miqi Zhang (4):
+      platform/x86: bitland-mifs-wmi: Skip platform profile on echoed GET
+      platform/x86: bitland-mifs-wmi: Skip echoed hwmon queries
+      platform/x86: bitland-mifs-wmi: Export notifier registration
+      platform/x86: Add Huaqin HQWI platform profile driver
+
+ Documentation/wmi/devices/huaqin-hqwi-wmi.rst |  76 ++++++++++
+ MAINTAINERS                                   |   9 +-
+ drivers/platform/x86/Kconfig                  |  14 ++
+ drivers/platform/x86/Makefile                 |   1 +
+ drivers/platform/x86/bitland-mifs-wmi.c       | 184 +++++++++++++++-------
+ drivers/platform/x86/bitland-mifs-wmi.h       |  33 ++++
+ drivers/platform/x86/huaqin-hqwi-wmi.c        | 211 ++++++++++++++++++++++++++
+ 7 files changed, 474 insertions(+), 54 deletions(-)
+---
+base-commit: 651456dcd86b1c066076ab895490e8557e2dcf9e
+change-id: 20261213-huaqin-hqwi-tm2127-549c05de8cae
 
 Best regards,
 --  
-Zijie Zhao <zzjas98@gmail.com>
+Miqi Zhang <tsubakui39@gmail.com>
 
