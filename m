@@ -1,100 +1,116 @@
-From: Suyuan Wang <shyckless@gmail.com>
-Date: Tue, 15 Dec 2026 14:29:17 +0000
-Subject: [PATCH v4] clk: mvebu: ap-cpu: fix missing clk_put() in
- ap_cpu_clock_probe()
+From: Ronald Claveau <linux-kernel-dev@aliel.fr>
+Subject: [PATCH v6 0/3] Add T7 PWM bus clock support
+Date: Tue, 15 Dec 2026 15:45:44 +0100
+Message-Id: <20261215-add-t7-sys-pwm-clk-v6-0-1424cd414ba5@aliel.fr>
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261215-apcpu-clk-v4-1-ad083315be06@gmail.com>
-X-B4-Tracking: v=1; b=H4sIAL1OIWsC/yXM0QpAMBSA4VfRubayhZZXkYs5Dg5ibUhp7264/
- Orvv8GTY/JQJTc4OtnztkbkaQI4mnUgwV00qEyVUslCGIv2ELjMAnWudCezlnoDsbeOer6+V93
- 89kc7Ee7vAEJ4AF6BawNtAAAA
-X-Change-ID: 20261215-apcpu-clk-c8428d10befa
-To: sboyd@kernel.org, bmasney@redhat.com
-Cc: grandmaster@al2klimov.de, jbrunet@baylibre.com, andrew@lunn.ch, 
- sebastian.hesselbarth@gmail.com, linux-clk@vger.kernel.org, 
- gregory.clement@bootlin.com, linux-arm-kernel@lists.infradead.org, 
- vulab@iscas.ac.cn, linux-kernel@vger.kernel.org
-X-Mailer: b4 0.15.2
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1797344957; l=2880;
- i=shyckless@gmail.com; s=default; h=from:subject:message-id;
- bh=FSZAJdl54QXdKP0X/sKXlldG3RLyW9U2hgA+TceRl/Y=;
- b=lx7X/tzr3efCkNGu4ffq4Y64Zfgbp7C3Hnc6D+vy0au565o7Ebu4tcVNAzElaerICNxDAoIlK
- 3MEAmq0ELehCxrnmvhMUamNgnL1DKv9cpfwlFBw/T78p4b1kbiw5rug
-X-Developer-Key: i=shyckless@gmail.com; a=ed25519;
- pk=pMtccVGiWES3bV+7YBFuBclkvq2n2HBHQ5azaBrK2lY=
-X-Endpoint-Received: by B4 Relay for shyckless@gmail.com/default with auth_id=1498
+X-B4-Tracking: v=1; b=H4sIAJhSIWsC/33QwWrDMAyA4VcpPs9DUuzE6WnvMXawI3k1y9pil
+ 2yl5N3n9rCFEHb8BfoEuqkiOUlR+91NZZlSSadjjfZpp4aDP76LTlxbEVALPRntmfWl0+Va9Pn
+ rUw/jh44gMToMIoSqLp6zxPT9QF/fah9SuZzy9XFjwvv0X25CDRps6FFcF8H3L35MMj7HrO7aR
+ EvBbgpUhUiNJwodejushGYpdJtCUwV03LY+iDeMK8H8CgiAm4KpghOmgAIDR1kJ9k8g3P6DrUJ
+ HCI6lYTZLYZ7nH3e+OBu7AQAA
+X-Change-ID: 20260924-add-t7-sys-pwm-clk-f0eff81bee21
+To: =?utf-8?q?Uwe_Kleine-K=C3=B6nig?= <ukleinek@kernel.org>, 
+ Rob Herring <robh@kernel.org>, Krzysztof Kozlowski <krzk+dt@kernel.org>, 
+ Conor Dooley <conor+dt@kernel.org>, Heiner Kallweit <hkallweit1@gmail.com>, 
+ Neil Armstrong <neil.armstrong@linaro.org>, 
+ Kevin Hilman <khilman@baylibre.com>, Jerome Brunet <jbrunet@baylibre.com>, 
+ Martin Blumenstingl <martin.blumenstingl@googlemail.com>
+Cc: linux-pwm@vger.kernel.org, devicetree@vger.kernel.org, 
+ linux-arm-kernel@lists.infradead.org, linux-amlogic@lists.infradead.org, 
+ Ronald Claveau <linux-kernel-dev@aliel.fr>, 
+ Conor Dooley <conor.dooley@microchip.com>
+X-Mailer: b4 0.16.0
+X-Developer-Signature: v=1; a=openpgp-sha256; l=3618;
+ i=linux-kernel-dev@aliel.fr; h=from:subject:message-id;
+ bh=/3mKik8d0MkBBitBcruQ4LGN+TSEwAwM21HbT/QF9DE=;
+ b=owGbwMvMwCWm1SvKXP3cUInxtFoSQ7Zi0IqITVfYf7hbn9vrbpzuErrjiZNzSfr6X08FmHccX
+ Ddrcf3xjlIWBjEuBlkxRZb+uZYn3l0+eubrHvUUmDmsTCBDGLg4BWAiPDUM/xN+5BdXiP1Wzpsj
+ n+Q+44Ku9znfuX8865RvLQ9zOPrLPZjhD6cB2/ZJYvwNC5ue/nPqK3UNEHJ//fronze/dZ5oH9q
+ Wxw0A
+X-Developer-Key: i=linux-kernel-dev@aliel.fr; a=openpgp;
+ fpr=DFD863F61375BF917F0012173953305EF1D0EC3E
+X-Endpoint-Received: by B4 Relay for linux-kernel-dev@aliel.fr/default with auth_id=744
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-From: Wentao Liang <vulab@iscas.ac.cn>
+The PWM controllers on the Amlogic S4 SoC have a system clock that
+controls access to the controller, in addition to the two input
+clocks of channels A and B. The A1,C3,T7 which fallback to S4 have
+this third clock too.
 
-The function ap_cpu_clock_probe() calls of_clk_get() to obtain a
-reference to the parent clock for each CPU cluster, but it never
-releases it with clk_put().  The returned clk is used only to read
-the parent's name via __clk_get_name(), and the reference is leaked
-on every successful cluster initialization as well as on the error
-path when devm_clk_hw_register() fails.
+It is currently not described in the device tree, so it is neither
+referenced nor enabled by the driver.
 
-Rather than adding clk_put() calls, replace the of_clk_get() +
-__clk_get_name() pattern with of_clk_get_parent_name(), which is
-the intended API for this use case and handles the reference
-counting internally.  This matches the pattern already used by the
-sibling drivers clk-cpu.c and clk-corediv.c.
+This series adds support for it:
 
-Fixes: f756e362d938 ("clk: mvebu: add CPU clock driver for Armada 7K/8K")
-Signed-off-by: Wentao Liang <vulab@iscas.ac.cn>
-Reviewed-by: Brian Masney <bmasney@redhat.com>
-[Suyuan Wang: rebased on next-20261211, no functional change]
-Signed-off-by: Suyuan Wang <stevewong@hust.edu.cn>
+  - patch 1 extends the binding with a third "bus" clock for
+    amlogic,meson-s4-pwm, and makes clock-names required for it;
+  - patch 2 makes the driver get and enable the optional "bus"
+    clock, leaving existing DTS' unaffected;
+  - patch 3 describes the system clock in the A1-C3-S4-T7
+    device tree for all the PWM controllers.
+
+`dt_binding_check DT_SCHEMA_FILES=pwm-amlogic.yaml` test is ok
+
+W=1 dt_binding_check DT_SCHEMA_FILES=pwm-amlogic.yaml
+  SCHEMA  Documentation/devicetree/bindings/processed-schema.json
+  CHKDT   /home/rony/CLionProjects/linux-khadas/Documentation/devicetree/bindings
+  LINT    /home/rony/CLionProjects/linux-khadas/Documentation/devicetree/bindings
+  STYLE   /home/rony/CLionProjects/linux-khadas/Documentation/devicetree/bindings
+  DTEX    Documentation/devicetree/bindings/pwm/pwm-amlogic.example.dts
+  DTC [C] Documentation/devicetree/bindings/pwm/pwm-amlogic.example.dtb
+
+Process finished with exit code 0
+
+Signed-off-by: Ronald Claveau <linux-kernel-dev@aliel.fr>
+
 ---
-Brian asked for a version that applies upstream on 29 June, and I have
-not seen one since, so I am sending it. Wentao is still the author.
+Changes in v6:
+- Patch 2: Handle "bus" clock at any position in clock-names, acquired
+           once. (Sashiko)
+- Link to v5: https://patch.msgid.link/20261214-add-t7-sys-pwm-clk-v5-0-72108de3dd4e@aliel.fr
 
-v4: Rebase on next-20261211. The code change is the same as in v3, so I
-    kept Brian's Reviewed-by.
-v3: Replace incorrect Fixes tag.
-v2: Replace of_clk_get() + __clk_get_name() with of_clk_get_parent_name()
-    as suggested by Brian Masney, instead of adding clk_put() calls.
+Changes in v5:
+- Rebase onto next-20261201
+- Patch 2: Manage "bus" clk retrieval with recently added
+  devm_clk_bulk_get_all(). Uwe's feedback.
+- Link to v4: https://patch.msgid.link/20261001-add-t7-sys-pwm-clk-v4-0-8ed2b1e0cdfe@aliel.fr
 
-v3: https://lore.kernel.org/all/20260617014126.1716291-1-vulab@iscas.ac.cn/
+Changes in v4:
+- PATCH 1-2-3: Replace clock name "core" to "bus". Thanks to Chuan's feedback.
+- PATCH 1: Remove unnecessary duplicated example. Thanks to Conor's feedback.
+- Link to v3: https://lore.kernel.org/r/20260927-add-t7-sys-pwm-clk-v3-0-18d66abea4d1@aliel.fr
 
-Alexander Klimov sent a clk_put() version of the same fix in May:
-https://lore.kernel.org/all/20260526184105.18962-1-grandmaster@al2klimov.de/
+Changes in v3:
+- PATCH 1: Require the third clock for S4 and all SoC which fallback to it.
+- PATCH 3: Add the third clock to A1, C3 and S4.
+- Link to v2: https://lore.kernel.org/r/20260925-add-t7-sys-pwm-clk-v2-0-f23a22b71a5c@aliel.fr
 
-Compile tested on arm64 (W=1). I don't have the hardware.
+Changes in v2:
+- PATCH 1: Permits to use "core" clock on S4 SoC and all the ones that fallback to it.
+           Rename "clk_a" and "clk_b" to "channel-a" and "channel-b". Thx to Conor's feedback.
+- PATCH 3: Rename channel clock-names as done on patch 1.
+- Link to v1: https://lore.kernel.org/r/20260924-add-t7-sys-pwm-clk-v1-0-05b91e87f0a9@aliel.fr
+
 ---
- drivers/clk/mvebu/ap-cpu-clk.c | 8 +++-----
- 1 file changed, 3 insertions(+), 5 deletions(-)
+Ronald Claveau (3):
+      dt-bindings: pwm: amlogic: Add bus clock for S4 like
+      pwm: meson: Add optional bus clock for S4 PWM
+      arm64: dts: amlogic: a1-c3-s4-t7: Add bus clock to PWM controller nodes
 
-diff --git a/drivers/clk/mvebu/ap-cpu-clk.c b/drivers/clk/mvebu/ap-cpu-clk.c
-index 467ecbb1a84f..ab7dd2e5ae54 100644
---- a/drivers/clk/mvebu/ap-cpu-clk.c
-+++ b/drivers/clk/mvebu/ap-cpu-clk.c
-@@ -287,7 +287,6 @@ static int ap_cpu_clock_probe(struct platform_device *pdev)
- 		char *clk_name = "cpu-cluster-0";
- 		struct clk_init_data init = {};
- 		const char *parent_name;
--		struct clk *parent;
- 		u64 cpu;
- 
- 		cpu = of_get_cpu_hwid(dn, 0);
-@@ -303,13 +302,12 @@ static int ap_cpu_clock_probe(struct platform_device *pdev)
- 		if (ap_cpu_data->hws[cluster_index])
- 			continue;
- 
--		parent = of_clk_get(np, cluster_index);
--		if (IS_ERR(parent)) {
--			dev_err(dev, "Could not get the clock parent\n");
-+		parent_name = of_clk_get_parent_name(np, cluster_index);
-+		if (!parent_name) {
-+			dev_err(dev, "Could not get the clock parent name\n");
- 			of_node_put(dn);
- 			return -EINVAL;
- 		}
--		parent_name =  __clk_get_name(parent);
- 		clk_name[12] += cluster_index;
- 		ap_cpu_clk[cluster_index].clk_name =
- 			ap_cp_unique_name(dev, np->parent, clk_name);
+ .../devicetree/bindings/pwm/pwm-amlogic.yaml       | 13 +++++--
+ arch/arm64/boot/dts/amlogic/amlogic-c3.dtsi        | 28 +++++++++++----
+ arch/arm64/boot/dts/amlogic/amlogic-t7.dtsi        | 28 +++++++++++----
+ arch/arm64/boot/dts/amlogic/meson-a1.dtsi          | 12 +++++--
+ arch/arm64/boot/dts/amlogic/meson-s4.dtsi          | 20 ++++++++---
+ drivers/pwm/pwm-meson.c                            | 40 +++++++++++++++++-----
+ 6 files changed, 108 insertions(+), 33 deletions(-)
+---
+base-commit: d138596e9f822033490b2e577ec2ea64f2aa246c
+change-id: 20260924-add-t7-sys-pwm-clk-f0eff81bee21
 
-
+Best regards,
+--  
+Ronald Claveau <linux-kernel-dev@aliel.fr>
 
