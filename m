@@ -1,84 +1,58 @@
-From: Anatoliy Oleinikov <admin@wizle.tech>
-Date: Tue, 15 Dec 2026 04:35:21 +0000
-Subject: [PATCH net] net: bridge: switchdev: replay all MDB deletions of a
- leaving port
+From: Maoyi Xie <maoyixie.tju@gmail.com>
+Subject: [PATCH mt76 0/2] wifi: mt76: mt7921: check the length of two
+ firmware events
+Date: Tue, 15 Dec 2026 13:10:16 +0800
+Message-Id: <20261215-mt7921-event-len-v1-0-6e0a5dcb5277@gmail.com>
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261215-mdb-del-replay-v1-1-70a5b248b604@wizle.tech>
-X-B4-Tracking: v=1; b=H4sIAIjDIGsC/yWM0QrCMBAEf6XcswcmkIr+iviQa7b2pI0laUUp/
- XcTfZxhdjfKSIpMl2ajhJdmfcYC5tBQN/h4B2soTPZoW2ON4ykIB4ycMI/+wycn5945CS0MldG
- c0Ov7d3iliIVuf5lXeaBb6lXNxGewJB+7oaoS8uQ10r5/AfFqeX+SAAAA
-X-Change-ID: 20261215-mdb-del-replay-75b9f55bd6e1
-To: Nikolay Aleksandrov <razor@blackwall.org>, 
- Ido Schimmel <idosch@nvidia.com>, "David S. Miller" <davem@davemloft.net>, 
- Eric Dumazet <edumazet@kernel.org>, Jakub Kicinski <kuba@kernel.org>, 
- Paolo Abeni <pabeni@redhat.com>, Willem de Bruijn <willemb@google.com>, 
- Simon Horman <horms@kernel.org>, Florian Fainelli <f.fainelli@gmail.com>, 
- Vladimir Oltean <vladimir.oltean@nxp.com>
-Cc: bridge@lists.linux.dev, netdev@vger.kernel.org, 
- Anatoliy Oleinikov <admin@wizle.tech>
-X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1797309321; l=2141;
- i=admin@wizle.tech; s=20261202; h=from:subject:message-id;
- bh=zPgVoQVfPf0PLL7cY3LxbXnNSbqo91VVkWZZdXx+Azc=;
- b=wFZ2YixuJblyopWroLW0oFfPAl4Uz7fRkW+R2/TtmZbqWbgyLtGUEmMLkq5QY1F6+yK2MWr8N
- Y0yKxKX498vBTP+bCEkU7u/bbUAYXDQDaagIpv5CvqYUCpqhAl8PPVt
-X-Developer-Key: i=admin@wizle.tech; a=ed25519;
- pk=hbyYTn3b70/Mc+SQK74Eisxf7NdLpEDQYKQqi8345mA=
-X-Endpoint-Received: by B4 Relay for admin@wizle.tech/20261202 with auth_id=1720
+X-B4-Tracking: v=1; b=H4sIALjLIGsC/2WMwQrCMBBEf6Xs2YUmhRb9FfGwiRMb0SjZWITSf
+ zfRo8eZefNWUuQIpUO3UsYSNT5SDWbXkZ8lXcDxXDPZ3o7GmoHvZdpbw1iQCt+Q2AcRmUyPMHi
+ qt2dGiO+v8kiVHun0a/XlrvCl2RrnRMEuS/Jzq/68badt+wCdgGvpogAAAA==
+X-Change-ID: 20261213-mt7921-event-len-cfaaa710ef3c
+To: Felix Fietkau <nbd@nbd.name>, Ryder Lee <ryder.lee@mediatek.com>, 
+ Lorenzo Bianconi <lorenzo@kernel.org>
+Cc: Sean Wang <sean.wang@mediatek.com>, 
+ Shayne Chen <shayne.chen@mediatek.com>, linux-wireless@vger.kernel.org, 
+ linux-mediatek@lists.infradead.org, linux-arm-kernel@lists.infradead.org, 
+ AngeloGioacchino Del Regno <angelogioacchino.delregno@collabora.com>, 
+ Matthias Brugger <matthias.bgg@gmail.com>, 
+ Maoyi Xie <maoyixie.tju@gmail.com>
+X-Mailer: b4 0.15.2
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1797311417; l=1003;
+ i=maoyixie.tju@gmail.com; s=20261205; h=from:subject:message-id;
+ bh=3AVKiFBzo5Ndh+9hcW6xe+DVfUhXlM79qTbY+eijQGM=;
+ b=Mgr3swel/Odm8e2ogeIQYU5SqKF78QUvCz58bVTJJ0Nwh8gxYgGm1izqmxtn2aZO6NCq0iQju
+ dwUGbtS4k74DUwSATbFrtlO3LA9vMOzI1kf9A/rsWLTHEdtWoHqxzcz
+X-Developer-Key: i=maoyixie.tju@gmail.com; a=ed25519;
+ pk=ydzJ0f1uQvj5L6EhJ06HNQgqdJc9AbK3VpVFt+TW8R8=
+X-Endpoint-Received: by B4 Relay for maoyixie.tju@gmail.com/20261205 with auth_id=1755
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-When a port stops offloading a bridge, br_switchdev_mdb_replay()
-replays the deletion of the port's MDB entries and stops at the first
-one that fails. The entries after it stay with the driver, and nothing
-deletes them later.
+Two mt7921 firmware event handlers read past the end of a short event.
+The patches are independent.
 
-A deletion has nothing to roll back, and the caller ignores the result
-of the deletion replay. Go on with the other deletions after a failure.
+Patch 1 fixes a bug found with a CodeQL-based static analysis tool that
+we are developing. I noticed the bug in patch 2 during an LLM-assisted
+review of another report from that tool. Each case was reproduced in a
+userspace harness under AddressSanitizer. Not tested on hardware.
+Compile-tested with W=1 on the mt76 tree.
 
-Tested on dsa_loop, given test-only MDB operations whose first deletion
-fails, with three permanent groups on a port and the port then leaving
-the bridge: before, the driver got one deletion for the port and none
-for the host entries of the CPU port; with this, all three for the port
-and both for the CPU port.
-
-The change, this message and the test were written with an AI coding
-assistant (Claude Opus 5.5), which also ran the test.
-
-Fixes: 7e8c18586daf ("net: bridge: allow the switchdev replay functions to be called for deletion")
-Signed-off-by: Anatoliy Oleinikov <admin@wizle.tech>
----
-Split out of "net: bridge, dsa: pair the MDB additions and deletions" v2,
-as Nikolay asked in its review:
-https://lore.kernel.org/r/f3c31a1f-b250-47a3-94c4-370bbb49277c@blackwall.org
-
-Unlike v2 of that series, the MDB is still not replayed with multicast
-snooping disabled; that part goes back to the series.
----
- net/bridge/br_switchdev.c | 3 ++-
- 1 file changed, 2 insertions(+), 1 deletion(-)
-
-diff --git a/net/bridge/br_switchdev.c b/net/bridge/br_switchdev.c
-index 10f3aea6a1f8..40465d4a800a 100644
---- a/net/bridge/br_switchdev.c
-+++ b/net/bridge/br_switchdev.c
-@@ -767,7 +767,8 @@ br_switchdev_mdb_replay(struct net_device *br_dev, struct net_device *dev,
- 		err = br_switchdev_mdb_replay_one(nb, dev,
- 						  SWITCHDEV_OBJ_PORT_MDB(obj),
- 						  action, ctx, extack);
--		if (err == -EOPNOTSUPP)
-+		/* A deletion has nothing to roll back: go on with the others */
-+		if (err == -EOPNOTSUPP || !adding)
- 			err = 0;
- 		if (err)
- 			goto out_free_mdb;
+I used an LLM to help write the harnesses and these patches.
 
 ---
-base-commit: 548a0565220f0d095aa203f03f0c84dd33f5cebc
-change-id: 20261215-mdb-del-replay-75b9f55bd6e1
+Maoyi Xie (2):
+      wifi: mt76: mt7921: check each TX free entry against the event length
+      wifi: mt76: mt7921: validate scan done event length
+
+ drivers/net/wireless/mediatek/mt76/mt7921/mac.c  | 7 ++++++-
+ drivers/net/wireless/mediatek/mt76/mt7921/main.c | 7 ++++---
+ 2 files changed, 10 insertions(+), 4 deletions(-)
+---
+base-commit: 7213ecd92918a5624ace604ea462e68821a5975b
+change-id: 20261213-mt7921-event-len-cfaaa710ef3c
 
 Best regards,
---  
-Anatoliy Oleinikov <admin@wizle.tech>
+-- 
+Maoyi Xie <maoyixie.tju@gmail.com>
 
