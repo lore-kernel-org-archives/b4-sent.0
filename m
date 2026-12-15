@@ -1,193 +1,87 @@
-From: Alvin Sun <alvin.sun@linux.dev>
-Date: Tue, 15 Dec 2026 07:47:52 +0800
-Subject: [PATCH v8 9/9] drm/tyr: add BO-related ioctls
+From: Petr Hodina <petr.hodina@protonmail.com>
+Date: Tue, 15 Dec 2026 01:03:24 +0100
+Subject: [PATCH] boot: pxe_utils: fail when the append line is truncated
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261215-tyr-ioctls-v8-9-d37cfdea70e6@linux.dev>
-References: <20261215-tyr-ioctls-v8-0-d37cfdea70e6@linux.dev>
-In-Reply-To: <20261215-tyr-ioctls-v8-0-d37cfdea70e6@linux.dev>
-To: Miguel Ojeda <ojeda@kernel.org>, Boqun Feng <boqun@kernel.org>, 
- Gary Guo <gary@garyguo.net>, 
- =?utf-8?q?Bj=C3=B6rn_Roy_Baron?= <bjorn3_gh@protonmail.com>, 
- Benno Lossin <lossin@kernel.org>, Andreas Hindborg <a.hindborg@kernel.org>, 
- Alice Ryhl <aliceryhl@google.com>, Trevor Gross <tmgross@umich.edu>, 
- Danilo Krummrich <dakr@kernel.org>, 
- Daniel Almeida <daniel.almeida@collabora.com>, 
- Tamir Duberstein <tamird@kernel.org>, 
- Alexandre Courbot <acourbot@nvidia.com>, 
- =?utf-8?q?Onur_=C3=96zkan?= <work@onurozkan.dev>, 
- Lyude Paul <lyude@redhat.com>, David Airlie <airlied@gmail.com>, 
- Simona Vetter <simona@ffwll.ch>
-Cc: Sami Tolvanen <samitolvanen@google.com>, rust-for-linux@vger.kernel.org, 
- dri-devel@lists.freedesktop.org, Ke Sun <sunke@kylinos.cn>, 
- Alvin Sun <alvin.sun@linux.dev>
-X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1797292803; l=5790;
- i=alvin.sun@linux.dev; s=20260317; h=from:subject:message-id;
- bh=bT7QSLMnpGbrMa7YGwzf9oZTwk0HZ0kSTomQ3Ef1mj8=;
- b=s5O456vWTrjZ0PVpyuce/LBGNRshxan9MxcbMYR1m1vS+wtbd3+Ou3WG589US7h5jiNZVlz3M
- Ti8w8psw/fIDxWvniUFUMLWlULIrlGo23nILrgYpZF+oqrPcS85u2aD
-X-Developer-Key: i=alvin.sun@linux.dev; a=ed25519;
- pk=CHcwQp8GSoj25V/L1ZWNSQjWp9eSIb0s9LKr0Nm3WuE=
-X-Endpoint-Received: by B4 Relay for alvin.sun@linux.dev/20260317 with auth_id=684
+Message-Id: <20261215-b4-pxe-append-size-v1-1-82a2df1fa5ac@protonmail.com>
+X-B4-Tracking: v=1; b=H4sIAAAAAAAC/yXMQQ6CMBBG4auQWTsJLQ1Br2JcQPsDw6I2HTUEw
+ t2puvwW7+2kyAKlW7VTxkdUnrHAXCrycx8nsIRisrVtjTWOB8dpBfcpIQZW2cDXbmwb3zkfXEM
+ lTBmjrL/p/fG3vocF/vU90XGcGFxcAXYAAAA=
+X-Change-ID: 20261214-b4-pxe-append-size-98f63c84cd43
+To: u-boot@lists.u-boot-project.org
+Cc: Tom Rini <trini@konsulko.com>, Simon Glass <sjg@chromium.org>, 
+ Mattijs Korpershoek <mkorpershoek@kernel.org>, Petr Pavlata <petr@acrux.cz>, 
+ David Heidelberg <david@ixit.cz>, Alexey Charkov <alchark@flipper.net>, 
+ Suraj Kakade <suraj.hanumantkakade@amd.com>, 
+ Petr Hodina <petr.hodina@protonmail.com>
+X-Mailer: b4 0.15.2
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1797293010; l=1896;
+ i=petr.hodina@protonmail.com; s=20260107; h=from:subject:message-id;
+ bh=HnRpbI90Tn/pmoUaD43PW4gzMZ4oj/qJ9DdI3gKOpbI=;
+ b=5Vd7ByN2yf1yGNatBV4Iq6GC4Xnwa5lWyov6EDonNSUlH6MR5Q3ppsZshIAvjnzTduyQyO/J6
+ r/C0TjkVfKjD5yo/0HSW/G09rwhOTIZYWMT5l61C7fWCp3aAvGhYMLV
+X-Developer-Key: i=petr.hodina@protonmail.com; a=ed25519;
+ pk=3QaVc6AaAu1IsyyH86+LIOOFhD7kCws8Xhe+wwyE7Bg=
+X-Endpoint-Received: by B4 Relay for petr.hodina@protonmail.com/20260107 with auth_id=594
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-Userspace cannot allocate a BO: Tyr creates them only for firmware
-sections and the root object of each VM.
+cli_simple_process_macros() reports -ENOSPC when the expansion does not fit
+the buffer.
 
-Add the two Panthor BO ioctls for allocation and CPU mapping:
+Check the result and refuse to boot the label instead.
 
-- BO_CREATE allocates a BO, rounding the requested size up to
-  PAGE_SIZE, and returns a handle and the allocated size.
-- BO_MMAP_OFFSET returns the offset that mmap() expects for a handle.
-
-BO_CREATE rejects NO_MMAP combined with WB_MMAP, and returns
-EOPNOTSUPP for a non-zero exclusive_vm_id. BO_MMAP_OFFSET rejects
-NO_MMAP BOs.
-
-Co-developed-by: Sami Tolvanen <samitolvanen@google.com>
-Signed-off-by: Sami Tolvanen <samitolvanen@google.com>
-Signed-off-by: Alvin Sun <alvin.sun@linux.dev>
+Signed-off-by: Petr Hodina <petr.hodina@protonmail.com>
 ---
- drivers/gpu/drm/tyr/driver.rs |  2 +
- drivers/gpu/drm/tyr/file.rs   | 88 +++++++++++++++++++++++++++++++++++++++++++
- drivers/gpu/drm/tyr/gem.rs    |  2 -
- 3 files changed, 90 insertions(+), 2 deletions(-)
+label_boot() and label_localboot() ignore the -ENOSPC from
+cli_simple_process_macros(). Therefore an append line which is too long
+once its variables are expanded is booted truncated.
 
-diff --git a/drivers/gpu/drm/tyr/driver.rs b/drivers/gpu/drm/tyr/driver.rs
-index 08cf081d34356..bc3300a06de4d 100644
---- a/drivers/gpu/drm/tyr/driver.rs
-+++ b/drivers/gpu/drm/tyr/driver.rs
-@@ -222,6 +222,8 @@ impl drm::Driver for TyrDrmDriver {
-         (PANTHOR_VM_DESTROY, drm_panthor_vm_destroy, ioctl::RENDER_ALLOW, TyrDrmFileData::vm_destroy),
-         (PANTHOR_VM_BIND, drm_panthor_vm_bind, ioctl::RENDER_ALLOW, TyrDrmFileData::vm_bind),
-         (PANTHOR_VM_GET_STATE, drm_panthor_vm_get_state, ioctl::RENDER_ALLOW, TyrDrmFileData::vm_get_state),
-+        (PANTHOR_BO_CREATE, drm_panthor_bo_create, ioctl::RENDER_ALLOW, TyrDrmFileData::bo_create),
-+        (PANTHOR_BO_MMAP_OFFSET, drm_panthor_bo_mmap_offset, ioctl::RENDER_ALLOW, TyrDrmFileData::bo_mmap_offset),
-     }
- }
- 
-diff --git a/drivers/gpu/drm/tyr/file.rs b/drivers/gpu/drm/tyr/file.rs
-index e5a12c9a7ee72..fc2e811e332a0 100644
---- a/drivers/gpu/drm/tyr/file.rs
-+++ b/drivers/gpu/drm/tyr/file.rs
-@@ -280,6 +280,94 @@ pub(crate) fn vm_get_state(
-             Ok(0)
-         })
-     }
-+
-+    pub(crate) fn bo_create(
-+        ddev: &TyrDrmDevice<Registered>,
-+        _reg_data: &TyrDrmRegistrationData<'_>,
-+        bocreate: &mut uapi::drm_panthor_bo_create,
-+        file: &TyrDrmFile,
-+    ) -> Result<u32> {
-+        if bocreate.size == 0 || bocreate.pad != 0 {
-+            dev_dbg!(
-+                ddev.as_ref(),
-+                "Invalid BO_CREATE params: size={}, pad={}\n",
-+                bocreate.size,
-+                bocreate.pad
-+            );
-+            return Err(EINVAL);
-+        }
-+
-+        let no_mmap = uapi::drm_panthor_bo_flags_DRM_PANTHOR_BO_NO_MMAP;
-+        let wb_mmap = uapi::drm_panthor_bo_flags_DRM_PANTHOR_BO_WB_MMAP;
-+        let valid_flags = no_mmap | wb_mmap;
-+
-+        if bocreate.flags & !valid_flags != 0 {
-+            dev_dbg!(
-+                ddev.as_ref(),
-+                "Invalid BO_CREATE flags: {:#x}\n",
-+                bocreate.flags
-+            );
-+            return Err(EINVAL);
-+        }
-+        if bocreate.flags & no_mmap != 0 && bocreate.flags & wb_mmap != 0 {
-+            dev_dbg!(ddev.as_ref(), "BO_CREATE: NO_MMAP conflicts with WB_MMAP\n");
-+            return Err(EINVAL);
-+        }
-+
-+        if bocreate.exclusive_vm_id != 0 {
-+            dev_dbg!(ddev.as_ref(), "BO_CREATE: exclusive_vm_id not supported\n");
-+            return Err(EOPNOTSUPP);
-+        }
-+
-+        let size = usize::try_from(bocreate.size).map_err(|_| {
-+            dev_dbg!(
-+                ddev.as_ref(),
-+                "BO_CREATE size {:#x} too large\n",
-+                bocreate.size
-+            );
-+            EINVAL
-+        })?;
-+        let bo = file.inner_with(|pfile| {
-+            crate::gem::new_object(ddev, pfile.reg.pdev.as_ref(), size, bocreate.flags)
-+        })?;
-+        bocreate.handle = bo.create_handle(file)?;
-+        bocreate.size = u64::from_safe_cast(bo.size());
-+
-+        Ok(0)
-+    }
-+
-+    pub(crate) fn bo_mmap_offset(
-+        ddev: &TyrDrmDevice<Registered>,
-+        _reg_data: &TyrDrmRegistrationData<'_>,
-+        bommap: &mut uapi::drm_panthor_bo_mmap_offset,
-+        file: &TyrDrmFile,
-+    ) -> Result<u32> {
-+        if bommap.pad != 0 {
-+            dev_dbg!(
-+                ddev.as_ref(),
-+                "BO mmap offset pad not zero: {}\n",
-+                bommap.pad
-+            );
-+            return Err(EINVAL);
-+        }
-+
-+        let bo = crate::gem::lookup_handle(file, bommap.handle).inspect_err(|_| {
-+            dev_dbg!(ddev.as_ref(), "Invalid BO mmap handle: {}\n", bommap.handle);
-+        })?;
-+        if bo.flags() & uapi::drm_panthor_bo_flags_DRM_PANTHOR_BO_NO_MMAP != 0 {
-+            dev_dbg!(ddev.as_ref(), "BO mmap offset on NO_MMAP object\n");
-+            return Err(EPERM);
-+        }
-+        bommap.offset = bo.create_mmap_offset().inspect_err(|_| {
-+            dev_err!(
-+                ddev.as_ref(),
-+                "Failed to create mmap offset for handle {}\n",
-+                bommap.handle
-+            );
-+        })?;
-+
-+        Ok(0)
-+    }
- }
- 
- fn vm_bind_exec_op(vm: &Vm<'_, '_>, file: &TyrDrmFile, op: &VmBindOp) -> Result {
-diff --git a/drivers/gpu/drm/tyr/gem.rs b/drivers/gpu/drm/tyr/gem.rs
-index 211b088be1273..d313294f991e9 100644
---- a/drivers/gpu/drm/tyr/gem.rs
-+++ b/drivers/gpu/drm/tyr/gem.rs
-@@ -42,7 +42,6 @@ pub(crate) struct BoData {
- 
- impl BoData {
-     /// Returns the flags the BO was created with.
--    #[expect(dead_code)]
-     pub(crate) fn flags(&self) -> u32 {
-         self.flags
-     }
-@@ -76,7 +75,6 @@ pub(crate) fn should_map_wc(flags: u32) -> bool {
- }
- 
- /// Create a new GEM buffer object.
--#[expect(dead_code)]
- pub(crate) fn new_object(
-     ddev: &TyrDrmDevice,
-     pdev: &Device<Bound>,
+Check the result and refuse to boot the label instead.
+---
+ boot/pxe_utils.c | 16 ++++++++++++----
+ 1 file changed, 12 insertions(+), 4 deletions(-)
 
--- 
-2.43.0
+diff --git a/boot/pxe_utils.c b/boot/pxe_utils.c
+index 8ec48a43bfa..10c1f273f55 100644
+--- a/boot/pxe_utils.c
++++ b/boot/pxe_utils.c
+@@ -283,8 +283,12 @@ static int label_localboot(struct pxe_label *label)
+ 	if (label->append) {
+ 		char bootargs[CONFIG_SYS_CBSIZE];
+ 
+-		cli_simple_process_macros(label->append, bootargs,
+-					  sizeof(bootargs));
++		if (cli_simple_process_macros(label->append, bootargs,
++					      sizeof(bootargs))) {
++			printf("append overflow, expanded to more than %zd\n",
++			       sizeof(bootargs));
++			return -ENOSPC;
++		}
+ 		env_set("bootargs", bootargs);
+ 	}
+ 
+@@ -632,8 +636,12 @@ int label_boot(struct pxe_context *ctx, struct pxe_label *label)
+ 		strcat(bootargs, ip_str);
+ 		strcat(bootargs, mac_str);
+ 
+-		cli_simple_process_macros(bootargs, finalbootargs,
+-					  sizeof(finalbootargs));
++		if (cli_simple_process_macros(bootargs, finalbootargs,
++					      sizeof(finalbootargs))) {
++			printf("bootarg overflow, expanded to more than %zd\n",
++			       sizeof(finalbootargs));
++			goto cleanup;
++		}
+ 		env_set("bootargs", finalbootargs);
+ 		printf("append: %s\n", finalbootargs);
+ 	}
+
+---
+base-commit: 673981ba9307e7b48ff1ee7882535c1cc86cf49a
+change-id: 20261214-b4-pxe-append-size-98f63c84cd43
+
+Best regards,
+--  
+Petr Hodina <petr.hodina@protonmail.com>
 
