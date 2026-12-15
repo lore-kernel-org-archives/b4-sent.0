@@ -1,118 +1,207 @@
-From: Serafin Leschke <serafin.leschke@hexagon.com>
-Date: Tue, 15 Dec 2026 17:01:32 +0100
-Subject: [PATCH wireless] wifi: iwlwifi: mvm: fall back to non-A-MSDU TSO
- when no subframe fits
+From: =?utf-8?q?Martin_Lindel=C3=B6w?= <lindelowmartin@gmail.com>
+Date: Tue, 15 Dec 2026 17:08:34 +0100
+Subject: [PATCH] ALSA: usb-audio: Add output mode control for ASUS Xonar U7
+ MKII
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
-Content-Transfer-Encoding: 7bit
-Message-Id: <20261215-mvm-tso-zero-subframes-v1-1-4b472c8792f8@hexagon.com>
-X-B4-Tracking: v=1; b=H4sIAAAAAAAC/yWMwQrCMBAFf6Xs2QUTSUF/RTzE9kVXTCO7bRVL/
- 92ox2GYWcigAqNDs5BiFpMyVHCbhrprHC5g6SuT3/rWeRc4z5lHK/yGFrbpnDRmGEff7vsQI3Y
- hUY0fiiSv3/hIT1HcYUanv6nZDd34/dK6fgC+rRlIhAAAAA==
-X-Change-ID: 20261215-mvm-tso-zero-subframes-a269d5aae35f
-To: Miri Korenblit <miriam.rachel.korenblit@intel.com>
-Cc: linux-wireless@vger.kernel.org, stable@vger.kernel.org, 
- Oliver Facklam <oliver.facklam@hexagon.com>, 
- Markus Staeuble <markus.staeuble@hexagon.com>, 
- Serafin Leschke <serafin.leschke@hexagon.com>
+Content-Transfer-Encoding: 8bit
+Message-Id: <20261215-xonar-u7mk2-output-v1-1-9f399baafb6d@gmail.com>
+X-B4-Tracking: v=1; b=H4sIAAAAAAAC/yXMTQ6CQAxA4auQrm1CJ0GBqxAWY61aCDNkfgwJ4
+ e6OuPwW7+0QJahE6Ksdgnw0qncFdKmA39a9BPVRDKY2VzLU4OadDZhvy2zQ57TmhNS0HZNlqlu
+ GEq5Bnrqd02H8O+b7JJx+JziOL+UmzcR2AAAA
+X-Change-ID: 20261215-xonar-u7mk2-output-1589c1ac108c
+To: Jaroslav Kysela <perex@perex.cz>, Takashi Iwai <tiwai@suse.com>
+Cc: linux-sound@vger.kernel.org, 
+ =?utf-8?q?Martin_Lindel=C3=B6w?= <lindelowmartin@gmail.com>
 X-Mailer: b4 0.15.2
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1797350542; l=3992;
- i=serafin.leschke@hexagon.com; s=default; h=from:subject:message-id;
- bh=vt31vurqPrVUf/EagS/9Cc9bK3Xn3JnhP/DnF32giJw=;
- b=MvE8f8VcWCd7O5mjY8gslqXCF/7wg0S2Q6hL5KNyrg1OhSYHqMgyhmfuKvw7cb5CvN5CKLvPg
- EoNc1Mca7x/CHSSH4+vWCZz3ukSUg52JFauIahOWg70jQpBVQmxOXaR
-X-Developer-Key: i=serafin.leschke@hexagon.com; a=ed25519;
- pk=VUhpFzaCzKoLmKI05mS/7hTnJQ1MvWRS12QCwPOpIxA=
-X-Endpoint-Received: by B4 Relay for serafin.leschke@hexagon.com/default with auth_id=1891
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1797350991; l=6358;
+ i=lindelowmartin@gmail.com; s=20261212; h=from:subject:message-id;
+ bh=ws/HOnLU6nljYxpKmfeLt0zGNAS1YbWhbw60L6mdLmg=;
+ b=1F9JsQK9lMHiJ7pT4KbzVIFpb0f7wAHsdZIc4YtmU9jjOvgndQ8pUtZ+WNUCuuV/W6JP+BHMC
+ YZqQOuI5J2MBbFzCyCFzJzlsPjhxnKMMtPVINScOQ3mQR3aeqwPM31+
+X-Developer-Key: i=lindelowmartin@gmail.com; a=ed25519;
+ pk=MDC9LCTkteih1PEmY80lZyYjH9E7WccgSpNJABr0D5w=
+X-Endpoint-Received: by B4 Relay for lindelowmartin@gmail.com/20261212 with auth_id=1890
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-iwl_mvm_tx_tso() computes how many TCP segments fit into one A-MSDU:
+The ASUS Xonar U7 MKII (0b05:183c) has a button that switches its
+analog output between the speaker jacks and the headphone jack. The
+choice is held in a vendor-specific control of output terminal 7:
+control selector 8, announced in the reserved bits D15..14 of the
+terminal's bmControls. Its value is a USB terminal type, 0x0301
+(speaker) or 0x0302 (headphones); GET RANGE reports exactly these two.
+The Windows driver sets it when the speaker or headphone endpoint is
+selected. On Linux only the button could change it, and the device
+powers up in headphone mode.
 
-	num_subframes = (max_amsdu_len + pad) / (subf_len + pad);
+Add an "Analog Output Mode" enum control (Speakers/Headphones) for it.
+It is a standard mixer element, so it is restored on resume and updated
+by status interrupts. The value is always read from the device so that
+changes made with the button are seen, and alsactl store/restore keeps
+the last choice across reboots like the Windows driver does.
 
-and iwl_tx_tso_segment() then segments the skb with a gso_size of
-num_subframes * mss.
+The control was found by reading the Windows driver (ASUSU7MKII.sys
+10.0.0016.9128) and checked on the device. Tested on 7.3.8 with the
+device: the control reads back correctly, switching it moves the sound
+between the speaker and headphone jacks, and a change made with the
+button shows up in the control.
 
-mvmsta->max_amsdu_len is checked for zero at the top of
-iwl_mvm_tx_tso() and read again in iwl_mvm_max_amsdu_size(). The TLC
-notification handler updates mvmsta->amsdu_enabled and
-mvmsta->max_amsdu_len without synchronisation against the TX path. If
-the firmware disables A-MSDU between the two reads, max_amsdu_len is 0
-and so is num_subframes.
+The analysis of the Windows driver, the code and this changelog were
+written with an AI coding assistant, and reviewed and tested by me.
 
-skb_gso_segment() is then called with a gso_size of 0. On a 6.8-based
-PREEMPT_RT kernel, skb_segment() never advanced and allocated segments
-until it failed with -ENOMEM, stalling the whole system for 40 to 70
-seconds with RCU stall reports.
-
-Send plain MPDUs in that case, through the same path used for TIDs
-without A-MSDU, as commit 92cee08dc4f0 ("wifi: iwlwifi: mld: fix TSO
-segmentation explosion when AMSDU is disabled") does for the mld
-driver.
-
-Fixes: 08f7d8b69aaf ("iwlwifi: mvm: bring back mvm GSO code")
-Cc: stable@vger.kernel.org
-Reported-by: Oliver Facklam <oliver.facklam@hexagon.com>
-Suggested-by: Markus Staeuble <markus.staeuble@hexagon.com>
-Signed-off-by: Serafin Leschke <serafin.leschke@hexagon.com>
+Signed-off-by: Martin Lindelöw <lindelowmartin@gmail.com>
 ---
-Seen on Jetson AGX Thor and Orin systems with Intel AX210 (firmware
-86.fb5c9aeb.0) in station mode, running NVIDIA's 6.8.12-based
-PREEMPT_RT kernel. With the rate-control debug log and a kprobe trace
-enabled, one system froze 17 times in under four hours. Each freeze
-followed a TLC notification that set the A-MSDU size to 0 (395 such
-notifications that night). The trace shows iwl_mvm_max_amsdu_size()
-returning 0, and about 2 us later on the same thread
-iwl_mvm_tx_tso_segment() entered with num_subframes == 0. On 6.8 the
-WARN_ON_ONCE() on the skb_gso_segment() result then fired with
--ENOMEM once the allocations failed; current trees return -ENOMEM
-without a warning.
+This is my first kernel patch. I have a Xonar U7 MKII and can test
+changes or provide more information if needed.
 
-The double read is unchanged in current mvm, so wireless/main has the
-same window.
+My background is industrial automation, not kernel development. The
+code was written with an AI assistant (Claude); I have reviewed it and
+tested it on the hardware.
 
-Unlike the mld fix, no WARN_ON_ONCE() is added: in mvm a zero result
-is reachable whenever the firmware disables A-MSDU while a TSO skb is
-being prepared, so it does not indicate a driver bug.
-
-Reading mvmsta->max_amsdu_len only once would close the race, but
-would still rely on no non-zero limit ever being smaller than one
-subframe. The check covers both cases and leaves
-iwl_mvm_max_amsdu_size(), which rate control also calls, unchanged.
-
-Testing: compile-tested on wireless/main (arm64, W=1). The same change
-on the 6.8-based kernel has run on eight of our systems for one to seven
-days without an RCU stall. Four of them had logged RCU stalls in the
-weeks before. It has not been runtime-tested on wireless/main.
-
-The analysis, the patch and this changelog were prepared with an AI
-coding assistant (Claude) working from our traces and the driver
-source; I reviewed the result and can answer for it.
+Tested on Linux 7.3.8 (CachyOS) with a Xonar U7 MKII. The patched file
+also builds on top of sound.git for-next.
 ---
- drivers/net/wireless/intel/iwlwifi/mvm/tx.c | 4 ++++
- 1 file changed, 4 insertions(+)
+ sound/usb/mixer_quirks.c | 114 +++++++++++++++++++++++++++++++++++++++++++++++
+ 1 file changed, 114 insertions(+)
 
-diff --git a/drivers/net/wireless/intel/iwlwifi/mvm/tx.c b/drivers/net/wireless/intel/iwlwifi/mvm/tx.c
-index d3c2fe830477..2f19d62d431f 100644
---- a/drivers/net/wireless/intel/iwlwifi/mvm/tx.c
-+++ b/drivers/net/wireless/intel/iwlwifi/mvm/tx.c
-@@ -962,6 +962,10 @@ static int iwl_mvm_tx_tso(struct iwl_mvm *mvm, struct sk_buff *skb,
- 	 */
- 	num_subframes = (max_amsdu_len + pad) / (subf_len + pad);
+diff --git a/sound/usb/mixer_quirks.c b/sound/usb/mixer_quirks.c
+index 6ab868182..bca67181e 100644
+--- a/sound/usb/mixer_quirks.c
++++ b/sound/usb/mixer_quirks.c
+@@ -848,6 +848,116 @@ static int snd_xonar_u1_controls_create(struct usb_mixer_interface *mixer)
+ 					  &snd_xonar_u1_output_switch, NULL);
+ }
  
-+	/* Limit smaller than one subframe, send without A-MSDU */
-+	if (!num_subframes)
-+		return iwl_tx_tso_segment(skb, 1, netdev_flags, mpdus_skb);
++/*
++ * ASUS Xonar U7 MKII
++ *
++ * The output terminal (ID 7) has a vendor-specific control, CS 8, announced
++ * in the otherwise reserved bits D15..14 of its bmControls. Its value is a
++ * USB terminal type and selects where the analog output goes: 0x0301 for the
++ * speaker jacks, 0x0302 for the headphone jack. The button on the device
++ * changes it as well, so it is always read back from the device.
++ */
++#define XONAR_U7MK2_OUTPUT_TERM		7
++#define XONAR_U7MK2_CS_OUTPUT_TYPE	8
 +
- 	if (sta->max_amsdu_subframes &&
- 	    num_subframes > sta->max_amsdu_subframes)
- 		num_subframes = sta->max_amsdu_subframes;
++static const u16 snd_xonar_u7mk2_output_types[] = {
++	UAC_OUTPUT_TERMINAL_SPEAKER,
++	UAC_OUTPUT_TERMINAL_HEADPHONES,
++};
++
++static int snd_xonar_u7mk2_output_info(struct snd_kcontrol *kcontrol,
++				       struct snd_ctl_elem_info *uinfo)
++{
++	static const char * const texts[] = { "Speakers", "Headphones" };
++
++	return snd_ctl_enum_info(uinfo, 1, ARRAY_SIZE(texts), texts);
++}
++
++static int snd_xonar_u7mk2_output_read(struct usb_mixer_elem_info *cval,
++				       int *val)
++{
++	/* the button on the device may change it: don't use the cache */
++	clear_bit(0, cval->cached);
++	return snd_usb_get_cur_mix_value(cval, 0, 0, val);
++}
++
++static int snd_xonar_u7mk2_output_get(struct snd_kcontrol *kcontrol,
++				      struct snd_ctl_elem_value *ucontrol)
++{
++	struct usb_mixer_elem_info *cval = snd_kcontrol_chip(kcontrol);
++	unsigned int i;
++	int val, err;
++
++	err = snd_xonar_u7mk2_output_read(cval, &val);
++	if (err < 0)
++		return err;
++
++	ucontrol->value.enumerated.item[0] = 0;
++	for (i = 0; i < ARRAY_SIZE(snd_xonar_u7mk2_output_types); i++) {
++		if (val == snd_xonar_u7mk2_output_types[i])
++			ucontrol->value.enumerated.item[0] = i;
++	}
++	return 0;
++}
++
++static int snd_xonar_u7mk2_output_put(struct snd_kcontrol *kcontrol,
++				      struct snd_ctl_elem_value *ucontrol)
++{
++	struct usb_mixer_elem_info *cval = snd_kcontrol_chip(kcontrol);
++	unsigned int idx = ucontrol->value.enumerated.item[0];
++	int val, err;
++
++	if (idx >= ARRAY_SIZE(snd_xonar_u7mk2_output_types))
++		return -EINVAL;
++
++	err = snd_xonar_u7mk2_output_read(cval, &val);
++	if (err < 0)
++		return err;
++	if (val == snd_xonar_u7mk2_output_types[idx])
++		return 0;
++
++	err = snd_usb_set_cur_mix_value(cval, 0, 0,
++					snd_xonar_u7mk2_output_types[idx]);
++	return err < 0 ? err : 1;
++}
++
++static const struct snd_kcontrol_new snd_xonar_u7mk2_output_ctl = {
++	.iface = SNDRV_CTL_ELEM_IFACE_MIXER,
++	.name = "Analog Output Mode",
++	.info = snd_xonar_u7mk2_output_info,
++	.get = snd_xonar_u7mk2_output_get,
++	.put = snd_xonar_u7mk2_output_put,
++};
++
++/*
++ * A standard element gets the usual restore on resume and status interrupt
++ * handling from the generic mixer code.
++ */
++static int snd_xonar_u7mk2_controls_create(struct usb_mixer_interface *mixer)
++{
++	struct usb_mixer_elem_info *cval;
++	struct snd_kcontrol *kctl;
++
++	cval = kzalloc_obj(*cval);
++	if (!cval)
++		return -ENOMEM;
++
++	snd_usb_mixer_elem_init_std(&cval->head, mixer,
++				    XONAR_U7MK2_OUTPUT_TERM);
++	cval->val_type = USB_MIXER_U16;
++	cval->channels = 1;
++	cval->control = XONAR_U7MK2_CS_OUTPUT_TYPE;
++
++	kctl = snd_ctl_new1(&snd_xonar_u7mk2_output_ctl, cval);
++	if (!kctl) {
++		kfree(cval);
++		return -ENOMEM;
++	}
++	kctl->private_free = snd_usb_mixer_elem_free;
++
++	return snd_usb_mixer_add_control(&cval->head, kctl);
++}
++
+ /* Digidesign Mbox 1 helper functions */
+ 
+ static int snd_mbox1_is_spdif_synced(struct snd_usb_audio *chip)
+@@ -5261,6 +5371,10 @@ int snd_usb_mixer_apply_create_quirk(struct usb_mixer_interface *mixer)
+ 		err = snd_xonar_u1_controls_create(mixer);
+ 		break;
+ 
++	case USB_ID(0x0b05, 0x183c): /* ASUS Xonar U7 MKII */
++		err = snd_xonar_u7mk2_controls_create(mixer);
++		break;
++
+ 	case USB_ID(0x0d8c, 0x0103): /* Audio Advantage Micro II */
+ 		err = snd_microii_controls_create(mixer);
+ 		break;
 
 ---
-base-commit: 08d0d57c8b4e3bb880f959d2ef94c67d4cce8a40
-change-id: 20261215-mvm-tso-zero-subframes-a269d5aae35f
+base-commit: 443056e0eb0c52be46f7a54fc0e436d6cbbde09a
+change-id: 20261215-xonar-u7mk2-output-1589c1ac108c
 
 Best regards,
 --  
-Serafin Leschke <serafin.leschke@hexagon.com>
+Martin Lindelöw <lindelowmartin@gmail.com>
 
