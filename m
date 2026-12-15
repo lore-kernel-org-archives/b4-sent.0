@@ -1,169 +1,78 @@
-From: Ernest Borowski <ernest.borowski.git@proton.me>
-Date: Tue, 15 Dec 2026 02:14:27 +0100
-Subject: [PATCH v4 4/4] btrfs: test a failed truncate of a compressed
- inline extent
+From: Xiubo Li <xiubo.li@clyso.com>
+Subject: [PATCH v2 0/2] ceph: remove a closed session's caps before
+ unregistering it
+Date: Tue, 15 Dec 2026 02:20:35 +0100
+Message-Id: <20261215-b4-ceph-capfix-session-close-v2-0-b87824aad2be@clyso.com>
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261215-btrfs-dio-cow-rewrite-v4-4-f4a25a34c2ef@proton.me>
-References: <20261215-btrfs-dio-cow-rewrite-v4-0-f4a25a34c2ef@proton.me>
-In-Reply-To: <20261215-btrfs-dio-cow-rewrite-v4-0-f4a25a34c2ef@proton.me>
-To: fstests@vger.kernel.org
-Cc: linux-btrfs@vger.kernel.org, Zorro Lang <zlang@kernel.org>, 
- Anand Jain <asj@kernel.org>, Filipe Manana <fdmanana@suse.com>, 
- Ernest Borowski <ernest.borowski.git@proton.me>
+X-B4-Tracking: v=1; b=H4sIAAAAAAAC/42NQQ6CMBBFr0Jm7RhaRJSV9zAs6DBIDVLSQSIh3
+ N0WL+DyJe+/v4KwtyxQJit4nq1YNwTQhwSoq4cHo20Cg071WWmVojkh8dgh1WNrPygscYLUO2H
+ MrrpIVVPnZAoIidFzkPb8vfqxvM2TaYrNaHRWJueX/X9W0fvzalaosClMri95Rm3GN+oXcUdyL
+ 6i2bfsC+IEaqtoAAAA=
+X-Change-ID: 20261210-b4-ceph-capfix-session-close-392701da5cb7
+To: Ilya Dryomov <idryomov@gmail.com>, Alex Markuze <amarkuze@redhat.com>, 
+ Viacheslav Dubeyko <slava@dubeyko.com>
+Cc: ceph-devel@vger.kernel.org, linux-kernel@vger.kernel.org, 
+ Xiubo Li <xiubo.li@clyso.com>, stable@vger.kernel.org
 X-Mailer: b4 0.15.2
-X-Developer-Signature: v=1; a=openpgp-sha256; l=5779;
- i=ernest.borowski.git@proton.me; s=default; h=from:subject:message-id;
- bh=g5OmKypSxi2IUoMJGxZEEcyFV8JhpkxoV1gzy1TXANg=;
- b=owGbwMvMwCVWzJ65uCpJ5D/jabUkhmyFKQUOzgz8Sy8oH62/2d6kZZlx3+PxwqXT97R13mq5M
- s2Y2eBCRykLgxgXg6yYIkvH/xshPiHfPi2L0+qDmcPKBDKEgYtTACaiv57hf+Raa32mekveGUcO
- 7Pj26mGfP8+3hPhF4r+vPnaouvaQQZGR4Vvg2mP1/44bp06daagzJc3I94ZwzqX5hyuLeR4rF1s
- f4AQA
-X-Developer-Key: i=ernest.borowski.git@proton.me; a=openpgp;
- fpr=88FFD8544C54F6F2A65E2A8E730769A37A6214FF
-X-Endpoint-Received: by B4 Relay for ernest.borowski.git@proton.me/default with auth_id=1589
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1797297646; l=2313;
+ i=xiubo.li@clyso.com; s=20260625; h=from:subject:message-id;
+ bh=0NWi++I/rY6ePwzuXq0dfZKxB4z8LlvvAyFyUrMmNNE=;
+ b=bzWKdZjJarWn4sF2Vx8u+MX6Tr54S6n4ZO8TppBLCdV+eHHEkKS50hLvIISwqSCAjpA3GTTiG
+ wutSQzX3tgOCenwXo3ok/x5PrEEbbkmfwQUAigwgNPK8EtxhZV8I/XA
+X-Developer-Key: i=xiubo.li@clyso.com; a=ed25519;
+ pk=V3NGr0AgAopiUhaLY51ipBkLN5LlcLhjOEfLEq1RoZ8=
+X-Endpoint-Received: by B4 Relay for xiubo.li@clyso.com/20260625 with auth_id=840
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-A compressed inline extent cannot be shrunk in place, so a shrinking
-truncate reserves space for its last block and zeroes the rest of the
-block outside the transaction, after it has set the inode's disk_i_size
-to the new size. When that reservation failed with EDQUOT, the file kept
-the new size although the inline extent still held the old data, and
-after the next inode update a read through mmap of the last page
-returned the old bytes past EOF. The test truncates a 3000-byte file to
-1000 bytes at qgroup headrooms from 0 to 192 KiB in steps of 4 KiB, each
-on its own file, touches it and remounts. A truncate that failed must
-have left the size at 3000, and the last page must hold zeroes past EOF.
+A session that the MDS closes, or that a manual session reset tears
+down, is unregistered before its caps are removed.  A new session to the
+same MDS can then take over a cap of the old one, and
+remove_session_caps() hits BUG_ON(session->s_nr_caps > 0) with
+s_cap_lock held; the other CPUs then spin on that lock and the machine
+locks up.
 
-This exercises a bug fixed by the following kernel patch:
+Patch 1 removes the caps first and unregisters the session afterwards,
+and keeps the handlers that were already dispatched for the session
+from adding caps to it once it is torn down.  Patch 2 fixes
+check_new_map(), which drops its session reference before its last use
+of the session and can move a session that was torn down meanwhile back
+to RESTARTING.
 
-  btrfs: keep the size when truncating a compressed inline extent fails
+Tested on a KASAN + lockdep + DEBUG_LIST kernel with two active MDSs:
+fault injection for each window reported on v1 (see the commit
+messages), and the original stress run with MDS failovers, dir pin
+flips, manual session resets and fsstress.
 
-Signed-off-by: Ernest Borowski <ernest.borowski.git@proton.me>
+Signed-off-by: Xiubo Li <xiubo.li@clyso.com>
 ---
- tests/btrfs/369     | 103 ++++++++++++++++++++++++++++++++++++++++++++++++++++
- tests/btrfs/369.out |   2 +
- 2 files changed, 105 insertions(+)
+Changes in v2:
+- Purge an exported cap whose target session was torn down, dropping
+  its dirty metadata with a writeback error and waking up the cap flush
+  waiters, instead of removing the auth cap and leaving the dirty state
+  behind (Alex).
+- Mark the session CLOSED under mdsc->mutex and close its connection
+  before removing the caps; drop cap messages, replies and session
+  messages for a CLOSED session that were already dispatched, so none
+  of them adds a cap to it after the final removal pass (Alex).
+- New patch 2: keep the session reference in check_new_map() until its
+  last use, and skip a session that was torn down meanwhile (Alex).
+- Link to v1: https://patch.msgid.link/20261210-b4-ceph-capfix-session-close-v1-1-d7b52853cf3e@clyso.com
 
-diff --git a/tests/btrfs/369 b/tests/btrfs/369
-new file mode 100755
-index 00000000..4dd16003
---- /dev/null
-+++ b/tests/btrfs/369
-@@ -0,0 +1,103 @@
-+#! /bin/bash
-+# SPDX-License-Identifier: GPL-2.0
-+# Copyright (c) 2026 Ernest Borowski.  All Rights Reserved.
-+#
-+# FS QA Test 369
-+#
-+# Test that a shrinking truncate of a file whose only extent is a compressed
-+# inline extent keeps the file's size when it fails at the qgroup limit.
-+# Such an extent cannot be shrunk in place, so the truncate zeroes the rest
-+# of its block outside the transaction, after it had already set the
-+# inode's on-disk size to the new size. When the zeroing failed with
-+# EDQUOT, the file kept that new size although the inline extent still
-+# held the old data. The next inode update wrote the size to the inode
-+# item, and a read through mmap of the last page returned the old bytes
-+# past EOF.
-+#
-+# This only shows on a kernel that has "btrfs: do not enforce qgroup limits on
-+# truncate transactions". Without it the truncate already fails when it starts
-+# its transaction, or the block fits too, and the test passes.
-+#
-+. ./common/preamble
-+_begin_fstest auto quick qgroup limit compress
-+
-+_require_scratch
-+_require_qgroup_rescan
-+_require_xfs_io_command "fiemap"
-+_require_xfs_io_command "mmap"
-+
-+_fixed_by_kernel_commit xxxxxxxxxxxx \
-+	"btrfs: keep the size when truncating a compressed inline extent fails"
-+
-+_scratch_mkfs >> "$seqres.full" 2>&1 || _fail "mkfs failed"
-+# max_inline=2048 is the default; name it so a MOUNT_OPTIONS value does not
-+# turn off inline extents.
-+_scratch_mount "-o compress=zlib,max_inline=2048"
-+blksz=$(_get_block_size "$SCRATCH_MNT")
-+$BTRFS_UTIL_PROG quota enable "$SCRATCH_MNT" >> "$seqres.full"
-+_qgroup_rescan "$SCRATCH_MNT" >> "$seqres.full"
-+
-+old_size=3000
-+new_size=1000
-+max_headroom=196608
-+[ "$blksz" -gt "$old_size" ] || _notrun "needs blocks larger than $old_size bytes"
-+
-+# The zeroing fails only when the qgroup headroom is too small for the
-+# reservation of the block, which depends on the node size: try every
-+# headroom up to 192 KiB in steps of 4 KiB, each on its own file.
-+for ((headroom = 0; headroom <= max_headroom; headroom += 4096)); do
-+	f=$SCRATCH_MNT/file.$headroom
-+	# One compressed inline extent.
-+	$XFS_IO_PROG -f -c "pwrite -S 0xab 0 $old_size" "$f" >> "$seqres.full"
-+	# Qgroup numbers are only updated when the transaction commits.
-+	_scratch_sync
-+	if [ "$headroom" = 0 ]; then
-+		# FIEMAP_EXTENT_INLINE (0x200) and FIEMAP_EXTENT_ENCODED (0x8)
-+		# shellcheck disable=SC2016 # $NF is an awk field
-+		flags=$($XFS_IO_PROG -c "fiemap -v" "$f" |
-+			$AWK_PROG '$1 == "0:" { print $NF }')
-+		(( (flags & 0x208) == 0x208 )) ||
-+			_notrun "no compressed inline extent (fiemap flags $flags)"
-+	fi
-+	# shellcheck disable=SC2016 # $1 and $2 are awk fields
-+	rfer=$($BTRFS_UTIL_PROG qgroup show --raw "$SCRATCH_MNT" |
-+		$AWK_PROG '$1 == "0/5" { print $2 }')
-+	$BTRFS_UTIL_PROG qgroup limit $((rfer + headroom)) 0/5 "$SCRATCH_MNT"
-+	if $XFS_IO_PROG -c "truncate $new_size" "$f" >> "$seqres.full" 2>&1; then
-+		echo ok > "$tmp.result.$headroom"
-+	else
-+		echo failed > "$tmp.result.$headroom"
-+	fi
-+	echo "headroom $headroom: truncate $(cat "$tmp.result.$headroom")," \
-+		"size $(stat -c %s "$f")" >> "$seqres.full"
-+	$BTRFS_UTIL_PROG qgroup limit none 0/5 "$SCRATCH_MNT"
-+	# Any inode update writes the in-memory size to the inode item.
-+	touch "$f"
-+done
-+
-+# shellcheck disable=SC2119 # it takes no arguments here
-+_scratch_cycle_mount
-+
-+for ((headroom = 0; headroom <= max_headroom; headroom += 4096)); do
-+	f=$SCRATCH_MNT/file.$headroom
-+	size=$(stat -c %s "$f")
-+	if [ "$(cat "$tmp.result.$headroom")" = failed ]; then
-+		[ "$size" = $old_size ] ||
-+			echo "headroom $headroom: failed truncate left size $size"
-+	else
-+		[ "$size" = $new_size ] ||
-+			echo "headroom $headroom: truncate left size $size"
-+	fi
-+	# The kernel maps the whole last page: past EOF it must hold zeroes.
-+	# shellcheck disable=SC2016 # awk fields and variables
-+	stale=$($XFS_IO_PROG -r -c "mmap -r 0 4096" \
-+		-c "mread -v $size $((4096 - size))" "$f" |
-+		$AWK_PROG '{ for (i = 2; i <= 17 && i <= NF; i++)
-+			if ($i ~ /^[0-9a-f][0-9a-f]$/ && $i != "00") n++ }
-+			END { print n + 0 }')
-+	[ "$stale" = 0 ] ||
-+		echo "headroom $headroom: $stale old bytes past EOF at size $size"
-+done
-+
-+echo "Silence is golden"
-+_exit 0
-diff --git a/tests/btrfs/369.out b/tests/btrfs/369.out
-new file mode 100644
-index 00000000..65fd0b64
---- /dev/null
-+++ b/tests/btrfs/369.out
-@@ -0,0 +1,2 @@
-+QA output created by 369
-+Silence is golden
+---
+Xiubo Li (2):
+      ceph: remove a closed session's caps before unregistering it
+      ceph: hold the session reference until its last use in check_new_map()
 
--- 
-2.56.1
+ fs/ceph/caps.c       |  44 +++++++++++++++++-
+ fs/ceph/mds_client.c | 124 ++++++++++++++++++++++++++++++++++++++++++++++-----
+ 2 files changed, 156 insertions(+), 12 deletions(-)
+---
+base-commit: 27102e1331bc102fb241ecd79091024b605a566d
+change-id: 20261210-b4-ceph-capfix-session-close-392701da5cb7
+
+Best regards,
+--  
+Xiubo Li <xiubo.li@clyso.com>
 
