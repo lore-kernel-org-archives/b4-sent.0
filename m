@@ -1,55 +1,92 @@
-From: Igor Velkov <iav@iav.lv>
-Date: Tue, 15 Dec 2026 19:22:02 +0000
-Subject: [PATCH v2 4/4] arm64: dts: rockchip: Make the fault LED the panic
- indicator on Kobol Helios64
+From: Suyuan Wang <shyckless@gmail.com>
+Date: Tue, 15 Dec 2026 19:53:57 +0000
+Subject: [PATCH] media: i2c: ov7251: Power off the sensor if subdev
+ registration fails
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261215-h64-usb-fault-leds-v2-4-2ec9f8eb7b14@iav.lv>
-References: <20261215-h64-usb-fault-leds-v2-0-2ec9f8eb7b14@iav.lv>
-In-Reply-To: <20261215-h64-usb-fault-leds-v2-0-2ec9f8eb7b14@iav.lv>
-To: Heiko Stuebner <heiko@sntech.de>, Rob Herring <robh@kernel.org>, 
- Krzysztof Kozlowski <krzk+dt@kernel.org>, 
- Conor Dooley <conor+dt@kernel.org>, 
- Greg Kroah-Hartman <gregkh@linuxfoundation.org>, 
- Anand Moon <linux.amoon@gmail.com>
-Cc: Dennis Gilmore <dgilmore@redhat.com>, devicetree@vger.kernel.org, 
- linux-usb@vger.kernel.org, linux-arm-kernel@lists.infradead.org, 
- linux-rockchip@lists.infradead.org, linux-kernel@vger.kernel.org, 
- Icenowy Zheng <uwu@icenowy.me>, Igor Velkov <iav@iav.lv>
-X-Mailer: b4 0.14.3
-X-Developer-Signature: v=1; a=openpgp-sha256; l=741; i=iav@iav.lv;
- h=from:subject:message-id; bh=xW4CzyAIw1dw8/zmd9ZyTs4y3EdSbhjcZM0/x2UJfZE=;
- b=kA0DAAoWMpeVi+pfeQMByyZiAGshk1yizo8S0N/TdVqwwn4ETwyF3qc7ARwnXbPTPQnls9EC3
- oh1BAAWCgAdFiEEkMIo2mik1f1PSDfgMpeVi+pfeQMFAmshk1wACgkQMpeVi+pfeQOGuwEA7Etx
- zYKaqHbX2BgYa77GQ0iAquEm8a8FwCp/fE8pCx4BAM9qQnjaVaoNmzRij/0z7n7iezWPcpU5uNJ
- Ss6NMNbEH
-X-Developer-Key: i=iav@iav.lv; a=openpgp;
- fpr=90C228DA68A4D5FD4F4837E03297958BEA5F7903
-X-Endpoint-Received: by B4 Relay for iav@iav.lv/default with auth_id=1060
+Message-Id: <20261215-ov7251-v1-1-f050dad09f20@gmail.com>
+X-B4-Tracking: v=1; b=H4sIANWaIWsC/6tWKk4tykwtVrJSqFYqSi3LLM7MzwNyDHUUlJIzE
+ vPSU3UzU4B8JSMDIzNDI0NT3fwycyNTQ91U45SkFGOT1MREszQloOKCotS0zAqwQdGxEH5xaVJ
+ WanIJSLdSbS0ANfJ4KGoAAAA=
+X-Change-ID: 20261215-ov7251-e3dbd34eaa6f
+To: sakari.ailus@linux.intel.com, mchehab@kernel.org
+Cc: djrscally@gmail.com, antoine.pichot@gmail.com, 
+ linux-kernel@vger.kernel.org, andriy.shevchenko@linux.intel.com, 
+ linux-media@vger.kernel.org
+X-Mailer: b4 0.15.2
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1797364437; l=2223;
+ i=shyckless@gmail.com; s=default; h=from:subject:message-id;
+ bh=EQL0tWknfag+PvOS80N2Pa30ZCG0zRAPC28VT2weGHY=;
+ b=UCPEyM1aTjcUsU3cHqvgj29m7/0x3QY1hFkMB57kaSq4aZhsk58bA/iJbVte0JvWh/lvcprMc
+ rKta9iTQ5dnD7qFrFawPyQoSO9HIeLsPo1HtfXnk4kUoj2FwNkWCra/
+X-Developer-Key: i=shyckless@gmail.com; a=ed25519;
+ pk=pMtccVGiWES3bV+7YBFuBclkvq2n2HBHQ5azaBrK2lY=
+X-Endpoint-Received: by B4 Relay for shyckless@gmail.com/default with auth_id=1498
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-The red fault LED has no trigger. Mark it as the panic indicator, so it
-blinks when the kernel panics.
+From: Suyuan Wang <stevewong@hust.edu.cn>
 
-Signed-off-by: Igor Velkov <iav@iav.lv>
+ov7251_probe() drops its runtime PM reference before it registers the
+async subdev, and the registration error path skips the runtime PM and
+power cleanup:
+
+	pm_runtime_put_autosuspend(&client->dev);
+
+	ret = v4l2_async_register_subdev(&ov7251->sd);
+	if (ret < 0) {
+		dev_err(dev, "could not register v4l2 device\n");
+		goto free_entity;
+	}
+
+Runtime PM is left enabled and the sensor is not powered off. If
+autosuspend has not run before the failed probe is cleaned up, the
+sensor is left powered on, with the regulators and the clock that
+ov7251_set_power_on() enabled still on.
+
+Keep the runtime PM reference until the subdev is registered, and use
+the existing err_pm_runtime label on failure. It disables runtime PM,
+drops the reference and powers the sensor off.
+
+Found with a static analysis tool and checked by hand.
+
+Fixes: 207f4162f1c9 ("media: i2c: Add pm_runtime support to ov7251")
+Co-developed-by: Kaixuan Li <kaixuan.li@ntu.edu.sg>
+Signed-off-by: Kaixuan Li <kaixuan.li@ntu.edu.sg>
+Signed-off-by: Suyuan Wang <stevewong@hust.edu.cn>
 ---
- arch/arm64/boot/dts/rockchip/rk3399-kobol-helios64.dts | 1 +
- 1 file changed, 1 insertion(+)
+This touches the same error labels in ov7251_probe() as patch 5/9 of
+Antoine Pichot's v3 series, so the two conflict textually. The fixes do
+not overlap, and I can rebase on top of that series if it goes in first:
+https://lore.kernel.org/all/20261113024059.1087031-1-antoine.pichot@gmail.com/
 
-diff --git a/arch/arm64/boot/dts/rockchip/rk3399-kobol-helios64.dts b/arch/arm64/boot/dts/rockchip/rk3399-kobol-helios64.dts
-index f89be11ff0f1..07d27fcd6ec2 100644
---- a/arch/arm64/boot/dts/rockchip/rk3399-kobol-helios64.dts
-+++ b/arch/arm64/boot/dts/rockchip/rk3399-kobol-helios64.dts
-@@ -143,6 +143,7 @@ led-1 {
- 			label = "helios64:red:fault";
- 			gpios = <&gpio0 RK_PB5 GPIO_ACTIVE_HIGH>;
- 			default-state = "keep";
-+			panic-indicator;
- 		};
+Compile tested on x86_64 (W=1). I don't have the hardware.
+---
+ drivers/media/i2c/ov7251.c | 5 +++--
+ 1 file changed, 3 insertions(+), 2 deletions(-)
+
+diff --git a/drivers/media/i2c/ov7251.c b/drivers/media/i2c/ov7251.c
+index 9b9bc1226e88..6e19438bac0f 100644
+--- a/drivers/media/i2c/ov7251.c
++++ b/drivers/media/i2c/ov7251.c
+@@ -1748,14 +1748,15 @@ static int ov7251_probe(struct i2c_client *client)
  
- 		led-2 {
+ 	pm_runtime_set_autosuspend_delay(&client->dev, 1000);
+ 	pm_runtime_use_autosuspend(&client->dev);
+-	pm_runtime_put_autosuspend(&client->dev);
+ 
+ 	ret = v4l2_async_register_subdev(&ov7251->sd);
+ 	if (ret < 0) {
+ 		dev_err(dev, "could not register v4l2 device\n");
+-		goto free_entity;
++		goto err_pm_runtime;
+ 	}
+ 
++	pm_runtime_put_autosuspend(&client->dev);
++
+ 	ov7251_init_state(&ov7251->sd, NULL);
+ 
+ 	return 0;
 
--- 
-2.53.0
+
 
