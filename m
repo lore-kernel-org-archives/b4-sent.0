@@ -1,297 +1,189 @@
-From: Devon Openheim <devopenm@proton.me>
-Date: Tue, 15 Dec 2026 08:36:39 +0100
-Subject: [PATCH] regulator: qcom-labibb: disable OCP IRQ while regulator is
- disabled
+From: =?utf-8?q?Jessica_H=C3=B6ck?= <thedirtypanda001@gmail.com>
+Date: Tue, 15 Dec 2026 08:42:02 +0100
+Subject: [PATCH] staging: iio: adt7316: rename CamelCase show and store
+ functions
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
-Content-Transfer-Encoding: 7bit
-Message-Id: <20261215-b4-labibb-ocp-irq-v1-1-93a9922dada2@proton.me>
-X-B4-Tracking: v=1; b=H4sIAAAAAAAC/yWMQQrCMBBFr1Jm7UgTogGvIi4y6cSOSFonWoTSu
- 5vY5Xv8/1YorMIFLt0KyosUmXIFc+ggjiHfGWWoDLa3Z2PNCcnhM5AQ4RRnFH0hpdQTe+ddYKi
- /WTnJ99+83nYuH3pwfLdQW1AojKQhx7GpxR8davTYPGzbD9hAoi+VAAAA
-X-Change-ID: 20261215-b4-labibb-ocp-irq-bff0be7474ae
-To: Liam Girdwood <lgirdwood@gmail.com>, Mark Brown <broonie@kernel.org>
-Cc: linux-arm-msm@vger.kernel.org, linux-kernel@vger.kernel.org, 
- Devon Openheim <devopenm@proton.me>
+Content-Transfer-Encoding: 8bit
+Message-Id: <20261215-kernel-fix-camel-case-show-iio-adt7316-v1-1-3bb2b4096f7c@gmail.com>
+X-B4-Tracking: v=1; b=H4sIAEnvIGsC/yWNSw7CMAwFr1J5jSWS0BS4CmJhUkPNJ0Fx+UhV7
+ 46B3ZvFm5lAuQorbJsJKj9FpWQDt2ggDZRPjNIbg1/66Lxr8cI18xWP8sZEN1uJlFGH8kKRgtS
+ PXXAR/Zq47VY+hk0Ak90r2+UX2u3/rI/DmdP4tcM8fwBcs4QdigAAAA==
+X-Change-ID: 20261215-kernel-fix-camel-case-show-iio-adt7316-28ae57426393
+To: =?utf-8?q?Nuno_S=C3=A1?= <nuno.sa@analog.com>, 
+ Michael Hennerich <Michael.Hennerich@analog.com>, 
+ Jonathan Cameron <jic23@kernel.org>, David Lechner <dlechner@baylibre.com>, 
+ Andy Shevchenko <andy@kernel.org>, 
+ Greg Kroah-Hartman <gregkh@linuxfoundation.org>
+Cc: linux@analog.com, linux-iio@vger.kernel.org, 
+ linux-staging@lists.linux.dev, 
+ =?utf-8?q?Jessica_H=C3=B6ck?= <thedirtypanda001@gmail.com>
 X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1797320198; l=9132;
- i=devopenm@proton.me; s=20261208; h=from:subject:message-id;
- bh=T3A9rAkNG30FUe2MeAjkaUcMT3F6kXpfcZebC9qZiOk=;
- b=+6vJ8xOWpX9kpDJHDaa6JJS8mZpR01+L2YtOPerraziRj6g+KOF0C5y8DZua3dWPtv3bV1jj6
- sUNQwsk0mV9AZ4qsQZHgjZlaYGIcJpJqlq6a8df6FdxC7BJP4OtV89f
-X-Developer-Key: i=devopenm@proton.me; a=ed25519;
- pk=5QN9wX/PLHcvwrRZJtOUPxIcu+sgtgwwMGDIbYnlbeM=
-X-Endpoint-Received: by B4 Relay for devopenm@proton.me/20261208 with auth_id=1792
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1797320555; l=6087;
+ i=thedirtypanda001@gmail.com; h=from:subject:message-id;
+ bh=pKnAUXWHFa7I6z/EUHKoffugI7jCVK+cXsG4QK+k3Pk=;
+ b=xJ+wUNVxsa/ysMqM0iDK0YOtUz4asbW3wfAWPGWYqWeQ3rtsJdWoaIP/czXsMR+vQoH/5g5hh
+ uM1LipsP4WyAOvMLhHYJZZ8Rt0/IHLj/Z1j1ALCFdJ5LWp7MPgx0hYU
+X-Developer-Key: i=thedirtypanda001@gmail.com; a=ed25519;
+ pk=r3RWSQDcZ1ZPSZzOZaryoWMxxfJPBDViV6zfaRNeO6Q=
+X-Endpoint-Received: by B4 Relay for thedirtypanda001@gmail.com/default with auth_id=1840
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-On PMI8950/PMI8998, the LAB over-current protection (OCP) interrupt is
-configured as a level-low interrupt on VREG_OK (REG_LABIBB_STATUS1 bit 7).
-Because qcom_labibb_set_ocp() leaves the OCP IRQ enabled across regulator
-disable/enable transitions, VREG_OK drops to 0 whenever LAB is disabled
-(for example when the display blanks) and the PMIC continuously asserts
-the level-low OCP interrupt.
+Rename the internal sysfs show and store callback functions from
+CamelCase to snake_case to comply with the Linux kernel coding style and
+fix checkpatch.pl CamelCase checks. Keep the sysfs attribute names
+unchanged to preserve the existing userspace ABI.
 
-qcom_labibb_ocp_isr() sees !ops->is_enabled() and returns IRQ_HANDLED
-without disabling the IRQ; because the IRQ is IRQF_ONESHOT, the SPMI
-PMIC arbiter irqchip immediately re-unmasks INT_EN_SET on return, causing
-an infinite interrupt storm that pins CPU0 out of idle and drains the
-battery while the display is off.
-
-Fix this by gating the Linux OCP IRQ (via IRQF_NO_AUTOEN and serialized
-enable_irq()/disable_irq_nosync()) and the hardware OCP interrupt mask on
-the regulator's enabled state:
-- Request the OCP IRQ with IRQF_NO_AUTOEN and only enable it in
-  qcom_labibb_set_ocp() if the regulator is already enabled.
-- Disable the OCP IRQ and mask/clear the hardware latch before disabling
-  the regulator in qcom_labibb_disable(), and defensively disable it in
-  qcom_labibb_ocp_isr() and qcom_labibb_ocp_recovery_worker() if the
-  regulator is disabled (including after an emergency disable).
-- In qcom_labibb_enable(), wait for VREG_OK to settle (up to enable_time)
-  before re-enabling the hardware OCP interrupt and Linux IRQ.
-
-Verified on MSM8937/PMI8950 (Motorola Moto G5S) with LAB disabled during
-display blanking: lab-over-current interrupts dropped from 60,800 to 0
-over a 5-second window and CPU0 perf-spc idle residency recovered from
-0% to 95.4% (4.77s/5s) with zero unbalanced IRQ warnings.
-
-Fixes: 390af53e0411 ("regulator: qcom-labibb: Implement short-circuit and over-current IRQs")
-Signed-off-by: Devon Openheim <devopenm@proton.me>
+Signed-off-by: Jessica Höck <thedirtypanda001@gmail.com>
 ---
- drivers/regulator/qcom-labibb-regulator.c | 121 +++++++++++++++++++++++++++---
- 1 file changed, 109 insertions(+), 12 deletions(-)
+ drivers/staging/iio/addac/adt7316.c | 40 ++++++++++++++++++-------------------
+ 1 file changed, 20 insertions(+), 20 deletions(-)
 
-diff --git a/drivers/regulator/qcom-labibb-regulator.c b/drivers/regulator/qcom-labibb-regulator.c
-index 8641e69b5..0d9870059 100644
---- a/drivers/regulator/qcom-labibb-regulator.c
-+++ b/drivers/regulator/qcom-labibb-regulator.c
-@@ -2,6 +2,7 @@
- // Copyright (c) 2020, The Linux Foundation. All rights reserved.
+diff --git a/drivers/staging/iio/addac/adt7316.c b/drivers/staging/iio/addac/adt7316.c
+index 20f6052cc7fb..2679c7b93273 100644
+--- a/drivers/staging/iio/addac/adt7316.c
++++ b/drivers/staging/iio/addac/adt7316.c
+@@ -663,7 +663,7 @@ static IIO_DEVICE_ATTR(da_high_resolution, 0644,
+ 		adt7316_store_da_high_resolution,
+ 		0);
  
- #include <linux/module.h>
-+#include <linux/mutex.h>
- #include <linux/of_irq.h>
- #include <linux/of.h>
- #include <linux/of_device.h>
-@@ -87,6 +88,7 @@ struct labibb_regulator {
- 	struct labibb_current_limits	uA_limits;
- 	struct delayed_work		ocp_recovery_work;
- 	struct delayed_work		sc_recovery_work;
-+	struct mutex			ocp_lock; /* serializes ocp_irq enable/disable */
- 	u16				base;
- 	u8				type;
- 	u8				dischg_sel;
-@@ -96,6 +98,8 @@ struct labibb_regulator {
- 	int				ocp_irq;
- 	int				ocp_irq_count;
- 	int				fatal_count;
-+	bool				ocp_configured;
-+	bool				ocp_irq_enabled;
- };
- 
- struct labibb_regulator_data {
-@@ -126,12 +130,39 @@ static int qcom_labibb_ocp_hw_enable(struct regulator_dev *rdev)
- static int qcom_labibb_ocp_hw_disable(struct regulator_dev *rdev)
+-static ssize_t adt7316_show_AIN_internal_Vref(struct device *dev,
++static ssize_t adt7316_show_ain_internal_vref(struct device *dev,
+ 					      struct device_attribute *attr,
+ 					      char *buf)
  {
- 	struct labibb_regulator *vreg = rdev_get_drvdata(rdev);
-+	int ret;
-+
-+	ret = regmap_update_bits(rdev->regmap,
-+				 vreg->base + REG_LABIBB_INT_EN_CLR,
-+				 LABIBB_INT_VREG_OK, 1);
-+	if (ret)
-+		return ret;
- 
- 	return regmap_update_bits(rdev->regmap,
--				  vreg->base + REG_LABIBB_INT_EN_CLR,
-+				  vreg->base + REG_LABIBB_INT_LATCHED_CLR,
- 				  LABIBB_INT_VREG_OK, 1);
+@@ -677,7 +677,7 @@ static ssize_t adt7316_show_AIN_internal_Vref(struct device *dev,
+ 		!!(chip->config3 & ADT7516_AIN_IN_VREF));
  }
  
-+static void qcom_labibb_ocp_irq_enable(struct labibb_regulator *vreg)
-+{
-+	mutex_lock(&vreg->ocp_lock);
-+	if (vreg->ocp_configured && !vreg->ocp_irq_enabled) {
-+		vreg->ocp_irq_enabled = true;
-+		enable_irq(vreg->ocp_irq);
-+	}
-+	mutex_unlock(&vreg->ocp_lock);
-+}
-+
-+static void qcom_labibb_ocp_irq_disable(struct labibb_regulator *vreg)
-+{
-+	mutex_lock(&vreg->ocp_lock);
-+	if (vreg->ocp_configured && vreg->ocp_irq_enabled) {
-+		vreg->ocp_irq_enabled = false;
-+		disable_irq_nosync(vreg->ocp_irq);
-+	}
-+	mutex_unlock(&vreg->ocp_lock);
-+}
-+
- /**
-  * qcom_labibb_check_ocp_status - Check the Over-Current Protection status
-  * @vreg: Main driver structure
-@@ -186,6 +217,14 @@ static void qcom_labibb_ocp_recovery_worker(struct work_struct *work)
- 			    ocp_recovery_work.work);
- 	ops = vreg->rdev->desc->ops;
+-static ssize_t adt7316_store_AIN_internal_Vref(struct device *dev,
++static ssize_t adt7316_store_ain_internal_vref(struct device *dev,
+ 					       struct device_attribute *attr,
+ 					       const char *buf,
+ 					       size_t len)
+@@ -705,8 +705,8 @@ static ssize_t adt7316_store_AIN_internal_Vref(struct device *dev,
+ }
  
-+	if (!ops->is_enabled(vreg->rdev)) {
-+		qcom_labibb_ocp_irq_disable(vreg);
-+		qcom_labibb_ocp_hw_disable(vreg->rdev);
-+		vreg->ocp_irq_count = 0;
-+		vreg->fatal_count = 0;
-+		return;
-+	}
-+
- 	if (vreg->ocp_irq_count >= LABIBB_MAX_OCP_COUNT) {
- 		/*
- 		 * If we tried to disable the regulator multiple times but
-@@ -205,7 +244,6 @@ static void qcom_labibb_ocp_recovery_worker(struct work_struct *work)
- 			vreg->fatal_count++;
- 			goto reschedule;
- 		}
--		enable_irq(vreg->ocp_irq);
- 		vreg->fatal_count = 0;
- 		return;
- 	}
-@@ -224,7 +262,7 @@ static void qcom_labibb_ocp_recovery_worker(struct work_struct *work)
- 		goto reschedule;
- 	}
+ static IIO_DEVICE_ATTR(AIN_internal_Vref, 0644,
+-		adt7316_show_AIN_internal_Vref,
+-		adt7316_store_AIN_internal_Vref,
++		adt7316_show_ain_internal_vref,
++		adt7316_store_ain_internal_vref,
+ 		0);
  
--	enable_irq(vreg->ocp_irq);
-+	qcom_labibb_ocp_irq_enable(vreg);
- 	/* Everything went fine: reset the OCP count! */
- 	vreg->ocp_irq_count = 0;
- 	return;
-@@ -259,8 +297,11 @@ static irqreturn_t qcom_labibb_ocp_isr(int irq, void *chip)
- 	int ret;
+ static ssize_t adt7316_show_enable_prop_DACA(struct device *dev,
+@@ -787,7 +787,7 @@ static IIO_DEVICE_ATTR(enable_proportion_DACB, 0644,
+ 		       adt7316_store_enable_prop_DACB,
+ 		       0);
  
- 	/* If the regulator is not enabled, this is a fake event */
--	if (!ops->is_enabled(vreg->rdev))
-+	if (!ops->is_enabled(vreg->rdev)) {
-+		qcom_labibb_ocp_irq_disable(vreg);
-+		qcom_labibb_ocp_hw_disable(vreg->rdev);
- 		return IRQ_HANDLED;
-+	}
- 
- 	/* If we tried to recover for too many times it's not getting better */
- 	if (vreg->ocp_irq_count > LABIBB_MAX_OCP_COUNT)
-@@ -283,7 +324,7 @@ static irqreturn_t qcom_labibb_ocp_isr(int irq, void *chip)
- 	 * Disable the interrupt temporarily, or it will fire continuously;
- 	 * we will re-enable it in the recovery worker function.
- 	 */
--	disable_irq_nosync(irq);
-+	qcom_labibb_ocp_irq_disable(vreg);
- 
- 	/* Warn the user for overcurrent */
- 	dev_warn(vreg->dev, "Over-Current interrupt fired!\n");
-@@ -312,7 +353,7 @@ static int qcom_labibb_set_ocp(struct regulator_dev *rdev, int lim,
+-static ssize_t adt7316_show_DAC_2Vref_ch_mask(struct device *dev,
++static ssize_t adt7316_show_dac_2vref_ch_mask(struct device *dev,
+ 					      struct device_attribute *attr,
+ 					      char *buf)
  {
- 	struct labibb_regulator *vreg = rdev_get_drvdata(rdev);
- 	char *ocp_irq_name;
--	u32 irq_flags = IRQF_ONESHOT;
-+	u32 irq_flags = IRQF_ONESHOT | IRQF_NO_AUTOEN;
- 	int irq_trig_low, ret;
- 
- 	/*
-@@ -365,13 +406,26 @@ static int qcom_labibb_set_ocp(struct regulator_dev *rdev, int lim,
- 	if (ret)
- 		return ret;
- 
--	ret = qcom_labibb_ocp_hw_enable(rdev);
-+	ret = qcom_labibb_ocp_hw_disable(rdev);
- 	if (ret)
- 		return ret;
- 
--	return devm_request_threaded_irq(vreg->dev, vreg->ocp_irq, NULL,
--					 qcom_labibb_ocp_isr, irq_flags,
--					 ocp_irq_name, vreg);
-+	ret = devm_request_threaded_irq(vreg->dev, vreg->ocp_irq, NULL,
-+					qcom_labibb_ocp_isr, irq_flags,
-+					ocp_irq_name, vreg);
-+	if (ret)
-+		return ret;
-+
-+	vreg->ocp_configured = true;
-+	if (regulator_is_enabled_regmap(rdev) > 0) {
-+		ret = qcom_labibb_ocp_hw_enable(rdev);
-+		if (ret)
-+			return ret;
-+
-+		qcom_labibb_ocp_irq_enable(vreg);
-+	}
-+
-+	return 0;
+@@ -798,7 +798,7 @@ static ssize_t adt7316_show_DAC_2Vref_ch_mask(struct device *dev,
+ 		chip->dac_config & ADT7316_DA_2VREF_CH_MASK);
  }
  
- /**
-@@ -672,9 +726,51 @@ static int qcom_labibb_of_parse_cb(struct device_node *np,
- 	return 0;
+-static ssize_t adt7316_store_DAC_2Vref_ch_mask(struct device *dev,
++static ssize_t adt7316_store_dac_2vref_ch_mask(struct device *dev,
+ 					       struct device_attribute *attr,
+ 					       const char *buf,
+ 					       size_t len)
+@@ -826,8 +826,8 @@ static ssize_t adt7316_store_DAC_2Vref_ch_mask(struct device *dev,
  }
  
-+static int qcom_labibb_enable(struct regulator_dev *rdev)
-+{
-+	struct labibb_regulator *vreg = rdev_get_drvdata(rdev);
-+	unsigned int status;
-+	int ret;
-+
-+	ret = regulator_enable_regmap(rdev);
-+	if (ret)
-+		return ret;
-+
-+	if (vreg->ocp_configured) {
-+		/*
-+		 * Wait for VREG_OK to assert during soft-start before
-+		 * re-enabling the level-low OCP interrupt; if it times out,
-+		 * enabling OCP will still catch a real fault.
-+		 */
-+		regmap_read_poll_timeout(rdev->regmap,
-+					 vreg->base + REG_LABIBB_STATUS1,
-+					 status,
-+					 status & LABIBB_STATUS1_VREG_OK_BIT,
-+					 200, vreg->desc.enable_time);
-+		ret = qcom_labibb_ocp_hw_enable(rdev);
-+		if (ret)
-+			return ret;
-+		qcom_labibb_ocp_irq_enable(vreg);
-+	}
-+
-+	return 0;
-+}
-+
-+static int qcom_labibb_disable(struct regulator_dev *rdev)
-+{
-+	struct labibb_regulator *vreg = rdev_get_drvdata(rdev);
-+
-+	if (vreg->ocp_configured) {
-+		qcom_labibb_ocp_irq_disable(vreg);
-+		qcom_labibb_ocp_hw_disable(rdev);
-+	}
-+
-+	return regulator_disable_regmap(rdev);
-+}
-+
- static const struct regulator_ops qcom_labibb_ops = {
--	.enable			= regulator_enable_regmap,
--	.disable		= regulator_disable_regmap,
-+	.enable			= qcom_labibb_enable,
-+	.disable		= qcom_labibb_disable,
- 	.is_enabled		= regulator_is_enabled_regmap,
- 	.set_voltage_sel	= regulator_set_voltage_sel_regmap,
- 	.get_voltage_sel	= regulator_get_voltage_sel_regmap,
-@@ -836,6 +932,7 @@ static int qcom_labibb_regulator_probe(struct platform_device *pdev)
- 		vreg->dev = dev;
- 		vreg->base = reg_data->base;
- 		vreg->type = reg_data->type;
-+		mutex_init(&vreg->ocp_lock);
- 		INIT_DELAYED_WORK(&vreg->sc_recovery_work,
- 				  qcom_labibb_sc_recovery_worker);
+ static IIO_DEVICE_ATTR(DAC_2Vref_channels_mask, 0644,
+-		       adt7316_show_DAC_2Vref_ch_mask,
+-		       adt7316_store_DAC_2Vref_ch_mask,
++		       adt7316_show_dac_2vref_ch_mask,
++		       adt7316_store_dac_2vref_ch_mask,
+ 		       0);
  
+ static ssize_t adt7316_show_DAC_update_mode(struct device *dev,
+@@ -948,7 +948,7 @@ static IIO_DEVICE_ATTR(update_DAC, 0644,
+ 		       adt7316_store_update_DAC,
+ 		       0);
+ 
+-static ssize_t adt7316_show_DA_AB_Vref_bypass(struct device *dev,
++static ssize_t adt7316_show_da_ab_vref_bypass(struct device *dev,
+ 					      struct device_attribute *attr,
+ 					      char *buf)
+ {
+@@ -959,7 +959,7 @@ static ssize_t adt7316_show_DA_AB_Vref_bypass(struct device *dev,
+ 		!!(chip->dac_config & ADT7316_VREF_BYPASS_DAC_AB));
+ }
+ 
+-static ssize_t adt7316_store_DA_AB_Vref_bypass(struct device *dev,
++static ssize_t adt7316_store_da_ab_vref_bypass(struct device *dev,
+ 					       struct device_attribute *attr,
+ 					       const char *buf,
+ 					       size_t len)
+@@ -983,11 +983,11 @@ static ssize_t adt7316_store_DA_AB_Vref_bypass(struct device *dev,
+ }
+ 
+ static IIO_DEVICE_ATTR(DA_AB_Vref_bypass, 0644,
+-		       adt7316_show_DA_AB_Vref_bypass,
+-		       adt7316_store_DA_AB_Vref_bypass,
++		       adt7316_show_da_ab_vref_bypass,
++		       adt7316_store_da_ab_vref_bypass,
+ 		       0);
+ 
+-static ssize_t adt7316_show_DA_CD_Vref_bypass(struct device *dev,
++static ssize_t adt7316_show_da_cd_vref_bypass(struct device *dev,
+ 					      struct device_attribute *attr,
+ 					      char *buf)
+ {
+@@ -998,7 +998,7 @@ static ssize_t adt7316_show_DA_CD_Vref_bypass(struct device *dev,
+ 		!!(chip->dac_config & ADT7316_VREF_BYPASS_DAC_CD));
+ }
+ 
+-static ssize_t adt7316_store_DA_CD_Vref_bypass(struct device *dev,
++static ssize_t adt7316_store_da_cd_vref_bypass(struct device *dev,
+ 					       struct device_attribute *attr,
+ 					       const char *buf,
+ 					       size_t len)
+@@ -1022,11 +1022,11 @@ static ssize_t adt7316_store_DA_CD_Vref_bypass(struct device *dev,
+ }
+ 
+ static IIO_DEVICE_ATTR(DA_CD_Vref_bypass, 0644,
+-		       adt7316_show_DA_CD_Vref_bypass,
+-		       adt7316_store_DA_CD_Vref_bypass,
++		       adt7316_show_da_cd_vref_bypass,
++		       adt7316_store_da_cd_vref_bypass,
+ 		       0);
+ 
+-static ssize_t adt7316_show_DAC_internal_Vref(struct device *dev,
++static ssize_t adt7316_show_dac_internal_vref(struct device *dev,
+ 					      struct device_attribute *attr,
+ 					      char *buf)
+ {
+@@ -1041,7 +1041,7 @@ static ssize_t adt7316_show_DAC_internal_Vref(struct device *dev,
+ 		       !!(chip->ldac_config & ADT7316_DAC_IN_VREF));
+ }
+ 
+-static ssize_t adt7316_store_DAC_internal_Vref(struct device *dev,
++static ssize_t adt7316_store_dac_internal_vref(struct device *dev,
+ 					       struct device_attribute *attr,
+ 					       const char *buf,
+ 					       size_t len)
+@@ -1083,8 +1083,8 @@ static ssize_t adt7316_store_DAC_internal_Vref(struct device *dev,
+ }
+ 
+ static IIO_DEVICE_ATTR(DAC_internal_Vref, 0644,
+-		       adt7316_show_DAC_internal_Vref,
+-		       adt7316_store_DAC_internal_Vref,
++		       adt7316_show_dac_internal_vref,
++		       adt7316_store_dac_internal_vref,
+ 		       0);
+ 
+ static ssize_t adt7316_show_ad(struct adt7316_chip_info *chip,
 
 ---
-base-commit: c7e6e95444f8ce006354c276220cbcf1948d086a
-change-id: 20261215-b4-labibb-ocp-irq-bff0be7474ae
+base-commit: 75ac49dbd67ae4054bc6e9ec7174b1fa9f0372b2
+change-id: 20261215-kernel-fix-camel-case-show-iio-adt7316-28ae57426393
 
 Best regards,
 --  
-Devon Openheim <devopenm@proton.me>
+Jessica Höck <thedirtypanda001@gmail.com>
 
