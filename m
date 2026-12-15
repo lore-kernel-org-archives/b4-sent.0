@@ -1,11 +1,11 @@
 From: Gleb Pesin <dormancygrace@gmail.com>
-Date: Tue, 15 Dec 2026 00:12:31 +0000
-Subject: [PATCH net 1/3] net: ethernet: mtk_eth_soc: allocate DSA metadata
- before starting DMA
+Date: Tue, 15 Dec 2026 00:12:32 +0000
+Subject: [PATCH net 2/3] net: ethernet: mtk_eth_soc: track DMA ownership
+ per MAC
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261215-mtk-eth-resource-fixes-v1-1-e5e84e87f940@gmail.com>
+Message-Id: <20261215-mtk-eth-resource-fixes-v1-2-e5e84e87f940@gmail.com>
 References: <20261215-mtk-eth-resource-fixes-v1-0-e5e84e87f940@gmail.com>
 In-Reply-To: <20261215-mtk-eth-resource-fixes-v1-0-e5e84e87f940@gmail.com>
 To: Felix Fietkau <nbd@nbd.name>, Lorenzo Bianconi <lorenzo@kernel.org>, 
@@ -27,128 +27,89 @@ Cc: Frank Wunderlich <frank-w@public-files.de>,
  Stefan Roese <sr@denx.de>, bpf@vger.kernel.org, 
  Gleb Pesin <dormancygrace@gmail.com>
 X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1797293553; l=4049;
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1797293553; l=3050;
  i=dormancygrace@gmail.com; s=netdev; h=from:subject:message-id;
- bh=aRW462MoP7f8o8MTcGjQL3aReHZqKTYB7914qjlMNaQ=;
- b=xp1Ha3+VVHazeYiNFIqn7XJbl3Xx3um2K+FHvMz8oJrvh+sbdbSa5BSDWQVP0Pyn0sPVqxjrM
- 76IVcVYwh9qBKIiVQsygj9VNB1H9L3KCj0D+hM/dhxf1E56QpsosvTH
+ bh=u1KAzBEV9/uFRiOVYy/UGxvHxAuMYy5WodmiVv2+o3g=;
+ b=FnWWaCDvNRJjksPflKqrsGV21m7tLHV1m8C8/Jg0UUsod2xS9KJp94jLF1hprYqgwKmUxERsz
+ RMFbXVdMq1dAXwWbOGYYW3Mkcq469MhbdWNZjhcoJoAgODhqmOJhpQM
 X-Developer-Key: i=dormancygrace@gmail.com; a=ed25519;
  pk=A9dcnfxBrYDlj5dPQTucdRt6lwNSvfpq1s18faLUrSk=
 X-Endpoint-Received: by B4 Relay for dormancygrace@gmail.com/netdev with auth_id=1799
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-On NETSYS v1 with MediaTek DSA untagging, mtk_open() can fail to
-allocate a metadata destination after starting phylink and the TX
-queues and taking a reference on the shared DMA engine. A failed
-ndo_open does not set IFF_UP. Closing the interface therefore does
-not call ndo_stop to release the PHY and the DMA reference.
+During reset, mtk_pending_work() stops the running MACs directly,
+leaving IFF_UP set. When a reopen fails, dev_close() calls ndo_stop
+again. A second stop can underflow dma_refcnt or stop the shared
+engine underneath another MAC that has already reopened.
 
-If the PHY is still attached, a retry can fail with -EBUSY. On a
-fixed link, the next open can take a second reference and leave DMA
-running after the last close.
+Record each MAC's reference after the last fallible step of open.
+Check it before stopping phylink or dropping the reference. The
+global count alone cannot identify the owner. This also covers a
+close after mtk_xdp_setup() failed to reopen the interface.
 
-Move the allocation ahead of the PHY connection and DMA setup.
-Keep the existing per-engine cache so a retry can reuse the entries
-allocated before an error. Leave the register writes for interfaces
-without hardware untagging in their original place.
+On kernels with DSA metadata allocation in mtk_open(), backport
+the change that moves that allocation before taking the DMA
+reference first. Otherwise a failed open can still leak a reference.
 
-The MT7620 DSA RFC included this change. Split it out to fix the
-failure on existing NETSYS v1 devices.
+An independent review with Claude Opus 5.5 identified the extra stop.
+With OpenAI Codex (GPT-6) I reproduced it in a host harness using
+the driver's open and stop functions with stubbed PHY and DMA
+operations. Failing the second PHY connection after reopening the
+first MAC disabled both NAPI instances. With this change the first
+MAC keeps its reference and NAPI until its own close. I did not
+test the failure on multi-MAC hardware or run kernel selftests.
 
-I found the failure during code review with OpenAI Codex (GPT-6),
-which also assisted with the fix, tests and commit message.
-
-I compiled the driver's open and stop functions in a host harness
-with stubbed netdev, phylink and DMA operations. On NETSYS v1 with
-MTK DSA untagging and no XDP, fail each of the seven allocations
-in turn, retry the open, then close all open MACs. Repeat with a
-second MAC already up. Before this change all 14 cases left a DMA
-reference. After it all 14 balanced. I did not inject faults on
-hardware or run kernel selftests.
-
-Fixes: c6d96df9fa2c ("net: ethernet: mtk_eth_soc: drop generic vlan rx offload, only use DSA untagging")
-Link: https://lore.kernel.org/r/20261213-mt7620-dsa-rfc-draft-20261208-v5-3-04f79bebed10@gmail.com
+Fixes: 656e705243fd ("net-next: mediatek: add support for MT7623 ethernet")
 Signed-off-by: Gleb Pesin <dormancygrace@gmail.com>
 ---
- drivers/net/ethernet/mediatek/mtk_eth_soc.c | 48 +++++++++++++++++++----------
- 1 file changed, 31 insertions(+), 17 deletions(-)
+ drivers/net/ethernet/mediatek/mtk_eth_soc.c | 6 ++++++
+ drivers/net/ethernet/mediatek/mtk_eth_soc.h | 2 ++
+ 2 files changed, 8 insertions(+)
 
 diff --git a/drivers/net/ethernet/mediatek/mtk_eth_soc.c b/drivers/net/ethernet/mediatek/mtk_eth_soc.c
-index 6c8b039fad41..cb8cc2f33be6 100644
+index cb8cc2f33be6..e4061e150714 100644
 --- a/drivers/net/ethernet/mediatek/mtk_eth_soc.c
 +++ b/drivers/net/ethernet/mediatek/mtk_eth_soc.c
-@@ -3552,6 +3552,28 @@ static bool mtk_uses_dsa(struct net_device *dev)
- #endif
- }
+@@ -3699,6 +3699,7 @@ static int mtk_open(struct net_device *dev)
+ 		refcount_inc(&eth->dma_refcnt);
+ 	}
  
-+static int mtk_dsa_metadata_init(struct mtk_eth *eth)
-+{
-+	int i;
-+
-+	for (i = 0; i < ARRAY_SIZE(eth->dsa_meta); i++) {
-+		struct metadata_dst *md_dst = eth->dsa_meta[i];
-+
-+		if (md_dst)
-+			continue;
-+
-+		md_dst = metadata_dst_alloc(0, METADATA_HW_PORT_MUX,
-+					    GFP_KERNEL);
-+		if (!md_dst)
-+			return -ENOMEM;
-+
-+		md_dst->u.port_info.port_id = i;
-+		eth->dsa_meta[i] = md_dst;
-+	}
-+
-+	return 0;
-+}
-+
- static int mtk_device_event(struct notifier_block *n, unsigned long event, void *ptr)
- {
- 	struct mtk_mac *mac = container_of(n, struct mtk_mac, device_notifier);
-@@ -3610,10 +3632,17 @@ static int mtk_open(struct net_device *dev)
- 	struct mtk_mac *mac = netdev_priv(dev);
++	mac->dma_user = true;
+ 	phylink_start(mac->phylink);
+ 	netif_tx_start_all_queues(dev);
+ 
+@@ -3749,6 +3750,11 @@ static int mtk_stop(struct net_device *dev)
  	struct mtk_eth *eth = mac->hw;
- 	struct mtk_mac *target_mac;
--	int i, err, ppe_num, mtu;
-+	int err, ppe_num, mtu;
+ 	int i;
  
- 	ppe_num = eth->soc->ppe_num;
- 
-+	if (!mtk_is_netsys_v2_or_greater(eth) &&
-+	    mtk_uses_dsa(dev) && !eth->prog) {
-+		err = mtk_dsa_metadata_init(eth);
-+		if (err)
-+			return err;
-+	}
++	/* Recovery can call dev_close() after a failed reopen. */
++	if (!mac->dma_user)
++		return 0;
 +
- 	err = phylink_of_phy_connect(mac->phylink, mac->of_node, 0);
- 	if (err) {
- 		netdev_err(dev, "%s: could not attach PHY: %d\n", __func__,
-@@ -3676,22 +3705,7 @@ static int mtk_open(struct net_device *dev)
- 	if (mtk_is_netsys_v2_or_greater(eth))
- 		return 0;
++	mac->dma_user = false;
+ 	phylink_stop(mac->phylink);
  
--	if (mtk_uses_dsa(dev) && !eth->prog) {
--		for (i = 0; i < ARRAY_SIZE(eth->dsa_meta); i++) {
--			struct metadata_dst *md_dst = eth->dsa_meta[i];
--
--			if (md_dst)
--				continue;
--
--			md_dst = metadata_dst_alloc(0, METADATA_HW_PORT_MUX,
--						    GFP_KERNEL);
--			if (!md_dst)
--				return -ENOMEM;
--
--			md_dst->u.port_info.port_id = i;
--			eth->dsa_meta[i] = md_dst;
--		}
--	} else {
-+	if (!mtk_uses_dsa(dev) || eth->prog) {
- 		/* Hardware DSA untagging and VLAN RX offloading need to be
- 		 * disabled if at least one MAC does not use DSA.
- 		 */
+ 	netif_tx_disable(dev);
+diff --git a/drivers/net/ethernet/mediatek/mtk_eth_soc.h b/drivers/net/ethernet/mediatek/mtk_eth_soc.h
+index 88a9b3b23bea..2778bceeb577 100644
+--- a/drivers/net/ethernet/mediatek/mtk_eth_soc.h
++++ b/drivers/net/ethernet/mediatek/mtk_eth_soc.h
+@@ -1362,6 +1362,7 @@ struct mtk_eth {
+  *			SoC
+  * @id:			The number of the MAC
+  * @interface:		Interface mode kept for detecting change in hw settings
++ * @dma_user:		This MAC holds a reference to the shared DMA engine
+  * @of_node:		Our devicetree node
+  * @hw:			Backpointer to our main datastruture
+  * @hw_stats:		Packet statistics counter
+@@ -1370,6 +1371,7 @@ struct mtk_mac {
+ 	int				id;
+ 	phy_interface_t			interface;
+ 	u8				ppe_idx;
++	bool				dma_user;
+ 	int				speed;
+ 	struct device_node		*of_node;
+ 	struct phylink			*phylink;
 
 -- 
 2.53.0
