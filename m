@@ -1,11 +1,11 @@
 From: Petr Hodina <petr.hodina@protonmail.com>
-Date: Tue, 15 Dec 2026 14:16:39 +0100
-Subject: [PATCH v2 16/18] expo: Take the display rotation into account when
- drawing
+Date: Tue, 15 Dec 2026 14:16:40 +0100
+Subject: [PATCH v2 17/18] test: expo: Test the layout with a rotated
+ display
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261215-b4-expo-colours-v2-16-1e92e78a87d6@protonmail.com>
+Message-Id: <20261215-b4-expo-colours-v2-17-1e92e78a87d6@protonmail.com>
 References: <20261215-b4-expo-colours-v2-0-1e92e78a87d6@protonmail.com>
 In-Reply-To: <20261215-b4-expo-colours-v2-0-1e92e78a87d6@protonmail.com>
 To: u-boot@lists.u-boot-project.org
@@ -16,141 +16,75 @@ Cc: Tom Rini <trini@konsulko.com>, Simon Glass <sjg@chromium.org>,
  Petr Pavlata <petr@acrux.cz>, David Heidelberg <david@ixit.cz>, 
  Petr Hodina <petr.hodina@protonmail.com>
 X-Mailer: b4 0.15.2
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1797340619; l=3913;
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1797340619; l=1949;
  i=petr.hodina@protonmail.com; s=20260107; h=from:subject:message-id;
- bh=5fyvcOlpRek5CDpzTrZwHHospegSbmKhp3TucW6/FQU=;
- b=M3WSP3i/3/noSJGv/MejykeoGYac9VIdtEDeHybSVe7/59BIc5NPiFjKPEv2R5gB/Y/qtJOug
- jMCLB+zUwqxAHykgJlExfyJYvtOSGqzKy4bEOrGV9TS51LnbDdVWmM0
+ bh=kHFhoK2wlzaRJ6KkFv5I9LSvkkuInwiyWep4D/b9irg=;
+ b=/HxQIq9ckgbNePoWJsDW76NZS31LGRQh1i+Dn7e/s3sg9zhA9D/uqcqnFX2MBEhOtbQB/7vDK
+ KfRjIrNz/wcCdcmhLFjzTIdY3QoLYlaRxE0dndTMuecv50lHIhfzsRM
 X-Developer-Key: i=petr.hodina@protonmail.com; a=ed25519;
  pk=3QaVc6AaAu1IsyyH86+LIOOFhD7kCws8Xhe+wwyE7Bg=
 X-Endpoint-Received: by B4 Relay for petr.hodina@protonmail.com/20260107 with auth_id=594
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-Text drawn through the console is rotated by the console driver so on a
-display which is mounted sideways (a landscape panel used as a
-portrait) screen with 'rot' set renders text the right way.
-
-The boxes and the highlight bars of a scene are drawn straight into
-the frame buffer though so they stay unrotated.
-
-Convert these rectangles to frame-buffer coordinates in the same way as
-the console does it.
-
-Images are not rotated as the bitmap code does not support it.
+Check that a box sized to the whole display gets the rotated width and
+height from scene_arrange() for rotations 0 to 3.
 
 Signed-off-by: Petr Hodina <petr.hodina@protonmail.com>
 ---
- boot/scene.c | 65 ++++++++++++++++++++++++++++++++++++++++++++++++++++++------
- 1 file changed, 59 insertions(+), 6 deletions(-)
+ test/boot/expo.c | 43 +++++++++++++++++++++++++++++++++++++++++++
+ 1 file changed, 43 insertions(+)
 
-diff --git a/boot/scene.c b/boot/scene.c
-index 08ba57ffd6a..9bc690e1423 100644
---- a/boot/scene.c
-+++ b/boot/scene.c
-@@ -504,6 +504,53 @@ int scene_obj_get_hw(struct scene *scn, uint id, int *widthp)
+diff --git a/test/boot/expo.c b/test/boot/expo.c
+index faaae178970..9cc4ab40b0e 100644
+--- a/test/boot/expo.c
++++ b/test/boot/expo.c
+@@ -1332,3 +1332,46 @@ static int expo_bg_rgb(struct unit_test_state *uts)
  	return 0;
  }
- 
-+static void scene_rot_rect(const struct video_priv *priv, int *x0, int *y0,
-+			   int *x1, int *y1)
-+{
-+	const int w = priv->xsize;
-+	const int h = priv->ysize;
-+	const int cx0 = *x0, cy0 = *y0, cx1 = *x1, cy1 = *y1;
+ BOOTSTD_TEST(expo_bg_rgb, UTF_DM | UTF_SCAN_FDT | UTF_CONSOLE);
 +
-+	switch (priv->rot % 4) {
-+	case 1:
-+		*x0 = w - cy1;
-+		*x1 = w - cy0;
-+		*y0 = cx0;
-+		*y1 = cx1;
-+		break;
-+	case 2:
-+		*x0 = w - cx1;
-+		*x1 = w - cx0;
-+		*y0 = h - cy1;
-+		*y1 = h - cy0;
-+		break;
-+	case 3:
-+		*x0 = cy0;
-+		*x1 = cy1;
-+		*y0 = h - cx1;
-+		*y1 = h - cx0;
-+		break;
++/* Test that the layout uses the size of the display as the console sees it */
++static int expo_rotated_layout(struct unit_test_state *uts)
++{
++	struct scene_obj_box *box;
++	struct video_priv *vid_priv;
++	struct scene *scn;
++	struct udevice *dev;
++	struct expo *exp;
++	int rot;
++
++	ut_assertok(uclass_first_device_err(UCLASS_VIDEO, &dev));
++	vid_priv = dev_get_uclass_priv(dev);
++
++	ut_assertok(expo_new(EXPO_NAME, NULL, &exp));
++	ut_assert(scene_new(exp, SCENE_NAME1, SCENE1, &scn) > 0);
++	ut_assertok(expo_set_display(exp, dev));
++	ut_assert(scene_box(scn, "frame", OBJ_BOX, 1, NULL) > 0);
++	box = scene_obj_find(scn, OBJ_BOX, SCENEOBJT_BOX);
++	ut_assertnonnull(box);
++
++	for (rot = 0; rot < 4; rot++) {
++		const bool turned = rot % 2;
++
++		vid_priv->rot = rot;
++		ut_assertok(scene_obj_set_bbox(scn, OBJ_BOX, 0, 0,
++					       SCENEOB_DISPLAY_MAX,
++					       SCENEOB_DISPLAY_MAX));
++		ut_assertok(scene_arrange(scn));
++
++		/* a quarter turn swaps the width and height seen by expo */
++		ut_asserteq(turned ? vid_priv->ysize : vid_priv->xsize,
++			    box->obj.bbox.x1);
++		ut_asserteq(turned ? vid_priv->xsize : vid_priv->ysize,
++			    box->obj.bbox.y1);
 +	}
++
++	vid_priv->rot = 0;
++	expo_destroy(exp);
++
++	return 0;
 +}
-+
-+/** scene_fill_part() - video_fill_part() for console coordinates */
-+static int scene_fill_part(struct udevice *dev, int x0, int y0, int x1, int y1,
-+			   u32 colour)
-+{
-+	scene_rot_rect(dev_get_uclass_priv(dev), &x0, &y0, &x1, &y1);
-+
-+	return video_fill_part(dev, x0, y0, x1, y1, colour);
-+}
-+
-+/** scene_draw_box() - video_draw_box() for console coordinates */
-+static int scene_draw_box(struct udevice *dev, int x0, int y0, int x1, int y1,
-+			  int width, u32 colour)
-+{
-+	scene_rot_rect(dev_get_uclass_priv(dev), &x0, &y0, &x1, &y1);
-+
-+	return video_draw_box(dev, x0, y0, x1, y1, width, colour);
-+}
-+
- /**
-  * scene_render_background() - Render the background for an object
-  *
-@@ -544,12 +591,12 @@ static void scene_render_background(struct scene_obj *obj, bool box_only,
- 		return;
- 
- 	vidconsole_push_colour(cons, fore, back, &old);
--	video_fill_part(dev, sel->x0 - inset, sel->y0 - inset,
-+	scene_fill_part(dev, sel->x0 - inset, sel->y0 - inset,
- 			sel->x1 + inset, sel->y1 + inset,
- 			vid_priv->colour_fg);
- 	vidconsole_pop_colour(cons, &old);
- 	if (box_only) {
--		video_fill_part(dev, sel->x0, sel->y0, sel->x1, sel->y1,
-+		scene_fill_part(dev, sel->x0, sel->y0, sel->x1, sel->y1,
- 				vid_priv->colour_bg);
- 	}
- }
-@@ -604,7 +651,7 @@ static int scene_txt_render(struct expo *exp, struct udevice *dev,
- 			vid_priv->colour_bg = video_rgb_to_colour(vid_priv,
- 								  exp->hl_bg_rgb);
- 		}
--		video_fill_part(dev, x - inset, y,
-+		scene_fill_part(dev, x - inset, y,
- 				obj->bbox.x1, obj->bbox.y1,
- 				vid_priv->colour_bg);
- 	} else if (gen->colour_type != SCENECOL_NONE) {
-@@ -736,7 +783,7 @@ static int scene_obj_render(struct scene_obj *obj, bool text_mode)
- 
- 		if (box->has_rgb)
- 			colour = video_rgb_to_colour(vid_priv, box->rgb);
--		video_draw_box(dev, obj->bbox.x0, obj->bbox.y0, obj->bbox.x1,
-+		scene_draw_box(dev, obj->bbox.x0, obj->bbox.y0, obj->bbox.x1,
- 			       obj->bbox.y1, box->width, colour);
- 		break;
- 	}
-@@ -809,8 +856,14 @@ int scene_arrange(struct scene *scn)
- 	if (dev) {
- 		struct video_priv *priv = dev_get_uclass_priv(dev);
- 
--		xsize = priv->xsize;
--		ysize = priv->ysize;
-+		/* the layout is in the coordinates of the rotated console */
-+		if (priv->rot % 2) {
-+			xsize = priv->ysize;
-+			ysize = priv->xsize;
-+		} else {
-+			xsize = priv->xsize;
-+			ysize = priv->ysize;
-+		}
- 	}
- 
- 	ret = scene_calc_arrange(scn, &arr);
++BOOTSTD_TEST(expo_rotated_layout, UTF_DM | UTF_SCAN_FDT | UTF_CONSOLE);
 
 -- 
 2.56.1
