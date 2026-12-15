@@ -1,81 +1,74 @@
-From: Anh Nguyen Hoang <anhnh.4work@gmail.com>
-Date: Tue, 15 Dec 2026 14:51:24 +0700
-Subject: [PATCH] m68k: Bound the frame format index in
- mangle_kernel_stack()
+From: HaeImAlan <me@haeimalan.com>
+Date: Tue, 15 Dec 2026 16:04:05 +0800
+Subject: [PATCH] mtd: spinand: foresee: add support for F35UQA512M
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261215-kbug-l2821-v1-1-d860f6573661@gmail.com>
-X-B4-Tracking: v=1; b=H4sIAHvxIGsC/yXM3QpAQBBA4VfRXNsyUySvIhf7MxiEdpGSd7e4/
- C7OuSCwFw5QJRd4PiTIMkdgmoDt9dyxEhcNlFGBhLkazd6piUpCZTQZh22OttAQg9VzK+c3q5v
- fYTcD2+09wH0/Pyxi/24AAAA=
-X-Change-ID: 20261215-kbug-l2821-ba2bd1f51c6a
-To: Geert Uytterhoeven <geert@linux-m68k.org>
-Cc: Al Viro <viro@zeniv.linux.org.uk>, linux-m68k@lists.linux-m68k.org, 
- linux-kernel@vger.kernel.org, stable@vger.kernel.org, 
- Anh Nguyen Hoang <anhnh.4work@gmail.com>
+Message-Id: <20261215-f35uqa512m-v1-1-5dc7a1cc9c15@haeimalan.com>
+X-B4-Tracking: v=1; b=H4sIAAAAAAAA/6tWKk4tykwtVrJSqFYqSi3LLM7MzwNyDHUUlJIzE
+ vPSU3UzU4B8JSMDIzNDI0NT3TRj09LCRFNDo1zdJCMjg+REI3MDwzRzJaCGgqLUtMwKsGHRsRB
+ +cWlSVmpyCcgEpdpaAFYaeiFuAAAA
+X-Change-ID: 20261215-f35uqa512m-b220ca2701f7
+To: Miquel Raynal <miquel.raynal@bootlin.com>, 
+ Richard Weinberger <richard@nod.at>, Vignesh Raghavendra <vigneshr@ti.com>
+Cc: linux-mtd@lists.infradead.org, linux-kernel@vger.kernel.org, 
+ HaeImAlan <me@haeimalan.com>
 X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1797321084; l=2045;
- i=anhnh.4work@gmail.com; s=20261210; h=from:subject:message-id;
- bh=SBYvxZT7jvaGxELUin4GnY4qUv/vKLo1vJqDr81kC/c=;
- b=iOCF6kusGhM87wj0aiNhLhYWI8AEixDVqEx89bPRaROsoiZdZnSiwGnofYCdhYlocS4cn80rZ
- otdO+2OCZRmA9VFF52wrLFPRWvorKq+sq0EqgxoJjj9PMZzQyR8k3CN
-X-Developer-Key: i=anhnh.4work@gmail.com; a=ed25519;
- pk=qep3A1lIz9kbrRbJzMKJBUqwrN9O7QoQUSno6aVko3g=
-X-Endpoint-Received: by B4 Relay for anhnh.4work@gmail.com/20261210 with auth_id=1820
+X-Developer-Signature: v=1; a=openpgp-sha256; l=1858; i=me@haeimalan.com;
+ s=default; h=from:subject:message-id;
+ bh=PVUtXcyliKTzJvayEJAewxFfMWuK9sQR2KU3rq+tXfo=;
+ b=owGbwMvMwCX2VAkCGE+rJTFkK3wp42a8sfW7l8aCEo+g8zpNYplR15v+M+8sLn65RVB+iUXAl
+ I6JLAxiXAyWYoosXpIvgi///7mf03Pqa5g5rEwgQ6RFGhiAgIWBLzcxr9RIx0jPVNtQz9BIx0DH
+ mIGLUwCmuvQlw/+ktf3LNDmYNr1xOKtREKjUn8DvPdkqOz9FIqRvdodWnwDDf7/iz1entYixPZm
+ U0GS2/aTBrb+VSxr3OZkf9NxgVu4ynQcA
+X-Developer-Key: i=me@haeimalan.com; a=openpgp;
+ fpr=4A19E853D3FFF9BF094995EBE522222222222222
+X-Endpoint-Received: by B4 Relay for me@haeimalan.com/default with auth_id=1883
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-rt_sigreturn passes the 32-bit uc_formatvec from the user's ucontext to
-mangle_kernel_stack(), which uses formatvec >> 12 unmasked as an index
-into the 16-entry frame_size_change[]. regs->format only keeps the low
-4 bits, so a small positive value read from outside the table moves the
-kernel stack by an amount that does not match the frame format being
-returned through, corrupting the kernel stack, while a larger value
-triggers a usercopy buffer overflow warning.
+Add the FORESEE F35UQA512M, a 512 Mbit 1.8 V SPI NAND used in the Xiaomi
+AX3000E router. It is a smaller F35SQA001G: 2048 + 64 byte pages, 64
+pages per block, 512 blocks of which at most 10 are bad, and 1-bit
+on-die ECC per sector with the same status bits and spare layout. It
+supports the same x1, x2 and x4 cache read and program load commands.
 
-Mask the index to the 4-bit frame format.
+The entry and this description were drafted with an AI coding assistant
+(Claude). The values were checked against the datasheet, and the ID
+against the chip on the board.
 
-Tested on QEMU m68k virt (virt_defconfig, m68040): on the unpatched
-kernel an unprivileged process can trigger a usercopy WARN and a kernel
-stack corruption panic via rt_sigreturn, while the patched kernel
-handles the return cleanly and rejects invalid formats with SIGSEGV.
-Built cleanly with m68k-linux-gnu-gcc (W=1).
-
-Found by a static analysis tool.
-
-Fixes: ea52b58ccbda ("m68k: Fix stack mangling logics in sigreturn")
-Cc: stable@vger.kernel.org
-Signed-off-by: Anh Nguyen Hoang <anhnh.4work@gmail.com>
+Link: https://www.lcsc.com/datasheet/C5126825.pdf
+Signed-off-by: HaeImAlan <me@haeimalan.com>
 ---
-This patch was drafted with AI assistance (Claude, claude-fable-5-2).
+ drivers/mtd/nand/spi/foresee.c | 10 ++++++++++
+ 1 file changed, 10 insertions(+)
 
-Testing:
-- Not compiled: arch/m68k/kernel/signal.c (m68k code, cannot be built on
-  x86).
-- checkpatch.pl --strict: no errors or warnings.
----
- arch/m68k/kernel/signal.c | 2 +-
- 1 file changed, 1 insertion(+), 1 deletion(-)
-
-diff --git a/arch/m68k/kernel/signal.c b/arch/m68k/kernel/signal.c
-index e628b859ef21..71432d739199 100644
---- a/arch/m68k/kernel/signal.c
-+++ b/arch/m68k/kernel/signal.c
-@@ -644,7 +644,7 @@ static inline void siginfo_build_tests(void)
- static int mangle_kernel_stack(struct pt_regs *regs, int formatvec,
- 			       void __user *fp)
- {
--	int extra = frame_extra_sizes(formatvec >> 12);
-+	int extra = frame_extra_sizes((formatvec >> 12) & 0xf);
- 	char buf[sizeof_field(struct frame, un)];
- 
- 	if (extra < 0) {
+diff --git a/drivers/mtd/nand/spi/foresee.c b/drivers/mtd/nand/spi/foresee.c
+index c12591395..a342f2d37 100644
+--- a/drivers/mtd/nand/spi/foresee.c
++++ b/drivers/mtd/nand/spi/foresee.c
+@@ -123,6 +123,16 @@ static const struct spinand_info foresee_spinand_table[] = {
+ 		     SPINAND_HAS_QE_BIT,
+ 		     SPINAND_ECCINFO(&f35sqa002g_ooblayout,
+ 				     f35sqa002g_ecc_get_status)),
++	SPINAND_INFO("F35UQA512M",
++		     SPINAND_ID(SPINAND_READID_METHOD_OPCODE_DUMMY, 0x60, 0x60),
++		     NAND_MEMORG(1, 2048, 64, 64, 512, 10, 1, 1, 1),
++		     NAND_ECCREQ(1, 512),
++		     SPINAND_INFO_OP_VARIANTS(&read_cache_variants,
++					      &write_cache_variants,
++					      &update_cache_variants),
++		     SPINAND_HAS_QE_BIT,
++		     SPINAND_ECCINFO(&f35sqa002g_ooblayout,
++				     f35sqa002g_ecc_get_status)),
+ 	SPINAND_INFO("F35SQB002G",
+ 		     SPINAND_ID(SPINAND_READID_METHOD_OPCODE_DUMMY, 0x52, 0x52),
+ 		     NAND_MEMORG(1, 2048, 128, 64, 2048, 40, 1, 1, 1),
 
 ---
-base-commit: af32c3cb72529b14bfb2685bbdaa2b1514496b58
-change-id: 20261215-kbug-l2821-ba2bd1f51c6a
+base-commit: 91d67e9cb907c85ad19e23bbb5657f467833c532
+change-id: 20261215-f35uqa512m-b220ca2701f7
 
 Best regards,
 --  
-Anh Nguyen Hoang <anhnh.4work@gmail.com>
+HaeImAlan <me@haeimalan.com>
 
