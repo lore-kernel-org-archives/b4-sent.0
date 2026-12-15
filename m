@@ -1,249 +1,104 @@
 From: Anatoliy Oleinikov <admin@wizle.tech>
-Date: Tue, 15 Dec 2026 04:34:20 +0000
-Subject: [PATCH v4 2/2] watchdog: gpio: Support enable GPIOs
+Date: Tue, 15 Dec 2026 04:35:01 +0000
+Subject: [PATCH net] net: bridge: switchdev: remove an FDB entry the user
+ makes dynamic
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261215-gpio-wdt-enable-gpios-v4-2-864dc3536a14@wizle.tech>
-References: <20261215-gpio-wdt-enable-gpios-v4-0-864dc3536a14@wizle.tech>
-In-Reply-To: <20261215-gpio-wdt-enable-gpios-v4-0-864dc3536a14@wizle.tech>
-To: Linus Walleij <linusw@kernel.org>, 
- Bartosz Golaszewski <brgl@kernel.org>, Rob Herring <robh@kernel.org>, 
- Krzysztof Kozlowski <krzk+dt@kernel.org>, 
- Conor Dooley <conor+dt@kernel.org>, 
- Wim Van Sebroeck <wim@linux-watchdog.org>, 
- Guenter Roeck <linux@roeck-us.net>, Robert Marko <robert.marko@sartura.hr>
-Cc: Bartosz Golaszewski <brgl@bgdev.pl>, linux-gpio@vger.kernel.org, 
- devicetree@vger.kernel.org, linux-watchdog@vger.kernel.org, 
+Message-Id: <20261215-br-fdb-dynamic-v1-1-ef29044e513f@wizle.tech>
+X-B4-Tracking: v=1; b=H4sIAHTDIGsC/yWMQQ6CMBBFr0Jm7SS0RYxexbiYtoOMCaNp0UgId
+ 6fV5Xv5/62QOQlnuDQrJP5IlqcWMIcGwkh6Z5RYGGxre2PNEX3CIXqMi9IkAduT66Nz3bljgnJ
+ 6JR7k+wteQXmG21/mt39wmGuqzjxlLinSMFZVhjiRKGzbDj0sr2GSAAAA
+X-Change-ID: 20261215-br-fdb-dynamic-0736d33494ea
+To: Nikolay Aleksandrov <razor@blackwall.org>, 
+ Ido Schimmel <idosch@nvidia.com>, "David S. Miller" <davem@davemloft.net>, 
+ Eric Dumazet <edumazet@kernel.org>, Jakub Kicinski <kuba@kernel.org>, 
+ Paolo Abeni <pabeni@redhat.com>, Willem de Bruijn <willemb@google.com>, 
+ Simon Horman <horms@kernel.org>, Jesse Brandeburg <jbrandeb@kernel.org>, 
+ Vladimir Oltean <vladimir.oltean@nxp.com>
+Cc: bridge@lists.linux.dev, netdev@vger.kernel.org, 
  Anatoliy Oleinikov <admin@wizle.tech>
 X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1797309259; l=6804;
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1797309300; l=3043;
  i=admin@wizle.tech; s=20261202; h=from:subject:message-id;
- bh=1jR9+6LozeSZqpl578M1wRuSgqsNlaxWxAvNgftWXNo=;
- b=pAXxgkNGMvY+MfOJEuqlpXmdUp3HtObxfo8OEn4J4I3JTT5BtyGLCpkT+aUIRQel1W/OHiUzo
- lFyaU8xtilBCWWjLJos+WRlu2ILzpC/oOc7rMSMfjge/kMm8j9ygJZV
+ bh=UHGxzdJTM3JkLoquDgzOfEq3FxlPAjN6NV6oK9aMCDY=;
+ b=B32+cu66f9aQzEL8yCBpGN4I3NvuxNllt/NQuupFt5/MgKflZUoCsvAUrqRS89IzOjYEMqKdB
+ prIs4PYWdG6CcaZqO5/Cz76qvU8T35P4WFY1/6c7P0KT6fgU9F8Cnlj
 X-Developer-Key: i=admin@wizle.tech; a=ed25519;
  pk=hbyYTn3b70/Mc+SQK74Eisxf7NdLpEDQYKQqi8345mA=
 X-Endpoint-Received: by B4 Relay for admin@wizle.tech/20261202 with auth_id=1720
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-Assert the optional enable-gpios once the watchdog is fed, and deassert
-them before it stops. start() asserts them after its first feed. A
-watchdog that runs from probe on, started there or taken over from the
-bootloader, keeps the state of its enable lines until the first ping of
-the core, as its registration may be deferred and nothing feeds it
-before. With watchdog.handle_boot_enabled=0, it is thus enabled once
-user space opens it.
+Since commit 927cdea5d209 ("net: bridge: switchdev: don't notify FDB
+entries with "master dynamic""), switchdev is not notified of an FDB
+entry that the user added as dynamic. The user can also turn an entry
+that switchdev holds into such an entry:
 
-The reboot notifier stops the watchdog without the lock of the core
-while a ping may be pending. A driver lock serialises the operations,
-and a ping after the stop neither feeds nor enables the watchdog. If
-the enable lines cannot be deasserted, stop() fails and the core keeps
-feeding the watchdog.
+  bridge fdb replace $mac dev $port vlan $vid master static
+  bridge fdb replace $mac dev $port vlan $vid master dynamic
 
-On the TP-Link SG2218 switch (RTL8382M), the GPIO controller registers
-seconds before gpio_wdt probes, after the switch and its PHYs. A
-gpio-hog would arm the TPV706 there long before its first ping.
+The second command clears BR_FDB_STATIC, and from then on switchdev is
+told neither of the change nor of the deletion of the entry when it ages
+out. The driver keeps the static entry it was given, and the bridge
+keeps reporting the entry as offloaded. On a locked port, the switch
+keeps forwarding frames from that address after the bridge has
+forgotten it.
 
-Tested on the SG2218, on a 6.18 backport. With always-running, it boots
-and reboots normally; unbinding the driver resets the board within 4 s,
-and so does a kernel panic with panic reboot disabled. Without it and
-with a timeout of 1 s, so that the core does not ping the watchdog,
-opening it asserts the enable lines and a magic close deasserts them,
-after which the board runs on unfed; an open without a write resets the
-board within 2 s.
+Notify switchdev of the deletion before an existing entry becomes a
+dynamic entry added by the user, as br_fdb_update() does before an
+entry moves to another port, and clear its offloaded flag.
 
-Assisted-by: Claude:claude-opus-5-5
+Tested on 6.18 with an RTL9301 switch and the out-of-tree realtek DSA
+driver of OpenWrt: after the replace with "master dynamic", the switch
+no longer holds the address, and the bridge entry is not reported as
+offloaded. Not tested on other switchdev drivers.
+
+The cause was traced, and the change and this message were written,
+with an AI coding assistant (Claude Opus 5.5), which also ran the test
+above.
+
+Fixes: 927cdea5d209 ("net: bridge: switchdev: don't notify FDB entries with "master dynamic"")
+Link: https://github.com/openwrt/openwrt/pull/27135#discussion_r4816632623
 Signed-off-by: Anatoliy Oleinikov <admin@wizle.tech>
 ---
- drivers/watchdog/gpio_wdt.c | 96 +++++++++++++++++++++++++++++++++++++++------
- 1 file changed, 85 insertions(+), 11 deletions(-)
+A copy of this patch sent on 2026-12-06 went out through a mail relay that
+kernel.org refuses, so it never reached the lists; some of you may have
+received it directly. It is unchanged apart from being rebased.
+---
+ net/bridge/br_fdb.c | 13 ++++++++++++-
+ 1 file changed, 12 insertions(+), 1 deletion(-)
 
-diff --git a/drivers/watchdog/gpio_wdt.c b/drivers/watchdog/gpio_wdt.c
-index 4f4f9e9a7031..ba0ef84df98d 100644
---- a/drivers/watchdog/gpio_wdt.c
-+++ b/drivers/watchdog/gpio_wdt.c
-@@ -9,6 +9,7 @@
- #include <linux/err.h>
- #include <linux/gpio/consumer.h>
- #include <linux/module.h>
-+#include <linux/mutex.h>
- #include <linux/platform_device.h>
- #include <linux/property.h>
- #include <linux/stringify.h>
-@@ -30,13 +31,37 @@ enum {
+diff --git a/net/bridge/br_fdb.c b/net/bridge/br_fdb.c
+index b601245ad923..d73478c6942d 100644
+--- a/net/bridge/br_fdb.c
++++ b/net/bridge/br_fdb.c
+@@ -1262,8 +1262,19 @@ static int fdb_add_entry(struct net_bridge *br, struct net_bridge_dst dst,
+ 		if (flags & NLM_F_EXCL)
+ 			return -EEXIST;
  
- struct gpio_wdt_priv {
- 	struct gpio_desc	*gpiod;
-+	struct gpio_descs	*enable;
- 	struct gpio_desc	*reset_from_wdt;
-+	struct mutex		lock;	/* the reboot notifier stops without the core's lock */
-+	bool			running;
-+	bool			enabled;
- 	bool			state;
- 	bool			always_running;
- 	unsigned int		hw_algo;
- 	struct watchdog_device	wdd;
- };
++		/* Switchdev is not notified of a dynamic entry added by the
++		 * user, so remove what it holds before the entry becomes one.
++		 */
++		if (!(state & (NUD_PERMANENT | NUD_NOARP)) &&
++		    !test_bit(BR_FDB_ADDED_BY_EXT_LEARN, &fdb->flags)) {
++			br_switchdev_fdb_notify(br, fdb, RTM_DELNEIGH);
++			if (test_and_clear_bit(BR_FDB_OFFLOADED, &fdb->flags))
++				modified = true;
++		}
++
+ 		old_dst = br_fdb_dst_read(fdb);
+-		modified = fdb_update_dst(fdb, old_dst, dst);
++		if (fdb_update_dst(fdb, old_dst, dst))
++			modified = true;
  
-+static int gpio_wdt_set_enable(struct gpio_wdt_priv *priv, bool value)
-+{
-+	int err, ret = 0;
-+
-+	if (!priv->enable)
-+		return 0;
-+
-+	/* Drive all lines even if one fails, and report the first error */
-+	for (unsigned int i = 0; i < priv->enable->ndescs; i++) {
-+		err = gpiod_direction_output(priv->enable->desc[i], value);
-+		if (err && !ret)
-+			ret = err;
-+	}
-+
-+	if (!ret)
-+		priv->enabled = value;
-+
-+	return ret;
-+}
-+
- static void gpio_wdt_disable(struct gpio_wdt_priv *priv)
- {
- 	/* Eternal ping */
-@@ -47,10 +72,8 @@ static void gpio_wdt_disable(struct gpio_wdt_priv *priv)
- 		gpiod_direction_input(priv->gpiod);
- }
- 
--static int gpio_wdt_ping(struct watchdog_device *wdd)
-+static void gpio_wdt_feed(struct gpio_wdt_priv *priv)
- {
--	struct gpio_wdt_priv *priv = watchdog_get_drvdata(wdd);
--
- 	switch (priv->hw_algo) {
- 	case HW_ALGO_TOGGLE:
- 		/* Toggle output pin */
-@@ -64,19 +87,46 @@ static int gpio_wdt_ping(struct watchdog_device *wdd)
- 		gpiod_set_value_cansleep(priv->gpiod, 0);
- 		break;
- 	}
--	return 0;
- }
- 
--static int gpio_wdt_start(struct watchdog_device *wdd)
-+static int gpio_wdt_ping(struct watchdog_device *wdd)
- {
- 	struct gpio_wdt_priv *priv = watchdog_get_drvdata(wdd);
- 
-+	guard(mutex)(&priv->lock);
-+
-+	/* The reboot notifier may have stopped the watchdog under a pending ping */
-+	if (!priv->running)
-+		return 0;
-+
-+	gpio_wdt_feed(priv);
-+
-+	/* A watchdog running since probe is enabled once the core feeds it */
-+	if (!priv->enabled)
-+		return gpio_wdt_set_enable(priv, true);
-+
-+	return 0;
-+}
-+
-+static void gpio_wdt_run(struct gpio_wdt_priv *priv)
-+{
- 	priv->state = 0;
- 	gpiod_direction_output(priv->gpiod, priv->state);
-+	gpio_wdt_feed(priv);
-+	priv->running = true;
-+
-+	set_bit(WDOG_HW_RUNNING, &priv->wdd.status);
-+}
-+
-+static int gpio_wdt_start(struct watchdog_device *wdd)
-+{
-+	struct gpio_wdt_priv *priv = watchdog_get_drvdata(wdd);
- 
--	set_bit(WDOG_HW_RUNNING, &wdd->status);
-+	guard(mutex)(&priv->lock);
- 
--	return gpio_wdt_ping(wdd);
-+	gpio_wdt_run(priv);
-+
-+	return gpio_wdt_set_enable(priv, true);
- }
- 
- /* Take over a running watchdog without changing the GPIO level */
-@@ -88,6 +138,7 @@ static int gpio_wdt_adopt(struct gpio_wdt_priv *priv)
- 		return level;
- 
- 	priv->state = level;
-+	priv->running = true;
- 	set_bit(WDOG_HW_RUNNING, &priv->wdd.status);
- 
- 	return gpiod_direction_output(priv->gpiod, priv->state);
-@@ -96,13 +147,23 @@ static int gpio_wdt_adopt(struct gpio_wdt_priv *priv)
- static int gpio_wdt_stop(struct watchdog_device *wdd)
- {
- 	struct gpio_wdt_priv *priv = watchdog_get_drvdata(wdd);
-+	int ret;
- 
--	if (!priv->always_running) {
--		gpio_wdt_disable(priv);
--	} else {
-+	guard(mutex)(&priv->lock);
-+
-+	if (priv->always_running) {
- 		set_bit(WDOG_HW_RUNNING, &wdd->status);
-+		return 0;
- 	}
- 
-+	/* A watchdog that cannot be disabled has to be fed on */
-+	ret = gpio_wdt_set_enable(priv, false);
-+	if (ret)
-+		return ret;
-+
-+	priv->running = false;
-+	gpio_wdt_disable(priv);
-+
- 	return 0;
- }
- 
-@@ -157,6 +218,14 @@ static int gpio_wdt_probe(struct platform_device *pdev)
- 	if (IS_ERR(priv->gpiod))
- 		return PTR_ERR(priv->gpiod);
- 
-+	/* A running watchdog keeps its enable state until it is fed */
-+	priv->enable = devm_gpiod_get_array_optional(dev, "enable",
-+						     priv->always_running ?
-+						     GPIOD_ASIS : GPIOD_OUT_LOW);
-+	if (IS_ERR(priv->enable))
-+		return dev_err_probe(dev, PTR_ERR(priv->enable),
-+				     "failed to get enable-gpios\n");
-+
- 	priv->reset_from_wdt = devm_gpiod_get_optional(dev, "reset-from-wdt", GPIOD_IN);
- 	if (IS_ERR(priv->reset_from_wdt))
- 		return dev_err_probe(dev, PTR_ERR(priv->reset_from_wdt),
-@@ -188,6 +257,10 @@ static int gpio_wdt_probe(struct platform_device *pdev)
- 			return -EINVAL;
- 	}
- 
-+	ret = devm_mutex_init(dev, &priv->lock);
-+	if (ret)
-+		return ret;
-+
- 	watchdog_set_drvdata(&priv->wdd, priv);
- 
- 	priv->wdd.info		= &gpio_wdt_ident;
-@@ -207,7 +280,8 @@ static int gpio_wdt_probe(struct platform_device *pdev)
- 		if (ret)
- 			return ret;
- 	} else if (priv->always_running) {
--		gpio_wdt_start(&priv->wdd);
-+		/* Not enabled before the core feeds it, as registration may be deferred */
-+		gpio_wdt_run(priv);
- 	}
- 
- 	return devm_watchdog_register_device(dev, &priv->wdd);
+ 		set_bit(BR_FDB_ADDED_BY_USER, &fdb->flags);
+ 		if (test_and_clear_bit(BR_FDB_DYNAMIC_LEARNED, &fdb->flags))
 
--- 
-2.39.5
+---
+base-commit: 548a0565220f0d095aa203f03f0c84dd33f5cebc
+change-id: 20261215-br-fdb-dynamic-0736d33494ea
+
+Best regards,
+--  
+Anatoliy Oleinikov <admin@wizle.tech>
 
