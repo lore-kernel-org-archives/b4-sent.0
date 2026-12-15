@@ -1,72 +1,80 @@
-From: Weidong Wang <weidongw@illinois.edu>
-Date: Mon, 14 Dec 2026 21:30:12 -0600
-Subject: [PATCH net] r8152: Initialize the tally counters in
- rtl8152_get_ethtool_stats()
+From: Charlie Jenkins <charjenkins@tesla.com>
+Date: Mon, 14 Dec 2026 19:44:09 -0800
+Subject: [PATCH] arm64: traps: release die_lock before oops_exit()
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261214-kbug-l2877-v1-1-8c9b8371f041@illinois.edu>
-X-B4-Tracking: v=1; b=H4sIAES0IGsC/yWMwQ6CMBAFf4W8M026qxbDrxAOFFZcNYW0YEwI/
- 27R40wysyFJVEmoiw1R3pp0ChmoLNDfuzCK0SEz2LIjprN5+nU0L75WlSG23l3cYE9EyMEc5aa
- f36xBkAXtX6bVP6Rfjg32/QukDKLXcwAAAA==
-X-Change-ID: 20261214-kbug-l2877-120b656d0311
-To: Andrew Lunn <andrew+netdev@lunn.ch>, 
- "David S. Miller" <davem@davemloft.net>, Eric Dumazet <edumazet@kernel.org>, 
- Jakub Kicinski <kuba@kernel.org>, Paolo Abeni <pabeni@redhat.com>
-Cc: hayeswang <hayeswang@realtek.com>, linux-usb@vger.kernel.org, 
- netdev@vger.kernel.org, Weidong Wang <weidongw@illinois.edu>
+Message-Id: <20261214-die_locks-v1-1-c73dc4f83c0c@tesla.com>
+X-B4-Tracking: v=1; b=H4sIAIi3IGsC/6tWKk4tykwtVrJSqFYqSi3LLM7MzwNyDHUUlJIzE
+ vPSU3UzU4B8JSMDIzNDQ2MD3ZTM1Pic/OTsYt1UI0tLQ0PDlGSDRBMloPqCotS0zAqwWdGxEH5
+ xaVJWanIJyACl2loAnlVi6W0AAAA=
+X-Change-ID: 20261130-die_locks-e299111dc0a4
+To: Catalin Marinas <catalin.marinas@arm.com>, 
+ Will Deacon <will@kernel.org>, Mark Rutland <mark.rutland@arm.com>, 
+ Qiao Zhou <qiaozhou@asrmicro.com>
+Cc: linux-arm-kernel@lists.infradead.org, 
+ Charlie Jenkins <charjenkins@tesla.com>
 X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1797305415; l=1527;
- i=weidongw@illinois.edu; s=20261108; h=from:subject:message-id;
- bh=TDmNEZaBqlO72t5K85ncEL4bmPjzlwtPo3ckNcwy1PU=;
- b=2HHP12oGC/CkGli4lg4wI4YWzELpMbXADkiMDbtQSAlm0cl3heP8IOKBlHhuaNaihESeNG/cL
- 6Yy1Z2GwzpmAXaXC5bpSf10dgf/cc9QSYBuPpCZwnvr3+TG/9dGiSF7
-X-Developer-Key: i=weidongw@illinois.edu; a=ed25519;
- pk=DR2S1xPEa5sELrWPfOpvUphJQ2VHC+MDc/wJavE/ifg=
-X-Endpoint-Received: by B4 Relay for weidongw@illinois.edu/20261108 with auth_id=1449
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1797306254; l=1791;
+ i=charjenkins@tesla.com; s=20261111; h=from:subject:message-id;
+ bh=bC+w0ogkdz6HQMzuSAk/iDwJgR/VINeo84MBV7RfJe4=;
+ b=2YHRIxAgfh8PpBzYoI/QyA3Uk2y7X0X8kgfaQNvH6TBNPOHMXeN8vZDg3Guy3VtJX3cSt/5GO
+ sXiJBBIwp75ADugiZoggm02XENBnjpNk4d2k1YbhXP6+izhLAD2RjBO
+X-Developer-Key: i=charjenkins@tesla.com; a=ed25519;
+ pk=UcHY2MxMlGrG4OWEpbHAPZ2iB7xhVAktL8U7+7y1MhU=
+X-Endpoint-Received: by B4 Relay for charjenkins@tesla.com/20261111 with auth_id=1484
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-rtl8152_get_ethtool_stats() ignores the return value of
-generic_ocp_read(), which returns -ENODEV without writing the buffer
-when the device is inaccessible or unplugged. The uninitialized on-stack
-tally is then copied into the statistics returned to user space, leaking
-64 bytes of kernel stack. Zero-initialize the structure.
+die_lock serializes oops reporting so that concurrent oopses on
+different CPUs do not interleave their __die() output. Commit
+6f44a0bacb79 ("arm64: traps: disable irq in die()") extended the locked,
+IRQs-off region to cover the panic() calls, which also moved oops_exit()
+under die_lock.
 
-Found by a static analysis tool.
+oops_exit() runs the kmsg dumpers. If one of them takes a synchronous
+exception, die() is re-entered on the same CPU and deadlocks on the
+die_lock it already holds, with IRQs disabled. The original oops is
+never dumped in this case.
 
-Fixes: 4f1d4d54f99e ("r8152: support dumping the hw counters")
-Signed-off-by: Weidong Wang <weidongw@illinois.edu>
+Nothing in oops_exit() needs die_lock.
+
+Drop die_lock after add_taint() and before oops_exit(), but keep IRQs
+disabled until the end of die() so that panic() is still called with
+IRQs off.
+
+Fixes: 6f44a0bacb79 ("arm64: traps: disable irq in die()")
+Signed-off-by: Charlie Jenkins <charjenkins@tesla.com>
 ---
-The fix and the changelog were drafted with AI assistance (Claude Code,
-with a second review by OpenAI Codex), then reviewed by the submitter.
+ arch/arm64/kernel/traps.c | 3 ++-
+ 1 file changed, 2 insertions(+), 1 deletion(-)
 
-Testing:
-- Compile-tested on x86_64 (allmodconfig, W=1): drivers/net/usb/r8152.o;
-  no new warnings.
-- checkpatch.pl --strict: no errors or warnings.
----
- drivers/net/usb/r8152.c | 2 +-
- 1 file changed, 1 insertion(+), 1 deletion(-)
-
-diff --git a/drivers/net/usb/r8152.c b/drivers/net/usb/r8152.c
-index d3bb7ee9c9bf..d514509541a3 100644
---- a/drivers/net/usb/r8152.c
-+++ b/drivers/net/usb/r8152.c
-@@ -9075,7 +9075,7 @@ static void rtl8152_get_ethtool_stats(struct net_device *dev,
- 				      struct ethtool_stats *stats, u64 *data)
- {
- 	struct r8152 *tp = netdev_priv(dev);
--	struct tally_counter tally;
-+	struct tally_counter tally = {};
+diff --git a/arch/arm64/kernel/traps.c b/arch/arm64/kernel/traps.c
+index d6391ab20db38..409c99331e9c0 100644
+--- a/arch/arm64/kernel/traps.c
++++ b/arch/arm64/kernel/traps.c
+@@ -221,6 +221,7 @@ void die(const char *str, struct pt_regs *regs, long err)
  
- 	if (usb_autopm_get_interface(tp->intf) < 0)
- 		return;
+ 	bust_spinlocks(0);
+ 	add_taint(TAINT_DIE, LOCKDEP_NOW_UNRELIABLE);
++	raw_spin_unlock(&die_lock);
+ 	oops_exit();
+ 
+ 	if (in_interrupt())
+@@ -228,7 +229,7 @@ void die(const char *str, struct pt_regs *regs, long err)
+ 	if (panic_on_oops)
+ 		panic("%s: Fatal exception", str);
+ 
+-	raw_spin_unlock_irqrestore(&die_lock, flags);
++	local_irq_restore(flags);
+ 
+ 	if (ret != NOTIFY_STOP)
+ 		make_task_dead(SIGSEGV);
 
 ---
-base-commit: d473c03dba772d3e88a4f522dea2e954adaace0a
-change-id: 20261214-kbug-l2877-120b656d0311
+base-commit: fe6ff8d5d675c01793b9f051d16055dd4aa75244
+change-id: 20261130-die_locks-e299111dc0a4
 
 Best regards,
 --  
-Weidong Wang <weidongw@illinois.edu>
+Charlie Jenkins <charjenkins@tesla.com>
 
