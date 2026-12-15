@@ -1,11 +1,11 @@
 From: Gleb Pesin <dormancygrace@gmail.com>
-Date: Tue, 15 Dec 2026 00:12:32 +0000
-Subject: [PATCH net 2/3] net: ethernet: mtk_eth_soc: track DMA ownership
- per MAC
+Date: Tue, 15 Dec 2026 00:12:33 +0000
+Subject: [PATCH net 3/3] net: ethernet: mtk_eth_soc: disable clocks on
+ MT7628 reset failure
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261215-mtk-eth-resource-fixes-v1-2-e5e84e87f940@gmail.com>
+Message-Id: <20261215-mtk-eth-resource-fixes-v1-3-e5e84e87f940@gmail.com>
 References: <20261215-mtk-eth-resource-fixes-v1-0-e5e84e87f940@gmail.com>
 In-Reply-To: <20261215-mtk-eth-resource-fixes-v1-0-e5e84e87f940@gmail.com>
 To: Felix Fietkau <nbd@nbd.name>, Lorenzo Bianconi <lorenzo@kernel.org>, 
@@ -27,89 +27,64 @@ Cc: Frank Wunderlich <frank-w@public-files.de>,
  Stefan Roese <sr@denx.de>, bpf@vger.kernel.org, 
  Gleb Pesin <dormancygrace@gmail.com>
 X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1797293553; l=3050;
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1797293553; l=1877;
  i=dormancygrace@gmail.com; s=netdev; h=from:subject:message-id;
- bh=u1KAzBEV9/uFRiOVYy/UGxvHxAuMYy5WodmiVv2+o3g=;
- b=FnWWaCDvNRJjksPflKqrsGV21m7tLHV1m8C8/Jg0UUsod2xS9KJp94jLF1hprYqgwKmUxERsz
- RMFbXVdMq1dAXwWbOGYYW3Mkcq469MhbdWNZjhcoJoAgODhqmOJhpQM
+ bh=lzKBZNwEd7ieuCXSLFzV9gbA/dzigNhGRY9H5yBfvSY=;
+ b=O2wp0FbVTsgRDmcYZNweR7KNmDxiUGsr06H/olVtyffbSrsWMmeoPZsrcmhiKX8e2oEWAzqc5
+ 2mgUjeZC0DdBmbZqEVLeOQfQo6lZestmTVM9cjK+7GyswnZLdsrINoU
 X-Developer-Key: i=dormancygrace@gmail.com; a=ed25519;
  pk=A9dcnfxBrYDlj5dPQTucdRt6lwNSvfpq1s18faLUrSk=
 X-Endpoint-Received: by B4 Relay for dormancygrace@gmail.com/netdev with auth_id=1799
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-During reset, mtk_pending_work() stops the running MACs directly,
-leaving IFF_UP set. When a reopen fails, dev_close() calls ndo_stop
-again. A second stop can underflow dma_refcnt or stop the shared
-engine underneath another MAC that has already reopened.
+If device_reset() fails during probe, mtk_hw_init() drops the
+runtime PM reference but leaves the clocks enabled. Probe skips
+mtk_hw_deinit() when initialization fails.
 
-Record each MAC's reference after the last fallible step of open.
-Check it before stopping phylink or dropping the reference. The
-global count alone cannot identify the owner. This also covers a
-close after mtk_xdp_setup() failed to reopen the interface.
+Unwind the clocks on this path and clear MTK_HW_INIT when undoing
+initialization. mtk_clk_enable() unwinds its own partial failure.
+Leave clocks and runtime PM alone during a running device reset.
 
-On kernels with DSA metadata allocation in mtk_open(), backport
-the change that moves that allocation before taking the DMA
-reference first. Otherwise a failed open can still leak a reference.
+This came up during independent review of the MT7620 RFC. OpenAI
+Codex (GPT-6) helped isolate the failure path and prepare the fix.
 
-An independent review with Claude Opus 5.5 identified the extra stop.
-With OpenAI Codex (GPT-6) I reproduced it in a host harness using
-the driver's open and stop functions with stubbed PHY and DMA
-operations. Failing the second PHY connection after reopening the
-first MAC disabled both NAPI instances. With this change the first
-MAC keeps its reference and NAPI until its own close. I did not
-test the failure on multi-MAC hardware or run kernel selftests.
+With stubbed PM and clock operations I injected clock enable and
+reset errors into the probe path. I also checked that a failed
+runtime reset keeps the original resources. I did not test these
+errors on MT7628 hardware or run kernel selftests.
 
-Fixes: 656e705243fd ("net-next: mediatek: add support for MT7623 ethernet")
+Fixes: 296c9120752b ("net: ethernet: mediatek: Add MT7628/88 SoC support")
 Signed-off-by: Gleb Pesin <dormancygrace@gmail.com>
 ---
- drivers/net/ethernet/mediatek/mtk_eth_soc.c | 6 ++++++
- drivers/net/ethernet/mediatek/mtk_eth_soc.h | 2 ++
- 2 files changed, 8 insertions(+)
+ drivers/net/ethernet/mediatek/mtk_eth_soc.c | 6 +++++-
+ 1 file changed, 5 insertions(+), 1 deletion(-)
 
 diff --git a/drivers/net/ethernet/mediatek/mtk_eth_soc.c b/drivers/net/ethernet/mediatek/mtk_eth_soc.c
-index cb8cc2f33be6..e4061e150714 100644
+index e4061e150714..0074b3cb2365 100644
 --- a/drivers/net/ethernet/mediatek/mtk_eth_soc.c
 +++ b/drivers/net/ethernet/mediatek/mtk_eth_soc.c
-@@ -3699,6 +3699,7 @@ static int mtk_open(struct net_device *dev)
- 		refcount_inc(&eth->dma_refcnt);
+@@ -4179,7 +4179,7 @@ static int mtk_hw_init(struct mtk_eth *eth, bool reset)
+ 		ret = device_reset(eth->dev);
+ 		if (ret) {
+ 			dev_err(eth->dev, "MAC reset failed!\n");
+-			goto err_disable_pm;
++			goto err_disable_clks;
+ 		}
+ 
+ 		/* set interrupt delays based on current Net DIM sample */
+@@ -4337,8 +4337,12 @@ static int mtk_hw_init(struct mtk_eth *eth, bool reset)
+ 
+ 	return 0;
+ 
++err_disable_clks:
++	if (!reset)
++		mtk_clk_disable(eth);
+ err_disable_pm:
+ 	if (!reset) {
++		clear_bit(MTK_HW_INIT, &eth->state);
+ 		pm_runtime_put_sync(eth->dev);
+ 		pm_runtime_disable(eth->dev);
  	}
- 
-+	mac->dma_user = true;
- 	phylink_start(mac->phylink);
- 	netif_tx_start_all_queues(dev);
- 
-@@ -3749,6 +3750,11 @@ static int mtk_stop(struct net_device *dev)
- 	struct mtk_eth *eth = mac->hw;
- 	int i;
- 
-+	/* Recovery can call dev_close() after a failed reopen. */
-+	if (!mac->dma_user)
-+		return 0;
-+
-+	mac->dma_user = false;
- 	phylink_stop(mac->phylink);
- 
- 	netif_tx_disable(dev);
-diff --git a/drivers/net/ethernet/mediatek/mtk_eth_soc.h b/drivers/net/ethernet/mediatek/mtk_eth_soc.h
-index 88a9b3b23bea..2778bceeb577 100644
---- a/drivers/net/ethernet/mediatek/mtk_eth_soc.h
-+++ b/drivers/net/ethernet/mediatek/mtk_eth_soc.h
-@@ -1362,6 +1362,7 @@ struct mtk_eth {
-  *			SoC
-  * @id:			The number of the MAC
-  * @interface:		Interface mode kept for detecting change in hw settings
-+ * @dma_user:		This MAC holds a reference to the shared DMA engine
-  * @of_node:		Our devicetree node
-  * @hw:			Backpointer to our main datastruture
-  * @hw_stats:		Packet statistics counter
-@@ -1370,6 +1371,7 @@ struct mtk_mac {
- 	int				id;
- 	phy_interface_t			interface;
- 	u8				ppe_idx;
-+	bool				dma_user;
- 	int				speed;
- 	struct device_node		*of_node;
- 	struct phylink			*phylink;
 
 -- 
 2.53.0
