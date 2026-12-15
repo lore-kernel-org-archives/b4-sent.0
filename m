@@ -1,81 +1,173 @@
 From: Dave Airlie <airlied@redhat.com>
-Subject: [PATCH 0/4] drm/nouveau: avoid waking up on vulkan userspace
- probes.
-Date: Tue, 15 Dec 2026 16:13:55 +1000
-Message-Id: <20261215-nouveau-no-wake-v1-0-f498cc90a688@redhat.com>
+Date: Tue, 15 Dec 2026 16:13:56 +1000
+Subject: [PATCH 1/4] drm/nouveau/fifo: add nvkm_fifo_engine_sclass_get()
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-X-B4-Tracking: v=1; b=H4sIAAAAAAAC/x2MQQqAIBQFrxJ/nZBmLbpKtNB81SfQUKwgunvSa
- pjFzEMJkZFoqB6KODlx8EVkXdG8Gb9CsCtOqlG9VLITPuQTJheKy+wQWloLq+G6pqVSHREL3/9
- xnN73A3armN1hAAAA
-X-Change-ID: 20261215-nouveau-no-wake-41bbeb4ed503
+Message-Id: <20261215-nouveau-no-wake-v1-1-f498cc90a688@redhat.com>
+References: <20261215-nouveau-no-wake-v1-0-f498cc90a688@redhat.com>
+In-Reply-To: <20261215-nouveau-no-wake-v1-0-f498cc90a688@redhat.com>
 To: Lyude Paul <lyude.paul@maintainer.cc>, 
  Danilo Krummrich <dakr@kernel.org>, David Airlie <airlied@gmail.com>
 Cc: dri-devel@lists.freedesktop.org, nouveau@lists.freedesktop.org, 
  Dave Airlie <airlied@redhat.com>
 X-Mailer: b4 0.14.3
-X-Developer-Signature: v=1; a=openpgp-sha256; l=1929; i=airlied@redhat.com;
- h=from:subject:message-id; bh=EUXhVfFm+RWB4C4TOkmEzKqsGATTF531FSvbhx1qS4Y=;
- b=owEBbQKS/ZANAwAKAQx081l5xIa+AcsmYgBrINqnBAfnE9aXjzuiLHp5RwaLduiXjRJ2HOVm2
- OU7ZcG0fumJAjMEAAEKAB0WIQQQptkdobBb0p9t66wMdPNZecSGvgUCayDapwAKCRAMdPNZecSG
- vo81D/0fBZRsvsGnl7Zl6vG+dRD2AusXDQlCw6yaEOdwomW4+A9VXNzA95tMPzujq/ZnhsSDgTB
- m/tF60fblSGgbN/rq6S6raQGcpG+qUqTSAnNCZRQXz0KYrSEBjvMiZ3KjFKdnSKrWbot1eC+Aaj
- 6gZPZ3RIxxwxJjfRCvGGPCOrT/vdo4veqJ/9ZaVValn2pQ2xqtmNT23iHW+eIUFY/XcVdZQrpdK
- xEiPLkINR0jlX2P4aZV46HwE3mVDzueS1VmNEzb4iub9o0qajt2V/YuOScZxHkNQbUIj+sA9eSC
- 15GXbCPsKt3HGI21u7Pz9r3UAxAS7zB5ynq1K8Mv4UAIIs+RLnAyWcmBOxEfV3B5TqAjMCrJj9p
- LJEp2mvTq5nMWjofpZQCTq+DNhUHCuH7pTAfIDYcfnXwUnmrJrkhoNeRWsSHKe6d9Q7pjYDTfPh
- BWQ7k1Ekq6is79m4GZLLI4D+f+6BwE0Qbh0oiz4mjT1db0CrBLU2jcPe9OUWoiWT7NgIeOUiHXT
- x2n6SPE4o8u48xF/FlAY9zpKXS22v4+EyrFEBV+zv4Uga4DuNWmp2lqpkeoOILvFommzA+tMxoY
- InGQFy8K9Whynn2fYVGzkinnORv5XcmpRSdlfwMdO40qs8rB2ph2ResyRevJInSV7RBF3gSATHs
- lap6A8rrkP+/JZQ==
+X-Developer-Signature: v=1; a=openpgp-sha256; l=4491; i=airlied@redhat.com;
+ h=from:subject:message-id; bh=/KgJNfkjYZHXSOf9FypBrbcB57LW0Pds8tDqgvuhga4=;
+ b=owEBbQKS/ZANAwAKAQx081l5xIa+AcsmYgBrINqsbHojcl0Ptt4LVYg7NDX5t4+PgiJLmqFma
+ HIeFT+nkZSJAjMEAAEKAB0WIQQQptkdobBb0p9t66wMdPNZecSGvgUCayDarAAKCRAMdPNZecSG
+ vimLD/9T/T6nFsVG21lN/sq0pogdq2N8FfSnvJGQVK6fplyiOOXVf2cYCEnCxxVWRPNi34zqtni
+ jmZrKmB3wSkWfJ7NBkqmV/dLg+sxMxJXRVb7WL/zDm+hOlXyYwFUL/KtTU1b9AJPEJG6O182xGq
+ reEIMAVKNs9hRisMe+ROb1vMpl2V3q33m+Ocp/4aMA9ZyFiC0Ltp37jAxLHkwEEBscJXgu22GnV
+ bFRdCY7aZ05Il7oaJ+6/FGxH1+uuCtfSdqVuWWabaEBR6pS4+dPJHKylUh0D4yHEcLOUW2nRLP0
+ C5GCALmJy+3dbL9nxsDtWqIo0EJeQiPwosfi+9hJZTBdh6zlAJ5anJ13a7ygW6hO90NHXblrmpA
+ J0UcRfdAun6YOMm7XyNVEjLVsA5g6uIkQF2FL3MhTPneap+TIoHmktOWcBYWPhKXsc3kPw54xwO
+ suC7Q2mHURAdlAhDx5urAWeaExZ5R8anQ6Ni1C7SGtzYfVqhtWtwqTgVNBIF2Za1SCH4cR7JHk0
+ kBzovEQqSd6BCO91FbzNCWqdG/sxQes/NhS5psx8I0qYsYT7QnyLN+wSyvmJrUm5WyIhnzROmjC
+ TzESdG39Xcm74X9GGoCF/bv6eK1UCZ/zPUAlBz2lKCsyyElPe0iU+WXPD7YjCOz5ZDelspi3rPA
+ o4PMqYwvoEDD1uQ==
 X-Developer-Key: i=airlied@redhat.com; a=openpgp;
  fpr=10A6D91DA1B05BD29F6DEBAC0C74F35979C486BE
 X-Endpoint-Received: by B4 Relay for airlied@redhat.com/default with auth_id=1321
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-At the moment when gtk starts an app even on the primary intel GPU
-with a secondary NVIDIA, it has to wake the GPU up which can take
-seconds.
+This adds a helper to wake over every runlist of the device,
+and return a combined list of engine classes. This is all
+static data from engine construction so doesn't require
+waking up the GPU or having an active channel.
 
-The purpose of this series is to put in place lazy instantation of
-some things and provide a new API to allow userspace vulkan probes
-to occur without waking up the GPU.
+This lets us build a total list of classes to give to userspace
+at probe time to avoid powering up a channel.
 
-This removes the device wake up from open and a number of ioctls,
-and provides a new uAPI addition to probe for supported classes
-without waking up the GPU.
-
-The userspace to take advantage of this is:
-https://gitlab.freedesktop.org/airlied/mesa/-/commits/nvk-no-wake
-
-Dave.
-
+Signed-off-by: Dave Airlie <airlied@redhat.com>
 ---
-Dave Airlie (4):
-      drm/nouveau/fifo: add nvkm_fifo_engine_sclass_get()
-      drm/nouveau/abi16: return engine classes from the device sclass query
-      drm/nouveau: add a separate lock class for internal drm client.
-      drm/nouveau: make open/ioctl not always wake card up.
+ drivers/gpu/drm/nouveau/include/nvkm/engine/fifo.h |  4 +
+ drivers/gpu/drm/nouveau/nvkm/engine/fifo/base.c    | 86 ++++++++++++++++++++++
+ 2 files changed, 90 insertions(+)
 
- drivers/gpu/drm/nouveau/include/nvif/ioctl.h       |   3 +
- drivers/gpu/drm/nouveau/include/nvkm/engine/fifo.h |   4 +
- drivers/gpu/drm/nouveau/nouveau_abi16.c            | 124 +++++++++++++++------
- drivers/gpu/drm/nouveau/nouveau_abi16.h            |   2 +-
- drivers/gpu/drm/nouveau/nouveau_drm.c              | 117 ++++++++++++-------
- drivers/gpu/drm/nouveau/nouveau_drv.h              |  72 +++++++++---
- drivers/gpu/drm/nouveau/nouveau_exec.c             |   4 +-
- drivers/gpu/drm/nouveau/nouveau_gem.c              |   6 +-
- drivers/gpu/drm/nouveau/nouveau_sched.c            |   2 +-
- drivers/gpu/drm/nouveau/nouveau_uvmm.c             |  55 +++++----
- drivers/gpu/drm/nouveau/nouveau_uvmm.h             |  10 ++
- drivers/gpu/drm/nouveau/nvkm/engine/fifo/base.c    |  86 ++++++++++++++
- 12 files changed, 371 insertions(+), 114 deletions(-)
----
-base-commit: 0c2bc7e77f8a46125d6da37a048612fe7dd4be24
-change-id: 20261215-nouveau-no-wake-41bbeb4ed503
+diff --git a/drivers/gpu/drm/nouveau/include/nvkm/engine/fifo.h b/drivers/gpu/drm/nouveau/include/nvkm/engine/fifo.h
+index 96c16cfccf16..5107803367db 100644
+--- a/drivers/gpu/drm/nouveau/include/nvkm/engine/fifo.h
++++ b/drivers/gpu/drm/nouveau/include/nvkm/engine/fifo.h
+@@ -93,6 +93,10 @@ void nvkm_fifo_pause(struct nvkm_fifo *, unsigned long *);
+ void nvkm_fifo_start(struct nvkm_fifo *, unsigned long *);
+ bool nvkm_fifo_ctxsw_in_progress(struct nvkm_engine *);
+ 
++struct nvif_sclass;
++
++int nvkm_fifo_engine_sclass_get(struct nvkm_device *, struct nvif_sclass **);
++
+ int nv04_fifo_new(struct nvkm_device *, enum nvkm_subdev_type, int inst, struct nvkm_fifo **);
+ int nv10_fifo_new(struct nvkm_device *, enum nvkm_subdev_type, int inst, struct nvkm_fifo **);
+ int nv17_fifo_new(struct nvkm_device *, enum nvkm_subdev_type, int inst, struct nvkm_fifo **);
+diff --git a/drivers/gpu/drm/nouveau/nvkm/engine/fifo/base.c b/drivers/gpu/drm/nouveau/nvkm/engine/fifo/base.c
+index 9dd924694306..63e2913117ae 100644
+--- a/drivers/gpu/drm/nouveau/nvkm/engine/fifo/base.c
++++ b/drivers/gpu/drm/nouveau/nvkm/engine/fifo/base.c
+@@ -27,12 +27,15 @@
+ #include "runl.h"
+ #include "runq.h"
+ 
++#include <core/device.h>
+ #include <core/gpuobj.h>
++#include <core/oclass.h>
+ #include <subdev/bar.h>
+ #include <subdev/mc.h>
+ #include <subdev/mmu.h>
+ 
+ #include <nvif/cl0080.h>
++#include <nvif/object.h>
+ #include <nvif/unpack.h>
+ 
+ bool
+@@ -393,3 +396,86 @@ nvkm_fifo_new_(const struct nvkm_fifo_func *func, struct nvkm_device *device,
+ 
+ 	return nvkm_engine_ctor(&nvkm_fifo, device, type, inst, true, &fifo->engine);
+ }
++
++static int
++nvkm_fifo_engine_sclass_add(struct nvif_sclass **psclass, int *pcount,
++			    const struct nvkm_sclass *sclass)
++{
++	struct nvif_sclass *ret;
++
++	ret = krealloc(*psclass, sizeof(**psclass) * (*pcount + 1), GFP_KERNEL);
++	if (!ret)
++		return -ENOMEM;
++
++	ret[*pcount].oclass = sclass->oclass;
++	ret[*pcount].minver = sclass->minver;
++	ret[*pcount].maxver = sclass->maxver;
++
++	*psclass = ret;
++	(*pcount)++;
++	return 0;
++}
++
++/* Enumerate the object classes that can be instantiated on a channel,
++ * across every runlist, without requiring a channel to exist.
++ *
++ * Everything walked here is static data (engine class tables are built
++ * during engine construction, including on RM from static info), so it
++ * is safe to call with the device runtime-suspended.
++ *
++ * The returned kmalloc()ed array (owned by the caller) may contain
++ * duplicates, eg. one entry per CE instance for the copy class.
++ */
++int
++nvkm_fifo_engine_sclass_get(struct nvkm_device *device, struct nvif_sclass **psclass)
++{
++	struct nvkm_engine *engine = nvkm_device_engine(device, NVKM_ENGINE_FIFO, 0);
++	struct nvif_sclass *sclass = NULL;
++	struct nvkm_fifo *fifo;
++	struct nvkm_runl *runl;
++	struct nvkm_engn *engn;
++	int ret = 0, count = 0;
++
++	*psclass = NULL;
++	if (!engine)
++		return 0;
++	fifo = nvkm_fifo(engine);
++
++	list_for_each_entry(runl, &fifo->runls, head) {
++		nvkm_runl_foreach_engn(engn, runl) {
++			const struct nvkm_engine_func *func = engn->engine->func;
++
++			if (func->fifo.sclass) {
++				struct nvkm_oclass oclass;
++
++				for (int index = 0; ; index++) {
++					memset(&oclass, 0x00, sizeof(oclass));
++					oclass.engine = engn->engine;
++
++					func->fifo.sclass(&oclass, index);
++					if (!oclass.base.oclass)
++						break;
++
++					ret = nvkm_fifo_engine_sclass_add(&sclass, &count, &oclass.base);
++					if (ret)
++						break;
++				}
++			} else {
++				for (int index = 0; func->sclass[index].oclass; index++) {
++					ret = nvkm_fifo_engine_sclass_add(&sclass, &count,
++									  &func->sclass[index]);
++					if (ret)
++						break;
++				}
++			}
++
++			if (ret) {
++				kfree(sclass);
++				return ret;
++			}
++		}
++	}
++
++	*psclass = sclass;
++	return count;
++}
 
-Best regards,
 -- 
-Dave Airlie <airlied@redhat.com>
+2.56.1
 
