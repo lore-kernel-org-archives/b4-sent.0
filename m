@@ -1,11 +1,11 @@
 From: Bryam Vargas <hexlabsecurity@proton.me>
-Date: Mon, 14 Dec 2026 20:11:12 -0500
-Subject: [PATCH mt76 1/2] wifi: mt76: release the NPU state only for MMIO
+Date: Mon, 14 Dec 2026 20:11:13 -0500
+Subject: [PATCH mt76 2/2] wifi: mt76: check the WED state only for MMIO
  devices
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261214-b4-disp-a0e973f2-v1-1-066a18287ea7@proton.me>
+Message-Id: <20261214-b4-disp-a0e973f2-v1-2-066a18287ea7@proton.me>
 References: <20261214-b4-disp-a0e973f2-v1-0-066a18287ea7@proton.me>
 In-Reply-To: <20261214-b4-disp-a0e973f2-v1-0-066a18287ea7@proton.me>
 To: Lorenzo Bianconi <lorenzo@kernel.org>, Felix Fietkau <nbd@nbd.name>, 
@@ -18,138 +18,156 @@ Cc: linux-mediatek@lists.infradead.org,
  Matthias Brugger <matthias.bgg@gmail.com>, 
  AngeloGioacchino Del Regno <angelogioacchino.delregno@collabora.com>
 X-Mailer: b4 0.15.2
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1797297071; l=6219;
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1797297071; l=7234;
  i=hexlabsecurity@proton.me; s=default; h=from:subject:message-id;
- bh=OBt3/OltbcaQLAerDRijcM8MQqzh+C9fCvHQnPYE7Kg=;
- b=vFK++Qi1WsZmfyZQqNkNBcwfaOOElMhiOJFjU2DEDXq7+e87vOqy42KMJV8PQuT+W09malX/h
- 8/2a5vNJaDWA3D9mNzqjbMQMzuFcYfCegRmqlxBbxYGQOPRX5gBF9EE
+ bh=v0wMXLc//ktIJai6ZDZ7CfmGSneN2xb6h3Gk4IxY/l0=;
+ b=5sRI5HdPN32ClD+K26LNfTONmGa/Qv1xUqBzlcrkYCukmkejBk43+QnV9TJ9It/pfCBDeBwmB
+ BbSjxKPrZt7ATcfBlobHPzylBreT7gGxbebb/8gGAbJwrObaMvXL1kS
 X-Developer-Key: i=hexlabsecurity@proton.me; a=ed25519;
  pk=xw1AhCtQdvuoQc+bOQIYy9o8G++cp4/VniI2G/tc3G8=
 X-Endpoint-Received: by B4 Relay for hexlabsecurity@proton.me/default with auth_id=893
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
 struct mt76_dev keeps the MMIO, USB and SDIO state in one union.
-mt76_free_device() calls mt76_npu_deinit() for every bus, and
-mt76_npu_deinit() takes dev->mmio.npu and dev->mmio.ppe_dev without
-checking the bus. With CONFIG_MT76_NPU and without
-CONFIG_NET_MEDIATEK_SOC_WED, those two are fields of struct mt76_usb or
-struct mt76_sdio on a USB or SDIO device. A field that is not zero is
-passed to airoha_npu_put() or airoha_ppe_put_dev() as a pointer, so
-removing the device can end in an oops there.
+mt76_rx_poll_complete() and mt76_tx_status_skb_add() run for every bus,
+and they check mtk_wed_device_active(&dev->mmio.wed). With
+CONFIG_NET_MEDIATEK_SOC_WED, that check reads wed.ops, which on a USB or
+SDIO device is a field of struct mt76_usb or struct mt76_sdio. On USB it
+is part of usb_ctrl_mtx: a pointer that was never NULL before commit
+25500ba7e77c ("locking/mutex: Remove the list_head from struct mutex").
+Since that commit, it is not NULL while a task waits for the mutex.
+While it is not NULL, RX frames can skip mt76_rx_aggr_reorder(), and
+mt76_tx_status_skb_add() returns MT_PACKET_ID_WED for data frames that
+expect an ACK and do not ask for a TX status.
 
-Return early unless the device is MMIO, as commit 7981aca2bd28 ("wifi:
-mt76: restrict NPU/PPE active checks to MMIO devices") did for the NPU
-and PPE checks. dev->bus is still NULL when a probe fails before the bus
-init, so check it first.
+Check mt76_is_mmio() first, as commit 5683e1488aa9 ("wifi: mt76: connac:
+do not check WED status for non-mmio devices") did for another WED
+check. Do the same in mt76_connac2_mac_fill_txs(): a USB or SDIO device
+does not reach its WED branch today, so that part changes nothing.
 
-Fixes: 7fb554b1b623 ("wifi: mt76: Introduce the NPU generic layer")
+Fixes: 4f831d18d12d ("wifi: mt76: mt7915: enable WED RX support")
+Fixes: f39d499345dd ("wifi: mt76: mt7915: rework tx bytes counting when WED is active")
 Cc: stable@vger.kernel.org
 Signed-off-by: Bryam Vargas <hexlabsecurity@proton.me>
 ---
-The bug needs CONFIG_MT76_NPU (CONFIG_MT7996_NPU selects it) in a kernel
-without CONFIG_NET_MEDIATEK_SOC_WED. With CONFIG_NET_MEDIATEK_SOC_WED,
-the WED fields make struct mt76_mmio much larger than struct mt76_usb
-and struct mt76_sdio. The two pointers are then past the end of both,
-where the union is zero. Without the WED fields, ppe_dev and npu are at
-offsets 80 and 88 of the union. On USB, the field that each pointer
-overlaps, from three builds (x86_64, no lock debugging):
+Which field the check reads, from two builds with the symbol defined
+(x86_64, no lock debugging):
 
-                   mmio.ppe_dev          mmio.npu
-  v7.4-rc5         usb.rx_worker.state   usb.stat_work.data
-  mt76 tree        usb.rx_worker.state   usb.rx_retry.entry.next
-  v7.0             usb.rx_worker.fn      usb.rx_worker.state
+  USB, v7.0:  wed.ops is usb_ctrl_mtx.wait_list.next, which points to
+              the list head, or to the first waiter while a task
+              waits, so it is never NULL
+  USB, mt76 tree (b46b0a6506b6):
+              wed.ops is usb_ctrl_mtx.first_waiter, which is set while
+              a task waits for the control request mutex
+  SDIO:       wed.ops is txrx_worker.state, which is not zero while
+              the txrx worker is scheduled or running (the layout is
+              from the mt76 tree build; no SDIO device was run)
+
+In the mt76 tree, the RX check also calls mtk_wed_get_rx_capa(), which
+reads one more byte of the bus struct (a byte of status_worker.fn on
+USB, 0xff in this build), so that call returned true here.
 
 Tested on a software model of the MT7921U (raw_gadget on dummy_hcd)
-under KASAN, in two kernels: v7.4-rc5, and v7.0 plus 7981aca2bd28. Both
-are whole kernels built with NET_AIROHA, NET_AIROHA_NPU and MT7996E as
-modules and MT7996_NPU set (with COMPILE_TEST, on x86_64), so
-airoha_npu_put() and airoha_ppe_put_dev() are the real functions, not
-the empty stubs. For the mt76 tree rows, the mt76 directory at
-b46b0a6506b6 is built as modules on the v7.4-rc5 kernel. In each row the
-model probes, an interface is brought up, 200 frames arrive, and the
-device is unplugged. Test-only code prints the layout at probe and the
-two fields at the top of mt76_npu_deinit().
+under KASAN. Only the mt76 directory is built with the WED symbol
+defined; the rest of the kernel has no WED. Test-only counters in
+mt76_rx_poll_complete() count the frames on each branch. 2000 frames in
+each case; the tables show how many skip mt76_rx_aggr_reorder().
 
-                        the field that is not zero     before  after
-  v7.4-rc5              npu = 0xfffffffe00000          oops    clean
-  v7.4-rc5, after one   npu = 0x4000000                oops    clean
-    sent frame
-  mt76 tree             none                           clean   clean
-  mt76 tree, after one  npu = 0xdead000000000122       oops    clean
-    refused RX submit
-  v7.0 + 7981aca2bd28   ppe_dev = mt76u_rx_worker()'s  oops    clean
-                        address
+v7.0 plus commit 7981aca2bd28 (6.18.y has that commit and the same
+struct mutex), with this patch backported to it. No task waits for the
+mutex and nothing in the test touches it:
 
-For v7.4-rc5 and v7.0, "after" is this patch backported. The patch
-does not change what the fields hold: every "after" run printed its
-row's value. In the second row the interface is a monitor interface,
-and one frame is injected on it before the unplug. In the fourth row
-a test-only parameter makes one RX submit fail with -ENOMEM; the
-retry timer fires, then 200 more frames arrive.
+                                      before   after
+  built with the WED symbol           2000     0
+  built without the WED symbol        0        not run
 
-On v7.4-rc5, npu starts as the value INIT_WORK() leaves in
-stat_work.data. A sent frame queues stat_work. Once the work has run,
-stat_work.data holds the ID of its worker pool, shifted left by 21 in
-this build: 0x4000000, a user-space address. In the mt76 tree, commit
-9812070fea25 ("wifi: mt76: usb: retry a refused RX submit from a timer")
-put rx_retry at that place: its entry.next is NULL until the timer is
-queued once, and LIST_POISON2 after it fires. On v7.0 (6.18.y has the
-same struct mutex), airoha_ppe_put_dev() reads the code of
-mt76u_rx_worker() as a pointer. The oops in the first row:
+The mt76 tree, where a test-only hook makes one kthread hold
+usb_ctrl_mtx for 3 s while a second one waits for it:
 
-  Oops: general protection fault, probably for non-canonical address 0xe001fbfffffc0000: 0000 [#1] SMP KASAN NOPTI
-  KASAN: maybe wild-memory-access in range [0x000fffffffe00000-0x000fffffffe00007]
-  Workqueue: usb_hub_wq hub_event
-  RIP: 0010:airoha_npu_put+0x25/0x40 [airoha_npu]
-  Call Trace:
-   mt76_npu_deinit+0x14f/0x1b7 [mt76]
-   mt76_free_device+0xbb/0x120 [mt76]
-   usb_unbind_interface+0x190/0x820
+                                      before   after
+  while a task waits for the mutex    2000     0
+  no task waits                       0        0
+  1 s after a 0.5 s wait ended        0        not run
+  built without the WED symbol        0        not run
 
-The oops happens in the USB hub's kworker, inside the driver's
-disconnect callback.
+In the two rows that go from 2000 to 0, wed.ops still read non-zero
+for all 2000 frames after the patch.
 
-A probe that fails before the bus init calls mt76_free_device() with
-dev->bus still NULL, so the patch checks dev->bus first. A test-only
-parameter makes the usb->data allocation in __mt76u_init() fail. After
-the patch, mt7921u's probe returns -ENOMEM and nothing is reported, on
-the three trees. Before the patch, that probe is clean on the mt76 tree
-and on v7.0. On v7.4-rc5 it gives an oops in airoha_npu_put(), because
-npu is stat_work.data there and INIT_WORK() has already set it. With
-only the mt76_is_mmio() check, the same probe ends in a NULL dereference
-in mt76_npu_deinit() on all three.
+On mt7921u with the mt76 tree, I could make a task wait for that mutex
+only with the hook. In steady state, the driver's register access runs
+under the device mutex, including the debugfs regval file, so two
+readers queue there and not on usb_ctrl_mtx. With one or two processes
+reading a register through debugfs in a loop (about 1000 reads while
+the 2000 frames arrived), no frame skipped the reorder, before or
+after. By reading, a task can wait for usb_ctrl_mtx more often on
+mt76x0u and mt76x2u, where the TX status work and the pre-TBTT work
+read registers without the device mutex, and on mt7663u through its
+ext_mac_addr debugfs file.
 
-By reading, on SDIO, ppe_dev is sdio.stat_worker.fn and npu is
-sdio.stat_worker.state, in the three trees. mt76s_init() sets fn, so the
-removal of an SDIO device would also pass a wrong pointer to one of the
-two functions.
+OpenWrt's filogic and mt7622 targets build 6.18 with
+CONFIG_NET_MEDIATEK_SOC_WED=y, and its mt76 package has the USB and
+SDIO drivers. I did not run anything on OpenWrt.
 
-OpenWrt's mt76 package builds with CONFIG_MT76_NPU=y for the an7581
-target, whose config-6.18 sets NET_AIROHA_NPU=y and has no
-NET_MEDIATEK_SOC line. I did not run anything on OpenWrt.
+Not tested: what a skipped reorder does to a Block Ack session (the
+model has no station); the two TX checks; SDIO; v6.2 to v6.19 (v6.6 and
+v6.12 have the same struct mutex and the same start of struct mt76_usb
+as v7.0, by reading); realtime and 32-bit builds, where struct mutex is
+laid out differently; a whole kernel built with the WED symbol; a real
+adapter.
 
-Not tested: SDIO (no model); mt7921e, whose probe can also fail before
-the bus init in v7.2 and later; arm64; an Airoha board; a kernel
-without KASAN; a real adapter.
+By reading, a frame fails the PN check in mt76_check_ccmp_pn() or goes
+up out of order if it arrives after a later frame of its TID and is
+not reordered. Also by reading, mt7921u, mt7925u and mt7663u treat
+MT_PACKET_ID_WED like MT_PACKET_ID_NO_SKB; on mt76x0u and mt76x2u,
+which do not put the rate in MT_PACKET_ID_WED, the TX status of such
+a frame is dropped.
 ---
- drivers/net/wireless/mediatek/mt76/npu.c | 4 ++++
- 1 file changed, 4 insertions(+)
+ drivers/net/wireless/mediatek/mt76/mac80211.c        | 3 ++-
+ drivers/net/wireless/mediatek/mt76/mt76_connac_mac.c | 2 +-
+ drivers/net/wireless/mediatek/mt76/tx.c              | 3 ++-
+ 3 files changed, 5 insertions(+), 3 deletions(-)
 
-diff --git a/drivers/net/wireless/mediatek/mt76/npu.c b/drivers/net/wireless/mediatek/mt76/npu.c
-index e1e2b48292a8..65b15757ff44 100644
---- a/drivers/net/wireless/mediatek/mt76/npu.c
-+++ b/drivers/net/wireless/mediatek/mt76/npu.c
-@@ -546,6 +546,10 @@ void mt76_npu_deinit(struct mt76_dev *dev)
- 	struct airoha_ppe_dev *ppe_dev = NULL;
- 	struct airoha_npu *npu = NULL;
+diff --git a/drivers/net/wireless/mediatek/mt76/mac80211.c b/drivers/net/wireless/mediatek/mt76/mac80211.c
+index 33eb003eccc9..c7c36505531a 100644
+--- a/drivers/net/wireless/mediatek/mt76/mac80211.c
++++ b/drivers/net/wireless/mediatek/mt76/mac80211.c
+@@ -1847,7 +1847,8 @@ void mt76_rx_poll_complete(struct mt76_dev *dev, enum mt76_rxq_id q,
  
-+	/* dev->bus is not set if the probe failed before the bus init */
-+	if (!dev->bus || !mt76_is_mmio(dev))
-+		return;
-+
- 	mutex_lock(&dev->mutex);
+ 	while ((skb = __skb_dequeue(&dev->rx_skb[q])) != NULL) {
+ 		mt76_check_sta(dev, skb);
+-		if ((mtk_wed_device_active(&dev->mmio.wed) &&
++		if ((mt76_is_mmio(dev) &&
++		     mtk_wed_device_active(&dev->mmio.wed) &&
+ 		     mtk_wed_get_rx_capa(&dev->mmio.wed)) ||
+ 		    mt76_npu_device_active(dev))
+ 			__skb_queue_tail(&frames, skb);
+diff --git a/drivers/net/wireless/mediatek/mt76/mt76_connac_mac.c b/drivers/net/wireless/mediatek/mt76/mt76_connac_mac.c
+index 653d5162358e..5fa262b6af96 100644
+--- a/drivers/net/wireless/mediatek/mt76/mt76_connac_mac.c
++++ b/drivers/net/wireless/mediatek/mt76/mt76_connac_mac.c
+@@ -639,7 +639,7 @@ bool mt76_connac2_mac_fill_txs(struct mt76_dev *dev, struct mt76_wcid *wcid,
+ 	txs = le32_to_cpu(txs_data[0]);
  
- 	npu = rcu_replace_pointer(dev->mmio.npu, npu,
+ 	/* PPDU based reporting */
+-	if (mtk_wed_device_active(&dev->mmio.wed) &&
++	if (mt76_is_mmio(dev) && mtk_wed_device_active(&dev->mmio.wed) &&
+ 	    FIELD_GET(MT_TXS0_TXS_FORMAT, txs) > 1) {
+ 		stats->tx_bytes +=
+ 			le32_get_bits(txs_data[5], MT_TXS5_MPDU_TX_BYTE) -
+diff --git a/drivers/net/wireless/mediatek/mt76/tx.c b/drivers/net/wireless/mediatek/mt76/tx.c
+index 04a4de04d573..55103e791fa4 100644
+--- a/drivers/net/wireless/mediatek/mt76/tx.c
++++ b/drivers/net/wireless/mediatek/mt76/tx.c
+@@ -139,7 +139,8 @@ mt76_tx_status_skb_add(struct mt76_dev *dev, struct mt76_wcid *wcid,
+ 
+ 	if (!(info->flags & (IEEE80211_TX_CTL_REQ_TX_STATUS |
+ 			     IEEE80211_TX_CTL_RATE_CTRL_PROBE))) {
+-		if (mtk_wed_device_active(&dev->mmio.wed) &&
++		if (mt76_is_mmio(dev) &&
++		    mtk_wed_device_active(&dev->mmio.wed) &&
+ 		    ((info->flags & IEEE80211_TX_CTL_HW_80211_ENCAP) ||
+ 		     ieee80211_is_data(hdr->frame_control)))
+ 			return MT_PACKET_ID_WED;
 
 -- 
 2.56.1
