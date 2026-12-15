@@ -1,99 +1,69 @@
-From: Joseph Zhao <zhaozihan542259545@gmail.com>
-Date: Tue, 15 Dec 2026 05:10:22 -0800
-Subject: [PATCH] rust: sync: atomic: Add wrapping arithmetic tests
+From: Lorenzo Golluscio <gollusciolorenzo@gmail.com>
+Subject: [PATCH 0/2] media: qcom: camss: Fix runtime resume error handling
+Date: Tue, 15 Dec 2026 14:12:11 +0100
+Message-Id: <20261215-camss-runtime-resume-cleanup-v1-0-5a262995f188@gmail.com>
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261215-rust-atomic-wrapping-tests-v1-1-1639a3850563@gmail.com>
-X-B4-Tracking: v=1; b=H4sIAAAAAAAC/yXMQQqDMBCF4avIrDtgUi3Yq5QuknSiU2gMmWgF8
- e5N7PJ/PL4dhBKTwL3ZIdHKwnMooS4NuMmEkZBfpUG3+qa06jEtktHk+cMOv8nEyGHETJIFh77
- 1/krdoG0HBYiJPG8n/nj+Wxb7JperWB/WCKFNJripTqcdaMtwHD9pKC5RmgAAAA==
-X-Change-ID: 20261215-rust-atomic-wrapping-tests-950ff3e492b4
-To: Will Deacon <will@kernel.org>, Peter Zijlstra <peterz@infradead.org>, 
- Boqun Feng <boqun@kernel.org>, Mark Rutland <mark.rutland@arm.com>, 
- Gary Guo <gary@garyguo.net>, Alice Ryhl <aliceryhl@google.com>, 
- Lyude Paul <lyude@redhat.com>, 
- Daniel Almeida <daniel.almeida@collabora.com>, 
- =?utf-8?q?Onur_=C3=96zkan?= <work@onurozkan.dev>, 
- Miguel Ojeda <ojeda@kernel.org>, 
- =?utf-8?q?Bj=C3=B6rn_Roy_Baron?= <bjorn3_gh@protonmail.com>, 
- Benno Lossin <lossin@kernel.org>, Andreas Hindborg <a.hindborg@kernel.org>, 
- Trevor Gross <tmgross@umich.edu>, Danilo Krummrich <dakr@kernel.org>, 
- Tamir Duberstein <tamird@kernel.org>, 
- Alexandre Courbot <acourbot@nvidia.com>
-Cc: linux-kernel@vger.kernel.org, rust-for-linux@vger.kernel.org, 
- Joseph Zhao <zhaozihan542259545@gmail.com>
+X-B4-Tracking: v=1; b=H4sIAKs8IWsC/yXMQQrCMBBG4auUWTuQpDagVxEXMf7qiI1lphGh9
+ O5GXT2+zVvIoAKjfbeQ4iUmz9LgNx3lWypXsJybKbgQffAD5zSasdYyywhWWG3JD6RSJ0YMvXO
+ 77ZBiT20xKS7y/u0Px7+tnu7I8/dJ6/oBC0TqM4AAAAA=
+X-Change-ID: 20261215-camss-runtime-resume-cleanup-e62300945a63
+To: Bryan O'Donoghue <bryan.odonoghue@linaro.org>, 
+ Vladimir Zapolskiy <vladimir.zapolskiy@linaro.org>, 
+ Loic Poulain <loic.poulain@oss.qualcomm.com>, 
+ Mauro Carvalho Chehab <mchehab@kernel.org>
+Cc: linux-media@vger.kernel.org, linux-arm-msm@vger.kernel.org, 
+ linux-kernel@vger.kernel.org, 
+ Lorenzo Golluscio <gollusciolorenzo@gmail.com>
 X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1797340225; l=2085;
- i=zhaozihan542259545@gmail.com; s=linux-b4; h=from:subject:message-id;
- bh=0smWO0Srw5kCJzrB0ryWPd991sNkAg5QcKGfw+tn8JU=;
- b=eUgN9om282qFUb/46vojyZfdFdO0ETa7ZnQhRxZuurQEegRs+JgP/iVbkJxy91SsmaI4+I+0A
- +Hm4Xf2/NzBClRCxzK6RumqzpuC4aarUzqtW+Jfv/1facFNP01ES8fU
-X-Developer-Key: i=zhaozihan542259545@gmail.com; a=ed25519;
- pk=tlGTSIf4t9+d81ly063uxsNr6Dmmf3cpkEiZ3ua2sXU=
-X-Endpoint-Received: by B4 Relay for zhaozihan542259545@gmail.com/linux-b4 with auth_id=1886
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1797340331; l=1790;
+ i=gollusciolorenzo@gmail.com; s=default; h=from:subject:message-id;
+ bh=sMweH8j6/oRSlP7Wj99M4ayAovThcBrxz2JzZl3nzWw=;
+ b=Y/H1nFPAfchUBJjuEylVuTnqPpUX0KoCjSnqAYrWk12ZyqWH4ejPQxVsFXjDIOcxhw8leRsO6
+ 1Yk1QcZt8GgDpfCG5fHtQoifH5c2uAjeO9m/uglVRAasr5CVElv/vsA
+X-Developer-Key: i=gollusciolorenzo@gmail.com; a=ed25519;
+ pk=vjvEHm9EM/iCs/65F4jmg3XrFaZZvYGvZQRkjy5izFE=
+X-Endpoint-Received: by B4 Relay for gollusciolorenzo@gmail.com/default with auth_id=1767
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-The existing atomic arithmetic tests do not cover integer wraparound.
+Fix two resource leaks when icc_set_bw() fails in camss_runtime_resume():
+clear earlier interconnect bandwidth votes (patch 1) and suspend the PM
+clocks enabled before the interconnect loop (patch 2).
 
-Extend atomic_arithmetic_tests() to verify that fetch_add(), fetch_sub()
-wrap correctly at the bounds of signed and unsigned integer types. Also
-check that fetch_add() and fetch_sub() return the original value.
+These patches split out the error-handling fixes from the withdrawn
+CAMSS clk_bulk conversion [1]. Both target media-next; backports to
+kernels without the CPU latency QoS request need a minor context
+adjustment in the error path.
 
-Tested with the rust_atomics KUnit suite on arm64 under QEMU.
+Build-tested camss.o with LLVM=1 W=1 on arm64 (CONFIG_PM=y,
+CONFIG_PM_CLK=y) and x86_64 COMPILE_TEST (CONFIG_PM=y with
+CONFIG_PM_CLK=n, and CONFIG_PM=n), and verified the error path on a
+OnePlus Pad 3 (SM8750, v7.4-rc7 with Loic's pm_clk series [2]) by
+injecting -EIO in icc_set_bw() at i=1, i=0, and probe-time resume.
+With the patches applied, all interconnect votes returned to 0/0 and
+all three shared PM clocks returned to enable_cnt=0 and prepare_cnt=0
+with no warnings.
 
-Signed-off-by: Joseph Zhao <zhaozihan542259545@gmail.com>
+[1] https://lore.kernel.org/r/20261213-camss-clk-bulk-pm-v1-1-97b87738f212@gmail.com
+[2] https://lore.kernel.org/r/20261110-clk-leak-v2-0-d044cf0c3f1d@oss.qualcomm.com
+
+AI assistance was used during the initial audit and patch prep; all
+changes and hardware tests were reviewed and verified manually.
+
+Signed-off-by: Lorenzo Golluscio <gollusciolorenzo@gmail.com>
 ---
- rust/kernel/sync/atomic/predefine.rs | 23 +++++++++++++++++++++++
- 1 file changed, 23 insertions(+)
+Lorenzo Golluscio (2):
+      media: qcom: camss: Roll back interconnect votes on resume failure
+      media: qcom: camss: Suspend PM clocks on runtime resume failure
 
-diff --git a/rust/kernel/sync/atomic/predefine.rs b/rust/kernel/sync/atomic/predefine.rs
-index 3d63f40791fa..8204e182551f 100644
---- a/rust/kernel/sync/atomic/predefine.rs
-+++ b/rust/kernel/sync/atomic/predefine.rs
-@@ -168,6 +168,22 @@ macro_rules! for_each_type {
-         }
-     }
- 
-+    // Check that add and sub operations wrap around at the type's bounds.
-+    macro_rules! check_wrapping {
-+        ($integer_type:ty) => {{
-+            let x = Atomic::new(<$integer_type>::MAX);
-+
-+            assert_eq!(<$integer_type>::MAX, x.fetch_add(1, Full));
-+            assert_eq!(<$integer_type>::MIN, x.load(Relaxed));
-+
-+            assert_eq!(<$integer_type>::MIN, x.fetch_sub(1, Full));
-+            assert_eq!(<$integer_type>::MAX, x.load(Relaxed));
-+
-+            x.add(1, Relaxed);
-+            assert_eq!(<$integer_type>::MIN, x.load(Relaxed));
-+        }};
-+    }
-+
-     #[test]
-     fn atomic_basic_tests() {
-         for_each_type!(42 in [i8, i16, i32, i64, u32, u64, isize, usize] |v| {
-@@ -273,6 +289,13 @@ fn atomic_arithmetic_tests() {
- 
-             assert_eq!(v + 25, x.load(Relaxed));
-         });
-+
-+        check_wrapping!(i32);
-+        check_wrapping!(i64);
-+        check_wrapping!(u32);
-+        check_wrapping!(u64);
-+        check_wrapping!(isize);
-+        check_wrapping!(usize);
-     }
- 
-     #[test]
-
+ drivers/media/platform/qcom/camss/camss.c | 18 ++++++++++++++----
+ 1 file changed, 14 insertions(+), 4 deletions(-)
 ---
-base-commit: 21227ca9c49b3755414b4cfc8e492538d1dee0a4
-change-id: 20261215-rust-atomic-wrapping-tests-950ff3e492b4
+base-commit: 18bc3012f24ca15c0650f707cbaf55e49d3d64f8
+change-id: 20261215-camss-runtime-resume-cleanup-e62300945a63
 
 Best regards,
 --  
-Joseph Zhao <zhaozihan542259545@gmail.com>
+Lorenzo Golluscio <gollusciolorenzo@gmail.com>
 
