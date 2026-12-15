@@ -1,207 +1,73 @@
-From: =?utf-8?q?Martin_Lindel=C3=B6w?= <lindelowmartin@gmail.com>
-Date: Tue, 15 Dec 2026 17:08:34 +0100
-Subject: [PATCH] ALSA: usb-audio: Add output mode control for ASUS Xonar U7
- MKII
+From: Raffaele Tranfaglia <raffaele.tranfaglia@gmail.com>
+Subject: [PATCH 0/2] KVM: arm64: vgic-its: Fix ITS base address after a
+ failed registration
+Date: Tue, 15 Dec 2026 17:28:37 +0100
+Message-Id: <20261215-vgic-its-iodev-rollback-v1-0-ebc0e005e306@gmail.com>
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
-Content-Transfer-Encoding: 8bit
-Message-Id: <20261215-xonar-u7mk2-output-v1-1-9f399baafb6d@gmail.com>
-X-B4-Tracking: v=1; b=H4sIAAAAAAAC/yXMTQ6CQAxA4auQrm1CJ0GBqxAWY61aCDNkfgwJ4
- e6OuPwW7+0QJahE6Ksdgnw0qncFdKmA39a9BPVRDKY2VzLU4OadDZhvy2zQ57TmhNS0HZNlqlu
- GEq5Bnrqd02H8O+b7JJx+JziOL+UmzcR2AAAA
-X-Change-ID: 20261215-xonar-u7mk2-output-1589c1ac108c
-To: Jaroslav Kysela <perex@perex.cz>, Takashi Iwai <tiwai@suse.com>
-Cc: linux-sound@vger.kernel.org, 
- =?utf-8?q?Martin_Lindel=C3=B6w?= <lindelowmartin@gmail.com>
-X-Mailer: b4 0.15.2
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1797350991; l=6358;
- i=lindelowmartin@gmail.com; s=20261212; h=from:subject:message-id;
- bh=ws/HOnLU6nljYxpKmfeLt0zGNAS1YbWhbw60L6mdLmg=;
- b=1F9JsQK9lMHiJ7pT4KbzVIFpb0f7wAHsdZIc4YtmU9jjOvgndQ8pUtZ+WNUCuuV/W6JP+BHMC
- YZqQOuI5J2MBbFzCyCFzJzlsPjhxnKMMtPVINScOQ3mQR3aeqwPM31+
-X-Developer-Key: i=lindelowmartin@gmail.com; a=ed25519;
- pk=MDC9LCTkteih1PEmY80lZyYjH9E7WccgSpNJABr0D5w=
-X-Endpoint-Received: by B4 Relay for lindelowmartin@gmail.com/20261212 with auth_id=1890
+Content-Transfer-Encoding: 7bit
+X-B4-Tracking: v=1; b=H4sIAAAAAAAC/yXMQQrCMBBG4auUWTvQBBTqVcTFJPlbR0sjmRqE0
+ rsbdfkt3tvIUBRG526jgqqmeWlwh47iTZYJrKmZfO9Pzrsj10kj62qsOaFyyfMcJD54gCRJkH4
+ cArX6WTDq+3e+XP+2V7gjrt8d7fsHTOfb1nsAAAA=
+X-Change-ID: 20261215-vgic-its-iodev-rollback-9eadadea0f9b
+To: Marc Zyngier <maz@kernel.org>, Oliver Upton <oupton@kernel.org>, 
+ Fuad Tabba <fuad.tabba@linux.dev>, Joey Gouly <joey.gouly@arm.com>, 
+ Steffen Eiden <seiden@linux.ibm.com>, 
+ Suzuki K Poulose <suzuki.poulose@arm.com>, 
+ Zenghui Yu <yuzenghui@huawei.com>, 
+ Catalin Marinas <catalin.marinas@arm.com>, Will Deacon <will@kernel.org>, 
+ Mark Rutland <mark.rutland@arm.com>, Eric Auger <eric.auger@redhat.com>, 
+ Paolo Bonzini <pbonzini@redhat.com>, 
+ Sean Christopherson <seanjc@google.com>, Shuah Khan <shuah@kernel.org>
+Cc: linux-arm-kernel@lists.infradead.org, kvmarm@lists.linux.dev, 
+ kvm@vger.kernel.org, linux-kselftest@vger.kernel.org, 
+ Raffaele Tranfaglia <raffaele.tranfaglia@gmail.com>
+X-Mailer: b4 0.16.0
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1797352119; l=1628;
+ i=raffaele.tranfaglia@gmail.com; s=20261011; h=from:subject:message-id;
+ bh=rVs2ViJiKGcfNNQ8F7MGhg0w0BPrc9ABRpvlq4Ou5Po=;
+ b=WGVINOIa42G8TKzOTlr7YkSHy2CFGlcIIPErn6o6Km32Nzbrj4n+L7Mk75wmuTy+T8cKa6i/X
+ t40lbbBIMiwA/AIIFUyw16wTWn5V1Jopf504b/gRV2wwXUP0Bhmb3FC
+X-Developer-Key: i=raffaele.tranfaglia@gmail.com; a=ed25519;
+ pk=mweuSGNM6vguCTdqa+aiHwMXdgk70suj2wolzCp6XGM=
+X-Endpoint-Received: by B4 Relay for raffaele.tranfaglia@gmail.com/20261011 with auth_id=1160
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-The ASUS Xonar U7 MKII (0b05:183c) has a button that switches its
-analog output between the speaker jacks and the headphone jack. The
-choice is held in a vendor-specific control of output terminal 7:
-control selector 8, announced in the reserved bits D15..14 of the
-terminal's bmControls. Its value is a USB terminal type, 0x0301
-(speaker) or 0x0302 (headphones); GET RANGE reports exactly these two.
-The Windows driver sets it when the speaker or headphone endpoint is
-selected. On Linux only the button could change it, and the device
-powers up in headphone mode.
+vgic_register_its_iodev() records the ITS base address before it
+registers the ITS frame on the MMIO bus, and does not undo it if the
+registration fails, for example with -ENOSPC on a full bus. The ITS is
+then left with a base address but no device on the bus: reading the
+address returns it, the ITS registers stay accessible, and every later
+attempt to set the address fails with -EEXIST, so a VMM cannot retry.
 
-Add an "Analog Output Mode" enum control (Speakers/Headphones) for it.
-It is a standard mixer element, so it is restored on resume and updated
-by status interrupts. The value is always read from the device so that
-changes made with the button are seen, and alsactl store/restore keeps
-the last choice across reboots like the Windows driver does.
+Patch 1 resets the base address to VGIC_ADDR_UNDEF when the
+registration fails.
+Patch 2 extends the vgic_init selftest to fill the MMIO bus with
+coalesced MMIO zones, check that a failed ITS registration leaves the
+address unset, and check that it can be set once there is room again.
+It fails without patch 1.
 
-The control was found by reading the Windows driver (ASUSU7MKII.sys
-10.0.0016.9128) and checked on the device. Tested on 7.3.8 with the
-device: the control reads back correctly, switching it moves the sound
-between the speaker and headphone jacks, and a change made with the
-button shows up in the control.
+vgic_init passes with KVM in VHE and nVHE mode, in an arm64 guest of
+QEMU TCG with virtualization=on and GICv3. It is not tested on
+hardware or in protected mode.
 
-The analysis of the Windows driver, the code and this changelog were
-written with an AI coding assistant, and reviewed and tested by me.
-
-Signed-off-by: Martin Lindelöw <lindelowmartin@gmail.com>
----
-This is my first kernel patch. I have a Xonar U7 MKII and can test
-changes or provide more information if needed.
-
-My background is industrial automation, not kernel development. The
-code was written with an AI assistant (Claude); I have reviewed it and
-tested it on the hardware.
-
-Tested on Linux 7.3.8 (CachyOS) with a Xonar U7 MKII. The patched file
-also builds on top of sound.git for-next.
----
- sound/usb/mixer_quirks.c | 114 +++++++++++++++++++++++++++++++++++++++++++++++
- 1 file changed, 114 insertions(+)
-
-diff --git a/sound/usb/mixer_quirks.c b/sound/usb/mixer_quirks.c
-index 6ab868182..bca67181e 100644
---- a/sound/usb/mixer_quirks.c
-+++ b/sound/usb/mixer_quirks.c
-@@ -848,6 +848,116 @@ static int snd_xonar_u1_controls_create(struct usb_mixer_interface *mixer)
- 					  &snd_xonar_u1_output_switch, NULL);
- }
- 
-+/*
-+ * ASUS Xonar U7 MKII
-+ *
-+ * The output terminal (ID 7) has a vendor-specific control, CS 8, announced
-+ * in the otherwise reserved bits D15..14 of its bmControls. Its value is a
-+ * USB terminal type and selects where the analog output goes: 0x0301 for the
-+ * speaker jacks, 0x0302 for the headphone jack. The button on the device
-+ * changes it as well, so it is always read back from the device.
-+ */
-+#define XONAR_U7MK2_OUTPUT_TERM		7
-+#define XONAR_U7MK2_CS_OUTPUT_TYPE	8
-+
-+static const u16 snd_xonar_u7mk2_output_types[] = {
-+	UAC_OUTPUT_TERMINAL_SPEAKER,
-+	UAC_OUTPUT_TERMINAL_HEADPHONES,
-+};
-+
-+static int snd_xonar_u7mk2_output_info(struct snd_kcontrol *kcontrol,
-+				       struct snd_ctl_elem_info *uinfo)
-+{
-+	static const char * const texts[] = { "Speakers", "Headphones" };
-+
-+	return snd_ctl_enum_info(uinfo, 1, ARRAY_SIZE(texts), texts);
-+}
-+
-+static int snd_xonar_u7mk2_output_read(struct usb_mixer_elem_info *cval,
-+				       int *val)
-+{
-+	/* the button on the device may change it: don't use the cache */
-+	clear_bit(0, cval->cached);
-+	return snd_usb_get_cur_mix_value(cval, 0, 0, val);
-+}
-+
-+static int snd_xonar_u7mk2_output_get(struct snd_kcontrol *kcontrol,
-+				      struct snd_ctl_elem_value *ucontrol)
-+{
-+	struct usb_mixer_elem_info *cval = snd_kcontrol_chip(kcontrol);
-+	unsigned int i;
-+	int val, err;
-+
-+	err = snd_xonar_u7mk2_output_read(cval, &val);
-+	if (err < 0)
-+		return err;
-+
-+	ucontrol->value.enumerated.item[0] = 0;
-+	for (i = 0; i < ARRAY_SIZE(snd_xonar_u7mk2_output_types); i++) {
-+		if (val == snd_xonar_u7mk2_output_types[i])
-+			ucontrol->value.enumerated.item[0] = i;
-+	}
-+	return 0;
-+}
-+
-+static int snd_xonar_u7mk2_output_put(struct snd_kcontrol *kcontrol,
-+				      struct snd_ctl_elem_value *ucontrol)
-+{
-+	struct usb_mixer_elem_info *cval = snd_kcontrol_chip(kcontrol);
-+	unsigned int idx = ucontrol->value.enumerated.item[0];
-+	int val, err;
-+
-+	if (idx >= ARRAY_SIZE(snd_xonar_u7mk2_output_types))
-+		return -EINVAL;
-+
-+	err = snd_xonar_u7mk2_output_read(cval, &val);
-+	if (err < 0)
-+		return err;
-+	if (val == snd_xonar_u7mk2_output_types[idx])
-+		return 0;
-+
-+	err = snd_usb_set_cur_mix_value(cval, 0, 0,
-+					snd_xonar_u7mk2_output_types[idx]);
-+	return err < 0 ? err : 1;
-+}
-+
-+static const struct snd_kcontrol_new snd_xonar_u7mk2_output_ctl = {
-+	.iface = SNDRV_CTL_ELEM_IFACE_MIXER,
-+	.name = "Analog Output Mode",
-+	.info = snd_xonar_u7mk2_output_info,
-+	.get = snd_xonar_u7mk2_output_get,
-+	.put = snd_xonar_u7mk2_output_put,
-+};
-+
-+/*
-+ * A standard element gets the usual restore on resume and status interrupt
-+ * handling from the generic mixer code.
-+ */
-+static int snd_xonar_u7mk2_controls_create(struct usb_mixer_interface *mixer)
-+{
-+	struct usb_mixer_elem_info *cval;
-+	struct snd_kcontrol *kctl;
-+
-+	cval = kzalloc_obj(*cval);
-+	if (!cval)
-+		return -ENOMEM;
-+
-+	snd_usb_mixer_elem_init_std(&cval->head, mixer,
-+				    XONAR_U7MK2_OUTPUT_TERM);
-+	cval->val_type = USB_MIXER_U16;
-+	cval->channels = 1;
-+	cval->control = XONAR_U7MK2_CS_OUTPUT_TYPE;
-+
-+	kctl = snd_ctl_new1(&snd_xonar_u7mk2_output_ctl, cval);
-+	if (!kctl) {
-+		kfree(cval);
-+		return -ENOMEM;
-+	}
-+	kctl->private_free = snd_usb_mixer_elem_free;
-+
-+	return snd_usb_mixer_add_control(&cval->head, kctl);
-+}
-+
- /* Digidesign Mbox 1 helper functions */
- 
- static int snd_mbox1_is_spdif_synced(struct snd_usb_audio *chip)
-@@ -5261,6 +5371,10 @@ int snd_usb_mixer_apply_create_quirk(struct usb_mixer_interface *mixer)
- 		err = snd_xonar_u1_controls_create(mixer);
- 		break;
- 
-+	case USB_ID(0x0b05, 0x183c): /* ASUS Xonar U7 MKII */
-+		err = snd_xonar_u7mk2_controls_create(mixer);
-+		break;
-+
- 	case USB_ID(0x0d8c, 0x0103): /* Audio Advantage Micro II */
- 		err = snd_microii_controls_create(mixer);
- 		break;
+An AI coding assistant found this while reviewing the KVM/arm64 ioctl
+paths with me, and helped me prepare these patches. I reviewed and
+tested them myself.
 
 ---
-base-commit: 443056e0eb0c52be46f7a54fc0e436d6cbbde09a
-change-id: 20261215-xonar-u7mk2-output-1589c1ac108c
+Raffaele Tranfaglia (2):
+      KVM: arm64: vgic-its: Clear the ITS base address if registration fails
+      KVM: arm64: selftests: Test ITS base address retry after a full MMIO bus
+
+ arch/arm64/kvm/vgic/vgic-its.c                |  2 +
+ tools/testing/selftests/kvm/arm64/vgic_init.c | 68 +++++++++++++++++++++++++++
+ 2 files changed, 70 insertions(+)
+---
+base-commit: aebb7274476403040d582c61478df8f4a7bf9cd3
+change-id: 20261215-vgic-its-iodev-rollback-9eadadea0f9b
 
 Best regards,
 --  
-Martin Lindelöw <lindelowmartin@gmail.com>
+Raffaele Tranfaglia <raffaele.tranfaglia@gmail.com>
 
