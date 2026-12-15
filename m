@@ -1,75 +1,96 @@
-From: Christopher Lusk <clusk@northecho.dev>
-Date: Mon, 14 Dec 2026 21:05:44 -0500
-Subject: [PATCH RFC v5 4/4] iomap: don't stop zeroing for a fatal signal
+From: Zijie Zhao <zzjas98@gmail.com>
+Date: Mon, 14 Dec 2026 20:13:04 -0600
+Subject: [PATCH] media: amphion: Limit the bytesperline requested by user
+ space
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261214-b4-ext4-eintr-v5-4-8472d845919d@northecho.dev>
-References: <20261214-b4-ext4-eintr-v5-0-8472d845919d@northecho.dev>
-In-Reply-To: <20261214-b4-ext4-eintr-v5-0-8472d845919d@northecho.dev>
-To: Christian Brauner <brauner@kernel.org>, Theodore Ts'o <tytso@mit.edu>, 
- Namjae Jeon <linkinjeon@kernel.org>, Hyunchul Lee <hyc.lee@gmail.com>, 
- Konstantin Komarov <almaz.alexandrovich@paragon-software.com>
-Cc: Christoph Hellwig <hch@infradead.org>, Michal Hocko <mhocko@suse.com>, 
- Andreas Dilger <adilger.kernel@dilger.ca>, 
- Baokun Li <libaokun@linux.alibaba.com>, Jan Kara <jack@suse.cz>, 
- Ojaswin Mujoo <ojaswin@linux.ibm.com>, 
- "Ritesh Harjani (IBM)" <ritesh.list@gmail.com>, 
- Zhang Yi <yi.zhang@huawei.com>, Carlos Maiolino <cem@kernel.org>, 
- Andreas Gruenbacher <agruenba@redhat.com>, 
- Sungjong Seo <sj1557.seo@samsung.com>, Yuezhang Mo <yuezhang.mo@sony.com>, 
- Zhan Xusheng <zhanxusheng1024@gmail.com>, Jonathan Corbet <corbet@lwn.net>, 
- linux-ext4@vger.kernel.org, linux-xfs@vger.kernel.org, 
- linux-fsdevel@vger.kernel.org, linux-mm@kvack.org, 
- linux-doc@vger.kernel.org, gfs2@lists.linux.dev, ntfs3@lists.linux.dev, 
- ntfs@lists.linux.dev, exfat@lists.linux.dev, 
- Christopher Lusk <clusk@northecho.dev>
-X-Mailer: b4 0.14.3
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1797300343; l=1355;
- i=clusk@northecho.dev; s=20261128; h=from:subject:message-id;
- bh=FUpNrxf+WIMsaIpnhXe5TL0OS8qwTLj5QuANGkmNdbQ=;
- b=orD8sbsDAmH26agzWckUiQWvie+R197JBbqndKaAXIad0i8zvKWDYETK1IUuRyYmHVAB9Z6l4
- 87jEt6owVeVAFRist5k/jSu8g+bF0viyf+Hmir5Uo28BJf3vf5a9/m/
-X-Developer-Key: i=clusk@northecho.dev; a=ed25519;
- pk=ZM3GLuxrIQN40dt+s1cLwHjpuFeiMfiEYnQ/qyYhVGo=
-X-Endpoint-Received: by B4 Relay for clusk@northecho.dev/20261128 with auth_id=1681
+Message-Id: <20261214-kbug-l2267-v1-1-88d59aabb8f1@gmail.com>
+X-B4-Tracking: v=1; b=H4sIAC+iIGsC/yXMQQ5AMBBA0avIrDXRQYmriAU1GARpVSTi7orlW
+ /x/gSXDZKEILjB0sOV18ZBhAHqol54Et96AESqJMhFT43oxI6pMxHUb6TxL81gr8MFmqOPzm5X
+ Vb+uakfT+HuC+HwPh3ERuAAAA
+X-Change-ID: 20261214-kbug-l2267-3ad0c87583c6
+To: Ming Qian <ming.qian@nxp.com>, Zhou Peng <eagle.zhou@nxp.com>
+Cc: Mauro Carvalho Chehab <mchehab@kernel.org>, 
+ Hans Verkuil <hverkuil@kernel.org>, Shijie Qin <shijie.qin@nxp.com>, 
+ linux-media@vger.kernel.org, linux-kernel@vger.kernel.org, 
+ Zijie Zhao <zzjas98@gmail.com>
+X-Mailer: b4 0.16.0
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1797300784; l=2556;
+ i=zzjas98@gmail.com; s=20261209; h=from:subject:message-id;
+ bh=KmrX8WSQ3oV1gUyWiENbFTLvIM1/deZMfxdj6GitWTA=;
+ b=sOObariiC7wa+MqMJWeI7aRfOYCVtFhg5kdXBEorgbNpvk1srTMhjtWRlrDYrU99XsuBKjUdW
+ uro/Vvu5yRBA4GMca3s/SUTe05x5nHYfSh0LVzQSeQ5fzpwBsmu0Owa
+X-Developer-Key: i=zzjas98@gmail.com; a=ed25519;
+ pk=HjBxYGLAafapgD/ZkFAPuZPQft4Em3KsG+24pbfhdm4=
+X-Endpoint-Received: by B4 Relay for zzjas98@gmail.com/20261209 with auth_id=1816
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-iomap_write_begin() returns -EINTR when a fatal signal is pending.
-Commit d1908f52557b ("fs: break out of iomap_file_buffered_write on
-fatal signals") added this for large buffered writes, but it also
-stops zeroing.
+vpu_calc_fmt_bytesperline() takes bytesperline from user space without
+an upper limit, and the plane size helpers multiply it by the height in
+u32. A large value makes the product wrap, so sizeimage and the vb2
+buffers end up much smaller than the stride implies, while the encoder
+still passes that stride to the firmware as src_stride.
 
-With buffered_iomap, an ext4 truncate-down zeroes the EOF block after
-recording the new size, and the -EINTR is reported through
-ext4_std_error(), which can remount the filesystem read-only.
+Limit bytesperline to 64K, which is well above what the largest
+supported width needs and keeps the plane sizes within u32.
 
-Only stop when IOMAP_KILLABLE is set. Zeroing that doesn't pass it,
-including all XFS zeroing, no longer stops for a fatal signal.
+Found by a static analysis tool.
 
-Found by LLM-driven ext4 concurrency testing.
-
-Suggested-by: Christoph Hellwig <hch@infradead.org>
-Fixes: 68738d77ce86 ("ext4: implement partial block zero range path using iomap")
-Signed-off-by: Christopher Lusk <clusk@northecho.dev>
+Fixes: 3cd084519c6f ("media: amphion: add vpu v4l2 m2m support")
+Signed-off-by: Zijie Zhao <zzjas98@gmail.com>
 ---
- fs/iomap/buffered-io.c | 2 +-
- 1 file changed, 1 insertion(+), 1 deletion(-)
+The fix and the changelog were drafted with AI assistance (Claude Code,
+with a second review by OpenAI Codex), then reviewed by the submitter.
 
-diff --git a/fs/iomap/buffered-io.c b/fs/iomap/buffered-io.c
-index c736777d7ce2..203d11f3ffb9 100644
---- a/fs/iomap/buffered-io.c
-+++ b/fs/iomap/buffered-io.c
-@@ -1045,7 +1045,7 @@ static int iomap_write_begin(struct iomap_iter *iter,
- 	*foliop = NULL;
- 	*plen = 0;
- 
--	if (fatal_signal_pending(current))
-+	if ((iter->flags & IOMAP_KILLABLE) && fatal_signal_pending(current))
- 		return -EINTR;
- 
- 	folio = __iomap_get_folio(iter, write_ops, len);
+Testing:
+- Compile-tested on x86_64 (allmodconfig, W=1):
+  drivers/media/platform/amphion/vpu_v4l2.o; no new warnings.
+- checkpatch.pl --strict: no errors or warnings.
+---
+ drivers/media/platform/amphion/vpu_v4l2.c | 9 +++++++--
+ 1 file changed, 7 insertions(+), 2 deletions(-)
 
--- 
-2.56.1
+diff --git a/drivers/media/platform/amphion/vpu_v4l2.c b/drivers/media/platform/amphion/vpu_v4l2.c
+index 7cccc994fc50..2fb462a0b685 100644
+--- a/drivers/media/platform/amphion/vpu_v4l2.c
++++ b/drivers/media/platform/amphion/vpu_v4l2.c
+@@ -24,6 +24,9 @@
+ #include "vpu_msgs.h"
+ #include "vpu_helpers.h"
+ 
++/* Keeps the plane size calculation within u32 for all supported heights */
++#define VPU_MAX_BYTESPERLINE	SZ_64K
++
+ static char *vpu_type_name(u32 type)
+ {
+ 	return V4L2_TYPE_IS_OUTPUT(type) ? "output" : "capture";
+@@ -172,7 +175,8 @@ static int vpu_calc_fmt_bytesperline(struct v4l2_format *f, struct vpu_format *f
+ 	}
+ 	if (pixmp->num_planes == fmt->comp_planes) {
+ 		for (i = 0; i < fmt->comp_planes; i++)
+-			fmt->bytesperline[i] = pixmp->plane_fmt[i].bytesperline;
++			fmt->bytesperline[i] = min(pixmp->plane_fmt[i].bytesperline,
++						   VPU_MAX_BYTESPERLINE);
+ 		return 0;
+ 	}
+ 	if (pixmp->num_planes > 1)
+@@ -182,7 +186,8 @@ static int vpu_calc_fmt_bytesperline(struct v4l2_format *f, struct vpu_format *f
+ 	 * so the bytesperline of luma and chroma should be same
+ 	 */
+ 	for (i = 0; i < fmt->comp_planes; i++)
+-		fmt->bytesperline[i] = pixmp->plane_fmt[0].bytesperline;
++		fmt->bytesperline[i] = min(pixmp->plane_fmt[0].bytesperline,
++					   VPU_MAX_BYTESPERLINE);
+ 
+ 	return 0;
+ }
+
+---
+base-commit: 8fd1cd28e9f96e85d2381a046ba2519dbd46c606
+change-id: 20261214-kbug-l2267-3ad0c87583c6
+
+Best regards,
+--  
+Zijie Zhao <zzjas98@gmail.com>
 
