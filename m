@@ -1,57 +1,80 @@
 From: Minase Ray <nemu1.2500.o.o@gmail.com>
-Subject: [PATCH 0/2] power: supply: bq25980: Fix input current limit
- handling
-Date: Tue, 15 Dec 2026 21:48:07 +0900
-Message-Id: <20261215-bq25980-input-limits-v1-0-cbf56ca8fedc@gmail.com>
+Date: Tue, 15 Dec 2026 21:48:08 +0900
+Subject: [PATCH 1/2] power: supply: bq25980: Fix minimum BUSOCP limits
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-X-B4-Tracking: v=1; b=H4sIAAAAAAAC/yXMQQ6CMBBA0auQWTtJW8JQvYphATjFMVqhU4wJ4
- e5WXb7F/xsoJ2GFU7VB4peoPGOBPVQwXvs4McqlGJxxZJ1tcFhcc/QGJc5rxrs8JCvW3odALVF
- PBko6Jw7y/m3P3d+6Djce8/cF+/4BIMUxKXgAAAA=
-X-Change-ID: 20261215-bq25980-input-limits-388ff6766a60
+Message-Id: <20261215-bq25980-input-limits-v1-1-cbf56ca8fedc@gmail.com>
+References: <20261215-bq25980-input-limits-v1-0-cbf56ca8fedc@gmail.com>
+In-Reply-To: <20261215-bq25980-input-limits-v1-0-cbf56ca8fedc@gmail.com>
 To: Sebastian Reichel <sre@kernel.org>
 Cc: linux-pm@vger.kernel.org, Minase Ray <nemu1.2500.o.o@gmail.com>, 
  stable@vger.kernel.org
 X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1797338887; l=1201;
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1797338887; l=2405;
  i=nemu1.2500.o.o@gmail.com; s=20261215; h=from:subject:message-id;
- bh=ve2jFdea7EggtUFCGqsganqezLkN2S3b9APm400Fw1M=;
- b=qcSqxWjOSiHEzMIK0hLDY3fjbOsWkjYkFIY35fLaR6fRDJPs8XxdnF4msNA0C+V22YinQG0XD
- mRPzWd/ax4dCl1s/URYyfi48RetzqzXR+i7MQSVzAW3rpoSh9vgs7pc
+ bh=cr3sC3Z6K2j4htK9ny2xUlyhR59ghz07TmZVyl18Uk4=;
+ b=89C2xl6FHytLTNuolcluIKYeDluuhFBBU1irz7+wdGWhYx7vnqVH6uqUjDioelQPbJ82R0FH0
+ 9kT2O3oC+ZGB/C59bzTZ8wxwjT9eTkBrT9yLGnnRQ8Ikn09Whxb3W3I
 X-Developer-Key: i=nemu1.2500.o.o@gmail.com; a=ed25519;
  pk=9wd0CUTSeF6wZ8XfZxKudI3ko8o+Fe2XFmlv3pc3Q4M=
 X-Endpoint-Received: by B4 Relay for nemu1.2500.o.o@gmail.com/20261215 with auth_id=1884
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-Both issues affect the input current limit handling of the bq25980
-charger family.
+Several minimum input current limits are set to *_BUSOCP_SC_MAX_uA. On
+BQ25975 and BQ25960, the default limit is below that minimum, so probe
+fails with -EINVAL when the device tree does not set the limits. On
+BQ25980, limits below 3.75 A are rejected in switched capacitor mode,
+including the 2 A used in the binding example.
 
-Patch 1 replaces the switched capacitor and bypass minimum limits that
-were set to the switched capacitor maximum with the lowest value the
-register can encode (BQ25980_BUSOCP_MIN_uA). Without this, probing
-BQ25975 or BQ25960 fails with -EINVAL when the device tree does not set
-the limits, and BQ25980 rejects limits below 3.75 A in switched
-capacitor mode.
+Use BQ25980_BUSOCP_MIN_uA, the lowest value the register can encode, as
+the bypass limits of BQ25980 and BQ25975 already do.
 
-Patch 2 swaps the bypass and switched capacitor maximum clamps in
-bq25980_set_input_curr_lim(). The limits were applied to the wrong
-modes, allowing switched capacitor limits above the hardware maximum
-and unnecessarily reducing valid bypass limits.
+Found by code inspection with the help of Claude Code, which also
+drafted the fix and this message.
 
+Fixes: 5069185fc18e ("power: supply: bq25980: Add support for the BQ259xx family")
+Cc: stable@vger.kernel.org
 Signed-off-by: Minase Ray <nemu1.2500.o.o@gmail.com>
 ---
-Minase Ray (2):
-      power: supply: bq25980: Fix minimum BUSOCP limits
-      power: supply: bq25980: Fix swapped input current limit clamps
+ drivers/power/supply/bq25980_charger.c | 8 ++++----
+ 1 file changed, 4 insertions(+), 4 deletions(-)
 
- drivers/power/supply/bq25980_charger.c | 12 ++++++------
- 1 file changed, 6 insertions(+), 6 deletions(-)
----
-base-commit: 18bc3012f24ca15c0650f707cbaf55e49d3d64f8
-change-id: 20261215-bq25980-input-limits-388ff6766a60
+diff --git a/drivers/power/supply/bq25980_charger.c b/drivers/power/supply/bq25980_charger.c
+index 57e9ffa3c..a024fec02 100644
+--- a/drivers/power/supply/bq25980_charger.c
++++ b/drivers/power/supply/bq25980_charger.c
+@@ -963,7 +963,7 @@ static const struct bq25980_chip_info bq25980_chip_info_tbl[] = {
+ 		.regmap_config = &bq25980_regmap_config,
+ 
+ 		.busocp_def = BQ25980_BUSOCP_DFLT_uA,
+-		.busocp_sc_min = BQ25960_BUSOCP_SC_MAX_uA,
++		.busocp_sc_min = BQ25980_BUSOCP_MIN_uA,
+ 		.busocp_sc_max = BQ25980_BUSOCP_SC_MAX_uA,
+ 		.busocp_byp_max = BQ25980_BUSOCP_BYP_MAX_uA,
+ 		.busocp_byp_min = BQ25980_BUSOCP_MIN_uA,
+@@ -994,7 +994,7 @@ static const struct bq25980_chip_info bq25980_chip_info_tbl[] = {
+ 		.regmap_config = &bq25975_regmap_config,
+ 
+ 		.busocp_def = BQ25975_BUSOCP_DFLT_uA,
+-		.busocp_sc_min = BQ25975_BUSOCP_SC_MAX_uA,
++		.busocp_sc_min = BQ25980_BUSOCP_MIN_uA,
+ 		.busocp_sc_max = BQ25975_BUSOCP_SC_MAX_uA,
+ 		.busocp_byp_min = BQ25980_BUSOCP_MIN_uA,
+ 		.busocp_byp_max = BQ25975_BUSOCP_BYP_MAX_uA,
+@@ -1025,9 +1025,9 @@ static const struct bq25980_chip_info bq25980_chip_info_tbl[] = {
+ 		.regmap_config = &bq25960_regmap_config,
+ 
+ 		.busocp_def = BQ25960_BUSOCP_DFLT_uA,
+-		.busocp_sc_min = BQ25960_BUSOCP_SC_MAX_uA,
++		.busocp_sc_min = BQ25980_BUSOCP_MIN_uA,
+ 		.busocp_sc_max = BQ25960_BUSOCP_SC_MAX_uA,
+-		.busocp_byp_min = BQ25960_BUSOCP_SC_MAX_uA,
++		.busocp_byp_min = BQ25980_BUSOCP_MIN_uA,
+ 		.busocp_byp_max = BQ25960_BUSOCP_BYP_MAX_uA,
+ 
+ 		.busovp_sc_def = BQ25975_BUSOVP_DFLT_uV,
 
-Best regards,
---  
-Minase Ray <nemu1.2500.o.o@gmail.com>
+-- 
+2.53.0
 
