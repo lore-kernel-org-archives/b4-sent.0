@@ -1,14 +1,12 @@
 From: Karp Arabachyan <karpacho8@gmail.com>
-Subject: [PATCH 0/2] drm/mediatek: Two fixes for the bind order
-Date: Tue, 15 Dec 2026 12:10:47 +0300
-Message-Id: <20261215-mtk-drm-probe-order-v1-0-67d5723e5fba@gmail.com>
+Date: Tue, 15 Dec 2026 12:10:48 +0300
+Subject: [PATCH 1/2] drm/mediatek: ovl: Disable the interrupt at probe
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-X-B4-Tracking: v=1; b=H4sIAAAAAAAC/yXMQQ7CIBBA0auQWTtJwbRBr2JcFBjtaApkoKZJ0
- 7sXdfkW/29QSJgKXNUGQh8unGKDPinw0xifhByawXRm0Eb3ONc3BpkxS3KESQIJ9mdrL0bbMQw
- WWpmFHrz+rrf732VxL/L1u4J9PwACvJHEdwAAAA==
-X-Change-ID: 20261215-mtk-drm-probe-order-53889218ad68
+Message-Id: <20261215-mtk-drm-probe-order-v1-1-67d5723e5fba@gmail.com>
+References: <20261215-mtk-drm-probe-order-v1-0-67d5723e5fba@gmail.com>
+In-Reply-To: <20261215-mtk-drm-probe-order-v1-0-67d5723e5fba@gmail.com>
 To: Chun-Kuang Hu <chunkuang.hu@kernel.org>, 
  Philipp Zabel <p.zabel@pengutronix.de>, David Airlie <airlied@gmail.com>, 
  Simona Vetter <simona@ffwll.ch>, Matthias Brugger <matthias.bgg@gmail.com>, 
@@ -18,57 +16,59 @@ Cc: Rex-BC Chen <rex-bc.chen@mediatek.com>, dri-devel@lists.freedesktop.org,
  linux-arm-kernel@lists.infradead.org, stable@vger.kernel.org, 
  Karp Arabachyan <karpacho8@gmail.com>
 X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1797325850; l=1854;
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1797325850; l=1936;
  i=karpacho8@gmail.com; s=20261214; h=from:subject:message-id;
- bh=ytv2DBlsQEpJU1x/JTSUsXptJvxfLstPzpBAgeY5zv0=;
- b=m37v/ly7pRlyr9j0jJWh2x7mGnrITOUaMksgKHxbs9TP12f8N7jsv76fIVtgy9IbnEeeZpakj
- +eM3G5ukbBgA+uwdTVOBZmlKQajKn7pnnjUh3xm0D39xmmdL10bO3cC
+ bh=3LS+vOkmZg0bRQ6qKfdLa5CRjSrcCITN4J2SQ8vyTKg=;
+ b=D6oVpjBmhgK+jVvYvaDOIw4nHfI0hz/t1sTQpB3EPuvLRiVCTIqRoRmnbGburTm89eNZqqf2v
+ Po5Nra/+BG+AB4IEq8WU5DUmDlsri1gqd//uJhY4hAUwxB2fGJbDyey
 X-Developer-Key: i=karpacho8@gmail.com; a=ed25519;
  pk=isAeDsLzAggQuxLMx36bYb1MGG32Hqe0nigmU/noZRY=
 X-Endpoint-Received: by B4 Relay for karpacho8@gmail.com/20261214 with auth_id=1881
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-Two crashes in mtk_drm_bind() and the crtc it creates, found while
-bringing up the display of the Samsung Galaxy A13 (SM-A137F, MT6768),
-whose bootloader keeps its splash screen up when it starts Linux:
+mtk_crtc_create() registers mtk_crtc_ddp_irq() as the vblank callback
+of its components before it initializes the crtc, and the crtc gets
+its state only later, at the mode config reset. From then on the OVL
+interrupt handler calls the callback whenever the frame done interrupt
+fires, but the OVL driver leaves the interrupt as it found it until
+vblank is first enabled.
 
-1. The OVL interrupt is left as the bootloader set it until vblank is
-   first enabled, while the vblank callback is already registered
-   before the crtc is initialized.
+A bootloader that keeps a splash screen up may leave the interrupt
+enabled, as the one of the Samsung Galaxy A13 (MT6768) does. A frame
+done interrupt during the bind then reaches mtk_crtc_ddp_irq() before
+the crtc is initialized, which dereferences crtc->dev while it is
+still NULL.
 
-2. The bind goes on when the mutex device exists, whether or not its
-   driver has bound.
+Disable and clear the interrupt at probe, as the RDMA driver does.
+mtk_ovl_enable_vblank() enables it when DRM turns vblank on.
 
-Both were in our tree for the phone on v7.3, where the display binds
-from the bootloader's state. The OVL patch is the same code there. The
-mutex check ran there together with a second check in mtk_mutex_get(),
-which is not part of this series. The series is rebased onto
-next-20261214, where it builds without new warnings with W=1 (arm64)
-and passes checkpatch --strict.
-
-The MT6768 display support itself will come as a separate series.
-
-How these patches were made: the fixes come from my port of Linux to
-this phone, whose code Claude (an AI coding assistant by Anthropic)
-and I write together. I decided what to fix and how, and tested the
-fixes on the phone. The versions posted here are Claude's work: Claude
-brought them to upstream standards, rebased them onto linux-next,
-checked when each problem came in and wrote these messages. I have
-read the code and I am responsible for them.
-
+Fixes: b74d921b900b ("drm/mediatek: Add vblank register/unregister callback functions")
+Cc: stable@vger.kernel.org
+Signed-off-by: Karp Arabachyan <karpacho8@gmail.com>
 ---
-Karp Arabachyan (2):
-      drm/mediatek: ovl: Disable the interrupt at probe
-      drm/mediatek: Wait for the mutex driver to bind
-
  drivers/gpu/drm/mediatek/mtk_disp_ovl.c | 8 ++++++++
- drivers/gpu/drm/mediatek/mtk_drm_drv.c  | 8 ++++++++
- 2 files changed, 16 insertions(+)
----
-base-commit: 18bc3012f24ca15c0650f707cbaf55e49d3d64f8
-change-id: 20261215-mtk-drm-probe-order-53889218ad68
+ 1 file changed, 8 insertions(+)
 
-Best regards,
---  
-Karp Arabachyan <karpacho8@gmail.com>
+diff --git a/drivers/gpu/drm/mediatek/mtk_disp_ovl.c b/drivers/gpu/drm/mediatek/mtk_disp_ovl.c
+index efa19d02c..eab5013b2 100644
+--- a/drivers/gpu/drm/mediatek/mtk_disp_ovl.c
++++ b/drivers/gpu/drm/mediatek/mtk_disp_ovl.c
+@@ -637,6 +637,14 @@ static int mtk_disp_ovl_probe(struct platform_device *pdev)
+ 	priv->data = of_device_get_match_data(dev);
+ 	platform_set_drvdata(pdev, priv);
+ 
++	/*
++	 * Disable and clear pending interrupts: the vblank callback is
++	 * registered when the crtc is created, before it has a state, and a
++	 * bootloader showing a splash screen may have left the interrupt on.
++	 */
++	writel(0x0, priv->regs + DISP_REG_OVL_INTEN);
++	writel(0x0, priv->regs + DISP_REG_OVL_INTSTA);
++
+ 	ret = devm_request_irq(dev, irq, mtk_disp_ovl_irq_handler,
+ 			       IRQF_TRIGGER_NONE, dev_name(dev), priv);
+ 	if (ret < 0)
+
+-- 
+2.53.0
 
