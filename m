@@ -1,96 +1,79 @@
-From: Zijie Zhao <zzjas98@gmail.com>
-Date: Mon, 14 Dec 2026 20:13:04 -0600
-Subject: [PATCH] media: amphion: Limit the bytesperline requested by user
- space
+From: Xianwei Zhao <xianwei.zhao@amlogic.com>
+Subject: [PATCH v5 0/2] thermal: Support Amlogic C3 thermal
+Date: Tue, 15 Dec 2026 02:33:22 +0000
+Message-Id: <20261215-c3-thermal-v5-0-6f240546e666@amlogic.com>
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261214-kbug-l2267-v1-1-88d59aabb8f1@gmail.com>
-X-B4-Tracking: v=1; b=H4sIAC+iIGsC/yXMQQ5AMBBA0avIrDXRQYmriAU1GARpVSTi7orlW
- /x/gSXDZKEILjB0sOV18ZBhAHqol54Et96AESqJMhFT43oxI6pMxHUb6TxL81gr8MFmqOPzm5X
- Vb+uakfT+HuC+HwPh3ERuAAAA
-X-Change-ID: 20261214-kbug-l2267-3ad0c87583c6
-To: Ming Qian <ming.qian@nxp.com>, Zhou Peng <eagle.zhou@nxp.com>
-Cc: Mauro Carvalho Chehab <mchehab@kernel.org>, 
- Hans Verkuil <hverkuil@kernel.org>, Shijie Qin <shijie.qin@nxp.com>, 
- linux-media@vger.kernel.org, linux-kernel@vger.kernel.org, 
- Zijie Zhao <zzjas98@gmail.com>
-X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1797300784; l=2556;
- i=zzjas98@gmail.com; s=20261209; h=from:subject:message-id;
- bh=KmrX8WSQ3oV1gUyWiENbFTLvIM1/deZMfxdj6GitWTA=;
- b=sOObariiC7wa+MqMJWeI7aRfOYCVtFhg5kdXBEorgbNpvk1srTMhjtWRlrDYrU99XsuBKjUdW
- uro/Vvu5yRBA4GMca3s/SUTe05x5nHYfSh0LVzQSeQ5fzpwBsmu0Owa
-X-Developer-Key: i=zzjas98@gmail.com; a=ed25519;
- pk=HjBxYGLAafapgD/ZkFAPuZPQft4Em3KsG+24pbfhdm4=
-X-Endpoint-Received: by B4 Relay for zzjas98@gmail.com/20261209 with auth_id=1816
+X-B4-Tracking: v=1; b=H4sIAPKmIGsC/23OTQrCMBCG4auUrI0k06RpXHkPcZGfiQ1YK2kpS
+ undTQXBWpffwPMyE+kxRezJoZhIwjH2sbvlIXcFcY25XZBGnzcBBpIpXlNX0qHB1JordcEHZsD
+ aIIFkcE8Y4uMdO53zbmI/dOn5bo98uf7NjJwyWikRtNGaV5odTXvtLtHtXdeSJTTCFwZYYcjYA
+ pTcCotK4xaXH1xxYHqFy4ydDZXQsgap3BaLL8zZCouM0cvae6aE9T9vz/P8AsjvVkRdAQAA
+X-Change-ID: 20250718-c3-thermal-cfdf0a2bbf52
+To: Guillaume La Roque <glaroque@baylibre.com>, 
+ "Rafael J. Wysocki" <rafael@kernel.org>, Zhang Rui <rui.zhang@intel.com>, 
+ Lukasz Luba <lukasz.luba@arm.com>, Rob Herring <robh@kernel.org>, 
+ Krzysztof Kozlowski <krzk+dt@kernel.org>, 
+ Conor Dooley <conor+dt@kernel.org>, 
+ Neil Armstrong <neil.armstrong@linaro.org>, 
+ Kevin Hilman <khilman@baylibre.com>, Jerome Brunet <jbrunet@baylibre.com>, 
+ Martin Blumenstingl <martin.blumenstingl@googlemail.com>, 
+ Daniel Lezcano <daniel.lezcano@kernel.org>, 
+ Daniel Lezcano <daniel.lezcano@kernel.org>
+Cc: linux-pm@vger.kernel.org, linux-amlogic@lists.infradead.org, 
+ devicetree@vger.kernel.org, linux-kernel@vger.kernel.org, 
+ linux-arm-kernel@lists.infradead.org, 
+ Xianwei Zhao <xianwei.zhao@amlogic.com>, 
+ Liming Xue <liming.xue@amlogic.com>
+X-Mailer: b4 0.14.3
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1797302006; l=1808;
+ i=xianwei.zhao@amlogic.com; s=20251216; h=from:subject:message-id;
+ bh=4W2aRUT5nZ2tuu/5P6AAvrSAA0qolXidnvkQPMQpftw=;
+ b=oMHCshqDtIhQ4PCUYNdiL6QyX2ddH1EwQorGxT2bbyTtY6hv/M/Dcse2J52pJVLolXwW46is2
+ 3qxvUxWDaNFCQryn7jx4n9sQhuSf71xSZDDKhNaCjfgfj80blGmuK8I
+X-Developer-Key: i=xianwei.zhao@amlogic.com; a=ed25519;
+ pk=dWwxtWCxC6FHRurOmxEtr34SuBYU+WJowV/ZmRJ7H+k=
+X-Endpoint-Received: by B4 Relay for xianwei.zhao@amlogic.com/20251216 with auth_id=578
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-vpu_calc_fmt_bytesperline() takes bytesperline from user space without
-an upper limit, and the plane size helpers multiply it by the height in
-u32. A large value makes the product wrap, so sizeimage and the vb2
-buffers end up much smaller than the stride implies, while the encoder
-still passes that stride to the firmware as src_stride.
+Add Amlogic C3 thermal compatible string, and device node. Use
+amlogic,c3-cpu-thermal with amlogic,t7-thermal as a fallback compatible.
 
-Limit bytesperline to 64K, which is well above what the largest
-supported width needs and keeps the plane sizes within u32.
-
-Found by a static analysis tool.
-
-Fixes: 3cd084519c6f ("media: amphion: add vpu v4l2 m2m support")
-Signed-off-by: Zijie Zhao <zzjas98@gmail.com>
+Signed-off-by: Xianwei Zhao <xianwei.zhao@amlogic.com>
 ---
-The fix and the changelog were drafted with AI assistance (Claude Code,
-with a second review by OpenAI Codex), then reviewed by the submitter.
+Changes in v5:
+- Add tag co-developed-by of Liming.
+- Add thermal-zone node to guarantee that the thermal sensor node probe succeeds.
+- Link to v4: https://lore.kernel.org/r/20261210-c3-thermal-v4-0-ed58dd074bd0@amlogic.com
 
-Testing:
-- Compile-tested on x86_64 (allmodconfig, W=1):
-  drivers/media/platform/amphion/vpu_v4l2.o; no new warnings.
-- checkpatch.pl --strict: no errors or warnings.
----
- drivers/media/platform/amphion/vpu_v4l2.c | 9 +++++++--
- 1 file changed, 7 insertions(+), 2 deletions(-)
+Changes in v4:
+- T7 introduced the use_sm method for accessing data, and C3 now follows the same approach as T7.
+  This allows the existing driver to meet the requirements without any driver changes.
+- Accordingly, the related binding and DTS changes have been updated, and the driver patch has been dropped.
+- Since the changes are relatively substantial, the previous tags have been removed, and the patches need to be reviewed again.
+- Link to v3: https://lore.kernel.org/r/20261209-c3-thermal-v3-0-cbf64958257c@amlogic.com
 
-diff --git a/drivers/media/platform/amphion/vpu_v4l2.c b/drivers/media/platform/amphion/vpu_v4l2.c
-index 7cccc994fc50..2fb462a0b685 100644
---- a/drivers/media/platform/amphion/vpu_v4l2.c
-+++ b/drivers/media/platform/amphion/vpu_v4l2.c
-@@ -24,6 +24,9 @@
- #include "vpu_msgs.h"
- #include "vpu_helpers.h"
- 
-+/* Keeps the plane size calculation within u32 for all supported heights */
-+#define VPU_MAX_BYTESPERLINE	SZ_64K
-+
- static char *vpu_type_name(u32 type)
- {
- 	return V4L2_TYPE_IS_OUTPUT(type) ? "output" : "capture";
-@@ -172,7 +175,8 @@ static int vpu_calc_fmt_bytesperline(struct v4l2_format *f, struct vpu_format *f
- 	}
- 	if (pixmp->num_planes == fmt->comp_planes) {
- 		for (i = 0; i < fmt->comp_planes; i++)
--			fmt->bytesperline[i] = pixmp->plane_fmt[i].bytesperline;
-+			fmt->bytesperline[i] = min(pixmp->plane_fmt[i].bytesperline,
-+						   VPU_MAX_BYTESPERLINE);
- 		return 0;
- 	}
- 	if (pixmp->num_planes > 1)
-@@ -182,7 +186,8 @@ static int vpu_calc_fmt_bytesperline(struct v4l2_format *f, struct vpu_format *f
- 	 * so the bytesperline of luma and chroma should be same
- 	 */
- 	for (i = 0; i < fmt->comp_planes; i++)
--		fmt->bytesperline[i] = pixmp->plane_fmt[0].bytesperline;
-+		fmt->bytesperline[i] = min(pixmp->plane_fmt[0].bytesperline,
-+					   VPU_MAX_BYTESPERLINE);
- 
- 	return 0;
- }
+Changes in v3:
+- No code change, only rebase code and add reviewed-by tags.
+- Link to v2: https://lore.kernel.org/r/20250722-c3-thermal-v2-0-b2231b4be79e@amlogic.com
+
+Changes in v2:
+- Modify the binding file according to Rob's suggestion.
+- Link to v1: https://lore.kernel.org/r/20250718-c3-thermal-v1-0-674f9a991690@amlogic.com
 
 ---
-base-commit: 8fd1cd28e9f96e85d2381a046ba2519dbd46c606
-change-id: 20261214-kbug-l2267-3ad0c87583c6
+Xianwei Zhao (2):
+      dt-bindings: thermal: amlogic: Add C3 CPU thermal compatible
+      arm64: dts: amlogic: c3: Add tempsensor controller node
+
+ .../bindings/thermal/amlogic,thermal.yaml          |  4 +++
+ arch/arm64/boot/dts/amlogic/amlogic-c3.dtsi        | 42 ++++++++++++++++++++++
+ 2 files changed, 46 insertions(+)
+---
+base-commit: 706f2c822c2e65b77d2be43618f8ad38e89ae495
+change-id: 20250718-c3-thermal-cfdf0a2bbf52
 
 Best regards,
---  
-Zijie Zhao <zzjas98@gmail.com>
+-- 
+Xianwei Zhao <xianwei.zhao@amlogic.com>
 
