@@ -1,133 +1,87 @@
-From: Daniel Turull <daniel.turull@ericsson.com>
-Date: Tue, 15 Dec 2026 12:27:39 +0000
-Subject: [scarthgap][PATCH] wget: fix CVE-2026-16599
+From: Minase Ray <nemu1.2500.o.o@gmail.com>
+Date: Tue, 15 Dec 2026 21:48:03 +0900
+Subject: [PATCH] rtc: mt2712: Fix year read back from 2028 onwards
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
-Content-Transfer-Encoding: 8bit
-Message-Id: <20261215-wget-cves-v1-1-cca712a2823a@ericsson.com>
-X-B4-Tracking: v=1; b=H4sIADoyIWsC/yXMQQqDMBBA0avIrBtIpjRIryIu4mSM48JKJlVBv
- HvTdvng809QzsIKz+aEzJuovJYKd2uAprAkNhKrAS16h7Y1e+JiaGM1ZH1Ed8f48CPUfs08yvF
- 7df3f+h5mpvIddEohlymFtYfr+gAKELpJeAAAAA==
-X-Change-ID: 20261208-wget-cves-c06d2132d56f
-To: openembedded-core@lists.openembedded.org
-Cc: Daniel Turull <daniel.turull@ericsson.com>
+Content-Transfer-Encoding: 7bit
+Message-Id: <20261215-rtc-mt2712-year-v1-1-358af570a67d@gmail.com>
+X-B4-Tracking: v=1; b=H4sIAAAAAAAC/yXMTQ6CQAxA4auQrm1iK4OBqxgXMHS0JvykMxoI4
+ e4OuvwW720QxVQiNMUGJh+NOo0ZdCrAP9vxIah9NvCZK2JyaMnjkPhKjKu0hqGsXH0JNTkWyNV
+ sEnT5HW/3v+O7e4lPxwb2/Qu4ulk2cwAAAA==
+X-Change-ID: 20261215-rtc-mt2712-year-f46593f9152e
+To: Eddie Huang <eddie.huang@mediatek.com>, 
+ Sean Wang <sean.wang@mediatek.com>, 
+ Alexandre Belloni <alexandre.belloni@bootlin.com>, 
+ Matthias Brugger <matthias.bgg@gmail.com>, 
+ AngeloGioacchino Del Regno <angelogioacchino.delregno@collabora.com>
+Cc: linux-arm-kernel@lists.infradead.org, 
+ linux-mediatek@lists.infradead.org, linux-rtc@vger.kernel.org, 
+ linux-kernel@vger.kernel.org, stable@vger.kernel.org, 
+ Minase Ray <nemu1.2500.o.o@gmail.com>
 X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1797337665; l=4014;
- i=daniel.turull@ericsson.com; s=20261019; h=from:subject:message-id;
- bh=phNvV5sAey5CRID50s0DNSmhKL9GFUXQcX4LeD5kHI8=;
- b=m3406VkdH0btdq7arSqHCOvk2WVV0VOT9Z2eMKrm1tYaYFooIEbWE73/XKuGfpcv0j81xRv0+
- smSf1C54kXUD0L8d+Ci410nAIfV3yy8Omqpq4OxfS0k3mdNTMQjCtgz
-X-Developer-Key: i=daniel.turull@ericsson.com; a=ed25519;
- pk=1QF/qsfvjFl7t7iTI/kFZLai0GKLGnc1IqJ5WJopBbY=
-X-Endpoint-Received: by B4 Relay for daniel.turull@ericsson.com/20261019 with auth_id=1240
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1797338883; l=2098;
+ i=nemu1.2500.o.o@gmail.com; s=20261215; h=from:subject:message-id;
+ bh=T8YIw63+X8kE3bIiN0sy6tlaU7k4p/a2Qg9O4+h/z6o=;
+ b=Ag2/b805JB+97pWhv5HAyFpGPSh7u8RKfCGVNjf2PB+TYdZiqAGAbKRCTziQpEPfwaVy+pKwx
+ Ax7be1SIftzAoaJvVebVm/uTBsZyyGx3/bpV9m5oFg0/l0EayrBQJOE
+X-Developer-Key: i=nemu1.2500.o.o@gmail.com; a=ed25519;
+ pk=9wd0CUTSeF6wZ8XfZxKudI3ko8o+Fe2XFmlv3pc3Q4M=
+X-Endpoint-Received: by B4 Relay for nemu1.2500.o.o@gmail.com/20261215 with auth_id=1884
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-Backport patch to fix CVE-2026-16599.
+The year registers hold the number of years since 2000 in 7 bits. Both
+readers add 100 before applying the mask instead of after it, so the sum
+wraps once the register value reaches 28.
 
-References:
-  https://nvd.nist.gov/vuln/detail/CVE-2026-16599
-  https://osv.dev/list?q=CVE-2026-16599
+For 2028 to 2097, tm_year ends up between 0 and 69. rtc_valid_tm()
+rejects that, so the time cannot be read. For 2098 to 2127, tm_year ends
+up between 70 and 99, and a wrong date from 1970 to 1999 is returned as
+valid.
 
-Upstream fix:
-  https://gitlab.com/gnuwget/wget/commit/e9697d98e7249b0f68a6be040a4f3dcc5bc101fa [osv]
+Mask the register value first and add the offset afterwards.
 
-Signed-off-by: Daniel Turull <daniel.turull@ericsson.com>
+Found by code inspection with the help of Claude Code, which also
+drafted the fix and this message.
+
+Fixes: 64823360a829 ("rtc: add support for the MediaTek MT2712 RTC")
+Cc: stable@vger.kernel.org
+Signed-off-by: Minase Ray <nemu1.2500.o.o@gmail.com>
 ---
-Backport CVE fixes for wget to scarthgap:
+ drivers/rtc/rtc-mt2712.c | 8 ++++----
+ 1 file changed, 4 insertions(+), 4 deletions(-)
 
-wget: fix CVE-2026-16599
----
- .../wget/wget/CVE-2026-16599.patch                 | 63 ++++++++++++++++++++++
- meta/recipes-extended/wget/wget_1.21.4.bb          |  1 +
- 2 files changed, 64 insertions(+)
-
-diff --git a/meta/recipes-extended/wget/wget/CVE-2026-16599.patch b/meta/recipes-extended/wget/wget/CVE-2026-16599.patch
-new file mode 100644
-index 0000000000..d1c0db5f4b
---- /dev/null
-+++ b/meta/recipes-extended/wget/wget/CVE-2026-16599.patch
-@@ -0,0 +1,63 @@
-+From 2fa19d10b77ca0315f34aa92ed86b4ffa8aa8a71 Mon Sep 17 00:00:00 2001
-+From: =?UTF-8?q?Tim=20R=C3=BChsen?= <tim.ruehsen@gmx.de>
-+Date: Sat, 20 Jun 2026 14:39:54 +0200
-+Subject: [PATCH] Fix server-controlled unbounded MD5 loop in FTP OPIE
-+MIME-Version: 1.0
-+Content-Type: text/plain; charset=UTF-8
-+Content-Transfer-Encoding: 8bit
-+
-+* src/ftp-basic.c (ftp_login): Limit the skey sequence to 9999.
-+
-+Report:
-+wget accepts an unbounded server-controlled integer as the iteration
-+count for its OPIE/S-KEY MD5 key-derivation loop. No upper bound is
-+enforced on the sequence number supplied by the server in the FTP
-+challenge line. The value is passed directly to skey_response() as a
-+loop counter, causing wget to perform up to ~2.1 billion full MD5
-+computations before responding to the authentication challenge.
-+
-+Reported-by: Michał Majchrowicz and Marcin Wyczechowski
-+
-+CVE: CVE-2026-16599
-+Upstream-Status: Backport [https://gitlab.com/gnuwget/wget/commit/e9697d98e7249b0f68a6be040a4f3dcc5bc101fa]
-+Signed-off-by: Daniel Turull <daniel.turull@ericsson.com>
-+---
-+ src/ftp-basic.c | 15 +++++++++++----
-+ 1 file changed, 11 insertions(+), 4 deletions(-)
-+
-+diff --git a/src/ftp-basic.c b/src/ftp-basic.c
-+index d999027a..f648f9e7 100644
-+--- a/src/ftp-basic.c
-++++ b/src/ftp-basic.c
-+@@ -204,12 +204,11 @@ ftp_login (int csock, const char *acc, const char *pass)
-+       "331 s/key ",
-+       "331 opiekey "
-+     };
-+-    size_t i;
-+     const char *seed = NULL;
-+ 
-+-    for (i = 0; i < countof (skey_head); i++)
-++    for (size_t i = 0; i < countof (skey_head); i++)
-+       {
-+-        int l = strlen (skey_head[i]);
-++        size_t l = strlen (skey_head[i]);
-+         if (0 == c_strncasecmp (skey_head[i], respline, l))
-+           {
-+             seed = respline + l;
-+@@ -222,7 +221,15 @@ ftp_login (int csock, const char *acc, const char *pass)
-+ 
-+         /* Extract the sequence from SEED.  */
-+         for (; c_isdigit (*seed); seed++)
-+-          skey_sequence = 10 * skey_sequence + *seed - '0';
-++          {
-++            skey_sequence = 10 * skey_sequence + *seed - '0';
-++            if (skey_sequence > 9999)
-++              {
-++                xfree (respline);
-++                return FTPLOGREFUSED;
-++              }
-++          }
-++
-+         if (*seed == ' ')
-+           ++seed;
-+         else
-diff --git a/meta/recipes-extended/wget/wget_1.21.4.bb b/meta/recipes-extended/wget/wget_1.21.4.bb
-index 6ae0fc75b1..e755e04860 100644
---- a/meta/recipes-extended/wget/wget_1.21.4.bb
-+++ b/meta/recipes-extended/wget/wget_1.21.4.bb
-@@ -10,6 +10,7 @@ SRC_URI = "${GNU_MIRROR}/wget/wget-${PV}.tar.gz \
-            file://CVE-2026-58472-regression.patch \
-            file://CVE-2026-58470.patch \
-            file://CVE-2026-58470-regression.patch \
-+          file://CVE-2026-16599.patch \
-           "
+diff --git a/drivers/rtc/rtc-mt2712.c b/drivers/rtc/rtc-mt2712.c
+index 2dbd51a00..85021a843 100644
+--- a/drivers/rtc/rtc-mt2712.c
++++ b/drivers/rtc/rtc-mt2712.c
+@@ -148,8 +148,8 @@ static void __mt2712_rtc_read_time(struct mt2712_rtc *mt2712_rtc,
+ 			& MT2712_DOM_MASK;
+ 	tm->tm_mon  = (mt2712_readl(mt2712_rtc, MT2712_TC_MTH) - 1)
+ 			& MT2712_MTH_MASK;
+-	tm->tm_year = (mt2712_readl(mt2712_rtc, MT2712_TC_YEA) + 100)
+-			& MT2712_YEA_MASK;
++	tm->tm_year = (mt2712_readl(mt2712_rtc, MT2712_TC_YEA)
++			& MT2712_YEA_MASK) + 100;
  
- SRC_URI[sha256sum] = "81542f5cefb8faacc39bbbc6c82ded80e3e4a88505ae72ea51df27525bcde04c"
+ 	*sec = mt2712_readl(mt2712_rtc, MT2712_TC_SEC) & MT2712_SEC_MASK;
+ }
+@@ -205,8 +205,8 @@ static int mt2712_rtc_read_alarm(struct device *dev, struct rtc_wkalrm *alm)
+ 	tm->tm_mday = mt2712_readl(mt2712_rtc, MT2712_AL_DOM) & MT2712_DOM_MASK;
+ 	tm->tm_mon  = (mt2712_readl(mt2712_rtc, MT2712_AL_MTH) - 1)
+ 		      & MT2712_MTH_MASK;
+-	tm->tm_year = (mt2712_readl(mt2712_rtc, MT2712_AL_YEA) + 100)
+-		      & MT2712_YEA_MASK;
++	tm->tm_year = (mt2712_readl(mt2712_rtc, MT2712_AL_YEA)
++		      & MT2712_YEA_MASK) + 100;
+ 
+ 	return 0;
+ }
 
 ---
-base-commit: f8a0c99b3a8130d2ce60ecdec01f0b6c4b79b305
-change-id: 20261208-wget-cves-c06d2132d56f
+base-commit: 18bc3012f24ca15c0650f707cbaf55e49d3d64f8
+change-id: 20261215-rtc-mt2712-year-f46593f9152e
 
 Best regards,
 --  
-Daniel Turull <daniel.turull@ericsson.com>
+Minase Ray <nemu1.2500.o.o@gmail.com>
 
