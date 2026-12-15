@@ -1,296 +1,90 @@
-From: Gleb Pesin <dormancygrace@gmail.com>
-Date: Tue, 15 Dec 2026 00:12:43 +0000
-Subject: [PATCH net-next v6] net: phy: mediatek: support the MT7620
- embedded PHYs
+From: Haipeng Lin <jimmie.lin@gmail.com>
+Subject: [PATCH v2 0/2] iio: accel: Add Bosch BMA530 and BMA580 support
+Date: Mon, 14 Dec 2026 19:15:49 -0500
+Message-Id: <20261214-b4-bma530-v2-0-b309a8948973@gmail.com>
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261215-mt7620-fe-phy-v6-1-65d087c39224@gmail.com>
-X-B4-Tracking: v=1; b=H4sIAAAAAAAC/yXJ0Q6CMAxA0V8hfbZJ2+AM/orxQaCTkjjJNgmG8
- O9OeLz3rJA0mia4VitEnS3ZO5RwpwqmqN6W3W4QNGPQJcP9kPRpR+1yMYByuuERnorW/4eQOBa
- u8ZUvTgi94jR8kegsnrknbhvYth9hCmM0ewAAAA==
-X-Change-ID: 20261214-mt7620-fe-phy-0052f11d01b9
-To: Andrew Lunn <andrew@lunn.ch>, Heiner Kallweit <hkallweit1@gmail.com>, 
- Russell King <linux@armlinux.org.uk>, 
- "David S. Miller" <davem@davemloft.net>, Eric Dumazet <edumazet@kernel.org>, 
- Jakub Kicinski <kuba@kernel.org>, Paolo Abeni <pabeni@redhat.com>, 
- Matthias Brugger <matthias.bgg@gmail.com>, 
- AngeloGioacchino Del Regno <angelogioacchino.delregno@collabora.com>
-Cc: netdev@vger.kernel.org, linux-kernel@vger.kernel.org, 
- linux-arm-kernel@lists.infradead.org, linux-mediatek@lists.infradead.org, 
- Joris Vaisvila <joey@tinyisr.com>, Felix Fietkau <nbd@nbd.name>, 
- Gleb Pesin <dormancygrace@gmail.com>
-X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1797293571; l=8872;
- i=dormancygrace@gmail.com; s=netdev; h=from:subject:message-id;
- bh=LSHIR3qVPVmgEPmZPnEsws8m2vmhKtqf01XqhJq2XV4=;
- b=sUP4BFBcoBqmkdMpNQoknHbKLWxUOqfM6gUkbAD4PifHcDCCPWCDuhUCgk+vW/Q4qUFtgzGq2
- U8xs8WJfJInC8YXFUuCscFjdWlnlgggKPvic3bDveSW0vI3KCaEBjDb
-X-Developer-Key: i=dormancygrace@gmail.com; a=ed25519;
- pk=A9dcnfxBrYDlj5dPQTucdRt6lwNSvfpq1s18faLUrSk=
-X-Endpoint-Received: by B4 Relay for dormancygrace@gmail.com/netdev with auth_id=1799
+X-B4-Tracking: v=1; b=H4sIAAAAAAAC/02Nyw6CMBBFf4V0bbUvHrryPwyLaRnKJEJNS4iG8
+ O8W4sLlSe49Z2UJI2Fit2JlERdKFKYM6lQwN8DkkVOXmSmhKqlEw63hdoRSCw5O1aYroSlFw/L
+ +FbGn9+F6tJktJOQ2wuSG3UAULnPwEf0+HijNIX6O7iL3yy8h9V9ikVxw07va6OqqHfZ3PwI9z
+ y6MrN227QuhU+69vwAAAA==
+X-Change-ID: 20261208-b4-bma530-ac274d5a8508
+To: Jonathan Cameron <jic23@kernel.org>, 
+ David Lechner <dlechner@baylibre.com>, 
+ =?utf-8?q?Nuno_S=C3=A1?= <nuno.sa@analog.com>, 
+ Andy Shevchenko <andy@kernel.org>, Rob Herring <robh@kernel.org>, 
+ Krzysztof Kozlowski <krzk+dt@kernel.org>, 
+ Conor Dooley <conor+dt@kernel.org>
+Cc: linux-iio@vger.kernel.org, devicetree@vger.kernel.org, 
+ linux-kernel@vger.kernel.org, Haipeng Lin <jimmie.lin@gmail.com>
+X-Mailer: b4 0.14.3
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1797293771; l=2557;
+ i=jimmie.lin@gmail.com; s=20261011; h=from:subject:message-id;
+ bh=oBqUPgNDqodlKB8pywS/ELubl60Naa/BqzsY9cJe1zs=;
+ b=i4mKLBY+Q9ef98XSQAUnuvQyYbe9g+367iVHnXU5RO5TFGW2mQvwyx4zqbz20uTHw9cQU92hr
+ xy1+09hcQ/TCdgM64CBovIrOv0tJyvl9L9Cit2Plc2/Hig44Fe+JOYJ
+X-Developer-Key: i=jimmie.lin@gmail.com; a=ed25519;
+ pk=3KDRF1RQ/9A7ZUVTdRVEZnVrGltdmq1bRocsOYeXezI=
+X-Endpoint-Received: by B4 Relay for jimmie.lin@gmail.com/20261011 with auth_id=1164
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-The five Fast Ethernet PHYs in MT7620 share analog registers at
-PHY address 1. Several tuning values differ between the MT7620A
-and MT7620N packages. Select them using the Ralink SoC bus ID.
+Add a devicetree binding and an I2C IIO driver for Bosch BMA530/BMA580
+accelerometer. The driver currently supports acceleration, temperature,
+a mount matrix, and selectable range and output data rate via direct
+reads.
 
-The switch sets GPC1.PHY_BASE to zero before resetting the PHYs,
-so MDIO addresses 0 through 4 select the per-port tuning values.
+I considered implementing BMA5 in one of the other existing drivers but
+none of them seemed a good fit. BMA400 samples are 12-bit and the data
+and configuration registers differ (BMA5 samples are 16-bit).
+BMA5 also suspends through a separate command register.
 
-Use phy_package_init_once() in probe to program the shared registers
-and report any failure to tune them. Hold the MDIO bus lock across
-page selection, tuning and page restoration. Keep the two per-port
-writes in config_init() so they run on each initialization.
+BMA088's accelerometer is closest but the data, configuration, and
+power registers are also at different addresses (0x12, 0x40, 0x7c/0x7d).
 
-Share the page accessors and module with MT7628. Keep its exact ID
-match and initialization sequence. MT7620 has a separate model ID.
+Folding BMA5 into one of the existing drivers would need separate read,
+configuration, and power paths, which wouldn't share much with the
+existing code.
 
-The tuning values come from the Ralink initialization sequence used
-by OpenWrt's gsw_mt7620.c (John Crispin, Felix Fietkau and Michael Lee).
+Feature tested on a Motorola Moto Pad 2026 (XT2575) with BMA530 via
+iio-sensor-proxy and screen rotation.
 
-OpenAI Codex (GPT-6) assisted with the implementation, tests and
-changelog.
-
-Link: https://lore.kernel.org/r/af1e2928-07e2-4963-a326-8254076cd265@lunn.ch
-Signed-off-by: Gleb Pesin <dormancygrace@gmail.com>
----
-The MT7620 switch driver proposed in the DSA RFC registers the MDIO
-bus for these PHYs [1].
-
-[1] https://lore.kernel.org/r/20261213-mt7620-dsa-rfc-draft-20261208-v5-8-04f79bebed10@gmail.com
-
-Tested on a ZBT WE826-T2 (MT7620A ECO 6) using a RAM kernel with
-the separate Ethernet, switch and board patches. All five PHYs
-(0x03a2940d) attached at boot and again after rebinding the switch.
-WAN and LAN1 negotiated 100 Mbps full duplex and passed ping tests.
-I have not tested MT7620N or MT7628 on hardware.
-
-Changes in v6:
-- Split out DSA RFC v5 patch 1/8 for independent testing on net-next.
-- Extend the existing MediaTek Fast Ethernet PHY driver and use
-  the Ralink SoC bus ID to select the package tuning.
-- Use phy_package_init_once() in probe instead of a private flag
-  and package lock, as suggested by Andrew Lunn.
-- Report shared tuning failures at probe time.
-- Link to v5: https://lore.kernel.org/r/20261213-mt7620-dsa-rfc-draft-20261208-v5-1-04f79bebed10@gmail.com
----
- drivers/net/phy/mediatek/Kconfig      |   9 ++-
- drivers/net/phy/mediatek/mtk-fe-soc.c | 142 ++++++++++++++++++++++++++++++++--
- 2 files changed, 142 insertions(+), 9 deletions(-)
-
-diff --git a/drivers/net/phy/mediatek/Kconfig b/drivers/net/phy/mediatek/Kconfig
-index 3b9cf82c0cb2..bc3ac348e1fc 100644
---- a/drivers/net/phy/mediatek/Kconfig
-+++ b/drivers/net/phy/mediatek/Kconfig
-@@ -24,11 +24,12 @@ config MEDIATEK_GE_PHY
- config MEDIATEK_FE_SOC_PHY
- 	tristate "MediaTek SoC Fast Ethernet PHYs"
- 	depends on SOC_MT7620 || COMPILE_TEST
-+	select PHY_PACKAGE
- 	help
--	  Support for MediaTek MT7628 built-in Fast Ethernet PHYs.
--	  This driver only sets an initialization bit required for the PHY
--	  to establish 100 Mbps links. All other PHY operations are handled
--	  by the kernel's generic PHY code.
-+	  Support for MediaTek MT7620 and MT7628 built-in Fast Ethernet
-+	  PHYs. The MT7620 uses package-specific analog tuning selected
-+	  using the SoC bus attributes. The MT7628 needs an initialization
-+	  bit to establish 100 Mbps links.
- 
- config MEDIATEK_GE_SOC_PHY
- 	tristate "MediaTek SoC Gigabit Ethernet PHYs"
-diff --git a/drivers/net/phy/mediatek/mtk-fe-soc.c b/drivers/net/phy/mediatek/mtk-fe-soc.c
-index 0b0d6c1fefbd..9e1441a2d86c 100644
---- a/drivers/net/phy/mediatek/mtk-fe-soc.c
-+++ b/drivers/net/phy/mediatek/mtk-fe-soc.c
-@@ -1,23 +1,143 @@
- // SPDX-License-Identifier: GPL-2.0-only
- /*
-- * Driver for MT7628 Embedded Switch internal Fast Ethernet PHYs
-+ * MediaTek SoC Fast Ethernet PHYs
-  */
- #include <linux/module.h>
- #include <linux/phy.h>
-+#include <linux/sys_soc.h>
- 
-+#include "../phylib.h"
-+
-+#define MTK_FPHY_ID_MT7620	0x03a29400
- #define MTK_FPHY_ID_MT7628	0x03a29410
- #define MTK_EXT_PAGE_ACCESS	0x1f
- 
--static int mt7628_phy_read_page(struct phy_device *phydev)
-+static int mtk_fe_phy_read_page(struct phy_device *phydev)
- {
- 	return __phy_read(phydev, MTK_EXT_PAGE_ACCESS);
- }
- 
--static int mt7628_phy_write_page(struct phy_device *phydev, int page)
-+static int mtk_fe_phy_write_page(struct phy_device *phydev, int page)
- {
- 	return __phy_write(phydev, MTK_EXT_PAGE_ACCESS, page);
- }
- 
-+/* Tuning values from the Ralink initialization sequence used by
-+ * OpenWrt gsw_mt7620.c (John Crispin, Felix Fietkau and Michael Lee).
-+ */
-+static const struct {
-+	u16 page;
-+	u8 reg;
-+	u16 bga;
-+	u16 qfn;
-+} mt7620_ephy_tuning[] = {
-+	{ 0x4000, 17, 0x7444, 0x7444 },
-+	{ 0x4000, 19, 0x0114, 0x0117 },
-+	{ 0x4000, 22, 0x10cf, 0x10cf },
-+	{ 0x4000, 25, 0x6212, 0x6212 },
-+	{ 0x4000, 26, 0x0777, 0x0777 },
-+	{ 0x4000, 29, 0x4000, 0x4000 },
-+	{ 0x4000, 28, 0xc077, 0xc077 },
-+	{ 0x4000, 24, 0x0000, 0x0000 },
-+	{ 0x3000, 17, 0x4838, 0x4838 },
-+	{ 0x2000, 21, 0x0515, 0x0517 },
-+	{ 0x2000, 22, 0x0053, 0x0fd2 },
-+	{ 0x2000, 23, 0x00bf, 0x00bf },
-+	{ 0x2000, 24, 0x0aaf, 0x0aab },
-+	{ 0x2000, 25, 0x0fad, 0x00ae },
-+	{ 0x2000, 26, 0x0fc1, 0x0fff },
-+	{ 0x1000, 17, 0xe7f8, 0xe7f8 },
-+};
-+
-+static const u16 mt7620_ephy_local[] = {
-+	0x1111, 0x1010, 0x1515, 0x0f0f, 0x1313,
-+};
-+
-+static int mt7620_ephy_init_shared(struct phy_device *phydev, bool bga)
-+{
-+	int i, oldpage, ret, restore;
-+
-+	/* Global analog registers are accessed through PHY address 1. Keep
-+	 * the bus locked across page selection, tuning and page restoration.
-+	 */
-+	phy_lock_mdio_bus(phydev);
-+	oldpage = __phy_package_read(phydev, 1, MTK_EXT_PAGE_ACCESS);
-+	if (oldpage < 0) {
-+		ret = oldpage;
-+		goto unlock;
-+	}
-+
-+	for (i = 0; i < ARRAY_SIZE(mt7620_ephy_tuning); i++) {
-+		u16 val = bga ? mt7620_ephy_tuning[i].bga :
-+				mt7620_ephy_tuning[i].qfn;
-+
-+		ret = __phy_package_write(phydev, 1, MTK_EXT_PAGE_ACCESS,
-+					  mt7620_ephy_tuning[i].page);
-+		if (ret)
-+			break;
-+		ret = __phy_package_write(phydev, 1,
-+					  mt7620_ephy_tuning[i].reg, val);
-+		if (ret)
-+			break;
-+	}
-+
-+	restore = __phy_package_write(phydev, 1, MTK_EXT_PAGE_ACCESS, oldpage);
-+	if (!ret)
-+		ret = restore;
-+unlock:
-+	phy_unlock_mdio_bus(phydev);
-+	return ret;
-+}
-+
-+static int mt7620_ephy_config_init(struct phy_device *phydev)
-+{
-+	int addr = phydev->mdio.addr;
-+	int ret;
-+
-+	ret = phy_write_paged(phydev, 0x8000, 30, 0xa000);
-+	if (ret)
-+		return ret;
-+
-+	return phy_write_paged(phydev, 0xa000, 16, mt7620_ephy_local[addr]);
-+}
-+
-+static const struct soc_device_attribute mt7620_ephy_soc_match[] = {
-+	{ .family = "Ralink", .soc_id = "mt7620a", .data = (void *)1UL },
-+	{ .family = "Ralink", .soc_id = "mt7620n" },
-+	{ }
-+};
-+
-+static int mt7620_ephy_probe(struct phy_device *phydev)
-+{
-+	const struct soc_device_attribute *soc;
-+	int ret;
-+
-+	/* The switch sets GPC1.PHY_BASE to zero, so MDIO addresses 0-4
-+	 * index the per-port tuning table directly.
-+	 */
-+	if (phydev->mdio.addr >= ARRAY_SIZE(mt7620_ephy_local))
-+		return -EINVAL;
-+
-+	soc = soc_device_match(mt7620_ephy_soc_match);
-+	if (!soc)
-+		return dev_err_probe(&phydev->mdio.dev, -ENODEV,
-+				     "MT7620 SoC identification unavailable\n");
-+
-+	ret = devm_phy_package_join(&phydev->mdio.dev, phydev, 0, 0);
-+	if (ret)
-+		return ret;
-+
-+	if (!phy_package_init_once(phydev))
-+		return 0;
-+
-+	ret = mt7620_ephy_init_shared(phydev, !!soc->data);
-+	if (ret)
-+		return dev_err_probe(&phydev->mdio.dev, ret,
-+				     "Failed to tune shared PHY registers\n");
-+
-+	return 0;
-+}
-+
- static int mt7628_phy_config_init(struct phy_device *phydev)
- {
- 	/*
-@@ -28,12 +148,23 @@ static int mt7628_phy_config_init(struct phy_device *phydev)
- }
- 
- static struct phy_driver mtk_soc_fe_phy_driver[] = {
-+	{
-+		PHY_ID_MATCH_MODEL(MTK_FPHY_ID_MT7620),
-+		.name		= "MediaTek MT7620 PHY",
-+		.flags		= PHY_IS_INTERNAL,
-+		.probe		= mt7620_ephy_probe,
-+		.config_init	= mt7620_ephy_config_init,
-+		.read_page	= mtk_fe_phy_read_page,
-+		.write_page	= mtk_fe_phy_write_page,
-+		.suspend	= genphy_suspend,
-+		.resume		= genphy_resume,
-+	},
- 	{
- 		PHY_ID_MATCH_EXACT(MTK_FPHY_ID_MT7628),
- 		.name		= "MediaTek MT7628 PHY",
- 		.config_init	= mt7628_phy_config_init,
--		.read_page	= mt7628_phy_read_page,
--		.write_page	= mt7628_phy_write_page,
-+		.read_page	= mtk_fe_phy_read_page,
-+		.write_page	= mtk_fe_phy_write_page,
- 		.suspend	= genphy_suspend,
- 		.resume		= genphy_resume,
- 	},
-@@ -41,6 +172,7 @@ static struct phy_driver mtk_soc_fe_phy_driver[] = {
- 
- module_phy_driver(mtk_soc_fe_phy_driver);
- static const struct mdio_device_id __maybe_unused mtk_soc_fe_phy_tbl[] = {
-+	{ PHY_ID_MATCH_MODEL(MTK_FPHY_ID_MT7620) },
- 	{ PHY_ID_MATCH_EXACT(MTK_FPHY_ID_MT7628) },
- 	{ }
- };
+LLM was used to draft the initial version of the driver which was later
+cross-checked against datasheets, and for testing on-device.
 
 ---
-base-commit: 5522001ea087422dccd05018e1b7ec9dc1060cd7
-change-id: 20261214-mt7620-fe-phy-0052f11d01b9
+Changes in v2:
+- Split MAINTAINERS entry to correct commits (Siratul)
+- Require vdd-supply in dt binding (Siratul)
+- Remove 0xc0 which was only present on the Moto Pad (2026) for
+  an unknown reason. It is no longer required because chip_id read
+  is now a dev_info() instead of dev_err_probe() so the probe fails
+  gracefully. (Siratul)
+- Annotated magic sleep numbers based on datasheet; adds
+  Datasheet: tag into driver file. (Siratul)
+- Placed mutexes in more sensible locations, extract to helpers
+  to avoid deep indentation. (Siratul)
+- Handle resuming by restoring configuration (Sashiko)
+- Assorted style fixes (IWYU, reverse xmas, etc.) (Siratul, Sashiko)
+- Revised cover letter and commit messages. (Andy, Siratul)
+- Link to v1: https://lore.kernel.org/r/20261213-b4-bma530-v1-0-4fc743693cef@gmail.com
+
+---
+Haipeng Lin (2):
+      dt-bindings: iio: accel: add the Bosch BMA530 and BMA580
+      iio: accel: add a driver for the Bosch BMA530 and BMA580
+
+ .../bindings/iio/accel/bosch,bma530.yaml           |  66 +++
+ MAINTAINERS                                        |   7 +
+ drivers/iio/accel/Kconfig                          |  11 +
+ drivers/iio/accel/Makefile                         |   1 +
+ drivers/iio/accel/bma530.c                         | 589 +++++++++++++++++++++
+ 5 files changed, 674 insertions(+)
+---
+base-commit: 3d5fc6629ce1a906615410a86a5410d2722693ec
+change-id: 20261208-b4-bma530-ac274d5a8508
 
 Best regards,
---  
-Gleb Pesin <dormancygrace@gmail.com>
+-- 
+Haipeng Lin <jimmie.lin@gmail.com>
 
