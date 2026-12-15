@@ -1,104 +1,67 @@
 From: Charlie Jenkins <charjenkins@tesla.com>
-Date: Mon, 14 Dec 2026 19:44:56 -0800
-Subject: [PATCH RESEND] scsi: ufs: exynos: Access HCI regs only while
- core_clk is enabled
+Date: Mon, 14 Dec 2026 20:08:33 -0800
+Subject: [PATCH] tty: serial: samsung: Use clk_is_match() in set_termios()
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261214-ufs_exynos_hci_order-v1-1-d9459b524f5b@tesla.com>
-To: Alim Akhtar <alim.akhtar@samsung.com>, 
+Message-Id: <20261214-samsung_tty_enable-v1-1-f361f7a27ad7@tesla.com>
+X-B4-Tracking: v=1; b=H4sIAEC9IGsC/yXMQQqDMBBA0avIrBtIQjHoVUQkxlFH2lgysSji3
+ Y26fIv/d2AMhAxltkPAPzHNPkG9MnCj9QMK6pJBS50rrd6C7ZcXPzQxbg16235QuMJJazqZGyM
+ hhb+APa33tKof89JO6OJ1guM4AQPgBGZ2AAAA
+X-Change-ID: 20261214-samsung_tty_enable-c9c0a7d06770
+To: Krzysztof Kozlowski <krzk@kernel.org>, 
  Peter Griffin <peter.griffin@linaro.org>, 
- "James E.J. Bottomley" <James.Bottomley@HansenPartnership.com>, 
- "Martin K. Petersen" <mkp@kernel.org>, 
- Krzysztof Kozlowski <krzk@kernel.org>, 
- Chanho Park <chanho61.park@samsung.com>
-Cc: linux-samsung-soc@vger.kernel.org, linux-scsi@vger.kernel.org, 
- linux-arm-kernel@lists.infradead.org, linux-kernel@vger.kernel.org, 
+ Alim Akhtar <alim.akhtar@samsung.com>, 
+ Greg Kroah-Hartman <gregkh@linuxfoundation.org>, 
+ Jiri Slaby <jirislaby@kernel.org>
+Cc: linux-arm-kernel@lists.infradead.org, linux-samsung-soc@vger.kernel.org, 
+ linux-kernel@vger.kernel.org, linux-serial@vger.kernel.org, 
  Charlie Jenkins <charjenkins@tesla.com>
 X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1797306301; l=2685;
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1797307714; l=1369;
  i=charjenkins@tesla.com; s=20261111; h=from:subject:message-id;
- bh=QvmwO43ndmC0c1TPuln6iY123lLWMUlLyrirV9hb/mY=;
- b=qlDg5z+qFm5RdLp/uOM1wIdh7AecNwzamkY5T7z8teMfF07bjWbU/+/nRjDguNiR49qhKvA07
- +Rb2292xzSnBwvduX0G8dwIj/5N+f1KDWlZNpMJASvn69WTSUOsDCrk
+ bh=nS0MKt1nk4K37sUdWp30YtUCf2yR4dANDbwKyD3kZgQ=;
+ b=tzy9dqwH8N2dt55NzJzM8EIu+r/PLjlPitF++jGjB3xEaKF5n6gguLbxabRg4at5IyNk9idqh
+ lQSkwvYLLNaCO8KB+FVFcrNr/M9qoabTYrCa8nMQQ6Au3VOKtrRe8eZ
 X-Developer-Key: i=charjenkins@tesla.com; a=ed25519;
  pk=UcHY2MxMlGrG4OWEpbHAPZ2iB7xhVAktL8U7+7y1MhU=
 X-Endpoint-Received: by B4 Relay for charjenkins@tesla.com/20261111 with auth_id=1484
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-The current clock setup attempts to program the HCI clock-stop registers
-after the core clock has already been brought down. With this ordering
-on a reboot, the HCI bus clock is stopped before the clock-stop
-accesses, triggering an SError on the power-down path.
+Each call of set_termios() on this samsung serial driver ends up calling
+clk_get() to populate the value of clk. clk_get() always returns a new
+struct clk. ourport->baudclk will never match clk since the clk reference
+is newly allocated. As a result, every set_termios() call needlessly
+prepares and enables the clock again, reprograms the clock source, and then
+disables and unprepares the old handle.
 
-SError Interrupt on CPU5, code 0x00000000bf000002 -- SError
-pc : readl+0x4/0x18
-lr : hci_readl.isra.0+0x14/0x20
-Kernel panic - not syncing: Asynchronous SError Interrupt
-Call trace:
- readl+0x4/0x18
- exynos_ufs_ctrl_clkstop+0x30/0xac
- exynos_ufs_setup_clocks+0x8c/0xa4
- ufshcd_setup_clocks+0x1c8/0x2a0
- ufshcd_suspend+0x4c/0xa8
- ufshcd_wl_shutdown+0x88/0xd4
- device_shutdown+0x158/0x1d8
- kernel_restart_prepare+0x40/0x4c
- kernel_restart+0x20/0x88
- __do_sys_reboot+0x198/0x218
+Use clk_is_match() to compare the underlying clocks so this is skipped when
+the clock source has not changed.
 
-This is visible on FSD, where the CMU gates are in manual mode so
-disabling core_clk really stops the clock.
-
-Ungate in POST_CHANGE when turning clocks on and gate in PRE_CHANGE
-when turning them off, so the HCI registers are only accessed while
-core_clk is running.
-
-Fixes: 91c49e7e82d7 ("scsi: ufs: ufs-exynos: Add setup_clocks callback")
 Signed-off-by: Charlie Jenkins <charjenkins@tesla.com>
 ---
-Found on a Tesla FSD board.
----
- drivers/ufs/host/ufs-exynos.c | 8 +++++---
- 1 file changed, 5 insertions(+), 3 deletions(-)
+ drivers/tty/serial/samsung_tty.c | 2 +-
+ 1 file changed, 1 insertion(+), 1 deletion(-)
 
-diff --git a/drivers/ufs/host/ufs-exynos.c b/drivers/ufs/host/ufs-exynos.c
-index 3bcbc9ebbb283..d2a79ebf193e3 100644
---- a/drivers/ufs/host/ufs-exynos.c
-+++ b/drivers/ufs/host/ufs-exynos.c
-@@ -1116,11 +1116,11 @@ static int exynos_ufs_setup_clocks(struct ufs_hba *hba, bool on,
- 	if (!ufs)
- 		return 0;
+diff --git a/drivers/tty/serial/samsung_tty.c b/drivers/tty/serial/samsung_tty.c
+index 782d0175cfe5e..8ab30074b0e66 100644
+--- a/drivers/tty/serial/samsung_tty.c
++++ b/drivers/tty/serial/samsung_tty.c
+@@ -1494,7 +1494,7 @@ static void s3c24xx_serial_set_termios(struct uart_port *port,
  
--	if (on && status == PRE_CHANGE) {
-+	if (on && status == POST_CHANGE) {
- 		if (ufs->opts & EXYNOS_UFS_OPT_BROKEN_AUTO_CLK_CTRL)
- 			exynos_ufs_disable_auto_ctrl_hcc(ufs);
- 		exynos_ufs_ungate_clks(ufs);
--	} else if (!on && status == POST_CHANGE) {
-+	} else if (!on && status == PRE_CHANGE) {
- 		exynos_ufs_gate_clks(ufs);
- 		if (ufs->opts & EXYNOS_UFS_OPT_BROKEN_AUTO_CLK_CTRL)
- 			exynos_ufs_enable_auto_ctrl_hcc(ufs);
-@@ -1139,7 +1139,9 @@ static int exynos_ufs_pre_link(struct ufs_hba *hba)
- 	exynos_ufs_config_intr(ufs, DFES_DEF_L4_ERRS, UNIPRO_L4);
- 	exynos_ufs_set_unipro_pclk_div(ufs);
+ 	/* check to see if we need  to change clock source */
  
--	exynos_ufs_setup_clocks(hba, true, PRE_CHANGE);
-+	if (ufs->opts & EXYNOS_UFS_OPT_BROKEN_AUTO_CLK_CTRL)
-+		exynos_ufs_disable_auto_ctrl_hcc(ufs);
-+	exynos_ufs_ungate_clks(ufs);
+-	if (ourport->baudclk != clk) {
++	if (!clk_is_match(ourport->baudclk, clk)) {
+ 		clk_prepare_enable(clk);
  
- 	/* unipro */
- 	exynos_ufs_config_unipro(ufs);
+ 		s3c24xx_serial_setsource(port, clk_sel);
 
 ---
-base-commit: e550f2b2b4aab4c5f12db89d04d8978ce4ed7b4e
-change-id: 20261110-ufs_exynos_hci_order-0ea9b8035f47
+base-commit: c1bfad76b83cd66f588688f3bed274c497bd9677
+change-id: 20261214-samsung_tty_enable-c9c0a7d06770
 
 Best regards,
---
-Charlie Jenkins <charjenkins@tesla.com>
--- 
+--  
 Charlie Jenkins <charjenkins@tesla.com>
 
