@@ -1,11 +1,10 @@
 From: Jim Cromie <jim.cromie@gmail.com>
-Date: Tue, 15 Dec 2026 08:21:58 -0700
-Subject: [PATCH RFC 1/5] x86/static_call: Add
- arch_static_call_transform_queue() and apply()
+Date: Tue, 15 Dec 2026 08:21:59 -0700
+Subject: [PATCH RFC 2/5] static_call: Add static_call_batch API
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261215-tracepoint-batch-v1-1-ba652060c3f6@gmail.com>
+Message-Id: <20261215-tracepoint-batch-v1-2-ba652060c3f6@gmail.com>
 References: <20261215-tracepoint-batch-v1-0-ba652060c3f6@gmail.com>
 In-Reply-To: <20261215-tracepoint-batch-v1-0-ba652060c3f6@gmail.com>
 To: Peter Zijlstra <peterz@infradead.org>, 
@@ -19,175 +18,323 @@ To: Peter Zijlstra <peterz@infradead.org>,
 Cc: linux-kernel@vger.kernel.org, linux-trace-kernel@vger.kernel.org, 
  Jim Cromie <jim.cromie@gmail.com>
 X-Mailer: b4 0.14.3
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1797348121; l=5595;
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1797348121; l=9345;
  i=jim.cromie@gmail.com; s=20260203; h=from:subject:message-id;
- bh=SLB6vS3LBhIpRgw7/n50tgiWUCGYp+eEAlj7UrbReNs=;
- b=cSSIkSI6cIf0LsVicgbN6LRXvjQpPT4a6Ih30Zr42Q/wJvQdoDFFxhdnDDu6LCnLcYNle3z6C
- C1SIouOqzEJByaI+fwRty9L2m6luoMVKlveSxl24nfiiKjXggTfjBZs
+ bh=c/yz8qU/pL30SzgmC2i776lS6jAg81rB5LE3fNno0BU=;
+ b=NySY9NLMNfavTnkYmN9hE33Y0o9Ibydap8Gu7IEvusmIqSUPLaJ3EW8azld9CQ+I1N3E4EHo5
+ 4kIGmw0qt/RBO/ZymTx9oU62wofluaaR/UipbHlK8nOClOOuWujtVET
 X-Developer-Key: i=jim.cromie@gmail.com; a=ed25519;
  pk=C6E5ODlPQo7ZBynATXH9wg7K6HxP0pIXyf4s38Qw0XE=
 X-Endpoint-Received: by B4 Relay for jim.cromie@gmail.com/20260203 with auth_id=958
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-arch_static_call_transform() on x86 patches each trampoline and inline
-callsite through smp_text_poke_single(), sending a full set of
-cross-CPU text-poke IPIs for every individual site even within a
-single static_call_update().
+Updating inline static calls currently flushes each trampoline and
+callsite separately, and callers updating many static calls in a loop
+(such as mass tracepoint registration) pay cross-CPU text-poke IPIs
+on every callsite.
 
-Now that smp_text_poke_batch_try_add() keeps text_poke_array.vec[]
-sorted on insert and reports batch-limit or duplicate-address
-boundaries, expose queued static_call patching hooks mirroring
-jump_label:
+Add static_call_batch_begin/end() and DEFINE_LOCK_GUARD_0(
+static_call_batch, ...) mirroring static_key_batch:
 
-1. Define HAVE_STATIC_CALL_BATCH in arch/x86/include/asm/static_call.h
-   and declare arch_static_call_transform_queue() and
-   arch_static_call_transform_apply() in include/linux/static_call.h.
+1. Track batch_owner and nesting batch_depth under cpus_read_lock()
+   and static_call_mutex so nested or multi-key __static_call_update()
+   calls coalesce pokes into one arch_static_call_transform_apply()
+   at the outermost guard exit.
 
-2. Add a batch flag to __static_call_transform() that queues live
-   pokes via smp_text_poke_batch_try_add() and returns whether the
-   entry fit in text_poke_array.
+2. Track queued keys in static_call_queue[] and flush via
+   static_call_flush_key() when revisiting an already-queued key in
+   the same batch, ensuring live-text validation and memcmp() checks
+   observe the settled instruction on A -> B -> A updates.
 
-3. Implement arch_static_call_transform_queue() (falling back to
-   arch_static_call_transform() while SYSTEM_BOOTING) and
-   arch_static_call_transform_apply() under text_mutex.
+3. Convert __static_call_update(), static_call_init(), and
+   static_call_module_notify() to guard(static_call_batch)(), batching
+   multi-site keys and module-load site initialization while skipping
+   text_mutex and IPIs when no pokes were queued.
 
 Signed-off-by: Jim Cromie <jim.cromie@gmail.com>
 ---
- arch/x86/include/asm/static_call.h |  2 ++
- arch/x86/kernel/static_call.c      | 56 ++++++++++++++++++++++++++++++++------
- include/linux/static_call.h        |  5 ++++
- 3 files changed, 55 insertions(+), 8 deletions(-)
+ include/linux/static_call.h |  11 ++++
+ kernel/static_call_inline.c | 150 ++++++++++++++++++++++++++++++++++++--------
+ 2 files changed, 136 insertions(+), 25 deletions(-)
 
-diff --git a/arch/x86/include/asm/static_call.h b/arch/x86/include/asm/static_call.h
-index 4cd725a8fe91..905ae5eeca04 100644
---- a/arch/x86/include/asm/static_call.h
-+++ b/arch/x86/include/asm/static_call.h
-@@ -4,6 +4,8 @@
- 
- #include <asm/text-patching.h>
- 
-+#define HAVE_STATIC_CALL_BATCH
-+
- /*
-  * For CONFIG_HAVE_STATIC_CALL_INLINE, this is a temporary trampoline which
-  * uses the current value of the key->func pointer to do an indirect jump to
-diff --git a/arch/x86/kernel/static_call.c b/arch/x86/kernel/static_call.c
-index bab9406e6d6a..fbff28f14daa 100644
---- a/arch/x86/kernel/static_call.c
-+++ b/arch/x86/kernel/static_call.c
-@@ -72,8 +72,8 @@ asm (".global __static_call_return\n\t"
-      "ret; int3\n\t"
-      ".size __static_call_return, . - __static_call_return \n\t");
- 
--static void __ref __static_call_transform(void *insn, enum insn_type type,
--					  void *func, bool modinit)
-+static bool __ref __static_call_transform(void *insn, enum insn_type type,
-+					  void *func, bool modinit, bool batch)
- {
- 	const void *emulate = NULL;
- 	int size = CALL_INSN_SIZE;
-@@ -134,12 +134,18 @@ static void __ref __static_call_transform(void *insn, enum insn_type type,
- 	}
- 
- 	if (memcmp(insn, code, size) == 0)
--		return;
-+		return true;
- 
--	if (system_state == SYSTEM_BOOTING || modinit)
--		return text_poke_early(insn, code, size);
-+	if (system_state == SYSTEM_BOOTING || modinit) {
-+		text_poke_early(insn, code, size);
-+		return true;
-+	}
-+
-+	if (batch)
-+		return smp_text_poke_batch_try_add(insn, code, size, emulate);
- 
- 	smp_text_poke_single(insn, code, size, emulate);
-+	return true;
- }
- 
- static void __static_call_validate(u8 *insn, bool tail, bool tramp)
-@@ -196,18 +202,52 @@ void arch_static_call_transform(void *site, void *tramp, void *func, bool tail)
- 
- 	if (tramp && !site) {
- 		__static_call_validate(tramp, true, true);
--		__static_call_transform(tramp, __sc_insn(!func, true), func, false);
-+		__static_call_transform(tramp, __sc_insn(!func, true), func, false, false);
- 	}
- 
- 	if (IS_ENABLED(CONFIG_HAVE_STATIC_CALL_INLINE) && site) {
- 		__static_call_validate(site, tail, false);
--		__static_call_transform(site, __sc_insn(!func, tail), func, false);
-+		__static_call_transform(site, __sc_insn(!func, tail), func, false, false);
- 	}
- 
- 	mutex_unlock(&text_mutex);
- }
- EXPORT_SYMBOL_GPL(arch_static_call_transform);
- 
-+bool arch_static_call_transform_queue(void *site, void *tramp, void *func, bool tail)
-+{
-+	bool queued = true;
-+
-+	if (system_state == SYSTEM_BOOTING) {
-+		arch_static_call_transform(site, tramp, func, tail);
-+		return true;
-+	}
-+
-+	mutex_lock(&text_mutex);
-+
-+	if (tramp && !site) {
-+		__static_call_validate(tramp, true, true);
-+		queued = __static_call_transform(tramp, __sc_insn(!func, true),
-+						 func, false, true);
-+	}
-+
-+	if (queued && IS_ENABLED(CONFIG_HAVE_STATIC_CALL_INLINE) && site) {
-+		__static_call_validate(site, tail, false);
-+		queued = __static_call_transform(site, __sc_insn(!func, tail),
-+						 func, false, true);
-+	}
-+
-+	mutex_unlock(&text_mutex);
-+	return queued;
-+}
-+
-+void arch_static_call_transform_apply(void)
-+{
-+	mutex_lock(&text_mutex);
-+	smp_text_poke_batch_finish();
-+	mutex_unlock(&text_mutex);
-+}
-+
- noinstr void __static_call_update_early(void *tramp, void *func)
- {
- 	BUG_ON(system_state != SYSTEM_BOOTING);
-@@ -250,7 +290,7 @@ bool __static_call_fixup(void *tramp, u8 op, void *dest)
- 
- 	mutex_lock(&text_mutex);
- 	if (op == RET_INSN_OPCODE || dest == &__x86_return_thunk)
--		__static_call_transform(tramp, RET, NULL, true);
-+		__static_call_transform(tramp, RET, NULL, true, false);
- 	mutex_unlock(&text_mutex);
- 
- 	return true;
 diff --git a/include/linux/static_call.h b/include/linux/static_call.h
-index 78a77a4ae0ea..fc140a71c7af 100644
+index fc140a71c7af..a1201a741377 100644
 --- a/include/linux/static_call.h
 +++ b/include/linux/static_call.h
-@@ -143,6 +143,11 @@
-  */
- extern void arch_static_call_transform(void *site, void *tramp, void *func, bool tail);
+@@ -133,6 +133,7 @@
  
-+#ifdef HAVE_STATIC_CALL_BATCH
-+bool arch_static_call_transform_queue(void *site, void *tramp, void *func, bool tail);
-+void arch_static_call_transform_apply(void);
+ #include <linux/types.h>
+ #include <linux/cpu.h>
++#include <linux/cleanup.h>
+ #include <linux/static_call_types.h>
+ 
+ #ifdef CONFIG_HAVE_STATIC_CALL
+@@ -184,6 +185,8 @@ struct static_call_tramp_key {
+ };
+ 
+ extern void __static_call_update(struct static_call_key *key, void *tramp, void *func);
++void static_call_batch_begin(void);
++void static_call_batch_end(void);
+ extern int static_call_mod_init(struct module *mod);
+ extern int static_call_text_reserved(void *start, void *end);
+ 
+@@ -268,6 +271,9 @@ void __static_call_update(struct static_call_key *key, void *tramp, void *func)
+ 	cpus_read_unlock();
+ }
+ 
++static inline void static_call_batch_begin(void) { }
++static inline void static_call_batch_end(void) { }
++
+ static inline int static_call_text_reserved(void *start, void *end)
+ {
+ 	return 0;
+@@ -344,6 +350,9 @@ void __static_call_update(struct static_call_key *key, void *tramp, void *func)
+ 	WRITE_ONCE(key->func, func);
+ }
+ 
++static inline void static_call_batch_begin(void) { }
++static inline void static_call_batch_end(void) { }
++
+ static inline int static_call_text_reserved(void *start, void *end)
+ {
+ 	return 0;
+@@ -354,4 +363,6 @@ static inline int static_call_text_reserved(void *start, void *end)
+ 
+ #endif /* CONFIG_HAVE_STATIC_CALL */
+ 
++DEFINE_LOCK_GUARD_0(static_call_batch, static_call_batch_begin(), static_call_batch_end())
++
+ #endif /* _LINUX_STATIC_CALL_H */
+diff --git a/kernel/static_call_inline.c b/kernel/static_call_inline.c
+index 2b6a0d99cdbe..7e47d7d3b611 100644
+--- a/kernel/static_call_inline.c
++++ b/kernel/static_call_inline.c
+@@ -8,6 +8,7 @@
+ #include <linux/module.h>
+ #include <linux/cpu.h>
+ #include <linux/processor.h>
++#include <linux/sched.h>
+ #include <asm/sections.h>
+ 
+ extern struct static_call_site __start_static_call_sites[],
+@@ -41,6 +42,98 @@ static void static_call_unlock(void)
+ 	mutex_unlock(&static_call_mutex);
+ }
+ 
++#ifndef HAVE_STATIC_CALL_BATCH
++static void __static_call_finish(void) { }
++static void static_call_flush_key(struct static_call_key *key) { }
++static void static_call_queue_key(struct static_call_key *key) { }
++
++static void static_call_transform_queue(void *site, void *tramp, void *func, bool tail)
++{
++	arch_static_call_transform(site, tramp, func, tail);
++}
++#else
++
++#ifndef STATIC_CALL_BATCH_SIZE
++#define STATIC_CALL_BATCH_SIZE 256
 +#endif
 +
- #define STATIC_CALL_TRAMP_ADDR(name) &STATIC_CALL_TRAMP(name)
++static struct static_call_key *static_call_queue[STATIC_CALL_BATCH_SIZE];
++static unsigned int static_call_nr_queued;
++static bool static_call_pokes_queued;
++
++static void __static_call_finish(void)
++{
++	if (static_call_pokes_queued) {
++		arch_static_call_transform_apply();
++		static_call_pokes_queued = false;
++	}
++	static_call_nr_queued = 0;
++}
++
++static void static_call_flush_key(struct static_call_key *key)
++{
++	for (unsigned int i = 0; i < static_call_nr_queued; i++) {
++		if (static_call_queue[i] == key) {
++			__static_call_finish();
++			return;
++		}
++	}
++}
++
++static void static_call_queue_key(struct static_call_key *key)
++{
++	if (static_call_nr_queued >= STATIC_CALL_BATCH_SIZE)
++		__static_call_finish();
++	static_call_queue[static_call_nr_queued++] = key;
++}
++
++static void static_call_transform_queue(void *site, void *tramp, void *func, bool tail)
++{
++	if (!arch_static_call_transform_queue(site, tramp, func, tail)) {
++		/*
++		 * Queue is full: Apply the current queue and try again.
++		 */
++		static_call_pokes_queued = true;
++		__static_call_finish();
++		WARN_ON_ONCE(!arch_static_call_transform_queue(site, tramp, func, tail));
++	}
++	static_call_pokes_queued = true;
++}
++#endif
++
++static struct task_struct *batch_owner;
++static unsigned int batch_depth;
++
++void static_call_batch_begin(void)
++{
++	if (READ_ONCE(batch_owner) == current) {
++		lockdep_assert_cpus_held();
++		lockdep_assert_held(&static_call_mutex);
++		batch_depth++;
++		return;
++	}
++
++	cpus_read_lock();
++	static_call_lock();
++	batch_depth = 1;
++	WRITE_ONCE(batch_owner, current);
++}
++
++void static_call_batch_end(void)
++{
++	lockdep_assert_cpus_held();
++	lockdep_assert_held(&static_call_mutex);
++	if (WARN_ON_ONCE(READ_ONCE(batch_owner) != current))
++		return;
++	if (--batch_depth)
++		return;
++
++	__static_call_finish();
++	WRITE_ONCE(batch_owner, NULL);
++	static_call_unlock();
++	cpus_read_unlock();
++}
++
+ static inline void *static_call_addr(struct static_call_site *site)
+ {
+ 	return (void *)((long)site->addr + (long)&site->addr);
+@@ -136,22 +229,24 @@ void __static_call_update(struct static_call_key *key, void *tramp, void *func)
+ 	struct static_call_site *site, *stop;
+ 	struct static_call_mod *site_mod, first;
  
- #else
+-	cpus_read_lock();
+-	static_call_lock();
++	guard(static_call_batch)();
+ 
+ 	if (key->func == func)
+-		goto done;
++		return;
++
++	static_call_flush_key(key);
++	static_call_queue_key(key);
+ 
+ 	key->func = func;
+ 
+-	arch_static_call_transform(NULL, tramp, func, false);
++	static_call_transform_queue(NULL, tramp, func, false);
+ 
+ 	/*
+ 	 * If uninitialized, we'll not update the callsites, but they still
+ 	 * point to the trampoline and we just patched that.
+ 	 */
+ 	if (WARN_ON_ONCE(!static_call_initialized))
+-		goto done;
++		return;
+ 
+ 	first = (struct static_call_mod){
+ 		.next = static_call_key_next(key),
+@@ -206,14 +301,10 @@ void __static_call_update(struct static_call_key *key, void *tramp, void *func)
+ 				continue;
+ 			}
+ 
+-			arch_static_call_transform(site_addr, tramp, func,
+-						   static_call_is_tail(site));
++			static_call_transform_queue(site_addr, tramp, func,
++						    static_call_is_tail(site));
+ 		}
+ 	}
+-
+-done:
+-	static_call_unlock();
+-	cpus_read_unlock();
+ }
+ EXPORT_SYMBOL_GPL(__static_call_update);
+ 
+@@ -283,8 +374,8 @@ static int __static_call_init(struct module *mod,
+ 		}
+ 
+ do_transform:
+-		arch_static_call_transform(site_addr, NULL, key->func,
+-				static_call_is_tail(site));
++		static_call_transform_queue(site_addr, NULL, key->func,
++					    static_call_is_tail(site));
+ 	}
+ 
+ 	return 0;
+@@ -445,8 +536,7 @@ static int static_call_module_notify(struct notifier_block *nb,
+ 	struct module *mod = data;
+ 	int ret = 0;
+ 
+-	cpus_read_lock();
+-	static_call_lock();
++	guard(static_call_batch)();
+ 
+ 	switch (val) {
+ 	case MODULE_STATE_COMING:
+@@ -461,9 +551,6 @@ static int static_call_module_notify(struct notifier_block *nb,
+ 		break;
+ 	}
+ 
+-	static_call_unlock();
+-	cpus_read_unlock();
+-
+ 	return notifier_from_errno(ret);
+ }
+ 
+@@ -500,12 +587,10 @@ int __init static_call_init(void)
+ 	if (static_call_initialized == 1)
+ 		return 0;
+ 
+-	cpus_read_lock();
+-	static_call_lock();
+-	ret = __static_call_init(NULL, __start_static_call_sites,
+-				 __stop_static_call_sites);
+-	static_call_unlock();
+-	cpus_read_unlock();
++	scoped_guard(static_call_batch) {
++		ret = __static_call_init(NULL, __start_static_call_sites,
++					 __stop_static_call_sites);
++	}
+ 
+ 	if (ret) {
+ 		pr_err("Failed to allocate memory for static_call!\n");
+@@ -559,7 +644,22 @@ static int __init test_static_call_init(void)
+               WARN_ON(static_call(sc_selftest)(scd->val) != scd->expect);
+       }
+ 
+-      return 0;
++	scoped_guard(static_call_batch) {
++		static_call_update(sc_selftest, func_b);
++		static_call_update(sc_selftest, func_a);
++		WARN_ON(static_call_query(sc_selftest) != func_a);
++	}
++	WARN_ON(static_call(sc_selftest)(2) != 3);
++
++	scoped_guard(static_call_batch)
++		static_call_update(sc_selftest, func_b);
++	WARN_ON(static_call(sc_selftest)(2) != 4);
++
++	scoped_guard(static_call_batch)
++		static_call_update(sc_selftest, func_a);
++	WARN_ON(static_call(sc_selftest)(2) != 3);
++
++	return 0;
+ }
+ early_initcall(test_static_call_init);
+ 
 
 -- 
 2.56.1
