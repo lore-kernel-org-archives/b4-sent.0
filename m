@@ -1,11 +1,10 @@
 From: Christopher Lusk <clusk@northecho.dev>
-Date: Mon, 14 Dec 2026 21:05:43 -0500
-Subject: [PATCH RFC v5 3/4] ntfs3, ntfs: pass IOMAP_KILLABLE when zeroing
- from the initialized size
+Date: Mon, 14 Dec 2026 21:05:44 -0500
+Subject: [PATCH RFC v5 4/4] iomap: don't stop zeroing for a fatal signal
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261214-b4-ext4-eintr-v5-3-8472d845919d@northecho.dev>
+Message-Id: <20261214-b4-ext4-eintr-v5-4-8472d845919d@northecho.dev>
 References: <20261214-b4-ext4-eintr-v5-0-8472d845919d@northecho.dev>
 In-Reply-To: <20261214-b4-ext4-eintr-v5-0-8472d845919d@northecho.dev>
 To: Christian Brauner <brauner@kernel.org>, Theodore Ts'o <tytso@mit.edu>, 
@@ -26,69 +25,50 @@ Cc: Christoph Hellwig <hch@infradead.org>, Michal Hocko <mhocko@suse.com>,
  ntfs@lists.linux.dev, exfat@lists.linux.dev, 
  Christopher Lusk <clusk@northecho.dev>
 X-Mailer: b4 0.14.3
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1797300343; l=1998;
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1797300343; l=1355;
  i=clusk@northecho.dev; s=20261128; h=from:subject:message-id;
- bh=ZN1Kv/drCw1izsID5ErP3/cQZ5OvG/XD0+ISDKUJvf4=;
- b=zcNDKnFX1B6oMr3PWWmAgAZ5Uynl3uOWlGBEVjnODjkx6KrvwCD0k9rt04faK1oXU9AzADIH0
- JoHvVGmiFXkCMfVjxArqgqFmU08jewW85IwJgNFI+MjNrJJVKeuKpHS
+ bh=FUpNrxf+WIMsaIpnhXe5TL0OS8qwTLj5QuANGkmNdbQ=;
+ b=orD8sbsDAmH26agzWckUiQWvie+R197JBbqndKaAXIad0i8zvKWDYETK1IUuRyYmHVAB9Z6l4
+ 87jEt6owVeVAFRist5k/jSu8g+bF0viyf+Hmir5Uo28BJf3vf5a9/m/
 X-Developer-Key: i=clusk@northecho.dev; a=ed25519;
  pk=ZM3GLuxrIQN40dt+s1cLwHjpuFeiMfiEYnQ/qyYhVGo=
 X-Endpoint-Received: by B4 Relay for clusk@northecho.dev/20261128 with auth_id=1681
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-ntfs3's ntfs_extend_initialized_size() and ntfs's
-__ntfs_extend_initialized_size() zero from the initialized size up to
-a write or mmap past it. ntfs3's ntfs_fallocate() can zero from the
-initialized size up to the head of a hole punch. Where the blocks are
-allocated, iomap zeroes all of them, and the range is as large as the
-user makes it; from mmap this runs under mmap_write_lock.
+iomap_write_begin() returns -EINTR when a fatal signal is pending.
+Commit d1908f52557b ("fs: break out of iomap_file_buffered_write on
+fatal signals") added this for large buffered writes, but it also
+stops zeroing.
 
-Pass IOMAP_KILLABLE so that this zeroing still stops for a fatal
-signal after the next patch.
+With buffered_iomap, an ext4 truncate-down zeroes the EOF block after
+recording the new size, and the -EINTR is reported through
+ext4_std_error(), which can remount the filesystem read-only.
 
+Only stop when IOMAP_KILLABLE is set. Zeroing that doesn't pass it,
+including all XFS zeroing, no longer stops for a fatal signal.
+
+Found by LLM-driven ext4 concurrency testing.
+
+Suggested-by: Christoph Hellwig <hch@infradead.org>
+Fixes: 68738d77ce86 ("ext4: implement partial block zero range path using iomap")
 Signed-off-by: Christopher Lusk <clusk@northecho.dev>
 ---
- fs/ntfs/inode.c | 3 ++-
- fs/ntfs3/file.c | 5 +++--
- 2 files changed, 5 insertions(+), 3 deletions(-)
+ fs/iomap/buffered-io.c | 2 +-
+ 1 file changed, 1 insertion(+), 1 deletion(-)
 
-diff --git a/fs/ntfs/inode.c b/fs/ntfs/inode.c
-index 6a12ea170280..26c6d90da6ff 100644
---- a/fs/ntfs/inode.c
-+++ b/fs/ntfs/inode.c
-@@ -2597,7 +2597,8 @@ static int __ntfs_extend_initialized_size(struct inode *vi,
- 			err = iomap_zero_range(vi, old_init_size,
- 					       offset - old_init_size,
- 					       NULL, ntfs_seek_iomap_next,
--					       &ntfs_iomap_folio_ops, NULL, 0);
-+					       &ntfs_iomap_folio_ops, NULL,
-+					       IOMAP_KILLABLE);
- 			if (err)
- 				goto out;
- 		}
-diff --git a/fs/ntfs3/file.c b/fs/ntfs3/file.c
-index 91c7ebd40378..050cc652a0bc 100644
---- a/fs/ntfs3/file.c
-+++ b/fs/ntfs3/file.c
-@@ -320,7 +320,7 @@ static int ntfs_extend_initialized_size(struct file *file,
+diff --git a/fs/iomap/buffered-io.c b/fs/iomap/buffered-io.c
+index c736777d7ce2..203d11f3ffb9 100644
+--- a/fs/iomap/buffered-io.c
++++ b/fs/iomap/buffered-io.c
+@@ -1045,7 +1045,7 @@ static int iomap_write_begin(struct iomap_iter *iter,
+ 	*foliop = NULL;
+ 	*plen = 0;
  
- 	err = iomap_zero_range(inode, valid, new_valid - valid, NULL,
- 			       ntfs_iomap_next, &ntfs_iomap_folio_ops, NULL,
--			       0);
-+			       IOMAP_KILLABLE);
- 	if (err) {
- 		ni->i_valid = valid;
- 		ntfs_inode_warn(inode,
-@@ -560,7 +560,8 @@ static long ntfs_fallocate(struct file *file, int mode, loff_t vbo, loff_t len)
- 		if (tmp > from) {
- 			err = iomap_zero_range(inode, from, tmp - from, NULL,
- 					       ntfs_iomap_next,
--					       &ntfs_iomap_folio_ops, NULL, 0);
-+					       &ntfs_iomap_folio_ops, NULL,
-+					       IOMAP_KILLABLE);
- 			if (err)
- 				goto out;
- 		}
+-	if (fatal_signal_pending(current))
++	if ((iter->flags & IOMAP_KILLABLE) && fatal_signal_pending(current))
+ 		return -EINTR;
+ 
+ 	folio = __iomap_get_folio(iter, write_ops, len);
 
 -- 
 2.56.1
