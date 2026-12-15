@@ -1,83 +1,96 @@
 From: Ernest Borowski <ernest.borowski.git@proton.me>
-Subject: [PATCH v5 0/3] btrfs: fix truncates that fail at the qgroup limit
-Date: Tue, 15 Dec 2026 02:14:10 +0100
-Message-Id: <20261215-btrfs-truncate-qgroup-v5-0-902ae52bca92@proton.me>
+Date: Tue, 15 Dec 2026 02:14:11 +0100
+Subject: [PATCH v5 1/3] btrfs: keep the size when truncating a compressed
+ inline extent fails
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-X-B4-Tracking: v=1; b=H4sIAAAAAAAC/3WOQQ6CMBBFr0K6dgzUKujKexgWbRmgJrY4LQRDu
- LstxKWbSd7k/5e/MI9k0LNbtjDCyXjjbITzIWO6l7ZDME1kxnN+KXheggrUegg0Wi0DwrsjNw5
- QnYoC4xGN0Cx2B8LWzJv3Ue/sR/VEHZIsJZT0CIqk1X167drWEVicQwr0xgdHn23ZJJLoN6L6M
- 2ISkANem2shFZZcVfeBXHD2+EJWr+v6BZFye8XtAAAA
-X-Change-ID: 20261207-btrfs-truncate-qgroup-8311e8314d4c
+Message-Id: <20261215-btrfs-truncate-qgroup-v5-1-902ae52bca92@proton.me>
+References: <20261215-btrfs-truncate-qgroup-v5-0-902ae52bca92@proton.me>
+In-Reply-To: <20261215-btrfs-truncate-qgroup-v5-0-902ae52bca92@proton.me>
 To: linux-btrfs@vger.kernel.org
 Cc: David Sterba <dsterba@suse.com>, Chris Mason <mason@kernel.org>, 
  Qu Wenruo <wqu@suse.com>, Filipe Manana <fdmanana@suse.com>, 
  stable@vger.kernel.org, Ernest Borowski <ernest.borowski.git@proton.me>
 X-Mailer: b4 0.15.2
-X-Developer-Signature: v=1; a=openpgp-sha256; l=2603;
+X-Developer-Signature: v=1; a=openpgp-sha256; l=3293;
  i=ernest.borowski.git@proton.me; s=default; h=from:subject:message-id;
- bh=VrmYPrJImJaL6sMvFUljL+7eCCLGoawxlqY7vQMVNU0=;
- b=owGbwMvMwCVWzJ65uCpJ5D/jabUkhmyFKUlvSvJqLdexVsy+q+F5oWnRVasJB1colU/JtNyuM
- GcrI2tcRykLgxgXg6yYIkvH/xshPiHfPi2L0+qDmcPKBDKEgYtTACbycTnD/+zenUx7+nw//dCP
- fLFJP1ST41KWRoDyst2qM2OL/yttu8vIsMJvzrqCzcezeqzMEwot907o3HKr6JzyUu1gZ1Pr42m
- 8vAA=
+ bh=K3fLAfknvGEzba1t49dOmUIK/ZC9e4kLpIoLFA0Fv0A=;
+ b=owGbwMvMwCVWzJ65uCpJ5D/jabUkhmyFKcntcxeUbfmudHv+Z32TAul5SSu/nuKfdO524gyZN
+ tG3P7Y2dJSyMIhxMciKKbJ0/L8R4hPy7dOyOK0+mDmsTCBDGLg4BWAiMcGMDMe3Rx+vjnhf5Ld5
+ t8se65+LDryct8g4/V2mX/SOpPBPt8UY/qkt3L8ir/Wk73OlIpYYTu/0Yv1/Dyolvp9zUW/6wHQ
+ znhcA
 X-Developer-Key: i=ernest.borowski.git@proton.me; a=openpgp;
  fpr=88FFD8544C54F6F2A65E2A8E730769A37A6214FF
 X-Endpoint-Received: by B4 Relay for ernest.borowski.git@proton.me/default with auth_id=1589
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-A shrinking truncate at the qgroup limit can fail with -EDQUOT after
-the ordered extents it waited for have lowered disk_i_size. The file
-extent items past the new size then stay, a later write past EOF
-over-counts nbytes, and "btrfs check" reports "nbytes wrong". btrfs/232
-failed 11 of 360 runs because of it.
+A shrinking truncate cannot shrink a compressed inline extent in place,
+so btrfs_truncate_inode_items() returns BTRFS_NEED_TRUNCATE_BLOCK and
+btrfs_truncate() sets disk_i_size to control.last_size before it calls
+btrfs_truncate_block() outside the transaction. Nothing was deleted
+before bailing out, so control.last_size still holds the new size, while
+the inline extent holds the old data up to its end.
+If btrfs_truncate_block() then fails, for example with -EDQUOT
+or -ENOSPC when it reserves space for the block, btrfs_setsize()
+restores i_size from that disk_i_size: the truncate returns the error,
+but the file has the new size. The next inode update writes that size
+to the inode item, and the inline extent still holds the old bytes past
+it, which a read through mmap of the last page returns.
 
-Patch 3 lets the truncate transactions use the global reserve, as unlink
-does. Two other steps of the truncate can then still fail with -EDQUOT.
-Patch 1 keeps the old size when btrfs_truncate_block() fails
-on a compressed inline extent, instead of leaving the new size with
-the old data past it. Patch 2 lets the inode update in btrfs_setattr()
-use the global reserve too, so a finished truncate no longer returns
-an error with the cleared setuid and setgid bits only in memory. It also
-skips the ACL update after a truncate, because the ACL does not hold
-the setuid and setgid bits.
+Set control->last_size to the old disk_i_size when bailing out, so that
+a failed truncate leaves the file size unchanged. The end of the inline
+extent would be wrong there. After an earlier truncate, the extent holds
+more bytes than the file until the zeroed block is written back, and
+if the system crashes in between, the next truncate that fails would
+make the file larger and bring back the bytes that were cut off. Limit
+the size to one block, which an inline extent never exceeds, in case
+extents after it were already dropped. In a subvolume 16 KiB below
+its qgroup limit, with the truncate transactions allowed to use
+the global reserve, a 3000-byte file in a compressed inline extent
+truncated to 1000 bytes failed with -EDQUOT but kept a size of 1000.
+After a touch and drop_caches, the 2000 old bytes were readable past
+EOF. With this change the file keeps its size of 3000.
 
-Patch 3 was patch 2 of v3 of "btrfs: fix two nbytes over-counts,
-do not split COW direct writes". btrfs/368 and btrfs/369 in the fstests
-series test patches 3 and 1.
-
+Fixes: ddfae63cc8e0 ("btrfs: move btrfs_truncate_block out of trans handle")
+Cc: stable@vger.kernel.org
+Signed-off-by: Ernest Borowski <ernest.borowski.git@proton.me>
 ---
-Changes in v5:
-- Patch 1: when the truncate fails, restore the old disk_i_size instead
-  of the end of the inline extent. The extent can hold more bytes than
-  the file after an earlier truncate, if the system crashed before
-  the zeroed block was written. In v4 the next truncate that failed then
-  made the file larger. With a 3000-byte file cut to 2000 bytes before
-  such a crash, 5 of 49 truncates to 1000 bytes hit the limit and left
-  a size of 3000 in v4, and 2000 in v5.
-- Patch 2: also use the global reserve and skip the ACL update after
-  a truncate to the same size. Such a truncate drops the blocks
-  preallocated past EOF, and v4 still returned -EDQUOT after that
-  for a setuid file with an access ACL.
-- Patch 3: no changes.
-- Rebased onto for-next 0ec72da5582f.
-- Link to v4: https://patch.msgid.link/20261208-btrfs-truncate-qgroup-v4-0-e9d91abe72b8@proton.me
-
----
-Ernest Borowski (3):
-      btrfs: keep the size when truncating a compressed inline extent fails
-      btrfs: do not fail setattr at the qgroup limit after a size change
-      btrfs: do not enforce qgroup limits on truncate transactions
-
  fs/btrfs/inode-item.c | 18 ++++++++++++++++--
- fs/btrfs/inode.c      | 52 +++++++++++++++++++++++++++++++++++++++++----------
- 2 files changed, 58 insertions(+), 12 deletions(-)
----
-base-commit: 0ec72da5582f941cb82430f4e63ba89488104994
-change-id: 20261207-btrfs-truncate-qgroup-8311e8314d4c
+ 1 file changed, 16 insertions(+), 2 deletions(-)
 
-Best regards,
---  
-Ernest Borowski <ernest.borowski.git@proton.me>
+diff --git a/fs/btrfs/inode-item.c b/fs/btrfs/inode-item.c
+index a864f8c9972..cab94ca6163 100644
+--- a/fs/btrfs/inode-item.c
++++ b/fs/btrfs/inode-item.c
+@@ -600,10 +600,24 @@ int btrfs_truncate_inode_items(struct btrfs_trans_handle *trans,
+ 				size = btrfs_file_extent_calc_inline_size(size);
+ 				btrfs_truncate_item(trans, path, size, 1);
+ 			} else if (!del_item) {
++				u64 end = found_key.offset + fs_info->sectorsize;
++
+ 				/*
+-				 * We have to bail so the last_size is set to
+-				 * just before this extent.
++				 * We have to bail so the caller can truncate
++				 * the block outside the transaction. The
++				 * extent keeps all its data until then. If
++				 * that fails, btrfs_setsize() sets i_size to
++				 * the disk_i_size btrfs_truncate() set from
++				 * last_size, so keep the old size there. That
++				 * can differ from ram_bytes when an earlier
++				 * size change has not rewritten the extent
++				 * yet. An inline extent is never larger than
++				 * a block. Log trees have no inode here and do
++				 * not use last_size.
+ 				 */
++				if (control->inode)
++					end = min(end, control->inode->disk_i_size);
++				control->last_size = max(control->last_size, end);
+ 				ret = BTRFS_NEED_TRUNCATE_BLOCK;
+ 				break;
+ 			} else {
+
+-- 
+2.56.1
 
