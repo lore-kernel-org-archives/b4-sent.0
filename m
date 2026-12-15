@@ -1,60 +1,56 @@
 From: Weidong Wang <weidongw@illinois.edu>
-Subject: [PATCH 0/3] ASoC: rt5682s, rt5682, rt5668: Fix the I2S1 data
- length for 8-bit
-Date: Tue, 15 Dec 2026 17:53:19 -0600
-Message-Id: <20261215-kbug-l2500-v1-0-462996521f68@illinois.edu>
+Date: Tue, 15 Dec 2026 17:53:20 -0600
+Subject: [PATCH 1/3] ASoC: rt5682s: Use the I2S1 data length value for
+ 8-bit on AIF1
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-X-B4-Tracking: v=1; b=H4sIAO/SIWsC/yXMQQ5AMBBA0avIrDVpJwiuIhZtDQZBWkQi7q5Yv
- sX/F3hyTB7K6AJHB3te5gAVR2B7PXckuAkGlJgpVKkYzd6JCVMpRatNXjSYFDrTEILVUcvnN6v
- q3343A9ntPcB9PylB+eduAAAA
-X-Change-ID: 20261215-kbug-l2500-fab89d249a6a
+Message-Id: <20261215-kbug-l2500-v1-1-462996521f68@illinois.edu>
+References: <20261215-kbug-l2500-v1-0-462996521f68@illinois.edu>
+In-Reply-To: <20261215-kbug-l2500-v1-0-462996521f68@illinois.edu>
 To: Mark Brown <broonie@kernel.org>, Liam Girdwood <lgirdwood@gmail.com>
 Cc: Oder Chiou <oder_chiou@realtek.com>, 
  Derek Fang <derek.fang@realtek.com>, Jaroslav Kysela <perex@perex.cz>, 
  Takashi Iwai <tiwai@suse.com>, linux-sound@vger.kernel.org, 
  Weidong Wang <weidongw@illinois.edu>
 X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1797378799; l=1200;
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1797378799; l=974;
  i=weidongw@illinois.edu; s=20261108; h=from:subject:message-id;
- bh=KHMn6uMDDj5RaJh4SbeIAe0kvgZ1QAO7YqyuxWlWm+M=;
- b=QWydueZ7CqUq4u+s4dKa2MYJUMyhZ8dv0xZZfbt/HKiJ+G3VWbga08+a/5IJfe1ynytZol7M9
- 2QWiXJ7dSn7AxzCjkn/N2F32TFvabH9i/qQmE+VAP1+dY6HI+a1Owqx
+ bh=hSE6gZd5MuPdl6B6r512yz8jZeVuM6X+jgBz9rgmVbw=;
+ b=G89WJ58AhLplQ8hKoS2qkmiMffcgYtjOBRZKmZ50P8DmjKVIdmCfX8Eq9rzLwrfmxak/0H3y/
+ WHkjX683zDXBquET00EZ2+y9SIWxasKEuJitjoZcgW8ob5g+ARINgs2
 X-Developer-Key: i=weidongw@illinois.edu; a=ed25519;
  pk=DR2S1xPEa5sELrWPfOpvUphJQ2VHC+MDc/wJavE/ifg=
 X-Endpoint-Received: by B4 Relay for weidongw@illinois.edu/20261108 with auth_id=1449
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-The hw_params() callbacks of rt5682s, rt5682 and rt5668 set the I2S1
-data length field for 8-bit samples with the I2S2 constant, which has a
-different encoding. An S8 stream on AIF1 is then configured as 16-bit
-(rt5682s) or 32-bit (rt5682, rt5668). One patch per driver.
+rt5682s_hw_params() sets the I2S1 data length field for 8-bit samples
+with RT5682S_I2S2_DL_8, which is 0x0 and means 16-bit in that field.
+An S8 stream on AIF1 is therefore configured with a 16-bit data
+length. Use RT5682S_I2S1_DL_8, as the other widths do.
 
-The fix and the changelog were drafted with AI assistance (Claude Code,
-with a second review by OpenAI Codex), then reviewed by the submitter.
+Found by a static analysis tool.
 
-Testing:
-- Compile-tested on x86_64 (allmodconfig, W=1):
-  sound/soc/codecs/rt5668.o sound/soc/codecs/rt5682.o
-  sound/soc/codecs/rt5682s.o; no new warnings.
-- checkpatch.pl --strict: no errors or warnings.
-
+Fixes: bdd229ab26be ("ASoC: rt5682s: Add driver for ALC5682I-VS codec")
+Signed-off-by: Weidong Wang <weidongw@illinois.edu>
 ---
-Weidong Wang (3):
-      ASoC: rt5682s: Use the I2S1 data length value for 8-bit on AIF1
-      ASoC: rt5682: Use the I2S1 data length value for 8-bit on AIF1
-      ASoC: rt5668: Use the I2S1 data length value for 8-bit on AIF1
-
- sound/soc/codecs/rt5668.c  | 2 +-
- sound/soc/codecs/rt5682.c  | 2 +-
  sound/soc/codecs/rt5682s.c | 2 +-
- 3 files changed, 3 insertions(+), 3 deletions(-)
----
-base-commit: be5c4810e92e3a5e68109f9a45a13cc9d5d3e284
-change-id: 20261215-kbug-l2500-fab89d249a6a
+ 1 file changed, 1 insertion(+), 1 deletion(-)
 
-Best regards,
---  
-Weidong Wang <weidongw@illinois.edu>
+diff --git a/sound/soc/codecs/rt5682s.c b/sound/soc/codecs/rt5682s.c
+index f72c5ea7225a..0319a25985c6 100644
+--- a/sound/soc/codecs/rt5682s.c
++++ b/sound/soc/codecs/rt5682s.c
+@@ -2089,7 +2089,7 @@ static int rt5682s_hw_params(struct snd_pcm_substream *substream,
+ 		len_2 |= RT5682S_I2S2_DL_24;
+ 		break;
+ 	case 8:
+-		len_1 |= RT5682S_I2S2_DL_8;
++		len_1 |= RT5682S_I2S1_DL_8;
+ 		len_2 |= RT5682S_I2S2_DL_8;
+ 		break;
+ 	default:
+
+-- 
+2.56.1
 
