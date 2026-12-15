@@ -1,116 +1,168 @@
-From: =?utf-8?q?Andr=C3=A9_Jerleke?= <andre@nadox.se>
-Date: Tue, 15 Dec 2026 18:30:56 +0100
-Subject: [PATCH] thunderbolt: icm: Keep the domain powered while an event
- is handled
+From: Jim Cromie <jim.cromie@gmail.com>
+Subject: [PATCH RFC v2 0/6] static_call, tracepoint, tracing: Batch
+ multi-event tracepoint updates
+Date: Tue, 15 Dec 2026 11:33:59 -0700
+Message-Id: <20261215-tracepoint-batch-v2-0-16398b5669ca@gmail.com>
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
-Content-Transfer-Encoding: 8bit
-Message-Id: <20261215-icm-rpm-v1-1-1d8cea17ed08@nadox.se>
-X-B4-Tracking: v=1; b=H4sIAAAAAAAC/yXMywqAIBCF4VeJWSekkEqvEi3MxpqgC1oRiO+e1
- fKD/5wIAT1hgKaI4PGiQNuawcsC7GTWERkN2SAqIbngNSO7ML8vjBuFwiqpnZaQ692jo/t7arv
- f4exntMc7h5QeXoSohmsAAAA=
-X-Change-ID: 20261215-icm-rpm-1a7e2c768f86
-To: Andreas Noever <andreas.noever@gmail.com>, 
- Mika Westerberg <westeri@kernel.org>, 
- Yehezkel Bernat <YehezkelShB@gmail.com>
-Cc: linux-usb@vger.kernel.org, linux-kernel@vger.kernel.org, 
- =?utf-8?q?Andr=C3=A9_Jerleke?= <andre@nadox.se>
-X-Mailer: b4 0.15.2
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1797355857; l=3246;
- i=andre@nadox.se; s=20261214; h=from:subject:message-id;
- bh=HGcYPBW8d0240gbE7n1bTRkAqdpLkHgyexOJBGDWlHU=;
- b=xL4HLE5HQqqzhj96XCYsvhWKTSbJogwN+k4DBescw0m7rE8pthTTiORcx67Z1880R5q2GvHTw
- 5Wi/8+Bg71tB0M81X0vh3ceetPVcyJUPvCHA+dcc9ez7sktwI2wwITS
-X-Developer-Key: i=andre@nadox.se; a=ed25519;
- pk=zdBmHvbvz6IHNfuYxvu6VS/9FTpJ+Am188Habh4YLsQ=
-X-Endpoint-Received: by B4 Relay for andre@nadox.se/20261214 with auth_id=1879
+Content-Transfer-Encoding: 7bit
+X-B4-Tracking: v=1; b=H4sIAAAAAAAA/2XOy2rDMBCF4VcRs46CLrZseVUo5AG6DVnoMo4Ha
+ iuVFNMQ/O4Bp7tuz4Gf7wkFM2GBgT0h40qF0gIDUwcGYXLLFTlFGBgooYxUouE1u4C3REvl3tU
+ wcdHotkHR2TH0cGBwyzjS7548w9fpEy7vMePPnQrVv8e7gjykeaY6MNv7Jlon0VnU1qPvjI+98
+ WPX2YBeajQitlHvrYlKTfmxk1e5x9462f7XrZIL7p1plTAi6NF8XGdH38eQZrhs2/YCZWRRzwE
+ BAAA=
+X-Change-ID: 20261204-tracepoint-batch-04354e079fc8
+To: Peter Zijlstra <peterz@infradead.org>, 
+ Josh Poimboeuf <jpoimboe@kernel.org>, Jason Baron <jbaron@akamai.com>, 
+ Alice Ryhl <aliceryhl@google.com>, Steven Rostedt <rostedt@goodmis.org>, 
+ Ard Biesheuvel <ardb@kernel.org>, Thomas Gleixner <tglx@kernel.org>, 
+ Ingo Molnar <mingo@redhat.com>, Borislav Petkov <bp@alien8.de>, 
+ Dave Hansen <dave.hansen@linux.intel.com>, x86@kernel.org, 
+ "H. Peter Anvin" <hpa@zytor.com>, Masami Hiramatsu <mhiramat@kernel.org>, 
+ Mathieu Desnoyers <mathieu.desnoyers@efficios.com>, 
+ Shuah Khan <shuah@kernel.org>
+Cc: linux-kernel@vger.kernel.org, linux-trace-kernel@vger.kernel.org, 
+ linux-kselftest@vger.kernel.org, Jim Cromie <jim.cromie@gmail.com>
+X-Mailer: b4 0.14.3
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1797359651; l=7038;
+ i=jim.cromie@gmail.com; s=20260203; h=from:subject:message-id;
+ bh=3BZjAeWjn4+yxXVlqDRhVDrm605EZzl5c32AVjJ1rVs=;
+ b=LaWGwFHUS9fFHyyGRszaXexFTclTDPUQgWMT8RHVRVWlrwShRKj2vPi5Kq8IFDrKiTtn3IUDj
+ Ktd/LPnX0VoB1qlvUhO7GGK2YBfUxBqLbJMT5QuvVg9FYWGkWDmu8Ek
+X-Developer-Key: i=jim.cromie@gmail.com; a=ed25519;
+ pk=C6E5ODlPQo7ZBynATXH9wg7K6HxP0pIXyf4s38Qw0XE=
+X-Endpoint-Received: by B4 Relay for jim.cromie@gmail.com/20260203 with auth_id=958
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-icm_handle_notification() runs from the domain workqueue and sends
-requests to the ICM, for example icm_ar_get_route() when a device is
-connected. It doesn't hold a runtime PM reference, and
-icm_fr_device_connected() only takes one for the parent switch after
-get_route() has returned. So the NHI can runtime suspend while that
-request is still queued. tb_domain_runtime_suspend() then calls
-tb_ctl_stop() with the request in the queue:
+Enabling or disabling many tracepoints at once -- via events/enable,
+set_event, or tracefs instance teardown -- currently sends separate
+static_call and static_key text-poke IPIs for every tracepoint.
 
-  thunderbolt 0000:07:00.0: dangling request in request_queue
-  WARNING: drivers/thunderbolt/ctl.c:760 at tb_ctl_stop+0x64/0xe0
-  Workqueue: pm pm_runtime_work
-   tb_domain_runtime_suspend
-   nhi_runtime_suspend
+On a bare-metal 24-CPU Ryzen 9 3900X (vs v7.4-rc6 master, LOCKDEP=n,
+5-iter medians, idle), batching cuts mass-event text-poke IPIs by ~142x
+and wallclock by 2.6-6.1x:
 
-and when the request times out:
+  Workload              master              tp-batch            Gain
+  ------------------------------------------------------------------
+  events/enable=1    447,456 / 158.75 ms   3,155 / 56.75 ms   141.8x CAL, 2.80x ms
+  events/enable=0    447,435 / 114.17 ms   3,141 / 18.95 ms   142.4x CAL, 6.02x ms
+  set_event=*:*      447,459 / 164.15 ms   3,157 / 60.53 ms   141.7x CAL, 2.71x ms
+  set_event=trunc    447,453 / 114.24 ms   3,144 / 18.84 ms   142.3x CAL, 6.06x ms
+  inst events=1      447,454 / 246.57 ms   3,148 / 62.72 ms   142.1x CAL, 3.93x ms
+  inst rmdir         447,505 / 154.17 ms   3,169 / 58.85 ms   141.2x CAL, 2.62x ms
+  events/sched=1       6,938 /  48.46 ms     172 / 28.57 ms    40.3x CAL, 1.70x ms
+  events/sched=0       6,914 /   2.39 ms     154 /  1.28 ms    44.9x CAL, 1.87x ms
+  events/kmem=1        5,690 /  42.77 ms     170 / 35.50 ms    33.5x CAL, 1.20x ms
+  events/kmem=0        5,671 /   2.24 ms     154 /  1.29 ms    36.8x CAL, 1.74x ms
+  record-cmd=1           771 /   1.22 ms     152 /  1.06 ms     5.1x CAL, 1.15x ms
+  record-cmd=0           773 /   1.22 ms     153 /  1.02 ms     5.1x CAL, 1.20x ms
 
-  list_del corruption. prev->next should be ffff88c0843f1468, but was ffff88c08c1b95c8. (prev=ffff88c08c1b95c8)
-  Workqueue: thunderbolt0 icm_handle_notification [thunderbolt]
-   tb_cfg_request_dequeue
-   tb_cfg_request_sync
-   icm_request
-   icm_ar_get_route
-   icm_fr_device_connected
-   icm_handle_notification
+Also verified on a 16-CPU Ryzen 9 6900HX (2,698 events, CONFIG_LOCKDEP=y)
+with similar ~141-143x CAL reductions, 3.1-5.6x mass-event speedups, and
+zero lockdep splats across idle and loaded runs.
 
-The software connection manager already holds the domain in
-tb_handle_hotplug(). Do the same in icm_handle_notification().
+In 4-vCPU virtme-ng ftracetests (1,533 events):
+- toplevel-enable.tc: 239,592 -> 6,556 CAL (36.5x), 1,654.6 -> 1,309.5 ms
+- event-mod.tc:       133,173 -> 9,779 CAL (13.6x), 2,268.4 -> 2,112.2 ms
+- event-no-pid.tc:     43,499 -> 8,490 CAL ( 5.1x), 1,679.6 -> 1,654.0 ms
 
-Seen once on a ThinkPad X1 Carbon Gen 6 (Alpine Ridge) with a ThinkPad
-Thunderbolt 3 Dock, when the dock was plugged in right after resume
-from S3.
+Based on tip/master (98b4d9a1ea9e, which carries the v6 jump_label
+batching series [1]), reusing x86's sorted smp_text_poke_batch_finish()
+and static_key_batch, this series adds batching across all three layers
+of the tracepoint stack:
 
-To reproduce it, I added a test-only 3 s delay after the first request
-of each ICM event was queued, set the NHI autosuspend delay to 100 ms,
-and plugged the dock in after everything had runtime suspended. The
-NHI resume takes about 1.4 s, so the delay keeps the request queued
-after the resume is done. Without this patch I got the warning and the
-list corruption in 3 of 5 tries. With it, the control channel stayed
-running in both of my 2 tries. Two tries isn't much, so please take
-that part as a hint, not as proof.
+1. x86/static_call (1/6): Define HAVE_STATIC_CALL_BATCH and add
+   arch_static_call_transform_queue() / _apply() backed by a private
+   sc_poke_array and smp_text_poke_array_{try_add,finish}(), falling
+   back to synchronous updates during SYSTEM_BOOTING.
 
-I worked this out together with an AI assistant, Claude Code. It was
-used for debugging, for reading the logs, and for writing the patch and
-this text. I made the decisions, reviewed the code myself, and tested it
-on my laptop.
+2. static_call (2/6): Add non-nesting static_call_batch_begin/end(),
+   DEFINE_LOCK_GUARD_0(static_call_batch, ...), and internal
+   static_call_batch_lock/unlock() under cpus_read_lock() and
+   static_call_mutex. Flush early on same-key revisits (A -> B -> A) and
+   convert __static_call_update(), static_call_init(), and
+   static_call_module_notify() to batching.
 
-Signed-off-by: André Jerleke <andre@nadox.se>
+3. tracepoint (3/6): Add non-nesting tracepoint_batch_begin/end() and
+   DEFINE_LOCK_GUARD_0(tracepoint_batch, ...) under tracepoints_mutex.
+   Stage up to 256 TP_FUNC_{0,1,2} transitions, flushing early on
+   direction change, duplicate tracepoint revisit, or queue full, and
+   run one tp_rcu_cond_sync() plus ordered static_call_batch and
+   static_key_batch phases per flush.
+
+4. tracing (4/6): Wrap tracing_sched_{register,unregister}() in
+   guard(tracepoint_batch)() and collect matching trace_event_reg()
+   files in 256-entry chunks inside __ftrace_set_clr_event_nolock(),
+   keeping cmdline/tgid refcounts and non-tracepoint callbacks outside
+   tracepoints_mutex to preserve existing lock ordering.
+
+5. tracing (5/6): Extract ftrace_event_batch_add() (filtering no-ops
+   and soft_mode entries before queueing) and batch
+   ftrace_clear_events() (triggered on O_TRUNC of set_event, e.g.
+   "echo > set_event").
+
+6. selftests/ftrace (6/6): Add event-batch-race.tc stressing concurrent
+   static_call (function_graph) and jump_label (dynamic_debug) batching.
+
+Verification & Tooling Disclosure:
+
+1. Tested bare-metal on 24-CPU Ryzen 9 3900X (LOCKDEP=n) and 16-CPU
+   Ryzen 9 6900HX (CONFIG_LOCKDEP=y), plus 4-vCPU virtme-ng ftracetests
+   (130/145 PASS, 0 FAIL, 0 lockdep/WARN/BUG messages in dmesg) and
+   CONFIG_STATIC_CALL_SELFTEST=y + event-batch-race.tc on RFC v2.
+
+2. AI coding assistants (Gemini CLI / Antigravity) assisted with
+   implementing the static_call_batch and tracepoint_batch plumbing,
+   commit splitting, and verification; all code and commit messages
+   were reviewed and tested by the author.
+
+[1] https://lore.kernel.org/r/20261212-jump-batch-261128-v6-0-3c6a1664e80e@gmail.com
+
+Signed-off-by: Jim Cromie <jim.cromie@gmail.com>
 ---
- drivers/thunderbolt/icm.c | 10 ++++++++++
- 1 file changed, 10 insertions(+)
-
-diff --git a/drivers/thunderbolt/icm.c b/drivers/thunderbolt/icm.c
-index 3237ac54b..250dd5215 100644
---- a/drivers/thunderbolt/icm.c
-+++ b/drivers/thunderbolt/icm.c
-@@ -1755,6 +1755,13 @@ static void icm_handle_notification(struct work_struct *work)
- 	struct tb *tb = n->tb;
- 	struct icm *icm = tb_priv(tb);
- 
-+	/*
-+	 * Keep the domain powered while the event is handled. The
-+	 * handlers send requests to the ICM, and runtime suspend stops
-+	 * the control channel under them.
-+	 */
-+	pm_runtime_get_sync(&tb->dev);
-+
- 	mutex_lock(&tb->lock);
- 
- 	/*
-@@ -1793,6 +1800,9 @@ static void icm_handle_notification(struct work_struct *work)
- 	kfree(n);
- 
- 	tb_domain_unregister_unplugged_xdomains(tb);
-+
-+	pm_runtime_mark_last_busy(&tb->dev);
-+	pm_runtime_put_autosuspend(&tb->dev);
- }
- 
- static void icm_handle_event(struct tb *tb, enum tb_cfg_pkg_type type,
+Changes in v2:
+- x86/static_call: skip live-text memcmp() in batch mode and isolate
+  static_call into its own sc_poke_array via
+  smp_text_poke_array_{try_add,finish}() to avoid text_poke_array races
+  with jump_label and kgdb.
+- static_call: move static_call_queue_key() after all
+  static_call_transform_queue() calls to prevent mid-key overflow from
+  evicting key; drop batch_depth in favor of non-nesting
+  static_call_batch_begin/end() and static_call_batch_lock/unlock();
+  add test_static_call_batch_late() under CONFIG_STATIC_CALL_SELFTEST.
+- tracepoint: drop tp_batch_depth for non-nesting semantics matching
+  static_key_batch, and add kernel-doc to tracepoint_batch_begin/end().
+- tracing: filter no-ops/soft_mode in ftrace_event_batch_add() before
+  queueing, and initialize __free(kfree) batch at declaration.
+- selftests/ftrace: add event-batch-race.tc.
+- Link to v1: https://lore.kernel.org/r/20261215-tracepoint-batch-v1-0-ba652060c3f6@gmail.com
 
 ---
-base-commit: e0bc59811c86cfeacf85c25f794c5893504d4658
-change-id: 20261215-icm-rpm-1a7e2c768f86
+Jim Cromie (6):
+      x86/static_call: Add arch_static_call_transform_queue() and apply()
+      static_call: Add static_call_batch API
+      tracepoint: Add tracepoint_batch API
+      tracing: Batch tracepoint updates across mass event enable/disable
+      tracing: Batch tracepoint updates in ftrace_clear_events()
+      selftests/ftrace: Add concurrent static_call and jump_label batch test
+
+ arch/x86/include/asm/static_call.h                 |   2 +
+ arch/x86/include/asm/text-patching.h               |  21 ++
+ arch/x86/kernel/alternative.c                      |  87 ++++---
+ arch/x86/kernel/static_call.c                      |  58 ++++-
+ include/linux/static_call.h                        |  16 ++
+ include/linux/tracepoint.h                         |   8 +
+ kernel/static_call_inline.c                        | 240 ++++++++++++++++--
+ kernel/trace/trace_events.c                        | 181 +++++++++++++-
+ kernel/trace/trace_sched_switch.c                  |   4 +
+ kernel/tracepoint.c                                | 267 +++++++++++++++++++--
+ .../ftrace/test.d/event/event-batch-race.tc        |  78 ++++++
+ 11 files changed, 872 insertions(+), 90 deletions(-)
+---
+base-commit: 98b4d9a1ea9e39beb76bd86bf779ceb13e60d5d3
+change-id: 20261204-tracepoint-batch-04354e079fc8
 
 Best regards,
---  
-André Jerleke <andre@nadox.se>
+-- 
+Jim Cromie <jim.cromie@gmail.com>
 
