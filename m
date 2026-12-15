@@ -1,10 +1,10 @@
 From: Petr Hodina <petr.hodina@protonmail.com>
-Date: Tue, 15 Dec 2026 14:16:32 +0100
-Subject: [PATCH v2 09/18] test: expo: Test a text object with an RGB colour
+Date: Tue, 15 Dec 2026 14:16:33 +0100
+Subject: [PATCH v2 10/18] expo: Allow a box to have its own colour
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261215-b4-expo-colours-v2-9-1e92e78a87d6@protonmail.com>
+Message-Id: <20261215-b4-expo-colours-v2-10-1e92e78a87d6@protonmail.com>
 References: <20261215-b4-expo-colours-v2-0-1e92e78a87d6@protonmail.com>
 In-Reply-To: <20261215-b4-expo-colours-v2-0-1e92e78a87d6@protonmail.com>
 To: u-boot@lists.u-boot-project.org
@@ -15,96 +15,102 @@ Cc: Tom Rini <trini@konsulko.com>, Simon Glass <sjg@chromium.org>,
  Petr Pavlata <petr@acrux.cz>, David Heidelberg <david@ixit.cz>, 
  Petr Hodina <petr.hodina@protonmail.com>
 X-Mailer: b4 0.15.2
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1797340619; l=2917;
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1797340619; l=2658;
  i=petr.hodina@protonmail.com; s=20260107; h=from:subject:message-id;
- bh=5OfAYfU90bcTAGZQccdeDT90mvJS8kWbel/2tjceSEw=;
- b=pL9ipnz2Qqu4em9oc9ZREvvD24ISs3pt1vT4rioeIlTe+dI7/isfm2TAorNAAyKohIT+zh204
- I7H7GDOEHMqB0alvJ6E0CmlrSHLBFw02SXuiHKPVRcjNsyWM2ccATB6
+ bh=h9u1ECiP2Kwzw4IgAPTKZ3K+R8noIIaBdXOrVLdyl5w=;
+ b=Y5QJf8A9yLdFUeaCLUdEpVuPkmk+CpENby/LRYDsNbLfFhM8/kT7tCX/p2/9gOvCqiyadxoXG
+ ED6/uSUmSXXCLPTQZxpKMur4XeZZ3Jf2pQBFwUv9U0VRLhO0IULp2x2
 X-Developer-Key: i=petr.hodina@protonmail.com; a=ed25519;
  pk=3QaVc6AaAu1IsyyH86+LIOOFhD7kCws8Xhe+wwyE7Bg=
 X-Endpoint-Received: by B4 Relay for petr.hodina@protonmail.com/20260107 with auth_id=594
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-Add expo_txt_rgb() to check that scene_txt_set_rgb() records the colour on
-a text object.
-
-Check it returns -ENOENT for an unknown ID and that rendering leaves the
-video device's own foreground colour as it was.
+Add scene_box_set_rgb() to draw a box in a chosen colour instead of the
+console foreground.
 
 Signed-off-by: Petr Hodina <petr.hodina@protonmail.com>
 ---
- test/boot/expo.c | 61 ++++++++++++++++++++++++++++++++++++++++++++++++++++++++
- 1 file changed, 61 insertions(+)
+ boot/scene.c   | 18 +++++++++++++++++-
+ include/expo.h | 17 +++++++++++++++++
+ 2 files changed, 34 insertions(+), 1 deletion(-)
 
-diff --git a/test/boot/expo.c b/test/boot/expo.c
-index 7b7fff9958e..a895a22b97f 100644
---- a/test/boot/expo.c
-+++ b/test/boot/expo.c
-@@ -1084,3 +1084,64 @@ static int expo_txt_colour(struct unit_test_state *uts)
- 	return 0;
+diff --git a/boot/scene.c b/boot/scene.c
+index 5f7c3eae77e..18ecd02bfea 100644
+--- a/boot/scene.c
++++ b/boot/scene.c
+@@ -231,6 +231,19 @@ int scene_box(struct scene *scn, const char *name, uint id, uint width,
+ 	return box->obj.id;
  }
- BOOTSTD_TEST(expo_txt_colour, UTF_DM | UTF_SCAN_FDT | UTF_CONSOLE);
-+
-+/* Test giving a text object an RGB colour */
-+static int expo_txt_rgb(struct unit_test_state *uts)
+ 
++int scene_box_set_rgb(struct scene *scn, uint id, u32 rgb)
 +{
-+	struct video_priv *vid_priv;
-+	struct scene_obj_txt *txt;
-+	struct scene *scn;
-+	struct udevice *dev;
-+	struct expo *exp;
-+	int default_size;
-+	u32 old_fg;
++	struct scene_obj_box *box;
 +
-+	ut_assertok(uclass_first_device_err(UCLASS_VIDEO, &dev));
-+	vid_priv = dev_get_uclass_priv(dev);
-+	old_fg = vid_priv->colour_fg;
-+
-+	ut_assertok(expo_new(EXPO_NAME, NULL, &exp));
-+	ut_assert(scene_new(exp, SCENE_NAME1, SCENE1, &scn) > 0);
-+	ut_assertok(expo_set_display(exp, dev));
-+
-+	ut_assert(scene_txt_str(scn, "text", OBJ_TEXT, STR_TEXT, "my string",
-+				&txt) > 0);
-+	ut_assertok(scene_obj_set_pos(scn, OBJ_TEXT, 50, 50));
-+	ut_assertok(expo_set_scene_id(exp, SCENE1));
-+
-+	ut_assertok(expo_render(exp));
-+	default_size = video_compress_fb(uts, dev, false);
-+
-+	/*
-+	 * The TrueType console used by sandbox only does black and white
-+	 * so check that the text no longer renders as it did before.
-+	 */
-+	ut_assertok(scene_txt_set_rgb(scn, OBJ_TEXT, 0xc9d1d9));
-+	ut_asserteq(SCENECOL_RGB, txt->gen.colour_type);
-+	ut_asserteq(0xc9d1d9, txt->gen.colour);
-+	ut_assertok(expo_render(exp));
-+	ut_assert(default_size != video_compress_fb(uts, dev, false));
-+
-+	/* the video device's own colour is left as it was */
-+	ut_asserteq(old_fg, vid_priv->colour_fg);
-+
-+	/* setting a console colour replaces it and vice versa */
-+	ut_assertok(scene_txt_set_colour(scn, OBJ_TEXT, VID_BLACK));
-+	ut_asserteq(SCENECOL_INDEX, txt->gen.colour_type);
-+	ut_assertok(expo_render(exp));
-+	ut_asserteq(default_size, video_compress_fb(uts, dev, false));
-+	ut_assertok(scene_txt_set_rgb(scn, OBJ_TEXT, 0x000000));
-+	ut_asserteq(SCENECOL_RGB, txt->gen.colour_type);
-+	ut_assertok(expo_render(exp));
-+	ut_asserteq(default_size, video_compress_fb(uts, dev, false));
-+
-+	/* only text objects have a colour */
-+	ut_assert(scene_menu(scn, "main", OBJ_MENU, NULL) > 0);
-+	ut_asserteq(-ENOENT, scene_txt_set_rgb(scn, 9999, 0));
-+	ut_asserteq(-ENOENT, scene_txt_set_rgb(scn, OBJ_MENU, 0));
-+
-+	expo_destroy(exp);
++	box = scene_obj_find(scn, id, SCENEOBJT_BOX);
++	if (!box)
++		return log_msg_ret("find", -ENOENT);
++	box->has_rgb = true;
++	box->rgb = rgb;
 +
 +	return 0;
 +}
-+BOOTSTD_TEST(expo_txt_rgb, UTF_DM | UTF_SCAN_FDT | UTF_CONSOLE);
++
+ int scene_txt_set_font(struct scene *scn, uint id, const char *font_name,
+ 		       uint font_size)
+ {
+@@ -713,9 +726,12 @@ static int scene_obj_render(struct scene_obj *obj, bool text_mode)
+ 		break;
+ 	case SCENEOBJT_BOX: {
+ 		struct scene_obj_box *box = (struct scene_obj_box *)obj;
++		u32 colour = vid_priv->colour_fg;
+ 
++		if (box->has_rgb)
++			colour = video_rgb_to_colour(vid_priv, box->rgb);
+ 		video_draw_box(dev, obj->bbox.x0, obj->bbox.y0, obj->bbox.x1,
+-			       obj->bbox.y1, box->width, vid_priv->colour_fg);
++			       obj->bbox.y1, box->width, colour);
+ 		break;
+ 	}
+ 	case SCENEOBJT_TEXTEDIT: {
+diff --git a/include/expo.h b/include/expo.h
+index da156c54ce9..fc1a1c97849 100644
+--- a/include/expo.h
++++ b/include/expo.h
+@@ -490,10 +490,14 @@ struct scene_obj_textline {
+  *
+  * @obj: Basic object information
+  * @width: Line-width in pixels
++ * @has_rgb: true to draw in @rgb instead of the default foreground colour
++ * @rgb: Colour to draw in as 0xRRGGBB used if @has_rgb
+  */
+ struct scene_obj_box {
+ 	struct scene_obj obj;
+ 	uint width;
++	bool has_rgb;
++	u32 rgb;
+ };
+ 
+ /**
+@@ -788,6 +792,19 @@ int scene_textline(struct scene *scn, const char *name, uint id, uint max_chars,
+ int scene_box(struct scene *scn, const char *name, uint id, uint width,
+ 	      struct scene_obj_box **boxp);
+ 
++/**
++ * scene_box_set_rgb() - Set the colour of a box
++ *
++ * A box with a bounding box no taller than its line-width is a solid line, so
++ * this can be used to draw a horizontal rule.
++ *
++ * @scn: Scene to update
++ * @id: ID of box object to update
++ * @rgb: Colour to draw the box in as 0xRRGGBB
++ * Return: 0 if OK, -ENOENT if @id is not a box
++ */
++int scene_box_set_rgb(struct scene *scn, uint id, u32 rgb);
++
+ /**
+  *  scene_texted() - create a text editor
+  *
 
 -- 
 2.56.1
