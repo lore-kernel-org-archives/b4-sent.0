@@ -1,74 +1,114 @@
-From: HaeImAlan <me@haeimalan.com>
-Date: Tue, 15 Dec 2026 16:04:05 +0800
-Subject: [PATCH] mtd: spinand: foresee: add support for F35UQA512M
+From: Manivannan Sadhasivam <manivannan.sadhasivam@oss.qualcomm.com>
+Subject: [PATCH v3 0/5] Rework M.2 Bluetooth instantiation using the
+ auxiliary bus
+Date: Tue, 15 Dec 2026 14:02:02 +0530
+Message-Id: <20261215-pci-m2-bt-rework-v3-0-f4b4640f886c@oss.qualcomm.com>
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
-Content-Transfer-Encoding: 7bit
-Message-Id: <20261215-f35uqa512m-v1-1-5dc7a1cc9c15@haeimalan.com>
-X-B4-Tracking: v=1; b=H4sIAAAAAAAA/6tWKk4tykwtVrJSqFYqSi3LLM7MzwNyDHUUlJIzE
- vPSU3UzU4B8JSMDIzNDI0NT3TRj09LCRFNDo1zdJCMjg+REI3MDwzRzJaCGgqLUtMwKsGHRsRB
- +cWlSVmpyCcgEpdpaAFYaeiFuAAAA
-X-Change-ID: 20261215-f35uqa512m-b220ca2701f7
-To: Miquel Raynal <miquel.raynal@bootlin.com>, 
- Richard Weinberger <richard@nod.at>, Vignesh Raghavendra <vigneshr@ti.com>
-Cc: linux-mtd@lists.infradead.org, linux-kernel@vger.kernel.org, 
- HaeImAlan <me@haeimalan.com>
+Content-Transfer-Encoding: 8bit
+X-B4-Tracking: v=1; b=H4sIAAAAAAAC/2WNwQ6CMBBEf4X07JK6JFA8+R+GAyyLrArFFlBD+
+ HcLHr1M8pKZN4vy7IS9OkWLcjyLF9sHSA6RorbsrwxSB1aoMdVGpzCQQIdQjeD4Zd0dMlMTUo5
+ po7UKs8FxI+9deSl+7KfqxjRunq3Rih+t++yfM269XX88JvpfPyNoyBEbKmtjcpOdrffxcyofZ
+ LsuDqGKdV2/JUT3oMkAAAA=
+X-Change-ID: 20260806-pci-m2-bt-rework-78dc2c926f00
+To: Marcel Holtmann <marcel@holtmann.org>, 
+ Luiz Augusto von Dentz <luiz.dentz@gmail.com>, 
+ Bartosz Golaszewski <brgl@kernel.org>, 
+ Manivannan Sadhasivam <mani@kernel.org>, Song Xue <song.xue_1@nxp.com>, 
+ Alex Zhou <alex.zhou@nxp.com>, Amitkumar Karwar <amitkumar.karwar@nxp.com>, 
+ Neeraj Kale <neeraj.sanjaykale@nxp.com>, 
+ Philipp Zabel <p.zabel@pengutronix.de>
+Cc: linux-kernel@vger.kernel.org, linux-bluetooth@vger.kernel.org, 
+ linux-arm-msm@vger.kernel.org, linux-pci@vger.kernel.org, 
+ linux-pm@vger.kernel.org, Wei Deng <wei.deng@oss.qualcomm.com>, 
+ Andy Shevchenko <andriy.shevchenko@linux.intel.com>, 
+ Rahul Samana <rahul.samana@oss.qualcomm.com>, 
+ Loic Poulain <loic.poulain@oss.qualcomm.com>, 
+ Manivannan Sadhasivam <manivannan.sadhasivam@oss.qualcomm.com>, 
+ Bartosz Golaszewski <bartosz.golaszewski@oss.qualcomm.com>, 
+ Sherry Sun <sherry.sun@nxp.com>
 X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=openpgp-sha256; l=1858; i=me@haeimalan.com;
- s=default; h=from:subject:message-id;
- bh=PVUtXcyliKTzJvayEJAewxFfMWuK9sQR2KU3rq+tXfo=;
- b=owGbwMvMwCX2VAkCGE+rJTFkK3wp42a8sfW7l8aCEo+g8zpNYplR15v+M+8sLn65RVB+iUXAl
- I6JLAxiXAyWYoosXpIvgi///7mf03Pqa5g5rEwgQ6RFGhiAgIWBLzcxr9RIx0jPVNtQz9BIx0DH
- mIGLUwCmuvQlw/+ktf3LNDmYNr1xOKtREKjUn8DvPdkqOz9FIqRvdodWnwDDf7/iz1entYixPZm
- U0GS2/aTBrb+VSxr3OZkf9NxgVu4ynQcA
-X-Developer-Key: i=me@haeimalan.com; a=openpgp;
- fpr=4A19E853D3FFF9BF094995EBE522222222222222
-X-Endpoint-Received: by B4 Relay for me@haeimalan.com/default with auth_id=1883
+X-Developer-Signature: v=1; a=openpgp-sha256; l=2878;
+ i=manivannan.sadhasivam@oss.qualcomm.com; h=from:subject:message-id;
+ bh=KUY9yNRB/LjoLaVQssk8klrIvelhBeQncIod9/zwtqc=;
+ b=owEBbQGS/pANAwAKAVWfEeb+kc71AcsmYgBrIPsEtqfBnDgSH0wEaAKbxnvH5sfpQj7OtmfP1
+ uIqTs0o/ZuJATMEAAEKAB0WIQRnpUMqgUjL2KRYJ5dVnxHm/pHO9QUCayD7BAAKCRBVnxHm/pHO
+ 9Z3rB/0VxEzA5sq5VXabOcBFhKFZgSRm+OHsg4Db/T9Nzw9CkBUrwHIhMIlzw1f7D0r38MPW+Vv
+ qM3sMB1F+YSKqKDkEJpOVP7gkF6afX5TNQF9Gwl4luiYvedDqP58qF5PAZBBHSDQATZPbMBG9Sn
+ 6rhnTNa5NaVQPvnMhwdEVPFiwBIUpsxG5XifHcvo9lAYXmtRX47A2qhQdAejeHUbP6NyAuEC8+l
+ ILoKp6vpZ93rY1JwO7ybDhys1a+oOXN4gUW0EsS+75EcgOlgrI+1XKQErQb91oUaUYyAZupIY0w
+ hc3EKbaV1Fb/FGaPchyB9FV9URazcx2f2nVwN9eC67URKw2m
+X-Developer-Key: i=manivannan.sadhasivam@oss.qualcomm.com; a=openpgp;
+ fpr=C668AEC3C3188E4C611465E7488550E901166008
+X-Endpoint-Received: by B4 Relay for manivannan.sadhasivam@oss.qualcomm.com/default with auth_id=461
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-Add the FORESEE F35UQA512M, a 512 Mbit 1.8 V SPI NAND used in the Xiaomi
-AX3000E router. It is a smaller F35SQA001G: 2048 + 64 byte pages, 64
-pages per block, 512 blocks of which at most 10 are bad, and 1-bit
-on-die ECC per sector with the same status bits and spare layout. It
-supports the same x1, x2 and x4 cache read and program load commands.
+Hi,
 
-The entry and this description were drafted with an AI coding assistant
-(Claude). The values were checked against the datasheet, and the ID
-against the chip on the board.
+This series reworks the PCIe M.2 Bluetooth instantiation using the auxiliary
+bus.
 
-Link: https://www.lcsc.com/datasheet/C5126825.pdf
-Signed-off-by: HaeImAlan <me@haeimalan.com>
+The Bluetooth interface of the QCA2066, WCN6855, WCN7850 and NXP 88W8987
+M.2 modules is accessed over UART, but the modules show up at runtime over
+PCIe and are not described in firmware like devicetree. To make the serdev
+bus match the Bluetooth driver, the power sequencing driver creates a
+devicetree node at runtime using an of_changeset. But, creating a node just for
+driver matching is not recommended as per Krzysztof.
+
+So this series reworks the instantiation to use the auxiliary bus instead. The
+power sequencing driver still allocates the UART serdev, but now hands it over
+through an auxiliary device along with the power sequencing target. Add
+auxiliary drivers to hci_qca and btnxpuart that bind to this device and
+bring up the controller over the existing UART transport. Then drop the
+serdev based M.2 code that is no longer reachable.
+
+Dependency
+==========
+
+This series applies on top of bluetooth-next/master.
+
+Merge Strategy
+==============
+
+All patches should go through bluetooth tree due to dependency.
+
+Signed-off-by: Manivannan Sadhasivam <manivannan.sadhasivam@oss.qualcomm.com>
 ---
- drivers/mtd/nand/spi/foresee.c | 10 ++++++++++
- 1 file changed, 10 insertions(+)
+Changes in v3:
+- Fixed NULL deref in qca_dmp_hdr()
+- Added the missing PM and coredump callbacks to both auxiliary drivers
+- Held a serdev reference for the lifetime of the auxiliary device
+- Checked the registration return values in qca_init()
+- Rebased on top of bluetooth-next/master
+- Link to v2: https://patch.msgid.link/20261130-pci-m2-bt-rework-v2-0-922fcad88987@oss.qualcomm.com
 
-diff --git a/drivers/mtd/nand/spi/foresee.c b/drivers/mtd/nand/spi/foresee.c
-index c12591395..a342f2d37 100644
---- a/drivers/mtd/nand/spi/foresee.c
-+++ b/drivers/mtd/nand/spi/foresee.c
-@@ -123,6 +123,16 @@ static const struct spinand_info foresee_spinand_table[] = {
- 		     SPINAND_HAS_QE_BIT,
- 		     SPINAND_ECCINFO(&f35sqa002g_ooblayout,
- 				     f35sqa002g_ecc_get_status)),
-+	SPINAND_INFO("F35UQA512M",
-+		     SPINAND_ID(SPINAND_READID_METHOD_OPCODE_DUMMY, 0x60, 0x60),
-+		     NAND_MEMORG(1, 2048, 64, 64, 512, 10, 1, 1, 1),
-+		     NAND_ECCREQ(1, 512),
-+		     SPINAND_INFO_OP_VARIANTS(&read_cache_variants,
-+					      &write_cache_variants,
-+					      &update_cache_variants),
-+		     SPINAND_HAS_QE_BIT,
-+		     SPINAND_ECCINFO(&f35sqa002g_ooblayout,
-+				     f35sqa002g_ecc_get_status)),
- 	SPINAND_INFO("F35SQB002G",
- 		     SPINAND_ID(SPINAND_READID_METHOD_OPCODE_DUMMY, 0x52, 0x52),
- 		     NAND_MEMORG(1, 2048, 128, 64, 2048, 40, 1, 1, 1),
+Changes in v2:
+- Rebased on top of bluetooth-next/master
+- Incorporated comments from Andy on patch 2 and implemented the same for patch
+  1
+- Collected tags
 
 ---
-base-commit: 91d67e9cb907c85ad19e23bbb5657f467833c532
-change-id: 20261215-f35uqa512m-b220ca2701f7
+Manivannan Sadhasivam (5):
+      Bluetooth: hci_qca: Add auxiliary driver for PCIe M.2 modules
+      Bluetooth: btnxpuart: Add auxiliary driver for PCIe M.2 modules
+      power: sequencing: pcie-m2: Create auxiliary device for the M.2 BT interface
+      Bluetooth: hci_qca: Drop serdev based M.2 power sequencing code
+      Bluetooth: btnxpuart: Drop serdev based M.2 power sequencing code
+
+ MAINTAINERS                               |   1 +
+ drivers/bluetooth/Kconfig                 |   2 +
+ drivers/bluetooth/btnxpuart.c             | 220 ++++++++++++++++++++----------
+ drivers/bluetooth/hci_qca.c               | 198 ++++++++++++++++++---------
+ drivers/power/sequencing/Kconfig          |   2 +-
+ drivers/power/sequencing/pwrseq-pcie-m2.c | 151 +++++++++++---------
+ include/linux/pwrseq/pcie-m2-bt.h         |  38 ++++++
+ 7 files changed, 406 insertions(+), 206 deletions(-)
+---
+base-commit: 9e5794dc5cbaf0469998cc094aa6c567e73c7484
+change-id: 20260806-pci-m2-bt-rework-78dc2c926f00
 
 Best regards,
 --  
-HaeImAlan <me@haeimalan.com>
+மணிவண்ணன் சதாசிவம்
 
