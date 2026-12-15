@@ -1,10 +1,11 @@
 From: Ghennadi Procopciuc <ghennadi.procopciuc@oss.nxp.com>
-Date: Tue, 15 Dec 2026 13:51:40 +0200
-Subject: [PATCH v3 1/7] dt-bindings: mailbox: Add NXP S32N79 MRU
+Date: Tue, 15 Dec 2026 13:51:41 +0200
+Subject: [PATCH v3 2/7] dt-bindings: interrupt-controller: Add NXP S32N79
+ MRU MSI controller
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261215-b4-s32n79-mru-msi-v3-1-6a6aa759cdff@oss.nxp.com>
+Message-Id: <20261215-b4-s32n79-mru-msi-v3-2-6a6aa759cdff@oss.nxp.com>
 References: <20261215-b4-s32n79-mru-msi-v3-0-6a6aa759cdff@oss.nxp.com>
 In-Reply-To: <20261215-b4-s32n79-mru-msi-v3-0-6a6aa759cdff@oss.nxp.com>
 To: Krzysztof Kozlowski <krzk+dt@kernel.org>, 
@@ -18,111 +19,150 @@ Cc: echanude@redhat.com, imx@lists.linux.dev, devicetree@vger.kernel.org,
  Radu Rendec <radu@rendec.net>, linux-kernel@vger.kernel.org, 
  aruizrui@redhat.com, Pengutronix Kernel Team <kernel@pengutronix.de>
 X-Mailer: b4 0.15.1
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1797335516; l=3204;
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1797335516; l=4452;
  i=ghennadi.procopciuc@oss.nxp.com; s=20261113; h=from:subject:message-id;
- bh=F0g4DontNODzsKzAgqJLRd24zDj0pHI9kmnabB9sakQ=;
- b=7OUKrcPdAPKzVR6LdP+dGpH76p73PFdeuBwcZlY2f3xNzKNpruQlgyw6rqvdc/rrvxpanUTfE
- w0yMMLoyclcDmDqeQHvDIzemIC+Ev46dCWYjavY0KzCkrojbTCGeCqI
+ bh=i50mt73L3krUE8o+3x0gTbxg+OzImqcnX/4Yb5M0jJg=;
+ b=MhdOl5LhhmL18cj3eUReY22DSlYhs9P/8DdySEzSbEIwJFYWmmOAcO/5PY2rPtH22azaMJ8uY
+ lFzwAWJ7nTMDBqM6GpONnLEWymswZtSm8G8qaYB+kjzkIAu343Vcwtf
 X-Developer-Key: i=ghennadi.procopciuc@oss.nxp.com; a=ed25519;
  pk=hNLk4ZpONFOVJg3NdDWRU2LtaL+HBg4W2I1KU0+XBmo=
 X-Endpoint-Received: by B4 Relay for ghennadi.procopciuc@oss.nxp.com/20261113 with auth_id=1509
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-Add the binding for the Message Receive Unit (MRU) of the NXP S32N79 SoC.
+Add the binding for the Message Receive Unit (MRU) MSI controller found on
+the NXP S32N79 SoC.
 
-An MRU instance has three channels with six mailboxes each. Other bus
-masters write messages to the mailboxes, and a write to an enabled
-mailbox raises the interrupt of the channel. The interrupt lines of an
-instance are ORed into one interrupt.
+On S32N79, a hardware erratum prevents the MSI writes of the integrated
+NETC endpoints from being translated by the GIC ITS. The MSIs of these
+endpoints are therefore targeted at the mailboxes of MRU instances, and
+the MRUs raise GIC SPIs on their behalf.
 
-An instance is used either as a mailbox controller, which needs the
-property #mbox-cells, or as an MSI frame under the MRU MSI controller
-node. The interrupt is optional, because an instance that is only written
-to does not raise it. The register interface clock is required in every
-node.
+The node holds the MRU instances used for this, one child node per
+instance. A child uses the nxp,s32n79-mru compatible with its own
+register space, interrupt and clock, and the parent node defines its use
+as an MSI frame. The children are not mailbox controllers, so they
+must not have the #mbox-cells property.
 
-Co-developed-by: Georgiana Ortila <georgiana.ortila@nxp.com>
-Signed-off-by: Georgiana Ortila <georgiana.ortila@nxp.com>
+All the frames form one MSI controller. The vectors of a PCI function
+come from a single MSI parent domain, and that domain has to span all the
+instances so that consecutive vectors land on different SPIs.
+
+The MSI specifier is empty, because the MRU does not use the requester ID
+of the device, so #msi-cells is required and must be 0.
+
 Signed-off-by: Ghennadi Procopciuc <ghennadi.procopciuc@oss.nxp.com>
 ---
- .../bindings/mailbox/nxp,s32n79-mru.yaml           | 70 ++++++++++++++++++++++
- 1 file changed, 70 insertions(+)
+ .../interrupt-controller/nxp,s32n79-mru-msi.yaml   | 103 +++++++++++++++++++++
+ 1 file changed, 103 insertions(+)
 
-diff --git a/Documentation/devicetree/bindings/mailbox/nxp,s32n79-mru.yaml b/Documentation/devicetree/bindings/mailbox/nxp,s32n79-mru.yaml
+diff --git a/Documentation/devicetree/bindings/interrupt-controller/nxp,s32n79-mru-msi.yaml b/Documentation/devicetree/bindings/interrupt-controller/nxp,s32n79-mru-msi.yaml
 new file mode 100644
-index 000000000000..a095a8853be0
+index 000000000000..7c0c8c4c3388
 --- /dev/null
-+++ b/Documentation/devicetree/bindings/mailbox/nxp,s32n79-mru.yaml
-@@ -0,0 +1,70 @@
++++ b/Documentation/devicetree/bindings/interrupt-controller/nxp,s32n79-mru-msi.yaml
+@@ -0,0 +1,103 @@
 +# SPDX-License-Identifier: (GPL-2.0-only OR BSD-2-Clause)
 +%YAML 1.2
 +---
-+$id: http://devicetree.org/schemas/mailbox/nxp,s32n79-mru.yaml#
++$id: http://devicetree.org/schemas/interrupt-controller/nxp,s32n79-mru-msi.yaml#
 +$schema: http://devicetree.org/meta-schemas/core.yaml#
 +
-+title: NXP S32N79 Message Receive Unit (MRU)
++title: NXP S32N79 Message Receive Unit (MRU) MSI controller
 +
 +maintainers:
 +  - Ghennadi Procopciuc <ghennadi.procopciuc@oss.nxp.com>
 +
 +description: |
-+  The Message Receive Unit (MRU) receives messages that other bus masters
-+  write to its mailboxes. An MRU instance has three channels with six
-+  mailboxes each. A write to an enabled mailbox sets its status bit and
-+  raises the interrupt of the channel. The interrupt lines of an instance
-+  are ORed into one interrupt.
++  A set of Message Receive Unit (MRU) instances used as one MSI controller.
++  PCIe endpoints target the mailboxes of the instances with their MSI and
++  MSI-X writes. The S32N79 integrated NETC endpoints need it, because a
++  hardware erratum keeps their MSI writes from being translated by the GIC
++  ITS.
 +
-+  The register space starts with a 64 KiB page that holds the channel
-+  controls, followed by one 64 KiB page per channel with the mailboxes of
-+  that channel.
++  Each child node is an MRU instance used as an MSI frame. All the frames
++  form one MSI controller, so that the vectors of one PCI function can be
++  spread over the instances and therefore over different interrupts.
 +
-+  An MRU instance is used either as a mailbox controller or, as a child of
-+  an nxp,s32n79-mru-msi node, as an MSI frame.
++allOf:
++  - $ref: /schemas/interrupt-controller/msi-controller.yaml#
 +
 +properties:
 +  compatible:
-+    const: nxp,s32n79-mru
++    const: nxp,s32n79-mru-msi
 +
-+  reg:
-+    maxItems: 1
++  ranges: true
 +
-+  clocks:
-+    maxItems: 1
++  "#address-cells":
++    const: 1
 +
-+  clock-names:
-+    const: ipg
++  "#size-cells":
++    const: 1
 +
-+  interrupts:
-+    maxItems: 1
++  msi-controller: true
 +
-+  "#mbox-cells":
-+    const: 3
-+    description: |
-+      Present when the MRU is used as a mailbox controller.
-+        - cell 0: channel (0-2)
-+        - cell 1: mailbox within the channel (0-5)
-+        - cell 2: direction, 0 to write to the mailbox, 1 to receive the
-+          messages written to it
++  "#msi-cells":
++    const: 0
++
++patternProperties:
++  "^mailbox@[0-9a-f]+$":
++    type: object
++    description:
++      An MRU instance used as an MSI frame. The first mailbox of each
++      channel is an MSI vector.
++    $ref: /schemas/mailbox/nxp,s32n79-mru.yaml#
++    unevaluatedProperties: false
++
++    properties:
++      "#mbox-cells": false
++
++    required:
++      - interrupts
 +
 +required:
 +  - compatible
-+  - reg
-+  - clocks
-+  - clock-names
++  - ranges
++  - "#address-cells"
++  - "#size-cells"
++  - msi-controller
++  - "#msi-cells"
 +
-+additionalProperties: false
++unevaluatedProperties: false
 +
 +examples:
 +  - |
 +    #include <dt-bindings/interrupt-controller/arm-gic.h>
 +
-+    mailbox@40b40000 {
-+        compatible = "nxp,s32n79-mru";
-+        reg = <0x40b40000 0x40000>;
-+        clocks = <&clks 0x10a>;
-+        clock-names = "ipg";
-+        interrupts = <GIC_SPI 709 IRQ_TYPE_LEVEL_HIGH>;
-+        #mbox-cells = <3>;
++    msi-controller@40a40000 {
++        compatible = "nxp,s32n79-mru-msi";
++        ranges = <0x0 0x40a40000 0x1100000>;
++        #address-cells = <1>;
++        #size-cells = <1>;
++        msi-controller;
++        #msi-cells = <0>;
++
++        mailbox@0 {
++            compatible = "nxp,s32n79-mru";
++            reg = <0x0 0x40000>;
++            clocks = <&clks 0x10a>;
++            clock-names = "ipg";
++            interrupts = <GIC_SPI 705 IRQ_TYPE_LEVEL_HIGH>;
++        };
++
++        mailbox@40000 {
++            compatible = "nxp,s32n79-mru";
++            reg = <0x40000 0x40000>;
++            clocks = <&clks 0x10a>;
++            clock-names = "ipg";
++            interrupts = <GIC_SPI 706 IRQ_TYPE_LEVEL_HIGH>;
++        };
++
++        mailbox@1000000 {
++            compatible = "nxp,s32n79-mru";
++            reg = <0x1000000 0x40000>;
++            clocks = <&clks 0x12e>;
++            clock-names = "ipg";
++            interrupts = <GIC_SPI 735 IRQ_TYPE_LEVEL_HIGH>;
++        };
 +    };
 
 -- 
