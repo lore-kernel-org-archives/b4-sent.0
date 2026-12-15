@@ -1,11 +1,11 @@
 From: Zhongyuan Zhang <zhongyuan026@gmail.com>
-Date: Tue, 15 Dec 2026 18:16:00 +0100
-Subject: [PATCH v2 1/6] arm64: dts: qcom: sm8550-xiaomi-ishtar: Drop the
- overlapping AOP image region
+Date: Tue, 15 Dec 2026 18:16:01 +0100
+Subject: [PATCH v2 2/6] arm64: dts: qcom: sm8550-xiaomi-ishtar: Enable the
+ PM8550VS PMICs
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261215-upstream-ishtar-dts-fixes-v2-1-a5883c2ebbc4@gmail.com>
+Message-Id: <20261215-upstream-ishtar-dts-fixes-v2-2-a5883c2ebbc4@gmail.com>
 References: <20261215-upstream-ishtar-dts-fixes-v2-0-a5883c2ebbc4@gmail.com>
 In-Reply-To: <20261215-upstream-ishtar-dts-fixes-v2-0-a5883c2ebbc4@gmail.com>
 To: Bjorn Andersson <andersson@kernel.org>, 
@@ -17,44 +17,58 @@ Cc: linux-arm-msm@vger.kernel.org, devicetree@vger.kernel.org,
  Konrad Dybcio <konrad.dybcio@oss.qualcomm.com>, 
  Zhongyuan Zhang <zhongyuan026@gmail.com>
 X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1797355004; l=1143;
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1797355004; l=1340;
  i=zhongyuan026@gmail.com; s=20261204; h=from:subject:message-id;
- bh=Q9OiehRwiSFZglCbltL05lDxJcenyheKQC+U0OtZngw=;
- b=QZfmiSm2Hmljz4+kV/bZqXhnQlVlU+e5V+M0vHut49fIHF8XSBmLM6md3srqk8wqtXm0XlIjb
- nH3e1KEDmXqBI7u/TorSMPCaaw5H6dIkozr53abtoFL2TVMu5cc0BTv
+ bh=SbetBIfZFHL2RhakWTgjGYHcnxZ7JXsJmDIngbqtw/g=;
+ b=7Y0dBsbNMHFcI05PyxF9kj0EMEpUKk/nJhnuxVmhBLH1GxU03MwKrMJq3aKNraWMlKrVGoUAQ
+ KiYXC4IJA5QAkmaOyYmuxirNbW8K/t9clcAT4VqSWw6lwo4Tfwr20JU
 X-Developer-Key: i=zhongyuan026@gmail.com; a=ed25519;
  pk=LXUzJruFhHk72kGUipnMzWjZmowP81WocjfgTfEt5CU=
 X-Endpoint-Received: by B4 Relay for zhongyuan026@gmail.com/20261204 with auth_id=1741
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-The AOP image carveout at 0x81c00000 lies inside the xbl-dt-log-merged
-region (0x81a00000-0x81c60000) that sm8550.dtsi already reserves, and
-the kernel reports "OF: reserved mem: OVERLAP DETECTED!" at every boot.
-Drop the duplicate; the memory stays reserved.
+The board has the four PM8550VS PMICs (C, D, E and G) whose RPMh
+regulators it already describes, but their SPMI nodes stay disabled as
+in pm8550vs.dtsi, so their temperature alarms and the thermal zones
+that use them are not registered. Enable them, as the QRD does.
+
+With this the temp-alarm devices on SPMI PMICs 2, 3, 4 and 6 probe and
+the pm8550vs-{c,d,e,g}-thermal zones report their temperature.
 
 Fixes: d8c28a57051b ("arm64: dts: qcom: Add Xiaomi 13 Ultra")
 Reviewed-by: Konrad Dybcio <konrad.dybcio@oss.qualcomm.com>
 Signed-off-by: Zhongyuan Zhang <zhongyuan026@gmail.com>
 ---
- arch/arm64/boot/dts/qcom/sm8550-xiaomi-ishtar.dts | 5 -----
- 1 file changed, 5 deletions(-)
+ arch/arm64/boot/dts/qcom/sm8550-xiaomi-ishtar.dts | 16 ++++++++++++++++
+ 1 file changed, 16 insertions(+)
 
 diff --git a/arch/arm64/boot/dts/qcom/sm8550-xiaomi-ishtar.dts b/arch/arm64/boot/dts/qcom/sm8550-xiaomi-ishtar.dts
-index 29260a2145d7..52aca77b494a 100644
+index 52aca77b494a..700fec8ae629 100644
 --- a/arch/arm64/boot/dts/qcom/sm8550-xiaomi-ishtar.dts
 +++ b/arch/arm64/boot/dts/qcom/sm8550-xiaomi-ishtar.dts
-@@ -107,11 +107,6 @@ xbl_ramdump_mem: xbl-ramdump-region@81200000 {
- 			no-map;
- 		};
+@@ -679,6 +679,22 @@ &pm8550b_eusb2_repeater {
+ 	vdd3-supply = <&vreg_l5b_3p1>;
+ };
  
--		aop_image_mem: aop-image-region@81c00000 {
--			reg = <0x0 0x81c00000 0x0 0x60000>;
--			no-map;
--		};
--
- 		dump_display_mem: dump-display-region@a4a80000 {
- 			reg = <0x0 0xa4a80000 0x0 0x800>;
- 			no-map;
++&pm8550vs_c {
++	status = "okay";
++};
++
++&pm8550vs_d {
++	status = "okay";
++};
++
++&pm8550vs_e {
++	status = "okay";
++};
++
++&pm8550vs_g {
++	status = "okay";
++};
++
+ &pmk8550_gpios {
+ 	pmk8550_sleep_clk: sleep-clk-state {
+ 		pins = "gpio3";
 
 -- 
 2.56.1
