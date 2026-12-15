@@ -1,61 +1,66 @@
 From: Minase Ray <nemu1.2500.o.o@gmail.com>
-Date: Tue, 15 Dec 2026 21:48:09 +0900
-Subject: [PATCH 2/2] power: supply: bq25980: Fix swapped input current
- limit clamps
+Date: Tue, 15 Dec 2026 21:48:10 +0900
+Subject: [PATCH] media: i2c: s5k3m5: Fix crop height returned by
+ get_selection
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261215-bq25980-input-limits-v1-2-cbf56ca8fedc@gmail.com>
-References: <20261215-bq25980-input-limits-v1-0-cbf56ca8fedc@gmail.com>
-In-Reply-To: <20261215-bq25980-input-limits-v1-0-cbf56ca8fedc@gmail.com>
-To: Sebastian Reichel <sre@kernel.org>
-Cc: linux-pm@vger.kernel.org, Minase Ray <nemu1.2500.o.o@gmail.com>, 
- stable@vger.kernel.org
+Message-Id: <20261215-s5k3m5-crop-height-v1-1-14caaeec6914@gmail.com>
+X-B4-Tracking: v=1; b=H4sIAAAAAAAC/yXMQQrCMBCF4auUWTuQjEbEq4iLJh2bsTQtmShCy
+ d0bdfnxeP8GyllY4dptkPktKktqsIcOQuzTyChDM5ChsyXrUN10nB2GvKwYWcZY8OJObTTkjbH
+ Qjmvmh3x+0dv9b335J4fyLUGtO1Ilz4Z2AAAA
+X-Change-ID: 20261215-s5k3m5-crop-height-85426102b001
+To: Vladimir Zapolskiy <vladimir.zapolskiy@linaro.org>, 
+ Sakari Ailus <sakari.ailus@linux.intel.com>, 
+ Mauro Carvalho Chehab <mchehab@kernel.org>
+Cc: linux-media@vger.kernel.org, stable@vger.kernel.org, 
+ Minase Ray <nemu1.2500.o.o@gmail.com>
 X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1797338887; l=1364;
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1797338889; l=1198;
  i=nemu1.2500.o.o@gmail.com; s=20261215; h=from:subject:message-id;
- bh=aGUrYnjFx5WKcnTxdemSLErdy247VuSBYwOn+a1/dFg=;
- b=neW/nFxwTWaE1WO2vhQL4qu2fda67u7BFPTndYai6SxvKAs5sPbO34m/1sEz2s6lwKsVJFpsc
- kREigA5nuVYA9gLzw/oCXMrlr4eS9K7DxyQkt+Ne0YSw91lnx0EkujH
+ bh=gxC5h2SX3KJP2otdzQdxKSgywQuBsECEKknP8DwFV30=;
+ b=GQwSUOYAwJbDJCNnALs4TQTHQKqUs5anEgWV7UezcVSBbVvgKlOv2Rfm7RlLr4TZyjy3fBPZJ
+ CWp5JtK9l38CXGIDny+7Lo0RM6r/5cO4Nsg8Z3uOkT3PbHeLsT/GTwG
 X-Developer-Key: i=nemu1.2500.o.o@gmail.com; a=ed25519;
  pk=9wd0CUTSeF6wZ8XfZxKudI3ko8o+Fe2XFmlv3pc3Q4M=
 X-Endpoint-Received: by B4 Relay for nemu1.2500.o.o@gmail.com/20261215 with auth_id=1884
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-bq25980_set_input_curr_lim() clamps to the switched capacitor maximum in
-bypass mode and to the bypass maximum in switched capacitor mode. The
-limit can thus be set above the switched capacitor maximum, while valid
-bypass limits are reduced.
+s5k3m5_get_selection() assigns the mode width to the height of the
+rectangle, so userspace gets a wrong height for both the crop rectangle
+and the crop bounds.
 
-Swap the two maximums, as in bq25980_set_input_volt_lim().
+Return the mode height instead.
 
 Found by code inspection with the help of Claude Code, which also
 drafted the fix and this message.
 
-Fixes: 5069185fc18e ("power: supply: bq25980: Add support for the BQ259xx family")
+Fixes: 7d402666094c ("media: i2c: Add Samsung S5K3M5 13MP camera sensor driver")
 Cc: stable@vger.kernel.org
 Signed-off-by: Minase Ray <nemu1.2500.o.o@gmail.com>
 ---
- drivers/power/supply/bq25980_charger.c | 4 ++--
- 1 file changed, 2 insertions(+), 2 deletions(-)
+ drivers/media/i2c/s5k3m5.c | 2 +-
+ 1 file changed, 1 insertion(+), 1 deletion(-)
 
-diff --git a/drivers/power/supply/bq25980_charger.c b/drivers/power/supply/bq25980_charger.c
-index a024fec02..5a03dff6d 100644
---- a/drivers/power/supply/bq25980_charger.c
-+++ b/drivers/power/supply/bq25980_charger.c
-@@ -303,9 +303,9 @@ static int bq25980_set_input_curr_lim(struct bq25980_device *bq, int busocp)
- 		busocp = BQ25980_BUSOCP_MIN_uA;
- 
- 	if (bq->state.bypass)
--		busocp = min(busocp, bq->chip_info->busocp_sc_max);
--	else
- 		busocp = min(busocp, bq->chip_info->busocp_byp_max);
-+	else
-+		busocp = min(busocp, bq->chip_info->busocp_sc_max);
- 
- 	busocp_reg_code = (busocp - BQ25980_BUSOCP_OFFSET_uA)
- 						/ BQ25980_BUSOCP_STEP_uA;
+diff --git a/drivers/media/i2c/s5k3m5.c b/drivers/media/i2c/s5k3m5.c
+index eb08a386c..9f4348a66 100644
+--- a/drivers/media/i2c/s5k3m5.c
++++ b/drivers/media/i2c/s5k3m5.c
+@@ -1054,7 +1054,7 @@ static int s5k3m5_get_selection(struct v4l2_subdev *sd,
+ 		sel->r.left = 0;
+ 		sel->r.top = 0;
+ 		sel->r.width = s5k3m5->mode->width;
+-		sel->r.height = s5k3m5->mode->width;
++		sel->r.height = s5k3m5->mode->height;
+ 		return 0;
+ 	default:
+ 		return -EINVAL;
 
--- 
-2.53.0
+---
+base-commit: 18bc3012f24ca15c0650f707cbaf55e49d3d64f8
+change-id: 20261215-s5k3m5-crop-height-85426102b001
+
+Best regards,
+--  
+Minase Ray <nemu1.2500.o.o@gmail.com>
 
