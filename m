@@ -1,11 +1,11 @@
 From: Manivannan Sadhasivam <manivannan.sadhasivam@oss.qualcomm.com>
-Date: Tue, 15 Dec 2026 14:02:06 +0530
-Subject: [PATCH v3 4/5] Bluetooth: hci_qca: Drop serdev based M.2 power
+Date: Tue, 15 Dec 2026 14:02:07 +0530
+Subject: [PATCH v3 5/5] Bluetooth: btnxpuart: Drop serdev based M.2 power
  sequencing code
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261215-pci-m2-bt-rework-v3-4-f4b4640f886c@oss.qualcomm.com>
+Message-Id: <20261215-pci-m2-bt-rework-v3-5-f4b4640f886c@oss.qualcomm.com>
 References: <20261215-pci-m2-bt-rework-v3-0-f4b4640f886c@oss.qualcomm.com>
 In-Reply-To: <20261215-pci-m2-bt-rework-v3-0-f4b4640f886c@oss.qualcomm.com>
 To: Marcel Holtmann <marcel@holtmann.org>, 
@@ -21,18 +21,19 @@ Cc: linux-kernel@vger.kernel.org, linux-bluetooth@vger.kernel.org,
  Andy Shevchenko <andriy.shevchenko@linux.intel.com>, 
  Rahul Samana <rahul.samana@oss.qualcomm.com>, 
  Loic Poulain <loic.poulain@oss.qualcomm.com>, 
- Manivannan Sadhasivam <manivannan.sadhasivam@oss.qualcomm.com>
+ Manivannan Sadhasivam <manivannan.sadhasivam@oss.qualcomm.com>, 
+ Sherry Sun <sherry.sun@nxp.com>
 X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=openpgp-sha256; l=3803;
+X-Developer-Signature: v=1; a=openpgp-sha256; l=3281;
  i=manivannan.sadhasivam@oss.qualcomm.com; h=from:subject:message-id;
- bh=VFzx1F/g1FN8AfLS1TxrxTE0TPW11/mr9gVs75p5zKI=;
- b=owEBbQGS/pANAwAKAVWfEeb+kc71AcsmYgBrIPsG7T6Xt8AKWAaRJ+eFvcTfneQTW8tO6GbKx
- 5xgbk7dH7eJATMEAAEKAB0WIQRnpUMqgUjL2KRYJ5dVnxHm/pHO9QUCayD7BgAKCRBVnxHm/pHO
- 9RwwB/9JyJgYRlD1IG2DBCrm/zPTJjYZiPcXGo5ie+2YEca8UYvgll4WH8+yigMwzr91il1fshs
- RkwuGeq/JUeBP0g/eUUG1CSH/Dr+BPofTnyEZk5zzhSYibDegkHF5EQITUMQmehu9E/K5NfFD+n
- do9Iqrdu1HS3E1EjOBgVDqCl9CsMbwxDDbCBsySla3kyyBqXvk14745368/kEl9bgiXEYsg3qc5
- FdmppS6G7SDl2C8CVtQ5mSxs9gL7hH1INt09yM2UYBOnJdWKWB3pCWNBunUiDJ7mavxcMmEMsHN
- K+Urxr5DDdhAow2Vbt/1tRPah+O0WUgFqSurcgwefkmO4vpG
+ bh=1XID9+9oC+LbALOme1y/t9qghpwtMXfwbOM3+/HnkAY=;
+ b=owEBbQGS/pANAwAKAVWfEeb+kc71AcsmYgBrIPsHawy+VY0p+bKJuAMJPKLGx60NLyqEdQCFn
+ lZqoKbTUVyJATMEAAEKAB0WIQRnpUMqgUjL2KRYJ5dVnxHm/pHO9QUCayD7BwAKCRBVnxHm/pHO
+ 9W9RB/9I2FXthS+oRJtpSq7Gp363vQzV0bsN9IUvWwarp2x43umK36RQd3dOm8HQntJDZdVElEp
+ tr6Zbguz8QGxIgCglRGHYSoYbnRc9m0mi3rnh/g1SZyi1CuCmVDCskx+q87HxywRzKx8mEZocDC
+ UEYd3gtekEXqcO3Zgilc5eeoKjmmZDtZu86Kqacvn+IN55+yUky+Igmy3Gxf2cU74VxLhBtUDBi
+ hXpZ56e/ntQf2H/mSsCWMR2rZdz/Gc7WooL4FXCFEqwt0XJecbxg/r/izBLh3X2L44/BFg18Zeg
+ ot0s8LInxCQv6adixJ/hD2jmBYvvimrDjffQnPwmOiq2oAsb
 X-Developer-Key: i=manivannan.sadhasivam@oss.qualcomm.com; a=openpgp;
  fpr=C668AEC3C3188E4C611465E7488550E901166008
 X-Endpoint-Received: by B4 Relay for manivannan.sadhasivam@oss.qualcomm.com/default with auth_id=461
@@ -42,110 +43,95 @@ Bluetooth interface in M.2 modules is now enumerated using an auxiliary
 device instead of serdev. The power sequencing driver now allocates an
 auxiliary device for the Bluetooth interface whenever a compatible
 M.2 module shows up over PCIe. And the auxiliary device gets bind to this
-hci_qca driver using the existing auxiliary driver matching logic.
+btnxpuart driver using the existing auxiliary driver matching logic.
 
 Earlier the same modules were brought up by fabricating a bluetooth
 node under the UART controller, so that the serdev bus matched this
-driver, and qca_serdev_probe grabbed the "uart" sequencer when the M.2
+driver, and nxp_serdev_probe grabbed the "uart" sequencer when the M.2
 connector was reachable over the OF graph. That node is no longer
 created, so the serdev driver never binds for an M.2 module.
 
-Hence, remove the serdev based M.2 power sequencing code.
+Hence, remove the connector helper and the serdev power sequencing code.
 
-Tested-by: Wei Deng <wei.deng@oss.qualcomm.com> # QCC2072 over UART
+Tested-by: Sherry Sun <sherry.sun@nxp.com>
 Signed-off-by: Manivannan Sadhasivam <manivannan.sadhasivam@oss.qualcomm.com>
 ---
- drivers/bluetooth/hci_qca.c | 56 ---------------------------------------------
- 1 file changed, 56 deletions(-)
+ drivers/bluetooth/btnxpuart.c | 48 +------------------------------------------
+ 1 file changed, 1 insertion(+), 47 deletions(-)
 
-diff --git a/drivers/bluetooth/hci_qca.c b/drivers/bluetooth/hci_qca.c
-index 8bcc484b8af9..7dcc9b088d37 100644
---- a/drivers/bluetooth/hci_qca.c
-+++ b/drivers/bluetooth/hci_qca.c
-@@ -26,7 +26,6 @@
- #include <linux/gpio/consumer.h>
- #include <linux/module.h>
+diff --git a/drivers/bluetooth/btnxpuart.c b/drivers/bluetooth/btnxpuart.c
+index 482992e64477..cec8a9496f28 100644
+--- a/drivers/bluetooth/btnxpuart.c
++++ b/drivers/bluetooth/btnxpuart.c
+@@ -10,7 +10,6 @@
+ #include <linux/auxiliary_bus.h>
+ #include <linux/serdev.h>
  #include <linux/of.h>
 -#include <linux/of_graph.h>
- #include <linux/acpi.h>
- #include <linux/platform_device.h>
  #include <linux/pwrseq/consumer.h>
-@@ -2453,49 +2452,6 @@ static int qca_init_regulators(struct qca_serdev *qcadev,
- 	return 0;
+ #include <linux/pwrseq/pcie-m2-bt.h>
+ #include <linux/skbuff.h>
+@@ -1820,28 +1819,6 @@ static void nxp_coredump_notify(struct hci_dev *hdev, int state)
+ 	kobject_uevent_env(&serdev->dev.kobj, KOBJ_CHANGE, envp);
  }
  
 -/*
-- * A BT device attached through an M.2 Key E connector is described by an OF
-- * graph link from the serdev controller to the connector node. Resolve the
-- * remote endpoint instead of merely testing for the presence of a local
-- * 'port', as some device trees carry an unconnected port anchor which must
-- * not be mistaken for an M.2 connector.
+- * Check if the remote M.2 connector device linked via OF graph is present
+- * and available. This is used to determine whether the pwrseq path should
+- * be taken. When the remote connector node is disabled (e.g., by a DT
+- * overlay switching from PCIe WiFi to SDIO WiFi), the pwrseq path is
+- * skipped, allowing the BT driver to use a direct bluetooth child node
+- * instead.
 - */
--static bool qca_serdev_is_m2(struct serdev_device *serdev)
+-static bool nxp_m2_connector_is_available(struct device *dev)
 -{
--	struct device_node *connector __free(device_node) =
--		of_graph_get_remote_node(dev_of_node(&serdev->ctrl->dev), 0, 0);
+-	struct device_node *ep __free(device_node) =
+-		of_graph_get_next_endpoint(dev_of_node(dev), NULL);
 -
--	return !!connector;
+-	if (!ep)
+-		return false;
+-
+-	struct device_node *remote __free(device_node) =
+-		of_graph_get_remote_port_parent(ep);
+-
+-	return remote && of_device_is_available(remote);
 -}
 -
--static void qca_serdev_put_pwrseq(void *data)
--{
--	pwrseq_put(data);
--}
--
--static int qca_serdev_get_m2_pwrseq(struct qca_serdev *qcadev)
--{
--	struct serdev_device *serdev = qcadev->serdev_hu.serdev;
--	struct pwrseq_desc *pwrseq;
--
--	if (!qca_serdev_is_m2(serdev))
--		return 0;
--
--	/* The pwrseq is looked up on the serdev controller (which holds the
--	 * OF graph to the M.2 connector), but its lifetime must follow this
--	 * serdev consumer device, not the controller. So acquire it with the
--	 * non-devres pwrseq_get() and release it via a devres action bound to
--	 * &serdev->dev instead of using devm_pwrseq_get(&serdev->ctrl->dev).
--	 */
--	pwrseq = pwrseq_get(&serdev->ctrl->dev, "uart");
--	if (IS_ERR(pwrseq))
--		return PTR_ERR(pwrseq);
--
--	qcadev->pwrseq = pwrseq;
--
--	return devm_add_action_or_reset(&serdev->dev, qca_serdev_put_pwrseq, pwrseq);
--}
--
- static int qca_serdev_probe(struct serdev_device *serdev)
+ static int nxp_register_dev(struct btnxpuart_dev *nxpdev)
  {
- 	struct qca_serdev *qcadev;
-@@ -2526,17 +2482,6 @@ static int qca_serdev_probe(struct serdev_device *serdev)
- 	else
- 		qcadev->btsoc_type = QCA_ROME;
- 
--	err = qca_serdev_get_m2_pwrseq(qcadev);
--	if (err)
--		return err;
--
--	/*
--	 * A module behind a connector is powered entirely by the
--	 * connector's power sequencer.
--	 */
--	if (qcadev->pwrseq)
--		goto power_ctrl_done;
--
- 	switch (qcadev->btsoc_type) {
- 	case QCA_WCN3950:
- 	case QCA_WCN3988:
-@@ -2637,7 +2582,6 @@ static int qca_serdev_probe(struct serdev_device *serdev)
- 		}
+ 	struct serdev_device *serdev = nxpdev->serdev;
+@@ -1964,30 +1941,7 @@ static int nxp_serdev_probe(struct serdev_device *serdev)
+ 		return err;
  	}
  
--power_ctrl_done:
- 	if (qcadev->pwrseq) {
- 		bt_en_available = pwrseq_is_controllable(qcadev->pwrseq);
- 		if (!bt_en_available) {
+-	if (nxp_m2_connector_is_available(&serdev->ctrl->dev)) {
+-		struct pwrseq_desc *pwrseq;
+-
+-		pwrseq = pwrseq_get(&serdev->ctrl->dev, "uart");
+-		if (IS_ERR(pwrseq))
+-			return dev_err_probe(&serdev->dev, PTR_ERR(pwrseq),
+-					     "failed to get pwrseq\n");
+-
+-		nxpdev->pwrseq = pwrseq;
+-		err = pwrseq_enable(pwrseq);
+-		if (err)
+-			goto err_pwrseq_put;
+-	}
+-
+-	err = nxp_register_dev(nxpdev);
+-	if (err)
+-		goto err_pwrseq_put;
+-
+-	return 0;
+-
+-err_pwrseq_put:
+-	if (nxpdev->pwrseq)
+-		pwrseq_put(nxpdev->pwrseq);
+-	return err;
++	return nxp_register_dev(nxpdev);
+ }
+ 
+ static void __nxp_remove(struct btnxpuart_dev *nxpdev)
 
 -- 
 2.53.0
