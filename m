@@ -1,15 +1,13 @@
 From: Haipeng Lin <jimmie.lin@gmail.com>
-Subject: [PATCH v2 0/2] iio: accel: Add Bosch BMA530 and BMA580 support
-Date: Mon, 14 Dec 2026 19:15:49 -0500
-Message-Id: <20261214-b4-bma530-v2-0-b309a8948973@gmail.com>
+Date: Mon, 14 Dec 2026 19:15:50 -0500
+Subject: [PATCH v2 1/2] dt-bindings: iio: accel: add the Bosch BMA530 and
+ BMA580
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-X-B4-Tracking: v=1; b=H4sIAAAAAAAC/02Nyw6CMBBFf4V0bbUvHrryPwyLaRnKJEJNS4iG8
- O8W4sLlSe49Z2UJI2Fit2JlERdKFKYM6lQwN8DkkVOXmSmhKqlEw63hdoRSCw5O1aYroSlFw/L
- +FbGn9+F6tJktJOQ2wuSG3UAULnPwEf0+HijNIX6O7iL3yy8h9V9ikVxw07va6OqqHfZ3PwI9z
- y6MrN227QuhU+69vwAAAA==
-X-Change-ID: 20261208-b4-bma530-ac274d5a8508
+Message-Id: <20261214-b4-bma530-v2-1-b309a8948973@gmail.com>
+References: <20261214-b4-bma530-v2-0-b309a8948973@gmail.com>
+In-Reply-To: <20261214-b4-bma530-v2-0-b309a8948973@gmail.com>
 To: Jonathan Cameron <jic23@kernel.org>, 
  David Lechner <dlechner@baylibre.com>, 
  =?utf-8?q?Nuno_S=C3=A1?= <nuno.sa@analog.com>, 
@@ -19,72 +17,117 @@ To: Jonathan Cameron <jic23@kernel.org>,
 Cc: linux-iio@vger.kernel.org, devicetree@vger.kernel.org, 
  linux-kernel@vger.kernel.org, Haipeng Lin <jimmie.lin@gmail.com>
 X-Mailer: b4 0.14.3
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1797293771; l=2557;
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1797293771; l=2852;
  i=jimmie.lin@gmail.com; s=20261011; h=from:subject:message-id;
- bh=oBqUPgNDqodlKB8pywS/ELubl60Naa/BqzsY9cJe1zs=;
- b=i4mKLBY+Q9ef98XSQAUnuvQyYbe9g+367iVHnXU5RO5TFGW2mQvwyx4zqbz20uTHw9cQU92hr
- xy1+09hcQ/TCdgM64CBovIrOv0tJyvl9L9Cit2Plc2/Hig44Fe+JOYJ
+ bh=O/wAonU+xfNBaMVnlTgtEtF96tpbgBphLWeKdymK1Xw=;
+ b=rEU6mS9QiM+AEfBo04eb1cR/RWVDZulhjMA5Z7Iuosg93ixltyzCcWp0BTbNo64V7B/0dmdbM
+ mcEmKR5j4lYCLZP9FmYLoP9PMiVA7corR+q/Bv9FDlExldOXKGcGkDN
 X-Developer-Key: i=jimmie.lin@gmail.com; a=ed25519;
  pk=3KDRF1RQ/9A7ZUVTdRVEZnVrGltdmq1bRocsOYeXezI=
 X-Endpoint-Received: by B4 Relay for jimmie.lin@gmail.com/20261011 with auth_id=1164
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-Add a devicetree binding and an I2C IIO driver for Bosch BMA530/BMA580
-accelerometer. The driver currently supports acceleration, temperature,
-a mount matrix, and selectable range and output data rate via direct
-reads.
+The BMA5 family with BMA530/BMA580 are 16-bit triaxial accelerometers
+with I2C, I3C and SPI interfaces.
 
-I considered implementing BMA5 in one of the other existing drivers but
-none of them seemed a good fit. BMA400 samples are 12-bit and the data
-and configuration registers differ (BMA5 samples are 16-bit).
-BMA5 also suspends through a separate command register.
+Add MAINTAINERS entry for dt-binding.
 
-BMA088's accelerometer is closest but the data, configuration, and
-power registers are also at different addresses (0x12, 0x40, 0x7c/0x7d).
-
-Folding BMA5 into one of the existing drivers would need separate read,
-configuration, and power paths, which wouldn't share much with the
-existing code.
-
-Feature tested on a Motorola Moto Pad 2026 (XT2575) with BMA530 via
-iio-sensor-proxy and screen rotation.
-
-LLM was used to draft the initial version of the driver which was later
-cross-checked against datasheets, and for testing on-device.
-
+Signed-off-by: Haipeng Lin <jimmie.lin@gmail.com>
 ---
-Changes in v2:
-- Split MAINTAINERS entry to correct commits (Siratul)
-- Require vdd-supply in dt binding (Siratul)
-- Remove 0xc0 which was only present on the Moto Pad (2026) for
-  an unknown reason. It is no longer required because chip_id read
-  is now a dev_info() instead of dev_err_probe() so the probe fails
-  gracefully. (Siratul)
-- Annotated magic sleep numbers based on datasheet; adds
-  Datasheet: tag into driver file. (Siratul)
-- Placed mutexes in more sensible locations, extract to helpers
-  to avoid deep indentation. (Siratul)
-- Handle resuming by restoring configuration (Sashiko)
-- Assorted style fixes (IWYU, reverse xmas, etc.) (Siratul, Sashiko)
-- Revised cover letter and commit messages. (Andy, Siratul)
-- Link to v1: https://lore.kernel.org/r/20261213-b4-bma530-v1-0-4fc743693cef@gmail.com
+ .../bindings/iio/accel/bosch,bma530.yaml           | 66 ++++++++++++++++++++++
+ MAINTAINERS                                        |  6 ++
+ 2 files changed, 72 insertions(+)
 
----
-Haipeng Lin (2):
-      dt-bindings: iio: accel: add the Bosch BMA530 and BMA580
-      iio: accel: add a driver for the Bosch BMA530 and BMA580
+diff --git a/Documentation/devicetree/bindings/iio/accel/bosch,bma530.yaml b/Documentation/devicetree/bindings/iio/accel/bosch,bma530.yaml
+new file mode 100644
+index 000000000000..df92d6a8be4b
+--- /dev/null
++++ b/Documentation/devicetree/bindings/iio/accel/bosch,bma530.yaml
+@@ -0,0 +1,66 @@
++# SPDX-License-Identifier: (GPL-2.0-only OR BSD-2-Clause)
++%YAML 1.2
++---
++$id: http://devicetree.org/schemas/iio/accel/bosch,bma530.yaml#
++$schema: http://devicetree.org/meta-schemas/core.yaml#
++
++title: Bosch BMA530 and BMA580 Triaxial Acceleration Sensors
++
++maintainers:
++  - Haipeng Lin <jimmie.lin@gmail.com>
++
++description: |
++  BMA5 family of 16-bit triaxial accelerometers with I2C, I3C, and SPI
++  interfaces.
++
++  Specifications about the sensor can be found at:
++    https://www.bosch-sensortec.com/media/boschsensortec/downloads/datasheets/bst-bma530-ds000.pdf
++    https://www.bosch-sensortec.com/media/boschsensortec/downloads/datasheets/bst-bma580-ds000.pdf
++
++properties:
++  compatible:
++    enum:
++      - bosch,bma530
++      - bosch,bma580
++
++  reg:
++    maxItems: 1
++
++  interrupts:
++    minItems: 1
++    maxItems: 2
++
++  interrupt-names:
++    minItems: 1
++    items:
++      - enum: [INT1, INT2]
++      - const: INT2
++
++  vdd-supply: true
++
++  mount-matrix:
++    description: an optional 3x3 mounting rotation matrix.
++
++required:
++  - compatible
++  - reg
++  - vdd-supply
++
++additionalProperties: false
++
++examples:
++  - |
++    i2c {
++        #address-cells = <1>;
++        #size-cells = <0>;
++
++        accelerometer@18 {
++            compatible = "bosch,bma530";
++            reg = <0x18>;
++            vdd-supply = <&vdd>;
++            mount-matrix = "-1", "0", "0",
++                           "0", "1", "0",
++                           "0", "0", "1";
++        };
++    };
++...
+diff --git a/MAINTAINERS b/MAINTAINERS
+index d748974b429f..cf03b19a0a71 100644
+--- a/MAINTAINERS
++++ b/MAINTAINERS
+@@ -4987,6 +4987,12 @@ S:	Maintained
+ F:	Documentation/devicetree/bindings/iio/accel/bosch,bma400.yaml
+ F:	drivers/iio/accel/bma400*
+ 
++BOSCH SENSORTEC BMA530/BMA580 ACCELEROMETER IIO DRIVER
++M:	Haipeng Lin <jimmie.lin@gmail.com>
++L:	linux-iio@vger.kernel.org
++S:	Maintained
++F:	Documentation/devicetree/bindings/iio/accel/bosch,bma530.yaml
++
+ BOSCH SENSORTEC BMI270 IMU IIO DRIVER
+ M:	Alex Lanzano <lanzano.alex@gmail.com>
+ L:	linux-iio@vger.kernel.org
 
- .../bindings/iio/accel/bosch,bma530.yaml           |  66 +++
- MAINTAINERS                                        |   7 +
- drivers/iio/accel/Kconfig                          |  11 +
- drivers/iio/accel/Makefile                         |   1 +
- drivers/iio/accel/bma530.c                         | 589 +++++++++++++++++++++
- 5 files changed, 674 insertions(+)
----
-base-commit: 3d5fc6629ce1a906615410a86a5410d2722693ec
-change-id: 20261208-b4-bma530-ac274d5a8508
-
-Best regards,
 -- 
-Haipeng Lin <jimmie.lin@gmail.com>
+2.56.1
 
