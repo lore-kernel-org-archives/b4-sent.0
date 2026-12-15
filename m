@@ -1,131 +1,91 @@
-From: Jim Cromie <jim.cromie@gmail.com>
-Date: Tue, 15 Dec 2026 08:22:02 -0700
-Subject: [PATCH RFC 5/5] tracing: Batch tracepoint updates in
- ftrace_clear_events()
+From: Suyuan Wang <shyckless@gmail.com>
+Date: Tue, 15 Dec 2026 15:23:09 +0000
+Subject: [PATCH v3] drm/amdgpu: unmap GART dma pages before free
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261215-tracepoint-batch-v1-5-ba652060c3f6@gmail.com>
-References: <20261215-tracepoint-batch-v1-0-ba652060c3f6@gmail.com>
-In-Reply-To: <20261215-tracepoint-batch-v1-0-ba652060c3f6@gmail.com>
-To: Peter Zijlstra <peterz@infradead.org>, 
- Josh Poimboeuf <jpoimboe@kernel.org>, Jason Baron <jbaron@akamai.com>, 
- Alice Ryhl <aliceryhl@google.com>, Steven Rostedt <rostedt@goodmis.org>, 
- Ard Biesheuvel <ardb@kernel.org>, Thomas Gleixner <tglx@kernel.org>, 
- Ingo Molnar <mingo@redhat.com>, Borislav Petkov <bp@alien8.de>, 
- Dave Hansen <dave.hansen@linux.intel.com>, x86@kernel.org, 
- "H. Peter Anvin" <hpa@zytor.com>, Masami Hiramatsu <mhiramat@kernel.org>, 
- Mathieu Desnoyers <mathieu.desnoyers@efficios.com>
-Cc: linux-kernel@vger.kernel.org, linux-trace-kernel@vger.kernel.org, 
- Jim Cromie <jim.cromie@gmail.com>
-X-Mailer: b4 0.14.3
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1797348121; l=3410;
- i=jim.cromie@gmail.com; s=20260203; h=from:subject:message-id;
- bh=L+Wke+ZI2GpgrLL5j2idosUHHg7xDrmlG/acSShf1z0=;
- b=exFDhW0YmMQcixH2XJrfB2Yxi1NzlN/Ni1ecMF1Uf3zvUzsDAJsoXZ/NHabxyxa2XgFy0x/zV
- uW2SJOYYgN0AObgk66wBBHyYQghKSHAx/fXrEbtXfRPkJSsDp22vwzZ
-X-Developer-Key: i=jim.cromie@gmail.com; a=ed25519;
- pk=C6E5ODlPQo7ZBynATXH9wg7K6HxP0pIXyf4s38Qw0XE=
-X-Endpoint-Received: by B4 Relay for jim.cromie@gmail.com/20260203 with auth_id=958
+Message-Id: <20261215-amdgpu-gart-unmap-v3-1-91da7fd2c7a0@gmail.com>
+X-B4-Tracking: v=1; b=H4sIAFxbIWsC/yXMQQ6DIBBA0auYWTsJYLXRqxgXKCMdE5GANE2Id
+ 5e2y7f4P0OkwBRhqDIEenPkwxU0dQXLSztLyKYYlFCdVLJFvRvrE1odTkxu1x5X0XQ9PYV5tBJ
+ K5wOt/Pk9x+nvmOaNlvM7guu6AQDmwwR1AAAA
+X-Change-ID: 20261215-amdgpu-gart-unmap-f0369e70d451
+To: alexander.deucher@amd.com, christian.koenig@amd.com
+Cc: airlied@gmail.com, dri-devel@lists.freedesktop.org, 
+ linux-kernel@vger.kernel.org, michail.tatas@gmail.com, simona@ffwll.ch, 
+ amd-gfx@lists.freedesktop.org
+X-Mailer: b4 0.15.2
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1797348189; l=2294;
+ i=shyckless@gmail.com; s=default; h=from:subject:message-id;
+ bh=0jln8F+jG3dOKkn2PvpC1x4As6vwZrm5zyM3QydEA30=;
+ b=fiS8jgPulQmwch6FQ4AJWksE/q0GuohJh63VnCWXx9xJfJKYV9/QVL4x4h9jasLoBRNFH28sU
+ KRDK/k0Eyr1DgXql1nzhd5xDTgy9ejsyiRLYICDgbgwj0mkpBNj3tN8
+X-Developer-Key: i=shyckless@gmail.com; a=ed25519;
+ pk=pMtccVGiWES3bV+7YBFuBclkvq2n2HBHQ5azaBrK2lY=
+X-Endpoint-Received: by B4 Relay for shyckless@gmail.com/default with auth_id=1498
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-Truncating set_event (such as "echo > set_event") invokes
-ftrace_clear_events() on open, which walks the trace array's event list
-and disables every event one at a time. When many events are armed,
-this triggers per-event static_call and jump_label text-poke IPIs
-even though mass enable/disable via events/enable is already batched.
+From: Michail Tatas <michail.tatas@gmail.com>
 
-On a 4-CPU virtme-ng VM with 1,533 events enabled, truncating set_event
-drops from 14,638 CAL IPIs (29,539 on master) to 413 CAL IPIs, and
-ftracetest's toplevel-enable.tc drops from 63,477 to 6,553 CAL IPIs.
+amdgpu_gart_table_ram_alloc() maps the GART dma pages
+and neither the error path nor amdgpu_gart_table_ram_free()
+unmaps those pages before freeing them, which could leave
+the device writing to freed memory.
 
-Move the 256-entry queue/flush/fallback logic out of
-__ftrace_set_clr_event_nolock() into a shared ftrace_event_batch_add()
-helper, and use it in ftrace_clear_events() with the batch array
-allocated before taking event_mutex.
+Fix by unmapping the GART dma pages before freeing them.
 
-Signed-off-by: Jim Cromie <jim.cromie@gmail.com>
+Fixes: c9a502e981a9 ("drm/amdgpu: Allocate GART table in RAM for AMD APU")
+Signed-off-by: Michail Tatas <michail.tatas@gmail.com>
+[Suyuan Wang: rebased, added the Fixes tag]
+Signed-off-by: Suyuan Wang <stevewong@hust.edu.cn>
 ---
- kernel/trace/trace_events.c | 48 +++++++++++++++++++++++++++++----------------
- 1 file changed, 31 insertions(+), 17 deletions(-)
+v2 was sent on 24 September and has had no reply. I am resending it
+rebased on the GART fix below, with a Fixes tag. Michail is still the
+author.
 
-diff --git a/kernel/trace/trace_events.c b/kernel/trace/trace_events.c
-index 9ef7f3a392fd..15033e2699f8 100644
---- a/kernel/trace/trace_events.c
-+++ b/kernel/trace/trace_events.c
-@@ -1065,6 +1065,26 @@ static int ftrace_event_enable_disable_batch(struct trace_array *tr,
- 	return ret;
- }
- 
-+static int ftrace_event_batch_add(struct trace_array *tr,
-+				  struct trace_event_file **batch,
-+				  unsigned int *nr_batch,
-+				  struct trace_event_file *file, int set)
-+{
-+	struct trace_event_call *call = file->event_call;
-+
-+	if (!batch || !call->class || call->class->reg != trace_event_reg)
-+		return ftrace_event_enable_disable(file, set);
-+
-+	batch[(*nr_batch)++] = file;
-+	if (*nr_batch == EVENT_TP_BATCH_SIZE) {
-+		int ret = ftrace_event_enable_disable_batch(tr, batch,
-+							    *nr_batch, set);
-+		*nr_batch = 0;
-+		return ret;
-+	}
-+	return 0;
-+}
-+
- #ifdef CONFIG_MODULES
- struct event_mod_load {
- 	struct list_head	list;
-@@ -1189,12 +1209,17 @@ static int cache_mod(struct trace_array *tr, const char *mod, int set,
- 
- static void ftrace_clear_events(struct trace_array *tr)
- {
-+	struct trace_event_file **batch __free(kfree) = NULL;
- 	struct trace_event_file *file;
-+	unsigned int nr_batch = 0;
-+
-+	batch = kmalloc_array(EVENT_TP_BATCH_SIZE, sizeof(*batch), GFP_KERNEL);
- 
- 	mutex_lock(&event_mutex);
--	list_for_each_entry(file, &tr->events, list) {
--		ftrace_event_enable_disable(file, 0);
--	}
-+	list_for_each_entry(file, &tr->events, list)
-+		ftrace_event_batch_add(tr, batch, &nr_batch, file, 0);
-+	if (nr_batch)
-+		ftrace_event_enable_disable_batch(tr, batch, nr_batch, 0);
- 	clear_mod_events(tr);
- 	mutex_unlock(&event_mutex);
- }
-@@ -1547,20 +1572,9 @@ __ftrace_set_clr_event_nolock(struct trace_array *tr, const char *match,
- 		if (filter)
- 			ret = apply_event_filter(file, filter);
- 
--		if (!filter || !ret) {
--			if (batch && call->class->reg == trace_event_reg) {
--				batch[nr_batch++] = file;
--				if (nr_batch == EVENT_TP_BATCH_SIZE) {
--					ret = ftrace_event_enable_disable_batch(tr, batch,
--										nr_batch, set);
--					nr_batch = 0;
--				} else {
--					ret = 0;
--				}
--			} else {
--				ret = ftrace_event_enable_disable(file, set);
--			}
--		}
-+		if (!filter || !ret)
-+			ret = ftrace_event_batch_add(tr, batch, &nr_batch,
-+						     file, set);
- 
- 		/*
- 		 * Save the first error and return that. Some events
+This applies on top of "drm/amdgpu: Unreserve the GART BO before
+freeing it on bind failure", which Alex has applied. That patch changes
+the code just before the error labels here.
 
--- 
-2.56.1
+Changes in v3:
+- Rebase on next-20261211 plus the patch above.
+- Add a Fixes tag.
+
+Changes in v2:
+- Fixed a null dereference possibility based on review
+  from sashiko
+
+v2: https://lore.kernel.org/all/arVDZbkfZbzfvKO4@michalis-linux/
+v1: https://lore.kernel.org/all/arKhDFCSoPDNYaxX@michalis-linux/
+
+Compile tested on x86_64 (W=1). This code is only used when the GART
+table is in system memory (gmc_v9_0 with real_vram_size == 0), and I
+don't have such a system.
+---
+ drivers/gpu/drm/amd/amdgpu/amdgpu_gart.c | 4 ++++
+ 1 file changed, 4 insertions(+)
+
+diff --git a/drivers/gpu/drm/amd/amdgpu/amdgpu_gart.c b/drivers/gpu/drm/amd/amdgpu/amdgpu_gart.c
+index c4c21dbbbdbf..116c646b86a8 100644
+--- a/drivers/gpu/drm/amd/amdgpu/amdgpu_gart.c
++++ b/drivers/gpu/drm/amd/amdgpu/amdgpu_gart.c
+@@ -209,6 +209,8 @@ int amdgpu_gart_table_ram_alloc(struct amdgpu_device *adev)
+ error_resv:
+ 	amdgpu_bo_unreserve(bo);
+ error:
++	dma_unmap_page(&adev->pdev->dev, dma_addr, adev->gart.table_size,
++		       DMA_BIDIRECTIONAL);
+ 	amdgpu_bo_unref(&bo);
+ 	if (sg) {
+ 		sg_free_table(sg);
+@@ -240,6 +242,8 @@ void amdgpu_gart_table_ram_free(struct amdgpu_device *adev)
+ 		amdgpu_bo_unreserve(adev->gart.bo);
+ 	}
+ 	amdgpu_bo_unref(&adev->gart.bo);
++	dma_unmap_page(&adev->pdev->dev, sg_dma_address(sg->sgl), adev->gart.table_size,
++		       DMA_BIDIRECTIONAL);
+ 	sg_free_table(sg);
+ 	kfree(sg);
+ 	p = virt_to_page(adev->gart.ptr);
+
+
 
