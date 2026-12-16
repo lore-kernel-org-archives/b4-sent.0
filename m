@@ -1,70 +1,113 @@
-From: Radu Sabau <radu.sabau@analog.com>
-Date: Wed, 16 Dec 2026 13:08:05 +0200
-Subject: [PATCH v3 6/6] iio: imu: adis16607: Report loss of external sync
+From: Jens Glathe <jens.glathe@oldschoolsolutions.biz>
+Subject: [PATCH v2 0/7] arm64: dts: qcom: IdeaCentre Mini 01Q8X10 Hamoa +
+ Purwa
+Date: Wed, 16 Dec 2026 12:23:45 +0100
+Message-Id: <20261216-x1-ideacentre-mini-prettify-v2-0-83980f537640@oldschoolsolutions.biz>
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261216-adis-fifo-v3-6-10f8af60e9f0@analog.com>
-References: <20261216-adis-fifo-v3-0-10f8af60e9f0@analog.com>
-In-Reply-To: <20261216-adis-fifo-v3-0-10f8af60e9f0@analog.com>
-To: Jonathan Cameron <jic23@kernel.org>, 
- David Lechner <dlechner@baylibre.com>, 
- =?utf-8?q?Nuno_S=C3=A1?= <nuno.sa@analog.com>, 
- Andy Shevchenko <andy@kernel.org>, 
- Michael Hennerich <Michael.Hennerich@analog.com>, 
- Radu Sabau <radu.sabau@analog.com>
-Cc: linux-iio@vger.kernel.org, linux@analog.com
-X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1797419282; l=1453;
- i=radu.sabau@analog.com; s=20261001; h=from:subject:message-id;
- bh=5D39nkoBc5VgqxkYqlX9uMMv9bf3nKI68wEUR6cFj0Y=;
- b=2Gj5Mv33D5C1eg1sz4TH34hy456pYcR8o+CO8IsNPqmJ2C1lFyNpQZe0q7x8dvmbhHyhaWcco
- eT4yLBIyblrCgZHhpaOd5v+msaeHaQCjMGujcweJPm0/xdTAVylaFwP
-X-Developer-Key: i=radu.sabau@analog.com; a=ed25519;
- pk=XOZSO/Ut8qfYw7khL8lUF65Pgl+VLihISyS+Iy9jY8c=
-X-Endpoint-Received: by B4 Relay for radu.sabau@analog.com/20261001 with auth_id=1094
+X-B4-Tracking: v=1; b=H4sIAAAAAAAC/42OQQ6DIBREr2JY9zeIWqGr3qNxgfKtP7HQADVaw
+ 91LPUGXbyZ5MzsL6AkDuxY787hQIGcziFPBhknbBwKZzExwceGKN7CWOUE9oI0e4UmW4OUxRho
+ 30I2pamWkauqRZUMuRloP+73LPFGIzm/H2FL+0v+8SwkclJatlEK1Vd/f3GzCMDk3Bze/Y/4cz
+ j19WJdS+gLSMgXb0wAAAA==
+X-Change-ID: 20260905-x1-ideacentre-mini-prettify-a5d349d8954f
+To: Bjorn Andersson <andersson@kernel.org>, 
+ Konrad Dybcio <konradybcio@kernel.org>, Rob Herring <robh@kernel.org>, 
+ Krzysztof Kozlowski <krzk+dt@kernel.org>, 
+ Conor Dooley <conor+dt@kernel.org>, Abel Vesa <abelvesa@kernel.org>
+Cc: linux-arm-msm@vger.kernel.org, devicetree@vger.kernel.org, 
+ linux-kernel@vger.kernel.org, Mostafa Saleh <smostafa@google.com>, 
+ Jens Glathe <jens.glathe@oldschoolsolutions.biz>, 
+ Krzysztof Kozlowski <krzysztof.kozlowski@oss.qualcomm.com>, 
+ Konrad Dybcio <konrad.dybcio@oss.qualcomm.com>
+X-Mailer: b4 0.14.3
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1797420251; l=3867;
+ i=jens.glathe@oldschoolsolutions.biz; s=20240919; h=from:subject:message-id;
+ bh=+nfrxdrmD+Tze2hTHAYnSR459IFhUxae/r8CTtIigpU=;
+ b=lNQkTKLNB5tA80949SObet8iHIV3oqKzgZFNpSl3lnY2vbGyf9PiEauzzQ/H1GfNICphvu5V+
+ y/e16QLDvXKCbBV5aXitFpZOJqlVgs0wnTtFdwiylRbsqn2lsVJUGWM
+X-Developer-Key: i=jens.glathe@oldschoolsolutions.biz; a=ed25519;
+ pk=JcRJqJc/y8LsxOlPakALD3juGfOKmFBWtO+GfELMJVg=
+X-Endpoint-Received: by B4 Relay for jens.glathe@oldschoolsolutions.biz/20240919 with auth_id=216
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-Loss of the external clock or of the sync PLL lock raises DEV_NOK like any
-other DIAG_STAT flag, and the interrupt handler already reads DIAG_STAT.
-Warn about SYNC_LOST and DPLL_UNLOCKED there, rate limited, without
-stopping the capture, since a short loss of the clock can recover.
+The IdeaCentre Mini 01Q8X10 (board 91B6) comes with Hamoa (X1E80100) or
+Purwa (X1P42100 / X1-26-100). Same chassis, different silicon, so Stubble
+and the DTB loader need distinct compatibles. Split the board into
+x1-lenovo-ideacentre-mini-01q8x10.dtsi plus thin leaves; both keep
+lenovo,ideacentre-mini-01q8x10 as fallback (already on the qcom_scm
+allowlist, no change there):
 
-Signed-off-by: Radu Sabau <radu.sabau@analog.com>
+  lenovo,hamoa-ideacentre-mini-01q8x10, lenovo,ideacentre-mini-01q8x10,
+  qcom,x1e80100
+
+  lenovo,purwa-ideacentre-mini-01q8x10, lenovo,ideacentre-mini-01q8x10,
+  qcom,x1p42100
+
+The rest fixes the common DTSI for both boxes:
+- Hamoa EL2 DTB, like the other Hamoa boards.
+- One 3.3 V rail (TLMM 18) powers both M.2 slots, so one regulator
+  for pcie6a and pcie3.
+- DMIC sample rate on lpass_vamacro (no mics, but it provides fsgen).
+- Drop the unpopulated PTN3222 repeater for usb_mp port 1.
+
+UCM [1] and AudioReach topology [2] are online, too.
+
+Tested on:
+- IdeaCentre Mini 01Q8X10, Purwa (X1-26-100), 91B6
+- Hamoa: compile-tested only
+
+[1]: https://github.com/alsa-project/alsa-ucm-conf/pull/843
+[2]: https://github.com/linux-msm/audioreach-topology/pull/74
+
+Signed-off-by: Jens Glathe <jens.glathe@oldschoolsolutions.biz>
 ---
- drivers/iio/imu/adis16607.c | 11 +++++++++++
- 1 file changed, 11 insertions(+)
+Changes in v2:
+- Rebased onto next-20261211
+- 3: Makefile fix, v1 clobbered the purwa-iot-evk-el2 rule. Delete
+  pmc8380_6_die_temp too. Konrad's R-b dropped (patch changed).
+  Reported by Sashiko [3] and Mostafa [4].
+- 4: Makefile layout adapted, R-b kept.
+- 5: rewritten. v1's PMC8380_3 GPIO5 + 2 s delay + always-on was wrong.
+  TLMM 18 gates both slots, same as on the IdeaPad Slim 3 15Q8X10 [5].
+  One regulator, no delay or always-on needed (Konrad [6], Sashiko [7]).
+- 6: sound-name-prefix hunks dropped, hamoa.dtsi has them now (Konrad
+  [8]). Retitled. Tested-on tag is plain text now (Konrad [6]).
+- 7: rewritten. The port 1 repeater is not missing, it sits at 0x4b,
+  not 0x4f (Konrad [9], Sashiko [10]).
+- Acked-by Krzysztof (1), Reviewed-by Konrad (2, 4).
+- Link to v1: https://lore.kernel.org/r/20260905-x1-ideacentre-mini-prettify-v1-0-9a87882973bb@oldschoolsolutions.biz
 
-diff --git a/drivers/iio/imu/adis16607.c b/drivers/iio/imu/adis16607.c
-index b824ac120183..9c7ec954d450 100644
---- a/drivers/iio/imu/adis16607.c
-+++ b/drivers/iio/imu/adis16607.c
-@@ -84,6 +84,10 @@
- #define ADIS16607_FIFO_THR_MET_MASK	BIT(0)
- #define ADIS16607_FIFO_DATA_CMD		0xA9
- 
-+/* DIAG_STAT sync flags */
-+#define ADIS16607_DIAG_DPLL_UNLOCKED	BIT(1)
-+#define ADIS16607_DIAG_SYNC_LOST	BIT(2)
-+
- /* FIFO limits */
- #define ADIS16607_MAX_FIFO_WM		38
- #define ADIS16607_FIFO_WORDS_PER_SAMPLE	26
-@@ -397,6 +401,13 @@ static irqreturn_t adis16607_irq_thread(int irq, void *p)
- 	if (ret)
- 		goto err;
- 
-+	/* Only warn: a short loss of the clock should not stop the capture */
-+	if (diag_stat & ADIS16607_DIAG_SYNC_LOST)
-+		dev_warn_ratelimited(&st->adis.spi->dev, "external sync lost\n");
-+
-+	if (diag_stat & ADIS16607_DIAG_DPLL_UNLOCKED)
-+		dev_warn_ratelimited(&st->adis.spi->dev, "sync PLL unlocked\n");
-+
- 	if (!(diag_stat & ADIS16607_FIFO_THR_MET_MASK))
- 		return IRQ_NONE;
- 
+[3]: https://patch.msgid.link/20260905094245.0320B1F00A3D@smtp.kernel.org
+[4]: https://patch.msgid.link/ap_qwdz-3WibXRjq@google.com
+[5]: https://github.com/jglathe/linux_ms_dev_kit/issues/112
+[6]: https://patch.msgid.link/6f14d260-b8c2-438f-957c-8a169e19bce7@oss.qualcomm.com
+[7]: https://patch.msgid.link/20260905093608.2DBF51F00A3D@smtp.kernel.org
+[8]: https://patch.msgid.link/1db9a798-4935-4fe7-a2a7-a66791e75a6a@oss.qualcomm.com
+[9]: https://patch.msgid.link/60638819-77e0-4d7e-84d0-00afa430b398@oss.qualcomm.com
+[10]: https://patch.msgid.link/20260905093945.555901F00A3D@smtp.kernel.org
 
+---
+Jens Glathe (7):
+      dt-bindings: arm: qcom: Distinguish IdeaCentre Mini 01Q8X10 SKUs
+      arm64: dts: qcom: Split IdeaCentre Mini into a common DTSI
+      arm64: dts: qcom: Add Purwa IdeaCentre Mini 01Q8X10
+      arm64: dts: qcom: ideacentre-mini: Build the Hamoa EL2 DTB
+      arm64: dts: qcom: ideacentre-mini: Use one 3V3 rail for both M.2 slots
+      arm64: dts: qcom: ideacentre-mini: Set the VA macro DMIC sample rate
+      arm64: dts: qcom: ideacentre-mini: Fix the usb_mp port 1 repeater address
+
+ Documentation/devicetree/bindings/arm/qcom.yaml    |   11 +-
+ arch/arm64/boot/dts/qcom/Makefile                  |   10 +
+ .../qcom/hamoa-lenovo-ideacentre-mini-01q8x10.dts  | 1190 +-------------------
+ .../qcom/purwa-lenovo-ideacentre-mini-01q8x10.dts  |   45 +
+ .../qcom/x1-lenovo-ideacentre-mini-01q8x10.dtsi    | 1180 +++++++++++++++++++
+ 5 files changed, 1250 insertions(+), 1186 deletions(-)
+---
+base-commit: b9e6e52465c9671bf006314041a9f8fd5277f9b1
+change-id: 20260905-x1-ideacentre-mini-prettify-a5d349d8954f
+
+Best regards,
 -- 
-2.43.0
+Jens Glathe <jens.glathe@oldschoolsolutions.biz>
 
