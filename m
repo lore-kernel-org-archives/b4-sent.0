@@ -1,310 +1,220 @@
-From: Jim Cromie <jim.cromie@gmail.com>
-Date: Wed, 16 Dec 2026 07:04:40 -0700
-Subject: [PATCH v2] include/drm/drm_print.h: Consolidate printk prefixes at
- runtime to save rodata
+From: Dmitry Baryshkov <dmitry.baryshkov@oss.qualcomm.com>
+Subject: [PATCH v2 00/11] drm/panel: rework orientation handling
+Date: Wed, 16 Dec 2026 16:47:36 +0200
+Message-Id: <20261216-drm-panel-orientation-v2-0-10f900a0d5c8@oss.qualcomm.com>
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
-Content-Transfer-Encoding: 7bit
-Message-Id: <20261216-drm-err-shrink-v2-1-64fc9aba139b@gmail.com>
-X-B4-Tracking: v=1; b=H4sIAAAAAAAA/3XMsQ6CMBAA0F9pbuYMba1AJ//DMDTtARcFzNU0G
- sK/G9ld3/A2yCRMGbzaQKhw5nUBr0ylIE5hGQk5gVdganPRRjtMMiOJYJ6ElzvGWLepceFsbYR
- KwVNo4PcR3vpKwcT5tcrn+Iv+6d+qaNToQtc6GrS1TXcd58CPU1xn6Pd9/wLSM7uzrAAAAA==
-X-Change-ID: 20261215-drm-err-shrink-cc08d75a433c
-To: Maarten Lankhorst <maarten.lankhorst@linux.intel.com>, 
+Content-Transfer-Encoding: 8bit
+X-B4-Tracking: v=1; b=H4sIAIikImsC/02Nyw6CMBBFf4V07ZC2yENX/odhUcsgNdBipxAN4
+ d8tsHExk5zk3nsWRugNErsmC/M4GzLORpCnhOlO2SeCaSIzyWUhpCig8QOMymIPLhZtUCE2oMk
+ bqQSWqsILi93RY2s+++69Ppimxwt12Ma2RGcoOP/dxbPYcocj3p+jnawmmAVwyDHjJVfZuazam
+ yNK35PqtRuGND5Wr+v6A/tjckjNAAAA
+X-Change-ID: 20261216-drm-panel-orientation-d5d2a1e7a8e9
+To: Andrzej Hajda <andrzej.hajda@intel.com>, 
+ Neil Armstrong <neil.armstrong@linaro.org>, Robert Foss <rfoss@kernel.org>, 
+ Laurent Pinchart <Laurent.pinchart@ideasonboard.com>, 
+ Jonas Karlman <jonas@kwiboo.se>, Jernej Skrabec <jernej.skrabec@gmail.com>, 
+ Luca Ceresoli <luca.ceresoli@bootlin.com>, 
+ Maarten Lankhorst <maarten.lankhorst@linux.intel.com>, 
  Maxime Ripard <mripard@kernel.org>, Thomas Zimmermann <tzimmermann@suse.de>, 
- David Airlie <airlied@gmail.com>, Simona Vetter <simona@ffwll.ch>
-Cc: dri-devel@lists.freedesktop.org, linux-kernel@vger.kernel.org, 
- Jim Cromie <jim.cromie@gmail.com>
-X-Mailer: b4 0.14.3
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1797429892; l=10645;
- i=jim.cromie@gmail.com; s=20260203; h=from:subject:message-id;
- bh=Tob43x5Rsn2VF2jb4GAOmcUjxdWSl/VPx1mtE3eSW0c=;
- b=JD7gXRel3iuad4jh6lJD1gxXC/qlVMi5cMIJ/j2Wk9oiRZ4UuYETybuBLxe/9gKXPBbf+XfCn
- cCmthwVtBLQDk4Csh3ogNYkUE6NDzVn85/WC/gqE6Y8eKdJQHX6quR2
-X-Developer-Key: i=jim.cromie@gmail.com; a=ed25519;
- pk=C6E5ODlPQo7ZBynATXH9wg7K6HxP0pIXyf4s38Qw0XE=
-X-Endpoint-Received: by B4 Relay for jim.cromie@gmail.com/20260203 with auth_id=958
+ David Airlie <airlied@gmail.com>, Simona Vetter <simona@ffwll.ch>, 
+ Inki Dae <inki.dae@samsung.com>, Seung-Woo Kim <sw0312.kim@samsung.com>, 
+ Kyungmin Park <kyungmin.park@samsung.com>, 
+ Krzysztof Kozlowski <krzk@kernel.org>, 
+ Peter Griffin <peter.griffin@linaro.org>, 
+ Alim Akhtar <alim.akhtar@samsung.com>, Stefan Agner <stefan@agner.ch>, 
+ Alison Wang <alison.wang@nxp.com>, Paul Kocialkowski <paulk@sys-base.io>, 
+ Yannick Fertre <yannick.fertre@foss.st.com>, 
+ Raphael Gallais-Pou <raphael.gallais-pou@foss.st.com>, 
+ Philippe Cornu <philippe.cornu@foss.st.com>, 
+ Maxime Coquelin <mcoquelin.stm32@gmail.com>, 
+ Alexandre Torgue <alexandre.torgue@foss.st.com>, 
+ Chen-Yu Tsai <wens@kernel.org>, Samuel Holland <samuel@sholland.org>, 
+ Thierry Reding <thierry.reding@kernel.org>, 
+ Mikko Perttunen <mperttunen@nvidia.com>, 
+ Jonathan Hunter <jonathanh@nvidia.com>, 
+ Jessica Zhang <jesszhan0024@gmail.com>, 
+ Douglas Anderson <dianders@chromium.org>, Ondrej Jirman <megi@xff.cz>, 
+ Javier Martinez Canillas <javierm@redhat.com>, 
+ Igor Reznichenko <igor@reznichenko.net>, Michael Walle <mwalle@kernel.org>, 
+ Dario Binacchi <dario.binacchi@amarulasolutions.com>, 
+ Jagan Teki <jagan@edgeble.ai>, Jianhua Lu <lujianhua000@gmail.com>, 
+ =?utf-8?q?Guido_G=C3=BCnther?= <agx@sigxcpu.org>, 
+ Purism Kernel Team <kernel@puri.sm>
+Cc: Dmitry Baryshkov <dmitry.baryshkov@oss.qualcomm.com>, 
+ dri-devel@lists.freedesktop.org, linux-kernel@vger.kernel.org, 
+ linux-arm-kernel@lists.infradead.org, linux-samsung-soc@vger.kernel.org, 
+ linux-stm32@st-md-mailman.stormreply.com, linux-sunxi@lists.linux.dev, 
+ linux-tegra@vger.kernel.org, Romain TISSERAND <romain.tisserand@gmail.com>, 
+ Linus Walleij <linusw@kernel.org>
+X-Mailer: b4 0.16.0
+X-Developer-Signature: v=1; a=openpgp-sha256; l=7965;
+ i=dmitry.baryshkov@oss.qualcomm.com; h=from:subject:message-id;
+ bh=5oQOXPKJx4gvGFgEjVNYDDUKdOKXx+HI+rc3Q04GYmw=;
+ b=owEBbQGS/pANAwAKAYs8ij4CKSjVAcsmYgBrIqSgah3zxja9eopxf0oDgYY6YpejBIWP8Lsbw
+ mISGgJhmeGJATMEAAEKAB0WIQRMcISVXLJjVvC4lX+LPIo+Aiko1QUCayKkoAAKCRCLPIo+Aiko
+ 1YQ6CACKI6aEUwRePu8PW+pUMyMq1wQjx9PPYfWVCuoVqMk+m46wELBqmB4oEyGv8mpFFnrJln3
+ TRVMon96uMsO40XHeuRvLhyHU/pZBHQ2VHJZm39zD9TLSMp8BD1K5gVlHKp/XMfHvtPHM93KXvB
+ OgvLgV5nVtQWj00+cnRvoLNb+rFg2s+tFdYi1Thhnh1em0WOxYI3TokVx+ENztLfzYqKl14Kded
+ KYa8K1OGLNbg/GUyWcZK7d3mTCQP1G39mEv68wfU39YkHIcGDC06mIiYRzaGEzcMFdzcLMEwOu3
+ xbVjhN4oZ70SnBWOIe9ROBPhO84+MnRgq9jUwJBtNqaD3eiS
+X-Developer-Key: i=dmitry.baryshkov@oss.qualcomm.com; a=openpgp;
+ fpr=8F88381DD5C873E4AE487DA5199BF1243632046A
+X-Endpoint-Received: by B4 Relay for dmitry.baryshkov@oss.qualcomm.com/default with auth_id=1899
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-Measured before/after on x86_64 (drm-misc-next a7adef83e9f8,
-CONFIG_DRM=y, CONFIG_DRM_AMDGPU=m, CONFIG_DRM_I915=m, CONFIG_DRM_XE=m,
-CONFIG_DRM_NOUVEAU=m, CONFIG_DRM_RADEON=m, CONFIG_DRM_ACCEL=y):
+The panel orientation comes from the common "rotation" DT property, but
+the panel core leaves it to the drivers: 24 of them parse it with
+identical code and return it from get_orientation(), the rest ignore it.
+Some also set it on the connector from get_modes(), as a stopgap for the
+display drivers which use the panel directly and never set it. That is
+too late: by then the connector is registered and the property can no
+longer be attached properly.
 
-  drivers/gpu/drm + drivers/accel (2,804 leaf objs):
-    .rodata: 4898191 -> 4862175 (-36016, -35.2 KB)
-    .text:  16762813 -> 16787408 (+24595, +24033 in .text.unlikely)
-    net (.text + .rodata): -11421 (-11.2 KB)
-  key modules (.rodata / .text / net):
-    i915.o:      -10564 / +6625 / -3939
-    xe.o:        -10376 / +6983 / -3393
-    amdgpu.o:     -5904 / +4531 / -1373
-    intel_vpu.o:  -2680 / +1740 /  -940
+Make the display drivers which use a panel directly set the orientation
+when they create the connector, drop the get_modes() workaround, parse
+the property once in the panel core and remove the get_orientation()
+callback. Converting those display drivers to the bridge API would be
+the proper fix, but it is a separate and much bigger project.
 
-And for vmlinux (CONFIG_DRM=y, CONFIG_DRM_I915=y, CONFIG_DRM_BOCHS=y,
-CONFIG_DRM_VIRTIO_GPU=y, CONFIG_DYNAMIC_DEBUG=y,
-CONFIG_CC_OPTIMIZE_FOR_PERFORMANCE=y):
+These are patches 15-25 of the series letting the panels use the atomic
+state; patches 1-14 of it have been applied.
 
-  vmlinux `size`:
-    text: 28437750 -> 28447679 (+9929)
-    data:  8677454 ->  8665166 (-12288)
-    bss:   1221800 ->  1221928 (+128)
-    dec:  38337004 -> 38334773 (-2231, -2.2 KB)
-  vmlinux ELF .rodata: 7133166 -> 7120878 (-12288, -12.0 KB)
+Behaviour changes worth knowing about:
 
-In non-debug DRM logging (drm_info, drm_notice, drm_warn, drm_err,
-their _once and _ratelimited variants, and DRM_DEV_ERROR), the
-preprocessor prepends "[drm] " and "*ERROR* " to the format string at
-every callsite. Because concatenation happens at compile time, those
-prefix strings are replicated across object files. Across
-drivers/gpu/drm/, there are 2,432 non-debug callsites, with 656 (27.0%)
-in drivers/gpu/drm/i915/.
+- All panels honour "rotation" now. Among the in-tree DTs this only
+  changes the Motorola Mapphone panel (panel-dsi-cm, rotation = <90>).
 
-Eliminate compile-time prefix concatenation by passing raw format
-strings to a new __cold __drm_dev_printk() helper that omits the caller
-origin and calls __drm_dev_vprintk(), while preserving
-CONFIG_PRINTK_INDEX registration via printk_index_subsys_emit() and
-providing !CONFIG_PRINTK stubs so disabled printk builds drop format
-strings and static state. Prepend "*ERROR* " once at runtime inside
-__drm_dev_vprintk() when the level parameter is KERN_ERR. Add
-__drm_printk_once() and __drm_printk_ratelimited() wrappers, update
-drm_warn_ratelimited() to use the ratelimited wrapper, and drop the
-now-redundant error prefix from DRM_DEV_ERROR() and __drm_err() to avoid
-duplicate prefixes while keeping DRM_DEV_ERROR() and DRM_DEV_INFO() on
-drm_dev_printk().
+- An invalid "rotation" value fails devm_drm_panel_alloc() for every
+  panel, not only for the drivers which parsed the property.
 
-This preserves existing "[drm] " and "[drm] *ERROR* " dmesg formatting
-without adding caller symbol suffixes.
+- sun6i_mipi_dsi, sti_dvo and the Tegra DSI get their panel only after
+  the DRM device has been registered. That is a problem of these host
+  drivers, not of the panels: at that point it is too late to attach
+  the orientation property to the connector, whoever does it. The
+  get_modes() workaround in some panel drivers only papered over it,
+  with a warning, and it is gone now. None of the in-tree boards using
+  these hosts has a rotated panel. Boards with rotated DSI panels on
+  sun6i_mipi_dsi are on their way, and Romain Tisserand is reworking the
+  sun6i_mipi_dsi driver to handle the panel orientation [1].
 
-Acked-by: Thomas Zimmermann <tzimmermann@suse.de>
-Signed-off-by: Jim Cromie <jim.cromie@gmail.com>
----
-Build-tested on x86_64 (vmlinux with CONFIG_DRM=y and CONFIG_DRM_I915=y,
-and DRM/accel modules including amdgpu, i915, xe, nouveau, radeon, and
-ivpu).
+[1] https://lore.kernel.org/r/20261101203406.1360656-1-romain.tisserand@gmail.com
+
+Signed-off-by: Dmitry Baryshkov <dmitry.baryshkov@oss.qualcomm.com>
 ---
 Changes in v2:
-- Annotate __drm_dev_printk() with __cold.
-- Keep DRM_DEV_ERROR() and DRM_DEV_INFO() on drm_dev_printk() so they
-  retain their [drm:<func>] caller origin.
-- Emit CONFIG_PRINTK_INDEX entries in __drm_printk() via
-  printk_index_subsys_emit().
-- Add !CONFIG_PRINTK inline stub for __drm_dev_printk() and guard
-  __drm_printk_once() / __drm_printk_ratelimited() so !CONFIG_PRINTK
-  builds drop format strings and static state.
-- Fix tab/whitespace formatting in include/drm/drm_print.h.
-- Re-measure size impact on drm-misc-next (a7adef83e9f8).
-- Link to v1: https://lore.kernel.org/r/20261215-drm-err-shrink-v1-1-5a985ef13379@gmail.com
-- sashiko v1: https://sashiko.dev/#/patchset/20261215-drm-err-shrink-v1-1-5a985ef13379%40gmail.com
----
- drivers/gpu/drm/drm_print.c | 38 +++++++++++++++-----
- include/drm/drm_print.h     | 86 ++++++++++++++++++++++++++++++++++-----------
- 2 files changed, 94 insertions(+), 30 deletions(-)
+- Split out patches 15-25 of v1, patches 1-14 were applied
+- Made the error handling consistent in the driver patches (Luca)
+- Link to v1: https://patch.msgid.link/20261026-drm-panel-funcs-v1-0-5e3070a3478f@oss.qualcomm.com
 
-diff --git a/drivers/gpu/drm/drm_print.c b/drivers/gpu/drm/drm_print.c
-index 86cef1a37678..23907fbaddb9 100644
---- a/drivers/gpu/drm/drm_print.c
-+++ b/drivers/gpu/drm/drm_print.c
-@@ -187,24 +187,26 @@ static void __drm_dev_vprintk(const struct device *dev, const char *level,
- 			      struct va_format *vaf)
- {
- 	const char *prefix_pad = prefix ? " " : "";
-+	const char *err_prefix = (level && level[0] == KERN_SOH_ASCII &&
-+				  level[1] == '3') ? "*ERROR* " : "";
- 
- 	if (!prefix)
- 		prefix = "";
- 
- 	if (dev) {
- 		if (origin)
--			dev_printk(level, dev, "[" DRM_NAME ":%ps]%s%s %pV",
--				   origin, prefix_pad, prefix, vaf);
-+			dev_printk(level, dev, "[" DRM_NAME ":%ps]%s%s %s%pV",
-+				   origin, prefix_pad, prefix, err_prefix, vaf);
- 		else
--			dev_printk(level, dev, "[" DRM_NAME "]%s%s %pV",
--				   prefix_pad, prefix, vaf);
-+			dev_printk(level, dev, "[" DRM_NAME "]%s%s %s%pV",
-+				   prefix_pad, prefix, err_prefix, vaf);
- 	} else {
- 		if (origin)
--			printk("%s" "[" DRM_NAME ":%ps]%s%s %pV",
--			       level, origin, prefix_pad, prefix, vaf);
-+			printk("%s" "[" DRM_NAME ":%ps]%s%s %s%pV",
-+			       level, origin, prefix_pad, prefix, err_prefix, vaf);
- 		else
--			printk("%s" "[" DRM_NAME "]%s%s %pV",
--			       level, prefix_pad, prefix, vaf);
-+			printk("%s" "[" DRM_NAME "]%s%s %s%pV",
-+			       level, prefix_pad, prefix, err_prefix, vaf);
- 	}
- }
- 
-@@ -331,6 +333,24 @@ void drm_dev_printk(const struct device *dev, const char *level,
- }
- EXPORT_SYMBOL(drm_dev_printk);
- 
-+#ifdef CONFIG_PRINTK
-+void __cold __drm_dev_printk(const struct device *dev, const char *level,
-+			     const char *format, ...)
-+{
-+	struct va_format vaf;
-+	va_list args;
-+
-+	va_start(args, format);
-+	vaf.fmt = format;
-+	vaf.va = &args;
-+
-+	__drm_dev_vprintk(dev, level, NULL, NULL, &vaf);
-+
-+	va_end(args);
-+}
-+EXPORT_SYMBOL(__drm_dev_printk);
-+#endif
-+
- void __drm_dev_dbg(struct _ddebug *desc, const struct device *dev,
- 		   enum drm_debug_category category, const char *format, ...)
- {
-@@ -360,7 +380,7 @@ void __drm_err(const char *format, ...)
- 	vaf.fmt = format;
- 	vaf.va = &args;
- 
--	__drm_dev_vprintk(NULL, KERN_ERR, __builtin_return_address(0), "*ERROR*", &vaf);
-+	__drm_dev_vprintk(NULL, KERN_ERR, __builtin_return_address(0), NULL, &vaf);
- 
- 	va_end(args);
- }
-diff --git a/include/drm/drm_print.h b/include/drm/drm_print.h
-index 0805903c093b..b0cd801628bb 100644
---- a/include/drm/drm_print.h
-+++ b/include/drm/drm_print.h
-@@ -507,6 +507,17 @@ static inline struct drm_printer drm_line_printer(struct drm_printer *p,
- __printf(3, 4)
- void drm_dev_printk(const struct device *dev, const char *level,
- 		    const char *format, ...);
-+#ifdef CONFIG_PRINTK
-+__printf(3, 4) __cold
-+void __drm_dev_printk(const struct device *dev, const char *level,
-+		      const char *format, ...);
-+#else
-+static inline __printf(3, 4)
-+void __drm_dev_printk(const struct device *dev, const char *level,
-+		      const char *format, ...)
-+{
-+}
-+#endif
- struct _ddebug;
- __printf(4, 5)
- void __drm_dev_dbg(struct _ddebug *desc, const struct device *dev,
-@@ -521,7 +532,7 @@ void __drm_dev_dbg(struct _ddebug *desc, const struct device *dev,
-  * @fmt: printf() like format string.
-  */
- #define DRM_DEV_ERROR(dev, fmt, ...)					\
--	drm_dev_printk(dev, KERN_ERR, "*ERROR* " fmt, ##__VA_ARGS__)
-+	drm_dev_printk(dev, KERN_ERR, fmt, ##__VA_ARGS__)
- 
- /**
-  * DRM_DEV_ERROR_RATELIMITED() - Rate limited error output.
-@@ -611,41 +622,74 @@ static inline struct device *__drm_to_dev(const struct drm_device *drm)
- }
- 
- /* Helper for struct drm_device based logging. */
--#define __drm_printk(drm, level, type, fmt, ...)			\
--	dev_##level##type(__drm_to_dev(drm), "[drm] " fmt, ##__VA_ARGS__)
-+#define __drm_printk(drm, level, fmt, ...)				\
-+({									\
-+	printk_index_subsys_emit("%s %s: [" DRM_NAME "] ",		\
-+				 KERN_##level, fmt);			\
-+	__drm_dev_printk(__drm_to_dev(drm), KERN_##level, fmt,		\
-+			 ##__VA_ARGS__);				\
-+})
- 
-+#define drm_info(drm, fmt, ...)						\
-+	__drm_printk((drm), INFO, fmt, ##__VA_ARGS__)
- 
--#define drm_info(drm, fmt, ...)					\
--	__drm_printk((drm), info,, fmt, ##__VA_ARGS__)
-+#define drm_notice(drm, fmt, ...)					\
-+	__drm_printk((drm), NOTICE, fmt, ##__VA_ARGS__)
- 
--#define drm_notice(drm, fmt, ...)				\
--	__drm_printk((drm), notice,, fmt, ##__VA_ARGS__)
-+#define drm_warn(drm, fmt, ...)						\
-+	__drm_printk((drm), WARNING, fmt, ##__VA_ARGS__)
- 
--#define drm_warn(drm, fmt, ...)					\
--	__drm_printk((drm), warn,, fmt, ##__VA_ARGS__)
-+#define drm_err(drm, fmt, ...)						\
-+	__drm_printk((drm), ERR, fmt, ##__VA_ARGS__)
- 
--#define drm_err(drm, fmt, ...)					\
--	__drm_printk((drm), err,, "*ERROR* " fmt, ##__VA_ARGS__)
- 
-+#ifdef CONFIG_PRINTK
-+#define __drm_printk_once(drm, level, fmt, ...)				\
-+({									\
-+	static bool __print_once __read_mostly;				\
-+	if (!__print_once) {						\
-+		__print_once = true;					\
-+		__drm_printk(drm, level, fmt, ##__VA_ARGS__);		\
-+	}								\
-+})
-+#else
-+#define __drm_printk_once(drm, level, fmt, ...)				\
-+	__drm_printk(drm, level, fmt, ##__VA_ARGS__)
-+#endif
-+
-+#define drm_info_once(drm, fmt, ...)					\
-+	__drm_printk_once((drm), INFO, fmt, ##__VA_ARGS__)
- 
--#define drm_info_once(drm, fmt, ...)				\
--	__drm_printk((drm), info, _once, fmt, ##__VA_ARGS__)
-+#define drm_notice_once(drm, fmt, ...)					\
-+	__drm_printk_once((drm), NOTICE, fmt, ##__VA_ARGS__)
- 
--#define drm_notice_once(drm, fmt, ...)				\
--	__drm_printk((drm), notice, _once, fmt, ##__VA_ARGS__)
-+#define drm_warn_once(drm, fmt, ...)					\
-+	__drm_printk_once((drm), WARNING, fmt, ##__VA_ARGS__)
- 
--#define drm_warn_once(drm, fmt, ...)				\
--	__drm_printk((drm), warn, _once, fmt, ##__VA_ARGS__)
-+#define drm_err_once(drm, fmt, ...)					\
-+	__drm_printk_once((drm), ERR, fmt, ##__VA_ARGS__)
- 
--#define drm_err_once(drm, fmt, ...)				\
--	__drm_printk((drm), err, _once, "*ERROR* " fmt, ##__VA_ARGS__)
- 
-+#ifdef CONFIG_PRINTK
-+#define __drm_printk_ratelimited(drm, level, fmt, ...)			\
-+({									\
-+	static DEFINE_RATELIMIT_STATE(_rs,				\
-+				      DEFAULT_RATELIMIT_INTERVAL,	\
-+				      DEFAULT_RATELIMIT_BURST);		\
-+									\
-+	if (__ratelimit(&_rs))						\
-+		__drm_printk(drm, level, fmt, ##__VA_ARGS__);		\
-+})
-+#else
-+#define __drm_printk_ratelimited(drm, level, fmt, ...)			\
-+	__drm_printk(drm, level, fmt, ##__VA_ARGS__)
-+#endif
- 
- #define drm_err_ratelimited(drm, fmt, ...)				\
--	__drm_printk((drm), err, _ratelimited, "*ERROR* " fmt, ##__VA_ARGS__)
-+	__drm_printk_ratelimited((drm), ERR, fmt, ##__VA_ARGS__)
- 
- #define drm_warn_ratelimited(drm, fmt, ...)				\
--	__drm_printk((drm), warn, _ratelimited, fmt, ##__VA_ARGS__)
-+	__drm_printk_ratelimited((drm), WARNING, fmt, ##__VA_ARGS__)
- 
- 
- #define drm_dbg_core(drm, fmt, ...)					\
+To: Andrzej Hajda <andrzej.hajda@intel.com>
+To: Neil Armstrong <neil.armstrong@linaro.org>
+To: Robert Foss <rfoss@kernel.org>
+To: Laurent Pinchart <Laurent.pinchart@ideasonboard.com>
+To: Jonas Karlman <jonas@kwiboo.se>
+To: Jernej Skrabec <jernej.skrabec@gmail.com>
+To: Luca Ceresoli <luca.ceresoli@bootlin.com>
+To: Maarten Lankhorst <maarten.lankhorst@linux.intel.com>
+To: Maxime Ripard <mripard@kernel.org>
+To: Thomas Zimmermann <tzimmermann@suse.de>
+To: David Airlie <airlied@gmail.com>
+To: Simona Vetter <simona@ffwll.ch>
+To: Inki Dae <inki.dae@samsung.com>
+To: Seung-Woo Kim <sw0312.kim@samsung.com>
+To: Kyungmin Park <kyungmin.park@samsung.com>
+To: Krzysztof Kozlowski <krzk@kernel.org>
+To: Peter Griffin <peter.griffin@linaro.org>
+To: Alim Akhtar <alim.akhtar@samsung.com>
+To: Stefan Agner <stefan@agner.ch>
+To: Alison Wang <alison.wang@nxp.com>
+To: Paul Kocialkowski <paulk@sys-base.io>
+To: Yannick Fertre <yannick.fertre@foss.st.com>
+To: Raphael Gallais-Pou <raphael.gallais-pou@foss.st.com>
+To: Philippe Cornu <philippe.cornu@foss.st.com>
+To: Maxime Coquelin <mcoquelin.stm32@gmail.com>
+To: Alexandre Torgue <alexandre.torgue@foss.st.com>
+To: Chen-Yu Tsai <wens@kernel.org>
+To: Samuel Holland <samuel@sholland.org>
+To: Thierry Reding <thierry.reding@kernel.org>
+To: Mikko Perttunen <mperttunen@nvidia.com>
+To: Jonathan Hunter <jonathanh@nvidia.com>
+To: Jessica Zhang <jesszhan0024@gmail.com>
+To: Douglas Anderson <dianders@chromium.org>
+To: Ondrej Jirman <megi@xff.cz>
+To: Javier Martinez Canillas <javierm@redhat.com>
+To: Igor Reznichenko <igor@reznichenko.net>
+To: Michael Walle <mwalle@kernel.org>
+To: Dario Binacchi <dario.binacchi@amarulasolutions.com>
+To: Jagan Teki <jagan@edgeble.ai>
+To: Jianhua Lu <lujianhua000@gmail.com>
+To: Guido Günther <agx@sigxcpu.org>
+To: Purism Kernel Team <kernel@puri.sm>
+Cc: dri-devel@lists.freedesktop.org
+Cc: linux-kernel@vger.kernel.org
+Cc: linux-arm-kernel@lists.infradead.org
+Cc: linux-samsung-soc@vger.kernel.org
+Cc: linux-stm32@st-md-mailman.stormreply.com
+Cc: linux-sunxi@lists.linux.dev
+Cc: linux-tegra@vger.kernel.org
+Cc: Romain TISSERAND <romain.tisserand@gmail.com>
 
 ---
-base-commit: a7adef83e9f82291b13f1fa9b6effbb06c2d925d
-change-id: 20261215-drm-err-shrink-cc08d75a433c
+Dmitry Baryshkov (11):
+      drm/bridge: anx6345: set the panel orientation on the connector
+      drm/exynos: dpi: set the panel orientation on the connector
+      drm/fsl-dcu: set the panel orientation on the connector
+      drm/logicvc: set the panel orientation on the connector
+      drm/stm: lvds: set the panel orientation on the connector
+      drm/sun4i: set the panel orientation on the connector
+      drm/tegra: sor: set the panel orientation on the connector
+      drm/panel: drop the orientation workaround from get_modes()
+      drm/panel: read the panel orientation in the core
+      drm/panel: use the orientation from the panel core
+      drm/panel: remove the get_orientation() callback
+
+ drivers/gpu/drm/bridge/analogix/analogix-anx6345.c |  7 ++++++
+ drivers/gpu/drm/drm_connector.c                    |  8 +++----
+ drivers/gpu/drm/drm_panel.c                        |  9 ++++++++
+ drivers/gpu/drm/exynos/exynos_drm_dpi.c            |  7 ++++++
+ drivers/gpu/drm/fsl-dcu/fsl_dcu_drm_rgb.c          |  7 ++++++
+ drivers/gpu/drm/logicvc/logicvc_interface.c        |  7 ++++++
+ drivers/gpu/drm/panel/panel-anbernic-td4310.c      | 14 -----------
+ .../gpu/drm/panel/panel-boe-th101mb31ig002-28a.c   | 25 --------------------
+ drivers/gpu/drm/panel/panel-boe-tv101wum-nl6.c     | 22 ------------------
+ drivers/gpu/drm/panel/panel-chipone-icna35xx.c     | 16 -------------
+ drivers/gpu/drm/panel/panel-chipwealth-ch13726a.c  | 16 -------------
+ drivers/gpu/drm/panel/panel-edp.c                  | 22 ------------------
+ drivers/gpu/drm/panel/panel-elida-kd35t133.c       | 16 -------------
+ drivers/gpu/drm/panel/panel-focaltech-ota7290b.c   | 17 --------------
+ drivers/gpu/drm/panel/panel-himax-hx83102.c        | 14 -----------
+ drivers/gpu/drm/panel/panel-himax-hx8394.c         | 16 -------------
+ drivers/gpu/drm/panel/panel-ilitek-ili7836a.c      | 16 -------------
+ drivers/gpu/drm/panel/panel-ilitek-ili9488.c       | 14 -----------
+ drivers/gpu/drm/panel/panel-ilitek-ili9806e-dsi.c  | 14 -----------
+ drivers/gpu/drm/panel/panel-ilitek-ili9881c.c      | 27 ++--------------------
+ drivers/gpu/drm/panel/panel-ilitek-ili9882t.c      | 16 -------------
+ drivers/gpu/drm/panel/panel-jadard-jd9365da-h3.c   | 13 -----------
+ drivers/gpu/drm/panel/panel-lvds.c                 | 21 -----------------
+ drivers/gpu/drm/panel/panel-novatek-nt36523.c      | 16 -------------
+ drivers/gpu/drm/panel/panel-novatek-nt36850.c      | 15 ------------
+ drivers/gpu/drm/panel/panel-renesas-r63419.c       | 17 --------------
+ drivers/gpu/drm/panel/panel-simple.c               | 21 -----------------
+ drivers/gpu/drm/panel/panel-sitronix-st7701.c      | 20 ----------------
+ drivers/gpu/drm/panel/panel-sitronix-st7703.c      | 14 -----------
+ drivers/gpu/drm/panel/panel-sitronix-st7789v.c     | 20 ----------------
+ drivers/gpu/drm/panel/panel-visionox-vtdr6130.c    | 16 -------------
+ drivers/gpu/drm/stm/lvds.c                         |  6 +++++
+ drivers/gpu/drm/sun4i/sun4i_lvds.c                 |  7 ++++++
+ drivers/gpu/drm/sun4i/sun4i_rgb.c                  |  7 ++++++
+ drivers/gpu/drm/tegra/sor.c                        |  7 ++++++
+ include/drm/drm_panel.h                            | 19 +++++++--------
+ 36 files changed, 80 insertions(+), 449 deletions(-)
+---
+base-commit: e46572d1a0d23f5444252492b6a6e7de6c699edc
+change-id: 20261216-drm-panel-orientation-d5d2a1e7a8e9
 
 Best regards,
--- 
-Jim Cromie <jim.cromie@gmail.com>
+--  
+With best wishes
+Dmitry
 
