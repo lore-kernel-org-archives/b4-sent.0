@@ -1,11 +1,11 @@
 From: MiaoMing Chen <miaomingc@proton.me>
-Date: Thu, 17 Dec 2026 01:36:34 +0800
-Subject: [PATCH net 1/2] ipv6: match only unicast routes in
- addrconf_get_prefix_route()
+Date: Thu, 17 Dec 2026 01:36:35 +0800
+Subject: [PATCH net 2/2] selftests: net: check IPv6 prefix route selection
+ in fib_tests.sh
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261217-fix-ipv6-prefix-route-type-v1-1-069e2edcc502@proton.me>
+Message-Id: <20261217-fix-ipv6-prefix-route-type-v1-2-069e2edcc502@proton.me>
 References: <20261217-fix-ipv6-prefix-route-type-v1-0-069e2edcc502@proton.me>
 In-Reply-To: <20261217-fix-ipv6-prefix-route-type-v1-0-069e2edcc502@proton.me>
 To: David Ahern <dsahern@kernel.org>, Ido Schimmel <idosch@nvidia.com>, 
@@ -14,73 +14,138 @@ To: David Ahern <dsahern@kernel.org>, Ido Schimmel <idosch@nvidia.com>,
  Willem de Bruijn <willemb@google.com>, Simon Horman <horms@kernel.org>, 
  Shuah Khan <shuah@kernel.org>
 Cc: David Ahern <dsahern@gmail.com>, netdev@vger.kernel.org, 
- linux-kselftest@vger.kernel.org, MiaoMing Chen <miaomingc@proton.me>, 
- stable@vger.kernel.org
+ linux-kselftest@vger.kernel.org, MiaoMing Chen <miaomingc@proton.me>
 X-Mailer: b4 0.15.2
-X-Developer-Signature: v=1; a=openpgp-sha256; l=2147; i=miaomingc@proton.me;
- h=from:subject:message-id; bh=K8b1pMgRugyNJm3tHwnHINCRWyRlCdDTU3bxEIGKwTM=;
- b=owGbwMvMwCV2o5rjz5/PbDsYT6slMWQrnVGeOOdZyMrsowva2yTPeE9xuzJNWcRsjVfyhN3FX
- zYtP796QcdEFgYxLgZLMUWW58/Wtqd1ZW+L2e1SBjOHlQlkiLRIAwMQsDDw5SbmlRrpGOmZahvq
- GQIZOkYMXJwCMNXyzYwMcxadSvXWkedwnsvrHXnGepPwocMCVvbaXL+O/36x91n4Wob/EeI6J/p
- TCnkuT58s3FMSyKyqtU7MMZ5fUJW5SOlH6xpGAA==
+X-Developer-Signature: v=1; a=openpgp-sha256; l=4680; i=miaomingc@proton.me;
+ h=from:subject:message-id; bh=QSWR7ORBbNUvU3ATX1lQtVEy0B7qEJE9P7xCDlD8ZcU=;
+ b=owGbwMvMwCV2o5rjz5/PbDsYT6slMWQrnVE5nX+i6+DaeO9Nx0MedzZOzt/SJvlLM8vws1QcT
+ 8tL+4qSjoksDGJcDJZiiizPn61tT+vK3haz26UMZg4rE8gQaZEGBiBgYeDLTcwrNdIx0jPVNtQz
+ BDJ0jBi4OAVgqtOUGH4xfXkTtOimf5+TUHhCf+uia3Hv9S4Gb/yz45GnkYf/lGXHGP57tPcu/9a
+ 6//1Ps2zb88fa7tfyMugvOLJ382qvOYuSogW5AA==
 X-Developer-Key: i=miaomingc@proton.me; a=openpgp;
  fpr=1FED23DDE64C59FA8A4433877AECF455131801AB
 X-Endpoint-Received: by B4 Relay for miaomingc@proton.me/default with auth_id=1901
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-Investigating Magic DNS timeouts in Rayfish revealed that assigning
-the same IPv6 /128 to a TUN device twice removed its local route.
-The address stays configured but incoming packets no longer get
-delivered locally.
+Check that replacing a /128 preserves local delivery and that setting
+noprefixroute removes only the unicast route. Also delete a peer
+whose address matches a subnet-router anycast address and check that
+the anycast route survives while the peer route disappears.
 
-On a kernel with CONFIG_IPV6_MULTIPLE_TABLES disabled, reproduce
-this in a fresh network namespace with:
+Run on a dummy device and, when available, a device in a VRF so the
+routes share a table even on kernels with multiple IPv6 tables.
 
-  ip link set lo up
-  ip link add d0 type dummy
-  ip link set d0 up
-  ip -6 addr replace 2001:db8::1/128 dev d0 nodad
-  ip -6 addr replace 2001:db8::1/128 dev d0 nodad
-  ip -6 route get 2001:db8::1 from 2001:db8::2 iif d0
+Before the fix, five checks failed on both the single-table kernel
+and the VRF device. All six checks passed in each of the three
+setups after the fix. Codex assisted with writing and running the test.
 
-The lookup selects d0. The local and prefix routes share a table
-and, since the commit below, a device. The local route comes first
-with metric zero. modify_prefix_route() mistakes it for the prefix
-route and deletes it when comparing it with the default metric of
-256. A VRF puts both routes in the same table too.
-
-The same lookup can delete a subnet-router anycast route when
-removing a peer. Skip non-unicast entries so the search can reach
-the route type installed by addrconf_prefix_route().
-
-Reproduced in QEMU/KVM on unmodified kernels without fault injection.
-With the fix, the lookup returns a local route. The new fib_tests.sh
-prefix route test and the address metric test passed with single and
-multiple tables, including the VRF cases in the new test. Codex
-assisted with analysis, implementation and testing.
-
-Fixes: 4832c30d5458 ("net: ipv6: put host and anycast routes on device with address")
-Link: https://github.com/rayfish/rayfish/pull/309
-Cc: stable@vger.kernel.org
 Signed-off-by: MiaoMing Chen <miaomingc@proton.me>
 ---
- net/ipv6/addrconf.c | 3 +++
- 1 file changed, 3 insertions(+)
+ tools/testing/selftests/net/fib_tests.sh | 77 ++++++++++++++++++++++++++++++--
+ 1 file changed, 74 insertions(+), 3 deletions(-)
 
-diff --git a/net/ipv6/addrconf.c b/net/ipv6/addrconf.c
-index 656bf1ea26da..84108d48537c 100644
---- a/net/ipv6/addrconf.c
-+++ b/net/ipv6/addrconf.c
-@@ -2546,6 +2546,9 @@ static struct fib6_info *addrconf_get_prefix_route(const struct in6_addr *pfx,
- 		goto out;
+diff --git a/tools/testing/selftests/net/fib_tests.sh b/tools/testing/selftests/net/fib_tests.sh
+index e211ea5a945e..a9ffb68d6fb9 100755
+--- a/tools/testing/selftests/net/fib_tests.sh
++++ b/tools/testing/selftests/net/fib_tests.sh
+@@ -8,9 +8,9 @@ ret=0
  
- 	for_each_fib6_node_rt_rcu(fn) {
-+		if (rt->fib6_type != RTN_UNICAST)
-+			continue;
+ # all tests in this script. Can be overridden with -t option
+ TESTS="unregister down carrier nexthop suppress ipv6_notify ipv4_notify \
+-       ipv6_rt ipv4_rt ipv6_addr_metric ipv4_addr_metric ipv6_route_metrics \
+-       ipv4_route_metrics ipv4_route_v6_gw rp_filter ipv4_del_addr \
+-       ipv6_del_addr ipv4_mangle ipv6_mangle ipv4_bcast_neigh fib6_gc_test \
++       ipv6_rt ipv4_rt ipv6_addr_metric ipv4_addr_metric ipv6_prefix_route \
++       ipv6_route_metrics ipv4_route_metrics ipv4_route_v6_gw rp_filter \
++       ipv4_del_addr ipv6_del_addr ipv4_mangle ipv6_mangle ipv4_bcast_neigh fib6_gc_test \
+        ipv4_mpath_list ipv6_mpath_list ipv4_mpath_balance ipv6_mpath_balance \
+        ipv4_mpath_balance_preferred ipv4_mpath_oif ipv4_mpath_oif_nh \
+        ipv4_mpath_oif_vrf ipv6_mpath_oif ipv6_mpath_oif_nh ipv6_mpath_oif_vrf \
+@@ -1477,6 +1477,76 @@ ipv6_addr_metric_test()
+ 	cleanup
+ }
+ 
++ipv6_prefix_route_check()
++{
++	local dev=$1
++	local addr=2001:db8:101::1
++	local peer=2001:db8:102::
++	local routes="$IP -6 route show table all dev $dev"
++	local out
 +
- 		/* prefix routes only use builtin fib6_nh */
- 		if (rt->nh)
- 			continue;
++	set -e
++	$IP -6 addr add $addr/128 dev $dev nodad
++	$routes type local exact $addr/128 | grep -q .
++	$routes type unicast exact $addr/128 | grep -q .
++	$IP -6 addr replace $addr/128 dev $dev nodad
++	set +e
++
++	$routes type local exact $addr/128 | grep -q .
++	log_test $? 0 "$dev: replace preserves the local route"
++	$routes type unicast exact $addr/128 | grep -q .
++	log_test $? 0 "$dev: replace preserves the prefix route"
++
++	addr=2001:db8:101::2
++	set -e
++	$IP -6 addr add $addr/128 dev $dev nodad
++	$routes type local exact $addr/128 | grep -q .
++	$routes type unicast exact $addr/128 | grep -q .
++	$IP -6 addr replace $addr/128 dev $dev nodad noprefixroute
++	set +e
++
++	$routes type local exact $addr/128 | grep -q .
++	log_test $? 0 "$dev: noprefixroute preserves the local route"
++	out=$($routes type unicast exact $addr/128) && [ -z "$out" ]
++	log_test $? 0 "$dev: noprefixroute removes the prefix route"
++
++	# Forwarding is enabled by setup(). Adding a /64 creates a
++	# subnet-router anycast route that can coincide with a peer route.
++	set -e
++	$IP -6 addr add 2001:db8:102::1/64 dev $dev nodad
++	$IP -6 addr add 2001:db8:103::1 peer $peer/128 dev $dev nodad
++	$routes type anycast exact $peer/128 | grep -q .
++	$routes type unicast exact $peer/128 | grep -q .
++	$IP -6 addr del 2001:db8:103::1 peer $peer/128 dev $dev
++	set +e
++
++	$routes type anycast exact $peer/128 | grep -q .
++	log_test $? 0 "$dev: deleting a peer preserves the anycast route"
++	out=$($routes type unicast exact $peer/128) && [ -z "$out" ]
++	log_test $? 0 "$dev: deleting a peer removes the unicast route"
++}
++
++ipv6_prefix_route_test()
++{
++	echo
++	echo "IPv6 prefix route type tests"
++
++	setup
++	ipv6_prefix_route_check dummy0
++
++	# A VRF puts host and prefix routes in the same table even with
++	# CONFIG_IPV6_MULTIPLE_TABLES enabled.
++	if $IP link add red up type vrf table 101 2>/dev/null; then
++		set -e
++		$IP link add dummy1 up master red type dummy
++		set +e
++		ipv6_prefix_route_check dummy1
++	else
++		echo "SKIP: Could not add a VRF device."
++	fi
++	cleanup
++}
++
+ ipv6_route_metrics_test()
+ {
+ 	local rc
+@@ -3343,6 +3413,7 @@ do
+ 	ipv6_route_test|ipv6_rt)	ipv6_route_test;;
+ 	ipv4_route_test|ipv4_rt)	ipv4_route_test;;
+ 	ipv6_addr_metric)		ipv6_addr_metric_test;;
++	ipv6_prefix_route)		ipv6_prefix_route_test;;
+ 	ipv4_addr_metric)		ipv4_addr_metric_test;;
+ 	ipv4_del_addr)			ipv4_del_addr_test;;
+ 	ipv6_del_addr)			ipv6_del_addr_test;;
 
 -- 
 2.56.1
