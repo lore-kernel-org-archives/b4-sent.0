@@ -1,157 +1,92 @@
-From: Jim Cromie <jim.cromie@gmail.com>
-Date: Wed, 16 Dec 2026 12:47:22 -0700
-Subject: [PATCH v2 2/2] drm/print,dyndbg: restore __drm_debug to uint from
- ulong
+From: Zijie Zhao <zzjas98@gmail.com>
+Date: Wed, 16 Dec 2026 14:03:30 -0600
+Subject: [PATCH net v2] net: mvpp2: don't arm stats_work from ethtool
+ get_stats on a down port
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261216-drm-print-rd-mostly-v2-2-64906b347d03@gmail.com>
-References: <20261216-drm-print-rd-mostly-v2-0-64906b347d03@gmail.com>
-In-Reply-To: <20261216-drm-print-rd-mostly-v2-0-64906b347d03@gmail.com>
-To: Maarten Lankhorst <maarten.lankhorst@linux.intel.com>, 
- Maxime Ripard <mripard@kernel.org>, Thomas Zimmermann <tzimmermann@suse.de>, 
- David Airlie <airlied@gmail.com>, Simona Vetter <simona@ffwll.ch>, 
- Jason Baron <jbaron@akamai.com>, Andrew Morton <akpm@linux-foundation.org>, 
- Greg Kroah-Hartman <gregkh@linuxfoundation.org>
-Cc: dri-devel@lists.freedesktop.org, linux-kernel@vger.kernel.org, 
- Jim Cromie <jim.cromie@gmail.com>
-X-Mailer: b4 0.14.3
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1797450442; l=5086;
- i=jim.cromie@gmail.com; s=20260203; h=from:subject:message-id;
- bh=eas3Enj72cy5HyxvJIJLFk8ksG6u9MHGL2Mg4irO398=;
- b=gwhpDGKpItVFWiuKfRWnsHs3ORZwYwTiG2EUWL4aSLZXnqRi9hRJnjJx5QdrWUWSozx396+lt
- NLkDU/6ZMoYCyZPA2vcSodG/lJ2/NXrsx05GJcO3vSbauTP33Gh2lG9
-X-Developer-Key: i=jim.cromie@gmail.com; a=ed25519;
- pk=C6E5ODlPQo7ZBynATXH9wg7K6HxP0pIXyf4s38Qw0XE=
-X-Endpoint-Received: by B4 Relay for jim.cromie@gmail.com/20260203 with auth_id=958
+Message-Id: <20261216-kbug-l2870-v2-1-6b497121cb77@gmail.com>
+X-B4-Tracking: v=1; b=H4sIAJHuImsC/22NzQ6CMBCEX4Xs2Zr+qBBPvofhULoLrAI1LRAN4
+ d0tePU4k2++WSBSYIpwzRYINHNkP6SgDxm41g4NCcaUQUt9UVqdxbOaGtHpIpfCGSRUpkBjEdL
+ gFajm9y67w0AjlL8yTtWD3LhpNqzlOPrw2S9ntcP/7LMSStR57lBKe6ok3precnd0vodyXdcv2
+ 56XO7sAAAA=
+X-Change-ID: 20261215-kbug-l2870-c3ded138d3ad
+To: Marcin Wojtas <marcin.s.wojtas@gmail.com>, 
+ Russell King <linux@armlinux.org.uk>
+Cc: Andrew Lunn <andrew+netdev@lunn.ch>, 
+ "David S. Miller" <davem@davemloft.net>, Eric Dumazet <edumazet@kernel.org>, 
+ Jakub Kicinski <kuba@kernel.org>, Paolo Abeni <pabeni@redhat.com>, 
+ Miquel Raynal <miquel.raynal@bootlin.com>, netdev@vger.kernel.org, 
+ Zijie Zhao <zzjas98@gmail.com>
+X-Mailer: b4 0.16.0
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1797451410; l=2461;
+ i=zzjas98@gmail.com; s=20261209; h=from:subject:message-id;
+ bh=cD25ngOxA+o+BCDNBtWXTcmPkCrG7TkZxk24v+cswUk=;
+ b=QqcmBdgTjlOMChl5dbp6jieouIa2TWLnfw4NA7NXAa+YgBSSzaQlT6TrL/w7AxHYl6wFqnWgy
+ 4uhOO/Nil5dA/H8byQMK2/STSYpPIG0b5XKbGICftccGUm908/0obqs
+X-Developer-Key: i=zzjas98@gmail.com; a=ed25519;
+ pk=HjBxYGLAafapgD/ZkFAPuZPQft4Em3KsG+24pbfhdm4=
+X-Endpoint-Received: by B4 Relay for zzjas98@gmail.com/20261209 with auth_id=1816
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-Restore __drm_debug and struct ddebug_class_param.bits to uint from
-ulong; 64 flags is more than we will ever need, and is not effectively
-usable with the interface:
+mvpp2_ethtool_get_stats() goes through mvpp2_gather_hw_statistics(),
+which re-arms the self-rearming stats_work, even when the interface is
+down. Only mvpp2_stop() cancels the work, so it keeps polling the
+counters every second, and removing the device frees the port with the
+work still pending, leading to a use-after-free.
 
-  # 64 bits would be unwieldy here
-  echo 0x12345678 > /sys/module/drm/parameters/debug
+Only re-arm the work when the interface is running; otherwise just
+read the counters under gather_stats_lock.
 
-drm_debug_bitmap.bits points at extern __drm_debug so dyndbg updates
-it as shared state for drm_debug_enabled() and other ad-hoc debug
-checks outside classmaps' remit. That pointer coupling requires
-__drm_debug, module_param_named(..., uint), and
-ddebug_class_param.bits to change together in one commit.
+Found by a static analysis tool.
 
-Accordingly, update lib/dynamic_debug.c to pass the local unsigned
-long `old_bits` to ddebug_apply_class_bitmap() (which uses
-test_bit()), format with 0x%x in param_get_dyndbg_classes(), and
-shrink DD_SYS_WRAP's backing variable in lib/test_dynamic_debug.c to
-unsigned int.
-
-Fixes: b9400852c080 ("dyndbg: add drm.debug style (drm/parameters/debug) bitmap support")
-Fixes: f158936b60a7 ("drm: POC drm on dyndbg - use in core, 2 helpers, 3 drivers.")
-Signed-off-by: Jim Cromie <jim.cromie@gmail.com>
+Fixes: e5c500eb298a ("net: mvpp2: fix GOP statistics loop start and stop conditions")
+Suggested-by: Miquel Raynal <miquel.raynal@bootlin.com>
+Signed-off-by: Zijie Zhao <zzjas98@gmail.com>
 ---
- drivers/gpu/drm/drm_print.c   | 4 ++--
- include/drm/drm_print.h       | 2 +-
- include/linux/dynamic_debug.h | 2 +-
- lib/dynamic_debug.c           | 8 +++++---
- lib/test_dynamic_debug.c      | 2 +-
- 5 files changed, 10 insertions(+), 8 deletions(-)
+Changes in v2:
+- Fix the root cause in mvpp2_ethtool_get_stats() instead of cancelling the work on remove (Miquel Raynal)
+- v1: https://lore.kernel.org/all/20261215-kbug-l2870-v1-1-f77cd00a4b0d@gmail.com/
 
-diff --git a/drivers/gpu/drm/drm_print.c b/drivers/gpu/drm/drm_print.c
-index 50cdeb1b15e2..2e7685849f44 100644
---- a/drivers/gpu/drm/drm_print.c
-+++ b/drivers/gpu/drm/drm_print.c
-@@ -40,7 +40,7 @@
-  * __drm_debug: Enable debug output.
-  * Bitmask of DRM_UT_x. See include/drm/drm_print.h for details.
-  */
--unsigned long __drm_debug __read_mostly;
-+unsigned int __drm_debug __read_mostly;
- EXPORT_SYMBOL(__drm_debug);
- 
- MODULE_PARM_DESC(debug, "Enable debug output, where each bit enables a debug category.\n"
-@@ -56,7 +56,7 @@ MODULE_PARM_DESC(debug, "Enable debug output, where each bit enables a debug cat
- "\t\tBit 9 (0x200) will enable DRMRES messages (managed resources code)");
- 
- #if !defined(CONFIG_DRM_USE_DYNAMIC_DEBUG)
--module_param_named(debug, __drm_debug, ulong, 0600);
-+module_param_named(debug, __drm_debug, uint, 0600);
- #else
- /* classnames must match vals of enum drm_debug_category */
- DECLARE_DYNDBG_CLASSMAP(drm_debug_classes, DD_CLASS_TYPE_DISJOINT_BITS, 0,
-diff --git a/include/drm/drm_print.h b/include/drm/drm_print.h
-index 0805903c093b..d3c302a770e9 100644
---- a/include/drm/drm_print.h
-+++ b/include/drm/drm_print.h
-@@ -39,7 +39,7 @@ struct drm_device;
- struct seq_file;
- 
- /* Do *not* use outside of drm_print.[ch]! */
--extern unsigned long __drm_debug;
-+extern unsigned int __drm_debug;
- 
- /**
-  * DOC: print
-diff --git a/include/linux/dynamic_debug.h b/include/linux/dynamic_debug.h
-index 05743900a116..dc21e3a8e86f 100644
---- a/include/linux/dynamic_debug.h
-+++ b/include/linux/dynamic_debug.h
-@@ -124,7 +124,7 @@ struct _ddebug_info {
- 
- struct ddebug_class_param {
- 	union {
--		unsigned long *bits;
-+		unsigned int *bits;
- 		unsigned int *lvl;
- 	};
- 	char flags[8];
-diff --git a/lib/dynamic_debug.c b/lib/dynamic_debug.c
-index 18a71a9108d3..644f87d6969c 100644
---- a/lib/dynamic_debug.c
-+++ b/lib/dynamic_debug.c
-@@ -681,8 +681,9 @@ static int param_set_dyndbg_classnames(const char *instr, const struct kernel_pa
- 				continue;
- 			}
- 			curr_bits ^= BIT(cls_id);
--			totct += ddebug_apply_class_bitmap(dcp, &curr_bits, dcp->bits);
-+			totct += ddebug_apply_class_bitmap(dcp, &curr_bits, &old_bits);
- 			*dcp->bits = curr_bits;
-+			old_bits = curr_bits;
- 			v2pr_info("%s: changed bit %d:%s\n", KP_NAME(kp), cls_id,
- 				  map->class_names[cls_id]);
- 			break;
-@@ -754,7 +755,8 @@ int param_set_dyndbg_classes(const char *instr, const struct kernel_param *kp)
- 			inrep &= CLASSMAP_BITMASK(map->length);
- 		}
- 		v2pr_info("bits:%lx > %s\n", inrep, KP_NAME(kp));
--		totct += ddebug_apply_class_bitmap(dcp, &inrep, dcp->bits);
-+		old_bits = *dcp->bits;
-+		totct += ddebug_apply_class_bitmap(dcp, &inrep, &old_bits);
- 		*dcp->bits = inrep;
- 		break;
- 	case DD_CLASS_TYPE_LEVEL_NUM:
-@@ -796,7 +798,7 @@ int param_get_dyndbg_classes(char *buffer, const struct kernel_param *kp)
- 
- 	case DD_CLASS_TYPE_DISJOINT_NAMES:
- 	case DD_CLASS_TYPE_DISJOINT_BITS:
--		return scnprintf(buffer, PAGE_SIZE, "0x%lx\n", *dcp->bits);
-+		return scnprintf(buffer, PAGE_SIZE, "0x%x\n", *dcp->bits);
- 
- 	case DD_CLASS_TYPE_LEVEL_NAMES:
- 	case DD_CLASS_TYPE_LEVEL_NUM:
-diff --git a/lib/test_dynamic_debug.c b/lib/test_dynamic_debug.c
-index 77c2a669b6af..2fb9b3889f67 100644
---- a/lib/test_dynamic_debug.c
-+++ b/lib/test_dynamic_debug.c
-@@ -40,7 +40,7 @@ module_param_cb(do_prints, &param_ops_do_prints, NULL, 0600);
-  * - tie together sysname, mapname, bitsname, flagsname
-  */
- #define DD_SYS_WRAP(_model, _flags)					\
--	static unsigned long bits_##_model;				\
-+	static unsigned int bits_##_model;				\
- 	static struct ddebug_class_param _flags##_model = {		\
- 		.bits = &bits_##_model,					\
- 		.flags = #_flags,					\
+The fix and the changelog were drafted with AI assistance (Claude Code,
+with a second review by OpenAI Codex), then reviewed by the submitter.
 
--- 
-2.56.1
+Testing:
+- Compile-tested on x86_64 (allmodconfig, W=1):
+  drivers/net/ethernet/marvell/mvpp2/mvpp2_main.o; no new warnings.
+- checkpatch.pl --strict: no errors or warnings.
+---
+ drivers/net/ethernet/marvell/mvpp2/mvpp2_main.c | 10 +++++++++-
+ 1 file changed, 9 insertions(+), 1 deletion(-)
+
+diff --git a/drivers/net/ethernet/marvell/mvpp2/mvpp2_main.c b/drivers/net/ethernet/marvell/mvpp2/mvpp2_main.c
+index 35adcee9aa24..c1cc9cc886ce 100644
+--- a/drivers/net/ethernet/marvell/mvpp2/mvpp2_main.c
++++ b/drivers/net/ethernet/marvell/mvpp2/mvpp2_main.c
+@@ -2142,8 +2142,16 @@ static void mvpp2_ethtool_get_stats(struct net_device *dev,
+ 
+ 	/* Update statistics for the given port, then take the lock to avoid
+ 	 * concurrent accesses on the ethtool_stats structure during its copy.
++	 * Only re-arm the statistics work while the port is up: nothing
++	 * cancels it once the port is down.
+ 	 */
+-	mvpp2_gather_hw_statistics(&port->stats_work.work);
++	if (netif_running(dev)) {
++		mvpp2_gather_hw_statistics(&port->stats_work.work);
++	} else {
++		mutex_lock(&port->gather_stats_lock);
++		mvpp2_read_stats(port);
++		mutex_unlock(&port->gather_stats_lock);
++	}
+ 
+ 	mutex_lock(&port->gather_stats_lock);
+ 	memcpy(data, port->ethtool_stats,
+
+---
+base-commit: a6beb9999c18f98613e49465ff52132969d5f5e1
+change-id: 20261215-kbug-l2870-c3ded138d3ad
+
+Best regards,
+--  
+Zijie Zhao <zzjas98@gmail.com>
 
