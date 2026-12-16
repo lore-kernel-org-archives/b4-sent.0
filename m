@@ -1,89 +1,84 @@
-From: Han Gao <gaohan@iscas.ac.cn>
-Date: Thu, 17 Dec 2026 05:45:11 +0800
-Subject: [PATCH iwl-net] ixgbe: don't check FWSM.FW_VAL on X520-T2
+From: Zijie Zhao <zzjas98@gmail.com>
+Date: Wed, 16 Dec 2026 16:07:51 -0600
+Subject: [PATCH] binfmt_flat: Zero the decompression buffer on MMU systems
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261217-b4-ixgbe-fwsm-v1-1-b73c4a5096c9@iscas.ac.cn>
-X-B4-Tracking: v=1; b=H4sIAGYGI2sC/x3MQQ5AMBBA0avIrE2iowhXEQt0yiSUtIJE3F1j+
- Rb/PxDYCwdokgc8nxJkcxEqTWCcezcxiokGyqhUpCocNMo9DYz2CivWRhvqiyyvK4LY7J6t3P+
- vBbkWdHxA974fFpmNx2gAAAA=
-X-Change-ID: 20261217-b4-ixgbe-fwsm-9d4d2a503972
-To: Tony Nguyen <anthony.l.nguyen@intel.com>, 
- Przemek Kitszel <przemyslaw.kitszel@intel.com>, 
- Jacob Keller <jacob.e.keller@intel.com>, 
- Alexander Lobakin <aleksander.lobakin@intel.com>, 
- Maciej Fijalkowski <maciej.fijalkowski@intel.com>, 
- Andrew Lunn <andrew+netdev@lunn.ch>, 
- "David S. Miller" <davem@davemloft.net>, Eric Dumazet <edumazet@kernel.org>, 
- Jakub Kicinski <kuba@kernel.org>, Paolo Abeni <pabeni@redhat.com>, 
- Sebastian Basierski <sebastianx.basierski@intel.com>
-Cc: intel-wired-lan@lists.osuosl.org, netdev@vger.kernel.org, 
- Han Gao <rabenda.cn@gmail.com>, stable@vger.kernel.org, 
- Han Gao <gaohan@iscas.ac.cn>
-X-Mailer: b4 0.14.2
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1797457516; l=2102;
- i=gaohan@iscas.ac.cn; s=20261021; h=from:subject:message-id;
- bh=n/pkV9TPQEp7rSGdEl2oAewwvcYjwxje7e6iaaqcJsA=;
- b=H3HPIJrivQMekCAYqykI4Za4bOUV7/SjpkJV+qyGzpgQcDiWAsp8GuToDQVx+FZWpu3E6auPz
- ASgIy3yt/Z9A61FYV4uSgVI+WqtTRCPF6wjCREAPvJC4iA9sQctVtDb
-X-Developer-Key: i=gaohan@iscas.ac.cn; a=ed25519;
- pk=J8WHEK3filS86QaCaIHDGafqhxKyQ4K7+vFgRirTIiY=
-X-Endpoint-Received: by B4 Relay for gaohan@iscas.ac.cn/20261021 with auth_id=1262
+Message-Id: <20261216-kbug-l2907-v1-1-6a5b0fe7d0ec@gmail.com>
+X-B4-Tracking: v=1; b=H4sIALYLI2sC/yXMQQ5AMBBA0avIrDVpR1LhKmLR1mAQpEUk4u6K5
+ Vv8f0EgzxSgTC7wdHDgZY5QaQKuN3NHgptoQIlaodJitHsnJixkLrQtnNQGjaIMYrB6avn8ZlX
+ 9O+x2ILe9B7jvB3DWABBuAAAA
+X-Change-ID: 20261216-kbug-l2907-6b9c06a2a1e3
+To: Kees Cook <kees@kernel.org>
+Cc: Alexander Viro <viro@zeniv.linux.org.uk>, 
+ Christian Brauner <brauner@kernel.org>, Jan Kara <jack@suse.cz>, 
+ Greg Ungerer <gerg@linux-m68k.org>, Nicolas Pitre <nico@fluxnic.net>, 
+ linux-fsdevel@vger.kernel.org, linux-mm@kvack.org, 
+ linux-kernel@vger.kernel.org, Zijie Zhao <zzjas98@gmail.com>
+X-Mailer: b4 0.16.0
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1797458870; l=1982;
+ i=zzjas98@gmail.com; s=20261209; h=from:subject:message-id;
+ bh=BZ9r2iCX05zIxFb0gDihy+RtxIYqGP6fM2nP58KdQOk=;
+ b=wuqtQKRDqsBF7jn5Jwucrqj3brG/SWAgSlsOwaQS3MaWCE/vW77a6maJ1ztupsByXWVQ7iuXS
+ t3EY6RKkAGLCPMveNNSUkD1yLovJAdQ9efj3ypUpSfv6u1dkrKHZ7RC
+X-Developer-Key: i=zzjas98@gmail.com; a=ed25519;
+ pk=HjBxYGLAafapgD/ZkFAPuZPQft4Em3KsG+24pbfhdm4=
+X-Endpoint-Received: by B4 Relay for zzjas98@gmail.com/20261209 with auth_id=1816
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-The X520-T2 (device ID 0x151c) has no manageability firmware. FWSM
-reads 0x00000000, so ixgbe_check_fw_error() warns from the service task
-about every two seconds per port:
+On MMU systems load_flat_file() decompresses ZFLAT binaries into a
+vmalloc() buffer and copies the full size given in the header to user
+space. decompress_exec() does not fail when the stream ends early, so
+the rest of the buffer, stale kernel memory, ends up in the text and
+data of the new process.
 
-  ixgbe 0000:03:00.0: Warning firmware error detected FWSM: 0x00000000
+Allocate the buffer with vzalloc() so that the missing part reads as
+zeroes, as it does on NOMMU.
 
-Skip the FW_VAL check for this device ID, as already done for E610.
+Found by a static analysis tool.
 
-Tested on X520-T2 E10G42BT, PBA E95990-004, subsystem 8086:a02c.
-
-Fixes: 59dd45d550c5 ("ixgbe: firmware recovery mode")
-Closes: https://bugzilla.kernel.org/show_bug.cgi?id=207555
-Cc: stable@vger.kernel.org
-Signed-off-by: Han Gao <gaohan@iscas.ac.cn>
+Fixes: 472f95f32d5a ("binfmt_flat: allow compressed flat binary format to work on MMU systems")
+Signed-off-by: Zijie Zhao <zzjas98@gmail.com>
 ---
- drivers/net/ethernet/intel/ixgbe/ixgbe_main.c | 10 ++++++++--
- 1 file changed, 8 insertions(+), 2 deletions(-)
+The fix and the changelog were drafted with AI assistance (Claude Code,
+with a second review by OpenAI Codex), then reviewed by the submitter.
 
-diff --git a/drivers/net/ethernet/intel/ixgbe/ixgbe_main.c b/drivers/net/ethernet/intel/ixgbe/ixgbe_main.c
-index b9496f0bee1312499f28c2f3c24fcff9a1e66e0d..d4c8cbde2257242ec75aee431666e7038d9deccc 100644
---- a/drivers/net/ethernet/intel/ixgbe/ixgbe_main.c
-+++ b/drivers/net/ethernet/intel/ixgbe/ixgbe_main.c
-@@ -8610,15 +8610,21 @@ static int ixgbe_check_fw_api_mismatch(struct ixgbe_adapter *adapter)
- static bool ixgbe_check_fw_error(struct ixgbe_adapter *adapter)
- {
- 	struct ixgbe_hw *hw = &adapter->hw;
-+	bool check_fw_val;
- 	u32 fwsm;
- 	int err;
- 
- 	/* read fwsm.ext_err_ind register and log errors */
- 	fwsm = IXGBE_READ_REG(hw, IXGBE_FWSM(hw));
- 
--	/* skip if E610's FW is reloading, warning in that case may be misleading */
-+	/* E610 FW clears FW_VAL while it reloads. The X520-T2 has no
-+	 * manageability firmware to set FW_VAL.
-+	 */
-+	check_fw_val = hw->mac.type != ixgbe_mac_e610 &&
-+		       hw->device_id != IXGBE_DEV_ID_82599_T3_LOM;
-+
- 	if (fwsm & IXGBE_FWSM_EXT_ERR_IND_MASK ||
--	    (!(fwsm & IXGBE_FWSM_FW_VAL_BIT) && !(hw->mac.type == ixgbe_mac_e610)))
-+	    (check_fw_val && !(fwsm & IXGBE_FWSM_FW_VAL_BIT)))
- 		e_dev_warn("Warning firmware error detected FWSM: 0x%08X\n",
- 			   fwsm);
- 
+Testing:
+- Not compiled: fs/binfmt_flat.o (does not build with allmodconfig on
+  x86_64 even without the patch; it likely needs another architecture).
+- checkpatch.pl --strict: no errors or warnings.
+---
+ fs/binfmt_flat.c | 4 ++--
+ 1 file changed, 2 insertions(+), 2 deletions(-)
+
+diff --git a/fs/binfmt_flat.c b/fs/binfmt_flat.c
+index b5b5ca1a44f7..99dade454c42 100644
+--- a/fs/binfmt_flat.c
++++ b/fs/binfmt_flat.c
+@@ -633,7 +633,7 @@ static int load_flat_file(struct linux_binprm *bprm,
+ 			 */
+ 			long unz_text_len = text_len - sizeof(struct flat_hdr);
+ 			long unz_len = unz_text_len + full_data;
+-			char *unz_data = vmalloc(unz_len);
++			char *unz_data = vzalloc(unz_len);
+ 			if (!unz_data) {
+ 				result = -ENOMEM;
+ 			} else {
+@@ -655,7 +655,7 @@ static int load_flat_file(struct linux_binprm *bprm,
+ 				result = decompress_exec(bprm, text_len, (char *) datapos,
+ 						 full_data, 0);
+ #else
+-				char *unz_data = vmalloc(full_data);
++				char *unz_data = vzalloc(full_data);
+ 				if (!unz_data) {
+ 					result = -ENOMEM;
+ 				} else {
 
 ---
-base-commit: f998ab28f0c6bbb102422bdec090ed008ddc5103
-change-id: 20261217-b4-ixgbe-fwsm-9d4d2a503972
+base-commit: b36b990c50b1f581b9a7f35ae256f5542415fa69
+change-id: 20261216-kbug-l2907-6b9c06a2a1e3
 
 Best regards,
--- 
-Han Gao <gaohan@iscas.ac.cn>
+--  
+Zijie Zhao <zzjas98@gmail.com>
 
