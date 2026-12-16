@@ -1,99 +1,63 @@
-From: Fil Dunsky <filipp.dunsky@gmail.com>
-Date: Wed, 16 Dec 2026 15:55:28 +0300
-Subject: [PATCH v2] mtd: core: pin the owner before calling ->_get_device()
+From: Han Gao <gaohan@iscas.ac.cn>
+Subject: [PATCH 0/2] clk: sophgo: Keep the SG2042 and SG2044 SPI flash AHB
+ gates enabled
+Date: Wed, 16 Dec 2026 21:12:14 +0800
+Message-Id: <20261216-sg2042-sf-gate-v1-0-da9acd6ad1ad@iscas.ac.cn>
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
-Content-Transfer-Encoding: 8bit
-Message-Id: <20261216-mtd-callbacks-v2-1-da50887a2929@gmail.com>
-X-B4-Tracking: v=1; b=H4sIAAAAAAAC/3WNyw6CMBBFf4XM2ho6xPpY+R+GRTudwigP0yLRE
- P5dwLXLk5x77gSJo3CCSzZB5FGS9N0CuMuAattVrMQvDJij0ahRtYNXZJvGWXokVYTA7oxWO/K
- wbJ6Rg7y33q38cXq5O9OwRlajljT08bMdjnr1/rVHrXJlDJqTPxyL4OlatVaaPfUtlPM8fwG+Y
- nu/vAAAAA==
-X-Change-ID: 20261212-mtd-callbacks-3ffeb92a1bcd
-To: Miquel Raynal <miquel.raynal@bootlin.com>, 
- Richard Weinberger <richard@nod.at>, Vignesh Raghavendra <vigneshr@ti.com>
-Cc: Alexander Usyskin <alexander.usyskin@intel.com>, 
- James Hilliard <james.hilliard1@gmail.com>, linux-mtd@lists.infradead.org
-X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1797425727; l=2424;
- i=filipp.dunsky@gmail.com; s=20260930; h=from:subject:message-id;
- bh=Hg7a8FrNrTuipYiUbenRN3QaSAlyeQoaVCE85W4vV28=;
- b=ko+3bPL1/FJdYPPVnzbYUY3PdKnyaptFRVXdfGhJYYkPDNeiwnzJx2hnwSjg0f355czVbD631
- bDg68gmyi6pBIM1ZkL49YDgXwtFm4b9faSQGX0RNOiVNX7nN9kgJ1iI
-X-Developer-Key: i=filipp.dunsky@gmail.com; a=ed25519;
- pk=JAYP8e2rJ54DHOmhNtXud8rl1igAaAXoOHxtJmVXI1g=
-X-Endpoint-Received: by B4 Relay for filipp.dunsky@gmail.com/20260930 with auth_id=1085
+Content-Transfer-Encoding: 7bit
+X-B4-Tracking: v=1; b=H4sIAC6OImsC/x3MPQqAMAxA4atIZgM2aPy5ijgUTWsWlUZEEO9uc
+ fyG9x4wSSoGQ/FAkktN9y3DlQXMq9+ioC7ZQBWxI8dokaqa0AJGfwr2HGr23dJz20COjiRB738
+ 4Tu/7ATJ1JEpgAAAA
+X-Change-ID: 20261216-sg2042-sf-gate-96f46a8d9675
+To: Stephen Boyd <sboyd@kernel.org>, Brian Masney <bmasney+clk@redhat.com>, 
+ Jerome Brunet <jbrunet+clk@baylibre.com>, Chen Wang <chen.wang@linux.dev>, 
+ Inochi Amaoto <inochiama@gmail.com>
+Cc: Chen Wang <unicorn_wang@outlook.com>, linux-clk@vger.kernel.org, 
+ sophgo@lists.linux.dev, linux-kernel@vger.kernel.org, 
+ Icenowy Zheng <uwu@icenowy.me>, Yao Zi <me@ziyao.cc>, 
+ Han Gao <rabenda.cn@gmail.com>, stable@vger.kernel.org, 
+ Han Gao <gaohan@iscas.ac.cn>
+X-Mailer: b4 0.14.2
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1797426737; l=1166;
+ i=gaohan@iscas.ac.cn; s=20261021; h=from:subject:message-id;
+ bh=/RPpOSnvjdkIzrHfFrKqme7/OgxtA+dydLTDYmLf6qE=;
+ b=2YQvszUHk4L8fZGOiBH0zr0twukViDojoPrrZTU55AM7YgzyktxUB+Tr6FrPmyl15pocVt8bE
+ 86xU+UhJ0yTC6cc5j7UAfQ2gn9aJ5P2Xs2TtmkCag73+oC0dWsRQuGC
+X-Developer-Key: i=gaohan@iscas.ac.cn; a=ed25519;
+ pk=J8WHEK3filS86QaCaIHDGafqhxKyQ4K7+vFgRirTIiY=
+X-Endpoint-Received: by B4 Relay for gaohan@iscas.ac.cn/20261021 with auth_id=1262
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-__get_mtd_device() calls the driver's ->_get_device() before taking
-a reference to the owner module. If try_module_get() then fails,
-it also calls ->_put_device() without a module reference.
+The SPI flash controllers on SG2042 and SG2044 share one AHB clock
+gate. Firmware can keep using the boot flash after it hands over to
+Linux, for example for UEFI runtime variables. Linux disables the gate
+when no driver holds it, and the firmware then loses access to the
+flash.
 
-Pin the owner before entering the driver. If the callback fails,
-drop the reference and return the driver's error. On success,
-__put_mtd_device() already drops the reference after ->_put_device().
+These patches mark the gate as critical. Earlier changes do the same
+for clocks that firmware uses:
 
-Fixes: 79c4a5625021 ("mtd: call external _get and _put in right order")
-Link: https://lore.kernel.org/all/sashiko-outbox-258556@kernel.org/
+  3f10f49cd9f8 ("clk: mediatek: mt8195-infra_ao: Set pwrmcu clocks as critical")
+  1dba74abf3e2 ("clk: sunxi-ng: Mark A523 bus-r-cpucfg clock as critical")
 
-Signed-off-by: Fil Dunsky <filipp.dunsky@gmail.com>
----
-This is based on mtd/next. Commit ebe0c42dc15a ("mtd: core: drop
-the module reference after ->_put_device()") already handles the
-put path.
-
-I built mtdcore.o for ARM and checked callback ordering, error
-returns and reference counts with a host test using the two core
-functions and stubbed callbacks. OpenAI Codex helped review the
-ordering, prepare the patch and run the checks.
----
-Changes in v2:
-- Drop the RFC prefix and add the Fixes tag as requested by Miquèl.
-- Keep only the get path change from patch 1.
-- Drop patch 2. A failed partition lookup alone does not establish
-  that it is safe to continue removing the master.
-- Link to v1: https://lore.kernel.org/all/20261212-mtd-callbacks-v1-0-66268d573fdc@gmail.com/
----
- drivers/mtd/mtdcore.c | 14 +++++++-------
- 1 file changed, 7 insertions(+), 7 deletions(-)
-
-diff --git a/drivers/mtd/mtdcore.c b/drivers/mtd/mtdcore.c
-index 06fb3f10916c..4f2b8c81b2fb 100644
---- a/drivers/mtd/mtdcore.c
-+++ b/drivers/mtd/mtdcore.c
-@@ -1341,19 +1341,19 @@ EXPORT_SYMBOL_GPL(get_mtd_device);
- int __get_mtd_device(struct mtd_info *mtd)
- {
- 	struct mtd_info *master = mtd_get_master(mtd);
-+	struct module *owner = master->owner;
- 	bool master_ref = mtd == master || IS_ENABLED(CONFIG_MTD_PARTITIONED_MASTER);
- 	int err;
- 
-+	if (!try_module_get(owner))
-+		return -ENODEV;
-+
- 	if (master->_get_device) {
- 		err = master->_get_device(master);
--		if (err)
-+		if (err) {
-+			module_put(owner);
- 			return err;
--	}
--
--	if (!try_module_get(master->owner)) {
--		if (master->_put_device)
--			master->_put_device(master);
--		return -ENODEV;
-+		}
- 	}
- 
- 	while (mtd) {
+The drivers set the flag directly. They do not read a "clock-critical"
+DT property, because of_clk_detect_critical() is only for legacy
+bindings.
 
 ---
-base-commit: 921ae7b784ed3ffc2960c6d84c6f06e88f068780
-change-id: 20261212-mtd-callbacks-3ffeb92a1bcd
+Han Gao (2):
+      clk: sophgo: sg2042-clkgen: Keep the SPI flash AHB gate enabled
+      clk: sophgo: sg2044: Keep the SPI flash AHB gate enabled
+
+ drivers/clk/sophgo/clk-sg2042-clkgen.c | 2 +-
+ drivers/clk/sophgo/clk-sg2044.c        | 2 +-
+ 2 files changed, 2 insertions(+), 2 deletions(-)
+---
+base-commit: 0c2bc7e77f8a46125d6da37a048612fe7dd4be24
+change-id: 20261216-sg2042-sf-gate-96f46a8d9675
 
 Best regards,
---  
-Fil Dunsky <filipp.dunsky@gmail.com>
+-- 
+Han Gao <gaohan@iscas.ac.cn>
 
