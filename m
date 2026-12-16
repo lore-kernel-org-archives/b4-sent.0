@@ -1,15 +1,12 @@
 From: Jim Cromie <jim.cromie@gmail.com>
-Subject: [PATCH 0/2] drm/print,dyndbg: mark __drm_debug __read_mostly,
- restore to uint
-Date: Wed, 16 Dec 2026 11:55:22 -0700
-Message-Id: <20261216-drm-print-rd-mostly-v1-0-14000622b0d5@gmail.com>
+Date: Wed, 16 Dec 2026 11:55:23 -0700
+Subject: [PATCH 1/2] drm/print: Mark __drm_debug as __read_mostly
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-X-B4-Tracking: v=1; b=H4sIAAAAAAAA/x3MQQqDMBAF0KsMf+1AE9TSXEVcRDO2AzXKRKRFv
- LvgO8A7UMRUCgIdMNm16JIRyFWE8RPzW1gTAsE/fOu8aznZzKtp3tgSz0vZvn+WONT1s0nDa/S
- oCKvJpL977frzvAAdLlSmZQAAAA==
-X-Change-ID: 20261216-drm-print-rd-mostly-eab4475db9c2
+Message-Id: <20261216-drm-print-rd-mostly-v1-1-14000622b0d5@gmail.com>
+References: <20261216-drm-print-rd-mostly-v1-0-14000622b0d5@gmail.com>
+In-Reply-To: <20261216-drm-print-rd-mostly-v1-0-14000622b0d5@gmail.com>
 To: Maarten Lankhorst <maarten.lankhorst@linux.intel.com>, 
  Maxime Ripard <mripard@kernel.org>, Thomas Zimmermann <tzimmermann@suse.de>, 
  David Airlie <airlied@gmail.com>, Simona Vetter <simona@ffwll.ch>, 
@@ -18,51 +15,47 @@ To: Maarten Lankhorst <maarten.lankhorst@linux.intel.com>,
 Cc: dri-devel@lists.freedesktop.org, linux-kernel@vger.kernel.org, 
  Jim Cromie <jim.cromie@gmail.com>
 X-Mailer: b4 0.14.3
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1797447330; l=1379;
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1797447330; l=1157;
  i=jim.cromie@gmail.com; s=20260203; h=from:subject:message-id;
- bh=5Hrvgsw/3R/bwFLnjwgHLdz8tOLKMSsn875zt0hIa4k=;
- b=NXrUCFR2TG4+rJUtGqmmgQGgH80JpvmYS1HvfOghg7XHi0VZnGs6S5WwIfZw2ZDR1D9anfBhK
- 8QrlGVW5RYVA79RDtpmwzG7FpdQgO08L349oN7JJ+/3/PW5t5rTd0a/
+ bh=y4/MM2lBWndRORYX7hxwIpBPi/jb44H9cj8KL2K34cg=;
+ b=Y26PQRuf0i84r2xTmMyFVJzBCxWB4OkEXBRtgtRxNJklc6jJTMeXluqMMFQBm6jIKZDF4yp9w
+ zC3oh5FqrazCAPv94ho2qKrlKBLHF9sLI8TYkW6SrF68kf1zQ/I9uDP
 X-Developer-Key: i=jim.cromie@gmail.com; a=ed25519;
  pk=C6E5ODlPQo7ZBynATXH9wg7K6HxP0pIXyf4s38Qw0XE=
 X-Endpoint-Received: by B4 Relay for jim.cromie@gmail.com/20260203 with auth_id=958
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-This series improves __drm_debug cacheline placement and restores its
-type to unsigned int:
+Under a multi-client workload of 12 concurrent vkcubes on AMD iGPU,
+__drm_debug is read at ~83.3 kHz across multiple cores.
 
-1. Mark __drm_debug as __read_mostly to move it out of the .bss
-   cacheline it currently shares with frequently written locks and
-   structures. In a 12-vkcube test, its read rate is ~83.3 kHz.
+But __drm_debug is written only when userspace does:
+  echo 0xff > /sys/module/drm/parameters/debug
 
-2. Shrink __drm_debug and struct ddebug_class_param.bits from unsigned
-   long back to unsigned int, updating lib/dynamic_debug.c and
-   lib/test_dynamic_debug.c callers accordingly.
+Currently the linker packs __drm_debug into .bss adjacent to hot
+structures: drm_lease_idr_object, drm_class, and drm_global_mutex,
+causing unnecessary cacheline invalidations.
 
-NOTES:
-
-drm and dyndbg are coupled on __drm_debug's size and type, so changing
-the size requires coordination between DRM and dyndbg. The coupling
-allows dyndbg to keep state in __drm_debug while letting drm use it in
-cases where static-key drm_*dbg() macros do not fit.
+Mark __drm_debug as __read_mostly to relocate it to .data..read_mostly.
 
 Signed-off-by: Jim Cromie <jim.cromie@gmail.com>
 ---
-Jim Cromie (2):
-      drm/print: Mark __drm_debug as __read_mostly
-      drm/print,dyndbg: restore __drm_debug to uint from ulong
+ drivers/gpu/drm/drm_print.c | 2 +-
+ 1 file changed, 1 insertion(+), 1 deletion(-)
 
- drivers/gpu/drm/drm_print.c   | 4 ++--
- include/drm/drm_print.h       | 2 +-
- include/linux/dynamic_debug.h | 2 +-
- lib/dynamic_debug.c           | 8 +++++---
- lib/test_dynamic_debug.c      | 2 +-
- 5 files changed, 10 insertions(+), 8 deletions(-)
----
-base-commit: 0c2bc7e77f8a46125d6da37a048612fe7dd4be24
-change-id: 20261216-drm-print-rd-mostly-eab4475db9c2
+diff --git a/drivers/gpu/drm/drm_print.c b/drivers/gpu/drm/drm_print.c
+index 86cef1a37678..50cdeb1b15e2 100644
+--- a/drivers/gpu/drm/drm_print.c
++++ b/drivers/gpu/drm/drm_print.c
+@@ -40,7 +40,7 @@
+  * __drm_debug: Enable debug output.
+  * Bitmask of DRM_UT_x. See include/drm/drm_print.h for details.
+  */
+-unsigned long __drm_debug;
++unsigned long __drm_debug __read_mostly;
+ EXPORT_SYMBOL(__drm_debug);
+ 
+ MODULE_PARM_DESC(debug, "Enable debug output, where each bit enables a debug category.\n"
 
-Best regards,
 -- 
-Jim Cromie <jim.cromie@gmail.com>
+2.56.1
 
