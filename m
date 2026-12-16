@@ -1,10 +1,11 @@
 From: Joshua Horne <hornejd@etsu.edu>
-Date: Tue, 15 Dec 2026 22:50:09 -0500
-Subject: [PATCH v6 1/5] drm/amd/pm: check the smu8 clock divider lookups
+Date: Tue, 15 Dec 2026 22:50:10 -0500
+Subject: [PATCH v6 2/5] drm/amd/pm: keep smu8 sclk level lookups within the
+ enabled levels
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261215-smu8-overdrive-v6-1-0182380f79f6@etsu.edu>
+Message-Id: <20261215-smu8-overdrive-v6-2-0182380f79f6@etsu.edu>
 References: <20261215-smu8-overdrive-v6-0-0182380f79f6@etsu.edu>
 In-Reply-To: <20261215-smu8-overdrive-v6-0-0182380f79f6@etsu.edu>
 To: Alex Deucher <alexander.deucher@amd.com>, 
@@ -16,111 +17,90 @@ Cc: =?utf-8?q?Christian_K=C3=B6nig?= <christian.koenig@amd.com>,
  amd-gfx@lists.freedesktop.org, dri-devel@lists.freedesktop.org, 
  linux-kernel@vger.kernel.org, Joshua Horne <hornejd@etsu.edu>
 X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1797393164; l=4693;
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1797393164; l=2910;
  i=hornejd@etsu.edu; s=20261109; h=from:subject:message-id;
- bh=yKtnbw60seqnxW0S0GjIVD3MqFUhY6lVw9Q+dH8+z8Y=;
- b=rLJudwB4Y+1kq/hWgWAz/z7pTwNOV44G/QKJZVC1E8fWEKzpgX4dFPndto//ZztEDZwKz0oh9
- rHfwlAHG126DwoqR4VC5w2nPXctSIdq+wN8Bik8PfXYEFP3XiEj+5GW
+ bh=L+T/LiuSw+6NIpt2sQLzfRa4fsN3FUAX/QLvPh4qTVE=;
+ b=cK3Uxi9MzIdOq7/2lx3N/MQCMmO3p6HWOG0hNCOitEKB1cgBpKq5VCnbMH3a9mIPb+lw3Stnz
+ jKCTvqNtTF9D1snbpRS5tynVY3x9D5knqf0gOLkq0Kbj2qhIRVSg07O
 X-Developer-Key: i=hornejd@etsu.edu; a=ed25519;
  pk=HNOtiwerBbrJhfhzLHLxj3GDsUH9udRXflqnaI8sQmQ=
 X-Endpoint-Received: by B4 Relay for hornejd@etsu.edu/20261109 with auth_id=1469
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-smu8_upload_pptable_to_smu() looks up the PLL post divider of every
-sclk, aclk, vclk, dclk and eclk level with
-atomctrl_get_engine_pll_dividers_kong() and ignores the result. That
-function writes the dividers only when the ComputeMemoryEnginePLL table
-succeeds, so after a failed lookup the clock table sent to the SMU gets
-the divider of the previous lookup, or uninitialized stack data for the
-first one. A failing lookup has not been seen, and what the SMU does with
-a wrong divider is not known.
+smu8_get_sclk_level() turns a clock into the index of an sclk level for
+the SMU. It searches the whole VBIOS dependency table, which can list
+more levels than the SMU enables (PPSMC_MSG_GetMaxSclkLevel), so a clock
+above the highest enabled level selects a level the SMU does not enable.
 
-Return the error instead, as ci_smumgr.c, fiji_smumgr.c and
-tonga_smumgr.c do for their divider lookups. The lookups also cover the
-unused entries of each table, at 0 MHz, and run again on every resume,
-so a failing lookup now stops both driver load and resume. On an
-A10-8700P all of them succeed.
+The clocks looked up stay within the enabled levels as long as those
+keep their VBIOS clocks: DC rounds the display's minimum engine clock up
+to one of the levels it gets from smu8_get_clock_by_type(), which
+reports only the enabled ones. Overdrive support for smu8, which follows
+in this series, can lower the enabled levels, and DCE 11.0 reads the
+levels only once, when its resources are constructed. Search only the
+enabled levels, so that the hidden levels never take part in a lookup.
 
-Fixes: 9c0bad907413 ("drm/amd/powerplay: implement smc state upload for CZ")
+This needs "drm/amd/pm: keep smu8 sclk level lookups within the table".
+
 Signed-off-by: Joshua Horne <hornejd@etsu.edu>
 ---
- .../gpu/drm/amd/pm/powerplay/hwmgr/smu8_hwmgr.c    | 35 ++++++++++++----------
- 1 file changed, 20 insertions(+), 15 deletions(-)
+ drivers/gpu/drm/amd/pm/powerplay/hwmgr/smu8_hwmgr.c | 19 ++++++++++++++++---
+ 1 file changed, 16 insertions(+), 3 deletions(-)
 
 diff --git a/drivers/gpu/drm/amd/pm/powerplay/hwmgr/smu8_hwmgr.c b/drivers/gpu/drm/amd/pm/powerplay/hwmgr/smu8_hwmgr.c
-index 5f0e79b32dfc..4fe4dd4ee007 100644
+index 4fe4dd4ee007..0451988231fe 100644
 --- a/drivers/gpu/drm/amd/pm/powerplay/hwmgr/smu8_hwmgr.c
 +++ b/drivers/gpu/drm/amd/pm/powerplay/hwmgr/smu8_hwmgr.c
-@@ -442,9 +442,10 @@ static int smu8_upload_pptable_to_smu(struct pp_hwmgr *hwmgr)
- 		clock_table->SclkBreakdownTable.ClkLevel[i].Frequency =
- 			(i < vddc_table->count) ? vddc_table->entries[i].clk : 0;
+@@ -96,17 +96,30 @@ static uint32_t smu8_get_eclk_level(struct pp_hwmgr *hwmgr,
+ 	return i;
+ }
  
--		atomctrl_get_engine_pll_dividers_kong(hwmgr,
--						      clock_table->SclkBreakdownTable.ClkLevel[i].Frequency,
--						      &dividers);
-+		ret = atomctrl_get_engine_pll_dividers_kong(hwmgr,
-+				clock_table->SclkBreakdownTable.ClkLevel[i].Frequency,
-+				&dividers);
-+		PP_ASSERT_WITH_CODE(!ret, "Fail to get clock dividers from VBIOS!", return ret;);
++static uint32_t smu8_get_max_sclk_level(struct pp_hwmgr *hwmgr);
++
+ static uint32_t smu8_get_sclk_level(struct pp_hwmgr *hwmgr,
+ 				uint32_t clock, uint32_t msg)
+ {
+ 	int i = 0;
+ 	struct phm_clock_voltage_dependency_table *table =
+ 				hwmgr->dyn_state.vddc_dependency_on_sclk;
++	uint32_t count;
++
++	/*
++	 * Select only levels that the SMU enables, as the VBIOS table can list
++	 * more. If smu8_get_max_sclk_level() returns 0, which only an SMU reply
++	 * of 0xffffffff causes, use the whole table, as smu8_init_sclk_limit()
++	 * does.
++	 */
++	count = min(table->count, smu8_get_max_sclk_level(hwmgr));
++	if (!count)
++		count = table->count;
  
- 		clock_table->SclkBreakdownTable.ClkLevel[i].DfsDid =
- 			(uint8_t)dividers.pll_post_divider;
-@@ -459,9 +460,10 @@ static int smu8_upload_pptable_to_smu(struct pp_hwmgr *hwmgr)
- 		clock_table->AclkBreakdownTable.ClkLevel[i].Frequency =
- 			(i < acp_table->count) ? acp_table->entries[i].acpclk : 0;
+ 	switch (msg) {
+ 	case PPSMC_MSG_SetSclkSoftMin:
+ 	case PPSMC_MSG_SetSclkHardMin:
+-		for (i = 0; i < (int)table->count; i++) {
++		for (i = 0; i < (int)count; i++) {
+ 			if (clock <= table->entries[i].clk)
+ 				break;
+ 		}
+@@ -114,7 +127,7 @@ static uint32_t smu8_get_sclk_level(struct pp_hwmgr *hwmgr,
  
--		atomctrl_get_engine_pll_dividers_kong(hwmgr,
--						      clock_table->AclkBreakdownTable.ClkLevel[i].Frequency,
--						      &dividers);
-+		ret = atomctrl_get_engine_pll_dividers_kong(hwmgr,
-+				clock_table->AclkBreakdownTable.ClkLevel[i].Frequency,
-+				&dividers);
-+		PP_ASSERT_WITH_CODE(!ret, "Fail to get clock dividers from VBIOS!", return ret;);
+ 	case PPSMC_MSG_SetSclkSoftMax:
+ 	case PPSMC_MSG_SetSclkHardMax:
+-		for (i = table->count - 1; i >= 0; i--) {
++		for (i = count - 1; i >= 0; i--) {
+ 			if (clock >= table->entries[i].clk)
+ 				break;
+ 		}
+@@ -123,7 +136,7 @@ static uint32_t smu8_get_sclk_level(struct pp_hwmgr *hwmgr,
+ 	default:
+ 		break;
+ 	}
+-	return clamp_t(int, i, 0, table->count - 1);
++	return clamp_t(int, i, 0, count - 1);
+ }
  
- 		clock_table->AclkBreakdownTable.ClkLevel[i].DfsDid =
- 			(uint8_t)dividers.pll_post_divider;
-@@ -473,9 +475,10 @@ static int smu8_upload_pptable_to_smu(struct pp_hwmgr *hwmgr)
- 		clock_table->VclkBreakdownTable.ClkLevel[i].Frequency =
- 			(i < uvd_table->count) ? uvd_table->entries[i].vclk : 0;
- 
--		atomctrl_get_engine_pll_dividers_kong(hwmgr,
--						      clock_table->VclkBreakdownTable.ClkLevel[i].Frequency,
--						      &dividers);
-+		ret = atomctrl_get_engine_pll_dividers_kong(hwmgr,
-+				clock_table->VclkBreakdownTable.ClkLevel[i].Frequency,
-+				&dividers);
-+		PP_ASSERT_WITH_CODE(!ret, "Fail to get clock dividers from VBIOS!", return ret;);
- 
- 		clock_table->VclkBreakdownTable.ClkLevel[i].DfsDid =
- 			(uint8_t)dividers.pll_post_divider;
-@@ -485,9 +488,10 @@ static int smu8_upload_pptable_to_smu(struct pp_hwmgr *hwmgr)
- 		clock_table->DclkBreakdownTable.ClkLevel[i].Frequency =
- 			(i < uvd_table->count) ? uvd_table->entries[i].dclk : 0;
- 
--		atomctrl_get_engine_pll_dividers_kong(hwmgr,
--						      clock_table->DclkBreakdownTable.ClkLevel[i].Frequency,
--						      &dividers);
-+		ret = atomctrl_get_engine_pll_dividers_kong(hwmgr,
-+				clock_table->DclkBreakdownTable.ClkLevel[i].Frequency,
-+				&dividers);
-+		PP_ASSERT_WITH_CODE(!ret, "Fail to get clock dividers from VBIOS!", return ret;);
- 
- 		clock_table->DclkBreakdownTable.ClkLevel[i].DfsDid =
- 			(uint8_t)dividers.pll_post_divider;
-@@ -499,9 +503,10 @@ static int smu8_upload_pptable_to_smu(struct pp_hwmgr *hwmgr)
- 			(i < vce_table->count) ? vce_table->entries[i].ecclk : 0;
- 
- 
--		atomctrl_get_engine_pll_dividers_kong(hwmgr,
--						      clock_table->EclkBreakdownTable.ClkLevel[i].Frequency,
--						      &dividers);
-+		ret = atomctrl_get_engine_pll_dividers_kong(hwmgr,
-+				clock_table->EclkBreakdownTable.ClkLevel[i].Frequency,
-+				&dividers);
-+		PP_ASSERT_WITH_CODE(!ret, "Fail to get clock dividers from VBIOS!", return ret;);
- 
- 		clock_table->EclkBreakdownTable.ClkLevel[i].DfsDid =
- 			(uint8_t)dividers.pll_post_divider;
+ static uint32_t smu8_get_uvd_level(struct pp_hwmgr *hwmgr,
 
 -- 
 2.56.1
