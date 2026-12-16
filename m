@@ -1,113 +1,78 @@
-From: Bin Luo <luob87709@gmail.com>
-To: Jens Axboe <axboe@kernel.dk>
-Cc: linux-block@vger.kernel.org, linux-kernel@vger.kernel.org, 
- stable@vger.kernel.org
-Subject: [PATCH] null_blk: clamp cache flush and discard chunks to
- PAGE_SIZE
-Date: Wed, 16 Dec 2026 13:24:51 +0800
-Message-ID: <20261216052451.482-1-luob87709@gmail.com>
-Content-Type: text/plain; charset="utf-8"
-Content-Transfer-Encoding: 8bit
+From: Alexandre Rapaille <arapaille@atlr-engineering.com>
+Date: Wed, 16 Dec 2026 07:37:50 +0100
+Subject: [PATCH] mmc: sdhci-msm: resume the controller before removing the
+ host
 MIME-Version: 1.0
+Content-Type: text/plain; charset="utf-8"
+Content-Transfer-Encoding: 7bit
+Message-Id: <20261216-sdhci-msm-remove-rpm-v1-1-57d8069574a4@atlr-engineering.com>
+X-B4-Tracking: v=1; b=H4sIAL0xImsC/yWMywrCMBBFf6XM2gETNRZ/RbrIY2oizYOMFqH03
+ 010eS73nA2YaiCG27BBpTVwyKmBOAxgvU4PwuAagzxKJaS4IDtvA0aOWCnmlbCWiONJXYUie6b
+ RQlNLpTl8ftn79Gd+myfZV2/1h9FMaKpO1vdpLrKVcZECl6wd7PsXXpISX5oAAAA=
+X-Change-ID: 20261215-sdhci-msm-remove-rpm-836716ec4e8c
+To: Adrian Hunter <adrian.hunter@intel.com>, Ulf Hansson <ulfh@kernel.org>
+Cc: Pramod Gurav <pramod.gurav@linaro.org>, 
+ Georgi Djakov <djakov@kernel.org>, linux-mmc@vger.kernel.org, 
+ linux-arm-msm@vger.kernel.org, stable@vger.kernel.org, 
+ Alexandre Rapaille <arapaille@atlr-engineering.com>
 X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1797398691; l=3771;
- i=luob87709@gmail.com; h=from:subject:message-id;
- bh=J/kKHhZqZXqUxZzeXBLEHlY47sdZbto54Ek8gE8hYYA=;
- b=XQG95I45mvIAqg09sUzofj9rG76cBx41309GKP+HtCkAYiTZX+Zx1rMj943x84emyDE0ReOH9
- si5iFhV7mMrB+uo/7D+ZDU1PQy/5IHnJK4WHr3cByuDoHR7Y/cxV8t6
-X-Developer-Key: i=luob87709@gmail.com; a=ed25519;
- pk=qac/JyfPpjPD91IsbcZY5AvHG2LdM5meIPeVzh4kuN0=
-X-Endpoint-Received: by B4 Relay for luob87709@gmail.com/default with auth_id=1739
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1797403069; l=1915;
+ i=arapaille@atlr-engineering.com; s=20261118; h=from:subject:message-id;
+ bh=20zjOfzMmHB+ELTi96Or0AL1TCEAG0i/uMmARFsoOZU=;
+ b=ZOzR/HGI01BB5XcL471PrmUk5ve/lf7X9EwPKhWGmDIt5fQOvJtNOJcIwqlOLLEC41Slo3KUs
+ YG3rlHeFYKnCz9zf7jHsgs9NF6c0HfUK8NWzFjUDqA0u09l7SaWOT3h
+X-Developer-Key: i=arapaille@atlr-engineering.com; a=ed25519;
+ pk=xskH/sIiNU/aZCeGeBB1TK/AuiG3MXlX0m2wMlbMl08=
+X-Endpoint-Received: by B4 Relay for arapaille@atlr-engineering.com/20261118 with auth_id=1560
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-From: Bin Luo <luob87709@gmail.com>
+The driver core drops its runtime PM reference before ->remove(), so an
+idle host can be suspended, clocks off, when sdhci_msm_remove() reads
+SDHCI_INT_STATUS and resets the controller. On msm8974 this unclocked
+access warm-resets the SoC.
 
-Each page tracked in a memory-backed null_blk device's cache and data
-radix trees is allocated as a single order-0 page (PAGE_SIZE) in
-null_alloc_page().  After commit addc3a68de85 ("null_blk: Don't bother
-validating blocksize") delegated block size validation to
-blk_validate_limits() and commit 47dd67532303 ("block/bdev: lift block
-size restrictions to 64k") raised BLK_MAX_BLOCK_SIZE to SZ_64K when
-CONFIG_TRANSPARENT_HUGEPAGE is enabled, null_blk accepts logical block
-sizes larger than PAGE_SIZE (e.g., 8K..64K on 4K-page systems).
+Take the runtime PM reference first.
 
-While copy_to_nullb() and copy_from_nullb() already clamp each transfer
-iteration to PAGE_SIZE - offset_in_page(pos), two paths still assume
-dev->blocksize <= PAGE_SIZE:
-
-1. null_flush_cache_page() copies nullb->dev->blocksize bytes directly
-   between kmap_local_page() mappings of single PAGE_SIZE pages.  With
-   memory_backed=1, cache_size>0, and blocksize=65536 on a 4K-page
-   kernel, flushing the cache performs a 64K memcpy() across 4K pages,
-   immediately triggering a KASAN slab-out-of-bounds read and corrupting
-   up to 60K of adjacent kernel memory with user data:
-
-     BUG: KASAN: slab-out-of-bounds in null_make_cache_space+0x4e7/0x9f0
-     Read of size 65536 at addr ffff88800dd43000 by task kworker/0:1H/75
-      __asan_memcpy+0x23/0x60
-      null_make_cache_space+0x4e7/0x9f0
-      null_queue_rq+0x9c5/0xc50
-     Oops: general protection fault, probably for non-canonical address 0xeb4b474b4b4b4b50: 0000 [#1] SMP KASAN PTI
-     KASAN: maybe wild-memory-access in range [0x5a5a5a5a5a5a5a80-0x5a5a5a5a5a5a5a87]
-
-2. null_handle_discard() steps by dev->blocksize instead of at most
-   PAGE_SIZE, calling null_free_sector() only on the first page of each
-   logical block and leaving the remaining pages (e.g., 60K of a 64K
-   block) populated with stale data.
-
-Clamp the per-page copy size and loop stride in null_flush_cache_page()
-and the per-iteration discard step in null_handle_discard() to
-min_t(..., dev->blocksize, PAGE_SIZE).
-
-Fixes: 47dd67532303 ("block/bdev: lift block size restrictions to 64k")
+Fixes: 67e6db113c90 ("mmc: sdhci-msm: Add pm_runtime and system PM support")
 Cc: stable@vger.kernel.org
-Signed-off-by: Bin Luo <luob87709@gmail.com>
+Signed-off-by: Alexandre Rapaille <arapaille@atlr-engineering.com>
 ---
- drivers/block/null_blk/main.c | 10 ++++++----
- 1 file changed, 6 insertions(+), 4 deletions(-)
+Tested on a Fairphone 2 (msm8974) with next-20261127, whose sdhci-msm.c
+is identical to next-20261214. The test unbinds and rebinds the driver
+of the empty, polled SD slot every 0.5 s: without the patch the board
+reset within 5 s in 3 runs out of 3; with it, 3 runs of 10 minutes
+(1574 cycles) completed with no reset and no warning.
+---
+ drivers/mmc/host/sdhci-msm.c | 7 ++++---
+ 1 file changed, 4 insertions(+), 3 deletions(-)
 
-diff --git a/drivers/block/null_blk/main.c b/drivers/block/null_blk/main.c
-index ec0d7ba..a3bfaf8 100644
---- a/drivers/block/null_blk/main.c
-+++ b/drivers/block/null_blk/main.c
-@@ -1049,6 +1049,8 @@ static int null_flush_cache_page(struct nullb *nullb, struct nullb_page *c_page)
- {
- 	int i;
- 	unsigned int offset;
-+	unsigned int chunk = min_t(unsigned int, nullb->dev->blocksize,
-+				   PAGE_SIZE);
- 	u64 idx;
- 	struct nullb_page *t_page, *ret;
- 	void *dst, *src;
-@@ -1075,11 +1077,10 @@ static int null_flush_cache_page(struct nullb *nullb, struct nullb_page *c_page)
- 	dst = kmap_local_page(t_page->page);
+diff --git a/drivers/mmc/host/sdhci-msm.c b/drivers/mmc/host/sdhci-msm.c
+index 32b1bcba47d6..58c7aa52165a 100644
+--- a/drivers/mmc/host/sdhci-msm.c
++++ b/drivers/mmc/host/sdhci-msm.c
+@@ -2925,12 +2925,13 @@ static void sdhci_msm_remove(struct platform_device *pdev)
+ 	struct sdhci_host *host = platform_get_drvdata(pdev);
+ 	struct sdhci_pltfm_host *pltfm_host = sdhci_priv(host);
+ 	struct sdhci_msm_host *msm_host = sdhci_pltfm_priv(pltfm_host);
+-	int dead = (readl_relaxed(host->ioaddr + SDHCI_INT_STATUS) ==
+-		    0xffffffff);
++	int dead;
  
- 	for (i = 0; i < PAGE_SECTORS;
--			i += (nullb->dev->blocksize >> SECTOR_SHIFT)) {
-+			i += (chunk >> SECTOR_SHIFT)) {
- 		if (test_bit(i, c_page->bitmap)) {
- 			offset = (i << SECTOR_SHIFT);
--			memcpy(dst + offset, src + offset,
--				nullb->dev->blocksize);
-+			memcpy(dst + offset, src + offset, chunk);
- 			__set_bit(i, t_page->bitmap);
- 		}
- 	}
-@@ -1211,11 +1212,12 @@ blk_status_t null_handle_discard(struct nullb_device *dev,
- {
- 	struct nullb *nullb = dev->nullb;
- 	size_t n = nr_sectors << SECTOR_SHIFT;
-+	size_t step = min_t(size_t, dev->blocksize, PAGE_SIZE);
- 	size_t temp;
++	pm_runtime_get_sync(&pdev->dev);
++
++	dead = (readl_relaxed(host->ioaddr + SDHCI_INT_STATUS) == 0xffffffff);
+ 	sdhci_remove_host(host, dead);
  
- 	spin_lock_irq(&nullb->lock);
- 	while (n > 0) {
--		temp = min_t(size_t, n, dev->blocksize);
-+		temp = min(n, step);
- 		null_free_sector(nullb, sector, false);
- 		if (null_cache_active(nullb))
- 			null_free_sector(nullb, sector, true);
--- 
-2.43.0
+-	pm_runtime_get_sync(&pdev->dev);
+ 	pm_runtime_disable(&pdev->dev);
+ 	pm_runtime_put_noidle(&pdev->dev);
+ 
 
+---
+base-commit: 18bc3012f24ca15c0650f707cbaf55e49d3d64f8
+change-id: 20261215-sdhci-msm-remove-rpm-836716ec4e8c
+
+Best regards,
+--  
+Alexandre Rapaille <arapaille@atlr-engineering.com>
 
