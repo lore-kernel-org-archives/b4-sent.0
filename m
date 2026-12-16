@@ -1,60 +1,84 @@
-From: Alexandru Marc Serdeliuc <serdeliuk@yahoo.com>
-Date: Wed, 16 Dec 2026 12:37:04 +0100
-Subject: [PATCH 3/3] arm64: dts: qcom: x1p42100-asus-zenbook-a14: Add the
- embedded controller
+From: Suyuan Wang <shyckless@gmail.com>
+Date: Wed, 16 Dec 2026 11:40:41 +0000
+Subject: [PATCH] accel: ethosu: Add read fences for input buffers
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261216-b4-asus-hamoa-ec-v1-3-54a0ac6944de@yahoo.com>
-References: <20261216-b4-asus-hamoa-ec-v1-0-54a0ac6944de@yahoo.com>
-In-Reply-To: <20261216-b4-asus-hamoa-ec-v1-0-54a0ac6944de@yahoo.com>
-To: Rob Herring <robh@kernel.org>, Krzysztof Kozlowski <krzk+dt@kernel.org>, 
- Conor Dooley <conor+dt@kernel.org>, Hans de Goede <hansg@kernel.org>, 
- =?utf-8?q?Ilpo_J=C3=A4rvinen?= <ilpo.jarvinen@linux.intel.com>, 
- Bryan O'Donoghue <bryan.odonoghue@linaro.org>, 
- Bjorn Andersson <andersson@kernel.org>, 
- Konrad Dybcio <konradybcio@kernel.org>, Abel Vesa <abelvesa@kernel.org>
-Cc: platform-driver-x86@vger.kernel.org, devicetree@vger.kernel.org, 
- linux-kernel@vger.kernel.org, linux-arm-msm@vger.kernel.org, 
- Alexandru Marc Serdeliuc <serdeliuk@yahoo.com>
-X-Mailer: b4 0.14.2
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1797421021; l=976;
- i=serdeliuk@yahoo.com; s=20240326; h=from:subject:message-id;
- bh=57KCuGZoGu3foa3Fkkr3yPCYOfDlii7GTOgdXb8H7QE=;
- b=wPhS72m76yX2lYLooeGlFlOjgyDTlQASpzM+eHYmvIf+GW9k6QpRBlCDpSbJG1qIurFpA8A78
- kuo4PQlGNNSAAekWrnSN41dwxVS4jRUbGSpGbn4uOz9OQpP0pqL2G76
-X-Developer-Key: i=serdeliuk@yahoo.com; a=ed25519;
- pk=aWyveUE11qfDOOlRIFayXukrNn39BvZ9k9uq94dAsgY=
-X-Endpoint-Received: by B4 Relay for serdeliuk@yahoo.com/20240326 with auth_id=147
+Message-Id: <20261216-ethosu-read-fence-v1-1-95025a391d3e@gmail.com>
+X-B4-Tracking: v=1; b=H4sIALh4ImsC/yXMQQ6DIBBG4auYWXcSIIaFVzFdUPjRcYGG0aaJ8
+ e6ldfkt3jtJUQVKQ3dSxVtU1tJgHx3FOZQJLKmZnHHeOusZ+7zqwRUhcUaJ4BySNei9yaan1m0
+ VWT7/5/i8rcdrQdx/I7quLw8VmQV1AAAA
+X-Change-ID: 20261216-ethosu-read-fence-fad10e460f04
+To: robh@kernel.org, tomeu@tomeuvizoso.net
+Cc: linux-kernel@vger.kernel.org, dri-devel@lists.freedesktop.org, 
+ ogabbay@kernel.org
+X-Mailer: b4 0.15.2
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1797421241; l=2298;
+ i=shyckless@gmail.com; s=default; h=from:subject:message-id;
+ bh=IHpXKCW4SdRqRk57WtS74EQ33tAvaV/Z6wosPVohrcM=;
+ b=Zsbz6b5X62w7tV8ZbdBsUmFAZu8uoG/GwaxkItC/T2zB31pGLXcH4VTCSevJdkBIU/1XEJMAt
+ cmo1n3h08B1BIQQJvO+3fOXbEUn7E8UozSQ00q6NXPUvXfqPs1KtGXA
+X-Developer-Key: i=shyckless@gmail.com; a=ed25519;
+ pk=pMtccVGiWES3bV+7YBFuBclkvq2n2HBHQ5azaBrK2lY=
+X-Endpoint-Received: by B4 Relay for shyckless@gmail.com/default with auth_id=1498
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-Describe the embedded controller at 0x5b on i2c5. It is added only for
-the X1P42100 variant (UX3407QA), the one it was tested on.
+From: Suyuan Wang <stevewong@hust.edu.cn>
 
-Signed-off-by: Alexandru Marc Serdeliuc <serdeliuk@yahoo.com>
+ethosu_acquire_object_fences() collects the implicit dependencies of
+every region BO, but ethosu_attach_object_fences() only adds the job's
+completion fence to the BOs of output regions:
+
+	for (i = 0; i < job->region_cnt; i++)
+		if (info->output_region[job->region_bo_num[i]])
+			dma_resv_add_fence(bos[i]->resv, fence, DMA_RESV_USAGE_WRITE);
+
+A BO that is only used as an input gets no fence for the job. So
+DRM_IOCTL_ETHOSU_BO_WAIT can return before the job has finished reading
+it, and waiting for write access on an exported dma-buf does not wait
+for that read either. A later writer that relies on implicit
+synchronization can then overwrite the input while the NPU is still
+using it.
+
+Add the fence to the other region BOs as well, with
+DMA_RESV_USAGE_READ. Space for one fence is already reserved for every
+region BO in ethosu_acquire_object_fences().
+
+The same problem was fixed in the Rocket driver by commit 4d8cb7be620e
+("accel/rocket: publish read fences for input buffers").
+
+Found with a static analysis tool and checked by hand.
+
+Fixes: 5a5e9c0228e6 ("accel: Add Arm Ethos-U NPU driver")
+Co-developed-by: Kaixuan Li <kaixuan.li@ntu.edu.sg>
+Signed-off-by: Kaixuan Li <kaixuan.li@ntu.edu.sg>
+Signed-off-by: Suyuan Wang <stevewong@hust.edu.cn>
 ---
- arch/arm64/boot/dts/qcom/x1p42100-asus-zenbook-a14.dtsi | 7 +++++++
- 1 file changed, 7 insertions(+)
+Compile tested on arm64 (W=1). I don't have Ethos-U hardware.
+---
+ drivers/accel/ethosu/ethosu_job.c | 8 ++++++--
+ 1 file changed, 6 insertions(+), 2 deletions(-)
 
-diff --git a/arch/arm64/boot/dts/qcom/x1p42100-asus-zenbook-a14.dtsi b/arch/arm64/boot/dts/qcom/x1p42100-asus-zenbook-a14.dtsi
-index b5226c1ae370a1278c476941d0d037b3e1318f90..8f55fd2a5fe27e16c6557ca70d6342c67bddc17f 100644
---- a/arch/arm64/boot/dts/qcom/x1p42100-asus-zenbook-a14.dtsi
-+++ b/arch/arm64/boot/dts/qcom/x1p42100-asus-zenbook-a14.dtsi
-@@ -86,6 +86,13 @@ &gpu_zap_shader {
- 	firmware-name = "qcom/x1p42100/ASUSTeK/zenbook-a14/qcdxkmsucpurwa.mbn";
- };
+diff --git a/drivers/accel/ethosu/ethosu_job.c b/drivers/accel/ethosu/ethosu_job.c
+index d4fc71436cae..2a98f6dfd214 100644
+--- a/drivers/accel/ethosu/ethosu_job.c
++++ b/drivers/accel/ethosu/ethosu_job.c
+@@ -109,9 +109,13 @@ static void ethosu_attach_object_fences(struct ethosu_job *job)
+ 	struct drm_gem_object **bos = job->region_bo;
+ 	struct ethosu_validated_cmdstream_info *info = to_ethosu_bo(job->cmd_bo)->info;
  
-+&i2c5 {
-+	embedded-controller@5b {
-+		compatible = "asus,zenbook-a14-ux3407qa-ec";
-+		reg = <0x5b>;
-+	};
-+};
+-	for (i = 0; i < job->region_cnt; i++)
++	for (i = 0; i < job->region_cnt; i++) {
++		enum dma_resv_usage usage = DMA_RESV_USAGE_READ;
 +
- &pcie4_port0 {
- 	wifi@0 {
- 		compatible = "pci17cb,1103";
+ 		if (info->output_region[job->region_bo_num[i]])
+-			dma_resv_add_fence(bos[i]->resv, fence, DMA_RESV_USAGE_WRITE);
++			usage = DMA_RESV_USAGE_WRITE;
++		dma_resv_add_fence(bos[i]->resv, fence, usage);
++	}
+ }
+ 
+ static int ethosu_job_push(struct ethosu_job *job)
 
--- 
-2.51.0
+
 
