@@ -1,318 +1,89 @@
-From: Venkat Yadlapati <venkat.yadlapati@yahoo.com>
-Date: Thu, 17 Dec 2026 02:30:25 +0530
-Subject: [PATCH v3 16/16] ASoC: mediatek: Add MT6983 sound card
+From: Han Gao <gaohan@iscas.ac.cn>
+Date: Thu, 17 Dec 2026 05:45:11 +0800
+Subject: [PATCH iwl-net] ixgbe: don't check FWSM.FW_VAL on X520-T2
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261217-aries-audio-v3-16-d756b6ec56c3@yahoo.com>
-References: <20261217-aries-audio-v3-0-d756b6ec56c3@yahoo.com>
-In-Reply-To: <20261217-aries-audio-v3-0-d756b6ec56c3@yahoo.com>
-To: Liam Girdwood <lgirdwood@gmail.com>, Mark Brown <broonie@kernel.org>, 
- Rob Herring <robh@kernel.org>, Krzysztof Kozlowski <krzk+dt@kernel.org>, 
- Conor Dooley <conor+dt@kernel.org>, 
- Matthias Brugger <matthias.bgg@gmail.com>, 
- AngeloGioacchino Del Regno <angelogioacchino.delregno@collabora.com>, 
- Jiaxin Yu <jiaxin.yu@mediatek.com>, Shane Chien <shane.chien@mediatek.com>, 
- Chen-Yu Tsai <wenst@chromium.org>, Jaroslav Kysela <perex@perex.cz>, 
- Takashi Iwai <tiwai@suse.com>, bui duc phuc <phucduc.bui@gmail.com>, 
- Philipp Zabel <p.zabel@pengutronix.de>
-Cc: linux-sound@vger.kernel.org, devicetree@vger.kernel.org, 
- linux-kernel@vger.kernel.org, linux-arm-kernel@lists.infradead.org, 
- linux-mediatek@lists.infradead.org, phone-devel@vger.kernel.org, 
- David Heidelberg <david@ixit.cz>, Stephan Gerhold <stephan@gerhold.net>, 
- Venkat Yadlapati <venkat.yadlapati@yahoo.com>
-X-Mailer: b4 0.15.2
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1797454810; l=8919;
- i=venkat.yadlapati@yahoo.com; s=20261023; h=from:subject:message-id;
- bh=iES0h6M0XTLxtPTkdePabddepk4RsFWCbdEVkOWUGA4=;
- b=sNzJ1jh01okU66GQCr1PPDdUl+sioopoOwxyEZPScHPMALD9tYdvaOIOPUrGvssnbjU3W91LZ
- RRihQWuCidkCr6lREDeKaqkbNDPXfN7FKwo++c3b6VttZW135x6dHpo
-X-Developer-Key: i=venkat.yadlapati@yahoo.com; a=ed25519;
- pk=e8KStCtEMvUP1Se/riB/KVnDAQFEVR2Dw2PcuA8/eME=
-X-Endpoint-Received: by B4 Relay for venkat.yadlapati@yahoo.com/20261023 with auth_id=1303
+Message-Id: <20261217-b4-ixgbe-fwsm-v1-1-b73c4a5096c9@iscas.ac.cn>
+X-B4-Tracking: v=1; b=H4sIAGYGI2sC/x3MQQ5AMBBA0avIrE2iowhXEQt0yiSUtIJE3F1j+
+ Rb/PxDYCwdokgc8nxJkcxEqTWCcezcxiokGyqhUpCocNMo9DYz2CivWRhvqiyyvK4LY7J6t3P+
+ vBbkWdHxA974fFpmNx2gAAAA=
+X-Change-ID: 20261217-b4-ixgbe-fwsm-9d4d2a503972
+To: Tony Nguyen <anthony.l.nguyen@intel.com>, 
+ Przemek Kitszel <przemyslaw.kitszel@intel.com>, 
+ Jacob Keller <jacob.e.keller@intel.com>, 
+ Alexander Lobakin <aleksander.lobakin@intel.com>, 
+ Maciej Fijalkowski <maciej.fijalkowski@intel.com>, 
+ Andrew Lunn <andrew+netdev@lunn.ch>, 
+ "David S. Miller" <davem@davemloft.net>, Eric Dumazet <edumazet@kernel.org>, 
+ Jakub Kicinski <kuba@kernel.org>, Paolo Abeni <pabeni@redhat.com>, 
+ Sebastian Basierski <sebastianx.basierski@intel.com>
+Cc: intel-wired-lan@lists.osuosl.org, netdev@vger.kernel.org, 
+ Han Gao <rabenda.cn@gmail.com>, stable@vger.kernel.org, 
+ Han Gao <gaohan@iscas.ac.cn>
+X-Mailer: b4 0.14.2
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1797457516; l=2102;
+ i=gaohan@iscas.ac.cn; s=20261021; h=from:subject:message-id;
+ bh=n/pkV9TPQEp7rSGdEl2oAewwvcYjwxje7e6iaaqcJsA=;
+ b=H3HPIJrivQMekCAYqykI4Za4bOUV7/SjpkJV+qyGzpgQcDiWAsp8GuToDQVx+FZWpu3E6auPz
+ ASgIy3yt/Z9A61FYV4uSgVI+WqtTRCPF6wjCREAPvJC4iA9sQctVtDb
+X-Developer-Key: i=gaohan@iscas.ac.cn; a=ed25519;
+ pk=J8WHEK3filS86QaCaIHDGafqhxKyQ4K7+vFgRirTIiY=
+X-Endpoint-Received: by B4 Relay for gaohan@iscas.ac.cn/20261021 with auth_id=1262
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-Add a machine driver for MT6983 (Dimensity 9000) boards with speaker
-amplifiers on the enhanced TDM output, which expect four 32 bit slots at
-48 kHz, and analog microphones on an MT6338 codec.
+The X520-T2 (device ID 0x151c) has no manageability firmware. FWSM
+reads 0x00000000, so ixgbe_check_fw_error() warns from the service task
+about every two seconds per port:
 
-The capture links are only added when the board describes the ADDA_IN_BE
-link.
+  ixgbe 0000:03:00.0: Warning firmware error detected FWSM: 0x00000000
 
-Signed-off-by: Venkat Yadlapati <venkat.yadlapati@yahoo.com>
+Skip the FW_VAL check for this device ID, as already done for E610.
+
+Tested on X520-T2 E10G42BT, PBA E95990-004, subsystem 8086:a02c.
+
+Fixes: 59dd45d550c5 ("ixgbe: firmware recovery mode")
+Closes: https://bugzilla.kernel.org/show_bug.cgi?id=207555
+Cc: stable@vger.kernel.org
+Signed-off-by: Han Gao <gaohan@iscas.ac.cn>
 ---
- sound/soc/mediatek/Kconfig               |  11 ++
- sound/soc/mediatek/mt8192/Makefile       |   1 +
- sound/soc/mediatek/mt8192/mt6983-sound.c | 229 +++++++++++++++++++++++++++++++
- 3 files changed, 241 insertions(+)
+ drivers/net/ethernet/intel/ixgbe/ixgbe_main.c | 10 ++++++++--
+ 1 file changed, 8 insertions(+), 2 deletions(-)
 
-diff --git a/sound/soc/mediatek/Kconfig b/sound/soc/mediatek/Kconfig
-index b294f8548737..fb581aff669c 100644
---- a/sound/soc/mediatek/Kconfig
-+++ b/sound/soc/mediatek/Kconfig
-@@ -322,6 +322,17 @@ config SND_SOC_MT8192
- 	  Select Y if you have such device.
- 	  If unsure select "N".
+diff --git a/drivers/net/ethernet/intel/ixgbe/ixgbe_main.c b/drivers/net/ethernet/intel/ixgbe/ixgbe_main.c
+index b9496f0bee1312499f28c2f3c24fcff9a1e66e0d..d4c8cbde2257242ec75aee431666e7038d9deccc 100644
+--- a/drivers/net/ethernet/intel/ixgbe/ixgbe_main.c
++++ b/drivers/net/ethernet/intel/ixgbe/ixgbe_main.c
+@@ -8610,15 +8610,21 @@ static int ixgbe_check_fw_api_mismatch(struct ixgbe_adapter *adapter)
+ static bool ixgbe_check_fw_error(struct ixgbe_adapter *adapter)
+ {
+ 	struct ixgbe_hw *hw = &adapter->hw;
++	bool check_fw_val;
+ 	u32 fwsm;
+ 	int err;
  
-+config SND_SOC_MT6983_SOUND
-+	tristate "ASoC Audio driver for MT6983 boards with TDM speaker amplifiers"
-+	depends on SND_SOC_MT8192 && I2C
-+	select SND_SOC_MT6338
-+	select SND_SOC_TFA9865
-+	help
-+	  This adds the ASoC machine driver for MediaTek MT6983 boards
-+	  with speaker amplifiers on the enhanced TDM output.
-+	  Select Y if you have such device.
-+	  If unsure select "N".
+ 	/* read fwsm.ext_err_ind register and log errors */
+ 	fwsm = IXGBE_READ_REG(hw, IXGBE_FWSM(hw));
+ 
+-	/* skip if E610's FW is reloading, warning in that case may be misleading */
++	/* E610 FW clears FW_VAL while it reloads. The X520-T2 has no
++	 * manageability firmware to set FW_VAL.
++	 */
++	check_fw_val = hw->mac.type != ixgbe_mac_e610 &&
++		       hw->device_id != IXGBE_DEV_ID_82599_T3_LOM;
 +
- config SND_SOC_MT8192_MT6359_RT1015_RT5682
- 	tristate "ASoC Audio driver for MT8192 with MT6359 RT1015 RT5682 codec"
- 	depends on I2C && GPIOLIB
-diff --git a/sound/soc/mediatek/mt8192/Makefile b/sound/soc/mediatek/mt8192/Makefile
-index 242fd7e5b580..98bb887433e4 100644
---- a/sound/soc/mediatek/mt8192/Makefile
-+++ b/sound/soc/mediatek/mt8192/Makefile
-@@ -15,3 +15,4 @@ snd-soc-mt8192-afe-y := \
- obj-$(CONFIG_SND_SOC_MT8192) += snd-soc-mt8192-afe.o
- obj-$(CONFIG_SND_SOC_MT8192_MT6359_RT1015_RT5682) += \
- 	mt8192-mt6359-rt1015-rt5682.o
-+obj-$(CONFIG_SND_SOC_MT6983_SOUND) += mt6983-sound.o
-diff --git a/sound/soc/mediatek/mt8192/mt6983-sound.c b/sound/soc/mediatek/mt8192/mt6983-sound.c
-new file mode 100644
-index 000000000000..6a5bf818e5ba
---- /dev/null
-+++ b/sound/soc/mediatek/mt8192/mt6983-sound.c
-@@ -0,0 +1,229 @@
-+// SPDX-License-Identifier: GPL-2.0
-+/*
-+ * MediaTek MT6983 ALSA SoC machine driver for ETDM speaker amplifiers
-+ * and MTKAIF microphone capture.
-+ */
-+
-+#include <linux/module.h>
-+#include <linux/of.h>
-+#include <linux/platform_device.h>
-+#include <linux/sizes.h>
-+#include <sound/pcm_params.h>
-+#include <sound/soc.h>
-+
-+#include "../common/mtk-soc-card.h"
-+#include "../common/mtk-soundcard-driver.h"
-+
-+static int mt6983_etdm_hw_params_fixup(struct snd_soc_pcm_runtime *rtd,
-+				       struct snd_pcm_hw_params *params)
-+{
-+	/* the amplifiers expect four 32 bit slots at 48 kHz */
-+	hw_param_interval(params, SNDRV_PCM_HW_PARAM_RATE)->min = 48000;
-+	hw_param_interval(params, SNDRV_PCM_HW_PARAM_RATE)->max = 48000;
-+	hw_param_interval(params, SNDRV_PCM_HW_PARAM_CHANNELS)->min = 4;
-+	hw_param_interval(params, SNDRV_PCM_HW_PARAM_CHANNELS)->max = 4;
-+	snd_mask_reset_range(hw_param_mask(params, SNDRV_PCM_HW_PARAM_FORMAT),
-+			     0, (__force unsigned int)SNDRV_PCM_FORMAT_LAST);
-+	params_set_format(params, SNDRV_PCM_FORMAT_S32_LE);
-+
-+	return 0;
-+}
-+
-+/*
-+ * The playback memory interfaces feed ETDM_OUT_BE without a sample rate
-+ * converter, so the front ends have to run at the 48 kHz of the back end.
-+ */
-+static int mt6983_playback_startup(struct snd_pcm_substream *substream)
-+{
-+	int ret;
-+
-+	ret = snd_pcm_hw_constraint_single(substream->runtime, SNDRV_PCM_HW_PARAM_RATE, 48000);
-+	if (ret < 0)
-+		return ret;
-+
-+	return 0;
-+}
-+
-+static const struct snd_soc_ops mt6983_playback_ops = {
-+	.startup = mt6983_playback_startup,
-+};
-+
-+static int mt6983_capture_startup(struct snd_pcm_substream *substream)
-+{
-+	int ret;
-+
-+	ret = snd_pcm_hw_constraint_single(substream->runtime, SNDRV_PCM_HW_PARAM_RATE, 48000);
-+	if (ret < 0)
-+		return ret;
-+
-+	ret = snd_pcm_hw_constraint_single(substream->runtime, SNDRV_PCM_HW_PARAM_CHANNELS, 1);
-+	if (ret < 0)
-+		return ret;
-+
-+	/* the VUL12 buffer is in audio SRAM */
-+	ret = snd_pcm_hw_constraint_minmax(substream->runtime, SNDRV_PCM_HW_PARAM_BUFFER_BYTES,
-+					   0, SZ_32K);
-+	if (ret < 0)
-+		return ret;
-+
-+	return 0;
-+}
-+
-+static const struct snd_soc_ops mt6983_capture_ops = {
-+	.startup = mt6983_capture_startup,
-+};
-+
-+/* FE */
-+SND_SOC_DAILINK_DEFS(playback1,
-+		     DAILINK_COMP_ARRAY(COMP_CPU("DL1")),
-+		     DAILINK_COMP_ARRAY(COMP_DUMMY()),
-+		     DAILINK_COMP_ARRAY(COMP_EMPTY()));
-+
-+SND_SOC_DAILINK_DEFS(playback12,
-+		     DAILINK_COMP_ARRAY(COMP_CPU("DL12")),
-+		     DAILINK_COMP_ARRAY(COMP_DUMMY()),
-+		     DAILINK_COMP_ARRAY(COMP_EMPTY()));
-+
-+SND_SOC_DAILINK_DEFS(capture1,
-+		     DAILINK_COMP_ARRAY(COMP_CPU("UL1")),
-+		     DAILINK_COMP_ARRAY(COMP_DUMMY()),
-+		     DAILINK_COMP_ARRAY(COMP_EMPTY()));
-+
-+/* BE */
-+SND_SOC_DAILINK_DEFS(etdm_out,
-+		     DAILINK_COMP_ARRAY(COMP_CPU("ETDMOUT")),
-+		     DAILINK_COMP_ARRAY(COMP_DUMMY()),
-+		     DAILINK_COMP_ARRAY(COMP_EMPTY()));
-+
-+SND_SOC_DAILINK_DEFS(adda_in,
-+		     DAILINK_COMP_ARRAY(COMP_CPU("ADDA")),
-+		     DAILINK_COMP_ARRAY(COMP_DUMMY()),
-+		     DAILINK_COMP_ARRAY(COMP_EMPTY()));
-+
-+enum {
-+	MT6983_PLAYBACK1,
-+	MT6983_PLAYBACK12,
-+	MT6983_ETDM_OUT,
-+	MT6983_CAPTURE1,
-+	MT6983_ADDA_IN,
-+};
-+
-+static struct snd_soc_dai_link mt6983_dai_links[] = {
-+	[MT6983_PLAYBACK1] = {
-+		.name = "Playback_1",
-+		.stream_name = "Playback_1",
-+		.trigger = {SND_SOC_DPCM_TRIGGER_PRE,
-+			    SND_SOC_DPCM_TRIGGER_PRE},
-+		.dynamic = 1,
-+		.playback_only = 1,
-+		.ops = &mt6983_playback_ops,
-+		SND_SOC_DAILINK_REG(playback1),
-+	},
-+	[MT6983_PLAYBACK12] = {
-+		.name = "Playback_12",
-+		.stream_name = "Playback_12",
-+		.trigger = {SND_SOC_DPCM_TRIGGER_PRE,
-+			    SND_SOC_DPCM_TRIGGER_PRE},
-+		.dynamic = 1,
-+		.playback_only = 1,
-+		.ops = &mt6983_playback_ops,
-+		SND_SOC_DAILINK_REG(playback12),
-+	},
-+	[MT6983_ETDM_OUT] = {
-+		.name = "ETDM_OUT_BE",
-+		.no_pcm = 1,
-+		.playback_only = 1,
-+		/* default when the board only sets dai-format */
-+		.dai_fmt = SND_SOC_DAIFMT_DSP_A | SND_SOC_DAIFMT_NB_NF |
-+			   SND_SOC_DAIFMT_CBC_CFC,
-+		.be_hw_params_fixup = mt6983_etdm_hw_params_fixup,
-+		SND_SOC_DAILINK_REG(etdm_out),
-+	},
-+	[MT6983_CAPTURE1] = {
-+		.name = "Capture_1",
-+		.stream_name = "Capture_1",
-+		.trigger = {SND_SOC_DPCM_TRIGGER_PRE, SND_SOC_DPCM_TRIGGER_PRE},
-+		.dynamic = 1,
-+		.capture_only = 1,
-+		.ops = &mt6983_capture_ops,
-+		SND_SOC_DAILINK_REG(capture1),
-+	},
-+	[MT6983_ADDA_IN] = {
-+		.name = "ADDA_IN_BE",
-+		.no_pcm = 1,
-+		.capture_only = 1,
-+		SND_SOC_DAILINK_REG(adda_in),
-+	},
-+};
-+
-+static const struct snd_soc_dapm_widget mt6983_widgets[] = {
-+	SND_SOC_DAPM_SPK("Speakers", NULL),
-+	SND_SOC_DAPM_MIC("Internal Mic", NULL),
-+};
-+
-+static const struct snd_kcontrol_new mt6983_controls[] = {
-+	SOC_DAPM_PIN_SWITCH("Speakers"),
-+	SOC_DAPM_PIN_SWITCH("Internal Mic"),
-+};
-+
-+static struct snd_soc_card mt6983_card = {
-+	.driver_name = "mt6983",
-+	.owner = THIS_MODULE,
-+	.dai_link = mt6983_dai_links,
-+	.num_links = ARRAY_SIZE(mt6983_dai_links),
-+	.dapm_widgets = mt6983_widgets,
-+	.num_dapm_widgets = ARRAY_SIZE(mt6983_widgets),
-+	.controls = mt6983_controls,
-+	.num_controls = ARRAY_SIZE(mt6983_controls),
-+};
-+
-+static struct mtk_platform_card_data mt6983_card_data = {
-+	.card = &mt6983_card,
-+};
-+
-+static const struct mtk_soundcard_pdata mt6983_pdata = {
-+	.card_name = "mt6983-sound",
-+	.card_data = &mt6983_card_data,
-+};
-+
-+static const struct of_device_id mt6983_sound_dt_match[] = {
-+	{ .compatible = "mediatek,mt6983-sound", .data = &mt6983_pdata },
-+	{ }
-+};
-+MODULE_DEVICE_TABLE(of, mt6983_sound_dt_match);
-+
-+static bool mt6983_has_link(struct device_node *np, const char *name)
-+{
-+	const char *link;
-+
-+	for_each_available_child_of_node_scoped(np, child)
-+		if (!of_property_read_string(child, "link-name", &link) &&
-+		    !strcmp(link, name))
-+			return true;
-+
-+	return false;
-+}
-+
-+static int mt6983_sound_probe(struct platform_device *pdev)
-+{
-+	bool capture = mt6983_has_link(pdev->dev.of_node, "ADDA_IN_BE");
-+
-+	mt6983_card.num_links = capture ? ARRAY_SIZE(mt6983_dai_links) : MT6983_CAPTURE1;
-+	/* The microphone widget and its switch come last */
-+	mt6983_card.num_dapm_widgets = capture ? ARRAY_SIZE(mt6983_widgets) : 1;
-+	mt6983_card.num_controls = capture ? ARRAY_SIZE(mt6983_controls) : 1;
-+	return mtk_soundcard_common_probe(pdev);
-+}
-+
-+static struct platform_driver mt6983_sound_driver = {
-+	.driver = {
-+		.name = "mt6983-sound",
-+		.of_match_table = mt6983_sound_dt_match,
-+		.pm = &snd_soc_pm_ops,
-+	},
-+	.probe = mt6983_sound_probe,
-+};
-+module_platform_driver(mt6983_sound_driver);
-+
-+MODULE_DESCRIPTION("MediaTek MT6983 ALSA SoC machine driver");
-+MODULE_LICENSE("GPL");
+ 	if (fwsm & IXGBE_FWSM_EXT_ERR_IND_MASK ||
+-	    (!(fwsm & IXGBE_FWSM_FW_VAL_BIT) && !(hw->mac.type == ixgbe_mac_e610)))
++	    (check_fw_val && !(fwsm & IXGBE_FWSM_FW_VAL_BIT)))
+ 		e_dev_warn("Warning firmware error detected FWSM: 0x%08X\n",
+ 			   fwsm);
+ 
 
+---
+base-commit: f998ab28f0c6bbb102422bdec090ed008ddc5103
+change-id: 20261217-b4-ixgbe-fwsm-9d4d2a503972
+
+Best regards,
 -- 
-2.56.1
+Han Gao <gaohan@iscas.ac.cn>
 
