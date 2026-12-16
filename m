@@ -1,110 +1,86 @@
-From: =?utf-8?q?Eren_=C3=96zen?= <erenozen@protonmail.com>
-Date: Wed, 16 Dec 2026 10:26:54 +0300
-Subject: [PATCH v3 3/3] drm/amd/display: Test connector init with FRL
- status polling pending
-MIME-Version: 1.0
+From: Bin Luo <luob87709@gmail.com>
+To: "Martin K. Petersen" <mkp@kernel.org>
+Cc: target-devel@vger.kernel.org, linux-scsi@vger.kernel.org, 
+ linux-kernel@vger.kernel.org, stable@vger.kernel.org
+Subject: [PATCH] scsi: target: tcm_loop: Suppress sysfs bind/unbind and
+ clear tl_hba->sh
+Date: Wed, 16 Dec 2026 15:56:10 +0800
+Message-ID: <20261216075610.631-1-luob87709@gmail.com>
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 8bit
-Message-Id: <20261216-frl-polling-wq-teardown-v3-3-b874cd1bc668@protonmail.com>
-References: <20261216-frl-polling-wq-teardown-v3-0-b874cd1bc668@protonmail.com>
-In-Reply-To: <20261216-frl-polling-wq-teardown-v3-0-b874cd1bc668@protonmail.com>
-To: Harry Wentland <harry.wentland@amd.com>, Leo Li <sunpeng.li@amd.com>, 
- Rodrigo Siqueira <siqueira@igalia.com>, 
- Alex Deucher <alexander.deucher@amd.com>, 
- =?utf-8?q?Christian_K=C3=B6nig?= <christian.koenig@amd.com>, 
- David Airlie <airlied@gmail.com>, Simona Vetter <simona@ffwll.ch>, 
- Fangzhi Zuo <Jerry.Zuo@amd.com>, Chenyu Chen <chen-yu.chen@amd.com>, 
- Bhawanpreet Lakha <bhawanpreet.lakha@amd.com>, 
- Alex Hung <alex.hung@amd.com>
-Cc: Wayne Lin <Wayne.Lin@amd.com>, 
- =?utf-8?q?Timur_Krist=C3=B3f?= <timur.kristof@gmail.com>, 
- amd-gfx@lists.freedesktop.org, dri-devel@lists.freedesktop.org, 
- linux-kernel@vger.kernel.org, 
- =?utf-8?q?Eren_=C3=96zen?= <erenozen@protonmail.com>
-X-Mailer: b4 0.14.3
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1797406057; l=3445;
- i=erenozen@protonmail.com; s=20261110; h=from:subject:message-id;
- bh=0HlNBuhkkdRYrqLwwsBvDpTvW/JCEvHgETdYzdI/gdw=;
- b=8ZUrNK8o1gwvOWSoxhKPvQTZ+hP28xGCdGP1IWrMnKkJ5ec6Q8q6DtYdhSyuVvDt+CmNkwXZb
- plYWa7AK7g4Dh4nOT+IU/4vaYsXFIt7Rn3XeMQNlEGm5lIRjc5BDBpl
-X-Developer-Key: i=erenozen@protonmail.com; a=ed25519;
- pk=tPAwfVmIbYF3QziJ3LcoTIZDU12BsjVK+EkAB9nN1gA=
-X-Endpoint-Received: by B4 Relay for erenozen@protonmail.com/20261110 with auth_id=1479
+MIME-Version: 1.0
+X-Mailer: b4 0.16.0
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1797407770; l=2528;
+ i=luob87709@gmail.com; h=from:subject:message-id;
+ bh=Vhr4basa59183/hUamKyn5/6PYUY3LL7NHEP+hm7IMw=;
+ b=xYucsJm/qdt3Ov1YNKVQpOF0mAwP08JFhGx5qGVRg3b684nV0et6MLrd/tbJUcr9OHTN/U0nD
+ 9brJYG7GofiDgCMpFri0aSTbX1DQ4yLRZUUo5Yir9Lnpbjr9djMA+es
+X-Developer-Key: i=luob87709@gmail.com; a=ed25519;
+ pk=qac/JyfPpjPD91IsbcZY5AvHG2LdM5meIPeVzh4kuN0=
+X-Endpoint-Received: by B4 Relay for luob87709@gmail.com/default with auth_id=1739
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-Add a KUnit test for the problem fixed by "drm/amd/display: Initialize
-FRL status polling work once at DM init". When an MST branch device is
-plugged in, amdgpu_dm_connector_init_helper() runs for each new
-connector while the display manager's FRL status polling work may be
-pending, and it must not re-initialize that work.
+From: Bin Luo <luob87709@gmail.com>
 
-The test queues the work with a long delay, runs the helper for a
-DisplayPort connector below an MST root, and checks that the work and
-its timer are still pending and that the polling delay is unchanged.
+tcm_loop virtual adapter devices (tcm_loop_adapter_*) are created and
+owned by configfs (tcm_loop_make_scsi_hba() / tcm_loop_drop_scsi_hba()),
+and configfs callbacks (tcm_loop_tpg_address_show(), tcm_loop_port_link(),
+tcm_loop_port_unlink(), and tcm_loop_drop_scsi_hba()) expect tl_hba->sh
+to remain valid until the HBA is dropped via configfs.
 
-Without that fix the test fails: the helper re-initializes the work,
-which drops its pending bit and its timer while the timer is still
-queued, and with CONFIG_DEBUG_OBJECTS_TIMERS the kernel reports
-"ODEBUG: init active ... object type: timer_list".
+Because tcm_loop_driverfs does not set .suppress_bind_attrs = true,
+writing an adapter name to /sys/bus/tcm_loop_bus/drivers/tcm_loop/unbind
+invokes tcm_loop_driver_remove(), which removes and frees tl_hba->sh via
+scsi_remove_host() and scsi_host_put() without clearing tl_hba->sh while
+the configfs HBA, TPGs, and linked LUNs remain active.  Subsequent
+configfs operations immediately dereference the freed Scsi_Host:
 
-Signed-off-by: Eren Özen <erenozen@protonmail.com>
+  BUG: KASAN: use-after-free in tcm_loop_tpg_address_show+0x105/0x130
+  Read of size 4 at addr ffff88800dfb03dc by task busybox/102
+   tcm_loop_tpg_address_show+0x105/0x130
+   configfs_read_iter+0x309/0x5b0
+   vfs_read+0x6c8/0xb70
+  The buggy address belongs to the physical page:
+   page: refcount:0 mapcount:0 mapping:0000000000000000 index:0x0
+   page_type: f0(buddy)
+
+Unlinking a previously linked LUN after sysfs unbind also dereferences the
+freed tl_hba->sh in scsi_device_lookup() and leaks tl_tpg_port_count,
+preventing subsequent nexus teardown.
+
+Set .suppress_bind_attrs = true on tcm_loop_driverfs so userspace cannot
+unbind the virtual SCSI host behind configfs's back, and clear tl_hba->sh
+in tcm_loop_driver_remove() so it is never left dangling after the host
+is released.
+
+Fixes: 3703b2c5d041 ("[SCSI] tcm_loop: Add multi-fabric Linux/SCSI LLD fabric module")
+Cc: stable@vger.kernel.org
+Signed-off-by: Bin Luo <luob87709@gmail.com>
 ---
- .../amdgpu_dm/tests/amdgpu_dm_connector_test.c     | 34 ++++++++++++++++++++++
- 1 file changed, 34 insertions(+)
+ drivers/target/loopback/tcm_loop.c | 2 ++
+ 1 file changed, 2 insertions(+)
 
-diff --git a/drivers/gpu/drm/amd/display/amdgpu_dm/tests/amdgpu_dm_connector_test.c b/drivers/gpu/drm/amd/display/amdgpu_dm/tests/amdgpu_dm_connector_test.c
-index 5b0f41d0d5e3..ac589186b653 100644
---- a/drivers/gpu/drm/amd/display/amdgpu_dm/tests/amdgpu_dm_connector_test.c
-+++ b/drivers/gpu/drm/amd/display/amdgpu_dm/tests/amdgpu_dm_connector_test.c
-@@ -9849,6 +9849,39 @@ static void dm_test_init_helper_hpd_debounce_disabled(struct kunit *test)
- 	KUNIT_EXPECT_EQ(test, ctx->aconnector->hdmi_hpd_debounce_delay_ms, 0);
- }
+diff --git a/drivers/target/loopback/tcm_loop.c b/drivers/target/loopback/tcm_loop.c
+index d29830b..983b4c0 100644
+--- a/drivers/target/loopback/tcm_loop.c
++++ b/drivers/target/loopback/tcm_loop.c
+@@ -93,6 +93,7 @@ static const struct bus_type tcm_loop_lld_bus = {
+ static struct device_driver tcm_loop_driverfs = {
+ 	.name			= "tcm_loop",
+ 	.bus			= &tcm_loop_lld_bus,
++	.suppress_bind_attrs	= true,
+ };
+ /*
+  * Used with root_device_register() in tcm_loop_alloc_core_bus() below
+@@ -344,6 +345,7 @@ static void tcm_loop_driver_remove(struct device *dev)
+ 	sh = tl_hba->sh;
  
-+/**
-+ * dm_test_init_helper_keeps_pending_frl_poll - Test a new connector leaves FRL polling alone
-+ * @test: The KUnit test context
-+ *
-+ * The FRL status polling work belongs to the display manager and may be
-+ * pending when an MST branch device is plugged in and a new connector is set
-+ * up at runtime. Setting up that connector must not re-initialize the pending
-+ * work or change its polling delay.
-+ */
-+static void dm_test_init_helper_keeps_pending_frl_poll(struct kunit *test)
-+{
-+	struct dm_test_init_helper_ctx *ctx =
-+		dm_test_init_helper_ctx_alloc(test, DRM_MODE_CONNECTOR_DisplayPort);
-+	struct delayed_work *dwork = &ctx->dm->hdmi_frl_status_polling_work;
-+
-+	INIT_DELAYED_WORK(dwork, hdmi_frl_status_polling_work);
-+	ctx->dm->hdmi_frl_status_polling_delay_ms = 100000;
-+	ctx->aconnector->mst_root = ctx->aconnector;
-+
-+	/* Long delay: the work must stay pending and never run in this test. */
-+	KUNIT_ASSERT_TRUE(test, queue_delayed_work(system_percpu_wq, dwork,
-+						   msecs_to_jiffies(100000)));
-+
-+	amdgpu_dm_connector_init_helper(ctx->dm, ctx->aconnector,
-+					DRM_MODE_CONNECTOR_DisplayPort, ctx->link, 0);
-+
-+	KUNIT_EXPECT_TRUE(test, delayed_work_pending(dwork));
-+	KUNIT_EXPECT_TRUE(test, timer_pending(&dwork->timer));
-+	KUNIT_EXPECT_EQ(test, ctx->dm->hdmi_frl_status_polling_delay_ms, 100000);
-+
-+	KUNIT_EXPECT_TRUE(test, cancel_delayed_work_sync(dwork));
-+}
-+
- /* Tests for amdgpu_dm_initialize_hdmi_connector() */
- 
- /**
-@@ -11309,6 +11342,7 @@ static struct kunit_case amdgpu_dm_connector_tests[] = {
- 	KUNIT_CASE(dm_test_init_helper_edp),
- 	KUNIT_CASE(dm_test_init_helper_hdcp_property),
- 	KUNIT_CASE(dm_test_init_helper_hpd_debounce_disabled),
-+	KUNIT_CASE(dm_test_init_helper_keeps_pending_frl_poll),
- 	/* amdgpu_dm_initialize_hdmi_connector */
- 	KUNIT_CASE(dm_test_initialize_hdmi_cec_registers),
- 	/* amdgpu_dm_update_freesync_caps */
-
+ 	if (sh) {
++		tl_hba->sh = NULL;
+ 		scsi_remove_host(sh);
+ 		scsi_host_put(sh);
+ 	}
 -- 
-2.56.1
+2.43.0
+
 
