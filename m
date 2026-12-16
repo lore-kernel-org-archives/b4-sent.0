@@ -1,15 +1,12 @@
 From: John Earle <John.Earle@Blackchamber.io>
-Subject: [PATCH bpf 0/3] libbpf: Fix btf__relocate() on non-split BTF and
- split base BTF
-Date: Tue, 15 Dec 2026 19:34:17 -0500
-Message-Id: <20261215-btf-relocate-split-base-v1-0-5d742a416c02@Blackchamber.io>
+Date: Tue, 15 Dec 2026 19:34:18 -0500
+Subject: [PATCH bpf 1/3] libbpf: Reject non-split BTF in btf__relocate()
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-X-B4-Tracking: v=1; b=H4sIAIncIWsC/yWMQQ6CMBBFr0JmbaM0IsWrEBdtncoYLM1MNSaEu
- 9vi8r+891cQZEKBa7MC44eEllhGe2jATzY+UNG9bNAnfWl12ymXg2KcF28zKkkzZeWsoDIm6L4
- fTHceHJQ6MQb67s8juBTg9ofydk/0uX5WbW8d2+iniop4fFnJyLBtP4ku0MydAAAA
-X-Change-ID: 20261215-btf-relocate-split-base-88f27798549b
+Message-Id: <20261215-btf-relocate-split-base-v1-1-5d742a416c02@Blackchamber.io>
+References: <20261215-btf-relocate-split-base-v1-0-5d742a416c02@Blackchamber.io>
+In-Reply-To: <20261215-btf-relocate-split-base-v1-0-5d742a416c02@Blackchamber.io>
 To: Andrii Nakryiko <andrii@kernel.org>, 
  Eduard Zingerman <eddyz87@gmail.com>, 
  Ihor Solodrai <ihor.solodrai@linux.dev>, 
@@ -21,61 +18,51 @@ To: Andrii Nakryiko <andrii@kernel.org>,
 Cc: Alan Maguire <alan.maguire@oracle.com>, bpf@vger.kernel.org, 
  linux-kselftest@vger.kernel.org, John Earle <John.Earle@Blackchamber.io>
 X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1797381266; l=2013;
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1797381266; l=1331;
  i=John.Earle@Blackchamber.io; s=20261216; h=from:subject:message-id;
- bh=cIj1Qyjg24lWoJn8EFFduDQeoeFbeEBcnzFHp/FNqwY=;
- b=6ZDl/VmJ97TBccQEwoX0VHlWHVtdr1Zn+ub7ZYhDVKaM/1fN8aO9ip9XlQ7blNDY5rCj+yAHt
- A9uaGVCg713BePhXQZzLyJWiB8oLmiY0AFNcTM/5AkjdXLaBmLrI5ih
+ bh=entMjJZDTXSNm+J4bUHDVOCz+wuXtFPI93hA3hgH/84=;
+ b=H5LxxZ2Ek5YktDPI4OmeE6c+Ma8kx+3o4GcEaBRgSqycjtNvjCC5KSElMRgSilHYJWxuA5b+y
+ hw+L9VMUOgBD/8gNrmMmBMboGiqPJmlAy3lQfmvBzGEC8OPMhiB7x76
 X-Developer-Key: i=John.Earle@Blackchamber.io; a=ed25519;
  pk=8/3O4pRk65ivk41y2BSa1u9/x8MvMcsIZaktS2alN9c=
 X-Endpoint-Received: by B4 Relay for John.Earle@Blackchamber.io/20261216 with auth_id=1894
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-btf__relocate() trusts two assumptions it never checks:
+btf__relocate() is documented to take split BTF, but btf_relocate()
+only checks that btf's base differs from base_btf. For non-split BTF,
+btf__base_btf(btf) is NULL, which passes that check, and the next line
+calls btf__type_cnt(NULL):
 
-- btf is split BTF. On non-split BTF, the distilled base is NULL and
-  btf__type_cnt(NULL) dereferences it (patch 1).
-- base_btf is not split. On split base BTF, base_name_cnt[] is indexed
-  past its end with base name offsets, and split string offsets are
-  rewritten without the base's start_str_off (patch 2).
+  ERROR: AddressSanitizer: SEGV on unknown address 0x000000000068
+      #0 btf__type_cnt btf.c:837
+      #1 btf_relocate btf_relocate.c:458
+      #2 btf__relocate btf.c:6653
 
-The second one is reachable from bpftool's documented multi-split option
-with genuine kernel BTF. On a 5.15 kernel, br_netfilter's BTF was
-distilled with btf__distill_base() and wrapped in an object with .BTF and
-.BTF.base sections. Then this command crashes in 5 of 5 runs:
+Return -EINVAL when btf has no base BTF.
 
-  bpftool -B /sys/kernel/btf/vmlinux -B /sys/kernel/btf/bridge \
-          btf dump file br_netfilter_distilled.o
+The kernel only calls btf_relocate() for module BTF that has a distilled
+base, so it is not affected.
 
-It also crashes with btrfs, drm, ib_core or dummy as the second base.
-With the counter array made large enough to avoid the crash, the relocated
-types get wrong names. So relocation against split base BTF never worked,
-and both patches return -EINVAL.
-
-The kernel's own use (module BTF against vmlinux BTF) hits neither case.
-
-Patch 3 adds a btf_distill subtest for each case. Each fails under ASAN
-without its fix (SEGV at btf_relocate.c:458; heap-buffer-overflow at
-btf_relocate.c:234), and with the series all 11 btf_distill subtests
-pass.
-
-Tested on libbpf v1.9 (cd87fc1534600d92aaaad4b8bc086d0b3b2da4f5) with
-bpftool v7.9.0.
-
+Fixes: 19e00c897d50 ("libbpf: Split BTF relocation")
+Signed-off-by: John Earle <John.Earle@Blackchamber.io>
 ---
-John Earle (3):
-      libbpf: Reject non-split BTF in btf__relocate()
-      libbpf: Reject split base BTF in btf__relocate()
-      selftests/bpf: Test btf__relocate() with non-split BTF and split base
+ tools/lib/bpf/btf_relocate.c | 2 +-
+ 1 file changed, 1 insertion(+), 1 deletion(-)
 
- tools/lib/bpf/btf_relocate.c                       | 11 +++-
- .../testing/selftests/bpf/prog_tests/btf_distill.c | 74 ++++++++++++++++++++++
- 2 files changed, 84 insertions(+), 1 deletion(-)
----
-base-commit: cbea40d5e08a7bd64f5527af71782f965f4f40b2
-change-id: 20261215-btf-relocate-split-base-88f27798549b
+diff --git a/tools/lib/bpf/btf_relocate.c b/tools/lib/bpf/btf_relocate.c
+index e55dd75f6..250760b13 100644
+--- a/tools/lib/bpf/btf_relocate.c
++++ b/tools/lib/bpf/btf_relocate.c
+@@ -452,7 +452,7 @@ int btf_relocate(struct btf *btf, const struct btf *base_btf, __u32 **id_map,
+ 	__u32 id, i;
+ 
+ 	r.dist_base_btf = btf__base_btf(btf);
+-	if (!base_btf || r.dist_base_btf == base_btf)
++	if (!base_btf || !r.dist_base_btf || r.dist_base_btf == base_btf)
+ 		return -EINVAL;
+ 
+ 	r.nr_dist_base_types = btf__type_cnt(r.dist_base_btf);
 
-Best regards,
---  
-John Earle <John.Earle@Blackchamber.io>
+-- 
+Git-157)
 
