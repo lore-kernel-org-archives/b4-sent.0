@@ -1,97 +1,66 @@
-From: Ishu Brar <patches@brar.si>
-Date: Wed, 16 Dec 2026 21:18:45 +0530
-Subject: [PATCH v5 5/5] drm/msm/adreno: Add Adreno 620
+From: Lorenzo Golluscio <gollusciolorenzo@gmail.com>
+Subject: [PATCH v2 0/2] mach-snapdragon: Fix PIE text_offset underflow and
+ PMIC button bind labels
+Date: Wed, 16 Dec 2026 16:52:58 +0100
+Message-Id: <20261216-qcom-pie-button-fixes-v2-0-3bbe9669c42e@gmail.com>
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261216-adreno-a620-v5-5-7c05c2aee974@brar.si>
-References: <20261216-adreno-a620-v5-0-7c05c2aee974@brar.si>
-In-Reply-To: <20261216-adreno-a620-v5-0-7c05c2aee974@brar.si>
-To: Rob Clark <robin.clark@oss.qualcomm.com>, 
- Dmitry Baryshkov <lumag@kernel.org>, 
- Abhinav Kumar <abhinav.kumar@linux.dev>, 
- Jessica Zhang <jesszhan0024@gmail.com>, Sean Paul <sean@poorly.run>, 
- Marijn Suijten <marijn.suijten@somainline.org>, 
- Maarten Lankhorst <maarten.lankhorst@linux.intel.com>, 
- Maxime Ripard <mripard@kernel.org>, Thomas Zimmermann <tzimmermann@suse.de>, 
- David Airlie <airlied@gmail.com>, Simona Vetter <simona@ffwll.ch>, 
- Rob Herring <robh@kernel.org>, Krzysztof Kozlowski <krzk+dt@kernel.org>, 
- Conor Dooley <conor+dt@kernel.org>, Konrad Dybcio <konradybcio@kernel.org>, 
- Akhil P Oommen <akhilpo@oss.qualcomm.com>
-Cc: linux-arm-msm@vger.kernel.org, dri-devel@lists.freedesktop.org, 
- freedreno@lists.freedesktop.org, devicetree@vger.kernel.org, 
- linux-kernel@vger.kernel.org, 
- Konrad Dybcio <konrad.dybcio@oss.qualcomm.com>, Ishu Brar <patches@brar.si>
-X-Mailer: b4 0.15.2
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1797436122; l=2106;
- i=patches@brar.si; h=from:subject:message-id;
- bh=gsOxCrHWOI18fz+QOMI96/wtG/wUmBe+7ekbQ+vqAEI=;
- b=LkU8BXqg9v9pd10jTC4ktzpDgjBoTTlaaH/lt6a+3M7kGPC0lN8IrCksWiVVgq5N5dTcNlLNR
- LlmjzWSk7tDDLKki81jq6Gr+qX4haM61/0EXKriUQsR1VtoXnC0GhH6
-X-Developer-Key: i=patches@brar.si; a=ed25519;
- pk=Ds+E23E3ntzjPzuBDyVRkOouclcNI5k75R+N42yJtCk=
-X-Endpoint-Received: by B4 Relay for patches@brar.si/default with auth_id=1189
+X-B4-Tracking: v=1; b=H4sIANqzImsC/4WNQQ6CMBBFr0Jm7Zi2WIiuvIdhQcsIY4RiW4iGc
+ HcLHsDly3///wUCeaYAl2wBTzMHdkMCdcjAdvXQEnKTGJRQhVSiwJd1PY5MaKYY3YB3flNAKU6
+ 5LK3Uha4hdUdPe5Cqt+rHYTIPsnEb24yOQ3T+sx/PcvP+fcwSBRqRG6F1k5dndW37mp/HJEO1r
+ usXGhSXu8wAAAA=
+X-Change-ID: 20261206-qcom-pie-button-fixes-104317c1565a
+To: Sumit Garg <sumit.garg@kernel.org>, u-boot-qcom@groups.io, 
+ u-boot@lists.u-boot-project.org
+Cc: Tom Rini <trini@konsulko.com>, 
+ Ilias Apalodimas <ilias.apalodimas@linaro.org>, 
+ Casey Connolly <casey.connolly@linaro.org>, 
+ Neil Armstrong <neil.armstrong@linaro.org>, 
+ Lorenzo Golluscio <gollusciolorenzo@gmail.com>
+X-Mailer: b4 0.16.0
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1797436379; l=1424;
+ i=gollusciolorenzo@gmail.com; s=default; h=from:subject:message-id;
+ bh=H3VIRT+dXlTC6MWKRqxs+fwmj8ffUiMYgGD1lvfn+o8=;
+ b=xKxsBl3LlMcGoKsB3oKE1OvemVd+GqjouN3E17p2IrIFg/HweyFz7gPRokySYhyHdF7XjRL++
+ TFtQCbprrmUBQ9nce3/cPJfgT3Er1rHfacL6a2vNS3j0AYUhXFd6hK4
+X-Developer-Key: i=gollusciolorenzo@gmail.com; a=ed25519;
+ pk=vjvEHm9EM/iCs/65F4jmg3XrFaZZvYGvZQRkjy5izFE=
+X-Endpoint-Received: by B4 Relay for gollusciolorenzo@gmail.com/default with auth_id=1767
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-Add the catalog entry for the Adreno 620 (chip ids 0x06020000 and
-0x06020001, the latter on v2 silicon) found in the Snapdragon
-765/765G/768G (SM7250). It is an A650 derivative and
-uses its SQE and GMU firmware and protect table, together with the A620
-zap shader.
+Fix two small issues for Qualcomm Snapdragon boards using qcom_defconfig,
+tested on Qualcomm SM8750 (OnePlus Pad 3): default
+LNX_KRNL_IMG_TEXT_OFFSET_BASE to TEXT_BASE when POSITION_INDEPENDENT is
+enabled so the ARM64 Image header emits text_offset=0x0 instead of
+underflowing to 0xffffffff80000000, and move linux,code label resolution
+into button_qcom_pmic_bind() so button_get_by_label() matches before
+probe.
 
-The speed-bin fuse values map to the OPP bins as in the downstream
-"lito" devicetree: fuse 0 is the default bin and fuse 132 and 115 are
-the two alternate ones.
+AI assistance was used during the initial audit and patch prep; all
+changes and tests were reviewed and verified manually.
 
-The GMU clock gating mode is 0x00020202, which is what the downstream
-driver programs on every A6xx except the A612 and A615 family. Use the
-shared list of Bus Clock Managers so that the GMU bandwidth table is
-generated from the bandwidth levels of the GPU OPP table.
+Changes in v2:
+- Patch 1: use the "mach-snapdragon:" subject prefix (Sumit Garg).
+- Patch 2: drop the redundant uc_plat->label updates from
+  qcom_pwrkey_probe() (Sumit Garg).
+- Rebased onto u-boot/next.
+- Link to v1: https://patch.msgid.link/20261206-qcom-pie-button-fixes-v1-0-b03b055d3792@gmail.com
 
-Reviewed-by: Konrad Dybcio <konrad.dybcio@oss.qualcomm.com>
-Signed-off-by: Ishu Brar <patches@brar.si>
+Signed-off-by: Lorenzo Golluscio <gollusciolorenzo@gmail.com>
 ---
- drivers/gpu/drm/msm/adreno/a6xx_catalog.c | 26 ++++++++++++++++++++++++++
- 1 file changed, 26 insertions(+)
+Lorenzo Golluscio (2):
+      mach-snapdragon: fix PIE LNX_KRNL_IMG_TEXT_OFFSET_BASE default
+      button: qcom-pmic: resolve linux,code labels during bind
 
-diff --git a/drivers/gpu/drm/msm/adreno/a6xx_catalog.c b/drivers/gpu/drm/msm/adreno/a6xx_catalog.c
-index 62b4a55f05b3..f1757da6266f 100644
---- a/drivers/gpu/drm/msm/adreno/a6xx_catalog.c
-+++ b/drivers/gpu/drm/msm/adreno/a6xx_catalog.c
-@@ -955,6 +955,32 @@ static const struct adreno_info a6xx_gpus[] = {
- 			{ 169, 2 },
- 			{ 180, 1 },
- 		),
-+	}, {
-+		.chip_ids = ADRENO_CHIP_IDS(0x06020000, 0x06020001),
-+		.family = ADRENO_6XX_GEN3,
-+		.fw = {
-+			[ADRENO_FW_SQE] = "a650_sqe.fw",
-+			[ADRENO_FW_GMU] = "a650_gmu.bin",
-+		},
-+		.gmem = SZ_512K,
-+		.inactive_period = DRM_MSM_INACTIVE_PERIOD,
-+		.quirks = ADRENO_QUIRK_HAS_CACHED_COHERENT |
-+			  ADRENO_QUIRK_HAS_HW_APRIV,
-+		.funcs = &a6xx_gpu_funcs,
-+		.zapfw = "a620_zap.mbn",
-+		.a6xx = &(const struct a6xx_info) {
-+			.hwcg = a620_hwcg,
-+			.protect = &a650_protect,
-+			.gbif_cx = a640_gbif,
-+			.gmu_cgc_mode = 0x00020202,
-+			.prim_fifo_threshold = 0x00010000,
-+			.bcms = a6xx_bcms,
-+		},
-+		.speedbins = ADRENO_SPEEDBINS(
-+			{ 0,   0 },
-+			{ 132, 1 },
-+			{ 115, 3 },
-+		),
- 	}, {
- 		.chip_ids = ADRENO_CHIP_IDS(0x06020100),
- 		.family = ADRENO_6XX_GEN3,
+ arch/arm/mach-snapdragon/Kconfig  |  1 +
+ drivers/button/button-qcom-pmic.c | 13 +++++++++++--
+ 2 files changed, 12 insertions(+), 2 deletions(-)
+---
+base-commit: 6851b31c76c8ba6ff148f59bf53ce1642ef95987
+change-id: 20261206-qcom-pie-button-fixes-104317c1565a
 
--- 
-2.56.1
+Best regards,
+--  
+Lorenzo Golluscio <gollusciolorenzo@gmail.com>
 
