@@ -1,174 +1,80 @@
-From: Gleb Pesin <dormancygrace@gmail.com>
-Date: Wed, 16 Dec 2026 16:40:26 +0000
-Subject: [PATCH RFC nf v2 2/2] selftests: netfilter: check source MAC
- changes on a bridged flow
+From: Brien Oberstein <coderbri@gmail.com>
+Subject: [PATCH net-next v2 0/2] net: ethernet: mtk_eth_soc: fix the PPE's
+ flow accounting setup
+Date: Wed, 16 Dec 2026 12:05:52 -0500
+Message-Id: <20261216-mtk-ppe-mib-counting-v2-0-9c013ce46845@gmail.com>
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261216-mt7620-nf-flowtable-mac-submit-20261209-v2-2-8d22e89fbdce@gmail.com>
-References: <20261216-mt7620-nf-flowtable-mac-submit-20261209-v2-0-8d22e89fbdce@gmail.com>
-In-Reply-To: <20261216-mt7620-nf-flowtable-mac-submit-20261209-v2-0-8d22e89fbdce@gmail.com>
-To: netfilter-devel@vger.kernel.org, 
- Pablo Neira Ayuso <pablo@netfilter.org>
-Cc: Florian Westphal <fw@strlen.de>, Phil Sutter <phil@nwl.cc>, 
- coreteam@netfilter.org, "David S. Miller" <davem@davemloft.net>, 
- Shuah Khan <shuah@kernel.org>, linux-kselftest@vger.kernel.org, 
- linux-kernel@vger.kernel.org, 
- Florian Fainelli <florian.fainelli@broadcom.com>, 
- Gleb Pesin <dormancygrace@gmail.com>
-X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1797439226; l=4512;
- i=dormancygrace@gmail.com; s=netdev; h=from:subject:message-id;
- bh=UKjf602fQf9fpdwWsgU07Lqtb8KwxwgzwuNeIZI0vdg=;
- b=/9hOx9R5+baVsl93QS2H77APhH/JhXbKBb2vMFYIXhkr2f+69HKkyCihnfFnwyVEJxrmVNCU5
- eQ+ABDNcTS8DhWMz+1Ziy6qDuSGSsdxT8Ri/Qdp8wqHSJn4ZUHu7fiQ
-X-Developer-Key: i=dormancygrace@gmail.com; a=ed25519;
- pk=A9dcnfxBrYDlj5dPQTucdRt6lwNSvfpq1s18faLUrSk=
-X-Endpoint-Received: by B4 Relay for dormancygrace@gmail.com/netdev with auth_id=1799
+X-B4-Tracking: v=1; b=H4sIAAAAAAAC/32NQQqDMBBFryKz7pQkUpWueo/iQpOJDm0SSVKxi
+ Hdv8ABdPh7//R0SRaYE92qHSCsnDr6AulSg58FPhGwKgxKqkUpKdPmFy0LoeEQdPj6zn/Cmu64
+ 21NrWNFCmSyTL25l9gqeMnrYMfTEzpxzi9/xb5en/p1eJAsmoUQjbWKvrx+QGfl91cNAfx/EDE
+ 1YB08IAAAA=
+X-Change-ID: 20261211-mtk-ppe-mib-counting-5c883de7f7d6
+To: Felix Fietkau <nbd@nbd.name>, Lorenzo Bianconi <lorenzo@kernel.org>, 
+ Andrew Lunn <andrew+netdev@lunn.ch>, 
+ "David S. Miller" <davem@davemloft.net>, Eric Dumazet <edumazet@kernel.org>, 
+ Jakub Kicinski <kuba@kernel.org>, Paolo Abeni <pabeni@redhat.com>, 
+ Matthias Brugger <matthias.bgg@gmail.com>, 
+ AngeloGioacchino Del Regno <angelogioacchino.delregno@collabora.com>, 
+ Daniel Golle <daniel@makrotopia.org>
+Cc: netdev@vger.kernel.org, linux-kernel@vger.kernel.org, 
+ linux-arm-kernel@lists.infradead.org, linux-mediatek@lists.infradead.org, 
+ Brien Oberstein <coderbri@gmail.com>
+X-Mailer: b4 0.14.3
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1797440752; l=2088;
+ i=coderbri@gmail.com; h=from:subject:message-id;
+ bh=wqUtqkZN1TvqWFKZbCH4YQGhsN/ddk0RoDUq2iTfWcM=;
+ b=Dj2ku4JuuDK33J+cv6uKVnW2irZ8eYdg1KVGIeagtoZuD90FPPLDSDYOMqHjnV8G+ujxOFdCe
+ MIO0ykiXp+WAcXTRvTLEqX0K82KIAlQ4ruY9gbrF177dHxpahZEk3sT
+X-Developer-Key: i=coderbri@gmail.com; a=ed25519;
+ pk=21O24+mkya41Nqc3fL/I1otkl/+rxkd8PN7Bikxqfh0=
+X-Endpoint-Received: by B4 Relay for coderbri@gmail.com/default with auth_id=1844
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-Route a TCP stream through two bridges and change one bridge address
-while the connection is offloaded. Update the peer neighbour entry
-to keep the return path working. Check the source MAC on packets at
-the receiving endpoint and confirm the stream is still offloaded.
+Two fixes to how mtk_eth_soc sets up the PPE's per-flow counters (MIB),
+both dating from the commit that added them, 3fbe4d8c0e53 ("net:
+ethernet: mtk_eth_soc: ppe: add support for flow accounting").
 
-With direct transmit in both directions a stale cached address can
-survive the route invalidation that would otherwise mask the bug.
-The old address counter keeps advancing on the unpatched kernel.
+Patch 1 turns on the MIB counter cache, which mtk_ppe_start() means to
+enable but leaves off, and turns it off again in mtk_ppe_stop(). On
+MT7986 that takes about 150 ns off each packet the PPE forwards.
 
-Signed-off-by: Gleb Pesin <dormancygrace@gmail.com>
+Patch 2 sets an entry's MIB counting bit before the write that binds the
+entry rather than after it, so no packet forwarded by a newly bound
+entry goes uncounted. That race has not been seen.
+
+Neither has a user-visible effect beyond patch 1's latency, hence
+net-next. Both were found by an AI coding assistant (Claude) comparing
+this driver with MediaTek's SDK driver, and the patches and their
+messages were written with it. Each patch says how it was tested.
+
 ---
- tools/testing/selftests/net/netfilter/Makefile     |   1 +
- .../selftests/net/netfilter/nft_flowtable_mac.sh   | 108 +++++++++++++++++++++
- 2 files changed, 109 insertions(+)
+Changes in v2:
+- Patch 2: set the counting bit in the entry before it is copied into
+  the table, so ib2 is found from the new entry's packet type and not
+  from the type of the slot's previous entry (Sashiko).
+- Patch 1: turn the cache off in mtk_ppe_stop(), waiting for the
+  write-back the hardware runs as it turns off, so no count is left in
+  it across a stop or over a freed table (Sashiko). It is turned off
+  before the PPE is disabled: the write-back finishes only while the PPE
+  is enabled.
+- Patch 1: drop the MT7629 paragraph. This driver sets up no PPE there,
+  so the patch does not reach it (Sashiko).
+- Link to v1: https://lore.kernel.org/r/20261211-mtk-ppe-mib-counting-v1-0-ed2b00f6ffc3@gmail.com
 
-diff --git a/tools/testing/selftests/net/netfilter/Makefile b/tools/testing/selftests/net/netfilter/Makefile
-index df3c20c90f5d..7c2867e8acf7 100644
---- a/tools/testing/selftests/net/netfilter/Makefile
-+++ b/tools/testing/selftests/net/netfilter/Makefile
-@@ -30,6 +30,7 @@ TEST_PROGS := \
- 	nft_fib.sh \
- 	nft_fib_nexthop.sh \
- 	nft_flowtable.sh \
-+	nft_flowtable_mac.sh \
- 	nft_interface_stress.sh \
- 	nft_meta.sh \
- 	nft_nat.sh \
-diff --git a/tools/testing/selftests/net/netfilter/nft_flowtable_mac.sh b/tools/testing/selftests/net/netfilter/nft_flowtable_mac.sh
-new file mode 100755
-index 000000000000..f30085d2d26e
---- /dev/null
-+++ b/tools/testing/selftests/net/netfilter/nft_flowtable_mac.sh
-@@ -0,0 +1,108 @@
-+#!/bin/bash
-+# SPDX-License-Identifier: GPL-2.0
-+#
-+# Both directions must use direct transmit. Otherwise a cached dst in
-+# the opposite direction can invalidate the flow on a route change.
-+#
-+# ns1:eth0 --- port1/br1 --- router --- br2/port2 --- eth0:ns2
-+
-+source lib.sh
-+
-+checktool "nft --version" "run test without nft"
-+checktool "socat -h" "run test without socat"
-+checktool "conntrack -V" "run test without conntrack"
-+
-+old=02:00:00:10:00:01
-+new=02:00:00:10:00:02
-+
-+setup_ns ns1 ns2 router || exit $?
-+trap cleanup_all_ns EXIT
-+
-+setup_link()
-+{
-+	local ns=$1 i=$2 mac=$3
-+
-+	ip link add "port$i" netns "$router" type veth peer name eth0 \
-+		netns "$ns"
-+	ip -n "$ns" link set eth0 up
-+	ip -n "$ns" addr add "10.0.$i.2/24" dev eth0
-+	ip -n "$ns" route add default via "10.0.$i.1"
-+	ip -n "$router" link add "br$i" address "$mac" type bridge
-+	ip -n "$router" link set "port$i" master "br$i"
-+	ip -n "$router" link set "port$i" up
-+	ip -n "$router" addr add "10.0.$i.1/24" dev "br$i"
-+	ip -n "$router" link set "br$i" up
-+}
-+
-+offloaded()
-+{
-+	ip netns exec "$router" conntrack -L -p tcp --dport 12345 2>/dev/null |
-+		grep -q '\[OFFLOAD\]'
-+}
-+
-+packets()
-+{
-+	ip netns exec "$ns1" nft list counter ip test "$1" |
-+		awk '/packets/ { print $2 }'
-+}
-+
-+set -e
-+setup_link "$ns1" 1 "$old"
-+setup_link "$ns2" 2 02:00:00:20:00:01
-+ip netns exec "$router" sysctl -qw net.ipv4.ip_forward=1
-+ip netns exec "$ns1" ping -c 1 -W 2 10.0.2.2 >/dev/null
-+
-+ip netns exec "$router" nft -f - <<RULES
-+table ip test {
-+	flowtable ft {
-+		hook ingress priority 0
-+		devices = { port1, port2 }
-+	}
-+	chain transit {
-+		type filter hook forward priority 0
-+		meta l4proto tcp flow add @ft
-+	}
-+}
-+RULES
-+
-+ip netns exec "$ns1" nft -f - <<RULES
-+table ip test {
-+	counter before {}
-+	counter after {}
-+	chain input {
-+		type filter hook input priority 0
-+		tcp dport 12345 ether saddr $old counter name before
-+		tcp dport 12345 ether saddr $new counter name after
-+	}
-+}
-+RULES
-+
-+ip netns exec "$ns1" socat -u TCP4-LISTEN:12345 OPEN:/dev/null &
-+wait_local_port_listen "$ns1" 12345 tcp
-+ip netns exec "$ns2" bash -c '
-+	exec 3>/dev/tcp/10.0.1.2/12345 || exit 1
-+	while printf "%4096s" x >&3; do sleep 0.05; done
-+' &
-+
-+if ! slowwait 5 offloaded ||
-+   ! slowwait_for_counter 5 5 packets before >/dev/null; then
-+	echo "FAIL: no offloaded traffic with the initial source MAC"
-+	exit 1
-+fi
-+
-+ip -n "$router" link set br1 address "$new"
-+ip -n "$ns1" neigh replace 10.0.1.1 lladdr "$new" nud permanent dev eth0
-+
-+if ! slowwait_for_counter 5 5 packets after >/dev/null ||
-+   ! slowwait 5 offloaded; then
-+	echo "FAIL: no offloaded traffic with the new source MAC"
-+	exit 1
-+fi
-+
-+last=$(packets before)
-+if ! slowwait_for_counter 5 5 packets after >/dev/null ||
-+   [ "$(packets before)" != "$last" ]; then
-+	echo "FAIL: stale source MAC after flow replacement"
-+	exit 1
-+fi
-+echo "PASS: offloaded TCP flow uses the new bridge source MAC"
+---
+Brien Oberstein (2):
+      net: ethernet: mtk_eth_soc: enable the PPE MIB cache
+      net: ethernet: mtk_eth_soc: set MIB counting before a PPE entry binds
 
+ drivers/net/ethernet/mediatek/mtk_ppe.c | 26 +++++++++++++++++++-------
+ 1 file changed, 19 insertions(+), 7 deletions(-)
+---
+base-commit: 1d68037c9a04535d3cd58aec346a2a9bdb680584
+change-id: 20261211-mtk-ppe-mib-counting-5c883de7f7d6
+
+Best regards,
 -- 
-2.53.0
+Brien Oberstein <coderbri@gmail.com>
 
