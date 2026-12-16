@@ -1,10 +1,11 @@
 From: Venkat Yadlapati <venkat.yadlapati@yahoo.com>
-Date: Wed, 16 Dec 2026 21:32:48 +0530
-Subject: [PATCH v2 08/14] ASoC: mediatek: mt8192: Allow a private regmap
+Date: Wed, 16 Dec 2026 21:32:49 +0530
+Subject: [PATCH v2 09/14] ASoC: mediatek: mt8192: Add the enhanced TDM
+ output
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261216-aries-audio-v2-8-1bfa21fab238@yahoo.com>
+Message-Id: <20261216-aries-audio-v2-9-1bfa21fab238@yahoo.com>
 References: <20261216-aries-audio-v2-0-1bfa21fab238@yahoo.com>
 In-Reply-To: <20261216-aries-audio-v2-0-1bfa21fab238@yahoo.com>
 To: Liam Girdwood <lgirdwood@gmail.com>, Mark Brown <broonie@kernel.org>, 
@@ -22,126 +23,495 @@ Cc: linux-sound@vger.kernel.org, devicetree@vger.kernel.org,
  David Heidelberg <david@ixit.cz>, Stephan Gerhold <stephan@gerhold.net>, 
  Venkat Yadlapati <venkat.yadlapati@yahoo.com>
 X-Mailer: b4 0.15.2
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1797436961; l=4614;
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1797436961; l=17640;
  i=venkat.yadlapati@yahoo.com; s=20261023; h=from:subject:message-id;
- bh=v7htkxizxiPEfp4a/McfHYuKxa0EwsNQ+RWbccjqvIY=;
- b=cXYZON26ZF6e4MXkQ5fM8FWDZASvLDOBn015+943qgCHvKej//lbK1Tb9Gqe8YEtql1QfAIVm
- T3H8wityw7iA/vAjJ10QVTgRf+CNeSp5X8CE+yMnkp3P3OVK7+ObQ/U
+ bh=OqVRAU0ENQMnBbZ+IlUm4kJbpMBCWnv0UOpnkAAEJKY=;
+ b=y2ooX5fVYtqjDd9GF+qALXFLMh6xWBIp/5Z/QPDWDs31tsaDHa2SuFFOvO2nARJNNmFfd5bW6
+ xGt/9abK6VKC0Ff0AF+fyeiyPH5UKNj6TfIH74Olmzm+CnIztw+QISz
 X-Developer-Key: i=venkat.yadlapati@yahoo.com; a=ed25519;
  pk=e8KStCtEMvUP1Se/riB/KVnDAQFEVR2Dw2PcuA8/eME=
 X-Endpoint-Received: by B4 Relay for venkat.yadlapati@yahoo.com/20261023 with auth_id=1303
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-The AFE shares the syscon regmap of its parent audsys node, and attaches
-its register cache to it. On MT6983 the audsys clock gates live in the
-same register space and are written through that regmap: with the cache
-in cache only mode while the AFE is suspended, the gate writes done
-while resuming are swallowed.
+The MT6983 AFE has an enhanced TDM (ETDM) output that the MT8192 one
+doesn't, which drives the speaker amplifiers of MT6983 boards.
 
-Allow the AFE to map the registers and create its own MMIO regmap
-instead, once its clocks and power domain are on, since creating it
-reads the registers. The AUDIO_TOP_CON registers are updated by the
-clock gates too, and aren't cached: go on writing them through the
-syscon regmap, whose lock the clock gates take as well.
+Add a DAI for its first output, with its interconnect, and register it
+on SoCs that have it.
+
+The DAI is a clock provider. It takes the format set by the machine
+driver, DSP A when none is set, as in the MediaTek driver.
 
 Signed-off-by: Venkat Yadlapati <venkat.yadlapati@yahoo.com>
 ---
- sound/soc/mediatek/mt8192/mt8192-afe-common.h |  2 ++
- sound/soc/mediatek/mt8192/mt8192-afe-pcm.c    | 37 ++++++++++++++++++++++-----
- sound/soc/mediatek/mt8192/mt8192-dai-tdm.c    |  2 +-
- 3 files changed, 34 insertions(+), 7 deletions(-)
+ sound/soc/mediatek/mt8192/Makefile            |   3 +-
+ sound/soc/mediatek/mt8192/mt8192-afe-common.h |   4 +
+ sound/soc/mediatek/mt8192/mt8192-afe-pcm.c    |  11 +
+ sound/soc/mediatek/mt8192/mt8192-dai-etdm.c   | 324 ++++++++++++++++++++++++++
+ sound/soc/mediatek/mt8192/mt8192-reg.h        |  48 ++++
+ 5 files changed, 389 insertions(+), 1 deletion(-)
 
+diff --git a/sound/soc/mediatek/mt8192/Makefile b/sound/soc/mediatek/mt8192/Makefile
+index d60c36bcdcce..242fd7e5b580 100644
+--- a/sound/soc/mediatek/mt8192/Makefile
++++ b/sound/soc/mediatek/mt8192/Makefile
+@@ -9,7 +9,8 @@ snd-soc-mt8192-afe-y := \
+ 	mt8192-afe-control.o \
+ 	mt8192-dai-i2s.o \
+ 	mt8192-dai-pcm.o \
+-	mt8192-dai-tdm.o
++	mt8192-dai-tdm.o \
++	mt8192-dai-etdm.o
+ 
+ obj-$(CONFIG_SND_SOC_MT8192) += snd-soc-mt8192-afe.o
+ obj-$(CONFIG_SND_SOC_MT8192_MT6359_RT1015_RT5682) += \
 diff --git a/sound/soc/mediatek/mt8192/mt8192-afe-common.h b/sound/soc/mediatek/mt8192/mt8192-afe-common.h
-index 8c08ac6a6cab..6ccb739d7f28 100644
+index 6ccb739d7f28..8e045f0f0565 100644
 --- a/sound/soc/mediatek/mt8192/mt8192-afe-common.h
 +++ b/sound/soc/mediatek/mt8192/mt8192-afe-common.h
-@@ -133,12 +133,14 @@ struct clk;
+@@ -62,6 +62,7 @@ enum {
+ 	MT8192_DAI_PCM_1,
+ 	MT8192_DAI_PCM_2,
+ 	MT8192_DAI_TDM,
++	MT8192_DAI_ETDM_OUT,
+ 	MT8192_DAI_NUM,
+ };
+ 
+@@ -133,6 +134,7 @@ struct clk;
   * @max_register: highest AFE register
   * @has_audiosys_reset: the AFE has an "audiosys" reset
   * @has_infra_dcm: the bus DCM of the AFE is controlled in infracfg
-+ * @own_regmap: the AFE has its own MMIO regmap, not the one of its parent
++ * @has_etdm: the AFE has the enhanced TDM interfaces (MT6983)
+  * @own_regmap: the AFE has its own MMIO regmap, not the one of its parent
   */
  struct mt8192_afe_data {
- 	unsigned int memif_enable_reg;
+@@ -140,6 +142,7 @@ struct mt8192_afe_data {
  	unsigned int max_register;
  	bool has_audiosys_reset;
  	bool has_infra_dcm;
-+	bool own_regmap;
++	bool has_etdm;
+ 	bool own_regmap;
  };
  
- struct mt8192_afe_private {
+@@ -174,6 +177,7 @@ int mt8192_dai_adda_register(struct mtk_base_afe *afe);
+ int mt8192_dai_i2s_register(struct mtk_base_afe *afe);
+ int mt8192_dai_pcm_register(struct mtk_base_afe *afe);
+ int mt8192_dai_tdm_register(struct mtk_base_afe *afe);
++int mt8192_dai_etdm_register(struct mtk_base_afe *afe);
+ 
+ int mt8192_dai_i2s_set_share(struct mtk_base_afe *afe, const char *main_i2s_name,
+ 			     const char *secondary_i2s_name);
 diff --git a/sound/soc/mediatek/mt8192/mt8192-afe-pcm.c b/sound/soc/mediatek/mt8192/mt8192-afe-pcm.c
-index 688d51487c42..02974b47b961 100644
+index 02974b47b961..0be3bbf10ab0 100644
 --- a/sound/soc/mediatek/mt8192/mt8192-afe-pcm.c
 +++ b/sound/soc/mediatek/mt8192/mt8192-afe-pcm.c
-@@ -2239,10 +2239,27 @@ static int mt8192_afe_pcm_dev_probe(struct platform_device *pdev)
- 	regmap_config.max_register = afe_priv->data->max_register;
- 	regmap_config.num_reg_defaults_raw = afe_priv->data->max_register;
+@@ -2329,6 +2329,17 @@ static int mt8192_afe_pcm_dev_probe(struct platform_device *pdev)
+ 	/* init sub_dais */
+ 	INIT_LIST_HEAD(&afe->sub_dais);
  
--	afe->regmap = afe_priv->audsys;
--	ret = regmap_attach_dev(dev, afe->regmap, &regmap_config);
--	if (ret)
--		return dev_err_probe(dev, ret, "regmap_attach_dev fail\n");
-+	if (afe_priv->data->own_regmap) {
-+		struct resource res;
-+
-+		/*
-+		 * Keep our cache out of the syscon regmap: in cache only mode
-+		 * it would swallow the clock gate writes done while resuming.
-+		 */
-+		ret = of_address_to_resource(dev->parent->of_node, 0, &res);
++	/*
++	 * Sub DAIs are prepended to the list and the memory interface DAIs
++	 * must come first: DL1 has ID 0, which ASoC replaces by the index of
++	 * the DAI.
++	 */
++	if (afe_priv->data->has_etdm) {
++		ret = mt8192_dai_etdm_register(afe);
 +		if (ret)
-+			return dev_err_probe(dev, ret, "could not get registers\n");
-+
-+		/* Shared with the syscon, so not requested */
-+		afe->base_addr = devm_ioremap(dev, res.start, resource_size(&res));
-+		if (!afe->base_addr)
-+			return dev_err_probe(dev, -ENOMEM, "could not map registers\n");
-+	} else {
-+		afe->regmap = afe_priv->audsys;
-+		ret = regmap_attach_dev(dev, afe->regmap, &regmap_config);
-+		if (ret)
-+			return dev_err_probe(dev, ret, "regmap_attach_dev fail\n");
++			return dev_err_probe(afe->dev, ret, "etdm register fail");
 +	}
- 
- 	/* enable clock for regcache get default value from hw */
- 	afe_priv->pm_runtime_bypass_reg_ctl = true;
-@@ -2252,12 +2269,20 @@ static int mt8192_afe_pcm_dev_probe(struct platform_device *pdev)
- 		return dev_err_probe(dev, ret, "failed to resume device\n");
- 	}
- 
--	ret = regmap_reinit_cache(afe->regmap, &regmap_config);
-+	if (afe_priv->data->own_regmap) {
-+		afe->regmap = devm_regmap_init_mmio(dev, afe->base_addr,
-+						    &regmap_config);
-+		ret = PTR_ERR_OR_ZERO(afe->regmap);
-+		if (ret)
-+			afe->regmap = NULL;
-+	} else {
-+		ret = regmap_reinit_cache(afe->regmap, &regmap_config);
++
+ 	for (i = 0; i < ARRAY_SIZE(dai_register_cbs); i++) {
+ 		ret = dai_register_cbs[i](afe);
+ 		if (ret)
+diff --git a/sound/soc/mediatek/mt8192/mt8192-dai-etdm.c b/sound/soc/mediatek/mt8192/mt8192-dai-etdm.c
+new file mode 100644
+index 000000000000..db6a2cbe1f34
+--- /dev/null
++++ b/sound/soc/mediatek/mt8192/mt8192-dai-etdm.c
+@@ -0,0 +1,324 @@
++// SPDX-License-Identifier: GPL-2.0
++/*
++ * MediaTek ALSA SoC Audio DAI ETDM (enhanced TDM) control of MT6983,
++ * an MT8192 compatible AFE.
++ *
++ * Based on the MediaTek MT6983 vendor driver.
++ */
++
++#include <linux/regmap.h>
++#include <sound/pcm_params.h>
++
++#include "mt8192-afe-clk.h"
++#include "mt8192-afe-common.h"
++#include "mt8192-interconnection.h"
++
++enum {
++	ETDM_CLK_SOURCE_H26M = 0,
++	ETDM_CLK_SOURCE_APLL = 1,
++};
++
++enum {
++	ETDM_RELATCH_SEL_H26M = 0,
++	ETDM_RELATCH_SEL_APLL = 1,
++};
++
++enum {
++	ETDM_FMT_I2S = 0,
++	ETDM_FMT_LJ = 1,
++	ETDM_FMT_RJ = 2,
++	ETDM_FMT_EIAJ = 3,
++	ETDM_FMT_DSP_A = 4,
++	ETDM_FMT_DSP_B = 5,
++};
++
++enum {
++	ETDM_WLEN_16_BIT = 0xf,
++	ETDM_WLEN_32_BIT = 0x1f,
++};
++
++#define ETDM_SLAVE_SEL_ETDMIN0_MASTER	0
++#define ETDM_SLAVE_SEL_ETDMIN1_MASTER	2
++
++struct mtk_afe_etdm_priv {
++	unsigned int rate;	/* read by the DAPM APLL routes */
++	unsigned int fmt;	/* ETDM_FMT_* */
++};
++
++static unsigned int etdm_fs_timing(unsigned int rate)
++{
++	switch (rate) {
++	case 8000: return 0;
++	case 12000: return 1;
++	case 16000: return 2;
++	case 24000: return 3;
++	case 32000: return 4;
++	case 48000: return 5;
++	case 96000: return 7;
++	case 192000: return 9;
++	case 384000: return 11;
++	case 11025: return 16;
++	case 22050: return 17;
++	case 44100: return 18;
++	case 88200: return 19;
++	case 176400: return 20;
++	case 352800: return 21;
++	default: return 5;
 +	}
- 	pm_runtime_put_sync(dev);
- 	afe_priv->pm_runtime_bypass_reg_ctl = false;
++}
++
++static unsigned int etdm_interconn_rate(unsigned int rate)
++{
++	switch (rate) {
++	case 8000: return 0;
++	case 11025: return 1;
++	case 12000: return 2;
++	case 16000: return 4;
++	case 22050: return 5;
++	case 24000: return 6;
++	case 32000: return 8;
++	case 44100: return 9;
++	case 48000: return 10;
++	case 88200: return 13;
++	case 96000: return 14;
++	case 176400: return 17;
++	case 192000: return 18;
++	case 352800: return 21;
++	case 384000: return 22;
++	default: return 10;
++	}
++}
++
++static const struct snd_kcontrol_new mtk_etdm_out_ch1_mix[] = {
++	SOC_DAPM_SINGLE_AUTODISABLE("DL1_CH1", AFE_CONN62, I_DL1_CH1, 1, 0),
++	SOC_DAPM_SINGLE_AUTODISABLE("DL2_CH1", AFE_CONN62, I_DL2_CH1, 1, 0),
++	SOC_DAPM_SINGLE_AUTODISABLE("DL12_CH1", AFE_CONN62, I_DL12_CH1, 1, 0),
++};
++
++static const struct snd_kcontrol_new mtk_etdm_out_ch2_mix[] = {
++	SOC_DAPM_SINGLE_AUTODISABLE("DL1_CH2", AFE_CONN63, I_DL1_CH2, 1, 0),
++	SOC_DAPM_SINGLE_AUTODISABLE("DL2_CH2", AFE_CONN63, I_DL2_CH2, 1, 0),
++	SOC_DAPM_SINGLE_AUTODISABLE("DL12_CH2", AFE_CONN63, I_DL12_CH2, 1, 0),
++};
++
++static const struct snd_kcontrol_new mtk_etdm_out_ch3_mix[] = {
++	SOC_DAPM_SINGLE_AUTODISABLE("DL1_CH1", AFE_CONN64, I_DL1_CH1, 1, 0),
++	SOC_DAPM_SINGLE_AUTODISABLE("DL2_CH1", AFE_CONN64, I_DL2_CH1, 1, 0),
++	SOC_DAPM_SINGLE_AUTODISABLE("DL12_CH1", AFE_CONN64, I_DL12_CH1, 1, 0),
++};
++
++static const struct snd_kcontrol_new mtk_etdm_out_ch4_mix[] = {
++	SOC_DAPM_SINGLE_AUTODISABLE("DL1_CH2", AFE_CONN65, I_DL1_CH2, 1, 0),
++	SOC_DAPM_SINGLE_AUTODISABLE("DL2_CH2", AFE_CONN65, I_DL2_CH2, 1, 0),
++	SOC_DAPM_SINGLE_AUTODISABLE("DL12_CH2", AFE_CONN65, I_DL12_CH2, 1, 0),
++};
++
++enum {
++	SUPPLY_SEQ_ETDM_EN = 3,
++};
++
++static int mtk_afe_etdm_apll_connect(struct snd_soc_dapm_widget *source,
++				     struct snd_soc_dapm_widget *sink)
++{
++	struct snd_soc_component *cmpnt = snd_soc_dapm_to_component(sink->dapm);
++	struct mtk_base_afe *afe = snd_soc_component_get_drvdata(cmpnt);
++	struct mt8192_afe_private *afe_priv = afe->platform_priv;
++	struct mtk_afe_etdm_priv *etdm_priv =
++		afe_priv->dai_priv[MT8192_DAI_ETDM_OUT];
++	int cur_apll = mt8192_get_apll_by_name(afe, source->name);
++
++	return mt8192_get_apll_by_rate(afe, READ_ONCE(etdm_priv->rate)) == cur_apll;
++}
++
++static const struct snd_soc_dapm_widget mtk_dai_etdm_widgets[] = {
++	SND_SOC_DAPM_MIXER("ETDM_OUT_CH1", SND_SOC_NOPM, 0, 0,
++			   mtk_etdm_out_ch1_mix,
++			   ARRAY_SIZE(mtk_etdm_out_ch1_mix)),
++	SND_SOC_DAPM_MIXER("ETDM_OUT_CH2", SND_SOC_NOPM, 0, 0,
++			   mtk_etdm_out_ch2_mix,
++			   ARRAY_SIZE(mtk_etdm_out_ch2_mix)),
++	SND_SOC_DAPM_MIXER("ETDM_OUT_CH3", SND_SOC_NOPM, 0, 0,
++			   mtk_etdm_out_ch3_mix,
++			   ARRAY_SIZE(mtk_etdm_out_ch3_mix)),
++	SND_SOC_DAPM_MIXER("ETDM_OUT_CH4", SND_SOC_NOPM, 0, 0,
++			   mtk_etdm_out_ch4_mix,
++			   ARRAY_SIZE(mtk_etdm_out_ch4_mix)),
++
++	SND_SOC_DAPM_SUPPLY_S("ETDM_OUT_EN", SUPPLY_SEQ_ETDM_EN,
++			      ETDM_OUT1_CON0, ETDM_OUT_EN_SFT, 0, NULL, 0),
++};
++
++static const struct snd_soc_dapm_route mtk_dai_etdm_routes[] = {
++	{"ETDM_OUT_CH1", "DL1_CH1", "DL1"},
++	{"ETDM_OUT_CH2", "DL1_CH2", "DL1"},
++	{"ETDM_OUT_CH3", "DL1_CH1", "DL1"},
++	{"ETDM_OUT_CH4", "DL1_CH2", "DL1"},
++
++	{"ETDM_OUT_CH1", "DL2_CH1", "DL2"},
++	{"ETDM_OUT_CH2", "DL2_CH2", "DL2"},
++	{"ETDM_OUT_CH3", "DL2_CH1", "DL2"},
++	{"ETDM_OUT_CH4", "DL2_CH2", "DL2"},
++
++	{"ETDM_OUT_CH1", "DL12_CH1", "DL12"},
++	{"ETDM_OUT_CH2", "DL12_CH2", "DL12"},
++	{"ETDM_OUT_CH3", "DL12_CH1", "DL12"},
++	{"ETDM_OUT_CH4", "DL12_CH2", "DL12"},
++
++	{"ETDM Playback", NULL, "ETDM_OUT_CH1"},
++	{"ETDM Playback", NULL, "ETDM_OUT_CH2"},
++	{"ETDM Playback", NULL, "ETDM_OUT_CH3"},
++	{"ETDM Playback", NULL, "ETDM_OUT_CH4"},
++
++	{"ETDM Playback", NULL, "aud_tdm_clk"},
++	{"ETDM Playback", NULL, "ETDM_OUT_EN"},
++	{"ETDM Playback", NULL, APLL1_W_NAME, mtk_afe_etdm_apll_connect},
++	{"ETDM Playback", NULL, APLL2_W_NAME, mtk_afe_etdm_apll_connect},
++};
++
++static int mtk_dai_etdm_hw_params(struct snd_pcm_substream *substream,
++				  struct snd_pcm_hw_params *params,
++				  struct snd_soc_dai *dai)
++{
++	struct mtk_base_afe *afe = snd_soc_dai_get_drvdata(dai);
++	struct mt8192_afe_private *afe_priv = afe->platform_priv;
++	struct mtk_afe_etdm_priv *etdm_priv = afe_priv->dai_priv[dai->id];
++	unsigned int rate = params_rate(params);
++	unsigned int channels = params_channels(params);
++	unsigned int width = params_physical_width(params);
++	struct regmap *map = afe->regmap;
++
++	WRITE_ONCE(etdm_priv->rate, rate);
++
++	regmap_update_bits(map, ETDM_OUT1_CON1, ETDM_INITIAL_COUNT_MASK_SFT,
++			   0x5 << ETDM_INITIAL_COUNT_SFT);
++	regmap_update_bits(map, ETDM_OUT1_CON1, ETDM_INITIAL_POINT_MASK_SFT,
++			   0x6 << ETDM_INITIAL_POINT_SFT);
++	regmap_update_bits(map, ETDM_OUT1_CON1, ETDM_LRCK_RESET_MASK_SFT,
++			   0x1 << ETDM_LRCK_RESET_SFT);
++	regmap_update_bits(map, ETDM_OUT1_CON4, ETDM_OUT_FS_TIMING_SEL_MASK_SFT,
++			   etdm_fs_timing(rate) << ETDM_OUT_FS_TIMING_SEL_SFT);
++	regmap_update_bits(map, ETDM_OUT1_CON4,
++			   ETDM_OUT_CLOCK_SOURCE_SEL_MASK_SFT,
++			   ETDM_CLK_SOURCE_APLL << ETDM_OUT_CLOCK_SOURCE_SEL_SFT);
++	regmap_update_bits(map, ETDM_OUT1_CON4,
++			   ETDM_OUT_INTERCONN_EN_SEL_MASK_SFT,
++			   etdm_interconn_rate(rate) << ETDM_OUT_INTERCONN_EN_SEL_SFT);
++
++	regmap_update_bits(map, ETDM_OUT1_CON0, ETDM_FMT_MASK_SFT,
++			   etdm_priv->fmt << ETDM_FMT_SFT);
++	regmap_update_bits(map, ETDM_OUT1_CON0, ETDM_CH_NUM_MASK_SFT,
++			   (channels - 1) << ETDM_CH_NUM_SFT);
++	regmap_update_bits(map, ETDM_OUT1_CON0, ETDM_RELATCH_DOMAIN_MASK_SFT,
++			   ETDM_RELATCH_SEL_APLL << ETDM_RELATCH_DOMAIN_SFT);
++	regmap_update_bits(map, ETDM_OUT1_CON0, ETDM_BIT_LENGTH_MASK_SFT,
++			   (width - 1) << ETDM_BIT_LENGTH_SFT);
++	regmap_update_bits(map, ETDM_OUT1_CON0, ETDM_WORD_LENGTH_MASK_SFT,
++			   (width <= 16 ? ETDM_WLEN_16_BIT : ETDM_WLEN_32_BIT)
++			   << ETDM_WORD_LENGTH_SFT);
++
++	/* the outputs are the clock masters of the ETDM inputs */
++	regmap_update_bits(map, ETDM_0_3_COWORK_CON0,
++			   ETDM_OUT0_SLAVE_SEL_MASK_SFT,
++			   ETDM_SLAVE_SEL_ETDMIN0_MASTER << ETDM_OUT0_SLAVE_SEL_SFT);
++	regmap_update_bits(map, ETDM_0_3_COWORK_CON0,
++			   ETDM_OUT1_SLAVE_SEL_MASK_SFT,
++			   ETDM_SLAVE_SEL_ETDMIN1_MASTER << ETDM_OUT1_SLAVE_SEL_SFT);
++	regmap_update_bits(map, ETDM_0_3_COWORK_CON1,
++			   ETDM_OUT0_INTERCONN_MUX_SEL_MASK_SFT,
++			   0x1 << ETDM_OUT0_INTERCONN_MUX_SEL_SFT);
++
++	return 0;
++}
++
++static int mtk_dai_etdm_set_fmt(struct snd_soc_dai *dai, unsigned int fmt)
++{
++	struct mtk_base_afe *afe = snd_soc_dai_get_drvdata(dai);
++	struct mt8192_afe_private *afe_priv = afe->platform_priv;
++	struct mtk_afe_etdm_priv *etdm_priv = afe_priv->dai_priv[dai->id];
++
++	/* Only the clock provider mode, without inversion, is supported */
++	if ((fmt & SND_SOC_DAIFMT_CLOCK_PROVIDER_MASK) != SND_SOC_DAIFMT_BP_FP ||
++	    (fmt & SND_SOC_DAIFMT_INV_MASK) != SND_SOC_DAIFMT_NB_NF)
++		return -EINVAL;
++
++	switch (fmt & SND_SOC_DAIFMT_FORMAT_MASK) {
++	case SND_SOC_DAIFMT_I2S:
++		etdm_priv->fmt = ETDM_FMT_I2S;
++		break;
++	case SND_SOC_DAIFMT_LEFT_J:
++		etdm_priv->fmt = ETDM_FMT_LJ;
++		break;
++	case SND_SOC_DAIFMT_RIGHT_J:
++		etdm_priv->fmt = ETDM_FMT_RJ;
++		break;
++	case SND_SOC_DAIFMT_DSP_A:
++		etdm_priv->fmt = ETDM_FMT_DSP_A;
++		break;
++	case SND_SOC_DAIFMT_DSP_B:
++		etdm_priv->fmt = ETDM_FMT_DSP_B;
++		break;
++	default:
++		return -EINVAL;
++	}
++
++	return 0;
++}
++
++static const struct snd_soc_dai_ops mtk_dai_etdm_ops = {
++	.hw_params = mtk_dai_etdm_hw_params,
++	.set_fmt = mtk_dai_etdm_set_fmt,
++};
++
++/* No 64 kHz: the FS timing and interconnection tables have no entry for it */
++#define MTK_ETDM_RATES (SNDRV_PCM_RATE_8000_48000 | \
++			SNDRV_PCM_RATE_88200 | \
++			SNDRV_PCM_RATE_96000 | \
++			SNDRV_PCM_RATE_176400 | \
++			SNDRV_PCM_RATE_192000)
++#define MTK_ETDM_FORMATS (SNDRV_PCM_FMTBIT_S16_LE | \
++			  SNDRV_PCM_FMTBIT_S24_LE | \
++			  SNDRV_PCM_FMTBIT_S32_LE)
++
++static struct snd_soc_dai_driver mtk_dai_etdm_driver[] = {
++	{
++		.name = "ETDMOUT",
++		.id = MT8192_DAI_ETDM_OUT,
++		.playback = {
++			.stream_name = "ETDM Playback",
++			.channels_min = 1,
++			.channels_max = 4,
++			.rates = MTK_ETDM_RATES,
++			.formats = MTK_ETDM_FORMATS,
++		},
++		.ops = &mtk_dai_etdm_ops,
++	},
++};
++
++int mt8192_dai_etdm_register(struct mtk_base_afe *afe)
++{
++	struct mt8192_afe_private *afe_priv = afe->platform_priv;
++	struct mtk_afe_etdm_priv *etdm_priv;
++	struct mtk_base_afe_dai *dai;
++
++	dai = devm_kzalloc(afe->dev, sizeof(*dai), GFP_KERNEL);
++	if (!dai)
++		return -ENOMEM;
++
++	etdm_priv = devm_kzalloc(afe->dev, sizeof(*etdm_priv), GFP_KERNEL);
++	if (!etdm_priv)
++		return -ENOMEM;
++	/* DSP A until the machine driver sets a dai-format */
++	etdm_priv->fmt = ETDM_FMT_DSP_A;
++	afe_priv->dai_priv[MT8192_DAI_ETDM_OUT] = etdm_priv;
++
++	list_add(&dai->list, &afe->sub_dais);
++
++	dai->dai_drivers = mtk_dai_etdm_driver;
++	dai->num_dai_drivers = ARRAY_SIZE(mtk_dai_etdm_driver);
++	dai->dapm_widgets = mtk_dai_etdm_widgets;
++	dai->num_dapm_widgets = ARRAY_SIZE(mtk_dai_etdm_widgets);
++	dai->dapm_routes = mtk_dai_etdm_routes;
++	dai->num_dapm_routes = ARRAY_SIZE(mtk_dai_etdm_routes);
++
++	return 0;
++}
+diff --git a/sound/soc/mediatek/mt8192/mt8192-reg.h b/sound/soc/mediatek/mt8192/mt8192-reg.h
+index b9fb80d4afec..f01fcbb4fd7e 100644
+--- a/sound/soc/mediatek/mt8192/mt8192-reg.h
++++ b/sound/soc/mediatek/mt8192/mt8192-reg.h
+@@ -3126,6 +3126,54 @@ enum {
  
- 	if (ret)
--		return dev_err_probe(dev, ret, "regmap_reinit_cache fail\n");
-+		return dev_err_probe(dev, ret, "regmap init fail\n");
+ #define AFE_MAX_REGISTER AFE_SECURE_MASK_TINY_CONN7
  
- 	regcache_cache_only(afe->regmap, true);
- 	regcache_mark_dirty(afe->regmap);
-diff --git a/sound/soc/mediatek/mt8192/mt8192-dai-tdm.c b/sound/soc/mediatek/mt8192/mt8192-dai-tdm.c
-index 8867389b2f7f..9a9e8c1137c8 100644
---- a/sound/soc/mediatek/mt8192/mt8192-dai-tdm.c
-+++ b/sound/soc/mediatek/mt8192/mt8192-dai-tdm.c
-@@ -563,7 +563,7 @@ static int mtk_dai_tdm_hw_params(struct snd_pcm_substream *substream,
- 
- 	/* set tdm */
- 	if (tdm_priv->bck_invert)
--		regmap_update_bits(afe->regmap, AUDIO_TOP_CON3,
-+		regmap_update_bits(afe_priv->audsys, AUDIO_TOP_CON3,
- 				   BCK_INVERSE_MASK_SFT,
- 				   0x1 << BCK_INVERSE_SFT);
- 
++/* MT6983 */
++#define AFE_CONN62                                     0x1410
++#define AFE_CONN63                                     0x1414
++#define AFE_CONN64                                     0x1418
++#define AFE_CONN65                                     0x141c
++#define ETDM_OUT1_CON0                                 0x1454
++#define ETDM_OUT1_CON1                                 0x1458
++#define ETDM_OUT1_CON2                                 0x145c
++#define ETDM_OUT1_CON3                                 0x1460
++#define ETDM_OUT1_CON4                                 0x1464
++#define ETDM_0_3_COWORK_CON0                           0x18b0
++#define ETDM_0_3_COWORK_CON1                           0x18b4
++
++/* ETDM_OUT1_CON0 */
++#define ETDM_OUT_EN_SFT                                0
++#define ETDM_FMT_SFT                                   6
++#define ETDM_FMT_MASK_SFT                              (0x7 << 6)
++#define ETDM_BIT_LENGTH_SFT                            11
++#define ETDM_BIT_LENGTH_MASK_SFT                       (0x1f << 11)
++#define ETDM_WORD_LENGTH_SFT                           16
++#define ETDM_WORD_LENGTH_MASK_SFT                      (0x1f << 16)
++#define ETDM_CH_NUM_SFT                                23
++#define ETDM_CH_NUM_MASK_SFT                           (0x1f << 23)
++#define ETDM_RELATCH_DOMAIN_SFT                        28
++#define ETDM_RELATCH_DOMAIN_MASK_SFT                   (0x7 << 28)
++/* ETDM_OUT1_CON1 */
++#define ETDM_INITIAL_COUNT_SFT                         0
++#define ETDM_INITIAL_COUNT_MASK_SFT                    (0x1f << 0)
++#define ETDM_INITIAL_POINT_SFT                         5
++#define ETDM_INITIAL_POINT_MASK_SFT                    (0x1f << 5)
++#define ETDM_LRCK_RESET_SFT                            15
++#define ETDM_LRCK_RESET_MASK_SFT                       (0x1 << 15)
++/* ETDM_OUT1_CON4 */
++#define ETDM_OUT_FS_TIMING_SEL_SFT                     0
++#define ETDM_OUT_FS_TIMING_SEL_MASK_SFT                (0x1f << 0)
++#define ETDM_OUT_CLOCK_SOURCE_SEL_SFT                  6
++#define ETDM_OUT_CLOCK_SOURCE_SEL_MASK_SFT             (0x7 << 6)
++#define ETDM_OUT_INTERCONN_EN_SEL_SFT                  24
++#define ETDM_OUT_INTERCONN_EN_SEL_MASK_SFT             (0x1f << 24)
++/* ETDM_0_3_COWORK_CON0 */
++#define ETDM_OUT0_SLAVE_SEL_SFT                        8
++#define ETDM_OUT0_SLAVE_SEL_MASK_SFT                   (0xf << 8)
++#define ETDM_OUT1_SLAVE_SEL_SFT                        20
++#define ETDM_OUT1_SLAVE_SEL_MASK_SFT                   (0xf << 20)
++/* ETDM_0_3_COWORK_CON1 */
++#define ETDM_OUT0_INTERCONN_MUX_SEL_SFT                25
++#define ETDM_OUT0_INTERCONN_MUX_SEL_MASK_SFT           (0x1 << 25)
++
+ #define AFE_IRQ_STATUS_BITS 0x87FFFFFF
+ #define AFE_IRQ_CNT_SHIFT 0
+ #define AFE_IRQ_CNT_MASK 0x3ffff
 
 -- 
 2.56.1
