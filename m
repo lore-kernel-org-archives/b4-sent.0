@@ -1,11 +1,11 @@
 From: Maksym Holovach <nergzd@nergzd723.xyz>
-Date: Wed, 16 Dec 2026 12:27:04 +0200
-Subject: [PATCH 2/6] dt-bindings: display: panel: novatek,nt36536: Add CSOT
- XN251
+Date: Wed, 16 Dec 2026 12:27:05 +0200
+Subject: [PATCH 3/6] drm/panel: novatek-nt36536: Send the PPS from the init
+ sequence
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261216-iceland-upstream-v1-2-2476ee171ea2@nergzd723.xyz>
+Message-Id: <20261216-iceland-upstream-v1-3-2476ee171ea2@nergzd723.xyz>
 References: <20261216-iceland-upstream-v1-0-2476ee171ea2@nergzd723.xyz>
 In-Reply-To: <20261216-iceland-upstream-v1-0-2476ee171ea2@nergzd723.xyz>
 To: Bjorn Andersson <andersson@kernel.org>, 
@@ -22,45 +22,105 @@ Cc: Markuss Broks <markuss.broks@gmail.com>, linux-arm-msm@vger.kernel.org,
  devicetree@vger.kernel.org, dri-devel@lists.freedesktop.org, 
  linux-kernel@vger.kernel.org, Maksym Holovach <nergzd@nergzd723.xyz>
 X-Mailer: b4 0.15.2
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1797416846; l=1189;
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1797416846; l=3471;
  i=nergzd@nergzd723.xyz; s=20261216; h=from:subject:message-id;
- bh=KQkl7hmMmBd2+hGCov8bfwF2T/0OX1SR1XFkqOPuLXY=;
- b=nHnEEdOYQWARBtW2IiHyUxSTn1h+Q3vB8NimkR7IfYUumkO8w0Mq8Bsa9ff13Uw9fr99U6ipB
- jG2Nr+lcrjRDs+DCNV3v9FSudKsf0qSp+8m+EGTyf4/TuuAdBswO6eg
+ bh=u9gVVzLFbY3G15NZAqqaYlVnmdVvriKt56dw/SNJdWM=;
+ b=TipEBQMl/jERQ/6mqLRNxpZ1HqFhxnJYYRrL28HPpMa7tQGtQIZUqYLz5tsQw7+ySwiEd6+zb
+ T/izdDDmStuBgkYFD3clwfUIwPR7Gsqyvxf0aOCEmdPdEet4F4mZRf2
 X-Developer-Key: i=nergzd@nergzd723.xyz; a=ed25519;
  pk=l4Kv6d/WWY9ktcvzgtfrNUijHOXbS+pA96S64LWOISc=
 X-Endpoint-Received: by B4 Relay for nergzd@nergzd723.xyz/20261216 with auth_id=1896
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-Document the CSOT XN251, a 3392x2400 dual-link DSI LCD panel driven by
-a Novatek NT36536, used in the OnePlus Pad 4.
+The driver sends the DSC picture parameter set after the init sequence,
+which has already taken the panel out of sleep. Some panels need the
+PPS before sleep out.
+
+Pass the DSC configuration to the init sequence and send the PPS from
+there, as panel-novatek-nt36532 does, so that each panel sends it where
+it needs it. The existing panel sends it at the end of its init
+sequence, where the driver sent it before, so there is no functional
+change.
 
 Signed-off-by: Maksym Holovach <nergzd@nergzd723.xyz>
 ---
- Documentation/devicetree/bindings/display/panel/novatek,nt36536.yaml | 3 ++-
- 1 file changed, 2 insertions(+), 1 deletion(-)
+ drivers/gpu/drm/panel/panel-novatek-nt36536.c | 21 +++++++++++++++------
+ 1 file changed, 15 insertions(+), 6 deletions(-)
 
-diff --git a/Documentation/devicetree/bindings/display/panel/novatek,nt36536.yaml b/Documentation/devicetree/bindings/display/panel/novatek,nt36536.yaml
-index 1e86f5329b22..d1b5be7d8f5e 100644
---- a/Documentation/devicetree/bindings/display/panel/novatek,nt36536.yaml
-+++ b/Documentation/devicetree/bindings/display/panel/novatek,nt36536.yaml
-@@ -13,7 +13,7 @@ description:
-   The Novatek NT36536 is a generic DSI Panel IC used to drive dsi
-   panels. Support video mode panels from China Star Optoelectronics
-   Technology (CSOT), such as PP8807HB1-1 which is a dual-link 10-bit
--  panel.
-+  panel, and XN251 which is a dual-link 8-bit panel.
+diff --git a/drivers/gpu/drm/panel/panel-novatek-nt36536.c b/drivers/gpu/drm/panel/panel-novatek-nt36536.c
+index 8bd125650168..8aaaed39d56d 100644
+--- a/drivers/gpu/drm/panel/panel-novatek-nt36536.c
++++ b/drivers/gpu/drm/panel/panel-novatek-nt36536.c
+@@ -46,7 +46,8 @@ struct panel_desc {
+ 	const struct drm_display_mode *modes;
+ 	unsigned int num_modes;
  
- allOf:
-   - $ref: panel-common-dual.yaml#
-@@ -23,6 +23,7 @@ properties:
-     items:
-       - enum:
-           - csot,pp8807hb1-1
-+          - csot,xn251
-       - const: novatek,nt36536
+-	int (*init_sequence)(struct mipi_dsi_multi_context *dsi_ctx);
++	int (*init_sequence)(struct mipi_dsi_multi_context *dsi_ctx,
++			     const struct drm_dsc_config *dsc);
  
-   reg:
+ 	bool is_dual_dsi;
+ 	bool has_dcs_backlight;
+@@ -69,6 +70,15 @@ static inline struct mipi_dsi_device *to_primary_dsi(struct novatek *ctx)
+ 	return ctx->desc->is_dual_dsi ? ctx->dsi[1] : ctx->dsi[0];
+ }
+ 
++static void novatek_send_pps(struct mipi_dsi_multi_context *dsi_ctx,
++			     const struct drm_dsc_config *dsc)
++{
++	struct drm_dsc_picture_parameter_set pps;
++
++	drm_dsc_pps_payload_pack(&pps, dsc);
++	mipi_dsi_picture_parameter_set_multi(dsi_ctx, &pps);
++}
++
+ static void novatek_reset(struct novatek *ctx)
+ {
+ 	gpiod_set_value_cansleep(ctx->reset_gpio, 1);
+@@ -86,7 +96,6 @@ static int novatek_prepare(struct drm_panel *panel)
+ 	struct novatek *ctx = to_novatek(panel);
+ 	struct mipi_dsi_device *dsi = to_primary_dsi(ctx);
+ 	struct mipi_dsi_multi_context dsi_ctx = { .dsi = dsi };
+-	struct drm_dsc_picture_parameter_set pps;
+ 	struct device *dev = &dsi->dev;
+ 	int ret;
+ 
+@@ -97,7 +106,7 @@ static int novatek_prepare(struct drm_panel *panel)
+ 
+ 	novatek_reset(ctx);
+ 
+-	ret = ctx->desc->init_sequence(&dsi_ctx);
++	ret = ctx->desc->init_sequence(&dsi_ctx, &ctx->dsc);
+ 	if (ret < 0) {
+ 		dev_err(dev, "Failed to initialize panel: %d\n", ret);
+ 		gpiod_set_value_cansleep(ctx->reset_gpio, 1);
+@@ -106,8 +115,6 @@ static int novatek_prepare(struct drm_panel *panel)
+ 		return ret;
+ 	}
+ 
+-	drm_dsc_pps_payload_pack(&pps, &ctx->dsc);
+-	mipi_dsi_picture_parameter_set_multi(&dsi_ctx, &pps);
+ 	mipi_dsi_compression_mode_multi(&dsi_ctx, true);
+ 	mipi_dsi_msleep(&dsi_ctx, 28);
+ 
+@@ -209,7 +216,8 @@ static struct backlight_device *novatek_create_backlight(struct novatek *ctx)
+ 					      &novatek_bl_ops, &props);
+ }
+ 
+-static int csot_pp8807hb1_1_init_seq(struct mipi_dsi_multi_context *dsi_ctx)
++static int csot_pp8807hb1_1_init_seq(struct mipi_dsi_multi_context *dsi_ctx,
++				     const struct drm_dsc_config *dsc)
+ {
+ 	mipi_dsi_dcs_write_seq_multi(dsi_ctx, 0xff, 0x20);
+ 	mipi_dsi_dcs_write_seq_multi(dsi_ctx, 0xfb, 0x01);
+@@ -270,6 +278,7 @@ static int csot_pp8807hb1_1_init_seq(struct mipi_dsi_multi_context *dsi_ctx)
+ 	mipi_dsi_msleep(dsi_ctx, 105);
+ 	mipi_dsi_dcs_set_display_on_multi(dsi_ctx);
+ 	mipi_dsi_msleep(dsi_ctx, 40);
++	novatek_send_pps(dsi_ctx, dsc);
+ 
+ 	return dsi_ctx->accum_err;
+ }
 
 -- 
 2.56.1
