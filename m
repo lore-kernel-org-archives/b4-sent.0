@@ -1,11 +1,10 @@
 From: Han Gao <gaohan@iscas.ac.cn>
-Date: Wed, 16 Dec 2026 20:45:41 +0800
-Subject: [PATCH 08/12] clk: sophgo: sg2042: Keep the APB timer clocks
- enabled
+Date: Wed, 16 Dec 2026 20:45:42 +0800
+Subject: [PATCH 09/12] dt-bindings: PCI: sophgo,sg2042: Allow numa-node-id
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261216-sg2042-pisces-v1-8-f0466c2bda53@iscas.ac.cn>
+Message-Id: <20261216-sg2042-pisces-v1-9-f0466c2bda53@iscas.ac.cn>
 References: <20261216-sg2042-pisces-v1-0-f0466c2bda53@iscas.ac.cn>
 In-Reply-To: <20261216-sg2042-pisces-v1-0-f0466c2bda53@iscas.ac.cn>
 To: Rob Herring <robh@kernel.org>, Krzysztof Kozlowski <krzk+dt@kernel.org>, 
@@ -28,52 +27,38 @@ Cc: Chen Wang <unicorn_wang@outlook.com>, devicetree@vger.kernel.org,
  Yao Zi <me@ziyao.cc>, Han Gao <rabenda.cn@gmail.com>, 
  netdev@vger.kernel.org, Han Gao <gaohan@iscas.ac.cn>
 X-Mailer: b4 0.14.2
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1797425350; l=2028;
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1797425350; l=889;
  i=gaohan@iscas.ac.cn; s=20261021; h=from:subject:message-id;
- bh=/O/ieu0lH9yDaMck98huy9MvmdII+5w9HHFwquEPjEQ=;
- b=Ip9GfdCboQaSHhwHvRZ5eLjFujvzZTMYVFjOF683IgjjLsWzr1HCrtDLhLFcdScRGdKmMI9w3
- NsiPdJFOxR8DEWqq7QMuCENbJPvpZvbNiXNPdkcG0v7g2aFtaE9THcH
+ bh=EYPwaK7EuwXjvLEWJobcww4J8QXHwFcsnJm0Wibi6GY=;
+ b=gvKlrwoYMX3W440DMPJ1q1/CIAoC5bR8LvDeEzL904JPBRUgRgoIfew8Jdf1ZEdV1JejN8FOC
+ g/Lw4QcgDsjBRAx/laip9YQLLz9mjb++9opEqeMrwMZi9iLbLkVE/gL
 X-Developer-Key: i=gaohan@iscas.ac.cn; a=ed25519;
  pk=J8WHEK3filS86QaCaIHDGafqhxKyQ4K7+vFgRirTIiY=
 X-Endpoint-Received: by B4 Relay for gaohan@iscas.ac.cn/20261021 with auth_id=1262
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-Firmware can use TIMER3 of the DesignWare APB timer as its time source.
-On a dual-socket SG2042 system, it provides the TIME CSR for the harts
-of both sockets. Linux has no user of TIMER3, so it turns off the timer
-clock and possibly the APB clock of the timer block as unused.
-
-Mark both clocks critical.
+Allow each SG2042 PCIe host controller to specify its local NUMA node.
 
 Signed-off-by: Han Gao <gaohan@iscas.ac.cn>
 ---
- drivers/clk/sophgo/clk-sg2042-clkgen.c | 5 +++--
- 1 file changed, 3 insertions(+), 2 deletions(-)
+ Documentation/devicetree/bindings/pci/sophgo,sg2042-pcie-host.yaml | 4 ++++
+ 1 file changed, 4 insertions(+)
 
-diff --git a/drivers/clk/sophgo/clk-sg2042-clkgen.c b/drivers/clk/sophgo/clk-sg2042-clkgen.c
-index b63afd6236f41ccb742082fb544e9c977c7b3535..67583f321d75ca352bd5178ff9163df06d48c8d5 100644
---- a/drivers/clk/sophgo/clk-sg2042-clkgen.c
-+++ b/drivers/clk/sophgo/clk-sg2042-clkgen.c
-@@ -710,8 +710,9 @@ static const struct sg2042_gate_clock sg2042_gate_clks_level_2[] = {
- 		       CLK_SET_RATE_PARENT, R_CLKENREG0, 12),
- 	SG2042_GATE_HW(GATE_CLK_TIMER2, "clk_gate_timer2", clk_div_timer2,
- 		       CLK_SET_RATE_PARENT, R_CLKENREG0, 13),
-+	/* Firmware can use TIMER3 as its time source. */
- 	SG2042_GATE_HW(GATE_CLK_TIMER3, "clk_gate_timer3", clk_div_timer3,
--		       CLK_SET_RATE_PARENT, R_CLKENREG0, 14),
-+		       CLK_SET_RATE_PARENT | CLK_IS_CRITICAL, R_CLKENREG0, 14),
- 	SG2042_GATE_HW(GATE_CLK_TIMER4, "clk_gate_timer4", clk_div_timer4,
- 		       CLK_SET_RATE_PARENT, R_CLKENREG0, 15),
- 	SG2042_GATE_HW(GATE_CLK_TIMER5, "clk_gate_timer5", clk_div_timer5,
-@@ -750,7 +751,7 @@ static const struct sg2042_gate_clock sg2042_gate_clks_level_2[] = {
- 	SG2042_GATE_HW(GATE_CLK_AXI_SRAM, "clk_gate_axi_sram", clk_div_top_axi0,
- 		       CLK_IGNORE_UNUSED, R_CLKENREG0, 10),
- 	SG2042_GATE_HW(GATE_CLK_APB_TIMER, "clk_gate_apb_timer", clk_div_top_axi0,
--		       CLK_IGNORE_UNUSED, R_CLKENREG0, 11),
-+		       CLK_IS_CRITICAL, R_CLKENREG0, 11),
- 	SG2042_GATE_HW(GATE_CLK_APB_EFUSE, "clk_gate_apb_efuse", clk_div_top_axi0,
- 		       0, R_CLKENREG0, 21),
- 	SG2042_GATE_HW(GATE_CLK_APB_GPIO, "clk_gate_apb_gpio", clk_div_top_axi0,
+diff --git a/Documentation/devicetree/bindings/pci/sophgo,sg2042-pcie-host.yaml b/Documentation/devicetree/bindings/pci/sophgo,sg2042-pcie-host.yaml
+index ab482488b0475368cd85b86698d6f82d94eea8c0..8259d46e836ebb30227ed02e98b38d08200c9655 100644
+--- a/Documentation/devicetree/bindings/pci/sophgo,sg2042-pcie-host.yaml
++++ b/Documentation/devicetree/bindings/pci/sophgo,sg2042-pcie-host.yaml
+@@ -34,6 +34,10 @@ properties:
+ 
+   msi-parent: true
+ 
++  numa-node-id:
++    $ref: /schemas/types.yaml#/definitions/uint32
++    description: NUMA node local to the PCIe host controller.
++
+ allOf:
+   - $ref: cdns-pcie-host.yaml#
+ 
 
 -- 
 2.47.3
