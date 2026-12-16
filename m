@@ -1,167 +1,95 @@
 From: Devon Openheim <devopenm@proton.me>
-Date: Wed, 16 Dec 2026 14:30:29 +0100
-Subject: [PATCH v3] arm64: dts: qcom: msm8937: Add MPSS remoteproc node
+Subject: [PATCH v4 0/3] arm64: dts: qcom: Add Motorola Moto G5S (montana)
+Date: Wed, 16 Dec 2026 14:31:25 +0100
+Message-Id: <20261216-b4-montana-dts-v4-0-b2dfef9bcbf0@proton.me>
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
-Content-Transfer-Encoding: 7bit
-Message-Id: <20261216-msm8937-mpss-v3-1-b3210fd5bf1b@proton.me>
-X-B4-Tracking: v=1; b=H4sIAAAAAAAC/6tWKk4tykwtVrJSqFYqSi3LLM7MzwNyjHUUlJIzE
- vPSU3UzU4B8JSMDIzNDI0ND3dziXAtLY3Pd3ILiYl0zIzODpBRj05RkcwsloJaCotS0zAqwcdG
- xEH5xaVJWanIJyAyl2loAXf99wnAAAAA=
-X-Change-ID: 20261211-msm8937-mpss-6260bd35dc78
+Content-Transfer-Encoding: 8bit
+X-B4-Tracking: v=1; b=H4sIAAAAAAAC/yXMQQqDMBBA0avIrB2IQaz2KsVF4oztCMaSiSKId
+ ze1y7f4/wDlKKzwLA6IvInKEjLqsoDh48KbUSgbrLFNZSuDvsZ5CckFh5QUHyNR23lyjTWQo2/
+ kUfZ7+Or/1tVPPKTfBc7zAjHx1WVyAAAA
+X-Change-ID: 20261210-b4-montana-dts-7fdd89bda620
 To: Bjorn Andersson <andersson@kernel.org>, 
- Konrad Dybcio <konradybcio@kernel.org>
-Cc: Abel Vesa <abelvesa@kernel.org>, Rob Herring <robh@kernel.org>, 
+ Konrad Dybcio <konradybcio@kernel.org>, Rob Herring <robh@kernel.org>, 
  Krzysztof Kozlowski <krzk+dt@kernel.org>, 
- Conor Dooley <conor+dt@kernel.org>, linux-arm-msm@vger.kernel.org, 
+ Conor Dooley <conor+dt@kernel.org>
+Cc: Abel Vesa <abelvesa@kernel.org>, linux-arm-msm@vger.kernel.org, 
  devicetree@vger.kernel.org, linux-kernel@vger.kernel.org, 
- Devon Openheim <devopenm@proton.me>
+ Devon Openheim <devopenm@proton.me>, 
+ Krzysztof Kozlowski <krzysztof.kozlowski@oss.qualcomm.com>
 X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1797427835; l=4097;
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1797427894; l=3097;
  i=devopenm@proton.me; s=20261208; h=from:subject:message-id;
- bh=2v4/zcwSN5NrIts7cyJW9CJDp/mtyMMdDxJHicq/y4g=;
- b=ziYVwjv2q409T7YOSqv2CX0zMofKbPR6X3zSSi0uO+eoD9RU78dhKlnQMFlCM/gHzmEH9YoGx
- leOz8QF9tfKDhr3VFxwaZlIGgrezfUxxuPyRndXMsQNgvU8AHOWOCKc
+ bh=1RwNR1BHYEz80JYc1pLTdix1Yf18GFn/akve2CHOV4g=;
+ b=U/6IQ0+MXr8ZG/KKrnRMctjD8SNb8KPc2DpaPuspiszyMF5HZ0A5wENMwuS3D41Y0pXygFzTl
+ Z6KKF4Zqvw4Cl2Z+8n4sCwP9sf4TyjVS00jx1KaNXXjyzH0Kvnha5qg
 X-Developer-Key: i=devopenm@proton.me; a=ed25519;
  pk=5QN9wX/PLHcvwrRZJtOUPxIcu+sgtgwwMGDIbYnlbeM=
 X-Endpoint-Received: by B4 Relay for devopenm@proton.me/20261208 with auth_id=1792
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-Add the MPSS remoteproc node with its BAM-DMUX child, SMD edge, and
-reserved-memory placeholder to msm8937.dtsi.
+This series adds baseline Device Tree support for the Motorola
+Moto G5S (montana), based on the Qualcomm MSM8937 SoC.
+
+The first patch documents the motorola,montana compatible in
+qcom.yaml. The second patch adds a minimal board devicetree
+enabling the PM8937 regulators, eMMC and microSD storage, the
+USB peripheral controller, WCNSS WLAN, NFC, the Synaptics
+touchscreen, the Lite-On light/proximity sensor and the volume
+keys.
+
+Panel, audio and modem support depend on drivers that are not
+mainline yet and are intentionally omitted for now.
+
+Thanks to Konrad Dybcio for the v1 review and Barnabás Czémán for the
+v2 review.
+
+Changes in v4:
+- Move usb-role-switch from msm8937-motorola-montana.dts to msm8937.dtsi
+  as a separate prerequisite patch (Konrad Dybcio)
+- Drop redundant dr_mode = "otg" from &usb in
+  msm8937-motorola-montana.dts (Konrad Dybcio)
+
+Changes in v3:
+- Link to v2: https://lore.kernel.org/r/20261212-b4-montana-dts-v2-0-df7648bf1c51@proton.me
+- Add qcom,msm-id = <QCOM_ID_MSM8937 0x0>; (via dt-bindings/arm/qcom,ids.h)
+  so the stock vendor bootloader and U-Boot can match the DTB without lk2nd.
+- Change &usb dr_mode from "peripheral" to "otg" to match usb-role-switch,
+  and add a blank line before status = "okay"; in &usb.
+
+Changes in v2:
+- Link to v1: https://lore.kernel.org/r/20261210-b4-montana-dts-v1-0-8a6069e1070b@proton.me
+- Replace reg on simple-framebuffer with memory-region = <&framebuffer_mem>,
+  drop the @90001000 unit address, and drop the invalid stdout-path =
+  "framebuffer0" (verified simpledrm binds to chosen:framebuffer on hardware).
+- Rename vph-pwr-regulator to regulator-vph-pwr.
+- Document gpio-reserved-ranges = <0 4> with a comment (FPC1020 fingerprint
+  sensor SPI on BLSP1).
+- Sort &tlmm subnodes by ascending pin index.
+- Replace linux,extcon-usb-gpio with gpio-usb-b-connector and usb-role-switch
+  OF graph endpoints. Testing on MSM8937 confirmed that dropping extcon
+  altogether prevents USB enumeration (ci_hdrc_msm skips
+  HS_PHY_SESS_VLD_CTRL_EN without vbus_extcon or role_switch), whereas
+  gpio-usb-b-connector + usb-role-switch enumerates cleanly and recovers
+  across USB unplug/replug on v7.4-rc6 with CONFIG_USB_CONN_GPIO=y and no
+  extcon devices present (note that CONFIG_USB_CONN_GPIO is currently not
+  enabled in arm64 defconfig).
 
 Signed-off-by: Devon Openheim <devopenm@proton.me>
 ---
-Changes in v3:
-- Increase qdsp6 reg size from 0x100 to 0x4040 and rmb reg size from
-  0x040 to 0x10000 to match qcom_q6v5_mss driver register accesses and
-  avoid out-of-bounds access (Konrad Dybcio, Sashiko)
+Devon Openheim (3):
+      dt-bindings: arm: qcom: Document Motorola Moto G5S (montana)
+      arm64: dts: qcom: msm8937: add usb-role-switch to usb
+      arm64: dts: qcom: Add Motorola Moto G5S (montana)
 
-Changes in v2:
-- Put interrupt-names, clock-names, and power-domain-names one per line
-  (Konrad Dybcio)
-- Use RPMPD_VDDCX and RPMPD_VDDMX
-- Trim commit message
-- Note on supplies (Konrad Dybcio): qcom,msm8916-mss-pil.yaml and
-  qcom_q6v5_mss.c already define and require both pll-supply and
-  mss-supply for qcom,msm8937-mss-pil; since the PM8937 regulators are
-  included at board level, boards provide mss-supply and pll-supply
-  when enabling &mpss.
----
- arch/arm64/boot/dts/qcom/msm8937.dtsi | 89 +++++++++++++++++++++++++++++++++++
- 1 file changed, 89 insertions(+)
-
-diff --git a/arch/arm64/boot/dts/qcom/msm8937.dtsi b/arch/arm64/boot/dts/qcom/msm8937.dtsi
-index 7de6447de..0e1f92212 100644
---- a/arch/arm64/boot/dts/qcom/msm8937.dtsi
-+++ b/arch/arm64/boot/dts/qcom/msm8937.dtsi
-@@ -212,6 +212,19 @@ reserved@86400000 {
- 			no-map;
- 		};
- 
-+		mpss_mem: mpss@86800000 {
-+			/*
-+			 * The memory region for the mpss firmware is generally
-+			 * relocatable and could be allocated dynamically.
-+			 * However, many firmware versions tend to fail when
-+			 * loaded to some special addresses, so it is hard to
-+			 * define reliable alloc-ranges.
-+			 */
-+			reg = <0x0 0x86800000 0x0 0>; /* size is device-specific */
-+			no-map;
-+			status = "disabled";
-+		};
-+
- 		rmtfs@92100000 {
- 			compatible = "qcom,rmtfs-mem";
- 			reg = <0x0 0x92100000 0x0 0x180000>;
-@@ -1436,6 +1449,82 @@ bam_dmux_dma: dma-controller@4044000 {
- 			status = "disabled";
- 		};
- 
-+		mpss: remoteproc@4080000 {
-+			compatible = "qcom,msm8937-mss-pil";
-+			reg = <0x04080000 0x4040>,
-+			      <0x04020000 0x10000>;
-+			reg-names = "qdsp6",
-+				    "rmb";
-+
-+			interrupts-extended = <&intc GIC_SPI 24 IRQ_TYPE_EDGE_RISING>,
-+					      <&modem_smp2p_in 0 IRQ_TYPE_EDGE_RISING>,
-+					      <&modem_smp2p_in 1 IRQ_TYPE_EDGE_RISING>,
-+					      <&modem_smp2p_in 2 IRQ_TYPE_EDGE_RISING>,
-+					      <&modem_smp2p_in 3 IRQ_TYPE_EDGE_RISING>;
-+			interrupt-names = "wdog",
-+					  "fatal",
-+					  "ready",
-+					  "handover",
-+					  "stop-ack";
-+
-+			clocks = <&gcc GCC_MSS_CFG_AHB_CLK>,
-+				 <&gcc GCC_MSS_Q6_BIMC_AXI_CLK>,
-+				 <&gcc GCC_BOOT_ROM_AHB_CLK>,
-+				 <&rpmcc RPM_SMD_XO_CLK_SRC>;
-+			clock-names = "iface",
-+				      "bus",
-+				      "mem",
-+				      "xo";
-+
-+			power-domains = <&rpmpd RPMPD_VDDCX>,
-+					<&rpmpd RPMPD_VDDMX>;
-+			power-domain-names = "cx",
-+					     "mx";
-+
-+			resets = <&gcc GCC_MSS_BCR>;
-+			reset-names = "mss_restart";
-+
-+			qcom,halt-regs = <&tcsr 0x18000 0x19000 0x1a000>;
-+
-+			qcom,smem-states = <&modem_smp2p_out 0>;
-+			qcom,smem-state-names = "stop";
-+
-+			memory-region = <&mba_mem>, <&mpss_mem>;
-+
-+			status = "disabled";
-+
-+			bam_dmux: bam-dmux {
-+				compatible = "qcom,bam-dmux";
-+
-+				interrupt-parent = <&hexagon_smsm>;
-+				interrupts = <1 IRQ_TYPE_EDGE_BOTH>,
-+					     <11 IRQ_TYPE_EDGE_BOTH>;
-+				interrupt-names = "pc",
-+						  "pc-ack";
-+
-+				qcom,smem-states = <&apps_smsm 1>,
-+						   <&apps_smsm 11>;
-+				qcom,smem-state-names = "pc",
-+							"pc-ack";
-+
-+				dmas = <&bam_dmux_dma 4>, <&bam_dmux_dma 5>;
-+				dma-names = "tx",
-+					    "rx";
-+
-+				status = "disabled";
-+			};
-+
-+			smd-edge {
-+				interrupts = <GIC_SPI 25 IRQ_TYPE_EDGE_RISING>;
-+
-+				mboxes = <&apcs1 12>;
-+				qcom,smd-edge = <0>;
-+				qcom,remote-pid = <1>;
-+
-+				label = "modem";
-+			};
-+		};
-+
- 		sdhc_1: mmc@7824900 {
- 			compatible = "qcom,sdhci-msm-v4";
- 			reg = <0x07824900 0x500>,
-
+ Documentation/devicetree/bindings/arm/qcom.yaml    |   1 +
+ arch/arm64/boot/dts/qcom/Makefile                  |   1 +
+ .../boot/dts/qcom/msm8937-motorola-montana.dts     | 422 +++++++++++++++++++++
+ arch/arm64/boot/dts/qcom/msm8937.dtsi              |   1 +
+ 4 files changed, 425 insertions(+)
 ---
 base-commit: 36727e33dc6a7655d52370afb22696a0b418d70c
-change-id: 20261211-msm8937-mpss-6260bd35dc78
+change-id: 20261210-b4-montana-dts-7fdd89bda620
 
 Best regards,
 --  
