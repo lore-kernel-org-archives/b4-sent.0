@@ -1,94 +1,121 @@
-From: Anh Nguyen Hoang <anhnh.4work@gmail.com>
-Date: Wed, 16 Dec 2026 15:39:49 +0700
-Subject: [PATCH wireless] wifi: mwifiex: Fix skb leak for intra-BSS A-MSDU
- subframes in AP mode
+From: =?utf-8?q?Eren_=C3=96zen?= <erenozen@protonmail.com>
+Date: Wed, 16 Dec 2026 11:41:13 +0300
+Subject: [PATCH] drm/amd/display: Initialize DM IRQ lists before allocating
+ workqueues
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
-Content-Transfer-Encoding: 7bit
-Message-Id: <20261216-kbug-l3409-v1-1-eb268a11c2a8@gmail.com>
-X-B4-Tracking: v=1; b=H4sIAFROImsC/yWMwQ6CMBAFf4W8s03ahTTBXzEeWrrAIkHTFTUh/
- DtVj5PJzAblLKw4Vxsyv0TlvhRwpwrdGJaBjaTCIEvekfPmFtfBzHVjW0Otr0OTbAoUUYJH5l4
- +v9kFb8k8syquf6NrnLh7fl/Y9wOYhxUweAAAAA==
-X-Change-ID: 20261216-kbug-l3409-2963a4d0da2b
-To: Brian Norris <briannorris@chromium.org>
-Cc: Francesco Dolcini <francesco@dolcini.it>, 
- Johannes Berg <johannes@sipsolutions.net>, 
- Amitkumar Karwar <akarwar@marvell.com>, Cathy Luo <cluo@marvell.com>, 
- Kalle Valo <kvalo@kernel.org>, Xinming Hu <huxm@marvell.com>, 
- linux-wireless@vger.kernel.org, stable@vger.kernel.org, 
- Anh Nguyen Hoang <anhnh.4work@gmail.com>
-X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1797410389; l=2606;
- i=anhnh.4work@gmail.com; s=20261210; h=from:subject:message-id;
- bh=8cFhgLjouL5aZyCLVOFf5yLFenc000TDMJw8iVPnstU=;
- b=R0HCDMxvYyV1vTd+IKJwAGmgpoenQWdFZhLXrWLzEUQoNIePENd6/7yRdH/eiI3R1TTiCAhDP
- PRGohGCh/k0DC6dpi533qs8RMacUROG4AK/WZK+gmUfbSSbAGV0mSEv
-X-Developer-Key: i=anhnh.4work@gmail.com; a=ed25519;
- pk=qep3A1lIz9kbrRbJzMKJBUqwrN9O7QoQUSno6aVko3g=
-X-Endpoint-Received: by B4 Relay for anhnh.4work@gmail.com/20261210 with auth_id=1820
+Content-Transfer-Encoding: 8bit
+Message-Id: <20261216-dm-irq-init-lists-v1-1-1e12b2289278@protonmail.com>
+X-B4-Tracking: v=1; b=H4sIAAAAAAAA/x3M0QqCQBAF0F8Z7rMD7kKr7q9ED6ZTXbCtdiQE8
+ d+DzgecHW6V5siyo9qXzldBltAIpsdY7qackQWxjSnEkHR+KutHWbjqQl9dU3ca7RqHoe8mNIJ
+ 3tRu3/3m+HMcPOaXn2WMAAAA=
+X-Change-ID: 20261216-dm-irq-init-lists-675aeb29987c
+To: Harry Wentland <harry.wentland@amd.com>, Leo Li <sunpeng.li@amd.com>, 
+ Rodrigo Siqueira <siqueira@igalia.com>, 
+ Alex Deucher <alexander.deucher@amd.com>, 
+ =?utf-8?q?Christian_K=C3=B6nig?= <christian.koenig@amd.com>, 
+ David Airlie <airlied@gmail.com>, Simona Vetter <simona@ffwll.ch>, 
+ Geoffrey McRae <geoffrey.mcrae@amd.com>
+Cc: amd-gfx@lists.freedesktop.org, dri-devel@lists.freedesktop.org, 
+ linux-kernel@vger.kernel.org, stable@vger.kernel.org, 
+ =?utf-8?q?Eren_=C3=96zen?= <erenozen@protonmail.com>
+X-Mailer: b4 0.14.3
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1797410475; l=3584;
+ i=erenozen@protonmail.com; s=20261110; h=from:subject:message-id;
+ bh=o20ckw2+rQnvxtuD+WuHzz+nAVwINJANfvPGlXmDXbU=;
+ b=OLonKpNYiJIgrHvfO+y0uSfOqhxqG2opFuHqSYMNNSBKi/p81YerqexV9TxJnSoTmOHzYUv9d
+ YhzPiJgX8htBSjpciWEHR17eYuQbb9Dyvo8CVlBoWYKIlCB4YpnFazx
+X-Developer-Key: i=erenozen@protonmail.com; a=ed25519;
+ pk=tPAwfVmIbYF3QziJ3LcoTIZDU12BsjVK+EkAB9nN1gA=
+X-Endpoint-Received: by B4 Relay for erenozen@protonmail.com/20261110 with auth_id=1479
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-When an A-MSDU subframe is addressed to another associated station,
-mwifiex_uap_recv_packet() queues a copy of it for transmission and
-returns without freeing the original skb. The caller does not free it
-either, so every such subframe is leaked.
+amdgpu_dm_irq_init() allocates two workqueues and returns -ENOMEM if
+either allocation fails. Both returns happen before the
+irq_handler_list_low_tab[] and irq_handler_list_high_tab[] list heads
+are initialized.
 
-Free the skb before returning.
+On that failure, amdgpu_dm_init() jumps to its error label, which calls
+amdgpu_dm_fini() and so amdgpu_dm_irq_fini(). That runs
+list_splice_init() on each list head. adev is zero-allocated, so the
+heads are still {NULL, NULL}. list_empty() returns false, and
+__list_splice() writes through the NULL list->next. The probe oopses in
+amdgpu_dm_irq_fini() with the IRQ table spinlock held instead of
+failing cleanly.
 
-Not tested on Marvell hardware. Tested in a KVM guest with a test-only
-bus backend that answers the firmware commands and injects station
-association events and received A-MSDU frames, with hostapd running an
-11n AP on the uap interface. On the unpatched kernel, 8000 subframes
-sent from one station to the other leave 8000 skbs allocated, kmemleak
-reports them, and a guest with 1 GB of memory runs out of it after
-about 95000 A-MSDU frames of two subframes each. On the patched kernel
-no skb is left after 600000 subframes, the copies still go out to the
-destination station, and KASAN reports nothing, also when skb
-allocations are made to fail.
+This affects every ASIC that uses DC, since amdgpu_dm_irq_init() is the
+first thing in amdgpu_dm_init() that can fail. It needs a workqueue
+allocation failure during probe, e.g. from fault injection.
 
-Found by a static analysis tool.
+Initialize the list heads before the first allocation so
+amdgpu_dm_irq_fini() sees empty lists on this path.
 
-Fixes: bf00dc22bc7a ("mwifiex: AMSDU Rx frame handling in AP mode")
+Fixes: 4a209ac67491 ("drm/amd/display: Use unbound workqueues for deferred DM work")
 Cc: stable@vger.kernel.org
-Signed-off-by: Anh Nguyen Hoang <anhnh.4work@gmail.com>
+Signed-off-by: Eren Özen <erenozen@protonmail.com>
 ---
-Pending series "wifi: mwifiex: fix UAF and ext scan TLV bounds checks"
-(https://lore.kernel.org/all/20261125210038.1277960-1-elkin@google.com/)
-touches the same file but only mwifiex_uap_queue_bridged_pkt(). The two
-do not depend on each other and the hunks do not overlap.
+I found this while going through the amdgpu_dm_init() error path with
+an AI coding assistant (Claude). It also helped me test the fix and
+draft the patch.
 
-This patch was drafted with AI assistance (Claude, claude-fable-5-2).
+Tested on amd-staging-drm-next e7b61e848adb. The W=1 build of
+amdgpu_dm_irq.o is clean, and the amdgpu_dm KUnit suite passes
+(1968/1968 on UML, with CONFIG_DEBUG_OBJECTS_WORK=y).
 
-Testing:
-- Compile-tested on x86_64 (allmodconfig, W=1):
-  drivers/net/wireless/marvell/mwifiex/uap_txrx.o; no new warnings.
-- checkpatch.pl --strict: no errors or warnings.
+To check the crash itself, I used a local hack (not part of this patch)
+that makes one of the two alloc_workqueue() calls return NULL and then
+calls amdgpu_dm_irq_fini(). Without the fix, both cases crash at
+amdgpu_dm_irq_fini+0xae on UML. With it, both pass. I haven't tried
+fault injection on real hardware.
+
+There's no KUnit test in the patch, since forcing alloc_workqueue() to
+fail needs a test-only hook in the driver. I can send one if you want
+it.
 ---
- drivers/net/wireless/marvell/mwifiex/uap_txrx.c | 4 +++-
- 1 file changed, 3 insertions(+), 1 deletion(-)
+ drivers/gpu/drm/amd/display/amdgpu_dm/amdgpu_dm_irq.c | 17 +++++++++--------
+ 1 file changed, 9 insertions(+), 8 deletions(-)
 
-diff --git a/drivers/net/wireless/marvell/mwifiex/uap_txrx.c b/drivers/net/wireless/marvell/mwifiex/uap_txrx.c
-index 318bd4ed8399..c0ec3679f5f8 100644
---- a/drivers/net/wireless/marvell/mwifiex/uap_txrx.c
-+++ b/drivers/net/wireless/marvell/mwifiex/uap_txrx.c
-@@ -325,8 +325,10 @@ int mwifiex_uap_recv_packet(struct mwifiex_private *priv,
+diff --git a/drivers/gpu/drm/amd/display/amdgpu_dm/amdgpu_dm_irq.c b/drivers/gpu/drm/amd/display/amdgpu_dm/amdgpu_dm_irq.c
+index 58470dd5a074..77067fd6ccf5 100644
+--- a/drivers/gpu/drm/amd/display/amdgpu_dm/amdgpu_dm_irq.c
++++ b/drivers/gpu/drm/amd/display/amdgpu_dm/amdgpu_dm_irq.c
+@@ -400,6 +400,15 @@ int amdgpu_dm_irq_init(struct amdgpu_device *adev)
+ 	spin_lock_init(&adev->dm.irq_handler_list_table_lock);
+ 	spin_lock_init(&adev->dm.irq_reg_lock);
  
- 		mwifiex_queue_main_work(adapter);
- 		/* Don't forward Intra-BSS unicast packet to upper layer*/
--		if (mwifiex_get_sta_entry(priv, p_ethhdr->h_dest))
-+		if (mwifiex_get_sta_entry(priv, p_ethhdr->h_dest)) {
-+			dev_kfree_skb_any(skb);
- 			return 0;
-+		}
++	/* amdgpu_dm_init() calls amdgpu_dm_irq_fini() even if this fails */
++	for (src = 0; src < DAL_IRQ_SOURCES_NUMBER; src++) {
++		/* low context handler list init */
++		lh = &adev->dm.irq_handler_list_low_tab[src];
++		INIT_LIST_HEAD(lh);
++		/* high context handler init */
++		INIT_LIST_HEAD(&adev->dm.irq_handler_list_high_tab[src]);
++	}
++
+ 	adev->dm.irq_wq = alloc_workqueue("amdgpu_dm_irq",
+ 		WQ_UNBOUND | WQ_HIGHPRI, 0);
+ 
+@@ -415,14 +424,6 @@ int amdgpu_dm_irq_init(struct amdgpu_device *adev)
+ 		return -ENOMEM;
  	}
  
- 	skb->dev = priv->netdev;
+-	for (src = 0; src < DAL_IRQ_SOURCES_NUMBER; src++) {
+-		/* low context handler list init */
+-		lh = &adev->dm.irq_handler_list_low_tab[src];
+-		INIT_LIST_HEAD(lh);
+-		/* high context handler init */
+-		INIT_LIST_HEAD(&adev->dm.irq_handler_list_high_tab[src]);
+-	}
+-
+ 	return 0;
+ }
+ EXPORT_IF_KUNIT(amdgpu_dm_irq_init);
 
 ---
-base-commit: 08d0d57c8b4e3bb880f959d2ef94c67d4cce8a40
-change-id: 20261216-kbug-l3409-2963a4d0da2b
+base-commit: e7b61e848adbfe70a19a9505852d853cd9c8ffde
+change-id: 20261216-dm-irq-init-lists-675aeb29987c
 
 Best regards,
---  
-Anh Nguyen Hoang <anhnh.4work@gmail.com>
+-- 
+Eren Özen <erenozen@protonmail.com>
 
