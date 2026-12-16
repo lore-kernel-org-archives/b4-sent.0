@@ -1,1130 +1,421 @@
-From: Maksym Holovach <nergzd@nergzd723.xyz>
-Date: Wed, 16 Dec 2026 12:27:08 +0200
-Subject: [PATCH 6/6] arm64: dts: qcom: Add OnePlus Pad 4
+From: Devon Openheim <devopenm@proton.me>
+Date: Wed, 16 Dec 2026 12:06:59 +0100
+Subject: [PATCH v3] arm64: dts: qcom: msm8937: add interconnect nodes and
+ wire consumers
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261216-iceland-upstream-v1-6-2476ee171ea2@nergzd723.xyz>
-References: <20261216-iceland-upstream-v1-0-2476ee171ea2@nergzd723.xyz>
-In-Reply-To: <20261216-iceland-upstream-v1-0-2476ee171ea2@nergzd723.xyz>
+Message-Id: <20261216-msm8937-interconnect-v3-1-ad2442f59496@proton.me>
+X-B4-Tracking: v=1; b=H4sIAAAAAAAC/4WOQQ7CIBBFr9KwdppCKVVX3sO4KDC1mBQaqETT9
+ O5C3XRjXP4/f17eQgJ6g4Gci4V4jCYYZ1OoDwVRQ2fvCEanTFjFBGWUwxjG46luwdgZvXLWopq
+ harjkohW6FhVJr5PH3rw27PX2zeEpH2maWXkhu4AgfWfVkKvYlhy8aiH3+T6YMDv/3rwizZw/C
+ pECBa019uxUS1HRy+Td7Gw5IskKke0hzQ8ISxDO+g61aISQuIes6/oB95mWeS8BAAA=
+X-Change-ID: 20261214-msm8937-interconnect-054b4676d360
 To: Bjorn Andersson <andersson@kernel.org>, 
  Konrad Dybcio <konradybcio@kernel.org>, Abel Vesa <abelvesa@kernel.org>, 
  Rob Herring <robh@kernel.org>, Krzysztof Kozlowski <krzk+dt@kernel.org>, 
- Conor Dooley <conor+dt@kernel.org>, 
- Neil Armstrong <neil.armstrong@linaro.org>, 
- Jessica Zhang <jesszhan0024@gmail.com>, 
- Maarten Lankhorst <maarten.lankhorst@linux.intel.com>, 
- Maxime Ripard <mripard@kernel.org>, Thomas Zimmermann <tzimmermann@suse.de>, 
- David Airlie <airlied@gmail.com>, Simona Vetter <simona@ffwll.ch>, 
- Pengyu Luo <mitltlatltl@gmail.com>
-Cc: Markuss Broks <markuss.broks@gmail.com>, linux-arm-msm@vger.kernel.org, 
- devicetree@vger.kernel.org, dri-devel@lists.freedesktop.org, 
- linux-kernel@vger.kernel.org, Maksym Holovach <nergzd@nergzd723.xyz>
-X-Mailer: b4 0.15.2
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1797416846; l=29345;
- i=nergzd@nergzd723.xyz; s=20261216; h=from:subject:message-id;
- bh=yNCDvdK3CRx2UI3kLHAexzpp0wlcNWJDhvXkQKZ+wQU=;
- b=TbZ2YfypKSm+sPVd3gOR9hDO7UQiTT6vlWbsUHdg9YJwpstTx3a8vVsVaVm4xNKJDwide7ksx
- ORrpusIBleDCpL9vDPm78JJMufEtDeZSLb57HO2iC/AOOWu66h84IXv
-X-Developer-Key: i=nergzd@nergzd723.xyz; a=ed25519;
- pk=l4Kv6d/WWY9ktcvzgtfrNUijHOXbS+pA96S64LWOISc=
-X-Endpoint-Received: by B4 Relay for nergzd@nergzd723.xyz/20261216 with auth_id=1896
+ Conor Dooley <conor+dt@kernel.org>
+Cc: linux-arm-msm@vger.kernel.org, devicetree@vger.kernel.org, 
+ Devon Openheim <devopenm@proton.me>
+X-Mailer: b4 0.16.0
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1797419219; l=12569;
+ i=devopenm@proton.me; s=20261208; h=from:subject:message-id;
+ bh=mAe7VLDIiRfZ09c9HEzDDnXMQkj79PPxHUdk10p5SWs=;
+ b=oXgY+90mHzVG4buJvzvdeykR1meWO8/aQWJavwVyxVgT2UigD8Lzksu0gBera4p9y4zOt64tW
+ 6n2938lxBEOAemg9TiATpD66fj3VGgAFQQk30xYlAkFBwF98mwFZmh3
+X-Developer-Key: i=devopenm@proton.me; a=ed25519;
+ pk=5QN9wX/PLHcvwrRZJtOUPxIcu+sgtgwwMGDIbYnlbeM=
+X-Endpoint-Received: by B4 Relay for devopenm@proton.me/20261208 with auth_id=1792
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-Add the device tree for the OnePlus Pad 4 (iceland), a tablet based on
-Kaanapali (SM8850). This variant of the SoC has no modem.
+Add the MSM8937 BIMC, PCNOC, and SNOC (including snoc_mm) interconnect
+provider nodes with #interconnect-cells = <2> and RPM tag support, wire
+the interconnect paths for CPU0-7, MDSS, GPU, SDHC1/2, and the BLSP1/2
+UART, I2C, and SPI controllers, and populate opp-peak-kBps bandwidth
+votes in cpu_opp_table_c0, cpu_opp_table_c1, and gpu_opp_table using
+the MSM8937 BIMC/DDR and GPU bus-scaling tables.
 
-Supported:
-- UFS storage
-- USB-C in host and device mode, with orientation from pmic_glink and
-  the WCD9395 switch on the SBU lines
-- the dual-link DSI display (CSOT XN251 panel)
-- the GPU
-- the ADSP and CDSP
-- the volume keys and the hall sensor of a cover as lid switch
-
-Buses whose devices have no driver yet are enabled, with the devices
-noted in comments.
-
-Signed-off-by: Maksym Holovach <nergzd@nergzd723.xyz>
+Signed-off-by: Devon Openheim <devopenm@proton.me>
 ---
- arch/arm64/boot/dts/qcom/Makefile                  |    1 +
- .../boot/dts/qcom/kaanapali-oneplus-iceland.dts    | 1054 ++++++++++++++++++++
- 2 files changed, 1055 insertions(+)
+Changes in v3:
+- Addressed Konrad Dybcio and Sashiko review feedback:
+  - Add opp-peak-kBps bandwidth votes to cpu_opp_table_c0 and
+    cpu_opp_table_c1 (1 path: MAS_APPS_PROC -> SLV_EBI) derived from
+    the downstream MSM8937 cpubw/corner BIMC DDR bandwidth table
+    (3072000 to 7372800 kBps).
+  - Add opp-peak-kBps bandwidth votes to gpu_opp_table (2 paths:
+    MAS_OXILI -> SLV_EBI from downstream MSM8937 gpu-pwrlevels /
+    vectors-KBps 0 to 6451200 kBps, and MAS_APPS_PROC -> SLV_GPU_CFG
+    100000 kBps for active OPPs).
+- Link to v2: https://patch.msgid.link/20261215-msm8937-interconnect-v2-1-42faed6566be@proton.me
 
-diff --git a/arch/arm64/boot/dts/qcom/Makefile b/arch/arm64/boot/dts/qcom/Makefile
-index 61659615615e..22a3e87f6778 100644
---- a/arch/arm64/boot/dts/qcom/Makefile
-+++ b/arch/arm64/boot/dts/qcom/Makefile
-@@ -68,6 +68,7 @@ kaanapali-mtp-camera-s5kjn5-dtbs	:= kaanapali-mtp.dtb kaanapali-mtp-camera-s5kjn
+Changes in v2:
+- Addressed Konrad Dybcio's review feedback:
+  - Include <dt-bindings/interconnect/qcom,rpm-icc.h> and switch
+    #interconnect-cells from <1> to <2> on bimc, pcnoc, snoc, and
+    snoc_mm, adding RPM_ALWAYS_TAG / RPM_ACTIVE_TAG to all paths.
+  - Wire remaining SoC consumers: cpu0-cpu7, gpu, sdhc_1, sdhc_2,
+    blsp1_uart2, blsp1_i2c2-4, blsp1_spi3, blsp2_i2c1, and blsp2_spi2.
+- Addressed Sashiko review fixes:
+  - Trim bimc, pcnoc, and snoc reg sizes to match msm8937.c max_register
+    (0x5a000, 0x13080, and 0x16080).
+  - Move interconnects and interconnect-names from mdp to mdss and add
+    the missing cpu-cfg path.
+  - Add the cpu-cfg path (MAS_APPS_PROC -> SLV_GPU_CFG) on gpu.
+- Link to v1: https://patch.msgid.link/20261214-msm8937-interconnect-v1-1-dddef293b601@proton.me
+
+To: Bjorn Andersson <andersson@kernel.org>
+To: Konrad Dybcio <konradybcio@kernel.org>
+To: Abel Vesa <abelvesa@kernel.org>
+To: Rob Herring <robh@kernel.org>
+To: Krzysztof Kozlowski <krzk+dt@kernel.org>
+To: Conor Dooley <conor+dt@kernel.org>
+Cc: linux-arm-msm@vger.kernel.org
+Cc: devicetree@vger.kernel.org
+---
+ arch/arm64/boot/dts/qcom/msm8937.dtsi | 93 +++++++++++++++++++++++++++++++++++
+ 1 file changed, 93 insertions(+)
+
+diff --git a/arch/arm64/boot/dts/qcom/msm8937.dtsi b/arch/arm64/boot/dts/qcom/msm8937.dtsi
+index 7de6447de..8a4c060bd 100644
+--- a/arch/arm64/boot/dts/qcom/msm8937.dtsi
++++ b/arch/arm64/boot/dts/qcom/msm8937.dtsi
+@@ -6,6 +6,8 @@
+ #include <dt-bindings/clock/qcom,dsi-phy-28nm.h>
+ #include <dt-bindings/clock/qcom,gcc-msm8917.h>
+ #include <dt-bindings/clock/qcom,rpmcc.h>
++#include <dt-bindings/interconnect/qcom,msm8937.h>
++#include <dt-bindings/interconnect/qcom,rpm-icc.h>
+ #include <dt-bindings/interrupt-controller/arm-gic.h>
+ #include <dt-bindings/power/qcom-rpmpd.h>
+ #include <dt-bindings/thermal/thermal.h>
+@@ -38,6 +40,8 @@ cpu0: cpu@0 {
+ 			device_type = "cpu";
+ 			enable-method = "psci";
+ 			operating-points-v2 = <&cpu_opp_table_c0>;
++			interconnects = <&bimc MAS_APPS_PROC RPM_ACTIVE_TAG
++					 &bimc SLV_EBI RPM_ACTIVE_TAG>;
+ 			next-level-cache = <&l2_0>;
+ 			#cooling-cells = <2>;
  
- dtb-$(CONFIG_ARCH_QCOM)	+= kaanapali-mtp-camera-s5kjn5.dtb
- dtb-$(CONFIG_ARCH_QCOM)	+= kaanapali-mtp.dtb
-+dtb-$(CONFIG_ARCH_QCOM)	+= kaanapali-oneplus-iceland.dtb
- dtb-$(CONFIG_ARCH_QCOM)	+= kaanapali-qrd.dtb
- dtb-$(CONFIG_ARCH_QCOM)	+= kaanapali-xiaomi-nezha-cn.dtb kaanapali-xiaomi-nezha-eea.dtb
- dtb-$(CONFIG_ARCH_QCOM)	+= kalambo-crd.dtb
-diff --git a/arch/arm64/boot/dts/qcom/kaanapali-oneplus-iceland.dts b/arch/arm64/boot/dts/qcom/kaanapali-oneplus-iceland.dts
-new file mode 100644
-index 000000000000..e376c04d4e7a
---- /dev/null
-+++ b/arch/arm64/boot/dts/qcom/kaanapali-oneplus-iceland.dts
-@@ -0,0 +1,1054 @@
-+// SPDX-License-Identifier: BSD-3-Clause
-+/*
-+ * Copyright (c) 2026, Maksym Holovach <nergzd@nergzd723.xyz>
-+ */
-+
-+/dts-v1/;
-+
-+#include <dt-bindings/gpio/gpio.h>
-+#include <dt-bindings/input/gpio-keys.h>
-+#include <dt-bindings/input/linux-event-codes.h>
-+#include <dt-bindings/regulator/qcom,rpmh-regulator.h>
-+#include "kaanapali.dtsi"
-+
-+#include "pmh0101.dtsi"              /* SPMI0: SID-1       */
-+#include "pmh0104-kaanapali.dtsi"    /* SPMI1: SID-9       */
-+#include "pmh0110-kaanapali.dtsi"    /* SPMI0: SID-3/5/6/8 */
-+#include "pmih0108-kaanapali.dtsi"   /* SPMI1: SID-7       */
-+#include "pmk8850.dtsi"              /* SPMI0: SID-0       */
-+
-+/* This variant of the SoC has no modem */
-+/delete-node/ &dsm_partition_1_mem;
-+/delete-node/ &dsm_partition_2_mem;
-+/delete-node/ &mpss_mem;
-+/delete-node/ &q6_mpss_dtb_mem;
-+/delete-node/ &rmtfs_mem;
-+
-+/ {
-+	model = "OnePlus Pad 4";
-+	compatible = "oneplus,iceland", "qcom,kaanapali";
-+	chassis-type = "tablet";
-+
-+	aliases {
-+		serial0 = &uart7;
-+	};
-+
-+	chosen {
-+		stdout-path = "serial0:115200n8";
-+	};
-+
-+	clocks {
-+		xo_board: xo-board {
-+			compatible = "fixed-clock";
-+			clock-frequency = <76800000>;
-+			#clock-cells = <0>;
+@@ -55,6 +59,8 @@ cpu1: cpu@1 {
+ 			device_type = "cpu";
+ 			enable-method = "psci";
+ 			operating-points-v2 = <&cpu_opp_table_c0>;
++			interconnects = <&bimc MAS_APPS_PROC RPM_ACTIVE_TAG
++					 &bimc SLV_EBI RPM_ACTIVE_TAG>;
+ 			next-level-cache = <&l2_0>;
+ 			#cooling-cells = <2>;
+ 		};
+@@ -65,6 +71,8 @@ cpu2: cpu@2 {
+ 			device_type = "cpu";
+ 			enable-method = "psci";
+ 			operating-points-v2 = <&cpu_opp_table_c0>;
++			interconnects = <&bimc MAS_APPS_PROC RPM_ACTIVE_TAG
++					 &bimc SLV_EBI RPM_ACTIVE_TAG>;
+ 			next-level-cache = <&l2_0>;
+ 			#cooling-cells = <2>;
+ 		};
+@@ -75,6 +83,8 @@ cpu3: cpu@3 {
+ 			device_type = "cpu";
+ 			enable-method = "psci";
+ 			operating-points-v2 = <&cpu_opp_table_c0>;
++			interconnects = <&bimc MAS_APPS_PROC RPM_ACTIVE_TAG
++					 &bimc SLV_EBI RPM_ACTIVE_TAG>;
+ 			next-level-cache = <&l2_0>;
+ 			#cooling-cells = <2>;
+ 		};
+@@ -86,6 +96,8 @@ cpu4: cpu@100 {
+ 			next-level-cache = <&l2_1>;
+ 			enable-method = "psci";
+ 			operating-points-v2 = <&cpu_opp_table_c1>;
++			interconnects = <&bimc MAS_APPS_PROC RPM_ACTIVE_TAG
++					 &bimc SLV_EBI RPM_ACTIVE_TAG>;
+ 			#cooling-cells = <2>;
+ 
+ 			l2_1: l2-cache {
+@@ -103,6 +115,8 @@ cpu5: cpu@101 {
+ 			next-level-cache = <&l2_1>;
+ 			enable-method = "psci";
+ 			operating-points-v2 = <&cpu_opp_table_c1>;
++			interconnects = <&bimc MAS_APPS_PROC RPM_ACTIVE_TAG
++					 &bimc SLV_EBI RPM_ACTIVE_TAG>;
+ 			#cooling-cells = <2>;
+ 		};
+ 
+@@ -113,6 +127,8 @@ cpu6: cpu@102 {
+ 			next-level-cache = <&l2_1>;
+ 			enable-method = "psci";
+ 			operating-points-v2 = <&cpu_opp_table_c1>;
++			interconnects = <&bimc MAS_APPS_PROC RPM_ACTIVE_TAG
++					 &bimc SLV_EBI RPM_ACTIVE_TAG>;
+ 			#cooling-cells = <2>;
+ 		};
+ 
+@@ -123,6 +139,8 @@ cpu7: cpu@103 {
+ 			next-level-cache = <&l2_1>;
+ 			enable-method = "psci";
+ 			operating-points-v2 = <&cpu_opp_table_c1>;
++			interconnects = <&bimc MAS_APPS_PROC RPM_ACTIVE_TAG
++					 &bimc SLV_EBI RPM_ACTIVE_TAG>;
+ 			#cooling-cells = <2>;
+ 		};
+ 
+@@ -259,18 +277,22 @@ cpu_opp_table_c0: opp-table-c0 {
+ 
+ 		opp-768000000 {
+ 			opp-hz = /bits/ 64 <768000000>;
++			opp-peak-kBps = <3072000>;
+ 		};
+ 
+ 		opp-902400000 {
+ 			opp-hz = /bits/ 64 <902400000>;
++			opp-peak-kBps = <5299200>;
+ 		};
+ 
+ 		opp-998400000 {
+ 			opp-hz = /bits/ 64 <998400000>;
++			opp-peak-kBps = <5990400>;
+ 		};
+ 
+ 		opp-1094400000 {
+ 			opp-hz = /bits/ 64 <1094400000>;
++			opp-peak-kBps = <7372800>;
+ 		};
+ 	};
+ 
+@@ -280,26 +302,32 @@ cpu_opp_table_c1: opp-table-c1 {
+ 
+ 		opp-960000000 {
+ 			opp-hz = /bits/ 64 <960000000>;
++			opp-peak-kBps = <3072000>;
+ 		};
+ 
+ 		opp-1094400000 {
+ 			opp-hz = /bits/ 64 <1094400000>;
++			opp-peak-kBps = <5299200>;
+ 		};
+ 
+ 		opp-1209600000 {
+ 			opp-hz = /bits/ 64 <1209600000>;
++			opp-peak-kBps = <5990400>;
+ 		};
+ 
+ 		opp-1248000000 {
+ 			opp-hz = /bits/ 64 <1248000000>;
++			opp-peak-kBps = <5990400>;
+ 		};
+ 
+ 		opp-1344000000 {
+ 			opp-hz = /bits/ 64 <1344000000>;
++			opp-peak-kBps = <6451200>;
+ 		};
+ 
+ 		opp-1401600000 {
+ 			opp-hz = /bits/ 64 <1401600000>;
++			opp-peak-kBps = <7372800>;
+ 		};
+ 	};
+ 
+@@ -659,6 +687,12 @@ rng@e3000 {
+ 			clock-names = "core";
+ 		};
+ 
++		bimc: interconnect@400000 {
++			compatible = "qcom,msm8937-bimc";
++			reg = <0x00400000 0x5a000>;
++			#interconnect-cells = <2>;
 +		};
 +
-+		sleep_clk: sleep-clk {
-+			compatible = "fixed-clock";
-+			clock-frequency = <32764>;
-+			#clock-cells = <0>;
+ 		tsens: thermal-sensor@4a9000 {
+ 			compatible = "qcom,msm8937-tsens", "qcom,tsens-v1";
+ 			reg = <0x004a9000 0x1000>,
+@@ -700,6 +734,23 @@ restart@4ab000 {
+ 			reg = <0x004ab000 0x4>;
+ 		};
+ 
++		pcnoc: interconnect@500000 {
++			compatible = "qcom,msm8937-pcnoc";
++			reg = <0x00500000 0x13080>;
++			#interconnect-cells = <2>;
 +		};
 +
-+		bi_tcxo_div2: bi-tcxo-div2-clk {
-+			compatible = "fixed-factor-clock";
-+			#clock-cells = <0>;
++		snoc: interconnect@580000 {
++			compatible = "qcom,msm8937-snoc";
++			reg = <0x00580000 0x16080>;
++			#interconnect-cells = <2>;
 +
-+			clocks = <&rpmhcc RPMH_CXO_CLK>;
-+			clock-mult = <1>;
-+			clock-div = <2>;
-+		};
-+
-+		bi_tcxo_ao_div2: bi-tcxo-ao-div2-clk {
-+			compatible = "fixed-factor-clock";
-+			#clock-cells = <0>;
-+
-+			clocks = <&rpmhcc RPMH_CXO_CLK_A>;
-+			clock-mult = <1>;
-+			clock-div = <2>;
-+		};
-+	};
-+
-+	gpio-keys {
-+		compatible = "gpio-keys";
-+
-+		pinctrl-0 = <&key_vol_down_default>, <&lid_default>;
-+		pinctrl-names = "default";
-+
-+		key-volume-down {
-+			label = "Volume Down";
-+			linux,code = <KEY_VOLUMEDOWN>;
-+			gpios = <&pmh0101_gpios 6 GPIO_ACTIVE_LOW>;
-+			debounce-interval = <15>;
-+			linux,can-disable;
-+			wakeup-source;
-+		};
-+
-+		/* Hall sensor, low while the magnet of a cover is near */
-+		switch-lid {
-+			label = "Lid";
-+			gpios = <&tlmm 98 GPIO_ACTIVE_LOW>;
-+			linux,input-type = <EV_SW>;
-+			linux,code = <SW_LID>;
-+			debounce-interval = <15>;
-+			wakeup-source;
-+			wakeup-event-action = <EV_ACT_DEASSERTED>;
-+		};
-+	};
-+
-+	pmic-glink {
-+		compatible = "qcom,kaanapali-pmic-glink",
-+			     "qcom,pmic-glink";
-+		#address-cells = <1>;
-+		#size-cells = <0>;
-+		orientation-gpios = <&tlmm 60 GPIO_ACTIVE_HIGH>;
-+
-+		connector@0 {
-+			compatible = "usb-c-connector";
-+			reg = <0>;
-+
-+			power-role = "dual";
-+			data-role = "dual";
-+
-+			ports {
-+				#address-cells = <1>;
-+				#size-cells = <0>;
-+
-+				port@0 {
-+					reg = <0>;
-+
-+					pmic_glink_hs_in: endpoint {
-+						remote-endpoint = <&usb_dwc3_hs>;
-+					};
-+				};
-+
-+				port@1 {
-+					reg = <1>;
-+
-+					pmic_glink_ss_in: endpoint {
-+						remote-endpoint = <&usb_dp_qmpphy_out>;
-+					};
-+				};
-+
-+				port@2 {
-+					reg = <2>;
-+
-+					pmic_glink_sbu: endpoint {
-+						remote-endpoint = <&wcd_usbss_sbu_mux>;
-+					};
-+				};
++			snoc_mm: interconnect-snoc {
++				compatible = "qcom,msm8937-snoc-mm";
++				#interconnect-cells = <2>;
 +			};
 +		};
-+	};
 +
-+	reserved-memory {
-+		/*
-+		 * The bootloader disables the display unless a region with
-+		 * exactly this name is present.
-+		 */
-+		splash_region@fc800000 {
-+			reg = <0x0 0xfc800000 0x0 0x2b00000>;
-+			no-map;
-+		};
-+
-+		cpucp_mem: cpucp@81200000 {
-+			reg = <0x0 0x81200000 0x0 0x100000>;
-+			no-map;
-+		};
-+	};
-+
-+	vph_pwr: vph-pwr-regulator {
-+		compatible = "regulator-fixed";
-+
-+		regulator-name = "vph_pwr";
-+		regulator-min-microvolt = <3700000>;
-+		regulator-max-microvolt = <3700000>;
-+
-+		regulator-always-on;
-+		regulator-boot-on;
-+	};
-+};
-+
-+&adspslpi_mem {
-+	reg = <0x0 0xa1400000 0x0 0x5000000>;
-+};
-+
-+&apps_rsc {
-+	regulators-0 {
-+		compatible = "qcom,pmh0101-rpmh-regulators";
-+		qcom,pmic-id = "B_E0";
-+
-+		vdd-bob1-supply = <&vph_pwr>;
-+		vdd-bob2-supply = <&vph_pwr>;
-+		vdd-l1-l4-l10-supply = <&vreg_s8f_1p8>;
-+		vdd-l2-l13-l14-supply = <&vreg_bob1>;
-+		vdd-l3-l11-supply = <&vreg_s7f_1p2>;
-+		vdd-l5-l16-supply = <&vreg_bob1>;
-+		vdd-l6-l7-supply = <&vreg_bob1>;
-+		vdd-l8-l9-supply = <&vreg_bob1>;
-+		vdd-l12-supply = <&vreg_s8f_1p8>;
-+		vdd-l15-supply = <&vreg_s8f_1p8>;
-+		vdd-l17-supply = <&vreg_bob2>;
-+		vdd-l18-supply = <&vreg_s7f_1p2>;
-+
-+		vreg_bob1: bob1 {
-+			regulator-name = "vreg_bob1";
-+			regulator-min-microvolt = <3288000>;
-+			regulator-max-microvolt = <4000000>;
-+			regulator-initial-mode = <RPMH_REGULATOR_MODE_HPM>;
-+		};
-+
-+		vreg_bob2: bob2 {
-+			regulator-name = "vreg_bob2";
-+			regulator-min-microvolt = <2704000>;
-+			regulator-max-microvolt = <3552000>;
-+			regulator-initial-mode = <RPMH_REGULATOR_MODE_HPM>;
-+		};
-+
-+		/* Supplies the hall sensor of the lid switch */
-+		vreg_l1b_1p8: ldo1 {
-+			regulator-name = "vreg_l1b_1p8";
-+			regulator-min-microvolt = <1800000>;
-+			regulator-max-microvolt = <1800000>;
-+			regulator-initial-mode = <RPMH_REGULATOR_MODE_AUTO>;
-+			regulator-allow-set-load;
-+			regulator-allowed-modes = <RPMH_REGULATOR_MODE_LPM
-+						   RPMH_REGULATOR_MODE_AUTO>;
-+			regulator-always-on;
-+		};
-+
-+		vreg_l2b_3p0: ldo2 {
-+			regulator-name = "vreg_l2b_3p0";
-+			regulator-min-microvolt = <3008000>;
-+			regulator-max-microvolt = <3048000>;
-+			regulator-initial-mode = <RPMH_REGULATOR_MODE_AUTO>;
-+			regulator-allow-set-load;
-+			regulator-allowed-modes = <RPMH_REGULATOR_MODE_LPM
-+						   RPMH_REGULATOR_MODE_AUTO>;
-+		};
-+
-+		vreg_l4b_1p8: ldo4 {
-+			regulator-name = "vreg_l4b_1p8";
-+			regulator-min-microvolt = <1800000>;
-+			regulator-max-microvolt = <1800000>;
-+			regulator-initial-mode = <RPMH_REGULATOR_MODE_AUTO>;
-+			regulator-allow-set-load;
-+			regulator-allowed-modes = <RPMH_REGULATOR_MODE_LPM
-+						   RPMH_REGULATOR_MODE_AUTO>;
-+		};
-+
-+		vreg_l5b_3p1: ldo5 {
-+			regulator-name = "vreg_l5b_3p1";
-+			regulator-min-microvolt = <3100000>;
-+			regulator-max-microvolt = <3148000>;
-+			regulator-initial-mode = <RPMH_REGULATOR_MODE_AUTO>;
-+			regulator-allow-set-load;
-+			regulator-allowed-modes = <RPMH_REGULATOR_MODE_LPM
-+						   RPMH_REGULATOR_MODE_AUTO>;
-+		};
-+
-+		vreg_l6b_1p8: ldo6 {
-+			regulator-name = "vreg_l6b_1p8";
-+			regulator-min-microvolt = <1800000>;
-+			regulator-max-microvolt = <3008000>;
-+			regulator-initial-mode = <RPMH_REGULATOR_MODE_AUTO>;
-+			regulator-allow-set-load;
-+			regulator-allowed-modes = <RPMH_REGULATOR_MODE_LPM
-+						   RPMH_REGULATOR_MODE_AUTO>;
-+		};
-+
-+		vreg_l7b_1p8: ldo7 {
-+			regulator-name = "vreg_l7b_1p8";
-+			regulator-min-microvolt = <1800000>;
-+			regulator-max-microvolt = <3008000>;
-+			regulator-initial-mode = <RPMH_REGULATOR_MODE_AUTO>;
-+			regulator-allow-set-load;
-+			regulator-allowed-modes = <RPMH_REGULATOR_MODE_LPM
-+						   RPMH_REGULATOR_MODE_AUTO>;
-+		};
-+
-+		vreg_l8b_1p8: ldo8 {
-+			regulator-name = "vreg_l8b_1p8";
-+			regulator-min-microvolt = <1800000>;
-+			regulator-max-microvolt = <3008000>;
-+			regulator-initial-mode = <RPMH_REGULATOR_MODE_AUTO>;
-+			regulator-allow-set-load;
-+			regulator-allowed-modes = <RPMH_REGULATOR_MODE_LPM
-+						   RPMH_REGULATOR_MODE_AUTO>;
-+		};
-+
-+		vreg_l9b_2p9: ldo9 {
-+			regulator-name = "vreg_l9b_2p9";
-+			regulator-min-microvolt = <2960000>;
-+			regulator-max-microvolt = <3008000>;
-+			regulator-initial-mode = <RPMH_REGULATOR_MODE_HPM>;
-+			regulator-allow-set-load;
-+			regulator-allowed-modes = <RPMH_REGULATOR_MODE_LPM
-+						   RPMH_REGULATOR_MODE_HPM>;
-+		};
-+
-+		vreg_l10b_1p8: ldo10 {
-+			regulator-name = "vreg_l10b_1p8";
-+			regulator-min-microvolt = <1800000>;
-+			regulator-max-microvolt = <1800000>;
-+			regulator-initial-mode = <RPMH_REGULATOR_MODE_AUTO>;
-+			regulator-allow-set-load;
-+			regulator-allowed-modes = <RPMH_REGULATOR_MODE_LPM
-+						   RPMH_REGULATOR_MODE_AUTO>;
-+		};
-+
-+		vreg_l11b_1p0: ldo11 {
-+			regulator-name = "vreg_l11b_1p0";
-+			regulator-min-microvolt = <1000000>;
-+			regulator-max-microvolt = <1292000>;
-+			regulator-initial-mode = <RPMH_REGULATOR_MODE_AUTO>;
-+			regulator-allow-set-load;
-+			regulator-allowed-modes = <RPMH_REGULATOR_MODE_LPM
-+						   RPMH_REGULATOR_MODE_AUTO>;
-+		};
-+
-+		vreg_l12b_1p9: ldo12 {
-+			regulator-name = "vreg_l12b_1p9";
-+			regulator-min-microvolt = <1896000>;
-+			regulator-max-microvolt = <1896000>;
-+			regulator-initial-mode = <RPMH_REGULATOR_MODE_AUTO>;
-+			regulator-allow-set-load;
-+			regulator-allowed-modes = <RPMH_REGULATOR_MODE_LPM
-+						   RPMH_REGULATOR_MODE_AUTO>;
-+		};
-+
-+		vreg_l13b_3p0: ldo13 {
-+			regulator-name = "vreg_l13b_3p0";
-+			regulator-min-microvolt = <3000000>;
-+			regulator-max-microvolt = <3000000>;
-+			regulator-initial-mode = <RPMH_REGULATOR_MODE_AUTO>;
-+			regulator-allow-set-load;
-+			regulator-allowed-modes = <RPMH_REGULATOR_MODE_LPM
-+						   RPMH_REGULATOR_MODE_AUTO>;
-+		};
-+
-+		vreg_l14b_2p8: ldo14 {
-+			regulator-name = "vreg_l14b_2p8";
-+			regulator-min-microvolt = <2800000>;
-+			regulator-max-microvolt = <2800000>;
-+			regulator-initial-mode = <RPMH_REGULATOR_MODE_AUTO>;
-+			regulator-allow-set-load;
-+			regulator-allowed-modes = <RPMH_REGULATOR_MODE_LPM
-+						   RPMH_REGULATOR_MODE_AUTO>;
-+		};
-+
-+		vreg_l15b_1p8: ldo15 {
-+			regulator-name = "vreg_l15b_1p8";
-+			regulator-min-microvolt = <1800000>;
-+			regulator-max-microvolt = <1800000>;
-+			regulator-initial-mode = <RPMH_REGULATOR_MODE_AUTO>;
-+			regulator-allow-set-load;
-+			regulator-allowed-modes = <RPMH_REGULATOR_MODE_LPM
-+						   RPMH_REGULATOR_MODE_AUTO>;
-+		};
-+
-+		vreg_l16b_2p8: ldo16 {
-+			regulator-name = "vreg_l16b_2p8";
-+			regulator-min-microvolt = <2800000>;
-+			regulator-max-microvolt = <2800000>;
-+			regulator-initial-mode = <RPMH_REGULATOR_MODE_AUTO>;
-+			regulator-allow-set-load;
-+			regulator-allowed-modes = <RPMH_REGULATOR_MODE_LPM
-+						   RPMH_REGULATOR_MODE_AUTO>;
-+		};
-+
-+		vreg_l17b_2p5: ldo17 {
-+			regulator-name = "vreg_l17b_2p5";
-+			regulator-min-microvolt = <2504000>;
-+			regulator-max-microvolt = <2504000>;
-+			regulator-initial-mode = <RPMH_REGULATOR_MODE_HPM>;
-+			regulator-allow-set-load;
-+			regulator-allowed-modes = <RPMH_REGULATOR_MODE_LPM
-+						   RPMH_REGULATOR_MODE_HPM>;
-+		};
-+
-+		vreg_l18b_1p2: ldo18 {
-+			regulator-name = "vreg_l18b_1p2";
-+			regulator-min-microvolt = <1200000>;
-+			regulator-max-microvolt = <1200000>;
-+			regulator-initial-mode = <RPMH_REGULATOR_MODE_AUTO>;
-+			regulator-allow-set-load;
-+			regulator-allowed-modes = <RPMH_REGULATOR_MODE_LPM
-+						   RPMH_REGULATOR_MODE_AUTO>;
-+		};
-+	};
-+
-+	regulators-1 {
-+		compatible = "qcom,pmh0110-rpmh-regulators";
-+		qcom,pmic-id = "D_E0";
-+
-+		vdd-l1-supply = <&vreg_s7f_1p2>;
-+		vdd-l2-supply = <&vreg_s7g_0p9>;
-+		vdd-l3-supply = <&vreg_s7g_0p9>;
-+		vdd-l4-supply = <&vreg_s7f_1p2>;
-+		vdd-s10-supply = <&vph_pwr>;
-+
-+		vreg_s10d_1p0: smps10 {
-+			regulator-name = "vreg_s10d_1p0";
-+			regulator-min-microvolt = <1000000>;
-+			regulator-max-microvolt = <1100000>;
-+			regulator-initial-mode = <RPMH_REGULATOR_MODE_HPM>;
-+		};
-+
-+		vreg_l1d_1p2: ldo1 {
-+			regulator-name = "vreg_l1d_1p2";
-+			regulator-min-microvolt = <1200000>;
-+			regulator-max-microvolt = <1256000>;
-+			regulator-initial-mode = <RPMH_REGULATOR_MODE_AUTO>;
-+			regulator-allow-set-load;
-+			regulator-allowed-modes = <RPMH_REGULATOR_MODE_LPM
-+						   RPMH_REGULATOR_MODE_AUTO>;
-+		};
-+
-+		vreg_l2d_0p9: ldo2 {
-+			regulator-name = "vreg_l2d_0p9";
-+			regulator-min-microvolt = <912000>;
-+			regulator-max-microvolt = <958000>;
-+			regulator-initial-mode = <RPMH_REGULATOR_MODE_AUTO>;
-+			regulator-allow-set-load;
-+			regulator-allowed-modes = <RPMH_REGULATOR_MODE_LPM
-+						   RPMH_REGULATOR_MODE_AUTO>;
-+		};
-+
-+		vreg_l3d_0p8: ldo3 {
-+			regulator-name = "vreg_l3d_0p8";
-+			regulator-min-microvolt = <880000>;
-+			regulator-max-microvolt = <880000>;
-+			regulator-initial-mode = <RPMH_REGULATOR_MODE_AUTO>;
-+			regulator-allow-set-load;
-+			regulator-allowed-modes = <RPMH_REGULATOR_MODE_LPM
-+						   RPMH_REGULATOR_MODE_AUTO>;
-+		};
-+
-+		vreg_l4d_1p2: ldo4 {
-+			regulator-name = "vreg_l4d_1p2";
-+			regulator-min-microvolt = <1200000>;
-+			regulator-max-microvolt = <1200000>;
-+			regulator-initial-mode = <RPMH_REGULATOR_MODE_AUTO>;
-+			regulator-allow-set-load;
-+			regulator-allowed-modes = <RPMH_REGULATOR_MODE_LPM
-+						   RPMH_REGULATOR_MODE_AUTO>;
-+		};
-+	};
-+
-+	regulators-2 {
-+		compatible = "qcom,pmh0110-rpmh-regulators";
-+		qcom,pmic-id = "F_E0";
-+
-+		vdd-l1-supply = <&vreg_s7f_1p2>;
-+		vdd-l2-supply = <&vreg_s8f_1p8>;
-+		vdd-l3-supply = <&vreg_s7g_0p9>;
-+		vdd-l4-supply = <&vreg_s7g_0p9>;
-+		vdd-s6-supply = <&vph_pwr>;
-+		vdd-s7-supply = <&vph_pwr>;
-+		vdd-s8-supply = <&vph_pwr>;
-+
-+		vreg_s6f_0p5: smps6 {
-+			regulator-name = "vreg_s6f_0p5";
-+			regulator-min-microvolt = <300000>;
-+			regulator-max-microvolt = <570000>;
-+			regulator-initial-mode = <RPMH_REGULATOR_MODE_HPM>;
-+		};
-+
-+		vreg_s7f_1p2: smps7 {
-+			regulator-name = "vreg_s7f_1p2";
-+			regulator-min-microvolt = <1224000>;
-+			regulator-max-microvolt = <1372000>;
-+			regulator-initial-mode = <RPMH_REGULATOR_MODE_HPM>;
-+		};
-+
-+		vreg_s8f_1p8: smps8 {
-+			regulator-name = "vreg_s8f_1p8";
-+			regulator-min-microvolt = <1800000>;
-+			regulator-max-microvolt = <2000000>;
-+			regulator-initial-mode = <RPMH_REGULATOR_MODE_HPM>;
-+		};
-+
-+		vreg_l1f_1p2: ldo1 {
-+			regulator-name = "vreg_l1f_1p2";
-+			regulator-min-microvolt = <1200000>;
-+			regulator-max-microvolt = <1200000>;
-+			regulator-initial-mode = <RPMH_REGULATOR_MODE_AUTO>;
-+			regulator-allow-set-load;
-+			regulator-allowed-modes = <RPMH_REGULATOR_MODE_LPM
-+						   RPMH_REGULATOR_MODE_AUTO>;
-+		};
-+
-+		vreg_l2f_1p8: ldo2 {
-+			regulator-name = "vreg_l2f_1p8";
-+			regulator-min-microvolt = <1800000>;
-+			regulator-max-microvolt = <1800000>;
-+			regulator-initial-mode = <RPMH_REGULATOR_MODE_AUTO>;
-+			regulator-allow-set-load;
-+			regulator-allowed-modes = <RPMH_REGULATOR_MODE_LPM
-+						   RPMH_REGULATOR_MODE_AUTO>;
-+		};
-+
-+		vreg_l3f_0p8: ldo3 {
-+			regulator-name = "vreg_l3f_0p8";
-+			regulator-min-microvolt = <880000>;
-+			regulator-max-microvolt = <936000>;
-+			regulator-initial-mode = <RPMH_REGULATOR_MODE_AUTO>;
-+			regulator-allow-set-load;
-+			regulator-allowed-modes = <RPMH_REGULATOR_MODE_LPM
-+						   RPMH_REGULATOR_MODE_AUTO>;
-+		};
-+
-+		vreg_l4f_0p8: ldo4 {
-+			regulator-name = "vreg_l4f_0p8";
-+			regulator-min-microvolt = <880000>;
-+			regulator-max-microvolt = <912000>;
-+			regulator-initial-mode = <RPMH_REGULATOR_MODE_AUTO>;
-+			regulator-allow-set-load;
-+			regulator-allowed-modes = <RPMH_REGULATOR_MODE_LPM
-+						   RPMH_REGULATOR_MODE_AUTO>;
-+		};
-+	};
-+
-+	regulators-3 {
-+		compatible = "qcom,pmh0110-rpmh-regulators";
-+		qcom,pmic-id = "G_E0";
-+
-+		vdd-l1-supply = <&vreg_s7f_1p2>;
-+		vdd-l2-supply = <&vreg_s8f_1p8>;
-+		vdd-l3-supply = <&vreg_s7f_1p2>;
-+		vdd-l4-supply = <&vreg_s7g_0p9>;
-+		vdd-s7-supply = <&vph_pwr>;
-+		vdd-s9-supply = <&vph_pwr>;
-+
-+		vreg_s7g_0p9: smps7 {
-+			regulator-name = "vreg_s7g_0p9";
-+			regulator-min-microvolt = <800000>;
-+			regulator-max-microvolt = <1100000>;
-+			regulator-initial-mode = <RPMH_REGULATOR_MODE_HPM>;
-+		};
-+
-+		vreg_s9g_1p0: smps9 {
-+			regulator-name = "vreg_s9g_1p0";
-+			regulator-min-microvolt = <1000000>;
-+			regulator-max-microvolt = <1100000>;
-+			regulator-initial-mode = <RPMH_REGULATOR_MODE_HPM>;
-+		};
-+
-+		vreg_l1g_1p2: ldo1 {
-+			regulator-name = "vreg_l1g_1p2";
-+			regulator-min-microvolt = <1200000>;
-+			regulator-max-microvolt = <1200000>;
-+			regulator-initial-mode = <RPMH_REGULATOR_MODE_AUTO>;
-+			regulator-allow-set-load;
-+			regulator-allowed-modes = <RPMH_REGULATOR_MODE_LPM
-+						   RPMH_REGULATOR_MODE_AUTO>;
-+		};
-+
-+		vreg_l2g_1p8: ldo2 {
-+			regulator-name = "vreg_l2g_1p8";
-+			regulator-min-microvolt = <1800000>;
-+			regulator-max-microvolt = <1800000>;
-+			regulator-initial-mode = <RPMH_REGULATOR_MODE_AUTO>;
-+			regulator-allow-set-load;
-+			regulator-allowed-modes = <RPMH_REGULATOR_MODE_LPM
-+						   RPMH_REGULATOR_MODE_AUTO>;
-+		};
-+
-+		vreg_l3g_1p2: ldo3 {
-+			regulator-name = "vreg_l3g_1p2";
-+			regulator-min-microvolt = <1200000>;
-+			regulator-max-microvolt = <1200000>;
-+			regulator-initial-mode = <RPMH_REGULATOR_MODE_AUTO>;
-+			regulator-allow-set-load;
-+			regulator-allowed-modes = <RPMH_REGULATOR_MODE_LPM
-+						   RPMH_REGULATOR_MODE_AUTO>;
-+		};
-+
-+		vreg_l4g_0p9: ldo4 {
-+			regulator-name = "vreg_l4g_0p9";
-+			regulator-min-microvolt = <912000>;
-+			regulator-max-microvolt = <912000>;
-+			regulator-initial-mode = <RPMH_REGULATOR_MODE_AUTO>;
-+			regulator-allow-set-load;
-+			regulator-allowed-modes = <RPMH_REGULATOR_MODE_LPM
-+						   RPMH_REGULATOR_MODE_AUTO>;
-+		};
-+	};
-+
-+	regulators-4 {
-+		compatible = "qcom,pmh0110-rpmh-regulators";
-+		qcom,pmic-id = "I_E0";
-+
-+		vdd-l2-supply = <&vreg_s7f_1p2>;
-+		vdd-l3-supply = <&vreg_s7g_0p9>;
-+		vdd-l4-supply = <&vreg_s7f_1p2>;
-+		vdd-s7-supply = <&vph_pwr>;
-+
-+		vreg_s7i_0p9: smps7 {
-+			regulator-name = "vreg_s7i_0p9";
-+			regulator-min-microvolt = <900000>;
-+			regulator-max-microvolt = <972000>;
-+			regulator-initial-mode = <RPMH_REGULATOR_MODE_HPM>;
-+		};
-+
-+		vreg_l2i_1p2: ldo2 {
-+			regulator-name = "vreg_l2i_1p2";
-+			regulator-min-microvolt = <1200000>;
-+			regulator-max-microvolt = <1200000>;
-+			regulator-initial-mode = <RPMH_REGULATOR_MODE_AUTO>;
-+			regulator-allow-set-load;
-+			regulator-allowed-modes = <RPMH_REGULATOR_MODE_LPM
-+						   RPMH_REGULATOR_MODE_AUTO>;
-+		};
-+
-+		vreg_l3i_0p8: ldo3 {
-+			regulator-name = "vreg_l3i_0p8";
-+			regulator-min-microvolt = <880000>;
-+			regulator-max-microvolt = <920000>;
-+			regulator-initial-mode = <RPMH_REGULATOR_MODE_AUTO>;
-+			regulator-allow-set-load;
-+			regulator-allowed-modes = <RPMH_REGULATOR_MODE_LPM
-+						   RPMH_REGULATOR_MODE_AUTO>;
-+		};
-+
-+		vreg_l4i_1p05: ldo4 {
-+			regulator-name = "vreg_l4i_1p05";
-+			regulator-min-microvolt = <1048000>;
-+			regulator-max-microvolt = <1048000>;
-+			regulator-initial-mode = <RPMH_REGULATOR_MODE_AUTO>;
-+			regulator-allow-set-load;
-+			regulator-allowed-modes = <RPMH_REGULATOR_MODE_LPM
-+						   RPMH_REGULATOR_MODE_AUTO>;
-+		};
-+	};
-+
-+	regulators-5 {
-+		compatible = "qcom,pmh0104-rpmh-regulators";
-+		qcom,pmic-id = "J_E1";
-+
-+		vdd-s1-supply = <&vph_pwr>;
-+		vdd-s2-supply = <&vph_pwr>;
-+		vdd-s3-supply = <&vph_pwr>;
-+		vdd-s4-supply = <&vph_pwr>;
-+
-+		vreg_s1j_0p8: smps1 {
-+			regulator-name = "vreg_s1j_0p8";
-+			regulator-min-microvolt = <400000>;
-+			regulator-max-microvolt = <1000000>;
-+			regulator-initial-mode = <RPMH_REGULATOR_MODE_HPM>;
-+		};
-+
-+		vreg_s2j_0p8: smps2 {
-+			regulator-name = "vreg_s2j_0p8";
-+			regulator-min-microvolt = <500000>;
-+			regulator-max-microvolt = <1100000>;
-+			regulator-initial-mode = <RPMH_REGULATOR_MODE_HPM>;
-+		};
-+
-+		vreg_s3j_1p2: smps3 {
-+			regulator-name = "vreg_s3j_1p2";
-+			regulator-min-microvolt = <1200000>;
-+			regulator-max-microvolt = <1300000>;
-+			regulator-initial-mode = <RPMH_REGULATOR_MODE_HPM>;
-+		};
-+
-+		vreg_s4j_0p7: smps4 {
-+			regulator-name = "vreg_s4j_0p7";
-+			regulator-min-microvolt = <300000>;
-+			regulator-max-microvolt = <1000000>;
-+			regulator-initial-mode = <RPMH_REGULATOR_MODE_HPM>;
-+		};
-+	};
-+};
-+
-+&gpu {
-+	status = "okay";
-+};
-+
-+&gpu_zap_shader {
-+	firmware-name = "qcom/kaanapali/OnePlus/iceland/gen80200_zap.mbn";
-+};
-+
-+&i2c0 {
-+	/* Goodix TFA9865 amplifier (top left) @ 0x34 */
-+	/* Goodix TFA9865 amplifier (bottom left) @ 0x36 */
-+	/* Goodix TFA9865 amplifier (middle left) @ 0x37 */
-+
-+	status = "okay";
-+};
-+
-+&i2c3 {
-+	status = "okay";
-+
-+	typec-mux@e {
-+		compatible = "qcom,wcd9395-usbss", "qcom,wcd9390-usbss";
-+		reg = <0xe>;
-+
-+		vdd-supply = <&vreg_l15b_1p8>;
-+
-+		mode-switch;
-+		orientation-switch;
-+
-+		ports {
-+			#address-cells = <1>;
-+			#size-cells = <0>;
-+
-+			port@0 {
-+				reg = <0>;
-+
-+				wcd_usbss_sbu_mux: endpoint {
-+					remote-endpoint = <&pmic_glink_sbu>;
-+				};
-+			};
-+		};
-+	};
-+};
-+
-+&i2c9 {
-+	/* Dongwoon DW9800K rear camera focus motor @ 0x0c */
-+	/* SmartSens SC820CS front camera @ 0x10 */
-+	/* SmartSens SC1320CS rear camera @ 0x36 */
-+	/* Front camera EEPROM @ 0x51 */
-+	/* Rear camera EEPROM @ 0x58 */
-+
-+	status = "okay";
-+};
-+
-+&i2c12 {
-+	/* SouthChip SC8547D charge pump (secondary) @ 0x6a */
-+
-+	status = "okay";
-+};
-+
-+&i2c14 {
-+	/* Kinetic KTZ8869 backlight driver and LCD bias (primary) @ 0x11 */
-+
-+	status = "okay";
-+};
-+
-+&i2c15 {
-+	/* Kinetic KTZ8869 backlight driver (secondary) @ 0x11 */
-+
-+	status = "okay";
-+};
-+
-+&i2c22 {
-+	/* Goodix TFA9865 amplifier (top right) @ 0x34 */
-+	/* Goodix TFA9865 amplifier (bottom right) @ 0x36 */
-+	/* Goodix TFA9865 amplifier (middle right) @ 0x37 */
-+
-+	status = "okay";
-+};
-+
-+&i2c_hub_0 {
-+	/* SouthChip SC8547D charge pump (primary) @ 0x6a */
-+
-+	status = "okay";
-+};
-+
-+&i2c_hub_1 {
-+	/* Maxic MT5806 pen wireless charger @ 0x2b */
-+
-+	status = "okay";
-+};
-+
-+&i2c_master_hub {
-+	status = "okay";
-+};
-+
-+&mdss {
-+	status = "okay";
-+};
-+
-+&mdss_dsi0 {
-+	vdda-supply = <&vreg_l1d_1p2>;
-+
-+	qcom,dual-dsi-mode;
-+	qcom,sync-dual-dsi;
-+	qcom,master-dsi;
-+
-+	status = "okay";
-+
-+	panel@0 {
-+		compatible = "csot,xn251", "novatek,nt36536";
-+		reg = <0>;
-+
-+		/*
-+		 * The 5.5 V bias supplies (VSP/VSN) come from the first of
-+		 * the two KTZ8869 backlight drivers, whose enable pins are
-+		 * not connected: the bootloader turns them on through the
-+		 * chip's registers and they are left out here until there is
-+		 * a driver to switch them.
-+		 */
-+		vddio-supply = <&vreg_l12b_1p9>;
-+
-+		reset-gpios = <&tlmm 171 GPIO_ACTIVE_LOW>;
-+
-+		pinctrl-0 = <&sde_dsi_active>, <&sde_te_active>,
-+			    <&panel_te_shifter_default>,
-+			    <&panel_reset_shifter_default>;
-+		pinctrl-1 = <&sde_dsi_suspend>, <&sde_te_suspend>,
-+			    <&panel_te_shifter_default>,
-+			    <&panel_reset_shifter_default>;
-+		pinctrl-names = "default",
-+				"sleep";
-+
-+		ports {
-+			#address-cells = <1>;
-+			#size-cells = <0>;
-+
-+			port@0 {
-+				reg = <0>;
-+
-+				panel0_in: endpoint {
-+					remote-endpoint = <&mdss_dsi0_out>;
-+				};
-+			};
-+
-+			port@1 {
-+				reg = <1>;
-+
-+				panel1_in: endpoint {
-+					remote-endpoint = <&mdss_dsi1_out>;
-+				};
-+			};
-+		};
-+	};
-+};
-+
-+&mdss_dsi0_out {
-+	remote-endpoint = <&panel0_in>;
-+	data-lanes = <0 1 2 3>;
-+};
-+
-+&mdss_dsi0_phy {
-+	vdds-supply = <&vreg_l3d_0p8>;
-+
-+	status = "okay";
-+};
-+
-+&mdss_dsi1 {
-+	vdda-supply = <&vreg_l1d_1p2>;
-+
-+	qcom,dual-dsi-mode;
-+	qcom,sync-dual-dsi;
-+
-+	/* Both links run from the PLL of the first PHY */
-+	clocks = <&dispcc DISP_CC_MDSS_BYTE1_CLK>,
-+		 <&dispcc DISP_CC_MDSS_BYTE1_INTF_CLK>,
-+		 <&dispcc DISP_CC_MDSS_PCLK1_CLK>,
-+		 <&dispcc DISP_CC_MDSS_ESC1_CLK>,
-+		 <&dispcc DISP_CC_MDSS_AHB_CLK>,
-+		 <&gcc GCC_DISP_HF_AXI_CLK>,
-+		 <&mdss_dsi0_phy DSI_PIXEL_PLL_CLK>,
-+		 <&mdss_dsi0_phy DSI_BYTE_PLL_CLK>,
-+		 <&dispcc DISP_CC_ESYNC1_CLK>,
-+		 <&dispcc DISP_CC_OSC_CLK>,
-+		 <&dispcc DISP_CC_MDSS_BYTE1_CLK_SRC>,
-+		 <&dispcc DISP_CC_MDSS_PCLK1_CLK_SRC>;
-+
-+	status = "okay";
-+};
-+
-+&mdss_dsi1_out {
-+	remote-endpoint = <&panel1_in>;
-+	data-lanes = <0 1 2 3>;
-+};
-+
-+&mdss_dsi1_phy {
-+	vdds-supply = <&vreg_l3d_0p8>;
-+
-+	status = "okay";
-+};
-+
-+&pmh0101_gpios {
-+	key_vol_down_default: key-vol-down-default-state {
-+		pins = "gpio6";
-+		function = "normal";
-+		input-enable;
-+		bias-pull-up;
-+		power-source = <1>;
-+	};
-+};
-+
-+/* Level shifters of the TE lines of both panel links */
-+&pmh0110_d_e0_gpios {
-+	panel_te_shifter_default: panel-te-shifter-default-state {
-+		out-pins {
-+			pins = "gpio7", "gpio9";
-+			function = "paired";
-+			input-disable;
-+			output-enable;
-+			power-source = <2>;
-+		};
-+
-+		in-pins {
-+			pins = "gpio8", "gpio10";
-+			function = "paired";
-+			input-enable;
-+			output-disable;
-+			power-source = <1>;
-+		};
-+	};
-+};
-+
-+/* Level shifter of the panel reset line */
-+&pmh0110_f_e0_gpios {
-+	panel_reset_shifter_default: panel-reset-shifter-default-state {
-+		in-pins {
-+			pins = "gpio9";
-+			function = "paired";
-+			input-enable;
-+			output-disable;
-+			power-source = <2>;
-+		};
-+
-+		out-pins {
-+			pins = "gpio10";
-+			function = "paired";
-+			input-disable;
-+			output-enable;
-+			power-source = <1>;
-+		};
-+	};
-+};
-+
-+&pmih0108_e1_eusb2_repeater {
-+	vdd18-supply = <&vreg_l15b_1p8>;
-+	vdd3-supply = <&vreg_l5b_3p1>;
-+
-+	qcom,tune-usb2-amplitude = /bits/ 8 <14>;
-+	qcom,tune-usb2-disc-thres = /bits/ 8 <7>;
-+	qcom,squelch-detector-bp = <(-2000)>;
-+	qcom,tune-usb2-preem = /bits/ 8 <3>;
-+};
-+
-+&pon_resin {
-+	linux,code = <KEY_VOLUMEUP>;
-+
-+	status = "okay";
-+};
-+
-+&remoteproc_adsp {
-+	firmware-name = "qcom/kaanapali/OnePlus/iceland/adsp.mbn",
-+			"qcom/kaanapali/OnePlus/iceland/adsp_dtb.mbn";
-+
-+	status = "okay";
-+};
-+
-+&remoteproc_cdsp {
-+	firmware-name = "qcom/kaanapali/OnePlus/iceland/cdsp.mbn",
-+			"qcom/kaanapali/OnePlus/iceland/cdsp_dtb.mbn";
-+
-+	status = "okay";
-+};
-+
-+&remoteproc_soccp {
-+	firmware-name = "qcom/kaanapali/OnePlus/iceland/soccp.mbn",
-+			"qcom/kaanapali/OnePlus/iceland/soccp_dtb.mbn";
-+};
-+
-+&spi19 {
-+	/* Novatek NT36536 touchscreen, chip select 0 */
-+
-+	status = "okay";
-+};
-+
-+&tlmm {
-+	gpio-reserved-ranges = <36 8>,  /* Secure NFC and eSE */
-+			       <74 1>,  /* eSE */
-+			       <119 2>, /* SoCCP */
-+			       <144 4>; /* CXM UART */
-+
-+	lid_default: lid-default-state {
-+		pins = "gpio98";
-+		function = "gpio";
-+		drive-strength = <2>;
-+		bias-disable;
-+	};
-+
-+	sde_dsi_active: sde-dsi-active-state {
-+		pins = "gpio171";
-+		function = "gpio";
-+		drive-strength = <8>;
-+		bias-disable;
-+	};
-+
-+	sde_dsi_suspend: sde-dsi-suspend-state {
-+		pins = "gpio171";
-+		function = "gpio";
-+		drive-strength = <2>;
-+		bias-pull-down;
-+	};
-+
-+	sde_te_active: sde-te-active-state {
-+		pins = "gpio86";
-+		function = "mdp_vsync";
-+		drive-strength = <2>;
-+		bias-pull-down;
-+	};
-+
-+	sde_te_suspend: sde-te-suspend-state {
-+		pins = "gpio86";
-+		function = "mdp_vsync";
-+		drive-strength = <2>;
-+		bias-pull-down;
-+	};
-+};
-+
-+&uart7 {
-+	status = "okay";
-+};
-+
-+&uart18 {
-+	/* Qualcomm WCN7860 Bluetooth */
-+
-+	status = "okay";
-+};
-+
-+&ufs_mem_hc {
-+	reset-gpios = <&tlmm 217 GPIO_ACTIVE_LOW>;
-+
-+	vcc-supply = <&vreg_l17b_2p5>;
-+	vcc-max-microamp = <1200000>;
-+	vccq-supply = <&vreg_l4d_1p2>;
-+	vccq-max-microamp = <1200000>;
-+
-+	status = "okay";
-+};
-+
-+&ufs_mem_phy {
-+	vdda-phy-supply = <&vreg_l4g_0p9>;
-+	vdda-pll-supply = <&vreg_l1d_1p2>;
-+
-+	status = "okay";
-+};
-+
-+&usb {
-+	status = "okay";
-+};
-+
-+&usb_dp_qmpphy {
-+	vdda-phy-supply = <&vreg_l4f_0p8>;
-+	vdda-pll-supply = <&vreg_l1d_1p2>;
-+
-+	status = "okay";
-+};
-+
-+&usb_dp_qmpphy_out {
-+	remote-endpoint = <&pmic_glink_ss_in>;
-+};
-+
-+&usb_dwc3_hs {
-+	remote-endpoint = <&pmic_glink_hs_in>;
-+};
-+
-+&usb_hsphy {
-+	vdd-supply = <&vreg_l4f_0p8>;
-+	vdda12-supply = <&vreg_l1d_1p2>;
-+
-+	phys = <&pmih0108_e1_eusb2_repeater>;
-+
-+	status = "okay";
-+};
+ 		tlmm: pinctrl@1000000 {
+ 			compatible = "qcom,msm8917-pinctrl";
+ 			reg = <0x01000000 0x300000>;
+@@ -1046,6 +1097,12 @@ mdss: display-subsystem@1a00000 {
+ 				      "vsync";
+ 			resets = <&gcc GCC_MDSS_BCR>;
+ 			interrupts = <GIC_SPI 72 IRQ_TYPE_LEVEL_HIGH>;
++			interconnects = <&snoc_mm MAS_MDP RPM_ALWAYS_TAG
++					 &bimc SLV_EBI RPM_ALWAYS_TAG>,
++					<&bimc MAS_APPS_PROC RPM_ACTIVE_TAG
++					 &pcnoc SLV_DISP_SS_CFG RPM_ACTIVE_TAG>;
++			interconnect-names = "mdp0-mem",
++					     "cpu-cfg";
+ 
+ 			interrupt-controller;
+ 			#interrupt-cells = <1>;
+@@ -1292,6 +1349,10 @@ gpu: gpu@1c00000 {
+ 				      "alwayson";
+ 			operating-points-v2 = <&gpu_opp_table>;
+ 			power-domains = <&gcc OXILI_GX_GDSC>;
++			interconnects = <&bimc MAS_OXILI RPM_ALWAYS_TAG
++					 &bimc SLV_EBI RPM_ALWAYS_TAG>,
++					<&bimc MAS_APPS_PROC RPM_ACTIVE_TAG
++					 &pcnoc SLV_GPU_CFG RPM_ACTIVE_TAG>;
+ 
+ 			iommus = <&adreno_smmu 0>;
+ 
+@@ -1305,36 +1366,42 @@ gpu_opp_table: opp-table {
+ 
+ 				opp-19200000 {
+ 					opp-hz = /bits/ 64 <19200000>;
++					opp-peak-kBps = <0 0>;
+ 					opp-supported-hw = <0xff>;
+ 					required-opps = <&rpmpd_opp_min_svs>;
+ 				};
+ 
+ 				opp-216000000 {
+ 					opp-hz = /bits/ 64 <216000000>;
++					opp-peak-kBps = <2227200 100000>;
+ 					opp-supported-hw = <0xff>;
+ 					required-opps = <&rpmpd_opp_svs>;
+ 				};
+ 
+ 				opp-300000000 {
+ 					opp-hz = /bits/ 64 <300000000>;
++					opp-peak-kBps = <4300800 100000>;
+ 					opp-supported-hw = <0xff>;
+ 					required-opps = <&rpmpd_opp_svs_plus>;
+ 				};
+ 
+ 				opp-375000000 {
+ 					opp-hz = /bits/ 64 <375000000>;
++					opp-peak-kBps = <4454400 100000>;
+ 					opp-supported-hw = <0xff>;
+ 					required-opps = <&rpmpd_opp_nom>;
+ 				};
+ 
+ 				opp-400000000 {
+ 					opp-hz = /bits/ 64 <400000000>;
++					opp-peak-kBps = <5299200 100000>;
+ 					opp-supported-hw = <0xff>;
+ 					required-opps = <&rpmpd_opp_nom_plus>;
+ 				};
+ 
+ 				opp-450000000 {
+ 					opp-hz = /bits/ 64 <450000000>;
++					opp-peak-kBps = <6451200 100000>;
+ 					opp-supported-hw = <0xff>;
+ 					required-opps = <&rpmpd_opp_turbo>;
+ 				};
+@@ -1458,6 +1525,12 @@ sdhc_1: mmc@7824900 {
+ 			pinctrl-names = "default",
+ 					"sleep";
+ 			power-domains = <&rpmpd RPMPD_VDDCX>;
++			interconnects = <&pcnoc MAS_SDCC_1 RPM_ALWAYS_TAG
++					 &bimc SLV_EBI RPM_ALWAYS_TAG>,
++					<&bimc MAS_APPS_PROC RPM_ACTIVE_TAG
++					 &pcnoc SLV_SDCC_1 RPM_ACTIVE_TAG>;
++			interconnect-names = "sdhc-ddr",
++					     "cpu-sdhc";
+ 			mmc-hs200-1_8v;
+ 			mmc-hs400-1_8v;
+ 			mmc-ddr-1_8v;
+@@ -1488,6 +1561,12 @@ sdhc_2: mmc@7864900 {
+ 			pinctrl-names = "default",
+ 					"sleep";
+ 			power-domains = <&rpmpd RPMPD_VDDCX>;
++			interconnects = <&pcnoc MAS_SDCC_2 RPM_ALWAYS_TAG
++					 &bimc SLV_EBI RPM_ALWAYS_TAG>,
++					<&bimc MAS_APPS_PROC RPM_ACTIVE_TAG
++					 &pcnoc SLV_SDCC_2 RPM_ACTIVE_TAG>;
++			interconnect-names = "sdhc-ddr",
++					     "cpu-sdhc";
+ 			bus-width = <4>;
+ 			status = "disabled";
+ 		};
+@@ -1521,6 +1600,8 @@ blsp1_uart2: serial@78b0000 {
+ 			pinctrl-1 = <&blsp1_uart2_sleep>;
+ 			pinctrl-names = "default",
+ 					"sleep";
++			interconnects = <&pcnoc MAS_BLSP_1 RPM_ALWAYS_TAG
++					 &bimc SLV_EBI RPM_ALWAYS_TAG>;
+ 			status = "disabled";
+ 		};
+ 
+@@ -1539,6 +1620,8 @@ blsp1_i2c2: i2c@78b6000 {
+ 			pinctrl-1 = <&blsp1_i2c2_sleep>;
+ 			pinctrl-names = "default",
+ 					"sleep";
++			interconnects = <&pcnoc MAS_BLSP_1 RPM_ALWAYS_TAG
++					 &bimc SLV_EBI RPM_ALWAYS_TAG>;
+ 			#address-cells = <1>;
+ 			#size-cells = <0>;
+ 			status = "disabled";
+@@ -1560,6 +1643,8 @@ blsp1_i2c3: i2c@78b7000 {
+ 			pinctrl-1 = <&blsp1_i2c3_sleep>;
+ 			pinctrl-names = "default",
+ 					"sleep";
++			interconnects = <&pcnoc MAS_BLSP_1 RPM_ALWAYS_TAG
++					 &bimc SLV_EBI RPM_ALWAYS_TAG>;
+ 			#address-cells = <1>;
+ 			#size-cells = <0>;
+ 			status = "disabled";
+@@ -1581,6 +1666,8 @@ blsp1_spi3: spi@78b7000 {
+ 			pinctrl-1 = <&blsp1_spi3_sleep>;
+ 			pinctrl-names = "default",
+ 					"sleep";
++			interconnects = <&pcnoc MAS_BLSP_1 RPM_ALWAYS_TAG
++					 &bimc SLV_EBI RPM_ALWAYS_TAG>;
+ 			#address-cells = <1>;
+ 			#size-cells = <0>;
+ 			status = "disabled";
+@@ -1602,6 +1689,8 @@ blsp1_i2c4: i2c@78b8000 {
+ 			pinctrl-1 = <&blsp1_i2c4_sleep>;
+ 			pinctrl-names = "default",
+ 					"sleep";
++			interconnects = <&pcnoc MAS_BLSP_1 RPM_ALWAYS_TAG
++					 &bimc SLV_EBI RPM_ALWAYS_TAG>;
+ 			#address-cells = <1>;
+ 			#size-cells = <0>;
+ 			status = "disabled";
+@@ -1636,6 +1725,8 @@ blsp2_i2c1: i2c@7af5000 {
+ 			pinctrl-1 = <&blsp2_i2c1_sleep>;
+ 			pinctrl-names = "default",
+ 					"sleep";
++			interconnects = <&pcnoc MAS_BLSP_2 RPM_ALWAYS_TAG
++					 &bimc SLV_EBI RPM_ALWAYS_TAG>;
+ 			#address-cells = <1>;
+ 			#size-cells = <0>;
+ 			status = "disabled";
+@@ -1657,6 +1748,8 @@ blsp2_spi2: spi@7af6000 {
+ 			pinctrl-1 = <&blsp2_spi2_sleep>;
+ 			pinctrl-names = "default",
+ 					"sleep";
++			interconnects = <&pcnoc MAS_BLSP_2 RPM_ALWAYS_TAG
++					 &bimc SLV_EBI RPM_ALWAYS_TAG>;
+ 			#address-cells = <1>;
+ 			#size-cells = <0>;
+ 			status = "disabled";
 
--- 
-2.56.1
+---
+base-commit: c7e6e95444f8ce006354c276220cbcf1948d086a
+change-id: 20261214-msm8937-interconnect-054b4676d360
+
+Best regards,
+--  
+Devon Openheim <devopenm@proton.me>
 
