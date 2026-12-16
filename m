@@ -1,241 +1,237 @@
-From: Xiubo Li <xiubo.li@clyso.com>
-Date: Wed, 16 Dec 2026 09:42:52 +0100
-Subject: [PATCH 2/2] ceph: don't reconnect while a message of the old
- connection is handled
+From: Vincent Jardin <vjardin@free.fr>
+Subject: [PATCH net-next v6 0/5] lisp: add a LISP (RFC 9300) tunnel device
+Date: Wed, 16 Dec 2026 10:00:30 +0100
+Message-Id: <20261216-for-upstream-lisp-v1-v6-0-93df2392ef17@free.fr>
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261216-wip-mdsmap-reconnect-fixes-v1-2-5b3f8291a6af@clyso.com>
-References: <20261216-wip-mdsmap-reconnect-fixes-v1-0-5b3f8291a6af@clyso.com>
-In-Reply-To: <20261216-wip-mdsmap-reconnect-fixes-v1-0-5b3f8291a6af@clyso.com>
-To: Ilya Dryomov <idryomov@gmail.com>, Alex Markuze <amarkuze@redhat.com>, 
- Viacheslav Dubeyko <slava@dubeyko.com>
-Cc: ceph-devel@vger.kernel.org, linux-kernel@vger.kernel.org, 
- Xiubo Li <xiubo.li@clyso.com>
-X-Mailer: b4 0.15.2
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1797410582; l=10520;
- i=xiubo.li@clyso.com; s=20260625; h=from:subject:message-id;
- bh=9dBk7qlKMBRe/pAKKO/3BQtBLkpnmgWISozcS5RQ4Y0=;
- b=YBDOr9KNRQv+CQgNjJeWLjgKmxeZhf0g1k94LZnzLiU0n3NmlIxPbh3F6BpeXGKWmmf2jIEjX
- OR+yQI+ZxWUDrC8jxUITjZwl85/3Y/17+NtzzqpLSI1iLr7suEIEVKo
-X-Developer-Key: i=xiubo.li@clyso.com; a=ed25519;
- pk=V3NGr0AgAopiUhaLY51ipBkLN5LlcLhjOEfLEq1RoZ8=
-X-Endpoint-Received: by B4 Relay for xiubo.li@clyso.com/20260625 with auth_id=840
+X-B4-Tracking: v=1; b=H4sIAC5TImsC/33NwWrDMAwG4FcpPs/Fsh3H7qnvMXZwbHk1bEmw0
+ 9BR8u4TuTQ5pCAE4pc+PVnFkrGyy+nJCs655qGnwXycWLj5/ht5jjQzKaQBkIanofD7WKeC/pf
+ /5DryGXinWx+Ms5G2GJ2OBVN+rOwn63HiPT4m9kXJLddpKH/rvxnW/D1NJXirrPS6Cym67poK4
+ jmVlZvllrAHhCTCWLRGu6Awyj2hXgS1A0IR0YAw6KMDleKe0BsC4IDQRGgIbSMkYPK4J5otoQ6
+ IhggnoAPbeohgX8SyLP8r0on9zAEAAA==
+To: Andrew Lunn <andrew+netdev@lunn.ch>, 
+ "David S. Miller" <davem@davemloft.net>, Eric Dumazet <edumazet@kernel.org>, 
+ Jakub Kicinski <kuba@kernel.org>, Paolo Abeni <pabeni@redhat.com>, 
+ Vincent Jardin <vjardin@free.fr>, Donald Hunter <donald.hunter@gmail.com>, 
+ Nicolas Dichtel <nicolas.dichtel@6wind.com>, 
+ Simon Horman <horms@kernel.org>, Jonathan Corbet <corbet@lwn.net>, 
+ Shuah Khan <skhan@linuxfoundation.org>, 
+ Randy Dunlap <rdunlap@infradead.org>, Shuah Khan <shuah@kernel.org>
+Cc: linux-kernel@vger.kernel.org, netdev@vger.kernel.org, 
+ linux-doc@vger.kernel.org, linux-kselftest@vger.kernel.org, 
+ =?utf-8?q?Asbj=C3=B8rn_Sloth_T=C3=B8nnesen?= <ast@fiberby.net>, 
+ Danielle Ratson <danieller@nvidia.com>, 
+ Willem de Bruijn <willemb@google.com>
+X-Mailer: b4 0.13.0
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1797411636; l=9776;
+ i=vjardin@free.fr; s=20260525; h=from:subject:message-id;
+ bh=rHw1NsG5Vv70Bc1AlrBZLBG0CDDVqJ6QjwwPnrDRL+8=;
+ b=uMKuEt593mN+Lx4dOrmUeEJZ61zZawRw+2xZqB93O+DpD+qojIbE5ynh6AXBQ5bywIEZGJYhv
+ S0fqoKebe3MCflLB3ckOrdomzwFHIFvfx8OWsBLoi8CiLWVl3lGeIp9
+X-Developer-Key: i=vjardin@free.fr; a=ed25519;
+ pk=hppgLeFpGpKOi7LNwGEZ4jOYofJCoGd4Jf1ltAabiLw=
+X-Endpoint-Received: by B4 Relay for vjardin@free.fr/20260525 with auth_id=871
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-mds_dispatch() drops a message whose connection was closed for a
-reconnect since it came, but only checks that once, under mdsc->mutex,
-at the start.  handle_reply() then unregisters a safe request or puts
-an unsafe one on s_unsafe, drops mdsc->mutex, parses the reply and
-looks up its target, and only then takes s_mutex to install the trace
-and caps.  A reconnect can be built and sent in between: the map closes
-the connection and the recovery work takes s_mutex first.  The reply's
-ceph_fill_trace() then adds caps from the old daemon with the new
-s_cap_gen, which the reconnect didn't report, so the new daemon doesn't
-know them.  Dropping the reply at that point would lose the completion
-of a request that is no longer registered.  ceph_handle_snap(),
-handle_lease() and ceph_handle_quota() have the same gap between the
-check and the state they change.
+LISP (Locator/ID Separation Protocol, RFC 9300) carries the packets sent
+to an endpoint identifier (EID) over UDP, to a routing locator (RLOC) of
+the site of that EID. An EID prefix and its RLOCs are a mapping, which
+the LISP control plane (RFC 9301) provides.
 
-Count the session messages being handled, from the check in
-mds_dispatch() (under mdsc->mutex) until the handler returns.
-send_mds_reconnect() checks the count in the mdsc->mutex hold where it
-decides to reconnect: if a message is being handled it drops both
-mutexes, waits for it and starts over; otherwise it closes the old
-connection in that same hold, so that everything the connection still
-delivers is dropped as stale and the request resent, as for a message
-that comes after check_new_map() closed it.  The wait is in the
-recovery work or in the connection's own peer reset callback, which
-can't overlap a dispatch of that connection, never in the monitor
-dispatch.
+This series adds the data plane of a LISP router (xTR): a tunnel device,
+link kind "lisp", for IPv4 and IPv6 EIDs over IPv4 and IPv6 RLOCs.
 
-A handler that closes all sessions on a corrupt message flushes the
-recovery work from within the dispatch: ceph_mdsc_close_sessions() sets
-sessions_closed and wakes the waiting reconnects, which then leave the
-reconnect owed (delayed_work() retries it) rather than wait for that
-dispatch.  They wait on one queue of the client, not of the session,
-so that a reconnect whose session was unregistered meanwhile (by a
-manual reset) is woken as well.
+A mapping is a route. The device takes the RLOC of a packet from its
+tunnel metadata, which the lwtunnel encapsulation of the route
+or of its nexthop provides. A remote site is a nexthop, shared by its
+EID prefixes:
 
-Tested on a KASAN + lockdep kernel against a vstart cluster (one
-active MDS and a standby; two kernel clients), failing rank 0 over
-while a message from the old daemon is held by a test-only delay,
-one run each unless noted ("before" is the check_new_map() series
-without this patch and the previous one, "base" the tree before it):
+  ip link add link wan name lisp101 type lisp id 101 local 192.0.2.1
+  ip link set lisp101 master site up
+  ip -6 nexthop add id 1 encap ip dst 198.51.100.1 dev lisp101
+  ip route add 10.2.0.0/24 vrf site nhid 1
+  ip -6 route add 2001:db8:2::/48 vrf site nhid 1
 
-  held message            kernel  first               result
-  OPEN reply, accepted    base    reconnect, reply    WARN cap_id
-  (25 s before s_mutex)   before  reconnect, reply    WARN cap_id
-                          after   reply, reconnect    clean (3 runs)
-  OPEN reply, before      after   reconnect           reply dropped,
-  mds_dispatch's check                                resent, open ok
-                                                      (2 runs)
-  quota, accepted         before  reconnect, quota    -
-                          after   quota, reconnect    clean (2 runs)
-  snap, accepted          before  reconnect, snap     -
-                          after   snap, reconnect     clean (2 runs)
-  OPEN reply, accepted,   after   reconnect waits     the waiter gives
-  closes all sessions                                 up, no hang
-  the same, and a manual  s_wq    reconnect waits     hung: reconnect
-  reset unregisters the                               and umount -f
-  session while the                                   never return
-  reconnect waits         after   reconnect waits     the waiter gives
-                                                      up, no hang
-  peer reset (new daemon  before  2 resets, 2         no write failed
-  on rank 0's address)    after   reconnects          the same (2 runs)
+Design:
 
-"first" is what ran first, the reconnect being built or the held
-handler.  "WARN cap_id" is the WARN_ON(cap->cap_id != cap_id) in
-ceph_add_cap() when the new daemon later sends its own cap for the
-inode the stale reply installed.  "s_wq" is this patch with a wait
-queue per session: the reset's session is no longer one that
-ceph_mdsc_close_sessions() can wake, so the recovery work hangs in
-send_mds_reconnect() (hung task report), and the connection worker
-that flushes it and umount -f stay in D state.  Of the rows with
-several runs, one run is with this patch as it is; the others were
-with a wait queue per session, which behaves the same there.  In the
-reset rows the held reply adds its cap to the session the reset tore
-down, which gives KASAN use-after-free reports later on; that happens
-on the tree before the check_new_map() series as well ("ceph: don't
-add caps to a session that has been torn down").  A lease message
-couldn't be triggered in this setup (the client held the directory's
-caps), so handle_lease() is covered only by the same count.
+- The kernel has no map-cache and it does not resolve anything: no
+  upcall, no state that the packets of a host create. Its tables are the
+  routes and the nexthops, which a control plane in user space writes,
+  as it does for any other routing protocol. A packet without RLOC ends
+  up dropped.
 
-Reported-by: Alex Markuze <amarkuze@redhat.com>
-Closes: https://lore.kernel.org/ceph-devel/20261215134443.3658249-1-amarkuze@redhat.com/
-Signed-off-by: Xiubo Li <xiubo.li@clyso.com>
+- A remote site is a nexthop object, not a device: it has been designed
+  to scale.
+
+- The common UDP tunnel code is used: its sockets, GRO cells, GSO, the
+  dst cache of the encapsulation, and a zero UDP checksum unless the
+  encapsulation asks for one.
+
+Note: a LISP driver was posted to netdev back to 2014 and was not
+merged. It had a device per remote RLOC and IPv4 RLOCs only, and a
+map-cache that traffic fills was not accepted.
+lwtunnels is an alternative.
+
+This design shall allow routing daemons like FRRouting to support LISP.
+
+Patches:
+- patch 1 adds the driver, drivers/net/lisp.c, and its link attributes
+- patch 2 describes them in the rt-link netlink spec
+- patch 3 adds Documentation/networking/lisp.rst
+- patch 4 adds a selftest, lisp.sh
+- patch 5 adds a scale selftest, lisp_scale.sh
+
+The series only adds: no existing code path is changed.
+
+The lisp support of iproute2 is a separate series, for
+iproute2-next. The tests are skipped without it:
+
+  https://lore.kernel.org/all/20261208-iproute2-lisp-v2-0-2351d992fa39@free.fr/
+
 ---
- fs/ceph/mds_client.c | 42 +++++++++++++++++++++++++++---------------
- fs/ceph/mds_client.h | 10 ++++++++--
- 2 files changed, 35 insertions(+), 17 deletions(-)
+Changes in v6:
+- 1/5: lisp_open() no longer uses the iterator of its loop on the
+  sockets after that loop (Matthieu B, coccicheck)
+- 1/5: lisp_open() waits for the grace period since lisp_stop() even
+  when the l3mdev of the device did not change (Sashiko)
+- 1/5: only the LISP device of a route uses the dst cache of its
+  encapsulation, and not with the metadata of tc or BPF: the lookup that
+  fills it depends on the link, the local RLOC and the netns of the
+  device (Sashiko on v4)
+- 3/5: the sender of a packet too big for the path is told the size to
+  send, not the size that fits (Sashiko)
+- 3/5: every packet too big for the path is counted as a transmit error,
+  whether its sender is told the size or not (Sashiko on v4)
+- 3/5: after its link moves to another VRF, the device sends in the new
+  one at once, and the down and up that reception needs removes its
+  nexthops and routes (Sashiko on v4)
+- 4/5: test of the packets that tc redirects to another LISP device
+- 4/5: the test of a stack of devices checks that a device was stacked
+  on another one, and waits for the whole stack to go (Sashiko)
+- 4/5: no VRF, IPv6 or tc piece of the test in the kernel is a skip, as
+  in 5/5
+- 5/5: no VRF, IPv6, clsact, flower or gact in the kernel is a skip
+  (Sashiko)
+- Sashiko's review of v4, on the list:
+  https://lore.kernel.org/r/179729933807.3136.1532167951769598731@kernel.org
+- Sashiko's review of v5:
+  https://sashiko.dev/#/patchset/20261213-for-upstream-lisp-v1-v5-0-901b187a1d18%40free.fr
+- Link to v5: https://lore.kernel.org/r/20261213-for-upstream-lisp-v1-v5-0-901b187a1d18@free.fr
 
-diff --git a/fs/ceph/mds_client.c b/fs/ceph/mds_client.c
-index 2cacb0882531..44ac53f4f9b2 100644
---- a/fs/ceph/mds_client.c
-+++ b/fs/ceph/mds_client.c
-@@ -1161,7 +1161,6 @@ static struct ceph_mds_session *register_session(struct ceph_mds_client *mdsc,
- 	INIT_WORK(&s->s_cap_release_work, ceph_cap_release_work);
- 	INIT_WORK(&s->s_recover_work, ceph_session_recover_work);
- 	atomic_set(&s->s_dispatching, 0);
--	init_waitqueue_head(&s->s_dispatch_wq);
- 
- 	INIT_LIST_HEAD(&s->s_cap_dirty);
- 	INIT_LIST_HEAD(&s->s_cap_flushing);
-@@ -5503,11 +5502,10 @@ static int send_mds_reconnect(struct ceph_mds_client *mdsc,
- 	mutex_lock(&mdsc->mutex);
- 	if (session->s_state == CEPH_MDS_SESSION_CLOSED ||
- 	    session->s_state == CEPH_MDS_SESSION_REJECTED ||
--	    READ_ONCE(mdsc->fsc->mount_state) == CEPH_MOUNT_SHUTDOWN ||
--	    mdsc->sessions_closed) {
-+	    READ_ONCE(mdsc->fsc->mount_state) == CEPH_MOUNT_SHUTDOWN) {
- 		/*
--		 * never reopened in place, umount -f, or all sessions are
--		 * being closed: don't retry it on every map
-+		 * never reopened in place, or umount -f: don't retry it on
-+		 * every map
- 		 */
- 		clear_bit(CEPH_MDS_SESSION_NEED_RECONNECT,
- 			  &session->s_recover_flags);
-@@ -5565,14 +5563,26 @@ static int send_mds_reconnect(struct ceph_mds_client *mdsc,
- 	 * a reply installs caps and a trace once it gets s_mutex, after
- 	 * it has unregistered its request or put it on s_unsafe, so it
- 	 * can't be dropped.  Let it finish first, without our locks, and
--	 * check again.
-+	 * check again.  Once all sessions are being closed, that handler
-+	 * may be the one closing them, and flushing the work we run in:
-+	 * leave the reconnect owed (delayed_work() retries it while the
-+	 * MDS waits for it) instead.
- 	 */
- 	if (atomic_read(&session->s_dispatching)) {
-+		bool closed = mdsc->sessions_closed;
-+
- 		mutex_unlock(&mdsc->mutex);
- 		mutex_unlock(&session->s_mutex);
-+		if (closed) {
-+			doutc(cl, "mds%d reconnect deferred, sessions closed\n",
-+			      mds);
-+			ceph_msg_put(reply);
-+			err = -EAGAIN;
-+			goto fail_return;
-+		}
- 		doutc(cl, "mds%d reconnect waits for messages being handled\n",
- 		      mds);
--		wait_event(session->s_dispatch_wq,
-+		wait_event(mdsc->dispatch_wq,
- 			   !atomic_read(&session->s_dispatching) ||
- 			   READ_ONCE(mdsc->sessions_closed));
- 		goto retry;
-@@ -7110,6 +7120,7 @@ int ceph_mdsc_init(struct ceph_fs_client *fsc)
- 	atomic64_set(&mdsc->dirty_folios, 0);
- 	init_waitqueue_head(&mdsc->flush_end_wq);
- 	init_waitqueue_head(&mdsc->session_close_wq);
-+	init_waitqueue_head(&mdsc->dispatch_wq);
- 	INIT_LIST_HEAD(&mdsc->waiting_for_map);
- 	mdsc->quotarealms_inodes = RB_ROOT;
- 	mutex_init(&mdsc->quotarealms_inodes_mutex);
-@@ -7593,13 +7604,12 @@ void ceph_mdsc_close_sessions(struct ceph_mds_client *mdsc)
- 	/* a map, request or cap export must not register new ones now */
- 	mdsc->sessions_closed = true;
- 	/*
--	 * nor reconnect them: a reconnect waiting for a message being
--	 * handled gives up (we may be called from that handler, on a
--	 * corrupt message, and flush the work it runs in below)
-+	 * and a reconnect waiting for a message being handled gives up
-+	 * for now (we may be called from that handler, on a corrupt
-+	 * message, and flush the work it runs in below), also on a
-+	 * session no longer registered
- 	 */
--	for (i = 0; i < mdsc->max_sessions; i++)
--		if (mdsc->sessions[i])
--			wake_up_all(&mdsc->sessions[i]->s_dispatch_wq);
-+	wake_up_all(&mdsc->dispatch_wq);
- 	for (i = 0; i < mdsc->max_sessions; i++) {
- 		session = __ceph_lookup_mds_session(mdsc, i);
- 		if (!session)
-@@ -8021,8 +8031,10 @@ static void mds_dispatch(struct ceph_connection *con, struct ceph_msg *msg)
- 		pr_err_client(cl, "received unknown message type %d %s\n",
- 			      type, ceph_msg_type_name(type));
- 	}
--	if (atomic_dec_and_test(&s->s_dispatching))
--		wake_up_all(&s->s_dispatch_wq);
-+	/* the barrier of atomic_dec_and_test() pairs with wait_event()'s */
-+	if (atomic_dec_and_test(&s->s_dispatching) &&
-+	    wq_has_sleeper(&mdsc->dispatch_wq))
-+		wake_up_all(&mdsc->dispatch_wq);
- out:
- 	ceph_msg_put(msg);
- }
-diff --git a/fs/ceph/mds_client.h b/fs/ceph/mds_client.h
-index 0ed6fc11dfe3..96bd0561d7e2 100644
---- a/fs/ceph/mds_client.h
-+++ b/fs/ceph/mds_client.h
-@@ -310,10 +310,10 @@ struct ceph_mds_session {
- 	 * Messages of s_con being handled: counted in mds_dispatch() under
- 	 * mdsc->mutex, at the check that the connection wasn't closed since
- 	 * they came, until their handler returns.  send_mds_reconnect()
--	 * waits for none to be left before it closes the connection.
-+	 * waits for none to be left (on mdsc->dispatch_wq) before it
-+	 * closes the connection.
- 	 */
- 	atomic_t          s_dispatching;
--	wait_queue_head_t s_dispatch_wq;
- };
- 
- /* s_recover_flags bits */
-@@ -533,6 +533,12 @@ struct ceph_mds_client {
- 	struct ceph_mdsmap      *mdsmap;
- 	struct completion       safe_umount_waiters;
- 	wait_queue_head_t       session_close_wq;
-+	/*
-+	 * a session's s_dispatching dropped to 0, or sessions_closed was
-+	 * set: one queue for all sessions, so that a reconnect waiting on
-+	 * one that got unregistered meanwhile is still woken
-+	 */
-+	wait_queue_head_t       dispatch_wq;
- 	struct list_head        waiting_for_map;
- 	int 			mdsmap_err;
- 
+Changes in v5, mainly Sashiko's comments, some my own tests:
+- 1/5: 1 table of instance IDs per netns: the table of a socket was
+  freed while the receive path could still read it (Sashiko)
+- 1/5: LISP device is stacked on its link, unless that one is a VRF,
+  so that the kernel bounds the nesting (Sashiko)
+- 1/5: the NETDEV_UNREGISTER sent again for an unregistered link is
+  ignored (Sashiko)
+- 1/5: the sockets take the UDP GSO packets, not the fraglists, whose
+  next packets missed the outer DSCP, ECN and TTL (Sashiko)
+- 1/5: the IPv4 floor of the path MTU is net.ipv4.route.min_pmtu:
+  up to it, a packet goes in an outer packet that may be fragmented
+- 2/5: lisp entries are before the ovpn ones, a series that appends
+  its own does not conflict
+- 4/5: test the stacking and the min_pmtu path
+- 4/5: TCP test files are in their own directory, nstat and tc are
+  required, no namespaces is a skip (Sashiko)
+- 5/5: churn_test() checks its batches and ends its loops, down_test()
+  waits for a packet, tc is required, no namespaces is a skip (Sashiko)
+- Sashiko's review of v4:
+  https://sashiko.dev/#/patchset/20261211-for-upstream-lisp-v1-v4-0-41c75021efae%40free.fr
+- Link to v4: https://lore.kernel.org/r/20261211-for-upstream-lisp-v1-v4-0-41c75021efae@free.fr
 
+Changes in v4:
+- 1/5: a packet with the metadata of tc or of BPF gets no ICMP error:
+  icmp_ndo_send() needs a route (Willem de Bruijn)
+- 1/5: skb_copy_bits() reads the version of the inner header, a LISP
+  header without payload is counted (Paolo Abeni)
+- 1/5: lisp_newlink() checks the other devices and links the new one
+  with one lock, before register_netdevice(): after it, udev would see
+  a device that is then refused (Paolo Abeni)
+- 1/5: rhashtable of the instance IDs of a socket (Paolo Abeni)
+- 1/5: a local IPv4 RLOC cannot be a loopback nor a link-local address,
+  as an IPv6 one (Sashiko)
+- 1/5: for the instance IDs that are taken, the VRF of a device that is
+  up is the one that it was set up with (Sashiko)
+- 2/5, 3/5: document these rules
+- 4/5: test them; a device that is created by mistake does not fail the
+  next checks (Sashiko)
+- 5/5: setup() installs the sites, a test runs without the others
+  (Sashiko)
+- 5/5: run time on the CI of netdev (Paolo Abeni)
+- rebase on net-next, link to the v2 of the iproute2 series
+- Sashiko's review of v3:
+  https://netdev-ai.bots.linux.dev/sashiko/#/patchset/20261202-for-upstream-lisp-v1-v3-0-5106ead913fd%40free.fr
+- Link to v3: https://lore.kernel.org/r/20261202-for-upstream-lisp-v1-v3-0-5106ead913fd@free.fr
+
+Some of the following are based on
+  https://netdev-ai.bots.linux.dev/sashiko/#/patchset/20261128-for-upstream-lisp-v1-v2-0-68e8649c3ed2%40free.fr
+reviews.
+
+Changes in v3:
+- 1/5: a local IPv6 RLOC is refused when IPv6 is not enabled
+- 2/5: checks of id and of local6, either id or collect-metadata
+- 3/5: the VRF of the RLOCs is read when the device is set up
+- 3/5: udp_l3mdev_accept with the RLOCs in the main table
+- 3/5: the remote RLOC of the examples is not the local one, only the
+  IPv4 routes are compared with each other
+- 3/5: rp_filter of a device without IPv4 address: 2 is the same check,
+  "all" is left as it is (Sashiko)
+- 3/5: the checks of the sources do not see the instance ID of a device
+  that collects metadata (Sashiko)
+- 3/5: the device that collects metadata sends with the id of the
+  encapsulation, the RLOC of a packet is not authenticated (Sashiko)
+- 4/5: the change of a local RLOC is refused by the kernel, not by ip
+- 4/5: flush the path MTU of x1 in the VRF of its RLOCs (Sashiko)
+- 5/5: withdraw_test() checks IPv4 and IPv6 apart (Sashiko)
+- Cc Willem de Bruijn
+- Link to v2: https://lore.kernel.org/r/20261128-for-upstream-lisp-v1-v2-0-68e8649c3ed2@free.fr
+
+Changes in v2, based on CI's checks:
+- 1/5: fix to 80 columns
+- 4/5, 5/5: fix shellcheck report
+- 4/5, 5/5: wrap the lines to 80 columns
+- Cc recent contributors of rt-link.yaml
+
+Changes in v2, based on Sashiko's review:
+- 1/5: link an instance device again only after an RCU grace period
+  since it left its chain (lisp_stop(), lisp_open())
+- 1/5: fix build without CONFIG_IPV6
+- 3/5: device with an instance ID that is down leaves its packets to
+  the device that collects metadata
+- 3/5: rp_filter is the larger of the value of "all" and of the device,
+  ip6tables rpfilter or the nftables fib expression for IPv6
+- 4/5: flush the path MTU of the host on each pass of mtu_test()
+- 5/5: churn_test() improvements
+- Link to v1: https://lore.kernel.org/r/20261126-for-upstream-lisp-v1-v1-0-7382a4bcfd9b@free.fr
+
+---
+Vincent Jardin (5):
+      lisp: add LISP (Locator/ID Separation Protocol)
+      netlink: specs: rt-link: add the lisp link type
+      docs: net: document the LISP devices
+      selftests: net: add a test of the LISP devices
+      selftests: net: add a scale test for LISP
+
+ Documentation/netlink/specs/rt-link.yaml  |   43 +
+ Documentation/networking/index.rst        |    1 +
+ Documentation/networking/lisp.rst         |  191 ++++
+ MAINTAINERS                               |    8 +
+ drivers/net/Kconfig                       |   20 +
+ drivers/net/Makefile                      |    1 +
+ drivers/net/lisp.c                        | 1141 ++++++++++++++++++++++++
+ include/uapi/linux/if_link.h              |   12 +
+ tools/testing/selftests/net/Makefile      |    2 +
+ tools/testing/selftests/net/config        |    4 +
+ tools/testing/selftests/net/lisp.sh       | 1341 +++++++++++++++++++++++++++++
+ tools/testing/selftests/net/lisp_scale.sh |  586 +++++++++++++
+ 12 files changed, 3350 insertions(+)
+---
+base-commit: 5d3c93171e62a9892679b0c19d591533521a24bc
+change-id: 20261126-for-upstream-lisp-v1-b47ac698d026
+
+Best regards,
 -- 
-2.53.0
+Vincent Jardin <vjardin@free.fr>
 
