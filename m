@@ -1,11 +1,11 @@
 From: Venkat Yadlapati <venkat.yadlapati@yahoo.com>
-Date: Thu, 17 Dec 2026 02:30:10 +0530
-Subject: [PATCH v3 01/16] ASoC: mediatek: mt8192: Skip audio pin states a
- board doesn't define
+Date: Thu, 17 Dec 2026 02:30:11 +0530
+Subject: [PATCH v3 02/16] ASoC: mediatek: mt8192: Fix the AFE unbind and
+ rebind
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261217-aries-audio-v3-1-d756b6ec56c3@yahoo.com>
+Message-Id: <20261217-aries-audio-v3-2-d756b6ec56c3@yahoo.com>
 References: <20261217-aries-audio-v3-0-d756b6ec56c3@yahoo.com>
 In-Reply-To: <20261217-aries-audio-v3-0-d756b6ec56c3@yahoo.com>
 To: Liam Girdwood <lgirdwood@gmail.com>, Mark Brown <broonie@kernel.org>, 
@@ -23,56 +23,59 @@ Cc: linux-sound@vger.kernel.org, devicetree@vger.kernel.org,
  David Heidelberg <david@ixit.cz>, Stephan Gerhold <stephan@gerhold.net>, 
  Venkat Yadlapati <venkat.yadlapati@yahoo.com>
 X-Mailer: b4 0.15.2
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1797454810; l=1672;
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1797454810; l=1821;
  i=venkat.yadlapati@yahoo.com; s=20261023; h=from:subject:message-id;
- bh=LspvCp5f0vlDyVzuUg/RODAyTnQnNeT5mX6g3Ew6fCQ=;
- b=QCaOnSrJkCf5U7aRDTNOHmV4LDcoCflb8FvE6qiEjMufwzgl9cPnuKdQrN0kVVEHdTiE02Y0B
- LJWFjJbhYWUAgZ7BRRYwWg7lIMHoyaSIrqRkDP4DdbaUhUMbLso0qoS
+ bh=HHSVX6jBJFj7Z8ZMcosQ9zd72Xf28vTa8H47rR/NHL0=;
+ b=7zqA67ZgkvQyHL7titCXHAnsQRqgiN0ki52km4EcvBbuHpLXQHLbC+5l+Bxa+T3GYRyl0DszC
+ o/RPXZ46Tn6CPoLhFr4XKghmwbGzMu1+niv7zeHRfT2F7kQgWgIAEpq
 X-Developer-Key: i=venkat.yadlapati@yahoo.com; a=ed25519;
  pk=e8KStCtEMvUP1Se/riB/KVnDAQFEVR2Dw2PcuA8/eME=
 X-Endpoint-Received: by B4 Relay for venkat.yadlapati@yahoo.com/20261023 with auth_id=1303
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-mt8192_afe_gpio_select() returns -EIO for a pin state the board doesn't
-define, and the ADDA DAI events now propagate that error. Only the
-mt8192-mt6359 machine driver looks the per-function pin states up, so
-on a board that sets the audio pins up once, with its default pinctrl
-state, every ADDA playback and capture start fails:
+The probe enables runtime PM with devm_pm_runtime_enable(), but the
+remove callback still disables it as well. Runtime PM ends up disabled
+twice, and the next probe of the device, after a module reload or an
+unbind and bind through sysfs, fails:
 
-  mt6983-sound sound: ASoC: PRE_PMU: ADDA Capture Enable event failed: -5
+  mt8192-audio ...: error -EACCES: failed to resume device
 
-A state that isn't defined has nothing to switch: skip it, as the
-events did before they checked the result. pinctrl_select_state()
-failures are still returned.
+The remove callback also disables the AFE clocks after suspending the
+device. The clocks are only enabled while the device is runtime active,
+so this disables them once more than they were enabled:
 
-Fixes: eed9414a1b07 ("ASoC: mediatek: mt8192: Propagate mt8192_afe_gpio_request() errors in ADDA DAI")
+  aud_afe already disabled
+  WARNING: drivers/clk/clk.c:1258 at clk_core_disable+0xa4/0xc0
+
+Suspend the device in the remove callback if it is active, and leave the
+rest to the runtime PM core, like the MT8195 AFE driver does.
+
+Fixes: 125ab5d588b0 ("ASoC: mediatek: mt8192: add platform driver")
+Fixes: 7aaaa22de56c ("ASoC: mediatek: mt8192-afe-pcm: Convert to devm_pm_runtime_enable()")
 Signed-off-by: Venkat Yadlapati <venkat.yadlapati@yahoo.com>
 ---
- sound/soc/mediatek/mt8192/mt8192-afe-gpio.c | 10 +++++++---
- 1 file changed, 7 insertions(+), 3 deletions(-)
+ sound/soc/mediatek/mt8192/mt8192-afe-pcm.c | 6 ------
+ 1 file changed, 6 deletions(-)
 
-diff --git a/sound/soc/mediatek/mt8192/mt8192-afe-gpio.c b/sound/soc/mediatek/mt8192/mt8192-afe-gpio.c
-index d2e99c55b8c6..de23acd17316 100644
---- a/sound/soc/mediatek/mt8192/mt8192-afe-gpio.c
-+++ b/sound/soc/mediatek/mt8192/mt8192-afe-gpio.c
-@@ -111,10 +111,14 @@ static int mt8192_afe_gpio_select(struct device *dev,
- 		return -EINVAL;
- 	}
+diff --git a/sound/soc/mediatek/mt8192/mt8192-afe-pcm.c b/sound/soc/mediatek/mt8192/mt8192-afe-pcm.c
+index d8d75b0b8bdc..c3ff1567bcb6 100644
+--- a/sound/soc/mediatek/mt8192/mt8192-afe-pcm.c
++++ b/sound/soc/mediatek/mt8192/mt8192-afe-pcm.c
+@@ -2306,14 +2306,8 @@ static int mt8192_afe_pcm_dev_probe(struct platform_device *pdev)
  
-+	/*
-+	 * Boards that set the audio pins up once, with a default pinctrl
-+	 * state, have no per-function states: nothing to switch then.
-+	 */
- 	if (!aud_gpios[type].gpio_prepare) {
--		dev_warn(dev, "%s(), error, gpio type %d not prepared\n",
--			 __func__, type);
--		return -EIO;
-+		dev_dbg(dev, "%s(), gpio type %d not defined, skipped\n",
-+			__func__, type);
-+		return 0;
- 	}
+ static void mt8192_afe_pcm_dev_remove(struct platform_device *pdev)
+ {
+-	struct mtk_base_afe *afe = platform_get_drvdata(pdev);
+-
+-	pm_runtime_disable(&pdev->dev);
+ 	if (!pm_runtime_status_suspended(&pdev->dev))
+ 		mt8192_afe_runtime_suspend(&pdev->dev);
+-
+-	/* disable afe clock */
+-	mt8192_afe_disable_clock(afe);
+ }
  
- 	ret = pinctrl_select_state(aud_pinctrl,
+ static const struct of_device_id mt8192_afe_pcm_dt_match[] = {
 
 -- 
 2.56.1
