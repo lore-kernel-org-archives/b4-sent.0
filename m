@@ -1,11 +1,11 @@
 From: Jim Cromie <jim.cromie@gmail.com>
-Date: Wed, 16 Dec 2026 13:19:55 -0700
-Subject: [PATCH RFC v3 5/6] tracing: Batch tracepoint updates in
- ftrace_clear_events()
+Date: Wed, 16 Dec 2026 13:19:56 -0700
+Subject: [PATCH RFC v3 6/6] selftests/ftrace: Add concurrent static_call
+ and jump_label batch test
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261216-tracepoint-batch-v3-5-ec68132b0a41@gmail.com>
+Message-Id: <20261216-tracepoint-batch-v3-6-ec68132b0a41@gmail.com>
 References: <20261216-tracepoint-batch-v3-0-ec68132b0a41@gmail.com>
 In-Reply-To: <20261216-tracepoint-batch-v3-0-ec68132b0a41@gmail.com>
 To: Peter Zijlstra <peterz@infradead.org>, 
@@ -20,147 +20,124 @@ To: Peter Zijlstra <peterz@infradead.org>,
 Cc: linux-kernel@vger.kernel.org, linux-trace-kernel@vger.kernel.org, 
  linux-kselftest@vger.kernel.org, Jim Cromie <jim.cromie@gmail.com>
 X-Mailer: b4 0.14.3
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1797452396; l=4622;
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1797452396; l=2881;
  i=jim.cromie@gmail.com; s=20260203; h=from:subject:message-id;
- bh=Eofp2qSgIJsLSBngzSzuF7PC8+qa+rKWwo0JHoTrNMs=;
- b=8JX5ickAKe5lG7DHEEvG5u3XwWaVLRl5hh+oSH/YZ6e5z1v7uqDdzOfLQzZWL7VdQkDy1sh+I
- 8J7LNufXuDKAGK4BHP1zmweIPywqNmXhxeXEbRZCgENuqT9oOeqZPvl
+ bh=wuSoooS9Bxj4Kh3USZyHNKxIcqU/KCnKeAeeJ8oWwHQ=;
+ b=vtVCqtSqTQe/iMKK79cI0OkwaYy7/0RGPhOnB1U9CMPTx13KXZa3UPdyCshBBksS+nN060NOB
+ kXKV3MTZ4XiCouPCPDcc1Hmnc6Sn/oZIGBfaZdYYtTo4FPkUDzG3LDa
 X-Developer-Key: i=jim.cromie@gmail.com; a=ed25519;
  pk=C6E5ODlPQo7ZBynATXH9wg7K6HxP0pIXyf4s38Qw0XE=
 X-Endpoint-Received: by B4 Relay for jim.cromie@gmail.com/20260203 with auth_id=958
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-Truncating set_event (such as "echo > set_event") invokes
-ftrace_clear_events() on open, which walks the trace array's event list
-and disables every event one at a time. When many events are armed,
-this triggers per-event static_call and jump_label text-poke IPIs
-even though mass enable/disable via events/enable is already batched.
-
-On a 4-CPU virtme-ng VM with 1,533 events enabled, truncating set_event
-drops from 14,638 CAL IPIs (29,539 on master) to 413 CAL IPIs, and
-ftracetest's toplevel-enable.tc drops from 63,477 to 6,553 CAL IPIs.
-
-Move the 256-entry queue/flush/fallback logic out of
-__ftrace_set_clr_event_nolock() into a shared ftrace_event_batch_add()
-helper that filters no-ops and updates soft-disabled state before
-queueing, and use it in ftrace_clear_events() with the batch array
-allocated before taking event_mutex.
+Add an ftrace selftest that concurrently toggles function_graph tracing
+(static_call_update() under static_call_mutex) against dynamic_debug
+pr_debug enabling/disabling (static_key_batch under jump_label_mutex),
+plus mass set_event enable and truncate, to catch cross-subsystem races
+on x86 text patching.
 
 Signed-off-by: Jim Cromie <jim.cromie@gmail.com>
 ---
- kernel/trace/trace_events.c | 68 ++++++++++++++++++++++++++++++++-------------
- 1 file changed, 48 insertions(+), 20 deletions(-)
+ .../ftrace/test.d/event/event-batch-race.tc        | 91 ++++++++++++++++++++++
+ 1 file changed, 91 insertions(+)
 
-diff --git a/kernel/trace/trace_events.c b/kernel/trace/trace_events.c
-index 9ef7f3a392fd..9ac722fb3abe 100644
---- a/kernel/trace/trace_events.c
-+++ b/kernel/trace/trace_events.c
-@@ -1065,6 +1065,42 @@ static int ftrace_event_enable_disable_batch(struct trace_array *tr,
- 	return ret;
- }
- 
-+static int ftrace_event_batch_add(struct trace_array *tr,
-+				  struct trace_event_file **batch,
-+				  unsigned int *nr_batch,
-+				  struct trace_event_file *file, int set)
-+{
-+	struct trace_event_call *call = file->event_call;
+diff --git a/tools/testing/selftests/ftrace/test.d/event/event-batch-race.tc b/tools/testing/selftests/ftrace/test.d/event/event-batch-race.tc
+new file mode 100644
+index 000000000000..8abe75234e62
+--- /dev/null
++++ b/tools/testing/selftests/ftrace/test.d/event/event-batch-race.tc
+@@ -0,0 +1,91 @@
++#!/bin/sh
++# SPDX-License-Identifier: GPL-2.0
++# description: event tracing - concurrent static_call and jump_label batching
++# requires: set_event function_graph:tracer
 +
-+	if (!batch || !call->class || call->class->reg != trace_event_reg)
-+		return ftrace_event_enable_disable(file, set);
-+
-+	if (!set) {
-+		bool soft_mode = atomic_read(&file->sm_ref) != 0;
-+
-+		if (soft_mode) {
-+			set_bit(EVENT_FILE_FL_SOFT_DISABLED_BIT, &file->flags);
-+			return 0;
-+		}
-+		clear_bit(EVENT_FILE_FL_SOFT_DISABLED_BIT, &file->flags);
-+		if (!test_bit(EVENT_FILE_FL_ENABLED_BIT, &file->flags))
-+			return 0;
-+	} else {
-+		clear_bit(EVENT_FILE_FL_SOFT_DISABLED_BIT, &file->flags);
-+		if (test_bit(EVENT_FILE_FL_ENABLED_BIT, &file->flags))
-+			return 0;
-+	}
-+
-+	batch[(*nr_batch)++] = file;
-+	if (*nr_batch == EVENT_TP_BATCH_SIZE) {
-+		int ret = ftrace_event_enable_disable_batch(tr, batch,
-+							    *nr_batch, set);
-+		*nr_batch = 0;
-+		return ret;
-+	}
-+	return 0;
++do_reset() {
++	reset_tracer || :
++	echo > set_event || :
++	clear_trace || :
 +}
 +
- #ifdef CONFIG_MODULES
- struct event_mod_load {
- 	struct list_head	list;
-@@ -1189,12 +1225,16 @@ static int cache_mod(struct trace_array *tr, const char *mod, int set,
- 
- static void ftrace_clear_events(struct trace_array *tr)
- {
-+	struct trace_event_file **batch __free(kfree) =
-+		kmalloc_array(EVENT_TP_BATCH_SIZE, sizeof(*batch), GFP_KERNEL);
- 	struct trace_event_file *file;
-+	unsigned int nr_batch = 0;
- 
- 	mutex_lock(&event_mutex);
--	list_for_each_entry(file, &tr->events, list) {
--		ftrace_event_enable_disable(file, 0);
--	}
-+	list_for_each_entry(file, &tr->events, list)
-+		ftrace_event_batch_add(tr, batch, &nr_batch, file, 0);
-+	if (nr_batch)
-+		ftrace_event_enable_disable_batch(tr, batch, nr_batch, 0);
- 	clear_mod_events(tr);
- 	mutex_unlock(&event_mutex);
- }
-@@ -1493,7 +1533,8 @@ __ftrace_set_clr_event_nolock(struct trace_array *tr, const char *match,
- 			      const char *mod, char *filter)
- {
- 	struct trace_event_file *file;
--	struct trace_event_file **batch __free(kfree) = NULL;
-+	struct trace_event_file **batch __free(kfree) =
-+		kmalloc_array(EVENT_TP_BATCH_SIZE, sizeof(*batch), GFP_KERNEL);
- 	struct trace_event_call *call;
- 	char *module __free(kfree) = NULL;
- 	const char *name;
-@@ -1501,8 +1542,6 @@ __ftrace_set_clr_event_nolock(struct trace_array *tr, const char *match,
- 	int ret = -EINVAL;
- 	int eret = 0;
- 
--	batch = kmalloc_array(EVENT_TP_BATCH_SIZE, sizeof(*batch), GFP_KERNEL);
--
- 	if (mod) {
- 		char *p;
- 
-@@ -1547,20 +1586,9 @@ __ftrace_set_clr_event_nolock(struct trace_array *tr, const char *match,
- 		if (filter)
- 			ret = apply_event_filter(file, filter);
- 
--		if (!filter || !ret) {
--			if (batch && call->class->reg == trace_event_reg) {
--				batch[nr_batch++] = file;
--				if (nr_batch == EVENT_TP_BATCH_SIZE) {
--					ret = ftrace_event_enable_disable_batch(tr, batch,
--										nr_batch, set);
--					nr_batch = 0;
--				} else {
--					ret = 0;
--				}
--			} else {
--				ret = ftrace_event_enable_disable(file, set);
--			}
--		}
-+		if (!filter || !ret)
-+			ret = ftrace_event_batch_add(tr, batch, &nr_batch,
-+						     file, set);
- 
- 		/*
- 		 * Save the first error and return that. Some events
++fail() { #msg
++	echo "$1"
++	exit_fail
++}
++
++DD_CTL="/proc/dynamic_debug/control"
++if [ ! -w "$DD_CTL" ]; then
++	echo "$DD_CTL not writable"
++	exit_unsupported
++fi
++
++if ! grep -q '^drivers/acpi/' "$DD_CTL"; then
++	echo "no drivers/acpi/* dynamic_debug callsites"
++	exit_unsupported
++fi
++
++saved_dd=$(awk '$1 ~ /^drivers\/acpi\// && $3 ~ /p/ {
++	sub(/:.*/, "", $1); print "file " $1 " +p"
++}' "$DD_CTL" | sort -u)
++
++# Stress concurrent static_call_update() (via function_graph) against
++# jump_label static_key_batch() (via dynamic_debug) on text_poke_array.
++cleanup() {
++	if [ -n "${pid_fg:-}" ]; then
++		kill "$pid_fg" 2>/dev/null || :
++		wait "$pid_fg" 2>/dev/null || :
++	fi
++	if [ -n "${pid_dd:-}" ]; then
++		kill "$pid_dd" 2>/dev/null || :
++		wait "$pid_dd" 2>/dev/null || :
++	fi
++	echo 'file drivers/acpi/* -p' > "$DD_CTL" 2>/dev/null || :
++	if [ -n "$saved_dd" ]; then
++		printf '%s\n' "$saved_dd" | while IFS= read -r q; do
++			echo "$q" > "$DD_CTL" 2>/dev/null || :
++		done
++	fi
++	do_reset
++}
++trap cleanup EXIT INT TERM HUP
++
++(
++	i=0
++	while [ "$i" -lt 15 ]; do
++		echo function_graph > current_tracer
++		echo nop > current_tracer
++		i=$((i + 1))
++	done
++) &
++pid_fg=$!
++
++(
++	i=0
++	while [ "$i" -lt 6 ]; do
++		echo 'file drivers/acpi/* +p' > "$DD_CTL"
++		echo 'file drivers/acpi/* -p' > "$DD_CTL"
++		i=$((i + 1))
++	done
++) &
++pid_dd=$!
++
++rc=0
++wait "$pid_fg" || rc=$?
++pid_fg=
++wait "$pid_dd" || rc=$?
++pid_dd=
++if [ "$rc" -ne 0 ]; then
++	fail "background worker failed ($rc)"
++fi
++
++# Also exercise sparse event enable/disable and clear_events batching.
++echo '*:*' > set_event
++echo > set_event
++
++count=$(cat set_event | wc -l)
++if [ "$count" -ne 0 ]; then
++	fail "set_event not empty after clear"
++fi
++
++exit 0
 
 -- 
 2.56.1
