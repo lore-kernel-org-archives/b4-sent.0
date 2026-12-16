@@ -1,11 +1,11 @@
 From: Dmitry Baryshkov <dmitry.baryshkov@oss.qualcomm.com>
-Date: Wed, 16 Dec 2026 16:47:37 +0200
-Subject: [PATCH v2 01/11] drm/bridge: anx6345: set the panel orientation on
- the connector
+Date: Wed, 16 Dec 2026 16:47:38 +0200
+Subject: [PATCH v2 02/11] drm/exynos: dpi: set the panel orientation on the
+ connector
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261216-drm-panel-orientation-v2-1-10f900a0d5c8@oss.qualcomm.com>
+Message-Id: <20261216-drm-panel-orientation-v2-2-10f900a0d5c8@oss.qualcomm.com>
 References: <20261216-drm-panel-orientation-v2-0-10f900a0d5c8@oss.qualcomm.com>
 In-Reply-To: <20261216-drm-panel-orientation-v2-0-10f900a0d5c8@oss.qualcomm.com>
 To: Andrzej Hajda <andrzej.hajda@intel.com>, 
@@ -45,16 +45,16 @@ Cc: Dmitry Baryshkov <dmitry.baryshkov@oss.qualcomm.com>,
  linux-stm32@st-md-mailman.stormreply.com, linux-sunxi@lists.linux.dev, 
  linux-tegra@vger.kernel.org, Romain TISSERAND <romain.tisserand@gmail.com>
 X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=openpgp-sha256; l=1112;
+X-Developer-Signature: v=1; a=openpgp-sha256; l=1031;
  i=dmitry.baryshkov@oss.qualcomm.com; h=from:subject:message-id;
- bh=y9b5QfiKRZfsyuHAfhQpkrb7QG29//svx4HsfIfsK5c=;
- b=owEBbQGS/pANAwAKAYs8ij4CKSjVAcsmYgBrIqShR7UQaMXp/lozs4fw1hNNf5HJ2aEVvuo9L
- 3vTRJGsRYyJATMEAAEKAB0WIQRMcISVXLJjVvC4lX+LPIo+Aiko1QUCayKkoQAKCRCLPIo+Aiko
- 1dvLB/9/KQi+U+xNxrvUc+2cRMbhKTFbp13IlWE6EJGEOba/rIxCWQ1FlT4RUlvWn3Oqav0GQqa
- hzw5tYF1NP//7DBygal/+lJlFGN11Gs8AmXIfUFjp3t2DYV1fnZvutRIVflse66tcRJOTeF4L1D
- SVtaO+NV1vk4ftV55YbaXbEDFtKCUXf7vrF5Y5APdjt01nE00v09w0TsLcS3aQDPQgEB/wnGTpo
- b4ELwdyiqCN/ZcM2IL5uULNgo/M9Nx+yNChu8nyjMFU5P4pVA4JWxY0d1hx8/1x2eiOb5LujvM1
- rz1WCIYKLa6rDkwhvdaHTScvMeJOeEZhdh6jgz4hMUq3wDGW
+ bh=QYzw7xjf1cQus1VVuUySoHFwj3Izl6wHmpfas7rkMg0=;
+ b=owEBbQGS/pANAwAKAYs8ij4CKSjVAcsmYgBrIqShJmqoZRx6mgoKE0yfN4cqDmS3CWC0JsK5h
+ hNOBe956zSJATMEAAEKAB0WIQRMcISVXLJjVvC4lX+LPIo+Aiko1QUCayKkoQAKCRCLPIo+Aiko
+ 1fVKB/wPF5PLpBXLFPBbRppef1P/L9UU+BzIFo+Qx5OmP8/qCbna7Gb8e3rmtMJRE8kIJORxzFz
+ I7fCMUBfSnzKvtH2Bfnf8YWP6IRRgnWSnQdA6V9QuEYT2iImqDNlHkGbd8OoSTbW9l7o7ohhmHc
+ MEQ6hZqK9T0YrVITOdXKdkNJz0xNCdWwrpAPq666GDfuLc5wQFAqG3TC98RF4lx6fgpwvi7Wgeh
+ 9l/cXyE26JJS48dWTKqfpkKqQUd2xMLp5qKpMEWwP1fx/f0Q1wQk5xswKkELnvgt0+a8qQupVqZ
+ tI4nlefzPlwNQpPQS1Wzr6Z4+WfY/bzkCglSKVYWzlQ0pbW0
 X-Developer-Key: i=dmitry.baryshkov@oss.qualcomm.com; a=openpgp;
  fpr=8F88381DD5C873E4AE487DA5199BF1243632046A
 X-Endpoint-Received: by B4 Relay for dmitry.baryshkov@oss.qualcomm.com/default with auth_id=1899
@@ -66,27 +66,27 @@ get_modes() of some panel drivers, which runs too late.
 
 Signed-off-by: Dmitry Baryshkov <dmitry.baryshkov@oss.qualcomm.com>
 ---
- drivers/gpu/drm/bridge/analogix/analogix-anx6345.c | 7 +++++++
+ drivers/gpu/drm/exynos/exynos_drm_dpi.c | 7 +++++++
  1 file changed, 7 insertions(+)
 
-diff --git a/drivers/gpu/drm/bridge/analogix/analogix-anx6345.c b/drivers/gpu/drm/bridge/analogix/analogix-anx6345.c
-index 0cff9ff0265a..9baa1c446f59 100644
---- a/drivers/gpu/drm/bridge/analogix/analogix-anx6345.c
-+++ b/drivers/gpu/drm/bridge/analogix/analogix-anx6345.c
-@@ -525,6 +525,13 @@ static int anx6345_bridge_attach(struct drm_bridge *bridge,
+diff --git a/drivers/gpu/drm/exynos/exynos_drm_dpi.c b/drivers/gpu/drm/exynos/exynos_drm_dpi.c
+index 69e945290096..678912d2a052 100644
+--- a/drivers/gpu/drm/exynos/exynos_drm_dpi.c
++++ b/drivers/gpu/drm/exynos/exynos_drm_dpi.c
+@@ -109,6 +109,13 @@ static int exynos_dpi_create_connector(struct drm_encoder *encoder)
+ 	}
  
- 	anx6345->connector.polled = DRM_CONNECTOR_POLL_HPD;
- 
-+	err = drm_connector_set_orientation_from_panel(&anx6345->connector,
-+						       anx6345->panel);
-+	if (err) {
-+		DRM_ERROR("Failed to set panel orientation: %d\n", err);
-+		goto connector_cleanup;
+ 	drm_connector_helper_add(connector, &exynos_dpi_connector_helper_funcs);
++
++	ret = drm_connector_set_orientation_from_panel(connector, ctx->panel);
++	if (ret) {
++		DRM_DEV_ERROR(ctx->dev, "failed to set panel orientation\n");
++		return ret;
 +	}
 +
- 	err = drm_connector_attach_encoder(&anx6345->connector,
- 					   encoder);
- 	if (err) {
+ 	drm_connector_attach_encoder(connector, encoder);
+ 
+ 	return 0;
 
 -- 
 2.47.3
