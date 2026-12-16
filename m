@@ -1,104 +1,78 @@
-From: Cunhao Lu <1579567540@qq.com>
-Date: Wed, 16 Dec 2026 03:07:30 +0000
-Subject: [PATCH RESEND net v10 10/10] can: rockchip_canfd: serialize
- timecounter timestamp conversion
-MIME-Version: 1.0
-Content-Type: text/plain; charset="utf-8"
-Content-Transfer-Encoding: 7bit
-Message-Id: <20261216-rockchip-canfd-restart-close-v10-10-5343c16241a2@qq.com>
-References: <20261216-rockchip-canfd-restart-close-v10-0-5343c16241a2@qq.com>
-In-Reply-To: <20261216-rockchip-canfd-restart-close-v10-0-5343c16241a2@qq.com>
-To: Marc Kleine-Budde <mkl@pengutronix.de>, kernel@pengutronix.de, 
- Vincent Mailhol <mailhol@kernel.org>, Heiko Stuebner <heiko@sntech.de>, 
- Oliver Hartkopp <socketcan@hartkopp.net>, 
+From: Bin Luo <luob87709@gmail.com>
+To: David Heidelberg <david@ixit.cz>, 
  "David S. Miller" <davem@davemloft.net>, Eric Dumazet <edumazet@kernel.org>, 
  Jakub Kicinski <kuba@kernel.org>, Paolo Abeni <pabeni@redhat.com>, 
- Simon Horman <horms@kernel.org>, Jonathan Corbet <corbet@lwn.net>, 
- Shuah Khan <skhan@linuxfoundation.org>, 
- Randy Dunlap <rdunlap@infradead.org>, 
- Wolfgang Grandegger <wg@grandegger.com>
-Cc: linux-can@vger.kernel.org, linux-arm-kernel@lists.infradead.org, 
- linux-rockchip@lists.infradead.org, linux-kernel@vger.kernel.org, 
- linux-doc@vger.kernel.org, Cunhao Lu <1579567540@qq.com>
+ Simon Horman <horms@kernel.org>
+Cc: oe-linux-nfc@lists.linux.dev, netdev@vger.kernel.org, 
+ linux-kernel@vger.kernel.org, stable@vger.kernel.org
+Subject: [PATCH net v5 0/2] nfc: rawsock: fix teardown races and
+ destruct-time deactivation deadlock
+Date: Wed, 16 Dec 2026 11:10:39 +0800
+Message-ID: <20261216031039.478-1-luob87709@gmail.com>
+Content-Type: text/plain; charset="utf-8"
+Content-Transfer-Encoding: 8bit
+MIME-Version: 1.0
 X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1797390505; l=2925;
- i=1579567540@qq.com; s=20261015; h=from:subject:message-id;
- bh=h02i4jEqg4ACzcaFuDxePjWrCsPfqr4gVbmPk28bdBs=;
- b=1J7yKjQYAyPvYa9fCPuFTMBDnQ4oTMsgq2W2uHX5I5YeaA8YFE/fC/oqEMvKsW+7lG5ACCroT
- Ves2cUf/9sdBH0xUrpznifO+UIEpSdgBzr7rlHP7OJfaBlund5neFPO
-X-Developer-Key: i=1579567540@qq.com; a=ed25519;
- pk=sUTWrzlIwT4C7ctjNfVZAzzg0G7QUn2XxRGpYsw4RtM=
-X-Endpoint-Received: by B4 Relay for 1579567540@qq.com/20261015 with auth_id=1177
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1797390639; l=2383;
+ i=luob87709@gmail.com; h=from:subject:message-id;
+ bh=FUSuN+VtZqIdvcCr0LhS7fgC2fomUA0uJsHHQvU04uw=;
+ b=7lDMqrMRZhDWF8dn71oABVU9A/0S68xpyinydytk208ncX20dMlOx2Mnx+o8Kg5fTbyMB1VK9
+ UBCMIyIBShEC/CSfueVYFZMC+rQbjriJBWfoxieSrLArD0quRHoG4ks
+X-Developer-Key: i=luob87709@gmail.com; a=ed25519;
+ pk=qac/JyfPpjPD91IsbcZY5AvHG2LdM5meIPeVzh4kuN0=
+X-Endpoint-Received: by B4 Relay for luob87709@gmail.com/default with auth_id=1739
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-The timestamp worker advances the timecounter with timecounter_read()
-while RX, TX completion and error-frame paths use timecounter_cyc2time()
-to convert hardware timestamps without holding timestamp_lock.
+This 2-patch series fixes socket teardown races and a 30-second
+ndev->rx_wq self-deadlock in net/nfc/rawsock.c:
 
-timecounter_read() updates frac, cycle_last and nsec in separate steps.
-A concurrent conversion can observe the new cycle_last with the old
-nsec and produce an incorrect timestamp.
+1. Patch 1 serializes SEND_SHUTDOWN updates/checks, write-queue purging,
+   and tx_work scheduling under sk->sk_write_queue.lock, ensures
+   sk->sk_err is written before purging, and reports sock_error(sk)
+   (falling back to -EPIPE) when rawsock_sendmsg() observes SEND_SHUTDOWN.
+2. Patch 2 removes synchronous nfc_deactivate_target() from
+   rawsock_destruct() (which deadlocks when called from ndev->rx_wq) and
+   tracks tx_in_flight under sk_write_queue.lock so close() deactivates
+   synchronously when idle or defers deactivation to a dedicated unbound
+   rawsock_wq work item once the in-flight data exchange completes,
+   preventing any race with driver completion handlers (e.g. pn533
+   resp_q).
 
-Hold timestamp_lock across timecounter_cyc2time(), using the same lock
-as timecounter_read() and timecounter_init(). Keep the SKB timestamp
-assignment outside the critical section.
+Changes in v5:
+- Address review feedback from Simon Horman on Patch 1:
+  - Report sock_error(sk) ? : -EPIPE in rawsock_sendmsg() when
+    SEND_SHUTDOWN is observed so pending NFC driver errors are not masked
+    by -EPIPE.
+  - Clarify in the commit message that the locked __skb_dequeue() and
+    NULL check in rawsock_tx_work() are defensive hardening.
+- Patch 2: no code changes from v4.
 
-TX completion nests timestamp_lock inside tx_lock; no timestamp-lock
-holder acquires tx_lock.
+Changes in v4:
+- Resend with 8bit transfer encoding; v3 was mangled by quoted-printable
+  encoding ('==' turned into '=') causing NIPA apply failure. No code
+  changes from v3.
+- Discovery & testing note: found by static audit of teardown locking;
+  Patch 2 reproduced the 30s ndev->rx_wq deadlock live on unmodified
+  v7.4-rc4 in QEMU KVM (/dev/virtual_nci), and Patch 1/2 were verified
+  with 600 deactivation cycles, 35 boundary checks, and nci_dev 8/8.
 
-Fixes: 4e1a18bab124 ("can: rockchip_canfd: add hardware timestamping support")
-Cc: stable@vger.kernel.org
-Signed-off-by: Cunhao Lu <1579567540@qq.com>
----
- drivers/net/can/rockchip/rockchip_canfd-timestamp.c | 5 ++++-
- drivers/net/can/rockchip/rockchip_canfd.h           | 4 ++--
- 2 files changed, 6 insertions(+), 3 deletions(-)
+Changes in v3:
+- Address all Sashiko AI review comments: defer deactivation until after
+  in-flight driver completion finishes (Critical), set sk->sk_err via
+  WRITE_ONCE() prior to write-queue purge (Medium), fix race 2 commit
+  description and Fixes tag to 23b7869c0fd0 (Low), and normalize
+  From:/Signed-off-by: author metadata (Low).
 
-diff --git a/drivers/net/can/rockchip/rockchip_canfd-timestamp.c b/drivers/net/can/rockchip/rockchip_canfd-timestamp.c
-index 7c7b95343aa8..76d522ee972e 100644
---- a/drivers/net/can/rockchip/rockchip_canfd-timestamp.c
-+++ b/drivers/net/can/rockchip/rockchip_canfd-timestamp.c
-@@ -15,13 +15,16 @@ static u64 rkcanfd_timestamp_read(struct cyclecounter *cc)
- 	return rkcanfd_get_timestamp(priv);
- }
- 
--void rkcanfd_skb_set_timestamp(const struct rkcanfd_priv *priv,
-+void rkcanfd_skb_set_timestamp(struct rkcanfd_priv *priv,
- 			       struct sk_buff *skb, const u32 timestamp)
- {
- 	struct skb_shared_hwtstamps *hwtstamps = skb_hwtstamps(skb);
-+	unsigned long flags;
- 	u64 ns;
- 
-+	spin_lock_irqsave(&priv->timestamp_lock, flags);
- 	ns = timecounter_cyc2time(&priv->tc, timestamp);
-+	spin_unlock_irqrestore(&priv->timestamp_lock, flags);
- 
- 	hwtstamps->hwtstamp = ns_to_ktime(ns);
- }
-diff --git a/drivers/net/can/rockchip/rockchip_canfd.h b/drivers/net/can/rockchip/rockchip_canfd.h
-index 9fa0327b3e74..b84ab01eaab4 100644
---- a/drivers/net/can/rockchip/rockchip_canfd.h
-+++ b/drivers/net/can/rockchip/rockchip_canfd.h
-@@ -477,7 +477,7 @@ struct rkcanfd_priv {
- 
- 	/* Serialize TX submission/completion with bus-off and restart. */
- 	spinlock_t tx_lock;
--	/* Serialize timestamp work with start/stop. */
-+	/* Protects tc and timestamp_active. */
- 	spinlock_t timestamp_lock;
- 	void __iomem *regs;
- 	unsigned int tx_head;
-@@ -561,7 +561,7 @@ void rkcanfd_ethtool_init(struct rkcanfd_priv *priv);
- 
- int rkcanfd_handle_rx_int(struct rkcanfd_priv *priv);
- 
--void rkcanfd_skb_set_timestamp(const struct rkcanfd_priv *priv,
-+void rkcanfd_skb_set_timestamp(struct rkcanfd_priv *priv,
- 			       struct sk_buff *skb, const u32 timestamp);
- void rkcanfd_timestamp_work_init(struct rkcanfd_priv *priv);
- void rkcanfd_timestamp_init(struct rkcanfd_priv *priv);
+Bin Luo (2):
+  nfc: rawsock: serialize SEND_SHUTDOWN and write queue teardown
+  nfc: rawsock: avoid synchronous target deactivation in
+    rawsock_destruct()
+
+ net/nfc/nfc.h     |   3 ++
+ net/nfc/rawsock.c | 115 ++++++++++++++++++++++++++++++++++++----------
+ 2 files changed, 95 insertions(+), 23 deletions(-)
 
 -- 
-2.53.0
+2.43.0
+
 
