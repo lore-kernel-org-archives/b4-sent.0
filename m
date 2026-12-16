@@ -1,78 +1,136 @@
-From: Alexandre Rapaille <arapaille@atlr-engineering.com>
-Date: Wed, 16 Dec 2026 07:37:50 +0100
-Subject: [PATCH] mmc: sdhci-msm: resume the controller before removing the
- host
-MIME-Version: 1.0
+From: Bin Luo <luob87709@gmail.com>
+To: "James E.J. Bottomley" <James.Bottomley@HansenPartnership.com>, 
+ "Martin K. Petersen" <mkp@kernel.org>
+Cc: Douglas Gilbert <dgilbert@interlog.com>, linux-scsi@vger.kernel.org, 
+ linux-kernel@vger.kernel.org, stable@vger.kernel.org
+Subject: [PATCH] scsi: scsi_debug: Fix UAF in target fail_reset debugfs
+Date: Wed, 16 Dec 2026 14:45:15 +0800
+Message-ID: <20261216064515.380-1-luob87709@gmail.com>
 Content-Type: text/plain; charset="utf-8"
-Content-Transfer-Encoding: 7bit
-Message-Id: <20261216-sdhci-msm-remove-rpm-v1-1-57d8069574a4@atlr-engineering.com>
-X-B4-Tracking: v=1; b=H4sIAL0xImsC/yWMywrCMBBFf6XM2gETNRZ/RbrIY2oizYOMFqH03
- 010eS73nA2YaiCG27BBpTVwyKmBOAxgvU4PwuAagzxKJaS4IDtvA0aOWCnmlbCWiONJXYUie6b
- RQlNLpTl8ftn79Gd+myfZV2/1h9FMaKpO1vdpLrKVcZECl6wd7PsXXpISX5oAAAA=
-X-Change-ID: 20261215-sdhci-msm-remove-rpm-836716ec4e8c
-To: Adrian Hunter <adrian.hunter@intel.com>, Ulf Hansson <ulfh@kernel.org>
-Cc: Pramod Gurav <pramod.gurav@linaro.org>, 
- Georgi Djakov <djakov@kernel.org>, linux-mmc@vger.kernel.org, 
- linux-arm-msm@vger.kernel.org, stable@vger.kernel.org, 
- Alexandre Rapaille <arapaille@atlr-engineering.com>
+Content-Transfer-Encoding: 8bit
+MIME-Version: 1.0
 X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1797403069; l=1915;
- i=arapaille@atlr-engineering.com; s=20261118; h=from:subject:message-id;
- bh=20zjOfzMmHB+ELTi96Or0AL1TCEAG0i/uMmARFsoOZU=;
- b=ZOzR/HGI01BB5XcL471PrmUk5ve/lf7X9EwPKhWGmDIt5fQOvJtNOJcIwqlOLLEC41Slo3KUs
- YG3rlHeFYKnCz9zf7jHsgs9NF6c0HfUK8NWzFjUDqA0u09l7SaWOT3h
-X-Developer-Key: i=arapaille@atlr-engineering.com; a=ed25519;
- pk=xskH/sIiNU/aZCeGeBB1TK/AuiG3MXlX0m2wMlbMl08=
-X-Endpoint-Received: by B4 Relay for arapaille@atlr-engineering.com/20261118 with auth_id=1560
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1797403515; l=4300;
+ i=luob87709@gmail.com; h=from:subject:message-id;
+ bh=i4G2vMh5E2AFozzBcIm/46a/6OkuoglKwN76nCoTG0g=;
+ b=n06Fr3UtIcJkVZ+dIztKx73VCmZ/B+UP5jwmYdn6p2s+ReaGROzcOeXs+EAl7fBkaLNdGpm9E
+ HGieguPloB3AMBgD+fYvrOhjTBWgr3pr4wXSyLrvRrfVO/PdrbVKGxi
+X-Developer-Key: i=luob87709@gmail.com; a=ed25519;
+ pk=qac/JyfPpjPD91IsbcZY5AvHG2LdM5meIPeVzh4kuN0=
+X-Endpoint-Received: by B4 Relay for luob87709@gmail.com/default with auth_id=1739
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-The driver core drops its runtime PM reference before ->remove(), so an
-idle host can be suspended, clocks off, when sdhci_msm_remove() reads
-SDHCI_INT_STATUS and resets the controller. On msm8974 this unclocked
-access warm-resets the SoC.
+From: Bin Luo <luob87709@gmail.com>
 
-Take the runtime PM reference first.
+sdebug_target_alloc() creates the per-target debugfs file "fail_reset"
+with starget stored in inode->i_private, and both
+sdebug_target_reset_fail_show() and sdebug_target_reset_fail_write()
+dereference starget->hostdata to locate targetip.
 
-Fixes: 67e6db113c90 ("mmc: sdhci-msm: Add pm_runtime and system PM support")
+When a SCSI target is torn down, scsi_target_destroy() calls
+sdebug_target_destroy() under shost->host_lock.  Because debugfs_remove()
+may sleep, sdebug_target_destroy() schedules sdebug_tartget_cleanup_async()
+on sdebug_async_domain and returns immediately.  scsi_target_destroy() then
+releases host_lock and calls put_device(&starget->dev), freeing starget in
+scsi_target_dev_release() before sdebug_tartget_cleanup_async() removes the
+debugfs entry.
+
+Concurrent reads or writes on
+/sys/kernel/debug/scsi_debug/target*/fail_reset in that window pass
+debugfs_file_get() and dereference the freed starget:
+
+  BUG: KASAN: slab-use-after-free in sdebug_target_reset_fail_write+0xb1/0xd0
+  Read of size 8 at addr ffff88800f073508 by task scsi_debug_uaf_/95
+   sdebug_target_reset_fail_write+0xb1/0xd0
+   full_proxy_write+0x107/0x170
+   vfs_write+0x212/0x1040
+  Allocated by task 94:
+   scsi_alloc_target+0x110/0xa40
+  Freed by task 94:
+   scsi_target_dev_release+0x31/0x50
+   scsi_forget_host+0x3d/0x170
+   scsi_remove_host+0xcc/0x2a0
+
+Pass targetip directly as inode->i_private instead of starget, and use
+READ_ONCE()/WRITE_ONCE() for targetip->reset_fail.  Because
+sdebug_tartget_cleanup_async() removes targetip->debugfs_entry via
+debugfs_remove() before kfree(targetip), debugfs waits for all active
+fail_reset readers and writers to finish before targetip is freed, and
+the debugfs handlers no longer dereference starget.
+
+Fixes: f084fe52c640 ("scsi: scsi_debug: Add debugfs interface to fail target reset")
 Cc: stable@vger.kernel.org
-Signed-off-by: Alexandre Rapaille <arapaille@atlr-engineering.com>
+Signed-off-by: Bin Luo <luob87709@gmail.com>
 ---
-Tested on a Fairphone 2 (msm8974) with next-20261127, whose sdhci-msm.c
-is identical to next-20261214. The test unbinds and rebinds the driver
-of the empty, polled SD slot every 0.5 s: without the patch the board
-reset within 5 s in 3 runs out of 3; with it, 3 runs of 10 minutes
-(1574 cycles) completed with no reset and no warning.
----
- drivers/mmc/host/sdhci-msm.c | 7 ++++---
- 1 file changed, 4 insertions(+), 3 deletions(-)
+ drivers/scsi/scsi_debug.c | 30 +++++++++++++-----------------
+ 1 file changed, 13 insertions(+), 17 deletions(-)
 
-diff --git a/drivers/mmc/host/sdhci-msm.c b/drivers/mmc/host/sdhci-msm.c
-index 32b1bcba47d6..58c7aa52165a 100644
---- a/drivers/mmc/host/sdhci-msm.c
-+++ b/drivers/mmc/host/sdhci-msm.c
-@@ -2925,12 +2925,13 @@ static void sdhci_msm_remove(struct platform_device *pdev)
- 	struct sdhci_host *host = platform_get_drvdata(pdev);
- 	struct sdhci_pltfm_host *pltfm_host = sdhci_priv(host);
- 	struct sdhci_msm_host *msm_host = sdhci_pltfm_priv(pltfm_host);
--	int dead = (readl_relaxed(host->ioaddr + SDHCI_INT_STATUS) ==
--		    0xffffffff);
-+	int dead;
+diff --git a/drivers/scsi/scsi_debug.c b/drivers/scsi/scsi_debug.c
+index c5c4312..1a65cee 100644
+--- a/drivers/scsi/scsi_debug.c
++++ b/drivers/scsi/scsi_debug.c
+@@ -1257,12 +1257,9 @@ static const struct file_operations sdebug_corrupt_fops = {
  
-+	pm_runtime_get_sync(&pdev->dev);
+ static int sdebug_target_reset_fail_show(struct seq_file *m, void *p)
+ {
+-	struct scsi_target *starget = (struct scsi_target *)m->private;
+-	struct sdebug_target_info *targetip =
+-		(struct sdebug_target_info *)starget->hostdata;
++	struct sdebug_target_info *targetip = m->private;
+ 
+-	if (targetip)
+-		seq_printf(m, "%c\n", targetip->reset_fail ? 'Y' : 'N');
++	seq_printf(m, "%c\n", READ_ONCE(targetip->reset_fail) ? 'Y' : 'N');
+ 
+ 	return 0;
+ }
+@@ -1275,17 +1272,16 @@ static int sdebug_target_reset_fail_open(struct inode *inode, struct file *file)
+ static ssize_t sdebug_target_reset_fail_write(struct file *file,
+ 		const char __user *ubuf, size_t count, loff_t *ppos)
+ {
++	struct sdebug_target_info *targetip = file->f_inode->i_private;
++	bool val;
+ 	int ret;
+-	struct scsi_target *starget =
+-		(struct scsi_target *)file->f_inode->i_private;
+-	struct sdebug_target_info *targetip =
+-		(struct sdebug_target_info *)starget->hostdata;
+ 
+-	if (targetip) {
+-		ret = kstrtobool_from_user(ubuf, count, &targetip->reset_fail);
+-		return ret < 0 ? ret : count;
+-	}
+-	return -ENODEV;
++	ret = kstrtobool_from_user(ubuf, count, &val);
++	if (ret < 0)
++		return ret;
 +
-+	dead = (readl_relaxed(host->ioaddr + SDHCI_INT_STATUS) == 0xffffffff);
- 	sdhci_remove_host(host, dead);
++	WRITE_ONCE(targetip->reset_fail, val);
++	return count;
+ }
  
--	pm_runtime_get_sync(&pdev->dev);
- 	pm_runtime_disable(&pdev->dev);
- 	pm_runtime_put_noidle(&pdev->dev);
+ static const struct file_operations sdebug_target_reset_fail_fops = {
+@@ -1308,8 +1304,8 @@ static int sdebug_target_alloc(struct scsi_target *starget)
+ 	targetip->debugfs_entry = debugfs_create_dir(dev_name(&starget->dev),
+ 				sdebug_debugfs_root);
  
+-	debugfs_create_file("fail_reset", 0600, targetip->debugfs_entry, starget,
+-				&sdebug_target_reset_fail_fops);
++	debugfs_create_file("fail_reset", 0600, targetip->debugfs_entry,
++			    targetip, &sdebug_target_reset_fail_fops);
+ 
+ 	starget->hostdata = targetip;
+ 
+@@ -7295,7 +7291,7 @@ static int sdebug_fail_target_reset(struct scsi_cmnd *cmnd)
+ 		(struct sdebug_target_info *)starget->hostdata;
+ 
+ 	if (targetip)
+-		return targetip->reset_fail;
++		return READ_ONCE(targetip->reset_fail);
+ 
+ 	return 0;
+ }
+-- 
+2.43.0
 
----
-base-commit: 18bc3012f24ca15c0650f707cbaf55e49d3d64f8
-change-id: 20261215-sdhci-msm-remove-rpm-836716ec4e8c
-
-Best regards,
---  
-Alexandre Rapaille <arapaille@atlr-engineering.com>
 
