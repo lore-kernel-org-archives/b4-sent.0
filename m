@@ -1,102 +1,71 @@
-From: Dave Airlie <airlied@redhat.com>
-Date: Thu, 17 Dec 2026 08:48:33 +1000
-Subject: [PATCH v4 2/2] drm/nouveau: don't wait for buffer idle on every
- move
+From: Zijie Zhao <zzjas98@gmail.com>
+Date: Wed, 16 Dec 2026 16:58:13 -0600
+Subject: [PATCH] accel/habanalabs/gaudi: fix ECC indication register
+ offsets
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261217-nouveau-bo-wait-v4-2-7674d52330ab@redhat.com>
-References: <20261217-nouveau-bo-wait-v4-0-7674d52330ab@redhat.com>
-In-Reply-To: <20261217-nouveau-bo-wait-v4-0-7674d52330ab@redhat.com>
-To: Lyude Paul <lyude.paul@maintainer.cc>, 
- Danilo Krummrich <dakr@kernel.org>, David Airlie <airlied@gmail.com>
-Cc: dri-devel@lists.freedesktop.org, nouveau@lists.freedesktop.org, 
- "Thomas H.P. Andersen" <phomes@gmail.com>, Dave Airlie <airlied@redhat.com>
-X-Mailer: b4 0.14.3
-X-Developer-Signature: v=1; a=openpgp-sha256; l=2498; i=airlied@redhat.com;
- h=from:subject:message-id; bh=gkAK1NRdDMqqm1blD6bAmntb+qaVphxYdPZnokG2NEU=;
- b=owEBbQKS/ZANAwAKAQx081l5xIa+AcsmYgBrIxVK0R8ImaVEpDhvTsT1L4CafB5XE/goOAExS
- Am7lmuHQEyJAjMEAAEKAB0WIQQQptkdobBb0p9t66wMdPNZecSGvgUCayMVSgAKCRAMdPNZecSG
- vqCcD/9PqxWJrPM5SLSHGIKzuCGT8UWQhQTOqsZFfPhrD6TyYovBBFTG+nR3VRQIpPzkZ14izaF
- Cavu002t4YV99P/kmDDwY4bSE/iATnaCSs4fwFmX98MqImY4hJOzbTmFSnQSRjXAabwiSfpMbGA
- OJ21lx8+oDMpKXRPKl7CqlRLpCupbcqHIWol896EJ+cxmOtepOjuRIkA2mkD5Gedbgmvan2Fd2Q
- PVsYtu+Mjy/IvkGfKrrvHNo8RH4Th4GiEs55jocsn6hSPve3MNOfzQIgu6KZl9tdT9OTGpFD1yJ
- rBlkz9+uAFk+nXmfr0tSlv+oEas9B9RbqnlhTZ42gAG9Szb3JwV5T/bnt3DxlcWLpafWBtOO5Cw
- u0mWkrpia8iUfTdeibaT44I9txrHH3LLyRRwYJ7UYucu2VYSIhXYdKrUH6sBl3EFoZWc7ymCJb0
- 1XwOCWHtlTZwqKOGyiMe1pfjl1CCFwBSP2iowAqrHYN3mkh5gXqyS/jzSVr/ZfWhhovILjQNbBs
- 3DT25kZhfHNk7xdlqXAZW4ocufeQ/RvjyKLRBywX/xNuFeThBF7SH213acQprlHKVQ4V+NJcOGB
- i5bwqGlKLgdwpHzL4WR8iGJTk/csHL/GJWghmnBmHoBDPs0MjkiK0DxHwDMc0xGd2LfxTojCwnV
- cBL98/FGEAKwEEg==
-X-Developer-Key: i=airlied@redhat.com; a=openpgp;
- fpr=10A6D91DA1B05BD29F6DEBAC0C74F35979C486BE
-X-Endpoint-Received: by B4 Relay for airlied@redhat.com/default with auth_id=1321
+Message-Id: <20261216-kbug-l3165-v1-1-dc6d3506ed93@gmail.com>
+X-B4-Tracking: v=1; b=H4sIAIQXI2sC/yXMwQ5EMBCA4VeROW8TU0zCq4hDW4NBkHZtJOLdl
+ T1+h/8/IbAXDlAlJ3j+SZB1icBPAm4wS89K2mjQqSbUSGqye6/mDKlQLRpbknFZzgQx2Dx3cry
+ zuvk77HZk930OcF03ps76im4AAAA=
+X-Change-ID: 20261216-kbug-l3165-d1ab96ac34e6
+To: Konstantin Sinyuk <ksinyuk@kernel.org>, 
+ Koby Elbaz <elbaz.koby@gmail.com>
+Cc: Oded Gabbay <ogabbay@kernel.org>, Ofir Bitton <obitton@habana.ai>, 
+ Dan Carpenter <error27@gmail.com>, dri-devel@lists.freedesktop.org, 
+ linux-kernel@vger.kernel.org, Zijie Zhao <zzjas98@gmail.com>
+X-Mailer: b4 0.16.0
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1797461892; l=1596;
+ i=zzjas98@gmail.com; s=20261209; h=from:subject:message-id;
+ bh=Ywg2UzmM/vYLRzzaGUC3bn3vW/uuNTMHKTcA50rkC+0=;
+ b=Y6CPrYQwbH1puatz9k2zhyMNdjkF+a5iHVCJGTWd2zjyQCDYK813/xNaHAnHhxv49U/hCOjDI
+ Q/zAcO88+MdBNKxcJHAzhM8kTwfroHHQVREN+xMIoofVpRbe4AjcfDo
+X-Developer-Key: i=zzjas98@gmail.com; a=ed25519;
+ pk=HjBxYGLAafapgD/ZkFAPuZPQft4Em3KsG+24pbfhdm4=
+X-Endpoint-Received: by B4 Relay for zzjas98@gmail.com/20261209 with auth_id=1816
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-When bo waits were moved into drivers, nouveau took the big hammer
-approach and waited on every move.
+gaudi_extract_ecc_info() adds i * 4 to an address that already includes
+the previous offsets, so it reads the indication registers at 0x0, 0x4,
+0xc and 0x18 instead of 0x0, 0x4, 0x8 and 0xc. As a result, ECC error
+details are lost or attributed to the wrong memory wrapper.
 
-Null moves and moves from system placement need no wait: they don't
-access the buffer contents, and can't race an async VM_BIND map job,
-which validates the buffer out of system placement first.
+Compute each register address from the unmodified base.
 
-This keeps waits in the software copy paths, and also other moves
-still need them for bookkeeping reservations due to async VM_BIND.
+Found by a static analysis tool.
 
-Link: https://gitlab.freedesktop.org/drm/nouveau/-/work_items/524
-Reported-by: Thomas H.P. Andersen <phomes@gmail.com>
-Tested-by: Thomas H.P. Andersen <phomes@gmail.com>
-Signed-off-by: Dave Airlie <airlied@redhat.com>
+Fixes: fcc6a4e60678 ("habanalabs: Extract ECC information from FW")
+Signed-off-by: Zijie Zhao <zzjas98@gmail.com>
 ---
- drivers/gpu/drm/nouveau/nouveau_bo.c | 21 +++++++++++++++++----
- 1 file changed, 17 insertions(+), 4 deletions(-)
+The fix and the changelog were drafted with AI assistance (Claude Code,
+with a second review by OpenAI Codex), then reviewed by the submitter.
 
-diff --git a/drivers/gpu/drm/nouveau/nouveau_bo.c b/drivers/gpu/drm/nouveau/nouveau_bo.c
-index 401e6b2ed376..196554298e75 100644
---- a/drivers/gpu/drm/nouveau/nouveau_bo.c
-+++ b/drivers/gpu/drm/nouveau/nouveau_bo.c
-@@ -1170,6 +1170,17 @@ nouveau_bo_move(struct ttm_buffer_object *bo, bool evict,
- 	struct nouveau_drm_tile *new_tile = NULL;
- 	int ret = 0;
- 
-+	/* Null moves and moves from system placement need no idle wait:
-+	 * they don't access the buffer contents (the software copy fallback
-+	 * waits for that) and can't race a VM_BIND map job, which always
-+	 * validates the buffer out of system placement first.
-+	 */
-+	if (old_reg && old_reg->mem_type != TTM_PL_SYSTEM) {
-+		ret = ttm_bo_wait_ctx(bo, ctx);
-+		if (ret)
-+			return ret;
-+	}
-+
- 	/* Request the bounce before changing mappings or claiming a tile. */
- 	if (drm->ttm.move && old_reg &&
- 	    ((old_reg->mem_type == TTM_PL_SYSTEM && bo->ttm &&
-@@ -1188,9 +1199,6 @@ nouveau_bo_move(struct ttm_buffer_object *bo, bool evict,
- 
- 	drm_gpuvm_bo_gem_evict(obj, evict);
- 	nouveau_bo_move_ntfy(bo, new_reg);
--	ret = ttm_bo_wait_ctx(bo, ctx);
--	if (ret)
--		goto out_ntfy;
- 
- 	if (drm->client.device.info.family < NV_DEVICE_INFO_V0_TESLA) {
- 		ret = nouveau_bo_vm_bind(bo, new_reg, &new_tile);
-@@ -1227,7 +1235,12 @@ nouveau_bo_move(struct ttm_buffer_object *bo, bool evict,
- 		ret = -ENODEV;
- 
- 	if (ret) {
--		/* Fallback to software copy. */
-+		/* Fallback to software copy, which requires the bo idle;
-+		 * the wait above is skipped for moves from system memory.
-+		 */
-+		ret = ttm_bo_wait_ctx(bo, ctx);
-+		if (ret)
-+			goto out;
- 		ret = ttm_bo_move_memcpy(bo, ctx, new_reg);
- 	}
- 
+Compile-tested only (x86_64 allmodconfig, W=1); not run on hardware.
+---
+ drivers/accel/habanalabs/gaudi/gaudi.c | 3 +--
+ 1 file changed, 1 insertion(+), 2 deletions(-)
 
--- 
-2.56.1
+diff --git a/drivers/accel/habanalabs/gaudi/gaudi.c b/drivers/accel/habanalabs/gaudi/gaudi.c
+index 17c69e0a1dad..dbcb139e17aa 100644
+--- a/drivers/accel/habanalabs/gaudi/gaudi.c
++++ b/drivers/accel/habanalabs/gaudi/gaudi.c
+@@ -6747,8 +6747,7 @@ static int gaudi_extract_ecc_info(struct hl_device *hdev,
+ 
+ 	/* Iterate through memory wrappers, a single bit must be set */
+ 	for (i = 0 ; i < num_mem_regs ; i++) {
+-		err_addr += i * 4;
+-		err_word = RREG32(err_addr);
++		err_word = RREG32(err_addr + i * 4);
+ 		if (err_word) {
+ 			err_bit = __ffs(err_word);
+ 			*memory_wrapper_idx = err_bit + (32 * i);
+
+---
+base-commit: 770ad12e9ec033b4e586f89805bdbc5f934dfc3d
+change-id: 20261216-kbug-l3165-d1ab96ac34e6
+
+Best regards,
+--  
+Zijie Zhao <zzjas98@gmail.com>
 
