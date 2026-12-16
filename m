@@ -1,92 +1,79 @@
-From: Xiubo Li <xiubo.li@clyso.com>
-Date: Wed, 16 Dec 2026 02:58:07 +0100
-Subject: [PATCH v3 4/4] ceph: check the caps of a closed file the MDS
- thinks we read sooner
+From: Maoyi Xie <maoyixie.tju@gmail.com>
+Date: Wed, 16 Dec 2026 10:29:19 +0800
+Subject: [PATCH] ALSA: firewire-motu: fix zero-size event cache for
+ MIDI-only sessions
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
-Content-Transfer-Encoding: 8bit
-Message-Id: <20261216-ceph-drop-stale-wanted-v3-4-326f3996b5af@clyso.com>
-References: <20261216-ceph-drop-stale-wanted-v3-0-326f3996b5af@clyso.com>
-In-Reply-To: <20261216-ceph-drop-stale-wanted-v3-0-326f3996b5af@clyso.com>
-To: Ilya Dryomov <idryomov@gmail.com>, Alex Markuze <amarkuze@redhat.com>, 
- Viacheslav Dubeyko <slava@dubeyko.com>
-Cc: ceph-devel@vger.kernel.org, linux-kernel@vger.kernel.org, 
- =?utf-8?q?PATRICK_B=C3=89GOU?= <patrick.begou@univ-grenoble-alpes.fr>, 
- Xiubo Li <xiubo.li@clyso.com>
+Content-Transfer-Encoding: 7bit
+Message-Id: <20261216-motu-midi-only-event-cache-v1-1-2e0d66e37a15@gmail.com>
+X-B4-Tracking: v=1; b=H4sIAH73IWsC/33MwQ7CIBCE4Vdp9uwmQLQHX8V4ADqVNRYMtI2m6
+ bsLevf4TybfRgVZUOjcbZSxSpEUa+hDRz7YeAPLUJuMMr02uucpzQtPMgin+HgzVsSZvfUBrGB
+ Oyhwd3OioAs+MUV5f/HL9dVncHX5uYns4W8Au2+hDm/7Y7Un7/gFJEY9lsAAAAA==
+X-Change-ID: 20261216-motu-midi-only-event-cache-0e25024bebfb
+To: Clemens Ladisch <clemens@ladisch.de>, 
+ Takashi Sakamoto <o-takashi@sakamocchi.jp>
+Cc: Takashi Iwai <tiwai@suse.com>, Maoyi Xie <maoyixie.tju@gmail.com>, 
+ Jaroslav Kysela <perex@perex.cz>, linux-sound@vger.kernel.org
 X-Mailer: b4 0.15.2
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1797386296; l=2893;
- i=xiubo.li@clyso.com; s=20260625; h=from:subject:message-id;
- bh=+fxzN0ivwwlR/gZ2chtBntXRP/ae7mW0Gwwmiz1fwR0=;
- b=Z0UEFT1hTqy1M1+WDraDjOqQgxwofe5BNUcZHW8+h89OdC5ZPrC9ykrif5i+5KrqsHQAJdMXv
- EJsbmNlftHbCJmTUycePy8S+cxmbUc/0Wh4STtqCdQDSIJh6m1lwl4q
-X-Developer-Key: i=xiubo.li@clyso.com; a=ed25519;
- pk=V3NGr0AgAopiUhaLY51ipBkLN5LlcLhjOEfLEq1RoZ8=
-X-Endpoint-Received: by B4 Relay for xiubo.li@clyso.com/20260625 with auth_id=840
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1797388159; l=2035;
+ i=maoyixie.tju@gmail.com; s=20261205; h=from:subject:message-id;
+ bh=KLY2LdWwje8qcZHBfoUNyyr63+t5lRKedv8wqTZLo5c=;
+ b=FzgI+tPyDM7DVtdQZRQ+33u+8ZEj0EgF1avPvhrrmVb9yC69xQvAfNkH5j0QPJW9qKT7jjTxK
+ VgKO40ny7ChDZcjPPMqllfVCRbhkGcB8UGe3YR+xPsiSS5I8WQAy5Wl
+X-Developer-Key: i=maoyixie.tju@gmail.com; a=ed25519;
+ pk=ydzJ0f1uQvj5L6EhJ06HNQgqdJc9AbK3VpVFt+TW8R8=
+X-Endpoint-Received: by B4 Relay for maoyixie.tju@gmail.com/20261205 with auth_id=1755
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-A file closed after reading is checked again at caps_wanted_delay_max
-only: the earlier check at caps_wanted_delay_min is for files that
-hold write caps.  Until then the MDS still has Fr in our 'wanted'
-mask, so if another client is writing the file, the filelock stays
-in MIX and that writer has no Fb for up to 60 s after a single "tail"
-of the file here.
+A MIDI-only open passes a buffer size of zero to
+snd_motu_stream_reserve_duplex(), so the event cache gets a size of
+zero. kzalloc_objs() returns ZERO_SIZE_PTR, which passes the NULL check.
 
-Queue a closed regular file for the check at caps_wanted_delay_min
-also when we hold no Fc and the MDS has Fr or a write cap in the
-'wanted' mask of one of its caps: the files for which "ceph: tell the
-MDS when a closed file no longer wants Fr or Fw" sends a message.
-The check then sends the one cap message that tells the MDS we no
-longer want them; it would send the same message at
-caps_wanted_delay_max anyway.  A file opened without asking the MDS
-(caps already issued) is not affected.
+cache_event_offsets() then writes through ZERO_SIZE_PTR and divides by
+zero on the first data block. The kernel oopses. This may be the freeze
+reported for the MIDI port of an UltraLite mk3.
 
-Same test as in that patch:
+Use the default buffer size of amdtp_domain_start() for the cache in
+that case. The domain still gets zero.
 
-  +--------------+---------------+----------------------------------+
-  |              | before "tail" | after "tail"                     |
-  | kernel       | ops/s         | ops/s                            |
-  +--------------+---------------+----------------------------------+
-  | before       | ~120,000      | ~85, as long as the test ran     |
-  | that patch   | ~120,000      | ~110,000, from 60 s after "tail" |
-  | this patch   | ~115,000      | ~120,000, from 10 s after "tail" |
-  +--------------+---------------+----------------------------------+
+Noticed during an LLM-assisted review of
+snd_motu_stream_reserve_duplex(). Reproduced in a userspace harness that
+opens only the MIDI port. Not tested on hardware.
 
-Reported-by: PATRICK BÉGOU <patrick.begou@univ-grenoble-alpes.fr>
-Link: https://tracker.ceph.com/issues/83627
-Signed-off-by: Xiubo Li <xiubo.li@clyso.com>
+Fixes: e50dfac81f73 ("ALSA: firewire-motu: cache event ticks in source packet header per data block")
+Cc: stable@vger.kernel.org
+Link: https://github.com/takaswie/linux-firewire-dkms/issues/66
+Co-developed-by: Kaixuan Li <kaixuan.li@ntu.edu.sg>
+Signed-off-by: Kaixuan Li <kaixuan.li@ntu.edu.sg>
+Signed-off-by: Maoyi Xie <maoyixie.tju@gmail.com>
 ---
- fs/ceph/caps.c | 16 +++++++++++++---
- 1 file changed, 13 insertions(+), 3 deletions(-)
+I used an LLM to help write the harness and this patch.
+---
+ sound/firewire/motu/motu-stream.c | 5 +++++
+ 1 file changed, 5 insertions(+)
 
-diff --git a/fs/ceph/caps.c b/fs/ceph/caps.c
-index 8ccfa5ac446c..db02e081ffd9 100644
---- a/fs/ceph/caps.c
-+++ b/fs/ceph/caps.c
-@@ -5599,10 +5599,20 @@ void ceph_put_fmode(struct ceph_inode_info *ci, int fmode, int count)
- 		 * the exclusive caps from us first when another client
- 		 * looks at the file, e.g. stats a file we just created.
- 		 * Check again after caps_wanted_delay_min instead.
-+		 *
-+		 * The same goes for a file the MDS still thinks we read:
-+		 * it keeps the filelock in MIX, and a writer on another
-+		 * client has no Fb, until ceph_check_caps() tells it we
-+		 * don't (see mds_wants_unused_file_caps()).
- 		 */
--		if (S_ISREG(ci->netfs.inode.i_mode) &&
--		    (__ceph_caps_issued(ci, NULL) & CEPH_CAP_ANY_WR))
--			__cap_delay_requeue_idle(mdsc, ci, jiffies);
-+		if (S_ISREG(ci->netfs.inode.i_mode)) {
-+			int issued = __ceph_caps_issued(ci, NULL);
-+			int mds_wanted = __ceph_caps_mds_wanted(ci, false);
+diff --git a/sound/firewire/motu/motu-stream.c b/sound/firewire/motu/motu-stream.c
+index a8e67d12ff2c..56b4dd62459b 100644
+--- a/sound/firewire/motu/motu-stream.c
++++ b/sound/firewire/motu/motu-stream.c
+@@ -185,6 +185,11 @@ int snd_motu_stream_reserve_duplex(struct snd_motu *motu, unsigned int rate,
+ 			return err;
+ 		}
+ 
++		// A MIDI substream gives no buffer size. Use the same default as
++		// amdtp_domain_start().
++		if (frames_per_buffer == 0)
++			frames_per_buffer = rate / 100 * 3;
 +
-+			if ((issued & CEPH_CAP_ANY_WR) ||
-+			    mds_wants_unused_file_caps(issued, mds_wanted, 0))
-+				__cap_delay_requeue_idle(mdsc, ci, jiffies);
-+		}
- 	}
- 	spin_unlock(&ci->i_ceph_lock);
- }
+ 		motu->cache.size = motu->tx_stream.syt_interval * frames_per_buffer;
+ 		motu->cache.event_offsets = kzalloc_objs(*motu->cache.event_offsets,
+ 							 motu->cache.size);
 
+---
+base-commit: e1e553fc1fb67532fe38c48aae9d80851b041b8a
+change-id: 20261216-motu-midi-only-event-cache-0e25024bebfb
+
+Best regards,
 -- 
-2.53.0
+Maoyi Xie <maoyixie.tju@gmail.com>
 
