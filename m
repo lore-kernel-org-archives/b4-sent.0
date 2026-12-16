@@ -1,121 +1,72 @@
-From: =?utf-8?q?Eren_=C3=96zen?= <erenozen@protonmail.com>
-Date: Wed, 16 Dec 2026 11:41:13 +0300
-Subject: [PATCH] drm/amd/display: Initialize DM IRQ lists before allocating
- workqueues
+From: Xiubo Li <xiubo.li@clyso.com>
+Subject: [PATCH 0/2] ceph: two MDS reconnect fixes
+Date: Wed, 16 Dec 2026 09:42:50 +0100
+Message-Id: <20261216-wip-mdsmap-reconnect-fixes-v1-0-5b3f8291a6af@clyso.com>
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
-Content-Transfer-Encoding: 8bit
-Message-Id: <20261216-dm-irq-init-lists-v1-1-1e12b2289278@protonmail.com>
-X-B4-Tracking: v=1; b=H4sIAAAAAAAA/x3M0QqCQBAF0F8Z7rMD7kKr7q9ED6ZTXbCtdiQE8
- d+DzgecHW6V5siyo9qXzldBltAIpsdY7qackQWxjSnEkHR+KutHWbjqQl9dU3ca7RqHoe8mNIJ
- 3tRu3/3m+HMcPOaXn2WMAAAA=
-X-Change-ID: 20261216-dm-irq-init-lists-675aeb29987c
-To: Harry Wentland <harry.wentland@amd.com>, Leo Li <sunpeng.li@amd.com>, 
- Rodrigo Siqueira <siqueira@igalia.com>, 
- Alex Deucher <alexander.deucher@amd.com>, 
- =?utf-8?q?Christian_K=C3=B6nig?= <christian.koenig@amd.com>, 
- David Airlie <airlied@gmail.com>, Simona Vetter <simona@ffwll.ch>, 
- Geoffrey McRae <geoffrey.mcrae@amd.com>
-Cc: amd-gfx@lists.freedesktop.org, dri-devel@lists.freedesktop.org, 
- linux-kernel@vger.kernel.org, stable@vger.kernel.org, 
- =?utf-8?q?Eren_=C3=96zen?= <erenozen@protonmail.com>
-X-Mailer: b4 0.14.3
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1797410475; l=3584;
- i=erenozen@protonmail.com; s=20261110; h=from:subject:message-id;
- bh=o20ckw2+rQnvxtuD+WuHzz+nAVwINJANfvPGlXmDXbU=;
- b=OLonKpNYiJIgrHvfO+y0uSfOqhxqG2opFuHqSYMNNSBKi/p81YerqexV9TxJnSoTmOHzYUv9d
- YhzPiJgX8htBSjpciWEHR17eYuQbb9Dyvo8CVlBoWYKIlCB4YpnFazx
-X-Developer-Key: i=erenozen@protonmail.com; a=ed25519;
- pk=tPAwfVmIbYF3QziJ3LcoTIZDU12BsjVK+EkAB9nN1gA=
-X-Endpoint-Received: by B4 Relay for erenozen@protonmail.com/20261110 with auth_id=1479
+Content-Transfer-Encoding: 7bit
+X-B4-Tracking: v=1; b=H4sIAAAAAAAC/z2N3U7DMAyFX6XKNUZJuqa0mhDvgXbhOC4N6k+Iu
+ wGa9u5kG3DnTz7nfGclnCOL6quzynyKEtelgHmoFI24vDHEUFhZbZ2xxsFnTDAHmTFBZlqXhWm
+ DIX6xgEEaNJoGn5BUGUiZb4/Sfz3cWY7+vRSui7+JzB/HYt3uMTWzCN6sfbX/lxKn8c8aoiTca
+ ATZcJrgVIOGoFvXDTZo8uaFpm9ZH2mdn68Kj8JQYI5bX9nWaMumro2ncg3e7gxTaDvdFdx5pxt
+ snAvqcLn8AE3a294bAQAA
+X-Change-ID: 20261216-wip-mdsmap-reconnect-fixes-1acf0a15a8ac
+To: Ilya Dryomov <idryomov@gmail.com>, Alex Markuze <amarkuze@redhat.com>, 
+ Viacheslav Dubeyko <slava@dubeyko.com>
+Cc: ceph-devel@vger.kernel.org, linux-kernel@vger.kernel.org, 
+ Xiubo Li <xiubo.li@clyso.com>
+X-Mailer: b4 0.15.2
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1797410582; l=1953;
+ i=xiubo.li@clyso.com; s=20260625; h=from:subject:message-id;
+ bh=fjmNuSo2thJFPlHfo0Gp3m5PWiArEEL0DQpAjpzT6sc=;
+ b=LTy/jUq9/Op95UGRx0t7FStJnwYThQi61R6eaWfz5AowpK6jsXapzhazVUT72BQklUH7+yU1U
+ QOH1+H1tyMiD5HLY6t+KuMpP/hFm9wHABdaCpROhE+V5oy4KEsgkmes
+X-Developer-Key: i=xiubo.li@clyso.com; a=ed25519;
+ pk=V3NGr0AgAopiUhaLY51ipBkLN5LlcLhjOEfLEq1RoZ8=
+X-Endpoint-Received: by B4 Relay for xiubo.li@clyso.com/20260625 with auth_id=840
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-amdgpu_dm_irq_init() allocates two workqueues and returns -ENOMEM if
-either allocation fails. Both returns happen before the
-irq_handler_list_low_tab[] and irq_handler_list_high_tab[] list heads
-are initialized.
+Two problems Alex found in the review of "ceph: don't block the monitor
+dispatch on s_mutex in check_new_map()" [1].  Both are there without
+that series as well (reproduced on the tree before it), but the fixes
+build on it: they use its per-session recovery work, its bits for an
+owed reconnect and ceph_con_dispatch_stale().  So this applies on top
+of v3 of that series.
 
-On that failure, amdgpu_dm_init() jumps to its error label, which calls
-amdgpu_dm_fini() and so amdgpu_dm_irq_fini(). That runs
-list_splice_init() on each list head. adev is zero-allocated, so the
-heads are still {NULL, NULL}. list_empty() returns false, and
-__list_splice() writes through the NULL list->next. The probe oopses in
-amdgpu_dm_irq_fini() with the IRQ table spinlock held instead of
-failing cleanly.
+Patch 1 retries an export target's reconnect until it is sent.  When
+building it failed, nothing retried it before the MDS gave up on the
+client and blocklisted it.
 
-This affects every ASIC that uses DC, since amdgpu_dm_irq_init() is the
-first thing in amdgpu_dm_init() that can fail. It needs a workqueue
-allocation failure during probe, e.g. from fault injection.
+Patch 2 makes the reconnect wait for a message of the old connection
+that is still being handled.  A reply could add caps from the old MDS
+daemon after the reconnect had reported the client's caps to the new
+one, which then didn't know them.
 
-Initialize the list heads before the first allocation so
-amdgpu_dm_irq_fini() sees empty lists on this path.
+Both were tested on a KASAN + lockdep kernel against a vstart cluster,
+with test-only delays and allocation failures; the results are in the
+patches.
 
-Fixes: 4a209ac67491 ("drm/amd/display: Use unbound workqueues for deferred DM work")
-Cc: stable@vger.kernel.org
-Signed-off-by: Eren Özen <erenozen@protonmail.com>
+[1] https://lore.kernel.org/ceph-devel/20261215134443.3658249-1-amarkuze@redhat.com/
+
+Signed-off-by: Xiubo Li <xiubo.li@clyso.com>
 ---
-I found this while going through the amdgpu_dm_init() error path with
-an AI coding assistant (Claude). It also helped me test the fix and
-draft the patch.
+Xiubo Li (2):
+      ceph: retry an export target's reconnect until it is sent
+      ceph: don't reconnect while a message of the old connection is handled
 
-Tested on amd-staging-drm-next e7b61e848adb. The W=1 build of
-amdgpu_dm_irq.o is clean, and the amdgpu_dm KUnit suite passes
-(1968/1968 on UML, with CONFIG_DEBUG_OBJECTS_WORK=y).
-
-To check the crash itself, I used a local hack (not part of this patch)
-that makes one of the two alloc_workqueue() calls return NULL and then
-calls amdgpu_dm_irq_fini(). Without the fix, both cases crash at
-amdgpu_dm_irq_fini+0xae on UML. With it, both pass. I haven't tried
-fault injection on real hardware.
-
-There's no KUnit test in the patch, since forcing alloc_workqueue() to
-fail needs a test-only hook in the driver. I can send one if you want
-it.
+ fs/ceph/mds_client.c | 176 ++++++++++++++++++++++++++++++++++++++++++---------
+ fs/ceph/mds_client.h |  29 ++++++++-
+ 2 files changed, 173 insertions(+), 32 deletions(-)
 ---
- drivers/gpu/drm/amd/display/amdgpu_dm/amdgpu_dm_irq.c | 17 +++++++++--------
- 1 file changed, 9 insertions(+), 8 deletions(-)
-
-diff --git a/drivers/gpu/drm/amd/display/amdgpu_dm/amdgpu_dm_irq.c b/drivers/gpu/drm/amd/display/amdgpu_dm/amdgpu_dm_irq.c
-index 58470dd5a074..77067fd6ccf5 100644
---- a/drivers/gpu/drm/amd/display/amdgpu_dm/amdgpu_dm_irq.c
-+++ b/drivers/gpu/drm/amd/display/amdgpu_dm/amdgpu_dm_irq.c
-@@ -400,6 +400,15 @@ int amdgpu_dm_irq_init(struct amdgpu_device *adev)
- 	spin_lock_init(&adev->dm.irq_handler_list_table_lock);
- 	spin_lock_init(&adev->dm.irq_reg_lock);
- 
-+	/* amdgpu_dm_init() calls amdgpu_dm_irq_fini() even if this fails */
-+	for (src = 0; src < DAL_IRQ_SOURCES_NUMBER; src++) {
-+		/* low context handler list init */
-+		lh = &adev->dm.irq_handler_list_low_tab[src];
-+		INIT_LIST_HEAD(lh);
-+		/* high context handler init */
-+		INIT_LIST_HEAD(&adev->dm.irq_handler_list_high_tab[src]);
-+	}
-+
- 	adev->dm.irq_wq = alloc_workqueue("amdgpu_dm_irq",
- 		WQ_UNBOUND | WQ_HIGHPRI, 0);
- 
-@@ -415,14 +424,6 @@ int amdgpu_dm_irq_init(struct amdgpu_device *adev)
- 		return -ENOMEM;
- 	}
- 
--	for (src = 0; src < DAL_IRQ_SOURCES_NUMBER; src++) {
--		/* low context handler list init */
--		lh = &adev->dm.irq_handler_list_low_tab[src];
--		INIT_LIST_HEAD(lh);
--		/* high context handler init */
--		INIT_LIST_HEAD(&adev->dm.irq_handler_list_high_tab[src]);
--	}
--
- 	return 0;
- }
- EXPORT_IF_KUNIT(amdgpu_dm_irq_init);
-
----
-base-commit: e7b61e848adbfe70a19a9505852d853cd9c8ffde
-change-id: 20261216-dm-irq-init-lists-675aeb29987c
+base-commit: 27102e1331bc102fb241ecd79091024b605a566d
+change-id: 20261216-wip-mdsmap-reconnect-fixes-1acf0a15a8ac
+prerequisite-message-id: <20261216-ceph-mdsmap-dispatch-stall-v3-0-d0769f2d0cb1@clyso.com>
+prerequisite-patch-id: 7f76efd92758618bfef06eb64afb10b5a132c1b1
+prerequisite-patch-id: c3fad466a7a1c41ae5bde42cd863c32c95e5c593
+prerequisite-patch-id: 7394aa796be15ae3ba1f3b5e80dba18f79d1e7ea
+prerequisite-patch-id: 58f43125552fe844f74ce9d4d64a9b0a8054c007
 
 Best regards,
--- 
-Eren Özen <erenozen@protonmail.com>
+--  
+Xiubo Li <xiubo.li@clyso.com>
 
