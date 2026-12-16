@@ -1,11 +1,11 @@
 From: Lorenzo Golluscio <gollusciolorenzo@gmail.com>
-Date: Wed, 16 Dec 2026 16:52:59 +0100
-Subject: [PATCH v2 1/2] mach-snapdragon: fix PIE
- LNX_KRNL_IMG_TEXT_OFFSET_BASE default
+Date: Wed, 16 Dec 2026 16:53:00 +0100
+Subject: [PATCH v2 2/2] button: qcom-pmic: resolve linux,code labels during
+ bind
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261216-qcom-pie-button-fixes-v2-1-3bbe9669c42e@gmail.com>
+Message-Id: <20261216-qcom-pie-button-fixes-v2-2-3bbe9669c42e@gmail.com>
 References: <20261216-qcom-pie-button-fixes-v2-0-3bbe9669c42e@gmail.com>
 In-Reply-To: <20261216-qcom-pie-button-fixes-v2-0-3bbe9669c42e@gmail.com>
 To: Sumit Garg <sumit.garg@kernel.org>, u-boot-qcom@groups.io, 
@@ -16,43 +16,73 @@ Cc: Tom Rini <trini@konsulko.com>,
  Neil Armstrong <neil.armstrong@linaro.org>, 
  Lorenzo Golluscio <gollusciolorenzo@gmail.com>
 X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1797436379; l=1056;
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1797436379; l=1976;
  i=gollusciolorenzo@gmail.com; s=default; h=from:subject:message-id;
- bh=UQR7SeYuz54d1sPKyzqAOMKgr7K1+oKMyWA4EA2wubE=;
- b=t0tqldCs+8asUBTHpuL7pz+WwOKknZv0/hyi2kQE5NMZ1KIpv37kosBCMqmaz50mOvjq8r9Qh
- Ai3AZQovrRzBVKa+0rHFHURNZIKJgQ619bKfpFffDWOw3HTxt0wjj8b
+ bh=XzM7jT+6j4LZdtrIF6FFIHaALJuxfFmMq5ncsyF0Txw=;
+ b=T5Nhc9VyjPQ8aG5UXQtsi4T+wz3mezLidMN28iaD9lFkh5RtqmlxBa8RUqz1bD4a+v1gi6Egs
+ QUuO2tsb/oTBX/OpwNfK0vuFefzH3radG+TVX/RjcEZ+ch1vgewUZk+
 X-Developer-Key: i=gollusciolorenzo@gmail.com; a=ed25519;
  pk=vjvEHm9EM/iCs/65F4jmg3XrFaZZvYGvZQRkjy5izFE=
 X-Endpoint-Received: by B4 Relay for gollusciolorenzo@gmail.com/default with auth_id=1767
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-qcom_defconfig enables CONFIG_POSITION_INDEPENDENT, which sets
-CONFIG_TEXT_BASE to 0x0. Because LNX_KRNL_IMG_TEXT_OFFSET_BASE still
-defaults to 0x80000000 on ARCH_SNAPDRAGON, TEXT_OFFSET in the ARM64
-Image header (CONFIG_TEXT_BASE - CONFIG_LNX_KRNL_IMG_TEXT_OFFSET_BASE)
-underflows to 0xffffffff80000000.
+button_qcom_pmic_bind() sets uc_plat->label from btn_data->label,
+which defaults to "Volume Down" for resin nodes. qcom_pwrkey_probe()
+updates the label from the node's linux,code property, but
+button_get_by_label() matches uc_plat->label before probing the device.
 
-Default LNX_KRNL_IMG_TEXT_OFFSET_BASE to TEXT_BASE when
-POSITION_INDEPENDENT is enabled so the Image header emits
-text_offset=0x0 while non-PIE Snapdragon boards keep 0x80000000.
+On boards where resin is wired to KEY_VOLUMEUP, button_get_by_label()
+cannot find "Volume Up" until the device has already been probed.
+Move the linux,code label resolution into button_qcom_pmic_bind() so
+Volume Up and Volume Down labels are accurate before probe, and keep
+only the key code conversion in qcom_pwrkey_probe().
 
 Signed-off-by: Lorenzo Golluscio <gollusciolorenzo@gmail.com>
 ---
- arch/arm/mach-snapdragon/Kconfig | 1 +
- 1 file changed, 1 insertion(+)
+ drivers/button/button-qcom-pmic.c | 13 +++++++++++--
+ 1 file changed, 11 insertions(+), 2 deletions(-)
 
-diff --git a/arch/arm/mach-snapdragon/Kconfig b/arch/arm/mach-snapdragon/Kconfig
-index 2c182c7b..595e52c8 100644
---- a/arch/arm/mach-snapdragon/Kconfig
-+++ b/arch/arm/mach-snapdragon/Kconfig
-@@ -24,6 +24,7 @@ config SYS_MALLOC_LEN
- 	default 0x800000
+diff --git a/drivers/button/button-qcom-pmic.c b/drivers/button/button-qcom-pmic.c
+index b823490d..2fa75c62 100644
+--- a/drivers/button/button-qcom-pmic.c
++++ b/drivers/button/button-qcom-pmic.c
+@@ -149,11 +149,9 @@ static int qcom_pwrkey_probe(struct udevice *dev)
+ 		switch (priv->code) {
+ 		case KEY_VOLUMEDOWN:
+ 			priv->code = KEY_DOWN;
+-			uc_plat->label = "Volume Down";
+ 			break;
+ 		case KEY_VOLUMEUP:
+ 			priv->code = KEY_UP;
+-			uc_plat->label = "Volume Up";
+ 			break;
+ 		}
+ 	}
+@@ -184,6 +182,7 @@ static int button_qcom_pmic_bind(struct udevice *parent)
+ 		const struct qcom_pmic_btn_data *btn_data;
+ 		struct button_uc_plat *uc_plat;
+ 		const char *label;
++		u32 code;
  
- config LNX_KRNL_IMG_TEXT_OFFSET_BASE
-+	default TEXT_BASE if POSITION_INDEPENDENT
- 	default 0x80000000
+ 		if (!ofnode_is_enabled(node))
+ 			continue;
+@@ -205,6 +204,16 @@ static int button_qcom_pmic_bind(struct udevice *parent)
+ 		}
+ 		uc_plat = dev_get_uclass_plat(dev);
+ 		uc_plat->label = btn_data->label;
++		if (!ofnode_read_u32(node, "linux,code", &code)) {
++			switch (code) {
++			case KEY_VOLUMEDOWN:
++				uc_plat->label = "Volume Down";
++				break;
++			case KEY_VOLUMEUP:
++				uc_plat->label = "Volume Up";
++				break;
++			}
++		}
+ 	}
  
- config SPL_SHARES_INIT_SP_ADDR
+ 	return 0;
 
 -- 
 2.56.1
