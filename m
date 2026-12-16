@@ -1,136 +1,88 @@
-From: Bin Luo <luob87709@gmail.com>
-To: "James E.J. Bottomley" <James.Bottomley@HansenPartnership.com>, 
- "Martin K. Petersen" <mkp@kernel.org>
-Cc: Douglas Gilbert <dgilbert@interlog.com>, linux-scsi@vger.kernel.org, 
- linux-kernel@vger.kernel.org, stable@vger.kernel.org
-Subject: [PATCH] scsi: scsi_debug: Fix UAF in target fail_reset debugfs
-Date: Wed, 16 Dec 2026 14:45:15 +0800
-Message-ID: <20261216064515.380-1-luob87709@gmail.com>
-Content-Type: text/plain; charset="utf-8"
-Content-Transfer-Encoding: 8bit
+From: Anh Nguyen Hoang <anhnh.4work@gmail.com>
+Date: Wed, 16 Dec 2026 14:11:10 +0700
+Subject: [PATCH] media: stm32: dcmi: Clear prepared flag in buf_cleanup
 MIME-Version: 1.0
+Content-Type: text/plain; charset="utf-8"
+Content-Transfer-Encoding: 7bit
+Message-Id: <20261216-kbug-l2557-v1-1-33002bef6db6@gmail.com>
+X-B4-Tracking: v=1; b=H4sIAI05ImsC/6tWKk4tykwtVrJSqFYqSi3LLM7MzwNyDHUUlJIzE
+ vPSU3UzU4B8JSMDIzNDI0Mz3eyk0nTdHCNTU3PdxGRjcxMTixSzFHMjJaCGgqLUtMwKsGHRsRB
+ +cWlSVmpyCcgEpdpaAFXBbZ5uAAAA
+X-Change-ID: 20261216-kbug-l2557-ac37448d6d72
+To: Hugues Fruchet <hugues.fruchet@foss.st.com>, 
+ Alain Volmat <alain.volmat@foss.st.com>, 
+ Mauro Carvalho Chehab <mchehab@kernel.org>
+Cc: Sakari Ailus <sakari.ailus@linux.intel.com>, 
+ Maxime Coquelin <mcoquelin.stm32@gmail.com>, 
+ Alexandre Torgue <alexandre.torgue@foss.st.com>, 
+ linux-media@vger.kernel.org, linux-stm32@st-md-mailman.stormreply.com, 
+ linux-arm-kernel@lists.infradead.org, linux-kernel@vger.kernel.org, 
+ stable@vger.kernel.org, Anh Nguyen Hoang <anhnh.4work@gmail.com>
 X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1797403515; l=4300;
- i=luob87709@gmail.com; h=from:subject:message-id;
- bh=i4G2vMh5E2AFozzBcIm/46a/6OkuoglKwN76nCoTG0g=;
- b=n06Fr3UtIcJkVZ+dIztKx73VCmZ/B+UP5jwmYdn6p2s+ReaGROzcOeXs+EAl7fBkaLNdGpm9E
- HGieguPloB3AMBgD+fYvrOhjTBWgr3pr4wXSyLrvRrfVO/PdrbVKGxi
-X-Developer-Key: i=luob87709@gmail.com; a=ed25519;
- pk=qac/JyfPpjPD91IsbcZY5AvHG2LdM5meIPeVzh4kuN0=
-X-Endpoint-Received: by B4 Relay for luob87709@gmail.com/default with auth_id=1739
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1797405070; l=2358;
+ i=anhnh.4work@gmail.com; s=20261210; h=from:subject:message-id;
+ bh=4ISRHt6jzY9BvSk3Ug/PVZnGGeguMe9/tFse0STI+8Q=;
+ b=CBE+AThXSLP+Q5M8j9mp12YBfsQB2pI9szT9lryC+28xHsRReNAhOv5Av3kOgkXhKhWmrD4lx
+ Jye01NdfTM7DXDDRJ0GOAS82aUGl2U1uWuIR9bN4rpr1mv+irIqCVj6
+X-Developer-Key: i=anhnh.4work@gmail.com; a=ed25519;
+ pk=qep3A1lIz9kbrRbJzMKJBUqwrN9O7QoQUSno6aVko3g=
+X-Endpoint-Received: by B4 Relay for anhnh.4work@gmail.com/20261210 with auth_id=1820
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-From: Bin Luo <luob87709@gmail.com>
+dcmi_buf_cleanup() frees the DMA descriptors and sg tables of a buffer
+but leaves buf->prepared set. When a DMABUF buffer is queued again with
+a different dmabuf, vb2 calls buf_cleanup and then buf_prepare on the
+same buffer, and dcmi_buf_prepare() skips the rebuild. The freed
+descriptors are then submitted, causing a use-after-free, and the
+capture is still written to the address of the previous dmabuf. The
+descriptors are freed a second time when the buffer is released.
 
-sdebug_target_alloc() creates the per-target debugfs file "fail_reset"
-with starget stored in inode->i_private, and both
-sdebug_target_reset_fail_show() and sdebug_target_reset_fail_write()
-dereference starget->hostdata to locate targetip.
+Clear buf->prepared in dcmi_buf_cleanup().
 
-When a SCSI target is torn down, scsi_target_destroy() calls
-sdebug_target_destroy() under shost->host_lock.  Because debugfs_remove()
-may sleep, sdebug_target_destroy() schedules sdebug_tartget_cleanup_async()
-on sdebug_async_domain and returns immediately.  scsi_target_destroy() then
-releases host_lock and calls put_device(&starget->dev), freeing starget in
-scsi_target_dev_release() before sdebug_tartget_cleanup_async() removes the
-debugfs entry.
+Not tested on STM32 hardware. Tested under KASAN in a KVM guest with
+models of the DCMI registers, the DMA engine (built on virt-dma, like
+stm32-dma) and the sensor. On the unpatched kernel, queueing a buffer
+with a different dmabuf gives a slab-use-after-free in
+dcmi_start_capture(), then an oops in vchan_tx_submit() on the poisoned
+list node or, with CONFIG_DEBUG_LIST, a list_del corruption warning and
+the next frame written to the old dmabuf. On the patched kernel every
+frame lands in the dmabuf that was queued and KASAN reports nothing.
 
-Concurrent reads or writes on
-/sys/kernel/debug/scsi_debug/target*/fail_reset in that window pass
-debugfs_file_get() and dereference the freed starget:
+Found by a static analysis tool.
 
-  BUG: KASAN: slab-use-after-free in sdebug_target_reset_fail_write+0xb1/0xd0
-  Read of size 8 at addr ffff88800f073508 by task scsi_debug_uaf_/95
-   sdebug_target_reset_fail_write+0xb1/0xd0
-   full_proxy_write+0x107/0x170
-   vfs_write+0x212/0x1040
-  Allocated by task 94:
-   scsi_alloc_target+0x110/0xa40
-  Freed by task 94:
-   scsi_target_dev_release+0x31/0x50
-   scsi_forget_host+0x3d/0x170
-   scsi_remove_host+0xcc/0x2a0
-
-Pass targetip directly as inode->i_private instead of starget, and use
-READ_ONCE()/WRITE_ONCE() for targetip->reset_fail.  Because
-sdebug_tartget_cleanup_async() removes targetip->debugfs_entry via
-debugfs_remove() before kfree(targetip), debugfs waits for all active
-fail_reset readers and writers to finish before targetip is freed, and
-the debugfs handlers no longer dereference starget.
-
-Fixes: f084fe52c640 ("scsi: scsi_debug: Add debugfs interface to fail target reset")
+Fixes: 9b6f6208f40d ("media: stm32: dcmi: only create dma descriptor once at buf_prepare")
 Cc: stable@vger.kernel.org
-Signed-off-by: Bin Luo <luob87709@gmail.com>
+Signed-off-by: Anh Nguyen Hoang <anhnh.4work@gmail.com>
 ---
- drivers/scsi/scsi_debug.c | 30 +++++++++++++-----------------
- 1 file changed, 13 insertions(+), 17 deletions(-)
+This patch was drafted with AI assistance (Claude, claude-fable-5-2).
 
-diff --git a/drivers/scsi/scsi_debug.c b/drivers/scsi/scsi_debug.c
-index c5c4312..1a65cee 100644
---- a/drivers/scsi/scsi_debug.c
-+++ b/drivers/scsi/scsi_debug.c
-@@ -1257,12 +1257,9 @@ static const struct file_operations sdebug_corrupt_fops = {
- 
- static int sdebug_target_reset_fail_show(struct seq_file *m, void *p)
- {
--	struct scsi_target *starget = (struct scsi_target *)m->private;
--	struct sdebug_target_info *targetip =
--		(struct sdebug_target_info *)starget->hostdata;
-+	struct sdebug_target_info *targetip = m->private;
- 
--	if (targetip)
--		seq_printf(m, "%c\n", targetip->reset_fail ? 'Y' : 'N');
-+	seq_printf(m, "%c\n", READ_ONCE(targetip->reset_fail) ? 'Y' : 'N');
- 
- 	return 0;
- }
-@@ -1275,17 +1272,16 @@ static int sdebug_target_reset_fail_open(struct inode *inode, struct file *file)
- static ssize_t sdebug_target_reset_fail_write(struct file *file,
- 		const char __user *ubuf, size_t count, loff_t *ppos)
- {
-+	struct sdebug_target_info *targetip = file->f_inode->i_private;
-+	bool val;
- 	int ret;
--	struct scsi_target *starget =
--		(struct scsi_target *)file->f_inode->i_private;
--	struct sdebug_target_info *targetip =
--		(struct sdebug_target_info *)starget->hostdata;
- 
--	if (targetip) {
--		ret = kstrtobool_from_user(ubuf, count, &targetip->reset_fail);
--		return ret < 0 ? ret : count;
--	}
--	return -ENODEV;
-+	ret = kstrtobool_from_user(ubuf, count, &val);
-+	if (ret < 0)
-+		return ret;
+Testing:
+- Compile-tested on x86_64 (allmodconfig, W=1):
+  drivers/media/platform/st/stm32/stm32-dcmi.o; no new warnings.
+- checkpatch.pl --strict: no errors or warnings.
+---
+ drivers/media/platform/st/stm32/stm32-dcmi.c | 2 ++
+ 1 file changed, 2 insertions(+)
+
+diff --git a/drivers/media/platform/st/stm32/stm32-dcmi.c b/drivers/media/platform/st/stm32/stm32-dcmi.c
+index 3d774cb4907b..3e1de0a34425 100644
+--- a/drivers/media/platform/st/stm32/stm32-dcmi.c
++++ b/drivers/media/platform/st/stm32/stm32-dcmi.c
+@@ -647,6 +647,8 @@ static void dcmi_buf_cleanup(struct vb2_buffer *vb)
+ 		dev_err(dcmi->dev, "%s: Failed to free the mdma descriptor (0x%x)\n",
+ 			__func__, ret);
+ 	sg_free_table(&buf->sgt);
 +
-+	WRITE_ONCE(targetip->reset_fail, val);
-+	return count;
++	buf->prepared = false;
  }
  
- static const struct file_operations sdebug_target_reset_fail_fops = {
-@@ -1308,8 +1304,8 @@ static int sdebug_target_alloc(struct scsi_target *starget)
- 	targetip->debugfs_entry = debugfs_create_dir(dev_name(&starget->dev),
- 				sdebug_debugfs_root);
- 
--	debugfs_create_file("fail_reset", 0600, targetip->debugfs_entry, starget,
--				&sdebug_target_reset_fail_fops);
-+	debugfs_create_file("fail_reset", 0600, targetip->debugfs_entry,
-+			    targetip, &sdebug_target_reset_fail_fops);
- 
- 	starget->hostdata = targetip;
- 
-@@ -7295,7 +7291,7 @@ static int sdebug_fail_target_reset(struct scsi_cmnd *cmnd)
- 		(struct sdebug_target_info *)starget->hostdata;
- 
- 	if (targetip)
--		return targetip->reset_fail;
-+		return READ_ONCE(targetip->reset_fail);
- 
- 	return 0;
- }
--- 
-2.43.0
+ static void dcmi_buf_queue(struct vb2_buffer *vb)
 
+---
+base-commit: 870d766e75582759e2cb3d214a4c39aad4b031ea
+change-id: 20261216-kbug-l2557-ac37448d6d72
+
+Best regards,
+--  
+Anh Nguyen Hoang <anhnh.4work@gmail.com>
 
