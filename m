@@ -1,16 +1,13 @@
 From: Lorenzo Golluscio <gollusciolorenzo@gmail.com>
-Subject: [PATCH v2 0/2] mach-snapdragon: Fix PIE text_offset underflow and
- PMIC button bind labels
-Date: Wed, 16 Dec 2026 16:52:58 +0100
-Message-Id: <20261216-qcom-pie-button-fixes-v2-0-3bbe9669c42e@gmail.com>
+Date: Wed, 16 Dec 2026 16:52:59 +0100
+Subject: [PATCH v2 1/2] mach-snapdragon: fix PIE
+ LNX_KRNL_IMG_TEXT_OFFSET_BASE default
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-X-B4-Tracking: v=1; b=H4sIANqzImsC/4WNQQ6CMBBFr0Jm7Zi2WIiuvIdhQcsIY4RiW4iGc
- HcLHsDly3///wUCeaYAl2wBTzMHdkMCdcjAdvXQEnKTGJRQhVSiwJd1PY5MaKYY3YB3flNAKU6
- 5LK3Uha4hdUdPe5Cqt+rHYTIPsnEb24yOQ3T+sx/PcvP+fcwSBRqRG6F1k5dndW37mp/HJEO1r
- usXGhSXu8wAAAA=
-X-Change-ID: 20261206-qcom-pie-button-fixes-104317c1565a
+Message-Id: <20261216-qcom-pie-button-fixes-v2-1-3bbe9669c42e@gmail.com>
+References: <20261216-qcom-pie-button-fixes-v2-0-3bbe9669c42e@gmail.com>
+In-Reply-To: <20261216-qcom-pie-button-fixes-v2-0-3bbe9669c42e@gmail.com>
 To: Sumit Garg <sumit.garg@kernel.org>, u-boot-qcom@groups.io, 
  u-boot@lists.u-boot-project.org
 Cc: Tom Rini <trini@konsulko.com>, 
@@ -19,48 +16,44 @@ Cc: Tom Rini <trini@konsulko.com>,
  Neil Armstrong <neil.armstrong@linaro.org>, 
  Lorenzo Golluscio <gollusciolorenzo@gmail.com>
 X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1797436379; l=1424;
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1797436379; l=1056;
  i=gollusciolorenzo@gmail.com; s=default; h=from:subject:message-id;
- bh=H3VIRT+dXlTC6MWKRqxs+fwmj8ffUiMYgGD1lvfn+o8=;
- b=xKxsBl3LlMcGoKsB3oKE1OvemVd+GqjouN3E17p2IrIFg/HweyFz7gPRokySYhyHdF7XjRL++
- TFtQCbprrmUBQ9nce3/cPJfgT3Er1rHfacL6a2vNS3j0AYUhXFd6hK4
+ bh=UQR7SeYuz54d1sPKyzqAOMKgr7K1+oKMyWA4EA2wubE=;
+ b=t0tqldCs+8asUBTHpuL7pz+WwOKknZv0/hyi2kQE5NMZ1KIpv37kosBCMqmaz50mOvjq8r9Qh
+ Ai3AZQovrRzBVKa+0rHFHURNZIKJgQ619bKfpFffDWOw3HTxt0wjj8b
 X-Developer-Key: i=gollusciolorenzo@gmail.com; a=ed25519;
  pk=vjvEHm9EM/iCs/65F4jmg3XrFaZZvYGvZQRkjy5izFE=
 X-Endpoint-Received: by B4 Relay for gollusciolorenzo@gmail.com/default with auth_id=1767
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-Fix two small issues for Qualcomm Snapdragon boards using qcom_defconfig,
-tested on Qualcomm SM8750 (OnePlus Pad 3): default
-LNX_KRNL_IMG_TEXT_OFFSET_BASE to TEXT_BASE when POSITION_INDEPENDENT is
-enabled so the ARM64 Image header emits text_offset=0x0 instead of
-underflowing to 0xffffffff80000000, and move linux,code label resolution
-into button_qcom_pmic_bind() so button_get_by_label() matches before
-probe.
+qcom_defconfig enables CONFIG_POSITION_INDEPENDENT, which sets
+CONFIG_TEXT_BASE to 0x0. Because LNX_KRNL_IMG_TEXT_OFFSET_BASE still
+defaults to 0x80000000 on ARCH_SNAPDRAGON, TEXT_OFFSET in the ARM64
+Image header (CONFIG_TEXT_BASE - CONFIG_LNX_KRNL_IMG_TEXT_OFFSET_BASE)
+underflows to 0xffffffff80000000.
 
-AI assistance was used during the initial audit and patch prep; all
-changes and tests were reviewed and verified manually.
-
-Changes in v2:
-- Patch 1: use the "mach-snapdragon:" subject prefix (Sumit Garg).
-- Patch 2: drop the redundant uc_plat->label updates from
-  qcom_pwrkey_probe() (Sumit Garg).
-- Rebased onto u-boot/next.
-- Link to v1: https://patch.msgid.link/20261206-qcom-pie-button-fixes-v1-0-b03b055d3792@gmail.com
+Default LNX_KRNL_IMG_TEXT_OFFSET_BASE to TEXT_BASE when
+POSITION_INDEPENDENT is enabled so the Image header emits
+text_offset=0x0 while non-PIE Snapdragon boards keep 0x80000000.
 
 Signed-off-by: Lorenzo Golluscio <gollusciolorenzo@gmail.com>
 ---
-Lorenzo Golluscio (2):
-      mach-snapdragon: fix PIE LNX_KRNL_IMG_TEXT_OFFSET_BASE default
-      button: qcom-pmic: resolve linux,code labels during bind
+ arch/arm/mach-snapdragon/Kconfig | 1 +
+ 1 file changed, 1 insertion(+)
 
- arch/arm/mach-snapdragon/Kconfig  |  1 +
- drivers/button/button-qcom-pmic.c | 13 +++++++++++--
- 2 files changed, 12 insertions(+), 2 deletions(-)
----
-base-commit: 6851b31c76c8ba6ff148f59bf53ce1642ef95987
-change-id: 20261206-qcom-pie-button-fixes-104317c1565a
+diff --git a/arch/arm/mach-snapdragon/Kconfig b/arch/arm/mach-snapdragon/Kconfig
+index 2c182c7b..595e52c8 100644
+--- a/arch/arm/mach-snapdragon/Kconfig
++++ b/arch/arm/mach-snapdragon/Kconfig
+@@ -24,6 +24,7 @@ config SYS_MALLOC_LEN
+ 	default 0x800000
+ 
+ config LNX_KRNL_IMG_TEXT_OFFSET_BASE
++	default TEXT_BASE if POSITION_INDEPENDENT
+ 	default 0x80000000
+ 
+ config SPL_SHARES_INIT_SP_ADDR
 
-Best regards,
---  
-Lorenzo Golluscio <gollusciolorenzo@gmail.com>
+-- 
+2.56.1
 
