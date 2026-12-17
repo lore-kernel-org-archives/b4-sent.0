@@ -1,93 +1,89 @@
-From: Miao Tianzhong <3514767322@qq.com>
-Date: Thu, 17 Dec 2026 23:11:16 +0800
-Subject: [PATCH v3 6/6] hwmon: (ds1621) add device tree support
+From: Alexandre Rapaille <arapaille@atlr-engineering.com>
+Date: Thu, 17 Dec 2026 16:14:35 +0100
+Subject: [PATCH v2] mmc: sdhci-msm: resume the controller before removing
+ the host
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261217-ds1621-v1-v3-6-f56f685d27f4@qq.com>
-References: <20261217-ds1621-v1-v3-0-f56f685d27f4@qq.com>
-In-Reply-To: <20261217-ds1621-v1-v3-0-f56f685d27f4@qq.com>
-To: Guenter Roeck <linux@roeck-us.net>
-Cc: linux-hwmon@vger.kernel.org, devicetree@vger.kernel.org, 
- Rob Herring <robh@kernel.org>, Krzysztof Kozlowski <krzk+dt@kernel.org>, 
- Conor Dooley <conor+dt@kernel.org>, Miao Tianzhong <3514767322@qq.com>
-X-Mailer: b4 0.15.2
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1797520272; l=2130;
- i=3514767322@qq.com; s=default; h=from:subject:message-id;
- bh=8NZJEPH1/fGVLisn7Bx41ADeG40J4WEq7ngTuMTjd3Y=;
- b=XEArIaJBeir9uyVOHVXlJB3SUkDcR4eRR+n8fo90FxODd5Yaojwn+O6XECUbv24ScQbIDUWbo
- CZPJRezO707AU/r7rT0bE+QS0Kh24GmV2E+Flu19OSRup7/mwIIpyGb
-X-Developer-Key: i=3514767322@qq.com; a=ed25519;
- pk=VaXiL+9MRiErF9XrJB+1t1IDrfFIVne11twJP7ImNgY=
-X-Endpoint-Received: by B4 Relay for 3514767322@qq.com/default with auth_id=1791
+Message-Id: <20261217-sdhci-msm-remove-rpm-v2-1-518fcda59245@atlr-engineering.com>
+X-B4-Tracking: v=1; b=H4sIAFr8I2sC/22PQQ6CMBBFr2K6dgytUNCV9zAsSjtADW1Ji42Gc
+ HdbjDuXb/L/y5+VBPQaA7keVuIx6qCdTcCOByJHYQcErRITVjBOGa0gqFFqMMGAR+Migp8NNGd
+ eU46yxEaSVJ099vq1a+/tl8Oze6BcsisnOhEQOi+sHPOpn1kyw8QoTE6onBh1WJx/78sizabfC
+ P5/RKRAoapVU/BLVZeivIll8oB20BbTl3Y4SWdIu23bB6/m4IL3AAAA
+X-Change-ID: 20261215-sdhci-msm-remove-rpm-836716ec4e8c
+To: Adrian Hunter <adrian.hunter@intel.com>, Ulf Hansson <ulfh@kernel.org>
+Cc: Pramod Gurav <pramod.gurav@linaro.org>, 
+ Georgi Djakov <djakov@kernel.org>, 
+ Konrad Dybcio <konrad.dybcio@oss.qualcomm.com>, linux-mmc@vger.kernel.org, 
+ linux-arm-msm@vger.kernel.org, stable@vger.kernel.org, 
+ Alexandre Rapaille <arapaille@atlr-engineering.com>
+X-Mailer: b4 0.16.0
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1797520474; l=2427;
+ i=arapaille@atlr-engineering.com; s=20261118; h=from:subject:message-id;
+ bh=wUB12oKMh4ntNcj8oOtVA5kMjNoGJb0QkCqoB4/wzhw=;
+ b=JpgKY2/AZwOVI5pFQmriZdqxLKoKdYifatBmsip0lAHQSVLJgMg6F0+JGIuewJkT2tsgMxOif
+ VFx4kQY3XRWAI8RZjfFg6MNfncRPxK3xUMGGMaDmznWHfwdpu2ytcza
+X-Developer-Key: i=arapaille@atlr-engineering.com; a=ed25519;
+ pk=xskH/sIiNU/aZCeGeBB1TK/AuiG3MXlX0m2wMlbMl08=
+X-Endpoint-Received: by B4 Relay for arapaille@atlr-engineering.com/20261118 with auth_id=1560
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-Add an of_match_table for the supported chips and use the chip type as
-the hwmon name, matching the other instantiation methods.
+The driver core drops its runtime PM reference before ->remove(), so an
+idle host can be suspended, clocks off, when sdhci_msm_remove() reads
+SDHCI_INT_STATUS and resets the controller. On msm8974 this unclocked
+access warm-resets the SoC.
 
-Signed-off-by: Miao Tianzhong <3514767322@qq.com>
+Take the runtime PM reference first. If the resume fails, treat the host
+as dead so that neither the read nor the reset touches it.
+
+Fixes: 67e6db113c90 ("mmc: sdhci-msm: Add pm_runtime and system PM support")
+Cc: stable@vger.kernel.org
+Signed-off-by: Alexandre Rapaille <arapaille@atlr-engineering.com>
 ---
- drivers/hwmon/ds1621.c | 22 +++++++++++++++++++++-
- 1 file changed, 21 insertions(+), 1 deletion(-)
+Tested on a Fairphone 2 (msm8974) with next-20261127, whose sdhci-msm.c
+is identical to next-20261214. The test unbinds and rebinds the driver
+of the empty, polled SD slot every 0.5 s: without the patch the board
+reset within 5 s in 3 runs out of 3; with v1, 3 runs of 10 minutes
+(1574 cycles) completed with no reset and no warning. v2 passed the same
+test: 2 runs of 10 minutes (1033 cycles), no reset.
+---
+Changes in v2:
+- Skip the register read when pm_runtime_get_sync() fails (Konrad).
+  sdhci_remove_host() still writes a few interrupt-enable registers on
+  a dead host; that path is best effort.
+- Link to v1: https://patch.msgid.link/20261216-sdhci-msm-remove-rpm-v1-1-57d8069574a4@atlr-engineering.com
+---
+ drivers/mmc/host/sdhci-msm.c | 8 +++++---
+ 1 file changed, 5 insertions(+), 3 deletions(-)
 
-diff --git a/drivers/hwmon/ds1621.c b/drivers/hwmon/ds1621.c
-index cc706d5825ad..1b2998283903 100644
---- a/drivers/hwmon/ds1621.c
-+++ b/drivers/hwmon/ds1621.c
-@@ -27,12 +27,21 @@
- #include <linux/i2c.h>
- #include <linux/init.h>
- #include <linux/kernel.h>
-+#include <linux/of.h>
- #include <linux/regmap.h>
- #include <linux/slab.h>
+diff --git a/drivers/mmc/host/sdhci-msm.c b/drivers/mmc/host/sdhci-msm.c
+index 32b1bcba47d6..31b1e83bf101 100644
+--- a/drivers/mmc/host/sdhci-msm.c
++++ b/drivers/mmc/host/sdhci-msm.c
+@@ -2925,12 +2925,14 @@ static void sdhci_msm_remove(struct platform_device *pdev)
+ 	struct sdhci_host *host = platform_get_drvdata(pdev);
+ 	struct sdhci_pltfm_host *pltfm_host = sdhci_priv(host);
+ 	struct sdhci_msm_host *msm_host = sdhci_pltfm_priv(pltfm_host);
+-	int dead = (readl_relaxed(host->ioaddr + SDHCI_INT_STATUS) ==
+-		    0xffffffff);
++	int dead, ret;
  
- /* Supported devices */
- enum chips { ds1621 = 1, ds1625, ds1631, ds1721, ds1731 };
- 
-+static const char * const ds1621_names[] = {
-+	[ds1621] = "ds1621",
-+	[ds1625] = "ds1625",
-+	[ds1631] = "ds1631",
-+	[ds1721] = "ds1721",
-+	[ds1731] = "ds1731",
-+};
++	ret = pm_runtime_get_sync(&pdev->dev);
 +
- /* Insmod parameters */
- static int polarity = -1;
- module_param(polarity, int, 0);
-@@ -530,7 +539,7 @@ static int ds1621_probe(struct i2c_client *client)
- 		return dev_err_probe(dev, err, "failed to initialize chip\n");
++	dead = ret < 0 ||
++	       readl_relaxed(host->ioaddr + SDHCI_INT_STATUS) == 0xffffffff;
+ 	sdhci_remove_host(host, dead);
  
- 	return PTR_ERR_OR_ZERO(devm_hwmon_device_register_with_info(dev,
--								   client->name,
-+								   ds1621_names[data->kind],
- 								   data,
- 								   &ds1621_chip_info,
- 								   NULL));
-@@ -546,10 +555,21 @@ static const struct i2c_device_id ds1621_id[] = {
- };
- MODULE_DEVICE_TABLE(i2c, ds1621_id);
+-	pm_runtime_get_sync(&pdev->dev);
+ 	pm_runtime_disable(&pdev->dev);
+ 	pm_runtime_put_noidle(&pdev->dev);
  
-+static const struct of_device_id ds1621_of_match[] = {
-+	{ .compatible = "dallas,ds1621", .data = (void *)ds1621 },
-+	{ .compatible = "dallas,ds1625", .data = (void *)ds1625 },
-+	{ .compatible = "dallas,ds1631", .data = (void *)ds1631 },
-+	{ .compatible = "dallas,ds1721", .data = (void *)ds1721 },
-+	{ .compatible = "dallas,ds1731", .data = (void *)ds1731 },
-+	{ }
-+};
-+MODULE_DEVICE_TABLE(of, ds1621_of_match);
-+
- /* This is the driver that will be inserted */
- static struct i2c_driver ds1621_driver = {
- 	.driver = {
- 		.name		= "ds1621",
-+		.of_match_table	= ds1621_of_match,
- 	},
- 	.probe		= ds1621_probe,
- 	.id_table	= ds1621_id,
 
--- 
-2.56.1
+---
+base-commit: 18bc3012f24ca15c0650f707cbaf55e49d3d64f8
+change-id: 20261215-sdhci-msm-remove-rpm-836716ec4e8c
+
+Best regards,
+--  
+Alexandre Rapaille <arapaille@atlr-engineering.com>
 
