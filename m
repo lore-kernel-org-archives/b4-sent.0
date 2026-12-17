@@ -1,357 +1,137 @@
-From: Igor Velkov <iav@iav.lv>
-Date: Thu, 17 Dec 2026 06:13:01 +0000
-Subject: [PATCH] clk: meson: g12a: restore the CPU clocks after a firmware
- suspend
+From: Maksim Kukuruza <cyeteam@proton.me>
+Date: Thu, 17 Dec 2026 10:14:12 +0400
+Subject: [PATCH RFC net-next] r8169: release RX descriptors before calling
+ napi_gro_receive()
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261217-b4-g12a-cpu-clk-resume-v1-1-6a48319e3514@iav.lv>
-X-B4-Tracking: v=1; b=H4sIAAAAAAAC/x3MTQqDMBBA4avIrDvgDCaCVyldpOM0HfypJEQK4
- t0NLr/FewdkTaYZhuaApLtl+60V9GhAvmGNijZWA7fsicnhu8NIHFC2gjJPmDSXRVHGTpzzFJh
- 7qPGW9GP/e/x8necFuF7EbGgAAAA=
-X-Change-ID: 20261215-b4-g12a-cpu-clk-resume-cd4c5561a227
-To: Neil Armstrong <neil.armstrong@linaro.org>, 
- Jerome Brunet <jbrunet@baylibre.com>, Stephen Boyd <sboyd@kernel.org>, 
- Brian Masney <bmasney+clk@redhat.com>, Kevin Hilman <khilman@baylibre.com>, 
- Martin Blumenstingl <martin.blumenstingl@googlemail.com>
-Cc: linux-amlogic@lists.infradead.org, linux-clk@vger.kernel.org, 
- linux-arm-kernel@lists.infradead.org, linux-kernel@vger.kernel.org, 
- stable@vger.kernel.org, Igor Velkov <iav@iav.lv>
-X-Mailer: b4 0.14.3
-X-Developer-Signature: v=1; a=openpgp-sha256; l=11792; i=iav@iav.lv;
- h=from:subject:message-id; bh=nEBJMxVOvU4gymRCz7kEtGcO2gOqy5FsOAEB0yfZ0jM=;
- b=owGbwMvMwCVmNH1q96v4SmbG02pJDNnKtQXv/6e1d5k+zRW5IaqSrLJ7QqrQ5E2L857r8/lof
- cw648LcUcrCIMbFICumyDLhkMatjCVX//p7mD+AmcPKBDKEgYtTACai9Y7hn8mCqRdZo4TuZYql
- FB/fbvLbuiTeYtEy5mNeIWoZh09X7GT4K7K3cFHd7sNWfRvyd9XofKthXGhw+6/67VM3D8S7pcd
- lMwIA
-X-Developer-Key: i=iav@iav.lv; a=openpgp;
- fpr=90C228DA68A4D5FD4F4837E03297958BEA5F7903
-X-Endpoint-Received: by B4 Relay for iav@iav.lv/default with auth_id=1060
+Message-Id: <20261217-r8169-rx-batch-rearm-v1-1-c1cc687b7a1d@proton.me>
+X-B4-Tracking: v=1; b=H4sIAAAAAAAC/yWMywrCMBBFf6XM2oEmQn1sBT/ArXQxSaZ2BGOZx
+ BIo/XdTXZ7LPWeBxCqc4NwsoDxLknesYHYN+JHig1FCZbCt7Yw1B9Sj6U6oBR1lP6Iy6QtNoNa
+ 5PYWBPVR1Uh6k/LJ3uF0v2xY5Y+SSof8f0sc92ectDuv6BR2Ea5OJAAAA
+X-Change-ID: 20261217-r8169-rx-batch-rearm-1da0bb3adfec
+To: Heiner Kallweit <hkallweit1@gmail.com>, nic_swsd@realtek.com, 
+ Andrew Lunn <andrew+netdev@lunn.ch>, 
+ "David S. Miller" <davem@davemloft.net>, Eric Dumazet <edumazet@kernel.org>, 
+ Jakub Kicinski <kuba@kernel.org>, Paolo Abeni <pabeni@redhat.com>
+Cc: netdev@vger.kernel.org, Maksim Kukuruza <cyeteam@proton.me>
+X-Mailer: b4 0.15.2
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1797488051; l=4478;
+ i=cyeteam@proton.me; s=proton; h=from:subject:message-id;
+ bh=aLFnJKb3nFv6xvBRFJFLSsmYU4w4R11ogFoX/rNBN7Q=;
+ b=tzz12wQqXRAg7f4SmoIBPkaPjvDY3gmDzjThJNDe+N6Ub70SgXkLRripT1qv43LorVKMHj9/P
+ +9PFu7uOFmRD5S3ZAXzrboUInUynfpxGuMUm1+jU5JI5Vmt7GMv+TYc
+X-Developer-Key: i=cyeteam@proton.me; a=ed25519;
+ pk=uUJG+WREb5BxI+5gcvuWh+gdI+boUQNjJ4NhBkL1ptI=
+X-Endpoint-Received: by B4 Relay for cyeteam@proton.me/proton with auth_id=1847
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-After PSCI SYSTEM_SUSPEND the firmware leaves the CPU clocks in a state
-CCF does not know about. On SM1 (ODROID-HC4) cpu_clk_dyn0_sel ends up
-on the xtal (HHI_SYS_CPU_CLK_CNTL0 0x80000801 -> 0x80000800 across a
-suspend entered at 2.1 GHz), and after a suspend entered at 1 GHz
-sys_pll is disabled and in reset (HHI_SYS_PLL_CNTL0 0xd80104af ->
-0x280104af). The 1 GHz OPP then runs from the 24 MHz xtal (a 3.46 s
-busy loop takes 163.9 s), and the first switch above 1 GHz moves the
-CPU to the stopped PLL and hangs: sys_pll_dco is CLK_IS_CRITICAL, so
-CCF never calls its enable op again, and meson_clk_pll_set_rate() does
-not start a disabled PLL.
+Under sustained full-duplex 1GbE TCP traffic (iperf3 -P 64), RTL8168H /
+RTL8111H (XID 541, PCI rev 15) suffers hardware RX FIFO overruns
+(ethtool -S rx_missed increments and raw IntrStatus latches RxFIFOOver
+0x0040, observed even without RxOverflow 0x0010). This was reproduced
+across four x86_64 platforms (Intel B660 PCH, Intel H410 PCH, AMD
+Phoenix CPU-direct, AMD Zen 2 Hudson FCH) on kernels 6.12 through
+untainted mainline 7.4.0-rc7, as well as with out-of-tree vendor r8168
+8.057.00.
 
-Save the CPU clock and PLL control registers on suspend and restore
-them after a firmware resume: both dyn channels and the dyn mux when
-any of them differs, each channel while it is not selected; then, if
-needed, the PLL with the CPU on the dyn path; then the final mux,
-unless the PLL failed to lock. Before the first write and after each
-mux write, the hook polls the read-only state bits (31, 30, 28 per the
-S905X3 and S922X datasheets) for up to 1 ms; on timeout it warns and
-waits 100 us more.
+Currently rtl_rx() copies the frame, syncs DMA back to the device, reads
+the VLAN tag, and calls napi_gro_receive() before rtl8169_mark_to_asic().
+Synchronous GRO flushes (gro_normal_one() ->
+netif_receive_skb_list_internal() -> bridge/TCP/egress) can keep rtl_rx()
+inside the network stack for 115-350 us before returning descriptors and
+draining remaining ready RX entries.
 
-The cluster with the boot CPU is handled in syscore hooks, before the
-secondary CPUs come up. The G12B A73 cluster is handled in the noirq
-callbacks of the clock controller: its HHI_SYS_CPUB_CLK_CNTL reads 0
-once its CPUs are offline, and after a firmware suspend the CPU_ON that
-brings them back during resume sets 50 MHz and disables sys_pll, both
-outside the syscore window. If the A73 cluster is offline at suspend,
-0 is saved and still read at resume, so only its sys_pll is restored.
+Collect received skbs on a local LIST_HEAD(rx_list) and rearm each
+descriptor immediately via rtl8169_mark_to_asic(), then pass the drained
+batch to napi_gro_receive() after the loop. This preserves FIFO RX
+order, error paths, NAPI budget (64), and default PCIe MRRS and IRQ
+coalescing settings.
 
-The hooks do nothing after a hibernation restore, which is not a
-firmware resume. struct syscore is not available in 6.18 and older.
+Measurements on Intel Core i5-10500T / H410 PCH (RTL8168H XID 541,
+rtl8168h-2_0.0.2, fq, bbr TX / cubic peer, 15s full-duplex -P 64,
+default gro_flush_timeout=20000 / napi_defer_hard_irqs=1, ~1.34M RX
+packets per 15s window):
 
-Fixes: ffae8475b90c ("clk: meson: g12a: add notifiers to handle cpu clock change")
-Cc: stable@vger.kernel.org # 6.19.x
-Signed-off-by: Igor Velkov <iav@iav.lv>
+1) Untainted Linux 7.4.0-rc7 (tainted=0, ethtool -A eth0 rx off tx off,
+   peer Pause negotiated off; note: switch link partner still negotiated
+   Pause on the test host under 7.4.0-rc7, while earlier 7.0.14 runs
+   with switch Pause physically off showed the same overruns at higher
+   counts):
+   - SG/TSO ON, MRRS=4096: +19 (14.2/1M RX), +18 (13.4/1M RX) at
+     934.8 / 908.4 Mbps TCP.
+   - SG/TSO OFF, MRRS=4096: +51 (38.1/1M RX) at 932.8 / 912.8 Mbps TCP.
+   - TBF 815M + fq (BBR/BBR3): MRRS=4096 +39 (28.7/1M RX) vs MRRS=512 +0
+     at 773.8 / 914.1 vs 773.7 / 910.0 Mbps TCP.
+
+2) 2x2 interleaved A/B/A on Linux 7.4.0-rc7 (SG/TSO ON, 20 us, two 15s
+   runs per cell):
+   - stock   + MRRS=4096: +13 (9.6/1M),  +88 (65.3/1M), sum 101,
+     934.6-934.7 Mbps TX, IRQ +565/+682
+   - batched + MRRS=4096: +29 (21.6/1M), +16 (11.9/1M), sum 45 (-55%),
+     934.6-934.7 Mbps TX, IRQ +546/+621
+   - stock   + MRRS=2048: +86 (64.0/1M), +29 (21.5/1M), sum 115,
+     934.7 Mbps TX, IRQ +1187/+632
+   - batched + MRRS=2048: +23 (17.1/1M), +6  (4.5/1M),  sum 29 (-75%),
+     934.7-934.8 Mbps TX, IRQ +577/+1422
+
+3) Earlier A/B/A with switch Pause physically disabled (7.0.14,
+   MRRS=4096, 12s, ~1.26-1.29M RX packets per run):
+   - TBF 815M + fq: stock +603 -> batched +273 (-55%) -> stock +545
+   - SG/TSO ON:     stock +146 -> batched +73 (-50%)
+
+Signed-off-by: Maksim Kukuruza <cyeteam@proton.me>
 ---
-Tested on Armbian's 7.4-rc6 meson64 kernel; its patches do not touch
-drivers/clk/meson, but add the 2016 and 2100 MHz OPPs on SM1.
- - HC4 (SM1): 20 suspend-to-RAM cycles, two entered at each OPP from
-   1 to 2.1 GHz, each followed by an OPP switch.
- - N2 (G12B): 25 at 1 GHz followed by a switch to the top OPP; 16, two
-   entered at each OPP, each followed by an OPP switch; 4 with the A73
-   cluster offline, 3 of them followed by bringing it back and raising
-   it to the top OPP.
-After every resume the PLLs were locked and a busy loop ran at the
-speed of the selected OPP. G12A is not tested.
----
- drivers/clk/meson/g12a.c | 199 ++++++++++++++++++++++++++++++++++++++++++++++-
- 1 file changed, 197 insertions(+), 2 deletions(-)
+ drivers/net/ethernet/realtek/r8169_main.c | 11 ++++++++---
+ 1 file changed, 8 insertions(+), 3 deletions(-)
 
-diff --git a/drivers/clk/meson/g12a.c b/drivers/clk/meson/g12a.c
-index beed610e4a82..0e3c01e96cec 100644
---- a/drivers/clk/meson/g12a.c
-+++ b/drivers/clk/meson/g12a.c
-@@ -12,10 +12,13 @@
+diff --git a/drivers/net/ethernet/realtek/r8169_main.c b/drivers/net/ethernet/realtek/r8169_main.c
+index 0d51ac912..2e6112ff7 100644
+--- a/drivers/net/ethernet/realtek/r8169_main.c
++++ b/drivers/net/ethernet/realtek/r8169_main.c
+@@ -5374,12 +5374,13 @@ static int rtl_rx(struct net_device *dev, struct rtl8169_private *tp,
+ 		  struct napi_struct *napi)
+ {
+ 	struct device *d = tp_to_dev(tp);
++	struct sk_buff *skb, *next;
++	LIST_HEAD(rx_list);
+ 	int count;
  
- #include <linux/clk-provider.h>
- #include <linux/init.h>
-+#include <linux/iopoll.h>
- #include <linux/of.h>
- #include <linux/platform_device.h>
- #include <linux/clk.h>
- #include <linux/module.h>
-+#include <linux/suspend.h>
-+#include <linux/syscore_ops.h>
+ 	for (count = 0; count < budget; count++, ring->cur_rx++) {
+ 		unsigned int pkt_size, entry = ring->cur_rx % NUM_RX_DESC;
+ 		struct RxDesc *desc = ring->rx_desc_array + entry;
+-		struct sk_buff *skb;
+ 		const void *rx_buf;
+ 		dma_addr_t addr;
+ 		u32 status;
+@@ -5466,15 +5467,19 @@ static int rtl_rx(struct net_device *dev, struct rtl8169_private *tp,
+ 			u64_stats_update_end(&ring->stats.syncp);
+ 		}
  
- #include "clk-mpll.h"
- #include "clk-pll.h"
-@@ -1755,9 +1758,13 @@ static struct g12a_cpu_clk_dyn_nb_data g12b_cpub_clk_dyn0_nb_data = {
- 
- struct g12a_sys_pll_nb_data {
- 	struct notifier_block nb;
-+	struct syscore syscore;
- 	struct clk_hw *sys_pll;
-+	struct clk_hw *sys_pll_dco;
- 	struct clk_hw *cpu_clk;
- 	struct clk_hw *cpu_clk_dyn;
-+	u32 saved_cpu_cntl;
-+	u32 saved_pll_cntl;
- };
- 
- static int g12a_sys_pll_notifier_cb(struct notifier_block *nb,
-@@ -1820,8 +1827,187 @@ static int g12a_sys_pll_notifier_cb(struct notifier_block *nb,
- 	}
- }
- 
-+/* Fields of the CPU clock control register, the same for both clusters */
-+#define G12A_CPU_CLK_DYN0_EN	BIT(26)
-+#define G12A_CPU_CLK_DYN0	(BIT(26) | GENMASK(9, 4) | GENMASK(2, 0))
-+#define G12A_CPU_CLK_DYN1	(GENMASK(25, 20) | GENMASK(18, 16))
-+#define G12A_CPU_CLK_DYN_SEL	BIT(10)
-+#define G12A_CPU_CLK_SEL	BIT(11)
-+#define G12A_CPU_CLK_MUXES	(G12A_CPU_CLK_SEL | G12A_CPU_CLK_DYN_SEL)
-+/* Read-only: bits 31:30 report the inputs in use, bit 28 a switch in progress */
-+#define G12A_CPU_CLK_STATE_SHIFT	20
-+#define G12A_CPU_CLK_SWITCHING	BIT(28)
-+
-+static bool g12a_cpu_clk_switched(u32 val)
-+{
-+	return !(val & G12A_CPU_CLK_SWITCHING) &&
-+	       (val >> G12A_CPU_CLK_STATE_SHIFT & G12A_CPU_CLK_MUXES) ==
-+	       (val & G12A_CPU_CLK_MUXES);
-+}
-+
-+/* Count the timeout in delays: syscore order does not guarantee timekeeping */
-+static void g12a_cpu_clk_wait(struct regmap *map, unsigned int reg)
-+{
-+	unsigned int val = 0;
-+	int ret, err;
-+
-+	ret = read_poll_timeout_atomic(regmap_read, err,
-+				       err || g12a_cpu_clk_switched(val),
-+				       1, 1000, false, map, reg, &val);
-+	if (ret || err) {
-+		pr_warn("cpu clock muxes report no switch: reg %#x = %#x\n", reg, val);
-+		udelay(100);
-+	}
-+}
-+
-+static int g12a_cpu_clk_suspend(void *data)
-+{
-+	struct g12a_sys_pll_nb_data *nb_data = data;
-+	struct clk_regmap *cpu = to_clk_regmap(nb_data->cpu_clk);
-+	struct clk_regmap *pll = to_clk_regmap(nb_data->sys_pll);
-+	int ret;
-+
-+	ret = regmap_read(cpu->map, clk_get_regmap_mux_data(cpu)->offset,
-+			  &nb_data->saved_cpu_cntl);
-+	if (ret)
-+		return ret;
-+
-+	return regmap_read(pll->map, clk_get_regmap_div_data(pll)->offset,
-+			   &nb_data->saved_pll_cntl);
-+}
-+
-+static void g12a_cpu_clk_dyn_restore(struct regmap *map, unsigned int reg,
-+				     u32 mask, u32 val)
-+{
-+	/* Set the dyn enable bit first, as meson_clk_cpu_dyndiv_ops does */
-+	regmap_set_bits(map, reg, mask & G12A_CPU_CLK_DYN0_EN);
-+	regmap_update_bits(map, reg, mask, val);
-+}
-+
-+static void g12a_cpu_clk_resume(void *data)
-+{
-+	struct g12a_sys_pll_nb_data *nb_data = data;
-+	struct clk_regmap *cpu = to_clk_regmap(nb_data->cpu_clk);
-+	struct clk_regmap *dco = to_clk_regmap(nb_data->sys_pll_dco);
-+	struct clk_regmap_div_data *od =
-+		clk_get_regmap_div_data(to_clk_regmap(nb_data->sys_pll));
-+	struct meson_clk_pll_data *pll = dco->data;
-+	unsigned int reg = clk_get_regmap_mux_data(cpu)->offset;
-+	u32 pll_mask = SETPMASK(pll->m.width, pll->m.shift) |
-+		       SETPMASK(pll->n.width, pll->n.shift) |
-+		       clk_div_mask(od->width) << od->shift;
-+	u32 saved = nb_data->saved_cpu_cntl;
-+	u32 idle = G12A_CPU_CLK_DYN1, busy = G12A_CPU_CLK_DYN0;
-+	unsigned int val;
-+
-+	/* Only the suspend firmware reprograms the CPU clocks */
-+	if (!pm_resume_via_firmware())
-+		return;
-+
-+	g12a_cpu_clk_wait(cpu->map, reg);
-+	regmap_read(cpu->map, reg, &val);
-+	if (val & G12A_CPU_CLK_DYN_SEL)
-+		swap(idle, busy);
-+
-+	/* Reprogram a dyn channel only while cpu_clk_dyn does not select it */
-+	if ((val ^ saved) & (idle | busy | G12A_CPU_CLK_DYN_SEL)) {
-+		g12a_cpu_clk_dyn_restore(cpu->map, reg, idle, saved);
-+		regmap_update_bits(cpu->map, reg, G12A_CPU_CLK_DYN_SEL, ~val);
-+		g12a_cpu_clk_wait(cpu->map, reg);
-+
-+		g12a_cpu_clk_dyn_restore(cpu->map, reg, busy, saved);
-+		regmap_update_bits(cpu->map, reg, G12A_CPU_CLK_DYN_SEL, saved);
-+		g12a_cpu_clk_wait(cpu->map, reg);
-+	}
-+
-+	regmap_read(dco->map, od->offset, &val);
-+	if ((val ^ nb_data->saved_pll_cntl) & pll_mask ||
-+	    !clk_hw_is_enabled(&dco->hw)) {
-+		/* The CPU runs from the dyn path until the PLL locks */
-+		regmap_clear_bits(cpu->map, reg, G12A_CPU_CLK_SEL);
-+		g12a_cpu_clk_wait(cpu->map, reg);
-+
-+		meson_clk_pll_ops.disable(&dco->hw);
-+		regmap_update_bits(dco->map, od->offset, pll_mask,
-+				   nb_data->saved_pll_cntl);
-+		if (meson_clk_pll_ops.enable(&dco->hw)) {
-+			pr_err("%s: no lock after resume, CPU left on %s\n",
-+			       clk_hw_get_name(&dco->hw),
-+			       clk_hw_get_name(nb_data->cpu_clk_dyn));
-+			return;
-+		}
-+	}
-+
-+	regmap_update_bits(cpu->map, reg, G12A_CPU_CLK_SEL, saved);
-+	g12a_cpu_clk_wait(cpu->map, reg);
-+}
-+
-+static const struct syscore_ops g12a_cpu_clk_syscore_ops = {
-+	.suspend = g12a_cpu_clk_suspend,
-+	.resume = g12a_cpu_clk_resume,
-+};
-+
-+static void g12a_cpu_clk_unregister_syscore(void *data)
-+{
-+	unregister_syscore(data);
-+}
-+
-+static int g12a_cpu_clk_register_syscore(struct device *dev,
-+					 struct g12a_sys_pll_nb_data *nb_data)
-+{
-+	nb_data->syscore.ops = &g12a_cpu_clk_syscore_ops;
-+	nb_data->syscore.data = nb_data;
-+	register_syscore(&nb_data->syscore);
-+
-+	return devm_add_action_or_reset(dev, g12a_cpu_clk_unregister_syscore,
-+					&nb_data->syscore);
-+}
-+
-+/*
-+ * The firmware stops the clock of a cluster without the boot CPU when its
-+ * CPUs go offline, before the syscore hooks run, and programs its own one
-+ * when they come back, after them. Handle that cluster while its CPUs run.
-+ */
-+static struct g12a_sys_pll_nb_data *g12a_cpu_clk_noirq_nb_data;
-+
-+static int g12a_clkc_suspend_noirq(struct device *dev)
-+{
-+	if (!g12a_cpu_clk_noirq_nb_data)
-+		return 0;
-+
-+	return g12a_cpu_clk_suspend(g12a_cpu_clk_noirq_nb_data);
-+}
-+
-+static int g12a_clkc_resume_noirq(struct device *dev)
-+{
-+	if (g12a_cpu_clk_noirq_nb_data)
-+		g12a_cpu_clk_resume(g12a_cpu_clk_noirq_nb_data);
-+
-+	return 0;
-+}
-+
-+static const struct dev_pm_ops g12a_clkc_pm_ops = {
-+	.suspend_noirq = g12a_clkc_suspend_noirq,
-+	.resume_noirq = g12a_clkc_resume_noirq,
-+};
-+
-+static void g12a_cpu_clk_unregister_noirq(void *data)
-+{
-+	g12a_cpu_clk_noirq_nb_data = NULL;
-+}
-+
-+static int g12a_cpu_clk_register_noirq(struct device *dev,
-+				       struct g12a_sys_pll_nb_data *nb_data)
-+{
-+	g12a_cpu_clk_noirq_nb_data = nb_data;
-+
-+	return devm_add_action_or_reset(dev, g12a_cpu_clk_unregister_noirq,
-+					NULL);
-+}
-+
- static struct g12a_sys_pll_nb_data g12a_sys_pll_nb_data = {
- 	.sys_pll = &g12a_sys_pll.hw,
-+	.sys_pll_dco = &g12a_sys_pll_dco.hw,
- 	.cpu_clk = &g12a_cpu_clk.hw,
- 	.cpu_clk_dyn = &g12a_cpu_clk_dyn.hw,
- 	.nb.notifier_call = g12a_sys_pll_notifier_cb,
-@@ -1830,6 +2016,7 @@ static struct g12a_sys_pll_nb_data g12a_sys_pll_nb_data = {
- /* G12B first CPU cluster uses sys1_pll */
- static struct g12a_sys_pll_nb_data g12b_cpu_clk_sys1_pll_nb_data = {
- 	.sys_pll = &g12b_sys1_pll.hw,
-+	.sys_pll_dco = &g12b_sys1_pll_dco.hw,
- 	.cpu_clk = &g12b_cpu_clk.hw,
- 	.cpu_clk_dyn = &g12a_cpu_clk_dyn.hw,
- 	.nb.notifier_call = g12a_sys_pll_notifier_cb,
-@@ -1838,6 +2025,7 @@ static struct g12a_sys_pll_nb_data g12b_cpu_clk_sys1_pll_nb_data = {
- /* G12B second CPU cluster uses sys_pll */
- static struct g12a_sys_pll_nb_data g12b_cpub_clk_sys_pll_nb_data = {
- 	.sys_pll = &g12a_sys_pll.hw,
-+	.sys_pll_dco = &g12a_sys_pll_dco.hw,
- 	.cpu_clk = &g12b_cpub_clk.hw,
- 	.cpu_clk_dyn = &g12b_cpub_clk_dyn.hw,
- 	.nb.notifier_call = g12a_sys_pll_notifier_cb,
-@@ -5348,7 +5536,13 @@ static int g12b_dvfs_setup(struct platform_device *pdev)
- 		return ret;
+-		napi_gro_receive(napi, skb);
+-
+ 		dev_sw_netstats_rx_add(dev, pkt_size);
++		list_add_tail(&skb->list, &rx_list);
+ release_descriptor:
+ 		if (tp->init_rx_desc_type == RX_DESC_TYPE_RSS)
+ 			desc->rss_addr = cpu_to_le64(ring->rx_buf_dma_addr[entry]);
+ 		rtl8169_mark_to_asic(tp, desc);
  	}
  
--	return 0;
-+	ret = g12a_cpu_clk_register_syscore(dev,
-+					    &g12b_cpu_clk_sys1_pll_nb_data);
-+	if (ret)
-+		return ret;
++	list_for_each_entry_safe(skb, next, &rx_list, list) {
++		skb_list_del_init(skb);
++		napi_gro_receive(napi, skb);
++	}
 +
-+	return g12a_cpu_clk_register_noirq(dev,
-+					   &g12b_cpub_clk_sys_pll_nb_data);
+ 	return count;
  }
  
- static int g12a_dvfs_setup(struct platform_device *pdev)
-@@ -5380,7 +5574,7 @@ static int g12a_dvfs_setup(struct platform_device *pdev)
- 		return ret;
- 	}
- 
--	return 0;
-+	return g12a_cpu_clk_register_syscore(dev, &g12a_sys_pll_nb_data);
- }
- 
- struct g12a_clkc_data {
-@@ -5465,6 +5659,7 @@ static struct platform_driver g12a_clkc_driver = {
- 	.driver		= {
- 		.name	= "g12a-clkc",
- 		.of_match_table = g12a_clkc_match_table,
-+		.pm	= pm_sleep_ptr(&g12a_clkc_pm_ops),
- 	},
- };
- module_platform_driver(g12a_clkc_driver);
 
 ---
-base-commit: a4b9f7723cd96be08908ebf3928efe5c3a835884
-change-id: 20261215-b4-g12a-cpu-clk-resume-cd4c5561a227
+base-commit: 21abd13cee92d1d86ae6f12867de1ecbb38f1897
+change-id: 20261217-r8169-rx-batch-rearm-1da0bb3adfec
 
 Best regards,
--- 
-Igor Velkov <iav@iav.lv>
+--  
+Maksim Kukuruza <cyeteam@proton.me>
 
