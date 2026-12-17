@@ -1,73 +1,82 @@
-From: Lorenzo Golluscio <gollusciolorenzo@gmail.com>
-Date: Thu, 17 Dec 2026 14:02:43 +0100
-Subject: [PATCH v2 8/8] configs: qcom_defconfig: enable SM8750 SoC drivers
+From: Andrei Lalaev <andrei.lalaev@anton-paar.com>
+Date: Thu, 17 Dec 2026 14:14:45 +0100
+Subject: [PATCH] ARM: add Cortex-A76 define
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261217-qcom-sm8750-support-v2-8-c3270d36bfa4@gmail.com>
-References: <20261217-qcom-sm8750-support-v2-0-c3270d36bfa4@gmail.com>
-In-Reply-To: <20261217-qcom-sm8750-support-v2-0-c3270d36bfa4@gmail.com>
-To: Sumit Garg <sumit.garg@kernel.org>, u-boot@lists.u-boot-project.org, 
- u-boot-qcom@groups.io
-Cc: Tom Rini <trini@konsulko.com>, Lukasz Majewski <lukma@nabladev.com>, 
- Casey Connolly <casey.connolly@linaro.org>, 
- Neil Armstrong <neil.armstrong@linaro.org>, 
- Marek Vasut <marek.vasut+usb@mailbox.org>, 
- Sumit Garg <sumit.garg@oss.qualcomm.com>, Linus Walleij <linusw@kernel.org>, 
- Lorenzo Golluscio <gollusciolorenzo@gmail.com>
+Message-Id: <20261217-cpuinfo-cortex-a76-v1-1-4185b8788c8d@anton-paar.com>
+X-B4-Tracking: v=1; b=H4sIAAAAAAAC/yXMQQ6DIBBA0auYWXcShgZIepWmC8TBThdgQI2J8
+ e5FXb7F/ztULsIVXt0OhVepklMDPToIX59GRhmaQSttSZPDMC2SYsaQy8wbemeRyNin0WZQPkI
+ Lp8JRtmv6/tyuS//jMJ8nOI4/k/ZYQXYAAAA=
+X-Change-ID: 20261217-cpuinfo-cortex-a76-11563525d0af
+To: Sascha Hauer <s.hauer@pengutronix.de>, 
+ "open list:BAREBOX" <barebox@lists.infradead.org>
+Cc: Andrei Lalaev <andrey.lalaev@gmail.com>, 
+ Andrei Lalaev <andrei.lalaev@anton-paar.com>
 X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1797512562; l=1333;
- i=gollusciolorenzo@gmail.com; s=default; h=from:subject:message-id;
- bh=8tcgIsEBIC9+GsSrx1+ChhWsJfDunvVaHL6/2WWqpa4=;
- b=linnYzU4tcyLjSJwxb4TqyBhXjP5gq5sfGvXDfiR2KZAEFHXdC+RPRM29gr+XH7twLQx7nOis
- mKZ6fuo3Y7sARLxAED5XOHrkIQJbR7OKaiU0Ioi+z7LanRhB7KhmDw4
-X-Developer-Key: i=gollusciolorenzo@gmail.com; a=ed25519;
- pk=vjvEHm9EM/iCs/65F4jmg3XrFaZZvYGvZQRkjy5izFE=
-X-Endpoint-Received: by B4 Relay for gollusciolorenzo@gmail.com/default with auth_id=1767
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1797513294; l=1652;
+ i=andrei.lalaev@anton-paar.com; s=20250820; h=from:subject:message-id;
+ bh=59vkr4MD819a7/IKCSHLiGuoVWWYPB3LgFSo0nUwMbE=;
+ b=oSQYClyDSS1Bq2X0+rWumb+05hwmdiEUsAHkHdewbVLoB5k9BWUpOOsLEEGrvAW0EggYc+wq6
+ OIh8ZuKCNeAA0FW9z9sUhbESfIu7giVHfcxxmXPERtTfL1s5/XZKiab
+X-Developer-Key: i=andrei.lalaev@anton-paar.com; a=ed25519;
+ pk=728nZXw7ILalhZmxQ0hPJ77AKRvsdNkq+v6XdryA5fM=
+X-Endpoint-Received: by B4 Relay for andrei.lalaev@anton-paar.com/20250820 with auth_id=496
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-Enable the SM8750 clock, M31 eUSB2 PHY, and RPMh interconnect drivers in
-the generic Qualcomm defconfig (PINCTRL_QCOM_SM8750 is enabled
-automatically via PINCTRL_QCOM_GENERIC).
+There is at least 1 board with A76 in Barebox tree (RPI 5), so add an
+appropriate value and update cpuinfo.
 
-Signed-off-by: Lorenzo Golluscio <gollusciolorenzo@gmail.com>
-Reviewed-by: Sumit Garg <sumit.garg@oss.qualcomm.com>
+Signed-off-by: Andrei Lalaev <andrei.lalaev@anton-paar.com>
 ---
-Changes in v2:
-- No code changes. Add Sumit Garg's Reviewed-by.
+Tested on RPI5:
+
+  barebox@Raspberry Pi 5 Model B Rev 1.0:/ cpuinfo
+  implementer: ARM
+  architecture: v8
+  core: Cortex-A76 r4p1
+  Exception level: 2
+  cache: no cache
+  Control register: M C P D Z I DT IT U XP TRE AFE
+
+`bfetch` also returns the correct CPU.
 ---
- configs/qcom_defconfig | 3 +++
- 1 file changed, 3 insertions(+)
+ arch/arm/cpu/cpuinfo.c         | 3 +++
+ arch/arm/include/asm/cputype.h | 1 +
+ 2 files changed, 4 insertions(+)
 
-diff --git a/configs/qcom_defconfig b/configs/qcom_defconfig
-index db399d92..eac76c49 100644
---- a/configs/qcom_defconfig
-+++ b/configs/qcom_defconfig
-@@ -70,6 +70,7 @@ CONFIG_CLK_QCOM_SM8150=y
- CONFIG_CLK_QCOM_SM8250=y
- CONFIG_CLK_QCOM_SM8550=y
- CONFIG_CLK_QCOM_SM8650=y
-+CONFIG_CLK_QCOM_SM8750=y
- CONFIG_CLK_QCOM_SC7180=y
- CONFIG_CLK_QCOM_SC7280=y
- CONFIG_CLK_QCOM_X1E80100=y
-@@ -93,6 +94,7 @@ CONFIG_INTERCONNECT=y
- CONFIG_INTERCONNECT_QCOM_RPMH=y
- CONFIG_INTERCONNECT_QCOM_SC7280=y
- CONFIG_INTERCONNECT_QCOM_SM8650=y
-+CONFIG_INTERCONNECT_QCOM_SM8750=y
- CONFIG_IOMMU=y
- CONFIG_QCOM_HYP_SMMU=y
- CONFIG_MISC=y
-@@ -116,6 +118,7 @@ CONFIG_PHY_QCOM_QMP_UFS=y
- CONFIG_PHY_QCOM_QUSB2=y
- CONFIG_PHY_QCOM_USB_SNPS_FEMTO_V2=y
- CONFIG_PHY_QCOM_SNPS_EUSB2=y
-+CONFIG_PHY_QCOM_M31_EUSB2=y
- CONFIG_PINCTRL=y
- CONFIG_PINCONF=y
- CONFIG_PINCTRL_QCOM_GENERIC=y
+diff --git a/arch/arm/cpu/cpuinfo.c b/arch/arm/cpu/cpuinfo.c
+index ab760922a5..dd3461897c 100644
+--- a/arch/arm/cpu/cpuinfo.c
++++ b/arch/arm/cpu/cpuinfo.c
+@@ -239,6 +239,9 @@ static int do_cpuinfo(int argc, char *argv[])
+ 		case ARM_CPU_PART_CORTEX_A72:
+ 			part = "Cortex-A72";
+ 			break;
++		case ARM_CPU_PART_CORTEX_A76:
++			part = "Cortex-A76";
++			break;
+ 		default:
+ 			stprintf("core", "unknown (0x%08lx) r%up%u",
+ 				 mainid, major, minor);
+diff --git a/arch/arm/include/asm/cputype.h b/arch/arm/include/asm/cputype.h
+index 6fce15c00c..9f633b1e1a 100644
+--- a/arch/arm/include/asm/cputype.h
++++ b/arch/arm/include/asm/cputype.h
+@@ -126,6 +126,7 @@ static inline int cpu_is_xsc3(void)
+ #define ARM_CPU_PART_CORTEX_A55 0xD050
+ #define ARM_CPU_PART_CORTEX_A57 0xD070
+ #define ARM_CPU_PART_CORTEX_A72 0xD080
++#define ARM_CPU_PART_CORTEX_A76 0xD0B0
+ #define ARM_CPU_PART_CORTEX_R5  0xc150
+ 
+ #endif
 
--- 
-2.56.1
+---
+base-commit: 1791be321d4d65779dd392aaf200acaf8ef93fc5
+change-id: 20261217-cpuinfo-cortex-a76-11563525d0af
+
+Best regards,
+--  
+Andrei Lalaev
 
