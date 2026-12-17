@@ -1,11 +1,10 @@
 From: Roman Vivchar <rva333@protonmail.com>
-Date: Thu, 17 Dec 2026 15:31:00 +0200
-Subject: [PATCH 3/4] iio: accel: kx022a: support per-chip ODR mapping and
- watermark callbacks
+Date: Thu, 17 Dec 2026 15:31:01 +0200
+Subject: [PATCH 4/4] iio: accel: kx022a: add KX120-1089 support
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261217-6768-kx022-v1-3-490d0ccd4c57@protonmail.com>
+Message-Id: <20261217-6768-kx022-v1-4-490d0ccd4c57@protonmail.com>
 References: <20261217-6768-kx022-v1-0-490d0ccd4c57@protonmail.com>
 In-Reply-To: <20261217-6768-kx022-v1-0-490d0ccd4c57@protonmail.com>
 To: Jonathan Cameron <jic23@kernel.org>, 
@@ -18,266 +17,267 @@ To: Jonathan Cameron <jic23@kernel.org>,
 Cc: linux-iio@vger.kernel.org, devicetree@vger.kernel.org, 
  Roman Vivchar <rva333@protonmail.com>
 X-Mailer: b4 0.15.2
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1797514361; l=8893;
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1797514361; l=9649;
  i=rva333@protonmail.com; s=20260510; h=from:subject:message-id;
- bh=AwcazT6f7OS9Di/MFOkpDZ4Xf03lgstW0XeCg6+Idg0=;
- b=5LgDvLrq6PTFZNsbdwYzg2/csxTryL1eGAoCU0Z8SmxmrEON+KnuFlPBKRG/KbqR9IrzfEgcM
- tUWEblS9dhnAuI3xZMFp/g/KjM+M9jrnxz0oURE19QKTfCattWmX4Wa
+ bh=NrVsrhgiALvh/mLQIFx4pI639Ffz/Iob9nBRDjwx+oA=;
+ b=8rNpo/axrmSpiw7J12qtioHOpTyyMCt6kye//RCNFXBYnZ/PdWyTnCzirrmJg6kXXHfVmP6wM
+ DCjmi4gWMoTCmGjdP78zmLbezSkfo7ppRJeHyCgF95ZzXj4nc2zZ+jm
 X-Developer-Key: i=rva333@protonmail.com; a=ed25519;
  pk=zww/nWjBGoQ4POXCG0BV6fx2iuXK6jx77rsKPA5YK5Y=
 X-Endpoint-Received: by B4 Relay for rva333@protonmail.com/20260510 with auth_id=777
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-Prepare driver for supporting other accelerometers that use different
-output data rate encoding, fewer G-range entries, and a bigger FIFO
-watermark.
+The KX120-1089 is a 3-axis accelerometer found in smartphones such as
+Realme C3. It has chip ID 0x49, supports +/- 2G, 4G and 8G ranges, uses
+different ODR register encoding, and features a 2048 byte FIFO with an
+11-bit sample level in BUF_STATUS_1/2 and 10-bit watermark split in
+BUF_CNTL{1,2} registers.
 
-Add per-chip ODR register value mapping, FIFO watermark configuration
-callback to kx022a_chip_info struct and bump stored watermark to u16.
-Also, add bounds check in the kx022a_reg2scale() function.
-
-No functional change for existing chips.
+Add support for this chip.
 
 Signed-off-by: Roman Vivchar <rva333@protonmail.com>
 ---
- drivers/iio/accel/kionix-kx022a.c | 65 +++++++++++++++++++++++++++++----------
- drivers/iio/accel/kionix-kx022a.h |  6 ++++
- 2 files changed, 55 insertions(+), 16 deletions(-)
+ drivers/iio/accel/Kconfig             |  4 +-
+ drivers/iio/accel/kionix-kx022a-i2c.c |  2 +
+ drivers/iio/accel/kionix-kx022a-spi.c |  2 +
+ drivers/iio/accel/kionix-kx022a.c     | 88 +++++++++++++++++++++++++++++++++++
+ drivers/iio/accel/kionix-kx022a.h     |  4 ++
+ 5 files changed, 98 insertions(+), 2 deletions(-)
 
+diff --git a/drivers/iio/accel/Kconfig b/drivers/iio/accel/Kconfig
+index c6fce69ac470..e7c4d857ea4c 100644
+--- a/drivers/iio/accel/Kconfig
++++ b/drivers/iio/accel/Kconfig
+@@ -480,7 +480,7 @@ config IIO_KX022A_SPI
+ 	help
+ 	  Enable support for the Kionix digital tri-axis accelerometers
+ 	  connected to SPI interface. Supported devices are:
+-	    KX022A, KX132-1211, KX132ACR-LBZ
++	    KX022A, KX120-1089, KX132-1211, KX132ACR-LBZ
+ 
+ config IIO_KX022A_I2C
+ 	tristate "Kionix KX022A tri-axis digital accelerometer I2C interface"
+@@ -490,7 +490,7 @@ config IIO_KX022A_I2C
+ 	help
+ 	  Enable support for the Kionix digital tri-axis accelerometers
+ 	  connected to I2C interface. Supported devices are:
+-	    KX022A, KX132-1211, KX132ACR-LBZ
++	    KX022A, KX120-1089, KX132-1211, KX132ACR-LBZ
+ 
+ config KXSD9
+ 	tristate "Kionix KXSD9 Accelerometer Driver"
+diff --git a/drivers/iio/accel/kionix-kx022a-i2c.c b/drivers/iio/accel/kionix-kx022a-i2c.c
+index 42388636ca31..62eb6b24476a 100644
+--- a/drivers/iio/accel/kionix-kx022a-i2c.c
++++ b/drivers/iio/accel/kionix-kx022a-i2c.c
+@@ -37,6 +37,7 @@ static int kx022a_i2c_probe(struct i2c_client *i2c)
+ 
+ static const struct i2c_device_id kx022a_i2c_id[] = {
+ 	{ .name = "kx022a", .driver_data = (kernel_ulong_t)&kx022a_chip_info },
++	{ .name = "kx120-1089", .driver_data = (kernel_ulong_t)&kx120_chip_info },
+ 	{ .name = "kx132-1211", .driver_data = (kernel_ulong_t)&kx132_chip_info },
+ 	{ .name = "kx134-1211", .driver_data = (kernel_ulong_t)&kx134_chip_info },
+ 	{ .name = "kx132acr-lbz", .driver_data = (kernel_ulong_t)&kx132acr_chip_info },
+@@ -47,6 +48,7 @@ MODULE_DEVICE_TABLE(i2c, kx022a_i2c_id);
+ 
+ static const struct of_device_id kx022a_of_match[] = {
+ 	{ .compatible = "kionix,kx022a", .data = &kx022a_chip_info },
++	{ .compatible = "kionix,kx120-1089", .data = &kx120_chip_info },
+ 	{ .compatible = "kionix,kx132-1211", .data = &kx132_chip_info },
+ 	{ .compatible = "kionix,kx134-1211", .data = &kx134_chip_info },
+ 	{ .compatible = "rohm,kx132acr-lbz", .data = &kx132acr_chip_info },
+diff --git a/drivers/iio/accel/kionix-kx022a-spi.c b/drivers/iio/accel/kionix-kx022a-spi.c
+index e30d21083dc8..f8f5836e0e75 100644
+--- a/drivers/iio/accel/kionix-kx022a-spi.c
++++ b/drivers/iio/accel/kionix-kx022a-spi.c
+@@ -37,6 +37,7 @@ static int kx022a_spi_probe(struct spi_device *spi)
+ 
+ static const struct spi_device_id kx022a_id[] = {
+ 	{ .name = "kx022a", .driver_data = (kernel_ulong_t)&kx022a_chip_info },
++	{ .name = "kx120-1089", .driver_data = (kernel_ulong_t)&kx120_chip_info },
+ 	{ .name = "kx132-1211", .driver_data = (kernel_ulong_t)&kx132_chip_info },
+ 	{ .name = "kx134-1211", .driver_data = (kernel_ulong_t)&kx134_chip_info },
+ 	{ .name = "kx132acr-lbz", .driver_data = (kernel_ulong_t)&kx132acr_chip_info },
+@@ -47,6 +48,7 @@ MODULE_DEVICE_TABLE(spi, kx022a_id);
+ 
+ static const struct of_device_id kx022a_of_match[] = {
+ 	{ .compatible = "kionix,kx022a", .data = &kx022a_chip_info },
++	{ .compatible = "kionix,kx120-1089", .data = &kx120_chip_info },
+ 	{ .compatible = "kionix,kx132-1211", .data = &kx132_chip_info },
+ 	{ .compatible = "kionix,kx134-1211", .data = &kx134_chip_info },
+ 	{ .compatible = "rohm,kx132acr-lbz", .data = &kx132acr_chip_info },
 diff --git a/drivers/iio/accel/kionix-kx022a.c b/drivers/iio/accel/kionix-kx022a.c
-index a132af87fb5e..870729cfeef0 100644
+index 870729cfeef0..ee772fc244dd 100644
 --- a/drivers/iio/accel/kionix-kx022a.c
 +++ b/drivers/iio/accel/kionix-kx022a.c
-@@ -296,7 +296,7 @@ struct kx022a_data {
- 	 * concurrent accesses.
- 	 */
- 	struct mutex mutex;
--	u8 watermark;
-+	u16 watermark;
+@@ -6,6 +6,7 @@
+  */
  
- 	__le16 *fifo_buffer;
+ #include <linux/array_size.h>
++#include <linux/bitfield.h>
+ #include <linux/bitmap.h>
+ #include <linux/cleanup.h>
+ #include <linux/delay.h>
+@@ -55,6 +56,9 @@
+ #define KX022A_FIFO_MAX_BYTES					\
+ 	(KX022A_FIFO_LENGTH * KX022A_FIFO_SAMPLES_SIZE_BYTES)
  
-@@ -398,6 +398,10 @@ static const unsigned int kx022a_odrs[] = {
- 	5 * MEGA,
++/* The KX120 has FIFO which can store 340 samples of HiRes data. */
++#define KX120_FIFO_LENGTH			340
++
+ enum {
+ 	KX022A_STATE_SAMPLE,
+ 	KX022A_STATE_FIFO,
+@@ -162,6 +166,33 @@ static const struct regmap_config kx022a_regmap_config = {
+ 	.cache_type = REGCACHE_MAPLE,
  };
  
-+static const u8 kx022a_odr_regvals[] = {
-+	0x0, 0x1, 0x2, 0x3, 0x4, 0x5, 0x6, 0x7, 0x8,
++static const struct regmap_range kx120_write_only_ranges[] = {
++	{
++		.range_min = KX022A_REG_SELF_TEST,
++		.range_max = KX022A_REG_SELF_TEST,
++	}, {
++		.range_min = KX022A_REG_BUF_CLEAR,
++		.range_max = KX022A_REG_BUF_CLEAR,
++	},
++};
++
++static const struct regmap_access_table kx120_wo_regs = {
++	.no_ranges = &kx120_write_only_ranges[0],
++	.n_no_ranges = ARRAY_SIZE(kx120_write_only_ranges),
++};
++
++static const struct regmap_config kx120_regmap_config = {
++	.reg_bits = 8,
++	.val_bits = 8,
++	.volatile_table = &kx022a_volatile_regs,
++	.rd_table = &kx120_wo_regs,
++	.wr_table = &kx022a_ro_regs,
++	.rd_noinc_table = &kx022a_nir_regs,
++	.precious_table = &kx022a_precious_regs,
++	.max_register = KX022A_MAX_REGISTER,
++	.cache_type = REGCACHE_MAPLE,
++};
++
+ /* Regmap configs kx132 */
+ static const struct regmap_range kx132_volatile_ranges[] = {
+ 	{
+@@ -402,6 +433,10 @@ static const u8 kx022a_odr_regvals[] = {
+ 	0x0, 0x1, 0x2, 0x3, 0x4, 0x5, 0x6, 0x7, 0x8,
+ };
+ 
++static const u8 kx120_odr_regvals[] = {
++	0x8, 0x9, 0xa, 0xb, 0x0, 0x1, 0x2, 0x3, 0x4,
 +};
 +
  /*
   * range is typically +-2G/4G/8G/16G, distributed over the amount of bits.
   * The scale table can be calculated using
-@@ -451,20 +455,40 @@ static int kx022a_read_avail(struct iio_dev *indio_dev,
+@@ -421,6 +456,13 @@ static const int kx022a_scale_table[][2] = {
+ 	{ 0, 4788403 },
+ };
  
- #define KX022A_DEFAULT_PERIOD_NS (20 * NSEC_PER_MSEC)
- 
--static void kx022a_reg2freq(unsigned int val,  int *val1, int *val2)
-+static int kx022a_reg2freq(struct kx022a_data *data, unsigned int val,
-+			   int *val1, int *val2)
- {
--	*val1 = kx022a_accel_samp_freq_table[val & KX022A_MASK_ODR][0];
--	*val2 = kx022a_accel_samp_freq_table[val & KX022A_MASK_ODR][1];
-+	int i;
++/* KX120 ranges are (+/-) 2, 4, 8 G */
++static const int kx120_scale_table[][2] = {
++	{ 0, 598550 },
++	{ 0, 1197101 },
++	{ 0, 2394202 },
++};
 +
-+	val &= KX022A_MASK_ODR;
-+
-+	for (i = 0; i < ARRAY_SIZE(kx022a_accel_samp_freq_table); i++) {
-+		if (data->chip_info->odr_regvals[i] == val) {
-+			*val1 = kx022a_accel_samp_freq_table[i][0];
-+			*val2 = kx022a_accel_samp_freq_table[i][1];
-+			return 0;
-+		}
-+	}
-+
-+	dev_err(data->dev, "Invalid ODR\n");
-+	return -EINVAL;
+ /* KX134ACR-LBZ ranges are (+/-) 8, 16, 32, 64 G */
+ static const int kx134acr_lbz_scale_table[][2] = {
+ 	{ 0, 2394202 },
+@@ -633,6 +675,21 @@ static int kx022a_fifo_set_wmi(struct kx022a_data *data)
+ 				  KX022A_MASK_WM_TH, threshold);
  }
  
--static void kx022a_reg2scale(struct kx022a_data *data, unsigned int val,
--			     unsigned int *val1, unsigned int *val2)
-+static int kx022a_reg2scale(struct kx022a_data *data, unsigned int val,
-+			    int *val1, int *val2)
- {
- 	val &= KX022A_MASK_GSEL;
- 	val >>= KX022A_GSEL_SHIFT;
- 
-+	if (val >= data->chip_info->scale_table_size / 2) {
-+		dev_err(data->dev, "Invalid GSEL\n");
-+		return -EINVAL;
-+	}
++static int kx120_fifo_set_wmi(struct kx022a_data *data)
++{
++	int ret;
 +
- 	*val1 = data->chip_info->scale_table[val][0];
- 	*val2 = data->chip_info->scale_table[val][1];
++	ret = regmap_write(data->regmap, data->chip_info->buf_cntl1,
++			   data->watermark & 0xff);
++	if (ret)
++		return ret;
 +
-+	return 0;
- }
- 
- static int __kx022a_turn_on_off(struct kx022a_data *data, bool on)
-@@ -545,7 +569,8 @@ static int __kx022a_write_raw(struct iio_dev *idev,
- 
- 		ret = regmap_update_bits(data->regmap,
- 					 data->chip_info->odcntl,
--					 KX022A_MASK_ODR, n);
-+					 KX022A_MASK_ODR,
-+					 data->chip_info->odr_regvals[n]);
- 		data->odr_ns = kx022a_odrs[n];
- 		kx022a_turn_on_unlock(data);
- 		return ret;
-@@ -651,13 +676,9 @@ static int kx022a_read_raw(struct iio_dev *idev,
- 		if (ret)
- 			return ret;
- 
--		if ((regval & KX022A_MASK_ODR) >=
--		    ARRAY_SIZE(kx022a_accel_samp_freq_table)) {
--			dev_err(data->dev, "Invalid ODR\n");
--			return -EINVAL;
--		}
--
--		kx022a_reg2freq(regval, val, val2);
-+		ret = kx022a_reg2freq(data, regval, val, val2);
-+		if (ret)
-+			return ret;
- 
- 		return IIO_VAL_INT_PLUS_MICRO;
- 
-@@ -666,7 +687,9 @@ static int kx022a_read_raw(struct iio_dev *idev,
- 		if (ret < 0)
- 			return ret;
- 
--		kx022a_reg2scale(data, regval, val, val2);
-+		ret = kx022a_reg2scale(data, regval, val, val2);
-+		if (ret)
-+			return ret;
- 
- 		return IIO_VAL_INT_PLUS_NANO;
- 	}
-@@ -986,7 +1009,7 @@ static int kx022a_fifo_enable(struct kx022a_data *data)
- 		goto err_free_out;
- 
- 	/* Update watermark to HW */
--	ret = kx022a_fifo_set_wmi(data);
-+	ret = data->chip_info->fifo_set_wmi(data);
- 	if (ret)
- 		goto err_turn_on_out;
- 
-@@ -1194,6 +1217,7 @@ const struct kx022a_chip_info kx022a_chip_info = {
- 	.scale_table			= kx022a_scale_table,
- 	.scale_table_size		= ARRAY_SIZE(kx022a_scale_table) *
- 					  ARRAY_SIZE(kx022a_scale_table[0]),
-+	.odr_regvals			= kx022a_odr_regvals,
- 	.fifo_length			= KX022A_FIFO_LENGTH,
- 	.who				= KX022A_REG_WHO,
- 	.id				= KX022A_ID,
-@@ -1211,6 +1235,7 @@ const struct kx022a_chip_info kx022a_chip_info = {
- 	.inc6				= KX022A_REG_INC6,
- 	.xout_l				= KX022A_REG_XOUT_L,
- 	.get_fifo_bytes_available	= kx022a_get_fifo_bytes_available,
-+	.fifo_set_wmi			= kx022a_fifo_set_wmi,
++	return regmap_update_bits(data->regmap, data->chip_info->buf_cntl2,
++				  KX120_MASK_WM_TH_HI,
++				  FIELD_PREP(KX120_MASK_WM_TH_HI,
++					     data->watermark >> 8));
++}
++
+ static int kx022a_get_axis(struct kx022a_data *data,
+ 			   struct iio_chan_spec const *chan,
+ 			   int *val)
+@@ -1239,6 +1296,37 @@ const struct kx022a_chip_info kx022a_chip_info = {
  };
  EXPORT_SYMBOL_NS_GPL(kx022a_chip_info, "IIO_KX022A");
  
-@@ -1222,6 +1247,7 @@ const struct kx022a_chip_info kx132_chip_info = {
- 	.scale_table			= kx022a_scale_table,
- 	.scale_table_size		= ARRAY_SIZE(kx022a_scale_table) *
- 					  ARRAY_SIZE(kx022a_scale_table[0]),
-+	.odr_regvals		  = kx022a_odr_regvals,
- 	.fifo_length		  = KX132_FIFO_LENGTH,
- 	.who			  = KX132_REG_WHO,
- 	.id			  = KX132_ID,
-@@ -1240,6 +1266,7 @@ const struct kx022a_chip_info kx132_chip_info = {
- 	.inc6			  = KX132_REG_INC6,
- 	.xout_l			  = KX132_REG_XOUT_L,
- 	.get_fifo_bytes_available = kx132_get_fifo_bytes_available,
-+	.fifo_set_wmi		  = kx022a_fifo_set_wmi,
- };
- EXPORT_SYMBOL_NS_GPL(kx132_chip_info, "IIO_KX022A");
- 
-@@ -1251,6 +1278,7 @@ const struct kx022a_chip_info kx134_chip_info = {
- 	.scale_table			= kx134acr_lbz_scale_table,
- 	.scale_table_size		= ARRAY_SIZE(kx134acr_lbz_scale_table) *
- 					  ARRAY_SIZE(kx134acr_lbz_scale_table[0]),
-+	.odr_regvals		  = kx022a_odr_regvals,
- 	.fifo_length		  = KX132_FIFO_LENGTH,
- 	.who			  = KX132_REG_WHO,
- 	.id			  = KX134_1211_ID,
-@@ -1269,6 +1297,7 @@ const struct kx022a_chip_info kx134_chip_info = {
- 	.inc6			  = KX132_REG_INC6,
- 	.xout_l			  = KX132_REG_XOUT_L,
- 	.get_fifo_bytes_available = kx132_get_fifo_bytes_available,
-+	.fifo_set_wmi		  = kx022a_fifo_set_wmi,
- };
- EXPORT_SYMBOL_NS_GPL(kx134_chip_info, "IIO_KX022A");
- 
-@@ -1287,6 +1316,7 @@ const struct kx022a_chip_info kx132acr_chip_info = {
- 	.scale_table			= kx022a_scale_table,
- 	.scale_table_size		= ARRAY_SIZE(kx022a_scale_table) *
- 					  ARRAY_SIZE(kx022a_scale_table[0]),
-+	.odr_regvals			= kx022a_odr_regvals,
- 	.fifo_length			= KX022A_FIFO_LENGTH,
- 	.who				= KX022A_REG_WHO,
- 	.id				= KX132ACR_LBZ_ID,
-@@ -1304,6 +1334,7 @@ const struct kx022a_chip_info kx132acr_chip_info = {
- 	.inc6				= KX022A_REG_INC6,
- 	.xout_l				= KX022A_REG_XOUT_L,
- 	.get_fifo_bytes_available	= kx022a_get_fifo_bytes_available,
-+	.fifo_set_wmi			= kx022a_fifo_set_wmi,
- };
- EXPORT_SYMBOL_NS_GPL(kx132acr_chip_info, "IIO_KX022A");
- 
-@@ -1315,6 +1346,7 @@ const struct kx022a_chip_info kx134acr_chip_info = {
- 	.scale_table			= kx134acr_lbz_scale_table,
- 	.scale_table_size		= ARRAY_SIZE(kx134acr_lbz_scale_table) *
- 					  ARRAY_SIZE(kx134acr_lbz_scale_table[0]),
-+	.odr_regvals			= kx022a_odr_regvals,
- 	.fifo_length			= KX022A_FIFO_LENGTH,
- 	.who				= KX022A_REG_WHO,
- 	.id				= KX134ACR_LBZ_ID,
-@@ -1332,6 +1364,7 @@ const struct kx022a_chip_info kx134acr_chip_info = {
- 	.inc6				= KX022A_REG_INC6,
- 	.xout_l				= KX022A_REG_XOUT_L,
- 	.get_fifo_bytes_available	= kx022a_get_fifo_bytes_available,
-+	.fifo_set_wmi			= kx022a_fifo_set_wmi,
- };
- EXPORT_SYMBOL_NS_GPL(kx134acr_chip_info, "IIO_KX022A");
- 
++const struct kx022a_chip_info kx120_chip_info = {
++	.name				= "kx120-1089",
++	.regmap_config			= &kx120_regmap_config,
++	.channels			= kx022a_channels,
++	.num_channels			= ARRAY_SIZE(kx022a_channels),
++	.scale_table			= kx120_scale_table,
++	.scale_table_size		= ARRAY_SIZE(kx120_scale_table) *
++					  ARRAY_SIZE(kx120_scale_table[0]),
++	.odr_regvals			= kx120_odr_regvals,
++	.fifo_length			= KX120_FIFO_LENGTH,
++	.who				= KX022A_REG_WHO,
++	.id				= KX120_ID,
++	.cntl				= KX022A_REG_CNTL,
++	.cntl2				= KX022A_REG_CNTL2,
++	.odcntl				= KX022A_REG_ODCNTL,
++	.buf_cntl1			= KX022A_REG_BUF_CNTL1,
++	.buf_cntl2			= KX022A_REG_BUF_CNTL2,
++	.buf_clear			= KX022A_REG_BUF_CLEAR,
++	.buf_status1			= KX022A_REG_BUF_STATUS_1,
++	.buf_smp_lvl_mask		= KX120_MASK_BUF_SMP_LVL,
++	.buf_read			= KX022A_REG_BUF_READ,
++	.inc1				= KX022A_REG_INC1,
++	.inc4				= KX022A_REG_INC4,
++	.inc5				= KX022A_REG_INC5,
++	.inc6				= KX022A_REG_INC6,
++	.xout_l				= KX022A_REG_XOUT_L,
++	.get_fifo_bytes_available	= kx132_get_fifo_bytes_available,
++	.fifo_set_wmi			= kx120_fifo_set_wmi,
++};
++EXPORT_SYMBOL_NS_GPL(kx120_chip_info, "IIO_KX022A");
++
+ const struct kx022a_chip_info kx132_chip_info = {
+ 	.name			  = "kx132-1211",
+ 	.regmap_config		  = &kx132_regmap_config,
 diff --git a/drivers/iio/accel/kionix-kx022a.h b/drivers/iio/accel/kionix-kx022a.h
-index a2d122c1e234..3d1149fcdd4c 100644
+index 3d1149fcdd4c..dc11026a2fb3 100644
 --- a/drivers/iio/accel/kionix-kx022a.h
 +++ b/drivers/iio/accel/kionix-kx022a.h
-@@ -145,6 +145,8 @@ struct kx022a_data;
-  *				the second value is the	fractional part as
-  *				parts per billion.
-  * @scale_table_size:		Amount of values in tables.
-+ * @odr_regvals:		register values corresponding to the supported
-+ *				output data rates
-  * @channels:			pointer to iio_chan_spec array
-  * @num_channels:		number of iio_chan_spec channels
-  * @fifo_length:		number of 16-bit samples in a full buffer
-@@ -167,12 +169,15 @@ struct kx022a_data;
-  * @get_fifo_bytes_available:	function pointer to get amount of acceleration
-  *				data bytes currently stored in the sensor's FIFO
-  *				buffer
-+ * @fifo_set_wmi:		function pointer to configure the FIFO
-+ *				watermark threshold
-  */
- struct kx022a_chip_info {
- 	const char *name;
- 	const struct regmap_config *regmap_config;
- 	const int (*scale_table)[2];
- 	const int scale_table_size;
-+	const u8 *odr_regvals;
- 	const struct iio_chan_spec *channels;
- 	unsigned int num_channels;
- 	unsigned int fifo_length;
-@@ -193,6 +198,7 @@ struct kx022a_chip_info {
- 	u8 inc6;
- 	u8 xout_l;
- 	int (*get_fifo_bytes_available)(struct kx022a_data *);
-+	int (*fifo_set_wmi)(struct kx022a_data *data);
- };
+@@ -13,6 +13,7 @@
  
+ #define KX022A_REG_WHO		0x0f
+ #define KX022A_ID		0xc8
++#define KX120_ID		0x49
+ #define KX132ACR_LBZ_ID		0xd8
+ #define KX134ACR_LBZ_ID		0xcc
+ 
+@@ -51,8 +52,10 @@
+ #define KX022A_REG_BUF_CNTL2	0x3b
+ #define KX022A_MASK_BUF_EN	BIT(7)
+ #define KX022A_MASK_BRES16	BIT(6)
++#define KX120_MASK_WM_TH_HI	GENMASK(3, 2)
+ #define KX022A_REG_BUF_STATUS_1	0x3c
+ #define KX022A_REG_BUF_STATUS_2	0x3d
++#define KX120_MASK_BUF_SMP_LVL	GENMASK(10, 0)
+ #define KX022A_REG_BUF_CLEAR	0x3e
+ #define KX022A_REG_BUF_READ	0x3f
+ #define KX022A_MASK_ODR		GENMASK(3, 0)
+@@ -204,6 +207,7 @@ struct kx022a_chip_info {
  int kx022a_probe_internal(struct device *dev, const struct kx022a_chip_info *chip_info);
+ 
+ extern const struct kx022a_chip_info kx022a_chip_info;
++extern const struct kx022a_chip_info kx120_chip_info;
+ extern const struct kx022a_chip_info kx132_chip_info;
+ extern const struct kx022a_chip_info kx134_chip_info;
+ extern const struct kx022a_chip_info kx132acr_chip_info;
 
 -- 
 2.56.1
