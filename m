@@ -1,110 +1,81 @@
-From: Gergely Szalay <gszalay@snap.com>
-Date: Thu, 17 Dec 2026 19:07:03 +0100
-Subject: [meta-selinux][PATCH v2] refpolicy: build file_contexts.bin
- without precompiled regexes
+From: Minase Ray <nemu1.2500.o.o@gmail.com>
+Date: Fri, 18 Dec 2026 03:14:49 +0900
+Subject: [PATCH] ASoC: simple-card: Remove additional devices on driver
+ unbind
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261217-lazy-regex-v2-1-9008b376917d@snap.com>
-X-B4-Tracking: v=1; b=H4sIAMYkJGsC/yXMQQ6CMBBG4auQWTuJbQwSr0JYFPwHx2A1HTBVw
- t2tuvwW761kSAqjU7VSwlNN77HA7yoaLiGOYD0Xk9/72nnneArvFyeMyOykPoRGjoJGqASPBNH
- 8m7Xd37b0Vwzz99DeMAc2TBqX3NG2fQCF8NSJfAAAAA==
-X-Change-ID: 20261211-lazy-regex-1f64a8f7fe8f
-To: Yi Zhao <yi.zhao@windriver.com>, 
- Joe MacDonald <joe.macdonald@siemens.com>, 
- yocto-patches@lists.yoctoproject.org
-Cc: Chen Qi <chenqi_hycx@cetc.com.cn>, 
- Etienne Cordonnier <ecordonnier@snap.com>, 
- Gergely Szalay <gszalay@snap.com>
+Message-Id: <20261218-simple-card-aux-remove-v1-1-64bcbe7e0e66@gmail.com>
+X-B4-Tracking: v=1; b=H4sIAAAAAAAC/yXMTQqDQAxA4atI1g04I0ylVyldTDOxRvwjqSKId
+ 3dql9/ivR2MVdjgUeygvIrJNGa4WwHUxvHDKCkbfOmD865Gk2HuGSlqwrhsqDxMK2MTqhAS1dX
+ dEeR4Vm5ku8bP19+2vDum7+8Gx3ECeflqfnoAAAA=
+X-Change-ID: 20261218-simple-card-aux-remove-f6366dc8371c
+To: Mark Brown <broonie@kernel.org>, 
+ Kuninori Morimoto <kuninori.morimoto.gx@renesas.com>, 
+ Liam Girdwood <lgirdwood@gmail.com>, Jaroslav Kysela <perex@perex.cz>, 
+ Takashi Iwai <tiwai@suse.com>
+Cc: linux-sound@vger.kernel.org, stable+noautosel@kernel.org, 
+ Minase Ray <nemu1.2500.o.o@gmail.com>
 X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1797530832; l=3288;
- i=gszalay@snap.com; s=20261217; h=from:subject:message-id;
- bh=1sc4YtiQYrTnm5xfMqA8D9mI0eCvwAaazgQ40psrDoM=;
- b=iDo9zXiFr0LL+5BAiYHCj7zTsabjNwdc8H2lAtq0KsKUfSbp4mfop2TKUKgqFVo5jSDhiCW6e
- hF3duJEg8X1DLfhTSJLVWnaS+lDHf5ucD8eAyFnDGBpOZgFD1ki488i
-X-Developer-Key: i=gszalay@snap.com; a=ed25519;
- pk=9pzUENe633C8YgPjhGfa9/IRoRogS7vOHblGTqEWDec=
-X-Endpoint-Received: by B4 Relay for gszalay@snap.com/20261217 with auth_id=1912
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1797531288; l=2050;
+ i=nemu1.2500.o.o@gmail.com; s=20261215; h=from:subject:message-id;
+ bh=Eb7WJP/kmEzpn3+0tAeGEhKgCO66ayLUzrx5megj4Ko=;
+ b=yyGn94wBeKtNR46CMg4hQXcgRE6aasN6LG8RpePGkijYr0ab45MuJb9Jli61UT+rTpFSuOnTK
+ jIhwGTOb/NNCYVGv5ykTToQAZnQZ9gogUftOuZvyjhTyXnZrrbdWRcB
+X-Developer-Key: i=nemu1.2500.o.o@gmail.com; a=ed25519;
+ pk=9wd0CUTSeF6wZ8XfZxKudI3ko8o+Fe2XFmlv3pc3Q4M=
+X-Endpoint-Received: by B4 Relay for nemu1.2500.o.o@gmail.com/20261215 with auth_id=1884
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-By default sefcontext_compile stores a precompiled PCRE2 regex for
-every pattern in file_contexts.bin. When a process opens a file
-labeling handle, libselinux deserializes all of them into private
-heap memory up front, including the patterns that process never
-matches against.
+The additional devices are created from the additional-devs subnode,
+with the card as their parent. of_platform_depopulate() only removes the
+children if the parent's own node is marked as a populated bus. Here the
+subnode is marked instead, so the call does nothing and the devices stay
+registered after the card driver is unbound.
 
-Pass -r to sefcontext_compile in the generated semanage.conf so that
-the file context binaries are written without precompiled regexes.
-libselinux then compiles each regex lazily, the first time a lookup
-tests it. A daemon typically uses a small fraction of the patterns,
-and compiling those few is cheaper than decoding all up front.
+Remove the children directly.
 
-A malformed expression in an .fc file still fails the build: the
-setfiles -q -c validation step that semodule -B runs inside
-rebuild_policy compiles every regex before sefcontext_compile is
-called.
+Do not backport this without commit 42d99857d6f0 ("ASoC: core: Move all
+users to deferrable card binding"). Before it, the card probe can return
+-EPROBE_DEFER after it has created the devices, and would then remove
+and create them again on every retry.
 
-Example from an aarch64 systemd image with libselinux 3.10 and an MLS
-policy with 3977 file context patterns:
+Found by code inspection with the help of Claude Code, which also
+drafted the fix and this message. Tested in User Mode Linux with the
+audio-iio-aux driver and an emulated I/O channel: its device is now
+removed on unbind and created again on bind. Not tested on hardware.
 
-Anonymous memory per labeling process (private, from smaps):
-
-  process           before     after      saved
-  systemd (PID 1)   15.74 MB   13.91 MB   -1.83 MB
-  systemd-udevd      8.29 MB    5.76 MB   -2.53 MB
-  systemd-logind     4.94 MB    1.97 MB   -2.97 MB
-  total             28.97 MB   21.64 MB   -7.33 MB
-
-File context binaries (shared between processes, counted once):
-
-  file                         before    after    saved
-  file_contexts.bin            2.49 MB   254 KB   -2.24 MB
-  file_contexts.homedirs.bin    229 KB    13 KB   - 216 KB
-  total                        2.71 MB   267 KB   -2.45 MB
-
-Regexes are compiled lazily at runtime instead of at build time. A
-labeling process compiles only the few patterns it actually looks up,
-which costs less than decoding every precompiled pattern at open, so
-this is also faster.
-
-CPU cost measured on the same system (Cortex-A55 at 2 GHz, pinned to one
-core, 7 interleaved runs):
-
-  workload                          before     after      delta
-  selabel_open()                     8.7 ms     3.3 ms    -5.4 ms
-  daemon-like, 1900 lookups         92.3 ms    82.2 ms   -10.1 ms
-
-On the image above systemd-udevd used about 172 of the 3977 patterns:
-roughly 1.2 ms of lazy compilation against about 5 ms of decoding
-saved at open, so it comes out about 3.8 ms faster. This cost is paid
-once per process, and again each time the process restarts.
-
-AI-Generated: Uses Claude Code (claude-fable-5-2)
-Signed-off-by: Gergely Szalay <gszalay@snap.com>
-Reviewed-by: Etienne Cordonnier <ecordonnier@snap.com>
+Fixes: 6d8ad35d119c ("ASoC: simple-card: Handle additional devices")
+Cc: stable+noautosel@kernel.org # needs commit 42d99857d6f0
+Signed-off-by: Minase Ray <nemu1.2500.o.o@gmail.com>
 ---
- recipes-security/refpolicy/refpolicy_common.inc | 2 +-
- 1 file changed, 1 insertion(+), 1 deletion(-)
+ sound/soc/generic/simple-card.c | 7 ++++++-
+ 1 file changed, 6 insertions(+), 1 deletion(-)
 
-diff --git a/recipes-security/refpolicy/refpolicy_common.inc b/recipes-security/refpolicy/refpolicy_common.inc
-index c9d752b..4bc03a7 100644
---- a/recipes-security/refpolicy/refpolicy_common.inc
-+++ b/recipes-security/refpolicy/refpolicy_common.inc
-@@ -254,7 +254,7 @@ args = -q -c \$@ \$<
- [end]
- [sefcontext_compile]
- path = ${STAGING_DIR_NATIVE}${sbindir_native}/sefcontext_compile
--args = \$@
-+args = -r \$@
- [end]
+diff --git a/sound/soc/generic/simple-card.c b/sound/soc/generic/simple-card.c
+index a033ab6e2..abfe24667 100644
+--- a/sound/soc/generic/simple-card.c
++++ b/sound/soc/generic/simple-card.c
+@@ -496,7 +496,12 @@ static void simple_depopulate_aux(void *data)
+ {
+ 	struct simple_util_priv *priv = data;
  
- policy-version = ${POLICY_VERSION}
+-	of_platform_depopulate(simple_priv_to_dev(priv));
++	/*
++	 * The devices were created from the additional-devs subnode, so
++	 * of_platform_depopulate() would not find them.
++	 */
++	device_for_each_child_reverse(simple_priv_to_dev(priv), NULL,
++				      of_platform_device_destroy);
+ }
+ 
+ static int simple_populate_aux(struct simple_util_priv *priv)
 
 ---
-base-commit: 185de71bd59bf38e7d822e146536a992aa261032
-change-id: 20261211-lazy-regex-1f64a8f7fe8f
+base-commit: 18bc3012f24ca15c0650f707cbaf55e49d3d64f8
+change-id: 20261218-simple-card-aux-remove-f6366dc8371c
 
 Best regards,
 --  
-Gergely Szalay <gszalay@snap.com>
+Minase Ray <nemu1.2500.o.o@gmail.com>
 
