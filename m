@@ -4,296 +4,194 @@ To: Hans de Goede <hansg@kernel.org>,
  platform-driver-x86@vger.kernel.org
 Cc: Mingyou Chen <qby140326@gmail.com>, Chris <chris@miget.com>, 
  Qianyou Wu <qianywu@gmail.com>
-Subject: [PATCH RESEND 2/3] platform/x86: bitland-mifs-wmi: Support battery
- charge end threshold
-Date: Thu, 17 Dec 2026 15:45:09 +0800
-Message-Id: <20261217-bitland-mifs-v2-resend-2-1797493497@gmail.com>
+Subject: [PATCH RESEND 3/3] platform/x86: bitland-mifs-wmi: Support
+ mic-mute LED on MIFS v2
+Date: Thu, 17 Dec 2026 15:45:10 +0800
+Message-Id: <20261217-bitland-mifs-v2-resend-3-1797493497@gmail.com>
 In-Reply-To: <20261217-bitland-mifs-v2-resend-0-1797493497@gmail.com>
 References: <20261217-bitland-mifs-v2-resend-0-1797493497@gmail.com>
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 8bit
 MIME-Version: 1.0
 X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1797493513; l=8621;
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1797493513; l=5791;
  i=qianywu@gmail.com; s=20261217; h=from:subject:message-id;
- bh=Cr2eg38mTUKm14R89UADUSRvvgRR4KKVUCFoMKb5ZAs=;
- b=NUsVnBLe3PNXQjsyDuHSL9fK1QiwJ8HMZ0F32BSIBq7l6tlfItCS7WICAqUj6+glkH0k0K1ES
- jDn79Bn5GT4Cnl4PvDEVFQszhT/01Skwi6oDP95mW33ar+D5DCjqP1M
+ bh=/cPvY+DQE/O8I87ZiuAhKLEHGPhYQgSEfGH5Vb9fVBg=;
+ b=YKyYxhQ7bHbAwWJKSeCdYbP/qGWDnaPeBi9vk2sd9h4JOIBZQu2LW3bpyXsUhSJx5xNF0ofyO
+ 5ipn9p7lkDxC+UIr0WXFEb3hX6G656AfnTIXBkzIcDEWivaputVScJ5
 X-Developer-Key: i=qianywu@gmail.com; a=ed25519;
  pk=Nthg+JDZMJ66YGVlWLzIr5xCrxmmrALxLFo1e+2MFcg=
 X-Endpoint-Received: by B4 Relay for qianywu@gmail.com/20261217 with auth_id=1905
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-MIFS v2 firmware on Xiaomi Book Pro 14 2026 (TM2424) exposes battery
-charging limits through WMI function 0x1000, sub-command 0x02,
-supporting discrete end thresholds of 40%, 50%, 60%, 70%, 80%, 90%,
-and 100%.
+MIFS v2 firmware on Xiaomi Book Pro 14 2026 (TM2424) controls the
+microphone mute indicator LED through WMI function 0x0A00, sub-command
+0x05. Setting the LED via WMAA executes a 150 ms sleep followed by a
+synthetic WMI event (0x21 / KEY_MICMUTE).
 
-Hook into the ACPI battery via devm_battery_hook_register() and
-power_supply_register_extension() to expose the standard sysfs
-charge_control_end_threshold property when has_charge_limit is enabled
-in model quirks, and enable it on tm2424_quirks. Add depends on
-ACPI_BATTERY to Kconfig.
+Register the standard "platform::micmute" LED with default_trigger set
+to "audio-micmute" when has_micmute_led is enabled on tm2424_quirks, and
+suppress the synthetic 0x21 echo emitted immediately after LED updates so
+the trigger cannot oscillate with userspace mute toggles.
 
 Signed-off-by: Qianyou Wu <qianywu@gmail.com>
 ---
- drivers/platform/x86/Kconfig            |   1 +
- drivers/platform/x86/bitland-mifs-wmi.c | 166 ++++++++++++++++++++++++
- 2 files changed, 167 insertions(+)
+ drivers/platform/x86/bitland-mifs-wmi.c | 87 +++++++++++++++++++++++++
+ 1 file changed, 87 insertions(+)
 
-diff --git a/drivers/platform/x86/Kconfig b/drivers/platform/x86/Kconfig
-index 78e39ca..720c121 100644
---- a/drivers/platform/x86/Kconfig
-+++ b/drivers/platform/x86/Kconfig
-@@ -111,6 +111,7 @@ config GIGABYTE_WMI
- 
- config BITLAND_MIFS_WMI
- 	tristate "Bitland MIFS (MiInterface) WMI driver"
-+	depends on ACPI_BATTERY
- 	depends on ACPI_WMI
- 	depends on HWMON
- 	depends on INPUT
 diff --git a/drivers/platform/x86/bitland-mifs-wmi.c b/drivers/platform/x86/bitland-mifs-wmi.c
-index dc0a79e..78509fd 100644
+index 78509fd..0d8fe91 100644
 --- a/drivers/platform/x86/bitland-mifs-wmi.c
 +++ b/drivers/platform/x86/bitland-mifs-wmi.c
-@@ -11,6 +11,7 @@
- #include <linux/array_size.h>
- #include <linux/bits.h>
- #include <linux/container_of.h>
-+#include <linux/delay.h>
- #include <linux/dev_printk.h>
- #include <linux/dmi.h>
- #include <linux/device.h>
-@@ -35,6 +36,7 @@
- #include <linux/unaligned.h>
- #include <linux/units.h>
- #include <linux/wmi.h>
-+#include <acpi/battery.h>
- 
- #define BI_HOTKEY_CODE(id, low, high) \
- 	(((u32)(high) << 24) | ((u32)(low) << 16) | ((u32)(id) << 8) | WMI_EVENT_TYPE_HOTKEY)
-@@ -58,6 +60,7 @@ enum bitland_mifs_function {
- 	WMI_FN_TP_LOCK			= 0x0C00,
- 	WMI_FN_FAN_SPEEDS		= 0x0D00,
- 	WMI_FN_RGB_KB_MODE		= 0x1000,
-+	WMI_FN_BATTERY			= 0x1000,
- 	WMI_FN_RGB_KB_COLOR		= 0x1100,
- 	WMI_FN_RGB_KB_BRIGHTNESS	= 0x1200,
- 	WMI_FN_SYSTEM_AC_TYPE		= 0x1300,
-@@ -67,6 +70,10 @@ enum bitland_mifs_function {
+@@ -22,6 +22,7 @@
+ #include <linux/input-event-codes.h>
+ #include <linux/input.h>
+ #include <linux/input/sparse-keymap.h>
++#include <linux/jiffies.h>
+ #include <linux/kernel.h>
+ #include <linux/leds.h>
+ #include <linux/module.h>
+@@ -70,6 +71,10 @@ enum bitland_mifs_function {
  	WMI_FN_CPU_POWER		= 0x1700,
  };
  
-+enum bitland_mifs_battery_subcmd {
-+	WMI_BAT_CHARGE_LIMIT	= 0x02,
++enum bitland_mifs_kbd_subcmd {
++	WMI_KBD_MIC_MUTE_LED	= 0x05,
 +};
 +
- enum bitland_mifs_return_code {
- 	WMI_RETURN_CODE_SUCCESS			= 0x8000,
- 	WMI_RETURN_CODE_UNKNOWN_FUNCTION	= 0xE000,
-@@ -105,6 +112,7 @@ struct bitland_mifs_quirks {
- 	bool no_gpu_mode;
+ enum bitland_mifs_battery_subcmd {
+ 	WMI_BAT_CHARGE_LIMIT	= 0x02,
+ };
+@@ -113,6 +118,7 @@ struct bitland_mifs_quirks {
  	bool no_kb_mode;
  	bool no_fan_boost;
-+	bool has_charge_limit;
+ 	bool has_charge_limit;
++	bool has_micmute_led;
  };
  
  static const struct bitland_profile_entry default_profile_entries[] = {
-@@ -177,6 +185,7 @@ static const struct bitland_mifs_quirks tm2424_quirks = {
- 	.no_gpu_mode = true,
+@@ -186,6 +192,7 @@ static const struct bitland_mifs_quirks tm2424_quirks = {
  	.no_kb_mode = true,
  	.no_fan_boost = true,
-+	.has_charge_limit = true,
+ 	.has_charge_limit = true,
++	.has_micmute_led = true,
  };
  
  static const struct dmi_system_id bitland_mifs_dmi_table[] = {
-@@ -304,7 +313,9 @@ struct bitland_mifs_wmi_data {
+@@ -309,12 +316,16 @@ struct bitland_fan_notify_data {
+ 	u16 speed;
+ };
+ 
++/* Suppresses synthetic WMI 0x21 echo emitted after WMAA sets mic-mute LED */
++static unsigned long bitland_micmute_ignore_until;
++
+ struct bitland_mifs_wmi_data {
  	struct wmi_device *wdev;
  	struct mutex lock;		/* Protects WMI calls */
  	struct mutex profile_lock;	/* Serializes profile changes */
-+	struct mutex battery_lock;	/* Serializes charge threshold updates */
+ 	struct mutex battery_lock;	/* Serializes charge threshold updates */
  	struct led_classdev kbd_led;
-+	struct acpi_battery_hook battery_hook;
++	struct led_classdev micmute_led;
+ 	struct acpi_battery_hook battery_hook;
  	struct notifier_block notifier;
  	struct notifier_block ac_notifier;
- 	struct input_dev *input_dev;
-@@ -857,6 +868,148 @@ static const DEVICE_ATTR_RW(gpu_mode);
- static const DEVICE_ATTR_RW(kb_mode);
- static const DEVICE_ATTR_WO(fan_boost);
+@@ -1010,6 +1021,61 @@ static int bitland_battery_remove(struct power_supply *battery,
+ 	return 0;
+ }
  
-+struct bitland_charge_limit_entry {
-+	u8 wmi_val;
-+	u8 percent;
-+};
-+
-+static const struct bitland_charge_limit_entry bitland_charge_limit_map[] = {
-+	{ 0x00, 100 },
-+	{ 0x04, 90 },
-+	{ 0x01, 80 },
-+	{ 0x05, 70 },
-+	{ 0x06, 60 },
-+	{ 0x07, 50 },
-+	{ 0x08, 40 },
-+};
-+
-+static int bitland_charge_limit_get(struct bitland_mifs_wmi_data *data, int *pct)
++static int laptop_micmute_led_get_raw(struct bitland_mifs_wmi_data *data, bool *on)
 +{
 +	struct bitland_mifs_input input = {
 +		.operation = cpu_to_le16(WMI_METHOD_GET),
-+		.function = cpu_to_le16(WMI_FN_BATTERY),
++		.function = cpu_to_le16(WMI_FN_KBD_TYPE),
 +	};
 +	struct bitland_mifs_output_head_rc res;
-+	u32 code;
-+	size_t i;
 +	int ret;
 +
-+	put_unaligned_le16(WMI_BAT_CHARGE_LIMIT, &input.payload[0]);
++	put_unaligned_le16(WMI_KBD_MIC_MUTE_LED, &input.payload[0]);
 +	ret = bitland_mifs_wmi_call(data, &input, &res);
 +	if (ret)
 +		return ret;
 +
-+	code = get_unaligned_le32(&res.data[2]);
-+	for (i = 0; i < ARRAY_SIZE(bitland_charge_limit_map); i++) {
-+		if (bitland_charge_limit_map[i].wmi_val == code) {
-+			*pct = bitland_charge_limit_map[i].percent;
-+			return 0;
-+		}
-+	}
-+
-+	return -EPROTO;
++	*on = !!get_unaligned_le32(&res.data[2]);
++	return 0;
 +}
 +
-+static int bitland_charge_limit_set(struct bitland_mifs_wmi_data *data, int pct)
-+{
-+	struct bitland_mifs_input input = {
-+		.operation = cpu_to_le16(WMI_METHOD_SET),
-+		.function = cpu_to_le16(WMI_FN_BATTERY),
-+	};
-+	int code = -EINVAL;
-+	size_t i;
-+	int ret;
-+
-+	for (i = 0; i < ARRAY_SIZE(bitland_charge_limit_map); i++) {
-+		if (bitland_charge_limit_map[i].percent == pct) {
-+			code = bitland_charge_limit_map[i].wmi_val;
-+			break;
-+		}
-+	}
-+	if (code < 0)
-+		return -EINVAL;
-+
-+	guard(mutex)(&data->battery_lock);
-+
-+	put_unaligned_le16(WMI_BAT_CHARGE_LIMIT, &input.payload[0]);
-+
-+	/* Reset to 100% (0x00) first so Q_EC.LONL latches when switching thresholds */
-+	put_unaligned_le32(0, &input.payload[2]);
-+	ret = bitland_mifs_wmi_call(data, &input, NULL);
-+	if (ret || code == 0)
-+		return ret;
-+
-+	msleep(80);
-+	put_unaligned_le32(code, &input.payload[2]);
-+	return bitland_mifs_wmi_call(data, &input, NULL);
-+}
-+
-+static int bitland_psy_ext_get_prop(struct power_supply *psy,
-+				    const struct power_supply_ext *ext,
-+				    void *drv_data,
-+				    enum power_supply_property psp,
-+				    union power_supply_propval *val)
-+{
-+	struct bitland_mifs_wmi_data *data = drv_data;
-+
-+	if (psp != POWER_SUPPLY_PROP_CHARGE_CONTROL_END_THRESHOLD)
-+		return -EINVAL;
-+
-+	return bitland_charge_limit_get(data, &val->intval);
-+}
-+
-+static int bitland_psy_ext_set_prop(struct power_supply *psy,
-+				    const struct power_supply_ext *ext,
-+				    void *drv_data,
-+				    enum power_supply_property psp,
-+				    const union power_supply_propval *val)
-+{
-+	struct bitland_mifs_wmi_data *data = drv_data;
-+
-+	if (psp != POWER_SUPPLY_PROP_CHARGE_CONTROL_END_THRESHOLD)
-+		return -EINVAL;
-+
-+	return bitland_charge_limit_set(data, val->intval);
-+}
-+
-+static int bitland_psy_prop_is_writeable(struct power_supply *psy,
-+					 const struct power_supply_ext *ext,
-+					 void *drv_data,
-+					 enum power_supply_property psp)
-+{
-+	return psp == POWER_SUPPLY_PROP_CHARGE_CONTROL_END_THRESHOLD;
-+}
-+
-+static const enum power_supply_property bitland_psy_ext_props[] = {
-+	POWER_SUPPLY_PROP_CHARGE_CONTROL_END_THRESHOLD,
-+};
-+
-+static const struct power_supply_ext bitland_battery_ext = {
-+	.name			= DRV_NAME,
-+	.properties		= bitland_psy_ext_props,
-+	.num_properties		= ARRAY_SIZE(bitland_psy_ext_props),
-+	.get_property		= bitland_psy_ext_get_prop,
-+	.set_property		= bitland_psy_ext_set_prop,
-+	.property_is_writeable	= bitland_psy_prop_is_writeable,
-+};
-+
-+static int bitland_battery_add(struct power_supply *battery,
-+			       struct acpi_battery_hook *hook)
++static enum led_brightness laptop_micmute_led_get(struct led_classdev *led_cdev)
 +{
 +	struct bitland_mifs_wmi_data *data =
-+		container_of(hook, struct bitland_mifs_wmi_data, battery_hook);
++		container_of(led_cdev, struct bitland_mifs_wmi_data, micmute_led);
++	bool on = false;
++	int ret;
 +
-+	return power_supply_register_extension(battery, &bitland_battery_ext,
-+					       &data->wdev->dev, data);
++	ret = laptop_micmute_led_get_raw(data, &on);
++	if (ret)
++		return ret;
++
++	return on ? LED_ON : LED_OFF;
 +}
 +
-+static int bitland_battery_remove(struct power_supply *battery,
-+				  struct acpi_battery_hook *hook)
++static int laptop_micmute_led_set(struct led_classdev *led_cdev,
++				  enum led_brightness value)
 +{
-+	power_supply_unregister_extension(battery, &bitland_battery_ext);
-+	return 0;
++	struct bitland_mifs_wmi_data *data =
++		container_of(led_cdev, struct bitland_mifs_wmi_data, micmute_led);
++	struct bitland_mifs_input input = {
++		.operation = cpu_to_le16(WMI_METHOD_SET),
++		.function = cpu_to_le16(WMI_FN_KBD_TYPE),
++	};
++	bool target = !!value;
++	bool cur;
++
++	if (!laptop_micmute_led_get_raw(data, &cur) && cur == target)
++		return 0;
++
++	/* Suppress synthetic QV20(1, 0x21) generated after WMAA Sleep(150ms) */
++	WRITE_ONCE(bitland_micmute_ignore_until, jiffies + msecs_to_jiffies(500));
++	put_unaligned_le16(WMI_KBD_MIC_MUTE_LED, &input.payload[0]);
++	put_unaligned_le32(target ? 1 : 0, &input.payload[2]);
++
++	return bitland_mifs_wmi_call(data, &input, NULL);
 +}
 +
  static umode_t laptop_attr_is_visible(struct kobject *kobj,
  				      const struct attribute *attr, int idx)
  {
-@@ -1009,6 +1162,10 @@ static int bitland_mifs_wmi_probe(struct wmi_device *wdev, const void *context)
- 	if (ret)
- 		return ret;
- 
-+	ret = devm_mutex_init(&wdev->dev, &drv_data->battery_lock);
-+	if (ret)
-+		return ret;
-+
- 	dev_set_drvdata(&wdev->dev, drv_data);
- 
- 	drv_data->quirks = &default_quirks;
-@@ -1080,6 +1237,15 @@ static int bitland_mifs_wmi_probe(struct wmi_device *wdev, const void *context)
+@@ -1237,6 +1303,22 @@ static int bitland_mifs_wmi_probe(struct wmi_device *wdev, const void *context)
  			return ret;
  	}
  
-+	if (drv_data->quirks->has_charge_limit) {
-+		drv_data->battery_hook.name = "Bitland MIFS Battery Hook";
-+		drv_data->battery_hook.add_battery = bitland_battery_add;
-+		drv_data->battery_hook.remove_battery = bitland_battery_remove;
-+		ret = devm_battery_hook_register(&wdev->dev, &drv_data->battery_hook);
++	if (drv_data->quirks->has_micmute_led) {
++		bool cur_micmute = false;
++
++		drv_data->micmute_led.name = "platform::micmute";
++		drv_data->micmute_led.max_brightness = LED_ON;
++		drv_data->micmute_led.default_trigger = "audio-micmute";
++		drv_data->micmute_led.brightness_set_blocking = laptop_micmute_led_set;
++		drv_data->micmute_led.brightness_get = laptop_micmute_led_get;
++		drv_data->micmute_led.flags = LED_CORE_SUSPENDRESUME;
++		if (!laptop_micmute_led_get_raw(drv_data, &cur_micmute))
++			drv_data->micmute_led.brightness = cur_micmute ? LED_ON : LED_OFF;
++		ret = devm_led_classdev_register(&wdev->dev, &drv_data->micmute_led);
 +		if (ret)
 +			return ret;
 +	}
 +
- 	drv_data->notifier.notifier_call = bitland_notifier_callback;
- 	return devm_blocking_notifier_chain_register(&wdev->dev,
- 						     &bitland_notifier_list,
+ 	if (drv_data->quirks->has_charge_limit) {
+ 		drv_data->battery_hook.name = "Bitland MIFS Battery Hook";
+ 		drv_data->battery_hook.add_battery = bitland_battery_add;
+@@ -1308,6 +1390,11 @@ static void bitland_mifs_wmi_notify(struct wmi_device *wdev,
+ 					     &brightness);
+ 		return;
+ 
++	case WMI_EVENT_MIC_MUTE:
++		if (time_before(jiffies, READ_ONCE(bitland_micmute_ignore_until)))
++			return;
++		break;
++
+ 	case WMI_EVENT_PERFORMANCE_PLAN:
+ 	case WMI_EVENT_PERFORMANCE_PLAN_ALT:
+ 		blocking_notifier_call_chain(&bitland_notifier_list,
 -- 
 2.56.1
 
