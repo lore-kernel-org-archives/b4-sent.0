@@ -1,84 +1,118 @@
-From: Simon Meng <ghoker51@protonmail.com>
-Date: Thu, 17 Dec 2026 20:19:41 +0800
-Subject: [PATCH 2/2] mtd: rawnand: meson: wait for NAND reset to complete
- before READID
+From: Richard Leitner <richard.leitner@linux.dev>
+Subject: [PATCH v3 0/3] Add Vision Components MIPI Camera Module support
+Date: Thu, 17 Dec 2026 13:20:51 +0100
+Message-Id: <20261217-vc-mipi-ctrl-v3-0-f3ae3b8cf5ff@linux.dev>
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261217-b4-meson-nand-reset-v1-2-7b14549199e5@protonmail.com>
-References: <20261217-b4-meson-nand-reset-v1-0-7b14549199e5@protonmail.com>
-In-Reply-To: <20261217-b4-meson-nand-reset-v1-0-7b14549199e5@protonmail.com>
-To: u-boot@lists.u-boot-project.org
-Cc: Dario Binacchi <dario.binacchi@amarulasolutions.com>, 
- Michael Trimarchi <michael@amarulasolutions.com>, 
- Neil Armstrong <neil.armstrong@linaro.org>, 
- Arseniy Krasnov <avkrasnov@salutedevices.com>, u-boot-amlogic@groups.io, 
- Simon Meng <ghoker51@protonmail.com>
+X-B4-Tracking: v=1; b=H4sIAAAAAAAC/12NwQ6CMBAFf4X0bE1baqWe/A/jAZZF1iiQFhoM4
+ d8taIx6nOTNvIl5dISeHZKJOQzkqW0ipJuEQZ03F+RURmZKKCOsSHkAfqeOOPTuxk2ptQKsALR
+ gUekcVjSuudP5xX4orgj90lgWNfm+dY/1L8hl907L3W86SC54lmtVGJuWWWaPN2qGcVtiYEs6q
+ I8slRR/sopyCrYwiAq03X/L8zw/AYIEQUD3AAAA
+X-Change-ID: 20260903-vc-mipi-ctrl-6d442cefcc40
+To: Rob Herring <robh@kernel.org>, Krzysztof Kozlowski <krzk+dt@kernel.org>, 
+ Conor Dooley <conor+dt@kernel.org>, 
+ Mauro Carvalho Chehab <mchehab@kernel.org>, 
+ Laurent Pinchart <laurent.pinchart@ideasonboard.com>
+Cc: Richard Leitner <richard.leitner@linux.dev>, 
+ Alexander Stein <alexander.stein@ew.tq-group.com>, 
+ Gyula Kelemen <gyula.kelemen@advasolutions.com>, 
+ Sakari Ailus <sakari.ailus@linux.intel.com>, devicetree@vger.kernel.org, 
+ linux-kernel@vger.kernel.org, linux-media@vger.kernel.org
 X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=openpgp-sha256; l=1689;
- i=ghoker51@protonmail.com; s=lx06-pgp; h=from:subject:message-id;
- bh=7XcKs70kSgbOvAVRUJ+ty9WYzuEIJ4ZJU0N2mnmV6XY=;
- b=owEBiQJ2/ZANAwAIAbb8b0UVDum0AcsmYgBrI9NiDk+ryQtxS6BTZM4rzpfPj9TTU/A4+j/cp
- MWUs/MTsMmJAk8EAAEIADkWIQQqIafb7oLS167ZbQ62/G9FFQ7ptAUCayPTYhsUgAAAAAAEAA5t
- YW51MiwyLjUrMS4xMiwyLDIACgkQtvxvRRUO6bTPkg//WF6hchvYUuxbf1dxcnA5ZeeClroe4Id
- usgcgRBy++GKVDMc0aCu9jih2rItTC5u0qv+a32LEqFeUplAW3fak8lKn9wULwVmZHqT4Vj5bbz
- 65G+cxGA1zMFD0AbWIcnxlaVSuW3ddcfORZk8/3oPH79TZIQd8qbyyhy4tcCwq7J4UjbF35e08V
- im4wqQlFAChOs7Uvo2dbr5WVdESVX95r0jLjgIrW6mdZdLsr9ysuTf/Y3KI1XdCJEf9XETtRndc
- 0+j6oFCuIbqFV52frIZ2KsX9+E0X7LXs4hSK8jeZLfZBfUa9cNlitpzjRGE3lA14iPIvollfRpa
- y2mKn2b8pEtKy+y5ydj6HAoAse27s9FCYX2xCvSqaz4HHlUO89cMqU6RPHSdu/le9/xdjFXCJsz
- s5seRK2ro323Ok1he+wZunmDB5wjog19gD9Clb8UclnG6ljVPbJ+i/QsWLC+VXKZboFlod6FKOy
- lgyV2xnf8xbu40UXC/bmUC/r9NLeOWXvX1vehM9VzS2q3VHEwDY8QuX27qOSzoqmy4yAgsqMBT+
- L9UgVCtCgp66ZHu23ldmz+eNS/O1C2XRhEBytq2FqZ9rRyHSertcLnHh31/1OwJn30zulmxiqjD
- A/VyCZL56FCVTFkQ0f3THIM8hLOQwIq6vtJvb9qZr5N0cvQwEjxs=
-X-Developer-Key: i=ghoker51@protonmail.com; a=openpgp;
- fpr=2A21A7DBEE82D2D7AED96D0EB6FC6F45150EE9B4
-X-Endpoint-Received: by B4 Relay for ghoker51@protonmail.com/lx06-pgp with auth_id=1910
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1797510062; l=3968;
+ i=richard.leitner@linux.dev; s=20250225; h=from:subject:message-id;
+ bh=mUXX960Pz2yaH61CioVz9H4aabPd1jV+Lon3zMn6pRc=;
+ b=iDlX0PMPj1zpRWq13nMAs+RCoTQtwtybxm+TNL9hKgFvfuN+cLUL+MUvBXw/IP140lQQnP204
+ 83F1svWQkXWCrtTsvIlCFezFe0QzNokRo1J2LRvZTZRxZg/1I2nOwwh
+X-Developer-Key: i=richard.leitner@linux.dev; a=ed25519;
+ pk=8hZNyyyQFqZ5ruVJsSGBSPIrmJpfDm5HwHU4QVOP1Pk=
+X-Endpoint-Received: by B4 Relay for richard.leitner@linux.dev/20250225 with auth_id=350
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-nand_reset_op() issues RESET without address cycles. This skips the
-wait in meson_nfc_nand_cmd_function(), allowing nand_scan_ident() to
-send READID while the chip is still busy resetting. Identification can
-then fail with -ENODEV.
+This series adds support for Vision Components MIPI camera modules by
+adding a device driver for the controller chip found on those modules.
 
-On a Xiaomi LX06 with a Toshiba TC58BVG0S3, back-to-back RESET and
-READID returned 00 ff instead of 98 f1 in all 1000 iterations. A
-downstream fix that waited for ready after RESET had no failures in
-1000 iterations during the same boot.
+The controller is an I2C-accessible FPGA that provides three main
+functions for the attached image sensor:
 
-Allow tWB and drain the command pipeline before polling NAND status.
-Leave status mode once the chip is ready, as for READ0 and PARAM.
+ - power sequencing and control of the module supply
+ - a fixed clock output used as the sensor input clock
+ - routing of I2C traffic between the host and the sensor
 
-Fixes: c2e8c4d09a7a ("mtd: rawnand: Meson NAND controller support")
-Signed-off-by: Simon Meng <ghoker51@protonmail.com>
+The initial version of this driver was written by Laurent Pinchart and
+is available at: gitlab.com/ideasonboard/nxp/linux.git in the
+v7.0/sensors/vcmipi branch. Therefore I've added Laurent and me as a
+maintainer for this driver and left Laurent as MODULE_AUTHOR. If that's
+incorrect or not desired, please feel free to reach out! Thanks
+
+This series was tested using ov9282 camera modules from Vision
+Components. Those were flashed with different FPGA firmware versions and
+connected to an i.MX8MP SoC.
+
+Any feedback is warmly welcome.
+
+Thanks!
+
+Link: https://lore.kernel.org/all/20260728092856.GB1494774@killaraus.ideasonboard.com/
+Link: https://gitlab.com/ideasonboard/nxp/linux/-/commits/v7.0/sensors/vcmipi
+Signed-off-by: Richard Leitner <richard.leitner@linux.dev>
 ---
- drivers/mtd/nand/raw/meson_nand.c | 13 +++++++++++++
- 1 file changed, 13 insertions(+)
+Changes in v3:
+- bindings: fix strict dt-check-style findings and example clock rate
+- vc-mipi.c: fix missing rollback on vc_mipi_regulator_enable() errors
+- vc-mipi.c: remove unneeded flash disable from vc_mipi_regulator_disable()
+- vc-mipi.c: take i2c parent functionality into account for i2c tunnel
+- vc-mipi.c: inherit the parents i2c quirks and apply max_read_len on top
+- vc-mipi.c: verify dts and i2c xfer against sensor i2c address from the ROM
+- vc-mipi.c: set vc-mipi-ctrl i2c parent to parent bus
+- Thanks to Alexander for the feedback!
+- Link to v2: https://patch.msgid.link/20261210-vc-mipi-ctrl-v2-0-3c9b6ee2c497@linux.dev
 
-diff --git a/drivers/mtd/nand/raw/meson_nand.c b/drivers/mtd/nand/raw/meson_nand.c
-index 3017b994..34295c72 100644
---- a/drivers/mtd/nand/raw/meson_nand.c
-+++ b/drivers/mtd/nand/raw/meson_nand.c
-@@ -851,6 +851,19 @@ static void meson_nfc_nand_cmd_function(struct mtd_info *mtd, unsigned int comma
- 			nand_wait_ready(mtd);
- 			nand_exit_status_op(chip);
- 		}
-+	} else if (command == NAND_CMD_RESET) {
-+		struct meson_nfc *nfc = nand_get_controller_data(chip);
-+
-+		/* Allow tWB after RESET before polling the status register. */
-+		meson_nfc_cmd_idle(nfc, NAND_TWB_TIME_CYCLE);
-+		meson_nfc_drain_cmd(nfc);
-+		if (meson_nfc_wait_cmd_finish(nfc, CMD_DRAIN_TIMEOUT_US)) {
-+			dev_err(nfc->dev, "Timed out sending NAND RESET\n");
-+			return;
-+		}
-+
-+		nand_wait_ready(mtd);
-+		nand_exit_status_op(chip);
- 	}
- }
- 
+Changes in v2:
+- vendor-prefixes: Fix alphabetical order
+- bindings: Rename downstream I2C node to i2c-tunnel and fix its bindings
+- bindings: Improve the description
+- vc-mipi.c: Simplify i2c-tunnel of child node parsing
+- vc-mipi.c: Change clk setup to devm_ helpers
+- vc-mipi.c: Let the regulator core switch vcc & get rid of runtime_pm
+- vc-mipi.c: Remove unneeded external flash trigger disable in vc_mipi_regulator_disable
+- vc-mipi.c: Fix device node handling of i2c-tunnel
+- vc-mipi.c: Use devm_kasprintf() instead of fixed-len array for clk name
+- Thanks to Krzysztof, Laurent and Gyula for their feedback.
+- Link to v1: https://patch.msgid.link/20260915-vc-mipi-ctrl-v1-0-8a42b693d889@linux.dev
 
--- 
-2.56.1
+To: Rob Herring <robh@kernel.org>
+To: Krzysztof Kozlowski <krzk+dt@kernel.org>
+To: Conor Dooley <conor+dt@kernel.org>
+To: Mauro Carvalho Chehab <mchehab@kernel.org>
+To: Laurent Pinchart <laurent.pinchart@ideasonboard.com>
+To: Richard Leitner <richard.leitner@linux.dev>
+Cc: Alexander Stein <alexander.stein@ew.tq-group.com>
+Cc: Gyula Kelemen <gyula.kelemen@advasolutions.com>
+Cc: Sakari Ailus <sakari.ailus@linux.intel.com>
+Cc: devicetree@vger.kernel.org
+Cc: linux-kernel@vger.kernel.org
+Cc: linux-media@vger.kernel.org
+
+---
+Richard Leitner (3):
+      dt-bindings: vendor-prefixes: add Vision Components GmbH
+      dt-bindings: media: i2c: Add vision-components,mipi-module-controller
+      media: i2c: vc-mipi: add Vision Components MIPI Module Controller
+
+ .../vision-components,mipi-module-controller.yaml  | 100 +++++
+ .../devicetree/bindings/vendor-prefixes.yaml       |   2 +
+ MAINTAINERS                                        |   8 +
+ drivers/media/i2c/Kconfig                          |  14 +
+ drivers/media/i2c/Makefile                         |   1 +
+ drivers/media/i2c/vc-mipi.c                        | 486 +++++++++++++++++++++
+ 6 files changed, 611 insertions(+)
+---
+base-commit: 292ac9b693fa0ccb541abb54c60a8507507ce364
+change-id: 20260903-vc-mipi-ctrl-6d442cefcc40
+
+Best regards,
+--  
+Richard Leitner <richard.leitner@linux.dev>
 
