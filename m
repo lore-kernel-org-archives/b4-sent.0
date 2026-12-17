@@ -1,72 +1,94 @@
-From: Maoyi Xie <maoyixie.tju@gmail.com>
-Date: Thu, 17 Dec 2026 19:45:19 +0800
-Subject: [PATCH mt76] wifi: mt76: mt7996: fix out-of-bounds read in
- mt7996_txbf_stat_read_phy
+From: Karp Arabachyan <karpacho8@gmail.com>
+Subject: [PATCH v2 0/2] iio: accel: st_accel: Fix the LIS2DS12
+Date: Thu, 17 Dec 2026 14:53:21 +0300
+Message-Id: <20261217-st-accel-lis2ds12-v2-0-ec9e5383b73c@gmail.com>
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261217-mt7996-txbf-bw-index-v1-1-c5554fa9905a@gmail.com>
-X-B4-Tracking: v=1; b=H4sIAE7LI2sC/22MQQ7CIBBFr9LM2kkEU7Bexbhg6NSOiWgALUnTu
- wu6dfl+3n8rJI7CCU7dCpHfkuQRKqhdB3524cooY2XQe22UVhbv2Q6DwVxoQlpQwsgFe8dOHYi
- tOjLU6zPyJOWbPUN9GLj81vSiG/vcis0jlxgpuuDnNv1tNwe27QP5yxPRqgAAAA==
-X-Change-ID: 20261217-mt7996-txbf-bw-index-5aea13be718e
-To: Lorenzo Bianconi <lorenzo@kernel.org>, 
- Ryder Lee <ryder.lee@mediatek.com>, Felix Fietkau <nbd@nbd.name>
-Cc: Maoyi Xie <maoyixie.tju@gmail.com>, Sean Wang <sean.wang@mediatek.com>, 
- linux-mediatek@lists.infradead.org, Shayne Chen <shayne.chen@mediatek.com>, 
- Matthias Brugger <matthias.bgg@gmail.com>, 
- AngeloGioacchino Del Regno <angelogioacchino.delregno@collabora.com>, 
- linux-arm-kernel@lists.infradead.org, linux-wireless@vger.kernel.org
-X-Mailer: b4 0.15.2
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1797507919; l=1634;
- i=maoyixie.tju@gmail.com; s=20261205; h=from:subject:message-id;
- bh=gBB+YHMg3Y+TrsT/OiTz5xWV9OVSHPJ0DlGHV/8GCus=;
- b=DyEfpaz1MGIzxCbheSfv/vMyajNdmXKLKtoDxVln3SMkcoXANzfd7RBx8YOht7+pJAHCaeqdH
- Ngzrg7vXWqQBsT/QH9BItGN9ehZJ6prb38k+j+ApDrWJUaP1dJDDp/c
-X-Developer-Key: i=maoyixie.tju@gmail.com; a=ed25519;
- pk=ydzJ0f1uQvj5L6EhJ06HNQgqdJc9AbK3VpVFt+TW8R8=
-X-Endpoint-Received: by B4 Relay for maoyixie.tju@gmail.com/20261205 with auth_id=1755
+X-B4-Tracking: v=1; b=H4sIAAAAAAAC/32Nyw6CQAxFf4V0bc20EyBx5X8YFjAUqOFhpkg0h
+ H8XdO/yJOeeu4JJVDG4JCtEWdR0GnfgUwKhK8dWUOudgR1nxJSizViGID32alwbMdY+J+Y8T0N
+ g2HePKI2+vs1b8WN7VncJ8xE6jE5tnuL7e7rQ4f3rL4QOyfkqdZJ539C1HUrtz2EaoNi27QMw7
+ 5XCxAAAAA==
+X-Change-ID: 20261215-st-accel-lis2ds12-d37122775cc2
+To: Jonathan Cameron <jic23@kernel.org>, 
+ David Lechner <dlechner@baylibre.com>, 
+ =?utf-8?q?Nuno_S=C3=A1?= <nuno.sa@analog.com>, 
+ Andy Shevchenko <andy@kernel.org>
+Cc: Kaustabh Chakraborty <kauschluss@disroot.org>, 
+ Joshua Crofts <crofts@kernel.org>, linux-iio@vger.kernel.org, 
+ stable@vger.kernel.org, Karp Arabachyan <karpacho8@gmail.com>
+X-Mailer: b4 0.16.0
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1797508402; l=2869;
+ i=karpacho8@gmail.com; s=20261214; h=from:subject:message-id;
+ bh=7aiaoNIQ/fJS3b8ro2uO+FCLHQjkHMn9jkuzVZNtil8=;
+ b=4HHdQCHQ966BI9o+1IBmetndwv4ezZZJa0vRRNf4U+JE/WVmg+Jyas8InQ0UNpmgsgkRnIT+W
+ CTamTZ1fGEpCM6hwDsA8Dgi6171zRA09dyfCLT5KBZWZQMC5fvYrqU5
+X-Developer-Key: i=karpacho8@gmail.com; a=ed25519;
+ pk=isAeDsLzAggQuxLMx36bYb1MGG32Hqe0nigmU/noZRY=
+X-Endpoint-Received: by B4 Relay for karpacho8@gmail.com/20261214 with auth_id=1881
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-mt7996_txbf_stat_read_phy() prints bw[mib->tx_bf_rx_fb_bw]. The index
-is the 3-bit BW field of the MT_ETBF_RX_FB_CONT register, but bw[] has
-five entries. A value of 5 to 7 reads past the array, and the pointer
-read there is passed to %s. A register that reads as all ones gives 7.
+The LIS2DS12 support added in v6.11 does not work over SPI and reports
+a wrong scale over any bus. Found on a Samsung Galaxy A13 (SM-A137F),
+which has the LIS2DS12 on a bit-banged SPI bus (spi-gpio, mode 3):
 
-Print "unknown" for a value without an entry.
+1. The entry sets multi_read_bit, which this chip does not have, so
+   every SPI read addresses the wrong register: "WhoAmI mismatch
+   (0xff)" at probe, and every channel reads -1.
 
-Found with a CodeQL-based static analysis tool that we are developing.
-Reproduced in a userspace harness under AddressSanitizer. Not tested on
-hardware.
+2. The entry writes the default axis enable bits, which on this chip
+   are FS0, HF_ODR and BDU in CTRL1: the range becomes +-16 g while
+   the driver reports the +-2 g scale.
 
-Fixes: 98686cd21624 ("wifi: mt76: mt7996: add driver for MediaTek Wi-Fi 7 (802.11be) devices")
-Signed-off-by: Maoyi Xie <maoyixie.tju@gmail.com>
+With both, CTRL1 keeps FS = 00 and the phone lying flat reads z =
+16424 counts, 9.82 m/s^2 at the reported scale of 0.000598 (before
+the second patch: 1960 counts, 1.17 m/s^2, with CTRL1 = 0x07).
+
+On spi-gpio the very first transfer was also lost, for a reason in
+spi-gpio itself (SCK is not at its idle level when CS first goes
+active); that fix will be sent separately to the SPI list.
+
+Tested over SPI only, in 4-wire mode. Over I2C the first patch changes
+nothing: the datasheet takes only the 7 low bits of the I2C sub-address
+as the register address, and auto-increment comes from IF_ADD_INC on
+both buses.
+
+Datasheet: https://www.st.com/resource/en/datasheet/lis2ds12.pdf
+(SPI protocol in 6.2, I2C sub-address in 6.1.1, CTRL1 in 8.9)
+
+These were tested on v7.3 with our tree for the phone; the series is
+rebased onto next-20261214, where it builds without new warnings with
+W=1 (arm64) and passes checkpatch --strict.
+
+How these patches were made: the fixes come from my port of Linux to
+this phone, whose code Claude (an AI coding assistant by Anthropic)
+and I write together. I decided what to fix and how, and tested the
+fixes on the phone. The versions posted here are Claude's work: Claude
+brought them to upstream standards, rebased them onto linux-next,
+checked the facts against the LIS2DS12 datasheet and wrote these
+messages. I have read the code and I am responsible for them.
+
 ---
-I used an LLM to help write the harness and this patch.
----
- drivers/net/wireless/mediatek/mt76/mt7996/debugfs.c | 3 ++-
- 1 file changed, 2 insertions(+), 1 deletion(-)
-
-diff --git a/drivers/net/wireless/mediatek/mt76/mt7996/debugfs.c b/drivers/net/wireless/mediatek/mt76/mt7996/debugfs.c
-index ed8ad5652197..71948bb25014 100644
---- a/drivers/net/wireless/mediatek/mt76/mt7996/debugfs.c
-+++ b/drivers/net/wireless/mediatek/mt76/mt7996/debugfs.c
-@@ -479,7 +479,8 @@ mt7996_txbf_stat_read_phy(struct mt7996_phy *phy, struct seq_file *s)
- 		   mib->tx_bf_rx_fb_ht_cnt);
- 
- 	seq_printf(s, "%s, NC: %d, NR: %d\n",
--		   bw[mib->tx_bf_rx_fb_bw],
-+		   mib->tx_bf_rx_fb_bw < ARRAY_SIZE(bw) ?
-+		   bw[mib->tx_bf_rx_fb_bw] : "unknown",
- 		   mib->tx_bf_rx_fb_nc_cnt,
- 		   mib->tx_bf_rx_fb_nr_cnt);
- 
+Changes in v2:
+- 1/2: keep CTRL2.IF_ADD_INC set in the 3-wire mode write to CTRL2,
+  which replaced the whole register (Sashiko, forwarded by Joshua
+  Crofts). On the phone CTRL2 reads 0x04 after reset; the 3-wire mode
+  itself is not tested, the phone's bus is 4-wire.
+- 2/2: add Joshua's Reviewed-by.
+- Link to v1: https://patch.msgid.link/20261215-st-accel-lis2ds12-v1-0-103b50e633f1@gmail.com
 
 ---
-base-commit: 5b05cc15b1f4ca4dd7f0da47e94cc44f897455a5
-change-id: 20261217-mt7996-txbf-bw-index-5aea13be718e
+Karp Arabachyan (2):
+      iio: accel: st_accel: Fix register reads over SPI on the LIS2DS12
+      iio: accel: st_accel: Don't write axis enable bits on the LIS2DS12
+
+ drivers/iio/accel/st_accel_core.c | 11 +++++------
+ 1 file changed, 5 insertions(+), 6 deletions(-)
+---
+base-commit: 18bc3012f24ca15c0650f707cbaf55e49d3d64f8
+change-id: 20261215-st-accel-lis2ds12-d37122775cc2
 
 Best regards,
--- 
-Maoyi Xie <maoyixie.tju@gmail.com>
+--  
+Karp Arabachyan <karpacho8@gmail.com>
 
