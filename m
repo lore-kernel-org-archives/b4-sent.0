@@ -4,21 +4,21 @@ To: Alasdair Kergon <agk@redhat.com>, Mike Snitzer <snitzer@kernel.org>,
  Benjamin Marzinski <bmarzins@redhat.com>
 Cc: dm-devel@lists.linux.dev, linux-kernel@vger.kernel.org, 
  stable@vger.kernel.org
-Subject: [PATCH v3 1/2] dm-integrity: validate recalc_sector alignment in
- superblock
-Date: Thu, 17 Dec 2026 16:26:57 +0800
-Message-ID: <20261217082656.470-2-luob87709@gmail.com>
+Subject: [PATCH v3 2/2] dm-integrity: reject dirty bitmap and skip journal
+ replay in inline mode
+Date: Thu, 17 Dec 2026 16:26:58 +0800
+Message-ID: <20261217082656.470-3-luob87709@gmail.com>
 In-Reply-To: <20261217082656.470-1-luob87709@gmail.com>
 References: <20261217082656.470-1-luob87709@gmail.com>
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 8bit
 MIME-Version: 1.0
 X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1797496016; l=4831;
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1797496016; l=3282;
  i=luob87709@gmail.com; h=from:subject:message-id;
- bh=sZswPat7jlm25kuEK41vCB/KQ9WY8GiCyW7UVv+xdf0=;
- b=SWhs7IDVCqT2PzfaoqVTyqlJ5JDbCWmZ5OSp5up+rhMfedlMT0ahQUbKMmoO3VV5wPZBmePC7
- PUM3XJxRyi7DFpRYT4E1T2894/ux1nw7k+Y17E6t+Cpi8hsLi6r8zSI
+ bh=hKt/X/sqOFAjQLqr+JjsAtPaENFVAYQeNssxgrp/+WQ=;
+ b=G74h5IVz1uAoekSlCAYBOGwvQ9Sc0ghbGZ5vpOvyam/Nk6TLUoJ7DloMB+H4pwdCAv+8fFBuo
+ G988kWVJsRQDEstSFJejWhqpZkqasIHiGcbbRTrJxbvUtjqwS7SbMnp
 X-Developer-Key: i=luob87709@gmail.com; a=ed25519;
  pk=qac/JyfPpjPD91IsbcZY5AvHG2LdM5meIPeVzh4kuN0=
 X-Endpoint-Received: by B4 Relay for luob87709@gmail.com/default with auth_id=1739
@@ -26,115 +26,84 @@ List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
 From: Bin Luo <luob87709@gmail.com>
 
-When SB_FLAG_RECALCULATING is set in the on-disk superblock, dm-integrity
-assumes sb->recalc_sector is aligned to ic->sectors_per_block.  With
-block_size > 512 (ic->sectors_per_block > 1), neither dm_integrity_ctr()
-nor dm_integrity_resume() checks this alignment.
+In inline mode ('I'), dm_integrity_ctr() skips create_journal() and leaves
+ic->journal as NULL with ic->journal_sections == 0, while
+ic->n_bitmap_blocks is still non-zero and ic->journal_section_sectors is
+JOURNAL_BLOCK_SECTORS.
 
-If a crafted or corrupted superblock has SB_FLAG_RECALCULATING set with an
-unaligned recalc_sector (either on initial load or after the superblock is
-modified while the device is suspended), or has SB_FLAG_RECALCULATING clear
-with an unaligned inactive recalc_sector when opened with the "recalculate"
-option (so dm_integrity_resume() merges saved SB_FLAG_RECALCULATING into
-ic->sb->flags after reloading the on-disk superblock without zeroing
-recalc_sector), dm_integrity_resume() triggers immediate kernel BUG()
-crashes:
+However, neither dm_integrity_ctr() nor superblock_changed() rejects
+SB_FLAG_DIRTY_BITMAP in inline mode.  If a superblock has
+SB_FLAG_DIRTY_BITMAP set (either at constructor time or modified while the
+device is suspended), dm_integrity_resume() calls rw_journal_sectors() to
+read the bitmap into ic->journal (NULL), causing an immediate NULL pointer
+dereference:
 
-- In journal, direct, or inline mode, integrity_recalc() and
-  integrity_recalc_inline() pass the unaligned recalc_sector to
-  add_new_range_and_wait() -> add_new_range():
+  KASAN: null-ptr-deref in range [0x0000000000000008-0x000000000000000f]
+  RIP: 0010:list_get_page+0x74/0x1a0
+  Call Trace:
+   rw_journal_sectors+0x249/0x580
+   dm_integrity_resume+0x60a/0x2040
 
-    kernel BUG at drivers/md/dm-integrity.c:1226!
-    RIP: 0010:add_new_range+0x2c0/0x490
-    Call Trace:
-     integrity_recalc+0x36c/0x1650
+In addition, when SB_FLAG_DIRTY_BITMAP is clear, dm_integrity_resume()
+calls replay_journal(), which only skips recovery mode ('R') and not
+inline mode ('I').  If dm_integrity_failed(ic) is set (e.g. after a
+superblock read error), replay_journal() jumps to clear_journal and calls
+init_journal(ic, s, 1, erase_seq), which accesses ic->journal[0] (NULL).
 
-- In bitmap mode without SB_FLAG_DIRTY_BITMAP, dm_integrity_resume()
-  passes the unaligned recalc_sector directly to block_bitmap_op():
+Reject SB_FLAG_DIRTY_BITMAP in dm_integrity_ctr() for inline mode, treat
+SB_FLAG_DIRTY_BITMAP as immutable in superblock_changed() for inline mode,
+and return early from replay_journal() when ic->mode == 'I'.
 
-    device-mapper: integrity: invalid bitmap access (1,7def,3,12,2)
-    kernel BUG at drivers/md/dm-integrity.c:604!
-    RIP: 0010:block_bitmap_op+0x501/0x610
-    Call Trace:
-     dm_integrity_resume+0x1804/0x2040
-
-Fix this as follows:
-
-- In dm_integrity_ctr(), reject an unaligned recalc_sector when
-  SB_FLAG_RECALCULATING is set, unless recovery mode ('R') or
-  reset_recalculate is requested (and after ic->recalculate_flag zeroes an
-  inactive recalc_sector).
-- In dm_integrity_resume(), zero ic->sb->recalc_sector when merging
-  SB_FLAG_RECALCULATING from saved flags onto an on-disk superblock that
-  lacked it (matching dm_integrity_ctr()), and validate alignment after the
-  ic->mode == 'R' check whenever SB_FLAG_RECALCULATING is set and
-  recalc_sector will not be reset by reset_recalculate, restoring
-  ic->sb_copy and failing the device on mismatch.
-
-Fixes: a3fcf7253139 ("dm integrity: recalculate checksums on creation")
+Fixes: fb0987682c62 ("dm-integrity: introduce the Inline mode")
 Cc: stable@vger.kernel.org
 Signed-off-by: Bin Luo <luob87709@gmail.com>
 ---
-Changes in v3:
-- Skip recalc_sector alignment rejection in recovery mode ('R') in both
-  dm_integrity_ctr() and dm_integrity_resume() so damaged superblocks can
-  still be opened read-only for data salvage.
-- Zero ic->sb->recalc_sector in dm_integrity_resume() when merging saved
-  SB_FLAG_RECALCULATING onto an on-disk superblock that lacked it, and
-  skip rejection when reset_recalculate resets recalc_sector to 0.
-
-Changes in v2:
-- Guard against saved SB_FLAG_RECALCULATING flags in dm_integrity_resume().
-
- drivers/md/dm-integrity.c | 22 ++++++++++++++++++++++
- 1 file changed, 22 insertions(+)
+ drivers/md/dm-integrity.c | 18 +++++++++++++-----
+ 1 file changed, 13 insertions(+), 5 deletions(-)
 
 diff --git a/drivers/md/dm-integrity.c b/drivers/md/dm-integrity.c
-index 6968e38..09e98e5 100644
+index 09e98e5..cc8b682 100644
 --- a/drivers/md/dm-integrity.c
 +++ b/drivers/md/dm-integrity.c
-@@ -3945,12 +3945,26 @@ static void dm_integrity_resume(struct dm_target *ti)
- 		goto skip_writes;
+@@ -3636,7 +3636,7 @@ static void replay_journal(struct dm_integrity_c *ic)
+ 	bool journal_empty;
+ 	unsigned char unused, last_used, want_commit_seq;
  
- 	if ((ic->sb->flags & flags) != flags) {
-+		if ((flags & cpu_to_le32(SB_FLAG_RECALCULATING)) &&
-+		    !(ic->sb->flags & cpu_to_le32(SB_FLAG_RECALCULATING)))
-+			ic->sb->recalc_sector = cpu_to_le64(0);
- 		ic->sb->flags |= flags;
- 		r = sync_rw_sb(ic, REQ_OP_WRITE | REQ_FUA);
- 		if (unlikely(r))
- 			dm_integrity_io_error(ic, "writing superblock", r);
- 	}
+-	if (ic->mode == 'R')
++	if (ic->mode == 'R' || ic->mode == 'I')
+ 		return;
  
-+	if (unlikely((ic->sb->flags & cpu_to_le32(SB_FLAG_RECALCULATING)) &&
-+		     (!ic->reset_recalculate_flag ||
-+		      ((ic->sb->flags & cpu_to_le32(SB_FLAG_DIRTY_BITMAP)) &&
-+		       ic->mode != 'B' && dm_integrity_disable_recalculate(ic))) &&
-+		     (le64_to_cpu(ic->sb->recalc_sector) & (ic->sectors_per_block - 1)))) {
-+		memcpy(ic->sb, ic->sb_copy, sizeof(struct superblock));
-+		DMERR("Corrupted superblock, recalc_sector is not aligned to block_size");
-+		dm_integrity_io_error(ic, "superblock check", -EINVAL);
-+		goto skip_writes;
-+	}
+ 	if (ic->journal_uptodate)
+@@ -3879,10 +3879,13 @@ static void dm_integrity_postsuspend(struct dm_target *ti)
+  */
+ static bool superblock_changed(struct dm_integrity_c *ic)
+ {
+-	const __le32 immutable_flags = cpu_to_le32(SB_FLAG_HAVE_JOURNAL_MAC |
+-						   SB_FLAG_FIXED_PADDING |
+-						   SB_FLAG_FIXED_HMAC |
+-						   SB_FLAG_INLINE);
++	__le32 immutable_flags = cpu_to_le32(SB_FLAG_HAVE_JOURNAL_MAC |
++					     SB_FLAG_FIXED_PADDING |
++					     SB_FLAG_FIXED_HMAC |
++					     SB_FLAG_INLINE);
 +
- 	if (ic->provided_data_sectors != old_provided_data_sectors) {
- 		if (ic->provided_data_sectors > old_provided_data_sectors &&
- 		    ic->mode == 'B' &&
-@@ -5395,6 +5409,14 @@ try_smaller_buffer:
- 		ic->sb->recalc_sector = cpu_to_le64(0);
- 	}
++	if (ic->mode == 'I')
++		immutable_flags |= cpu_to_le32(SB_FLAG_DIRTY_BITMAP);
  
-+	if (ic->mode != 'R' && !ic->reset_recalculate_flag &&
-+	    (ic->sb->flags & cpu_to_le32(SB_FLAG_RECALCULATING)) &&
-+	    (le64_to_cpu(ic->sb->recalc_sector) & (ic->sectors_per_block - 1))) {
-+		ti->error = "Corrupted superblock, recalc_sector is not aligned to block_size";
-+		r = -EINVAL;
-+		goto bad;
-+	}
-+
- 	if (ic->internal_hash) {
- 		ic->recalc_wq = alloc_workqueue("dm-integrity-recalc",
- 						WQ_MEM_RECLAIM | WQ_PERCPU, 1);
+ 	return memcmp(ic->sb->magic, ic->sb_copy->magic, sizeof(ic->sb->magic)) != 0 ||
+ 	       ic->sb->log2_interleave_sectors != ic->sb_copy->log2_interleave_sectors ||
+@@ -5291,6 +5294,11 @@ static int dm_integrity_ctr(struct dm_target *ti, unsigned int argc, char **argv
+ 			ti->error = "Corrupted superblock, journal_sections is not 0";
+ 			goto bad;
+ 		}
++		if (ic->sb->flags & cpu_to_le32(SB_FLAG_DIRTY_BITMAP)) {
++			r = -EINVAL;
++			ti->error = "Corrupted superblock, dirty bitmap not allowed in inline mode";
++			goto bad;
++		}
+ 	}
+ 	/* make sure that ti->max_io_len doesn't overflow */
+ 	if (!ic->meta_dev) {
 -- 
 2.43.0
 
