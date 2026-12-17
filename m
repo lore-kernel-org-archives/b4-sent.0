@@ -1,386 +1,357 @@
+From: Igor Velkov <iav@iav.lv>
+Date: Thu, 17 Dec 2026 06:13:01 +0000
+Subject: [PATCH] clk: meson: g12a: restore the CPU clocks after a firmware
+ suspend
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261217-gro-tc-meta-v3-1-de274b6c1a26@certik.com>
-X-B4-Tracking: v=1; b=H4sIADZ0I2sC/yWMQQ7CIBBFr9LM2kkoGrBexXQBdNpidDAMGpOmd
- xd0+V7+fxsI5UgCl26DTO8oMXGF46GDsDpeCONUGbTSpte9xSUnLAEfVBwO1phZDSd7JgX18cw
- 0x8+vdgWmAuNfysvfKJTWaTPvhNBnx2FtSoinktIdm4d9/wKxnxaElAAAAA==
-X-Change-ID: 20261217-gro-tc-meta-9766f09478e0
-From: Dickson Wu <dickson.wu@certik.com>
-Date: Thu, 17 Dec 2026 05:54:11 +0000
-Subject: [PATCH net v3] net: gro: preserve TC CT and MRU metadata
-To: netdev@vger.kernel.org
-Cc: davem@davemloft.net, edumazet@kernel.org, kuba@kernel.org, 
- pabeni@redhat.com, willemb@google.com, horms@kernel.org, jhs@mojatatu.com, 
- jiri@resnulli.us
-X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1797485622; l=13810;
- i=dickson.wu@certik.com; s=dickson-b4; h=from:subject:message-id;
- bh=1SHq0IPNRGEvj6OlPpMVEPLoooTS58sqNjOZV4TrN2Y=;
- b=gd1MDTID41IsgqUiA0GKImlqsxe2aZxDhHyy79UvjekaDZ/AcVv142g4hRzmoILzZ53lbumkK
- S4t47i22o7/BYpc2zR0TAai2CZxwUQ0WjQ3znZbQK8gJ3qMc3/dmZMg
-X-Developer-Key: i=dickson.wu@certik.com; a=ed25519;
- pk=fxH7FS4FdojeJSGLJzgKdfO51Rvr4EW30yinj2mc1vg=
-X-Endpoint-Received: by B4 Relay for dickson.wu@certik.com/dickson-b4 with auth_id=1647
+Message-Id: <20261217-b4-g12a-cpu-clk-resume-v1-1-6a48319e3514@iav.lv>
+X-B4-Tracking: v=1; b=H4sIAAAAAAAC/x3MTQqDMBBA4avIrDvgDCaCVyldpOM0HfypJEQK4
+ t0NLr/FewdkTaYZhuaApLtl+60V9GhAvmGNijZWA7fsicnhu8NIHFC2gjJPmDSXRVHGTpzzFJh
+ 7qPGW9GP/e/x8necFuF7EbGgAAAA=
+X-Change-ID: 20261215-b4-g12a-cpu-clk-resume-cd4c5561a227
+To: Neil Armstrong <neil.armstrong@linaro.org>, 
+ Jerome Brunet <jbrunet@baylibre.com>, Stephen Boyd <sboyd@kernel.org>, 
+ Brian Masney <bmasney+clk@redhat.com>, Kevin Hilman <khilman@baylibre.com>, 
+ Martin Blumenstingl <martin.blumenstingl@googlemail.com>
+Cc: linux-amlogic@lists.infradead.org, linux-clk@vger.kernel.org, 
+ linux-arm-kernel@lists.infradead.org, linux-kernel@vger.kernel.org, 
+ stable@vger.kernel.org, Igor Velkov <iav@iav.lv>
+X-Mailer: b4 0.14.3
+X-Developer-Signature: v=1; a=openpgp-sha256; l=11792; i=iav@iav.lv;
+ h=from:subject:message-id; bh=nEBJMxVOvU4gymRCz7kEtGcO2gOqy5FsOAEB0yfZ0jM=;
+ b=owGbwMvMwCVmNH1q96v4SmbG02pJDNnKtQXv/6e1d5k+zRW5IaqSrLJ7QqrQ5E2L857r8/lof
+ cw648LcUcrCIMbFICumyDLhkMatjCVX//p7mD+AmcPKBDKEgYtTACai9Y7hn8mCqRdZo4TuZYql
+ FB/fbvLbuiTeYtEy5mNeIWoZh09X7GT4K7K3cFHd7sNWfRvyd9XofKthXGhw+6/67VM3D8S7pcd
+ lMwIA
+X-Developer-Key: i=iav@iav.lv; a=openpgp;
+ fpr=90C228DA68A4D5FD4F4837E03297958BEA5F7903
+X-Endpoint-Received: by B4 Relay for iav@iav.lv/default with auth_id=1060
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-GRO and traffic control share skb->cb. The change that added
-qdisc_skb_cb.pkt_segs placed tc_skb_cb.mru at bytes 38-39, where GRO
-stores inner_network_offset. It also moved the post_ct bits into byte
-30, where GRO stores flow and checksum flags. The CT bits already
-overlapped GRO state before that change; MRU also overlapped GRO's
-checksum at bytes 34-35 on the older layout.
+After PSCI SYSTEM_SUSPEND the firmware leaves the CPU clocks in a state
+CCF does not know about. On SM1 (ODROID-HC4) cpu_clk_dyn0_sel ends up
+on the xtal (HHI_SYS_CPU_CLK_CNTL0 0x80000801 -> 0x80000800 across a
+suspend entered at 2.1 GHz), and after a suspend entered at 1 GHz
+sys_pll is disabled and in reset (HHI_SYS_PLL_CNTL0 0xd80104af ->
+0x280104af). The 1 GHz OPP then runs from the 24 MHz xtal (a 3.46 s
+busy loop takes 163.9 s), and the first switch above 1 GHz moves the
+CPU to the stopped PLL and hangs: sys_pll_dco is CLK_IS_CRITICAL, so
+CCF never calls its enable op again, and meson_clk_pll_set_rate() does
+not start a disabled PLL.
 
-An encapsulated packet can leave GRO with a nonzero inner offset. If
-it reaches a root qdisc without a TC miniq reset, a mirred redirect
-can treat that offset as a fragment MRU while act_ct is registered.
-This drops encapsulated traffic. A burst can emit skb_warn_bad_offload
-and panic with panic_on_warn=1. A chain miss after an earlier CT NAT
-pass can export inherited NAT bits even when its classifier runs no CT
-action. TCP's tx.delivered byte can also appear as post_ct at a root
-flower qdisc before a CT action.
+Save the CPU clock and PLL control registers on suspend and restore
+them after a firmware resume: both dyn channels and the dyn mux when
+any of them differs, each channel while it is not selected; then, if
+needed, the PLL with the CPU on the dyn path; then the final mux,
+unless the PLL failed to lock. Before the first write and after each
+mux write, the hook polls the read-only state bits (31, 30, 28 per the
+S905X3 and S922X datasheets) for up to 1 ms; on timeout it warns and
+waits 100 us more.
 
-Move GRO's network offsets into the old proto/pad space, its flags to
-bytes 40-43, and proto to bytes 44-45. Reserve bytes 28-31 and 36-39
-for TC metadata. Keep the leading GRO union 16 bytes on 32-bit builds
-and assert the offsets and TC non-overlap at build time. GRO normal,
-held and elided paths then leave valid TC status, zone and MRU
-untouched, without adding stores at the stack handoff.
+The cluster with the boot CPU is handled in syscore hooks, before the
+secondary CPUs come up. The G12B A73 cluster is handled in the noirq
+callbacks of the clock controller: its HHI_SYS_CPUB_CLK_CNTL reads 0
+once its CPUs are offline, and after a firmware suspend the CPU_ON that
+brings them back during resume sets 50 MHz and disables sys_pll, both
+outside the syscore window. If the A73 cluster is offline at suspend,
+0 is saved and still read at resume, so only its sys_pll is restored.
 
-Preserving byte 30 also preserves NAT result bits across a redirect
-through another device's GRO. A later non-NAT ct action must not
-inherit NAT history from a previous classifier invocation. Clear the
-SNAT and DNAT results at the start of each miniq pass, alongside
-post_ct and MRU, and when ct clear discards conntrack state. Keep NAT
-results set earlier in the same classifier invocation, including
-across goto chains.
+The hooks do nothing after a hibernation restore, which is not a
+firmware resume. struct syscore is not available in 6.18 and older.
 
-A RED mark qevent can return its skb to a child qdisc. Mark the start
-of each classifier invocation without clearing incoming CT metadata,
-so a qevent with no CT action preserves that status for its child.
-The first CT action in the invocation clears inherited post_ct and
-NAT results; later CT actions retain results from the same invocation.
-Export CT fields on a chain miss only when that invocation executed CT,
-while preserving the existing MRU export.
-
-TCP-owned data may occupy post_ct's control-block byte even after GRO.
-Record whether CT produced the control-block status in a separate skb
-header bit. Flower and chain-miss exports require that bit before using
-post_ct, NAT results or zone. New packets start with it clear, skb copies
-retain it, and a new miniq pass or CT clear resets it.
-
-Kernels with the pre-b2a38f6df9da layout, including 6.12.y, need a
-separate fix for the MRU/checksum overlap introduced by 386f0cffae46.
-This GRO relocation applies to the post-b2a38f6df9da layout only.
-
-An unprivileged user with a user namespace can construct the veth and
-qdisc chain that triggers the packet loss when act_ct is registered.
-A reproducer is available on request.
-
-This bug was found and the fix prepared with AI coding tools (OpenAI
-Codex agents, with review by Claude).
-
-Fixes: b2a38f6df9da ("net_sched: make room for (struct qdisc_skb_cb)->pkt_segs")
-Signed-off-by: Dickson Wu <dickson.wu@certik.com>
+Fixes: ffae8475b90c ("clk: meson: g12a: add notifiers to handle cpu clock change")
+Cc: stable@vger.kernel.org # 6.19.x
+Signed-off-by: Igor Velkov <iav@iav.lv>
 ---
-Changes in v3:
-- Fix kernel-doc warnings reported by the netdev kdoc check.
+Tested on Armbian's 7.4-rc6 meson64 kernel; its patches do not touch
+drivers/clk/meson, but add the 2016 and 2100 MHz OPPs on SM1.
+ - HC4 (SM1): 20 suspend-to-RAM cycles, two entered at each OPP from
+   1 to 2.1 GHz, each followed by an OPP switch.
+ - N2 (G12B): 25 at 1 GHz followed by a switch to the top OPP; 16, two
+   entered at each OPP, each followed by an OPP switch; 4 with the A73
+   cluster offline, 3 of them followed by bringing it back and raising
+   it to the top OPP.
+After every resume the PLLs were locked and a busy loop ran at the
+speed of the selected OPP. G12A is not tested.
+---
+ drivers/clk/meson/g12a.c | 199 ++++++++++++++++++++++++++++++++++++++++++++++-
+ 1 file changed, 197 insertions(+), 2 deletions(-)
 
-v2: https://lore.kernel.org/r/20261211-gro-tc-meta-v2-1-f658c62d6606@certik.com
-
-Changes in v2:
-- Record that the older MRU/checksum alias needs a layout-specific fix.
-- Preserve CT status through RED mark qevents with no CT action, while
-  clearing inherited status at the first CT action in each classifier call.
-- Suppress inherited CT and NAT fields on a no-CT goto-chain miss without
-  changing the MRU export or the skb status seen by a RED child.
-- Validate CT status outside skb->cb so TCP's tx.delivered byte cannot
-  create a false root flower match.
-- Check every written GRO range directly against CT flags, zone and MRU.
-- The changes above follow the Sashiko AI review of v1.
-
-v1: https://lore.kernel.org/r/20261209-gro-tc-meta-v1-1-06e53a77c4ae@certik.com
-
-Tested on v3: kernel-doc -Wall -none on all eight touched files, W=1
-builds of the five touched objects on x86_64 and i386, and strict
-checkpatch and patch application on the refreshed net tip. The guest
-reproducers were not re-run for the documentation-only v3 changes.
-
-Tested on v2 with net 035e85510185 base and v2 x86_64 KVM images. The
-RED no-CT goto miss exported DNAT on base and zero CT/NAT fields on
-v2. The TCP root flower case counted 45 false tracked/invalid packets
-on base and zero on v2. The MRU panic control warned on base and
-completed without a warning on v2. MRU, CT, NAT, RED qevent and RED
-child reproducers passed on both images. V2 preserved same-pass SNAT.
-Both images passed 110 flower and nine RED TDC cases and rejected
-private root CT binding.
-
- include/linux/skbuff.h    |  2 ++
- include/net/gro.h         | 32 +++++++++++++++++++-------------
- include/net/sch_generic.h |  9 ++++++---
- net/core/dev.c            |  3 +++
- net/core/gro.c            | 35 +++++++++++++++++++++++++++++++++++
- net/sched/act_ct.c        | 12 ++++++++++++
- net/sched/cls_api.c       | 13 +++++++++----
- net/sched/cls_flower.c    |  4 ++--
- 8 files changed, 88 insertions(+), 22 deletions(-)
-
-diff --git a/include/linux/skbuff.h b/include/linux/skbuff.h
-index cf6a8e64b403..3fdc2b825723 100644
---- a/include/linux/skbuff.h
-+++ b/include/linux/skbuff.h
-@@ -829,6 +829,7 @@ enum skb_tstamp_type {
-  *	@_nfct: Associated connection, if any (with nfctinfo bits)
-  *	@skb_iif: ifindex of device we arrived on
-  *	@tc_depth: counter for packet duplication
-+ *	@tc_ct_valid: traffic control connection tracking metadata is valid
-  *	@tc_index: Traffic control index
-  *	@hash: the packet hash
-  *	@queue_mapping: Queue mapping for multiqueue devices
-@@ -1039,6 +1040,7 @@ struct sk_buff {
- #endif
- 	__u8			unreadable:1;
- 	__u8			tc_depth:2;
-+	__u8			tc_ct_valid:1;
- #if defined(CONFIG_NET_SCHED) || defined(CONFIG_NET_XGRESS)
- 	__u16			tc_index;	/* traffic control index */
- #endif
-diff --git a/include/net/gro.h b/include/net/gro.h
-index 7a19d4486456..89e971d41d31 100644
---- a/include/net/gro.h
-+++ b/include/net/gro.h
-@@ -31,6 +31,8 @@ struct napi_gro_cb {
- 			/* jiffies when first packet was created/queued */
- 			unsigned long age;
- 		};
-+
-+		u8 prefix[16];
- 	};
+diff --git a/drivers/clk/meson/g12a.c b/drivers/clk/meson/g12a.c
+index beed610e4a82..0e3c01e96cec 100644
+--- a/drivers/clk/meson/g12a.c
++++ b/drivers/clk/meson/g12a.c
+@@ -12,10 +12,13 @@
  
- 	/* This indicates where we are processing relative to skb->data. */
-@@ -42,10 +44,21 @@ struct napi_gro_cb {
- 	/* Number of segments aggregated. */
- 	u16	count;
+ #include <linux/clk-provider.h>
+ #include <linux/init.h>
++#include <linux/iopoll.h>
+ #include <linux/of.h>
+ #include <linux/platform_device.h>
+ #include <linux/clk.h>
+ #include <linux/module.h>
++#include <linux/suspend.h>
++#include <linux/syscore_ops.h>
  
--	/* Used in ipv6_gro_receive() and foo-over-udp and esp-in-udp */
--	u16	proto;
-+	/* L3 offsets */
-+	union {
-+		struct {
-+			u16 network_offset;
-+			u16 inner_network_offset;
-+		};
-+		u16 network_offsets[2];
-+	};
+ #include "clk-mpll.h"
+ #include "clk-pll.h"
+@@ -1755,9 +1758,13 @@ static struct g12a_cpu_clk_dyn_nb_data g12b_cpub_clk_dyn0_nb_data = {
  
--	u16	pad;
-+	u32	pad0;
-+
-+	/* used to support CHECKSUM_COMPLETE for tunneling protocols */
-+	__wsum	csum;
-+
-+	u32	pad1;
- 
- /* Used in napi_gro_cb::free */
- #define NAPI_GRO_FREE             1
-@@ -84,17 +97,10 @@ struct napi_gro_cb {
- 		u8	is_flist:1;
- 	);
- 
--	/* used to support CHECKSUM_COMPLETE for tunneling protocols */
--	__wsum	csum;
-+	/* Used in ipv6_gro_receive() and foo-over-udp and esp-in-udp */
-+	u16	proto;
- 
--	/* L3 offsets */
--	union {
--		struct {
--			u16 network_offset;
--			u16 inner_network_offset;
--		};
--		u16 network_offsets[2];
--	};
-+	u16	pad;
+ struct g12a_sys_pll_nb_data {
+ 	struct notifier_block nb;
++	struct syscore syscore;
+ 	struct clk_hw *sys_pll;
++	struct clk_hw *sys_pll_dco;
+ 	struct clk_hw *cpu_clk;
+ 	struct clk_hw *cpu_clk_dyn;
++	u32 saved_cpu_cntl;
++	u32 saved_pll_cntl;
  };
  
- #define NAPI_GRO_CB(skb) ((struct napi_gro_cb *)(skb)->cb)
-diff --git a/include/net/sch_generic.h b/include/net/sch_generic.h
-index 1acaadb3e2cf..f5ff9684aea2 100644
---- a/include/net/sch_generic.h
-+++ b/include/net/sch_generic.h
-@@ -460,9 +460,12 @@ struct qdisc_skb_cb {
- 	unsigned char		data[QDISC_CB_PRIV_LEN];
+ static int g12a_sys_pll_notifier_cb(struct notifier_block *nb,
+@@ -1820,8 +1827,187 @@ static int g12a_sys_pll_notifier_cb(struct notifier_block *nb,
+ 	}
+ }
  
- 	u16			slave_dev_queue_mapping;
--	u8			post_ct:1;
--	u8			post_ct_snat:1;
--	u8			post_ct_dnat:1;
-+	struct_group(ct_flags,
-+		u8	post_ct:1;
-+		u8	post_ct_snat:1;
-+		u8	post_ct_dnat:1;
-+		u8	post_ct_seen:1;
-+	);
- };
- 
- typedef void tcf_chain_head_change_t(struct tcf_proto *tp_head, void *priv);
-diff --git a/net/core/dev.c b/net/core/dev.c
-index fc8b79d604ce..3c05c6eefe44 100644
---- a/net/core/dev.c
-+++ b/net/core/dev.c
-@@ -4631,6 +4631,9 @@ static int tc_run(struct tcx_entry *entry, struct sk_buff *skb,
- 
- 	tc_skb_cb(skb)->mru = 0;
- 	qdisc_skb_cb(skb)->post_ct = false;
-+	qdisc_skb_cb(skb)->post_ct_snat = false;
-+	qdisc_skb_cb(skb)->post_ct_dnat = false;
-+	skb->tc_ct_valid = false;
- 	tcf_set_drop_reason(skb, *drop_reason);
- 
- 	mini_qdisc_bstats_cpu_update(miniq, skb);
-diff --git a/net/core/gro.c b/net/core/gro.c
-index 1241b23d66ef..1f9c5cb2b9f5 100644
---- a/net/core/gro.c
-+++ b/net/core/gro.c
-@@ -1,12 +1,20 @@
- // SPDX-License-Identifier: GPL-2.0-or-later
- #include <net/psp.h>
- #include <net/gro.h>
-+#include <net/sch_generic.h>
- #include <net/dst_metadata.h>
- #include <net/busy_poll.h>
- #include <trace/events/net.h>
- #include <linux/skbuff_ref.h>
- 
- #define MAX_GRO_SKBS 8
-+#define GRO_TC_OVERLAP(gro_field, tc_field) \
-+	BUILD_BUG_ON(offsetof(struct napi_gro_cb, gro_field) < \
-+		     offsetof(struct tc_skb_cb, tc_field) + \
-+		     sizeof_field(struct tc_skb_cb, tc_field) && \
-+		     offsetof(struct tc_skb_cb, tc_field) < \
-+		     offsetof(struct napi_gro_cb, gro_field) + \
-+		     sizeof_field(struct napi_gro_cb, gro_field))
- 
- static DEFINE_SPINLOCK(offload_lock);
- 
-@@ -283,6 +291,33 @@ static void gro_complete(struct gro_node *gro, struct sk_buff *skb)
- 	int err = -ENOENT;
- 
- 	BUILD_BUG_ON(sizeof(struct napi_gro_cb) > sizeof(skb->cb));
-+	BUILD_BUG_ON(offsetof(struct napi_gro_cb, network_offsets) != 24);
-+	BUILD_BUG_ON(offsetof(struct napi_gro_cb, zeroed) != 40);
-+	BUILD_BUG_ON(offsetof(struct napi_gro_cb, proto) != 44);
-+	GRO_TC_OVERLAP(prefix, qdisc_cb.ct_flags);
-+	GRO_TC_OVERLAP(data_offset, qdisc_cb.ct_flags);
-+	GRO_TC_OVERLAP(flush, qdisc_cb.ct_flags);
-+	GRO_TC_OVERLAP(count, qdisc_cb.ct_flags);
-+	GRO_TC_OVERLAP(network_offsets, qdisc_cb.ct_flags);
-+	GRO_TC_OVERLAP(csum, qdisc_cb.ct_flags);
-+	GRO_TC_OVERLAP(zeroed, qdisc_cb.ct_flags);
-+	GRO_TC_OVERLAP(proto, qdisc_cb.ct_flags);
-+	GRO_TC_OVERLAP(prefix, zone);
-+	GRO_TC_OVERLAP(data_offset, zone);
-+	GRO_TC_OVERLAP(flush, zone);
-+	GRO_TC_OVERLAP(count, zone);
-+	GRO_TC_OVERLAP(network_offsets, zone);
-+	GRO_TC_OVERLAP(csum, zone);
-+	GRO_TC_OVERLAP(zeroed, zone);
-+	GRO_TC_OVERLAP(proto, zone);
-+	GRO_TC_OVERLAP(prefix, mru);
-+	GRO_TC_OVERLAP(data_offset, mru);
-+	GRO_TC_OVERLAP(flush, mru);
-+	GRO_TC_OVERLAP(count, mru);
-+	GRO_TC_OVERLAP(network_offsets, mru);
-+	GRO_TC_OVERLAP(csum, mru);
-+	GRO_TC_OVERLAP(zeroed, mru);
-+	GRO_TC_OVERLAP(proto, mru);
- 
- 	if (NAPI_GRO_CB(skb)->count == 1) {
- 		skb_shinfo(skb)->gso_size = 0;
-diff --git a/net/sched/act_ct.c b/net/sched/act_ct.c
-index 7602733d7f6b..e8cdad541372 100644
---- a/net/sched/act_ct.c
-+++ b/net/sched/act_ct.c
-@@ -1003,8 +1003,19 @@ TC_INDIRECT_SCOPE int tcf_ct_act(struct sk_buff *skb, const struct tc_action *a,
- 	tcf_lastuse_update(&c->tcf_tm);
- 	tcf_action_update_bstats(&c->common, skb);
- 
-+	if (!qdisc_skb_cb(skb)->post_ct_seen) {
-+		qdisc_skb_cb(skb)->post_ct = false;
-+		qdisc_skb_cb(skb)->post_ct_snat = false;
-+		qdisc_skb_cb(skb)->post_ct_dnat = false;
-+		qdisc_skb_cb(skb)->post_ct_seen = true;
-+		skb->tc_ct_valid = false;
++/* Fields of the CPU clock control register, the same for both clusters */
++#define G12A_CPU_CLK_DYN0_EN	BIT(26)
++#define G12A_CPU_CLK_DYN0	(BIT(26) | GENMASK(9, 4) | GENMASK(2, 0))
++#define G12A_CPU_CLK_DYN1	(GENMASK(25, 20) | GENMASK(18, 16))
++#define G12A_CPU_CLK_DYN_SEL	BIT(10)
++#define G12A_CPU_CLK_SEL	BIT(11)
++#define G12A_CPU_CLK_MUXES	(G12A_CPU_CLK_SEL | G12A_CPU_CLK_DYN_SEL)
++/* Read-only: bits 31:30 report the inputs in use, bit 28 a switch in progress */
++#define G12A_CPU_CLK_STATE_SHIFT	20
++#define G12A_CPU_CLK_SWITCHING	BIT(28)
++
++static bool g12a_cpu_clk_switched(u32 val)
++{
++	return !(val & G12A_CPU_CLK_SWITCHING) &&
++	       (val >> G12A_CPU_CLK_STATE_SHIFT & G12A_CPU_CLK_MUXES) ==
++	       (val & G12A_CPU_CLK_MUXES);
++}
++
++/* Count the timeout in delays: syscore order does not guarantee timekeeping */
++static void g12a_cpu_clk_wait(struct regmap *map, unsigned int reg)
++{
++	unsigned int val = 0;
++	int ret, err;
++
++	ret = read_poll_timeout_atomic(regmap_read, err,
++				       err || g12a_cpu_clk_switched(val),
++				       1, 1000, false, map, reg, &val);
++	if (ret || err) {
++		pr_warn("cpu clock muxes report no switch: reg %#x = %#x\n", reg, val);
++		udelay(100);
++	}
++}
++
++static int g12a_cpu_clk_suspend(void *data)
++{
++	struct g12a_sys_pll_nb_data *nb_data = data;
++	struct clk_regmap *cpu = to_clk_regmap(nb_data->cpu_clk);
++	struct clk_regmap *pll = to_clk_regmap(nb_data->sys_pll);
++	int ret;
++
++	ret = regmap_read(cpu->map, clk_get_regmap_mux_data(cpu)->offset,
++			  &nb_data->saved_cpu_cntl);
++	if (ret)
++		return ret;
++
++	return regmap_read(pll->map, clk_get_regmap_div_data(pll)->offset,
++			   &nb_data->saved_pll_cntl);
++}
++
++static void g12a_cpu_clk_dyn_restore(struct regmap *map, unsigned int reg,
++				     u32 mask, u32 val)
++{
++	/* Set the dyn enable bit first, as meson_clk_cpu_dyndiv_ops does */
++	regmap_set_bits(map, reg, mask & G12A_CPU_CLK_DYN0_EN);
++	regmap_update_bits(map, reg, mask, val);
++}
++
++static void g12a_cpu_clk_resume(void *data)
++{
++	struct g12a_sys_pll_nb_data *nb_data = data;
++	struct clk_regmap *cpu = to_clk_regmap(nb_data->cpu_clk);
++	struct clk_regmap *dco = to_clk_regmap(nb_data->sys_pll_dco);
++	struct clk_regmap_div_data *od =
++		clk_get_regmap_div_data(to_clk_regmap(nb_data->sys_pll));
++	struct meson_clk_pll_data *pll = dco->data;
++	unsigned int reg = clk_get_regmap_mux_data(cpu)->offset;
++	u32 pll_mask = SETPMASK(pll->m.width, pll->m.shift) |
++		       SETPMASK(pll->n.width, pll->n.shift) |
++		       clk_div_mask(od->width) << od->shift;
++	u32 saved = nb_data->saved_cpu_cntl;
++	u32 idle = G12A_CPU_CLK_DYN1, busy = G12A_CPU_CLK_DYN0;
++	unsigned int val;
++
++	/* Only the suspend firmware reprograms the CPU clocks */
++	if (!pm_resume_via_firmware())
++		return;
++
++	g12a_cpu_clk_wait(cpu->map, reg);
++	regmap_read(cpu->map, reg, &val);
++	if (val & G12A_CPU_CLK_DYN_SEL)
++		swap(idle, busy);
++
++	/* Reprogram a dyn channel only while cpu_clk_dyn does not select it */
++	if ((val ^ saved) & (idle | busy | G12A_CPU_CLK_DYN_SEL)) {
++		g12a_cpu_clk_dyn_restore(cpu->map, reg, idle, saved);
++		regmap_update_bits(cpu->map, reg, G12A_CPU_CLK_DYN_SEL, ~val);
++		g12a_cpu_clk_wait(cpu->map, reg);
++
++		g12a_cpu_clk_dyn_restore(cpu->map, reg, busy, saved);
++		regmap_update_bits(cpu->map, reg, G12A_CPU_CLK_DYN_SEL, saved);
++		g12a_cpu_clk_wait(cpu->map, reg);
 +	}
 +
- 	if (clear) {
- 		qdisc_skb_cb(skb)->post_ct = false;
-+		qdisc_skb_cb(skb)->post_ct_snat = false;
-+		qdisc_skb_cb(skb)->post_ct_dnat = false;
-+		skb->tc_ct_valid = false;
- 		ct = nf_ct_get(skb, &ctinfo);
- 		if (ct) {
- 			nf_reset_ct(skb);
-@@ -1144,6 +1155,7 @@ TC_INDIRECT_SCOPE int tcf_ct_act(struct sk_buff *skb, const struct tc_action *a,
- 	skb_push_rcsum(skb, nh_ofs);
- 
- 	qdisc_skb_cb(skb)->post_ct = true;
-+	skb->tc_ct_valid = true;
- 	tc_skb_cb(skb)->zone = p->zone;
- out_clear:
- 	if (defrag)
-diff --git a/net/sched/cls_api.c b/net/sched/cls_api.c
-index bd0d635fe3fe..50cfe746c788 100644
---- a/net/sched/cls_api.c
-+++ b/net/sched/cls_api.c
-@@ -1825,6 +1825,7 @@ int tcf_classify(struct sk_buff *skb,
- #if !IS_ENABLED(CONFIG_NET_TC_SKB_EXT)
- 	u32 last_executed_chain = 0;
- 
-+	qdisc_skb_cb(skb)->post_ct_seen = false;
- 	return __tcf_classify(skb, tp, tp, res, compat_mode, NULL, 0,
- 			      &last_executed_chain);
- #else
-@@ -1835,6 +1836,7 @@ int tcf_classify(struct sk_buff *skb,
- 	int act_index = 0;
- 	int ret;
- 
-+	qdisc_skb_cb(skb)->post_ct_seen = false;
- 	if (block) {
- 		ext = skb_ext_find(skb, TC_SKB_EXT);
- 
-@@ -1887,10 +1889,13 @@ int tcf_classify(struct sk_buff *skb,
- 			}
- 			ext->chain = last_executed_chain;
- 			ext->mru = cb->mru;
--			ext->post_ct = qdisc_skb_cb(skb)->post_ct;
--			ext->post_ct_snat = qdisc_skb_cb(skb)->post_ct_snat;
--			ext->post_ct_dnat = qdisc_skb_cb(skb)->post_ct_dnat;
--			ext->zone = cb->zone;
-+			ext->post_ct = qdisc_skb_cb(skb)->post_ct_seen &&
-+				skb->tc_ct_valid && qdisc_skb_cb(skb)->post_ct;
-+			ext->post_ct_snat = ext->post_ct &&
-+				qdisc_skb_cb(skb)->post_ct_snat;
-+			ext->post_ct_dnat = ext->post_ct &&
-+				qdisc_skb_cb(skb)->post_ct_dnat;
-+			ext->zone = ext->post_ct ? cb->zone : 0;
- 		}
++	regmap_read(dco->map, od->offset, &val);
++	if ((val ^ nb_data->saved_pll_cntl) & pll_mask ||
++	    !clk_hw_is_enabled(&dco->hw)) {
++		/* The CPU runs from the dyn path until the PLL locks */
++		regmap_clear_bits(cpu->map, reg, G12A_CPU_CLK_SEL);
++		g12a_cpu_clk_wait(cpu->map, reg);
++
++		meson_clk_pll_ops.disable(&dco->hw);
++		regmap_update_bits(dco->map, od->offset, pll_mask,
++				   nb_data->saved_pll_cntl);
++		if (meson_clk_pll_ops.enable(&dco->hw)) {
++			pr_err("%s: no lock after resume, CPU left on %s\n",
++			       clk_hw_get_name(&dco->hw),
++			       clk_hw_get_name(nb_data->cpu_clk_dyn));
++			return;
++		}
++	}
++
++	regmap_update_bits(cpu->map, reg, G12A_CPU_CLK_SEL, saved);
++	g12a_cpu_clk_wait(cpu->map, reg);
++}
++
++static const struct syscore_ops g12a_cpu_clk_syscore_ops = {
++	.suspend = g12a_cpu_clk_suspend,
++	.resume = g12a_cpu_clk_resume,
++};
++
++static void g12a_cpu_clk_unregister_syscore(void *data)
++{
++	unregister_syscore(data);
++}
++
++static int g12a_cpu_clk_register_syscore(struct device *dev,
++					 struct g12a_sys_pll_nb_data *nb_data)
++{
++	nb_data->syscore.ops = &g12a_cpu_clk_syscore_ops;
++	nb_data->syscore.data = nb_data;
++	register_syscore(&nb_data->syscore);
++
++	return devm_add_action_or_reset(dev, g12a_cpu_clk_unregister_syscore,
++					&nb_data->syscore);
++}
++
++/*
++ * The firmware stops the clock of a cluster without the boot CPU when its
++ * CPUs go offline, before the syscore hooks run, and programs its own one
++ * when they come back, after them. Handle that cluster while its CPUs run.
++ */
++static struct g12a_sys_pll_nb_data *g12a_cpu_clk_noirq_nb_data;
++
++static int g12a_clkc_suspend_noirq(struct device *dev)
++{
++	if (!g12a_cpu_clk_noirq_nb_data)
++		return 0;
++
++	return g12a_cpu_clk_suspend(g12a_cpu_clk_noirq_nb_data);
++}
++
++static int g12a_clkc_resume_noirq(struct device *dev)
++{
++	if (g12a_cpu_clk_noirq_nb_data)
++		g12a_cpu_clk_resume(g12a_cpu_clk_noirq_nb_data);
++
++	return 0;
++}
++
++static const struct dev_pm_ops g12a_clkc_pm_ops = {
++	.suspend_noirq = g12a_clkc_suspend_noirq,
++	.resume_noirq = g12a_clkc_resume_noirq,
++};
++
++static void g12a_cpu_clk_unregister_noirq(void *data)
++{
++	g12a_cpu_clk_noirq_nb_data = NULL;
++}
++
++static int g12a_cpu_clk_register_noirq(struct device *dev,
++				       struct g12a_sys_pll_nb_data *nb_data)
++{
++	g12a_cpu_clk_noirq_nb_data = nb_data;
++
++	return devm_add_action_or_reset(dev, g12a_cpu_clk_unregister_noirq,
++					NULL);
++}
++
+ static struct g12a_sys_pll_nb_data g12a_sys_pll_nb_data = {
+ 	.sys_pll = &g12a_sys_pll.hw,
++	.sys_pll_dco = &g12a_sys_pll_dco.hw,
+ 	.cpu_clk = &g12a_cpu_clk.hw,
+ 	.cpu_clk_dyn = &g12a_cpu_clk_dyn.hw,
+ 	.nb.notifier_call = g12a_sys_pll_notifier_cb,
+@@ -1830,6 +2016,7 @@ static struct g12a_sys_pll_nb_data g12a_sys_pll_nb_data = {
+ /* G12B first CPU cluster uses sys1_pll */
+ static struct g12a_sys_pll_nb_data g12b_cpu_clk_sys1_pll_nb_data = {
+ 	.sys_pll = &g12b_sys1_pll.hw,
++	.sys_pll_dco = &g12b_sys1_pll_dco.hw,
+ 	.cpu_clk = &g12b_cpu_clk.hw,
+ 	.cpu_clk_dyn = &g12a_cpu_clk_dyn.hw,
+ 	.nb.notifier_call = g12a_sys_pll_notifier_cb,
+@@ -1838,6 +2025,7 @@ static struct g12a_sys_pll_nb_data g12b_cpu_clk_sys1_pll_nb_data = {
+ /* G12B second CPU cluster uses sys_pll */
+ static struct g12a_sys_pll_nb_data g12b_cpub_clk_sys_pll_nb_data = {
+ 	.sys_pll = &g12a_sys_pll.hw,
++	.sys_pll_dco = &g12a_sys_pll_dco.hw,
+ 	.cpu_clk = &g12b_cpub_clk.hw,
+ 	.cpu_clk_dyn = &g12b_cpub_clk_dyn.hw,
+ 	.nb.notifier_call = g12a_sys_pll_notifier_cb,
+@@ -5348,7 +5536,13 @@ static int g12b_dvfs_setup(struct platform_device *pdev)
+ 		return ret;
  	}
  
-diff --git a/net/sched/cls_flower.c b/net/sched/cls_flower.c
-index 7b5a14cbddfa..1e2696470993 100644
---- a/net/sched/cls_flower.c
-+++ b/net/sched/cls_flower.c
-@@ -322,8 +322,8 @@ TC_INDIRECT_SCOPE int fl_classify(struct sk_buff *skb,
- 				  struct tcf_result *res)
- {
- 	struct cls_fl_head *head = rcu_dereference_bh(tp->root);
--	bool post_ct = qdisc_skb_cb(skb)->post_ct;
--	u16 zone = tc_skb_cb(skb)->zone;
-+	bool post_ct = skb->tc_ct_valid && qdisc_skb_cb(skb)->post_ct;
-+	u16 zone = post_ct ? tc_skb_cb(skb)->zone : 0;
- 	struct fl_flow_key skb_key;
- 	struct fl_flow_mask *mask;
- 	struct cls_fl_filter *f;
+-	return 0;
++	ret = g12a_cpu_clk_register_syscore(dev,
++					    &g12b_cpu_clk_sys1_pll_nb_data);
++	if (ret)
++		return ret;
++
++	return g12a_cpu_clk_register_noirq(dev,
++					   &g12b_cpub_clk_sys_pll_nb_data);
+ }
+ 
+ static int g12a_dvfs_setup(struct platform_device *pdev)
+@@ -5380,7 +5574,7 @@ static int g12a_dvfs_setup(struct platform_device *pdev)
+ 		return ret;
+ 	}
+ 
+-	return 0;
++	return g12a_cpu_clk_register_syscore(dev, &g12a_sys_pll_nb_data);
+ }
+ 
+ struct g12a_clkc_data {
+@@ -5465,6 +5659,7 @@ static struct platform_driver g12a_clkc_driver = {
+ 	.driver		= {
+ 		.name	= "g12a-clkc",
+ 		.of_match_table = g12a_clkc_match_table,
++		.pm	= pm_sleep_ptr(&g12a_clkc_pm_ops),
+ 	},
+ };
+ module_platform_driver(g12a_clkc_driver);
 
-base-commit: 57f37cc793dcbf3dc40dd35493c128e2577eadd2
+---
+base-commit: a4b9f7723cd96be08908ebf3928efe5c3a835884
+change-id: 20261215-b4-g12a-cpu-clk-resume-cd4c5561a227
+
+Best regards,
+-- 
+Igor Velkov <iav@iav.lv>
+
