@@ -1,132 +1,108 @@
-From: Christopher Griffin <christophergriffin05@gmail.com>
-Date: Thu, 17 Dec 2026 11:47:36 -0600
-Subject: [PATCH RFC ath-next v2 3/3] wifi: ath12k: do not register a band
- without a usable channel
+From: Suyuan Wang <shyckless@gmail.com>
+Date: Thu, 17 Dec 2026 18:03:46 +0000
+Subject: [PATCH v3] pwm: Drop the module reference before the chip in
+ __pwm_put()
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261217-b4-ath12k-of-freq-limit-v2-3-8aedc1cd6c90@gmail.com>
-References: <20261217-b4-ath12k-of-freq-limit-v2-0-8aedc1cd6c90@gmail.com>
-In-Reply-To: <20261217-b4-ath12k-of-freq-limit-v2-0-8aedc1cd6c90@gmail.com>
-To: Jeff Johnson <jjohnson@kernel.org>
-Cc: Johannes Berg <johannes@sipsolutions.net>, 
- Rob Herring <robh@kernel.org>, Krzysztof Kozlowski <krzk+dt@kernel.org>, 
- Conor Dooley <conor+dt@kernel.org>, 
- Baochen Qiang <baochen.qiang@oss.qualcomm.com>, 
- Vasanthakumar Thiagarajan <vasanthakumar.thiagarajan@oss.qualcomm.com>, 
- linux-wireless@vger.kernel.org, ath12k@lists.infradead.org, 
- devicetree@vger.kernel.org, 
- Christopher Griffin <christophergriffin05@gmail.com>
-X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1797529653; l=4278;
- i=christophergriffin05@gmail.com; s=20261024; h=from:subject:message-id;
- bh=3nPCj8lk6bEdYXBXfU32ObcJLLq3Rxh4iL0ONvY6RG0=;
- b=6i4IF/1AH7d65L/sGYddjuIzVt3LSr9j3vNNPXh1HzhohgBxnGkVl2ZLDU1GivBXKsnCGUW7+
- A1oobdt1JR5BE4556hrhZJ+IyvrJK12jeIDd2NwRodj4fBCJmg2ilRs
-X-Developer-Key: i=christophergriffin05@gmail.com; a=ed25519;
- pk=oa9tkTNpiGoFWdGvpDHXLSobApmsh9BfrJRJrRJAvWA=
-X-Endpoint-Received: by B4 Relay for christophergriffin05@gmail.com/20261024 with auth_id=1309
+Message-Id: <20261217-pwm-v3-1-7b0fd5aed642@gmail.com>
+X-B4-Tracking: v=1; b=H4sIAAEkJGsC/6tWKk4tykwtVrJSqFYqSi3LLM7MzwNyjHUUlJIzE
+ vPSU3UzU4B8JSMDIzNDI0Nz3YLyXN3UxFSjpFRTc8OklBQloMqCotS0zAqwKdGxEH5xaVJWanI
+ JSKtSbS0A54lTEWcAAAA=
+X-Change-ID: 20261217-pwm-eae2be571bdd
+To: ukleinek@kernel.org, m.wilczynski@samsung.com
+Cc: linux-kernel@vger.kernel.org, linux-pwm@vger.kernel.org
+X-Mailer: b4 0.15.2
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1797530625; l=3034;
+ i=shyckless@gmail.com; s=default; h=from:subject:message-id;
+ bh=APJLrcfrQ2EaPKYaGM9sdTm43M47BjEOtujN2VSsjYg=;
+ b=3uVtqkk99zJ+gtth7sB2vBWjbZoIgDoC2zLvrR5DaVDCo3KwksxjLTzezM0wtlMmCRf9Zzl5s
+ ZUyeD9Y1EquC31Da0w/P6/TvJzUwR4LnHVGYDpSxTuj9u9PdnSiZNGd
+X-Developer-Key: i=shyckless@gmail.com; a=ed25519;
+ pk=pMtccVGiWES3bV+7YBFuBclkvq2n2HBHQ5azaBrK2lY=
+X-Endpoint-Received: by B4 Relay for shyckless@gmail.com/default with auth_id=1498
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-A band can have every channel disabled when the wiphy is registered:
-with the previous patch, when the ieee80211-freq-limit of the device
-excludes the band. Channels that are disabled at registration keep
-IEEE80211_CHAN_DISABLED in orig_flags, so no regulatory update brings
-them back, but the band is still announced, and user space works with
-it. On an IPQ5332 access point, OpenWrt's first-boot setup takes the
-highest band a radio lists, and it configured the card that the DT
-limits to 2.4 GHz for 6 GHz.
+From: Suyuan Wang <stevewong@hust.edu.cn>
 
-Leave such a band out of the wiphy, as mt76 does in
-mt76_check_sband(). The channel array stays in ar->mac.sbands, which
-is where it is freed from. The readers of wiphy->bands[] in ath12k
-either check for NULL (the survey dump, freq_to_idx(), the scan
-channel list, the RX status paths) or take the band from the channel
-of a vif, which cannot be in a band that is not registered.
+__pwm_put() drops the chip reference the consumer took and then reads the
+chip to drop the module reference:
 
-A wiphy needs a band, though. A device whose firmware has no MLO
-registers a wiphy per pdev, and the property can leave one pdev no
-channel at all, as a dual-MAC QCN9274 limited to 5 GHz does with its
-6 GHz pdev. wiphy_register() refuses a wiphy without a band, and
-ath12k_mac_register() then unregisters the other wiphys of the group.
-So when no band of a wiphy has a usable channel, keep its bands and
-warn. The radio registers and does nothing, as such a radio does on
-the drivers that call wiphy_read_of_freq_limits().
+	put_device(&chip->dev);
+	module_put(chip->owner);
 
-This is done before the driver decides on SINGLE_SCAN_ON_ALL_BANDS, so
-a single radio whose firmware announces three bands and whose DT
-leaves it one no longer sets that flag.
+If that put_device() drops the last reference, pwmchip_release() frees
+the chip and module_put() reads freed memory.
 
-Tested on that access point with the previous patch. Its dual-MAC
-card, limited to <5170000 5835000>, registers one wiphy with band 2
-only, and its 6 GHz radio reports no frequency range. With MLO turned
-off by a module parameter added for the test only, the card registers
-two wiphys: the 6 GHz one keeps its band with every channel disabled,
-and the driver warns once. With v1 of this patch, wiphy_register()
-warned and returned -EINVAL there, and both wiphys of the card were
-gone. The card limited to 2.4 GHz lists band 1 only.
+Usually it is not the last reference. An open /dev/pwmchipX keeps the
+chip device alive, and a consumer that is linked to the provider with a
+managed device link is unbound before the provider puts the chip.
 
-Tested-on: QCN9274 hw2.0 PCI WLAN.WBE.1.6-01243-QCAHKSWPL_SILICONZ-1
-Signed-off-by: Christopher Griffin <christophergriffin05@gmail.com>
+It can be the last one when the provider's probe fails after
+devm_pwmchip_add(). A consumer can get the PWM while the provider is
+still probing, for example through a pwm_lookup table; the device link
+is then created in the consumer-probe state. When the provider's probe
+fails, devres removes the chip and drops the provider's reference, but
+the device link only becomes dormant and the consumer stays bound. When
+the consumer is unbound later, its pwm_put() drops the last reference.
+
+With a test driver that forces this order, KASAN reports:
+
+  BUG: KASAN: slab-use-after-free in __pwm_put+0x21c/0x260
+  Read of size 8 at addr ff11000004b85530 by task swapper/0/1
+   __pwm_put+0x21c/0x260
+   devm_pwm_release+0x23/0x40
+
+Call module_put() before put_device(). This is safe because the chip is
+freed by pwmchip_release() in the PWM core, not by code in the provider
+module.
+
+Found with a static analysis tool and checked by hand.
+
+Fixes: 4c56b1434b81 ("pwm: Add a struct device to struct pwm_chip")
+Cc: stable@vger.kernel.org
+Co-developed-by: Kaixuan Li <kaixuan.li@ntu.edu.sg>
+Signed-off-by: Kaixuan Li <kaixuan.li@ntu.edu.sg>
+Signed-off-by: Suyuan Wang <stevewong@hust.edu.cn>
 ---
- drivers/net/wireless/ath/ath12k/mac.c | 36 +++++++++++++++++++++++++++++++++++
- 1 file changed, 36 insertions(+)
+Changes in v3:
+- Rewrite the commit message. v2 described a provider unbind with a
+  consumer still holding the PWM, which does not happen with a managed
+  device link, as Uwe found. Describe the failed provider probe case
+  instead and add the KASAN report. No code change.
 
-diff --git a/drivers/net/wireless/ath/ath12k/mac.c b/drivers/net/wireless/ath/ath12k/mac.c
-index 0f187d586fae3..9a7d470bbf3d5 100644
---- a/drivers/net/wireless/ath/ath12k/mac.c
-+++ b/drivers/net/wireless/ath/ath12k/mac.c
-@@ -15183,6 +15183,40 @@ static int ath12k_mac_setup_register(struct ath12k *ar,
- 	return 0;
+Changes in v2:
+- Call module_put() before put_device() instead of reading chip->owner
+  into a local first (Uwe).
+
+Tested in QEMU (x86_64, KASAN) on next-20261208 with a test driver
+that adds the chip, lets a consumer get the PWM through a pwm_lookup
+table, and then fails the provider probe. Without this patch,
+unregistering the consumer gives the report above; with it there is no
+report. I can send the test driver if that helps.
+
+v2: https://lore.kernel.org/linux-pwm/20261119-pwm-v2-1-fe761df4f272@gmail.com/
+v1: https://lore.kernel.org/linux-pwm/20261119-pwm-v1-1-adeff0cc366a@gmail.com/
+---
+ drivers/pwm/core.c | 4 ++--
+ 1 file changed, 2 insertions(+), 2 deletions(-)
+
+diff --git a/drivers/pwm/core.c b/drivers/pwm/core.c
+index 4c6d716e5fde..4e8dba089261 100644
+--- a/drivers/pwm/core.c
++++ b/drivers/pwm/core.c
+@@ -2036,9 +2036,9 @@ static void __pwm_put(struct pwm_device *pwm)
+ 
+ 	pwm->label = NULL;
+ 
+-	put_device(&chip->dev);
+-
+ 	module_put(chip->owner);
++
++	put_device(&chip->dev);
  }
  
-+/* A band can be left without a usable channel, as when the device's
-+ * ieee80211-freq-limit excludes it. Channels that are disabled at
-+ * registration stay disabled, so do not register such a band. A wiphy
-+ * needs a band, though: when the limit leaves no band of the wiphy a
-+ * channel, as it can for one pdev of a device that registers a wiphy per
-+ * pdev, keep them, so that this wiphy and the others of the group still
-+ * register.
-+ */
-+static void ath12k_mac_drop_unusable_bands(struct ath12k_hw *ah)
-+{
-+	struct wiphy *wiphy = ah->hw->wiphy;
-+	enum nl80211_band band;
-+	bool usable = false;
-+
-+	for (band = 0; band < NUM_NL80211_BANDS; band++) {
-+		if (wiphy->bands[band] &&
-+		    ath12k_mac_band_usable(wiphy->bands[band]))
-+			usable = true;
-+	}
-+
-+	if (!usable) {
-+		ath12k_warn(ath12k_ah_to_ar(ah, 0)->ab,
-+			    "no band of %s has a usable channel\n",
-+			    wiphy_name(wiphy));
-+		return;
-+	}
-+
-+	for (band = 0; band < NUM_NL80211_BANDS; band++) {
-+		if (wiphy->bands[band] &&
-+		    !ath12k_mac_band_usable(wiphy->bands[band]))
-+			wiphy->bands[band] = NULL;
-+	}
-+}
-+
- static int ath12k_mac_hw_register(struct ath12k_hw *ah)
- {
- 	struct ieee80211_hw *hw = ah->hw;
-@@ -15257,6 +15291,8 @@ static int ath12k_mac_hw_register(struct ath12k_hw *ah)
- 		mbssid_max_interfaces += TARGET_NUM_VDEVS(ar->ab);
- 	}
- 
-+	ath12k_mac_drop_unusable_bands(ah);
-+
- 	wiphy->available_antennas_rx = antennas_rx;
- 	wiphy->available_antennas_tx = antennas_tx;
- 
+ /**
 
--- 
-2.43.0
+
 
