@@ -1,10 +1,11 @@
 From: Christopher Lusk <clusk@northecho.dev>
-Date: Thu, 17 Dec 2026 08:34:56 -0500
-Subject: [PATCH v6 2/4] iomap: add IOMAP_KILLABLE
+Date: Thu, 17 Dec 2026 08:34:57 -0500
+Subject: [PATCH v6 3/4] ntfs3, ntfs: pass IOMAP_KILLABLE when zeroing from
+ the initialized size
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261217-b4-ext4-eintr-v6-2-f54730d2cbb5@northecho.dev>
+Message-Id: <20261217-b4-ext4-eintr-v6-3-f54730d2cbb5@northecho.dev>
 References: <20261217-b4-ext4-eintr-v6-0-f54730d2cbb5@northecho.dev>
 In-Reply-To: <20261217-b4-ext4-eintr-v6-0-f54730d2cbb5@northecho.dev>
 To: Christian Brauner <brauner@kernel.org>, Theodore Ts'o <tytso@mit.edu>, 
@@ -25,143 +26,70 @@ Cc: Christoph Hellwig <hch@infradead.org>, Michal Hocko <mhocko@suse.com>,
  ntfs@lists.linux.dev, exfat@lists.linux.dev, 
  Christopher Lusk <clusk@northecho.dev>, Christoph Hellwig <hch@lst.de>
 X-Mailer: b4 0.14.3
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1797514504; l=5352;
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1797514504; l=2043;
  i=clusk@northecho.dev; s=20261128; h=from:subject:message-id;
- bh=If2N7blk+llp5dPC5yYX3SYz0Uby88jSgTEiv7U4/ns=;
- b=kVRtkW4I5pwQW/4rF29J9mtzPbAtTctr0Q+5PGlaL8J1NOUVg5OPo2xngEG1LaIz+Uo/LwgCQ
- LHw1hHh3wFMAl3+j3oXF4xWaZSlndG9+UtXTj7MRn6x0zmn9069EDOM
+ bh=niAWEg1e0gWIjK5P+wFWZILSJ4uo9h9NA/nBRmJjL4g=;
+ b=1HvJPn5u2OH+DZgRyfK6guYBPaOIufipqQWefsK6dT14yJXQMJkaRKp1NrK6oZIJVgb1r0k7B
+ 3/t8j3CzQZLC/D3Fx2EjYNTNX+R8ysKIcAOdKkilM2UjdpSWSGAZuTK
 X-Developer-Key: i=clusk@northecho.dev; a=ed25519;
  pk=ZM3GLuxrIQN40dt+s1cLwHjpuFeiMfiEYnQ/qyYhVGo=
 X-Endpoint-Received: by B4 Relay for clusk@northecho.dev/20261128 with auth_id=1681
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-Add an iter flag for operations that stop when a fatal signal is
-pending. Set it for buffered writes and unshares, and let callers of
-iomap_zero_range() pass it.
+ntfs3's ntfs_extend_initialized_size() and ntfs's
+__ntfs_extend_initialized_size() zero from the initialized size up to
+a write or mmap past it. ntfs3's ntfs_fallocate() can zero from the
+initialized size up to the head of a hole punch. Where the blocks are
+allocated, iomap zeroes all of them, and the range is as large as the
+user makes it; from mmap this runs under mmap_write_lock.
 
-No change in behaviour yet: iomap_write_begin() still stops all three
-for a fatal signal.
+Pass IOMAP_KILLABLE so that this zeroing still stops for a fatal
+signal after the next patch.
 
-Suggested-by: Christoph Hellwig <hch@infradead.org>
 Signed-off-by: Christopher Lusk <clusk@northecho.dev>
 Reviewed-by: Christoph Hellwig <hch@lst.de>
 ---
- Documentation/filesystems/iomap/design.rst     |  6 ++++++
- Documentation/filesystems/iomap/operations.rst | 10 +++++-----
- fs/iomap/buffered-io.c                         |  6 +++---
- fs/iomap/trace.h                               |  3 ++-
- include/linux/iomap.h                          |  1 +
- 5 files changed, 17 insertions(+), 9 deletions(-)
+ fs/ntfs/inode.c | 3 ++-
+ fs/ntfs3/file.c | 5 +++--
+ 2 files changed, 5 insertions(+), 3 deletions(-)
 
-diff --git a/Documentation/filesystems/iomap/design.rst b/Documentation/filesystems/iomap/design.rst
-index 508e63ce205c..d720d6f74288 100644
---- a/Documentation/filesystems/iomap/design.rst
-+++ b/Documentation/filesystems/iomap/design.rst
-@@ -440,6 +440,12 @@ operations:
-    after the I/O completes, if it isn't already being used by another
-    thread.
+diff --git a/fs/ntfs/inode.c b/fs/ntfs/inode.c
+index 6a12ea170280..26c6d90da6ff 100644
+--- a/fs/ntfs/inode.c
++++ b/fs/ntfs/inode.c
+@@ -2597,7 +2597,8 @@ static int __ntfs_extend_initialized_size(struct inode *vi,
+ 			err = iomap_zero_range(vi, old_init_size,
+ 					       offset - old_init_size,
+ 					       NULL, ntfs_seek_iomap_next,
+-					       &ntfs_iomap_folio_ops, NULL, 0);
++					       &ntfs_iomap_folio_ops, NULL,
++					       IOMAP_KILLABLE);
+ 			if (err)
+ 				goto out;
+ 		}
+diff --git a/fs/ntfs3/file.c b/fs/ntfs3/file.c
+index 91c7ebd40378..050cc652a0bc 100644
+--- a/fs/ntfs3/file.c
++++ b/fs/ntfs3/file.c
+@@ -320,7 +320,7 @@ static int ntfs_extend_initialized_size(struct file *file,
  
-+ * ``IOMAP_KILLABLE`` is set when a buffered operation may stop with
-+   ``-EINTR`` if a fatal signal is pending.
-+   ``iomap_file_buffered_write`` and ``iomap_file_unshare`` always set
-+   it.
-+   Zeroing sets it only if the caller passes it to ``iomap_zero_range``.
-+
- If it is necessary to read existing file contents from a `different
- <https://lore.kernel.org/all/20191008071527.29304-9-hch@lst.de/>`_
- device or address range on a device, the filesystem should return that
-diff --git a/Documentation/filesystems/iomap/operations.rst b/Documentation/filesystems/iomap/operations.rst
-index a5784dee0850..b46c82fc70c2 100644
---- a/Documentation/filesystems/iomap/operations.rst
-+++ b/Documentation/filesystems/iomap/operations.rst
-@@ -236,8 +236,8 @@ Buffered Writes
- 
- The ``iomap_file_buffered_write`` function writes an ``iocb`` to the
- pagecache.
--``IOMAP_WRITE`` or ``IOMAP_WRITE`` | ``IOMAP_NOWAIT`` will be passed as
--the ``flags`` argument to ``begin``.
-+``IOMAP_WRITE | IOMAP_KILLABLE`` or ``IOMAP_WRITE | IOMAP_KILLABLE |
-+IOMAP_NOWAIT`` will be passed as the ``flags`` argument to ``begin``.
- Callers commonly take ``i_rwsem`` in either shared or exclusive mode
- before calling this function.
- 
-@@ -280,7 +280,7 @@ Filesystems can call ``iomap_zero_range`` to perform zeroing of the
- pagecache for non-truncation file operations that are not aligned to
- the fsblock size.
- ``IOMAP_ZERO`` will be passed as the ``flags`` argument to
--``begin``.
-+``begin``, with ``IOMAP_KILLABLE`` if the caller passes it.
- Callers typically hold ``i_rwsem`` and ``invalidate_lock`` in exclusive
- mode before calling this function.
- 
-@@ -290,8 +290,8 @@ Unsharing Reflinked File Data
- Filesystems can call ``iomap_file_unshare`` to force a file sharing
- storage with another file to preemptively copy the shared data to newly
- allocate storage.
--``IOMAP_WRITE | IOMAP_UNSHARE`` will be passed as the ``flags`` argument
--to ``begin``.
-+``IOMAP_WRITE | IOMAP_UNSHARE | IOMAP_KILLABLE`` will be passed as the
-+``flags`` argument to ``begin``.
- Callers typically hold ``i_rwsem`` and ``invalidate_lock`` in exclusive
- mode before calling this function.
- 
-diff --git a/fs/iomap/buffered-io.c b/fs/iomap/buffered-io.c
-index 06d64417b18c..c736777d7ce2 100644
---- a/fs/iomap/buffered-io.c
-+++ b/fs/iomap/buffered-io.c
-@@ -1300,7 +1300,7 @@ iomap_file_buffered_write(struct kiocb *iocb, struct iov_iter *i,
- 		.inode		= iocb->ki_filp->f_mapping->host,
- 		.pos		= iocb->ki_pos,
- 		.len		= iov_iter_count(i),
--		.flags		= IOMAP_WRITE,
-+		.flags		= IOMAP_WRITE | IOMAP_KILLABLE,
- 		.private	= private,
- 	};
- 	ssize_t ret;
-@@ -1647,7 +1647,7 @@ iomap_file_unshare(struct inode *inode, loff_t pos, loff_t len,
- 	struct iomap_iter iter = {
- 		.inode		= inode,
- 		.pos		= pos,
--		.flags		= IOMAP_WRITE | IOMAP_UNSHARE,
-+		.flags		= IOMAP_WRITE | IOMAP_UNSHARE | IOMAP_KILLABLE,
- 	};
- 	loff_t size = i_size_read(inode);
- 	int ret;
-@@ -1786,7 +1786,7 @@ iomap_zero_range(struct inode *inode, loff_t pos, loff_t len, bool *did_zero,
- 	int ret;
- 	bool range_dirty;
- 
--	if (WARN_ON_ONCE(flags))
-+	if (WARN_ON_ONCE(flags & ~IOMAP_KILLABLE))
- 		return -EINVAL;
- 
- 	folio_batch_init(&fbatch);
-diff --git a/fs/iomap/trace.h b/fs/iomap/trace.h
-index d36a77b854aa..9b7f8a8255bb 100644
---- a/fs/iomap/trace.h
-+++ b/fs/iomap/trace.h
-@@ -104,7 +104,8 @@ DEFINE_RANGE_EVENT(iomap_zero_iter);
- 	{ IOMAP_UNSHARE,	"UNSHARE" }, \
- 	{ IOMAP_DAX,		"DAX" }, \
- 	{ IOMAP_ATOMIC,		"ATOMIC" }, \
--	{ IOMAP_DONTCACHE,	"DONTCACHE" }
-+	{ IOMAP_DONTCACHE,	"DONTCACHE" }, \
-+	{ IOMAP_KILLABLE,	"KILLABLE" }
- 
- #define IOMAP_F_FLAGS_STRINGS \
- 	{ IOMAP_F_NEW,		"NEW" }, \
-diff --git a/include/linux/iomap.h b/include/linux/iomap.h
-index 6d1146890911..bea9cfd54b3a 100644
---- a/include/linux/iomap.h
-+++ b/include/linux/iomap.h
-@@ -212,6 +212,7 @@ struct iomap_write_ops {
- #endif /* CONFIG_FS_DAX */
- #define IOMAP_ATOMIC		(1 << 9) /* torn-write protection */
- #define IOMAP_DONTCACHE		(1 << 10)
-+#define IOMAP_KILLABLE		(1 << 11) /* stop for a fatal signal */
- 
- /*
-  * Return the existing mapping at pos, or reserve space starting at pos for up
+ 	err = iomap_zero_range(inode, valid, new_valid - valid, NULL,
+ 			       ntfs_iomap_next, &ntfs_iomap_folio_ops, NULL,
+-			       0);
++			       IOMAP_KILLABLE);
+ 	if (err) {
+ 		ni->i_valid = valid;
+ 		ntfs_inode_warn(inode,
+@@ -560,7 +560,8 @@ static long ntfs_fallocate(struct file *file, int mode, loff_t vbo, loff_t len)
+ 		if (tmp > from) {
+ 			err = iomap_zero_range(inode, from, tmp - from, NULL,
+ 					       ntfs_iomap_next,
+-					       &ntfs_iomap_folio_ops, NULL, 0);
++					       &ntfs_iomap_folio_ops, NULL,
++					       IOMAP_KILLABLE);
+ 			if (err)
+ 				goto out;
+ 		}
 
 -- 
 2.56.1
