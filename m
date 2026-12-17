@@ -1,198 +1,148 @@
-From: Bin Luo <luob87709@gmail.com>
-To: Alasdair Kergon <agk@redhat.com>, Mike Snitzer <snitzer@kernel.org>, 
- Mikulas Patocka <mpatocka@redhat.com>, 
- Benjamin Marzinski <bmarzins@redhat.com>
-Cc: dm-devel@lists.linux.dev, linux-kernel@vger.kernel.org, 
- stable@vger.kernel.org
-Subject: [PATCH] dm-crypt: serialize key manipulation, table status, and
- suspend/resume
-Date: Thu, 17 Dec 2026 11:55:32 +0800
-Message-ID: <20261217035532.382-1-luob87709@gmail.com>
+From: =?utf-8?q?Eren_=C3=96zen?= <erenozen@protonmail.com>
+Date: Thu, 17 Dec 2026 07:30:47 +0300
+Subject: [PATCH] platform/x86: huawei-wmi: Fix charge thresholds on the
+ MateBook 16s
+MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 8bit
-MIME-Version: 1.0
-X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1797479732; l=5665;
- i=luob87709@gmail.com; h=from:subject:message-id;
- bh=Sd5s9AEFRC1x9r0uKjmDHnEw4cAdhF7HCL5WuFt5quk=;
- b=ShN/8ERAvfqr/Dh1L9Bt2liJiVGCBLmyv9WRgjMdMdH8TXbOwPcbQSYqvBPbkwBhC5VxpUaQT
- TAuF4WuVv5qA1pK+bhc5M4VYsvRjSr2IUIlrLmPxa95Pqp68LlpJb16
-X-Developer-Key: i=luob87709@gmail.com; a=ed25519;
- pk=qac/JyfPpjPD91IsbcZY5AvHG2LdM5meIPeVzh4kuN0=
-X-Endpoint-Received: by B4 Relay for luob87709@gmail.com/default with auth_id=1739
+Message-Id: <20261217-charge-mode-fix-cref-v1-1-a9f322259551@protonmail.com>
+X-B4-Tracking: v=1; b=H4sIAAAAAAAA/x3MQQqDQAwF0KuErA2YoSrMVUoXOvmjWVRLBoog3
+ r3Qd4B3cUM4Gme6OPD15sfOmbQjLtu8rxA3zsSpT6MmnaRsc6yQ92GQ6qeUQJXe1AzLpEN9cEf
+ 8CVQ//+3zdd8/ov35E2YAAAA=
+X-Change-ID: 20261217-charge-mode-fix-cref-0d1ddeb715f4
+To: Hans de Goede <hansg@kernel.org>, 
+ =?utf-8?q?Ilpo_J=C3=A4rvinen?= <ilpo.jarvinen@linux.intel.com>, 
+ =?utf-8?q?Eren_=C3=96zen?= <erenozen@protonmail.com>
+Cc: platform-driver-x86@vger.kernel.org, linux-kernel@vger.kernel.org, 
+ =?utf-8?q?Christoph_M=C3=BCllner?= <christophm30@gmail.com>, 
+ Fuwei Xie <12313607@mail.sustech.edu.cn>
+X-Mailer: b4 0.14.3
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1797481851; l=4833;
+ i=erenozen@protonmail.com; s=20261110; h=from:subject:message-id;
+ bh=Z3a5sAbrmNf5rjQu7rs1TBkFEEacqk6RMg2dYq2zHp8=;
+ b=kNHpp2Y+A2jsDgFecSThCv3OGkfZEjH44xJSGKzWAj4O0SiE1kYQwF543UKJAIm8sNsXrLb4N
+ UVObwOC9Ap1Bmc7cguG1O6LcGxMGvDvhbsE777vaLRQij65I1nhbUa2
+X-Developer-Key: i=erenozen@protonmail.com; a=ed25519;
+ pk=tPAwfVmIbYF3QziJ3LcoTIZDU12BsjVK+EkAB9nN1gA=
+X-Endpoint-Received: by B4 Relay for erenozen@protonmail.com/20261110 with auth_id=1479
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-From: Bin Luo <luob87709@gmail.com>
+Christoph tested commit bc1e05a16227 ("platform/x86: huawei-wmi: Set
+battery charge thresholds through \SBCM") on a MateBook 16s (CREF-XX),
+which also has \GBCM and \SBCM, and found two problems.
 
-Device-mapper delivers DM_TARGET_MSG (target_message()) and
-DM_TABLE_STATUS (table_status()) under the live table's SRCU read lock
-without mutual exclusion.  In dm-crypt, crypt_message() invokes
-crypt_set_key() and crypt_wipe_key() without synchronization, which
-free and replace cc->key_string via kfree_sensitive(), overwrite cc->key
-and cipher tfm keys, and toggle DM_CRYPT_KEY_VALID.  Meanwhile,
-crypt_status(STATUSTYPE_TABLE) reads cc->key_string and cc->key locklessly,
-and crypt_postsuspend()/crypt_preresume()/crypt_resume() inspect or toggle
-DM_CRYPT_SUSPENDED and DM_CRYPT_KEY_VALID without serialization.
+The driver writes 0/100 as 0/0 through \SBCM. That turns the limit off
+on the MateBook 16 (CREM-WXX9), but not on the CREF-XX, where the
+battery kept discharging on AC after 60/80. With 0/100 in charge mode 1,
+both machines charge again, so write it as is and turn an end of 0 into
+100.
 
-Concurrent DM_TARGET_MSG ("key set" / "key wipe") and DM_TABLE_STATUS
-ioctls on a suspended dm-crypt target therefore race on cc->key_string
-and cc->key, triggering a slab-use-after-free / double-free:
+On the CREF-XX, \GBCM reports mode 4 while the EC enforces the
+thresholds set through \SBTT, so after the in-tree driver had set 60/80,
+the driver reported 0/100. Read the thresholds only from \GBTT again.
+This brings back stale values in one case: after an older kernel has
+turned the limit off through \SBTT, both machines report the old
+thresholds until the next write. The CREM-WXX9 is then in mode 4, which
+ignores them.
 
-  BUG: KASAN: slab-use-after-free in kfree_sensitive+0xe/0x50
-  Read of size 1 at addr ffff88800d936380 by task dmcrypt_key_rac/100
-  Call Trace:
-   ksize+0x1c/0x130
-   kfree_sensitive+0xe/0x50
-   crypt_message+0x1e0/0x520
-   target_message+0x4fc/0x6a0
-   ctl_ioctl+0x362/0xa10
-  Allocated by task 98:
-   kstrdup+0x35/0x90
-   crypt_set_key+0x2ba/0x640
-   crypt_message+0x30e/0x520
-  Freed by task 99:
-   kfree+0x303/0x530
-   crypt_message+0x1e0/0x520
-
-Add a per-target mutex (cc->key_lock), initialized before the first error
-path in crypt_ctr() and destroyed in crypt_dtr(), to serialize key
-manipulation in crypt_message(), key/key_string formatting in
-crypt_status(STATUSTYPE_TABLE), and state transitions in
-crypt_postsuspend(), crypt_preresume(), and crypt_resume().
-
-Fixes: c538f6ec9f56 ("dm crypt: add ability to use keys from the kernel key retention service")
-Cc: stable@vger.kernel.org
-Signed-off-by: Bin Luo <luob87709@gmail.com>
+Fixes: bc1e05a16227 ("platform/x86: huawei-wmi: Set battery charge thresholds through \SBCM")
+Reported-by: Christoph Müllner <christophm30@gmail.com>
+Closes: https://lore.kernel.org/all/CAHB2gtQC9WCuFS621_8c4HW=KqFS9xP827kmDz0O-FGFVhnk-A@mail.gmail.com/
+Assisted-by: Claude:claude-opus-5-5
+Signed-off-by: Eren Özen <erenozen@protonmail.com>
 ---
- drivers/md/dm-crypt.c | 33 ++++++++++++++++++++++++++++-----
- 1 file changed, 28 insertions(+), 5 deletions(-)
+Ilpo, this fixes bc1e05a16227 in review-ilpo-next. Folding it into that
+commit is fine with me.
 
-diff --git a/drivers/md/dm-crypt.c b/drivers/md/dm-crypt.c
-index 02038a9..237c9e3 100644
---- a/drivers/md/dm-crypt.c
-+++ b/drivers/md/dm-crypt.c
-@@ -232,6 +232,7 @@ struct crypt_config {
+Tested on the MateBook 16 (CREM-WXX9, BIOS 2.32) with the module built
+for Fedora's 7.3.8, charger connected: 0/40 stopped charging at 61%,
+and 0/100 made it charge again, also after \SBTT 0/0 had put the EC in
+mode 4. "0 0" and "40 0" are written with an end of 100. After a reload
+in mode 4, writes still go through \SBCM.
+
+Christoph, could you test it on the CREF-XX?
+---
+ drivers/platform/x86/huawei-wmi.c | 38 ++++++++++----------------------------
+ 1 file changed, 10 insertions(+), 28 deletions(-)
+
+diff --git a/drivers/platform/x86/huawei-wmi.c b/drivers/platform/x86/huawei-wmi.c
+index b1be08c94604..3bb2ccc62c91 100644
+--- a/drivers/platform/x86/huawei-wmi.c
++++ b/drivers/platform/x86/huawei-wmi.c
+@@ -400,15 +400,14 @@ static void huawei_wmi_kbd_backlight_setup(struct device *dev)
+  * returns the charge mode, a parameter of unknown meaning and the two
+  * thresholds in bytes 1 to 4, and \SBCM takes them in bytes 2 to 5.
+  *
+- * On the MateBook 16 (CREM-WXX9), the EC only enforces the end threshold
+- * from \GBTT in charge modes 1 to 3, and 0/0 means no limit. \GBTT also
+- * returns thresholds set through \SBCM, but not the other way round.
+- * \SBTT 0/0 switches the EC to mode 4 ("smart charge"), which ignores the
+- * thresholds, and a later \SBTT write does not always switch it back, so
+- * write through \SBCM in mode 1 instead.
++ * On the MateBook 16 (CREM-WXX9), \SBTT 0/0 switches the EC to charge mode
++ * 4 ("smart charge"), which ignores the thresholds, and a later \SBTT write
++ * does not always switch it back, so write through \SBCM in mode 1 instead.
++ * \GBTT also returns thresholds set through \SBCM, so keep reading them from
++ * there. Don't use the mode for reading: the MateBook 16s (CREF-XX) reports
++ * mode 4 while the EC enforces the thresholds set through \SBTT.
+  */
+ #define HWMI_CHARGE_MODE_THRESHOLDS	1
+-#define HWMI_CHARGE_MODE_PRESET_LAST	3
  
- 	struct bio_set bs;
- 	struct mutex bio_alloc_lock;
-+	struct mutex key_lock; /* serializes key ops, status, suspend/resume */
+ struct hwmi_charge_mode {
+ 	u8 mode;
+@@ -450,8 +449,9 @@ static int huawei_wmi_charge_mode_set(int start, int end)
+ 	if (err)
+ 		return err;
  
- 	u8 *authenc_key; /* space for keys in authenc() format (if used) */
- 	u8 key[] __counted_by(key_size);
-@@ -2755,6 +2756,7 @@ static void crypt_dtr(struct dm_target *ti)
- 	kfree_sensitive(cc->authenc_key);
+-	if (start == 0 && end == 100)
+-		end = 0;
++	/* 0/0 keeps the old limit on the MateBook 16s, so write an end of 100. */
++	if (!end)
++		end = 100;
  
- 	mutex_destroy(&cc->bio_alloc_lock);
-+	mutex_destroy(&cc->key_lock);
+ 	arg.values.mode = HWMI_CHARGE_MODE_THRESHOLDS;
+ 	arg.values.start = start;
+@@ -465,24 +465,6 @@ static int huawei_wmi_battery_get(int *start, int *end)
+ 	u8 ret[HWMI_BUF_SIZE];
+ 	int err, i, s, e;
  
- 	/* Must zero key material before freeing */
- 	kfree_sensitive(cc);
-@@ -3241,6 +3243,8 @@ static int crypt_ctr(struct dm_target *ti, unsigned int argc, char **argv)
- 		return ret;
- 	}
+-	if (huawei_wmi->charge_mode_available) {
+-		struct hwmi_charge_mode values;
+-
+-		err = huawei_wmi_charge_mode_get(&values);
+-		if (err)
+-			return err;
+-
+-		/* The thresholds are not used in the other charge modes. */
+-		if (values.mode < HWMI_CHARGE_MODE_THRESHOLDS ||
+-		    values.mode > HWMI_CHARGE_MODE_PRESET_LAST) {
+-			if (start)
+-				*start = 0;
+-			if (end)
+-				*end = 100;
+-			return 0;
+-		}
+-	}
+-
+ 	err = huawei_wmi_cmd(BATTERY_THRESH_GET, ret, sizeof(ret));
+ 	if (err)
+ 		return err;
+@@ -494,7 +476,7 @@ static int huawei_wmi_battery_get(int *start, int *end)
+ 		e = ret[i];
+ 	} while (i > 2 && !ret[i--]);
  
-+	mutex_init(&cc->key_lock);
-+
- 	cc->key_size = key_size;
- 	cc->sector_size = (1 << SECTOR_SHIFT);
- 	cc->sector_shift = 0;
-@@ -3548,6 +3552,7 @@ static void crypt_status(struct dm_target *ti, status_type_t type,
- 	case STATUSTYPE_TABLE:
- 		DMEMIT("%s ", cc->cipher_string);
+-	/* A 0/0 pair means that charging is not limited. */
++	/* 0/0 is returned when no limit has been set. */
+ 	if (huawei_wmi->charge_mode_available && !s && !e)
+ 		e = 100;
  
-+		mutex_lock(&cc->key_lock);
- 		if (cc->key_size > 0) {
- 			if (cc->key_string)
- 				DMEMIT(":%u:%s", cc->key_size, cc->key_string);
-@@ -3559,6 +3564,7 @@ static void crypt_status(struct dm_target *ti, status_type_t type,
- 			}
- 		} else
- 			DMEMIT("-");
-+		mutex_unlock(&cc->key_lock);
- 
- 		DMEMIT(" %llu %s %llu", (unsigned long long)cc->iv_offset,
- 				cc->dev->name, (unsigned long long)cc->start);
-@@ -3633,26 +3639,33 @@ static void crypt_postsuspend(struct dm_target *ti)
- {
- 	struct crypt_config *cc = ti->private;
- 
-+	mutex_lock(&cc->key_lock);
- 	set_bit(DM_CRYPT_SUSPENDED, &cc->flags);
-+	mutex_unlock(&cc->key_lock);
- }
- 
- static int crypt_preresume(struct dm_target *ti)
- {
- 	struct crypt_config *cc = ti->private;
-+	int ret = 0;
- 
-+	mutex_lock(&cc->key_lock);
- 	if (!test_bit(DM_CRYPT_KEY_VALID, &cc->flags)) {
- 		DMERR("aborting resume - crypt key is not set.");
--		return -EAGAIN;
-+		ret = -EAGAIN;
- 	}
-+	mutex_unlock(&cc->key_lock);
- 
--	return 0;
-+	return ret;
- }
- 
- static void crypt_resume(struct dm_target *ti)
- {
- 	struct crypt_config *cc = ti->private;
- 
-+	mutex_lock(&cc->key_lock);
- 	clear_bit(DM_CRYPT_SUSPENDED, &cc->flags);
-+	mutex_unlock(&cc->key_lock);
- }
- 
- /* Message interface
-@@ -3669,7 +3682,9 @@ static int crypt_message(struct dm_target *ti, unsigned int argc, char **argv,
- 		goto error;
- 
- 	if (!strcasecmp(argv[0], "key")) {
-+		mutex_lock(&cc->key_lock);
- 		if (!test_bit(DM_CRYPT_SUSPENDED, &cc->flags)) {
-+			mutex_unlock(&cc->key_lock);
- 			DMWARN("not suspended during key manipulation.");
- 			return -EINVAL;
- 		}
-@@ -3677,22 +3692,30 @@ static int crypt_message(struct dm_target *ti, unsigned int argc, char **argv,
- 			/* The key size may not be changed. */
- 			key_size = get_key_size(&argv[2]);
- 			if (key_size < 0 || cc->key_size != key_size) {
-+				mutex_unlock(&cc->key_lock);
- 				memzero_explicit(argv[2], strlen(argv[2]));
- 				return -EINVAL;
- 			}
- 
- 			ret = crypt_set_key(cc, argv[2]);
--			if (ret)
-+			if (ret) {
-+				mutex_unlock(&cc->key_lock);
- 				return ret;
-+			}
- 			if (cc->iv_gen_ops && cc->iv_gen_ops->init)
- 				ret = cc->iv_gen_ops->init(cc);
- 			/* wipe the kernel key payload copy */
- 			if (cc->key_string)
- 				memzero_explicit(cc->key, cc->key_size);
-+			mutex_unlock(&cc->key_lock);
-+			return ret;
-+		}
-+		if (argc == 2 && !strcasecmp(argv[1], "wipe")) {
-+			ret = crypt_wipe_key(cc);
-+			mutex_unlock(&cc->key_lock);
- 			return ret;
- 		}
--		if (argc == 2 && !strcasecmp(argv[1], "wipe"))
--			return crypt_wipe_key(cc);
-+		mutex_unlock(&cc->key_lock);
- 	}
- 
- error:
+
+---
+base-commit: 14d4d49ed486d30fc4f54c22d04ec50f249d58e8
+change-id: 20261217-charge-mode-fix-cref-0d1ddeb715f4
+
+Best regards,
 -- 
-2.43.0
-
+Eren Özen <erenozen@protonmail.com>
 
