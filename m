@@ -1,192 +1,163 @@
-From: Minase Ray <nemu1.2500.o.o@gmail.com>
-Date: Fri, 18 Dec 2026 03:14:54 +0900
-Subject: [PATCH] pinctrl: mediatek: mt7623: Sort the PUPD, R0 and R1 tables
+From: Ronald Claveau <linux-kernel-dev@aliel.fr>
+Subject: [PATCH RFT v3 00/11] clk: meson: gxbb: let CCF drive the HDMI PLL
+ and the VPU VCLK tree
+Date: Thu, 17 Dec 2026 19:23:49 +0100
+Message-Id: <20261217-aml_pll_clock-v3-0-a4a73d5a8d9a@aliel.fr>
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261218-mt7623-sort-pull-tables-v1-1-972332186dcd@gmail.com>
-X-B4-Tracking: v=1; b=H4sIAAAAAAAC/yXMQQ6CMBBA0auQWTtJO0REr2JYlHbAMRVIpxATw
- t2tunyL/3dQTsIKt2qHxJuozFOBPVXgH24aGSUUAxlqLNkWX/nSUI06p4zLGiNm10dW5DO5YIP
- xrblCqZfEg7x/53v3t679k33+7uA4Ph876cF7AAAA
-X-Change-ID: 20261218-mt7623-sort-pull-tables-e52ad1d0c809
-To: Sean Wang <sean.wang@kernel.org>, Linus Walleij <linusw@kernel.org>, 
- Matthias Brugger <matthias.bgg@gmail.com>, 
- AngeloGioacchino Del Regno <angelogioacchino.delregno@collabora.com>
-Cc: linux-mediatek@lists.infradead.org, linux-gpio@vger.kernel.org, 
- linux-kernel@vger.kernel.org, linux-arm-kernel@lists.infradead.org, 
- Minase Ray <nemu1.2500.o.o@gmail.com>
+X-B4-Tracking: v=1; b=H4sIALUoJGsC/12QzW6DMBCEXwX5XEf+IWBQVeXUB6h6qyq0NuvEq
+ YEUE9Qq4t1rXA5RjrPamfl2byTg6DCQOruREWcX3NBHIZ8yYk7QH5G6NmoimCg455JC55uL943
+ xg/mirQJdMgVMlJZEz2VE635S3gd5e30nn//DcNVnNNOatK2N+H2NbdO222EIkNrq7DmVCc5on
+ A59EzPBTMPY9HTOKaOmMoopnUMJ7SHyDEdndmboXtZoDQFpFJ2b6gxyXdmyFNK0VaGRqYop1FZ
+ WQqHFvZGg5F6pPGGeXIglv+kVM09UGwh/uHrmkUKsEKUtNLP8AN6h39kxBc3i3iwezSKaUUhdM
+ FQgW3VnXpblD/bzbwSSAQAA
+X-Change-ID: 20261113-aml_pll_clock-d8ab708a027f
+To: Neil Armstrong <neil.armstrong@linaro.org>, 
+ Jerome Brunet <jbrunet@baylibre.com>, Stephen Boyd <sboyd@kernel.org>, 
+ Brian Masney <bmasney+clk@redhat.com>, Kevin Hilman <khilman@baylibre.com>, 
+ Martin Blumenstingl <martin.blumenstingl@googlemail.com>, 
+ Jian Hu <jian.hu@amlogic.com>
+Cc: Lucas Tanure <tanure@linux.com>, linux-amlogic@lists.infradead.org, 
+ linux-clk@vger.kernel.org, linux-arm-kernel@lists.infradead.org, 
+ linux-kernel@vger.kernel.org, Ronald Claveau <linux-kernel-dev@aliel.fr>
 X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1797531293; l=6738;
- i=nemu1.2500.o.o@gmail.com; s=20261215; h=from:subject:message-id;
- bh=ertVcDqpPGndjBOROeAcQAoaYHxQ7gbediBouf934P4=;
- b=L6xKyvj1WTkw27dyhZOo0uisPBoMDdQenrRPh2PvCFMrirw5EXVGCYcCWXei5PGSMrfcUQvGB
- rvOFXMZXn57AiV4wH4o7NfrAwOSlpU1rI8C2T9aOMi+7HMQ16FwC5wF
-X-Developer-Key: i=nemu1.2500.o.o@gmail.com; a=ed25519;
- pk=9wd0CUTSeF6wZ8XfZxKudI3ko8o+Fe2XFmlv3pc3Q4M=
-X-Endpoint-Received: by B4 Relay for nemu1.2500.o.o@gmail.com/20261215 with auth_id=1884
+X-Developer-Signature: v=1; a=openpgp-sha256; l=6273;
+ i=linux-kernel-dev@aliel.fr; h=from:subject:message-id;
+ bh=k6gtrN6E4zDrYhD26VL2uf5TsQG1aLMMo1PvdFnMnW0=;
+ b=owGbwMvMwCWm1SvKXP3cUInxtFoSQ7aKxu4vJSGsujc3VorN0D2/8rH8E/00Lq08abWU2uCqS
+ zMtla52lLIwiHExyIopsvTPtTzx7vLRM1/3qKfAzGFlAhnCwMUpABO5tImRoa005G+mlnqT2vw6
+ zRz/14pX2u5O0qxMf2SySvL7QTEFW4Z/JvwZ57blcO6aZMPcej64clbM44OMmvkM1hXTnycltlx
+ gBQA=
+X-Developer-Key: i=linux-kernel-dev@aliel.fr; a=openpgp;
+ fpr=DFD863F61375BF917F0012173953305EF1D0EC3E
+X-Endpoint-Received: by B4 Relay for linux-kernel-dev@aliel.fr/default with auth_id=744
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-mtk_hw_pin_field_lookup() uses a binary search since commit 3de7deefce69
-("pinctrl: mediatek: Check gpio pin number and use binary search in
-mtk_hw_pin_field_lookup()"), so the tables must be sorted by pin number.
-The PUPD, R0 and R1 tables of MT7623 are not, and the lookup has failed
-for pins 105 to 121 since then.
+Hi,
 
-mtk_pinconf_adv_pull_set() ignores the error, so the
-mediatek,pull-up-adv and mediatek,pull-down-adv properties silently have
-no effect on these pins.
+The meson DRM driver currently programs the HDMI PLL, the vid_pll
+divider and most of the VCLK muxes/dividers/gates through direct HHI
+regmap writes, with per-SoC (GXBB/GXL/GXM/G12A) m/frac/od tables and
+PLL "magic" register sequences. The clock controller drivers already
+describe most of these clocks, but the HDMI PLL chain and vid_pll_div
+are registered read-only, so the CCF view of the tree is incomplete
+and the DRM driver bypass it.
 
-Sort the tables. Also fix the comment of the MSDC2 pins in the PUPD
-table. No entry is changed.
+This series makes those clocks writable in the GX clock controller, so the
+VPU driver can ask CCF for rates instead of open-coding register
+sequences. The goal is to simplify meson_vclk.c and to make it cheaper
+to add new SoCs to the VCLK code: describing the clocks is enough, no
+new register sequence is needed.
 
-No device tree in the kernel uses this driver, as mt7623.dtsi binds to
-the MT2701 driver. The bug was not seen on a real board.
+Patches:
 
-Found by code inspection with the help of Claude Code, which also
-drafted the fix and this message. Only compile tested.
+ 01: g12a: fix hdmi_pll_dco fractional width (17 bits, not 16).
+ 02: pll: optional "fractional mode enable" bit, needed by the GXBB HDMI
+     PLL.
+ 03: vid-pll-div: add set_rate()/determine_rate(), reusing the existing
+     divider table, with the preset sequence of the DRM driver.
+ 04: gxbb: make the GXBB HDMI PLL rate-settable (mult range, init regs,
+     frac_mode, RW ops for DCO and OD dividers).
+ 05: gxbb: same for the GXL/GXM HDMI PLL.
+ 06: gxbb: make vid_pll_div rate-settable.
+ 07: pll: avoid infinite recursion when rolling back to the old rate
+     after a lock failure. Setting the rate is now reachable from the
+     display driver, so a lock failure is a realistic path.
+ 08: gxbb: only expose vid_pll input 4 for vclk2. vclk2_sel can only
+     select input 4 for vid_pll.
+ 09: pll: add a prepare_lock() callback invoked in set_rate.
+ 10: g12a: make the G12A rate-settable like GXs, and add a
+     prepare_lock() callback to adjust magic numbers according to mult
+     and frac values.
+ 11: g12a: make vid_pll_div rate-settable.
 
-Fixes: 3de7deefce69 ("pinctrl: mediatek: Check gpio pin number and use binary search in mtk_hw_pin_field_lookup()")
-Signed-off-by: Minase Ray <nemu1.2500.o.o@gmail.com>
+The OD dividers drop CLK_SET_RATE_PARENT: the OD1/OD2/OD3 split is
+chosen by the VPU driver (as the legacy code does), so each stage is
+set explicitly instead of propagating rates up to the DCO.
+
+Dependencies: the GXL HDMI PLL only locks reliably with n = 1. I rely
+on https://lore.kernel.org/r/20261210-meson_refactor_n-v4-0-c9c808b4a7ad@amlogic.com for that.
+
+Question for reviewers:
+
+PLL init registers shared by CVBS and HDMI
+
+The legacy CVBS and HDMI paths use different tuning values for the same
+PLL. Comparing them: on GXBB only the fields owned by CCF (m, n, frac,
+frac_mode, od) differ; on GXL/GXM HHI_HDMI_PLL_CNTL3/4 differ beyond
+the od fields; on G12A the values also depend on the DCO rate. Since
+init_regs are applied once at clock init, they cannot be per-use.
+This series uses one set (the HDMI one) for init and CVBS. Do you know a
+clean way to manage this situation ?
+
+Tested on GXL Khadas VIM1 HDMI.
+
+Signed-off-by: Ronald Claveau <linux-kernel-dev@aliel.fr>
 ---
- drivers/pinctrl/mediatek/pinctrl-mt7623.c | 84 +++++++++++++++----------------
- 1 file changed, 42 insertions(+), 42 deletions(-)
+Changes in v3:
+- Patch 2: Ignore frac in recalc_rate() when frac_mode is cleared.
+  (Sashiko)
+- Patch 3: Use a shared helper, vid_pll_div_calc_rate(), for the rate
+  computation. (Sashiko)
+- Patch 3: Honour req->min_rate and req->max_rate in determine_rate()
+  (Sashiko)
+- Patch 3: Select the first valid candidate in determine_rate().
+  (Sashiko)
+- Patch 3: - Rework the vid_pll_div programming sequence: keep the output low while
+  reconfiguring and add 10us delays so the cyclic shifter loads each
+  configuration. Thanks to Chuan's feedback.
+- Patch 4-5,10: Add CLK_MESON_PLL_NOINIT_ENABLED flag on hdmi_pll_dco. (Sashiko)
+- Patch 6,11: Add CLK_OPS_PARENT_ENABLE on vid_pll_div as Chuan suggested.
+- Link to v2: https://patch.msgid.link/20261212-aml_pll_clock-v2-0-e23b60e8a3d8@aliel.fr
 
-diff --git a/drivers/pinctrl/mediatek/pinctrl-mt7623.c b/drivers/pinctrl/mediatek/pinctrl-mt7623.c
-index 26fa489db..c2f89729a 100644
---- a/drivers/pinctrl/mediatek/pinctrl-mt7623.c
-+++ b/drivers/pinctrl/mediatek/pinctrl-mt7623.c
-@@ -272,6 +272,20 @@ static const struct mtk_pin_field_calc mt7623_pin_tdsel_range[] = {
- };
- 
- static const struct mtk_pin_field_calc mt7623_pin_pupd_range[] = {
-+	/* MSDC2 */
-+	PIN_FIELD16(85, 85, 0xda0, 0x10, 8, 1),
-+	PIN_FIELD16(86, 86, 0xd90, 0x10, 8, 1),
-+	PIN_FIELD16(87, 87, 0xdc0, 0x10, 0, 1),
-+	PIN_FIELD16(88, 88, 0xdc0, 0x10, 10, 1),
-+	PIN_FIELD16(89, 89, 0xdc0, 0x10, 4, 1),
-+	PIN_FIELD16(90, 90, 0xdc0, 0x10, 12, 1),
-+	/* MSDC1 */
-+	PIN_FIELD16(105, 105, 0xd40, 0x10, 8, 1),
-+	PIN_FIELD16(106, 106, 0xd30, 0x10, 8, 1),
-+	PIN_FIELD16(107, 107, 0xd60, 0x10, 0, 1),
-+	PIN_FIELD16(108, 108, 0xd60, 0x10, 10, 1),
-+	PIN_FIELD16(109, 109, 0xd60, 0x10, 4, 1),
-+	PIN_FIELD16(110, 110, 0xc60, 0x10, 12, 1),
- 	/* MSDC0 */
- 	PIN_FIELD16(111, 111, 0xd00, 0x10, 12, 1),
- 	PIN_FIELD16(112, 112, 0xd00, 0x10, 8, 1),
-@@ -284,20 +298,6 @@ static const struct mtk_pin_field_calc mt7623_pin_pupd_range[] = {
- 	PIN_FIELD16(119, 119, 0xcf0, 0x10, 8, 1),
- 	PIN_FIELD16(120, 120, 0xcf0, 0x10, 4, 1),
- 	PIN_FIELD16(121, 121, 0xcf0, 0x10, 0, 1),
--	/* MSDC1 */
--	PIN_FIELD16(105, 105, 0xd40, 0x10, 8, 1),
--	PIN_FIELD16(106, 106, 0xd30, 0x10, 8, 1),
--	PIN_FIELD16(107, 107, 0xd60, 0x10, 0, 1),
--	PIN_FIELD16(108, 108, 0xd60, 0x10, 10, 1),
--	PIN_FIELD16(109, 109, 0xd60, 0x10, 4, 1),
--	PIN_FIELD16(110, 110, 0xc60, 0x10, 12, 1),
--	/* MSDC1 */
--	PIN_FIELD16(85, 85, 0xda0, 0x10, 8, 1),
--	PIN_FIELD16(86, 86, 0xd90, 0x10, 8, 1),
--	PIN_FIELD16(87, 87, 0xdc0, 0x10, 0, 1),
--	PIN_FIELD16(88, 88, 0xdc0, 0x10, 10, 1),
--	PIN_FIELD16(89, 89, 0xdc0, 0x10, 4, 1),
--	PIN_FIELD16(90, 90, 0xdc0, 0x10, 12, 1),
- 	/* MSDC0E */
- 	PIN_FIELD16(249, 249, 0x140, 0x10, 0, 1),
- 	PIN_FIELD16(250, 250, 0x130, 0x10, 12, 1),
-@@ -314,6 +314,20 @@ static const struct mtk_pin_field_calc mt7623_pin_pupd_range[] = {
- };
- 
- static const struct mtk_pin_field_calc mt7623_pin_r1_range[] = {
-+	/* MSDC2 */
-+	PIN_FIELD16(85, 85, 0xda0, 0x10, 9, 1),
-+	PIN_FIELD16(86, 86, 0xd90, 0x10, 9, 1),
-+	PIN_FIELD16(87, 87, 0xdc0, 0x10, 1, 1),
-+	PIN_FIELD16(88, 88, 0xdc0, 0x10, 9, 1),
-+	PIN_FIELD16(89, 89, 0xdc0, 0x10, 5, 1),
-+	PIN_FIELD16(90, 90, 0xdc0, 0x10, 13, 1),
-+	/* MSDC1 */
-+	PIN_FIELD16(105, 105, 0xd40, 0x10, 9, 1),
-+	PIN_FIELD16(106, 106, 0xd30, 0x10, 9, 1),
-+	PIN_FIELD16(107, 107, 0xd60, 0x10, 1, 1),
-+	PIN_FIELD16(108, 108, 0xd60, 0x10, 9, 1),
-+	PIN_FIELD16(109, 109, 0xd60, 0x10, 5, 1),
-+	PIN_FIELD16(110, 110, 0xc60, 0x10, 13, 1),
- 	/* MSDC0 */
- 	PIN_FIELD16(111, 111, 0xd00, 0x10, 13, 1),
- 	PIN_FIELD16(112, 112, 0xd00, 0x10, 9, 1),
-@@ -326,20 +340,6 @@ static const struct mtk_pin_field_calc mt7623_pin_r1_range[] = {
- 	PIN_FIELD16(119, 119, 0xcf0, 0x10, 9, 1),
- 	PIN_FIELD16(120, 120, 0xcf0, 0x10, 5, 1),
- 	PIN_FIELD16(121, 121, 0xcf0, 0x10, 1, 1),
--	/* MSDC1 */
--	PIN_FIELD16(105, 105, 0xd40, 0x10, 9, 1),
--	PIN_FIELD16(106, 106, 0xd30, 0x10, 9, 1),
--	PIN_FIELD16(107, 107, 0xd60, 0x10, 1, 1),
--	PIN_FIELD16(108, 108, 0xd60, 0x10, 9, 1),
--	PIN_FIELD16(109, 109, 0xd60, 0x10, 5, 1),
--	PIN_FIELD16(110, 110, 0xc60, 0x10, 13, 1),
--	/* MSDC2 */
--	PIN_FIELD16(85, 85, 0xda0, 0x10, 9, 1),
--	PIN_FIELD16(86, 86, 0xd90, 0x10, 9, 1),
--	PIN_FIELD16(87, 87, 0xdc0, 0x10, 1, 1),
--	PIN_FIELD16(88, 88, 0xdc0, 0x10, 9, 1),
--	PIN_FIELD16(89, 89, 0xdc0, 0x10, 5, 1),
--	PIN_FIELD16(90, 90, 0xdc0, 0x10, 13, 1),
- 	/* MSDC0E */
- 	PIN_FIELD16(249, 249, 0x140, 0x10, 1, 1),
- 	PIN_FIELD16(250, 250, 0x130, 0x10, 13, 1),
-@@ -356,6 +356,20 @@ static const struct mtk_pin_field_calc mt7623_pin_r1_range[] = {
- };
- 
- static const struct mtk_pin_field_calc mt7623_pin_r0_range[] = {
-+	/* MSDC2 */
-+	PIN_FIELD16(85, 85, 0xda0, 0x10, 10, 1),
-+	PIN_FIELD16(86, 86, 0xd90, 0x10, 10, 1),
-+	PIN_FIELD16(87, 87, 0xdc0, 0x10, 2, 1),
-+	PIN_FIELD16(88, 88, 0xdc0, 0x10, 8, 1),
-+	PIN_FIELD16(89, 89, 0xdc0, 0x10, 6, 1),
-+	PIN_FIELD16(90, 90, 0xdc0, 0x10, 14, 1),
-+	/* MSDC1 */
-+	PIN_FIELD16(105, 105, 0xd40, 0x10, 10, 1),
-+	PIN_FIELD16(106, 106, 0xd30, 0x10, 10, 1),
-+	PIN_FIELD16(107, 107, 0xd60, 0x10, 2, 1),
-+	PIN_FIELD16(108, 108, 0xd60, 0x10, 8, 1),
-+	PIN_FIELD16(109, 109, 0xd60, 0x10, 6, 1),
-+	PIN_FIELD16(110, 110, 0xc60, 0x10, 14, 1),
- 	/* MSDC0 */
- 	PIN_FIELD16(111, 111, 0xd00, 0x10, 14, 1),
- 	PIN_FIELD16(112, 112, 0xd00, 0x10, 10, 1),
-@@ -368,20 +382,6 @@ static const struct mtk_pin_field_calc mt7623_pin_r0_range[] = {
- 	PIN_FIELD16(119, 119, 0xcf0, 0x10, 10, 1),
- 	PIN_FIELD16(120, 120, 0xcf0, 0x10, 6, 1),
- 	PIN_FIELD16(121, 121, 0xcf0, 0x10, 2, 1),
--	/* MSDC1 */
--	PIN_FIELD16(105, 105, 0xd40, 0x10, 10, 1),
--	PIN_FIELD16(106, 106, 0xd30, 0x10, 10, 1),
--	PIN_FIELD16(107, 107, 0xd60, 0x10, 2, 1),
--	PIN_FIELD16(108, 108, 0xd60, 0x10, 8, 1),
--	PIN_FIELD16(109, 109, 0xd60, 0x10, 6, 1),
--	PIN_FIELD16(110, 110, 0xc60, 0x10, 14, 1),
--	/* MSDC2 */
--	PIN_FIELD16(85, 85, 0xda0, 0x10, 10, 1),
--	PIN_FIELD16(86, 86, 0xd90, 0x10, 10, 1),
--	PIN_FIELD16(87, 87, 0xdc0, 0x10, 2, 1),
--	PIN_FIELD16(88, 88, 0xdc0, 0x10, 8, 1),
--	PIN_FIELD16(89, 89, 0xdc0, 0x10, 6, 1),
--	PIN_FIELD16(90, 90, 0xdc0, 0x10, 14, 1),
- 	/* MSDC0E */
- 	PIN_FIELD16(249, 249, 0x140, 0x10, 2, 1),
- 	PIN_FIELD16(250, 250, 0x130, 0x10, 14, 1),
+Changes in v2:
+- This series has been rebased on clk-amlogic branch.
+- Patch 11-18: Cut the meson DRM code into small logical pieces and add
+  the clocks in the DT. Neil's feedback.
+- Link to v1: https://patch.msgid.link/20261211-aml_pll_clock-v1-0-2c8087f6b0f1@aliel.fr
 
 ---
-base-commit: 18bc3012f24ca15c0650f707cbaf55e49d3d64f8
-change-id: 20261218-mt7623-sort-pull-tables-e52ad1d0c809
+Ronald Claveau (11):
+      clk: meson: g12a: fix hdmi_pll_dco fractional width
+      clk: meson: pll: add support for fractional mode enable bit
+      clk: meson: vid-pll-div: add set_rate and determine_rate support
+      clk: meson: gxbb: enable rate setting for HDMI PLL
+      clk: meson: gxbb: enable rate setting for GXL HDMI PLL
+      clk: meson: gxbb: enable rate setting for vid_pll_div
+      clk: meson: pll: avoid infinite recursion when rolling back rate
+      clk: meson: gxbb: only expose vid_pll input 4 for vclk2_sel
+      clk: meson: pll: add optional prepare_lock callback
+      clk: meson: g12a: enable rate setting for HDMI PLL
+      clk: meson: g12a: enable rate setting for vid_pll_div
+
+ drivers/clk/meson/clk-pll.c     | 52 +++++++++++++++-------
+ drivers/clk/meson/clk-pll.h     |  5 +++
+ drivers/clk/meson/g12a.c        | 68 +++++++++++++++++++++++-----
+ drivers/clk/meson/gxbb.c        | 98 ++++++++++++++++++++++++++++++++---------
+ drivers/clk/meson/vid-pll-div.c | 97 +++++++++++++++++++++++++++++++++++++++-
+ drivers/clk/meson/vid-pll-div.h |  2 +
+ 6 files changed, 275 insertions(+), 47 deletions(-)
+---
+base-commit: a4b9f7723cd96be08908ebf3928efe5c3a835884
+change-id: 20261113-aml_pll_clock-d8ab708a027f
+prerequisite-message-id: <20261210-meson_refactor_n-v4-0-c9c808b4a7ad@amlogic.com>
+prerequisite-patch-id: e57efd47f102c875c1352d2ab7f4bd41abaf5dc9
+prerequisite-patch-id: 4c7b6eda67e0586be7749f290843130a569470ce
+prerequisite-patch-id: 10457a93fc1d0697698a612e70c9b07e8e41abb8
+prerequisite-patch-id: ae0b6b910f2a9b4adbabbd557f1e4c5fb8cedcae
+prerequisite-patch-id: 0b9b30d61296fd0a1047374e5b66ce6ba96138e6
+prerequisite-patch-id: 124aa654c0709a75b6fc50a1f9eb90a7c1354b73
+prerequisite-patch-id: 7f372817cbf0f5d102cd9a82403bb05dbd8e5c6e
+prerequisite-patch-id: ea484ab10644ba2dd2f16399e844450b0719117a
+prerequisite-patch-id: feae7bf27ca4812891f3a182989a9f8213aa77d5
+prerequisite-patch-id: 056fa6c49de3d5c912458601951cb358ce3a02f4
+prerequisite-patch-id: e5d0dae078c94167be3811886c67293376fc7a1b
+prerequisite-patch-id: 0f7331fe5205cdb163dc20cdaccff4a027648139
+prerequisite-patch-id: 338a6cfcd47632de0c7e41fdf2df90527be36ad5
+prerequisite-patch-id: 1c25b6602fce7aa5e8ccaa4ca57510551ca775c6
 
 Best regards,
 --  
-Minase Ray <nemu1.2500.o.o@gmail.com>
+Ronald Claveau <linux-kernel-dev@aliel.fr>
 
