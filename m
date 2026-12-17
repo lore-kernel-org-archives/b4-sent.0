@@ -1,11 +1,11 @@
 From: Ronald Claveau <linux-kernel-dev@aliel.fr>
-Date: Thu, 17 Dec 2026 19:23:56 +0100
-Subject: [PATCH RFT v3 07/11] clk: meson: pll: avoid infinite recursion
- when rolling back rate
+Date: Thu, 17 Dec 2026 19:23:57 +0100
+Subject: [PATCH RFT v3 08/11] clk: meson: gxbb: only expose vid_pll input 4
+ for vclk2_sel
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261217-aml_pll_clock-v3-7-a4a73d5a8d9a@aliel.fr>
+Message-Id: <20261217-aml_pll_clock-v3-8-a4a73d5a8d9a@aliel.fr>
 References: <20261217-aml_pll_clock-v3-0-a4a73d5a8d9a@aliel.fr>
 In-Reply-To: <20261217-aml_pll_clock-v3-0-a4a73d5a8d9a@aliel.fr>
 To: Neil Armstrong <neil.armstrong@linaro.org>, 
@@ -17,88 +17,78 @@ Cc: Lucas Tanure <tanure@linux.com>, linux-amlogic@lists.infradead.org,
  linux-clk@vger.kernel.org, linux-arm-kernel@lists.infradead.org, 
  linux-kernel@vger.kernel.org, Ronald Claveau <linux-kernel-dev@aliel.fr>
 X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=openpgp-sha256; l=2651;
+X-Developer-Signature: v=1; a=openpgp-sha256; l=2207;
  i=linux-kernel-dev@aliel.fr; h=from:subject:message-id;
- bh=48vc7T8qJp/kjxMVIk+TGYP/TFC9Qa+ObsvREmGlil4=;
- b=owGbwMvMwCWm1SvKXP3cUInxtFoSQ7aKxsmWSCXJq4w315akhiW+5lZ2W3+2+jizWYjXFNPzA
- ZnBq2d0lLIwiHExyIopsvTPtTzx7vLRM1/3qKfAzGFlAhnCwMUpABOZqc3I0LK60ejycwYBk4A0
- 9jkRH5KfiajIFKVOMo3/yMWmtbevn+G/m/OTPo7+yB33uTVY66NSzpRP0tyeo/pQOfKQeeSkKiE
- mAA==
+ bh=C9i/4oyh0KUDMvQ8DIMHgeDecMS+mQp2YT1cFIT1mKQ=;
+ b=owGbwMvMwCWm1SvKXP3cUInxtFoSQ7aKxilvob31nUs1G54azJwiryXkcsti78HiDNkbompHz
+ BSXPF/RUcrCIMbFICumyNI/1/LEu8tHz3zdo54CM4eVCWQIAxenAEykMYnhr6zH+rLG1ise1jUT
+ ff5b3j7w1lQ28svj3ieCh3TPVYWlvWdk2BPc86rXpP27plCqaPtJ+V3CeR8OsqubZ+73Frwt8jy
+ CFQA=
 X-Developer-Key: i=linux-kernel-dev@aliel.fr; a=openpgp;
  fpr=DFD863F61375BF917F0012173953305EF1D0EC3E
 X-Endpoint-Received: by B4 Relay for linux-kernel-dev@aliel.fr/default with auth_id=744
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-When the PLL fails to lock after a rate change, meson_clk_pll_set_rate()
-tries to restore the old rate by calling itself. If the PLL cannot lock
-on the old rate either, this recurses indefinitely, as noted by the
-existing FIXME.
+On GXBB/GXL/GXM, the vclk_sel and vclk2_sel muxes expose vid_pll on two
+inputs: index 0 and index 4. The parent array currently lists
+gxbb_vid_pll.hw at both positions. Since clk_set_parent() resolves the
+requested parent by looking up its clk_hw in that array, it always
+matches index 0 and the input at index 4 can never be selected through
+the clock framework.
 
-Remove the part of the FIXME about infinite recursion
+As a consequence, the meson DRM driver has to bypass the CCF and write
+the mux field of HHI_VIID_CLK_CNTL directly to select index 4 for
+vclk2 on these SoCs, while G12A uses index 0 and could already go
+through clk_set_parent().
 
-Fixes: 7a29a869434e ("clk: meson: Add support for Meson clock controller")
+Describe input 4 as the only vid_pll parent of vclk2_sel so
+clk_set_parent(vid_pll) reproduces it.
+
 Signed-off-by: Ronald Claveau <linux-kernel-dev@aliel.fr>
 ---
- drivers/clk/meson/clk-pll.c | 34 +++++++++++++++++++++++-----------
- 1 file changed, 23 insertions(+), 11 deletions(-)
+ drivers/clk/meson/gxbb.c | 17 +++++++++++++++--
+ 1 file changed, 15 insertions(+), 2 deletions(-)
 
-diff --git a/drivers/clk/meson/clk-pll.c b/drivers/clk/meson/clk-pll.c
-index 72092e477c69..0f729ac1f9da 100644
---- a/drivers/clk/meson/clk-pll.c
-+++ b/drivers/clk/meson/clk-pll.c
-@@ -467,8 +467,9 @@ static void meson_clk_pll_disable(struct clk_hw *hw)
- 		meson_parm_write(clk->map, &pll->current_en, 0);
- }
+diff --git a/drivers/clk/meson/gxbb.c b/drivers/clk/meson/gxbb.c
+index cd3bc460e042..ae459a0badae 100644
+--- a/drivers/clk/meson/gxbb.c
++++ b/drivers/clk/meson/gxbb.c
+@@ -2077,11 +2077,24 @@ static struct clk_regmap gxbb_vclk_sel = {
+ 	},
+ };
  
--static int meson_clk_pll_set_rate(struct clk_hw *hw, unsigned long rate,
--				  unsigned long parent_rate)
-+static int __meson_clk_pll_set_rate(struct clk_hw *hw, unsigned long rate,
-+				    unsigned long parent_rate,
-+				    bool try_rollback)
- {
- 	struct clk_regmap *clk = to_clk_regmap(hw);
- 	struct meson_clk_pll_data *pll = meson_clk_pll_data(clk);
-@@ -505,20 +506,31 @@ static int meson_clk_pll_set_rate(struct clk_hw *hw, unsigned long rate,
- 
- 	ret = meson_clk_pll_enable(hw);
- 	if (ret) {
--		pr_warn("%s: pll %s didn't lock, trying to set old rate %lu\n",
--			__func__, clk_hw_get_name(hw), old_rate);
--		/*
--		 * FIXME: Do we really need/want this HACK ?
--		 * It looks unsafe. what happens if the clock gets into a
--		 * broken state and we can't lock back on the old_rate ? Looks
--		 * like an infinite recursion is possible
--		 */
--		meson_clk_pll_set_rate(hw, old_rate, parent_rate);
-+		if (try_rollback)
-+			pr_warn("%s: pll %s didn't lock with rate %lu\n",
-+				__func__, clk_hw_get_name(hw), rate);
-+		else
-+			pr_err("%s: pll %s didn't lock with rate %lu\n",
-+				__func__, clk_hw_get_name(hw), rate);
++static const struct clk_hw *gxbb_vclk2_parents[] = {
++	&gxbb_fclk_div4.hw,	/* hw value 1 */
++	&gxbb_fclk_div3.hw,	/* 2 */
++	&gxbb_fclk_div5.hw,	/* 3 */
++	&gxbb_vid_pll.hw,	/* 4 */
++	&gxbb_fclk_div7.hw,	/* 5 */
++	&gxbb_mpll1.hw,		/* 6 */
++};
 +
-+		/* FIXME: Do we really need/want this HACK ? */
-+		if (try_rollback && old_rate) {
-+			pr_warn("%s: trying to restore old rate %lu\n",
-+				__func__, old_rate);
-+			__meson_clk_pll_set_rate(hw, old_rate, parent_rate,
-+						 false);
-+		}
- 	}
- 
- 	return ret;
- }
- 
-+static int meson_clk_pll_set_rate(struct clk_hw *hw, unsigned long rate,
-+				  unsigned long parent_rate)
-+{
-+	return __meson_clk_pll_set_rate(hw, rate, parent_rate, true);
-+}
++/* Input 0 is a duplicate of vid_pll (input 4), leave it out */
++static u32 gxbb_vclk2_parents_val_table[] = { 1, 2, 3, 4, 5, 6 };
 +
- /*
-  * The Meson G12A PCIE PLL is fined tuned to deliver a very precise
-  * 100MHz reference clock for the PCIe Analog PHY, and thus requires
+ static struct clk_regmap gxbb_vclk2_sel = {
+ 	.data = &(struct clk_regmap_mux_data){
+ 		.offset = HHI_VIID_CLK_CNTL,
+ 		.mask = 0x7,
+ 		.shift = 16,
++		.table = gxbb_vclk2_parents_val_table,
+ 	},
+ 	.hw.init = &(struct clk_init_data){
+ 		.name = "vclk2_sel",
+@@ -2091,8 +2104,8 @@ static struct clk_regmap gxbb_vclk2_sel = {
+ 		 * vid_pll, fclk_div4, fclk_div3, fclk_div5,
+ 		 * vid_pll, fclk_div7, mp1
+ 		 */
+-		.parent_hws = gxbb_vclk_parents,
+-		.num_parents = ARRAY_SIZE(gxbb_vclk_parents),
++		.parent_hws = gxbb_vclk2_parents,
++		.num_parents = ARRAY_SIZE(gxbb_vclk2_parents),
+ 		.flags = CLK_SET_RATE_NO_REPARENT | CLK_GET_RATE_NOCACHE,
+ 	},
+ };
 
 -- 
 2.56.1
