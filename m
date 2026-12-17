@@ -1,313 +1,203 @@
-From: Eric Davis <eric.davis@broadcom.com>
-Date: Thu, 17 Dec 2026 10:49:12 -0800
-Subject: [PATCH rdma-next v4 14/14] RDMA/core: attach a memory region to a
- queue pair
+From: Jiang Tianyou <jiangtianyou189@gmail.com>
+Date: Thu, 17 Dec 2026 18:56:52 +0000
+Subject: [PATCH v2] PCI: dwc: Do not treat all-ones read as enabled iATU
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261217-uet-ib-core-v4-14-e4e3e9075b44@broadcom.com>
-References: <20261217-uet-ib-core-v4-0-e4e3e9075b44@broadcom.com>
-In-Reply-To: <20261217-uet-ib-core-v4-0-e4e3e9075b44@broadcom.com>
-To: Jason Gunthorpe <jgg@ziepe.ca>, Leon Romanovsky <leon@kernel.org>
-Cc: Michael Margolin <mrgolin@amazon.com>, linux-rdma@vger.kernel.org, 
- linux-kernel@vger.kernel.org, Eric Davis <eric.davis@broadcom.com>
-X-Mailer: b4 0.15.2
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1797533358; l=10400;
- i=eric.davis@broadcom.com; s=20261014; h=from:subject:message-id;
- bh=7lwLMf5adRBVzVgrCq7O5BuV8uPrr4SptFG1mL14hDI=;
- b=+mynlNWZZS+biK1UTZUb7rY268N5NKZ7vqgnEFHpmsJZQXmzM2uHe/htzKVfThP9qVH9Zd2q+
- cY30VuO8pPcDvnoKFVYg0pSa44x0b6evGoG1hM5+mOjTD+4F2RnVULt
-X-Developer-Key: i=eric.davis@broadcom.com; a=ed25519;
- pk=uy3oCTOYBipIPjryXGMynBmtPvbO6qN2FOrduzpiI4A=
-X-Endpoint-Received: by B4 Relay for eric.davis@broadcom.com/20261014 with auth_id=1186
+Message-Id: <20261217-pci-dwc-iatu-all-ones-v2-1-ad1fc5db1d0d@gmail.com>
+X-B4-Tracking: v=1; b=H4sIAAAAAAAC/x3MPQqAMAxA4atIZgM2Q0WvIg6xjRqQKq1/IN7d4
+ vgN7z2QJKokaIsHopyadA0ZVBbgZg6ToPpsoIqsIVPj5hT95VB5P5CXBdcgCRt2XNvBGxoJcrt
+ FGfX+v13/vh8DwzxCZwAAAA==
+X-Change-ID: 20261217-pci-dwc-iatu-all-ones-9aca76bd12f2
+To: mani@kernel.org, kwilczynski@kernel.org, jingoohan1@gmail.com, 
+ lpieralisi@kernel.org, bhelgaas@google.com
+Cc: linux-kernel@vger.kernel.org, robh@kernel.org, 
+ linux-pci@vger.kernel.org, rathodpriyank@google.com
+X-Mailer: b4 0.16.0
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1797533811; l=5923;
+ i=jiangtianyou189@gmail.com; s=default; h=from:subject:message-id;
+ bh=YwRIY7+nAQl+UaI7O4lsathj5SZ7LW+sdt8ibTmRwWM=;
+ b=9yPT+WksKKXmPQLYio++W3jBbymkhzMuqBRi6oISDy8KBg4rMMEdP3gpVZO7zsOGVya3Dwm8R
+ qtj6fcjCGVGDblKYSoCfYX4G0m5VrZ+5Skkga+C3mp8yaDt257eLljz
+X-Developer-Key: i=jiangtianyou189@gmail.com; a=ed25519;
+ pk=4uLehdKTyYvyZDq7e33C2k5cY7Jo95krjI//yU5NOKo=
+X-Endpoint-Received: by B4 Relay for jiangtianyou189@gmail.com/default with auth_id=1914
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-A region registered against a protection domain is reachable from every QP
-in it. When a device can narrow that, let a region be attached to one QP
-and detached again, so the network only reaches the MR over that QP.
+dw_pcie_prog_outbound_atu(), dw_pcie_prog_inbound_atu(), and
+dw_pcie_prog_ep_inbound_atu() all poll ATU_REGION_CTRL2 and return success
+as soon as (val & ATU_ENABLE) is non-zero.
 
-Which restrictions a device supports is reported through the memory region
-access capability bits.
+If the DBI or iATU register space is inaccessible (for example when the
+controller clock/power is gated or an aborted read returns 0xffffffff),
+U32_MAX has BIT(31) set, so (val & ATU_ENABLE) evaluates to true and
+callers proceed with accesses through an unconfigured ATU.
 
-Signed-off-by: Eric Davis <eric.davis@broadcom.com>
+Factor out a shared dw_pcie_wait_atu_enable() helper for the outbound and
+inbound polling loops, detect an all-ones readback, and fail with -EIO
+using ratelimited error logging so callers such as
+dw_pcie_other_conf_map_bus() do not flood the log on repeated config
+cycles.
+
+Fixes: e9be4d78618a ("PCI: dwc: designware: Test PCIE_ATU_ENABLE bit specifically")
+Signed-off-by: Jiang Tianyou <jiangtianyou189@gmail.com>
 ---
- drivers/infiniband/core/device.c              |   2 +
- drivers/infiniband/core/uverbs_std_types_mr.c |   2 +-
- drivers/infiniband/core/uverbs_std_types_qp.c | 120 +++++++++++++++++++++++++-
- drivers/infiniband/core/verbs.c               |  12 +++
- include/rdma/ib_verbs.h                       |  13 ++-
- include/uapi/rdma/ib_user_ioctl_cmds.h        |  12 +++
- 6 files changed, 158 insertions(+), 3 deletions(-)
+Changes in v2:
+- Factor out a shared dw_pcie_wait_atu_enable() helper to cover
+  dw_pcie_prog_inbound_atu() and dw_pcie_prog_ep_inbound_atu() as well.
+- Use dev_err_ratelimited() for the all-ones readback error.
+- Add Fixes: tag.
+- Link to v1: https://lore.kernel.org/r/CANiBRxftkXbQUJaWbf2FA17rcFCAGX46ckiPqp_HKoNh+=wKBg@mail.gmail.com
+---
+ drivers/pci/controller/dwc/pcie-designware.c | 84 ++++++++++++----------------
+ 1 file changed, 35 insertions(+), 49 deletions(-)
 
-diff --git a/drivers/infiniband/core/device.c b/drivers/infiniband/core/device.c
-index 3569a8e4eb60..20c311093eee 100644
---- a/drivers/infiniband/core/device.c
-+++ b/drivers/infiniband/core/device.c
-@@ -3027,6 +3027,8 @@ void ib_set_device_ops(struct ib_device *dev, const struct ib_device_ops *ops)
- 	SET_DEVICE_OP(dev_ops, query_pkey);
- 	SET_DEVICE_OP(dev_ops, query_port);
- 	SET_DEVICE_OP(dev_ops, query_port_speed);
-+	SET_DEVICE_OP(dev_ops, qp_attach_mr);
-+	SET_DEVICE_OP(dev_ops, qp_detach_mr);
- 	SET_DEVICE_OP(dev_ops, query_qp);
- 	SET_DEVICE_OP(dev_ops, query_qp_semantics);
- 	SET_DEVICE_OP(dev_ops, query_srq);
-diff --git a/drivers/infiniband/core/uverbs_std_types_mr.c b/drivers/infiniband/core/uverbs_std_types_mr.c
-index a285455f7f80..0059ddb14d4c 100644
---- a/drivers/infiniband/core/uverbs_std_types_mr.c
-+++ b/drivers/infiniband/core/uverbs_std_types_mr.c
-@@ -42,7 +42,7 @@ static int uverbs_free_mr(struct ib_uobject *uobject,
- {
- 	struct ib_mr *mr = uobject->object;
+diff --git a/drivers/pci/controller/dwc/pcie-designware.c b/drivers/pci/controller/dwc/pcie-designware.c
+index 12f102f..5735723 100644
+--- a/drivers/pci/controller/dwc/pcie-designware.c
++++ b/drivers/pci/controller/dwc/pcie-designware.c
+@@ -15,6 +15,7 @@
+ #include <linux/dma/edma.h>
+ #include <linux/gpio/consumer.h>
+ #include <linux/ioport.h>
++#include <linux/limits.h>
+ #include <linux/of.h>
+ #include <linux/of_address.h>
+ #include <linux/pcie-dwc.h>
+@@ -530,12 +531,41 @@ static inline u32 dw_pcie_enable_ecrc(u32 val)
+ 	return val | ATU_TD;
+ }
  
--	/* regions derived from this one still use it */
-+	/* regions derived from this one, or the QP it is attached to, use it */
- 	if (atomic_read(&mr->usecnt))
- 		return -EBUSY;
- 
-diff --git a/drivers/infiniband/core/uverbs_std_types_qp.c b/drivers/infiniband/core/uverbs_std_types_qp.c
-index de1b56e7de0f..0493ecef080a 100644
---- a/drivers/infiniband/core/uverbs_std_types_qp.c
-+++ b/drivers/infiniband/core/uverbs_std_types_qp.c
-@@ -709,12 +709,130 @@ DECLARE_UVERBS_NAMED_METHOD(
- 			     enum ib_uverbs_qp_attach_comp_cntr_op,
- 			     UA_MANDATORY));
- 
-+/* bind a region to the QP that will use it */
-+static int UVERBS_HANDLER(UVERBS_METHOD_QP_ATTACH_MR)(
-+	struct uverbs_attr_bundle *attrs)
++static int dw_pcie_wait_atu_enable(struct dw_pcie *pci, u32 dir, int index)
 +{
-+	struct ib_qp *qp =
-+		uverbs_attr_get_obj(attrs, UVERBS_ATTR_QP_ATTACH_MR_QP_HANDLE);
-+	struct ib_mr *mr =
-+		uverbs_attr_get_obj(attrs, UVERBS_ATTR_QP_ATTACH_MR_MR_HANDLE);
-+	u64 caps = qp->device->attrs.device_cap_flags;
-+	u32 id;
-+	int ret;
++	bool is_ob = dir == ATU_REGION_DIR_OB;
++	u32 retries, val;
 +
-+	/* a region attached has to be detachable */
-+	if (!qp->device->ops.qp_attach_mr || !qp->device->ops.qp_detach_mr)
-+		return -EOPNOTSUPP;
-+
-+	if (qp->real_qp != qp || qp->qp_type != IB_QPT_RU)
-+		return -EINVAL;
-+
-+	if (mr->pd != qp->pd || mr->type != IB_MR_TYPE_USER)
-+		return -EINVAL;
-+
-+	/* the device has to implement the access class the region asks for */
-+	if (!(caps & (mr->jkey ? IB_DEVICE_MR_QP_JOB_RESTRICTED :
-+				 IB_DEVICE_MR_QP_RESTRICTED)))
-+		return -EOPNOTSUPP;
-+
-+	/* a region restricted to a job serves a QP in that job */
-+	if (mr->jkey && (!qp->jkey || qp->jkey->job != mr->jkey->job))
-+		return -EINVAL;
-+
-+	/* One QP at a time. The attachment restricts this region's key, not
-+	 * its memory, so a region derived from it isn't attached with it. Its
-+	 * owner could as well register that memory again unrestricted.
++	/*
++	 * Make sure ATU enable takes effect before any subsequent config
++	 * and I/O accesses.
 +	 */
-+	if (cmpxchg(&mr->attached_qp, NULL, qp))
-+		return -EBUSY;
++	for (retries = 0; retries < LINK_WAIT_MAX_IATU_RETRIES; retries++) {
++		val = dw_pcie_readl_atu(pci, dir, index, ATU_REGION_CTRL2);
++		if (val == U32_MAX) {
++			dev_err_ratelimited(pci->dev,
++					    "Failed to read %s iATU control\n",
++					    is_ob ? "outbound" : "inbound");
++			return -EIO;
++		}
++		if (val & ATU_ENABLE)
++			return 0;
 +
-+	ret = xa_alloc(&qp->attached_mrs, &id, mr, xa_limit_32b, GFP_KERNEL);
-+	if (ret)
-+		goto err_claim;
-+
-+	ret = qp->device->ops.qp_attach_mr(qp, mr);
-+	if (ret)
-+		goto err_xa;
-+
-+	/* the QP holds the region until detach or its own destroy */
-+	mr->attach_id = id;
-+	atomic_inc(&mr->usecnt);
-+	/* the MR's read lock drops with a relaxed atomic, order the hold
-+	 * before it so a dereg that gets in next sees the region in use
-+	 */
-+	smp_mb__after_atomic();
-+
-+	return 0;
-+
-+err_xa:
-+	xa_erase(&qp->attached_mrs, id);
-+err_claim:
-+	WRITE_ONCE(mr->attached_qp, NULL);
-+	return ret;
-+}
-+
-+static int UVERBS_HANDLER(UVERBS_METHOD_QP_DETACH_MR)(
-+	struct uverbs_attr_bundle *attrs)
-+{
-+	struct ib_qp *qp =
-+		uverbs_attr_get_obj(attrs, UVERBS_ATTR_QP_DETACH_MR_QP_HANDLE);
-+	struct ib_mr *mr =
-+		uverbs_attr_get_obj(attrs, UVERBS_ATTR_QP_DETACH_MR_MR_HANDLE);
-+	int ret;
-+
-+	if (!qp->device->ops.qp_detach_mr)
-+		return -EOPNOTSUPP;
-+
-+	if (qp->real_qp != qp)
-+		return -EINVAL;
-+
-+	if (READ_ONCE(mr->attached_qp) != qp)
-+		return -EINVAL;
-+
-+	ret = qp->device->ops.qp_detach_mr(qp, mr);
-+	if (ret)
-+		return ret;
-+
-+	xa_erase(&qp->attached_mrs, mr->attach_id);
-+	WRITE_ONCE(mr->attached_qp, NULL);
-+	/* once usecnt reads zero the MR can be freed under us */
-+	smp_mb__before_atomic();
-+	atomic_dec(&mr->usecnt);
-+
-+	return 0;
-+}
-+
-+DECLARE_UVERBS_NAMED_METHOD(
-+	UVERBS_METHOD_QP_ATTACH_MR,
-+	UVERBS_ATTR_IDR(UVERBS_ATTR_QP_ATTACH_MR_QP_HANDLE,
-+			UVERBS_OBJECT_QP,
-+			UVERBS_ACCESS_WRITE,
-+			UA_MANDATORY),
-+	UVERBS_ATTR_IDR(UVERBS_ATTR_QP_ATTACH_MR_MR_HANDLE,
-+			UVERBS_OBJECT_MR,
-+			UVERBS_ACCESS_READ,
-+			UA_MANDATORY));
-+
-+DECLARE_UVERBS_NAMED_METHOD(
-+	UVERBS_METHOD_QP_DETACH_MR,
-+	UVERBS_ATTR_IDR(UVERBS_ATTR_QP_DETACH_MR_QP_HANDLE,
-+			UVERBS_OBJECT_QP,
-+			UVERBS_ACCESS_WRITE,
-+			UA_MANDATORY),
-+	UVERBS_ATTR_IDR(UVERBS_ATTR_QP_DETACH_MR_MR_HANDLE,
-+			UVERBS_OBJECT_MR,
-+			UVERBS_ACCESS_READ,
-+			UA_MANDATORY));
-+
- DECLARE_UVERBS_NAMED_OBJECT(
- 	UVERBS_OBJECT_QP,
- 	UVERBS_TYPE_ALLOC_IDR_SZ(sizeof(struct ib_uqp_object), uverbs_free_qp),
- 	&UVERBS_METHOD(UVERBS_METHOD_QP_CREATE),
- 	&UVERBS_METHOD(UVERBS_METHOD_QP_DESTROY),
--	&UVERBS_METHOD(UVERBS_METHOD_QP_ATTACH_COMP_CNTR));
-+	&UVERBS_METHOD(UVERBS_METHOD_QP_ATTACH_COMP_CNTR),
-+	&UVERBS_METHOD(UVERBS_METHOD_QP_ATTACH_MR),
-+	&UVERBS_METHOD(UVERBS_METHOD_QP_DETACH_MR));
- 
- const struct uapi_definition uverbs_def_obj_qp[] = {
- 	UAPI_DEF_CHAIN_OBJ_TREE_NAMED(UVERBS_OBJECT_QP,
-diff --git a/drivers/infiniband/core/verbs.c b/drivers/infiniband/core/verbs.c
-index d7957f095eb5..f67dc6353959 100644
---- a/drivers/infiniband/core/verbs.c
-+++ b/drivers/infiniband/core/verbs.c
-@@ -1351,6 +1351,7 @@ static struct ib_qp *create_qp(struct ib_device *dev, struct ib_pd *pd,
- 
- 	spin_lock_init(&qp->mr_lock);
- 	xa_init(&qp->comp_cntrs);
-+	xa_init_flags(&qp->attached_mrs, XA_FLAGS_ALLOC);
- 	INIT_LIST_HEAD(&qp->rdma_mrs);
- 	INIT_LIST_HEAD(&qp->sig_mrs);
- 	init_completion(&qp->srq_completion);
-@@ -1385,6 +1386,7 @@ static struct ib_qp *create_qp(struct ib_device *dev, struct ib_pd *pd,
- err_create:
- 	rdma_restrack_put(&qp->res);
- 	xa_destroy(&qp->comp_cntrs);
-+	xa_destroy(&qp->attached_mrs);
- 	kfree(qp);
- 	return ERR_PTR(ret);
- 
-@@ -2216,6 +2218,7 @@ int ib_destroy_qp_user(struct ib_qp *qp, struct ib_udata *udata)
- 	struct ib_qp_security *sec;
- 	struct ib_comp_cntr *cc;
- 	unsigned long index;
-+	struct ib_mr *mr;
- 	int ret;
- 
- 	WARN_ON_ONCE(qp->mrs_used > 0);
-@@ -2253,6 +2256,15 @@ int ib_destroy_qp_user(struct ib_qp *qp, struct ib_udata *udata)
- 		atomic_dec(&cc->usecnt);
- 	xa_destroy(&qp->comp_cntrs);
- 
-+	/* the driver ended the bindings with the QP, release the regions */
-+	xa_for_each(&qp->attached_mrs, index, mr) {
-+		WRITE_ONCE(mr->attached_qp, NULL);
-+		/* once usecnt reads zero the MR can be freed under us */
-+		smp_mb__before_atomic();
-+		atomic_dec(&mr->usecnt);
++		mdelay(LINK_WAIT_IATU);
 +	}
-+	xa_destroy(&qp->attached_mrs);
 +
- 	ib_qp_usecnt_dec(qp);
- 	if (sec)
- 		ib_destroy_qp_security_end(sec);
-diff --git a/include/rdma/ib_verbs.h b/include/rdma/ib_verbs.h
-index b9d426938418..4c9155aa291f 100644
---- a/include/rdma/ib_verbs.h
-+++ b/include/rdma/ib_verbs.h
-@@ -2004,6 +2004,8 @@ struct ib_qp {
- 	struct list_head	xrcd_list;
- 	struct xarray		comp_cntrs; /* op_mask -> comp_cntr */
- 	u32			comp_cntr_op_mask;
-+	/* regions attached to this QP, each held until detach or destroy */
-+	struct xarray		attached_mrs;
- 
- 	/* count times opened, mcast attaches, flow attaches */
- 	atomic_t		usecnt;
-@@ -2095,8 +2097,11 @@ struct ib_mr {
- 	struct ib_jkey	  *jkey;
- 	/* the region this one was derived from, NULL if registered fresh */
- 	struct ib_mr	  *parent;
--	/* regions derived from this one that are still registered */
-+	/* regions derived from this one, and an attachment, that hold it */
- 	atomic_t	   usecnt;
-+	/* the QP this region is attached to, NULL if none */
-+	struct ib_qp	  *attached_qp;
-+	u32		   attach_id; /* index in attached_qp->attached_mrs */
- 
- 	struct ib_dm      *dm;
- 	struct ib_sig_attrs *sig_attrs; /* only for IB_MR_TYPE_INTEGRITY MRs */
-@@ -2867,6 +2872,12 @@ struct ib_device_ops {
- 					struct ib_mr_ex_attr *attr,
- 					struct ib_udata *udata);
- 	int (*dereg_mr)(struct ib_mr *mr, struct ib_udata *udata);
-+	/* attach/detach a region so it is bound to single QP (restricted).
-+	 * destroy_qp ends the QP's bindings, then core releases the regions.
-+	 * Both are called in process context and may sleep.
-+	 */
-+	int (*qp_attach_mr)(struct ib_qp *qp, struct ib_mr *mr);
-+	int (*qp_detach_mr)(struct ib_qp *qp, struct ib_mr *mr);
- 	/* Report what a QP of the type guarantees, setting comp_mask for each
- 	 * field filled in. Called in process context and may sleep. The core
- 	 * keeps only the fields and bits it knows, and drops an ordering bit
-diff --git a/include/uapi/rdma/ib_user_ioctl_cmds.h b/include/uapi/rdma/ib_user_ioctl_cmds.h
-index 5afb010a61af..ef1569694209 100644
---- a/include/uapi/rdma/ib_user_ioctl_cmds.h
-+++ b/include/uapi/rdma/ib_user_ioctl_cmds.h
-@@ -205,6 +205,18 @@ enum uverbs_methods_qp {
- 	UVERBS_METHOD_QP_CREATE,
- 	UVERBS_METHOD_QP_DESTROY,
- 	UVERBS_METHOD_QP_ATTACH_COMP_CNTR,
-+	UVERBS_METHOD_QP_ATTACH_MR,
-+	UVERBS_METHOD_QP_DETACH_MR,
-+};
++	dev_err(pci->dev, "%s iATU is not being enabled\n",
++		is_ob ? "Outbound" : "Inbound");
 +
-+enum uverbs_attrs_qp_attach_mr_cmd_attr_ids {
-+	UVERBS_ATTR_QP_ATTACH_MR_QP_HANDLE,
-+	UVERBS_ATTR_QP_ATTACH_MR_MR_HANDLE,
-+};
++	return -ETIMEDOUT;
++}
 +
-+enum uverbs_attrs_qp_detach_mr_cmd_attr_ids {
-+	UVERBS_ATTR_QP_DETACH_MR_QP_HANDLE,
-+	UVERBS_ATTR_QP_DETACH_MR_MR_HANDLE,
- };
+ int dw_pcie_prog_outbound_atu(struct dw_pcie *pci,
+ 			      const struct dw_pcie_ob_atu_cfg *atu)
+ {
+ 	u64 parent_bus_addr = atu->parent_bus_addr;
+-	u32 retries, val;
+ 	u64 limit_addr;
++	u32 val;
  
- enum uverbs_attrs_create_srq_cmd_attr_ids {
+ 	if (atu->index >= pci->num_ob_windows)
+ 		return -ENOSPC;
+@@ -581,21 +611,7 @@ int dw_pcie_prog_outbound_atu(struct dw_pcie *pci,
+ 		val |= ATU_DMA_BYPASS;
+ 	dw_pcie_writel_atu_ob(pci, atu->index, ATU_REGION_CTRL2, val);
+ 
+-	/*
+-	 * Make sure ATU enable takes effect before any subsequent config
+-	 * and I/O accesses.
+-	 */
+-	for (retries = 0; retries < LINK_WAIT_MAX_IATU_RETRIES; retries++) {
+-		val = dw_pcie_readl_atu_ob(pci, atu->index, ATU_REGION_CTRL2);
+-		if (val & ATU_ENABLE)
+-			return 0;
+-
+-		mdelay(LINK_WAIT_IATU);
+-	}
+-
+-	dev_err(pci->dev, "Outbound iATU is not being enabled\n");
+-
+-	return -ETIMEDOUT;
++	return dw_pcie_wait_atu_enable(pci, ATU_REGION_DIR_OB, atu->index);
+ }
+ 
+ static inline u32 dw_pcie_readl_atu_ib(struct dw_pcie *pci, u32 index, u32 reg)
+@@ -613,7 +629,7 @@ int dw_pcie_prog_inbound_atu(struct dw_pcie *pci, int index, int type,
+ 			     u64 parent_bus_addr, u64 pci_addr, u64 size)
+ {
+ 	u64 limit_addr = pci_addr + size - 1;
+-	u32 retries, val;
++	u32 val;
+ 
+ 	if (index >= pci->num_ib_windows)
+ 		return -ENOSPC;
+@@ -647,28 +663,12 @@ int dw_pcie_prog_inbound_atu(struct dw_pcie *pci, int index, int type,
+ 	dw_pcie_writel_atu_ib(pci, index, ATU_REGION_CTRL1, val);
+ 	dw_pcie_writel_atu_ib(pci, index, ATU_REGION_CTRL2, ATU_ENABLE);
+ 
+-	/*
+-	 * Make sure ATU enable takes effect before any subsequent config
+-	 * and I/O accesses.
+-	 */
+-	for (retries = 0; retries < LINK_WAIT_MAX_IATU_RETRIES; retries++) {
+-		val = dw_pcie_readl_atu_ib(pci, index, ATU_REGION_CTRL2);
+-		if (val & ATU_ENABLE)
+-			return 0;
+-
+-		mdelay(LINK_WAIT_IATU);
+-	}
+-
+-	dev_err(pci->dev, "Inbound iATU is not being enabled\n");
+-
+-	return -ETIMEDOUT;
++	return dw_pcie_wait_atu_enable(pci, ATU_REGION_DIR_IB, index);
+ }
+ 
+ int dw_pcie_prog_ep_inbound_atu(struct dw_pcie *pci, u8 func_no, int index,
+ 				int type, u64 parent_bus_addr, u8 bar, size_t size)
+ {
+-	u32 retries, val;
+-
+ 	if (!IS_ALIGNED(parent_bus_addr, pci->region_align) ||
+ 	    !IS_ALIGNED(parent_bus_addr, size))
+ 		return -EINVAL;
+@@ -684,21 +684,7 @@ int dw_pcie_prog_ep_inbound_atu(struct dw_pcie *pci, u8 func_no, int index,
+ 			      ATU_ENABLE | ATU_FUNC_NUM_MATCH_EN |
+ 			      ATU_BAR_MODE_ENABLE | (bar << 8));
+ 
+-	/*
+-	 * Make sure ATU enable takes effect before any subsequent config
+-	 * and I/O accesses.
+-	 */
+-	for (retries = 0; retries < LINK_WAIT_MAX_IATU_RETRIES; retries++) {
+-		val = dw_pcie_readl_atu_ib(pci, index, ATU_REGION_CTRL2);
+-		if (val & ATU_ENABLE)
+-			return 0;
+-
+-		mdelay(LINK_WAIT_IATU);
+-	}
+-
+-	dev_err(pci->dev, "Inbound iATU is not being enabled\n");
+-
+-	return -ETIMEDOUT;
++	return dw_pcie_wait_atu_enable(pci, ATU_REGION_DIR_IB, index);
+ }
+ 
+ void dw_pcie_disable_atu(struct dw_pcie *pci, u32 dir, int index)
 
--- 
-2.56.1
+---
+base-commit: 63d15e87560da6705417879843fda784582891ab
+change-id: 20261217-pci-dwc-iatu-all-ones-9aca76bd12f2
+
+Best regards,
+--  
+Jiang Tianyou <jiangtianyou189@gmail.com>
 
