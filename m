@@ -1,19 +1,22 @@
 From: Bin Luo <luob87709@gmail.com>
-To: Jaroslav Kysela <perex@perex.cz>, Takashi Iwai <tiwai@suse.com>
-Cc: linux-sound@vger.kernel.org, linux-kernel@vger.kernel.org
-Subject: [PATCH v2] ALSA: aloop: Fix format mismatch bypass via
- paused/suspended capture
-Date: Thu, 17 Dec 2026 11:37:53 +0800
-Message-ID: <20261217033753.521-1-luob87709@gmail.com>
+To: Alasdair Kergon <agk@redhat.com>, Mike Snitzer <snitzer@kernel.org>, 
+ Mikulas Patocka <mpatocka@redhat.com>, 
+ Benjamin Marzinski <bmarzins@redhat.com>
+Cc: dm-devel@lists.linux.dev, linux-kernel@vger.kernel.org, 
+ stable@vger.kernel.org
+Subject: [PATCH] dm-crypt: serialize key manipulation, table status, and
+ suspend/resume
+Date: Thu, 17 Dec 2026 11:55:32 +0800
+Message-ID: <20261217035532.382-1-luob87709@gmail.com>
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 8bit
 MIME-Version: 1.0
 X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1797478673; l=13647;
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1797479732; l=5665;
  i=luob87709@gmail.com; h=from:subject:message-id;
- bh=uNXJRlqwTdTKmqJBE4wKLPB01KvuNi8LR9H56jpg59w=;
- b=OglWy++f8/UcSHfpI3D4G0DBs7+j9xZU6Z1dKihmK4iyf0tCfPFG+9UZEh2RS7wQExm/9vn5H
- +RF6blS9ImWB66ldQsCfJKo9PabrE4KRYCHXTWUAXIPfzF2/T/xslHL
+ bh=Sd5s9AEFRC1x9r0uKjmDHnEw4cAdhF7HCL5WuFt5quk=;
+ b=ShN/8ERAvfqr/Dh1L9Bt2liJiVGCBLmyv9WRgjMdMdH8TXbOwPcbQSYqvBPbkwBhC5VxpUaQT
+ TAuF4WuVv5qA1pK+bhc5M4VYsvRjSr2IUIlrLmPxa95Pqp68LlpJb16
 X-Developer-Key: i=luob87709@gmail.com; a=ed25519;
  pk=qac/JyfPpjPD91IsbcZY5AvHG2LdM5meIPeVzh4kuN0=
 X-Endpoint-Received: by B4 Relay for luob87709@gmail.com/default with auth_id=1739
@@ -21,316 +24,174 @@ List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
 From: Bin Luo <luob87709@gmail.com>
 
-In loopback_check_format(), a playback stream starting with parameters
-that differ from capture only stops capture when cruntime->state is
-SNDRV_PCM_STATE_RUNNING.  If capture is in SNDRV_PCM_STATE_PAUSED or
-SNDRV_PCM_STATE_SUSPENDED, playback starts without stopping capture.
-Capture can then be resumed via SNDRV_PCM_TRIGGER_PAUSE_RELEASE or
-SNDRV_PCM_TRIGGER_RESUME alongside the running playback stream with
-incompatible format, rate, channels, or interleaved access mode.
+Device-mapper delivers DM_TARGET_MSG (target_message()) and
+DM_TABLE_STATUS (table_status()) under the live table's SRCU read lock
+without mutual exclusion.  In dm-crypt, crypt_message() invokes
+crypt_set_key() and crypt_wipe_key() without synchronization, which
+free and replace cc->key_string via kfree_sensitive(), overwrite cc->key
+and cipher tfm keys, and toggle DM_CRYPT_KEY_VALID.  Meanwhile,
+crypt_status(STATUSTYPE_TABLE) reads cc->key_string and cc->key locklessly,
+and crypt_postsuspend()/crypt_preresume()/crypt_resume() inspect or toggle
+DM_CRYPT_SUSPENDED and DM_CRYPT_KEY_VALID without serialization.
 
-A second race window exists when capture has set cable->running in
-loopback_trigger(START) before ALSA core updates cruntime->state to
-SNDRV_PCM_STATE_RUNNING in snd_pcm_post_start(): a concurrent playback
-start sees cruntime->state == SNDRV_PCM_STATE_PREPARED, skips stopping
-capture, and both streams run with mismatched parameters.
+Concurrent DM_TARGET_MSG ("key set" / "key wipe") and DM_TABLE_STATUS
+ioctls on a suspended dm-crypt target therefore race on cc->key_string
+and cc->key, triggering a slab-use-after-free / double-free:
 
-When playback runs in non-interleaved mode with fewer channels than
-capture (for example, 1-channel non-interleaved playback with a 4 KiB
-buffer and 32-channel interleaved capture), copy_play_buf_part_n()
-iterates over capture's channel count while indexing play->dma_area by
-play->channel_buf_n, reading past the end of the vmalloc buffer and
-crashing in timer softirq context:
-
-  BUG: unable to handle page fault for address: ffffc90000c30000
-  Oops: Oops: 0000 [#1] SMP KASAN NOPTI
-  RIP: 0010:memcpy+0xc/0x30
+  BUG: KASAN: slab-use-after-free in kfree_sensitive+0xe/0x50
+  Read of size 1 at addr ffff88800d936380 by task dmcrypt_key_rac/100
   Call Trace:
-   copy_play_buf+0x441/0xa20
-   loopback_jiffies_timer_pos_update+0x937/0xd90
-   loopback_jiffies_timer_function+0x67/0x190
+   ksize+0x1c/0x130
+   kfree_sensitive+0xe/0x50
+   crypt_message+0x1e0/0x520
+   target_message+0x4fc/0x6a0
+   ctl_ioctl+0x362/0xa10
+  Allocated by task 98:
+   kstrdup+0x35/0x90
+   crypt_set_key+0x2ba/0x640
+   crypt_message+0x30e/0x520
+  Freed by task 99:
+   kfree+0x303/0x530
+   crypt_message+0x1e0/0x520
 
-Fix this cleanly without breaking ALSA core teardown on paused streams:
-- Compute active streams via loopback_active_streams()
-  (cable->running & ~cable->pause) instead of XOR so a cleared running
-  bit with a set pause bit can never evaluate as active.
-- Extract loopback_params_mismatch() and stop capture in
-  loopback_check_format() whenever capture has cable->running set or is
-  in RUNNING, PAUSED, or SUSPENDED state.  After snd_pcm_stop() returns,
-  clear capture's cable->running and cable->pause bits under cable->lock
-  and stop its timer if it was still active (covering non-running states
-  where snd_pcm_do_stop() skips trigger(STOP)).
-- In loopback_trigger(), check format on playback PAUSE_RELEASE/RESUME,
-  re-verify capture parameters under cable->lock on START, and on capture
-  PAUSE_RELEASE/RESUME avoid returning -EIO (which would trigger
-  snd_pcm_undo_pause() and break snd_pcm_drop()/prepare()/drain()/close()
-  on paused streams); instead clear capture's bits without starting its
-  timer if a mismatched playback is already active, and only restart the
-  timer when cable->running is still set.
-- Guard copy_play_buf() in loopback_jiffies_timer_pos_update() and
-  loopback_snd_timer_period_elapsed() against parameter mismatches under
-  cable->lock, and serialize cable->valid/running/pause cleanup under
-  cable->lock in loopback_prepare(), loopback_hw_free(), and free_cable().
+Add a per-target mutex (cc->key_lock), initialized before the first error
+path in crypt_ctr() and destroyed in crypt_dtr(), to serialize key
+manipulation in crypt_message(), key/key_string formatting in
+crypt_status(STATUSTYPE_TABLE), and state transitions in
+crypt_postsuspend(), crypt_preresume(), and crypt_resume().
 
-Fixes: 5de9e45fcfcc ("ALSA: snd-aloop - add pause support")
+Fixes: c538f6ec9f56 ("dm crypt: add ability to use keys from the kernel key retention service")
+Cc: stable@vger.kernel.org
 Signed-off-by: Bin Luo <luob87709@gmail.com>
 ---
-Changes in v2 (addressing Sashiko AI review):
-- Replace cable->running ^ cable->pause with cable->running & ~cable->pause
-  everywhere so running=0, pause=1 can never evaluate as active.
-- Do not return -EIO from capture SNDRV_PCM_TRIGGER_PAUSE_RELEASE/RESUME,
-  avoiding snd_pcm_undo_pause() bit inversion and preserving snd_pcm_drop(),
-  snd_pcm_prepare(), snd_pcm_drain(), and close() on paused capture streams.
-- Check (cable->running & BIT(CAPTURE)) in loopback_check_format() to close
-  the snd_pcm_do_start()..snd_pcm_post_start() PREPARED state window, clear
-  capture running/pause bits after snd_pcm_stop() returns, and guard
-  copy_play_buf() against parameter mismatch under cable->lock.
-- Added KVM regression tests for drop/prepare/drain/close on paused capture
-  with mismatched prepared playback in both jiffies and hrtimer modes.
+ drivers/md/dm-crypt.c | 33 ++++++++++++++++++++++++++++-----
+ 1 file changed, 28 insertions(+), 5 deletions(-)
 
- sound/drivers/aloop.c | 114 +++++++++++++++++++++++++++++++++++-------
- 1 file changed, 97 insertions(+), 17 deletions(-)
-
-diff --git a/sound/drivers/aloop.c b/sound/drivers/aloop.c
-index 824d320..4e0a02e 100644
---- a/sound/drivers/aloop.c
-+++ b/sound/drivers/aloop.c
-@@ -196,6 +196,11 @@ static inline unsigned int frac_pos(struct loopback_pcm *dpcm, unsigned int x)
- 	return x;
+diff --git a/drivers/md/dm-crypt.c b/drivers/md/dm-crypt.c
+index 02038a9..237c9e3 100644
+--- a/drivers/md/dm-crypt.c
++++ b/drivers/md/dm-crypt.c
+@@ -232,6 +232,7 @@ struct crypt_config {
+ 
+ 	struct bio_set bs;
+ 	struct mutex bio_alloc_lock;
++	struct mutex key_lock; /* serializes key ops, status, suspend/resume */
+ 
+ 	u8 *authenc_key; /* space for keys in authenc() format (if used) */
+ 	u8 key[] __counted_by(key_size);
+@@ -2755,6 +2756,7 @@ static void crypt_dtr(struct dm_target *ti)
+ 	kfree_sensitive(cc->authenc_key);
+ 
+ 	mutex_destroy(&cc->bio_alloc_lock);
++	mutex_destroy(&cc->key_lock);
+ 
+ 	/* Must zero key material before freeing */
+ 	kfree_sensitive(cc);
+@@ -3241,6 +3243,8 @@ static int crypt_ctr(struct dm_target *ti, unsigned int argc, char **argv)
+ 		return ret;
+ 	}
+ 
++	mutex_init(&cc->key_lock);
++
+ 	cc->key_size = key_size;
+ 	cc->sector_size = (1 << SECTOR_SHIFT);
+ 	cc->sector_shift = 0;
+@@ -3548,6 +3552,7 @@ static void crypt_status(struct dm_target *ti, status_type_t type,
+ 	case STATUSTYPE_TABLE:
+ 		DMEMIT("%s ", cc->cipher_string);
+ 
++		mutex_lock(&cc->key_lock);
+ 		if (cc->key_size > 0) {
+ 			if (cc->key_string)
+ 				DMEMIT(":%u:%s", cc->key_size, cc->key_string);
+@@ -3559,6 +3564,7 @@ static void crypt_status(struct dm_target *ti, status_type_t type,
+ 			}
+ 		} else
+ 			DMEMIT("-");
++		mutex_unlock(&cc->key_lock);
+ 
+ 		DMEMIT(" %llu %s %llu", (unsigned long long)cc->iv_offset,
+ 				cc->dev->name, (unsigned long long)cc->start);
+@@ -3633,26 +3639,33 @@ static void crypt_postsuspend(struct dm_target *ti)
+ {
+ 	struct crypt_config *cc = ti->private;
+ 
++	mutex_lock(&cc->key_lock);
+ 	set_bit(DM_CRYPT_SUSPENDED, &cc->flags);
++	mutex_unlock(&cc->key_lock);
  }
  
-+static inline unsigned int loopback_active_streams(const struct loopback_cable *cable)
-+{
-+	return cable->running & ~cable->pause;
-+}
-+
- static inline struct loopback_setup *get_setup(struct loopback_pcm *dpcm)
+ static int crypt_preresume(struct dm_target *ti)
  {
- 	int device = dpcm->substream->pstr->pcm->device;
-@@ -316,7 +321,7 @@ static int loopback_snd_timer_stop(struct loopback_pcm *dpcm)
- 	int err;
+ 	struct crypt_config *cc = ti->private;
++	int ret = 0;
  
- 	/* only stop if both devices (playback and capture) are not running */
--	if (cable->running ^ cable->pause)
-+	if (loopback_active_streams(cable))
- 		return 0;
- 
- 	err = snd_timer_stop(cable->snd_timer.instance);
-@@ -384,6 +389,21 @@ static bool is_access_interleaved(snd_pcm_access_t access)
++	mutex_lock(&cc->key_lock);
+ 	if (!test_bit(DM_CRYPT_KEY_VALID, &cc->flags)) {
+ 		DMERR("aborting resume - crypt key is not set.");
+-		return -EAGAIN;
++		ret = -EAGAIN;
  	}
- };
++	mutex_unlock(&cc->key_lock);
  
-+static bool loopback_params_mismatch(struct loopback_pcm *dpcm_play,
-+				     struct loopback_pcm *dpcm_capt)
-+{
-+	struct snd_pcm_runtime *runtime = dpcm_play->substream->runtime;
-+	struct snd_pcm_runtime *cruntime = dpcm_capt->substream->runtime;
-+
-+	if (!runtime || !cruntime)
-+		return true;
-+	return runtime->format != cruntime->format ||
-+	       runtime->rate != cruntime->rate ||
-+	       runtime->channels != cruntime->channels ||
-+	       is_access_interleaved(runtime->access) !=
-+	       is_access_interleaved(cruntime->access);
-+}
-+
- static int loopback_check_format(struct loopback_cable *cable, int stream)
+-	return 0;
++	return ret;
+ }
+ 
+ static void crypt_resume(struct dm_target *ti)
  {
- 	struct loopback_pcm *dpcm_play, *dpcm_capt;
-@@ -391,7 +411,7 @@ static int loopback_check_format(struct loopback_cable *cable, int stream)
- 	struct loopback_setup *setup;
- 	struct snd_card *card;
- 	bool stop_capture = false;
--	int check;
-+	bool check;
+ 	struct crypt_config *cc = ti->private;
  
- 	scoped_guard(spinlock_irqsave, &cable->lock) {
- 		dpcm_play = cable->streams[SNDRV_PCM_STREAM_PLAYBACK];
-@@ -407,11 +427,7 @@ static int loopback_check_format(struct loopback_cable *cable, int stream)
- 			cruntime = dpcm_capt->substream->runtime;
- 			if (!runtime || !cruntime)
- 				return -EIO;
--			check = runtime->format != cruntime->format ||
--			runtime->rate != cruntime->rate ||
--			runtime->channels != cruntime->channels ||
--			is_access_interleaved(runtime->access) !=
--			is_access_interleaved(cruntime->access);
-+			check = loopback_params_mismatch(dpcm_play, dpcm_capt);
- 			/*
- 			 * Matching params also go on to the update below, so that
- 			 * the setup controls follow a playback that joins an open
-@@ -419,7 +435,11 @@ static int loopback_check_format(struct loopback_cable *cable, int stream)
- 			 */
- 			if (check && stream == SNDRV_PCM_STREAM_CAPTURE)
- 				return -EIO;
--			else if (check && cruntime->state == SNDRV_PCM_STATE_RUNNING) {
-+			else if (check &&
-+				 ((cable->running & (1 << SNDRV_PCM_STREAM_CAPTURE)) ||
-+				  cruntime->state == SNDRV_PCM_STATE_RUNNING ||
-+				  cruntime->state == SNDRV_PCM_STATE_PAUSED ||
-+				  cruntime->state == SNDRV_PCM_STATE_SUSPENDED)) {
- 				/* close must not free the peer runtime below */
- 				snd_refcount_get(&cable->stop_count);
- 				stop_capture = true;
-@@ -454,6 +474,17 @@ static int loopback_check_format(struct loopback_cable *cable, int stream)
++	mutex_lock(&cc->key_lock);
+ 	clear_bit(DM_CRYPT_SUSPENDED, &cc->flags);
++	mutex_unlock(&cc->key_lock);
+ }
  
- 	if (stop_capture) {
- 		snd_pcm_stop(dpcm_capt->substream, SNDRV_PCM_STATE_DRAINING);
-+		scoped_guard(spinlock_irqsave, &cable->lock) {
-+			if (cable->streams[SNDRV_PCM_STREAM_CAPTURE] == dpcm_capt) {
-+				bool was_active = loopback_active_streams(cable) &
-+						  (1 << SNDRV_PCM_STREAM_CAPTURE);
-+
-+				cable->running &= ~(1 << SNDRV_PCM_STREAM_CAPTURE);
-+				cable->pause &= ~(1 << SNDRV_PCM_STREAM_CAPTURE);
-+				if (was_active)
-+					cable->ops->stop(dpcm_capt);
-+			}
-+		}
- 		snd_refcount_put(&cable->stop_count);
- 	}
+ /* Message interface
+@@ -3669,7 +3682,9 @@ static int crypt_message(struct dm_target *ti, unsigned int argc, char **argv,
+ 		goto error;
  
-@@ -483,6 +514,12 @@ static int loopback_trigger(struct snd_pcm_substream *substream, int cmd)
- 		dpcm->pcm_rate_shift = 0;
- 		dpcm->last_drift = 0;
- 		scoped_guard(spinlock, &cable->lock) {
-+			if (substream->stream == SNDRV_PCM_STREAM_CAPTURE &&
-+			    cable->valid == CABLE_VALID_BOTH &&
-+			    (!cable->streams[SNDRV_PCM_STREAM_PLAYBACK] ||
-+			     loopback_params_mismatch(cable->streams[SNDRV_PCM_STREAM_PLAYBACK],
-+						      dpcm)))
-+				return -EIO;
- 			cable->running |= stream;
- 			cable->pause &= ~stream;
- 			err = cable->ops->start(dpcm);
-@@ -510,10 +547,26 @@ static int loopback_trigger(struct snd_pcm_substream *substream, int cmd)
- 		break;
- 	case SNDRV_PCM_TRIGGER_PAUSE_RELEASE:
- 	case SNDRV_PCM_TRIGGER_RESUME:
-+		if (substream->stream == SNDRV_PCM_STREAM_PLAYBACK) {
-+			err = loopback_check_format(cable, substream->stream);
-+			if (err < 0)
-+				return err;
-+		}
- 		scoped_guard(spinlock, &cable->lock) {
-+			if (substream->stream == SNDRV_PCM_STREAM_CAPTURE &&
-+			    cable->valid == CABLE_VALID_BOTH &&
-+			    (loopback_active_streams(cable) & (1 << SNDRV_PCM_STREAM_PLAYBACK)) &&
-+			    (!cable->streams[SNDRV_PCM_STREAM_PLAYBACK] ||
-+			     loopback_params_mismatch(cable->streams[SNDRV_PCM_STREAM_PLAYBACK],
-+						      dpcm))) {
-+				cable->running &= ~stream;
-+				cable->pause &= ~stream;
-+				break;
-+			}
- 			dpcm->last_jiffies = jiffies;
- 			cable->pause &= ~stream;
--			err = cable->ops->start(dpcm);
-+			if (cable->running & stream)
-+				err = cable->ops->start(dpcm);
+ 	if (!strcasecmp(argv[0], "key")) {
++		mutex_lock(&cc->key_lock);
+ 		if (!test_bit(DM_CRYPT_SUSPENDED, &cc->flags)) {
++			mutex_unlock(&cc->key_lock);
+ 			DMWARN("not suspended during key manipulation.");
+ 			return -EINVAL;
  		}
- 		if (substream->stream == SNDRV_PCM_STREAM_PLAYBACK)
- 			loopback_active_notify(dpcm);
-@@ -584,7 +637,11 @@ static int loopback_prepare(struct snd_pcm_substream *substream)
-             (get_setup(dpcm)->notify &&
- 	     substream->stream == SNDRV_PCM_STREAM_PLAYBACK))
- 		params_change(substream);
--	cable->valid |= 1 << substream->stream;
-+	scoped_guard(spinlock_irq, &cable->lock) {
-+		cable->valid |= 1 << substream->stream;
-+		cable->running &= ~(1 << substream->stream);
-+		cable->pause &= ~(1 << substream->stream);
-+	}
+@@ -3677,22 +3692,30 @@ static int crypt_message(struct dm_target *ti, unsigned int argc, char **argv,
+ 			/* The key size may not be changed. */
+ 			key_size = get_key_size(&argv[2]);
+ 			if (key_size < 0 || cc->key_size != key_size) {
++				mutex_unlock(&cc->key_lock);
+ 				memzero_explicit(argv[2], strlen(argv[2]));
+ 				return -EINVAL;
+ 			}
  
- 	return 0;
- }
-@@ -721,7 +778,7 @@ static unsigned int loopback_jiffies_timer_pos_update
- 	unsigned int running, count1, count2;
- 
- 	cur_jiffies = jiffies;
--	running = cable->running ^ cable->pause;
-+	running = loopback_active_streams(cable);
- 	if (running & (1 << SNDRV_PCM_STREAM_PLAYBACK)) {
- 		delta_play = cur_jiffies - dpcm_play->last_jiffies;
- 		dpcm_play->last_jiffies += delta_play;
-@@ -752,6 +809,12 @@ static unsigned int loopback_jiffies_timer_pos_update
- 	/* note delta_capt == delta_play at this moment */
- 	count1 = bytepos_delta(dpcm_play, delta_play);
- 	count2 = bytepos_delta(dpcm_capt, delta_capt);
-+	if (unlikely(loopback_params_mismatch(dpcm_play, dpcm_capt))) {
-+		bytepos_finish(dpcm_play, count1);
-+		clear_capture_buf(dpcm_capt, count2);
-+		bytepos_finish(dpcm_capt, count2);
-+		goto unlock;
-+	}
- 	if (count1 < count2) {
- 		dpcm_capt->last_drift = count2 - count1;
- 		count1 = count2;
-@@ -854,7 +917,7 @@ static void loopback_snd_timer_period_elapsed(struct loopback_cable *cable,
- 	bool xrun = false;
- 
- 	scoped_guard(spinlock_irqsave, &cable->lock) {
--		running = cable->running ^ cable->pause;
-+		running = loopback_active_streams(cable);
- 		/* no need to do anything if no stream is running */
- 		if (!running)
- 			return;
-@@ -897,9 +960,20 @@ static void loopback_snd_timer_period_elapsed(struct loopback_cable *cable,
- 		/* The same timer interrupt is used for playback and capture device */
- 		if ((running & (1 << SNDRV_PCM_STREAM_PLAYBACK)) &&
- 		    (running & (1 << SNDRV_PCM_STREAM_CAPTURE))) {
--			copy_play_buf(dpcm_play, dpcm_capt, elapsed_bytes);
--			bytepos_finish(dpcm_play, elapsed_bytes);
--			bytepos_finish(dpcm_capt, elapsed_bytes);
-+			if (unlikely(loopback_params_mismatch(dpcm_play, dpcm_capt))) {
-+				struct snd_pcm_runtime *cruntime =
-+					dpcm_capt->substream->runtime;
-+				unsigned int capt_bytes =
-+					frames_to_bytes(cruntime, cruntime->period_size);
-+
-+				bytepos_finish(dpcm_play, elapsed_bytes);
-+				clear_capture_buf(dpcm_capt, capt_bytes);
-+				bytepos_finish(dpcm_capt, capt_bytes);
-+			} else {
-+				copy_play_buf(dpcm_play, dpcm_capt, elapsed_bytes);
-+				bytepos_finish(dpcm_play, elapsed_bytes);
-+				bytepos_finish(dpcm_capt, elapsed_bytes);
+ 			ret = crypt_set_key(cc, argv[2]);
+-			if (ret)
++			if (ret) {
++				mutex_unlock(&cc->key_lock);
+ 				return ret;
 +			}
- 		} else if (running & (1 << SNDRV_PCM_STREAM_PLAYBACK)) {
- 			bytepos_finish(dpcm_play, elapsed_bytes);
- 		} else if (running & (1 << SNDRV_PCM_STREAM_CAPTURE)) {
-@@ -1069,7 +1143,11 @@ static int loopback_hw_free(struct snd_pcm_substream *substream)
- 	struct loopback_cable *cable = dpcm->cable;
- 
- 	guard(mutex)(&dpcm->loopback->cable_lock);
--	cable->valid &= ~(1 << substream->stream);
-+	scoped_guard(spinlock_irq, &cable->lock) {
-+		cable->valid &= ~(1 << substream->stream);
-+		cable->running &= ~(1 << substream->stream);
-+		cable->pause &= ~(1 << substream->stream);
-+	}
- 	return 0;
- }
- 
-@@ -1179,6 +1257,8 @@ static void free_cable(struct snd_pcm_substream *substream)
- 
- 	scoped_guard(spinlock_irq, &cable->lock) {
- 		cable->streams[substream->stream] = NULL;
-+		cable->running &= ~(1 << substream->stream);
-+		cable->pause &= ~(1 << substream->stream);
- 		other_alive = cable->streams[!substream->stream];
+ 			if (cc->iv_gen_ops && cc->iv_gen_ops->init)
+ 				ret = cc->iv_gen_ops->init(cc);
+ 			/* wipe the kernel key payload copy */
+ 			if (cc->key_string)
+ 				memzero_explicit(cc->key, cc->key_size);
++			mutex_unlock(&cc->key_lock);
++			return ret;
++		}
++		if (argc == 2 && !strcasecmp(argv[1], "wipe")) {
++			ret = crypt_wipe_key(cc);
++			mutex_unlock(&cc->key_lock);
+ 			return ret;
+ 		}
+-		if (argc == 2 && !strcasecmp(argv[1], "wipe"))
+-			return crypt_wipe_key(cc);
++		mutex_unlock(&cc->key_lock);
  	}
  
-@@ -1624,7 +1704,7 @@ static int loopback_active_get(struct snd_kcontrol *kcontrol,
- 	guard(mutex)(&loopback->cable_lock);
- 	cable = loopback->cables[kcontrol->id.subdevice][kcontrol->id.device ^ 1];
- 	if (cable != NULL) {
--		unsigned int running = cable->running ^ cable->pause;
-+		unsigned int running = loopback_active_streams(cable);
- 
- 		val = (running & (1 << SNDRV_PCM_STREAM_PLAYBACK)) ? 1 : 0;
- 	}
+ error:
 -- 
 2.43.0
 
