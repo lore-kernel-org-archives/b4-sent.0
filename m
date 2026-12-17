@@ -1,103 +1,75 @@
-From: Pavee Zheng <pavee.zheng@gmail.com>
-Date: Thu, 17 Dec 2026 22:32:28 +0800
-Subject: [PATCH] mm/migrate_device: skip migration when dst is compound and
- src is not
+From: Miao Tianzhong <3514767322@qq.com>
+Subject: [PATCH v3 0/6] hwmon: (ds1621) convert to hwmon info API and add
+ DT support
+Date: Thu, 17 Dec 2026 23:11:10 +0800
+Message-Id: <20261217-ds1621-v1-v3-0-f56f685d27f4@qq.com>
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261217-patch-fix-mm-migrate-device-compound-mismatch-v1-1-c1782910e1e7@gmail.com>
-X-B4-Tracking: v=1; b=H4sIAAAAAAAC/yWN2wrCMBBEf6XsswsmQlL8FfEhJmu7Qi4kqQil/
- 95tfTzDnJkVGlWmBvdhhUpfbpyTgLoM4GeXJkIOwqCv2iitLBbX/Yxv/mGMGHmqrhMGMT2hz7H
- kJQXJWzx71gaj9U0ZM44gm6WSqOff4/nntrw+5PtxAtu2AwUpzKaRAAAA
-X-Change-ID: 20261217-patch-fix-mm-migrate-device-compound-mismatch-77d622316688
-To: Andrew Morton <akpm@linux-foundation.org>, 
- David Hildenbrand <david@kernel.org>
-Cc: Alistair Popple <apopple@nvidia.com>, Balbir Singh <balbirs@nvidia.com>, 
- Byungchul Park <byungchul@sk.com>, Gregory Price <gourry@gourry.net>, 
- Joshua Hahn <joshua.hahnjy@gmail.com>, 
- Matthew Brost <matthew.brost@intel.com>, 
- Ying Huang <ying.huang@linux.alibaba.com>, Zi Yan <ziy@nvidia.com>, 
- linux-mm@kvack.org, linux-kernel@vger.kernel.org, 
- Pavee Zheng <pavee.zheng@gmail.com>
-X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1797517980; l=3066;
- i=pavee.zheng@gmail.com; s=20261203; h=from:subject:message-id;
- bh=VoM9ScKaVvsFvnKEs2kfuFnK+9H7xt8zOK4AaqeULCc=;
- b=4dXAIraoYFTSfAbv5A/0nlAhh8HbgzC4hBWChlhxFgsyvklVKOty/QBK6mKi7Lmgtmz6BtBTp
- nrmHUWXMKtnDHmMWELj97KyUC5QErfqCAkotpz/mHMxcHzSITxwXDlc
-X-Developer-Key: i=pavee.zheng@gmail.com; a=ed25519;
- pk=tKWX/JHvHgKJscWsVefc3+t39eSysVDI8/ZkQl1Rlyo=
-X-Endpoint-Received: by B4 Relay for pavee.zheng@gmail.com/20261203 with auth_id=1729
+X-B4-Tracking: v=1; b=H4sIAAAAAAAC/22NQQ6CMBBFr0JmbQ0zQCOuvIdxAe1UaiJIi42Gc
+ HdbTAwLk9m85L83M3h2lj0csxkcB+vt0EcodhmorumvLKyODJSTRMJKaI+SUAQUWKHSEnXOZQl
+ x/3Bs7GttnS9f9s/2xmpKgbTorJ8G916fBUy7f914uWA2TCU1lWkPp3Hcq+EOKRpoq8mtRlFDj
+ U0tlWmLmn7asiwf6jycKOgAAAA=
+X-Change-ID: 20261215-ds1621-v1-151cd61d0e44
+To: Guenter Roeck <linux@roeck-us.net>
+Cc: linux-hwmon@vger.kernel.org, devicetree@vger.kernel.org, 
+ Rob Herring <robh@kernel.org>, Krzysztof Kozlowski <krzk+dt@kernel.org>, 
+ Conor Dooley <conor+dt@kernel.org>, 
+ Krzysztof Kozlowski <krzysztof.kozlowski@oss.qualcomm.com>, 
+ Miao Tianzhong <3514767322@qq.com>
+X-Mailer: b4 0.15.2
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1797520272; l=1819;
+ i=3514767322@qq.com; s=default; h=from:subject:message-id;
+ bh=APIWmHJIC0muewvQ4uvvvPsJUOdWO3M1911wlfNVmHw=;
+ b=xkAMO3PQRBVISZQu592swxELDemoJ6P8mZaZYgsTXveoTTZO9HN0e6Gg5r7HKKG6O06thTFux
+ VoXEo53seEoAg9xYtVozWjCT83eo7Ee0HjGkIjmrywlv3RS6kGsiEh1
+X-Developer-Key: i=3514767322@qq.com; a=ed25519;
+ pk=VaXiL+9MRiErF9XrJB+1t1IDrfFIVne11twJP7ImNgY=
+X-Endpoint-Received: by B4 Relay for 3514767322@qq.com/default with auth_id=1791
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-When __migrate_device_pages() sees a destination entry with
-MIGRATE_PFN_COMPOUND set and a source entry without it, it clears
-MIGRATE_PFN_MIGRATE to abort migration of that entry, but does not
-jump to the next label.
+The DS1621 is a digital thermometer and thermostat with a thermal alarm
+output and nonvolatile TH/TL thresholds; the DS1625, DS1631, DS1721 and
+DS1731 are compatible variants.
 
-Execution therefore falls through to folio_migrate_mapping() and
-folio_migrate_flags() with an order-0 source folio and a compound
-destination folio. With CONFIG_MEMCG and CONFIG_DEBUG_VM enabled,
-mem_cgroup_migrate() triggers
-VM_BUG_ON_FOLIO(folio_nr_pages(old) != folio_nr_pages(new), new).
-Otherwise, folio_migrate_mapping() copies the anonymous mapping to the
-compound destination without accounting MTHP_STAT_NR_ANON and
-mem_cgroup_migrate() moves the single-page charge onto the compound
-destination while clearing the source folio's memcg_data. Because
-MIGRATE_PFN_MIGRATE was cleared, __migrate_device_finalize() then frees
-the destination folio (uncharging a full compound folio and decrementing
-MTHP_STAT_NR_ANON) and restores the source folio with its memcg_data
-cleared.
+The first patch adds the compatible strings. The next three fix alarm
+flag handling, I2C error handling and the wait for nonvolatile writes on
+the existing driver. The last two convert the driver to the hwmon info
+API and regmap, and add devicetree support.
 
-This mismatch can be reached in nouveau_dmem_migrate_to_ram(), which
-caches order = folio_order(sfolio) before calling migrate_vma_setup().
-If a concurrent partial madvise(MADV_DONTNEED) splits the device-private
-PMD after do_huge_pmd_device_private() drops the PMD lock,
-migrate_vma_setup() splits the source folio and populates an order-0
-src entry without MIGRATE_PFN_COMPOUND, while
-nouveau_dmem_migrate_to_ram() still allocates a compound destination
-folio and sets MIGRATE_PFN_COMPOUND on dst[0].
+I tested the driver on an Orange Pi Zero 2 (Allwinner H616) with a DS1621
+on i2c3, including the thermostat output on a GPIO input.
 
-Jump to next after clearing MIGRATE_PFN_MIGRATE so the mismatched entry
-is skipped (with nr already 1) and __migrate_device_finalize() cleanly
-unlocks and puts the untouched destination folio while restoring the
-source folio.
+Changes in v3:
+- Move the alarm, I2C error and EEPROM write fixes into separate patches
+  before the conversion.
+- Select REGMAP in Kconfig, clear only the changed alarm bits and check
+  the match data in the conversion.
+- Add Krzysztof's Acked-by to the binding patch.
 
-Fixes: a30b48bf1b24 ("mm/migrate_device: implement THP migration of zone device pages")
-Cc: stable@vger.kernel.org
-Signed-off-by: Pavee Zheng <pavee.zheng@gmail.com>
----
-This analysis and patch draft were prepared with the assistance of an AI
-coding assistant.
-
-Compile-tested on arm64 (Debian GCC 12.2.0, defconfig with
-CONFIG_ZONE_DEVICE=y, CONFIG_DEVICE_PRIVATE=y,
-CONFIG_TRANSPARENT_HUGEPAGE=y, CONFIG_MEMCG=y, and CONFIG_DEBUG_VM=y)
-via "make W=1 mm/migrate_device.o" (0 errors, 0 warnings), and checked
-with scripts/checkpatch.pl --strict. A full kernel build and
-runtime/GPU/HMM testing were not performed.
----
- mm/migrate_device.c | 1 +
- 1 file changed, 1 insertion(+)
-
-diff --git a/mm/migrate_device.c b/mm/migrate_device.c
-index b4660eeb975a..8b6396b666ec 100644
---- a/mm/migrate_device.c
-+++ b/mm/migrate_device.c
-@@ -1223,6 +1223,7 @@ static void __migrate_device_pages(unsigned long *src_pfns,
- 				(dst_pfns[i] & MIGRATE_PFN_COMPOUND) &&
- 				!(src_pfns[i] & MIGRATE_PFN_COMPOUND)) {
- 				src_pfns[i] &= ~MIGRATE_PFN_MIGRATE;
-+				goto next;
- 			}
- 		}
- 
+Changes in v2:
+- Convert the driver to regmap and standard hwmon chip attributes.
+- Add devicetree support in a separate patch.
 
 ---
-base-commit: 273b0eaade4d9d8e93378f7397f45073de6f30c8
-change-id: 20261217-patch-fix-mm-migrate-device-compound-mismatch-77d622316688
+Miao Tianzhong (6):
+      dt-bindings: hwmon: add DS1621 family to trivial-devices
+      hwmon: (ds1621) fix alarm flag handling
+      hwmon: (ds1621) check I2C access errors
+      hwmon: (ds1621) wait for nonvolatile writes
+      hwmon: (ds1621) convert to hwmon info API and regmap
+      hwmon: (ds1621) add device tree support
+
+ .../devicetree/bindings/trivial-devices.yaml       |   8 +
+ Documentation/hwmon/ds1621.rst                     |   7 +-
+ drivers/hwmon/Kconfig                              |   1 +
+ drivers/hwmon/ds1621.c                             | 557 ++++++++++++++-------
+ 4 files changed, 387 insertions(+), 186 deletions(-)
+---
+base-commit: 36727e33dc6a7655d52370afb22696a0b418d70c
+change-id: 20261215-ds1621-v1-151cd61d0e44
 
 Best regards,
 --  
-Pavee Zheng <pavee.zheng@gmail.com>
+Miao Tianzhong <3514767322@qq.com>
 
