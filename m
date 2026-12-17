@@ -4,73 +4,93 @@ Cc: matthias.bgg@gmail.com, angelogioacchino.delregno@collabora.com,
  linux-sound@vger.kernel.org, linux-mediatek@lists.infradead.org, 
  linux-arm-kernel@lists.infradead.org, linux-kernel@vger.kernel.org, 
  phone-devel@vger.kernel.org
-Subject: [PATCH v2 0/3] ALSA: pcm / ASoC: mtk-btcvsd: guard NULL dma_area
- silence and close IRQ race
-Date: Thu, 17 Dec 2026 14:00:17 +0000
-Message-Id: <20261217140017.38344-1-iasnezhkov@gmail.com>
+Subject: [PATCH v2 1/3] ALSA: pcm: guard silence paths against NULL
+ dma_area
+Date: Thu, 17 Dec 2026 14:00:18 +0000
+Message-Id: <20261217140017.38344-2-iasnezhkov@gmail.com>
+In-Reply-To: <20261217140017.38344-1-iasnezhkov@gmail.com>
+References: <20261217140017.38344-1-iasnezhkov@gmail.com>
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 8bit
 X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1797516017; l=2410;
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1797516017; l=2896;
  i=iasnezhkov@gmail.com; s=mindone2026; h=from:subject:message-id;
- bh=m6P3jh4sRzgZpB+ep14WYSt7/ZKEmFp6ES1F8218fx8=;
- b=bs9kqf0uQN9fG6cI21u4Y5cOkRnELwda/FJi6FiwupsKyo0FkiMTRFIhBP7Y+LsJbIRc7GId4
- ZkPxkFHePUxAbVNyTDNK1qzAdPbObwGLIGrh75N/Dlli1eLaZp5aHmO
+ bh=pemQxTEiNMhvINY2sKQNNGcDpByOML0gm8HmWzvrrPA=;
+ b=gCbeh1aOd3bm2qPDNb6vpsxrRlwSdUIlrk2/T/Thh6pX+BSgKmXx2PqBOOgZeAMMxY2b/fq0q
+ Vllby8l92jYDIXtJb+kA21iKQsSnSSLpT7L8KUZNxCIhYbeIfk4c8ap
 X-Developer-Key: i=iasnezhkov@gmail.com; a=ed25519;
  pk=hQgXfiWi4ukk2jh4BHu1vRVhg9BUivo//AFp50AKMag=
 X-Endpoint-Received: by B4 Relay for iasnezhkov@gmail.com/mindone2026 with auth_id=1643
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-This three-patch series fixes a NULL runtime->dma_area dereference in
-ALSA PCM silence handling triggered by mtk-btcvsd during Bluetooth SCO
-voice calls, cleans up mtk-btcvsd's misleading MMAP advertisement, and
-closes a close()-vs-IRQ race in mtk-btcvsd:
+pcm_sanity_check() and pcm_native.c explicitly allow drivers that
+implement .copy to operate without allocating a DMA ring buffer
+(runtime->dma_area == NULL). For example, ASoC's mtk-btcvsd transfers
+encoded CVSD/mSBC packets exclusively through .copy into its own SRAM
+FIFO and never allocates runtime->dma_area; ASoC also does not expose a
+.fill_silence PCM callback.
 
-1. Guard ALSA PCM silence paths (snd_pcm_playback_silence(),
-   __snd_pcm_lib_xfer(), and fill_silence()) when a .copy-only driver
-   provides neither .fill_silence nor runtime->dma_area.
-2. Drop SNDRV_PCM_INFO_MMAP and the stale runtime->dma_bytes assignment
-   from mtk-btcvsd since it transfers encoded CVSD/mSBC packets solely
-   through .copy without a DMA ring buffer.
-3. Call synchronize_irq(bt->irq_id) in mtk_pcm_btcvsd_close() before
-   clearing bt_stream->substream so closing one stream while the peer
-   stream stays active cannot race with an in-flight ISR.
+However, snd_pcm_playback_silence() and fill_silence() assume that
+runtime->dma_area is non-NULL whenever substream->ops->fill_silence is
+absent, passing a NULL-based pointer from get_dma_ptr() to
+snd_pcm_format_set_silence() whenever userspace configures
+sw_params.silence_size > 0 (such as Android Audio HAL during BT SCO
+voice calls) or submits a NULL playback write buffer.
 
-Patch 1 targets ALSA core (sound/core/pcm_lib.c) and has no build
-dependency on patches 2-3 (sound/soc/mediatek/common/mtk-btcvsd.c), so
-they can be applied independently to sound and ASoC trees if preferred.
+Guard all three silence entry points when neither
+substream->ops->fill_silence nor runtime->dma_area is present:
+- Return early from snd_pcm_playback_silence(), since there is no DMA
+  ring buffer to silence in atomic context (avoiding both the NULL
+  dereference and snd_BUG_ON(err < 0)).
+- Reject NULL playback writes immediately with -EINVAL in
+  __snd_pcm_lib_xfer() before waiting for space or advancing appl_ptr.
+- Return -EINVAL from fill_silence() when runtime->dma_area is NULL so
+  NULL per-channel pointers in noninterleaved_copy() are also rejected
+  without dereferencing NULL or advancing appl_ptr.
 
-Changes in v2:
-- Replaced v1's dummy SNDRV_DMA_TYPE_VMALLOC buffer via removed
-  .pcm_construct in mtk-btcvsd with an ALSA core guard in
-  sound/core/pcm_lib.c (Patch 1) and split out the mtk-btcvsd
-  SNDRV_PCM_INFO_MMAP / dma_bytes cleanup (Patch 2), addressing both
-  Sashiko AI review findings (.pcm_construct -> .pcm_new build break in
-  asoc/for-next and unread vmalloc buffer stalling NULL writei /
-  allocating unused capture memory).
-- Patch 3: unchanged from v1 Patch 2/2.
-
-v1: https://lore.kernel.org/r/20261217000841.23794-1-iasnezhkov@gmail.com
-
-Testing note: Reproduced the NULL pointer dereference panic during live
-Bluetooth SCO voice calls on MT6789 (Linux 6.18 GKI with out-of-tree
-mtk_btcvsd derived from mainline mtk-btcvsd.c); verified patch
-applicability against both tiwai/sound for-next and broonie/sound
-for-next.
-
+Fixes: 1da177e4c3f4 ("Linux-2.6.12-rc2")
+Cc: stable@vger.kernel.org
+Signed-off-by: Ilia Snezhkov <iasnezhkov@gmail.com>
+---
 Found and drafted with an AI coding assistant while bringing up MT6789.
 
-Ilia Snezhkov (3):
-  ALSA: pcm: guard silence paths against NULL dma_area
-  ASoC: mediatek: mtk-btcvsd: drop misleading SNDRV_PCM_INFO_MMAP
-  ASoC: mediatek: mtk-btcvsd: synchronize IRQ before clearing substream
-    on close
+ sound/core/pcm_lib.c | 8 +++++++-
+ 1 file changed, 7 insertions(+), 1 deletion(-)
 
- sound/core/pcm_lib.c                   | 8 +++++++-
- sound/soc/mediatek/common/mtk-btcvsd.c | 5 ++---
- 2 files changed, 9 insertions(+), 4 deletions(-)
-
+diff --git a/sound/core/pcm_lib.c b/sound/core/pcm_lib.c
+index 54c100f..641de93 100644
+--- a/sound/core/pcm_lib.c
++++ b/sound/core/pcm_lib.c
+@@ -67,6 +67,9 @@ void snd_pcm_playback_silence(struct snd_pcm_substream *substream, snd_pcm_ufram
+ 	snd_pcm_uframes_t frames, ofs, transfer;
+ 	int err;
+ 
++	if (!substream->ops->fill_silence && !runtime->dma_area)
++		return;
++
+ 	if (runtime->silence_size < runtime->boundary) {
+ 		snd_pcm_sframes_t noise_dist;
+ 		snd_pcm_uframes_t appl_ptr = READ_ONCE(runtime->control->appl_ptr);
+@@ -2079,6 +2082,8 @@ static int fill_silence(struct snd_pcm_substream *substream, int channel,
+ 	if (substream->ops->fill_silence)
+ 		return substream->ops->fill_silence(substream, channel,
+ 						    hwoff, bytes);
++	if (!runtime->dma_area)
++		return -EINVAL;
+ 
+ 	snd_pcm_format_set_silence(runtime->format,
+ 				   get_dma_ptr(runtime, channel, hwoff),
+@@ -2309,7 +2314,8 @@ snd_pcm_sframes_t __snd_pcm_lib_xfer(struct snd_pcm_substream *substream,
+ 	}
+ 
+ 	if (!data) {
+-		if (is_playback)
++		if (is_playback &&
++		    (substream->ops->fill_silence || runtime->dma_area))
+ 			transfer = fill_silence;
+ 		else
+ 			return -EINVAL;
 -- 
 2.54.0 (Apple Git-157)
 
