@@ -1,477 +1,379 @@
 From: Eric Davis <eric.davis@broadcom.com>
-Date: Thu, 17 Dec 2026 10:49:04 -0800
-Subject: [PATCH rdma-next v4 06/14] RDMA/core: extended address handle
- attributes
+Date: Thu, 17 Dec 2026 10:49:05 -0800
+Subject: [PATCH rdma-next v4 07/14] RDMA/core: query the semantics a queue
+ pair type guarantees
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261217-uet-ib-core-v4-6-e4e3e9075b44@broadcom.com>
+Message-Id: <20261217-uet-ib-core-v4-7-e4e3e9075b44@broadcom.com>
 References: <20261217-uet-ib-core-v4-0-e4e3e9075b44@broadcom.com>
 In-Reply-To: <20261217-uet-ib-core-v4-0-e4e3e9075b44@broadcom.com>
 To: Jason Gunthorpe <jgg@ziepe.ca>, Leon Romanovsky <leon@kernel.org>
 Cc: Michael Margolin <mrgolin@amazon.com>, linux-rdma@vger.kernel.org, 
  linux-kernel@vger.kernel.org, Eric Davis <eric.davis@broadcom.com>
 X-Mailer: b4 0.15.2
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1797533358; l=16418;
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1797533358; l=13863;
  i=eric.davis@broadcom.com; s=20261014; h=from:subject:message-id;
- bh=AXhEf1+6LWzI8GsznvYJbcSgNSlR/7XIZkujNC9vusQ=;
- b=Yrhc7j+qeI4tp2HWsVnsvJcLsu0r0Ojy+gLwfIySZr9YrqLI9BjOaNz4/gyHFXS/NibSOQ06o
- ZF/gWzIlKqgAkHdv0Ah5H58IsVgUrCo4uVmpcHIYGQ0gFuPFkTZcjM0
+ bh=oDUKDC0bI2XWK9OvaVHuKIbeJlVmoPvuSAoaHGseEFM=;
+ b=dnAhlXYhsJoI19QQYSNis2FZxwruhUKya/8JE1UM9NlYtzCbKU7Pur1cohy9yVaw9yOZg3H0l
+ 55UJSY8KdDZB1T6+DLqJBQH93XGnpj8v0Eo6lX9QM7rdq5d7+jyaJpL
 X-Developer-Key: i=eric.davis@broadcom.com; a=ed25519;
  pk=uy3oCTOYBipIPjryXGMynBmtPvbO6qN2FOrduzpiI4A=
 X-Endpoint-Received: by B4 Relay for eric.davis@broadcom.com/20261014 with auth_id=1186
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-The write() create-AH command has no room for additional attributes.
-Add an ioctl method that creates an address handle from the same
-attributes and can carry more. The first is an optional remote queue pair
-number, for a reliable unconnected queue pair whose address handle names
-a peer's queue pair as well as its address. A device without that
-transport refuses it. Add rdma_ah_attr_ex to carry it to the driver
-through rdma_ah_init_attr.
-
-rdma_create_user_ah() now takes the init attributes rather than the
-address alone, so callers pass the wider set.
+An unconnected transport orders far less than a connected one, and how
+much varies by device. Add a device method that reports, for a queue pair
+type, which operations it orders against which and up to what size the
+data stays in that order, whether its completions keep the order of
+posting, the largest packet it puts on the wire, how wide an immediate it
+carries, and whether an RDMA write with immediate can consume a posted
+receive, complete without one, or both.
 
 Signed-off-by: Eric Davis <eric.davis@broadcom.com>
 ---
- drivers/infiniband/core/user_mad.c         |  4 +-
- drivers/infiniband/core/uverbs.h           |  3 ++
- drivers/infiniband/core/uverbs_cmd.c       | 60 ++++++++++++++---------
- drivers/infiniband/core/uverbs_std_types.c | 78 +++++++++++++++++++++++++++++-
- drivers/infiniband/core/verbs.c            | 43 +++++++++-------
- include/rdma/ib_verbs.h                    | 23 +++++++--
- include/uapi/rdma/ib_user_ioctl_cmds.h     |  8 +++
- 7 files changed, 172 insertions(+), 47 deletions(-)
+ drivers/infiniband/core/device.c                  |  1 +
+ drivers/infiniband/core/uverbs.h                  | 72 +++++++++++++++++++++
+ drivers/infiniband/core/uverbs_std_types_device.c | 77 +++++++++++++++++++++-
+ include/rdma/ib_verbs.h                           | 20 ++++++
+ include/uapi/rdma/ib_user_ioctl_cmds.h            |  6 ++
+ include/uapi/rdma/ib_user_ioctl_verbs.h           | 79 +++++++++++++++++++++++
+ 6 files changed, 254 insertions(+), 1 deletion(-)
 
-diff --git a/drivers/infiniband/core/user_mad.c b/drivers/infiniband/core/user_mad.c
-index c3ef9f85c7eb..05e2898f0a6a 100644
---- a/drivers/infiniband/core/user_mad.c
-+++ b/drivers/infiniband/core/user_mad.c
-@@ -512,6 +512,7 @@ static ssize_t ib_umad_write(struct file *filp, const char __user *buf,
- 	struct ib_umad_packet *packet;
- 	struct ib_mad_agent *agent;
- 	struct rdma_ah_attr ah_attr;
-+	struct rdma_ah_init_attr init_attr = {};
- 	struct ib_ah *ah;
- 	__be64 *tid;
- 	int ret, hdr_len, copy_offset, rmpp_active;
-@@ -569,7 +570,8 @@ static ssize_t ib_umad_write(struct file *filp, const char __user *buf,
- 		rdma_ah_set_dgid_raw(&ah_attr, packet->mad.hdr.gid);
- 	}
- 
--	ah = rdma_create_user_ah(agent->qp->pd, &ah_attr, NULL);
-+	init_attr.ah_attr = &ah_attr;
-+	ah = rdma_create_user_ah(agent->qp->pd, &init_attr, NULL);
- 	if (IS_ERR(ah)) {
- 		ret = PTR_ERR(ah);
- 		goto err_up;
+diff --git a/drivers/infiniband/core/device.c b/drivers/infiniband/core/device.c
+index 9a2265bba13c..b5210c8404df 100644
+--- a/drivers/infiniband/core/device.c
++++ b/drivers/infiniband/core/device.c
+@@ -3020,6 +3020,7 @@ void ib_set_device_ops(struct ib_device *dev, const struct ib_device_ops *ops)
+ 	SET_DEVICE_OP(dev_ops, query_port);
+ 	SET_DEVICE_OP(dev_ops, query_port_speed);
+ 	SET_DEVICE_OP(dev_ops, query_qp);
++	SET_DEVICE_OP(dev_ops, query_qp_semantics);
+ 	SET_DEVICE_OP(dev_ops, query_srq);
+ 	SET_DEVICE_OP(dev_ops, query_ucontext);
+ 	SET_DEVICE_OP(dev_ops, rdma_netdev_get_params);
 diff --git a/drivers/infiniband/core/uverbs.h b/drivers/infiniband/core/uverbs.h
-index 728e09b41992..6aaac1c309f0 100644
+index 6aaac1c309f0..5fe002a13223 100644
 --- a/drivers/infiniband/core/uverbs.h
 +++ b/drivers/infiniband/core/uverbs.h
-@@ -236,6 +236,9 @@ int ib_uverbs_dealloc_xrcd(struct ib_uobject *uobject, struct ib_xrcd *xrcd,
- int uverbs_dealloc_mw(struct ib_mw *mw);
- void ib_uverbs_detach_umcast(struct ib_qp *qp,
- 			     struct ib_uqp_object *uobj);
-+int copy_ah_attr_from_uverbs_ah(struct ib_device *dev,
-+				struct rdma_ah_attr *rdma_attr,
-+				const struct ib_uverbs_ah_attr *uverb_attr);
- 
- struct bundle_alloc_head {
- 	struct_group_tagged(bundle_alloc_head_hdr, hdr,
-diff --git a/drivers/infiniband/core/uverbs_cmd.c b/drivers/infiniband/core/uverbs_cmd.c
-index c35c5a3069ea..994a73e8239f 100644
---- a/drivers/infiniband/core/uverbs_cmd.c
-+++ b/drivers/infiniband/core/uverbs_cmd.c
-@@ -1751,6 +1751,37 @@ static int modify_qp_mask(enum ib_qp_type qp_type, int mask)
- 	}
+@@ -407,5 +407,77 @@ static inline void ib_uverbs_comp_dev(struct ib_uverbs_device *dev)
+ 	complete(&dev->comp);
  }
  
-+/* The ib_uverbs_ah_attr counterpart of copy_ah_attr_from_uverbs() below,
-+ * which takes the modify QP layout. This one also rejects an invalid port.
-+ */
-+int copy_ah_attr_from_uverbs_ah(struct ib_device *dev,
-+				struct rdma_ah_attr *rdma_attr,
-+				const struct ib_uverbs_ah_attr *uverb_attr)
++/* the semantics fields, ordering bits and usage flags uverbs knows of */
++#define QP_SEMANTICS_MASK_ALL	((IB_UVERBS_QP_SEMANTICS_MASK_USAGE << 1) - 1)
++#define QP_ORDER_ALL		((IB_UVERBS_QP_ORDER_RQ_COMP << 1) - 1)
++#define QP_USAGE_IMM_MODES	(IB_UVERBS_QP_USAGE_IMM_DATA_RQ |	\
++				 IB_UVERBS_QP_USAGE_IMM_DATA_NO_RQ)
++#define QP_USAGE_ALL		QP_USAGE_IMM_MODES
++
++/* the ordering bits each data-ordering size limits */
++#define QP_ORDER_RAW_SIZED	(IB_UVERBS_QP_ORDER_RDMA_RAW |	\
++				 IB_UVERBS_QP_ORDER_RAW)
++#define QP_ORDER_WAR_SIZED	(IB_UVERBS_QP_ORDER_RDMA_WAR |	\
++				 IB_UVERBS_QP_ORDER_WAR)
++#define QP_ORDER_WAW_SIZED	(IB_UVERBS_QP_ORDER_RDMA_WAW |	\
++				 IB_UVERBS_QP_ORDER_WAW)
++
++/* a plain ordering bit and the RDMA_ and ATOMIC_ bits it covers */
++static inline u32 qp_order_expand(u32 order)
 +{
-+	if (!rdma_is_port_valid(dev, uverb_attr->port_num))
-+		return -EINVAL;
++	if (order & IB_UVERBS_QP_ORDER_RAR)
++		order |= IB_UVERBS_QP_ORDER_RDMA_RAR |
++			 IB_UVERBS_QP_ORDER_ATOMIC_RAR;
++	if (order & IB_UVERBS_QP_ORDER_RAW)
++		order |= IB_UVERBS_QP_ORDER_RDMA_RAW |
++			 IB_UVERBS_QP_ORDER_ATOMIC_RAW;
++	if (order & IB_UVERBS_QP_ORDER_WAR)
++		order |= IB_UVERBS_QP_ORDER_RDMA_WAR |
++			 IB_UVERBS_QP_ORDER_ATOMIC_WAR;
++	if (order & IB_UVERBS_QP_ORDER_WAW)
++		order |= IB_UVERBS_QP_ORDER_RDMA_WAW |
++			 IB_UVERBS_QP_ORDER_ATOMIC_WAW;
 +
-+	rdma_attr->type = rdma_ah_find_type(dev, uverb_attr->port_num);
-+	rdma_ah_set_make_grd(rdma_attr, false);
-+	rdma_ah_set_dlid(rdma_attr, uverb_attr->dlid);
-+	rdma_ah_set_sl(rdma_attr, uverb_attr->sl);
-+	rdma_ah_set_path_bits(rdma_attr, uverb_attr->src_path_bits);
-+	rdma_ah_set_static_rate(rdma_attr, uverb_attr->static_rate);
-+	rdma_ah_set_port_num(rdma_attr, uverb_attr->port_num);
-+
-+	if (uverb_attr->is_global) {
-+		rdma_ah_set_grh(rdma_attr, NULL, uverb_attr->grh.flow_label,
-+				uverb_attr->grh.sgid_index,
-+				uverb_attr->grh.hop_limit,
-+				uverb_attr->grh.traffic_class);
-+		rdma_ah_set_dgid_raw(rdma_attr, uverb_attr->grh.dgid);
-+	} else {
-+		rdma_ah_set_ah_flags(rdma_attr, 0);
-+	}
-+
-+	return 0;
++	return order;
 +}
 +
- static void copy_ah_attr_from_uverbs(struct ib_device *dev,
- 				     struct rdma_ah_attr *rdma_attr,
- 				     struct ib_uverbs_qp_dest *uverb_attr)
-@@ -2440,6 +2471,7 @@ static int ib_uverbs_create_ah(struct uverbs_attr_bundle *attrs)
- 	struct ib_pd			*pd;
- 	struct ib_ah			*ah;
- 	struct rdma_ah_attr		attr = {};
-+	struct rdma_ah_init_attr	init_attr = {};
- 	int ret;
- 	struct ib_device *ib_dev;
- 
-@@ -2451,36 +2483,18 @@ static int ib_uverbs_create_ah(struct uverbs_attr_bundle *attrs)
- 	if (IS_ERR(uobj))
- 		return PTR_ERR(uobj);
- 
--	if (!rdma_is_port_valid(ib_dev, cmd.attr.port_num)) {
--		ret = -EINVAL;
--		goto err;
--	}
--
- 	pd = uobj_get_obj_read(pd, UVERBS_OBJECT_PD, cmd.pd_handle, attrs);
- 	if (IS_ERR(pd)) {
- 		ret = PTR_ERR(pd);
- 		goto err;
- 	}
- 
--	attr.type = rdma_ah_find_type(ib_dev, cmd.attr.port_num);
--	rdma_ah_set_make_grd(&attr, false);
--	rdma_ah_set_dlid(&attr, cmd.attr.dlid);
--	rdma_ah_set_sl(&attr, cmd.attr.sl);
--	rdma_ah_set_path_bits(&attr, cmd.attr.src_path_bits);
--	rdma_ah_set_static_rate(&attr, cmd.attr.static_rate);
--	rdma_ah_set_port_num(&attr, cmd.attr.port_num);
--
--	if (cmd.attr.is_global) {
--		rdma_ah_set_grh(&attr, NULL, cmd.attr.grh.flow_label,
--				cmd.attr.grh.sgid_index,
--				cmd.attr.grh.hop_limit,
--				cmd.attr.grh.traffic_class);
--		rdma_ah_set_dgid_raw(&attr, cmd.attr.grh.dgid);
--	} else {
--		rdma_ah_set_ah_flags(&attr, 0);
--	}
-+	ret = copy_ah_attr_from_uverbs_ah(ib_dev, &attr, &cmd.attr);
-+	if (ret)
-+		goto err_put;
- 
--	ah = rdma_create_user_ah(pd, &attr, &attrs->driver_udata);
-+	init_attr.ah_attr = &attr;
-+	ah = rdma_create_user_ah(pd, &init_attr, &attrs->driver_udata);
- 	if (IS_ERR(ah)) {
- 		ret = PTR_ERR(ah);
- 		goto err_put;
-diff --git a/drivers/infiniband/core/uverbs_std_types.c b/drivers/infiniband/core/uverbs_std_types.c
-index e160786e1df1..fb2cdca0b192 100644
---- a/drivers/infiniband/core/uverbs_std_types.c
-+++ b/drivers/infiniband/core/uverbs_std_types.c
-@@ -184,6 +184,81 @@ DECLARE_UVERBS_NAMED_OBJECT(UVERBS_OBJECT_MW,
- 			    UVERBS_TYPE_ALLOC_IDR(uverbs_free_mw),
- 			    &UVERBS_METHOD(UVERBS_METHOD_MW_DESTROY));
- 
-+/* Creating an address handle is still a write() command whose request
-+ * struct cannot grow. Here it is also an ioctl method, which can carry
-+ * further attributes, such as the remote QP number an address handle of a
-+ * reliable unconnected QP may name.
++/* A driver's QP semantics as uverbs reports them: the fields comp_mask
++ * selects, and the bits and flags uverbs knows of. A plain ordering bit
++ * covers its RDMA_ and ATOMIC_ bits, the sizes limit all but ATOMIC_,
++ * and a pair whose data-ordering size is 0 is not ordered.
 + */
-+static int UVERBS_HANDLER(UVERBS_METHOD_AH_CREATE)(
++static inline void qp_semantics_reported(struct ib_qp_semantics *sem)
++{
++	struct ib_qp_semantics r = {
++		.comp_mask = sem->comp_mask & QP_SEMANTICS_MASK_ALL,
++	};
++
++	if (r.comp_mask & IB_UVERBS_QP_SEMANTICS_MASK_MSG_ORDER)
++		r.msg_order = sem->msg_order & QP_ORDER_ALL;
++	if (r.comp_mask & IB_UVERBS_QP_SEMANTICS_MASK_RAW)
++		r.max_rdma_raw_size = sem->max_rdma_raw_size;
++	if (r.comp_mask & IB_UVERBS_QP_SEMANTICS_MASK_WAR)
++		r.max_rdma_war_size = sem->max_rdma_war_size;
++	if (r.comp_mask & IB_UVERBS_QP_SEMANTICS_MASK_WAW)
++		r.max_rdma_waw_size = sem->max_rdma_waw_size;
++	if (r.comp_mask & IB_UVERBS_QP_SEMANTICS_MASK_PDU)
++		r.max_pdu = sem->max_pdu;
++	if (r.comp_mask & IB_UVERBS_QP_SEMANTICS_MASK_USAGE)
++		r.usage_flags = sem->usage_flags & QP_USAGE_ALL;
++	if (r.comp_mask & IB_UVERBS_QP_SEMANTICS_MASK_IMM)
++		r.imm_data_size = sem->imm_data_size;
++
++	r.msg_order = qp_order_expand(r.msg_order);
++
++	if (!r.max_rdma_raw_size)
++		r.msg_order &= ~QP_ORDER_RAW_SIZED;
++	if (!r.max_rdma_war_size)
++		r.msg_order &= ~QP_ORDER_WAR_SIZED;
++	if (!r.max_rdma_waw_size)
++		r.msg_order &= ~QP_ORDER_WAW_SIZED;
++
++	*sem = r;
++}
++
+ 
+ #endif /* UVERBS_H */
+diff --git a/drivers/infiniband/core/uverbs_std_types_device.c b/drivers/infiniband/core/uverbs_std_types_device.c
+index 72c67f09533e..a2ccb78742c1 100644
+--- a/drivers/infiniband/core/uverbs_std_types_device.c
++++ b/drivers/infiniband/core/uverbs_std_types_device.c
+@@ -607,6 +607,80 @@ DECLARE_UVERBS_NAMED_METHOD(
+ 			    UVERBS_ATTR_TYPE(u32),
+ 			    UA_OPTIONAL));
+ 
++/* What a QP type guarantees on this device. Which operations it orders
++ * against, how large a packet it puts on the wire, how wide an immediate it
++ * carries.
++ */
++static int UVERBS_HANDLER(UVERBS_METHOD_QUERY_QP_SEMANTICS)(
 +	struct uverbs_attr_bundle *attrs)
 +{
-+	struct ib_uobject *uobj = uverbs_attr_get_uobject(
-+		attrs, UVERBS_ATTR_CREATE_AH_HANDLE);
-+	struct ib_pd *pd =
-+		uverbs_attr_get_obj(attrs, UVERBS_ATTR_CREATE_AH_PD_HANDLE);
-+	struct ib_device *ib_dev = attrs->context->device;
-+	struct rdma_ah_init_attr init_attr = {};
-+	struct rdma_ah_attr_ex attr = {};
-+	struct ib_uverbs_ah_attr uah;
-+	struct ib_ah *ah;
++	struct ib_uverbs_qp_semantics resp = {};
++	struct ib_qp_semantics sem = {};
++	struct ib_ucontext *ucontext;
++	struct ib_device *ib_dev;
++	enum ib_qp_type qp_type;
 +	int ret;
 +
-+	ret = uverbs_copy_from(&uah, attrs, UVERBS_ATTR_CREATE_AH_ATTR);
++	ucontext = ib_uverbs_get_ucontext(attrs);
++	if (IS_ERR(ucontext))
++		return PTR_ERR(ucontext);
++	ib_dev = ucontext->device;
++
++	if (!ib_dev->ops.query_qp_semantics)
++		return -EOPNOTSUPP;
++
++	ret = uverbs_get_const(&qp_type, attrs,
++			       UVERBS_ATTR_QUERY_QP_SEMANTICS_QP_TYPE);
 +	if (ret)
 +		return ret;
 +
-+	/* the method is new, keep its reserved fields for later use */
-+	if (uah.reserved || uah.grh.reserved)
++	/* only the types userspace can create, less the driver type, whose
++	 * subtypes one answer can't describe
++	 */
++	switch (qp_type) {
++	case IB_UVERBS_QPT_RC:
++	case IB_UVERBS_QPT_UC:
++	case IB_UVERBS_QPT_UD:
++	case IB_UVERBS_QPT_RAW_PACKET:
++	case IB_UVERBS_QPT_XRC_INI:
++	case IB_UVERBS_QPT_XRC_TGT:
++	case IB_UVERBS_QPT_RU:
++		break;
++	default:
 +		return -EINVAL;
-+
-+	ret = copy_ah_attr_from_uverbs_ah(ib_dev, &attr.ah_attr, &uah);
-+	if (ret)
-+		return ret;
-+
-+	init_attr.ah_attr = &attr.ah_attr;
-+
-+	/* QP number 0 is valid, so the attribute being present is what counts */
-+	if (uverbs_attr_is_valid(attrs, UVERBS_ATTR_CREATE_AH_REMOTE_QPN)) {
-+		if (!(ib_dev->attrs.device_cap_flags & IB_DEVICE_RU))
-+			return -EOPNOTSUPP;
-+
-+		ret = uverbs_copy_from(&attr.remote_qpn, attrs,
-+				       UVERBS_ATTR_CREATE_AH_REMOTE_QPN);
-+		if (ret)
-+			return ret;
-+
-+		init_attr.ah_attr_ex = &attr;
 +	}
 +
-+	ah = rdma_create_user_ah(pd, &init_attr, &attrs->driver_udata);
-+	if (IS_ERR(ah))
-+		return PTR_ERR(ah);
++	ret = ib_dev->ops.query_qp_semantics(ib_dev, qp_type, &sem);
++	if (ret)
++		return ret;
 +
-+	ah->uobject = uobj;
-+	uobj->object = ah;
-+	uverbs_finalize_uobj_create(attrs, UVERBS_ATTR_CREATE_AH_HANDLE);
++	/* only the fields, bits and flags uverbs knows of reach userspace */
++	qp_semantics_reported(&sem);
 +
-+	return 0;
++	resp.comp_mask = sem.comp_mask;
++	resp.msg_order = sem.msg_order;
++	resp.max_rdma_raw_size = sem.max_rdma_raw_size;
++	resp.max_rdma_war_size = sem.max_rdma_war_size;
++	resp.max_rdma_waw_size = sem.max_rdma_waw_size;
++	resp.max_pdu = sem.max_pdu;
++	resp.usage_flags = sem.usage_flags;
++	resp.imm_data_size = sem.imm_data_size;
++
++	return uverbs_copy_to_struct_or_zero(
++		attrs, UVERBS_ATTR_QUERY_QP_SEMANTICS_RESP, &resp,
++		sizeof(resp));
 +}
 +
 +DECLARE_UVERBS_NAMED_METHOD(
-+	UVERBS_METHOD_AH_CREATE,
-+	UVERBS_ATTR_IDR(UVERBS_ATTR_CREATE_AH_HANDLE,
-+			UVERBS_OBJECT_AH,
-+			UVERBS_ACCESS_NEW,
-+			UA_MANDATORY),
-+	UVERBS_ATTR_IDR(UVERBS_ATTR_CREATE_AH_PD_HANDLE,
-+			UVERBS_OBJECT_PD,
-+			UVERBS_ACCESS_READ,
-+			UA_MANDATORY),
-+	UVERBS_ATTR_PTR_IN(UVERBS_ATTR_CREATE_AH_ATTR,
-+			   UVERBS_ATTR_TYPE(struct ib_uverbs_ah_attr),
-+			   UA_MANDATORY),
-+	UVERBS_ATTR_PTR_IN(UVERBS_ATTR_CREATE_AH_REMOTE_QPN,
-+			   UVERBS_ATTR_TYPE(u32),
-+			   UA_OPTIONAL),
-+	UVERBS_ATTR_UHW());
++	UVERBS_METHOD_QUERY_QP_SEMANTICS,
++	UVERBS_ATTR_CONST_IN(UVERBS_ATTR_QUERY_QP_SEMANTICS_QP_TYPE,
++			     enum ib_uverbs_qp_type,
++			     UA_MANDATORY),
++	UVERBS_ATTR_PTR_OUT(UVERBS_ATTR_QUERY_QP_SEMANTICS_RESP,
++			    UVERBS_ATTR_STRUCT(struct ib_uverbs_qp_semantics,
++					       imm_data_size),
++			    UA_MANDATORY));
 +
- DECLARE_UVERBS_NAMED_METHOD_DESTROY(
- 	UVERBS_METHOD_AH_DESTROY,
- 	UVERBS_ATTR_IDR(UVERBS_ATTR_DESTROY_AH_HANDLE,
-@@ -193,7 +268,8 @@ DECLARE_UVERBS_NAMED_METHOD_DESTROY(
+ DECLARE_UVERBS_GLOBAL_METHODS(UVERBS_OBJECT_DEVICE,
+ 			      &UVERBS_METHOD(UVERBS_METHOD_GET_CONTEXT),
+ 			      &UVERBS_METHOD(UVERBS_METHOD_INVOKE_WRITE),
+@@ -616,7 +690,8 @@ DECLARE_UVERBS_GLOBAL_METHODS(UVERBS_OBJECT_DEVICE,
+ 			      &UVERBS_METHOD(UVERBS_METHOD_QUERY_CONTEXT),
+ 			      &UVERBS_METHOD(UVERBS_METHOD_QUERY_GID_TABLE),
+ 			      &UVERBS_METHOD(UVERBS_METHOD_QUERY_GID_ENTRY),
+-			      &UVERBS_METHOD(UVERBS_METHOD_QUERY_COMP_CNTR_CAPS));
++			      &UVERBS_METHOD(UVERBS_METHOD_QUERY_COMP_CNTR_CAPS),
++			      &UVERBS_METHOD(UVERBS_METHOD_QUERY_QP_SEMANTICS));
  
- DECLARE_UVERBS_NAMED_OBJECT(UVERBS_OBJECT_AH,
- 			    UVERBS_TYPE_ALLOC_IDR(uverbs_free_ah),
--			    &UVERBS_METHOD(UVERBS_METHOD_AH_DESTROY));
-+			    &UVERBS_METHOD(UVERBS_METHOD_AH_DESTROY),
-+			    &UVERBS_METHOD(UVERBS_METHOD_AH_CREATE));
- 
- DECLARE_UVERBS_NAMED_METHOD_DESTROY(
- 	UVERBS_METHOD_FLOW_DESTROY,
-diff --git a/drivers/infiniband/core/verbs.c b/drivers/infiniband/core/verbs.c
-index 482c786341d9..fc9d20f3451c 100644
---- a/drivers/infiniband/core/verbs.c
-+++ b/drivers/infiniband/core/verbs.c
-@@ -561,24 +561,23 @@ rdma_update_sgid_attr(struct rdma_ah_attr *ah_attr,
- }
- 
- static struct ib_ah *_rdma_create_ah(struct ib_pd *pd,
--				     struct rdma_ah_attr *ah_attr,
--				     u32 flags,
--				     struct ib_udata *udata,
--				     struct net_device *xmit_slave)
-+				     struct rdma_ah_init_attr *init_attr,
-+				     struct ib_udata *udata)
- {
--	struct rdma_ah_init_attr init_attr = {};
-+	struct rdma_ah_attr *ah_attr = init_attr->ah_attr;
- 	struct ib_device *device = pd->device;
- 	struct ib_ah *ah;
- 	int ret;
- 
--	might_sleep_if(flags & RDMA_CREATE_AH_SLEEPABLE);
-+	might_sleep_if(init_attr->flags & RDMA_CREATE_AH_SLEEPABLE);
- 
- 	if (!udata && !device->ops.create_ah)
- 		return ERR_PTR(-EOPNOTSUPP);
- 
- 	ah = rdma_zalloc_drv_obj_gfp(
- 		device, ib_ah,
--		(flags & RDMA_CREATE_AH_SLEEPABLE) ? GFP_KERNEL : GFP_ATOMIC);
-+		(init_attr->flags & RDMA_CREATE_AH_SLEEPABLE) ? GFP_KERNEL :
-+								GFP_ATOMIC);
- 	if (!ah)
- 		return ERR_PTR(-ENOMEM);
- 
-@@ -586,14 +585,12 @@ static struct ib_ah *_rdma_create_ah(struct ib_pd *pd,
- 	ah->pd = pd;
- 	ah->type = ah_attr->type;
- 	ah->sgid_attr = rdma_update_sgid_attr(ah_attr, NULL);
--	init_attr.ah_attr = ah_attr;
--	init_attr.flags = flags;
--	init_attr.xmit_slave = xmit_slave;
- 
- 	if (udata)
--		ret = device->ops.create_user_ah(ah, &init_attr, udata);
-+		ret = device->ops.create_user_ah(ah, init_attr, udata);
- 	else
--		ret = device->ops.create_ah(ah, &init_attr, NULL);
-+		ret = device->ops.create_ah(ah, init_attr, NULL);
-+
- 	if (ret) {
- 		if (ah->sgid_attr)
- 			rdma_put_gid_attr(ah->sgid_attr);
-@@ -619,6 +616,7 @@ static struct ib_ah *_rdma_create_ah(struct ib_pd *pd,
- struct ib_ah *rdma_create_ah(struct ib_pd *pd, struct rdma_ah_attr *ah_attr,
- 			     u32 flags)
- {
-+	struct rdma_ah_init_attr init_attr = {};
- 	const struct ib_gid_attr *old_sgid_attr;
- 	struct net_device *slave;
- 	struct ib_ah *ah;
-@@ -634,7 +632,12 @@ struct ib_ah *rdma_create_ah(struct ib_pd *pd, struct rdma_ah_attr *ah_attr,
- 		rdma_unfill_sgid_attr(ah_attr, old_sgid_attr);
- 		return ERR_CAST(slave);
- 	}
--	ah = _rdma_create_ah(pd, ah_attr, flags, NULL, slave);
-+
-+	init_attr.ah_attr = ah_attr;
-+	init_attr.flags = flags;
-+	init_attr.xmit_slave = slave;
-+
-+	ah = _rdma_create_ah(pd, &init_attr, NULL);
- 	rdma_lag_put_ah_roce_slave(slave);
- 	rdma_unfill_sgid_attr(ah_attr, old_sgid_attr);
- 	return ah;
-@@ -646,18 +649,21 @@ EXPORT_SYMBOL(rdma_create_ah);
-  * given address vector.
-  * It resolves destination mac address for ah attribute of RoCE type.
-  * @pd: The protection domain associated with the address handle.
-- * @ah_attr: The attributes of the address vector.
-+ * @init_attr: The address vector, and for an extended handle the
-+ *             attributes beyond it.
-  * @udata: pointer to user's input output buffer information need by
-  *         provider driver.
-  *
-- * It returns 0 on success and returns appropriate error code on error.
-  * The address handle is used to reference a local or global destination
-  * in all UD QP post sends.
-+ *
-+ * Return: the address handle, or an ERR_PTR on error.
-  */
- struct ib_ah *rdma_create_user_ah(struct ib_pd *pd,
--				  struct rdma_ah_attr *ah_attr,
-+				  struct rdma_ah_init_attr *init_attr,
- 				  struct ib_udata *udata)
- {
-+	struct rdma_ah_attr *ah_attr = init_attr->ah_attr;
- 	const struct ib_gid_attr *old_sgid_attr;
- 	struct ib_ah *ah;
- 	int err;
-@@ -674,8 +680,9 @@ struct ib_ah *rdma_create_user_ah(struct ib_pd *pd,
- 		}
- 	}
- 
--	ah = _rdma_create_ah(pd, ah_attr, RDMA_CREATE_AH_SLEEPABLE,
--			     udata, NULL);
-+	init_attr->flags |= RDMA_CREATE_AH_SLEEPABLE;
-+
-+	ah = _rdma_create_ah(pd, init_attr, udata);
- 
- out:
- 	rdma_unfill_sgid_attr(ah_attr, old_sgid_attr);
+ const struct uapi_definition uverbs_def_obj_device[] = {
+ 	UAPI_DEF_CHAIN_OBJ_TREE_NAMED(UVERBS_OBJECT_DEVICE),
 diff --git a/include/rdma/ib_verbs.h b/include/rdma/ib_verbs.h
-index 18cbb7a44eb1..3b3008f2be81 100644
+index 3b3008f2be81..0ce773f21062 100644
 --- a/include/rdma/ib_verbs.h
 +++ b/include/rdma/ib_verbs.h
-@@ -974,10 +974,14 @@ struct ib_mr_status {
-  */
- __attribute_const__ enum ib_rate mult_to_ib_rate(int mult);
- 
-+struct rdma_ah_attr_ex;
-+
- struct rdma_ah_init_attr {
- 	struct rdma_ah_attr *ah_attr;
- 	u32 flags;
- 	struct net_device *xmit_slave;
-+	/* set when the handle also names a remote QP */
-+	struct rdma_ah_attr_ex *ah_attr_ex;
+@@ -2497,6 +2497,18 @@ struct ib_counters {
+ 	atomic_t	usecnt;
  };
  
- enum rdma_ah_attr_type {
-@@ -1016,6 +1020,11 @@ struct rdma_ah_attr {
- 	};
- };
- 
-+struct rdma_ah_attr_ex {
-+	struct rdma_ah_attr	ah_attr;
-+	u32			remote_qpn;
++/* what a queue pair of a given type guarantees (query_qp_semantics) */
++struct ib_qp_semantics {
++	u32	comp_mask;		/* enum ib_uverbs_qp_semantics_mask */
++	u32	msg_order;		/* enum ib_uverbs_qp_msg_order */
++	u32	max_rdma_raw_size;
++	u32	max_rdma_war_size;
++	u32	max_rdma_waw_size;
++	u32	max_pdu;
++	u32	usage_flags;		/* enum ib_uverbs_qp_usage_flags */
++	u8	imm_data_size;		/* bits */
 +};
 +
- enum ib_wc_status {
- 	IB_WC_SUCCESS,
- 	IB_WC_LOC_LEN_ERR,
-@@ -2679,6 +2688,9 @@ struct ib_device_ops {
- 	int (*dealloc_pd)(struct ib_pd *pd, struct ib_udata *udata);
- 	int (*create_ah)(struct ib_ah *ah, struct rdma_ah_init_attr *attr,
- 			 struct ib_udata *udata);
-+	/* A remote QPN in attr->ah_attr_ex reaches the driver unchecked; the
-+	 * driver validates it for its transport.
+ struct ib_counters_read_attr {
+ 	u64	*counters_buff;
+ 	u32	ncounters;
+@@ -2755,6 +2767,14 @@ struct ib_device_ops {
+ 				       int mr_access_flags, struct ib_pd *pd,
+ 				       struct ib_udata *udata);
+ 	int (*dereg_mr)(struct ib_mr *mr, struct ib_udata *udata);
++	/* Report what a QP of the type guarantees, setting comp_mask for each
++	 * field filled in. Called in process context and may sleep. The core
++	 * keeps only the fields and bits it knows, and drops an ordering bit
++	 * whose data-ordering size is 0.
 +	 */
- 	int (*create_user_ah)(struct ib_ah *ah, struct rdma_ah_init_attr *attr,
- 			      struct ib_udata *udata);
- 	int (*modify_ah)(struct ib_ah *ah, struct rdma_ah_attr *ah_attr);
-@@ -3897,16 +3909,18 @@ struct ib_ah *rdma_create_ah(struct ib_pd *pd, struct rdma_ah_attr *ah_attr,
-  * rdma_create_user_ah - Creates an address handle for the given address vector.
-  * It resolves destination mac address for ah attribute of RoCE type.
-  * @pd: The protection domain associated with the address handle.
-- * @ah_attr: The attributes of the address vector.
-+ * @init_attr: The address vector, and for an extended handle the
-+ *             attributes beyond it.
-  * @udata: pointer to user's input output buffer information need by
-  *         provider driver.
-  *
-- * It returns 0 on success and returns appropriate error code on error.
-  * The address handle is used to reference a local or global destination
-  * in all UD QP post sends.
-+ *
-+ * Return: the address handle, or an ERR_PTR on error.
-  */
- struct ib_ah *rdma_create_user_ah(struct ib_pd *pd,
--				  struct rdma_ah_attr *ah_attr,
-+				  struct rdma_ah_init_attr *init_attr,
- 				  struct ib_udata *udata);
- /**
-  * ib_get_gids_from_rdma_hdr - Get sgid and dgid from GRH or IPv4 header
-@@ -4985,7 +4999,8 @@ static inline struct ib_global_route
- 	return &attr->grh;
- }
- 
--static inline void rdma_ah_set_dgid_raw(struct rdma_ah_attr *attr, void *dgid)
-+static inline void rdma_ah_set_dgid_raw(struct rdma_ah_attr *attr,
-+					const void *dgid)
- {
- 	struct ib_global_route *grh = rdma_ah_retrieve_grh(attr);
- 
++	int (*query_qp_semantics)(struct ib_device *device,
++				  enum ib_qp_type qp_type,
++				  struct ib_qp_semantics *sem);
+ 	struct ib_mr *(*alloc_mr)(struct ib_pd *pd, enum ib_mr_type mr_type,
+ 				  u32 max_num_sg);
+ 	struct ib_mr *(*alloc_mr_integrity)(struct ib_pd *pd,
 diff --git a/include/uapi/rdma/ib_user_ioctl_cmds.h b/include/uapi/rdma/ib_user_ioctl_cmds.h
-index 3e482a4338f9..81bdde2c324f 100644
+index 81bdde2c324f..8ae0015f13ba 100644
 --- a/include/uapi/rdma/ib_user_ioctl_cmds.h
 +++ b/include/uapi/rdma/ib_user_ioctl_cmds.h
-@@ -415,6 +415,14 @@ enum uverbs_attrs_xrcd_destroy_ids {
- 
- enum uverbs_methods_ah {
- 	UVERBS_METHOD_AH_DESTROY,
-+	UVERBS_METHOD_AH_CREATE,
+@@ -77,6 +77,12 @@ enum uverbs_methods_device {
+ 	UVERBS_METHOD_QUERY_GID_ENTRY,
+ 	UVERBS_METHOD_QUERY_PORT_SPEED,
+ 	UVERBS_METHOD_QUERY_COMP_CNTR_CAPS,
++	UVERBS_METHOD_QUERY_QP_SEMANTICS,
 +};
 +
-+enum uverbs_attrs_create_ah_cmd_attr_ids {
-+	UVERBS_ATTR_CREATE_AH_HANDLE,
-+	UVERBS_ATTR_CREATE_AH_PD_HANDLE,
-+	UVERBS_ATTR_CREATE_AH_ATTR,
-+	UVERBS_ATTR_CREATE_AH_REMOTE_QPN,
++enum uverbs_attrs_query_qp_semantics_attr_ids {
++	UVERBS_ATTR_QUERY_QP_SEMANTICS_QP_TYPE,
++	UVERBS_ATTR_QUERY_QP_SEMANTICS_RESP,
  };
  
- enum uverbs_attrs_ah_destroy_ids {
+ enum uverbs_attrs_invoke_write_cmd_attr_ids {
+diff --git a/include/uapi/rdma/ib_user_ioctl_verbs.h b/include/uapi/rdma/ib_user_ioctl_verbs.h
+index eedabb89fe14..d63b70e0599b 100644
+--- a/include/uapi/rdma/ib_user_ioctl_verbs.h
++++ b/include/uapi/rdma/ib_user_ioctl_verbs.h
+@@ -323,6 +323,85 @@ struct ib_uverbs_buffer_desc {
+ #define IB_UVERBS_QPN_UET_RESERVED_MASK		0x7f000000
+ #define IB_UVERBS_QPN_UET_ABSOLUTE_ADDR_BIT	0x80000000
+ 
++enum ib_uverbs_qp_semantics_mask {
++	IB_UVERBS_QP_SEMANTICS_MASK_MSG_ORDER	= 1 << 0,
++	IB_UVERBS_QP_SEMANTICS_MASK_RAW		= 1 << 1,
++	IB_UVERBS_QP_SEMANTICS_MASK_WAR		= 1 << 2,
++	IB_UVERBS_QP_SEMANTICS_MASK_WAW		= 1 << 3,
++	IB_UVERBS_QP_SEMANTICS_MASK_PDU		= 1 << 4,
++	IB_UVERBS_QP_SEMANTICS_MASK_IMM		= 1 << 5,
++	IB_UVERBS_QP_SEMANTICS_MASK_USAGE	= 1 << 6,
++};
++
++/* Ordering guarantees between operations on one QP. "X after Y" means an
++ * X may not pass a Y posted before it. A bit that is clear means the pair
++ * does not order that combination, and an application that needs it must
++ * wait for the earlier completion.
++ */
++enum ib_uverbs_qp_msg_order {
++	/* atomic after atomic */
++	IB_UVERBS_QP_ORDER_ATOMIC_RAR	= 1 << 0,
++	IB_UVERBS_QP_ORDER_ATOMIC_RAW	= 1 << 1,
++	IB_UVERBS_QP_ORDER_ATOMIC_WAR	= 1 << 2,
++	IB_UVERBS_QP_ORDER_ATOMIC_WAW	= 1 << 3,
++	/* rma after rma */
++	IB_UVERBS_QP_ORDER_RDMA_RAR	= 1 << 4,
++	IB_UVERBS_QP_ORDER_RDMA_RAW	= 1 << 5,
++	IB_UVERBS_QP_ORDER_RDMA_WAR	= 1 << 6,
++	IB_UVERBS_QP_ORDER_RDMA_WAW	= 1 << 7,
++	/* send against send, rma and atomic */
++	IB_UVERBS_QP_ORDER_RAS		= 1 << 8,
++	IB_UVERBS_QP_ORDER_SAR		= 1 << 9,
++	IB_UVERBS_QP_ORDER_SAS		= 1 << 10,
++	IB_UVERBS_QP_ORDER_SAW		= 1 << 11,
++	IB_UVERBS_QP_ORDER_WAS		= 1 << 12,
++	/* rma or atomic against rma or atomic, in any mix, so each also
++	 * covers its RDMA_ and ATOMIC_ bit
++	 */
++	IB_UVERBS_QP_ORDER_RAR		= 1 << 13,
++	IB_UVERBS_QP_ORDER_RAW		= 1 << 14,
++	IB_UVERBS_QP_ORDER_WAR		= 1 << 15,
++	IB_UVERBS_QP_ORDER_WAW		= 1 << 16,
++	/* completions rather than placement: send completions in the order
++	 * the work requests were posted, and receive completions in the
++	 * order the sender posted the messages
++	 */
++	IB_UVERBS_QP_ORDER_SQ_COMP	= 1 << 17,
++	IB_UVERBS_QP_ORDER_RQ_COMP	= 1 << 18,
++};
++
++/* How an RDMA write with immediate is received. The query reports every
++ * mode the device supports. A send always consumes a posted receive.
++ */
++enum ib_uverbs_qp_usage_flags {
++	/* an RDMA write with immediate consumes a posted receive */
++	IB_UVERBS_QP_USAGE_IMM_DATA_RQ		= 1 << 0,
++	/* an RDMA write with immediate completes without one */
++	IB_UVERBS_QP_USAGE_IMM_DATA_NO_RQ	= 1 << 1,
++};
++
++struct ib_uverbs_qp_semantics {
++	__u32 comp_mask;		/* enum ib_uverbs_qp_semantics_mask */
++	__u32 msg_order;		/* enum ib_uverbs_qp_msg_order */
++	/*
++	 * Data ordering: the largest transfer, in bytes, for which the target
++	 * memory reflects the order of the pair under its RDMA_ and plain
++	 * msg_order bits. 0 if not provided, and those bits are then clear.
++	 * The sizes don't limit the ATOMIC_ bits. There is no read-after-read
++	 * size, as two reads leave memory unchanged.
++	 */
++	__u32 max_rdma_raw_size;	/* read after write */
++	__u32 max_rdma_war_size;	/* write after read */
++	__u32 max_rdma_waw_size;	/* write after write */
++	/* the largest PDU, in bytes, a QP of the type can be set to send,
++	 * on whichever port. 0 if it can't be set.
++	 */
++	__u32 max_pdu;
++	__u32 usage_flags;		/* enum ib_uverbs_qp_usage_flags */
++	__u8  imm_data_size;		/* widest immediate, in bits */
++	__u8  reserved[3];
++};
++
+ enum ib_uverbs_comp_cntr_entry {
+ 	IB_UVERBS_COMP_CNTR_ENTRY_COMP,
+ 	IB_UVERBS_COMP_CNTR_ENTRY_ERR,
 
 -- 
 2.56.1
