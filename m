@@ -1,197 +1,56 @@
 From: Qianyou Wu <qianywu@gmail.com>
-To: Hans de Goede <hansg@kernel.org>, 
- =?utf-8?q?Ilpo_J=C3=A4rvinen?= <ilpo.jarvinen@linux.intel.com>, 
- platform-driver-x86@vger.kernel.org
-Cc: Mingyou Chen <qby140326@gmail.com>, Chris <chris@miget.com>, 
+To: Marcel Holtmann <marcel@holtmann.org>, 
+ Luiz Augusto von Dentz <luiz.dentz@gmail.com>, 
+ linux-bluetooth@vger.kernel.org
+Cc: Kiran K <kiran.k@intel.com>, 
+ Chandrashekar Devegowda <chandrashekar.devegowda@intel.com>, 
  Qianyou Wu <qianywu@gmail.com>
-Subject: [PATCH RESEND 3/3] platform/x86: bitland-mifs-wmi: Support
- mic-mute LED on MIFS v2
-Date: Thu, 17 Dec 2026 15:45:10 +0800
-Message-Id: <20261217-bitland-mifs-v2-resend-3-1797493497@gmail.com>
-In-Reply-To: <20261217-bitland-mifs-v2-resend-0-1797493497@gmail.com>
-References: <20261217-bitland-mifs-v2-resend-0-1797493497@gmail.com>
+Subject: [PATCH 0/2] Bluetooth: btintel_pcie: Fix PTL DMAR MGAW faults and
+ enable runtime PM
+Date: Thu, 17 Dec 2026 15:45:17 +0800
+Message-Id: <20261217-btintel-pcie-ptl-0-1797493497@gmail.com>
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 8bit
 MIME-Version: 1.0
 X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1797493513; l=5791;
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1797493518; l=1347;
  i=qianywu@gmail.com; s=20261217; h=from:subject:message-id;
- bh=/cPvY+DQE/O8I87ZiuAhKLEHGPhYQgSEfGH5Vb9fVBg=;
- b=YKyYxhQ7bHbAwWJKSeCdYbP/qGWDnaPeBi9vk2sd9h4JOIBZQu2LW3bpyXsUhSJx5xNF0ofyO
- 5ipn9p7lkDxC+UIr0WXFEb3hX6G656AfnTIXBkzIcDEWivaputVScJ5
+ bh=0a19D06rLCBbXnvmi/gxdhBT6Vk20k0kbyhLC9fsCwA=;
+ b=TIW3F9RkzsXYZebzhq1oCymyVvrYD7piO6lQ5jigKTsaizdthQeW5eQZWUgwMqZMiqhhpigLZ
+ o5LaIBpmPdnADTTl9B1Vv1H6edbZsqPj/KuncH2tgGC4C8UxPCVZJGB
 X-Developer-Key: i=qianywu@gmail.com; a=ed25519;
  pk=Nthg+JDZMJ66YGVlWLzIr5xCrxmmrALxLFo1e+2MFcg=
 X-Endpoint-Received: by B4 Relay for qianywu@gmail.com/20261217 with auth_id=1905
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-MIFS v2 firmware on Xiaomi Book Pro 14 2026 (TM2424) controls the
-microphone mute indicator LED through WMI function 0x0A00, sub-command
-0x05. Setting the LED via WMAA executes a 150 ms sleep followed by a
-synthetic WMI event (0x21 / KEY_MICMUTE).
+On Intel Panther Lake CNVi Bluetooth (8086:e476, 0000:00:14.7) under
+VT-d with Host Address Width (MGAW) = 42, btintel_pcie currently hits
+two issues across radio power toggles and idle states:
 
-Register the standard "platform::micmute" LED with default_trigger set
-to "audio-micmute" when has_micmute_led is enabled on tm2424_quirks, and
-suppress the synthetic 0x21 echo emitted immediately after LED updates so
-the trigger cannot oscillate with userspace mute toggles.
+1. Thousands of VT-d DMAR faults ([fault reason 0x04] Access beyond MGAW
+   at fault addr 0xd500ee910000) when cycling Bluetooth power off/on,
+   triggered under 64-bit DMA mapping and barrier-less RX descriptor /
+   doorbell writes.
+2. The PCIe Bluetooth function stays permanently in D0 even when Powered
+   is off because open()/close() are no-ops and dev_pm_ops lacks
+   runtime PM callbacks.
 
-Signed-off-by: Qianyou Wu <qianywu@gmail.com>
----
- drivers/platform/x86/bitland-mifs-wmi.c | 87 +++++++++++++++++++++++++
- 1 file changed, 87 insertions(+)
+Patch 1 enforces a 32-bit DMA mask and adds dma_wmb() ordering barriers in
+btintel_pcie_submit_rx(). Patch 2 wires pm_runtime into open()/close()
+and adds runtime_suspend/runtime_resume transitions to D3hot / D0.
 
-diff --git a/drivers/platform/x86/bitland-mifs-wmi.c b/drivers/platform/x86/bitland-mifs-wmi.c
-index 78509fd..0d8fe91 100644
---- a/drivers/platform/x86/bitland-mifs-wmi.c
-+++ b/drivers/platform/x86/bitland-mifs-wmi.c
-@@ -22,6 +22,7 @@
- #include <linux/input-event-codes.h>
- #include <linux/input.h>
- #include <linux/input/sparse-keymap.h>
-+#include <linux/jiffies.h>
- #include <linux/kernel.h>
- #include <linux/leds.h>
- #include <linux/module.h>
-@@ -70,6 +71,10 @@ enum bitland_mifs_function {
- 	WMI_FN_CPU_POWER		= 0x1700,
- };
- 
-+enum bitland_mifs_kbd_subcmd {
-+	WMI_KBD_MIC_MUTE_LED	= 0x05,
-+};
-+
- enum bitland_mifs_battery_subcmd {
- 	WMI_BAT_CHARGE_LIMIT	= 0x02,
- };
-@@ -113,6 +118,7 @@ struct bitland_mifs_quirks {
- 	bool no_kb_mode;
- 	bool no_fan_boost;
- 	bool has_charge_limit;
-+	bool has_micmute_led;
- };
- 
- static const struct bitland_profile_entry default_profile_entries[] = {
-@@ -186,6 +192,7 @@ static const struct bitland_mifs_quirks tm2424_quirks = {
- 	.no_kb_mode = true,
- 	.no_fan_boost = true,
- 	.has_charge_limit = true,
-+	.has_micmute_led = true,
- };
- 
- static const struct dmi_system_id bitland_mifs_dmi_table[] = {
-@@ -309,12 +316,16 @@ struct bitland_fan_notify_data {
- 	u16 speed;
- };
- 
-+/* Suppresses synthetic WMI 0x21 echo emitted after WMAA sets mic-mute LED */
-+static unsigned long bitland_micmute_ignore_until;
-+
- struct bitland_mifs_wmi_data {
- 	struct wmi_device *wdev;
- 	struct mutex lock;		/* Protects WMI calls */
- 	struct mutex profile_lock;	/* Serializes profile changes */
- 	struct mutex battery_lock;	/* Serializes charge threshold updates */
- 	struct led_classdev kbd_led;
-+	struct led_classdev micmute_led;
- 	struct acpi_battery_hook battery_hook;
- 	struct notifier_block notifier;
- 	struct notifier_block ac_notifier;
-@@ -1010,6 +1021,61 @@ static int bitland_battery_remove(struct power_supply *battery,
- 	return 0;
- }
- 
-+static int laptop_micmute_led_get_raw(struct bitland_mifs_wmi_data *data, bool *on)
-+{
-+	struct bitland_mifs_input input = {
-+		.operation = cpu_to_le16(WMI_METHOD_GET),
-+		.function = cpu_to_le16(WMI_FN_KBD_TYPE),
-+	};
-+	struct bitland_mifs_output_head_rc res;
-+	int ret;
-+
-+	put_unaligned_le16(WMI_KBD_MIC_MUTE_LED, &input.payload[0]);
-+	ret = bitland_mifs_wmi_call(data, &input, &res);
-+	if (ret)
-+		return ret;
-+
-+	*on = !!get_unaligned_le32(&res.data[2]);
-+	return 0;
-+}
-+
-+static enum led_brightness laptop_micmute_led_get(struct led_classdev *led_cdev)
-+{
-+	struct bitland_mifs_wmi_data *data =
-+		container_of(led_cdev, struct bitland_mifs_wmi_data, micmute_led);
-+	bool on = false;
-+	int ret;
-+
-+	ret = laptop_micmute_led_get_raw(data, &on);
-+	if (ret)
-+		return ret;
-+
-+	return on ? LED_ON : LED_OFF;
-+}
-+
-+static int laptop_micmute_led_set(struct led_classdev *led_cdev,
-+				  enum led_brightness value)
-+{
-+	struct bitland_mifs_wmi_data *data =
-+		container_of(led_cdev, struct bitland_mifs_wmi_data, micmute_led);
-+	struct bitland_mifs_input input = {
-+		.operation = cpu_to_le16(WMI_METHOD_SET),
-+		.function = cpu_to_le16(WMI_FN_KBD_TYPE),
-+	};
-+	bool target = !!value;
-+	bool cur;
-+
-+	if (!laptop_micmute_led_get_raw(data, &cur) && cur == target)
-+		return 0;
-+
-+	/* Suppress synthetic QV20(1, 0x21) generated after WMAA Sleep(150ms) */
-+	WRITE_ONCE(bitland_micmute_ignore_until, jiffies + msecs_to_jiffies(500));
-+	put_unaligned_le16(WMI_KBD_MIC_MUTE_LED, &input.payload[0]);
-+	put_unaligned_le32(target ? 1 : 0, &input.payload[2]);
-+
-+	return bitland_mifs_wmi_call(data, &input, NULL);
-+}
-+
- static umode_t laptop_attr_is_visible(struct kobject *kobj,
- 				      const struct attribute *attr, int idx)
- {
-@@ -1237,6 +1303,22 @@ static int bitland_mifs_wmi_probe(struct wmi_device *wdev, const void *context)
- 			return ret;
- 	}
- 
-+	if (drv_data->quirks->has_micmute_led) {
-+		bool cur_micmute = false;
-+
-+		drv_data->micmute_led.name = "platform::micmute";
-+		drv_data->micmute_led.max_brightness = LED_ON;
-+		drv_data->micmute_led.default_trigger = "audio-micmute";
-+		drv_data->micmute_led.brightness_set_blocking = laptop_micmute_led_set;
-+		drv_data->micmute_led.brightness_get = laptop_micmute_led_get;
-+		drv_data->micmute_led.flags = LED_CORE_SUSPENDRESUME;
-+		if (!laptop_micmute_led_get_raw(drv_data, &cur_micmute))
-+			drv_data->micmute_led.brightness = cur_micmute ? LED_ON : LED_OFF;
-+		ret = devm_led_classdev_register(&wdev->dev, &drv_data->micmute_led);
-+		if (ret)
-+			return ret;
-+	}
-+
- 	if (drv_data->quirks->has_charge_limit) {
- 		drv_data->battery_hook.name = "Bitland MIFS Battery Hook";
- 		drv_data->battery_hook.add_battery = bitland_battery_add;
-@@ -1308,6 +1390,11 @@ static void bitland_mifs_wmi_notify(struct wmi_device *wdev,
- 					     &brightness);
- 		return;
- 
-+	case WMI_EVENT_MIC_MUTE:
-+		if (time_before(jiffies, READ_ONCE(bitland_micmute_ignore_until)))
-+			return;
-+		break;
-+
- 	case WMI_EVENT_PERFORMANCE_PLAN:
- 	case WMI_EVENT_PERFORMANCE_PLAN_ALT:
- 		blocking_notifier_call_chain(&bitland_notifier_list,
+Tested on Xiaomi Book Pro 14 2026 (Intel Core Ultra X7 358H / 8086:e476):
+repeated radio power off/on cycles cleanly transition 0000:00:14.7
+between D3 and D0 with zero DMAR faults and without disturbing sibling
+Wi-Fi (wlan0).
+
+Qianyou Wu (2):
+  Bluetooth: btintel_pcie: Enforce 32-bit DMA and add RX barriers
+  Bluetooth: btintel_pcie: Enable PCIe runtime PM in open/close
+
+ drivers/bluetooth/btintel_pcie.c | 67 +++++++++++++++++++++++++++-----
+ 1 file changed, 57 insertions(+), 10 deletions(-)
+
 -- 
 2.56.1
 
