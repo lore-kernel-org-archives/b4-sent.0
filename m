@@ -1,115 +1,203 @@
 From: Eric Yun Lin Chiang <ericyunlinchiang@gmail.com>
-Subject: [PATCH v2 0/3] mtd: spi-nor: fix die handling for unexpected SFDP
- die layouts
-Date: Thu, 17 Dec 2026 18:40:32 +0800
-Message-Id: <20261217-b4-spinor-dice-v2-v2-0-c3c9f1ade589@gmail.com>
+Date: Thu, 17 Dec 2026 18:40:33 +0800
+Subject: [PATCH v2 1/3] mtd: spi-nor: spansion: fix the die count of 2 Gb
+ parts
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-X-B4-Tracking: v=1; b=H4sIACC8I2sC/x3MQQqAIBBA0avIrBvIodK6SrSonGo2KgoRSHdPW
- r7F/wUyJ+EMkyqQ+JYswVdQo2C/Vn8yiqsGamnQpA1uHeYoPiR0sjPehMPozOZsb401ULuY+JD
- nf87L+360EkxfYwAAAA==
+Message-Id: <20261217-b4-spinor-dice-v2-v2-1-c3c9f1ade589@gmail.com>
+References: <20261217-b4-spinor-dice-v2-v2-0-c3c9f1ade589@gmail.com>
+In-Reply-To: <20261217-b4-spinor-dice-v2-v2-0-c3c9f1ade589@gmail.com>
 To: pratyush@kernel.org, mwalle@kernel.org
 Cc: miquel.raynal@bootlin.com, tudor.ambarus@linaro.org, 
  linux-kernel@vger.kernel.org, richard@nod.at, vigneshr@ti.com, 
  linux-mtd@lists.infradead.org, takahiro.kuwano@infineon.com, 
  Eric Yun Lin Chiang <ericyunlinchiang@gmail.com>
 X-Mailer: b4 0.13.0
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1797504050; l=4630;
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1797504050; l=7026;
  i=ericyunlinchiang@gmail.com; s=buildserver; h=from:subject:message-id;
- bh=PFM3/xAz465SRTL///9D1xQe2DfIoALbXnUJS0lSpzs=;
- b=Nv8LeK5QbbPaFoJuCVRmJb9z0xKAMdGIRB8izAeRTJk7uhXOQT3sfrRaIAVm2xMZS8sUwz2ol
- Y05NB4SgYcAAWUiYM5mNy9YGzcGyrJjUWkE78Z5r0OviYMZBgdSQVkl
+ bh=j0gexywJEjA3WkdhkY2mZ6eqrt9yiG0gEIERu+efaCo=;
+ b=764YIlxVYxoSX+l4ocNkt0QZcLwHfv6LUP9PQsbSaDq7op8a1qToP0wQ/psMVm1quz0nNKecB
+ uWgW/wz+hWfB/1HVrvWcNSQRYlWwk9yKOobYbiNx9+ygaow14A7jdk0
 X-Developer-Key: i=ericyunlinchiang@gmail.com; a=ed25519;
  pk=SLmxL70hUNjRfGszN4A3xVdFdXkbmwKTu3X58JWsH2I=
 X-Endpoint-Received: by B4 Relay for ericyunlinchiang@gmail.com/buildserver with auth_id=1832
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-These fix three ways a die layout taken from SFDP can make SPI NOR use
-memory it never wrote or erase more than asked:
+The post_sfdp fixups of the s25hx_t and s28hx_t families set n_dice to 2
+on 2 Gb parts; the code comment says some SFDP tables advertise four
+dice. The assignment also raises the count when SFDP describes a
+single die, for example an SCCR map without an SCCR multi-chip map:
+spi_nor_parse_sccr() allocates one vreg_offset entry and sets n_dice to
+1. The per-die loops (page size detection and status checks) then read
+vreg_offset[1], which was never written, as a register address. The
+volatile quad enable and octal DTR setup loops use the same entry.
 
-1. spansion: the 2 Gb override raised n_dice to 2 even when SFDP gave a
-   single die, so the per-die loops read a vreg_offset entry that was
-   never written.
-2. sfdp: an SCCR multi-chip map without a usable SCCR map leaves
-   vreg_offset[0] unwritten, and a multi-chip map listed before the SCCR
-   map lost its offsets.
-3. core: die erase assumes equal, power-of-two dice. With three dice, a
-   64 KiB erase at offset 0 erased the whole first die and kept going
-   past the end of the flash; with a 96 MiB density and one die, a
-   32 MiB erase issued 43 whole-chip erases on 32-bit and returned 0.
+The parts are dual-die, so keep at most two of the SFDP dice. When SFDP
+describes a single die:
 
-Changes in v2:
-- Patch 1 (Takahiro): the 2 Gb parts are dual-die, so the s25hx_t fixup
-  now adds die 1 with the offset from the public datasheet (002-12340
-  Rev *S, Chinese edition, table 87, p.206) when SFDP describes one die
-  at the datasheet's die 0 offset; otherwise, and for s28hx_t (no public
-  value), it keeps one die and warns. Subject changed.
-- Patch 2: the multi-chip map is now parsed after the other parameter
-  tables, so the result does not depend on the header order. Subject
-  changed.
-- Cc: stable dropped from all three patches: no affected part is known.
-- Each commit names the AI tool and what it did in one line.
-- Patch 3 (sashiko-bot): the die alignment check stays inside
-  if (n_dice), as before the series. v1 moved it out, so with no die
-  maps a 4 GiB erase whose u32 length truncates to 0 took the die path.
-  The older u32 truncation itself is left for a separate patch.
+- s25hx_t: add die 1 (the datasheet's die 2) with the volatile register
+  offset 08800000h from the public datasheet 002-12340 Rev *S (Chinese
+  edition), table 87, p.206 (SCCR multi-chip map DWORD-1), but only when
+  the die 0 offset from SFDP is 00800000h, the value of the same table on
+  p.197 (SCCR map DWORD-1). Otherwise warn and use die 0 only.
+- s28hx_t: no public document gives the die 1 offset, so keep the single
+  die and warn.
 
-v1: https://lore.kernel.org/r/20261211003619.178630-1-ericyunlinchiang@gmail.com
+Found, fixed and tested with an AI coding assistant (Claude); reviewed
+and submitted by the author.
 
-All three need an SFDP table that does not describe the part as the
-datasheet does. I do not know of a real part with such a table and have
-no multi-die part, so this is not tested on hardware.
-
-Testing: KUnit tests, not included here, that call the real
-spi_nor_parse_sfdp(), spi_nor_scan() and mtd->_erase() behind a fake
-spi-mem controller serving synthetic SFDP images, and log every erase
-and read-any-register command. Run under QEMU (kunit.py, clang 21) on
-x86_64 and ARM32 with KASAN, and on x86_64 with KMSAN:
-- patch 1: 2 Gb s25hx_t and s28hx_t IDs; SFDP with 2 or 4 dice gives two
-  dice and die 1 registers at the SFDP offset; one die gives two dice
-  with die 1 at 08800000h for s25hx_t, and one die with a warning for
-  s28hx_t or for a die 0 offset other than 00800000h. Before the series,
-  the one-die cases read die 1 at an unwritten offset: KMSAN reports it,
-  KASAN does not (devres rounds the allocation up to the kmalloc bucket).
-- patch 2: the multi-chip map with no SCCR map is dropped; listed before
-  or after the SCCR map, it gives the same two dice and die 1 offset.
-- patch 3: the erase command sequences in the list above before; after,
-  16 or 8192 4 KiB sector erases for the partial requests and one chip
-  erase for a whole single-die flash. Two-die whole-chip and die-sized
-  erases keep the die path.
-With 42 public SFDP dumps from the list archive (sha256 checked against
-the posted value; 9 with an SCCR map, 1 of them with a multi-chip map),
-the series changes neither the parsed parameters nor the erase command
-sequences (1172 erases), on x86_64 and ARM32.
-drivers/mtd/spi-nor/ builds with W=1 after each commit on x86_64 (clang),
-ARM32 and arm64 (gcc) with no warnings. I can send the tests if they
-are wanted.
-
-Not done: the volatile quad enable and octal DTR loops write registers
-at the per-die offsets; that is from reading the code, not run. Flash
-larger than 4 GiB is not covered.
-
-All three patches were found, fixed and tested with an AI coding
-assistant (Claude): it found the problems while reviewing the SPI NOR
-code and drafted the fixes and the tests. I reviewed them and am
-submitting them; each commit says so in one line.
-
+Fixes: df6def86b9dc ("mtd: spi-nor: spansion: Add support for s25hl02gt and s25hs02gt")
+Fixes: 68a86d183390 ("mtd: spi-nor: spansion: add support for S28HS02GT")
+Signed-off-by: Eric Yun Lin Chiang <ericyunlinchiang@gmail.com>
 ---
-Eric Yun Lin Chiang (3):
-      mtd: spi-nor: spansion: fix the die count of 2 Gb parts
-      mtd: spi-nor: sfdp: parse the SCCR multi-chip map after the SCCR map
-      mtd: spi-nor: erase by die only when the dice split the flash evenly
+v1 -> v2:
+- Subject was "only lower the die count of 2 Gb parts": s25hx_t parts
+  whose single SFDP die is at 00800000h now get die 1 from the datasheet
+  (Takahiro); other single-die cases still keep one die, now with a
+  warning.
+- More than two SFDP dice are lowered to two, as in v1.
 
- drivers/mtd/spi-nor/core.c     | 19 +++++++---
- drivers/mtd/spi-nor/sfdp.c     | 21 ++++++++++-
+Tests: a KUnit suite (not part of this series) runs the real
+spi_nor_parse_sfdp() under QEMU with a fake spi-mem controller, for 2 Gb
+s25hx_t and s28hx_t IDs, with the datasheet's die offsets. Results on
+x86_64 KASAN, ARM32 KASAN and x86_64 KMSAN, no sanitizer reports:
+- SCCR plus a multi-chip map of 2 or of 4 dice, both families: two dice,
+  die 1 registers read at 08800000h.
+- SCCR only, s25hx_t: two dice, die 1 registers read at 08800000h.
+- SCCR only with die 0 at another offset, s25hx_t: one die, one warning,
+  die 1 never addressed.
+- SCCR only, s28hx_t: one die, one warning, die 1 never addressed.
+- 4 Gb density on the s25hx_t 2 Gb ID: unchanged.
+On the unfixed base the single-die cases read die 1 at an unwritten
+offset: KMSAN reports it, KASAN does not (devres rounds the allocation up
+to the kmalloc bucket). The Write Any Register paths (quad enable, octal
+DTR) were read, not run.
+---
  drivers/mtd/spi-nor/spansion.c | 83 +++++++++++++++++++++++++++++++++++++++---
- 3 files changed, 110 insertions(+), 13 deletions(-)
----
-base-commit: 7a7f426ca93dbbcb0a2b4f52fe48226fc2be71ca
-change-id: 20261217-b4-spinor-dice-v2-69d7bd858787
+ 1 file changed, 77 insertions(+), 6 deletions(-)
 
-Best regards,
+diff --git a/drivers/mtd/spi-nor/spansion.c b/drivers/mtd/spi-nor/spansion.c
+index b1b14ed0f..fdcc4505d 100644
+--- a/drivers/mtd/spi-nor/spansion.c
++++ b/drivers/mtd/spi-nor/spansion.c
+@@ -22,6 +22,15 @@
+ #define SPINOR_OP_RD_ANY_REG			0x65	/* Read any register */
+ #define SPINOR_OP_WR_ANY_REG			0x71	/* Write any register */
+ #define SPINOR_REG_CYPRESS_VREG			0x00800000
++/*
++ * Volatile registers of die 1 (the datasheet's die 2) of the S25 2 Gb parts:
++ * datasheet 002-12340 Rev *S (Chinese edition), table 87 "JEDEC SFDP Rev D
++ * parameter table", p.206, SFDP bytes 1C8h-1CBh ("Status, control and
++ * configuration register map offsets for multi-chip SPI memory devices
++ * DWORD-1"). The same table gives SPINOR_REG_CYPRESS_VREG for die 0 on p.197,
++ * bytes 158h-15Bh ("Status, control and configuration register map DWORD-1").
++ */
++#define SPINOR_REG_CYPRESS_2GB_DIE1_VREG	0x08800000
+ #define SPINOR_REG_CYPRESS_STR1			0x0
+ #define SPINOR_REG_CYPRESS_STR1V					\
+ 	(SPINOR_REG_CYPRESS_VREG + SPINOR_REG_CYPRESS_STR1)
+@@ -632,11 +641,75 @@ s25hx_t_post_bfpt_fixup(struct spi_nor *nor,
+ 	return 0;
+ }
+ 
++/**
++ * s25hx_t_fix_2gb_dice() - Correct the die count of the S25 2 Gb parts.
++ * @nor:	pointer to a 'struct spi_nor'
++ *
++ * The 2 Gb parts are made of two dice; keep at most two of the SFDP dice.
++ * When SFDP describes a single die at the datasheet's die 0 offset, add
++ * die 1 with the datasheet's offset. With any other die 0 offset the layout
++ * is not the datasheet's, so keep the single die.
++ *
++ * Return: 0 on success, -ENOMEM otherwise.
++ */
++static int s25hx_t_fix_2gb_dice(struct spi_nor *nor)
++{
++	struct spi_nor_flash_parameter *params = nor->params;
++	u32 *vreg_offset;
++
++	if (params->size != SZ_256M)
++		return 0;
++
++	if (params->n_dice >= 2) {
++		params->n_dice = 2;
++		return 0;
++	}
++
++	if (params->vreg_offset[0] != SPINOR_REG_CYPRESS_VREG) {
++		dev_warn(nor->dev, "SFDP describes one die at register offset %#x, not the datasheet's, using die 0 only\n",
++			 params->vreg_offset[0]);
++		return 0;
++	}
++
++	vreg_offset = devm_krealloc_array(nor->dev, params->vreg_offset, 2,
++					  sizeof(*vreg_offset), GFP_KERNEL);
++	if (!vreg_offset)
++		return -ENOMEM;
++
++	vreg_offset[1] = SPINOR_REG_CYPRESS_2GB_DIE1_VREG;
++	params->vreg_offset = vreg_offset;
++	params->n_dice = 2;
++
++	return 0;
++}
++
++/**
++ * s28hx_t_fix_2gb_dice() - Correct the die count of the S28 2 Gb parts.
++ * @nor:	pointer to a 'struct spi_nor'
++ *
++ * The 2 Gb parts are made of two dice; keep at most two of the SFDP dice.
++ * The register offset of die 1 is only known from SFDP, so when SFDP
++ * describes a single die, keep it and only use die 0.
++ */
++static void s28hx_t_fix_2gb_dice(struct spi_nor *nor)
++{
++	struct spi_nor_flash_parameter *params = nor->params;
++
++	if (params->size != SZ_256M)
++		return;
++
++	if (params->n_dice > 2)
++		params->n_dice = 2;
++	else if (params->n_dice < 2)
++		dev_warn(nor->dev, "SFDP describes one die and the die 1 register offset is not known, using die 0 only\n");
++}
++
+ static int s25hx_t_post_sfdp_fixup(struct spi_nor *nor)
+ {
+ 	struct spi_nor_flash_parameter *params = nor->params;
+ 	struct spi_nor_erase_type *erase_type = params->erase_map.erase_type;
+ 	unsigned int i;
++	int ret;
+ 
+ 	if (!params->n_dice || !params->vreg_offset) {
+ 		dev_err(nor->dev, "%s failed. The volatile register offset could not be retrieved from SFDP.\n",
+@@ -644,9 +717,9 @@ static int s25hx_t_post_sfdp_fixup(struct spi_nor *nor)
+ 		return -EOPNOTSUPP;
+ 	}
+ 
+-	/* The 2 Gb parts duplicate info and advertise 4 dice instead of 2. */
+-	if (params->size == SZ_256M)
+-		params->n_dice = 2;
++	ret = s25hx_t_fix_2gb_dice(nor);
++	if (ret)
++		return ret;
+ 
+ 	/*
+ 	 * In some parts, 3byte erase opcodes are advertised by 4BAIT.
+@@ -715,9 +788,7 @@ static int s28hx_t_post_sfdp_fixup(struct spi_nor *nor)
+ 		return -EOPNOTSUPP;
+ 	}
+ 
+-	/* The 2 Gb parts duplicate info and advertise 4 dice instead of 2. */
+-	if (params->size == SZ_256M)
+-		params->n_dice = 2;
++	s28hx_t_fix_2gb_dice(nor);
+ 
+ 	/*
+ 	 * On older versions of the flash the xSPI Profile 1.0 table has the
+
 -- 
-Eric Yun Lin Chiang <ericyunlinchiang@gmail.com>
+2.53.0
 
