@@ -1,118 +1,67 @@
 From: Weidong Wang <weidongw@illinois.edu>
-Date: Wed, 16 Dec 2026 18:53:42 -0600
-Subject: [PATCH] isofs: Unmap the zisofs output page with the address from
- kmap
+Date: Wed, 16 Dec 2026 18:54:42 -0600
+Subject: [PATCH] ASoC: tas5720: Set the SSZ_DS bit for 88.2 and 96 kHz
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261216-kbug-l2571-v1-1-b206517e3085@illinois.edu>
-X-B4-Tracking: v=1; b=H4sIAJYyI2sC/yXMTQ5AMBBA4avIrDUxjbaJq4iFn1GDIC0iadxds
- fwW7wXw5Jg8FEkARyd7XpcITBNoh3qxJLiLBplJjRK1mJrDilkqg0LpHJXKDZleQww2Rz1f36y
- sfvujGand3wPc9wPT9DapbgAAAA==
-X-Change-ID: 20261216-kbug-l2571-56415547e7f6
-To: Jan Kara <jack@suse.cz>
-Cc: Andrew Morton <akpm@linux-foundation.org>, 
- linux-fsdevel@vger.kernel.org, Weidong Wang <weidongw@illinois.edu>
+Message-Id: <20261216-kbug-l2648-v1-1-d7a15859801c@illinois.edu>
+X-B4-Tracking: v=1; b=H4sIANIyI2sC/yXMQQ5AMBBA0avIrDUxE2lwFbFAB4MgrYpE3F2xf
+ Iv/L3BshR0U0QWWD3GyLgEYR9AO9dKzEhMMlJBGQq2mxvdqJp1mKu8I0SQmz4yGEGyWOzm/WVn
+ 9dr4Zud3fA9z3A3GnHgFuAAAA
+X-Change-ID: 20261216-kbug-l2648-9f211d0d98d6
+To: Mark Brown <broonie@kernel.org>, Liam Girdwood <lgirdwood@gmail.com>
+Cc: Jaroslav Kysela <perex@perex.cz>, Takashi Iwai <tiwai@suse.com>, 
+ linux-sound@vger.kernel.org, Weidong Wang <weidongw@illinois.edu>
 X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1797468823; l=3419;
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1797468884; l=1576;
  i=weidongw@illinois.edu; s=20261108; h=from:subject:message-id;
- bh=X/iCLDxcyv4pZZ5gBMYK4RdFwZdYGG4LB6WHXIhtfJ0=;
- b=JSUVAMorrej6tn/JRowknXqsKC31dh86S2hBYbBpu8Um713hvkxfdEbCeShp+xf0vbP/HhWDF
- 1aXA6ts5FYiB1+bzpWwgbT9AzrmFvvle/wEdQkyFMee8Mi1MXCCOs1O
+ bh=bNaCfJy3q2ePofwlOaICoyx9tJkW5UiGXjPi7cRJYHw=;
+ b=v3zNEpTEa95M0I7ReVgJw6ZguN055i2eqk7lf3penym5o2h5qcgmU/X51wzosztxbJkjSVwCX
+ UcvBCbf3wy2CtSA2tW0JWp1VT8R7pCFvG/0RC5RTkod4Dnh+ECmxtHw
 X-Developer-Key: i=weidongw@illinois.edu; a=ed25519;
  pk=DR2S1xPEa5sELrWPfOpvUphJQ2VHC+MDc/wJavE/ifg=
 X-Endpoint-Received: by B4 Relay for weidongw@illinois.edu/20261108 with auth_id=1449
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-zisofs_uncompress_block() keeps the kmap_local_folio() address only in
-stream.next_out, which zlib advances. Once a page is full, next_out
-points past the mapped page and is passed to kunmap_local(). On a
-32-bit HIGHMEM kernel, kunmap_local() then warns and the mapping is not
-released, so reading a zisofs file gives:
-
-  WARNING: mm/highmem.c:623 at kunmap_local_indexed+0x124/0x160, CPU#0: init/1
-  Call Trace:
-   zisofs_read_folio+0x984/0xaf4
-   read_pages+0x154/0x1e8
-   page_cache_ra_unbounded+0xff/0x19c
-   [...]
-  DEBUG_LOCKS_WARN_ON(current->kmap_ctrl.idx)
-  WARNING: include/linux/highmem-internal.h:17 at do_int80_syscall_32+0x2d8/0x448, CPU#0: init/1
-
-A full sink page is also passed to kunmap_local(), though it
-was never mapped.
-
-Remember the mapped address in a local variable and unmap that. It is
-NULL for the sink page, so that case needs no special check.
+tas5720_hw_params() passes the bool ssz_ds as the value for the
+TAS5720_SSZ_DS mask, which is BIT(3). The value is masked to zero, so
+the bit is cleared for every rate and the amplifier is left in
+single-speed mode for 88.2 and 96 kHz streams. Pass the mask as the
+value when double speed is wanted.
 
 Found by a static analysis tool.
 
-Fixes: 5bb6ce3aeb02 ("fs/isofs: replace kmap() with kmap_local_page()")
+Fixes: bd023ada36a6 ("ASoC: add support for TAS5720 digital amplifier")
 Signed-off-by: Weidong Wang <weidongw@illinois.edu>
 ---
-Boot-tested on i386 (HIGHMEM4G) in QEMU: reading a zisofs file gives the two warnings above without the patch and none with it; the file contents are identical.
-
 The fix and the changelog were drafted with AI assistance (Claude Code,
 with a second review by OpenAI Codex), then reviewed by the submitter.
 
 Testing:
-- Compile-tested on x86_64 (allmodconfig, W=1): fs/isofs/compress.o; no
-  new warnings.
+- Compile-tested on x86_64 (allmodconfig, W=1):
+  sound/soc/codecs/tas5720.o; no new warnings.
 - checkpatch.pl --strict: no errors or warnings.
 ---
- fs/isofs/compress.c | 14 ++++++++------
- 1 file changed, 8 insertions(+), 6 deletions(-)
+ sound/soc/codecs/tas5720.c | 2 +-
+ 1 file changed, 1 insertion(+), 1 deletion(-)
 
-diff --git a/fs/isofs/compress.c b/fs/isofs/compress.c
-index 2d23abaeb874..ecd6ddc168ca 100644
---- a/fs/isofs/compress.c
-+++ b/fs/isofs/compress.c
-@@ -47,6 +47,7 @@ static loff_t zisofs_uncompress_block(struct inode *inode, loff_t block_start,
- 	unsigned int bufshift = ISOFS_BUFFER_BITS(inode);
- 	unsigned int bufmask = bufsize - 1;
- 	int i, block_size = block_end - block_start;
-+	void *kaddr = NULL;
- 	z_stream stream = { .total_out = 0,
- 			    .avail_in = 0,
- 			    .avail_out = 0, };
-@@ -124,7 +125,8 @@ static loff_t zisofs_uncompress_block(struct inode *inode, loff_t block_start,
- 
- 		if (!stream.avail_out) {
- 			if (folio) {
--				stream.next_out = kmap_local_folio(folio, poffset);
-+				kaddr = kmap_local_folio(folio, poffset);
-+				stream.next_out = kaddr;
- 				stream.avail_out = folio_size(folio) - poffset;
- 				poffset = 0;
- 			} else {
-@@ -179,9 +181,9 @@ static loff_t zisofs_uncompress_block(struct inode *inode, loff_t block_start,
- 				flush_dcache_folio(folio);
- 				folio_mark_uptodate(folio);
- 			}
--			if (stream.next_out != (unsigned char *)zisofs_sink_page) {
--				kunmap_local(stream.next_out);
--				stream.next_out = NULL;
-+			if (kaddr) {
-+				kunmap_local(kaddr);
-+				kaddr = NULL;
- 			}
- 			curpage++;
- 		}
-@@ -190,8 +192,8 @@ static loff_t zisofs_uncompress_block(struct inode *inode, loff_t block_start,
+diff --git a/sound/soc/codecs/tas5720.c b/sound/soc/codecs/tas5720.c
+index e4528b9a4494..9043be0a658a 100644
+--- a/sound/soc/codecs/tas5720.c
++++ b/sound/soc/codecs/tas5720.c
+@@ -73,7 +73,7 @@ static int tas5720_hw_params(struct snd_pcm_substream *substream,
  	}
- inflate_out:
- 	zlib_inflateEnd(&stream);
--	if (stream.next_out && stream.next_out != (unsigned char *)zisofs_sink_page)
--		kunmap_local(stream.next_out);
-+	if (kaddr)
-+		kunmap_local(kaddr);
  
- z_eio:
- 	mutex_unlock(&zisofs_zlib_lock);
+ 	ret = snd_soc_component_update_bits(component, TAS5720_DIGITAL_CTRL1_REG,
+-				  TAS5720_SSZ_DS, ssz_ds);
++				  TAS5720_SSZ_DS, ssz_ds ? TAS5720_SSZ_DS : 0);
+ 	if (ret < 0) {
+ 		dev_err(component->dev, "error setting sample rate: %d\n", ret);
+ 		return ret;
 
 ---
-base-commit: db76e4b3b62c3466ba829ce49da26324be6ae1f2
-change-id: 20261216-kbug-l2571-56415547e7f6
+base-commit: 13ad872349939d516e1ffd3d7d81ff7fb6b9b91e
+change-id: 20261216-kbug-l2648-9f211d0d98d6
 
 Best regards,
 --  
