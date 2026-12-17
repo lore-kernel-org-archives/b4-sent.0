@@ -1,261 +1,188 @@
-From: Igor Velkov <iav@iav.lv>
-Date: Thu, 17 Dec 2026 00:18:22 +0000
-Subject: [PATCH v2] rockchip: rk3399-rock-pi-4: Enable IO-domain driver in
- SPL
+From: Xiubo Li <xiubo.li@clyso.com>
+Subject: [PATCH v4 0/3] ceph: don't let a mapped write overwrite other
+ clients' writes
+Date: Thu, 17 Dec 2026 01:37:57 +0100
+Message-Id: <20261217-ceph-mmap-no-overwrite-v4-0-a672de671598@clyso.com>
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261217-b4-rock-pi-4-spl-iodomain-v2-1-51fa58cd3313@iav.lv>
-X-B4-Tracking: v=1; b=H4sIAAAAAAAC/42NQQ7CIBBFr9LM2jFAaWNceQ/TBcJgJ1YgYIim6
- d3FnsDle8l/f4VCmanAuVshU+XCMTRQhw7sbMKdkF1jUEKNUooebxpztA9MjBpLWpCji0/DAf2
- oeuG1G8hYaPuUyfN7b1+nxjOXV8yf/arKn/2nWiVKPDlve20GUqQubOpxqTBt2/YF+TW86L8AA
- AA=
-X-Change-ID: 20261103-b4-rock-pi-4-spl-iodomain-f6230f4d5eac
-To: Jagan Teki <jagan@amarulasolutions.com>, 
- Quentin Schulz <u-boot@0leil.net>, 
- Christopher Obbard <chris.obbard@oss.qualcomm.com>, 
- Tom Rini <trini@konsulko.com>, 
- Ilias Apalodimas <ilias.apalodimas@linaro.org>
-Cc: Jonas Karlman <jonas@kwiboo.se>, Peter Robinson <pbrobinson@gmail.com>, 
- u-boot@lists.u-boot-project.org, Igor Velkov <iav@iav.lv>
-X-Mailer: b4 0.14.3
-X-Developer-Signature: v=1; a=openpgp-sha256; l=7957; i=iav@iav.lv;
- h=from:subject:message-id; bh=2+gwim2InQEPGpx/+WYeu0eVUYwxYO2BSHgtGS+vqZc=;
- b=owGbwMvMwCVmNH1q96v4SmbG02pJDNnKWgH9O+IXJjmvM3ojEXbj3zKp45cXZK0ui1/5SixSV
- 5zl2BLZjlIWBjEuBlkxRZYJhzRuZSy5+tffw/wBzBxWJpAhDFycAjCRby8YGZ7kvX0pWW+0K7Lg
- kf9+g3k7dT7XfdOrrunhao+RZfp7Q5Phn8aP5P/zn36TMQuRZ2v2s5JL2+Oi6JO/6eHD/K4L7td
- cWQA=
-X-Developer-Key: i=iav@iav.lv; a=openpgp;
- fpr=90C228DA68A4D5FD4F4837E03297958BEA5F7903
-X-Endpoint-Received: by B4 Relay for iav@iav.lv/default with auth_id=1060
+X-B4-Tracking: v=1; b=H4sIAAAAAAAC/4XNyw6CMBQE0F8xXVvT3vIQV/6HcdHHVWqEkharh
+ PDvFtwQE+NykpkzIwnoLQZy2IzEY7TBujaFbLshupbtFak1KRNgUHBgGdXY1bRpZEdbR11E//S
+ 2R6oypS6GIxitSRp3Hi/2tcCn8yeHh7qh7mdtbtQ29M4Py3Pkc+/vSeSUUQGi2FdKVBKqo74Pw
+ e20a8h8EmHN5D8ZSIzOSyz3SnFp+DcjVgxnPxmRGCiYEIUEJUuzZqZpegNJei0aXAEAAA==
+X-Change-ID: 20261204-ceph-mmap-no-overwrite-b4bbfd1e2dcc
+To: Ilya Dryomov <idryomov@gmail.com>, Alex Markuze <amarkuze@redhat.com>, 
+ Viacheslav Dubeyko <slava@dubeyko.com>
+Cc: ceph-devel@vger.kernel.org, linux-kernel@vger.kernel.org, 
+ Xiubo Li <xiubo.li@clyso.com>
+X-Mailer: b4 0.15.2
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1797467882; l=8714;
+ i=xiubo.li@clyso.com; s=20260625; h=from:subject:message-id;
+ bh=ScBSh5LYmj4xfy0Z8zFikI+2VhHvfHIK2CIDJ7i0fhs=;
+ b=uhiSaZvYsXO7POGoDP9UJaKDeCiTW61tA/iENcMvxFieRDWiTZguooSqAVd+558PzOBrJUZAd
+ gMVxae4Fi0eA3ETWkRzNZ5N+o+ZoF+/W08qiUQ/LehUCxeLWx3RHwFA
+X-Developer-Key: i=xiubo.li@clyso.com; a=ed25519;
+ pk=V3NGr0AgAopiUhaLY51ipBkLN5LlcLhjOEfLEq1RoZ8=
+X-Endpoint-Received: by B4 Relay for xiubo.li@clyso.com/20260625 with auth_id=840
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-With the SD card in a UHS-I mode, vcc_sdio (RK808 LDO4) stays at 1.8 V
-across a warm reset such as a watchdog reset or a panic: the PMIC is
-not reset, and the card supply on ROCK Pi 4 is not switchable. The SD
-I/O domain resets to 3.3 V, and SPL fails to load U-Boot from the card:
-
-  mmc_load_image_raw_sector: mmc block read error
-
-Enable the RK8XX regulator and Rockchip IO-domain drivers in SPL, as
-commit 210ab4f60df8 ("rockchip: rk3399-nanopi-4: Enable IO-domain driver
-in SPL") does for the NanoPi 4 boards. The IO-domain driver sets the SD
-I/O domain to match the voltage of vcc_sdio.
-
-That needs vcc_sdio to keep its voltage. In the current DT its minimum
-and maximum are both 3.0 V, so regulator_autoset() sets it to 3.0 V
-first. Linux commit 149ff2e99d6a ("arm64: dts: rockchip: Enable SD
-UHS-I modes on ROCK Pi 4") [1], queued in the Rockchip tree, lowers the
-minimum to 1.8 V, and regulator_autoset() then leaves the voltage as
-found. Carry the new minimum in the -u-boot.dtsi until a DT sync brings
+Alex pointed out in his review of "ceph: only check the caps of a clean
+file early after its last close" that a MAP_SHARED store on a client
+holding Fw but neither Fb nor Fc (the file in MIX) dirties the whole
+folio, so its writeback can overwrite a write another client has
+completed.  This happens without that patch as well; this series fixes
 it.
 
-The same commit adds vqmmc-supply to sdmmc. dwmci_set_ios() sets vqmmc
-to the 3.3 V signalling range, 3.0 V on this board, on every call unless
-the MMC core has selected 1.8 V signalling, which U-Boot does not do
-here. After a warm reset that would put 3.0 V signalling on a card left
-in 1.8 V mode. Delete vqmmc-supply in the -u-boot.dtsi, so that it stays
-out after the DT sync.
+Patch 1 fixes writepages going past wbc->nr_to_write, which the per
+object writeback of patch 3 made visible.  Patch 2 adds the CMPEXT OSD
+op to libceph.  Patch 3 keeps a copy of a folio dirtied that way, and
+writes back only the bytes this client changed: as WRITE ops of just
+the changed ranges when they are few, or else as whole runs of folios
+behind a CMPEXT of the copy, which falls back to the changed ranges
+when another client wrote there meanwhile.
 
-[1] https://lore.kernel.org/r/20261103-rockpi4-sd-uhs-v1-1-fa394d2046e1@iav.lv
+Testing, on a vstart cluster with three kernel mounts of one fs (A, B
+and C), on KASAN + lockdep and release kernels, no splats:
+- B stores through a shared mapping while C pwrite()s disjoint bytes of
+  the same pages: before, C's bytes were lost; now none are.
+- B and C store through shared mappings and A pwrite()s, each into its
+  own 64-byte stripes, for 30s: every byte is its owner's last write.
+- After B's own writeback, B's mapping shows what C wrote afterwards,
+  and B's next store does not undo it.
+- fsx with a second client holding the file open for writing.
+- Fault injection: busy folios, allocation failures, refused and lost
+  compares, a page pinned by O_DIRECT during writeback.
 
-Signed-off-by: Igor Velkov <iav@iav.lv>
+Only a client storing through a mapping while the file is in MIX pays
+for it.
+
+If the memory for the copy cannot be had at the write fault, or the
+folio is already pinned by GUP then, that folio is written back whole,
+as before this series, and may still overwrite disjoint changes of
+other clients.
+
+Link to the patch Alex reviewed: https://patch.msgid.link/20261201-ceph-cap-idle-release-clean-only-v1-1-f4bb68a744db@clyso.com
+
+Signed-off-by: Xiubo Li <xiubo.li@clyso.com>
 ---
-Tested on ROCK Pi 4A booting U-Boot from SD. The kernel was Armbian's
-7.4-rc7, which carries Linux commit 149ff2e99d6a and a patch that sets
-vcc_sdio back to 3.0 V in mmc_power_off(); the card ran in SDR104.
-vcc_sdio and the SD domain (GRF_IO_VSEL) as read at the U-Boot prompt:
+Changes in v4:
+- Rebased on testing, which zeroes all r_ops of a new request ("libceph:
+  zero r_ops slots on request allocation"): the CMPEXT+WRITE request is
+  built from op 1, and on v3's base a failed message allocation released
+  the stale op 0 of an earlier request (a double kfree of its
+  sparse_ext with sparseread).
+- Patch 3, from Alex's review:
+  - the length sent of the last kept folio of a head writeback comes
+    from i_size read under the folio lock (the frozen size for a
+    snapshot): a write that moved EOF into the folio after the pass
+    began lost its tail, as the whole folio was cleaned;
+  - a pinned folio is compared, sent and taken into the copy from one
+    image of it: the WRITE sent live pages, so a store through the pin
+    that was undone before the next writeback left the OSD with the
+    intermediate bytes;
+  - a folio under writeback is waited for and then locked and looked at
+    again, not skipped: a pinned kept folio is redirtied before its
+    writeback ends, and fdatasync() returned without what was stored in
+    it after the first request read it;
+  - a pinned kept folio whose data in an older snap context is out moves
+    to the context a folio dirtied now gets, so the snapshot completes;
+    ceph_find_incompatible() no longer loops with the folio locked on
+    it (a write fault spun forever, and the unpin, which needs the
+    folio lock, hung);
+  - the allocation hint (compression_hint) goes with both kinds of kept
+    request, with room for it in the op budget;
+  - write metrics of the kept requests are recorded per subvolume too,
+    as ordinary writeback does.
+- Patch 3, found reviewing v4 before posting:
+  - bytes write() puts into a kept folio are noted outside the copy and
+    always sent: they were marked by changing the copy, which a store of
+    the opposite value then made look unchanged; a write() apart from
+    those writes the folio back first, so that no stale bytes between
+    count as written;
+  - runs a failed diff request left unsent are retried, not failed with
+    the error of another request, also when that request had runs of
+    the same object, and after a lost compare; but not if no request
+    wrote, or a lasting error (blocklisted) was retried forever;
+  - a pinned kept folio keeps its copy after a write error;
+  - a folio already pinned at the write fault gets no copy;
+  - a kept folio wholly past i_size (truncated meanwhile) is dropped,
+    not sent;
+  - ->writepages holds its own inode reference and never puts the last
+    one itself: evict() of an unlinked file waited for that writeback;
+  - ceph_kept_move_snapc() copes with a NULL snap realm;
+  - fsync(), and each caller that writes back a range and waits for it
+    (direct I/O, copy_file_range(), truncation), writes again if a kept
+    folio under writeback got dirty again for a retry, and sync() waits
+    for kept folios under writeback first: such a folio was neither
+    written nor waited for, and fdatasync() returned without it;
+  - a writeback does not loop back over a pinned kept folio of an older
+    snap context that failed: it fails again each time;
+  - a write of another folio that fails with -ENOMEM is an error again,
+    as before this series; a pinned kept folio written back clears the
+    write error state like any other.
+- Link to v3: https://patch.msgid.link/20261210-ceph-mmap-no-overwrite-v3-0-260336a2ba7d@clyso.com
 
-  reset                  boots   vcc_sdio   SD domain   read at prompt
-  sysrq-b/panic/wdt      7/7     1.8 V      1.8 V       3 of 7
-  reboot, cold boot      2/2     3.0 V      3.3 V       2 of 2
-
-Without this change SPL stops at "mmc block read error" after a warm
-reset. The board ran this change on Armbian's U-Boot v2026.10; dw_mmc
-and the IO-domain driver are the same as here, and the RK8XX regulator
-driver differs only by RK818 LDO9 support. Not tested on ROCK Pi 4C and
-ROCK 4SE, whose defconfigs and dtsi are changed the same way.
+Changes in v3:
+- New patch 1: stop writepages once nr_to_write is used up, which
+  ceph_process_folio_batch() broke; with per-object writeback one
+  flusher call otherwise wrote a whole 64 MiB mapping.
+- Patch 3, from Alex's review:
+  - a folio busy while kept folios are gathered is waited for after
+    those are sent, not skipped, so fdatasync() no longer returns with
+    it dirty;
+  - -ENOMEM (and -ERESTARTSYS) of the kept folios' writeback, which
+    redirties them, is returned from ->writepages, so a WB_SYNC_ALL
+    writeback retries them;
+  - clear ->base of a lazy I/O dirty range;
+  - a kept folio written back on its own is dropped from the page cache
+    without Fc too, and a write fault that wrote back a folio of an older
+    snap context faults the current data in again.
+- Patch 3: zero the kept copy where a punched hole or a truncate zeroes
+  the folio, or those zeros went over another client's later write.
+- Patch 3: take what a request wrote into the copy, so a folio whose
+  changes are all out is done even if another request failed, and a
+  retry resends only what is not out.
+- Patch 3: a page pinned by GUP (O_DIRECT read into the mapping) may be
+  written without the folio lock: the copy takes only what was sent,
+  and such a folio stays dirty with its copy until it is unpinned;
+  before, the DMA'd bytes were lost, or the folio went out whole.
+- Patch 3: gather kept folios across folio batches and objects (up to
+  4 MiB), the requests of all objects in flight at once: v2 wrote a
+  large mapping back about 20 times slower than without the patch, and
+  random stores over 64 objects are now 2.5 times faster than with one
+  object per round trip.
+- Patch 3: charge the kept copies to the memory cgroup.
+- Patch 3: a -ENOMEM in the write fault is VM_FAULT_OOM, not SIGBUS.
+- Link to v2: https://patch.msgid.link/20261205-ceph-mmap-no-overwrite-v2-0-c57e78bb1ad1@clyso.com
 
 Changes in v2:
-- Carry the 1.8 V vcc_sdio minimum of Linux commit 149ff2e99d6a in the
-  -u-boot.dtsi instead of deleting regulator-always-on and
-  regulator-boot-on from vcc_sdio (Quentin).
-- Delete vqmmc-supply from sdmmc, which the same Linux commit adds.
-- Link to v1: https://lore.kernel.org/r/20261103-b4-rock-pi-4-spl-iodomain-v1-1-8dfc34a5e2e2@iav.lv
----
- arch/arm/dts/rk3399-rock-pi-4-u-boot.dtsi | 21 +++++++++++++++++++++
- configs/rock-4se-rk3399_defconfig         |  7 +++++++
- configs/rock-pi-4-rk3399_defconfig        |  7 +++++++
- configs/rock-pi-4c-rk3399_defconfig       |  7 +++++++
- 4 files changed, 42 insertions(+)
-
-diff --git a/arch/arm/dts/rk3399-rock-pi-4-u-boot.dtsi b/arch/arm/dts/rk3399-rock-pi-4-u-boot.dtsi
-index 4861574636e..0e07fd42251 100644
---- a/arch/arm/dts/rk3399-rock-pi-4-u-boot.dtsi
-+++ b/arch/arm/dts/rk3399-rock-pi-4-u-boot.dtsi
-@@ -14,12 +14,33 @@
- 	};
- };
- 
-+&i2c0_xfer {
-+	bootph-pre-ram;
-+};
-+
-+&io_domains {
-+	bootph-pre-ram;
-+};
-+
- &sdhci {
- 	cap-mmc-highspeed;
- 	mmc-ddr-1_8v;
- 	mmc-hs200-1_8v;
- };
- 
-+&sdmmc {
-+	/*
-+	 * Linux adds vqmmc-supply; dw_mmc would then set vcc_sdio to 3.0 V
-+	 * on a card left in 1.8 V mode by a warm reset.
-+	 */
-+	/delete-property/ vqmmc-supply;
-+};
-+
-+&vcc_sdio {
-+	bootph-pre-ram;
-+	regulator-min-microvolt = <1800000>;
-+};
-+
- &vdd_log {
- 	regulator-init-microvolt = <950000>;
- };
-diff --git a/configs/rock-4se-rk3399_defconfig b/configs/rock-4se-rk3399_defconfig
-index 7f22aede912..dfec68ac4c0 100644
---- a/configs/rock-4se-rk3399_defconfig
-+++ b/configs/rock-4se-rk3399_defconfig
-@@ -9,6 +9,7 @@ CONFIG_DEFAULT_DEVICE_TREE="rockchip/rk3399-rock-4se"
- CONFIG_DM_RESET=y
- CONFIG_ROCKCHIP_RK3399=y
- CONFIG_ROCKCHIP_SPI_IMAGE=y
-+CONFIG_SPL_DRIVERS_MISC=y
- CONFIG_TARGET_ROCKPI4_RK3399=y
- CONFIG_SYS_LOAD_ADDR=0x800800
- CONFIG_SF_DEFAULT_BUS=1
-@@ -25,6 +26,8 @@ CONFIG_DEFAULT_FDT_FILE="rockchip/rk3399-rock-4se.dtb"
- CONFIG_DISPLAY_BOARDINFO_LATE=y
- CONFIG_SPL_MAX_SIZE=0x40000
- # CONFIG_SPL_RAW_IMAGE_SUPPORT is not set
-+CONFIG_SPL_I2C=y
-+CONFIG_SPL_POWER=y
- CONFIG_SPL_SPI_LOAD=y
- CONFIG_SYS_SPI_U_BOOT_OFFS=0xE0000
- CONFIG_TPL=y
-@@ -52,6 +55,7 @@ CONFIG_ROCKCHIP_GPIO=y
- CONFIG_SYS_I2C_ROCKCHIP=y
- CONFIG_LED=y
- CONFIG_LED_GPIO=y
-+CONFIG_SPL_ROCKCHIP_IODOMAIN=y
- CONFIG_MMC_DW=y
- CONFIG_MMC_DW_ROCKCHIP=y
- CONFIG_MMC_SDHCI=y
-@@ -70,8 +74,11 @@ CONFIG_NVME_PCI=y
- CONFIG_PHY_ROCKCHIP_INNO_USB2=y
- CONFIG_PHY_ROCKCHIP_TYPEC=y
- CONFIG_PMIC_RK8XX=y
-+CONFIG_SPL_PMIC_RK8XX=y
-+CONFIG_SPL_DM_REGULATOR=y
- CONFIG_REGULATOR_PWM=y
- CONFIG_REGULATOR_RK8XX=y
-+CONFIG_SPL_REGULATOR_RK8XX=y
- CONFIG_PWM_ROCKCHIP=y
- CONFIG_RAM_ROCKCHIP_LPDDR4=y
- CONFIG_SCSI=y
-diff --git a/configs/rock-pi-4-rk3399_defconfig b/configs/rock-pi-4-rk3399_defconfig
-index e5c9072c27f..fe120db9b8c 100644
---- a/configs/rock-pi-4-rk3399_defconfig
-+++ b/configs/rock-pi-4-rk3399_defconfig
-@@ -9,6 +9,7 @@ CONFIG_DEFAULT_DEVICE_TREE="rockchip/rk3399-rock-pi-4a"
- CONFIG_DM_RESET=y
- CONFIG_ROCKCHIP_RK3399=y
- CONFIG_ROCKCHIP_SPI_IMAGE=y
-+CONFIG_SPL_DRIVERS_MISC=y
- CONFIG_TARGET_ROCKPI4_RK3399=y
- CONFIG_SYS_LOAD_ADDR=0x800800
- CONFIG_SF_DEFAULT_BUS=1
-@@ -25,6 +26,8 @@ CONFIG_DEFAULT_FDT_FILE="rockchip/rk3399-rock-pi-4a.dtb"
- CONFIG_DISPLAY_BOARDINFO_LATE=y
- CONFIG_SPL_MAX_SIZE=0x40000
- # CONFIG_SPL_RAW_IMAGE_SUPPORT is not set
-+CONFIG_SPL_I2C=y
-+CONFIG_SPL_POWER=y
- CONFIG_SPL_SPI_LOAD=y
- CONFIG_SYS_SPI_U_BOOT_OFFS=0xE0000
- CONFIG_SPL_ATF_NO_PLATFORM_PARAM=y
-@@ -53,6 +56,7 @@ CONFIG_ROCKCHIP_GPIO=y
- CONFIG_SYS_I2C_ROCKCHIP=y
- CONFIG_LED=y
- CONFIG_LED_GPIO=y
-+CONFIG_SPL_ROCKCHIP_IODOMAIN=y
- CONFIG_MMC_DW=y
- CONFIG_MMC_DW_ROCKCHIP=y
- CONFIG_MMC_SDHCI=y
-@@ -71,8 +75,11 @@ CONFIG_NVME_PCI=y
- CONFIG_PHY_ROCKCHIP_INNO_USB2=y
- CONFIG_PHY_ROCKCHIP_TYPEC=y
- CONFIG_PMIC_RK8XX=y
-+CONFIG_SPL_PMIC_RK8XX=y
-+CONFIG_SPL_DM_REGULATOR=y
- CONFIG_REGULATOR_PWM=y
- CONFIG_REGULATOR_RK8XX=y
-+CONFIG_SPL_REGULATOR_RK8XX=y
- CONFIG_PWM_ROCKCHIP=y
- CONFIG_RAM_ROCKCHIP_LPDDR4=y
- CONFIG_SCSI=y
-diff --git a/configs/rock-pi-4c-rk3399_defconfig b/configs/rock-pi-4c-rk3399_defconfig
-index 4be7b0f8130..1a37190d077 100644
---- a/configs/rock-pi-4c-rk3399_defconfig
-+++ b/configs/rock-pi-4c-rk3399_defconfig
-@@ -9,6 +9,7 @@ CONFIG_DEFAULT_DEVICE_TREE="rockchip/rk3399-rock-pi-4c"
- CONFIG_DM_RESET=y
- CONFIG_ROCKCHIP_RK3399=y
- CONFIG_ROCKCHIP_SPI_IMAGE=y
-+CONFIG_SPL_DRIVERS_MISC=y
- CONFIG_TARGET_ROCKPI4_RK3399=y
- CONFIG_SYS_LOAD_ADDR=0x800800
- CONFIG_SF_DEFAULT_BUS=1
-@@ -25,6 +26,8 @@ CONFIG_DEFAULT_FDT_FILE="rockchip/rk3399-rock-pi-4c.dtb"
- CONFIG_DISPLAY_BOARDINFO_LATE=y
- CONFIG_SPL_MAX_SIZE=0x40000
- # CONFIG_SPL_RAW_IMAGE_SUPPORT is not set
-+CONFIG_SPL_I2C=y
-+CONFIG_SPL_POWER=y
- CONFIG_SPL_SPI_LOAD=y
- CONFIG_SYS_SPI_U_BOOT_OFFS=0xE0000
- CONFIG_SPL_ATF_NO_PLATFORM_PARAM=y
-@@ -53,6 +56,7 @@ CONFIG_ROCKCHIP_GPIO=y
- CONFIG_SYS_I2C_ROCKCHIP=y
- CONFIG_LED=y
- CONFIG_LED_GPIO=y
-+CONFIG_SPL_ROCKCHIP_IODOMAIN=y
- CONFIG_MMC_DW=y
- CONFIG_MMC_DW_ROCKCHIP=y
- CONFIG_MMC_SDHCI=y
-@@ -71,8 +75,11 @@ CONFIG_NVME_PCI=y
- CONFIG_PHY_ROCKCHIP_INNO_USB2=y
- CONFIG_PHY_ROCKCHIP_TYPEC=y
- CONFIG_PMIC_RK8XX=y
-+CONFIG_SPL_PMIC_RK8XX=y
-+CONFIG_SPL_DM_REGULATOR=y
- CONFIG_REGULATOR_PWM=y
- CONFIG_REGULATOR_RK8XX=y
-+CONFIG_SPL_REGULATOR_RK8XX=y
- CONFIG_PWM_ROCKCHIP=y
- CONFIG_RAM_ROCKCHIP_LPDDR4=y
- CONFIG_SCSI=y
+- Patch 2: move the diff run arrays of ceph_write_kept() off the stack,
+  into a scratch buffer embedded in the heap-allocated merge batch (or
+  allocated for a lone folio), fixing a -Wframe-larger-than warning on
+  32-bit arm (1456 -> 568 bytes with KASAN), reported by the kernel test
+  robot: https://lore.kernel.org/oe-kbuild-all/20261204215859.a5U1Zloy-lkp@intel.com/
+- Link to v1: https://patch.msgid.link/20261204-ceph-mmap-no-overwrite-v1-0-323689b39a29@clyso.com
 
 ---
-base-commit: 05ef32987d314efbc811b99c6bf53815cf192727
-change-id: 20261103-b4-rock-pi-4-spl-iodomain-f6230f4d5eac
+Xiubo Li (3):
+      ceph: stop writepages once nr_to_write is used up again
+      libceph: add the CMPEXT OSD op
+      ceph: don't let a mapped write overwrite other clients' writes
+
+ fs/ceph/addr.c             | 1517 ++++++++++++++++++++++++++++++++++++++++++--
+ fs/ceph/caps.c             |    2 +-
+ fs/ceph/file.c             |   13 +-
+ fs/ceph/inode.c            |    9 +-
+ fs/ceph/io.c               |    2 +-
+ fs/ceph/super.h            |    7 +
+ include/linux/ceph/rados.h |    1 +
+ net/ceph/osd_client.c      |   10 +-
+ 8 files changed, 1482 insertions(+), 79 deletions(-)
+---
+base-commit: 52117d176e394dade7c2ef9d39db3d623f0d92cc
+change-id: 20261204-ceph-mmap-no-overwrite-b4bbfd1e2dcc
 
 Best regards,
--- 
-Igor Velkov <iav@iav.lv>
+--  
+Xiubo Li <xiubo.li@clyso.com>
 
