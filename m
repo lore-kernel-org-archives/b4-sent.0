@@ -1,113 +1,126 @@
 From: Xiubo Li <xiubo.li@clyso.com>
-Date: Thu, 17 Dec 2026 06:28:38 +0100
-Subject: [PATCH 2/3] libceph: don't pass on an OSD reply result that can't
- be right
+Date: Thu, 17 Dec 2026 06:28:39 +0100
+Subject: [PATCH 3/3] ceph: don't trust the result of an OSD read beyond the
+ data it carried
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261217-ceph-osd-read-result-v1-2-7267069bd580@clyso.com>
+Message-Id: <20261217-ceph-osd-read-result-v1-3-7267069bd580@clyso.com>
 References: <20261217-ceph-osd-read-result-v1-0-7267069bd580@clyso.com>
 In-Reply-To: <20261217-ceph-osd-read-result-v1-0-7267069bd580@clyso.com>
 To: Ilya Dryomov <idryomov@gmail.com>, Alex Markuze <amarkuze@redhat.com>, 
  Viacheslav Dubeyko <slava@dubeyko.com>
 Cc: ceph-devel@vger.kernel.org, linux-kernel@vger.kernel.org, 
- Xiubo Li <xiubo.li@clyso.com>, stable@vger.kernel.org
+ Xiubo Li <xiubo.li@clyso.com>, stable@vger.kernel.org, 
+ OpenSec Intelligence <security@opensec.in>
 X-Mailer: b4 0.15.2
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1797485332; l=3704;
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1797485332; l=4113;
  i=xiubo.li@clyso.com; s=20260625; h=from:subject:message-id;
- bh=KBi24CrfrV1F/HFvU3qMyKO8zW4Z6udMd1w5Il8hkFk=;
- b=ZiCKsjUab1yQt3B9G+ZlCENn2vsSQFEDvgXX7BEswc8/Novbu3dpJi5I0vzRa65byipAzP1uK
- lDf9gGY/oczDEcyYVvxUEGPpNmOCJjy8e3GPcqob8mC8oT9+6xBglQ7
+ bh=KvOFV63OkBLxnTnebSPc4u743seNUezSWrWaqETmZ1Y=;
+ b=gQDgo9khXlqp8GSOJK7WSyVQHkMYcahmynOKuy26tEfAGhnwRyMJTsv0lDnR4Ftbt/A442azI
+ 0sakQBG2VEUCYTrQ4xLQaz4ePM+M7tocUbiN2htcYcGtDxdGK3g4yjh
 X-Developer-Key: i=xiubo.li@clyso.com; a=ed25519;
  pk=V3NGr0AgAopiUhaLY51ipBkLN5LlcLhjOEfLEq1RoZ8=
 X-Endpoint-Received: by B4 Relay for xiubo.li@clyso.com/20260625 with auth_id=840
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-handle_reply() passes a negative OSD result on as it is, and some
-values no OSD sends trip assertions or reach the VFS:
+The read paths take r_result as the number of bytes read without
+checking it against the data the reply carried.  An OSD that answers a
+READ with a larger result makes:
 
- - -EIOCBQUEUED BUGs in new_sync_read(), and other kernel-internal
-   codes reach userspace;
- - -EOLDSNAPC for an AIO read trips BUG_ON(!aio_req->write);
- - a value below -MAX_ERRNO makes read(2) return neither a count nor
-   an error;
- - -EAGAIN for a request not sent to a replica trips a WARN_ON.
+ - finish_netfs_read() report more than was read: a NULL dereference
+   in netfs, or a use-after-free when later replies are received into
+   folios netfs already freed;
+ - __ceph_sync_read() copy past the end of pages[];
+ - ceph_direct_read_write() return 2147483647 for a 4 KiB read;
+ - sync and buffered reads return stale kernel memory when the result
+   stays within the requested length but exceeds the data received.
 
-Fail the request with -EIO for -ERESTARTSYS and below, and for
--EOLDSNAPC without CEPH_OSD_FLAG_ORDERSNAP, which the client never
-sets.  Keep resending on -EAGAIN, but warn instead of the WARN_ON.
+Fail a non-sparse read whose result exceeds op->outdata_len with -EIO,
+before the read is counted in the metrics.
 
-Tested on a KASAN 7.4-rc2 kernel with a test-only hook that overrides
-the result of an OSD reply:
+Tested on a KASAN 7.4-rc2 kernel (init_on_alloc=0) with a test-only
+hook that overrides the result of a READ reply; reads as an
+unprivileged user:
 
-  read, forced result      without this patch          with it
-  O_DIRECT read(),         kernel BUG at               -EIO
-   -EIOCBQUEUED            fs/read_write.c:494
-  O_DIRECT readv, -5000    Python: "[Errno 0] Error"   -EIO
-  AIO read, -EOLDSNAPC     kernel BUG at               -EIO
-                           fs/ceph/file.c:1387
-  O_DIRECT readv, -EAGAIN  WARNING, then 4096          4096, no WARNING
+  case                         without this patch      with it
+  buffered, 0x7fffffff         KASAN null-ptr-deref    data right (1)
+  sync (no Fc), 0x7fffffff     KASAN OOB, then GPF     -EIO
+  readahead, length + 2M (2)   KASAN use-after-free    -EIO or right (1)
+  O_DIRECT 4K, 0x7fffffff      returns 2147483647      -EIO
+  AIO 4K, 0x7fffffff           returns 4096            -EIO
+  sync 4M, length (3)          0.97-1.39 MB stale      -EIO
+  buffered, length (3)(4)      7762 B stale in cache   data right (1)
 
-Fixes: 5be0389dac66 ("ceph: re-send AIO write request when getting -EOLDSNAP error")
-Fixes: 117d96a04f00 ("libceph: support for balanced and localized reads")
+  (1) the readahead fails, netfs reads the folios again
+  (2) the reply to the lowest object; the next reply held for 3 s
+  (3) the object holds 4 KiB, the rest of i_size is a hole; "stale" is
+      the non-zero bytes past 4 KiB (3 runs for sync)
+  (4) a 64 KiB read without the patch, three 4 MiB reads with it
+
+Without the hook, buffered, sync, O_DIRECT and AIO reads of 9 files of
+0 B to 13 MiB (holes included) match what another client reads, over
+msgr1 and msgr2, with and without -o sparseread.
+
+Fixes: f0702876e152 ("ceph: convert ceph_readpage to netfs_readpage")
 Cc: stable@vger.kernel.org
+Reported-by: OpenSec Intelligence <security@opensec.in>
 Signed-off-by: Xiubo Li <xiubo.li@clyso.com>
 ---
- net/ceph/osd_client.c | 27 ++++++++++++++++++++++++++-
- 1 file changed, 26 insertions(+), 1 deletion(-)
+ fs/ceph/addr.c |  4 ++++
+ fs/ceph/file.c | 10 ++++++++++
+ 2 files changed, 14 insertions(+)
 
-diff --git a/net/ceph/osd_client.c b/net/ceph/osd_client.c
-index 4f058e6c63b3..6ee58c30bcdc 100644
---- a/net/ceph/osd_client.c
-+++ b/net/ceph/osd_client.c
-@@ -3858,6 +3858,28 @@ static int decode_MOSDOpReply(const struct ceph_msg *msg, struct MOSDOpReply *m)
+diff --git a/fs/ceph/addr.c b/fs/ceph/addr.c
+index 66aeb41d0a73..7c8d0508a8a3 100644
+--- a/fs/ceph/addr.c
++++ b/fs/ceph/addr.c
+@@ -468,6 +468,10 @@ static void finish_netfs_read(struct ceph_osd_request *req)
+ 	int err = req->r_result;
+ 	bool sparse = (op->op == CEPH_OSD_OP_SPARSE_READ);
  
- static u64 sparse_data_requested(struct ceph_osd_request *req);
++	/* A READ can't have returned more than the reply carried. */
++	if (!sparse && err > 0 && err > op->outdata_len)
++		err = -EIO;
++
+ 	ceph_update_read_metrics(&fsc->mdsc->metric, req->r_start_latency,
+ 				 req->r_end_latency, op->extent.length, err);
  
-+/*
-+ * The result of an OSD reply ends up in r_result, which the callers act
-+ * on and pass up, to the VFS too.  Fail a request with -EIO instead of
-+ * passing on a result no OSD sends for it: a kernel-internal error code
-+ * (-ERESTARTSYS and below, which also covers anything below -MAX_ERRNO:
-+ * the client sends no op that reports an offset that way), or
-+ * -EOLDSNAPC for a request that didn't set CEPH_OSD_FLAG_ORDERSNAP.
-+ */
-+static int check_reply_result(struct ceph_osd *osd,
-+			      struct ceph_osd_request *req, int result)
-+{
-+	if (result >= 0)
-+		return result;
-+	if (result > -ERESTARTSYS &&
-+	    (result != -EOLDSNAPC || (req->r_flags & CEPH_OSD_FLAG_ORDERSNAP)))
-+		return result;
+diff --git a/fs/ceph/file.c b/fs/ceph/file.c
+index b3e6da844762..61608a238aac 100644
+--- a/fs/ceph/file.c
++++ b/fs/ceph/file.c
+@@ -1168,6 +1168,10 @@ ssize_t __ceph_sync_read(struct inode *inode, loff_t *ki_pos,
+ 		ceph_osdc_start_request(osdc, req);
+ 		ret = ceph_osdc_wait_request(osdc, req);
+ 
++		/* A READ can't have returned more than the reply carried. */
++		if (!sparse && ret > 0 && ret > op->outdata_len)
++			ret = -EIO;
 +
-+	pr_warn_ratelimited("osd%d tid %llu unexpected result %d\n",
-+			    osd->o_osd, req->r_tid, result);
-+	return -EIO;
-+}
+ 		ceph_update_read_metrics(&fsc->mdsc->metric,
+ 					 req->r_start_latency,
+ 					 req->r_end_latency,
+@@ -1396,6 +1400,8 @@ static void ceph_aio_complete_req(struct ceph_osd_request *req)
+ 		}
+ 		rc = -ENOMEM;
+ 	} else if (!aio_req->write) {
++		if (!sparse && rc > 0 && rc > op->outdata_len)
++			rc = -EIO;
+ 		if (sparse && rc >= 0)
+ 			rc = ceph_sparse_ext_map_end(op);
+ 		if (rc == -ENOENT)
+@@ -1677,6 +1683,10 @@ ceph_direct_read_write(struct kiocb *iocb, struct iov_iter *iter,
+ 		ceph_osdc_start_request(req->r_osdc, req);
+ 		ret = ceph_osdc_wait_request(&fsc->client->osdc, req);
+ 
++		/* A READ can't have returned more than the reply carried. */
++		if (!write && !sparse && ret > 0 && ret > op->outdata_len)
++			ret = -EIO;
 +
- /*
-  * Handle MOSDOpReply.  Set ->r_result and call the callback if it is
-  * specified.
-@@ -3897,6 +3919,7 @@ static void handle_reply(struct ceph_osd *osd, struct ceph_msg *msg)
- 		ceph_msg_dump(msg);
- 		goto fail_request;
- 	}
-+	m.result = check_reply_result(osd, req, m.result);
- 	dout("%s req %p tid %llu flags 0x%llx pgid %llu.%x epoch %u attempt %d v %u'%llu uv %llu\n",
- 	     __func__, req, req->r_tid, m.flags, m.pgid.pool, m.pgid.seed,
- 	     m.epoch, m.retry_attempt, le32_to_cpu(m.replay_version.epoch),
-@@ -3944,7 +3967,9 @@ static void handle_reply(struct ceph_osd *osd, struct ceph_msg *msg)
- 		 */
- 		req->r_t.pgid.pool = 0;
- 		req->r_t.pgid.seed = 0;
--		WARN_ON(!req->r_t.used_replica);
-+		if (!req->r_t.used_replica)
-+			pr_warn_ratelimited("osd%d tid %llu EAGAIN for a request that wasn't sent to a replica\n",
-+					    osd->o_osd, req->r_tid);
- 		req->r_flags &= ~(CEPH_OSD_FLAG_BALANCE_READS |
- 				  CEPH_OSD_FLAG_LOCALIZE_READS);
- 		req->r_tid = 0;
+ 		if (write) {
+ 			ceph_update_write_metrics(metric, req->r_start_latency,
+ 						  req->r_end_latency, len, ret);
 
 -- 
 2.53.0
