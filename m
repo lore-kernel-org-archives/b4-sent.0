@@ -1,15 +1,13 @@
 From: Weidong Wang <weidongw@illinois.edu>
-Subject: [PATCH net 0/3] net: xgene: Fix three MDIO bus and PHY
- registration error paths
-Date: Thu, 17 Dec 2026 15:29:36 -0600
-Message-Id: <20261217-kbug-l2876-v1-0-d94a49a35915@illinois.edu>
+Date: Thu, 17 Dec 2026 15:29:37 -0600
+Subject: [PATCH net 1/3] net: xgene: Check for a NULL MDIO bus in
+ xgene_enet_mdio_remove()
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-X-B4-Tracking: v=1; b=H4sIAEBUJGsC/yWMwQqDMBAFf0XeuQGzglv6K6UHE1fdtqQlMSKI/
- 25ajzMwsyFJVEm4VRuiLJr0EwrYSwU/dWEUo31hUE2tJcvm5fJo3nTl1lDX1N4xN9wLSvCNMuj
- 6n90RZMbjlCm7p/j5t8G+H74iLpFzAAAA
-X-Change-ID: 20261217-kbug-l2876-2a30cb7737de
+Message-Id: <20261217-kbug-l2876-v1-1-d94a49a35915@illinois.edu>
+References: <20261217-kbug-l2876-v1-0-d94a49a35915@illinois.edu>
+In-Reply-To: <20261217-kbug-l2876-v1-0-d94a49a35915@illinois.edu>
 To: Iyappan Subramanian <iyappan@os.amperecomputing.com>, 
  Keyur Chudgar <keyur@os.amperecomputing.com>, 
  Quan Nguyen <quan@os.amperecomputing.com>, 
@@ -20,49 +18,47 @@ To: Iyappan Subramanian <iyappan@os.amperecomputing.com>,
 Cc: Russell King <linux@armlinux.org.uk>, netdev@vger.kernel.org, 
  Weidong Wang <weidongw@illinois.edu>
 X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1797542976; l=1422;
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1797542976; l=1145;
  i=weidongw@illinois.edu; s=20261108; h=from:subject:message-id;
- bh=cIZ0CLdgnBllktJ+5wb48bRd0dw4YOj0gb716z2J6Ak=;
- b=Uo6AvGL3kktE/77aS5eltoQAO6g4UUC62d4MREno7Pe5RXcjxhO/m27DnunMeERb26ksEL0jC
- G+GPjs1nIuKAL7PHGKMRhHHXhQkWn3dL/kE+QIN9oz1YHaTzkLbwNdX
+ bh=+7Zl49xsUp8Rn0HJ1/HcY+s/TOwPJZTsiVejU45Xi8A=;
+ b=LBsZBmknFlgjDL0vJJBpMtyCKKPHqXQaktCR8cWdhi1IF60MT5aeo5zqSdkLz/Kx8ZM/J1Frj
+ Yb0hps8h2sBBYB3HrP+hM159TgYG2oaaNno+1dYLIz5sBYfzxtP+SbO
 X-Developer-Key: i=weidongw@illinois.edu; a=ed25519;
  pk=DR2S1xPEa5sELrWPfOpvUphJQ2VHC+MDc/wJavE/ifg=
 X-Endpoint-Received: by B4 Relay for weidongw@illinois.edu/20261108 with auth_id=1449
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-The probe error path of the X-Gene ethernet driver calls
-xgene_enet_mdio_remove() with a NULL MDIO bus (patch 1).
-xgene_mdiobus_register() leaves the bus registered on the two error
-returns that follow mdiobus_register(), while its caller only calls
-mdiobus_free() (patch 2). xgene_enet_phy_register() returns a freed
-phy_device when phy_device_register() fails (patch 3).
+The error path of xgene_enet_probe() calls xgene_enet_mdio_remove()
+for an RGMII port without the MDIO driver also when
+xgene_enet_init_hw() or xgene_enet_mdio_config() failed. In both
+cases pdata->mdio_bus is NULL and mdiobus_unregister() dereferences
+it.
 
-The patches are ordered so that each failure ends in a path that an
-earlier patch has fixed.
+Return from xgene_enet_mdio_remove() when there is no bus.
 
-The fix and the changelog were drafted with AI assistance (Claude Code,
-with a second review by OpenAI Codex), then reviewed by the submitter.
+Found by a static analysis tool.
 
-Testing:
-- Compile-tested on x86_64 (allmodconfig, W=1):
-  drivers/net/ethernet/apm/xgene/xgene_enet_hw.o
-  drivers/net/mdio/mdio-xgene.o; no new warnings.
-- checkpatch.pl --strict: no errors or warnings.
-
+Fixes: 183db4812794 ("drivers: net: xgene: Correct probe sequence handling")
+Signed-off-by: Weidong Wang <weidongw@illinois.edu>
 ---
-Weidong Wang (3):
-      net: xgene: Check for a NULL MDIO bus in xgene_enet_mdio_remove()
-      net: xgene: Unregister the MDIO bus on xgene_mdiobus_register() errors
-      net: mdio: xgene: Return NULL when PHY registration fails
+ drivers/net/ethernet/apm/xgene/xgene_enet_hw.c | 3 +++
+ 1 file changed, 3 insertions(+)
 
- drivers/net/ethernet/apm/xgene/xgene_enet_hw.c | 11 +++++++++--
- drivers/net/mdio/mdio-xgene.c                  |  4 +++-
- 2 files changed, 12 insertions(+), 3 deletions(-)
----
-base-commit: 57f37cc793dcbf3dc40dd35493c128e2577eadd2
-change-id: 20261217-kbug-l2876-2a30cb7737de
+diff --git a/drivers/net/ethernet/apm/xgene/xgene_enet_hw.c b/drivers/net/ethernet/apm/xgene/xgene_enet_hw.c
+index 2926e1e59941..b943016037de 100644
+--- a/drivers/net/ethernet/apm/xgene/xgene_enet_hw.c
++++ b/drivers/net/ethernet/apm/xgene/xgene_enet_hw.c
+@@ -985,6 +985,9 @@ void xgene_enet_mdio_remove(struct xgene_enet_pdata *pdata)
+ 	if (ndev->phydev)
+ 		phy_disconnect(ndev->phydev);
+ 
++	if (!pdata->mdio_bus)
++		return;
++
+ 	mdiobus_unregister(pdata->mdio_bus);
+ 	mdiobus_free(pdata->mdio_bus);
+ 	pdata->mdio_bus = NULL;
 
-Best regards,
---  
-Weidong Wang <weidongw@illinois.edu>
+-- 
+2.56.1
 
