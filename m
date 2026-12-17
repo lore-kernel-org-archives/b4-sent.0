@@ -1,148 +1,76 @@
-From: =?utf-8?q?Eren_=C3=96zen?= <erenozen@protonmail.com>
-Date: Thu, 17 Dec 2026 07:30:47 +0300
-Subject: [PATCH] platform/x86: huawei-wmi: Fix charge thresholds on the
- MateBook 16s
+From: Dave Airlie <airlied@redhat.com>
+Subject: [PATCH v5 0/2] drm/nouveau: don't wait for fences on bo moves
+ always
+Date: Thu, 17 Dec 2026 14:36:26 +1000
+Message-Id: <20261217-nouveau-bo-wait-v5-0-17adcaaedddc@redhat.com>
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
-Content-Transfer-Encoding: 8bit
-Message-Id: <20261217-charge-mode-fix-cref-v1-1-a9f322259551@protonmail.com>
-X-B4-Tracking: v=1; b=H4sIAAAAAAAA/x3MQQqDQAwF0KuErA2YoSrMVUoXOvmjWVRLBoog3
- r3Qd4B3cUM4Gme6OPD15sfOmbQjLtu8rxA3zsSpT6MmnaRsc6yQ92GQ6qeUQJXe1AzLpEN9cEf
- 8CVQ//+3zdd8/ov35E2YAAAA=
-X-Change-ID: 20261217-charge-mode-fix-cref-0d1ddeb715f4
-To: Hans de Goede <hansg@kernel.org>, 
- =?utf-8?q?Ilpo_J=C3=A4rvinen?= <ilpo.jarvinen@linux.intel.com>, 
- =?utf-8?q?Eren_=C3=96zen?= <erenozen@protonmail.com>
-Cc: platform-driver-x86@vger.kernel.org, linux-kernel@vger.kernel.org, 
- =?utf-8?q?Christoph_M=C3=BCllner?= <christophm30@gmail.com>, 
- Fuwei Xie <12313607@mail.sustech.edu.cn>
+Content-Transfer-Encoding: 7bit
+X-B4-Tracking: v=1; b=H4sIAAAAAAAC/4XNS47CMAyA4augrDFKnLRpWXEPNIs8HJoFDUpLZ
+ kaodyewAlWI5W/Zn29sohxpYvvNjWUqcYpprNFsN8wNZjwRRF+bIcdWIO9hTNdC5go2wa+JM1A
+ ngmu9dbZpWL26ZArx7ykef2oPcZpT/n8+KOIx/WwVAQKCaqUixbVw/pDJD2beuXRmD6zgFwArQ
+ DagcMr3dWsFyBdAqDUggYPsqbN9FzhqXAHqFdBrQFVAt1r5BqXkxr4By7LcAeexmJdyAQAA
+X-Change-ID: 20261209-nouveau-bo-wait-e81fc6dbcb55
+To: Lyude Paul <lyude.paul@maintainer.cc>, 
+ Danilo Krummrich <dakr@kernel.org>, David Airlie <airlied@gmail.com>
+Cc: dri-devel@lists.freedesktop.org, nouveau@lists.freedesktop.org, 
+ Dave Airlie <airlied@redhat.com>, "Thomas H.P. Andersen" <phomes@gmail.com>
 X-Mailer: b4 0.14.3
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1797481851; l=4833;
- i=erenozen@protonmail.com; s=20261110; h=from:subject:message-id;
- bh=Z3a5sAbrmNf5rjQu7rs1TBkFEEacqk6RMg2dYq2zHp8=;
- b=kNHpp2Y+A2jsDgFecSThCv3OGkfZEjH44xJSGKzWAj4O0SiE1kYQwF543UKJAIm8sNsXrLb4N
- UVObwOC9Ap1Bmc7cguG1O6LcGxMGvDvhbsE777vaLRQij65I1nhbUa2
-X-Developer-Key: i=erenozen@protonmail.com; a=ed25519;
- pk=tPAwfVmIbYF3QziJ3LcoTIZDU12BsjVK+EkAB9nN1gA=
-X-Endpoint-Received: by B4 Relay for erenozen@protonmail.com/20261110 with auth_id=1479
+X-Developer-Signature: v=1; a=openpgp-sha256; l=1445; i=airlied@redhat.com;
+ h=from:subject:message-id; bh=p045jCnmwVSms9sXeRKGHBW5VaArmFaPHXSKcK4UAm4=;
+ b=owEBbQKS/ZANAwAKAQx081l5xIa+AcsmYgBrI2bMb6aLRmxOoPpwklqCCjCgn1HYqSdyq8waX
+ mRyaEV6242JAjMEAAEKAB0WIQQQptkdobBb0p9t66wMdPNZecSGvgUCayNmzAAKCRAMdPNZecSG
+ vsYFEACgXu0L7kBWVwCxTubobSQcW6zU8OIxnQsmVixzxfNGuvNZM/l4r8CJXQH8UTCHO+XC6LJ
+ aDKeEDLt33sicsEPS60T667VH6zHfCvo2za7tXQBAJlb3mPgTKtpKmECN3g0pC+z0XisJ2uZbJm
+ GE2IFzgHf0bB+94QFimC9hDtK70oYF/wKZV9DHZ4SRP/+wht4meeyppp+AIe182mXo6cdB2p3Gp
+ 6Sal7fcUx88qH0oO4CJVILrsnA0Q7QqiH6mFgxnVZ/fpRX8BT0ygBA8OvDI0sOMFNoe9r/CVqTE
+ THavlpqKUubXLAgL1drfVe/DLwg3DmMq94ykVHCElmFn3N3SVh3hJaTRdq9eBrXR7xJFl0moZNg
+ 3oE5ELmC3zyJbuvqkQCKL57iG4PpYZSrUXrZRXpz+IpxT9PkyGKoYJI+Rufh4+O5hqFDSAa9E/v
+ XHCCh7d3TEwqcMWSJ5itPORJd0onVR4ff9D1swCQNy0NUK6+6vQrZ5DW0LQ63VWW75toaQz8reA
+ TOFzR3gg9nyrIopDyQzY0g9uVDQU8cuVkxf6Mw3fNUkNPQ4OO3bVPIcX9qzwx0jhi8v0PFz8SCH
+ ZXoCdgwen3G6RE6A9AREQmZKDkoQOFvjrGsoqeyqPz8dD+4WPwxPdMSlhrrJGvBiKvFyYVJFoPC
+ hgpSFlc5tpEGYEA==
+X-Developer-Key: i=airlied@redhat.com; a=openpgp;
+ fpr=10A6D91DA1B05BD29F6DEBAC0C74F35979C486BE
+X-Endpoint-Received: by B4 Relay for airlied@redhat.com/default with auth_id=1321
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-Christoph tested commit bc1e05a16227 ("platform/x86: huawei-wmi: Set
-battery charge thresholds through \SBCM") on a MateBook 16s (CREF-XX),
-which also has \GBCM and \SBCM, and found two problems.
+Sashiko identified a bug in nv10->40 fence handling while reviewing
+fixes for this. That and Moham review identified even more problems.
 
-The driver writes 0/100 as 0/0 through \SBCM. That turns the limit off
-on the MateBook 16 (CREM-WXX9), but not on the CREF-XX, where the
-battery kept discharging on AC after 60/80. With 0/100 in charge mode 1,
-both machines charge again, so write it as is and turn an end of 0 into
-100.
-
-On the CREF-XX, \GBCM reports mode 4 while the EC enforces the
-thresholds set through \SBTT, so after the in-tree driver had set 60/80,
-the driver reported 0/100. Read the thresholds only from \GBTT again.
-This brings back stale values in one case: after an older kernel has
-turned the limit off through \SBTT, both machines report the old
-thresholds until the next write. The CREM-WXX9 is then in mode 4, which
-ignores them.
-
-Fixes: bc1e05a16227 ("platform/x86: huawei-wmi: Set battery charge thresholds through \SBCM")
-Reported-by: Christoph Müllner <christophm30@gmail.com>
-Closes: https://lore.kernel.org/all/CAHB2gtQC9WCuFS621_8c4HW=KqFS9xP827kmDz0O-FGFVhnk-A@mail.gmail.com/
-Assisted-by: Claude:claude-opus-5-5
-Signed-off-by: Eren Özen <erenozen@protonmail.com>
----
-Ilpo, this fixes bc1e05a16227 in review-ilpo-next. Folding it into that
-commit is fine with me.
-
-Tested on the MateBook 16 (CREM-WXX9, BIOS 2.32) with the module built
-for Fedora's 7.3.8, charger connected: 0/40 stopped charging at 61%,
-and 0/100 made it charge again, also after \SBTT 0/0 had put the EC in
-mode 4. "0 0" and "40 0" are written with an end of 100. After a reload
-in mode 4, writes still go through \SBCM.
-
-Christoph, could you test it on the CREF-XX?
----
- drivers/platform/x86/huawei-wmi.c | 38 ++++++++++----------------------------
- 1 file changed, 10 insertions(+), 28 deletions(-)
-
-diff --git a/drivers/platform/x86/huawei-wmi.c b/drivers/platform/x86/huawei-wmi.c
-index b1be08c94604..3bb2ccc62c91 100644
---- a/drivers/platform/x86/huawei-wmi.c
-+++ b/drivers/platform/x86/huawei-wmi.c
-@@ -400,15 +400,14 @@ static void huawei_wmi_kbd_backlight_setup(struct device *dev)
-  * returns the charge mode, a parameter of unknown meaning and the two
-  * thresholds in bytes 1 to 4, and \SBCM takes them in bytes 2 to 5.
-  *
-- * On the MateBook 16 (CREM-WXX9), the EC only enforces the end threshold
-- * from \GBTT in charge modes 1 to 3, and 0/0 means no limit. \GBTT also
-- * returns thresholds set through \SBCM, but not the other way round.
-- * \SBTT 0/0 switches the EC to mode 4 ("smart charge"), which ignores the
-- * thresholds, and a later \SBTT write does not always switch it back, so
-- * write through \SBCM in mode 1 instead.
-+ * On the MateBook 16 (CREM-WXX9), \SBTT 0/0 switches the EC to charge mode
-+ * 4 ("smart charge"), which ignores the thresholds, and a later \SBTT write
-+ * does not always switch it back, so write through \SBCM in mode 1 instead.
-+ * \GBTT also returns thresholds set through \SBCM, so keep reading them from
-+ * there. Don't use the mode for reading: the MateBook 16s (CREF-XX) reports
-+ * mode 4 while the EC enforces the thresholds set through \SBTT.
-  */
- #define HWMI_CHARGE_MODE_THRESHOLDS	1
--#define HWMI_CHARGE_MODE_PRESET_LAST	3
- 
- struct hwmi_charge_mode {
- 	u8 mode;
-@@ -450,8 +449,9 @@ static int huawei_wmi_charge_mode_set(int start, int end)
- 	if (err)
- 		return err;
- 
--	if (start == 0 && end == 100)
--		end = 0;
-+	/* 0/0 keeps the old limit on the MateBook 16s, so write an end of 100. */
-+	if (!end)
-+		end = 100;
- 
- 	arg.values.mode = HWMI_CHARGE_MODE_THRESHOLDS;
- 	arg.values.start = start;
-@@ -465,24 +465,6 @@ static int huawei_wmi_battery_get(int *start, int *end)
- 	u8 ret[HWMI_BUF_SIZE];
- 	int err, i, s, e;
- 
--	if (huawei_wmi->charge_mode_available) {
--		struct hwmi_charge_mode values;
--
--		err = huawei_wmi_charge_mode_get(&values);
--		if (err)
--			return err;
--
--		/* The thresholds are not used in the other charge modes. */
--		if (values.mode < HWMI_CHARGE_MODE_THRESHOLDS ||
--		    values.mode > HWMI_CHARGE_MODE_PRESET_LAST) {
--			if (start)
--				*start = 0;
--			if (end)
--				*end = 100;
--			return 0;
--		}
--	}
--
- 	err = huawei_wmi_cmd(BATTERY_THRESH_GET, ret, sizeof(ret));
- 	if (err)
- 		return err;
-@@ -494,7 +476,7 @@ static int huawei_wmi_battery_get(int *start, int *end)
- 		e = ret[i];
- 	} while (i > 2 && !ret[i--]);
- 
--	/* A 0/0 pair means that charging is not limited. */
-+	/* 0/0 is returned when no limit has been set. */
- 	if (huawei_wmi->charge_mode_available && !s && !e)
- 		e = 100;
- 
+Fix those and add the completed fix for not waiting for bo moves.
 
 ---
-base-commit: 14d4d49ed486d30fc4f54c22d04ec50f249d58e8
-change-id: 20261217-charge-mode-fix-cref-0d1ddeb715f4
+Changes in v5:
+- rework fence ordering to avoid possible legacy fence hang (Sashiko)
+- Link to v4: https://lore.kernel.org/r/20261217-nouveau-bo-wait-v4-0-7674d52330ab@redhat.com
+
+Changes in v4:
+- fix the old fence paths even more (Sashiko + Moham)
+- Link to v3: https://lore.kernel.org/r/20261214-nouveau-bo-wait-v3-0-39e8b98f0272@redhat.com
+
+Changes in v3:
+- fix the old fence tile paths (Sashiko)
+- add back the wait for software copies (Sashiko)
+- Link to v2: https://lore.kernel.org/r/20261209-nouveau-bo-wait-v2-1-ebf21c4d9026@redhat.com
+
+Changes in v2:
+- Handle sashiko review, and just ship sync for new bos
+- Link to v1: https://lore.kernel.org/r/20261209-nouveau-bo-wait-v1-1-f4634e4071cd@redhat.com
+
+---
+Dave Airlie (2):
+      drm/nouveau: fix fence handling in the pre-Tesla tiling code
+      drm/nouveau: don't wait for buffer idle on every move
+
+ drivers/gpu/drm/nouveau/nouveau_bo.c  | 98 +++++++++++++++++++++--------------
+ drivers/gpu/drm/nouveau/nouveau_drv.h |  2 +-
+ 2 files changed, 61 insertions(+), 39 deletions(-)
+---
+base-commit: 292ac9b693fa0ccb541abb54c60a8507507ce364
+change-id: 20261209-nouveau-bo-wait-e81fc6dbcb55
 
 Best regards,
 -- 
-Eren Özen <erenozen@protonmail.com>
+Dave Airlie <airlied@redhat.com>
 
