@@ -1,69 +1,74 @@
-From: Demeter Barna <me@fromdisposition.org>
-Date: Thu, 17 Dec 2026 11:03:15 +0000
-Subject: [PATCH v2 8/8] qcom_defconfig: Enable SM8350 GCC and interconnect
+From: =?utf-8?q?Jessica_H=C3=B6ck?= <thedirtypanda001@gmail.com>
+Date: Thu, 17 Dec 2026 12:41:40 +0100
+Subject: [PATCH] media: av7110: rename SendDAC() to av7110_send_dac()
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
-Content-Transfer-Encoding: 7bit
-Message-Id: <20261217-sm8350-support-v2-8-a373a674ff46@fromdisposition.org>
-References: <20261217-sm8350-support-v2-0-a373a674ff46@fromdisposition.org>
-In-Reply-To: <20261217-sm8350-support-v2-0-a373a674ff46@fromdisposition.org>
-To: Sumit Garg <sumit.garg@kernel.org>, u-boot@lists.u-boot-project.org, 
- u-boot-qcom@groups.io
-Cc: Tom Rini <trini@konsulko.com>, Lukasz Majewski <lukma@nabladev.com>, 
- Casey Connolly <casey.connolly@linaro.org>, 
- Neil Armstrong <neil.armstrong@linaro.org>, 
- Balaji Selvanathan <balaji.selvanathan@oss.qualcomm.com>, 
- Biswapriyo Nath <nathbappai@gmail.com>, 
- Vitalii Skorkin <nikroks@mainlining.org>, 
- Erikas Bitovtas <xerikasxx@gmail.com>, Johan Jonker <jbx6244@gmail.com>, 
- Petr Hodina <petr.hodina@protonmail.com>, 
- Marek Vasut <marek.vasut+renesas@mailbox.org>, 
- Jaehoon Chung <jh80.chung@samsung.com>, Peng Fan <peng.fan@nxp.com>, 
- Federico Amedeo Izzo <federico@izzo.pro>, 
- Michael Srba <Michael.Srba@seznam.cz>, 
- Quentin Schulz <quentin.schulz@cherry.de>, David Heidelberg <david@ixit.cz>, 
- Linus Walleij <linusw@kernel.org>, Demeter Barna <me@fromdisposition.org>, 
- Sumit Garg <sumit.garg@oss.qualcomm.com>
+Content-Transfer-Encoding: 8bit
+Message-Id: <20261217-kernel-fix-av7110-send-dac-v1-1-13cd0ca1705d@gmail.com>
+X-B4-Tracking: v=1; b=H4sIAHPKI2sC/yXMQQrCMBBG4auUWTvQiWiJVxEXafKrY0uUTFuE0
+ rsbdfnB461kKAqjU7NSwaKmz1whu4biPeQbWFM1udYdxUnHA0rGyFd9c1g6kZYNOXEKkcMheS/
+ e7yX2VAevgpr95ufL3zb3D8Tpe6Rt+wBDkB1OfgAAAA==
+X-Change-ID: 20261217-kernel-fix-av7110-send-dac-a5d9919931cb
+To: Mauro Carvalho Chehab <mchehab@kernel.org>, 
+ Greg Kroah-Hartman <gregkh@linuxfoundation.org>
+Cc: linux-media@vger.kernel.org, linux-staging@lists.linux.dev, 
+ =?utf-8?q?Jessica_H=C3=B6ck?= <thedirtypanda001@gmail.com>
 X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1797505403; l=911;
- i=me@fromdisposition.org; s=20261012; h=from:subject:message-id;
- bh=Rvma+MXmN9QPTssck8E46a6tGauTQ5Y5T3iKmUxV9wI=;
- b=wd9yoSBicqqJydypEdjNuvWBhKdGy8/THbyUoe6wuRWRnhonzjW5ROhJvC/lLtyILQ4dZDO5y
- S6yfsUgofSVBdaJLr0UitZQM6YPNGbf3jS1JmcB8I6kx53L7AizZhN/
-X-Developer-Key: i=me@fromdisposition.org; a=ed25519;
- pk=S0QFlGq1BQEaAtPPdAH8YKEOXMeRuSkTgctXuvtU+1Y=
-X-Endpoint-Received: by B4 Relay for me@fromdisposition.org/20261012 with auth_id=1163
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1797507708; l=1864;
+ i=thedirtypanda001@gmail.com; h=from:subject:message-id;
+ bh=B1kiXU83ZrMT3mkoKUkz/CgeG8ahoKosDi0DGs1nt9A=;
+ b=LdraWI5m/vfLtHy3jGyqCxMbPIW7KlxM/UtcmtnBZHu3waQu99o6YffgZvNlhGByXsSw8rlvV
+ Ikh2pBuZGsEA8nM/IBVbfVhTN8vy/JcNCfi0QKF48uv5cHAZIacGmM1
+X-Developer-Key: i=thedirtypanda001@gmail.com; a=ed25519;
+ pk=r3RWSQDcZ1ZPSZzOZaryoWMxxfJPBDViV6zfaRNeO6Q=
+X-Endpoint-Received: by B4 Relay for thedirtypanda001@gmail.com/default with auth_id=1840
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-Enable the GCC and interconnect drivers for SM8350 in qcom_defconfig.
+Rename SendDAC() to av7110_send_dac() to follow the kernel coding style
+and avoid CamelCase warnings reported by checkpatch.pl.
 
-Signed-off-by: Demeter Barna <me@fromdisposition.org>
-Reviewed-by: Sumit Garg <sumit.garg@oss.qualcomm.com>
+Signed-off-by: Jessica Höck <thedirtypanda001@gmail.com>
 ---
- configs/qcom_defconfig | 2 ++
- 1 file changed, 2 insertions(+)
+ drivers/staging/media/av7110/av7110_av.c | 4 ++--
+ drivers/staging/media/av7110/av7110_hw.h | 2 +-
+ 2 files changed, 3 insertions(+), 3 deletions(-)
 
-diff --git a/configs/qcom_defconfig b/configs/qcom_defconfig
-index db399d92..c266d864 100644
---- a/configs/qcom_defconfig
-+++ b/configs/qcom_defconfig
-@@ -68,6 +68,7 @@ CONFIG_CLK_QCOM_SM6350=y
- CONFIG_CLK_QCOM_SM7150=y
- CONFIG_CLK_QCOM_SM8150=y
- CONFIG_CLK_QCOM_SM8250=y
-+CONFIG_CLK_QCOM_SM8350=y
- CONFIG_CLK_QCOM_SM8550=y
- CONFIG_CLK_QCOM_SM8650=y
- CONFIG_CLK_QCOM_SC7180=y
-@@ -92,6 +93,7 @@ CONFIG_BUTTON_KEYBOARD=y
- CONFIG_INTERCONNECT=y
- CONFIG_INTERCONNECT_QCOM_RPMH=y
- CONFIG_INTERCONNECT_QCOM_SC7280=y
-+CONFIG_INTERCONNECT_QCOM_SM8350=y
- CONFIG_INTERCONNECT_QCOM_SM8650=y
- CONFIG_IOMMU=y
- CONFIG_QCOM_HYP_SMMU=y
+diff --git a/drivers/staging/media/av7110/av7110_av.c b/drivers/staging/media/av7110/av7110_av.c
+index 22f1335d371b..6840a0085581 100644
+--- a/drivers/staging/media/av7110/av7110_av.c
++++ b/drivers/staging/media/av7110/av7110_av.c
+@@ -304,10 +304,10 @@ int av7110_set_volume(struct av7110 *av7110, unsigned int volleft,
+ 			volleft = 0x3f;
+ 		if (volright > 0x3f)
+ 			volright = 0x3f;
+-		err = SendDAC(av7110, 3, 0x80 + volleft);
++		err = av7110_send_dac(av7110, 3, 0x80 + volleft);
+ 		if (err)
+ 			return err;
+-		return SendDAC(av7110, 4, volright);
++		return av7110_send_dac(av7110, 4, volright);
+ 
+ 	case DVB_ADAC_CRYSTAL:
+ 		volleft = 127 - volleft / 2;
+diff --git a/drivers/staging/media/av7110/av7110_hw.h b/drivers/staging/media/av7110/av7110_hw.h
+index 3afe474da871..a2706a5d3dbc 100644
+--- a/drivers/staging/media/av7110/av7110_hw.h
++++ b/drivers/staging/media/av7110/av7110_hw.h
+@@ -445,7 +445,7 @@ static inline void ARM_ClearIrq(struct av7110 *av7110)
+  * Firmware commands
+  ****************************************************************************/
+ 
+-static inline int SendDAC(struct av7110 *av7110, u8 addr, u8 data)
++static inline int av7110_send_dac(struct av7110 *av7110, u8 addr, u8 data)
+ {
+ 	return av7110_fw_cmd(av7110, COMTYPE_AUDIODAC, AudioDAC, 2, addr, data);
+ }
 
--- 
-2.53.0
+---
+base-commit: 75ac49dbd67ae4054bc6e9ec7174b1fa9f0372b2
+change-id: 20261217-kernel-fix-av7110-send-dac-a5d9919931cb
+
+Best regards,
+--  
+Jessica Höck <thedirtypanda001@gmail.com>
 
