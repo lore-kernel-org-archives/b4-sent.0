@@ -1,109 +1,86 @@
 From: Qianyou Wu <qianywu@gmail.com>
-To: intel-gfx@lists.freedesktop.org, intel-xe@lists.freedesktop.org
-Cc: =?utf-8?q?Jouni_H=C3=B6gander?= <jouni.hogander@intel.com>, 
- Jani Nikula <jani.nikula@linux.intel.com>, 
- Rodrigo Vivi <rodrigo.vivi@intel.com>, 
- Ankit Nautiyal <ankit.k.nautiyal@intel.com>, Qianyou Wu <qianywu@gmail.com>
-Subject: [PATCH RESEND] drm/i915/dp: Align DSC slice height with SU Y
- granularity
-Date: Thu, 17 Dec 2026 15:44:59 +0800
-Message-Id: <20261217-i915-dp-dsc-slice-resend-1-1797493497@gmail.com>
+To: Even Xu <even.xu@intel.com>, Xinpeng Sun <xinpeng.sun@intel.com>, 
+ Jiri Kosina <jikos@kernel.org>, Benjamin Tissoires <bentiss@kernel.org>
+Cc: linux-input@vger.kernel.org, Qianyou Wu <qianywu@gmail.com>
+Subject: [PATCH RESEND] HID: intel-thc-hid: Fix runtime PM usage count
+ underflow
+Date: Thu, 17 Dec 2026 15:45:00 +0800
+Message-Id: <20261217-hid-intel-thc-pm-resend-1-1797493497@gmail.com>
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 8bit
 MIME-Version: 1.0
 X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1797493506; l=3836;
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1797493510; l=3077;
  i=qianywu@gmail.com; s=20261217; h=from:subject:message-id;
- bh=5zzEsYczo0yHKP5gBysaHje1cD5jJC6M5/c4ZPjiEFg=;
- b=xy+HT9MMNFOO+THh7Im16aKAMhN2nwoFLrXVw+5mLZG4tqQ5WiBLKCPFiN3+WjGSoVf52LBDQ
- B/sEs7lQ9H/ARvL+E+45HTcfeaNt4CKdno59uwgkFohj/6pUOiu+Ov0
+ bh=oqdFtNGFk8DYsS/NAcwtglpe9YkaJ4RR3khm4ZWJJwk=;
+ b=Lfz5bpnZf4i834mJIPdqgHxtKD55bs3pefKoSlzuL5k1JEpjwm5jSxQXGGL2lx54fTwe7M5iu
+ TXcHwtWzfiWDgqXc770E+I4pp3COpMghoW3ElxsQ5WosFpo8he7NAdG
 X-Developer-Key: i=qianywu@gmail.com; a=ed25519;
  pk=Nthg+JDZMJ66YGVlWLzIr5xCrxmmrALxLFo1e+2MFcg=
 X-Endpoint-Received: by B4 Relay for qianywu@gmail.com/20261217 with auth_id=1905
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-Since commit b9a2b0944cf7 ("drm/i915/psr: Ensure panel granularity aligns
-with DSC slice height"), psr2_granularity_check() rejects PSR2 selective
-update under DSC whenever vdsc_cfg->slice_height % y_granularity != 0.
-However, intel_dp_get_slice_height(), updated by commit f1dc979b6088
-("drm/i915/dp: Increase slice_height for DP"), starts at 108 and steps
-by 2 without considering the sink's SU Y granularity.
+During PCI initialization, pci_pm_init() calls pm_runtime_forbid(),
+which sets runtime_auto = false and increments power.usage_count to 1.
+local_pci_probe() then calls pm_runtime_get_sync(), bringing usage_count
+to 2 before invoking the driver probe routine.
 
-On panels such as 3120x2080 (for example, Xiaomi Book Pro 14 2026),
-this selects slice_height = 130 (130 % 4 == 2, and 130 % 8 == 2 with a
-Y granularity of 8), causing psr2_granularity_check() to fail and
-forcing fallback to PSR1 whenever DSC is active (such as in HDR mode).
+Both quicki2c_probe() and quickspi_probe() currently call both
+pm_runtime_put_noidle() and pm_runtime_put_autosuspend() at the end of
+probe, decrementing usage_count twice (2 -> 1 -> 0) while runtime_auto
+is still false. When userspace later enables runtime PM by writing
+"auto" to power/control, pm_runtime_allow() decrements usage_count
+again (0 -> -1), triggering:
 
-When the sink supports PSR2 or Panel Replay selective update and vactive
-is divisible by su_y_granularity, first search from roundup(108, step)
-in steps of lcm(2, su_y_granularity) for a divisor below vactive, before
-falling back to the existing search. On 3120x2080 this selects 160
-(13 slices, >= 108, divisible by both 4 and 8), while standard modes
-such as 1080p, 1440p, and 2160p remain unchanged (108, 120, and 108).
+  intel_quicki2c 0000:00:10.0: Runtime PM usage count underflow!
 
-Cc: Jouni Högander <jouni.hogander@intel.com>
-Cc: Jani Nikula <jani.nikula@linux.intel.com>
-Cc: Rodrigo Vivi <rodrigo.vivi@intel.com>
-Cc: Ankit Nautiyal <ankit.k.nautiyal@intel.com>
+This also leaves usage_count unbalanced against quicki2c_remove() and
+quickspi_remove(), which only call pm_runtime_get_noresume() once.
+
+Remove the redundant pm_runtime_put_noidle() calls in quicki2c_probe()
+and quickspi_probe(), leaving pm_runtime_put_autosuspend() (which
+already calls pm_runtime_mark_last_busy() and drops the single probe
+reference).
+
+Fixes: 5f420e8215c6 ("HID: intel-thc-hid: intel-quicki2c: Add PM implementation")
+Fixes: 6912aaf3fd24 ("HID: intel-thc-hid: intel-quickspi: Add PM implementation")
+Cc: stable@vger.kernel.org
 Signed-off-by: Qianyou Wu <qianywu@gmail.com>
+Reviewed-by: Even Xu <even.xu@intel.com>
 ---
 
 Resending cleanly via b4 web submission (the previous copy sent via Gmail API
-had lines >78 chars hard-wrapped, causing git am to fail). No code changes.
+hard-wrapped long diff header lines, breaking git am), carrying over Even Xu's
+Reviewed-by tag. No code changes.
 
- drivers/gpu/drm/i915/display/intel_dp.c | 23 +++++++++++++++++++++--
- 1 file changed, 21 insertions(+), 2 deletions(-)
+ drivers/hid/intel-thc-hid/intel-quicki2c/pci-quicki2c.c | 1 -
+ drivers/hid/intel-thc-hid/intel-quickspi/pci-quickspi.c | 1 -
+ 2 files changed, 2 deletions(-)
 
-diff --git a/drivers/gpu/drm/i915/display/intel_dp.c b/drivers/gpu/drm/i915/display/intel_dp.c
-index bc7d86d..7357969 100644
---- a/drivers/gpu/drm/i915/display/intel_dp.c
-+++ b/drivers/gpu/drm/i915/display/intel_dp.c
-@@ -1982,8 +1982,13 @@ static int intel_dp_sink_dsc_version_minor(const u8 dsc_dpcd[DP_DSC_RECEIVER_CAP
- 		DP_DSC_MINOR_SHIFT;
- }
+diff --git a/drivers/hid/intel-thc-hid/intel-quicki2c/pci-quicki2c.c b/drivers/hid/intel-thc-hid/intel-quicki2c/pci-quicki2c.c
+index 29319b6..2f57214 100644
+--- a/drivers/hid/intel-thc-hid/intel-quicki2c/pci-quicki2c.c
++++ b/drivers/hid/intel-thc-hid/intel-quicki2c/pci-quicki2c.c
+@@ -756,7 +756,6 @@ static int quicki2c_probe(struct pci_dev *pdev, const struct pci_device_id *id)
+ 	/* Enable runtime power management */
+ 	pm_runtime_use_autosuspend(qcdev->dev);
+ 	pm_runtime_set_autosuspend_delay(qcdev->dev, DEFAULT_AUTO_SUSPEND_DELAY_MS);
+-	pm_runtime_put_noidle(qcdev->dev);
+ 	pm_runtime_put_autosuspend(qcdev->dev);
  
--static int intel_dp_get_slice_height(int vactive)
-+static int intel_dp_get_slice_height(const struct intel_connector *connector,
-+				     int vactive)
- {
-+	int su_y_granularity = connector->dp.panel_replay_caps.su_support ?
-+		connector->dp.panel_replay_caps.su_y_granularity :
-+		(connector->dp.psr_caps.su_support ?
-+		 connector->dp.psr_caps.su_y_granularity : 0);
- 	int slice_height;
+ 	dev_dbg(&pdev->dev, "QuickI2C probe success\n");
+diff --git a/drivers/hid/intel-thc-hid/intel-quickspi/pci-quickspi.c b/drivers/hid/intel-thc-hid/intel-quickspi/pci-quickspi.c
+index ec974d5..52398a9 100644
+--- a/drivers/hid/intel-thc-hid/intel-quickspi/pci-quickspi.c
++++ b/drivers/hid/intel-thc-hid/intel-quickspi/pci-quickspi.c
+@@ -688,7 +688,6 @@ static int quickspi_probe(struct pci_dev *pdev,
+ 	/* Enable runtime power management */
+ 	pm_runtime_use_autosuspend(qsdev->dev);
+ 	pm_runtime_set_autosuspend_delay(qsdev->dev, DEFAULT_AUTO_SUSPEND_DELAY_MS);
+-	pm_runtime_put_noidle(qsdev->dev);
+ 	pm_runtime_put_autosuspend(qsdev->dev);
  
- 	/*
-@@ -1991,7 +1996,21 @@ static int intel_dp_get_slice_height(int vactive)
- 	 * lines is an optimal slice height, but any size can be used as long as
- 	 * vertical active integer multiple and maximum vertical slice count
- 	 * requirements are met.
-+	 *
-+	 * When the sink supports PSR2 or Panel Replay selective update, prefer
-+	 * a slice height divisible by the sink's SU Y granularity so that
-+	 * psr2_granularity_check() does not reject selective update under DSC.
- 	 */
-+	if (su_y_granularity > 1 && vactive % su_y_granularity == 0) {
-+		int step = (su_y_granularity & 1) ?
-+			su_y_granularity * 2 : su_y_granularity;
-+
-+		for (slice_height = roundup(108, step); slice_height < vactive;
-+		     slice_height += step)
-+			if (vactive % slice_height == 0)
-+				return slice_height;
-+	}
-+
- 	for (slice_height = 108; slice_height <= vactive; slice_height += 2)
- 		if (vactive % slice_height == 0)
- 			return slice_height;
-@@ -2020,7 +2039,7 @@ static int intel_dp_dsc_compute_params(const struct intel_connector *connector,
- 	vdsc_cfg->rc_model_size = DSC_RC_MODEL_SIZE_CONST;
- 	vdsc_cfg->pic_height = crtc_state->hw.adjusted_mode.crtc_vdisplay;
- 
--	vdsc_cfg->slice_height = intel_dp_get_slice_height(vdsc_cfg->pic_height);
-+	vdsc_cfg->slice_height = intel_dp_get_slice_height(connector, vdsc_cfg->pic_height);
- 
- 	ret = intel_dsc_compute_params(crtc_state);
- 	if (ret)
+ 	dev_dbg(&pdev->dev, "QuickSPI probe success\n");
 -- 
 2.56.1
 
