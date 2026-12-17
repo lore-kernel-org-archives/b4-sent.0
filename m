@@ -1,75 +1,109 @@
 From: Qianyou Wu <qianywu@gmail.com>
 To: intel-gfx@lists.freedesktop.org, intel-xe@lists.freedesktop.org
-Cc: Luca Coelho <luciano.coelho@intel.com>, 
- =?utf-8?q?Jouni_H=C3=B6gander?= <jouni.hogander@intel.com>, 
+Cc: =?utf-8?q?Jouni_H=C3=B6gander?= <jouni.hogander@intel.com>, 
  Jani Nikula <jani.nikula@linux.intel.com>, 
- Rodrigo Vivi <rodrigo.vivi@intel.com>, Qianyou Wu <qianywu@gmail.com>
-Subject: [PATCH RESEND] drm/i915/wa: Fix logical operator for
- Wa_16025596647
-Date: Thu, 17 Dec 2026 15:44:58 +0800
-Message-Id: <20261217-i915-wa16025596647-resend-1-1797493497@gmail.com>
+ Rodrigo Vivi <rodrigo.vivi@intel.com>, 
+ Ankit Nautiyal <ankit.k.nautiyal@intel.com>, Qianyou Wu <qianywu@gmail.com>
+Subject: [PATCH RESEND] drm/i915/dp: Align DSC slice height with SU Y
+ granularity
+Date: Thu, 17 Dec 2026 15:44:59 +0800
+Message-Id: <20261217-i915-dp-dsc-slice-resend-1-1797493497@gmail.com>
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 8bit
 MIME-Version: 1.0
 X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1797493503; l=2036;
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1797493506; l=3836;
  i=qianywu@gmail.com; s=20261217; h=from:subject:message-id;
- bh=g6JTRQ1/SGApdeqar/9ppLNLi2u4q6OlmM6H5HpS+IM=;
- b=b47CNGvgKhNRmDnIo2zCKBD+W38toxT605smwOX4jK1uSoBJUepbopzHdhWc003jEfW+Jmoiw
- mQMvHdseYiTDeAwv5brGJBjwxOaagO+mouHVYTIZ2MoHz9qV0dCiIGk
+ bh=5zzEsYczo0yHKP5gBysaHje1cD5jJC6M5/c4ZPjiEFg=;
+ b=xy+HT9MMNFOO+THh7Im16aKAMhN2nwoFLrXVw+5mLZG4tqQ5WiBLKCPFiN3+WjGSoVf52LBDQ
+ B/sEs7lQ9H/ARvL+E+45HTcfeaNt4CKdno59uwgkFohj/6pUOiu+Ov0
 X-Developer-Key: i=qianywu@gmail.com; a=ed25519;
  pk=Nthg+JDZMJ66YGVlWLzIr5xCrxmmrALxLFo1e+2MFcg=
 X-Endpoint-Received: by B4 Relay for qianywu@gmail.com/20261217 with auth_id=1905
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-Commit bbcf7efbd1b6 ("drm/i915/display: convert W/As in intel_psr.c to
-new framework") inverted the negative guard:
+Since commit b9a2b0944cf7 ("drm/i915/psr: Ensure panel granularity aligns
+with DSC slice height"), psr2_granularity_check() rejects PSR2 selective
+update under DSC whenever vdsc_cfg->slice_height % y_granularity != 0.
+However, intel_dp_get_slice_height(), updated by commit f1dc979b6088
+("drm/i915/dp: Increase slice_height for DP"), starts at 108 and steps
+by 2 without considering the sink's SU Y granularity.
 
-  if (DISPLAY_VER(display) != 20 &&
-      !IS_DISPLAY_VERx100_STEP(display, 3000, STEP_A0, STEP_B0))
-      return;
+On panels such as 3120x2080 (for example, Xiaomi Book Pro 14 2026),
+this selects slice_height = 130 (130 % 4 == 2, and 130 % 8 == 2 with a
+Y granularity of 8), causing psr2_granularity_check() to fail and
+forcing fallback to PSR1 whenever DSC is active (such as in HDR mode).
 
-into:
+When the sink supports PSR2 or Panel Replay selective update and vactive
+is divisible by su_y_granularity, first search from roundup(108, step)
+in steps of lcm(2, su_y_granularity) for a divisor below vactive, before
+falling back to the existing search. On 3120x2080 this selects 160
+(13 slices, >= 108, divisible by both 4 and 8), while standard modes
+such as 1080p, 1440p, and 2160p remain unchanged (108, 120, and 108).
 
-  return DISPLAY_VER(display) == 20 &&
-         IS_DISPLAY_VERx100_STEP(display, 3000, STEP_A0, STEP_B0);
-
-Because DISPLAY_VER(display) cannot simultaneously be 20 and 30,
-INTEL_DISPLAY_WA_16025596647 always evaluates to false, leaving the
-workaround half-applied on Lunar Lake and Panther Lake A0 (e.g.,
-intel_psr_dc5_dc6_wa_init() skips INIT_WORK() while inline checks in
-intel_psr.c still use ||).
-
-Fix the operator to ||.
-
-Fixes: bbcf7efbd1b6 ("drm/i915/display: convert W/As in intel_psr.c to new framework")
-Cc: Luca Coelho <luciano.coelho@intel.com>
 Cc: Jouni Högander <jouni.hogander@intel.com>
 Cc: Jani Nikula <jani.nikula@linux.intel.com>
 Cc: Rodrigo Vivi <rodrigo.vivi@intel.com>
-Cc: <stable@vger.kernel.org> # v7.1+
+Cc: Ankit Nautiyal <ankit.k.nautiyal@intel.com>
 Signed-off-by: Qianyou Wu <qianywu@gmail.com>
 ---
 
 Resending cleanly via b4 web submission (the previous copy sent via Gmail API
-had lines >78 chars hard-wrapped, causing git am / CI to fail). No code changes.
+had lines >78 chars hard-wrapped, causing git am to fail). No code changes.
 
- drivers/gpu/drm/i915/display/intel_display_wa.c | 2 +-
- 1 file changed, 1 insertion(+), 1 deletion(-)
+ drivers/gpu/drm/i915/display/intel_dp.c | 23 +++++++++++++++++++++--
+ 1 file changed, 21 insertions(+), 2 deletions(-)
 
-diff --git a/drivers/gpu/drm/i915/display/intel_display_wa.c b/drivers/gpu/drm/i915/display/intel_display_wa.c
-index cc0b28d..2b85dc1 100644
---- a/drivers/gpu/drm/i915/display/intel_display_wa.c
-+++ b/drivers/gpu/drm/i915/display/intel_display_wa.c
-@@ -137,7 +137,7 @@ bool __intel_display_wa(struct intel_display *display, enum intel_display_wa wa,
- 		/* This is a GT workaround. */
- 		return display->parent->wa && display->parent->wa->wa_16023588340(display->drm);
- 	case INTEL_DISPLAY_WA_16025596647:
--		return DISPLAY_VER(display) == 20 &&
-+		return DISPLAY_VER(display) == 20 ||
- 			IS_DISPLAY_VERx100_STEP(display, 3000,
- 						STEP_A0, STEP_B0);
- 	case INTEL_DISPLAY_WA_16029024088:
+diff --git a/drivers/gpu/drm/i915/display/intel_dp.c b/drivers/gpu/drm/i915/display/intel_dp.c
+index bc7d86d..7357969 100644
+--- a/drivers/gpu/drm/i915/display/intel_dp.c
++++ b/drivers/gpu/drm/i915/display/intel_dp.c
+@@ -1982,8 +1982,13 @@ static int intel_dp_sink_dsc_version_minor(const u8 dsc_dpcd[DP_DSC_RECEIVER_CAP
+ 		DP_DSC_MINOR_SHIFT;
+ }
+ 
+-static int intel_dp_get_slice_height(int vactive)
++static int intel_dp_get_slice_height(const struct intel_connector *connector,
++				     int vactive)
+ {
++	int su_y_granularity = connector->dp.panel_replay_caps.su_support ?
++		connector->dp.panel_replay_caps.su_y_granularity :
++		(connector->dp.psr_caps.su_support ?
++		 connector->dp.psr_caps.su_y_granularity : 0);
+ 	int slice_height;
+ 
+ 	/*
+@@ -1991,7 +1996,21 @@ static int intel_dp_get_slice_height(int vactive)
+ 	 * lines is an optimal slice height, but any size can be used as long as
+ 	 * vertical active integer multiple and maximum vertical slice count
+ 	 * requirements are met.
++	 *
++	 * When the sink supports PSR2 or Panel Replay selective update, prefer
++	 * a slice height divisible by the sink's SU Y granularity so that
++	 * psr2_granularity_check() does not reject selective update under DSC.
+ 	 */
++	if (su_y_granularity > 1 && vactive % su_y_granularity == 0) {
++		int step = (su_y_granularity & 1) ?
++			su_y_granularity * 2 : su_y_granularity;
++
++		for (slice_height = roundup(108, step); slice_height < vactive;
++		     slice_height += step)
++			if (vactive % slice_height == 0)
++				return slice_height;
++	}
++
+ 	for (slice_height = 108; slice_height <= vactive; slice_height += 2)
+ 		if (vactive % slice_height == 0)
+ 			return slice_height;
+@@ -2020,7 +2039,7 @@ static int intel_dp_dsc_compute_params(const struct intel_connector *connector,
+ 	vdsc_cfg->rc_model_size = DSC_RC_MODEL_SIZE_CONST;
+ 	vdsc_cfg->pic_height = crtc_state->hw.adjusted_mode.crtc_vdisplay;
+ 
+-	vdsc_cfg->slice_height = intel_dp_get_slice_height(vdsc_cfg->pic_height);
++	vdsc_cfg->slice_height = intel_dp_get_slice_height(connector, vdsc_cfg->pic_height);
+ 
+ 	ret = intel_dsc_compute_params(crtc_state);
+ 	if (ret)
 -- 
 2.56.1
 
