@@ -1,64 +1,49 @@
-From: =?utf-8?q?Petr_Mr=C3=A1zek?= <peterix@gmail.com>
-Date: Thu, 17 Dec 2026 03:35:27 +0100
-Subject: [PATCH] ALSA: usb-audio: Add skip_iface_setup quirk for Steinberg
- UR44
-MIME-Version: 1.0
+From: Bin Luo <luob87709@gmail.com>
+To: "James E.J. Bottomley" <James.Bottomley@HansenPartnership.com>, 
+ "Martin K. Petersen" <mkp@kernel.org>
+Cc: Bart Van Assche <bvanassche@acm.org>, 
+ Douglas Gilbert <dgilbert@interlog.com>, linux-scsi@vger.kernel.org, 
+ linux-kernel@vger.kernel.org, stable@vger.kernel.org
+Subject: [PATCH v2 0/2] scsi: scsi_debug: Fix debugfs fail_reset UAF and
+ missing .owner
+Date: Thu, 17 Dec 2026 11:37:47 +0800
+Message-ID: <20261217033747.496-1-luob87709@gmail.com>
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 8bit
-Message-Id: <20261217-ur44-skip-iface-setup-v1-1-a7c71b9972c8@gmail.com>
-X-B4-Tracking: v=1; b=H4sIAAAAAAAC/yXMQQqDMBBA0avIrDuQjKmKVyld2HSio2BDxpSCe
- PemdvkW/++gnIQV+mqHxG9Rea0F9lKBn4Z1ZJRnMZChxpJtMSfnUBeJKGHwjMpbjlib7lpTcKY
- NBKWNiYN8zu/t/rfmx8x++83gOL5uwVwleQAAAA==
-X-Change-ID: 20261217-ur44-skip-iface-setup-308532f407f2
-To: Jaroslav Kysela <perex@perex.cz>, Takashi Iwai <tiwai@suse.com>
-Cc: linux-sound@vger.kernel.org, 
- =?utf-8?q?Petr_Mr=C3=A1zek?= <peterix@gmail.com>
-X-Mailer: b4 0.15.2
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1797474936; l=1370;
- i=peterix@gmail.com; s=20261217; h=from:subject:message-id;
- bh=LxUOWRA1F/uTQO+f2hCRUKxqfYe5qix5X64DlkbuiUk=;
- b=J1ftYD25ig3gPb3+8z9tYWBR5Vf+xcqrjRjybQ1gmYVU9trllK52wq/vskRjCFR/WaYDwhovA
- OJI6fH3J8c+Ca+tQLqyM24jDdvkoOfzHp90KZRmMy19haDVswKqzrDf
-X-Developer-Key: i=peterix@gmail.com; a=ed25519;
- pk=nRUOushjCpAXXE75SNKNYvp9AEEWNVMEz8qDyfNbi0U=
-X-Endpoint-Received: by B4 Relay for peterix@gmail.com/20261217 with auth_id=1904
+MIME-Version: 1.0
+X-Mailer: b4 0.16.0
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1797478667; l=971;
+ i=luob87709@gmail.com; h=from:subject:message-id;
+ bh=2rxC+WSE6r65kef3dlp2nBqmqJUud9PiqdYaKSdXBjs=;
+ b=ty94t/6GxRj4/p1H0dRhQrFTo5InxeYBDJBFz98UPPKSLb+wcg36DpRA4v0auvvmX4EmVXv86
+ 8ukC37ZkoLrBRQ2L3A6lBM0ElhuIY8NpLpp2qDgUW51zGqTJOEJTQnY
+X-Developer-Key: i=luob87709@gmail.com; a=ed25519;
+ pk=qac/JyfPpjPD91IsbcZY5AvHG2LdM5meIPeVzh4kuN0=
+X-Endpoint-Received: by B4 Relay for luob87709@gmail.com/default with auth_id=1739
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-During probe, __snd_usb_parse_audio_interface() initializes
-altsetting 3 at 192 kHz. The UR44 firmware disables and resets
-DSP effects whenever the sample rate exceeds 96 kHz.
+This two-patch series fixes debugfs lifetime issues in scsi_debug:
 
-Adding QUIRK_FLAG_SKIP_IFACE_SETUP avoids the probe-time
-192 kHz switch and preserves DSP effects, while playback
-and capture initialize normally at stream-open time.
+- Patch 1 fixes the slab-use-after-free in the target fail_reset debugfs
+  handler by passing targetip directly as inode->i_private and accessing
+  targetip->reset_fail with READ_ONCE()/WRITE_ONCE().
+- Patch 2 sets .owner = THIS_MODULE on sdebug_error_fops,
+  sdebug_corrupt_fops, and sdebug_target_reset_fail_fops.
 
-The device is only affected in its non-CC mode (0499:150e)
-In CC-mode (0499:1704), the issue is not there.
+Changes in v2:
+- Split into a 2-patch series and added Patch 2 to set .owner = THIS_MODULE
+  on the three debugfs file_operations structs, as suggested by Bart Van Assche.
+- Re-tested with W=1, checkpatch --strict, and QEMU KVM (KASAN + PROVE_LOCKING
+  + DEBUG_OBJECTS) regression testing.
 
-Signed-off-by: Petr Mrázek <peterix@gmail.com>
----
- sound/usb/quirks.c | 2 ++
- 1 file changed, 2 insertions(+)
+Bin Luo (2):
+  scsi: scsi_debug: Fix UAF in target fail_reset debugfs
+  scsi: scsi_debug: Set .owner = THIS_MODULE on debugfs file_operations
 
-diff --git a/sound/usb/quirks.c b/sound/usb/quirks.c
-index af0b18897..c6dbe5457 100644
---- a/sound/usb/quirks.c
-+++ b/sound/usb/quirks.c
-@@ -2576,6 +2576,8 @@ static const struct usb_audio_quirk_flags_table quirk_flags_table[] = {
- 		   QUIRK_FLAG_GENERIC_IMPLICIT_FB),
- 	DEVICE_FLG(0x0499, 0x1509, /* Steinberg UR22 */
- 		   QUIRK_FLAG_GENERIC_IMPLICIT_FB),
-+	DEVICE_FLG(0x0499, 0x150e, /* Steinberg UR44 */
-+		   QUIRK_FLAG_SKIP_IFACE_SETUP),
- 	DEVICE_FLG(0x0499, 0x1516, /* Yamaha ZG02 */
- 		   QUIRK_FLAG_GENERIC_IMPLICIT_FB),
- 	DEVICE_FLG(0x0499, 0x1764, /* Yamaha MODX M, 5 stereo, MIDI 2.0 */
+ drivers/scsi/scsi_debug.c | 33 ++++++++++++++++-----------------
+ 1 file changed, 16 insertions(+), 17 deletions(-)
 
----
-base-commit: 5147b49e583a1bf9e37ced3b9f97d51a9b5c4282
-change-id: 20261217-ur44-skip-iface-setup-308532f407f2
+-- 
+2.43.0
 
-Best regards,
---  
-Petr Mrázek <peterix@gmail.com>
 
