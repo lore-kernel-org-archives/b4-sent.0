@@ -1,85 +1,63 @@
-From: Thomas Breitner <mail@thms.de>
-Date: Thu, 17 Dec 2026 22:47:21 +0100
-Subject: [PATCH net-next] r8152: Add MAC passthrough support for RTL8156
- behind Lenovo hubs
+From: David Heidelberg <david@ixit.cz>
+Subject: [PATCH RESEND v3 0/2] ccsify imx355 and imx258
+Date: Thu, 17 Dec 2026 23:40:29 +0100
+Message-Id: <20261217-imx355-ccsify-v3-0-b622a513b5c1@ixit.cz>
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261217-r8152-rtl8156-macpassthru-v1-1-91a888678c7e@thms.de>
-X-B4-Tracking: v=1; b=H4sIAAAAAAAC/yWMQQrCMBBFr1Jm7YBJSCpeRVzEdGIjGsvMtBRK7
- 27U1efxeW8DIS4kcO42YFqKlHdtYA4dpDHWO2EZGoM92mCs8cgn4y2yPtsGfMU0RREdecbeDS7
- H3PvgMjR/Yspl/bUvUEmx0qpw/T8y3x6U9JuGff8Aw3jMZ4cAAAA=
-X-Change-ID: 20261215-r8152-rtl8156-macpassthru-73d3faf7563f
-To: Andrew Lunn <andrew+netdev@lunn.ch>, 
- "David S. Miller" <davem@davemloft.net>, Eric Dumazet <edumazet@kernel.org>, 
- Jakub Kicinski <kuba@kernel.org>, Paolo Abeni <pabeni@redhat.com>
-Cc: Hayes Wang <hayeswang@realtek.com>, 
- Chih Kai Hsu <hsu.chih.kai@realtek.com>, 
- Birger Koblitz <mail@birger-koblitz.de>, linux-usb@vger.kernel.org, 
- netdev@vger.kernel.org, Thomas Breitner <mail@thms.de>
+To: Sakari Ailus <sakari.ailus@linux.intel.com>, 
+ Dave Stevenson <dave.stevenson@raspberrypi.com>, 
+ Mauro Carvalho Chehab <mchehab@kernel.org>
+Cc: Jai Luthra <jai.luthra@ideasonboard.com>, linux-media@vger.kernel.org, 
+ linux-kernel@vger.kernel.org, David Heidelberg <david@ixit.cz>
 X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1797544058; l=2233;
- i=mail@thms.de; s=20261217; h=from:subject:message-id;
- bh=SUJl94bcfduqYQarC6PkvP+jsC3398vynaDVwlDn2r8=;
- b=bxbpohyzM6BM3U9yw0zlnmQyKbMDROfrR3ZSG3CMBkJz1cvsfKniOXBGgMRLCCXYzGrVpPoRE
- CBPJRPrYOB8CYEjcflWMudScsw5gQLILKLE1CJbGKC4At7zahCLRM8x
-X-Developer-Key: i=mail@thms.de; a=ed25519;
- pk=hGg8H6ZWXKKuBX+x0iKsdlGJrd59qzgOMbuffAnV800=
-X-Endpoint-Received: by B4 Relay for mail@thms.de/20261217 with auth_id=1916
+X-Developer-Signature: v=1; a=openpgp-sha256; l=966; i=david@ixit.cz;
+ h=from:subject:message-id; bh=euxbKYk+nBnHPC0CiSxjippgMA8R4qOkrRMHD+ffXks=;
+ b=owEBbQKS/ZANAwAIAWACP8TTSSByAcsmYgBrJGTsJWrvkuOVVfjgUECw6NkYbelHjfP1CREEm
+ 657xKeXy6eJAjMEAAEIAB0WIQTXegnP7twrvVOnBHRgAj/E00kgcgUCayRk7AAKCRBgAj/E00kg
+ cnOrD/9dn0duqcfzIVMh0fRNSScAOwwzM4/ksuPRmmwjBs6CLfLdA8H8Vc2bvr7L7ZM/1CsYkuM
+ KrmeRr15mXe/1VdnSUkUsSK+m2M3z/efYkFR6p72Rch36Annshfy0pfnbxFru08/FYVHq7ptqgK
+ gP5jx1Q+FPSn0qAgV4HYVUAHMJM6DcueNjJZzFHEp8W+TwMsKmePl3VnyxhOOF1cUk8j4KIG5ef
+ dwVEmYUDU/tq37RjSaV3Bl6ku3k6QL9bP13igFqa2zWlfAotBTQtygNxCY+udOCup/Ip0MTmSKL
+ jSDF4wxo9RUZTKpQzDCyqJdtGmvLoU8/l1GSWcRUZdHErXXo7gW8pFZg6x1nN2Lx7uhr0ANphQ7
+ rWIKBG37Ja8SyBPXcpEi0xfZWC8nf859wRWxQI8RYl3+LFTGY0h1v2GaYl9AF4jmkgtEmoAo6YK
+ TsxZahxPQG0Nka3WJ24eURWN9xseyL+Zyk9R+xdEjS6RtHeENnlxAs0dMaNx7IOA7q6d388VX+Z
+ GOkQEKq9pKOLQ5lF7QdrOTwmF+fATmXQvhHddEbi/tNfwL7ZuC/L6BT/SKdAoB3KzBXmj6pKhbB
+ rWy00BvY2JD8GrJ0edumyMhm/bpixjdzrbNeHhqWwxTB6XDbmjrwgfHv0AQX6iSfTdCpghEVDbq
+ gQyVHwoGCprCRHw==
+X-Developer-Key: i=david@ixit.cz; a=openpgp;
+ fpr=D77A09CFEEDC2BBD53A7047460023FC4D3492072
+X-Endpoint-Received: by B4 Relay for david@ixit.cz/default with auth_id=355
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-The Lenovo ThinkVision P32UD-40 monitor has a built-in dock with a
-Realtek RTL8156B Ethernet controller (0bda:8156) behind a Lenovo USB
-hub (17ef:10ec). MAC address passthrough does not work with it: the
-port keeps its own MAC address instead of using the laptop's address
-from ACPI (\MACA), even with MAC address passthrough enabled in
-BIOS/UEFI.
+Makes grepping easy. Makes stuff more unified and deduplicated.
 
-For Realtek devices behind a Lenovo hub,
-rtl8152_supports_lenovo_macpassthru() currently only matches product ID
-0x8153. This check was added in commit f01cdcf891a5 ("net: usb: r8152:
-Add in new Devices that are supported for Mac-Passthru").
-
-Add product ID 0x8156 to rtl8152_supports_lenovo_macpassthru() to
-extend the existing Lenovo MAC passthrough check to RTL8156 devices.
-As with 0x8153, this also affects standalone RTL8156 USB adapters
-plugged into a Lenovo hub: they then use the laptop's MAC address
-instead of their own.
-
-Observed in daily use after replacing a ThinkVision P32P-30 with the
-P32UD-40. Tested on a ThinkPad X1 Carbon Gen 14 with the P32UD-40 using
-the net-next r8152 driver (2026-12-17) built against a 7.4-rc6 kernel:
-passthrough works on driver load, after replugging the dock, and across
-suspend and resume. With the 7.4-rc6 driver and the same change, it
-also works across a reboot.
-
-AI (Claude, Gemini) assisted in locating the missing ID, drafting the
-change and this commit message, and preparing the test build. I
-reviewed the code and commit message and performed all hardware tests.
-
-Signed-off-by: Thomas Breitner <mail@thms.de>
+Signed-off-by: David Heidelberg <david@ixit.cz>
 ---
- drivers/net/usb/r8152.c | 1 +
- 1 file changed, 1 insertion(+)
+Changes in v3:
+- Use the ccs regs on imx258 too.
+- Rebase on top of next-20261105.
+- Link to v2: https://patch.msgid.link/20260827-imx355-ccsify-v2-1-3a97bc708315@ixit.cz
 
-diff --git a/drivers/net/usb/r8152.c b/drivers/net/usb/r8152.c
-index b9817055f450..2e1f86f87b3f 100644
---- a/drivers/net/usb/r8152.c
-+++ b/drivers/net/usb/r8152.c
-@@ -10105,6 +10105,7 @@ static bool rtl8152_supports_lenovo_macpassthru(struct usb_device *udev)
- 	} else if (vendor_id == VENDOR_ID_REALTEK && parent_vendor_id == VENDOR_ID_LENOVO) {
- 		switch (product_id) {
- 		case 0x8153:
-+		case 0x8156:
- 			return 1;
- 		}
- 	}
+Changes in v2:
+- Replaced all occurences with CCS ones.
+- Link to v1: https://patch.msgid.link/20260819-imx355-ccsify-v1-1-0b6cef77e340@ixit.cz
 
 ---
-base-commit: 06497eda6e95608178ea0fa6a64214e4936ebee2
-change-id: 20261215-r8152-rtl8156-macpassthru-73d3faf7563f
+David Heidelberg (2):
+      media: imx355: Reuse existing CCS defines
+      media: imx258: Reuse existing CCS defines
+
+ drivers/media/i2c/imx258.c | 218 +++++++++++++++++++--------------------------
+ drivers/media/i2c/imx355.c |  84 ++++++-----------
+ 2 files changed, 115 insertions(+), 187 deletions(-)
+---
+base-commit: ddfe51b0a0f5dc9e415cc2c8ad8db17532dd426b
+change-id: 20260819-imx355-ccsify-856c850575f1
 
 Best regards,
---  
-Thomas Breitner <mail@thms.de>
+--
+David Heidelberg <david@ixit.cz>
+-- 
+David Heidelberg <david@ixit.cz>
 
