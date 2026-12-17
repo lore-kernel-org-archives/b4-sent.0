@@ -1,166 +1,152 @@
 From: Eric Davis <eric.davis@broadcom.com>
-Date: Thu, 17 Dec 2026 10:49:09 -0800
-Subject: [PATCH rdma-next v4 11/14] RDMA/core: queue pair attributes for
- unconnected transports
+Date: Thu, 17 Dec 2026 10:49:10 -0800
+Subject: [PATCH rdma-next v4 12/14] RDMA/core: extended memory registration
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261217-uet-ib-core-v4-11-e4e3e9075b44@broadcom.com>
+Message-Id: <20261217-uet-ib-core-v4-12-e4e3e9075b44@broadcom.com>
 References: <20261217-uet-ib-core-v4-0-e4e3e9075b44@broadcom.com>
 In-Reply-To: <20261217-uet-ib-core-v4-0-e4e3e9075b44@broadcom.com>
 To: Jason Gunthorpe <jgg@ziepe.ca>, Leon Romanovsky <leon@kernel.org>
 Cc: Michael Margolin <mrgolin@amazon.com>, linux-rdma@vger.kernel.org, 
  linux-kernel@vger.kernel.org, Eric Davis <eric.davis@broadcom.com>
 X-Mailer: b4 0.15.2
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1797533358; l=13917;
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1797533358; l=15438;
  i=eric.davis@broadcom.com; s=20261014; h=from:subject:message-id;
- bh=/B2o+pAfTNmGa7v5vMQK7Si0PteLKctKhdU2UB6hi1Q=;
- b=rHokN4Bb5dS/2U/9Dj400/TFwfv/BuBfoS3286BU7G8nIPAkF4AWgwDuVCWX7VmDeh35NshSl
- 0ZIjgyiuq9bCWjzrmsd/JUNqaYhDGo2bODS0Po1XHJI+OQuyrRpTo2Z
+ bh=7lUXPMUjXPJRg/EQvCMQ+B9d6GHrNbcsJwV+1hqnbz4=;
+ b=5PLzHn5qrN+flwCJFpkSPdJcOTuA24OqG6fzMJsCLxnhz43dTW3X8bkhfmOGvPnAXVynk4BI8
+ sftehvYJcr+CnZf8mjV6wxNmXFjtmtC0tyFzCe1/Ir757150JWbX70y
 X-Developer-Key: i=eric.davis@broadcom.com; a=ed25519;
  pk=uy3oCTOYBipIPjryXGMynBmtPvbO6qN2FOrduzpiI4A=
 X-Endpoint-Received: by B4 Relay for eric.davis@broadcom.com/20261014 with auth_id=1186
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-A queue pair on an unconnected transport is created with more than the
-connected attributes. A job key authorizing it to act within a job, the
-initiator identity it sends under, and the ordering guarantees the caller
-wants it to keep.
+Memory registration for an unconnected transport may take more than an
+address and an access mask. A job to bind the region to, a key the caller
+chose, or a region carved out of another. None of it fits the write()
+command, so add a device method that takes the wider set of attributes
+and reach it when the ioctl carries any of these new fields.
 
-A create that doesn't select an immediate data mode gets the one
-consuming a posted receive if the device reports it, else the one it
-reports, so a queue pair has at most one. Asking for the posted receive
-mode by setting neither flag reaches the driver as IMM_DATA_RQ.
+A region bound to a job holds a reference to its job key until it is
+deregistered.
 
-The QP holds a reference to its job key for as long as it lives, so the
-job cannot go away underneath it.
+Core now records a region's address and length on the ioctl paths as the
+write() command does, so QUERY_MR reports them for every driver and a
+derived region can be checked against its parent. Keys wider than 32
+bits are returned by the following patch.
 
 Signed-off-by: Eric Davis <eric.davis@broadcom.com>
 ---
- drivers/infiniband/core/uverbs_std_types_qp.c | 191 ++++++++++++++++++++++++++
- drivers/infiniband/core/verbs.c               |   5 +
- include/rdma/ib_verbs.h                       |  21 +++
- include/uapi/rdma/ib_user_ioctl_cmds.h        |   3 +
- include/uapi/rdma/ib_user_ioctl_verbs.h       |   5 +-
- 5 files changed, 224 insertions(+), 1 deletion(-)
+ drivers/infiniband/core/device.c              |   1 +
+ drivers/infiniband/core/uverbs_cmd.c          |   6 +-
+ drivers/infiniband/core/uverbs_std_types_mr.c | 191 +++++++++++++++++++++++++-
+ drivers/infiniband/core/verbs.c               |   6 +
+ include/rdma/ib_verbs.h                       |  36 +++++
+ include/uapi/rdma/ib_user_ioctl_cmds.h        |   5 +
+ include/uapi/rdma/ib_user_ioctl_verbs.h       |  10 ++
+ 7 files changed, 250 insertions(+), 5 deletions(-)
 
-diff --git a/drivers/infiniband/core/uverbs_std_types_qp.c b/drivers/infiniband/core/uverbs_std_types_qp.c
-index 17c082828b69..de1b56e7de0f 100644
---- a/drivers/infiniband/core/uverbs_std_types_qp.c
-+++ b/drivers/infiniband/core/uverbs_std_types_qp.c
-@@ -79,6 +79,175 @@ static void set_caps(struct ib_qp_init_attr *attr,
+diff --git a/drivers/infiniband/core/device.c b/drivers/infiniband/core/device.c
+index 7eb252098ad1..3569a8e4eb60 100644
+--- a/drivers/infiniband/core/device.c
++++ b/drivers/infiniband/core/device.c
+@@ -3037,6 +3037,7 @@ void ib_set_device_ops(struct ib_device *dev, const struct ib_device_ops *ops)
+ 	SET_DEVICE_OP(dev_ops, reg_dm_mr);
+ 	SET_DEVICE_OP(dev_ops, reg_user_mr);
+ 	SET_DEVICE_OP(dev_ops, reg_user_mr_dmabuf);
++	SET_DEVICE_OP(dev_ops, reg_user_mr_ex);
+ 	SET_DEVICE_OP(dev_ops, req_notify_cq);
+ 	SET_DEVICE_OP(dev_ops, rereg_user_mr);
+ 	SET_DEVICE_OP(dev_ops, resize_user_cq);
+diff --git a/drivers/infiniband/core/uverbs_cmd.c b/drivers/infiniband/core/uverbs_cmd.c
+index 09d421309bf1..8d2cae3ece4d 100644
+--- a/drivers/infiniband/core/uverbs_cmd.c
++++ b/drivers/infiniband/core/uverbs_cmd.c
+@@ -795,7 +795,11 @@ static int ib_uverbs_rereg_mr(struct uverbs_attr_bundle *attrs)
+ 
+ 	mr = uobj->object;
+ 
+-	if (mr->dm) {
++	/* A region bound to a job or to another region can't be re-registered,
++	 * so those bindings can't be lost or bypassed. Userspace deregisters
++	 * it and registers it again instead.
++	 */
++	if (mr->dm || mr->jkey || mr->parent || atomic_read(&mr->usecnt)) {
+ 		ret = -EINVAL;
+ 		goto put_uobjs;
  	}
+diff --git a/drivers/infiniband/core/uverbs_std_types_mr.c b/drivers/infiniband/core/uverbs_std_types_mr.c
+index ce6c9aaea95d..265e74dc4d28 100644
+--- a/drivers/infiniband/core/uverbs_std_types_mr.c
++++ b/drivers/infiniband/core/uverbs_std_types_mr.c
+@@ -40,8 +40,13 @@ static int uverbs_free_mr(struct ib_uobject *uobject,
+ 			  enum rdma_remove_reason why,
+ 			  struct uverbs_attr_bundle *attrs)
+ {
+-	return ib_dereg_mr_user((struct ib_mr *)uobject->object,
+-				&attrs->driver_udata);
++	struct ib_mr *mr = uobject->object;
++
++	/* regions derived from this one still use it */
++	if (atomic_read(&mr->usecnt))
++		return -EBUSY;
++
++	return ib_dereg_mr_user(mr, &attrs->driver_udata);
  }
  
-+/* A QP may relax what its type guarantees on this device, but not ask for
-+ * more than the device advertises for it.
-+ */
-+static int create_qp_semantics_check(struct ib_device *device,
-+				     enum ib_qp_type qp_type,
-+				     const struct ib_qp_semantics *req)
+ static int UVERBS_HANDLER(UVERBS_METHOD_ADVISE_MR)(
+@@ -246,6 +251,11 @@ static int UVERBS_HANDLER(UVERBS_METHOD_REG_DMABUF_MR)(
+ 	mr->device = pd->device;
+ 	mr->pd = pd;
+ 	mr->type = IB_MR_TYPE_USER;
++	/* as the write() command does, and a derived region is checked
++	 * against them
++	 */
++	mr->iova = iova;
++	mr->length = length;
+ 	mr->uobject = uobj;
+ 	atomic_inc(&pd->usecnt);
+ 
+@@ -266,6 +276,119 @@ static int UVERBS_HANDLER(UVERBS_METHOD_REG_DMABUF_MR)(
+ 	return ret;
+ }
+ 
++/* Attributes that an extended MR registration uses. */
++static const u16 reg_mr_ext_attrs[] = {
++	UVERBS_ATTR_REG_MR_FLAGS,
++	UVERBS_ATTR_REG_MR_JKEY_HANDLE,
++	UVERBS_ATTR_REG_MR_PARENT_MR_HANDLE,
++	UVERBS_ATTR_REG_MR_DERIVE_CNT,
++	UVERBS_ATTR_REG_MR_REQ_RKEY64,
++};
++
++static bool reg_mr_has_ext_attrs(struct uverbs_attr_bundle *attrs)
 +{
-+	struct ib_qp_semantics adv = {}, eff;
-+	u32 m = req->comp_mask;
++	unsigned int i;
++
++	for (i = 0; i < ARRAY_SIZE(reg_mr_ext_attrs); i++)
++		if (uverbs_attr_is_valid(attrs, reg_mr_ext_attrs[i]))
++			return true;
++
++	return false;
++}
++
++static int reg_mr_ex_attr(struct uverbs_attr_bundle *attrs, struct ib_pd *pd,
++			  struct ib_mr_ex_attr *ex)
++{
++	u64 caps = pd->device->attrs.device_cap_flags;
 +	int ret;
 +
-+	if (!device->ops.query_qp_semantics)
-+		return -EOPNOTSUPP;
-+
-+	ret = device->ops.query_qp_semantics(device, qp_type, &adv);
++	ret = uverbs_get_flags32(&ex->flags, attrs, UVERBS_ATTR_REG_MR_FLAGS,
++				 (IB_UVERBS_REG_MR_USER_RKEY |
++				  IB_UVERBS_REG_MR_IDEMPOTENT_SAFE));
 +	if (ret)
 +		return ret;
 +
-+	/* check against what the query reports */
-+	qp_semantics_reported(&adv);
++	if (uverbs_attr_is_valid(attrs, UVERBS_ATTR_REG_MR_JKEY_HANDLE)) {
++		struct ib_jkey *jkey = uverbs_attr_get_obj(
++			attrs, UVERBS_ATTR_REG_MR_JKEY_HANDLE);
 +
-+	if (m & ~adv.comp_mask)
-+		return -EINVAL;
-+
-+	if (((m & IB_UVERBS_QP_SEMANTICS_MASK_MSG_ORDER) &&
-+	     (req->msg_order & ~adv.msg_order)) ||
-+	    ((m & IB_UVERBS_QP_SEMANTICS_MASK_RAW) &&
-+	     req->max_rdma_raw_size > adv.max_rdma_raw_size) ||
-+	    ((m & IB_UVERBS_QP_SEMANTICS_MASK_WAR) &&
-+	     req->max_rdma_war_size > adv.max_rdma_war_size) ||
-+	    ((m & IB_UVERBS_QP_SEMANTICS_MASK_WAW) &&
-+	     req->max_rdma_waw_size > adv.max_rdma_waw_size) ||
-+	    ((m & IB_UVERBS_QP_SEMANTICS_MASK_PDU) &&
-+	     req->max_pdu > adv.max_pdu) ||
-+	    ((m & IB_UVERBS_QP_SEMANTICS_MASK_IMM) &&
-+	     req->imm_data_size > adv.imm_data_size) ||
-+	    ((m & IB_UVERBS_QP_SEMANTICS_MASK_USAGE) &&
-+	     (req->usage_flags & ~adv.usage_flags)))
-+		return -EINVAL;
-+
-+	/* Selecting neither immediate data mode asks for the one consuming a
-+	 * posted receive, which the device has to report. A create that
-+	 * doesn't select usage_flags gets that mode if the device reports it,
-+	 * else the one it reports.
-+	 */
-+	if ((m & IB_UVERBS_QP_SEMANTICS_MASK_USAGE) && !req->usage_flags &&
-+	    !(adv.usage_flags & IB_UVERBS_QP_USAGE_IMM_DATA_RQ))
-+		return -EINVAL;
-+
-+	/* The driver keeps its advertised value for an ordering field not
-+	 * selected, so check the ordering the QP ends up with: none whose
-+	 * data-ordering size is 0.
-+	 */
-+	eff = adv;
-+	if (m & IB_UVERBS_QP_SEMANTICS_MASK_MSG_ORDER)
-+		eff.msg_order = req->msg_order;
-+	if (m & IB_UVERBS_QP_SEMANTICS_MASK_RAW)
-+		eff.max_rdma_raw_size = req->max_rdma_raw_size;
-+	if (m & IB_UVERBS_QP_SEMANTICS_MASK_WAR)
-+		eff.max_rdma_war_size = req->max_rdma_war_size;
-+	if (m & IB_UVERBS_QP_SEMANTICS_MASK_WAW)
-+		eff.max_rdma_waw_size = req->max_rdma_waw_size;
-+
-+	if ((!eff.max_rdma_raw_size && (eff.msg_order & QP_ORDER_RAW_SIZED)) ||
-+	    (!eff.max_rdma_war_size && (eff.msg_order & QP_ORDER_WAR_SIZED)) ||
-+	    (!eff.max_rdma_waw_size && (eff.msg_order & QP_ORDER_WAW_SIZED)))
-+		return -EINVAL;
-+
-+	return 0;
-+}
-+
-+/* Process the optional creation attributes. A job to act within, a source
-+ * identity, a set of ordering guarantees to ask for. They belong to a
-+ * reliable unconnected QP. A requested QP number is validated by the
-+ * driver.
-+ */
-+static int create_qp_opt_attrs(struct uverbs_attr_bundle *attrs,
-+			       struct ib_device *device, struct ib_pd *pd,
-+			       struct ib_qp_init_attr *attr,
-+			       struct ib_qp_semantics *sem)
-+{
-+	struct ib_uverbs_qp_semantics usem = {};
-+	struct ib_jkey *jkey;
-+	bool has_semantics;
-+	u32 m;
-+	int ret;
-+
-+	has_semantics = uverbs_attr_is_valid(attrs,
-+					     UVERBS_ATTR_CREATE_QP_SEMANTICS);
-+
-+	if (attr->qp_type != IB_QPT_RU) {
-+		if (has_semantics ||
-+		    uverbs_attr_is_valid(attrs, UVERBS_ATTR_CREATE_QP_SRC_ID) ||
-+		    uverbs_attr_is_valid(attrs, UVERBS_ATTR_CREATE_QP_JOB_KEY))
-+			return -EOPNOTSUPP;
-+
-+		return 0;
-+	}
-+
-+	if (uverbs_attr_is_valid(attrs, UVERBS_ATTR_CREATE_QP_SRC_ID)) {
-+		ret = uverbs_copy_from(&attr->src_id, attrs,
-+				       UVERBS_ATTR_CREATE_QP_SRC_ID);
-+		if (ret)
-+			return ret;
-+	}
-+
-+	if (uverbs_attr_is_valid(attrs, UVERBS_ATTR_CREATE_QP_JOB_KEY)) {
-+		jkey = uverbs_attr_get_obj(attrs,
-+					   UVERBS_ATTR_CREATE_QP_JOB_KEY);
 +		if (IS_ERR(jkey))
 +			return PTR_ERR(jkey);
 +
@@ -168,230 +154,324 @@ index 17c082828b69..de1b56e7de0f 100644
 +		if (jkey->pd != pd)
 +			return -EINVAL;
 +
-+		attr->jkey = jkey;
++		if (!(caps & (IB_DEVICE_MR_JOB_RESTRICTED |
++			      IB_DEVICE_MR_QP_JOB_RESTRICTED)))
++			return -EOPNOTSUPP;
++
++		ex->jkey = jkey;
 +	}
 +
-+	if (has_semantics) {
-+		ret = uverbs_copy_from_or_zero(&usem, attrs,
-+					       UVERBS_ATTR_CREATE_QP_SEMANTICS);
-+		if (ret)
-+			return ret;
++	/* a region carved out of another, execute the range check */
++	if (uverbs_attr_is_valid(attrs, UVERBS_ATTR_REG_MR_PARENT_MR_HANDLE)) {
++		struct ib_mr *parent = uverbs_attr_get_obj(
++			attrs, UVERBS_ATTR_REG_MR_PARENT_MR_HANDLE);
 +
-+		m = usem.comp_mask;
-+		if ((m & ~QP_SEMANTICS_MASK_ALL) ||
-+		    ((m & IB_UVERBS_QP_SEMANTICS_MASK_MSG_ORDER) &&
-+		     (usem.msg_order & ~QP_ORDER_ALL)) ||
-+		    ((m & IB_UVERBS_QP_SEMANTICS_MASK_USAGE) &&
-+		     ((usem.usage_flags & ~QP_USAGE_ALL) ||
-+		      /* at most one immediate data mode */
-+		      (usem.usage_flags & QP_USAGE_IMM_MODES) ==
-+		      QP_USAGE_IMM_MODES)) ||
-+		    memchr_inv(usem.reserved, 0, sizeof(usem.reserved)))
++		if (IS_ERR(parent))
++			return PTR_ERR(parent);
++
++		if (parent->pd != pd || parent->type != IB_MR_TYPE_USER)
 +			return -EINVAL;
 +
-+		/* only the fields comp_mask selects reach the driver */
-+		sem->comp_mask = m;
-+		if (m & IB_UVERBS_QP_SEMANTICS_MASK_MSG_ORDER)
-+			sem->msg_order = qp_order_expand(usem.msg_order);
-+		if (m & IB_UVERBS_QP_SEMANTICS_MASK_RAW)
-+			sem->max_rdma_raw_size = usem.max_rdma_raw_size;
-+		if (m & IB_UVERBS_QP_SEMANTICS_MASK_WAR)
-+			sem->max_rdma_war_size = usem.max_rdma_war_size;
-+		if (m & IB_UVERBS_QP_SEMANTICS_MASK_WAW)
-+			sem->max_rdma_waw_size = usem.max_rdma_waw_size;
-+		if (m & IB_UVERBS_QP_SEMANTICS_MASK_PDU)
-+			sem->max_pdu = usem.max_pdu;
-+		if (m & IB_UVERBS_QP_SEMANTICS_MASK_USAGE)
-+			sem->usage_flags = usem.usage_flags;
-+		if (m & IB_UVERBS_QP_SEMANTICS_MASK_IMM)
-+			sem->imm_data_size = usem.imm_data_size;
++		/* a window stays within its parent's job */
++		if (parent->jkey &&
++		    (!ex->jkey || ex->jkey->job != parent->jkey->job))
++			return -EINVAL;
 +
-+		ret = create_qp_semantics_check(device, attr->qp_type, sem);
++		if ((ex->iova < parent->iova) ||
++		    (ex->length > parent->length) ||
++		    ((ex->iova - parent->iova) >
++		     (parent->length - ex->length)))
++			return -EINVAL;
++
++		ex->parent_mr = parent;
++	}
++
++	if (uverbs_attr_is_valid(attrs, UVERBS_ATTR_REG_MR_DERIVE_CNT)) {
++		ret = uverbs_copy_from(&ex->derive_cnt, attrs,
++				       UVERBS_ATTR_REG_MR_DERIVE_CNT);
++		if (ret)
++			return ret;
++	}
++
++	if (ex->flags & IB_UVERBS_REG_MR_USER_RKEY) {
++		if (!(caps & IB_DEVICE_USER_RKEY))
++			return -EOPNOTSUPP;
++
++		ret = uverbs_copy_from(&ex->req_rkey64, attrs,
++				       UVERBS_ATTR_REG_MR_REQ_RKEY64);
 +		if (ret)
 +			return ret;
 +
-+		/* the posted receive mode reaches the driver as its flag */
-+		if ((m & IB_UVERBS_QP_SEMANTICS_MASK_USAGE) &&
-+		    !(sem->usage_flags & QP_USAGE_IMM_MODES))
-+			sem->usage_flags |= IB_UVERBS_QP_USAGE_IMM_DATA_RQ;
++		/* zero names no key, so it can't be one */
++		if (!ex->req_rkey64)
++			return -EINVAL;
 +
-+		attr->qp_semantics = sem;
++		if (ex->req_rkey64 > U32_MAX && !(caps & IB_DEVICE_KEY64))
++			return -EOPNOTSUPP;
++	} else if (uverbs_attr_is_valid(attrs,
++					UVERBS_ATTR_REG_MR_REQ_RKEY64)) {
++		/* a key with no flag to say it is the caller's */
++		return -EINVAL;
 +	}
++
++	/* Idempotent-safe is a property of the key so it can only be asked
++	 * for on a key the caller chose.
++	 */
++	if ((ex->flags & IB_UVERBS_REG_MR_IDEMPOTENT_SAFE) &&
++	    !(ex->flags & IB_UVERBS_REG_MR_USER_RKEY))
++		return -EINVAL;
 +
 +	return 0;
 +}
 +
- /* The attributes the QP would be modified with via modify_qp calls. Used for
-  * implementations that support having QPs be in RTS immediately after QP
-  * creation. These attributes arrive in the same format the modify command
-@@ -144,6 +313,7 @@ static int UVERBS_HANDLER(UVERBS_METHOD_QP_CREATE)(
- 	struct ib_qp_init_attr attr = {};
- 	struct ib_qp_attr qp_attr = {};
- 	u32 qp_attr_mask;
-+	struct ib_qp_semantics qp_semantics = {};
- 	struct ib_uverbs_qp_cap cap = {};
- 	struct ib_rwq_ind_table *rwq_ind_tbl = NULL;
- 	struct ib_qp *qp;
-@@ -198,6 +368,7 @@ static int UVERBS_HANDLER(UVERBS_METHOD_QP_CREATE)(
- 	case IB_UVERBS_QPT_UC:
- 	case IB_UVERBS_QPT_UD:
- 	case IB_UVERBS_QPT_XRC_INI:
-+	case IB_UVERBS_QPT_RU:
- 	case IB_UVERBS_QPT_DRIVER:
- 		if (uverbs_attr_is_valid(attrs,
- 					 UVERBS_ATTR_CREATE_QP_XRCD_HANDLE) ||
-@@ -249,6 +420,11 @@ static int UVERBS_HANDLER(UVERBS_METHOD_QP_CREATE)(
- 		return -EINVAL;
- 	}
+ static int UVERBS_HANDLER(UVERBS_METHOD_REG_MR)(
+ 	struct uverbs_attr_bundle *attrs)
+ {
+@@ -276,10 +399,12 @@ static int UVERBS_HANDLER(UVERBS_METHOD_REG_MR)(
+ 	u32 valid_access_flags = IB_ACCESS_SUPPORTED;
+ 	u64 length, iova, fd_offset = 0, addr = 0;
+ 	struct ib_device *ib_dev = pd->device;
++	struct ib_mr_ex_attr ex = { .fd = -1 };
+ 	struct ib_dmah *dmah = NULL;
+ 	bool has_fd_offset = false;
+ 	bool has_addr = false;
+ 	bool has_fd = false;
++	bool has_ext;
+ 	u32 access_flags;
+ 	struct ib_mr *mr;
+ 	int fd;
+@@ -293,6 +418,10 @@ static int UVERBS_HANDLER(UVERBS_METHOD_REG_MR)(
+ 	if (ret)
+ 		return ret;
  
-+	/* only a device that implements the transport takes an RU QP */
-+	if (attr.qp_type == IB_QPT_RU &&
-+	    !(device->attrs.device_cap_flags & IB_DEVICE_RU))
++	has_ext = reg_mr_has_ext_attrs(attrs);
++	if (has_ext && !ib_dev->ops.reg_user_mr_ex)
 +		return -EOPNOTSUPP;
 +
- 	ret = uverbs_get_flags32(&attr.create_flags, attrs,
- 			 UVERBS_ATTR_CREATE_QP_FLAGS,
- 			 IB_UVERBS_QP_CREATE_BLOCK_MULTICAST_LOOPBACK |
-@@ -272,6 +448,10 @@ static int UVERBS_HANDLER(UVERBS_METHOD_QP_CREATE)(
- 		attr.create_flags |= IB_QP_CREATE_SOURCE_QPN;
+ 	if (uverbs_attr_is_valid(attrs, UVERBS_ATTR_REG_MR_ADDR)) {
+ 		ret = uverbs_copy_from(&addr, attrs,
+ 				       UVERBS_ATTR_REG_MR_ADDR);
+@@ -318,7 +447,8 @@ static int UVERBS_HANDLER(UVERBS_METHOD_REG_MR)(
  	}
  
-+	ret = create_qp_opt_attrs(attrs, device, pd, &attr, &qp_semantics);
-+	if (ret)
-+		return ret;
-+
- 	ret = create_qp_attr_set(attrs, device, &attr, &qp_attr,
- 				 &qp_attr_mask);
+ 	if (has_fd) {
+-		if (!ib_dev->ops.reg_user_mr_dmabuf)
++		/* an extended registration hands the fd to reg_user_mr_ex */
++		if (!has_ext && !ib_dev->ops.reg_user_mr_dmabuf)
+ 			return -EOPNOTSUPP;
+ 
+ 		/* FD requires offset and can't come with addr */
+@@ -358,7 +488,27 @@ static int UVERBS_HANDLER(UVERBS_METHOD_REG_MR)(
  	if (ret)
-@@ -403,6 +583,17 @@ DECLARE_UVERBS_NAMED_METHOD(
- 	UVERBS_ATTR_FLAGS_IN(UVERBS_ATTR_CREATE_QP_FLAGS,
- 			     enum ib_uverbs_qp_create_flags,
- 			     UA_OPTIONAL),
-+	UVERBS_ATTR_PTR_IN(UVERBS_ATTR_CREATE_QP_SRC_ID,
-+			   UVERBS_ATTR_TYPE(u32),
-+			   UA_OPTIONAL),
-+	UVERBS_ATTR_PTR_IN(UVERBS_ATTR_CREATE_QP_SEMANTICS,
-+			   UVERBS_ATTR_STRUCT(struct ib_uverbs_qp_semantics,
-+					      imm_data_size),
-+			   UA_OPTIONAL),
-+	UVERBS_ATTR_IDR(UVERBS_ATTR_CREATE_QP_JOB_KEY,
+ 		return ret;
+ 
+-	if (has_fd)
++	if (has_ext) {
++		ex.addr = addr;
++		ex.length = length;
++		ex.iova = iova;
++		ex.access_flags = access_flags;
++		ex.dmah = dmah;
++		if (has_fd) {
++			/* -1 already names host memory to the driver */
++			if (fd < 0)
++				return -EBADF;
++			ex.fd = fd;
++			ex.fd_offset = fd_offset;
++		}
++
++		ret = reg_mr_ex_attr(attrs, pd, &ex);
++		if (ret)
++			return ret;
++
++		mr = pd->device->ops.reg_user_mr_ex(pd, &ex,
++						    &attrs->driver_udata);
++	} else if (has_fd)
+ 		mr = pd->device->ops.reg_user_mr_dmabuf(pd, fd_offset, length,
+ 							iova, fd, access_flags,
+ 							dmah, attrs);
+@@ -373,12 +523,28 @@ static int UVERBS_HANDLER(UVERBS_METHOD_REG_MR)(
+ 	mr->device = pd->device;
+ 	mr->pd = pd;
+ 	mr->type = IB_MR_TYPE_USER;
++	/* as the write() command does, and a derived region is checked
++	 * against them
++	 */
++	mr->iova = iova;
++	mr->length = length;
+ 	mr->uobject = uobj;
+ 	atomic_inc(&pd->usecnt);
+ 	if (dmah) {
+ 		mr->dmah = dmah;
+ 		atomic_inc(&dmah->usecnt);
+ 	}
++
++	/* hold a reference to the job key, deregistration will drop it */
++	mr->jkey = ex.jkey;
++	if (ex.jkey)
++		atomic_inc(&ex.jkey->usecnt);
++
++	/* and to the region this one was derived from */
++	mr->parent = ex.parent_mr;
++	if (ex.parent_mr)
++		atomic_inc(&ex.parent_mr->usecnt);
++
+ 	rdma_restrack_new(&mr->res, RDMA_RESTRACK_MR);
+ 	rdma_restrack_set_name(&mr->res, NULL);
+ 	rdma_restrack_add(&mr->res);
+@@ -529,6 +695,23 @@ DECLARE_UVERBS_NAMED_METHOD(
+ 	UVERBS_ATTR_PTR_OUT(UVERBS_ATTR_REG_MR_RESP_RKEY,
+ 			    UVERBS_ATTR_TYPE(u32),
+ 			    UA_MANDATORY),
++	UVERBS_ATTR_FLAGS_IN(UVERBS_ATTR_REG_MR_FLAGS,
++			     enum ib_uverbs_reg_mr_flags,
++			     UA_OPTIONAL),
++	UVERBS_ATTR_IDR(UVERBS_ATTR_REG_MR_JKEY_HANDLE,
 +			UVERBS_OBJECT_JKEY,
 +			UVERBS_ACCESS_READ,
 +			UA_OPTIONAL),
- 	UVERBS_ATTR_PTR_IN(UVERBS_ATTR_CREATE_QP_ATTR,
- 			   UVERBS_ATTR_STRUCT(struct ib_uverbs_ex_modify_qp,
- 					      reserved),
++	UVERBS_ATTR_IDR(UVERBS_ATTR_REG_MR_PARENT_MR_HANDLE,
++			UVERBS_OBJECT_MR,
++			UVERBS_ACCESS_READ,
++			UA_OPTIONAL),
++	UVERBS_ATTR_PTR_IN(UVERBS_ATTR_REG_MR_DERIVE_CNT,
++			   UVERBS_ATTR_TYPE(u32),
++			   UA_OPTIONAL),
++	UVERBS_ATTR_PTR_IN(UVERBS_ATTR_REG_MR_REQ_RKEY64,
++			   UVERBS_ATTR_TYPE(u64),
++			   UA_OPTIONAL),
+ 	UVERBS_ATTR_UHW());
+ 
+ DECLARE_UVERBS_NAMED_METHOD_DESTROY(
 diff --git a/drivers/infiniband/core/verbs.c b/drivers/infiniband/core/verbs.c
-index 641826f15b6e..b74fa9049403 100644
+index b74fa9049403..d7957f095eb5 100644
 --- a/drivers/infiniband/core/verbs.c
 +++ b/drivers/infiniband/core/verbs.c
-@@ -1343,6 +1343,7 @@ static struct ib_qp *create_qp(struct ib_device *dev, struct ib_pd *pd,
- 	qp->qp_type = attr->qp_type;
- 	qp->rwq_ind_tbl = attr->rwq_ind_tbl;
- 	qp->srq = attr->srq;
-+	qp->jkey = attr->jkey;
- 	qp->event_handler = __ib_qp_event_handler;
- 	qp->registered_event_handler = attr->event_handler;
- 	qp->port = attr->port_num;
-@@ -1438,11 +1439,15 @@ void ib_qp_usecnt_inc(struct ib_qp *qp)
- 		atomic_inc(&qp->srq->usecnt);
- 	if (qp->rwq_ind_tbl)
- 		atomic_inc(&qp->rwq_ind_tbl->usecnt);
-+	if (qp->jkey)
-+		atomic_inc(&qp->jkey->usecnt);
- }
- EXPORT_SYMBOL(ib_qp_usecnt_inc);
+@@ -2393,6 +2393,8 @@ int ib_dereg_mr_user(struct ib_mr *mr, struct ib_udata *udata)
+ 	struct ib_pd *pd = mr->pd;
+ 	struct ib_dm *dm = mr->dm;
+ 	struct ib_dmah *dmah = mr->dmah;
++	struct ib_jkey *jkey = mr->jkey;
++	struct ib_mr *parent = mr->parent;
+ 	struct ib_sig_attrs *sig_attrs = mr->sig_attrs;
+ 	int ret;
  
- void ib_qp_usecnt_dec(struct ib_qp *qp)
- {
-+	if (qp->jkey)
-+		atomic_dec(&qp->jkey->usecnt);
- 	if (qp->rwq_ind_tbl)
- 		atomic_dec(&qp->rwq_ind_tbl->usecnt);
- 	if (qp->srq)
+@@ -2405,6 +2407,10 @@ int ib_dereg_mr_user(struct ib_mr *mr, struct ib_udata *udata)
+ 			atomic_dec(&dm->usecnt);
+ 		if (dmah)
+ 			atomic_dec(&dmah->usecnt);
++		if (jkey)
++			atomic_dec(&jkey->usecnt);
++		if (parent)
++			atomic_dec(&parent->usecnt);
+ 		kfree(sig_attrs);
+ 	}
+ 
 diff --git a/include/rdma/ib_verbs.h b/include/rdma/ib_verbs.h
-index dcb895bcc642..4676102a74d0 100644
+index 4676102a74d0..6f664c28b8ae 100644
 --- a/include/rdma/ib_verbs.h
 +++ b/include/rdma/ib_verbs.h
-@@ -1243,6 +1243,9 @@ enum ib_qp_create_flags {
-  * callback to destroy the passed in QP.
-  */
+@@ -2085,6 +2085,13 @@ struct ib_mr {
+ 		struct list_head	qp_entry;	/* FR */
+ 	};
  
-+struct ib_jkey;
-+struct ib_qp_semantics;
++	/* the job this region is restricted to, NULL if it is unrestricted */
++	struct ib_jkey	  *jkey;
++	/* the region this one was derived from, NULL if registered fresh */
++	struct ib_mr	  *parent;
++	/* regions derived from this one that are still registered */
++	atomic_t	   usecnt;
 +
- struct ib_qp_init_attr {
- 	/* This callback occurs in workqueue context */
- 	void                  (*event_handler)(struct ib_event *, void *);
-@@ -1263,6 +1266,15 @@ struct ib_qp_init_attr {
- 	u32			port_num;
- 	struct ib_rwq_ind_table *rwq_ind_tbl;
- 	u32			source_qpn;
-+
-+	/* The initiator ID this QP sends with, the caller's rank in its job.
-+	 * UET lets the caller choose it; the JobID is what is trusted.
-+	 */
-+	u32			src_id;
-+	/* the job this QP belongs to */
-+	struct ib_jkey		*jkey;
-+	/* what the caller asked the QP to guarantee, NULL if it didn't ask */
-+	struct ib_qp_semantics	*qp_semantics;
+ 	struct ib_dm      *dm;
+ 	struct ib_sig_attrs *sig_attrs; /* only for IB_MR_TYPE_INTEGRITY MRs */
+ 	struct ib_dmah *dmah;
+@@ -2099,6 +2106,28 @@ struct ib_mr {
+ 	struct rdma_restrack_entry res;
  };
  
- struct ib_qp_open_attr {
-@@ -2010,6 +2022,8 @@ struct ib_qp {
- 	enum ib_qp_type		qp_type;
- 	struct ib_rwq_ind_table *rwq_ind_tbl;
- 	struct ib_qp_security  *qp_sec;
-+	/* the job key this pair was created within, NULL if none */
-+	struct ib_jkey	       *jkey;
- 	u32			port;
- 
- 	bool			integrity_en;
-@@ -2753,6 +2767,13 @@ struct ib_device_ops {
- 			  struct ib_udata *udata);
- 	int (*query_srq)(struct ib_srq *srq, struct ib_srq_attr *srq_attr);
- 	int (*destroy_srq)(struct ib_srq *srq, struct ib_udata *udata);
-+	/* For an RU QP, the core checks only that a jkey is of the PD; the
-+	 * driver validates a source_qpn and the jkey's job for its transport.
-+	 * qp_semantics is valid only during the call, and a plain ordering
-+	 * bit in it comes with its RDMA_ and ATOMIC_ bits. A field it doesn't
-+	 * select gets the driver's default, for usage_flags IMM_DATA_RQ if
-+	 * the device reports it.
++struct ib_mr_ex_attr {
++	u64			addr;
++	u64			length;
++	u64			iova;
++	u32			access_flags;	/* enum ib_access_flags */
++	u32			flags;		/* enum ib_uverbs_reg_mr_flags */
++	int			fd;		/* -1 = host memory addr */
++	u64			fd_offset;
++	struct ib_dmah		*dmah;
++	/* bind the region to a job, NULL leaves it unrestricted */
++	struct ib_jkey		*jkey;
++	/* carve/derive the region out of this one, NULL registers fresh. The
++	 * driver refuses a region outside the parent's memory, or with access
++	 * the parent lacks.
 +	 */
- 	int (*create_qp)(struct ib_qp *qp, struct ib_qp_init_attr *qp_init_attr,
- 			 struct ib_udata *udata);
- 	int (*modify_qp)(struct ib_qp *qp, struct ib_qp_attr *qp_attr,
++	struct ib_mr		*parent_mr;
++	/* how many regions the user expects to derive from this one */
++	u32			derive_cnt;
++	/* the key the user chose, valid with IB_UVERBS_REG_MR_USER_RKEY */
++	u64			req_rkey64;
++};
++
+ struct ib_mw {
+ 	struct ib_device	*device;
+ 	struct ib_pd		*pd;
+@@ -2810,6 +2839,10 @@ struct ib_device_ops {
+ 	int (*query_comp_cntr_caps)(struct ib_device *dev,
+ 				    struct ib_comp_cntr_caps *caps,
+ 				    struct uverbs_attr_bundle *attrs);
++	/* Every op that returns an ib_mr, reg_dm_mr included, returns it
++	 * zeroed. Core sets only the fields a registration uses and reads
++	 * the rest, such as dmah and jkey, back on deregistration.
++	 */
+ 	struct ib_mr *(*get_dma_mr)(struct ib_pd *pd, int mr_access_flags);
+ 	struct ib_mr *(*reg_user_mr)(struct ib_pd *pd, u64 start, u64 length,
+ 				     u64 virt_addr, int mr_access_flags,
+@@ -2824,6 +2857,9 @@ struct ib_device_ops {
+ 				       u64 length, u64 virt_addr,
+ 				       int mr_access_flags, struct ib_pd *pd,
+ 				       struct ib_udata *udata);
++	struct ib_mr *(*reg_user_mr_ex)(struct ib_pd *pd,
++					struct ib_mr_ex_attr *attr,
++					struct ib_udata *udata);
+ 	int (*dereg_mr)(struct ib_mr *mr, struct ib_udata *udata);
+ 	/* Report what a QP of the type guarantees, setting comp_mask for each
+ 	 * field filled in. Called in process context and may sleep. The core
 diff --git a/include/uapi/rdma/ib_user_ioctl_cmds.h b/include/uapi/rdma/ib_user_ioctl_cmds.h
-index 711bff330448..539919a70e75 100644
+index 539919a70e75..0b3a8d5b63da 100644
 --- a/include/uapi/rdma/ib_user_ioctl_cmds.h
 +++ b/include/uapi/rdma/ib_user_ioctl_cmds.h
-@@ -184,6 +184,9 @@ enum uverbs_attrs_create_qp_cmd_attr_ids {
- 	UVERBS_ATTR_CREATE_QP_BUF_UMEM,
- 	UVERBS_ATTR_CREATE_QP_RQ_BUF_UMEM,
- 	UVERBS_ATTR_CREATE_QP_SQ_BUF_UMEM,
-+	UVERBS_ATTR_CREATE_QP_SRC_ID,
-+	UVERBS_ATTR_CREATE_QP_SEMANTICS,
-+	UVERBS_ATTR_CREATE_QP_JOB_KEY,
- 	UVERBS_ATTR_CREATE_QP_ATTR,
+@@ -374,6 +374,11 @@ enum uverbs_attrs_reg_mr_cmd_attr_ids {
+ 	UVERBS_ATTR_REG_MR_FD_OFFSET,
+ 	UVERBS_ATTR_REG_MR_RESP_LKEY,
+ 	UVERBS_ATTR_REG_MR_RESP_RKEY,
++	UVERBS_ATTR_REG_MR_FLAGS,
++	UVERBS_ATTR_REG_MR_JKEY_HANDLE,
++	UVERBS_ATTR_REG_MR_PARENT_MR_HANDLE,
++	UVERBS_ATTR_REG_MR_DERIVE_CNT,
++	UVERBS_ATTR_REG_MR_REQ_RKEY64,
  };
  
+ enum uverbs_attrs_create_counters_cmd_attr_ids {
 diff --git a/include/uapi/rdma/ib_user_ioctl_verbs.h b/include/uapi/rdma/ib_user_ioctl_verbs.h
-index 260626160ba9..222f126ff22a 100644
+index 222f126ff22a..d0011f05382f 100644
 --- a/include/uapi/rdma/ib_user_ioctl_verbs.h
 +++ b/include/uapi/rdma/ib_user_ioctl_verbs.h
-@@ -371,7 +371,10 @@ enum ib_uverbs_qp_msg_order {
+@@ -305,6 +305,16 @@ struct ib_uverbs_buffer_desc {
+ 	__aligned_u64 length;
  };
  
- /* How an RDMA write with immediate is received. The query reports every
-- * mode the device supports. A send always consumes a posted receive.
-+ * mode the device supports. A QP is created with at most one, and with
-+ * neither it consumes a posted receive. A create that doesn't select
-+ * usage_flags gets that mode if the device reports it, else the one it
-+ * reports. A send always consumes one.
-  */
- enum ib_uverbs_qp_usage_flags {
- 	/* an RDMA write with immediate consumes a posted receive */
++/* Extended memory registration, for devices whose memory keys are 64 bits
++ * wide and may be bound to a job. See UVERBS_ATTR_REG_MR_FLAGS.
++ */
++enum ib_uverbs_reg_mr_flags {
++	/* REQ_RKEY64 carries the key, rather than the device assigning one */
++	IB_UVERBS_REG_MR_USER_RKEY		= 1 << 0,
++	/* the region tolerates a replayed idempotent operation */
++	IB_UVERBS_REG_MR_IDEMPOTENT_SAFE	= 1 << 1,
++};
++
+ /* A UET reliable unconnected queue pair number uses all 32 bits:
+  *
+  *	[ absolute 1b | reserved 7b | resource index 12b | PIDonFEP 12b ]
 
 -- 
 2.56.1
