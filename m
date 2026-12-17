@@ -1,11 +1,11 @@
 From: Ahmed Abdelfattah <me@ahmedabdelfattah.dev>
-Date: Thu, 17 Dec 2026 12:40:14 +0200
-Subject: [PATCH 1/2] KVM: x86: Apply the userspace MSR filter in the WRMSR
- fastpath
+Date: Thu, 17 Dec 2026 12:40:15 +0200
+Subject: [PATCH 2/2] KVM: selftests: Verify the MSR filter applies to
+ fastpath MSR writes
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261217-kvm-msr-filter-fastpath-v1-1-0b71a18a249b@ahmedabdelfattah.dev>
+Message-Id: <20261217-kvm-msr-filter-fastpath-v1-2-0b71a18a249b@ahmedabdelfattah.dev>
 References: <20261217-kvm-msr-filter-fastpath-v1-0-0b71a18a249b@ahmedabdelfattah.dev>
 In-Reply-To: <20261217-kvm-msr-filter-fastpath-v1-0-0b71a18a249b@ahmedabdelfattah.dev>
 To: Sean Christopherson <seanjc@google.com>, 
@@ -13,47 +13,104 @@ To: Sean Christopherson <seanjc@google.com>,
 Cc: Alexander Graf <graf@amazon.com>, kvm@vger.kernel.org, 
  linux-kernel@vger.kernel.org, Ahmed Abdelfattah <me@ahmedabdelfattah.dev>
 X-Mailer: b4 0.15.2
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1797504016; l=1311;
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1797504016; l=3051;
  i=me@ahmedabdelfattah.dev; s=20261106; h=from:subject:message-id;
- bh=axR5cIRBef/0OEeMlp+M04STgGSf7rSB8+KDTx5yW3w=;
- b=zeoL3X33/D4y4zaIeuWszEn3GPCEKjt2C3uZzt2D7jp1mLlvSRNlk81mcR8laa3Sdv6nixj9K
- eZ1e+sMfdHAC/qOR0QixglZwMGEQeQd/IBZU4tLhrxhU/+2wa+AmTnZ
+ bh=20KkDF+XnTnchSrB/gFphGUUu/5e0fddUkc0ut70vnI=;
+ b=0aviCpAGvrv1xXITVOY3aXSwr8ao9NYHF2RuumWNfNLFlPztAR0FyIcZPRbeBPasZpym42uO+
+ 1nTZf5if0d7A9fc5vBKKk2zwa/xnE6FZEVNoNhGOGtJLBCg6O3/JoFP
 X-Developer-Key: i=me@ahmedabdelfattah.dev; a=ed25519;
  pk=DHEHKU4PddrkJ/iYMZpwyyXsFyIQ6ySjTttKLrt9YqI=
 X-Endpoint-Received: by B4 Relay for me@ahmedabdelfattah.dev/20261106 with auth_id=1438
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-Check the userspace MSR filter in __handle_fastpath_wrmsr() and leave the
-fastpath if the filter denies the write, so that the full WRMSR path
-handles it and applies the filter.
+Add a testcase to userspace_msr_exit_test that denies writes to
+MSR_IA32_TSC_DEADLINE, which KVM handles in its VM-Exit fastpath, and
+verify that a guest WRMSR exits to userspace with
+KVM_MSR_EXIT_REASON_FILTER.
 
-The fastpath handles writes to the x2APIC ICR and to MSR_IA32_TSC_DEADLINE
-without consulting the filter.  x2APIC MSRs can't be filtered, but
-MSR_IA32_TSC_DEADLINE can: if userspace denies writes to it with
-KVM_X86_SET_MSR_FILTER, a guest WRMSR still arms the TSC deadline timer,
-instead of exiting to userspace with KVM_MSR_EXIT_REASON_FILTER or
-injecting #GP.
-
-Fixes: 1a155254ff93 ("KVM: x86: Introduce MSR filtering")
 Signed-off-by: Ahmed Abdelfattah <me@ahmedabdelfattah.dev>
 ---
- arch/x86/kvm/msrs.c | 3 ++-
- 1 file changed, 2 insertions(+), 1 deletion(-)
+ .../selftests/kvm/x86/userspace_msr_exit_test.c    | 46 ++++++++++++++++++++++
+ 1 file changed, 46 insertions(+)
 
-diff --git a/arch/x86/kvm/msrs.c b/arch/x86/kvm/msrs.c
-index c58889cf36f5..a66632c4753a 100644
---- a/arch/x86/kvm/msrs.c
-+++ b/arch/x86/kvm/msrs.c
-@@ -924,7 +924,8 @@ EXPORT_SYMBOL_FOR_KVM_INTERNAL(kvm_emulate_msr_write);
+diff --git a/tools/testing/selftests/kvm/x86/userspace_msr_exit_test.c b/tools/testing/selftests/kvm/x86/userspace_msr_exit_test.c
+index 2808ce727e5f..302e58164c19 100644
+--- a/tools/testing/selftests/kvm/x86/userspace_msr_exit_test.c
++++ b/tools/testing/selftests/kvm/x86/userspace_msr_exit_test.c
+@@ -66,6 +66,19 @@ struct kvm_msr_filter filter_gs = {
+ 	},
+ };
  
- static fastpath_t __handle_fastpath_wrmsr(struct kvm_vcpu *vcpu, u32 msr, u64 data)
- {
--	if (!kvm_pmu_is_fastpath_emulation_allowed(vcpu))
-+	if (!kvm_pmu_is_fastpath_emulation_allowed(vcpu) ||
-+	    !kvm_msr_allowed(vcpu, msr, KVM_MSR_FILTER_WRITE))
- 		return EXIT_FASTPATH_NONE;
++struct kvm_msr_filter filter_tsc_deadline = {
++	.flags = KVM_MSR_FILTER_DEFAULT_ALLOW,
++	.ranges = {
++		{
++			.flags = KVM_MSR_FILTER_WRITE,
++			.nmsrs = 1,
++			/* KVM handles writes to this MSR in its fastpath. */
++			.base = MSR_IA32_TSC_DEADLINE,
++			.bitmap = (u8 *)&deny_bits,
++		},
++	},
++};
++
+ static u64 msr_non_existent_data;
+ static int guest_exception_count;
+ static u32 msr_reads, msr_writes;
+@@ -352,6 +365,12 @@ static void guest_code_permission_bitmap(void)
+ 	GUEST_DONE();
+ }
  
- 	switch (msr) {
++static void guest_code_filter_fastpath(void)
++{
++	wrmsr(MSR_IA32_TSC_DEADLINE, 0);
++	GUEST_DONE();
++}
++
+ static void __guest_gp_handler(struct ex_regs *regs,
+ 			       char *r_start, char *r_end,
+ 			       char *w_start, char *w_end)
+@@ -446,6 +465,11 @@ static void process_wrmsr(struct kvm_vcpu *vcpu, u32 msr_index)
+ 	case MSR_NON_EXISTENT:
+ 		msr_non_existent_data = run->msr.data;
+ 		break;
++	case MSR_IA32_TSC_DEADLINE:
++		TEST_ASSERT(run->msr.reason == KVM_MSR_EXIT_REASON_FILTER,
++			    "Unexpected reason (%d), expected KVM_MSR_EXIT_REASON_FILTER",
++			    run->msr.reason);
++		break;
+ 	default:
+ 		TEST_ASSERT(false, "Unexpected MSR: 0x%04x", run->msr.index);
+ 	}
+@@ -693,6 +717,28 @@ KVM_ONE_VCPU_TEST(user_msr, msr_permission_bitmap, guest_code_permission_bitmap)
+ 	run_guest_then_process_ucall_done(vcpu);
+ }
+ 
++/*
++ * Verify that the MSR filter also applies to MSRs that KVM handles in its
++ * VM-Exit fastpath, i.e. that a denied write exits to userspace.
++ */
++KVM_ONE_VCPU_TEST(user_msr, msr_filter_fastpath, guest_code_filter_fastpath)
++{
++	struct kvm_vm *vm = vcpu->vm;
++	int rc;
++
++	rc = kvm_check_cap(KVM_CAP_X86_USER_SPACE_MSR);
++	TEST_ASSERT(rc, "KVM_CAP_X86_USER_SPACE_MSR is available");
++	vm_enable_cap(vm, KVM_CAP_X86_USER_SPACE_MSR, KVM_MSR_EXIT_REASON_FILTER);
++
++	rc = kvm_check_cap(KVM_CAP_X86_MSR_FILTER);
++	TEST_ASSERT(rc, "KVM_CAP_X86_MSR_FILTER is available");
++
++	vm_ioctl(vm, KVM_X86_SET_MSR_FILTER, &filter_tsc_deadline);
++
++	run_guest_then_process_wrmsr(vcpu, MSR_IA32_TSC_DEADLINE);
++	run_guest_then_process_ucall_done(vcpu);
++}
++
+ #define test_user_exit_msr_ioctl(vm, cmd, arg, flag, valid_mask)	\
+ ({									\
+ 	int r = __vm_ioctl(vm, cmd, arg);				\
 
 -- 
 2.55.0
