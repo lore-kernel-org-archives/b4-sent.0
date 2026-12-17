@@ -1,10 +1,10 @@
 From: Jacob Lefkowitz <jlefkowi@akamai.com>
-Date: Thu, 17 Dec 2026 20:15:33 +0000
-Subject: [PATCH 2/3] perf jevents: add Zen 5 data fabric CXL BW events
+Date: Thu, 17 Dec 2026 20:15:34 +0000
+Subject: [PATCH 3/3] perf jevents: add Zen 5 CXL BW metrics
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261217-b4-pcie-and-cxl-metrics-v1-2-8de65fab1d20@akamai.com>
+Message-Id: <20261217-b4-pcie-and-cxl-metrics-v1-3-8de65fab1d20@akamai.com>
 References: <20261217-b4-pcie-and-cxl-metrics-v1-0-8de65fab1d20@akamai.com>
 In-Reply-To: <20261217-b4-pcie-and-cxl-metrics-v1-0-8de65fab1d20@akamai.com>
 To: Peter Zijlstra <peterz@infradead.org>, Ingo Molnar <mingo@redhat.com>, 
@@ -18,119 +18,125 @@ Cc: linux-perf-users@vger.kernel.org, linux-kernel@vger.kernel.org,
  mpelland@akamai.com, bchaney@akamai.com, jacoblefk@gmail.com, 
  Jacob Lefkowitz <jlefkowi@akamai.com>
 X-Mailer: b4 0.14.3
-X-Developer-Signature: v=1; a=openpgp-sha256; l=3725; i=jlefkowi@akamai.com;
- h=from:subject:message-id; bh=n850YsfqTheHTC10Yd6J/5bwpTqaCN8SUtfvdGcpnxU=;
- b=owEBbQKS/ZANAwAKAdLKfgzjwTS1AcsmYgBrJELykUO1LP8ecdi7fKR5B5pQ6Ev96oCnh3boa
- FCzr9ZjNvOJAjMEAAEKAB0WIQQKFmVpIhg7hFI7scTSyn4M48E0tQUCayRC8gAKCRDSyn4M48E0
- tdqKD/9J/wFl2Z155wPLP8X/I67kPyzRMjbJY0Nnzy0bUMGY7T5JX6hNLDP/D8c/0yRE2wWycNF
- u6LjiOpfBtsg2wkT+/1JNw0Eli3aEGqEk+B/9frYGQ4yri3P8AoxCyMD8gtPz+M25AMkacjq3jt
- 6Ox29fSFnvdUwSaD8gWNfWnneMgb/JMcvwshHnXFd5cxyGIIkHwTBOfDpCGo/jNEm1wPOH5inhQ
- 6lTnB+4IE+5hnoqXWQXaYXNeX32AsKGAkpXZnUZZP+iCHNzjvitFr+vuGxCXhzypqly95MsmlK9
- tKbSQGFj1n/sIjhyurfOlzgWlSsb9XNID1YUDlihbA29P62JW3nIuqo1xfBb2HrOn3dWYViooEN
- z0rIsJY+NuotIXztrfTFNcKvXOEvL0kAgV9Sku5ekQ6g32JRu6WvKWWpk0jhJ5nFXzVTU3NWCGF
- PrXJckYBTUCitQI1O897KeGHMJnMNqfwBfbHJ66l/nf0fDmyhZx1mrzIXSWz79oDN6ACW0nbfPX
- urKlTzdRyNqIadyaMAuO35pYyCkYgV5/J9CMXlI+E53+yIwLvXLCE0VyKyhEZaROQSJkUCWMmSZ
- i50rrmzToQuiEnFyuf8PxIuFqMf5GdMS5M+YYhKKJ1Fj8N8Lo1n8edAAz7ZWuQM5+rimp8bcZ7X
- 6gDE2DHKncuNNOQ==
+X-Developer-Signature: v=1; a=openpgp-sha256; l=3378; i=jlefkowi@akamai.com;
+ h=from:subject:message-id; bh=cn5Vyvn9PIPM1AjfrShk7iW4eC/nSvEL4BoC1bmDmtw=;
+ b=owEBbQKS/ZANAwAKAdLKfgzjwTS1AcsmYgBrJELyK1LoPv2kQcBUo7hxEkDvNk5qHKGzgAyqy
+ mStk3julCOJAjMEAAEKAB0WIQQKFmVpIhg7hFI7scTSyn4M48E0tQUCayRC8gAKCRDSyn4M48E0
+ tYY8D/9SHT4sq2QROI9CoFd5iTW0smet+n1J7ZTZlEDpaFZPDAVWqf4RykiCaxmwXyB7+Ij/Dvq
+ k0ayqehSIE1X/JC4xU3aauoa58tF73zesztUFlhZX4/d9X86IyYBMRm+zW9SI8p0RPEoxdrY9zr
+ jGwWH/TlkaAWzL7aTwQcWh4EGP6yHb4VDtLjF2NbfvQdj3B0fR5w/p+Ak7E1T0/8qdoO0xwAhaj
+ 9L/2LwqUxEvdNLBVu9V4TqbTdDWJn3I5Vjx8NKnzmBxVGzZF7yZ8XZkgurXfncj2EJ5ce1RRm0u
+ bPFtNmAvotAqe4Uj0LJCsQcrldL3yqjDXBdW7TBKUnyoZUUDJzrvbuAnB4IifZAlymwcFOza23N
+ eoZT74gziTiXuPZCxnFtiyEN3asalkEwGbJmdDLcMP5ZPTJj1spA10X6rXG0oskghzFURJKjCps
+ U80EsgoFBOPcpqPtxu+SvPWMLIzytZROzdGmaSmQgzYidEEJGQtdm+EWJKXCSXA3ucssGNntXW3
+ Gjt+zfgmv/RpzkbYCsVnAUKdtLAWlVpDhUIYC7Yxs3M90Z4Ztfs71GtxxaJD3J09F5QA9AIqGSu
+ WEQ3qLzyDGEt5r13uoPXqVBRuh+dMzzg4J93VDy3R+Q4ZE+93ofFw8tblhmywffFOm6Qp+AzaZ1
+ zAY/MwiD7AjP+/g==
 X-Developer-Key: i=jlefkowi@akamai.com; a=openpgp;
  fpr=0A16656922183B84523BB1C4D2CA7E0CE3C134B5
 X-Endpoint-Received: by B4 Relay for jlefkowi@akamai.com/default with auth_id=1357
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-Add AMD Zen 5 Data Fabric events for tracking CXL memory read and write
-bandwidth across the four CXL instances.
+Add package-level CXL memory bandwidth metrics to amd_metrics.py,
+targeting specifically Zen 5 processors.
 
-The list of events added are:
-- local_or_remote_socket_read_data_beats_cxl_(0|1|2|3),
-- local_or_remote_socket_write_data_beats_cxl_(0|1|2|3)
+The list of metrics added are:
+- lpm_cxl_mem_bw_total_rd
+- lpm_cxl_mem_bw_total_wr
+- lpm_cxl_mem_bw_total
 
-Each event counts 64-byte data beats transferred over a CXL link using
-event codes 0x31f, 0x35f, 0x39f, and 0x3df--representing 0-3,
-respectively--with UMasks 0xffe (read) and 0xfff (write).
+Each directional metric sums the four Data Fabric CXL links data beat
+events and divides by the duration_time to report socket-wide bandwidth
+in MB/s.
 
-Event descriptions, event codes, and unit masks can be found in Sections
-8.1.1 through 8.1.5.2 of the PPR for AMD Family 1Ah Model 02h, Revision
-C1 Processors.
+The way in which we measure the bandwidth comes from Section 8.1.3.2,
+the beat size comes from Table 172, the measurement procedure comes
+from Section 8.1.4, and the four CXL instances to sum over come
+from Table 169 of PPR for AMD Family 1Ah Model 02h, Revision C1 Processors.
+
+The metrics were tested on hardware with no CXL devices installed, but
+they report as they should in that case.
+
+perf stat -M lpm_cxl --per-socket --metric-only -j -a -- sleep 10
+
+{"socket" : "S0", "counters" : 1, "MB/s  lpm_cxl_mem_bw_total_wr" : "0.0",
+"MB/s  lpm_cxl_mem_bw_total" : "0.0",
+"MB/s  lpm_cxl_mem_bw_total_rd" : "0.0"}
+
+{"socket" : "S1", "counters" : 1, "MB/s  lpm_cxl_mem_bw_total_wr" : "0.0",
+"MB/s  lpm_cxl_mem_bw_total" : "0.0",
+"MB/s  lpm_cxl_mem_bw_total_rd" : "0.0"}
 
 Signed-off-by: Jacob Lefkowitz <jlefkowi@akamai.com>
 ---
- .../pmu-events/arch/x86/amdzen5/data-fabric.json   | 64 ++++++++++++++++++++++
- 1 file changed, 64 insertions(+)
+ tools/perf/pmu-events/amd_metrics.py | 47 ++++++++++++++++++++++++++++++++++++
+ 1 file changed, 47 insertions(+)
 
-diff --git a/tools/perf/pmu-events/arch/x86/amdzen5/data-fabric.json b/tools/perf/pmu-events/arch/x86/amdzen5/data-fabric.json
-index fa06569d881d..cfc9eb191092 100644
---- a/tools/perf/pmu-events/arch/x86/amdzen5/data-fabric.json
-+++ b/tools/perf/pmu-events/arch/x86/amdzen5/data-fabric.json
-@@ -1630,5 +1630,69 @@
-     "UMask": "0xf3e",
-     "PerPkg": "1",
-     "Unit": "DFPMC"
-+  },
-+  {
-+    "EventName": "local_or_remote_socket_read_data_beats_cxl_0",
-+    "PublicDescription": "Read data beats (64 bytes) for transactions between local or remote socket and the CXL interface at Link 0.",
-+    "EventCode": "0x31f",
-+    "UMask": "0xffe",
-+    "PerPkg": "1",
-+    "Unit": "DFPMC"
-+  },
-+  {
-+    "EventName": "local_or_remote_socket_read_data_beats_cxl_1",
-+    "PublicDescription": "Read data beats (64 bytes) for transactions between local or remote socket and the CXL interface at Link 1.",
-+    "EventCode": "0x35f",
-+    "UMask": "0xffe",
-+    "PerPkg": "1",
-+    "Unit": "DFPMC"
-+  },
-+  {
-+    "EventName": "local_or_remote_socket_read_data_beats_cxl_2",
-+    "PublicDescription": "Read data beats (64 bytes) for transactions between local or remote socket and the CXL interface at Link 2.",
-+    "EventCode": "0x39f",
-+    "UMask": "0xffe",
-+    "PerPkg": "1",
-+    "Unit": "DFPMC"
-+  },
-+  {
-+    "EventName": "local_or_remote_socket_read_data_beats_cxl_3",
-+    "PublicDescription": "Read data beats (64 bytes) for transactions between local or remote socket and the CXL interface at Link 3.",
-+    "EventCode": "0x3df",
-+    "UMask": "0xffe",
-+    "PerPkg": "1",
-+    "Unit": "DFPMC"
-+  },
-+  {
-+    "EventName": "local_or_remote_socket_write_data_beats_cxl_0",
-+    "PublicDescription": "Write data beats (64 bytes) for transactions between local or remote socket and the CXL interface at Link 0.",
-+    "EventCode": "0x31f",
-+    "UMask": "0xfff",
-+    "PerPkg": "1",
-+    "Unit": "DFPMC"
-+  },
-+  {
-+    "EventName": "local_or_remote_socket_write_data_beats_cxl_1",
-+    "PublicDescription": "Write data beats (64 bytes) for transactions between local or remote socket and the CXL interface at Link 1.",
-+    "EventCode": "0x35f",
-+    "UMask": "0xfff",
-+    "PerPkg": "1",
-+    "Unit": "DFPMC"
-+  },
-+  {
-+    "EventName": "local_or_remote_socket_write_data_beats_cxl_2",
-+    "PublicDescription": "Write data beats (64 bytes) for transactions between local or remote socket and the CXL interface at Link 2.",
-+    "EventCode": "0x39f",
-+    "UMask": "0xfff",
-+    "PerPkg": "1",
-+    "Unit": "DFPMC"
-+  },
-+  {
-+    "EventName": "local_or_remote_socket_write_data_beats_cxl_3",
-+    "PublicDescription": "Write data beats (64 bytes) for transactions between local or remote socket and the CXL interface at Link 3.",
-+    "EventCode": "0x3df",
-+    "UMask": "0xfff",
-+    "PerPkg": "1",
-+    "Unit": "DFPMC"
-   }
- ]
+diff --git a/tools/perf/pmu-events/amd_metrics.py b/tools/perf/pmu-events/amd_metrics.py
+index b05a7ae4b1a2..1d57397a3ea0 100755
+--- a/tools/perf/pmu-events/amd_metrics.py
++++ b/tools/perf/pmu-events/amd_metrics.py
+@@ -603,6 +603,52 @@ def AmdDfPcieDma() -> Optional[MetricGroup]:
+     )
+ 
+ 
++def AmdCxl() -> Optional[MetricGroup]:
++    """ Data-Fabric sourced CXL metrics """
++    if _zen_model != 5:
++        return None
++
++    unit = "6.4e-5MB/s"
++    read_prefix = "local_or_remote_socket_read_data_beats_cxl"
++    write_prefix = "local_or_remote_socket_write_data_beats_cxl"
++
++    total_rd = (
++        Event(f"{read_prefix}_0")
++        + Event(f"{read_prefix}_1")
++        + Event(f"{read_prefix}_2")
++        + Event(f"{read_prefix}_3")
++    )
++
++    total_wr = (
++        Event(f"{write_prefix}_0")
++        + Event(f"{write_prefix}_1")
++        + Event(f"{write_prefix}_2")
++        + Event(f"{write_prefix}_3")
++    )
++
++    return MetricGroup(
++        "lpm_cxl",
++        [
++            Metric(
++                "lpm_cxl_mem_bw_total_rd",
++                "Total CXL read data bandwidth for accesses in local or remote socket",
++                d_ratio(total_rd, interval_sec), unit
++            ),
++            Metric(
++                "lpm_cxl_mem_bw_total_wr",
++                "Total CXL write data bandwidth for accesses in local or remote socket",
++                d_ratio(total_wr, interval_sec), unit
++            ),
++            Metric(
++                "lpm_cxl_mem_bw_total",
++                "Total CXL data bandwidth for accesses in local or remote socket",
++                d_ratio(total_rd + total_wr, interval_sec), unit
++            )
++        ],
++        description="CXL Memory Bandwidth"
++    )
++
++
+ def main() -> None:
+     global _args
+     global _zen_model
+@@ -643,6 +689,7 @@ def main() -> None:
+         Rapl(),
+         UncoreL3(),
+         AmdDfPcieDma(),
++        AmdCxl(),
+     ])
+ 
+     if _args.metricgroups:
 
 -- 
 2.53.0
