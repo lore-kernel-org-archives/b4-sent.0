@@ -1,97 +1,115 @@
-From: Bryam Vargas <hexlabsecurity@proton.me>
-Date: Fri, 18 Dec 2026 02:34:56 -0500
-Subject: [PATCH mt76 2/2] wifi: mt76: mt7615: do not fail a scheduled scan
- stop
+From: Anh Nguyen Hoang <anhnh.4work@gmail.com>
+Date: Fri, 18 Dec 2026 14:36:26 +0700
+Subject: [PATCH] fuse: propagate SB_RDONLY and SB_SYNCHRONOUS to submounts
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261218-b4-disp-4fdc6d7c-v1-2-1cd87a461e15@proton.me>
-References: <20261218-b4-disp-4fdc6d7c-v1-0-1cd87a461e15@proton.me>
-In-Reply-To: <20261218-b4-disp-4fdc6d7c-v1-0-1cd87a461e15@proton.me>
-To: Felix Fietkau <nbd@nbd.name>, Lorenzo Bianconi <lorenzo@kernel.org>, 
- Ryder Lee <ryder.lee@mediatek.com>
-Cc: Leon Yen <leon.yen@mediatek.com>, 
- AngeloGioacchino Del Regno <angelogioacchino.delregno@collabora.com>, 
- linux-kernel@vger.kernel.org, Shayne Chen <shayne.chen@mediatek.com>, 
- Soul Huang <Soul.Huang@mediatek.com>, linux-mediatek@lists.infradead.org, 
- Nelson Yu <nelson.yu@mediatek.com>, 
- Johannes Berg <johannes@sipsolutions.net>, 
- Matthias Brugger <matthias.bgg@gmail.com>, Rong Yan <rong.yan@mediatek.com>, 
- linux-wireless@vger.kernel.org, Deren Wu <deren.wu@mediatek.com>, 
- linux-arm-kernel@lists.infradead.org, Hao Zhang <hao.zhang@mediatek.com>, 
- Mingyen Hsieh <mingyen.hsieh@mediatek.com>, 
- Quan Zhou <quan.zhou@mediatek.com>, Sean Wang <sean.wang@mediatek.com>
-X-Mailer: b4 0.15.2
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1797579294; l=2515;
- i=hexlabsecurity@proton.me; s=default; h=from:subject:message-id;
- bh=nQ5HBmacfvqcygs32JFq6q5tWn56j//FQ0sIvXBDIpc=;
- b=8hQ980m6VV3RhGlnrjekDoy0MGX6YmRMsPkfhVCwSuHJuCZvRtBluHxGcj3H719JZc5NGJLkB
- ZeebHfIOOrACm7U27yAqKlqijq1l1sEjx66/RJ+RoYRbKLub6UFESkD
-X-Developer-Key: i=hexlabsecurity@proton.me; a=ed25519;
- pk=xw1AhCtQdvuoQc+bOQIYy9o8G++cp4/VniI2G/tc3G8=
-X-Endpoint-Received: by B4 Relay for hexlabsecurity@proton.me/default with auth_id=893
+Message-Id: <20261218-kbug-l1979-v1-1-71a7b25d0499@gmail.com>
+X-B4-Tracking: v=1; b=H4sIAHniJGsC/yXMTQ5AMBBA4avIrDXRkZS6ilj4mTII0iIS6d0Vy
+ 2/x3g2OLJODIrrB0smO1yVAxhG0Q730JLgLBkxQSZS5mJqjF7PUmRYGEU2WKt2ZGkKwWTJ8fbO
+ y+u2OZqR2fw/g/QN6fG3xbgAAAA==
+X-Change-ID: 20261218-kbug-l1979-f222f7369dfa
+To: Miklos Szeredi <miklos@szeredi.hu>
+Cc: Max Reitz <mreitz@redhat.com>, fuse-devel@lists.linux.dev, 
+ German Maglione <gmaglione@redhat.com>, Vivek Goyal <vgoyal@redhat.com>, 
+ Stefan Hajnoczi <stefanha@redhat.com>, 
+ =?utf-8?q?Eugenio_P=C3=A9rez?= <eperezma@redhat.com>, 
+ virtualization@lists.linux.dev, linux-fsdevel@vger.kernel.org, 
+ Anh Nguyen Hoang <anhnh.4work@gmail.com>
+X-Mailer: b4 0.16.0
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1797579385; l=3374;
+ i=anhnh.4work@gmail.com; s=20261210; h=from:subject:message-id;
+ bh=2jNIELDuVxf9j7sPr+TuthU2LC4yKfkEmyBjGLvZViA=;
+ b=8qJmag7fqY7PWNmxiJ7wJZjk3fA/sY0s97y69EUeT37WkOHVpZAHM1YPXkcb1qmszxgwuQtwo
+ x8M8uNxrI/tDCPzecUJ4RCDDzxPOOzEtn5od0qaNHYwNOGoKp/wpqxq
+X-Developer-Key: i=anhnh.4work@gmail.com; a=ed25519;
+ pk=qep3A1lIz9kbrRbJzMKJBUqwrN9O7QoQUSno6aVko3g=
+X-Endpoint-Received: by B4 Relay for anhnh.4work@gmail.com/20261210 with auth_id=1820
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-mt7615_stop_sched_scan() returns the error from its MCU command. As on
-mt7921 and mt7925, cfg80211 then keeps the scheduled scan request, and
-mac80211 keeps its pointer to the interface. mt76 never reports the
-stop itself. By inspection, the results are the same: a WARN_ON when
-the interface is closed, no new scheduled scan, and a later read of
-freed memory.
+Submount superblocks are created from an fs_context with no sb_flags,
+and fuse_fill_super_submount() copies only SB_POSIXACL from the parent
+superblock. So the "ro" and "sync" options of a virtiofs mount are lost
+on the superblock of an automounted FUSE_ATTR_SUBMOUNT directory
+(e.g. a virtiofs export containing another host mount):
 
-Send the command and return 0 whatever it returns.
+ - with -o sync, writes below the submount are not followed by
+   FUSE_FSYNC as they are on the root mount;
+ - a submount of a read-only superblock is writable unless the parent
+   mount is read-only as well: automounts inherit the mount flags of
+   the parent mount, but not the flags of its superblock.
 
-Fixes: 20305f981774 ("mt76: mt7615: introduce scheduled scan support")
-Signed-off-by: Bryam Vargas <hexlabsecurity@proton.me>
+Copy SB_RDONLY and SB_SYNCHRONOUS from the parent superblock too. NFS
+does the same for its automounts since commit 8675c69816e4 ("NFS:
+Automounted filesystems should inherit ro,noexec,nodev,sync flags").
+
+Reproducer, with virtiofsd 1.10.0 started with --announce-submounts and
+an export containing a nested mount:
+
+  host# mount -t tmpfs none /export
+  host# mkdir /export/child
+  host# mount -t tmpfs none /export/child
+  guest# mount -t virtiofs -o sync <tag> /mnt
+  guest# ls /mnt/child
+  guest# grep virtiofs /proc/mounts
+  <tag> /mnt virtiofs rw,sync,relatime 0 0
+  none /mnt/child virtiofs rw,relatime 0 0
+
+  guest# mount -t virtiofs -o ro <tag> /mnt
+  guest# mount -o remount,bind,rw /mnt
+  guest# touch /mnt/file
+  touch: /mnt/file: Read-only file system
+  guest# touch /mnt/child/file		# succeeds
+
+With the fix, the submount is mounted sync, and 20 4k writes to a file
+below it are followed by 20 fsyncs on the host instead of none, as on
+the root mount. The second touch fails with EROFS. Tested on v7.4-rc7
+in a QEMU guest.
+
+Found by a static analysis tool.
+
+Fixes: bf109c64040f ("fuse: implement crossmounts")
+Signed-off-by: Anh Nguyen Hoang <anhnh.4work@gmail.com>
 ---
-By inspection. Built with 1/2, not run: I have no software model of an
-MT7615 or MT7663 device.
+A submount created under a read-only superblock now needs a superblock
+remount ("mount -o remount,rw") to become writable. A per-mount
+"remount,bind,rw" was enough before. I can drop SB_RDONLY and keep
+SB_SYNCHRONOUS if that is not wanted.
+Existing submounts still do not follow a later remount of the parent,
+as with NFS.
+The fsync counts are from strace of virtiofsd. With --cache=never there
+are no fsyncs even on the root mount, with or without the patch.
 
-mt7615_stop_sched_scan() has the same shape as mt7921's stop op. It
-calls the same helper, mt76_connac_mcu_sched_scan_enable(), and returns
-its error. The helper does not wait for an answer. mt76 does not report
-the stop later here either, so cfg80211 keeps the request and mac80211
-keeps its pointer to the interface, as in 1/2.
+This patch was drafted with AI assistance (Claude, claude-fable-5-2).
 
-The op is used only with the offload firmware, which only the MT7663
-has: without it, mt7615_check_offload_capability() removes the
-scheduled scan ops, and mt7615_stop_sched_scan() returns -EOPNOTSUPP.
-That return is kept, because no request can exist then.
-
-On mt7663u the command goes out with usb_bulk_msg(), as on mt7921u,
-so an unplugged device fails it the same way. 1/2's notes on a device
-that still works apply here too.
+Testing:
+- Compile-tested on x86_64 (allmodconfig, W=1): fs/fuse/inode.o
+  fs/fuse/virtio_fs.o; no new warnings.
+- checkpatch.pl --strict: no errors or warnings.
 ---
- drivers/net/wireless/mediatek/mt76/mt7615/main.c | 8 +++++---
- 1 file changed, 5 insertions(+), 3 deletions(-)
+ fs/fuse/inode.c | 3 ++-
+ 1 file changed, 2 insertions(+), 1 deletion(-)
 
-diff --git a/drivers/net/wireless/mediatek/mt76/mt7615/main.c b/drivers/net/wireless/mediatek/mt76/mt7615/main.c
-index f526e86021b2..e12fbaf0c2e6 100644
---- a/drivers/net/wireless/mediatek/mt76/mt7615/main.c
-+++ b/drivers/net/wireless/mediatek/mt76/mt7615/main.c
-@@ -1178,16 +1178,18 @@ mt7615_stop_sched_scan(struct ieee80211_hw *hw, struct ieee80211_vif *vif)
- {
- 	struct mt7615_dev *dev = mt7615_hw_dev(hw);
- 	struct mt76_phy *mphy = hw->priv;
--	int err;
+diff --git a/fs/fuse/inode.c b/fs/fuse/inode.c
+index b93a43a09636..350f0af313cc 100644
+--- a/fs/fuse/inode.c
++++ b/fs/fuse/inode.c
+@@ -1760,7 +1760,8 @@ static int fuse_fill_super_submount(struct super_block *sb,
+ 	WARN_ON(sb->s_bdi != &noop_backing_dev_info);
+ 	sb->s_bdi = bdi_get(parent_sb->s_bdi);
  
- 	if (!mt7615_firmware_offload(dev))
- 		return -EOPNOTSUPP;
+-	sb->s_flags |= parent_sb->s_flags & SB_POSIXACL;
++	sb->s_flags |= parent_sb->s_flags &
++		       (SB_RDONLY | SB_SYNCHRONOUS | SB_POSIXACL);
  
- 	mt7615_mutex_acquire(dev);
--	err = mt76_connac_mcu_sched_scan_enable(mphy, vif, false);
-+	mt76_connac_mcu_sched_scan_enable(mphy, vif, false);
- 	mt7615_mutex_release(dev);
- 
--	return err;
-+	/* The driver does not report the stop later, so an error here would
-+	 * leave the scan active for cfg80211 and mac80211.
-+	 */
-+	return 0;
- }
- 
- static int mt7615_remain_on_channel(struct ieee80211_hw *hw,
+ 	sb->s_xattr = parent_sb->s_xattr;
+ 	sb->s_export_op = parent_sb->s_export_op;
 
--- 
-2.56.1
+---
+base-commit: 0c2bc7e77f8a46125d6da37a048612fe7dd4be24
+change-id: 20261218-kbug-l1979-f222f7369dfa
+
+Best regards,
+--  
+Anh Nguyen Hoang <anhnh.4work@gmail.com>
 
