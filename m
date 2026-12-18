@@ -1,220 +1,69 @@
-From: Jiang Tianyou <jiangtianyou189@gmail.com>
-Date: Fri, 18 Dec 2026 12:35:36 +0000
-Subject: [PATCH v3] PCI: dwc: Do not treat all-ones read as enabled iATU
+From: Alexandre Hamamdjian <azkali.limited@gmail.com>
+Date: Fri, 18 Dec 2026 19:56:00 +0700
+Subject: [PATCH] usb: chipidea: host: Do not bounce pre-mapped URBs
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261218-pci-dwc-iatu-all-ones-v3-1-25fb839144da@gmail.com>
-X-B4-Tracking: v=1; b=H4sIAAAAAAAC/4WNQQ6CMBBFr0Jm7Rg6RoiuvAdhMXQKTAKUtIgaw
- t2tXMDle8l/f4PogroI92yD4FaN6qcEl1MGtuepc6iSGCinwpApcbaK8rKovDyRhwH95CLe2HJ
- ZNGKoJUjbObhW30e3qhP3GhcfPsfNSj/7r7gSGmQxrb1KYySXRzeyDmfrR6j3ff8Cx6BwlroAA
- AA=
-X-Change-ID: 20261217-pci-dwc-iatu-all-ones-9aca76bd12f2
-To: jingoohan1@gmail.com, lpieralisi@kernel.org, kwilczynski@kernel.org, 
- bhelgaas@google.com, mani@kernel.org
-Cc: linux-kernel@vger.kernel.org, krishna.chundru@oss.qualcomm.com, 
- robh@kernel.org, rathodpriyank@google.com, linux-pci@vger.kernel.org
+Message-Id: <20261218-chipidea-premapped-urb-v1-1-cfc615372085@gmail.com>
+X-B4-Tracking: v=1; b=H4sIAAAAAAAA/yXMwQqDMAwA0F8JORuwFUT6K2OHNo0zg7mQzjEQ/
+ 122Hd/l7djEVRom2NHlrU2fKyYIHSAveb0JacUEGPs4hhgm4kVNq2Qyl0c2k0qbFyojcx76oca
+ ZsQM0l1k/v/hy/btt5S78+m54HCfGBn3yegAAAA==
+X-Change-ID: 20261218-chipidea-premapped-urb-b6cca303d2fc
+To: Xu Yang <xu.yang_2@nxp.com>, Peter Chen <peter.chen@kernel.org>, 
+ Greg Kroah-Hartman <gregkh@linuxfoundation.org>, 
+ =?utf-8?q?Micha=C5=82_Miros=C5=82aw?= <mirq-linux@rere.qmqm.pl>
+Cc: linux-usb@vger.kernel.org, linux-tegra@vger.kernel.org, 
+ linux-kernel@vger.kernel.org, stable@vger.kernel.org, 
+ Alexandre Hamamdjian <azkali.limited@gmail.com>
 X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1797597335; l=6916;
- i=jiangtianyou189@gmail.com; s=default; h=from:subject:message-id;
- bh=ITPHLMyzybl3+UR9xa+XBNNskDAi+g550DiZt2Xbt+4=;
- b=36rdevaH4bYIXA5LYS3tUBrvvH8vZ5hqn7VB6U4X4mVKEudIp+UIXivfVKFV5LgqAR6cLWaE0
- Nfit8p55racCj3BUO2p+fjXtw/xCsodQ/WMU6JB6d6nNH4Q91QLeZhU
-X-Developer-Key: i=jiangtianyou189@gmail.com; a=ed25519;
- pk=4uLehdKTyYvyZDq7e33C2k5cY7Jo95krjI//yU5NOKo=
-X-Endpoint-Received: by B4 Relay for jiangtianyou189@gmail.com/default with auth_id=1914
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1797598559; l=1545;
+ i=azkali.limited@gmail.com; s=20261218; h=from:subject:message-id;
+ bh=zRWxn6Bbjy7fNuSn0TRtfA1XF+ONbiWdeHe2PApifUg=;
+ b=VRG4tE6wcoV3HidnUk67qMtqJTjQfBgcynyJwSZGE2rPJDbDD6NXWDGAZQAVOVkeO2u7G8z6O
+ gdz/Og4tDRvBsmZzmmTv1RrrURRMcqE7XvKz2VrT1KgsPy33nlCG1oB
+X-Developer-Key: i=azkali.limited@gmail.com; a=ed25519;
+ pk=76CMjtryjo7+vXWLhDyPiyjTZndpMKhUlX2ATuW10t4=
+X-Endpoint-Received: by B4 Relay for azkali.limited@gmail.com/20261218 with auth_id=1925
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-dw_pcie_prog_outbound_atu(), dw_pcie_prog_inbound_atu(), and
-dw_pcie_prog_ep_inbound_atu() all poll ATU_REGION_CTRL2 and return success
-as soon as (val & ATU_ENABLE) is non-zero.
+With URB_NO_TRANSFER_DMA_MAP the controller writes to urb->transfer_dma,
+not to the bounce buffer, which is then copied over the received data.
 
-If the DBI or iATU register space is inaccessible (for example when the
-controller clock/power is gated or an aborted read returns 0xffffffff),
-U32_MAX has BIT(31) set, so (val & ATU_ENABLE) evaluates to true and
-callers proceed with accesses through an unconfigured ATU. Without this
-check, downstream config accesses may not fail immediately and instead
-stall until a controller completion timeout occurs (microseconds to
-milliseconds depending on the controller).
+This breaks the SHIELD Portable (Tegra114) gamepad: its 14-byte HID
+reports never change.
 
-Factor out a shared dw_pcie_wait_atu_enable() helper for the outbound and
-inbound polling loops, detect an all-ones readback, and fail with -EIO
-using ratelimited error logging so callers such as
-dw_pcie_other_conf_map_bus() do not flood the log on repeated config
-cycles.
+Pre-mapped buffers are aligned and at least 32 bytes long, so skip them.
 
-Fixes: e9be4d78618a ("PCI: dwc: designware: Test PCIE_ATU_ENABLE bit specifically")
-Signed-off-by: Jiang Tianyou <jiangtianyou189@gmail.com>
-Reviewed-by: Priyank Rathod <rathodpriyank@google.com>
+Fixes: 7ab8716713c9 ("usb: chipidea: Fix DMA overwrite for Tegra")
+Cc: stable@vger.kernel.org
+Signed-off-by: Alexandre Hamamdjian <azkali.limited@gmail.com>
 ---
-Changes in v3:
-- Clarify in the commit message that unconfigured ATU config accesses
-  stall until the controller completion timeout (us to ms).
-- Keep dev_err_ratelimited(): some DWC glue drivers (e.g. pci-exynos)
-  implement link_up() via vendor ELBI registers rather than DBI, and as
-  dw_pcie_other_conf_map_bus() notes, the dw_pcie_link_up() check is
-  racy by definition. Since an all-ones readback returns -EIO
-  immediately without the 45 ms retry delay, ratelimiting avoids log
-  floods on repeated accesses while behaving identically on a single error.
-- Add Reviewed-by from Priyank Rathod (code unchanged from v2).
-- Link to v2: https://lore.kernel.org/r/20261217-pci-dwc-iatu-all-ones-v2-1-ad1fc5db1d0d@gmail.com
-
-Changes in v2:
-- Factor out a shared dw_pcie_wait_atu_enable() helper to cover
-  dw_pcie_prog_inbound_atu() and dw_pcie_prog_ep_inbound_atu() as well.
-- Use dev_err_ratelimited() for the all-ones readback error.
-- Add Fixes: tag.
-- Link to v1: https://lore.kernel.org/r/CANiBRxftkXbQUJaWbf2FA17rcFCAGX46ckiPqp_HKoNh+=wKBg@mail.gmail.com
+Tested on the NVIDIA SHIELD Portable (Tegra114, roth) on v7.4-rc7:
+the built-in gamepad reports stick and button state again.
 ---
- drivers/pci/controller/dwc/pcie-designware.c | 84 ++++++++++++----------------
- 1 file changed, 35 insertions(+), 49 deletions(-)
+ drivers/usb/chipidea/host.c | 3 ++-
+ 1 file changed, 2 insertions(+), 1 deletion(-)
 
-diff --git a/drivers/pci/controller/dwc/pcie-designware.c b/drivers/pci/controller/dwc/pcie-designware.c
-index 12f102f..5735723 100644
---- a/drivers/pci/controller/dwc/pcie-designware.c
-+++ b/drivers/pci/controller/dwc/pcie-designware.c
-@@ -15,6 +15,7 @@
- #include <linux/dma/edma.h>
- #include <linux/gpio/consumer.h>
- #include <linux/ioport.h>
-+#include <linux/limits.h>
- #include <linux/of.h>
- #include <linux/of_address.h>
- #include <linux/pcie-dwc.h>
-@@ -530,12 +531,41 @@ static inline u32 dw_pcie_enable_ecrc(u32 val)
- 	return val | ATU_TD;
- }
- 
-+static int dw_pcie_wait_atu_enable(struct dw_pcie *pci, u32 dir, int index)
-+{
-+	bool is_ob = dir == ATU_REGION_DIR_OB;
-+	u32 retries, val;
-+
-+	/*
-+	 * Make sure ATU enable takes effect before any subsequent config
-+	 * and I/O accesses.
-+	 */
-+	for (retries = 0; retries < LINK_WAIT_MAX_IATU_RETRIES; retries++) {
-+		val = dw_pcie_readl_atu(pci, dir, index, ATU_REGION_CTRL2);
-+		if (val == U32_MAX) {
-+			dev_err_ratelimited(pci->dev,
-+					    "Failed to read %s iATU control\n",
-+					    is_ob ? "outbound" : "inbound");
-+			return -EIO;
-+		}
-+		if (val & ATU_ENABLE)
-+			return 0;
-+
-+		mdelay(LINK_WAIT_IATU);
-+	}
-+
-+	dev_err(pci->dev, "%s iATU is not being enabled\n",
-+		is_ob ? "Outbound" : "Inbound");
-+
-+	return -ETIMEDOUT;
-+}
-+
- int dw_pcie_prog_outbound_atu(struct dw_pcie *pci,
- 			      const struct dw_pcie_ob_atu_cfg *atu)
+diff --git a/drivers/usb/chipidea/host.c b/drivers/usb/chipidea/host.c
+index 3862aebccb23..597ea1283a05 100644
+--- a/drivers/usb/chipidea/host.c
++++ b/drivers/usb/chipidea/host.c
+@@ -416,7 +416,8 @@ static int ci_hdrc_alloc_dma_aligned_buffer(struct urb *urb, gfp_t mem_flags)
  {
- 	u64 parent_bus_addr = atu->parent_bus_addr;
--	u32 retries, val;
- 	u64 limit_addr;
-+	u32 val;
+ 	struct ci_hdrc_dma_aligned_buffer *temp;
  
- 	if (atu->index >= pci->num_ob_windows)
- 		return -ENOSPC;
-@@ -581,21 +611,7 @@ int dw_pcie_prog_outbound_atu(struct dw_pcie *pci,
- 		val |= ATU_DMA_BYPASS;
- 	dw_pcie_writel_atu_ob(pci, atu->index, ATU_REGION_CTRL2, val);
- 
--	/*
--	 * Make sure ATU enable takes effect before any subsequent config
--	 * and I/O accesses.
--	 */
--	for (retries = 0; retries < LINK_WAIT_MAX_IATU_RETRIES; retries++) {
--		val = dw_pcie_readl_atu_ob(pci, atu->index, ATU_REGION_CTRL2);
--		if (val & ATU_ENABLE)
--			return 0;
--
--		mdelay(LINK_WAIT_IATU);
--	}
--
--	dev_err(pci->dev, "Outbound iATU is not being enabled\n");
--
--	return -ETIMEDOUT;
-+	return dw_pcie_wait_atu_enable(pci, ATU_REGION_DIR_OB, atu->index);
- }
- 
- static inline u32 dw_pcie_readl_atu_ib(struct dw_pcie *pci, u32 index, u32 reg)
-@@ -613,7 +629,7 @@ int dw_pcie_prog_inbound_atu(struct dw_pcie *pci, int index, int type,
- 			     u64 parent_bus_addr, u64 pci_addr, u64 size)
- {
- 	u64 limit_addr = pci_addr + size - 1;
--	u32 retries, val;
-+	u32 val;
- 
- 	if (index >= pci->num_ib_windows)
- 		return -ENOSPC;
-@@ -647,28 +663,12 @@ int dw_pcie_prog_inbound_atu(struct dw_pcie *pci, int index, int type,
- 	dw_pcie_writel_atu_ib(pci, index, ATU_REGION_CTRL1, val);
- 	dw_pcie_writel_atu_ib(pci, index, ATU_REGION_CTRL2, ATU_ENABLE);
- 
--	/*
--	 * Make sure ATU enable takes effect before any subsequent config
--	 * and I/O accesses.
--	 */
--	for (retries = 0; retries < LINK_WAIT_MAX_IATU_RETRIES; retries++) {
--		val = dw_pcie_readl_atu_ib(pci, index, ATU_REGION_CTRL2);
--		if (val & ATU_ENABLE)
--			return 0;
--
--		mdelay(LINK_WAIT_IATU);
--	}
--
--	dev_err(pci->dev, "Inbound iATU is not being enabled\n");
--
--	return -ETIMEDOUT;
-+	return dw_pcie_wait_atu_enable(pci, ATU_REGION_DIR_IB, index);
- }
- 
- int dw_pcie_prog_ep_inbound_atu(struct dw_pcie *pci, u8 func_no, int index,
- 				int type, u64 parent_bus_addr, u8 bar, size_t size)
- {
--	u32 retries, val;
--
- 	if (!IS_ALIGNED(parent_bus_addr, pci->region_align) ||
- 	    !IS_ALIGNED(parent_bus_addr, size))
- 		return -EINVAL;
-@@ -684,21 +684,7 @@ int dw_pcie_prog_ep_inbound_atu(struct dw_pcie *pci, u8 func_no, int index,
- 			      ATU_ENABLE | ATU_FUNC_NUM_MATCH_EN |
- 			      ATU_BAR_MODE_ENABLE | (bar << 8));
- 
--	/*
--	 * Make sure ATU enable takes effect before any subsequent config
--	 * and I/O accesses.
--	 */
--	for (retries = 0; retries < LINK_WAIT_MAX_IATU_RETRIES; retries++) {
--		val = dw_pcie_readl_atu_ib(pci, index, ATU_REGION_CTRL2);
--		if (val & ATU_ENABLE)
--			return 0;
--
--		mdelay(LINK_WAIT_IATU);
--	}
--
--	dev_err(pci->dev, "Inbound iATU is not being enabled\n");
--
--	return -ETIMEDOUT;
-+	return dw_pcie_wait_atu_enable(pci, ATU_REGION_DIR_IB, index);
- }
- 
- void dw_pcie_disable_atu(struct dw_pcie *pci, u32 dir, int index)
+-	if (urb->num_sgs || urb->sg || urb->transfer_buffer_length == 0)
++	if (urb->num_sgs || urb->sg || urb->transfer_buffer_length == 0
++	    || (urb->transfer_flags & URB_NO_TRANSFER_DMA_MAP))
+ 		return 0;
+ 	if (IS_ALIGNED((uintptr_t)urb->transfer_buffer, 4)
+ 	    && IS_ALIGNED(urb->transfer_buffer_length, 4))
 
 ---
-base-commit: 63d15e87560da6705417879843fda784582891ab
-change-id: 20261217-pci-dwc-iatu-all-ones-9aca76bd12f2
+base-commit: 4ec6bc80cce1534fe02ad10f031a47952b7affa7
+change-id: 20261218-chipidea-premapped-urb-b6cca303d2fc
 
 Best regards,
 --  
-Jiang Tianyou <jiangtianyou189@gmail.com>
+Alexandre Hamamdjian <azkali.limited@gmail.com>
 
