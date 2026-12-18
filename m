@@ -1,87 +1,107 @@
 From: Samuel Herdman <lk.gzpc0@passmail.com>
-Date: Fri, 18 Dec 2026 22:54:14 +1100
-Subject: [PATCH BlueZ 1/3] shared/gatt-client: Add skip features function
+Date: Fri, 18 Dec 2026 22:54:15 +1100
+Subject: [PATCH BlueZ 2/3] unit/test-gatt: Add test for skipping features
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261218-client-features-v1-v1-1-0d4348f4151c@passmail.com>
+Message-Id: <20261218-client-features-v1-v1-2-0d4348f4151c@passmail.com>
 References: <20261218-client-features-v1-v1-0-0d4348f4151c@passmail.com>
 In-Reply-To: <20261218-client-features-v1-v1-0-0d4348f4151c@passmail.com>
 To: linux-bluetooth@vger.kernel.org
 X-Mailer: b4 0.15.2
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1797594873; l=2190;
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1797594873; l=2890;
  i=lk.gzpc0@passmail.com; s=linux-kernel-email; h=from:subject:message-id;
- bh=OAc/xNQivH+iUaAcj6SYVlyktdZo0hsV1nP8KGgBOK0=;
- b=gaN76cPnry+QLGBuMWMjY7knqsuZGdmD9xmQrynA1+aXftHLD7AfDa38O7l4sstp/ZPIM7lq5
- MB14HQf6NnJBmLMpj9lVbjoDTo1SSiksj08K9zt5hTFVrXvijvqgJl0
+ bh=Spco8R0JASqnkEyO4omMj+gToaXiyJY60xdCboeMmeI=;
+ b=s1nDJoC3WSV9HLabM1AtJp/AXqaYj8dV2w9baxJQuZUzNTk+QAjFlJWcHx2kOOetucES1veUU
+ RYgAXea9eEbDzc44KJge9Z7sowf93Ft2cevWOtgwERxgaalTWKnFN5B
 X-Developer-Key: i=lk.gzpc0@passmail.com; a=ed25519;
  pk=tqivbAq+N5SMZTlmU8VfcD5yzezM4r5J8zXeFSl+KIE=
 X-Endpoint-Received: by B4 Relay for lk.gzpc0@passmail.com/linux-kernel-email with auth_id=1519
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-This adds bt_gatt_client_skip_features which prevents Client Supported
-Features from being written, for servers that can't handle it. The
-features are cleared as the server won't have been told about them.
+This adds /robustness/client-features/skip which checks that Client
+Supported Features is not written, and that no feature is in use, after
+bt_gatt_client_skip_features.
 
 Assisted-by: Claude:claude-opus-5-5
 ---
- src/shared/gatt-client.c | 16 ++++++++++++++++
- src/shared/gatt-client.h |  1 +
- 2 files changed, 17 insertions(+)
+ unit/test-gatt.c | 56 ++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+ 1 file changed, 56 insertions(+)
 
-diff --git a/src/shared/gatt-client.c b/src/shared/gatt-client.c
-index 2870d5445..f4cad8fb3 100644
---- a/src/shared/gatt-client.c
-+++ b/src/shared/gatt-client.c
-@@ -49,6 +49,7 @@ struct bt_gatt_client {
- 	struct bt_att *att;
- 	int ref_count;
- 	uint8_t features;
-+	bool skip_features;
- 
- 	struct bt_gatt_client *parent;
- 	struct queue *clones;
-@@ -2105,6 +2106,9 @@ static void write_client_features(struct bt_gatt_client *client)
- 	uint16_t handle;
- 	const uint8_t *feat = NULL;
- 
-+	if (client->skip_features)
-+		return;
-+
- 	bt_uuid16_create(&uuid, GATT_CHARAC_CLI_FEAT);
- 
- 	gatt_db_find_by_type(client->db, 0x0001, 0xffff, &uuid,
-@@ -2753,6 +2757,18 @@ bool bt_gatt_client_set_debug(struct bt_gatt_client *client,
- 	return true;
+diff --git a/unit/test-gatt.c b/unit/test-gatt.c
+index abb0de9cc..ad62bf3c9 100644
+--- a/unit/test-gatt.c
++++ b/unit/test-gatt.c
+@@ -2060,6 +2060,42 @@ static void test_client_cancel_features(gconstpointer data)
+ 	context_quit(context);
  }
  
-+bool bt_gatt_client_skip_features(struct bt_gatt_client *client)
++static void skip_features_read_cb(bool success, uint8_t att_ecode,
++					const uint8_t *value, uint16_t length,
++					void *user_data)
 +{
-+	if (!client)
-+		return false;
++	struct context *context = user_data;
 +
-+	/* The server won't be told about any feature so don't use them */
-+	client->skip_features = true;
-+	client->features = 0;
++	g_assert(success);
 +
-+	return true;
++	context_quit(context);
 +}
 +
- uint16_t bt_gatt_client_get_mtu(struct bt_gatt_client *client)
++static void test_skip_features(struct context *context)
++{
++	const struct test_step *step = context->data->step;
++
++	g_assert_cmpint(bt_gatt_client_get_features(context->client), ==, 0);
++
++	/* A write of the features would be received ahead of this request */
++	g_assert(bt_gatt_client_read_value(context->client, step->handle,
++					skip_features_read_cb, context, NULL));
++}
++
++static const struct test_step test_skip_features_1 = {
++	.handle = 0x0003,
++	.func = test_skip_features,
++	.features = BT_GATT_CHRC_CLI_FEAT_ROBUST_CACHING |
++					BT_GATT_CHRC_CLI_FEAT_NFY_MULTI,
++};
++
++static void test_client_skip_features(gconstpointer data)
++{
++	struct context *context = create_context(512, data);
++
++	g_assert(bt_gatt_client_skip_features(context->client));
++}
++
+ static struct context *create_server_context(gconstpointer data)
  {
- 	if (!client || !client->att)
-diff --git a/src/shared/gatt-client.h b/src/shared/gatt-client.h
-index 65266e11a..5f210cace 100644
---- a/src/shared/gatt-client.h
-+++ b/src/shared/gatt-client.h
-@@ -66,6 +66,7 @@ uint16_t bt_gatt_client_get_mtu(struct bt_gatt_client *client);
- struct bt_att *bt_gatt_client_get_att(struct bt_gatt_client *client);
- struct gatt_db *bt_gatt_client_get_db(struct bt_gatt_client *client);
- uint8_t bt_gatt_client_get_features(struct bt_gatt_client *client);
-+bool bt_gatt_client_skip_features(struct bt_gatt_client *client);
+ 	struct context *context = create_context(512, data);
+@@ -2942,6 +2978,26 @@ int main(int argc, char *argv[])
+ 				0x01, 0x18),
+ 			raw_pdu(0x08, 0x04, 0x00, 0xff, 0xff, 0x3a, 0x2b));
  
- bool bt_gatt_client_cancel(struct bt_gatt_client *client, unsigned int id);
- bool bt_gatt_client_cancel_all(struct bt_gatt_client *client);
++	define_test_client("/robustness/client-features/skip",
++			test_client_skip_features, NULL, &test_skip_features_1,
++			CLIENT_INIT_PDUS,
++			raw_pdu(0x10, 0x01, 0x00, 0xff, 0xff, 0x00, 0x28),
++			raw_pdu(0x11, 0x06, 0x01, 0x00, 0x03, 0x00,
++				0x01, 0x18),
++			raw_pdu(0x10, 0x04, 0x00, 0xff, 0xff, 0x00, 0x28),
++			raw_pdu(0x01, 0x10, 0x04, 0x00, 0x0a),
++			raw_pdu(0x10, 0x01, 0x00, 0xff, 0xff, 0x01, 0x28),
++			raw_pdu(0x01, 0x10, 0x01, 0x00, 0x0a),
++			raw_pdu(0x08, 0x01, 0x00, 0x03, 0x00, 0x02, 0x28),
++			raw_pdu(0x01, 0x08, 0x01, 0x00, 0x0a),
++			raw_pdu(0x08, 0x01, 0x00, 0x03, 0x00, 0x03, 0x28),
++			raw_pdu(0x09, 0x07, 0x02, 0x00, 0x0a, 0x03, 0x00,
++				0x29, 0x2b),
++			raw_pdu(0x08, 0x03, 0x00, 0x03, 0x00, 0x03, 0x28),
++			raw_pdu(0x01, 0x08, 0x03, 0x00, 0x0a),
++			raw_pdu(0x0a, 0x03, 0x00),
++			raw_pdu(0x0b, 0x00));
++
+ 	service_db_1 = make_service_data_1_db();
+ 	service_db_2 = make_service_data_2_db();
+ 	service_db_3 = make_service_data_3_db();
 
 -- 
 2.54.0
