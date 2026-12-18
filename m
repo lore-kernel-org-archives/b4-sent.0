@@ -1,267 +1,140 @@
-From: Samridh <samridh@modal.com>
-Date: Thu, 17 Dec 2026 23:52:26 -0500
-Subject: [PATCH liburing] test: add recv-msgall-seqpacket test
+From: Haipeng Lin <jimmie.lin@gmail.com>
+Subject: [PATCH 0/6] arm64: dts: mediatek: add MT6835 and Motorola Moto Pad
+ 2026 (sycamore)
+Date: Fri, 18 Dec 2026 00:02:06 -0500
+Message-Id: <20261218-b4-mt6835-minimal-v1-0-3020a777e8e6@gmail.com>
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261217-test-seqpacket-waitall-v1-1-320500b7fc05@modal.com>
-X-B4-Tracking: v=1; b=H4sIAAm8JGsC/yWMQQ6CMBQFr0L+2iZtI6Bexbgo5Ylfmwr9RUkId
- 7fqcjKZWUmQGEKnaqWEFws/YwGzq8jfXByguC9MVtvGWNOqDMlKMI3OP5DV23F2IagGuj0cXQ2
- 976nEY8KVl9/4TIG7OXEc6PI3Mnd3+Pz90rZ9AOt3VeuEAAAA
-X-Change-ID: 20261217-test-seqpacket-waitall-6e0789a5e04d
-To: Jens Axboe <axboe@kernel.dk>
-Cc: io-uring@vger.kernel.org, Samridh <samridh@modal.com>
-X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1797569548; l=6933;
- i=samridh@modal.com; s=20261208; h=from:subject:message-id;
- bh=oN1mrbuagwLSaI8uO80bLlSRW72nCSvAZYzOmLfkaYw=;
- b=aAPcga7GUZRyF/BWl+9VrG4wXJlwD0ndBDzF/JIBL7Bs9wDl7dLJtq8hdx/viz8+vW4vTXP2q
- ApY/xYne7IkCGA1hTL9LqO2c5DWLHFvUlPtR20ul7CMkumNbe6lLSWI
-X-Developer-Key: i=samridh@modal.com; a=ed25519;
- pk=I3ItLRmIPxYynrapgTe5NRG+jJC28D50c6S+4At2r4I=
-X-Endpoint-Received: by B4 Relay for samridh@modal.com/20261208 with auth_id=1789
+X-B4-Tracking: v=1; b=H4sIAAAAAAAC/x3MQQqAIBBA0avErBtQK4uuEi3MphpIC40IpLsnL
+ d/i/wSRAlOEvkgQ6ObIh8+QZQF2M34l5DkblFBaKqlxqtFduqsadOzZmR3NbJtKtLK2VkPuzkA
+ LP/9zGN/3A3dwN+xjAAAA
+X-Change-ID: 20261216-b4-mt6835-minimal-adc530714cc6
+To: Rob Herring <robh@kernel.org>, Krzysztof Kozlowski <krzk+dt@kernel.org>, 
+ Conor Dooley <conor+dt@kernel.org>, 
+ Matthias Brugger <matthias.bgg@gmail.com>, 
+ AngeloGioacchino Del Regno <angelogioacchino.delregno@collabora.com>, 
+ Sean Wang <sean.wang@mediatek.com>, 
+ Wim Van Sebroeck <wim@linux-watchdog.org>, 
+ Guenter Roeck <linux@roeck-us.net>, 
+ Daniel Lezcano <daniel.lezcano@kernel.org>, 
+ Thomas Gleixner <tglx@kernel.org>
+Cc: devicetree@vger.kernel.org, linux-kernel@vger.kernel.org, 
+ linux-arm-kernel@lists.infradead.org, linux-mediatek@lists.infradead.org, 
+ linux-watchdog@vger.kernel.org, Haipeng Lin <jimmie.lin@gmail.com>
+X-Mailer: b4 0.14.3
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1797570141; l=4829;
+ i=jimmie.lin@gmail.com; s=20261011; h=from:subject:message-id;
+ bh=Mjjy1UMoT4eLkgXdUx27NavyVO5ivBHl4/s3IQ4JMy4=;
+ b=CgzAE6WDDSOuj1bJfziUEef56vtjuUGE/7RBzooBObo+ZlboNIQSK6wgFq48qLUtMbWdBLPWN
+ 7dvMi4XQLm8CvZyMtQsb0L0ei8pUBuS+PhMcuojYuHgKg//O5WxU5mP
+X-Developer-Key: i=jimmie.lin@gmail.com; a=ed25519;
+ pk=3KDRF1RQ/9A7ZUVTdRVEZnVrGltdmq1bRocsOYeXezI=
+X-Endpoint-Received: by B4 Relay for jimmie.lin@gmail.com/20261011 with auth_id=1164
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-Test that a MSG_WAITALL recv or recvmsg on a SOCK_SEQPACKET socket
-returns one record and that a short record fails a linked request. Also
-test that an AF_ALG receive still waits for the rest of the data, since
-AF_ALG sockets are SOCK_SEQPACKET without records.
+Hi,
 
-The test fails on kernels without "io_uring/net: don't retry MSG_WAITALL
-receives on SOCK_SEQPACKET".
+This series adds initial devicetree support for the MediaTek MT6835
+(Dimensity 6300, also sold as MT8755 for tablets) SoC and the Motorola
+Moto Pad (2026) (XT2575, "sycamore"), a rebranded Lenovo Idea Tab 11.
 
-I wrote this test with help from an AI coding assistant (Claude Code),
-then reviewed and tested it.
+The SoC dtsi is currently scoped to the blocks supported by existing
+mainline drivers:
+- 6x Cortex-A55, 2x Cortex-A76
+  Cache info is read from CCSIDR_EL1 (private per-core L2, shared L3)
+  Two cpufreq-hw performance domains.
+- PSCI core-off and cluster-off idle states.
+  Deeper states involve proprietary SPM and are not included.
+- gic-v3 with per-cluster ppi-partitions for the A55, A76 PMUs.
+- Fixed 26 MHz oscillator and derived 13 MHz clock.
+- Architected timer (firmware programs CNTFRQ_EL0 to 13 MHz), system
+  timer (broadcast timer), and MediaTek TOPRGU watchdog.
 
-Link: https://lore.kernel.org/io-uring/20261217-samridh-seqpacket-waitall-v2-1-8b677b928ef8@modal.com/
-Signed-off-by: Samridh <samridh@modal.com>
+The board DTS adds the memory node, which the bootloader updates at boot
+with the detected DRAM layout.
+
+The watchdog uses a standalone compatible rather than falling back to
+mediatek,mt6589-wdt since the fallback implies MT6589's 12 TOPRGU reset
+lines and the MT6835 reset layout is not known. MT6833 and MT6895 in
+-next appear to have the same situation.
+
+Patch 3 matches mediatek,mt6835-wdt in mtk_wdt without reset data. The
+bootloader leaves this watchdog enabled with a 31 s timeout, so patch 5
+has a runtime dependency on patch 2 and 3 to stay up past 31 s.
+
+The pin controller series was sent separately [1] and has no dependency
+with this series. This is a minimal series to start mainline support of
+this SoC. Clocks, power domains, PMIC, UFS, USB, and display will 
+follow in later series and run on a downstream bring-up tree [2].
+
+Hardware addresses, interrupts, capacities, and idle latencies were
+checked against MediaTek's downstream mt6835.dts [3] from Motorola's
+GPL source release and verified on the tablet.
+
+Bootloader notes:
+Lenovo's build of MediaTek LK refuses to boot unless the DTB provides
+certain nodes it expects (SCP, VCP, empty emicen/emimpu/emiisu nodes,
+and /product_region). Because those do not describe mainline kernel
+hardware, they are kept out of this series and merged at test time with
+fdtoverlay [4], alongside a minimal placeholder dtbo overlay for LK's
+dtbo partition (details in [5]).
+
+Testing:
+This tablet has no accessible UART and the minimal series has no USB or
+display, so the series was tested headless with a small initramfs that
+checks at 50 s uptime that:
+- all 8 CPUs are online; 
+- systimer is the broadcast timer;
+- both clusters enter the PSCI idle states;
+- cpufreq exposes both cluster policies;
+- mtk-wdt is bound;
+- both PMUs are registered;
+- sysfs cache topology matches the DT.
+Then it reboots the (originally Android) tablet into fastboot at 70 s
+on pass, or later on failure. It was observed that the tablet rebooted
+into fastboot at 70 s confirming all checks passed (and mtk-wdt was
+correct or the watchdog set up by LK would have restarted the device at
+~31 s).
+
+Verified with dt_binding_check and `make CHECK_DTBS=y W=1` for
+mediatek/mt6835-lenovo-sycamore.dtb.
+
+LLM assisted with translating nodes and hardware characteristics from
+the vendor device tree and debugging the various ways LK rejects the
+DTB when booting mainline, and final on-device testing.
+
+Thanks,
+
+[1] https://lore.kernel.org/lkml/20261217-mt6835-pinctrl-v1-0-d20dbbb65f03@gmail.com
+[2] https://github.com/jimmielin/linux/tree/xt2575-mainline
+[3] https://github.com/MotorolaMobilityLLC/kernel-mtk/blob/MMI-W1WEOS36.48-22-3-3-4-9/arch/arm64/boot/dts/mediatek/mt6835.dts
+[4] https://github.com/jimmielin/xt2575-mainline-linux/blob/main/dtbo/sycamore-lk.dtso
+[5] https://github.com/jimmielin/xt2575-mainline-linux/blob/main/docs/booting.md
+
+Signed-off-by: Haipeng Lin <jimmie.lin@gmail.com>
 ---
- test/Makefile                |   1 +
- test/recv-msgall-seqpacket.c | 198 +++++++++++++++++++++++++++++++++++++++++++
- 2 files changed, 199 insertions(+)
+Haipeng Lin (6):
+      dt-bindings: arm: mediatek: add Motorola Moto Pad 2026 (sycamore)
+      dt-bindings: watchdog: mediatek,mtk-wdt: add MT6835
+      watchdog: mediatek: add MT6835
+      dt-bindings: timer: mediatek,timer: add MT6835 system timer
+      arm64: dts: mediatek: add MT6835 SoC
+      arm64: dts: mediatek: add Motorola Moto Pad 2026 (sycamore)
 
-diff --git a/test/Makefile b/test/Makefile
-index 86a04c6e..43312475 100644
---- a/test/Makefile
-+++ b/test/Makefile
-@@ -226,6 +226,7 @@ test_srcs := \
- 	recv-bundle-short-ooo.c \
- 	recv-inc-ooo.c \
- 	recv-msgall.c \
-+	recv-msgall-seqpacket.c \
- 	recv-msgall-stream.c \
- 	recv-mshot-drain.c \
- 	recv-mshot-fair.c \
-diff --git a/test/recv-msgall-seqpacket.c b/test/recv-msgall-seqpacket.c
-new file mode 100644
-index 00000000..ca80bb6e
---- /dev/null
-+++ b/test/recv-msgall-seqpacket.c
-@@ -0,0 +1,198 @@
-+/* SPDX-License-Identifier: MIT */
-+/*
-+ * Test MSG_WAITALL recv/recvmsg on SOCK_SEQPACKET. It must return one
-+ * record, but AF_ALG has no records and must still wait for all the data.
-+ */
-+#include <errno.h>
-+#include <stdio.h>
-+#include <string.h>
-+#include <unistd.h>
-+#include <sys/socket.h>
-+#include <linux/if_alg.h>
-+
-+#include "liburing.h"
-+#include "helpers.h"
-+
-+static void submit_recv(struct io_uring *ring, int fd, struct msghdr *msg,
-+			int use_recvmsg)
-+{
-+	struct io_uring_sqe *sqe;
-+
-+	sqe = io_uring_get_sqe(ring);
-+	if (use_recvmsg)
-+		io_uring_prep_recvmsg(sqe, fd, msg, MSG_WAITALL);
-+	else
-+		io_uring_prep_recv(sqe, fd, msg->msg_iov->iov_base,
-+				   msg->msg_iov->iov_len, MSG_WAITALL);
-+	sqe->flags |= IOSQE_IO_LINK;
-+	sqe->user_data = 1;
-+	sqe = io_uring_get_sqe(ring);
-+	io_uring_prep_nop(sqe);
-+	sqe->user_data = 2;
-+	io_uring_submit(ring);
-+}
-+
-+/* returns the recv result and stores the nop result in *link_res */
-+static int reap(struct io_uring *ring, int *link_res)
-+{
-+	struct __kernel_timespec ts = { .tv_sec = 1 };
-+	struct io_uring_cqe *cqe;
-+	int i, res = -1;
-+
-+	for (i = 0; i < 2; i++) {
-+		if (io_uring_wait_cqe_timeout(ring, &cqe, &ts)) {
-+			fprintf(stderr, "timed out, recv %d\n", res);
-+			return -ETIME;
-+		}
-+		if (cqe->user_data == 1)
-+			res = cqe->res;
-+		else
-+			*link_res = cqe->res;
-+		io_uring_cqe_seen(ring, cqe);
-+	}
-+	return res;
-+}
-+
-+static int test(struct io_uring *ring, int use_recvmsg)
-+{
-+	char rec1[50], rec2[70], buf[120];
-+	struct iovec iov = { buf, sizeof(buf) };
-+	struct msghdr msg = { .msg_iov = &iov, .msg_iovlen = 1 };
-+	int fds[2], ret, res, link_res = -1;
-+
-+	if (socketpair(AF_UNIX, SOCK_SEQPACKET, 0, fds) < 0) {
-+		perror("socketpair");
-+		return T_EXIT_FAIL;
-+	}
-+	memset(buf, 0, sizeof(buf));
-+	memset(rec1, 'A', sizeof(rec1));
-+	memset(rec2, 'B', sizeof(rec2));
-+	if (send(fds[1], rec1, sizeof(rec1), 0) != sizeof(rec1) ||
-+	    send(fds[1], rec2, sizeof(rec2), 0) != sizeof(rec2)) {
-+		perror("send");
-+		return T_EXIT_FAIL;
-+	}
-+
-+	submit_recv(ring, fds[0], &msg, use_recvmsg);
-+	res = reap(ring, &link_res);
-+	if (res != sizeof(rec1) || memchr(buf, 'B', sizeof(buf))) {
-+		fprintf(stderr, "recvmsg=%d: got %d, want one record of %zu\n",
-+			use_recvmsg, res, sizeof(rec1));
-+		return T_EXIT_FAIL;
-+	}
-+	if (link_res != -ECANCELED) {
-+		fprintf(stderr, "recvmsg=%d: linked nop %d, want %d\n",
-+			use_recvmsg, link_res, -ECANCELED);
-+		return T_EXIT_FAIL;
-+	}
-+	/* the second record must still be queued */
-+	ret = recv(fds[0], buf, sizeof(buf), MSG_DONTWAIT);
-+	if (ret != sizeof(rec2)) {
-+		fprintf(stderr, "recvmsg=%d: next record %d, want %zu\n",
-+			use_recvmsg, ret, sizeof(rec2));
-+		return T_EXIT_FAIL;
-+	}
-+	close(fds[0]);
-+	close(fds[1]);
-+	return T_EXIT_PASS;
-+}
-+
-+static int alg_op_socket(void)
-+{
-+	struct sockaddr_alg sa = {
-+		.salg_family = AF_ALG,
-+		.salg_type = "skcipher",
-+		.salg_name = "ecb(aes)",
-+	};
-+	char key[16] = { 0 };
-+	int tfm, op;
-+
-+	tfm = socket(AF_ALG, SOCK_SEQPACKET, 0);
-+	if (tfm < 0)
-+		return -1;
-+	if (bind(tfm, (struct sockaddr *) &sa, sizeof(sa)) < 0 ||
-+	    setsockopt(tfm, SOL_ALG, ALG_SET_KEY, key, sizeof(key)) < 0) {
-+		close(tfm);
-+		return -1;
-+	}
-+	op = accept(tfm, NULL, 0);
-+	close(tfm);
-+	return op;
-+}
-+
-+static int send_alg(int fd, char *data, size_t len, int flags)
-+{
-+	char cbuf[CMSG_SPACE(sizeof(__u32))] = { 0 };
-+	struct iovec iov = { data, len };
-+	struct msghdr msg = { .msg_iov = &iov, .msg_iovlen = 1 };
-+	struct cmsghdr *cmsg;
-+
-+	if (flags & MSG_MORE) {
-+		msg.msg_control = cbuf;
-+		msg.msg_controllen = sizeof(cbuf);
-+		cmsg = CMSG_FIRSTHDR(&msg);
-+		cmsg->cmsg_level = SOL_ALG;
-+		cmsg->cmsg_type = ALG_SET_OP;
-+		cmsg->cmsg_len = CMSG_LEN(sizeof(__u32));
-+		*(__u32 *) CMSG_DATA(cmsg) = ALG_OP_ENCRYPT;
-+	}
-+	return sendmsg(fd, &msg, flags);
-+}
-+
-+/* send half the data before the recv is issued and half after */
-+static int test_alg(struct io_uring *ring, int use_recvmsg)
-+{
-+	static char in[8192], buf[8192];
-+	struct iovec iov = { buf, sizeof(buf) };
-+	struct msghdr msg = { .msg_iov = &iov, .msg_iovlen = 1 };
-+	int fd, res, link_res = -1;
-+
-+	fd = alg_op_socket();
-+	if (fd < 0) {
-+		fprintf(stderr, "AF_ALG ecb(aes) not available, skipping\n");
-+		return T_EXIT_SKIP;
-+	}
-+	if (send_alg(fd, in, 4096, MSG_MORE) != 4096) {
-+		perror("send");
-+		return T_EXIT_FAIL;
-+	}
-+	submit_recv(ring, fd, &msg, use_recvmsg);
-+	if (send_alg(fd, in + 4096, 4096, 0) != 4096) {
-+		perror("send");
-+		return T_EXIT_FAIL;
-+	}
-+	res = reap(ring, &link_res);
-+	if (res != sizeof(buf) || link_res) {
-+		fprintf(stderr, "alg recvmsg=%d: got %d, link %d, want %zu, 0\n",
-+			use_recvmsg, res, link_res, sizeof(buf));
-+		return T_EXIT_FAIL;
-+	}
-+	close(fd);
-+	return T_EXIT_PASS;
-+}
-+
-+int main(int argc, char *argv[])
-+{
-+	struct io_uring ring;
-+	int ret;
-+
-+	if (argc > 1)
-+		return T_EXIT_SKIP;
-+
-+	ret = io_uring_queue_init(8, &ring, 0);
-+	if (ret) {
-+		fprintf(stderr, "queue init: %d\n", ret);
-+		return T_EXIT_FAIL;
-+	}
-+	ret = test(&ring, 0);
-+	if (ret == T_EXIT_PASS)
-+		ret = test(&ring, 1);
-+	if (ret == T_EXIT_PASS)
-+		ret = test_alg(&ring, 0);
-+	if (ret == T_EXIT_PASS)
-+		ret = test_alg(&ring, 1);
-+	if (ret == T_EXIT_SKIP)
-+		ret = T_EXIT_PASS;
-+	io_uring_queue_exit(&ring);
-+	return ret;
-+}
-
+ .../devicetree/bindings/arm/mediatek.yaml          |   4 +
+ .../devicetree/bindings/timer/mediatek,timer.yaml  |   1 +
+ .../bindings/watchdog/mediatek,mtk-wdt.yaml        |   1 +
+ arch/arm64/boot/dts/mediatek/Makefile              |   1 +
+ .../boot/dts/mediatek/mt6835-lenovo-sycamore.dts   |  22 ++
+ arch/arm64/boot/dts/mediatek/mt6835.dtsi           | 426 +++++++++++++++++++++
+ drivers/watchdog/mtk_wdt.c                         |   1 +
+ 7 files changed, 456 insertions(+)
 ---
-base-commit: 2286456f56a9b9b05da77aa965cd7ed08de35a54
-change-id: 20261217-test-seqpacket-waitall-6e0789a5e04d
+base-commit: 6628e7d4c6b25c8d18f1345e3a20d21829aae7e4
+change-id: 20261216-b4-mt6835-minimal-adc530714cc6
 
 Best regards,
---  
-Samridh <samridh@modal.com>
+-- 
+Haipeng Lin <jimmie.lin@gmail.com>
 
