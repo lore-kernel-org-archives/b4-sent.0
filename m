@@ -1,11 +1,11 @@
 From: Dmitry Baryshkov <dmitry.baryshkov@oss.qualcomm.com>
-Date: Sat, 19 Dec 2026 01:12:17 +0200
-Subject: [PATCH v16 51/70] cpufreq: blocklist SDM630 and SDM660 in
- cpufreq-dt-platdev
+Date: Sat, 19 Dec 2026 01:12:18 +0200
+Subject: [PATCH v16 52/70] cpufreq: qcom-nvmem: attach the MSM8996 CPUs to
+ their CPR domain
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261219-cpr3-gfx-v16-51-34de6f321794@oss.qualcomm.com>
+Message-Id: <20261219-cpr3-gfx-v16-52-34de6f321794@oss.qualcomm.com>
 References: <20261219-cpr3-gfx-v16-0-34de6f321794@oss.qualcomm.com>
 In-Reply-To: <20261219-cpr3-gfx-v16-0-34de6f321794@oss.qualcomm.com>
 To: Rob Clark <robin.clark@oss.qualcomm.com>, Sean Paul <sean@poorly.run>, 
@@ -38,49 +38,96 @@ Cc: linux-arm-msm@vger.kernel.org, dri-devel@lists.freedesktop.org,
  linux-kernel@vger.kernel.org, linux-pm@vger.kernel.org, mfd@lists.linux.dev, 
  linux-clk@vger.kernel.org, Krzysztof Kozlowski <krzk@kernel.org>
 X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=openpgp-sha256; l=1237;
+X-Developer-Signature: v=1; a=openpgp-sha256; l=3167;
  i=dmitry.baryshkov@oss.qualcomm.com; h=from:subject:message-id;
- bh=TncZZ5UTaAWWU+bqbMFdnGnnoij5Bz6QCIO8dSlZLNE=;
- b=owEBbQGS/pANAwAKAYs8ij4CKSjVAcsmYgBrJb2+GN9hw8RFZeNgewdZpw2nvnAw6sR0h2W1z
- 3Cji2SW9hKJATMEAAEKAB0WIQRMcISVXLJjVvC4lX+LPIo+Aiko1QUCayW9vgAKCRCLPIo+Aiko
- 1eJkCACawReZhux+KnYHBxRwh3bG60pB/krNZThDlDiBpzaSzX6U8fHAvtzBGA3I6yShb8zJBtI
- +Av9ZLARW3Zr4XYu7NcFj5gm1jhr1se9BshTbk3scaWDQB7G1OiK5jwguZ8Ti9d3X9s0yYeO8/X
- W2cfaq5rL0y6DgVSYDDBK42PpMpumL0LfrjV+T/iFIX7SSjaqoBQnBQNJ8H7rdUeV22UY1/yz1V
- ePBBXVd826n0lqrQ44ZEwUwy3y/1uhgzUCJS+7zMVia0582qPYYYM9sdLj/a2B6Swficci+FcQF
- Zga1p/WdJlrlEhqyXmpOfT7SJl1IS1Xb5rQ/Ja8ZXYMC55v1
+ bh=rFAWTRBZ/q9tiIg/Mc4cgjMoJg3eTZ4rfRQPAqWJvbY=;
+ b=owEBbQGS/pANAwAKAYs8ij4CKSjVAcsmYgBrJb2/JJQvcc4ISNpFOx6KTa/YEXq9X8LUYR8w8
+ ymqauetDgCJATMEAAEKAB0WIQRMcISVXLJjVvC4lX+LPIo+Aiko1QUCayW9vwAKCRCLPIo+Aiko
+ 1Ye4CACYutO1h0oZ4JZFGsV6KrlAmtaScjpCFQwgGw+qj9zL59X3i6Zw1T30ekMrpyay1QUdh92
+ TcAW/0NGvYf+IK1WXuRAASKRiCLUKyX1PynNe+FR7dKPVsE1nqOqypewBGfXuoXmmTP0YMuVQ+x
+ Tq0kWJUMpK7DxoKmH7cGUZyX1EHJwVEEpleBuqzqx4Q/Z/17IG8M2qnswp60sy0iO6QFtRiEHVW
+ pFtP+leq6DvXe+wV3i73b/x+4+r9bLuKGh1bjjvDH7+tRB8Y4ooF2VH3wmRUKzBXUHz7Fq1zw/g
+ Sv8WX6Lb1qFJBbALtO75yFD5a/KF1Zfa50J10yarPU2PSlDJ
 X-Developer-Key: i=dmitry.baryshkov@oss.qualcomm.com; a=openpgp;
  fpr=8F88381DD5C873E4AE487DA5199BF1243632046A
 X-Endpoint-Received: by B4 Relay for dmitry.baryshkov@oss.qualcomm.com/default with auth_id=1899
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-Once the SDM630 and SDM660 CPUs get OPP tables, cpufreq-dt-platdev
-creates a cpufreq-dt device for them too. It fails to probe, because the
-OPPs carry opp-supported-hw that only the OSM driver sets, and if it
-ever got a populated table it would race the OSM driver for the CPUs.
+The MSM8996 CPUs have to vote the CPR level of their frequency, but the
+driver never attaches them to their CPR domain, so the levels required
+by their OPPs are not voted.
 
-Add the SoCs to the blocklist since the CPU scaling on these platforms
-is handled by the OSM driver.
+Attach the "cpr" power domain on MSM8996 and APQ8096, as on QCS404.
+Existing device trees don't describe it, and attaching it by name would
+fail there and take cpufreq down with it, so skip the attach when the
+CPU nodes don't name their power domains.
+
+With the CPU operating points requiring the CPR levels, setting up the
+OPP table defers until the CPR driver has probed; don't log that as an
+error.
 
 Signed-off-by: Dmitry Baryshkov <dmitry.baryshkov@oss.qualcomm.com>
 ---
- drivers/cpufreq/cpufreq-dt-platdev.c | 4 ++++
- 1 file changed, 4 insertions(+)
+ drivers/cpufreq/qcom-cpufreq-nvmem.c | 20 +++++++++++++++-----
+ 1 file changed, 15 insertions(+), 5 deletions(-)
 
-diff --git a/drivers/cpufreq/cpufreq-dt-platdev.c b/drivers/cpufreq/cpufreq-dt-platdev.c
-index d9db93554a66..478c06c7c2a2 100644
---- a/drivers/cpufreq/cpufreq-dt-platdev.c
-+++ b/drivers/cpufreq/cpufreq-dt-platdev.c
-@@ -173,6 +173,10 @@ static const struct of_device_id blocklist[] __initconst = {
- 	{ .compatible = "qcom,sc7280", },
- 	{ .compatible = "qcom,sc8180x", },
- 	{ .compatible = "qcom,sc8280xp", },
-+	{ .compatible = "qcom,sda660", },
-+	{ .compatible = "qcom,sdm630", },
-+	{ .compatible = "qcom,sdm636", },
-+	{ .compatible = "qcom,sdm660", },
- 	{ .compatible = "qcom,sdm670", },
- 	{ .compatible = "qcom,sdm845", },
- 	{ .compatible = "qcom,sdx75", },
+diff --git a/drivers/cpufreq/qcom-cpufreq-nvmem.c b/drivers/cpufreq/qcom-cpufreq-nvmem.c
+index 3f933a434526..809fb2565017 100644
+--- a/drivers/cpufreq/qcom-cpufreq-nvmem.c
++++ b/drivers/cpufreq/qcom-cpufreq-nvmem.c
+@@ -55,6 +55,7 @@ struct qcom_cpufreq_match_data {
+ 			   struct qcom_cpufreq_drv *drv);
+ 	const char **pd_names;
+ 	unsigned int num_pd_names;
++	bool pd_optional;
+ };
+ 
+ struct qcom_cpufreq_drv_cpu {
+@@ -446,6 +447,13 @@ static const struct qcom_cpufreq_match_data match_data_kryo = {
+ 	.get_version = qcom_cpufreq_kryo_name_version,
+ };
+ 
++static const struct qcom_cpufreq_match_data match_data_msm8996 = {
++	.get_version = qcom_cpufreq_kryo_name_version,
++	.pd_names = (const char *[]) { "cpr" },
++	.num_pd_names = 1,
++	.pd_optional = true,
++};
++
+ static const struct qcom_cpufreq_match_data match_data_krait = {
+ 	.get_version = qcom_cpufreq_krait_name_version,
+ };
+@@ -556,13 +564,15 @@ static int qcom_cpufreq_probe(struct platform_device *pdev)
+ 		if (config.supported_hw) {
+ 			drv->cpus[cpu].opp_token = dev_pm_opp_set_config(cpu_dev, &config);
+ 			if (drv->cpus[cpu].opp_token < 0) {
+-				ret = drv->cpus[cpu].opp_token;
+-				dev_err(cpu_dev, "Failed to set OPP config\n");
++				ret = dev_err_probe(cpu_dev, drv->cpus[cpu].opp_token,
++						    "Failed to set OPP config\n");
+ 				goto free_opp;
+ 			}
+ 		}
+ 
+-		if (drv->data->pd_names) {
++		if (drv->data->pd_names &&
++		    (!drv->data->pd_optional ||
++		     of_property_present(cpu_dev->of_node, "power-domain-names"))) {
+ 			struct dev_pm_domain_attach_data attach_data = {
+ 				.pd_names = drv->data->pd_names,
+ 				.num_pd_names = drv->data->num_pd_names,
+@@ -631,9 +641,9 @@ static struct platform_driver qcom_cpufreq_driver = {
+ };
+ 
+ static const struct of_device_id qcom_cpufreq_match_list[] __initconst __maybe_unused = {
+-	{ .compatible = "qcom,apq8096", .data = &match_data_kryo },
++	{ .compatible = "qcom,apq8096", .data = &match_data_msm8996 },
+ 	{ .compatible = "qcom,msm8909", .data = &match_data_msm8909 },
+-	{ .compatible = "qcom,msm8996", .data = &match_data_kryo },
++	{ .compatible = "qcom,msm8996", .data = &match_data_msm8996 },
+ 	{ .compatible = "qcom,qcs404", .data = &match_data_qcs404 },
+ 	{ .compatible = "qcom,ipq5210", .data = &match_data_kryo },
+ 	{ .compatible = "qcom,ipq5332", .data = &match_data_kryo },
 
 -- 
 2.47.3
