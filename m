@@ -1,160 +1,93 @@
-From: Eric Yun Lin Chiang <ericyunlinchiang@gmail.com>
-Date: Fri, 18 Dec 2026 18:10:26 +0800
-Subject: [PATCH v3 2/2] mtd: spi-nor: erase by die only when the dice split
- the flash evenly
+From: Alexandru Marc Serdeliuc <serdeliuk@yahoo.com>
+Subject: [PATCH 0/2] platform: Make platform_profile work without ACPI
+Date: Fri, 18 Dec 2026 11:18:08 +0100
+Message-Id: <20261218-platform-profile-generic-v1-0-5740bee32e4c@yahoo.com>
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261218-b4-spinor-dice-v3-v3-2-4d2893a62235@gmail.com>
-References: <20261218-b4-spinor-dice-v3-v3-0-4d2893a62235@gmail.com>
-In-Reply-To: <20261218-b4-spinor-dice-v3-v3-0-4d2893a62235@gmail.com>
-To: pratyush@kernel.org, mwalle@kernel.org
-Cc: richard@nod.at, linux-mtd@lists.infradead.org, 
- linux-kernel@vger.kernel.org, miquel.raynal@bootlin.com, vigneshr@ti.com, 
- tudor.ambarus@linaro.org, Takahiro.Kuwano@infineon.com, 
- Eric Yun Lin Chiang <ericyunlinchiang@gmail.com>
-X-Mailer: b4 0.13.0
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1797588639; l=5696;
- i=ericyunlinchiang@gmail.com; s=buildserver; h=from:subject:message-id;
- bh=3aUU/C5cBEn9dgLxoeko+lfe1UJmVoxtvfzi1g/0em4=;
- b=AxMIgd708aSAoHhwZxEh0Xzn8oPSLoHp5o9mbnJx2YVyRzTrhEuy5quo17KCbKDCb280bgCkY
- KQOFbVmQ2lYA2f+JFhScRh4s6fy92BFcFIDsKqrArrrYF9/wEOP+R3+
-X-Developer-Key: i=ericyunlinchiang@gmail.com; a=ed25519;
- pk=SLmxL70hUNjRfGszN4A3xVdFdXkbmwKTu3X58JWsH2I=
-X-Endpoint-Received: by B4 Relay for ericyunlinchiang@gmail.com/buildserver with auth_id=1832
+X-B4-Tracking: v=1; b=H4sIAGAIJWsC/x3MwQqEIBCA4VeJOe+ASkjtqywdRMcaKJUxlkB69
+ 6Tjd/j/BpWEqcJ3aCD058o5dejPAH5zaSXk0A1GGauNnrDs7oxZDiySI++EK6W+8DjZcZ5t8Eo
+ FBz0vQpGvd/1b7vsBxfPIsmoAAAA=
+X-Change-ID: 20261218-platform-profile-generic-864996dc00da
+To: "Rafael J. Wysocki" <rafael@kernel.org>, 
+ Hans de Goede <hansg@kernel.org>, 
+ =?utf-8?q?Ilpo_J=C3=A4rvinen?= <ilpo.jarvinen@linux.intel.com>
+Cc: Len Brown <lenb@kernel.org>, Armin Wolf <W_Armin@gmx.de>, 
+ Mario Limonciello <superm1@kernel.org>, Janne Grunau <j@jannau.net>, 
+ linux-acpi@vger.kernel.org, platform-driver-x86@vger.kernel.org, 
+ linux-doc@vger.kernel.org, linux-kernel@vger.kernel.org, 
+ Alexandru Marc Serdeliuc <serdeliuk@yahoo.com>
+X-Mailer: b4 0.14.2
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1797589088; l=3081;
+ i=serdeliuk@yahoo.com; s=20240326; h=from:subject:message-id;
+ bh=IXBe/CYPp95HqEispCK7ZhD/1avdx6HxgCeKcM+30W8=;
+ b=OPtd3NyCEefK/J7PsymStQDJlnYk984dOjrI8hl12wWvYMWbOiyYPQ0T/Yf7q1do/II4qmi3a
+ Aph2DaynSjFBevGRMkNWTIdQHa61xyaqBiBOVtA0ckCe4mmaP/kiRs7
+X-Developer-Key: i=serdeliuk@yahoo.com; a=ed25519;
+ pk=aWyveUE11qfDOOlRIFayXukrNn39BvZ9k9uq94dAsgY=
+X-Endpoint-Received: by B4 Relay for serdeliuk@yahoo.com/20240326 with auth_id=147
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-spi_nor_erase() uses die erase when the request covers the whole flash,
-or when addr and len are multiples of die_size, tested with the mask
-die_size - 1. die_size is mtd->size / n_dice. The size comes from the
-BFPT density and the die count from the SCCR multi-chip map or a vendor
-fixup, and nothing checks that they give equal, power-of-two dice. When
-they do not:
+Arm laptops, like the ones with a Snapdragon X1, boot Linux with a
+devicetree and without ACPI. Their embedded controllers have fan or
+power profiles, and platform_profile is the interface that desktops
+use to show and change them. This series makes platform_profile work
+on these devices.
 
-- the mask test accepts requests that are not die aligned. With three
-  dice on a 128 MiB flash (die_size 0x2aaaaaa), a 64 KiB erase at 0
-  passes and becomes an erase of the whole first die;
-- spi_nor_erase_dice() subtracts die_size until len is zero, which does
-  not happen when len is not a multiple of it, so it keeps issuing die
-  erases past the end of the flash (in the test it stopped only because
-  the fake controller refused further commands). spi_nor_erase_dice()
-  takes len as size_t; on 32-bit builds the subtraction wraps and can
-  reach zero: with one die and a 96 MiB density, a 32 MiB erase at 0
-  issued 43 whole-chip erases and returned success on ARM32.
+platform_profile has a class interface in /sys/class/platform-profile/
+since 6.14, and it does not need ACPI. Only the legacy files in
+/sys/firmware/acpi/ do. Since commit dd133162c9cf ("ACPI:
+platform_profile: Avoid initializing on non-ACPI platforms") the module
+refuses to load without ACPI, so laptops that boot with a devicetree
+get no platform profiles at all.
 
-Check the geometry once, in spi_nor_late_init_params(), after the SFDP
-tables and all fixups (including the late_init ones that set n_dice)
-have run. When n_dice does not divide the size into power-of-two dice,
-warn and set SNOR_F_NO_DIE_ERASE; spi_nor_erase() then uses sector
-erase for every request. This includes a whole-chip erase: on such a
-table it is no longer one chip erase command but one erase per sector
-(24576 with 4 KiB sectors on the 96 MiB single-die table), which is
-slower but stays inside the flash. n_dice itself is kept: the Spansion
-and Winbond ready and register helpers loop over it, and with n_dice 0
-they would report the flash ready without polling any die. Without die
-information (n_dice is 0) nothing changes. All in-tree flash_info sizes
-are powers of two and the in-tree vendor die counts divide them, so no
-supported part changes behaviour.
+When a fix for this was sent in May 2025, the answer was to convert the
+driver into a generic one first:
+https://lore.kernel.org/all/CAJZ5v0icRdTSToaKbdf=MdRin4NyB2MstUVaQo8VR6-n7DkVMQ@mail.gmail.com/
 
-Found, fixed and tested with an AI coding assistant (Claude); reviewed
-and submitted by the author.
+This series does that. Patch 1 moves the code to drivers/platform/
+under a new PLATFORM_PROFILE symbol. ACPI_PLATFORM_PROFILE stays and
+selects it, so the drivers that use it need no change. I can convert
+them and drop the old symbol in a follow-up if that is preferred.
+Patch 2 drops the ACPI dependency and creates the legacy files only
+when ACPI is there.
 
-Fixes: 9641423174d0 ("mtd: spi-nor: add erase die (chip) capability")
-Signed-off-by: Eric Yun Lin Chiang <ericyunlinchiang@gmail.com>
+My EC driver for the ASUS Zenbook A14 offers four fan profiles through
+platform_profile and is under review:
+https://lore.kernel.org/r/20261216-b4-asus-hamoa-ec-v1-0-54a0ac6944de@yahoo.com
+A downstream driver for the Apple silicon Macs carries its own fix for
+the same reason, and hid-lenovo moved to KEY_PERFORMANCE because of it
+in commit 8599049a9685 ("HID: lenovo: Use KEY_PERFORMANCE instead of
+ACPI's platform_profile").
+
+power-profiles-daemon reads the class devices directly since:
+https://gitlab.freedesktop.org/upower/power-profiles-daemon/-/commit/f218cdb7584d98ecfd44f3524041ea2d75ed5ae0
+
+Tested on my Zenbook A14 (UX3407QA, Snapdragon X1) booted with a
+devicetree. The class device shows up, power-profiles-daemon switches
+the profiles, and nothing is created in /sys/firmware/acpi/. Built with
+W=1 on arm64 with and without ACPI, and on x86_64 with platform_profile
+built in next to amd-pstate.
+
+Signed-off-by: Alexandru Marc Serdeliuc <serdeliuk@yahoo.com>
 ---
-v2 -> v3:
-- The geometry check moved from spi_nor_erase(), where it ran on every
-  erase, to spi_nor_late_init_params(), after SFDP parsing and all
-  fixups (Takahiro asked for the check after SFDP parsing). It sets the
-  new SNOR_F_NO_DIE_ERASE flag (shown in debugfs) instead of being
-  tested per request.
-- New behaviour: when the size divides evenly but not into power-of-two
-  dice (the 96 MiB single-die table), a whole-chip erase now uses sector
-  erase too; v2 still sent one chip erase there.
+Alexandru Marc Serdeliuc (2):
+      platform: Move platform_profile out of drivers/acpi
+      platform: platform_profile: Work on systems without ACPI
+
+ .../userspace-api/sysfs-platform_profile.rst       |  3 ++
+ MAINTAINERS                                        |  2 +
+ drivers/acpi/Kconfig                               |  2 +
+ drivers/acpi/Makefile                              |  1 -
+ drivers/platform/Kconfig                           |  3 ++
+ drivers/platform/Makefile                          |  1 +
+ drivers/{acpi => platform}/platform_profile.c      | 56 ++++++++++++++++------
+ 7 files changed, 52 insertions(+), 16 deletions(-)
 ---
- drivers/mtd/spi-nor/core.c    | 21 +++++++++++++++++++--
- drivers/mtd/spi-nor/core.h    |  1 +
- drivers/mtd/spi-nor/debugfs.c |  1 +
- 3 files changed, 21 insertions(+), 2 deletions(-)
+base-commit: 0c2bc7e77f8a46125d6da37a048612fe7dd4be24
+change-id: 20261218-platform-profile-generic-864996dc00da
 
-diff --git a/drivers/mtd/spi-nor/core.c b/drivers/mtd/spi-nor/core.c
-index 91e140f47..d11f1fa30 100644
---- a/drivers/mtd/spi-nor/core.c
-+++ b/drivers/mtd/spi-nor/core.c
-@@ -1778,6 +1778,7 @@ static int spi_nor_erase(struct mtd_info *mtd, struct erase_info *instr)
- {
- 	struct spi_nor *nor = mtd_to_spi_nor(mtd);
- 	u8 n_dice = nor->params->n_dice;
-+	bool die_erase = !(nor->params->flags & SNOR_F_NO_DIE_ERASE);
- 	bool multi_die_erase = false;
- 	u32 addr, len, rem;
- 	size_t die_size;
-@@ -1795,7 +1796,7 @@ static int spi_nor_erase(struct mtd_info *mtd, struct erase_info *instr)
- 	addr = instr->addr;
- 	len = instr->len;
- 
--	if (n_dice) {
-+	if (n_dice && die_erase) {
- 		die_size = div_u64(mtd->size, n_dice);
- 		if (!(len & (die_size - 1)) && !(addr & (die_size - 1)))
- 			multi_die_erase = true;
-@@ -1808,7 +1809,7 @@ static int spi_nor_erase(struct mtd_info *mtd, struct erase_info *instr)
- 		return ret;
- 
- 	/* chip (die) erase? */
--	if (len == mtd->size || multi_die_erase) {
-+	if ((len == mtd->size && die_erase) || multi_die_erase) {
- 		ret = spi_nor_erase_dice(nor, addr, len, die_size);
- 		if (ret)
- 			goto erase_err;
-@@ -2929,6 +2930,22 @@ static int spi_nor_late_init_params(struct spi_nor *nor)
- 	if (params->n_banks > 1)
- 		params->bank_size = div_u64(params->size, params->n_banks);
- 
-+	/*
-+	 * Erasing by die needs the flash to split into n_dice equal parts of a
-+	 * power-of-two size. The density and the die count may come from SFDP,
-+	 * so check them once all fixups have run.
-+	 */
-+	if (params->n_dice) {
-+		u32 rem;
-+		u64 die_size = div_u64_rem(params->size, params->n_dice, &rem);
-+
-+		if (rem || !die_size || die_size & (die_size - 1)) {
-+			dev_warn(nor->dev, "%u dice do not split %llu bytes into equal power-of-two parts, die erase disabled\n",
-+				 params->n_dice, params->size);
-+			params->flags |= SNOR_F_NO_DIE_ERASE;
-+		}
-+	}
-+
- 	return 0;
- }
- 
-diff --git a/drivers/mtd/spi-nor/core.h b/drivers/mtd/spi-nor/core.h
-index 670182b3c..f52399ed0 100644
---- a/drivers/mtd/spi-nor/core.h
-+++ b/drivers/mtd/spi-nor/core.h
-@@ -109,6 +109,7 @@
-  */
- enum spi_nor_option_flags {
- 	SNOR_F_HAS_SR_TB	= BIT(0),
-+	SNOR_F_NO_DIE_ERASE	= BIT(1),
- 	SNOR_F_BROKEN_RESET	= BIT(2),
- 	SNOR_F_4B_OPCODES	= BIT(3),
- 	SNOR_F_HAS_4BAIT	= BIT(4),
-diff --git a/drivers/mtd/spi-nor/debugfs.c b/drivers/mtd/spi-nor/debugfs.c
-index f9ec5697a..25bd15881 100644
---- a/drivers/mtd/spi-nor/debugfs.c
-+++ b/drivers/mtd/spi-nor/debugfs.c
-@@ -14,6 +14,7 @@
- #define SNOR_F_NAME(name) [ilog2(SNOR_F_##name)] = #name
- static const char *const snor_f_names[] = {
- 	SNOR_F_NAME(HAS_SR_TB),
-+	SNOR_F_NAME(NO_DIE_ERASE),
- 	SNOR_F_NAME(BROKEN_RESET),
- 	SNOR_F_NAME(4B_OPCODES),
- 	SNOR_F_NAME(HAS_4BAIT),
-
+Best regards,
 -- 
-2.53.0
+Alexandru Marc Serdeliuc <serdeliuk@yahoo.com>
 
