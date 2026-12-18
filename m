@@ -1,11 +1,11 @@
 From: Dmitry Baryshkov <dmitry.baryshkov@oss.qualcomm.com>
-Date: Sat, 19 Dec 2026 01:11:51 +0200
-Subject: [PATCH v16 25/70] pmdomain: qcom: cpr-common: read quotient
- offsets split across two cells
+Date: Sat, 19 Dec 2026 01:11:52 +0200
+Subject: [PATCH v16 26/70] pmdomain: qcom: cpr-common: keep the fused
+ voltage before rounding
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261219-cpr3-gfx-v16-25-34de6f321794@oss.qualcomm.com>
+Message-Id: <20261219-cpr3-gfx-v16-26-34de6f321794@oss.qualcomm.com>
 References: <20261219-cpr3-gfx-v16-0-34de6f321794@oss.qualcomm.com>
 In-Reply-To: <20261219-cpr3-gfx-v16-0-34de6f321794@oss.qualcomm.com>
 To: Rob Clark <robin.clark@oss.qualcomm.com>, Sean Paul <sean@poorly.run>, 
@@ -38,114 +38,91 @@ Cc: linux-arm-msm@vger.kernel.org, dri-devel@lists.freedesktop.org,
  linux-kernel@vger.kernel.org, linux-pm@vger.kernel.org, mfd@lists.linux.dev, 
  linux-clk@vger.kernel.org, Krzysztof Kozlowski <krzk@kernel.org>
 X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=openpgp-sha256; l=3340;
+X-Developer-Signature: v=1; a=openpgp-sha256; l=2735;
  i=dmitry.baryshkov@oss.qualcomm.com; h=from:subject:message-id;
- bh=K78PJjFo319OU6K/YZcSi4BWGkmKbS+PBk1WFibsanU=;
- b=owEBbQGS/pANAwAKAYs8ij4CKSjVAcsmYgBrJb2wZJ3RYcEkN6W+4K7pjgcCIzmLc1yA5DvRW
- CDZG0gVRhuJATMEAAEKAB0WIQRMcISVXLJjVvC4lX+LPIo+Aiko1QUCayW9sAAKCRCLPIo+Aiko
- 1XQFCACTPht9Sq5C1NuR4hI51xeQhGG56wyaGwAGlmtcwdSQvJ4iC6ECp0iTsRqXM/Yg1L/cIEO
- L6KdjI1zwKMvwNd3tJnejpl14IWfx+9k6Egz3R+Xqh5hfY8hxsbJxcStodBKfLA8t2ixFUYxe6X
- 2s3QZcIgfA/+oe9p9JurnSs0fi02LGYpslNIM16gPMc5PEK7BbytmB1wJ8kWsy5JA9V0h0X6LFy
- f2SKMysJK0B6T7X6hYJewZrN9MRWr19HOwh5dilqsJjAmw5yuWpWya4qSC5hDJ9OQXFXeaFx8+V
- nSGKfcgs/NJFsccjKlNoIyIyNPvepbex29Q9nyd0XC0kJW4N
+ bh=AI5rgSC1F9rlQRClmh0Fk89lsi1NeOSiPw8ECAaKWRg=;
+ b=owEBbQGS/pANAwAKAYs8ij4CKSjVAcsmYgBrJb2x/Jhe3BRh9Xrwp9zhfIUH5hqicVQwmI54x
+ iQx4pQFvBWJATMEAAEKAB0WIQRMcISVXLJjVvC4lX+LPIo+Aiko1QUCayW9sQAKCRCLPIo+Aiko
+ 1dUmB/49CzyzDwHwj+Tq/lTDThi4Gfg9gA+r/fXSOGP/sgtkjrOY7FtG5uTCAErz0UJqMpD57Jq
+ pSKU6TTxwLNVVELFdj8Qsd7dobHyHRb6OxOGufvhIPugBfwU6vYPbZaVzMZ3mAUnDXpGVWqckZR
+ I1RXg3Mdd/8dgnfPKFuHp/1sIM6pIsXeKDA/vIEt9qyjvWopsjjYoMKPebvDUlK3TYeMZI0Yu/0
+ 6XV2rI2f/0cLcmaQXF0MsBu1oJLy3q3DeCoVFFJcYtSprLL0mpY3wtTBV1lEEH6H8+jRX1HnEMS
+ xq2vRTo1ULd4gXkbyC/dSaPknpn5Tj183iYqDJXSYJt6chE1
 X-Developer-Key: i=dmitry.baryshkov@oss.qualcomm.com; a=openpgp;
  fpr=8F88381DD5C873E4AE487DA5199BF1243632046A
 X-Endpoint-Received: by B4 Relay for dmitry.baryshkov@oss.qualcomm.com/default with auth_id=1899
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-On MSM8998 the first quotient offset fuse of the performance cluster is
-made of two bit fields of the same fuse row, bits 13-15 and 21-24, with
-other fuses in between. A single nvmem cell can't describe that.
+The vendor CPR drivers interpolate the open-loop voltage of each corner
+between the fused voltages as read, and only round the result to a
+regulator step and clamp it to the corner's limits. cpr-common rounds
+and clamps the fused voltages first, so interpolated corners can end up
+a step higher than the vendor driver would put them.
 
-Read such offsets from a "<name>" and a "<name>_msb" cell, combined by
-the number of bits the first one holds, and export the helper for
-drivers that need the scaled offset itself.
+Keep the fused value, with its fixed adjustment, in fused_uV next to the
+rounded and clamped uV, for the drivers that interpolate.
 
 Signed-off-by: Dmitry Baryshkov <dmitry.baryshkov@oss.qualcomm.com>
 ---
- drivers/pmdomain/qcom/cpr-common.c | 37 +++++++++++++++++++++++++++++++++----
- drivers/pmdomain/qcom/cpr-common.h |  4 ++++
- 2 files changed, 37 insertions(+), 4 deletions(-)
+ drivers/pmdomain/qcom/cpr-common.c | 10 +++++-----
+ drivers/pmdomain/qcom/cpr-common.h |  2 ++
+ 2 files changed, 7 insertions(+), 5 deletions(-)
 
 diff --git a/drivers/pmdomain/qcom/cpr-common.c b/drivers/pmdomain/qcom/cpr-common.c
-index af8d15355ece..59831c56abaf 100644
+index 59831c56abaf..ab29aec1b1e1 100644
 --- a/drivers/pmdomain/qcom/cpr-common.c
 +++ b/drivers/pmdomain/qcom/cpr-common.c
-@@ -279,6 +279,38 @@ u64 cpr_get_opp_hz_for_req(struct dev_pm_opp *ref,
- }
- EXPORT_SYMBOL_GPL(cpr_get_opp_hz_for_req);
+@@ -49,7 +49,7 @@ int cpr_populate_ring_osc_idx(struct device *dev,
+ EXPORT_SYMBOL_GPL(cpr_populate_ring_osc_idx);
  
-+int cpr_read_quot_offset(struct device *dev, const char *quot_offset,
-+			 const struct fuse_corner_data *fdata, u32 *offset)
-+{
-+	u32 val;
-+	int ret;
-+
-+	ret = nvmem_cell_read_variable_le_u32(dev, quot_offset, &val);
-+	if (ret)
-+		return ret;
-+
-+	if (fdata->quot_offset_lsb_bits) {
-+		char *msb_name;
-+		u32 msb;
-+
-+		msb_name = kasprintf(GFP_KERNEL, "%s_msb", quot_offset);
-+		if (!msb_name)
-+			return -ENOMEM;
-+
-+		ret = nvmem_cell_read_variable_le_u32(dev, msb_name, &msb);
-+		kfree(msb_name);
-+		if (ret)
-+			return ret;
-+
-+		val |= msb << fdata->quot_offset_lsb_bits;
-+	}
-+
-+	*offset = val * fdata->quot_offset_scale + fdata->quot_offset_adjust;
-+
-+	return 0;
-+}
-+EXPORT_SYMBOL_GPL(cpr_read_quot_offset);
-+
- int cpr_calculate_scaling(struct device *dev,
- 			  const char *quot_offset,
- 			  const struct fuse_corner_data *fdata,
-@@ -294,12 +326,9 @@ int cpr_calculate_scaling(struct device *dev,
- 	prev_fuse = fuse - 1;
+ static int cpr_read_fuse_uV(int init_v_width, int step_size_uV, int ref_uV,
+-			    int adj, int step_volt, const char *init_v_efuse,
++			    int adj, const char *init_v_efuse,
+ 			    struct device *dev)
+ {
+ 	int steps, uV;
+@@ -68,9 +68,7 @@ static int cpr_read_fuse_uV(int init_v_width, int step_size_uV, int ref_uV,
+ 	uV = ref_uV + steps * step_size_uV;
  
- 	if (quot_offset) {
--		ret = nvmem_cell_read_variable_le_u32(dev, quot_offset, &quot_diff);
-+		ret = cpr_read_quot_offset(dev, quot_offset, fdata, &quot_diff);
- 		if (ret)
- 			return ret;
+ 	/* Apply open-loop fixed adjustments to fused values */
+-	uV += adj;
 -
--		quot_diff *= fdata->quot_offset_scale;
--		quot_diff += fdata->quot_offset_adjust;
- 	} else {
- 		quot_diff = fuse->quot - prev_fuse->quot;
- 	}
+-	return DIV_ROUND_UP(uV, step_volt) * step_volt;
++	return uV + adj;
+ }
+ 
+ const struct cpr_fuse *cpr_get_fuses(struct device *dev, int tid,
+@@ -130,7 +128,7 @@ int cpr_populate_fuse_common(struct device *dev,
+ 	/* Populate uV */
+ 	uV = cpr_read_fuse_uV(init_v_width, init_v_step,
+ 			      fdata->ref_uV, fdata->volt_oloop_adjust,
+-			      step_volt, cpr_fuse->init_voltage, dev);
++			      cpr_fuse->init_voltage, dev);
+ 	if (uV < 0)
+ 		return uV;
+ 
+@@ -144,6 +142,8 @@ int cpr_populate_fuse_common(struct device *dev,
+ 
+ 	fuse_corner->min_uV = fdata->min_uV;
+ 	fuse_corner->max_uV = fdata->max_uV;
++	fuse_corner->fused_uV = uV;
++	uV = roundup(uV, step_volt);
+ 	fuse_corner->uV = clamp(uV, fuse_corner->min_uV, fuse_corner->max_uV);
+ 
+ 	/* Populate target quotient by scaling */
 diff --git a/drivers/pmdomain/qcom/cpr-common.h b/drivers/pmdomain/qcom/cpr-common.h
-index 6919e7802483..c512ec4aacee 100644
+index c512ec4aacee..1f4268b8baf6 100644
 --- a/drivers/pmdomain/qcom/cpr-common.h
 +++ b/drivers/pmdomain/qcom/cpr-common.h
-@@ -35,6 +35,8 @@ struct fuse_corner_data {
- 	/* fuse quot_offset */
- 	int quot_offset_scale;
- 	int quot_offset_adjust;
-+	/* bits of a split quot_offset fuse in its cell, the rest is in "_msb" */
-+	int quot_offset_lsb_bits;
- };
- 
- struct fuse_corner {
-@@ -97,6 +99,8 @@ struct corner *cpr_find_initial_corner(struct device *dev, struct clk *cpu_clk,
- 				       struct corner *corners, int num_corners);
- u32 cpr_get_fuse_corner(struct dev_pm_opp *opp, u32 tid);
- u64 cpr_get_opp_hz_for_req(struct dev_pm_opp *ref, struct device *cpu_dev);
-+int cpr_read_quot_offset(struct device *dev, const char *quot_offset,
-+			 const struct fuse_corner_data *fdata, u32 *offset);
- int cpr_calculate_scaling(struct device *dev,
- 			  const char *quot_offset,
- 			  const struct fuse_corner_data *fdata,
+@@ -43,6 +43,8 @@ struct fuse_corner {
+ 	int min_uV;
+ 	int max_uV;
+ 	int uV;
++	/* fused open-loop voltage before rounding and clamping */
++	int fused_uV;
+ 	int quot;
+ 	int step_quot;
+ 	const struct reg_sequence *accs;
 
 -- 
 2.47.3
