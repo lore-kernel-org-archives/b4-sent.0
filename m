@@ -1,107 +1,117 @@
 From: Samuel Herdman <lk.gzpc0@passmail.com>
-Date: Fri, 18 Dec 2026 22:54:15 +1100
-Subject: [PATCH BlueZ 2/3] unit/test-gatt: Add test for skipping features
+Date: Fri, 18 Dec 2026 22:54:16 +1100
+Subject: [PATCH BlueZ 3/3] device: Skip client features on broken devices
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261218-client-features-v1-v1-2-0d4348f4151c@passmail.com>
+Message-Id: <20261218-client-features-v1-v1-3-0d4348f4151c@passmail.com>
 References: <20261218-client-features-v1-v1-0-0d4348f4151c@passmail.com>
 In-Reply-To: <20261218-client-features-v1-v1-0-0d4348f4151c@passmail.com>
 To: linux-bluetooth@vger.kernel.org
 X-Mailer: b4 0.15.2
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1797594873; l=2890;
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1797594873; l=3237;
  i=lk.gzpc0@passmail.com; s=linux-kernel-email; h=from:subject:message-id;
- bh=Spco8R0JASqnkEyO4omMj+gToaXiyJY60xdCboeMmeI=;
- b=s1nDJoC3WSV9HLabM1AtJp/AXqaYj8dV2w9baxJQuZUzNTk+QAjFlJWcHx2kOOetucES1veUU
- RYgAXea9eEbDzc44KJge9Z7sowf93Ft2cevWOtgwERxgaalTWKnFN5B
+ bh=SB2xuOy1YF4Yyu2nyq6zQLdYEGQw/Pk5Bzvd4H4R5Qk=;
+ b=zI0ZnV99Vi1VLjj8t1ushjVm2C+eI2eAKM2csY8VA0EksmJXTUz2N6oYifnEV2kaEdJk7gpBt
+ Kw67VU9ZQgsD4dINEa4gziCVItHMYBhrBnAALSll/EdgkfaCXNQBKj/
 X-Developer-Key: i=lk.gzpc0@passmail.com; a=ed25519;
  pk=tqivbAq+N5SMZTlmU8VfcD5yzezM4r5J8zXeFSl+KIE=
 X-Endpoint-Received: by B4 Relay for lk.gzpc0@passmail.com/linux-kernel-email with auth_id=1519
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-This adds /robustness/client-features/skip which checks that Client
-Supported Features is not written, and that no feature is in use, after
-bt_gatt_client_skip_features.
+Some audio devices open an ATT channel over BR/EDR when they reconnect
+and stop responding once Client Supported Features is written on it. No
+Write Response is sent, AVDTP Discover times out and the link is lost
+to the supervision timeout, so there is no audio:
 
+  < ACL Data TX: Handle 50 flags 0x00 dlen 8
+        Channel: 67 len 4 [PSM 31 mode Basic (0x00)] {chan 2}
+        ATT: Write Request (0x12) len 3
+          Handle: 0x0017
+            Data[1]: 05
+  < ACL Data TX: Handle 50 flags 0x00 dlen 6
+        Channel: 66 len 2 [PSM 25 mode Basic (0x00)] {chan 1}
+        AVDTP: Discover (0x01) Command (0x00) type 0x00 label 15 nosp 0
+  = bluetoothd: cancel_request() Discover: Connection timed out (110)
+  > HCI Event: Disconnect Complete (0x05) plen 4
+          Reason: Connection Timeout (0x08)
+
+This happens with the Sony ULT FIELD 1 and, as reported in the first
+link, the Marshall Motif II A.N.C.
+
+Skip the write for these devices when connected over BR/EDR.
+
+Link: https://github.com/bluez/bluez/issues/2800
+Link: https://github.com/bluez/bluez/issues/1092
+Fixes: 55b0d66add69 ("shared/gatt-client: Write Client Features")
 Assisted-by: Claude:claude-opus-5-5
 ---
- unit/test-gatt.c | 56 ++++++++++++++++++++++++++++++++++++++++++++++++++++++++
- 1 file changed, 56 insertions(+)
+ src/device.c | 45 +++++++++++++++++++++++++++++++++++++++++++++
+ 1 file changed, 45 insertions(+)
 
-diff --git a/unit/test-gatt.c b/unit/test-gatt.c
-index abb0de9cc..ad62bf3c9 100644
---- a/unit/test-gatt.c
-+++ b/unit/test-gatt.c
-@@ -2060,6 +2060,42 @@ static void test_client_cancel_features(gconstpointer data)
- 	context_quit(context);
+diff --git a/src/device.c b/src/device.c
+index 2d385ed04..be3553226 100644
+--- a/src/device.c
++++ b/src/device.c
+@@ -6501,6 +6501,46 @@ static void gatt_debug(const char *str, void *user_data)
+ 	DBG_IDX(0xffff, "%s", str);
  }
  
-+static void skip_features_read_cb(bool success, uint8_t att_ecode,
-+					const uint8_t *value, uint16_t length,
-+					void *user_data)
-+{
-+	struct context *context = user_data;
-+
-+	g_assert(success);
-+
-+	context_quit(context);
-+}
-+
-+static void test_skip_features(struct context *context)
-+{
-+	const struct test_step *step = context->data->step;
-+
-+	g_assert_cmpint(bt_gatt_client_get_features(context->client), ==, 0);
-+
-+	/* A write of the features would be received ahead of this request */
-+	g_assert(bt_gatt_client_read_value(context->client, step->handle,
-+					skip_features_read_cb, context, NULL));
-+}
-+
-+static const struct test_step test_skip_features_1 = {
-+	.handle = 0x0003,
-+	.func = test_skip_features,
-+	.features = BT_GATT_CHRC_CLI_FEAT_ROBUST_CACHING |
-+					BT_GATT_CHRC_CLI_FEAT_NFY_MULTI,
++/* Devices that stop responding, until the link is lost, when Client Supported
++ * Features is written over BR/EDR.
++ */
++static const struct {
++	uint16_t source;
++	uint16_t vendor;
++	uint16_t product;
++	const char *name;
++} no_client_features[] = {
++	/* Sony ULT FIELD 1, PnP ID from SDP */
++	{ 0x0001, 0x054c, 0x0f20 },
++	/* Sony ULT FIELD 1, PnP ID from Device Information Service which is not
++	 * specific to it so match the name as well.
++	 */
++	{ 0x0002, 0x1915, 0xeeee, "ULT FIELD 1" },
++	/* Marshall Motif II A.N.C. */
++	{ 0x0001, 0x0094, 0x0004 },
 +};
 +
-+static void test_client_skip_features(gconstpointer data)
++static bool device_skip_client_features(struct btd_device *device)
 +{
-+	struct context *context = create_context(512, data);
++	size_t i;
 +
-+	g_assert(bt_gatt_client_skip_features(context->client));
++	if (bt_att_get_link_type(device->att) != BT_ATT_BREDR)
++		return false;
++
++	for (i = 0; i < G_N_ELEMENTS(no_client_features); i++) {
++		if (device->vendor_src != no_client_features[i].source ||
++			device->vendor != no_client_features[i].vendor ||
++			device->product != no_client_features[i].product)
++			continue;
++
++		if (!no_client_features[i].name ||
++			strstr(device->name, no_client_features[i].name))
++			return true;
++	}
++
++	return false;
 +}
 +
- static struct context *create_server_context(gconstpointer data)
+ static void gatt_client_init(struct btd_device *device)
  {
- 	struct context *context = create_context(512, data);
-@@ -2942,6 +2978,26 @@ int main(int argc, char *argv[])
- 				0x01, 0x18),
- 			raw_pdu(0x08, 0x04, 0x00, 0xff, 0xff, 0x3a, 0x2b));
+ 	uint8_t features;
+@@ -6536,6 +6576,11 @@ static void gatt_client_init(struct btd_device *device)
  
-+	define_test_client("/robustness/client-features/skip",
-+			test_client_skip_features, NULL, &test_skip_features_1,
-+			CLIENT_INIT_PDUS,
-+			raw_pdu(0x10, 0x01, 0x00, 0xff, 0xff, 0x00, 0x28),
-+			raw_pdu(0x11, 0x06, 0x01, 0x00, 0x03, 0x00,
-+				0x01, 0x18),
-+			raw_pdu(0x10, 0x04, 0x00, 0xff, 0xff, 0x00, 0x28),
-+			raw_pdu(0x01, 0x10, 0x04, 0x00, 0x0a),
-+			raw_pdu(0x10, 0x01, 0x00, 0xff, 0xff, 0x01, 0x28),
-+			raw_pdu(0x01, 0x10, 0x01, 0x00, 0x0a),
-+			raw_pdu(0x08, 0x01, 0x00, 0x03, 0x00, 0x02, 0x28),
-+			raw_pdu(0x01, 0x08, 0x01, 0x00, 0x0a),
-+			raw_pdu(0x08, 0x01, 0x00, 0x03, 0x00, 0x03, 0x28),
-+			raw_pdu(0x09, 0x07, 0x02, 0x00, 0x0a, 0x03, 0x00,
-+				0x29, 0x2b),
-+			raw_pdu(0x08, 0x03, 0x00, 0x03, 0x00, 0x03, 0x28),
-+			raw_pdu(0x01, 0x08, 0x03, 0x00, 0x0a),
-+			raw_pdu(0x0a, 0x03, 0x00),
-+			raw_pdu(0x0b, 0x00));
+ 	bt_gatt_client_set_debug(device->client, gatt_debug, NULL, NULL);
+ 
++	if (device_skip_client_features(device)) {
++		DBG("Skipping Client Supported Features");
++		bt_gatt_client_skip_features(device->client);
++	}
 +
- 	service_db_1 = make_service_data_1_db();
- 	service_db_2 = make_service_data_2_db();
- 	service_db_3 = make_service_data_3_db();
+ 	/*
+ 	 * If we have cache, notify existing service about the new connection
+ 	 * so they can react to notifications while discovering services
 
 -- 
 2.54.0
