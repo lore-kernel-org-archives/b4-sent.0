@@ -1,11 +1,10 @@
 From: Haipeng Lin <jimmie.lin@gmail.com>
-Date: Fri, 18 Dec 2026 00:02:10 -0500
-Subject: [PATCH 4/6] dt-bindings: timer: mediatek,timer: add MT6835 system
- timer
+Date: Fri, 18 Dec 2026 00:02:11 -0500
+Subject: [PATCH 5/6] arm64: dts: mediatek: add MT6835 SoC
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261218-b4-mt6835-minimal-v1-4-3020a777e8e6@gmail.com>
+Message-Id: <20261218-b4-mt6835-minimal-v1-5-3020a777e8e6@gmail.com>
 References: <20261218-b4-mt6835-minimal-v1-0-3020a777e8e6@gmail.com>
 In-Reply-To: <20261218-b4-mt6835-minimal-v1-0-3020a777e8e6@gmail.com>
 To: Rob Herring <robh@kernel.org>, Krzysztof Kozlowski <krzk+dt@kernel.org>, 
@@ -21,36 +20,479 @@ Cc: devicetree@vger.kernel.org, linux-kernel@vger.kernel.org,
  linux-arm-kernel@lists.infradead.org, linux-mediatek@lists.infradead.org, 
  linux-watchdog@vger.kernel.org, Haipeng Lin <jimmie.lin@gmail.com>
 X-Mailer: b4 0.14.3
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1797570141; l=821;
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1797570141; l=12343;
  i=jimmie.lin@gmail.com; s=20261011; h=from:subject:message-id;
- bh=eAsnH/RRemW+pL6hhmw+qaxSpljwZVTIi14zyVL7stE=;
- b=/q2cOaliRwGl1eUvgGMjBX+iJZRE9v/RV5AqQ6OY2Uj3fRA2XAyPnuhPom2+IB+GZ+eDsIPuZ
- 9rA4QHkRprADqS4+6FQ6N1TUV5Da7ew5wArq1b3loifwG9Wz0Qerg9D
+ bh=33/tI2B3L8n5QaTaKz4i98OlQk8C4d/Nigru+blHeAA=;
+ b=9kEAvXn2NDpmU0WwYqTBeFxbTe8myQC+sDbzgnV2s2aTosbH6F+4h4MIWplhX2eG6TnWWddW4
+ TUGk4lXebEoD8uUVY/jnuvbznJ72evY9WO5lqub9X4K2gSDubdhmkyb
 X-Developer-Key: i=jimmie.lin@gmail.com; a=ed25519;
  pk=3KDRF1RQ/9A7ZUVTdRVEZnVrGltdmq1bRocsOYeXezI=
 X-Endpoint-Received: by B4 Relay for jimmie.lin@gmail.com/20261011 with auth_id=1164
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-The MediaTek MT6835 system timer (SYST) is compatible with
-mediatek,mt6765-timer.
+Add the initial devicetree for the MediaTek MT6835 (Dimensity 6300, also
+sold as MT8755), an octa-core SoC with six Cortex-A55 and two Cortex-A76
+cores in a single DynamIQ cluster.
+
+This describes the blocks supported by existing mainline drivers:
+- CPUs, cache hierarchy, capacities, and cpufreq-hw performance domains
+  (MCUPM firmware populates the frequency tables in SRAM at the same
+  offsets as MT8192: 650 MHz - 2.0 GHz on A55, 700 MHz - 2.6 GHz on
+  A76). Cache geometry was read from CCSIDR_EL1 on every core (private
+  per-core L2, shared 1 MiB L3).
+- PSCI core-off (0x10000) and cluster-off (0x1010001) idle states and
+  the system timer used as the broadcast timer.
+- GICv3 with per-cluster PPI partitions for the A55 and A76 PMUs.
+- Architected timer (firmware sets CNTFRQ_EL0 to 13 MHz on all cores).
+- TOPRGU watchdog.
+
+Addresses, interrupts, CPU capacities, and idle latencies follow
+MediaTek's downstream mt6835.dts [1] and were verified on hardware.
+
+[1] https://github.com/MotorolaMobilityLLC/kernel-mtk/blob/MMI-W1WEOS36.48-22-3-3-4-9/arch/arm64/boot/dts/mediatek/mt6835.dts
 
 Signed-off-by: Haipeng Lin <jimmie.lin@gmail.com>
----
- Documentation/devicetree/bindings/timer/mediatek,timer.yaml | 1 +
- 1 file changed, 1 insertion(+)
 
-diff --git a/Documentation/devicetree/bindings/timer/mediatek,timer.yaml b/Documentation/devicetree/bindings/timer/mediatek,timer.yaml
-index 337580dc77d8..d46878e6eab3 100644
---- a/Documentation/devicetree/bindings/timer/mediatek,timer.yaml
-+++ b/Documentation/devicetree/bindings/timer/mediatek,timer.yaml
-@@ -40,6 +40,7 @@ properties:
-       # SYST Timers
-       - items:
-           - enum:
-+              - mediatek,mt6835-timer
-               - mediatek,mt7629-timer
-               - mediatek,mt8183-timer
-               - mediatek,mt8186-timer
+---
+The watchdog node depends on "watchdog: mediatek: add MT6835" (patch 3
+of this series) for mtk_wdt to probe, in order for the Motorola Moto
+Pad (2026) to stay booted for longer than 31 s (LK set watchdog)
+---
+ arch/arm64/boot/dts/mediatek/mt6835.dtsi | 426 +++++++++++++++++++++++++++++++
+ 1 file changed, 426 insertions(+)
+
+diff --git a/arch/arm64/boot/dts/mediatek/mt6835.dtsi b/arch/arm64/boot/dts/mediatek/mt6835.dtsi
+new file mode 100644
+index 000000000000..a3e57f5e4df7
+--- /dev/null
++++ b/arch/arm64/boot/dts/mediatek/mt6835.dtsi
+@@ -0,0 +1,426 @@
++// SPDX-License-Identifier: (GPL-2.0-only OR BSD-2-Clause)
++/*
++ * MediaTek MT6835 (Dimensity 6300, also sold as MT8755) SoC.
++ *
++ * Copyright (c) 2026 Haipeng Lin <jimmie.lin@gmail.com>
++ */
++
++#include <dt-bindings/interrupt-controller/arm-gic.h>
++#include <dt-bindings/interrupt-controller/irq.h>
++
++/ {
++	compatible = "mediatek,mt6835";
++	interrupt-parent = <&gic>;
++	#address-cells = <2>;
++	#size-cells = <2>;
++
++	cpus {
++		#address-cells = <1>;
++		#size-cells = <0>;
++
++		cpu0: cpu@0 {
++			device_type = "cpu";
++			compatible = "arm,cortex-a55";
++			reg = <0x000>;
++			enable-method = "psci";
++			capacity-dmips-mhz = <383>;
++			cpu-idle-states = <&cpu_off_l &cluster_off_l>;
++			i-cache-size = <32768>;
++			i-cache-line-size = <64>;
++			i-cache-sets = <128>;
++			d-cache-size = <32768>;
++			d-cache-line-size = <64>;
++			d-cache-sets = <128>;
++			next-level-cache = <&l2_0>;
++			performance-domains = <&performance 0>;
++			#cooling-cells = <2>;
++
++			l2_0: l2-cache {
++				compatible = "cache";
++				cache-level = <2>;
++				cache-size = <131072>;
++				cache-line-size = <64>;
++				cache-sets = <512>;
++				cache-unified;
++				next-level-cache = <&l3_0>;
++			};
++		};
++
++		cpu1: cpu@100 {
++			device_type = "cpu";
++			compatible = "arm,cortex-a55";
++			reg = <0x100>;
++			enable-method = "psci";
++			capacity-dmips-mhz = <383>;
++			cpu-idle-states = <&cpu_off_l &cluster_off_l>;
++			i-cache-size = <32768>;
++			i-cache-line-size = <64>;
++			i-cache-sets = <128>;
++			d-cache-size = <32768>;
++			d-cache-line-size = <64>;
++			d-cache-sets = <128>;
++			next-level-cache = <&l2_1>;
++			performance-domains = <&performance 0>;
++			#cooling-cells = <2>;
++
++			l2_1: l2-cache {
++				compatible = "cache";
++				cache-level = <2>;
++				cache-size = <131072>;
++				cache-line-size = <64>;
++				cache-sets = <512>;
++				cache-unified;
++				next-level-cache = <&l3_0>;
++			};
++		};
++
++		cpu2: cpu@200 {
++			device_type = "cpu";
++			compatible = "arm,cortex-a55";
++			reg = <0x200>;
++			enable-method = "psci";
++			capacity-dmips-mhz = <383>;
++			cpu-idle-states = <&cpu_off_l &cluster_off_l>;
++			i-cache-size = <32768>;
++			i-cache-line-size = <64>;
++			i-cache-sets = <128>;
++			d-cache-size = <32768>;
++			d-cache-line-size = <64>;
++			d-cache-sets = <128>;
++			next-level-cache = <&l2_2>;
++			performance-domains = <&performance 0>;
++			#cooling-cells = <2>;
++
++			l2_2: l2-cache {
++				compatible = "cache";
++				cache-level = <2>;
++				cache-size = <131072>;
++				cache-line-size = <64>;
++				cache-sets = <512>;
++				cache-unified;
++				next-level-cache = <&l3_0>;
++			};
++		};
++
++		cpu3: cpu@300 {
++			device_type = "cpu";
++			compatible = "arm,cortex-a55";
++			reg = <0x300>;
++			enable-method = "psci";
++			capacity-dmips-mhz = <383>;
++			cpu-idle-states = <&cpu_off_l &cluster_off_l>;
++			i-cache-size = <32768>;
++			i-cache-line-size = <64>;
++			i-cache-sets = <128>;
++			d-cache-size = <32768>;
++			d-cache-line-size = <64>;
++			d-cache-sets = <128>;
++			next-level-cache = <&l2_3>;
++			performance-domains = <&performance 0>;
++			#cooling-cells = <2>;
++
++			l2_3: l2-cache {
++				compatible = "cache";
++				cache-level = <2>;
++				cache-size = <131072>;
++				cache-line-size = <64>;
++				cache-sets = <512>;
++				cache-unified;
++				next-level-cache = <&l3_0>;
++			};
++		};
++
++		cpu4: cpu@400 {
++			device_type = "cpu";
++			compatible = "arm,cortex-a55";
++			reg = <0x400>;
++			enable-method = "psci";
++			capacity-dmips-mhz = <383>;
++			cpu-idle-states = <&cpu_off_l &cluster_off_l>;
++			i-cache-size = <32768>;
++			i-cache-line-size = <64>;
++			i-cache-sets = <128>;
++			d-cache-size = <32768>;
++			d-cache-line-size = <64>;
++			d-cache-sets = <128>;
++			next-level-cache = <&l2_4>;
++			performance-domains = <&performance 0>;
++			#cooling-cells = <2>;
++
++			l2_4: l2-cache {
++				compatible = "cache";
++				cache-level = <2>;
++				cache-size = <131072>;
++				cache-line-size = <64>;
++				cache-sets = <512>;
++				cache-unified;
++				next-level-cache = <&l3_0>;
++			};
++		};
++
++		cpu5: cpu@500 {
++			device_type = "cpu";
++			compatible = "arm,cortex-a55";
++			reg = <0x500>;
++			enable-method = "psci";
++			capacity-dmips-mhz = <383>;
++			cpu-idle-states = <&cpu_off_l &cluster_off_l>;
++			i-cache-size = <32768>;
++			i-cache-line-size = <64>;
++			i-cache-sets = <128>;
++			d-cache-size = <32768>;
++			d-cache-line-size = <64>;
++			d-cache-sets = <128>;
++			next-level-cache = <&l2_5>;
++			performance-domains = <&performance 0>;
++			#cooling-cells = <2>;
++
++			l2_5: l2-cache {
++				compatible = "cache";
++				cache-level = <2>;
++				cache-size = <131072>;
++				cache-line-size = <64>;
++				cache-sets = <512>;
++				cache-unified;
++				next-level-cache = <&l3_0>;
++			};
++		};
++
++		cpu6: cpu@600 {
++			device_type = "cpu";
++			compatible = "arm,cortex-a76";
++			reg = <0x600>;
++			enable-method = "psci";
++			capacity-dmips-mhz = <1024>;
++			cpu-idle-states = <&cpu_off_b &cluster_off_b>;
++			i-cache-size = <65536>;
++			i-cache-line-size = <64>;
++			i-cache-sets = <256>;
++			d-cache-size = <65536>;
++			d-cache-line-size = <64>;
++			d-cache-sets = <256>;
++			next-level-cache = <&l2_6>;
++			performance-domains = <&performance 1>;
++			#cooling-cells = <2>;
++
++			l2_6: l2-cache {
++				compatible = "cache";
++				cache-level = <2>;
++				cache-size = <262144>;
++				cache-line-size = <64>;
++				cache-sets = <512>;
++				cache-unified;
++				next-level-cache = <&l3_0>;
++			};
++		};
++
++		cpu7: cpu@700 {
++			device_type = "cpu";
++			compatible = "arm,cortex-a76";
++			reg = <0x700>;
++			enable-method = "psci";
++			capacity-dmips-mhz = <1024>;
++			cpu-idle-states = <&cpu_off_b &cluster_off_b>;
++			i-cache-size = <65536>;
++			i-cache-line-size = <64>;
++			i-cache-sets = <256>;
++			d-cache-size = <65536>;
++			d-cache-line-size = <64>;
++			d-cache-sets = <256>;
++			next-level-cache = <&l2_7>;
++			performance-domains = <&performance 1>;
++			#cooling-cells = <2>;
++
++			l2_7: l2-cache {
++				compatible = "cache";
++				cache-level = <2>;
++				cache-size = <262144>;
++				cache-line-size = <64>;
++				cache-sets = <512>;
++				cache-unified;
++				next-level-cache = <&l3_0>;
++			};
++		};
++
++		l3_0: l3-cache {
++			compatible = "cache";
++			cache-level = <3>;
++			cache-size = <1048576>;
++			cache-line-size = <64>;
++			cache-sets = <1024>;
++			cache-unified;
++		};
++
++		cpu-map {
++			cluster0 {
++				core0 {
++					cpu = <&cpu0>;
++				};
++
++				core1 {
++					cpu = <&cpu1>;
++				};
++
++				core2 {
++					cpu = <&cpu2>;
++				};
++
++				core3 {
++					cpu = <&cpu3>;
++				};
++
++				core4 {
++					cpu = <&cpu4>;
++				};
++
++				core5 {
++					cpu = <&cpu5>;
++				};
++
++				core6 {
++					cpu = <&cpu6>;
++				};
++
++				core7 {
++					cpu = <&cpu7>;
++				};
++			};
++		};
++
++		/*
++		 * PSCI core-off and cluster-off idle states. Deeper MCUSYS and
++		 * system states also involve the SPM and are omitted here.
++		 */
++		idle-states {
++			entry-method = "psci";
++
++			cpu_off_l: cpu-off-l {
++				compatible = "arm,idle-state";
++				arm,psci-suspend-param = <0x00010000>;
++				local-timer-stop;
++				entry-latency-us = <50>;
++				exit-latency-us = <100>;
++				min-residency-us = <1600>;
++			};
++
++			cpu_off_b: cpu-off-b {
++				compatible = "arm,idle-state";
++				arm,psci-suspend-param = <0x00010000>;
++				local-timer-stop;
++				entry-latency-us = <50>;
++				exit-latency-us = <100>;
++				min-residency-us = <1400>;
++			};
++
++			cluster_off_l: cluster-off-l {
++				compatible = "arm,idle-state";
++				arm,psci-suspend-param = <0x01010001>;
++				local-timer-stop;
++				entry-latency-us = <100>;
++				exit-latency-us = <250>;
++				min-residency-us = <2100>;
++			};
++
++			cluster_off_b: cluster-off-b {
++				compatible = "arm,idle-state";
++				arm,psci-suspend-param = <0x01010001>;
++				local-timer-stop;
++				entry-latency-us = <100>;
++				exit-latency-us = <250>;
++				min-residency-us = <1900>;
++			};
++		};
++	};
++
++	clk13m: fixed-factor-clock-13m {
++		compatible = "fixed-factor-clock";
++		#clock-cells = <0>;
++		clocks = <&clk26m>;
++		clock-div = <2>;
++		clock-mult = <1>;
++		clock-output-names = "clk13m";
++	};
++
++	clk26m: oscillator-26m {
++		compatible = "fixed-clock";
++		#clock-cells = <0>;
++		clock-frequency = <26000000>;
++		clock-output-names = "clk26m";
++	};
++
++	pmu-a55 {
++		compatible = "arm,cortex-a55-pmu";
++		interrupt-parent = <&gic>;
++		interrupts = <GIC_PPI 7 IRQ_TYPE_LEVEL_HIGH &ppi_cluster0>;
++	};
++
++	pmu-a76 {
++		compatible = "arm,cortex-a76-pmu";
++		interrupt-parent = <&gic>;
++		interrupts = <GIC_PPI 7 IRQ_TYPE_LEVEL_HIGH &ppi_cluster1>;
++	};
++
++	psci {
++		compatible = "arm,psci-1.0";
++		method = "smc";
++	};
++
++	soc {
++		compatible = "simple-bus";
++		#address-cells = <2>;
++		#size-cells = <2>;
++		ranges;
++
++		/*
++		 * CPU DVFS is managed by the MCUPM firmware started by the
++		 * bootloader; its frequency tables live in this SRAM.
++		 */
++		performance: performance-controller@11bc10 {
++			compatible = "mediatek,cpufreq-hw";
++			reg = <0 0x0011bc10 0 0x120>, <0 0x0011bd30 0 0x120>;
++			#performance-domain-cells = <1>;
++		};
++
++		gic: interrupt-controller@c000000 {
++			compatible = "arm,gic-v3";
++			reg = <0 0x0c000000 0 0x40000>,
++			      <0 0x0c040000 0 0x200000>;
++			#interrupt-cells = <4>;
++			#redistributor-regions = <1>;
++			interrupt-parent = <&gic>;
++			interrupt-controller;
++			interrupts = <GIC_PPI 9 IRQ_TYPE_LEVEL_HIGH 0>;
++
++			ppi-partitions {
++				ppi_cluster0: interrupt-partition-0 {
++					affinity = <&cpu0 &cpu1 &cpu2 &cpu3 &cpu4 &cpu5>;
++				};
++
++				ppi_cluster1: interrupt-partition-1 {
++					affinity = <&cpu6 &cpu7>;
++				};
++			};
++		};
++
++		watchdog: watchdog@1c007000 {
++			compatible = "mediatek,mt6835-wdt";
++			reg = <0 0x1c007000 0 0x100>;
++		};
++
++		/* Broadcast timer when CPUs enter idle states with local-timer-stop. */
++		systimer: timer@1c011000 {
++			compatible = "mediatek,mt6835-timer", "mediatek,mt6765-timer";
++			reg = <0 0x1c011000 0 0x1000>;
++			interrupts = <GIC_SPI 249 IRQ_TYPE_LEVEL_HIGH 0>;
++			clocks = <&clk13m>;
++		};
++	};
++
++	timer {
++		compatible = "arm,armv8-timer";
++		interrupts = <GIC_PPI 13 IRQ_TYPE_LEVEL_HIGH 0>,
++			     <GIC_PPI 14 IRQ_TYPE_LEVEL_HIGH 0>,
++			     <GIC_PPI 11 IRQ_TYPE_LEVEL_HIGH 0>,
++			     <GIC_PPI 10 IRQ_TYPE_LEVEL_HIGH 0>;
++	};
++};
 
 -- 
 2.56.1
