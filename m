@@ -1,139 +1,85 @@
-From: Rudraksha Gupta <guptarud@gmail.com>
-Date: Thu, 17 Dec 2026 17:22:19 -0800
-Subject: [PATCH RESEND v2 2/2] clk: rk808: Select the clock function of
- CLK32KOUT2 on the RK818
+From: Tim Tang <tim_tang@lecomputing.com>
+Date: Fri, 18 Dec 2026 10:13:22 +0800
+Subject: [PATCH] gpio: dwapb: Use chained IRQs for ACPI devices with
+ several interrupts
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
-Content-Transfer-Encoding: 8bit
-Message-Id: <20261217-ppp_connectivity-v2-2-4bcfd79647b2@gmail.com>
-References: <20261217-ppp_connectivity-v2-0-4bcfd79647b2@gmail.com>
-In-Reply-To: <20261217-ppp_connectivity-v2-0-4bcfd79647b2@gmail.com>
-To: Rob Herring <robh@kernel.org>, Krzysztof Kozlowski <krzk+dt@kernel.org>, 
- Conor Dooley <conor+dt@kernel.org>, Heiko Stuebner <heiko@sntech.de>, 
- Lee Jones <lee@kernel.org>, Michael Turquette <mturquette@baylibre.com>, 
- Stephen Boyd <sboyd@kernel.org>, Brian Masney <bmasney@redhat.com>
-Cc: devicetree@vger.kernel.org, linux-arm-kernel@lists.infradead.org, 
- linux-rockchip@lists.infradead.org, linux-kernel@vger.kernel.org, 
- Rudraksha Gupta <guptarud@gmail.com>, linux-clk@vger.kernel.org, 
- mfd@lists.linux.dev, Martijn Braam <martijn@brixit.nl>
+Content-Transfer-Encoding: 7bit
+Message-Id: <20261218-gpio-v1-1-4f5d7152e65a@lecomputing.com>
+X-B4-Tracking: v=1; b=H4sIAMGWJGsC/6tWKk4tykwtVrJSqFYqSi3LLM7MzwNyDHUUlJIzE
+ vPSU3UzU4B8JSMDIzNDI0NT3fSCzHzdVEuTpCQjE5MkU0MLJaDSgqLUtMwKsDHRsRB+cWlSVmp
+ yCUivUm0tAP40lCZoAAAA
+X-Change-ID: 20261215-gpio-e94bb244b518
+To: Hoan Tran <hoan@os.amperecomputing.com>, 
+ Linus Walleij <linusw@kernel.org>, Bartosz Golaszewski <brgl@kernel.org>
+Cc: Lumin_Liu@lecomputing.com, braden_zhang@lecomputing.com, 
+ linux-gpio@vger.kernel.org, andriy.shevchenko@linux.intel.com, 
+ Tim Tang <tim_tang@lecomputing.com>
 X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1797556938; l=3455;
- i=guptarud@gmail.com; s=20240916; h=from:subject:message-id;
- bh=AB/REPrKQwCaER0csbHJmCPgA3kejMvsRW9pmLEewoI=;
- b=bpoF5wYcFjFVjtqNYyd7xUDNal98vYHPT739NcIQm7kj0U0lly+xcl1kTGTZ4ZQN8tNEaFRST
- gM7ramb2l3YDT8HDZV1s2xYrHpnclRdkHG/oI5JVj72nlahK3N0DHL2
-X-Developer-Key: i=guptarud@gmail.com; a=ed25519;
- pk=ETrudRugWAtOpr0OhRiheQ1lXM4Kk4KGFnBySlKDi2I=
-X-Endpoint-Received: by B4 Relay for guptarud@gmail.com/20240916 with auth_id=211
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1797560006; l=2475;
+ i=tim_tang@lecomputing.com; s=20261218; h=from:subject:message-id;
+ bh=Brwc/2auhmqaKNMMcmTzvieXXDyk40CedOEiw7D4CqM=;
+ b=jrmmjgrqDrH9FqwDZpmzHRtP+zGJWZw2e8eqmTs9863gsJg5BTK6lkA1BrB9v7mRUGhq7buAS
+ v3EBxYQnW70CdAR/8TqfckUBmGE5LsvR9MUdd79coy1DvTRiLTDaCzK
+X-Developer-Key: i=tim_tang@lecomputing.com; a=ed25519;
+ pk=8cRLXsOY+iqiQcfsMLyppdC4MBVwET9YtVeQbApk5B4=
+X-Endpoint-Received: by B4 Relay for tim_tang@lecomputing.com/20261218 with auth_id=1917
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-From: Martijn Braam <martijn@brixit.nl>
+Since commit c1b291e96a6d ("gpio: dwapb: Unify ACPI enumeration checks
+in get_irq() and configure_irqs()"), every ACPI-enumerated DesignWare
+GPIO controller is assumed to have a single parental IRQ that may be
+shared with other devices. Only the first interrupt is requested, with
+IRQF_SHARED and dwapb_irq_handler_mfd(), and any other one is ignored.
 
-On the RK818 the CLK32KOUT2 pin is shared between the 32.768 kHz clock
-output and a recovery function, selected by bit 1 of RK808_CLK32OUT_REG.
-CLK32KOUT2_EN only takes effect on the clock function, so the output can
-be enabled and still be silent. The datasheet resets the register to
-zero, but that cannot be relied on: on the Pine64 PinePhone Pro it reads
-0x03 once Linux is up, leaving the wifi and bluetooth without their
-32.768 kHz reference.
+This does not hold for all platforms. The DW_apb_gpio IP can be
+configured with a dedicated interrupt output per Port A GPIO (see the
+GPIO_INTR_IO parameter in the databook), and the firmware then
+describes them as several Interrupt() resources in _CRS. The driver
+already collects all of them in dwapb_get_irq(), and the non-ACPI path
+installs a chained handler on each of them, but on ACPI the remaining
+ones are never requested. The GPIOs behind them can be configured as
+interrupt sources and gpiod_to_irq() succeeds, but their parental
+interrupts are never enabled, so the events are not delivered.
 
-Select the clock function when the output is prepared, so that it can
-also be given back, and report the output as prepared only when it is
-enabled and on the clock function. The bit is not defined on the other
-variants, so give the RK818 its own clk_ops. Boards that never take the
-clock are unaffected.
+Handle the interrupt as shared only when a single one is provided,
+which is the case the existing comment describes. When there are
+several, they are dedicated to the GPIOs, so use them as the parental
+IRQs the same way as in the non-ACPI case. Platforms that provide a
+single interrupt are not affected.
 
-Based on an out-of-tree patch by Martijn Braam & Kamil Trzciński,
-carried by Ondrej Jirman.
-
-Signed-off-by: Martijn Braam <martijn@brixit.nl>
-Signed-off-by: Rudraksha Gupta <guptarud@gmail.com>
 ---
- drivers/clk/clk-rk808.c   | 46 +++++++++++++++++++++++++++++++++++++++++++++-
- include/linux/mfd/rk808.h |  1 +
- 2 files changed, 46 insertions(+), 1 deletion(-)
+Signed-off-by: Tim Tang <tim_tang@lecomputing.com>
+---
+ drivers/gpio/gpio-dwapb.c | 9 +++++++--
+ 1 file changed, 7 insertions(+), 2 deletions(-)
 
-diff --git a/drivers/clk/clk-rk808.c b/drivers/clk/clk-rk808.c
-index 5a75b5c91555..4aabe0234769 100644
---- a/drivers/clk/clk-rk808.c
-+++ b/drivers/clk/clk-rk808.c
-@@ -71,6 +71,49 @@ static const struct clk_ops rk808_clkout2_ops = {
- 	.recalc_rate = rk808_clkout_recalc_rate,
- };
- 
-+static int rk818_clkout2_enable(struct clk_hw *hw, bool enable)
-+{
-+	struct rk808_clkout *rk808_clkout = container_of(hw,
-+							 struct rk808_clkout,
-+							 clkout2_hw);
-+
-+	return regmap_update_bits(rk808_clkout->regmap, RK808_CLK32OUT_REG,
-+				  RK818_CLK32KOUT2_FUNC_MASK | CLK32KOUT2_EN,
-+				  enable ? CLK32KOUT2_EN : 0);
-+}
-+
-+static int rk818_clkout2_prepare(struct clk_hw *hw)
-+{
-+	return rk818_clkout2_enable(hw, true);
-+}
-+
-+static void rk818_clkout2_unprepare(struct clk_hw *hw)
-+{
-+	rk818_clkout2_enable(hw, false);
-+}
-+
-+static int rk818_clkout2_is_prepared(struct clk_hw *hw)
-+{
-+	struct rk808_clkout *rk808_clkout = container_of(hw,
-+							 struct rk808_clkout,
-+							 clkout2_hw);
-+	u32 val;
-+
-+	int ret = regmap_read(rk808_clkout->regmap, RK808_CLK32OUT_REG, &val);
-+
-+	if (ret < 0)
-+		return 0;
-+
-+	return (val & (RK818_CLK32KOUT2_FUNC_MASK | CLK32KOUT2_EN)) == CLK32KOUT2_EN;
-+}
-+
-+static const struct clk_ops rk818_clkout2_ops = {
-+	.prepare = rk818_clkout2_prepare,
-+	.unprepare = rk818_clkout2_unprepare,
-+	.is_prepared = rk818_clkout2_is_prepared,
-+	.recalc_rate = rk808_clkout_recalc_rate,
-+};
-+
- static struct clk_hw *
- of_clk_rk808_get(struct of_phandle_args *clkspec, void *data)
- {
-@@ -134,11 +177,12 @@ static const struct clk_ops *rkpmic_get_ops(long variant)
- 	case RK809_ID:
- 	case RK817_ID:
- 		return &rk817_clkout2_ops;
-+	case RK818_ID:
-+		return &rk818_clkout2_ops;
- 	/*
- 	 * For the default case, it match the following PMIC type.
- 	 * RK805_ID
- 	 * RK808_ID
--	 * RK818_ID
- 	 */
- 	default:
- 		return &rk808_clkout2_ops;
-diff --git a/include/linux/mfd/rk808.h b/include/linux/mfd/rk808.h
-index 7ffc904c864c..e3cb586d34a0 100644
---- a/include/linux/mfd/rk808.h
-+++ b/include/linux/mfd/rk808.h
-@@ -1051,6 +1051,7 @@ enum rk806_dvs_mode {
- 
- #define VOUT_LO_INT	BIT(0)
- #define CLK32KOUT2_EN	BIT(0)
-+#define RK818_CLK32KOUT2_FUNC_MASK	BIT(1)
- 
- #define TEMP105C			0x08
- #define TEMP115C			0x0c
+diff --git a/drivers/gpio/gpio-dwapb.c b/drivers/gpio/gpio-dwapb.c
+index 802088448953..e8fb4b904252 100644
+--- a/drivers/gpio/gpio-dwapb.c
++++ b/drivers/gpio/gpio-dwapb.c
+@@ -496,8 +496,13 @@ static void dwapb_configure_irqs(struct dwapb_gpio *gpio,
+ 	 * IRQ lane shared between several devices. In that case the parental
+ 	 * IRQ has to be handled in the shared way so to be properly delivered
+ 	 * to all the connected devices.
+-	 */
+-	if (has_acpi_companion(gpio->dev)) {
++	 *
++	 * The IP can also be configured with one interrupt per GPIO. Such
++	 * lanes are dedicated to the controller, so when more than one
++	 * parental IRQ is provided, handle them the same way as in the
++	 * non-ACPI case.
++	 * /
++	if (has_acpi_companion(gpio->dev) && pirq->nr_irqs <= 1) {
+ 		girq->num_parents = 0;
+ 		girq->parents = NULL;
+ 		girq->parent_handler = NULL;
 
--- 
-2.56.1
+---
+base-commit: 0c2bc7e77f8a46125d6da37a048612fe7dd4be24
+change-id: 20261215-gpio-e94bb244b518
+
+Best regards,
+--  
+Tim Tang <tim_tang@lecomputing.com>
 
