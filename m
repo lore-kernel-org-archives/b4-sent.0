@@ -1,10 +1,10 @@
 From: Ao Xu <ao.xu@amlogic.com>
-Date: Fri, 18 Dec 2026 13:47:59 +0000
-Subject: [PATCH 08/20] drm/meson: add common VPU block definitions
+Date: Fri, 18 Dec 2026 13:48:00 +0000
+Subject: [PATCH 09/20] drm/meson: introduce VPU pipeline framework
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261218-meson-vpu-pipeline-v1-8-f693ed1dc1d9@amlogic.com>
+Message-Id: <20261218-meson-vpu-pipeline-v1-9-f693ed1dc1d9@amlogic.com>
 References: <20261218-meson-vpu-pipeline-v1-0-f693ed1dc1d9@amlogic.com>
 In-Reply-To: <20261218-meson-vpu-pipeline-v1-0-f693ed1dc1d9@amlogic.com>
 To: Neil Armstrong <neil.armstrong@linaro.org>, 
@@ -19,275 +19,354 @@ Cc: dri-devel@lists.freedesktop.org, linux-amlogic@lists.infradead.org,
  devicetree@vger.kernel.org, linux-arm-kernel@lists.infradead.org, 
  linux-kernel@vger.kernel.org, Ao Xu <ao.xu@amlogic.com>
 X-Mailer: b4 0.15.2
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1797601674; l=9907;
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1797601674; l=9338;
  i=ao.xu@amlogic.com; s=20261218; h=from:subject:message-id;
- bh=jweEnTh8TBYb28JGyh+nKjK3z6XBLjEvDlQTLKoGIzg=;
- b=aAm0WP/JYwj4s0vWTViRGz2Pxsk7X8P8Kj9epYVzZuNxXHO4tAmfmDns5QzFlWgsxNX2OveQw
- CZIWSCA1bRFD4RCkRh+Miw/MKTYiNXU2gjllgkXkvgq269Hw+pO9ktx
+ bh=Z8252E7FpIkDBkXa/O61fiwEWYTX7BS4eGQu1xwhCCo=;
+ b=5lGGPQ6H7+mhgSomCuU1q1lcghEp0BgPM9qXNVVTVJwl5lP/TPn1GlIORIGbsv0mrxIwYTW9t
+ Xn2Y/YG4gDyAYJlJ31p9OP7RmM86MKKowloQSPZKc7rSCAEGT2WFRYt
 X-Developer-Key: i=ao.xu@amlogic.com; a=ed25519;
  pk=duGfCOpxaKU6Z7ie8DKxuMHm87VSiFTXpNSxnh6xZbQ=
 X-Endpoint-Received: by B4 Relay for ao.xu@amlogic.com/20261218 with auth_id=1920
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-Add common definitions shared by the Meson VPU hardware blocks.
+Introduce the VPU pipeline framework to manage hardware blocks as a
+unified display processing pipeline.
 
-Provide register field definitions, format mappings and common hardware
-configuration macros used by OSD and video blocks.
+Implement pipeline initialization, destruction, atomic checking and
+commit handling.
 
-Keep these definitions separate from the block implementations to avoid
-duplicating hardware definitions across individual modules.
+Provide helpers for updating and disabling plane states, as well as
+managing canvas resources.
+
+The framework allows individual hardware blocks to participate in the
+atomic display update through their operation callbacks.
 
 Signed-off-by: Ao Xu <ao.xu@amlogic.com>
 ---
- drivers/gpu/drm/meson/blocks/meson_block_common.h | 240 ++++++++++++++++++++++
- 1 file changed, 240 insertions(+)
+ drivers/gpu/drm/meson/meson_pipeline.c | 315 +++++++++++++++++++++++++++++++++
+ 1 file changed, 315 insertions(+)
 
-diff --git a/drivers/gpu/drm/meson/blocks/meson_block_common.h b/drivers/gpu/drm/meson/blocks/meson_block_common.h
+diff --git a/drivers/gpu/drm/meson/meson_pipeline.c b/drivers/gpu/drm/meson/meson_pipeline.c
 new file mode 100644
-index 000000000000..745271caa130
+index 000000000000..df766a4f1535
 --- /dev/null
-+++ b/drivers/gpu/drm/meson/blocks/meson_block_common.h
-@@ -0,0 +1,240 @@
-+/* SPDX-License-Identifier: GPL-2.0-or-later */
-+#ifndef __MESON_BLOCK_COMMON_H
-+#define __MESON_BLOCK_COMMON_H
++++ b/drivers/gpu/drm/meson/meson_pipeline.c
+@@ -0,0 +1,315 @@
++// SPDX-License-Identifier: GPL-2.0-or-later
++/*
++ * Copyright (c) 2026 Amlogic, Inc. All rights reserved.
++ * Author: Ao Xu <ao.xu@amlogic.com>
++ */
 +
-+#include <linux/bitfield.h>
-+#include <linux/bits.h>
 +#include <linux/bitops.h>
-+#include <linux/types.h>
++#include <linux/slab.h>
++#include <linux/soc/amlogic/meson-canvas.h>
 +
-+#include <drm/drm_fourcc.h>
++#include <drm/drm_atomic.h>
++#include <drm/drm_crtc.h>
++#include <drm/drm_plane.h>
 +
-+#include "meson_block.h"
 +#include "meson_pipeline.h"
++#include "meson_block.h"
 +#include "meson_rdma.h"
-+#include "meson_registers.h"
-+#include "meson_viu.h"
 +
-+#define OSD1_MALI_ORDER_ABGR				\
-+	(FIELD_PREP(VIU_OSD1_MALI_AFBCD_A_REORDER,	\
-+		    VIU_OSD1_MALI_REORDER_A) |		\
-+	 FIELD_PREP(VIU_OSD1_MALI_AFBCD_B_REORDER,	\
-+		    VIU_OSD1_MALI_REORDER_B) |		\
-+	 FIELD_PREP(VIU_OSD1_MALI_AFBCD_G_REORDER,	\
-+		    VIU_OSD1_MALI_REORDER_G) |		\
-+	 FIELD_PREP(VIU_OSD1_MALI_AFBCD_R_REORDER,	\
-+		    VIU_OSD1_MALI_REORDER_R))
-+
-+#define OSD1_MALI_ORDER_ARGB				\
-+	(FIELD_PREP(VIU_OSD1_MALI_AFBCD_A_REORDER,	\
-+		    VIU_OSD1_MALI_REORDER_A) |		\
-+	 FIELD_PREP(VIU_OSD1_MALI_AFBCD_B_REORDER,	\
-+		    VIU_OSD1_MALI_REORDER_R) |		\
-+	 FIELD_PREP(VIU_OSD1_MALI_AFBCD_G_REORDER,	\
-+		    VIU_OSD1_MALI_REORDER_G) |		\
-+	 FIELD_PREP(VIU_OSD1_MALI_AFBCD_R_REORDER,	\
-+		    VIU_OSD1_MALI_REORDER_B))
-+
-+#define MESON_MOD_AFBC_VALID_BITS (AFBC_FORMAT_MOD_BLOCK_SIZE_16x16 |	\
-+				   AFBC_FORMAT_MOD_BLOCK_SIZE_32x8 |	\
-+				   AFBC_FORMAT_MOD_YTR |		\
-+				   AFBC_FORMAT_MOD_SPARSE |		\
-+				   AFBC_FORMAT_MOD_SPLIT)
-+
-+#define MESON_G12A_AFBCD_OUT_ADDR	0x1000000
-+
-+/* Amlogic G12A Mali AFBC Decoder supported formats */
-+enum {
-+	MAFBC_FMT_RGB565 = 0,
-+	MAFBC_FMT_RGBA5551,
-+	MAFBC_FMT_RGBA1010102,
-+	MAFBC_FMT_YUV420_10B,
-+	MAFBC_FMT_RGB888,
-+	MAFBC_FMT_RGBA8888,
-+	MAFBC_FMT_RGBA4444,
-+	MAFBC_FMT_R8,
-+	MAFBC_FMT_RG88,
-+	MAFBC_FMT_YUV420_8B,
-+	MAFBC_FMT_YUV422_8B = 11,
-+	MAFBC_FMT_YUV422_10B = 14,
-+};
-+
-+/* VD1_IF0_GEN_REG */
-+#define VD_URGENT_CHROMA		BIT(28)
-+#define VD_URGENT_LUMA			BIT(27)
-+#define VD_HOLD_LINES(lines)		FIELD_PREP(GENMASK(24, 19), lines)
-+#define VD_DEMUX_MODE_RGB		BIT(16)
-+#define VD_BYTES_PER_PIXEL(val)		FIELD_PREP(GENMASK(15, 14), val)
-+#define VD_CHRO_RPT_LASTL_CTRL		BIT(6)
-+#define VD_LITTLE_ENDIAN		BIT(4)
-+#define VD_SEPARATE_EN			BIT(1)
-+#define VD_ENABLE			BIT(0)
-+
-+/* VD1_IF0_CANVAS0 */
-+#define CANVAS_ADDR2(addr)		FIELD_PREP(GENMASK(23, 16), addr)
-+#define CANVAS_ADDR1(addr)		FIELD_PREP(GENMASK(15, 8), addr)
-+#define CANVAS_ADDR0(addr)		FIELD_PREP(GENMASK(7, 0), addr)
-+
-+/* VD1_IF0_LUMA_X0 VD1_IF0_CHROMA_X0 */
-+#define VD_X_START(value)		FIELD_PREP(GENMASK(14, 0), value)
-+#define VD_X_END(value)			FIELD_PREP(GENMASK(30, 16), value)
-+
-+/* VD1_IF0_LUMA_Y0 VD1_IF0_CHROMA_Y0 */
-+#define VD_Y_START(value)		FIELD_PREP(GENMASK(12, 0), value)
-+#define VD_Y_END(value)			FIELD_PREP(GENMASK(28, 16), value)
-+
-+/* VD1_IF0_GEN_REG2 */
-+#define VD_COLOR_MAP(value)		FIELD_PREP(GENMASK(1, 0), value)
-+
-+/* VIU_VD1_FMT_CTRL */
-+#define VD_HORZ_Y_C_RATIO(value)	FIELD_PREP(GENMASK(22, 21), value)
-+#define VD_HORZ_FMT_EN			BIT(20)
-+#define VD_VERT_RPT_LINE0		BIT(16)
-+#define VD_VERT_INITIAL_PHASE(value)	FIELD_PREP(GENMASK(11, 8), value)
-+#define VD_VERT_PHASE_STEP(value)	FIELD_PREP(GENMASK(7, 1), value)
-+#define VD_VERT_FMT_EN			BIT(0)
-+
-+/* VPP_POSTBLEND_VD1_H_START_END */
-+#define VD_H_END(value)			FIELD_PREP(GENMASK(11, 0), value)
-+#define VD_H_START(value)		FIELD_PREP(GENMASK(27, 16), \
-+						   ((value) & GENMASK(13, 0)))
-+
-+/* VPP_POSTBLEND_VD1_V_START_END */
-+#define VD_V_END(value)			FIELD_PREP(GENMASK(11, 0), value)
-+#define VD_V_START(value)		FIELD_PREP(GENMASK(27, 16), value)
-+
-+/* VPP_BLEND_VD2_V_START_END */
-+#define VD2_V_END(value)		FIELD_PREP(GENMASK(11, 0), value)
-+#define VD2_V_START(value)		FIELD_PREP(GENMASK(27, 16), value)
-+
-+/* VIU_VD1_FMT_W */
-+#define VD_V_WIDTH(value)		FIELD_PREP(GENMASK(11, 0), value)
-+#define VD_H_WIDTH(value)		FIELD_PREP(GENMASK(27, 16), value)
-+
-+/* VPP_HSC_REGION12_STARTP VPP_HSC_REGION34_STARTP */
-+#define VD_REGION24_START(value)	FIELD_PREP(GENMASK(11, 0), value)
-+#define VD_REGION13_END(value)		FIELD_PREP(GENMASK(27, 16), value)
-+
-+/* AFBC_ENABLE */
-+#define AFBC_DEC_ENABLE			BIT(8)
-+#define AFBC_FRM_START			BIT(0)
-+
-+/* AFBC_MODE */
-+#define AFBC_HORZ_SKIP_UV(value)	FIELD_PREP(GENMASK(1, 0), value)
-+#define AFBC_VERT_SKIP_UV(value)	FIELD_PREP(GENMASK(3, 2), value)
-+#define AFBC_HORZ_SKIP_Y(value)		FIELD_PREP(GENMASK(5, 4), value)
-+#define AFBC_VERT_SKIP_Y(value)		FIELD_PREP(GENMASK(7, 6), value)
-+#define AFBC_COMPBITS_YUV(value)	FIELD_PREP(GENMASK(13, 8), value)
-+#define AFBC_COMPBITS_8BIT		0
-+#define AFBC_COMPBITS_10BIT		(2 | (2 << 2) | (2 << 4))
-+#define AFBC_BURST_LEN(value)		FIELD_PREP(GENMASK(15, 14), value)
-+#define AFBC_HOLD_LINE_NUM(value)	FIELD_PREP(GENMASK(22, 16), value)
-+#define AFBC_MIF_URGENT(value)		FIELD_PREP(GENMASK(25, 24), value)
-+#define AFBC_REV_MODE(value)		FIELD_PREP(GENMASK(27, 26), value)
-+#define AFBC_BLK_MEM_MODE		BIT(28)
-+#define AFBC_SCATTER_MODE		BIT(29)
-+#define AFBC_SOFT_RESET			BIT(31)
-+
-+/* AFBC_SIZE_IN */
-+#define AFBC_HSIZE_IN(value)		FIELD_PREP(GENMASK(28, 16), value)
-+#define AFBC_VSIZE_IN(value)		FIELD_PREP(GENMASK(12, 0), value)
-+
-+/* AFBC_DEC_DEF_COLOR */
-+#define AFBC_DEF_COLOR_Y(value)		FIELD_PREP(GENMASK(29, 20), value)
-+#define AFBC_DEF_COLOR_U(value)		FIELD_PREP(GENMASK(19, 10), value)
-+#define AFBC_DEF_COLOR_V(value)		FIELD_PREP(GENMASK(9, 0), value)
-+
-+/* AFBC_CONV_CTRL */
-+#define AFBC_CONV_LBUF_LEN(value)	FIELD_PREP(GENMASK(11, 0), value)
-+
-+/* AFBC_LBUF_DEPTH */
-+#define AFBC_DEC_LBUF_DEPTH(value)	FIELD_PREP(GENMASK(27, 16), value)
-+#define AFBC_MIF_LBUF_DEPTH(value)	FIELD_PREP(GENMASK(11, 0), value)
-+
-+/* AFBC_OUT_XSCOPE/AFBC_SIZE_OUT */
-+#define AFBC_HSIZE_OUT(value)		FIELD_PREP(GENMASK(28, 16), value)
-+#define AFBC_VSIZE_OUT(value)		FIELD_PREP(GENMASK(12, 0), value)
-+#define AFBC_OUT_HORZ_BGN(value)	FIELD_PREP(GENMASK(28, 16), value)
-+#define AFBC_OUT_HORZ_END(value)	FIELD_PREP(GENMASK(12, 0), value)
-+
-+/* AFBC_OUT_YSCOPE */
-+#define AFBC_OUT_VERT_BGN(value)	FIELD_PREP(GENMASK(28, 16), value)
-+#define AFBC_OUT_VERT_END(value)	FIELD_PREP(GENMASK(12, 0), value)
-+
-+/* AFBC_VD_CFMT_CTRL */
-+#define AFBC_HORZ_RPT_PIXEL0		BIT(23)
-+#define AFBC_HORZ_Y_C_RATIO(value)	FIELD_PREP(GENMASK(22, 21), value)
-+#define AFBC_HORZ_FMT_EN		BIT(20)
-+#define AFBC_VERT_RPT_LINE0		BIT(16)
-+#define AFBC_VERT_INITIAL_PHASE(value)	FIELD_PREP(GENMASK(11, 8), value)
-+#define AFBC_VERT_PHASE_STEP(value)	FIELD_PREP(GENMASK(7, 1), value)
-+#define AFBC_VERT_FMT_EN		BIT(0)
-+
-+/* AFBC_VD_CFMT_W */
-+#define AFBC_VD_V_WIDTH(value)		FIELD_PREP(GENMASK(11, 0), value)
-+#define AFBC_VD_H_WIDTH(value)		FIELD_PREP(GENMASK(27, 16), value)
-+
-+/* AFBC_MIF_HOR_SCOPE */
-+#define AFBC_MIF_BLK_BGN_H(value)	FIELD_PREP(GENMASK(25, 16), value)
-+#define AFBC_MIF_BLK_END_H(value)	FIELD_PREP(GENMASK(9, 0), value)
-+
-+/* AFBC_MIF_VER_SCOPE */
-+#define AFBC_MIF_BLK_BGN_V(value)	FIELD_PREP(GENMASK(27, 16), value)
-+#define AFBC_MIF_BLK_END_V(value)	FIELD_PREP(GENMASK(11, 0), value)
-+
-+/* AFBC_PIXEL_HOR_SCOPE */
-+#define AFBC_DEC_PIXEL_BGN_H(value)	FIELD_PREP(GENMASK(28, 16), \
-+						   ((value) & GENMASK(12, 0)))
-+#define AFBC_DEC_PIXEL_END_H(value)	FIELD_PREP(GENMASK(12, 0), value)
-+
-+/* AFBC_PIXEL_VER_SCOPE */
-+#define AFBC_DEC_PIXEL_BGN_V(value)	FIELD_PREP(GENMASK(28, 16), value)
-+#define AFBC_DEC_PIXEL_END_V(value)	FIELD_PREP(GENMASK(12, 0), value)
-+
-+/* AFBC_VD_CFMT_H */
-+#define AFBC_VD_HEIGHT(value)		FIELD_PREP(GENMASK(12, 0), value)
-+
-+/* OSD_VSC_INI_PHASE */
-+#define VSC_INI_PHASE_BOT(bottom)	FIELD_PREP(GENMASK(31, 16), bottom)
-+#define VSC_INI_PHASE_TOP(top)		FIELD_PREP(GENMASK(15, 0), top)
-+
-+/* OSD_HSC_CTRL0 */
-+#define HSC_BANK_LENGTH(value)		FIELD_PREP(GENMASK(2, 0), value)
-+#define HSC_INI_RCV_NUM0(value)		FIELD_PREP(GENMASK(6, 3), value)
-+#define HSC_RPT_P0_NUM0(value)		FIELD_PREP(GENMASK(9, 8), value)
-+#define HSC_HORIZ_SCALER_EN		BIT(22)
-+
-+/* VPP_OSD_VSC_PHASE_STEP */
-+/* VPP_OSD_HSC_PHASE_STEP */
-+#define SC_PHASE_STEP(value)		FIELD_PREP(GENMASK(27, 0), value)
-+
-+/* OSD_SCI_WH_M1 */
-+#define SCI_WH_M1_W(w)			FIELD_PREP(GENMASK(28, 16), w)
-+#define SCI_WH_M1_H(h)			FIELD_PREP(GENMASK(12, 0), h)
-+
-+/* OSD_SCO_H_START_END */
-+/* OSD_SCO_V_START_END */
-+#define SCO_HV_START(start)		FIELD_PREP(GENMASK(27, 16), start)
-+#define SCO_HV_END(end)			FIELD_PREP(GENMASK(11, 0), end)
-+
-+/* OSD_VSC_CTRL0 */
-+#define VSC_BANK_LEN(value)		FIELD_PREP(GENMASK(2, 0), value)
-+#define VSC_TOP_INI_RCV_NUM(value)	FIELD_PREP(GENMASK(6, 3), value)
-+#define VSC_TOP_RPT_L0_NUM(value)	FIELD_PREP(GENMASK(9, 8), value)
-+#define VSC_BOT_INI_RCV_NUM(value)	FIELD_PREP(GENMASK(14, 11), value)
-+#define VSC_BOT_RPT_L0_NUM(value)	FIELD_PREP(GENMASK(17, 16), value)
-+#define VSC_PROG_INTERLACE		BIT(23)
-+#define VSC_VERTICAL_SCALER_EN		BIT(24)
-+
-+/* OSD_SC_CTRL0 */
-+#define SC_CTRL0_PATH_EN		BIT(3)
-+#define SC_CTRL0_SEL_OSD1		BIT(2)
-+
-+#define OSD1_AFBCD_RGB32	0x15
-+
-+static inline int64_t fixed16_to_int(int64_t value)
++int meson_alloc_canvases(struct meson_canvas *canvas, u8 *ids, int count)
 +{
-+	return value >> 16;
++	int ret, i;
++
++	for (i = 0; i < count; i++) {
++		ret = meson_canvas_alloc(canvas, &ids[i]);
++		if (ret) {
++		/* rollback */
++			while (--i >= 0)
++				meson_canvas_free(canvas, ids[i]);
++			return ret;
++		}
++	}
++
++	return 0;
 +}
 +
-+#endif /* __MESON_BLOCK_COMMON_H */
++void meson_free_canvases(struct meson_canvas *canvas, u8 *ids, int count)
++{
++	int i;
++
++	for (i = 0; i < count; i++)
++		meson_canvas_free(canvas, ids[i]);
++}
++
++static struct meson_vpu_block *
++meson_vpu_pipeline_get_block(struct meson_vpu_pipeline *pipe,
++			     enum meson_vpu_block_id id)
++{
++	int i;
++
++	for (i = 0; i < pipe->num_blocks; i++)
++		if (pipe->blocks[i].desc->id == id)
++			return &pipe->blocks[i];
++
++	return NULL;
++}
++
++static void
++meson_vpu_pipeline_add_block(struct meson_vpu_pipeline *pipe,
++			     struct meson_vpu_pipeline_state *pipe_state,
++			     enum meson_vpu_block_id id)
++{
++	if (meson_vpu_pipeline_get_block(pipe, id))
++		pipe_state->block_mask |= BIT_ULL(id);
++}
++
++static void
++meson_vpu_pipeline_build_block_mask(struct meson_vpu_pipeline *pipe,
++				    struct meson_vpu_pipeline_state *pipe_state)
++{
++	const struct meson_vpu_pipeline_desc *desc = pipe->desc;
++	int i, j;
++
++	pipe_state->block_mask = 0;
++
++	for (i = 0; i < desc->num_planes; i++) {
++		const struct meson_vpu_plane_desc *plane = &desc->planes[i];
++
++		if (!(pipe_state->plane_mask & BIT(plane->plane_index)))
++			continue;
++
++		for (j = 0; j < plane->num_blocks; j++)
++			meson_vpu_pipeline_add_block(pipe, pipe_state,
++						     plane->blocks[j]);
++	}
++
++	if (pipe_state->plane_mask)
++		for (j = 0; j < desc->num_common_blocks; j++)
++			meson_vpu_pipeline_add_block(pipe, pipe_state,
++						     desc->common_blocks[j]);
++}
++
++static void
++meson_vpu_pipeline_rebuild_plane_mask(struct meson_vpu_pipeline_state *pipe_state,
++				      struct drm_atomic_commit *state,
++				      struct drm_crtc *crtc)
++{
++	struct drm_plane *plane;
++
++	pipe_state->plane_mask = 0;
++	list_for_each_entry(plane, &crtc->dev->mode_config.plane_list, head) {
++		struct drm_plane_state *plane_state;
++		unsigned int index = drm_plane_index(plane);
++
++		if (index >= MESON_MAX_PLANES)
++			continue;
++
++		plane_state = drm_atomic_get_new_plane_state(state, plane);
++		if (!plane_state)
++			plane_state = plane->state;
++
++		if (plane_state && plane_state->crtc == crtc && plane_state->fb) {
++			pipe_state->plane_mask |= BIT(index);
++			pipe_state->plane_info[index].enable = true;
++			pipe_state->plane_info[index].fb = plane_state->fb;
++		} else {
++			pipe_state->plane_info[index].enable = false;
++			pipe_state->plane_info[index].fb = NULL;
++		}
++	}
++}
++
++/* ------------------------------------------------------------------------- */
++/* Pipeline lifecycle                                                        */
++/* ------------------------------------------------------------------------- */
++int meson_vpu_pipeline_init(struct device *dev, struct meson_vpu_pipeline *pipeline,
++			    const struct meson_vpu_pipeline_desc *desc,
++			    const struct meson_vpu_data *data)
++{
++	int i;
++	struct meson_vpu_block *block;
++	enum meson_vpu_block_id id;
++
++	pipeline->desc = desc;
++	pipeline->num_blocks = desc->num_blocks;
++
++	pipeline->blocks = devm_kcalloc(dev, desc->num_blocks,
++					sizeof(*pipeline->blocks), GFP_KERNEL);
++	if (!pipeline->blocks)
++		return -ENOMEM;
++
++	for (i = 0; i < pipeline->num_blocks; i++) {
++		id = desc->blocks[i];
++		block = &pipeline->blocks[i];
++
++		if (id >= MESON_MAX_BLOCK || !data->variants)
++			return -EINVAL;
++
++		block->pipeline = pipeline;
++		block->desc = &meson_blocks[id];
++		block->ops = block->desc->ops;
++		block->variant = &data->variants[id];
++	}
++
++	return 0;
++}
++
++void meson_vpu_pipeline_destroy(struct meson_vpu_pipeline *pipe)
++{
++	int i;
++
++	if (!pipe->blocks)
++		return;
++
++	for (i = pipe->num_blocks - 1; i >= 0; i--) {
++		struct meson_vpu_block *block = &pipe->blocks[i];
++
++		if (block->initialized && block->ops && block->ops->fini_block)
++			block->ops->fini_block(block);
++		block->initialized = false;
++	}
++
++	if (!IS_ERR_OR_NULL(pipe->rdma_handle)) {
++		meson_rdma_channel_unregister(pipe->rdma_handle);
++		pipe->rdma_handle = NULL;
++	}
++}
++
++int meson_vpu_pipeline_atomic_check(struct meson_vpu_pipeline *pipe,
++				    struct meson_vpu_pipeline_state *pipe_state,
++				    struct drm_atomic_commit *state)
++{
++	int i;
++
++	meson_vpu_pipeline_rebuild_plane_mask(pipe_state, state, pipe->crtc);
++	meson_vpu_pipeline_build_block_mask(pipe, pipe_state);
++
++	for (i = 0; i < pipe->num_blocks; i++) {
++		struct meson_vpu_block *block = &pipe->blocks[i];
++		int ret;
++
++		if (!(pipe_state->block_mask & BIT_ULL(block->desc->id)))
++			continue;
++
++		if (block->ops && block->ops->atomic_check) {
++			ret = block->ops->atomic_check(block, pipe_state);
++			if (ret)
++				return ret;
++		}
++	}
++
++	return 0;
++}
++
++int meson_vpu_pipeline_init_block(struct meson_vpu_pipeline *pipe)
++{
++	int i, ret;
++	struct meson_vpu_block *block;
++
++	for (i = 0; i < pipe->num_blocks; i++) {
++		block = &pipe->blocks[i];
++
++		if (block->ops && block->ops->init_block) {
++			ret = block->ops->init_block(block, pipe);
++			if (ret)
++				goto err_fini;
++		}
++		block->initialized = true;
++	}
++
++	return 0;
++
++err_fini:
++	while (i--) {
++		block = &pipe->blocks[i];
++		if (block->initialized && block->ops && block->ops->fini_block)
++			block->ops->fini_block(block);
++		block->initialized = false;
++	}
++
++	return ret;
++}
++
++void meson_vpu_pipeline_plane_update(struct meson_vpu_pipeline_state *pipe_state,
++				     unsigned int plane_index)
++{
++	if (plane_index < MESON_MAX_PLANES)
++		pipe_state->updated_planes |= BIT(plane_index);
++}
++
++void meson_vpu_pipeline_plane_disable(struct meson_vpu_pipeline_state *pipe_state,
++				      unsigned int plane_index)
++{
++	if (plane_index < MESON_MAX_PLANES)
++		pipe_state->disabled_planes |= BIT(plane_index);
++}
++
++bool meson_vpu_pipeline_format_mod_supported(struct meson_vpu_pipeline *pipe,
++					     u32 format, u64 modifier)
++{
++	int i;
++	struct meson_vpu_block *block;
++
++	for (i = 0; i < pipe->num_blocks; i++) {
++		block = &pipe->blocks[i];
++
++		if (block->desc->type != MESON_BLOCK_OSD_AFBC)
++			continue;
++
++		if (block->ops && block->ops->format_mod_supported)
++			return block->ops->format_mod_supported(block, format,
++							modifier);
++	}
++
++	return false;
++}
++
++void meson_vpu_pipeline_atomic_commit(struct meson_vpu_pipeline *pipe,
++				      struct meson_vpu_pipeline_state *old_st,
++				      struct meson_vpu_pipeline_state *new_st)
++{
++	u64 disable_mask, enable_mask;
++	int i;
++	struct meson_vpu_block *block;
++
++	disable_mask = old_st->block_mask & ~new_st->block_mask;
++	enable_mask = new_st->block_mask & ~old_st->block_mask;
++
++	meson_rdma_start(pipe->rdma_handle);
++
++	/* Disable consumers before their upstream producers. */
++	for (i = pipe->num_blocks - 1; i >= 0; i--) {
++		block = &pipe->blocks[i];
++
++		if (!(disable_mask & BIT_ULL(block->desc->id)))
++			continue;
++
++		if (block->ops && block->ops->disable_block)
++			block->ops->disable_block(block, new_st);
++	}
++
++	/* Configure all active blocks in pipeline topology order. */
++	for (i = 0; i < pipe->num_blocks; i++) {
++		block = &pipe->blocks[i];
++
++		if (!(new_st->block_mask & BIT_ULL(block->desc->id)))
++			continue;
++
++		if (block->ops && block->ops->setup_block)
++			block->ops->setup_block(block, new_st);
++	}
++
++	/* Enable producers before consumers. */
++	for (i = 0; i < pipe->num_blocks; i++) {
++		block = &pipe->blocks[i];
++
++		if (!(enable_mask & BIT_ULL(block->desc->id)))
++			continue;
++
++		if (block->ops && block->ops->enable_block)
++			block->ops->enable_block(block, new_st);
++	}
++
++	meson_rdma_channel_config(pipe->rdma_handle, MESON_RDMA_TRIGGER_VIU1_VSYNC,
++				  true, false);
++}
 
 -- 
 2.53.0
