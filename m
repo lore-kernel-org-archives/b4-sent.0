@@ -1,11 +1,11 @@
 From: Dmitry Baryshkov <dmitry.baryshkov@oss.qualcomm.com>
-Date: Sat, 19 Dec 2026 01:11:33 +0200
-Subject: [PATCH v16 07/70] regulator: dt-bindings: qcom,spmi: document the
- regulator modes
+Date: Sat, 19 Dec 2026 01:11:34 +0200
+Subject: [PATCH v16 08/70] regulator: dt-bindings: add the MSM8996 Kryo CPU
+ cluster LDO
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261219-cpr3-gfx-v16-7-34de6f321794@oss.qualcomm.com>
+Message-Id: <20261219-cpr3-gfx-v16-8-34de6f321794@oss.qualcomm.com>
 References: <20261219-cpr3-gfx-v16-0-34de6f321794@oss.qualcomm.com>
 In-Reply-To: <20261219-cpr3-gfx-v16-0-34de6f321794@oss.qualcomm.com>
 To: Rob Clark <robin.clark@oss.qualcomm.com>, Sean Paul <sean@poorly.run>, 
@@ -38,77 +38,104 @@ Cc: linux-arm-msm@vger.kernel.org, dri-devel@lists.freedesktop.org,
  linux-kernel@vger.kernel.org, linux-pm@vger.kernel.org, mfd@lists.linux.dev, 
  linux-clk@vger.kernel.org, Krzysztof Kozlowski <krzk@kernel.org>
 X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=openpgp-sha256; l=2284;
+X-Developer-Signature: v=1; a=openpgp-sha256; l=2724;
  i=dmitry.baryshkov@oss.qualcomm.com; h=from:subject:message-id;
- bh=SPn8kifcOqVqEhGS8cGyVyMu7Gq7GPQQ7KBR9PDh0RM=;
- b=owEBbQGS/pANAwAKAYs8ij4CKSjVAcsmYgBrJb2nA5+2YXbq8GmwFGGUzulGZgbd/aDyEgipH
- tXIM9rgaISJATMEAAEKAB0WIQRMcISVXLJjVvC4lX+LPIo+Aiko1QUCayW9pwAKCRCLPIo+Aiko
- 1UlhB/9lTR8HXlqXLH+ybJxFNw3SR1IdqpR+XYezoDSV64iidYi1wvHadH//CeZPOduYGAB+D4X
- UfF1wH+Ct8IA08uEHL1XlpfvgLrHoqodUSnLBRYC4TsJvLPI0Y0QJCt6wN53I6ERyNNMyZX2qPu
- 20Nc+H6k+mFzBCBBKzaIvg8m3sNq363SHzL+ejeAbJm6khypifGxBGO2w8vjP6M5CXC6mERQZVx
- vObl2MPbUQkcoUp/NjXvTQCEbH17DDfyVwba0QdFVnxfpBHkapHHKb3YgZswxiKhe9ihgSE/tz6
- zRAakyLarVjAaJ8/7Qckcj7uoVheiap9jSnV1SHww0aFmTdf
+ bh=t2pl/Oih+k1R0kJeTNxCxcsXs+hrIbBCbqrb8oraRok=;
+ b=kA0DAAoBizyKPgIpKNUByyZiAGslvaehPr3CkKNIYCubOGK4OFSObrf342PgSpTCvcFCNJWlX
+ YkBMwQAAQoAHRYhBExwhJVcsmNW8LiVf4s8ij4CKSjVBQJrJb2nAAoJEIs8ij4CKSjV/soH/itr
+ sULcE6cwgCq8bgAzqRP8dgNsnhWQ1TZbAms/rq0eh0/Qp9lzUt8hasuvQY/wrTug/+EEEm3OM6J
+ jDttR56PtcmoJWFokh4U5kPOADwGErX62YNm6RHejgdCUeP5QxEI7eSLyWOwD02QltXl6CVa5wn
+ 6+wxHuoKnHOOlpjt9VggAENKz5SsMWQLpzypj+CXRvDU4QUakh7VVxeg+nPBbyTnDDorn8Ic42B
+ geVlgBLzRH6LM/oMttRVWaNXCC79Qjnm6tBxoVr6D/iZAMZfoo600Uwc1xLUqXo30v4/elEuz/P
+ eN2O+5S4YeMWC/69ThAAV4U+rxMkBpGOVLdFUgM=
 X-Developer-Key: i=dmitry.baryshkov@oss.qualcomm.com; a=openpgp;
  fpr=8F88381DD5C873E4AE487DA5199BF1243632046A
 X-Endpoint-Received: by B4 Relay for dmitry.baryshkov@oss.qualcomm.com/default with auth_id=1899
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-The driver maps regulator-initial-mode and regulator-allowed-modes
-values to the PMIC modes, but the binding never said which values
-exist, so a board wanting to restrict the modes has to write bare
-numbers.
+Each CPU cluster of MSM8996 can run from an LDO fed by the CPU rail
+instead of from the rail itself, which saves power when the other cluster
+or the CPU bus fabric holds the shared rail well above what the cluster
+needs. Nothing describes these LDOs.
 
-Add constants for the three modes and document both properties.
+Document them, with bypass meaning the block head switch to the rail.
+The CPU CPR moves the clusters between the two, so require bypass to be
+allowed.
 
 Signed-off-by: Dmitry Baryshkov <dmitry.baryshkov@oss.qualcomm.com>
 ---
- .../devicetree/bindings/regulator/qcom,spmi-regulator.yaml  | 13 +++++++++++++
- include/dt-bindings/regulator/qcom,spmi-regulator.h         | 13 +++++++++++++
- 2 files changed, 26 insertions(+)
+ .../bindings/regulator/qcom,msm8996-kryo-ldo.yaml  | 50 ++++++++++++++++++++++
+ MAINTAINERS                                        |  1 +
+ 2 files changed, 51 insertions(+)
 
-diff --git a/Documentation/devicetree/bindings/regulator/qcom,spmi-regulator.yaml b/Documentation/devicetree/bindings/regulator/qcom,spmi-regulator.yaml
-index aea849e8eadf..c6299233ea69 100644
---- a/Documentation/devicetree/bindings/regulator/qcom,spmi-regulator.yaml
-+++ b/Documentation/devicetree/bindings/regulator/qcom,spmi-regulator.yaml
-@@ -43,6 +43,19 @@ patternProperties:
-     unevaluatedProperties: false
- 
-     properties:
-+      regulator-initial-mode:
-+        enum: [ 0, 1, 2 ]
-+        description:
-+          Defined in include/dt-bindings/regulator/qcom,spmi-regulator.h.
-+          For switching regulators HPM is forced PWM and AUTO lets the
-+          regulator choose between PWM and PFM by load.
-+
-+      regulator-allowed-modes:
-+        items:
-+          enum: [ 0, 1, 2 ]
-+        description:
-+          Defined in include/dt-bindings/regulator/qcom,spmi-regulator.h.
-+
-       qcom,ocp-max-retries:
-         description:
-           Maximum number of times to try toggling a voltage switch off and
-diff --git a/include/dt-bindings/regulator/qcom,spmi-regulator.h b/include/dt-bindings/regulator/qcom,spmi-regulator.h
+diff --git a/Documentation/devicetree/bindings/regulator/qcom,msm8996-kryo-ldo.yaml b/Documentation/devicetree/bindings/regulator/qcom,msm8996-kryo-ldo.yaml
 new file mode 100644
-index 000000000000..0566fc9e67bb
+index 000000000000..112636df744a
 --- /dev/null
-+++ b/include/dt-bindings/regulator/qcom,spmi-regulator.h
-@@ -0,0 +1,13 @@
-+/* SPDX-License-Identifier: (GPL-2.0-only OR BSD-2-Clause) */
-+/*
-+ * Copyright (c) Qualcomm Technologies, Inc. and/or its subsidiaries.
-+ */
++++ b/Documentation/devicetree/bindings/regulator/qcom,msm8996-kryo-ldo.yaml
+@@ -0,0 +1,50 @@
++# SPDX-License-Identifier: (GPL-2.0-only OR BSD-2-Clause)
++%YAML 1.2
++---
++$id: http://devicetree.org/schemas/regulator/qcom,msm8996-kryo-ldo.yaml#
++$schema: http://devicetree.org/meta-schemas/core.yaml#
 +
-+#ifndef _DT_BINDINGS_REGULATOR_QCOM_SPMI_REGULATOR_H
-+#define _DT_BINDINGS_REGULATOR_QCOM_SPMI_REGULATOR_H
++title: Qualcomm MSM8996 Kryo CPU cluster LDO
 +
-+#define QCOM_SPMI_REGULATOR_MODE_LPM	0
-+#define QCOM_SPMI_REGULATOR_MODE_HPM	1
-+#define QCOM_SPMI_REGULATOR_MODE_AUTO	2
++maintainers:
++  - Dmitry Baryshkov <dmitry.baryshkov@oss.qualcomm.com>
 +
-+#endif
++description:
++  Each Kryo CPU cluster of MSM8996 is supplied by the CPU rail either through
++  a block head switch (BHS) or through an LDO, which lets a cluster run below
++  the CPU rail voltage another cluster needs. Bypassing the LDO selects the
++  BHS.
++
++allOf:
++  - $ref: regulator.yaml#
++
++properties:
++  compatible:
++    const: qcom,msm8996-kryo-ldo
++
++  reg:
++    maxItems: 1
++
++  vin-supply:
++    description: CPU rail feeding the LDO and the BHS
++
++required:
++  - compatible
++  - reg
++  - regulator-allow-bypass
++  - vin-supply
++
++unevaluatedProperties: false
++
++examples:
++  - |
++    regulator@99a2000 {
++        compatible = "qcom,msm8996-kryo-ldo";
++        reg = <0x099a2000 0x1000>;
++        regulator-name = "pwrcl_ldo";
++        regulator-min-microvolt = <468197>;
++        regulator-max-microvolt = <892467>;
++        regulator-allow-bypass;
++        vin-supply = <&vdd_apcc>;
++    };
++...
+diff --git a/MAINTAINERS b/MAINTAINERS
+index 08f70fe7acaa..ee5275471994 100644
+--- a/MAINTAINERS
++++ b/MAINTAINERS
+@@ -23451,6 +23451,7 @@ L:	linux-pm@vger.kernel.org
+ L:	linux-arm-msm@vger.kernel.org
+ S:	Maintained
+ F:	Documentation/devicetree/bindings/power/avs/qcom,cpr.yaml
++F:	Documentation/devicetree/bindings/regulator/qcom,msm8996-kryo-ldo.yaml
+ F:	drivers/pmdomain/qcom/cpr.c
+ 
+ QUALCOMM CPUCP MAILBOX DRIVER
 
 -- 
 2.47.3
