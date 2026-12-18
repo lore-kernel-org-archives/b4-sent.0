@@ -1,10 +1,10 @@
 From: Ao Xu <ao.xu@amlogic.com>
-Date: Fri, 18 Dec 2026 13:48:01 +0000
-Subject: [PATCH 10/20] drm/meson: add OSD MIF block
+Date: Fri, 18 Dec 2026 13:48:02 +0000
+Subject: [PATCH 11/20] drm/meson: add OSD AFBC block
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261218-meson-vpu-pipeline-v1-10-f693ed1dc1d9@amlogic.com>
+Message-Id: <20261218-meson-vpu-pipeline-v1-11-f693ed1dc1d9@amlogic.com>
 References: <20261218-meson-vpu-pipeline-v1-0-f693ed1dc1d9@amlogic.com>
 In-Reply-To: <20261218-meson-vpu-pipeline-v1-0-f693ed1dc1d9@amlogic.com>
 To: Neil Armstrong <neil.armstrong@linaro.org>, 
@@ -19,35 +19,35 @@ Cc: dri-devel@lists.freedesktop.org, linux-amlogic@lists.infradead.org,
  devicetree@vger.kernel.org, linux-arm-kernel@lists.infradead.org, 
  linux-kernel@vger.kernel.org, Ao Xu <ao.xu@amlogic.com>
 X-Mailer: b4 0.15.2
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1797601674; l=9316;
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1797601674; l=14483;
  i=ao.xu@amlogic.com; s=20261218; h=from:subject:message-id;
- bh=y2iLaMtNyh4OsjL7OrdQrbWcCjdE6nRl/BrZ4h4ePIk=;
- b=epiVdDLvMMbzLiMtFwd4hhioZ1sEbKWqF0XhrRjacsQhfI0gn7uMX0pn3SqinK+JyxWTLaffI
- 0Yd7uKEctJSA5SZOtMZygwuQAa6W/WoMRiZ/A3lLTSVMdRTb5GdXsN7
+ bh=uW8UnUWHy5lQgUhw8SUe5mnJ+F52vpT/Rzw5zmTLxAQ=;
+ b=3LRDrxRtM6zLs7XjbYhH1+D+57i+yc6CoMGKd5r24Trp4DIdtqhfIpoMGYDG+7pUFUz70h39Z
+ +azt2Ecsu9BAiojXkKQqE9aIzCxYiRIM1Fk4CMVMBQKbLJ2MMFCIA2B
 X-Developer-Key: i=ao.xu@amlogic.com; a=ed25519;
  pk=duGfCOpxaKU6Z7ie8DKxuMHm87VSiFTXpNSxnh6xZbQ=
 X-Endpoint-Received: by B4 Relay for ao.xu@amlogic.com/20261218 with auth_id=1920
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-Introduce the OSD memory interface block.
+Introduce the OSD AFBC decoder block.
 
-Move OSD MIF initialization, enable, disable and configuration operations
-into a dedicated hardware block implementation.
+Move the GXM and G12A AFBC initialization, format configuration and
+hardware control operations into a dedicated block.
 
-This separates OSD memory interface handling from other OSD processing
-functions.
+Keep SoC-specific AFBC implementations behind a common block
+operation interface.
 
 Signed-off-by: Ao Xu <ao.xu@amlogic.com>
 ---
- drivers/gpu/drm/meson/blocks/meson_osd_mif.c | 265 +++++++++++++++++++++++++++
- 1 file changed, 265 insertions(+)
+ drivers/gpu/drm/meson/blocks/meson_osd_afbc.c | 426 ++++++++++++++++++++++++++
+ 1 file changed, 426 insertions(+)
 
-diff --git a/drivers/gpu/drm/meson/blocks/meson_osd_mif.c b/drivers/gpu/drm/meson/blocks/meson_osd_mif.c
+diff --git a/drivers/gpu/drm/meson/blocks/meson_osd_afbc.c b/drivers/gpu/drm/meson/blocks/meson_osd_afbc.c
 new file mode 100644
-index 000000000000..5d9c747d0b95
+index 000000000000..4d6fc4e5a048
 --- /dev/null
-+++ b/drivers/gpu/drm/meson/blocks/meson_osd_mif.c
-@@ -0,0 +1,265 @@
++++ b/drivers/gpu/drm/meson/blocks/meson_osd_afbc.c
+@@ -0,0 +1,426 @@
 +// SPDX-License-Identifier: GPL-2.0-or-later
 +#include <linux/array_size.h>
 +#include <linux/soc/amlogic/meson-canvas.h>
@@ -60,258 +60,419 @@ index 000000000000..5d9c747d0b95
 +
 +#include "meson_block_common.h"
 +
-+static int meson_g12a_afbcd_fmt_to_blk_mode(uint32_t format)
++static int meson_gxm_afbcd_pixel_fmt(u64 modifier, uint32_t format)
 +{
-+	int ret = OSD_MALI_COLOR_MODE_RGBA8888;
++	switch (format) {
++	case DRM_FORMAT_XBGR8888:
++	case DRM_FORMAT_ABGR8888:
++		return OSD1_AFBCD_RGB32;
++	/* TOFIX support mode formats */
++	default:
++		DRM_DEBUG("unsupported afbc format[%08x]\n", format);
++		return -EINVAL;
++	}
++}
 +
++static void gxm_osd_afbc_init(struct meson_vpu_block *block,
++			      struct meson_vpu_pipeline *pipe)
++{
++	meson_rdma_write_register(pipe->rdma_handle, OSD1_AFBCD_ENABLE, 0);
++}
++
++static void gxm_osd_afbc_enable(struct meson_vpu_block *block,
++				struct meson_vpu_pipeline_state *pipe_st)
++{
++	struct meson_rdma_channel *channel;
++	struct meson_vpu_plane_info *plane_info = &pipe_st->plane_info[0];
++	struct drm_framebuffer *fb = plane_info->fb;
++
++	if (!plane_info->enable || !fb ||
++	    !(fb->modifier & DRM_FORMAT_MOD_ARM_AFBC(MESON_MOD_AFBC_VALID_BITS)))
++		return;
++
++	channel = pipe_st->pipeline->rdma_handle;
++
++	meson_rdma_write_register(channel, OSD1_AFBCD_ENABLE,
++				  FIELD_PREP(OSD1_AFBCD_ID_FIFO_THRD, 0x40) |
++				  OSD1_AFBCD_DEC_ENABLE);
++}
++
++static void gxm_osd_afbc_disable(struct meson_vpu_block *block,
++				 struct meson_vpu_pipeline_state *pipe_st)
++{
++	struct meson_rdma_channel *channel;
++
++	channel = pipe_st->pipeline->rdma_handle;
++
++	/* disable_osd1_afbc start */
++	/* Disable AFBCD path for OSD1 */
++	meson_rdma_write_register(channel, OSD1_AFBCD_ENABLE, 0);
++}
++
++static void gxm_osd_afbc_setup(struct meson_vpu_block *block,
++			       struct meson_vpu_pipeline_state *pipe_st)
++{
++	u32 conv_lbuf_len, mode;
++	struct meson_rdma_channel *channel;
++	struct meson_vpu_plane_info *plane_info = &pipe_st->plane_info[0];
++	struct drm_framebuffer *fb = plane_info->fb;
++
++	if (!(fb->modifier & DRM_FORMAT_MOD_ARM_AFBC(MESON_MOD_AFBC_VALID_BITS))
++	    || !plane_info->enable)
++		return;
++
++	mode = FIELD_PREP(OSD1_AFBCD_MIF_URGENT, 3) |
++		   FIELD_PREP(OSD1_AFBCD_HOLD_LINE_NUM, 4) |
++		   FIELD_PREP(OSD1_AFBCD_RGBA_EXCHAN_CTRL, 0x34) |
++		   meson_gxm_afbcd_pixel_fmt(fb->modifier,
++					     fb->format->format);
++	if (fb->modifier & AFBC_FORMAT_MOD_SPARSE)
++		mode |= OSD1_AFBCD_HREG_HALF_BLOCK;
++
++	if (fb->modifier & AFBC_FORMAT_MOD_SPLIT)
++		mode |= OSD1_AFBCD_HREG_BLOCK_SPLIT;
++
++	channel = pipe_st->pipeline->rdma_handle;
++
++	/* Enable Mali AFBC Unpack */
++	meson_rdma_write_register(channel, OSD1_AFBCD_MODE, mode);
++	meson_rdma_write_register(channel, OSD1_AFBCD_SIZE_IN,
++				FIELD_PREP(OSD1_AFBCD_HREG_VSIZE_IN,
++				  fb->width) |
++				FIELD_PREP(OSD1_AFBCD_HREG_HSIZE_IN,
++				  fb->height));
++	meson_rdma_write_register(channel,
++				  OSD1_AFBCD_HDR_PTR,
++				  plane_info->phy_addr >> 4);
++	meson_rdma_write_register(channel,
++				  OSD1_AFBCD_FRAME_PTR,
++				  plane_info->phy_addr >> 4);
++	meson_rdma_write_register(channel,
++				  OSD1_AFBCD_CHROMA_PTR,
++				  (0xe4 << 24) | (plane_info->phy_addr & 0xffffff));
++	if (fb->width <= 128)
++		conv_lbuf_len = 32;
++	else if (fb->width <= 256)
++		conv_lbuf_len = 64;
++	else if (fb->width <= 512)
++		conv_lbuf_len = 128;
++	else if (fb->width <= 1024)
++		conv_lbuf_len = 256;
++	else if (fb->width <= 2048)
++		conv_lbuf_len = 512;
++	else
++		conv_lbuf_len = 1024;
++	meson_rdma_write_register(channel,
++				  OSD1_AFBCD_CONV_CTRL,
++				  conv_lbuf_len);
++	meson_rdma_write_register(channel,
++				  OSD1_AFBCD_PIXEL_HSCOPE,
++				  FIELD_PREP(OSD1_AFBCD_DEC_PIXEL_BGN_H, 0) |
++				  FIELD_PREP(OSD1_AFBCD_DEC_PIXEL_END_H,
++				  fb->width - 1));
++	meson_rdma_write_register(channel,
++				  OSD1_AFBCD_PIXEL_VSCOPE,
++				  FIELD_PREP(OSD1_AFBCD_DEC_PIXEL_BGN_V, 0) |
++				  FIELD_PREP(OSD1_AFBCD_DEC_PIXEL_END_V,
++				  fb->height - 1));
++}
++
++/* osd afbc operation for g12a/g12b/sm1 */
++static int meson_g12a_afbcd_pixel_fmt(u64 modifier, uint32_t format)
++{
++	switch (format) {
++	case DRM_FORMAT_XRGB8888:
++	case DRM_FORMAT_ARGB8888:
++		/* YTR is forbidden for non XBGR formats */
++		if (modifier & AFBC_FORMAT_MOD_YTR)
++			return -EINVAL;
++		fallthrough;
++	case DRM_FORMAT_XBGR8888:
++	case DRM_FORMAT_ABGR8888:
++		return MAFBC_FMT_RGBA8888;
++	case DRM_FORMAT_RGB888:
++		/* YTR is forbidden for non XBGR formats */
++		if (modifier & AFBC_FORMAT_MOD_YTR)
++			return -EINVAL;
++		return MAFBC_FMT_RGB888;
++	case DRM_FORMAT_RGB565:
++		/* YTR is forbidden for non XBGR formats */
++		if (modifier & AFBC_FORMAT_MOD_YTR)
++			return -EINVAL;
++		return MAFBC_FMT_RGB565;
++	/* TOFIX support mode formats */
++	default:
++		DRM_DEBUG("unsupported afbc format[%08x]\n", format);
++		return -EINVAL;
++	}
++}
++
++static int meson_g12a_afbcd_bpp(uint32_t format)
++{
 +	switch (format) {
 +	case DRM_FORMAT_XRGB8888:
 +	case DRM_FORMAT_ARGB8888:
 +	case DRM_FORMAT_XBGR8888:
 +	case DRM_FORMAT_ABGR8888:
-+		ret = OSD_MALI_COLOR_MODE_RGBA8888;
-+		break;
++		return 32;
 +	case DRM_FORMAT_RGB888:
-+		ret = OSD_MALI_COLOR_MODE_RGB888;
-+		break;
++		return 24;
 +	case DRM_FORMAT_RGB565:
-+		ret = OSD_MALI_COLOR_MODE_RGB565;
-+		break;
++		return 16;
 +	/* TOFIX support mode formats */
 +	default:
-+		DRM_DEBUG("unsupported afbc format[%08x]\n", format);
++		DRM_ERROR("unsupported afbc format[%08x]\n", format);
++		return 0;
 +	}
-+
-+	return ret;
 +}
 +
-+static u32 meson_g12a_afbcd_line_stride(struct drm_framebuffer *fb)
-+{
-+	u32 line_stride = 0;
-+
-+	switch (fb->format->format) {
-+	case DRM_FORMAT_RGB565:
-+		line_stride = ((fb->width << 4) + 127) >> 7;
-+		break;
-+	case DRM_FORMAT_RGB888:
-+	case DRM_FORMAT_XRGB8888:
-+	case DRM_FORMAT_ARGB8888:
-+	case DRM_FORMAT_XBGR8888:
-+	case DRM_FORMAT_ABGR8888:
-+		line_stride = ((fb->width << 5) + 127) >> 7;
-+		break;
-+	}
-+
-+	return ((line_stride + 1) >> 1) << 1;
-+}
-+
-+/* osd mif operation for g12a/g12b/sm1 */
-+static int meson_osd_mif_init(struct meson_vpu_block *block,
++static void g12a_osd_afbc_init(struct meson_vpu_block *block,
 +			       struct meson_vpu_pipeline *pipe)
 +{
++	struct meson_rdma_channel *rdma_channel;
 +
-+	struct meson_rdma_channel *channel;
-+	uint32_t reg;
++	rdma_channel = pipe->rdma_handle;
 +
-+	channel = pipe->rdma_handle;
++	meson_rdma_write_register_bits(rdma_channel,
++				       MALI_AFBCD_MANUAL_RESET,
++				       MALI_AFBCD_MANUAL_RESET,
++				       MALI_AFBCD_TOP_CTRL);
 +
-+	/* Initialize OSD1 fifo control register
-+	 * fifo_depth_val: 32*8=256
-+	 * 4 words in 1 burst
-+	 * fifo_lim: 2*16=32
-+	 */
-+	reg = VIU_OSD_DDR_PRIORITY_URGENT | VIU_OSD_FIFO_DEPTH_VAL(32) |
-+		VIU_OSD_WORDS_PER_BURST(4) | VIU_OSD_FIFO_LIMITS(2);
-+
-+	reg |= (VIU_OSD_BURST_LENGTH_32 | VIU_OSD_HOLD_FIFO_LINES(31));
-+
-+	/* Disable OSDs, Enable in setup*/
-+	meson_rdma_write_register_bits(channel, VIU_OSD1_OSD_BLK_ENABLE |
-+				       VIU_OSD1_OSD_ENABLE, 0,
-+				       VIU_OSD1_CTRL_STAT);
-+	meson_rdma_write_register(channel, VIU_OSD1_FIFO_CTRL_STAT, reg);
-+	/* Set OSD alpha replace value */
-+	meson_rdma_write_register_bits(channel, 0xff << OSD_REPLACE_SHIFT,
-+				       0xff << OSD_REPLACE_SHIFT,
-+				       VIU_OSD1_CTRL_STAT2);
-+
-+
-+	/* Disable AFBCD path for OSD1 */
-+	meson_rdma_write_register_bits(channel, OSD_PATH_OSD_AXI_SEL_OSD1_AFBCD,
-+				       0, OSD_PATH_MISC_CTRL);
-+
-+	/* Disable AFBCD unpack */
-+	meson_rdma_write_register_bits(channel, VIU_OSD1_MALI_UNPACK_EN, 0,
++	meson_rdma_write_register_bits(rdma_channel,
++				       OSD_PATH_OSD_AXI_SEL_OSD1_AFBCD, 0,
++				       OSD_PATH_MISC_CTRL);
++	meson_rdma_write_register_bits(rdma_channel, VIU_OSD1_MALI_UNPACK_EN, 0,
 +				       VIU_OSD1_MALI_UNPACK_CTRL);
-+
-+	return meson_alloc_canvases(pipe->canvas, pipe->canvas_osd, OSD_CANVAS_NUM);
++	meson_rdma_write_register(rdma_channel, VIU_SW_RESET,
++				  VIU_SW_RESET_G12A_AFBC_ARB |
++				  VIU_SW_RESET_G12A_OSD1_AFBCD);
++	meson_rdma_write_register(rdma_channel, VIU_SW_RESET, 0);
++	meson_rdma_write_register(rdma_channel, VPU_MAFBC_SURFACE_CFG, 0);
 +}
 +
-+static void meson_osd_mif_fini(struct meson_vpu_block *block)
-+{
-+	struct meson_vpu_pipeline *pipe = block->pipeline;
-+
-+	meson_free_canvases(pipe->canvas, pipe->canvas_osd, OSD_CANVAS_NUM);
-+}
-+
-+static void meson_osd_mif_enable(struct meson_vpu_block *block,
++static void g12a_osd_afbc_enable(struct meson_vpu_block *block,
 +				 struct meson_vpu_pipeline_state *pipe_st)
 +{
-+	struct meson_rdma_channel *channel = pipe_st->pipeline->rdma_handle;
-+	u32 mask = VIU_OSD1_OSD_BLK_ENABLE | VIU_OSD1_OSD_ENABLE;
++	struct meson_rdma_channel *rdma_channel;
++	struct drm_framebuffer *fb = pipe_st->plane_info[0].fb;
 +
-+	meson_rdma_write_register_bits(channel, mask, mask, VIU_OSD1_CTRL_STAT);
++	if (!(fb->modifier & DRM_FORMAT_MOD_ARM_AFBC(MESON_MOD_AFBC_VALID_BITS))
++	    || !pipe_st->plane_info->enable)
++		return;
++
++	rdma_channel = pipe_st->pipeline->rdma_handle;
++
++	meson_rdma_write_register(rdma_channel, VPU_MAFBC_IRQ_MASK,
++				  VPU_MAFBC_IRQ_SURFACES_COMPLETED |
++				  VPU_MAFBC_IRQ_CONFIGURATION_SWAPPED |
++				  VPU_MAFBC_IRQ_DECODE_ERROR |
++				  VPU_MAFBC_IRQ_DETILING_ERROR);
++
++	meson_rdma_write_register(rdma_channel, VPU_MAFBC_SURFACE_CFG,
++				  VPU_MAFBC_S0_ENABLE);
++
++	meson_rdma_write_register(rdma_channel, VPU_MAFBC_COMMAND,
++				  VPU_MAFBC_DIRECT_SWAP);
 +}
 +
-+static void meson_osd_mif_disable(struct meson_vpu_block *block,
++static void g12a_osd_afbc_disable(struct meson_vpu_block *block,
 +				  struct meson_vpu_pipeline_state *pipe_st)
 +{
-+	struct meson_rdma_channel *channel = pipe_st->pipeline->rdma_handle;
-+	u32 mask = VIU_OSD1_OSD_BLK_ENABLE | VIU_OSD1_OSD_ENABLE;
++	struct meson_rdma_channel *rdma_channel;
 +
-+	meson_rdma_write_register_bits(channel, mask, 0, VIU_OSD1_CTRL_STAT);
++	rdma_channel = pipe_st->pipeline->rdma_handle;
++
++	/* disable_osd1_afbc start */
++	/* Disable AFBCD path for OSD1 */
++	meson_rdma_write_register_bits(rdma_channel,
++				       OSD_PATH_OSD_AXI_SEL_OSD1_AFBCD, 0,
++				       OSD_PATH_MISC_CTRL);
++
++	/* Disable AFBCD unpack */
++	meson_rdma_write_register_bits(rdma_channel, VIU_OSD1_MALI_UNPACK_EN, 0,
++				       VIU_OSD1_MALI_UNPACK_CTRL);
++	/* disable_osd1_afbc end */
++	meson_rdma_write_register_bits(rdma_channel, VPU_MAFBC_S0_ENABLE, 0,
++				       VPU_MAFBC_SURFACE_CFG);
 +}
 +
-+static void meson_osd_mif_setup(struct meson_vpu_block *block,
++static void g12a_osd_afbc_setup(struct meson_vpu_block *block,
 +				struct meson_vpu_pipeline_state *pipe_st)
 +{
-+	struct meson_rdma_channel *channel = pipe_st->pipeline->rdma_handle;
-+	uint32_t osd1_ctrl_stat;
-+	uint32_t osd1_ctrl_stat2;
-+	uint32_t osd1_blk0_cfg[5];
-+	uint32_t osd1_blk1_cfg4 = 0;
-+	uint32_t osd1_blk2_cfg4 = 0;
-+	bool osd1_afbcd = false;
-+	int osd_blk_mode;
-+	struct drm_framebuffer *fb;
-+	u8 canvas_id_osd1;
++	int format;
++	u32 afbc_order = OSD1_MALI_ORDER_ARGB;
 +	struct meson_vpu_plane_info *plane_info = &pipe_st->plane_info[0];
-+	struct meson_vpu_pipeline *pipe = pipe_st->pipeline;
-+	u32 dst_y, dst_h;
++	struct drm_framebuffer *fb = plane_info->fb;
++	struct meson_rdma_channel *rdma_channel = pipe_st->pipeline->rdma_handle;
 +
-+	fb = plane_info->fb;
-+	if ((block->variant->caps & BIT(CAP_OSD_AFBCD)) &&
-+	    (fb->modifier & DRM_FORMAT_MOD_ARM_AFBC(MESON_MOD_AFBC_VALID_BITS)))
-+		osd1_afbcd = true;
-+	else
-+		osd1_afbcd = false;
-+
-+	osd1_ctrl_stat = VIU_OSD1_OSD_ENABLE |
-+				  (0x100 << OSD_GLOBAL_ALPHA_SHIFT) |
-+				  VIU_OSD1_OSD_BLK_ENABLE;
-+	osd1_ctrl_stat2 = meson_rdma_cached_read(channel,
-+						   VIU_OSD1_CTRL_STAT2);
-+	if (osd1_afbcd) {
-+		if (block->variant->caps & BIT(CAP_OSD_AFBCD_G12A)) {
-+			osd1_ctrl_stat2 |= OSD_PENDING_STAT_CLEAN;
-+			osd1_ctrl_stat |= VIU_OSD1_CFG_SYN_EN | OSD_MEM_LINEAR_ADDR;
-+			osd_blk_mode = meson_g12a_afbcd_fmt_to_blk_mode(fb->format->format);
-+			osd1_blk0_cfg[0] |= OSD_ENDIANNESS_BE | OSD_MALI_SRC_EN | osd_blk_mode;
-+			osd1_blk1_cfg4 = MESON_G12A_AFBCD_OUT_ADDR;
-+			osd1_blk2_cfg4 = meson_g12a_afbcd_line_stride(fb);
-+		} else if (block->variant->caps & BIT(CAP_OSD_AFBCD_GXM)) {
-+			osd1_ctrl_stat2 |= OSD_DPATH_MALI_AFBCD;
-+			osd1_blk0_cfg[0] |= OSD_ENDIANNESS_LE;
-+		}
-+	} else {
-+		/*0: canvas_addr;1:linear_addr[for mali-afbc-mode]*/
-+		/* if afbc_en is 0, set 0 */
-+		canvas_id_osd1 =  pipe->canvas_osd[pipe->osd_front_idx];
-+		osd1_blk0_cfg[0] = canvas_id_osd1 << OSD_CANVAS_SEL;
-+		osd1_blk0_cfg[0] |= OSD_ENDIANNESS_LE;
-+
-+		meson_canvas_config(pipe->canvas, canvas_id_osd1,
-+				    plane_info->phy_addr, fb->pitches[0],
-+				    fb->height, MESON_CANVAS_WRAP_NONE,
-+				    MESON_CANVAS_BLKMODE_LINEAR, 0);
-+		pipe->osd_front_idx ^= 1;
-+		if (block->variant->caps & BIT(CAP_OSD_AFBCD_G12A))
-+			osd1_ctrl_stat &= ~(OSD_MEM_LINEAR_ADDR);
++	if (!(fb->modifier & DRM_FORMAT_MOD_ARM_AFBC(MESON_MOD_AFBC_VALID_BITS))
++	    || !plane_info->enable) {
++		meson_rdma_write_register(rdma_channel,
++				  VPU_MAFBC_SURFACE_CFG, 0x0);
++		return;
 +	}
++
++	format = meson_g12a_afbcd_pixel_fmt(fb->modifier, fb->format->format);
++
++	/* Enable Mali AFBC Unpack */
++	meson_rdma_write_register_bits(rdma_channel, VIU_OSD1_MALI_UNPACK_EN,
++				       VIU_OSD1_MALI_UNPACK_EN,
++				       VIU_OSD1_MALI_UNPACK_CTRL);
 +
 +	switch (fb->format->format) {
-+	case DRM_FORMAT_XRGB8888:
 +	case DRM_FORMAT_XBGR8888:
-+		/* For XRGB, replace the pixel's alpha by 0xFF */
-+		osd1_ctrl_stat2 |= OSD_REPLACE_EN;
-+		break;
-+	case DRM_FORMAT_ARGB8888:
 +	case DRM_FORMAT_ABGR8888:
-+		/* For ARGB, use the pixel's alpha */
-+		osd1_ctrl_stat2 &= ~OSD_REPLACE_EN;
++		afbc_order = OSD1_MALI_ORDER_ABGR;
 +		break;
 +	}
 +
-+	if (plane_info->interlace) {
-+		dst_y = plane_info->dst_y >> 1;
-+		dst_h = plane_info->dst_h >> 1;
-+	} else {
-+		dst_y = plane_info->dst_y;
-+		dst_h = plane_info->dst_h;
-+	}
++	/* Setup RGBA Reordering */
++	meson_rdma_write_register_bits(rdma_channel,
++				       VIU_OSD1_MALI_AFBCD_A_REORDER |
++				       VIU_OSD1_MALI_AFBCD_B_REORDER |
++				       VIU_OSD1_MALI_AFBCD_G_REORDER |
++				       VIU_OSD1_MALI_AFBCD_R_REORDER,
++				       afbc_order,
++				       VIU_OSD1_MALI_UNPACK_CTRL);
 +
-+	if (!osd1_afbcd) {
-+		switch (fb->format->format) {
-+		case DRM_FORMAT_XRGB8888:
-+		case DRM_FORMAT_ARGB8888:
-+			osd1_blk0_cfg[0] |= OSD_BLK_MODE_32 |
-+					    OSD_COLOR_MATRIX_32_ARGB;
-+			break;
-+		case DRM_FORMAT_XBGR8888:
-+		case DRM_FORMAT_ABGR8888:
-+			osd1_blk0_cfg[0] |= OSD_BLK_MODE_32 |
-+					    OSD_COLOR_MATRIX_32_ABGR;
-+			break;
-+		case DRM_FORMAT_RGB888:
-+			osd1_blk0_cfg[0] |= OSD_BLK_MODE_24 |
-+					    OSD_COLOR_MATRIX_24_RGB;
-+			break;
-+		case DRM_FORMAT_RGB565:
-+			osd1_blk0_cfg[0] |= OSD_BLK_MODE_16 |
-+					    OSD_COLOR_MATRIX_16_RGB565;
-+			break;
-+		}
-+	}
++	/* Select AFBCD path for OSD1 */
++	meson_rdma_write_register_bits(rdma_channel,
++				       OSD_PATH_OSD_AXI_SEL_OSD1_AFBCD,
++				       OSD_PATH_OSD_AXI_SEL_OSD1_AFBCD,
++				       OSD_PATH_MISC_CTRL);
 +
-+	osd1_blk0_cfg[1] = ((plane_info->src_x +
-+				plane_info->src_w - 1) << 16) |
-+				plane_info->src_x;
-+	osd1_blk0_cfg[2] = ((plane_info->src_y +
-+				plane_info->src_h) - 1) << 16 |
-+				fixed16_to_int(plane_info->src_y);
-+	osd1_blk0_cfg[3] = ((plane_info->dst_x + plane_info->dst_w - 1) << 16) |
-+				plane_info->dst_x;
-+	osd1_blk0_cfg[4] = ((dst_y + dst_h - 1) << 16) | dst_y;
++	if (fb->modifier & AFBC_FORMAT_MOD_YTR)
++		format |= VPU_MAFBC_YUV_TRANSFORM;
 +
-+	/* Enable OSD and BLK0, set max global alpha */
-+	meson_rdma_write_register(channel, VIU_OSD1_CTRL_STAT, osd1_ctrl_stat);
-+	meson_rdma_write_register(channel, VIU_OSD1_CTRL_STAT2,
-+				  osd1_ctrl_stat2);
++	if (fb->modifier & AFBC_FORMAT_MOD_SPLIT)
++		format |= VPU_MAFBC_BLOCK_SPLIT;
 +
-+	meson_rdma_write_register(channel, VIU_OSD1_BLK0_CFG_W0,
-+				  osd1_blk0_cfg[0]);
-+	meson_rdma_write_register(channel, VIU_OSD1_BLK0_CFG_W1,
-+				  osd1_blk0_cfg[1]);
-+	meson_rdma_write_register(channel, VIU_OSD1_BLK0_CFG_W2,
-+				  osd1_blk0_cfg[2]);
-+	meson_rdma_write_register(channel, VIU_OSD1_BLK0_CFG_W3,
-+				  osd1_blk0_cfg[3]);
-+	meson_rdma_write_register(channel, VIU_OSD1_BLK0_CFG_W4,
-+				  osd1_blk0_cfg[4]);
-+	meson_rdma_write_register(channel, VIU_OSD1_BLK1_CFG_W4,
-+				  osd1_blk1_cfg4);
-+	meson_rdma_write_register(channel, VIU_OSD1_BLK2_CFG_W4,
-+				  osd1_blk2_cfg4);
-+	if (!osd1_afbcd)
-+		meson_rdma_write_register(channel, OSD_PATH_MISC_CTRL, 0);
++	if (fb->modifier & AFBC_FORMAT_MOD_TILED)
++		format |= VPU_MAFBC_TILED_HEADER_EN;
++
++	if ((fb->modifier & AFBC_FORMAT_MOD_BLOCK_SIZE_MASK) ==
++	    AFBC_FORMAT_MOD_BLOCK_SIZE_32x8)
++		format |= FIELD_PREP(VPU_MAFBC_SUPER_BLOCK_ASPECT, 1);
++
++	meson_rdma_write_register(rdma_channel,
++				  VPU_MAFBC_FORMAT_SPECIFIER_S0, format);
++
++	meson_rdma_write_register(rdma_channel,
++				  VPU_MAFBC_HEADER_BUF_ADDR_LOW_S0,
++				  plane_info->phy_addr);
++
++	meson_rdma_write_register(rdma_channel,
++				  VPU_MAFBC_HEADER_BUF_ADDR_HIGH_S0, 0);
++
++	meson_rdma_write_register(rdma_channel,
++				  VPU_MAFBC_BUFFER_WIDTH_S0,
++				  fb->width);
++
++	meson_rdma_write_register(rdma_channel,
++				  VPU_MAFBC_BUFFER_HEIGHT_S0,
++				  ALIGN(fb->height, 32));
++
++	meson_rdma_write_register(rdma_channel,
++				  VPU_MAFBC_BOUNDING_BOX_X_START_S0, 0);
++
++	meson_rdma_write_register(rdma_channel,
++				  VPU_MAFBC_BOUNDING_BOX_X_END_S0,
++				  fb->width - 1);
++
++	meson_rdma_write_register(rdma_channel,
++				  VPU_MAFBC_BOUNDING_BOX_Y_START_S0, 0);
++
++	meson_rdma_write_register(rdma_channel,
++				  VPU_MAFBC_BOUNDING_BOX_Y_END_S0,
++				  fb->height - 1);
++
++	meson_rdma_write_register(rdma_channel,
++				  VPU_MAFBC_OUTPUT_BUF_ADDR_LOW_S0,
++				  MESON_G12A_AFBCD_OUT_ADDR);
++
++	meson_rdma_write_register(rdma_channel,
++				  VPU_MAFBC_OUTPUT_BUF_ADDR_HIGH_S0, 0);
++
++	meson_rdma_write_register(rdma_channel,
++				  VPU_MAFBC_OUTPUT_BUF_STRIDE_S0, fb->width *
++				  (meson_g12a_afbcd_bpp(fb->format->format) /
++				  8));
++	meson_rdma_write_register(rdma_channel, VPU_MAFBC_IRQ_MASK,
++				  VPU_MAFBC_IRQ_SURFACES_COMPLETED |
++				  VPU_MAFBC_IRQ_CONFIGURATION_SWAPPED |
++				  VPU_MAFBC_IRQ_DECODE_ERROR |
++				  VPU_MAFBC_IRQ_DETILING_ERROR);
++	meson_rdma_write_register(rdma_channel, VPU_MAFBC_SURFACE_CFG,
++				  VPU_MAFBC_S0_ENABLE);
++	meson_rdma_write_register(rdma_channel, VPU_MAFBC_COMMAND, 1);
++
 +}
 +
-+const struct meson_vpu_block_ops meson_osd_mif_ops = {
-+	.init_block = meson_osd_mif_init,
-+	.fini_block = meson_osd_mif_fini,
-+	.enable_block = meson_osd_mif_enable,
-+	.disable_block = meson_osd_mif_disable,
-+	.setup_block = meson_osd_mif_setup,
++static int meson_osd_afbc_init(struct meson_vpu_block *block,
++				struct meson_vpu_pipeline *pipe)
++{
++	if (block->variant->caps & BIT(CAP_OSD_AFBCD_GXM))
++		gxm_osd_afbc_init(block, pipe);
++	else if (block->variant->caps & BIT(CAP_OSD_AFBCD_G12A))
++		g12a_osd_afbc_init(block, pipe);
++	return 0;
++}
++
++static void meson_osd_afbc_enable(struct meson_vpu_block *block,
++				  struct meson_vpu_pipeline_state *pipe_st)
++{
++	if (block->variant->caps & BIT(CAP_OSD_AFBCD_GXM))
++		gxm_osd_afbc_enable(block, pipe_st);
++	else if (block->variant->caps & BIT(CAP_OSD_AFBCD_G12A))
++		g12a_osd_afbc_enable(block, pipe_st);
++}
++
++static void meson_osd_afbc_disable(struct meson_vpu_block *block,
++				   struct meson_vpu_pipeline_state *pipe_st)
++{
++	if (block->variant->caps & BIT(CAP_OSD_AFBCD_GXM))
++		gxm_osd_afbc_disable(block, pipe_st);
++	else if (block->variant->caps & BIT(CAP_OSD_AFBCD_G12A))
++		g12a_osd_afbc_disable(block, pipe_st);
++}
++
++static void meson_osd_afbc_setup(struct meson_vpu_block *block,
++				 struct meson_vpu_pipeline_state *pipe_st)
++{
++	if (block->variant->caps & BIT(CAP_OSD_AFBCD_GXM))
++		gxm_osd_afbc_setup(block, pipe_st);
++	else if (block->variant->caps & BIT(CAP_OSD_AFBCD_G12A))
++		g12a_osd_afbc_setup(block, pipe_st);
++}
++
++static bool meson_osd_afbc_format_mod_supported(struct meson_vpu_block *block,
++						u32 format, u64 modifier)
++{
++	if (modifier & ~DRM_FORMAT_MOD_ARM_AFBC(MESON_MOD_AFBC_VALID_BITS))
++		return false;
++
++	if (block->variant->caps & BIT(CAP_OSD_AFBCD_GXM)) {
++		if ((modifier & AFBC_FORMAT_MOD_BLOCK_SIZE_MASK) ==
++		    AFBC_FORMAT_MOD_BLOCK_SIZE_32x8)
++			return false;
++		if (!(modifier & AFBC_FORMAT_MOD_YTR))
++			return false;
++		return meson_gxm_afbcd_pixel_fmt(modifier, format) >= 0;
++	}
++
++	if (block->variant->caps & BIT(CAP_OSD_AFBCD_G12A))
++		return meson_g12a_afbcd_pixel_fmt(modifier, format) >= 0;
++
++	return false;
++}
++
++/* osd scaler operation for g12a/g12b/sm1 */
++const struct meson_vpu_block_ops meson_osd_afbc_ops = {
++	.init_block = meson_osd_afbc_init,
++	.enable_block = meson_osd_afbc_enable,
++	.disable_block = meson_osd_afbc_disable,
++	.setup_block = meson_osd_afbc_setup,
++	.format_mod_supported = meson_osd_afbc_format_mod_supported,
 +};
 
 -- 
