@@ -1,85 +1,114 @@
-From: Ackerley Tng <ackerleytng@google.com>
-Date: Fri, 18 Dec 2026 11:19:32 -0800
-Subject: [PATCH 5/5] selftests/mm: use compiler attribute macros from
- linux/compiler.h
+From: Peder Bergan <peder.bergan@gmail.com>
+Date: Fri, 18 Dec 2026 20:58:22 +0100
+Subject: [PATCH] gpu: nova-core: mm: prepare one path per leaf page table
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261218-mm-selftest-cleanup-v1-5-cbd99a2afcaa@google.com>
-References: <20261218-mm-selftest-cleanup-v1-0-cbd99a2afcaa@google.com>
-In-Reply-To: <20261218-mm-selftest-cleanup-v1-0-cbd99a2afcaa@google.com>
-To: Andrew Morton <akpm@linux-foundation.org>, 
- David Hildenbrand <david@kernel.org>, 
- "Liam R. Howlett" <liam@infradead.org>, Vlastimil Babka <vbabka@kernel.org>, 
- Mike Rapoport <rppt@kernel.org>, Michal Hocko <mhocko@suse.com>, 
- Shuah Khan <shuah@kernel.org>, Jason Gunthorpe <jgg@ziepe.ca>, 
- John Hubbard <jhubbard@nvidia.com>, Peter Xu <peterx@redhat.com>, 
- Miaohe Lin <linmiaohe@huawei.com>, 
- Naoya Horiguchi <nao.horiguchi@gmail.com>
-Cc: linux-mm@kvack.org, linux-kselftest@vger.kernel.org, 
- Joshua Hahn <joshua.hahnjy@gmail.com>, Lisa Wang <wyihan@google.com>, 
- Ackerley Tng <ackerleytng@google.com>
-X-Mailer: b4 0.17-dev
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1797621579; l=1794;
- i=ackerleytng@google.com; s=20260225; h=from:subject:message-id;
- bh=zZE6A33CLGDj73dPd1CWZsPZme2lMEJh82J0tYZWaO8=;
- b=8s70BPn/VaY9uCG2M38BCg2OZ78w8wAGxMWrc5Jpkv8T9z/GqrGxjlYXeWYe4SRocgvxpnNWH
- UTQXGXXI8DiDlb7VWu7Os0zXuP47ghb1lfJWmkB6pVL6CQZUPHS1gtA
-X-Developer-Key: i=ackerleytng@google.com; a=ed25519;
- pk=sAZDYXdm6Iz8FHitpHeFlCMXwabodTm7p8/3/8xUxuU=
-X-Endpoint-Received: by B4 Relay for ackerleytng@google.com/20260225 with auth_id=649
+Message-Id: <20261218-perf-nova-pt-prepare-v1-1-9802a38b1cc1@gmail.com>
+X-B4-Tracking: v=1; b=H4sIAF2QJWsC/zWMwQqDMBBEf0X23KUmB6v9ldLDJllrCo1hE0UQ/
+ 92kpbd5w8zbIbF4TnBvdhBeffJzKKAuDdiJwovRu8KgW90prXqMLCOGeSWMGaNwJGG8GTU4arn
+ r3QDlWvrRb1/t4/njtJg321xddWEoMRqhYKdaOfmgLClf/wEDbxmO4wRFdA6/oQAAAA==
+X-Change-ID: 20261218-perf-nova-pt-prepare-7b19da0e68d9
+To: Danilo Krummrich <dakr@kernel.org>, 
+ Alexandre Courbot <acourbot@nvidia.com>
+Cc: Alice Ryhl <aliceryhl@google.com>, David Airlie <airlied@gmail.com>, 
+ Simona Vetter <simona@ffwll.ch>, Gary Guo <gary@garyguo.net>, 
+ nova-gpu@lists.linux.dev, dri-devel@lists.freedesktop.org, 
+ rust-for-linux@vger.kernel.org, linux-kernel@vger.kernel.org
+X-Mailer: b4 0.16.0
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1797623906; l=3956;
+ i=peder.bergan@gmail.com; s=kernel-contributions; h=from:subject:message-id;
+ bh=gOtwaqyi1BvbyyoKi0ykiVOR7z/++vJkX/1TOaNJoBA=;
+ b=F7J2AOv9ueu7TI09Wa/arobnwKS5tnnN3ss3tyCyvNx7+PvuwoZXktOQeSTemzU5XF6kBC3eT
+ gVVrKClJnpODW8yUTZ+9Q0doNBrKvSHFcUbAaST0Pp0bNOB1zD/l0GX
+X-Developer-Key: i=peder.bergan@gmail.com; a=ed25519;
+ pk=39790pn1YZCulHBoUG1uiQI1Hm01EvhBEa2zVrS/yN0=
+X-Endpoint-Received: by B4 Relay for peder.bergan@gmail.com/kernel-contributions with auth_id=1395
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-Replace raw GCC attribute annotations for unused parameters and alignment
-with the standard kernel-style attribute macros provided by the shared
-tools compiler header.
+Preparing a mapping walks the page directory hierarchy for each
+virtual page. Each walk takes the PRAMIN lock and reads the directory
+entries, even when the previous page used the same path.
 
-No functional change intended.
+All PTEs in a leaf table share the same directory entries. Prepare
+the path for the first page in the range and advance to the next
+leaf boundary after each call. This also covers ranges that start
+partway through a table.
 
-Signed-off-by: Ackerley Tng <ackerleytng@google.com>
+For the 16 KiB block in the BAR1 self-test, mapping within one leaf
+reduces calls to ensure_single_pte_path() from four to one (75%).
+For a 2 MiB mapping aligned to a leaf boundary, the count drops from
+512 to one (99.8%). Missing directories still trigger retries within
+each call.
+
+Signed-off-by: Peder Bergan <peder.bergan@gmail.com>
 ---
- tools/testing/selftests/mm/pagemap_ioctl.c   | 3 ++-
- tools/testing/selftests/mm/protection_keys.c | 4 ++--
- 2 files changed, 4 insertions(+), 3 deletions(-)
+I built nova-core with and without CONFIG_NOVA_CORE_SELFTESTS and
+compared the old and new traversal loops in a standalone Rust test.
+I haven't tested this on hardware.
 
-diff --git a/tools/testing/selftests/mm/pagemap_ioctl.c b/tools/testing/selftests/mm/pagemap_ioctl.c
-index 03898b4f6cdab..ae07d91c570ef 100644
---- a/tools/testing/selftests/mm/pagemap_ioctl.c
-+++ b/tools/testing/selftests/mm/pagemap_ioctl.c
-@@ -7,6 +7,7 @@
- #include <sys/mman.h>
- #include <errno.h>
- #include <malloc.h>
-+#include <linux/compiler.h>
- #include <linux/types.h>
- #include <linux/mman.h>
- #include <linux/memfd.h>
-@@ -1641,7 +1642,7 @@ static void zeropfn_tests(void)
- 	munmap(mmap_mem, mem_size);
- }
+OpenAI Codex assisted with coding and testing.
+---
+ drivers/gpu/nova-core/mm/pagetable/map.rs | 17 ++++++++++-------
+ drivers/gpu/nova-core/mm/vmm.rs           |  4 ++--
+ 2 files changed, 12 insertions(+), 9 deletions(-)
+
+diff --git a/drivers/gpu/nova-core/mm/pagetable/map.rs b/drivers/gpu/nova-core/mm/pagetable/map.rs
+index 3a2a96ab40b8cb..b3a1ad2f310b7a 100644
+--- a/drivers/gpu/nova-core/mm/pagetable/map.rs
++++ b/drivers/gpu/nova-core/mm/pagetable/map.rs
+@@ -160,8 +160,7 @@ fn ensure_single_pte_path(
  
--int main(int __attribute__((unused)) argc, char *argv[])
-+int main(int __maybe_unused argc, char *argv[])
- {
- 	int shmid, fd, ret;
- 	size_t mem_size, buf_size, i;
-diff --git a/tools/testing/selftests/mm/protection_keys.c b/tools/testing/selftests/mm/protection_keys.c
-index 42675ab6f4ea0..b7e18afedc445 100644
---- a/tools/testing/selftests/mm/protection_keys.c
-+++ b/tools/testing/selftests/mm/protection_keys.c
-@@ -70,9 +70,9 @@ noinline int read_ptr(int *ptr)
-  */
- #if defined(__powerpc64__) || defined(__aarch64__)
- /* This way, both 4K and 64K alignment are maintained */
--__attribute__((__aligned__(65536)))
-+__aligned(65536)
- #else
--__attribute__((__aligned__(PAGE_SIZE)))
-+__aligned(PAGE_SIZE)
- #endif
- static void lots_o_noops_around_write(int *write_to_me)
- {
+     /// Prepare page table resources for mapping `num_pages` pages starting at `vfn_start`.
+     ///
+-    /// Reserves capacity in `page_table_allocs`, then walks the hierarchy
+-    /// per-VFN to prepare pages for all missing PDEs.
++    /// Reserves capacity in `page_table_allocs`, then prepares pages for missing PDEs.
+     pub(super) fn prepare_map(
+         &self,
+         mm: &GpuMm<'_>,
+@@ -175,11 +174,15 @@ pub(super) fn prepare_map(
+         let pt_upper_bound = M::pt_pages_upper_bound(num_pages);
+         page_table_allocs.reserve(pt_upper_bound, GFP_KERNEL)?;
+ 
+-        // Walk the hierarchy per-VFN to prepare pages for all missing PDEs.
+-        for i in 0..num_pages {
+-            let i_u64: u64 = i.into_safe_cast();
+-            let vfn = Vfn::new(vfn_start.raw() + i_u64);
+-            self.ensure_single_pte_path(mm, vfn, pt_pages)?;
++        // All PTEs in a leaf table share the same PDEs. Walk once per table,
++        // accounting for a range that starts partway through the first one.
++        let entries: u64 = M::entries_per_page(M::PTE_LEVEL).into_safe_cast();
++        let num_pages: u64 = num_pages.into_safe_cast();
++        let mut vfn = vfn_start.raw();
++        let end = vfn + num_pages;
++        while vfn < end {
++            self.ensure_single_pte_path(mm, Vfn::new(vfn), pt_pages)?;
++            vfn += entries - vfn % entries;
+         }
+         Ok(())
+     }
+diff --git a/drivers/gpu/nova-core/mm/vmm.rs b/drivers/gpu/nova-core/mm/vmm.rs
+index 16f4ee54f3a357..2bedc7173ad8fd 100644
+--- a/drivers/gpu/nova-core/mm/vmm.rs
++++ b/drivers/gpu/nova-core/mm/vmm.rs
+@@ -214,8 +214,8 @@ pub(super) fn read_mapping(&self, mm: &GpuMm<'_>, vfn: Vfn) -> Result<Option<Pfn
+ 
+     /// Prepare resources for mapping `num_pages` pages.
+     ///
+-    /// Allocates a contiguous VA range, then walks the hierarchy per-VFN to prepare pages
+-    /// for all missing PDEs. Returns a [`PreparedMapping`] with the VA allocation.
++    /// Allocates a contiguous VA range, then prepares the page tables covering it.
++    /// Returns a [`PreparedMapping`] with the VA allocation.
+     ///
+     /// If `va_range` is not `None`, the VA range is constrained to the given range. Safe
+     /// to call outside the fence signalling critical path.
 
--- 
-2.98.0.rc2.307.g244b56dba8-goog
+---
+base-commit: 4c6c8016103647fb3e65f99e79c089ada317940a
+change-id: 20261218-perf-nova-pt-prepare-7b19da0e68d9
+
+Best regards,
+--  
+Peder Bergan <peder.bergan@gmail.com>
 
