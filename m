@@ -1,11 +1,11 @@
 From: Dmitry Baryshkov <dmitry.baryshkov@oss.qualcomm.com>
-Date: Sat, 19 Dec 2026 01:11:42 +0200
-Subject: [PATCH v16 16/70] dt-bindings: soc: qcom: cpr3: add the GFX CPR
- controllers
+Date: Sat, 19 Dec 2026 01:11:43 +0200
+Subject: [PATCH v16 17/70] dt-bindings: soc: qcom: cpr3: add the MSM8996
+ CPU CPR3 controller
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261219-cpr3-gfx-v16-16-34de6f321794@oss.qualcomm.com>
+Message-Id: <20261219-cpr3-gfx-v16-17-34de6f321794@oss.qualcomm.com>
 References: <20261219-cpr3-gfx-v16-0-34de6f321794@oss.qualcomm.com>
 In-Reply-To: <20261219-cpr3-gfx-v16-0-34de6f321794@oss.qualcomm.com>
 To: Rob Clark <robin.clark@oss.qualcomm.com>, Sean Paul <sean@poorly.run>, 
@@ -38,255 +38,250 @@ Cc: linux-arm-msm@vger.kernel.org, dri-devel@lists.freedesktop.org,
  linux-kernel@vger.kernel.org, linux-pm@vger.kernel.org, mfd@lists.linux.dev, 
  linux-clk@vger.kernel.org, Krzysztof Kozlowski <krzk@kernel.org>
 X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=openpgp-sha256; l=7586;
+X-Developer-Signature: v=1; a=openpgp-sha256; l=8217;
  i=dmitry.baryshkov@oss.qualcomm.com; h=from:subject:message-id;
- bh=wnzGcBrEIk5sqR0fJSIIjL5+Sk2/N5q9sY2ZTCZ7RXg=;
- b=owEBbQGS/pANAwAKAYs8ij4CKSjVAcsmYgBrJb2sGaOVtArVRPbO+cBwlP6NE8tK4V+Lk7Dda
- LJqkcMHnIqJATMEAAEKAB0WIQRMcISVXLJjVvC4lX+LPIo+Aiko1QUCayW9rAAKCRCLPIo+Aiko
- 1ZPrB/9dSiiCCz/fBcXtOkDJ+Em3hsTXToDkk8g6ffgWCH3qgAhIWg9vfSPhJ5uGVaknPVupNh8
- 6WvXRnBY+LTT9kPZJ0XAdsy+BMd3T/NGZ7BF5LMwv1U/Jm7iCXGJc5ZklQ0Gslr1jWP3ijsHtpU
- oHuYFnMo8bCtjOoNDNSQcMup3fZ77ekxgQ0Clpk9KAoy9CJ+3vZHWCYxsNVTHfJcEmAzcQK0E2F
- Mc4miBOHtuAeH8qLwRG2v+R3nH43Cas750fH3QL+sWXIlBquxmWynAW/Y0dvwnulx9917vYB+iT
- r4XHOPtGl02NhlJsxNjGqLintbuYW/9Tp5yvxtZL7Ij7Yj5i
+ bh=jvZ+yQ4ZAOKRwoi7kztlSzBAK9MMP93IeLrgMc7hiao=;
+ b=owEBbQGS/pANAwAKAYs8ij4CKSjVAcsmYgBrJb2s0iK5st9o6VJ5UZxgLb90UDisV6UbGdcZK
+ 7SrgjApCN+JATMEAAEKAB0WIQRMcISVXLJjVvC4lX+LPIo+Aiko1QUCayW9rAAKCRCLPIo+Aiko
+ 1YT4B/9bRHYaglvPfdidveqOqGFASvlpVoVA0cNxixUV+Y5t0ZwHu9BurcuwSQ+A1Rha5Qw+Ywj
+ O07ZOTIy3mAetax94yYgbPftTJCrn9apLs5H26TpDL8zJNUFLSia/UASEChe4wbJ//m+79NDvjg
+ RekdTH1LSSr8Tw2rJUFNoEk+kNl3DLi10/KInGki6iLUeotbUbBEnwHMxPaZOjrURB0ab8H0Mja
+ 1C5FS2RghL1LX8YgcvtH4SoqI8Dppma/vIaeEPmfiygf4neKrsYgE3/bAZJJh3WvIL8pWOODROT
+ 3ml7HPJjloejvzO4eo9vXXkzICwySOgKT0Q61tSAyk1CITid
 X-Developer-Key: i=dmitry.baryshkov@oss.qualcomm.com; a=openpgp;
  fpr=8F88381DD5C873E4AE487DA5199BF1243632046A
 X-Endpoint-Received: by B4 Relay for dmitry.baryshkov@oss.qualcomm.com/default with auth_id=1899
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-Besides the CPU CPRh, MSM8996, MSM8996Pro, MSM8998, SDM630 and SDM660
-have a CPR controller for the GPU, which the binding cannot describe:
-it has a single register region and its own clocks and fuse layout.
+On MSM8996 a two-thread CPR3 controller measures both CPU clusters and
+the CPU bus fabric, which share one rail, VDD_APCC, in a software closed
+loop. It switches the array power mux and the memory accelerator in the
+APCC global block, and each cluster can run from its own LDO instead of
+from the rail. Each thread fuses the ring oscillators, initial voltages,
+target quotients and quotient offsets of five fuse corners, which some
+parts carry at a redundant location, and the initial difference of the
+aging sensor is fused too.
 
-- MSM8996 and MSM8996Pro use a CPR3 controller with core, iface and
-  bus clocks. They fuse the speed bin, the fusing revision, four
-  initial voltages, the initial aging sensor difference and closed-loop
-  offsets for the SVS and Turbo fuse corners.
-- MSM8998 uses a CPR4 controller with a single clock. It has no speed
-  bin, but fuses a limitation, a force-highest-corner flag and
-  closed-loop offsets for every fuse corner.
-- On SDM630 and SDM660 the GPU has no rail of its own and runs from
-  VDD_CX through a head switch. The controller is described with CX as
-  its power domain and no vdd supply, plus the TCSR holding the GFX
-  memory accelerator selector. It fuses six fuse corners, offsets for
-  the top three, and per-corner LDO enable and LDO closed-loop enable
-  bits, since the vendor kernel closes the loop only while the GPU runs
-  from its LDO. The SDM660 controller is the SDM630 one.
+MSM8996Pro has the same controller with its own corner tables, and also
+fuses voltage offsets for the CPU bus fabric, split over several fuse
+rows, so it gets its own compatible and more cells.
 
-The MSM8996, MSM8996Pro and MSM8998 controllers set the GFX rail
-voltage and run the closed loop, so they require the vdd supply and
-the interrupt, as well as the memory accelerator selector.
-
-Each GFX controller provides a single power domain, so it takes no
-power domain specifier.
-
-The TCSR holding the GFX memory accelerator selector is referenced
-as acc-syscon, as in qcom,cpr.yaml.
+Describe both. The LDO supplies are optional, as a cluster can always
+stay on the rail.
 
 Signed-off-by: Dmitry Baryshkov <dmitry.baryshkov@oss.qualcomm.com>
 ---
- .../devicetree/bindings/soc/qcom/qcom,cpr3.yaml    | 171 ++++++++++++++++++++-
- 1 file changed, 164 insertions(+), 7 deletions(-)
+ .../devicetree/bindings/soc/qcom/qcom,cpr3.yaml    | 166 ++++++++++++++++++++-
+ 1 file changed, 164 insertions(+), 2 deletions(-)
 
 diff --git a/Documentation/devicetree/bindings/soc/qcom/qcom,cpr3.yaml b/Documentation/devicetree/bindings/soc/qcom/qcom,cpr3.yaml
-index cc26bddd0b01..0c5462898a12 100644
+index 0c5462898a12..d678c3f6a313 100644
 --- a/Documentation/devicetree/bindings/soc/qcom/qcom,cpr3.yaml
 +++ b/Documentation/devicetree/bindings/soc/qcom/qcom,cpr3.yaml
-@@ -19,12 +19,21 @@ maintainers:
+@@ -23,6 +23,8 @@ properties:
+       - enum:
+           - qcom,msm8996-cpr3-gfx
+           - qcom,msm8996pro-cpr3-gfx
++          - qcom,msm8996-cpr3-cpu
++          - qcom,msm8996pro-cpr3-cpu
+           - qcom,msm8998-cpr4-gfx
+           - qcom,sdm630-cpr4-gfx
+           - qcom,msm8998-cprh
+@@ -59,14 +61,21 @@ properties:
+     $ref: /schemas/types.yaml#/definitions/phandle
+     description: phandle to syscon for writing ACC settings
  
- properties:
-   compatible:
--    enum:
--      - qcom,msm8998-cprh
--      - qcom,sdm630-cprh
--      - qcom,sdm660-cprh
-+    oneOf:
-+      - enum:
-+          - qcom,msm8996-cpr3-gfx
-+          - qcom,msm8996pro-cpr3-gfx
-+          - qcom,msm8998-cpr4-gfx
-+          - qcom,sdm630-cpr4-gfx
-+          - qcom,msm8998-cprh
-+          - qcom,sdm630-cprh
-+          - qcom,sdm660-cprh
-+      - items:
-+          - const: qcom,sdm660-cpr4-gfx
-+          - const: qcom,sdm630-cpr4-gfx
- 
-   reg:
-+    minItems: 1
-     items:
-       - description: Register space of the CPR controller0
-       - description: Register space of the CPR controller1
-@@ -33,14 +42,22 @@ properties:
-     maxItems: 1
- 
-   clocks:
--    items:
--      - description: CPR reference clock
-+    minItems: 1
-+    maxItems: 3
++  pwrcl-ldo-supply:
++    description: LDO which can supply the power CPU cluster from the CPU rail
 +
-+  clock-names:
-+    minItems: 1
-+    maxItems: 3
- 
-   vdd-supply:
-     description: Autonomous Phase Control (APC) or other power supply
- 
-   '#power-domain-cells':
--    const: 1
-+    enum: [0, 1]
++  perfcl-ldo-supply:
++    description:
++      LDO which can supply the performance CPU cluster from the CPU rail
 +
-+  acc-syscon:
-+    $ref: /schemas/types.yaml#/definitions/phandle
-+    description: phandle to syscon for writing ACC settings
- 
    nvmem-cells:
      description: Cells containing the fuse corners and revision data
-@@ -72,6 +89,146 @@ required:
- additionalProperties: false
+     minItems: 6
+-    maxItems: 40
++    maxItems: 88
  
- allOf:
+   nvmem-cell-names:
+     minItems: 6
+-    maxItems: 40
++    maxItems: 88
+ 
+   operating-points-v2: true
+ 
+@@ -106,6 +115,18 @@ allOf:
+       properties:
+         '#power-domain-cells':
+           const: 1
 +  - if:
-+      properties:
-+        compatible:
-+          contains:
-+            enum:
-+              - qcom,msm8996-cpr3-gfx
-+              - qcom,msm8996pro-cpr3-gfx
-+              - qcom,msm8998-cpr4-gfx
-+              - qcom,sdm630-cpr4-gfx
++      not:
++        properties:
++          compatible:
++            contains:
++              enum:
++                - qcom,msm8996-cpr3-cpu
++                - qcom,msm8996pro-cpr3-cpu
 +    then:
 +      properties:
-+        '#power-domain-cells':
-+          const: 0
-+    else:
-+      properties:
-+        '#power-domain-cells':
-+          const: 1
++        pwrcl-ldo-supply: false
++        perfcl-ldo-supply: false
+   - if:
+       properties:
+         compatible:
+@@ -113,6 +134,8 @@ allOf:
+             enum:
+               - qcom,msm8996-cpr3-gfx
+               - qcom,msm8996pro-cpr3-gfx
++              - qcom,msm8996-cpr3-cpu
++              - qcom,msm8996pro-cpr3-cpu
+               - qcom,msm8998-cpr4-gfx
+               - qcom,sdm630-cpr4-gfx
+     then:
+@@ -161,6 +184,145 @@ allOf:
+         - interrupts
+         - vdd-supply
+         - acc-syscon
 +  - if:
 +      properties:
 +        compatible:
 +          contains:
 +            enum:
-+              - qcom,msm8996-cpr3-gfx
-+              - qcom,msm8996pro-cpr3-gfx
-+              - qcom,msm8998-cpr4-gfx
-+              - qcom,sdm630-cpr4-gfx
-+    then:
-+      properties:
-+        reg:
-+          maxItems: 1
-+    else:
-+      properties:
-+        reg:
-+          minItems: 2
-+        clocks:
-+          maxItems: 1
-+        clock-names: false
-+  - if:
-+      properties:
-+        compatible:
-+          contains:
-+            enum:
-+              - qcom,msm8996-cpr3-gfx
-+              - qcom,msm8996pro-cpr3-gfx
++              - qcom,msm8996-cpr3-cpu
++              - qcom,msm8996pro-cpr3-cpu
 +    then:
 +      properties:
 +        clocks:
 +          items:
 +            - description: CPR core reference clock
-+            - description: interface clock
-+            - description: bus clock
 +        clock-names:
 +          items:
 +            - const: core
-+            - const: iface
-+            - const: bus
++        acc-syscon:
++          description:
++            the APCC global block holding the memory accelerator and the
++            array power mux selectors
 +        nvmem-cell-names:
++          minItems: 78
 +          items:
 +            - const: cpr_speed_bin
 +            - const: cpr_fuse_revision
 +            - const: cpr_limitation
-+            - const: cpr_init_voltage1
-+            - const: cpr_init_voltage2
-+            - const: cpr_init_voltage3
-+            - const: cpr_init_voltage4
++            - const: cpr_partial_binning
++            - const: cpr_redundant
++            - const: cpr0_quotient1
++            - const: cpr0_quotient2
++            - const: cpr0_quotient3
++            - const: cpr0_quotient4
++            - const: cpr0_quotient5
++            - const: cpr0_quotient_offset3
++            - const: cpr0_quotient_offset4
++            - const: cpr0_quotient_offset5
++            - const: cpr0_init_voltage1
++            - const: cpr0_init_voltage2
++            - const: cpr0_init_voltage3
++            - const: cpr0_init_voltage4
++            - const: cpr0_init_voltage5
++            - const: cpr0_ring_osc1
++            - const: cpr0_ring_osc2
++            - const: cpr0_ring_osc3
++            - const: cpr0_ring_osc4
++            - const: cpr0_ring_osc5
++            - const: cpr1_quotient1
++            - const: cpr1_quotient2
++            - const: cpr1_quotient3
++            - const: cpr1_quotient4
++            - const: cpr1_quotient5
++            - const: cpr1_quotient_offset3
++            - const: cpr1_quotient_offset4
++            - const: cpr1_quotient_offset5
++            - const: cpr1_init_voltage1
++            - const: cpr1_init_voltage2
++            - const: cpr1_init_voltage3
++            - const: cpr1_init_voltage4
++            - const: cpr1_init_voltage5
++            - const: cpr1_ring_osc1
++            - const: cpr1_ring_osc2
++            - const: cpr1_ring_osc3
++            - const: cpr1_ring_osc4
++            - const: cpr1_ring_osc5
++            - const: cpr0_quotient1_redun
++            - const: cpr0_quotient2_redun
++            - const: cpr0_quotient3_redun
++            - const: cpr0_quotient4_redun
++            - const: cpr0_quotient5_redun
++            - const: cpr0_quotient_offset3_redun
++            - const: cpr0_quotient_offset4_redun
++            - const: cpr0_quotient_offset5_redun
++            - const: cpr0_init_voltage1_redun
++            - const: cpr0_init_voltage2_redun
++            - const: cpr0_init_voltage3_redun
++            - const: cpr0_init_voltage4_redun
++            - const: cpr0_init_voltage5_redun
++            - const: cpr0_ring_osc1_redun
++            - const: cpr0_ring_osc2_redun
++            - const: cpr0_ring_osc3_redun
++            - const: cpr0_ring_osc4_redun
++            - const: cpr0_ring_osc5_redun
++            - const: cpr1_quotient1_redun
++            - const: cpr1_quotient2_redun
++            - const: cpr1_quotient3_redun
++            - const: cpr1_quotient4_redun
++            - const: cpr1_quotient5_redun
++            - const: cpr1_quotient_offset3_redun
++            - const: cpr1_quotient_offset4_redun
++            - const: cpr1_quotient_offset5_redun
++            - const: cpr1_init_voltage1_redun
++            - const: cpr1_init_voltage2_redun
++            - const: cpr1_init_voltage3_redun
++            - const: cpr1_init_voltage4_redun
++            - const: cpr1_init_voltage5_redun
++            - const: cpr1_ring_osc1_redun
++            - const: cpr1_ring_osc2_redun
++            - const: cpr1_ring_osc3_redun
++            - const: cpr1_ring_osc4_redun
++            - const: cpr1_ring_osc5_redun
 +            - const: cpr_aging_quot_diff
-+            - const: cpr_offset_voltage2
-+            - const: cpr_offset_voltage4
++            - const: cpr_voltage_offset1_0
++            - const: cpr_voltage_offset1_1
++            - const: cpr_voltage_offset2_0
++            - const: cpr_voltage_offset2_1
++            - const: cpr_voltage_offset2_2
++            - const: cpr_voltage_offset3_0
++            - const: cpr_voltage_offset3_1
++            - const: cpr_voltage_offset4_0
++            - const: cpr_voltage_offset4_1
++            - const: cpr_voltage_offset5_0
 +      required:
 +        - interrupts
 +        - vdd-supply
 +        - acc-syscon
++
 +  - if:
 +      properties:
 +        compatible:
 +          contains:
-+            const: qcom,msm8998-cpr4-gfx
++            const: qcom,msm8996-cpr3-cpu
 +    then:
 +      properties:
-+        clocks:
-+          items:
-+            - description: CPR core reference clock
-+        clock-names:
-+          items:
-+            - const: core
++        nvmem-cells:
++          maxItems: 78
 +        nvmem-cell-names:
-+          items:
-+            - const: cpr_fuse_revision
-+            - const: cpr_limitation
-+            - const: cpr_force_highest_corner
-+            - const: cpr_init_voltage1
-+            - const: cpr_init_voltage2
-+            - const: cpr_init_voltage3
-+            - const: cpr_init_voltage4
-+            - const: cpr_offset_voltage1
-+            - const: cpr_offset_voltage2
-+            - const: cpr_offset_voltage3
-+            - const: cpr_offset_voltage4
-+      required:
-+        - interrupts
-+        - vdd-supply
-+        - acc-syscon
++          maxItems: 78
++
 +  - if:
 +      properties:
 +        compatible:
 +          contains:
-+            const: qcom,sdm630-cpr4-gfx
++            const: qcom,msm8996pro-cpr3-cpu
 +    then:
 +      properties:
-+        clocks:
-+          items:
-+            - description: CPR core reference clock
-+        clock-names:
-+          items:
-+            - const: core
-+        vdd-supply: false
-+        power-domains:
-+          description: VDD_CX, which supplies the GPU through a head switch
++        nvmem-cells:
++          minItems: 88
 +        nvmem-cell-names:
-+          items:
-+            - const: cpr_fuse_revision
-+            - const: cpr_ldo_closed_loop_enable
-+            - const: cpr_init_voltage1
-+            - const: cpr_init_voltage2
-+            - const: cpr_init_voltage3
-+            - const: cpr_init_voltage4
-+            - const: cpr_init_voltage5
-+            - const: cpr_init_voltage6
-+            - const: cpr_offset_voltage4
-+            - const: cpr_offset_voltage5
-+            - const: cpr_offset_voltage6
-+            - const: cpr_ldo_enable1
-+            - const: cpr_ldo_enable2
-+            - const: cpr_ldo_enable3
-+            - const: cpr_ldo_enable4
-+            - const: cpr_ldo_enable5
-+            - const: cpr_ldo_enable6
-+      required:
-+        - acc-syscon
-+        - power-domains
++          minItems: 88
++
    - if:
        properties:
          compatible:
