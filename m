@@ -1,269 +1,116 @@
-From: Daejun Park <daejun7.park@samsung.com>
-Date: Fri, 18 Dec 2026 18:47:21 +0900
-Subject: [PATCH v4] mm: fix /proc/kpagecgroup oops during large folio
- allocation
+From: Eric Yun Lin Chiang <ericyunlinchiang@gmail.com>
+Subject: [PATCH v3 0/2] mtd: spi-nor: fix die handling for unexpected SFDP
+ die layouts
+Date: Fri, 18 Dec 2026 18:10:24 +0800
+Message-Id: <20261218-b4-spinor-dice-v3-v3-0-4d2893a62235@gmail.com>
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261218-kpagecgroup-alloc-v4-1-6d892977f826@samsung.com>
-X-B4-Tracking: v=1; b=H4sIACgBJWsC/4XN0Q6CIBSA4VdxXEcDTMGueo/WBRwRWSoOktWc7
- x56VavVdm7+s53vzChob3VAx2xGXkcbrBtSHHYZglYORmNbp0aMsJIyIvB1lEaD8W4asew6B1g
- XtSpVAawRgNLd6HVj75t5vqRubbg5/9heRLpuf2mRYoqFpjxNKXgNpyD7MA1mD65HqxfZX4Mlg
- 5SyUpI0nBD1aeSvRvXNyJNRCUJFLinlIN6NZVmeZGcM9zwBAAA=
-To: Andrew Morton <akpm@linux-foundation.org>
-Cc: David Hildenbrand <david@kernel.org>, 
- Matthew Wilcox <willy@infradead.org>, Zi Yan <ziy@nvidia.com>, 
- Kiryl Shutsemau <kas@kernel.org>, Johannes Weiner <hannes@cmpxchg.org>, 
- Michal Hocko <mhocko@kernel.org>, Roman Gushchin <roman.gushchin@linux.dev>, 
- Shakeel Butt <shakeel.butt@linux.dev>, Muchun Song <muchun.song@linux.dev>, 
- Harry Yoo <harry@kernel.org>, "Liam R. Howlett" <liam@infradead.org>, 
- Vlastimil Babka <vbabka@kernel.org>, Mike Rapoport <rppt@kernel.org>, 
- Baolin Wang <baolin.wang@linux.alibaba.com>, 
- Nico Pache <nico.pache@linux.dev>, Ryan Roberts <ryan.roberts@arm.com>, 
- Dev Jain <dev.jain@arm.com>, Barry Song <baohua@kernel.org>, 
- Lance Yang <lance.yang@linux.dev>, Usama Arif <usama.arif@linux.dev>, 
- Suren Baghdasaryan <surenb@google.com>, 
- Brendan Jackman <brendan.jackman@linux.dev>, cgroups@vger.kernel.org, 
- linux-mm@kvack.org, linux-kernel@vger.kernel.org, pdaejun@gmail.com, 
- Sashiko <sashiko-bot@kernel.org>, Daejun Park <daejun7.park@samsung.com>
+X-B4-Tracking: v=1; b=H4sIAJAGJWsC/x3MTQqAIBBA4avIrBvwpyK6SrQwHWs2KgoSRHdPW
+ n6L9x6oVJgqrOKBQo0rp9hhBgHusvEkZN8NWupZabXgMWLNHFNBz46wGXSTX5S2cgzeQO9yocD
+ 3/9z29/0Apb/fU2MAAAA=
+To: pratyush@kernel.org, mwalle@kernel.org
+Cc: richard@nod.at, linux-mtd@lists.infradead.org, 
+ linux-kernel@vger.kernel.org, miquel.raynal@bootlin.com, vigneshr@ti.com, 
+ tudor.ambarus@linaro.org, Takahiro.Kuwano@infineon.com, 
+ Eric Yun Lin Chiang <ericyunlinchiang@gmail.com>
 X-Mailer: b4 0.13.0
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1797587240; l=9161;
- i=daejun7.park@samsung.com; s=20261006; h=from:subject:message-id;
- bh=r2tnHlhH0xvRmLg0L6uOKv3yAemY589MmMf3ZbVQZZk=;
- b=y9ZNfPHOdIWiAK96hbTJW1tiyhJGk7KS7Tqa7JIyrnzUyJIucj4rIuMEHKUjteMwQ3a6/11DQ
- SPpWkaVe87oChzWfgw63pp4LbnLBkE0PTdrX1BASyhfHJ5KyKm8b8iG
-X-Developer-Key: i=daejun7.park@samsung.com; a=ed25519;
- pk=4yUfDqGRZTIj0Ik43z1GoMZRWCNm/rgX6uJuM9dtNIg=
-X-Endpoint-Received: by B4 Relay for daejun7.park@samsung.com/20261006 with auth_id=1122
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1797588639; l=4387;
+ i=ericyunlinchiang@gmail.com; s=buildserver; h=from:subject:message-id;
+ bh=gib4h6Ptz6wMCCQVhUQ6PjbEIpKttIKt0rkMKPmgtIE=;
+ b=jhgxRnXoBjQfYzePiJiwbrPyWOObhgwWK2PszlrIliCKv+VfS10KgrvFD/1p0IrnUTqR84a/0
+ QmBhmZrIAV2DbUGobyY99kvGbrpfu5X709++TORYfalTd9lNulBHZnn
+X-Developer-Key: i=ericyunlinchiang@gmail.com; a=ed25519;
+ pk=SLmxL70hUNjRfGszN4A3xVdFdXkbmwKTu3X58JWsH2I=
+X-Endpoint-Received: by B4 Relay for ericyunlinchiang@gmail.com/buildserver with auth_id=1832
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-Reading /proc/kpagecgroup can oops when a large folio is allocated at
-the same time. Reading the page_owner debugfs file can oops in the
-same way. Both need root.
+These fix two cases where a die layout taken from SFDP is handled
+wrongly:
 
-page_cgroup_ino() can see a free page as a folio and then load its
-memcg_data after prep_compound_page() made it a first tail page. There
-memcg_data holds _nr_pages, which folio_memcg_check() decodes as an
-objcg pointer.
-
-A PageTail() recheck after the load misses a page that becomes a tail
-and stops being one in between. Instead, decode the loaded value in both
-readers with memcg_data_lockless_objcg(). It returns NULL for every
-value _nr_pages can take. On 64-bit big endian it also returns NULL for
-an objcg at a power of two from 2 << 32 to MAX_FOLIO_NR_PAGES << 32.
-For example, s390 maps memory at address 0 by default, so with more
-than 8 GiB an objcg can sit there. Non-kmem folios charged to that
-objcg then read as uncharged, and the hwpoison memcg filter skips them.
-
-Fixes: 4996fc547f5b ("mm: let _folio_nr_pages overlay memcg_data in first tail page")
-Reported-by: Sashiko <sashiko-bot@kernel.org>
-Closes: https://lore.kernel.org/all/f53ea242-be39-4031-b860-f7c4f7b1c11c@kernel.org/
-Suggested-by: Zi Yan <ziy@nvidia.com>
-Suggested-by: Lance Yang <lance.yang@linux.dev>
-Reviewed-by: Zi Yan <ziy@nvidia.com>
-Signed-off-by: Daejun Park <daejun7.park@samsung.com>
----
-Tested on x86_64 with KASAN (mm-new): six threads read
-/proc/kpagecgroup at head + 1 of THPs that are faulted in and
-unmapped. Base oopsed in 4 of 4 runs of 300 s, this patch in none
-of 4. With a test-only udelay(200) before the load, base oopsed
-after 0.23 s and this patch ran 300 s, rejecting _nr_pages at least
-120,480 times (0x200 in all 600 logged). Compile-tested on s390 and
-i386, not run on big endian. The allocation race was run only
-through /proc/kpagecgroup.
-
-The decode is from Zi's reply. He wrote it with an LLM and tested
-it on arm64. A folio reference would miss charged large kmalloc
-pages: they are frozen, so folio_try_get() fails on them (David and
-Lance on v3).
-
-"mm/huge_memory: set memcg_data before a split page leaves the
-folio" and "mm/page_owner: also check PageTail before reading
-memcg_data" are still needed so that a split reports the memcg.
-This patch updates a comment the first one added.
-
-Before v7.1, memcg_data of an LRU folio holds a mem_cgroup pointer,
-so a backport to 6.15 through 7.0 needs a different decode. 7.1
-through 7.3 also need commit 877c1d0059ca ("mm: memcontrol: make
-obj_cgroup_memcg() handle NULL objcg").
-
-Changes in v4:
-- Start the _nr_pages range in memcg_data_lockless_objcg() at 2, as
-  Lance suggested. This changes the result only on 64-bit big
-  endian, where an objcg at a power of two below 2 << 32 no longer
-  reads as uncharged. Update the comments and the commit message to
-  match.
-- Keep Zi's Reviewed-by from v3. The lower bound is the only
-  functional change since then.
-- Rebase onto mm-new and test again.
+1. sfdp: a multi-chip map listed before the SCCR map lost the offsets of
+   the other dice.
+2. core: die erase assumes equal, power-of-two dice. With three dice, a
+   64 KiB erase at offset 0 erased the whole first die and kept going
+   past the end of the flash; with a 96 MiB density and one die, a
+   32 MiB erase issued 43 whole-chip erases on 32-bit and returned 0.
 
 Changes in v3:
-- Decode memcg_data in the two readers instead of setting bit 0 of
-  _nr_pages, as Zi suggested.
+- v2 1/3 (spansion: 2 Gb die count) is dropped. Takahiro said they have
+  no 2 Gb parts whose SFDP describes a single die, so the case it
+  handled does not occur on their parts.
+- Patch 1 (was 2/3): Takahiro's change replaces the v2 reordering:
+  n_dice is set to 1 only when the SCCR map allocates vreg_offset. The
+  v2 -EINVAL for a multi-chip map without an SCCR map is dropped:
+  Takahiro said all the Spansion parts that rely on vreg_offset have a
+  usable SCCR map. Subject changed.
+- Patch 2 (was 3/3): Takahiro asked for the geometry check after SFDP
+  parsing; it moved to spi_nor_late_init_params(), after all fixups,
+  and sets SNOR_F_NO_DIE_ERASE. When the size divides evenly but not
+  into power-of-two dice, a whole-chip erase now uses sector erase too
+  (24576 4 KiB sector erases on the 96 MiB single-die table,
+  instead of one chip erase).
+- Rebased on spi-nor/next ded8be76c0fa.
 
-Changes in v2:
-- Subject and opening paragraph as Andrew suggested; drop Cc: stable.
----
- include/linux/memcontrol.h | 45 +++++++++++++++++++++++++++++++++++++++++++++
- include/linux/mm_types.h   | 10 ++++++++++
- mm/huge_memory.c           |  3 ++-
- mm/memcontrol.c            |  4 +++-
- mm/page_owner.c            |  2 +-
- 5 files changed, 61 insertions(+), 3 deletions(-)
+v2: https://lore.kernel.org/r/20261217-b4-spinor-dice-v2-v2-0-c3c9f1ade589@gmail.com
 
-diff --git a/include/linux/memcontrol.h b/include/linux/memcontrol.h
-index e5850697755..bc7d41c841c 100644
---- a/include/linux/memcontrol.h
-+++ b/include/linux/memcontrol.h
-@@ -15,6 +15,7 @@
- #include <linux/hardirq.h>
- #include <linux/jump_label.h>
- #include <linux/kernel.h>
-+#include <linux/log2.h>
- #include <linux/page_counter.h>
- #include <linux/vmpressure.h>
- #include <linux/eventfd.h>
-@@ -24,6 +25,7 @@
- #include <linux/page-flags.h>
- #include <linux/shrinker.h>
- #include <linux/irq_work_types.h>
-+#include <asm/byteorder.h>
- 
- struct mem_cgroup;
- struct obj_cgroup;
-@@ -504,6 +506,49 @@ static inline struct mem_cgroup *folio_memcg_check(const struct folio *folio)
- 	return obj_cgroup_memcg(objcg);
- }
- 
-+/* Where folio->_nr_pages sits in the memcg_data word that it overlays */
-+#if defined(CONFIG_64BIT) && defined(__BIG_ENDIAN)
-+#define MEMCG_DATA_NR_PAGES_SHIFT	32
-+#else
-+#define MEMCG_DATA_NR_PAGES_SHIFT	0
-+#endif
-+
-+/**
-+ * memcg_data_lockless_objcg - decode memcg_data read without a reference
-+ * @memcg_data: page->memcg_data, read with READ_ONCE()
-+ *
-+ * A PFN walker that holds no reference can take the first tail page of a
-+ * large folio for a folio. There memcg_data overlays folio->_nr_pages,
-+ * which is 0 or a power of two from 2 to MAX_FOLIO_NR_PAGES, and the rest
-+ * of the word is zero. A recheck after the load does not help: the page
-+ * can become a tail page and stop being one again in between.
-+ *
-+ * So decide from the value: return NULL for such a page count. A real
-+ * memcg_data is 0, has MEMCG_DATA_OBJEXTS set, or holds an objcg address,
-+ * which lies above that range on 32-bit and 64-bit little endian. On
-+ * 64-bit big endian the count sits in the upper half, and an objcg at a
-+ * power of two from 2 << 32 to MAX_FOLIO_NR_PAGES << 32 reads as
-+ * uncharged.
-+ *
-+ * The caller must load @memcg_data and use the result inside one RCU
-+ * read-side critical section.
-+ *
-+ * Return: the objcg that @memcg_data points to, or NULL.
-+ */
-+static inline struct obj_cgroup *
-+memcg_data_lockless_objcg(unsigned long memcg_data)
-+{
-+	if (memcg_data & MEMCG_DATA_OBJEXTS)
-+		return NULL;
-+
-+	if (is_power_of_2(memcg_data) &&
-+	    memcg_data >= (2UL << MEMCG_DATA_NR_PAGES_SHIFT) &&
-+	    memcg_data <= MAX_FOLIO_NR_PAGES << MEMCG_DATA_NR_PAGES_SHIFT)
-+		return NULL;
-+
-+	return (struct obj_cgroup *)(memcg_data & ~OBJEXTS_FLAGS_MASK);
-+}
-+
- static inline struct mem_cgroup *get_mem_cgroup_from_objcg(const struct obj_cgroup *objcg)
- {
- 	struct mem_cgroup *memcg;
-diff --git a/include/linux/mm_types.h b/include/linux/mm_types.h
-index cd742c4dc5f..b424a02002d 100644
---- a/include/linux/mm_types.h
-+++ b/include/linux/mm_types.h
-@@ -463,6 +463,13 @@ struct folio {
- 			atomic_t _refcount_1;
- 	/* public: */
- #ifdef NR_PAGES_IN_LARGE_FOLIO
-+			/*
-+			 * Overlays memcg_data, which PFN walkers that hold
-+			 * no reference may read. memcg_data_lockless_objcg()
-+			 * relies on this being 0 or a power of two from 2 to
-+			 * MAX_FOLIO_NR_PAGES, and on the rest of that word
-+			 * staying zero.
-+			 */
- 			unsigned int _nr_pages;
- #endif /* NR_PAGES_IN_LARGE_FOLIO */
- 	/* private: the union with struct page is transitional */
-@@ -525,6 +532,9 @@ FOLIO_MATCH(flags, _flags_1);
- FOLIO_MATCH(compound_info, _head_1);
- FOLIO_MATCH(_mapcount, _mapcount_1);
- FOLIO_MATCH(_refcount, _refcount_1);
-+#ifdef CONFIG_MEMCG
-+FOLIO_MATCH(memcg_data, _nr_pages);
-+#endif
- #undef FOLIO_MATCH
- #define FOLIO_MATCH(pg, fl)						\
- 	static_assert(offsetof(struct folio, fl) ==			\
-diff --git a/mm/huge_memory.c b/mm/huge_memory.c
-index 5c5201d5901..3c6ba47b804 100644
---- a/mm/huge_memory.c
-+++ b/mm/huge_memory.c
-@@ -3861,7 +3861,8 @@ static void __split_folio_to_order(struct folio *folio, int old_order,
- 		 * clear_compound_head() makes new_folio visible as a folio to
- 		 * lockless, reference-free PFN walkers. In the first tail page,
- 		 * memcg_data overlays folio->_nr_pages. Set it before clearing
--		 * compound_head so readers cannot mistake _nr_pages for an objcg.
-+		 * compound_head so readers see the folio's memcg rather
-+		 * than no memcg.
- 		 */
- 		new_folio->memcg_data = folio->memcg_data;
- #endif
-diff --git a/mm/memcontrol.c b/mm/memcontrol.c
-index f077e59a339..47f1374716a 100644
---- a/mm/memcontrol.c
-+++ b/mm/memcontrol.c
-@@ -368,6 +368,7 @@ struct cgroup_subsys_state *get_mem_cgroup_css_from_folio(const struct folio *fo
- ino_t page_cgroup_ino(const struct page *page)
- {
- 	const struct folio *folio;
-+	struct obj_cgroup *objcg;
- 	struct mem_cgroup *memcg;
- 	unsigned long ino = 0;
- 
-@@ -379,7 +380,8 @@ ino_t page_cgroup_ino(const struct page *page)
- 	 * page_folio(). Pairs with smp_wmb() in __split_folio_to_order().
- 	 */
- 	smp_rmb();
--	memcg = folio_memcg_check(folio);
-+	objcg = memcg_data_lockless_objcg(READ_ONCE(folio->memcg_data));
-+	memcg = obj_cgroup_memcg(objcg);
- 
- 	while (memcg && !css_is_online(&memcg->css))
- 		memcg = parent_mem_cgroup(memcg);
-diff --git a/mm/page_owner.c b/mm/page_owner.c
-index 4c040a06f31..f602691be37 100644
---- a/mm/page_owner.c
-+++ b/mm/page_owner.c
-@@ -581,7 +581,7 @@ static inline int print_page_owner_memcg(char *kbuf, size_t count, int ret,
- 		goto out_unlock;
- 	}
- 
--	objcg = (void *)(memcg_data & ~OBJEXTS_FLAGS_MASK);
-+	objcg = memcg_data_lockless_objcg(memcg_data);
- 	memcg = obj_cgroup_memcg(objcg);
- 	if (!memcg)
- 		goto out_unlock;
+Both need an SFDP table that does not describe the part as the
+datasheet does. I do not know of a real part with such a table and have
+no multi-die part, so this is not tested on hardware.
+
+Testing: KUnit tests, not included here, that call the real
+spi_nor_parse_sfdp(), spi_nor_scan() and mtd->_erase() behind a fake
+spi-mem controller serving synthetic SFDP images, and log every erase
+and read-any-register command. Run under QEMU (kunit.py) on x86_64 and
+ARM32 with unwritten slab bytes poisoned, and the patch 1 tests also on
+x86_64 with KMSAN:
+- patch 1: S25 and S28 1 Gb tables with the multi-chip map listed before
+  the SCCR map: before, die 1 was lost; after, both dice keep their
+  SFDP offsets, as they do with the SCCR map first.
+- patch 2: before, the erase command sequences in the list above;
+  after, 16 or 8192 4 KiB sector erases for the partial requests,
+  32768 for a whole three-die flash and 24576 for a whole 96 MiB
+  single-die flash, none past the end. Two-die whole-chip and die-sized
+  erases keep the die path.
+- Left as is, and unchanged by the series: a multi-chip map without a
+  usable SCCR map, and the case v2 1/3 handled (2 Gb table with the SCCR
+  map only). Both still read an unwritten vreg_offset entry under
+  KMSAN.
+With 60 public SFDP dumps from the list archive (sha256 checked
+against the posted value), 59 of them scanned (one has no JEDEC
+ID), the series changes neither the parsed parameters nor the erase
+command sequences (1698 erase requests), on x86_64 and ARM32.
+drivers/mtd/spi-nor/ builds with W=1 after each commit on x86_64
+(clang), ARM32 and arm64 (gcc) with no new warnings. I can send the
+tests if they are wanted.
+
+Not done: the volatile quad enable and octal DTR loops write registers
+at the per-die offsets; that is from reading the code, not run.
+
+Not fixed here: on 64-bit, a 4 GiB erase on an 8 GiB two-die table
+still runs past the end, as before this series (the u32 length
+truncation); that needs a separate patch.
+
+Both problems were found and tested with an AI coding assistant
+(Claude), which also drafted patch 2 and the tests; the fix in patch 1
+(setting n_dice only when vreg_offset is allocated) was suggested by
+Takahiro. I reviewed them and am submitting them; each commit says so.
 
 ---
-base-commit: 14b95caa99603d7d1c5554485075c7363a5d50f8
-change-id: 20261208-kpagecgroup-alloc-e5db6b5c2f8c
+Eric Yun Lin Chiang (2):
+      mtd: spi-nor: sfdp: keep the multi-chip dice when the SCCR map comes later
+      mtd: spi-nor: erase by die only when the dice split the flash evenly
+
+ drivers/mtd/spi-nor/core.c    | 21 +++++++++++++++++++--
+ drivers/mtd/spi-nor/core.h    |  1 +
+ drivers/mtd/spi-nor/debugfs.c |  1 +
+ drivers/mtd/spi-nor/sfdp.c    |  2 +-
+ 4 files changed, 22 insertions(+), 3 deletions(-)
+---
+base-commit: ded8be76c0fa9ec26ffa03e8da27c0f60f0c8c1a
+change-id: 20261218-b4-spinor-dice-v3-c5d812a04fd3
 
 Best regards,
 -- 
-Daejun Park <daejun7.park@samsung.com>
+Eric Yun Lin Chiang <ericyunlinchiang@gmail.com>
 
