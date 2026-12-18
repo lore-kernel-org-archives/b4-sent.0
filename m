@@ -1,164 +1,75 @@
-From: Devon Openheim <devopenm@proton.me>
-Date: Fri, 18 Dec 2026 08:02:01 +0100
-Subject: [PATCH] ASoC: cs35l35: Replace static rate constraint with
- SNDRV_PCM_RATE_* mask
+From: Alexandre Rapaille <arapaille@atlr-engineering.com>
+Date: Fri, 18 Dec 2026 08:20:01 +0100
+Subject: [PATCH] soc: qcom: smem: map the RPM message RAM as Device memory
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261218-b4-cs35l35-static-rates-v1-1-ea7192ad91aa@proton.me>
-X-B4-Tracking: v=1; b=H4sIAAAAAAAC/yWM0QrCMAxFf2Xk2cDaOpn+iviQZtFVtEpSRRj7d
- 1t9PJd7zgImmsTg0C2g8k6WHrmC23TAM+WLYJoqg+/9znk3YtwiWxhuYUArVBKjUhFDL+z2HKa
- ReoJqP1XO6fMrH09/tle8CpeWa49IJhiVMs9tupMVUVjXL+tLOBGUAAAA
-X-Change-ID: 20261218-b4-cs35l35-static-rates-2ec19c3d8a0a
-To: David Rhodes <david.rhodes@cirrus.com>, 
- Richard Fitzgerald <rf@opensource.cirrus.com>, 
- Liam Girdwood <lgirdwood@gmail.com>, Mark Brown <broonie@kernel.org>, 
- Jaroslav Kysela <perex@perex.cz>, Takashi Iwai <tiwai@suse.com>
-Cc: linux-sound@vger.kernel.org, patches@opensource.cirrus.com, 
- Devon Openheim <devopenm@proton.me>
+Message-Id: <20261218-smem-msgram-device-v1-1-7866eb6a692d@atlr-engineering.com>
+X-B4-Tracking: v=1; b=H4sIAKDeJGsC/yWM0QrCMAxFf2Xk2cBaRNRfER/SNN0qtEriRBj7d
+ 9v5eC73nBVMNIvBdVhB5ZMtP2sDdxiAZ6qTYI6NwY/+5Lw7oxUpWGxSKhibwIIcKIUxpiNdHDT
+ xpZLyd4/e7n+2JTyE373UH4FMMChVnvu0N/sG2/YD75SiHZIAAAA=
+X-Change-ID: 20261218-smem-msgram-device-cbafb0df4a91
+To: Bjorn Andersson <andersson@kernel.org>, 
+ Konrad Dybcio <konradybcio@kernel.org>
+Cc: linux-kernel@vger.kernel.org, Abel Vesa <abelvesa@kernel.org>, 
+ linux-arm-msm@vger.kernel.org
 X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1797577320; l=4708;
- i=devopenm@proton.me; s=20261208; h=from:subject:message-id;
- bh=c4xGbEZ/yq1q0o13rr+0HdrgSqrpDLk8NGBT/+6qLgA=;
- b=soDm7EPutqcK6bH7oxqRLfhJBr7AI/eEuSlMUR+xtEXVx2eUNCJbtAyc9NDyXX79t7G7j/OLB
- eDM71fudcyNCAT1G9pd6tN2Tpu75nPF0TTybCvOT9Gft8WOxyNx/5cL
-X-Developer-Key: i=devopenm@proton.me; a=ed25519;
- pk=5QN9wX/PLHcvwrRZJtOUPxIcu+sgtgwwMGDIbYnlbeM=
-X-Endpoint-Received: by B4 Relay for devopenm@proton.me/20261208 with auth_id=1792
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1797578400; l=1961;
+ i=arapaille@atlr-engineering.com; s=20261118; h=from:subject:message-id;
+ bh=MZqX5ryOrOq8nSYj76ZN8yXZPf1tp7o/mDIBP73NnTE=;
+ b=fl4/mZitTa+3J/34lUHeqzAm8R1Qt60LyaC/QBH3qRAhwGPB+R0ZS9JiWvMZ6iSRT+7z+bFDr
+ WBVDtTP8oOSDHjv97/pQxoytb1sjr0hYvfkIvOIAEfcT+27eDdmKp95
+X-Developer-Key: i=arapaille@atlr-engineering.com; a=ed25519;
+ pk=xskH/sIiNU/aZCeGeBB1TK/AuiG3MXlX0m2wMlbMl08=
+X-Endpoint-Received: by B4 Relay for arapaille@atlr-engineering.com/20261118 with auth_id=1560
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-The cs35l35 driver declares SNDRV_PCM_RATE_KNOT on its DAI streams and
-registers static snd_pcm_hw_constraint_list rate tables in
-cs35l35_pcm_startup() and cs35l35_pdm_startup(). Neither rate list is
-ever modified at runtime.
+The RPM message RAM (qcom,rpm-msg-ram) has been mapped write-combined
+like main SMEM since afd356dfb3a4. On msm8974 an APPS access to it can
+hang right after the RPM acks a request that woke it from sleep, and the
+SoC warm-resets through PS_HOLD without an oops.
 
-In DPCM setups where the backend runs at a fixed rate via
-be_hw_params_fixup (such as 48 kHz) while a frontend (such as an 8 kHz
-voice call DAI) has dpcm_merged_rate == 0, calling
-snd_pcm_hw_constraint_list() in the backend's startup() callback
-mutates the shared fe_substream->runtime and rejects the frontend's
-8 kHz rate.
+Map it as Device memory, like glink-rpm, rpm-master-stats and the MPM
+irqchip already do. Main SMEM stays write-combined.
 
-Replace SNDRV_PCM_RATE_KNOT and the startup() hw_constraint_list calls
-with static CS35L35_RATES and CS35L35_PDM_RATES SNDRV_PCM_RATE_*
-bitmasks on cs35l35_dai[]. Non-DPCM links and DPCM links with
-dpcm_merged_rate == 1 still enforce the exact same rate masks via
-snd_soc_runtime_calc_hw() / dpcm_runtime_setup_be_rate().
+On a Fairphone 2 driving two RPM regulators back to back, linux-next
+reset within 3 minutes; with this patch it ran 13.6 h without a reset.
 
-Signed-off-by: Devon Openheim <devopenm@proton.me>
+Fixes: afd356dfb3a4 ("soc: qcom: smem: Use write-combine remap for SMEM")
+Cc: stable@vger.kernel.org
+Signed-off-by: Alexandre Rapaille <arapaille@atlr-engineering.com>
 ---
- sound/soc/codecs/cs35l35.c | 37 +++----------------------------------
- sound/soc/codecs/cs35l35.h |  4 ++++
- 2 files changed, 7 insertions(+), 34 deletions(-)
+afd356dfb3a4 also cites unaligned accesses on arm64. The message RAM
+users only do aligned accesses (qcom_smd reads the channel info field
+by field and copies the FIFOs with __ioread32_copy()/memcpy_fromio()).
+Tested on msm8974 (arm32) only.
+---
+ drivers/soc/qcom/smem.c | 6 +++---
+ 1 file changed, 3 insertions(+), 3 deletions(-)
 
-diff --git a/sound/soc/codecs/cs35l35.c b/sound/soc/codecs/cs35l35.c
-index 33b6bca40..d79edb7f3 100644
---- a/sound/soc/codecs/cs35l35.c
-+++ b/sound/soc/codecs/cs35l35.c
-@@ -588,27 +588,12 @@ static int cs35l35_hw_params(struct snd_pcm_substream *substream,
- 	return ret;
- }
+diff --git a/drivers/soc/qcom/smem.c b/drivers/soc/qcom/smem.c
+index 78b9d8b9229b..74bf1ceb0b15 100644
+--- a/drivers/soc/qcom/smem.c
++++ b/drivers/soc/qcom/smem.c
+@@ -1231,9 +1231,9 @@ static int qcom_smem_probe(struct platform_device *pdev)
+ 		return ret;
  
--static const unsigned int cs35l35_src_rates[] = {
--	44100, 48000, 88200, 96000, 176400, 192000
--};
--
--static const struct snd_pcm_hw_constraint_list cs35l35_constraints = {
--	.count  = ARRAY_SIZE(cs35l35_src_rates),
--	.list   = cs35l35_src_rates,
--};
--
- static int cs35l35_pcm_startup(struct snd_pcm_substream *substream,
- 			       struct snd_soc_dai *dai)
- {
- 	struct snd_soc_component *component = dai->component;
- 	struct cs35l35_private *cs35l35 = snd_soc_component_get_drvdata(component);
- 
--	if (!substream->runtime)
--		return 0;
--
--	snd_pcm_hw_constraint_list(substream->runtime, 0,
--				SNDRV_PCM_HW_PARAM_RATE, &cs35l35_constraints);
--
- 	regmap_update_bits(cs35l35->regmap, CS35L35_AMP_INP_DRV_CTL,
- 					CS35L35_PDM_MODE_MASK,
- 					0 << CS35L35_PDM_MODE_SHIFT);
-@@ -616,28 +601,12 @@ static int cs35l35_pcm_startup(struct snd_pcm_substream *substream,
- 	return 0;
- }
- 
--static const unsigned int cs35l35_pdm_rates[] = {
--	44100, 48000, 88200, 96000
--};
--
--static const struct snd_pcm_hw_constraint_list cs35l35_pdm_constraints = {
--	.count  = ARRAY_SIZE(cs35l35_pdm_rates),
--	.list   = cs35l35_pdm_rates,
--};
--
- static int cs35l35_pdm_startup(struct snd_pcm_substream *substream,
- 			       struct snd_soc_dai *dai)
- {
- 	struct snd_soc_component *component = dai->component;
- 	struct cs35l35_private *cs35l35 = snd_soc_component_get_drvdata(component);
- 
--	if (!substream->runtime)
--		return 0;
--
--	snd_pcm_hw_constraint_list(substream->runtime, 0,
--				SNDRV_PCM_HW_PARAM_RATE,
--				&cs35l35_pdm_constraints);
--
- 	regmap_update_bits(cs35l35->regmap, CS35L35_AMP_INP_DRV_CTL,
- 					CS35L35_PDM_MODE_MASK,
- 					1 << CS35L35_PDM_MODE_SHIFT);
-@@ -685,14 +654,14 @@ static struct snd_soc_dai_driver cs35l35_dai[] = {
- 			.stream_name = "AMP Playback",
- 			.channels_min = 1,
- 			.channels_max = 8,
--			.rates = SNDRV_PCM_RATE_KNOT,
-+			.rates = CS35L35_RATES,
- 			.formats = CS35L35_FORMATS,
- 		},
- 		.capture = {
- 			.stream_name = "AMP Capture",
- 			.channels_min = 1,
- 			.channels_max = 8,
--			.rates = SNDRV_PCM_RATE_KNOT,
-+			.rates = CS35L35_RATES,
- 			.formats = CS35L35_FORMATS,
- 		},
- 		.ops = &cs35l35_ops,
-@@ -705,7 +674,7 @@ static struct snd_soc_dai_driver cs35l35_dai[] = {
- 			.stream_name = "PDM Playback",
- 			.channels_min = 1,
- 			.channels_max = 2,
--			.rates = SNDRV_PCM_RATE_KNOT,
-+			.rates = CS35L35_PDM_RATES,
- 			.formats = CS35L35_FORMATS,
- 		},
- 		.ops = &cs35l35_pdm_ops,
-diff --git a/sound/soc/codecs/cs35l35.h b/sound/soc/codecs/cs35l35.h
-index 5e4509f41..20719914f 100644
---- a/sound/soc/codecs/cs35l35.h
-+++ b/sound/soc/codecs/cs35l35.h
-@@ -270,6 +270,10 @@
- #define CS35L35_VMON_OVFL		0x08
- #define CS35L35_IMON_OVFL		0x04
- 
-+#define CS35L35_PDM_RATES (SNDRV_PCM_RATE_44100 | SNDRV_PCM_RATE_48000 | \
-+			   SNDRV_PCM_RATE_88200 | SNDRV_PCM_RATE_96000)
-+#define CS35L35_RATES (CS35L35_PDM_RATES | SNDRV_PCM_RATE_176400 | \
-+		       SNDRV_PCM_RATE_192000)
- #define CS35L35_FORMATS (SNDRV_PCM_FMTBIT_U8 | SNDRV_PCM_FMTBIT_S16_LE | \
- 			SNDRV_PCM_FMTBIT_S24_LE | SNDRV_PCM_FMTBIT_S32_LE)
- 
+ 	for (i = 1; i < num_regions; i++) {
+-		smem->regions[i].virt_base = devm_ioremap_wc(&pdev->dev,
+-							     smem->regions[i].aux_base,
+-							     smem->regions[i].size);
++		smem->regions[i].virt_base = devm_ioremap(&pdev->dev,
++							  smem->regions[i].aux_base,
++							  smem->regions[i].size);
+ 		if (!smem->regions[i].virt_base) {
+ 			dev_err(&pdev->dev, "failed to remap %pa\n", &smem->regions[i].aux_base);
+ 			return -ENOMEM;
 
 ---
-base-commit: 36727e33dc6a7655d52370afb22696a0b418d70c
-change-id: 20261218-b4-cs35l35-static-rates-2ec19c3d8a0a
+base-commit: 7689e5ba871e9f586cf016f475187f3a31f645bd
+change-id: 20261218-smem-msgram-device-cbafb0df4a91
 
 Best regards,
 --  
-Devon Openheim <devopenm@proton.me>
+Alexandre Rapaille <arapaille@atlr-engineering.com>
 
