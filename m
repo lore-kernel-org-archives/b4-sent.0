@@ -1,10 +1,11 @@
 From: Chuan Liu <chuan.liu@amlogic.com>
-Date: Fri, 18 Dec 2026 17:12:23 +0800
-Subject: [PATCH v3 2/4] cpufreq: dt: Support multi-clock OPP tables
+Date: Fri, 18 Dec 2026 17:12:24 +0800
+Subject: [PATCH v3 3/4] opp: Use indexed lookup for multi-clock OPP
+ consumers
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261218-opp_core-v3-2-5ec89ca51b4a@amlogic.com>
+Message-Id: <20261218-opp_core-v3-3-5ec89ca51b4a@amlogic.com>
 References: <20261218-opp_core-v3-0-5ec89ca51b4a@amlogic.com>
 In-Reply-To: <20261218-opp_core-v3-0-5ec89ca51b4a@amlogic.com>
 To: Viresh Kumar <vireshk@kernel.org>, Nishanth Menon <nm@ti.com>, 
@@ -14,86 +15,78 @@ Cc: linux-pm@vger.kernel.org, linux-kernel@vger.kernel.org,
  Martin Blumenstingl <martin.blumenstingl@googlemail.com>, 
  Chuan Liu <chuan.liu@amlogic.com>
 X-Mailer: b4 0.14.1
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1797585176; l=2537;
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1797585176; l=2249;
  i=chuan.liu@amlogic.com; s=20240902; h=from:subject:message-id;
- bh=WGEArSn02qTWxqdwNr/iMp9D7yUaS9EHJj79lH5jX8I=;
- b=g9MN/ajBoRkSkPBfUzvbYHq4njQ/V7bCfcHL2OqzD0XD5NIsJYwjnfOAQaDR8aLsGoD/pXqQ2
- Gzmbjv1U0PRDsxtdxxLmvZ3JF7FutEKQlqmGr36ZkGxwXDAU1E3RGWS
+ bh=zuxMR3KUbETyPEijq+0OGgeEd0TGRY23ipXovOaWm7U=;
+ b=pUyGVhGgSGrP70aOHc2+GjKaf5qjcwaT2kDFksAnQx+2VJL+FhllkA1GWsaxtcrsEgzEPdJRr
+ n24pfukbrbkADbU9qfM920J/jyZ4VU1Eh+xZoFQ6tP7pGtIfBm8QK3k
 X-Developer-Key: i=chuan.liu@amlogic.com; a=ed25519;
  pk=fnKDB+81SoWGKW2GJNFkKy/ULvsDmJZRGBE7pR5Xcpo=
 X-Endpoint-Received: by B4 Relay for chuan.liu@amlogic.com/20240902 with auth_id=203
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-The cpufreq-dt driver currently changes frequency through
-dev_pm_opp_set_rate(), which is intended for single-clock OPP tables.
+The CPUFreq frequency table and Energy Model helpers use
+dev_pm_opp_find_freq_ceil() to look up OPPs. That API intentionally
+retains its single-clock semantics.
 
-For multi-clock OPP tables, use the first clock as the primary
-frequency key to find the target OPP, and pass the complete OPP to
-dev_pm_opp_set_opp(). This lets the OPP core configure all clocks
-through the OPP table's config_clks callback.
+Use dev_pm_opp_find_freq_ceil_indexed() with clock index 0 when the
+OPP table contains multiple clocks. Keep the existing lookup for
+single-clock tables.
 
-Keep the existing dev_pm_opp_set_rate() path for single-clock OPP
-tables. Use dev_pm_opp_get_clk_count() to select between the two
-paths.
+This allows CPUFreq table initialization and Energy Model registration
+to work with multi-clock OPP tables without changing the semantics of
+the non-indexed OPP lookup API.
 
 Signed-off-by: Chuan Liu <chuan.liu@amlogic.com>
 ---
- drivers/cpufreq/cpufreq-dt.c | 27 +++++++++++++++++++++++++--
- 1 file changed, 25 insertions(+), 2 deletions(-)
+ drivers/opp/cpu.c | 2 +-
+ drivers/opp/of.c  | 6 +++---
+ 2 files changed, 4 insertions(+), 4 deletions(-)
 
-diff --git a/drivers/cpufreq/cpufreq-dt.c b/drivers/cpufreq/cpufreq-dt.c
-index 7d5079fd1688..10189b66c310 100644
---- a/drivers/cpufreq/cpufreq-dt.c
-+++ b/drivers/cpufreq/cpufreq-dt.c
-@@ -31,6 +31,7 @@ struct private_data {
- 	struct device *cpu_dev;
- 	struct cpufreq_frequency_table *freq_table;
- 	bool have_static_opps;
-+	bool have_multi_clks;
- 	int opp_token;
- };
+diff --git a/drivers/opp/cpu.c b/drivers/opp/cpu.c
+index 0ea69c5c5001..875b7933819e 100644
+--- a/drivers/opp/cpu.c
++++ b/drivers/opp/cpu.c
+@@ -58,7 +58,7 @@ int dev_pm_opp_init_cpufreq_table(struct device *dev,
+ 	for (i = 0, rate = 0; i < max_opps; i++, rate++) {
+ 		/* find next rate */
+ 		struct dev_pm_opp *opp __free(put_opp) =
+-			dev_pm_opp_find_freq_ceil(dev, &rate);
++			dev_pm_opp_find_freq_ceil_indexed(dev, &rate, 0);
  
-@@ -51,9 +52,23 @@ static struct private_data *cpufreq_dt_find_data(int cpu)
- static int set_target(struct cpufreq_policy *policy, unsigned int index)
- {
- 	struct private_data *priv = policy->driver_data;
--	unsigned long freq = policy->freq_table[index].frequency;
-+	struct dev_pm_opp *opp __free(put_opp) = NULL;
-+	unsigned long freq = policy->freq_table[index].frequency * 1000UL;
+ 		if (IS_ERR(opp)) {
+ 			ret = PTR_ERR(opp);
+diff --git a/drivers/opp/of.c b/drivers/opp/of.c
+index ea9380079578..84de80be87c4 100644
+--- a/drivers/opp/of.c
++++ b/drivers/opp/of.c
+@@ -1442,7 +1442,7 @@ _get_dt_power(struct device *dev, unsigned long *uW, unsigned long *kHz)
+ 	opp_freq = *kHz * 1000;
  
--	return dev_pm_opp_set_rate(priv->cpu_dev, freq * 1000);
-+	if (!priv->have_multi_clks)
-+		return dev_pm_opp_set_rate(priv->cpu_dev, freq);
-+
-+	/*
-+	 * The cpufreq freq table is built from the OPP key, which is the
-+	 * rate of the first clock. Look up the target OPP using the first
-+	 * clock's rate, then let dev_pm_opp_set_opp() program all clocks
-+	 * of the OPP via the OPP table's config_clks callback.
-+	 */
-+	opp = dev_pm_opp_find_freq_ceil_indexed(priv->cpu_dev, &freq, 0);
-+	if (IS_ERR(opp))
-+		return PTR_ERR(opp);
-+
-+	return dev_pm_opp_set_opp(priv->cpu_dev, opp);
- }
+ 	struct dev_pm_opp *opp __free(put_opp) =
+-		dev_pm_opp_find_freq_ceil(dev, &opp_freq);
++		dev_pm_opp_find_freq_ceil_indexed(dev, &opp_freq, 0);
  
- /*
-@@ -245,6 +260,14 @@ static int dt_cpufreq_early_init(struct device *dev, int cpu)
- 				__func__, ret);
- 	}
+ 	if (IS_ERR(opp))
+ 		return -EINVAL;
+@@ -1495,7 +1495,7 @@ int dev_pm_opp_calc_power(struct device *dev, unsigned long *uW,
+ 	Hz = *kHz * 1000;
  
-+	ret = dev_pm_opp_get_clk_count(cpu_dev);
-+	if (ret < 0) {
-+		dev_err(cpu_dev, "failed to get OPP clock count: %d\n", ret);
-+		goto out;
-+	}
-+
-+	priv->have_multi_clks = ret > 1;
-+
- 	ret = dev_pm_opp_init_cpufreq_table(cpu_dev, &priv->freq_table);
- 	if (ret) {
- 		dev_err(cpu_dev, "failed to init cpufreq table: %d\n", ret);
+ 	struct dev_pm_opp *opp __free(put_opp) =
+-		dev_pm_opp_find_freq_ceil(dev, &Hz);
++		dev_pm_opp_find_freq_ceil_indexed(dev, &Hz, 0);
+ 
+ 	if (IS_ERR(opp))
+ 		return -EINVAL;
+@@ -1521,7 +1521,7 @@ static bool _of_has_opp_microwatt_property(struct device *dev)
+ 
+ 	/* Check if at least one OPP has needed property */
+ 	struct dev_pm_opp *opp __free(put_opp) =
+-		dev_pm_opp_find_freq_ceil(dev, &freq);
++		dev_pm_opp_find_freq_ceil_indexed(dev, &freq, 0);
+ 
+ 	if (IS_ERR(opp))
+ 		return false;
 
 -- 
 2.42.0
