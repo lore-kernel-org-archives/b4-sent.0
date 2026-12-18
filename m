@@ -1,91 +1,119 @@
-From: Tim Tang <tim_tang@lecomputing.com>
-Date: Fri, 18 Dec 2026 11:48:39 +0800
-Subject: [PATCH v2] GPIO: dwapb: Fix IRQ setup for ACPI devices with
- several interrupts
+From: Samridh <samridh@modal.com>
+Date: Thu, 17 Dec 2026 23:37:05 -0500
+Subject: [PATCH v2] io_uring/net: don't retry MSG_WAITALL receives on
+ SOCK_SEQPACKET
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261218-gpio-v2-1-7cd28bddc197@lecomputing.com>
-X-B4-Tracking: v=1; b=H4sIABatJGsC/zWOyw6DIBBFf8WwLo1QENpV/6NxwWNQmlYMqGlj/
- PeCprt7k3PPzIoSRA8J3aoVaZUgB1Qbqo0AIZxUrCGU28aqi1A1k7k5ENYyDZShU4UiLD75MOQ
- dzdX0augAe1s8tKaZJxx3ow8YrkxrypjmRJblGMH5z3760R49zfoJZirbQvQ+TSF+998WUri/U
- h7KhWCCmeNWEE6h4er+AhPe4zz5oTvnhNpt2343E0WE5AAAAA==
-X-Change-ID: 20261215-gpio-e94bb244b518
-To: Hoan Tran <hoan@os.amperecomputing.com>, 
- Linus Walleij <linusw@kernel.org>, Bartosz Golaszewski <brgl@kernel.org>
-Cc: Lumin_Liu@lecomputing.com, braden_zhang@lecomputing.com, 
- linux-gpio@vger.kernel.org, andriy.shevchenko@linux.intel.com, 
- Tim Tang <tim_tang@lecomputing.com>
+Message-Id: <20261217-samridh-seqpacket-waitall-v2-1-8b677b928ef8@modal.com>
+X-B4-Tracking: v=1; b=H4sIAHC4JGsC/32NwQ6CMBBEf4X0bA3tAYon/8NwWLaLrILFtqKG8
+ O8WjFfn9pKZebMI5JmCOGSz8DRxYHdLoHeZwA5uZ5JsEwud60LpvJQBBs+2k4HuI+CVonwCR+h
+ 7qWzVGESNiEak/eip5df2faq/HB7NhTCuh2uj4xCdf2/ySa29n8f88UxKKlm0JZgqT7HFcXAW+
+ j26QdTLsnwAV2qL19QAAAA=
+X-Change-ID: 20261207-samridh-seqpacket-waitall-1d9b8cc2ccc8
+To: Jens Axboe <axboe@kernel.dk>
+Cc: io-uring@vger.kernel.org, Pavel Begunkov <asml.silence@gmail.com>, 
+ Gabriel Krisman Bertazi <krisman@suse.de>, 
+ Stefan Metzmacher <metze@samba.org>, stable@vger.kernel.org, 
+ Samridh <samridh@modal.com>
 X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1797565718; l=2790;
- i=tim_tang@lecomputing.com; s=20261218b; h=from:subject:message-id;
- bh=IA9FoDarGkWgiMbptWB+Hlmq4QV63Z6pMQtFRCN417o=;
- b=cryHh/D+sUCCZSUYMURhkEY/tUnFWlwaAYhdIg6VzUUBbJB4L1SYInwt6/gEGVTFgqktqcMOm
- sPkZHA9PvkUAUJ5qExOAiTiq2D5DWOhDzFbio24lukwwP8SU9cTr9Do
-X-Developer-Key: i=tim_tang@lecomputing.com; a=ed25519;
- pk=RqPrrNVWyACA2PHJDf3kDMf8EWDc99jxP9G48jvGaCA=
-X-Endpoint-Received: by B4 Relay for tim_tang@lecomputing.com/20261218b with auth_id=1919
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1797568632; l=3639;
+ i=samridh@modal.com; s=20261208; h=from:subject:message-id;
+ bh=hi2X/PmTOkPcSRlwqX+0gx4vcK3j+rRudur6V+nygGI=;
+ b=Xas5lTP/s8YsCmq1YjBOyBNj5BiZubifIj8sRnCzUE/NztuEQFGt3lrhYjV9Sjyhuc0Unr6ES
+ im5RAVsTHoKAzwksf1mKrGK0QHmhRAIcKTCGtx3CbVr/gice5MuREVs
+X-Developer-Key: i=samridh@modal.com; a=ed25519;
+ pk=I3ItLRmIPxYynrapgTe5NRG+jJC28D50c6S+4At2r4I=
+X-Endpoint-Received: by B4 Relay for samridh@modal.com/20261208 with auth_id=1789
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-Since commit c1b291e96a6d ("gpio: dwapb: Unify ACPI enumeration checks
-in get_irq() and configure_irqs()"), every ACPI-enumerated DesignWare
-GPIO controller is assumed to have a single parental IRQ that may be
-shared with other devices. Only the first interrupt is requested, with
-IRQF_SHARED and dwapb_irq_handler_mfd(), and any other one is ignored.
+io_net_retry() lets io_recv() and io_recvmsg() retry a short MSG_WAITALL
+receive on SOCK_SEQPACKET as well as SOCK_STREAM. On a SOCK_SEQPACKET
+socket with records a short receive is a whole record, and recvmsg(2)
+returns it even with MSG_WAITALL. The retry appends the next record to
+the buffer instead.
 
-This does not hold for all platforms. The DW_apb_gpio IP can be
-configured with a dedicated interrupt output per Port A GPIO (see the
-GPIO_INTR_IO parameter in the databook), and the firmware then
-describes them as several Interrupt() resources in _CRS. The driver
-already collects all of them in dwapb_get_irq(), and the non-ACPI path
-installs a chained handler on each of them, but on ACPI the remaining
-ones are never requested. The GPIOs behind them can be configured as
-interrupt sources and gpiod_to_irq() succeeds, but their parental
-interrupts are never enabled, so the events are not delivered.
+With records of 50 and 100 bytes queued on an AF_UNIX SOCK_SEQPACKET
+socket and a 120 byte buffer, recvmsg(2) returns 50, while
+IORING_OP_RECVMSG returns 120 and drops the last 30 bytes of the second
+record. If the second record is 70 bytes it fills the buffer, and a
+linked request runs although a short MSG_WAITALL receive fails links.
+With one record queued, the request waits for another record or EOF.
 
-Handle the interrupt as shared only when a single one is provided,
-which is the case the existing comment describes. When there are
-several, they are dedicated to the GPIOs, so use them as the parental
-IRQs the same way as in the non-ACPI case. Platforms that provide a
-single interrupt are not affected.
+Only retry short receives on SOCK_STREAM and AF_ALG. AF_ALG sockets are
+SOCK_SEQPACKET but have no records. An skcipher or aead recv(2) waits for
+the rest of the data, and io_uring needs the retry to do the same.
 
-Fixes: c1b291e96a6d ("gpio: dwapb: Unify ACPI enumeration checks in get_irq() and configure_irqs()")
-Signed-off-by: Tim Tang <tim_tang@lecomputing.com>
+Sends keep using io_net_retry(): kcm_sendmsg() can return a short count
+for a SOCK_SEQPACKET message and continue it on the next call.
+
+I wrote this patch with help from an AI coding assistant (Claude Code),
+then reviewed and tested it.
+
+Fixes: 7ba89d2af17a ("io_uring: ensure recv and recvmsg handle MSG_WAITALL correctly")
+Cc: stable@vger.kernel.org
+Signed-off-by: Samridh <samridh@modal.com>
 ---
 Changes in v2:
-- Fix unclosed block comment in dwapb_configure_irqs() (v1 build breakage)
-- Add Fixes: tag for commit c1b291e96a6d
+- Keep the retry for AF_ALG. Its sockets are SOCK_SEQPACKET but have no
+  records (from the review of v1).
+- The commit message and comment no longer say that every SOCK_SEQPACKET
+  receive is one record.
+- Link to v1: https://patch.msgid.link/20261208-samridh-seqpacket-waitall-v1-1-6f7a890000d6@modal.com
 
-- Link to v1: https://patch.msgid.link/20261218-gpio-v1-1-4f5d7152e65a@lecomputing.com
+Tested on arm64 and x86_64 with KASAN and lockdep. With v2 AF_ALG
+skcipher and aead receives return the same as recv(2).
 ---
- drivers/gpio/gpio-dwapb.c | 7 ++++++-
- 1 file changed, 6 insertions(+), 1 deletion(-)
+ io_uring/net.c | 16 ++++++++++++++--
+ 1 file changed, 14 insertions(+), 2 deletions(-)
 
-diff --git a/drivers/gpio/gpio-dwapb.c b/drivers/gpio/gpio-dwapb.c
-index 802088448953..009ec4e5fbf6 100644
---- a/drivers/gpio/gpio-dwapb.c
-+++ b/drivers/gpio/gpio-dwapb.c
-@@ -496,8 +496,13 @@ static void dwapb_configure_irqs(struct dwapb_gpio *gpio,
- 	 * IRQ lane shared between several devices. In that case the parental
- 	 * IRQ has to be handled in the shared way so to be properly delivered
- 	 * to all the connected devices.
-+	 *
-+	 * The IP can also be configured with one interrupt per GPIO. Such
-+	 * lanes are dedicated to the controller, so when more than one
-+	 * parental IRQ is provided, handle them the same way as in the
-+	 * non-ACPI case.
- 	 */
--	if (has_acpi_companion(gpio->dev)) {
-+	if (has_acpi_companion(gpio->dev) && pirq->nr_irqs <= 1) {
- 		girq->num_parents = 0;
- 		girq->parents = NULL;
- 		girq->parent_handler = NULL;
+diff --git a/io_uring/net.c b/io_uring/net.c
+index b0d508b772ce..64bc3505ae04 100644
+--- a/io_uring/net.c
++++ b/io_uring/net.c
+@@ -159,6 +159,18 @@ static bool io_net_retry(struct socket *sock, int flags)
+ 	return sock->type == SOCK_STREAM || sock->type == SOCK_SEQPACKET;
+ }
+ 
++/*
++ * A short SOCK_SEQPACKET receive is a whole record. Retrying it would append
++ * the next record. AF_ALG is SOCK_SEQPACKET without records and relies on
++ * the retry, so leave it as it was.
++ */
++static bool io_net_recv_retry(struct socket *sock, int flags)
++{
++	if (!(flags & MSG_WAITALL))
++		return false;
++	return sock->type == SOCK_STREAM || sock->sk->sk_family == AF_ALG;
++}
++
+ static void io_netmsg_iovec_free(struct io_async_msghdr *kmsg)
+ {
+ 	if (kmsg->vec.iovec)
+@@ -1121,7 +1133,7 @@ int io_recvmsg(struct io_kiocb *req, unsigned int issue_flags)
+ 			io_kbuf_recycle(req, sel.buf_list, issue_flags);
+ 			return IOU_RETRY;
+ 		}
+-		if (ret > 0 && io_net_retry(sock, flags) &&
++		if (ret > 0 && io_net_recv_retry(sock, flags) &&
+ 		    io_net_kbuf_can_retry(req, sel.buf_list, kmsg)) {
+ 			sr->done_io += ret;
+ 			/* msg_name and msg_namelen are filled in, leave them */
+@@ -1287,7 +1299,7 @@ int io_recv(struct io_kiocb *req, unsigned int issue_flags)
+ 			io_kbuf_recycle(req, sel.buf_list, issue_flags);
+ 			return IOU_RETRY;
+ 		}
+-		if (ret > 0 && io_net_retry(sock, flags) &&
++		if (ret > 0 && io_net_recv_retry(sock, flags) &&
+ 		    io_net_kbuf_can_retry(req, sel.buf_list, kmsg)) {
+ 			sr->len -= ret;
+ 			sr->buf += ret;
 
 ---
-base-commit: 0c2bc7e77f8a46125d6da37a048612fe7dd4be24
-change-id: 20261215-gpio-e94bb244b518
+base-commit: d14d00a5fea1ee2540be6a2238314b7ba1e41f86
+change-id: 20261207-samridh-seqpacket-waitall-1d9b8cc2ccc8
 
 Best regards,
 --  
-Tim Tang <tim_tang@lecomputing.com>
+Samridh <samridh@modal.com>
 
