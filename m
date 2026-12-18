@@ -1,114 +1,168 @@
-From: Peder Bergan <peder.bergan@gmail.com>
-Date: Fri, 18 Dec 2026 20:58:22 +0100
-Subject: [PATCH] gpu: nova-core: mm: prepare one path per leaf page table
+From: Bryam Vargas <hexlabsecurity@proton.me>
+Date: Fri, 18 Dec 2026 15:16:10 -0500
+Subject: [PATCH mt76] wifi: mt76: mt792x: queue at most one USB reset per
+ binding
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261218-perf-nova-pt-prepare-v1-1-9802a38b1cc1@gmail.com>
-X-B4-Tracking: v=1; b=H4sIAF2QJWsC/zWMwQqDMBBEf0X23KUmB6v9ldLDJllrCo1hE0UQ/
- 92kpbd5w8zbIbF4TnBvdhBeffJzKKAuDdiJwovRu8KgW90prXqMLCOGeSWMGaNwJGG8GTU4arn
- r3QDlWvrRb1/t4/njtJg321xddWEoMRqhYKdaOfmgLClf/wEDbxmO4wRFdA6/oQAAAA==
-X-Change-ID: 20261218-perf-nova-pt-prepare-7b19da0e68d9
-To: Danilo Krummrich <dakr@kernel.org>, 
- Alexandre Courbot <acourbot@nvidia.com>
-Cc: Alice Ryhl <aliceryhl@google.com>, David Airlie <airlied@gmail.com>, 
- Simona Vetter <simona@ffwll.ch>, Gary Guo <gary@garyguo.net>, 
- nova-gpu@lists.linux.dev, dri-devel@lists.freedesktop.org, 
- rust-for-linux@vger.kernel.org, linux-kernel@vger.kernel.org
-X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1797623906; l=3956;
- i=peder.bergan@gmail.com; s=kernel-contributions; h=from:subject:message-id;
- bh=gOtwaqyi1BvbyyoKi0ykiVOR7z/++vJkX/1TOaNJoBA=;
- b=F7J2AOv9ueu7TI09Wa/arobnwKS5tnnN3ss3tyCyvNx7+PvuwoZXktOQeSTemzU5XF6kBC3eT
- gVVrKClJnpODW8yUTZ+9Q0doNBrKvSHFcUbAaST0Pp0bNOB1zD/l0GX
-X-Developer-Key: i=peder.bergan@gmail.com; a=ed25519;
- pk=39790pn1YZCulHBoUG1uiQI1Hm01EvhBEa2zVrS/yN0=
-X-Endpoint-Received: by B4 Relay for peder.bergan@gmail.com/kernel-contributions with auth_id=1395
+Message-Id: <20261218-b4-disp-32b7c47a-v1-1-2c556564de70@proton.me>
+X-B4-Tracking: v=1; b=H4sIAAAAAAAC/yWM0QqDMAwAf0XyvICJxep+ZfjQ1rhlMCeNG4L47
+ +u2xzu428Ekqxicqx2yvNX0ORegUwXpFuaroI6FgWtuianD6HBUW7Dh6JPzAWNwXE8d90Q9lGz
+ JMun2W17gsfoWhr+1V7xLWr83OI4PCzplZnoAAAA=
+X-Change-ID: 20261218-b4-disp-32b7c47a-ba420f829119
+To: Felix Fietkau <nbd@nbd.name>, Ryder Lee <ryder.lee@mediatek.com>, 
+ Lorenzo Bianconi <lorenzo@kernel.org>
+Cc: linux-wireless@vger.kernel.org, linux-kernel@vger.kernel.org, 
+ linux-arm-kernel@lists.infradead.org, 
+ Shayne Chen <shayne.chen@mediatek.com>, Sean Wang <sean.wang@mediatek.com>, 
+ AngeloGioacchino Del Regno <angelogioacchino.delregno@collabora.com>, 
+ Matthias Brugger <matthias.bgg@gmail.com>, 
+ linux-mediatek@lists.infradead.org
+X-Mailer: b4 0.15.2
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1797624969; l=6582;
+ i=hexlabsecurity@proton.me; s=default; h=from:subject:message-id;
+ bh=0sy7K27S9dRfRdm8mHen43mkwL3QWB87O8+0ToleyVo=;
+ b=+L73ixKcEeeLTMAkCHYdkgtdIbFdVNzMyQWGUkCTW8c34SDkIX68zqJTfJmxnbpq+sLHkrjfe
+ fK1debFL7Z1Bb2mmkdc4to7KWtZHLSOSWta7zk4SqxATwVlNiazygDF
+X-Developer-Key: i=hexlabsecurity@proton.me; a=ed25519;
+ pk=xw1AhCtQdvuoQc+bOQIYy9o8G++cp4/VniI2G/tc3G8=
+X-Endpoint-Received: by B4 Relay for hexlabsecurity@proton.me/default with auth_id=893
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-Preparing a mapping walks the page directory hierarchy for each
-virtual page. Each walk takes the PRAMIN lock and reads the directory
-entries, even when the previous page used the same path.
+mt792xu_reset_work() sets usb_reset_pending back to 0 after it queues
+the USB reset, so a later mt792xu_queue_usb_reset() in the same binding
+queues the work again. The chip reset's bus check makes two such calls
+when its vendor request times out. If the work runs again while the USB
+core is resetting the device, it queues that reset once more. Unbinding
+does not cancel that reset. The device is reset a second time right
+after its new probe, and so is the Bluetooth function of a combo device.
 
-All PTEs in a leaf table share the same directory entries. Prepare
-the path for the first page in the range and advance to the next
-leaf boundary after each call. This also covers ranges that start
-partway through a table.
+Leave the flag set until the next probe, and in the teardown, set it
+before the work is disabled. Both callers of mt792xu_queue_usb_reset()
+mark the bus hung first, and every later register access and MCU
+command of the binding then returns at once. With or without this
+patch, a reset that the USB core drops leaves the binding hung until
+an unbind or a replug.
 
-For the 16 KiB block in the BAR1 self-test, mapping within one leaf
-reduces calls to ensure_single_pte_path() from four to one (75%).
-For a 2 MiB mapping aligned to a leaf boundary, the count drops from
-512 to one (99.8%). Missing directories still trigger retries within
-each call.
-
-Signed-off-by: Peder Bergan <peder.bergan@gmail.com>
+Fixes: d23353688dd0 ("wifi: mt76: mt792x: add common USB transport reset helpers")
+Signed-off-by: Bryam Vargas <hexlabsecurity@proton.me>
 ---
-I built nova-core with and without CONFIG_NOVA_CORE_SELFTESTS and
-compared the old and new traversal loops in a standalone Rust test.
-I haven't tested this on hardware.
+Test setup: a software model of the MT7921U (raw_gadget on dummy_hcd),
+under KASAN and lockdep. The mt76 directory is from the mt76 tree
+(github.com/nbd168/wireless, branch mt76) at 5b05cc15b1f4. It is built
+as modules, with and without this patch, for a 7.4-rc5 kernel from
+wireless-next at cf8d283d5db6.
 
-OpenAI Codex assisted with coding and testing.
+By reading, the window on the unpatched tree is narrow: the work has
+to run between the bus check's two calls, which are a few instructions
+and one dev_warn() apart. So the runs use two lab delays, the same in
+both trees. One is 1.5 s in mt792xu_reset_on_bus_error(), between the
+failed bus check and its own call; it widens that window. The other is
+2 s at the start of mt7921u_disconnect(), so that the second run of
+the work comes before the unbind disables it. The 2 s delay stands in
+for btusb's disconnect on a combo device. The driver stays bound to
+the model for 15 s. Then the model stops answering the next chip-id
+read, all ten tries of it. A chip reset is started through debugfs at
+once. That read is the chip reset's bus check. The run goes on
+for 60 s after the chip reset is started, about 57 s after the bus
+check's vendor request times out.
+
+  unpatched, with the delays:
+    the work runs again while the first reset is in progress: two
+    queued resets, two device resets, two probes. The second reset
+    starts as the probe that the first reset caused returns, 0.03 s
+    after that probe began; no kernel report
+
+  with this patch, with the delays:
+    one queued reset, one device reset, one probe, and no reset in the
+    50 s after that probe; no kernel report
+
+  control, the model answers every request, both trees with the
+  delays:
+    the bus check passes, no reset is queued, the chip reset ends the
+    same way in both trees; no kernel report
+
+  unpatched, without the delays:
+    one queued reset, one device reset, one probe (the window was not
+    hit in this run); no kernel report
+
+The same run, with the same delays, on top of v1 of the
+mt792x-usb -EPROTO series as posted [1], without this patch: two
+resets, as above. No kernel report.
+
+The USB core skips a queued reset while the interface is unbinding or
+unbound. The second reset is not skipped: it runs after the first
+reset, once the driver is bound again.
+
+How the USB core drops the reset (by reading, not run):
+__usb_queue_reset_device() skips the reset when
+usb_lock_device_for_reset() fails: -EBUSY after 1 s without the
+device lock, -EHOSTUNREACH for a suspended device, -EINTR for an
+interface that is being unbound. A system sleep that starts right
+after the work ran is one way for that to happen: the work is on a
+freezable workqueue, and the USB core's reset work is not. Nothing asks
+for the reset again, with or without this patch, because every register
+access and MCU command of the binding stops at the hung bus first.
+
+In the mt76 tree, commit bc015c3f6723 ("wifi: mt76: mt792x: disable
+the USB reset work before the device is freed") already stops a request
+that fails after mt792xu_reset_work_cleanup() from queueing the work.
+This patch is on top of that commit. In the teardown, this patch sets
+the flag before the work is disabled, instead of clearing it after, so
+nothing clears the flag for the rest of the binding.
+
+The Fixes tag names the commit that added the clear in
+mt792xu_reset_work(). At that commit, nothing queued the work. The
+bus check's two calls came with e137e5fd245c ("wifi: mt76: mt792x: stop
+USB register access after bus hang"), which made a vendor request that
+times out queue the reset.
+
+Not tested: a real adapter, mt7925u (the code is common to both), a
+32-bit kernel, and a second interface of the device (the 2 s delay
+stands in for btusb's disconnect).
+
+[1] https://lore.kernel.org/all/20261218-b4-disp-1d164c1d-v1-0-3e4a4e9c9e3a@proton.me/
 ---
- drivers/gpu/nova-core/mm/pagetable/map.rs | 17 ++++++++++-------
- drivers/gpu/nova-core/mm/vmm.rs           |  4 ++--
- 2 files changed, 12 insertions(+), 9 deletions(-)
+ drivers/net/wireless/mediatek/mt76/mt792x_usb.c | 10 +++++++---
+ 1 file changed, 7 insertions(+), 3 deletions(-)
 
-diff --git a/drivers/gpu/nova-core/mm/pagetable/map.rs b/drivers/gpu/nova-core/mm/pagetable/map.rs
-index 3a2a96ab40b8cb..b3a1ad2f310b7a 100644
---- a/drivers/gpu/nova-core/mm/pagetable/map.rs
-+++ b/drivers/gpu/nova-core/mm/pagetable/map.rs
-@@ -160,8 +160,7 @@ fn ensure_single_pte_path(
+diff --git a/drivers/net/wireless/mediatek/mt76/mt792x_usb.c b/drivers/net/wireless/mediatek/mt76/mt792x_usb.c
+index 32ab9139527d..024d0989caa8 100644
+--- a/drivers/net/wireless/mediatek/mt76/mt792x_usb.c
++++ b/drivers/net/wireless/mediatek/mt76/mt792x_usb.c
+@@ -28,10 +28,14 @@ static void mt792xu_reset_work(struct work_struct *work)
+ 		container_of(work, struct mt792x_dev, usb_reset_work);
+ 	struct usb_interface *usb_intf = to_usb_interface(dev->mt76.dev);
  
-     /// Prepare page table resources for mapping `num_pages` pages starting at `vfn_start`.
-     ///
--    /// Reserves capacity in `page_table_allocs`, then walks the hierarchy
--    /// per-VFN to prepare pages for all missing PDEs.
-+    /// Reserves capacity in `page_table_allocs`, then prepares pages for missing PDEs.
-     pub(super) fn prepare_map(
-         &self,
-         mm: &GpuMm<'_>,
-@@ -175,11 +174,15 @@ pub(super) fn prepare_map(
-         let pt_upper_bound = M::pt_pages_upper_bound(num_pages);
-         page_table_allocs.reserve(pt_upper_bound, GFP_KERNEL)?;
++	/* usb_reset_pending stays set: the device is reset at most once for
++	 * each binding. The USB core does not cancel the interface's reset
++	 * when the driver is unbound, so a second request could reset the
++	 * device that is probed next. The next probe starts with the flag
++	 * clear.
++	 */
+ 	if (usb_intf && usb_get_intfdata(usb_intf) == dev)
+ 		usb_queue_reset_device(usb_intf);
+-
+-	atomic_set(&dev->usb_reset_pending, 0);
+ }
  
--        // Walk the hierarchy per-VFN to prepare pages for all missing PDEs.
--        for i in 0..num_pages {
--            let i_u64: u64 = i.into_safe_cast();
--            let vfn = Vfn::new(vfn_start.raw() + i_u64);
--            self.ensure_single_pte_path(mm, vfn, pt_pages)?;
-+        // All PTEs in a leaf table share the same PDEs. Walk once per table,
-+        // accounting for a range that starts partway through the first one.
-+        let entries: u64 = M::entries_per_page(M::PTE_LEVEL).into_safe_cast();
-+        let num_pages: u64 = num_pages.into_safe_cast();
-+        let mut vfn = vfn_start.raw();
-+        let end = vfn + num_pages;
-+        while vfn < end {
-+            self.ensure_single_pte_path(mm, Vfn::new(vfn), pt_pages)?;
-+            vfn += entries - vfn % entries;
-         }
-         Ok(())
-     }
-diff --git a/drivers/gpu/nova-core/mm/vmm.rs b/drivers/gpu/nova-core/mm/vmm.rs
-index 16f4ee54f3a357..2bedc7173ad8fd 100644
---- a/drivers/gpu/nova-core/mm/vmm.rs
-+++ b/drivers/gpu/nova-core/mm/vmm.rs
-@@ -214,8 +214,8 @@ pub(super) fn read_mapping(&self, mm: &GpuMm<'_>, vfn: Vfn) -> Result<Option<Pfn
+ static void mt792xu_queue_usb_reset(struct mt792x_dev *dev, int err)
+@@ -115,8 +119,8 @@ void mt792xu_reset_work_cleanup(struct mt792x_dev *dev)
+ 	/* Every caller is tearing the device down. A control request that
+ 	 * fails from here on must not queue the work again.
+ 	 */
++	atomic_set(&dev->usb_reset_pending, 1);
+ 	disable_work_sync(&dev->usb_reset_work);
+-	atomic_set(&dev->usb_reset_pending, 0);
+ }
+ EXPORT_SYMBOL_GPL(mt792xu_reset_work_cleanup);
  
-     /// Prepare resources for mapping `num_pages` pages.
-     ///
--    /// Allocates a contiguous VA range, then walks the hierarchy per-VFN to prepare pages
--    /// for all missing PDEs. Returns a [`PreparedMapping`] with the VA allocation.
-+    /// Allocates a contiguous VA range, then prepares the page tables covering it.
-+    /// Returns a [`PreparedMapping`] with the VA allocation.
-     ///
-     /// If `va_range` is not `None`, the VA range is constrained to the given range. Safe
-     /// to call outside the fence signalling critical path.
 
 ---
-base-commit: 4c6c8016103647fb3e65f99e79c089ada317940a
-change-id: 20261218-perf-nova-pt-prepare-7b19da0e68d9
+base-commit: 5b05cc15b1f4ca4dd7f0da47e94cc44f897455a5
+change-id: 20261218-b4-disp-32b7c47a-ba420f829119
 
 Best regards,
 --  
-Peder Bergan <peder.bergan@gmail.com>
+Bryam Vargas <hexlabsecurity@proton.me>
 
