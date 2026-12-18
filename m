@@ -1,206 +1,127 @@
-From: Xianwei Zhao <xianwei.zhao@amlogic.com>
-Date: Fri, 18 Dec 2026 02:24:05 +0000
-Subject: [PATCH v6 2/2] thermal: amlogic: Add support for A9 thermal
- controller
+From: Jeff Chang <jeff_chang@compal.com>
+Date: Fri, 18 Dec 2026 10:41:48 +0800
+Subject: [PATCH net] net: wwan: t7xx: fix FSM command leak in
+ t7xx_fsm_append_cmd()
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261218-a9-thermal-v6-2-7e7896eff6c7@amlogic.com>
-References: <20261218-a9-thermal-v6-0-7e7896eff6c7@amlogic.com>
-In-Reply-To: <20261218-a9-thermal-v6-0-7e7896eff6c7@amlogic.com>
-To: Guillaume La Roque <glaroque@baylibre.com>, 
- "Rafael J. Wysocki" <rafael@kernel.org>, 
- Daniel Lezcano <daniel.lezcano@kernel.org>, Zhang Rui <rui.zhang@intel.com>, 
- Lukasz Luba <lukasz.luba@arm.com>, Rob Herring <robh@kernel.org>, 
- Krzysztof Kozlowski <krzk+dt@kernel.org>, 
- Conor Dooley <conor+dt@kernel.org>
-Cc: linux-pm@vger.kernel.org, linux-amlogic@lists.infradead.org, 
- devicetree@vger.kernel.org, linux-kernel@vger.kernel.org, 
- Xianwei Zhao <xianwei.zhao@amlogic.com>
-X-Mailer: b4 0.14.3
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1797560646; l=5795;
- i=xianwei.zhao@amlogic.com; s=20251216; h=from:subject:message-id;
- bh=64hkXlLJsLhAZaPDn1Wro+UgD0+LnpbSQqhemLuKXJM=;
- b=lYVK/cBqLPCKY727D3bDzHf7Gc4VhH7E4eyMSc4h3ErVfP21ol98nolGjNmf7BzjIA0uUM79/
- 9xAJYReub22BGL7v+D8f0mcj8Yj+Uxoaj1hCkVVdQ8PgtGU1HQ7ovPc
-X-Developer-Key: i=xianwei.zhao@amlogic.com; a=ed25519;
- pk=dWwxtWCxC6FHRurOmxEtr34SuBYU+WJowV/ZmRJ7H+k=
-X-Endpoint-Received: by B4 Relay for xianwei.zhao@amlogic.com/20251216 with auth_id=578
+Message-Id: <20261218-t7xx-fsm-cmd-leak-v1-1-5e95454fe62b@compal.com>
+X-B4-Tracking: v=1; b=H4sIAGudJGsC/yWMwQrCMBAFf6Xs2QU3YCv+inhI01ddtVGyUQKl/
+ 25qjzMwM5MhKYxOzUwJXzV9xQqyayjcfLyCdahMbu9acdJx7krh0SYO08BP+AdLkNb5XuSAI9X
+ unTBq+T/PFJHpskn79HeEvN5oWX6083JyegAAAA==
+X-Change-ID: 20261217-t7xx-fsm-cmd-leak-1c162ab115e8
+To: Chandrashekar Devegowda <chandrashekar.devegowda@intel.com>, 
+ Liu Haijun <haijun.liu@mediatek.com>, 
+ Ricardo Martinez <ricardo.martinez@linux.intel.com>, 
+ Loic Poulain <loic.poulain@oss.qualcomm.com>, 
+ Sergey Ryazanov <ryazanov.s.a@gmail.com>, 
+ Johannes Berg <johannes@sipsolutions.net>, 
+ Andrew Lunn <andrew+netdev@lunn.ch>, 
+ "David S. Miller" <davem@davemloft.net>, Eric Dumazet <edumazet@kernel.org>, 
+ Jakub Kicinski <kuba@kernel.org>, Paolo Abeni <pabeni@redhat.com>
+Cc: Jinjian Song <jinjian.song@fibocom.com>, netdev@vger.kernel.org, 
+ YJ Lee <yj_lee@compal.com>, Robert Yu <robert_yu@compal.com>, 
+ Jack Wu <JackBB_Wu@compal.com>, stable@vger.kernel.org, 
+ Jeff Chang <jeff_chang@compal.com>
+X-Mailer: b4 0.15.2
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1797561707; l=3559;
+ i=jeff_chang@compal.com; s=20260722; h=from:subject:message-id;
+ bh=O0XUYVUA8hy1n21mH8fVZRedi3pUmrhOFcmXe5zu5qo=;
+ b=elxoqrx0Ta2gDNNcAPvbiZstv9wjfypB0FoTM9e5BXZZPDE0jfWKgVd4AvbPNDr0IvFW5gfgZ
+ rKaxYESXXb4CB9UfRuRRmzCQvpZrFuQ3rR0YRKTV9CC7kgSQyPwXS7d
+X-Developer-Key: i=jeff_chang@compal.com; a=ed25519;
+ pk=KJqCINNgf3lbF415rhmyR89p2pRX5Br8eM+cM60pjWY=
+X-Endpoint-Received: by B4 Relay for jeff_chang@compal.com/20260722 with auth_id=890
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-Add support for the Amlogic A9 thermal controller.
+From: YJ Lee <yj_lee@compal.com>
 
-The A9 thermal controller uses different calibration parameters, requires
-separate core and bus clocks, and supports a hardware over-temperature
-reset mechanism, and restore the hardware reset configuration after resume.
+Commit 4f619d518db9 ("net: wwan: t7xx: Fix FSM command timeout issue")
+added a kref to struct t7xx_fsm_command, but t7xx_fsm_append_cmd() takes
+one reference too many:
 
-Signed-off-by: Xianwei Zhao <xianwei.zhao@amlogic.com>
+	kref_init(&cmd->refcnt);		/* 1 */
+	if (flag & FSM_CMD_FLAG_WAIT_FOR_COMPLETION) {
+		init_completion(&cmd->done);
+		kref_get(&cmd->refcnt);		/* waiter's reference */
+	}
+	kref_get(&cmd->refcnt);			/* FSM thread's reference */
+
+Only two references are ever dropped: the FSM thread drops one in
+fsm_finish_command(), and a waiting caller drops its own after
+wait_for_completion_timeout(). The initial reference from kref_init()
+has no owner, so every command ends with a refcount of 1 and is never
+freed. Each probe, remove, modem interrupt and PM resume leaks one or
+more 128-byte objects.
+
+kmemleak reports, for example:
+
+  unreferenced object 0xffff88810b2c7100 (size 128):
+    comm "insmod", pid 803, jiffies 4294698509
+    backtrace (crc 2974a5ea):
+      __kmalloc_cache_noprof+0x534/0x630
+      t7xx_fsm_append_cmd+0x60/0x4f0 [mtk_t7xx]
+      t7xx_md_init+0x4cb/0x7b0 [mtk_t7xx]
+      t7xx_pci_probe+0x48b/0xb50 [mtk_t7xx]
+      local_pci_probe+0xce/0x180
+      ...
+  unreferenced object 0xffff88810e5c1d00 (size 128):
+    comm "irq/45-mtk_t7xx", pid 847, jiffies 4294698529
+    backtrace (crc 86bdab88):
+      __kmalloc_cache_noprof+0x534/0x630
+      t7xx_fsm_append_cmd+0x60/0x4f0 [mtk_t7xx]
+      t7xx_pci_mhccif_isr+0x168/0x320 [mtk_t7xx]
+      t7xx_mhccif_isr_thread+0x190/0x2b0 [mtk_t7xx]
+      ...
+
+The leaked objects have poisoned list pointers, so they were dequeued
+and completed by the FSM thread but never freed.
+
+Let the initial reference belong to the FSM thread and take an extra
+one only for a waiting caller. This keeps the use-after-free protection
+from the timeout fix: if the caller times out and drops its reference
+first, the object stays alive until fsm_finish_command() drops the last
+one.
+
+Reproduced with kmemleak by unbinding and rebinding the driver 20 times
+(ModemManager stopped) on an emulated T700 device (QEMU), v7.1-rc6:
+35 objects leaked from t7xx_fsm_append_cmd() (12 from t7xx_md_init,
+12 from t7xx_pci_mhccif_isr, 11 from t7xx_md_exit) without this patch,
+none with it, and no new KASAN or lockdep reports.
+
+Also tested on a Dell laptop with a T7xx modem (14c0:4d75), with the
+driver from Ubuntu 6.8.0-147: 6 of 6 commands leaked without this
+patch, none with it.
+
+Fixes: 4f619d518db9 ("net: wwan: t7xx: Fix FSM command timeout issue")
+Cc: stable@vger.kernel.org
+Signed-off-by: YJ Lee <yj_lee@compal.com>
+Signed-off-by: Jeff Chang <jeff_chang@compal.com>
 ---
- drivers/thermal/amlogic_thermal.c | 87 +++++++++++++++++++++++++++++++++++++++
- 1 file changed, 87 insertions(+)
+The kmemleak rebind loop and the bpftrace script used for the laptop
+test are available on request.
+---
+ drivers/net/wwan/t7xx/t7xx_state_monitor.c | 1 -
+ 1 file changed, 1 deletion(-)
 
-diff --git a/drivers/thermal/amlogic_thermal.c b/drivers/thermal/amlogic_thermal.c
-index 8971c5304e5d..aeb4a5c7fd39 100644
---- a/drivers/thermal/amlogic_thermal.c
-+++ b/drivers/thermal/amlogic_thermal.c
-@@ -45,6 +45,19 @@
- 		 TSENSOR_CFG_REG1_DEM_EN |	\
- 		 TSENSOR_CFG_REG1_CH_SEL)
+diff --git a/drivers/net/wwan/t7xx/t7xx_state_monitor.c b/drivers/net/wwan/t7xx/t7xx_state_monitor.c
+index 52c8f337aa8a..4043d0ff8ef6 100644
+--- a/drivers/net/wwan/t7xx/t7xx_state_monitor.c
++++ b/drivers/net/wwan/t7xx/t7xx_state_monitor.c
+@@ -500,7 +500,6 @@ int t7xx_fsm_append_cmd(struct t7xx_fsm_ctl *ctl, enum t7xx_fsm_cmd_state cmd_id
+ 		kref_get(&cmd->refcnt);
+ 	}
  
-+#define TSENSOR_CFG_REG2			0x8
-+	#define TSENSOR_CFG_REG2_HITEMP_EN	BIT(31)
-+	#define TSENSOR_CFG_REG2_REBOOT_EN	BIT(30)
-+	#define TSENSOR_CFG_REG2_REBOOT_CODE	GENMASK(15, 4)
-+	#define TSENSOR_CFG_REG2_REBOOT_TIME	GENMASK(23, 16)
-+	#define TSENSOR_CFG_REG2_ENABLE		\
-+		(TSENSOR_CFG_REG2_HITEMP_EN |	\
-+		 TSENSOR_CFG_REG2_REBOOT_EN)
-+
-+#define TSENSOR_REBOOT_TIME_MAX		(0xff << 16)
-+
-+#define TSENSOR_TEMP_CAL		1
-+
- #define TSENSOR_STAT0			0x40
- 
- #define TSENSOR_STAT9			0x64
-@@ -85,6 +98,7 @@ struct amlogic_thermal_soc_calib_data {
-  * @u_efuse_off: register offset to read fused calibration value
-  * @calibration_parameters: calibration parameters structure pointer
-  * @regmap_config: regmap config for the device
-+ * @reset_temp: the hardware-controlled reset temperature value
-  * @use_sm: read data from secure monitor instead of efuse
-  * This structure is required for configuration of amlogic thermal driver.
-  */
-@@ -92,6 +106,7 @@ struct amlogic_thermal_data {
- 	int u_efuse_off;
- 	const struct amlogic_thermal_soc_calib_data *calibration_parameters;
- 	const struct regmap_config *regmap_config;
-+	u32 reset_temp;
- 	bool use_sm;
- };
- 
-@@ -104,6 +119,7 @@ struct amlogic_thermal {
- 	int num_clks;
- 	struct thermal_zone_device *tzd;
- 	u32 trim_info;
-+	u32 reset_temp_code;
- 	struct meson_sm_firmware *sm_fw;
- 	u32 tsensor_id;
- };
-@@ -139,6 +155,53 @@ static int amlogic_thermal_code_to_millicelsius(struct amlogic_thermal *pdata,
- 	return temp;
- }
- 
-+/*
-+ * Calculate a temperature code from a temperature value .
-+ * The unit of the temperature is degree milliCelsius.
-+ */
-+static u32 amlogic_thermal_millicelsius_to_code(struct amlogic_thermal *pdata)
-+{
-+	const struct amlogic_thermal_soc_calib_data *param =
-+					pdata->data->calibration_parameters;
-+	int millicelsius = pdata->data->reset_temp;
-+
-+	s64 factor, uptat, uefuse;
-+	u32 temp_code;
-+
-+	uefuse = pdata->trim_info & TSENSOR_TRIM_SIGN_MASK ?
-+			     ~(pdata->trim_info & TSENSOR_TRIM_TEMP_MASK) + 1 :
-+			     (pdata->trim_info & TSENSOR_TRIM_TEMP_MASK);
-+
-+	factor = param->B + div_s64(millicelsius, 100);
-+	factor = BIT(16) * factor;
-+	factor = div_s64(factor, param->A);
-+	factor = factor - uefuse;
-+
-+	uptat = param->n * factor;
-+	uptat = div_s64(uptat, BIT(16));
-+	uptat = param->m - uptat;
-+
-+	factor = factor * 100;
-+	if (!uptat)
-+		factor = (TSENSOR_TEMP_MASK - TSENSOR_TEMP_CAL) << 0x4;
-+	else
-+		factor = div_s64(factor, uptat);
-+
-+	temp_code = ((factor >> 0x4) & TSENSOR_TEMP_MASK) + TSENSOR_TEMP_CAL;
-+
-+	return temp_code;
-+}
-+
-+static void amlogic_tsensor_setup_hw_reset(struct amlogic_thermal *data)
-+{
-+	regmap_update_bits(data->regmap, TSENSOR_CFG_REG2, TSENSOR_CFG_REG2_REBOOT_CODE,
-+			   data->reset_temp_code << 0x4);
-+	regmap_update_bits(data->regmap, TSENSOR_CFG_REG2, TSENSOR_CFG_REG2_REBOOT_TIME,
-+			   TSENSOR_REBOOT_TIME_MAX);
-+	regmap_update_bits(data->regmap, TSENSOR_CFG_REG2,
-+			   TSENSOR_CFG_REG2_ENABLE, TSENSOR_CFG_REG2_ENABLE);
-+}
-+
- static int amlogic_thermal_enable(struct amlogic_thermal *data)
- {
- 	int ret;
-@@ -147,6 +210,9 @@ static int amlogic_thermal_enable(struct amlogic_thermal *data)
- 	if (ret)
- 		return ret;
- 
-+	if (data->reset_temp_code)
-+		amlogic_tsensor_setup_hw_reset(data);
-+
- 	regmap_update_bits(data->regmap, TSENSOR_CFG_REG1,
- 			   TSENSOR_CFG_REG1_ENABLE, TSENSOR_CFG_REG1_ENABLE);
- 
-@@ -260,6 +326,13 @@ static const struct amlogic_thermal_soc_calib_data amlogic_thermal_g12a = {
- 	.n = 324,
- };
- 
-+static const struct amlogic_thermal_soc_calib_data amlogic_thermal_a9 = {
-+	.A = 9164,
-+	.B = 2747,
-+	.m = 370,
-+	.n = 270,
-+};
-+
- static const struct amlogic_thermal_data amlogic_thermal_g12a_cpu_param = {
- 	.u_efuse_off = 0x128,
- 	.calibration_parameters = &amlogic_thermal_g12a,
-@@ -278,6 +351,13 @@ static const struct amlogic_thermal_data amlogic_thermal_a1_cpu_param = {
- 	.regmap_config = &amlogic_thermal_regmap_config_g12a,
- };
- 
-+static const struct amlogic_thermal_data amlogic_thermal_a9_param = {
-+	.use_sm			= true,
-+	.calibration_parameters	= &amlogic_thermal_a9,
-+	.regmap_config		= &amlogic_thermal_regmap_config_g12a,
-+	.reset_temp		= 110000,
-+};
-+
- static const struct amlogic_thermal_data amlogic_thermal_t7_param = {
- 	.use_sm			= true,
- 	.calibration_parameters	= &amlogic_thermal_g12a,
-@@ -297,6 +377,10 @@ static const struct of_device_id of_amlogic_thermal_match[] = {
- 		.compatible = "amlogic,a1-cpu-thermal",
- 		.data = &amlogic_thermal_a1_cpu_param,
- 	},
-+	{
-+		.compatible = "amlogic,a9-thermal",
-+		.data = &amlogic_thermal_a9_param,
-+	},
- 	{
- 		.compatible = "amlogic,t7-thermal",
- 		.data = &amlogic_thermal_t7_param,
-@@ -341,6 +425,9 @@ static int amlogic_thermal_probe(struct platform_device *pdev)
- 	if (ret)
- 		return ret;
- 
-+	if (pdata->data->reset_temp)
-+		pdata->reset_temp_code = amlogic_thermal_millicelsius_to_code(pdata);
-+
- 	ret = amlogic_thermal_enable(pdata);
- 	if (ret)
- 		return ret;
+-	kref_get(&cmd->refcnt);
+ 	spin_lock_irqsave(&ctl->command_lock, flags);
+ 	list_add_tail(&cmd->entry, &ctl->command_queue);
+ 	spin_unlock_irqrestore(&ctl->command_lock, flags);
 
--- 
-2.52.0
+---
+base-commit: c4d02c5edb1218ccb97c886b0ba2034689c677dc
+change-id: 20261217-t7xx-fsm-cmd-leak-1c162ab115e8
+
+Best regards,
+--  
+Jeff Chang <jeff_chang@compal.com>
 
