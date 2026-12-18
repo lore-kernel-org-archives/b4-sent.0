@@ -1,11 +1,11 @@
 From: Dmitry Baryshkov <dmitry.baryshkov@oss.qualcomm.com>
-Date: Sat, 19 Dec 2026 01:11:32 +0200
-Subject: [PATCH v16 06/70] regulator: core: don't fail the last step of a
- stepped voltage change
+Date: Sat, 19 Dec 2026 01:11:33 +0200
+Subject: [PATCH v16 07/70] regulator: dt-bindings: qcom,spmi: document the
+ regulator modes
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261219-cpr3-gfx-v16-6-34de6f321794@oss.qualcomm.com>
+Message-Id: <20261219-cpr3-gfx-v16-7-34de6f321794@oss.qualcomm.com>
 References: <20261219-cpr3-gfx-v16-0-34de6f321794@oss.qualcomm.com>
 In-Reply-To: <20261219-cpr3-gfx-v16-0-34de6f321794@oss.qualcomm.com>
 To: Rob Clark <robin.clark@oss.qualcomm.com>, Sean Paul <sean@poorly.run>, 
@@ -38,72 +38,77 @@ Cc: linux-arm-msm@vger.kernel.org, dri-devel@lists.freedesktop.org,
  linux-kernel@vger.kernel.org, linux-pm@vger.kernel.org, mfd@lists.linux.dev, 
  linux-clk@vger.kernel.org, Krzysztof Kozlowski <krzk@kernel.org>
 X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=openpgp-sha256; l=2309;
+X-Developer-Signature: v=1; a=openpgp-sha256; l=2284;
  i=dmitry.baryshkov@oss.qualcomm.com; h=from:subject:message-id;
- bh=jXAeor2QIzhk0/cmusOznvjipP/25X4SuVgP1wltsew=;
- b=owEBbQGS/pANAwAKAYs8ij4CKSjVAcsmYgBrJb2mUnywBrioT4xgINx7SpAaiAKKMeNoIjPbQ
- N7Al1q+qOmJATMEAAEKAB0WIQRMcISVXLJjVvC4lX+LPIo+Aiko1QUCayW9pgAKCRCLPIo+Aiko
- 1Q68CACSmB0ct+R9g1yyWeYkz5JJ05hAos7rngzXNERL69wLE1SPyAc5F2EHvbYADwwGLfLfuHf
- nJT3XGRLXq54PkEGFh7GEyJeEuqcJNs4eHniMMewMtFiBCS6jE+BLifBL+If6YnkyUrzWvbXxQa
- UC7RClhBOGp7Pozm2vM7qj/SXY8qknOwf9hZiBUe5CqsnebMYHd2LOxDOFzodKSNcoa7MXjbdy2
- zOUY229Jq7iN7sKS04LVoy4kKimv2mQHgB6ZRAmVL81EXi2MZ4BS+UMEJR0we6hmzjBZwGFY82k
- UE+3zgpfsBaCL9fDA2h5kt3wSseJlslbGWnZ52UbFAu0RhZo
+ bh=SPn8kifcOqVqEhGS8cGyVyMu7Gq7GPQQ7KBR9PDh0RM=;
+ b=owEBbQGS/pANAwAKAYs8ij4CKSjVAcsmYgBrJb2nA5+2YXbq8GmwFGGUzulGZgbd/aDyEgipH
+ tXIM9rgaISJATMEAAEKAB0WIQRMcISVXLJjVvC4lX+LPIo+Aiko1QUCayW9pwAKCRCLPIo+Aiko
+ 1UlhB/9lTR8HXlqXLH+ybJxFNw3SR1IdqpR+XYezoDSV64iidYi1wvHadH//CeZPOduYGAB+D4X
+ UfF1wH+Ct8IA08uEHL1XlpfvgLrHoqodUSnLBRYC4TsJvLPI0Y0QJCt6wN53I6ERyNNMyZX2qPu
+ 20Nc+H6k+mFzBCBBKzaIvg8m3sNq363SHzL+ejeAbJm6khypifGxBGO2w8vjP6M5CXC6mERQZVx
+ vObl2MPbUQkcoUp/NjXvTQCEbH17DDfyVwba0QdFVnxfpBHkapHHKb3YgZswxiKhe9ihgSE/tz6
+ zRAakyLarVjAaJ8/7Qckcj7uoVheiap9jSnV1SHww0aFmTdf
 X-Developer-Key: i=dmitry.baryshkov@oss.qualcomm.com; a=openpgp;
  fpr=8F88381DD5C873E4AE487DA5199BF1243632046A
 X-Endpoint-Received: by B4 Relay for dmitry.baryshkov@oss.qualcomm.com/default with auth_id=1899
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-A voltage change on a regulator with a max_uV_step constraint is done in
-steps, and every step after the first has to bring the voltage closer to
-min_uV by at least max_uV_step. The last step usually covers what
-remains, which is less than max_uV_step, so the check fails right after
-the regulator has reached the requested voltage and
-regulator_set_voltage() returns -EWOULDBLOCK. On MSM8996 VDD_APCC is
-limited to 150 mV steps, and every CPU frequency change that moves the
-rail by more than that fails after the voltage has changed, leaving the
-consumer with a wrong idea of the rail.
+The driver maps regulator-initial-mode and regulator-allowed-modes
+values to the PMIC modes, but the binding never said which values
+exist, so a board wanting to restrict the modes has to write bare
+numbers.
 
-The same happens when the regulator settles above min_uV, because its
-selectors cannot hit min_uV or because another consumer holds it
-higher: the step towards min_uV falls short and the change fails,
-although the voltage is within the requested range.
+Add constants for the three modes and document both properties.
 
-Keep stepping as long as a step brings the voltage closer to min_uV,
-also by less than max_uV_step. Once a step brings no progress, the
-regulator has settled: succeed if the voltage is within [min_uV,
-max_uV] and return -EWOULDBLOCK otherwise. A decrease to a wide range,
-such as (min_uV, INT_MAX), still walks all the way down to min_uV.
-
-Fixes: 10dfd36f0784 ("regulator: core: correct convergence check in regulator_set_voltage()")
 Signed-off-by: Dmitry Baryshkov <dmitry.baryshkov@oss.qualcomm.com>
 ---
- drivers/regulator/core.c | 13 ++++++++++---
- 1 file changed, 10 insertions(+), 3 deletions(-)
+ .../devicetree/bindings/regulator/qcom,spmi-regulator.yaml  | 13 +++++++++++++
+ include/dt-bindings/regulator/qcom,spmi-regulator.h         | 13 +++++++++++++
+ 2 files changed, 26 insertions(+)
 
-diff --git a/drivers/regulator/core.c b/drivers/regulator/core.c
-index d65b75c48006..4b030aa127d5 100644
---- a/drivers/regulator/core.c
-+++ b/drivers/regulator/core.c
-@@ -4222,9 +4222,16 @@ static int regulator_set_voltage_unlocked(struct regulator *regulator,
+diff --git a/Documentation/devicetree/bindings/regulator/qcom,spmi-regulator.yaml b/Documentation/devicetree/bindings/regulator/qcom,spmi-regulator.yaml
+index aea849e8eadf..c6299233ea69 100644
+--- a/Documentation/devicetree/bindings/regulator/qcom,spmi-regulator.yaml
++++ b/Documentation/devicetree/bindings/regulator/qcom,spmi-regulator.yaml
+@@ -43,6 +43,19 @@ patternProperties:
+     unevaluatedProperties: false
  
- 			new_delta = ret;
- 
--			/* check that voltage is converging quickly enough */
--			if (delta - new_delta < rdev->constraints->max_uV_step) {
--				ret = -EWOULDBLOCK;
-+			/*
-+			 * A step that brings no progress means the regulator
-+			 * has settled, possibly above min_uV, held there by its
-+			 * selectors or by another consumer.
-+			 */
-+			if (new_delta >= delta) {
-+				ret = regulator_get_voltage_rdev(rdev);
-+				if (ret >= 0)
-+					ret = ret >= min_uV && ret <= max_uV ?
-+					      0 : -EWOULDBLOCK;
- 				goto out;
- 			}
- 
+     properties:
++      regulator-initial-mode:
++        enum: [ 0, 1, 2 ]
++        description:
++          Defined in include/dt-bindings/regulator/qcom,spmi-regulator.h.
++          For switching regulators HPM is forced PWM and AUTO lets the
++          regulator choose between PWM and PFM by load.
++
++      regulator-allowed-modes:
++        items:
++          enum: [ 0, 1, 2 ]
++        description:
++          Defined in include/dt-bindings/regulator/qcom,spmi-regulator.h.
++
+       qcom,ocp-max-retries:
+         description:
+           Maximum number of times to try toggling a voltage switch off and
+diff --git a/include/dt-bindings/regulator/qcom,spmi-regulator.h b/include/dt-bindings/regulator/qcom,spmi-regulator.h
+new file mode 100644
+index 000000000000..0566fc9e67bb
+--- /dev/null
++++ b/include/dt-bindings/regulator/qcom,spmi-regulator.h
+@@ -0,0 +1,13 @@
++/* SPDX-License-Identifier: (GPL-2.0-only OR BSD-2-Clause) */
++/*
++ * Copyright (c) Qualcomm Technologies, Inc. and/or its subsidiaries.
++ */
++
++#ifndef _DT_BINDINGS_REGULATOR_QCOM_SPMI_REGULATOR_H
++#define _DT_BINDINGS_REGULATOR_QCOM_SPMI_REGULATOR_H
++
++#define QCOM_SPMI_REGULATOR_MODE_LPM	0
++#define QCOM_SPMI_REGULATOR_MODE_HPM	1
++#define QCOM_SPMI_REGULATOR_MODE_AUTO	2
++
++#endif
 
 -- 
 2.47.3
