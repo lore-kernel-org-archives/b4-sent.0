@@ -1,11 +1,11 @@
 From: Dmitry Baryshkov <dmitry.baryshkov@oss.qualcomm.com>
-Date: Sat, 19 Dec 2026 01:11:27 +0200
-Subject: [PATCH v16 01/70] drm/msm/a5xx: power the GPU down again when its
- resume fails
+Date: Sat, 19 Dec 2026 01:11:28 +0200
+Subject: [PATCH v16 02/70] dt-bindings: display: msm: gpu: describe the
+ A5xx GX and rail power domains
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261219-cpr3-gfx-v16-1-34de6f321794@oss.qualcomm.com>
+Message-Id: <20261219-cpr3-gfx-v16-2-34de6f321794@oss.qualcomm.com>
 References: <20261219-cpr3-gfx-v16-0-34de6f321794@oss.qualcomm.com>
 In-Reply-To: <20261219-cpr3-gfx-v16-0-34de6f321794@oss.qualcomm.com>
 To: Rob Clark <robin.clark@oss.qualcomm.com>, Sean Paul <sean@poorly.run>, 
@@ -38,64 +38,96 @@ Cc: linux-arm-msm@vger.kernel.org, dri-devel@lists.freedesktop.org,
  linux-kernel@vger.kernel.org, linux-pm@vger.kernel.org, mfd@lists.linux.dev, 
  linux-clk@vger.kernel.org, Krzysztof Kozlowski <krzk@kernel.org>
 X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=openpgp-sha256; l=1431;
+X-Developer-Signature: v=1; a=openpgp-sha256; l=2333;
  i=dmitry.baryshkov@oss.qualcomm.com; h=from:subject:message-id;
- bh=oFtuHONseb+vHmrkAFdIPbuEjp3kM+17AGiNZ4TieN8=;
- b=owEBbQGS/pANAwAKAYs8ij4CKSjVAcsmYgBrJb2kmX7FdJzBxBQv1N6lNAn2/LWASv75R3R2D
- uzV9V/uWeKJATMEAAEKAB0WIQRMcISVXLJjVvC4lX+LPIo+Aiko1QUCayW9pAAKCRCLPIo+Aiko
- 1Qt5CACJdh+eF9szepobQ7DaLYz5PDgvFD6ZbdkW3Y0Ct7bnHe7fEnz0QY/1UMH/2xnJth4n5y4
- gdgHR3HcnEsuILPyTjkXqzaRh/uCF9qGw6iYLf/64uchRvDg+uAfAZHDnPAU7DzzTjavRftlM8q
- iUDhfIpqsNIuLbDkWTZCfd0NVufZXqUe2dzjMk1UyadeohSjdDhVNKYkQKsEe+c0d+8E+Pae0ca
- /K74eqjpBcEdv0eLqBl3NglgdAyNOYm9poyT6LIQeeZqsPX/HX1dz1wPS4X/sVmJs3JX3Wf/Fsh
- s6xdSdPWLPE1M5c1UG7puwK+gCS4nekZTbPieaXjm6fqwsoA
+ bh=GXldrBgrRhHiegHNUmeVAT4mV0B/3QlcGu/3jSCI4vI=;
+ b=owEBbQGS/pANAwAKAYs8ij4CKSjVAcsmYgBrJb2k7t2Z7L89HFWCs3hCzbBSjfcEoHLu5KvL9
+ jb0lQELy+2JATMEAAEKAB0WIQRMcISVXLJjVvC4lX+LPIo+Aiko1QUCayW9pAAKCRCLPIo+Aiko
+ 1b3oCACWqqa2ryyLWxfDpMfbpGCCDbBl+upkMdTJ8pVSHzkLHUcWDZS0UGnA2W1KyJqGfWbZx2R
+ nT6nxfahomtRQuw/ZYC76FjMCMjNzG4PC+DHJxWmB2+iiavx6ZwqJBOYVm2NchzVAtHQ0xYup2x
+ QMMnhK7PiAHGBaTO3Z9U0SxdsB653XL26jAQiRaQ8p7MiFCB3YsqLgnLbUY+qHyIv133Cb76ZMW
+ 5z02Tx9bZxvxjuZnaZEXldXigr8hoP63bPZlHb7ZzbZKufOtRa2lEKNQ1I9t+F2qbqtSJOtzC/0
+ SE/9HqNFmSTdVPiNubaoQz3FuT3zuydKtCUgQ96PZ9W3Gk8Z
 X-Developer-Key: i=dmitry.baryshkov@oss.qualcomm.com; a=openpgp;
  fpr=8F88381DD5C873E4AE487DA5199BF1243632046A
 X-Endpoint-Received: by B4 Relay for dmitry.baryshkov@oss.qualcomm.com/default with auth_id=1899
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-When the RBCCU or SP power domain does not come up, a5xx_pm_resume()
-returns an error with the core clocks and regulators still on. The
-runtime PM core then considers the GPU suspended and never calls the
-suspend callback, so they stay on for good.
+On MSM8996, MSM8998 and SDM630/SDM660 the A5xx GPU runs from a rail
+whose voltage follows the GPU frequency, scaled by a CPR controller, and
+the GPU OPPs also need a level on MX. The binding allows a single power
+domain, so the GPU node can describe only GX.
 
-Undo msm_gpu_pm_resume() on these errors.
+Allow the A508, A509, A512, A530 and A540 to list the GX power domain
+together with the CPR performance domain of their rail and the MX
+domain, named, and require the names when more than one domain is
+listed: the driver looks GX up by name. Keep a single domain for every
+other Adreno.
 
-Fixes: 2401a0084614 ("drm/msm: gpu: Add support for the GPMU")
 Signed-off-by: Dmitry Baryshkov <dmitry.baryshkov@oss.qualcomm.com>
 ---
- drivers/gpu/drm/msm/adreno/a5xx_gpu.c | 11 +++++++++--
- 1 file changed, 9 insertions(+), 2 deletions(-)
+ .../devicetree/bindings/display/msm/gpu.yaml       | 41 +++++++++++++++++++++-
+ 1 file changed, 40 insertions(+), 1 deletion(-)
 
-diff --git a/drivers/gpu/drm/msm/adreno/a5xx_gpu.c b/drivers/gpu/drm/msm/adreno/a5xx_gpu.c
-index 05a5f787d2aa..647628cc772e 100644
---- a/drivers/gpu/drm/msm/adreno/a5xx_gpu.c
-+++ b/drivers/gpu/drm/msm/adreno/a5xx_gpu.c
-@@ -1412,16 +1412,23 @@ static int a5xx_pm_resume(struct msm_gpu *gpu)
- 		DRM_ERROR("%s: timeout waiting for RBCCU GDSC enable: %X\n",
- 			gpu->name,
- 			gpu_read(gpu, REG_A5XX_GPMU_RBCCU_PWR_CLK_STATUS));
--		return ret;
-+		goto err_suspend;
- 	}
+diff --git a/Documentation/devicetree/bindings/display/msm/gpu.yaml b/Documentation/devicetree/bindings/display/msm/gpu.yaml
+index 3c90a09febe7..4142c78d5160 100644
+--- a/Documentation/devicetree/bindings/display/msm/gpu.yaml
++++ b/Documentation/devicetree/bindings/display/msm/gpu.yaml
+@@ -96,7 +96,12 @@ properties:
+     type: object
  
- 	/* Turn on the SP domain */
- 	gpu_write(gpu, REG_A5XX_GPMU_SP_POWER_CNTL, 0x778000);
- 	ret = spin_usecs(gpu, 20, REG_A5XX_GPMU_SP_PWR_CLK_STATUS,
- 		(1 << 20), (1 << 20));
--	if (ret)
-+	if (ret) {
- 		DRM_ERROR("%s: timeout waiting for SP GDSC enable\n",
- 			gpu->name);
-+		goto err_suspend;
-+	}
+   power-domains:
+-    maxItems: 1
++    minItems: 1
++    maxItems: 3
 +
-+	return 0;
-+
-+err_suspend:
-+	msm_gpu_pm_suspend(gpu);
++  power-domain-names:
++    minItems: 1
++    maxItems: 3
  
- 	return ret;
- }
+   zap-shader:
+     type: object
+@@ -297,6 +302,40 @@ allOf:
+             - const: core
+               description: GPU Core clock
+ 
++  - if:
++      properties:
++        compatible:
++          contains:
++            pattern: '^qcom,adreno-5(08|09|12|30|40)\.[0-9]+$'
++    then:
++      properties:
++        power-domains:
++          minItems: 1
++          items:
++            - description: GX power domain
++            - description: CPR performance domain of the GPU rail
++            - description: MX performance domain
++        power-domain-names:
++          minItems: 1
++          items:
++            - const: gx
++            - const: cpr
++            - const: mx
++      if:
++        properties:
++          power-domains:
++            minItems: 2
++        required:
++          - power-domains
++      then:
++        required:
++          - power-domain-names
++    else:
++      properties:
++        power-domains:
++          maxItems: 1
++        power-domain-names: false
++
+   - if:
+       properties:
+         compatible:
 
 -- 
 2.47.3
