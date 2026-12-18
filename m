@@ -1,10 +1,10 @@
 From: Ao Xu <ao.xu@amlogic.com>
-Date: Fri, 18 Dec 2026 13:48:10 +0000
-Subject: [PATCH 19/20] drm/meson: integrate VPU pipeline with planes
+Date: Fri, 18 Dec 2026 13:48:11 +0000
+Subject: [PATCH 20/20] drm/meson: integrate VPU pipeline with CRTC
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261218-meson-vpu-pipeline-v1-19-f693ed1dc1d9@amlogic.com>
+Message-Id: <20261218-meson-vpu-pipeline-v1-20-f693ed1dc1d9@amlogic.com>
 References: <20261218-meson-vpu-pipeline-v1-0-f693ed1dc1d9@amlogic.com>
 In-Reply-To: <20261218-meson-vpu-pipeline-v1-0-f693ed1dc1d9@amlogic.com>
 To: Neil Armstrong <neil.armstrong@linaro.org>, 
@@ -19,1346 +19,1434 @@ Cc: dri-devel@lists.freedesktop.org, linux-amlogic@lists.infradead.org,
  devicetree@vger.kernel.org, linux-arm-kernel@lists.infradead.org, 
  linux-kernel@vger.kernel.org, Ao Xu <ao.xu@amlogic.com>
 X-Mailer: b4 0.15.2
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1797601674; l=45381;
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1797601674; l=49072;
  i=ao.xu@amlogic.com; s=20261218; h=from:subject:message-id;
- bh=hYIWrm6nhiJFp/L09NuCdZyMny0s2Wm0tyhlAwYXNlY=;
- b=kqQsvO1XdHRd4F8jtVx3y/9EseP0AjpNslDdaV98aKZvwj7kVHOfKo9ctaAJqCYxYOedOiRaQ
- w07hzYEkoDyBCsqvtbTwxrFwK7QQQ/9c3+BNGancqKgTlEaE3OIGZ41
+ bh=p7YLlIWKkslcSyGyXEHsVNqAiDcQ3V2vuEEr0P5ujy4=;
+ b=51tGuyoxx+goIIbkUFCCND4fR/M7ZJoRyNoKfl81kSn62WrtjMjdqXI0qLkj5viMIWisHFVFB
+ DzdaaKHKyxACMQf8+Iyfz421sZqkhe8gyM+nhBMXEAMDaRYP8WY77p7
 X-Developer-Key: i=ao.xu@amlogic.com; a=ed25519;
  pk=duGfCOpxaKU6Z7ie8DKxuMHm87VSiFTXpNSxnh6xZbQ=
 X-Endpoint-Received: by B4 Relay for ao.xu@amlogic.com/20261218 with auth_id=1920
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-Integrate the VPU pipeline framework into the DRM plane implementation.
+Integrate the VPU pipeline framework into the DRM CRTC implementation.
 
-Update plane state handling to pass plane configuration to the
-corresponding VPU pipeline blocks.
+Manage pipeline state through the CRTC atomic state lifecycle and invoke
+pipeline atomic check and commit operations.
 
-Move hardware configuration and update handling from the legacy plane
-and overlay paths into the pipeline framework.
+Initialize and destroy VPU pipelines as part of the DRM device lifecycle.
 
-Remove obsolete overlay code that is no longer required.
+This completes the integration of the VPU pipeline framework with the
+existing Meson DRM driver.
 
 Signed-off-by: Ao Xu <ao.xu@amlogic.com>
 ---
- drivers/gpu/drm/meson/meson_overlay.c | 738 +++-------------------------------
- drivers/gpu/drm/meson/meson_plane.c   | 458 ++++-----------------
- 2 files changed, 138 insertions(+), 1058 deletions(-)
+ drivers/gpu/drm/meson/Makefile     |  10 +-
+ drivers/gpu/drm/meson/meson_crtc.c | 736 ++++++++-----------------------------
+ drivers/gpu/drm/meson/meson_crtc.h |  12 +
+ drivers/gpu/drm/meson/meson_drv.c  |  98 ++---
+ drivers/gpu/drm/meson/meson_drv.h  | 102 +----
+ drivers/gpu/drm/meson/meson_viu.c  |  97 -----
+ 6 files changed, 202 insertions(+), 853 deletions(-)
 
-diff --git a/drivers/gpu/drm/meson/meson_overlay.c b/drivers/gpu/drm/meson/meson_overlay.c
-index 8a13b4ee3332..dbcf2fae16df 100644
---- a/drivers/gpu/drm/meson/meson_overlay.c
-+++ b/drivers/gpu/drm/meson/meson_overlay.c
-@@ -22,141 +22,8 @@
- #include "meson_registers.h"
+diff --git a/drivers/gpu/drm/meson/Makefile b/drivers/gpu/drm/meson/Makefile
+index 43071bdbd4b9..9c1c51136e6c 100644
+--- a/drivers/gpu/drm/meson/Makefile
++++ b/drivers/gpu/drm/meson/Makefile
+@@ -1,7 +1,15 @@
+ # SPDX-License-Identifier: GPL-2.0-only
++
++ccflags-y += -I$(src)
++
+ meson-drm-y := meson_drv.o meson_plane.o meson_crtc.o meson_encoder_cvbs.o
+ meson-drm-y += meson_viu.o meson_vpp.o meson_venc.o meson_vclk.o meson_overlay.o
+-meson-drm-y += meson_rdma.o meson_osd_afbcd.o
++meson-drm-y += meson_rdma.o
++meson-drm-y += meson_pipeline.o meson_vpu_data.o
++meson-drm-y += blocks/meson_osd_mif.o blocks/meson_osd_afbc.o
++meson-drm-y += blocks/meson_osd_scaler.o blocks/meson_osd_blend.o
++meson-drm-y += blocks/meson_video_mif.o blocks/meson_video_afbc.o
++meson-drm-y += blocks/meson_video_scaler.o blocks/meson_vpp_blend.o
+ meson-drm-y += meson_encoder_hdmi.o meson_encoder_dsi.o
+ 
+ obj-$(CONFIG_DRM_MESON) += meson-drm.o
+diff --git a/drivers/gpu/drm/meson/meson_crtc.c b/drivers/gpu/drm/meson/meson_crtc.c
+index ad25a2d0cf83..1965201bbdc0 100644
+--- a/drivers/gpu/drm/meson/meson_crtc.c
++++ b/drivers/gpu/drm/meson/meson_crtc.c
+@@ -26,9 +26,7 @@
  #include "meson_viu.h"
+ #include "meson_rdma.h"
  #include "meson_vpp.h"
+-#include "meson_osd_afbcd.h"
 -
--/* VD1_IF0_GEN_REG */
--#define VD_URGENT_CHROMA		BIT(28)
--#define VD_URGENT_LUMA			BIT(27)
--#define VD_HOLD_LINES(lines)		FIELD_PREP(GENMASK(24, 19), lines)
--#define VD_DEMUX_MODE_RGB		BIT(16)
--#define VD_BYTES_PER_PIXEL(val)		FIELD_PREP(GENMASK(15, 14), val)
--#define VD_CHRO_RPT_LASTL_CTRL		BIT(6)
--#define VD_LITTLE_ENDIAN		BIT(4)
--#define VD_SEPARATE_EN			BIT(1)
--#define VD_ENABLE			BIT(0)
--
--/* VD1_IF0_CANVAS0 */
--#define CANVAS_ADDR2(addr)		FIELD_PREP(GENMASK(23, 16), addr)
--#define CANVAS_ADDR1(addr)		FIELD_PREP(GENMASK(15, 8), addr)
--#define CANVAS_ADDR0(addr)		FIELD_PREP(GENMASK(7, 0), addr)
--
--/* VD1_IF0_LUMA_X0 VD1_IF0_CHROMA_X0 */
--#define VD_X_START(value)		FIELD_PREP(GENMASK(14, 0), value)
--#define VD_X_END(value)			FIELD_PREP(GENMASK(30, 16), value)
--
--/* VD1_IF0_LUMA_Y0 VD1_IF0_CHROMA_Y0 */
--#define VD_Y_START(value)		FIELD_PREP(GENMASK(12, 0), value)
--#define VD_Y_END(value)			FIELD_PREP(GENMASK(28, 16), value)
--
--/* VD1_IF0_GEN_REG2 */
--#define VD_COLOR_MAP(value)		FIELD_PREP(GENMASK(1, 0), value)
--
--/* VIU_VD1_FMT_CTRL */
--#define VD_HORZ_Y_C_RATIO(value)	FIELD_PREP(GENMASK(22, 21), value)
--#define VD_HORZ_FMT_EN			BIT(20)
--#define VD_VERT_RPT_LINE0		BIT(16)
--#define VD_VERT_INITIAL_PHASE(value)	FIELD_PREP(GENMASK(11, 8), value)
--#define VD_VERT_PHASE_STEP(value)	FIELD_PREP(GENMASK(7, 1), value)
--#define VD_VERT_FMT_EN			BIT(0)
--
--/* VPP_POSTBLEND_VD1_H_START_END */
--#define VD_H_END(value)			FIELD_PREP(GENMASK(11, 0), value)
--#define VD_H_START(value)		FIELD_PREP(GENMASK(27, 16), \
--						   ((value) & GENMASK(13, 0)))
--
--/* VPP_POSTBLEND_VD1_V_START_END */
--#define VD_V_END(value)			FIELD_PREP(GENMASK(11, 0), value)
--#define VD_V_START(value)		FIELD_PREP(GENMASK(27, 16), value)
--
--/* VPP_BLEND_VD2_V_START_END */
--#define VD2_V_END(value)		FIELD_PREP(GENMASK(11, 0), value)
--#define VD2_V_START(value)		FIELD_PREP(GENMASK(27, 16), value)
--
--/* VIU_VD1_FMT_W */
--#define VD_V_WIDTH(value)		FIELD_PREP(GENMASK(11, 0), value)
--#define VD_H_WIDTH(value)		FIELD_PREP(GENMASK(27, 16), value)
--
--/* VPP_HSC_REGION12_STARTP VPP_HSC_REGION34_STARTP */
--#define VD_REGION24_START(value)	FIELD_PREP(GENMASK(11, 0), value)
--#define VD_REGION13_END(value)		FIELD_PREP(GENMASK(27, 16), value)
--
--/* AFBC_ENABLE */
--#define AFBC_DEC_ENABLE			BIT(8)
--#define AFBC_FRM_START			BIT(0)
--
--/* AFBC_MODE */
--#define AFBC_HORZ_SKIP_UV(value)	FIELD_PREP(GENMASK(1, 0), value)
--#define AFBC_VERT_SKIP_UV(value)	FIELD_PREP(GENMASK(3, 2), value)
--#define AFBC_HORZ_SKIP_Y(value)		FIELD_PREP(GENMASK(5, 4), value)
--#define AFBC_VERT_SKIP_Y(value)		FIELD_PREP(GENMASK(7, 6), value)
--#define AFBC_COMPBITS_YUV(value)	FIELD_PREP(GENMASK(13, 8), value)
--#define AFBC_COMPBITS_8BIT		0
--#define AFBC_COMPBITS_10BIT		(2 | (2 << 2) | (2 << 4))
--#define AFBC_BURST_LEN(value)		FIELD_PREP(GENMASK(15, 14), value)
--#define AFBC_HOLD_LINE_NUM(value)	FIELD_PREP(GENMASK(22, 16), value)
--#define AFBC_MIF_URGENT(value)		FIELD_PREP(GENMASK(25, 24), value)
--#define AFBC_REV_MODE(value)		FIELD_PREP(GENMASK(27, 26), value)
--#define AFBC_BLK_MEM_MODE		BIT(28)
--#define AFBC_SCATTER_MODE		BIT(29)
--#define AFBC_SOFT_RESET			BIT(31)
--
--/* AFBC_SIZE_IN */
--#define AFBC_HSIZE_IN(value)		FIELD_PREP(GENMASK(28, 16), value)
--#define AFBC_VSIZE_IN(value)		FIELD_PREP(GENMASK(12, 0), value)
--
--/* AFBC_DEC_DEF_COLOR */
--#define AFBC_DEF_COLOR_Y(value)		FIELD_PREP(GENMASK(29, 20), value)
--#define AFBC_DEF_COLOR_U(value)		FIELD_PREP(GENMASK(19, 10), value)
--#define AFBC_DEF_COLOR_V(value)		FIELD_PREP(GENMASK(9, 0), value)
--
--/* AFBC_CONV_CTRL */
--#define AFBC_CONV_LBUF_LEN(value)	FIELD_PREP(GENMASK(11, 0), value)
--
--/* AFBC_LBUF_DEPTH */
--#define AFBC_DEC_LBUF_DEPTH(value)	FIELD_PREP(GENMASK(27, 16), value)
--#define AFBC_MIF_LBUF_DEPTH(value)	FIELD_PREP(GENMASK(11, 0), value)
--
--/* AFBC_OUT_XSCOPE/AFBC_SIZE_OUT */
--#define AFBC_HSIZE_OUT(value)		FIELD_PREP(GENMASK(28, 16), value)
--#define AFBC_VSIZE_OUT(value)		FIELD_PREP(GENMASK(12, 0), value)
--#define AFBC_OUT_HORZ_BGN(value)	FIELD_PREP(GENMASK(28, 16), value)
--#define AFBC_OUT_HORZ_END(value)	FIELD_PREP(GENMASK(12, 0), value)
--
--/* AFBC_OUT_YSCOPE */
--#define AFBC_OUT_VERT_BGN(value)	FIELD_PREP(GENMASK(28, 16), value)
--#define AFBC_OUT_VERT_END(value)	FIELD_PREP(GENMASK(12, 0), value)
--
--/* AFBC_VD_CFMT_CTRL */
--#define AFBC_HORZ_RPT_PIXEL0		BIT(23)
--#define AFBC_HORZ_Y_C_RATIO(value)	FIELD_PREP(GENMASK(22, 21), value)
--#define AFBC_HORZ_FMT_EN		BIT(20)
--#define AFBC_VERT_RPT_LINE0		BIT(16)
--#define AFBC_VERT_INITIAL_PHASE(value)	FIELD_PREP(GENMASK(11, 8), value)
--#define AFBC_VERT_PHASE_STEP(value)	FIELD_PREP(GENMASK(7, 1), value)
--#define AFBC_VERT_FMT_EN		BIT(0)
--
--/* AFBC_VD_CFMT_W */
--#define AFBC_VD_V_WIDTH(value)		FIELD_PREP(GENMASK(11, 0), value)
--#define AFBC_VD_H_WIDTH(value)		FIELD_PREP(GENMASK(27, 16), value)
--
--/* AFBC_MIF_HOR_SCOPE */
--#define AFBC_MIF_BLK_BGN_H(value)	FIELD_PREP(GENMASK(25, 16), value)
--#define AFBC_MIF_BLK_END_H(value)	FIELD_PREP(GENMASK(9, 0), value)
--
--/* AFBC_MIF_VER_SCOPE */
--#define AFBC_MIF_BLK_BGN_V(value)	FIELD_PREP(GENMASK(27, 16), value)
--#define AFBC_MIF_BLK_END_V(value)	FIELD_PREP(GENMASK(11, 0), value)
--
--/* AFBC_PIXEL_HOR_SCOPE */
--#define AFBC_DEC_PIXEL_BGN_H(value)	FIELD_PREP(GENMASK(28, 16), \
--						   ((value) & GENMASK(12, 0)))
--#define AFBC_DEC_PIXEL_END_H(value)	FIELD_PREP(GENMASK(12, 0), value)
--
--/* AFBC_PIXEL_VER_SCOPE */
--#define AFBC_DEC_PIXEL_BGN_V(value)	FIELD_PREP(GENMASK(28, 16), value)
--#define AFBC_DEC_PIXEL_END_V(value)	FIELD_PREP(GENMASK(12, 0), value)
--
--/* AFBC_VD_CFMT_H */
--#define AFBC_VD_HEIGHT(value)		FIELD_PREP(GENMASK(12, 0), value)
-+#include "meson_crtc.h"
-+#include "meson_pipeline.h"
+-#define MESON_G12A_VIU_OFFSET	0x5ec0
++#include "meson_block.h"
  
- struct meson_overlay {
- 	struct drm_plane base;
-@@ -172,6 +39,9 @@ static int meson_overlay_atomic_check(struct drm_plane *plane,
- 	struct drm_plane_state *new_plane_state = drm_atomic_get_new_plane_state(state,
- 										 plane);
- 	struct drm_crtc_state *crtc_state;
-+	struct meson_crtc_state *meson_crtc_state;
-+	struct meson_vpu_pipeline_state *pipe_st;
-+	struct meson_vpu_plane_info *info;
+ /* CRTC definition */
  
- 	if (!new_plane_state->crtc)
- 		return 0;
-@@ -181,6 +51,34 @@ static int meson_overlay_atomic_check(struct drm_plane *plane,
- 	if (IS_ERR(crtc_state))
- 		return PTR_ERR(crtc_state);
- 
-+	meson_crtc_state = to_meson_crtc_state(crtc_state);
-+	pipe_st = &meson_crtc_state->pipe_st;
-+	info = &pipe_st->plane_info[drm_plane_index(plane)];
-+	info->fb = new_plane_state->fb;
-+	info->enable = !!new_plane_state->fb;
-+	if (new_plane_state->fb) {
-+		info->fb_w = new_plane_state->fb->width;
-+		info->fb_h = new_plane_state->fb->height;
-+	}
-+	info->dst_x = new_plane_state->crtc_x;
-+	info->dst_y = new_plane_state->crtc_y;
-+	info->dst_w = new_plane_state->crtc_w;
-+	info->dst_h = new_plane_state->crtc_h;
-+	info->src_x = new_plane_state->src_x;
-+	info->src_y = new_plane_state->src_y;
-+	info->src_w = new_plane_state->src_w;
-+	info->src_h = new_plane_state->src_h;
-+	info->mode_width = crtc_state->mode.hdisplay;
-+	info->mode_height = crtc_state->mode.vdisplay;
-+	info->global_alpha = new_plane_state->alpha >> 8;
-+	info->pixel_blend = new_plane_state->pixel_blend_mode;
-+	info->zorder = new_plane_state->zpos;
-+
-+	if (new_plane_state->fb) {
-+		info->enable = true;
-+		pipe_st->plane_mask |= BIT(drm_plane_index(plane));
-+	}
-+
- 	return drm_atomic_helper_check_plane_state(new_plane_state,
- 						   crtc_state,
- 						   FRAC_16_16(1, 5),
-@@ -188,564 +86,44 @@ static int meson_overlay_atomic_check(struct drm_plane *plane,
- 						   true, true);
+@@ -70,60 +68,92 @@ static void meson_crtc_disable_vblank(struct drm_crtc *crtc)
+ 	}
  }
  
--/* Takes a fixed 16.16 number and converts it to integer. */
--static inline int64_t fixed16_to_int(int64_t value)
--{
--	return value >> 16;
--}
--
--static const uint8_t skip_tab[6] = {
--	0x24, 0x04, 0x68, 0x48, 0x28, 0x08,
+-static const struct drm_crtc_funcs meson_crtc_funcs = {
+-	.atomic_destroy_state	= drm_atomic_helper_crtc_destroy_state,
+-	.atomic_duplicate_state = drm_atomic_helper_crtc_duplicate_state,
+-	.destroy		= drm_crtc_cleanup,
+-	.page_flip		= drm_atomic_helper_page_flip,
+-	.atomic_create_state = drm_atomic_helper_crtc_create_state,
+-	.set_config             = drm_atomic_helper_set_config,
+-	.enable_vblank		= meson_crtc_enable_vblank,
+-	.disable_vblank		= meson_crtc_disable_vblank,
++static struct drm_crtc_state *
++meson_crtc_atomic_duplicate_state(struct drm_crtc *crtc)
++{
++	int crtc_index;
++	struct meson_crtc_state *old_state;
++	struct meson_crtc_state *new_state;
++	struct meson_crtc *meson_crtc = to_meson_crtc(crtc);
++	struct meson_drm *priv = meson_crtc->priv;
+ 
 -};
--
--static void meson_overlay_get_vertical_phase(unsigned int ratio_y, int *phase,
--					     int *repeat, bool interlace)
--{
--	int offset_in = 0;
--	int offset_out = 0;
--	int repeat_skip = 0;
--
--	if (!interlace && ratio_y > (1 << 18))
--		offset_out = (1 * ratio_y) >> 10;
--
--	while ((offset_in + (4 << 8)) <= offset_out) {
--		repeat_skip++;
--		offset_in += 4 << 8;
--	}
--
--	*phase = (offset_out - offset_in) >> 2;
--
--	if (*phase > 0x100)
--		repeat_skip++;
--
--	*phase = *phase & 0xff;
--
--	if (repeat_skip > 5)
--		repeat_skip = 5;
--
--	*repeat = skip_tab[repeat_skip];
--}
--
--static void meson_overlay_setup_scaler_params(struct meson_drm *priv,
--					      struct drm_plane *plane,
--					      bool interlace_mode)
--{
--	struct drm_crtc_state *crtc_state = priv->crtc->state;
--	int video_top, video_left, video_width, video_height;
--	struct drm_plane_state *state = plane->state;
--	unsigned int vd_start_lines, vd_end_lines;
--	unsigned int hd_start_lines, hd_end_lines;
--	unsigned int crtc_height, crtc_width;
--	unsigned int vsc_startp, vsc_endp;
--	unsigned int hsc_startp, hsc_endp;
--	unsigned int crop_top, crop_left;
--	int vphase, vphase_repeat_skip;
--	unsigned int ratio_x, ratio_y;
--	int temp_height, temp_width;
--	unsigned int w_in, h_in;
--	int afbc_left, afbc_right;
--	int afbc_top_src, afbc_bottom_src;
--	int afbc_top, afbc_bottom;
--	int temp, start, end;
--
++	old_state = to_meson_crtc_state(crtc->state);
+ 
+-static void meson_g12a_crtc_atomic_enable(struct drm_crtc *crtc,
+-					  struct drm_atomic_commit *state)
++	new_state = kzalloc_obj(*new_state);
++	if (!new_state)
++		return NULL;
++
++	/* duplicate drm core state */
++	__drm_atomic_helper_crtc_duplicate_state(crtc, &new_state->base);
++
++	/* copy pipeline state */
++	memcpy(&new_state->pipe_st,
++	       &old_state->pipe_st,
++	       sizeof(struct meson_vpu_pipeline_state));
++	new_state->pipe_st.plane_mask = 0;
++	new_state->pipe_st.block_mask = 0;
++	new_state->pipe_st.updated_planes = 0;
++	new_state->pipe_st.disabled_planes = 0;
++	new_state->pipe_st.committed = false;
++	crtc_index = drm_crtc_index(crtc);
++	new_state->pipe_st.pipeline = &priv->pipelines[crtc_index];
++
++	return &new_state->base;
++}
++
++static void meson_crtc_atomic_destroy_state(struct drm_crtc *crtc,
++					    struct drm_crtc_state *state)
++{
++	struct meson_crtc_state *mstate =
++		to_meson_crtc_state(state);
++
++	__drm_atomic_helper_crtc_destroy_state(state);
++
++	kfree(mstate);
++}
++
++static struct drm_crtc_state *
++meson_crtc_atomic_create_state(struct drm_crtc *crtc)
+ {
++	struct meson_crtc_state *state;
+ 	struct meson_crtc *meson_crtc = to_meson_crtc(crtc);
+-	struct drm_crtc_state *crtc_state = crtc->state;
+ 	struct meson_drm *priv = meson_crtc->priv;
+ 
+-	DRM_DEBUG_DRIVER("\n");
++	state = kzalloc_obj(*state);
++	if (!state)
++		return ERR_PTR(-ENOMEM);
+ 
 -	if (!crtc_state) {
 -		DRM_ERROR("Invalid crtc_state\n");
 -		return;
 -	}
--
--	crtc_height = crtc_state->mode.vdisplay;
--	crtc_width = crtc_state->mode.hdisplay;
--
--	w_in = fixed16_to_int(state->src_w);
--	h_in = fixed16_to_int(state->src_h);
--	crop_top = fixed16_to_int(state->src_y);
--	crop_left = fixed16_to_int(state->src_x);
--
--	video_top = state->crtc_y;
--	video_left = state->crtc_x;
--	video_width = state->crtc_w;
--	video_height = state->crtc_h;
--
--	DRM_DEBUG("crtc_width %d crtc_height %d interlace %d\n",
--		  crtc_width, crtc_height, interlace_mode);
--	DRM_DEBUG("w_in %d h_in %d crop_top %d crop_left %d\n",
--		  w_in, h_in, crop_top, crop_left);
--	DRM_DEBUG("video top %d left %d width %d height %d\n",
--		  video_top, video_left, video_width, video_height);
--
--	ratio_x = (w_in << 18) / video_width;
--	ratio_y = (h_in << 18) / video_height;
--
--	if (ratio_x * video_width < (w_in << 18))
--		ratio_x++;
--
--	DRM_DEBUG("ratio x 0x%x y 0x%x\n", ratio_x, ratio_y);
--
--	meson_overlay_get_vertical_phase(ratio_y, &vphase, &vphase_repeat_skip,
--					 interlace_mode);
--
--	DRM_DEBUG("vphase 0x%x skip %d\n", vphase, vphase_repeat_skip);
--
--	/* Vertical */
--
--	start = video_top + video_height / 2 - ((h_in << 17) / ratio_y);
--	end = (h_in << 18) / ratio_y + start - 1;
--
--	if (video_top < 0 && start < 0)
--		vd_start_lines = (-(start) * ratio_y) >> 18;
--	else if (start < video_top)
--		vd_start_lines = ((video_top - start) * ratio_y) >> 18;
--	else
--		vd_start_lines = 0;
--
--	if (video_top < 0)
--		temp_height = min_t(unsigned int,
--				    video_top + video_height - 1,
--				    crtc_height - 1);
--	else
--		temp_height = min_t(unsigned int,
--				    video_top + video_height - 1,
--				    crtc_height - 1) - video_top + 1;
--
--	temp = vd_start_lines + (temp_height * ratio_y >> 18);
--	vd_end_lines = (temp <= (h_in - 1)) ? temp : (h_in - 1);
--
--	vd_start_lines += crop_left;
--	vd_end_lines += crop_left;
--
--	/*
--	 * TOFIX: Input frames are handled and scaled like progressive frames,
--	 * proper handling of interlaced field input frames need to be figured
--	 * out using the proper framebuffer flags set by userspace.
--	 */
--	if (interlace_mode) {
--		start >>= 1;
--		end >>= 1;
--	}
--
--	vsc_startp = max_t(int, start,
--			   max_t(int, 0, video_top));
--	vsc_endp = min_t(int, end,
--			 min_t(int, crtc_height - 1,
--			       video_top + video_height - 1));
--
--	DRM_DEBUG("vsc startp %d endp %d start_lines %d end_lines %d\n",
--		 vsc_startp, vsc_endp, vd_start_lines, vd_end_lines);
--
--	afbc_top = round_down(vd_start_lines, 4);
--	afbc_bottom = round_up(vd_end_lines + 1, 4);
--	afbc_top_src = 0;
--	afbc_bottom_src = round_up(h_in + 1, 4);
--
--	DRM_DEBUG("afbc top %d (src %d) bottom %d (src %d)\n",
--		  afbc_top, afbc_top_src, afbc_bottom, afbc_bottom_src);
--
--	/* Horizontal */
--
--	start = video_left + video_width / 2 - ((w_in << 17) / ratio_x);
--	end = (w_in << 18) / ratio_x + start - 1;
--
--	if (video_left < 0 && start < 0)
--		hd_start_lines = (-(start) * ratio_x) >> 18;
--	else if (start < video_left)
--		hd_start_lines = ((video_left - start) * ratio_x) >> 18;
--	else
--		hd_start_lines = 0;
--
--	if (video_left < 0)
--		temp_width = min_t(unsigned int,
--				   video_left + video_width - 1,
--				   crtc_width - 1);
--	else
--		temp_width = min_t(unsigned int,
--				   video_left + video_width - 1,
--				   crtc_width - 1) - video_left + 1;
--
--	temp = hd_start_lines + (temp_width * ratio_x >> 18);
--	hd_end_lines = (temp <= (w_in - 1)) ? temp : (w_in - 1);
--
--	priv->viu.vpp_line_in_length = hd_end_lines - hd_start_lines + 1;
--	hsc_startp = max_t(int, start, max_t(int, 0, video_left));
--	hsc_endp = min_t(int, end, min_t(int, crtc_width - 1,
--					 video_left + video_width - 1));
--
--	hd_start_lines += crop_top;
--	hd_end_lines += crop_top;
--
--	DRM_DEBUG("hsc startp %d endp %d start_lines %d end_lines %d\n",
--		 hsc_startp, hsc_endp, hd_start_lines, hd_end_lines);
--
--	if (hd_start_lines > 0 || (hd_end_lines < w_in)) {
--		afbc_left = 0;
--		afbc_right = round_up(w_in, 32);
--	} else {
--		afbc_left = round_down(hd_start_lines, 32);
--		afbc_right = round_up(hd_end_lines + 1, 32);
--	}
--
--	DRM_DEBUG("afbc left %d right %d\n", afbc_left, afbc_right);
--
--	priv->viu.vpp_vsc_start_phase_step = ratio_y << 6;
--
--	priv->viu.vpp_vsc_ini_phase = vphase << 8;
--	priv->viu.vpp_vsc_phase_ctrl = (1 << 13) | (4 << 8) |
--				       vphase_repeat_skip;
--
--	priv->viu.vd1_if0_luma_x0 = VD_X_START(hd_start_lines) |
--				    VD_X_END(hd_end_lines);
--	priv->viu.vd1_if0_chroma_x0 = VD_X_START(hd_start_lines >> 1) |
--				      VD_X_END(hd_end_lines >> 1);
--
--	priv->viu.viu_vd1_fmt_w =
--			VD_H_WIDTH(hd_end_lines - hd_start_lines + 1) |
--			VD_V_WIDTH(hd_end_lines/2 - hd_start_lines/2 + 1);
--
--	priv->viu.vd1_afbc_vd_cfmt_w =
--			AFBC_VD_H_WIDTH(afbc_right - afbc_left) |
--			AFBC_VD_V_WIDTH(afbc_right / 2 - afbc_left / 2);
--
--	priv->viu.vd1_afbc_vd_cfmt_h =
--			AFBC_VD_HEIGHT((afbc_bottom - afbc_top) / 2);
--
--	priv->viu.vd1_afbc_mif_hor_scope = AFBC_MIF_BLK_BGN_H(afbc_left / 32) |
--				AFBC_MIF_BLK_END_H((afbc_right / 32) - 1);
--
--	priv->viu.vd1_afbc_mif_ver_scope = AFBC_MIF_BLK_BGN_V(afbc_top / 4) |
--				AFBC_MIF_BLK_END_H((afbc_bottom / 4) - 1);
--
--	priv->viu.vd1_afbc_size_out =
--			AFBC_HSIZE_OUT(afbc_right - afbc_left) |
--			AFBC_VSIZE_OUT(afbc_bottom - afbc_top);
--
--	priv->viu.vd1_afbc_pixel_hor_scope =
--			AFBC_DEC_PIXEL_BGN_H(hd_start_lines - afbc_left) |
--			AFBC_DEC_PIXEL_END_H(hd_end_lines - afbc_left);
--
--	priv->viu.vd1_afbc_pixel_ver_scope =
--			AFBC_DEC_PIXEL_BGN_V(vd_start_lines - afbc_top) |
--			AFBC_DEC_PIXEL_END_V(vd_end_lines - afbc_top);
--
--	priv->viu.vd1_afbc_size_in =
--				AFBC_HSIZE_IN(afbc_right - afbc_left) |
--				AFBC_VSIZE_IN(afbc_bottom_src - afbc_top_src);
--
--	priv->viu.vd1_if0_luma_y0 = VD_Y_START(vd_start_lines) |
--				    VD_Y_END(vd_end_lines);
--
--	priv->viu.vd1_if0_chroma_y0 = VD_Y_START(vd_start_lines >> 1) |
--				      VD_Y_END(vd_end_lines >> 1);
--
--	priv->viu.vpp_pic_in_height = h_in;
--
--	priv->viu.vpp_postblend_vd1_h_start_end = VD_H_START(hsc_startp) |
--						  VD_H_END(hsc_endp);
--	priv->viu.vpp_blend_vd2_h_start_end = VD_H_START(hd_start_lines) |
--					      VD_H_END(hd_end_lines);
--	priv->viu.vpp_hsc_region12_startp = VD_REGION13_END(0) |
--					    VD_REGION24_START(hsc_startp);
--	priv->viu.vpp_hsc_region34_startp =
--				VD_REGION13_END(hsc_startp) |
--				VD_REGION24_START(hsc_endp - hsc_startp);
--	priv->viu.vpp_hsc_region4_endp = hsc_endp - hsc_startp;
--	priv->viu.vpp_hsc_start_phase_step = ratio_x << 6;
--	priv->viu.vpp_hsc_region1_phase_slope = 0;
--	priv->viu.vpp_hsc_region3_phase_slope = 0;
--	priv->viu.vpp_hsc_phase_ctrl = (1 << 21) | (4 << 16);
--
--	priv->viu.vpp_line_in_length = hd_end_lines - hd_start_lines + 1;
--	priv->viu.vpp_preblend_h_size = hd_end_lines - hd_start_lines + 1;
--
--	priv->viu.vpp_postblend_vd1_v_start_end = VD_V_START(vsc_startp) |
--						  VD_V_END(vsc_endp);
--	priv->viu.vpp_blend_vd2_v_start_end =
--				VD2_V_START((vd_end_lines + 1) >> 1) |
--				VD2_V_END(vd_end_lines);
--
--	priv->viu.vpp_vsc_region12_startp = 0;
--	priv->viu.vpp_vsc_region34_startp =
--				VD_REGION13_END(vsc_endp - vsc_startp) |
--				VD_REGION24_START(vsc_endp - vsc_startp);
--	priv->viu.vpp_vsc_region4_endp = vsc_endp - vsc_startp;
--	priv->viu.vpp_vsc_start_phase_step = ratio_y << 6;
--}
--
- static void meson_overlay_atomic_update(struct drm_plane *plane,
- 					struct drm_atomic_commit *state)
- {
--	struct meson_overlay *meson_overlay = to_meson_overlay(plane);
--	struct drm_plane_state *new_state = drm_atomic_get_new_plane_state(state,
--									   plane);
--	struct drm_framebuffer *fb = new_state->fb;
--	struct meson_drm *priv = meson_overlay->priv;
--	struct drm_gem_dma_object *gem;
--	unsigned long flags;
--	bool interlace_mode;
--
--	DRM_DEBUG_DRIVER("\n");
--
--	interlace_mode = new_state->crtc->mode.flags & DRM_MODE_FLAG_INTERLACE;
--
--	spin_lock_irqsave(&priv->drm->event_lock, flags);
--
--	if ((fb->modifier & DRM_FORMAT_MOD_AMLOGIC_FBC(0, 0)) ==
--			    DRM_FORMAT_MOD_AMLOGIC_FBC(0, 0)) {
--		priv->viu.vd1_afbc = true;
--
--		priv->viu.vd1_afbc_mode = AFBC_MIF_URGENT(3) |
--					  AFBC_HOLD_LINE_NUM(8) |
--					  AFBC_BURST_LEN(2);
--
--		if (fb->modifier & DRM_FORMAT_MOD_AMLOGIC_FBC(0,
--						AMLOGIC_FBC_OPTION_MEM_SAVING))
--			priv->viu.vd1_afbc_mode |= AFBC_BLK_MEM_MODE;
--
--		if ((fb->modifier & __fourcc_mod_amlogic_layout_mask) ==
--				AMLOGIC_FBC_LAYOUT_SCATTER)
--			priv->viu.vd1_afbc_mode |= AFBC_SCATTER_MODE;
--
--		priv->viu.vd1_afbc_en = 0x1600 | AFBC_DEC_ENABLE;
--
--		priv->viu.vd1_afbc_conv_ctrl = AFBC_CONV_LBUF_LEN(256);
--
--		priv->viu.vd1_afbc_dec_def_color = AFBC_DEF_COLOR_Y(1023);
--
--		/* 420: horizontal / 2, vertical / 4 */
--		priv->viu.vd1_afbc_vd_cfmt_ctrl = AFBC_HORZ_RPT_PIXEL0 |
--						  AFBC_HORZ_Y_C_RATIO(1) |
--						  AFBC_HORZ_FMT_EN |
--						  AFBC_VERT_RPT_LINE0 |
--						  AFBC_VERT_INITIAL_PHASE(12) |
--						  AFBC_VERT_PHASE_STEP(8) |
--						  AFBC_VERT_FMT_EN;
--
--		switch (fb->format->format) {
--		/* AFBC Only formats */
--		case DRM_FORMAT_YUV420_10BIT:
--			priv->viu.vd1_afbc_mode |=
--				AFBC_COMPBITS_YUV(AFBC_COMPBITS_10BIT);
--			priv->viu.vd1_afbc_dec_def_color |=
--					AFBC_DEF_COLOR_U(512) |
--					AFBC_DEF_COLOR_V(512);
--			break;
--		case DRM_FORMAT_YUV420_8BIT:
--			priv->viu.vd1_afbc_dec_def_color |=
--					AFBC_DEF_COLOR_U(128) |
--					AFBC_DEF_COLOR_V(128);
--			break;
--		}
--
--		priv->viu.vd1_if0_gen_reg = 0;
--		priv->viu.vd1_if0_canvas0 = 0;
--		priv->viu.viu_vd1_fmt_ctrl = 0;
--	} else {
--		priv->viu.vd1_afbc = false;
--
--		priv->viu.vd1_if0_gen_reg = VD_URGENT_CHROMA |
--					    VD_URGENT_LUMA |
--					    VD_HOLD_LINES(9) |
--					    VD_CHRO_RPT_LASTL_CTRL |
--					    VD_ENABLE;
--	}
--
--	/* Setup scaler params */
--	meson_overlay_setup_scaler_params(priv, plane, interlace_mode);
--
--	priv->viu.vd1_if0_repeat_loop = 0;
--	priv->viu.vd1_if0_luma0_rpt_pat = interlace_mode ? 8 : 0;
--	priv->viu.vd1_if0_chroma0_rpt_pat = interlace_mode ? 8 : 0;
--	priv->viu.vd1_range_map_y = 0;
--	priv->viu.vd1_range_map_cb = 0;
--	priv->viu.vd1_range_map_cr = 0;
--
--	/* Default values for RGB888/YUV444 */
--	priv->viu.vd1_if0_gen_reg2 = 0;
--	priv->viu.viu_vd1_fmt_ctrl = 0;
--
--	/* None will match for AFBC Only formats */
--	switch (fb->format->format) {
--	/* TOFIX DRM_FORMAT_RGB888 should be supported */
--	case DRM_FORMAT_YUYV:
--		priv->viu.vd1_if0_gen_reg |= VD_BYTES_PER_PIXEL(1);
--		priv->viu.vd1_if0_canvas0 =
--					CANVAS_ADDR2(priv->canvas_id_vd1_0) |
--					CANVAS_ADDR1(priv->canvas_id_vd1_0) |
--					CANVAS_ADDR0(priv->canvas_id_vd1_0);
--		priv->viu.viu_vd1_fmt_ctrl = VD_HORZ_Y_C_RATIO(1) | /* /2 */
--					     VD_HORZ_FMT_EN |
--					     VD_VERT_RPT_LINE0 |
--					     VD_VERT_INITIAL_PHASE(12) |
--					     VD_VERT_PHASE_STEP(16) | /* /2 */
--					     VD_VERT_FMT_EN;
--		break;
--	case DRM_FORMAT_NV12:
--	case DRM_FORMAT_NV21:
--		priv->viu.vd1_if0_gen_reg |= VD_SEPARATE_EN;
--		priv->viu.vd1_if0_canvas0 =
--					CANVAS_ADDR2(priv->canvas_id_vd1_1) |
--					CANVAS_ADDR1(priv->canvas_id_vd1_1) |
--					CANVAS_ADDR0(priv->canvas_id_vd1_0);
--		if (fb->format->format == DRM_FORMAT_NV12)
--			priv->viu.vd1_if0_gen_reg2 = VD_COLOR_MAP(1);
--		else
--			priv->viu.vd1_if0_gen_reg2 = VD_COLOR_MAP(2);
--		priv->viu.viu_vd1_fmt_ctrl = VD_HORZ_Y_C_RATIO(1) | /* /2 */
--					     VD_HORZ_FMT_EN |
--					     VD_VERT_RPT_LINE0 |
--					     VD_VERT_INITIAL_PHASE(12) |
--					     VD_VERT_PHASE_STEP(8) | /* /4 */
--					     VD_VERT_FMT_EN;
--		break;
--	case DRM_FORMAT_YUV444:
--	case DRM_FORMAT_YUV422:
--	case DRM_FORMAT_YUV420:
--	case DRM_FORMAT_YUV411:
--	case DRM_FORMAT_YUV410:
--		priv->viu.vd1_if0_gen_reg |= VD_SEPARATE_EN;
--		priv->viu.vd1_if0_canvas0 =
--					CANVAS_ADDR2(priv->canvas_id_vd1_2) |
--					CANVAS_ADDR1(priv->canvas_id_vd1_1) |
--					CANVAS_ADDR0(priv->canvas_id_vd1_0);
--		switch (fb->format->format) {
--		case DRM_FORMAT_YUV422:
--			priv->viu.viu_vd1_fmt_ctrl =
--					VD_HORZ_Y_C_RATIO(1) | /* /2 */
--					VD_HORZ_FMT_EN |
--					VD_VERT_RPT_LINE0 |
--					VD_VERT_INITIAL_PHASE(12) |
--					VD_VERT_PHASE_STEP(16) | /* /2 */
--					VD_VERT_FMT_EN;
--			break;
--		case DRM_FORMAT_YUV420:
--			priv->viu.viu_vd1_fmt_ctrl =
--					VD_HORZ_Y_C_RATIO(1) | /* /2 */
--					VD_HORZ_FMT_EN |
--					VD_VERT_RPT_LINE0 |
--					VD_VERT_INITIAL_PHASE(12) |
--					VD_VERT_PHASE_STEP(8) | /* /4 */
--					VD_VERT_FMT_EN;
--			break;
--		case DRM_FORMAT_YUV411:
--			priv->viu.viu_vd1_fmt_ctrl =
--					VD_HORZ_Y_C_RATIO(2) | /* /4 */
--					VD_HORZ_FMT_EN |
--					VD_VERT_RPT_LINE0 |
--					VD_VERT_INITIAL_PHASE(12) |
--					VD_VERT_PHASE_STEP(16) | /* /2 */
--					VD_VERT_FMT_EN;
--			break;
--		case DRM_FORMAT_YUV410:
--			priv->viu.viu_vd1_fmt_ctrl =
--					VD_HORZ_Y_C_RATIO(2) | /* /4 */
--					VD_HORZ_FMT_EN |
--					VD_VERT_RPT_LINE0 |
--					VD_VERT_INITIAL_PHASE(12) |
--					VD_VERT_PHASE_STEP(8) | /* /4 */
--					VD_VERT_FMT_EN;
--			break;
--		}
--		break;
--	}
--
--	/* Update Canvas with buffer address */
--	priv->viu.vd1_planes = fb->format->num_planes;
--
--	switch (priv->viu.vd1_planes) {
--	case 3:
--		gem = drm_fb_dma_get_gem_obj(fb, 2);
--		priv->viu.vd1_addr2 = gem->dma_addr + fb->offsets[2];
--		priv->viu.vd1_stride2 = fb->pitches[2];
--		priv->viu.vd1_height2 =
--			drm_format_info_plane_height(fb->format,
--						fb->height, 2);
--		DRM_DEBUG("plane 2 addr 0x%x stride %d height %d\n",
--			 priv->viu.vd1_addr2,
--			 priv->viu.vd1_stride2,
--			 priv->viu.vd1_height2);
--		fallthrough;
--	case 2:
--		gem = drm_fb_dma_get_gem_obj(fb, 1);
--		priv->viu.vd1_addr1 = gem->dma_addr + fb->offsets[1];
--		priv->viu.vd1_stride1 = fb->pitches[1];
--		priv->viu.vd1_height1 =
--			drm_format_info_plane_height(fb->format,
--						fb->height, 1);
--		DRM_DEBUG("plane 1 addr 0x%x stride %d height %d\n",
--			 priv->viu.vd1_addr1,
--			 priv->viu.vd1_stride1,
--			 priv->viu.vd1_height1);
--		fallthrough;
--	case 1:
--		gem = drm_fb_dma_get_gem_obj(fb, 0);
--		priv->viu.vd1_addr0 = gem->dma_addr + fb->offsets[0];
--		priv->viu.vd1_stride0 = fb->pitches[0];
--		priv->viu.vd1_height0 =
--			drm_format_info_plane_height(fb->format,
--						     fb->height, 0);
--		DRM_DEBUG("plane 0 addr 0x%x stride %d height %d\n",
--			 priv->viu.vd1_addr0,
--			 priv->viu.vd1_stride0,
--			 priv->viu.vd1_height0);
--	}
--
--	if (priv->viu.vd1_afbc) {
--		if (priv->viu.vd1_afbc_mode & AFBC_SCATTER_MODE) {
--			/*
--			 * In Scatter mode, the header contains the physical
--			 * body content layout, thus the body content
--			 * size isn't needed.
--			 */
--			priv->viu.vd1_afbc_head_addr = priv->viu.vd1_addr0 >> 4;
--			priv->viu.vd1_afbc_body_addr = 0;
--		} else {
--			/* Default mode is 4k per superblock */
--			unsigned long block_size = 4096;
--			unsigned long body_size;
--
--			/* 8bit mem saving mode is 3072bytes per superblock */
--			if (priv->viu.vd1_afbc_mode & AFBC_BLK_MEM_MODE)
--				block_size = 3072;
--
--			body_size = (ALIGN(priv->viu.vd1_stride0, 64) / 64) *
--				    (ALIGN(priv->viu.vd1_height0, 32) / 32) *
--				    block_size;
--
--			priv->viu.vd1_afbc_body_addr = priv->viu.vd1_addr0 >> 4;
--			/* Header is after body content */
--			priv->viu.vd1_afbc_head_addr = (priv->viu.vd1_addr0 +
--							body_size) >> 4;
--		}
--	}
-+	struct drm_plane_state *new_state;
-+	struct drm_crtc_state *crtc_state;
-+	struct meson_crtc_state *meson_crtc_state;
++	__drm_atomic_helper_crtc_state_init(&state->base, crtc);
++	state->pipe_st.pipeline = &priv->pipelines[drm_crtc_index(crtc)];
++
++	return &state->base;
++}
  
--	priv->viu.vd1_enabled = true;
-+	new_state = drm_atomic_get_new_plane_state(state, plane);
-+	if (!new_state || !new_state->crtc)
-+		return;
+-	/* VD1 Preblend vertical start/end */
+-	writel(FIELD_PREP(GENMASK(11, 0), 2303),
+-	       priv->io_base + _REG(VPP_PREBLEND_VD1_V_START_END));
+-
+-	/* Setup Blender */
+-	writel(crtc_state->mode.hdisplay |
+-	       crtc_state->mode.vdisplay << 16,
+-	       priv->io_base + _REG(VPP_POSTBLEND_H_SIZE));
+-
+-	writel_relaxed(0 << 16 |
+-			(crtc_state->mode.hdisplay - 1),
+-			priv->io_base + _REG(VPP_OSD1_BLD_H_SCOPE));
+-	writel_relaxed(0 << 16 |
+-			(crtc_state->mode.vdisplay - 1),
+-			priv->io_base + _REG(VPP_OSD1_BLD_V_SCOPE));
+-	writel_relaxed(crtc_state->mode.hdisplay << 16 |
+-			crtc_state->mode.vdisplay,
+-			priv->io_base + _REG(VPP_OUT_H_V_SIZE));
++static void meson_crtc_destroy(struct drm_crtc *crtc)
++{
++	struct meson_crtc *meson_crtc = to_meson_crtc(crtc);
++	struct meson_drm *priv = meson_crtc->priv;
  
--	spin_unlock_irqrestore(&priv->drm->event_lock, flags);
-+	crtc_state = drm_atomic_get_new_crtc_state(state, new_state->crtc);
-+	if (!crtc_state)
-+		return;
- 
--	DRM_DEBUG_DRIVER("\n");
-+	meson_crtc_state = to_meson_crtc_state(crtc_state);
-+	meson_vpu_pipeline_plane_update(&meson_crtc_state->pipe_st,
-+					drm_plane_index(plane));
+-	drm_crtc_vblank_on(crtc);
++	meson_vpu_pipeline_destroy(&priv->pipelines[drm_crtc_index(crtc)]);
++	drm_crtc_cleanup(crtc);
  }
  
- static void meson_overlay_atomic_disable(struct drm_plane *plane,
- 				       struct drm_atomic_commit *state)
++static const struct drm_crtc_funcs meson_crtc_funcs = {
++	.atomic_destroy_state	= meson_crtc_atomic_destroy_state,
++	.atomic_duplicate_state = meson_crtc_atomic_duplicate_state,
++	.destroy		= meson_crtc_destroy,
++	.page_flip		= drm_atomic_helper_page_flip,
++	.atomic_create_state = meson_crtc_atomic_create_state,
++	.set_config             = drm_atomic_helper_set_config,
++	.enable_vblank		= meson_crtc_enable_vblank,
++	.disable_vblank		= meson_crtc_disable_vblank,
++
++};
++
+ static void meson_crtc_atomic_enable(struct drm_crtc *crtc,
+-				     struct drm_atomic_commit *state)
++					  struct drm_atomic_commit *state)
  {
--	struct meson_overlay *meson_overlay = to_meson_overlay(plane);
--	struct meson_drm *priv = meson_overlay->priv;
--	unsigned long flags;
-+	struct drm_plane_state *old_state;
-+	struct drm_crtc_state *crtc_state;
-+	struct meson_crtc_state *meson_crtc_state;
+-	struct meson_crtc *meson_crtc = to_meson_crtc(crtc);
+ 	struct drm_crtc_state *crtc_state = crtc->state;
+-	struct meson_drm *priv = meson_crtc->priv;
  
--	DRM_DEBUG_DRIVER("\n");
-+	old_state = drm_atomic_get_old_plane_state(state, plane);
-+	if (!old_state || !old_state->crtc)
-+		return;
-+
-+	crtc_state = drm_atomic_get_new_crtc_state(state, old_state->crtc);
-+	if (!crtc_state)
-+		return;
+ 	DRM_DEBUG_DRIVER("\n");
  
--	spin_lock_irqsave(&priv->drm->event_lock, flags);
--	priv->viu.vd1_enabled = false;
--	priv->viu.vd1_commit = false;
--
--	/* Disable VD1 */
--	if (meson_vpu_is_compatible(priv, VPU_COMPATIBLE_G12A)) {
--		writel_relaxed(0, priv->io_base + _REG(VD1_BLEND_SRC_CTRL));
--		writel_relaxed(0, priv->io_base + _REG(VD2_BLEND_SRC_CTRL));
--		writel_relaxed(0, priv->io_base + _REG(VD1_IF0_GEN_REG + 0x17b0));
--		writel_relaxed(0, priv->io_base + _REG(VD2_IF0_GEN_REG + 0x17b0));
--	} else
--		writel_bits_relaxed(VPP_VD1_POSTBLEND | VPP_VD1_PREBLEND, 0,
--				    priv->io_base + _REG(VPP_MISC));
--	spin_unlock_irqrestore(&priv->drm->event_lock, flags);
-+	meson_crtc_state = to_meson_crtc_state(crtc_state);
-+	meson_vpu_pipeline_plane_disable(&meson_crtc_state->pipe_st,
-+					 drm_plane_index(plane));
- }
- 
- static const struct drm_plane_helper_funcs meson_overlay_helper_funcs = {
-diff --git a/drivers/gpu/drm/meson/meson_plane.c b/drivers/gpu/drm/meson/meson_plane.c
-index e9f3ff3755fb..be4371ed8820 100644
---- a/drivers/gpu/drm/meson/meson_plane.c
-+++ b/drivers/gpu/drm/meson/meson_plane.c
-@@ -25,45 +25,10 @@
- #include <drm/drm_print.h>
- 
- #include "meson_plane.h"
-+#include "meson_crtc.h"
- #include "meson_registers.h"
- #include "meson_viu.h"
--#include "meson_osd_afbcd.h"
--
--/* OSD_SCI_WH_M1 */
--#define SCI_WH_M1_W(w)			FIELD_PREP(GENMASK(28, 16), w)
--#define SCI_WH_M1_H(h)			FIELD_PREP(GENMASK(12, 0), h)
--
--/* OSD_SCO_H_START_END */
--/* OSD_SCO_V_START_END */
--#define SCO_HV_START(start)		FIELD_PREP(GENMASK(27, 16), start)
--#define SCO_HV_END(end)			FIELD_PREP(GENMASK(11, 0), end)
--
--/* OSD_SC_CTRL0 */
--#define SC_CTRL0_PATH_EN		BIT(3)
--#define SC_CTRL0_SEL_OSD1		BIT(2)
--
--/* OSD_VSC_CTRL0 */
--#define VSC_BANK_LEN(value)		FIELD_PREP(GENMASK(2, 0), value)
--#define VSC_TOP_INI_RCV_NUM(value)	FIELD_PREP(GENMASK(6, 3), value)
--#define VSC_TOP_RPT_L0_NUM(value)	FIELD_PREP(GENMASK(9, 8), value)
--#define VSC_BOT_INI_RCV_NUM(value)	FIELD_PREP(GENMASK(14, 11), value)
--#define VSC_BOT_RPT_L0_NUM(value)	FIELD_PREP(GENMASK(17, 16), value)
--#define VSC_PROG_INTERLACE		BIT(23)
--#define VSC_VERTICAL_SCALER_EN		BIT(24)
--
--/* OSD_VSC_INI_PHASE */
--#define VSC_INI_PHASE_BOT(bottom)	FIELD_PREP(GENMASK(31, 16), bottom)
--#define VSC_INI_PHASE_TOP(top)		FIELD_PREP(GENMASK(15, 0), top)
--
--/* OSD_HSC_CTRL0 */
--#define HSC_BANK_LENGTH(value)		FIELD_PREP(GENMASK(2, 0), value)
--#define HSC_INI_RCV_NUM0(value)		FIELD_PREP(GENMASK(6, 3), value)
--#define HSC_RPT_P0_NUM0(value)		FIELD_PREP(GENMASK(9, 8), value)
--#define HSC_HORIZ_SCALER_EN		BIT(22)
--
--/* VPP_OSD_VSC_PHASE_STEP */
--/* VPP_OSD_HSC_PHASE_STEP */
--#define SC_PHASE_STEP(value)		FIELD_PREP(GENMASK(27, 0), value)
-+#include "meson_pipeline.h"
- 
- struct meson_plane {
- 	struct drm_plane base;
-@@ -75,6 +40,12 @@ struct meson_plane {
- 
- #define FRAC_16_16(mult, div)    (((mult) << 16) / (div))
- 
-+#define MESON_MOD_AFBC_VALID_BITS (AFBC_FORMAT_MOD_BLOCK_SIZE_16x16 |   \
-+				   AFBC_FORMAT_MOD_BLOCK_SIZE_32x8 |    \
-+				   AFBC_FORMAT_MOD_YTR |                \
-+				   AFBC_FORMAT_MOD_SPARSE |             \
-+				   AFBC_FORMAT_MOD_SPLIT)
-+
- static int meson_plane_atomic_check(struct drm_plane *plane,
- 				    struct drm_atomic_commit *state)
- {
-@@ -82,8 +53,11 @@ static int meson_plane_atomic_check(struct drm_plane *plane,
- 										 plane);
- 	struct meson_plane *meson_plane = to_meson_plane(plane);
- 	struct drm_framebuffer *fb = new_plane_state->fb;
--	struct drm_gem_dma_object *gem;
- 	struct drm_crtc_state *crtc_state;
-+	struct meson_crtc_state *meson_crtc_state;
-+	struct meson_vpu_pipeline_state *pipe_st;
-+	struct meson_vpu_plane_info *info;
-+	struct drm_gem_dma_object *gem;
- 	u32 alignment = 8;
- 	int ret;
- 
-@@ -95,6 +69,38 @@ static int meson_plane_atomic_check(struct drm_plane *plane,
- 	if (IS_ERR(crtc_state))
- 		return PTR_ERR(crtc_state);
- 
-+	meson_crtc_state = to_meson_crtc_state(crtc_state);
-+	pipe_st = &meson_crtc_state->pipe_st;
-+	info = &pipe_st->plane_info[drm_plane_index(plane)];
-+	info->fb = new_plane_state->fb;
-+	info->enable = !!new_plane_state->fb;
-+	if (new_plane_state->fb) {
-+		info->fb_w = new_plane_state->fb->width;
-+		info->fb_h = new_plane_state->fb->height;
-+	}
-+	info->dst_x = new_plane_state->crtc_x;
-+	info->dst_y = new_plane_state->crtc_y;
-+	info->dst_w = new_plane_state->crtc_w;
-+	info->dst_h = new_plane_state->crtc_h;
-+	info->src_x = new_plane_state->src_x >> 16;
-+	info->src_y = new_plane_state->src_y >> 16;
-+	info->src_w = new_plane_state->src_w >> 16;
-+	info->src_h = new_plane_state->src_h >> 16;
-+	info->mode_width = crtc_state->mode.hdisplay;
-+	info->mode_height = crtc_state->mode.vdisplay;
-+	info->global_alpha = new_plane_state->alpha >> 8;
-+	info->pixel_blend = new_plane_state->pixel_blend_mode;
-+	info->zorder = new_plane_state->zpos;
-+
-+	if (new_plane_state->fb) {
-+		gem = drm_fb_dma_get_gem_obj(new_plane_state->fb, 0);
-+		if (!gem)
-+			return -EINVAL;
-+		info->phy_addr = gem->dma_addr;
-+		info->enable = true;
-+		pipe_st->plane_mask |= BIT(drm_plane_index(plane));
-+	}
-+
- 	if (meson_plane->index &&
- 	    crtc_state->adjusted_mode.flags & DRM_MODE_FLAG_INTERLACE)
- 		return -EINVAL;
-@@ -133,359 +139,44 @@ static int meson_plane_atomic_check(struct drm_plane *plane,
- 	return 0;
- }
- 
--#define MESON_MOD_AFBC_VALID_BITS (AFBC_FORMAT_MOD_BLOCK_SIZE_16x16 |	\
--				   AFBC_FORMAT_MOD_BLOCK_SIZE_32x8 |	\
--				   AFBC_FORMAT_MOD_YTR |		\
--				   AFBC_FORMAT_MOD_SPARSE |		\
--				   AFBC_FORMAT_MOD_SPLIT)
--
--/* Takes a fixed 16.16 number and converts it to integer. */
--static inline int64_t fixed16_to_int(int64_t value)
--{
--	return value >> 16;
--}
--
--static u32 meson_g12a_afbcd_line_stride(struct meson_drm *priv)
--{
--	u32 line_stride = 0;
--
--	switch (priv->afbcd.format) {
--	case DRM_FORMAT_RGB565:
--		line_stride = ((priv->viu.osd[0].width << 4) + 127) >> 7;
--		break;
--	case DRM_FORMAT_RGB888:
--	case DRM_FORMAT_XRGB8888:
--	case DRM_FORMAT_ARGB8888:
--	case DRM_FORMAT_XBGR8888:
--	case DRM_FORMAT_ABGR8888:
--		line_stride = ((priv->viu.osd[0].width << 5) + 127) >> 7;
--		break;
--	}
--
--	return ((line_stride + 1) >> 1) << 1;
--}
--
--static void meson_plane_setup_scaler(struct meson_drm *priv,
--				     struct drm_plane_state *new_state,
--				     struct drm_rect *dest)
--{
--	int vsc_ini_rcv_num, vsc_ini_rpt_p0_num;
--	int vsc_bot_rcv_num, vsc_bot_rpt_p0_num;
--	int hsc_ini_rcv_num, hsc_ini_rpt_p0_num;
--	int hf_phase_step, vf_phase_step;
--	int src_w, src_h, dst_w, dst_h;
--	int bot_ini_phase;
--	int hf_bank_len;
--	int vf_bank_len;
--
--	/* Default scaler parameters */
--	vsc_bot_rcv_num = 0;
--	vsc_bot_rpt_p0_num = 0;
--	hf_bank_len = 4;
--	vf_bank_len = 4;
--
--	if (new_state->crtc->mode.flags & DRM_MODE_FLAG_INTERLACE) {
--		vsc_bot_rcv_num = 6;
--		vsc_bot_rpt_p0_num = 2;
--	}
--
--	hsc_ini_rcv_num = hf_bank_len;
--	vsc_ini_rcv_num = vf_bank_len;
--	hsc_ini_rpt_p0_num = (hf_bank_len / 2) - 1;
--	vsc_ini_rpt_p0_num = (vf_bank_len / 2) - 1;
--
--	src_w = fixed16_to_int(new_state->src_w);
--	src_h = fixed16_to_int(new_state->src_h);
--	dst_w = new_state->crtc_w;
--	dst_h = new_state->crtc_h;
--
--	/*
--	 * When the output is interlaced, the OSD must switch between
--	 * each field using the INTERLACE_SEL_ODD (0) of VIU_OSD1_BLK0_CFG_W0
--	 * at each vsync.
--	 * But the vertical scaler can provide such funtionnality if
--	 * is configured for 2:1 scaling with interlace options enabled.
--	 */
--	if (new_state->crtc->mode.flags & DRM_MODE_FLAG_INTERLACE) {
--		dest->y1 /= 2;
--		dest->y2 /= 2;
--		dst_h /= 2;
--	}
--
--	hf_phase_step = ((src_w << 18) / dst_w) << 6;
--	vf_phase_step = (src_h << 20) / dst_h;
--
--	if (new_state->crtc->mode.flags & DRM_MODE_FLAG_INTERLACE)
--		bot_ini_phase = ((vf_phase_step / 2) >> 4);
--	else
--		bot_ini_phase = 0;
--
--	vf_phase_step = (vf_phase_step << 4);
--
--	/* In interlaced mode, scaler is always active */
--	if (src_h != dst_h || src_w != dst_w) {
--		priv->viu.osd_sc_i_wh_m1 = SCI_WH_M1_W(src_w - 1) |
--					   SCI_WH_M1_H(src_h - 1);
--		priv->viu.osd_sc_o_h_start_end = SCO_HV_START(dest->x1) |
--						 SCO_HV_END(dest->x2 - 1);
--		priv->viu.osd_sc_o_v_start_end = SCO_HV_START(dest->y1) |
--						 SCO_HV_END(dest->y2 - 1);
--		/* Enable OSD Scaler */
--		priv->viu.osd_sc_ctrl0 = SC_CTRL0_PATH_EN | SC_CTRL0_SEL_OSD1;
--	} else {
--		priv->viu.osd_sc_i_wh_m1 = 0;
--		priv->viu.osd_sc_o_h_start_end = 0;
--		priv->viu.osd_sc_o_v_start_end = 0;
--		priv->viu.osd_sc_ctrl0 = 0;
--	}
--
--	/* In interlaced mode, vertical scaler is always active */
--	if (src_h != dst_h) {
--		priv->viu.osd_sc_v_ctrl0 =
--					VSC_BANK_LEN(vf_bank_len) |
--					VSC_TOP_INI_RCV_NUM(vsc_ini_rcv_num) |
--					VSC_TOP_RPT_L0_NUM(vsc_ini_rpt_p0_num) |
--					VSC_VERTICAL_SCALER_EN;
--
--		if (new_state->crtc->mode.flags & DRM_MODE_FLAG_INTERLACE)
--			priv->viu.osd_sc_v_ctrl0 |=
--					VSC_BOT_INI_RCV_NUM(vsc_bot_rcv_num) |
--					VSC_BOT_RPT_L0_NUM(vsc_bot_rpt_p0_num) |
--					VSC_PROG_INTERLACE;
--
--		priv->viu.osd_sc_v_phase_step = SC_PHASE_STEP(vf_phase_step);
--		priv->viu.osd_sc_v_ini_phase = VSC_INI_PHASE_BOT(bot_ini_phase);
--	} else {
--		priv->viu.osd_sc_v_ctrl0 = 0;
--		priv->viu.osd_sc_v_phase_step = 0;
--		priv->viu.osd_sc_v_ini_phase = 0;
--	}
--
--	/* Horizontal scaler is only used if width does not match */
--	if (src_w != dst_w) {
--		priv->viu.osd_sc_h_ctrl0 =
--					HSC_BANK_LENGTH(hf_bank_len) |
--					HSC_INI_RCV_NUM0(hsc_ini_rcv_num) |
--					HSC_RPT_P0_NUM0(hsc_ini_rpt_p0_num) |
--					HSC_HORIZ_SCALER_EN;
--		priv->viu.osd_sc_h_phase_step = SC_PHASE_STEP(hf_phase_step);
--		priv->viu.osd_sc_h_ini_phase = 0;
--	} else {
--		priv->viu.osd_sc_h_ctrl0 = 0;
--		priv->viu.osd_sc_h_phase_step = 0;
--		priv->viu.osd_sc_h_ini_phase = 0;
--	}
--}
--
- static void meson_plane_atomic_update(struct drm_plane *plane,
- 				      struct drm_atomic_commit *state)
- {
--	struct meson_plane *meson_plane = to_meson_plane(plane);
--	struct drm_plane_state *new_state = drm_atomic_get_new_plane_state(state,
--									   plane);
--	struct drm_rect dest = drm_plane_state_dest(new_state);
--	struct meson_drm *priv = meson_plane->priv;
--	struct drm_framebuffer *fb = new_state->fb;
--	struct drm_gem_dma_object *gem;
--	unsigned long flags;
--	unsigned int index = meson_plane->index;
--	struct meson_osd_state *osd = &priv->viu.osd[index];
--	bool afbcd = false;
--
--	/*
--	 * Update Coordinates
--	 * Update Formats
--	 * Update Buffer
--	 * Enable Plane
--	 */
--	spin_lock_irqsave(&priv->drm->event_lock, flags);
-+	struct drm_plane_state *new_state;
-+	struct drm_crtc_state *crtc_state;
-+	struct meson_crtc_state *meson_crtc_state;
- 
--	if (index && !new_state->visible) {
--		osd->enabled = false;
--		spin_unlock_irqrestore(&priv->drm->event_lock, flags);
-+	new_state = drm_atomic_get_new_plane_state(state, plane);
-+	if (!new_state || !new_state->crtc)
+@@ -132,88 +162,33 @@ static void meson_crtc_atomic_enable(struct drm_crtc *crtc,
  		return;
--	}
+ 	}
  
--	if (index) {
--		dest = new_state->dst;
--	} else {
--		/* Only OSD1 has an AFBC decoder in this pipeline. */
--		if ((meson_vpu_is_compatible(priv, VPU_COMPATIBLE_GXM) ||
--		     meson_vpu_is_compatible(priv, VPU_COMPATIBLE_G12A)) &&
--		    drm_is_afbc(fb->modifier))
--			afbcd = true;
--		priv->viu.osd1_afbcd = afbcd;
--	}
+-	/* Enable VPP Postblend */
+-	writel(crtc_state->mode.hdisplay,
+-	       priv->io_base + _REG(VPP_POSTBLEND_H_SIZE));
 -
--	/* Enable OSD and BLK0. */
--	osd->ctrl_stat = OSD_ENABLE | OSD_BLK0_ENABLE |
--		((index ? DIV_ROUND_CLOSEST(new_state->alpha * 256, 0xffff) :
--		  0x100) << OSD_GLOBAL_ALPHA_SHIFT);
+-	/* VD1 Preblend vertical start/end */
+-	writel(FIELD_PREP(GENMASK(11, 0), 2303),
+-			priv->io_base + _REG(VPP_PREBLEND_VD1_V_START_END));
 -
--	osd->ctrl_stat2 = readl(priv->io_base +
--					  _REG(index ? VIU_OSD2_CTRL_STAT2 : VIU_OSD1_CTRL_STAT2));
+-	writel_bits_relaxed(VPP_POSTBLEND_ENABLE, VPP_POSTBLEND_ENABLE,
+-			    priv->io_base + _REG(VPP_MISC));
 -
--	/* Set up BLK0 to point to the right canvas */
--	osd->blk0_cfg[0] = priv->canvas_id_osd[index] << OSD_CANVAS_SEL;
+ 	drm_crtc_vblank_on(crtc);
+ }
+ 
+-static void meson_crtc_flush_osd(struct meson_drm *priv, unsigned int index)
++static void meson_crtc_pipeline_commit(struct drm_crtc *crtc,
++				       struct drm_atomic_commit *state)
+ {
+-	struct meson_osd_state *osd = &priv->viu.osd[index];
+-	u32 ctrl_stat = index ? VIU_OSD2_CTRL_STAT : VIU_OSD1_CTRL_STAT;
+-	u32 ctrl_stat2 = index ? VIU_OSD2_CTRL_STAT2 : VIU_OSD1_CTRL_STAT2;
+-	u32 blk0_cfg = index ? VIU_OSD2_BLK0_CFG_W0 : VIU_OSD1_BLK0_CFG_W0;
+-	u32 blk0_cfg4 = index ? VIU_OSD2_BLK0_CFG_W4 : VIU_OSD1_BLK0_CFG_W4;
+-	unsigned int i;
 -
--	if (afbcd) {
--		if (meson_vpu_is_compatible(priv, VPU_COMPATIBLE_G12A)) {
--			/* This is the internal decoding memory address */
--			priv->viu.osd1_blk1_cfg4 = MESON_G12A_AFBCD_OUT_ADDR;
--			osd->blk0_cfg[0] |= OSD_ENDIANNESS_BE;
--			osd->ctrl_stat2 |= OSD_PENDING_STAT_CLEAN;
--			osd->ctrl_stat |= VIU_OSD1_CFG_SYN_EN;
+-	if (!osd->enabled) {
+-		writel_bits_relaxed(OSD_ENABLE | OSD_BLK0_ENABLE, 0,
+-				    priv->io_base + _REG(ctrl_stat));
+-		if (index) {
+-			writel_bits_relaxed(OSD_BLEND_POSTBLD_SRC_MASK, 0,
+-					    priv->io_base + _REG(OSD2_BLEND_SRC_CTRL));
+-			writel_bits_relaxed(VIU_OSD_BLEND_DIN_EN(8), 0,
+-					    priv->io_base + _REG(VIU_OSD_BLEND_CTRL));
 -		}
--
--		if (meson_vpu_is_compatible(priv, VPU_COMPATIBLE_GXM)) {
--			osd->blk0_cfg[0] |= OSD_ENDIANNESS_LE;
--			osd->ctrl_stat2 |= OSD_DPATH_MALI_AFBCD;
--		}
--	} else {
--		osd->blk0_cfg[0] |= OSD_ENDIANNESS_LE;
--
--		if (meson_vpu_is_compatible(priv, VPU_COMPATIBLE_GXM))
--			osd->ctrl_stat2 &= ~OSD_DPATH_MALI_AFBCD;
--	}
--
--	/* On GXBB, Use the old non-HDR RGB2YUV converter */
--	if (meson_vpu_is_compatible(priv, VPU_COMPATIBLE_GXBB))
--		osd->blk0_cfg[0] |= OSD_OUTPUT_COLOR_RGB;
--
--	if (afbcd &&
--	    meson_vpu_is_compatible(priv, VPU_COMPATIBLE_G12A)) {
--		osd->blk0_cfg[0] |= OSD_MALI_SRC_EN |
--			priv->afbcd.ops->fmt_to_blk_mode(fb->modifier,
--							  fb->format->format);
--	} else {
--		switch (fb->format->format) {
--		case DRM_FORMAT_XRGB8888:
--		case DRM_FORMAT_ARGB8888:
--			osd->blk0_cfg[0] |= OSD_BLK_MODE_32 |
--						OSD_COLOR_MATRIX_32_ARGB;
--			break;
--		case DRM_FORMAT_XBGR8888:
--		case DRM_FORMAT_ABGR8888:
--			osd->blk0_cfg[0] |= OSD_BLK_MODE_32 |
--						OSD_COLOR_MATRIX_32_ABGR;
--			break;
--		case DRM_FORMAT_RGB888:
--			osd->blk0_cfg[0] |= OSD_BLK_MODE_24 |
--						OSD_COLOR_MATRIX_24_RGB;
--			break;
--		case DRM_FORMAT_RGB565:
--			osd->blk0_cfg[0] |= OSD_BLK_MODE_16 |
--						OSD_COLOR_MATRIX_16_RGB565;
--			break;
--		}
--	}
--
--	if (!fb->format->has_alpha ||
--	    new_state->pixel_blend_mode == DRM_MODE_BLEND_PIXEL_NONE)
--		/* Ignore the pixel's alpha */
--		osd->ctrl_stat2 |= OSD_REPLACE_EN;
--	else
--		/* Use the pixel's alpha */
--		osd->ctrl_stat2 &= ~OSD_REPLACE_EN;
--
--	if (index) {
--		/* The RGB-to-YUV CSC requires straight RGB components. */
--		osd->alpha_div = fb->format->has_alpha &&
--			new_state->pixel_blend_mode == DRM_MODE_BLEND_PREMULTI;
+-		return;
 -	}
 -
 -	if (!index)
--		meson_plane_setup_scaler(priv, new_state, &dest);
--
--	/*
--	 * The format of these registers is (x2 << 16 | x1),
--	 * where x2 is exclusive.
--	 * e.g. +30x1920 would be (1919 << 16) | 30
--	 */
--	osd->blk0_cfg[1] =
--				((fixed16_to_int(new_state->src.x2) - 1) << 16) |
--				fixed16_to_int(new_state->src.x1);
--	osd->blk0_cfg[2] =
--				((fixed16_to_int(new_state->src.y2) - 1) << 16) |
--				fixed16_to_int(new_state->src.y1);
--	osd->blk0_cfg[3] = ((dest.x2 - 1) << 16) | dest.x1;
--	osd->blk0_cfg[4] = ((dest.y2 - 1) << 16) | dest.y1;
--
--	if (meson_vpu_is_compatible(priv, VPU_COMPATIBLE_G12A)) {
--		int dst_w = new_state->crtc_w;
--		int dst_h = new_state->crtc_h;
--
--		if (index) {
--			dst_w = drm_rect_width(&dest);
--			dst_h = drm_rect_height(&dest);
--		} else if (new_state->crtc->mode.flags & DRM_MODE_FLAG_INTERLACE) {
--			dst_h /= 2;
--		}
--
--		osd->blend_size = dst_h << 16 | dst_w;
--	}
--
--	/* Update Canvas with buffer address */
--	gem = drm_fb_dma_get_gem_obj(fb, 0);
--
--	osd->addr = gem->dma_addr + fb->offsets[0];
--	osd->stride = fb->pitches[0];
--	osd->height = fb->height;
--	osd->width = fb->width;
--
--	if (afbcd) {
--		priv->afbcd.modifier = fb->modifier;
--		priv->afbcd.format = fb->format->format;
--		priv->afbcd.aligned_height = fb_to_afbc_fb(fb)->aligned_height;
--
--		/* Calculate decoder write stride */
--		if (meson_vpu_is_compatible(priv, VPU_COMPATIBLE_G12A))
--			priv->viu.osd1_blk2_cfg4 =
--				meson_g12a_afbcd_line_stride(priv);
--	}
--
--	if (!index && !meson_plane->enabled) {
--		/* Reset OSD1 before enabling it on GXL+ SoCs */
--		if (meson_vpu_is_compatible(priv, VPU_COMPATIBLE_GXM) ||
--		    meson_vpu_is_compatible(priv, VPU_COMPATIBLE_GXL))
--			meson_viu_osd1_reset(priv);
--
--		meson_plane->enabled = true;
--	}
--
--	osd->enabled = true;
-+	crtc_state = drm_atomic_get_new_crtc_state(state, new_state->crtc);
-+	if (!crtc_state)
+-		writel_relaxed(osd->ctrl_stat, priv->io_base + _REG(ctrl_stat));
+-	writel_relaxed(osd->ctrl_stat2, priv->io_base + _REG(ctrl_stat2));
+-	for (i = 0; i < 4; i++)
+-		writel_relaxed(osd->blk0_cfg[i],
+-			       priv->io_base + _REG(blk0_cfg + i));
++	struct drm_crtc_state *new_crtc_state;
++	struct drm_crtc_state *old_crtc_state;
++	struct meson_crtc_state *new_state;
++	struct meson_crtc_state *old_state;
++	struct meson_crtc *meson_crtc = to_meson_crtc(crtc);
++	struct meson_drm *priv = meson_crtc->priv;
+ 
+-	writel_relaxed(osd->blk0_cfg[4], priv->io_base + _REG(blk0_cfg4));
++	new_crtc_state = drm_atomic_get_new_crtc_state(state, crtc);
++	old_crtc_state = drm_atomic_get_old_crtc_state(state, crtc);
++	if (!new_crtc_state || !old_crtc_state)
 +		return;
  
--	spin_unlock_irqrestore(&priv->drm->event_lock, flags);
-+	meson_crtc_state = to_meson_crtc_state(crtc_state);
-+	meson_vpu_pipeline_plane_update(&meson_crtc_state->pipe_st,
-+					drm_plane_index(plane));
- }
- 
- static void meson_plane_atomic_disable(struct drm_plane *plane,
- 				       struct drm_atomic_commit *state)
- {
--	struct meson_plane *meson_plane = to_meson_plane(plane);
--	struct meson_drm *priv = meson_plane->priv;
--	unsigned long flags;
--
--	spin_lock_irqsave(&priv->drm->event_lock, flags);
--	meson_plane->enabled = false;
--	priv->viu.osd[meson_plane->index].enabled = false;
--	priv->viu.osd[meson_plane->index].commit = false;
--	spin_unlock_irqrestore(&priv->drm->event_lock, flags);
-+	struct drm_plane_state *old_state;
-+	struct drm_crtc_state *crtc_state;
-+	struct meson_crtc_state *meson_crtc_state;
- 
--	if (meson_plane->index)
-+	old_state = drm_atomic_get_old_plane_state(state, plane);
-+	if (!old_state || !old_state->crtc)
+-	if (!index)
++	new_state = to_meson_crtc_state(new_crtc_state);
++	if (new_state->pipe_st.committed)
  		return;
  
--	if (priv->afbcd.ops) {
--		priv->afbcd.ops->reset(priv);
--		priv->afbcd.ops->disable(priv);
--	}
-+	crtc_state = drm_atomic_get_new_crtc_state(state, old_state->crtc);
-+	if (!crtc_state)
-+		return;
- 
--	/* Disable OSD1 */
--	if (meson_vpu_is_compatible(priv, VPU_COMPATIBLE_G12A))
--		writel_bits_relaxed(VIU_OSD1_POSTBLD_SRC_OSD1, 0,
--				    priv->io_base + _REG(OSD1_BLEND_SRC_CTRL));
--	else
--		writel_bits_relaxed(VPP_OSD1_POSTBLEND, 0,
--				    priv->io_base + _REG(VPP_MISC));
-+	meson_crtc_state = to_meson_crtc_state(crtc_state);
-+	meson_vpu_pipeline_plane_disable(&meson_crtc_state->pipe_st,
-+					 drm_plane_index(plane));
+-	meson_canvas_config(priv->canvas, priv->canvas_id_osd[index],
+-			    osd->addr, osd->stride, osd->height,
+-			    MESON_CANVAS_WRAP_NONE,
+-			    MESON_CANVAS_BLKMODE_LINEAR, 0);
+-
+-	writel_bits_relaxed(OSD_MALI_ALPHA_DIV_EN,
+-			    osd->alpha_div ? OSD_MALI_ALPHA_DIV_EN : 0,
+-			    priv->io_base + _REG(VIU_OSD2_MALI_UNPACK_CTRL));
+-	writel_relaxed(osd->blk0_cfg[3],
+-		       priv->io_base + _REG(VIU_OSD_BLEND_DIN3_SCOPE_H));
+-	writel_relaxed(osd->blk0_cfg[4],
+-		       priv->io_base + _REG(VIU_OSD_BLEND_DIN3_SCOPE_V));
+-	/*
+-	 * DIN0 and DIN3 feed DOUT0 and DOUT1 directly. The BLEND1-to-BLEND2
+-	 * route stays configured but is outside both bypass paths. DIN3 and
+-	 * VPP scopes stay in CRTC coordinates; BLEND1_SIZE is the clipped
+-	 * OSD2 raster size without the CRTC offset.
+-	 */
+-	writel_relaxed(osd->blend_size,
+-		       priv->io_base + _REG(VIU_OSD_BLEND_BLEND1_SIZE));
+-	writel_relaxed((osd->blk0_cfg[3] << 16) | (osd->blk0_cfg[3] >> 16),
+-		       priv->io_base + _REG(VPP_OSD2_BLD_H_SCOPE));
+-	writel_relaxed((osd->blk0_cfg[4] << 16) | (osd->blk0_cfg[4] >> 16),
+-		       priv->io_base + _REG(VPP_OSD2_BLD_V_SCOPE));
+-	writel_bits_relaxed(VIU_OSD_BLEND_REORDER(3, 0xf) |
+-			    VIU_OSD_BLEND_DIN_EN(8),
+-			    VIU_OSD_BLEND_REORDER(3, 2) |
+-			    VIU_OSD_BLEND_DIN_EN(8),
+-			    priv->io_base + _REG(VIU_OSD_BLEND_CTRL));
+-	writel_relaxed(osd->ctrl_stat, priv->io_base + _REG(ctrl_stat));
+-	/* DIN3 bypasses the OSD blender, so VPP receives straight alpha. */
+-	writel_bits_relaxed(OSD_BLEND_POSTBLD_SRC_MASK |
+-			    OSD_BLEND_POSTBLD_PREMULT_EN,
+-			    OSD_BLEND_POSTBLD_SRC_OSD2,
+-			    priv->io_base + _REG(OSD2_BLEND_SRC_CTRL));
++	old_state = to_meson_crtc_state(old_crtc_state);
++	meson_vpu_pipeline_atomic_commit(
++		&priv->pipelines[drm_crtc_index(crtc)],
++		&old_state->pipe_st, &new_state->pipe_st);
++	new_state->pipe_st.committed = true;
  }
  
- static const struct drm_plane_helper_funcs meson_plane_helper_funcs = {
-@@ -499,6 +190,7 @@ static bool meson_plane_format_mod_supported(struct drm_plane *plane,
- {
- 	struct meson_plane *meson_plane = to_meson_plane(plane);
- 	struct meson_drm *priv = meson_plane->priv;
-+	struct meson_vpu_pipeline *pipe;
- 	int i;
+ static void meson_crtc_send_pending_event(struct drm_crtc *crtc)
+@@ -228,8 +203,8 @@ static void meson_crtc_send_pending_event(struct drm_crtc *crtc)
+ 	meson_crtc->event = NULL;
+ }
  
- 	if (modifier == DRM_FORMAT_MOD_INVALID)
-@@ -526,10 +218,20 @@ static bool meson_plane_format_mod_supported(struct drm_plane *plane,
- 		return false;
+-static void meson_g12a_crtc_atomic_disable(struct drm_crtc *crtc,
+-					   struct drm_atomic_commit *state)
++static void meson_crtc_atomic_disable(struct drm_crtc *crtc,
++				      struct drm_atomic_commit *state)
+ {
+ 	struct meson_crtc *meson_crtc = to_meson_crtc(crtc);
+ 	struct meson_drm *priv = meson_crtc->priv;
+@@ -237,17 +212,10 @@ static void meson_g12a_crtc_atomic_disable(struct drm_crtc *crtc,
+ 
+ 	DRM_DEBUG_DRIVER("\n");
+ 
++	meson_crtc_pipeline_commit(crtc, state);
+ 	drm_crtc_vblank_off(crtc);
+ 
+ 	spin_lock_irqsave(&priv->drm->event_lock, flags);
+-	priv->viu.osd[0].enabled = false;
+-	priv->viu.osd[0].commit = false;
+-	priv->viu.osd[1].enabled = false;
+-	priv->viu.osd[1].commit = false;
+-	meson_crtc_flush_osd(priv, 1);
+-
+-	priv->viu.vd1_enabled = false;
+-	priv->viu.vd1_commit = false;
+ 	meson_crtc_send_pending_event(crtc);
+ 	spin_unlock_irqrestore(&priv->drm->event_lock, flags);
+ 
+@@ -260,40 +228,26 @@ static void meson_g12a_crtc_atomic_disable(struct drm_crtc *crtc,
+ 	}
+ }
+ 
+-static void meson_crtc_atomic_disable(struct drm_crtc *crtc,
+-				      struct drm_atomic_commit *state)
++static int meson_crtc_atomic_check(struct drm_crtc *crtc,
++				   struct drm_atomic_commit *state)
+ {
+-	struct meson_crtc *meson_crtc = to_meson_crtc(crtc);
+-	struct meson_drm *priv = meson_crtc->priv;
+-	unsigned long flags;
+-
+-	DRM_DEBUG_DRIVER("\n");
+-
+-	drm_crtc_vblank_off(crtc);
++	struct drm_crtc_state *crtc_state;
++	struct meson_crtc_state *meson_crtc_state;
++	struct meson_vpu_pipeline_state *pipe_st;
+ 
+-	spin_lock_irqsave(&priv->drm->event_lock, flags);
+-	priv->viu.osd[0].enabled = false;
+-	priv->viu.osd[0].commit = false;
+-	priv->viu.osd[1].enabled = false;
+-	priv->viu.osd[1].commit = false;
+-
+-	priv->viu.vd1_enabled = false;
+-	priv->viu.vd1_commit = false;
+-
+-	/* Disable VPP Postblend */
+-	writel_bits_relaxed(VPP_OSD1_POSTBLEND | VPP_VD1_POSTBLEND |
+-			    VPP_VD1_PREBLEND | VPP_POSTBLEND_ENABLE, 0,
+-			    priv->io_base + _REG(VPP_MISC));
+-	meson_crtc_send_pending_event(crtc);
+-	spin_unlock_irqrestore(&priv->drm->event_lock, flags);
++	crtc_state = drm_atomic_get_new_crtc_state(state, crtc);
++	if (!crtc_state)
++		return -EINVAL;
+ 
+-	if (crtc->state->event && !crtc->state->active) {
+-		spin_lock_irq(&crtc->dev->event_lock);
+-		drm_crtc_send_vblank_event(crtc, crtc->state->event);
+-		spin_unlock_irq(&crtc->dev->event_lock);
++	meson_crtc_state = to_meson_crtc_state(crtc_state);
++	pipe_st = &meson_crtc_state->pipe_st;
+ 
+-		crtc->state->event = NULL;
++	if (!crtc_state->enable) {
++		pipe_st->block_mask = 0;
++		return 0;
+ 	}
++
++	return meson_vpu_pipeline_atomic_check(pipe_st->pipeline, pipe_st, state);
+ }
+ 
+ static void meson_crtc_atomic_flush(struct drm_crtc *crtc,
+@@ -307,101 +261,22 @@ static void meson_crtc_atomic_flush(struct drm_crtc *crtc,
+ 		WARN_ON(drm_crtc_vblank_get(crtc) != 0);
+ 
+ 	spin_lock_irqsave(&priv->drm->event_lock, flags);
+-	priv->viu.osd[0].commit = priv->viu.osd[0].enabled;
+-	if (priv->osd2_plane &&
+-	    drm_atomic_get_new_plane_state(state, priv->osd2_plane))
+-		priv->viu.osd[1].commit = true;
+-	priv->viu.vd1_commit = priv->viu.vd1_enabled;
+ 	if (crtc->state->event) {
+ 		meson_crtc->event = crtc->state->event;
+ 		crtc->state->event = NULL;
+ 	}
+ 	spin_unlock_irqrestore(&priv->drm->event_lock, flags);
++
++	meson_crtc_pipeline_commit(crtc, state);
+ }
+ 
+ static const struct drm_crtc_helper_funcs meson_crtc_helper_funcs = {
++	.atomic_check   = meson_crtc_atomic_check,
+ 	.atomic_flush	= meson_crtc_atomic_flush,
+ 	.atomic_enable	= meson_crtc_atomic_enable,
+ 	.atomic_disable	= meson_crtc_atomic_disable,
+ };
+ 
+-static const struct drm_crtc_helper_funcs meson_g12a_crtc_helper_funcs = {
+-	.atomic_flush	= meson_crtc_atomic_flush,
+-	.atomic_enable	= meson_g12a_crtc_atomic_enable,
+-	.atomic_disable	= meson_g12a_crtc_atomic_disable,
+-};
+-
+-static void meson_crtc_enable_osd1(struct meson_drm *priv)
+-{
+-	writel_bits_relaxed(VPP_OSD1_POSTBLEND, VPP_OSD1_POSTBLEND,
+-			    priv->io_base + _REG(VPP_MISC));
+-}
+-
+-static void meson_crtc_g12a_enable_osd1_afbc(struct meson_drm *priv)
+-{
+-	writel_relaxed(priv->viu.osd1_blk2_cfg4,
+-		       priv->io_base + _REG(VIU_OSD1_BLK2_CFG_W4));
+-
+-	writel_bits_relaxed(OSD_MEM_LINEAR_ADDR, OSD_MEM_LINEAR_ADDR,
+-			    priv->io_base + _REG(VIU_OSD1_CTRL_STAT));
+-
+-	writel_relaxed(priv->viu.osd1_blk1_cfg4,
+-		       priv->io_base + _REG(VIU_OSD1_BLK1_CFG_W4));
+-
+-	meson_viu_g12a_enable_osd1_afbc(priv);
+-
+-	writel_bits_relaxed(OSD_MEM_LINEAR_ADDR, OSD_MEM_LINEAR_ADDR,
+-			    priv->io_base + _REG(VIU_OSD1_CTRL_STAT));
+-
+-	writel_bits_relaxed(OSD_MALI_SRC_EN, OSD_MALI_SRC_EN,
+-			    priv->io_base + _REG(VIU_OSD1_BLK0_CFG_W0));
+-}
+-
+-static void meson_g12a_crtc_enable_osd1(struct meson_drm *priv)
+-{
+-	writel_relaxed(priv->viu.osd[0].blk0_cfg[3],
+-		       priv->io_base +
+-		       _REG(VIU_OSD_BLEND_DIN0_SCOPE_H));
+-	writel_relaxed(priv->viu.osd[0].blk0_cfg[4],
+-		       priv->io_base +
+-		       _REG(VIU_OSD_BLEND_DIN0_SCOPE_V));
+-	writel_relaxed(priv->viu.osd[0].blend_size,
+-		       priv->io_base +
+-		       _REG(VIU_OSD_BLEND_BLEND0_SIZE));
+-	writel_relaxed(priv->viu.osd[1].enabled ? priv->viu.osd[1].blend_size :
+-		       priv->viu.osd[0].blend_size,
+-		       priv->io_base +
+-		       _REG(VIU_OSD_BLEND_BLEND1_SIZE));
+-	writel_bits_relaxed(3 << 8, 3 << 8,
+-			    priv->io_base + _REG(OSD1_BLEND_SRC_CTRL));
+-}
+-
+-static void meson_crtc_enable_vd1(struct meson_drm *priv)
+-{
+-	writel_bits_relaxed(VPP_VD1_PREBLEND | VPP_VD1_POSTBLEND |
+-			    VPP_COLOR_MNG_ENABLE,
+-			    VPP_VD1_PREBLEND | VPP_VD1_POSTBLEND |
+-			    VPP_COLOR_MNG_ENABLE,
+-			    priv->io_base + _REG(VPP_MISC));
+-
+-	writel_bits_relaxed(VIU_CTRL0_AFBC_TO_VD1,
+-			    priv->viu.vd1_afbc ? VIU_CTRL0_AFBC_TO_VD1 : 0,
+-			    priv->io_base + _REG(VIU_MISC_CTRL0));
+-}
+-
+-static void meson_g12a_crtc_enable_vd1(struct meson_drm *priv)
+-{
+-	writel_relaxed(VD_BLEND_PREBLD_SRC_VD1 |
+-		       VD_BLEND_PREBLD_PREMULT_EN |
+-		       VD_BLEND_POSTBLD_SRC_VD1 |
+-		       VD_BLEND_POSTBLD_PREMULT_EN,
+-		       priv->io_base + _REG(VD1_BLEND_SRC_CTRL));
+-
+-	writel_relaxed(priv->viu.vd1_afbc ?
+-		       (VD1_AXI_SEL_AFBC | AFBC_VD1_SEL) : 0,
+-		       priv->io_base + _REG(VD1_AFBCD0_MISC_CTRL));
+-}
+-
+ void meson_crtc_irq(struct meson_drm *priv)
+ {
+ 	struct meson_crtc *meson_crtc = to_meson_crtc(priv->crtc);
+@@ -411,340 +286,6 @@ void meson_crtc_irq(struct meson_drm *priv)
+ 
+ 	spin_lock_irqsave(&priv->drm->event_lock, flags);
+ 
+-	if (meson_vpu_is_compatible(priv, VPU_COMPATIBLE_G12A) &&
+-	    priv->viu.osd[1].commit) {
+-		meson_crtc_flush_osd(priv, 1);
+-		priv->viu.osd[1].commit = false;
+-	}
+-
+-	/* Update the OSD registers */
+-	if (priv->viu.osd[0].enabled && priv->viu.osd[0].commit) {
+-		meson_crtc_flush_osd(priv, 0);
+-
+-		if (priv->viu.osd1_afbcd) {
+-			if (meson_crtc->enable_osd1_afbc)
+-				meson_crtc->enable_osd1_afbc(priv);
+-		} else {
+-			if (meson_crtc->disable_osd1_afbc)
+-				meson_crtc->disable_osd1_afbc(priv);
+-			if (priv->afbcd.ops) {
+-				priv->afbcd.ops->reset(priv);
+-				priv->afbcd.ops->disable(priv);
+-			}
+-			meson_crtc->vsync_forced = false;
+-		}
+-
+-		writel_relaxed(priv->viu.osd_sc_ctrl0,
+-				priv->io_base + _REG(VPP_OSD_SC_CTRL0));
+-		writel_relaxed(priv->viu.osd_sc_i_wh_m1,
+-				priv->io_base + _REG(VPP_OSD_SCI_WH_M1));
+-		writel_relaxed(priv->viu.osd_sc_o_h_start_end,
+-				priv->io_base + _REG(VPP_OSD_SCO_H_START_END));
+-		writel_relaxed(priv->viu.osd_sc_o_v_start_end,
+-				priv->io_base + _REG(VPP_OSD_SCO_V_START_END));
+-		writel_relaxed(priv->viu.osd_sc_v_ini_phase,
+-				priv->io_base + _REG(VPP_OSD_VSC_INI_PHASE));
+-		writel_relaxed(priv->viu.osd_sc_v_phase_step,
+-				priv->io_base + _REG(VPP_OSD_VSC_PHASE_STEP));
+-		writel_relaxed(priv->viu.osd_sc_h_ini_phase,
+-				priv->io_base + _REG(VPP_OSD_HSC_INI_PHASE));
+-		writel_relaxed(priv->viu.osd_sc_h_phase_step,
+-				priv->io_base + _REG(VPP_OSD_HSC_PHASE_STEP));
+-		writel_relaxed(priv->viu.osd_sc_h_ctrl0,
+-				priv->io_base + _REG(VPP_OSD_HSC_CTRL0));
+-		writel_relaxed(priv->viu.osd_sc_v_ctrl0,
+-				priv->io_base + _REG(VPP_OSD_VSC_CTRL0));
+-
+-		if (!priv->viu.osd1_afbcd)
+-			meson_canvas_config(priv->canvas, priv->canvas_id_osd[0],
+-					    priv->viu.osd[0].addr,
+-					    priv->viu.osd[0].stride,
+-					    priv->viu.osd[0].height,
+-					    MESON_CANVAS_WRAP_NONE,
+-					    MESON_CANVAS_BLKMODE_LINEAR, 0);
+-
+-		/* Enable OSD1 */
+-		if (meson_crtc->enable_osd1)
+-			meson_crtc->enable_osd1(priv);
+-
+-		if (priv->viu.osd1_afbcd) {
+-			priv->afbcd.ops->reset(priv);
+-			priv->afbcd.ops->setup(priv);
+-			priv->afbcd.ops->enable(priv);
+-			meson_crtc->vsync_forced = true;
+-		}
+-	}
+-	priv->viu.osd[0].commit = false;
+-
+-	/* Update the VD1 registers */
+-	if (priv->viu.vd1_enabled && priv->viu.vd1_commit) {
+-
+-		if (priv->viu.vd1_afbc) {
+-			writel_relaxed(priv->viu.vd1_afbc_head_addr,
+-				       priv->io_base +
+-				       _REG(AFBC_HEAD_BADDR));
+-			writel_relaxed(priv->viu.vd1_afbc_body_addr,
+-				       priv->io_base +
+-				       _REG(AFBC_BODY_BADDR));
+-			writel_relaxed(priv->viu.vd1_afbc_en,
+-				       priv->io_base +
+-				       _REG(AFBC_ENABLE));
+-			writel_relaxed(priv->viu.vd1_afbc_mode,
+-				       priv->io_base +
+-				       _REG(AFBC_MODE));
+-			writel_relaxed(priv->viu.vd1_afbc_size_in,
+-				       priv->io_base +
+-				       _REG(AFBC_SIZE_IN));
+-			writel_relaxed(priv->viu.vd1_afbc_dec_def_color,
+-				       priv->io_base +
+-				       _REG(AFBC_DEC_DEF_COLOR));
+-			writel_relaxed(priv->viu.vd1_afbc_conv_ctrl,
+-				       priv->io_base +
+-				       _REG(AFBC_CONV_CTRL));
+-			writel_relaxed(priv->viu.vd1_afbc_size_out,
+-				       priv->io_base +
+-				       _REG(AFBC_SIZE_OUT));
+-			writel_relaxed(priv->viu.vd1_afbc_vd_cfmt_ctrl,
+-				       priv->io_base +
+-				       _REG(AFBC_VD_CFMT_CTRL));
+-			writel_relaxed(priv->viu.vd1_afbc_vd_cfmt_w,
+-				       priv->io_base +
+-				       _REG(AFBC_VD_CFMT_W));
+-			writel_relaxed(priv->viu.vd1_afbc_mif_hor_scope,
+-				       priv->io_base +
+-				       _REG(AFBC_MIF_HOR_SCOPE));
+-			writel_relaxed(priv->viu.vd1_afbc_mif_ver_scope,
+-				       priv->io_base +
+-				       _REG(AFBC_MIF_VER_SCOPE));
+-			writel_relaxed(priv->viu.vd1_afbc_pixel_hor_scope,
+-				       priv->io_base+
+-				       _REG(AFBC_PIXEL_HOR_SCOPE));
+-			writel_relaxed(priv->viu.vd1_afbc_pixel_ver_scope,
+-				       priv->io_base +
+-				       _REG(AFBC_PIXEL_VER_SCOPE));
+-			writel_relaxed(priv->viu.vd1_afbc_vd_cfmt_h,
+-				       priv->io_base +
+-				       _REG(AFBC_VD_CFMT_H));
+-		} else {
+-			switch (priv->viu.vd1_planes) {
+-			case 3:
+-				meson_canvas_config(priv->canvas,
+-						    priv->canvas_id_vd1_2,
+-						    priv->viu.vd1_addr2,
+-						    priv->viu.vd1_stride2,
+-						    priv->viu.vd1_height2,
+-						    MESON_CANVAS_WRAP_NONE,
+-						    MESON_CANVAS_BLKMODE_LINEAR,
+-						    MESON_CANVAS_ENDIAN_SWAP64);
+-				fallthrough;
+-			case 2:
+-				meson_canvas_config(priv->canvas,
+-						    priv->canvas_id_vd1_1,
+-						    priv->viu.vd1_addr1,
+-						    priv->viu.vd1_stride1,
+-						    priv->viu.vd1_height1,
+-						    MESON_CANVAS_WRAP_NONE,
+-						    MESON_CANVAS_BLKMODE_LINEAR,
+-						    MESON_CANVAS_ENDIAN_SWAP64);
+-				fallthrough;
+-			case 1:
+-				meson_canvas_config(priv->canvas,
+-						    priv->canvas_id_vd1_0,
+-						    priv->viu.vd1_addr0,
+-						    priv->viu.vd1_stride0,
+-						    priv->viu.vd1_height0,
+-						    MESON_CANVAS_WRAP_NONE,
+-						    MESON_CANVAS_BLKMODE_LINEAR,
+-						    MESON_CANVAS_ENDIAN_SWAP64);
+-			}
+-
+-			writel_relaxed(0, priv->io_base + _REG(AFBC_ENABLE));
+-		}
+-
+-		writel_relaxed(priv->viu.vd1_if0_gen_reg,
+-				priv->io_base + meson_crtc->viu_offset +
+-				_REG(VD1_IF0_GEN_REG));
+-		writel_relaxed(priv->viu.vd1_if0_gen_reg,
+-				priv->io_base + meson_crtc->viu_offset +
+-				_REG(VD2_IF0_GEN_REG));
+-		writel_relaxed(priv->viu.vd1_if0_gen_reg2,
+-				priv->io_base + meson_crtc->viu_offset +
+-				_REG(VD1_IF0_GEN_REG2));
+-		writel_relaxed(priv->viu.viu_vd1_fmt_ctrl,
+-				priv->io_base + meson_crtc->viu_offset +
+-				_REG(VIU_VD1_FMT_CTRL));
+-		writel_relaxed(priv->viu.viu_vd1_fmt_ctrl,
+-				priv->io_base + meson_crtc->viu_offset +
+-				_REG(VIU_VD2_FMT_CTRL));
+-		writel_relaxed(priv->viu.viu_vd1_fmt_w,
+-				priv->io_base + meson_crtc->viu_offset +
+-				_REG(VIU_VD1_FMT_W));
+-		writel_relaxed(priv->viu.viu_vd1_fmt_w,
+-				priv->io_base + meson_crtc->viu_offset +
+-				_REG(VIU_VD2_FMT_W));
+-		writel_relaxed(priv->viu.vd1_if0_canvas0,
+-				priv->io_base + meson_crtc->viu_offset +
+-				_REG(VD1_IF0_CANVAS0));
+-		writel_relaxed(priv->viu.vd1_if0_canvas0,
+-				priv->io_base + meson_crtc->viu_offset +
+-				_REG(VD1_IF0_CANVAS1));
+-		writel_relaxed(priv->viu.vd1_if0_canvas0,
+-				priv->io_base + meson_crtc->viu_offset +
+-				_REG(VD2_IF0_CANVAS0));
+-		writel_relaxed(priv->viu.vd1_if0_canvas0,
+-				priv->io_base + meson_crtc->viu_offset +
+-				_REG(VD2_IF0_CANVAS1));
+-		writel_relaxed(priv->viu.vd1_if0_luma_x0,
+-				priv->io_base + meson_crtc->viu_offset +
+-				_REG(VD1_IF0_LUMA_X0));
+-		writel_relaxed(priv->viu.vd1_if0_luma_x0,
+-				priv->io_base + meson_crtc->viu_offset +
+-				_REG(VD1_IF0_LUMA_X1));
+-		writel_relaxed(priv->viu.vd1_if0_luma_x0,
+-				priv->io_base + meson_crtc->viu_offset +
+-				_REG(VD2_IF0_LUMA_X0));
+-		writel_relaxed(priv->viu.vd1_if0_luma_x0,
+-				priv->io_base + meson_crtc->viu_offset +
+-				_REG(VD2_IF0_LUMA_X1));
+-		writel_relaxed(priv->viu.vd1_if0_luma_y0,
+-				priv->io_base + meson_crtc->viu_offset +
+-				_REG(VD1_IF0_LUMA_Y0));
+-		writel_relaxed(priv->viu.vd1_if0_luma_y0,
+-				priv->io_base + meson_crtc->viu_offset +
+-				_REG(VD1_IF0_LUMA_Y1));
+-		writel_relaxed(priv->viu.vd1_if0_luma_y0,
+-				priv->io_base + meson_crtc->viu_offset +
+-				_REG(VD2_IF0_LUMA_Y0));
+-		writel_relaxed(priv->viu.vd1_if0_luma_y0,
+-				priv->io_base + meson_crtc->viu_offset +
+-				_REG(VD2_IF0_LUMA_Y1));
+-		writel_relaxed(priv->viu.vd1_if0_chroma_x0,
+-				priv->io_base + meson_crtc->viu_offset +
+-				_REG(VD1_IF0_CHROMA_X0));
+-		writel_relaxed(priv->viu.vd1_if0_chroma_x0,
+-				priv->io_base + meson_crtc->viu_offset +
+-				_REG(VD1_IF0_CHROMA_X1));
+-		writel_relaxed(priv->viu.vd1_if0_chroma_x0,
+-				priv->io_base + meson_crtc->viu_offset +
+-				_REG(VD2_IF0_CHROMA_X0));
+-		writel_relaxed(priv->viu.vd1_if0_chroma_x0,
+-				priv->io_base + meson_crtc->viu_offset +
+-				_REG(VD2_IF0_CHROMA_X1));
+-		writel_relaxed(priv->viu.vd1_if0_chroma_y0,
+-				priv->io_base + meson_crtc->viu_offset +
+-				_REG(VD1_IF0_CHROMA_Y0));
+-		writel_relaxed(priv->viu.vd1_if0_chroma_y0,
+-				priv->io_base + meson_crtc->viu_offset +
+-				_REG(VD1_IF0_CHROMA_Y1));
+-		writel_relaxed(priv->viu.vd1_if0_chroma_y0,
+-				priv->io_base + meson_crtc->viu_offset +
+-				_REG(VD2_IF0_CHROMA_Y0));
+-		writel_relaxed(priv->viu.vd1_if0_chroma_y0,
+-				priv->io_base + meson_crtc->viu_offset +
+-				_REG(VD2_IF0_CHROMA_Y1));
+-		writel_relaxed(priv->viu.vd1_if0_repeat_loop,
+-				priv->io_base + meson_crtc->viu_offset +
+-				_REG(VD1_IF0_RPT_LOOP));
+-		writel_relaxed(priv->viu.vd1_if0_repeat_loop,
+-				priv->io_base + meson_crtc->viu_offset +
+-				_REG(VD2_IF0_RPT_LOOP));
+-		writel_relaxed(priv->viu.vd1_if0_luma0_rpt_pat,
+-				priv->io_base + meson_crtc->viu_offset +
+-				_REG(VD1_IF0_LUMA0_RPT_PAT));
+-		writel_relaxed(priv->viu.vd1_if0_luma0_rpt_pat,
+-				priv->io_base + meson_crtc->viu_offset +
+-				_REG(VD2_IF0_LUMA0_RPT_PAT));
+-		writel_relaxed(priv->viu.vd1_if0_luma0_rpt_pat,
+-				priv->io_base + meson_crtc->viu_offset +
+-				_REG(VD1_IF0_LUMA1_RPT_PAT));
+-		writel_relaxed(priv->viu.vd1_if0_luma0_rpt_pat,
+-				priv->io_base + meson_crtc->viu_offset +
+-				_REG(VD2_IF0_LUMA1_RPT_PAT));
+-		writel_relaxed(priv->viu.vd1_if0_chroma0_rpt_pat,
+-				priv->io_base + meson_crtc->viu_offset +
+-				_REG(VD1_IF0_CHROMA0_RPT_PAT));
+-		writel_relaxed(priv->viu.vd1_if0_chroma0_rpt_pat,
+-				priv->io_base + meson_crtc->viu_offset +
+-				_REG(VD2_IF0_CHROMA0_RPT_PAT));
+-		writel_relaxed(priv->viu.vd1_if0_chroma0_rpt_pat,
+-				priv->io_base + meson_crtc->viu_offset +
+-				_REG(VD1_IF0_CHROMA1_RPT_PAT));
+-		writel_relaxed(priv->viu.vd1_if0_chroma0_rpt_pat,
+-				priv->io_base + meson_crtc->viu_offset +
+-				_REG(VD2_IF0_CHROMA1_RPT_PAT));
+-		writel_relaxed(0, priv->io_base + meson_crtc->viu_offset +
+-				_REG(VD1_IF0_LUMA_PSEL));
+-		writel_relaxed(0, priv->io_base + meson_crtc->viu_offset +
+-				_REG(VD1_IF0_CHROMA_PSEL));
+-		writel_relaxed(0, priv->io_base + meson_crtc->viu_offset +
+-				_REG(VD2_IF0_LUMA_PSEL));
+-		writel_relaxed(0, priv->io_base + meson_crtc->viu_offset +
+-				_REG(VD2_IF0_CHROMA_PSEL));
+-		writel_relaxed(priv->viu.vd1_range_map_y,
+-				priv->io_base + meson_crtc->viu_offset +
+-				_REG(VD1_IF0_RANGE_MAP_Y));
+-		writel_relaxed(priv->viu.vd1_range_map_cb,
+-				priv->io_base + meson_crtc->viu_offset +
+-				_REG(VD1_IF0_RANGE_MAP_CB));
+-		writel_relaxed(priv->viu.vd1_range_map_cr,
+-				priv->io_base + meson_crtc->viu_offset +
+-				_REG(VD1_IF0_RANGE_MAP_CR));
+-		writel_relaxed(VPP_VSC_BANK_LENGTH(4) |
+-			       VPP_HSC_BANK_LENGTH(4) |
+-			       VPP_SC_VD_EN_ENABLE |
+-			       VPP_SC_TOP_EN_ENABLE |
+-			       VPP_SC_HSC_EN_ENABLE |
+-			       VPP_SC_VSC_EN_ENABLE,
+-				priv->io_base + _REG(VPP_SC_MISC));
+-		writel_relaxed(priv->viu.vpp_pic_in_height,
+-				priv->io_base + _REG(VPP_PIC_IN_HEIGHT));
+-		writel_relaxed(priv->viu.vpp_postblend_vd1_h_start_end,
+-			priv->io_base + _REG(VPP_POSTBLEND_VD1_H_START_END));
+-		writel_relaxed(priv->viu.vpp_blend_vd2_h_start_end,
+-			priv->io_base + _REG(VPP_BLEND_VD2_H_START_END));
+-		writel_relaxed(priv->viu.vpp_postblend_vd1_v_start_end,
+-			priv->io_base + _REG(VPP_POSTBLEND_VD1_V_START_END));
+-		writel_relaxed(priv->viu.vpp_blend_vd2_v_start_end,
+-			priv->io_base + _REG(VPP_BLEND_VD2_V_START_END));
+-		writel_relaxed(priv->viu.vpp_hsc_region12_startp,
+-				priv->io_base + _REG(VPP_HSC_REGION12_STARTP));
+-		writel_relaxed(priv->viu.vpp_hsc_region34_startp,
+-				priv->io_base + _REG(VPP_HSC_REGION34_STARTP));
+-		writel_relaxed(priv->viu.vpp_hsc_region4_endp,
+-				priv->io_base + _REG(VPP_HSC_REGION4_ENDP));
+-		writel_relaxed(priv->viu.vpp_hsc_start_phase_step,
+-				priv->io_base + _REG(VPP_HSC_START_PHASE_STEP));
+-		writel_relaxed(priv->viu.vpp_hsc_region1_phase_slope,
+-			priv->io_base + _REG(VPP_HSC_REGION1_PHASE_SLOPE));
+-		writel_relaxed(priv->viu.vpp_hsc_region3_phase_slope,
+-			priv->io_base + _REG(VPP_HSC_REGION3_PHASE_SLOPE));
+-		writel_relaxed(priv->viu.vpp_line_in_length,
+-				priv->io_base + _REG(VPP_LINE_IN_LENGTH));
+-		writel_relaxed(priv->viu.vpp_preblend_h_size,
+-				priv->io_base + _REG(VPP_PREBLEND_H_SIZE));
+-		writel_relaxed(priv->viu.vpp_vsc_region12_startp,
+-				priv->io_base + _REG(VPP_VSC_REGION12_STARTP));
+-		writel_relaxed(priv->viu.vpp_vsc_region34_startp,
+-				priv->io_base + _REG(VPP_VSC_REGION34_STARTP));
+-		writel_relaxed(priv->viu.vpp_vsc_region4_endp,
+-				priv->io_base + _REG(VPP_VSC_REGION4_ENDP));
+-		writel_relaxed(priv->viu.vpp_vsc_start_phase_step,
+-				priv->io_base + _REG(VPP_VSC_START_PHASE_STEP));
+-		writel_relaxed(priv->viu.vpp_vsc_ini_phase,
+-				priv->io_base + _REG(VPP_VSC_INI_PHASE));
+-		writel_relaxed(priv->viu.vpp_vsc_phase_ctrl,
+-				priv->io_base + _REG(VPP_VSC_PHASE_CTRL));
+-		writel_relaxed(priv->viu.vpp_hsc_phase_ctrl,
+-				priv->io_base + _REG(VPP_HSC_PHASE_CTRL));
+-		writel_relaxed(0x42, priv->io_base + _REG(VPP_SCALE_COEF_IDX));
+-
+-		/* Enable VD1 */
+-		if (meson_crtc->enable_vd1)
+-			meson_crtc->enable_vd1(priv);
+-
+-	}
+-	priv->viu.vd1_commit = false;
+-
+ 	vsync_disabled = READ_ONCE(meson_crtc->vsync_disabled);
+ 	/* Complete only the event associated with the updates just applied. */
+ 	if (!vsync_disabled) {
+@@ -771,6 +312,9 @@ int meson_crtc_create(struct meson_drm *priv)
+ {
+ 	struct meson_crtc *meson_crtc;
+ 	struct drm_crtc *crtc;
++	struct meson_vpu_pipeline *pipe;
++	const struct meson_vpu_data *vpu_data;
++	int crtc_index;
+ 	int ret;
+ 
+ 	meson_crtc = devm_kzalloc_obj(priv->drm->dev, *meson_crtc);
+@@ -787,28 +331,36 @@ int meson_crtc_create(struct meson_drm *priv)
+ 		return ret;
  	}
  
--	if (priv->afbcd.ops && priv->afbcd.ops->supported_fmt)
--		return priv->afbcd.ops->supported_fmt(modifier, format);
-+	if (!priv->num_pipelines)
-+		return false;
-+
-+	for (i = 0; i < priv->num_pipelines; i++) {
-+		if (!(plane->possible_crtcs & BIT(i)))
-+			continue;
-+
-+		pipe = &priv->pipelines[i];
-+
-+		if (meson_vpu_pipeline_format_mod_supported(pipe,
-+							    format, modifier))
-+			return true;
-+	}
+-	if (meson_vpu_is_compatible(priv, VPU_COMPATIBLE_G12A)) {
+-		meson_crtc->enable_osd1 = meson_g12a_crtc_enable_osd1;
+-		meson_crtc->enable_vd1 = meson_g12a_crtc_enable_vd1;
+-		meson_crtc->viu_offset = MESON_G12A_VIU_OFFSET;
+-		meson_crtc->enable_osd1_afbc =
+-					meson_crtc_g12a_enable_osd1_afbc;
+-		meson_crtc->disable_osd1_afbc =
+-					meson_viu_g12a_disable_osd1_afbc;
+-		drm_crtc_helper_add(crtc, &meson_g12a_crtc_helper_funcs);
+-	} else {
+-		meson_crtc->enable_osd1 = meson_crtc_enable_osd1;
+-		meson_crtc->enable_vd1 = meson_crtc_enable_vd1;
+-		if (meson_vpu_is_compatible(priv, VPU_COMPATIBLE_GXM)) {
+-			meson_crtc->enable_osd1_afbc =
+-					meson_viu_gxm_enable_osd1_afbc;
+-			meson_crtc->disable_osd1_afbc =
+-					meson_viu_gxm_disable_osd1_afbc;
+-		}
+-		drm_crtc_helper_add(crtc, &meson_crtc_helper_funcs);
+-	}
++	drm_crtc_helper_add(crtc, &meson_crtc_helper_funcs);
  
--	DRM_DEBUG_KMS("AFBC Unsupported\n");
- 	return false;
+ 	priv->crtc = crtc;
++	crtc_index = drm_crtc_index(crtc);
++	pipe = &priv->pipelines[crtc_index];
++	vpu_data = priv->match_data->vpu_data;
++	ret = meson_vpu_pipeline_init(priv->drm->dev, pipe,
++			     &vpu_data->pipelines[crtc_index], vpu_data);
++	if (ret)
++		return ret;
++
++	pipe->crtc = crtc;
++	pipe->canvas = priv->canvas;
++
++	pipe->rdma_handle = meson_rdma_channel_register(priv);
++	if (IS_ERR(pipe->rdma_handle)) {
++		ret = PTR_ERR(pipe->rdma_handle);
++		pipe->rdma_handle = NULL;
++		goto err_pipeline;
++	}
++
++	ret = meson_vpu_pipeline_init_block(pipe);
++	if (ret)
++		goto err_pipeline;
+ 
+ 	return 0;
++
++err_pipeline:
++	meson_vpu_pipeline_destroy(pipe);
++	drm_crtc_cleanup(crtc);
++
++	return ret;
+ }
+diff --git a/drivers/gpu/drm/meson/meson_crtc.h b/drivers/gpu/drm/meson/meson_crtc.h
+index 8e3998cabf14..e7cc524c3a06 100644
+--- a/drivers/gpu/drm/meson/meson_crtc.h
++++ b/drivers/gpu/drm/meson/meson_crtc.h
+@@ -12,6 +12,18 @@
+ #define __MESON_CRTC_H
+ 
+ #include "meson_drv.h"
++#include "meson_pipeline.h"
++
++struct meson_crtc_state {
++	struct drm_crtc_state base;
++	struct meson_vpu_pipeline_state pipe_st;
++};
++
++static inline struct meson_crtc_state *
++to_meson_crtc_state(struct drm_crtc_state *state)
++{
++	return container_of(state, struct meson_crtc_state, base);
++}
+ 
+ int meson_crtc_create(struct meson_drm *priv);
+ 
+diff --git a/drivers/gpu/drm/meson/meson_drv.c b/drivers/gpu/drm/meson/meson_drv.c
+index d6742e857644..9310e03e2f61 100644
+--- a/drivers/gpu/drm/meson/meson_drv.c
++++ b/drivers/gpu/drm/meson/meson_drv.c
+@@ -34,7 +34,6 @@
+ #include "meson_drv.h"
+ #include "meson_overlay.h"
+ #include "meson_plane.h"
+-#include "meson_osd_afbcd.h"
+ #include "meson_registers.h"
+ #include "meson_encoder_cvbs.h"
+ #include "meson_encoder_hdmi.h"
+@@ -42,6 +41,7 @@
+ #include "meson_viu.h"
+ #include "meson_vpp.h"
+ #include "meson_rdma.h"
++#include "meson_block.h"
+ 
+ #define DRIVER_NAME "meson"
+ #define DRIVER_DESC "Amlogic Meson DRM driver"
+@@ -305,7 +305,15 @@ static int meson_drv_bind_master(struct device *dev, bool has_components)
+ 	priv->drm = drm;
+ 	priv->dev = dev;
+ 	priv->compat = match->compat;
+-	priv->afbcd.ops = match->afbcd_ops;
++	priv->match_data = match;
++
++	priv->pipelines = devm_kzalloc_objs(dev, *priv->pipelines,
++					    match->vpu_data->num_pipelines);
++	if (!priv->pipelines) {
++		ret = -ENOMEM;
++		goto free_drm;
++	}
++	priv->num_pipelines = match->vpu_data->num_pipelines;
+ 
+ 	regs = devm_platform_ioremap_resource_byname(pdev, "vpu");
+ 	if (IS_ERR(regs)) {
+@@ -341,29 +349,15 @@ static int meson_drv_bind_master(struct device *dev, bool has_components)
+ 		goto free_drm;
+ 	}
+ 
+-	ret = meson_canvas_alloc(priv->canvas, &priv->canvas_id_osd[0]);
+-	if (ret)
+-		goto free_drm;
+-	if (meson_vpu_is_compatible(priv, VPU_COMPATIBLE_G12A)) {
+-		ret = meson_canvas_alloc(priv->canvas, &priv->canvas_id_osd[1]);
+-		if (ret)
+-			goto free_canvas_osd1;
+-	}
+-	ret = meson_canvas_alloc(priv->canvas, &priv->canvas_id_vd1_0);
+-	if (ret)
+-		goto free_canvas_osd2;
+-	ret = meson_canvas_alloc(priv->canvas, &priv->canvas_id_vd1_1);
+-	if (ret)
+-		goto free_canvas_vd1_0;
+-	ret = meson_canvas_alloc(priv->canvas, &priv->canvas_id_vd1_2);
+-	if (ret)
+-		goto free_canvas_vd1_1;
+-
+ 	priv->vsync_irq = platform_get_irq(pdev, 0);
+ 
+ 	ret = drm_vblank_init(drm, 1);
+ 	if (ret)
+-		goto free_canvas_vd1_2;
++		goto free_drm;
++
++	ret = meson_rdma_manager_init(priv);
++	if (ret)
++		goto free_drm;
+ 
+ 	/* Assign limits per soc revision/package */
+ 	for (i = 0 ; i < ARRAY_SIZE(meson_drm_soc_attrs) ; ++i) {
+@@ -379,11 +373,11 @@ static int meson_drv_bind_master(struct device *dev, bool has_components)
+ 	 */
+ 	ret = aperture_remove_all_conflicting_devices(meson_driver.name);
+ 	if (ret)
+-		goto free_canvas_vd1_2;
++		goto free_drm;
+ 
+ 	ret = drmm_mode_config_init(drm);
+ 	if (ret)
+-		goto free_canvas_vd1_2;
++		goto free_drm;
+ 	drm->mode_config.max_width = 3840;
+ 	drm->mode_config.max_height = 2160;
+ 	drm->mode_config.funcs = &meson_mode_config_funcs;
+@@ -395,17 +389,12 @@ static int meson_drv_bind_master(struct device *dev, bool has_components)
+ 	meson_venc_init(priv);
+ 	meson_vpp_init(priv);
+ 	meson_viu_init(priv);
+-	if (priv->afbcd.ops) {
+-		ret = priv->afbcd.ops->init(priv);
+-		if (ret)
+-			goto free_canvas_vd1_2;
+-	}
+ 
+ 	/* Encoder Initialization */
+ 
+ 	ret = meson_encoder_cvbs_probe(priv);
+ 	if (ret)
+-		goto exit_afbcd;
++		goto free_drm;
+ 
+ 	if (has_components) {
+ 		ret = component_bind_all(dev, drm);
+@@ -413,40 +402,40 @@ static int meson_drv_bind_master(struct device *dev, bool has_components)
+ 			dev_err(drm->dev, "Couldn't bind all components\n");
+ 			/* Do not try to unbind */
+ 			has_components = false;
+-			goto exit_afbcd;
++			goto free_drm;
+ 		}
+ 	}
+ 
+ 	ret = meson_encoder_hdmi_probe(priv);
+ 	if (ret)
+-		goto exit_afbcd;
++		goto free_drm;
+ 
+ 	if (meson_vpu_is_compatible(priv, VPU_COMPATIBLE_G12A)) {
+ 		ret = meson_encoder_dsi_probe(priv);
+ 		if (ret)
+-			goto exit_afbcd;
++			goto free_drm;
+ 	}
+ 
+ 	ret = meson_plane_create(priv, 0);
+ 	if (ret)
+-		goto exit_afbcd;
++		goto free_drm;
+ 
+ 	ret = meson_overlay_create(priv);
+ 	if (ret)
+-		goto exit_afbcd;
++		goto free_drm;
+ 	if (meson_vpu_is_compatible(priv, VPU_COMPATIBLE_G12A)) {
+ 		ret = meson_plane_create(priv, 1);
+ 		if (ret)
+-			goto exit_afbcd;
++			goto free_drm;
+ 	}
+ 
+ 	ret = meson_crtc_create(priv);
+ 	if (ret)
+-		goto exit_afbcd;
++		goto free_drm;
+ 
+ 	ret = request_irq(priv->vsync_irq, meson_irq, 0, drm->driver->name, drm);
+ 	if (ret)
+-		goto exit_afbcd;
++		goto free_drm;
+ 
+ 	ret = drm_mode_config_create_initial_state(drm);
+ 	if (ret)
+@@ -466,20 +455,6 @@ static int meson_drv_bind_master(struct device *dev, bool has_components)
+ 
+ uninstall_irq:
+ 	free_irq(priv->vsync_irq, drm);
+-exit_afbcd:
+-	if (priv->afbcd.ops)
+-		priv->afbcd.ops->exit(priv);
+-free_canvas_vd1_2:
+-	meson_canvas_free(priv->canvas, priv->canvas_id_vd1_2);
+-free_canvas_vd1_1:
+-	meson_canvas_free(priv->canvas, priv->canvas_id_vd1_1);
+-free_canvas_vd1_0:
+-	meson_canvas_free(priv->canvas, priv->canvas_id_vd1_0);
+-free_canvas_osd2:
+-	if (meson_vpu_is_compatible(priv, VPU_COMPATIBLE_G12A))
+-		meson_canvas_free(priv->canvas, priv->canvas_id_osd[1]);
+-free_canvas_osd1:
+-	meson_canvas_free(priv->canvas, priv->canvas_id_osd[0]);
+ free_drm:
+ 	drm_dev_put(drm);
+ 
+@@ -507,16 +482,6 @@ static void meson_drv_unbind(struct device *dev)
+ 	drm_kms_helper_poll_fini(drm);
+ 	drm_atomic_helper_shutdown(drm);
+ 	free_irq(priv->vsync_irq, drm);
+-
+-	if (priv->canvas) {
+-		meson_canvas_free(priv->canvas, priv->canvas_id_osd[0]);
+-		if (meson_vpu_is_compatible(priv, VPU_COMPATIBLE_G12A))
+-			meson_canvas_free(priv->canvas, priv->canvas_id_osd[1]);
+-		meson_canvas_free(priv->canvas, priv->canvas_id_vd1_0);
+-		meson_canvas_free(priv->canvas, priv->canvas_id_vd1_1);
+-		meson_canvas_free(priv->canvas, priv->canvas_id_vd1_2);
+-	}
+-
+ 	drm_dev_put(drm);
+ 
+ 	meson_encoder_dsi_remove(priv);
+@@ -525,8 +490,6 @@ static void meson_drv_unbind(struct device *dev)
+ 
+ 	component_unbind_all(dev, drm);
+ 
+-	if (priv->afbcd.ops)
+-		priv->afbcd.ops->exit(priv);
  }
  
+ static const struct component_master_ops meson_drv_master_ops = {
+@@ -555,9 +518,6 @@ static int __maybe_unused meson_drv_pm_resume(struct device *dev)
+ 	meson_venc_init(priv);
+ 	meson_vpp_init(priv);
+ 	meson_viu_init(priv);
+-	if (priv->afbcd.ops)
+-		priv->afbcd.ops->init(priv);
+-
+ 	return drm_mode_config_helper_resume(priv->drm);
+ }
+ 
+@@ -635,20 +595,22 @@ static void meson_drv_remove(struct platform_device *pdev)
+ 
+ static struct meson_drm_match_data meson_drm_gxbb_data = {
+ 	.compat = VPU_COMPATIBLE_GXBB,
++	.vpu_data = &gxbb_vpu_data,
+ };
+ 
+ static struct meson_drm_match_data meson_drm_gxl_data = {
+ 	.compat = VPU_COMPATIBLE_GXL,
++	.vpu_data = &gxbb_vpu_data,
+ };
+ 
+ static struct meson_drm_match_data meson_drm_gxm_data = {
+ 	.compat = VPU_COMPATIBLE_GXM,
+-	.afbcd_ops = &meson_afbcd_gxm_ops,
++	.vpu_data = &gxm_vpu_data,
+ };
+ 
+ static struct meson_drm_match_data meson_drm_g12a_data = {
+ 	.compat = VPU_COMPATIBLE_G12A,
+-	.afbcd_ops = &meson_afbcd_g12a_ops,
++	.vpu_data = &g12_vpu_data,
+ };
+ 
+ static const struct of_device_id dt_match[] = {
+diff --git a/drivers/gpu/drm/meson/meson_drv.h b/drivers/gpu/drm/meson/meson_drv.h
+index 5436d43d965b..bdf24f9d7fdd 100644
+--- a/drivers/gpu/drm/meson/meson_drv.h
++++ b/drivers/gpu/drm/meson/meson_drv.h
+@@ -15,8 +15,9 @@ struct drm_crtc;
+ struct drm_device;
+ struct drm_plane;
+ struct meson_drm;
+-struct meson_afbcd_ops;
+ struct meson_rdma_dev;
++struct meson_vpu_data;
++struct meson_vpu_pipeline;
+ 
+ enum vpu_compatible {
+ 	VPU_COMPATIBLE_GXBB = 0,
+@@ -34,7 +35,7 @@ enum {
+ 
+ struct meson_drm_match_data {
+ 	enum vpu_compatible compat;
+-	struct meson_afbcd_ops *afbcd_ops;
++	const struct meson_vpu_data *vpu_data;
+ };
+ 
+ struct meson_drm_soc_limits {
+@@ -72,16 +73,13 @@ struct meson_osd_state {
+ struct meson_drm {
+ 	struct device *dev;
+ 	enum vpu_compatible compat;
++	const struct meson_drm_match_data *match_data;
+ 	void __iomem *io_base;
+ 	struct regmap *hhi;
+ 	int vsync_irq;
+ 
+ 	struct meson_rdma_dev *rdma_dev;
+ 	struct meson_canvas *canvas;
+-	u8 canvas_id_osd[2];
+-	u8 canvas_id_vd1_0;
+-	u8 canvas_id_vd1_1;
+-	u8 canvas_id_vd1_2;
+ 
+ 	struct drm_device *drm;
+ 	struct drm_crtc *crtc;
+@@ -92,89 +90,10 @@ struct meson_drm {
+ 
+ 	const struct meson_drm_soc_limits *limits;
+ 
+-	/* Components Data */
+-	struct {
+-		struct meson_osd_state osd[2];
+-		bool osd1_interlace;
+-		bool osd1_afbcd;
+-		uint32_t osd1_blk1_cfg4;
+-		uint32_t osd1_blk2_cfg4;
+-		uint32_t osd_sc_ctrl0;
+-		uint32_t osd_sc_i_wh_m1;
+-		uint32_t osd_sc_o_h_start_end;
+-		uint32_t osd_sc_o_v_start_end;
+-		uint32_t osd_sc_v_ini_phase;
+-		uint32_t osd_sc_v_phase_step;
+-		uint32_t osd_sc_h_ini_phase;
+-		uint32_t osd_sc_h_phase_step;
+-		uint32_t osd_sc_h_ctrl0;
+-		uint32_t osd_sc_v_ctrl0;
+-
+-		bool vd1_enabled;
+-		bool vd1_commit;
+-		bool vd1_afbc;
+-		unsigned int vd1_planes;
+-		uint32_t vd1_if0_gen_reg;
+-		uint32_t vd1_if0_luma_x0;
+-		uint32_t vd1_if0_luma_y0;
+-		uint32_t vd1_if0_chroma_x0;
+-		uint32_t vd1_if0_chroma_y0;
+-		uint32_t vd1_if0_repeat_loop;
+-		uint32_t vd1_if0_luma0_rpt_pat;
+-		uint32_t vd1_if0_chroma0_rpt_pat;
+-		uint32_t vd1_range_map_y;
+-		uint32_t vd1_range_map_cb;
+-		uint32_t vd1_range_map_cr;
+-		uint32_t viu_vd1_fmt_w;
+-		uint32_t vd1_if0_canvas0;
+-		uint32_t vd1_if0_gen_reg2;
+-		uint32_t viu_vd1_fmt_ctrl;
+-		uint32_t vd1_addr0;
+-		uint32_t vd1_addr1;
+-		uint32_t vd1_addr2;
+-		uint32_t vd1_stride0;
+-		uint32_t vd1_stride1;
+-		uint32_t vd1_stride2;
+-		uint32_t vd1_height0;
+-		uint32_t vd1_height1;
+-		uint32_t vd1_height2;
+-		uint32_t vd1_afbc_mode;
+-		uint32_t vd1_afbc_en;
+-		uint32_t vd1_afbc_head_addr;
+-		uint32_t vd1_afbc_body_addr;
+-		uint32_t vd1_afbc_conv_ctrl;
+-		uint32_t vd1_afbc_dec_def_color;
+-		uint32_t vd1_afbc_vd_cfmt_ctrl;
+-		uint32_t vd1_afbc_vd_cfmt_w;
+-		uint32_t vd1_afbc_vd_cfmt_h;
+-		uint32_t vd1_afbc_mif_hor_scope;
+-		uint32_t vd1_afbc_mif_ver_scope;
+-		uint32_t vd1_afbc_size_out;
+-		uint32_t vd1_afbc_pixel_hor_scope;
+-		uint32_t vd1_afbc_pixel_ver_scope;
+-		uint32_t vd1_afbc_size_in;
+-		uint32_t vpp_pic_in_height;
+-		uint32_t vpp_postblend_vd1_h_start_end;
+-		uint32_t vpp_postblend_vd1_v_start_end;
+-		uint32_t vpp_hsc_region12_startp;
+-		uint32_t vpp_hsc_region34_startp;
+-		uint32_t vpp_hsc_region4_endp;
+-		uint32_t vpp_hsc_start_phase_step;
+-		uint32_t vpp_hsc_region1_phase_slope;
+-		uint32_t vpp_hsc_region3_phase_slope;
+-		uint32_t vpp_line_in_length;
+-		uint32_t vpp_preblend_h_size;
+-		uint32_t vpp_vsc_region12_startp;
+-		uint32_t vpp_vsc_region34_startp;
+-		uint32_t vpp_vsc_region4_endp;
+-		uint32_t vpp_vsc_start_phase_step;
+-		uint32_t vpp_vsc_ini_phase;
+-		uint32_t vpp_vsc_phase_ctrl;
+-		uint32_t vpp_hsc_phase_ctrl;
+-		uint32_t vpp_blend_vd2_h_start_end;
+-		uint32_t vpp_blend_vd2_v_start_end;
+-	} viu;
++	struct meson_vpu_pipeline *pipelines;
++	u32 num_pipelines;
+ 
++	/* Components Data */
+ 	struct {
+ 		unsigned int current_mode;
+ 		bool hdmi_repeat;
+@@ -187,13 +106,6 @@ struct meson_drm {
+ 		uint32_t *addr;
+ 		unsigned int offset;
+ 	} rdma;
+-
+-	struct {
+-		struct meson_afbcd_ops *ops;
+-		u64 modifier;
+-		u32 format;
+-		u32 aligned_height;
+-	} afbcd;
+ };
+ 
+ static inline int meson_vpu_is_compatible(struct meson_drm *priv,
+diff --git a/drivers/gpu/drm/meson/meson_viu.c b/drivers/gpu/drm/meson/meson_viu.c
+index 29562da3efa1..e4fe786d86ad 100644
+--- a/drivers/gpu/drm/meson/meson_viu.c
++++ b/drivers/gpu/drm/meson/meson_viu.c
+@@ -340,79 +340,6 @@ void meson_viu_osd1_reset(struct meson_drm *priv)
+ 	meson_viu_load_matrix(priv);
+ }
+ 
+-#define OSD1_MALI_ORDER_ABGR				\
+-	(FIELD_PREP(VIU_OSD1_MALI_AFBCD_A_REORDER,	\
+-		    VIU_OSD1_MALI_REORDER_A) |		\
+-	 FIELD_PREP(VIU_OSD1_MALI_AFBCD_B_REORDER,	\
+-		    VIU_OSD1_MALI_REORDER_B) |		\
+-	 FIELD_PREP(VIU_OSD1_MALI_AFBCD_G_REORDER,	\
+-		    VIU_OSD1_MALI_REORDER_G) |		\
+-	 FIELD_PREP(VIU_OSD1_MALI_AFBCD_R_REORDER,	\
+-		    VIU_OSD1_MALI_REORDER_R))
+-
+-#define OSD1_MALI_ORDER_ARGB				\
+-	(FIELD_PREP(VIU_OSD1_MALI_AFBCD_A_REORDER,	\
+-		    VIU_OSD1_MALI_REORDER_A) |		\
+-	 FIELD_PREP(VIU_OSD1_MALI_AFBCD_B_REORDER,	\
+-		    VIU_OSD1_MALI_REORDER_R) |		\
+-	 FIELD_PREP(VIU_OSD1_MALI_AFBCD_G_REORDER,	\
+-		    VIU_OSD1_MALI_REORDER_G) |		\
+-	 FIELD_PREP(VIU_OSD1_MALI_AFBCD_R_REORDER,	\
+-		    VIU_OSD1_MALI_REORDER_B))
+-
+-void meson_viu_g12a_enable_osd1_afbc(struct meson_drm *priv)
+-{
+-	u32 afbc_order = OSD1_MALI_ORDER_ARGB;
+-
+-	/* Enable Mali AFBC Unpack */
+-	writel_bits_relaxed(VIU_OSD1_MALI_UNPACK_EN,
+-			    VIU_OSD1_MALI_UNPACK_EN,
+-			    priv->io_base + _REG(VIU_OSD1_MALI_UNPACK_CTRL));
+-
+-	switch (priv->afbcd.format) {
+-	case DRM_FORMAT_XBGR8888:
+-	case DRM_FORMAT_ABGR8888:
+-		afbc_order = OSD1_MALI_ORDER_ABGR;
+-		break;
+-	}
+-
+-	/* Setup RGBA Reordering */
+-	writel_bits_relaxed(VIU_OSD1_MALI_AFBCD_A_REORDER |
+-			    VIU_OSD1_MALI_AFBCD_B_REORDER |
+-			    VIU_OSD1_MALI_AFBCD_G_REORDER |
+-			    VIU_OSD1_MALI_AFBCD_R_REORDER,
+-			    afbc_order,
+-			    priv->io_base + _REG(VIU_OSD1_MALI_UNPACK_CTRL));
+-
+-	/* Select AFBCD path for OSD1 */
+-	writel_bits_relaxed(OSD_PATH_OSD_AXI_SEL_OSD1_AFBCD,
+-			    OSD_PATH_OSD_AXI_SEL_OSD1_AFBCD,
+-			    priv->io_base + _REG(OSD_PATH_MISC_CTRL));
+-}
+-
+-void meson_viu_g12a_disable_osd1_afbc(struct meson_drm *priv)
+-{
+-	/* Disable AFBCD path for OSD1 */
+-	writel_bits_relaxed(OSD_PATH_OSD_AXI_SEL_OSD1_AFBCD, 0,
+-			    priv->io_base + _REG(OSD_PATH_MISC_CTRL));
+-
+-	/* Disable AFBCD unpack */
+-	writel_bits_relaxed(VIU_OSD1_MALI_UNPACK_EN, 0,
+-			    priv->io_base + _REG(VIU_OSD1_MALI_UNPACK_CTRL));
+-}
+-
+-void meson_viu_gxm_enable_osd1_afbc(struct meson_drm *priv)
+-{
+-	writel_bits_relaxed(MALI_AFBC_MISC, FIELD_PREP(MALI_AFBC_MISC, 0x90),
+-			    priv->io_base + _REG(VIU_MISC_CTRL1));
+-}
+-
+-void meson_viu_gxm_disable_osd1_afbc(struct meson_drm *priv)
+-{
+-	writel_bits_relaxed(MALI_AFBC_MISC, FIELD_PREP(MALI_AFBC_MISC, 0x00),
+-			    priv->io_base + _REG(VIU_MISC_CTRL1));
+-}
+-
+ void meson_viu_init(struct meson_drm *priv)
+ {
+ 	uint32_t reg;
+@@ -495,29 +422,5 @@ void meson_viu_init(struct meson_drm *priv)
+ 
+ 		writel_bits_relaxed(DOLBY_BYPASS_EN(0xc), DOLBY_BYPASS_EN(0xc),
+ 				    priv->io_base + _REG(DOLBY_PATH_CTRL));
+-
+-		meson_viu_g12a_disable_osd1_afbc(priv);
+-
+-		/* OSD2 uses the canvas path without its scaler or AFBC decoder. */
+-		writel_relaxed(0, priv->io_base + _REG(OSD2_SC_CTRL0));
+-		writel_relaxed(0, priv->io_base + _REG(OSD2_VSC_CTRL0));
+-		writel_relaxed(0, priv->io_base + _REG(OSD2_HSC_CTRL0));
+-		writel_relaxed(0, priv->io_base + _REG(VIU_OSD2_DIMM_CTRL));
+-		writel_bits_relaxed(OSD_PATH_OSD_AXI_SEL_OSD2_AFBCD, 0,
+-				    priv->io_base + _REG(OSD_PATH_MISC_CTRL));
+-		writel_bits_relaxed(VIU_OSD1_MALI_UNPACK_EN |
+-				    OSD_MALI_ALPHA_DIV_EN |
+-				    OSD_MALI_ALPHA_DIV_CLK_GATE |
+-				    OSD_MALI_ALPHA_MAPPING, 0,
+-				    priv->io_base + _REG(VIU_OSD2_MALI_UNPACK_CTRL));
+ 	}
+-
+-	if (meson_vpu_is_compatible(priv, VPU_COMPATIBLE_GXM))
+-		meson_viu_gxm_disable_osd1_afbc(priv);
+-
+-	priv->viu.osd[0].enabled = false;
+-	priv->viu.osd[0].commit = false;
+-	priv->viu.osd[1].enabled = false;
+-	priv->viu.osd[1].commit = false;
+-	priv->viu.osd1_interlace = false;
+ }
 
 -- 
 2.53.0
