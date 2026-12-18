@@ -1,150 +1,164 @@
-From: Igor Velkov <iav@iav.lv>
-Date: Fri, 18 Dec 2026 06:33:13 +0000
-Subject: [PATCH v2] serial: meson: Restore the port after hibernation
+From: Devon Openheim <devopenm@proton.me>
+Date: Fri, 18 Dec 2026 08:02:01 +0100
+Subject: [PATCH] ASoC: cs35l35: Replace static rate constraint with
+ SNDRV_PCM_RATE_* mask
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261218-b4-meson-uart-pm-v2-1-9ce0b456dc23@iav.lv>
-X-B4-Tracking: v=1; b=H4sIAAAAAAAC/32NQQ6DIBBFr2Jm3WkKCgVXvUfjAgTrJBUNWNLGe
- PdSD9Dle8l/f4PkI/kEbbVB9JkSzaEAP1XQjyY8PJIrDPzCJeOsRtvg5NMc8GXiisuEVgmua9d
- YdpVQZkv0A72P5L0rPFJa5/g5HjL72T+xzJChGZTSQrheSn0jk8/PDN2+719+W2uirQAAAA==
-X-Change-ID: 20261213-b4-meson-uart-pm-b85293d4b176
-To: Greg Kroah-Hartman <gregkh@linuxfoundation.org>, 
- Jiri Slaby <jirislaby@kernel.org>
-Cc: Neil Armstrong <neil.armstrong@linaro.org>, 
- Kevin Hilman <khilman@baylibre.com>, Jerome Brunet <jbrunet@baylibre.com>, 
- Martin Blumenstingl <martin.blumenstingl@googlemail.com>, 
- linux-serial@vger.kernel.org, linux-amlogic@lists.infradead.org, 
- linux-arm-kernel@lists.infradead.org, linux-kernel@vger.kernel.org, 
- Igor Velkov <iav@iav.lv>
-X-Mailer: b4 0.14.3
-X-Developer-Signature: v=1; a=openpgp-sha256; l=4422; i=iav@iav.lv;
- h=from:subject:message-id; bh=mizbMs62i/CIXQd/5kfGRUCbuo6ql884/vS6BBH61OA=;
- b=owGbwMvMwCVmNH1q96v4SmbG02pJDNkql9eo8QllnPjh3XflzNzcA/pXz9zYn9uWba3mZbViT
- fs047s3OkpZGMS4GGTFFFkmHNK4lbHk6l9/D/MHMHNYmUCGMHBxCsBEPM4w/A9d4748se25y2af
- wDVtr446SvafY8o8/s0or+ZQ1IlWv/UM/4xURT1TPF9cCH7y18F79TXZM1a/2myu3724+64Wq1s
- gIwsA
-X-Developer-Key: i=iav@iav.lv; a=openpgp;
- fpr=90C228DA68A4D5FD4F4837E03297958BEA5F7903
-X-Endpoint-Received: by B4 Relay for iav@iav.lv/default with auth_id=1060
+Message-Id: <20261218-b4-cs35l35-static-rates-v1-1-ea7192ad91aa@proton.me>
+X-B4-Tracking: v=1; b=H4sIAAAAAAAC/yWM0QrCMAxFf2Xk2cDaOpn+iviQZtFVtEpSRRj7d
+ 1t9PJd7zgImmsTg0C2g8k6WHrmC23TAM+WLYJoqg+/9znk3YtwiWxhuYUArVBKjUhFDL+z2HKa
+ ReoJqP1XO6fMrH09/tle8CpeWa49IJhiVMs9tupMVUVjXL+tLOBGUAAAA
+X-Change-ID: 20261218-b4-cs35l35-static-rates-2ec19c3d8a0a
+To: David Rhodes <david.rhodes@cirrus.com>, 
+ Richard Fitzgerald <rf@opensource.cirrus.com>, 
+ Liam Girdwood <lgirdwood@gmail.com>, Mark Brown <broonie@kernel.org>, 
+ Jaroslav Kysela <perex@perex.cz>, Takashi Iwai <tiwai@suse.com>
+Cc: linux-sound@vger.kernel.org, patches@opensource.cirrus.com, 
+ Devon Openheim <devopenm@proton.me>
+X-Mailer: b4 0.16.0
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1797577320; l=4708;
+ i=devopenm@proton.me; s=20261208; h=from:subject:message-id;
+ bh=c4xGbEZ/yq1q0o13rr+0HdrgSqrpDLk8NGBT/+6qLgA=;
+ b=soDm7EPutqcK6bH7oxqRLfhJBr7AI/eEuSlMUR+xtEXVx2eUNCJbtAyc9NDyXX79t7G7j/OLB
+ eDM71fudcyNCAT1G9pd6tN2Tpu75nPF0TTybCvOT9Gft8WOxyNx/5cL
+X-Developer-Key: i=devopenm@proton.me; a=ed25519;
+ pk=5QN9wX/PLHcvwrRZJtOUPxIcu+sgtgwwMGDIbYnlbeM=
+X-Endpoint-Received: by B4 Relay for devopenm@proton.me/20261208 with auth_id=1792
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-meson_uart has no system sleep callbacks, so after resume from
-hibernation the UART registers stay as the kernel that loaded the
-image left them. On ODROID-HC4 that kernel does not open ttyAML0:
-AML_UART_CONTROL has RX_INT_EN and TX_INT_EN cleared, and
-AML_UART_MISC keeps an RX interrupt threshold of 15 bytes, which the
-driver never sets. The console prints, but input, SysRq included, is
-lost.
+The cs35l35 driver declares SNDRV_PCM_RATE_KNOT on its DAI streams and
+registers static snd_pcm_hw_constraint_list rate tables in
+cs35l35_pcm_startup() and cs35l35_pdm_startup(). Neither rate list is
+ever modified at runtime.
 
-Suspend and resume the ports with uart_suspend_port() and
-uart_resume_port(). With no_console_suspend the serial core resumes
-the console with set_termios() and start_rx() only, so add a
-start_rx(). For an open port it writes AML_UART_MISC with the values
-startup() uses, resets the RX FIFO and clears the error bits, as
-meson_uart_reset() does, to drop what was left from before the sleep,
-and enables the receiver and its interrupt. A closed port has no
-interrupt handler and is left alone. With no_console_suspend and
-start_rx() in place, the serial core also stops the console receiver
-on suspend.
+In DPCM setups where the backend runs at a fixed rate via
+be_hw_params_fixup (such as 48 kHz) while a frontend (such as an 8 kHz
+voice call DAI) has dpcm_merged_rate == 0, calling
+snd_pcm_hw_constraint_list() in the backend's startup() callback
+mutates the shared fe_substream->runtime and rejects the frontend's
+8 kHz rate.
 
-Tested on the ODROID-HC4 console: input works after 5 of 5
-hibernation cycles with no_console_suspend and 3 of 3 without it,
-0 of 4 before. s2idle and deep pass, 3 of 3 each. Other ports were
-not tested.
+Replace SNDRV_PCM_RATE_KNOT and the startup() hw_constraint_list calls
+with static CS35L35_RATES and CS35L35_PDM_RATES SNDRV_PCM_RATE_*
+bitmasks on cs35l35_dai[]. Non-DPCM links and DPCM links with
+dpcm_merged_rate == 1 still enforce the exact same rate masks via
+snd_soc_runtime_calc_hw() / dpcm_runtime_setup_be_rate().
 
-Signed-off-by: Igor Velkov <iav@iav.lv>
+Signed-off-by: Devon Openheim <devopenm@proton.me>
 ---
-Changes in v2:
-- start_rx(): leave a closed port alone, it has no interrupt handler [1]
-- start_rx(): reset the RX FIFO and clear the error bits before enabling
-  the RX interrupt, to drop what was left from before the sleep [1]
-- Retested on the HC4 with v2, same results
-- Link to v1: https://lore.kernel.org/r/20261213-b4-meson-uart-pm-v1-1-af88955dc669@iav.lv
+ sound/soc/codecs/cs35l35.c | 37 +++----------------------------------
+ sound/soc/codecs/cs35l35.h |  4 ++++
+ 2 files changed, 7 insertions(+), 34 deletions(-)
 
-[1] https://lore.kernel.org/r/sashiko-outbox-267213@kernel.org
----
- drivers/tty/serial/meson_uart.c | 40 ++++++++++++++++++++++++++++++++++++++++
- 1 file changed, 40 insertions(+)
-
-diff --git a/drivers/tty/serial/meson_uart.c b/drivers/tty/serial/meson_uart.c
-index 03faa39de51a..05f3087c050e 100644
---- a/drivers/tty/serial/meson_uart.c
-+++ b/drivers/tty/serial/meson_uart.c
-@@ -122,6 +122,27 @@ static void meson_uart_stop_rx(struct uart_port *port)
- 	writel(val, port->membase + AML_UART_CONTROL);
+diff --git a/sound/soc/codecs/cs35l35.c b/sound/soc/codecs/cs35l35.c
+index 33b6bca40..d79edb7f3 100644
+--- a/sound/soc/codecs/cs35l35.c
++++ b/sound/soc/codecs/cs35l35.c
+@@ -588,27 +588,12 @@ static int cs35l35_hw_params(struct snd_pcm_substream *substream,
+ 	return ret;
  }
  
-+static void meson_uart_start_rx(struct uart_port *port)
-+{
-+	u32 val;
-+
-+	/* A closed port has no handler for the RX interrupt */
-+	if (!tty_port_initialized(&port->state->port))
-+		return;
-+
-+	/* A hibernation restore leaves the IRQ thresholds of the boot stages */
-+	writel(AML_UART_RECV_IRQ(1) | AML_UART_XMIT_IRQ(port->fifosize / 2),
-+	       port->membase + AML_UART_MISC);
-+
-+	/* Drop the bytes and errors left from before the sleep */
-+	val = readl(port->membase + AML_UART_CONTROL);
-+	val &= ~(AML_UART_RX_RST | AML_UART_CLEAR_ERR);
-+	writel(val | AML_UART_RX_RST | AML_UART_CLEAR_ERR,
-+	       port->membase + AML_UART_CONTROL);
-+	val |= AML_UART_RX_EN | AML_UART_RX_INT_EN;
-+	writel(val, port->membase + AML_UART_CONTROL);
-+}
-+
- static void meson_uart_shutdown(struct uart_port *port)
+-static const unsigned int cs35l35_src_rates[] = {
+-	44100, 48000, 88200, 96000, 176400, 192000
+-};
+-
+-static const struct snd_pcm_hw_constraint_list cs35l35_constraints = {
+-	.count  = ARRAY_SIZE(cs35l35_src_rates),
+-	.list   = cs35l35_src_rates,
+-};
+-
+ static int cs35l35_pcm_startup(struct snd_pcm_substream *substream,
+ 			       struct snd_soc_dai *dai)
  {
- 	unsigned long flags;
-@@ -516,6 +537,7 @@ static const struct uart_ops meson_uart_ops = {
- 	.start_tx	= meson_uart_start_tx,
- 	.stop_tx	= meson_uart_stop_tx,
- 	.stop_rx	= meson_uart_stop_rx,
-+	.start_rx	= meson_uart_start_rx,
- 	.startup	= meson_uart_startup,
- 	.shutdown	= meson_uart_shutdown,
- 	.set_termios	= meson_uart_set_termios,
-@@ -805,6 +827,23 @@ static void meson_uart_remove(struct platform_device *pdev)
- 	uart_unregister_driver(uart_driver);
+ 	struct snd_soc_component *component = dai->component;
+ 	struct cs35l35_private *cs35l35 = snd_soc_component_get_drvdata(component);
+ 
+-	if (!substream->runtime)
+-		return 0;
+-
+-	snd_pcm_hw_constraint_list(substream->runtime, 0,
+-				SNDRV_PCM_HW_PARAM_RATE, &cs35l35_constraints);
+-
+ 	regmap_update_bits(cs35l35->regmap, CS35L35_AMP_INP_DRV_CTL,
+ 					CS35L35_PDM_MODE_MASK,
+ 					0 << CS35L35_PDM_MODE_SHIFT);
+@@ -616,28 +601,12 @@ static int cs35l35_pcm_startup(struct snd_pcm_substream *substream,
+ 	return 0;
  }
  
-+static int meson_uart_suspend(struct device *dev)
-+{
-+	struct uart_port *port = dev_get_drvdata(dev);
-+
-+	return uart_suspend_port(meson_uart_current(port->private_data), port);
-+}
-+
-+static int meson_uart_resume(struct device *dev)
-+{
-+	struct uart_port *port = dev_get_drvdata(dev);
-+
-+	return uart_resume_port(meson_uart_current(port->private_data), port);
-+}
-+
-+static DEFINE_SIMPLE_DEV_PM_OPS(meson_uart_pm_ops, meson_uart_suspend,
-+				meson_uart_resume);
-+
- static struct meson_uart_data meson_g12a_uart_data = {
- 	.has_xtal_div2 = true,
- };
-@@ -846,6 +885,7 @@ static  struct platform_driver meson_uart_platform_driver = {
- 	.driver		= {
- 		.name		= "meson_uart",
- 		.of_match_table	= meson_uart_dt_match,
-+		.pm		= pm_sleep_ptr(&meson_uart_pm_ops),
- 	},
- };
+-static const unsigned int cs35l35_pdm_rates[] = {
+-	44100, 48000, 88200, 96000
+-};
+-
+-static const struct snd_pcm_hw_constraint_list cs35l35_pdm_constraints = {
+-	.count  = ARRAY_SIZE(cs35l35_pdm_rates),
+-	.list   = cs35l35_pdm_rates,
+-};
+-
+ static int cs35l35_pdm_startup(struct snd_pcm_substream *substream,
+ 			       struct snd_soc_dai *dai)
+ {
+ 	struct snd_soc_component *component = dai->component;
+ 	struct cs35l35_private *cs35l35 = snd_soc_component_get_drvdata(component);
+ 
+-	if (!substream->runtime)
+-		return 0;
+-
+-	snd_pcm_hw_constraint_list(substream->runtime, 0,
+-				SNDRV_PCM_HW_PARAM_RATE,
+-				&cs35l35_pdm_constraints);
+-
+ 	regmap_update_bits(cs35l35->regmap, CS35L35_AMP_INP_DRV_CTL,
+ 					CS35L35_PDM_MODE_MASK,
+ 					1 << CS35L35_PDM_MODE_SHIFT);
+@@ -685,14 +654,14 @@ static struct snd_soc_dai_driver cs35l35_dai[] = {
+ 			.stream_name = "AMP Playback",
+ 			.channels_min = 1,
+ 			.channels_max = 8,
+-			.rates = SNDRV_PCM_RATE_KNOT,
++			.rates = CS35L35_RATES,
+ 			.formats = CS35L35_FORMATS,
+ 		},
+ 		.capture = {
+ 			.stream_name = "AMP Capture",
+ 			.channels_min = 1,
+ 			.channels_max = 8,
+-			.rates = SNDRV_PCM_RATE_KNOT,
++			.rates = CS35L35_RATES,
+ 			.formats = CS35L35_FORMATS,
+ 		},
+ 		.ops = &cs35l35_ops,
+@@ -705,7 +674,7 @@ static struct snd_soc_dai_driver cs35l35_dai[] = {
+ 			.stream_name = "PDM Playback",
+ 			.channels_min = 1,
+ 			.channels_max = 2,
+-			.rates = SNDRV_PCM_RATE_KNOT,
++			.rates = CS35L35_PDM_RATES,
+ 			.formats = CS35L35_FORMATS,
+ 		},
+ 		.ops = &cs35l35_pdm_ops,
+diff --git a/sound/soc/codecs/cs35l35.h b/sound/soc/codecs/cs35l35.h
+index 5e4509f41..20719914f 100644
+--- a/sound/soc/codecs/cs35l35.h
++++ b/sound/soc/codecs/cs35l35.h
+@@ -270,6 +270,10 @@
+ #define CS35L35_VMON_OVFL		0x08
+ #define CS35L35_IMON_OVFL		0x04
+ 
++#define CS35L35_PDM_RATES (SNDRV_PCM_RATE_44100 | SNDRV_PCM_RATE_48000 | \
++			   SNDRV_PCM_RATE_88200 | SNDRV_PCM_RATE_96000)
++#define CS35L35_RATES (CS35L35_PDM_RATES | SNDRV_PCM_RATE_176400 | \
++		       SNDRV_PCM_RATE_192000)
+ #define CS35L35_FORMATS (SNDRV_PCM_FMTBIT_U8 | SNDRV_PCM_FMTBIT_S16_LE | \
+ 			SNDRV_PCM_FMTBIT_S24_LE | SNDRV_PCM_FMTBIT_S32_LE)
  
 
 ---
-base-commit: 9fad79584d4dfea535eb3c43a83d2ed639a6537f
-change-id: 20261213-b4-meson-uart-pm-b85293d4b176
+base-commit: 36727e33dc6a7655d52370afb22696a0b418d70c
+change-id: 20261218-b4-cs35l35-static-rates-2ec19c3d8a0a
 
 Best regards,
--- 
-Igor Velkov <iav@iav.lv>
+--  
+Devon Openheim <devopenm@proton.me>
 
