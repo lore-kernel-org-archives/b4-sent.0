@@ -1,90 +1,74 @@
 From: Jialin Yang <zeshimengxin71453@gmail.com>
-To: Jianhua Lu <lujianhua000@gmail.com>, 
- Neil Armstrong <neil.armstrong@linaro.org>, dri-devel@lists.freedesktop.org, 
- linux-kernel@vger.kernel.org
-Cc: Jessica Zhang <jesszhan0024@gmail.com>, 
- Maarten Lankhorst <maarten.lankhorst@linux.intel.com>, 
- Maxime Ripard <mripard@kernel.org>, Thomas Zimmermann <tzimmermann@suse.de>, 
- David Airlie <airlied@gmail.com>, Simona Vetter <simona@ffwll.ch>, 
- Jialin Yang <zeshimengxin71453@gmail.com>
-Subject: [PATCH v2] drm/panel: nt36523: round up Xiaomi Mi Pad 5 Pro 120 Hz
- pixel clock
+To: Sakari Ailus <sakari.ailus@linux.intel.com>, 
+ Arec Kao <arec.kao@intel.com>, Mauro Carvalho Chehab <mchehab@kernel.org>, 
+ linux-media@vger.kernel.org, linux-kernel@vger.kernel.org
+Cc: Jialin Yang <zeshimengxin71453@gmail.com>
+Subject: [PATCH v2 0/2] media: i2c: ov13b10/ov8856: implement get_selection
+ pad op
 Date: Fri, 18 Dec 2026 18:21:20 +0800
-Message-Id: <20261218-nt36523-elish-clock-v2-1-76fba4ca4a74@gmail.com>
+Message-Id: <20261218-ov13b10-ov8856-get-selection-v2-0-c137ffb247a5@gmail.com>
 X-Mailer: b4 0.16.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
 MIME-Version: 1.0
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1797589280; l=2673;
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1797589280; l=2235;
  i=zeshimengxin71453@gmail.com; s=20261218; h=from:subject:message-id;
- bh=n7nz+MITQhOoCYYdd3ODLx4ZxmlDUTN9WXe+d/PpAsU=;
- b=s7eLoVYViWSpxwX6LEqTehV6vo8g53r3EJzMPiGbKgEOAt1NME4JcpWU+j7yltDoWLuEBO4jv
- jX4GVVd+ZBxDFJ/Z4Dv0qfUY5naJ80pUO14A428EVue+nEou1BgsofA
+ bh=sbzqRnTIYJ7kUjbehMCoYZ5rWx0+08Jlc4mE5VnXCKY=;
+ b=o71VtT3VXdwAQ5EQUrDNwx5mPXHwvFu1ZCxnDd0nosaHHNyvLvqt32+vemnNrqeIvY/+eWgYz
+ 4RWnRm9wVJnDQGCaBfTPdYN7iNrzWTnj1LlLULnX7DOCrWdR0uuCIXV
 X-Developer-Key: i=zeshimengxin71453@gmail.com; a=ed25519;
  pk=xGA/zC6CKBm/ULj4hGbl9eLGeKlmdx5kfHaEtEOCjVI=
 X-Endpoint-Received: by B4 Relay for zeshimengxin71453@gmail.com/20261218 with auth_id=1923
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-The 120 Hz modes for the Xiaomi Mi Pad 5 Pro (xiaomi,elish) BOE and CSOT
-panels compute the pixel clock with integer division:
+Both the OV13B10 and OV8856 sensor drivers lack the V4L2 subdev
+get_selection pad operation.  libcamera consequently logs ENOTTY for
+targets CROP_BOUNDS (2), CROP_DEFAULT (1) and CROP (0) and falls back
+to guessed pixel array dimensions.
 
-  (1600 + 60 + 8 + 60) * (2560 + 26 + 4 + 168) * 120 / 1000
-  (1600 + 200 + 40 + 52) * (2560 + 26 + 4 + 168) * 120 / 1000
+Patch 1 implements ov13b10_get_selection() and per-mode crop data for
+OV13B10.  Patch 2 does the same for OV8856.  Each driver reports
+V4L2_SEL_TGT_NATIVE_SIZE, V4L2_SEL_TGT_CROP_BOUNDS,
+V4L2_SEL_TGT_CROP_DEFAULT and per-mode V4L2_SEL_TGT_CROP for active and
+try states.  Crop rectangles are derived from the sensor window
+registers (0x3800..0x3814) in native array coordinates, and try crop is
+initialized on open and updated on V4L2_SUBDEV_FORMAT_TRY.
 
-Truncation drops the fractional pixel clock and yields ~119.9999 Hz.
-Mutter then reports 119999 mHz over wl_output and Waydroid's
-hwcomposer truncates that further to 119 Hz (8403361 ns), causing
-periodic frame drops against the real 120 Hz panel.
+The patches are based on the media-committers.git next branch at
+<fe39b5f0500489dd8ee38ba4ad149ce3d081f4fa> (they also apply to
+torvalds/linux master at <93204efc930bd7e1d6c4ac323e77b7d1bd856023>).
 
-Use DIV_ROUND_UP() so both modes report 120000 mHz (120.000 Hz).  The
-rounding adds less than 1 kHz to the pixel clock, which is within the
-panel timing tolerances and keeps both modes at 120.000 Hz.
+The corresponding downstream implementation was tested on Xiaomi Mi Pad
+5 Pro (xiaomi-elish, SM8250, CSOT panel):
+- libcamera 0.7.2 no longer logs "Unable to get rectangle 2/1/0 ...
+  Inappropriate ioctl for device" for either sensor and no longer falls
+  back to uncalibrated.yaml.
+- cam -c1 -p reports OV13B10 PixelArrayActiveAreas=(16,16)/4208x3120;
+  cam -c2 -p reports OV8856 active area (8,8)/3280x2464.
+- Camera enumeration and PipeWire video capture paths were exercised on
+  the device.
 
-Fixes: de8ac5696ebc ("drm/panel: nt36523: Set 120Hz fps for xiaomi,elish panels")
-Signed-off-by: Jialin Yang <zeshimengxin71453@gmail.com>
----
 Changes in v2:
-- Rebased onto drm-misc-next at <9d3951739d71e676a1be144df83b6e3fcb6ef78a>;
-  the panel driver file is identical to the previous torvalds/linux base.
-- Resent as a clean plain-text patch without mail-client line wrapping;
+- Rebased onto media-committers.git next at
+  <fe39b5f0500489dd8ee38ba4ad149ce3d081f4fa>, as requested by the media
+  CI robot.
+- Resent as clean plain-text patches without mail-client line wrapping;
   no functional changes from v1.
-- v1: https://lore.kernel.org/r/CAJ5MVFLG8qNmLMHoRfc3bpmnDLK8cpmhgOwSoOxNSQcKYUTrWQ@mail.gmail.com/
+- v1:
+  https://lore.kernel.org/r/CAJ5MVFJB=-uNBm2gErKXbzoZgoEpFV14bJtzFVdc+F=o8RUSAA@mail.gmail.com/
 
- drivers/gpu/drm/panel/panel-novatek-nt36523.c | 5 +++--
- 1 file changed, 3 insertions(+), 2 deletions(-)
+Signed-off-by: Jialin Yang <zeshimengxin71453@gmail.com>
 
-diff --git a/drivers/gpu/drm/panel/panel-novatek-nt36523.c b/drivers/gpu/drm/panel/panel-novatek-nt36523.c
-index 34b9123..6937a2a 100644
---- a/drivers/gpu/drm/panel/panel-novatek-nt36523.c
-+++ b/drivers/gpu/drm/panel/panel-novatek-nt36523.c
-@@ -8,6 +8,7 @@
- #include <linux/backlight.h>
- #include <linux/delay.h>
- #include <linux/gpio/consumer.h>
-+#include <linux/math.h>
- #include <linux/module.h>
- #include <linux/of.h>
- #include <linux/of_graph.h>
-@@ -889,7 +890,7 @@ static int j606f_boe_init_sequence(struct panel_info *pinfo)
- 
- static const struct drm_display_mode elish_boe_modes[] = {
- 	{
--		.clock = (1600 + 60 + 8 + 60) * (2560 + 26 + 4 + 168) * 120 / 1000,
-+		.clock = DIV_ROUND_UP((1600 + 60 + 8 + 60) * (2560 + 26 + 4 + 168) * 120, 1000),
- 		.hdisplay = 1600,
- 		.hsync_start = 1600 + 60,
- 		.hsync_end = 1600 + 60 + 8,
-@@ -903,7 +904,7 @@ static const struct drm_display_mode elish_boe_modes[] = {
- 
- static const struct drm_display_mode elish_csot_modes[] = {
- 	{
--		.clock = (1600 + 200 + 40 + 52) * (2560 + 26 + 4 + 168) * 120 / 1000,
-+		.clock = DIV_ROUND_UP((1600 + 200 + 40 + 52) * (2560 + 26 + 4 + 168) * 120, 1000),
- 		.hdisplay = 1600,
- 		.hsync_start = 1600 + 200,
- 		.hsync_end = 1600 + 200 + 40,
+Jialin Yang (2):
+  media: i2c: ov13b10: implement get_selection pad op
+  media: i2c: ov8856: implement get_selection pad op
 
-base-commit: 9d3951739d71e676a1be144df83b6e3fcb6ef78a
+ drivers/media/i2c/ov13b10.c | 91 ++++++++++++++++++++++++++++++++++++-
+ drivers/media/i2c/ov8856.c  | 88 ++++++++++++++++++++++++++++++++++-
+ 2 files changed, 177 insertions(+), 2 deletions(-)
+
+
+base-commit: fe39b5f0500489dd8ee38ba4ad149ce3d081f4fa
 -- 
 2.56.1
 
