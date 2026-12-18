@@ -1,11 +1,11 @@
 From: Dmitry Baryshkov <dmitry.baryshkov@oss.qualcomm.com>
-Date: Sat, 19 Dec 2026 01:12:01 +0200
-Subject: [PATCH v16 35/70] pmdomain: qcom: cpr3-gfx: Implement closed-loop
- voltage control
+Date: Sat, 19 Dec 2026 01:12:02 +0200
+Subject: [PATCH v16 36/70] pmdomain: qcom: cpr3-gfx: compensate for silicon
+ aging
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261219-cpr3-gfx-v16-35-34de6f321794@oss.qualcomm.com>
+Message-Id: <20261219-cpr3-gfx-v16-36-34de6f321794@oss.qualcomm.com>
 References: <20261219-cpr3-gfx-v16-0-34de6f321794@oss.qualcomm.com>
 In-Reply-To: <20261219-cpr3-gfx-v16-0-34de6f321794@oss.qualcomm.com>
 To: Rob Clark <robin.clark@oss.qualcomm.com>, Sean Paul <sean@poorly.run>, 
@@ -38,554 +38,442 @@ Cc: linux-arm-msm@vger.kernel.org, dri-devel@lists.freedesktop.org,
  linux-kernel@vger.kernel.org, linux-pm@vger.kernel.org, mfd@lists.linux.dev, 
  linux-clk@vger.kernel.org, Krzysztof Kozlowski <krzk@kernel.org>
 X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=openpgp-sha256; l=17238;
+X-Developer-Signature: v=1; a=openpgp-sha256; l=13418;
  i=dmitry.baryshkov@oss.qualcomm.com; h=from:subject:message-id;
- bh=YZ28FWImhJjhztw2ZhOD+VEFRdvM8gFhvbQh8DX6n9U=;
- b=owGbwMvMwMXYbdNlx6SpcZXxtFoSQ7bq3m0Mn2wMHiRu6VkdIOS5k+NW37+aEpXN8+zva/muv
- STz6vTcTkZjFgZGLgZZMUUWn4KWqTGbksM+7JhaDzOIlQlsChenAEykxZr9r0BtbI9GZzzrzAVx
- l+2WGG/UL3h2bqkgz5sEZbXY//fkMgSs77yK9uxeoFYT1RSw5HPPH6FlAl5XC6Lkna8dZY/4fnz
- JvoczgneKXzO0j5qnte/jt2V1/ZHGm4KajGcdZjW+sFNbcumS+8uvH/3XUZ/zNPj7zh16TR8Pdq
- zQz5lrq3fMyKdQYfJpORFpSfFMFZ6jual108JVZtRoTooKn1fZ/1aNg03f/evXjubTy/dEFujsr
- upoLPrE0fOzsk1l5svPN1rDW42NWcu9ZV7q5jcLS3ZJnrPsnbGQKZTp5qJdb6ZP3Jg+l+n4jJzo
- bfYsq76VRhlW5e3b9SAmb2KsEgdD6Fpe8eP1B2/vz8oAAA==
+ bh=5ZB0ndCl4ZeM74nt75lI/oSTe5UVQjUFrwnSIJ8Hxro=;
+ b=owEBbQGS/pANAwAKAYs8ij4CKSjVAcsmYgBrJb22bF1zPmTG5a0xZm+t9nCs4MBVlSn/BdHL7
+ Wwv3qUBMDuJATMEAAEKAB0WIQRMcISVXLJjVvC4lX+LPIo+Aiko1QUCayW9tgAKCRCLPIo+Aiko
+ 1RAvB/9yG8qj37drxDTzvLKPvXpqyC23QRqmbuyLuxgFCdQ1Gqe42qYzVhTEPP2Frs7PLpeYs15
+ b52o1Vqot2vFn3O6BxvU2tvyM3SRDiOsgQfTp+ESzolDvKxJJXE2TWiXqZE7eb2a7A7DDpKApGg
+ 8Jh0OuoN85NPkDCPA9Yfw5pGh9tf7O0Mmzdw3s5O01BPBKkjo6qasqRk1jw1q48fX2F0L+aT6j8
+ nAhNDNTs923u7Z5bi//4B9P2YARLq6zO5vh0lUfoxCnNKhmJK1J9+ripPMVOvF33W/iEdeuaCX7
+ LPeBOSQHmX7EwLWtXep7Mp7RtF7gQluoC6y3ieBrvXYfbdBq
 X-Developer-Key: i=dmitry.baryshkov@oss.qualcomm.com; a=openpgp;
  fpr=8F88381DD5C873E4AE487DA5199BF1243632046A
 X-Endpoint-Received: by B4 Relay for dmitry.baryshkov@oss.qualcomm.com/default with auth_id=1899
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-The open-loop voltages are worst-case values. The CPR controller can
-measure the real silicon margin at runtime, and the vendor kernel uses
-it to run the GPU rail below them.
+The GFX CPR targets the quotients the part had at the factory. As the
+part ages, the closed loop settles closer to the edge than the vendor
+driver allows.
 
-Run the shared CPR3 software closed loop on MSM8996. The GFX rail fuses
-no target quotients, so they come from the per-corner constants of the
-vendor kernel, adjusted by the fusing-revision closed-loop offsets and
-kept non-decreasing. On each up or down request the driver moves vdd
-by one regulator step. The step is bounded by the open-loop voltage,
-which acts as the ceiling, and by a per-corner floor below it. As in
-the vendor driver, the floors are rounded up to the regulator step and
-kept non-decreasing, and an open-loop voltage below its floor is raised
-to it. The settled voltage is remembered per corner.
+Measure the aging sensor once, as the vendor driver does. The first
+time the GPU runs a corner up to the 510 MHz one whose ceiling is not
+above 905 mV, force the rail to PWM, move it to 905 mV and compare the
+sensor reading with the fused initial difference. The resulting margin,
+capped at 15 mV, raises the target quotients of every corner. On
+MSM8996Pro it also raises the open-loop voltages and the closed-loop
+floors. Until the measurement is done, or if it fails, the corners
+carry the largest margin. MSM8996 compensates only from fusing revision
+3 on. Without the closed loop the sensor cannot be measured, and only
+the open-loop part of the full margin applies.
 
-The closed-loop data is indexed by corner rather than looked up by
-frequency, as GPU rates need not be round numbers.
+The rail is moved outside a corner switch for the measurement, so the
+voltage and mem-acc sequencing is split out of the corner commit. The
+margin is applied by rebuilding the corners, so the corner init clears
+the table and frees its temporary data, which makes it safe to run
+again.
 
-The loop is paused across corner switches and while the GPU has no
-vote, and as in the vendor driver the controller clocks are only on
-while the GPU votes. The controller keeps its setup while they are
-gated, so it is programmed once at probe. Parts whose limitation fuse
-rules the closed loop out stay in open loop, and so does MSM8996Pro,
-which has no closed-loop data yet.
+On a db820c (fusing revision 4, fused difference 12) two boots measured
+19 and 20, giving margins of 2.4 and 2.7 mV.
 
 Signed-off-by: Dmitry Baryshkov <dmitry.baryshkov@oss.qualcomm.com>
 ---
- drivers/pmdomain/qcom/Kconfig    |   4 +-
- drivers/pmdomain/qcom/cpr3-gfx.c | 369 +++++++++++++++++++++++++++++++++++++--
- 2 files changed, 353 insertions(+), 20 deletions(-)
+ drivers/pmdomain/qcom/cpr3-gfx.c | 277 +++++++++++++++++++++++++++++++++++----
+ 1 file changed, 251 insertions(+), 26 deletions(-)
 
-diff --git a/drivers/pmdomain/qcom/Kconfig b/drivers/pmdomain/qcom/Kconfig
-index df91739064fe..58a1703b3216 100644
---- a/drivers/pmdomain/qcom/Kconfig
-+++ b/drivers/pmdomain/qcom/Kconfig
-@@ -35,7 +35,9 @@ config QCOM_CPR3_GFX
- 	  Say Y here to enable support for the CPR3 controller of the GPU
- 	  rail on MSM8996 and MSM8996Pro. It sets the GFX supply voltage of
- 	  each GPU performance level from the open-loop voltages fused into
--	  the part, keeping the memory accelerator setting in step with it.
-+	  the part, keeping the memory accelerator setting in step with it,
-+	  and lowers it further in closed loop when the controller clocks and
-+	  interrupt are described.
- 
- config QCOM_CPRH
- 	tristate "Qualcomm Core Power Reduction Hardened (CPRh) support"
 diff --git a/drivers/pmdomain/qcom/cpr3-gfx.c b/drivers/pmdomain/qcom/cpr3-gfx.c
-index e40fe35be936..ea4d04f38318 100644
+index ea4d04f38318..765b133b6d65 100644
 --- a/drivers/pmdomain/qcom/cpr3-gfx.c
 +++ b/drivers/pmdomain/qcom/cpr3-gfx.c
-@@ -14,6 +14,8 @@
- #include <linux/kernel.h>
- #include <linux/init.h>
- #include <linux/bitops.h>
-+#include <linux/interrupt.h>
-+#include <linux/io.h>
- #include <linux/slab.h>
- #include <linux/of.h>
- #include <linux/of_device.h>
-@@ -28,6 +30,7 @@
- #include <linux/soc/qcom/smem.h>
- #include <linux/soc/qcom/socinfo.h>
- #include "cpr-common.h"
-+#include "cpr3-regs.h"
+@@ -68,6 +68,8 @@ struct cpr_thread_desc {
+ #define CPR_GFX_LIMITATION_UNSUPPORTED		2
+ #define CPR_GFX_LIMITATION_NO_CPR		3
  
- struct gfx_fuse_corner_data {
- 	struct fuse_corner_data fcd;
-@@ -36,6 +39,9 @@ struct gfx_fuse_corner_data {
- struct cpr_corner {
- 	struct corner corner;
- 	int last_uV;
-+	int cl_floor_uV;
-+	u32 ro_mask;
-+	u16 quot[CPR3_RO_COUNT];
++#define CPR_GFX_AGING_TRIES			5
++
+ struct cpr_cl_corner_data {
+ 	u16 quot[CPR3_RO_COUNT];
+ };
+@@ -92,6 +94,30 @@ struct cpr_cl_desc {
+ 	const int *floor_range;
  };
  
- /**
-@@ -60,6 +66,31 @@ struct cpr_thread_desc {
- #define CPR_GFX_NUM_FUSE_REVS		8
- 
- #define CPR_GFX_LIMITATION_UNSUPPORTED		2
-+#define CPR_GFX_LIMITATION_NO_CPR		3
-+
-+struct cpr_cl_corner_data {
-+	u16 quot[CPR3_RO_COUNT];
-+};
-+
 +/**
-+ * struct cpr_cl_desc - closed-loop operation parameters
-+ * @loop:              loop parameters
-+ * @corners:           per corner target quotients
-+ * @num_corners:       number of entries in @corners
-+ * @ro_scale:          per-RO scaling factors in quotient per volt
-+ * @volt_adjust:       per rev-group, per corner closed-loop adjustments
-+ * @rev_group:         fusing revision to @volt_adjust row
-+ * @floor_range:       per corner maximum floor to ceiling distance in uV
++ * struct cpr_gfx_aging_desc - silicon aging compensation parameters
++ * @sensor:      aging sensor parameters
++ * @min_rev:     lowest fusing revision compensating aging
++ * @level:       highest corner level the aging sensor is measured at
++ * @ref_uV:      rail voltage of the aging measurement
++ * @max_uV:      largest aging margin, 0 for no aging compensation
++ * @ro_scale:    aging sensor RO scaling factor in quotient per V
++ * @diff_step:   quotient per step of the fused initial aging difference
++ * @diff_width:  bit-width of the fused initial aging difference
++ * @oloop:       the aging margin also raises the open-loop voltages
 + */
-+struct cpr_cl_desc {
-+	const struct cpr3_loop_desc *loop;
-+	const struct cpr_cl_corner_data *corners;
-+	unsigned int num_corners;
-+	const int *ro_scale;
-+	const int *volt_adjust;
-+	const u8 *rev_group;
-+	const int *floor_range;
++struct cpr_gfx_aging_desc {
++	struct cpr3_aging_desc sensor;
++	u8 min_rev;
++	u8 level;
++	int ref_uV;
++	int max_uV;
++	int ro_scale;
++	int diff_step;
++	int diff_width;
++	bool oloop;
 +};
- 
++
  /**
   * struct cpr_desc - CPR controller description
-@@ -71,6 +102,7 @@ struct cpr_thread_desc {
-  * @threads:              per-thread parameters
+  * @min_soc_version:      lowest SoC version the parameters apply to, 0 for any
+@@ -103,6 +129,7 @@ struct cpr_cl_desc {
   * @oloop_adjust:         per fusing-revision-group open-loop adjustments
   * @rev_group:            fusing revision to @oloop_adjust row
-+ * @cl:                   closed-loop parameters, NULL for open-loop only
+  * @cl:                   closed-loop parameters, NULL for open-loop only
++ * @aging:                silicon aging compensation parameters
   */
  struct cpr_desc {
  	u32			min_soc_version;
-@@ -81,6 +113,7 @@ struct cpr_desc {
- 	u32			cpr_max_voltage;
+@@ -114,6 +141,7 @@ struct cpr_desc {
  	u16			vreg_step_fixed;
  	const struct cpr_thread_desc **threads;
-+	const struct cpr_cl_desc *cl;
+ 	const struct cpr_cl_desc *cl;
++	struct cpr_gfx_aging_desc aging;
  };
  
  struct cpr_drv;
-@@ -110,6 +143,11 @@ struct cpr_drv {
- 	int			fuse_level_set;
- 	unsigned int		vreg_step;
+@@ -147,6 +175,9 @@ struct cpr_drv {
+ 	struct clk_bulk_data	clks[3];
+ 	int			irq;
+ 	bool			cloop;
++	bool			aging_pending;
++	int			aging_uV;
++	int			aging_init_diff;
  
-+	struct cpr3_loop	loop;
-+	struct clk_bulk_data	clks[3];
-+	int			irq;
-+	bool			cloop;
-+
  	struct cpr_thread	*threads;
  
- 	const struct cpr_desc	*desc;
-@@ -134,6 +172,29 @@ static void cpr_set_acc(struct cpr_drv *drv, int f)
- 	drv->fuse_level_set = f;
+@@ -219,6 +250,42 @@ static int cpr_post_voltage(struct cpr_thread *thread,
+ 	return 0;
  }
  
-+/*
-+ * The settled voltage starts at the open-loop voltage, which is also the
-+ * ceiling, so only the down interrupt is armed.
-+ */
-+static void cpr_cl_start(struct cpr_thread *thread)
++static int cpr_gfx_set_vdd(struct cpr_thread *thread, int new_uV,
++			   int fuse_level)
 +{
 +	struct cpr_drv *drv = thread->drv;
-+	struct cpr_corner *corner = thread->corner;
-+	u32 quot[CPR3_RO_COUNT];
-+	int i;
++	enum voltage_change_dir dir;
++	int ret;
 +
-+	if (corner->ro_mask == CPR3_RO_MASK)
-+		return;
++	if (new_uV == drv->last_uV && fuse_level == drv->fuse_level_set)
++		return 0;
 +
-+	for (i = 0; i < CPR3_RO_COUNT; i++)
-+		quot[i] = corner->quot[i];
++	dir = new_uV < drv->last_uV ? DOWN : UP;
 +
-+	cpr3_loop_set_targets(&drv->loop, thread->id, corner->ro_mask, quot);
-+	cpr3_loop_arm(&drv->loop, corner->last_uV < corner->corner.uV,
-+		      corner->last_uV > corner->cl_floor_uV);
-+	cpr3_loop_enable(&drv->loop, true);
++	ret = cpr_pre_voltage(thread, dir, fuse_level);
++	if (ret)
++		return ret;
++
++	ret = regulator_set_voltage(drv->vreg, new_uV, new_uV);
++	if (ret) {
++		int now_uV = regulator_get_voltage(drv->vreg);
++
++		dev_err_ratelimited(drv->dev, "failed to set voltage %d: %d\n",
++				    new_uV, ret);
++		if (now_uV > 0)
++			drv->last_uV = now_uV;
++		return ret;
++	}
++
++	ret = cpr_post_voltage(thread, dir, fuse_level);
++	if (ret)
++		return ret;
++
++	drv->last_uV = new_uV;
++
++	return 0;
 +}
 +
- static int cpr_pre_voltage(struct cpr_thread *thread,
- 			   enum voltage_change_dir dir,
- 			   int fuse_level)
-@@ -190,31 +251,37 @@ static int cpr_commit_state(struct cpr_thread *thread)
- 		return -EINVAL;
- 	}
+ /**
+  * cpr_commit_state() - apply the currently selected corner
+  * @thread: CPR thread
+@@ -233,7 +300,6 @@ static int cpr_commit_state(struct cpr_thread *thread)
+ {
+ 	struct cpr_drv *drv = thread->drv;
+ 	struct cpr_corner *corner = thread->corner;
+-	enum voltage_change_dir dir;
+ 	int fuse_level, new_uV, ret;
  
--	if (new_uV == drv->last_uV && fuse_level == drv->fuse_level_set)
--		return 0;
-+	if (drv->cloop)
-+		cpr3_loop_enable(&drv->loop, false);
+ 	fuse_level = corner->corner.fuse_corner - &thread->fuse_corners[0];
+@@ -254,36 +320,91 @@ static int cpr_commit_state(struct cpr_thread *thread)
+ 	if (drv->cloop)
+ 		cpr3_loop_enable(&drv->loop, false);
  
--	dir = new_uV < drv->last_uV ? DOWN : UP;
-+	if (new_uV != drv->last_uV || fuse_level != drv->fuse_level_set) {
-+		dir = new_uV < drv->last_uV ? DOWN : UP;
+-	if (new_uV != drv->last_uV || fuse_level != drv->fuse_level_set) {
+-		dir = new_uV < drv->last_uV ? DOWN : UP;
++	ret = cpr_gfx_set_vdd(thread, new_uV, fuse_level);
++	if (ret)
++		return ret;
  
--	ret = cpr_pre_voltage(thread, dir, fuse_level);
--	if (ret)
--		return ret;
-+		ret = cpr_pre_voltage(thread, dir, fuse_level);
-+		if (ret)
-+			return ret;
- 
--	ret = regulator_set_voltage(drv->vreg, new_uV, new_uV);
--	if (ret) {
--		int now_uV = regulator_get_voltage(drv->vreg);
-+		ret = regulator_set_voltage(drv->vreg, new_uV, new_uV);
-+		if (ret) {
-+			int now_uV = regulator_get_voltage(drv->vreg);
- 
--		dev_err_ratelimited(drv->dev, "failed to set voltage %d: %d\n",
--				    new_uV, ret);
--		if (now_uV > 0)
--			drv->last_uV = now_uV;
--		return ret;
--	}
-+			dev_err_ratelimited(drv->dev,
-+					    "failed to set voltage %d: %d\n",
-+					    new_uV, ret);
-+			if (now_uV > 0)
-+				drv->last_uV = now_uV;
-+			return ret;
-+		}
- 
--	ret = cpr_post_voltage(thread, dir, fuse_level);
--	if (ret)
--		return ret;
-+		ret = cpr_post_voltage(thread, dir, fuse_level);
-+		if (ret)
-+			return ret;
-+
-+		drv->last_uV = new_uV;
-+	}
- 
--	drv->last_uV = new_uV;
+-		ret = cpr_pre_voltage(thread, dir, fuse_level);
+-		if (ret)
+-			return ret;
 +	if (drv->cloop)
 +		cpr_cl_start(thread);
  
- 	return 0;
- }
-@@ -239,6 +306,10 @@ static int cpr_set_performance_state(struct generic_pm_domain *domain,
- 		state, cpr_get_cur_perf_state(thread));
+-		ret = regulator_set_voltage(drv->vreg, new_uV, new_uV);
+-		if (ret) {
+-			int now_uV = regulator_get_voltage(drv->vreg);
++	return 0;
++}
  
- 	if (!state) {
-+		if (drv->cloop && old) {
-+			cpr3_loop_enable(&drv->loop, false);
-+			clk_bulk_disable(ARRAY_SIZE(drv->clks), drv->clks);
-+		}
- 		thread->corner = NULL;
- 		goto unlock;
- 	}
-@@ -251,6 +322,12 @@ static int cpr_set_performance_state(struct generic_pm_domain *domain,
- 		goto unlock;
- 	}
+-			dev_err_ratelimited(drv->dev,
+-					    "failed to set voltage %d: %d\n",
+-					    new_uV, ret);
+-			if (now_uV > 0)
+-				drv->last_uV = now_uV;
+-			return ret;
+-		}
++static int cpr3_corner_init(struct cpr_thread *thread);
  
-+	if (drv->cloop && !old) {
-+		ret = clk_bulk_enable(ARRAY_SIZE(drv->clks), drv->clks);
-+		if (ret)
-+			goto unlock;
-+	}
-+
- 	thread->corner = corner;
- 
- 	ret = cpr_commit_state(thread);
-@@ -258,6 +335,8 @@ static int cpr_set_performance_state(struct generic_pm_domain *domain,
- 		thread->corner = old;
- 		if (old && cpr_commit_state(thread))
- 			dev_err(drv->dev, "cannot restore the previous corner\n");
-+		if (drv->cloop && !old)
-+			clk_bulk_disable(ARRAY_SIZE(drv->clks), drv->clks);
- 	}
- 
- unlock:
-@@ -319,9 +398,60 @@ static int cpr_fuse_corner_init(struct cpr_thread *thread)
- 	return 0;
- }
- 
+-		ret = cpr_post_voltage(thread, dir, fuse_level);
+-		if (ret)
+-			return ret;
 +/*
-+ * Fill in the closed-loop data of corner @n: the target quotients, adjusted
-+ * by the fusing-revision closed-loop offset, and the voltage floor the loop
-+ * may settle to.
++ * The aging sensor is measured once, at the aging reference voltage, the
++ * first time the GPU runs a corner up to the aging one whose ceiling is not
++ * above the reference.
 + */
-+static void cpr_cl_corner_init(struct cpr_drv *drv, struct cpr_corner *corner,
-+			       struct cpr_corner *prev_corner, unsigned int n)
++static bool cpr_gfx_aging_ready(struct cpr_thread *thread)
 +{
-+	const struct cpr_cl_desc *cl = drv->desc->cl;
-+	const struct cpr_cl_corner_data *cd;
-+	unsigned int group, i;
-+	int vadj, quot;
++	struct cpr_drv *drv = thread->drv;
++	const struct cpr_gfx_aging_desc *aging = &drv->desc->aging;
 +
-+	corner->ro_mask = CPR3_RO_MASK;
-+	corner->cl_floor_uV = corner->corner.uV;
++	return drv->aging_pending && thread->corner &&
++	       thread->corner - thread->corners < aging->level &&
++	       aging->level <= thread->num_corners &&
++	       thread->corner->corner.uV <= aging->ref_uV;
++}
+ 
+-		drv->last_uV = new_uV;
++static void cpr_gfx_aging(struct cpr_thread *thread)
++{
++	struct cpr_drv *drv = thread->drv;
++	const struct cpr_gfx_aging_desc *aging = &drv->desc->aging;
++	struct cpr_corner *ref = &thread->corners[aging->level - 1];
++	unsigned int sensor = aging->sensor.sensor, tries, mode;
++	int diff, ret;
 +
-+	if (n >= cl->num_corners)
++	if (readl(drv->loop.base + CPR3_REG_SENSOR_MASK_READ(sensor / 32)) &
++	    BIT(sensor % 32))
 +		return;
 +
-+	cd = &cl->corners[n];
-+	group = cl->rev_group[min_t(u32, drv->fusing_rev,
-+				    CPR_GFX_NUM_FUSE_REVS - 1)];
-+	vadj = cl->volt_adjust[group * cl->num_corners + n];
-+
-+	for (i = 0; i < CPR3_RO_COUNT; i++) {
-+		if (!cd->quot[i])
-+			continue;
-+
-+		quot = cd->quot[i] + cpr_quot_adjustment(cl->ro_scale[i], vadj);
-+
-+		/* Target quotients must not decrease with the corner */
-+		if (prev_corner->quot[i] > quot)
-+			quot = prev_corner->quot[i];
-+
-+		corner->quot[i] = quot;
-+		corner->ro_mask &= ~BIT(i);
++	ret = regulator_get_mode(drv->vreg);
++	mode = ret;
++	if (ret > 0)
++		ret = regulator_set_mode(drv->vreg, REGULATOR_MODE_NORMAL);
++	if (ret) {
++		dev_warn(drv->dev, "cannot force PWM, keeping the full aging margin: %d\n",
++			 ret);
++		drv->aging_pending = false;
++		return;
+ 	}
+ 
+-	if (drv->cloop)
+-		cpr_cl_start(thread);
++	cpr3_loop_enable(&drv->loop, false);
+ 
+-	return 0;
++	ret = cpr_gfx_set_vdd(thread, aging->ref_uV,
++			      ref->corner.fuse_corner - thread->fuse_corners);
++	if (ret) {
++		regulator_set_mode(drv->vreg, mode);
++		return;
 +	}
 +
-+	corner->cl_floor_uV = max(corner->corner.min_uV,
-+				  roundup(corner->corner.uV - cl->floor_range[n],
-+					  (int)drv->vreg_step));
-+	if (n)
-+		corner->cl_floor_uV = max(corner->cl_floor_uV,
-+					  prev_corner->cl_floor_uV);
-+	if (corner->corner.uV < corner->cl_floor_uV) {
-+		corner->corner.uV = corner->cl_floor_uV;
-+		corner->last_uV = corner->cl_floor_uV;
++	for (tries = 0; tries < CPR_GFX_AGING_TRIES; tries++) {
++		ret = cpr3_loop_measure_aging(&drv->loop, &aging->sensor, &diff);
++		if (!ret || ret == -EAGAIN)
++			break;
++	}
++
++	regulator_set_mode(drv->vreg, mode);
++
++	if (ret == -EAGAIN)
++		return;
++
++	drv->aging_pending = false;
++	if (ret) {
++		dev_err(drv->dev, "aging measurement failed: %d\n", ret);
++		return;
++	}
++
++	drv->aging_uV = max_t(s64, div_s64((s64)(diff - drv->aging_init_diff) *
++					   1000000, aging->ro_scale), 0);
++	dev_info(drv->dev, "aging quotient difference %d (fused %d), margin %d uV\n",
++		 diff, drv->aging_init_diff, min(drv->aging_uV, aging->max_uV));
++
++	ret = cpr3_corner_init(thread);
++	if (ret)
++		dev_err(drv->dev, "failed to apply the aging margin: %d\n", ret);
+ }
+ 
+ static unsigned int cpr_get_cur_perf_state(struct cpr_thread *thread)
+@@ -330,6 +451,9 @@ static int cpr_set_performance_state(struct generic_pm_domain *domain,
+ 
+ 	thread->corner = corner;
+ 
++	if (cpr_gfx_aging_ready(thread))
++		cpr_gfx_aging(thread);
++
+ 	ret = cpr_commit_state(thread);
+ 	if (ret) {
+ 		thread->corner = old;
+@@ -448,13 +572,46 @@ static void cpr_cl_corner_init(struct cpr_drv *drv, struct cpr_corner *corner,
+ 	}
+ }
+ 
++static void cpr_gfx_corner_aging(struct cpr_thread *thread)
++{
++	struct cpr_drv *drv = thread->drv;
++	const struct cpr_desc *desc = drv->desc;
++	const struct cpr_gfx_aging_desc *aging = &desc->aging;
++	int margin = min(drv->aging_uV, aging->max_uV), oloop = 0;
++	unsigned int c, i;
++
++	if (margin <= 0)
++		return;
++
++	if (aging->oloop)
++		oloop = roundup(margin, (int)drv->vreg_step);
++
++	for (c = 0; c < thread->num_corners; c++) {
++		struct cpr_corner *corner = &thread->corners[c];
++
++		for (i = 0; desc->cl && i < CPR3_RO_COUNT; i++)
++			if (!(corner->ro_mask & BIT(i)))
++				corner->quot[i] +=
++					cpr_quot_adjustment(desc->cl->ro_scale[i],
++							    margin);
++		if (!oloop)
++			continue;
++
++		corner->corner.uV = min(corner->corner.uV + oloop,
++					corner->corner.max_uV);
++		corner->cl_floor_uV = min(corner->cl_floor_uV + oloop,
++					  corner->corner.uV);
++		corner->last_uV = corner->corner.uV;
 +	}
 +}
 +
  static int cpr3_corner_init(struct cpr_thread *thread)
  {
  	struct cpr_drv *drv = thread->drv;
-+	const struct cpr_desc *desc = drv->desc;
+ 	const struct cpr_desc *desc = drv->desc;
  	struct fuse_corner *fuse;
  	struct cpr_corner *corner, *prev_corner, *end;
- 	struct corner_data *cdata;
-@@ -403,6 +533,9 @@ static int cpr3_corner_init(struct cpr_thread *thread)
+-	struct corner_data *cdata;
++	struct corner_data *cdata __free(kfree) = NULL;
+ 	const struct cpr_thread_desc *tdesc = thread->desc;
+ 	struct dev_pm_opp *opp;
+ 	unsigned long freq;
+@@ -465,11 +622,12 @@ static int cpr3_corner_init(struct cpr_thread *thread)
+ 	prev_corner = &thread->corners[0];
+ 	end = &corner[thread->num_corners - 1];
  
- 		corner->last_uV = corner->corner.uV;
+-	cdata = devm_kcalloc(drv->dev, thread->num_corners,
+-			     sizeof(struct corner_data), GFP_KERNEL);
++	cdata = kcalloc(thread->num_corners, sizeof(*cdata), GFP_KERNEL);
+ 	if (!cdata)
+ 		return -ENOMEM;
  
-+		if (desc->cl)
-+			cpr_cl_corner_init(drv, corner, prev_corner, i);
++	memset(thread->corners, 0, thread->num_corners * sizeof(*thread->corners));
 +
- 		dev_dbg(drv->dev, "corner %d: [%d %d %d] freq %llu fuse %u\n",
- 			i, corner->corner.min_uV, corner->corner.uV,
- 			corner->corner.max_uV, cdata[i].freq, fnum);
-@@ -489,6 +622,78 @@ static const struct cpr_thread_desc msm8996_gfx_thread_gfx = {
+ 	for (level = 1; level <= thread->num_corners; level++) {
+ 		opp = dev_pm_opp_find_level_exact(&thread->pd.dev, level);
+ 		if (IS_ERR(opp))
+@@ -543,6 +701,8 @@ static int cpr3_corner_init(struct cpr_thread *thread)
+ 		prev_corner = corner;
+ 	}
  
- };
- 
-+/*
-+ * The GFX rail fuses no target quotients: the vendor carries them as
-+ * constants, on ROs 6-11. Closed-loop adjustment rows: revs 0-1, rev 2,
-+ * revs 3+.
-+ */
-+static const struct cpr_cl_corner_data msm8996_gfx_cl_corners[] = {
-+	/* 133 MHz */
-+	{ { [6] = 185, [7] = 179, [8] = 291, [9] = 299, [10] = 304, [11] = 319 } },
-+	/* 214 MHz */
-+	{ { [6] = 287, [7] = 273, [8] = 425, [9] = 426, [10] = 443, [11] = 453 } },
-+	/* 315 MHz */
-+	{ { [6] = 414, [7] = 392, [8] = 584, [9] = 576, [10] = 608, [11] = 612 } },
-+	/* 401.8 MHz */
-+	{ { [6] = 459, [7] = 431, [8] = 684, [9] = 644, [10] = 692, [11] = 679 } },
-+	/* 510 MHz */
-+	{ { [6] = 577, [7] = 543, [8] = 798, [9] = 768, [10] = 823, [11] = 810 } },
-+	/* 560 MHz */
-+	{ { [6] = 669, [7] = 629, [8] = 886, [9] = 864, [10] = 924, [11] = 911 } },
-+	/* 624 MHz */
-+	{ { [6] = 771, [7] = 725, [8] = 984, [9] = 970, [10] = 1036, [11] = 1024 } },
-+};
++	cpr_gfx_corner_aging(thread);
 +
-+static const int msm8996_gfx_cl_ro_scale[CPR3_RO_COUNT] = {
-+	[6] = 2035, [7] = 1917, [8] = 1959,
-+	[9] = 2131, [10] = 2246, [11] = 2253,
-+};
-+
-+static const int msm8996_gfx_cl_volt_adjust[] = {
-+	45000, -5000, 20000, 20000, 30000, 10000, -5000,
-+	30000, 60000, 40000, 40000, 45000, 25000, 35000,
-+	    0, 30000, 10000, 10000, 45000, 25000, 25000,
-+};
-+
-+static const u8 msm8996_gfx_cl_rev_group[CPR_GFX_NUM_FUSE_REVS] = {
-+	0, 0, 1, 2, 2, 2, 2, 2,
-+};
-+
-+static const int msm8996_gfx_cl_floor_range[] = {
-+	70000, 70000, 75000, 80000, 90000, 95000, 100000,
-+};
-+
-+static const struct cpr3_loop_thread_desc cpr_gfx_cl_thread = {
-+	.sensor_first = 0,
-+	.sensor_last = 34,
-+	.consecutive_up = 0,
-+	.consecutive_down = 2,
-+	.up_threshold = 0,
-+	.down_threshold = 2,
-+};
-+
-+static const struct cpr3_loop_desc msm8996_gfx_cl_loop = {
-+	.clock_rate = 19200000,
-+	.sensor_time = 1000,
-+	.loop_time = 5000000,
-+	.idle_clocks = 15,
-+	.step_quot_min = 10,
-+	.step_quot_max = 13,
-+	.count_mode = CPR3_CPR_CTL_COUNT_MODE_STAGGERED,
-+	.num_threads = 1,
-+	.threads = &cpr_gfx_cl_thread,
-+};
-+
-+static const struct cpr_cl_desc msm8996_gfx_cl_desc = {
-+	.loop = &msm8996_gfx_cl_loop,
-+	.corners = msm8996_gfx_cl_corners,
-+	.num_corners = ARRAY_SIZE(msm8996_gfx_cl_corners),
-+	.ro_scale = msm8996_gfx_cl_ro_scale,
-+	.volt_adjust = msm8996_gfx_cl_volt_adjust,
-+	.rev_group = msm8996_gfx_cl_rev_group,
-+	.floor_range = msm8996_gfx_cl_floor_range,
-+};
-+
- static const struct cpr_desc msm8996_gfx_cpr_desc = {
- 	.min_soc_version = SOCINFO_VERSION(3, 1),
- 	.num_threads = 1,
-@@ -497,6 +702,7 @@ static const struct cpr_desc msm8996_gfx_cpr_desc = {
- 	.vreg_step_fixed = 5000,
- 	.oloop_adjust = msm8996_gfx_oloop_adjust,
- 	.rev_group = { 0, 1, 1, 2, 2, 2, 2, 2 },
-+	.cl = &msm8996_gfx_cl_desc,
- 	.threads = (const struct cpr_thread_desc *[]) {
- 		&msm8996_gfx_thread_gfx,
- 	},
-@@ -777,6 +983,125 @@ static int cpr_thread_init(struct cpr_drv *drv, int tid)
  	return 0;
  }
  
-+/* The settled voltage is remembered per corner across corner switches */
-+static irqreturn_t cpr_irq_handler(int irq, void *data)
+@@ -703,6 +863,20 @@ static const struct cpr_desc msm8996_gfx_cpr_desc = {
+ 	.oloop_adjust = msm8996_gfx_oloop_adjust,
+ 	.rev_group = { 0, 1, 1, 2, 2, 2, 2, 2 },
+ 	.cl = &msm8996_gfx_cl_desc,
++	.aging = {
++		.sensor = {
++			.sensor = 29,
++			.bypass_mask = { GENMASK(23, 0) },
++			.gcnt_scale = 1500,
++		},
++		.min_rev = 3,
++		.level = 5,
++		.ref_uV = 905000,
++		.max_uV = 15000,
++		.ro_scale = 2950,
++		.diff_step = 2,
++		.diff_width = 6,
++	},
+ 	.threads = (const struct cpr_thread_desc *[]) {
+ 		&msm8996_gfx_thread_gfx,
+ 	},
+@@ -792,6 +966,20 @@ static const struct cpr_desc msm8996pro_gfx_cpr_desc = {
+ 	.cpr_max_voltage = 1065000,
+ 	.vreg_step_fixed = 5000,
+ 	.oloop_adjust = msm8996pro_gfx_oloop_adjust,
++	.aging = {
++		.sensor = {
++			.sensor = 29,
++			.bypass_mask = { GENMASK(23, 0) },
++			.gcnt_scale = 1500,
++		},
++		.level = 5,
++		.ref_uV = 905000,
++		.max_uV = 15000,
++		.ro_scale = 2950,
++		.diff_step = 2,
++		.diff_width = 6,
++		.oloop = true,
++	},
+ 	.threads = (const struct cpr_thread_desc *[]) {
+ 		&msm8996pro_gfx_thread_gfx,
+ 	},
+@@ -1102,6 +1290,39 @@ static int cpr_cl_init(struct platform_device *pdev, struct cpr_drv *drv)
+ 	return 0;
+ }
+ 
++/*
++ * Until the aging sensor is measured, the corners carry the largest aging
++ * margin. Without the closed loop there is no measurement, and only the
++ * open-loop part of that margin applies.
++ */
++static int cpr_gfx_aging_init(struct cpr_drv *drv)
 +{
-+	struct cpr_drv *drv = data;
-+	struct cpr_corner *corner;
-+	enum cpr3_loop_request req;
-+	bool up, stepped = false;
-+	int new_uV, ret;
++	const struct cpr_gfx_aging_desc *aging = &drv->desc->aging;
++	u32 val;
++	int ret;
 +
-+	guard(mutex)(&drv->lock);
-+
-+	/* Without a vote the controller clocks are off */
-+	corner = drv->threads[0].corner;
-+	if (!corner)
-+		return IRQ_HANDLED;
-+
-+	req = cpr3_loop_request(&drv->loop);
-+	if (req == CPR3_LOOP_NONE)
-+		return IRQ_HANDLED;
-+	up = req == CPR3_LOOP_UP;
-+
-+	new_uV = corner->last_uV + (up ? (int)drv->vreg_step
-+				       : -(int)drv->vreg_step);
-+	new_uV = clamp(new_uV, corner->cl_floor_uV, corner->corner.uV);
-+
-+	if (new_uV != corner->last_uV) {
-+		ret = regulator_set_voltage(drv->vreg, new_uV, new_uV);
-+		if (ret) {
-+			dev_err_ratelimited(drv->dev,
-+					    "failed to step to %d uV: %d\n",
-+					    new_uV, ret);
-+		} else {
-+			dev_vdbg(drv->dev, "step %s to %d uV\n",
-+				 up ? "up" : "down", new_uV);
-+
-+			corner->last_uV = new_uV;
-+			drv->last_uV = new_uV;
-+			stepped = true;
-+		}
-+	}
-+
-+	cpr3_loop_ack(&drv->loop, up, stepped,
-+		      corner->last_uV < corner->corner.uV,
-+		      corner->last_uV > corner->cl_floor_uV);
-+
-+	return IRQ_HANDLED;
-+}
-+
-+static void cpr_cl_clk_unprepare(void *data)
-+{
-+	struct cpr_drv *drv = data;
-+
-+	clk_bulk_unprepare(ARRAY_SIZE(drv->clks), drv->clks);
-+}
-+
-+static int cpr_cl_init(struct platform_device *pdev, struct cpr_drv *drv)
-+{
-+	const struct cpr_cl_desc *cl = drv->desc->cl;
-+	struct device *dev = &pdev->dev;
-+	void __iomem *base;
-+	u32 ro_used = 0;
-+	int i, ret;
-+
-+	if (!cl)
++	if (!aging->max_uV || drv->fusing_rev < aging->min_rev)
 +		return 0;
 +
-+	drv->clks[0].id = "core";
-+	drv->clks[1].id = "iface";
-+	drv->clks[2].id = "bus";
-+	ret = devm_clk_bulk_get_optional(dev, ARRAY_SIZE(drv->clks),
-+					 drv->clks);
++	if (!drv->cloop) {
++		if (aging->oloop)
++			drv->aging_uV = aging->max_uV;
++		return 0;
++	}
++
++	ret = nvmem_cell_read_variable_le_u32(drv->dev, "cpr_aging_quot_diff",
++					      &val);
 +	if (ret)
 +		return ret;
 +
-+	if (!drv->clks[0].clk)
-+		return dev_err_probe(dev, -ENODEV, "no CPR core clock\n");
-+
-+	drv->irq = platform_get_irq(pdev, 0);
-+	if (drv->irq < 0)
-+		return drv->irq;
-+
-+	base = devm_platform_ioremap_resource(pdev, 0);
-+	if (IS_ERR(base))
-+		return PTR_ERR(base);
-+
-+	ret = clk_set_rate(drv->clks[0].clk, cl->loop->clock_rate);
-+	if (ret)
-+		return ret;
-+
-+	ret = clk_bulk_prepare(ARRAY_SIZE(drv->clks), drv->clks);
-+	if (ret)
-+		return ret;
-+
-+	ret = devm_add_action_or_reset(dev, cpr_cl_clk_unprepare, drv);
-+	if (ret)
-+		return ret;
-+
-+	for (i = 0; i < CPR3_RO_COUNT; i++)
-+		if (cl->ro_scale[i])
-+			ro_used |= BIT(i);
-+
-+	/* The controller keeps its setup while its clocks are gated */
-+	ret = clk_bulk_enable(ARRAY_SIZE(drv->clks), drv->clks);
-+	if (ret)
-+		return ret;
-+
-+	cpr3_loop_init(&drv->loop, base, cl->loop, ro_used);
-+	clk_bulk_disable(ARRAY_SIZE(drv->clks), drv->clks);
-+
-+	ret = devm_request_threaded_irq(dev, drv->irq, NULL, cpr_irq_handler,
-+					IRQF_ONESHOT, "cpr3-gfx", drv);
-+	if (ret)
-+		return ret;
-+
-+	drv->cloop = true;
++	drv->aging_init_diff = cpr_fused_uV(val, aging->diff_width,
++					    aging->diff_step, 0);
++	drv->aging_uV = aging->max_uV;
++	drv->aging_pending = true;
 +
 +	return 0;
 +}
@@ -593,15 +481,13 @@ index e40fe35be936..ea4d04f38318 100644
  static int cpr_check_soc_version(struct device *dev, u32 min_version)
  {
  	u32 version;
-@@ -871,6 +1196,12 @@ static int cpr_probe(struct platform_device *pdev)
- 	if (drv->limitation == CPR_GFX_LIMITATION_UNSUPPORTED)
- 		return dev_err_probe(dev, -EPERM, "unsupported part\n");
+@@ -1202,6 +1423,10 @@ static int cpr_probe(struct platform_device *pdev)
+ 			return ret;
+ 	}
  
-+	if (drv->limitation != CPR_GFX_LIMITATION_NO_CPR) {
-+		ret = cpr_cl_init(pdev, drv);
-+		if (ret)
-+			return ret;
-+	}
++	ret = cpr_gfx_aging_init(drv);
++	if (ret)
++		return ret;
 +
  	/* Initialize all threads */
  	for (i = 0; i < desc->num_threads; i++) {
