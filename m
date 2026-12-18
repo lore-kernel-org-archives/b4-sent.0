@@ -1,76 +1,82 @@
-From: Ahmed Abdelfattah <me@ahmedabdelfattah.dev>
-Date: Fri, 18 Dec 2026 16:47:24 +0200
-Subject: [PATCH v2] KVM: x86: Document that MSR_IA32_TSC_DEADLINE can't
- always be filtered
+From: Seimon Williams <seimon@mobot.uk.com>
+Date: Fri, 18 Dec 2026 15:06:11 +0000
+Subject: [PATCH rtw-next] wifi: rtw88: splice C2H events queue to local to
+ prevent racing
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261218-kvm-msr-filter-fastpath-v2-1-c57d1ac0b7d1@ahmedabdelfattah.dev>
-X-B4-Tracking: v=1; b=H4sIAAAAAAAC/3WNzQ6CMBCEX4Xs2TW0Kogn38Nw2NLFVuUnbW00h
- He3YDx6mnzJzHwTeHaWPZyyCRxH6+3QJ5CbDBpD/ZXR6sQgc1kIKQq8xw4777C1j8ApyIeRgsF
- GyYr1oah4x5DWo+PWvtbnS/1l/1Q3bsJytzSM9WFw71UdxdL7Wcq/ligwx1yVgsSR5L5SZzIda
- 1KaHy2FQGarOUI9z/MHAYZvRdsAAAA=
-X-Change-ID: 20261216-kvm-msr-filter-fastpath-cb29ed569e3e
-To: Sean Christopherson <seanjc@google.com>, 
- Paolo Bonzini <pbonzini@redhat.com>
-Cc: Alexander Graf <graf@amazon.com>, kvm@vger.kernel.org, 
- linux-kernel@vger.kernel.org, Ahmed Abdelfattah <me@ahmedabdelfattah.dev>
-X-Mailer: b4 0.15.2
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1797605245; l=2162;
- i=me@ahmedabdelfattah.dev; s=20261106; h=from:subject:message-id;
- bh=bQPRJwFriC/4aZShShK/LSiDDYfGiR/H4ZCjTi/iLeA=;
- b=Detbwb1YL1BYeY76DtgT8tI1FuC0i2r/o65Z2pELTRAjY+YuR/hkjaBRKwm1lm4j0ieUth+pY
- XLMnunBJ1+hBfR+7sQMFgNDASF3mwsbEsSmNu+iFlo9UWnWl6k2wds+
-X-Developer-Key: i=me@ahmedabdelfattah.dev; a=ed25519;
- pk=DHEHKU4PddrkJ/iYMZpwyyXsFyIQ6ySjTttKLrt9YqI=
-X-Endpoint-Received: by B4 Relay for me@ahmedabdelfattah.dev/20261106 with auth_id=1438
+Message-Id: <20261218-rtw88-c2h-race-v1-1-ca2ee9adf1f5@mobot.uk.com>
+X-B4-Tracking: v=1; b=H4sIAAAAAAAA/yWMQQ6CQAxFr0K6tgltgjPhKsYF1CJlMZrOqCSEu
+ zPq8uX/9zbI6qYZ+mYD17dle6QKdGpA5iHdFe1WGbjlMzFF9PKJEYVn9EEUu4klKBGHEKBKT9f
+ J1l/wAvWLSdcC1/+SX+OiUr492PcDWf9WW3wAAAA=
+X-Change-ID: 20261218-rtw88-c2h-race-5f2c7e112777
+To: Ping-Ke Shih <pkshih@realtek.com>
+Cc: linux-wireless@vger.kernel.org, Seimon Williams <seimon@mobot.uk.com>
+X-Mailer: b4 0.16.0
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1797606386; l=2077;
+ i=seimon@mobot.uk.com; s=20261218; h=from:subject:message-id;
+ bh=luVm7fWHLHWG0Mnac+aZ9SsTZYAP2pQd0aP1aD/wO84=;
+ b=M536KPQ2Tc25pnc6HHphJWkeHau0V1D+I/3PwhyZwQdl/Wu3eO/6nXVReETnBnVN+K/9GkK59
+ 6jGqXJjvNn6AXFtn6f4zKan2tRl4fk07pagY5Vb4jrfF//PTVMoC2R9
+X-Developer-Key: i=seimon@mobot.uk.com; a=ed25519;
+ pk=IToQh8Aq3VJCKbzOiY4ERcEtId6blK4lT6WUuGP2Uz0=
+X-Endpoint-Received: by B4 Relay for seimon@mobot.uk.com/20261218 with auth_id=1926
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-KVM handles guest writes to MSR_IA32_TSC_DEADLINE in the WRMSR fastpath
-without consulting the userspace MSR filter, so a filter that denies
-writes to the MSR is honored only when the write takes the full WRMSR
-path, e.g. when it comes from L2 or is emulated.
+The RX path queues C2H events with skb_queue_tail() and schedules
+c2h_work, which walks the queue with skb_queue_walk_safe() without
+holding its lock. The walk can then race with a later enqueue on another
+CPU. On arm64 the walker can see the new skb linked in before that skb's
+next pointer is written, take NULL as the next entry and dereference it:
 
-Rather than add a filter lookup to the fastpath, document that filtering
-MSR_IA32_TSC_DEADLINE is unsupported when the local APIC is emulated
-in-kernel and TSC deadline mode is advertised to the guest, next to the
-existing note for x2APIC MSRs.  In that configuration the timer is
-emulated by KVM, and userspace that doesn't want the guest to use it
-can leave TSC deadline mode out of the guest's CPUID.
+  Unable to handle kernel NULL pointer dereference at virtual address 0000000000000000
+  Workqueue: phy0 rtw_c2h_work
+  pc : rtw_c2h_work+0x58/0x78
+  Call trace:
+   rtw_c2h_work+0x58/0x78
+   process_one_work+0x170/0x3fc
+   worker_thread+0x320/0x438
+   kthread+0x110/0x114
+   ret_from_fork+0x10/0x20
 
-Suggested-by: Sean Christopherson <seanjc@google.com>
-Link: https://lore.kernel.org/all/ayPosHeWqK0erOzy@seanjc-mac.roam.internal
-Signed-off-by: Ahmed Abdelfattah <me@ahmedabdelfattah.dev>
+Splice the queue to a local list under its lock, then walk that, as
+commit b47d748110fd ("wifi: rtw89: splice C2H events queue to local to
+prevent racing") does for rtw89.
+
+Signed-off-by: Seimon Williams <seimon@mobot.uk.com>
 ---
-Changes in v2:
-- Drop the fastpath change and its selftest, and document the
-  restriction instead, as suggested by Sean.
-- Link to v1: https://patch.msgid.link/20261217-kvm-msr-filter-fastpath-v1-0-0b71a18a249b@ahmedabdelfattah.dev
----
- Documentation/virt/kvm/api.rst | 4 ++++
- 1 file changed, 4 insertions(+)
+ drivers/net/wireless/realtek/rtw88/main.c | 11 +++++++++--
+ 1 file changed, 9 insertions(+), 2 deletions(-)
 
-diff --git a/Documentation/virt/kvm/api.rst b/Documentation/virt/kvm/api.rst
-index 03d5e1241196..f454033badda 100644
---- a/Documentation/virt/kvm/api.rst
-+++ b/Documentation/virt/kvm/api.rst
-@@ -4355,6 +4355,10 @@ an error.
-    x2APIC MSR accesses cannot be filtered (KVM silently ignores filters that
-    cover any x2APIC MSRs).
+diff --git a/drivers/net/wireless/realtek/rtw88/main.c b/drivers/net/wireless/realtek/rtw88/main.c
+index e0aee595e..f7bda14b7 100644
+--- a/drivers/net/wireless/realtek/rtw88/main.c
++++ b/drivers/net/wireless/realtek/rtw88/main.c
+@@ -316,9 +316,16 @@ static void rtw_c2h_work(struct work_struct *work)
+ {
+ 	struct rtw_dev *rtwdev = container_of(work, struct rtw_dev, c2h_work);
+ 	struct sk_buff *skb, *tmp;
++	struct sk_buff_head c2hq;
++	unsigned long flags;
  
-+   MSR_IA32_TSC_DEADLINE accesses cannot be filtered if the local APIC is
-+   emulated in-kernel and TSC deadline mode is advertised to the guest (KVM
-+   may or may not honor such filters).
+-	skb_queue_walk_safe(&rtwdev->c2h_queue, skb, tmp) {
+-		skb_unlink(skb, &rtwdev->c2h_queue);
++	__skb_queue_head_init(&c2hq);
 +
- Note, invoking this ioctl while a vCPU is running is inherently racy.  However,
- KVM does guarantee that vCPUs will see either the previous filter or the new
- filter, e.g. MSRs with identical settings in both the old and new filter will
++	spin_lock_irqsave(&rtwdev->c2h_queue.lock, flags);
++	skb_queue_splice_init(&rtwdev->c2h_queue, &c2hq);
++	spin_unlock_irqrestore(&rtwdev->c2h_queue.lock, flags);
++
++	skb_queue_walk_safe(&c2hq, skb, tmp) {
+ 		rtw_fw_c2h_cmd_handle(rtwdev, skb);
+ 		dev_kfree_skb_any(skb);
+ 	}
 
 ---
-base-commit: f03e9a4f0579f53cb258933107a4788bc67c98b5
-change-id: 20261216-kvm-msr-filter-fastpath-cb29ed569e3e
+base-commit: efc24ec80017ce5a8566aedcf2bb67d2b5d8c4ea
+change-id: 20261218-rtw88-c2h-race-5f2c7e112777
 
 Best regards,
 --  
-Ahmed Abdelfattah <me@ahmedabdelfattah.dev>
+Seimon Williams <seimon@mobot.uk.com>
 
