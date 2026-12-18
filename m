@@ -1,11 +1,10 @@
 From: Dmitry Baryshkov <dmitry.baryshkov@oss.qualcomm.com>
-Date: Sat, 19 Dec 2026 01:12:30 +0200
-Subject: [PATCH v16 64/70] arm64: dts: qcom: msm8998: Configure SAWs and
- cpufreq_hw
+Date: Sat, 19 Dec 2026 01:12:31 +0200
+Subject: [PATCH v16 65/70] arm64: dts: qcom: msm8998: add CPU cooling maps
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261219-cpr3-gfx-v16-64-34de6f321794@oss.qualcomm.com>
+Message-Id: <20261219-cpr3-gfx-v16-65-34de6f321794@oss.qualcomm.com>
 References: <20261219-cpr3-gfx-v16-0-34de6f321794@oss.qualcomm.com>
 In-Reply-To: <20261219-cpr3-gfx-v16-0-34de6f321794@oss.qualcomm.com>
 To: Rob Clark <robin.clark@oss.qualcomm.com>, Sean Paul <sean@poorly.run>, 
@@ -36,168 +35,246 @@ To: Rob Clark <robin.clark@oss.qualcomm.com>, Sean Paul <sean@poorly.run>,
 Cc: linux-arm-msm@vger.kernel.org, dri-devel@lists.freedesktop.org, 
  freedreno@lists.freedesktop.org, devicetree@vger.kernel.org, 
  linux-kernel@vger.kernel.org, linux-pm@vger.kernel.org, mfd@lists.linux.dev, 
- linux-clk@vger.kernel.org, Krzysztof Kozlowski <krzk@kernel.org>, 
- AngeloGioacchino Del Regno <angelogioacchino.delregno@somainline.org>, 
- Konrad Dybcio <konradybcio@kernel.org>
+ linux-clk@vger.kernel.org, Krzysztof Kozlowski <krzk@kernel.org>
 X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=openpgp-sha256; l=4489;
+X-Developer-Signature: v=1; a=openpgp-sha256; l=6002;
  i=dmitry.baryshkov@oss.qualcomm.com; h=from:subject:message-id;
- bh=3NsXrKqW1bAntl5kdHwl6SF/7DjbpYQDREPBiyt0E8c=;
- b=owGbwMvMwMXYbdNlx6SpcZXxtFoSQ7bq3qMVR8z8ExnXLJ/hLukwN3m/cZCbtJPyV1vXvllNq
- u9evAnqZDRmYWDkYpAVU2TxKWiZGrMpOezDjqn1MINYmUCmMHBxCsBEjvxn/2cxw8fE9d6zZ3NO
- z7/O0dxbdCpR+4GXhTgHa2nM2+b/ZYpbLRvi7p7kOvZQ7HTdxiS3nR0cG75y5lbKsguZOspPnqY
- 0sXvN/weTuEJeXArXWTKrpccu7HzyyUiXCUe6Ovo1tI+dzJYRznhunKa8Vuz2nBD3xp/rpj9jcf
- dXK2gTevjR3OGxvWPC65DP+rLb/B+lbXR6tP/twZV1v1z5+cNzp8kE5NzS79SISUwQSS7wuF/Ex
- 88h1tbW0bLp7Tpb+YnszzVL+ET+njdy9jT0YhVvYtLa9UG7NueaRFUX/wmZuD5Oa7mH68o/sOYf
- UH19Qt/ixlfVSUuOdL9VknScNiPl6/zlGQa7wv9KN6wGAA==
+ bh=H9T4Hdu38UYm5B8+CPjEZzS+i0h3KBjZvFn3ttfDpTI=;
+ b=owEBbQGS/pANAwAKAYs8ij4CKSjVAcsmYgBrJb3GZOpf1BqfH/b924wRwgIuOAJjziDJxKrFc
+ ZQdZwRiFb2JATMEAAEKAB0WIQRMcISVXLJjVvC4lX+LPIo+Aiko1QUCayW9xgAKCRCLPIo+Aiko
+ 1XzrB/92QXNXQYmFyRWeLZ2mdXSd3Cba+wmSJ1l1XLo1tDjsACP6zE2DPbnplWc6G/75R0ISXi5
+ tmPwy1SmfOmkY7c5lOdz1RzvkfLB6X70ae6q16uHuCx9ULSd7ro+TL8J9xDs+gFlK9FvT/E8Se4
+ om4UYlZTAUyDS8j4D7/1aUpi7NQGq+1QQFYvwpN1xoYLw0PC/LX6DRM3sq12VjdUWxoM6xkEexw
+ zVirosJUX/KvU1t9p356lp0R3l8ckrZwFtEoC545JyqNZMfVNxjD4gRdWIGSg/KSj+wHECsii4Y
+ lcKotbS78oydhLLlCrPoeWH6eilngSoEGtfj5mu/SS66g5Ac
 X-Developer-Key: i=dmitry.baryshkov@oss.qualcomm.com; a=openpgp;
  fpr=8F88381DD5C873E4AE487DA5199BF1243632046A
 X-Endpoint-Received: by B4 Relay for dmitry.baryshkov@oss.qualcomm.com/default with auth_id=1899
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-From: AngeloGioacchino Del Regno <angelogioacchino.delregno@somainline.org>
+The CPU thermal zones have no cooling devices, so nothing slows the CPUs
+down before the critical trip now that they scale up.
 
-Add the L2 SAW nodes of both clusters and the CPUFREQ HW node, and point
-the CPUs at their frequency domains, so that the OSM can be programmed
-and CPU frequency scaling becomes available.
+Make the CPUs cooling devices and add cooling maps throttling the
+cluster of each zone at its passive trip.
 
-The CPUFREQ HW node also describes the RCG clocking the OSM, which the
-driver has to set to 200 MHz for the OSM timers to be right, and takes
-the speed bin fuse, as it selects which of the operating points the
-part supports.
-
-Signed-off-by: AngeloGioacchino Del Regno <angelogioacchino.delregno@somainline.org>
-Signed-off-by: Konrad Dybcio <konrad.dybcio@linaro.org>
-[db: add the speed bin nvmem cell, describe the OSM clock RCG, drop
- qcom,pll-div]
 Signed-off-by: Dmitry Baryshkov <dmitry.baryshkov@oss.qualcomm.com>
 ---
- arch/arm64/boot/dts/qcom/msm8998.dtsi | 42 +++++++++++++++++++++++++++++++++++
- 1 file changed, 42 insertions(+)
+ arch/arm64/boot/dts/qcom/msm8998.dtsi | 89 +++++++++++++++++++++++++++++++++++
+ 1 file changed, 89 insertions(+)
 
 diff --git a/arch/arm64/boot/dts/qcom/msm8998.dtsi b/arch/arm64/boot/dts/qcom/msm8998.dtsi
-index 42be63704f19..d6fc30182682 100644
+index d6fc30182682..9ebf2b9c151f 100644
 --- a/arch/arm64/boot/dts/qcom/msm8998.dtsi
 +++ b/arch/arm64/boot/dts/qcom/msm8998.dtsi
-@@ -148,6 +148,7 @@ cpu0: cpu@0 {
- 			operating-points-v2 = <&cpu0_opp_table>;
+@@ -9,6 +9,7 @@
+ #include <dt-bindings/clock/qcom,rpmcc.h>
+ #include <dt-bindings/firmware/qcom,scm.h>
+ #include <dt-bindings/power/qcom-rpmpd.h>
++#include <dt-bindings/thermal/thermal.h>
+ #include <dt-bindings/gpio/gpio.h>
+ 
+ / {
+@@ -149,6 +150,7 @@ cpu0: cpu@0 {
  			power-domains = <&apc_cprh 0>;
  			power-domain-names = "perf";
-+			qcom,freq-domain = <&cpufreq_hw 0>;
+ 			qcom,freq-domain = <&cpufreq_hw 0>;
++			#cooling-cells = <2>;
  
  			l2_0: l2-cache {
  				compatible = "cache";
-@@ -167,6 +168,7 @@ cpu1: cpu@1 {
- 			operating-points-v2 = <&cpu0_opp_table>;
+@@ -169,6 +171,7 @@ cpu1: cpu@1 {
  			power-domains = <&apc_cprh 0>;
  			power-domain-names = "perf";
-+			qcom,freq-domain = <&cpufreq_hw 0>;
+ 			qcom,freq-domain = <&cpufreq_hw 0>;
++			#cooling-cells = <2>;
  		};
  
  		cpu2: cpu@2 {
-@@ -180,6 +182,7 @@ cpu2: cpu@2 {
- 			operating-points-v2 = <&cpu0_opp_table>;
+@@ -183,6 +186,7 @@ cpu2: cpu@2 {
  			power-domains = <&apc_cprh 0>;
  			power-domain-names = "perf";
-+			qcom,freq-domain = <&cpufreq_hw 0>;
+ 			qcom,freq-domain = <&cpufreq_hw 0>;
++			#cooling-cells = <2>;
  		};
  
  		cpu3: cpu@3 {
-@@ -193,6 +196,7 @@ cpu3: cpu@3 {
- 			operating-points-v2 = <&cpu0_opp_table>;
+@@ -197,6 +201,7 @@ cpu3: cpu@3 {
  			power-domains = <&apc_cprh 0>;
  			power-domain-names = "perf";
-+			qcom,freq-domain = <&cpufreq_hw 0>;
+ 			qcom,freq-domain = <&cpufreq_hw 0>;
++			#cooling-cells = <2>;
  		};
  
  		cpu4: cpu@100 {
-@@ -206,6 +210,7 @@ cpu4: cpu@100 {
- 			operating-points-v2 = <&cpu4_opp_table>;
+@@ -211,6 +216,7 @@ cpu4: cpu@100 {
  			power-domains = <&apc_cprh 1>;
  			power-domain-names = "perf";
-+			qcom,freq-domain = <&cpufreq_hw 1>;
+ 			qcom,freq-domain = <&cpufreq_hw 1>;
++			#cooling-cells = <2>;
  
  			l2_1: l2-cache {
  				compatible = "cache";
-@@ -225,6 +230,7 @@ cpu5: cpu@101 {
- 			operating-points-v2 = <&cpu4_opp_table>;
+@@ -231,6 +237,7 @@ cpu5: cpu@101 {
  			power-domains = <&apc_cprh 1>;
  			power-domain-names = "perf";
-+			qcom,freq-domain = <&cpufreq_hw 1>;
+ 			qcom,freq-domain = <&cpufreq_hw 1>;
++			#cooling-cells = <2>;
  		};
  
  		cpu6: cpu@102 {
-@@ -238,6 +244,7 @@ cpu6: cpu@102 {
- 			operating-points-v2 = <&cpu4_opp_table>;
+@@ -245,6 +252,7 @@ cpu6: cpu@102 {
  			power-domains = <&apc_cprh 1>;
  			power-domain-names = "perf";
-+			qcom,freq-domain = <&cpufreq_hw 1>;
+ 			qcom,freq-domain = <&cpufreq_hw 1>;
++			#cooling-cells = <2>;
  		};
  
  		cpu7: cpu@103 {
-@@ -251,6 +258,7 @@ cpu7: cpu@103 {
- 			operating-points-v2 = <&cpu4_opp_table>;
+@@ -259,6 +267,7 @@ cpu7: cpu@103 {
  			power-domains = <&apc_cprh 1>;
  			power-domain-names = "perf";
-+			qcom,freq-domain = <&cpufreq_hw 1>;
+ 			qcom,freq-domain = <&cpufreq_hw 1>;
++			#cooling-cells = <2>;
  		};
  
  		cpu-map {
-@@ -3979,6 +3987,11 @@ glink-edge {
+@@ -1024,6 +1033,16 @@ cpu0_crit: cpu-crit {
+ 					type = "critical";
+ 				};
  			};
++
++			cooling-maps {
++				map0 {
++					trip = <&cpu0_alert0>;
++					cooling-device = <&cpu0 THERMAL_NO_LIMIT THERMAL_NO_LIMIT>,
++							 <&cpu1 THERMAL_NO_LIMIT THERMAL_NO_LIMIT>,
++							 <&cpu2 THERMAL_NO_LIMIT THERMAL_NO_LIMIT>,
++							 <&cpu3 THERMAL_NO_LIMIT THERMAL_NO_LIMIT>;
++				};
++			};
  		};
  
-+		power-manager@17812000 {
-+			compatible = "qcom,msm8998-gold-saw2-v4.1-l2", "qcom,saw2";
-+			reg = <0x17812000 0x1000>;
-+		};
-+
- 		apcs_glb: mailbox@17911000 {
- 			compatible = "qcom,msm8998-apcs-hmss-global",
- 				     "qcom,msm8994-apcs-kpss-global";
-@@ -3987,6 +4000,11 @@ apcs_glb: mailbox@17911000 {
- 			#mbox-cells = <1>;
- 		};
- 
-+		power-manager@17912000 {
-+			compatible = "qcom,msm8998-silver-saw2-v4.1-l2", "qcom,saw2";
-+			reg = <0x17912000 0x1000>;
-+		};
-+
- 		timer@17920000 {
- 			#address-cells = <1>;
- 			#size-cells = <1>;
-@@ -4045,6 +4063,30 @@ frame@17928000 {
+ 		cpu1-thermal {
+@@ -1044,6 +1063,16 @@ cpu1_crit: cpu-crit {
+ 					type = "critical";
+ 				};
  			};
++
++			cooling-maps {
++				map0 {
++					trip = <&cpu1_alert0>;
++					cooling-device = <&cpu0 THERMAL_NO_LIMIT THERMAL_NO_LIMIT>,
++							 <&cpu1 THERMAL_NO_LIMIT THERMAL_NO_LIMIT>,
++							 <&cpu2 THERMAL_NO_LIMIT THERMAL_NO_LIMIT>,
++							 <&cpu3 THERMAL_NO_LIMIT THERMAL_NO_LIMIT>;
++				};
++			};
  		};
  
-+		cpufreq_hw: cpufreq@179c1000 {
-+			compatible = "qcom,msm8998-cpufreq-hw";
-+			reg = <0x179c1000 0x1000>, <0x179c3000 0x1000>,
-+			      <0x179c0000 0x1000>, <0x179c2000 0x1000>,
-+			      <0x179d112c 0x8>,
-+			      <0x17914800 0x100>, <0x17814800 0x100>;
-+			reg-names = "freq-domain0", "freq-domain1",
-+				    "osm-domain0", "osm-domain1",
-+				    "osm-rcg", "osm-acd0", "osm-acd1";
+ 		cpu2-thermal {
+@@ -1064,6 +1093,16 @@ cpu2_crit: cpu-crit {
+ 					type = "critical";
+ 				};
+ 			};
 +
-+			clocks = <&rpmcc RPM_SMD_XO_A_CLK_SRC>,
-+				 <&gcc HMSS_GPLL0_CLK_SRC>;
-+			clock-names = "xo", "alternate";
++			cooling-maps {
++				map0 {
++					trip = <&cpu2_alert0>;
++					cooling-device = <&cpu0 THERMAL_NO_LIMIT THERMAL_NO_LIMIT>,
++							 <&cpu1 THERMAL_NO_LIMIT THERMAL_NO_LIMIT>,
++							 <&cpu2 THERMAL_NO_LIMIT THERMAL_NO_LIMIT>,
++							 <&cpu3 THERMAL_NO_LIMIT THERMAL_NO_LIMIT>;
++				};
++			};
+ 		};
+ 
+ 		cpu3-thermal {
+@@ -1084,6 +1123,16 @@ cpu3_crit: cpu-crit {
+ 					type = "critical";
+ 				};
+ 			};
 +
-+			/* The SMUX *must* be at 300 MHz for LUT[0] entry */
-+			assigned-clocks = <&gcc HMSS_GPLL0_CLK_SRC>;
-+			assigned-clock-rates = <300000000>;
++			cooling-maps {
++				map0 {
++					trip = <&cpu3_alert0>;
++					cooling-device = <&cpu0 THERMAL_NO_LIMIT THERMAL_NO_LIMIT>,
++							 <&cpu1 THERMAL_NO_LIMIT THERMAL_NO_LIMIT>,
++							 <&cpu2 THERMAL_NO_LIMIT THERMAL_NO_LIMIT>,
++							 <&cpu3 THERMAL_NO_LIMIT THERMAL_NO_LIMIT>;
++				};
++			};
+ 		};
+ 
+ 		cpu4-thermal {
+@@ -1104,6 +1153,16 @@ cpu4_crit: cpu-crit {
+ 					type = "critical";
+ 				};
+ 			};
 +
-+			nvmem-cells = <&cpr_efuse_speedbin>;
-+			nvmem-cell-names = "speed_bin";
++			cooling-maps {
++				map0 {
++					trip = <&cpu4_alert0>;
++					cooling-device = <&cpu4 THERMAL_NO_LIMIT THERMAL_NO_LIMIT>,
++							 <&cpu5 THERMAL_NO_LIMIT THERMAL_NO_LIMIT>,
++							 <&cpu6 THERMAL_NO_LIMIT THERMAL_NO_LIMIT>,
++							 <&cpu7 THERMAL_NO_LIMIT THERMAL_NO_LIMIT>;
++				};
++			};
+ 		};
+ 
+ 		cpu5-thermal {
+@@ -1124,6 +1183,16 @@ cpu5_crit: cpu-crit {
+ 					type = "critical";
+ 				};
+ 			};
 +
-+			#freq-domain-cells = <1>;
-+		};
++			cooling-maps {
++				map0 {
++					trip = <&cpu5_alert0>;
++					cooling-device = <&cpu4 THERMAL_NO_LIMIT THERMAL_NO_LIMIT>,
++							 <&cpu5 THERMAL_NO_LIMIT THERMAL_NO_LIMIT>,
++							 <&cpu6 THERMAL_NO_LIMIT THERMAL_NO_LIMIT>,
++							 <&cpu7 THERMAL_NO_LIMIT THERMAL_NO_LIMIT>;
++				};
++			};
+ 		};
+ 
+ 		cpu6-thermal {
+@@ -1144,6 +1213,16 @@ cpu6_crit: cpu-crit {
+ 					type = "critical";
+ 				};
+ 			};
 +
- 		apc_cprh: power-controller@179c8000 {
- 			compatible = "qcom,msm8998-cprh";
- 			reg = <0x179c8000 0x4000>,
++			cooling-maps {
++				map0 {
++					trip = <&cpu6_alert0>;
++					cooling-device = <&cpu4 THERMAL_NO_LIMIT THERMAL_NO_LIMIT>,
++							 <&cpu5 THERMAL_NO_LIMIT THERMAL_NO_LIMIT>,
++							 <&cpu6 THERMAL_NO_LIMIT THERMAL_NO_LIMIT>,
++							 <&cpu7 THERMAL_NO_LIMIT THERMAL_NO_LIMIT>;
++				};
++			};
+ 		};
+ 
+ 		cpu7-thermal {
+@@ -1164,6 +1243,16 @@ cpu7_crit: cpu-crit {
+ 					type = "critical";
+ 				};
+ 			};
++
++			cooling-maps {
++				map0 {
++					trip = <&cpu7_alert0>;
++					cooling-device = <&cpu4 THERMAL_NO_LIMIT THERMAL_NO_LIMIT>,
++							 <&cpu5 THERMAL_NO_LIMIT THERMAL_NO_LIMIT>,
++							 <&cpu6 THERMAL_NO_LIMIT THERMAL_NO_LIMIT>,
++							 <&cpu7 THERMAL_NO_LIMIT THERMAL_NO_LIMIT>;
++				};
++			};
+ 		};
+ 
+ 		gpu-bottom-thermal {
 
 -- 
 2.47.3
