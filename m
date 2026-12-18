@@ -1,168 +1,107 @@
-From: Bryam Vargas <hexlabsecurity@proton.me>
-Date: Fri, 18 Dec 2026 15:16:10 -0500
-Subject: [PATCH mt76] wifi: mt76: mt792x: queue at most one USB reset per
- binding
+From: Ahmed Abdelfattah <me@ahmedabdelfattah.dev>
+Subject: [PATCH v3 0/3] KVM: x86: Define when MSR_IA32_TSC_DEADLINE can be
+ filtered
+Date: Fri, 18 Dec 2026 23:00:02 +0200
+Message-Id: <20261218-kvm-msr-filter-fastpath-v3-0-6ad3cd764325@ahmedabdelfattah.dev>
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261218-b4-disp-32b7c47a-v1-1-2c556564de70@proton.me>
-X-B4-Tracking: v=1; b=H4sIAAAAAAAC/yWM0QqDMAwAf0XyvICJxep+ZfjQ1rhlMCeNG4L47
- +u2xzu428Ekqxicqx2yvNX0ORegUwXpFuaroI6FgWtuianD6HBUW7Dh6JPzAWNwXE8d90Q9lGz
- JMun2W17gsfoWhr+1V7xLWr83OI4PCzplZnoAAAA=
-X-Change-ID: 20261218-b4-disp-32b7c47a-ba420f829119
-To: Felix Fietkau <nbd@nbd.name>, Ryder Lee <ryder.lee@mediatek.com>, 
- Lorenzo Bianconi <lorenzo@kernel.org>
-Cc: linux-wireless@vger.kernel.org, linux-kernel@vger.kernel.org, 
- linux-arm-kernel@lists.infradead.org, 
- Shayne Chen <shayne.chen@mediatek.com>, Sean Wang <sean.wang@mediatek.com>, 
- AngeloGioacchino Del Regno <angelogioacchino.delregno@collabora.com>, 
- Matthias Brugger <matthias.bgg@gmail.com>, 
- linux-mediatek@lists.infradead.org
+X-B4-Tracking: v=1; b=H4sIAAAAAAAC/3WNQQrCMBBFryJZO9KJtrWuvIe4mCRTE7VVkhgU6
+ d1NK4KbroYHf957i8DecRC7xVt4Ti64W59hvVwIbak/MTiTWchCViixgkvqoAseWneNnA+FeKd
+ oQSvZsCmrhtcs8vfdc+uek/lw/HJ4qDPrOOrGhXUh3vxrSiccd79KPVtJCAUUqkbCLclNo/ZkO
+ zakDF9bipHsynASYzDJf+V2XikBQZe1QdLZbHBGOQzDB20NCWwuAQAA
+X-Change-ID: 20261216-kvm-msr-filter-fastpath-cb29ed569e3e
+To: Sean Christopherson <seanjc@google.com>, 
+ Paolo Bonzini <pbonzini@redhat.com>
+Cc: Alexander Graf <graf@amazon.com>, kvm@vger.kernel.org, 
+ linux-kernel@vger.kernel.org, Sashiko Bot <sashiko-bot@kernel.org>, 
+ Ahmed Abdelfattah <me@ahmedabdelfattah.dev>
 X-Mailer: b4 0.15.2
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1797624969; l=6582;
- i=hexlabsecurity@proton.me; s=default; h=from:subject:message-id;
- bh=0sy7K27S9dRfRdm8mHen43mkwL3QWB87O8+0ToleyVo=;
- b=+L73ixKcEeeLTMAkCHYdkgtdIbFdVNzMyQWGUkCTW8c34SDkIX68zqJTfJmxnbpq+sLHkrjfe
- fK1debFL7Z1Bb2mmkdc4to7KWtZHLSOSWta7zk4SqxATwVlNiazygDF
-X-Developer-Key: i=hexlabsecurity@proton.me; a=ed25519;
- pk=xw1AhCtQdvuoQc+bOQIYy9o8G++cp4/VniI2G/tc3G8=
-X-Endpoint-Received: by B4 Relay for hexlabsecurity@proton.me/default with auth_id=893
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1797627604; l=3702;
+ i=me@ahmedabdelfattah.dev; s=20261106; h=from:subject:message-id;
+ bh=K6poBXFLjEUGENNqWEl/edxeCoR2CWIywenK+GQreJw=;
+ b=724lGx1ZraeNP/0yceweIunn32F5/oxiR3Vzr7heVl6wmLd3POxKPjxWibFgxQ0N2LwsnrHWH
+ glBtWWetyY3Ddedp9WEnRX6iwGmCh8k1MltbOiOcC69lZ9tX9XA5lQK
+X-Developer-Key: i=me@ahmedabdelfattah.dev; a=ed25519;
+ pk=DHEHKU4PddrkJ/iYMZpwyyXsFyIQ6ySjTttKLrt9YqI=
+X-Endpoint-Received: by B4 Relay for me@ahmedabdelfattah.dev/20261106 with auth_id=1438
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-mt792xu_reset_work() sets usb_reset_pending back to 0 after it queues
-the USB reset, so a later mt792xu_queue_usb_reset() in the same binding
-queues the work again. The chip reset's bus check makes two such calls
-when its vendor request times out. If the work runs again while the USB
-core is resetting the device, it queues that reset once more. Unbinding
-does not cancel that reset. The device is reset a second time right
-after its new probe, and so is the Bluetooth function of a combo device.
+KVM handles guest writes to MSR_IA32_TSC_DEADLINE in the WRMSR fastpath,
+which doesn't consult the userspace MSR filter, so a filter that denies
+writes to the MSR is ignored.
 
-Leave the flag set until the next probe, and in the teardown, set it
-before the work is disabled. Both callers of mt792xu_queue_usb_reset()
-mark the bus hung first, and every later register access and MCU
-command of the binding then returns at once. With or without this
-patch, a reset that the USB core drops leaves the binding hung until
-an unbind or a replug.
+Per Sean's feedback on v1 [1], don't check the filter in the fastpath,
+and instead document that the MSR can't be filtered if the local APIC is
+in-kernel and TSC deadline mode is advertised to the guest (patch 3,
+the patch from v2).
 
-Fixes: d23353688dd0 ("wifi: mt76: mt792x: add common USB transport reset helpers")
-Signed-off-by: Bryam Vargas <hexlabsecurity@proton.me>
----
-Test setup: a software model of the MT7921U (raw_gadget on dummy_hcd),
-under KASAN and lockdep. The mt76 directory is from the mt76 tree
-(github.com/nbd168/wireless, branch mt76) at 5b05cc15b1f4. It is built
-as modules, with and without this patch, for a 7.4-rc5 kernel from
-wireless-next at cf8d283d5db6.
+Sashiko pointed out [2] that the fastpath ignores the filter outside of
+that configuration as well, where KVM drops the write: with a userspace
+local APIC, and when TSC deadline mode isn't advertised.  Patch 1 is
+Sean's fix for the former [3], with the comment touched up, and patch 2
+handles the latter.
 
-By reading, the window on the unpatched tree is narrow: the work has
-to run between the bus check's two calls, which are a few instructions
-and one dev_warn() apart. So the runs use two lab delays, the same in
-both trees. One is 1.5 s in mt792xu_reset_on_bus_error(), between the
-failed bus check and its own call; it widens that window. The other is
-2 s at the start of mt7921u_disconnect(), so that the second run of
-the work comes before the unbind disables it. The 2 s delay stands in
-for btusb's disconnect on a combo device. The driver stays bound to
-the model for 15 s. Then the model stops answering the next chip-id
-read, all ten tries of it. A chip reset is started through debugfs at
-once. That read is the chip reset's bus check. The run goes on
-for 60 s after the chip reset is started, about 57 s after the bus
-check's vendor request times out.
+Sean, patch 2 is the one thing here that you didn't ask for.  If you'd
+rather not check guest CPUID in the fastpath, the alternative is to drop
+it along with the "TSC deadline mode is advertised" condition in patch 3.
 
-  unpatched, with the delays:
-    the work runs again while the first reset is in progress: two
-    queued resets, two device resets, two probes. The second reset
-    starts as the probe that the first reset caused returns, 0.03 s
-    after that probe began; no kernel report
+Tested on an Intel Core i7-7700HQ (Kaby Lake, no APICv), with the
+patched kernel running in a KVM guest and the tests running inside it,
+i.e. with KVM on nested VMX.  A throwaway selftest that denies writes to
+MSR_IA32_TSC_DEADLINE, with and without KVM_MSR_EXIT_REASON_FILTER, and
+has the guest write the MSR, shows whether the filter is honored:
 
-  with this patch, with the delays:
-    one queued reset, one device reset, one probe, and no reset in the
-    50 s after that probe; no kernel report
+  local APIC   TSC deadline      base   patch 1   patches 1+2
+  userspace    not advertised    no     yes       yes
+  userspace    advertised        no     yes       yes
+  in-kernel    not advertised    no     no        yes
+  in-kernel    advertised        no     no        no
 
-  control, the model answers every request, both trees with the
-  delays:
-    the bus check passes, no reset is queued, the chip reset ends the
-    same way in both trees; no kernel report
+I left the test out, as the selftests library always creates an
+in-kernel irqchip for x86 VMs.  I can add a way around that and send the
+test if you want it.
 
-  unpatched, without the delays:
-    one queued reset, one device reset, one probe (the window was not
-    hit in this run); no kernel report
+The x86 KVM selftests, built from kvm-x86/next, and kvm-unit-tests (with
+kvm.force_emulation_prefix=1) give the same results with and without the
+series.  On this setup, vmx_preemption_timer_test and kvm-unit-tests'
+vmx fail intermittently and vmx_vmcs_shadow_test times out, with and
+without the series.  Also built with KVM_INTEL=m, KVM_AMD=m and
+KVM_WERROR=y, plus KVM_SMM, KVM_XEN and KVM_HYPERV.  Not tested on AMD,
+but the fastpath is common code.
 
-The same run, with the same delays, on top of v1 of the
-mt792x-usb -EPROTO series as posted [1], without this patch: two
-resets, as above. No kernel report.
-
-The USB core skips a queued reset while the interface is unbinding or
-unbound. The second reset is not skipped: it runs after the first
-reset, once the driver is bound again.
-
-How the USB core drops the reset (by reading, not run):
-__usb_queue_reset_device() skips the reset when
-usb_lock_device_for_reset() fails: -EBUSY after 1 s without the
-device lock, -EHOSTUNREACH for a suspended device, -EINTR for an
-interface that is being unbound. A system sleep that starts right
-after the work ran is one way for that to happen: the work is on a
-freezable workqueue, and the USB core's reset work is not. Nothing asks
-for the reset again, with or without this patch, because every register
-access and MCU command of the binding stops at the hung bus first.
-
-In the mt76 tree, commit bc015c3f6723 ("wifi: mt76: mt792x: disable
-the USB reset work before the device is freed") already stops a request
-that fails after mt792xu_reset_work_cleanup() from queueing the work.
-This patch is on top of that commit. In the teardown, this patch sets
-the flag before the work is disabled, instead of clearing it after, so
-nothing clears the flag for the rest of the binding.
-
-The Fixes tag names the commit that added the clear in
-mt792xu_reset_work(). At that commit, nothing queued the work. The
-bus check's two calls came with e137e5fd245c ("wifi: mt76: mt792x: stop
-USB register access after bus hang"), which made a vendor request that
-times out queue the reset.
-
-Not tested: a real adapter, mt7925u (the code is common to both), a
-32-bit kernel, and a second interface of the device (the 2 s delay
-stands in for btusb's disconnect).
-
-[1] https://lore.kernel.org/all/20261218-b4-disp-1d164c1d-v1-0-3e4a4e9c9e3a@proton.me/
----
- drivers/net/wireless/mediatek/mt76/mt792x_usb.c | 10 +++++++---
- 1 file changed, 7 insertions(+), 3 deletions(-)
-
-diff --git a/drivers/net/wireless/mediatek/mt76/mt792x_usb.c b/drivers/net/wireless/mediatek/mt76/mt792x_usb.c
-index 32ab9139527d..024d0989caa8 100644
---- a/drivers/net/wireless/mediatek/mt76/mt792x_usb.c
-+++ b/drivers/net/wireless/mediatek/mt76/mt792x_usb.c
-@@ -28,10 +28,14 @@ static void mt792xu_reset_work(struct work_struct *work)
- 		container_of(work, struct mt792x_dev, usb_reset_work);
- 	struct usb_interface *usb_intf = to_usb_interface(dev->mt76.dev);
- 
-+	/* usb_reset_pending stays set: the device is reset at most once for
-+	 * each binding. The USB core does not cancel the interface's reset
-+	 * when the driver is unbound, so a second request could reset the
-+	 * device that is probed next. The next probe starts with the flag
-+	 * clear.
-+	 */
- 	if (usb_intf && usb_get_intfdata(usb_intf) == dev)
- 		usb_queue_reset_device(usb_intf);
--
--	atomic_set(&dev->usb_reset_pending, 0);
- }
- 
- static void mt792xu_queue_usb_reset(struct mt792x_dev *dev, int err)
-@@ -115,8 +119,8 @@ void mt792xu_reset_work_cleanup(struct mt792x_dev *dev)
- 	/* Every caller is tearing the device down. A control request that
- 	 * fails from here on must not queue the work again.
- 	 */
-+	atomic_set(&dev->usb_reset_pending, 1);
- 	disable_work_sync(&dev->usb_reset_work);
--	atomic_set(&dev->usb_reset_pending, 0);
- }
- EXPORT_SYMBOL_GPL(mt792xu_reset_work_cleanup);
- 
+[1] https://lore.kernel.org/all/ayPosHeWqK0erOzy@seanjc-mac.roam.internal
+[2] https://lore.kernel.org/all/sashiko-outbox-277968@kernel.org
+[3] https://lore.kernel.org/all/ayVQ5YckJPW_ubAT@seanjc-mac.roam.internal
 
 ---
-base-commit: 5b05cc15b1f4ca4dd7f0da47e94cc44f897455a5
-change-id: 20261218-b4-disp-32b7c47a-ba420f829119
+Changes in v3:
+- Bail from the WRMSR fastpath if the local APIC isn't in-kernel (new
+  patch 1, from Sean). [Sashiko]
+- Handle TSC deadline writes in the fastpath only if TSC deadline mode
+  is advertised to the guest (new patch 2). [Sashiko]
+- Adjust the changelog of the documentation patch to the above.
+- Link to v2: https://patch.msgid.link/20261218-kvm-msr-filter-fastpath-v2-1-c57d1ac0b7d1@ahmedabdelfattah.dev
+
+Changes in v2:
+- Drop the fastpath change and its selftest, and document the
+  restriction instead, as suggested by Sean.
+- Link to v1: https://patch.msgid.link/20261217-kvm-msr-filter-fastpath-v1-0-0b71a18a249b@ahmedabdelfattah.dev
+
+---
+Ahmed Abdelfattah (3):
+      KVM: x86: Bail from the WRMSR fastpath if the local APIC isn't in-kernel
+      KVM: x86: Handle TSC deadline writes in the fastpath only if advertised
+      KVM: x86: Document that MSR_IA32_TSC_DEADLINE can't always be filtered
+
+ Documentation/virt/kvm/api.rst | 4 ++++
+ arch/x86/kvm/msrs.c            | 9 ++++++++-
+ 2 files changed, 12 insertions(+), 1 deletion(-)
+---
+base-commit: f03e9a4f0579f53cb258933107a4788bc67c98b5
+change-id: 20261216-kvm-msr-filter-fastpath-cb29ed569e3e
 
 Best regards,
 --  
-Bryam Vargas <hexlabsecurity@proton.me>
+Ahmed Abdelfattah <me@ahmedabdelfattah.dev>
 
